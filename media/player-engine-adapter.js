@@ -11,10 +11,11 @@
 //     compositor, pictureApi: VpePicture, controlsApi: VpeControls,
 //   });
 //
-// The adapter owns no decoder and no timer: it reads what the player knows (meta, fps, n, info) on every call, so a
-// player that opens later, or is replaced, is picked up without telling the adapter.
+// The adapter owns no decoder and no clock of its own (showFrame polls on the injected Clock): it reads what the
+// player knows (meta, fps, n, info) on every call, so a player that opens later, or is replaced, is picked up without
+// telling the adapter.
 (function (root) {
-  const { timeline } = typeof module === 'object' && module.exports
+  const { timeline, clock: clockApi } = typeof module === 'object' && module.exports
     ? require('./dist/playback-core')
     : /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
   // checkJs: start
@@ -27,7 +28,7 @@
    * @typedef {import('./unified-contracts').OffsetSpec} Offset
    * @typedef {{ clips: ClipSpec[], getPlayer: (id: string) => any, compositor?: any, pictureApi?: any,
    *   controlsApi?: any, doc?: any, showFrameTimeoutMs?: number, streamInfo?: (id: string) => any,
-   *   grabExact?: (id: string, player: any) => any }} EngineAdapterOptions
+   *   grabExact?: (id: string, player: any) => any, clock?: any }} EngineAdapterOptions
    * streamInfo: the host's 'stream' report for a clip (URL / HLS: its Quality variants), or null.
    * grabExact: the page's exact-frame request for a clip (media/exactframe.js grab), or null when none applies.
    */
@@ -177,6 +178,7 @@
     const byId = new Map(specs.map((c) => [c.id, c]));
     const { compositor, pictureApi, controlsApi } = opts;
     const doc = opts.doc || /** @type {any} */ (globalThis).document || null;
+    const clock = opts.clock || clockApi.createSystemClock();
     const showFrameTimeoutMs = Number(opts.showFrameTimeoutMs) > 0 ? Number(opts.showFrameTimeoutMs) : SHOW_FRAME_TIMEOUT_MS;
     /** @param {string} id */
     const streamOf = (id) => {
@@ -499,12 +501,12 @@
       const before = Number(p.shownCount) || 0;
       try { p.seekFrame(k); } catch { return null; }
       return new Promise((resolve) => {
-        const t0 = Date.now();
+        const t0 = clock.now();
         /** @type {any} */
         let timer = null;
         /** @param {number | null} f */
         const finish = (f) => {
-          if (timer !== null) clearTimeout(timer);
+          if (timer !== null) clock.clearTimer(timer);
           timer = null;
           if (signal) signal.removeEventListener('abort', cancel);
           resolve(aborted() ? null : f);
@@ -518,11 +520,11 @@
             if (settled() && (Number(p.shownCount) || 0) > before && Number.isFinite(f)) { finish(f); return; }
           } else if (p.shown === k) { finish(k); return; }
           else if (!('shown' in p) && current() === k) { finish(k); return; }
-          if (Date.now() - t0 >= showFrameTimeoutMs) { finish(null); return; }
-          timer = setTimeout(check, SHOW_FRAME_POLL_MS);
+          if (clock.now() - t0 >= showFrameTimeoutMs) { finish(null); return; }
+          timer = clock.setTimer(check, SHOW_FRAME_POLL_MS);
         };
         if (signal) signal.addEventListener('abort', cancel, { once: true });
-        timer = setTimeout(check, 0);
+        timer = clock.setTimer(check, 0);
       });
     }
 

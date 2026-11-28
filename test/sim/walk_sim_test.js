@@ -23,10 +23,6 @@ const KNOWN_WALK = [
     matches: (e) => e.inv === '3 (restore)' && e.evidence.restored.frame === e.evidence.restore.frame
       && e.evidence.restored.playing === e.evidence.restore.playing
       && (e.evidence.intent.frame !== e.evidence.restore.frame || e.evidence.intent.playing !== e.evidence.restore.playing) },
-  { id: 'play-at-end-pending', reason: 'Play on the last picture restarts from 0 although a seek is still on its way (restartAtEnd)',
-    matches: (e) => e.inv === '4 (play at end)' && e.evidence.seek.op === 'seekTime' && e.evidence.seek.t === 0
-      && e.evidence.seek.atEnd && e.evidence.seek.whilePending && e.evidence.play && e.evidence.play.at === e.evidence.seek.at
-      && !!e.evidence.userPlay && e.evidence.userPlay.seq < e.evidence.seek.seq && e.evidence.pendingFrame > 0 },
   { id: 'resume-at-end-over-reseek', reason: 'resuming on show at the last picture restarts from 0 over the re-seek the decoder makes when shown (restartAtEnd)',
     matches: (e) => e.inv === '4 (play at end)' && e.evidence.seek.t === 0 && e.evidence.seek.atEnd && e.evidence.seek.whilePending
       && !!e.evidence.play && e.evidence.play.at === e.evidence.seek.at && !!e.evidence.lastIntent

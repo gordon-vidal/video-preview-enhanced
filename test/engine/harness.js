@@ -194,28 +194,17 @@ async function open(file, o = {}) {
   const seekPending = () => p.seekTarget != null;
   let stepState = S.createWorkspaceState({ frame: 0 });
   let timelineTarget = null;
-  let heldStep = null;
   let lastFrame = p.currentFrame();
 
-  // Single-decoder copy of seekTo/sendDeferred in media/player-unified.js until S4.
-  function seekStep(target, land) {
-    if (seekPending() && !p.isPlaying()) {
-      heldStep = { target, land, since: heldStep?.since ?? Date.now() };
-      return;
-    }
-    heldStep = null;
-    p.seekFrame(target, false, land);
-  }
-
-  function sendHeldStep(land = heldStep.land) {
-    const { target } = heldStep;
-    heldStep = null;
-    p.seekFrame(target, false, land);
-  }
+  // The page's seeks (media/player-unified.js seekTo / sendDeferred) through the production planner.
+  const planner = globalThis.VpePlayback.seekPlanner.createSeekPlanner({ clock: globalThis.VpePlayback.clock.createSystemClock() });
+  const view = () => ({ pending: seekPending(), playing: p.isPlaying() });
+  const send = (s) => { if (s) p.seekFrame(s.target, false, s.land); };
+  const held = () => planner.held() !== null;
 
   // media/player-ui.js decoderFrame/restartAt.
   P.afterTick = () => {
-    if (!seekPending() && !heldStep) {
+    if (!seekPending() && !held()) {
       if (!p.shownStale && !p.catchUp && !p.skipping) timelineTarget = null;
       const frame = p.currentFrame();
       if (frame !== lastFrame) {
@@ -232,16 +221,15 @@ async function open(file, o = {}) {
         }
       }
     }
-    if (heldStep && (!seekPending() || p.isPlaying() || Date.now() - heldStep.since > 8000)) sendHeldStep();
+    send(planner.poll(view()));
   };
 
   P.frame = () => p.currentFrame();
   P.time = () => p.currentTime();
-  P.seek = (t) => { heldStep = timelineTarget = null; p.seekTime(t); };
+  P.seek = (t) => { planner.clear(); timelineTarget = null; p.seekTime(t); };
   P.seekFrame = (k) => {
-    heldStep = null;
     timelineTarget = k;
-    p.seekFrame(k);
+    send(planner.seek(k, view(), { now: true }));
   };
   P.step = (d) => {
     stepState = S.syncClockMeta(stepState, { maxFrame: P.n - 1, frame: timelineTarget ?? p.currentFrame() });
@@ -251,11 +239,11 @@ async function open(file, o = {}) {
     if (p.isPlaying()) p.pause();
     if (target === frame) return;
     timelineTarget = target;
-    seekStep(target, Math.sign(target - frame));
+    send(planner.seek(target, view(), { land: Math.sign(target - frame), reason: 'step' }));
   };
   P.home = () => P.seekFrame(0);
   P.end = () => { p.pause(); P.seekFrame(p.n - 1); };
-  P.play = () => { if (heldStep) sendHeldStep(0); p.play(); };
+  P.play = () => { send(planner.play()); p.play(); };
   P.pause = () => p.pause();
   P.playing = () => p.isPlaying();
   // player.js: the mute button and the speed menu call setVolume(volume, muted) and setRate(rate).
@@ -288,7 +276,7 @@ async function open(file, o = {}) {
     const refs = await P.refs();
     let last = '';
     const got = await P.until(() => {
-      if (seekPending() || heldStep) return null;
+      if (seekPending() || held()) return null;
       if (!P.shown) return null;
       const m = frames.match(P.shown.y, refs, k, P.fps);
       last = `engine says ${p.currentFrame()}, picture matches ${m.slot} (ncc ${m.score.toFixed(4)})`;

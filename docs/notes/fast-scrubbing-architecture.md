@@ -41,7 +41,7 @@ measure how much exact work it can replace before adding a native binary or a di
   URL input has none.
 - **Gesture and thumbnails.** The single player's page (`media/player.js`, since replaced by the unified viewer) coalesced pending slider input
   in its display loop but still called `seekFrame` mid-drag while the tooltip independently asked
-  for a thumbnail. Compare's page (`media/compare.js`, likewise replaced) used [stepgoal.js](../../media/stepgoal.js)
+  for a thumbnail. Compare's page (`media/compare.js`, likewise replaced) used a step-goal coalescer (since removed)
   to dispatch the first goal immediately, coalesce over 90 ms and flush on release. Its goal is
   still an accurate multi-tile seek. [thumbs.js](../../media/thumbs.js) holds a byte-limited bitmap
   cache and a slot-to-keyframe map. [thumbs-worker.js](../../media/thumbs-worker.js) already keeps
@@ -83,9 +83,9 @@ above as context for baselines.
    an approximate picture on the main canvas or adding a Compare preview needs maintainer UI
    review and documentation of the behavior.
 2. **Coalesce, cancel and reuse the transport. Small–medium effort, low–medium risk.** Reuse the
-   latest-target scheduling pattern from `stepgoal.js`, with distinct preview and commit IDs.
-   Keep one active preview request and one replaceable target per eligible source, with a shared
-   Compare limit. Validate source identity, gesture ID and generation on publish. Cancel queued
+   latest-target pattern of [seek-planner.ts](../../media/playback/seek-planner.ts), with distinct
+   preview and commit IDs. Keep one active preview request and one replaceable target per
+   eligible source, with a shared Compare limit. Validate source identity, gesture ID and generation on publish. Cancel queued
    work immediately on release, hide or dispose. Cooperatively stop scans between packet batches
    and abort native jobs on teardown; during movement replace work only if its replacement will
    arrive sooner, so continuous motion cannot starve rendering. Promote the exact release above

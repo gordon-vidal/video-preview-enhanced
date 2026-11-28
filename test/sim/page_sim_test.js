@@ -21,11 +21,6 @@ const KNOWN = {
     matches: (e) => !!e.evidence && e.evidence.pausedBefore === true && e.evidence.playingAfter === true
       && e.evidence.newDecoderPlays === true,
   },
-  'play at the end: Play while a seek away from the last frame decodes plays from the target of the seek': {
-    reason: 'restartAtEnd reads the shown (last) picture while a seek is on its way and restarts from 0',
-    matches: (e) => !!e.evidence && !!e.evidence.restart && e.evidence.restart.t === 0 && e.evidence.restart.atEnd
-      && e.evidence.restart.whilePending && e.evidence.playAfter === true,
-  },
   'resume on show: the last picture of a sound tail does not restart from 0 over the re-seek after show': {
     reason: 'restartAtEnd sends seekTime(0) and play while the decoder still re-seeks after being shown',
     matches: (e) => !!e.evidence && !!e.evidence.restart && e.evidence.restart.t === 0 && e.evidence.restart.atEnd
@@ -855,6 +850,26 @@ test('audio clock: Play holds the bar while the sound wakes (no ring), then the 
   });
 });
 
+// Found by the walks (S2a); fixed in S4: restartAtEnd reads the planner's pending target.
+test('play at the end: Play while a seek away from the last frame decodes plays from the target of the seek', () => {
+  withPage('play-at-end-pending', { clips: [A30], model: () => ({ seekBaseMs: 300 }) }, (page) => {
+    page.open().settle();
+    page.act('seek', 89);
+    page.settle();
+    page.act('seek', 50);
+    page.advance(20);
+    const p = page.player();
+    assert.ok(p.seekTarget !== null, 'the seek to 50 is still on its way');
+    const from = p.edge.length;
+    page.act('playPause');
+    const sent = p.edge.slice(from);
+    const restart = sent.find((e) => e.op === 'seekTime' && e.t === 0) || null;
+    const playAfter = !!restart && sent.some((e) => e.op === 'play' && e.seq > restart.seq);
+    page.advance(400);
+    expectOr(page.tab().frame >= 50, `plays from the target: ${page.tab().frame}`, { restart, playAfter });
+  });
+});
+
 // ---- current-code bugs the walks found (quarantined in KNOWN above; each is the walks' exact reproduction) ----
 
 test('restore: a step made while a restarted decoder reopens survives the restore', () => {
@@ -890,25 +905,6 @@ test('restore: a pause made while a restarted decoder reopens survives the resto
     page.advance(1000);
     expectOr(!page.tab().playing, 'the pause stands',
       { pausedBefore, playingAfter: page.tab().playing, newDecoderPlays: page.player().isPlaying() });
-  });
-});
-
-test('play at the end: Play while a seek away from the last frame decodes plays from the target of the seek', () => {
-  withPage('known-play-at-end', { clips: [A30], model: () => ({ seekBaseMs: 300 }) }, (page) => {
-    page.open().settle();
-    page.act('seek', 89);
-    page.settle();
-    page.act('seek', 50);
-    page.advance(20);
-    const p = page.player();
-    assert.ok(p.seekTarget !== null, 'the seek to 50 is still on its way');
-    const from = p.edge.length;
-    page.act('playPause');
-    const sent = p.edge.slice(from);
-    const restart = sent.find((e) => e.op === 'seekTime' && e.t === 0) || null;
-    const playAfter = !!restart && sent.some((e) => e.op === 'play' && e.seq > restart.seq);
-    page.advance(400);
-    expectOr(page.tab().frame >= 50, `plays from the target: ${page.tab().frame}`, { restart, playAfter });
   });
 });
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Play right after seeking away from the end:** pressing Play on the last frame while a seek elsewhere was still decoding started the video over from the beginning; it now plays from where you sought.
+
 ## 0.13.2 (2026-11-28)
 
 Fixes found by a full test pass after 0.13.1: frame steps in videos with gaps or a changing frame rate, Compare with 5 to 16 videos, the time readout after pausing, and frame export while the player tab is hidden.

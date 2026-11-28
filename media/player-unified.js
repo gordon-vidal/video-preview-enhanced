@@ -13,7 +13,7 @@
 // Auto-boots in a webview (a window, #cfg and acquireVsCodeApi); Node tests (test/host/player_unified_test.js) call
 // boot() with the fake DOM, a stub vscode and a stub createPlayer.
 (function (root) {
-  const { timeline } = typeof module === 'object' && module.exports
+  const { timeline, seekPlanner, clock: clockApi } = typeof module === 'object' && module.exports
     ? require('./dist/playback-core')
     : /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
   // checkJs: start
@@ -29,14 +29,16 @@
    *   onEnded: (info?: { natural?: boolean, stopped?: boolean }) => void, post: (m: any) => void, log: (...a: any[]) => void,
    *   wake: () => void, showMessage: (msg?: string, hint?: string) => void,
    *   toast: (text: string, ms?: number) => void, getRate: () => number, getLoop: () => boolean,
-   *   getMuted: () => boolean, getVolume: () => number, onTracks: (player: any) => void, isClock?: () => boolean }} PlayerHooks
+   *   getMuted: () => boolean, getVolume: () => number, onTracks: (player: any) => void, isClock?: () => boolean,
+   *   clock?: any }} PlayerHooks
    *   getRate / getLoop / getMuted / getVolume: the page's live settings for a decoder that reads them on demand
    *   (media/frame-player.js); getMuted is true for every clip but the sound source. onTracks: media/engine.js's
    *   track list or a track selection changed (the page reads player.tracks()). isClock: this decoder's video sets the
    *   clock (a single video, or Compare's clock tile): Live transcode keeps a decoder running on the host only for it.
    * @typedef {(clip: ClipSpec, host: any, hooks: PlayerHooks) => any} CreatePlayer
    * @typedef {{ doc?: any, win?: any, vscode?: any, cfg?: any, createPlayer?: CreatePlayer | null, compositor?: any,
-   *   sync?: any, widgets?: any, stateApi?: any, engineApi?: any, hostApi?: any, uiApi?: any, log?: (...a: any[]) => void }} BootEnv
+   *   sync?: any, widgets?: any, stateApi?: any, engineApi?: any, hostApi?: any, uiApi?: any, log?: (...a: any[]) => void,
+   *   clock?: any }} BootEnv
    */
 
   /**
@@ -187,7 +189,7 @@
       }
       if (typeof createEngine !== 'function') return null;
       const eng = createEngine({
-        page: cfg.page, debug: !!cfg.debug, canvas: cv,
+        page: cfg.page, debug: !!cfg.debug, canvas: cv, clock: hooks.clock,
         vscode: tagged,
         log: hooks.log,
         showMessage: (/** @type {any} */ msg, /** @type {any} */ hint) => hooks.showMessage(msg, hint),
@@ -294,6 +296,7 @@
     }
     const widgets = env.widgets || {};
     const W = (/** @type {string} */ k) => widgets[k] || (win && win[k]) || G[k];
+    const clock = env.clock || clockApi.createSystemClock(win);
 
     /** @type {HostAdapter & { slots: () => string[] }} */
     const host = HostApi.create({ vscode, win, page: cfg.page, boot: cfg.boot });
@@ -370,7 +373,7 @@
     const makeAdapter = () => EngineApi.create({
       clips: [...specs.values()], getPlayer: (/** @type {string} */ id) => players.get(id) || null, compositor,
       pictureApi: W('VpePicture'), controlsApi: W('VpeControls'), doc,
-      streamInfo: (/** @type {string} */ id) => streams.get(id) || null,
+      streamInfo: (/** @type {string} */ id) => streams.get(id) || null, clock,
       grabExact: (/** @type {string} */ id, /** @type {any} */ p) => grabExact(id, p),
     });
     /** @type {EngineAdapter} */
@@ -410,7 +413,7 @@
             if (typeof p.statsText === 'function') return p.statsText();
             const I = W('VpeInspect');
             if (!I || typeof I.formatStats !== 'function') return '';
-            const now = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+            const now = clock.now();
             const res = I.formatStats(p, now, p.cv || p.canvas, statsMarks.get(id) || null);
             statsMarks.set(id, res.mark);
             return res.text;
@@ -509,6 +512,7 @@
       const spec = specs.get(id) || { id };
       /** @type {PlayerHooks} */
       const hooks = {
+        clock,
         onFrame: (f) => { onPlayerFrame(id, f); markReady(); notePresented(id, f); },
         // media/engine.js says ready once its file is open, before a picture: the overlay waits for one (isReady).
         onReady: () => { if (isReady(players.get(id))) markReady(); if (ui) ui.render(); scheduleTick(); },
@@ -675,11 +679,11 @@
     const debugRestored = new Map();
     /** Autoplay on open (setting videoPreviewEnhanced.autoplay, or Autoplay "Play next in folder"): start playing once firstShown. */
     let pendingAutoPlay = !cfg.goto && (!!cfg.fromAutoNext || !!(cfg.prefs && cfg.prefs.autoplay));
-    let lastPosAt = 0;
+    let lastPosAt = -Infinity;
     /** Report the clock clip's position to the host so it can persist resume position across reopen. @param {boolean} [force] @param {boolean} [atEnd] */
     function reportPos(force = true, atEnd = false) {
       if (disposed || !ui) return;
-      const now = Date.now();
+      const now = clock.now();
       if (!force && now - lastPosAt < 2000) return;
       const t = S.getTab(ui.getState());
       const cid = clockIdOf(t);
@@ -703,8 +707,8 @@
       if (!(fps > 0 && frames > 1 && dur > 0)) return;
       const sec = pendingResumeSec;
       pendingResumeSec = null;
-      if (sec <= 0.5 || sec >= dur - 1) return;
-      const targetFrame = Math.max(0, Math.min(frames - 1, Math.round(sec * fps)));
+      const targetFrame = seekPlanner.resumeFrame(sec, { fps, frames, duration: dur });
+      if (targetFrame === null) return;
       ui.dispatch('seek', targetFrame);
       const fmt = W('VpeTime') && typeof W('VpeTime').fmtClock === 'function' ? W('VpeTime').fmtClock(sec) : `${sec.toFixed(2)}s`;
       ui.onHostMessage({ type: 'toast', text: `Resumed at ${fmt} (Home: start)`, ms: 2500 });
@@ -890,7 +894,7 @@
       // its other work (the paused read-ahead) does not hold back the frame it shows. Playing, the same while a seek
       // has not landed: the decoder's frame is still the one from before the seek. A held-back target (seekTo): the
       // landed frame belongs to the seek before it.
-      if (!p || pendingRestore.has(id) || deferred.has(id) || (!t.playing && owesFrame(p)) || seekPending(p)) return;
+      if (!p || pendingRestore.has(id) || heldOf(id) !== null || (!t.playing && owesFrame(p)) || seekPending(p)) return;
       if (typeof p.currentFrame === 'function') {
         try { onPlayerFrame(id, Number(p.currentFrame())); } catch { /* a closing decoder */ }
       }
@@ -1074,7 +1078,7 @@
       raf = 0;
       if (disposed || !ui) { tickPending = false; return; }
       // A wake from inside the tick (onReady, a frame, the end) asks for nothing more: the check below decides.
-      try { tick(Number.isFinite(now) ? now : Date.now()); } finally { tickPending = false; }
+      try { tick(Number.isFinite(now) ? now : clock.now()); } finally { tickPending = false; }
       loopStats.frames++;
       if (disposed || !ui) return;
       const t = S.getTab(ui.getState());
@@ -1086,7 +1090,7 @@
     function scheduleTick() {
       if (tickPending || disposed || !win || typeof win.requestAnimationFrame !== 'function') return;
       tickPending = true;
-      raf = win.requestAnimationFrame(frame) || 0;
+      raf = /** @type {number} */ (clock.requestFrame(frame)) || 0;
     }
 
     // ---- one idempotent step puts every decoder in line with the tab (reconcile) ----
@@ -1131,26 +1135,40 @@
       sought.set(id, target);
       // A paused decoder still decoding toward its last target takes only the newest one, sent when that lands
       // (sendDeferred): each restart drops the frames decoded so far (engine seekAbs) and, native, starts another ffmpeg.
-      if (!now && playingOf(p) === false && seekPending(p)) {
-        const was = deferred.get(id);
-        deferred.set(id, { p, target, land, since: was && was.p === p ? was.since : Date.now() });
-        return;
-      }
-      deferred.delete(id);
-      if (typeof p.seekFrame === 'function') p.seekFrame(target, false, land);
-      else if (typeof p.seekTime === 'function' && typeof p.frameSeekTime === 'function') p.seekTime(p.frameSeekTime(target), false, false, land);
+      send(p, plannerOf(id, p).seek(target, viewOf(p), { land, now }));
     }
-
-    /** Per tile: the newest frame target held back while its paused decoder's seek is on its way (seekTo). @type {Map<string, { p: any, target: number, land: number, since: number }>} */
-    const deferred = new Map();
-    /** A seek still not landed after this long is taken over by the held target anyway (a seek that never lands). */
-    const DEFER_MAX_MS = 8000;
+    /** @param {any} p @param {{ target: number, land: number } | null} s */
+    function send(p, s) {
+      if (!s) return;
+      if (typeof p.seekFrame === 'function') p.seekFrame(s.target, false, s.land);
+      else if (typeof p.seekTime === 'function' && typeof p.frameSeekTime === 'function') p.seekTime(p.frameSeekTime(s.target), false, false, s.land);
+    }
+    /** Per tile: its decoder and that decoder's seeks (media/playback/seek-planner.ts). @type {Map<string, { p: any, planner: any }>} */
+    const planners = new Map();
+    /** @param {string} id @param {any} p */
+    function plannerOf(id, p) {
+      const e = planners.get(id);
+      if (e && e.p === p) return e.planner;
+      const planner = seekPlanner.createSeekPlanner({ clock });
+      planners.set(id, { p, planner });
+      return planner;
+    }
+    /** The target held back for tile `id`'s current decoder, or null. @param {string} id */
+    const heldOf = (id) => {
+      const e = planners.get(id);
+      return e && e.p === players.get(id) ? e.planner.held() : null;
+    };
+    /** @param {any} p */
+    const viewOf = (p) => ({ pending: seekPending(p), playing: playingOf(p) });
     /** Sends each held-back target once its decoder's seek has landed or it plays; drops those of replaced decoders. */
     function sendDeferred() {
-      const at = Date.now();
-      for (const [id, d] of [...deferred]) {
-        if (players.get(id) !== d.p) deferred.delete(id);
-        else if (!seekPending(d.p) || playingOf(d.p) !== false || at - d.since > DEFER_MAX_MS) seekTo(id, d.p, d.target, true, d.land);
+      for (const [id, e] of [...planners]) {
+        if (players.get(id) !== e.p) { planners.delete(id); continue; }
+        const s = e.planner.poll(viewOf(e.p));
+        if (!s) continue;
+        endedAt.delete(id);
+        sought.set(id, s.target);
+        send(e.p, s);
       }
     }
 
@@ -1219,7 +1237,7 @@
       if (c !== lockClock || cs.gen !== lockGen) { lockClock = c; lockGen = cs.gen; stalls.clear(); }
       const clockRel = clockPosition(c, cs);
       const follow = followerTimeFn();
-      const at = Number.isFinite(now) ? /** @type {number} */ (now) : Date.now();
+      const at = Number.isFinite(now) ? /** @type {number} */ (now) : clock.now();
       let hold = false;
       for (const id of t.tiles) {
         const p = players.get(id);
@@ -1316,8 +1334,8 @@
             continue;
           }
           corrected.delete(id);
-          const held = deferred.get(id);
-          if (held && held.p === p) { seekTo(id, p, held.target, true); movedNow = true; } // play from the newest target
+          const held = plannerOf(id, p).play();
+          if (held) { sought.set(id, held.target); endedAt.delete(id); send(p, held); movedNow = true; } // play from the newest target
           if (is === true || (is === null && o.tick) || typeof p.play !== 'function') continue;
           if (!movedNow) {
             // Where it stopped itself, or its last frame: play() there would start it over from 0.
@@ -1380,6 +1398,10 @@
       const cid = clockIdOf(t);
       const p = players.get(cid);
       if (!p || playingOf(p) === true || !(atEnd(p) || endedAt.has(cid))) return false;
+      // A seek away from the end still on its way: play from its target, not over it (engine play() has the same guard).
+      const e = planners.get(cid);
+      const pending = e && e.p === p && seekPending(p) ? e.planner.state().target : null;
+      if (pending !== null && pending < Number(p.n) - 1) return false;
       endedAt.delete(cid);
       if (typeof p.seekTime === 'function') p.seekTime(0);
       else if (typeof p.seekFrame === 'function') p.seekFrame(0);
@@ -2125,10 +2147,8 @@
       if (!(fps > 0 && frames > 1)) return;
       const g = pendingGoto;
       pendingGoto = null;
-      let f = Number.isFinite(Number(g.frame)) ? Math.round(Number(g.frame)) - 1
-        : Number.isFinite(Number(g.t)) ? timeline.frameAt(Number(g.t), { fps }, { rounding: 'plain' }) : NaN;
-      if (!Number.isFinite(f)) return;
-      f = Math.max(0, Math.min(frames - 1, f));
+      const f = seekPlanner.gotoFrame(g, { fps, frames });
+      if (f === null) return;
       if (S.getTab(ui.getState()).playing) ui.setState(S.togglePlay(ui.getState()));
       if (S.getTab(ui.getState()).frame !== f) { ui.dispatch('seek', f); return; }
       let shown = NaN;
@@ -2406,7 +2426,7 @@
       if (typeof createPlayer !== 'function' || [...players.values()].some(isReady)) markReady();
       setupKey = null;
       sought.clear();
-      deferred.clear();
+      planners.clear();
       corrected.clear();
       endedAt.clear();
       driveDecoders(S.getTab(ui.getState()));
@@ -2950,7 +2970,7 @@
       // The last position reaches the host now: playing on, it was sent at most every 2 s.
       try { reportPos(true); } catch { /* the host is gone */ }
       disposed = true;
-      if (raf && win && typeof win.cancelAnimationFrame === 'function') win.cancelAnimationFrame(raf);
+      if (raf) clock.cancelFrame(raf);
       raf = 0;
       tickPending = false;
       if (win && typeof win.removeEventListener === 'function') {

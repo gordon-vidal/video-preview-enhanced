@@ -11,12 +11,14 @@
 const { GLRenderer, matrixBySize } = VpeGlRenderer;
 const { taggedMatrix, h264Config, hdrLabel, toWebAudio, AUDIO_CODECS, speedText,
   nv12ToI420 } = VpeCodecUtils;
-const { timeline } = /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
+const { timeline, seekPlanner, clock: clockApi } = /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
 const { memFor, pictureArea, startupTimeline, mark } = VpeDecoderBoot;
 
 // eslint-disable-next-line no-unused-vars
 function createEngine(env) {
   const { vscode, canvas, log, showMessage, getState, setMuteUi, toast } = env;
+  /** @type {any} */
+  const clock = env.clock || clockApi.createSystemClock();
   /** Start-up timeline (epoch ms, first time only), logged with the first frame when debugging. */
   const mark = (k) => { const m = self.vpeMarks || (self.vpeMarks = {}); if (!(k in m)) m[k] = Math.round(performance.timeOrigin + performance.now()); };
   /** The page's start-up: navigation, script and libav.js loads (epoch ms), and the marks above. */
@@ -1039,50 +1041,44 @@ function createEngine(env) {
         if (this.pendingSeek !== undefined) {
           const t = this.pendingSeek;
           this.pendingSeek = undefined;
-          setTimeout(() => this.seekTime(t), 0);
+          clock.setTimer(() => this.seekTime(t), 0);
         }
       }
       this.lastT = fr.t;
       // Accurate seek: keep only the last frame before the target until we reach it.
       if (this.seekTarget !== null) {
-        if (typeof this.seekBefore === 'number') {
-          // Step back by k pictures: keep every picture strictly before the frame stepped from, newest k held,
-          // then land on the k-th last (k = 1 for a single step; dense VFR spacing differs from 1 / fps).
-          if (fr.t < this.seekBefore - 1e-4) {
-            const run = this.holdRun || (this.holdRun = []);
-            run.push(fr);
-            if (run.length > (this.seekBackCount || 1)) this.keepBack(run.shift());
-            this.hold = run[0];
-            return;
-          }
+        const d = seekPlanner.landingDecision({ target: this.seekTarget, gen: this.gen, playing: this.playing,
+          timing: { startT: this.startT, fps: this.frameNumberRate(), frames: this.n }, playbackFps: this.fps,
+          land: this.seekLand, before: this.seekBefore, backCount: this.seekBackCount, holding: !!this.hold }, fr);
+        if (d.kind === 'drop') { this.release(fr); return; }
+        if (d.kind === 'wait' && d.back) {
+          // Step back by k pictures: every picture strictly before the frame stepped from, newest k held.
+          const run = this.holdRun || (this.holdRun = []);
+          run.push(fr);
+          if (run.length > (this.seekBackCount || 1)) this.keepBack(run.shift());
+          this.hold = run[0];
+          return;
+        }
+        if (d.kind === 'wait') {
+          if (this.hold) this.keepBack(this.hold);
+          this.hold = fr;
+          return;
+        }
+        if (d.picture === 'back') {
           const run = this.holdRun;
           this.pauseT = run && run.length ? run[0].t : fr.t;
           this.insertHold();
           if (this.stepTo && this.stepTo.gen === this.gen && !this.stepTo.timer) this.stepTo.t = this.pauseT;
-          this.seekTarget = null;
           this.seekBefore = null;
         } else {
-          const f = 1 / (this.fps || 30);
-          const relation = timeline.landingRelation(this.seekTarget, fr.t,
-            { startT: this.startT, fps: this.frameNumberRate(), frames: this.n },
-            { playing: this.playing, playbackFps: this.fps });
-          if (relation < 0) {
-            if (this.hold) this.keepBack(this.hold);
-            this.hold = fr;
-            return;
-          }
-          // A paused step forward (seekLand > 0) into a gap goes on to the next picture instead of keeping the last one.
-          if (this.hold && relation > 0 && !(this.seekLand > 0 && !this.playing)) this.insert(this.hold);
+          if (d.picture === 'held') this.insert(this.hold);
           else {
             if (this.hold) this.keepBack(this.hold);
-            // Paused, a picture past the target is the one to show (late in its slot, an exact frame time from the
-            // host whose source frame sits a little later, a gap in a variable rate), so the clock moves to it: held
-            // at the target, tick would never draw a frame more than a quarter frame ahead of it.
-            if (!this.playing && fr.t > this.seekTarget + 0.25 * f) this.pauseT = fr.t;
+            if (d.clockTo !== undefined) this.pauseT = d.clockTo;
           }
           this.hold = null;
-          this.seekTarget = null;
         }
+        this.seekTarget = null;
         // Landed when its picture is drawn (tick), not when decoded: a frame that is never shown is no landing.
         if (this.seekStartMs !== undefined) this.landingGen = this.gen;
         if (!this.playing) this.scheduleFill();
@@ -1872,7 +1868,7 @@ function createEngine(env) {
         this.shownCount = (this.shownCount || 0) + 1;
         if (this.landingGen === this.gen && this.seekTarget === null) {
           this.landingGen = undefined;
-          this.lastSeekMs = performance.now() - this.seekStartMs; // seek to its frame shown
+          this.lastSeekMs = clock.now() - this.seekStartMs; // seek to its frame shown
           log(`seek landed in ${Math.round(this.lastSeekMs)} ms (gen ${this.gen})`);
         }
         const ps = this.playStart;
@@ -2127,13 +2123,9 @@ function createEngine(env) {
       this.audioKeepUntil = undefined;
       this.eof = false;
       this.requesting = true;
-      this.seekTarget = this.vmode === 'none' ? null : t; // no picture: nothing would clear it
-      this.seekLand = 0;
-      this.shownStale = true;
-      this.seekBefore = null;
-      this.seekStartMs = performance.now();
-      this.pauseT = t;
-      this.runFromT = t;
+      // No picture (vmode none): nothing would clear a seek target.
+      Object.assign(this, seekPlanner.seekStart(t, { picture: this.vmode !== 'none' }));
+      this.seekStartMs = clock.now();
       this.outCount = 0;
       this.ptsBase = undefined;
       if (this.vdec) { try { this.vdec.close(); } catch { /* closed */ } this.makeVideoDecoder(); }
@@ -2610,7 +2602,7 @@ function createEngine(env) {
         // Notches while a step back waits for its copies: one step by the sum, keeping the first deadline.
         d += this.backRetry.d;
         retryDeadline = this.backRetry.deadline;
-        clearTimeout(this.backRetry.timer);
+        clock.clearTimer(this.backRetry.timer);
         this.backRetry = null;
         if (!d) return;
       }
@@ -2632,14 +2624,14 @@ function createEngine(env) {
         else if (!this.eof || this.queue.length) { to = Math.min(last, base + d * f); seek = this.rel(base) + d * f; }
         else return;
       } else {
-        const nowWait = performance.now();
+        const nowWait = clock.now();
         const deadline = retryDeadline || (nowWait + BACK_WAIT_MS);
         const remain = deadline - nowWait;
         if (!waiting && !noWait && remain > 0 && this.seekTarget === null && (this.backSpilling || 0) > 0) {
           // The GOP just decoded is still being copied for steps back (even before the first copy finishes):
           // wait up to the original BACK_WAIT_MS deadline rather than seek and re-send the GOP over the link.
           const r = { d, gen: this.gen, deadline };
-          r.timer = setTimeout(() => this.runBackRetry(r), remain);
+          r.timer = clock.setTimer(() => this.runBackRetry(r), remain);
           this.backRetry = r;
           return;
         }
@@ -2657,12 +2649,12 @@ function createEngine(env) {
           seek = this.rel(origin) - (count - 0.5) * f;
         }
       }
-      const now = performance.now();
+      const now = clock.now();
       if (seek === undefined) { this.stepTo = { t: to, gen: this.gen, shown: this.shownCount || 0, at: pending ? st.at : 0 }; return; }
       if (this.meta.live) return; // a step outside the retained frames would require a seek
       if (waiting) {
         st.t = to; st.seek = seek; st.origin = origin; st.count = count; // the waiting seek takes the new target
-        if (st.quietFrom !== undefined) { clearTimeout(st.timer); st.timer = setTimeout(() => this.flushStep(st), this.quietWait(st, now)); }
+        if (st.quietFrom !== undefined) { clock.clearTimer(st.timer); st.timer = clock.setTimer(() => this.flushStep(st), this.quietWait(st, now)); }
         return;
       }
       const remote = !!this.remoteStream;
@@ -2670,7 +2662,7 @@ function createEngine(env) {
       if (wait > 0) {
         const s = { t: to, gen: this.gen, shown: this.shownCount || 0, at: st.at, seek, origin, count };
         if (remote) s.quietFrom = now;
-        s.timer = setTimeout(() => this.flushStep(s), wait);
+        s.timer = clock.setTimer(() => this.flushStep(s), wait);
         this.stepTo = s;
         return;
       }
@@ -2693,7 +2685,7 @@ function createEngine(env) {
       if (this.stepTo !== s || s.gen !== this.gen || this.playing) return;
       this.seekTime(s.seek, true);
       if (s.origin !== undefined && this.seekTarget !== null) { this.seekBefore = s.origin; this.seekBackCount = s.count; }
-      this.stepTo = { t: s.t, gen: this.gen, shown: this.shownCount || 0, at: performance.now(), origin: s.origin, count: s.count };
+      this.stepTo = { t: s.t, gen: this.gen, shown: this.shownCount || 0, at: clock.now(), origin: s.origin, count: s.count };
     }
 
     /** Remote: the waiting step seek starts once notches rest REMOTE_STEP_QUIET_MS, or REMOTE_STEP_MAX_MS after the first. */
@@ -2702,7 +2694,7 @@ function createEngine(env) {
     /** A step back that waited for copies of frames to memory (keepBack) runs now, seeking if they are still busy. */
     runBackRetry(r) {
       if (this.backRetry !== r) return;
-      clearTimeout(r.timer);
+      clock.clearTimer(r.timer);
       this.backRetry = null;
       if (r.gen !== this.gen || this.playing || this.hidden) return;
       this.stepFrame(r.d, true);
@@ -2710,9 +2702,9 @@ function createEngine(env) {
 
     clearStepGoal() {
       this.seekGoalFrame = null;
-      if (this.stepTo && this.stepTo.timer) clearTimeout(this.stepTo.timer);
+      if (this.stepTo && this.stepTo.timer) clock.clearTimer(this.stepTo.timer);
       this.stepTo = null;
-      if (this.backRetry) { clearTimeout(this.backRetry.timer); this.backRetry = null; }
+      if (this.backRetry) { clock.clearTimer(this.backRetry.timer); this.backRetry = null; }
     }
 
     /** Playing or seeking elsewhere: no step on its way, no frames kept for steps back. */
