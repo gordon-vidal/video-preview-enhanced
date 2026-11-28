@@ -25,7 +25,12 @@ const KNOWN_WALK = [
       && (e.evidence.intent.frame !== e.evidence.restore.frame || e.evidence.intent.playing !== e.evidence.restore.playing) },
   { id: 'play-at-end-pending', reason: 'Play on the last picture restarts from 0 although a seek is still on its way (restartAtEnd)',
     matches: (e) => e.inv === '4 (play at end)' && e.evidence.seek.op === 'seekTime' && e.evidence.seek.t === 0
-      && e.evidence.seek.atEnd && e.evidence.seek.whilePending && e.evidence.play && e.evidence.play.at === e.evidence.seek.at },
+      && e.evidence.seek.atEnd && e.evidence.seek.whilePending && e.evidence.play && e.evidence.play.at === e.evidence.seek.at
+      && !!e.evidence.userPlay && e.evidence.userPlay.seq < e.evidence.seek.seq && e.evidence.pendingFrame > 0 },
+  { id: 'resume-at-end-over-reseek', reason: 'resuming on show at the last picture restarts from 0 over the re-seek the decoder makes when shown (restartAtEnd)',
+    matches: (e) => e.inv === '4 (play at end)' && e.evidence.seek.t === 0 && e.evidence.seek.atEnd && e.evidence.seek.whilePending
+      && !!e.evidence.play && e.evidence.play.at === e.evidence.seek.at && !!e.evidence.lastIntent
+      && e.evidence.lastIntent.name === 'hide' && e.evidence.reseekAfterShow === true },
   { id: 'clock-outside-clip', reason: 'Compare: Play where the clock tile is outside its clip (its offset) holds the clock, the timeline freezes',
     matches: (e) => e.inv === '6 (clock)' && e.evidence.target === null && e.evidence.clockPlaying === false
       && e.evidence.framesStill >= 60 },
@@ -76,7 +81,8 @@ function walk(kind, seed, steps) {
     /** The clock decoder restarted while the tab was away from 0 or playing: what its restore will apply. */
     let reopen = /** @type {any} */ (null);
     const intents = [];
-    const noteIntent = (name) => { op = name; intents.push(page.seq()); };
+    /** A user intent gets its own seq: decoder events after it compare later. `play`: Play from paused. */
+    const noteIntent = (name, play = false) => { op = name; intents.push({ seq: page.nextSeq(), name, play }); };
     /** After each user action: what it asked for, while a restarted clock decoder is still opening. */
     const did = () => { if (reopen && !reopen.dec.firstShown) reopen.intent = { frame: tab().frame, playing: tab().playing }; };
     let abFrames = [0, 0];
@@ -88,10 +94,15 @@ function walk(kind, seed, steps) {
     let flush = /** @type {{ at: number, frames: Map<any, number | null> } | null} */ (null);
 
     // ---- the decoder edge, in event order ----
-    const edgeState = new Map(); // decoder -> { from, newestGen, pendingSince, stoppedSeq }
+    const edgeState = new Map(); // decoder -> { from, newestGen, pendingSince, stoppedSeq, reqFrames }
+    /** The request `gen` is the decoder's own re-seek right after setHidden(false) (media/engine.js setHidden). */
+    const reseekAfterShow = (p, gen) => {
+      const k = p.edge.findIndex((x) => x.ev === 'request' && x.gen === gen);
+      return k > 0 && p.edge[k - 1].op === 'setHidden' && p.edge[k - 1].hidden === false;
+    };
     const checkEdge = () => {
       for (const [id, p] of page.app.players) {
-        const st = edgeState.get(p) || { from: 0, newestGen: -1, pendingSince: undefined, stoppedSeq: null };
+        const st = edgeState.get(p) || { from: 0, newestGen: -1, pendingSince: undefined, stoppedSeq: null, reqFrames: new Map() };
         edgeState.set(p, st);
         const events = p.edge.slice(st.from);
         st.from = p.edge.length;
@@ -100,7 +111,10 @@ function walk(kind, seed, steps) {
             const next = events[n + 1];
             const play = events.find((x) => x.op === 'play' && x.at === e.at && x.seq > e.seq);
             if (e.op === 'seekTime' && e.t === 0 && e.atEnd && e.whilePending && play) {
-              throw new Violation('4 (play at end)', `restart from 0 over a seek on its way ${JSON.stringify(e)}; ${at()}`, { seek: e, play });
+              const last = intents.filter((i) => i.seq < e.seq).pop();
+              throw new Violation('4 (play at end)', `restart from 0 over a seek on its way ${JSON.stringify(e)}; ${at()}`,
+                { seek: e, play, userPlay: last && last.play ? last : null, lastIntent: last || null,
+                  pendingFrame: st.reqFrames.get(e.pendingGen), reseekAfterShow: reseekAfterShow(p, e.pendingGen) });
             }
             if (e.whilePending) {
               // Playing (or Play pressed), reconcile sends the held newest target at once (cc26548).
@@ -110,7 +124,7 @@ function walk(kind, seed, steps) {
               check(flushed || held, 4, `second seek ${JSON.stringify(e)} to ${id} while one is on its way; ${at()}`, { seek: e, next });
             }
           }
-          if (e.ev === 'request') { st.newestGen = e.gen; st.pendingSince = e.at; }
+          if (e.ev === 'request') { st.newestGen = e.gen; st.pendingSince = e.at; st.reqFrames.set(e.gen, e.frame); }
           // 9: only the newest request's pictures show; an older reply is dropped and changes nothing.
           if (e.ev === 'picture') check(e.gen === st.newestGen, 9, `picture of request ${e.gen}, newest ${st.newestGen}; ${at()}`, { e });
           if (e.ev === 'reply' && e.gen < st.newestGen) {
@@ -119,7 +133,7 @@ function walk(kind, seed, steps) {
           // 5: a stopped decoder is not played again until the user asks.
           if (e.ev === 'stopped') st.stoppedSeq = e.seq;
           if (e.op === 'play' && st.stoppedSeq !== null) {
-            check(intents.some((s) => s > st.stoppedSeq && s < e.seq), 5, `${id} played after it stopped, no intent between; ${at()}`, { e });
+            check(intents.some((i) => i.seq > st.stoppedSeq && i.seq < e.seq), 5, `${id} played after it stopped, no intent between; ${at()}`, { e });
             st.stoppedSeq = null;
           }
           // 6: when the clock ends, the followers pause with it.
@@ -218,7 +232,7 @@ function walk(kind, seed, steps) {
       const t = tab();
       const max = Math.max(1, t.maxFrame);
       const before = t.frame;
-      if (name !== 'wait') noteIntent(name); else op = name;
+      if (name !== 'wait') noteIntent(name, name === 'playPause' && !t.playing); else op = name;
       abEntered = false;
       if (name === 'playPause') {
         const frames = new Map(t.tiles.map((id) => [dec(id), want(id, t)]));

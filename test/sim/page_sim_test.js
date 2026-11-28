@@ -3,7 +3,7 @@
 const assert = require('assert');
 const { createVirtualClock, createFakeTimeSource, mulberry32 } = require('../lib/virtual-clock');
 const { buildTiming, frameAtOf, landingOf } = require('./fake-decoder');
-const { withPage, S } = require('./page');
+const { withPage, ownerOf, S } = require('./page');
 const { tileFrame, playbackFrame } = require('./oracle');
 const { createRunner } = require('./runner');
 
@@ -25,6 +25,11 @@ const KNOWN = {
     reason: 'restartAtEnd reads the shown (last) picture while a seek is on its way and restarts from 0',
     matches: (e) => !!e.evidence && !!e.evidence.restart && e.evidence.restart.t === 0 && e.evidence.restart.atEnd
       && e.evidence.restart.whilePending && e.evidence.playAfter === true,
+  },
+  'resume on show: the last picture of a sound tail does not restart from 0 over the re-seek after show': {
+    reason: 'restartAtEnd sends seekTime(0) and play while the decoder still re-seeks after being shown',
+    matches: (e) => !!e.evidence && !!e.evidence.restart && e.evidence.restart.t === 0 && e.evidence.restart.atEnd
+      && e.evidence.restart.whilePending && e.evidence.reseek && e.evidence.reseek.frame === 89 && e.evidence.playAfter === true,
   },
   'Compare: Play where the clock tile is outside its clip (offset) moves the timeline': {
     reason: 'reconcile holds a clock outside its clip, and nothing else advances the shared frame',
@@ -84,8 +89,26 @@ test('virtual clock: a callback cancelled by another in the same frame does not 
   assert.deepStrictEqual(ran, ['A', 'C']);
   assert.throws(() => createVirtualClock(0, { dropRate: 1 }), RangeError);
   assert.throws(() => createVirtualClock(0, { dropRate: -0.1 }), RangeError);
+  assert.throws(() => createVirtualClock(0, { dropRate: NaN }), RangeError);
+  assert.throws(() => createVirtualClock(0, { vsyncMs: NaN }), RangeError);
   assert.throws(() => c.runUntil(() => false, 100, 0), RangeError);
   assert.throws(() => c.runUntil(() => false, 100, { stepMs: -5 }), RangeError);
+});
+
+test('timer owner: the first stack frame outside the harness, also in a checkout path with spaces', () => {
+  const path = require('path');
+  const root = path.join(__dirname, '..', '..');
+  const at = (f) => path.join(root, ...f.split('/'));
+  const stack = [
+    'Error',
+    `    at G.setTimeout (${at('test/sim/page.js')}:226:40)`,
+    `    at ${at('test/lib/virtual-clock.js')}:80:5`,
+    `    at toast (${at('media/controls.js')}:32:15)`,
+  ].join('\n');
+  assert.strictEqual(ownerOf(stack), 'media/controls.js');
+  const spaced = 'Error\n    at toast (/home/x/My Projects/vpe/media/controls.js:32:15)\n    at /tmp/a b/c.js:1:2';
+  assert.ok(ownerOf(spaced).endsWith('My Projects/vpe/media/controls.js'), ownerOf(spaced));
+  assert.ok(ownerOf('Error\n    at /tmp/a b/c.js:1:2').endsWith('a b/c.js'));
 });
 
 test('virtual clock: seeded jitter and dropped vsyncs replay exactly; runUntil fails with its context', () => {
@@ -886,6 +909,29 @@ test('play at the end: Play while a seek away from the last frame decodes plays 
     const playAfter = !!restart && sent.some((e) => e.op === 'play' && e.seq > restart.seq);
     page.advance(400);
     expectOr(page.tab().frame >= 50, `plays from the target: ${page.tab().frame}`, { restart, playAfter });
+  });
+});
+
+test('resume on show: the last picture of a sound tail does not restart from 0 over the re-seek after show', () => {
+  withPage('known-resume-at-end', { clips: [A30], model: () => ({ audioExtraS: 0.5, seekBaseMs: 100 }) }, (page) => {
+    page.open().settle();
+    page.act('seek', 85);
+    page.settle();
+    page.act('playPause');
+    page.advance(250);
+    const p = page.player();
+    assert.ok(page.tab().playing && p.currentFrame() === 89, 'playing the sound past the last picture');
+    page.send({ type: 'setVisible', visible: false });
+    page.advance(100);
+    assert.strictEqual(page.tab().playing, false, 'auto-paused while hidden');
+    const from = p.edge.length;
+    page.send({ type: 'setVisible', visible: true });
+    const sent = p.edge.slice(from);
+    const reseek = sent.find((e) => e.ev === 'request') || null;
+    const restart = sent.find((e) => e.op === 'seekTime' && e.t === 0) || null;
+    const playAfter = !!restart && sent.some((e) => e.op === 'play' && e.seq > restart.seq);
+    expectOr(!restart || !restart.whilePending, `a second seek over the re-seek after show: ${JSON.stringify(restart)}`,
+      { reseek, restart, playAfter });
   });
 });
 

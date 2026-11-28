@@ -23,9 +23,9 @@ function mulberry32(seed) {
  *   every `vsyncMs`; each frame fires up to `jitterMs` late; a vsync is skipped with probability `dropRate`.
  */
 function createVirtualClock(start = 0, o = {}) {
-  const vsync = o.vsyncMs || VSYNC_MS;
-  const jitter = o.jitterMs || 0;
-  const drop = o.dropRate || 0;
+  const vsync = o.vsyncMs === undefined ? VSYNC_MS : o.vsyncMs;
+  const jitter = o.jitterMs === undefined ? 0 : o.jitterMs;
+  const drop = o.dropRate === undefined ? 0 : o.dropRate;
   if (!(vsync > 0) || !(drop >= 0 && drop < 1) || !(jitter >= 0)) {
     throw new RangeError(`virtual clock: vsyncMs > 0, 0 <= dropRate < 1, jitterMs >= 0 (got ${vsync}, ${drop}, ${jitter})`);
   }

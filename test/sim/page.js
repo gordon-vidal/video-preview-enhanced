@@ -176,6 +176,8 @@ function createPage(o) {
     leaks: () => ({ timers: clock.pending(), frames: clock.pendingFrames(), global: [...globalTimers.values()] }),
     /** The newest seq: intents and decoder events after this one come later. */
     seq: () => seq,
+    /** A fresh seq for something that happens now (a user intent the walk notes). */
+    nextSeq: () => ++seq,
     disposed: false,
     dispose() {
       if (page.disposed) return;
@@ -202,7 +204,9 @@ function createPage(o) {
 /** The repo file that set a timer: the first stack frame outside this harness and the clock. */
 function ownerOf(stack) {
   for (const line of String(stack).split(/\r?\n/).slice(1)) {
-    const m = /\(?([^()\s]+?):\d+:\d+\)?\s*$/.exec(line.trim());
+    // "at fn (C:\a b\x.js:1:2)" or "at C:\a b\x.js:1:2": the whole location, spaces included.
+    const where = line.trim().replace(/^at\s+/, '');
+    const m = /\((.+):\d+:\d+\)$/.exec(where) || /^([^()]+):\d+:\d+$/.exec(where);
     if (!m) continue;
     const file = path.relative(path.join(__dirname, '..', '..'), m[1]).split(path.sep).join('/');
     if (file !== 'test/sim/page.js' && file !== 'test/lib/virtual-clock.js') return file;
@@ -247,4 +251,4 @@ function withPage(name, o, fn) {
   } finally { page.dispose(); }
 }
 
-module.exports = { createPage, withPage, S };
+module.exports = { createPage, withPage, ownerOf, S };
