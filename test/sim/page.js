@@ -50,8 +50,19 @@ function createPage(o) {
   const rng = mulberry32(seed);
   const clock = createVirtualClock(0, { ...(o.vsync || {}), rng: mulberry32(seed ^ 0x9e3779b9) });
   const trace = [];
-  const push = (e) => { trace.push({ t: Math.round(clock.now() * 10) / 10, ...e }); if (trace.length > TRACE_MAX) trace.shift(); };
-  const factory = createFakeDecoderFactory({ clock, rng, model: o.model, onEvent: (e) => push({ k: 'edge', ...e }) });
+  /** One order for intents and decoder events (seq), so checks can tell which came first within a frame. */
+  let seq = 0;
+  const push = (e) => {
+    trace.push({ t: Math.round(clock.now() * 10) / 10, seq: e.seq || ++seq, ...e });
+    if (trace.length > TRACE_MAX) trace.shift();
+  };
+  /** The tab when a decoder event happens (set once the controller exists). */
+  let tabAt = () => null;
+  const factory = createFakeDecoderFactory({ clock, rng, model: o.model, onEvent: (e) => {
+    e.seq = ++seq;
+    e.tab = tabAt();
+    push({ k: 'edge', ...e });
+  } });
   const cfg = { page: 7, boot: 1, clips: o.clips, ...(o.tiles ? { tiles: o.tiles } : {}), ...(o.cfg || {}) };
   const html = unifiedHtml({
     cspSource: 'vsc-src:', uri: (...p) => `vsc:/media/${p.join('/')}`, base: 'vsc:/build', loader: 'libav-vpe.js',
@@ -83,7 +94,7 @@ function createPage(o) {
   let state;
   const vscode = { postMessage: (m) => posted.push(m), getState: () => state, setState: (s) => { state = s; } };
   /** Timers set through the bare global setTimeout (widgets such as media/controls.js toasts). */
-  const globalTimers = new Set();
+  const globalTimers = new Map();
   const restore = installGlobals(dom, clock, win, perf, globalTimers);
   let app;
   try {
@@ -94,6 +105,7 @@ function createPage(o) {
   } catch (e) { restore(); throw e; }
   const ui = app.ui;
   const tab = () => S.getTab(ui.getState());
+  tabAt = () => { const t = tab(); return { frame: t.frame, playing: t.playing }; };
   const send = (m) => { push({ k: 'host', type: m.type }); win.fire('message', { data: { page: 7, boot: 1, ...m } }); };
   const page = {
     S, app, ui, dom, doc: dom.doc, clock, rng, posted, trace, factory, seed,
@@ -161,7 +173,9 @@ function createPage(o) {
       return file;
     },
     /** What is still pending on the clock (after dispose: a leak), and how many came from the bare global setTimeout. */
-    leaks: () => ({ timers: clock.pending(), frames: clock.pendingFrames(), global: globalTimers.size }),
+    leaks: () => ({ timers: clock.pending(), frames: clock.pendingFrames(), global: [...globalTimers.values()] }),
+    /** The newest seq: intents and decoder events after this one come later. */
+    seq: () => seq,
     disposed: false,
     dispose() {
       if (page.disposed) return;
@@ -185,6 +199,17 @@ function createPage(o) {
   return page;
 }
 
+/** The repo file that set a timer: the first stack frame outside this harness and the clock. */
+function ownerOf(stack) {
+  for (const line of String(stack).split(/\r?\n/).slice(1)) {
+    const m = /\(?([^()\s]+?):\d+:\d+\)?\s*$/.exec(line.trim());
+    if (!m) continue;
+    const file = path.relative(path.join(__dirname, '..', '..'), m[1]).split(path.sep).join('/');
+    if (file !== 'test/sim/page.js' && file !== 'test/lib/virtual-clock.js') return file;
+  }
+  return '?';
+}
+
 /** The browser globals the widgets read directly, on the virtual clock; returns the undo. */
 function installGlobals(dom, clock, win, perf, globalTimers) {
   const G = {
@@ -194,7 +219,7 @@ function installGlobals(dom, clock, win, perf, globalTimers) {
     Element: FakeElement, HTMLElement: FakeElement, Node: FakeNode, performance: perf,
     setTimeout: (fn, ms) => {
       const id = clock.setTimeout(() => { globalTimers.delete(id); fn(); }, ms);
-      globalTimers.add(id);
+      globalTimers.set(id, ownerOf(new Error().stack));
       return id;
     },
     clearTimeout: (id) => { globalTimers.delete(id); clock.clearTimeout(id); },

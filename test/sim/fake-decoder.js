@@ -161,11 +161,11 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
     },
     // ---- transport ----
     seekFrame(i, force = false, land = 0) {
-      note({ op: 'seekFrame', frame: i, land, whilePending: p.seekTarget !== null && !p.playing });
+      note({ op: 'seekFrame', frame: i, land, ...callState() });
       p.seekTime(p.frameSeekTime(i), false, force, land, true);
     },
     seekTime(rel, stepping = false, force = false, land = 0, viaFrame = false) {
-      if (!viaFrame) note({ op: 'seekTime', t: rel, stepping: !!stepping, land, whilePending: p.seekTarget !== null && !p.playing });
+      if (!viaFrame) note({ op: 'seekTime', t: rel, stepping: !!stepping, land, ...callState() });
       if (p.vmode === undefined || p.disposed) return;
       const r = Math.max(0, Math.min(rel, tm.duration - 0.5 / tm.fps));
       const t = tm.startT + r;
@@ -182,7 +182,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
       seekAbs(t, k, false);
     },
     play() {
-      note({ op: 'play' });
+      note({ op: 'play', ...callState() });
       hooks.wake();
       if (p.playing || p.disposed) return;
       p.playing = true;
@@ -232,6 +232,8 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
       if (p.playing) p.anchor(fn ? fn() : time);
     },
     holdAt(t) { note({ op: 'holdAt', t }); p.anchor(t); },
+    /** Test knob: the reply to the request before the newest one arrives now (it must change nothing). */
+    replayStale() { const r = replies[replies.length - 2]; if (r) deliver(r, 'stale'); },
     /** Test knob: the seek on its way never lands (a dropped reply). */
     loseSeek() { if (pending) { pending.readyAt = Infinity; pending.lost = true; } },
     /** Test knob: the paused decoder moves on by itself to picture k (a picture due after a pause), and wakes. */
@@ -250,7 +252,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
     tick(now) {
       if (p.disposed || p.vmode === undefined) return;
       void now;
-      if (pending && clock.now() >= pending.readyAt) land();
+      if (pending && clock.now() >= pending.readyAt) deliver(pending.reply, 'reply');
       if (p.seekTarget !== null) return;
       if (p.hidden) return;
       if (!p.playing) {
@@ -273,6 +275,26 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
     const id = clock.setTimeout(() => { timers.delete(id); fn(); }, Math.max(0, ms));
     timers.add(id);
     return id;
+  }
+  /** What the page sees of a call's moment: a seek still on its way (paused), the last picture shown. */
+  function callState() {
+    return { whilePending: p.seekTarget !== null && !p.playing, pendingGen: pending ? pending.gen : null,
+      atEnd: p.shownK >= 0 && p.shownK === lastPic };
+  }
+  const realised = () => ({ shownT: p.shownT, shownCount: p.shownCount, seekTarget: p.seekTarget, pauseT: p.pauseT });
+  /** The requests' replies, oldest first (replayStale, the adversary's stale and duplicate replies). */
+  const replies = [];
+  /**
+   * A reply reaches the decoder: shown only when it answers the request on its way (media/engine.js and
+   * decoder-worker.js drop older gens). Every reply keeps the gen of the request it answers.
+   */
+  function deliver(r, kind) {
+    const before = realised();
+    const accepted = !!pending && pending.gen === r.gen;
+    if (accepted) land();
+    note({ ev: 'reply', gen: r.gen, kind, accepted, frame: frameAtOf(tm, pics[r.k].t), before, after: realised() });
+    hooks.wake();
+    return accepted;
   }
   function nextDecoded() {
     const k = p.shownK + 1;
@@ -320,14 +342,14 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
     const quick = model.quality && !cached ? model.quality : null;
     if (quick) ms = quick.quickMs;
     pending = { gen: p.gen, k, readyAt: clock.now() + ms, playAfter, quality: quick ? 'quick' : 'full', lost: !!(adv.dropSeeked && rng() < adv.dropSeeked) };
+    pending.reply = { gen: p.gen, k, quality: pending.quality };
+    replies.push(pending.reply);
+    if (replies.length > 8) replies.shift();
     if (pending.lost) pending.readyAt = Infinity;
     if (!cached) run = { lo: key, hi: -1 };
     note({ ev: 'request', gen: p.gen, pts: pics[k].t, frame: frameAtOf(tm, pics[k].t), cached, ms: Math.round(ms) });
     // An older request's reply that still arrives (adversary): it carries the old gen and must change nothing.
-    if (old && adv.stale && rng() < adv.stale) {
-      const stale = old;
-      later(() => { note({ ev: 'stale', gen: stale.gen, current: p.gen }); hooks.wake(); }, knob('seekBaseMs', 30) / 2);
-    }
+    if (old && adv.stale && rng() < adv.stale) later(() => deliver(old.reply, 'stale'), knob('seekBaseMs', 30) / 2);
     if (!pending.lost) later(() => hooks.wake(), ms);
     hooks.wake();
   }
@@ -338,7 +360,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
     run.lo = Math.min(run.lo < 0 ? s.k : run.lo, s.k);
     run.hi = Math.max(run.hi, s.k);
     hiAt = clock.now();
-    show(s.k, s.quality);
+    show(s.k, s.quality, s.gen);
     p.pauseT = pics[s.k].t;
     if (s.quality === 'quick') {
       const gen = p.gen;
@@ -355,17 +377,17 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
         if (!p.playing) startAhead();
       }, model.quality.sharpMs);
     }
-    if (adv.duplicate && rng() < adv.duplicate) { note({ ev: 'duplicate', gen: s.gen }); hooks.wake(); }
+    if (adv.duplicate && rng() < adv.duplicate) later(() => deliver(s.reply, 'duplicate'), 0);
     if (p.playing) { p.anchor(pics[s.k].t); p.runFromT = pics[s.k].t; } else if (s.quality !== 'quick') startAhead();
     hooks.wake();
   }
-  function show(k, quality) {
+  function show(k, quality, gen = p.gen) {
     p.shownK = k;
     p.shownT = pics[k].t;
     p.shownStale = false;
     p.shownCount++;
     p.quality = quality;
-    note({ ev: 'picture', gen: p.gen, pts: pics[k].t, frame: frameAtOf(tm, pics[k].t), quality });
+    note({ ev: 'picture', gen, pts: pics[k].t, frame: frameAtOf(tm, pics[k].t), quality });
     if (!p.firstShown) {
       p.firstShown = true;
       if (hooks.onReady) hooks.onReady();

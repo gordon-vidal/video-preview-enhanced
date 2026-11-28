@@ -26,12 +26,17 @@ function createVirtualClock(start = 0, o = {}) {
   const vsync = o.vsyncMs || VSYNC_MS;
   const jitter = o.jitterMs || 0;
   const drop = o.dropRate || 0;
+  if (!(vsync > 0) || !(drop >= 0 && drop < 1) || !(jitter >= 0)) {
+    throw new RangeError(`virtual clock: vsyncMs > 0, 0 <= dropRate < 1, jitterMs >= 0 (got ${vsync}, ${drop}, ${jitter})`);
+  }
   const rng = o.rng || mulberry32(1);
   let time = start;
   let seq = 0;
   const timers = new Map(); // id -> { at, seq, fn }
   /** Callbacks waiting for the next frame, and when that frame fires (null: none asked for). */
   let frameQueue = new Map();
+  /** The frame's callbacks while they run: cancelFrame of a later one in the same frame keeps it from running. */
+  let running = /** @type {Map<number, Function> | null} */ (null);
   let frameAt = /** @type {number | null} */ (null);
   let frameCount = 0;
   const nextVsync = () => {
@@ -52,11 +57,13 @@ function createVirtualClock(start = 0, o = {}) {
     const hit = next(limit);
     if (frameAt !== null && frameAt <= limit && (!hit || frameAt < hit.t.at)) {
       time = Math.max(time, frameAt);
-      const run = frameQueue;
+      running = frameQueue;
       frameQueue = new Map();
       frameAt = null;
       frameCount++;
-      for (const fn of run.values()) fn(time);
+      try {
+        for (const [id, fn] of running) { running.delete(id); fn(time); }
+      } finally { running = null; }
       return true;
     }
     if (!hit) return false;
@@ -81,6 +88,7 @@ function createVirtualClock(start = 0, o = {}) {
       return id;
     },
     cancelFrame(id) {
+      if (running) running.delete(id);
       frameQueue.delete(id);
       if (!frameQueue.size) frameAt = null;
     },
@@ -105,13 +113,14 @@ function createVirtualClock(start = 0, o = {}) {
      */
     runUntil(predicate, maxMs, opt = {}) {
       const { stepMs = vsync, context = null } = typeof opt === 'number' ? { stepMs: opt } : opt;
+      if (!(stepMs > 0) || !(maxMs >= 0)) throw new RangeError(`runUntil: stepMs > 0 and maxMs >= 0 (got ${stepMs}, ${maxMs})`);
       const t0 = time;
       while (!predicate()) {
         if (time - t0 >= maxMs) {
           const err = new Error(`runUntil: not true after ${maxMs} virtual ms (at ${time.toFixed(1)} ms)${context ? `\n${context()}` : ''}`);
           throw err;
         }
-        clock.advance(Math.min(stepMs, maxMs - (time - t0)) || stepMs);
+        clock.advance(Math.min(stepMs, maxMs - (time - t0)));
       }
       return time - t0;
     },

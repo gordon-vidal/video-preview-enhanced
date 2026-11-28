@@ -1,47 +1,52 @@
 'use strict';
-// node test/run.js unit --grep sim_: the page characterization simulator (docs/notes/playback-core-plan.md S2a).
-// Scripted scenarios for the "from S2" fixes of section 3.5 and seeded random walks checking invariants 1-9 (3.3),
-// all on today's page (test/sim/page.js) over FakeDecoderPort. Assertions read only intent (UI actions, the tab),
-// realised state (the bar, loading marks, the decoders' shown frame) and the decoder edge (calls and pictures).
-// Replay a walk: VPE_SIM_SEED=<seed> node test/run.js unit --grep sim_ (VPE_SIM_WALKS=<n> for more walks).
+// Scripted cases on today's page for the "from S2" fixes (docs/notes/playback-core-plan.md 3.5).
 const assert = require('assert');
 const { createVirtualClock, createFakeTimeSource, mulberry32 } = require('../lib/virtual-clock');
 const { buildTiming, frameAtOf, landingOf } = require('./fake-decoder');
 const { withPage, S } = require('./page');
-const { followerTime } = require('../../media/stepgoal');
-
+const { tileFrame, playbackFrame } = require('./oracle');
 const { createRunner } = require('./runner');
 
-/** Current-code bugs the scenarios found (see runner.js). */
+/** The expected behaviour failed; `evidence` is what a KNOWN entry checks to be sure it is that bug. */
+const expectOr = (ok, message, evidence) => { if (!ok) throw Object.assign(new Error(message), { evidence }); };
+
+/** Current-code bugs (docs/TESTING.md "Known issues"); each matcher checks the bug's own evidence. */
 const KNOWN = {
   'restore: a step made while a restarted decoder reopens survives the restore': {
     reason: 'restartPlayer\'s pendingRestore re-applies the frame from before the restart over a newer seek or step',
-    matches: (e) => /restore wins over the step/.test(e.message),
+    matches: (e) => !!e.evidence && e.evidence.intent === 102 && e.evidence.after === 100 && e.evidence.shown === 100,
   },
   'restore: a pause made while a restarted decoder reopens survives the restore': {
     reason: 'restartPlayer\'s pendingRestore re-applies { playing: true } over a pause pressed while the decoder reopened',
-    matches: (e) => /the pause stands/.test(e.message),
+    matches: (e) => !!e.evidence && e.evidence.pausedBefore === true && e.evidence.playingAfter === true
+      && e.evidence.newDecoderPlays === true,
   },
-  'play at the end: Play while a seek away from the last frame decodes plays from the seek\'s target': {
+  'play at the end: Play while a seek away from the last frame decodes plays from the target of the seek': {
     reason: 'restartAtEnd reads the shown (last) picture while a seek is on its way and restarts from 0',
-    matches: (e) => /plays from the target, not from 0/.test(e.message),
+    matches: (e) => !!e.evidence && !!e.evidence.restart && e.evidence.restart.t === 0 && e.evidence.restart.atEnd
+      && e.evidence.restart.whilePending && e.evidence.playAfter === true,
   },
   'Compare: Play where the clock tile is outside its clip (offset) moves the timeline': {
     reason: 'reconcile holds a clock outside its clip, and nothing else advances the shared frame',
-    matches: (e) => /the timeline moves/.test(e.message),
+    matches: (e) => !!e.evidence && e.evidence.oracle === null && e.evidence.clockPlaying === false && e.evidence.frame === 0,
   },
-  'dispose: a toast\'s hide timer does not outlive the page': {
+  'dispose: the hide timer of a toast does not outlive the page': {
     reason: 'media/controls.js toast() keeps a bare setTimeout that dispose does not clear',
-    matches: (e) => /toast timer after dispose/.test(e.message),
+    matches: (e) => !!e.evidence && e.evidence.frames === 0 && e.evidence.timers === 1
+      && e.evidence.global.length === 1 && e.evidence.global[0] === 'media/controls.js',
   },
 };
 const { test, done } = createRunner('page_sim', KNOWN);
 
 const clip = (id, fps, frames, extra = {}) => ({ id, name: `${id.toLowerCase()}.mp4`, fps, frames, width: 1280, height: 720, ...extra });
 const A30 = clip('A', 30, 90);
+/** The oracle's frame for tile `id` at the tab's shared frame, from the clips' fixture numbers (test/sim/oracle.js). */
+const oracle = (page, clips, id, t = page.tab()) => {
+  const by = Object.fromEntries(clips.map((c) => [c.id, c]));
+  return tileFrame(t.frame, by[id], by[page.clockId()], S.getOffset(t, id));
+};
 const edgeOf = (p, op) => p.edge.filter((e) => e.op === op);
 const seeksOf = (p) => p.edge.filter((e) => e.op === 'seekFrame' || e.op === 'seekTime');
-const lastPicture = (p) => p.edge.filter((e) => e.ev === 'picture').pop();
 /** Every frame from now on, until stopped: fn() must hold. */
 const always = (page, fn) => { let on = true; page.onFrame(() => { if (on) fn(); }); return () => { on = false; }; };
 
@@ -66,6 +71,21 @@ test('virtual clock: frames on the vsync grid, timers first on a tie, frames ask
   c.runAll();
   assert.strictEqual(n, 1);
   assert.strictEqual(c.pending(), 0);
+});
+
+test('virtual clock: a callback cancelled by another in the same frame does not run; bad options throw', () => {
+  const c = createVirtualClock();
+  const ran = [];
+  let idB = 0;
+  c.requestFrame(() => { ran.push('A'); c.cancelFrame(idB); });
+  idB = c.requestFrame(() => ran.push('B'));
+  c.requestFrame(() => ran.push('C'));
+  c.advance(20);
+  assert.deepStrictEqual(ran, ['A', 'C']);
+  assert.throws(() => createVirtualClock(0, { dropRate: 1 }), RangeError);
+  assert.throws(() => createVirtualClock(0, { dropRate: -0.1 }), RangeError);
+  assert.throws(() => c.runUntil(() => false, 100, 0), RangeError);
+  assert.throws(() => c.runUntil(() => false, 100, { stepMs: -5 }), RangeError);
 });
 
 test('virtual clock: seeded jitter and dropped vsyncs replay exactly; runUntil fails with its context', () => {
@@ -277,18 +297,14 @@ test('08eb884 Compare oracle: paused, every tile shows the frame playback shows 
       page.act('seek', g);
       page.settle();
       const t = page.tab();
+      const by = Object.fromEntries(MIXED.map((c) => [c.id, c]));
       for (const id of t.tiles) {
-        const want = page.app.engine.shownFrame(id, t.frame, S.getOffset(t, id), t.fps);
+        const want = oracle(page, MIXED, id, t);
         const p = page.player(id);
-        if (want.frame === null) { assert.strictEqual(p.isPlaying(), false); continue; }
-        assert.strictEqual(p.currentFrame(), want.frame, `shared ${g}: tile ${id}`);
-        // The playback rule (engine tick: due a quarter frame early, follower nudge): the same frame.
-        if (id === 'A') continue;
-        const fps = p.timing.fps;
-        const off = S.getOffset(t, id);
-        const offSec = off && off.unit === 'ms' ? off.v / 1000 : (Number(off && off.v) || Number(off) || 0) / fps;
-        const ft = followerTime(t.frame / t.fps, 0, offSec, fps);
-        assert.strictEqual(Math.floor(Number((ft * fps + 0.25).toFixed(6))), want.frame, `shared ${g}: tile ${id} step = playback`);
+        // The two formulations of the rule agree: rounded mapping (seek, step) and the playback presentation.
+        assert.strictEqual(playbackFrame(t.frame, by[id], by.A, S.getOffset(t, id)), want, `shared ${g}: tile ${id} step = playback`);
+        if (want === null) { assert.strictEqual(p.isPlaying(), false); continue; }
+        assert.strictEqual(p.currentFrame(), want, `shared ${g}: tile ${id}`);
       }
     }
   });
@@ -322,7 +338,7 @@ test('Compare playing: followers present what the clock presents (±1 frame, mix
       for (const id of ['B', 'C']) {
         const p = page.player(id);
         if (p.seekTarget !== null) continue;
-        const want = page.app.engine.shownFrame(id, t.frame, S.getOffset(t, id), t.fps).frame;
+        const want = oracle(page, MIXED, id, t);
         worst = Math.max(worst, Math.abs(p.currentFrame() - want));
       }
     });
@@ -332,7 +348,8 @@ test('Compare playing: followers present what the clock presents (±1 frame, mix
 });
 
 test('Compare: a clock switch keeps the new clock\'s position; out-of-range tiles never play', () => {
-  withPage('cmp-clock-switch', { clips: [clip('A', 30, 300), clip('B', 30, 300)], tiles: ['A', 'B'] }, (page) => {
+  const clips = [clip('A', 30, 300), clip('B', 30, 300)];
+  withPage('cmp-clock-switch', { clips, tiles: ['A', 'B'] }, (page) => {
     page.open().settle();
     page.commit((ws) => S.setOffset(ws, 'B', -60), 'offset B -60');
     page.act('seek', 30);
@@ -341,8 +358,7 @@ test('Compare: a clock switch keeps the new clock\'s position; out-of-range tile
     let bad = 0;
     always(page, () => {
       const t = page.tab();
-      const s = page.app.engine.shownFrame('B', t.frame, S.getOffset(t, 'B'), t.fps);
-      if (s.frame === null && b.isPlaying()) bad++;
+      if (oracle(page, clips, 'B', t) === null && b.isPlaying()) bad++;
     });
     page.act('playPause');
     page.advance(1500);
@@ -355,8 +371,8 @@ test('Compare: a clock switch keeps the new clock\'s position; out-of-range tile
     const t = page.tab();
     assert.strictEqual(page.clockId(), 'B');
     assert.strictEqual(b.currentFrame(), bAt, 'the new clock stays where it was');
-    assert.strictEqual(page.app.engine.shownFrame('B', t.frame, S.getOffset(t, 'B'), t.fps).frame, bAt, 'and the bar says its position');
-    assert.strictEqual(page.player('A').currentFrame(), page.app.engine.shownFrame('A', t.frame, S.getOffset(t, 'A'), t.fps).frame);
+    assert.strictEqual(oracle(page, clips, 'B', t), bAt, 'and the bar says its position');
+    assert.strictEqual(page.player('A').currentFrame(), oracle(page, clips, 'A', t));
   });
 });
 
@@ -744,7 +760,7 @@ test('remote quality: the quick picture ends the wait (no ring), the sharp one r
   });
 });
 
-test('adversary: stale and duplicate replies change nothing the page shows', () => {
+test('adversary: stale and duplicate replies keep the gen of their request and change nothing the page shows', () => {
   const model = () => ({ seekBaseMs: 60, adversary: { stale: 1, duplicate: 1 } });
   withPage('adversary', { clips: [clip('A', 30, 300)], seed: 5, model }, (page) => {
     page.open().settle();
@@ -755,9 +771,35 @@ test('adversary: stale and duplicate replies change nothing the page shows', () 
     page.act('seek', 150);
     page.settle();
     const p = page.player();
-    assert.ok(p.edge.some((e) => e.ev === 'stale') && p.edge.some((e) => e.ev === 'duplicate'), 'the faults happened');
+    const late = p.edge.filter((e) => e.ev === 'reply' && e.kind !== 'reply');
+    assert.ok(late.some((e) => e.kind === 'stale') && late.some((e) => e.kind === 'duplicate'), 'the faults happened');
+    for (const e of late) {
+      assert.strictEqual(e.accepted, false, JSON.stringify(e));
+      assert.deepStrictEqual(e.after, e.before, 'a dropped reply changes nothing');
+    }
     assert.strictEqual(page.tab().frame, 150);
     assert.strictEqual(p.currentFrame(), 150);
+  });
+});
+
+test('adversary: a stale reply after a newer request landed leaves the bar, the picture and the rest alone', () => {
+  withPage('stale-after-landing', { clips: [clip('A', 30, 300)] }, (page) => {
+    page.open().settle();
+    page.act('seek', 40);
+    page.settle();
+    page.act('seek', 200);
+    page.settle();
+    const p = page.player();
+    const before = { bar: page.bar(), tab: page.tab().frame, shown: p.shownT, count: p.shownCount };
+    const frames = page.clock.frames();
+    p.replayStale();
+    page.settle();
+    const reply = p.edge.filter((e) => e.ev === 'reply').pop();
+    assert.strictEqual(reply.kind, 'stale');
+    assert.ok(reply.gen < p.gen && reply.frame === 40, `the reply answers the older request: ${JSON.stringify(reply)}`);
+    assert.strictEqual(reply.accepted, false);
+    assert.deepStrictEqual({ bar: page.bar(), tab: page.tab().frame, shown: p.shownT, count: p.shownCount }, before);
+    assert.ok(page.clock.frames() - frames <= 1, 'one wake, then rest');
   });
 });
 
@@ -799,12 +841,15 @@ test('restore: a step made while a restarted decoder reopens survives the restor
     page.settle();
     page.send({ type: 'libav', clipId: 'A', meta: { native: false } });
     page.advance(40);
+    assert.strictEqual(page.player().firstShown, false, 'the new decoder is still opening');
     page.act('nextFrame');
     page.act('nextFrame');
-    assert.strictEqual(page.tab().frame, 102, 'the bar keeps the step');
+    const intent = page.tab().frame;
+    assert.strictEqual(intent, 102, 'the bar keeps the step');
     page.settle();
-    assert.strictEqual(page.tab().frame, 102, 'restore wins over the step');
-    assert.strictEqual(page.player().currentFrame(), 102);
+    const after = page.tab().frame;
+    expectOr(after === 102 && page.player().currentFrame() === 102, `the step stands: bar ${after}`,
+      { intent, after, shown: page.player().currentFrame() });
   });
 });
 
@@ -815,27 +860,38 @@ test('restore: a pause made while a restarted decoder reopens survives the resto
     page.advance(500);
     page.send({ type: 'libav', clipId: 'A', meta: { native: false } });
     page.advance(40);
+    assert.strictEqual(page.player().firstShown, false, 'the new decoder is still opening');
     page.act('playPause');
+    const pausedBefore = !page.tab().playing;
+    assert.ok(pausedBefore, 'the pause is taken at once');
     page.advance(1000);
-    assert.strictEqual(page.tab().playing, false, 'the pause stands');
+    expectOr(!page.tab().playing, 'the pause stands',
+      { pausedBefore, playingAfter: page.tab().playing, newDecoderPlays: page.player().isPlaying() });
   });
 });
 
-test('play at the end: Play while a seek away from the last frame decodes plays from the seek\'s target', () => {
+test('play at the end: Play while a seek away from the last frame decodes plays from the target of the seek', () => {
   withPage('known-play-at-end', { clips: [A30], model: () => ({ seekBaseMs: 300 }) }, (page) => {
     page.open().settle();
     page.act('seek', 89);
     page.settle();
     page.act('seek', 50);
     page.advance(20);
+    const p = page.player();
+    assert.ok(p.seekTarget !== null, 'the seek to 50 is still on its way');
+    const from = p.edge.length;
     page.act('playPause');
+    const sent = p.edge.slice(from);
+    const restart = sent.find((e) => e.op === 'seekTime' && e.t === 0) || null;
+    const playAfter = !!restart && sent.some((e) => e.op === 'play' && e.seq > restart.seq);
     page.advance(400);
-    assert.ok(page.tab().frame >= 50, `plays from the target, not from 0: ${page.tab().frame}`);
+    expectOr(page.tab().frame >= 50, `plays from the target: ${page.tab().frame}`, { restart, playAfter });
   });
 });
 
 test('Compare: Play where the clock tile is outside its clip (offset) moves the timeline', () => {
-  withPage('known-clock-outside', { clips: [clip('A', 30, 120), clip('B', 30, 90)], tiles: ['A', 'B'] }, (page) => {
+  const clips = [clip('A', 30, 120), clip('B', 30, 90)];
+  withPage('known-clock-outside', { clips, tiles: ['A', 'B'] }, (page) => {
     page.open().settle();
     page.commit((ws) => S.setOffset(ws, 'B', -10), 'offset B -10');
     page.act('setClock', 'B');
@@ -844,11 +900,12 @@ test('Compare: Play where the clock tile is outside its clip (offset) moves the 
     page.act('playPause');
     page.advance(1000);
     assert.ok(page.tab().playing);
-    assert.ok(page.tab().frame >= 20, `the timeline moves: ${page.tab().frame}`);
+    expectOr(page.tab().frame >= 20, `the timeline moves: ${page.tab().frame}`,
+      { oracle: oracle(page, clips, 'B'), clockPlaying: page.player('B').isPlaying(), frame: page.tab().frame });
   });
 });
 
-test('dispose: a toast\'s hide timer does not outlive the page', () => {
+test('dispose: the hide timer of a toast does not outlive the page', () => {
   let leaks = null;
   withPage('known-toast', { clips: [A30] }, (page) => {
     page.open().settle();
@@ -856,7 +913,7 @@ test('dispose: a toast\'s hide timer does not outlive the page', () => {
     page.dispose();
     leaks = page.leaks();
   });
-  assert.deepStrictEqual(leaks, { timers: 0, frames: 0, global: 0 }, 'toast timer after dispose');
+  expectOr(!leaks.timers && !leaks.frames, `left after dispose: ${JSON.stringify(leaks)}`, leaks);
 });
 
 done();
