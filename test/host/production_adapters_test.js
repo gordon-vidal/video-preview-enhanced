@@ -446,10 +446,10 @@ function makeBridge(/** @type {{ page?: string, boot?: string }} */ env = { page
     }
   }
 
-  // ---- engine: a paused seek / step lands where playback shows the tile (media/stepgoal.js followerTime) ----
+  // ---- engine: a paused seek / step lands where playback shows the tile (media/playback/sync.ts followerTime) ----
   {
     const { tileFrameAt, offsetSeconds } = VpeEngineAdapter;
-    const { followerTime } = require('../../media/stepgoal.js');
+    const { followerTime } = require('../../media/dist/playback-core').sync;
     const pairs = [[25, 25], [24, 60], [60, 24], [30, 25], [25, 30], [23.976, 29.97], [29.97, 23.976], [50, 59.94], [24, 24]];
     const offsets = [0, 3, -7, 1.5, { unit: 'ms', v: 24 }, { unit: 'ms', v: -24 }, { unit: 'ms', v: 62.5 }, { unit: 'ms', v: 1000 }];
     for (const [tileFps, clockFps] of pairs) {

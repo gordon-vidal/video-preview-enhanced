@@ -23,9 +23,6 @@ const KNOWN_WALK = [
     matches: (e) => e.inv === '3 (restore)' && e.evidence.restored.frame === e.evidence.restore.frame
       && e.evidence.restored.playing === e.evidence.restore.playing
       && (e.evidence.intent.frame !== e.evidence.restore.frame || e.evidence.intent.playing !== e.evidence.restore.playing) },
-  { id: 'clock-outside-clip', reason: 'Compare: Play where the clock tile is outside its clip (its offset) holds the clock, the timeline freezes',
-    matches: (e) => e.inv === '6 (clock)' && e.evidence.target === null && e.evidence.clockPlaying === false
-      && e.evidence.framesStill >= 60 },
   { id: 'toast-timer', reason: 'the hide timer of a toast (media/controls.js, a bare setTimeout) outlives dispose',
     matches: (e) => e.inv === '8 (dispose)' && e.evidence.frames === 0 && e.evidence.global.length === 1
       && e.evidence.timers === 1 && e.evidence.global[0] === 'media/controls.js' },

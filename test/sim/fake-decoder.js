@@ -150,13 +150,9 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
     },
     syncState() {
       const next = nextDecoded();
-      const due = p.pauseT + 0.25 / tm.fps;
-      const current = p.shownT !== null && !p.shownStale;
-      const ready = p.seekTarget === null && current && p.startT !== null;
       return Object.freeze({
         startT: p.startT, shownT: p.shownT, pauseT: p.pauseT, seekTarget: p.seekTarget, nextQueuedT: next ? next.t : null,
-        eof: p.eof, gen: p.gen, fps: tm.fps, shownCount: p.shownCount, current,
-        settled: ready && /** @type {number} */ (p.shownT) <= due + 1e-6 && (next ? next.t > due : p.eof),
+        eof: p.eof, gen: p.gen, fps: tm.fps, shownCount: p.shownCount, current: p.shownT !== null && !p.shownStale,
       });
     },
     // ---- transport ----

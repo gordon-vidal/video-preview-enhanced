@@ -43,8 +43,8 @@ const UNIFIED_SCRIPTS = [
   'debug-probe.js', 'frame-player.js',
   // Preact, Signals and Floating UI bundled from media/ui/ (npm run build:ui): the globalThis.VpeWebviewUi bridge.
   'dist/webview-ui.js',
-  // ... plus Compare's tiles (stepgoal.js: VpeStepGoal, read by player-unified.js).
-  'stepgoal.js', 'compare-grid.js', 'compare-compositor.js', 'compare-metrics.js',
+  // ... plus Compare's tiles.
+  'compare-grid.js', 'compare-compositor.js', 'compare-metrics.js',
   'compare-debug.js',
   // Reusable UI primitives, pure state and the shared UI controller: loaded before player-ui.js.
   'ui-primitives.js', 'player-state.js', 'player-ui-tiles.js', 'player-ui-input.js', 'player-ui-tools.js', 'player-ui-lifecycle.js',

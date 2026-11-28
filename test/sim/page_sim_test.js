@@ -21,10 +21,6 @@ const KNOWN = {
     matches: (e) => !!e.evidence && e.evidence.pausedBefore === true && e.evidence.playingAfter === true
       && e.evidence.newDecoderPlays === true,
   },
-  'Compare: Play where the clock tile is outside its clip (offset) moves the timeline': {
-    reason: 'reconcile holds a clock outside its clip, and nothing else advances the shared frame',
-    matches: (e) => !!e.evidence && e.evidence.oracle === null && e.evidence.clockPlaying === false && e.evidence.frame === 0,
-  },
   'dispose: the hide timer of a toast does not outlive the page': {
     reason: 'media/controls.js toast() keeps a bare setTimeout that dispose does not clear',
     matches: (e) => !!e.evidence && e.evidence.frames === 0 && e.evidence.timers === 1
@@ -883,6 +879,64 @@ test('play at the end: Play after the seek away decoded but before its picture i
   });
 });
 
+test('Compare: Play where the clock tile is outside its clip (offset) moves the timeline', () => {
+  const clips = [clip('A', 30, 120), clip('B', 30, 90)];
+  withPage('clock-outside', { clips, tiles: ['A', 'B'] }, (page) => {
+    page.open().settle();
+    page.commit((ws) => S.setOffset(ws, 'B', -10), 'offset B -10');
+    page.act('setClock', 'B');
+    page.act('seek', 0);
+    page.settle();
+    page.act('playPause');
+    page.advance(1000);
+    assert.ok(page.tab().playing);
+    assert.ok(page.tab().frame >= 20, `the timeline moves: ${page.tab().frame}`);
+    assert.ok(page.player('B').isPlaying(), 'the clock plays once it is inside its clip');
+    assert.strictEqual(page.player('B').currentFrame(), oracle(page, clips, 'B'), 'the clock shows its frame');
+  });
+});
+
+test('Compare: a Loop wrap to 0 with the clock tile outside its clip plays on', () => {
+  const clips = [clip('A', 30, 120), clip('B', 30, 90)];
+  withPage('clock-outside-loop', { clips, tiles: ['A', 'B'] }, (page) => {
+    page.open().settle();
+    page.commit((ws) => S.setOffset(ws, 'B', -10), 'offset B -10');
+    page.act('setClock', 'B');
+    page.act('loop');
+    page.act('seek', 80);
+    page.settle();
+    page.act('playPause');
+    page.runUntil(() => page.tab().frame < 10, 3000, 'wrapped to the start');
+    page.runUntil(() => page.tab().frame >= 20, 1500, 'the timeline moves after the wrap');
+    assert.ok(page.tab().playing && page.player('B').isPlaying(), 'the clock plays again inside its clip');
+    assert.ok(page.player('A').isPlaying(), 'the follower plays');
+  });
+});
+
+test('Compare: a seek while the clock tile is outside its clip paces on from the new frame', () => {
+  const clips = [clip('A', 30, 120), clip('B', 30, 90)];
+  withPage('clock-outside-seek', { clips, tiles: ['A', 'B'] }, (page) => {
+    page.open().settle();
+    page.commit((ws) => S.setOffset(ws, 'B', -40), 'offset B -40');
+    page.act('setClock', 'B');
+    page.act('seek', 0);
+    page.settle();
+    page.act('playPause');
+    page.advance(300);
+    const before = page.tab().frame;
+    assert.ok(before >= 6 && before <= 12, `paced at about 30 fps: ${before}`);
+    page.act('seek', 2);
+    page.advance(1000 / 60);
+    assert.ok(page.tab().frame <= 3, `the seek stands: ${page.tab().frame}`);
+    page.advance(500);
+    assert.ok(page.tab().frame >= 14 && page.tab().frame <= 19, `paced from the seek: ${page.tab().frame}`);
+    assert.ok(!page.player('B').isPlaying(), 'the clock stays outside its clip');
+    assert.ok(page.player('A').isPlaying(), 'the follower plays');
+    const lag = oracle(page, clips, 'A') - page.player('A').currentFrame();
+    assert.ok(lag >= 0 && lag <= 1, `the follower shows the paced frame: ${lag}`);
+  });
+});
+
 // ---- current-code bugs the walks found (quarantined in KNOWN above; each is the walks' exact reproduction) ----
 
 test('restore: a step made while a restarted decoder reopens survives the restore', () => {
@@ -941,22 +995,6 @@ test('resume on show: the last picture of a sound tail does not restart from 0 o
     const playAfter = !!restart && sent.some((e) => e.op === 'play' && e.seq > restart.seq);
     expectOr(!restart || !restart.whilePending, `a second seek over the re-seek after show: ${JSON.stringify(restart)}`,
       { reseek, restart, playAfter });
-  });
-});
-
-test('Compare: Play where the clock tile is outside its clip (offset) moves the timeline', () => {
-  const clips = [clip('A', 30, 120), clip('B', 30, 90)];
-  withPage('known-clock-outside', { clips, tiles: ['A', 'B'] }, (page) => {
-    page.open().settle();
-    page.commit((ws) => S.setOffset(ws, 'B', -10), 'offset B -10');
-    page.act('setClock', 'B');
-    page.act('seek', 0);
-    page.settle();
-    page.act('playPause');
-    page.advance(1000);
-    assert.ok(page.tab().playing);
-    expectOr(page.tab().frame >= 20, `the timeline moves: ${page.tab().frame}`,
-      { oracle: oracle(page, clips, 'B'), clockPlaying: page.player('B').isPlaying(), frame: page.tab().frame });
   });
 });
 
