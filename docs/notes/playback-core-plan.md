@@ -836,7 +836,7 @@ interface TransportState { phase: Phase; endReason?: 'natural'|'stopped'|'error'
 interface SyncState { lagging: string | null; outOfRange: Record<string, boolean>; followerTime(tileId): number }
 // Owns: unified followerClock/followerTimeFn, holdLagging + LOCK_STALL_MS, syncFollowers, reconcile corrections,
 // setup/setupKey, corrected; engine setFollowerMode/holdAt/retargetPaused/syncState.settled; adapter
-// setSoundSource/applySound; stepgoal followerTime/followerSeekAction. Clock tile, offsets, sound = intent (2.0).
+// setSoundSource/applySound; stepgoal followerTime. Clock tile, offsets, sound = intent (2.0).
 
 // preview-scheduler.js — thumbs.js scheduling half (slot grid, hover/rest/kick priority, pass pacing, fill plan)
 

@@ -46,25 +46,6 @@ export function soundIdOf(tiles: readonly string[], o: { source?: string | null;
   return clockIdOf(tiles, o.clockId) ?? null;
 }
 
-type StepTile = {
-  gen: number; seekTarget: number | null; pauseT: number; shownT: number | null; eof: boolean; current?: boolean;
-} & ({ nextQueuedT: number | null } | { queue: { t: number }[] });
-
-/**
- * A follower already decoding for this step gets to show its picture before a correction. A picture shown before the
- * tile's last seek or jump (current false) does not continue into its queue: it is never kept, whatever its time.
- */
-export function followerSeekAction(tile: StepTile, target: number, early: number, stepGen?: number):
-  'wait' | 'keep' | 'seek' {
-  const next = 'nextQueuedT' in tile ? tile.nextQueuedT : tile.queue[0]?.t ?? null;
-  const shownFits = tile.shownT !== null && tile.shownT <= target + early + 1e-6;
-  if (tile.gen === stepGen && (tile.seekTarget !== null
-    || (next !== null ? next <= tile.pauseT + early : shownFits && !tile.eof))) return 'wait';
-  if (tile.seekTarget === null && shownFits && tile.current !== false
-    && (next !== null ? next > target + early : tile.eof)) return 'keep';
-  return 'seek';
-}
-
 /** How far a playing follower is behind its due time, or null when it does not lag (done, waiting for its time). */
 export function lagOf(st: TileSync, due: number): number | null {
   if (st.eof && st.nextQueuedT === null) return null;
@@ -105,7 +86,7 @@ export function createSync({ clock }: { clock: Clock }) {
   let lockClock: object | null = null;
   let lockGen = -1;
   let sample: Sample | null | undefined;
-  let pacer: { sec: number; at: number; rate: number; frame: number; last: number } | null = null;
+  let pacer: { sec: number; at: number; rate: number; frame: number } | null = null;
 
   const tilesOf = (key: string) => key.slice(0, key.lastIndexOf('|'));
   const pacedAt = (p: { sec: number; at: number; rate: number }, now: number) => p.sec + ((now - p.at) / 1000) * p.rate;
@@ -147,15 +128,15 @@ export function createSync({ clock }: { clock: Clock }) {
     pace(o: { active: boolean; frame: number; fps: number; rate: number }) {
       if (!o.active || !(o.fps > 0)) { pacer = null; return null; }
       const now = clock.now();
-      if (!pacer || pacer.frame !== o.frame) pacer = { sec: o.frame / o.fps, at: now, rate: o.rate, frame: o.frame, last: 0 };
+      if (!pacer || pacer.frame !== o.frame) pacer = { sec: o.frame / o.fps, at: now, rate: o.rate, frame: o.frame };
       else if (pacer.rate !== o.rate) pacer = { ...pacer, sec: pacedAt(pacer, now), at: now, rate: o.rate };
-      pacer.last = pacedAt(pacer, now);
-      return { sec: pacer.last, frame: Math.floor(pacer.last * o.fps + 1e-6) };
+      const sec = pacedAt(pacer, now);
+      return { sec, frame: Math.floor(sec * o.fps + 1e-6) };
     },
     /** The pacer published `frame` (clamped by the timeline): later ticks measure from there. */
     paced(frame: number) { if (pacer) pacer.frame = frame; },
-    /** The paced shared time of the last tick, while the tab is still on its frame (between ticks it does not run on). */
-    pacedSec: (frame: number) => (pacer && pacer.frame === frame ? pacer.last : null),
+    /** Between ticks, followers read the last paced frame while it is still on the tab. */
+    pacedSec: (frame: number, fps: number) => (pacer && pacer.frame === frame && fps > 0 ? frame / fps : null),
 
     /** One sample of the clock per tick: every follower's time this tick comes from it. */
     begin(s: Sample | null) { sample = s; },

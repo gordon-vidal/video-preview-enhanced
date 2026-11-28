@@ -913,6 +913,24 @@ test('Compare: a Loop wrap to 0 with the clock tile outside its clip plays on', 
   });
 });
 
+test('Compare: a follower stays on the shared frame between paced frame advances', () => {
+  const clips = [clip('A', 30, 120), clip('B', 30, 90)];
+  withPage('clock-outside-fractional', { clips, tiles: ['A', 'B'], vsync: { vsyncMs: 25 } }, (page) => {
+    page.open().settle();
+    page.commit((ws) => S.setOffset(ws, 'B', -10), 'offset B -10');
+    page.act('setClock', 'B');
+    page.act('seek', 0);
+    page.settle();
+    page.act('playPause');
+    page.advance(50); // First tick anchors the pacer. The second is 0.75 frames later.
+    assert.strictEqual(page.tab().frame, 0);
+    assert.strictEqual(page.player('A').currentFrame(), 0, 'the follower stays on the published frame');
+    page.advance(25);
+    assert.strictEqual(page.tab().frame, 1);
+    assert.strictEqual(page.player('A').currentFrame(), 1, 'the follower advances with the shared frame');
+  });
+});
+
 test('Compare: a seek while the clock tile is outside its clip paces on from the new frame', () => {
   const clips = [clip('A', 30, 120), clip('B', 30, 90)];
   withPage('clock-outside-seek', { clips, tiles: ['A', 'B'] }, (page) => {

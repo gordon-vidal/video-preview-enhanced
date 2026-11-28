@@ -154,7 +154,7 @@ const close = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-9, `${msg}: ${a} vs 
   const vc = createVirtualClock();
   const s = Y.createSync({ clock: { now: () => vc.now() } });
   assert.equal(s.pace({ active: false, frame: 0, fps: 30, rate: 1 }), null);
-  assert.equal(s.pacedSec(0), null);
+  assert.equal(s.pacedSec(0, 30), null);
   assert.deepEqual(s.pace({ active: true, frame: 3, fps: 30, rate: 1 }), { sec: 0.1, frame: 3 }, 'anchored at the tab frame');
   vc.advance(500);
   const r = s.pace({ active: true, frame: 3, fps: 30, rate: 1 });
@@ -162,33 +162,14 @@ const close = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-9, `${msg}: ${a} vs 
   assert.equal(r.frame, 18);
   s.paced(r.frame);
   vc.advance(1000);
-  close(s.pacedSec(18), 0.6, 'between ticks it does not run on');
-  assert.equal(s.pacedSec(4), null, 'the tab left the paced frame');
+  close(s.pacedSec(18, 30), 0.6, 'between ticks it does not run on');
+  assert.equal(s.pacedSec(4, 30), null, 'the tab left the paced frame');
   close(s.pace({ active: true, frame: 18, fps: 30, rate: 2 }).sec, 1.6, 'a rate change keeps the time');
   vc.advance(500);
   close(s.pace({ active: true, frame: 18, fps: 30, rate: 2 }).sec, 2.6, 'then runs at the rate');
   assert.deepEqual(s.pace({ active: true, frame: 40, fps: 30, rate: 2 }).frame, 40, 'a seek re-anchors');
   assert.equal(s.pace({ active: true, frame: 40, fps: 0, rate: 1 }), null, 'no rate: no pacing');
-  assert.equal(s.pacedSec(40), null);
-}
-
-// ---- follower seek action ----
-{
-  const early = 0.25 / 25;
-  const tile = { gen: 7, seekTarget: 1.01, pauseT: 1.01, shownT: 0.96, queue: [], eof: false };
-  assert.equal(Y.followerSeekAction(tile, 1.025, early, 7), 'wait', 'keep the current step seek in flight');
-  assert.equal(Y.followerSeekAction(tile, 1.025, early, 6), 'seek', 'an unrelated seek can be replaced');
-  tile.seekTarget = null;
-  tile.queue = [{ t: 1 }, { t: 1.04 }];
-  assert.equal(Y.followerSeekAction(tile, 1.025, early, 7), 'wait', 'let the due frame present first');
-  tile.shownT = tile.queue.shift().t;
-  assert.equal(Y.followerSeekAction(tile, 1.025, early, 7), 'keep', 'the decoded picture covers the corrected goal');
-  assert.equal(Y.followerSeekAction(tile, 0.98, early, 7), 'seek', 'a correction outside that picture still seeks');
-  const stale = { gen: 8, seekTarget: null, pauseT: 5.008, shownT: 0.3, nextQueuedT: 5.033, eof: false, current: false };
-  assert.equal(Y.followerSeekAction(stale, 4.975, early), 'seek', 'a step back never keeps a stale picture');
-  assert.equal(Y.followerSeekAction({ ...stale, current: true }, 4.975, early), 'keep');
-  assert.equal(Y.followerSeekAction({ ...stale, current: true, nextQueuedT: null, eof: true, shownT: 4.9 }, 4.975, early), 'keep',
-    'at its end the last picture stays');
+  assert.equal(s.pacedSec(40, 30), null);
 }
 
 // ---- clock position: its picture once its seek is done, else its running time ----

@@ -42,7 +42,7 @@ const OUT = path.join(__dirname, '..', 'out');
  * Boots the page. `clips`: the config's clips (all of them tiles when `tiles` says so); `model(clip)`: the fake
  * decoder's model per clip; `seed`: the PRNG (latency jitter, vsync jitter, adversary).
  * @param {{ clips: any[], tiles?: string[], cfg?: any, model?: (clip: any) => any, seed?: number,
- *   vsync?: { jitterMs?: number, dropRate?: number }, prefs?: any }} o
+ *   vsync?: { vsyncMs?: number, jitterMs?: number, dropRate?: number }, prefs?: any }} o
  */
 function createPage(o) {
   const seed = o.seed === undefined ? 1 : o.seed;

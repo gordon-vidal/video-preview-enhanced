@@ -906,13 +906,12 @@
     /**
      * Compare plays with the clock tile outside its clip: the paced frame moves the bar until the clock comes in
      * (reconcile then seeks and plays it); at the timeline's end the clock's end handling runs.
-     * @param {any} t @param {string} id @param {{ frame: number, from: number }} pace
+     * @param {any} t @param {string} id @param {{ frame: number, from: number, max: number }} pace
      */
     function pumpPaced(t, id, pace) {
       // The tick moved the tab itself (a goto, a restore): the next tick paces from there.
       if (t.frame !== pace.from || !t.playing) return;
-      const max = Number(t.maxFrame) > 0 ? Number(t.maxFrame) : Infinity;
-      const f = Math.max(0, Math.min(max, pace.frame));
+      const { frame: f, max } = pace;
       syncCore.paced(f);
       if (f !== t.frame) publishFrame(id, f);
       if (f >= max) {
@@ -1223,7 +1222,7 @@
       if (t.tiles.length < 2) return null;
       const cid = clockIdOf(t);
       const c = players.get(cid);
-      const paced = syncCore.pacedSec(t.frame);
+      const paced = syncCore.pacedSec(t.frame, Number(t.fps));
       if (paced !== null) return { clockRel: paced, clockOffset: 0, virtual: true };
       if (!c || typeof c.syncState !== 'function') return null;
       const cs = c.syncState();
@@ -1303,11 +1302,13 @@
       const cid = clockIdOf(t);
       const c = players.get(cid);
       const outside = t.tiles.length >= 2 && !!t.playing && !!c && targetOf(t, cid) === null && playingOf(c) !== true;
-      const r = syncCore.pace({ active: outside, frame: t.frame, fps: Number(t.fps) || 0, rate: rateNow() });
-      paced = r && { frame: r.frame, from: t.frame };
-      syncCore.begin(sampleClock());
+      const fps = Number(t.fps) || 0;
+      const r = syncCore.pace({ active: outside, frame: t.frame, fps, rate: rateNow() });
+      const max = Number(t.maxFrame) > 0 ? Number(t.maxFrame) : Infinity;
+      paced = r && { frame: Math.max(0, Math.min(max, r.frame)), from: t.frame, max };
+      syncCore.begin(paced ? { clockRel: paced.frame / fps, clockOffset: 0, virtual: true } : sampleClock());
     }
-    /** The paced shared frame of this tick and the tab's frame it was paced from, or null. @type {{ frame: number, from: number } | null} */
+    /** @type {{ frame: number, from: number, max: number } | null} */
     let paced = null;
 
     /**
