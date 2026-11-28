@@ -1155,6 +1155,12 @@ move together; S5-S8 finish the separation; S9 can be pulled forward; S10 only i
 S0 ~240 checks / ~33 min; after S5 ~150 / ~22 min; after S11 ~65 checks in 10 scenarios / ~10 min. Total **~45-55
 sessions** (S4 and S1's fix-ups are the uncertain ones).
 
+**S2a implemented.** `test/sim/` (layer 1): the virtual clock gained vsync frames, `runUntil` and a fake audio
+time source; `FakeDecoderPort` models the timing, read-ahead, latency, end, error, quality and adversary cases of
+3.2. 53 scripted cases cover the "from S2" rows of 3.5 and 100 seeded walks check invariants 1-9 in about 10 s. The
+walks found five current-code bugs, quarantined in [TESTING.md](../TESTING.md#known-issues-quarantined). Invariant 9
+is structural until S4: the fake drops stale replies by generation as `engine.js` does.
+
 ### 4.1 Parity checklist (run at every step; each line names its proving test after the step)
 
 - Play / pause / step ±1 exact on WebCodecs (Annex-B and avcC containers), WebAssembly, native, frame-player; seek

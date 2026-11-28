@@ -1,0 +1,461 @@
+'use strict';
+// FakeDecoderPort for the page simulator (docs/notes/playback-core-plan.md 3.2): a decoder with the legacy engine
+// surface media/player-unified.js reads today (seekTarget, shownStale, catchUp, skipping, eof, syncState(),
+// setFollowerMode, holdAt, currentFrame(), settled(), playbackPhase() ...), on a virtual clock, from a timing model.
+// Its rules copy media/engine.js where the page can see them (frameAt, frameSeekTime, play at the end, pause, the
+// end / stopped split, follower clock); its latency, read-ahead and faults are knobs. Every call into it and every
+// picture it shows is recorded (`edge`): the decoder side of the characterization boundary.
+
+const { createFakeTimeSource } = require('../lib/virtual-clock');
+
+const PAUSED_AHEAD_S = 1; // media/engine.js keeps decoding about a second ahead of a paused picture
+const DECODE_TRIES = 3; // media/engine.js decodeError: stop after three failures at one spot
+const PLAY_AHEAD = 8; // pictures decoded ahead while playing (the engine's queue)
+
+/**
+ * The pictures of a clip. Frame numbers are the nominal rate's (media/engine.js frameAt), pictures may be missing
+ * (gaps, a slower VFR segment) or end early (dataEndsAt).
+ * @param {any} m { fps, ntsc, frames, startT, msRound, gaps: [[from, to]], vfr: [{ from, to, every }], gop, audioExtraS,
+ *   dataEndsAt, noAudio }
+ */
+function buildTiming(m) {
+  const fps = m.ntsc ? (m.ntsc === true ? 30 : m.ntsc) * 1000 / 1001 : m.fps || 30;
+  const frames = m.frames || 120;
+  const startT = m.startT || 0;
+  const gop = m.gop || 12;
+  const gaps = m.gaps || [];
+  const vfr = m.vfr || [];
+  const dataEnd = Number.isFinite(m.dataEndsAt) ? m.dataEndsAt : frames;
+  /** @type {{ t: number, i: number, key: boolean }[]} */
+  const pics = [];
+  for (let i = 0; i < Math.min(frames, dataEnd); i++) {
+    if (gaps.some(([a, b]) => i >= a && i <= b)) continue;
+    const seg = vfr.find((s) => i >= s.from && i <= s.to);
+    if (seg && (i - seg.from) % seg.every !== 0) continue;
+    let t = startT + i / fps;
+    if (m.msRound) t = Math.round(t * 1000) / 1000;
+    pics.push({ t, i, key: i % gop === 0 || !pics.length });
+  }
+  const duration = frames / fps;
+  // Data that ends early ends the sound there too.
+  const audioEnd = m.noAudio ? 0 : Math.min(duration + (m.audioExtraS || 0), dataEnd < frames ? dataEnd / fps : Infinity);
+  return { fps, frames, startT, pics, duration, audioEnd };
+}
+
+/** media/engine.js frameAt: the nominal rate's frame of absolute time t (ms slack for rounded timestamps). */
+function frameAtOf(tm, t) {
+  const f = Math.max(0, Math.floor((t - tm.startT) * tm.fps + Math.min(tm.fps * 1e-3, 0.125) + 1e-6));
+  return Math.min(tm.frames - 1, f);
+}
+
+/**
+ * The picture a paused seek to absolute time t shows (media/engine.js addFrame): the one whose frame is t's, else
+ * across a gap the one before it, or with land > 0 the next one.
+ */
+function landingOf(tm, t, land = 0) {
+  const want = frameAtOf(tm, t);
+  const pics = tm.pics;
+  let k = pics.findIndex((p) => frameAtOf(tm, p.t) >= want);
+  if (k < 0) return pics.length - 1;
+  if (frameAtOf(tm, pics[k].t) === want || land > 0) return k;
+  return k > 0 ? k - 1 : k;
+}
+
+/**
+ * A factory for media/player-unified.js's createPlayer: (clip, host, hooks) => player.
+ * @param {{ clock: any, rng: () => number, model?: (clip: any) => any, onEvent?: (e: any) => void }} o
+ */
+function createFakeDecoderFactory(o) {
+  const made = [];
+  const factory = (clip, host, hooks) => {
+    const p = createFakeDecoder({ ...(o.model ? o.model(clip) : {}), clip }, o.rng, o.clock, hooks, o.onEvent);
+    made.push(p);
+    return p;
+  };
+  factory.made = made;
+  return factory;
+}
+
+/**
+ * @param {any} model timing (buildTiming) plus { openMs, seekBaseMs, perFrameMs, jitterMs, cacheMs, aheadMs,
+ *   decodeFps, errorsAt: [{ frame, tries }], quality: { quickMs, sharpMs }, adversary: { stale, duplicate, stall,
+ *   stallMs, dropSeeked } }
+ */
+function createFakeDecoder(model, rng, clock, hooks, onEvent) {
+  const clip = model.clip || {};
+  const tm = buildTiming({ fps: clip.fps, frames: clip.frames, ...model });
+  const adv = model.adversary || {};
+  const knob = (k, d) => (Number.isFinite(model[k]) ? model[k] : d);
+  const pics = tm.pics;
+  const lastPic = pics.length - 1;
+  const edge = [];
+  const note = (e) => { const x = { at: clock.now(), id: clip.id, ...e }; edge.push(x); if (onEvent) onEvent(x); };
+  /** Decoded pictures around the shown one (indices into pics): the engine's queue and step-back cache. */
+  let run = { lo: -1, hi: -1 };
+  /** The seek on its way: { gen, k, readyAt, playAfter, quality } */
+  let pending = /** @type {any} */ (null);
+  let aheadTimer = /** @type {any} */ (null);
+  let sharpTimer = /** @type {any} */ (null);
+  let anchorMedia = tm.startT;
+  let anchorAt = clock.now();
+  let errSpot = /** @type {{ spot: string, n: number } | null} */ (null);
+  let stuckGen = -1;
+  let hiAt = clock.now();
+  /** Sound drives the clock (model.audio: { driftPpm, wakeMs }): an AudioContext that wakes on play. */
+  const ts = model.audio ? createFakeTimeSource({ clock, ...model.audio }) : null;
+  let anchorAc = 0;
+  let waking = false;
+  const p = {
+    clip, edge, timing: tm,
+    meta: /** @type {any} */ ({ duration: tm.duration, size: 1e6 }),
+    fps: 0, n: 0, info: { video: { codec: 'h264', width: 1280, height: 720 } },
+    vmode: /** @type {string | undefined} */ (undefined),
+    startT: /** @type {number | null} */ (null),
+    shownT: /** @type {number | null} */ (null), shownK: -1, shownCount: 0, firstShown: false,
+    seekTarget: /** @type {number | null} */ (null), shownStale: true,
+    pauseT: tm.startT, playing: false, eof: false, requesting: false, catchUp: false, skipping: false, waitPic: false,
+    gen: 0, loop: false, rate: 1, hidden: false, disposed: false, followerClock: /** @type {any} */ (null),
+    runFromT: NaN, restartsByPlay: 0, quality: /** @type {string | null} */ (null),
+    // ---- numbering (media/engine.js) ----
+    rel: (t) => t - (p.startT || 0),
+    frameAt: (t) => frameAtOf(tm, t),
+    frameSeekTime: (i) => (Math.max(0, i) + 0.5) / tm.fps,
+    currentFrame: () => frameAtOf(tm, p.shownT !== null ? p.shownT : p.now()),
+    currentTime: () => p.rel(p.shownT !== null && !p.playing ? p.shownT : p.now()),
+    isPlaying: () => p.playing,
+    endT: () => Math.max(pics.length ? pics[lastPic].t + 1 / tm.fps : tm.startT, tm.startT + tm.audioEnd),
+    playbackPhase() {
+      if (!p.playing) return 'paused';
+      if (p.followerClock) return 'playing';
+      if (p.shownT === null) return 'loading';
+      if (p.seekTarget !== null) return 'seeking';
+      if (ts && !ts.running()) return 'waking';
+      return 'playing';
+    },
+    now() {
+      const phase = p.playbackPhase();
+      if (phase === 'paused') return p.pauseT;
+      if (p.followerClock) return p.followerClock();
+      if (phase !== 'playing') return p.pauseT;
+      if (ts) return anchorMedia + (ts.currentTime - anchorAc) * p.rate;
+      return anchorMedia + ((clock.now() - anchorAt) / 1000) * p.rate;
+    },
+    anchor(t) { anchorMedia = t; anchorAt = clock.now(); anchorAc = ts ? ts.currentTime : 0; },
+    settled() {
+      if (p.disposed || p.hidden) return true;
+      if (p.vmode === undefined || p.playing || p.seekTarget !== null || p.requesting || p.catchUp || p.skipping) return false;
+      if (!p.firstShown && !p.eof) return false;
+      const next = nextDecoded();
+      return !(next && next.t <= p.now() + 0.25 / tm.fps);
+    },
+    syncState() {
+      const next = nextDecoded();
+      const due = p.pauseT + 0.25 / tm.fps;
+      const current = p.shownT !== null && !p.shownStale;
+      const ready = p.seekTarget === null && current && p.startT !== null;
+      return Object.freeze({
+        startT: p.startT, shownT: p.shownT, pauseT: p.pauseT, seekTarget: p.seekTarget, nextQueuedT: next ? next.t : null,
+        eof: p.eof, gen: p.gen, fps: tm.fps, shownCount: p.shownCount, current,
+        settled: ready && /** @type {number} */ (p.shownT) <= due + 1e-6 && (next ? next.t > due : p.eof),
+      });
+    },
+    // ---- transport ----
+    seekFrame(i, force = false, land = 0) {
+      note({ op: 'seekFrame', frame: i, land, ...callState() });
+      p.seekTime(p.frameSeekTime(i), false, force, land, true);
+    },
+    seekTime(rel, stepping = false, force = false, land = 0, viaFrame = false) {
+      if (!viaFrame) note({ op: 'seekTime', t: rel, stepping: !!stepping, land, ...callState() });
+      if (p.vmode === undefined || p.disposed) return;
+      const r = Math.max(0, Math.min(rel, tm.duration - 0.5 / tm.fps));
+      const t = tm.startT + r;
+      // Playing, the decoder runs on from the keyframe: a target in a gap shows the next picture.
+      const k = landingOf(tm, t, p.playing ? 1 : land);
+      if (k < 0) return;
+      // Forward within the decoded run (media/engine.js seekTime): no seek, the picture shows on the next tick.
+      if (!force && !p.playing && p.shownT !== null && p.seekTarget === null && k > p.shownK && k <= run.hi) {
+        p.pauseT = pics[k].t;
+        p.shownStale = true;
+        hooks.wake();
+        return;
+      }
+      seekAbs(t, k, false);
+    },
+    play() {
+      note({ op: 'play', ...callState() });
+      hooks.wake();
+      if (p.playing || p.disposed) return;
+      p.playing = true;
+      p.catchUp = false;
+      if (ts) ts.resume();
+      stopAhead();
+      if (stuckGen === p.gen) { seekAbs(p.shownT ?? p.pauseT, Math.max(0, p.shownK), true); return; }
+      if (p.eof && p.seekTarget === null && p.pauseT >= p.endT() - 1e-6) {
+        p.restartsByPlay++;
+        seekAbs(tm.startT, 0, true);
+        return;
+      }
+      p.runFromT = p.pauseT;
+      p.anchor(p.pauseT);
+    },
+    pause() {
+      note({ op: 'pause' });
+      hooks.wake();
+      if (!p.playing) return;
+      p.pauseT = p.now();
+      p.playing = false;
+      if (ts) ts.suspend();
+      if (p.catchUp) {
+        // media/engine.js pause() after skipping: decode the shown picture again, exactly.
+        p.catchUp = false;
+        if (p.shownT !== null) { seekAbs(p.shownT, p.shownK, false, true); return; }
+      }
+      startAhead();
+    },
+    setRate(r) { note({ op: 'setRate', rate: r }); if (p.playing) p.anchor(p.now()); p.rate = r; },
+    setLoop(l) { note({ op: 'setLoop', loop: !!l }); p.loop = !!l; },
+    setHidden(h) {
+      note({ op: 'setHidden', hidden: !!h });
+      hooks.wake();
+      if (h === p.hidden || p.vmode === undefined) return;
+      p.hidden = h;
+      if (h) { stopAhead(); run = { lo: p.shownK, hi: p.shownK }; return; }
+      // Shown again: media/engine.js re-seeks to the picture it showed (or the one it still owed).
+      const due = !p.playing && (p.seekTarget !== null || p.shownStale);
+      p.seekTime(p.rel(due || p.shownT === null ? p.pauseT : p.shownT), due, false, 0, true);
+    },
+    setFollowerMode(fn) {
+      if (fn === p.followerClock) return;
+      note({ op: 'setFollowerMode', on: !!fn });
+      const time = p.playing ? p.now() : p.pauseT;
+      p.followerClock = fn;
+      if (p.playing) p.anchor(fn ? fn() : time);
+    },
+    holdAt(t) { note({ op: 'holdAt', t }); p.anchor(t); },
+    /** Test knob: the reply to the request before the newest one arrives now (it must change nothing). */
+    replayStale() { const r = replies[replies.length - 2]; if (r) deliver(r, 'stale'); },
+    /** Test knob: the seek on its way never lands (a dropped reply). */
+    loseSeek() { if (pending) { pending.readyAt = Infinity; pending.lost = true; } },
+    /** Test knob: the paused decoder moves on by itself to picture k (a picture due after a pause), and wakes. */
+    driftTo(k) { run.hi = Math.max(run.hi, k); p.pauseT = pics[k].t; p.shownStale = true; hooks.wake(); },
+    setVolume() {}, onBlock() {}, onWorker() {}, onNativeVideo() {}, onNativeAudio() {}, onHostThumb() {},
+    onExactFrame() {}, onStream() {}, onResize() {}, thumbnail() { return false; }, thumbnailLeave() {},
+    draw() {}, bufferedRanges: () => [], statsText: () => `fake ${clip.id}`,
+    dispose() {
+      note({ op: 'dispose' });
+      p.disposed = true;
+      for (const id of timers) clock.clearTimeout(id);
+      timers.clear();
+      aheadTimer = sharpTimer = null;
+      p.requesting = false;
+    },
+    tick(now) {
+      if (p.disposed || p.vmode === undefined) return;
+      void now;
+      if (pending && clock.now() >= pending.readyAt) deliver(pending.reply, 'reply');
+      if (p.seekTarget !== null) return;
+      if (p.hidden) return;
+      if (!p.playing) {
+        // A picture due at the paused time (pause() stopped the clock inside the next picture's slot, a forward step
+        // within the decoded run) shows now.
+        const next = nextDecoded();
+        if (next && next.t <= p.pauseT + 0.25 / tm.fps) show(pics.indexOf(next), 'full');
+        if (p.shownStale && p.shownK >= 0) { p.shownStale = false; hooks.wake(); }
+        return;
+      }
+      // The audio clock started running (media/engine.js onAudioRunning): playback starts from the held time.
+      if (ts && waking && ts.running()) { waking = false; p.anchor(p.pauseT); }
+      if (ts && !ts.running()) { waking = true; return; }
+      playTick();
+    },
+  };
+
+  const timers = new Set();
+  function later(fn, ms) {
+    const id = clock.setTimeout(() => { timers.delete(id); fn(); }, Math.max(0, ms));
+    timers.add(id);
+    return id;
+  }
+  /** What the page sees of a call's moment: a seek still on its way (paused), the last picture shown. */
+  function callState() {
+    return { whilePending: p.seekTarget !== null && !p.playing, pendingGen: pending ? pending.gen : null,
+      atEnd: p.shownK >= 0 && p.shownK === lastPic };
+  }
+  const realised = () => ({ shownT: p.shownT, shownCount: p.shownCount, seekTarget: p.seekTarget, pauseT: p.pauseT });
+  /** The requests' replies, oldest first (replayStale, the adversary's stale and duplicate replies). */
+  const replies = [];
+  /**
+   * A reply reaches the decoder: shown only when it answers the request on its way (media/engine.js and
+   * decoder-worker.js drop older gens). Every reply keeps the gen of the request it answers.
+   */
+  function deliver(r, kind) {
+    const before = realised();
+    const accepted = !!pending && pending.gen === r.gen;
+    if (accepted) land();
+    note({ ev: 'reply', gen: r.gen, kind, accepted, frame: frameAtOf(tm, pics[r.k].t), before, after: realised() });
+    hooks.wake();
+    return accepted;
+  }
+  function nextDecoded() {
+    const k = p.shownK + 1;
+    return k <= run.hi && k <= lastPic ? pics[k] : null;
+  }
+  function stopAhead() {
+    if (aheadTimer !== null) { clock.clearTimeout(aheadTimer); timers.delete(aheadTimer); aheadTimer = null; }
+    p.requesting = false;
+  }
+  /** Paused: decode about a second ahead; busy (requesting) while the shown picture is already final (5b21f95). */
+  function startAhead() {
+    stopAhead();
+    if (p.hidden || p.shownK < 0) return;
+    const goal = pics.findIndex((x) => x.t > pics[p.shownK].t + PAUSED_AHEAD_S);
+    const hi = goal < 0 ? lastPic : goal;
+    if (hi <= run.hi) { if (hi >= lastPic) p.eof = true; return; }
+    p.requesting = true;
+    const gen = p.gen;
+    aheadTimer = later(() => {
+      aheadTimer = null;
+      p.requesting = false;
+      if (gen !== p.gen || p.disposed) return;
+      run.hi = Math.max(run.hi, hi);
+      if (run.hi >= lastPic) p.eof = true;
+      hooks.wake();
+    }, knob('aheadMs', 400));
+  }
+  function seekAbs(t, k, playAfter, fresh = false) {
+    stopAhead();
+    if (sharpTimer !== null) { clock.clearTimeout(sharpTimer); timers.delete(sharpTimer); sharpTimer = null; }
+    const old = pending;
+    p.gen++;
+    errSpot = null;
+    p.seekTarget = t;
+    p.pauseT = t;
+    p.shownStale = true;
+    p.eof = false;
+    p.waitPic = false;
+    const cached = !fresh && k >= run.lo && k <= run.hi && run.lo >= 0;
+    let key = k;
+    while (key > 0 && !pics[key].key) key--;
+    let ms = cached ? knob('cacheMs', 0)
+      : knob('seekBaseMs', 30) + knob('perFrameMs', 4) * (k - key) + knob('jitterMs', 0) * rng();
+    if (adv.stall && rng() < adv.stall) ms += knob('stallMs', 2000);
+    const quick = model.quality && !cached ? model.quality : null;
+    if (quick) ms = quick.quickMs;
+    pending = { gen: p.gen, k, readyAt: clock.now() + ms, playAfter, quality: quick ? 'quick' : 'full', lost: !!(adv.dropSeeked && rng() < adv.dropSeeked) };
+    pending.reply = { gen: p.gen, k, quality: pending.quality };
+    replies.push(pending.reply);
+    if (replies.length > 8) replies.shift();
+    if (pending.lost) pending.readyAt = Infinity;
+    if (!cached) run = { lo: key, hi: -1 };
+    note({ ev: 'request', gen: p.gen, pts: pics[k].t, frame: frameAtOf(tm, pics[k].t), cached, ms: Math.round(ms) });
+    // An older request's reply that still arrives (adversary): it carries the old gen and must change nothing.
+    if (old && adv.stale && rng() < adv.stale) later(() => deliver(old.reply, 'stale'), knob('seekBaseMs', 30) / 2);
+    if (!pending.lost) later(() => hooks.wake(), ms);
+    hooks.wake();
+  }
+  function land() {
+    const s = pending;
+    pending = null;
+    p.seekTarget = null;
+    run.lo = Math.min(run.lo < 0 ? s.k : run.lo, s.k);
+    run.hi = Math.max(run.hi, s.k);
+    hiAt = clock.now();
+    show(s.k, s.quality, s.gen);
+    p.pauseT = pics[s.k].t;
+    if (s.quality === 'quick') {
+      const gen = p.gen;
+      const shownPts = pics[s.k].t;
+      p.requesting = true;
+      sharpTimer = later(() => {
+        sharpTimer = null;
+        p.requesting = false;
+        if (gen !== p.gen || p.disposed) return;
+        p.shownCount++;
+        p.quality = 'sharp';
+        note({ ev: 'picture', gen, pts: shownPts, frame: frameAtOf(tm, shownPts), quality: 'sharp', replaces: shownPts });
+        hooks.wake();
+        if (!p.playing) startAhead();
+      }, model.quality.sharpMs);
+    }
+    if (adv.duplicate && rng() < adv.duplicate) later(() => deliver(s.reply, 'duplicate'), 0);
+    if (p.playing) { p.anchor(pics[s.k].t); p.runFromT = pics[s.k].t; } else if (s.quality !== 'quick') startAhead();
+    hooks.wake();
+  }
+  function show(k, quality, gen = p.gen) {
+    p.shownK = k;
+    p.shownT = pics[k].t;
+    p.shownStale = false;
+    p.shownCount++;
+    p.quality = quality;
+    note({ ev: 'picture', gen, pts: pics[k].t, frame: frameAtOf(tm, pics[k].t), quality });
+    if (!p.firstShown) {
+      p.firstShown = true;
+      if (hooks.onReady) hooks.onReady();
+    }
+  }
+  function playTick() {
+    let mt = p.now();
+    // Decoding slower than playback (decodeFps): the decoded run grows at that rate; behind, it skips (catchUp).
+    const dfps = knob('decodeFps', Infinity);
+    if (dfps < Infinity) {
+      const grow = Math.floor(((clock.now() - hiAt) / 1000) * dfps);
+      if (grow > 0) { run.hi = Math.min(lastPic, run.hi + grow); hiAt = clock.now(); }
+    }
+    const due = mt + 0.25 / tm.fps;
+    let k = p.shownK;
+    while (k + 1 <= lastPic && pics[k + 1].t <= due) k++;
+    if (dfps === Infinity) run.hi = Math.min(lastPic, Math.max(run.hi, k + PLAY_AHEAD));
+    const err = (model.errorsAt || []).find((e) => e.frame > frameAtOf(tm, p.shownT ?? tm.startT) && e.frame <= frameAtOf(tm, pics[k].t));
+    if (err) {
+      // `tries` failures at this spot before it decodes; three in a row stop playback there (9f79ff9).
+      const spot = `${p.gen}:${err.frame}`;
+      errSpot = errSpot && errSpot.spot === spot ? { spot, n: errSpot.n + 1 } : { spot, n: 1 };
+      if (errSpot.n <= (err.tries ?? DECODE_TRIES)) {
+        note({ ev: 'error', frame: err.frame, n: errSpot.n });
+        if (errSpot.n >= DECODE_TRIES) { stuckGen = p.gen; stopped(p.shownT ?? mt, 'decode errors'); }
+        return;
+      }
+    }
+    if (k > run.hi) { k = run.hi; p.catchUp = true; } else p.catchUp = false;
+    if (k > p.shownK) show(k, 'full');
+    if (pics.length && run.hi >= lastPic && p.shownK === lastPic) p.eof = true;
+    mt = p.now();
+    if (p.eof && mt >= p.endT() && p.seekTarget === null) {
+      if (tm.duration > 0 && p.endT() < tm.startT + tm.duration - Math.max(2 / tm.fps, 0.5)) stopped(p.endT(), 'data ends early');
+      else if (p.loop) { note({ ev: 'loop' }); seekAbs(tm.startT, 0, true); } else ended(p.endT());
+    }
+  }
+  function ended(at) {
+    const ran = Number.isFinite(p.runFromT) ? at - p.runFromT : Infinity;
+    p.pauseT = at;
+    p.playing = false;
+    if (ts) ts.suspend();
+    const natural = !p.hidden && ran >= 0.25;
+    note({ ev: 'ended', natural, ran: Math.round(ran * 1000) / 1000 });
+    hooks.onEnded({ natural, ran, terminal: true });
+  }
+  function stopped(at, why) {
+    p.pauseT = at;
+    p.playing = false;
+    if (ts) ts.suspend();
+    const t = Math.max(0, at - tm.startT);
+    note({ ev: 'stopped', t, why });
+    hooks.onEnded({ natural: false, stopped: true, terminal: false, t });
+  }
+
+  // Opening: the file's numbers after openMs, then the first picture as a seek to the start.
+  later(() => {
+    if (p.disposed) return;
+    p.vmode = 'av';
+    p.startT = tm.startT;
+    p.fps = tm.fps;
+    p.n = tm.frames;
+    p.meta = { duration: tm.duration, size: 1e6, fps: tm.fps, frames: tm.frames };
+    note({ ev: 'open', fps: tm.fps, frames: tm.frames });
+    if (hooks.onMeta) hooks.onMeta();
+    if (p.seekTarget === null && p.shownT === null) seekAbs(tm.startT, 0, false);
+  }, knob('openMs', 20));
+  return p;
+}
+
+module.exports = { createFakeDecoderFactory, createFakeDecoder, buildTiming, frameAtOf, landingOf, PAUSED_AHEAD_S };
