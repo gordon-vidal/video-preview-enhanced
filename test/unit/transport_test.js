@@ -19,10 +19,27 @@ assert.equal(T.endReport('natural', 8, 7.8, true, false).natural, false);
 assert.equal(T.endReport('natural', 8, 0, true, true).natural, false);
 assert.equal(T.endReport('error', 7, 5, false, false).stopped, true);
 
+const phase = { scrubbing: true, playing: false, follower: true, video: true, shown: false, seeking: true, waking: true };
+assert.equal(T.playbackPhase(phase), 'scrubbing');
+assert.equal(T.playbackPhase({ ...phase, scrubbing: false }), 'paused');
+const running = { ...phase, scrubbing: false, playing: true };
+assert.equal(T.playbackPhase(running), 'playing');
+assert.equal(T.playbackPhase({ ...running, follower: false }), 'loading');
+assert.equal(T.playbackPhase({ ...running, follower: false, shown: true }), 'seeking');
+assert.equal(T.playbackPhase({ ...running, follower: false, video: false }), 'waking');
+assert.equal(T.playbackPhase({ ...running, follower: false, video: false, waking: false }), 'playing');
+
+assert.equal(T.reportedReason(), 'natural');
+assert.equal(T.reportedReason({ stopped: false }), 'natural');
+assert.equal(T.reportedReason({ stopped: true }), 'stopped');
+assert.equal(T.reportedReason({ reason: 'error', stopped: true }), 'error');
+
 const ending = { playing: true, queued: false, pending: false, eof: true,
   now: 8.5, decoded: 9, declared: 9, start: 5, duration: 4, fps: 25 };
 assert.equal(T.decoderEnd(ending), null, 'the audio tail is still playing');
 assert.equal(T.decoderEnd({ ...ending, now: 9, pending: true }), null);
+assert.equal(T.decoderEnd({ ...ending, now: 9, playing: false }), null);
+assert.equal(T.decoderEnd({ ...ending, now: 9, queued: true }), null);
 assert.deepEqual(T.decoderEnd({ ...ending, now: 9 }), { at: 9, drained: true, reason: 'natural' });
 assert.deepEqual(T.decoderEnd({ ...ending, decoded: 8 }), { at: 8, drained: true, reason: 'stopped' });
 assert.deepEqual(T.decoderEnd({ ...ending, eof: false, now: 11 }), { at: 9, drained: false, reason: 'stopped' });
@@ -46,7 +63,7 @@ assert.equal(T.playFrom({ ...play, atEnd: false }), null);
 assert.equal(T.playFrom({ ...play, reason: 'stopped' }), 48);
 assert.equal(T.playFrom({ ...play, reason: 'error' }), 48);
 assert.equal(T.playFrom({ ...play, pending: true }), null);
-assert.equal(T.playFrom({ ...play, pending: true, reason: 'error' }), null);
+assert.equal(T.playFrom({ ...play, pending: true, reason: 'error' }), 48);
 assert.equal(T.playFrom({ ...play, playing: true }), null);
 
 assert.equal(T.decoderLoop(1, 'loop'), true);
@@ -83,6 +100,10 @@ const decoderRange = { playing: true, follower: false, pending: false, eof: fals
 assert.deepEqual(T.decoderRange(decoderRange), { limit: 2 + 1e-6, wrap: null });
 assert.equal(T.decoderRange({ ...decoderRange, now: 2.004 }).wrap, 1);
 assert.equal(T.decoderRange({ ...decoderRange, now: 2.004, pending: true }).wrap, null);
+
+const rangeEOF = { ...decoderRange, eof: true, lastPicture: 2, next: undefined };
+assert.equal(T.decoderRange({ ...rangeEOF, now: 2.039 }).wrap, null);
+assert.equal(T.decoderRange({ ...rangeEOF, now: 2.04 }).wrap, 1);
 
 const next = { mode: 'next', natural: true, visible: true, rate: 1, file: true };
 assert.equal(T.autoplayNext(next), true);

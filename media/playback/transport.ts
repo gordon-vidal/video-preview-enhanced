@@ -79,8 +79,10 @@ export function createErrorTracker() {
 export function playFrom(s: {
   atEnd: boolean; pending: boolean; start: number; stop?: number; reason?: EndReason; playing?: boolean;
 }): number | null {
-  if (s.playing || s.pending) return null;
-  if (s.reason === 'stopped' || s.reason === 'error') return s.stop ?? null;
+  if (s.playing) return null;
+  if (s.reason === 'error') return s.stop ?? null;
+  if (s.pending) return null;
+  if (s.reason === 'stopped') return s.stop ?? null;
   return s.atEnd || s.reason === 'natural' ? s.start : null;
 }
 

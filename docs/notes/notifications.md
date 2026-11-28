@@ -98,8 +98,10 @@ When decoding stops before the end of the file, the controller (`decoderEnded({ 
   counts as a normal end.
 - **Not an end.** Loop does not start over, Autoplay "Play next in folder" does not move on, an A–B range does not
   wrap and the bar does not jump to the last frame.
+- Play retries a failed seek at its pending target. After a stop during playback, Play retries from the picture shown.
+  A failed Compare follower waits for another seek.
 - **Retry** (tooltip *Try again to play from 0:04*) seeks back to that frame and plays; the banner closes. A file
-  whose data really ends there stops again and says so again. Play on its own also tries again from the picture shown.
+  whose data really ends there stops again and says so again.
 - No Settings or "Don't show again": it reports a failure of this file, not advice. **×** / Esc close it for this tab.
 - Mockup: `node tools/mockup/render.js --scenario notice-decode-stopped --out .tmp/notice.html`.
 

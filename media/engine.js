@@ -2014,7 +2014,8 @@ function createEngine(env) {
       const end = this.endState?.gen === this.gen ? this.endState : undefined;
       const restart = transport.playFrom({
         atEnd: this.eof && !this.queue.length && this.pauseT >= this.endT() - 1e-6,
-        pending: this.seekTarget !== null, start: this.startT || 0, stop: end?.at, reason: end?.reason,
+        pending: this.seekTarget !== null, start: this.startT || 0,
+        stop: this.seekTarget ?? end?.at, reason: end?.reason,
       });
       if (restart !== null) { this.seekAbs(restart, true); return; }
       this.runFromT = this.pauseT; // Autoplay: how far playback ran before reaching the end (ended)
@@ -2502,6 +2503,7 @@ function createEngine(env) {
       if (this.vmode === undefined) return; // keys before the decoder is ready
       if (this.meta.live) return; // a live stream plays from the live edge (Open Video URL…)
       if (!stepping) this.clearStepGoal();
+      force ||= this.transportErrors?.stopped(this.gen) === true;
       const dur = this.meta.duration || 0;
       const r = Math.max(0, dur ? Math.min(rel, dur - 0.5 / (this.fps || 30)) : rel);
       let t = (this.startT || 0) + r;
@@ -2516,6 +2518,7 @@ function createEngine(env) {
       if (!force && this.queue.length && t >= this.queue[0].t - 1e-3 && t <= this.queue[this.queue.length - 1].t && (this.shownT === null || t >= this.shownT)) {
         while (this.queue.length > 1 && this.queue[1].t <= t + 1e-3) this.release(this.queue.shift());
         this.dropBack();
+        this.endState = undefined;
         this.shownStale = true; // the frames skipped over were never shown
         this.pauseT = t;
         this.stopAudio();
@@ -2821,7 +2824,7 @@ function createEngine(env) {
     /** A paused step back by `steps` pictures from the frame at `base`, from the kept frames: target time or null. */
     stepBack(steps, base) {
       const back = this.back;
-      if (!back || !back.length || this.seekTarget !== null || !(steps >= 1)) return null;
+      if (!back || !back.length || this.seekTarget !== null || !(steps >= 1) || this.transportErrors?.stopped(this.gen)) return null;
       // A copy still running may belong between the kept pictures and `base`: finished ones prove no adjacency.
       if ((this.backSpilling || 0) > 0) return null;
       if (!(base - back[back.length - 1].t > 1e-4)) return null;
@@ -2849,6 +2852,7 @@ function createEngine(env) {
       for (const x of moved) this.insert(x);
       log(`step back from memory to ${this.rel(moved[0].t).toFixed(3)} s (${back.length} more kept)`);
       this.scheduleFill();
+      this.endState = undefined;
       this.pauseT = moved[0].t;
       this.stopAudio();
       this.anchor(this.pauseT);

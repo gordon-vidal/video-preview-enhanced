@@ -1127,11 +1127,12 @@
      * @param {string} id @param {any} p @param {number} target @param {boolean} [now] @param {number} [land]
      */
     function seekTo(id, p, target, now = false, land = 0) {
+      const failed = endedAt.get(id)?.reason === 'error';
       endedAt.delete(id);
       sought.set(id, target);
       // A paused decoder still decoding toward its last target takes only the newest one, sent when that lands
       // (sendDeferred): each restart drops the frames decoded so far (engine seekAbs) and, native, starts another ffmpeg.
-      send(p, plannerOf(id, p).seek(target, viewOf(p), { land, now }));
+      send(p, plannerOf(id, p).seek(target, viewOf(p), { land, now: now || failed }));
     }
     /** @param {any} p @param {{ target: number, land: number } | null} s */
     function send(p, s) {
@@ -1304,6 +1305,7 @@
       const frame = o.frame === undefined ? t.frame : o.frame;
       const playing = o.playing === undefined ? !!t.playing : o.playing;
       if (!o.tick) syncFollowers(t);
+      const clockId = clockIdOf(t);
       for (const id of o.ids || t.tiles) {
         const p = players.get(id);
         // A decoder reopening (restartPlayer) is put in line once its first picture shows (tick's pendingRestore).
@@ -1320,10 +1322,12 @@
             else sought.set(id, target); // outside its clip: noted, so coming back in seeks it
           }
           const is = playingOf(p);
+          const failed = endedAt.get(id)?.reason === 'error';
+          if (failed && id !== clockId) continue;
           if (!playing || target === null) {
             // Paused tab, or outside its clip: it must not play (nor be heard from 0 behind "No frame").
             if (is === true || (is === null && !o.tick)) { if (typeof p.pause === 'function') p.pause(); }
-            else if (o.tick && target !== null && !movedNow && t.tiles.length >= 2 && corrected.get(id) !== target
+            else if (o.tick && !failed && target !== null && !movedNow && t.tiles.length >= 2 && corrected.get(id) !== target
               && !busy(p)) {
               // Compare, paused and settled on another frame than its target (a follower that ran on its own clock,
               // one whose last seek landed elsewhere, a clock that played past the timeline's end): sought there, once
@@ -1338,7 +1342,7 @@
           const held = plannerOf(id, p).play();
           if (held) { sought.set(id, held.target); endedAt.delete(id); send(p, held); movedNow = true; } // play from the newest target
           if (is === true || (is === null && o.tick) || typeof p.play !== 'function') continue;
-          if (!movedNow && !seekPending(p)) {
+          if (!failed && !movedNow && !seekPending(p)) {
             // Where it stopped itself, or its last frame: play() there would start it over from 0.
             const ended = endedAt.get(id)?.frame ?? (atEnd(p) ? frameOf(p) : null);
             if (ended !== null && target >= ended) continue; // still at or past its own end: stays on its last picture
@@ -1347,6 +1351,7 @@
             if (ended !== null || before === null || o.tick) seekTo(id, p, target);
           }
           p.play();
+          if (failed) endedAt.delete(id);
         } catch (err) { log(`decoder ${id}: ${err && /** @type {any} */ (err).message || err}`); }
       }
       if (o.tick) {
@@ -1402,6 +1407,7 @@
       const e = planners.get(cid);
       const pending = seekPending(p) || (e?.p === p && e.planner.outstanding(viewOf(p)) !== null);
       const end = endedAt.get(cid);
+      if (end?.reason === 'error') return false; // The decoder retries its failed target on Play.
       const restart = transport.playFrom({
         playing: playingOf(p) === true, pending, atEnd: atEnd(p), start: 0, reason: end?.reason, stop: end?.frame,
       });
