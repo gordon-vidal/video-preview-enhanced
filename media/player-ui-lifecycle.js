@@ -319,11 +319,12 @@
    * @param {{
    *   host: Host,
    *   rail?: { go: (dir: number, auto?: boolean) => void, adopt: (state: any) => void, onMessage?: (m: any) => void } | null,
+   *   autoplayNext: typeof import('./playback/transport').autoplayNext,
    *   onSetAutoplay?: (mode: string) => void,
    *   onPlayFromStart?: () => void,
    * }} opts
    */
-  function createRailHandoffController({ host, rail = null, onSetAutoplay = noop, onPlayFromStart = noop }) {
+  function createRailHandoffController({ host, rail = null, autoplayNext, onSetAutoplay = noop, onPlayFromStart = noop }) {
     let ready = false;
     let seeded = false;
     /** @type {any} the newest handoff not applied yet (a newer one replaces it) */
@@ -335,7 +336,7 @@
      * @param {{ visible?: boolean, rate?: number, isFile?: boolean, autoplayMode?: string }} s
      */
     function onNaturalEnd({ visible, rate, isFile, autoplayMode }) {
-      if (autoplayMode !== 'next' || !visible || !(Number(rate) > 0) || !isFile || !rail) return false;
+      if (!rail || !autoplayNext({ mode: autoplayMode, natural: true, visible, rate, file: isFile })) return false;
       rail.go(1, true);
       return true;
     }

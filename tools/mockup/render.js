@@ -128,6 +128,7 @@ function buildMockupHtml(opts = {}) {
     'media/compare-grid.js',
     'media/player-state.js',
     'media/picture.js',
+    'media/dist/playback-core.js',
     'media/abloop.js',
     'media/autoplay.js',
     'media/timefmt.js',

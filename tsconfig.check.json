@@ -33,6 +33,7 @@
     "src/folder-rail-html.js",
     "media/folder-rail.js",
     "media/autoplay.js",
+    "media/playback/transport.ts",
     "src/thumbhost.js",
     "media/block-cache.js",
     "media/gl-renderer.js",

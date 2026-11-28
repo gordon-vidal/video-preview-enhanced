@@ -292,13 +292,11 @@ Listed here, reported as KNOWN by the test (not failing it), and removed when th
   Other failures, including picture and memory budget assertions, fail the suite. VFR seek and A–B
   fuzz runs independently, and the 10-second GOP fuzz remains required.
 
-- The page simulator (`test/sim/`, S2a) reports KNOWN for four current-code bugs (five cases), each with a scripted
+- The page simulator (`test/sim/`, S2a) reports KNOWN for three current-code bugs (four cases), each with a scripted
   reproduction in `page_sim_test.js`; the walks in `walk_sim_test.js` report a seed as KNOWN only when its first
   failure matches one of them:
   - a decoder restart (`restartPlayer`, e.g. an HLS quality switch) restores the frame and play state from before
     the restart over a seek, step or pause made while the new decoder opened;
-  - resuming on show while playing the sound tail on the last picture restarts from 0 on top of the re-seek the
-    decoder makes when shown (`restartAtEnd`; Play while a page seek away from the end decodes was fixed in S4);
   - Compare: Play at a shared frame where the clock tile is outside its clip (its offset) holds the clock, and the
     timeline stays frozen while the tab says it plays (also after a Loop wrap to 0);
   - a toast's hide timer (`media/controls.js`, a bare `setTimeout`) outlives the page's `dispose()`.

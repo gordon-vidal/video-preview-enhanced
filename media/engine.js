@@ -11,7 +11,7 @@
 const { GLRenderer, matrixBySize } = VpeGlRenderer;
 const { taggedMatrix, h264Config, hdrLabel, toWebAudio, AUDIO_CODECS, speedText,
   nv12ToI420 } = VpeCodecUtils;
-const { timeline, seekPlanner, clock: clockApi } = /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
+const { timeline, seekPlanner, transport, clock: clockApi } = /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
 const { memFor, pictureArea, startupTimeline, mark } = VpeDecoderBoot;
 
 // eslint-disable-next-line no-unused-vars
@@ -72,10 +72,8 @@ function createEngine(env) {
   const SPEED_WARMUP_MS = 1500; // decode speed samples (sampleSpeed): ignore the start
   const SPEED_SAMPLE_MS = 3000;
   const FAST_CODECS = new Set(['hevc', 'h264']); // decoders that honour skip_loop_filter (fast preview)
-  // Reading and decoding (decoder-worker.js 'more', 'seek', the pool's 'segment'): an error there is asked again on the
-  // next tick; this many in a row at one spot stop playback there instead (a frozen picture that re-asks for ever).
+  // Worker reads and decodes can be retried at the same spot.
   const DECODE_STEPS = new Set(['more', 'seek', 'segment']);
-  const DECODE_TRIES = 3;
   const SETUP_NOTICE_RATIO = 0.5; // below this decode speed (x real time), prioritize the ffmpeg setup notice
   const onTracks = env.onTracks || (() => {}); // (player) when the track list or a selection changes
   // Live transcode: whether this video sets the clock (a single video, Compare's clock tile): only it keeps a decoder
@@ -1218,7 +1216,7 @@ function createEngine(env) {
       if (this.scrubHeldT !== undefined || this.requesting || this.eof || !this.worker || this.vmode === undefined) return;
       if (this.localGen === this.gen) return; // served from the page's packets (seekFromPackets): no producer to ask
       if (this.vReread === this.gen) return; // the worker is rewinding the picture after a decoder error (onVideoReread reads on)
-      if (this.stuckGen === this.gen) return; // the decoder failed here again and again (decodeError): a seek or play tries again
+      if (this.transportErrors?.stopped(this.gen)) return;
       const now = this.now();
       // A paused remote stream can fill its decode cache far past the shown frame and evict
       // that frame's seek history on the host. Leave room in the host's 20 s window for steps back.
@@ -1340,7 +1338,7 @@ function createEngine(env) {
       for (const a of cache.audio) a.src = null;
       this.audio = cache.audio.slice();
       // Carry the sub-frame overshoot so display ticks don't lengthen every loop.
-      const t = start + (now - end) % (end - start);
+      const t = transport.loopTime(now, start, end);
       this.updateAudioLive(t);
       this.anchor(t);
       return t;
@@ -1599,13 +1597,10 @@ function createEngine(env) {
      * @returns {'scrubbing' | 'paused' | 'loading' | 'seeking' | 'waking' | 'playing'}
      */
     playbackPhase() {
-      if (this.scrubHeldT !== undefined) return 'scrubbing';
-      if (!this.playing) return 'paused';
-      if (this.followerClock) return 'playing';
-      if (this.shownT === null && this.vmode !== 'none') return 'loading';
-      if (this.seekTarget !== null && this.vmode !== 'none') return 'seeking';
-      if (this.acWaking) return 'waking';
-      return 'playing';
+      return transport.playbackPhase({
+        scrubbing: this.scrubHeldT !== undefined, playing: this.playing, follower: !!this.followerClock,
+        video: this.vmode !== 'none', shown: this.shownT !== null, seeking: this.seekTarget !== null, waking: !!this.acWaking,
+      });
     }
 
     /** True while now() advances; every other phase holds it at pauseT (or scrubHeldT). */
@@ -1745,26 +1740,26 @@ function createEngine(env) {
       let now = this.now();
       // Re-anchor when the clock source changes (audio started, rate changed).
       if (this.playing && this.anchoredOnAudio !== this.audioMaster()) { this.anchor(now); }
-      const limit = !this.followerClock && this.playing && this.seekTarget === null && loopRange ? loopRange.end + 1e-6 : Infinity;
-      if (limit !== Infinity && (!this.queue.length || this.queue[0].t > limit)) {
-        // Present B before wrapping, even when the next picture is already due after a delayed tick.
-        const next = this.queue[0]?.t ?? (this.eof && this.lastT !== undefined
-          ? Math.max(limit, this.lastT + 1 / (this.fps || 30)) : Infinity);
-        if (now >= next) {
-          this.seekAbs(loopRange.start, true);
-          return;
+      const { limit, wrap } = transport.decoderRange({
+        range: loopRange, playing: this.playing, follower: !!this.followerClock, pending: this.seekTarget !== null,
+        now, next: this.queue[0]?.t, eof: !!this.eof, lastPicture: this.lastT, fps: this.fps || 30,
+      });
+      if (wrap !== null) { this.seekAbs(wrap, true); return; }
+      const start = this.startT || 0;
+      const end = this.startT !== null && this.meta.duration ? start + this.meta.duration : Infinity;
+      const ending = transport.decoderEnd({
+        playing: this.playing, queued: this.queue.length > 0, pending: this.seekTarget !== null, eof: !!this.eof,
+        now, decoded: this.endT(), declared: end, start, duration: this.meta.duration, fps: this.fps || 30,
+      });
+      if (ending) {
+        const { at, drained, reason } = ending;
+        if (reason === 'natural' && this.loop && this.loopAgain()) {
+          if (drained) now = this.restartLoop(now, at);
+          else this.seekAbs(start, true);
+        } else {
+          const why = this.eof ? 'the data ends before the length the file declares' : 'the feed ended without EOF';
+          this.finishPlayback(at, reason, !!this.eof, why);
         }
-      }
-      const end = this.startT !== null && this.meta.duration ? this.startT + this.meta.duration : Infinity;
-      if (this.playing && this.eof && !this.queue.length && now >= this.endT() && this.seekTarget === null) {
-        // The data ran out well before the length the file declares (a cut-off recording, a lost tail): not its end.
-        if (this.shortOfEnd(this.endT())) this.stopped(this.endT(), 'the data ends before the length the file declares');
-        else if (this.loop && this.loopAgain()) now = this.restartLoop(now, this.endT()); else this.ended(this.endT());
-      } else if (this.playing && now > end + 0.5 && !this.queue.length && (this.eof || now > end + 1.5)) {
-        // Past the end with nothing left to show (also when a skip overshot the last keyframe).
-        // Without the decoder's or transport's end of file (a stalled native or remote feed) it pauses all the same, but
-        // the report is not "played into the end": Autoplay must not move on to another file.
-        if (this.loop && this.loopAgain()) this.seekAbs(this.startT || 0, true); else this.ended(end, !!this.eof);
       }
       // Every frame (no sound driving the clock) or a starved remote Live transcode stream (network blackout):
       // hold the clock at the next frame's time instead of running on past the frozen picture and snapping back.
@@ -1915,72 +1910,37 @@ function createEngine(env) {
       this.shownFrame = show.yuv && !show.vf ? show : null; // stepFrame can hand it back to the queue or keepBack
     }
 
-    /**
-     * Playback reached the end with loop off: pause on the last frame and tell the page (Autoplay). `natural`: it ran
-     * into the end (visible, at least MIN_RUN since the last play or seek), not a seek or skip that landed there, and
-     * `terminal`: the end of file came from the decoder or transport, not from the clock passing the declared duration.
-     */
-    ended(at, terminal = true) {
-      const ran = Number.isFinite(this.runFromT) ? at - this.runFromT : Infinity;
-      const hidden = !!this.hidden;
+    loopAgain() {
+      this.loopProgress ??= transport.createLoopProgress();
+      return this.loopProgress(this.shownCount || 0, this.audio.length > 0);
+    }
+
+    finishPlayback(at, reason, terminal, why) {
+      const report = transport.endReport(reason, at, this.runFromT, terminal, !!this.hidden);
+      this.endState = { gen: this.gen, reason, at: this.shownT ?? at };
       this.pause();
-      const ranIn = typeof VpeAutoplay !== 'undefined' ? VpeAutoplay.natural({ playing: true, ran, hidden }) : !hidden && ran >= 0.25;
-      onEnded(this, { natural: ranIn && terminal, ran, terminal });
+      if (report.stopped) {
+        const t = Math.max(0, at - (this.startT || 0));
+        log(`decoding stopped at ${t.toFixed(3)} s${this.meta.duration ? ` of ${this.meta.duration.toFixed(3)} s` : ''}: ${why}`);
+        onEnded(this, { ...report, t });
+      } else onEnded(this, report);
     }
 
-    /**
-     * The file declares more after `at` than a rounding of its last frame (2 frames, at least 0.5 s): its data ended
-     * early. An unknown or zero length says nothing, so that end counts as the end.
-     */
-    shortOfEnd(at) {
-      const d = this.meta.duration;
-      if (!(d > 0)) return false;
-      return at < (this.startT || 0) + d - Math.max(2 / (this.fps || 30), 0.5);
-    }
-
-    /**
-     * Decoding stopped before the end of the file (its data ends early, or the decoder fails at one spot): pause on
-     * the last picture and tell the page, which says so and offers to try again. Not an end: Loop and Autoplay do
-     * not act on it.
-     */
-    stopped(at, why) {
-      const ran = Number.isFinite(this.runFromT) ? at - this.runFromT : Infinity;
-      this.pause();
-      const t = Math.max(0, at - (this.startT || 0));
-      log(`decoding stopped at ${t.toFixed(3)} s${this.meta.duration ? ` of ${this.meta.duration.toFixed(3)} s` : ''}: ${why}`);
-      onEnded(this, { natural: false, stopped: true, ran, terminal: false, t });
-    }
-
-    /**
-     * A read or decode failed in the worker. Errors in a row at one spot (no new generation, nothing read since) are
-     * counted: after DECODE_TRIES, playback stops there (stopped) and the worker is not asked again until a seek or
-     * play. Returns true when the error was handled (and logged, or kept out of the log once stopped).
-     */
     decodeError(m) {
-      const spot = `${this.gen}:${this.readVT}`;
-      this.decodeErrors = this.decodeErrors && this.decodeErrors.spot === spot ? { spot, n: this.decodeErrors.n + 1 } : { spot, n: 1 };
+      this.transportErrors ??= transport.createErrorTracker();
+      const { action, count } = this.transportErrors.record(this.gen, this.readVT);
       this.requesting = false;
-      if (this.stuckGen === this.gen) return true;
+      if (action === 'ignore') return true;
       log(`worker ${m.where} error: ${m.message}`);
-      if (this.decodeErrors.n < DECODE_TRIES) return true;
-      this.stuckGen = this.gen;
-      this.stopped(this.shownT ?? this.now(), `the decoder failed ${this.decodeErrors.n} times here`);
+      if (action === 'stop') {
+        this.finishPlayback(this.shownT ?? this.now(), 'error', false, `the decoder failed ${count} times here`);
+      }
       return true;
     }
 
-    /** End of what was decoded: the last frame's end or the end of the sound, whichever is later. */
     endT() {
       const a = this.audio[this.audio.length - 1];
-      const v = this.lastT !== undefined ? this.lastT + 1 / (this.fps || 30) : -Infinity;
-      return Math.max(v, a ? a.t + a.dur : -Infinity, this.startT || 0);
-    }
-
-    /** Loop only when something was shown or heard since the last loop: a file that never decodes would loop for ever. */
-    loopAgain() {
-      const shown = this.shownCount || 0;
-      const again = shown > (this.loopMark || 0) || this.audio.length > 0;
-      this.loopMark = shown;
-      return again;
+      return transport.decodedEnd(this.startT || 0, this.fps || 30, this.lastT, a ? a.t + a.dur : undefined);
     }
 
     setNonRef(on) {
@@ -2051,10 +2011,12 @@ function createEngine(env) {
       // A read served from the page's packets has no sound and no producer: the host goes on from there. From the
       // seek's target while it is still decoding (play pressed at once): the frame on screen is the one before the seek.
       if (this.localGen === this.gen) { this.seekAbs(this.seekTarget ?? this.shownT ?? this.pauseT, true); return; }
-      // Stopped where the decoder kept failing (decodeError): try again from the picture on screen.
-      if (this.stuckGen === this.gen) { this.seekAbs(this.shownT ?? this.pauseT, true); return; }
-      // At the end (loop off): play starts over.
-      if (this.eof && !this.queue.length && this.seekTarget === null && this.pauseT >= this.endT() - 1e-6) { this.seekAbs(this.startT || 0, true); return; }
+      const end = this.endState?.gen === this.gen ? this.endState : undefined;
+      const restart = transport.playFrom({
+        atEnd: this.eof && !this.queue.length && this.pauseT >= this.endT() - 1e-6,
+        pending: this.seekTarget !== null, start: this.startT || 0, stop: end?.at, reason: end?.reason,
+      });
+      if (restart !== null) { this.seekAbs(restart, true); return; }
       this.runFromT = this.pauseT; // Autoplay: how far playback ran before reaching the end (ended)
       this.anchor(this.pauseT);
     }

@@ -1,4 +1,5 @@
 'use strict';
+const { transport } = require('../../media/dist/playback-core');
 // Millisecond tests for the webview UI controller (media/player-ui.js): its pure helpers (keys, bar buttons, step
 // buttons, A–B pins, time readout, Picture size, context menu, Folder Rail, Spotlight splitter / Split Wipe divider),
 // the FakeHost protocol (tools/mockup/fake-host.js), and create() end to end over the REAL widgets (controls.js,
@@ -451,7 +452,7 @@ const withGlobals = (dom, fn) => {
   for (const gone of ['seek', 'startCompareBtn']) {
     const d = fixtureDom(FIXTURE.replace(new RegExp(` id="${gone}"`), ' data-was="gone"'));
     assert.strictEqual(d.$(gone), null);
-    withGlobals(d, () => assert.throws(() => PUI.create({
+    withGlobals(d, () => assert.throws(() => PUI.create({ transport,
       doc: d.doc, win: d.win, stateApi: S, engine: createFakeEngine(), host: createFakeHost({ clips: createFakeEngine().clips }),
       widgets: realWidgets(), tickMs: 0,
     }), new RegExp(`#${gone} is missing`), `create() refuses a page without #${gone}`));
@@ -462,7 +463,7 @@ const withGlobals = (dom, fn) => {
     assert.strictEqual(d.$('rail'), null);
     withGlobals(d, () => {
       const host = createFakeHost({ clips: createFakeEngine().clips });
-      const ui = PUI.create({ doc: d.doc, win: d.win, stateApi: S, engine: { ...createFakeEngine(), draw() {} }, host, widgets: realWidgets(), tickMs: 0 });
+      const ui = PUI.create({ transport, doc: d.doc, win: d.win, stateApi: S, engine: { ...createFakeEngine(), draw() {} }, host, widgets: realWidgets(), tickMs: 0 });
       host.connect(ui.onHostMessage);
       ui.render();
       assert.strictEqual(ui.rail, null, 'create() mounts without #rail: no rail');
@@ -490,7 +491,7 @@ const withGlobals = (dom, fn) => {
     const spyEngine = { ...engine, draw: (cv, id, frame, opts) => drawn.push({ id, frame, split: opts && opts.splitClipRatio, splitX: opts && opts.splitClipX }) };
     const host = createFakeHost({ clips: engine.clips });
     const changes = [];
-    const ui = PUI.create({
+    const ui = PUI.create({ transport,
       doc: dom.doc, win: dom.win, stateApi: S, engine: spyEngine, host, widgets,
       initial: { tiles: ['clip-0'] }, tickMs: 42, onChange: (ws, d) => changes.push(d),
     });
@@ -857,7 +858,7 @@ const withGlobals = (dom, fn) => {
       const thumbs = [];
       const engine = { ...base, draw() {}, thumbnail: (id, sec, _cv, scrub) => base.thumbnail(id, sec, (p) => thumbs.push(p), scrub) };
       const host = createFakeHost({ clips: engine.clips });
-      const ui = PUI.create({ doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets, initial, tickMs: 42, ...extra });
+      const ui = PUI.create({ transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets, initial, tickMs: 42, ...extra });
       host.connect(ui.onHostMessage);
       ui.render();
       const tab = () => S.getTab(ui.getState());
@@ -956,7 +957,7 @@ const withGlobals = (dom, fn) => {
       const engine = { ...createFakeEngine(), draw() {} };
       const host = createFakeHost({ clips: engine.clips });
       const told = [];
-      const ui = PUI.create({
+      const ui = PUI.create({ transport,
         doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets, initial: { tiles: ['clip-0'] }, tickMs: 0,
         onTransport: (ev) => told.push(ev),
       });
@@ -1609,7 +1610,7 @@ async function mountTools(initial, fn, extra = {}) {
     const host = createFakeHost({ clips: engine.clips });
     const docKeys0 = dom.doc.listenerCount('keydown');
     const winHide0 = dom.win.listenerCount('pagehide');
-    const ui = PUI.create({ doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets: toolWidgets(), initial, tickMs: 42, ...(extra.env || {}) });
+    const ui = PUI.create({ transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets: toolWidgets(), initial, tickMs: 42, ...(extra.env || {}) });
     host.connect(ui.onHostMessage);
     ui.render();
     const tab = () => S.getTab(ui.getState());

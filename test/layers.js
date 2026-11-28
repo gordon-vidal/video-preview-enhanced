@@ -228,6 +228,7 @@ const unit = [
   { file: 'test/unit/stepgoal_test.js', sources: ['media/stepgoal.js', 'media/player-unified.js', 'media/player-ui.js', 'media/player-state.js'] },
   { file: 'test/unit/timefmt_test.js', sources: ['media/timefmt.js', 'media/player-unified.js', 'media/player-ui.js', 'media/player-state.js'] },
   { file: 'test/unit/timeline_test.js', sources: PLAYBACK_SRC },
+  { file: 'test/unit/transport_test.js', sources: PLAYBACK_SRC },
   { file: 'test/unit/seek_planner_test.js', sources: PLAYBACK_SRC },
   { file: 'test/avi_test.js', args: ['test/media/cases/s_mjpeg.avi'], media: ['s_mjpeg.avi'], needs: ['ffmpeg'], sources: ['src/avi.js'] },
 ].filter((e) => fs.existsSync(path.join(ROOT, e.file)));

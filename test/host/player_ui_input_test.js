@@ -1,4 +1,5 @@
 'use strict';
+const { transport } = require('../../media/dist/playback-core');
 // Millisecond tests for the shared input interactions (media/player-ui-input.js) on the strict fake DOM
 // (test/host/fake-dom.js): seek hover tip, stage wheel step / Ctrl+wheel zoom / drag to pan, fullscreen idle bar,
 // Zen Mode Esc Esc, auto-pause of hidden tabs, the live region and the go-to box. Timers are the fake window's
@@ -301,7 +302,7 @@ const pending = (win) => win.timers.filter(Boolean).length;
   const { doc, win } = createDom('');
   let playing = true;
   const log = [];
-  const v = I.createVisibilityController({ doc, win, isPlaying: () => playing,
+  const v = I.createVisibilityController({ doc, win, playback: transport.createVisibilityPlayback(!doc.hidden), isPlaying: () => playing,
     onAutoPause: () => { log.push('pause'); playing = false; }, onAutoResume: () => { log.push('resume'); playing = true; },
     onHideCleanup: () => log.push('cleanup') });
   doc.hidden = true; doc.fire('visibilitychange');

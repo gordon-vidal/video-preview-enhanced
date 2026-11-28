@@ -538,6 +538,7 @@
    *   stateApi: any,
    *   engine: EngineAdapter,
    *   host: HostAdapter,
+   *   transport?: typeof import('./playback/transport'),
    *   widgets?: { VpeControls?: any, VpeFolderRail?: any, VpeCtxMenu?: any, VpeAbLoop?: any, VpeAutoplay?: any,
    *     VpeTime?: any, VpePicture?: any, VpeModes?: any, VpePlayerUiTiles?: any, VpePlayerUiInput?: any, CompareGrid?: any,
    *     VpePlayerUiTools?: any, VpePlayerUiLifecycle?: any, VpeReducedResNotice?: any, VpeSlowNotice?: any,
@@ -572,6 +573,7 @@
 
     const doc = env.doc;
     const win = /** @type {any} */ (env.win || doc.defaultView || globalThis);
+    const transport = /** @type {typeof import('./playback/transport')} */ (env.transport ?? win.VpePlayback?.transport);
     const GLOBAL_WIDGETS = ['VpeUi', 'VpeControls', 'VpeFolderRail', 'VpeCtxMenu', 'VpeAbLoop', 'VpeAutoplay', 'VpeTime', 'VpePicture',
       'VpeModes', 'VpePlayerUiTiles', 'VpePlayerUiInput', 'CompareGrid', 'VpePlayerUiTools', 'VpePlayerUiLifecycle',
       'VpeReducedResNotice', 'VpeSlowNotice', 'VpeRangeDrag'];
@@ -850,7 +852,8 @@
     /** Compare the transport with the last look and tell `env.onTransport` what changed (seek first, then play / pause). */
     const emitTransport = () => {
       const t = tab();
-      const now = { tabId: t.id, frame: t.frame, playing: t.playing, rate: prefs.rate, loop: prefs.onEnd === 'loop' };
+      const now = { tabId: t.id, frame: t.frame, playing: t.playing, rate: prefs.rate,
+        loop: transport.decoderLoop(1, prefs.onEnd, ab.isSet()) };
       const was = seen;
       seen = now;
       // Another tab is another clock: it was not sought, it was switched to.
@@ -1951,7 +1954,7 @@
     if (idle) cleanups.push(() => idle.dispose());
     const zen = Input ? Input.createZenEscTracker({ win, onExitZen: () => postHost({ type: 'focusModeExited' }) }) : null;
     const vis = Input ? Input.createVisibilityController({
-      doc, win,
+      doc, win, playback: transport.createVisibilityPlayback(!doc.hidden),
       isPlaying: () => tab().playing,
       onAutoPause: () => { ws = S.togglePlay(ws); render(); },
       onAutoResume: () => { if (!tab().playing) { ws = S.togglePlay(ws); render(); } },
@@ -2215,7 +2218,7 @@
         onToast: toast,
       });
       railCtl = Life.createRailHandoffController({
-        host: hostPort, rail,
+        host: hostPort, rail, autoplayNext: transport.autoplayNext,
         onSetAutoplay: (/** @type {string} */ m) => setOnEnd(m, { silent: true }),
         onPlayFromStart: () => {
           const base = S.seekFrame(ws, 0);
@@ -2956,10 +2959,8 @@
     function decoderFrame(/** @type {number} */ frame) {
       if (disposed || !Number.isFinite(frame)) return;
       const t = tab();
-      if (t.playing) {
-        const wrap = ab.wrapTarget(frame / fps(), true);
-        if (wrap !== null) { restartAt(Math.round(wrap * fps())); return; }
-      }
+      const wrap = transport.abWrap(ab, frame / fps(), t.playing);
+      if (wrap !== null) { restartAt(Math.round(wrap * fps())); return; }
       quietly(() => commit(S.seekFrame(ws, frame)));
     }
     /** Play again from clock frame `f`: the decoder stopped at its end, so it hears the seek and the play. */
@@ -2969,29 +2970,29 @@
       tell({ type: 'seek', frame: t.frame, playing: true });
       tell({ type: 'play', frame: t.frame, playing: true });
     }
-    /**
-     * The decoder reached its end (natural: it played there; false when it stopped short, e.g. an error). An A-B range
-     * wraps to A, Loop starts again, else the page pauses on the last frame and Autoplay "Play next in folder" goes on
-     * (one video, a visible tab, playing forward). Returns what it did: 'ab' | 'loop' | 'end' | 'stopped' | 'none'.
-     * stopped: decoding stopped before the end of the file (the data ends early, or the decoder keeps failing there):
-     * no wrap, Loop or Autoplay; the bar pauses where it is and a notice offers to try again from there.
-     * @param {{ natural?: boolean, stopped?: boolean }} [o]
-     */
-    function decoderEnded({ natural = true, stopped = false } = {}) {
+    /** @param {{ natural?: boolean, stopped?: boolean, reason?: import('./playback/transport').EndReason }} [o] */
+    function decoderEnded(o = {}) {
       if (disposed) return 'none';
       const t = tab();
-      if (stopped) {
+      const decision = transport.endAction(transport.reportedReason(o), prefs.onEnd, ab);
+      if (decision.action === 'stopped') {
         if (t.playing) quietly(() => commit(S.togglePlay(ws)));
         showStopped(t.frame);
         return 'stopped';
       }
-      const wrap = ab.wrapTarget(Infinity, true);
-      if (wrap !== null) { restartAt(Math.round(wrap * fps())); return 'ab'; }
-      if (prefs.onEnd === 'loop') { restartAt(0); return 'loop'; }
+      if ('to' in decision) {
+        restartAt(Math.round(decision.to * fps()));
+        return decision.action;
+      }
       quietly(() => commit(S.seekFrame(t.playing ? S.togglePlay(ws) : ws, t.maxFrame)));
-      if (natural && t.tiles.length === 1) {
-        if (railCtl) railCtl.onNaturalEnd({ visible: !doc.hidden, rate: prefs.rate, isFile: true, autoplayMode: prefs.onEnd });
-        else if (rail && prefs.onEnd === 'next' && !doc.hidden && prefs.rate > 0) rail.go(1, true);
+      if ((o.natural ?? true) && t.tiles.length === 1) {
+        const clip = /** @type {any} */ (engine.getClip(t.tiles[0]) || {});
+        const visible = vis ? vis.isVisible() : !doc.hidden;
+        const isFile = clip.sourceKind !== 'url' && clip.kind !== 'url';
+        if (railCtl) railCtl.onNaturalEnd({ visible, rate: prefs.rate, isFile, autoplayMode: prefs.onEnd });
+        else if (rail && transport.autoplayNext({ visible, natural: true, rate: prefs.rate, file: isFile, mode: prefs.onEnd })) {
+          rail.go(1, true);
+        }
       }
       return 'end';
     }
@@ -3011,7 +3012,7 @@
       const timer = win.setInterval(() => {
         const t = tab();
         if (!t.playing) return;
-        if (t.frame >= t.maxFrame || ab.wrapTarget(t.frame / fps(), true) !== null) { decoderEnded(); return; }
+        if (t.frame >= t.maxFrame || transport.abWrap(ab, t.frame / fps(), true) !== null) { decoderEnded(); return; }
         decoderFrame(t.frame + 1);
       }, tickMs);
       cleanups.push(() => win.clearInterval(timer));
@@ -3159,7 +3160,7 @@
       /** A decoder clock (tickMs: 0) presented this clock frame: the UI follows without telling onTransport. */
       onDecoderFrame: (/** @type {number} */ frame) => decoderFrame(frame),
       /** A decoder clock reached its end: A-B wrap, Loop, or pause and Autoplay next. */
-      onDecoderEnded: (/** @type {{ natural?: boolean, stopped?: boolean }} */ o) => decoderEnded(o),
+      onDecoderEnded: (/** @type {{ natural?: boolean, stopped?: boolean, reason?: import('./playback/transport').EndReason }} */ o) => decoderEnded(o),
       rail,
       controls,
       ctxMenu,
