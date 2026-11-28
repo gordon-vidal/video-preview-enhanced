@@ -82,12 +82,13 @@ holds the boundary: `.dependency-cruiser.cjs` (`npm run verify:fast`) forbids `p
 `gl-renderer.js`, `compare-compositor.js`, `decoder-*`, `libav-vpe/`), and `test/host/player_ui_test.js`
 ("Boundary contract") fails if either file names a DOM, VS Code or decoder global it must not use.
 
-### Four parts
+### Parts
 
 | Part | What | Where | Speed |
 |---|---|---|---|
 | **1A** Pure state | Layout, capture, add / remove / enlarge / split (0–100 %) / sync / offsets, tabs | `test/host/player_state_test.js` | milliseconds |
 | **1B** UI controller | The shared helpers alone, then `create()` over the real widgets on a **strict** fake DOM of the real markup (`src/bar.js`, `src/folder-rail-html.js`; `test/host/fake-dom.js`: unknown ids are `null`, `closest()` and bubbling are real), FakeEngine + FakeHost; the controller modules (`media/player-ui-tiles.js`, `-input.js`, `-tools.js`, `-lifecycle.js`) on the same fake DOM | `test/host/player_ui_test.js`, `player_ui_tiles_test.js`, `player_ui_input_test.js`, `player_ui_tools_test.js`, `player_ui_lifecycle_test.js` | seconds |
+| **1D** Page simulator | Today's page (`media/player-unified.js` + controller + `player-state.js`) on the fake DOM over `test/sim/fake-decoder.js` and the virtual clock (`test/lib/virtual-clock.js`: vsync frames, timers, `Date.now`, `performance.now`); scripted cases for the playback fixes and seeded walks with the invariants of [the playback-core plan](notes/playback-core-plan.md#33-seeded-runs-and-replay). Asserts only intent, realised state (tab, rendered bar, loading marks) and the decoder edge. Replay a walk: `VPE_SIM_SEED=<seed> node test/run.js unit --grep walk_sim`; `VPE_SIM_WALKS=<n>` for more walks, `VPE_SIM_TRACE=<n>` for a longer trace in `test/out/sim-*.jsonl` | `test/sim/page_sim_test.js`, `test/sim/walk_sim_test.js` | seconds |
 | **1C** Adapter contracts | One EngineAdapter / HostAdapter contract suite run against the mockup fakes (`tools/mockup/fake-engine.js`, `fake-host.js`) and the production adapters (`media/player-engine-adapter.js`, `media/player-host-adapter.js`), plus production-only behaviour | `test/host/adapter_contract_test.js`, `test/host/production_adapters_test.js` | under a second |
 | **2** Engine contract | Decoders, seeking, clocks, the frame stream, without the UI | `test/engine/` | seconds |
 | **3a** Webview UI / gestures | Real Chromium DOM: layout, focus, pointer capture, letterboxed picture rects, event bubbling in the real page | `ui`, `compare`, `folder-rail` scenarios | about a minute each |
@@ -290,5 +291,16 @@ Listed here, reported as KNOWN by the test (not failing it), and removed when th
   [`engine.js` `frameSeekTime`](../media/engine.js#L2598) can skip pictures in a dense VFR segment.
   Other failures, including picture and memory budget assertions, fail the suite. VFR seek and A–B
   fuzz runs independently, and the 10-second GOP fuzz remains required.
+
+- The page simulator (`test/sim/`, S2a) reports KNOWN for four current-code bugs (five cases), each with a scripted
+  reproduction in `page_sim_test.js`; the walks in `walk_sim_test.js` report a seed as KNOWN only when its first
+  failure matches one of them:
+  - a decoder restart (`restartPlayer`, e.g. an HLS quality switch) restores the frame and play state from before
+    the restart over a seek, step or pause made while the new decoder opened;
+  - Play on the last picture while a seek away from it decodes restarts from 0 (`restartAtEnd` reads the shown
+    picture, not the pending target; `engine.js` `play()` has the `seekTarget === null` guard);
+  - Compare: Play at a shared frame where the clock tile is outside its clip (its offset) holds the clock, and the
+    timeline stays frozen while the tab says it plays (also after a Loop wrap to 0);
+  - a toast's hide timer (`media/controls.js`, a bare `setTimeout`) outlives the page's `dispose()`.
 
 Inventory of every test before the layers and where it lives now: [docs/notes/test-inventory.md](notes/test-inventory.md).

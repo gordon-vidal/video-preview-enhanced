@@ -15,6 +15,9 @@ const rel = (...p) => path.join(...p).replace(/\\/g, '/');
 
 // ---- layer 1: pure logic, seconds -------------------------------------------------------
 const hostTests = fs.readdirSync(path.join(__dirname, 'host')).filter((f) => f.endsWith('_test.js')).sort();
+// The page simulator (docs/notes/playback-core-plan.md S2a): today's page over fake decoders and a virtual clock.
+const simTests = fs.readdirSync(path.join(__dirname, 'sim')).filter((f) => f.endsWith('_test.js')).sort();
+const SIM_SRC = ['media/player-unified.js', 'media/player-ui.js', 'media/player-state.js', 'media/player-engine-adapter.js', 'media/stepgoal.js', 'test/sim', 'test/lib/virtual-clock.js', 'test/host/fake-dom.js'];
 const HOST_ARGS = {
   // Tests that check files given on the command line: the generated case clips.
   'avi_scan_test.js': ['test/media/cases/s_mjpeg.avi', 'test/media/cases/s_xvid.avi', 'test/media/containers/h264_aac.avi'],
@@ -207,6 +210,7 @@ const limits = (f) => ({ timeout: TIMEOUTS[f] || DEFAULT_TIMEOUT, stall: STALLS[
 
 const unit = [
   ...hostTests.map((f) => ({ file: rel('test/host', f), args: HOST_ARGS[f], media: HOST_MEDIA[f], needs: HOST_NEEDS[f] })),
+  ...simTests.map((f) => ({ file: rel('test/sim', f), sources: SIM_SRC })),
   { file: 'test/engine/unit.js', sources: ['media/engine.js', 'media/codec-utils.js', 'media/decoder-boot.js', 'media/block-cache.js', 'media/gl-renderer.js', 'media/pool.js', 'media/timestretch.js', 'media/membudget.js', 'media/decoder-worker.js'] },
   { file: 'test/inspect/inspect_test.js', sources: ['media/inspect.js'] },
   { file: 'test/subtitles/run.js', sources: ['media/subtitles.js'] },

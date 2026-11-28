@@ -32,6 +32,7 @@ plus a webview viewer (`media/`, with `media/ui/` bundled into `media/dist/webvi
 | `src/` | Extension host (Node, CommonJS): activation, custom editor, the viewer's host (`unified-viewer.js`, `unified-session.js`, `unified-sources.js`), ffmpeg setup, remote streaming, settings |
 | `media/` | Webview viewer (browser scripts, workers): `player-unified.js` (the page's boot), `player-state.js` (pure unified player/compare state), `player-ui.js` (UI controller over Engine/Host adapters), `engine.js`, scopes, thumbs; `media/libav-vpe/` is the prebuilt WebAssembly decoder (do not hand-edit) |
 | `test/host/`, `test/engine/` | Layers 1-2: Node tests. `node test/run.js unit engine` runs them |
+| `test/sim/` | Layer 1 page simulator: today's page over fake decoders on a virtual clock, scripted cases and seeded walks (docs/TESTING.md, 1D) |
 | `test/vscode/` | Layers 3-4: real VS Code on a hidden desktop (Windows). `cases/` are the scenarios |
 | `test/subtitles`, `test/timestretch`, `test/inspect` | More Node unit tests that CI runs |
 | `test/media/` | Test clips (Git LFS) and generators; licences in `test/media/LICENSES.md` |
