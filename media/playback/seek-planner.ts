@@ -5,9 +5,12 @@ export type SeekReason = 'user' | 'step' | 'wheel' | 'goto' | 'resume' | 'restor
 
 /** What the planner needs to know of its decoder at the moment of a decision. */
 export interface DecoderView {
+  /** The decoder still decodes toward its last seek (the next one may wait). */
   pending: boolean;
   playing: boolean | null;
   shown?: number | null;
+  /** The last seek's picture is on screen; decoded is not drawn (default: !pending). */
+  presented?: boolean;
 }
 
 export interface Seek {
@@ -39,6 +42,8 @@ export interface SeekPlanner {
   seek(target: number, view: DecoderView, o?: SeekOptions): Seek | null;
   step(delta: number, from: number, view: DecoderView, o?: { max?: number; reason?: SeekReason }): Seek | null;
   poll(view: DecoderView): Seek | null;
+  /** The target the user still waits for (held, or sent and not yet on screen), without changing anything. */
+  outstanding(view: DecoderView): number | null;
   play(): Seek | null;
   held(): { target: number; land: number } | null;
   state(): { target: number | null; inFlight: boolean; held: number | null; landedGen: number; gen: number };
@@ -56,6 +61,7 @@ export function createSeekPlanner(o: { clock: Clock; holdMaxMs?: number; onLande
   let inFlight: Seek | null = null;
   let held: (Omit<Seek, 'gen'> & { since: number }) | null = null;
 
+  const presented = (view: DecoderView) => !view.pending && (view.presented ?? true);
   const landed = (s: { gen: number; target: number }, noop: boolean) => {
     landedGen = s.gen;
     o.onLanded?.({ gen: s.gen, target: s.target, noop });
@@ -88,15 +94,20 @@ export function createSeekPlanner(o: { clock: Clock; holdMaxMs?: number; onLande
       return planner.seek(target, view, { land: Math.sign(target - base), reason: so.reason ?? 'step' });
     },
     poll(view) {
-      if (inFlight && !view.pending) {
+      if (inFlight && presented(view)) {
         const s = inFlight;
         inFlight = null;
         landed(s, false);
       }
+      // A held target supersedes a decoded picture not yet drawn: that seek never lands.
       if (held && (!view.pending || view.playing !== false || o.clock.now() - held.since > holdMax)) {
         return send(held.target, held.land, held.reason);
       }
       return null;
+    },
+    outstanding(view) {
+      if (held) return held.target;
+      return inFlight && !presented(view) ? inFlight.target : null;
     },
     play() {
       // Play starts from the newest target, never from a stale in-flight one; a play is no paused step's landing.

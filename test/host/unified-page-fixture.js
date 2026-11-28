@@ -81,11 +81,12 @@ const CLIPS = [
 /**
  * Boot the page; `fn` gets the fixture and runs inside the browser globals. `hostSink(send)` returns a function that
  * gets every page -> host message (a real host: src/unified-session.js); it exists before boot, so it sees 'ready'.
- * `engineApi` / `uiApi` replace the production adapter / controller modules.
+ * `engineApi` / `uiApi` replace the production adapter / controller modules. `clock` is the page's injected Clock;
+ * `noRaf` boots on a window without animation frames.
  */
 function withPage(fn, {
   cfg = {}, createPlayer = stubPlayer, hostSink = null, engineApi = EngineAdapter, uiApi = PUI, raf = false,
-  defaultFactory = false, extraWidgets = {}, createEngine,
+  defaultFactory = false, extraWidgets = {}, createEngine, clock: pageClock = null, noRaf = false,
 } = {}) {
   const page = 7;
   const fullCfg = { page, boot: 1, clips: [CLIPS[0]], ...cfg };
@@ -103,6 +104,7 @@ function withPage(fn, {
   const rafQueue = [];
   let clock = 1000;
   if (raf) dom.win.requestAnimationFrame = (cb) => { rafQueue.push(cb); return rafQueue.length; };
+  if (noRaf) Object.assign(dom.win, { requestAnimationFrame: undefined, cancelAnimationFrame: undefined });
   const frames = (n = 1, step = 40) => {
     let ran = 0;
     for (; ran < n && rafQueue.length; ran++) { clock += step; rafQueue.shift()(clock); }
@@ -123,7 +125,7 @@ function withPage(fn, {
     const app = U.boot({
       doc: dom.doc, win: dom.win, vscode, ...(defaultFactory ? {} : { createPlayer: factory }),
       widgets: { ...widgets(), ...extraWidgets },
-      stateApi: S, engineApi, hostApi: HostAdapter, uiApi,
+      stateApi: S, engineApi, hostApi: HostAdapter, uiApi, ...(pageClock ? { clock: pageClock } : {}),
     });
     return settle(() => fn({ ...dom, app, posted, send, made, vscode, frames, rafQueue }), () => app.dispose());
   });

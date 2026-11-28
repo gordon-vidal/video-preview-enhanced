@@ -77,7 +77,7 @@ function createFakeDecoderFactory(o) {
 }
 
 /**
- * @param {any} model timing (buildTiming) plus { openMs, seekBaseMs, perFrameMs, jitterMs, cacheMs, aheadMs,
+ * @param {any} model timing (buildTiming) plus { openMs, seekBaseMs, perFrameMs, jitterMs, cacheMs, aheadMs, drawLagMs,
  *   decodeFps, errorsAt: [{ frame, tries }], quality: { quickMs, sharpMs }, adversary: { stale, duplicate, stall,
  *   stallMs, dropSeeked } }
  */
@@ -253,7 +253,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
       if (p.disposed || p.vmode === undefined) return;
       void now;
       if (pending && clock.now() >= pending.readyAt) deliver(pending.reply, 'reply');
-      if (p.seekTarget !== null) return;
+      if (p.seekTarget !== null || drawing) return;
       if (p.hidden) return;
       if (!p.playing) {
         // A picture due at the paused time (pause() stopped the clock inside the next picture's slot, a forward step
@@ -326,6 +326,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
     stopAhead();
     if (sharpTimer !== null) { clock.clearTimeout(sharpTimer); timers.delete(sharpTimer); sharpTimer = null; }
     const old = pending;
+    drawing = false;
     p.gen++;
     errSpot = null;
     p.seekTarget = t;
@@ -353,6 +354,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
     if (!pending.lost) later(() => hooks.wake(), ms);
     hooks.wake();
   }
+  let drawing = false;
   function land() {
     const s = pending;
     pending = null;
@@ -360,6 +362,18 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
     run.lo = Math.min(run.lo < 0 ? s.k : run.lo, s.k);
     run.hi = Math.max(run.hi, s.k);
     hiAt = clock.now();
+    // engine.js: addFrame clears seekTarget when the picture is decoded; tick draws it later.
+    const lag = knob('drawLagMs', 0);
+    if (lag > 0) {
+      drawing = true;
+      later(() => { if (s.gen === p.gen && !p.disposed) present(s); }, lag);
+      hooks.wake();
+      return;
+    }
+    present(s);
+  }
+  function present(s) {
+    drawing = false;
     show(s.k, s.quality, s.gen);
     p.pauseT = pics[s.k].t;
     if (s.quality === 'quick') {

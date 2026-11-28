@@ -870,6 +870,24 @@ test('play at the end: Play while a seek away from the last frame decodes plays 
   });
 });
 
+test('play at the end: Play after the seek away decoded but before its picture is drawn sends no seek to 0', () => {
+  withPage('play-at-end-undrawn', { clips: [A30], model: () => ({ seekBaseMs: 30, drawLagMs: 300 }) }, (page) => {
+    page.open().settle();
+    page.act('seek', 89);
+    page.settle();
+    page.act('seek', 50);
+    const p = page.player();
+    for (let i = 0; i < 40 && p.seekTarget !== null; i++) page.advance(5);
+    assert.ok(p.seekTarget === null && p.shownStale && p.currentFrame() === 89, `decoded, the last picture still shown: ${JSON.stringify([p.seekTarget, p.shownStale, p.currentFrame(), p.shownT])}`);
+    const from = p.edge.length;
+    page.act('playPause');
+    const restart = p.edge.slice(from).find((e) => e.op === 'seekTime' && e.t === 0) || null;
+    assert.strictEqual(restart, null, `no restart from 0: ${JSON.stringify(restart)}`);
+    page.advance(600);
+    assert.ok(page.tab().frame >= 50, `plays from the target: ${page.tab().frame}`);
+  });
+});
+
 // ---- current-code bugs the walks found (quarantined in KNOWN above; each is the walks' exact reproduction) ----
 
 test('restore: a step made while a restarted decoder reopens survives the restore', () => {

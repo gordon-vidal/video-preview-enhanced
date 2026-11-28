@@ -542,6 +542,27 @@ test('loading spinner: on while a paused seek owes its frame, off once it shows 
   }, { createPlayer: reading, raf: true });
 });
 
+test('clock: an injected Clock drives the loop on a window without animation frames', () => {
+  const queued = [];
+  let now = 0;
+  const clock = {
+    now: () => now, setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (id) => clearTimeout(id),
+    requestFrame: (fn) => { queued.push(fn); return queued.length; }, cancelFrame: () => {},
+  };
+  withPage(({ win, app, send }) => {
+    assert.strictEqual(typeof win.requestAnimationFrame, 'undefined');
+    send({ type: 'open' });
+    app.ui.dispatch('seek', 40);
+    assert.ok(queued.length > 0, 'the loop asks the injected clock for a frame');
+    for (let i = 0; i < 20 && queued.length; i++) { now += 16; queued.shift()(now); }
+  }, { clock, noRaf: true });
+  withPage(({ win, app, send }) => {
+    send({ type: 'open' });
+    app.ui.dispatch('seek', 40);
+    assert.strictEqual(typeof win.requestAnimationFrame, 'undefined', 'no clock, no animation frames: no loop');
+  }, { noRaf: true });
+});
+
 test('pause: the bar takes the picture the decoder shows, though the read-ahead goes on', () => {
   // media/engine.js pause() stops the clock at now(), which can be in the next frame's slot: that frame is still
   // presented on the next tick, while the paused read-ahead keeps settled() false for seconds.

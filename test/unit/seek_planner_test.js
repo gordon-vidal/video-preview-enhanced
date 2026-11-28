@@ -39,6 +39,30 @@ const paused = (pending) => ({ pending, playing: false });
 }
 
 {
+  // Decoded is not presented: `landed` waits for the picture on screen; a held target sent in between supersedes it.
+  const landed = [];
+  const p = SP.createSeekPlanner({ clock: fakeClock(), onLanded: (e) => landed.push(e) });
+  const decoded = { pending: false, playing: false, presented: false };
+  const drawn = { pending: false, playing: false, presented: true };
+  p.seek(10, paused(false));
+  assert.equal(p.poll(decoded), null);
+  assert.deepEqual(landed, [], 'decoded but not drawn: not landed');
+  assert.equal(p.outstanding(decoded), 10, 'the target stays the one the user waits for');
+  assert.equal(p.outstanding(drawn), null);
+  assert.ok(p.state().inFlight);
+  p.poll(drawn);
+  assert.deepEqual(landed, [{ gen: 1, target: 10, noop: false }], 'lands once presented');
+  // Supersession: a held target sent after decode, before draw; the first seek never lands.
+  p.seek(20, paused(false));
+  p.seek(30, paused(true));
+  assert.equal(p.outstanding(decoded), 30, 'a held target is outstanding');
+  assert.equal(p.poll(decoded).target, 30, 'decoded is enough to send the held target');
+  p.poll(drawn);
+  assert.deepEqual(landed.map((e) => e.target), [10, 30], 'the superseded seek (20) never lands');
+  assert.equal(p.outstanding(drawn), null);
+}
+
+{
   // A playing decoder (or one that cannot say) takes every seek at once; `now` skips the hold.
   const p = SP.createSeekPlanner({ clock: fakeClock() });
   assert.ok(p.seek(5, { pending: true, playing: true }));

@@ -297,6 +297,8 @@
     const widgets = env.widgets || {};
     const W = (/** @type {string} */ k) => widgets[k] || (win && win[k]) || G[k];
     const clock = env.clock || clockApi.createSystemClock(win);
+    // A host without animation frames has no loop, unless the injected clock brings its own.
+    const canFrame = !!env.clock || !!(win && typeof win.requestAnimationFrame === 'function');
 
     /** @type {HostAdapter & { slots: () => string[] }} */
     const host = HostApi.create({ vscode, win, page: cfg.page, boot: cfg.boot });
@@ -1088,7 +1090,7 @@
     };
     /** Wake the loop (a decoder's wake, a seek, play): one animation frame is asked for at a time. */
     function scheduleTick() {
-      if (tickPending || disposed || !win || typeof win.requestAnimationFrame !== 'function') return;
+      if (tickPending || disposed || !canFrame) return;
       tickPending = true;
       raf = /** @type {number} */ (clock.requestFrame(frame)) || 0;
     }
@@ -1158,8 +1160,13 @@
       const e = planners.get(id);
       return e && e.p === players.get(id) ? e.planner.held() : null;
     };
-    /** @param {any} p */
-    const viewOf = (p) => ({ pending: seekPending(p), playing: playingOf(p) });
+    /** A decoded seek picture is not on screen until drawn (media/engine.js shownStale; no picture: never drawn). */
+    const viewOf = (/** @type {any} */ p) => {
+      const pending = seekPending(p);
+      let stale = false;
+      try { stale = p.shownStale === true && p.vmode !== 'none'; } catch { stale = false; }
+      return { pending, playing: playingOf(p), presented: !pending && !stale };
+    };
     /** Sends each held-back target once its decoder's seek has landed or it plays; drops those of replaced decoders. */
     function sendDeferred() {
       for (const [id, e] of [...planners]) {
@@ -1400,7 +1407,7 @@
       if (!p || playingOf(p) === true || !(atEnd(p) || endedAt.has(cid))) return false;
       // A seek away from the end still on its way: play from its target, not over it (engine play() has the same guard).
       const e = planners.get(cid);
-      const pending = e && e.p === p && seekPending(p) ? e.planner.state().target : null;
+      const pending = e && e.p === p ? e.planner.outstanding(viewOf(p)) : null;
       if (pending !== null && pending < Number(p.n) - 1) return false;
       endedAt.delete(cid);
       if (typeof p.seekTime === 'function') p.seekTime(0);

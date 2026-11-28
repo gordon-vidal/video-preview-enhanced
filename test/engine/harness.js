@@ -198,7 +198,7 @@ async function open(file, o = {}) {
 
   // The page's seeks (media/player-unified.js seekTo / sendDeferred) through the production planner.
   const planner = globalThis.VpePlayback.seekPlanner.createSeekPlanner({ clock: globalThis.VpePlayback.clock.createSystemClock() });
-  const view = () => ({ pending: seekPending(), playing: p.isPlaying() });
+  const view = () => ({ pending: seekPending(), playing: p.isPlaying(), presented: !seekPending() && (!p.shownStale || p.vmode === 'none') });
   const send = (s) => { if (s) p.seekFrame(s.target, false, s.land); };
   const held = () => planner.held() !== null;
 

@@ -1168,12 +1168,13 @@ is structural until S4: the fake drops stale replies by generation as `engine.js
 **S4 implemented (first part).** `media/playback/clock.ts` (`Clock`, `createSystemClock`, injected into the
 unified page, the engine's seek, step and landing timers and the adapter's `showFrame`) and
 `media/playback/seek-planner.ts` (one slot per decoder, newest target held while a paused decoder decodes,
-`HOLD_MAX_MS` takeover, play-during-seek handoff, notch accumulation, `landed` on no-op and memory-served seeks,
+`HOLD_MAX_MS` takeover, play-during-seek handoff, notch accumulation, `landed` once the picture is drawn (also on
+no-op and memory-served seeks),
 the pure landing decision with stale-`gen` drop, the `seekAbs` state reset, resume and frame-link frames). The page's
 `deferred` map, the engine's landing branch in `addFrame` and the layer-2 harness copy now use them; `stepgoal.create`
 is deleted. Shadow mode ran both versions side by side before the switch. The page simulator, walks and page
 tests showed 0 mismatches over 4,743 sends, 427 holds and 238 held sends. The engine suites showed 0 over 4,819
-landing decisions. `restartAtEnd` reads the planner's pending target, which fixes the S2a KNOWN "Play while a
+landing decisions. `restartAtEnd` reads the planner's outstanding target (sent and not yet drawn), which fixes the S2a KNOWN "Play while a
 seek away from the last frame decodes". Still open for S4:
 the engine's own `stepFrame` / `flushStep` / `runBackRetry` path (direct callers in `test/engine/unit.js`, Q8),
 engine `tick(now)` on the page's frame time, DecoderPort `requestPicture` / `onPicture` events, and Compare.
