@@ -13,7 +13,7 @@
 // Auto-boots in a webview (a window, #cfg and acquireVsCodeApi); Node tests (test/host/player_unified_test.js) call
 // boot() with the fake DOM, a stub vscode and a stub createPlayer.
 (function (root) {
-  const { timeline, seekPlanner, clock: clockApi } = typeof module === 'object' && module.exports
+  const { timeline, seekPlanner, transport, clock: clockApi } = typeof module === 'object' && module.exports
     ? require('./dist/playback-core')
     : /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
   // checkJs: start
@@ -501,13 +501,8 @@
     const prefsNow = () => (ui && typeof ui.getPrefs === 'function' ? ui.getPrefs() || null : null);
     /** Loop on in the controller's prefs: its end policy (onEnd 'loop'); a bare `loop` flag where there is none. */
     const loopPref = (/** @type {any} */ pr) => !!pr && (pr.onEnd !== undefined ? pr.onEnd === 'loop' : !!pr.loop);
-    /**
-     * Decoder-level loop flag: in Compare (2+ tiles) every decoder has loop=false so unequal-length tiles never wrap
-     * independently — the clock's natural EOF triggers one shared wrap through onPlayerEnded -> onDecoderEnded.
-     * @param {any} t
-     */
-    const effectiveLoop = (t) => (t && t.tiles && t.tiles.length >= 2 ? false
-      : (currentLoop !== null ? currentLoop : loopPref(prefsNow())));
+    const effectiveLoop = (/** @type {any} */ t) =>
+      transport.decoderLoop(t?.tiles?.length ?? 1, currentLoop ?? loopPref(prefsNow()));
     /** The decoder for `id`, made on first need (after 'open': the host serves blocks from then on). @param {string} id */
     function ensurePlayer(id) {
       if (players.has(id) || !opened || disposed || typeof createPlayer !== 'function') return players.get(id) || null;
@@ -680,7 +675,7 @@
     const pendingRestore = new Map();
     const debugRestored = new Map();
     /** Autoplay on open (setting videoPreviewEnhanced.autoplay, or Autoplay "Play next in folder"): start playing once firstShown. */
-    let pendingAutoPlay = !cfg.goto && (!!cfg.fromAutoNext || !!(cfg.prefs && cfg.prefs.autoplay));
+    let pendingAutoPlay = transport.initialAutoplay(!!cfg.goto, !!cfg.fromAutoNext, !!cfg.prefs?.autoplay);
     let lastPosAt = -Infinity;
     /** Report the clock clip's position to the host so it can persist resume position across reopen. @param {boolean} [force] @param {boolean} [atEnd] */
     function reportPos(force = true, atEnd = false) {
@@ -796,6 +791,7 @@
      * that tile is still there or later it stays on that picture; a seek before it plays it again.
      * @type {Map<string, number>}
      */
+    /** @type {Map<string, { frame: number, reason: import('./playback/transport').EndReason }>} */
     const endedAt = new Map();
     /**
      * The target a paused, settled tile was last sought to because it showed another frame (reconcile on a frame):
@@ -851,11 +847,9 @@
       // never restarts it from 0 by playing it at its end).
       const ep = players.get(id);
       const at = ep ? frameOf(ep) : NaN;
-      // The clock stopped before its end (media/engine.js stopped(): data ran out early, or the decoder kept failing):
-      // not an end, so Retry or a play there decodes again instead of staying on that picture. A follower that stopped
-      // stays on its last picture like one at its end (a play would start it over from 0 alone).
-      const stopped = !!(info && info.stopped);
-      if (Number.isFinite(at) && at > 0 && !(stopped && id === clockIdOf(t))) endedAt.set(id, at);
+      const reason = transport.reportedReason(info);
+      const stopped = reason !== 'natural';
+      if (Number.isFinite(at)) endedAt.set(id, { frame: at, reason });
       if (id !== clockIdOf(t)) return;
       const natural = !!(info && info.natural);
       const onEnd = (typeof ui.getPrefs === 'function' && ui.getPrefs().onEnd) || 'off';
@@ -1011,7 +1005,7 @@
           }
           if (cur.tiles.includes(id)) ui.render();
         }
-        if (pendingAutoPlay && shownNow && id === clockIdOf(S.getTab(ui.getState()))) {
+        if (transport.autoplayReady(pendingAutoPlay, !!shownNow, id === clockIdOf(S.getTab(ui.getState())))) {
           pendingAutoPlay = false;
           const cur = ui.getState();
           if (!S.getTab(cur).playing) ui.setState(S.togglePlay(cur));
@@ -1133,11 +1127,12 @@
      * @param {string} id @param {any} p @param {number} target @param {boolean} [now] @param {number} [land]
      */
     function seekTo(id, p, target, now = false, land = 0) {
+      const failed = endedAt.get(id)?.reason === 'error';
       endedAt.delete(id);
       sought.set(id, target);
       // A paused decoder still decoding toward its last target takes only the newest one, sent when that lands
       // (sendDeferred): each restart drops the frames decoded so far (engine seekAbs) and, native, starts another ffmpeg.
-      send(p, plannerOf(id, p).seek(target, viewOf(p), { land, now }));
+      send(p, plannerOf(id, p).seek(target, viewOf(p), { land, now: now || failed }));
     }
     /** @param {any} p @param {{ target: number, land: number } | null} s */
     function send(p, s) {
@@ -1310,6 +1305,7 @@
       const frame = o.frame === undefined ? t.frame : o.frame;
       const playing = o.playing === undefined ? !!t.playing : o.playing;
       if (!o.tick) syncFollowers(t);
+      const clockId = clockIdOf(t);
       for (const id of o.ids || t.tiles) {
         const p = players.get(id);
         // A decoder reopening (restartPlayer) is put in line once its first picture shows (tick's pendingRestore).
@@ -1326,10 +1322,12 @@
             else sought.set(id, target); // outside its clip: noted, so coming back in seeks it
           }
           const is = playingOf(p);
+          const failed = endedAt.get(id)?.reason === 'error';
+          if (failed && id !== clockId) continue;
           if (!playing || target === null) {
             // Paused tab, or outside its clip: it must not play (nor be heard from 0 behind "No frame").
             if (is === true || (is === null && !o.tick)) { if (typeof p.pause === 'function') p.pause(); }
-            else if (o.tick && target !== null && !movedNow && t.tiles.length >= 2 && corrected.get(id) !== target
+            else if (o.tick && !failed && target !== null && !movedNow && t.tiles.length >= 2 && corrected.get(id) !== target
               && !busy(p)) {
               // Compare, paused and settled on another frame than its target (a follower that ran on its own clock,
               // one whose last seek landed elsewhere, a clock that played past the timeline's end): sought there, once
@@ -1344,15 +1342,16 @@
           const held = plannerOf(id, p).play();
           if (held) { sought.set(id, held.target); endedAt.delete(id); send(p, held); movedNow = true; } // play from the newest target
           if (is === true || (is === null && o.tick) || typeof p.play !== 'function') continue;
-          if (!movedNow) {
+          if (!failed && !movedNow && !seekPending(p)) {
             // Where it stopped itself, or its last frame: play() there would start it over from 0.
-            const ended = endedAt.has(id) ? /** @type {number} */ (endedAt.get(id)) : atEnd(p) ? frameOf(p) : null;
+            const ended = endedAt.get(id)?.frame ?? (atEnd(p) ? frameOf(p) : null);
             if (ended !== null && target >= ended) continue; // still at or past its own end: stays on its last picture
             // It stopped on its own (its end, outside its clip until now, or while the tab played): back to the
             // timeline's frame first.
             if (ended !== null || before === null || o.tick) seekTo(id, p, target);
           }
           p.play();
+          if (failed) endedAt.delete(id);
         } catch (err) { log(`decoder ${id}: ${err && /** @type {any} */ (err).message || err}`); }
       }
       if (o.tick) {
@@ -1404,15 +1403,19 @@
     function restartAtEnd(t) {
       const cid = clockIdOf(t);
       const p = players.get(cid);
-      if (!p || playingOf(p) === true || !(atEnd(p) || endedAt.has(cid))) return false;
-      // A seek away from the end still on its way: play from its target, not over it (engine play() has the same guard).
+      if (!p) return false;
       const e = planners.get(cid);
-      const pending = e && e.p === p ? e.planner.outstanding(viewOf(p)) : null;
-      if (pending !== null && pending < Number(p.n) - 1) return false;
+      const pending = seekPending(p) || (e?.p === p && e.planner.outstanding(viewOf(p)) !== null);
+      const end = endedAt.get(cid);
+      if (end?.reason === 'error') return false; // The decoder retries its failed target on Play.
+      const restart = transport.playFrom({
+        playing: playingOf(p) === true, pending, atEnd: atEnd(p), start: 0, reason: end?.reason, stop: end?.frame,
+      });
+      if (restart === null) return false;
       endedAt.delete(cid);
-      if (typeof p.seekTime === 'function') p.seekTime(0);
-      else if (typeof p.seekFrame === 'function') p.seekFrame(0);
-      const start = Math.max(0, sharedFrameOf(t, cid, 0));
+      if (restart === 0 && typeof p.seekTime === 'function') p.seekTime(0);
+      else if (typeof p.seekFrame === 'function') p.seekFrame(restart);
+      const start = Math.max(0, sharedFrameOf(t, cid, restart));
       reconcile(t, { force: true, frame: start, playing: true, ids: t.tiles.filter((/** @type {string} */ id) => id !== cid) });
       p.play();
       // The controller still shows the end until the clock's first frame comes back (pump): its state change that
@@ -2247,7 +2250,7 @@
     let ui = /** @type {any} */ (null);
     const uiWidgets = W('VpeControls') ? { ...widgets, VpeControls: wrapControls(W('VpeControls')) } : widgets;
     ui = UiApi.create({
-      doc, win, stateApi: S, engine, host, widgets: uiWidgets, initial,
+      doc, win, stateApi: S, engine, host, transport, widgets: uiWidgets, initial,
       prefs: cfg.prefs, railCfg: cfg.rail || cfg.railCfg, storage: host.storage, goto: cfg.goto,
       fragment: win && win.location ? win.location.hash : null, railCarry: cfg.railCarry, page: cfg.page,
       tickMs: 0, onChange, onTransport,

@@ -5,7 +5,7 @@
 // channel and the page's live settings (rate, loop, volume) through createFramePlayer's `deps`, so a Node
 // test can drive the class with stubs (test/unit/frame_player_test.js).
 (function () {
-  const { timeline } = typeof module === 'object' && module.exports
+  const { timeline, transport } = typeof module === 'object' && module.exports
     ? require('./dist/playback-core')
     : /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
   // checkJs: start
@@ -20,7 +20,7 @@
    * @property {() => boolean} getLoop
    * @property {() => boolean} getMuted
    * @property {() => number} getVolume
-   * @property {(player: any, info: { natural: boolean, ran: number }) => void} [onEnded] playback paused at the end (loop off)
+   * @property {(player: any, info: import('./playback/transport').EndReport) => void} [onEnded] playback paused at the end (loop off)
    */
 
   /** @param {FramePlayerDeps} deps */
@@ -70,7 +70,9 @@
       isPlaying() { return this.playing; }
 
       play() {
-        if (this.frameAt(this.t) >= this.n - 1) { this.gen++; this.t = 0; }
+        const restart = transport.playFrom({ atEnd: this.frameAt(this.t) >= this.n - 1,
+          pending: false, start: 0 });
+        if (restart !== null) { this.gen++; this.t = restart; }
         this.playing = true;
         this.runFrom = this.t; // Autoplay: how far playback ran before the end
         this.last = performance.now();
@@ -127,12 +129,12 @@
         if (this.playing) {
           this.t += (Math.min(250, now - this.last) / 1000) * getRate();
           if (this.t >= this.duration) {
-            if (getLoop()) { this.gen++; this.t %= this.duration; this.syncAudio(true); }
+            if (getLoop()) { this.gen++; this.t = transport.loopTime(this.t, 0, this.duration); this.syncAudio(true); }
             else {
-              const ran = this.duration - this.runFrom;
+              const report = transport.endReport('natural', this.duration, this.runFrom, true, false);
               this.t = (this.n - 0.5) / this.fps;
               this.pause();
-              onEnded(this, { natural: ran >= 0.25, ran });
+              onEnded(this, report);
             }
           }
           this.syncAudio(false);

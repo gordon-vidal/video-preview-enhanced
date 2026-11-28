@@ -1,4 +1,5 @@
 'use strict';
+const { transport } = require('../../media/dist/playback-core');
 // Millisecond tests for the player's lifecycle and host-sync controllers (media/player-ui-lifecycle.js) on the strict
 // fake DOM (test/host/fake-dom.js): shared playback prefs and saved state, frame links and resume, the folder-rail
 // handoff, the centre overlay and the ready / tileSize / pauseForTest / pagehide bridge. Timers are the fake window's
@@ -247,7 +248,7 @@ function railEnv(withRail = true) {
     onMessage: (m) => calls.push(['railMsg', m.op]),
   } : null;
   const c = L.createRailHandoffController({
-    host: e.host, rail,
+    host: e.host, rail, autoplayNext: transport.autoplayNext,
     onSetAutoplay: (m) => calls.push(['autoplay', m]),
     onPlayFromStart: () => calls.push(['play0']),
   });

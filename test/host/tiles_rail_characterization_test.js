@@ -1,4 +1,5 @@
 'use strict';
+const { transport } = require('../../media/dist/playback-core');
 // ADR 0004 Phase 3 contracts at the webview boundary.
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
@@ -54,7 +55,7 @@ function viewer(t, { count = 3, folder = false } = {}) {
   const messages = [];
   const host = { post: (msg) => messages.push(msg) };
   const tiles = engine.clips.slice(0, count).map((clip) => clip.id);
-  ui = VpePlayerUi.create({
+  ui = VpePlayerUi.create({ transport,
     doc, win, engine, host, widgets, stateApi: require('../../media/player-state'),
     initial: { tiles, layout: 'grid', frame: 0 }, prefs: { muted: false }, tickMs: 0,
   });

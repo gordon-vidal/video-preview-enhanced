@@ -1,4 +1,5 @@
 'use strict';
+const { transport } = require('../../media/dist/playback-core');
 // node test/run.js unit --grep wiring_contract: static wiring-completeness checks for the unified viewer.
 // Ensures interactive elements rendered by src/unified-html.js + src/bar.js and host message handlers in
 // src/unified-session.js stay wired in media/, and catches leftover mockup stubs and demo data in media/player-ui.js.
@@ -77,7 +78,7 @@ const mediaJs = fs.readdirSync(MEDIA)
     const recording = { ...Controls, create: (o) => { act = o.act; return Controls.create(o); } };
     const engine = createFakeEngine();
     const host = createFakeHost({ clips: engine.clips });
-    const ui = PUI.create({
+    const ui = PUI.create({ transport,
       doc: dom.doc, win: dom.win, stateApi: S, engine: { ...engine, draw() {} }, host, tickMs: 0,
       widgets: {
         VpeUi: require('../../media/ui-primitives'),

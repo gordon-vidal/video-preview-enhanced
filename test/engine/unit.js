@@ -237,6 +237,39 @@ test('#8c play after the end starts over (loop off)', () => {
   assert.ok(p.playing, 'play after the end re-paused at once');
 });
 
+test('Play retries a failed seek with a new worker request', () => {
+  const p = player({ shownT: 1, loop: false });
+  p.seekTime(3);
+  const gen = p.gen;
+  for (let i = 0; i < 3; i++) p.onWorker({ type: 'error', gen, where: 'seek', message: 'damaged packet' });
+  p.play();
+  assert.ok(p.playing);
+  assert.ok(p.worker.msgs.some((m) => m.type === 'seek' && m.gen > gen && m.t === 3),
+    'Play sends the failed target to a fresh decoder generation');
+});
+
+for (const [cache, target, queue, back] of [
+  ['forward queue', 2, [frame(2), frame(3)], []],
+  ['backward cache', 0.5, [frame(1), frame(2), frame(3)], [frame(0.5)]],
+]) {
+  test(`Play follows a seek from the ${cache} after playback stopped`, () => {
+    const p = player({ shownT: 1, loop: false, keptBufs: new WeakSet(), back: [], amode: 'none' });
+    playingAt(p, 12);
+    p.tick();
+    assert.ok(!p.playing, 'the engine stopped after exceeding the declared duration without EOF');
+    p.queue = queue.slice();
+    p.back = back.slice();
+    p.backBytes = back.length;
+    const requests = () => p.worker.msgs.filter((m) => m.type === 'seek').length;
+    const before = requests();
+    p.seekTime(target);
+    assert.equal(requests(), before, 'the seek lands from memory');
+    p.play();
+    assert.equal(requests(), before, 'Play keeps running from the cached target');
+    assert.ok(Math.abs(p.now() - target) < 1e-6);
+  });
+}
+
 test('#8d WebCodecs: eof waits for the decoder flush', async () => {
   let done;
   const vdec = { state: 'configured', decodeQueueSize: 0, flush: () => new Promise((r) => { done = r; }) };

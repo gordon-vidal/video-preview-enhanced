@@ -56,7 +56,6 @@ globalThis.VpeGlRenderer = require('../../media/gl-renderer');
 globalThis.VpePlayback = require('../../media/dist/playback-core');
 globalThis.VpeCodecUtils = require('../../media/codec-utils');
 globalThis.VpeDecoderBoot = require('../../media/decoder-boot');
-globalThis.VpeAutoplay = require('../../media/autoplay'); // the engine's end-of-file report (ended)
 const src = fs.readFileSync(path.join(MEDIA, 'engine.js'), 'utf8');
 vm.runInThisContext(`${src}\nglobalThis.createEngine = createEngine;`, { filename: path.join(MEDIA, 'engine.js') });
 
@@ -209,7 +208,7 @@ async function open(file, o = {}) {
       const frame = p.currentFrame();
       if (frame !== lastFrame) {
         lastFrame = frame;
-        const wrap = P.ab.wrapTarget(frame / P.fps, p.isPlaying());
+        const wrap = globalThis.VpePlayback.transport.abWrap(P.ab, frame / P.fps, p.isPlaying());
         if (wrap !== null) {
           lastFrame = S.getTab(S.syncClockMeta(stepState, {
             maxFrame: P.n - 1,

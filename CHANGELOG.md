@@ -2,7 +2,13 @@
 
 ## Unreleased
 
+- **Play after a failed seek:** pressing Play retries the failed target. In Compare, a tile that fails to seek stays paused while the other tiles continue.
+
+- **Resume after switching tabs:** returning to a video while its sound is still playing past the last picture resumes from the decoder's seek instead of starting the video over.
+
 - **Play right after seeking away from the end:** pressing Play on the last frame while a seek elsewhere was still decoding started the video over from the beginning; it now plays from where you sought.
+
+- **Loop from a range start:** with only A set, reaching the end of the video loops back to A.
 
 ## 0.13.2 (2026-11-28)
 

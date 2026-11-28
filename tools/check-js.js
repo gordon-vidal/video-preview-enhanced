@@ -57,6 +57,7 @@ function checkRegions() {
   const { program } = loaded;
   const diagnostics = [...loaded.errors, ...program.getSyntacticDiagnostics()];
   for (const file of program.getRootFileNames().map((name) => program.getSourceFile(name)).filter(Boolean)) {
+    if (!file.isDeclarationFile && file.fileName.endsWith('.ts')) continue; // Checked by typecheck:playback.
     const errors = program.getSemanticDiagnostics(file);
     if (isWhole(file)) {
       diagnostics.push(...errors);

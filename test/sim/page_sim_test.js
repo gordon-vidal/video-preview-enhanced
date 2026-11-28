@@ -21,11 +21,6 @@ const KNOWN = {
     matches: (e) => !!e.evidence && e.evidence.pausedBefore === true && e.evidence.playingAfter === true
       && e.evidence.newDecoderPlays === true,
   },
-  'resume on show: the last picture of a sound tail does not restart from 0 over the re-seek after show': {
-    reason: 'restartAtEnd sends seekTime(0) and play while the decoder still re-seeks after being shown',
-    matches: (e) => !!e.evidence && !!e.evidence.restart && e.evidence.restart.t === 0 && e.evidence.restart.atEnd
-      && e.evidence.restart.whilePending && e.evidence.reseek && e.evidence.reseek.frame === 89 && e.evidence.playAfter === true,
-  },
   'Compare: Play where the clock tile is outside its clip (offset) moves the timeline': {
     reason: 'reconcile holds a clock outside its clip, and nothing else advances the shared frame',
     matches: (e) => !!e.evidence && e.evidence.oracle === null && e.evidence.clockPlaying === false && e.evidence.frame === 0,

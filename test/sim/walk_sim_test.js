@@ -23,10 +23,6 @@ const KNOWN_WALK = [
     matches: (e) => e.inv === '3 (restore)' && e.evidence.restored.frame === e.evidence.restore.frame
       && e.evidence.restored.playing === e.evidence.restore.playing
       && (e.evidence.intent.frame !== e.evidence.restore.frame || e.evidence.intent.playing !== e.evidence.restore.playing) },
-  { id: 'resume-at-end-over-reseek', reason: 'resuming on show at the last picture restarts from 0 over the re-seek the decoder makes when shown (restartAtEnd)',
-    matches: (e) => e.inv === '4 (play at end)' && e.evidence.seek.t === 0 && e.evidence.seek.atEnd && e.evidence.seek.whilePending
-      && !!e.evidence.play && e.evidence.play.at === e.evidence.seek.at && !!e.evidence.lastIntent
-      && e.evidence.lastIntent.name === 'hide' && e.evidence.lastIntent.wasPlaying === true && e.evidence.reseekAfterShow === true },
   { id: 'clock-outside-clip', reason: 'Compare: Play where the clock tile is outside its clip (its offset) holds the clock, the timeline freezes',
     matches: (e) => e.inv === '6 (clock)' && e.evidence.target === null && e.evidence.clockPlaying === false
       && e.evidence.framesStill >= 60 },

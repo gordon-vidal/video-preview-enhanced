@@ -289,37 +289,32 @@
   /**
    * Background tabs keep their webview alive; they must not play unseen. Hidden (the page's visibilitychange or
    * the host's setVisible) pauses and remembers; visible again resumes only what this paused.
-   * @param {{ doc: any, win?: any, isPlaying: () => boolean, onAutoPause: () => void, onAutoResume: () => void,
+   * @param {{ doc: any, win?: any, playback: ReturnType<typeof import('./playback/transport').createVisibilityPlayback>,
+   *   isPlaying: () => boolean, onAutoPause: () => void, onAutoResume: () => void,
    *   onHideCleanup?: () => void }} o
    */
-  function createVisibilityController({ doc, isPlaying, onAutoPause, onAutoResume, onHideCleanup }) {
+  function createVisibilityController({ doc, playback, isPlaying, onAutoPause, onAutoResume, onHideCleanup }) {
     let docVisible = !doc.hidden;
     let hostVisible = true;
     let hostActive = true;
-    let visible = docVisible && hostVisible;
-    let resumeOnShow = false;
     function apply() {
       const next = docVisible && hostVisible;
-      if (next === visible) return;
-      visible = next;
-      if (!visible) {
-        if (onHideCleanup) onHideCleanup();
-        if (isPlaying()) { resumeOnShow = true; onAutoPause(); }
-      } else if (resumeOnShow) {
-        resumeOnShow = false;
-        onAutoResume();
-      }
+      if (next === playback.visible()) return;
+      if (!next) onHideCleanup?.();
+      const action = playback.update(next, isPlaying());
+      if (action === 'pause') onAutoPause();
+      else if (action === 'resume') onAutoResume();
     }
     const onVis = () => { docVisible = !doc.hidden; apply(); };
     doc.addEventListener('visibilitychange', onVis);
     return {
       /** The host's view state (webview panel visible / active). */
       setVisible(/** @type {boolean} */ v, /** @type {boolean} */ active = true) { hostVisible = !!v; hostActive = !!active; apply(); },
-      isVisible: () => visible,
+      isVisible: playback.visible,
       isActive: () => hostActive,
-      willResume: () => resumeOnShow,
+      willResume: playback.willResume,
       /** The user played or paused while hidden: their choice wins over the auto-resume. */
-      forgetResume() { resumeOnShow = false; },
+      forgetResume: playback.forgetResume,
       dispose() { doc.removeEventListener('visibilitychange', onVis); },
     };
   }

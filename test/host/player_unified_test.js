@@ -864,6 +864,25 @@ test('decoding stopped before the end: no Loop, Autoplay or jump to the end; a n
   });
 });
 
+test('Compare keeps a failed follower parked before its seek target lands', () => {
+  withPage(({ app, send, made, frames }) => {
+    send({ type: 'open' });
+    send({ type: 'openVideo', clipId: 'B', compare: true });
+    app.ui.dispatch('playPause');
+    const [clock, follower] = made;
+    assert.ok(clock.playing && follower.playing);
+    follower.seekTarget = 3;
+    follower.playing = false;
+    const before = follower.calls.filter(([op]) => op === 'play').length;
+    follower.hooks.onEnded({ natural: false, stopped: true, reason: 'error' });
+    clock.hooks.onFrame(10);
+    frames(3);
+    assert.ok(clock.playing);
+    assert.equal(follower.calls.filter(([op]) => op === 'play').length, before);
+    assert.equal(follower.playing, false);
+  });
+});
+
 test('the full clip descriptor (size, native ...) reaches the decoder and the adapter from every host message', () => {
   withPage(({ app, send, made }) => {
     send({
