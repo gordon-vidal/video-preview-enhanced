@@ -50,6 +50,25 @@ assert.equal(timeline.landing(0.1, pictures, timing(25), { playing: false }), pi
 assert.equal(timeline.landing(0.1, pictures, timing(25), { playing: false, forward: true }), pictures[1]);
 assert.equal(timeline.landing(0.1, pictures.slice(0, 1), timing(25), { playing: true }), null);
 
+const clock24 = timing(24);
+const tile60 = timing(60);
+const clockTime = 1 / clock24.fps;
+const followerTime = clockTime + pres.followerNudge / tile60.fps;
+const queue60 = Array.from({ length: 5 }, (_, i) => ({ t: i / tile60.fps }));
+assert.equal(timeline.clockToTile(1, clock24, tile60, 0, pres).frame, 3);
+assert.equal(timeline.shownFrameAt(clockTime, tile60, pres, { follower: true }), 3);
+// Adding the two leads in seconds puts the due time one representable value below frame 3's PTS.
+assert.equal(followerTime + pres.lead / tile60.fps, 0.049999999999999996);
+assert.equal(queue60[3].t, 0.05);
+assert.equal(timeline.dueIndex(queue60, followerTime, pres, { fps: tile60.fps }), 2);
+
+const clock1 = timing(1);
+assert.equal(timeline.tileToClock(0, timing(1e-18), clock1, 0, pres), 0, 'unsafe search bounds use the estimate');
+const slowTile = timing(1e-12);
+const lastClockFrame = timeline.tileToClock(0, slowTile, clock1, 0, pres);
+assert.equal(timeline.clockToTile(lastClockFrame, clock1, slowTile, 0, pres).frame, 0);
+assert.equal(timeline.clockToTile(lastClockFrame + 1, clock1, slowTile, 0, pres).frame, 1);
+
 for (const [tileFps, clockFps] of [[25, 25], [24, 60], [60, 24], [30, 25], [25, 30], [24000 / 1001, ntsc], [ntsc, 24000 / 1001], [50, 59.94]]) {
   const clock = timing(clockFps);
   const tile = timing(tileFps, 0, 800);

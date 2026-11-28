@@ -129,13 +129,18 @@ export function tileToClock(tileFrame: number, tile: Timing, clock: Timing, offs
   const target = Math.round(Number(tileFrame) || 0);
   const ratio = sameRate(clock.fps, tile.fps) ? 1 : tile.fps / clock.fps;
   const estimate = (target - offsetFrames(offset, tile.fps)) / ratio;
-  if (!Number.isSafeInteger(Math.floor(estimate))) return Math.floor(estimate);
+  const fallback = Math.floor(estimate);
   const lead = pres.lead + pres.followerNudge;
+  let lo = Math.floor(estimate - lead / ratio) - 1;
+  let hi = Math.ceil(estimate + (1 - lead) / ratio) + 1;
+  if (!Number.isSafeInteger(lo) || !Number.isSafeInteger(hi)) return fallback;
   // Choose the latest clock frame at or below the target, including when a fast tile skips it.
-  for (let g = Math.ceil(estimate + (1 - lead) / ratio) + 1; g >= Math.floor(estimate - lead / ratio) - 1; g--) {
-    if (clockToTile(g, clock, tile, offset, pres).frame <= target) return g;
+  while (lo < hi) {
+    const mid = hi - Math.floor((hi - lo) / 2);
+    if (clockToTile(mid, clock, tile, offset, pres).frame <= target) lo = mid;
+    else hi = mid - 1;
   }
-  return Math.floor(estimate);
+  return clockToTile(lo, clock, tile, offset, pres).frame <= target ? lo : fallback;
 }
 
 export function landingRelation(target: number, t: number, timing: Timing, { playing, playbackFps = timing.fps }: {
