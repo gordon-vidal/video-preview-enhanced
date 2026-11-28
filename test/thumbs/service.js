@@ -20,6 +20,7 @@ const file = process.argv[2];
 if (!file) { console.error('usage: node test/thumbs/service.js <video file>'); process.exit(2); }
 
 // Browser bits thumbs.js uses.
+globalThis.VpePlayback = require('../../media/dist/playback-core');
 globalThis.fetch = async () => ({ ok: true, status: 200, text: async () => '' });
 URL.createObjectURL = () => 'blob:thumbs';
 globalThis.ImageData = class { constructor(data, w, h) { this.data = data; this.width = w; this.height = h; } };

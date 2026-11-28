@@ -20,13 +20,21 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 const until = async (f, ms = 3000) => { const t0 = Date.now(); while (!f() && Date.now() - t0 < ms) await tick(5); return f(); };
 
 let current = null; // the fake worker the service made last
-const env = { workerHw: true, failNext: false, ms: 4, opens: [], thumbs: [], bitmaps: 0, closed: 0 };
+// case: the bitmaps each case made, so a late reply of an earlier case (closed after the next one began) is not counted.
+const env = { workerHw: true, failNext: false, ms: 4, opens: [], thumbs: [], twice: 0, case: 0, open: new Map() };
 class FakeBitmap {
-  constructor(w, h) { this.width = w; this.height = h; this.isClosed = false; env.bitmaps++; }
-  close() { if (!this.isClosed) { this.isClosed = true; env.closed++; } }
+  constructor(w, h, c = env.case) {
+    this.width = w; this.height = h; this.isClosed = false; this.case = c;
+    env.open.set(this.case, (env.open.get(this.case) || 0) + 1);
+  }
+  close() {
+    if (this.isClosed) { env.twice++; return; }
+    this.isClosed = true;
+    env.open.set(this.case, env.open.get(this.case) - 1);
+  }
 }
 class FakeWorker {
-  constructor() { current = this; this.pending = new Map(); this.cancelBelow = 0; }
+  constructor() { current = this; this.pending = new Map(); this.cancelBelow = 0; this.case = env.case; }
   reply(m) { setTimeout(() => this.onmessage && this.onmessage({ data: m }), 0); }
   postMessage(m) {
     if (m.type === 'init') this.reply({ type: 'ready' });
@@ -50,7 +58,7 @@ class FakeWorker {
     const hw = m.hw && !env.failNext;
     const hwFailed = m.hw && env.failNext ? 'fake decode error' : undefined;
     env.failNext = false;
-    const pic = (kt) => (hw ? { kt, bmp: new FakeBitmap(160, 90) } : { kt, data: rgba() });
+    const pic = (kt) => (hw ? { kt, bmp: new FakeBitmap(160, 90, this.case) } : { kt, data: rgba() });
     const pics = ts.map(pic);
     const cancelled = m.id < this.cancelBelow;
     // A cancelled reply may still carry bitmaps (the page closes them).
@@ -73,6 +81,7 @@ const ctx = {
   URL: { createObjectURL: () => 'blob:thumbs', revokeObjectURL() {} },
   Worker: FakeWorker,
 };
+ctx.VpePlayback = require('../../media/dist/playback-core');
 vm.createContext(ctx);
 vm.runInContext(`${src}\nthis.ThumbService = ThumbService;`, ctx);
 const { ThumbService } = ctx;
@@ -86,7 +95,7 @@ function mk(o = {}) {
   });
   return { s, st };
 }
-const reset = () => { env.opens.length = 0; env.thumbs.length = 0; env.workerHw = true; env.failNext = false; env.sweepMs = undefined; };
+const reset = () => { env.case++; env.opens.length = 0; env.thumbs.length = 0; env.workerHw = true; env.failNext = false; env.sweepMs = undefined; };
 const sweeps = () => env.thumbs.filter((m) => m.mode === 'sweep');
 const done = (s) => /^done/.test(s.stats0().pass.state);
 
@@ -200,7 +209,6 @@ const done = (s) => /^done/.test(s.stats0().pass.state);
   // 7. Bitmaps not used are closed: a cancelled reply's, and ones for slots that have a picture.
   {
     reset();
-    const before = env.bitmaps - env.closed;
     const { s } = mk();
     for (let i = 0; i < 30; i += 2) s.offer(i * 2 + 1, new FakeBitmap(160, 90)); // every other slot has a picture
     env.sweepMs = 60;
@@ -210,7 +218,7 @@ const done = (s) => /^done/.test(s.stats0().pass.state);
     assert.ok(await until(() => done(s), 5000), `the pass finishes (${JSON.stringify(s.stats0().pass)})`);
     s.dispose();
     await tick(20);
-    assert.strictEqual(env.bitmaps - env.closed, before, `every bitmap closed after dispose (${env.bitmaps - env.closed - before} open)`);
+    assert.strictEqual(env.open.get(env.case) || 0, 0, `every bitmap closed after dispose (${env.open.get(env.case)} open)`);
   }
 
   // 8. A reply no request waits for (stale, or after the worker was replaced): its bitmaps are closed.
@@ -224,5 +232,6 @@ const done = (s) => /^done/.test(s.stats0().pass.state);
     s.dispose();
   }
 
+  assert.strictEqual(env.twice, 0, 'no bitmap closed twice');
   console.log('seek_preview_hw: all passed');
 })().catch((e) => { console.error(e); process.exit(1); });

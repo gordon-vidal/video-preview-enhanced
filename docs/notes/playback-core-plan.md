@@ -1179,6 +1179,13 @@ seek away from the last frame decodes". Still open for S4:
 the engine's own `stepFrame` / `flushStep` / `runBackRetry` path (direct callers in `test/engine/unit.js`, Q8),
 engine `tick(now)` on the page's frame time, DecoderPort `requestPicture` / `onPicture` events, and Compare.
 
+**S9 implemented.** `media/playback/preview-scheduler.ts`: the slot grid, the keyframe index, hover priority (own
+picture, rested refine, neighbours), the pass gates (off, hidden, dragging, busy, GPU sweeps while playing), duty
+pacing, the keyframe-pass order and host runs, and the fill plan. `media/thumbs.js` keeps the worker and host
+messages, the picture cache and drawing, and takes its time and timers from `o.clock` (default the page's), so it
+loads after `dist/playback-core.js`. `test/unit/preview_scheduler_test.js` covers the scheduling on the virtual clock
+and checks that `ThumbService` uses no real timer.
+
 ### 4.1 Parity checklist (run at every step; each line names its proving test after the step)
 
 - Play / pause / step ±1 exact on WebCodecs (Annex-B and avcC containers), WebAssembly, native, frame-player; seek

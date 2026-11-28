@@ -38,6 +38,7 @@ class FakeOffscreen {
   getContext() { return { drawImage() {} }; }
   async convertToBlob(o) { return new Blob([new Uint8Array(2500)], { type: o.type }); }
 }
+ctx.VpePlayback = require('../../media/dist/playback-core');
 vm.createContext(ctx);
 vm.runInContext(`${src}\nthis.ThumbService = ThumbService;`, ctx);
 const { ThumbService } = ctx;
