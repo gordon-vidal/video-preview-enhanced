@@ -666,13 +666,12 @@ class ThumbService {
       // A short busy spell keeps the worker; hidden, another clock tile or a long pause let it close.
       return why === 'busy' && ps.pace.keepsWorker(this.o.idleMs ?? ThumbPlan.IDLE_MS);
     }
-    ps.pace.resume();
     const slot = this.passNext();
     const sweep = slot === null ? this.fillNext() : null;
     if (slot === null && !sweep) { this.passDone('complete'); return false; }
     const at = this.passNotBefore();
     // Looked at again within the retry: the pointer coming or going changes the pace.
-    if (at > now) { this.passLater(Math.min(at - now, ThumbPlan.PASS_RETRY_MS)); return true; }
+    if (at > now) { ps.pace.resume(); this.passLater(Math.min(at - now, ThumbPlan.PASS_RETRY_MS)); return true; }
     if (sweep) {
       const waits = this.passWhy(true);
       if (waits) {
@@ -680,10 +679,13 @@ class ThumbService {
         this.passLater(ThumbPlan.PASS_RETRY_MS);
         return ps.pace.keepsWorker(this.o.idleMs ?? ThumbPlan.IDLE_MS);
       }
+      ps.pace.resume();
       this.send(sweep.slot, { pass: true, sweep });
       this.passLater(ThumbPlan.PASS_WATCH_MS);
       return true;
     }
+    // Resumed only when a request goes out: a GPU sweep held while playing keeps its pause's start across retries.
+    ps.pace.resume();
     const run = this.runMode();
     const from = run ? this.runFrom(slot) : slot;
     ps.tried.add(from);

@@ -175,8 +175,8 @@ export function refineEstimate(o: { target: number; keyBefore: number; fps: numb
 }
 
 /** ms until the worker should close after the pointer left (0: at once, also when it was never hovered). */
-export function idleLeft(lastHover: number | undefined, now: number, idleMs = IDLE_MS): number {
-  return lastHover ? idleMs - (now - lastHover) : 0;
+export function idleLeft(lastHover: number | null | undefined, now: number, idleMs = IDLE_MS): number {
+  return lastHover === undefined || lastHover === null ? 0 : idleMs - (now - lastHover);
 }
 
 export type PassWait = '' | 'off' | 'hidden' | 'pointer' | 'busy' | 'playing';

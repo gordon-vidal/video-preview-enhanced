@@ -104,6 +104,7 @@ const clockOf = (vc) => ({ now: vc.now, setTimer: vc.setTimeout, clearTimer: vc.
     'at least one frame');
   assert.equal(P.idleLeft(undefined, 500), 0, 'never hovered: close at once');
   assert.equal(P.idleLeft(100, 5100, 20e3), 15e3);
+  assert.equal(P.idleLeft(0, 5000, 20e3), 15e3, 'a hover at time 0 still gets its grace');
 }
 
 {
@@ -217,4 +218,38 @@ const clockOf = (vc) => ({ now: vc.now, setTimer: vc.setTimeout, clearTimer: vc.
   assert.equal(vc.pending(), 0, 'dispose leaves no timer');
 }
 
-console.log('preview_scheduler: all passed');
+(async () => {
+  // GPU sweeps waiting while playback runs: the pause keeps its start across retries, so the idle worker closes.
+  const src = fs.readFileSync(path.join(__dirname, '..', '..', 'media', 'thumbs.js'), 'utf8');
+  let workers = 0;
+  class FakeWorker {
+    constructor() { workers++; }
+    reply(data) { Promise.resolve().then(() => this.onmessage && this.onmessage({ data })); }
+    postMessage(m) {
+      if (m.type === 'init') this.reply({ type: 'ready' });
+      else if (m.type === 'open') this.reply({ type: 'opened', ok: true, codec: 'h264', hw: true });
+    }
+    terminate() { this.dead = true; }
+  }
+  const ctx = { VpePlayback: core, Map, Set, Promise, Math, AbortController, Blob, Worker: FakeWorker,
+    fetch: async () => ({ ok: true, status: 200, text: async () => '' }),
+    URL: { createObjectURL: () => 'blob:thumbs', revokeObjectURL() {} } };
+  vm.createContext(ctx);
+  vm.runInContext(`${src}\nthis.ThumbService = ThumbService;`, ctx);
+  const vc = createVirtualClock(0);
+  const flush = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
+  const s = new ctx.ThumbService({ workerSrcUrl: 'thumbs-worker.js', libav: {}, duration: 60, startT: 0, size: 1, fps: 30,
+    onRead() {}, clock: clockOf(vc), pass: { delayMs: 0 }, idleMs: 1000, playing: () => true, hw: { codec: 'avc1' } });
+  for (let i = 0; i < s.n; i++) s.asked.set(i, null); // no keyframe work left: only GPU sweeps
+  s.passArm();
+  s.hover(31, () => {});
+  await flush();
+  assert.equal(s.stats0().state, 'ready', 'the hover opened the worker');
+  s.leave();
+  for (let t = 0; t < 3000 && s.stats0().worker; t += 50) { vc.advance(50); await flush(); }
+  assert.equal(s.stats0().pass.state, 'paused:playing');
+  assert.ok(!s.stats0().worker, `the worker closed after idleMs while playing (at ${vc.now()} ms)`);
+  assert.equal(workers, 1, 'and stays closed');
+  s.dispose();
+  console.log('preview_scheduler: all passed');
+})().catch((e) => { console.error(e); process.exit(1); });
