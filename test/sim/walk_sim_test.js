@@ -30,7 +30,7 @@ const KNOWN_WALK = [
   { id: 'resume-at-end-over-reseek', reason: 'resuming on show at the last picture restarts from 0 over the re-seek the decoder makes when shown (restartAtEnd)',
     matches: (e) => e.inv === '4 (play at end)' && e.evidence.seek.t === 0 && e.evidence.seek.atEnd && e.evidence.seek.whilePending
       && !!e.evidence.play && e.evidence.play.at === e.evidence.seek.at && !!e.evidence.lastIntent
-      && e.evidence.lastIntent.name === 'hide' && e.evidence.reseekAfterShow === true },
+      && e.evidence.lastIntent.name === 'hide' && e.evidence.lastIntent.wasPlaying === true && e.evidence.reseekAfterShow === true },
   { id: 'clock-outside-clip', reason: 'Compare: Play where the clock tile is outside its clip (its offset) holds the clock, the timeline freezes',
     matches: (e) => e.inv === '6 (clock)' && e.evidence.target === null && e.evidence.clockPlaying === false
       && e.evidence.framesStill >= 60 },
@@ -82,7 +82,7 @@ function walk(kind, seed, steps) {
     let reopen = /** @type {any} */ (null);
     const intents = [];
     /** A user intent gets its own seq: decoder events after it compare later. `play`: Play from paused. */
-    const noteIntent = (name, play = false) => { op = name; intents.push({ seq: page.nextSeq(), name, play }); };
+    const noteIntent = (name, play = false) => { op = name; intents.push({ seq: page.nextSeq(), name, play, wasPlaying: tab().playing }); };
     /** After each user action: what it asked for, while a restarted clock decoder is still opening. */
     const did = () => { if (reopen && !reopen.dec.firstShown) reopen.intent = { frame: tab().frame, playing: tab().playing }; };
     let abFrames = [0, 0];
