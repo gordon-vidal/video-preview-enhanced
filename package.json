@@ -844,8 +844,10 @@
     "test:perf": "node test/run.js perf",
     "package": "npx --yes @vscode/vsce@4.1.1 package",
     "build:ui": "node tools/build-ui.js",
+    "build:playback": "node tools/build-playback.js",
+    "typecheck:playback": "tsc -p tsconfig.playback.json",
     "typecheck:ui": "tsc -p tsconfig.ui.json",
-    "verify:fast": "npm run typecheck && npm run typecheck:ui && node tools/build-ui.js --check && dependency-cruiser --config .dependency-cruiser.cjs src media && knip && node tools/check-syntax.js && node tools/check-personal-data.js && node tools/check-links.js",
+    "verify:fast": "npm run typecheck && npm run typecheck:ui && npm run typecheck:playback && node tools/build-ui.js --check && node tools/build-playback.js --check && dependency-cruiser --config .dependency-cruiser.cjs src media && knip && node tools/check-syntax.js && node tools/check-personal-data.js && node tools/check-links.js",
     "arch:dupes": "jscpd src media",
     "arch:check": "npm run verify:fast && npm run arch:dupes"
   },

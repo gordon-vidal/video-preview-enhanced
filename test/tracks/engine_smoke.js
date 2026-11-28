@@ -51,6 +51,7 @@ else { const P = globalThis.DecoderPool; globalThis.DecoderPool = class extends 
 // ---- engine --------------------------------------------------------------------
 globalThis.VpeBlockCache = require('../../media/block-cache');
 globalThis.VpeGlRenderer = require('../../media/gl-renderer');
+globalThis.VpePlayback = require('../../media/dist/playback-core');
 globalThis.VpeCodecUtils = require('../../media/codec-utils');
 globalThis.VpeDecoderBoot = require('../../media/decoder-boot');
 const src = fs.readFileSync(path.join(__dirname, '..', '..', 'media', 'engine.js'), 'utf8');

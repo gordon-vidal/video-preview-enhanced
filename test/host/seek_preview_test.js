@@ -534,6 +534,7 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
     const ectx = { performance, ThumbService: class { constructor(o) { opts.push(o); } } };
     ectx.VpeBlockCache = require('../../media/block-cache');
     ectx.VpeGlRenderer = require('../../media/gl-renderer');
+    ectx.VpePlayback = require('../../media/dist/playback-core');
     ectx.VpeCodecUtils = require('../../media/codec-utils');
     ectx.VpeDecoderBoot = require('../../media/decoder-boot');
     const engine = vm.runInNewContext(`${fs.readFileSync(path.join(root, 'media', 'engine.js'), 'utf8')}\ncreateEngine`, ectx);

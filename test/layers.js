@@ -17,7 +17,8 @@ const rel = (...p) => path.join(...p).replace(/\\/g, '/');
 const hostTests = fs.readdirSync(path.join(__dirname, 'host')).filter((f) => f.endsWith('_test.js')).sort();
 const simDir = path.join(__dirname, 'sim');
 const simTests = fs.existsSync(simDir) ? fs.readdirSync(simDir).filter((f) => f.endsWith('_test.js')).sort() : [];
-const PAGE_SIM_SRC = ['media/player-unified.js', 'media/player-ui.js', 'media/player-state.js', 'media/player-engine-adapter.js', 'media/stepgoal.js', 'test/sim', 'test/lib/virtual-clock.js', 'test/host/fake-dom.js'];
+const PLAYBACK_SRC = ['media/playback', 'media/dist/playback-core.js'];
+const PAGE_SIM_SRC = [...PLAYBACK_SRC, 'media/player-unified.js', 'media/player-ui.js', 'media/player-state.js', 'media/player-engine-adapter.js', 'media/stepgoal.js', 'test/sim', 'test/lib/virtual-clock.js', 'test/host/fake-dom.js'];
 const HOST_ARGS = {
   // Tests that check files given on the command line: the generated case clips.
   'avi_scan_test.js': ['test/media/cases/s_mjpeg.avi', 'test/media/cases/s_xvid.avi', 'test/media/containers/h264_aac.avi'],
@@ -211,7 +212,7 @@ const limits = (f) => ({ timeout: TIMEOUTS[f] || DEFAULT_TIMEOUT, stall: STALLS[
 const unit = [
   ...hostTests.map((f) => ({ file: rel('test/host', f), args: HOST_ARGS[f], media: HOST_MEDIA[f], needs: HOST_NEEDS[f] })),
   ...simTests.map((f) => ({ file: rel('test/sim', f), ...(f === 'page_sim_test.js' || f === 'walk_sim_test.js' ? { sources: PAGE_SIM_SRC } : {}) })),
-  { file: 'test/engine/unit.js', sources: ['media/engine.js', 'media/codec-utils.js', 'media/decoder-boot.js', 'media/block-cache.js', 'media/gl-renderer.js', 'media/pool.js', 'media/timestretch.js', 'media/membudget.js', 'media/decoder-worker.js'] },
+  { file: 'test/engine/unit.js', sources: [...PLAYBACK_SRC, 'media/engine.js', 'media/codec-utils.js', 'media/decoder-boot.js', 'media/block-cache.js', 'media/gl-renderer.js', 'media/pool.js', 'media/timestretch.js', 'media/membudget.js', 'media/decoder-worker.js'] },
   { file: 'test/inspect/inspect_test.js', sources: ['media/inspect.js'] },
   { file: 'test/subtitles/run.js', sources: ['media/subtitles.js'] },
   { file: 'test/subtitles/sidecars.js', sources: ['src/sidecars.js'] },
@@ -226,11 +227,12 @@ const unit = [
   { file: 'test/unit/scrub_drag_test.js', sources: ['media/range-drag.js', 'media/player-unified.js', 'media/player-ui.js', 'media/player-state.js'] },
   { file: 'test/unit/stepgoal_test.js', sources: ['media/stepgoal.js', 'media/player-unified.js', 'media/player-ui.js', 'media/player-state.js'] },
   { file: 'test/unit/timefmt_test.js', sources: ['media/timefmt.js', 'media/player-unified.js', 'media/player-ui.js', 'media/player-state.js'] },
+  { file: 'test/unit/timeline_test.js', sources: PLAYBACK_SRC },
   { file: 'test/avi_test.js', args: ['test/media/cases/s_mjpeg.avi'], media: ['s_mjpeg.avi'], needs: ['ffmpeg'], sources: ['src/avi.js'] },
 ].filter((e) => fs.existsSync(path.join(ROOT, e.file)));
 
 // ---- layer 2: the WebAssembly decoders in Node, about a minute ----------------------------
-const ENGINE_SRC = ['media/engine.js', 'media/codec-utils.js', 'media/decoder-boot.js', 'media/block-cache.js', 'media/packet-cache.js', 'media/gl-renderer.js', 'media/decoder-worker.js', 'media/pool.js', 'media/libav-vpe', 'media/membudget.js', 'media/timestretch.js', 'media/abloop.js', 'test/engine/harness.js', 'test/lib/frames.js'];
+const ENGINE_SRC = [...PLAYBACK_SRC, 'media/engine.js', 'media/codec-utils.js', 'media/decoder-boot.js', 'media/block-cache.js', 'media/packet-cache.js', 'media/gl-renderer.js', 'media/decoder-worker.js', 'media/pool.js', 'media/libav-vpe', 'media/membudget.js', 'media/timestretch.js', 'media/abloop.js', 'test/engine/harness.js', 'test/lib/frames.js'];
 const engine = [
   // Frame-exact seeking and stepping (frames_*) and every format of the test media (formats_*) through
   // media/engine.js (the product's player), one file per clip set so they run in parallel.

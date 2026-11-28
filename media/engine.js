@@ -10,7 +10,8 @@
 /* exported createEngine, matrixBySize */
 const { GLRenderer, matrixBySize } = VpeGlRenderer;
 const { taggedMatrix, h264Config, hdrLabel, toWebAudio, AUDIO_CODECS, speedText,
-  measureRate, snapRate, nv12ToI420 } = VpeCodecUtils;
+  nv12ToI420 } = VpeCodecUtils;
+const { timeline } = /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
 const { memFor, pictureArea, startupTimeline, mark } = VpeDecoderBoot;
 
 // eslint-disable-next-line no-unused-vars
@@ -1008,14 +1009,15 @@ function createEngine(env) {
 
     /** Rate from the timestamps seen; at the end of a short file (under 24 frames) from what there is. */
     measureRate() {
-      const fps = measureRate(this.tsSeen);
-      if (fps !== undefined) this.setFrameRate(fps);
+      const rate = timeline.measureRate(this.tsSeen);
+      if (rate) this.setFrameRate(rate.fps);
     }
 
     /** Takes a measured or stated rate (snapped to a common one when close) and derives the frame count. */
     setFrameRate(fps) {
-      this.fps = snapRate(fps);
-      this.n = Math.max(1, Math.round((this.meta.duration || 0) * this.fps));
+      const rate = timeline.rateAndCount(fps, this.meta.duration);
+      this.fps = rate.fps;
+      this.n = rate.frames;
       this.meta.fps = this.fps;
       this.meta.frames = this.n;
       env.onMeta(this);
@@ -1060,21 +1062,17 @@ function createEngine(env) {
           this.seekTarget = null;
           this.seekBefore = null;
         } else {
-          // Seek targets sit mid-frame; playing, anything starting 3/4 of a frame earlier is a previous frame. Paused,
-          // the picture to land on is the one currentFrame() numbers as the target's frame: after a gap in the
-          // timestamps (clips joined together) pictures start late in their slots, and one 3/4 of a frame before the
-          // target is the previous frame's, so a step forward would show the same picture again.
           const f = 1 / (this.fps || 30);
-          const want = this.playing ? 0 : this.frameAt(this.seekTarget);
-          const at = this.playing ? (fr.t < this.seekTarget - 0.75 * f ? -1 : fr.t > this.seekTarget + 0.25 * f ? 1 : 0)
-            : this.frameAt(fr.t);
-          if (at < want) {
+          const relation = timeline.landingRelation(this.seekTarget, fr.t,
+            { startT: this.startT, fps: this.frameNumberRate(), frames: this.n },
+            { playing: this.playing, playbackFps: this.fps });
+          if (relation < 0) {
             if (this.hold) this.keepBack(this.hold);
             this.hold = fr;
             return;
           }
           // A paused step forward (seekLand > 0) into a gap goes on to the next picture instead of keeping the last one.
-          if (this.hold && at > want && !(this.seekLand > 0 && !this.playing)) this.insert(this.hold);
+          if (this.hold && relation > 0 && !(this.seekLand > 0 && !this.playing)) this.insert(this.hold);
           else {
             if (this.hold) this.keepBack(this.hold);
             // Paused, a picture past the target is the one to show (late in its slot, an exact frame time from the
@@ -1800,22 +1798,16 @@ function createEngine(env) {
       while (this.audio.length && this.audio[0].t + this.audio[0].dur < now - 0.5 && !this.audio[0].src) this.audio.shift();
       // Show the newest frame that is due; drop older ones.
       let show = null;
-      // Frames are due a quarter frame early at most, so a mid-frame target shows exactly that frame.
-      let early = 0.25 / (this.fps || 30);
-      // A paused step shows exactly its picture: a quarter frame of nominal lead would also take the next one when
-      // the stream is denser than its nominal rate (120 fps inside 24 fps). Only rounded-ms timestamps get slack.
       const st = this.stepTo;
-      if (!this.playing && st && st.gen === this.gen && !st.timer && this.seekTarget === null
-        && Math.abs(st.t - this.pauseT) < 1e-4) early = Math.min(early, 1e-3);
-      // Showing every frame while decoding is behind: never drop, take the oldest due one.
-      const everyFrame = this.playing && (this.whenSlow === 'every' || this.autoEvery) && this.behindUntil && performance.now() < this.behindUntil;
-      // ...unless frames are decoded past the clock: then the display, not decoding, is slow (120 fps on 60 Hz), so drop to the newest due one.
-      const decodedAhead = this.queue.length && this.queue[this.queue.length - 1].t > now + early;
-      // A frame being copied waits for the shader to display it with the chosen matrix.
-      while (this.queue.length && this.queue[0].t <= Math.min(now + early, limit) && !this.queue[0].spilling) {
+      const exactStep = !this.playing && !!st && st.gen === this.gen && !st.timer && this.seekTarget === null
+        && Math.abs(st.t - this.pauseT) < 1e-4;
+      const everyFrame = this.playing && (this.whenSlow === 'every' || this.autoEvery)
+        && this.behindUntil && performance.now() < this.behindUntil;
+      const due = timeline.dueIndex(this.queue, now, timeline.presentation,
+        { fps: this.fps, limit, exactStep, everyFrame: !!everyFrame });
+      for (let i = 0; i <= due; i++) {
         if (show) { if (this.playing) this.release(show); else this.keepBack(show); this.dropped = (this.dropped || 0) + 1; }
         show = this.queue.shift();
-        if (everyFrame && !decodedAhead) break;
       }
       if (show) {
         if (this.playing && now - show.t > 1 / (this.fps || 30)) this.late = (this.late || 0) + 1;
@@ -2030,18 +2022,12 @@ function createEngine(env) {
     }
     currentTime() { return this.rel(this.shownT !== null && !this.playing ? this.shownT : this.now()); }
     frameNumberRate() {
-      // Snapping can accumulate frame-number drift. Use the source rate when it agrees with the
-      // measured cadence (unreliable metadata can report AVI timestamp ticks as the frame rate).
-      const rate = this.fps || 30;
-      const sourceFps = this.info?.video?.fps;
-      return sourceFps > 0 && Math.abs(sourceFps - rate) < rate * 0.005 ? sourceFps : rate;
+      // Source metadata can report AVI timestamp ticks as the frame rate.
+      return timeline.frameNumberRate(this.fps, this.info?.video?.fps);
     }
     currentFrame() { return this.frameAt(this.shownT !== null ? this.shownT : this.now()); }
     frameAt(t) {
-      const fps = this.frameNumberRate();
-      // The relative time subtracts two PTS values, each of which can be rounded by half a millisecond.
-      const frame = Math.max(0, Math.floor(this.rel(t) * fps + Math.min(fps * 1e-3, 0.125) + 1e-6));
-      return this.n > 0 ? Math.min(this.n - 1, frame) : frame;
+      return timeline.frameAt(t, { startT: this.startT, fps: this.frameNumberRate(), frames: this.n });
     }
     isPlaying() { return this.playing; }
 
@@ -2595,7 +2581,7 @@ function createEngine(env) {
       this.seekAbs(t);
       this.seekLand = land;
     }
-    frameSeekTime(i) { return (Math.max(0, i) + 0.5) / this.frameNumberRate(); }
+    frameSeekTime(i) { return timeline.timeOfFrame(i, { fps: this.frameNumberRate() }); }
     seekFrame(i, force = false, land = 0) { this.seekTime(this.frameSeekTime(i), false, force, land); }
     /** The requested step stays active until its picture shows or something else moves the player. */
     pendingStep() {

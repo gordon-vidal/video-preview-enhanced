@@ -14,6 +14,9 @@
 // The adapter owns no decoder and no timer: it reads what the player knows (meta, fps, n, info) on every call, so a
 // player that opens later, or is replaced, is picked up without telling the adapter.
 (function (root) {
+  const { timeline } = typeof module === 'object' && module.exports
+    ? require('./dist/playback-core')
+    : /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
   // checkJs: start
   /**
    * The shared contracts (media/unified-contracts.d.ts): this adapter implements EngineAdapter.
@@ -66,16 +69,7 @@
     return false;
   }
 
-  /**
-   * An offset in frames of the clip (a plain number is frames; { unit: 'ms', v } is milliseconds).
-   * @param {Offset} offset @param {number} fps
-   */
-  function offsetFrames(offset, fps) {
-    if (typeof offset === 'number') return Number.isFinite(offset) ? offset : 0;
-    if (!offset || typeof offset !== 'object') return 0;
-    const v = Number(offset.v) || 0;
-    return offset.unit === 'ms' ? (v / 1000) * fps : v;
-  }
+  const { offsetFrames, offsetSeconds, presentation } = timeline;
 
   /**
    * Fit / fill / stretch / actual inside a cell, zoom about the centre, pan in px: the contract's maths, used when
@@ -136,52 +130,17 @@
    * @param {number} clockFrame @param {number} tileFps @param {number} [clockFps]
    */
   function clockToTileFrame(clockFrame, tileFps, clockFps) {
-    const f = Number(clockFrame) || 0;
-    const cf = Number(clockFps);
-    if (!(cf > 0) || !Number.isFinite(cf) || !(tileFps > 0) || Math.abs(cf - tileFps) < 1e-9) return Math.round(f);
-    return Math.round((f / cf) * tileFps);
+    return Math.round(timeline.clockFrameInTile(clockFrame, tileFps, Number(clockFps)));
   }
 
-  /** An offset in seconds of the clip (frames at the clip's own rate, or ms). @param {Offset} offset @param {number} fps */
-  function offsetSeconds(offset, fps) {
-    if (offset && typeof offset === 'object' && offset.unit === 'ms') return (Number(offset.v) || 0) / 1000;
-    return fps > 0 ? offsetFrames(offset, fps) / fps : 0;
-  }
-
-  /**
-   * The one timeline mapping of Compare (forward): the tile frame at the shared clock frame, mapped through time when
-   * the clock runs at another rate, plus the tile's offset in its own frames, rounded once (rounding the mapped frame
-   * and the offset separately drifts a frame for mixed rates and fractional ms offsets). Rounding is what a follower
-   * decoder shows at the same clock time while playing: media/stepgoal.js followerTime nudges its time a quarter frame
-   * early and media/engine.js presents a frame up to a quarter frame early, floor(v + 0.25 + 0.25) = round(v), so a
-   * paused seek or step lands on the playing picture.
-   * @param {number} sharedFrame @param {number} tileFps @param {number | undefined} clockFps @param {Offset} [offset]
-   */
+  /** @param {number} sharedFrame @param {number} tileFps @param {number | undefined} clockFps @param {Offset} [offset] */
   function tileFrameAt(sharedFrame, tileFps, clockFps, offset) {
-    const f = Number(sharedFrame) || 0;
-    const cf = Number(clockFps);
-    const same = !(cf > 0) || !Number.isFinite(cf) || !(tileFps > 0) || Math.abs(cf - tileFps) < 1e-9;
-    const v = (same ? f : (f / cf) * tileFps) + offsetFrames(offset, tileFps);
-    const r = Math.round(Number(v.toFixed(6))); // float noise (59.9999999) never decides the frame
-    return r === 0 ? 0 : r; // never -0
+    return timeline.clockToTile(sharedFrame, { fps: Number(clockFps) }, { fps: tileFps }, offset, presentation).frame;
   }
 
-  /**
-   * The inverse of tileFrameAt: the shared clock frame at which a tile shows `tileFrame` (the latest one, when several
-   * do), so a clock decoder's frame read back and sent out again lands on the same decoder frame.
-   * @param {number} tileFrame @param {number} tileFps @param {number | undefined} clockFps @param {Offset} [offset]
-   */
+  /** @param {number} tileFrame @param {number} tileFps @param {number | undefined} clockFps @param {Offset} [offset] */
   function sharedFrameAt(tileFrame, tileFps, clockFps, offset) {
-    const x = Math.round(Number(tileFrame) || 0);
-    const cf = Number(clockFps);
-    const same = !(cf > 0) || !Number.isFinite(cf) || !(tileFps > 0) || Math.abs(cf - tileFps) < 1e-9;
-    const ratio = same ? 1 : tileFps / cf;
-    const est = (x - offsetFrames(offset, tileFps)) / ratio;
-    // A slower tile shows each of its frames for 1 / ratio shared frames: look that far past the estimate.
-    for (let g = Math.ceil(est + 1 / ratio) + 1; g >= Math.floor(est) - 1; g--) {
-      if (tileFrameAt(g, tileFps, clockFps, offset) <= x) return g;
-    }
-    return Math.floor(est);
+    return timeline.tileToClock(tileFrame, { fps: tileFps }, { fps: Number(clockFps) }, offset, presentation);
   }
 
   const hex2 = (/** @type {number} */ v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
@@ -316,9 +275,9 @@
     function shownFrame(clipId, clockFrame, offset, clockFps) {
       const c = clipOrFirst(clipId);
       if (!c) return { frame: null, outOfRange: true };
-      const f = tileFrameAt(clockFrame, c.fps, clockFps, offset);
-      if (f < 0 || f >= c.frames) return { frame: null, outOfRange: true };
-      return { frame: f, outOfRange: false };
+      const { frame, outOfRange } = timeline.clockToTile(clockFrame,
+        { fps: Number(clockFps) }, { fps: c.fps, frames: c.frames }, offset, presentation);
+      return { frame: outOfRange ? null : frame, outOfRange };
     }
 
     /**

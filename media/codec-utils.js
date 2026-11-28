@@ -3,6 +3,9 @@
 'use strict';
 
 (() => {
+  const { timeline } = typeof module === 'object' && module.exports
+    ? require('./dist/playback-core')
+    : /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
   // checkJs: start
   /** Matrix tags from libav's AVCOL_SPC or WebCodecs' VideoColorSpace. */
   function taggedMatrix(tag) {
@@ -73,27 +76,9 @@
 
   /** Rate from frame timestamps in seconds, or undefined when there is no measurable interval. */
   /** @param {readonly number[]} timestamps */
-  function measureRate(timestamps) {
-    const s = [...timestamps].sort((x, y) => x - y);
-    // Median spacing finds the frame duration even with gaps (B-frames still in flight);
-    // counting frames over the whole span then removes millisecond rounding (WebM 33/33/34 ms).
-    const d = [];
-    for (let i = 1; i < s.length; i++) if (s[i] - s[i - 1] > 1e-4) d.push(s[i] - s[i - 1]);
-    d.sort((x, y) => x - y);
-    const med = d[Math.floor(d.length / 2)];
-    const span = s[s.length - 1] - s[0];
-    if (med > 0 && span > 0) {
-      // Frame periods per neighbour (1, more across a gap), summed: round(span / med) miscounts over 40
-      // frames when ms rounding puts the median 2% off (60 fps MKV: 16/17/17 ms gave 58.46 fps).
-      return d.reduce((k, x) => k + Math.max(1, Math.round(x / med)), 0) / span;
-    }
-  }
+  function measureRate(timestamps) { return timeline.measureRate(timestamps)?.fps; }
 
-  function snapRate(fps) {
-    const common = [24000 / 1001, 24, 25, 30000 / 1001, 30, 48, 50, 60000 / 1001, 60, 120];
-    const near = common.reduce((best, c) => (Math.abs(c - fps) < Math.abs(best - fps) ? c : best), common[0]);
-    return Math.abs(near - fps) / near < 0.005 ? near : Math.round(fps * 1000) / 1000;
-  }
+  const { snapRate } = timeline;
 
   /**
    * Copy padded NV12 planes into tightly packed I420 planes.

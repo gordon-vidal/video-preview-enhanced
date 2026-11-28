@@ -1,0 +1,162 @@
+export interface Timing {
+  startT?: number;
+  duration?: number | null;
+  fps: number;
+  frames?: number | null;
+  frameTimes?: readonly number[];
+  keyframes?: readonly number[];
+}
+
+export interface Presentation {
+  lead: number;
+  followerNudge: number;
+}
+
+export const presentation: Readonly<Presentation> = Object.freeze({ lead: 0.25, followerNudge: 0.25 });
+
+export function frameNumberRate(fps: number, sourceFps = 0): number {
+  const rate = fps || 30;
+  return sourceFps > 0 && Math.abs(sourceFps - rate) < rate * 0.005 ? sourceFps : rate;
+}
+
+export function frameAt(t: number, timing: Timing, { rounding = 'decoder' }: {
+  rounding?: 'decoder' | 'plain';
+} = {}): number {
+  // Both the start PTS and the picture PTS can be rounded to milliseconds.
+  const slack = rounding === 'decoder' ? Math.min(timing.fps * 1e-3, 0.125) : 0;
+  const frame = Math.max(0, Math.floor((t - (timing.startT || 0)) * timing.fps + slack + 1e-6));
+  return timing.frames != null && (rounding === 'plain' || timing.frames > 0)
+    ? Math.max(0, Math.min(timing.frames - 1, frame)) : frame;
+}
+
+export function timeOfFrame(i: number, timing: Timing): number {
+  return (timing.startT || 0) + (Math.max(0, i) + 0.5) / timing.fps;
+}
+
+function presentedFrame(position: number, pres: Presentation): number {
+  const lead = pres.lead + pres.followerNudge;
+  // Compare rounds the six-decimal frame position before adding its half-frame lead.
+  const frame = Math.floor(Number(position.toFixed(6)) + lead);
+  return frame === 0 ? 0 : frame;
+}
+
+export function shownFrameAt(mediaT: number, timing: Timing, pres: Presentation, { follower = false } = {}): number {
+  const position = (mediaT - (timing.startT || 0)) * timing.fps;
+  return follower ? presentedFrame(position, pres) : Math.floor(position + pres.lead);
+}
+
+interface Picture {
+  t: number;
+  spilling?: boolean;
+}
+
+export function dueIndex(queue: readonly Picture[], mediaNow: number, pres: Presentation, opts: {
+  fps: number;
+  limit?: number;
+  exactStep?: boolean;
+  everyFrame?: boolean;
+}): number {
+  const early = pres.lead / (opts.fps || 30);
+  // Nominal lead can pass the next picture in a dense VFR run during a paused step.
+  const due = mediaNow + (opts.exactStep ? Math.min(early, 1e-3) : early);
+  const threshold = Math.min(due, opts.limit ?? Infinity);
+  const newest = !opts.everyFrame || queue[queue.length - 1]?.t > due;
+  let index = -1;
+  for (const picture of queue) {
+    if (!(picture.t <= threshold) || picture.spilling) break;
+    index++;
+    if (!newest) break;
+  }
+  return index;
+}
+
+export function measureRate(pts: readonly number[]): { fps: number; frames: number } | undefined {
+  const sorted = [...pts].sort((x, y) => x - y);
+  const deltas = [];
+  for (let i = 1; i < sorted.length; i++) {
+    const delta = sorted[i] - sorted[i - 1];
+    if (delta > 1e-4) deltas.push(delta);
+  }
+  deltas.sort((a, b) => a - b);
+  const median = deltas[Math.floor(deltas.length / 2)];
+  const span = sorted[sorted.length - 1] - sorted[0];
+  if (!(median > 0 && span > 0)) return undefined;
+  // Each gap contributes its estimated periods. Dividing by the whole span smooths rounded PTS.
+  const periods = deltas.reduce((n, delta) => n + Math.max(1, Math.round(delta / median)), 0);
+  return { fps: periods / span, frames: periods + 1 };
+}
+
+export function snapRate(fps: number): number {
+  const common = [24000 / 1001, 24, 25, 30000 / 1001, 30, 48, 50, 60000 / 1001, 60, 120];
+  const near = common.reduce((best, c) => (Math.abs(c - fps) < Math.abs(best - fps) ? c : best), common[0]);
+  return Math.abs(near - fps) / near < 0.005 ? near : Math.round(fps * 1000) / 1000;
+}
+
+export function rateAndCount(fps: number, duration?: number | null): { fps: number; frames: number } {
+  const rate = snapRate(fps);
+  return { fps: rate, frames: Math.max(1, Math.round((duration || 0) * rate)) };
+}
+
+type Offset = number | { unit?: string; v?: number } | null | undefined;
+
+export function offsetFrames(offset: Offset, fps: number): number {
+  if (typeof offset === 'number') return Number.isFinite(offset) ? offset : 0;
+  const v = Number(offset?.v) || 0;
+  return offset?.unit === 'ms' ? (v / 1000) * fps : v;
+}
+
+export function offsetSeconds(offset: Offset, fps: number): number {
+  if (typeof offset === 'object' && offset?.unit === 'ms') return (Number(offset.v) || 0) / 1000;
+  return fps > 0 ? offsetFrames(offset, fps) / fps : 0;
+}
+
+function sameRate(clock: number, tile: number): boolean {
+  return !(clock > 0) || !Number.isFinite(clock) || !(tile > 0) || Math.abs(clock - tile) < 1e-9;
+}
+
+export function clockFrameInTile(clockFrame: number, tileFps: number, clockFps: number): number {
+  const f = Number(clockFrame) || 0;
+  return sameRate(clockFps, tileFps) ? f : (f / clockFps) * tileFps;
+}
+
+export function clockToTile(clockFrame: number, clock: Timing, tile: Timing, offset: Offset, pres: Presentation) {
+  const position = clockFrameInTile(clockFrame, tile.fps, clock.fps) + offsetFrames(offset, tile.fps);
+  const frame = presentedFrame(position, pres);
+  return { frame, outOfRange: frame < 0 || (tile.frames != null && frame >= tile.frames) };
+}
+
+export function tileToClock(tileFrame: number, tile: Timing, clock: Timing, offset: Offset, pres: Presentation): number {
+  const target = Math.round(Number(tileFrame) || 0);
+  const ratio = sameRate(clock.fps, tile.fps) ? 1 : tile.fps / clock.fps;
+  const estimate = (target - offsetFrames(offset, tile.fps)) / ratio;
+  if (!Number.isSafeInteger(Math.floor(estimate))) return Math.floor(estimate);
+  const lead = pres.lead + pres.followerNudge;
+  // Choose the latest clock frame at or below the target, including when a fast tile skips it.
+  for (let g = Math.ceil(estimate + (1 - lead) / ratio) + 1; g >= Math.floor(estimate - lead / ratio) - 1; g--) {
+    if (clockToTile(g, clock, tile, offset, pres).frame <= target) return g;
+  }
+  return Math.floor(estimate);
+}
+
+export function landingRelation(target: number, t: number, timing: Timing, { playing, playbackFps = timing.fps }: {
+  playing: boolean;
+  playbackFps?: number;
+}): number {
+  if (!playing) return frameAt(t, timing) - frameAt(target, timing);
+  const period = 1 / (playbackFps || 30);
+  return t < target - 0.75 * period ? -1 : t > target + 0.25 * period ? 1 : 0;
+}
+
+export function landing<T extends Picture>(target: number, pictures: readonly T[], timing: Timing, opts: {
+  playing: boolean;
+  forward?: boolean;
+  playbackFps?: number;
+}): T | null {
+  let previous: T | null = null;
+  for (const picture of pictures) {
+    const relation = landingRelation(target, picture.t, timing, opts);
+    if (relation >= 0) return relation > 0 && previous && (opts.playing || !opts.forward) ? previous : picture;
+    previous = picture;
+  }
+  return null;
+}

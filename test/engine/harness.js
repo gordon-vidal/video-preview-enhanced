@@ -53,6 +53,7 @@ globalThis.DecoderPool = class extends BasePool { postMessage(m, tr) { super.pos
 for (const f of ['membudget.js', 'hdr.js']) vm.runInThisContext(fs.readFileSync(path.join(MEDIA, f), 'utf8'), { filename: path.join(MEDIA, f) });
 globalThis.VpeBlockCache = require('../../media/block-cache');
 globalThis.VpeGlRenderer = require('../../media/gl-renderer');
+globalThis.VpePlayback = require('../../media/dist/playback-core');
 globalThis.VpeCodecUtils = require('../../media/codec-utils');
 globalThis.VpeDecoderBoot = require('../../media/decoder-boot');
 globalThis.VpeAutoplay = require('../../media/autoplay'); // the engine's end-of-file report (ended)

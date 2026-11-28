@@ -10,7 +10,8 @@ const { unifiedHtml, UNIFIED_CSS, UNIFIED_SCRIPTS } = require('../../src/unified
 // the unified page replaced it; engine.js reads the four modules before it, controls.js the panels' helpers).
 const BASE_ORDER = [
   'membudget.js', 'timestretch.js', 'pool.js', 'thumbs.js', 'framestream.js', 'hdr.js', 'block-cache.js', 'packet-cache.js',
-  'gl-renderer.js', 'codec-utils.js', 'decoder-boot.js', 'engine.js', 'picture.js', 'inspect.js', 'scopes.js', 'exactframe.js',
+  'dist/playback-core.js', 'gl-renderer.js', 'codec-utils.js', 'decoder-boot.js', 'engine.js', 'picture.js', 'inspect.js',
+  'scopes.js', 'exactframe.js',
   'reduced-res-notice.js', 'slow-notice.js', 'subtitles.js', 'tracks-menu.js', 'xray.js', 'modes.js', 'range-drag.js', 'controls.js',
   'ctxmenu.js', 'timefmt.js', 'abloop.js', 'autoplay.js', 'folder-rail.js', 'debug-probe.js', 'frame-player.js',
 ];
@@ -79,6 +80,9 @@ const srcsOf = (html, nonce = 'NONCE123') => [...html.matchAll(new RegExp(`<scri
   // The decoder and media base keeps its order, first.
   assert.deepStrictEqual(UNIFIED_SCRIPTS.slice(0, BASE_ORDER.length), BASE_ORDER, 'the base order is kept, first');
   for (const dep of ['block-cache.js', 'gl-renderer.js', 'codec-utils.js', 'decoder-boot.js']) before(dep, 'engine.js');
+  for (const consumer of ['codec-utils.js', 'engine.js', 'frame-player.js', 'player-engine-adapter.js']) {
+    before('dist/playback-core.js', consumer);
+  }
   assert.ok(!UNIFIED_SCRIPTS.includes('compare-sync.js'), 'the old Compare lockstep is gone (player-unified.js holdLagging)');
   for (const dep of ['player-state.js', 'compare-grid.js']) before(dep, 'player-ui-tiles.js');
   for (const ui of ['player-ui-tiles.js', 'player-ui-input.js', 'player-ui-tools.js', 'player-ui-lifecycle.js']) {

@@ -5,6 +5,9 @@
 // channel and the page's live settings (rate, loop, volume) through createFramePlayer's `deps`, so a Node
 // test can drive the class with stubs (test/unit/frame_player_test.js).
 (function () {
+  const { timeline } = typeof module === 'object' && module.exports
+    ? require('./dist/playback-core')
+    : /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
   // checkJs: start
   /**
    * @typedef {object} FramePlayerDeps
@@ -59,7 +62,9 @@
         this.request(0);
       }
 
-      frameAt(t) { return Math.max(0, Math.min(this.n - 1, Math.floor(t * this.fps + 1e-6))); }
+      frameAt(t) {
+        return timeline.frameAt(t, { fps: this.fps, frames: this.n }, { rounding: 'plain' });
+      }
       currentFrame() { return this.frameAt(this.t); }
       currentTime() { return this.t; }
       isPlaying() { return this.playing; }

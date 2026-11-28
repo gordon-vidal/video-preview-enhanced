@@ -88,8 +88,8 @@
   }
 
   /** @param {number} clockTime @param {number} clockOffset @param {number} tileOffset @param {number} tileRate */
-  function followerTime(clockTime, clockOffset, tileOffset, tileRate) {
-    return clockTime - clockOffset + tileOffset + 0.25 / tileRate;
+  function followerTime(clockTime, clockOffset, tileOffset, tileRate, nudge = 0.25) {
+    return clockTime - clockOffset + tileOffset + nudge / tileRate;
   }
 
   /**

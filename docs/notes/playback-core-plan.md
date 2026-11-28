@@ -45,7 +45,7 @@ duplicates that can go now. The KEEP set reduces to about 30 distinct wiring con
           │ player.js ──┬── transport.js   phase, realised play state, end reason, loop/A-B, autoplay-next    │
           │  (facade,   ├── seek-planner.js one pending slot per decoder, coalesce, held seeks, landing      │
           │   per tab;  ├── sync.js        realised clock time per tile, follower time, holdLagging, sound   │
-          │   REALISED  ├── timeline.js    frame <-> pts (CFR, NTSC, VFR, gaps, start offset), due picture,  │
+          │   REALISED  ├── timeline.ts    frame <-> pts (CFR, NTSC, VFR, gaps, start offset), due picture,  │
           │   STATE)    │                  presentation lead and follower nudge as explicit parameters       │
           │             └── preview-scheduler.js  slot grid, hover/rest, background pass pacing              │
           │        ▲ Clock { now, setTimer, clearTimer, requestFrame }  + MediaClock + TimeSource (audio)   │
@@ -313,10 +313,10 @@ and opens a Compare for `compare`. Every result inherits panel/rate/volume/loop 
 | ui | speed/step-and-clamp | >/< ±0.05, clamp 0.25–4, wheel presets, reset badge, speed panel presets | DUPLICATE→controls_test.js L99-120 (clamp/step/preset ladder) + player_ui_test.js ~L1027-1070 (wheel, reset badge) | S15 C | 1/15 |
 | ui | speed/drag-outside | Speed slider drag off top/left edges keeps going until release | DUPLICATE→player_ui_test.js ~L1112-1125 ("off the top edge: 4×", "off the left edge: 0.25×") | P(no wait after pointer events) C | 1/13 |
 | ui | drag/outside | Volume drag past ends/release 60%; wheel ±5%; seek drag above bar lands | DUPLICATE→player_ui_test.js ~L1072-1110 (volume off edges, release, seek hold/commit) | S8 P(px coords) C | 1/15 |
-| ui | time/formats | Time text m:ss.mmm paused/playing; click cycles timecode, frame N / M | MOVE-DOWN→timeline.js + player.js (frame shown vs bar readout); format DUPLICATE→player_ui_test.js L83, L546-556 | S5 P(frame vs text race) C | 3/16 ("frame 49 / 90 (frame 50)") |
+| ui | time/formats | Time text m:ss.mmm paused/playing; click cycles timecode, frame N / M | MOVE-DOWN→timeline.ts + player.js (frame shown vs bar readout); format DUPLICATE→player_ui_test.js L83, L546-556 | S5 P(frame vs text race) C | 3/16 ("frame 49 / 90 (frame 50)") |
 | ui | info/wasm-and-copy | ⓘ facts for GPU H.264 (Picture, Video, Sound, Played by); no actions; telemetry | MOVE-DOWN (partly covered: controls_test.js L170-174 (GPU H.264 facts); continuity telemetry → MOVE-DOWN→clock.js (sim)) | S1 C | – |
 | ui | compare | Compare a11y: names, valuetext, cmpBtn, Play all, R live, panel focus, Esc | DUPLICATE→a11y_test.js (Compare tiles markup) + bar_panels_characterization_test.js L259 ("Compare panel controls reflect in the bar") | S5 + 40×1 s poll; L(`compare a11y {`, `[compare] opened`) T(30 s open) | 1/15 |
-| ui_jumps | defaults | ←/→ 5 s, Shift+→ 1 s, Ctrl+← one frame on long_20s | MOVE-DOWN→seek-planner.js (jump target, frame step) + timeline.js; keyCommand DUPLICATE→player_ui_test.js L45 | S4 T(8 s seek) | 1/15 TO1 ("waiting for seek 4", frame 0: first seek right after open) |
+| ui_jumps | defaults | ←/→ 5 s, Shift+→ 1 s, Ctrl+← one frame on long_20s | MOVE-DOWN→seek-planner.js (jump target, frame step) + timeline.ts; keyCommand DUPLICATE→player_ui_test.js L45 | S4 T(8 s seek) | 1/15 TO1 ("waiting for seek 4", frame 0: first seek right after open) |
 | ui_jumps_settings | from-settings | jump.* settings reach page prefs and drive the keys | KEEP-L3 (VS Code settings→page prefs wiring); maths as ui_jumps; resolution DUPLICATE→settings_test.js L43-106 | S4 T(8 s) C(settings hook just applied; prefs race) | 2/15 TO1 ("→: 150 frames … expected one frame": defaults still active) |
 | ui_info | wasm | ⓘ facts for HEVC 8-bit WASM file incl. bitrate, tracks, size | MOVE-DOWN (partly covered: controls_test.js L156-167 (WebAssembly facts); residual host probe→page facts) | S1 | – |
 | ctxmenu | menu/items | Items/order, 4 separators, Loop checkbox, viewport clamp, panel exclusion, Escape | MOVE-DOWN→ui test (items, order and viewport clamp with fake-dom rects; ctxmenu_test.js covers items, not the clamp that flaked) | L(`webview: state {` without id/file match) P(clamp) C | 2/14 ("clamped: [542,99633,…]") |
@@ -415,7 +415,7 @@ Scenario-level: `compare` 3/3 TO3 (whole scenario hit the 255 s budget inside co
 | compare_ui | leave | Leave compare → same tab shrinks to player at kept moment 1.5 s | KEEP-L3 (VS Code tab/viewType swap in place) | S(200,800), C | |
 | compare_link | open/split-frame | /compare deep link opens split, both tiles paused on #31 | KEEP-L3 (VS Code URI handler); landing MOVE-DOWN→seek-planner.js (parse DUPLICATE→framelink_unit_test.js parseCompareLink) | L | 6/16 TO1 |
 | compare_link | reuse/grid-frame | Second link reuses panel, grid, frame 60, one tab | DUPLICATE→frame_link_test.js ('compare links open one viewer') | C | |
-| compare_link | reuse/spotlight-time | t=0.5 link → spotlight, both tiles ≈#16 | DUPLICATE→framelink_unit_test.js (t / mode=spotlight) + timeline.js | C | |
+| compare_link | reuse/spotlight-time | t=0.5 link → spotlight, both tiles ≈#16 | DUPLICATE→framelink_unit_test.js (t / mode=spotlight) + timeline.ts | C | |
 | compare_addmode | toolbar-toggle-stop-and-append | Compare button toggles Add Mode; Explorer open joins; title action appends | DUPLICATE→compare_gestures_test.js 'Capture: commands reach the page…' + player_unified_test.js:'Capture: the host's changes reach the page…' | L | 1/10* |
 | compare_addmode | single-file-start-and-explorer-add | Start Compare on one file; Explorer opens join; context keys flip | KEEP-L3 (real VS Code context keys/menus, custom-editor resolve) | L | 1/20 TO1 |
 | compare_addmode | multi-select-mixed-and-folder | Multi-select/folder/subfolders open in natural order, Add Mode off | DUPLICATE→comparepick_test.js 'the folder walk…' + 'Add to Compare: expand folders…' | L | 1/20 TO1 |
@@ -442,9 +442,9 @@ Case-level errors: `multiview/multiview` 1/1 TO1 ("compare reopened with 4"); `m
 |---|---|---|---|---|---|
 | multiview | grid/three-then-add | 3 tiles: grid, Add cell, cells=3; host adds 4th | DUPLICATE→compare_grid_test.js 'the setting and the grid' + player_state_test.js §2 | L | |
 | multiview | grid/four-play | 4 real decoders (WebCodecs+WASM) 2x2 equal, non-overlapping, all draw playing | KEEP-L3 (GPU/WebCodecs + WASM concurrently, per-tile canvas layout) | P(layout rects), C | 3/14 |
-| multiview | sync/lockstep | Paused seek and step ±1: every tile on expected frame | MOVE-DOWN→sync.js + timeline.js | C | |
+| multiview | sync/lockstep | Paused seek and step ±1: every tile on expected frame | MOVE-DOWN→sync.js + timeline.ts | C | |
 | multiview | sync/offsets | Frames/ms/negative offsets: expected frames after steps | MOVE-DOWN→sync.js (rounding; flake was off-by-one #20 vs #19) | C | 2/14 |
-| multiview | sync/clock | 24 fps clock C drives steps; seekMax 47 | MOVE-DOWN→sync.js/timeline.js (DUPLICATE part player_state_test.js 'Mixed frame rates…') | C | |
+| multiview | sync/clock | 24 fps clock C drives steps; seekMax 47 | MOVE-DOWN→sync.js/timeline.ts (DUPLICATE part player_state_test.js 'Mixed frame rates…') | C | |
 | multiview | sync/sound | One tile audible (gains), switch to B, kept while playing | MOVE-DOWN→sync.js (sound routing) ; DUPLICATE part player_state_test.js §6e | S(800), C | |
 | multiview | sync/panel | Compare button opens panel, Esc closes | DUPLICATE→compare_panels_ui_test.js + player_ui_test.js §7 | C | |
 | multiview | sync/clock-while-playing | Clock switch while playing keeps new clock's own position | MOVE-DOWN→sync.js (clock switch) | S(300), P, C | 2/14 |
@@ -500,7 +500,7 @@ Case-level: 3/3 TO3 ("compare reopened with 16").
 |---|---|---|---|---|---|
 | multiview-large | large/nine-open | 9 tiles 3x3, 5 WebGL contexts, tile pixels ≤ 4K/9 | KEEP-L3 (Chromium 16-context limit, shared WebGL renderer); DUPLICATE part tile_renderers_test.js | | |
 | multiview-large | large/lockstep-offsets | 9 tiles seek/step ±1 with offsets on expected frames | MOVE-DOWN→sync.js | C | |
-| multiview-large | large/clock | Clock G; seekMax 575; step frames | MOVE-DOWN→sync.js/timeline.js | C | |
+| multiview-large | large/clock | Clock G; seekMax 575; step frames | MOVE-DOWN→sync.js/timeline.ts | C | |
 | multiview-large | large/play | All 9 draw ≥5 frames; clock plays; followers within 0.2 s | KEEP-L3 (9 real decoders + shared renderer); tolerance logic→sync.js | P, C | |
 | multiview-large | large/remove-add | Remove → 8 + Add slot; clock/offsets follow; add to 16 (4x4) | MOVE-DOWN→ui test (DUPLICATE→compare_grid_test.js + player_state_test.js §6e) | L, C | |
 | multiview-large | large/compact-overlays | 400x240 stage: pills and sync nudges fit inside cells | KEEP-L3 (real CSS layout) | P, C | 1/4 |
@@ -778,7 +778,7 @@ while a seek is pending (what 0fe4393 and cc26548 fixed by hand).
 
 ### 2.1 Core modules and their contracts
 
-All in `media/playback/`, UMD like `media/stepgoal.js` (`root.VpePlayback…` in the page, `module.exports` in Node), no
+All in `media/playback/`, bundled as `globalThis.VpePlayback` in the page and `module.exports` in Node. No
 DOM, no globals, no timers except through the injected `Clock`. dependency-cruiser rule: `media/playback/**` may import
 only `media/playback/**`, `media/autoplay.js`, `media/abloop.js`, `media/player-state.js` (read-only helpers).
 
@@ -798,7 +798,7 @@ interface MediaClock {                              // engine now/anchor/audioMa
   onAnchor(cb: (e: {mediaT: number, at: number, rate: number}) => void): void;  // audio reschedules WebAudio here
 }
 
-// timeline.js — pure; the two nudges of 08eb884 are explicit parameters, not folded into one rounding
+// timeline.ts — pure; the two nudges of 08eb884 are explicit parameters, not folded into one rounding
 interface Timing { startT: number; duration: number | null /* null: live */; fps: number; frames: number | null;
                    frameTimes?: number[]; keyframes?: number[] }
 interface Presentation { lead: number /* fraction of a frame shown early: engine tick 1800-1814, 0.25 */;
@@ -808,7 +808,7 @@ timeOfFrame(i, timing): number;                     // seek aim (engine frameSee
 shownFrameAt(mediaT, timing, pres, {follower}): number;  // what playback actually shows: floor(v + lead [+ nudge])
 landing(target, pictures, timing, {playing}): Picture | null;    // engine addFrame 1045-1095
 dueIndex(queue, mediaNow, pres, {exactStep}): number;            // engine tick 1800-1814
-measureRate(pts[]): {fps, frames};                               // engine trackTs/measureRate/setFrameRate 1003-1022
+measureRate(pts[]): {fps, frames} | undefined;                               // engine trackTs/measureRate/setFrameRate 1003-1022
 clockToTile(clockFrame, clockTiming, tileTiming, offset, pres): {frame, outOfRange}  // adapter tileFrameAt 138-190
 
 // seek-planner.js — per decoder: one pending slot, latest wins
@@ -894,6 +894,10 @@ Stale replies (72d442f, 22dabd1, 2568ff0) are dropped once, by `gen`, in the cor
 `media/engine.js` and `src/stream.js`), already typed in `media/unified-contracts.d.ts` (`HostToPageMessage`,
 `PageToHostMessage`). S2b gives it a contract test run from both sides: the page adapter against a scripted host, and
 `src/stream.js` / `src/native.js` against a scripted page.
+
+S3 preserves plain floor with the existing floating-point epsilon for the frame player,
+link time conversion, and clock time seeking. Decoder timestamp slack and presentation
+lead remain separate rules pending Q2 sign-off.
 
 ### 2.2 `media/player-unified.js` (3,017 lines) → homes
 
@@ -1132,7 +1136,7 @@ decoder edge**: all three exist today and after the move.
 | **S1 Layer-2 harness like production** (implemented) | baseline engine suites | `P.step` uses player state and a small copy of `seekTo`/`sendDeferred` until S4; A-B uses presented-frame wrap and a seek/play restart until S5 | HEVC, rounded timestamps and WASM A-B pass; dense VFR stepping is KNOWN-red | section 1.3 records the remaining coverage gaps | dense VFR needs adjacency-aware stepping | complete |
 | **S2a Page characterization** | this step is characterization | `test/sim/page.js`: unified + controller on fake-dom, `FakeDecoderPort` (legacy surface), virtual clock; extends `player_unified_test.js` 1915 fuzzer and `production_adapters_test.js` `stubPlayer`; scenarios for every "from S2" row of 3.5, the Compare oracle (`multiview.js` 42-52 + 08eb884 agreement), end/stop/loop/A-B matrix, held seeks, play during seek, resume/goto/restore, hide/show | ~40 scenarios + walks with invariants 1-9 (known failures quarantined) | none yet | medium: coupling to internals → assert only on the three boundary sides | ~1,500 test lines; 3-4 sessions |
 | **S2b Host-half characterization** | this step is characterization | `test/sim/host.js`: real `src/stream.js`, `src/native.js`, warm decoder with the fake ffmpeg and link-sim; `FakeHostPage`; protocol contract run from both sides | journeys for 79bb39a, 72d442f, 207ce7b, a2d9dd0, 3d31573, ba2fdb6 | none yet | medium (the fake ffmpeg must imitate ffmpeg output timing) | ~1,000 test lines; 3 sessions |
-| **S3 timeline** | table tests of today's frame rules on CFR, NTSC, ms-rounded, VFR, gaps, start offset; reproduce 08eb884's agreement test (playing follower shows floor(v + lead + nudge) = round(v); paused steps agree) | `timeline.js` with `Presentation {lead, followerNudge}`; engine `frameAt`/`frameSeekTime`/`measureRate`, frame-player `frameAt`, adapter mapping, unified `clockTimeFrame`/`tryApplyGoto` call it | property tests | multiview numeric `sync/*`, `large/clock`, `native/lockstep` → one wiring check; `export/vfr`, `xray/strip`, `time/formats`, `step-ms-rounded` | low-medium (any rule change needs sign-off, Q2) | ~350 lines + tests; 2 sessions |
+| **S3 timeline** | table tests of today's frame rules on CFR, NTSC, ms-rounded, VFR, gaps, start offset; reproduce 08eb884's agreement test (playing follower shows floor(v + lead + nudge) = round(v); paused steps agree) | `timeline.ts` with `Presentation {lead, followerNudge}`; engine `frameAt`/`frameSeekTime`/`measureRate`, frame-player `frameAt`, adapter mapping, unified `clockTimeFrame`/`tryApplyGoto` call it | property tests | multiview numeric `sync/*`, `large/clock`, `native/lockstep` → one wiring check; `export/vfr`, `xray/strip`, `time/formats`, `step-ms-rounded` | low-medium (any rule change needs sign-off, Q2) | ~350 lines + tests; 2 sessions |
 | **S4 seek-planner + engine picture events + Clock seam** | S2a seek scenarios; S1 engine suites on the production path | `clock.js` (inject into unified, engine, adapter `showFrame`); `seek-planner.js` (one slot, notch accumulation, held seeks, play during seek, goto/resume intents, `landed` for no-op seeks); the engine's landing half of `addFrame` and the state reset half of `seekAbs` move behind `onPicture` / `requestPicture` (the engine part of DecoderPort); harness switches from its copy to `seek-planner`; delete engine `stepFrame` path and `stepgoal.create` once nothing calls them (knip + tests) | planner unit tests; walks with gaps/latency/reorder; engine suites on real wasm | wheel-step (→ 1 native check), `bar-keeps-target` scenario, remote `seeks` counts, `ui_jumps`, `seek-inputs`, seek-preview release | **high** (landing + engine internals) → land single decoder, then Compare; engine layer-2 suites must stay green | ~1,000 lines moved/changed in engine.js, unified, adapter; 6-8 sessions |
 | **S5 transport** | S2a end/loop/stop/A-B/autoplay/auto-pause scenarios; `frames_onend.js`, `frames_edges.js`, S1 A-B on the production wrap | `transport.js` (reuses `autoplay.js`, `abloop.js`); engine `onEnd` facts and error spots; unified `onPlayerEnded`/`restartAtEnd`/`effectiveLoop`/`pendingAutoPlay`, UI `decoderFrame` wrap / `decoderEnded` / `restartAt` / visibility, frame-player end/loop; delete the dead engine A-B branch | transport unit tests; invariants 5, 7 | autoplay-loop (whole), `abloop`, ctxmenu `commands/ab-loop`, folder-rail `autoplay/*` (→ tab-swap wiring), `pair/short-clock-eof`, `multiview-short-loop`, clip-export Compare wrap | **high** (6 of 22 recent fixes) → single video first, Compare second | ~500 lines, 5 files; 3-4 sessions |
 | **S6 sync** | S2a Compare scenarios | `sync.js`: follower time (one MediaClock sample per tick), offsets → tile frame, `holdLagging`, reconcile corrections, clock switch/remove, holding the heard tile | invariant 6 on 2-16 tiles | multiview `sync/*`, `large/lockstep-offsets`, `panel/video-page`, `offset-3` | medium-high → `compare-wiring` play checks stay | ~450 lines; 3 sessions |
@@ -1242,7 +1246,7 @@ is structural until S4: the fake drops stale replies by generation as `engine.js
 
 | # | Question | Recommendation |
 |---|---|---|
-| Q1 | Where do the core modules live? | `media/playback/`, UMD like `stepgoal.js`, loaded through `src/unified-html.js`, with a dependency-cruiser rule that they import nothing from the page |
+| Q1 | Where do the core modules live? | `media/playback/` in strict TypeScript, bundled by esbuild as `media/dist/playback-core.js`. The webview loads it through `src/unified-html.js` and Node can require the same bundle. Dependency-cruiser limits core imports to the allowlisted pure modules. |
 | Q2 | Which frame rule is canonical? | two functions, not one: `frameAt` (decoder numbering, engine's ms slack, 491c7ed) and `shownFrameAt` = floor(v + lead + nudge), which with lead = nudge = 1/4 frame equals `tileFrameAt`'s rounding that 08eb884 kept; S3 reproduces 08eb884's agreement test and lists every case where the frame-player or unified floor differs, for sign-off |
 | Q3 | Due-picture selection per animation frame for 16 tiles: core or adapter? | core computes the due pts from one MediaClock sample, adapter keeps the queue; measure the 16-tile layer-4 bench before and after S4/S6 |
 | Q4 | Audio as the master clock: keep it in the adapter? | yes, behind `TimeSource`; `MediaClock.onAnchor` tells the audio adapter to reschedule WebAudio |
@@ -1280,7 +1284,7 @@ is structural until S4: the fake drops stale replies by generation as `engine.js
 - New 2.0: intent (`player-state.js`) vs realised state (core); the core never stores a second copy of intent.
 - New 3.6 and S2b: host half simulated with the real `src/stream.js` / `src/native.js`, fake ffmpeg and link-sim; the
   page↔host decoder protocol named as a contract.
-- `timeline.js` models presentation lead and follower nudge explicitly; S3 reproduces 08eb884's agreement test; Q2
+- `timeline.ts` models presentation lead and follower nudge explicitly; S3 reproduces 08eb884's agreement test; Q2
   rewritten.
 - 3.5 marks each bug "from S2" or "after S4/S5/S2b"; 3.2 lists what the fake decoder models.
 - DecoderPort: picture quality / `replaces`, `setOutputSize(w, h, {when})`, per-picture size / colour / HDR metadata,

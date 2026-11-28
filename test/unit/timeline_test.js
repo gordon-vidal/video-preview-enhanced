@@ -1,0 +1,71 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { timeline } = require('../../media/dist/playback-core');
+
+const timing = (fps, startT = 0, frames = null) => ({ fps, startT, frames });
+const pres = { lead: 0.25, followerNudge: 0.25 };
+const ntsc = 30000 / 1001;
+
+for (const [label, t, spec, numbered, plain, shown, follower] of [
+  ['CFR midpoint', 0.02, timing(25), 0, 0, 0, 1],
+  ['CFR presentation lead', 0.03, timing(25), 0, 0, 1, 1],
+  ['NTSC', 1001 / 30000, timing(ntsc), 1, 1, 1, 1],
+  ['rounded MKV', 0.033, timing(ntsc), 1, 0, 1, 1],
+  ['rounded MKV with start offset', 3600.033, timing(ntsc, 3600), 1, 0, 1, 1],
+  ['nominal number after a PTS gap', 0.2, timing(25), 5, 5, 5, 5],
+]) {
+  assert.equal(timeline.frameAt(t, spec), numbered, label);
+  assert.equal(timeline.frameAt(t, spec, { rounding: 'plain' }), plain, label);
+  assert.equal(timeline.shownFrameAt(t, spec, pres), shown, label);
+  assert.equal(timeline.shownFrameAt(t, spec, pres, { follower: true }), follower, label);
+}
+assert.equal(timeline.frameAt(8, timing(25, 0, 10)), 9);
+assert.equal(timeline.frameAt(0.0008, timing(1000)), 0, 'the slack is capped at an eighth of a frame');
+const custom = { lead: 0.1, followerNudge: 0.2 };
+assert.equal(timeline.shownFrameAt(0.03, timing(25), custom), 0);
+assert.equal(timeline.shownFrameAt(0.03, timing(25), custom, { follower: true }), 1);
+for (const fps of [24, 25, ntsc, 60, 120]) {
+  const spec = timing(fps, 3600);
+  for (let i = 0; i < 600; i++) assert.equal(timeline.frameAt(timeline.timeOfFrame(i, spec), spec), i);
+}
+
+const dense = [{ t: 0 }, { t: 1 / 120 }, { t: 2 / 120 }];
+assert.equal(timeline.dueIndex(dense, 0, pres, { fps: 24 }), 1);
+assert.equal(timeline.dueIndex(dense, 0, pres, { fps: 24, exactStep: true }), 0);
+assert.equal(timeline.dueIndex(dense, 0.02, pres, { fps: 24, everyFrame: true }), 0);
+assert.equal(timeline.dueIndex(dense, 0, pres, { fps: 24, everyFrame: true }), 1);
+assert.equal(timeline.dueIndex([dense[0], { ...dense[1], spilling: true }, dense[2]], 1, pres, { fps: 24 }), 0);
+assert.equal(timeline.dueIndex(dense, 1, pres, { fps: 24, limit: 0 }), 0);
+assert.equal(timeline.dueIndex(dense, -1, pres, { fps: 24 }), -1);
+
+const pts = [0.134, 0, 0.033, 0.067, 0.067, 0.167];
+assert.deepEqual(timeline.measureRate(pts), { fps: 5 / 0.167, frames: 6 });
+assert.deepEqual(pts, [0.134, 0, 0.033, 0.067, 0.067, 0.167]);
+assert.deepEqual(timeline.measureRate([0, 0.04, 0.08, 0.2]), { fps: 25, frames: 6 });
+assert.equal(timeline.measureRate([1, 1]), undefined);
+
+const pictures = [{ t: 0.04 }, { t: 0.16 }];
+assert.equal(timeline.landing(0.1, pictures, timing(25), { playing: false }), pictures[0]);
+assert.equal(timeline.landing(0.1, pictures, timing(25), { playing: false, forward: true }), pictures[1]);
+assert.equal(timeline.landing(0.1, pictures.slice(0, 1), timing(25), { playing: true }), null);
+
+for (const [tileFps, clockFps] of [[25, 25], [24, 60], [60, 24], [30, 25], [25, 30], [24000 / 1001, ntsc], [ntsc, 24000 / 1001], [50, 59.94]]) {
+  const clock = timing(clockFps);
+  const tile = timing(tileFps, 0, 800);
+  for (const offset of [0, 3, -7, 1.5, { unit: 'ms', v: 24 }, { unit: 'ms', v: -24 }, { unit: 'ms', v: 62.5 }, { unit: 'ms', v: 1000 }]) {
+    const seconds = typeof offset === 'number' ? offset / tileFps : offset.v / 1000;
+    for (let g = 0; g < 600; g++) {
+      const t = g / clockFps + seconds;
+      const expected = Math.floor(Number((t * tileFps + 0.25 + 0.25).toFixed(6))) || 0;
+      const mapped = timeline.clockToTile(g, clock, tile, offset, pres);
+      assert.deepEqual(mapped, { frame: expected, outOfRange: expected < 0 || expected >= 800 });
+      assert.equal(timeline.shownFrameAt(t, tile, pres, { follower: true }), expected);
+      const inverse = timeline.tileToClock(mapped.frame, tile, clock, offset, pres);
+      assert.ok(inverse >= g);
+      assert.equal(timeline.clockToTile(inverse, clock, tile, offset, pres).frame, mapped.frame);
+      assert.ok(timeline.clockToTile(inverse + 1, clock, tile, offset, pres).frame > mapped.frame);
+    }
+  }
+}
+console.log('Timeline numbering, presentation, landing, cadence and Compare mapping agree');

@@ -3,6 +3,12 @@
 module.exports = {
   forbidden: [
     {
+      name: 'playback-core-pure-imports',
+      severity: 'error',
+      from: { path: '^media/playback/' },
+      to: { pathNot: '^media/(?:playback/|(?:autoplay|abloop|player-state)\\.js$)' },
+    },
+    {
       name: 'no-circular',
       severity: 'error',
       from: { path: '^(src|media)/' },

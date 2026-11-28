@@ -13,6 +13,9 @@
 // Auto-boots in a webview (a window, #cfg and acquireVsCodeApi); Node tests (test/host/player_unified_test.js) call
 // boot() with the fake DOM, a stub vscode and a stub createPlayer.
 (function (root) {
+  const { timeline } = typeof module === 'object' && module.exports
+    ? require('./dist/playback-core')
+    : /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
   // checkJs: start
   /**
    * The shared contracts (media/unified-contracts.d.ts): the adapters, the controller and both message unions.
@@ -1183,8 +1186,10 @@
     /** media/stepgoal.js followerTime (or the same sum when it is not loaded). */
     function followerTimeFn() {
       const G2 = W('VpeStepGoal');
-      return G2 && typeof G2.followerTime === 'function' ? G2.followerTime
-        : (/** @type {number} */ ct, /** @type {number} */ co, /** @type {number} */ to, /** @type {number} */ r) => ct - co + to + 0.25 / r;
+      const { followerNudge } = timeline.presentation;
+      return (/** @type {number} */ ct, /** @type {number} */ co, /** @type {number} */ to, /** @type {number} */ r) =>
+        G2 && typeof G2.followerTime === 'function' ? G2.followerTime(ct, co, to, r, followerNudge)
+          : ct - co + to + followerNudge / r;
     }
     /** The clock decoder's picture time once its seek is done, else its running time. @param {any} c @param {any} cs */
     const clockPosition = (c, cs) => c.rel(cs.shownT !== null && cs.seekTarget === null ? cs.shownT : c.now());
@@ -2121,7 +2126,7 @@
       const g = pendingGoto;
       pendingGoto = null;
       let f = Number.isFinite(Number(g.frame)) ? Math.round(Number(g.frame)) - 1
-        : Number.isFinite(Number(g.t)) ? Math.floor(Number(g.t) * fps + 1e-6) : NaN;
+        : Number.isFinite(Number(g.t)) ? timeline.frameAt(Number(g.t), { fps }, { rounding: 'plain' }) : NaN;
       if (!Number.isFinite(f)) return;
       f = Math.max(0, Math.min(frames - 1, f));
       if (S.getTab(ui.getState()).playing) ui.setState(S.togglePlay(ui.getState()));
@@ -2452,7 +2457,7 @@
     const clockTimeFrame = (sec) => {
       const t = tabNow();
       const fps = Number(t.fps) || Number((clockPlayer() || {}).fps) || 30;
-      const own = Math.max(0, Math.floor((Number(sec) || 0) * fps + 1e-6));
+      const own = timeline.frameAt(Number(sec) || 0, { fps }, { rounding: 'plain' });
       const max = Number(t.maxFrame) > 0 ? Number(t.maxFrame) : Infinity;
       return Math.max(0, Math.min(max, t.tiles.length >= 2 ? sharedFrameOf(t, clockIdOf(t), own) : own));
     };
