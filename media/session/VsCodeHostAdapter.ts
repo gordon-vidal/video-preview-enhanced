@@ -98,7 +98,7 @@ function clipOf(id: unknown, label: unknown, descriptor: unknown): ClipInput | n
 const PREF_NAMES: readonly (readonly [wire: string, pref: keyof SessionPrefs])[] = [
   ['rate', 'rate'], ['volume', 'volume'], ['muted', 'muted'], ['onEnd', 'onEnd'], ['picture', 'picture'],
   ['picMode', 'picture'], ['transcode', 'transcode'], ['transcodeMode', 'transcode'], ['railWidth', 'railWidth'],
-  ['railColumns', 'railColumns'], ['railLayout', 'railLayout'],
+  ['railColumns', 'railColumns'], ['railLayout', 'railLayout'], ['subSize', 'subSize'], ['subBg', 'subBg'],
 ];
 
 /** The shared preferences a `prefs` / `playbackPrefs` message carries; the store sanitizes the values. */

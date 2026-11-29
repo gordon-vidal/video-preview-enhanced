@@ -1,12 +1,13 @@
 /*
- * Node tests for media/subtitles.js (no browser):  node test/subtitles/run.js
+ * Node tests for the subtitle parsers of media/session/subtitles/ (media/dist/session-core.js, no browser):
+ * node test/subtitles/run.js
  * Parsers (SRT, WebVTT, ASS/SSA), text decoding (BOMs, UTF-16, windows-1252, CRLF),
  * embedded cues, and the overlap-safe cue index. Exit code 1 on any failure.
  */
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const S = require('../../media/subtitles.js');
+const S = require('../../media/dist/session-core.js');
 
 let failures = 0;
 const check = (ok, msg) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${msg}`); if (!ok) failures++; };

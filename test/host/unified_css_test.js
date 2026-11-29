@@ -513,7 +513,7 @@ const anySelector = (css, test) => [...selectorsOf(css)].some(test);
     }
     return out;
   };
-  const ON_PICTURE = /^(video|canvas|:root:fullscreen body|body:fullscreen|body\.maxi|body\.compare #stage|#playFlash|#overlay|#stage:has\(.*\) #overlay:not\(\.error\)|#dropHint|\.ab-pin\b.*|#ab[AB] span|#pxgrid|#subs|#thumb\b.*|#seekRow canvas\.seek-thumb|#stage #scopes canvas|#sheet|\.cell-border|\.cell\.lifted|\.cell\.loading::after|\.ended-ov|\.oor|\.splitter-bar|#divider\b.*)$/;
+  const ON_PICTURE = /^(video|canvas|:root:fullscreen body|body:fullscreen|body\.maxi|body\.compare #stage|#playFlash|#overlay|#stage:has\(.*\) #overlay:not\(\.error\)|#dropHint|\.ab-pin\b.*|#ab[AB] span|#pxgrid|#subs|#subs\[data-bg="box"\] \.subs-text|#thumb\b.*|#seekRow canvas\.seek-thumb|#stage #scopes canvas|#sheet|\.cell-border|\.cell\.lifted|\.cell\.loading::after|\.ended-ov|\.oor|\.splitter-bar|#divider\b.*)$/;
   const fixed = [];
   for (const [name, css] of [['player.css', PLAYER], ['compare.css', COMPARE], ['folder-rail.css', RAIL]]) {
     for (const r of rules(css)) {

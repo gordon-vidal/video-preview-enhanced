@@ -485,8 +485,8 @@
               const text = (/** @type {any} */ e) => (e.textContent || '').replace(/\s+/g, ' ').trim();
               const slider = pn.querySelector ? pn.querySelector('#speedSlider') : null;
               return {
-                view: controls.view(), label: pn.getAttribute('aria-label'), text: text(pn),
-                rows: Array.from(pn.querySelectorAll('button')).map((/** @type {any} */ b) => ({ label: b.getAttribute('aria-label') || text(b), pressed: b.getAttribute('aria-pressed'), checked: b.getAttribute('aria-checked') })),
+                view: controls.view(), popover: pn.classList.contains('popover'), rect: rect(pn), label: pn.getAttribute('aria-label'), text: text(pn),
+                rows: Array.from(pn.querySelectorAll('button')).map((/** @type {any} */ b) => ({ label: b.getAttribute('aria-label') || text(b), disabled: b.disabled, pressed: b.getAttribute('aria-pressed'), checked: b.getAttribute('aria-checked') })),
                 facts: Array.from(pn.querySelectorAll('.igrid dt')).map((/** @type {any} */ dt) => [text(dt), text(dt.nextElementSibling)]),
                 sliderRect: slider ? rect(slider) : null,
                 slider: slider ? [slider.min, slider.max] : null,
@@ -500,7 +500,7 @@
             pxgrid: !!pxgridEl && !pxgridEl.hidden, pxread: pxgridEl && pxreadEl && !pxreadEl.hidden ? pxreadEl.innerText : (pxreadEl && !pxreadEl.hidden ? pxreadEl.innerText : ''),
             goto: !!gotoEl && !gotoEl.hidden, stats: statsEl && !statsEl.hidden ? statsEl.textContent : '',
             infoShown: controls.view() === 'info', abRange: ab.presentationRange(), abMarks: { hidden: ui.abMarks.hidden, left: ui.abMarks.style.left, width: ui.abMarks.style.width },
-            subsText: subsEl && !subsEl.hidden ? subsEl.textContent : '', muted: ui.mute.classList.contains('on'),
+            subsText: subsEl && !subsEl.hidden ? Array.from(subsEl.querySelectorAll('.subs-cue')).map((cue) => cue.textContent).join('\n') : '', muted: ui.mute.classList.contains('on'),
             dpr: win.devicePixelRatio || globalThis.devicePixelRatio || 1, engine: !!(p && p.queue), loop: { ...uiState.loopStats, busy: uiState.loopBusy }, ctxMenu: ctxMenu.snapshot(), viewport: { w: doc && doc.documentElement ? doc.documentElement.clientWidth : 0, h: doc && doc.documentElement ? doc.documentElement.clientHeight : 0 }, playing: !!(p && p.isPlaying()),
             seekRect: rect(ui.seek), quality: uiState.streamQ, onEnd: uiState.onEnd, rail: uiState.rail || null,
             thumb: (() => { const b = byId('thumb'); const c = b && b.querySelector ? b.querySelector('canvas') : null; let sig = ''; if (c && c.width) { const u = c.toDataURL(); let x = 0; for (let i = 0; i < u.length; i += 7) x = (x * 31 + u.charCodeAt(i)) | 0; sig = `${u.length}:${x}`; } return { hidden: !b || b.hidden, w: c ? c.width : 0, sig, rect: b ? rect(b) : null }; })(),
@@ -535,6 +535,8 @@
             });
             if (p.gl && p.gl.gl && p.gl.prog) { try { s.tf = p.gl.gl.getUniform(p.gl.prog, p.gl.uTf); } catch { /* not WebGL */ } }
           }
+          const cue = subsEl && !subsEl.hidden && subsEl.querySelector('.subs-cue');
+          s.subsRect = cue ? rect(cue) : null;
           s.subpic = sp && !sp.hidden ? Array.from(sp.querySelectorAll('canvas.subs-bitmap')).map((/** @type {any} */ e) => {
             const b = e.getBoundingClientRect();
             const d = e.getContext('2d').getImageData(e.width >> 1, e.height >> 1, 1, 1).data;

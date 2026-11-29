@@ -1,6 +1,7 @@
 // The headless session's public contracts (ADR 0005). No DOM lib: platform types the core needs are declared here
 // as minimal structural interfaces, so a stray DOM reference is a compile error.
 import type { ReadonlySignal } from '@preact/signals-core';
+import type { SubtitleBackground } from './subtitles/SubtitleSettings';
 
 // ---- platform-neutral primitives ---------------------------------------------------------------------------------
 
@@ -104,6 +105,9 @@ export interface SessionPrefs {
   readonly railWidth: number;
   readonly railColumns: number;
   readonly railLayout: RailLayout;
+  /** Subtitle size in percent (50-250, 10 % steps) and background, shared by all videos. */
+  readonly subSize: number;
+  readonly subBg: SubtitleBackground;
 }
 
 export interface NoticeAction {
@@ -466,7 +470,6 @@ export interface SubtitleTrack {
 export interface ISubtitleProvider {
   tracks(clipId: ClipId): readonly SubtitleTrack[];
   select(clipId: ClipId, track: number | null): void;
-  cueAt(clipId: ClipId, seconds: number): string | null;
 }
 
 export interface TranscodeStatus {

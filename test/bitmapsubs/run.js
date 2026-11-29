@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Picture subtitles (PGS, DVD, DVB): the overlay's cue index and palette conversion
-// (subtitles.js), and media/decoder-worker.js decoding real files with libav.js in
+// (media/session/subtitles/, bundled in media/dist/session-core.js), and media/decoder-worker.js decoding real files with libav.js in
 // Node (test/tracks/driver.js): pictures, positions, colours, clearing, seeks.
 //
 //   node test/bitmapsubs/run.js [media dir] [--log]
@@ -11,7 +11,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const Sub = require('../../media/subtitles.js');
+const Sub = require('../../media/dist/session-core.js');
 const M = require('./make_media');
 
 const args = process.argv.slice(2);
@@ -25,7 +25,7 @@ const near = (a, b, eps = 0.06) => typeof a === 'number' && Math.abs(a - b) <= e
 // ---- pure: palette conversion, boxes, the cue index ------------------------------------
 
 function pure() {
-  console.log('subtitles.js picture helpers');
+  console.log('picture subtitle helpers');
   const rgba = Sub.bitmapRgba({ w: 3, h: 1, bitmap: new Uint8Array([0, 1, 7]), palette: new Uint32Array([0x00000000, 0x80ff2010]) });
   check([...rgba].join(',') === '0,0,0,0,255,32,16,128,0,0,0,0', `bitmapRgba: 0xAARRGGBB to RGBA, indices past the palette transparent (${[...rgba]})`);
   const b = Sub.bitmapBox({ x: 160, y: 270, w: 320, h: 45 }, [640, 360]);
@@ -61,7 +61,8 @@ function pure() {
   for (let i = 0; i < 100; i++) huge.add(cue(1, i, null, [rect(1920, 1080)]));
   huge.prune(0);
   check(huge.bytes <= 64 << 20 && huge.at(99.5).length === 1, `prune keeps at most 64 MB: ${(huge.bytes / 1048576).toFixed(1)} MB in ${huge.size} cues`);
-  check(huge.keys.size === huge.size, 'pruned pictures can be read again (their keys go too)');
+  const gone = cue(1, 0, null, [rect(1920, 1080)]);
+  check(huge.add(gone) && huge.size > 0, 'pruned pictures can be read again (their keys go too)');
 }
 
 // ---- the worker, decoding the files ------------------------------------------------------

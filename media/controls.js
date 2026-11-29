@@ -386,7 +386,7 @@ const VpeControls = (() => {
    * }} env
    */
   function create(env) {
-    const { panel, sheet, bar, buttons, onShow } = env;
+    const { panel, sheet, bar, buttons, onShow, onHide } = env;
     /** @type {null|'main'|'autoplay'|'speed'|'ab'|'inspect'|'picture'|'transcode'|'subs'|'audio'|'quality'|'info'|'step'} */
     let view = null;
     /** @type {HTMLElement|null} */
@@ -642,24 +642,6 @@ const VpeControls = (() => {
       return g;
     }
 
-    function renderSubs(s) {
-      const f = document.createDocumentFragment();
-      f.appendChild(head('Subtitles'));
-      const t = s.tracks;
-      if (!t.subs.length) {
-        f.appendChild(el('div', 'ptext', 'This file has no subtitle tracks, and there is no .srt, .vtt or .ass file with the same name next to it.'));
-        f.appendChild(btn('primary vpe-btn vpe-btn-main', 'Load subtitle file…', () => { close(false); env.act.loadSubs(); }));
-        return f;
-      }
-      f.appendChild(radios('Subtitles', [{ label: 'Off', checked: t.sel === 'off', pick: () => env.act.selectSub('off') },
-        ...t.subs.map((x) => ({ label: x.main, sub: x.sub, checked: x.checked, pick: () => env.act.selectSub(x.key) }))]));
-      f.appendChild(btn('row', 'Load subtitle file…', () => { close(false); env.act.loadSubs(); }));
-      f.appendChild(el('div', 'sep'));
-      f.appendChild(stepper({ name: 'Delay', value: `${t.delay > 0 ? '+' : ''}${Math.round(t.delay * 1000)} ms`, minus: () => env.act.subDelay(-0.05), plus: () => env.act.subDelay(0.05), reset: () => env.act.subDelay(null) }));
-      f.appendChild(stepper({ name: 'Size', value: `${Math.round(t.size * 100)}%`, minus: () => env.act.subSize(-0.1), plus: () => env.act.subSize(0.1), reset: () => env.act.subSize(null) }));
-      return f;
-    }
-
     function renderAudio(s) {
       const f = document.createDocumentFragment();
       f.appendChild(head('Audio track'));
@@ -779,7 +761,7 @@ const VpeControls = (() => {
      * Popovers: pages that sit right above the bar button that opened them, without a title row. Others open at the
      * bar's right end. view → the env.buttons keys that open it as a popover.
      */
-    const POPOVERS = { step: ['stepPrev', 'stepNext'], speed: ['rate'] };
+    const POPOVERS = { step: ['stepPrev', 'stepNext'], speed: ['rate'], subs: ['tracks'] };
     const popover = () => !!opener && !!view && (POPOVERS[view] || []).some((k) => buttons[k] === opener);
     /**
      * Peek: a popover opened for a moment without taking focus (the wheel over the speed button). It fades out
@@ -812,7 +794,7 @@ const VpeControls = (() => {
      */
     const VIEWS = env.views || {};
     const sw = (on) => { const x = el('span', `switch${on ? ' on' : ''}`); x.appendChild(el('span', 'knob')); return x; };
-    const kit = { el, btn, kbd, head, heading, sw, ICON, show: (v) => show(v), close: (r) => close(r), render: () => render() };
+    const kit = { el, btn, kbd, head, heading, sw, ICON, show: (v) => show(v), close: (r) => close(r), render: () => render(), popover: () => popover() };
     function render() {
       if (!view) return;
       speedDrag?.stop();
@@ -824,7 +806,7 @@ const VpeControls = (() => {
       panel.className = `panel ${view}${popover() ? ' popover' : ''}${fading ? ' fading' : ''}`;
       const custom = VIEWS[view];
       panel.setAttribute('aria-label', custom ? (typeof custom.label === 'function' ? custom.label(s) : custom.label) : view === 'info' && s.infoTabs ? 'About these videos' : LABEL[view]);
-      const body = custom ? custom.render(s, kit) : view === 'main' ? renderMain(s) : view === 'autoplay' ? renderAutoplay(s) : view === 'speed' ? renderSpeed(s) : view === 'ab' ? renderAB(s) : view === 'inspect' ? renderInspect(s) : view === 'picture' ? renderPicture(s) : view === 'transcode' ? renderTranscode(s) : view === 'subs' ? renderSubs(s) : view === 'audio' ? renderAudio(s) : view === 'quality' ? renderQuality(s) : view === 'step' ? renderStep(s) : renderInfo(s);
+      const body = custom ? custom.render(s, kit) : view === 'main' ? renderMain(s) : view === 'autoplay' ? renderAutoplay(s) : view === 'speed' ? renderSpeed(s) : view === 'ab' ? renderAB(s) : view === 'inspect' ? renderInspect(s) : view === 'picture' ? renderPicture(s) : view === 'transcode' ? renderTranscode(s) : view === 'subs' ? document.createDocumentFragment() : view === 'audio' ? renderAudio(s) : view === 'quality' ? renderQuality(s) : view === 'step' ? renderStep(s) : renderInfo(s);
       panel.appendChild(body);
       const after = /** @type {HTMLElement[]} */ ([...panel.querySelectorAll('[data-nav]')]);
       if (fi >= 0 && after.length) after[Math.min(fi, after.length - 1)].focus();
@@ -865,6 +847,7 @@ const VpeControls = (() => {
     }
     /** Opens (or switches to) a page; focus moves into it unless `focus` is false (peek). */
     function show(v, from, focus = true) {
+      const leavingSubs = view === 'subs' && (v !== view || (from !== undefined && from !== opener));
       if (from !== undefined) { opener = from; unfollow(); }
       if (onShow) onShow();
       closeSheet(false);
@@ -872,6 +855,7 @@ const VpeControls = (() => {
       panel.hidden = false;
       engine()?.showTopLayer(panel);
       render();
+      if (leavingSubs && onHide) onHide();
       const selected = v === 'subs' || v === 'audio' || v === 'quality' || v === 'step' || v === 'autoplay'
         ? panel.querySelector('[role="radio"][aria-checked="true"]')
         : v === 'speed' && popover() ? panel.querySelector('#speedSlider') : null;
@@ -896,6 +880,7 @@ const VpeControls = (() => {
       panel.hidden = true;
       panel.textContent = '';
       sync();
+      if (onHide) onHide();
       if (refocus && back) back.focus();
     }
     function openSheet(from = view ? opener : document.activeElement) {

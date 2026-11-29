@@ -766,7 +766,6 @@
       packetIndex: passThrough('packetIndex', null),
       chapters: passThrough('chapters', []),
       bufferedRanges: passThrough('bufferedRanges', []),
-      cueAt: passThrough('cueAt', null),
       /** What the adapter applied (tests and debugging). */
       sound: () => ({ soundSource, volume, muted }),
     };

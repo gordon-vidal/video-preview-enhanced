@@ -34,7 +34,7 @@ module.exports = [{
     let files;
     try { files = media.bitmapSubs(); } catch (e) { R.skip('bitmap', `no media: ${String(e.message).split('\n')[0]}`); files = null; }
 
-    for (const [kind, codec] of files ? [['pgs', 'hdmv_pgs_subtitle'], ['dvd', 'dvd_subtitle'], ['dvb', 'dvb_subtitle']] : []) {
+    for (const [kind, codec] of files ? [['pgs', 'PGS'], ['dvd', 'DVD'], ['dvb', 'DVB']] : []) {
       await R.run(`bitmap/${kind}`, async (ok) => {
         const P = await lib.open(vs, h, files[kind]);
         try {
@@ -47,6 +47,10 @@ module.exports = [{
           await lib.sleep(300);
           const item = await clickMenu('#panel [role=radio]', codec);
           ok(item.found && !item.disabled, `the picture track ${codec} can be chosen in the Subtitles panel (${JSON.stringify(item)})`);
+          const bitmap = await P.waitState((x) => x.panel?.rows.some((r) => r.label === 'Size up' && r.disabled),
+            { what: 'bitmap look controls disabled' });
+          ok(/Size & background are not available for picture subtitles/.test(bitmap.panel.text)
+            && bitmap.panel.rows.some((r) => r.label === 'Delay up' && !r.disabled), 'bitmap delay remains available');
           P.key('Escape');
           await P.waitState((s) => s.tracks && s.tracks.subId !== null && s.tracks.subId !== undefined, { timeout: 8000, what: 'subtitle track selected' });
 
@@ -105,13 +109,17 @@ module.exports = [{
         await lib.sleep(300);
         items = (await P.state()).tracksMenu.items;
         ok(items.some((x) => /Signs/.test(x)) && items.some((x) => /^\*/.test(x)), `Subtitles panel: ${items.join(' | ')}`);
-        // CC with subtitles: off and on again, no panel.
-        P.act({ action: 'panel' });
+        P.key('Escape');
         await P.ask('click', { sel: '#tracks' });
-        let cc = await P.waitState((s) => s.tracks.subId === null, { timeout: 5000, what: 'CC turns subtitles off' });
-        ok(cc.panel === null && /Subtitles off/.test(cc.bar.cc), `CC off: panel ${JSON.stringify(cc.panel && cc.panel.view)}, ${cc.bar.cc}`);
+        const pop = await P.waitState((s) => s.panel?.view === 'subs' && s.panel.popover, { what: 'CC opens the subtitle popover' });
+        ok(pop.tracks.subId === 4 && pop.tracksMenu.items.some((x) => /Signs/.test(x)), 'the CC popover lists tracks and keeps the current selection');
         await P.ask('click', { sel: '#tracks' });
-        cc = await P.waitState((s) => s.tracks.subId === 4, { timeout: 5000, what: 'CC turns them on again' });
+        await P.waitState((s) => s.panel === null, { what: 'CC closes the popover' });
+        P.key('c');
+        let cc = await P.waitState((s) => s.tracks.subId === null, { what: 'C turns subtitles off' });
+        ok(/Subtitles off/.test(cc.bar.cc), `CC off: ${cc.bar.cc}`);
+        P.key('c');
+        cc = await P.waitState((s) => s.tracks.subId === 4, { what: 'C restores the selected track' });
         ok(/Subtitles on/.test(cc.bar.cc), `CC on: ${cc.bar.cc}`);
 
         // Embedded SRT on the overlay.
@@ -119,6 +127,18 @@ module.exports = [{
         P.seek(4.6);
         const s1 = await P.waitState((s) => /EN cue 4/.test(s.subsText), { timeout: 10000, what: 'SRT cue at 4.6 s on the overlay' });
         ok(/EN cue 4/.test(s1.subsText), `overlay at 4.6 s: ${JSON.stringify(s1.subsText)}`);
+
+        await P.ask('click', { sel: '#tracks' });
+        const lifted = await P.waitState((x) => x.panel?.popover && x.subsRect &&
+          x.subsRect[1] + x.subsRect[3] <= x.panel.rect[1], { what: 'the cue above the CC popover' });
+        ok(lifted.subsRect[1] >= lifted.video[1] && lifted.subsRect[1] < s1.subsRect[1],
+          'the bottom cue lifts and stays inside the picture');
+        P.seek(6);
+        await P.waitState((s) => Math.abs(s.t - 6) < 0.15 && !s.subsText, { what: 'silent gap' });
+        await P.ask('click', { sel: 'button[aria-label="Size up"]' });
+        await P.waitState((s) => s.subsText === 'Subtitle preview', { what: 'size preview in the gap' });
+        P.key('Escape');
+        await P.waitState((s) => !s.panel && !s.subsText, { what: 'preview clears on dismissal' });
 
         // Switch the sound through the menu while playing.
         P.play();

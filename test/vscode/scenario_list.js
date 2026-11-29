@@ -64,7 +64,7 @@ module.exports = [
   {
     name: 'subtitles',
     journey: 'Picture subtitles (PGS, DVD, DVB) and embedded text subtitles with sound-track switching',
-    sources: ['media/subtitles.js', 'media/tracks-menu.js', 'src/sidecars.js', ...PLAYER, ...ENGINE],
+    sources: ['media/session/subtitles', 'media/ui/SubtitleOverlay.ts', 'media/ui/SubtitlePanel.tsx', 'media/player-subs.js', 'src/sidecars.js', ...PLAYER, ...ENGINE],
     steps: [{ case: 'subtitles' }],
   },
   {
@@ -187,7 +187,7 @@ module.exports = [
   {
     name: 'url',
     journey: 'Open Video URL: MP4, HLS (TS, fMP4, AES, qualities, subtitles), DRM and web pages refused, DASH and live need ffmpeg',
-    sources: ['src/urlsource.js', 'src/proxy.js', 'src/extension.js', 'media/subtitles.js', ...PLAYER, ...ENGINE],
+    sources: ['src/urlsource.js', 'src/proxy.js', 'src/extension.js', 'media/session/subtitles', ...PLAYER, ...ENGINE],
     steps: [{ case: 'url_stream' }],
   },
   {

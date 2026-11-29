@@ -142,7 +142,7 @@ async function hlsSubs(vs, h, ok, b) {
     await lib.sleep(300); // a negative window: a late cue must not appear
     s = await P.state();
     ok(!s.subsText, `no cue between 3.9 and 4.1 s: ${JSON.stringify(s.subsText)}`);
-    await P.ask('click', { sel: '#tracks' }); // CC: subtitles on -> off (it toggles)
+    P.key('c');
     await P.waitState((x) => x.bar && x.bar.cc === 'Subtitles off', { what: 'subtitles toggled off' });
     await P.ask('click', { sel: '#cog' });
     await P.waitState((x) => x.panel && x.panel.view === 'main', { what: 'the ⚙ panel' });

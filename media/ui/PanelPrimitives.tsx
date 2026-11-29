@@ -62,6 +62,7 @@ export interface PanelRowProps {
   ariaLabel?: string;
   /** Extra attributes (role, aria-checked, aria-pressed, aria-disabled). */
   attrs?: Record<string, string>;
+  disabled?: boolean;
   children?: ComponentChildren;
 }
 
@@ -75,7 +76,7 @@ export function PanelRow(p: PanelRowProps) {
     p.onClick();
   };
   return (
-    <button type="button" class={p.cls} data-nav="1" {...extra} onClick={onClick}>
+    <button type="button" class={p.cls} data-nav={p.disabled ? undefined : "1"} disabled={p.disabled} {...extra} onClick={onClick}>
       {p.lead}
       {p.icon ? <Icon name={p.icon} /> : null}
       {p.label !== null && p.label !== undefined ? <span class="grow">{p.label}</span> : null}
@@ -118,18 +119,88 @@ export interface SegmentedRowProps {
   onPick: (value: string) => void;
   /** Name of the group for screen readers (defaults to the label). */
   ariaLabel?: string;
+  disabled?: boolean;
 }
 
 /** A label and mutually exclusive chips (aria-pressed marks the current one). */
-export function SegmentedRow({ label, options, current, onPick, ariaLabel }: SegmentedRowProps) {
+export function SegmentedRow({ label, options, current, onPick, ariaLabel, disabled }: SegmentedRowProps) {
   return (
     <div class="row static">
       <span class="grow">{label}</span>
       <div class="seg" role="group" aria-label={ariaLabel ?? label}>
         {options.map(([value, text]) => (
-          <PanelRow key={value} cls="chip" label={text} onClick={() => onPick(value)} attrs={{ 'aria-pressed': String(current === value) }} />
+          <PanelRow
+            key={value}
+            cls="chip"
+            label={text}
+            disabled={disabled}
+            onClick={() => onPick(value)}
+            attrs={{ 'aria-pressed': String(current === value) }}
+          />
         ))}
       </div>
+    </div>
+  );
+}
+
+export interface StepperRowProps {
+  name: string;
+  value: string;
+  onMinus: () => void;
+  onPlus: () => void;
+  /** With it the value is a chip that resets; without, plain text. */
+  onReset?: () => void;
+  /** A muted word after the name ("this video"). */
+  hint?: string;
+  disabled?: boolean;
+}
+
+/** controls.js stepper(): [name] − value + in one row of chips. */
+export function StepperRow(p: StepperRowProps) {
+  return (
+    <div class="jrow" role="group" aria-label={p.hint ? `${p.name}, ${p.hint}` : p.name}>
+      <span class="grow" aria-hidden="true">
+        {p.name}
+        {p.hint ? <span class="val"> {p.hint}</span> : null}
+      </span>
+      <PanelRow cls="chip" label="−" onClick={p.onMinus} disabled={p.disabled} ariaLabel={`${p.name} down`} />
+      {p.onReset ? (
+        <PanelRow cls="chip" label={p.value} onClick={p.onReset} disabled={p.disabled} ariaLabel={`${p.name} ${p.value}, reset`} />
+      ) : (
+        <span class="zval">{p.value}</span>
+      )}
+      <PanelRow cls="chip" label="+" onClick={p.onPlus} disabled={p.disabled} ariaLabel={`${p.name} up`} />
+    </div>
+  );
+}
+
+export interface RadioItem {
+  key: string;
+  label: string;
+  /** Muted detail on the right. */
+  detail?: string;
+  checked: boolean;
+}
+
+/** controls.js radios(): one checked row of a group, a mark in front. */
+export function RadioGroup({ name, items, onPick }: { name: string; items: readonly RadioItem[]; onPick: (key: string) => void }) {
+  return (
+    <div class="radios" role="radiogroup" aria-label={name}>
+      {items.map((it) => (
+        <PanelRow
+          key={it.key}
+          cls="row radio"
+          label={it.label}
+          value={it.detail || undefined}
+          onClick={() => onPick(it.key)}
+          attrs={{ role: 'radio', 'aria-checked': String(it.checked) }}
+          lead={
+            <span class="mark" aria-hidden="true">
+              {it.checked ? '●' : ''}
+            </span>
+          }
+        />
+      ))}
     </div>
   );
 }

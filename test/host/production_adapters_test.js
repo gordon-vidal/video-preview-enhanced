@@ -125,7 +125,6 @@ function makeBridge(/** @type {{ page?: string, boot?: string }} */ env = { page
     assert.deepStrictEqual(engine.statsText('A'), 'stats A');
     assert.deepStrictEqual(engine.bufferedRanges('A'), [[0, 1]]);
     assert.deepStrictEqual(engine.chapters('A'), [], 'a missing pass-through gives its fallback');
-    assert.strictEqual(engine.cueAt('nope', 1), null);
   }
 
   // ---- engine: facts through VpeControls.facts when given ----

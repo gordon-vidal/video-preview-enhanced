@@ -316,10 +316,11 @@ body.idle { cursor: none; }
 }
 #goto input:focus { border-color: var(--vscode-focusBorder); }
 #goto.bad input { border-color: var(--vscode-inputValidation-errorBorder, #be1100); }
-/* ---- Subtitles: a layer over the video's displayed rectangle (placed by tracks-menu.js) ---- */
+/* ---- Subtitles: a layer over the video's displayed rectangle (placed by media/ui/SubtitleOverlay.ts) ---- */
 #subs {
   position: fixed;
   pointer-events: none;
+  overflow: hidden;
   z-index: 1;
   color: #fff;
   font-family: var(--vscode-font-family);
@@ -340,14 +341,27 @@ body.idle { cursor: none; }
   padding: 0 4%;
   gap: 0.15em;
 }
-.subs-region.bottom { bottom: 0; flex-direction: column-reverse; padding-bottom: 4.5%; }
+/* --subs-lift: the bottom text rises clear of the bar or the open Subtitles popover. */
+.subs-region.bottom {
+  bottom: 0; flex-direction: column-reverse; padding-bottom: 4.5%;
+  transform: translateY(max(calc(-1 * var(--subs-lift, 0px)), min(0px, calc(100% - var(--subs-height, 100%)))));
+  transition: transform 160ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) { .subs-region.bottom { transition: none; } }
 .subs-region.top { top: 0; flex-direction: column; padding-top: 4%; }
 .subs-region.middle { top: 50%; flex-direction: column; transform: translateY(-50%); }
 .subs-abs { position: absolute; inset: 0; }
-.subs-cue { max-width: 100%; text-align: center; overflow-wrap: anywhere; }
+.subs-cue { max-width: 100%; text-align: center; overflow-wrap: anywhere; unicode-bidi: plaintext; }
+.subs-cue:not(.pos) { text-wrap: balance; }
 .subs-cue.h0 { align-self: flex-start; text-align: left; }
 .subs-cue.h2 { align-self: flex-end; text-align: right; }
 .subs-cue.pos { position: absolute; width: max-content; max-width: 92%; }
+/* Background: Box draws a dark pill per line instead of the outline. */
+#subs[data-bg="box"] { text-shadow: none; line-height: 1.38; }
+#subs[data-bg="box"] .subs-text {
+  background: rgba(0, 0, 0, 0.76); padding: 0.04em 0.3em; border-radius: 0.16em;
+  box-decoration-break: clone; -webkit-box-decoration-break: clone;
+}
 /* Picture subtitles (PGS/DVB/DVD): .subs-pic clips to the visible video, .subs-frame covers the whole picture. */
 .subs-pic { position: fixed; pointer-events: none; z-index: 1; overflow: hidden; }
 .subs-pic[hidden] { display: none; }
@@ -633,7 +647,7 @@ kbd {
 }
 .panel .row:hover, .panel .row:focus-visible { background: var(--vpe-row-hover); }
 .panel .row .grow, .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.panel .row .val { color: var(--vpe-dim); white-space: nowrap; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+.panel .row .val, .panel .jrow .val { color: var(--vpe-dim); white-space: nowrap; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
 .panel .row svg { flex: none; }
 .panel .row.head { height: 40px; padding: 0 10px; gap: 8px; font-weight: 600; border-bottom: 1px solid var(--vpe-sep); }
 .panel .row.radio { height: 34px; gap: 10px; }
@@ -650,6 +664,7 @@ kbd {
   height: var(--vpe-btn-h-panel); padding: 0 7px; border-radius: var(--vpe-btn-radius); font-size: 12px;
   background: var(--vpe-chip-bg); color: var(--vpe-chip-fg); border: 1px solid var(--vpe-bd-subtle);
 }
+.panel .chip:disabled { opacity: 0.45; cursor: default; }
 .panel .chip[aria-pressed="true"], .panel .chip[aria-checked="true"] { background: var(--vpe-on-bg); color: var(--vpe-on-fg); border-color: var(--vpe-bd-active); }
 .panel .zval { min-width: 52px; text-align: center; font-variant-numeric: tabular-nums; }
 .panel .jrow { display: flex; align-items: center; gap: 6px; padding: 2px 14px; }

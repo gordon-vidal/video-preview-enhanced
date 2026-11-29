@@ -25,7 +25,7 @@
    *   location?: { origin?: string },
    * }} Win
    */
-  /** @typedef {{ muted?: boolean, volume?: number, rate?: number, timeMode?: number, stepSize?: any }} PlaybackPrefs */
+  /** @typedef {{ muted?: boolean, volume?: number, rate?: number, timeMode?: number, stepSize?: any, subSize?: number, subBg?: 'outline' | 'box' }} PlaybackPrefs */
 
   const noop = () => {};
   const STEP_SIZE_NULL = null;
@@ -50,6 +50,9 @@
     if ([0, 1, 2].includes(p.timeMode)) out.timeMode = p.timeMode;
     if (typeof p.muted === 'boolean') out.muted = p.muted;
     if (p.stepSize !== undefined) out.stepSize = p.stepSize; // null: back to the stepButtons setting
+    const sub = Number(p.subSize);
+    if (p.subSize !== undefined && Number.isFinite(sub) && sub >= 50 && sub <= 250) out.subSize = Math.round(sub / 10) * 10;
+    if (p.subBg === 'outline' || p.subBg === 'box') out.subBg = p.subBg;
     return out;
   }
 
@@ -121,6 +124,8 @@
       mergeIntoState(clean);
       host.postMessage({ type: 'playbackPrefs', volume: known.volume, rate: known.rate, timeMode: known.timeMode,
         ...(muteChanged ? { muted: known.muted } : {}),
+        ...(known.subSize !== undefined ? { subSize: known.subSize } : {}),
+        ...(known.subBg !== undefined ? { subBg: known.subBg } : {}),
         stepSize: known.stepSize === undefined ? STEP_SIZE_NULL : known.stepSize });
       return true;
     }

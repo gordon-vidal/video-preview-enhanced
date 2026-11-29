@@ -8,3 +8,24 @@ export { VsCodeHostAdapter, VSCODE_DESKTOP } from './VsCodeHostAdapter';
 export type { WireMessage, WirePort, WebviewState, VsCodeHostOptions } from './VsCodeHostAdapter';
 export { PageMediaEngineAdapter } from './PageMediaEngineAdapter';
 export type { PageCommitKind, PagePlaybackIntent, PageEngineSink } from './PageMediaEngineAdapter';
+export { SubtitleSession } from './subtitles/SubtitleSession';
+export type {
+  ISubtitleDecoderPort, ISubtitleFeedback, SavedSubtitleState, SubtitleSessionDeps, SubtitleViewModel,
+} from './subtitles/SubtitleSession';
+export {
+  SubtitleSettings, SUB_SIZE_MIN, SUB_SIZE_MAX, SUB_SIZE_STEP, SUB_SIZE_DEFAULT, SUB_DELAY_STEP_MS, subtitleSizeOf,
+  subtitleBackgroundOf,
+} from './subtitles/SubtitleSettings';
+export type { SubtitleBackground, SubtitleLook, SubtitleSettingsView } from './subtitles/SubtitleSettings';
+export { TrackCatalog, streamLabel } from './subtitles/TrackCatalog';
+export type {
+  StreamInfo, SubtitleFileInput, SubtitleKind, SubtitleSource, SubtitleTrackView, TrackKey, TrackLabel,
+} from './subtitles/TrackCatalog';
+export { CueIndex } from './subtitles/CueIndex';
+export { BitmapCueIndex, bitmapRgba, bitmapBox } from './subtitles/BitmapCueIndex';
+export type { BitmapPacket, BitmapBox } from './subtitles/BitmapCueIndex';
+export { cueText } from './subtitles/cue';
+export type { Cue, TextCue, BitmapCue, BitmapRect, StyledRun, CueLine, CuePosition } from './subtitles/cue';
+export { parse, parseSrt, parseVtt, parseAss, parseTime, decode, detectFormat, embeddedCue } from './subtitles/parse';
+export type { ParsedSubtitles, SubtitleFormat, EmbeddedTextPacket } from './subtitles/parse';
+export { languageName, matchesUiLanguage, channelLabel } from './subtitles/language';

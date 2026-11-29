@@ -12,7 +12,7 @@ streamlined right-click menu). This branch builds it. Simple mode is the player 
 | Panels (⚙ main, A–B Range, Inspection, Speed, Subtitles, Audio track, About this video) and the shortcuts sheet | `media/controls.js` (`VpeControls.create`) |
 | Plain-language file facts, speed clamp, key groups (pure, host-tested) | `media/controls.js` (`facts`, `clampRate`, `keyGroups`) |
 | Wiring: keys, buttons, tools list, CC, status notice, time formats, test probes | `media/player.js` |
-| Subtitle / audio lists for the panels | `media/tracks-menu.js` (`panelData`, `ccToggle`, `select`, `selectAudio`; the old popup is gone) |
+| Subtitle / audio lists for the panels | `media/session/subtitles/SubtitleSession.ts` (tracks, choice, look, delay; the CC popover `media/ui/SubtitlePanel.tsx`) and `media/player-subs.js` (sound streams) |
 | Theme colours (`--vscode-*` only, HC outlines, reduced motion) | `media/player.css` (end of file) |
 | Right-click menu | `media/ctxmenu.js` (HTML menu; `#ctxmenu` block at the end of `media/player.css`) |
 | Settings `videoPreviewEnhanced.jump.arrow / jump.shift / jump.ctrl` | `package.json`; written by `setSetting()` (`pref` message, only declared values) |
