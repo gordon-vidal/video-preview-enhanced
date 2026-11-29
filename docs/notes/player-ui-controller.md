@@ -17,6 +17,7 @@ and in the Node tests.
 | Pure layout & mirror | `media/player-state.js`: trimmed pure layout geometry (`deriveUi`), offset formatting, and workspace/tab mirror helpers used by `player-unified.js`, `tools/mockup/render.js`, and test harnesses (no DOM, VS Code, or decoder names; Compare/transport mutations retired in ADR 0005 phase 1B-4) | `test/host/player_state_test.js` |
 | UI controller | `media/player-ui.js` (`VpePlayerUi.create()` plus the shared helpers), composed with the four modules below through `env.widgets` | `test/host/player_ui_test.js` |
 | | `media/player-ui-tiles.js`: Compare tile glide, drag / dock, tile menu, details card, ▲ / ▼, hover | `test/host/player_ui_tiles_test.js` |
+| Desktop input adapter | `media/ui/DesktopInputAdapter.ts`: routes keyboard shortcuts and owns seek hover and wheel/pan binding lifetimes. The player shell applies the resulting actions and provides focus and tool routing. | `test/host/player_ui_test.js` |
 | | `media/player-ui-input.js`: seek tip and thumbnail, wheel step / zoom / pan, idle bar, Zen Esc Esc, auto-pause, live region, go-to box | `test/host/player_ui_input_test.js` |
 | | `media/player-ui-tools.js`: notice banner, inspection tools (scopes, inspector, stats, X-ray), subtitles, frame export | `test/host/player_ui_tools_test.js` |
 | | `media/player-ui-lifecycle.js`: prefs sync, frame links and resume, rail handoffs, centre overlay, ready / pagehide bridge | `test/host/player_ui_lifecycle_test.js` |
@@ -51,6 +52,7 @@ empty; and a stage click called `controls.isOpen()`, which does not exist.
 | `stateApi` | `media/player-state.js` (pure unified tab/compare state). |
 | `engine` | **EngineAdapter**: `clips`, `getClip(id)`, `draw(canvas, clipId, frame, { splitClipRatio })`, optional `facts(id)`. |
 | `host` | **HostAdapter**: `post(msg)`. The host answers through the returned `onHostMessage(msg)`. |
+| `inputAdapter` | Optional `IInputAdapter`. Binds keyboard, seek hover and stage gestures to the shell's actions and is disposed with the controller. Defaults to `DesktopInputAdapter`. |
 | `widgets` | `VpeControls`, `VpeFolderRail`, `VpeCtxMenu`, `VpeAbLoop`, `VpeAutoplay`, `VpeTime` (default: page globals). |
 | `initial`, `prefs`, `railCfg` | First state, bar prefs, rail config. |
 | `tickMs`, `onChange` | Playback clock for engines without one (0 = off); called after each render (harness chrome). |

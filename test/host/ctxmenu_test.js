@@ -86,15 +86,15 @@ const MENU_ACTIONS = page.slice(page.indexOf('ctxMenu = createContextMenu(W.VpeC
 const every = [READY, { ...READY, playing: true, loop: true, abSet: true }, { ...READY, compareOpen: true }]
   .flatMap((s) => Menu.items(s)).filter((i) => !('sep' in i));
 for (const i of every) assert(new RegExp(`\\b${i.action}:`).test(MENU_ACTIONS), `the page handles ${i.action}`);
-// The keys go through the shared table (media/player-ui.js keyCommand) into the controller's actions (act).
-const PUI = require('../../media/player-ui');
+// The keys go through the shared table (DesktopInputAdapter) into the controller's actions (act).
+const { keyCommand } = require('../../media/dist/webview-ui');
 const KEY_ACTIONS = page.slice(page.indexOf('    const act = {'), page.indexOf('\n    };\n', page.indexOf('    const act = {')));
 const keyOf = { play: ' ', loop: 'r', setA: 'a', setB: 'b', clearAB: 'Backspace', saveFrame: 's', copyTime: 't' };
 for (const [id, key] of Object.entries(keyOf)) {
-  const cmd = PUI.keyCommand({ key });
+  const cmd = keyCommand({ key });
   assert(every.some((i) => i.id === id) && cmd && new RegExp(`\\b${cmd.action}:`).test(KEY_ACTIONS), `${id}: its key is handled by the page (${JSON.stringify(key)})`);
 }
-assert(page.includes("case '?': return a('keys')") && page.includes("k === 'c' || k === 'C'") && page.includes("label: t.capture ? 'Pause Compare capture' : 'Start Compare', key: 'Shift+D'"), 'Ctrl+C, ? and Shift+D exist');
+assert(keyCommand({ key: '?' })?.action === 'keys' && keyCommand({ key: 'D', shiftKey: true })?.action === 'capture' && page.includes("label: t.capture ? 'Pause Compare capture' : 'Start Compare', key: 'Shift+D'"), '? and Shift+D exist');
 
 // the native menu is gone: no webview/context entries, no ctx commands, no data-vscode-context
 assert(!pkg.contributes.menus['webview/context'], 'no webview/context menu');

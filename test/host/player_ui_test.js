@@ -12,6 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const S = require('../../media/player-state');
 const PUI = require('../../media/player-ui');
+const { DesktopInputAdapter, keyCommand } = require('../../media/dist/webview-ui');
 const { createFakeEngine } = require('../../tools/mockup/fake-engine');
 const { createFakeHost } = require('../../tools/mockup/fake-host');
 const { buildMockupHtml, SCENARIOS } = require('../../tools/mockup/render');
@@ -20,7 +21,7 @@ const T0 = Date.now();
 const ROOT = path.join(__dirname, '..', '..');
 // ---- 1. keyCommand: one key table for the player, Compare and create() ----
 {
-  const k = (key, mods = {}) => PUI.keyAction({ key, ...mods });
+  const k = (key, mods = {}) => keyCommand({ key, ...mods })?.action ?? null;
   assert.strictEqual(k(' '), 'playPause');
   assert.strictEqual(k('k'), 'playPause');
   assert.strictEqual(k(','), 'prevFrame');
@@ -43,27 +44,44 @@ const ROOT = path.join(__dirname, '..', '..');
   assert.strictEqual(k('P', { shiftKey: true }), 'prevVideo');
   assert.strictEqual(k(',', { ctrlKey: true }), null, 'modified keys are left to VS Code');
   assert.strictEqual(k('q'), null);
-  assert.deepStrictEqual(PUI.keyCommand({ key: 'ArrowLeft', shiftKey: true }), { action: 'jump', arg: { dir: -1, shift: true } });
-  assert.deepStrictEqual(PUI.keyCommand({ key: 'j' }), { action: 'skip', arg: -10 });
-  assert.deepStrictEqual(PUI.keyCommand({ key: ']' }), { action: 'rateStep', arg: 1 });
+  assert.deepStrictEqual(keyCommand({ key: 'ArrowLeft', shiftKey: true }), { action: 'jump', arg: { dir: -1, shift: true } });
+  assert.deepStrictEqual(keyCommand({ key: 'j' }), { action: 'skip', arg: -10 });
+  assert.deepStrictEqual(keyCommand({ key: ']' }), { action: 'rateStep', arg: 1 });
   // No set-speed keys (maintainer, 2026-11-27): Shift+digits and \ do not change the speed.
-  assert.strictEqual(PUI.keyCommand({ key: '!', shiftKey: true }), null, 'Shift+1 is not a speed key');
-  assert.strictEqual(PUI.keyCommand({ key: '\\' }), null, '\\ is not a speed key');
-  assert.deepStrictEqual(PUI.keyCommand({ key: 'ArrowDown' }), { action: 'volumeStep', arg: -0.05 });
-  assert.deepStrictEqual(PUI.keyCommand({ key: '7' }), { action: 'seekTenth', arg: 7 });
-  assert.strictEqual(PUI.keyCommand({ key: '[', ctrlKey: true, altKey: true }), null, 'Ctrl+Alt+[ is not a player key');
-  assert.deepStrictEqual(PUI.keyCommand({ key: '[', ctrlKey: true, altKey: true }, { altGr: true }), { action: 'rateStep', arg: -1 }, 'AltGr types [');
-  assert.strictEqual(PUI.keyCommand({ key: 'k', metaKey: true }, { altGr: true }), null, 'Cmd is never a player key');
+  assert.strictEqual(keyCommand({ key: '!', shiftKey: true }), null, 'Shift+1 is not a speed key');
+  assert.strictEqual(keyCommand({ key: '\\' }), null, '\\ is not a speed key');
+  assert.deepStrictEqual(keyCommand({ key: 'ArrowDown' }), { action: 'volumeStep', arg: -0.05 });
+  assert.deepStrictEqual(keyCommand({ key: '7' }), { action: 'seekTenth', arg: 7 });
+  assert.strictEqual(keyCommand({ key: '[', ctrlKey: true, altKey: true }), null, 'Ctrl+Alt+[ is not a player key');
+  assert.deepStrictEqual(keyCommand({ key: '[', ctrlKey: true, altKey: true }, { altGr: true }), { action: 'rateStep', arg: -1 }, 'AltGr types [');
+  assert.strictEqual(keyCommand({ key: 'k', metaKey: true }, { altGr: true }), null, 'Cmd is never a player key');
 
-  // runKey: a missing handler or one that returns false leaves the key; anything else uses it.
+  const input = new DesktopInputAdapter();
+  const target = new EventTarget();
   const calls = [];
-  const table = { playPause: () => calls.push('pp'), seekTenth: (n) => (n === 0 ? false : calls.push(n)), fullscreen: (_a, e) => calls.push(e.repeat) };
-  assert.strictEqual(PUI.runKey({ key: ' ' }, table), true);
-  assert.strictEqual(PUI.runKey({ key: '0' }, table), false, 'a handler returning false is not handled');
-  assert.strictEqual(PUI.runKey({ key: '5' }, table), true);
-  assert.strictEqual(PUI.runKey({ key: 'f', repeat: true }, table), true, 'the event reaches the handler');
-  assert.strictEqual(PUI.runKey({ key: 'm' }, table), false, 'no handler: not handled');
-  assert.deepStrictEqual(calls, ['pp', 5, true]);
+  input.bindKeyboard(target, {
+    ownsKey: (e) => e.key === 'a',
+    handleToolKey: (e) => e.key === 'w' && !!calls.push('tool'),
+    dispatch: (shortcut) => {
+      if (shortcut.action === 'seekTenth' && shortcut.arg === 0) return false;
+      calls.push(shortcut.arg ?? shortcut.action);
+      return shortcut.action !== 'escape';
+    },
+    onUnhandledEscape: () => calls.push('unhandled escape'),
+  });
+  const press = (key, mods) => !target.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), {
+    key, ...mods,
+  }));
+  assert.strictEqual(press(' '), true);
+  assert.strictEqual(press('0'), false);
+  assert.strictEqual(press('5'), true);
+  assert.strictEqual(press('a'), false);
+  assert.strictEqual(press('w'), true);
+  assert.strictEqual(press('c', { ctrlKey: true }), true);
+  assert.strictEqual(press('Escape'), false);
+  input.dispose();
+  assert.strictEqual(press(' '), false);
+  assert.deepStrictEqual(calls, ['playPause', 5, 'tool', 'copyFrame', 'escape', 'unhandled escape']);
 
   // D: the viewer picks another video in any N, through the host; the old pages' shapes are kept by the mapping.
   assert.deepStrictEqual(PUI.pickVideoMessage('player', { t: 2.5 }), { type: 'comparePick', t: 2.5 });
@@ -419,6 +437,7 @@ const realWidgets = () => ({
   VpePlayerUiInput: require('../../media/player-ui-input'),
   CompareGrid: require('../../media/compare-grid'),
   // The headless session (ADR 0005), as the page and the mock-up load it: Compare, capture and toasts are its.
+  VpeWebviewUi: require('../../media/dist/webview-ui'),
   VpeSession: require('../../media/dist/session-core'),
 });
 /** Run fn with the browser globals the widgets read directly (document, window, matchMedia, animation frames). */
@@ -876,6 +895,29 @@ const withGlobals = (dom, fn) => {
     });
   };
   const last = (log, type) => log.filter((m) => m.type === type).pop();
+
+  {
+    let stage;
+    let disposed = false;
+    const inputAdapter = {
+      bindKeyboard() {},
+      bindSeekHover() { return null; },
+      bindStageGestures(options) { stage = options; return null; },
+      dispose() { disposed = true; stage = null; },
+    };
+    mount(S.createWorkspaceState({ tiles: ['clip-0'] }), ({ key, tab, $ }) => {
+      assert.strictEqual(stage.stage, $('stage'));
+      const frame = tab().frame;
+      key('.');
+      assert.strictEqual(tab().frame, frame, 'the substitute leaves the desktop shortcut unbound');
+      $('stage').fire('wheel', { deltaY: 100 });
+      assert.strictEqual(tab().frame, frame, 'the substitute leaves desktop wheel stepping unbound');
+      stage.onStepWheel(1, false);
+      assert.strictEqual(tab().frame, frame + 1, 'the substitute invokes the same player action');
+    }, { inputAdapter });
+    assert.strictEqual(disposed, true);
+    assert.strictEqual(stage, null);
+  }
 
   // Duplicate right-click fix: one video opens the player menu exactly once (ctxmenu.js's own listener).
   mount({ tiles: ['clip-0'] }, ({ $, ui, menuOpens }) => {

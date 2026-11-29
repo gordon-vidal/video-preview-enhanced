@@ -33,6 +33,7 @@
     "src/folder-rail-html.js",
     "media/folder-rail.js",
     "media/autoplay.js",
+    "media/ui/DesktopInputAdapter.ts",
     "media/playback/transport.ts",
     "media/playback/sync.ts",
     "media/playback/player.ts",

@@ -16,3 +16,5 @@ export type { FolderRailListProps, FolderRailRow } from './FolderRailList';
 
 /** Set once the bundle has run: page scripts check it before using the rest. */
 export const ready = true;
+
+export { DesktopInputAdapter, keyCommand } from './DesktopInputAdapter';
