@@ -330,6 +330,44 @@ function refusal() {
   assert.deepStrictEqual(clipsource.compareClipJobs(clips, [{ clipId: 'a', range: { a: NaN, b: 1 } }], ['A']), []);
 }
 
+/** Unindexed MPEG-PS: stepping back near the end must not overshoot to a later keyframe and mislabel it. */
+async function mpegPsBackStep(tools) {
+  const clip = path.resolve(__dirname, '..', 'media', 'mpeg2_1080p.mpg');
+  if (!fs.existsSync(clip)) return;
+  const pr = await ff.probe(tools, clip);
+  const fps = pr.video.fps;
+  const got = new Map();
+  let curGen = 0;
+  const nd = new NativeDecoder({
+    input: clip, probed: pr, tools, method: 'none', maxHeight: 240,
+    log() {},
+    post() {},
+    postRaw(m) {
+      if (m.type === 'ndv' && !got.has(m.gen)) got.set(m.gen, m);
+    },
+  });
+  const waitFrame = async (gen, ms = 10000) => {
+    const end = Date.now() + ms;
+    while (!got.has(gen) && Date.now() < end) await new Promise((r) => setTimeout(r, 15));
+    assert.ok(got.has(gen), `timed out waiting for frame of gen ${gen}`);
+    return got.get(gen);
+  };
+  await nd.open();
+  nd.handle({ type: 'more', gen: 0, n: 1 });
+  const f0 = await waitFrame(0);
+  near(f0.src, 0, 1e-3, 'open at 0 lands on frame 0');
+  for (const frame of [42, 41, 40]) {
+    curGen++;
+    const target = frame / fps;
+    nd.handle({ type: 'seek', gen: curGen, t: target });
+    nd.handle({ type: 'more', gen: curGen, n: 1 });
+    const f = await waitFrame(curGen);
+    near(f.t, target, 1e-3, `frame ${frame} slot time`);
+    near(f.src, target, 0.5 / fps + 1e-3, `MPEG-PS seek to frame ${frame} must land on frame ${frame}, not overshoot`);
+  }
+  nd.dispose();
+}
+
 (async () => {
   parsing();
   slots();
@@ -347,7 +385,10 @@ function refusal() {
   const help = spawnSync(tools.ffmpeg, ['-h', 'filter=metadata'], { encoding: 'utf8', windowsHide: true }).stdout || '';
   const stampedOk = !tools.legacy && /direct/.test(help);
   try {
-    if (stampedOk) await real(tools, dir); else console.log('nativepts: stamped real-ffmpeg checks skipped (ffmpeg without -fps_mode or the metadata filter)');
+    if (stampedOk) {
+      await real(tools, dir);
+      await mpegPsBackStep(tools);
+    } else console.log('nativepts: stamped real-ffmpeg checks skipped (ffmpeg without -fps_mode or the metadata filter)');
     const clip = path.join(dir, 'plain.mp4');
     execFileSync(tools.ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=160x96:r=25:d=2', '-c:v', 'libx264', clip], { windowsHide: true });
     await unstamped(tools, clip);

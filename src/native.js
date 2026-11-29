@@ -360,7 +360,7 @@ class NativeDecoder {
     this.post({ type: 'transport', width: this.w, height: this.h });
   }
 
-  startAt(t, credits = 0) {
+  startAt(t, credits = 0, retry = null) {
     this.kill();
     this.base = t;
     this.frameIndex = 0;
@@ -374,10 +374,14 @@ class NativeDecoder {
     this.credits = credits;
     this.eofSent = false;
     this.gotOutput = false;
-    this.audioFrom = -Infinity;
+    const seekAt = retry ? retry.seekAt : (t > 0 && this.seekBackoff > 0 ? Math.max(0, t - this.seekBackoff) : t);
+    this.audioFrom = seekAt < t ? t : -Infinity;
     const v = this.pr.video;
     const a = this.pr.audio;
-    const proc = this.takeStandby(t) || this.launch(t);
+    const proc = (seekAt === t ? this.takeStandby(t) : null) || this.launch(t, seekAt);
+    proc.backoff = retry ? retry.backoff : (seekAt < t ? this.seekBackoff : 0);
+    proc.overshotSrc = retry ? retry.overshotSrc : NaN;
+    proc.awaitingTarget = !!(proc.stamped && t > 0 && Number.isFinite(this.stampOrigin));
     this.proc = proc;
     this.spawnedAt = proc.startedAt;
     this.frameBytes = v ? ((this.w * this.h * 3) / 2) * (this.deep ? 2 : 1) : 0;
@@ -527,8 +531,8 @@ class NativeDecoder {
     this.log(`native decode from ${t.toFixed(3)} s: ${this.w}x${this.h}${this.deep ? ' 10-bit (HDR output)' : ''} (${this.method === 'none' ? 'software' : this.method})${proc.gpuFilter ? `, ${proc.gpuFilter}` : ''}${proc.adopted ? ', ffmpeg prepared at the end' : ''}`);
   }
 
-  /** An ffmpeg decoding from t (output not read yet). */
-  launch(t) {
+  /** An ffmpeg decoding from t, with input -ss at seekAt <= t (output not read yet). */
+  launch(t, seekAt = t) {
     const v = this.pr.video;
     const a = this.pr.audio;
     const modern = !this.tools.legacy;
@@ -547,7 +551,7 @@ class NativeDecoder {
     // -ss counts from the file's start; frame times from the picture's (lead: the sound starts first).
     // Also from 0: else the cfr output fills the sound-only start with a repeat and every frame comes one late.
     const lead = (v && v.lead) || 0;
-    if (t > 0 || lead > 0) args.push('-ss', Math.max(0, t + lead - 0.0005).toFixed(4));
+    if (seekAt > 0 || lead > 0) args.push('-ss', Math.max(0, seekAt + lead - 0.0005).toFixed(4));
     // Frames stay as stored: the webview turns phone videos in its shader (src/rotation.js),
     // as for the built-in decoder. Autorotate ran before scale=w:h and squashed them.
     if (v) args.push('-noautorotate');
@@ -561,6 +565,7 @@ class NativeDecoder {
     if (a) args.push('-map', `0:${a.index}`, '-ac', '2', '-ar', String(this.rate), '-f', 'f32le', 'pipe:3');
     const proc = ff.lowerPriority(spawn(this.tools.ffmpeg, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe', 'pipe', ...(stamped ? ['pipe'] : [])] }));
     proc.t = t;
+    proc.seekAt = seekAt;
     proc.stamped = stamped;
     proc.timeBase = timeBase;
     proc.method = this.method;
@@ -629,14 +634,35 @@ class NativeDecoder {
       if (stamp && stamp.n !== proc.placed) proc.untrusted = true;
       proc.placed++;
       const seconds = stamp && !proc.untrusted ? stamps.stampSeconds(stamp, proc.timeBase) : NaN;
-      const slot = proc.resampler.place(seconds);
-      if (!slot) continue; // on a slot already filled: dropped, as cfr did
-      if (slot.hold && proc.last) this.frames.push({ ...proc.last, left: slot.hold });
       // The player's time starts at the first picture; a start at 0 is that picture.
       // The origin is the first picture of a run from 0, as ffprobe finds it for the exporter. Until one has been seen
       // a declared start_time could disagree with it (AVI with B-frames), so marks stay without source times.
       if (Number.isFinite(seconds) && proc.t === 0 && proc.placed === 1) this.stampOrigin = seconds;
       const src = Number.isFinite(seconds) && Number.isFinite(this.stampOrigin) ? seconds - this.stampOrigin : NaN;
+      if (proc.awaitingTarget) {
+        const half = 0.5 / (this.fps || 30) + 1e-4;
+        if (Number.isFinite(src) && src < proc.t - 0.0005) continue; // backed-off seek: drop pre-target pictures (matches -ss)
+        proc.awaitingTarget = false;
+        if (Number.isFinite(src) && proc.seekAt > 0 && src > proc.t + half) {
+          // Input -ss overshot (e.g. unindexed MPEG-PS/TS): back off and decode forward to the target.
+          const backoff = proc.backoff > 0 ? proc.backoff * 2 : Math.max(1, Math.ceil((src - proc.t) * 2));
+          const nextSeekAt = Math.max(0, proc.t - backoff);
+          this.log(`native: seek to ${proc.t.toFixed(3)} s landed at ${src.toFixed(3)} s; retrying from ${nextSeekAt.toFixed(3)} s`);
+          this.startAt(proc.t, this.credits, {
+            seekAt: nextSeekAt,
+            backoff,
+            overshotSrc: Number.isFinite(proc.overshotSrc) ? Math.min(proc.overshotSrc, src) : src,
+          });
+          return;
+        }
+        // Remember backoff only when a retry actually found an earlier picture (not a true VFR gap).
+        if (Number.isFinite(src) && Number.isFinite(proc.overshotSrc) && src < proc.overshotSrc - 1e-4) {
+          this.seekBackoff = Math.max(this.seekBackoff || 0, proc.backoff);
+        }
+      }
+      const slot = proc.resampler.place(seconds);
+      if (!slot) continue; // on a slot already filled: dropped, as cfr did
+      if (slot.hold && proc.last) this.frames.push({ ...proc.last, left: slot.hold });
       const entry = { parts, src, left: 1 };
       proc.last = entry;
       this.frames.push(entry);
@@ -770,8 +796,8 @@ class NativeDecoder {
   }
 
   sendAudio(gen) {
-    // Hold audio until the first picture so a decoder retry cannot send duplicate audio.
-    if (this.proc?.gpuFilter && !this.gotOutput && !this.ended) return;
+    // Hold audio until the first picture so a decoder or overshoot retry cannot send duplicate/wrong audio.
+    if (((this.proc?.gpuFilter && !this.gotOutput) || this.proc?.awaitingTarget) && !this.ended) return;
     if (this.audioBytes < 8) return;
     const all = Buffer.concat(this.audioChunks, this.audioBytes);
     const n = Math.floor(all.length / 8); // stereo float32, interleaved
@@ -779,7 +805,7 @@ class NativeDecoder {
     this.audioChunks = rest.length ? [Buffer.from(rest)] : [];
     this.audioBytes = rest.length;
     // Interleaved as ffmpeg wrote it (a copy, not a per-sample loop here): the page splits the channels.
-    const t = this.base + this.samples / this.rate;
+    const t = (this.proc && Number.isFinite(this.proc.seekAt) ? this.proc.seekAt : this.base) + this.samples / this.rate;
     this.samples += n;
     // After a restart mid-file (finish): the part of the sound the webview already has is left out.
     const skip = this.audioFrom > t ? Math.min(n, Math.round((this.audioFrom - t) * this.rate)) : 0;

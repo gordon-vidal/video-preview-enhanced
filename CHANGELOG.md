@@ -2,11 +2,12 @@
 
 ## Unreleased
 
+- **Native ffmpeg seeking on MPEG-PS/TS clips:** stepping back or seeking in unindexed `.mpg`/`.ts` files no longer overshoots to a later keyframe and stays in sync in Compare.
 - **Seek bar clicks match the hover preview:** clicking or dragging the seek bar, pressing digit keys, or dragging A–B pins now uses one shared pointer-to-frame mapping, so the player always lands on the exact time and frame shown in the hover preview tip.
 - **Fullscreen:** Press F or double-click to fill the VS Code window. Esc exits Theater in all windows and restores
   your workbench settings. The **Exit Fullscreen** command also works without an open player.
 - CC opens a subtitle popover with track selection, text size, Outline or Box background, and per-video delay. Text cues retain formatting and move up while the popover is open. Press `C` to turn subtitles on or off.
-- Autoplay shows **Click to unmute** when VS Code blocks sound, including for image sequences with a WAV sidecar. In Compare, the selected sound tile shows the same prompt. Click or press a key in the player to restore sound as the video plays. New tabs remember the last mute choice, and ? ? Autoplay includes **Play when opened**.
+- Autoplay shows **Click to unmute** when VS Code blocks sound, including for image sequences with a WAV sidecar. In Compare, the selected sound tile shows the same prompt. Click or press a key in the player to restore sound as the video plays. New tabs remember the last mute choice, and ⚙ › Autoplay includes **Play when opened**.
 - **Compare:** a video added while playing joins at the current position without holding the others instead of catching up from the start. A tile that falls far behind skips ahead and rejoins (or pauses with a slow-playback notice if it cannot keep up).
 
 ## 0.13.3 (2026-11-29)
