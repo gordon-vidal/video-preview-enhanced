@@ -3,7 +3,7 @@ import { AbRangeManager } from './AbRangeManager';
 import { CompareCoordinator, tileLetter } from './CompareCoordinator';
 import { deepFreeze } from './freeze';
 import type {
-  AbEnd, ChromeAvailability, ChromeView, ClipId, ClipInfo, HostCommand, HostEvent, IMediaEngine, IPlatformHost,
+  AbEnd, ChromeAvailability, ChromeView, ClipId, ClipInfo, ClipInput, HostCommand, HostEvent, IMediaEngine, IPlatformHost,
   IScheduler, ISessionController, LayoutView, PanelId, PlatformCapabilities, PlaybackEvent, PlaybackPlan,
   SessionCommand, SessionDeps, Size, TileOffset, TransportView,
 } from './contracts';
@@ -107,12 +107,16 @@ export class SessionController implements ISessionController {
           clipId: c.id, index, letter: tileLetter(index), name: c.name,
           offset: s.offsets[c.id] ?? IN_STEP,
           isClock: c.id === s.clockId, isSound: c.id === s.soundId, isSpotlight: c.id === s.spotlightId,
+          statsOpen: s.statsOpen.includes(c.id), removeConfirm: c.id === s.removeConfirmId,
         })),
         layout: s.layout,
         clockId: s.clockId,
         soundId: s.soundId,
         spotlightId: s.spotlightId,
         split: s.split,
+        dock: s.dock,
+        heroRatio: s.heroRatio,
+        syncMode: s.syncMode,
         maxVideos: s.maxVideos,
         canAdd: n >= 1 && n < s.maxVideos,
         picture: this.picture.view.value,
@@ -230,20 +234,31 @@ export class SessionController implements ISessionController {
         this.withClock('reset', () => this.compare.replace(cmd.oldId, cmd.clip));
         if (cmd.clip.id === cmd.oldId) this.clock.retainWaiting(this.compare.ids(), [cmd.oldId]);
         return;
-      case 'moveTile': this.compare.move(cmd.from, cmd.to); return;
-      case 'swapSides': this.compare.swapSides(); return;
+      case 'pickReplacement':
+        if (this.compare.has(cmd.clipId)) this.send({ type: 'replaceVideo', oldId: cmd.clipId, exclude: this.compare.ids() });
+        return;
+      case 'moveTile': if (this.compare.move(cmd.from, cmd.to)) this.tellOrder(); return;
+      case 'swapSides': if (this.compare.swapSides()) this.tellOrder(); return;
       case 'setLayout': this.compare.setLayout(cmd.layout); return;
+      case 'toggleSplit': this.compare.toggleSplit(); return;
+      case 'setDock': this.compare.setDock(cmd.dock); return;
+      case 'setHeroRatio': this.compare.setHeroRatio(cmd.ratio); return;
       case 'toggleEnlarge': this.compare.toggleEnlarge(cmd.clipId); return;
       case 'setClock': this.withClock('retime', () => this.compare.setClock(cmd.clipId)); return;
       case 'setSound': this.compare.setSound(cmd.clipId); return;
       case 'setOffset': this.afterOffset(this.compare.setOffset(cmd.clipId, cmd.offset)); return;
       case 'nudgeOffset': this.afterOffset(this.compare.nudgeOffset(cmd.clipId, cmd.direction)); return;
       case 'resetOffset': this.afterOffset(this.compare.resetOffset(cmd.clipId)); return;
+      case 'setOffsetUnit': this.compare.setOffsetUnit(cmd.clipId, cmd.unit, this.clock.fps()); return;
+      case 'toggleSyncMode': this.compare.toggleSyncMode(); return;
+      case 'toggleTileStats': this.compare.toggleTileStats(cmd.clipId); return;
+      case 'setRemoveConfirm': this.compare.setRemoveConfirm(cmd.clipId); return;
       case 'setSplit': this.compare.setSplit(cmd.ratio); return;
       case 'leaveCompare': {
+        const t = this.clock.frame.peek() / this.clock.fps();
         const keep = this.withClock('retime', () => this.compare.leave(cmd.keepId));
         if (keep !== null) {
-          this.send({ type: 'leaveCompare', keepId: keep });
+          this.send({ type: 'leaveCompare', keepId: keep, t });
           this.toast('Back to single video');
         }
         return;
@@ -321,7 +336,12 @@ export class SessionController implements ISessionController {
     else this.toast('A–B range cleared');
   }
 
-  private addClip(clip: ClipInfo): void {
+  private tellOrder(): void {
+    const s = this.compare.view.peek();
+    this.send({ type: 'tileOrder', order: s.tiles.map((c) => c.id), current: s.clockId });
+  }
+
+  private addClip(clip: ClipInput): void {
     this.withClock('reset', () => {
       const result = this.compare.add(clip);
       const n = this.compare.count();
@@ -407,12 +427,16 @@ export class SessionController implements ISessionController {
         return;
       }
       case 'waiting': this.clock.setWaiting(e.clipIds.filter((id) => this.compare.has(id))); return;
-      case 'clipInfo':
+      case 'clipInfo': {
+        const prevFps = this.clock.fps();
         if (this.compare.updateInfo(e.clip) && e.clip.id === clockId) {
-          this.clock.clampToClock();
+          // A frame rate learnt late (partial ingress): the position keeps its moment, as on a clock change.
+          if (this.clock.fps() !== prevFps) this.clock.retime(prevFps);
+          else this.clock.clampToClock();
           this.ab.retime(this.clock.fps(), this.clock.maxFrame());
         }
         return;
+      }
       case 'error':
         if (this.compare.has(e.clipId)) {
           this.ui.notices.push({ id: `error:${e.clipId}`, priority: 'error', text: e.message, actions: [], dismissible: true });

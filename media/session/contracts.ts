@@ -58,7 +58,15 @@ export interface ClipInfo {
   readonly codec: string;
 }
 
+/**
+ * A clip as the host or page first knows it: the id, perhaps a name. Numbers not given (or 0) are unknown until the
+ * decoder reports them with a `clipInfo` playback event.
+ */
+export type ClipInput = { readonly id: ClipId } & Partial<Omit<ClipInfo, 'id'>>;
+
 export type LayoutMode = 'grid' | 'spotlight' | 'split';
+/** The stage edge the Spotlight main tile sits on; the strip takes the opposite side. */
+export type DockSide = 'top' | 'bottom' | 'left' | 'right';
 export type PictureMode = 'fit' | 'fill' | 'stretch' | 'actual';
 export type OnEndMode = 'off' | 'loop' | 'next';
 export type OffsetUnit = 'frames' | 'ms';
@@ -152,6 +160,10 @@ export interface TileView {
   readonly isClock: boolean;
   readonly isSound: boolean;
   readonly isSpotlight: boolean;
+  /** The tile's details card is open. */
+  readonly statsOpen: boolean;
+  /** The tile's remove button asks "Remove?" (one tile at a time). */
+  readonly removeConfirm: boolean;
 }
 
 export interface PictureView {
@@ -172,6 +184,11 @@ export interface LayoutView {
   readonly spotlightId: ClipId | null;
   /** Split wipe divider, 0..1. */
   readonly split: number;
+  readonly dock: DockSide;
+  /** The Spotlight main tile's share of the stage along the dock axis (HERO_MIN..HERO_MAX). */
+  readonly heroRatio: number;
+  /** Per-tile offset steppers are shown (Compare only). */
+  readonly syncMode: boolean;
   readonly maxVideos: number;
   readonly canAdd: boolean;
   readonly picture: PictureView;
@@ -243,18 +260,30 @@ export type AbCommand =
   | { readonly type: 'clearAb' };
 
 export type CompareCommand =
-  | { readonly type: 'addClip'; readonly clip: ClipInfo }
+  | { readonly type: 'addClip'; readonly clip: ClipInput }
   | { readonly type: 'removeClip'; readonly clipId: ClipId }
-  | { readonly type: 'replaceClip'; readonly oldId: ClipId; readonly clip: ClipInfo }
+  | { readonly type: 'replaceClip'; readonly oldId: ClipId; readonly clip: ClipInput }
+  /** Asks the host for a video to put in this tile's slot (tile menu "Replace video…"). */
+  | { readonly type: 'pickReplacement'; readonly clipId: ClipId }
   | { readonly type: 'moveTile'; readonly from: number; readonly to: number }
   | { readonly type: 'swapSides' }
   | { readonly type: 'setLayout'; readonly layout: LayoutMode }
+  /** Split with exactly two videos, back to Grid from Split. */
+  | { readonly type: 'toggleSplit' }
+  | { readonly type: 'setDock'; readonly dock: DockSide }
+  | { readonly type: 'setHeroRatio'; readonly ratio: number }
   | { readonly type: 'toggleEnlarge'; readonly clipId: ClipId }
   | { readonly type: 'setClock'; readonly clipId: ClipId }
   | { readonly type: 'setSound'; readonly clipId: ClipId }
   | { readonly type: 'setOffset'; readonly clipId: ClipId; readonly offset: TileOffset }
   | { readonly type: 'nudgeOffset'; readonly clipId: ClipId; readonly direction: Direction }
   | { readonly type: 'resetOffset'; readonly clipId: ClipId }
+  /** Shows the offset in another unit, keeping the moment it stands for. */
+  | { readonly type: 'setOffsetUnit'; readonly clipId: ClipId; readonly unit: OffsetUnit }
+  | { readonly type: 'toggleSyncMode' }
+  | { readonly type: 'toggleTileStats'; readonly clipId: ClipId }
+  /** null disarms. */
+  | { readonly type: 'setRemoveConfirm'; readonly clipId: ClipId | null }
   | { readonly type: 'setSplit'; readonly ratio: number }
   | { readonly type: 'leaveCompare'; readonly keepId?: ClipId }
   | { readonly type: 'pickVideo' };
@@ -298,8 +327,12 @@ export type HostCommand =
   | { readonly type: 'ready' }
   | { readonly type: 'tiles'; readonly tiles: readonly ClipId[]; readonly current: ClipId | null }
   | { readonly type: 'pickVideo'; readonly exclude: readonly ClipId[] }
+  /** The tiles were reordered (drag, move, Swap). */
+  | { readonly type: 'tileOrder'; readonly order: readonly ClipId[]; readonly current: ClipId | null }
+  | { readonly type: 'replaceVideo'; readonly oldId: ClipId; readonly exclude: readonly ClipId[] }
   | { readonly type: 'capture'; readonly on: boolean }
-  | { readonly type: 'leaveCompare'; readonly keepId: ClipId }
+  /** `t`: the clock's time in seconds when leaving, where the kept video goes on. */
+  | { readonly type: 'leaveCompare'; readonly keepId: ClipId; readonly t: number }
   | { readonly type: 'neighbour'; readonly direction: Direction; readonly auto: boolean }
   | { readonly type: 'focusMode'; readonly active: boolean }
   | { readonly type: 'transcodePref'; readonly mode: TranscodeMode }
@@ -311,11 +344,11 @@ export type HostCommand =
 /** Host -> session. */
 export type HostEvent =
   | {
-    readonly type: 'sessionState'; readonly clips: readonly ClipInfo[]; readonly order: readonly ClipId[];
+    readonly type: 'sessionState'; readonly clips: readonly ClipInput[]; readonly order: readonly ClipId[];
     readonly capture: boolean; readonly maxVideos: number;
   }
-  | { readonly type: 'openVideo'; readonly clip: ClipInfo; readonly compare: boolean }
-  | { readonly type: 'replaceTile'; readonly oldId: ClipId; readonly clip: ClipInfo; readonly autoPlay: boolean }
+  | { readonly type: 'openVideo'; readonly clip: ClipInput; readonly compare: boolean }
+  | { readonly type: 'replaceTile'; readonly oldId: ClipId; readonly clip: ClipInput; readonly autoPlay: boolean }
   | { readonly type: 'removeVideo'; readonly clipId: ClipId }
   | { readonly type: 'capture'; readonly on: boolean }
   | { readonly type: 'toast'; readonly text: string; readonly ms?: number }
@@ -330,7 +363,8 @@ export type PlaybackEvent =
   | { readonly type: 'frame'; readonly clipId: ClipId; readonly frame: number }
   | { readonly type: 'ended'; readonly clipId: ClipId; readonly natural: boolean }
   | { readonly type: 'waiting'; readonly clipIds: readonly ClipId[] }
-  | { readonly type: 'clipInfo'; readonly clip: ClipInfo }
+  /** What the decoder learnt: known fields fill in or correct the clip; unknown ones (absent, 0) keep what was known. */
+  | { readonly type: 'clipInfo'; readonly clip: ClipInput }
   | { readonly type: 'error'; readonly clipId: ClipId; readonly message: string };
 
 // ---- ports -------------------------------------------------------------------------------------------------------

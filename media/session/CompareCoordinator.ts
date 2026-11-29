@@ -1,5 +1,5 @@
 import { computed, signal, type ReadonlySignal } from '@preact/signals-core';
-import type { ClipId, ClipInfo, Direction, LayoutMode, TileOffset } from './contracts';
+import type { ClipId, ClipInfo, ClipInput, Direction, DockSide, LayoutMode, OffsetUnit, TileOffset } from './contracts';
 import { deepFreeze } from './freeze';
 
 const TILE_KEYS = 'ABCDEFGHIJKLMNOP';
@@ -8,6 +8,11 @@ export const DEFAULT_MAX_VIDEOS = 8;
 /** One ms nudge (media/compare.js nudge). */
 const MS_STEP = 10;
 const IN_STEP: TileOffset = Object.freeze({ unit: 'frames', value: 0 });
+const DOCKS: readonly DockSide[] = ['top', 'bottom', 'left', 'right'];
+/** Spotlight main tile share (media/compare-grid.js SPOTLIGHT_DEFAULT and its drag bounds). */
+export const HERO_DEFAULT = 0.72;
+export const HERO_MIN = 0.1;
+export const HERO_MAX = 0.9;
 
 export interface CompareState {
   readonly tiles: readonly ClipInfo[];
@@ -18,6 +23,12 @@ export interface CompareState {
   readonly offsets: Readonly<Record<ClipId, TileOffset>>;
   readonly split: number;
   readonly maxVideos: number;
+  readonly dock: DockSide;
+  readonly heroRatio: number;
+  /** Tiles whose details card is open, in the order they were opened. */
+  readonly statsOpen: readonly ClipId[];
+  readonly removeConfirmId: ClipId | null;
+  readonly syncMode: boolean;
 }
 
 export type AddResult = 'added' | 'duplicate' | 'full';
@@ -38,7 +49,7 @@ const finite = (v: unknown): number => (typeof v === 'number' && Number.isFinite
  * A clip as the session keeps it: a frozen copy with every number finite and non-negative (0 = unknown). A frame
  * count the decoder did not give comes from the duration.
  */
-export function normalizeClip(c: ClipInfo): ClipInfo {
+export function normalizeClip(c: ClipInput): ClipInfo {
   const fps = finite(c.fps);
   const duration = finite(c.duration);
   const counted = Math.floor(finite(c.frames));
@@ -56,6 +67,26 @@ export function normalizeClip(c: ClipInfo): ClipInfo {
     height: finite(c.height),
     hasAudio: c.hasAudio === true,
     codec: typeof c.codec === 'string' ? c.codec : '',
+  });
+}
+
+/** `known` over `base`: only the fields the decoder knows (finite positive numbers, non-empty text) replace. */
+function mergeInfo(base: ClipInfo, known: ClipInput): ClipInfo {
+  const num = (v: number | undefined, old: number): number => (finite(v) > 0 ? finite(v) : old);
+  const text = (v: string | undefined, old: string): string => (typeof v === 'string' && v ? v : old);
+  const duration = num(known.duration, base.duration);
+  // A new length or rate without a count: the count is derived from them again, not kept from before.
+  const retimed = duration > 0 && (finite(known.duration) > 0 || finite(known.fps) > 0);
+  return normalizeClip({
+    id: base.id,
+    name: text(known.name, base.name),
+    fps: num(known.fps, base.fps),
+    frames: num(known.frames, retimed ? 0 : base.frames),
+    duration,
+    width: num(known.width, base.width),
+    height: num(known.height, base.height),
+    hasAudio: typeof known.hasAudio === 'boolean' ? known.hasAudio : base.hasAudio,
+    codec: text(known.codec, base.codec),
   });
 }
 
@@ -80,6 +111,11 @@ function reconcile(s: CompareState): CompareState {
     soundId: has(s.soundId) ? s.soundId : first,
     offsets,
     split: Math.max(0, Math.min(1, Number.isFinite(s.split) ? s.split : 0.5)),
+    dock: DOCKS.includes(s.dock) ? s.dock : 'top',
+    heroRatio: Math.max(HERO_MIN, Math.min(HERO_MAX, Number.isFinite(s.heroRatio) ? s.heroRatio : HERO_DEFAULT)),
+    statsOpen: s.statsOpen.filter((id, i, all) => has(id) && all.indexOf(id) === i),
+    removeConfirmId: has(s.removeConfirmId) ? s.removeConfirmId : null,
+    syncMode: ids.length >= 2 && s.syncMode,
   };
 }
 
@@ -87,7 +123,8 @@ function reconcile(s: CompareState): CompareState {
 export class CompareCoordinator {
   private readonly state = signal<CompareState>(reconcile({
     tiles: [], layout: 'grid', spotlightId: null, clockId: null, soundId: null, offsets: {}, split: 0.5,
-    maxVideos: DEFAULT_MAX_VIDEOS,
+    maxVideos: DEFAULT_MAX_VIDEOS, dock: 'top', heroRatio: HERO_DEFAULT, statsOpen: [], removeConfirmId: null,
+    syncMode: false,
   }));
   readonly clock: ReadonlySignal<ClipInfo | null> = computed(() => {
     const s = this.state.value;
@@ -120,7 +157,7 @@ export class CompareCoordinator {
    * The host's session: its clips in the declared order (clips the order leaves out follow in their own order),
    * then its cap, never above what the platform allows. The first in order is the clock.
    */
-  load(clips: readonly ClipInfo[], order: readonly ClipId[], maxVideos: number): void {
+  load(clips: readonly ClipInput[], order: readonly ClipId[], maxVideos: number): void {
     const max = Math.min(clampMax(maxVideos), clampMax(this.platformMax));
     const unique = clips.map(normalizeClip).filter((c, i, all) => all.findIndex((d) => d.id === c.id) === i);
     const rank = (c: ClipInfo): number => {
@@ -130,17 +167,20 @@ export class CompareCoordinator {
     const tiles = [...unique].sort((x, y) => rank(x) - rank(y)).slice(0, max);
     this.commit({
       ...this.state.peek(), tiles, maxVideos: max, layout: 'grid', offsets: {}, clockId: null, soundId: null,
-      spotlightId: null,
+      spotlightId: null, statsOpen: [], removeConfirmId: null, syncMode: false,
     });
   }
 
   /** The single player: exactly this clip. */
-  single(input: ClipInfo): void {
+  single(input: ClipInput): void {
     const clip = normalizeClip(input);
-    this.commit({ ...this.state.peek(), tiles: [clip], layout: 'grid', offsets: {}, clockId: clip.id, soundId: clip.id });
+    this.commit({
+      ...this.state.peek(), tiles: [clip], layout: 'grid', offsets: {}, clockId: clip.id, soundId: clip.id,
+      statsOpen: [], removeConfirmId: null, syncMode: false,
+    });
   }
 
-  add(input: ClipInfo): AddResult {
+  add(input: ClipInput): AddResult {
     const clip = normalizeClip(input);
     const s = this.state.peek();
     if (s.tiles.some((c) => c.id === clip.id)) return 'duplicate';
@@ -155,7 +195,7 @@ export class CompareCoordinator {
     if (s.tiles.length <= 1 || !this.has(id)) return false;
     // Removing the enlarged tile collapses Spotlight: the user did not pick a new main tile.
     const layout = s.spotlightId === id ? 'grid' : s.layout;
-    this.commit({ ...s, tiles: s.tiles.filter((c) => c.id !== id), layout });
+    this.commit({ ...s, tiles: s.tiles.filter((c) => c.id !== id), layout, removeConfirmId: null });
     return true;
   }
 
@@ -168,7 +208,7 @@ export class CompareCoordinator {
   }
 
   /** A new video in a tile's slot: it starts in step, and clock / sound / Spotlight follow the slot. */
-  replace(oldId: ClipId, input: ClipInfo): boolean {
+  replace(oldId: ClipId, input: ClipInput): boolean {
     const clip = normalizeClip(input);
     const s = this.state.peek();
     const idx = s.tiles.findIndex((c) => c.id === oldId);
@@ -181,18 +221,20 @@ export class CompareCoordinator {
     delete offsets[oldId];
     this.commit({
       ...s, tiles, offsets, spotlightId: swap(s.spotlightId), clockId: swap(s.clockId), soundId: swap(s.soundId),
+      statsOpen: s.statsOpen.filter((id) => id !== oldId),
+      removeConfirmId: s.removeConfirmId === oldId ? null : s.removeConfirmId,
     });
     return true;
   }
 
   /** Clip info the decoder learnt (real fps / frame count): same slot, same offsets. */
-  updateInfo(input: ClipInfo): boolean {
-    const clip = normalizeClip(input);
+  updateInfo(input: ClipInput): boolean {
     const s = this.state.peek();
-    const idx = s.tiles.findIndex((c) => c.id === clip.id);
-    if (idx < 0) return false;
+    const idx = s.tiles.findIndex((c) => c.id === String(input.id));
+    const old = s.tiles[idx];
+    if (!old) return false;
     const tiles = s.tiles.slice();
-    tiles[idx] = clip;
+    tiles[idx] = mergeInfo(old, input);
     this.commit({ ...s, tiles });
     return true;
   }
@@ -218,7 +260,55 @@ export class CompareCoordinator {
   setLayout(layout: LayoutMode): boolean {
     const s = this.state.peek();
     if (s.tiles.length < 2 || (layout === 'split' && s.tiles.length !== 2) || s.layout === layout) return false;
-    this.commit({ ...s, layout, spotlightId: layout === 'spotlight' ? (s.spotlightId ?? s.clockId) : null });
+    this.commit({
+      ...s, layout, spotlightId: layout === 'spotlight' ? (s.spotlightId ?? s.clockId) : null, removeConfirmId: null,
+    });
+    return true;
+  }
+
+  toggleSplit(): boolean {
+    const s = this.state.peek();
+    if (s.tiles.length !== 2) return false;
+    this.commit({ ...s, layout: s.layout === 'split' ? 'grid' : 'split', spotlightId: null, removeConfirmId: null });
+    return true;
+  }
+
+  setDock(dock: DockSide): boolean {
+    const s = this.state.peek();
+    if (!DOCKS.includes(dock) || s.dock === dock) return false;
+    this.commit({ ...s, dock });
+    return true;
+  }
+
+  setHeroRatio(ratio: number): boolean {
+    const s = this.state.peek();
+    if (!Number.isFinite(ratio)) return false;
+    const heroRatio = Math.max(HERO_MIN, Math.min(HERO_MAX, ratio));
+    if (heroRatio === s.heroRatio) return false;
+    this.commit({ ...s, heroRatio });
+    return true;
+  }
+
+  toggleSyncMode(): boolean {
+    const s = this.state.peek();
+    if (s.tiles.length < 2) return false;
+    this.commit({ ...s, syncMode: !s.syncMode });
+    return true;
+  }
+
+  toggleTileStats(id: ClipId): boolean {
+    const s = this.state.peek();
+    if (!this.has(id)) return false;
+    const open = s.statsOpen.includes(id);
+    this.commit({ ...s, statsOpen: open ? s.statsOpen.filter((x) => x !== id) : [...s.statsOpen, id] });
+    return true;
+  }
+
+  setRemoveConfirm(id: ClipId | null): boolean {
+    const s = this.state.peek();
+    const next = id !== null && this.has(id) ? id : null;
+    if (next === s.removeConfirmId) return false;
+    this.commit({ ...s, removeConfirmId: next });
     return true;
   }
 
@@ -226,8 +316,13 @@ export class CompareCoordinator {
   toggleEnlarge(id: ClipId): boolean {
     const s = this.state.peek();
     if (s.tiles.length < 2 || !this.has(id)) return false;
-    if (s.layout === 'spotlight' && s.spotlightId === id) this.commit({ ...s, layout: 'grid', spotlightId: null });
-    else this.commit({ ...s, layout: 'spotlight', spotlightId: id });
+    if (s.layout === 'spotlight' && s.spotlightId === id) {
+      this.commit({ ...s, layout: 'grid', spotlightId: null, removeConfirmId: null });
+    } else {
+      // Promoting a strip tile keeps an armed confirm; entering Spotlight from another layout drops it.
+      const removeConfirmId = s.layout === 'spotlight' ? s.removeConfirmId : null;
+      this.commit({ ...s, layout: 'spotlight', spotlightId: id, removeConfirmId });
+    }
     return true;
   }
 
@@ -265,6 +360,18 @@ export class CompareCoordinator {
   nudgeOffset(id: ClipId, direction: Direction): boolean {
     const o = this.state.peek().offsets[id] ?? IN_STEP;
     return this.setOffset(id, { unit: o.unit, value: o.value + direction * (o.unit === 'ms' ? MS_STEP : 1) });
+  }
+
+  /**
+   * Frames or ms for a tile's offset, keeping the moment (media/player-state.js setOffsetUnit). ms keeps 1/1000, so
+   * frames -> ms -> frames is lossless at 23.976 / 29.97. `fallbackFps` stands in for a tile whose rate is unknown.
+   */
+  setOffsetUnit(id: ClipId, unit: OffsetUnit, fallbackFps: number): boolean {
+    const o = this.state.peek().offsets[id] ?? IN_STEP;
+    if ((unit !== 'ms' && unit !== 'frames') || o.unit === unit) return false;
+    const c = this.clip(id);
+    const rate = c && c.fps > 0 ? c.fps : fallbackFps > 0 ? fallbackFps : 24;
+    return this.setOffset(id, { unit, value: unit === 'ms' ? (o.value / rate) * 1000 : (o.value / 1000) * rate });
   }
 
   resetOffset(id: ClipId): boolean {

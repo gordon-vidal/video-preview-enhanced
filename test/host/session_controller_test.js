@@ -289,7 +289,7 @@ test('Compare: leave keeps the clock tile and tells the host', () => {
   run({ type: 'setClock', clipId: 'b' }, { type: 'leaveCompare' });
   assert.strictEqual(s.layout.value.mode, 'single');
   assert.deepStrictEqual(s.layout.value.tiles.map((t) => t.clipId), ['b']);
-  assert.deepStrictEqual(host.sentOf('leaveCompare').pop(), { type: 'leaveCompare', keepId: 'b' });
+  assert.deepStrictEqual(host.sentOf('leaveCompare').pop(), { type: 'leaveCompare', keepId: 'b', t: 0 });
 });
 
 test('host: opening a video replaces the single player, or joins while capturing', () => {
@@ -475,6 +475,236 @@ test('desktop capabilities with an engine lacking transcode keep the transcode a
   const { s } = setup({ facets: false });
   assert.strictEqual(s.chrome.value.available.transcode, false);
   assert.strictEqual(s.chrome.value.available.folderRail, true);
+});
+
+// ---- Compare chrome and partial clips (ADR 0005 phase 1B-1) -------------------------------------------------------
+
+const ids = (s) => s.layout.value.tiles.map((t) => t.clipId);
+const statsOf = (s) => s.layout.value.tiles.filter((t) => t.statsOpen).map((t) => t.clipId);
+const confirmOf = (s) => (s.layout.value.tiles.find((t) => t.removeConfirm) || { clipId: null }).clipId;
+
+test('Spotlight: the dock side and main tile size, clamped, kept across layouts', () => {
+  const { s, run } = setup({ clips: [clip('a'), clip('b'), clip('c')] });
+  assert.deepStrictEqual([s.layout.value.dock, s.layout.value.heroRatio], ['top', Session.HERO_DEFAULT]);
+  run({ type: 'setDock', dock: 'left' }, { type: 'setDock', dock: 'middle' });
+  assert.strictEqual(s.layout.value.dock, 'left', 'an unknown edge is ignored');
+  for (const [ratio, want] of [[0.5, 0.5], [0.95, Session.HERO_MAX], [0.01, Session.HERO_MIN], [NaN, Session.HERO_MIN]]) {
+    run({ type: 'setHeroRatio', ratio });
+    assert.strictEqual(s.layout.value.heroRatio, want, `ratio ${ratio}`);
+  }
+  run({ type: 'toggleEnlarge', clipId: 'b' }, { type: 'setLayout', layout: 'grid' }, { type: 'leaveCompare' });
+  assert.deepStrictEqual([s.layout.value.dock, s.layout.value.heroRatio], ['left', Session.HERO_MIN]);
+});
+
+test('Spotlight: a drag of the main tile size never reaches the engine', () => {
+  const { engine, run } = setup({ clips: [clip('a'), clip('b')] });
+  run({ type: 'toggleEnlarge', clipId: 'a' }, { type: 'play' });
+  engine.clear();
+  for (const ratio of [0.3, 0.5, 0.8]) run({ type: 'setHeroRatio', ratio });
+  run({ type: 'setDock', dock: 'right' });
+  assert.deepStrictEqual(engine.callsOf('setPlayback'), []);
+});
+
+test('offsets: frames <-> ms keeps the moment and is lossless at 23.976 / 29.97', () => {
+  for (const fps of [23.976, 29.97, 25, 50]) {
+    const { s, engine, run } = setup({ clips: [clip('a'), clip('b', { fps })] });
+    run({ type: 'setOffset', clipId: 'b', offset: { unit: 'frames', value: 3 } });
+    engine.clear();
+    run({ type: 'setOffsetUnit', clipId: 'b', unit: 'ms' });
+    const ms = s.layout.value.tiles[1].offset;
+    assert.strictEqual(ms.unit, 'ms');
+    assert.strictEqual(ms.value, Math.round((3 / fps) * 1e6) / 1000, `${fps} fps in ms`);
+    run({ type: 'setOffsetUnit', clipId: 'b', unit: 'frames' });
+    assert.deepStrictEqual(s.layout.value.tiles[1].offset, { unit: 'frames', value: 3 }, `${fps} fps round trip`);
+    assert.deepStrictEqual(engine.callsOf('showFrame'), [], 'the same moment: nothing to redraw');
+  }
+});
+
+test('offsets: the unit switch of a tile with no known rate uses the clock rate; a single video has none', () => {
+  const { s, run } = setup({ clips: [clip('a', { fps: 50, frames: 500 })] });
+  run({ type: 'setOffsetUnit', clipId: 'a', unit: 'ms' });
+  assert.deepStrictEqual(s.layout.value.tiles[0].offset, { unit: 'frames', value: 0 }, 'a single video is in step');
+  run({ type: 'addClip', clip: { id: 'raw' } });
+  run({ type: 'setOffset', clipId: 'raw', offset: { unit: 'frames', value: 5 } });
+  run({ type: 'setOffsetUnit', clipId: 'raw', unit: 'ms' });
+  assert.deepStrictEqual(s.layout.value.tiles[1].offset, { unit: 'ms', value: 100 });
+});
+
+test('Split toggle: two videos only, back to Grid, drops Spotlight and an armed remove', () => {
+  const { s, run } = setup({ clips: [clip('a'), clip('b'), clip('c')] });
+  run({ type: 'toggleSplit' });
+  assert.strictEqual(s.layout.value.layout, 'grid', 'three videos cannot split');
+  run({ type: 'removeClip', clipId: 'c' }, { type: 'toggleEnlarge', clipId: 'b' }, { type: 'setRemoveConfirm', clipId: 'a' });
+  run({ type: 'toggleSplit' });
+  assert.deepStrictEqual([s.layout.value.layout, s.layout.value.spotlightId, confirmOf(s)], ['split', null, null]);
+  run({ type: 'toggleSplit' });
+  assert.strictEqual(s.layout.value.layout, 'grid');
+});
+
+test('tile details cards: per tile, follow the clip, gone with it', () => {
+  const { s, run } = setup({ clips: [clip('a'), clip('b'), clip('c')] });
+  run({ type: 'toggleTileStats', clipId: 'b' }, { type: 'toggleTileStats', clipId: 'c' }, { type: 'toggleTileStats', clipId: 'x' });
+  assert.deepStrictEqual(statsOf(s), ['b', 'c']);
+  run({ type: 'moveTile', from: 2, to: 0 });
+  assert.deepStrictEqual(statsOf(s), ['c', 'b'], 'the card stays on its video');
+  run({ type: 'toggleTileStats', clipId: 'b' });
+  assert.deepStrictEqual(statsOf(s), ['c']);
+  run({ type: 'replaceClip', oldId: 'c', clip: clip('z') });
+  assert.deepStrictEqual(statsOf(s), [], 'a new video in the slot starts closed');
+  run({ type: 'toggleTileStats', clipId: 'a' }, { type: 'removeClip', clipId: 'a' });
+  assert.deepStrictEqual(statsOf(s), []);
+  run({ type: 'toggleTileStats', clipId: 'b' }, { type: 'leaveCompare' });
+  assert.deepStrictEqual(statsOf(s), [], 'leaving Compare closes every card');
+});
+
+test('remove confirm: one tile at a time, disarmed by layout changes and by removing', () => {
+  const { s, run } = setup({ clips: [clip('a'), clip('b'), clip('c')] });
+  run({ type: 'setRemoveConfirm', clipId: 'a' }, { type: 'setRemoveConfirm', clipId: 'b' });
+  assert.strictEqual(confirmOf(s), 'b');
+  run({ type: 'setRemoveConfirm', clipId: 'nope' });
+  assert.strictEqual(confirmOf(s), null, 'an unknown tile disarms');
+  run({ type: 'setRemoveConfirm', clipId: 'c' }, { type: 'toggleEnlarge', clipId: 'a' });
+  assert.strictEqual(confirmOf(s), null, 'entering Spotlight disarms');
+  run({ type: 'setRemoveConfirm', clipId: 'c' }, { type: 'toggleEnlarge', clipId: 'b' });
+  assert.strictEqual(confirmOf(s), 'c', 'promoting a strip tile keeps it');
+  run({ type: 'toggleEnlarge', clipId: 'b' });
+  assert.strictEqual(confirmOf(s), null, 'collapsing Spotlight disarms');
+  run({ type: 'setRemoveConfirm', clipId: 'c' }, { type: 'setLayout', layout: 'spotlight' });
+  assert.strictEqual(confirmOf(s), null);
+  run({ type: 'setRemoveConfirm', clipId: 'c' }, { type: 'replaceClip', oldId: 'c', clip: clip('z') });
+  assert.strictEqual(confirmOf(s), null, 'replacing the armed tile disarms');
+  run({ type: 'setRemoveConfirm', clipId: 'z' }, { type: 'removeClip', clipId: 'a' });
+  assert.strictEqual(confirmOf(s), null);
+  run({ type: 'setRemoveConfirm', clipId: 'z' }, { type: 'setRemoveConfirm', clipId: null });
+  assert.strictEqual(confirmOf(s), null);
+});
+
+test('sync mode: Compare only, off again in the single player', () => {
+  const { s, run } = setup();
+  run({ type: 'toggleSyncMode' });
+  assert.strictEqual(s.layout.value.syncMode, false);
+  run({ type: 'addClip', clip: clip('b') }, { type: 'toggleSyncMode' });
+  assert.strictEqual(s.layout.value.syncMode, true);
+  run({ type: 'removeClip', clipId: 'b' });
+  assert.strictEqual(s.layout.value.syncMode, false);
+  run({ type: 'addClip', clip: clip('b') });
+  assert.strictEqual(s.layout.value.syncMode, false, 'not remembered across the single player');
+});
+
+test('partial clips: an id alone plays as unknown until the decoder reports it', () => {
+  const { s, engine, host } = setup({ clips: [] });
+  host.emit({ type: 'openVideo', clip: { id: 'v' }, compare: false });
+  assert.deepStrictEqual(engine.clips().map((c) => [c.id, c.name, c.fps, c.frames]), [['v', 'v', 0, 0]]);
+  assert.deepStrictEqual([s.transport.value.maxFrame, s.transport.value.fps, s.transport.value.duration], [0, 24, 0]);
+  s.handlePlaybackEvent({ type: 'clipInfo', clip: { id: 'v', fps: 25, duration: 10, width: 640, height: 360 } });
+  const t = s.transport.value;
+  assert.deepStrictEqual([t.maxFrame, t.fps, t.duration], [249, 25, 10]);
+  s.handlePlaybackEvent({ type: 'clipInfo', clip: { id: 'v', codec: 'vp8', fps: 0 } });
+  assert.deepStrictEqual([s.transport.value.fps, s.transport.value.maxFrame], [25, 249], 'unknown fields keep what was known');
+  assert.strictEqual(s.layout.value.tiles[0].name, 'v');
+});
+
+test('partial clips: real metadata arriving later keeps the user\'s Compare state', () => {
+  const { s, run } = setup({ clips: [clip('a')] });
+  run({ type: 'addClip', clip: { id: 'b', name: 'b.mkv' } });
+  run(
+    { type: 'nudgeOffset', clipId: 'b', direction: 1 }, { type: 'toggleEnlarge', clipId: 'b' },
+    { type: 'toggleTileStats', clipId: 'b' }, { type: 'toggleSyncMode' }, { type: 'setSound', clipId: 'b' },
+    { type: 'setDock', dock: 'right' },
+  );
+  const before = s.layout.value;
+  s.handlePlaybackEvent({ type: 'clipInfo', clip: clip('b', { name: '', fps: 30, frames: 300 }) });
+  const after = s.layout.value;
+  for (const k of ['layout', 'spotlightId', 'soundId', 'clockId', 'syncMode', 'dock']) assert.deepStrictEqual(after[k], before[k], k);
+  assert.deepStrictEqual(after.tiles.map((x) => [x.clipId, x.name, x.offset, x.statsOpen]),
+    before.tiles.map((x) => [x.clipId, x.name, x.offset, x.statsOpen]));
+});
+
+test('partial clips: a frame rate learnt late keeps the position\'s moment', () => {
+  const { s, host, run } = setup({ clips: [] });
+  host.emit({ type: 'openVideo', clip: { id: 'v', duration: 20 }, compare: false });
+  s.handlePlaybackEvent({ type: 'clipInfo', clip: { id: 'v', fps: 24 } });
+  run({ type: 'seekTime', seconds: 4 });
+  s.handlePlaybackEvent({ type: 'clipInfo', clip: { id: 'v', fps: 48 } });
+  assert.deepStrictEqual([s.transport.value.frame, s.transport.value.time], [192, 4]);
+});
+
+test('host: reorders tell the host the new order; a no-op tells nothing', () => {
+  const { host, run } = setup({ clips: [clip('a'), clip('b'), clip('c')] });
+  host.clear();
+  run({ type: 'moveTile', from: 0, to: 0 }, { type: 'moveTile', from: 0, to: 9 }, { type: 'swapSides' });
+  assert.deepStrictEqual(host.sentOf('tileOrder'), []);
+  run({ type: 'moveTile', from: 2, to: 0 });
+  assert.deepStrictEqual(host.sentOf('tileOrder'), [{ type: 'tileOrder', order: ['c', 'a', 'b'], current: 'a' }]);
+  run({ type: 'removeClip', clipId: 'c' }, { type: 'swapSides' });
+  assert.deepStrictEqual(host.sentOf('tileOrder').pop(), { type: 'tileOrder', order: ['b', 'a'], current: 'a' });
+});
+
+test('host: Replace video asks for a pick for that slot, excluding what is shown', () => {
+  const { host, run } = setup({ clips: [clip('a'), clip('b')] });
+  run({ type: 'pickReplacement', clipId: 'nope' });
+  assert.deepStrictEqual(host.sentOf('replaceVideo'), []);
+  run({ type: 'pickReplacement', clipId: 'b' });
+  assert.deepStrictEqual(host.sentOf('replaceVideo'), [{ type: 'replaceVideo', oldId: 'b', exclude: ['a', 'b'] }]);
+});
+
+test('host: leaving Compare tells where the kept video goes on', () => {
+  const { host, run } = setup({ clips: [clip('a'), clip('b', { fps: 50, frames: 500 })] });
+  run({ type: 'seekFrame', frame: 60 }, { type: 'leaveCompare', keepId: 'b' });
+  assert.deepStrictEqual(host.sentOf('leaveCompare').pop(), { type: 'leaveCompare', keepId: 'b', t: 2.4 });
+});
+
+// The same user actions through media/player-state.js (the page's state today) and the session end in the same
+// Compare arrangement, so the page can move onto the session without a visible change.
+test('parity with media/player-state.js: a walk of Compare actions ends in the same arrangement', () => {
+  const S = require('../../media/player-state');
+  let ws = S.createWorkspaceState({ tiles: ['a', 'b', 'c'] });
+  const { s, run } = setup({ clips: [clip('a'), clip('b'), clip('c')] });
+  const steps = [
+    [(w) => S.moveTile(w, 0, 2), { type: 'moveTile', from: 0, to: 2 }],
+    [(w) => S.toggleEnlarge(w, 'c'), { type: 'toggleEnlarge', clipId: 'c' }],
+    [(w) => S.setDock(w, 'left'), { type: 'setDock', dock: 'left' }],
+    [(w) => S.setHeroRatio(w, 0.97), { type: 'setHeroRatio', ratio: 0.97 }],
+    [(w) => S.setRemoveConfirm(w, 'b'), { type: 'setRemoveConfirm', clipId: 'b' }],
+    [(w) => S.toggleEnlarge(w, 'a'), { type: 'toggleEnlarge', clipId: 'a' }],
+    [(w) => S.toggleTileStats(w, 'b'), { type: 'toggleTileStats', clipId: 'b' }],
+    [(w) => S.toggleTileStats(w, 'a'), { type: 'toggleTileStats', clipId: 'a' }],
+    [(w) => S.toggleSyncMode(w), { type: 'toggleSyncMode' }],
+    [(w) => S.nudgeOffset(w, 'b', 1), { type: 'nudgeOffset', clipId: 'b', direction: 1 }],
+    [(w) => S.setOffsetUnit(w, 'b', 'ms', 25), { type: 'setOffsetUnit', clipId: 'b', unit: 'ms' }],
+    [(w) => S.nudgeOffset(w, 'b', -1), { type: 'nudgeOffset', clipId: 'b', direction: -1 }],
+    [(w) => S.setClock(w, 'c'), { type: 'setClock', clipId: 'c' }],
+    [(w) => S.setSound(w, 'b'), { type: 'setSound', clipId: 'b' }],
+    [(w) => S.replaceTile(w, 'a', 'z'), { type: 'replaceClip', oldId: 'a', clip: clip('z') }],
+    [(w) => S.removeTile(w, 'c').state, { type: 'removeClip', clipId: 'c' }],
+    [(w) => S.toggleSplit(w), { type: 'toggleSplit' }],
+    [(w) => S.setSplitRatio(w, 0.3), { type: 'setSplit', ratio: 0.3 }],
+    [(w) => S.swapSides(w), { type: 'swapSides' }],
+    [(w) => S.setRemoveConfirm(w, 'z'), { type: 'setRemoveConfirm', clipId: 'z' }],
+    [(w) => S.setLayout(w, 'grid'), { type: 'setLayout', layout: 'grid' }],
+  ];
+  const fromState = () => {
+    const t = S.getTab(ws);
+    return {
+      tiles: t.tiles, layout: t.layout, spotlightId: t.spotlightId, clockId: t.clockId, soundId: t.soundId,
+      offsets: t.tiles.map((id) => ({ unit: t.offsets[id].unit, value: t.offsets[id].v })), split: t.split,
+      dock: t.dock, heroRatio: t.heroRatio, statsOpen: t.tiles.filter((id) => t.statsOpen.includes(id)),
+      removeConfirm: t.removeConfirmId, syncMode: t.syncMode,
+    };
+  };
+  const fromSession = () => {
+    const l = s.layout.value;
+    return {
+      tiles: ids(s), layout: l.layout, spotlightId: l.spotlightId, clockId: l.clockId, soundId: l.soundId,
+      offsets: l.tiles.map((x) => x.offset), split: l.split, dock: l.dock, heroRatio: l.heroRatio,
+      statsOpen: statsOf(s), removeConfirm: confirmOf(s), syncMode: l.syncMode,
+    };
+  };
+  steps.forEach(([legacy, cmd], i) => {
+    ws = legacy(ws);
+    run(cmd);
+    assert.deepStrictEqual(fromSession(), fromState(), `after step ${i} (${cmd.type})`);
+  });
 });
 
 // ---- lifecycle ---------------------------------------------------------------------------------------------------
@@ -724,8 +954,10 @@ test('cosmetic changes while playing send no playback commands; seeks carry a ne
 });
 
 test('the bundle exposes only the facade and frozen constants', () => {
-  assert.deepStrictEqual(Object.keys(Session).sort(),
-    ['LOADING_DELAY_MS', 'MAX_VIDEOS_LIMIT', 'RATE_MAX', 'RATE_MIN', 'RATE_PRESETS', 'SessionController', 'TOAST_MS']);
+  assert.deepStrictEqual(Object.keys(Session).sort(), [
+    'HERO_DEFAULT', 'HERO_MAX', 'HERO_MIN', 'LOADING_DELAY_MS', 'MAX_VIDEOS_LIMIT', 'RATE_MAX', 'RATE_MIN',
+    'RATE_PRESETS', 'SessionController', 'TOAST_MS',
+  ]);
   assert.ok(Object.isFrozen(Session.RATE_PRESETS));
   assert.deepStrictEqual([Session.RATE_MIN, Session.RATE_MAX], [0.25, 4]);
 });
