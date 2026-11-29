@@ -87,4 +87,35 @@ for (const [tileFps, clockFps] of [[25, 25], [24, 60], [60, 24], [30, 25], [25, 
     }
   }
 }
+
+// ---- shared-timeline prediction (ADR 0007 Rules 1 & 2) ----
+{
+  const p1 = timeline.predictTimeline(1.0, 0.6, { durationSec: 10 });
+  assert.deepEqual(p1, { sec: 1.6, wraps: 0, clamped: false, tileFrame: null });
+  const pClamp = timeline.predictTimeline(9.8, 0.6, { durationSec: 10 });
+  assert.deepEqual(pClamp, { sec: 10, wraps: 0, clamped: true, tileFrame: null });
+  // Short A-B loop [0, 0.3s) with 0.6s lead wraps twice and lands inside [0, 0.3s).
+  const pLoop = timeline.predictTimeline(4 / 30, 0.6, {
+    durationSec: 10,
+    loop: { start: 0, end: 9 / 30 },
+    tile: { timing: timing(30, 0, 300) },
+  });
+  assert.equal(pLoop.wraps, 2);
+  assert.equal(pLoop.clamped, false);
+  assert.ok(pLoop.sec >= 0 && pLoop.sec < 9 / 30);
+  assert.ok(pLoop.tileFrame !== null && pLoop.tileFrame >= 0 && pLoop.tileFrame < 9);
+  // Shorter follower out of range returns tileFrame: null.
+  const pOut = timeline.predictTimeline(1.8, 0.6, {
+    durationSec: 10,
+    tile: { timing: timing(30, 0, 60) },
+  });
+  assert.equal(pOut.tileFrame, null);
+  // Mixed fps with offset: 24 fps clock -> 120 fps tile with +10 frame offset.
+  const sec = timeline.clockFrameToSec(48, 24);
+  assert.equal(sec, 2);
+  const mapped = timeline.secToTileFrame(sec, timing(120, 0, 12000), { unit: 'frames', v: 10 });
+  assert.deepEqual(mapped, { frame: 250, outOfRange: false });
+  assert.ok(Math.abs(timeline.tileFrameToSec(mapped.frame, 120, { unit: 'frames', v: 10 }) - 2) < 1e-9);
+}
+
 console.log('Timeline numbering, presentation, landing, cadence and Compare mapping agree');

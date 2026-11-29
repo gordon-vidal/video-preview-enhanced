@@ -1,5 +1,5 @@
 import type { Clock } from './clock';
-import { presentation } from './timeline';
+import { presentation, timelineSec, type TimelineLoop, type TimelineSec } from './timeline';
 
 // A lagging follower that shows no progress for this long stops holding the group (a seek that never lands).
 export const LOCK_STALL_MS = 3000;
@@ -204,9 +204,9 @@ export class JoinTiming {
     return Math.min(JOIN_LEAD_MAX_MS, (2 * this.latencyMs + 100) * this.factor);
   }
 
-  /** Shared frames ahead of the clock's frame for a group playing at `fps` and `rate`. */
-  leadFrames(fps: number, rate: number): number {
-    return Math.max(1, Math.ceil((this.leadMs() / 1000) * fps * rate));
+  /** Shared timeline seconds ahead of the clock for a group playing at `rate`. */
+  leadSec(rate: number): TimelineSec {
+    return timelineSec((this.leadMs() / 1000) * Math.max(0.01, rate));
   }
 
   landed(ms: number): void {
@@ -226,22 +226,42 @@ export class JoinTiming {
 export type JoinStep = 'wait' | 'join' | 'retry';
 
 /**
- * A prerolled picture at tile frame `frame` and the clock's tile frame `due`: hold, follow, or aim again. A picture
- * that lands behind the clock is a miss; once held, the clock may pass it by a tick's worth of frames.
+ * A prerolled picture at shared time `targetSec` vs the clock's shared time `dueSec`: hold, follow, or aim again.
+ * All arguments are in shared TimelineSec (ADR 0007 Rule 1).
  */
-export function joinStep(frame: number, due: number, leadFrames: number, landing: boolean): JoinStep {
-  if (due < frame - 2 * leadFrames - 1) return 'retry'; // the clock went back (a seek)
-  if (due < frame) return 'wait';
-  if (landing) return due === frame ? 'join' : 'retry';
-  return due - frame <= Math.max(2, leadFrames >> 2) ? 'join' : 'retry';
+export function joinStep(
+  targetSec: TimelineSec,
+  dueSec: TimelineSec,
+  leadSec: TimelineSec,
+  landing: boolean,
+  opts: { readonly tickSec?: number; readonly loop?: TimelineLoop | null } = {},
+): JoinStep {
+  const tickSec = Math.max(0.016, opts.tickSec ?? 1 / 30);
+  const joinTol = landing ? tickSec : Math.max(2 * tickSec, leadSec * 0.25);
+  const loop = opts.loop ?? null;
+  if (loop && loop.end > loop.start) {
+    const span = loop.end - loop.start;
+    if (targetSec < loop.start - tickSec || targetSec > loop.end + tickSec) return 'retry';
+    const rawBehind = dueSec - targetSec;
+    const behind = rawBehind >= 0 ? rawBehind : rawBehind + span;
+    if (behind <= joinTol) return 'join';
+    const ahead = targetSec >= dueSec ? targetSec - dueSec : targetSec + span - dueSec;
+    const waitCap = Math.max(2 * leadSec + tickSec, span <= 2 * leadSec + tickSec ? span : 0);
+    return ahead <= waitCap ? 'wait' : 'retry';
+  }
+  const delta = targetSec - dueSec;
+  if (delta > 2 * leadSec + tickSec) return 'retry'; // the clock went back (a seek)
+  if (delta > 0) return 'wait';
+  const late = -delta;
+  return late <= joinTol ? 'join' : 'retry';
 }
 
 /** Seek-only drift correction: a joined follower later than LATE_S behind the clock prerolls again. */
 export class DriftPolicy {
   constructor(private readonly lateS = LATE_S) {}
 
-  late(o: { shown: number | null; due: number | null; fps: number }): boolean {
-    if (o.shown === null || o.due === null || !(o.fps > 0)) return false;
-    return (o.due - o.shown) / o.fps > this.lateS;
+  late(o: { shownSec: TimelineSec | null; dueSec: TimelineSec | null }): boolean {
+    if (o.shownSec === null || o.dueSec === null) return false;
+    return o.dueSec - o.shownSec > this.lateS;
   }
 }

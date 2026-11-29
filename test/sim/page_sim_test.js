@@ -337,6 +337,80 @@ test('Compare: a follower far behind after a stall prerolls ahead and joins, nev
   });
 });
 
+test('Compare join: 24 fps clock + 120 fps follower joins cleanly without reseeking forever', () => {
+  const a = clip('A', 24, 2400);
+  const b = clip('B', 120, 12000);
+  withPage('cmp-join-mixed-fps', { clips: [a], model: (c) => c.id === 'B' ? { openMs: 250, seekBaseMs: 50 } : {} }, (page) => {
+    page.open().settle();
+    page.act('playPause');
+    page.advance(2000);
+    page.send({ type: 'openVideo', clipId: 'B', label: 'b.mp4', clip: b, compare: true });
+    page.runUntil(() => page.player('B')?.edge.some((e) => e.ev === 'open'), 2000, 'B opens');
+    const clockBefore = page.tab().frame;
+    page.advance(2000);
+    const decB = page.player('B');
+    const seeks = seeksOf(decB).length;
+    const wanted = oracle(page, [a, b], 'B');
+    const shown = decB.portFacts().shown;
+    assert.ok(page.tab().playing, 'group stays playing');
+    assert.ok(decB.isPlaying(), `B joined and is playing (shown ${shown}, wanted ${wanted}, seeks ${seeks})`);
+    assert.ok(Math.abs(shown - wanted) <= 2, `B on shared timeline (${shown} vs ${wanted})`);
+    assert.ok(seeks <= 4, `B should join in a couple of seeks, not ${seeks}`);
+    assert.ok(page.tab().frame - clockBefore >= 44, `clock kept moving (${page.tab().frame - clockBefore} frames in 2 s)`);
+  });
+});
+
+test('Compare join: short A-B loop wraps preroll target instead of holding forever', () => {
+  const a = clip('A', 30, 300);
+  const b = clip('B', 30, 300);
+  withPage('cmp-join-short-ab', { clips: [a], model: (c) => c.id === 'B' ? { openMs: 120, seekBaseMs: 40 } : {} }, (page) => {
+    page.open().settle();
+    page.act('setMarkAt', 'a', 0);
+    page.act('setMarkAt', 'b', 9);
+    page.act('seek', 4);
+    page.settle();
+    page.act('playPause');
+    page.advance(100);
+    page.send({ type: 'openVideo', clipId: 'B', label: 'b.mp4', clip: b, compare: true });
+    page.runUntil(() => page.player('B')?.edge.some((e) => e.ev === 'open'), 2000, 'B opens');
+    page.advance(1500);
+    const decB = page.player('B');
+    const wanted = oracle(page, [a, b], 'B');
+    assert.ok(page.tab().playing, 'group stays playing');
+    assert.ok(decB.isPlaying(), `B joined inside short A-B loop (shown ${decB.portFacts().shown}, wanted ${wanted})`);
+    assert.ok(decB.portFacts().shown <= 9, `B target wrapped into [0, 9], got ${decB.portFacts().shown}`);
+  });
+});
+
+test('Compare join: shorter follower near its end waits outside its clip without holding the group', () => {
+  const a = clip('A', 30, 300);
+  const b = clip('B', 30, 60);
+  withPage('cmp-join-short-follower', { clips: [a], model: (c) => c.id === 'B' ? { openMs: 50, seekBaseMs: 120 } : {} }, (page) => {
+    page.open().settle();
+    page.act('seek', 48);
+    page.settle();
+    page.act('playPause');
+    page.send({ type: 'openVideo', clipId: 'B', label: 'b.mp4', clip: b, compare: true });
+    page.runUntil(() => page.player('B')?.edge.some((e) => e.ev === 'open'), 2000, 'B opens');
+    const clockBefore = page.tab().frame;
+    let held = false;
+    page.onFrame(() => { if (page.app.playback.state().lagging === 'B') held = true; });
+    page.advance(1000);
+    const decB = page.player('B');
+    assert.ok(page.tab().playing, 'group stays playing');
+    assert.strictEqual(held, false, 'short follower never holds the group before joining');
+    assert.strictEqual(decB.isPlaying(), false, 'short follower stays paused past its clip');
+    assert.strictEqual(decB.edge.some((e) => e.op === 'play'), false, 'short follower never started playing before joining');
+    assert.ok(page.tab().frame - clockBefore >= 26, `clock never held by short follower (${page.tab().frame - clockBefore} frames in 1 s)`);
+    // Seek back into B's clip while playing: B prerolls and joins cleanly.
+    page.act('seek', 5);
+    page.advance(1200);
+    const wanted = oracle(page, [a, b], 'B');
+    assert.ok(decB.isPlaying(), `B joined once clock returned to its clip (shown ${decB.portFacts().shown}, wanted ${wanted})`);
+    assert.ok(Math.abs(decB.portFacts().shown - wanted) <= 1, `B matches clock (${decB.portFacts().shown} vs ${wanted})`);
+  });
+});
+
 test('114efe4 Compare: when a shorter clock ends, the longer follower pauses too and stays paused on a seek', () => {
   withPage('cmp-short-clock', SHORT_CLOCK, (page) => {
     page.open().settle();

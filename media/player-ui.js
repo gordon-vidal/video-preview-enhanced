@@ -3671,7 +3671,8 @@
           if (pictureSet) session.execute({ type: 'setPictureView', view: viewOf(t) });
         }, { as: kind, kind });
       },
-      getPrefs: () => ({ ...prefs, picMode: tab().picMode, loop: prefs.onEnd === 'loop', abSet: ab.isSet() }),
+      getPrefs: () => ({ ...prefs, picMode: tab().picMode, loop: prefs.onEnd === 'loop', abSet: ab.isSet(),
+        abRange: ab.isSet() ? { a: ab.a, b: ab.b } : null }),
       /** Whether the seek bar or the volume slider is being dragged (the test hooks' drag state). */
       dragState: () => ({ seek: !!(seekDrag && seekDrag.dragging()), volume: !!(volDrag && volDrag.dragging()) }),
       /** The clock video's decoder learnt its real fps / length: the seek bar, readout and stepping follow it. */

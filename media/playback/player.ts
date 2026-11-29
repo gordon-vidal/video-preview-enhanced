@@ -26,6 +26,7 @@ interface Options {
   offsetOf(tab: TabIntent, id: string): Parameters<typeof timeline.offsetSeconds>[0];
   rateNow(): number;
   effectiveLoop(tab: TabIntent): boolean;
+  loopRangeOf?(tab: TabIntent): timeline.TimelineLoop | null;
   soundIdNow(): string | null;
   scheduleTick(): void;
   log(message: string): void;
@@ -95,7 +96,9 @@ export function createPlayer(options: Options) {
   }
   function waitingTiles(t: TabIntent) {
     return visiblePlayers(t).filter(([id, p]) => {
-      if (waitingTile(id)) return true;
+      const tile = tiles.get(id);
+      if (tile?.loading) return true;
+      if (tile?.lifecycle.kind === 'waiting-range') return false;
       if (targetOf(t, id) === null) return false;
       const f = factsOf(p);
       if (f.phase !== null) {
@@ -421,15 +424,43 @@ export function createPlayer(options: Options) {
 
   // ---- joining a playing group (ADR 0007): preroll ahead of the clock, hold, then follow ----
 
-  function canJoin(t: TabIntent, tile: TilePlayback) {
+  const clockFpsOf = (t: TabIntent) => (Number(t.fps) > 0 ? Number(t.fps) : 30);
+  const clockSecOf = (t: TabIntent) => timeline.clockFrameToSec(timeline.clockFrame(t.frame), clockFpsOf(t));
+  const durationSecOf = (t: TabIntent) => timeline.timelineSec(t.maxFrame > 0 ? t.maxFrame / clockFpsOf(t) : 0);
+  const loopOf = (t: TabIntent): timeline.TimelineLoop | null => {
+    if (options.loopRangeOf) return options.loopRangeOf(t);
+    return effectiveLoop(t) && t.maxFrame > 0 ? { start: timeline.timelineSec(0), end: durationSecOf(t) } : null;
+  };
+  function tileFpsOf(t: TabIntent, p: Decoder): number {
+    const info = typeof p.portInfo === 'function' ? p.portInfo() : null;
+    if (info && info.fps > 0) return info.fps;
+    const st = typeof p.syncState === 'function' ? p.syncState() : null;
+    if (st && st.fps > 0) return st.fps;
+    return clockFpsOf(t);
+  }
+  function predictForTile(t: TabIntent, id: string, p: Decoder, deltaSec: timeline.TimelineSec) {
+    const info = typeof p.portInfo === 'function' ? p.portInfo() : null;
+    const tileRange = info && info.fps > 0
+      ? { timing: { fps: info.fps, frames: info.frames > 0 ? info.frames : null }, offset: offsetOf(t, id) }
+      : undefined;
+    const pred = timeline.predictTimeline(clockSecOf(t), deltaSec, {
+      durationSec: durationSecOf(t),
+      loop: loopOf(t),
+      tile: tileRange,
+    });
+    if (tileRange) return pred;
+    const f = decoderTarget(t, id, timeline.secToClockFrame(pred.sec, clockFpsOf(t)));
+    return { ...pred, tileFrame: f === null ? null : timeline.tileFrame(f) };
+  }
+
+  function canJoinGroup(t: TabIntent, tile: TilePlayback) {
     const p = tile.port;
     if (!p || typeof p.setWant !== 'function' || typeof p.portHave !== 'function'
       || typeof p.syncState !== 'function' || typeof p.setFollowerMode !== 'function') return false;
     if (!t.playing || !t.tiles.includes(tile.id)) return false;
     const leader = syncApi.leaderOf(t.tiles, t.clockId, tile.id);
     const lt = leader === null ? undefined : tiles.get(leader);
-    if (!lt?.port || lt.waiting || lt.failed || lt.end) return false;
-    return decoderTarget(t, tile.id, t.frame) !== null;
+    return !!lt?.port && !lt.waiting && !lt.failed && !lt.end;
   }
 
   function wantOf(t: TabIntent, id: string, playing: boolean, frame: number | null): Want {
@@ -444,17 +475,27 @@ export function createPlayer(options: Options) {
     syncCore.follow(p, want.follow);
   }
 
+  function waitOutOfRange(t: TabIntent, tile: TilePlayback) {
+    const p = tile.port!;
+    tile.dropPlanner();
+    tile.sought = null;
+    tile.lifecycle = { kind: 'waiting-range' };
+    try { sendWant(tile, wantOf(t, tile.id, false, null)); } catch (err) { log(`decoder ${tile.id} wait-range: ${String(err)}`); }
+    if (playingOf(p) === true) p.pause?.();
+  }
+
   function preroll(t: TabIntent, tile: TilePlayback, now: number) {
-    const lead = timings.of(tile.id).leadFrames(Number(t.fps) || 30, rateNow());
-    const max = t.maxFrame > 0 ? t.maxFrame : Infinity;
-    const frame = decoderTarget(t, tile.id, Math.min(max, t.frame + lead));
-    if (frame === null) { restoreTile(tile.id); return; }
+    const p = tile.port!;
+    const leadSec = timings.of(tile.id).leadSec(rateNow());
+    const pred = predictForTile(t, tile.id, p, leadSec);
+    if (pred.tileFrame === null) { waitOutOfRange(t, tile); return; }
+    const frame = pred.tileFrame;
     try {
       const want = wantOf(t, tile.id, false, frame);
       sendWant(tile, want);
       tile.dropPlanner();
       tile.sought = frame;
-      tile.lifecycle = { kind: 'prerolling', frame, gen: want.gen, sentAt: now };
+      tile.lifecycle = { kind: 'prerolling', frame, targetSec: pred.sec, gen: want.gen, sentAt: now };
     } catch (err) {
       log(`decoder ${tile.id} preroll: ${String(err)}`);
       restoreTile(tile.id);
@@ -481,31 +522,44 @@ export function createPlayer(options: Options) {
     if (lc.kind === 'opening') {
       applySettings(p, t);
       // After its first picture: the decoder's own opening seek is never superseded mid-flight.
-      if (canJoin(t, tile)) { if (presented(p) && !factsOf(p).pendingSeek) preroll(t, tile, now); }
+      if (canJoinGroup(t, tile)) { if (presented(p) && !factsOf(p).pendingSeek) preroll(t, tile, now); }
       else if (presented(p) || readyWithoutPictureCounter(p)) restoreTile(tile.id);
       return;
     }
+    if (lc.kind === 'waiting-range') {
+      if (!canJoinGroup(t, tile)) { restoreTile(tile.id); return; }
+      const leadSec = timings.of(tile.id).leadSec(rateNow());
+      if (predictForTile(t, tile.id, p, leadSec).tileFrame !== null) preroll(t, tile, now);
+      return;
+    }
     if (lc.kind !== 'prerolling' && lc.kind !== 'holding') return;
-    if (!canJoin(t, tile)) { restoreTile(tile.id); return; }
-    const due = decoderTarget(t, tile.id, t.frame)!;
+    if (!canJoinGroup(t, tile)) { restoreTile(tile.id); return; }
+    const dueSec = clockSecOf(t);
     const timing = timings.of(tile.id);
-    const lead = timing.leadFrames(Number(t.fps) || 30, rateNow());
-    let frame: number;
+    const rate = rateNow();
+    const leadSec = timing.leadSec(rate);
+    const loop = loopOf(t);
+    const tileFps = tileFpsOf(t, p);
+    const tickSec = Math.max(1 / clockFpsOf(t), 1 / tileFps) * rate;
+    let targetSec: timeline.TimelineSec;
+    let frame: timeline.TileFrame;
     let step: syncApi.JoinStep;
     if (lc.kind === 'prerolling') {
       if (p.portHave!().applied.pos !== lc.gen) return;
       timing.landed(now - lc.sentAt);
-      frame = factsOf(p).shown ?? lc.frame;
-      step = syncApi.joinStep(frame, due, lead, true);
-      if (step !== 'retry') tile.lifecycle = { kind: 'holding', frame };
+      frame = timeline.tileFrame(factsOf(p).shown ?? lc.frame);
+      targetSec = timeline.tileFrameToSec(frame, tileFps, offsetOf(t, tile.id));
+      step = syncApi.joinStep(targetSec, dueSec, leadSec, true, { tickSec, loop });
+      if (step !== 'retry') tile.lifecycle = { kind: 'holding', frame, targetSec };
     } else {
       frame = lc.frame;
-      step = syncApi.joinStep(frame, due, lead, false);
+      targetSec = lc.targetSec;
+      step = syncApi.joinStep(targetSec, dueSec, leadSec, false, { tickSec, loop });
     }
     if (step === 'join') joinGroup(t, tile);
     else if (step === 'retry') {
-      if (due > frame) timing.missed();
-      log(`decoder ${tile.id}: prerolled ${frame} but the clock is at ${due}, prerolling again`);
+      if (dueSec > targetSec) timing.missed();
+      log(`decoder ${tile.id}: prerolled ${frame} (${targetSec.toFixed(3)}s) but clock is at ${dueSec.toFixed(3)}s, prerolling again`);
       preroll(t, tile, now);
     }
   }
@@ -513,15 +567,17 @@ export function createPlayer(options: Options) {
   /** A joined follower later than the drift policy allows prerolls again instead of decoding up to the clock. */
   function correctDrift(t: TabIntent, now: number) {
     if (!t.playing || t.tiles.length < 2) return;
+    const dueSec = clockSecOf(t);
     for (const id of t.tiles) {
       const tile = tiles.get(id);
       const p = tile?.port;
-      if (!tile || !p || tile.lifecycle.kind !== 'running' || !canJoin(t, tile)) continue;
+      if (!tile || !p || tile.lifecycle.kind !== 'running' || !canJoinGroup(t, tile)) continue;
       const f = factsOf(p);
       if (f.playing !== true || f.pendingSeek || f.stale || f.phase !== 'playing') continue;
-      const due = decoderTarget(t, id, t.frame);
-      if (!drift.late({ shown: f.shown, due, fps: p.syncState!().fps })) continue;
-      log(`decoder ${id}: ${f.shown} is late for ${due}, prerolling again`);
+      if (decoderTarget(t, id, t.frame) === null) continue;
+      const shownSec = f.shown === null ? null : timeline.tileFrameToSec(timeline.tileFrame(f.shown), tileFpsOf(t, p), offsetOf(t, id));
+      if (!drift.late({ shownSec, dueSec })) continue;
+      log(`decoder ${id}: ${f.shown} (${shownSec?.toFixed(3)}s) is late for ${dueSec.toFixed(3)}s, prerolling again`);
       preroll(t, tile, now);
     }
   }
@@ -642,7 +698,7 @@ export function createPlayer(options: Options) {
       const tile = tiles.get(id);
       if (portOf(id) !== p || !tab || !tile) return;
       const shown = presented(p);
-      if (shown && tile.opening && !canJoin(tab, tile)) restoreTile(id);
+      if (shown && tile.opening && !canJoinGroup(tab, tile)) restoreTile(id);
       options.afterTileTick?.(id, p, shown);
     };
     try {

@@ -2,16 +2,19 @@ import type { Clock } from './clock';
 import type { Decoder, Gen } from './decoder-port';
 import { createSeekPlanner, type Landed, type SeekPlanner } from './seek-planner';
 import { JoinTiming } from './sync';
+import type { TileFrame, TimelineSec } from './timeline';
 import type { EndReason } from './transport';
 
 /**
  * Where one tile's decoder is in its life (ADR 0007). Opening covers a new decoder and a restarted one; the core
- * positions it once it is open. Prerolling and Holding are a join of a playing group: paused, ahead of the clock.
+ * positions it once it is open. Prerolling, Holding, and WaitingRange are a join of a playing group: paused, never
+ * holding the clock.
  */
 export type TileLifecycle =
   | { readonly kind: 'opening'; readonly restart: boolean }
-  | { readonly kind: 'prerolling'; readonly frame: number; readonly gen: Gen; readonly sentAt: number }
-  | { readonly kind: 'holding'; readonly frame: number }
+  | { readonly kind: 'prerolling'; readonly frame: TileFrame; readonly targetSec: TimelineSec; readonly gen: Gen; readonly sentAt: number }
+  | { readonly kind: 'holding'; readonly frame: TileFrame; readonly targetSec: TimelineSec }
+  | { readonly kind: 'waiting-range' }
   | { readonly kind: 'running' }
   | { readonly kind: 'ended'; readonly frame: number; readonly reason: EndReason }
   | { readonly kind: 'failed' };
@@ -50,12 +53,18 @@ export class TilePlayback {
   /** Opening or joining: the group's commands wait until the core has positioned it. */
   get waiting(): boolean {
     const k = this.lifecycle.kind;
-    return k === 'opening' || k === 'prerolling' || k === 'holding';
+    return k === 'opening' || k === 'prerolling' || k === 'holding' || k === 'waiting-range';
   }
 
   get joining(): boolean {
     const k = this.lifecycle.kind;
-    return k === 'prerolling' || k === 'holding';
+    return k === 'prerolling' || k === 'holding' || k === 'waiting-range';
+  }
+
+  /** Shows a loading ring while waiting for a decoder picture. */
+  get loading(): boolean {
+    const k = this.lifecycle.kind;
+    return k === 'opening' || k === 'prerolling' || k === 'holding';
   }
 
   get end(): { readonly frame: number; readonly reason: EndReason } | null {

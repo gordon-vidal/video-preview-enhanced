@@ -1,3 +1,18 @@
+declare const timelineSecBrand: unique symbol;
+declare const clockFrameBrand: unique symbol;
+declare const tileFrameBrand: unique symbol;
+
+/** Seconds on the shared playback timeline (ADR 0007 Rule 1). */
+export type TimelineSec = number & { readonly [timelineSecBrand]: true };
+/** Frame index on the clock tile's frame grid. */
+export type ClockFrame = number & { readonly [clockFrameBrand]: true };
+/** Frame index on a specific tile's frame grid. */
+export type TileFrame = number & { readonly [tileFrameBrand]: true };
+
+export const timelineSec = (sec: number): TimelineSec => sec as TimelineSec;
+export const clockFrame = (frame: number): ClockFrame => frame as ClockFrame;
+export const tileFrame = (frame: number): TileFrame => frame as TileFrame;
+
 export interface Timing {
   startT?: number;
   duration?: number | null;
@@ -164,4 +179,96 @@ export function landing<T extends Picture>(target: number, pictures: readonly T[
     previous = picture;
   }
   return null;
+}
+
+// ---- shared-timeline scheduling & prediction (ADR 0007 Rules 1 & 2) ----
+
+export function clockFrameToSec(frame: ClockFrame, clockFps: number): TimelineSec {
+  return timelineSec(clockFps > 0 ? frame / clockFps : 0);
+}
+
+export function secToClockFrame(sec: TimelineSec, clockFps: number): ClockFrame {
+  return clockFrame(clockFps > 0 ? Math.max(0, Math.round(sec * clockFps)) : 0);
+}
+
+export function tileFrameToSec(frame: TileFrame, tileFps: number, offset: Offset = null): TimelineSec {
+  return timelineSec(tileFps > 0 ? frame / tileFps - offsetSeconds(offset, tileFps) : 0);
+}
+
+export function secToTileFrame(
+  sec: TimelineSec,
+  tile: Timing,
+  offset: Offset = null,
+  pres: Presentation = presentation,
+): { readonly frame: TileFrame; readonly outOfRange: boolean } {
+  const position = sec * tile.fps + offsetFrames(offset, tile.fps);
+  const frame = presentedFrame(position, pres);
+  return { frame: tileFrame(frame), outOfRange: frame < 0 || (tile.frames != null && frame >= tile.frames) };
+}
+
+export interface TimelineLoop {
+  /** Active loop interval in shared timeline seconds: [start, end). */
+  readonly start: TimelineSec;
+  readonly end: TimelineSec;
+}
+
+export interface TimelineClipRange {
+  readonly timing: Timing;
+  readonly offset?: Offset;
+  readonly pres?: Presentation;
+}
+
+export interface TimelinePrediction {
+  readonly sec: TimelineSec;
+  readonly wraps: number;
+  readonly clamped: boolean;
+  readonly tileFrame: TileFrame | null;
+}
+
+/** Predicts where the shared timeline will be after `deltaSec`, accounting for A–B/Loop, offsets, and clip ranges. */
+export function predictTimeline(
+  nowSec: TimelineSec,
+  deltaSec: TimelineSec,
+  opts: {
+    readonly durationSec: TimelineSec;
+    readonly loop?: TimelineLoop | null;
+    readonly tile?: TimelineClipRange;
+  },
+): TimelinePrediction {
+  let sec: TimelineSec;
+  let wraps = 0;
+  let clamped = false;
+  const loop = opts.loop ?? null;
+  if (deltaSec <= 0) {
+    sec = nowSec;
+  } else if (loop && loop.end > loop.start) {
+    const span = loop.end - loop.start;
+    if (nowSec < loop.end) {
+      const raw = nowSec + deltaSec;
+      if (raw < loop.end) {
+        sec = timelineSec(raw);
+      } else {
+        const over = raw - loop.start;
+        wraps = Math.floor(over / span);
+        sec = timelineSec(loop.start + (over - wraps * span));
+      }
+    } else {
+      wraps = 1 + Math.floor(deltaSec / span);
+      sec = timelineSec(loop.start + (deltaSec % span));
+    }
+  } else {
+    const raw = nowSec + deltaSec;
+    if (opts.durationSec > 0 && raw >= opts.durationSec) {
+      sec = opts.durationSec;
+      clamped = true;
+    } else {
+      sec = timelineSec(raw);
+    }
+  }
+  let mapped: TileFrame | null = null;
+  if (opts.tile) {
+    const r = secToTileFrame(sec, opts.tile.timing, opts.tile.offset ?? null, opts.tile.pres ?? presentation);
+    mapped = r.outOfRange ? null : r.frame;
+  }
+  return { sec, wraps, clamped, tileFrame: mapped };
 }

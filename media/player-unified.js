@@ -481,6 +481,18 @@
     const loopPref = (/** @type {any} */ pr) => !!pr && (pr.onEnd !== undefined ? pr.onEnd === 'loop' : !!pr.loop);
     const effectiveLoop = (/** @type {any} */ t) =>
       transport.decoderLoop(t?.tiles?.length ?? 1, loopPref(prefsNow()) && !prefsNow()?.abSet);
+    const loopRangeOf = (/** @type {any} */ t) => {
+      const pr = prefsNow();
+      const fps = Number(t?.fps) > 0 ? Number(t.fps) : 30;
+      const dur = t && t.maxFrame > 0 ? t.maxFrame / fps : 0;
+      if (pr?.abRange) {
+        const start = pr.abRange.a ?? 0;
+        const end = pr.abRange.b ?? dur;
+        if (end > start) return { start: timeline.timelineSec(start), end: timeline.timelineSec(end) };
+      }
+      if (loopPref(pr) && dur > 0) return { start: timeline.timelineSec(0), end: timeline.timelineSec(dur) };
+      return null;
+    };
     /** The decoder for `id`, made on first need (after 'open': the host serves blocks from then on). @param {string} id */
     function ensurePlayer(id, replacing = false) {
       if (players.has(id) || !opened || disposed || typeof createPlayer !== 'function') return players.get(id) || null;
@@ -765,7 +777,7 @@
     let painted = false;
     /** @type {import('./playback/player').Player} */
     const playback = /** @type {typeof import('./playback/player').createPlayer} */ (createPlayback)({
-      clock, targetOf, sharedFrameOf, rateNow, effectiveLoop, scheduleTick, log,
+      clock, targetOf, sharedFrameOf, rateNow, effectiveLoop, loopRangeOf, scheduleTick, log,
       offsetOf: (t, id) => S.getOffset ? S.getOffset(t, id) : null,
       soundIdNow: () => soundIdNow(),
       onRestored: (id, t) => {

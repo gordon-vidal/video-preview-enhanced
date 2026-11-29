@@ -177,12 +177,12 @@ assert.equal(Y.clockPosition({ startT: 1, shownT: 3, seekTarget: null }, () => 9
 assert.equal(Y.clockPosition({ startT: 1, shownT: 3, seekTarget: 4 }, () => 4), 3);
 assert.equal(Y.clockPosition({ startT: null, shownT: null, seekTarget: null }, () => 5), 5);
 
-// ---- joining a playing group: lead from measured seek latency, hold, join, retry further ahead ----
+// ---- joining a playing group: lead from measured seek latency, hold, join, retry further ahead (all in TimelineSec) ----
 {
   const j = new Y.JoinTiming(250);
   assert.equal(j.leadMs(), 600, 'a conservative lead before any seek is measured');
-  assert.equal(j.leadFrames(30, 1), 18);
-  assert.equal(j.leadFrames(30, 2), 36, 'faster playback covers more frames in the same time');
+  close(j.leadSec(1), 0.6, 'lead in shared seconds at 1x');
+  close(j.leadSec(2), 1.2, 'faster playback covers more timeline seconds in the same time');
   for (let i = 0; i < 20; i++) j.landed(50);
   assert.ok(j.leadMs() < 210, `the lead follows a fast decoder: ${j.leadMs()}`);
   const fast = j.leadMs();
@@ -191,22 +191,27 @@ assert.equal(Y.clockPosition({ startT: null, shownT: null, seekTarget: null }, (
   j.joined();
   assert.equal(j.leadMs(), fast, 'a join resets it');
 
-  assert.equal(Y.joinStep(100, 90, 18, true), 'wait', 'landed ahead: hold');
-  assert.equal(Y.joinStep(100, 100, 18, true), 'join', 'the clock is on the picture');
-  assert.equal(Y.joinStep(100, 101, 18, true), 'retry', 'landed behind the clock: a miss');
-  assert.equal(Y.joinStep(100, 102, 18, false), 'join', 'held, the clock may pass it by a tick');
-  assert.equal(Y.joinStep(100, 120, 18, false), 'retry', 'held, the clock jumped past it');
-  assert.equal(Y.joinStep(100, 40, 18, false), 'retry', 'the clock went back');
+  assert.equal(Y.joinStep(3.5, 3.0, 0.6, true), 'wait', 'landed ahead: hold');
+  assert.equal(Y.joinStep(3.5, 3.5, 0.6, true), 'join', 'the clock is on the picture');
+  assert.equal(Y.joinStep(3.5, 3.6, 0.6, true), 'retry', 'landed behind the clock: a miss');
+  assert.equal(Y.joinStep(3.5, 3.58, 0.6, false), 'join', 'held, the clock may pass it by a tick');
+  assert.equal(Y.joinStep(3.5, 4.1, 0.6, false), 'retry', 'held, the clock jumped past it');
+  assert.equal(Y.joinStep(3.5, 1.0, 0.6, false), 'retry', 'the clock went back');
+  // Short A-B loop [0, 0.3s): wrapped target waits for next pass and joins.
+  const shortLoop = { start: 0, end: 0.3 };
+  assert.equal(Y.joinStep(0.13, 0.2, 0.6, true, { loop: shortLoop }), 'wait', 'short loop: wait for wrap');
+  assert.equal(Y.joinStep(0.13, 0.14, 0.6, true, { loop: shortLoop }), 'join', 'short loop: joins on pass');
+  assert.equal(Y.joinStep(0.8, 0.14, 0.6, false, { loop: shortLoop }), 'retry', 'target outside changed loop');
 }
 
-// ---- drift: seek only, beyond half a second late ----
+// ---- drift: seek only, beyond half a second late (in TimelineSec) ----
 {
   const d = new Y.DriftPolicy();
-  assert.equal(d.late({ shown: 100, due: 115, fps: 30 }), false, 'half a second is not late');
-  assert.equal(d.late({ shown: 100, due: 116, fps: 30 }), true);
-  assert.equal(d.late({ shown: 100, due: 50, fps: 30 }), false, 'ahead is not late');
-  assert.equal(d.late({ shown: null, due: 50, fps: 30 }), false);
-  assert.equal(d.late({ shown: 1, due: null, fps: 30 }), false, 'outside its clip');
+  assert.equal(d.late({ shownSec: 3.0, dueSec: 3.5 }), false, 'half a second is not late');
+  assert.equal(d.late({ shownSec: 3.0, dueSec: 3.51 }), true);
+  assert.equal(d.late({ shownSec: 3.0, dueSec: 2.0 }), false, 'ahead is not late');
+  assert.equal(d.late({ shownSec: null, dueSec: 2.0 }), false);
+  assert.equal(d.late({ shownSec: 1.0, dueSec: null }), false, 'outside its clip');
 }
 
 console.log('sync: follower time, lockstep, roles, sound, pacer, join, drift');

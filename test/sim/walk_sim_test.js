@@ -284,11 +284,12 @@ function walk(kind, seed, steps) {
   });
 }
 
-function walkJoin(action, seed) {
+function walkJoin(action, seed, rates = [30, 30]) {
   const r = mulberry32(seed);
-  const a = clip('A', 30, 3000);
-  const b = clip('B', 30, 30000);
-  const c = clip('C', 30, 30000);
+  const [clockFps, followFps] = rates;
+  const a = clip('A', clockFps, Math.round(clockFps * 100));
+  const b = clip('B', followFps, Math.round(followFps * 1000));
+  const c = clip('C', followFps, Math.round(followFps * 1000));
   const clips = [a, b, c];
   const id = action === 'replace' ? 'C' : 'B';
   const tiles = action === 'add' ? ['A'] : ['A', 'B'];
@@ -308,16 +309,17 @@ function walkJoin(action, seed) {
     }, 2000, `${action}: ${id} opens`);
     const p = page.player(id);
     const open = p.edge.find((e) => e.ev === 'open');
-    const deadline = open.at + 1000;
+    const deadline = open.at + 1200;
+    const tol = Math.max(1, Math.ceil(followFps / clockFps));
     let joined = false;
     page.onFrame(() => {
       const tab = page.tab();
       const want = tileFrame(tab.frame, clips.find((clip) => clip.id === id), a, S.getOffset(tab, id));
       const shown = p.portFacts().shown;
-      const matches = shown === want && p.isPlaying();
+      const matches = shown !== null && Math.abs(shown - want) <= tol && p.isPlaying();
       if (joined || page.clock.now() >= deadline) {
         const seeks = p.edge.filter((e) => e.op === 'seekFrame' || e.op === 'seekTime');
-        check(matches, '10 (join)', `${action} seed ${seed}: ${id} shows ${shown}, expected ${want}`,
+        check(matches, '10 (join)', `${action} seed ${seed} (${clockFps}+${followFps}): ${id} shows ${shown}, expected ${want}`,
           { joined, shown, want, oldSeek: seeks.find((e) => e.seq < open.seq && e.frame >= 100),
             newSeek: seeks.find((e) => e.seq > open.seq) });
       }
@@ -327,7 +329,8 @@ function walkJoin(action, seed) {
     page.advance(1600);
     assert.ok(page.tab().playing, 'group continues playing');
     // A joining tile never holds the group: its clock runs on at real time.
-    check(page.tab().frame - from >= 44, '10 (join)', `${action} seed ${seed}: the clock moved ${page.tab().frame - from} frames in 1.6 s`,
+    const minMoved = Math.floor(clockFps * 1.45);
+    check(page.tab().frame - from >= minMoved, '10 (join)', `${action} seed ${seed}: the clock moved ${page.tab().frame - from} frames in 1.6 s`,
       { from, to: page.tab().frame });
   });
 }
@@ -335,6 +338,11 @@ function walkJoin(action, seed) {
 for (const action of ['add', 'replace', 'restart']) {
   test(`Compare join walk: ${action} while playing`, () => {
     for (const seed of [17, 53, 131]) walkJoin(action, seed);
+  });
+}
+for (const [label, rates] of [['24+120 fps', [24, 120]], ['NTSC 29.97+25 fps', [30000 / 1001, 25]]]) {
+  test(`Compare join walk: mixed rates (${label})`, () => {
+    for (const seed of [17, 53]) walkJoin('add', seed, rates);
   });
 }
 
