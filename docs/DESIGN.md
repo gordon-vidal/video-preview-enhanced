@@ -30,6 +30,7 @@ What exists today; build new UI from these first.
 |---|---|---|
 | Card tokens | `:root` in `media/player.css` | The background, blur, corners and shadow of anything floating |
 | Notice (`#notice`) | `createNoticeController`, `media/player-ui-tools.js` | A decision or a lasting state: text, buttons below, × |
+| Stage pill (`#unmutePill`) | `src/bar.js`, `media/player.css` | A lasting state with one action, bottom centre |
 | Toast (`#toast`) | `toast()` in `media/player-ui.js` | A short confirmation of what the user just did |
 | ⚙ panel (`.panel`) | `media/controls.js` | Settings pages, rows, chips, switches, steppers |
 | Menus (`#ctxmenu`, `#menu`, rail `.vpe-pop[role=menu]`) | `media/ctxmenu.js`, `media/player-ui-tiles.js`, `src/folder-rail-html.js` | Right-click, tile and rail menus |
@@ -154,7 +155,7 @@ In short: a **toast** confirms what the user just did (no buttons, disappears); 
 reports a lasting state (text on its own line, buttons below: main action filled, then Settings, then the "don't show
 again" answer, × in the corner); a **callout** explains a mode once, next to the control that shows the mode (any
 answer, × or a press outside closes it); the **error screen** is a centered card when a video cannot play; things
-outside the player are **VS Code notifications**. Wording and required
+outside the player are **VS Code notifications**. A **stage pill** shows a lasting state with one action at the bottom centre of the picture. Use the card tokens, pill corners and the low shadow. Wording and required
 buttons: `.claude/skills/ui-notices/SKILL.md`.
 
 ## Not codified yet
