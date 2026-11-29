@@ -232,6 +232,7 @@ const unit = [
   { file: 'test/unit/scrub_drag_test.js', sources: ['media/range-drag.js', 'media/player-unified.js', 'media/player-ui.js', 'media/player-state.js'] },
   { file: 'test/unit/timefmt_test.js', sources: ['media/timefmt.js', 'media/player-unified.js', 'media/player-ui.js', 'media/player-state.js'] },
   { file: 'test/unit/player_test.js', sources: PAGE_SIM_SRC },
+  { file: 'test/unit/audio_output_test.js', sources: [...PLAYBACK_SRC, 'test/lib/virtual-clock.js'] },
   { file: 'test/unit/timeline_test.js', sources: PLAYBACK_SRC },
   { file: 'test/unit/transport_test.js', sources: PLAYBACK_SRC },
   { file: 'test/unit/sync_test.js', sources: PLAYBACK_SRC },

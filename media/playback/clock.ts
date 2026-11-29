@@ -8,6 +8,11 @@ export interface Clock {
   cancelFrame(id: TimerId): void;
 }
 
+export interface TimeSource {
+  mediaTime(): number | null;
+  running(): boolean;
+}
+
 interface ClockHost {
   performance?: { now(): number };
   setTimeout?: (fn: () => void, ms: number) => unknown;

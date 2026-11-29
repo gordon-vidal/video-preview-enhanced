@@ -1316,6 +1316,9 @@ and checks that `ThumbService` uses no real timer.
 | Q12 | Run thin layer 3 in parallel? | no; serial (WebGL2 losses with 3 instances, TESTING.md 2026-11-21); 10 min serial meets the target |
 | Q13 | Where does subtitle / probe / tool-host code go when the shell shrinks? | three page files (`player-subs.js`, `player-probe.js`, `player-tool-hosts.js`) in S7, no behaviour change |
 
+**AudioOutput implemented.** The engine forwards anchors and uses the injected WebAudio backend.
+The engine still selects the clock master until optional S10.
+
 **Top risks.**
 
 1. *S1 turns layer 2 red* on the production step / A-B path: expected and useful; budget fix-up time, quarantine with
