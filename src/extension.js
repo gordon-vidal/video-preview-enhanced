@@ -940,12 +940,17 @@ async function chooseTranscode(context) {
   await vscode.workspace.getConfiguration('videoPreviewEnhanced').update('transcode', pick.value, vscode.ConfigurationTarget.Global);
 }
 
+function resetLinkSimulator() {
+  linkSim?.dispose();
+  linkSim = linkSimulatorFromEnv(process.env, log);
+}
+
 function activate(context) {
   T_ACTIVATE = Date.now();
   out = vscode.window.createOutputChannel('Video Preview Enhanced');
   globalState = context.globalState;
-  linkSim = linkSimulatorFromEnv(process.env, log);
-  if (linkSim) context.subscriptions.push({ dispose: () => { if (linkSim) linkSim.dispose(); linkSim = null; } });
+  resetLinkSimulator();
+  context.subscriptions.push({ dispose: () => { linkSim?.dispose(); linkSim = null; } });
   hwKnown = globalState.get(gpuCacheKey()) || null;
   offers = createOffers({
     vscode, globalState, log, decide, probe, remoteff, setup, tools, config, probeRecordFor, probeRunning: () => !!probeRun, machine, runProbeUi,
@@ -1191,7 +1196,9 @@ function activate(context) {
 
   // Test hook: with VPE_LOG set, JSON lines appended to <log>.cmd are sent to open viewers or run as commands.
   createDebugCommands({
-    vscode, fs, log, logFile, viewers: unifiedViewers, frameserver, remotestream, setPickHook, openUrl, openLink: (uri) => openLink(context, uri),
+    vscode, fs, log, logFile, viewers: unifiedViewers, frameserver, remotestream, setPickHook, openUrl,
+    popupShown: () => offers?.popupShown() ?? 0, resetOffers: () => offers?.reset(),
+    resetLinkSimulator, linkStats: () => linkSim?.stats() ?? null, openLink: (uri) => openLink(context, uri),
     resetTools: () => { toolsPromise = null; }, // PATH may have gained or lost ffmpeg
     setCompareFiles: (files) => { testCompareFiles = files; },
     replaceClip: async (viewer, index, uri) => {
@@ -1602,7 +1609,7 @@ async function exportRange(viewer, c, range) {
   if (viewer.disposed || viewer.exporting) return; // another export started while the dialogs were open
   const job = new AbortController();
   viewer.exporting = job;
-  if (logFile) viewer.debugExported = null;
+  if (logFile) viewer.debugExported = { done: 0, total: count };
   // The page decodes and draws only while shown: bring it to the front.
   viewer.panel.reveal(undefined, true);
   let done = 0;
@@ -1652,6 +1659,7 @@ async function exportRange(viewer, c, range) {
               res = await exclusiveWrite.writeNew(vscode.workspace.fs, dest, bytes, { overwrite: true });
             }
             done++;
+            if (logFile) viewer.debugExported = { done, total: count };
             last = shown;
           }
           const next = rangecmd.nextRangeFrame(k, shown, stride);

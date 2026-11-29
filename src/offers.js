@@ -157,7 +157,14 @@ function createOffers(deps) {
     if (answer === remoteff.OFFER_DOWNLOAD) await downloadRemoteFfmpeg();
   }
 
-  return { maybeOnboard, maybeHint, maybeOfferProbe, maybeOfferRemoteFfmpeg, popupPending };
+  function reset() {
+    hintShown = false;
+    onboardShown = false;
+    probeOfferShown = false;
+    remoteOfferAsked.clear();
+  }
+
+  return { reset, popupShown: () => Number(onboardShown), maybeOnboard, maybeHint, maybeOfferProbe, maybeOfferRemoteFfmpeg, popupPending };
 }
 // checkJs: end
 

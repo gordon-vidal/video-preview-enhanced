@@ -1298,6 +1298,7 @@ function createEngine(env) {
 
     /** At drained EOF the complete pass can restart without resetting either decoder. */
     restartLoop(now, end) {
+      this.loopWraps = (this.loopWraps || 0) + 1;
       const start = this.startT || 0;
       const cache = this.loopCache;
       if (!cache?.video.length || cache.video.some((fr) => !fr.yuv)) {

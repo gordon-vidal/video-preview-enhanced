@@ -33,10 +33,20 @@ const TIMEOUT_RE = /TIMEOUT after|did not finish within/;
 
 const argv = process.argv.slice(2);
 const flag = (n) => argv.includes(n);
+const thin = flag('--thin') || flag('--serve');
 const opt = (n, d) => { const i = argv.indexOf(n); return i >= 0 && i + 1 < argv.length ? argv[i + 1] : d; };
 const { sleep, fwd } = H;
 
 /** Every case module's cases by name. */
+const extensionSettings = Object.assign({}, ...[].concat(require('../../package.json').contributes.configuration)
+  .map((entry) => entry.properties));
+const resetKeys = [...Object.keys(extensionSettings), 'files.associations', 'zenMode.centerLayout'];
+const thinDefaults = {
+  'workbench.editorAssociations': {
+    '*.mp4': 'videoPreviewEnhanced.playerOptional', '*.webm': 'videoPreviewEnhanced.playerOptional',
+  },
+};
+
 function loadCases() {
   const dir = path.join(__dirname, 'cases');
   const all = {};
@@ -68,7 +78,9 @@ async function runScenario(sc, ctx, attempt = 1, carry = { t0: Date.now(), retry
   const phase = (p) => { if (!clockClosed) clock.to(p); };
   phase('launchMs');
   const stripped = H.pathWithoutFfmpeg();
-  const vs = new H.HiddenCode({ code, keep: flag('--keep'), tag: 'vpe3', env: { PATH: stripped, ...(sc.env || {}) }, settings: sc.settings });
+  const served = sc.thin && flag('--serve') && attempt === 1;
+  const server = served ? require('./serve') : null;
+  const vs = server ? await server.acquire(code) : new H.HiddenCode({ code, keep: flag('--keep'), tag: 'vpe3', trustedInput: sc.thin && sc.steps.some((step) => step.case === 'audio-clock'), env: { PATH: stripped, ...(sc.env || {}) }, settings: sc.settings });
   // Log waits are timed per case (vs.meter, set below) by wrapping the instance's method; the class stays as it is.
   const rawWaitLog = vs.waitLog.bind(vs);
   vs.waitLog = (re, o) => {
@@ -81,7 +93,8 @@ async function runScenario(sc, ctx, attempt = 1, carry = { t0: Date.now(), retry
   const caseRecs = []; // per-case timing records (T.caseMeter)
   let meter = null;
   // The scenario's time budget (test/vscode/budgets.js): past it the scenario is ended and reported as TIMEOUT.
-  const budget = Math.round((BUDGETS[sc.name] || DEFAULT_BUDGET) * Number(process.env.VPE_BUDGET_SCALE || process.env.VPE_TIME_SCALE || (process.env.CI ? 3 : 1)));
+  const scale = Number(process.env.VPE_BUDGET_SCALE || process.env.VPE_TIME_SCALE || (process.env.CI ? 3 : 1));
+  const budget = Math.round((sc.thin ? 120000 + sc.steps.length * 70000 : BUDGETS[sc.name] || DEFAULT_BUDGET) * scale);
   let expired = false;
   let where = 'starting VS Code';
   let budgetTimer;
@@ -94,17 +107,22 @@ async function runScenario(sc, ctx, attempt = 1, carry = { t0: Date.now(), retry
     console.log(`${r.ok ? (r.skipped ? 'skip' : 'ok  ') : r.timeout ? 'TIMEOUT' : 'FAIL'} ${r.name}${r.skipped ? `: ${r.skipped}` : ''}${r.problems && r.problems.length ? `: ${r.problems.join('; ')}` : ''}`);
   };
   let noGl = false;
+  let interrupted;
+  const continuations = [];
+  let applied = {};
+  let envApplied = {};
   try {
     await Promise.race([budgetP, (async () => {
-    await vs.start();
-    await vs.waitLog(/activated: module load/, { timeout: 45000, what: 'the extension activating' });
+    if (!served) {
+      await vs.start();
+      await vs.waitLog(/activated: module load/, { timeout: 45000, what: 'the extension activating' });
+    }
     phase('resetMs');
-    let applied = {}; let envApplied = {};
     for (const step of sc.steps) {
       if (expired) break;
       where = `${sc.name}/${step.case}`;
       phase('resetMs');
-      const c = cases[step.case];
+      const c = cases[step.caseId || step.case];
       const base = `${sc.name}/${step.case}`;
       const ts = Date.now();
       try {
@@ -115,10 +133,15 @@ async function runScenario(sc, ctx, attempt = 1, carry = { t0: Date.now(), retry
           for (const result of collectResults(base, skipped, () => true, step.expected)) add(result);
           continue;
         }
-        vs.send({ command: 'workbench.action.closeAllEditors' });
-        await sleep(500);
+        if (sc.thin) {
+          await hook(vs, { resetState: true, closeEditors: true, settingsKeys: [...new Set([...resetKeys, ...Object.keys(applied)])] });
+          applied = {};
+        } else {
+          vs.send({ command: 'workbench.action.closeAllEditors' });
+          await sleep(500);
+        }
         // Settings: the case's and the step's; what the last step set and this one doesn't goes back to the default.
-        const want = { ...(c.settings || {}), ...(step.settings || {}), 'videoPreviewEnhanced.ffmpegPath': useFf ? fwd(ff) : null };
+        const want = { ...(sc.thin ? thinDefaults : {}), ...(c.settings || {}), ...(step.settings || {}), 'videoPreviewEnhanced.ffmpegPath': useFf ? fwd(ff) : null };
         const diff = {};
         for (const k of Object.keys(applied)) if (!(k in want)) diff[k] = null;
         for (const [k, v] of Object.entries(want)) if (JSON.stringify(applied[k]) !== JSON.stringify(v)) diff[k] = v;
@@ -130,8 +153,10 @@ async function runScenario(sc, ctx, attempt = 1, carry = { t0: Date.now(), retry
         for (const [k, v] of Object.entries(env)) if (envApplied[k] !== v) envDiff[k] = v;
         if (Object.keys(envDiff).length) await hook(vs, { env: envDiff });
         envApplied = env;
-        if (step.keepState !== true) await hook(vs, { resetState: true });
-        await sleep(300);
+        if (!sc.thin) {
+          if (step.keepState !== true) await hook(vs, { resetState: true });
+          await sleep(300);
+        }
         const keep = step.only && new RegExp(step.only);
         const drop = step.skip && new RegExp(step.skip);
         const selected = step.selected || ((n) => (!keep || keep.test(n)) && (!drop || !drop.test(n)));
@@ -142,22 +167,37 @@ async function runScenario(sc, ctx, attempt = 1, carry = { t0: Date.now(), retry
         const timedSleep = async (ms) => { const t = Date.now(); try { await sleep(ms); } finally { m.sleep(Date.now() - t); } };
         const openClip = (v, file) => { m.clipStart(file); return H.openClip(v, file); };
         const closeClip = async (v) => { m.clipEnd(); return H.closeClip(v); };
-        const h = { MEDIA: H.MEDIA, sleep: timedSleep, fwd, esc: lib.esc, openClip, closeClip, playClip: ctx.playClip, seconds: ctx.perf ? 5 : 2, quick: !ctx.perf, ffmpeg: ff, scenario: ctx.perf ? undefined : sc.name };
+        const fixtureHook = async (obj) => {
+          Object.assign(applied, obj.settings);
+          Object.assign(envApplied, obj.env);
+          return hook(vs, obj);
+        };
+        const h = { MEDIA: H.MEDIA, sleep: timedSleep, fwd, esc: lib.esc, openClip, closeClip, playClip: ctx.playClip, seconds: ctx.perf ? 5 : 2, quick: !ctx.perf, ffmpeg: ff, hook: fixtureHook, scenario: ctx.perf ? undefined : sc.name };
         const gl = brokenGl(vs);
         phase('execMs');
         const run = lib.withSelection(selected, () => c.run(vs, h));
-        const rs = await withTimeout(Promise.race([run, gl.promise]).finally(gl.stop), step.timeout || 15 * 60e3, `${base} did not finish`);
+        const stepBudget = sc.thin ? 60000 * scale : step.timeout || 15 * 60e3;
+        const rs = await withTimeout(Promise.race([run, gl.promise]), stepBudget, `${base} did not finish`).finally(gl.stop);
+        if (sc.thin && vs.lines.some((line) => H.NO_WEBGL.test(line))) throw new Error('WebGL2 is not available');
         for (const result of collectResults(base, rs, selected, step.expected)) {
           add({ ...result, ...(attempt > 1 ? { retried: 'the first instance had no WebGL2 (GPU process)' } : {}) });
         }
       } catch (e) {
-        const failed = [{ ok: false, abort: true, problems: [e && e.message || String(e)] }];
-        for (const result of collectResults(base, failed, () => true, step.expected)) add(result);
+        if (sc.thin && (TIMEOUT_RE.test(e.message) || vs.lines.some((line) => H.NO_WEBGL.test(line)))) {
+          interrupted = step;
+        }
+        const failed = collectResults(base, [{ ok: false, abort: true, problems: [e.message || String(e)] }],
+          () => true, step.expected);
+        if (sc.thin && interrupted && vs.lines.some((line) => H.NO_WEBGL.test(line)) && attempt === 1) {
+          console.log(`retry ${base}: hidden instance lost WebGL2`);
+          results.push(...failed);
+        } else for (const result of failed) add(result);
       } finally {
         phase('resetMs');
         if (meter) { vs.meter = null; caseRecs.push(meter.finish(base, { attempts: attempt })); meter = null; }
       }
       if (vs.lines.some((l) => H.NO_WEBGL.test(l))) { noGl = true; break; }
+      if (interrupted) break;
       console.log(`  ${base}: ${((Date.now() - ts) / 1000).toFixed(0)} s`);
     }
     })()]);
@@ -176,11 +216,37 @@ async function runScenario(sc, ctx, attempt = 1, carry = { t0: Date.now(), retry
     if (meter) { vs.meter = null; caseRecs.push(meter.finish(where, { attempts: attempt })); meter = null; } // the budget ended a case
     phase('shutdownMs');
     if (noGl) H.saveGpuLogs(vs, sc.name, attempt);
-    await vs.stop();
+    if (served) {
+      if (!noGl && !interrupted) {
+        try {
+          const settingsKeys = [...new Set([...resetKeys, ...Object.keys(applied)])];
+          await hook(vs, { resetState: true, closeEditors: true, settingsKeys });
+          await hook(vs, { env: { ...Object.fromEntries(Object.keys(envApplied).map((k) => [k, null])), PATH: stripped } });
+        } catch { interrupted ??= sc.steps.at(-1); }
+      }
+      await vs.kill();
+      if (noGl || interrupted) await server.stop();
+    } else await vs.stop();
     phase(null);
     clockClosed = true;
   }
-  if (noGl) {
+  if (sc.thin && interrupted) {
+    const index = sc.steps.indexOf(interrupted);
+    const retry = noGl && attempt === 1;
+    const remaining = sc.steps.slice(index + 1);
+    if (retry) {
+      const recovered = await runScenario({ ...sc, steps: [interrupted] }, ctx, 2);
+      results.splice(-1, 1, ...recovered.results);
+      caseRecs.push(...recovered.cases);
+      continuations.push(recovered);
+    }
+    if (remaining.length) {
+      const rest = await runScenario({ ...sc, steps: remaining }, ctx);
+      results.push(...rest.results);
+      caseRecs.push(...rest.cases);
+      continuations.push(rest);
+    }
+  } else if (noGl) {
     if (attempt === 1) {
       console.log(`${sc.name}: this VS Code instance got no WebGL2 (GPU process): a broken instance, not a failed test; once more in a fresh one`);
       await sleep(10000);
@@ -188,7 +254,14 @@ async function runScenario(sc, ctx, attempt = 1, carry = { t0: Date.now(), retry
     }
     results.push({ name: `${sc.name}/webgl2`, ok: false, problems: ['two instances in a row had no WebGL2 (GPU process): logs in test/vscode/out/nogl-*'] });
   }
-  return { name: sc.name, attempts: attempt, noGl, results, cases: caseRecs, ...T.scenarioTiming({ wallMs: Date.now() - carry.t0, phases: clock.phases, attempts: attempt, retryMs: carry.retryMs }) };
+  const attempts = Math.max(attempt, ...continuations.map((s) => s.attempts));
+  for (const record of continuations) {
+    for (const phase of Object.keys(clock.phases)) clock.phases[phase] += record[phase];
+  }
+  return {
+    name: sc.name, attempts, noGl: noGl || continuations.some((s) => s.noGl), results, cases: caseRecs,
+    ...T.scenarioTiming({ wallMs: Date.now() - carry.t0, phases: clock.phases, attempts, retryMs: carry.retryMs }),
+  };
 }
 
 /** Rejects as soon as this instance logs "no WebGL2": a broken instance ends the step now, not after each wait's timeout. */
@@ -211,8 +284,17 @@ function withTimeout(p, ms, what) {
 }
 
 async function main() {
-  const list = require('./scenario_list');
-  const cases = loadCases();
+  if (flag('--serve-stop')) {
+    await require('./serve').stop();
+    return 0;
+  }
+  if (flag('--serve') && Number(opt('--parallel', process.env.VPE_PARALLEL || 1)) !== 1) {
+    throw new Error('--serve requires one instance');
+  }
+  const legacy = require('./scenario_list');
+  const cases = !thin || flag('--release') ? loadCases() : {};
+  const list = thin ? require('./thin-list').load(cases) : legacy;
+  if (thin && flag('--release')) list.push(legacy.find((s) => s.name === 'file-icons'));
   const grep = opt('--grep') ? new RegExp(opt('--grep')) : null;
   const sub = opt('--sub') ? new RegExp(opt('--sub')) : null;
   const history = readHistory(H.OUT);
@@ -222,8 +304,9 @@ async function main() {
   }
   let failedNames;
   if (flag('--rerun-failed')) {
-    if (!history.length) throw new Error('No saved layer-3 run to rerun');
-    failedNames = rerunTargets(history[0]);
+    const previous = history.find((run) => thin === (run.suite === 'thin'));
+    if (!previous) throw new Error('No saved run for the selected layer-3 suite');
+    failedNames = rerunTargets(previous);
   }
   let todo = selectScenarios(list, grep, sub, failedNames);
   const wantSmoke = flag('--smoke');
@@ -285,6 +368,7 @@ async function main() {
   const caseTimings = out.flatMap((s) => s.cases || []);
   const ffVersion = ff && spawnSync(ff, ['-version'], { encoding: 'utf8', windowsHide: true, timeout: 10000 });
   const res = {
+    suite: thin ? 'thin' : 'legacy', wallMs: Date.now() - t0,
     started: new Date(t0).toISOString(), seconds: Math.round((Date.now() - t0) / 1000), parallel, code: code.exe, host: os.hostname(), cpus: os.cpus().length,
     ffmpegVersion: (ffVersion && ffVersion.stdout || '').split(/\r?\n/, 1)[0] || null,
     loadBefore: loadBefore ?? null, refusal, unstarted: unstartedScenarios(todo, out),

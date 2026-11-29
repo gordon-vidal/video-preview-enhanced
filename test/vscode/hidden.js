@@ -60,9 +60,10 @@ function findFfmpeg() {
 
 /** One VS Code instance with its own temporary profile, on its own hidden desktop. */
 class HiddenCode {
-  constructor({ code, settings, env: extraEnv, devPath = true, keep = false, tag = 'vpe' }) {
+  constructor({ code, settings, env: extraEnv, devPath = true, keep = false, tag = 'vpe', trustedInput = false }) {
     this.code = code;
     this.devPath = devPath;
+    this.trustedInput = trustedInput;
     this.keep = keep;
     this.dir = fs.mkdtempSync(path.join(os.tmpdir(), `${tag}-vscode-`));
     this.desktop = `${tag}-${process.pid}-${path.basename(this.dir).slice(-6)}`;
@@ -96,6 +97,15 @@ class HiddenCode {
     this.stopped = false;
   }
 
+  /** Attaches a client without taking ownership of the profile or the launcher. */
+  static attach(state) {
+    const vs = Object.assign(Object.create(HiddenCode.prototype), state, {
+      jobs: new Set(), waiters: new Set(), lines: [], pos: fs.statSync(state.log).size,
+    });
+    vs.tail = setInterval(() => vs.readLog(), 150);
+    return vs;
+  }
+
   /** The wrapper's Windows job also owns descendants whose original parent has exited. */
   launch(args, onOutput = () => {}) {
     if (this.stopping || this.stopped) throw new Error('VS Code profile is closing');
@@ -119,6 +129,7 @@ class HiddenCode {
   async start(extra = []) {
     const args = [...this.profileArgs(), '--skip-welcome', '--skip-release-notes',
       '--disable-workspace-trust', '--disable-telemetry', '--new-window'];
+    if (this.trustedInput) args.push('--remote-debugging-port=0');
     if (this.devPath) args.push(`--extensionDevelopmentPath=${ROOT}`);
     args.push(this.work, ...extra);
     this.pid = await new Promise((resolve, reject) => {

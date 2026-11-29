@@ -36,7 +36,9 @@ const JOBS = {
   // x264 marks the one-second recovery points as keys, but only the first is an IDR.
   's_h264_opengop.mkv': [...pic(S, 4), ...X264, '-x264-params', 'open-gop=1:scenecut=0'],
   's_hevc.mp4': [...pic(S, 3), ...tone(3), '-c:v', 'libx265', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-tag:v', 'hvc1', '-c:a', 'aac', '-x265-params', 'log-level=error:keyint=30:min-keyint=30'],
+  'thin_remote_exit.mkv': [...pic(S, 30), '-c:v', 'mpeg4', '-q:v', '5', '-g', '30'],
   's_vp9.webm': [...pic(S, 3), ...tone(3), '-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-b:v', '300k', '-g', '30', '-c:a', 'libopus'],
+  'thin_preview.mpg': [...pic(S, 8), '-c:v', 'mpeg2video', '-g', '30', '-q:v', '4', '-f', 'mpeg'],
   's_mpeg2.mpg': [...pic(S, 3), ...tone(3), '-c:v', 'mpeg2video', '-q:v', '4', '-g', '15', '-c:a', 'mp2', '-f', 'mpeg'],
   's_xvid.avi': [...pic(S, 3), ...tone(3), '-c:v', 'mpeg4', '-vtag', 'XVID', '-q:v', '5', '-g', '30', '-c:a', 'libmp3lame'],
   's_prores.mov': [...pic(S, 3), ...tone(3), '-c:v', 'prores_ks', '-profile:v', '0', '-c:a', 'pcm_s16le'],
@@ -114,6 +116,7 @@ Object.assign(JOBS, {
   'fmt/hevc10_opus.mkv': fmt('mkv', ['-c:v', 'libx265', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p10le', '-x265-params', 'log-level=error'], ['-c:a', 'libopus']),
   'fmt/vp8_vorbis.webm': fmt('webm', ['-c:v', 'libvpx', '-deadline', 'realtime', '-cpu-used', '8', '-b:v', '300k'], ['-c:a', 'libvorbis']),
   'fmt/av1_opus.mkv': fmt('mkv', ['-c:v', 'libsvtav1', '-preset', '12', '-crf', '40'], ['-c:a', 'libopus']),
+  'thin_h264_ac3.ts': fmt('ts', X264, ['-c:a', 'ac3'], ['-f', 'mpegts']),
   'fmt/h264_ac3.mts': fmt('mts', ['-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p'], ['-c:a', 'ac3'], ['-f', 'mpegts']),
   'fmt/mpeg2_ac3.vob': [...pic('720x480', 1, '30000/1001'), ...tone(1), '-c:v', 'mpeg2video', '-q:v', '6', '-c:a', 'ac3', '-f', 'vob'],
   'fmt/mpeg2_interlaced.mpg': [...pic('720x480', 1, '30000/1001'), ...tone(1), '-c:v', 'mpeg2video', '-q:v', '6', '-vf', 'setfield=tff', '-flags', '+ilme+ildct', '-c:a', 'mp2', '-f', 'mpeg'],

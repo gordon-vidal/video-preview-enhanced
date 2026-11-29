@@ -1273,6 +1273,11 @@ Not moved: the engine's starved-stream holds and `settled`.
 
 `file-icons` pixel comparisons move to a release-only run (`--release`).
 
+**S11 implemented.** On the Windows hidden desktop on 2026-11-29, `node test/run.js vscode --thin`
+passed 73 of 73 checks across 10 scenarios in 349.963 s, with zero retries. The final Explorer
+preview-tab assertion passed its isolated rerun. A warmed `--serve` rerun of
+`webcodecs/step-exact` took 5.543 s. The existing scenarios stay until the thin suite passes ten nightly runs.
+
 ### 5.2 Per-check rerun (runner changes)
 
 - `--grep` selects scenario, step and result (`^webcodecs/step-exact$` runs one check); target ~30 s: launch +
@@ -1285,7 +1290,7 @@ Not moved: the engine's starved-stream holds and `settled`.
 - Per-check budget 60 s (× the existing scale factors); a timeout records that check and moves on.
 - `--rerun-failed` reads the newest `out/scenarios-*.json`; WebGL2 loss reruns only the affected check.
 
-### 5.3 Rules (enforced by a host test that scans `test/vscode/cases/`)
+### 5.3 Rules (enforced by a host test that scans `test/vscode/thin/`)
 
 - No `sleep(` outside the polling helpers; no `waitLog` / log regexes; assertions read probe state only.
 - Probe fields replace the log: `decision` and `transport` per tile, `landedGen`, frame size and pending restart,

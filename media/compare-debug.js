@@ -94,6 +94,7 @@
     function playbackState() {
       return {
         mode: st.mode, synced: synced(), stage: tileSize(),
+        contexts: contextCount() + getState().tiles.filter((p) => p.gl?.gl).length,
         tiles: getState().tiles.map((p) => ({
           frame: p.shownT === null ? null : frameOf(p) + 1,
           playing: !!p.playing,

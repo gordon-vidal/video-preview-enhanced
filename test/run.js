@@ -235,7 +235,8 @@ async function waitPerfLock() {
 
 async function runLayerScript(script, args, lock) {
   const gate = pathToFileURL(path.join(__dirname, 'lib', 'vscode_gate.mjs')).href;
-  const nodeArgs = lock ? ['--import', gate, script, ...args] : [script, ...args];
+  const runtime = typeof WebSocket === 'undefined' && script.endsWith('scenarios.js') ? ['--experimental-websocket'] : [];
+  const nodeArgs = [...runtime, ...(lock ? ['--import', gate] : []), script, ...args];
   const stdio = lock ? ['inherit', 'inherit', 'inherit', 'ipc'] : 'inherit';
   const child = spawn(process.execPath, nodeArgs, { cwd: ROOT, stdio, windowsHide: true });
   const done = new Promise((resolve) => {

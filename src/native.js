@@ -302,6 +302,7 @@ class NativeDecoder {
         if (this.channel !== ch || this.link !== 'pending') return;
         clearTimeout(this.connectTimer);
         this.link = 'stream';
+        this.frameServerTransport = kind;
         this.log(`native transport: ${kind} (127.0.0.1:${frameserver.port}, connected after ${Date.now() - this.connectFrom} ms)`);
         this.settled();
         this.flushWaiting();
@@ -742,6 +743,15 @@ class NativeDecoder {
   }
 
   /** Starting, or frames went to the webview in the last 1.5 s (playing; a paused player stops asking). */
+  debugState() {
+    return {
+      transport: this.link === 'stream' ? this.frameServerTransport : this.link,
+      size: [this.w, this.h],
+      pendingRestart: !!this.resizePending,
+      ffmpegProcesses: [this.proc, this.standby].filter((p) => p?.pid && p.exitCode === null && !p.signalCode).length,
+    };
+  }
+
   busy() { return !!this.proc && Date.now() - Math.max(this.sentAt || 0, (this.spawnedAt || 0) + 3000) < 1500; }
 
   /** Test logs: frames read from ffmpeg and sent per second, and how long frames waited for the webview or the webview for ffmpeg. */

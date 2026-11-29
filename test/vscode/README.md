@@ -6,6 +6,11 @@ node test/run.js vscode --changed                   # the scenarios that cover y
 node test/run.js vscode --grep '^seeking$'          # one scenario; --list shows the selected steps
 node test/run.js vscode --grep '^playback/playback/resume/position$'
 node test/run.js vscode --rerun-failed
+node test/run.js vscode --thin                       # thin checks in thin/
+node test/run.js vscode --thin --grep '^webcodecs/step-exact$'
+node test/run.js vscode --thin --serve --grep '^webcodecs/step-exact$'
+node test/run.js vscode --serve-stop
+node test/run.js vscode --thin --release             # include file-icons
 node test/run.js vscode --nightly                   # full serial run, then history report
 node test/run.js vscode --parallel 2                # instances side by side (see "Parallel" below)
 node test/run.js perf                               # layer 4: start-up, CPU, memory, fps (test/perf/run.js)
@@ -20,6 +25,18 @@ node test/vscode/get_code.js                        # once: a pinned portable VS
   They print which runner holds the lock while waiting. The runner records the layer's process before
   allowing it to start, and locks are cleared when the recorded processes have exited. A lock created by hand, with or without an `owner.txt` note, is honored for 40 minutes
   unless its holder removes it first. Listing scenarios or benchmarks does not acquire the lock.
+
+## Thin scenarios
+
+`--thin` selects the ten scenarios in [the playback plan](../../docs/notes/playback-core-plan.md#51-the-10-scenarios).
+Each check closes the previous editors, resets the test profile's state, applies its settings and
+environment, and opens its own fixture. The Web Audio check sends a trusted click to the hidden editor over its local DevTools connection.
+Each result is named `scenario/check`. `--rerun-failed` uses the
+newest report for the selected suite. `--release` adds the file-icon scenario to a thin run.
+
+`--serve` selects the thin suite and reuses one hidden VS Code profile across serial thin runs from the same worktree. The owner
+process publishes the profile in `out/hidden-serve.json` and closes it after two idle minutes or
+`--serve-stop`. Run without `--serve` after editing extension code to get a fresh extension host.
 
 ## Scenarios (layer 3)
 

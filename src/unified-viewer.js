@@ -1329,12 +1329,17 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
     /** @type {{ done: number, total: number } | null} */
     debugExported: null,
     debugState: () => ({
-      tiles: session.clips.map((c) => ({
-        decision: kinds.get(c.id) || 'builtin',
-        storedPosition: positions.get(c.id)?.saved || null,
-        stream: natives.get(c.id)?.debugState?.() || null,
-      })),
-      exported: viewer.debugExported,
+      tiles: session.clips.map((c) => {
+        const decision = kinds.get(c.id) || 'builtin';
+        const decoder = natives.get(c.id)?.debugState?.() || null;
+        return {
+          decision,
+          storedPosition: positions.get(c.id)?.saved || null,
+          stream: decision === 'stream' ? decoder : null,
+          ...decoder,
+        };
+      }),
+      exported: viewer.debugExported, exportPaused: !!viewer.exporting && panel.visible === false,
     }),
     /** Native ffmpeg is decoding for this panel right now (the GPU test waits for it). */
     busy: () => [...natives.values()].some((d) => typeof d.busy === 'function' && d.busy()),
