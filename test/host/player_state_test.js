@@ -3,6 +3,8 @@
 // (deriveUi geometry, formatOffset, syncClockMeta, multi-tab workspace) and the reusable mockup harness
 // (tools/mockup/render.js + tools/mockup/fake-engine.js).
 const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
 const S = require('../../media/player-state');
 const { SAMPLE_CLIPS, createFakeEngine } = require('../../tools/mockup/fake-engine');
 const { SCENARIOS, buildMockupHtml } = require('../../tools/mockup/render');
@@ -120,6 +122,11 @@ const { SCENARIOS, buildMockupHtml } = require('../../tools/mockup/render');
     if (g.splitter.dir === 'h') assert.strictEqual(sp.y, g.splitter.y + 4, `${dock}: splitter y`);
     else assert.strictEqual(sp.x, g.splitter.x + 4, `${dock}: splitter x`);
     assert.strictEqual(sp.orientation, g.splitter.dir === 'h' ? 'horizontal' : 'vertical');
+    for (const c of u.cells.slice(1)) {
+      assert.ok(c.x >= 0 && c.y >= 0 && c.x + c.w <= 1000 && c.y + c.h <= 600, `${dock}: strip inside the stage`);
+      const overlap = c.x < hero.x + hero.w && hero.x < c.x + c.w && c.y < hero.y + hero.h && hero.y < c.y + c.h;
+      assert.ok(!overlap, `${dock}: strip does not overlap the main tile`);
+    }
   }
   assert.strictEqual(S.deriveUi(S.createTab({ id: 1, tiles: ['a', 'b'] }), { width: 800, height: 400 }).splitter, null);
 
@@ -172,10 +179,13 @@ const { SCENARIOS, buildMockupHtml } = require('../../tools/mockup/render');
   assert.strictEqual(engine.clips.length, SAMPLE_CLIPS.length);
   assert.strictEqual(engine.getClip('clip-1').name, SAMPLE_CLIPS[1].name);
 
+  const sessionBundle = fs.readFileSync(path.join(__dirname, '../../media/dist/session-core.js'), 'utf8');
   for (const key of Object.keys(SCENARIOS)) {
     const html = buildMockupHtml({ scenario: key });
     assert.ok(html.includes('<!DOCTYPE html>'), `${key}: valid HTML doctype`);
-    assert.ok(html.includes('VpeSession'), `${key}: inlines real media/dist/session-core.js`);
+    const sessionAt = html.indexOf(sessionBundle);
+    const bootstrapAt = html.indexOf('<script>');
+    assert.ok(sessionAt >= 0 && sessionAt < bootstrapAt, `${key}: loads the session bundle before bootstrap`);
     assert.ok(html.includes('VpePlayerState'), `${key}: inlines real media/player-state.js`);
     assert.ok(html.includes('CompareGrid'), `${key}: inlines real media/compare-grid.js`);
     assert.ok(html.includes('VpeControls'), `${key}: inlines real media/controls.js`);

@@ -67,7 +67,6 @@
     const compareActive = () => !!getUi() && tabNow().tiles.length >= 2;
     /** The adapter with its extras (transcodeInfo, sound), beyond EngineAdapter; read late (it may be rebuilt). */
     const ax = () => /** @type {any} */ (getAdapter());
-    /** Apply a pure state step to the controller's state. @param {(ws: any) => any} f */
     /**
      * Runs a controller action; false when the controller has no such action (or it failed).
      * @param {string} name @param {any[]} a
