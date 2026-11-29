@@ -26,7 +26,7 @@ const icons = Object.fromEntries(['close', 'expand', 'collapse', 'info', 'sound'
   .map((n) => [n, `<svg data-ico="${n}"></svg>`]));
 const base = {
   vid: 2, letter: 'B', name: 'two.mp4', tileCount: 3, side: '', isHero: false, confirming: false, statsOn: false,
-  hasAudio: true, heard: false, isClock: false, offsetShort: '+3f', offsetLong: '+3 frames', icons,
+  hasAudio: true, heard: false, blocked: false, isClock: false, offsetShort: '+3f', offsetLong: '+3 frames', icons,
 };
 
 { // A normal tile: top buttons, pill, nudge.
@@ -90,6 +90,21 @@ const base = {
   UI.renderTileOverlay(host, { ...base, tileCount: 2, confirming: true });
   assert.strictEqual(one(host, 'button[data-rm]').className, 'tbtn rm', 'two tiles: removing leaves Compare at once');
   assert.strictEqual(one(host, 'button[data-rm]').getAttribute('title'), 'Remove from compare (back to one video)');
+}
+
+{ // Autoplay blocks the selected tile until audio starts.
+  const host = mount();
+  UI.renderTileOverlay(host, { ...base, blocked: true });
+  const button = one(host, '.mute-mini[data-act="sound"]');
+  assert.strictEqual(button.getAttribute('aria-label'), 'Click to unmute');
+  assert.strictEqual(button.getAttribute('title'), 'Click to unmute');
+  assert.strictEqual(button.getAttribute('aria-pressed'), 'false');
+  assert.ok(one(button, 'svg[data-ico="muted"]'));
+
+  UI.renderTileOverlay(host, { ...base, heard: true });
+  assert.strictEqual(button.getAttribute('aria-label'), 'Mute B');
+  assert.strictEqual(button.getAttribute('aria-pressed'), 'true');
+  assert.ok(one(button, 'svg[data-ico="sound"]'));
 }
 
 { // No audio track.
