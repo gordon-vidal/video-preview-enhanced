@@ -40,7 +40,7 @@ const { sleep, fwd } = H;
 /** Every case module's cases by name. */
 const extensionSettings = Object.assign({}, ...[].concat(require('../../package.json').contributes.configuration)
   .map((entry) => entry.properties));
-const resetKeys = [...Object.keys(extensionSettings), 'files.associations', 'zenMode.centerLayout'];
+const resetKeys = [...Object.keys(extensionSettings), 'files.associations'];
 const thinDefaults = {
   'workbench.editorAssociations': {
     '*.mp4': 'videoPreviewEnhanced.playerOptional', '*.webm': 'videoPreviewEnhanced.playerOptional',

@@ -18,7 +18,8 @@ and in the Node tests.
 | UI controller | `media/player-ui.js` (`VpePlayerUi.create()` plus the shared helpers), composed with the four modules below through `env.widgets` | `test/host/player_ui_test.js` |
 | | `media/player-ui-tiles.js`: Compare tile glide, drag / dock, tile menu, details card, ▲ / ▼, hover | `test/host/player_ui_tiles_test.js` |
 | Desktop input adapter | `media/ui/DesktopInputAdapter.ts`: routes keyboard shortcuts and owns seek hover and wheel/pan binding lifetimes. The player shell applies the resulting actions and provides focus and tool routing. | `test/host/player_ui_test.js` |
-| | `media/player-ui-input.js`: seek tip and thumbnail, wheel step / zoom / pan, idle bar, Zen Esc Esc, auto-pause, live region, go-to box | `test/host/player_ui_input_test.js` |
+| | `media/ui/FullscreenChrome.ts`: Theater body state, idle bar and unhandled Esc | `test/host/player_ui_test.js` |
+| | `media/player-ui-input.js`: seek tip and thumbnail, wheel step / zoom / pan, auto-pause, live region, go-to box | `test/host/player_ui_input_test.js` |
 | | `media/player-ui-tools.js`: notice banner, inspection tools (scopes, inspector, stats, X-ray), subtitles, frame export | `test/host/player_ui_tools_test.js` |
 | | `media/player-ui-lifecycle.js`: prefs sync, frame links and resume, rail handoffs, centre overlay, ready / pagehide bridge | `test/host/player_ui_lifecycle_test.js` |
 | Headless session | `media/session/` (`media/dist/session-core.js`, ADR 0005): mandatory in `player-ui.js` (`VpeSession.SessionController`); owns the active tab's Compare view (tiles, order, layout, dock, sizes, offsets, clock, sound, details cards, "Remove?", Sync offsets), capture, toasts, play / pause and the position, speed, sound, Autoplay, the A–B marks, the picture size / zoom / pan and the shared playback prefs, and alone posts `tiles`, `tileOrder`, `pickVideo`, `replaceVideo`, `leaveCompare` and `capture` through `VsCodeHostAdapter`. `player-ui.js` sends it every action (`run`, `inSession`) and copies its views into the active tab, prefs and A–B marks (`landSession`). The shared view's `cx` / `cy` become each tile's own pan in CSS px when it is drawn (`panFor`: Compare lockstep across tile shapes); the session measures the view on the clock tile, and a gesture on the tile it is over (`setViewport` `source`); a tab's own zoom and pan go back to the session when it is taken (`setPictureView`). Its engine is `PageMediaEngineAdapter`: each plan change becomes at most one commit of the page's playback path (`media/playback/`, which still runs the decoders), and decoder frames, ends and waits come back as playback events | `test/host/session_controller_test.js`, `test/host/vscode_host_adapter_test.js`, `test/host/player_unified_test.js` |
@@ -213,7 +214,7 @@ its effects (`unifiedDeps`) and routes every video to it:
 - **Host features**: sidecar and loaded subtitles, Save frame, Copy link, A–B frame / clip export and the ffmpeg
   command, the resume position, the system player, the ffmpeg setup and GPU-test offers, decode-speed samples,
   slow-playback and reduced-resolution notices, the folder rail (in place: a row plays in the single video's place
-  or joins a comparison), live prefs, playback prefs across tabs, Zen Mode, the `VPE_LOG` test hook
+  or joins a comparison), live prefs, playback prefs across tabs, fullscreen, the `VPE_LOG` test hook
   (`src/debug-cmd.js`) and `VPE_SIMULATE_LINK`.
 
 ### Not carried over

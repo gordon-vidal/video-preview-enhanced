@@ -25,9 +25,9 @@ export interface VsCodeHostOptions {
   readonly ready?: 'session' | 'page';
 }
 
-/** What the VS Code desktop host offers (folder rail, native ffmpeg, transcode, Zen Mode, clipboard, 8 videos). */
+/** What the VS Code desktop host offers (folder rail, native ffmpeg, transcode, Theater, clipboard, 8 videos). */
 export const VSCODE_DESKTOP: Readonly<PlatformCapabilities> = Object.freeze({
-  folderRail: true, nativeFfmpeg: true, liveTranscode: true, focusMode: true, clipboard: true, maxVideos: 8,
+  folderRail: true, nativeFfmpeg: true, liveTranscode: true, fullscreen: true, clipboard: true, maxVideos: 8,
 });
 
 type Rec = { readonly [key: string]: unknown };
@@ -168,7 +168,7 @@ export function hostEventOf(message: unknown): HostEvent | null {
       const id = str(m['id']);
       return id !== null ? { type: 'hideNotice', id } : null;
     }
-    case 'focusMode': return { type: 'focusMode', active: m['active'] === true };
+    case 'fullscreen': return { type: 'fullscreen', active: m['active'] === true };
     case 'goto': {
       // A frame link counts from 1 (media/playback/seek-planner.ts gotoFrame); a time-only link needs the clip's
       // frame rate, which the page knows.
@@ -199,8 +199,7 @@ export function wireMessageOf(command: HostCommand): WireMessage {
     case 'leaveCompare': return { type: 'leaveCompare', keepId: command.keepId, t: command.t };
     // src/unified-viewer.js onRailMessage reads `d` (1 / -1) and `auto` (Autoplay's next video).
     case 'neighbour': return { type: 'neighbour', d: command.direction satisfies Direction, auto: command.auto };
-    // The host toggles Zen Mode and answers with { type: 'focusMode', active }.
-    case 'focusMode': return { type: 'focusMode' };
+    case 'fullscreen': return { type: 'fullscreen' };
     case 'transcodePref': return { type: 'transcodePref', mode: command.mode satisfies TranscodeMode };
     case 'setupFfmpeg': return { type: 'action', id: 'setupFfmpeg' };
     case 'copyText': return { type: 'copyText', text: command.text };

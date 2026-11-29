@@ -285,8 +285,9 @@ export type PageToHostMessage = PageEnvelope & (
   // The clip's position (`t` seconds, `d` its duration), kept for a reload in place.
   | { type: 'pos'; clipId?: string; key?: string; t: number; d?: number }
   | { type: 'loadSubs'; clipId?: string; key?: string }
-  | { type: 'openSettings' | 'openUrl' | 'external' | 'fullscreen'; clipId?: string; key?: string }
-  | { type: 'focusMode' | 'focusModeExited' }
+  | { type: 'openSettings' | 'openUrl' | 'external'; clipId?: string; key?: string }
+  | { type: 'fullscreen' }
+  | { type: 'fullscreenAnswer'; answer: 'remember' | 'once' | 'cancel' }
   | { type: 'action'; id: string; [field: string]: any }
   // The slow-playback notice's choice ('every' frame or 'skip'), saved as the whenSlow setting.
   | { type: 'whenSlow'; value?: string }
@@ -328,6 +329,8 @@ export interface ReplaceTileMsg {
 
 /** Host -> page. */
 export type HostToPageMessage = PageEnvelope & (
+  | { type: 'fullscreen'; active: boolean }
+  | { type: 'fullscreenConfirm'; pending: boolean }
   | {
     type: 'sessionState'; clips: ClipDescriptor[]; order: string[]; capture: boolean; maxVideos: number;
     /** What the first clip plays from: 'file', 'url' or 'sequence'. */
@@ -347,7 +350,6 @@ export type HostToPageMessage = PageEnvelope & (
   // Capture (Add from the Explorer) changed in the host: a command, Esc in VS Code, an editor switch, Compare full.
   | { type: 'capture'; on: boolean }
   | { type: 'toast'; text: string; ms?: number }
-  | { type: 'focusMode'; active: boolean }
   | { type: 'setVisible' | 'visible'; visible: boolean; active?: boolean }
   | { type: 'playbackPrefs'; prefs: PlaybackPrefs }
   | { type: 'prefs'; prefs: Record<string, any> }

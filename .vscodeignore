@@ -24,6 +24,8 @@ tsconfig.contracts.json
 tsconfig.ui.json
 tsconfig.playback.json
 tsconfig.session.json
+tsconfig.host.json
+src/ts/**
 # Type declarations for `npm run typecheck` only: no page or host loads them
 media/**/*.d.ts
 .dependency-cruiser.cjs

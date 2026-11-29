@@ -44,11 +44,11 @@ class FakeMediaEngine {
 
 /** The capabilities of the VS Code desktop host. */
 const DESKTOP = Object.freeze({
-  folderRail: true, nativeFfmpeg: true, liveTranscode: true, focusMode: true, clipboard: true, maxVideos: 8,
+  folderRail: true, nativeFfmpeg: true, liveTranscode: true, fullscreen: true, clipboard: true, maxVideos: 8,
 });
 /** A browser-only host: no folder, no native ffmpeg, no transcode. */
 const WEB = Object.freeze({
-  folderRail: false, nativeFfmpeg: false, liveTranscode: false, focusMode: false, clipboard: true, maxVideos: 4,
+  folderRail: false, nativeFfmpeg: false, liveTranscode: false, fullscreen: false, clipboard: true, maxVideos: 4,
 });
 
 class FakePlatformHost {

@@ -846,9 +846,8 @@ const withGlobals = (dom, fn) => {
     assert.strictEqual(tab().tiles.length, 1, 'Leave compare keeps A');
     assert.strictEqual($('tracks').hidden, true, 'CC remains hidden without tracks');
 
-    // Without a Fullscreen API (e.g. a host that refuses fullscreen), fullscreen falls back to Zen Mode.
     ui.dispatch('fullscreen');
-    assert.ok(host.log.some((m) => m.type === 'focusMode'));
+    assert.ok(host.log.some((m) => m.type === 'fullscreen'));
 
     ui.onHostMessage({ type: 'toast', text: 'hello' });
     assert.strictEqual($('stage').listenerCount('contextmenu'), 1, 'the stage has one right-click listener (the tile menu)');
@@ -1489,13 +1488,8 @@ const withGlobals = (dom, fn) => {
     assert.strictEqual(tab().zoom, 1, 'and do not zoom');
   });
 
-  // Zen Mode Esc Esc, auto-pause of hidden tabs, the live region, the idle bar in fullscreen.
+  // Auto-pause of hidden tabs and the live region.
   mount({ tiles: ['clip-0'] }, ({ $, ui, tab, host, key, dom }) => {
-    ui.onHostMessage({ type: 'focusMode', active: true });
-    key('Escape');
-    key('Escape');
-    assert.ok(host.log.some((m) => m.type === 'focusModeExited'), 'Esc Esc in Zen Mode tells the host');
-    ui.onHostMessage({ type: 'focusMode', active: false });
     ui.dispatch('playPause');
     ui.onHostMessage({ type: 'setVisible', visible: false });
     assert.strictEqual(tab().playing, false, 'a hidden tab pauses');
@@ -1715,30 +1709,6 @@ async function phase34() {
     assert.strictEqual(n.kind(), 'slowPlayback');
     ui.onHostMessage({ type: 'hideSlowPlaybackNotice' });
     assert.deepStrictEqual([$('notice').hidden, n.getDismissals().slowPlayback], [true, true], 'turned off in Settings: closed and remembered');
-  });
-
-  // Zen Mode's centered column: the host asks once whether to fill the screen; every answer is the host's.
-  await mountTools({ tiles: ['clip-0'] }, async ({ ui, host, key, $ }) => {
-    const n = ui.parts.notices;
-    ui.onHostMessage({ type: 'zenLayoutOffer' });
-    assert.strictEqual(n.kind(), 'zenLayout');
-    assert.match($('noticeText').textContent, /Zen Mode.*centered.*Fill the whole screen.*all of VS Code/);
-    assert.deepStrictEqual([$('noticeAction').textContent, $('noticeSettings').textContent, $('noticeHide').textContent],
-      ['Fill the screen (all of VS Code)', 'Settings', 'Keep centered']);
-    $('noticeAction').fire('click');
-    assert.deepStrictEqual(host.log.filter((m) => m.type === 'action').pop(), { type: 'action', id: 'zenFullWidth' });
-    assert.strictEqual($('notice').hidden, true, 'the click closes it');
-    ui.onHostMessage({ type: 'zenLayoutOffer' });
-    $('noticeSettings').fire('click');
-    assert.deepStrictEqual(host.log.filter((m) => m.type === 'action').pop(), { type: 'action', id: 'zenLayoutSettings' });
-    $('noticeHide').fire('click');
-    assert.deepStrictEqual(host.log.filter((m) => m.type === 'action').pop(), { type: 'action', id: 'hideZenLayoutNotice' });
-    ui.onHostMessage({ type: 'zenLayoutOffer' });
-    ui.onHostMessage({ type: 'hideZenLayoutNotice' });
-    assert.strictEqual($('notice').hidden, true, 'answered in another tab: closed here too');
-    ui.onHostMessage({ type: 'zenLayoutOffer' });
-    key('Escape');
-    assert.strictEqual($('notice').hidden, true, 'Esc closes it');
   });
 
   // Add mode with one video: a callout at the bar's "Adding videos" button (docs/DESIGN.md, Building blocks: the
@@ -2602,41 +2572,61 @@ async function phase34() {
     }, { env: { tickMs: 0, onIntent: (t, _c, kind) => evs.push({ kind, frame: t.frame, playing: t.playing }) } });
   }
 
-  // Fullscreen (F, button, double-click): tries real browser fullscreen first; falls back to Zen Mode only when refused.
-  {
-    let entered = 0;
-    let exited = 0;
-    let refuse = false;
-    await mountTools({ tiles: ['clip-0'] }, async ({ host, key, dom }) => {
-      dom.doc.documentElement.requestFullscreen = async () => {
-        if (refuse) throw new Error('denied');
-        entered++;
-        dom.doc.fullscreenElement = dom.doc.documentElement;
-      };
-      dom.doc.exitFullscreen = async () => {
-        exited++;
-        dom.doc.fullscreenElement = null;
-      };
-      key('f');
-      await Promise.resolve();
-      assert.strictEqual(entered, 1, 'F calls requestFullscreen() first');
-      assert.strictEqual(host.log.filter((m) => m.type === 'focusMode' || m.type === 'fullscreen').length, 0, 'no Zen Mode when fullscreen succeeds');
-      // Repeated F keydown while held is ignored.
-      key('f', { repeat: true });
-      await Promise.resolve();
-      assert.strictEqual(exited, 0, 'repeat F does not toggle back');
-      // Pressing F again exits real fullscreen.
-      key('f');
-      await Promise.resolve();
-      assert.strictEqual(exited, 1, 'second F calls exitFullscreen()');
-      // When the host refuses fullscreen, fall back to Zen Mode (focusMode).
-      refuse = true;
-      key('f');
-      await Promise.resolve();
-      await Promise.resolve();
-      assert.ok(host.log.some((m) => m.type === 'focusMode'), 'refused requestFullscreen falls back to focusMode (Zen Mode)');
-    });
-  }
+  await mountTools({ tiles: ['clip-0'] }, async ({ host, key, $ }) => {
+    key('f');
+    key('f', { repeat: true });
+    $('full').fire('click');
+    $('stage').fire('dblclick');
+    assert.equal(host.log.filter((m) => m.type === 'fullscreen').length, 3);
+  });
+
+  await mountTools({ tiles: ['clip-0'] }, async ({ ui, host, key, $, dom }) => {
+    const { doc, win } = dom;
+    const body = doc.body.classList;
+    const answer = () => host.log.filter((message) => message.type === 'fullscreenAnswer').at(-1)?.answer;
+    const offer = () => ui.onHostMessage({ type: 'fullscreenConfirm', pending: true });
+    offer();
+    assert.equal($('noticeText').textContent, "Theater hides tabs and the status bar in all VS Code windows. "
+      + "It closes this window's side bars and panel and adds a temporary entry to your settings.json. "
+      + "Press F or Esc to exit fullscreen in all windows.");
+    assert.ok(!$('noticeText').textContent.includes('?'));
+    assert.equal($('noticeAction').textContent, 'Enter fullscreen');
+    assert.equal($('noticeSettings').textContent, 'Once');
+    $('noticeClose').fire('click');
+    assert.equal(answer(), 'cancel');
+    assert.ok(!body.contains('maxi'));
+    offer();
+    key('Escape');
+    assert.equal(answer(), 'cancel');
+    offer();
+    $('noticeSettings').fire('click');
+    assert.equal(answer(), 'once');
+    offer();
+    $('noticeAction').fire('click');
+    assert.equal(answer(), 'remember');
+
+    ui.onHostMessage({ type: 'fullscreen', active: true });
+    assert.ok(body.contains('maxi'));
+    assert.ok(!win.timers.some((timer) => timer?.ms === 2500), 'no idle timer while paused');
+    ui.dispatch('playPause');
+    const hide = win.timers.findIndex((timer) => timer?.ms === 2500);
+    assert.notEqual(hide, -1);
+    win.timers[hide].fn();
+    assert.ok(body.contains('idle'));
+    doc.fire('mousemove');
+    assert.ok(!body.contains('idle'));
+    ui.dispatch('playPause');
+    assert.ok(!body.contains('idle'), 'pause shows the bar');
+    ui.dispatch('keys');
+    const requests = () => host.log.filter((message) => message.type === 'fullscreen').length;
+    const count = requests();
+    key('Escape');
+    assert.equal(requests(), count, 'the shortcuts panel consumes Escape');
+    key('Escape');
+    assert.equal(requests(), count + 1, 'one unhandled Escape requests exit');
+    ui.onHostMessage({ type: 'fullscreen', active: false });
+    assert.ok(!body.contains('maxi'));
+  });
 
   // The rendered harness inlines the tool and lifecycle modules and hands them to create().
   const html = buildMockupHtml({ scenario: 'single' });

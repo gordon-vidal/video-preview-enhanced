@@ -11,7 +11,6 @@
 // { keepId, t } update the tiles and the rail's members; 'tileSize' { w, h, cols, rows, zoom } is recorded;
 // 'replaceVideo' { oldId } answers { type: 'replaceTile', oldId, newId }; 'playbackPrefs' { prefs } is stored and
 // broadcastPrefs() simulates another tab's change; 'toast' { text, ms? } echoes back (ms capped at 10 s);
-// 'focusMode' { active } / 'focusModeExited' answer { type: 'focusMode', active }. test/host/adapter_contract_test.js
 // is the contract every HostAdapter (this fake and media/player-host-adapter.js) must pass; its types are
 // media/unified-contracts.d.ts (HostAdapter, PageToHostMessage, HostToPageMessage).
 (() => {
@@ -59,7 +58,7 @@
     let leftCompare = null;
     /** Shared playback preferences (the host keeps one copy for every player tab). */
     const prefs = { volume: 0.85, rate: 1, timeMode: 'clock', stepSize: 'frame' };
-    let focusMode = false;
+    let fullscreen = false;
 
     const metaOf = (c, i) => ({
       id: c.id,
@@ -189,8 +188,12 @@
         return;
       }
       if (m.type === 'toast') { toast(m.text, m.ms); return; }
-      if (m.type === 'focusMode') { setFocus(m.active === undefined ? !focusMode : !!m.active); return; }
-      if (m.type === 'focusModeExited') { setFocus(false); return; }
+      if (m.type === 'fullscreen') { setFullscreen(!fullscreen); return; }
+      if (m.type === 'fullscreenAnswer') {
+        deliver({ type: 'fullscreenConfirm', pending: false });
+        if (m.answer !== 'cancel') setFullscreen(true);
+        return;
+      }
       if (Object.prototype.hasOwnProperty.call(COMMAND_TOASTS, m.type) && COMMAND_TOASTS[m.type]) {
         deliver({ type: 'toast', text: COMMAND_TOASTS[m.type] });
       }
@@ -208,9 +211,9 @@
       const n = Number(ms);
       deliver({ type: 'toast', text: String(text || ''), ...(n > 0 ? { ms: Math.min(MAX_TOAST_MS, Math.round(n)) } : {}) });
     }
-    function setFocus(/** @type {boolean} */ active) {
-      focusMode = active;
-      deliver({ type: 'focusMode', active });
+    function setFullscreen(/** @type {boolean} */ active) {
+      fullscreen = active;
+      deliver({ type: 'fullscreen', active });
     }
 
     const host = {
@@ -226,12 +229,12 @@
         for (const k of PREF_KEYS) if (p && p[k] !== undefined) prefs[k] = p[k];
         deliver({ type: 'playbackPrefs', prefs: { ...prefs } });
       },
-      /** The user left VS Code's Zen Mode by other means (Escape twice, the command palette). */
-      exitFocusMode() { setFocus(false); },
+      /** The user left Theater fullscreen (Escape, F, or Exit Fullscreen). */
+      exitFullscreen() { setFullscreen(false); },
       toast,
       snapshot: () => ({
         gen, folder, railOpen, tiles: tiles.slice(), current, tileOrder: tileOrder.slice(),
-        tileSize: tileSize && { ...tileSize }, leftCompare: leftCompare && { ...leftCompare }, prefs: { ...prefs }, focusMode,
+        tileSize: tileSize && { ...tileSize }, leftCompare: leftCompare && { ...leftCompare }, prefs: { ...prefs }, fullscreen,
       }),
     };
     return /** @satisfies {HostAdapter} */ (host);

@@ -105,7 +105,7 @@ export class PanelAndChromeManager {
   private readonly overlayState = signal<OverlayId | null>(null);
   private readonly railOpenState = signal(false);
   private readonly captureState = signal(false);
-  private readonly focusState = signal(false);
+  private readonly fullscreenState = signal(false);
 
   constructor(scheduler: IScheduler) {
     this.toasts = new ToastPresenter(scheduler);
@@ -115,7 +115,7 @@ export class PanelAndChromeManager {
   get overlay(): ReadonlySignal<OverlayId | null> { return this.overlayState; }
   get railOpen(): ReadonlySignal<boolean> { return this.railOpenState; }
   get capture(): ReadonlySignal<boolean> { return this.captureState; }
-  get focusMode(): ReadonlySignal<boolean> { return this.focusState; }
+  get fullscreen(): ReadonlySignal<boolean> { return this.fullscreenState; }
 
   openPanel(id: PanelId, subpage: string | null = null): void {
     this.overlayState.value = null;
@@ -169,9 +169,9 @@ export class PanelAndChromeManager {
     return true;
   }
 
-  setFocusMode(on: boolean): boolean {
-    if (this.focusState.peek() === on) return false;
-    this.focusState.value = on;
+  setFullscreen(on: boolean): boolean {
+    if (this.fullscreenState.peek() === on) return false;
+    this.fullscreenState.value = on;
     return true;
   }
 

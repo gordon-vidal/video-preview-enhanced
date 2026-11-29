@@ -47,9 +47,8 @@ const SETTING_ACTIONS = /** @type {Record<string, string>} */ ({
   transcodeSettings: '@id:videoPreviewEnhanced.transcode',
   whenSlowSettings: '@id:videoPreviewEnhanced.whenSlow',
   fastPreviewSettings: '@id:videoPreviewEnhanced.fastPreviewWhenBehind',
-  zenLayoutSettings: '@id:zenMode.centerLayout',
 });
-const NOTICES = new Set(['hideSlowPlaybackNotice', 'hideReducedResNotice', 'hideZenLayoutNotice']);
+const NOTICES = new Set(['hideSlowPlaybackNotice', 'hideReducedResNotice']);
 
 /**
  * @typedef {import('./unified-session').UnifiedSession} UnifiedSession
@@ -244,8 +243,9 @@ function applyNativeBudget(entries, opts = {}) {
  * @param {(file: string) => Promise<number>} [o.deps.rotationOf]
  * @param {(label: string, defaultUri: any, many: boolean) => Promise<any[] | undefined>} [o.deps.pick]
  * @param {(m: any, from: any) => any} [o.deps.setPlaybackPrefs]
- * @param {(what: 'toggle' | 'exited', viewer: any) => any} [o.deps.focusMode]
- * @param {() => any} [o.deps.zenFullWidth]  "Fill the screen": turns Zen Mode's centered layout off
+ * @param {(viewer: import('./ts/fullscreen-controller').FullscreenViewer) => Promise<void>} [o.deps.fullscreen]
+ * @param {(viewer: import('./ts/fullscreen-controller').FullscreenViewer, answer: 'remember' | 'once' | 'cancel')
+ *   => Promise<void>} [o.deps.fullscreenAnswer]
  * @param {(uri: UriLike, log: (m: string) => void) => Promise<any[]>} [o.deps.findSidecars]  sidecar subtitles
  * @param {(c: ViewerClip | null, viewer: any) => Promise<any[] | undefined>} [o.deps.loadSubtitles]
  *   "Load subtitles…": the picked files as { id, name, data }
@@ -927,7 +927,6 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
   async function onAction(id, m) {
     if (id === 'fullRes') return useFullRes();
     if (id === 'setupFfmpeg') return deps.setupFfmpeg ? deps.setupFfmpeg() : undefined;
-    if (id === 'zenFullWidth') return deps.zenFullWidth ? deps.zenFullWidth() : undefined;
     if (id === 'whenSlow') {
       return (m.value === 'every' || m.value === 'skip') && deps.setSetting ? deps.setSetting('whenSlow', m.value) : undefined;
     }
@@ -1180,7 +1179,8 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
     onTileSize: () => resizeDecoders(),
     onCopyText: (text) => vscode.env.clipboard.writeText(text),
     onOpenSettings: () => vscode.commands.executeCommand('workbench.action.openSettings', '@ext:gordon-vidal.video-preview-enhanced'),
-    onFocusMode: (what) => (deps.focusMode ? deps.focusMode(what, viewer) : undefined),
+    onFullscreen: () => deps.fullscreen?.(viewer),
+    onFullscreenAnswer: (answer) => deps.fullscreenAnswer?.(viewer, answer),
     onPlaybackPrefs: (m) => (deps.setPlaybackPrefs ? deps.setPlaybackPrefs(m, viewer) : undefined),
     onRailMessage,
     onLoadSubs: (c) => loadSubs(/** @type {any} */ (c)),
@@ -1315,7 +1315,7 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
     session, panel, addUri, receive, dispose, grabFrame, railHandoff, useFullRes,
     /** The folder the rail is currently browsing, or null. */
     railDir: () => (rail ? rail.dir() : railBrowse),
-    /** Host -> page, for the broadcasts every open page gets (playback prefs, Zen Mode, live settings). @param {any} m */
+    /** Host -> page, for the broadcasts every open page gets (playback prefs and live settings). @param {any} m */
     post: (m) => session.post(m),
     /** An A-B export from a command: the page answers with its range (then: 'export' | 'clip' | 'ffmpeg'). @param {string} [then] */
     queryAb: (then) => postAny(then ? { type: 'abQuery', then } : { type: 'abQuery' }),

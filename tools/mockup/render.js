@@ -32,8 +32,9 @@ const SCENARIOS = {
   // the host sends it, `slow` / `reducedRes` go through media/slow-notice.js / media/reduced-res-notice.js, `clipRefusal`
   // through the notice controller.
   notice: {
-    tiles: ['clip-0'], capture: false, layout: 'grid', railOpen: false, notice: { host: { type: 'zenLayoutOffer' } },
-    label: 'Notice: Zen Mode full width (F)',
+    tiles: ['clip-0'], capture: false, layout: 'grid', railOpen: false,
+    notice: { host: { type: 'fullscreenConfirm', pending: true } },
+    label: 'Notice: fullscreen',
   },
   'notice-reduced-res': {
     tiles: ['clip-0'], capture: false, layout: 'grid', railOpen: false,

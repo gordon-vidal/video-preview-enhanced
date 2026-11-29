@@ -2,6 +2,10 @@
 
 Short, durable records of key product and architecture decisions.
 
+## Records
+
+- [0006: Theater fullscreen mode](0006-theater-fullscreen-mode.md)
+
 ## Rules
 
 - **Keep every ADR super short** — a few tight bullet points, no essays.

@@ -2,7 +2,7 @@
 
 ## Commands
 
-Most palette commands are under **Video Preview**. The Compare actions below use **Video Preview Enhanced**.
+Most palette commands are under **Video Preview**. The Compare and Exit Fullscreen commands use **Video Preview Enhanced**.
 
 | Command | What it does |
 |---|---|
@@ -31,6 +31,7 @@ Most palette commands are under **Video Preview**. The Compare actions below use
 | Open Video URL… | Plays a video from an http(s) URL: a direct file link, an HLS (`.m3u8`) or DASH (`.mpd`) stream ([Network URLs](urls.md)). Also **Open video URL…** in the player's ⚙ panel |
 | Open Video URL to the Side… / Open Video URL in New Window… | The same, in the editor group beside the current one or in a new window |
 | Play Image Sequence | Plays a folder of numbered images (Command Palette only) |
+| Exit Fullscreen | Ends Theater in all windows and restores workbench settings. Works without an open player. |
 | Show Log | Shows the extension's log, useful for bug reports |
 
 The Explorer commands accept videos, folders and mixed selections. Folders contribute their direct video files in

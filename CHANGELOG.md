@@ -2,8 +2,9 @@
 
 ## Unreleased
 
+- **Fullscreen:** Press F or double-click to fill the VS Code window. Esc exits Theater in all windows and restores
+  your workbench settings. The **Exit Fullscreen** command also works without an open player.
 - CC opens a subtitle popover with track selection, text size, Outline or Box background, and per-video delay. Text cues retain formatting and move up while the popover is open. Press `C` to turn subtitles on or off.
-
 - Autoplay shows **Click to unmute** when VS Code blocks sound, including for image sequences with a WAV sidecar. In Compare, the selected sound tile shows the same prompt. Click or press a key in the player to restore sound as the video plays. New tabs remember the last mute choice, and ? ? Autoplay includes **Play when opened**.
 
 ## 0.13.3 (2026-11-29)

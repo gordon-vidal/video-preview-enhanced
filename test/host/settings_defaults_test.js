@@ -29,8 +29,11 @@ function settingValues(config) {
   };
 }
 
-// These settings are resolved by the viewer's Compare commands or file associations, or are deprecated and ignored.
-const otherDefaults = { advancedMode: false, 'compare.openTogether': true, 'compare.maxVideos': 8, overrideFileIcons: true };
+// These settings are resolved by Compare, file associations, or Theater, or are deprecated and ignored.
+const otherDefaults = {
+  advancedMode: false, 'compare.openTogether': true, 'compare.maxVideos': 8,
+  'fullscreen.saved': undefined, overrideFileIcons: true,
+};
 assert.deepStrictEqual(resolved, fallback, 'the host fallback and manifest-backed configuration must agree');
 const expected = { ...settingValues(fallback), ...otherDefaults };
 assert.deepStrictEqual(Object.keys(manifest).sort(), Object.keys(expected).map((k) => section + '.' + k).sort());

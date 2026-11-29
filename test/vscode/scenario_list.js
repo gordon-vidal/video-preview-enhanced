@@ -26,6 +26,12 @@ const COMPARE = [
 
 module.exports = [
   {
+    name: 'theater',
+    journey: 'Enter Theater in the player and Compare, switch between them and restore workbench settings',
+    sources: ['src/ts/fullscreen-controller.ts', 'src/vscode-workbench.js', 'media/ui/FullscreenChrome.ts'],
+    steps: [{ case: 'theater' }],
+  },
+  {
     name: 'open-formats',
     journey: 'A user without ffmpeg opens each kind of file: the right decoder (GPU for H.264 / VP8 in every container, WebAssembly for the rest), it plays, a paused seek lands',
     sources: [...HOST, ...ENGINE, ...UNIFIED_MEDIA, 'media/frame-player.js'],
