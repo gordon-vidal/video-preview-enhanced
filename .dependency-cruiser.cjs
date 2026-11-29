@@ -9,6 +9,20 @@ module.exports = {
       to: { pathNot: '^media/(?:playback/|(?:autoplay|abloop|player-state)\\.js$)' },
     },
     {
+      name: 'session-core-pure-imports',
+      comment: 'media/session/ is the headless session (ADR 0005): only its own modules and the signals core; no host, '
+        + 'UI, decoder, worker or engine code.',
+      severity: 'error',
+      from: { path: '^media/session/' },
+      to: { pathNot: '^(?:media/session/|node_modules/@preact/signals-core/)' },
+    },
+    {
+      name: 'session-core-no-core',
+      severity: 'error',
+      from: { path: '^media/session/' },
+      to: { dependencyTypes: ['core'] },
+    },
+    {
       name: 'no-circular',
       severity: 'error',
       from: { path: '^(src|media)/' },

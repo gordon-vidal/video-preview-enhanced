@@ -1,0 +1,251 @@
+import { computed, signal, type ReadonlySignal } from '@preact/signals-core';
+import type { ClipId, ClipInfo, Direction, LayoutMode, TileOffset } from './contracts';
+
+const TILE_KEYS = 'ABCDEFGHIJKLMNOP';
+export const MAX_VIDEOS_LIMIT = TILE_KEYS.length;
+export const DEFAULT_MAX_VIDEOS = 8;
+/** One ms nudge (media/compare.js nudge). */
+const MS_STEP = 10;
+const IN_STEP: TileOffset = { unit: 'frames', value: 0 };
+
+export interface CompareState {
+  readonly tiles: readonly ClipInfo[];
+  readonly layout: LayoutMode;
+  readonly spotlightId: ClipId | null;
+  readonly clockId: ClipId | null;
+  readonly soundId: ClipId | null;
+  readonly offsets: Readonly<Record<ClipId, TileOffset>>;
+  readonly split: number;
+  readonly maxVideos: number;
+}
+
+export type AddResult = 'added' | 'duplicate' | 'full';
+
+export const tileLetter = (index: number): string => TILE_KEYS.charAt(index) || '?';
+
+const clampMax = (n: number): number => Math.max(2, Math.min(MAX_VIDEOS_LIMIT, Math.floor(n) || DEFAULT_MAX_VIDEOS));
+
+const roundOffset = (o: TileOffset): TileOffset => {
+  const v = o.unit === 'ms' ? Math.round(o.value * 1000) / 1000 : Math.round(o.value);
+  return { unit: o.unit, value: Number.isFinite(v) && v !== 0 ? v : 0 };
+};
+
+/**
+ * Restores every cross-field invariant (media/player-state.js reconcile): clock, sound and Spotlight point at tiles
+ * that exist, one offset per tile, and a layout valid for the tile count. Every change goes through here.
+ */
+function reconcile(s: CompareState): CompareState {
+  const ids = s.tiles.map((c) => c.id);
+  const first = ids[0] ?? null;
+  const has = (id: ClipId | null): id is ClipId => id !== null && ids.includes(id);
+  let layout = s.layout;
+  if (ids.length < 2 || (layout === 'split' && ids.length !== 2)) layout = 'grid';
+  const offsets: Record<ClipId, TileOffset> = {};
+  // A single player has nothing to be offset against.
+  for (const id of ids) offsets[id] = ids.length < 2 ? IN_STEP : roundOffset(s.offsets[id] ?? IN_STEP);
+  return {
+    ...s,
+    layout,
+    spotlightId: layout === 'spotlight' ? (has(s.spotlightId) ? s.spotlightId : first) : null,
+    clockId: has(s.clockId) ? s.clockId : first,
+    soundId: has(s.soundId) ? s.soundId : first,
+    offsets,
+    split: Math.max(0, Math.min(1, Number.isFinite(s.split) ? s.split : 0.5)),
+  };
+}
+
+/** The tiles on screen: one video (the single player) up to `maxVideos` in Compare, and who owns clock and sound. */
+export class CompareCoordinator {
+  private readonly state = signal<CompareState>(reconcile({
+    tiles: [], layout: 'grid', spotlightId: null, clockId: null, soundId: null, offsets: {}, split: 0.5,
+    maxVideos: DEFAULT_MAX_VIDEOS,
+  }));
+  readonly clock: ReadonlySignal<ClipInfo | null> = computed(() => {
+    const s = this.state.value;
+    return s.tiles.find((c) => c.id === s.clockId) ?? null;
+  });
+
+  constructor(private readonly platformMax: number) {
+    this.commit({ ...this.state.peek(), maxVideos: Math.min(clampMax(platformMax), DEFAULT_MAX_VIDEOS) });
+  }
+
+  get view(): ReadonlySignal<CompareState> { return this.state; }
+
+  ids(): ClipId[] {
+    return this.state.peek().tiles.map((c) => c.id);
+  }
+
+  has(id: ClipId): boolean {
+    return this.ids().includes(id);
+  }
+
+  clip(id: ClipId): ClipInfo | null {
+    return this.state.peek().tiles.find((c) => c.id === id) ?? null;
+  }
+
+  count(): number {
+    return this.state.peek().tiles.length;
+  }
+
+  /** The host's session: its clips in order and its cap (never above what the platform allows). */
+  load(clips: readonly ClipInfo[], maxVideos: number): void {
+    const max = Math.min(clampMax(maxVideos), clampMax(this.platformMax));
+    const unique = clips.filter((c, i) => clips.findIndex((d) => d.id === c.id) === i).slice(0, max);
+    this.commit({ ...this.state.peek(), tiles: unique, maxVideos: max, layout: 'grid', offsets: {} });
+  }
+
+  /** The single player: exactly this clip. */
+  single(clip: ClipInfo): void {
+    this.commit({ ...this.state.peek(), tiles: [clip], layout: 'grid', offsets: {}, clockId: clip.id, soundId: clip.id });
+  }
+
+  add(clip: ClipInfo): AddResult {
+    const s = this.state.peek();
+    if (s.tiles.some((c) => c.id === clip.id)) return 'duplicate';
+    if (s.tiles.length >= s.maxVideos) return 'full';
+    this.commit({ ...s, tiles: [...s.tiles, clip] });
+    return 'added';
+  }
+
+  /** False when the clip is not there or is the last one (the single player never goes empty this way). */
+  remove(id: ClipId): boolean {
+    const s = this.state.peek();
+    if (s.tiles.length <= 1 || !this.has(id)) return false;
+    // Removing the enlarged tile collapses Spotlight: the user did not pick a new main tile.
+    const layout = s.spotlightId === id ? 'grid' : s.layout;
+    this.commit({ ...s, tiles: s.tiles.filter((c) => c.id !== id), layout });
+    return true;
+  }
+
+  /** The host took a clip away (file deleted, rail click): this may empty the view. */
+  drop(id: ClipId): boolean {
+    const s = this.state.peek();
+    if (!this.has(id)) return false;
+    this.commit({ ...s, tiles: s.tiles.filter((c) => c.id !== id), layout: s.spotlightId === id ? 'grid' : s.layout });
+    return true;
+  }
+
+  /** A new video in a tile's slot: it starts in step, and clock / sound / Spotlight follow the slot. */
+  replace(oldId: ClipId, clip: ClipInfo): boolean {
+    const s = this.state.peek();
+    const idx = s.tiles.findIndex((c) => c.id === oldId);
+    if (idx < 0) return false;
+    if (clip.id !== oldId && this.has(clip.id)) return false;
+    const swap = (id: ClipId | null): ClipId | null => (id === oldId ? clip.id : id);
+    const tiles = s.tiles.slice();
+    tiles[idx] = clip;
+    const offsets = { ...s.offsets };
+    delete offsets[oldId];
+    this.commit({
+      ...s, tiles, offsets, spotlightId: swap(s.spotlightId), clockId: swap(s.clockId), soundId: swap(s.soundId),
+    });
+    return true;
+  }
+
+  /** Clip info the decoder learnt (real fps / frame count): same slot, same offsets. */
+  updateInfo(clip: ClipInfo): boolean {
+    const s = this.state.peek();
+    const idx = s.tiles.findIndex((c) => c.id === clip.id);
+    if (idx < 0) return false;
+    const tiles = s.tiles.slice();
+    tiles[idx] = clip;
+    this.commit({ ...s, tiles });
+    return true;
+  }
+
+  /** Offsets, Spotlight and the Split sides follow the clip, not the slot. */
+  move(from: number, to: number): boolean {
+    const s = this.state.peek();
+    const n = s.tiles.length;
+    const ok = (i: number): boolean => Number.isInteger(i) && i >= 0 && i < n;
+    if (!ok(from) || !ok(to) || from === to) return false;
+    const tiles = s.tiles.slice();
+    const [moved] = tiles.splice(from, 1);
+    if (!moved) return false;
+    tiles.splice(to, 0, moved);
+    this.commit({ ...s, tiles });
+    return true;
+  }
+
+  swapSides(): boolean {
+    return this.count() === 2 && this.move(0, 1);
+  }
+
+  setLayout(layout: LayoutMode): boolean {
+    const s = this.state.peek();
+    if (s.tiles.length < 2 || (layout === 'split' && s.tiles.length !== 2) || s.layout === layout) return false;
+    this.commit({ ...s, layout, spotlightId: layout === 'spotlight' ? (s.spotlightId ?? s.clockId) : null });
+    return true;
+  }
+
+  /** The camera-app gesture: enlarge into Spotlight, promote a strip tile, or collapse the enlarged one. */
+  toggleEnlarge(id: ClipId): boolean {
+    const s = this.state.peek();
+    if (s.tiles.length < 2 || !this.has(id)) return false;
+    if (s.layout === 'spotlight' && s.spotlightId === id) this.commit({ ...s, layout: 'grid', spotlightId: null });
+    else this.commit({ ...s, layout: 'spotlight', spotlightId: id });
+    return true;
+  }
+
+  /** The seek bar, frame counter and stepping follow another tile's frames. */
+  setClock(id: ClipId): boolean {
+    const s = this.state.peek();
+    if (!this.has(id) || s.clockId === id) return false;
+    this.commit({ ...s, clockId: id });
+    return true;
+  }
+
+  /** A tile's offset in seconds (frames at that tile's own rate). */
+  offsetSeconds(id: ClipId): number {
+    const s = this.state.peek();
+    const o = s.offsets[id] ?? IN_STEP;
+    const c = this.clip(id);
+    if (o.unit === 'ms') return o.value / 1000;
+    return c && c.fps > 0 ? o.value / c.fps : 0;
+  }
+
+  setSound(id: ClipId): boolean {
+    const s = this.state.peek();
+    if (!this.has(id) || s.soundId === id) return false;
+    this.commit({ ...s, soundId: id });
+    return true;
+  }
+
+  setOffset(id: ClipId, offset: TileOffset): boolean {
+    const s = this.state.peek();
+    if (!this.has(id) || s.tiles.length < 2) return false;
+    this.commit({ ...s, offsets: { ...s.offsets, [id]: offset } });
+    return true;
+  }
+
+  nudgeOffset(id: ClipId, direction: Direction): boolean {
+    const o = this.state.peek().offsets[id] ?? IN_STEP;
+    return this.setOffset(id, { unit: o.unit, value: o.value + direction * (o.unit === 'ms' ? MS_STEP : 1) });
+  }
+
+  resetOffset(id: ClipId): boolean {
+    const o = this.state.peek().offsets[id];
+    return !!o && o.value !== 0 && this.setOffset(id, { unit: o.unit, value: 0 });
+  }
+
+  setSplit(ratio: number): boolean {
+    const s = this.state.peek();
+    if (s.layout !== 'split' || !Number.isFinite(ratio)) return false;
+    this.commit({ ...s, split: ratio });
+    return true;
+  }
+
+  /** Keeps one video as the single player (the clock tile by default); null when not in Compare. */
+  leave(keepId?: ClipId): ClipId | null {
+    const s = this.state.peek();
+    if (s.tiles.length < 2) return null;
+    const keep = s.tiles.find((c) => c.id === keepId) ?? s.tiles.find((c) => c.id === s.clockId) ?? s.tiles[0];
+    if (!keep) return null;
+    this.single(keep);
+    return keep.id;
+  }
+
+  private commit(next: CompareState): void {
+    this.state.value = reconcile(next);
+  }
+}

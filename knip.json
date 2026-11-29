@@ -1,5 +1,5 @@
 {
-  "entry": ["test/**/*.js", "media/ui/index.ts", "!test/vscode/.code/**", "!test/vscode/out/**", "!test/out/**"],
-  "project": ["src/**/*.js", "media/ui/**/*.{ts,tsx}"],
+  "entry": ["test/**/*.js", "media/ui/index.ts", "media/session/index.ts", "!test/vscode/.code/**", "!test/vscode/out/**", "!test/out/**"],
+  "project": ["src/**/*.js", "media/ui/**/*.{ts,tsx}", "media/session/**/*.ts"],
   "ignoreExportsUsedInFile": true
 }

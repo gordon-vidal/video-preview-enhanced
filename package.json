@@ -847,7 +847,9 @@
     "build:playback": "node tools/build-playback.js",
     "typecheck:playback": "tsc -p tsconfig.playback.json",
     "typecheck:ui": "tsc -p tsconfig.ui.json",
-    "verify:fast": "npm run typecheck && npm run typecheck:ui && npm run typecheck:playback && node tools/build-ui.js --check && node tools/build-playback.js --check && dependency-cruiser --config .dependency-cruiser.cjs src media && knip && node tools/check-syntax.js && node tools/check-personal-data.js && node tools/check-links.js",
+    "build:session": "node tools/build-session.js",
+    "typecheck:session": "tsc -p tsconfig.session.json",
+    "verify:fast": "npm run typecheck && npm run typecheck:ui && npm run typecheck:playback && npm run typecheck:session && node tools/build-ui.js --check && node tools/build-playback.js --check && node tools/build-session.js --check && dependency-cruiser --config .dependency-cruiser.cjs src media && knip && node tools/check-syntax.js && node tools/check-personal-data.js && node tools/check-links.js",
     "arch:dupes": "jscpd src media",
     "arch:check": "npm run verify:fast && npm run arch:dupes"
   },
@@ -857,6 +859,7 @@
   "devDependencies": {
     "@floating-ui/dom": "^1.8.0",
     "@preact/signals": "^2.11.4",
+    "@preact/signals-core": "^1.14.5",
     "dependency-cruiser": "^17.4.3",
     "esbuild": "^0.28.2",
     "jscpd": "^5.4.3",
