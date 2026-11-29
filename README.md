@@ -1,8 +1,8 @@
 # <img src="media/icon.png" alt="" width="36" height="36" align="absmiddle"> Video Preview Enhanced
 
 [![CI](https://github.com/gordon-vidal/video-preview-enhanced/actions/workflows/ci.yml/badge.svg)](https://github.com/gordon-vidal/video-preview-enhanced/actions/workflows/ci.yml)
-[![Visual Studio Marketplace Version](https://img.shields.io/visual-studio-marketplace/v/gordon-vidal.video-preview-enhanced?label=Visual%20Studio%20Marketplace)](https://marketplace.visualstudio.com/items?itemName=gordon-vidal.video-preview-enhanced)
-[![Visual Studio Marketplace Downloads](https://img.shields.io/visual-studio-marketplace/d/gordon-vidal.video-preview-enhanced?label=marketplace%20downloads)](https://marketplace.visualstudio.com/items?itemName=gordon-vidal.video-preview-enhanced)
+[![Visual Studio Marketplace Version](https://vsmarketplacebadges.dev/version/gordon-vidal.video-preview-enhanced.svg)](https://marketplace.visualstudio.com/items?itemName=gordon-vidal.video-preview-enhanced)
+[![Visual Studio Marketplace Downloads](https://vsmarketplacebadges.dev/downloads-short/gordon-vidal.video-preview-enhanced.svg?label=marketplace%20downloads)](https://marketplace.visualstudio.com/items?itemName=gordon-vidal.video-preview-enhanced)
 [![Open VSX Version](https://img.shields.io/open-vsx/v/gordon-vidal/video-preview-enhanced?label=open%20vsx)](https://open-vsx.org/extension/gordon-vidal/video-preview-enhanced)
 [![Open VSX Downloads](https://img.shields.io/open-vsx/dt/gordon-vidal/video-preview-enhanced?label=open%20vsx%20downloads)](https://open-vsx.org/extension/gordon-vidal/video-preview-enhanced)
 [![License: MIT](https://img.shields.io/github/license/gordon-vidal/video-preview-enhanced?color=blue)](LICENSE)
