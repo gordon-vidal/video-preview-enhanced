@@ -35,6 +35,7 @@
     "media/folder-rail.js",
     "media/autoplay.js",
     "media/ui/DesktopInputAdapter.ts",
+    "media/ui/SeekBarMapper.ts",
     "media/playback/transport.ts",
     "media/playback/sync.ts",
     "media/playback/player.ts",

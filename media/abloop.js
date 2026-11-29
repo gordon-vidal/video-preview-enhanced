@@ -112,6 +112,10 @@
     let active = false;
     const at = (/** @type {any} */ e) => {
       const r = o.rect();
+      if (typeof o.mapPointer === 'function') {
+        const mapped = o.mapPointer(e.clientX, r);
+        if (mapped) return mapped;
+      }
       return snapPin(r.width > 0 ? (e.clientX - r.left) / r.width : 0, o.n(), o.fps(), o.dur());
     };
     const stop = (/** @type {any} */ e) => { e.stopPropagation(); };

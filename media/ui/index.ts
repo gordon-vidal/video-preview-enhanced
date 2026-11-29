@@ -23,3 +23,5 @@ export const ready = true;
 
 export { DesktopInputAdapter, keyCommand } from './DesktopInputAdapter';
 export { FullscreenChrome } from './FullscreenChrome';
+export { SeekBarMapper } from './SeekBarMapper';
+export type { SeekBarMapperOptions, SeekBarRect, SeekBarTimeline, SeekPoint } from './SeekBarMapper';

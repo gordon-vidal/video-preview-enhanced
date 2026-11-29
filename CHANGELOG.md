@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Seek bar clicks match the hover preview:** clicking or dragging the seek bar, pressing digit keys, or dragging A–B pins now uses one shared pointer-to-frame mapping, so the player always lands on the exact time and frame shown in the hover preview tip.
 - **Fullscreen:** Press F or double-click to fill the VS Code window. Esc exits Theater in all windows and restores
   your workbench settings. The **Exit Fullscreen** command also works without an open player.
 - CC opens a subtitle popover with track selection, text size, Outline or Box background, and per-video delay. Text cues retain formatting and move up while the popover is open. Press `C` to turn subtitles on or off.

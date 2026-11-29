@@ -3,8 +3,12 @@
 
 /** Keep range drags on the input even outside the webview. Native keyboard input stays enabled. */
 const VpeRangeDrag = {
-  bindSeek(input, { preview, finish, commit }) {
+  bindSeek(input, { preview, finish, commit, mapPointer, mapValue }) {
     let pending = null;
+    const readValue = () => {
+      const mapped = mapValue ? mapValue(input.value) : Number(input.value);
+      return Number.isFinite(mapped) ? mapped : Number(input.value);
+    };
     const drag = VpeRangeDrag.bind(input, (event) => {
       const target = pending;
       pending = null;
@@ -12,12 +16,12 @@ const VpeRangeDrag = {
       if (target !== null && event?.type === 'pointerup') commit(target);
     }, () => {
       if (pending === null) {
-        pending = Number(input.value);
+        pending = readValue();
         preview(pending);
       }
-    });
+    }, mapPointer ? { mapPointer } : undefined);
     input.addEventListener('input', () => {
-      const frame = Number(input.value);
+      const frame = readValue();
       if (drag.dragging()) {
         pending = frame;
         preview(frame);
@@ -28,19 +32,26 @@ const VpeRangeDrag = {
     return drag;
   },
 
-  bind(input, onEnd = () => {}, onStart = () => {}) {
+  bind(input, onEnd = () => {}, onStart = () => {}, opts = {}) {
     const win = input.ownerDocument.defaultView;
     const emit = (type) => input.dispatchEvent(new win.Event(type, { bubbles: true }));
+    const mapPointer = opts && typeof opts.mapPointer === 'function' ? opts.mapPointer : null;
     let pointerId = null;
 
     function move(e) {
       if (e.pointerId !== pointerId) return;
-      const { left, width } = input.getBoundingClientRect();
-      if (!width) return;
-      const min = Number(input.min), max = Number(input.max), step = Number(input.step);
-      const fraction = Math.max(0, Math.min(1, (e.clientX - left) / width));
+      const rect = input.getBoundingClientRect();
+      if (!rect.width) return;
       const old = input.value;
-      input.value = String(min + Math.round(fraction * (max - min) / step) * step);
+      if (mapPointer) {
+        const mapped = mapPointer(e.clientX, rect);
+        if (!Number.isFinite(mapped)) return;
+        input.value = String(mapped);
+      } else {
+        const min = Number(input.min), max = Number(input.max), step = Number(input.step);
+        const fraction = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+        input.value = String(min + Math.round(fraction * (max - min) / step) * step);
+      }
       // The native range normalizes and clamps the assigned value.
       if (input.value !== old) emit('input');
     }
@@ -98,4 +109,5 @@ const VpeRangeDrag = {
   },
 };
 
+if (typeof window !== 'undefined') window.VpeRangeDrag = VpeRangeDrag;
 if (typeof module !== 'undefined') module.exports = VpeRangeDrag;

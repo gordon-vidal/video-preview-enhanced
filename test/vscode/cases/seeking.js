@@ -123,6 +123,32 @@ module.exports = [{
             await P.waitState((x) => x.toast === 'A–B range cleared', { what: 'A–B range cleared toast' });
             await P.checkTelemetry(ok, 'abloop/s_h264.mp4 continuity');
           });
+
+          // Hover tip vs pointer click on #seek: clicking a previewed spot lands on the exact frame the tip showed.
+          await R.run('tip-click/s_h264.mp4', async (ok) => {
+            P ||= await lib.open(vs, h, lib.clip(name));
+            const s0 = await P.waitFirstFrame();
+            if (s0.playing) {
+              P.pause();
+              await P.waitState((x) => !x.playing, { what: 'paused' });
+            }
+            const [sx, sy, sw, sh] = (await P.state()).seekRect;
+            ok(sw > 50, `seek bar width ${sw}`);
+            for (const frac of [0.08, 0.37, 0.92]) {
+              const x = sx + sw * frac;
+              const y = sy + sh / 2;
+              P.dom('mousemove', x, y, { target: 'seek' });
+              const hv = await P.waitState((s) => s.tip && !s.tip.hidden && /#\d+/.test(s.tip.text || ''), { what: `hover tip at ${frac}` });
+              const m = /#(\d+)/.exec(hv.tip.text);
+              ok(m, `tip "${hv.tip.text}" has frame number`);
+              const want = Number(m[1]) - 1;
+              P.dom('pointerdown', x, y, { target: 'seek' });
+              P.dom('pointerup', x, y, { target: 'seek' });
+              await P.expectFrame(want, `click at ${frac} matches tip #${want + 1}`, 15000);
+              const landed = await P.state();
+              ok(landed.seekValue === want, `slider value ${landed.seekValue} matches tip frame ${want}`);
+            }
+          });
         }
       } finally { if (P) await P.close(); }
     }

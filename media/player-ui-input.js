@@ -71,38 +71,59 @@
   /**
    * Seek bar hover tip and thumbnail. The tip follows the pointer over the bar, and the slider value while the bar
    * is being dragged (also off the bar); it hides on leave unless a drag is on.
-   * @param {{ seekEl: any, tipEl: any, thumbCanvas?: any, win?: any, getInfo: () => SeekInfo | null | undefined,
+   * @param {{ seekEl: any, tipEl: any, thumbCanvas?: any, win?: any, mapper?: import('./ui/SeekBarMapper').SeekBarMapper,
+   *   getInfo: () => SeekInfo | null | undefined,
    *   onThumbnail?: (seconds: number, canvas: any, scrubbing: boolean, place: { px: number, width: number }) => void,
    *   onThumbnailLeave?: (immediate: boolean) => void }} o
    */
-  function bindSeekHover({ seekEl, tipEl, thumbCanvas, win, getInfo, onThumbnail, onThumbnailLeave }) {
+  function bindSeekHover({ seekEl, tipEl, thumbCanvas, win, mapper, getInfo, onThumbnail, onThumbnailLeave }) {
     let dragging = false;
     let over = false;
+    function renderPoint(/** @type {SeekInfo} */ info, /** @type {{ time: number, frame: number | undefined, px: number, width: number }} */ pt) {
+      const fmt = info.formatTime || fmtClock;
+      const chapter = info.chapterAt ? info.chapterAt(pt.time) : null;
+      const knownFrames = pt.frame !== undefined;
+      tipEl.textContent = formatSeekTip({ letter: info.letter, timeText: fmt(pt.time), frame: pt.frame, knownFrames, chapterTitle: chapter || '' });
+      const tipX = mapper ? mapper.clampTipX(pt.px, pt.width, TIP_EDGE) : clamp(pt.px, TIP_EDGE, Math.max(TIP_EDGE, pt.width - TIP_EDGE));
+      tipEl.style.left = `${tipX}px`;
+      tipEl.hidden = false;
+      if (onThumbnail) onThumbnail(pt.time, thumbCanvas, !!(info.scrubbing || dragging), { px: pt.px, width: pt.width });
+      return { t: pt.time, frame: pt.frame, px: pt.px, width: pt.width };
+    }
     /** Shows the tip for a position `x` (0..1) along the bar; returns what it showed, or null. */
     function showFraction(/** @type {number} */ x) {
       const info = getInfo();
       if (!info) return null;
+      const width = seekEl.getBoundingClientRect().width;
+      if (mapper) {
+        const pt = mapper.fromFraction(x, info, width);
+        return pt ? renderPoint(info, pt) : null;
+      }
       const n = Math.max(0, Math.floor(info.frames || 0));
       const dur = info.duration || 0;
       if (!n && !dur) return null;
-      const width = seekEl.getBoundingClientRect().width;
       x = clamp(Number.isFinite(x) ? x : 0, 0, 1);
       const frame = n ? Math.round(x * (n - 1)) : undefined;
-      const t = n ? /** @type {number} */ (frame) / (info.fps || 30) : x * dur;
-      const fmt = info.formatTime || fmtClock;
-      const chapter = info.chapterAt ? info.chapterAt(t) : null;
-      tipEl.textContent = formatSeekTip({ letter: info.letter, timeText: fmt(t), frame, knownFrames: !!n, chapterTitle: chapter || '' });
-      const px = x * width;
-      tipEl.style.left = `${clamp(px, TIP_EDGE, Math.max(TIP_EDGE, width - TIP_EDGE))}px`;
-      tipEl.hidden = false;
-      if (onThumbnail) onThumbnail(t, thumbCanvas, !!(info.scrubbing || dragging), { px, width });
-      return { t, frame, px, width };
+      const time = n ? /** @type {number} */ (frame) / (info.fps || 30) : x * dur;
+      return renderPoint(info, { time, frame, px: x * width, width });
     }
     function showAt(/** @type {number} */ clientX) {
       const r = seekEl.getBoundingClientRect();
+      if (mapper) {
+        const info = getInfo();
+        if (!info) return null;
+        const pt = mapper.fromClientX(clientX, r, info);
+        return pt ? renderPoint(info, pt) : null;
+      }
       return showFraction(r.width ? (clientX - r.left) / r.width : 0);
     }
     function showValue() {
+      if (mapper) {
+        const info = getInfo();
+        if (!info) return null;
+        const pt = mapper.fromValue(seekEl.value, info, seekEl.getBoundingClientRect().width);
+        return pt ? renderPoint(info, pt) : null;
+      }
       const max = Number(seekEl.max) || 0;
       return showFraction(max ? Number(seekEl.value) / max : 0);
     }
@@ -112,7 +133,11 @@
     }
     const onMove = (/** @type {any} */ e) => { over = true; if (!dragging) showAt(e.clientX); };
     const onLeave = () => { over = false; if (!dragging) hide(false); };
-    const onDown = (/** @type {any} */ e) => { if (e.button === 0 || e.button === undefined) dragging = true; };
+    const onDown = (/** @type {any} */ e) => {
+      if (e.button !== 0 && e.button !== undefined) return;
+      dragging = true;
+      if (Number.isFinite(e.clientX)) showAt(e.clientX);
+    };
     const onInput = () => { if (dragging) showValue(); };
     const onUp = () => {
       if (!dragging) return;

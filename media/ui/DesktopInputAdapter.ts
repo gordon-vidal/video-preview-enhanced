@@ -72,6 +72,7 @@ interface SeekHoverOptions {
   tipEl: HTMLElement;
   thumbCanvas?: HTMLCanvasElement;
   win: Window;
+  mapper?: import('./SeekBarMapper').SeekBarMapper;
   getInfo(): { frames: number; fps: number; duration: number; letter?: string; formatTime(time: number): string };
   onThumbnail?: (time: number, canvas: HTMLCanvasElement, scrubbing: boolean, place: { px: number; width: number }) => void;
   onThumbnailLeave(immediate: boolean): void;

@@ -205,10 +205,12 @@
    * @param {any} VpeAbLoop media/abloop.js
    * @param {{ a: any, b: any, seek: any, tip?: any }} els
    * @param {{ ready: () => boolean, n: () => number, fps: () => number, dur: () => number,
+   *   mapper?: import('./ui/SeekBarMapper').SeekBarMapper,
    *   tipLabel: (snap: { f: number, t: number }) => string,
    *   commit: (which: 'a' | 'b', snap: { f: number, t: number }) => void, end: () => void }} src
    */
   function bindAbPins(VpeAbLoop, els, src) {
+    const mapper = src.mapper || null;
     for (const which of /** @type {('a' | 'b')[]} */ (['a', 'b'])) {
       const pin = els[which];
       if (!pin) continue;
@@ -217,14 +219,23 @@
         n: () => (src.ready() ? src.n() : 0),
         fps: () => (src.ready() ? src.fps() : 0),
         dur: () => (src.ready() ? src.dur() : 0),
-        move(/** @type {string} */ w, /** @type {{ f: number, t: number }} */ snap, /** @type {number} */ clientX) {
+        ...(mapper ? {
+          mapPointer: (/** @type {number} */ clientX, /** @type {{ left: number, width: number }} */ rect) => {
+            if (!src.ready()) return { f: 0, t: 0, percent: 0 };
+            const pt = mapper.fromClientX(clientX, rect, { frames: src.n(), fps: src.fps(), duration: src.dur() });
+            return pt ? { f: pt.frame ?? 0, t: pt.time, percent: pt.percent } : { f: 0, t: 0, percent: 0 };
+          },
+        } : {}),
+        move(/** @type {string} */ w, /** @type {{ f: number, t: number, percent?: number }} */ snap, /** @type {number} */ clientX) {
           if (!src.ready()) return;
           const n = src.n();
-          pin.style.left = `${pinPercent(snap, n, src.dur())}%`;
+          const pct = typeof snap.percent === 'number' ? snap.percent : pinPercent(snap, n, src.dur());
+          pin.style.left = `${pct}%`;
           if (!els.tip) return;
           const r = els.seek.getBoundingClientRect();
           els.tip.textContent = `${w.toUpperCase()} ${src.tipLabel(snap)}${n ? ` · #${snap.f + 1}` : ''}`;
-          els.tip.style.left = `${Math.max(30, Math.min(r.width - 30, clientX - r.left))}px`;
+          const tipX = mapper ? mapper.clampTipX(clientX - r.left, r.width) : Math.max(30, Math.min(r.width - 30, clientX - r.left));
+          els.tip.style.left = `${tipX}px`;
           els.tip.hidden = false;
         },
         commit(/** @type {'a' | 'b'} */ w, /** @type {{ f: number, t: number }} */ snap) {
@@ -762,6 +773,12 @@
     let disposed = false;
     const tab = () => S.getTab(ws);
     const fps = () => tab().fps || 24;
+    /** @type {import('./ui/SeekBarMapper').SeekBarMapper} */
+    const seekMapper = new W.VpeWebviewUi.SeekBarMapper();
+    const seekTimeline = () => {
+      const t = tab();
+      return { frames: t.maxFrame + 1, fps: fps(), duration: t.maxFrame / fps() };
+    };
     const fmt = (/** @type {number} */ f) => formatTime(f, fps(), prefs.timeMode, W.VpeTime ? W.VpeTime.fmtTimecode : null);
     /** The bar's clock (m:ss.mmm, as media/timefmt.js fmtClock): the readout, the seek slider's words, the tips. */
     const clockText = (/** @type {number} */ sec) => (W.VpeTime && W.VpeTime.fmtClock
@@ -1728,7 +1745,10 @@
       stepButton: (/** @type {number} */ dir) => stepBy(W.VpeControls, stepPrefs(), dir, { step: (n) => tp.step(n), skip: (sec) => act.skip(sec) }),
       home: () => tp.seek(0),
       end: () => tp.seek(tab().maxFrame, { pause: true }),
-      seekTenth: (/** @type {number} */ n) => tp.seek((n / 10) * tab().maxFrame),
+      seekTenth: (/** @type {number} */ n) => {
+        const pt = seekMapper.fromFraction(n / 10, seekTimeline());
+        if (pt && pt.frame !== undefined) tp.seek(pt.frame);
+      },
       rateStep: (/** @type {number} */ d) => { setRate(prefs.rate + d * W.VpeControls.SPEED_STEP); toast(W.VpeControls.speedText ? W.VpeControls.speedText(prefs.rate) : `${prefs.rate}×`); },
       /** The reset badge: back to one set speed. */
       rateSet: (/** @type {number} */ r) => { setRate(r); toast(W.VpeControls.speedText ? W.VpeControls.speedText(prefs.rate) : `${prefs.rate}×`); },
@@ -1957,15 +1977,40 @@
     });
     if (volEl) listen(volEl, 'input', () => act.volume(Number(volEl.value)));
     // A drag on the seek bar or the volume keeps going off its edges, even outside the webview (media/range-drag.js:
-    // pointer capture). The seek bar seeks as it goes and lands on the frame where it is let go.
+    // pointer capture). Pointer and keyboard values go through seekMapper so clicks/drags commit the hover tip's frame.
+    const mapSeekPointer = (/** @type {number} */ clientX, /** @type {{ left: number, width: number }} */ rect) => {
+      const pt = seekMapper.fromClientX(clientX, rect, seekTimeline());
+      return pt && pt.frame !== undefined ? pt.frame : NaN;
+    };
+    const mapSeekValue = (/** @type {string | number} */ value) => {
+      const pt = seekMapper.fromValue(value, seekTimeline());
+      return pt && pt.frame !== undefined ? pt.frame : NaN;
+    };
     const RangeDrag = W.VpeRangeDrag || null;
     seekDrag = RangeDrag ? RangeDrag.bindSeek(seekEl, {
       // With seek-bar thumbnails active, hold the main picture while dragging and seek on release (commit).
       preview: (/** @type {number} */ f) => { if (!thumbCanvas) act.seek(f); else render({ skipCells: true }); }, // the time follows the slider
       finish: () => render(),
       commit: (/** @type {number} */ f) => act.seek(f),
+      mapPointer: mapSeekPointer,
+      mapValue: mapSeekValue,
     }) : null;
-    if (!seekDrag) listen(seekEl, 'input', () => act.seek(Number(seekEl.value)));
+    if (!seekDrag) {
+      // Without RangeDrag, still prevent native range thumb-geometry clicks so pointer mapping matches the hover tip.
+      listen(seekEl, 'pointerdown', (/** @type {PointerEvent} */ e) => {
+        if (e.button !== 0 || seekEl.disabled) return;
+        const frame = mapSeekPointer(e.clientX, seekEl.getBoundingClientRect());
+        if (!Number.isFinite(frame)) return;
+        e.preventDefault();
+        seekEl.focus({ preventScroll: true });
+        seekEl.value = String(frame);
+        act.seek(frame);
+      });
+      listen(seekEl, 'input', () => {
+        const frame = mapSeekValue(seekEl.value);
+        if (Number.isFinite(frame)) act.seek(frame);
+      });
+    }
     volDrag = RangeDrag && volEl ? RangeDrag.bind(volEl) : null;
     if (volDrag && W.VpeControls.holdVolumeOpen) W.VpeControls.holdVolumeOpen(volEl);
     cleanups.push(() => { if (seekDrag) seekDrag.stop(); if (volDrag) volDrag.stop(); });
@@ -2011,6 +2056,7 @@
         n: () => tab().maxFrame + 1,
         fps,
         dur: () => tab().maxFrame / fps(),
+        mapper: seekMapper,
         tipLabel: (snap) => clockText(snap.t),
         commit: (w, snap) => act.setMarkAt(w, snap.f),
         end: () => { if (tipEl) tipEl.hidden = true; render(); },
@@ -2029,7 +2075,7 @@
       cleanups.push(() => { if (thumbCanvas.parentNode) thumbCanvas.parentNode.removeChild(thumbCanvas); });
     }
     const seekHover = tipEl ? inputAdapter.bindSeekHover({
-      seekEl, tipEl, thumbCanvas, win,
+      seekEl, tipEl, thumbCanvas, win, mapper: seekMapper,
       getInfo: () => {
         const t = tab();
         return { frames: t.maxFrame + 1, fps: fps(), duration: t.maxFrame / fps(), letter: t.tiles.length >= 2 ? letterOf(t, t.clockId) : undefined, formatTime: clockText };
