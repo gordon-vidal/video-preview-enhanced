@@ -299,9 +299,4 @@ Listed here, reported as KNOWN by the test (not failing it), and removed when th
 - The page simulator reports KNOWN when a toast's hide timer (`media/controls.js`, a bare `setTimeout`)
   outlives the page's `dispose()`. The scripted case and seeded walks check for that timer specifically.
 
-- The Compare join case and seeded add/replace walks report KNOWN when a playing follower falls
-  behind after its only seek arrived before open. The port contract independently checks that the
-  latest pre-open Want lands and is acknowledged. Core reconciliation and preroll are tracked in
-  [ADR 0007](adr/0007-player-owned-playback.md). The restart walk already passes.
-
 Inventory of every test before the layers and where it lives now: [docs/notes/test-inventory.md](notes/test-inventory.md).

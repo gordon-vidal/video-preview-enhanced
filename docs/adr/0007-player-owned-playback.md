@@ -29,7 +29,8 @@ clock far ahead. The simulator previously skipped this decode work.
   use seeks, with no rate nudging or backwards jumps. Move the follower catch-up decision out of
   the engine.
 - Use strict TypeScript classes `PlaybackCore`, `TilePlayback`, `OperationQueue`, and `DriftPolicy`.
-  Use a discriminated union for Opening, Prerolling, Running, Paused, Ended, Failed, and Reopening.
+  Use a discriminated union for Opening (a new or restarted decoder), Prerolling, Holding, Running,
+  Ended, and Failed. Paused is the tab's play state, not a tile state.
   The page creates decoders. A typed `EnginePortAdapter` wraps the existing engine, and a typed
   frame player implements the same port.
 
@@ -51,3 +52,13 @@ lifecycle. A joining tile can show its loading ring while the other tiles keep m
   port-contract coverage for opening during playback.
 - **P1** introduces Want/Have and implements opening and acknowledgement in each port.
 - **P2** migrates the core and page to reconciliation, lifecycle, masking, and shared-clock preroll.
+- **P3** puts rate, loop, follow, and hidden on Want/Have for every tile.
+
+Status (2026-11-29): P0 and P1 are done. P2 is partly done. `TilePlayback`
+(`media/playback/tile-playback.ts`) holds each tile's lifecycle, last target, and seek planner. These replace
+the core's maps and sets. Joins and drift go through Want/Have, using `JoinTiming`, `joinStep`, and `DriftPolicy`
+in `sync.ts`. Lockstep still holds the group for a small lag of a joined follower, but never for a joining one.
+Still to do in P2: the paused and Running seeks still use the seek planner and direct decoder calls, with no
+gen-acked `OperationQueue` yet. Masking still reads the planner's outstanding target. `createPlayer` is not yet
+a `PlaybackCore` class. Lateness is half a second, with no GOP term, because the core does not know the GOP.
+P3 has not started.
