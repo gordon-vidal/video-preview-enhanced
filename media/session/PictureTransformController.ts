@@ -63,10 +63,17 @@ export class PictureTransformController {
   /** A new area or display scale keeps the view, clamped to what the new geometry allows. */
   setViewport(size: Size, dpr?: number, source?: Size): void {
     if (!(size.w >= 0 && size.h >= 0)) return;
+    const wasOverride = this.sourceOverride !== null;
+    const prev = this.viewport.peek();
+    const prevDpr = this.dpr;
     if (dpr !== undefined && Number.isFinite(dpr) && dpr > 0) this.dpr = dpr;
     this.sourceOverride = source && source.w > 0 && source.h > 0 ? Object.freeze({ w: source.w, h: source.h }) : null;
     this.viewport.value = Object.freeze({ w: size.w, h: size.h });
-    this.apply(this.clamped(this.transform.peek()));
+    // Returning from a non-clock tile gesture keeps the shared center (each tile clamps its own pan at draw time).
+    const returningFromOverride = wasOverride && this.sourceOverride === null;
+    if (!returningFromOverride && (prev.w !== size.w || prev.h !== size.h || prevDpr !== this.dpr || this.sourceOverride !== null)) {
+      this.apply(this.clamped(this.transform.peek()));
+    }
   }
 
   mode(): PictureMode {

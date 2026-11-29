@@ -1218,7 +1218,7 @@
         if (!!t.syncMode !== L().syncMode) exec({ type: 'toggleSyncMode' });
         if (t.removeConfirmId) exec({ type: 'setRemoveConfirm', clipId: t.removeConfirmId });
         // The page's shared prefs and position: the session goes on from where the page is.
-        session.handleHostEvent({ type: 'prefs', prefs: { rate: prefs.rate, volume: prefs.volume, muted: prefs.muted, onEnd: prefs.onEnd, picture: t.picMode } });
+        session.handleHostEvent({ type: 'prefs', prefs: { rate: prefs.rate, volume: prefs.volume, muted: prefs.muted, onEnd: prefs.onEnd } });
         if (t.clockId) {
           session.handlePlaybackEvent({ type: 'clipInfo', clip: { id: t.clockId, fps: fps(), frames: t.maxFrame + 1 } });
           exec({ type: 'seekFrame', frame: t.frame });

@@ -2474,6 +2474,41 @@ async function phase34() {
     }, { env: { tickMs: 0 } });
   }
 
+  // Switching from a Fill tab to a Fit tab keeps the shared session picture preference unchanged.
+  {
+    let saved = null;
+    const engine = toolEngine();
+    const baseHost = createFakeHost({ clips: engine.clips });
+    const hostWithStorage = { ...baseHost, storage: { getState: () => saved, setState: (v) => { saved = v; } } };
+    const ws0 = S.createWorkspaceState({ tiles: ['clip-0'] });
+    const two = { ...ws0, tabs: [...ws0.tabs, S.createTab({ id: 2, tiles: ['clip-1'] })] };
+    await mountTools(two, async ({ ui }) => {
+      ui.session().execute({ type: 'setPicture', mode: 'fill' });
+      const prefPic = () => saved && saved.session && saved.session['vpe.session.prefs'] && saved.session['vpe.session.prefs'].picture;
+      assert.strictEqual(prefPic(), 'fill');
+      ui.setState(S.selectTab(ui.getState(), 2));
+      assert.strictEqual(ui.session().layout.value.picture.mode, 'fit');
+      assert.strictEqual(prefPic(), 'fill', 'tab switch must not overwrite shared picture pref');
+    }, { engine, env: { tickMs: 0, host: hostWithStorage } });
+  }
+
+  // Panning a non-clock portrait tile survives the next render returning to the landscape clock tile.
+  {
+    await mountTools({ tiles: ['clip-0', 'clip-1'] }, async ({ ui, dom }) => {
+      const s = ui.session();
+      s.handlePlaybackEvent({ type: 'clipInfo', clip: { id: 'clip-0', width: 1920, height: 1080, fps: 25, frames: 250 } });
+      s.handlePlaybackEvent({ type: 'clipInfo', clip: { id: 'clip-1', width: 1080, height: 1920, fps: 25, frames: 250 } });
+      dom.$('stage').getBoundingClientRect = () => ({ left: 0, top: 0, width: 680, height: 370, right: 680, bottom: 370 });
+      s.execute({ type: 'setViewport', size: { w: 340, h: 370 }, dpr: 1, source: { w: 1080, h: 1920 } });
+      s.execute({ type: 'zoomBy', factor: 1.5 });
+      s.execute({ type: 'panBy', dx: 0, dy: -60 });
+      const cyAfterPan = s.layout.value.picture.cy;
+      assert.ok(cyAfterPan > 0.5, `portrait tile should pan vertically (${cyAfterPan})`);
+      ui.render();
+      assert.strictEqual(s.layout.value.picture.cy, cyAfterPan, 'returning to landscape clock tile must keep shared cy');
+    }, { env: { tickMs: 0 } });
+  }
+
   // The end of the file with boundary marks (Astra 1B-3 #4): B alone on frame 0, or A alone on the last frame, loop
   // nothing; with Loop off and Autoplay "Play next" the end pauses on the last frame and plays the next video once.
   for (const [end, at] of [['b', () => 0], ['a', (t) => t.maxFrame]]) {
