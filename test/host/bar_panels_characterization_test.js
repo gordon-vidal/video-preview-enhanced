@@ -63,7 +63,7 @@ function viewer(t, tiles = ['clip-0']) {
   host.connect(ui.onHostMessage);
   ui.render();
   ui.onHostMessage({ type: 'rail', op: 'pos', index: 0, count: 4 });
-  ui.onHostMessage({ type: 'subs', tracks: [{ title: 'English' }] });
+  ui.onHostMessage({ type: 'subs', files: [{ name: 'English.srt', lang: 'en', data: '1\n00:00:01,000 --> 00:00:03,000\nHello\n' }] });
   const panel = $('panel');
   return { $, ui, panel, sources: engine.clips, click: (id) => $(id).click() };
 }

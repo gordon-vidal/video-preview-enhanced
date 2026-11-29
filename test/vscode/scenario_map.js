@@ -26,7 +26,7 @@ const DEPENDENCIES = [
   { when: ['src/remotestream.js', 'src/stream-adapt.js', 'src/stream-buffer.js'], why: 'remote stream', run: ['remote-stream'] },
   { when: ['src/urlsource.js'], why: 'URLs', run: ['url', 'url-native'] },
   { when: ['media/controls.js', 'media/range-drag.js', 'src/bar.js'], why: 'the bar, panels, keys', run: ['ui'] },
-  { when: ['media/subtitles.js', 'media/tracks-menu.js'], why: 'subtitles, tracks', run: ['subtitles'] },
+  { when: ['media/session/subtitles', 'media/ui/SubtitleOverlay.ts', 'media/ui/SubtitlePanel.tsx'], why: 'subtitles, tracks', run: ['subtitles'] },
   { when: ['src/folder-rail.js', 'media/folder-rail.js', 'media/autoplay.js'], why: 'folder rail, Autoplay, tab swap', run: ['folder-rail', 'ui', 'compare'] },
   { when: ['media/player-ui.js', 'media/player-ui-input.js', 'media/player-ui-tools.js', 'media/player-ui-lifecycle.js', 'media/player-state.js'], why: 'the shared UI seam (keys, bar, A-B pins, rail, Compare gestures)', run: ['ui', 'compare', 'folder-rail'] },
 ];

@@ -552,7 +552,7 @@ const withGlobals = (dom, fn) => {
       'the Compare panel button is the list icon, not the Split Wipe rectangle with a divider');
     assert.notStrictEqual($('cmpBtn').innerHTML, $('splitBtn').innerHTML, 'its icon differs from the Split button icon');
     assert.strictEqual($('syncBtn').hidden, true, 'Sync only at N >= 2');
-    assert.strictEqual($('tracks').hidden, false, 'CC at N = 1');
+    assert.strictEqual($('tracks').hidden, true, 'CC hidden without tracks');
 
     // The real #bar buttons drive the state; their clicks do not reach the stage.
     $('play').querySelector('svg').fire('click');
@@ -844,7 +844,7 @@ const withGlobals = (dom, fn) => {
     assert.strictEqual(tab().playing, false, 'and does not toggle play');
     ui.dispatch('leaveCompare');
     assert.strictEqual(tab().tiles.length, 1, 'Leave compare keeps A');
-    assert.strictEqual($('tracks').hidden, false, 'single-video controls come back');
+    assert.strictEqual($('tracks').hidden, true, 'CC remains hidden without tracks');
 
     // Without a Fullscreen API (e.g. a host that refuses fullscreen), fullscreen falls back to Zen Mode.
     ui.dispatch('fullscreen');
@@ -1933,30 +1933,43 @@ async function phase34() {
     assert.match($('panel').textContent, /no subtitle tracks/, 'the page says there are none');
     key('c');
     assert.strictEqual(ui.controls.view(), null, 'C again closes it');
-    $('tracks').fire('click');
-    assert.strictEqual(ui.controls.view(), 'subs', 'the CC button without tracks opens Settings › Subtitles');
-    key('Escape');
-    ui.onHostMessage({ type: 'subs', tracks: [{ name: 'English' }, { lang: 'de' }] });
+    const srt = (cue) => `1\n00:00:01,000 --> 00:00:03,000\n${cue}\n`;
+    ui.onHostMessage({ type: 'subs', files: [
+      { name: 'English.srt', lang: 'en', data: srt('cue 0') },
+      { name: 'German.srt', lang: 'de', data: srt('cue 1') },
+    ] });
     assert.strictEqual($('tracks').hidden, false, 'the CC button shows once there is a track');
-    assert.strictEqual($('toast').textContent, 'Subtitles: English', 'the first track comes on');
-    assert.deepStrictEqual([$('tracks').classList.contains('on'), $('tracks').getAttribute('aria-label')], [true, 'Subtitles on: English']);
+    assert.strictEqual($('tracks').classList.contains('on'), true);
     ui.dispatch('seek', 48);
     assert.deepStrictEqual([$('subs').hidden, $('subs').textContent], [false, 'cue 0'], 'the cue of the shown time');
     assert.ok(/px$/.test($('subs').style.top) && $('subs').style.width, 'placed inside the picture');
     key('v');
-    assert.deepStrictEqual([ui.parts.subs.getState().track, $('subs').textContent], [1, 'cue 1'], 'V: the next track');
+    assert.strictEqual($('subs').textContent, 'cue 1', 'V: the next track');
     key('V', { shiftKey: true });
-    assert.deepStrictEqual([ui.parts.subs.getState().track, $('subs').hidden], [-1, true], 'Shift+V: off');
+    assert.strictEqual($('subs').hidden, true, 'Shift+V: off');
     $('tracks').fire('click');
-    assert.strictEqual(ui.parts.subs.getState().track, 1, 'the CC button turns the last track back on');
+    assert.strictEqual(ui.controls.view(), 'subs');
+    assert.strictEqual($('panel').classList.contains('popover'), true);
+    assert.strictEqual($('subs').hidden, true, 'opening CC leaves subtitles off');
+    $('tracks').fire('click');
+    assert.strictEqual(ui.controls.view(), null);
+    key('c');
+    assert.strictEqual($('subs').textContent, 'cue 1', 'C restores the last track');
     key('h');
     assert.strictEqual($('toast').textContent, 'Subtitle delay +50 ms', 'H: later');
     key('g'); key('g');
-    assert.strictEqual(ui.parts.subs.getState().delayMs, -50, 'G: earlier');
-    ui.controls.show('subs', $('tracks'));
-    const radios = [...$('panel').querySelectorAll('[role="radio"], [role="menuitemradio"]')].map((b) => b.textContent.trim());
-    assert.deepStrictEqual(radios.map((t) => t.replace(/^\W+/, '')), ['Off', 'English', 'de'], "the panel lists the host's tracks");
+    assert.strictEqual(ui.parts.subs.state.peek().delayMs, -50, 'G: earlier');
+    $('tracks').fire('click');
+    const radios = [...$('panel').querySelectorAll('[role="radio"]')].map((b) => b.textContent.trim());
+    assert.strictEqual(radios.length, 3);
+    assert.match(radios[1], /English/);
+    assert.match(radios[2], /German/);
+    ui.dispatch('seek', 96);
+    const sizeUp = [...$('panel').querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === 'Size up');
+    sizeUp.click();
+    assert.strictEqual($('subs').textContent, 'Subtitle preview');
     key('Escape');
+    assert.strictEqual($('subs').hidden, true, 'closing CC clears the preview');
     ui.setState(S.openVideo(S.toggleCapture(ui.getState()).state, 'clip-1').state);
     assert.strictEqual($('subs').hidden, true, 'no cue in Compare');
     assert.strictEqual(key('c').defaultPrevented, false, 'C is not a Compare key');
@@ -2005,16 +2018,22 @@ async function phase34() {
 
   // Prefs: published on change, applied quietly without an echo, live settings, saved state and resume.
   {
-    let store = { clipId: 'clip-0', time: 4, volume: 0.4, rate: 1.5 };
+    let store = { clipId: 'clip-0', time: 4, volume: 0.4, rate: 1.5, subSize: 120, subBg: 'box' };
     const storage = { getState: () => store, setState: (s) => { store = s; } };
     await mountTools({ tiles: ['clip-0'] }, async ({ ui, tab, key, last, count, run, $ }) => {
       assert.deepStrictEqual([tab().frame, ui.getPrefs().volume, ui.getPrefs().rate], [96, 0.4, 1.5], 'resumes at the saved time with the saved prefs');
       assert.strictEqual($('toast').textContent, 'Resumed at 0:04.000 (Home: start)');
+      const look = () => {
+        const { sizePct, background } = ui.parts.subs.state.peek();
+        return [sizePct, background];
+      };
+      assert.deepStrictEqual(look(), [140, 'outline'], 'the global subtitle look takes precedence on reopen');
       assert.strictEqual(count('playbackPrefs'), 0, 'opening posts no prefs');
       key(']');
       assert.strictEqual(last('playbackPrefs').rate, ui.getPrefs().rate, '] tells the other tabs');
       const n = count('playbackPrefs');
-      ui.onHostMessage({ type: 'playbackPrefs', prefs: { rate: 2, volume: 0.5, timeMode: 2 } });
+      ui.onHostMessage({ type: 'playbackPrefs', prefs: { rate: 2, volume: 0.5, timeMode: 2, subSize: 160, subBg: 'box' } });
+      assert.deepStrictEqual(look(), [160, 'box'], 'subtitle look from another tab applies');
       ui.render();
       assert.deepStrictEqual([ui.getPrefs().rate, ui.getPrefs().volume, ui.getPrefs().timeMode], [2, 0.5, 2], 'another tab\'s prefs apply');
       assert.strictEqual(count('playbackPrefs'), n, 'quietly: no echo');
@@ -2025,7 +2044,7 @@ async function phase34() {
       assert.strictEqual(tab().frame, 48, 'live settings: → jumps 2 s');
       run(300);
       assert.deepStrictEqual([store.clipId, store.time, store.rate], ['clip-0', 2, 2], 'the state is saved after a quiet spell');
-    }, { env: { storage } });
+    }, { env: { storage, prefs: { subSize: 140, subBg: 'outline' } } });
   }
 
   // Live goto, rail handoff, Autoplay next, the overlay, pauseForTest, tile size.

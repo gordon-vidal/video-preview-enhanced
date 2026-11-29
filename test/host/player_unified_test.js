@@ -1292,7 +1292,6 @@ test('debug probe: thumb draws the real decoder canvas, seek moves controller an
 
 // ---- sound and subtitle tracks, picture subtitles, the X-ray, the pixel inspector, frame links ----
 
-const SubtitlesApi = require('../../media/subtitles');
 /** media/engine.js's track API on the stub (tracks_multi.mkv's streams plus a PGS track); onTracks as engine.js. */
 function trackPlayer(clip, host, hooks) {
   const p = stubPlayer(clip, host, hooks);
@@ -1317,28 +1316,18 @@ function trackPlayer(clip, host, hooks) {
   return p;
 }
 const subSelects = (p) => p.calls.filter((c) => c[0] === 'selectSub').map((c) => c[1]);
-/** media/subtitles.js with a BitmapRenderer that records (the real one needs ImageData and a 2D canvas). */
-const bitmapLog = [];
-const SubtitlesStub = {
-  ...SubtitlesApi,
-  BitmapRenderer: class {
-    constructor(box) { this.box = box; }
-    render(cues) { bitmapLog.push(cues.map((c) => c.start)); }
-    clear() { bitmapLog.push('clear'); }
-  },
-};
-
 test('embedded subtitles: listed once with names, the default stream on, text cues on the overlay, CC and a pick switch streams', () => {
   withPage(({ doc, app, send, made }) => {
     send({ type: 'open' });
     const p = made[0];
     const subs = app.ui.parts.subs;
-    assert.deepStrictEqual(subs.getState().tracks, [], 'nothing before the decoder knows its streams');
+    assert.deepStrictEqual(subs.state.peek().tracks, [], 'nothing before the decoder knows its streams');
     p.hooks.onTracks(p);
     p.hooks.onTracks(p);
-    assert.deepStrictEqual(subs.getState().tracks, ['English · subrip', 'Signs · German · ass', 'Track 3 · hdmv_pgs_subtitle'],
+    assert.deepStrictEqual(subs.state.peek().tracks.map((t) => [t.main, t.detail]),
+      [['English', 'SRT · embedded'], ['Signs', 'German · ASS · embedded'], ['Track 3', 'PGS · embedded']],
       'each stream once, the codec in the name');
-    assert.strictEqual(subs.getState().track, 0, 'the default stream is chosen');
+    assert.strictEqual(subs.state.peek().selectedKey, subs.state.peek().tracks[0].key, 'the default stream is chosen');
     assert.strictEqual(p.subId, 4, 'and demuxed by the decoder');
     assert.deepStrictEqual(subSelects(p), [4]);
     // A text cue (engine.js player time) shows on #subs at its time, also when it arrives after the frame.
@@ -1354,7 +1343,7 @@ test('embedded subtitles: listed once with names, the default stream on, text cu
     subs.toggle();
     assert.strictEqual(p.subId, 4);
     // The Subtitles page picks Signs.
-    subs.select(1);
+    subs.select(subs.state.peek().tracks[1].key);
     assert.strictEqual(p.subId, 5);
     assert.deepStrictEqual(subSelects(p), [4, null, 4, 5]);
     // A restarted decoder (another decoder kind, the host's new meta) demuxes the chosen stream again, not listed twice.
@@ -1363,8 +1352,8 @@ test('embedded subtitles: listed once with names, the default stream on, text cu
     assert.notStrictEqual(p2, p);
     p2.hooks.onTracks(p2);
     assert.strictEqual(p2.subId, 5);
-    assert.strictEqual(subs.getState().tracks.length, 3);
-  }, { createPlayer: trackPlayer, extraWidgets: { Subtitles: SubtitlesStub } });
+    assert.strictEqual(subs.state.peek().tracks.length, 3);
+  }, { createPlayer: trackPlayer });
 });
 
 test('embedded subtitles: no default stream leaves them off; a sidecar file the host sends shows through cueAt', () => {
@@ -1378,26 +1367,25 @@ test('embedded subtitles: no default stream leaves them off; a sidecar file the 
     const p = made[0];
     const subs = app.ui.parts.subs;
     p.hooks.onTracks(p);
-    assert.strictEqual(subs.getState().tracks.length, 3);
-    assert.strictEqual(subs.getState().track, -1, 'no default: off');
+    assert.strictEqual(subs.state.peek().tracks.length, 3);
+    assert.strictEqual(subs.state.peek().selectedKey, null, 'no default: off');
     assert.strictEqual(p.subId, null);
     const srt = '1\n00:00:01,000 --> 00:00:03,000\nHello from the sidecar\n';
     send({ type: 'subs', clipId: 'A', tracks: [{ name: 'a.srt', data: new TextEncoder().encode(srt) }], select: true });
-    assert.strictEqual(subs.getState().track, 3, 'the loaded file is chosen');
+    assert.strictEqual(subs.state.peek().selectedKey, subs.state.peek().tracks.find((t) => t.main === 'a.srt').key, 'the loaded file is chosen');
     assert.strictEqual(p.subId, null, 'a file: the decoder demuxes no stream');
     app.ui.dispatch('seek', 50); // 2 s
     assert.strictEqual(doc.getElementById('subs').textContent, 'Hello from the sidecar');
-  }, { createPlayer: noDefault, extraWidgets: { Subtitles: SubtitlesStub } });
+  }, { createPlayer: noDefault });
 });
 
 test('picture subtitles: drawn over the picture at their time, cleared after their end and after a seek', () => {
-  bitmapLog.length = 0;
   withPage(({ doc, app, send, made, setRect }) => {
     send({ type: 'open' });
     const p = made[0];
     p.hooks.onTracks(p);
     const subs = app.ui.parts.subs;
-    subs.select(2);
+    subs.select(subs.state.peek().tracks[2].key);
     assert.strictEqual(p.subId, 6);
     app.ui.render(); // the browser's first layout (a resize) builds the tile cells
     const cell = doc.getElementById('cells').querySelector('.cell canvas');
@@ -1410,7 +1398,7 @@ test('picture subtitles: drawn over the picture at their time, cleared after the
     const box = doc.querySelector('.subs-pic');
     assert.ok(box, '.subs-pic is made');
     assert.strictEqual(box.hidden, false);
-    assert.deepStrictEqual(bitmapLog.filter((x) => x !== 'clear').pop(), [5]);
+    assert.strictEqual(box.querySelector('canvas.subs-bitmap').width, 30);
     // The frame covers the whole picture (fit: 320×180 in 680×370 → 657.8×370 centred), the box clips it.
     const f = box.querySelector('.subs-frame').style;
     assert.ok(Math.abs(parseFloat(f.height) - 370) < 0.01 && Math.abs(parseFloat(f.width) - 657.8) < 0.1, `${f.width} × ${f.height}`);
@@ -1423,9 +1411,9 @@ test('picture subtitles: drawn over the picture at their time, cleared after the
     p.gen = 2;
     app.tick(0);
     assert.strictEqual(box.hidden, true, 'an older read is not shown after a seek');
-    subs.select(-1);
+    subs.select(null);
     assert.strictEqual(p.subId, null);
-  }, { createPlayer: trackPlayer, extraWidgets: { Subtitles: SubtitlesStub } });
+  }, { createPlayer: trackPlayer });
 });
 
 test('Audio track page: the decoder\'s streams with their labels; a pick switches the decoder\'s sound', () => {
@@ -1446,7 +1434,7 @@ test('Audio track page: the decoder\'s streams with their labels; a pick switche
     const p2 = made[1];
     p2.hooks.onTracks(p2);
     assert.strictEqual(p2.audioId, 2);
-  }, { createPlayer: trackPlayer, extraWidgets: { Subtitles: SubtitlesStub } });
+  }, { createPlayer: trackPlayer });
   // One sound stream (or a decoder without streams): nothing to choose, the mockup's demo list never shows.
   withPage(({ doc, app, send }) => {
     send({ type: 'open' });
@@ -2381,7 +2369,7 @@ test('Audio track page in Compare: the sound tile\'s streams, and a pick switche
     radios()[1].click();
     assert.deepStrictEqual(pB.calls.filter((c) => c[0] === 'selectAudio'), [['selectAudio', 8]]);
     assert.deepStrictEqual(pA.calls.filter((c) => c[0] === 'selectAudio'), []);
-  }, { cfg: { clips: [CLIPS[0], CLIPS[1]], tiles: ['A', 'B'] }, createPlayer: twoTrackPlayer, extraWidgets: { Subtitles: SubtitlesStub } });
+  }, { cfg: { clips: [CLIPS[0], CLIPS[1]], tiles: ['A', 'B'] }, createPlayer: twoTrackPlayer });
 });
 
 test('native thumbnails: the host\'s reply reaches media/engine.js onHostThumb with this page\'s id', () => {

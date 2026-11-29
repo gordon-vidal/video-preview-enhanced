@@ -420,8 +420,15 @@
       unlockAudio: () => {
         for (const player of players.values()) player.unlockAudio?.();
       },
-      cueAt: (/** @type {string} */ id, /** @type {number} */ t, /** @type {number} */ track) => cueAt(id, t, track),
-      selectSubtitle: (/** @type {string} */ id, /** @type {number} */ track) => selectSubtitle(id, track),
+      /** The subtitle session's port: clip `clipId`'s decoder demuxes stream `trackId`, every other one none. */
+      selectSubtitleStream: (/** @type {string} */ clipId, /** @type {any} */ trackId) => selectSubtitleStream(clipId, trackId),
+      /** Picture subtitles follow the decoder's own time and generation, placed on the shown picture (client px). */
+      subtitleFrame: (/** @type {string} */ id) => {
+        const p = players.get(id);
+        let seconds = NaN;
+        try { seconds = p ? Number(p.currentTime()) : NaN; } catch { seconds = NaN; }
+        return { seconds, gen: p && typeof p.gen === 'number' ? p.gen : undefined, picture: pictureClientRect() };
+      },
       packetIndex: (/** @type {string} */ id) => xrayHost.packetIndex(id),
       chapters: (/** @type {string} */ id) => chaptersOf(id),
       /**
@@ -727,7 +734,7 @@
       const ex = exacts.get(id);
       if (ex) { exacts.delete(id); try { ex.invalidate(); } catch { /* nothing pending */ } }
       // The cues were this decoder's reads (picture cues carry its worker's gen): a new decoder reads them again.
-      subs.forget(id);
+      subsSession()?.forgetCues(id);
       if (p && typeof p.dispose === 'function') { try { p.dispose(); } catch { /* already closed */ } }
     }
     /** Every clip of every tab has a decoder; one no tab shows any more is closed. @param {any} ws */
@@ -814,7 +821,7 @@
         ui.render();
         if (!S.getTab(ui.getState()).playing) pixelHost.refresh();
       }
-      bitmapSubs.update();
+      renderSubs();
       xrayHost.tick();
       scopesHost.tick(now);
       exactHost.tick(now);
@@ -875,8 +882,7 @@
       const t = S.getTab(ws);
       doc.body.classList.toggle('compare', t.tiles.length >= 2);
       if (cfg.debug) probes.syncLumaCapture();
-      subs.onChange(t);
-      bitmapSubs.update();
+      renderSubs();
       pixelHost.refresh();
       if (cfg.debug && ui) {
         probes.installCompareDebug();
@@ -930,10 +936,44 @@
       scheduleTick, grabExact, exactKeyOf, exactUsable,
     });
     const { exactHost, pixelHost, xrayHost, scopesHost, chaptersOf, pictureClientRect } = tools;
-    const subs = pageModules.subs.create({
-      S, W, doc, win, players, syncApi, toast, log, getUi, getAdapter, isDisposed, pictureClientRect,
-    });
-    const { bitmapSubs, soundIdNow, cueAt, noteSubFiles, onPlayerTracks, onSubCue, selectSubtitle, wrapControls } = subs;
+    const audioTracks = pageModules.subs.create({ S, win, players, syncApi, toast, log, getUi, getAdapter });
+    const { soundIdNow, wrapControls } = audioTracks;
+
+    // ---- subtitles: the controller's SubtitleSession (parts.subs) hears the decoders' streams and cues ----
+    const subsSession = () => /** @type {any} */ (ui && ui.parts ? ui.parts.subs : null);
+    /** A decoder's tracks() (media/engine.js), or null. @param {any} p */
+    const tracksOf = (p) => { try { return p && typeof p.tracks === 'function' ? p.tracks() || null : null; } catch { return null; } };
+    const trackErr = (/** @type {string} */ what) => (/** @type {any} */ err) => {
+      if (!err || !err.disposed) log(`${what} failed: ${err && err.message || err}`);
+    };
+    const renderSubs = () => { if (!disposed && ui && ui.parts && ui.parts.subsView) ui.parts.subsView.render(); };
+    /** @param {string} clipId @param {any} trackId */
+    function selectSubtitleStream(clipId, trackId) {
+      for (const [cid, p] of players) {
+        if (!p || typeof p.selectSub !== 'function') continue;
+        const tr = tracksOf(p);
+        if (!tr) continue;
+        const want = cid === clipId ? trackId : null;
+        if ((tr.subId === undefined ? null : tr.subId) === want) continue;
+        try { Promise.resolve(p.selectSub(want)).catch(trackErr('selectSub')); } catch (err) { trackErr('selectSub')(err); }
+      }
+    }
+    /** media/engine.js's onTracks: the streams are known or a selection changed. @param {string} id @param {any} pl */
+    function onPlayerTracks(id, pl) {
+      if (disposed) return;
+      const tr = tracksOf(pl);
+      const s = subsSession();
+      if (s && tr) s.onEmbeddedTracks(id, Array.isArray(tr.sub) ? tr.sub : []);
+      audioTracks.onPlayerTracks(id, pl);
+    }
+    let subsRenderQueued = false;
+    /** A decoder's cue (text, or a picture with its span and gen); one that arrived after its frame draws again. */
+    function onSubCue(/** @type {string} */ id, /** @type {any} */ c) {
+      const s = subsSession();
+      if (disposed || !s || !s.onEmbeddedCue(id, c) || subsRenderQueued) return;
+      subsRenderQueued = true;
+      Promise.resolve().then(() => { subsRenderQueued = false; renderSubs(); });
+    }
     const probes = pageModules.probe.create({
       S, W, win, doc, cfg, host, engine, players, specs, streams, timeline,
       clockIdOf, sharedFrameOf, targetOf, playbackState: playback.state, loadOrder, createPlayer, prefsNow, loopPref,
@@ -974,8 +1014,6 @@
         const hidden = m.visible === false;
         for (const p of players.values()) if (p && typeof p.setHidden === 'function') p.setHidden(hidden);
       }
-      // Subtitle files join the subtitle controller's list (it shows them through cueAt).
-      if (m.type === 'subs') noteSubFiles(m);
       ui.onHostMessage(m);
       // A message the controller declined (a duplicate, a full view) leaves no decoder behind.
       syncPlayers(ui.getState());
@@ -1001,7 +1039,7 @@
           else streams.delete(id);
           if (ui) {
             ui.render();
-            subs.refreshControls();
+            audioTracks.refreshControls();
           }
         }
         // An exact frame the page asked for (grabExact): the reply goes to that clip's request, with this page's id.
@@ -1171,7 +1209,6 @@
       try { probes.dispose(); } catch { /* closing */ }
       scopesHost.dispose();
       pixelHost.dispose();
-      bitmapSubs.dispose();
       xrayHost.dispose();
       for (const id of [...players.keys()]) disposePlayer(id);
       for (const x of [sync, compositor]) if (x && typeof x.dispose === 'function') { try { x.dispose(); } catch { /* ignore */ } }
@@ -1182,8 +1219,8 @@
     /** A hidden webview may be thrown away without a pagehide: its position is sent when it hides. */
     function onVisibility() { if (!disposed && doc.visibilityState === 'hidden') reportPos(true); }
     if (doc && typeof doc.addEventListener === 'function') doc.addEventListener('visibilitychange', onVisibility);
-    // Picture subtitles and the pixel grid are placed in client px: a resized view places them again.
-    function onResize() { if (!disposed) { bitmapSubs.update(); pixelHost.refresh(); } }
+    // Subtitles and the pixel grid are placed in client px: a resized view places them again.
+    function onResize() { if (!disposed) { renderSubs(); pixelHost.refresh(); } }
     if (win && typeof win.addEventListener === 'function') win.addEventListener('resize', onResize);
 
     // The host learns the page is up (src/extension.js answers with 'open').
@@ -1221,9 +1258,8 @@
         VpeSlowNotice: typeof VpeSlowNotice !== 'undefined' ? VpeSlowNotice : undefined,
         VpeScopes: typeof VpeScopes !== 'undefined' ? VpeScopes : undefined,
         VpeInspect: typeof VpeInspect !== 'undefined' ? VpeInspect : undefined,
-        // media/xray.js's strip (a global function) and media/subtitles.js (globalThis.Subtitles).
+        // media/xray.js's strip (a global function).
         createXray: typeof createXray !== 'undefined' ? createXray : undefined,
-        Subtitles: typeof Subtitles !== 'undefined' ? Subtitles : undefined,
         VpeHdr: typeof VpeHdr !== 'undefined' ? VpeHdr : undefined,
         VpeExact: typeof VpeExact !== 'undefined' ? VpeExact : undefined,
         VpeFramePlayer: typeof VpeFramePlayer !== 'undefined' ? VpeFramePlayer : undefined,

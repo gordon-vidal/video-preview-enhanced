@@ -17,13 +17,15 @@ const PREFS = {
 };
 const PLAYBACK_PREFS_KEY = 'videoPreviewEnhanced.playbackPrefs';
 const FALLBACK_KEY = 'videoPreviewEnhanced.settingFallback';
-const DEFAULT_PLAYBACK_PREFS = { volume: 1, rate: 1, timeMode: 0, stepSize: null, muted: false };
+/** @type {PlaybackPrefs} */
+const DEFAULT_PLAYBACK_PREFS = { volume: 1, rate: 1, timeMode: 0, stepSize: null, muted: false, subSize: 100, subBg: 'outline' };
 // The step buttons' size (media/controls.js STEP_SIZES); null follows the stepButtons setting.
 const STEP_SIZES = ['frame', 'frames5', 1, 5, 10];
 
 // checkJs: start
 /**
- * @typedef {{ volume: number, rate: number, timeMode: number, stepSize: string | number | null, muted?: boolean }} PlaybackPrefs
+ * @typedef {{ volume: number, rate: number, timeMode: number, stepSize: string | number | null, muted?: boolean,
+ *   subSize: number, subBg: 'outline' | 'box' }} PlaybackPrefs
  * @typedef {{ get(key: string): any, update(key: string, value: any): PromiseLike<void> }} Memento
  * @typedef {{ post(msg: any): void }} PageTarget
  */
@@ -44,7 +46,12 @@ function sanitizePlaybackPrefs(raw, base = DEFAULT_PLAYBACK_PREFS) {
   const timeMode = tm === 0 || tm === 1 || tm === 2 ? tm : base.timeMode;
   const stepSize = src.stepSize === null || STEP_SIZES.includes(src.stepSize) ? src.stepSize : base.stepSize;
   const muted = typeof src.muted === 'boolean' ? src.muted : base.muted === true;
-  return { volume, rate, timeMode, stepSize, muted };
+  // Subtitles: size in percent on 10 % steps, and the background (media/session/subtitles/SubtitleSettings.ts).
+  const sub = Number(src.subSize);
+  const subSize = src.subSize !== undefined && src.subSize !== null && Number.isFinite(sub) && sub >= 50 && sub <= 250
+    ? Math.round(sub / 10) * 10 : base.subSize ?? DEFAULT_PLAYBACK_PREFS.subSize;
+  const subBg = src.subBg === 'outline' || src.subBg === 'box' ? src.subBg : base.subBg ?? DEFAULT_PLAYBACK_PREFS.subBg;
+  return { volume, rate, timeMode, stepSize, muted, subSize, subBg };
 }
 
 /**

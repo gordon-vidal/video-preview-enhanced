@@ -10,9 +10,9 @@
 - **Subtitles.** SRT, WebVTT and ASS/SSA files.
   - Files next to the video load by themselves: `video.srt`, `video.en.srt`, `video.eng.forced.srt`, and `Subs/` folders.
   - **Load Subtitles…** (command, or **Load subtitle file…** under **Settings › Subtitles**) opens any other file.
-  - Delay (`G` / `H`, 50 ms steps) and size, remembered per tab. Any text encoding (UTF-8, UTF-16, Windows-1252).
+  - Delay (`G` / `H`, 50 ms steps) is saved for the current video and resets when changing clips. Text files support UTF-8, UTF-16 and Windows-1252.
   - Subtitle tracks inside the file: text (SRT, ASS, WebVTT, mov_text) and picture-based (PGS from Blu-ray, DVB, DVD). Pictures stay in place on the video, also when zoomed.
-- **Subtitles and audio tracks.** CC appears when a subtitle track is available and turns subtitles on and off. **Settings › Subtitles** is always available. **Settings › Audio track** lists the file's sound tracks.
+- **Subtitles and audio tracks.** CC appears when a subtitle track is available and opens the track and appearance popover. Press `C` to toggle subtitles. Size and Outline or Box background are shared across videos. Delay applies to the current video. Picture subtitles support delay and retain their authored appearance. **Settings › Subtitles** is always available. **Settings › Audio track** lists the file's sound tracks.
 - **Seek-bar thumbnails.** Hover or drag the seek bar for a picture of that moment (built-in decoder and native ffmpeg). Frames you have watched are kept as previews. A few seconds after a video opens, a low-priority background pass fills the bar with keyframe pictures, one at a time, from coarse to fine; it pauses while playback needs the computer, the tab is hidden or you drag the seek bar, goes faster while the pointer rests on the bar, and ends when the bar is complete (not for files read over Remote-SSH by the built-in decoder). The same pass then gives every place between keyframes a picture of its own moment, twenty evenly spread places first, for videos of any length, without a hover. It decodes on the GPU where it can: with native ffmpeg, and for H.264 and VP8 videos that play through the GPU (WebCodecs) in a decoder of its own that waits while the video plays. Where a place has no picture yet, the hover shows the nearest keyframe (before or after the pointer) at once, then a few neighbours. When the pointer rests for a quarter of a second, the exact moment is decoded, unless that would take too long (about 0.5 s of decoding while playing, 2 s while paused; never while dragging).
 - **Grab a frame.** `Ctrl+C` copies the current frame to the clipboard; `S` saves it as a full-size PNG.
 - **About this video (ⓘ, `I`).** The file in plain words: size and length, resolution (4K, 1080p…), frame rate, HDR and bit depth, video and sound codecs with bit rates, tracks, and what plays it (your GPU through ffmpeg, the built-in decoder, the remote stream). **Copy details** copies it; **Copy link to this frame** copies a frame link. There is no second details overlay: everything is in ⓘ.
@@ -143,7 +143,7 @@ button and fullscreen. Volume, playback speed, the time display format and the s
 and sessions.
 
 - A click on the picture plays or pauses; with a panel open it closes the panel.
-- ⚙, ⓘ and the speed open their panel and close it when clicked again. CC turns subtitles on and off. `Esc` closes
+- ⚙, ⓘ and the speed open their panel and close it when clicked again. CC opens or closes its subtitle popover. `Esc` closes
   any panel or the Compare confirmation.
 - **⚙ Settings**, in groups. **Playback:** Autoplay › (Off, Play next in folder, Loop), Speed ›, Subtitles ›, Audio track ›, Picture size ›, Live transcode ›, Compare, Copy frame.
   **Tools:** **A–B Range ›** (set A / B / clear, Export frames A–B…, Export A–B Clip…, Copy ffmpeg command for A–B) and **Inspection ›**

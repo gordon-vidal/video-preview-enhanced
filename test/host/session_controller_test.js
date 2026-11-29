@@ -1015,11 +1015,15 @@ test('cosmetic changes while playing send no playback commands; seeks carry a ne
   assert.strictEqual(engine.last('setPlayback')[0].seekId, plans[0][0].seekId, 'a speed change is not a seek');
 });
 
-test('the bundle exposes only the facade, the VS Code adapters and frozen constants', () => {
+test('the bundle exposes the session facade, VS Code adapters and subtitle APIs', () => {
   assert.deepStrictEqual(Object.keys(Session).sort(), [
     'HERO_DEFAULT', 'HERO_MAX', 'HERO_MIN', 'LOADING_DELAY_MS', 'MAX_VIDEOS_LIMIT', 'PageMediaEngineAdapter', 'RATE_MAX', 'RATE_MIN',
     'RATE_PRESETS', 'SessionController', 'TOAST_MS', 'VSCODE_DESKTOP', 'VsCodeHostAdapter',
-  ]);
+    'SubtitleSession', 'SubtitleSettings', 'TrackCatalog', 'CueIndex', 'BitmapCueIndex', 'bitmapRgba', 'bitmapBox',
+    'parse', 'parseSrt', 'parseVtt', 'parseAss', 'parseTime', 'decode', 'detectFormat', 'embeddedCue', 'cueText',
+    'languageName', 'matchesUiLanguage', 'streamLabel', 'channelLabel', 'subtitleSizeOf', 'subtitleBackgroundOf',
+    'SUB_DELAY_STEP_MS', 'SUB_SIZE_DEFAULT', 'SUB_SIZE_MAX', 'SUB_SIZE_MIN', 'SUB_SIZE_STEP',
+  ].sort());
   assert.ok(Object.isFrozen(Session.RATE_PRESETS));
   assert.ok(Object.isFrozen(Session.VSCODE_DESKTOP));
   assert.deepStrictEqual([Session.RATE_MIN, Session.RATE_MAX], [0.25, 4]);

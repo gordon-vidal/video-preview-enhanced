@@ -10,7 +10,6 @@
 //   createInspectionController  Scopes (W), pixel inspector (X), stats overlay (Shift+I), Codec X-ray (Shift+X) with
 //                               keyframe ({ }) and chapter (PageUp / PageDown) steps, Esc order
 //   createPixelInspector        the inspector's #pxread (position, RGB, YUV, loupe) and #pxgrid at high zoom
-//   createSubtitleController    subtitle track, delay (G / H), size, the CC button, cue placement in the picture
 //   createFrameExportController save / copy frame, copy timestamp / link, the A-B export protocol with the host
 //
 // Zero VS Code, zero decoder coupling: the DOM, the engine (an adapter over the decoders), the host (postMessage)
@@ -911,192 +910,6 @@
     };
   }
 
-  // ---- 3. subtitles --------------------------------------------------------------------------------------------
-
-  const DELAY_STEP_MS = 50;
-  const SIZE_MIN = 50;
-  const SIZE_MAX = 250;
-  const NO_SUBS = 'No subtitles · Load a file in Settings › Subtitles';
-
-  /**
-   * @param {object} env
-   * @param {any} env.doc
-   * @param {any} [env.win]
-   * @param {any} env.subsEl the cue layer (#subs)
-   * @param {any} env.engine cueAt(id, t, track) → string | { text } | null; selectSubtitle(id, track): optional
-   * @param {Host} [env.host]
-   * @param {() => any} [env.getClipId]
-   * @param {() => number} [env.getTime] the shown time (s)
-   * @param {() => Rect | null} [env.getPictureRect] the picture inside the stage (stage pixels)
-   * @param {Toast} [env.onToast]
-   * @param {(state: any) => void} [env.onUpdate] the CC button and panels redraw from getCcButtonState / getState
-   * @param {(page: string) => void} [env.onOpenPage] CC with no track opens Settings › Subtitles
-   * @param {{ track?: number, delayMs?: number, sizePct?: number }} [env.saved]
-   */
-  function createSubtitleController(env) {
-    const { subsEl, engine } = env;
-    const toast = env.onToast || noop;
-    const onUpdate = env.onUpdate || noop;
-    const clipId = env.getClipId || (() => 0);
-    const time = env.getTime || (() => 0);
-    const saved = env.saved || {};
-    /** @type {{ name?: string, title?: string, label?: string, lang?: string, stream?: boolean }[]} */
-    let tracks = [];
-    let track = -1;
-    let lastOn = Number.isInteger(saved.track) && /** @type {number} */ (saved.track) >= 0 ? /** @type {number} */ (saved.track) : 0;
-    let userOff = false;
-    let delayMs = Number(saved.delayMs) || 0;
-    let sizePct = clampSize(Number(saved.sizePct) || 100);
-    let placed = '';
-
-    /** @param {number} s */
-    function clampSize(s) { return Math.max(SIZE_MIN, Math.min(SIZE_MAX, Math.round(s))); }
-    /** @param {string} code */
-    const langName = (code) => {
-      if (!code) return '';
-      try { return new Intl.DisplayNames(['en'], { type: 'language' }).of(code) || code; } catch { return code; }
-    };
-    /** @param {number} i */
-    function nameOf(i) {
-      const t = tracks[i];
-      if (!t) return 'Off';
-      return t.title || t.name || t.label || t.lang || `Track ${i + 1}`;
-    }
-    /** @param {number} i */
-    function subOf(i) {
-      const t = tracks[i];
-      if (!t || !t.stream) return '';
-      const lang = t.lang ? langName(t.lang) : '';
-      const parts = [lang && lang.toLowerCase() !== nameOf(i).toLowerCase() ? lang : '', 'stream'].filter(Boolean);
-      return parts.join(' · ');
-    }
-    function changed() { render(); onUpdate(getState()); }
-    /** @param {number} i @param {boolean} [user] */
-    function select(i, user = true) {
-      track = i >= 0 && i < tracks.length ? i : -1;
-      if (track >= 0) lastOn = track;
-      if (user) userOff = track < 0;
-      if (engine && typeof engine.selectSubtitle === 'function') attempt(() => engine.selectSubtitle(clipId(), track));
-      changed();
-    }
-    function nextTrack() {
-      if (!tracks.length) { toast(NO_SUBS); return; }
-      const next = track + 1 >= tracks.length ? -1 : track + 1;
-      select(next);
-      toast(next < 0 ? 'Subtitles off' : `Subtitles: ${nameOf(next)}`);
-    }
-    function toggle() {
-      if (track >= 0) { select(-1); toast('Subtitles off'); return; }
-      if (!tracks.length) { toast(NO_SUBS); return; }
-      const next = lastOn < tracks.length ? lastOn : 0;
-      select(next);
-      toast(`Subtitles: ${nameOf(next)}`);
-    }
-    /** The CC button: toggles when there is a track, else opens Settings › Subtitles. @returns {'toggled' | 'page'} */
-    function ccClick() {
-      if (tracks.length) { toggle(); return 'toggled'; }
-      if (env.onOpenPage) env.onOpenPage('subs');
-      return 'page';
-    }
-    /** @param {number} ms */
-    function setDelay(ms) {
-      delayMs = Math.round(ms);
-      toast(`Subtitle delay ${delayMs > 0 ? '+' : ''}${delayMs} ms`);
-      changed();
-    }
-    /** @param {number} pct */
-    function setSize(pct) {
-      sizePct = clampSize(pct);
-      placed = '';
-      toast(`Subtitle size ${sizePct}%`);
-      changed();
-    }
-
-    /** The host's answer with subtitle tracks: picks one unless the user turned subtitles off. @param {any} m */
-    function onHostMessage(m) {
-      if (!m || m.type !== 'subs') return false;
-      const list = Array.isArray(m.tracks) ? m.tracks : [];
-      const first = tracks.length;
-      tracks = tracks.concat(list);
-      if (list.length && (m.select || (track < 0 && !userOff))) {
-        const pick = m.select ? first : Math.min(lastOn, tracks.length - 1);
-        select(pick, false);
-        toast(`Subtitles: ${nameOf(pick)}`);
-      } else changed();
-      return true;
-    }
-
-    /** Writes the cue of the shown time into the layer, at the bottom of the picture. */
-    function render() {
-      const hide = () => { if (!subsEl.hidden) subsEl.hidden = true; placed = ''; };
-      if (track < 0 || !engine || typeof engine.cueAt !== 'function') { hide(); return; }
-      /** @type {any} */
-      const cue = attempt(() => engine.cueAt(clipId(), time() - delayMs / 1000, track));
-      const text = cue && (typeof cue === 'string' ? cue : cue.text);
-      const r = env.getPictureRect ? env.getPictureRect() : null;
-      if (!text || !r || !(r.w > 0 && r.h > 0)) { hide(); return; }
-      if (subsEl.textContent !== text) subsEl.textContent = text;
-      const key = `${r.x}|${r.y}|${r.w}|${r.h}|${sizePct}`;
-      if (key !== placed) {
-        placed = key;
-        const s = subsEl.style;
-        // Inside the picture, never under the bar: the bottom 6% of the picture is the margin.
-        s.left = `${Math.round(r.x)}px`;
-        s.width = `${Math.round(r.w)}px`;
-        s.bottom = '';
-        s.top = `${Math.round(r.y + r.h * 0.94)}px`;
-        s.transform = 'translateY(-100%)';
-        s.whiteSpace = 'pre-line';
-        s.fontSize = `${Math.round(Math.max(12, r.h * 0.05) * sizePct) / 100}px`;
-      }
-      subsEl.hidden = false;
-    }
-
-    /** The player keys. True when handled. @param {any} e */
-    function handleKey(e) {
-      if (e.metaKey || e.ctrlKey || e.altKey || typing(e.target)) return false;
-      switch (e.key) {
-        case 'v': nextTrack(); return true;
-        case 'V': if (e.shiftKey) toggle(); else nextTrack(); return true;
-        case 'c': toggle(); return true;
-        case 'C': if (e.shiftKey) return false; toggle(); return true;
-        case 'g': case 'G': setDelay(delayMs - DELAY_STEP_MS); return true;
-        case 'h': case 'H': setDelay(delayMs + DELAY_STEP_MS); return true;
-        default: return false;
-      }
-    }
-
-    function getCcButtonState() {
-      const none = !tracks.length;
-      const on = track >= 0;
-      const label = none ? 'Subtitles' : on ? `Subtitles on: ${nameOf(track)}` : 'Subtitles off';
-      return { visible: !none, on, label, title: `${label}  C` };
-    }
-    function getState() {
-      return { track, tracks: tracks.map((_t, i) => nameOf(i)), subs: tracks.map((_t, i) => subOf(i)), delayMs, sizePct, label: nameOf(track) };
-    }
-
-    function reset() {
-      tracks = [];
-      track = -1;
-      userOff = false;
-      if (engine && typeof engine.selectSubtitle === 'function') attempt(() => engine.selectSubtitle(clipId(), -1));
-      changed();
-    }
-
-    return {
-      ccClick, nextTrack, toggle, select: (/** @type {number} */ i) => select(i), reset, handleKey, onHostMessage, render,
-      /** @param {number} deltaMs */
-      adjustDelay(deltaMs) { setDelay(delayMs + deltaMs); },
-      /** @param {number} deltaPct */
-      adjustSize(deltaPct) { setSize(sizePct + deltaPct); },
-      resetDelay() { setDelay(0); },
-      resetSize() { setSize(100); },
-      getCcButtonState, getState,
-      dispose() { subsEl.hidden = true; },
-    };
-  }
-
   // ---- 4. frame save / copy and the A-B export protocol --------------------------------------------------------
 
   const EXPORT_FRAME_TIMEOUT_MS = 20000;
@@ -1389,10 +1202,10 @@
   }
 
   const api = {
-    SCOPE_MODES, SCOPE_NAMES, INSPECTOR_MODES, STATS_MS, DELAY_STEP_MS, EXPORT_FRAME_TIMEOUT_MS,
+    SCOPE_MODES, SCOPE_NAMES, INSPECTOR_MODES, STATS_MS, EXPORT_FRAME_TIMEOUT_MS,
     NOTICE_PRIORITY, NOTICE_OPEN_CLASS, LOUPE_PX, GRID_AT,
     createNoticeController, createCalloutController, shouldSuppressToast, createInspectionController, createPixelInspector,
-    createSubtitleController, createFrameExportController, fmtStamp, captureAbMark, compareClipRanges,
+    createFrameExportController, fmtStamp, captureAbMark, compareClipRanges,
   };
   // checkJs: end
 

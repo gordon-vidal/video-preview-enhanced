@@ -34,9 +34,9 @@ const KEY = 'videoPreviewEnhanced.playbackPrefs';
 
     // 2. Explicit user changes persist to globalState, including the last mute choice.
     const writes0 = h1.context.stateWrites || 0;
-    await s1.send({ type: 'playbackPrefs', volume: 0.35, muted: true, rate: 1.75, timeMode: 2 });
+    await s1.send({ type: 'playbackPrefs', volume: 0.35, muted: true, rate: 1.75, timeMode: 2, subSize: 126, subBg: 'box' });
     assert.strictEqual(h1.context.stateWrites, writes0 + 1);
-    assert.deepStrictEqual(state.get(KEY), { volume: 0.35, rate: 1.75, timeMode: 2, stepSize: null, muted: true });
+    assert.deepStrictEqual(state.get(KEY), { volume: 0.35, rate: 1.75, timeMode: 2, stepSize: null, muted: true, subSize: 130, subBg: 'box' });
     await s1.send({ type: 'playbackPrefs', volume: 0.35, rate: 1.75, timeMode: 2 });
     assert.strictEqual(h1.context.stateWrites, writes0 + 1, 'identical prefs do not rewrite globalState');
 
@@ -59,7 +59,7 @@ const KEY = 'videoPreviewEnhanced.playbackPrefs';
     assert.ok(!s2.posted.slice(senderBefore).some((m) => m.type === 'playbackPrefs'),
       'the sender gets no echo (it would snap a slider back mid-drag)');
     const live = s1.posted.slice(before).find((m) => m.type === 'playbackPrefs');
-    assert.deepStrictEqual(live && live.prefs, { volume: 0.45, rate: 1.75, timeMode: 2, stepSize: 5 },
+    assert.deepStrictEqual(live && live.prefs, { volume: 0.45, rate: 1.75, timeMode: 2, stepSize: 5, subSize: 130, subBg: 'box' },
       'the other open tab receives the new prefs');
     await s2.send({ type: 'playbackPrefs', volume: 0.35, rate: 1.75, timeMode: 2, stepSize: 'bogus' });
     assert.strictEqual(state.get(KEY).stepSize, 5, 'an unknown step size keeps the previous one');
@@ -76,6 +76,8 @@ const KEY = 'videoPreviewEnhanced.playbackPrefs';
     assert.strictEqual(cfg3.prefs.muted, true);
     assert.strictEqual(cfg3.prefs.rate, 1.75);
     assert.strictEqual(cfg3.prefs.timeMode, 2);
+    assert.strictEqual(cfg3.prefs.subSize, 130);
+    assert.strictEqual(cfg3.prefs.subBg, 'box');
 
     // 4. A comparing viewer inherits playbackPrefs and persists its updates back to globalState.
     const cmpPanel = h2.nextPanel();
@@ -86,11 +88,11 @@ const KEY = 'videoPreviewEnhanced.playbackPrefs';
     assert.strictEqual(cmpCfg.prefs.rate, 1.75);
     assert.strictEqual(cmpCfg.prefs.timeMode, 2);
     await cmpPanel.send({ type: 'playbackPrefs', volume: 0.8, rate: 0.5, timeMode: 1 });
-    assert.deepStrictEqual(state.get(KEY), { volume: 0.8, rate: 0.5, timeMode: 1, stepSize: null, muted: true });
+    assert.deepStrictEqual(state.get(KEY), { volume: 0.8, rate: 0.5, timeMode: 1, stepSize: null, muted: true, subSize: 130, subBg: 'box' });
 
     // 5. Invalid values are ignored in favour of previous or default values.
     await s3.send({ type: 'playbackPrefs', volume: -2, rate: 99, timeMode: 7 });
-    assert.deepStrictEqual(state.get(KEY), { volume: 0.8, rate: 0.5, timeMode: 1, stepSize: null, muted: true });
+    assert.deepStrictEqual(state.get(KEY), { volume: 0.8, rate: 0.5, timeMode: 1, stepSize: null, muted: true, subSize: 130, subBg: 'box' });
     state.set(KEY, { volume: 'bad', rate: 0, timeMode: -1 });
     const s4 = h2.open(fileB);
     await s4.shown;

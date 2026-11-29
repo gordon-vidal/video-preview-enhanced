@@ -13,6 +13,7 @@ const { folderRailHtml } = require('../../src/folder-rail-html');
 const ROOT = path.join(__dirname, '..', '..');
 
 const SCENARIOS = {
+  subtitles: { label: 'Subtitles', tiles: ['subtitle-demo'] },
   single: { tiles: ['clip-0'], capture: false, layout: 'grid', railOpen: false, label: 'Single video (1×1)' },
   'autoplay-muted': { tiles: ['clip-0'], frame: 0, audioBlocked: true, label: 'Autoplay: Click to unmute' },
   'autoplay-muted-compare': {
@@ -350,7 +351,8 @@ ${inlinedScripts}
 // player is the real shared controller, media/player-ui.js, over FakeEngine + FakeHost.
 (() => {
   const S = globalThis.VpePlayerState;
-  const engine = globalThis.VpeFakeEngine.createFakeEngine();
+  const { SAMPLE_CLIPS, createFakeEngine } = globalThis.VpeFakeEngine;
+  const engine = createFakeEngine([...SAMPLE_CLIPS, { ...SAMPLE_CLIPS[0], id: 'subtitle-demo', name: 'Subtitle demo.mp4' }]);
   const host = globalThis.VpeFakeHost.createFakeHost({ clips: engine.clips });
   const SCENARIOS = ${JSON.stringify(SCENARIOS)};
   const INITIAL_KEY = ${JSON.stringify(scenarioKey)};
@@ -410,11 +412,10 @@ ${inlinedScripts}
       '<span class="harness-pill">Capture: <strong>' + (tab.capture ? (inOtherEditor ? 'PAUSED (other tab)' : 'ON') : 'OFF') + '</strong></span>';
   }
 
-  // The mock-up's demo sound and subtitle tracks: media/player-ui.js shows none without a decoder, so the harness wraps
+  // The mock-up's demo sound tracks: media/player-ui.js shows none without a decoder, so the harness wraps
   // VpeControls the way media/player-unified.js wrapControls does with the decoder's real streams.
-  const demoTracks = { audio: 'a0', sub: 'en' };
+  const demoTracks = { audio: 'a0' };
   const DEMO_AUDIO = [{ id: 'a0', main: 'English (AAC 2.0)' }, { id: 'a1', main: 'Director Commentary' }];
-  const DEMO_SUBS = [{ key: 'en', main: 'English (SRT)', sub: 'Sidecar' }];
   function demoControls(C) {
     if (!C || typeof C.create !== 'function') return C;
     return Object.assign({}, C, {
@@ -422,19 +423,13 @@ ${inlinedScripts}
         let inst = null;
         const act = Object.assign({}, o.act, {
           selectAudio(id) { demoTracks.audio = id; inst.refresh(); },
-          selectSub(k) { demoTracks.sub = k; inst.refresh(); },
         });
         const get = () => {
           const s = o.get();
-          const sub = DEMO_SUBS.find((x) => x.key === demoTracks.sub);
           const audio = DEMO_AUDIO.map((a) => Object.assign({}, a, { checked: a.id === demoTracks.audio }));
           return Object.assign({}, s, {
-            subsLabel: sub ? sub.main : 'Off',
             audioLabel: (DEMO_AUDIO.find((a) => a.id === demoTracks.audio) || DEMO_AUDIO[0]).main,
-            tracks: Object.assign({}, s.tracks, {
-              on: !!sub, label: sub ? sub.main : 'Off', sel: demoTracks.sub, audio,
-              subs: DEMO_SUBS.map((x) => Object.assign({}, x, { checked: x.key === demoTracks.sub })),
-            }),
+            tracks: Object.assign({}, s.tracks, { audio }),
           });
         };
         inst = C.create(Object.assign({}, o, { get, act }));
@@ -525,6 +520,14 @@ ${inlinedScripts}
   function loadScenario(key) {
     const sc = SCENARIOS[key] || SCENARIOS.single;
     ui$.setState(S.createWorkspaceState(sc));
+    if (key === 'subtitles') {
+      ui$.onHostMessage({
+        type: 'subs',
+        clipId: 'subtitle-demo',
+        files: [{ id: 'demo', name: 'English.srt', lang: 'en', exact: true,
+          data: '1\\n00:00:00,000 --> 00:00:04,000\\nAn <i>italic</i> line\\nA <b>bold</b> line\\n' }],
+      });
+    }
     const blocked = sc.audioBlocked === true;
     ui$.onAudioBlocked('clip-0', blocked);
     ui$.session().execute({ type: 'setOnEnd', mode: blocked ? 'loop' : 'off' });

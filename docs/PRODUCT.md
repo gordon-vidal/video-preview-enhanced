@@ -103,6 +103,9 @@ ffmpeg installed is the best setup in general, but not strictly better everywher
   then CC (only when the video has a subtitle track, 2026-11-22), the folder capsule `‹ 2/5 ›` (a file in a folder of 2+
   videos; it also shows the folder rail, docs/notes/folder-rail.md), **Compare** (video files), ⓘ (about this video),
   speed, ⚙, picture size, fullscreen. No status pill: only real problems show (a notice, once).
+- **CC popover** lists subtitle tracks and provides size, background and delay. Bottom text cues lift above the open
+  popover. Size and background are shared across videos and disabled for picture subtitles. Delay resets when changing
+  clips. `C` toggles subtitles.
 - **⚙ panel** (2026-11-22), in groups: **Playback** (Autoplay: Off / Play next in folder / Loop, speed, subtitles (always there, also to load a file), audio
   track, picture size, live transcode, compare, copy frame), **Tools** (two sub-pages: **A–B Range**, with the range and
   its exports, and **Inspection**: pixel inspector, scopes, stats, codec X-ray) and the links (open video URL, open in

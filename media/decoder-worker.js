@@ -1141,7 +1141,7 @@ async function subPrescan(t) {
 
 // ---- picture subtitles (PGS, DVB, DVD) ----
 // Decoded here to palette bitmaps (one byte per pixel plus the rect's palette,
-// 0xAARRGGBB); the overlay turns the shown one into RGBA (subtitles.js). Each
+// 0xAARRGGBB); the overlay turns the shown one into RGBA (media/session/subtitles/BitmapCueIndex.ts). Each
 // picture replaces the one before it: PGS has no end times (an empty display set
 // clears the screen), DVB pages time out and ffmpeg-made streams send a clearing
 // page, DVD has stop times. Empty subtitles are sent too, as cues without rects.

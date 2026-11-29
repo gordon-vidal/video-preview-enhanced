@@ -23,7 +23,7 @@
 //                        { type: 'replaceTile', oldId, newId, label? }  the answer to 'replaceVideo'
 //                        { type: 'focusMode', active }    Zen Mode on / off (Esc Esc then posts 'focusModeExited')
 //                        { type: 'setVisible', visible, active? }  the webview panel shown / hidden (auto-pause)
-//                        { type: 'subs', tracks, select? }      subtitle tracks (VpePlayerUiTools)
+//                        { type: 'subs', files, clipId?, select?, restore? }  subtitle files (SubtitleSession)
 //                        { type: 'abQuery' | 'exportGrab' | 'exportEnd', ... }  the A–B export protocol
 //                        { type: 'hideReducedResNotice' | 'hideSlowPlaybackNotice' | 'hideZenLayoutNotice' }  a notice
 //                          turned off (Settings, "Don't show again", or Zen full width chosen in any tab)
@@ -74,6 +74,8 @@
    * @property {number} transcodeMaxBitrate
    * @property {number} transcodeRes
    * @property {number} timeMode    0 = clock, 1 = timecode, 2 = frame number
+   * @property {number} subSize     subtitle size in percent (50-250, all videos)
+   * @property {string} subBg       subtitle background: 'outline' | 'box' (all videos)
    */
 
   /** Bar commands the page cannot carry out itself: posted to the host as { type }. */
@@ -86,7 +88,7 @@
   function defaultPrefs() {
     return {
       onEnd: 'off', autoplay: true, rate: 1, muted: false, volume: 0.85, stepSize: 'frame', picMode: 'fit', picZoom: 1,
-      transcodeMode: 'auto', transcodeMaxBitrate: 0, transcodeRes: 0, timeMode: 0,
+      transcodeMode: 'auto', transcodeMaxBitrate: 0, transcodeRes: 0, timeMode: 0, subSize: 100, subBg: 'outline',
     };
   }
 
@@ -642,11 +644,16 @@
     })();
     /** @type {Prefs} */
     const prefs = { ...defaultPrefs(), ...(env.prefs || {}), ...(Life ? Life.cleanPlaybackPrefs(saved) : {}) };
+    if (env.prefs?.subSize !== undefined) prefs.subSize = env.prefs.subSize;
+    if (env.prefs?.subBg !== undefined) prefs.subBg = env.prefs.subBg;
     // The tool and lifecycle controllers (media/player-ui-tools.js, media/player-ui-lifecycle.js); null without them.
     /** @type {any} */ let notices = null;
     /** @type {any} */ let callout = null;
     /** @type {any} */ let insp = null;
+    /** The subtitles (media/session/subtitles/SubtitleSession.ts) and their overlay (media/ui/SubtitleOverlay.ts). */
     /** @type {any} */ let subs = null;
+    /** @type {any} */ let subsOverlay = null;
+    /** @type {any} */ let subsSettings = null;
     /** @type {any} */ let frameExport = null;
     /** @type {any} */ let prefsSync = null;
     /** @type {any} */ let gotoResume = null;
@@ -1402,6 +1409,28 @@
           return f;
         },
       },
+      // The CC popover (from #tracks, controls.js POPOVERS) and the ⚙ › Subtitles page: media/ui/SubtitlePanel.tsx.
+      subs: {
+        label: 'Subtitles',
+        render: (/** @type {any} */ _s, /** @type {any} */ k) => {
+          const ui = /** @type {any} */ (W.VpeWebviewUi);
+          // The overlay rises clear of the popover once it is placed.
+          Promise.resolve().then(() => renderSubs());
+          if (!subs || !ui || typeof ui.renderSubtitlePanel !== 'function') return doc.createDocumentFragment();
+          return mountPanel(ui.renderSubtitlePanel, {
+            mode: k.popover() ? 'popover' : 'page',
+            view: subs.state.peek(),
+            onBack: () => k.show('main'),
+            onSelect: (/** @type {string | null} */ key) => subs.select(key),
+            onLoad: () => { k.close(false); postHost({ type: 'loadSubs' }); },
+            onSize: (/** @type {number} */ n) => subs.adjustSize(n),
+            onSizeReset: () => subs.resetSize(),
+            onBackground: (/** @type {string} */ b) => subs.setBackground(b),
+            onDelay: (/** @type {number} */ n) => subs.adjustDelay(n),
+            onDelayReset: () => subs.resetDelay(),
+          });
+        },
+      },
     };
 
     /** ⚙ › Inspection (media/player.js TOOLS): each tool with its key; the inspector is X only with one video. */
@@ -1416,30 +1445,13 @@
         tool('Codec X-ray', 'Codec X-ray', 'Shift+X', st.xray, () => insp.toggleXray()),
       ];
     };
-    /**
-     * ⚙ › Subtitles: the subtitle controller's tracks, delay and size; none without it. The sound streams come from the
-     * page that knows the decoder (media/player-unified.js wrapControls fills `audio` and handles selectAudio).
-     */
-    const subsPanel = () => {
-      const audio = /** @type {any[]} */ ([]);
-      if (subs) {
-        const st = subs.getState();
-        return {
-          on: st.track >= 0, label: st.label, sel: st.track < 0 ? 'off' : String(st.track),
-          subs: st.tracks.map((/** @type {string} */ name, /** @type {number} */ i) => ({
-            key: String(i), main: name, sub: (st.subs && st.subs[i]) || undefined, checked: st.track === i,
-          })),
-          audio, delay: st.delayMs / 1000, size: st.sizePct / 100,
-        };
-      }
-      return { on: false, label: 'Off', sel: 'off', subs: [], audio, delay: 0, size: 1 };
-    };
-
     controls = W.VpeControls.create({
       panel: need('panel'),
       sheet: need('sheet'),
       bar: barEl,
       onShow: () => { if (ctxMenu) ctxMenu.close(false); if (tileMenu) tileMenu.close(); },
+      // The Subtitles popover closed: its preview cue goes, the overlay comes down again.
+      onHide: () => { if (subs) subs.endPreview(); renderSubs(); },
       buttons: { cog: cogBtn, info: infoBtn, rate: rateBtn, tracks: tracksBtn, cmp: cmpPanelBtn, stepPrev: prevSize, stepNext: nextSize, remoteLive: liveChipEl },
       views: cmpViews,
       get: () => {
@@ -1484,10 +1496,11 @@
               ] : []),
             ],
           },
-          subsLabel: subs ? subs.getState().label : 'Off',
+          subsLabel: subs ? subs.state.peek().ccLabel : 'Off',
           audioLabel: 'Default',
           hasSound: hasAudio(t.soundId),
-          tracks: subsPanel(),
+          // The sound streams come from the page that knows the decoder (media/player-unified.js wrapControls).
+          tracks: { audio: [] },
           facts: facts(t.tiles[sel]),
           infoTabs: isMulti ? { keys: t.tiles.map((/** @type {string} */ _id, /** @type {number} */ i) => S.TILE_KEYS[i]), sel, pick: (/** @type {number} */ i) => { infoSel = i; } } : null,
           canExternal: !isUrl && (!c0.kind || c0.kind === 'file'),
@@ -1533,16 +1546,6 @@
           controls.refresh();
         },
         resetPicture: () => { run([{ type: 'resetPicture' }]); controls.refresh(); },
-        selectSub: (/** @type {string} */ k) => {
-          if (!subs) return;
-          subs.select(k === 'off' ? -1 : Number(k));
-          const st = subs.getState();
-          toast(st.track < 0 ? 'Subtitles off' : `Subtitles: ${st.label}`);
-        },
-        loadSubs: () => postHost({ type: 'loadSubs' }),
-        // The panel steps in seconds and fractions (controls.js renderSubs); null resets.
-        subDelay: (/** @type {number | null} */ d) => { if (subs) { if (d === null) subs.resetDelay(); else subs.adjustDelay(d * 1000); } },
-        subSize: (/** @type {number | null} */ d) => { if (subs) { if (d === null) subs.resetSize(); else subs.adjustSize(Math.round(d * 100)); } },
         copyInfo: (/** @type {any} */ d) => { postHost({ type: 'copyText', text: copyInfoText(d) }); toast('Details copied'); },
         useOriginal: () => {
           const t = tab();
@@ -1787,10 +1790,10 @@
         if (frameExport && hasSnapshot && single()) { void frameExport.copyFrame(); return; }
         postHost({ type: 'copyFrame' }); toast(tab().tiles.length > 1 ? 'View copied' : 'Frame copied');
       },
-      /** C (one video): subtitles on / off; the CC button (ccClick) opens Settings › Subtitles when there are none. */
+      /** C (one video): subtitles on / off; with none, ⚙ › Subtitles (to load a file). */
       cc: () => {
         if (!subs || !single()) return false;
-        subs.ccClick();
+        subsToggle();
         return true;
       },
       /** W: the scopes (luma waveform, RGB parade, vectorscope, histogram, off). */
@@ -1957,7 +1960,7 @@
       [playBtn, act.playPause, true], [prevBtn, () => act.stepButton(-1), true], [nextBtn, () => act.stepButton(1), true],
       [muteBtn, act.mute, true], [timeEl, act.cycleTime, true], [setABtn, act.setA, true], [setBBtn, act.setB, true],
       [cogBtn, () => controls.toggle('main', cogBtn), true], [infoBtn, act.info, true],
-      [rateBtn, () => controls.toggle('speed', rateBtn), true], [tracksBtn, () => ccClick(), true],
+      [rateBtn, () => controls.toggle('speed', rateBtn), true], [tracksBtn, () => controls.toggle('subs', tracksBtn), true],
       [picBtn, act.cyclePicture, true], [fullBtn, act.fullscreen, true],
       [liveChipEl, () => controls.toggle('transcode', liveChipEl), true],
     ], onClick);
@@ -2343,11 +2346,14 @@
       return {
         ...(prefsSync ? prefsSync.loadSaved() : {}), ...playbackPrefsNow(), clipId: t.tiles[0], time: t.frame / fps(),
         dismissals: notices ? notices.getDismissals() : saved.dismissals || {},
-        subs: subs ? { track: subs.getState().track, delayMs: subs.getState().delayMs, sizePct: subs.getState().sizePct } : saved.subs,
+        subs: subs ? subs.saved() : saved.subs,
       };
     };
     const persist = () => { if (prefsSync && storage && !disposed) prefsSync.scheduleSave(snapshotState()); };
-    const playbackPrefsNow = () => ({ volume: prefs.volume, rate: prefs.rate, muted: prefs.muted, timeMode: prefs.timeMode, stepSize: prefs.stepSize });
+    const playbackPrefsNow = () => ({
+      volume: prefs.volume, rate: prefs.rate, muted: prefs.muted, timeMode: prefs.timeMode, stepSize: prefs.stepSize,
+      subSize: prefs.subSize, subBg: prefs.subBg,
+    });
     const stageEls = /** @type {any[]} */ ([]);
     const ownEl = (/** @type {string} */ tag, /** @type {string} */ cls) => {
       const x = doc.createElement(tag);
@@ -2414,27 +2420,6 @@
         listen: false, // the page's key handler routes the tool keys (keyCommand has W and X, Esc has an order)
       });
       cleanups.push(() => insp.dispose());
-      const subsEl = $('subs');
-      if (subsEl) {
-        subs = Tools.createSubtitleController({
-          doc, win, subsEl, engine: toolEngine, host: hostPort,
-          getClipId: () => tab().tiles[0],
-          getTime: () => tab().frame / fps(),
-          getPictureRect: () => {
-            const t = tab();
-            const { width, height } = stageSize();
-            return typeof engine.pictureRect === 'function'
-              ? picRect(t.tiles[0], width, height) : { x: 0, y: 0, w: width, h: height };
-          },
-          onToast: toast,
-          onUpdate: () => { drawBar(); controls.refresh(); persist(); },
-          onOpenPage: (/** @type {string} */ page) => {
-            if (controls.view() === page) controls.close(true); else controls.show(page, tracksBtn || cogBtn);
-          },
-          saved: saved.subs,
-        });
-        cleanups.push(() => subs.dispose());
-      }
       frameExport = Tools.createFrameExportController({
         win, engine: toolEngine, host: hostPort,
         getContext: (/** @type {any} */ clipId) => {
@@ -2454,8 +2439,89 @@
       });
       cleanups.push(() => frameExport.dispose());
     }
-    /** The CC button: subtitles on / off, or Settings › Subtitles when there are none (media/player.js ccClick). */
-    const ccClick = () => { if (subs) subs.ccClick(); else controls.toggle('subs', tracksBtn); };
+    // ---- subtitles: the session's tracks and look, the overlay over the picture, the CC popover ----
+    {
+      const Sess = W.VpeSession;
+      const subsEl = $('subs');
+      const settings = subsSettings = new Sess.SubtitleSettings({ sizePct: prefs.subSize, background: prefs.subBg },
+        (/** @type {{ sizePct: number, background: string }} */ look) => { prefs.subSize = look.sizePct; prefs.subBg = look.background; });
+      const selectStream = engineFn('selectSubtitleStream');
+      subs = new Sess.SubtitleSession({
+        settings,
+        uiLocale: (win.navigator && win.navigator.language) || 'en',
+        saved: saved.subs && saved.subs.clip === undefined
+          ? { clip: saved.clipId, delayMs: saved.subs.delayMs }
+          : saved.subs,
+        decoders: { selectEmbedded: (/** @type {string} */ clipId, /** @type {any} */ id) => { if (selectStream) selectStream(clipId, id); } },
+        feedback: { toast: (/** @type {string} */ t) => toast(t), log: () => {} },
+      });
+      const UiB = /** @type {any} */ (W.VpeWebviewUi);
+      if (subsEl && UiB && typeof UiB.createSubtitleOverlay === 'function') {
+        subsOverlay = UiB.createSubtitleOverlay(subsEl, { rgba: Sess.bitmapRgba, box: Sess.bitmapBox });
+        cleanups.push(() => subsOverlay.dispose());
+      }
+      subs.setClip(tab().tiles[0] || null);
+      let firstState = true;
+      const offSubs = subs.state.subscribe(() => {
+        if (firstState) { firstState = false; return; }
+        if (disposed) return;
+        drawBar();
+        controls.refresh();
+        renderSubs();
+        persist();
+      });
+      cleanups.push(() => { offSubs(); subs.dispose(); });
+    }
+    /** C: on / off; with no track, ⚙ › Subtitles to load a file (C again closes it). */
+    function subsToggle() {
+      if (subs.state.peek().ccVisible) { subs.toggle(); return; }
+      if (controls.view() === 'subs') controls.close(true); else controls.show('subs', cogBtn);
+    }
+    /**
+     * The bottom text rises clear of what covers the picture's bottom: the bar floating over it (fullscreen, not
+     * idle) and the open Subtitles popover.
+     * @param {{ top: number, height: number }} pic
+     */
+    function subsLift(pic) {
+      const bottom = pic.top + pic.height;
+      let lift = 0;
+      const over = (/** @type {any} */ r, /** @type {number} */ gap) => {
+        if (r && r.height > 0 && r.top < bottom && r.bottom > pic.top) lift = Math.max(lift, bottom - r.top + gap);
+      };
+      if (!doc.body.classList.contains('idle') && barEl.getBoundingClientRect) over(barEl.getBoundingClientRect(), 0);
+      const panelEl = $('panel');
+      if (controls && controls.view() === 'subs' && panelEl && panelEl.classList.contains('popover') && !panelEl.hidden && panelEl.getBoundingClientRect) {
+        over(panelEl.getBoundingClientRect(), 8);
+      }
+      return lift;
+    }
+    /**
+     * The cues of the shown time over the picture (one video). Picture subtitles use the decoder's own time and
+     * generation when the page has them (engine.subtitleFrame), text the shown frame.
+     */
+    function renderSubs() {
+      if (!subs || !subsOverlay || disposed) return;
+      const t = tab();
+      if (t.tiles.length !== 1) { subsOverlay.hide(); return; }
+      const id = t.tiles[0];
+      subs.setClip(id);
+      const st = subs.state.peek();
+      const f = typeof engine.subtitleFrame === 'function' ? engine.subtitleFrame(id) : null;
+      const bitmapClock = st.isBitmap && f && Number.isFinite(f.seconds);
+      const cues = subs.cuesAt(bitmapClock ? f.seconds : t.frame / fps(), bitmapClock && typeof f.gen === 'number' ? f.gen : undefined);
+      if (!cues.length) { subsOverlay.hide(); return; }
+      const sr = stageEl.getBoundingClientRect();
+      let picture = f && f.picture ? f.picture : null;
+      if (!picture) {
+        const { width, height } = stageSize();
+        const r = typeof engine.pictureRect === 'function' ? picRect(id, width, height) : { x: 0, y: 0, w: width, h: height };
+        picture = r && r.w > 0 && r.h > 0 ? { left: sr.left + r.x, top: sr.top + r.y, width: r.w, height: r.h } : null;
+      }
+      const visible = sr.width > 0 && sr.height > 0 ? { left: sr.left, top: sr.top, width: sr.width, height: sr.height } : null;
+      subsOverlay.render({
+        cues, picture, visible, liftPx: picture ? subsLift(picture) : 0, sizePct: st.sizePct, background: st.background,
+      });
+    }
     /** A click on the picture with the pixel inspector on copies the pixel under it (picture coordinates). */
     const pickPixel = (/** @type {any} */ e, /** @type {string} */ id) => {
       const t = tab();
@@ -2482,11 +2548,17 @@
         onApplyPlaybackPrefs: (/** @type {any} */ p) => {
           if (p.timeMode !== undefined) prefs.timeMode = p.timeMode;
           if (p.stepSize !== undefined) prefs.stepSize = p.stepSize;
+          if (p.subSize !== undefined) prefs.subSize = p.subSize;
+          if (p.subBg !== undefined) prefs.subBg = p.subBg;
           /** @type {any} */
           const shared = {};
           if (p.volume !== undefined) shared.volume = p.volume;
           if (p.rate !== undefined) shared.rate = W.VpeControls.clampRate(p.rate);
           inSession(() => session.handleHostEvent({ type: 'prefs', prefs: shared }), { kind: 'prefs' });
+          // Applying the subtitle look redraws the bar, which reads the session rate and volume.
+          if (subsSettings && (p.subSize !== undefined || p.subBg !== undefined)) {
+            subsSettings.applyShared({ sizePct: p.subSize, background: p.subBg });
+          }
           controls.refresh();
         },
         // VS Code's settings changed: the jump sizes, what the step buttons step, Live transcode.
@@ -2581,7 +2653,11 @@
 
     /** Keys of the tool controllers: inspection (W, X with one video, Shift+X, Shift+I, { }, PageUp / PageDown) and subtitles. */
     const INSPECT_KEYS = new Set(['w', 'W', 'x', 'X', 'I', '{', '}', 'PageUp', 'PageDown']);
-    const SUB_KEYS = new Set(['c', 'C', 'v', 'V', 'g', 'G', 'h', 'H']);
+    /** V next track (Shift+V on / off), G / H the delay. @type {Record<string, () => void>} */
+    const SUB_KEYS = {
+      v: () => subs.next(), V: () => subs.toggle(), g: () => subs.adjustDelay(-1), G: () => subs.adjustDelay(-1),
+      h: () => subs.adjustDelay(1), H: () => subs.adjustDelay(1),
+    };
     const toolKey = (/** @type {any} */ e) => {
       if (e.metaKey || e.ctrlKey || e.altKey) {
         // AltGr types { } on many layouts: the inspection controller accepts it.
@@ -2590,8 +2666,9 @@
       if (e.shiftKey && (e.key === 'C' || e.key === 'c') && !e.ctrlKey && !e.altKey) { act.copyLink(); return true; }
       if (insp && INSPECT_KEYS.has(e.key) && insp.handleKey(e)) { controls.refresh(); return true; }
       // C: subtitles on / off, or (no track yet) Settings › Subtitles to load a file; C again closes it.
-      if (subs && single() && (e.key === 'c' || e.key === 'C') && !e.shiftKey) { subs.ccClick(); return true; }
-      if (subs && single() && SUB_KEYS.has(e.key)) return subs.handleKey(e);
+      if (subs && single() && (e.key === 'c' || e.key === 'C') && !e.shiftKey) { subsToggle(); return true; }
+      const subKey = subs && single() && Object.prototype.hasOwnProperty.call(SUB_KEYS, e.key) ? SUB_KEYS[e.key] : undefined;
+      if (subKey) { subKey(); return true; }
       return false;
     };
 
@@ -3078,13 +3155,14 @@
       else if (picBtn) picBtn.dataset.mode = t.picMode;
       // CC: one video only, and (with the subtitle controller) only once the clip has a track; until then C and
       // ⚙ › Subtitles offer to load a file. Without the controller there are no tracks and CC stays off.
-      if (tracksBtn) tracksBtn.hidden = multi || !!(subs && !subs.getCcButtonState().visible);
-      if (tracksBtn && subs) {
-        const cc = subs.getCcButtonState();
-        tracksBtn.classList.toggle('on', cc.on);
-        tracksBtn.setAttribute('aria-label', cc.label);
-        tracksBtn.title = cc.title;
-      } else if (tracksBtn) tracksBtn.classList.toggle('on', false);
+      if (tracksBtn) {
+        const cc = subs ? subs.state.peek() : null;
+        tracksBtn.hidden = multi || !cc || !cc.ccVisible;
+        const label = cc && cc.ccVisible ? (cc.ccOn ? `Subtitles on: ${cc.ccLabel}` : 'Subtitles off') : 'Subtitles';
+        tracksBtn.classList.toggle('on', !!(cc && cc.ccOn));
+        tracksBtn.setAttribute('aria-label', label);
+        tracksBtn.title = `${label}  C`;
+      }
       const blocked = soundBlocked();
       if (unmutePill) unmutePill.hidden = !(t.playing && blocked);
       if (muteBtn) {
@@ -3285,7 +3363,7 @@
 
       syncCapsule(ui.isMulti);
       // Subtitles belong to the single player: the cue of the shown time over the picture.
-      if (subs) { if (ui.isMulti) subs.dispose(); else subs.render(); }
+      renderSubs();
       seedClip();
       persist();
       if (controls && controls.view && (controls.view() === 'cmp' || controls.view() === 'cmpVid') && !ui.isMulti) controls.close(false);
@@ -3423,7 +3501,7 @@
       if (railCtl && railCtl.onHostMessage(msg)) return;
       if (overlay && overlay.onHostMessage(msg, { started: false })) return;
       if (bridge && bridge.onHostMessage(msg)) return;
-      if (subs && subs.onHostMessage(msg)) return;
+      if (msg.type === 'subs') { if (subs) subs.onHostFiles(msg); return; }
       if (frameExport && frameExport.onHostMessage(msg)) return;
       const r = applyHostMessage(S, ws, msg, engine.getClip);
       if (r.handled) {
@@ -3584,6 +3662,8 @@
       parts: {
         glide, tileDrag, hover, seekHover, wheelPan, idle, zen, vis, gotoBox,
         notices, insp, subs, frameExport, prefsSync, gotoResume, railCtl, overlay, bridge,
+        /** The subtitle overlay draws again (a decoder's cue arrived, the view resized). */
+        subsView: { render: () => renderSubs() },
       },
       dispose: () => disposeAll(),
     };
