@@ -1187,8 +1187,10 @@ covers starting or seeking in that gap and looping back into it.
 
 **S7 implemented.** [The Player facade](../../media/playback/player.ts) consumes numbered tab commits and
 owns decoder reconciliation, Compare sync, and the realised state published to the page. A replacement decoder
-reads the latest tab intent when its first picture arrives. The page wires the existing engine and frame player
-to this facade and delegates subtitles, tool hosts, and debug probes to their own modules.
+reads the latest tab intent when its first picture arrives. A decoder that throws during a tick stops receiving
+playback work until replaced. The Compare metrics probe reads settlement from the facade. The page wires the
+existing engine and frame player to the facade and delegates subtitles, tool hosts, and debug probes to their own
+modules.
 
 **S9 implemented.** `media/playback/preview-scheduler.ts`: the slot grid, the keyframe index, hover priority (own
 picture, rested refine, neighbours), the pass gates (off, hidden, dragging, busy, GPU sweeps while playing), duty

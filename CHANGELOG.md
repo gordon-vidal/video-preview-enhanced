@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Decoder restarts:** seeks, frame steps, and pauses made while a decoder reopens survive the restart, including during HLS quality changes.
+- **Decoder restarts:** seeks, frame steps, and pauses made while a decoder reopens survive the restart, including during HLS quality changes. If the replacement fails during a playback update, the loading indicator clears.
 
 - **Compare with an offset clock tile:** playback continues while the shared timeline is outside the clock tile's clip, including after a loop wraps to the start.
 

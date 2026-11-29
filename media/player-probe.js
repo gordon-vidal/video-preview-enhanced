@@ -7,7 +7,7 @@
   function create(env) {
     const {
       S, W, win, doc, cfg, host, engine, players, specs, streams, timeline,
-      clockIdOf, sharedFrameOf, targetOf, busy, loadOrder, createPlayer, prefsNow, loopPref,
+      clockIdOf, sharedFrameOf, targetOf, playbackState, loadOrder, createPlayer, prefsNow, loopPref,
       log, scheduleTick, loopStats, tickPending, debugRestored, getUi, getAdapter, isDisposed,
       exactHost, scopesHost, pictureClientRect, visibleCellCanvas, realCanvas, elOf,
     } = env;
@@ -45,22 +45,6 @@
       if (t.tiles.length !== 2) return null;
       const ps = t.tiles.map((/** @type {string} */ id) => players.get(id));
       return ps.every(Boolean) ? ps : null;
-    }
-    /**
-     * Every tile of the active tab shows the frame it was last sent to and has no work in flight (a tile outside its
-     * clip, target null, counts as there).
-     */
-    function tilesSettled() {
-      if (!getUi()) return false;
-      const t = S.getTab(getUi().getState());
-      return t.tiles.every((/** @type {string} */ id) => {
-        const p = players.get(id);
-        if (!p) return false;
-        const want = targetOf(t, id);
-        if (want === null) return true;
-        if (busy(p)) return false;
-        return typeof p.currentFrame !== 'function' || Number(p.currentFrame()) === want;
-      });
     }
     // ---- test hooks: window.vpe / window.vpeCompare and the debug probes the layer-3 scenarios talk to ----
     /** The controller with its extras (rail, controls, ctxMenu, ab), beyond UnifiedControllerApi. */
@@ -366,7 +350,7 @@
           pairMetrics, log: (/** @type {string} */ s) => log(s),
           pair: metricsPair,
           paused: () => !!getUi() && !S.getTab(getUi().getState()).playing,
-          settled: tilesSettled,
+          settled: () => playbackState().settled,
           outOfRange: () => !!getUi() && S.getTab(getUi().getState()).tiles.some((/** @type {string} */ id) => targetOf(S.getTab(getUi().getState()), id) === null),
           offsetKey: () => (getUi() ? JSON.stringify(S.getTab(getUi().getState()).tiles.map((/** @type {string} */ id) => (S.getOffset ? S.getOffset(S.getTab(getUi().getState()), id) : null))) : ''),
           frameOf: (/** @type {any} */ p) => (p && typeof p.currentFrame === 'function' ? Number(p.currentFrame()) : 0),

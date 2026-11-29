@@ -88,17 +88,35 @@ player.onEnded('A', { stopped: true });
 assert.strictEqual(player.state().endReason, 'stopped');
 assert.ok(events.some(([name, data]) => name === 'ended' && data.id === 'A'));
 
-let errors = 0;
-const unsubscribe = player.on('error', () => errors++);
-player.restartTile('B', { tick() { throw Error('decoder tick failed'); } });
-player.tick(clock.now());
-assert.strictEqual(errors, 1);
-unsubscribe();
-player.tick(clock.now());
-assert.strictEqual(errors, 1);
 player.removeTile('B');
 commitIntent(tab(50));
+advance(1600);
 assert.deepStrictEqual(Object.keys(player.state().shown), ['A']);
+
+let errors = 0;
+let failedTicks = 0;
+const unsubscribe = player.on('error', () => errors++);
+player.restartTile('A', {
+  firstShown: false,
+  settled: () => false,
+  tick() { failedTicks++; throw Error('decoder tick failed'); },
+});
+assert.strictEqual(player.tick(clock.now()).busy, false, 'a paused tab rests after the replacement fails');
+assert.deepStrictEqual({ ...player.state().shown }, { A: null }, 'the failed tile stays present');
+assert.strictEqual(player.state().phase, 'error');
+assert.strictEqual(player.state().settled, false);
+assert.strictEqual(player.state().owesFrame, false);
+assert.strictEqual(errors, 1);
+unsubscribe();
+assert.strictEqual(player.tick(clock.now()).busy, false);
+assert.strictEqual(failedTicks, 1, 'ticks never return to the failed port');
+
+player.restartTile('A', decoder('A'));
+assert.strictEqual(player.state().phase, 'loading');
+advance(1600);
+assert.strictEqual(player.state().shown.A, 50);
+assert.strictEqual(player.state().settled, true);
+assert.strictEqual(player.tick(clock.now()).busy, false);
 
 // The actual page and controller publish the same facade state from their decoder boundary.
 withPage('player-facade-boundary', { clips: [clip('A'), clip('B')], tiles: ['A', 'B'] }, (page) => {
@@ -106,6 +124,25 @@ withPage('player-facade-boundary', { clips: [clip('A'), clip('B')], tiles: ['A',
   page.act('seek', 32);
   page.runUntil(() => page.player('A').currentFrame() === 32 && page.player('B').currentFrame() === 32, 2000, 'both seeks land');
   assert.deepStrictEqual({ ...page.app.playback.state().shown }, { A: 32, B: 32 });
+});
+
+withPage('player-replacement-prefs', { clips: [clip('A')] }, (page) => {
+  page.open();
+  page.act('rateSet', 1.5);
+  page.act('loop');
+  page.send({ type: 'libav', clipId: 'A', meta: { native: false } });
+  const port = page.player();
+  assert.strictEqual(port.firstShown, false);
+  assert.deepStrictEqual([port.rate, port.loop], [1.5, true], 'the replacement inherits effective settings');
+  page.act('rateSet', 2);
+  page.act('loop');
+  assert.deepStrictEqual([port.rate, port.loop], [2, false], 'the opening port receives the new settings');
+  page.act('loop');
+  assert.strictEqual(port.loop, true);
+  page.act('setA');
+  assert.strictEqual(port.loop, false, 'an A marker disables the decoder loop');
+  page.settle();
+  assert.deepStrictEqual([port.rate, port.loop], [2, false], 'landing preserves the effective settings');
 });
 
 console.log('player: commit ordering, restart, Compare, rest, events, and page wiring passed');

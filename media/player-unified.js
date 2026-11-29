@@ -9,7 +9,7 @@
 // Auto-boots in a webview (a window, #cfg and acquireVsCodeApi); Node tests (test/host/player_unified_test.js) call
 // boot() with the fake DOM, a stub vscode and a stub createPlayer.
 (function (root) {
-  const { timeline, seekPlanner, transport, sync: syncApi, clock: clockApi, createPlayer: createPlayback, decoderBusy: busy, presented } = typeof module === 'object' && module.exports
+  const { timeline, seekPlanner, transport, sync: syncApi, clock: clockApi, createPlayer: createPlayback, presented } = typeof module === 'object' && module.exports
     ? require('./dist/playback-core')
     : /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
   const pageModules = typeof module === 'object' && module.exports
@@ -933,7 +933,7 @@
     const { bitmapSubs, soundIdNow, cueAt, noteSubFiles, onPlayerTracks, onSubCue, selectSubtitle, wrapControls } = subs;
     const probes = pageModules.probe.create({
       S, W, win, doc, cfg, host, engine, players, specs, streams, timeline,
-      clockIdOf, sharedFrameOf, targetOf, busy, loadOrder, createPlayer, prefsNow, loopPref,
+      clockIdOf, sharedFrameOf, targetOf, playbackState: playback.state, loadOrder, createPlayer, prefsNow, loopPref,
       log, scheduleTick, loopStats, tickPending: () => tickPending, debugRestored, getUi, getAdapter, isDisposed,
       ...tools,
     });

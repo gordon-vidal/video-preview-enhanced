@@ -96,7 +96,7 @@ export const presented = (p: DecoderPort | undefined) => !!p
 function seekPending(p: DecoderPort) {
   try { return p.seekTarget !== null && p.seekTarget !== undefined; } catch { return false; }
 }
-export function decoderBusy(p: DecoderPort) {
+function decoderBusy(p: DecoderPort) {
   try {
     if (typeof p.settled === 'function') return !p.settled();
     if (typeof p.isPlaying === 'function' ? p.isPlaying() : p.playing) return true;
@@ -115,6 +115,7 @@ export function createPlayer(options: Options) {
   let lagging: string | null = null;
   const players = new Map<string, DecoderPort>();
   const reopening = new Set<string>();
+  const failed = new Set<string>();
   const unpositioned = new Set<string>();
   const sought = new Map<string, number | null>();
   const endedAt = new Map<string, { frame: number; reason: transport.EndReason }>();
@@ -290,9 +291,9 @@ export function createPlayer(options: Options) {
 
   function reconcile(t: TabIntent, o: Reconcile = {}) {
     const frame = o.frame === undefined ? t.frame : o.frame;
-    const playing = o.playing === undefined ? !!t.playing : o.playing;
-    if (!o.tick) syncFollowers(t);
     const clockId = clockIdOf(t);
+    const playing = !failed.has(clockId) && (o.playing ?? t.playing);
+    if (!o.tick) syncFollowers(t);
     for (const id of o.ids || t.tiles) {
       const p = players.get(id);
       // A replacement is positioned once its first picture shows.
@@ -421,6 +422,7 @@ export function createPlayer(options: Options) {
   }
 
   function addTile(spec: { id: string }, port: DecoderPort) {
+    failed.delete(spec.id);
     players.set(spec.id, port);
     unpositioned.add(spec.id);
     scheduleTick();
@@ -428,6 +430,7 @@ export function createPlayer(options: Options) {
 
   function removeTile(id: string) {
     players.delete(id);
+    failed.delete(id);
     reopening.delete(id);
     unpositioned.delete(id);
     sought.delete(id);
@@ -467,7 +470,7 @@ export function createPlayer(options: Options) {
   }
 
   function onFrame(id: string, frame: number) {
-    if (!tab || id !== clockIdOf(tab) || reopening.has(id) || !Number.isFinite(frame)) return;
+    if (!tab || id !== clockIdOf(tab) || failed.has(id) || reopening.has(id) || !Number.isFinite(frame)) return;
     if (tab.tiles.length >= 2 && targetOf(tab, id) === null) return;
     const max = tab.maxFrame > 0 ? tab.maxFrame : Infinity;
     const f = Math.max(0, Math.min(max, sharedFrameOf(tab, id, Math.round(frame))));
@@ -475,6 +478,7 @@ export function createPlayer(options: Options) {
   }
 
   function onEnded(id: string, info?: EndInfo) {
+    if (failed.has(id)) return;
     const reason = transport.reportedReason(info);
     if (reopening.has(id)) {
       if (reason === 'natural') return;
@@ -519,12 +523,12 @@ export function createPlayer(options: Options) {
     const loading = waitingTiles(tab);
     const clockId = clockIdOf(tab);
     const leader = players.get(clockId);
-    const endReason = endedAt.get(clockId)?.reason;
+    const endReason = failed.has(clockId) ? 'error' : endedAt.get(clockId)?.reason;
     const phase = reopening.has(clockId) ? 'loading' : endReason === 'natural' ? 'ended' : endReason
       ?? (loading.includes(clockId) && !presented(leader) ? 'loading'
         : leader && seekPending(leader) ? 'seeking' : leader?.playbackPhase?.()
         ?? (leader ? playingOf(leader) ? 'playing' : 'paused' : 'idle'));
-    let working = tab.playing;
+    let working = tab.playing && !failed.has(clockId);
     let settled = true;
     for (const id of tab.tiles) {
       const p = players.get(id);
@@ -554,7 +558,17 @@ export function createPlayer(options: Options) {
     }
 
     const tickTile = ([id, p]: readonly [string, DecoderPort]) => {
-      try { p.tick?.(now); } catch (error) { emit('error', { id, error }); }
+      if (players.get(id) !== p) return;
+      try {
+        p.tick?.(now);
+      } catch (error) {
+        if (players.get(id) === p) {
+          removeTile(id);
+          failed.add(id);
+        }
+        emit('error', { id, error });
+        return;
+      }
       if (players.get(id) !== p || !tab) return;
       const shown = presented(p);
       if (shown) restoreTile(id);

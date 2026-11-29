@@ -2197,6 +2197,51 @@ function withTwoTiles(fn) {
   });
 }
 
+test('compare metrics wait for a replacement at frame zero to present and land', () => {
+  let settled;
+  let opening = false;
+  withPage(({ app, send, made, frames }) => {
+    send({ type: 'open' });
+    assert.strictEqual(settled(), true);
+    opening = true;
+    send({ type: 'libav', clipId: 'A', meta: { size: 1, duration: 4 } });
+    const replacement = made.at(-1);
+    assert.strictEqual(replacement.currentFrame(), 0);
+    assert.strictEqual(app.playback.state().settled, false);
+    assert.strictEqual(settled(), false, 'a matching frame number does not settle an opening decoder');
+    replacement.firstShown = true;
+    frames(1);
+    assert.strictEqual(settled(), false, 'the replacement still owes its seek landing');
+    replacement.seekTarget = null;
+    frames(1);
+    assert.ok(app.playback.state().landedGen.A > 0);
+    assert.strictEqual(app.playback.state().settled, true);
+    assert.strictEqual(settled(), true);
+  }, {
+    cfg: { debug: true, clips: CLIPS, tiles: ['A', 'B'] },
+    raf: true,
+    createPlayer(clip, host, hooks) {
+      const port = stubPlayer(clip, host, hooks);
+      if (opening) {
+        port.firstShown = false;
+        port.seekTarget = null;
+        port.settled = () => port.seekTarget === null;
+        const seek = port.seekFrame;
+        port.seekFrame = (frame) => { seek(frame); port.seekTarget = frame; };
+      }
+      return port;
+    },
+    extraWidgets: {
+      VpeCompareMetrics: {
+        createDebugMetrics(options) {
+          settled = options.settled;
+          return { check() {}, dispose() {} };
+        },
+      },
+    },
+  });
+});
+
 test('compare: Loop keeps every decoder\'s own loop off (one shared wrap through the clock\'s end)', () => {
   withTwoTiles(({ app, pA, pB }) => {
     pA.loop = true; pB.loop = true;
