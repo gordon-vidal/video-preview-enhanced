@@ -479,35 +479,6 @@
   }
 
   /**
-   * Leave Compare: keep one video as the single player. Defaults to the clock tile (what the seek bar shows).
-   * @param {WorkspaceState} ws
-   * @param {string} [keepId]
-   * @param {number} [tabId]
-   * @returns {{ state: WorkspaceState, toast: string }}
-   */
-  function leaveCompare(ws, keepId, tabId) {
-    const target = getTab(ws, tabId);
-    if (target.tiles.length < 2) return { state: ws, toast: '' };
-    const keep = keepId !== undefined && target.tiles.includes(keepId)
-      ? keepId
-      : (target.clockId || target.tiles[0]);
-    const state = updateTab(ws, target.id, (t) => ({
-      ...t,
-      tiles: [keep],
-      layout: 'grid',
-      spotlightId: null,
-      // A single player has nothing to be offset against.
-      offsets: {},
-      clockId: keep,
-      soundId: keep,
-      statsOpen: [],
-      removeConfirmId: null,
-      syncMode: false,
-    }));
-    return { state, toast: 'Back to single video' };
-  }
-
-  /**
    * Move a tile to another slot (drag onto another tile, or the ‹ / › move arrows). Offsets, the Spotlight tile and
    * the Split sides follow the clip, not the slot, so only the order changes.
    * @param {WorkspaceState} ws
@@ -527,108 +498,8 @@
   }
 
   /**
-   * Swap the two sides (Compare's Swap A ⇄ B): only with exactly 2 videos.
-   * @param {WorkspaceState} ws
-   * @param {number} [tabId]
-   * @returns {WorkspaceState}
-   */
-  function swapSides(ws, tabId) {
-    const target = getTab(ws, tabId);
-    if (target.tiles.length !== 2) return ws;
-    return moveTile(ws, 0, 1, target.id);
-  }
-
-  /**
-   * Camera-app enlarge/collapse gesture on a tile:
-   * - In Grid (or Split): enlarges `clipId` into Spotlight.
-   * - In Spotlight on the currently enlarged tile: collapses back to Grid.
-   * - In Spotlight on a strip tile: promotes that tile to the Spotlight main slot.
-   * @param {WorkspaceState} ws
-   * @param {string} clipId
-   * @param {number} [tabId]
-   * @returns {WorkspaceState}
-   */
-  function toggleEnlarge(ws, clipId, tabId) {
-    const target = getTab(ws, tabId);
-    if (target.tiles.length < 2 || !target.tiles.includes(clipId)) return ws;
-    if (target.layout === 'spotlight' && target.spotlightId === clipId) {
-      return updateTab(ws, target.id, (t) => ({ ...t, layout: 'grid', spotlightId: null, removeConfirmId: null }));
-    }
-    return updateTab(ws, target.id, (t) => ({
-      ...t,
-      layout: 'spotlight',
-      spotlightId: clipId,
-      removeConfirmId: t.layout === 'spotlight' ? t.removeConfirmId : null,
-    }));
-  }
-
-  /**
-   * Toggle Split Wipe (only valid for 2 videos).
-   * @param {WorkspaceState} ws
-   * @param {number} [tabId]
-   * @returns {WorkspaceState}
-   */
-  function toggleSplit(ws, tabId) {
-    const target = getTab(ws, tabId);
-    if (target.tiles.length !== 2) return ws;
-    const next = target.layout === 'split' ? 'grid' : 'split';
-    return updateTab(ws, target.id, (t) => ({ ...t, layout: next, spotlightId: null, removeConfirmId: null }));
-  }
-
-  /**
-   * Pick a layout by name ('grid' | 'spotlight' | 'split', or Compare's aliases 'side' = Grid, 'wipe' = Split).
-   * Split needs exactly 2 videos and Spotlight at least 2; Spotlight enlarges the remembered tile, else the clock tile.
-   * Unknown names, an invalid layout for N and the current layout are no-ops.
-   * @param {WorkspaceState} ws
-   * @param {string} mode
-   * @param {number} [tabId]
-   * @returns {WorkspaceState}
-   */
-  function setLayout(ws, mode, tabId) {
-    const target = getTab(ws, tabId);
-    const layout = normalizeLayout(mode);
-    const n = target.tiles.length;
-    if (!layout || layout === target.layout) return ws;
-    if (layout === 'split' && n !== 2) return ws;
-    if (layout === 'spotlight' && n < 2) return ws;
-    return updateTab(ws, target.id, (t) => ({
-      ...t,
-      layout,
-      spotlightId: layout === 'spotlight' ? (t.spotlightId || t.clockId || t.tiles[0]) : null,
-      removeConfirmId: null,
-    }));
-  }
-
-  /**
-   * Which stage edge the Spotlight main tile sits on (the strip takes the opposite side). Invalid edges are a no-op.
-   * @param {WorkspaceState} ws
-   * @param {string} edge
-   * @param {number} [tabId]
-   * @returns {WorkspaceState}
-   */
-  function setDock(ws, edge, tabId) {
-    const target = getTab(ws, tabId);
-    if (!DOCKS.includes(/** @type {any} */ (edge)) || target.dock === edge) return ws;
-    return updateTab(ws, target.id, (t) => ({ ...t, dock: /** @type {DockSide} */ (edge) }));
-  }
-
-  /**
-   * The clock tile: the seek bar, frame counter and stepping follow its frames. Only a tile of this tab.
-   * @param {WorkspaceState} ws
-   * @param {string} clipId
-   * @param {number} [tabId]
-   * @returns {WorkspaceState}
-   */
-  function setClock(ws, clipId, tabId) {
-    const target = getTab(ws, tabId);
-    if (!target.tiles.includes(clipId) || target.clockId === clipId) return ws;
-    return updateTab(ws, target.id, (t) => ({ ...t, clockId: clipId }));
-  }
-
-  /**
-   * The clock tile's frame rate and length, after the clock moved to another video (setClock, removeTile,
-   * replaceTile, leaveCompare, openVideo). `tab.frame` counts frames of the clock video, so it is carried over by
-   * time: the old clock's moment in the new clock's frames (`frame / oldFps * newFps`), clamped to the new length.
+   * The clock tile's frame rate and length, after the clock moved to another video. `tab.frame` counts frames of the
+   * clock video, so it is carried over by time (`frame / oldFps * newFps`), clamped to the new length.
    * An explicit `meta.frame` wins. Missing or invalid fields keep the tab's own value; no change returns `ws`.
    * @param {WorkspaceState} ws
    * @param {{ fps?: number, maxFrame?: number, frame?: number }} meta
@@ -646,19 +517,6 @@
     const frame = clamp(Math.round(raw), 0, maxFrame);
     if (fps === target.fps && maxFrame === target.maxFrame && frame === target.frame) return ws;
     return updateTab(ws, target.id, (t) => ({ ...t, fps, maxFrame, frame }));
-  }
-
-  /**
-   * The sound tile: heard alone, the others muted. Only a tile of this tab.
-   * @param {WorkspaceState} ws
-   * @param {string} clipId
-   * @param {number} [tabId]
-   * @returns {WorkspaceState}
-   */
-  function setSound(ws, clipId, tabId) {
-    const target = getTab(ws, tabId);
-    if (!target.tiles.includes(clipId) || target.soundId === clipId) return ws;
-    return updateTab(ws, target.id, (t) => ({ ...t, soundId: clipId }));
   }
 
   /**
@@ -689,9 +547,7 @@
   }
 
   /**
-   * One nudge (or `dir` nudges) of a tile's offset: a frame of that video, or 10 ms (media/compare.js `nudge`).
-   * `fps` is not needed for a nudge (the step stays in the tile's own unit); it is accepted so callers can pass the
-   * same arguments as `setOffsetUnit`.
+   * One nudge (or `dir` nudges) of a tile's offset: a frame of that video, or 10 ms.
    * @param {WorkspaceState} ws
    * @param {string} clipId
    * @param {number} dir
@@ -705,68 +561,6 @@
     if (!target.tiles.includes(clipId) || !Number.isFinite(dir)) return ws;
     const o = getOffset(target, clipId);
     return setOffset(ws, clipId, o.v + dir * (o.unit === 'ms' ? MS_STEP : 1), target.id);
-  }
-
-  /**
-   * Put a tile back in step (offset 0, its unit kept).
-   * @param {WorkspaceState} ws
-   * @param {string} clipId
-   * @param {number} [tabId]
-   * @returns {WorkspaceState}
-   */
-  function resetOffset(ws, clipId, tabId) {
-    return setOffset(ws, clipId, 0, tabId);
-  }
-
-  /**
-   * Show a tile's offset in frames or in ms, keeping the moment it stands for (media/compare.js `setUnit`):
-   * ms stays fractional (1/1000 ms), so frames → ms → frames is lossless at 23.976 / 29.97.
-   * @param {WorkspaceState} ws
-   * @param {string} clipId
-   * @param {OffsetUnit} unit
-   * @param {number} [fps] that tile's frame rate (default: the tab's)
-   * @param {number} [tabId]
-   * @returns {WorkspaceState}
-   */
-  function setOffsetUnit(ws, clipId, unit, fps, tabId) {
-    const target = getTab(ws, tabId);
-    if (!target.tiles.includes(clipId) || (unit !== 'ms' && unit !== 'frames')) return ws;
-    const o = getOffset(target, clipId);
-    if (o.unit === unit) return ws;
-    const rate = Number(fps) > 0 ? Number(fps) : target.fps;
-    const v = unit === 'ms' ? (o.v / rate) * 1000 : (o.v / 1000) * rate;
-    const next = { unit, v: roundFor(unit, v) };
-    return updateTab(ws, target.id, (t) => ({ ...t, offsets: { ...t.offsets, [clipId]: next } }));
-  }
-
-  /**
-   * Open or close a tile's ⓘ details card.
-   * @param {WorkspaceState} ws
-   * @param {string} clipId
-   * @param {number} [tabId]
-   * @returns {WorkspaceState}
-   */
-  function toggleTileStats(ws, clipId, tabId) {
-    const target = getTab(ws, tabId);
-    if (!target.tiles.includes(clipId)) return ws;
-    return updateTab(ws, target.id, (t) => ({
-      ...t,
-      statsOpen: t.statsOpen.includes(clipId) ? t.statsOpen.filter((id) => id !== clipId) : [...t.statsOpen, clipId],
-    }));
-  }
-
-  /**
-   * Arm (clipId) or disarm (null) a tile's inline "Remove?" confirmation; one at a time.
-   * @param {WorkspaceState} ws
-   * @param {string | null} clipId
-   * @param {number} [tabId]
-   * @returns {WorkspaceState}
-   */
-  function setRemoveConfirm(ws, clipId, tabId) {
-    const target = getTab(ws, tabId);
-    const next = clipId !== null && target.tiles.includes(clipId) ? clipId : null;
-    if (next === target.removeConfirmId) return ws;
-    return updateTab(ws, target.id, (t) => ({ ...t, removeConfirmId: next }));
   }
 
   /**
@@ -800,63 +594,6 @@
       panX: panX !== undefined && Number.isFinite(panX) ? panX : t.panX,
       panY: panY !== undefined && Number.isFinite(panY) ? panY : t.panY,
     }));
-  }
-
-  /**
-   * Pan the picture by a CSS px delta.
-   * @param {WorkspaceState} ws
-   * @param {number} dx
-   * @param {number} dy
-   * @param {number} [tabId]
-   * @returns {WorkspaceState}
-   */
-  function panBy(ws, dx, dy, tabId) {
-    const target = getTab(ws, tabId);
-    const ddx = Number.isFinite(dx) ? dx : 0;
-    const ddy = Number.isFinite(dy) ? dy : 0;
-    if (!ddx && !ddy) return ws;
-    return updateTab(ws, target.id, (t) => ({ ...t, panX: t.panX + ddx, panY: t.panY + ddy }));
-  }
-
-  /**
-   * Back to the mode's own size, centred (the mode is kept).
-   * @param {WorkspaceState} ws
-   * @param {number} [tabId]
-   * @returns {WorkspaceState}
-   */
-  function resetView(ws, tabId) {
-    const target = getTab(ws, tabId);
-    return updateTab(ws, target.id, (t) => ({ ...t, zoom: 1, panX: 0, panY: 0 }));
-  }
-
-  /**
-   * @param {WorkspaceState} ws
-   * @param {number} ratio
-   * @param {number} [tabId]
-   */
-  function setHeroRatio(ws, ratio, tabId) {
-    const target = getTab(ws, tabId);
-    return updateTab(ws, target.id, (t) => ({ ...t, heroRatio: clamp(ratio, 0.10, 0.90) }));
-  }
-
-  /**
-   * @param {WorkspaceState} ws
-   * @param {number} ratio
-   * @param {number} [tabId]
-   */
-  function setSplitRatio(ws, ratio, tabId) {
-    const target = getTab(ws, tabId);
-    return updateTab(ws, target.id, (t) => ({ ...t, split: clamp(ratio, 0, 1) }));
-  }
-
-  /**
-   * @param {WorkspaceState} ws
-   * @param {number} [tabId]
-   */
-  function toggleSyncMode(ws, tabId) {
-    const target = getTab(ws, tabId);
-    if (target.tiles.length < 2) return ws;
-    return updateTab(ws, target.id, (t) => ({ ...t, syncMode: !t.syncMode }));
   }
 
   /**
@@ -1054,57 +791,13 @@
     };
   }
 
-  /**
-   * Every invariant a tab must hold after any action; returns the broken ones (empty = valid). Used by the
-   * randomized action-sequence test and handy as a debug assertion.
-   * @param {TabState} t
-   * @returns {string[]}
-   */
-  function tabInvariantErrors(t) {
-    /** @type {string[]} */
-    const errs = [];
-    const n = t.tiles.length;
-    const has = (/** @type {string | null} */ id) => id !== null && t.tiles.includes(id);
-    if (new Set(t.tiles).size !== n) errs.push('duplicate tiles');
-    if (n > t.maxVideos) errs.push('more tiles than maxVideos');
-    if (n >= 1 && !has(t.clockId)) errs.push('clockId not a tile');
-    if (n >= 1 && !has(t.soundId)) errs.push('soundId not a tile');
-    if (n === 0 && (t.clockId !== null || t.soundId !== null)) errs.push('clock/sound set without tiles');
-    if (t.layout === 'spotlight' ? !has(t.spotlightId) : t.spotlightId !== null) errs.push('spotlightId vs layout');
-    if (n < 2 && t.layout !== 'grid') errs.push('single tile not in grid');
-    if (t.layout === 'split' && n !== 2) errs.push('split without 2 tiles');
-    if (n < 2 && t.syncMode) errs.push('syncMode with a single tile');
-    if (!DOCKS.includes(t.dock)) errs.push('bad dock');
-    if (!(t.heroRatio >= 0.1 && t.heroRatio <= 0.9)) errs.push('heroRatio out of range');
-    const keys = Object.keys(t.offsets);
-    if (keys.length !== n || !keys.every((k) => t.tiles.includes(k))) errs.push('offsets keys != tiles');
-    for (const k of keys) {
-      const o = t.offsets[k];
-      if (!o || (o.unit !== 'frames' && o.unit !== 'ms') || !Number.isFinite(o.v)) errs.push(`bad offset ${k}`);
-      else if (o.unit === 'frames' && !Number.isInteger(o.v)) errs.push(`fractional frame offset ${k}`);
-    }
-    if (!t.statsOpen.every((id) => t.tiles.includes(id)) || new Set(t.statsOpen).size !== t.statsOpen.length) {
-      errs.push('statsOpen not a set of tiles');
-    }
-    if (t.removeConfirmId !== null && !has(t.removeConfirmId)) errs.push('removeConfirmId not a tile');
-    if (!PIC_MODES.includes(t.picMode)) errs.push('bad picMode');
-    if (!(t.zoom >= ZOOM_MIN && t.zoom <= ZOOM_MAX)) errs.push('zoom out of range');
-    if (!Number.isFinite(t.panX) || !Number.isFinite(t.panY)) errs.push('pan not finite');
-    return errs;
-  }
-
   const api = {
     TILE_KEYS,
-    DOCKS,
-    PIC_MODES,
-    DEFAULT_MAX_VIDEOS,
     HERO_DEFAULT,
     GAP,
     ZOOM_MIN,
     ZOOM_MAX,
-    gridDimensions,
     normalizeLayout,
-    toOffset,
     formatOffset,
     createTab,
     createWorkspaceState,
@@ -1115,36 +808,18 @@
     replaceVideo,
     replaceTile,
     removeTile,
-    leaveCompare,
     moveTile,
-    swapSides,
-    toggleEnlarge,
-    toggleSplit,
-    setLayout,
-    setDock,
-    setClock,
     syncClockMeta,
-    setSound,
     setOffset,
     nudgeOffset,
-    resetOffset,
-    setOffsetUnit,
-    toggleTileStats,
-    setRemoveConfirm,
     setPicMode,
     setZoom,
-    panBy,
-    resetView,
-    setHeroRatio,
-    setSplitRatio,
-    toggleSyncMode,
     togglePlay,
     stepFrame,
     seekFrame,
     selectTab,
     closeTab,
     deriveUi,
-    tabInvariantErrors,
   };
   // checkJs: end
 

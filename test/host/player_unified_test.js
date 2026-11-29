@@ -157,7 +157,7 @@ test('back to one video: body.compare off and the removed decoder closed', () =>
     // Leave compare via the controller also closes the other decoder.
     send({ type: 'openVideo', clipId: 'B', compare: true, clip: CLIPS[1] });
     assert.strictEqual(made.length, 3);
-    app.ui.setState(S.leaveCompare(app.ui.getState(), 'B').state);
+    app.ui.session().execute({ type: 'leaveCompare', keepId: 'B' });
     assert.strictEqual(isCompare(doc), false);
     assert.strictEqual(made[0].disposed, true, 'A left');
     assert.strictEqual(made[2].disposed, false);
@@ -2028,7 +2028,7 @@ test('compare lockstep: a follower that lags holds the clock (and the heard tile
     const [pA, pB, pC] = made;
     assert.strictEqual(typeof pB.follow, 'function', 'a follower follows the clock decoder');
     assert.strictEqual(pA.follow, null, 'the clock runs on its own');
-    app.ui.setState(S.setSound(app.ui.getState(), 'C'));
+    app.ui.session().execute({ type: 'setSound', clipId: 'C' });
     app.ui.dispatch('playPause');
     frames(10, 40);
     assert.deepStrictEqual([pA.holds.length, pC.holds.length], [0, 0], 'in step: nothing is held');
@@ -2373,7 +2373,7 @@ test('Audio track page in Compare: the sound tile\'s streams, and a pick switche
     const [pA, pB] = made;
     pA.hooks.onTracks(pA);
     pB.hooks.onTracks(pB);
-    app.ui.setState(S.setSound(app.ui.getState(), 'B'));
+    app.ui.session().execute({ type: 'setSound', clipId: 'B' });
     app.ui.controls.show('audio');
     const radios = () => Array.from(doc.getElementById('panel').querySelectorAll('[role=radio]'));
     const text = radios().map((b) => b.textContent).join(' | ');

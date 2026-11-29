@@ -703,57 +703,46 @@ test('host: leaving Compare tells where the kept video goes on', () => {
   assert.deepStrictEqual(host.sentOf('leaveCompare').pop(), { type: 'leaveCompare', keepId: 'b', t: 2.4 });
 });
 
-// The same user actions through media/player-state.js (the page's state today) and the session end in the same
-// Compare arrangement, so the page can move onto the session without a visible change.
-test('parity with media/player-state.js: a walk of Compare actions ends in the same arrangement', () => {
-  const S = require('../../media/player-state');
-  let ws = S.createWorkspaceState({ tiles: ['a', 'b', 'c'] });
+// A walk of Compare actions through SessionController ends in the expected arrangement.
+test('Compare walk: reorder, spotlight, offsets, replace, remove, split and swap end consistently', () => {
   const { s, run } = setup({ clips: [clip('a'), clip('b'), clip('c')] });
-  const steps = [
-    [(w) => S.moveTile(w, 0, 2), { type: 'moveTile', from: 0, to: 2 }],
-    [(w) => S.toggleEnlarge(w, 'c'), { type: 'toggleEnlarge', clipId: 'c' }],
-    [(w) => S.setDock(w, 'left'), { type: 'setDock', dock: 'left' }],
-    [(w) => S.setHeroRatio(w, 0.97), { type: 'setHeroRatio', ratio: 0.97 }],
-    [(w) => S.setRemoveConfirm(w, 'b'), { type: 'setRemoveConfirm', clipId: 'b' }],
-    [(w) => S.toggleEnlarge(w, 'a'), { type: 'toggleEnlarge', clipId: 'a' }],
-    [(w) => S.toggleTileStats(w, 'b'), { type: 'toggleTileStats', clipId: 'b' }],
-    [(w) => S.toggleTileStats(w, 'a'), { type: 'toggleTileStats', clipId: 'a' }],
-    [(w) => S.toggleSyncMode(w), { type: 'toggleSyncMode' }],
-    [(w) => S.nudgeOffset(w, 'b', 1), { type: 'nudgeOffset', clipId: 'b', direction: 1 }],
-    [(w) => S.setOffsetUnit(w, 'b', 'ms', 25), { type: 'setOffsetUnit', clipId: 'b', unit: 'ms' }],
-    [(w) => S.nudgeOffset(w, 'b', -1), { type: 'nudgeOffset', clipId: 'b', direction: -1 }],
-    [(w) => S.setClock(w, 'c'), { type: 'setClock', clipId: 'c' }],
-    [(w) => S.setSound(w, 'b'), { type: 'setSound', clipId: 'b' }],
-    [(w) => S.replaceTile(w, 'a', 'z'), { type: 'replaceClip', oldId: 'a', clip: clip('z') }],
-    [(w) => S.removeTile(w, 'c').state, { type: 'removeClip', clipId: 'c' }],
-    [(w) => S.toggleSplit(w), { type: 'toggleSplit' }],
-    [(w) => S.setSplitRatio(w, 0.3), { type: 'setSplit', ratio: 0.3 }],
-    [(w) => S.swapSides(w), { type: 'swapSides' }],
-    [(w) => S.setRemoveConfirm(w, 'z'), { type: 'setRemoveConfirm', clipId: 'z' }],
-    [(w) => S.setLayout(w, 'grid'), { type: 'setLayout', layout: 'grid' }],
-  ];
-  const fromState = () => {
-    const t = S.getTab(ws);
-    return {
-      tiles: t.tiles, layout: t.layout, spotlightId: t.spotlightId, clockId: t.clockId, soundId: t.soundId,
-      offsets: t.tiles.map((id) => ({ unit: t.offsets[id].unit, value: t.offsets[id].v })), split: t.split,
-      dock: t.dock, heroRatio: t.heroRatio, statsOpen: t.tiles.filter((id) => t.statsOpen.includes(id)),
-      removeConfirm: t.removeConfirmId, syncMode: t.syncMode,
-    };
-  };
-  const fromSession = () => {
-    const l = s.layout.value;
-    return {
-      tiles: ids(s), layout: l.layout, spotlightId: l.spotlightId, clockId: l.clockId, soundId: l.soundId,
+  run(
+    { type: 'moveTile', from: 0, to: 2 },
+    { type: 'toggleEnlarge', clipId: 'c' },
+    { type: 'setDock', dock: 'left' },
+    { type: 'setHeroRatio', ratio: 0.97 },
+    { type: 'setRemoveConfirm', clipId: 'b' },
+    { type: 'toggleEnlarge', clipId: 'a' },
+    { type: 'toggleTileStats', clipId: 'b' },
+    { type: 'toggleTileStats', clipId: 'a' },
+    { type: 'toggleSyncMode' },
+    { type: 'nudgeOffset', clipId: 'b', direction: 1 },
+    { type: 'setOffsetUnit', clipId: 'b', unit: 'ms' },
+    { type: 'nudgeOffset', clipId: 'b', direction: -1 },
+    { type: 'setClock', clipId: 'c' },
+    { type: 'setSound', clipId: 'b' },
+    { type: 'replaceClip', oldId: 'a', clip: clip('z') },
+    { type: 'removeClip', clipId: 'c' },
+    { type: 'toggleSplit' },
+    { type: 'setSplit', ratio: 0.3 },
+    { type: 'swapSides' },
+    { type: 'setRemoveConfirm', clipId: 'z' },
+    { type: 'setLayout', layout: 'grid' },
+  );
+  const l = s.layout.value;
+  assert.deepStrictEqual(ids(s), ['z', 'b']);
+  assert.deepStrictEqual(
+    {
+      layout: l.layout, spotlightId: l.spotlightId, clockId: l.clockId, soundId: l.soundId,
       offsets: l.tiles.map((x) => x.offset), split: l.split, dock: l.dock, heroRatio: l.heroRatio,
       statsOpen: statsOf(s), removeConfirm: confirmOf(s), syncMode: l.syncMode,
-    };
-  };
-  steps.forEach(([legacy, cmd], i) => {
-    ws = legacy(ws);
-    run(cmd);
-    assert.deepStrictEqual(fromSession(), fromState(), `after step ${i} (${cmd.type})`);
-  });
+    },
+    {
+      layout: 'grid', spotlightId: null, clockId: 'b', soundId: 'b',
+      offsets: [{ unit: 'frames', value: 0 }, { unit: 'ms', value: 30 }],
+      split: 0.3, dock: 'left', heroRatio: 0.9, statsOpen: ['b'], removeConfirm: null, syncMode: true,
+    },
+  );
 });
 
 // ---- lifecycle ---------------------------------------------------------------------------------------------------

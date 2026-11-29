@@ -264,9 +264,6 @@ const ROOT = path.join(__dirname, '..', '..');
     assert.strictEqual(split, 1, 'no further than 100 %');
     const other = key('Enter');
     assert.strictEqual(other.defaultPrevented, false, 'other keys go on');
-    // The state accepts the same range (player-state.js clamps 0..1, as Compare's setSplit).
-    const ws2 = S.toggleSplit(S.createWorkspaceState({ tiles: ['clip-0', 'clip-1'] }));
-    assert.deepStrictEqual([S.getTab(S.setSplitRatio(ws2, 0)).split, S.getTab(S.setSplitRatio(ws2, 1)).split], [0, 1]);
   }
 
 
@@ -309,8 +306,8 @@ const ROOT = path.join(__dirname, '..', '..');
     'offsets are { unit, v } and read as Compare writes them (U+2212 minus)');
   assert.deepStrictEqual(rows.map((r) => r.offset), [{ unit: 'frames', v: 0 }, { unit: 'frames', v: -3 }]);
   assert.deepStrictEqual(rows.map((r) => [r.clock, r.sound]), [[true, true], [false, false]], 'A sets the clock and is heard by default');
-  const msRows = PUI.compareRows(S, S.getTab(S.nudgeOffset(S.setOffsetUnit(multi, 'clip-1', 'ms'), 'clip-1', 4)), (id) => ({ id, name: id }));
-  assert.deepStrictEqual([msRows[1].offset, msRows[1].offText], [{ unit: 'ms', v: 40 }, '+40 ms'], 'ms offsets step 10 ms');
+  const msRows = PUI.compareRows(S, S.createTab({ id: 1, tiles: ['clip-4', 'clip-1'], offsets: { 'clip-1': { unit: 'ms', v: 40 } } }), (id) => ({ id, name: id }));
+  assert.deepStrictEqual([msRows[1].offset, msRows[1].offText], [{ unit: 'ms', v: 40 }, '+40 ms'], 'ms offsets format cleanly');
 
   // replaceTile: the host's answer to 'replaceVideo' keeps the slot (pure half).
   const getClip = (id) => ({ id, name: `${id}.mp4` });
@@ -384,6 +381,14 @@ const ROOT = path.join(__dirname, '..', '..');
   assert.throws(() => PUI.create(/** @type {any} */ ({ doc: {}, stateApi: {} })), /stateApi/);
   assert.throws(() => PUI.create(/** @type {any} */ ({ doc: {}, stateApi: S, engine: {} })), /engine/);
   assert.throws(() => PUI.create(/** @type {any} */ ({ doc: {}, stateApi: S, engine: createFakeEngine(), host: {} })), /host/);
+  assert.throws(() => PUI.create(/** @type {any} */ ({
+    doc: {}, stateApi: S, engine: createFakeEngine(), host: { post() {} },
+    widgets: {
+      VpeUi: require('../../media/ui-primitives'), VpeControls: require('../../media/controls'),
+      VpeFolderRail: require('../../media/folder-rail'), VpeCtxMenu: require('../../media/ctxmenu'),
+      VpeAbLoop: require('../../media/abloop'), VpeAutoplay: require('../../media/autoplay'),
+    },
+  })), /VpeSession/);
 }
 
 // ---- 7. create() end to end: real widgets on a strict fake DOM of the real markup, FakeEngine + FakeHost ----
@@ -780,12 +785,12 @@ const withGlobals = (dom, fn) => {
     assert.strictEqual(spl.getAttribute('aria-valuenow'), '30');
     spl.fire('dblclick');
     assert.ok(Math.abs(tab().heroRatio - S.HERO_DEFAULT) < 1e-9, 'double-click resets the Spotlight size to 72 %');
-    ui.setState(S.setDock(ui.getState(), 'left'));
+    ui.session().execute({ type: 'setDock', dock: 'left' });
     assert.deepStrictEqual([spl.classList.contains('v'), spl.classList.contains('h'), spl.getAttribute('aria-orientation')],
       [true, false, 'vertical'], 'dock left: a vertical bar');
     spl.fire('keydown', { key: 'ArrowRight' });
     assert.ok(Math.abs(tab().heroRatio - (S.HERO_DEFAULT + 0.05)) < 1e-9, '→ grows the main tile (dock left)');
-    ui.setState(S.setDock(ui.getState(), 'top'));
+    ui.session().execute({ type: 'setDock', dock: 'top' });
     assert.strictEqual(tab().syncMode, true, 'Sync mode is still on');
     ui.controls.show('cmp', $('startCompareBtn'));
     key('Escape');
@@ -882,11 +887,10 @@ const withGlobals = (dom, fn) => {
 
   // A tile still waiting for its frame (a slow seek): nothing for LOADING_DELAY_MS, then a spinner on that tile only
   // (aria-busy) and the seek bar pulses; gone the moment it lands. A short wait never shows (no flicker).
-  assert.deepStrictEqual([...PUI.loadingAfter(new Map([['a', 0], ['b', 100]]), 150, 150)], ['a']);
   for (const tiles of [['clip-0'], ['clip-0', 'clip-1']]) {
     mount({ tiles }, ({ ui, cellOf, $ }) => {
       const id = tiles[tiles.length - 1];
-      const d = PUI.LOADING_DELAY_MS;
+      const d = require('../../media/dist/session-core').LOADING_DELAY_MS;
       ui.setLoading([id], 1000);
       ui.setLoading([id], 1000 + d - 1);
       assert.deepStrictEqual(ui.loading(), [], 'not yet');
@@ -1295,7 +1299,7 @@ const withGlobals = (dom, fn) => {
     assert.ok(focused && focused.dataset.act === 'move' && c1.contains(focused), 'focus stays on the moved tile');
     assert.strictEqual(c1.querySelector('[data-act="move"][data-d="1"]').disabled, true, 'the last slot cannot move later');
     // Out of range: an offset past the clip's end shows "ended" and no frame number.
-    ui.setState(S.setOffset(S.setOffsetUnit(ui.getState(), 'clip-2', 'frames'), 'clip-2', 300));
+    ui.session().execute({ type: 'setOffset', clipId: 'clip-2', offset: { unit: 'frames', value: 300 } });
     assert.ok(cellOf('clip-2').classList.contains('ended'), 'past its end the tile says so');
     assert.strictEqual(cellOf('clip-2').querySelector('.fr').textContent, '—');
   });
