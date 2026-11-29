@@ -52,8 +52,12 @@
         this.shownCount = 0;
         this.disposed = false;
         this.hidden = false;
+        // Bumped on hide and show: a picture decoded across one belongs to requests that are gone.
+        this.epoch = 0;
+        this.redraw = false;
+        this.seekGen = -1;
         this.loopSet = false;
-        this.events = decoderPort.createPortEvents();
+        this.events = decoderPort.createPortEvents({ onListenerError: (e, event) => log(`DecoderPort ${event} listener failed: ${e}`) });
         this.audioPending = false;
         this.ctx = canvas.getContext('2d');
         if (meta.width) { canvas.width = meta.width; canvas.height = meta.height; }
@@ -102,6 +106,7 @@
       seekFrame(i) {
         i = Math.max(0, Math.min(this.n - 1, i));
         this.gen++;
+        this.seekGen = this.gen;
         this.t = (i + 0.5) / this.fps;
         this.runFrom = this.t;
         this.syncAudio(true);
@@ -121,7 +126,7 @@
         a.playbackRate = getRate();
         a.muted = getMuted();
         a.volume = getVolume();
-        if (this.scrubbing || !this.playing || this.t >= a.duration) { if (!a.paused) a.pause(); return; }
+        if (this.scrubbing || this.hidden || !this.playing || this.t >= a.duration) { if (!a.paused) a.pause(); return; }
         if (force || Math.abs(a.currentTime - this.t) > 0.12) a.currentTime = this.t;
         if (a.paused && !this.audioPending) {
           this.audioPending = true;
@@ -152,7 +157,7 @@
         this.last = now;
         const target = this.frameAt(this.t);
         this.request(target);
-        if (target !== this.shown) {
+        if (target !== this.shown || this.redraw) {
           const bmp = this.bitmaps.get(target);
           if (bmp) {
             if (canvas.width !== bmp.width || canvas.height !== bmp.height) {
@@ -163,8 +168,14 @@
             this.ctx.drawImage(bmp, 0, 0);
             this.shown = target;
             this.shownCount++;
-            this.events.emit('picture', { pts: target / this.fps, frame: target, gen: this.gen, quality: 'full',
+            this.redraw = false;
+            const gen = this.gen;
+            this.events.emit('picture', { pts: target / this.fps, frame: target, gen, quality: 'full',
               width: bmp.width, height: bmp.height });
+            if (this.seekGen === gen) {
+              this.seekGen = -1;
+              this.events.emit('seeked', { gen, pts: target / this.fps, frame: target });
+            }
           }
         }
       }
@@ -201,15 +212,17 @@
       }
 
       onFrame(index, data) {
+        if (this.disposed || this.hidden) return;
+        const epoch = this.epoch;
         createImageBitmap(new Blob([data])).then((bmp) => {
-          if (this.disposed) { bmp.close(); return; }
+          if (this.disposed || epoch !== this.epoch) { bmp.close(); return; }
           this.inflight.delete(index);
           const old = this.bitmaps.get(index);
           if (old) old.close();
           this.bitmaps.set(index, bmp);
           if (this.shown < 0) showMessage('');
         }, (e) => {
-          if (this.disposed) return;
+          if (this.disposed || epoch !== this.epoch) return;
           this.inflight.delete(index);
           log(`frame ${index} failed to decode: ${e}`);
           if (this.shown < 0) showMessage(`Frame ${index + 1} could not be decoded.`);
@@ -221,7 +234,7 @@
         const frame = this.currentFrame();
         const presented = this.shown >= 0;
         // It draws its target once that picture has arrived and decoded: until then each tick looks again.
-        const busy = !this.disposed && !this.hidden && (this.playing || this.shown !== frame);
+        const busy = !this.disposed && !this.hidden && (this.playing || this.redraw || this.shown !== frame);
         return {
           gen: this.gen, ready: false, reportsPictures: true, presented, shown: presented ? this.shown : null,
           shownCount: this.shownCount, frame, frames: this.n, playing: this.playing, phase: null, pendingSeek: false,
@@ -242,6 +255,7 @@
       setHidden(h) {
         if (this.hidden === !!h) return;
         this.hidden = !!h;
+        this.epoch++;
         if (h) {
           this.audio?.pause();
           for (const bmp of this.bitmaps.values()) bmp.close();
@@ -249,6 +263,7 @@
           this.inflight.clear();
         } else {
           this.last = clock.now();
+          this.redraw = true;
           this.syncAudio(true);
           this.request(this.frameAt(this.t));
         }

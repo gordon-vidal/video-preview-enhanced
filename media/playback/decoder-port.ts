@@ -177,8 +177,18 @@ export function applyLoop(p: Decoder, loop: boolean) {
   else p.loop = loop;
 }
 
-/** The onPort half of a DecoderPort, for adapters written in plain JS. */
-export function createPortEvents() {
+type ListenerError = (error: unknown, event: keyof DecoderEvents) => void;
+const reportToConsole: ListenerError = (error, event) => {
+  (globalThis as { console?: { error(...a: unknown[]): void } }).console?.error(`DecoderPort ${event} listener:`, error);
+};
+
+/**
+ * The onPort half of a DecoderPort, for adapters written in plain JS. A throwing listener is reported and skipped:
+ * the others and the decoder's own work go on. clear() (close) stops a delivery under way.
+ */
+export function createPortEvents(o: { onListenerError?: ListenerError } = {}) {
+  const report = o.onListenerError ?? reportToConsole;
+  let epoch = 0;
   const listeners = new Map<keyof DecoderEvents, Set<(e: never) => void>>();
   function on<K extends keyof DecoderEvents>(event: K, cb: (e: DecoderEvents[K]) => void) {
     let group = listeners.get(event);
@@ -188,8 +198,14 @@ export function createPortEvents() {
   }
   function emit<K extends keyof DecoderEvents>(event: K, data: DecoderEvents[K]) {
     const group = listeners.get(event);
-    if (group) for (const cb of [...group]) (cb as (e: DecoderEvents[K]) => void)(data);
+    if (!group) return;
+    const at = epoch;
+    for (const cb of [...group]) {
+      if (epoch !== at) return;
+      if (!group.has(cb)) continue;
+      try { (cb as (e: DecoderEvents[K]) => void)(data); } catch (error) { report(error, event); }
+    }
   }
-  function clear() { listeners.clear(); }
+  function clear() { epoch++; listeners.clear(); }
   return { on, emit, clear };
 }

@@ -55,6 +55,20 @@ async function runDecoderPortContract(label, makePort) {
     const last = events.picture[events.picture.length - 1];
     assert.ok(last && last.frame === k, at(`${what}: the last picture is frame ${k}, got ${last && last.frame}`));
   };
+  /** A seek the decoder cannot serve from what it holds starts a new generation, and says when it landed. */
+  const seekTo = async (k, what, stepping = false, landing = 0) => {
+    const before = facts().gen;
+    const fresh = port.canServe({ frame: k }).cost !== 'cached';
+    const seen = events.seeked.length;
+    port.seekFrame(k, stepping, landing);
+    const gen = facts().gen;
+    assert.ok(fresh ? gen > before : gen >= before, at(`${what}: generation ${before} -> ${gen} (fresh decode: ${fresh})`));
+    await land(k, what);
+    if (gen > before) {
+      const s = events.seeked.slice(seen).find((e) => e.gen === gen);
+      assert.ok(s && s.frame === k && Number.isFinite(s.pts), at(`${what}: seeked for gen ${gen} at ${k}, got ${JSON.stringify(events.seeked.slice(seen))}`));
+    }
+  };
 
   try {
     // ---- open: the file's numbers, then the first picture ----
@@ -70,21 +84,13 @@ async function runDecoderPortContract(label, makePort) {
 
     // ---- seek and step: land exactly, generations never go back ----
     const k = Math.floor(frames / 2);
-    let gen = facts().gen;
-    port.seekFrame(k);
-    assert.ok(facts().gen >= gen, at('seek: the generation does not go back'));
-    await land(k, 'seek');
+    await seekTo(k, 'seek');
     const pic = events.picture[events.picture.length - 1];
     assert.ok(['quick', 'sharp', 'full'].includes(pic.quality) && pic.width > 0 && pic.height > 0
       && Number.isFinite(pic.pts), at(`picture descriptor ${JSON.stringify(pic)}`));
-    gen = facts().gen;
-    port.seekFrame(k + 1, false, 1);
-    await land(k + 1, 'step forward');
-    port.seekFrame(k, false, -1);
-    await land(k, 'step back');
-    assert.ok(facts().gen >= gen, at('steps: the generation does not go back'));
-    const seeked = events.seeked[events.seeked.length - 1];
-    if (seeked) assert.ok(Number.isFinite(seeked.pts) && Number.isFinite(seeked.frame), at('seeked event'));
+    await seekTo(k + 1, 'step forward', false, 1);
+    await seekTo(k, 'step back', false, -1);
+    assert.ok(events.seeked.length > 0, at('seeked events'));
 
     // ---- canServe: the shown picture is at hand, any frame has a cost ----
     assert.strictEqual(port.canServe({ frame: k }).cost, 'cached', at('canServe(shown frame)'));
@@ -95,12 +101,17 @@ async function runDecoderPortContract(label, makePort) {
     }
     assert.strictEqual(typeof port.setOutputSize(640, 360, { when: 'next-seek' }), 'boolean', at('setOutputSize'));
 
-    // ---- hidden: rests, and shows the same frame when shown again ----
-    port.setHidden(true);
-    port.setHidden(true);
-    await h.until(() => !facts().busy, at('hidden: rests'), 5000);
-    port.setHidden(false);
-    await land(k, 'shown again');
+    // ---- hidden: rests, and shown again presents its frame anew, also with a seek still on its way ----
+    for (const [target, inFlight] of [[k, false], [Math.floor(frames / 4), true]]) {
+      if (inFlight) port.seekFrame(target);
+      port.setHidden(true);
+      port.setHidden(true);
+      await h.until(() => !facts().busy, at(`hidden: rests (seek in flight: ${inFlight})`), 5000);
+      const count = events.picture.length;
+      port.setHidden(false);
+      await land(target, `shown again (seek in flight: ${inFlight})`);
+      assert.ok(events.picture.length > count, at(`shown again: a fresh picture, not the one from before the hide (seek in flight: ${inFlight})`));
+    }
 
     // ---- play and pause ----
     port.setLoop(false);
@@ -116,8 +127,7 @@ async function runDecoderPortContract(label, makePort) {
 
     // ---- end: loop off stops at the last picture with one natural end ----
     const near = Math.max(0, frames - 10);
-    port.seekFrame(near);
-    await land(near, 'seek near the end');
+    await seekTo(near, 'seek near the end');
     const ends = events.end.length;
     port.play();
     await h.until(() => events.end.length > ends, at('end: an end event'), 10000);
@@ -129,9 +139,9 @@ async function runDecoderPortContract(label, makePort) {
 
     // ---- loop: wraps to the start, no end ----
     port.setLoop(true);
-    port.seekFrame(near);
-    await land(near, 'seek near the end, loop on');
+    await seekTo(near, 'seek near the end, loop on');
     const loopEnds = events.end.length;
+    const loopGen = facts().gen;
     port.play();
     let late = false;
     await h.until(() => {
@@ -141,6 +151,7 @@ async function runDecoderPortContract(label, makePort) {
     }, at('loop: wraps to the start'), 10000);
     port.pause();
     assert.strictEqual(events.end.length, loopEnds, at('loop: no end event'));
+    assert.ok(facts().gen > loopGen, at('loop: the restart is a new generation'));
     port.setLoop(false);
 
     assert.deepStrictEqual(stamps, [], at('events carry the current generation'));

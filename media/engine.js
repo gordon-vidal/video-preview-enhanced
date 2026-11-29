@@ -296,7 +296,12 @@ function createEngine(env) {
         case 'log': log(m.msg); break;
         case 'error':
           this.loopCache = null;
+          // A reply to an older request (decoder-worker.js stamps its gen) neither counts nor shows.
+          if (DECODE_STEPS.has(m.where) && m.gen !== undefined && m.gen !== this.gen) break;
           if (DECODE_STEPS.has(m.where) && this.decodeError(m)) break;
+          if (m.where === 'open' || m.where === 'init') {
+            this.ports().emit('error', { gen: this.gen, where: m.where, message: String(m.message), fatal: true });
+          }
           log(`worker ${m.where} error: ${m.message}`);
           if (m.where === 'open') showMessage('This file could not be opened.', 'It may be damaged or incomplete (for example a recording that was cut off before it finished), or not a video file.');
           else if (m.where === 'init') showMessage('The decoder could not be loaded.', m.message);
@@ -955,6 +960,7 @@ function createEngine(env) {
     }
 
     postView(view, zoomed = false) {
+      this.nextView = null; // a size sent now replaces one waiting for the next seek
       // Live transcode: while playing, a larger picture starts in the host without a seek (sound and clock go on).
       this.worker.postMessage({ type: 'view', ...view, ...(zoomed ? { zoomed: true } : {}), ...(this.remoteStream && this.playing ? { playing: true } : {}) });
     }
@@ -1397,13 +1403,17 @@ function createEngine(env) {
       return {
         kind, startT: this.startT || 0, duration: this.meta.live || !(duration > 0) ? null : duration, fps: this.fps || 0,
         frames: this.n || 0, width: this.meta.width || v.width || 0, height: this.meta.height || v.height || 0,
-        hasAudio: !!(this.info && this.info.audio), lossy: !!(this.remoteStream || this.nativeLossy),
+        hasAudio: !!(this.info && this.info.audio), lossy: !!this.nativeLossy,
       };
     }
 
     onPort(event, cb) { return this.ports().on(event, cb); }
 
-    ports() { return this.portEvents || (this.portEvents = decoderPort.createPortEvents()); }
+    ports() {
+      return this.portEvents || (this.portEvents = decoderPort.createPortEvents({
+        onListenerError: (e, event) => log(`DecoderPort ${event} listener failed: ${e && e.stack || e}`),
+      }));
+    }
 
     canServe(target) {
       if (this.disposed || this.vmode === undefined) return { cost: 'restart' };
@@ -2157,7 +2167,7 @@ function createEngine(env) {
       if (have && sound) have.audioUntil = sound.end;
       this.pendingHave = have ? { gen: this.gen, packets: have.packets, sound: sound ? sound.items : [], audioUntil: sound ? sound.end : undefined } : null;
       if (this.fill) this.fill = null; // the host stops its fill on a seek
-      if (this.nextView) { this.postView(this.nextView); this.nextView = null; }
+      if (this.nextView) this.postView(this.nextView);
       this.worker.postMessage({ type: 'seek', gen: this.gen, t,
         // The encode those packets came from (src/stream.js skipHeld continues only that encode's own frames).
         ...(have ? { have: { keyT: have.keyT, lastT: have.lastT, enc: have.enc, ...(have.audioUntil !== undefined ? { audioUntil: have.audioUntil } : {}) } } : {}),
@@ -3336,7 +3346,7 @@ function createEngine(env) {
 
     dispose() {
       if (this.disposed) return;
-      this.portEvents?.clear();
+      this.ports().clear();
       clearTimeout(this.fillTimer);
       if (this.sharpTimer) clearTimeout(this.sharpTimer);
       this.sharp = null;

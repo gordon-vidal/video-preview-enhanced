@@ -110,9 +110,90 @@ function testPortEvents() {
   assert.deepEqual(got, [1]);
 }
 
+function testListenerIsolation() {
+  const reported = [];
+  const ev = decoderPort.createPortEvents({ onListenerError: (e) => reported.push(e.message) });
+  const got = [];
+  ev.on('end', () => { throw new Error('first listener'); });
+  ev.on('end', (e) => got.push(e.reason));
+  ev.emit('end', { reason: 'natural' });
+  assert.deepEqual([got, reported], [['natural'], ['first listener']], 'the second listener still runs');
+  const closing = decoderPort.createPortEvents();
+  const after = [];
+  closing.on('end', () => closing.clear());
+  closing.on('end', () => after.push('called'));
+  closing.emit('end', { reason: 'natural' });
+  assert.deepEqual(after, [], 'a close() inside a listener stops the delivery');
+}
+
+/** A frame player whose createImageBitmap calls wait until the test resolves them. */
+function heldFramePlayer(o = {}) {
+  const clock = createVirtualClock(0);
+  const sent = [];
+  const pending = [];
+  globalThis.createImageBitmap = () => new Promise((resolve) => {
+    const bmp = { width: 320, height: 180, closed: false, close() { this.closed = true; } };
+    pending.push(() => { resolve(bmp); return bmp; });
+  });
+  const FramePlayer = createFramePlayer({
+    canvas: { width: 0, height: 0, getContext: () => ({ drawImage() {} }) }, vscode: { postMessage: (m) => sent.push(m) },
+    clock, log() {}, showMessage() {}, setMute() {}, getRate: () => o.rate || 1, getMuted: () => true, getVolume: () => 1,
+  });
+  return { p: new FramePlayer({ frames: 60, fps: 30, width: 320, height: 180 }, o.wav || null), pending, sent, clock };
+}
+
+async function testFramePlayerHiddenReplies() {
+  const { p, pending } = heldFramePlayer();
+  p.onFrame(5, new Uint8Array([5]));
+  assert.equal(pending.length, 1);
+  p.setHidden(true);
+  p.onFrame(6, new Uint8Array([6]));
+  assert.equal(pending.length, 1, 'a reply while hidden is not decoded');
+  p.setHidden(false);
+  assert.ok(p.inflight.has(5), 'shown again: frame 5 asked for anew');
+  const bmp = pending[0]();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(p.bitmaps.has(5), false, 'the decode started before the hide does not enter the cache');
+  assert.equal(bmp.closed, true, 'and its bitmap is closed');
+  assert.ok(p.inflight.has(5), 'the new request for frame 5 is still in flight');
+  p.close();
+}
+
+async function testFramePlayerHiddenAudio() {
+  const RealAudio = globalThis.Audio;
+  const audios = [];
+  globalThis.Audio = class {
+    constructor() { this.paused = true; this.currentTime = 0; this.duration = 10; this.plays = 0; audios.push(this); }
+    play() { this.plays++; this.paused = false; return Promise.resolve(); }
+    pause() { this.paused = true; }
+    removeAttribute() {}
+    load() {}
+  };
+  try {
+    const { p } = heldFramePlayer({ wav: new Uint8Array(64) });
+    const a = audios[0];
+    p.play();
+    await new Promise((r) => setImmediate(r));
+    assert.equal(a.paused, false, 'playing with sound');
+    p.setHidden(true);
+    assert.equal(a.paused, true, 'hidden: the sound pauses');
+    p.setRate(2);
+    p.seekFrame(10);
+    p.setVolume();
+    await new Promise((r) => setImmediate(r));
+    assert.equal(a.paused, true, 'a rate change or seek while hidden does not start it again');
+    p.setHidden(false);
+    assert.equal(a.paused, false, 'shown again: the sound resumes');
+    p.close();
+  } finally { globalThis.Audio = RealAudio; }
+}
+
 (async () => {
   testLegacyFacts();
   testPortEvents();
+  testListenerIsolation();
+  await testFramePlayerHiddenReplies();
+  await testFramePlayerHiddenAudio();
   await fakeContract();
   await framePlayerContract();
   console.log('decoder_port_test: ok');
