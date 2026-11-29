@@ -170,8 +170,11 @@ export function hostEventOf(message: unknown): HostEvent | null {
     }
     case 'focusMode': return { type: 'focusMode', active: m['active'] === true };
     case 'goto': {
-      const frame = num(m['frame']);
-      if (frame === undefined) return null;
+      // A frame link counts from 1 (media/playback/seek-planner.ts gotoFrame); a time-only link needs the clip's
+      // frame rate, which the page knows.
+      const link = num(m['frame']);
+      if (link === undefined || !Number.isInteger(link) || link < 1) return null;
+      const frame = link - 1;
       const clipId = str(m['clipId']);
       return clipId !== null ? { type: 'goto', clipId, frame } : { type: 'goto', frame };
     }

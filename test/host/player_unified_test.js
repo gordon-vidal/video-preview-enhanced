@@ -2595,6 +2595,49 @@ testAsync('debug hooks in Compare: cells as shown, Swap in the report, Split as 
   }
 });
 
+test('session: a video opened in a new tab of the page is that tab alone; the Compare tab before keeps its videos', () => {
+  withPage(({ app }) => {
+    const ui = app.ui;
+    const first = S.getTab(ui.getState()).id;
+    assert.deepStrictEqual(S.getTab(ui.getState()).tiles, ['A', 'B']);
+    // Two videos, Capture off: a plain open makes a new tab of the page (the mock-up's tab strip).
+    if (S.getTab(ui.getState()).capture) ui.dispatch('capture');
+    assert.strictEqual(S.getTab(ui.getState()).capture, false);
+    ui.onHostMessage({ type: 'openVideo', clipId: 'C', label: 'c.mp4' });
+    const ws = ui.getState();
+    assert.notStrictEqual(S.getTab(ws).id, first, 'a new tab is active');
+    assert.deepStrictEqual(S.getTab(ws).tiles, ['C'], 'the new tab shows C alone');
+    assert.deepStrictEqual(ui.session().layout.value.tiles.map((t) => t.clipId), ['C']);
+    assert.deepStrictEqual(S.getTab(ws, first).tiles, ['A', 'B'], 'the Compare tab keeps A and B');
+    ui.setState(S.selectTab(ui.getState(), first));
+    assert.deepStrictEqual(S.getTab(ui.getState()).tiles, ['A', 'B']);
+    assert.deepStrictEqual(ui.session().layout.value.tiles.map((t) => t.clipId), ['A', 'B']);
+  }, { cfg: { clips: [CLIPS[0], CLIPS[1], { id: 'C', name: 'c.mp4', fps: 25, frames: 250 }], tiles: ['A', 'B'] } });
+});
+
+test('session: removeVideo of the only video changes nothing (the page never shows no video)', () => {
+  withPage(({ app, posted }) => {
+    const tiles = posted.filter((m) => m.type === 'tiles').length;
+    app.ui.onHostMessage({ type: 'removeVideo', clipId: 'A' });
+    assert.deepStrictEqual(S.getTab(app.ui.getState()).tiles, ['A']);
+    assert.deepStrictEqual(app.ui.session().layout.value.tiles.map((t) => t.clipId), ['A']);
+    assert.strictEqual(posted.filter((m) => m.type === 'tiles').length, tiles, 'no tiles report');
+  });
+});
+
+test('session: a frame rate learnt late for a tile that is not the clock reaches the session (offset units)', () => {
+  withPage(({ app, send, made }) => {
+    send({ type: 'open' });
+    const b = made.find((p) => p.clip.id === 'B');
+    Object.assign(b, { fps: 50, n: 500, meta: { duration: 10 } });
+    b.hooks.onMeta();
+    assert.strictEqual(S.getTab(app.ui.getState()).clockId, 'A');
+    app.ui.dispatch('nudge', 'B', 2);
+    app.ui.dispatch('offsetUnit', 'B', 'ms');
+    assert.deepStrictEqual(S.getOffset(S.getTab(app.ui.getState()), 'B'), { unit: 'ms', v: 40 }, '2 frames at 50 fps');
+  }, { cfg: { clips: [MIXED[0], { id: 'B', name: 'b.mp4' }], tiles: ['A', 'B'] }, engineApi: liveEngineApi() });
+});
+
 test('the headless session owns Compare (ADR 0005 1B-2): each change reaches the host once, the page keeps the clock', () => {
   const { createUnifiedSession } = require('../../src/unified-session');
   let session = null;

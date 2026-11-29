@@ -701,14 +701,13 @@
       }
       if (!ui) return;
       const t = S.getTab(ui.getState());
-      if (clockIdOf(t) === id) {
-        if (typeof ui.syncClockMeta === 'function') ui.syncClockMeta();
-        else {
-          const c = engine.getClip(id);
-          if (c) {
-            const next = S.syncClockMeta(ui.getState(), { fps: c.fps, maxFrame: Math.max(1, c.frames - 1) });
-            if (next !== ui.getState()) ui.setState(next);
-          }
+      // Any tile: the session converts each tile's offset at that tile's own rate.
+      if (typeof ui.syncClockMeta === 'function') ui.syncClockMeta();
+      else if (clockIdOf(t) === id) {
+        const c = engine.getClip(id);
+        if (c) {
+          const next = S.syncClockMeta(ui.getState(), { fps: c.fps, maxFrame: Math.max(1, c.frames - 1) });
+          if (next !== ui.getState()) ui.setState(next);
         }
       }
       ui.render();

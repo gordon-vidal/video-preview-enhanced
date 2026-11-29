@@ -3254,9 +3254,15 @@
         // A video arrived: an error left over from the one before is gone.
         if (overlay && overlay.isShown()) overlay.hide();
         // Another tab of the page (the mock-up's tab strip) is outside the session: it takes that tab afterwards.
-        if (!session || S.getTab(r.state).id !== tab().id) {
-          commit(r.state, r.toast);
-          if (session) seedSession();
+        if (!session) { commit(r.state, r.toast); return; }
+        if (S.getTab(r.state).id !== tab().id) {
+          // The session takes the incoming tab before anything (the toast) lets it copy its view into that tab.
+          const prev = tab();
+          ws = r.state;
+          syncClock(prev);
+          seedSession();
+          render();
+          if (r.toast) toast(r.toast);
           return;
         }
         sessionVideo(msg);
@@ -3266,6 +3272,8 @@
     /** openVideo / replaceTile / removeVideo through the session, plus what stays the page's: the position. */
     function sessionVideo(/** @type {any} */ msg) {
       const before = tab();
+      // The page never shows no video (S.removeTile): the session would be left empty.
+      if (msg.type === 'removeVideo' && before.tiles.length <= 1) return;
       platform.receive(msg);
       const after = tab();
       const changed = before.tiles.join(',') !== after.tiles.join(',');

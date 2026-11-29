@@ -91,13 +91,23 @@ test('the host messages the session reads come in as HostEvents', () => {
       { type: 'notice', notice: { id: 'n', priority: 'warning', text: 'Slow', actions: [{ id: 'x', label: 'X' }], dismissible: true } }],
     [{ type: 'hideNotice', id: 'n' }, { type: 'hideNotice', id: 'n' }],
     [{ type: 'focusMode', active: true }, { type: 'focusMode', active: true }],
-    [{ type: 'goto', clipId: 'a', frame: 12 }, { type: 'goto', clipId: 'a', frame: 12 }],
-    [{ type: 'goto', frame: 3 }, { type: 'goto', frame: 3 }],
+    [{ type: 'goto', clipId: 'a', frame: 13 }, { type: 'goto', clipId: 'a', frame: 12 }],
+    [{ type: 'goto', frame: 4 }, { type: 'goto', frame: 3 }],
     [{ type: 'prefs', prefs: { rate: 2, picMode: 'fill', transcodeMode: 'off', stepSize: '1' } }, { type: 'prefs', prefs: { rate: 2, picture: 'fill', transcode: 'off' } }],
     [{ type: 'playbackPrefs', prefs: { volume: 0.5, muted: false } }, { type: 'prefs', prefs: { volume: 0.5, muted: false } }],
   ];
   for (const [m, want] of wire) assert.deepStrictEqual(host.receive(m), want, m.type);
   assert.deepStrictEqual(events, wire.map(([, want]) => want));
+});
+
+test('goto: a link names frames from 1 (frame 1 is the first, session frame 0); a time-only link waits for the page', () => {
+  const { host } = setup();
+  assert.deepStrictEqual(host.receive({ type: 'goto', frame: 1 }), { type: 'goto', frame: 0 });
+  assert.deepStrictEqual(host.receive({ type: 'goto', clipId: 'a', frame: 13 }), { type: 'goto', clipId: 'a', frame: 12 });
+  assert.strictEqual(host.receive({ type: 'goto', frame: 0 }), null, 'no frame 0 in a link');
+  assert.strictEqual(host.receive({ type: 'goto', frame: 2.5 }), null);
+  // Seconds need the clip's frame rate, which the page knows: not a session event (yet).
+  assert.strictEqual(host.receive({ type: 'goto', mode: 't', t: 3 }), null);
 });
 
 test('everything else is not a session event: null, and no listener hears it', () => {
