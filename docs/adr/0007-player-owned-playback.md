@@ -30,9 +30,27 @@ clock far ahead. The simulator previously skipped this decode work.
   the engine.
 - Use strict TypeScript classes `PlaybackCore`, `TilePlayback`, `OperationQueue`, and `DriftPolicy`.
   Use a discriminated union for Opening (a new or restarted decoder), Prerolling, Holding, Running,
-  Ended, and Failed. Paused is the tab's play state, not a tile state.
+  Behind, Ended, and Failed. Paused is the tab's play state, not a tile state.
   The page creates decoders. A typed `EnginePortAdapter` wraps the existing engine, and a typed
   frame player implements the same port.
+
+### Design rules
+
+1. **One time unit for all scheduling:** All scheduling, join, and drift arithmetic uses seconds on
+   the shared timeline (`TimelineSec`), converted to a clock frame (`ClockFrame`) or tile frame
+   (`TileFrame`) only at the edges. Branded TypeScript types enforce the boundary so mixing units
+   fails to compile.
+2. **Prediction goes through the timeline:** Predicting where the clock will be in `Δt` seconds goes
+   through one pure function in `media/playback/timeline.ts` (`predictTimeline`) that knows about
+   A–B loops, Loop, offsets, and clip ranges. Joining, drift checks, and previews all use it.
+3. **No optional parts in the decoder interface:** Every decoder implements the full `DecoderPort`
+   contract (no optional `syncState`, `setFollowerMode`, `holdAt`, `now`, `rel`, or `frameSeekTime`
+   — `FramePlayer` included), and one shared contract test (`test/lib/decoder_port_contract.js`)
+   runs against every decoder implementation.
+4. **Every waiting state has a time limit and an exit:** Every non-terminal waiting state
+   (everything except `running`, `ended`, and `failed`) has a bounded time limit and an explicit
+   exit (retry once on missing acknowledgement, then surface a visible "slow"/"behind" or "failed"
+   state). A test checks every waiting state has a bounded exit so no tile can wait forever.
 
 ## Prior art
 
