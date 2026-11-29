@@ -85,6 +85,11 @@ function walk(kind, seed, steps) {
       const k = p.edge.findIndex((x) => x.ev === 'request' && x.gen === gen);
       return k > 0 && p.edge[k - 1].op === 'setHidden' && p.edge[k - 1].hidden === false;
     };
+    /** The request `gen` is pause()'s own exact re-decode after catching up, and this seek replaces it at once. */
+    const pauseReseekReplaced = (p, gen, at) => {
+      const k = p.edge.findIndex((x) => x.ev === 'request' && x.gen === gen);
+      return k > 0 && p.edge[k - 1].op === 'pause' && p.edge[k].at === at;
+    };
     const checkEdge = () => {
       for (const [id, p] of page.app.players) {
         const st = edgeState.get(p) || { from: 0, newestGen: -1, pendingSince: undefined, stoppedSeq: null, reqFrames: new Map() };
@@ -106,7 +111,9 @@ function walk(kind, seed, steps) {
               const newest = e.tab && e.tab.playing && e.op === 'seekFrame' && e.frame === want(id, { ...tab(), frame: e.tab.frame });
               const flushed = newest || (flush && flush.at === e.at && e.op === 'seekFrame' && flush.frames.get(p) === e.frame);
               const held = st.pendingSince !== undefined && e.at - st.pendingSince >= DEFER_MAX_MS - 50;
-              check(flushed || held, 4, `second seek ${JSON.stringify(e)} to ${id} while one is on its way; ${at()}`, { seek: e, next });
+              // A late follower prerolls again (ADR 0007): paused, then sought ahead in the same instant.
+              const preroll = pauseReseekReplaced(p, e.pendingGen, e.at);
+              check(flushed || held || preroll, 4, `second seek ${JSON.stringify(e)} to ${id} while one is on its way; ${at()}`, { seek: e, next });
             }
           }
           if (e.ev === 'request') { st.newestGen = e.gen; st.pendingSince = e.at; st.reqFrames.set(e.gen, e.frame); }
@@ -316,23 +323,18 @@ function walkJoin(action, seed) {
       }
       joined ||= matches;
     });
+    const from = page.tab().frame;
     page.advance(1600);
     assert.ok(page.tab().playing, 'group continues playing');
+    // A joining tile never holds the group: its clock runs on at real time.
+    check(page.tab().frame - from >= 44, '10 (join)', `${action} seed ${seed}: the clock moved ${page.tab().frame - from} frames in 1.6 s`,
+      { from, to: page.tab().frame });
   });
 }
 
 for (const action of ['add', 'replace', 'restart']) {
   test(`Compare join walk: ${action} while playing`, () => {
-    const dropped = [];
-    for (const seed of [17, 53, 131]) {
-      try { walkJoin(action, seed); } catch (e) {
-        const d = e.evidence;
-        if (action === 'restart' || e.inv !== '10 (join)' || d.joined || !d.oldSeek
-          || d.newSeek || d.want - d.shown < 60) throw e;
-        dropped.push(seed);
-      }
-    }
-    if (dropped.length) console.log(`KNOWN Compare join walk ${action}: only seek sent before open (seeds ${dropped.join(' ')})`);
+    for (const seed of [17, 53, 131]) walkJoin(action, seed);
   });
 }
 

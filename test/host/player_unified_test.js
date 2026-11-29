@@ -585,9 +585,10 @@ test('tick loop: decoders tick on animation frames until they settle; wake start
   withPage(({ doc, app, send, made, frames, rafQueue }) => {
     send({ type: 'open' });
     const p = made[0];
-    assert.deepStrictEqual(seeksOf(p), [0], 'the decoder is sent to the tab\'s frame');
+    // Positioned once open (ADR 0007): its first picture is the tab's frame, so no seek is sent at all.
+    assert.deepStrictEqual(seeksOf(p), [], 'nothing is sent before the decoder is open');
     assert.strictEqual(doc.getElementById('overlay').hidden, false, 'Opening… stays until the decoder is ready');
-    assert.strictEqual(rafQueue.length, 1, 'the seek woke the loop');
+    assert.strictEqual(rafQueue.length, 1, 'the new decoder woke the loop');
     // First frame: the tick presents it, the decoder is ready, nothing is left to do: the loop rests.
     assert.strictEqual(frames(10), 1);
     assert.strictEqual(p.ticks.length, 1);
@@ -601,7 +602,7 @@ test('tick loop: decoders tick on animation frames until they settle; wake start
     assert.strictEqual(p.frame, 5);
     assert.strictEqual(S.getTab(app.ui.getState()).frame, 5, 'the bar follows the ticked decoder');
     assert.strictEqual(rafQueue.length, 1, 'still playing: the next frame is asked for');
-    assert.deepStrictEqual(seeksOf(p), [0], 'no seek back to the clock');
+    assert.deepStrictEqual(seeksOf(p), [], 'no seek back to the clock');
     // Pause: one more frame, then the loop rests.
     app.ui.dispatch('playPause');
     assert.strictEqual(p.playing, false);
@@ -1890,6 +1891,7 @@ test('compare: when a shorter clock ends, longer followers pause too and stay pa
     send({ type: 'open' });
     const [pA, pB] = made;
     app.ui.dispatch('playPause'); // start both playing
+    frames(1); // each plays once its first picture positioned it
     assert.deepStrictEqual([pA.isPlaying(), pB.isPlaying()], [true, true], 'both playing');
     // Clock A (shorter) reaches its end naturally while B (longer) is still mid-clip.
     pA.playing = false;
@@ -2284,6 +2286,7 @@ function withTwoTiles(fn) {
       p.seekTime = (s) => { p.calls.push(['seekTime', s]); p.frame = Math.round(s * 30); };
       p.setLoop = (v) => { p.loop = !!v; };
     }
+    page.frames(1); // both open and show their first picture
     page.app.ui.render();
     fn({ ...page, pA, pB });
   }, {

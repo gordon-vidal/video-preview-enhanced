@@ -102,6 +102,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
   let errSpot = /** @type {{ spot: string, n: number } | null} */ (null);
   let stuckGen = -1;
   let hiAt = clock.now();
+  let stallUntil = -Infinity;
   /** Sound drives the clock (model.audio: { driftPpm, wakeMs }): an AudioContext that wakes on play. */
   const ts = model.audio ? createFakeTimeSource({ clock, ...model.audio }) : null;
   let anchorAc = 0;
@@ -273,6 +274,8 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
     replayStale() { const r = replies[replies.length - 2]; if (r) deliver(r, 'stale'); },
     /** Test knob: the seek on its way never lands (a dropped reply). */
     loseSeek() { if (pending) { pending.readyAt = Infinity; pending.lost = true; } },
+    /** Test knob: playback decodes nothing for `ms` (a stuck decoder), then decodes on from where it was. */
+    stall(ms) { stallUntil = clock.now() + ms; },
     /** Test knob: the paused decoder moves on by itself to picture k (a picture due after a pause), and wakes. */
     driftTo(k) { run.hi = Math.max(run.hi, k); p.pauseT = pics[k].t; p.shownStale = true; hooks.wake(); },
     setVolume() {}, onBlock() {}, onWorker() {}, onNativeVideo() {}, onNativeAudio() {}, onHostThumb() {},
@@ -454,6 +457,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
     }
   }
   function playTick() {
+    if (clock.now() < stallUntil) { hiAt = clock.now(); return; }
     let mt = p.now();
     const due = mt + 0.25 / tm.fps;
     let k = p.shownK;

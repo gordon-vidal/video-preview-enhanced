@@ -12,11 +12,6 @@ const expectOr = (ok, message, evidence) => { if (!ok) throw Object.assign(new E
 
 /** Current-code bugs (docs/TESTING.md "Known issues"); each matcher checks the bug's own evidence. */
 const KNOWN = {
-  'Compare: a video added while playing reaches the shared frame after opening': {
-    reason: 'the only seek was sent before the follower opened',
-    matches: (e) => e.evidence?.before.some((seek) => seek.frame >= 150)
-      && e.evidence.after.length === 0 && e.evidence.wanted - e.evidence.shown >= 100,
-  },
   'dispose: the hide timer of a toast does not outlive the page': {
     reason: 'media/controls.js toast() keeps a bare setTimeout that dispose does not clear',
     matches: (e) => !!e.evidence && e.evidence.frames === 0 && e.evidence.timers === 1
@@ -319,6 +314,26 @@ test('Compare: a video added while playing reaches the shared frame after openin
       shown, wanted, before: decoder.edge.slice(0, opened).filter(seek),
       after: decoder.edge.slice(opened + 1).filter(seek),
     });
+  });
+});
+
+test('Compare: a follower far behind after a stall prerolls ahead and joins, never decoding up to the clock', () => {
+  const a = clip('A', 30, 3000);
+  const b = clip('B', 30, 3000);
+  withPage('cmp-drift', { clips: [a, b], tiles: ['A', 'B'] }, (page) => {
+    page.open().settle();
+    page.act('playPause');
+    page.advance(2000);
+    const decoder = page.player('B');
+    const before = seeksOf(decoder).length;
+    decoder.stall(4000);
+    page.advance(5500);
+    const wanted = oracle(page, [a, b], 'B');
+    const shown = decoder.portFacts().shown;
+    assert.ok(page.tab().playing, 'the group is still playing');
+    const ahead = seeksOf(decoder).slice(before).filter((e) => e.tab.playing && e.frame > e.tab.frame);
+    expectOr(shown === wanted && decoder.isPlaying() && ahead.length > 0,
+      `B shows ${shown}, expected ${wanted}; ${ahead.length} seeks ahead of the clock`, { shown, wanted, ahead });
   });
 });
 
