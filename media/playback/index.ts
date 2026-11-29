@@ -1,8 +1,13 @@
 export * as clock from './clock';
+export * as decoderPort from './decoder-port';
 export * as previewScheduler from './preview-scheduler';
 export * as seekPlanner from './seek-planner';
 export * as sync from './sync';
 export * as timeline from './timeline';
 export * as transport from './transport';
 export { createPlayer, presented } from './player';
-export type { CommitKind, Player, PlayerState, DecoderPort, TabIntent } from './player';
+export type { CommitKind, Player, PlayerState, TabIntent } from './player';
+export type {
+  CanServeResult, Decoder, DecoderEvents, DecoderFacts, DecoderInfo, DecoderPort, EndEvent, ErrorEvent, Gen, PictureInfo,
+  SeekedEvent, StatsEvent,
+} from './decoder-port';

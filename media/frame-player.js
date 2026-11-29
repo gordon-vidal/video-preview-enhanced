@@ -1,11 +1,12 @@
 // @ts-check
 'use strict';
 // Frame player: JPEG/PNG frames decoded by the browser, on a canvas. Used for MJPEG AVI and image
-// sequences. Frame accurate by construction. The page (media/player-unified.js) gives it the canvas, the host
-// channel and the page's live settings (rate, loop, volume) through createFramePlayer's `deps`, so a Node
-// test can drive the class with stubs (test/unit/frame_player_test.js).
+// sequences. Frame accurate by construction. A DecoderPort (media/playback/decoder-port.ts). The page
+// (media/player-unified.js) gives it the canvas, the host channel, the clock and the page's live settings (rate,
+// loop, volume) through createFramePlayer's `deps`, so a Node test can drive the class with stubs
+// (test/unit/frame_player_test.js, test/unit/decoder_port_test.js).
 (function () {
-  const { timeline, transport } = typeof module === 'object' && module.exports
+  const { clock: clockApi, decoderPort, timeline, transport } = typeof module === 'object' && module.exports
     ? require('./dist/playback-core')
     : /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
   // checkJs: start
@@ -16,8 +17,9 @@
    * @property {(...a: any[]) => void} log
    * @property {(text: string) => void} showMessage the overlay message ('' clears it)
    * @property {(muted: boolean, byUser?: boolean) => void} setMute
+   * @property {{ now: () => number }} [clock] the page's (default: performance.now)
    * @property {() => number} getRate
-   * @property {() => boolean} getLoop
+   * @property {() => boolean} [getLoop] the page's loop; without it, what setLoop() was given
    * @property {() => boolean} getMuted
    * @property {() => number} getVolume
    * @property {(player: any, info: import('./playback/transport').EndReport) => void} [onEnded] playback paused at the end (loop off)
@@ -25,8 +27,9 @@
 
   /** @param {FramePlayerDeps} deps */
   function createFramePlayer(deps) {
-    const { canvas, vscode, log, showMessage, setMute, getRate, getLoop, getMuted, getVolume } = deps;
+    const { canvas, vscode, log, showMessage, setMute, getRate, getMuted, getVolume } = deps;
     const onEnded = deps.onEnded || (() => {});
+    const clock = deps.clock || clockApi.createSystemClock();
 
     class FramePlayer {
       /**
@@ -48,6 +51,9 @@
         this.shown = -1;
         this.shownCount = 0;
         this.disposed = false;
+        this.hidden = false;
+        this.loopSet = false;
+        this.events = decoderPort.createPortEvents();
         this.audioPending = false;
         this.ctx = canvas.getContext('2d');
         if (meta.width) { canvas.width = meta.width; canvas.height = meta.height; }
@@ -62,6 +68,8 @@
         this.request(0);
       }
 
+      loopOn() { return deps.getLoop ? deps.getLoop() : this.loopSet; }
+
       frameAt(t) {
         return timeline.frameAt(t, { fps: this.fps, frames: this.n }, { rounding: 'plain' });
       }
@@ -75,7 +83,7 @@
         if (restart !== null) { this.gen++; this.t = restart; }
         this.playing = true;
         this.runFrom = this.t; // Autoplay: how far playback ran before the end
-        this.last = performance.now();
+        this.last = clock.now();
         this.syncAudio(true);
       }
       pause() {
@@ -88,7 +96,7 @@
       }
       endScrub() {
         this.scrubbing = false;
-        this.last = performance.now();
+        this.last = clock.now();
       }
       seekTime(t) { this.seekFrame(Math.floor(t * this.fps)); }
       seekFrame(i) {
@@ -105,7 +113,7 @@
         this.audio.volume = getVolume();
         if (this.playing) this.syncAudio(false);
       }
-      setLoop() {}
+      setLoop(loop) { this.loopSet = !!loop; }
 
       syncAudio(force) {
         const a = this.audio;
@@ -125,15 +133,17 @@
       }
 
       tick(now) {
-        if (this.scrubbing) return;
+        if (this.scrubbing || this.disposed) return;
+        if (this.hidden) { this.last = now; return; }
         if (this.playing) {
           this.t += (Math.min(250, now - this.last) / 1000) * getRate();
           if (this.t >= this.duration) {
-            if (getLoop()) { this.gen++; this.t = transport.loopTime(this.t, 0, this.duration); this.syncAudio(true); }
+            if (this.loopOn()) { this.gen++; this.t = transport.loopTime(this.t, 0, this.duration); this.syncAudio(true); }
             else {
               const report = transport.endReport('natural', this.duration, this.runFrom, true, false);
               this.t = (this.n - 0.5) / this.fps;
               this.pause();
+              this.events.emit('end', { gen: this.gen, reason: report.reason, terminal: true, lastPts: this.duration });
               onEnded(this, report);
             }
           }
@@ -153,13 +163,15 @@
             this.ctx.drawImage(bmp, 0, 0);
             this.shown = target;
             this.shownCount++;
+            this.events.emit('picture', { pts: target / this.fps, frame: target, gen: this.gen, quality: 'full',
+              width: bmp.width, height: bmp.height });
           }
         }
       }
 
       /** Asks the host for the frames to keep ahead of (and a few behind) the target; drops far ones. */
       request(target) {
-        const loop = getLoop();
+        const loop = this.loopOn();
         const ahead = Math.max(6, Math.min(120, Math.ceil(this.fps * getRate() * 0.75) + 4));
         const want = [];
         for (let k = 0; k <= ahead; k++) {
@@ -180,7 +192,7 @@
 
       evict(target, ahead) {
         if (this.bitmaps.size < ahead * 3 + 30) return;
-        const loop = getLoop();
+        const loop = this.loopOn();
         for (const [i, bmp] of this.bitmaps) {
           let d = i - target;
           if (loop && d < -this.n / 2) d += this.n;
@@ -204,8 +216,48 @@
         });
       }
 
+      // ---- DecoderPort ----
+      portFacts() {
+        const frame = this.currentFrame();
+        const presented = this.shown >= 0;
+        // It draws its target once that picture has arrived and decoded: until then each tick looks again.
+        const busy = !this.disposed && !this.hidden && (this.playing || this.shown !== frame);
+        return {
+          gen: this.gen, ready: false, reportsPictures: true, presented, shown: presented ? this.shown : null,
+          shownCount: this.shownCount, frame, frames: this.n, playing: this.playing, phase: null, pendingSeek: false,
+          stale: false, owesFrame: busy, busy, waitingPicture: false, loop: null,
+        };
+      }
+      portInfo() {
+        return { kind: 'frames', startT: 0, duration: this.duration, fps: this.fps, frames: this.n,
+          width: this.meta.width || 0, height: this.meta.height || 0, hasAudio: !!this.audio, lossy: false };
+      }
+      onPort(event, cb) { return this.events.on(event, cb); }
+      canServe(target) {
+        const i = 'frame' in target ? target.frame : this.frameAt(target.pts);
+        return this.bitmaps.has(i) || i === this.shown ? { cost: 'cached', ms: 0 } : { cost: 'decode' };
+      }
+      setOutputSize() { return false; }
+      /** Hidden: no requests and no time; the bitmaps go (the host sends them again). */
+      setHidden(h) {
+        if (this.hidden === !!h) return;
+        this.hidden = !!h;
+        if (h) {
+          this.audio?.pause();
+          for (const bmp of this.bitmaps.values()) bmp.close();
+          this.bitmaps.clear();
+          this.inflight.clear();
+        } else {
+          this.last = clock.now();
+          this.syncAudio(true);
+          this.request(this.frameAt(this.t));
+        }
+      }
+      close() { this.dispose(); }
+
       dispose() {
         if (this.disposed) return;
+        this.events.clear();
         this.disposed = true;
         this.pause();
         const audio = this.audio;

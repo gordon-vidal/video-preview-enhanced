@@ -1192,6 +1192,18 @@ playback work until replaced. The Compare metrics probe reads settlement from th
 existing engine and frame player to the facade and delegates subtitles, tool hosts, and debug probes to their own
 modules.
 
+**S8 implemented.** [`decoder-port.ts`](../../media/playback/decoder-port.ts) types the boundary: `portFacts()` (one
+snapshot of what the core reads: shown frame, pending seek, stale picture, owes a frame, busy, phase, `gen`),
+`portInfo()`, `onPort` events (`picture` with quality and `replaces`, `seeked`, `end`, `error`, each stamped with
+the current `gen`), `canServe`, `setOutputSize(w, h, {when})` (native and Live transcode send the picture area now or
+with the next seek), `setHidden` and an idempotent `close`. `player.ts` reads decoders only through `factsOf()`;
+page stubs without `portFacts()` go through its legacy normalizer. The engine (WebCodecs, WebAssembly, native frames,
+Live transcode), the frame player (now on the injected `Clock`, with hidden and `setLoop`) and `FakeDecoderPort`
+implement it. `test/lib/decoder_port_contract.js` runs against the fake and the frame player (layer 1) and the engine
+on two real files (layer 2). Still open: `requestPicture` / `startRun` commands in place of `seekFrame` / `play`, the
+`exactGrab` port method (exact grabs stay in `media/exactframe.js`; `portInfo().lossy` says when they are needed),
+`stats` events, and the page's and `player-engine-adapter.js` `showFrame`'s remaining reads of engine fields.
+
 **S9 implemented.** `media/playback/preview-scheduler.ts`: the slot grid, the keyframe index, hover priority (own
 picture, rested refine, neighbours), the pass gates (off, hidden, dragging, busy, GPU sweeps while playing), duty
 pacing, the keyframe-pass order and host runs, and the fill plan. `media/thumbs.js` keeps the worker and host

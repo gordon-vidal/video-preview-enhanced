@@ -9,7 +9,7 @@
 // Auto-boots in a webview (a window, #cfg and acquireVsCodeApi); Node tests (test/host/player_unified_test.js) call
 // boot() with the fake DOM, a stub vscode and a stub createPlayer.
 (function (root) {
-  const { timeline, seekPlanner, transport, sync: syncApi, clock: clockApi, createPlayer: createPlayback, presented } = typeof module === 'object' && module.exports
+  const { timeline, seekPlanner, transport, sync: syncApi, clock: clockApi, createPlayer: createPlayback, presented, decoderPort } = typeof module === 'object' && module.exports
     ? require('./dist/playback-core')
     : /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
   const pageModules = typeof module === 'object' && module.exports
@@ -172,7 +172,7 @@
           ? { frames, fps, ...(clip.width ? { width: clip.width, height: clip.height } : {}) } : null);
         if (!meta) return null;
         const FramePlayer = FP.createFramePlayer({
-          canvas: cv, vscode: tagged, log: hooks.log,
+          canvas: cv, vscode: tagged, log: hooks.log, clock: hooks.clock,
           showMessage: (/** @type {any} */ text) => hooks.showMessage(text),
           // The bar owns mute: a refused autoplay with sound plays on muted, the bar is not changed from here.
           setMute: () => {},
@@ -774,7 +774,7 @@
           const ws = ui.getState();
           if (!S.getTab(ws).playing) ui.setState(S.togglePlay(ws));
         }
-        const count = Number(p.shownCount) || 0;
+        const count = decoderPort.factsOf(p).shownCount;
         if (count > 0 && count !== lastShown.get(id)) {
           lastShown.set(id, count);
           painted = true;
