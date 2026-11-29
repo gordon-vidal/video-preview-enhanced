@@ -470,6 +470,7 @@
           const s = {
             id: m.id,
             playback: uiState.playback || null,
+            fullscreen: !!doc.body?.classList.contains('maxi'),
             toast: ui.toast.hidden ? '' : ui.toast.textContent, toastRect: ui.toast.hidden ? null : rect(ui.toast),
             status: p && p.status ? ((p.status() || {}).text || '') : '',
             // The loading feedback (media/player-ui.js setLoading): tiles with a spinner, and the seek bar's pulse.

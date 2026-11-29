@@ -68,8 +68,8 @@ Every banner has a mockup scenario built by its production helper: `notice` (ful
 ## Fullscreen confirmation
 
 The first request to enter Theater shows the fullscreen notice. **Enter fullscreen** remembers the choice,
-**Once** enters for this session, and **?** or **Esc** cancels. The notice explains that the chrome settings
-affect all VS Code windows in the profile, and closed side bars stay closed after exit.
+**Once** enters for this session, and **?** or **Esc** cancels. The notice explains that hiding tabs and the status bar affects all VS Code windows in the profile. The side bars and
+panel close in the window entering Theater.
 
 ## Playback stopped before the end
 

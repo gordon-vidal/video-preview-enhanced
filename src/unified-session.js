@@ -609,7 +609,6 @@ function createUnifiedSession(deps) {
       case 'openSettings': return deps.onOpenSettings ? deps.onOpenSettings() : undefined;
       case 'openUrl': return deps.onOpenUrl ? deps.onOpenUrl(m) : undefined;
       case 'external': return deps.onExternal ? deps.onExternal(m) : undefined;
-      // F: a webview may not go fullscreen itself, so it is Zen Mode, as the player's fallback was before.
       case 'fullscreen':
       case 'fullscreen': return deps.onFullscreen?.();
       case 'fullscreenAnswer':

@@ -346,7 +346,6 @@ export type HostToPageMessage = PageEnvelope & (
   // Capture (Add from the Explorer) changed in the host: a command, Esc in VS Code, an editor switch, Compare full.
   | { type: 'capture'; on: boolean }
   | { type: 'toast'; text: string; ms?: number }
-  | { type: 'focusMode'; active: boolean }
   | { type: 'setVisible' | 'visible'; visible: boolean; active?: boolean }
   | { type: 'playbackPrefs'; prefs: PlaybackPrefs }
   | { type: 'prefs'; prefs: Record<string, any> }

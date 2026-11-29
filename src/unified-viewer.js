@@ -243,8 +243,9 @@ function applyNativeBudget(entries, opts = {}) {
  * @param {(file: string) => Promise<number>} [o.deps.rotationOf]
  * @param {(label: string, defaultUri: any, many: boolean) => Promise<any[] | undefined>} [o.deps.pick]
  * @param {(m: any, from: any) => any} [o.deps.setPlaybackPrefs]
- * @param {(viewer: any) => any} [o.deps.fullscreen]
- * @param {(viewer: any, answer: 'remember' | 'once' | 'cancel') => any} [o.deps.fullscreenAnswer]
+ * @param {(viewer: import('./ts/fullscreen-controller').FullscreenViewer) => Promise<void>} [o.deps.fullscreen]
+ * @param {(viewer: import('./ts/fullscreen-controller').FullscreenViewer, answer: 'remember' | 'once' | 'cancel')
+ *   => Promise<void>} [o.deps.fullscreenAnswer]
  * @param {(uri: UriLike, log: (m: string) => void) => Promise<any[]>} [o.deps.findSidecars]  sidecar subtitles
  * @param {(c: ViewerClip | null, viewer: any) => Promise<any[] | undefined>} [o.deps.loadSubtitles]
  *   "Load subtitles…": the picked files as { id, name, data }
@@ -1314,7 +1315,7 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
     session, panel, addUri, receive, dispose, grabFrame, railHandoff, useFullRes,
     /** The folder the rail is currently browsing, or null. */
     railDir: () => (rail ? rail.dir() : railBrowse),
-    /** Host -> page, for the broadcasts every open page gets (playback prefs, Zen Mode, live settings). @param {any} m */
+    /** Host -> page, for the broadcasts every open page gets (playback prefs and live settings). @param {any} m */
     post: (m) => session.post(m),
     /** An A-B export from a command: the page answers with its range (then: 'export' | 'clip' | 'ffmpeg'). @param {string} [then] */
     queryAb: (then) => postAny(then ? { type: 'abQuery', then } : { type: 'abQuery' }),

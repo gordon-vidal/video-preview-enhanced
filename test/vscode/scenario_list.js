@@ -27,8 +27,8 @@ const COMPARE = [
 module.exports = [
   {
     name: 'theater',
-    journey: 'Enter video fullscreen and close the player to restore workbench settings',
-    sources: ['src/ts/fullscreen-controller.ts', 'src/vscode-workbench.js', 'media/ui/FullscreenChrome.ts'],
+    journey: 'Enter Theater in the player and Compare, switch between them and restore workbench settings',
+    sources: ['src/ts/fullscreen-controller.ts', 'src/vscode-workbench.js', 'src/theater-state-store.js', 'media/ui/FullscreenChrome.ts'],
     steps: [{ case: 'theater' }],
   },
   {

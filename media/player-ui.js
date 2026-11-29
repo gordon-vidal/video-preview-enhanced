@@ -3300,8 +3300,8 @@
           };
           notices?.show({
             kind: 'fullscreen',
-            text: "Fullscreen hides VS Code?s tabs, status bar and side bars in all VS Code windows until you exit "
-              + "with F or Esc. Side bars don?t reopen by themselves.",
+            text: "Theater hides tabs and the status bar in all VS Code windows. "
+              + "It also closes this window's side bars and panel. Press F or Esc to exit.",
             action: { label: 'Enter fullscreen', run: () => answer('remember'), close: true,
               title: 'Enter fullscreen and remember this choice' },
             settings: { label: 'Once', run: () => answer('once'), close: true,

@@ -4,8 +4,8 @@ Press **F**, double-click the video, or use the **Fullscreen** button to enter T
 window. **F11** independently toggles operating-system fullscreen, so you can use both together.
 
 ```text
-Fullscreen hides VS Code?s tabs, status bar and side bars in all VS Code windows until you exit
-with F or Esc. Side bars don?t reopen by themselves.
+Theater hides tabs and the status bar in all VS Code windows. It also closes this window's side bars
+and panel. Press F or Esc to exit.
 
 [ Enter fullscreen ]  [ Once ]  [ ? ]
 ```

@@ -137,6 +137,8 @@
       const all = (/** @type {any[]} */ g, /** @type {string} */ sel) => g.flatMap((d) => [...d.querySelectorAll(sel)]);
       const one = (/** @type {any[]} */ g, /** @type {string} */ sel) => all(g, sel)[0] || null;
       return {
+        fullscreen: document.body.classList.contains('maxi'),
+        notice: shown($('notice')) ? text($('noticeText')) : '',
         bar: {
           ids: [...ui.bar.querySelectorAll('button, input')].filter(shown).map((b) => b.id),
           time: text(ui.time), play: ui.play.getAttribute('aria-label'), mute: ui.mute.title, rate: ui.rate.textContent,

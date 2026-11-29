@@ -25,7 +25,7 @@ export interface VsCodeHostOptions {
   readonly ready?: 'session' | 'page';
 }
 
-/** What the VS Code desktop host offers (folder rail, native ffmpeg, transcode, Zen Mode, clipboard, 8 videos). */
+/** What the VS Code desktop host offers (folder rail, native ffmpeg, transcode, Theater, clipboard, 8 videos). */
 export const VSCODE_DESKTOP: Readonly<PlatformCapabilities> = Object.freeze({
   folderRail: true, nativeFfmpeg: true, liveTranscode: true, fullscreen: true, clipboard: true, maxVideos: 8,
 });

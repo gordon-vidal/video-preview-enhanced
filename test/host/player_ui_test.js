@@ -2563,7 +2563,9 @@ async function phase34() {
     const answer = () => host.log.filter((message) => message.type === 'fullscreenAnswer').at(-1)?.answer;
     const offer = () => ui.onHostMessage({ type: 'fullscreenConfirm', pending: true });
     offer();
-    assert.match($('noticeText').textContent, /all VS Code windows.*F or Esc/);
+    assert.equal($('noticeText').textContent, "Theater hides tabs and the status bar in all VS Code windows. "
+      + "It also closes this window's side bars and panel. Press F or Esc to exit.");
+    assert.ok(!$('noticeText').textContent.includes('?'));
     assert.equal($('noticeAction').textContent, 'Enter fullscreen');
     assert.equal($('noticeSettings').textContent, 'Once');
     $('noticeClose').fire('click');
