@@ -411,6 +411,32 @@ test('Compare join: shorter follower near its end waits outside its clip without
   });
 });
 
+test('Compare join: intent change between preroll and its ack supersedes stale preroll at once', () => {
+  const a = clip('A', 30, 3000);
+  const b = clip('B', 30, 3000);
+  withPage('cmp-join-supersede', { clips: [a], model: (c) => c.id === 'B' ? { openMs: 80, seekBaseMs: 350 } : {} }, (page) => {
+    page.open().settle();
+    page.act('playPause');
+    page.advance(1500);
+    page.send({ type: 'openVideo', clipId: 'B', label: 'b.mp4', clip: b, compare: true });
+    page.runUntil(() => page.player('B') && seeksOf(page.player('B')).length >= 1, 2000, 'B starts preroll');
+    const decB = page.player('B');
+    const firstPreroll = seeksOf(decB)[0].frame;
+    // Before B's preroll acks (~350ms), user seeks the playing group far ahead to frame 400.
+    page.advance(50);
+    assert.strictEqual(decB.portHave().applied.pos, null, 'first preroll not acked yet');
+    page.act('seek', 400);
+    page.advance(50);
+    const secondPreroll = seeksOf(decB).find((e) => e.frame >= 400);
+    assert.ok(secondPreroll && secondPreroll.frame > firstPreroll + 200,
+      `stale preroll (${firstPreroll}) superseded immediately on intent change; seeks=${JSON.stringify(seeksOf(decB).map((e) => e.frame))}`);
+    page.advance(1500);
+    const wanted = oracle(page, [a, b], 'B');
+    assert.ok(decB.isPlaying(), `B joined after superseding preroll (shown ${decB.portFacts().shown}, wanted ${wanted})`);
+    assert.ok(Math.abs(decB.portFacts().shown - wanted) <= 2, `B aligned after supersede (${decB.portFacts().shown} vs ${wanted})`);
+  });
+});
+
 test('114efe4 Compare: when a shorter clock ends, the longer follower pauses too and stays paused on a seek', () => {
   withPage('cmp-short-clock', SHORT_CLOCK, (page) => {
     page.open().settle();

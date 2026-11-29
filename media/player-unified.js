@@ -841,8 +841,20 @@
       probes.check();
       return result;
     }
+    /** @type {Set<string>} */
+    const behindNotified = new Set();
     playback.on('state', (state) => {
-      if (!disposed && typeof ui?.setLoading === 'function') ui.setLoading(state.loading, tickTime);
+      if (disposed) return;
+      if (typeof ui?.setLoading === 'function') ui.setLoading(state.loading, tickTime);
+      const behind = state.behind || [];
+      if (!behind.length) behindNotified.clear();
+      else {
+        const fresh = behind.some((id) => !behindNotified.has(id));
+        for (const id of behind) behindNotified.add(id);
+        if (fresh && typeof ui?.onHostMessage === 'function') {
+          ui.onHostMessage({ type: 'slowPlayback', variant: 'setupFfmpeg' });
+        }
+      }
     });
     let tickTime = 0;
 
@@ -1037,7 +1049,8 @@
       }
       if (m.type === 'setVisible') {
         const hidden = m.visible === false;
-        for (const p of players.values()) if (p && typeof p.setHidden === 'function') p.setHidden(hidden);
+        playback.setHidden(hidden);
+        for (const p of players.values()) if (p && typeof p.setHidden === 'function' && typeof p.setWant !== 'function') p.setHidden(hidden);
       }
       ui.onHostMessage(m);
       // A message the controller declined (a duplicate, a full view) leaves no decoder behind.

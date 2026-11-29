@@ -11,6 +11,7 @@ interface Request {
 interface PendingPosition {
   readonly gen: Gen;
   readonly frame: number;
+  readonly land?: number;
   readonly decoderGen: Gen;
   readonly shownCount: number;
 }
@@ -22,6 +23,8 @@ export class EnginePortAdapter {
   private controls: Gen | null = null;
   private position: PendingPosition | null = null;
   private appliedPos: Gen | null = null;
+  private opened = false;
+  private seekable = true;
   private closed = false;
 
   constructor(private readonly decoder: DecoderControls, private readonly ack: (event: AckEvent) => void) {}
@@ -36,6 +39,7 @@ export class EnginePortAdapter {
       throw new RangeError('Invalid playback frame');
     }
     this.request = { want, clock: want.follow === null ? null : clock ?? null };
+    if (this.opened) this.reconcile(true, this.seekable);
   }
 
   have(): Have {
@@ -46,6 +50,7 @@ export class EnginePortAdapter {
   }
 
   reconcile(open: boolean, seekable = true): void {
+    if (open) { this.opened = true; this.seekable = seekable; }
     const request = this.request;
     if (!request || !open) return;
     const { want, clock } = request;
@@ -54,7 +59,7 @@ export class EnginePortAdapter {
 
     const previous = this.configured;
     if (previous?.want.gen !== want.gen) {
-      if (!previous || previous.want.hidden !== want.hidden) d.setHidden(want.hidden);
+      if (previous ? previous.want.hidden !== want.hidden : want.hidden) d.setHidden(want.hidden);
       if (!previous || previous.want.rate !== want.rate) d.setRate(want.rate);
       if (!previous || previous.want.loop !== want.loop) d.setLoop(want.loop);
       if (previous?.want.follow !== want.follow || (clock && previous?.clock !== clock)) d.setFollowerMode(clock);
@@ -66,8 +71,9 @@ export class EnginePortAdapter {
     if (pos && pos.gen !== this.appliedPos && !want.hidden) {
       const before = d.portFacts();
       if (this.position?.gen !== pos.gen || this.position.decoderGen !== before.gen) {
-        if (before.playing) d.pause();
-        d.seekFrame(pos.frame);
+        if (before.playing && !want.playing) d.pause();
+        d.seekFrame(pos.frame, false, pos.land ?? 0);
+        if (want.playing && !before.playing) d.play();
         this.position = { ...pos, decoderGen: d.portFacts().gen, shownCount: before.shownCount };
       }
       const have = d.portFacts();

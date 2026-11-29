@@ -1,0 +1,283 @@
+'use strict';
+// OperationQueue & ADR 0007 Rule 4 bounded waiting-state exits (media/playback/operation-queue.ts, player.ts).
+const assert = require('node:assert/strict');
+const { OperationQueue, createPlayer } = require('../../media/dist/playback-core');
+const { createVirtualClock } = require('../lib/virtual-clock');
+const { createFakeDecoderFactory } = require('../sim/fake-decoder');
+
+const baseControls = { playing: false, rate: 1, loop: false, follow: null, hidden: false };
+const haveOf = (pos, controls, shown = 0) => ({
+  facts: {
+    gen: 1, ready: true, reportsPictures: true, presented: true, shown, shownCount: 1, frame: shown, frames: 120,
+    playing: false, phase: 'paused', pendingSeek: false, stale: false, owesFrame: false, busy: false,
+    waitingPicture: false, loop: false,
+  },
+  applied: { controls, pos },
+});
+
+// ---- OperationQueue: requested vs acknowledged gen, coalescing, masking, ack timeout ----
+{
+  let g = 0;
+  const q = new OperationQueue({ nextGen: () => ++g, holdMaxMs: 8000, ackTimeoutMs: 5000 });
+  const w1 = q.enqueue({ ...baseControls, pos: { frame: 10 } }, 0);
+  assert.ok(w1 && w1.pos && w1.pos.frame === 10 && w1.pos.gen === 1);
+  assert.equal(q.maskedTarget(), 10, 'masked to requested frame before ack');
+  assert.equal(q.landedGen, null, 'landedGen stays null before matching ack');
+
+  // Even if decoder looks settled on frame 10, without matching applied.pos gen it does NOT land.
+  const noAck = q.poll(haveOf(null, null, 10), 100);
+  assert.equal(noAck.ackedPos, null, 'settled decoder without matching pos gen does not ack');
+  assert.equal(q.landedGen, null);
+
+  // Newer paused seeks while in flight are coalesced (latest wins).
+  assert.equal(q.enqueue({ ...baseControls, pos: { frame: 20 } }, 200), null, 'held while paused seek in flight');
+  assert.equal(q.enqueue({ ...baseControls, pos: { frame: 30 } }, 300), null, 'latest wins');
+  assert.equal(q.maskedTarget(), 30, 'masking shows newest requested target immediately');
+
+  // Matching ack for gen 1 lands gen 1 and immediately dispatches coalesced frame 30.
+  const landed1 = q.poll(haveOf(w1.pos.gen, w1.gen, 10), 400);
+  assert.deepEqual(landed1.ackedPos, { gen: 1, frame: 10 });
+  assert.ok(landed1.dispatch && landed1.dispatch.pos && landed1.dispatch.pos.frame === 30);
+  assert.equal(q.landedGen, 1);
+  assert.equal(q.maskedTarget(), 30);
+
+  // Missing ack for frame 30: retries once after ackTimeoutMs, then reports timedOut.
+  const retry = q.poll(haveOf(w1.pos.gen, w1.gen, 10), 5400);
+  assert.equal(retry.retried, true, 'retries once on ack timeout');
+  assert.ok(retry.dispatch && retry.dispatch.pos && retry.dispatch.pos.frame === 30);
+  assert.equal(retry.timedOut, false);
+  const fail = q.poll(haveOf(w1.pos.gen, w1.gen, 10), 10400);
+  assert.equal(fail.timedOut, true, 'times out after retry');
+  q.dispose();
+}
+
+// ---- ADR 0007 Rule 4: every waiting state has a bounded time limit and an explicit exit ----
+function makeCore(vc, timeouts) {
+  const errors = [];
+  const logs = [];
+  const tab = (frame, playing, tiles) => Object.freeze({ frame, playing, tiles, clockId: tiles[0], fps: 30, maxFrame: 299 });
+  const player = createPlayer({
+    clock: vc,
+    targetOf: (t, _id, f = t.frame) => (f >= 0 && f < 300 ? f : null),
+    sharedFrameOf: (_t, _id, f) => f,
+    offsetOf: () => null,
+    rateNow: () => 1,
+    effectiveLoop: () => false,
+    soundIdNow: () => 'A',
+    scheduleTick: () => {},
+    log: (m) => logs.push(m),
+    timeouts,
+  });
+  player.on('error', (e) => errors.push(e));
+  return { player, tab, errors, logs };
+}
+
+/** A stub DecoderPort whose acks / presentation can be frozen to test every waiting state exit. */
+function controllablePort(opts = {}) {
+  let presented = opts.presented ?? false;
+  let shown = presented ? 0 : null;
+  let appliedPos = null;
+  let appliedControls = null;
+  let wants = [];
+  return {
+    wants,
+    setApplied(pos, controls) { appliedPos = pos; appliedControls = controls; },
+    setPresented(frame) { presented = true; shown = frame; },
+    setWant(w) {
+      wants.push(w);
+      if (opts.ackPos && w.pos) { appliedPos = w.pos.gen; shown = w.pos.frame; }
+      if (opts.ackControls) appliedControls = w.gen;
+    },
+    portHave() {
+      return { facts: this.portFacts(), applied: { controls: appliedControls, pos: appliedPos } };
+    },
+    portFacts() {
+      return {
+        gen: 1, ready: presented, reportsPictures: true, presented, shown, shownCount: presented ? 1 : 0,
+        frame: shown ?? 0, frames: 300, playing: false, phase: presented ? 'paused' : 'loading',
+        pendingSeek: false, stale: false, owesFrame: !presented, busy: !presented, waitingPicture: false, loop: false,
+      };
+    },
+    portInfo() { return { kind: 'fake', startT: 0, duration: 10, fps: 30, frames: 300, width: 320, height: 180, hasAudio: false, lossy: false }; },
+    onPort() { return () => {}; },
+    canServe() { return { cost: 'decode' }; },
+    setOutputSize() { return false; },
+    setHidden() {},
+    close() {},
+    tick() {},
+    play() {},
+    pause() {},
+    seekFrame() {},
+    seekTime() {},
+    setRate() {},
+    setLoop() {},
+    frameSeekTime: (f) => (f + 0.5) / 30,
+    syncState() {
+      return { startT: 0, shownT: shown === null ? null : shown / 30, pauseT: 0, seekTarget: null, nextQueuedT: null,
+        eof: false, gen: 1, fps: 30, shownCount: presented ? 1 : 0, current: presented };
+    },
+    setFollowerMode() {},
+    holdAt() {},
+    now: () => 0,
+    rel: (t) => t,
+  };
+}
+
+// 1. Opening timeout -> retry once -> failed.
+{
+  const vc = createVirtualClock();
+  const { player, tab, errors } = makeCore(vc, { openingMs: 500, ackMs: 400, holdingMs: 500, maxPrerollAttempts: 3 });
+  const stuck = controllablePort({ presented: false });
+  player.setIntent(tab(0, false, ['A']), 1);
+  player.addTile({ id: 'A' }, stuck);
+  player.tick(vc.now());
+  assert.equal(player.state().phase, 'loading');
+  vc.advance(500);
+  player.tick(vc.now());
+  assert.equal(errors.length, 0, 'first timeout retries once');
+  vc.advance(500);
+  player.tick(vc.now());
+  assert.equal(errors.length, 1, 'second timeout exits Opening to Failed');
+  assert.equal(player.state().phase, 'error');
+  assert.equal(player.state().loading.length, 0, 'loading ring cleared on failure');
+}
+
+// 2. Prerolling missing ack -> retry once -> failed.
+{
+  const vc = createVirtualClock();
+  const { player, tab, errors } = makeCore(vc, { openingMs: 500, ackMs: 400, holdingMs: 500, maxPrerollAttempts: 3 });
+  const leader = controllablePort({ presented: true, ackPos: true, ackControls: true });
+  const follower = controllablePort({ presented: true, ackPos: false, ackControls: false });
+  player.setIntent(tab(10, true, ['A', 'B']), 1);
+  player.addTile({ id: 'A' }, leader);
+  player.addTile({ id: 'B' }, follower);
+  player.tick(vc.now()); // A restores to running, B starts prerolling
+  const before = follower.wants.length;
+  assert.ok(before >= 1, 'B sent preroll want');
+  vc.advance(400);
+  player.tick(vc.now());
+  assert.equal(follower.wants.length, before + 1, 'preroll retried once on ack timeout');
+  assert.equal(errors.length, 0);
+  vc.advance(400);
+  player.tick(vc.now());
+  assert.equal(errors.length, 1, 'preroll exits to Failed after retry times out');
+  assert.equal(player.state().loading.includes('B'), false);
+}
+
+// 3. Joining missing ack -> retry once -> failed.
+{
+  const vc = createVirtualClock();
+  const { player, tab, errors } = makeCore(vc, { openingMs: 500, ackMs: 400, holdingMs: 500, maxPrerollAttempts: 3 });
+  const leader = controllablePort({ presented: true, ackPos: true, ackControls: true });
+  // Follower acks pos immediately (at frame 28) but NEVER acks controls (playing: true).
+  const follower = controllablePort({ presented: true, ackPos: true, ackControls: false });
+  player.setIntent(tab(10, true, ['A', 'B']), 1);
+  player.addTile({ id: 'A' }, leader);
+  player.addTile({ id: 'B' }, follower);
+  player.tick(vc.now()); // B prerolls to 28 (10 + 18) and acks pos
+  // Advance clock to frame 28 so B transitions Holding -> Joining.
+  player.setIntent(tab(28, true, ['A', 'B']), 2, 'presentation');
+  player.tick(vc.now());
+  const joinWants = follower.wants.filter((w) => w.playing).length;
+  assert.equal(joinWants, 1, 'B sent playing: true join want');
+  vc.advance(400);
+  player.tick(vc.now());
+  assert.equal(follower.wants.filter((w) => w.playing).length, 2, 'join retried once on ack timeout');
+  assert.equal(errors.length, 0);
+  vc.advance(400);
+  player.tick(vc.now());
+  assert.equal(errors.length, 1, 'joining exits to Failed after retry times out');
+}
+
+// 4. Holding timeout -> retries preroll -> eventually surfaces visible 'behind' state.
+{
+  const vc = createVirtualClock();
+  const { player, tab } = makeCore(vc, { openingMs: 500, ackMs: 400, holdingMs: 300, maxPrerollAttempts: 2 });
+  const leader = controllablePort({ presented: true, ackPos: true, ackControls: true });
+  const follower = controllablePort({ presented: true, ackPos: true, ackControls: true });
+  player.setIntent(tab(10, true, ['A', 'B']), 1);
+  player.addTile({ id: 'A' }, leader);
+  player.addTile({ id: 'B' }, follower);
+  player.tick(vc.now()); // preroll attempt 0 -> acks -> holding
+  for (let i = 0; i < 4; i++) {
+    vc.advance(350);
+    player.tick(vc.now());
+  }
+  assert.deepEqual(player.state().behind, ['B'], 'holding timeout exits to visible behind state');
+  assert.equal(player.state().loading.includes('B'), false, 'behind tile stops spinning');
+}
+
+// 5. Slow decoder (9 s/seek > 8 s max lead cap): bounded retries, exits to visible 'behind' state (never retries forever).
+{
+  const vc = createVirtualClock();
+  let curFrame = 0;
+  let commit = 0;
+  const tab = (frame, playing, tiles) => Object.freeze({ frame, playing, tiles, clockId: tiles[0], fps: 30, maxFrame: 2999 });
+  const player = createPlayer({
+    clock: vc,
+    targetOf: (t, _id, f = t.frame) => (f >= 0 && f < 3000 ? f : null),
+    sharedFrameOf: (_t, _id, f) => f,
+    offsetOf: () => null,
+    rateNow: () => 1,
+    effectiveLoop: () => false,
+    soundIdNow: () => 'A',
+    scheduleTick: () => {},
+    log: () => {},
+    timeouts: { ackMs: 15000, maxPrerollAttempts: 3 },
+  });
+  let intent = tab(0, false, ['A']);
+  player.on('intent', ({ frame }) => {
+    curFrame = frame;
+    intent = tab(frame, intent.playing, intent.tiles);
+    player.setIntent(intent, ++commit, 'presentation');
+  });
+  const fac = createFakeDecoderFactory({
+    clock: vc, rng: () => 0,
+    model: (c) => (c.id === 'B' ? { openMs: 50, seekBaseMs: 9000 } : { openMs: 20, seekBaseMs: 20 }),
+  });
+  const make = (id) => fac({ id, name: `${id}.mp4`, fps: 30, frames: 3000, width: 320, height: 180 }, null, {
+    onFrame: (f) => player.onFrame(id, f), onEnded: (info) => player.onEnded(id, info), wake() {},
+  });
+  const step = (ms) => { for (let e = 0; e < ms; e += 100) { vc.advance(100); player.tick(vc.now()); } };
+  player.setIntent(intent, ++commit);
+  player.addTile({ id: 'A' }, make('A'));
+  step(300);
+  intent = tab(curFrame, true, ['A']);
+  player.setIntent(intent, ++commit, 'play');
+  step(500);
+  const decB = make('B');
+  intent = tab(curFrame, true, ['A', 'B']);
+  player.setIntent(intent, ++commit);
+  player.addTile({ id: 'B' }, decB);
+  // Advance 40 virtual seconds: 3 attempts * 9 s = 27 s; must terminate in 'behind', not retry forever.
+  step(40000);
+  assert.deepEqual(player.state().behind, ['B'], '9s/seek decoder exits to behind state instead of retrying forever');
+  const seeks = decB.edge.filter((e) => e.op === 'seekFrame').length;
+  assert.ok(seeks <= 4, `bounded seeks (${seeks}), not infinite`);
+  // Pausing restores the behind tile to running.
+  intent = tab(curFrame, false, ['A', 'B']);
+  player.setIntent(intent, ++commit);
+  step(200);
+  assert.deepEqual(player.state().behind, [], 'pausing clears behind state');
+}
+
+// 6. Running tile seek missing ack -> retry once -> failed.
+{
+  const vc = createVirtualClock();
+  const { player, tab, errors } = makeCore(vc, { openingMs: 500, ackMs: 400, holdingMs: 500, maxPrerollAttempts: 3 });
+  const port = controllablePort({ presented: true, ackPos: false, ackControls: true });
+  player.setIntent(tab(0, false, ['A']), 1);
+  player.addTile({ id: 'A' }, port);
+  player.tick(vc.now()); // restores to running (onTarget = 0)
+  player.setIntent(tab(50, false, ['A']), 2); // seeks to 50, never acks pos
+  assert.equal(player.state().target.A, 50, 'masked to 50 while waiting');
+  vc.advance(400);
+  player.tick(vc.now());
+  assert.equal(errors.length, 0, 'retries once on seek ack timeout');
+  vc.advance(400);
+  player.tick(vc.now());
+  assert.equal(errors.length, 1, 'running seek exits to Failed after retry times out');
+  assert.equal(player.state().phase, 'error');
+}
+
+console.log('operation_queue: gen tracking, coalescing, masking, and all Rule 4 bounded waiting exits passed');

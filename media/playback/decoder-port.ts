@@ -70,7 +70,7 @@ export interface Want {
   /** Bump for a new control intent. Retries keep the same generation. */
   readonly gen: Gen;
   /** Null leaves position alone, including for an unseekable source. */
-  readonly pos: { readonly frame: number; readonly gen: Gen } | null;
+  readonly pos: { readonly frame: number; readonly gen: Gen; readonly land?: number } | null;
   readonly playing: boolean;
   readonly rate: number;
   readonly loop: boolean;
