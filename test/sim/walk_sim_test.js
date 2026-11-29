@@ -19,10 +19,6 @@ const check = (ok, inv, message, evidence) => { if (!ok) throw new Violation(inv
  * page_sim_test.js. A seed is KNOWN only when its first violation carries that bug's own evidence.
  */
 const KNOWN_WALK = [
-  { id: 'restore-over-intent', reason: 'restore after a decoder restart re-applies the old frame and play state over an intent made while it reopened',
-    matches: (e) => e.inv === '3 (restore)' && e.evidence.restored.frame === e.evidence.restore.frame
-      && e.evidence.restored.playing === e.evidence.restore.playing
-      && (e.evidence.intent.frame !== e.evidence.restore.frame || e.evidence.intent.playing !== e.evidence.restore.playing) },
   { id: 'toast-timer', reason: 'the hide timer of a toast (media/controls.js, a bare setTimeout) outlives dispose',
     matches: (e) => e.inv === '8 (dispose)' && e.evidence.frames === 0 && e.evidence.global.length === 1
       && e.evidence.timers === 1 && e.evidence.global[0] === 'media/controls.js' },
@@ -67,7 +63,7 @@ function walk(kind, seed, steps) {
     const at = () => `step ${step} (${op}) at ${page.clock.now().toFixed(1)} ms: ${JSON.stringify(page.snapshot())}`;
     /** The newest seek / step target and its direction, kept through landing (invariants 2 and 3). */
     let target = /** @type {{ frame: number, dir: number } | null} */ (null);
-    /** The clock decoder restarted while the tab was away from 0 or playing: what its restore will apply. */
+    /** The clock decoder currently reopening and the latest action during the reopen. */
     let reopen = /** @type {any} */ (null);
     const intents = [];
     /** A user intent gets its own seq: decoder events after it compare later. `play`: Play from paused. */
@@ -139,9 +135,9 @@ function walk(kind, seed, steps) {
       const t = tab();
       const c = clockDec();
       if (reopen && reopen.dec.firstShown) {
-        // The restore has applied (tick's pendingRestore): an intent made meanwhile must stand.
+        // The replacement has shown its first picture. The latest intent must stand.
         const now = { frame: t.frame, playing: t.playing };
-        if (reopen.intent && reopen.restore && (now.frame !== reopen.intent.frame || now.playing !== reopen.intent.playing)) {
+        if (reopen.intent && (now.frame !== reopen.intent.frame || now.playing !== reopen.intent.playing)) {
           throw new Violation('3 (restore)', `restore ${JSON.stringify(reopen.restore)} over ${JSON.stringify(reopen.intent)}; ${at()}`,
             { restore: reopen.restore, intent: reopen.intent, restored: now });
         }
@@ -269,7 +265,6 @@ function walk(kind, seed, steps) {
         const isClock = id === page.clockId();
         page.send({ type: 'libav', clipId: id, meta: { native: false } });
         target = null;
-        // media/player-unified.js restartPlayer keeps { frame, playing } when the tab was away from 0 or playing.
         if (isClock) reopen = { dec: dec(id), restore: t.frame > 0 || t.playing ? { frame: t.frame, playing: t.playing } : null, intent: null };
       }
       page.advance(pick(900));

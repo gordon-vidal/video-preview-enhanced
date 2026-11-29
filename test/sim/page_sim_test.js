@@ -12,15 +12,6 @@ const expectOr = (ok, message, evidence) => { if (!ok) throw Object.assign(new E
 
 /** Current-code bugs (docs/TESTING.md "Known issues"); each matcher checks the bug's own evidence. */
 const KNOWN = {
-  'restore: a step made while a restarted decoder reopens survives the restore': {
-    reason: 'restartPlayer\'s pendingRestore re-applies the frame from before the restart over a newer seek or step',
-    matches: (e) => !!e.evidence && e.evidence.intent === 102 && e.evidence.after === 100 && e.evidence.shown === 100,
-  },
-  'restore: a pause made while a restarted decoder reopens survives the restore': {
-    reason: 'restartPlayer\'s pendingRestore re-applies { playing: true } over a pause pressed while the decoder reopened',
-    matches: (e) => !!e.evidence && e.evidence.pausedBefore === true && e.evidence.playingAfter === true
-      && e.evidence.newDecoderPlays === true,
-  },
   'dispose: the hide timer of a toast does not outlive the page': {
     reason: 'media/controls.js toast() keeps a bare setTimeout that dispose does not clear',
     matches: (e) => !!e.evidence && e.evidence.frames === 0 && e.evidence.timers === 1
@@ -955,7 +946,7 @@ test('Compare: a seek while the clock tile is outside its clip paces on from the
   });
 });
 
-// ---- current-code bugs the walks found (quarantined in KNOWN above; each is the walks' exact reproduction) ----
+// ---- decoder handoffs and visibility ----
 
 test('restore: a step made while a restarted decoder reopens survives the restore', () => {
   withPage('known-restore-step', { clips: [clip('A', 30, 300)], model: () => ({ seekBaseMs: 200 }) }, (page) => {

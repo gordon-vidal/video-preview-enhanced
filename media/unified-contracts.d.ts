@@ -408,20 +408,12 @@ export interface HostAdapter {
 
 // ---- controller -------------------------------------------------------------------------------------------------
 
-/** What the user did to the transport, as the controller reports it when a decoder owns the clock (`tickMs: 0`). */
-export type TransportCommand =
-  | { type: 'play'; frame?: number; playing?: boolean }
-  | { type: 'pause'; frame?: number; playing?: boolean }
-  | { type: 'seek'; frame: number; playing?: boolean }
-  | { type: 'rate'; rate: number }
-  | { type: 'loop'; loop: boolean };
-
 /** What VpePlayerUi.create() returns. */
 export interface UnifiedControllerApi {
   render(): void;
   onHostMessage(msg: HostToPageMessage | { type: string; [field: string]: any }): void;
   /**
-   * A decoder clock presented this clock frame: the UI follows without telling onTransport. The page also names the
+   * A decoder clock presented this clock frame: the UI reports a presentation commit. The page also names the
    * clock's clip; the controller knows its clock tile and does not need it.
    */
   onDecoderFrame(frame: number, clipId?: string): void;
@@ -441,7 +433,7 @@ export interface UnifiedControllerApi {
   actions(): string[];
   /** The workspace state of media/player-state.js. */
   getState(): any;
-  setState(next: any): void;
+  setState(next: any, kind?: 'presentation' | 'prefs'): void;
   getPrefs(): Record<string, any>;
   dispose(): void;
   /** The tile, input, tools and lifecycle controllers (null without their widget modules). */

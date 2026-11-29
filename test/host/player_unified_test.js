@@ -223,10 +223,6 @@ test('sessionIds and applySessionState: the tab shows the session\'s clips in it
   assert.strictEqual(S.getTab(back).capture, false);
   // A tab never shows no video: a different single clip is added before the old one goes.
   assert.deepStrictEqual(S.getTab(U.applySessionState(S, ws, ['C'], {})).tiles, ['C']);
-  assert.deepStrictEqual(U.transportOf({ type: 'seek', frame: 5 }), { type: 'seek', value: 5 });
-  assert.deepStrictEqual(U.transportOf('rate', 2), { type: 'rate', value: 2 });
-  assert.deepStrictEqual(U.transportOf({ kind: 'loop', on: true }), { type: 'loop', value: true });
-  assert.strictEqual(U.transportOf(null), null);
 });
 
 test('sessionState on ready: the session\'s clips and order, their decoders once, the overlay gone', () => {
@@ -284,7 +280,8 @@ function hookedUiApi() {
       create(env) {
         rec.env = env;
         const ui = PUI.create(env);
-        ui.onDecoderFrame = (f, id) => { rec.calls.push(['frame', f, id]); ui.dispatch('seek', f); };
+        const frame = ui.onDecoderFrame;
+        ui.onDecoderFrame = (f, id) => { rec.calls.push(['frame', f, id]); frame(f, id); };
         ui.onDecoderEnded = (o) => rec.calls.push(['ended', o]);
         return ui;
       },
@@ -310,13 +307,13 @@ test('registerClip / unregisterClip: the adapter learns and forgets clips in pla
   }, { engineApi: eng });
 });
 
-test('onDecoderFrame / onDecoderEnded / onTransport: the clock reaches the controller, user commands the decoders, once each', () => {
+test('clock frames and ends reach the controller, and user commands reach the decoders once', () => {
   const h = hookedUiApi();
   withPage(({ app, send, made }) => {
     send({ type: 'open' });
     send({ type: 'openVideo', clipId: 'B', compare: true, clip: CLIPS[1] });
     const [a, b] = made;
-    assert.strictEqual(typeof h.rec.env.onTransport, 'function', 'the page passes onTransport to create()');
+    assert.strictEqual(typeof h.rec.env.onIntent, 'function', 'the page receives committed intent');
     // The clock decoder's frame goes through onDecoderFrame, and is not seeked back.
     const before = [seeksOf(a).length, seeksOf(b).length];
     a.hooks.onFrame(17);
@@ -325,27 +322,22 @@ test('onDecoderFrame / onDecoderEnded / onTransport: the clock reaches the contr
     assert.deepStrictEqual([seeksOf(a).length, seeksOf(b).length], before, 'no seek echoed to the decoders');
     b.hooks.onFrame(99);
     assert.strictEqual(h.rec.calls.length, 1, 'only the clock tile drives the controller');
-    // A user seek: transport first, then the state change; the decoders hear it once.
-    h.rec.env.onTransport({ type: 'seek', frame: 30 });
+    // A user seek reaches the decoders once.
     app.ui.dispatch('seek', 30);
     assert.deepStrictEqual(seeksOf(b).slice(-1), [30]);
     assert.strictEqual(seeksOf(b).filter((f) => f === 30).length, 1);
-    // The other order: the state change first, the transport after it adds nothing.
     app.ui.dispatch('seek', 40);
-    h.rec.env.onTransport('seek', 40);
     assert.strictEqual(seeksOf(a).filter((f) => f === 40).length, 1);
-    // A seek the clock caused is never sent back, even through onTransport.
+    // A presentation after a user seek does not echo back.
     const n = seeksOf(a).length;
-    app.ui.onDecoderFrame = (f) => { h.rec.env.onTransport({ type: 'seek', frame: f }); app.ui.dispatch('seek', f); };
     a.hooks.onFrame(41);
     assert.strictEqual(seeksOf(a).length, n);
     // Play / pause, rate and loop.
-    h.rec.env.onTransport({ type: 'play' });
-    assert.strictEqual(a.playing && b.playing, true);
     app.ui.dispatch('playPause');
+    assert.strictEqual(a.playing && b.playing, true);
     assert.strictEqual(a.calls.filter((c) => c[0] === 'play').length, 1, 'play once');
-    h.rec.env.onTransport({ type: 'rate', rate: 2 });
-    h.rec.env.onTransport({ type: 'loop', loop: true });
+    app.ui.dispatch('rateSet', 2);
+    app.ui.dispatch('loop');
     // In Compare (2+ tiles), rate applies to all decoders while per-decoder loop stays false so unequal-length
     // tiles never wrap independently (the clock's onEnded triggers one shared wrap).
     assert.deepStrictEqual(b.calls.filter((c) => c[0] === 'rate'), [['rate', 1], ['rate', 2]]);
@@ -982,8 +974,8 @@ test('Astra #3: production decoder wrapper stamps page on outbound nd messages &
   withPage(({ app, send, made }) => {
     send({ type: 'open' });
     // Set rate to 2x and loop on via controller transport.
-    app.onTransport({ type: 'rate', rate: 2 });
-    app.onTransport({ type: 'loop', loop: true });
+    app.ui.dispatch('rateSet', 2);
+    app.ui.dispatch('loop');
     // Add B while rate is 2x and loop is on: rate applies, per-decoder loop turns off in Compare (shared wrap).
     send({ type: 'openVideo', clipId: 'B', compare: true, clip: CLIPS[1] });
     const a = made.find((p) => p.clip.id === 'A');

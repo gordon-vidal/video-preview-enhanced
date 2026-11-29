@@ -102,6 +102,9 @@ const srcsOf = (html, nonce = 'NONCE123') => [...html.matchAll(new RegExp(`<scri
   const html = unifiedHtml(input({ entryScript: 'player-unified.js' }));
   const srcs = srcsOf(html);
   assert.deepStrictEqual(srcs, [...UNIFIED_SCRIPTS, 'player-unified.js']);
+  for (const name of ['player-subs.js', 'player-tool-hosts.js', 'player-probe.js']) {
+    assert.ok(srcs.indexOf(name) >= 0 && srcs.indexOf(name) < srcs.indexOf('player-unified.js'), name);
+  }
   assert.ok(!unifiedHtml(input()).includes('player-unified.js'));
 }
 

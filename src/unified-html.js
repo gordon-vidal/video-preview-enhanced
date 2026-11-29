@@ -49,6 +49,7 @@ const UNIFIED_SCRIPTS = [
   // Reusable UI primitives, pure state and the shared UI controller: loaded before player-ui.js.
   'ui-primitives.js', 'player-state.js', 'player-ui-tiles.js', 'player-ui-input.js', 'player-ui-tools.js', 'player-ui-lifecycle.js',
   'player-ui.js',
+  'player-subs.js', 'player-tool-hosts.js', 'player-probe.js',
   // Production adapters: the decoders and the extension host behind the controller's contracts.
   'player-engine-adapter.js', 'player-host-adapter.js',
 ];
