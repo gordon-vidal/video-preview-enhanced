@@ -72,11 +72,12 @@ lifecycle. A joining tile can show its loading ring while the other tiles keep m
 - **P2** migrates the core and page to reconciliation, lifecycle, masking, and shared-clock preroll.
 - **P3** puts rate, loop, follow, and hidden on Want/Have for every tile.
 
-Status (2026-11-29): P0 and P1 are done. P2 is partly done. `TilePlayback`
-(`media/playback/tile-playback.ts`) holds each tile's lifecycle, last target, and seek planner. These replace
-the core's maps and sets. Joins and drift go through Want/Have, using `JoinTiming`, `joinStep`, and `DriftPolicy`
-in `sync.ts`. Lockstep still holds the group for a small lag of a joined follower, but never for a joining one.
-Still to do in P2: the paused and Running seeks still use the seek planner and direct decoder calls, with no
-gen-acked `OperationQueue` yet. Masking still reads the planner's outstanding target. `createPlayer` is not yet
-a `PlaybackCore` class. Lateness is half a second, with no GOP term, because the core does not know the GOP.
-P3 has not started.
+Status (2026-11-29): P0, P1, and P2 are done; P3 is largely done. `PlaybackCore` (`media/playback/player.ts`),
+`TilePlayback` (`media/playback/tile-playback.ts`), and `OperationQueue` (`media/playback/operation-queue.ts`)
+own per-tile lifecycle, gen-acked operations (seek, play/pause, rate, loop, follow, hidden), masking,
+shared-clock preroll/join, and bounded exits for every waiting state (`opening`, `prerolling`, `holding`,
+`joining`, `behind`, `failed`). All scheduling, join, and drift arithmetic uses branded `TimelineSec` via
+`predictTimeline` in `timeline.ts`. `DecoderPort` has no optional timing/sync methods (`FramePlayer` included).
+Lockstep still holds the group briefly (0.12–0.5 s) for a joined follower, never for a joining or behind one.
+Lateness is half a second, with no GOP term, because the core does not know the GOP. Remaining for P3:
+retire legacy fallback paths for partial test stubs and migrate `player-unified.js` opening-settings calls.

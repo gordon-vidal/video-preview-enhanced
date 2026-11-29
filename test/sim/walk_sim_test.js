@@ -1,5 +1,5 @@
 'use strict';
-// Seeded walks over today's page checking invariants 1-9 (docs/notes/playback-core-plan.md 3.3; replay: docs/TESTING.md).
+// Seeded walks over today's page checking invariants 1-10 (docs/notes/playback-core-plan.md 3.3; ADR 0007; replay: docs/TESTING.md).
 const assert = require('assert');
 const { mulberry32 } = require('../lib/virtual-clock');
 const { withPage, S } = require('./page');
@@ -111,8 +111,10 @@ function walk(kind, seed, steps) {
               const newest = e.tab && e.tab.playing && e.op === 'seekFrame' && e.frame === want(id, { ...tab(), frame: e.tab.frame });
               const flushed = newest || (flush && flush.at === e.at && e.op === 'seekFrame' && flush.frames.get(p) === e.frame);
               const held = st.pendingSince !== undefined && e.at - st.pendingSince >= DEFER_MAX_MS - 50;
-              // A late follower prerolls again (ADR 0007): paused, then sought ahead in the same instant.
-              const preroll = pauseReseekReplaced(p, e.pendingGen, e.at);
+              // A late playing Compare follower prerolls ahead (ADR 0007): paused, then sought ahead in the same instant.
+              const curWant = e.tab ? want(id, { ...tab(), frame: e.tab.frame }) : null;
+              const preroll = multi() && id !== page.clockId() && !!e.tab?.playing && e.op === 'seekFrame'
+                && curWant !== null && e.frame > curWant && pauseReseekReplaced(p, e.pendingGen, e.at);
               check(flushed || held || preroll, 4, `second seek ${JSON.stringify(e)} to ${id} while one is on its way; ${at()}`, { seek: e, next });
             }
           }
@@ -284,7 +286,7 @@ function walk(kind, seed, steps) {
   });
 }
 
-function walkJoin(action, seed, rates = [30, 30]) {
+function walkJoin(action, seed, rates = [30, 30], seekBaseMs = null) {
   const r = mulberry32(seed);
   const [clockFps, followFps] = rates;
   const a = clip('A', clockFps, Math.round(clockFps * 100));
@@ -293,8 +295,11 @@ function walkJoin(action, seed, rates = [30, 30]) {
   const clips = [a, b, c];
   const id = action === 'replace' ? 'C' : 'B';
   const tiles = action === 'add' ? ['A'] : ['A', 'B'];
+  const baseSeek = seekBaseMs ?? (40 + r() * 40);
+  const joinBudgetMs = seekBaseMs ? Math.max(6000, seekBaseMs * 5) : 1200;
+  const runMs = seekBaseMs ? Math.max(7000, seekBaseMs * 6) : 1600;
   withPage(`walk-join-${action}`, {
-    clips, tiles, seed, model: (clip) => clip.id === id ? { openMs: 250 + r() * 100, seekBaseMs: 40 + r() * 40 } : {},
+    clips, tiles, seed, model: (clip) => clip.id === id ? { openMs: 250 + r() * 100, seekBaseMs: baseSeek } : {},
   }, (page) => {
     page.open().settle();
     page.act('playPause');
@@ -309,7 +314,7 @@ function walkJoin(action, seed, rates = [30, 30]) {
     }, 2000, `${action}: ${id} opens`);
     const p = page.player(id);
     const open = p.edge.find((e) => e.ev === 'open');
-    const deadline = open.at + 1200;
+    const deadline = open.at + joinBudgetMs;
     const tol = Math.max(1, Math.ceil(followFps / clockFps));
     let joined = false;
     page.onFrame(() => {
@@ -319,18 +324,18 @@ function walkJoin(action, seed, rates = [30, 30]) {
       const matches = shown !== null && Math.abs(shown - want) <= tol && p.isPlaying();
       if (joined || page.clock.now() >= deadline) {
         const seeks = p.edge.filter((e) => e.op === 'seekFrame' || e.op === 'seekTime');
-        check(matches, '10 (join)', `${action} seed ${seed} (${clockFps}+${followFps}): ${id} shows ${shown}, expected ${want}`,
+        check(matches, '10 (join)', `${action} seed ${seed} (${clockFps}+${followFps}, seek ${Math.round(baseSeek)}ms): ${id} shows ${shown}, expected ${want}`,
           { joined, shown, want, oldSeek: seeks.find((e) => e.seq < open.seq && e.frame >= 100),
             newSeek: seeks.find((e) => e.seq > open.seq) });
       }
       joined ||= matches;
     });
     const from = page.tab().frame;
-    page.advance(1600);
+    page.advance(runMs);
     assert.ok(page.tab().playing, 'group continues playing');
     // A joining tile never holds the group: its clock runs on at real time.
-    const minMoved = Math.floor(clockFps * 1.45);
-    check(page.tab().frame - from >= minMoved, '10 (join)', `${action} seed ${seed}: the clock moved ${page.tab().frame - from} frames in 1.6 s`,
+    const minMoved = Math.floor(clockFps * (runMs / 1000) * 0.9);
+    check(page.tab().frame - from >= minMoved, '10 (join)', `${action} seed ${seed}: the clock moved ${page.tab().frame - from} frames in ${runMs} ms`,
       { from, to: page.tab().frame });
   });
 }
@@ -345,6 +350,9 @@ for (const [label, rates] of [['24+120 fps', [24, 120]], ['NTSC 29.97+25 fps', [
     for (const seed of [17, 53]) walkJoin('add', seed, rates);
   });
 }
+test('Compare join walk: slow seeks (seconds)', () => {
+  for (const [seed, ms] of [[17, 1200], [53, 2200]]) walkJoin('add', seed, [30, 30], ms);
+});
 
 const one = process.env.VPE_SIM_SEED !== undefined && process.env.VPE_SIM_SEED !== '' ? Number(process.env.VPE_SIM_SEED) : null;
 const count = Number(process.env.VPE_SIM_WALKS) || 50;
