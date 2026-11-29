@@ -144,6 +144,8 @@
       tick(now) {
         if (this.scrubbing || this.disposed) return;
         if (this.hidden) { this.last = now; return; }
+        // The asked frame already on screen: landed there, before playback moves on.
+        this.landSeek(false);
         if (this.playing) {
           this.t += (Math.min(250, now - this.last) / 1000) * getRate();
           if (this.t >= this.duration) {
@@ -179,13 +181,17 @@
               width: bmp.width, height: bmp.height });
           }
         }
+        this.landSeek(drew);
+      }
+
+      /** The pending seek lands with its first picture drawn, or on the asked frame when that is on screen. */
+      landSeek(drew) {
         const s = this.seekTo;
-        if (s && s.gen !== this.gen) this.seekTo = null;
-        // Landed: its first picture drawn, or the asked frame was already on screen.
-        else if (s && !this.redraw && (drew || this.shown === s.frame)) {
-          this.seekTo = null;
-          this.events.emit('seeked', { gen: s.gen, pts: this.shown / this.fps, frame: this.shown });
-        }
+        if (!s) return;
+        if (s.gen !== this.gen) { this.seekTo = null; return; }
+        if (this.redraw || !(drew || this.shown === s.frame)) return;
+        this.seekTo = null;
+        this.events.emit('seeked', { gen: s.gen, pts: this.shown / this.fps, frame: this.shown });
       }
 
       /** Asks the host for the frames to keep ahead of (and a few behind) the target; drops far ones. */

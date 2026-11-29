@@ -228,8 +228,28 @@ async function testFramePlayerSameFrameSeek() {
   p.close();
 }
 
+/** Playing, a seek to the frame on screen lands there, not on the next picture the clock reaches. */
+async function testFramePlayerSameFrameSeekPlaying() {
+  const { p, pending, sent, clock } = heldFramePlayer();
+  const seeked = [];
+  p.onPort('seeked', (e) => seeked.push([e.gen, e.frame]));
+  for (const i of [0, 1, 2]) p.onFrame(i, new Uint8Array([i]), sent[0].req);
+  for (const resolve of pending) resolve();
+  await new Promise((r) => setImmediate(r));
+  p.tick(clock.now());
+  assert.equal(p.shown, 0);
+  p.play();
+  p.seekFrame(0);
+  const gen = p.gen;
+  for (let k = 1; k <= 4; k++) p.tick(clock.now() + k * 20);
+  assert.ok(p.shown >= 1, 'playback moved on');
+  assert.deepEqual(seeked, [[gen, 0]], 'one seeked, at frame 0');
+  p.close();
+}
+
 (async () => {
   testLegacyFacts();
+  await testFramePlayerSameFrameSeekPlaying();
   await testFramePlayerPreHideReply();
   await testFramePlayerSameFrameSeek();
   testPortEvents();
