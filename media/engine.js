@@ -11,7 +11,7 @@
 const { GLRenderer, matrixBySize } = VpeGlRenderer;
 const { taggedMatrix, h264Config, hdrLabel, toWebAudio, AUDIO_CODECS, speedText,
   nv12ToI420 } = VpeCodecUtils;
-const { timeline, seekPlanner, transport, clock: clockApi, decoderPort, AudioOutput, MediaClock } = /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
+const { timeline, seekPlanner, transport, clock: clockApi, decoderPort, EnginePortAdapter, AudioOutput, MediaClock } = /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
 const { memFor, pictureArea, startupTimeline, mark } = VpeDecoderBoot;
 
 // eslint-disable-next-line no-unused-vars
@@ -1384,6 +1384,19 @@ function createEngine(env) {
       };
     }
 
+    /** @param {import('./playback/decoder-port').Want} want
+     * @param {import('./playback/decoder-port').FollowerClock} [clock] */
+    setWant(want, clock) {
+      if (this.disposed) throw new Error('Decoder port is closed');
+      if (this.meta.live && want.pos) throw new Error('Live streams cannot seek');
+      this.wantPort ??= new EnginePortAdapter(this, (ack) => this.ports().emit('ack', ack));
+      this.wantPort.setWant(want, clock);
+      wake();
+    }
+    portHave() {
+      return this.wantPort?.have() ?? { facts: this.portFacts(), applied: { controls: null, pos: null } };
+    }
+
     onPort(event, cb) { return this.ports().on(event, cb); }
 
     ports() {
@@ -1701,6 +1714,8 @@ function createEngine(env) {
     // ---- presentation ---------------------------------------------------------
 
     tick(_wallTime, loopRange) {
+      this.wantPort?.reconcile(this.vmode !== undefined && (this.startT !== null || this.meta.live), !this.meta.live);
+      if (this.disposed) return;
       if (this.scrubHeldT !== undefined || this.vmode === undefined) return;
       this.updateAudioLive(this.now());
       this.checkAudioLag();
@@ -3233,6 +3248,7 @@ function createEngine(env) {
 
     dispose() {
       if (this.disposed) return;
+      this.wantPort?.dispose();
       this.ports().clear();
       clearTimeout(this.fillTimer);
       if (this.sharpTimer) clearTimeout(this.sharpTimer);

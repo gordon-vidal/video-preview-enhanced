@@ -28,12 +28,19 @@ function shape(obj, types, what) {
 
 /**
  * @param {string} label
- * @param {() => Promise<{ port: any, until: (cond: () => any, what: string, ms?: number) => Promise<any>,
+ * @param {(initialize: (port: any) => void) => Promise<{ port: any, until: (cond: () => any, what: string, ms?: number) => Promise<any>,
  *   wait: (ms: number) => Promise<void>, close?: () => void }>} makePort
  */
 async function runDecoderPortContract(label, makePort) {
   const at = (what) => `${label}: ${what}`;
-  const h = await makePort();
+  const acks = [];
+  const h = await makePort((port) => {
+    const controls = { playing: false, rate: 1.25, loop: true, follow: null, hidden: false };
+    port.onPort('ack', (e) => acks.push(e));
+    port.setWant({ ...controls, gen: 101, pos: { frame: 4, gen: 201 } });
+    port.setWant({ ...controls, gen: 102, pos: { frame: 8, gen: 202 } });
+    assert.strictEqual(port.portHave().applied.pos, null, at('no seek ack before a picture lands'));
+  });
   const { port } = h;
   const facts = () => port.portFacts();
   const events = { picture: [], seeked: [], end: [], error: [] };
@@ -71,6 +78,12 @@ async function runDecoderPortContract(label, makePort) {
   };
 
   try {
+    await h.until(() => port.portHave().applied.pos === 202, at('latest opening position acknowledged'), 20000);
+    assert.strictEqual(facts().shown, 8, at('latest opening position shown'));
+    assert.deepStrictEqual(port.portHave().applied, { controls: 102, pos: 202 }, at('opening generations'));
+    assert.deepStrictEqual(acks, [{ operation: 'position', gen: 202, frame: 8 }, { operation: 'controls', gen: 102 }],
+      at('only the latest opening want acknowledged'));
+
     // ---- open: the file's numbers, then the first picture ----
     await h.until(() => port.portInfo() && facts().presented, at('first picture'), 20000);
     const info = port.portInfo();

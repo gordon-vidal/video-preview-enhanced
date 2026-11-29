@@ -11,7 +11,10 @@ export type {
   CanServeResult, Decoder, DecoderEvents, DecoderFacts, DecoderInfo, DecoderPort, EndEvent, ErrorEvent, Gen, PictureInfo,
   SeekedEvent, StatsEvent,
 } from './decoder-port';
+export { EnginePortAdapter } from './engine-port-adapter';
+export type { AckEvent, FollowerClock, Have, Want } from './decoder-port';
 export { AudioOutput } from './audio-output';
 export { MediaClock } from './media-clock';
 export type { AnchorEvent, AnchorWhy, ClockSource } from './media-clock';
 export type { AudioBackend } from './audio-output';
+export { createFramePlayer } from './frame-player';

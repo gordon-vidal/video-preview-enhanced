@@ -7,7 +7,7 @@
 // picture it shows is recorded (`edge`): the decoder side of the characterization boundary.
 
 const { createFakeTimeSource } = require('../lib/virtual-clock');
-const { decoderPort } = require('../../media/dist/playback-core');
+const { decoderPort, EnginePortAdapter } = require('../../media/dist/playback-core');
 
 const PAUSED_AHEAD_S = 1; // media/engine.js keeps decoding about a second ahead of a paused picture
 const DECODE_TRIES = 3; // media/engine.js decodeError: stop after three failures at one spot
@@ -164,7 +164,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
       const frame = p.currentFrame();
       const pendingSeek = p.seekTarget !== null;
       return {
-        gen: p.gen, ready: false, reportsPictures: true, presented, shown: presented ? frame : null,
+        gen: p.gen, ready: p.vmode !== undefined && !p.disposed, reportsPictures: true, presented, shown: presented ? frame : null,
         shownCount: p.shownCount, frame, frames: p.n, playing: p.playing, phase: p.playbackPhase(), pendingSeek,
         stale: p.shownStale && p.vmode !== 'none',
         owesFrame: pendingSeek || p.shownStale || p.catchUp || p.skipping || (p.firstShown === false && !p.eof),
@@ -176,6 +176,8 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
       return { kind: 'fake', startT: tm.startT, duration: tm.duration, fps: tm.fps, frames: tm.frames, width: 1280,
         height: 720, hasAudio: !model.noAudio, lossy: !!model.quality };
     },
+    setWant(want, followerClock) { wantPort.setWant(want, followerClock); hooks.wake(); },
+    portHave() { return wantPort.have(); },
     onPort: events.on,
     canServe(target) {
       const t = 'pts' in target ? target.pts : tm.startT + p.frameSeekTime(target.frame);
@@ -278,6 +280,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
     draw() {}, bufferedRanges: () => [], statsText: () => `fake ${clip.id}`,
     dispose() {
       if (p.disposed) return;
+      wantPort.dispose();
       events.clear();
       note({ op: 'dispose' });
       p.disposed = true;
@@ -287,6 +290,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
       p.requesting = false;
     },
     tick(now) {
+      wantPort.reconcile(p.vmode !== undefined);
       if (p.disposed || p.vmode === undefined) return;
       void now;
       if (pending && clock.now() >= pending.readyAt) deliver(pending.reply, 'reply');
@@ -307,6 +311,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
     },
   };
 
+  const wantPort = new EnginePortAdapter(p, (ack) => events.emit('ack', ack));
   const timers = new Set();
   function later(fn, ms) {
     const id = clock.setTimeout(() => { timers.delete(id); fn(); }, Math.max(0, ms));

@@ -167,6 +167,7 @@ async function open(file, o = {}) {
   const p = P.player;
   const timeout = o.timeout || 30000;
   try {
+    o.onCreate?.(p);
     if (!(await P.until(() => ready, 'open', timeout))) {
       throw new Error(`${P.name}: not ready in ${timeout / 1000} s`);
     }

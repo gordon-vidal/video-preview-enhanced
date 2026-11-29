@@ -64,7 +64,28 @@ export interface SeekedEvent { gen: Gen; pts: number; frame: number }
 export interface EndEvent { gen: Gen; reason: EndReason; terminal: boolean; lastPts: number }
 export interface ErrorEvent { gen: Gen; where: string; message: string; fatal: boolean; spot?: number }
 export interface StatsEvent { decodeRate: number | null; mediaRate: number | null; behind?: boolean }
-export interface DecoderEvents { picture: PictureInfo; seeked: SeekedEvent; end: EndEvent; error: ErrorEvent; stats: StatsEvent }
+export type FollowerClock = () => number;
+
+export interface Want {
+  /** Bump for a new control intent. Retries keep the same generation. */
+  readonly gen: Gen;
+  /** Null leaves position alone, including for an unseekable source. */
+  readonly pos: { readonly frame: number; readonly gen: Gen } | null;
+  readonly playing: boolean;
+  readonly rate: number;
+  readonly loop: boolean;
+  readonly follow: string | null;
+  readonly hidden: boolean;
+}
+
+export interface Have {
+  readonly facts: DecoderFacts;
+  readonly applied: { readonly controls: Gen | null; readonly pos: Gen | null };
+}
+
+export type AckEvent = { operation: 'controls'; gen: Gen } | { operation: 'position'; gen: Gen; frame: number };
+
+export interface DecoderEvents { ack: AckEvent; picture: PictureInfo; seeked: SeekedEvent; end: EndEvent; error: ErrorEvent; stats: StatsEvent }
 
 export type ServeCost = 'cached' | 'packets' | 'decode' | 'restart';
 export interface CanServeResult { cost: ServeCost; ms?: number }
@@ -72,6 +93,9 @@ export type ServeTarget = { frame: number } | { pts: number };
 export type OutputSizeWhen = 'now' | 'next-seek';
 
 export interface DecoderPort {
+  /** A newer snapshot supersedes a queued one. The follower clock yields tile-local absolute PTS in seconds. */
+  setWant(want: Want, followerClock?: FollowerClock): void;
+  portHave(): Have;
   portFacts(): DecoderFacts;
   /** null until the file's numbers are known */
   portInfo(): DecoderInfo | null;

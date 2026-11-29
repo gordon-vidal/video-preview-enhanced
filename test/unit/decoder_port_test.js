@@ -32,10 +32,11 @@ function driver(clock, port) {
 }
 
 async function fakeContract() {
-  await runDecoderPortContract('FakeDecoderPort', async () => {
+  await runDecoderPortContract('FakeDecoderPort', async (initialize) => {
     const clock = createVirtualClock(0);
     const hooks = { wake() {}, onReady() {}, onMeta() {}, onEnded() {} };
     const port = createFakeDecoder({ clip: { id: 'A', fps: 30, frames: 90 } }, mulberry32(7), clock, hooks);
+    initialize(port);
     return driver(clock, port);
   });
 }
@@ -68,9 +69,11 @@ async function framePlayerContract() {
   // The stub bitmap knows its frame: onFrame's Blob of the "JPEG" carries the index through.
   globalThis.Blob = class { constructor(parts) { this.index = parts[0] && parts[0].index; } };
   try {
-    await runDecoderPortContract('FramePlayer', async () => {
+    await runDecoderPortContract('FramePlayer', async (initialize) => {
       const clock = createVirtualClock(0);
-      return driver(clock, framePlayer(clock));
+      const port = framePlayer(clock);
+      initialize(port);
+      return driver(clock, port);
     });
   } finally { globalThis.Blob = RealBlob; }
 }
