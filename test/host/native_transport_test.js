@@ -29,10 +29,11 @@ async function droppedStream(outstandingSeek) {
   const player = Object.assign(Object.create(engine({ log: noop, onMeta: noop }).LibavPlayer.prototype), {
     info: { video: { ...probed.video, sourceWidth: 3840, sourceHeight: 2160 } },
     meta: { duration: 90 }, gen: 0, startT: 0, fps: 30, pauseT: 10, shownT: 10, seekTarget: null,
-    playing: false, vmode: 'soft', amode: 'none', queue: [{ t: 10 }, { t: 11 }], audio: [], sources: new Set(),
+    playing: false, vmode: 'soft', amode: 'none', queue: [{ t: 10 }, { t: 11 }], audio: [],
     onNativeVideo: () => assert.fail('a stale socket record reached the player'),
     worker: { postMessage(m) { messages.push(m); return nd.handle(m); } },
   });
+  player.audioOutput = player.createAudioOutput();
   const ack = new Promise((r) => { acknowledge = r; });
   const reader = new Promise((resolve, reject) => { connect = (url) => http.get(url, { headers: { Origin: origin } }, resolve).on('error', reject); });
   const nd = new NativeDecoder({ origin, probed, transport: 'http', maxHeight: 2160, messageMaxHeight: 1080, log: noop,

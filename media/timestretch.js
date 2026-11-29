@@ -41,68 +41,7 @@
  *                                  // of the next output sample to be produced
  *
  * ---------------------------------------------------------------------------------
- * Integration into media/engine.js (the main developer does this; sketch):
- *
- * 1. Load the script before engine.js in the webview HTML: <script src=".../timestretch.js">.
- *
- * 2. Clock: audio is the master at any rate it can stretch.
- *      audioMaster() { return !!(this.ac && this.ac.state === 'running' && this.amode !== 'none'
- *                      && (this.rate === 1 || (this.rate >= 0.25 && this.rate <= 4 && globalThis.TimeStretch))); }
- *      now(): if (this.audioMaster()) return this.anchorMedia + (this.ac.currentTime - this.anchorAc) * this.rate;
- *    setRate(): drop the 'Sound plays at 1x only' toast (keep it for rates outside 0.25..4).
- *
- * 3. Keep addAudio() as is (this.audio holds input chunks {t, dur, buf}; buf.getChannelData(c)
- *    gives the planes back). At rate 1 keep the existing scheduleAudio() path.
- *
- * 4. At rate !== 1, scheduleAudio(now) feeds input chunks through one TimeStretch and
- *    schedules its output back to back:
- *
- *      scheduleStretched(now) {
- *        const ac = this.ac, r = this.rate;
- *        for (;;) {
- *          // Enough output scheduled (0.5 s of wall time ahead)? Stop.
- *          if (this.ts && this.tsWhen !== null && this.tsWhen > ac.currentTime + 0.5) break;
- *          // Next input chunk not fed yet (this.tsCursor = media time fed up to).
- *          const a = this.audio.find((x) => x.t + x.dur > this.tsCursor + 1e-6);
- *          if (!a) break;                                   // wait for decoding
- *          const sr = a.buf.sampleRate, ch = a.buf.numberOfChannels;
- *          if (!this.ts || this.ts.sampleRate !== sr || this.ts.channels !== ch) {
- *            this.ts = new TimeStretch({ channels: ch, sampleRate: sr }); this.tsWhen = null;
- *          }
- *          this.ts.setRate(r);
- *          // First chunk after a reset: start at the playhead, not the chunk start.
- *          const skip = Math.max(0, Math.round((this.tsCursor - a.t) * sr));
- *          const planes = [];
- *          for (let c = 0; c < ch; c++) planes.push(a.buf.getChannelData(c).subarray(skip));
- *          const out = this.ts.push(planes, a.t + skip / sr);
- *          this.tsCursor = a.t + a.dur;
- *          if (!out.planes[0].length) continue;
- *          const n = out.planes[0].length;
- *          const buf = ac.createBuffer(ch, n, sr);
- *          out.planes.forEach((p, c) => buf.copyToChannel(p, c));
- *          // First output: place it by the media clock; afterwards strictly back to back
- *          // (no gaps or overlaps, so no clicks; the clock follows the audio anyway).
- *          let when = this.tsWhen !== null ? this.tsWhen : this.anchorAc + (out.time - this.anchorMedia) / r;
- *          const src = ac.createBufferSource();
- *          src.buffer = buf; src.connect(this.gain);
- *          if (when < ac.currentTime) src.start(ac.currentTime, Math.min(buf.duration, ac.currentTime - when));
- *          else src.start(when);
- *          src.onended = () => this.sources.delete(src);
- *          this.sources.add(src);
- *          this.tsWhen = when + n / sr;
- *        }
- *      }
- *      In scheduleAudio(now): if (this.rate !== 1) return this.scheduleStretched(now);
- *
- * 5. Reset points: in stopAudio() (called by pause, seek, skipTo, setRate, slow-decode
- *    re-anchor) add:  if (this.ts) this.ts.reset(); this.tsWhen = null; this.tsCursor = this.now();
- *    (for pause() set tsCursor after pauseT is known, i.e. tsCursor = pauseT; for seeks use t).
- *    Simplest: set this.tsCursor = this.anchorMedia inside anchor() and reset there too,
- *    since every stopAudio() is followed by an anchor().
- *
- * 6. The trimming loop `while (this.audio[0].t + dur < now - 0.5 && !src) shift()` keeps
- *    working because stretched input chunks are only read, never given a .src. Make the
- *    read-ahead in pump() rate aware so 4x does not starve: needA = aEnd - now < 1.5 * Math.max(1, this.rate).
+ * Playback scheduling and stretch resets live in media/playback/audio-output.ts.
  *
  * Cost (Node, 48 kHz stereo, input seconds per wall second): ~78x at 0.25x (worst case,
  * ~13 ms of work per media second = ~3 ms per wall second of playback), ~160x at 0.5x,

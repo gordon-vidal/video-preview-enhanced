@@ -11,3 +11,5 @@ export type {
   CanServeResult, Decoder, DecoderEvents, DecoderFacts, DecoderInfo, DecoderPort, EndEvent, ErrorEvent, Gen, PictureInfo,
   SeekedEvent, StatsEvent,
 } from './decoder-port';
+export { AudioOutput } from './audio-output';
+export type { AudioBackend } from './audio-output';

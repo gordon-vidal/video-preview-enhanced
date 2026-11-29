@@ -11,7 +11,7 @@
 const { GLRenderer, matrixBySize } = VpeGlRenderer;
 const { taggedMatrix, h264Config, hdrLabel, toWebAudio, AUDIO_CODECS, speedText,
   nv12ToI420 } = VpeCodecUtils;
-const { timeline, seekPlanner, transport, clock: clockApi, decoderPort } = /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
+const { timeline, seekPlanner, transport, clock: clockApi, decoderPort, AudioOutput } = /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
 const { memFor, pictureArea, startupTimeline, mark } = VpeDecoderBoot;
 
 // eslint-disable-next-line no-unused-vars
@@ -85,8 +85,6 @@ function createEngine(env) {
   // output, a seek from code): the page's frame loop runs again if it was resting (Player.settled).
   const wake = env.wake || (() => {});
 
-  /** Sound that stopped coming hands the clock to the timer after this long (audioMaster). */
-  const AUDIO_DRY_MS = 500;
   /** Decode speed is measured over this many ms of frame arrivals. */
   const RATE_WINDOW = 4000;
   /** WebCodecs frames kept open while paused (hardware decoders stall when all their surfaces are held). */
@@ -110,13 +108,6 @@ function createEngine(env) {
   const BACK_COPIES = 3;
   /** A step back waits this long at most for those copies before it seeks instead. */
   const BACK_WAIT_MS = 400;
-  /**
-   * Paused this long (or hidden), the AudioContext is suspended: a running one keeps the audio render
-   * thread and the system's output stream busy (~100 callbacks/s, and Windows counts an open stream
-   * against idle sleep). play() resumes it and holds the clock until it runs, AC_WAKE_MAX_MS at most.
-   */
-  const AC_REST_MS = 3000;
-  const AC_WAKE_MAX_MS = 400;
   /** Sound codecs whose WebCodecs decoder lagged in this webview (audioToSoft): the built-in decoder from then on. */
   const wcFailed = new Set();
   // ---- Player -------------------------------------------------------------
@@ -134,8 +125,7 @@ function createEngine(env) {
       this.gen = 0;
       this.startT = null; // first presentation time in the file
       this.queue = []; // decoded video, sorted by t: {t, yuv?|vf?, bytes}
-      this.audio = []; // {t, dur, buffer(AudioBuffer)|planes, scheduled}
-      this.sources = new Set();
+      this.audio = []; // {t, dur, buf: AudioBuffer, src}
       this.requesting = false;
       this.eof = false;
       this.playing = false;
@@ -168,8 +158,7 @@ function createEngine(env) {
       this.rate = 1;
       this.loopEnabled = true;
       this.whenSlow = cfg.whenSlow === 'skip' ? 'skip' : 'every';
-      this.volume = 1;
-      this.muted = false;
+      this.audioOutput = this.createAudioOutput();
       this.mem = memFor(cfg);
       this.started = this.start();
     }
@@ -619,83 +608,70 @@ function createEngine(env) {
       }).catch((e) => { if (!e || !e.disposed) throw e; });
     }
 
+    createAudioOutput() {
+      return new AudioOutput(clock, {
+        playing: () => this.playing,
+        hidden: () => this.hidden,
+        enabled: () => this.amode !== 'none',
+        chunks: () => this.audio,
+        onRunning: () => wake(),
+        onAutoplayMute: setMuteUi,
+        beforeWakeEnds: () => {
+          const held = this.now();
+          return () => {
+            if (this.playing && !this.disposed) this.anchor(held);
+            wake();
+          };
+        },
+        stretch: () => {
+          const Stretch = globalThis.TimeStretch;
+          return Stretch && ((channels, sampleRate) => new Stretch({ channels, sampleRate }));
+        },
+      });
+    }
+
     ensureAudio() {
       if (!this.info.audio || this.ac) return;
       this.ac = new AudioContext({ latencyHint: 'playback' });
-      if (this.ac.state === 'running') this.acUnlocked = true;
-      this.ac.onstatechange = () => this.onAudioRunning();
       // Native ffmpeg resamples to the context's own rate (from its next start) instead of 48 kHz.
       if (this.cfg.native && !this.remoteStream) this.worker.postMessage({ type: 'audioRate', rate: this.ac.sampleRate });
       this.gain = this.ac.createGain();
       this.gain.connect(this.ac.destination);
-      this.applyVolume();
-      if (!this.playing) this.restAudioLater();
+      this.attachAudio();
     }
 
-    onAudioRunning() {
-      if (this.disposed || !this.ac || this.ac.state !== 'running') return;
-      this.acUnlocked = true;
-      if (!this.muted) setMuteUi(false);
-      if (!this.playing) this.restAudioLater(this.hidden ? 0 : AC_REST_MS);
-      wake();
+    attachAudio() {
+      const ac = this.ac;
+      const gain = this.gain;
+      this.audioOutput.attach({
+        get state() { return ac.state; },
+        get currentTime() { return ac.currentTime; },
+        resume: () => ac.resume(),
+        suspend: () => ac.suspend(),
+        close: () => { ac.onstatechange = null; return ac.close(); },
+        setGain: (value) => { if (gain) gain.gain.value = value; },
+        makeBuffer: (planes, rate) => {
+          const buffer = ac.createBuffer(planes.length, planes[0].length, rate);
+          planes.forEach((plane, channel) => buffer.copyToChannel(plane, channel));
+          return buffer;
+        },
+        start: (buffer, when, offset, ended) => {
+          const source = ac.createBufferSource();
+          source.buffer = buffer;
+          source.connect(gain);
+          source.start(when, offset);
+          source.onended = ended;
+          return source;
+        },
+      });
+      ac.onstatechange = () => this.audioOutput.stateChanged();
     }
 
-    /** True while the AudioContext is still suspended by the browser's autoplay policy (not resting while paused). */
-    audioBlocked() {
-      if (!this.ac || this.amode === 'none' || this.acUnlocked || this.acRest) return false;
-      if (this.ac.state === 'running') { this.acUnlocked = true; return false; }
-      return this.ac.state === 'suspended';
-    }
+    get sources() { return this.audioOutput.sources; }
+    get acWaking() { return this.audioOutput.waking; }
 
-    /** Called on a user gesture in the page: unlocks a suspended AudioContext so sound can play now or when unmuted later. */
-    unlockAudio() {
-      if (!this.ac || this.acUnlocked || this.acRest) return;
-      if (this.ac.state === 'running') { this.acUnlocked = true; return; }
-      this.ac.resume().then(() => this.onAudioRunning(), () => {});
-      if (this.ac.state === 'running') this.onAudioRunning();
-    }
-
-    /** Suspends the AudioContext after ms unless playback starts (restAudio). */
-    restAudioLater(ms = AC_REST_MS) {
-      clearTimeout(this.acTimer);
-      this.acTimer = setTimeout(() => this.restAudio(), ms);
-    }
-
-    restAudio() {
-      this.acTimer = 0;
-      if (!this.ac || this.playing || this.disposed) return;
-      if (this.acWaking) {
-        this.acWaking = false;
-        clearTimeout(this.acWakeTimer);
-        this.acRest = true;
-        this.ac.suspend().catch(() => {});
-        return;
-      }
-      if (this.ac.state !== 'running') return;
-      this.acUnlocked = true;
-      this.acRest = true;
-      this.ac.suspend().catch(() => {});
-    }
-
-    /**
-     * play() after restAudio: resume, and hold the clock (now()) until the context runs, so picture
-     * and sound start together at the paused frame. A resume that hangs plays on the timer clock.
-     */
-    wakeAudio() {
-      this.acRest = false;
-      this.acWaking = true;
-      const done = () => {
-        if (!this.acWaking) return;
-        const held = this.now();
-        this.acWaking = false;
-        clearTimeout(this.acWakeTimer);
-        if (this.ac && this.ac.state === 'running') this.acUnlocked = true;
-        if (this.playing && !this.disposed) this.anchor(held);
-        wake();
-      };
-      this.ac.resume().then(done, done);
-      this.acWakeTimer = setTimeout(done, AC_WAKE_MAX_MS);
-    }
+    audioBlocked() { return this.audioOutput.audioBlocked(); }
+    unlockAudio() { this.audioOutput.unlock(); }
 
     // ---- data in --------------------------------------------------------
 
@@ -1357,7 +1333,7 @@ function createEngine(env) {
       this.hidden = h;
       if (h) { this.cancelFill(); this.cancelSharp(); }
       if (h) this.thumbnailLeave(true);
-      if (h && this.ac && !this.playing) this.restAudioLater(0);
+      if (h && this.ac && !this.playing) this.audioOutput.restLater(0);
       // A live stream (Open Video URL…) can't seek back to where it was: its ffmpeg keeps running.
       const stopNative = this.cfg.native && !this.meta.live;
       if (!this.cfg.native || stopNative) this.worker.postMessage({ type: 'hidden', on: h });
@@ -1593,28 +1569,16 @@ function createEngine(env) {
 
     // ---- clock ------------------------------------------------------------
 
-    /** Audio drives the clock at 1x, and at 0.25x-4x through the pitch-keeping time stretch. */
-    canStretch(r) { return r === 1 || (r >= 0.25 && r <= 4 && !!globalThis.TimeStretch); }
-    /**
-     * The sound is the clock only while it actually plays: an AudioContext that runs with
-     * nothing scheduled (a decoder that produces no sound, or sound that ran dry while the
-     * picture decodes far slower than real time: 4K VVC + TrueHD 5.1) let the clock run on past
-     * a frozen picture, dropping the sound it passed, and snap back by 10+ s when a frame came.
-     * Without sound the clock is the timer (see audioLive), which waits for the picture (tick).
-     */
-    audioMaster() { return !!(this.ac && !this.acWaking && this.ac.state === 'running' && this.canStretch(this.rate) && this.amode !== 'none' && this.audioLive); }
+    audioMaster() { return this.audioOutput.master(this.rate); }
 
-    /**
-     * Sound is flowing: sources are scheduled, or decoded sound covers the playhead (it is
-     * scheduled this tick). It stops flowing after AUDIO_DRY_MS without either, so a short gap
-     * between decoder outputs doesn't flip the clock back and forth.
-     */
     updateAudioLive(now) {
-      if (this.amode === 'none' || !this.ac) { this.audioLive = false; return; }
-      const t = performance.now();
-      const covered = this.sources.size > 0 || this.audio.some((a) => a.t <= now + 0.1 && a.t + a.dur > now);
-      if (covered) { this.audioLive = true; this.audioLiveAt = t; } else if (this.audioLive && t - this.audioLiveAt > AUDIO_DRY_MS) this.audioLive = false;
-      if (this.playing && this.anchoredOnAudio !== this.audioMaster()) this.anchor(now);
+      this.audioOutput.updateLive(now);
+      this.syncAudioClock(now);
+    }
+
+    syncAudioClock(now) {
+      const master = this.audioMaster();
+      if (this.playing && (this.anchoredOnAudio !== master || (master && !this.audioOutput.running()))) this.anchor(now);
     }
 
     // checkJs: start
@@ -1673,9 +1637,8 @@ function createEngine(env) {
       if (phase === 'paused') return this.pauseT;
       if (this.followerClock) return this.followerClock();
       if (phase !== 'playing') return this.pauseT;
-      const elapsed = this.anchoredOnAudio ? this.ac.currentTime - this.anchorAc
-        : (performance.now() - this.anchorPerf) / 1000;
-      const time = this.anchorMedia + elapsed * this.rate;
+      const audioTime = this.anchoredOnAudio ? this.audioOutput.anchoredMediaTime() : null;
+      const time = audioTime ?? this.anchorMedia + ((clock.now() - this.anchorPerf) / 1000) * this.rate;
       return this.remoteStream && !this.hidden && !this.eof && !this.queue.length && this.shownT !== null
         ? Math.min(time, this.remotePictureLimit()) : time;
     }
@@ -1684,45 +1647,22 @@ function createEngine(env) {
 
     anchor(t) {
       this.anchorMedia = t;
-      this.anchorPerf = performance.now();
-      this.anchorAc = this.ac ? this.ac.currentTime : 0;
+      this.anchorPerf = clock.now();
       this.anchoredOnAudio = this.audioMaster();
-      // Every stopAudio() is followed by an anchor(): restart the stretcher at the playhead.
-      if (this.ts) this.ts.reset();
-      this.tsWhen = null;
-      this.tsCursor = t;
+      // Clock handoffs keep queued sound. Seeks and rate changes stop it explicitly.
+      this.audioOutput.onAnchor({ mediaT: t, at: this.anchorPerf, rate: this.rate }, true);
     }
 
-    stopAudio() {
-      for (const s of this.sources) { try { s.stop(); } catch { /* already stopped */ } }
-      this.sources.clear();
-      for (const a of this.audio) a.src = null;
-    }
+    stopAudio() { this.audioOutput.stop(); }
 
     scheduleAudio(now) {
-      if (!this.audioMaster()) return;
-      const ac = this.ac;
-      while (this.audio.length && this.audio[0].t + this.audio[0].dur < now - 0.5) this.audio.shift();
-      if (this.rate !== 1) return this.scheduleStretched();
-      for (const a of this.audio) {
-        if (a.src || a.t + a.dur <= now) continue;
-        if (a.t > now + 1.0) break;
-        const when = this.anchorAc + (a.t - this.anchorMedia);
-        const src = ac.createBufferSource();
-        src.buffer = a.buf;
-        src.connect(this.gain);
-        if (when < ac.currentTime) src.start(ac.currentTime, Math.min(a.dur, ac.currentTime - when));
-        else src.start(when);
-        src.onended = () => this.sources.delete(src);
-        this.sources.add(src);
-        a.src = src;
+      this.audioOutput.schedule(now, !!this.eof, (mediaT) => {
         const ps = this.playStart;
-        if (ps && this.playing && ps.soundMs === undefined) {
-          ps.soundMs = Math.round(performance.now() - ps.t0);
-          ps.soundFromS = Math.max(a.t, now) - ps.from; // sound before this was never heard
-          this.notePlayStart();
-        }
-      }
+        if (!ps || !this.playing || ps.soundMs !== undefined) return;
+        ps.soundMs = Math.round(performance.now() - ps.t0);
+        ps.soundFromS = mediaT - ps.from;
+        this.notePlayStart();
+      });
     }
 
     /** Play got going: the picture moves and (with sound) the sound plays. Logged once, kept for the debug probe. */
@@ -1744,46 +1684,6 @@ function createEngine(env) {
           : ps.sound ? ` (AudioContext ${this.ac ? this.ac.state : 'none'})` : ''}`);
     }
 
-    /** Rates other than 1x: decoded chunks go through one TimeStretch, output plays back to back. */
-    scheduleStretched() {
-      const ac = this.ac;
-      const r = this.rate;
-      for (;;) {
-        if (this.tsWhen !== null && this.tsWhen > ac.currentTime + 0.5) break;
-        const a = this.audio.find((x) => x.t + x.dur > this.tsCursor + 1e-6);
-        if (!a) break; // wait for decoding
-        const sr = a.buf.sampleRate;
-        const ch = a.buf.numberOfChannels;
-        if (!this.ts || this.ts.sampleRate !== sr || this.ts.channels !== ch) {
-          this.ts = new globalThis.TimeStretch({ channels: ch, sampleRate: sr });
-          this.tsWhen = null;
-        }
-        // A real gap in the sound: restart the stretcher and place the chunk by the clock.
-        if (a.t > this.tsCursor + 0.005 && this.tsWhen !== null) { this.ts.reset(); this.tsWhen = null; }
-        this.ts.setRate(r);
-        // The first chunk after a reset starts at the playhead, not at the chunk start.
-        const skip = Math.max(0, Math.round((this.tsCursor - a.t) * sr));
-        const planes = [];
-        for (let c = 0; c < ch; c++) planes.push(a.buf.getChannelData(c).subarray(skip));
-        const out = this.ts.push(planes, a.t + skip / sr);
-        this.tsCursor = a.t + a.dur;
-        const n = out.planes.length ? out.planes[0].length : 0;
-        if (!n) continue;
-        const buf = ac.createBuffer(ch, n, sr);
-        out.planes.forEach((p, c) => buf.copyToChannel(p, c));
-        // First output placed by the media clock; afterwards strictly back to back (no clicks).
-        const when = this.tsWhen !== null ? this.tsWhen : this.anchorAc + (out.time - this.anchorMedia) / r;
-        const src = ac.createBufferSource();
-        src.buffer = buf;
-        src.connect(this.gain);
-        if (when < ac.currentTime) src.start(ac.currentTime, Math.min(buf.duration, ac.currentTime - when));
-        else src.start(when);
-        src.onended = () => this.sources.delete(src);
-        this.sources.add(src);
-        this.tsWhen = when + n / sr;
-      }
-    }
-
     // ---- presentation ---------------------------------------------------------
 
     tick(_wallTime, loopRange) {
@@ -1792,7 +1692,7 @@ function createEngine(env) {
       this.checkAudioLag();
       let now = this.now();
       // Re-anchor when the clock source changes (audio started, rate changed).
-      if (this.playing && this.anchoredOnAudio !== this.audioMaster()) { this.anchor(now); }
+      this.syncAudioClock(now);
       const { limit, wrap } = transport.decoderRange({
         range: loopRange, playing: this.playing, follower: !!this.followerClock, pending: this.seekTarget !== null,
         now, next: this.queue[0]?.t, eof: !!this.eof, lastPicture: this.lastT, fps: this.fps || 30,
@@ -2054,16 +1954,7 @@ function createEngine(env) {
       if (this.playing) return;
       this.cancelFill();
       this.cancelSharp();
-      clearTimeout(this.acTimer);
-      if (this.ac && (this.acRest || (this.acUnlocked && this.ac.state === 'suspended'))) this.wakeAudio();
-      else if (this.ac && this.ac.state === 'suspended') {
-        this.ac.resume().then(() => this.onAudioRunning(), () => {});
-        if (this.ac.state === 'running') this.onAudioRunning();
-        // Autoplay without a user gesture stays silent until one arrives.
-        else if (this.ac.state === 'suspended' && !this.muted) setMuteUi(true);
-      } else if (this.ac && this.ac.state === 'running') {
-        this.acUnlocked = true;
-      }
+      this.audioOutput.play();
       this.playing = true;
       if (this.remoteStream) this.worker.postMessage({ type: 'playback', playing: true });
       // How long play takes to get going (notePlayStart): the picture moving, and the sound.
@@ -2090,7 +1981,7 @@ function createEngine(env) {
       this.playing = false;
       if (this.remoteStream) this.worker.postMessage({ type: 'playback', playing: false });
       this.stopAudio();
-      if (this.ac) this.restAudioLater(this.hidden ? 0 : AC_REST_MS);
+      this.audioOutput.restLater();
       if (this.nonRef || this.fastUsed) {
         // Paused frames are looked at one by one: decode every frame again (exactly), from the one shown.
         if (this.nonRef) this.setNonRef(false);
@@ -2932,22 +2823,12 @@ function createEngine(env) {
       this.stopAudio();
       this.anchor(now);
       if (this.pauseT !== undefined && !this.playing) this.pauseT = now;
-      if (!this.canStretch(r) && this.amode !== 'none') toast('Sound plays at 0.25×–4× only');
+      if (!this.audioOutput.canStretch(r) && this.amode !== 'none') toast('Sound plays at 0.25×–4× only');
     }
     get loop() { return this.loopEnabled && !this.followerClock; }
     set loop(l) { this.setLoop(l); }
     setLoop(l) { this.loopEnabled = l; if (!l) this.loopCache = null; }
-    setVolume(volume, muted) {
-      this.volume = volume;
-      this.muted = muted;
-      // (Suspended while paused, restAudio: play() resumes it.)
-      if (!muted && this.ac && this.ac.state === 'suspended' && !this.acRest) {
-        this.ac.resume().then(() => this.onAudioRunning(), () => {});
-        if (this.ac.state === 'running') this.onAudioRunning();
-      }
-      this.applyVolume();
-    }
-    applyVolume() { if (this.gain) this.gain.gain.value = this.muted ? 0 : this.volume; }
+    setVolume(volume, muted) { this.audioOutput.setVolume(volume, muted); }
     snapshotSource() { return canvas; }
     bufferedRanges() {
       if (!this.queue.length || this.startT === null) return [];
@@ -3363,8 +3244,6 @@ function createEngine(env) {
       }
       this.gen++; // late decoder outputs and worker messages of the old generation are dropped
       this.blockCache?.dispose();
-      clearTimeout(this.acTimer);
-      clearTimeout(this.acWakeTimer);
       this.endSteps();
       if (this.waits && this.waits.length) {
         const err = this.disposedError();
@@ -3376,8 +3255,7 @@ function createEngine(env) {
         this.hostThumbWait.clear();
       }
       if (this.worker) this.worker.terminate();
-      this.stopAudio();
-      if (this.ac) this.ac.close().catch(() => {});
+      this.audioOutput.dispose();
       for (const f of this.queue) this.release(f);
       if (this.lastShown && this.lastShown.vf) this.lastShown.vf.close();
       this.lastShown = null;

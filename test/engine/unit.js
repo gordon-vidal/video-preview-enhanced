@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // Regression checks for engine.js / pool.js logic that runs without a browser:
-// LibavPlayer methods are called on plain objects with stub decoders, clocks and
-// workers. Playback in a real page is covered by test/vscode.
+// LibavPlayer runs with stub decoders, clocks and workers. Playback in a real page is covered by test/vscode.
 //
 //   node test/host/run_all.js
 'use strict';
@@ -33,12 +32,12 @@ ctx.Worker = class { constructor() { this.msgs = []; } postMessage(m) { this.msg
 vm.runInContext(fs.readFileSync(path.join(media, 'pool.js'), 'utf8'), ctx);
 
 /** A LibavPlayer without its constructor (no WebGL): the fields the constructor sets. */
-function player(extra) {
-  const p = Object.create(P);
+function player(extra, prototype = P) {
+  const p = Object.create(prototype);
   Object.assign(p, {
-    meta: { duration: 10, size: 1e6 }, cfg: {}, mem: budgets(), fps: 30, n: 300, gen: 0, startT: 0, queue: [], audio: [], sources: new Set(),
+    meta: { duration: 10, size: 1e6 }, cfg: {}, mem: budgets(), fps: 30, n: 300, gen: 0, startT: 0, queue: [], audio: [],
     requesting: false, eof: false, playing: false, pauseT: 0, shownT: null, seekTarget: null, hold: null, tsSeen: [],
-    vdec: null, adec: null, outCount: 0, ac: null, rate: 1, loop: true, whenSlow: 'every', volume: 1, muted: false,
+    vdec: null, adec: null, outCount: 0, ac: null, rate: 1, loop: true, whenSlow: 'every',
     gl: { drawFrame: noop, drawYuv: noop }, vmode: 'soft', amode: 'soft', worker: { msgs: [], postMessage(m) { this.msgs.push(m); }, terminate: noop },
   });
   // Getters on the prototype (decodeRate, mediaRate) can't be assigned: stub them as own values.
@@ -47,10 +46,12 @@ function player(extra) {
     if (d && d.get && !d.set) Object.defineProperty(p, k, { value: val, writable: true, configurable: true, enumerable: true });
     else p[k] = val;
   }
+  p.audioOutput = p.createAudioOutput();
+  if (p.ac) p.attachAudio();
   return p;
 }
 const fakeAc = () => ({
-  currentTime: 0, state: 'running',
+  currentTime: 0, state: 'running', close: async () => {}, suspend: async () => {},
   createBuffer: (ch, n, sr) => ({ numberOfChannels: ch, length: n, sampleRate: sr, duration: n / sr, data: [], copyToChannel() {}, getChannelData: () => new Float32Array(n) }),
 });
 const frame = (t) => ({ t, yuv: {}, bytes: 1 });
@@ -536,15 +537,11 @@ test('#11 every stopAudio is paired with an anchor', () => {
   P.seekTime.call(p, 2);
   assert.strictEqual(p.gen, 0, 'expected the in-queue path');
   assert.strictEqual(stopped, 1, 'sound scheduled for the old position kept playing');
-  // b) skipTo resets the stretcher (anchor) without moving the clock
+  // b) skipTo leaves the clock where it is while the decoder catches up.
   const q = player({ meta: { duration: 100 } });
   playingAt(q, 10);
-  q.ts = { reset() { this.n = (this.n || 0) + 1; } };
-  q.tsWhen = 123;
   ctx.perfNow = 500;
   P.skipTo.call(q, 12);
-  assert.strictEqual(q.ts.n, 1, 'stretcher not reset');
-  assert.strictEqual(q.tsWhen, null);
   assert.ok(Math.abs(P.now.call(q) - 10.5) < 1e-9, 'the clock moved');
 });
 
@@ -724,7 +721,7 @@ test('#18 the worker runs only the newest of queued seeks', async () => {
 test('sound: tiny TrueHD chunks are joined, layouts WebAudio cannot downmix are mixed to stereo', () => {
   /** An AudioContext whose buffers keep their samples. */
   const realAc = () => ({
-    currentTime: 0, state: 'running',
+    ...fakeAc(),
     createBuffer: (ch, n, sr) => {
       const data = Array.from({ length: ch }, () => new Float32Array(n));
       return { numberOfChannels: ch, length: n, sampleRate: sr, duration: n / sr, copyToChannel: (p, c) => data[c].set(p), getChannelData: (c) => data[c] };
@@ -1012,11 +1009,9 @@ test('invisible: the AudioContext rests when paused and the clock waits for it o
   const p = player({ ac, amode: 'soft', playing: true, firstShown: true, shownT: 1 });
   P.anchor.call(p, 1);
   P.pause.call(p);
-  assert.ok(p.acTimer, 'no rest scheduled on pause');
-  clearTimeout(p.acTimer);
-  P.restAudio.call(p);
+  p.audioOutput.restLater(0);
+  await tick0();
   assert.deepStrictEqual(calls, ['suspend']);
-  assert.ok(p.acRest);
   const t0 = p.pauseT;
   P.play.call(p);
   assert.deepStrictEqual(calls, ['suspend', 'resume']);
@@ -1026,7 +1021,6 @@ test('invisible: the AudioContext rests when paused and the clock waits for it o
   ac.currentTime = 5;
   resolveResume();
   await new Promise((r) => setTimeout(r, 0));
-  clearTimeout(p.acWakeTimer);
   assert.ok(!p.acWaking, 'still waiting for the sound');
   P.addAudio.call(p, t0, 48000, [new Float32Array(48000)]);
   P.updateAudioLive.call(p, t0);
@@ -1035,13 +1029,13 @@ test('invisible: the AudioContext rests when paused and the clock waits for it o
   assert.ok(Math.abs(P.now.call(p) - (t0 + 0.1)) < 1e-6, `clock ${P.now.call(p)} not from the paused frame`);
   // Hidden while paused: at once. An AudioContext that autoplay left suspended is not ours to manage.
   P.pause.call(p);
-  clearTimeout(p.acTimer);
   P.setHidden.call(p, true);
-  assert.ok(p.acTimer, 'hidden: no rest');
-  clearTimeout(p.acTimer);
-  const q = player({ ac: Object.assign(fakeAc(), { state: 'suspended', suspend() { throw new Error('suspend'); } }) });
-  P.restAudio.call(q);
-  assert.ok(!q.acRest);
+  await tick0();
+  assert.deepStrictEqual(calls, ['suspend', 'resume', 'suspend'], 'hidden: context rests immediately');
+  const q = player({ ac: Object.assign(fakeAc(), { state: 'suspended', suspend() { assert.fail('autoplay-blocked context was suspended again'); } }) });
+  q.audioOutput.restLater(0);
+  await tick0();
+  assert.ok(q.audioBlocked(), 'still held by autoplay');
 });
 
 test('unmuting after playing on a suspended AudioContext hands the clock to audio without jumping back', async () => {
@@ -1064,10 +1058,10 @@ test('unmuting after playing on a suspended AudioContext hands the clock to audi
     vscode: { postMessage: noop }, canvas: {}, log: noop, showMessage: noop, getState: noop,
     setMuteUi: (m) => muteUiCalls.push(m), toast: noop, onMeta: noop, onReady: noop,
   });
-  const p = Object.assign(Object.create(L.prototype), player({
+  const p = player({
     ac, gain: { gain: { value: 1 } }, amode: 'soft', firstShown: true, shownT: 0,
     queue: [frame(5.0), frame(5.033)],
-  }));
+  }, L.prototype);
   // Decoded sound covering 0..6 s while AudioContext is suspended by autoplay policy.
   for (let i = 0; i < 6; i++) L.prototype.addAudio.call(p, i, 48000, [new Float32Array(48000)]);
   L.prototype.play.call(p);
@@ -1078,7 +1072,6 @@ test('unmuting after playing on a suspended AudioContext hands the clock to audi
   ctx.perfNow = 5000;
   L.prototype.tick.call(p);
   assert.strictEqual(p.shownT, 5.0);
-  assert.strictEqual(p.audioLive, true, 'decoded sound covers the playhead even while suspended');
   assert.strictEqual(p.anchoredOnAudio, false);
 
   // User clicks Unmute: setVolume resumes the AudioContext, which flips state to running with currentTime still near 0.
@@ -1097,7 +1090,7 @@ test('unmuting after playing on a suspended AudioContext hands the clock to audi
   L.prototype.tick.call(p);
   assert.strictEqual(p.anchoredOnAudio, true, 'clock handed off to audio');
   assert.strictEqual(p.shownT, 5.033, 'video picture continues advancing without freezing');
-  assert.ok(Math.abs(p.anchorMedia - 5.033) < 1e-6 && Math.abs(p.anchorAc - 0.02) < 1e-6);
+  assert.ok(Math.abs(p.now() - 5.033) < 1e-6);
   assert.strictEqual(p.sources.size, 1, 'current audio chunk scheduled immediately at playhead');
   const [src] = p.sources;
   assert.ok(Math.abs(src.started.offset - 0.033) < 1e-6, `audio started at offset ${src.started.offset} within chunk [5, 6]`);
@@ -1148,28 +1141,28 @@ test('pausing while wakeAudio is still resuming keeps acRest so the next play do
     vscode: { postMessage: noop }, canvas: {}, log: noop, showMessage: noop, getState: noop,
     setMuteUi: (m) => muteUiCalls.push(m), toast: noop, onMeta: noop, onReady: noop,
   });
-  const p = Object.assign(Object.create(L.prototype), player({
-    ac, gain: { gain: { value: 1 } }, amode: 'soft', firstShown: true, shownT: 1, acUnlocked: true,
-  }));
+  const p = player({
+    ac, gain: { gain: { value: 1 } }, amode: 'soft', firstShown: true, shownT: 1,
+  }, L.prototype);
   // Pause rests the running AudioContext.
-  L.prototype.restAudio.call(p);
+  p.audioOutput.restLater(0);
+  await tick0();
   assert.strictEqual(ac.state, 'suspended');
-  assert.strictEqual(p.acRest, true);
 
   // Play begins waking the rested AudioContext, then pause/restAudio happens before resume() resolves.
   L.prototype.play.call(p);
   assert.strictEqual(p.acWaking, true);
   L.prototype.pause.call(p);
-  clearTimeout(p.acTimer);
-  L.prototype.restAudio.call(p);
-  assert.strictEqual(p.acRest, true, 'restAudio while still waking remembers that we own the suspension');
+  p.audioOutput.restLater(0);
+  await tick0();
+  assert.strictEqual(ac.state, 'suspended');
+  assert.strictEqual(p.acWaking, false);
 
   // Playing again must wake the AudioContext without treating it as autoplay-blocked (never calling setMuteUi(true)).
   L.prototype.play.call(p);
   assert.deepStrictEqual(muteUiCalls, [], 'unlocked rested AudioContext must never self-mute on play');
   resolveResume();
   await new Promise((r) => setTimeout(r, 0));
-  clearTimeout(p.acWakeTimer);
 });
 
 test('Compare A-B wraps before EOF can pause playback', () => {
