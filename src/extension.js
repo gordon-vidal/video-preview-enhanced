@@ -107,6 +107,7 @@ const sessionLink = new LinkSessionMemory();
 // they get from this host (set in activate).
 const { FullscreenController } = require('./fullscreen-controller');
 const { VscodeWorkbench } = require('./vscode-workbench');
+const { TheaterStateStore } = require('./theater-state-store');
 
 const unifiedViewers = new Set();
 let fullscreen;
@@ -953,9 +954,19 @@ function activate(context) {
   T_ACTIVATE = Date.now();
   out = vscode.window.createOutputChannel('Video Preview Enhanced');
   globalState = context.globalState;
+  const reportFullscreen = (error) => log(`fullscreen: ${error}`);
+  const theaterState = new TheaterStateStore(context.globalStorageUri.fsPath, globalState, reportFullscreen);
   const workbench = new VscodeWorkbench(vscode, globalState, unifiedViewers,
-    new Set([...VIEW_TYPES, COMPARE_VIEW_TYPE, URL_VIEW_TYPE, SEQUENCE_VIEW_TYPE]));
-  fullscreen = new FullscreenController(workbench, (error) => log(`fullscreen: ${error}`));
+    new Set([...VIEW_TYPES, COMPARE_VIEW_TYPE, URL_VIEW_TYPE, SEQUENCE_VIEW_TYPE]), theaterState);
+  fullscreen = new FullscreenController(workbench, reportFullscreen, {
+    ownerId: require('node:crypto').randomUUID(),
+    now: Date.now,
+    every(callback, ms) {
+      const timer = setInterval(callback, ms);
+      timer.unref();
+      return { dispose: () => clearInterval(timer) };
+    },
+  });
   const recovery = fullscreen.recover();
   resetLinkSimulator();
   context.subscriptions.push({ dispose: () => { linkSim?.dispose(); linkSim = null; } });

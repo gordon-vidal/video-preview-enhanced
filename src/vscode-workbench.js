@@ -1,18 +1,23 @@
 'use strict';
 
 class VscodeWorkbench {
-  constructor(vscode, state, viewers, viewTypes) {
+  constructor(vscode, state, viewers, viewTypes, theaterState) {
     this.vscode = vscode;
     this.state = state;
     this.viewers = viewers;
     this.viewTypes = viewTypes;
+    this.theaterState = theaterState;
   }
 
   activeViewer() {
     const group = this.vscode.window.tabGroups?.activeTabGroup;
-    if (group && !this.viewTypes.has(group.activeTab?.input?.viewType)) return null;
+    if (!group) return [...this.viewers].find((viewer) => !viewer.disposed && viewer.panel.active) ?? null;
+    const type = group.activeTab?.input?.viewType;
+    if (typeof type !== 'string') return null;
+    const panelType = type.replace(/^mainThreadWebview-/, '');
+    if (!this.viewTypes.has(panelType) && ![...this.viewers].some((viewer) => viewer.panel.viewType === panelType)) return null;
     return [...this.viewers].find((viewer) => !viewer.disposed && viewer.panel.active
-      && (!group || group.viewColumn === viewer.panel.viewColumn)) ?? (group ? undefined : null);
+      && group.viewColumn === viewer.panel.viewColumn && viewer.panel.viewType === panelType);
   }
 
   activeTab() {
@@ -37,6 +42,8 @@ class VscodeWorkbench {
   executeCommand(command) {
     return this.vscode.commands.executeCommand(command);
   }
+
+  withTheaterState(action) { return this.theaterState.transact(action); }
 
   getState(key) { return this.state.get(key); }
   updateState(key, value) { return this.state.update(key, value); }
