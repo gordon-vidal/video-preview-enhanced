@@ -26,6 +26,7 @@ tsconfig.playback.json
 # Type declarations for `npm run typecheck` only: no page or host loads them
 media/**/*.d.ts
 .dependency-cruiser.cjs
+.jscpd.json
 knip.json
 *.vsix
 
@@ -74,4 +75,5 @@ media/libav-vpe/BUILD-FLAGS.txt
 # Review launcher (docs/REVIEW.md)
 review.cmd
 review.sh
+review.local.json
 tools/**
