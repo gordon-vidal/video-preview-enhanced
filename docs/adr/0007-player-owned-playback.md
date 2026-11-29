@@ -1,6 +1,6 @@
 ﻿# 0007: The player owns playback state
 
-- **Status:** Draft
+- **Status:** Signed off by maintainer (2026-11-29)
 - **Builds on:** [0005: Strict TypeScript, OOP Boundaries & Headless Session Layer](0005-typescript-oop-and-headless-session.md)
 
 ## Context
