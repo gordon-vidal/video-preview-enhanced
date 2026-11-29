@@ -28,8 +28,8 @@ export class EnginePortAdapter {
 
   setWant(want: Want, clock?: FollowerClock): void {
     if (this.closed) throw new Error('Decoder port is closed');
-    if (want.follow !== null && (!clock || !this.decoder.setFollowerMode)) {
-      throw new Error('Follower playback requires a decoder and clock that support it');
+    if (want.follow !== null && !clock) {
+      throw new Error('Follower playback requires a clock');
     }
     if (!(Number.isFinite(want.rate) && want.rate > 0)) throw new RangeError('Invalid playback rate');
     if (want.pos && !(Number.isSafeInteger(want.pos.frame) && want.pos.frame >= 0)) {
@@ -57,7 +57,7 @@ export class EnginePortAdapter {
       if (!previous || previous.want.hidden !== want.hidden) d.setHidden(want.hidden);
       if (!previous || previous.want.rate !== want.rate) d.setRate(want.rate);
       if (!previous || previous.want.loop !== want.loop) d.setLoop(want.loop);
-      if (previous?.want.follow !== want.follow || (clock && previous?.clock !== clock)) d.setFollowerMode?.(clock);
+      if (previous?.want.follow !== want.follow || (clock && previous?.clock !== clock)) d.setFollowerMode(clock);
       this.configured = request;
     }
 

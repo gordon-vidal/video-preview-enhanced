@@ -113,12 +113,12 @@ export interface DecoderPort {
   seekTime(time: number, stepping?: boolean, preview?: boolean, land?: number): void;
   setRate(rate: number): void;
   setLoop(loop: boolean): void;
-  frameSeekTime?(frame: number): number;
-  syncState?(): TileSync;
-  setFollowerMode?(clock: (() => number) | null): void;
-  holdAt?(pts: number): void;
-  now?(): number;
-  rel?(pts: number): number;
+  frameSeekTime(frame: number): number;
+  syncState(): TileSync;
+  setFollowerMode(clock: FollowerClock | null): void;
+  holdAt(pts: number): void;
+  now(): number;
+  rel(pts: number): number;
 }
 
 /** A decoder without portFacts(): the shape page stubs keep (fields media/engine.js and frame-player.js had). */

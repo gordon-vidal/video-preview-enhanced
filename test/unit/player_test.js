@@ -1,7 +1,7 @@
 'use strict';
 
 const assert = require('assert');
-const { createPlayer } = require('../../media/dist/playback-core');
+const { createPlayer, createFramePlayer } = require('../../media/dist/playback-core');
 const { createVirtualClock } = require('../lib/virtual-clock');
 const { createFakeDecoderFactory } = require('../sim/fake-decoder');
 const { withPage } = require('../sim/page');
@@ -171,4 +171,111 @@ withPage('player-replacement-prefs', { clips: [clip('A')] }, (page) => {
   assert.deepStrictEqual([port.rate, port.loop], [2, false], 'landing preserves the effective settings');
 });
 
-console.log('player: commit ordering, restart, Compare, rest, events, and page wiring passed');
+// ---- FramePlayer on shared-clock Compare: both directions, offsets, and stalled image request (ADR 0007 Rule 3) ----
+(async () => {
+  const RealBlob = globalThis.Blob;
+  const RealCreateBitmap = globalThis.createImageBitmap;
+  globalThis.Blob = class { constructor(parts) { this.index = parts[0] && parts[0].index; } };
+  globalThis.createImageBitmap = async (blob) => ({ index: Number(blob.index), width: 320, height: 180, close() {} });
+  const flush = () => new Promise((r) => setImmediate(r));
+
+  function makeFramePort(vc, frames, fps, opts = {}) {
+    let stalled = false;
+    const held = [];
+    let port = null;
+    const canvas = { width: 0, height: 0, hidden: true, getContext: () => ({ drawImage() {} }) };
+    const vscode = {
+      postMessage(m) {
+        if (m.type !== 'frames') return;
+        const deliver = () => { for (const i of m.indices) port.onFrame(i, { index: i }, m.req); };
+        if (stalled) held.push(deliver);
+        else vc.setTimeout(deliver, opts.delayMs ?? 20);
+      },
+    };
+    const FP = createFramePlayer({
+      canvas, vscode, clock: vc, log() {}, showMessage() {},
+      getRate: () => 1, getMuted: () => true, getVolume: () => 1,
+    });
+    port = new FP({ frames, fps, width: 320, height: 180 }, null);
+    return {
+      port,
+      setStalled(v) {
+        stalled = v;
+        if (!v) while (held.length) held.shift()();
+      },
+    };
+  }
+
+  async function runScenario(label, leaderIsFrames, withStall) {
+    const vc = createVirtualClock();
+    const fps = 30;
+    const offsetB = 5;
+    const makeTab = (frame, playing, tiles) => Object.freeze({ frame, playing, tiles, clockId: tiles[0], fps, maxFrame: 299 });
+    const tOf = (t, id, f = t.frame) => {
+      const target = id === 'B' ? f + offsetB : f;
+      return target >= 0 && target < 300 ? target : null;
+    };
+    let cur = makeTab(0, false, ['A']);
+    let seq = 0;
+    const pl = createPlayer({
+      clock: vc, targetOf: tOf, sharedFrameOf: (_t, _id, f) => f, offsetOf: (_t, id) => id === 'B' ? offsetB : null,
+      rateNow: () => 1, effectiveLoop: () => false, soundIdNow: () => 'A',
+      scheduleTick: () => {}, log: () => {},
+    });
+    pl.on('intent', ({ frame }) => { cur = makeTab(frame, cur.playing, cur.tiles); pl.setIntent(cur, ++seq, 'presentation'); });
+    const fac = createFakeDecoderFactory({ clock: vc, rng: () => 0, model: () => ({ openMs: 40, seekBaseMs: 30 }) });
+    const makeFake = (id) => fac({ id, name: `${id}.mp4`, fps, frames: 300, width: 320, height: 180 }, null, {
+      onFrame: (f) => pl.onFrame(id, f), onEnded: (info) => pl.onEnded(id, info), wake() {},
+    });
+    const fpA = leaderIsFrames ? makeFramePort(vc, 300, fps) : null;
+    const portA = fpA ? fpA.port : makeFake('A');
+    const stepMs = async (ms) => {
+      for (let e = 0; e < ms; e += 16) { vc.advance(16); await flush(); pl.tick(vc.now()); await flush(); }
+    };
+
+    pl.setIntent(cur, ++seq);
+    pl.addTile({ id: 'A' }, portA);
+    await stepMs(400);
+    cur = makeTab(cur.frame, true, ['A']);
+    pl.setIntent(cur, ++seq, 'play');
+    await stepMs(1200);
+    assert.ok(cur.frame >= 25, `${label}: leader A plays (${cur.frame})`);
+
+    // Add follower B while playing.
+    const fpB = leaderIsFrames ? null : makeFramePort(vc, 300, fps);
+    const portB = fpB ? fpB.port : makeFake('B');
+    cur = makeTab(cur.frame, true, ['A', 'B']);
+    pl.setIntent(cur, ++seq);
+    pl.addTile({ id: 'B' }, portB);
+    await stepMs(1500);
+    assert.strictEqual(portB.isPlaying(), true, `${label}: follower B joined and is playing`);
+    const shownA = portA.portFacts().shown;
+    const shownB = portB.portFacts().shown;
+    assert.ok(shownA !== null && shownB !== null && Math.abs(shownB - (shownA + offsetB)) <= 2,
+      `${label}: follower B follows leader A with offset +${offsetB} (A=${shownA}, B=${shownB})`);
+
+    if (withStall && fpB) {
+      // Stall image requests for 1.2s so FramePlayer falls behind, then unstall and verify it rejoins.
+      fpB.setStalled(true);
+      await stepMs(1200);
+      fpB.setStalled(false);
+      await stepMs(1500);
+      const aAfter = portA.portFacts().shown;
+      const bAfter = portB.portFacts().shown;
+      assert.strictEqual(portB.isPlaying(), true, `${label}: follower B rejoined after stalled image request`);
+      assert.ok(aAfter !== null && bAfter !== null && Math.abs(bAfter - (aAfter + offsetB)) <= 2,
+        `${label}: follower B aligned after stall recovery (A=${aAfter}, B=${bAfter})`);
+    }
+    portA.close();
+    portB.close();
+  }
+
+  try {
+    await runScenario('FramePlayer leader + Fake follower', true, false);
+    await runScenario('Fake leader + FramePlayer follower', false, true);
+    console.log('player: commit ordering, restart, Compare, rest, events, FramePlayer sync, and page wiring passed');
+  } finally {
+    globalThis.Blob = RealBlob;
+    globalThis.createImageBitmap = RealCreateBitmap;
+  }
+})().catch((e) => { console.error(e); process.exit(1); });

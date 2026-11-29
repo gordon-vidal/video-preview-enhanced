@@ -2,9 +2,10 @@
 import { createSystemClock } from './clock';
 import { createPortEvents } from './decoder-port';
 import type {
-  CanServeResult, DecoderEvents, DecoderFacts, DecoderInfo, DecoderPort, FollowerClock, ServeTarget, Want,
+  CanServeResult, DecoderEvents, DecoderFacts, DecoderInfo, DecoderPhase, DecoderPort, FollowerClock, ServeTarget, Want,
 } from './decoder-port';
 import { EnginePortAdapter } from './engine-port-adapter';
+import type { TileSync } from './sync';
 import * as timeline from './timeline';
 import * as transport from './transport';
 
@@ -86,8 +87,34 @@ export function createFramePlayer(deps: FramePlayerDeps) {
     frameAt(t: number) {
       return timeline.frameAt(t, { fps: this.fps, frames: this.n }, { rounding: 'plain' });
     }
+    frameSeekTime(frame: number) { return timeline.timeOfFrame(frame, { fps: this.fps }); }
     currentFrame() { return this.frameAt(this.t); }
     currentTime() { return this.t; }
+    now() { return this.t; }
+    rel(pts: number) { return pts; }
+    holdAt(pts: number) {
+      this.t = Math.max(0, Math.min(this.duration, pts));
+      this.last = clock.now();
+    }
+    syncState(): TileSync {
+      const shownT = this.shown >= 0 ? this.shown / this.fps : null;
+      const nextIdx = this.shown >= 0 ? this.shown + 1 : 0;
+      const nextQueuedT = nextIdx < this.n && this.bitmaps.has(nextIdx) ? nextIdx / this.fps : null;
+      const seekTarget = this.seekTo ? this.seekTo.frame / this.fps : null;
+      const eof = this.shown >= this.n - 1 && !this.loopOn();
+      return Object.freeze({
+        startT: 0,
+        shownT,
+        pauseT: this.t,
+        seekTarget,
+        nextQueuedT,
+        eof,
+        gen: this.gen,
+        fps: this.fps,
+        shownCount: this.shownCount,
+        current: shownT !== null && !this.redraw && this.seekTo === null,
+      });
+    }
     isPlaying() { return this.playing; }
 
     play() {
@@ -272,12 +299,17 @@ export function createFramePlayer(deps: FramePlayerDeps) {
     portFacts(): DecoderFacts {
       const frame = this.currentFrame();
       const presented = this.shown >= 0;
+      const phase: DecoderPhase = this.disposed ? 'stopped'
+        : this.seekTo !== null ? 'seeking'
+        : !presented ? 'loading'
+        : this.playing ? 'playing' : 'paused';
       // It draws its target once that picture has arrived and decoded: until then each tick looks again.
       const busy = !this.disposed && !this.hidden && (this.playing || this.redraw || this.shown !== frame);
+      const waitingPicture = this.playing && !this.bitmaps.has(frame) && this.shown !== frame;
       return {
         gen: this.gen, ready: !this.disposed, reportsPictures: true, presented, shown: presented ? this.shown : null,
-        shownCount: this.shownCount, frame, frames: this.n, playing: this.playing, phase: null, pendingSeek: this.seekTo !== null,
-        stale: false, owesFrame: busy, busy, waitingPicture: false, loop: null,
+        shownCount: this.shownCount, frame, frames: this.n, playing: this.playing, phase, pendingSeek: this.seekTo !== null,
+        stale: false, owesFrame: busy, busy, waitingPicture, loop: this.loopOn(),
       };
     }
     portInfo(): DecoderInfo {

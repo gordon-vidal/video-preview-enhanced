@@ -18,6 +18,11 @@ const INFO_TYPES = {
   kind: 'string', startT: 'number', duration: 'number|null', fps: 'number', frames: 'number', width: 'number',
   height: 'number', hasAudio: 'boolean', lossy: 'boolean',
 };
+const SYNC_TYPES = {
+  startT: 'number|null', shownT: 'number|null', pauseT: 'number', seekTarget: 'number|null',
+  nextQueuedT: 'number|null', eof: 'boolean', gen: 'number', fps: 'number', shownCount: 'number',
+  current: 'boolean',
+};
 const COSTS = ['cached', 'packets', 'decode', 'restart'];
 
 const typeOf = (v) => (v === null ? 'null' : typeof v);
@@ -93,6 +98,18 @@ async function runDecoderPortContract(label, makePort) {
     shape(facts(), FACT_TYPES, at('portFacts()'));
     assert.strictEqual(facts().reportsPictures, true, at('counts its pictures'));
     assert.ok(facts().shownCount > 0, at('counts the first picture'));
+    // ---- full DecoderPort surface (ADR 0007 Rule 3): no optional timing or sync methods ----
+    for (const m of ['syncState', 'setFollowerMode', 'holdAt', 'now', 'rel', 'frameSeekTime']) {
+      assert.strictEqual(typeof port[m], 'function', at(`implements required method ${m}()`));
+    }
+    const st0 = port.syncState();
+    shape(st0, SYNC_TYPES, at('syncState()'));
+    assert.ok(st0.fps > 0 && st0.shownT !== null && st0.startT !== null, at('syncState() reports live timing'));
+    assert.ok(Number.isFinite(port.now()) && Number.isFinite(port.rel(st0.shownT)) && Number.isFinite(port.frameSeekTime(0)),
+      at('now(), rel(), frameSeekTime() return finite numbers'));
+    port.setFollowerMode(() => st0.shownT);
+    port.setFollowerMode(null);
+    port.holdAt(st0.shownT);
     const frames = info.frames;
 
     // ---- seek and step: land exactly, generations never go back ----
