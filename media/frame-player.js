@@ -146,6 +146,8 @@
         if (this.hidden) { this.last = now; return; }
         // The asked frame already on screen: landed there, before playback moves on.
         this.landSeek(false);
+        // A listener may have closed or hidden it.
+        if (this.disposed || this.hidden) return;
         if (this.playing) {
           this.t += (Math.min(250, now - this.last) / 1000) * getRate();
           if (this.t >= this.duration) {
@@ -156,6 +158,7 @@
               this.pause();
               this.events.emit('end', { gen: this.gen, reason: report.reason, terminal: true, lastPts: this.duration });
               onEnded(this, report);
+              if (this.disposed || this.hidden) return;
             }
           }
           this.syncAudio(false);

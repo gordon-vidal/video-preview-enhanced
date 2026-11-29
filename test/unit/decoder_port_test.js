@@ -247,8 +247,27 @@ async function testFramePlayerSameFrameSeekPlaying() {
   p.close();
 }
 
+/** A 'seeked' listener that closes or hides the player: that tick asks the host for nothing more. */
+async function testFramePlayerClosedBySeekedListener() {
+  for (const how of ['close', 'hide']) {
+    const { p, pending, sent, clock } = heldFramePlayer();
+    p.onFrame(0, new Uint8Array([0]), sent[0].req);
+    pending[0]();
+    await new Promise((r) => setImmediate(r));
+    p.tick(clock.now());
+    p.onPort('seeked', () => { if (how === 'close') p.close(); else p.setHidden(true); });
+    p.seekFrame(30); // away from the window asked for, so a tick that went on would ask again
+    p.seekFrame(0);
+    sent.length = 0;
+    p.tick(clock.now() + 16);
+    assert.deepEqual(sent.filter((m) => m.type === 'frames'), [], `${how} in the listener: no request after it`);
+    p.close();
+  }
+}
+
 (async () => {
   testLegacyFacts();
+  await testFramePlayerClosedBySeekedListener();
   await testFramePlayerSameFrameSeekPlaying();
   await testFramePlayerPreHideReply();
   await testFramePlayerSameFrameSeek();
