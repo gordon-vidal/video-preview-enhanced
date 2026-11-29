@@ -14,6 +14,7 @@ export interface PagePlaybackIntent {
 
 /** The page's side of the bridge. */
 export interface PageEngineSink {
+  unlockAudio(): void;
   /** The sound source, volume or mute changed (deduplicated here). */
   setAudioRouting(routing: AudioRouting): void;
   /** A plan change is waiting in `take()`; the page lands it unless it is already inside a session change. */
@@ -59,6 +60,8 @@ export class PageMediaEngineAdapter implements IMediaEngine {
   private audioKey = '';
 
   constructor(private readonly sink: PageEngineSink) {}
+
+  unlockAudio(): void { this.sink.unlockAudio(); }
 
   clips(): readonly ClipInfo[] { return [...this.open.values()]; }
   openClip(clip: ClipInfo): void { this.open.set(clip.id, clip); }

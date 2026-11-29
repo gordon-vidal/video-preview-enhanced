@@ -140,6 +140,7 @@ export interface AbRangeView {
 }
 
 export interface TransportView {
+  readonly audioBlocked: boolean;
   readonly clockId: ClipId | null;
   readonly playing: boolean;
   readonly frame: number;
@@ -264,6 +265,7 @@ export type TransportCommand =
   | { readonly type: 'setVolume'; readonly volume: number }
   | { readonly type: 'setMuted'; readonly muted: boolean }
   | { readonly type: 'toggleMute' }
+  | { readonly type: 'unlockAudio' }
   | { readonly type: 'setOnEnd'; readonly mode: OnEndMode }
   | { readonly type: 'toggleLoop' };
 
@@ -386,6 +388,7 @@ export type HostEvent =
 
 /** Engine -> session. */
 export type PlaybackEvent =
+  | { readonly type: 'audioBlocked'; readonly clipId: ClipId; readonly blocked: boolean }
   | { readonly type: 'frame'; readonly clipId: ClipId; readonly frame: number }
   | { readonly type: 'ended'; readonly clipId: ClipId; readonly natural: boolean }
   | { readonly type: 'waiting'; readonly clipIds: readonly ClipId[] }
@@ -478,6 +481,7 @@ export interface ITranscodeController {
 }
 
 export interface IMediaEngine {
+  unlockAudio(): void;
   clips(): readonly ClipInfo[];
   openClip(clip: ClipInfo): void;
   closeClip(clipId: ClipId): void;

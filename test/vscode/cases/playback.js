@@ -300,6 +300,9 @@ module.exports = [{
       const P = await lib.open(vs, h, lib.clip('audio_longer.mp4'));
       try {
         await P.waitFirstFrame();
+        const sound = (await P.ask('a11y')).controls.mute;
+        ok(sound['aria-label'] === 'Click to unmute' && sound['aria-pressed'] === 'true',
+          `autoplay reports blocked sound: ${JSON.stringify(sound)}`);
         // Plays until it stops by itself (generous wait, ends as soon as it stops).
         const smp = [];
         for (const w0 = Date.now(); Date.now() - w0 < 30000;) {

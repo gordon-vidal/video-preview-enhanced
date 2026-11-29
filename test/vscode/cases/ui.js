@@ -39,6 +39,7 @@ async function jumpChecks(P, ok, want) {
 
 module.exports = [{
   name: 'ui',
+  settings: { 'videoPreviewEnhanced.autoplay': false },
   async run(vs, h) {
     const R = lib.recorder();
     const P = await lib.open(vs, h, path.join(h.MEDIA, CLIP));
@@ -187,7 +188,9 @@ module.exports = [{
       await P.ask('click', { sel: ':focus' });
       await settle(300);
       s = await a11y();
-      const choices = s.panel.radios;
+      const choices = s.panel.radios.filter((x) => x.role === 'radio');
+      ok(s.panel.items.some((x) => x.role === 'switch' && x.label === 'Play when opened' && x.checked === 'false'),
+        `Play when opened is off: ${JSON.stringify(s.panel.items)}`);
       ok(s.panel.view === 'autoplay' && s.panel.label === 'Autoplay', `the Autoplay page: ${s.panel.view} ${s.panel.label}`);
       ok(choices.length === 3 && choices.every((x) => x.role === 'radio') && choices.filter((x) => x.checked === 'true').length === 1,
         `three radios, one checked: ${JSON.stringify(choices)}`);

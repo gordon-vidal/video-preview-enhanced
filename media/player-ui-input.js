@@ -215,7 +215,7 @@
       /** True within 300 ms of a pan's release: the click that follows it is not a play / pause click. */
       wasRecentPan: (/** @type {number} */ t = now()) => t - panEndedAt < PAN_CLICK_GUARD,
       cancel: () => end(true),
-      dispose() { end(true); for (const [t, ev, fn] of binds) t.removeEventListener(ev, fn); },
+      dispose() { end(true); for (const [t, ev, fn, opts] of binds) t.removeEventListener(ev, fn, opts); },
     };
   }
 

@@ -568,7 +568,7 @@ const withGlobals = (dom, fn) => {
     $('seek').fire('input');
     assert.strictEqual(tab().frame, 120, '#seek seeks');
     $('mute').fire('click');
-    assert.strictEqual(ui.getPrefs().muted, false, '#mute toggles');
+    assert.strictEqual(ui.getPrefs().muted, true, '#mute toggles sound off from the fresh default');
     $('now').fire('click');
     assert.strictEqual(ui.getPrefs().timeMode, 1, 'clicking the time (its #now span) cycles the format');
     assert.strictEqual($('now').textContent, widgets.VpeTime.fmtTimecode(120, 24));
@@ -1208,7 +1208,7 @@ const withGlobals = (dom, fn) => {
     assert.strictEqual($('play').getAttribute('aria-label'), 'Play all', 'Compare plays all');
     assert.match($('seek').getAttribute('aria-valuetext'), /^A 0:02\.000 of 0:10\.000, frame 49$/, 'the seek slider speaks the clock tile, letter first');
     const snd = (id) => cellOf(id).querySelector('[data-act="sound"]');
-    assert.strictEqual(snd('clip-0').getAttribute('aria-pressed'), 'false', 'muted by default');
+    assert.strictEqual(snd('clip-0').getAttribute('aria-pressed'), 'true', 'the default sound source is audible');
     snd('clip-1').fire('click');
     assert.deepStrictEqual([tab().soundId, ui.getPrefs().muted, engine.fake.soundSource], ['clip-1', false, 'clip-1'], 'the tile sound button picks the heard tile');
     assert.strictEqual(snd('clip-1').getAttribute('aria-label'), 'Mute B');

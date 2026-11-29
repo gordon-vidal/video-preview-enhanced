@@ -236,6 +236,14 @@ export class AudioOutput implements TimeSource {
     segment.when = when + buf.duration;
   }
 
+  private autoplayBlocked = false;
+
+  private reportAutoplayBlock(blocked: boolean): void {
+    if (this.autoplayBlocked === blocked) return;
+    this.autoplayBlocked = blocked;
+    this.host.onAutoplayMute(blocked);
+  }
+
   audioBlocked(): boolean {
     if (!this.backend || !this.host.enabled() || this.unlocked || this.resting) return false;
     if (this.backend.state === 'running') this.unlocked = true;
@@ -255,7 +263,7 @@ export class AudioOutput implements TimeSource {
     }
     this.unlocked = true;
     if (!this.host.playing()) this.restLater();
-    if (!this.muted) this.host.onAutoplayMute(false);
+    this.reportAutoplayBlock(false);
     this.host.onRunning();
   }
 
@@ -266,7 +274,7 @@ export class AudioOutput implements TimeSource {
     if (this.resting || (this.unlocked && backend.state === 'suspended')) this.wakeAudio(backend);
     else if (backend.state === 'suspended') {
       this.resume();
-      if (backend.state === 'suspended' && !this.muted) this.host.onAutoplayMute(true);
+      if (backend.state === 'suspended' && !this.muted) this.reportAutoplayBlock(true);
     } else if (backend.state === 'running') this.unlocked = true;
   }
 
@@ -316,7 +324,10 @@ export class AudioOutput implements TimeSource {
   setVolume(volume: number, muted: boolean): void {
     this.volume = volume;
     this.muted = muted;
-    if (!muted && this.backend?.state === 'suspended' && !this.resting) this.resume();
+    if (!muted && this.backend?.state === 'suspended' && !this.resting) {
+      this.resume();
+      if (this.host.playing() && this.audioBlocked()) this.reportAutoplayBlock(true);
+    }
     this.applyGain();
   }
 

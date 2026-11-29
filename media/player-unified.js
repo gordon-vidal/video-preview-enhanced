@@ -24,7 +24,7 @@
    * @typedef {import('./unified-contracts').UnifiedControllerApi} UnifiedControllerApi
    * @typedef {import('./unified-contracts').HostToPageMessage} HostToPageMessage
    * @typedef {import('./unified-contracts').ClipSpec & { [k: string]: any }} ClipSpec
-   * @typedef {{ onFrame: (frame: number) => void, onReady: () => void, onMeta: () => void,
+   * @typedef {{ onAudioBlocked: (blocked: boolean) => void, onFrame: (frame: number) => void, onReady: () => void, onMeta: () => void,
    *   onEnded: (info?: { natural?: boolean, stopped?: boolean }) => void, post: (m: any) => void, log: (...a: any[]) => void,
    *   wake: () => void, showMessage: (msg?: string, hint?: string) => void,
    *   toast: (text: string, ms?: number) => void, getRate: () => number, getLoop: () => boolean,
@@ -193,7 +193,7 @@
         log: hooks.log,
         showMessage: (/** @type {any} */ msg, /** @type {any} */ hint) => hooks.showMessage(msg, hint),
         toast: (/** @type {any} */ text, /** @type {any} */ ms) => hooks.toast(text, ms),
-        getState: () => ({}), setMuteUi: () => {},
+        getState: () => ({}), setMuteUi: (blocked) => hooks.onAudioBlocked(blocked),
         // The decoder's wake (a worker message, a decoded frame) runs the page's shared tick loop.
         onReady: () => hooks.onReady(), onMeta: () => hooks.onMeta(), wake: () => hooks.wake(),
         onEnded: (/** @type {any} */ _p, /** @type {any} */ info) => hooks.onEnded(info),
@@ -418,6 +418,9 @@
      * @type {Record<string, (...a: any[]) => any>}
      */
     const pageEngine = {
+      unlockAudio: () => {
+        for (const player of players.values()) player.unlockAudio?.();
+      },
       cueAt: (/** @type {string} */ id, /** @type {number} */ t, /** @type {number} */ track) => cueAt(id, t, track),
       selectSubtitle: (/** @type {string} */ id, /** @type {number} */ track) => selectSubtitle(id, track),
       packetIndex: (/** @type {string} */ id) => xrayHost.packetIndex(id),
@@ -479,6 +482,7 @@
       /** @type {PlayerHooks} */
       const hooks = {
         clock,
+        onAudioBlocked: (blocked) => { if (port && players.get(id) === port) ui?.onAudioBlocked(id, blocked); },
         onFrame: (f) => { if (port && players.get(id) === port) playback.onFrame(id, f); markReady(); notePresented(id, f); },
         // media/engine.js says ready once its file is open, before a picture: the overlay waits for one (isReady).
         onReady: () => { if (isReady(players.get(id))) markReady(); if (ui) ui.render(); scheduleTick(); },
@@ -717,6 +721,7 @@
     function disposePlayer(id) {
       const p = players.get(id);
       players.delete(id);
+      if (p && !disposed) ui?.onAudioBlocked(id, false);
       playback.removeTile(id);
       lastShown.delete(id);
       if (cfg.debug) debugRestored.delete(id);

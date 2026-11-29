@@ -1,7 +1,7 @@
 'use strict';
 // node test/run.js unit --grep playback_prefs: volume, rate, timeMode and stepSize persist in globalState across
-// viewers (one video or several) and VS Code sessions, and broadcast live to open viewers; muted is never persisted.
-// The page side (muted by default, a video without sound dims the mute button) is test/host/player_ui_test.js and
+// viewers (one video or several) and VS Code sessions, and broadcast live to open viewers. Mute is inherited by new tabs.
+// The page side (a video without sound dims the mute button) is test/host/player_ui_test.js and
 // player_ui_lifecycle_test.js.
 const assert = require('assert');
 const fs = require('fs');
@@ -21,22 +21,22 @@ const KEY = 'videoPreviewEnhanced.playbackPrefs';
 
     const settings = { 'videoPreviewEnhanced.compare.openTogether': false };
 
-    // 1. Fresh session starts with default playback prefs in cfg.prefs (no muted property in shared prefs).
+    // 1. Fresh session starts with default playback prefs in cfg.prefs.
     const h1 = load({ state, settings });
     const s1 = h1.open(fileA);
     await s1.shown;
     const cfg1 = webviewConfig(s1.panel.webview);
     assert.strictEqual(cfg1.prefs.volume, 1);
-    assert.strictEqual(cfg1.prefs.muted, undefined);
+    assert.strictEqual(cfg1.prefs.muted, false);
     assert.strictEqual(cfg1.prefs.rate, 1);
     assert.strictEqual(cfg1.prefs.timeMode, 0);
     assert.strictEqual(cfg1.prefs.stepSize, null);
 
-    // 2. Explicit user changes persist volume, rate, timeMode, stepSize to globalState; muted is not persisted.
+    // 2. Explicit user changes persist to globalState, including the last mute choice.
     const writes0 = h1.context.stateWrites || 0;
-    await s1.send({ type: 'playbackPrefs', volume: 0.35, muted: false, rate: 1.75, timeMode: 2 });
+    await s1.send({ type: 'playbackPrefs', volume: 0.35, muted: true, rate: 1.75, timeMode: 2 });
     assert.strictEqual(h1.context.stateWrites, writes0 + 1);
-    assert.deepStrictEqual(state.get(KEY), { volume: 0.35, rate: 1.75, timeMode: 2, stepSize: null });
+    assert.deepStrictEqual(state.get(KEY), { volume: 0.35, rate: 1.75, timeMode: 2, stepSize: null, muted: true });
     await s1.send({ type: 'playbackPrefs', volume: 0.35, rate: 1.75, timeMode: 2 });
     assert.strictEqual(h1.context.stateWrites, writes0 + 1, 'identical prefs do not rewrite globalState');
 
@@ -47,7 +47,7 @@ const KEY = 'videoPreviewEnhanced.playbackPrefs';
     await s2.send({ type: 'ready' });
     const cfg2 = webviewConfig(s2.panel.webview);
     assert.strictEqual(cfg2.prefs.volume, 0.35);
-    assert.strictEqual(cfg2.prefs.muted, undefined);
+    assert.strictEqual(cfg2.prefs.muted, true);
     assert.strictEqual(cfg2.prefs.rate, 1.75);
     assert.strictEqual(cfg2.prefs.timeMode, 2);
 
@@ -73,7 +73,7 @@ const KEY = 'videoPreviewEnhanced.playbackPrefs';
     await s3.shown;
     const cfg3 = webviewConfig(s3.panel.webview);
     assert.strictEqual(cfg3.prefs.volume, 0.35);
-    assert.strictEqual(cfg3.prefs.muted, undefined);
+    assert.strictEqual(cfg3.prefs.muted, true);
     assert.strictEqual(cfg3.prefs.rate, 1.75);
     assert.strictEqual(cfg3.prefs.timeMode, 2);
 
@@ -82,21 +82,21 @@ const KEY = 'videoPreviewEnhanced.playbackPrefs';
     await h2.vscode._commands['videoPreviewEnhanced.compare'](null, [fileA, fileB].map(h2.vscode.Uri.file));
     const cmpCfg = cmpPanel.cfg();
     assert.strictEqual(cmpCfg.prefs.volume, 0.35);
-    assert.strictEqual(cmpCfg.prefs.muted, undefined);
+    assert.strictEqual(cmpCfg.prefs.muted, true);
     assert.strictEqual(cmpCfg.prefs.rate, 1.75);
     assert.strictEqual(cmpCfg.prefs.timeMode, 2);
     await cmpPanel.send({ type: 'playbackPrefs', volume: 0.8, rate: 0.5, timeMode: 1 });
-    assert.deepStrictEqual(state.get(KEY), { volume: 0.8, rate: 0.5, timeMode: 1, stepSize: null });
+    assert.deepStrictEqual(state.get(KEY), { volume: 0.8, rate: 0.5, timeMode: 1, stepSize: null, muted: true });
 
     // 5. Invalid values are ignored in favour of previous or default values.
     await s3.send({ type: 'playbackPrefs', volume: -2, rate: 99, timeMode: 7 });
-    assert.deepStrictEqual(state.get(KEY), { volume: 0.8, rate: 0.5, timeMode: 1, stepSize: null });
+    assert.deepStrictEqual(state.get(KEY), { volume: 0.8, rate: 0.5, timeMode: 1, stepSize: null, muted: true });
     state.set(KEY, { volume: 'bad', rate: 0, timeMode: -1 });
     const s4 = h2.open(fileB);
     await s4.shown;
     const cfg4 = webviewConfig(s4.panel.webview);
     assert.strictEqual(cfg4.prefs.volume, 1);
-    assert.strictEqual(cfg4.prefs.muted, undefined);
+    assert.strictEqual(cfg4.prefs.muted, false);
     assert.strictEqual(cfg4.prefs.rate, 1);
     assert.strictEqual(cfg4.prefs.timeMode, 0);
     cmpPanel.panel.dispose();

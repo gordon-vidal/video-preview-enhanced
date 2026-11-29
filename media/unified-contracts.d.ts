@@ -118,6 +118,7 @@ export interface DrawOptions {
  * controller feature simply stays off without them.
  */
 export interface EngineAdapter {
+  unlockAudio?(): void;
   /** The clips known now (registerClip / unregisterClip change it in place). */
   readonly clips: ReadonlyArray<ClipSpec>;
   getClip(id: string): ClipMeta | null;
@@ -412,6 +413,7 @@ export interface HostAdapter {
 
 /** What VpePlayerUi.create() returns. */
 export interface UnifiedControllerApi {
+  onAudioBlocked(clipId: string, blocked: boolean): void;
   render(): void;
   onHostMessage(msg: HostToPageMessage | { type: string; [field: string]: any }): void;
   /**

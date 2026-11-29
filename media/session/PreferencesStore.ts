@@ -14,7 +14,7 @@ const TRANSCODE: readonly TranscodeMode[] = ['auto', 'always', 'off'];
 const RAIL_LAYOUT: readonly RailLayout[] = ['list', 'grid'];
 
 export const DEFAULT_PREFS: SessionPrefs = {
-  rate: 1, volume: 0.85, muted: true, onEnd: 'off', picture: 'fit', transcode: 'auto',
+  rate: 1, volume: 0.85, muted: false, onEnd: 'off', picture: 'fit', transcode: 'auto',
   railWidth: 240, railColumns: 1, railLayout: 'list',
 };
 

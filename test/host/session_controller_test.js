@@ -100,12 +100,36 @@ test('speed: clamped 0.25-4 in 0.05 steps, presets walk the ladder and persist',
 
 test('volume and mute: clamped, raising the volume unmutes, the sound route follows', () => {
   const { s, engine, run } = setup();
-  assert.strictEqual(s.transport.value.muted, true);
+  assert.strictEqual(s.transport.value.muted, false);
+  run({ type: 'setMuted', muted: true });
   run({ type: 'setVolume', volume: 3 });
   assert.strictEqual(s.transport.value.volume, 1);
   assert.strictEqual(s.transport.value.muted, false);
   run({ type: 'toggleMute' });
   assert.deepStrictEqual(engine.last('setAudioRouting')[0], { source: 'a', volume: 1, muted: true });
+});
+
+test('blocked sound unlocks without muting or pausing', () => {
+  const { s, engine, run } = setup();
+  run({ type: 'setMuted', muted: false }, { type: 'play' });
+  s.handlePlaybackEvent({ type: 'audioBlocked', clipId: 'a', blocked: true });
+  assert.strictEqual(s.transport.value.audioBlocked, true);
+  run({ type: 'toggleMute' });
+  assert.strictEqual(engine.callsOf('unlockAudio').length, 1);
+  assert.strictEqual(s.transport.value.muted, false);
+  assert.strictEqual(s.transport.value.playing, true);
+  s.handlePlaybackEvent({ type: 'audioBlocked', clipId: 'a', blocked: false });
+  assert.strictEqual(s.transport.value.audioBlocked, false);
+});
+
+test('Compare reports blocked audio for the selected sound source', () => {
+  const { s, run } = setup({ clips: [clip('a'), clip('b')] });
+  s.handlePlaybackEvent({ type: 'audioBlocked', clipId: 'b', blocked: true });
+  assert.strictEqual(s.transport.value.audioBlocked, false);
+  run({ type: 'setSound', clipId: 'b' });
+  assert.strictEqual(s.transport.value.audioBlocked, true);
+  run({ type: 'setSound', clipId: 'a' });
+  assert.strictEqual(s.transport.value.audioBlocked, false);
 });
 
 test('prefs come back from storage, sanitized', () => {

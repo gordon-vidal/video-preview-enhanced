@@ -107,6 +107,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
   let anchorAc = 0;
   let waking = false;
   const events = decoderPort.createPortEvents();
+  let audioSuspended = model.audioSuspended === true;
   const p = {
     clip, edge, timing: tm,
     meta: /** @type {any} */ ({ duration: tm.duration, size: 1e6 }),
@@ -184,6 +185,12 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
     },
     setOutputSize() { return false; },
     close() { p.dispose(); },
+    unlockAudio() {
+      if (!audioSuspended) return;
+      audioSuspended = false;
+      note({ op: 'unlockAudio' });
+      hooks.onAudioBlocked(false);
+    },
     // ---- transport ----
     seekFrame(i, force = false, land = 0) {
       note({ op: 'seekFrame', frame: i, land, ...callState() });
@@ -211,6 +218,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
       hooks.wake();
       if (p.playing || p.disposed) return;
       p.playing = true;
+      if (audioSuspended && !hooks.getMuted()) hooks.onAudioBlocked(true);
       p.catchUp = false;
       if (ts) ts.resume();
       stopAhead();

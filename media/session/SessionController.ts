@@ -51,6 +51,7 @@ export class SessionController implements ISessionController {
   private readonly ui: PanelAndChromeManager;
   private readonly available: ChromeAvailability;
   private readonly cleanups: (() => void)[] = [];
+  private readonly blockedAudio = signal<ReadonlySet<ClipId>>(new Set());
   private readonly engineClips = new Set<ClipId>();
   /** Bumped by every discontinuous seek (PlaybackPlan.seekId). */
   private readonly seekId = signal(0);
@@ -98,6 +99,7 @@ export class SessionController implements ISessionController {
         rate: p.rate,
         volume: p.volume,
         muted: p.muted,
+        audioBlocked: this.audioBlocked(this.compare.view.value.soundId, this.blockedAudio.value),
         onEnd: p.onEnd,
         loading: this.clock.loading.value,
         ab: { ...this.ab.view.value, endTarget: this.ab.endTarget(c ? Math.max(0, c.frames - 1) : 0) },
@@ -228,7 +230,11 @@ export class SessionController implements ISessionController {
       case 'stepRatePreset': this.clock.stepRatePreset(cmd.direction); this.toast(`${this.prefs.prefs.peek().rate}×`); return;
       case 'setVolume': this.clock.setVolume(cmd.volume); return;
       case 'setMuted': this.clock.setMuted(cmd.muted); return;
-      case 'toggleMute': this.clock.toggleMute(); return;
+      case 'unlockAudio': this.engine.unlockAudio(); return;
+      case 'toggleMute':
+        if (!this.prefs.prefs.peek().muted && this.transport.peek().audioBlocked) this.engine.unlockAudio();
+        else this.clock.toggleMute();
+        return;
       case 'setOnEnd':
         // Play next in folder needs a folder.
         if (cmd.mode !== 'next' || this.available.nextInFolder) this.clock.setOnEnd(cmd.mode);
@@ -423,6 +429,18 @@ export class SessionController implements ISessionController {
     }
   }
 
+  private audioBlocked(source: ClipId | null, blocked: ReadonlySet<ClipId>): boolean {
+    return source !== null && blocked.has(source);
+  }
+
+  private setAudioBlocked(id: ClipId, blocked: boolean): void {
+    if (this.blockedAudio.peek().has(id) === blocked) return;
+    const next = new Set(this.blockedAudio.peek());
+    if (blocked) next.add(id);
+    else next.delete(id);
+    this.blockedAudio.value = next;
+  }
+
   private onPlayback(e: PlaybackEvent): void {
     const clockId = this.compare.clock.peek()?.id ?? null;
     switch (e.type) {
@@ -445,6 +463,7 @@ export class SessionController implements ISessionController {
         }
         return;
       }
+      case 'audioBlocked': this.setAudioBlocked(e.clipId, e.blocked && this.compare.has(e.clipId)); return;
       case 'waiting': this.clock.setWaiting(e.clipIds.filter((id) => this.compare.has(id))); return;
       case 'clipInfo': {
         const prevFps = this.clock.fps();
@@ -526,7 +545,7 @@ export class SessionController implements ISessionController {
     const want = new Set(tiles.map((c) => c.id));
     untracked(() => this.clock.retainWaiting([...want]));
     for (const id of [...this.engineClips]) {
-      if (!want.has(id)) { this.engineClips.delete(id); this.engine.closeClip(id); }
+      if (!want.has(id)) { this.engineClips.delete(id); this.setAudioBlocked(id, false); this.engine.closeClip(id); }
     }
     for (const c of tiles) {
       if (!this.engineClips.has(c.id)) { this.engineClips.add(c.id); this.engine.openClip(c); }

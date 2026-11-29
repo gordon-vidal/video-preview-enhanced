@@ -31,12 +31,12 @@ const PB = 'videoPreviewEnhanced.playbackPrefs';
 
 (async () => {
   // Sanitising: out-of-range values keep the base, two decimals, step sizes from the known list.
-  assert.deepStrictEqual(sanitizePlaybackPrefs(undefined), { volume: 1, rate: 1, timeMode: 0, stepSize: null });
+  assert.deepStrictEqual(sanitizePlaybackPrefs(undefined), { volume: 1, rate: 1, timeMode: 0, stepSize: null, muted: false });
   assert.deepStrictEqual(sanitizePlaybackPrefs({ volume: 0.456, rate: 2.5, timeMode: 2, stepSize: 'frames5' }),
-    { volume: 0.46, rate: 2.5, timeMode: 2, stepSize: 'frames5' });
+    { volume: 0.46, rate: 2.5, timeMode: 2, stepSize: 'frames5', muted: false });
   assert.deepStrictEqual(sanitizePlaybackPrefs({ volume: 2, rate: 9, timeMode: 7, stepSize: 'x' }, { volume: 0.5, rate: 1.5, timeMode: 1, stepSize: 10 }),
-    { volume: 0.5, rate: 1.5, timeMode: 1, stepSize: 10 });
-  assert.deepStrictEqual(sanitizePlaybackPrefs('junk'), { volume: 1, rate: 1, timeMode: 0, stepSize: null });
+    { volume: 0.5, rate: 1.5, timeMode: 1, stepSize: 10, muted: false });
+  assert.deepStrictEqual(sanitizePlaybackPrefs('junk'), { volume: 1, rate: 1, timeMode: 0, stepSize: null, muted: false });
   assert.strictEqual(sanitizePlaybackPrefs({ stepSize: null }, { volume: 1, rate: 1, timeMode: 0, stepSize: 5 }).stepSize, null);
 
   // prefTarget: a workspace value is written back to the workspace, else global.
@@ -142,12 +142,16 @@ const PB = 'videoPreviewEnhanced.playbackPrefs';
   await t.s.rememberPlaybackPrefs(want, a);
   assert.strictEqual(a.posts.length, 0, 'the sender gets no echo');
   for (const p of [b, cp]) assert.deepStrictEqual(p.posts, [{ type: 'playbackPrefs', prefs: want }]);
-  assert.deepStrictEqual(t.store.get(PB), want);
+  assert.deepStrictEqual(t.store.get(PB), { ...want, muted: false });
   assert.strictEqual(t.s.rememberPlaybackPrefs({ ...want }, a), undefined);
   assert.strictEqual(b.posts.length, 1, 'unchanged: nothing sent');
+  await t.s.rememberPlaybackPrefs({ muted: true }, a);
+  assert.strictEqual(t.store.get(PB).muted, true);
+  assert.strictEqual(b.posts.length, 1, 'mute stays local to the open tab');
+  assert.strictEqual(sanitizePlaybackPrefs({ muted: 'false' }, t.store.get(PB)).muted, true);
   // A partial or invalid update keeps what was stored.
   await t.s.rememberPlaybackPrefs({ volume: 'loud', rate: 3 }, a);
-  assert.deepStrictEqual(t.store.get(PB), { volume: 0.5, rate: 3, timeMode: 2, stepSize: 'frame' });
+  assert.deepStrictEqual(t.store.get(PB), { volume: 0.5, rate: 3, timeMode: 2, stepSize: 'frame', muted: true });
   assert.strictEqual(t.s.rememberPlaybackPrefs(null, a), undefined);
   assert.strictEqual(t.s.rememberPlaybackPrefs('x', a), undefined);
   // Without globalState (before activate) nothing happens.

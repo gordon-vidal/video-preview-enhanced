@@ -7,13 +7,14 @@
 // Zero build step; output renders cleanly inside T3 Code's 728 px inline html_render frame.
 const fs = require('fs');
 const path = require('path');
-const { barHtml, playFlashHtml } = require('../../src/bar');
+const { barHtml, playFlashHtml, unmutePillHtml } = require('../../src/bar');
 const { folderRailHtml } = require('../../src/folder-rail-html');
 
 const ROOT = path.join(__dirname, '..', '..');
 
 const SCENARIOS = {
   single: { tiles: ['clip-0'], capture: false, layout: 'grid', railOpen: false, label: 'Single video (1×1)' },
+  'autoplay-muted': { tiles: ['clip-0'], frame: 0, audioBlocked: true, label: 'Autoplay: Click to unmute' },
   'single-rail': { tiles: ['clip-0'], capture: false, layout: 'grid', railOpen: true, label: 'Single video + Folder Rail' },
   'capture-waiting': { tiles: ['clip-0'], capture: true, layout: 'grid', railOpen: false, label: 'Compare ready (1×1, Capture ON)' },
   'grid-2': { tiles: ['clip-0', 'clip-1'], capture: true, layout: 'grid', railOpen: false, label: 'Compare 2×1 Grid' },
@@ -85,6 +86,7 @@ function stageMarkupHtml() {
       <div id="overlay" hidden><div id="message"></div><div id="hint"></div><button id="action" class="vpe-btn vpe-btn-main" type="button" hidden></button></div>
       <div id="dropHint" hidden aria-hidden="true">Drop to compare</div>
       ${playFlashHtml}
+      ${unmutePillHtml}
       <div class="splitter h" id="splitter" hidden><div class="splitter-bar"></div></div>
       <div id="divider" role="slider" tabindex="0" aria-label="Split position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" hidden><div class="h">⇄</div></div>
       <div id="toast" hidden aria-hidden="true"></div>
@@ -469,6 +471,7 @@ ${inlinedScripts}
     tickMs: 42,
     onChange: (ws, ui) => { chrome(ws, ui); simulateSeekLatency(ws); },
   });
+  engine.unlockAudio = () => ui$.onAudioBlocked('clip-0', false);
   host.connect(ui$.onHostMessage);
   harnessReady = true;
   globalThis.__vpeMockup = { ui: ui$, host, engine };
@@ -519,6 +522,10 @@ ${inlinedScripts}
   function loadScenario(key) {
     const sc = SCENARIOS[key] || SCENARIOS.single;
     ui$.setState(S.createWorkspaceState(sc));
+    const blocked = sc.audioBlocked === true;
+    ui$.onAudioBlocked('clip-0', blocked);
+    ui$.session().execute({ type: 'setOnEnd', mode: blocked ? 'loop' : 'off' });
+    if (blocked) ui$.session().execute({ type: 'play' });
     if (sc.railOpen) ui$.rail.show();
     else if (ui$.rail.isOpen()) ui$.rail.close();
     if ((sc.rate || 1) !== ui$.getPrefs().rate) ui$.dispatch('rateSet', sc.rate || 1);

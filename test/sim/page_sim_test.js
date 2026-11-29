@@ -22,6 +22,7 @@ const { test, done } = createRunner('page_sim', KNOWN);
 
 const clip = (id, fps, frames, extra = {}) => ({ id, name: `${id.toLowerCase()}.mp4`, fps, frames, width: 1280, height: 720, ...extra });
 const A30 = clip('A', 30, 90);
+
 /** The oracle's frame for tile `id` at the tab's shared frame, from the clips' fixture numbers (test/sim/oracle.js). */
 const oracle = (page, clips, id, t = page.tab()) => {
   const by = Object.fromEntries(clips.map((c) => [c.id, c]));
@@ -136,6 +137,33 @@ test('timing model: NTSC, ms-rounded timestamps, start offset, gaps and VFR numb
   const early = buildTiming({ fps: 30, frames: 90, dataEndsAt: 45, gop: 15 });
   assert.strictEqual(early.pics.length, 45);
   assert.deepStrictEqual(early.pics.filter((p) => p.key).map((p) => p.i), [0, 15, 30]);
+});
+
+test('autoplay: blocked sound unlocks from the picture, pill, or M without pausing', () => {
+  for (const gesture of ['picture', 'pill', 'mute', 'm']) {
+    withPage(`audio-blocked-${gesture}`, {
+      clips: [{ ...A30, hasAudio: true }], cfg: { prefs: { autoplay: true } }, model: () => ({ audioSuspended: true }),
+    }, (page) => {
+      page.open().advance(200);
+      const pill = page.dom.$('unmutePill');
+      const mute = page.dom.$('mute');
+      assert.strictEqual(pill.hidden, false);
+      assert.strictEqual(mute.classList.contains('muted'), true);
+      assert.strictEqual(mute.getAttribute('aria-label'), 'Click to unmute');
+      if (gesture === 'm') page.doc.body.fire('keydown', { key: 'm' });
+      else {
+        const target = gesture === 'picture' ? page.dom.$('cells').querySelector('canvas') : page.dom.$(gesture === 'mute' ? 'mute' : 'unmutePill');
+        target.fire('pointerdown', { pointerType: 'mouse', button: 0 });
+        target.fire('click', { detail: 1, button: 0 });
+      }
+      assert.strictEqual(edgeOf(page.player(), 'unlockAudio').length, 1);
+      assert.strictEqual(pill.hidden, true);
+      assert.strictEqual(mute.classList.contains('muted'), false);
+      assert.strictEqual(page.ui.getPrefs().muted, false);
+      assert.strictEqual(page.ui.session().chrome.value.toast, null);
+      assert.strictEqual(page.tab().playing, true);
+    });
+  }
 });
 
 // ---- the "from S2" fixes of section 3.5 ----
