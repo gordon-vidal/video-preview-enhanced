@@ -2,18 +2,16 @@
 
 ## Unreleased
 
-- **Decoder restarts:** seeks, frame steps, and pauses made while a decoder reopens survive the restart, including during HLS quality changes. If the replacement fails during a playback update, the loading indicator clears.
+## 0.13.3 (2026-11-29)
 
-- **Compare with an offset clock tile:** playback continues while the shared timeline is outside the clock tile's clip, including after a loop wraps to the start.
-
-- **Play after a failed seek:** pressing Play retries the failed target. In Compare, a tile that fails to seek stays paused while the other tiles continue.
-
-- **Resume after switching tabs:** returning to a video while its sound is still playing past the last picture resumes from the decoder's seek instead of starting the video over.
-
-- **Play right after seeking away from the end:** pressing Play on the last frame while a seek elsewhere was still decoding started the video over from the beginning; it now plays from where you sought.
+Snappier playback, tighter Compare synchronization, and smoother TrueHD audio — backed by a new modular playback core (timeline, seek planner, transport, Compare sync, audio output, media clock, and preview scheduler).
 
 - **TrueHD sound:** videos with Dolby TrueHD (or other sound in very short frames) no longer hitch about 0.7 s after Play, alone or in Compare.
-
+- **Decoder restarts:** seeks, frame steps, and pauses made while a decoder reopens survive the restart, including during HLS quality changes. If the replacement fails during a playback update, the loading indicator clears.
+- **Compare with an offset clock tile:** playback continues while the shared timeline is outside the clock tile's clip, including after a loop wraps to the start.
+- **Play after a failed seek:** pressing Play retries the failed target. In Compare, a tile that fails to seek stays paused while the other tiles continue.
+- **Resume after switching tabs:** returning to a video while its sound is still playing past the last picture resumes from the decoder's seek instead of starting the video over.
+- **Play right after seeking away from the end:** pressing Play on the last frame while a seek elsewhere was still decoding started the video over from the beginning; it now plays from where you sought.
 - **Loop from a range start:** with only A set, reaching the end of the video loops back to A.
 
 ## 0.13.2 (2026-11-28)
