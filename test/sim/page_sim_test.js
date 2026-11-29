@@ -12,6 +12,11 @@ const expectOr = (ok, message, evidence) => { if (!ok) throw Object.assign(new E
 
 /** Current-code bugs (docs/TESTING.md "Known issues"); each matcher checks the bug's own evidence. */
 const KNOWN = {
+  'Compare: a video added while playing reaches the shared frame after opening': {
+    reason: 'the only seek was sent before the follower opened',
+    matches: (e) => e.evidence?.before.some((seek) => seek.frame >= 150)
+      && e.evidence.after.length === 0 && e.evidence.wanted - e.evidence.shown >= 100,
+  },
   'dispose: the hide timer of a toast does not outlive the page': {
     reason: 'media/controls.js toast() keeps a bare setTimeout that dispose does not clear',
     matches: (e) => !!e.evidence && e.evidence.frames === 0 && e.evidence.timers === 1
@@ -293,6 +298,29 @@ test('6f6c1dd a seek to the frame shown settles: the page rests on it and the ba
 });
 
 const SHORT_CLOCK = { clips: [clip('A', 30, 60), clip('B', 30, 300)], tiles: ['A', 'B'] };
+
+test('Compare: a video added while playing reaches the shared frame after opening', () => {
+  const a = clip('A', 30, 3000);
+  const b = clip('B', 30, 30000);
+  withPage('cmp-add-playing', { clips: [a], model: (c) => c.id === 'B' ? { openMs: 300 } : {} }, (page) => {
+    page.open().settle();
+    page.act('playPause');
+    page.advance(5000);
+    page.send({ type: 'openVideo', clipId: 'B', label: 'b.mp4', clip: b, compare: true });
+    page.runUntil(() => page.player('B')?.edge.some((e) => e.ev === 'open'), 2000, 'B opens');
+    page.advance(1000);
+    const decoder = page.player('B');
+    const wanted = oracle(page, [a, b], 'B');
+    const shown = decoder.portFacts().shown;
+    assert.ok(page.tab().playing, 'the group is still playing');
+    const opened = decoder.edge.findIndex((e) => e.ev === 'open');
+    const seek = (e) => e.op === 'seekFrame' || e.op === 'seekTime';
+    expectOr(shown === wanted, `B shows ${shown}, expected ${wanted}`, {
+      shown, wanted, before: decoder.edge.slice(0, opened).filter(seek),
+      after: decoder.edge.slice(opened + 1).filter(seek),
+    });
+  });
+});
 
 test('114efe4 Compare: when a shorter clock ends, the longer follower pauses too and stays paused on a seek', () => {
   withPage('cmp-short-clock', SHORT_CLOCK, (page) => {

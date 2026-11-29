@@ -450,16 +450,22 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
   }
   function playTick() {
     let mt = p.now();
-    // Decoding slower than playback (decodeFps): the decoded run grows at that rate; behind, it skips (catchUp).
-    const dfps = knob('decodeFps', Infinity);
-    if (dfps < Infinity) {
-      const grow = Math.floor(((clock.now() - hiAt) / 1000) * dfps);
-      if (grow > 0) { run.hi = Math.min(lastPic, run.hi + grow); hiAt = clock.now(); }
-    }
     const due = mt + 0.25 / tm.fps;
     let k = p.shownK;
     while (k + 1 <= lastPic && pics[k + 1].t <= due) k++;
-    if (dfps === Infinity) run.hi = Math.min(lastPic, Math.max(run.hi, k + PLAY_AHEAD));
+    // A follower far outside its decoded window must decode the intervening pictures.
+    const farBehind = p.followerClock && k > run.hi + Math.ceil(tm.fps / 2);
+    const dfps = knob('decodeFps', farBehind ? tm.fps : Infinity);
+    if (dfps === Infinity) {
+      run.hi = Math.min(lastPic, Math.max(run.hi, k + PLAY_AHEAD));
+      hiAt = clock.now();
+    } else {
+      const grow = Math.floor(((clock.now() - hiAt) / 1000) * dfps + 1e-8);
+      if (grow > 0) {
+        run.hi = Math.min(lastPic, run.hi + grow);
+        hiAt += grow * 1000 / dfps;
+      }
+    }
     const err = (model.errorsAt || []).find((e) => e.frame > frameAtOf(tm, p.shownT ?? tm.startT) && e.frame <= frameAtOf(tm, pics[k].t));
     if (err) {
       // `tries` failures at this spot before it decodes; three in a row stop playback there (9f79ff9).

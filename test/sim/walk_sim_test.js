@@ -277,6 +277,65 @@ function walk(kind, seed, steps) {
   });
 }
 
+function walkJoin(action, seed) {
+  const r = mulberry32(seed);
+  const a = clip('A', 30, 3000);
+  const b = clip('B', 30, 30000);
+  const c = clip('C', 30, 30000);
+  const clips = [a, b, c];
+  const id = action === 'replace' ? 'C' : 'B';
+  const tiles = action === 'add' ? ['A'] : ['A', 'B'];
+  withPage(`walk-join-${action}`, {
+    clips, tiles, seed, model: (clip) => clip.id === id ? { openMs: 250 + r() * 100, seekBaseMs: 40 + r() * 40 } : {},
+  }, (page) => {
+    page.open().settle();
+    page.act('playPause');
+    page.advance(4000 + r() * 2000);
+    const old = page.player(id);
+    if (action === 'add') page.send({ type: 'openVideo', clipId: id, clip: b, compare: true });
+    else if (action === 'replace') page.send({ type: 'replaceTile', oldId: 'B', newId: id, clip: c });
+    else page.send({ type: 'libav', clipId: id, meta: { native: false } });
+    page.runUntil(() => {
+      const p = page.player(id);
+      return p && old !== p && p.edge.some((e) => e.ev === 'open');
+    }, 2000, `${action}: ${id} opens`);
+    const p = page.player(id);
+    const open = p.edge.find((e) => e.ev === 'open');
+    const deadline = open.at + 1000;
+    let joined = false;
+    page.onFrame(() => {
+      const tab = page.tab();
+      const want = tileFrame(tab.frame, clips.find((clip) => clip.id === id), a, S.getOffset(tab, id));
+      const shown = p.portFacts().shown;
+      const matches = shown === want && p.isPlaying();
+      if (joined || page.clock.now() >= deadline) {
+        const seeks = p.edge.filter((e) => e.op === 'seekFrame' || e.op === 'seekTime');
+        check(matches, '10 (join)', `${action} seed ${seed}: ${id} shows ${shown}, expected ${want}`,
+          { joined, shown, want, oldSeek: seeks.find((e) => e.seq < open.seq && e.frame >= 100),
+            newSeek: seeks.find((e) => e.seq > open.seq) });
+      }
+      joined ||= matches;
+    });
+    page.advance(1600);
+    assert.ok(page.tab().playing, 'group continues playing');
+  });
+}
+
+for (const action of ['add', 'replace', 'restart']) {
+  test(`Compare join walk: ${action} while playing`, () => {
+    const dropped = [];
+    for (const seed of [17, 53, 131]) {
+      try { walkJoin(action, seed); } catch (e) {
+        const d = e.evidence;
+        if (action === 'restart' || e.inv !== '10 (join)' || d.joined || !d.oldSeek
+          || d.newSeek || d.want - d.shown < 60) throw e;
+        dropped.push(seed);
+      }
+    }
+    if (dropped.length) console.log(`KNOWN Compare join walk ${action}: only seek sent before open (seeds ${dropped.join(' ')})`);
+  });
+}
+
 const one = process.env.VPE_SIM_SEED !== undefined && process.env.VPE_SIM_SEED !== '' ? Number(process.env.VPE_SIM_SEED) : null;
 const count = Number(process.env.VPE_SIM_WALKS) || 50;
 const seeds = one !== null ? [one] : Array.from({ length: count }, (_, i) => i + 1);
