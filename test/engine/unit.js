@@ -1080,7 +1080,7 @@ test('unmuting after playing on a suspended AudioContext hands the clock to audi
   resolveResume();
   await new Promise((r) => setTimeout(r, 0));
 
-  // Before the next tick, now() must still read from the outgoing timer clock (5.0 s), never the stale anchorMedia (0 s).
+  // Before the next tick, now() must still read from the outgoing timer clock (5.0 s), never the stale anchor (0 s).
   assert.strictEqual(L.prototype.audioMaster.call(p), true);
   assert.strictEqual(p.anchoredOnAudio, false);
   assert.ok(Math.abs(L.prototype.now.call(p) - 5.0) < 1e-6, `now() jumped to ${L.prototype.now.call(p)} instead of staying at 5.0`);

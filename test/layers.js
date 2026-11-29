@@ -235,6 +235,7 @@ const unit = [
   { file: 'test/unit/audio_output_test.js', sources: [...PLAYBACK_SRC, 'test/lib/virtual-clock.js', 'media/timestretch.js'] },
   { file: 'test/unit/timeline_test.js', sources: PLAYBACK_SRC },
   { file: 'test/unit/transport_test.js', sources: PLAYBACK_SRC },
+  { file: 'test/unit/media_clock_test.js', sources: [...PLAYBACK_SRC, 'test/lib/virtual-clock.js'] },
   { file: 'test/unit/sync_test.js', sources: PLAYBACK_SRC },
   { file: 'test/unit/seek_planner_test.js', sources: PLAYBACK_SRC },
   { file: 'test/unit/preview_scheduler_test.js', sources: [...PLAYBACK_SRC, 'media/thumbs.js'] },

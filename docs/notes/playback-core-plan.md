@@ -1221,6 +1221,17 @@ messages, the picture cache and drawing, and takes its time and timers from `o.c
 loads after `dist/playback-core.js`. `test/unit/preview_scheduler_test.js` covers the scheduling on the virtual clock
 and checks that `ThumbService` uses no real timer.
 
+**S10 implemented.** [`media-clock.ts`](../../media/playback/media-clock.ts): `MediaClock` on the injected `Clock`
+and a `ClockSource` (the `AudioOutput`): `anchor(mediaT, why, rate)` picks the master once and notifies `onAnchor`
+listeners (a throwing one is reported and skipped), `mediaNow()` reads a hold, then a follower clock, then the
+master it was anchored on, and `syncMaster(t)` re-anchors at a time sampled on the outgoing clock when sound gains,
+loses or stops owning the clock, so unmute, dry sound and rest hand over without a jump. The engine's `now`,
+`anchor` and audio handoff use it; the phase decisions stay in `playbackPhase`. The behind policy (every frame vs
+skip, the switch to every frame when skipping does not keep up, non-reference dropping with its doubling hold, fast
+preview, recovery) is `transport.createCatchUp()`; the engine keeps the logs, worker messages and keyframe skips.
+`test/unit/media_clock_test.js` covers both with the real `AudioOutput` on a drifting, slow-waking fake audio clock.
+Not moved: the engine's starved-stream holds and `settled`.
+
 ### 4.1 Parity checklist (run at every step; each line names its proving test after the step)
 
 - Play / pause / step ±1 exact on WebCodecs (Annex-B and avcC containers), WebAssembly, native, frame-player; seek

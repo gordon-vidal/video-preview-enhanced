@@ -158,3 +158,122 @@ export function createVisibilityPlayback(visible: boolean) {
     forgetResume() { autoPaused = false; },
   };
 }
+
+export type WhenSlow = 'every' | 'skip';
+
+export interface CatchUpState {
+  behindUntil: number;
+  autoEvery: boolean;
+  nonRef: boolean;
+  nonRefAt: number;
+  nonRefOffAt: number;
+  nonRefHold: number;
+  fast: boolean;
+  skips: number[];
+}
+
+export interface LateFacts {
+  now: number;
+  whenSlow: WhenSlow;
+  /** Clock minus the due picture's time, seconds. */
+  lateBy: number;
+  /** WebAssembly decoding: the only decoder that can drop non-reference frames or deblocking. */
+  soft: boolean;
+  remote: boolean;
+  /** Decode speed in media time (1 = real time), when measured. */
+  speed?: number | null;
+  fastAllowed: boolean;
+  skipping: boolean;
+}
+
+export interface LateDecision {
+  autoEvery: boolean;
+  nonRef: boolean | null;
+  fast: boolean;
+  action: 'wait' | 'skip' | null;
+}
+
+const BEHIND_MS = 3000;
+const SKIP_WINDOW_MS = 6000;
+const SKIPS_TOO_MANY = 3;
+const TOO_SLOW = 0.75;
+const SKIP_LATE_S = 0.6;
+const NONREF_SETTLE_MS = 2000;
+const HOLD_MS = 5000;
+const HOLD_MAX_MS = 60000;
+
+export function createCatchUp() {
+  const state: CatchUpState = {
+    behindUntil: 0, autoEvery: false, nonRef: false, nonRefAt: 0, nonRefOffAt: 0, nonRefHold: HOLD_MS, fast: false,
+    skips: [],
+  };
+  const every = (whenSlow: WhenSlow) => whenSlow === 'every' || state.autoEvery;
+  const behind = (now: number) => !!state.behindUntil && now < state.behindUntil;
+  const setNonRef = (on: boolean, now: number) => {
+    // Falling behind again soon after recovering keeps non-reference frames off for longer each time.
+    if (on && state.nonRefOffAt && now - state.nonRefOffAt < HOLD_MS) {
+      state.nonRefHold = Math.min(HOLD_MAX_MS, state.nonRefHold * 2);
+    }
+    state.nonRef = on;
+    state.nonRefAt = now;
+    if (!on) state.nonRefOffAt = now;
+  };
+  return {
+    state,
+    every,
+    behind,
+    markBehind(now: number) { state.behindUntil = now + BEHIND_MS; },
+    clearBehind() { state.behindUntil = 0; },
+    everyFrame: (now: number, playing: boolean, whenSlow: WhenSlow) => playing && every(whenSlow) && behind(now),
+    setNonRef,
+    setFast(on: boolean): boolean {
+      if (state.fast === on) return false;
+      state.fast = on;
+      return true;
+    },
+    late(f: LateFacts): LateDecision {
+      state.behindUntil = f.now + BEHIND_MS;
+      const recentSkips = state.skips.filter((x) => f.now - x < SKIP_WINDOW_MS).length;
+      // Skipping only helps near real time; far below it every keyframe jump lands too late. A remote stream's late
+      // frames are a link stall, not slow decoding.
+      const tooSlow = !f.remote && ((f.speed !== undefined && f.speed !== null && f.speed < TOO_SLOW)
+        || recentSkips >= SKIPS_TOO_MANY);
+      const out: LateDecision = { autoEvery: false, nonRef: null, fast: false, action: null };
+      if (f.whenSlow === 'skip' && tooSlow && !state.autoEvery) {
+        state.autoEvery = true;
+        out.autoEvery = true;
+      }
+      if (f.whenSlow === 'skip' && !state.autoEvery && f.soft && !state.nonRef) {
+        setNonRef(true, f.now);
+        out.nonRef = true;
+      } else if (state.nonRef && every(f.whenSlow)) {
+        setNonRef(false, f.now);
+        out.nonRef = false;
+      }
+      if (f.fastAllowed && f.soft && !state.fast) {
+        state.fast = true;
+        out.fast = true;
+      }
+      if (every(f.whenSlow)) out.action = 'wait';
+      else if (!f.remote && f.lateBy > SKIP_LATE_S && !f.skipping
+        && !(state.nonRef && f.now - state.nonRefAt < NONREF_SETTLE_MS)) out.action = 'skip';
+      return out;
+    },
+    /** Caught up for a while: which of non-reference dropping and fast preview to turn off. */
+    settle(now: number) {
+      const since = (ms: number) => !state.behindUntil || now > state.behindUntil + ms;
+      return { nonRef: state.nonRef && since(state.nonRefHold), fast: state.fast && since(HOLD_MS) };
+    },
+    skipped(now: number) { state.skips.push(now); },
+    nothingToSkip() { state.autoEvery = true; },
+    reset() {
+      state.autoEvery = false;
+      state.skips = [];
+    },
+    snapshot: (whenSlow: WhenSlow) => ({
+      mode: every(whenSlow) ? 'every' as const : 'skip' as const, nonRef: state.nonRef, fast: state.fast,
+    }),
+  };
+}
+
+export type CatchUp = ReturnType<typeof createCatchUp>;
