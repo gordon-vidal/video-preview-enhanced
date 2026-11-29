@@ -2,9 +2,9 @@
 
 [![CI](https://github.com/gordon-vidal/video-preview-enhanced/actions/workflows/ci.yml/badge.svg)](https://github.com/gordon-vidal/video-preview-enhanced/actions/workflows/ci.yml)
 [![Visual Studio Marketplace Version](https://vsmarketplacebadges.dev/version/gordon-vidal.video-preview-enhanced.svg)](https://marketplace.visualstudio.com/items?itemName=gordon-vidal.video-preview-enhanced)
-[![Visual Studio Marketplace Downloads](https://vsmarketplacebadges.dev/downloads-short/gordon-vidal.video-preview-enhanced.svg?label=marketplace%20downloads)](https://marketplace.visualstudio.com/items?itemName=gordon-vidal.video-preview-enhanced)
 [![Open VSX Version](https://img.shields.io/open-vsx/v/gordon-vidal/video-preview-enhanced?label=open%20vsx)](https://open-vsx.org/extension/gordon-vidal/video-preview-enhanced)
 [![Open VSX Downloads](https://img.shields.io/open-vsx/dt/gordon-vidal/video-preview-enhanced?label=open%20vsx%20downloads)](https://open-vsx.org/extension/gordon-vidal/video-preview-enhanced)
+[![Open VSX Rating](https://img.shields.io/open-vsx/stars/gordon-vidal/video-preview-enhanced)](https://open-vsx.org/extension/gordon-vidal/video-preview-enhanced/reviews)
 [![License: MIT](https://img.shields.io/github/license/gordon-vidal/video-preview-enhanced?color=blue)](LICENSE)
 
 Play all major video formats **with sound** in VS Code — locally, over Remote‑SSH, or in WSL.
