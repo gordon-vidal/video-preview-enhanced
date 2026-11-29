@@ -35,10 +35,29 @@ interface AudioChunk {
   src?: Source | null;
 }
 
+interface StretchOutput {
+  planes: Float32Array[];
+  time: number | null;
+}
+
 interface Stretcher {
-  reset(): void;
   setRate(rate: number): void;
-  push(planes: Float32Array[], t: number): { planes: Float32Array[]; time: number | null };
+  push(planes: Float32Array[], t: number): StretchOutput;
+  flush(): StretchOutput;
+}
+
+interface StretchSegment {
+  channels: number;
+  sampleRate: number;
+  stream: Stretcher;
+  when: number | null;
+}
+
+interface ScheduledAnchor {
+  mediaT: number;
+  audioT: number;
+  rate: number;
+  ownsClock: boolean;
 }
 
 interface AudioHost {
@@ -69,9 +88,8 @@ export class AudioOutput implements TimeSource {
   private liveAt: number | null = null;
   private volume = 1;
   private muted = false;
-  private anchor: { mediaT: number; audioT: number; rate: number } | null = null;
-  private stretcher: { channels: number; sampleRate: number; stream: Stretcher } | null = null;
-  private stretchWhen: number | null = null;
+  private anchor: ScheduledAnchor | null = null;
+  private segment: StretchSegment | null = null;
   private stretchCursor = 0;
 
   constructor(private readonly clock: Clock, private readonly host: AudioHost) {}
@@ -96,7 +114,9 @@ export class AudioOutput implements TimeSource {
   }
 
   running(): boolean {
-    return !!this.anchor && this.host.playing() && this.master(this.anchor.rate);
+    if (!this.anchor || !this.host.playing()) return false;
+    if (!this.master(this.anchor.rate)) this.retireAnchor();
+    return this.anchor.ownsClock;
   }
 
   mediaTime(): number | null {
@@ -110,21 +130,31 @@ export class AudioOutput implements TimeSource {
     return mediaT + (this.backend.currentTime - audioT) * rate;
   }
 
+  private retireAnchor(): void {
+    if (this.anchor) this.anchor.ownsClock = false;
+  }
+
   updateLive(now: number): void {
-    if (!this.backend || !this.host.enabled()) { this.liveAt = null; return; }
+    if (!this.backend || !this.host.enabled()) {
+      this.liveAt = null;
+      this.retireAnchor();
+      return;
+    }
     const at = this.clock.now();
     const covered = this.sources.size > 0 || this.host.chunks().some((a) => a.t <= now + 0.1 && a.t + a.dur > now);
     if (covered) this.liveAt = at;
-    else if (this.liveAt !== null && at - this.liveAt > DRY_MS) this.liveAt = null;
+    else if (this.liveAt !== null && at - this.liveAt > DRY_MS) {
+      this.liveAt = null;
+      this.retireAnchor();
+    }
   }
 
   onAnchor({ mediaT, at, rate }: AudioAnchor, preserveSources = false): void {
     if (this.disposed) return;
     if (!preserveSources) this.stop();
     const audioT = this.backend ? this.backend.currentTime + (at - this.clock.now()) / 1000 : 0;
-    this.anchor = { mediaT, audioT, rate };
-    this.stretcher?.stream.reset();
-    this.stretchWhen = null;
+    this.anchor = { mediaT, audioT, rate, ownsClock: this.master(rate) };
+    this.segment = null;
     this.stretchCursor = mediaT;
   }
 
@@ -134,15 +164,15 @@ export class AudioOutput implements TimeSource {
     for (const chunk of this.host.chunks()) chunk.src = null;
   }
 
-  schedule(now: number, onScheduled?: (mediaT: number) => void): void {
+  schedule(now: number, endOfInput = false, onScheduled?: (mediaT: number) => void): void {
     const backend = this.backend;
     const anchor = this.anchor;
-    if (!backend || !anchor || !this.master(anchor.rate)) return;
+    if (!backend || !anchor || !this.running()) return;
     const chunks = this.host.chunks();
     while (chunks.length && chunks[0].t + chunks[0].dur < now - 0.5) chunks.shift();
     if (anchor.rate !== 1) {
       const stretch = this.host.stretch();
-      if (stretch) this.scheduleStretched(backend, anchor, chunks, stretch);
+      if (stretch) this.scheduleStretched(backend, anchor, chunks, stretch, endOfInput);
       return;
     }
     for (const chunk of chunks) {
@@ -162,34 +192,45 @@ export class AudioOutput implements TimeSource {
   }
 
   private scheduleStretched(
-    backend: AudioBackend, anchor: { mediaT: number; audioT: number; rate: number },
-    chunks: AudioChunk[], stretch: (channels: number, sampleRate: number) => Stretcher,
+    backend: AudioBackend, anchor: ScheduledAnchor, chunks: AudioChunk[],
+    stretch: (channels: number, sampleRate: number) => Stretcher, endOfInput: boolean,
   ): void {
-    while (this.stretchWhen === null || this.stretchWhen <= backend.currentTime + 0.5) {
+    for (;;) {
+      const segment = this.segment;
       const chunk = chunks.find((a) => a.t + a.dur > this.stretchCursor + 1e-6);
-      if (!chunk) break;
+      if (!chunk) {
+        if (segment && endOfInput) this.finishSegment(backend, anchor, segment);
+        return;
+      }
+      if (segment?.when != null && segment.when > backend.currentTime + 0.5) return;
       const { sampleRate, numberOfChannels: channels } = chunk.buf;
-      if (!this.stretcher || this.stretcher.sampleRate !== sampleRate || this.stretcher.channels !== channels) {
-        this.stretcher = { sampleRate, channels, stream: stretch(channels, sampleRate) };
-        this.stretchWhen = null;
+      if (segment && (segment.sampleRate !== sampleRate || segment.channels !== channels
+        || chunk.t > this.stretchCursor + 0.005)) {
+        this.finishSegment(backend, anchor, segment);
       }
-      const { stream } = this.stretcher;
-      // A gap needs a new stretch origin so the output follows the media timestamps.
-      if (chunk.t > this.stretchCursor + 0.005 && this.stretchWhen !== null) {
-        stream.reset();
-        this.stretchWhen = null;
-      }
-      stream.setRate(anchor.rate);
+      const active = this.segment ??= { sampleRate, channels, stream: stretch(channels, sampleRate), when: null };
+      active.stream.setRate(anchor.rate);
       const skip = Math.max(0, Math.round((this.stretchCursor - chunk.t) * sampleRate));
       const planes = Array.from({ length: channels }, (_, c) => chunk.buf.getChannelData(c).subarray(skip));
-      const out = stream.push(planes, chunk.t + skip / sampleRate);
+      const out = active.stream.push(planes, chunk.t + skip / sampleRate);
       this.stretchCursor = chunk.t + chunk.dur;
-      if (!out.planes[0]?.length || out.time === null) continue;
-      const buf = backend.makeBuffer(out.planes, sampleRate);
-      const when = this.stretchWhen ?? anchor.audioT + (out.time - anchor.mediaT) / anchor.rate;
-      this.start(backend, buf, when, buf.duration);
-      this.stretchWhen = when + buf.duration;
+      this.scheduleStretchOutput(backend, anchor, active, out);
     }
+  }
+
+  private finishSegment(backend: AudioBackend, anchor: ScheduledAnchor, segment: StretchSegment): void {
+    this.segment = null;
+    this.scheduleStretchOutput(backend, anchor, segment, segment.stream.flush());
+  }
+
+  private scheduleStretchOutput(
+    backend: AudioBackend, anchor: ScheduledAnchor, segment: StretchSegment, out: StretchOutput,
+  ): void {
+    if (!out.planes[0]?.length || out.time === null) return;
+    const buf = backend.makeBuffer(out.planes, segment.sampleRate);
+    const when = segment.when ?? anchor.audioT + (out.time - anchor.mediaT) / anchor.rate;
+    this.start(backend, buf, when, buf.duration);
+    segment.when = when + buf.duration;
   }
 
   audioBlocked(): boolean {
@@ -205,7 +246,10 @@ export class AudioOutput implements TimeSource {
   }
 
   stateChanged(): void {
-    if (this.backend?.state !== 'running') return;
+    if (this.backend?.state !== 'running') {
+      this.retireAnchor();
+      return;
+    }
     this.unlocked = true;
     if (!this.host.playing()) this.restLater();
     if (!this.muted) this.host.onAutoplayMute(false);
@@ -240,6 +284,7 @@ export class AudioOutput implements TimeSource {
     if (!this.waking) this.unlocked = true;
     this.cancelWake();
     this.resting = true;
+    this.retireAnchor();
     void backend.suspend().catch(() => {});
   }
 
@@ -250,6 +295,7 @@ export class AudioOutput implements TimeSource {
 
   private wakeAudio(backend: AudioBackend): void {
     this.cancelWake();
+    this.retireAnchor();
     this.resting = false;
     const hold = { timer: null as TimerId, deadline: this.clock.now() + WAKE_MAX_MS };
     this.wakeHold = hold;
@@ -272,6 +318,7 @@ export class AudioOutput implements TimeSource {
   }
 
   private resume(): void {
+    this.retireAnchor();
     void this.backend?.resume().then(() => this.stateChanged(), () => {});
     this.stateChanged();
   }

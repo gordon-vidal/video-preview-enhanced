@@ -1,9 +1,11 @@
 'use strict';
 const assert = require('node:assert/strict');
+const test = require('node:test');
 const { AudioOutput } = require('../../media/dist/playback-core');
+const TimeStretch = require('../../media/timestretch');
 const { createVirtualClock } = require('../lib/virtual-clock');
 
-async function main() {
+test('audio clock, scheduling, and lifecycle', async () => {
   const clock = createVirtualClock();
   let playing = false;
   let state = 'running';
@@ -25,7 +27,7 @@ async function main() {
     stretch: () => () => {
       let origin;
       return {
-        reset() { origin = undefined; },
+        flush: () => ({ planes: [], time: null }),
         setRate() {},
         push: (planes, time) => ({ planes, time: origin ??= time }),
       };
@@ -82,6 +84,8 @@ async function main() {
   output.updateLive(12);
   assert.equal(output.mediaTime(), null);
   output.updateLive(11.75);
+  assert.equal(output.running(), false);
+  output.onAnchor({ mediaT: 11.75, at: clock.now(), rate: 2 });
   assert.equal(output.running(), true);
 
   playing = false;
@@ -121,7 +125,109 @@ async function main() {
   assert.equal(clock.pending(), 0);
   assert.equal(output.mediaTime(), null);
   assert.equal(wakeFinished, 1);
-  console.log('audio output clock, scheduling, and lifecycle passed');
+});
+
+
+function stretchFixture(initialState = 'running') {
+  const clock = createVirtualClock();
+  const chunks = [];
+  const starts = [];
+  let state = initialState;
+  let audioTime = 0;
+  const output = new AudioOutput({ ...clock, setTimer: clock.setTimeout, clearTimer: clock.clearTimeout }, {
+    playing: () => true, hidden: () => false, enabled: () => true,
+    chunks: () => chunks, onRunning() {}, onAutoplayMute() {},
+    beforeWakeEnds: () => () => {},
+    stretch: () => (channels, sampleRate) => new TimeStretch({ channels, sampleRate }),
+  });
+  const buffer = (planes, rate) => ({
+    duration: planes[0].length / rate, sampleRate: rate, numberOfChannels: planes.length,
+    getChannelData: (channel) => planes[channel],
+  });
+  output.attach({
+    get state() { return state; },
+    get currentTime() { return audioTime; },
+    resume: async () => { state = 'running'; },
+    suspend: async () => { state = 'suspended'; },
+    close: async () => {},
+    makeBuffer: buffer,
+    setGain() {},
+    start(buf, when, offset) {
+      starts.push({ when, offset, duration: buf.duration, rate: buf.sampleRate, channels: buf.numberOfChannels });
+      return { stop() {} };
+    },
+  });
+  return {
+    clock, output, starts,
+    advanceAudio: (time) => { audioTime = time; },
+    suspend() { state = 'suspended'; output.stateChanged(); },
+    add(t, rate = 48000, channels = 1, seconds = 0.005) {
+      const planes = Array.from({ length: channels }, () => new Float32Array(rate * seconds).fill(0.5));
+      chunks.push({ t, dur: seconds, buf: buffer(planes, rate) });
+    },
+    anchor(mediaT, rate = 2) {
+      output.updateLive(mediaT);
+      output.onAnchor({ mediaT, at: clock.now(), rate });
+    },
+  };
 }
 
-main().catch((error) => { console.error(error); process.exitCode = 1; });
+test('unmute waits for a fresh audio anchor before publishing media time', async () => {
+  const { clock, output, add, anchor, advanceAudio, suspend } = stretchFixture('suspended');
+  add(0, 48000, 1, 6);
+  anchor(0, 1);
+  clock.advance(5000);
+  output.updateLive(5);
+  output.setVolume(1, false);
+  await Promise.resolve();
+  assert.equal(output.running(), false);
+  assert.equal(output.mediaTime(), null);
+
+  anchor(5, 1);
+  advanceAudio(0.25);
+  assert.equal(output.mediaTime(), 5.25);
+  suspend();
+  output.setVolume(1, false);
+  await Promise.resolve();
+  assert.equal(output.mediaTime(), null, 'an external suspension also retires the last audio anchor');
+  anchor(5.25, 1);
+  advanceAudio(0.5);
+  assert.equal(output.mediaTime(), 5.5);
+});
+
+test('EOF flushes a short final segment exactly once', () => {
+  const { output, add, anchor, starts } = stretchFixture();
+  add(0);
+  anchor(0);
+  output.schedule(0);
+  assert.deepEqual(starts, []);
+  output.schedule(0, true);
+  output.schedule(0, true);
+  assert.deepEqual(starts, [{ when: 0, offset: 0, duration: 0.0025, rate: 48000, channels: 1 }]);
+});
+
+test('format changes flush buffered audio using its original format', () => {
+  const { output, add, anchor, starts } = stretchFixture();
+  add(0);
+  add(0.005, 32000);
+  add(0.01, 32000, 2);
+  anchor(0);
+  output.schedule(0);
+  assert.deepEqual(starts, [
+    { when: 0, offset: 0, duration: 0.0025, rate: 48000, channels: 1 },
+    { when: 0.0025, offset: 0, duration: 0.0025, rate: 32000, channels: 1 },
+  ]);
+  output.schedule(0, true);
+  assert.deepEqual(starts[2], { when: 0.005, offset: 0, duration: 0.0025, rate: 32000, channels: 2 });
+});
+
+test('a timestamp gap survives even before the first stretch output', () => {
+  const { output, add, anchor, starts } = stretchFixture();
+  add(0);
+  add(0.25);
+  anchor(0);
+  output.schedule(0);
+  assert.equal(starts.length, 1, 'the gap flushes the first short segment');
+  output.schedule(0, true);
+  assert.deepEqual(starts.map(({ when, duration }) => [when, duration]), [[0, 0.0025], [0.125, 0.0025]]);
+});

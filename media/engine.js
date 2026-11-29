@@ -1573,7 +1573,12 @@ function createEngine(env) {
 
     updateAudioLive(now) {
       this.audioOutput.updateLive(now);
-      if (this.playing && this.anchoredOnAudio !== this.audioMaster()) this.anchor(now);
+      this.syncAudioClock(now);
+    }
+
+    syncAudioClock(now) {
+      const master = this.audioMaster();
+      if (this.playing && (this.anchoredOnAudio !== master || (master && !this.audioOutput.running()))) this.anchor(now);
     }
 
     // checkJs: start
@@ -1651,7 +1656,7 @@ function createEngine(env) {
     stopAudio() { this.audioOutput.stop(); }
 
     scheduleAudio(now) {
-      this.audioOutput.schedule(now, (mediaT) => {
+      this.audioOutput.schedule(now, !!this.eof, (mediaT) => {
         const ps = this.playStart;
         if (!ps || !this.playing || ps.soundMs !== undefined) return;
         ps.soundMs = Math.round(performance.now() - ps.t0);
@@ -1687,7 +1692,7 @@ function createEngine(env) {
       this.checkAudioLag();
       let now = this.now();
       // Re-anchor when the clock source changes (audio started, rate changed).
-      if (this.playing && this.anchoredOnAudio !== this.audioMaster()) { this.anchor(now); }
+      this.syncAudioClock(now);
       const { limit, wrap } = transport.decoderRange({
         range: loopRange, playing: this.playing, follower: !!this.followerClock, pending: this.seekTarget !== null,
         now, next: this.queue[0]?.t, eof: !!this.eof, lastPicture: this.lastT, fps: this.fps || 30,
