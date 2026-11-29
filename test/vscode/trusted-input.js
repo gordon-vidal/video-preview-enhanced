@@ -21,7 +21,7 @@ function exchange(socket, id, method, params) {
   });
 }
 
-async function clickWebview(vs, x, y) {
+async function inputWebview(vs, x, y, key) {
   const port = Number(fs.readFileSync(path.join(vs.user, 'DevToolsActivePort'), 'utf8').split('\n')[0]);
   const response = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(5000) });
   const targets = await response.json();
@@ -42,13 +42,24 @@ async function clickWebview(vs, x, y) {
       }).find(r => r.visible)`,
       returnByValue: true,
     });
+    if (key) {
+      await exchange(socket, 2, 'Input.dispatchKeyEvent', { ...key, type: 'keyDown' });
+      await exchange(socket, 3, 'Input.dispatchKeyEvent', { ...key, type: 'keyUp' });
+      return;
+    }
     if (!result.value) throw new Error('No visible editor webview in the hidden workbench');
     const position = { x: x + result.value.x, y: y + result.value.y, button: 'left', clickCount: 1 };
     await exchange(socket, 2, 'Input.dispatchMouseEvent', { ...position, type: 'mousePressed' });
     await exchange(socket, 3, 'Input.dispatchMouseEvent', { ...position, type: 'mouseReleased' });
+
   } finally {
     socket.close();
   }
 }
 
-module.exports = { clickWebview };
+const clickWebview = (vs, x, y) => inputWebview(vs, x, y);
+const pressSpace = (vs) => inputWebview(vs, 0, 0, {
+  code: 'Space', key: ' ', windowsVirtualKeyCode: 32,
+});
+
+module.exports = { clickWebview, pressSpace };

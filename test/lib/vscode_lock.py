@@ -56,12 +56,26 @@ def marker(lock, layer, pid):
     return owner
 
 
-def holder(lock):
+def warm_owner(lock):
+    try:
+        warm = json.loads((lock / 'warm.json').read_text(encoding='utf-8'))
+        item = OWNER.fullmatch(warm['marker'])
+        recorded = (lock / warm['marker']).read_text(encoding='ascii')
+        if item and process_start(int(item[2])) == recorded:
+            return {**warm, 'pid': int(item[2])}
+    except FileNotFoundError:
+        pass
+    return None
+
+
+def holder(lock, warm=None):
     try:
         stat = lock.stat()
         entries = list(lock.iterdir())
         owners = [(p, m) for p in entries if (m := OWNER.fullmatch(p.name))]
         for p, match in owners:
+            if warm and p.name == warm['marker']:
+                continue
             layer, pid, started = match.groups()
             expected = p.read_text(encoding='ascii')
             try:
@@ -72,7 +86,7 @@ def holder(lock):
                 actual = expected
             if actual is not None and (not expected or actual == expected):
                 return {'layer': layer, 'pid': pid, 'started': int(started)}
-        if owners and len(owners) == len(entries):
+        if owners and all(OWNER.fullmatch(p.name) or p.name == 'warm.json' for p in entries):
             return None
         if all(p.name == 'owner.txt' for p in entries):
             if time.time() - stat.st_mtime > LEGACY_MAX_AGE:
@@ -86,10 +100,13 @@ def holder(lock):
 
 
 def acquire(lock, layer, pid):
+    warm = warm_owner(lock)
     if lock.exists():
-        owner = holder(lock)
+        owner = holder(lock, warm)
         if owner is not None:
             return owner
+        if warm:
+            return {'acquired': marker(lock, layer, pid), 'warm': warm}
     with tempfile.TemporaryDirectory(prefix='vpe-vscode-txn-', dir=lock.parent) as tmp:
         stage = Path(tmp) / 'new'
         stage.mkdir()
@@ -127,9 +144,31 @@ def main():
             if not (lock / own).is_file():
                 raise RuntimeError('lost the VS Code lock before recording the layer')
             result = {'tracked': marker(lock, layer, int(pid))}
+        elif action == 'warm':
+            own, pid, request, workspace, executable = args
+            if not (lock / own).is_file() or warm_owner(lock):
+                raise RuntimeError('cannot register warm VS Code owner')
+            old = lock / 'warm.json'
+            if old.exists():
+                previous = json.loads(old.read_text(encoding='utf-8'))
+                (lock / previous['marker']).unlink(missing_ok=True)
+            warm = {'marker': marker(lock, 'vscode', int(pid)), 'request': request,
+                    'workspace': workspace, 'executable': executable}
+            old.write_text(json.dumps(warm), encoding='utf-8')
+            result = {}
         elif action == 'release':
             own, *children = args
             known = {own, *children}
+            warm_file = lock / 'warm.json'
+            if (lock / own).is_file() and warm_file.exists():
+                warm = json.loads(warm_file.read_text(encoding='utf-8'))
+                if warm_owner(lock):
+                    for name in known:
+                        (lock / name).unlink(missing_ok=True)
+                    known.clear()
+                else:
+                    (lock / warm['marker']).unlink(missing_ok=True)
+                    warm_file.unlink()
             if (lock / own).is_file() and {p.name for p in lock.iterdir()} <= known:
                 with tempfile.TemporaryDirectory(prefix='vpe-vscode-txn-', dir=lock.parent) as tmp:
                     lock.rename(Path(tmp) / 'released')

@@ -80,7 +80,8 @@ async function runScenario(sc, ctx, attempt = 1, carry = { t0: Date.now(), retry
   const stripped = H.pathWithoutFfmpeg();
   const served = sc.thin && flag('--serve') && attempt === 1;
   const server = served ? require('./serve') : null;
-  const vs = server ? await server.acquire(code) : new H.HiddenCode({ code, keep: flag('--keep'), tag: 'vpe3', trustedInput: sc.thin && sc.steps.some((step) => step.case === 'audio-clock'), env: { PATH: stripped, ...(sc.env || {}) }, settings: sc.settings });
+  if (!served && flag('--serve')) await require('./serve').stop();
+  const vs = server ? await server.acquire(code) : new H.HiddenCode({ code, keep: flag('--keep'), tag: 'vpe3', trustedInput: sc.thin && sc.steps.some((step) => ['audio-clock', 'keybinding'].includes(step.case)), env: { PATH: stripped, ...(sc.env || {}) }, settings: sc.settings });
   // Log waits are timed per case (vs.meter, set below) by wrapping the instance's method; the class stays as it is.
   const rawWaitLog = vs.waitLog.bind(vs);
   vs.waitLog = (re, o) => {
@@ -134,7 +135,7 @@ async function runScenario(sc, ctx, attempt = 1, carry = { t0: Date.now(), retry
           continue;
         }
         if (sc.thin) {
-          await hook(vs, { resetState: true, closeEditors: true, settingsKeys: [...new Set([...resetKeys, ...Object.keys(applied)])] });
+          await hook(vs, { resetState: { full: true, closeEditors: true, settingsKeys: [...new Set([...resetKeys, ...Object.keys(applied)])] } });
           applied = {};
         } else {
           vs.send({ command: 'workbench.action.closeAllEditors' });
@@ -220,7 +221,7 @@ async function runScenario(sc, ctx, attempt = 1, carry = { t0: Date.now(), retry
       if (!noGl && !interrupted) {
         try {
           const settingsKeys = [...new Set([...resetKeys, ...Object.keys(applied)])];
-          await hook(vs, { resetState: true, closeEditors: true, settingsKeys });
+          await hook(vs, { resetState: { full: true, closeEditors: true, settingsKeys } });
           await hook(vs, { env: { ...Object.fromEntries(Object.keys(envApplied).map((k) => [k, null])), PATH: stripped } });
         } catch { interrupted ??= sc.steps.at(-1); }
       }

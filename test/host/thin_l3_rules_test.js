@@ -15,7 +15,32 @@ const cases = {};
 const list = load(cases);
 assert.deepEqual(list.map((scenario) => scenario.name), expected);
 
-const forbidden = new Set(['sleep', 'waitLog', 'lines', 'pageError', 'report', 'match', 'matchAll', 'RegExp']);
+const forbidden = new Set(['sleep', 'waitLog', 'lines', 'pageError', 'report', 'match', 'matchAll', 'RegExp',
+  'setTimeout', 'setInterval', 'setImmediate', 'timers', 'timers/promises', 'node:timers', 'node:timers/promises']);
+
+function scan(name, code) {
+  const file = name + '.js';
+  const source = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true);
+  function visit(node) {
+    const where = `${name}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`;
+    assert.ok(!ts.isRegularExpressionLiteral(node), `${where}: use structured probes for assertions`);
+    if (ts.isIdentifier(node) || ts.isStringLiteralLike(node)) {
+      assert.ok(!forbidden.has(node.text), `${where}: ${node.text} is unavailable in a thin check`);
+      if (ts.isStringLiteralLike(node)) assert.ok(!node.text.includes('/cases/'), `${where}: legacy case reference`);
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(source);
+}
+
+
+for (const code of [
+  'setTimeout(resolve, 1)', 'globalThis.setTimeout(resolve, 1)', 'globalThis["setTimeout"](resolve, 1)',
+  'setInterval(resolve, 1)', 'setImmediate(resolve)', 'require("timers/promises").scheduler.wait(1)',
+  'const { setTimeout: delay } = require("node:timers/promises")',
+  'import { scheduler as delay } from "node:timers/promises"',
+  'const timers = require("timers")', 'import("node:timers")', 'require(`node:timers`)',
+]) assert.throws(() => scan('forbidden-delay', code), /unavailable/);
 
 for (const { name, steps } of list) {
   const file = path.join(dir, name + '.js');
@@ -30,17 +55,7 @@ for (const { name, steps } of list) {
       if (check[key] !== undefined) assert.equal(Object.getPrototypeOf(check[key]), Object.prototype);
     }
   }
-  const source = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
-  function visit(node) {
-    const where = `${name}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`;
-    assert.ok(!ts.isRegularExpressionLiteral(node), `${where}: use structured probes for assertions`);
-    if (ts.isIdentifier(node) || ts.isStringLiteral(node)) {
-      assert.ok(!forbidden.has(node.text), `${where}: ${node.text} is unavailable in a thin check`);
-      if (ts.isStringLiteral(node)) assert.ok(!node.text.includes('/cases/'), `${where}: legacy case reference`);
-    }
-    ts.forEachChild(node, visit);
-  }
-  visit(source);
+  scan(name, fs.readFileSync(file, 'utf8'));
   assert.ok(steps.length > 0, name);
   assert.equal(new Set(steps.map((step) => step.case)).size, steps.length, name);
   for (const step of steps) {

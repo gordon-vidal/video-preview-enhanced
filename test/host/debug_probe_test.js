@@ -7,7 +7,7 @@ const VpeDebugProbe = require('../../media/debug-probe');
 const { load } = require('./mock_vscode');
 const { createDebugCommands } = require('../../src/debug-cmd');
 
-async function resetProbe() {
+async function resetProbe(full) {
   const config = new Map([['files.associations', { '*.video': 'video' }], ['unrelated', true]]);
   const store = (key) => {
     const values = new Map([[key, true]]);
@@ -17,7 +17,7 @@ async function resetProbe() {
   let onWrite;
   let done;
   const completed = new Promise((resolve) => { done = resolve; });
-  const command = { id: 7, resetState: true, closeEditors: true, settingsKeys: ['files.associations'] };
+  const command = { id: 7, resetState: full ? { full: true, settingsKeys: ['files.associations'] } : true };
   createDebugCommands({
     logFile: 'fixture',
     log: done,
@@ -34,8 +34,45 @@ async function resetProbe() {
   onWrite();
   assert.equal(await completed, 'debug done 7 resetState');
   assert.deepEqual(context.globalState.keys(), []);
-  assert.deepEqual(context.workspaceState.keys(), []);
-  assert.deepEqual([...config], [['unrelated', true]]);
+  assert.deepEqual(context.workspaceState.keys(), full ? [] : ['workspace']);
+  assert.equal(config.has('files.associations'), !full);
+  assert.equal(config.get('unrelated'), true);
+}
+
+async function clipboardProbe() {
+  let current = 'private clipboard fixture';
+  const original = current;
+  const logged = [];
+  let command = '';
+  let onWrite;
+  let done;
+  createDebugCommands({
+    logFile: 'fixture',
+    log: (line) => { logged.push(line); done(line); },
+    fs: {
+      watchFile: (_, options, listener) => { onWrite = listener; },
+      readFile: (_, encoding, callback) => callback(null, command),
+    },
+    vscode: { env: { clipboard: {
+      readText: async () => current,
+      writeText: async (value) => { current = value; },
+    } } },
+  }).install({ subscriptions: [] });
+
+  async function request(clipboard) {
+    const result = new Promise((resolve) => { done = resolve; });
+    command += JSON.stringify({ clipboard, expected: 'sample.mp4' }) + '\n';
+    onWrite();
+    return JSON.parse((await result).slice('debug clipboard '.length));
+  }
+
+  assert.deepEqual(await request('snapshot'), { matched: true });
+  assert.equal((await request('verify')).matched, false);
+  current = 'vscode://example.player/open?file=sample.mp4';
+  assert.equal((await request('verify')).matched, true);
+  assert.equal((await request('restore')).matched, true);
+  assert.equal(current, original);
+  assert.ok(logged.every((line) => !line.includes(original) && !line.includes('vscode://')));
 }
 
 function makeElem(id = '', tagName = 'DIV') {
@@ -283,7 +320,9 @@ function createHarness(initialPlayer = null) {
 
 // 1. HTML script wiring in src/extension.js: debug-probe.js loads with CSP nonce before player.js.
 (async () => {
-  await resetProbe();
+  await clipboardProbe();
+  await resetProbe(false);
+  await resetProbe(true);
   const path = require('node:path');
   const h = load({});
   const s = h.open(path.join(__dirname, '..', '..', 'media', 'probe', 'hevc_10_2160.mkv'));

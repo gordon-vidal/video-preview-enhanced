@@ -238,7 +238,10 @@ async function runLayerScript(script, args, lock) {
   const runtime = typeof WebSocket === 'undefined' && script.endsWith('scenarios.js') ? ['--experimental-websocket'] : [];
   const nodeArgs = [...runtime, ...(lock ? ['--import', gate] : []), script, ...args];
   const stdio = lock ? ['inherit', 'inherit', 'inherit', 'ipc'] : 'inherit';
-  const child = spawn(process.execPath, nodeArgs, { cwd: ROOT, stdio, windowsHide: true });
+  const child = spawn(process.execPath, nodeArgs, {
+    cwd: ROOT, stdio, windowsHide: true,
+    env: { ...process.env, VPE_RUNNER_LOCK: lock?.token || '' },
+  });
   const done = new Promise((resolve) => {
     child.once('error', (error) => { console.error(error); resolve(); });
     child.once('exit', resolve);
@@ -310,6 +313,11 @@ async function main() {
       const lock = listing ? null : await acquireVscodeLock(layer);
       let lok;
       try {
+        if (lock?.warm) {
+          const server = require('./vscode/serve');
+          const compatible = layer === 'vscode' && flag('--serve') && server.canAttach(lock.warm, ROOT);
+          if (!compatible) await server.stop(lock.warm);
+        }
         if (layer === 'vscode' && !listing) await waitPerfLock();
         lok = await runLayerScript(script, a, lock);
       } finally {

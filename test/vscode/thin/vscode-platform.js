@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const lib = require('../lib');
+const { clickWebview, pressSpace } = require('../trusted-input');
 const { check, generated } = require('../thin-actions');
 
 const file = generated('s_h264.mp4');
@@ -15,7 +16,11 @@ module.exports = [
     const state = await lib.probe(vs, { action: 'defaultKeybindings', keys: ['space', 'ctrl+k'] },
       'debug keybindings');
     assert.ok(state.found.some((binding) => binding.key.toLowerCase().startsWith('ctrl+k')));
-    P.key(' ');
+    const [x, y, width] = (await P.state()).stageRect;
+    await clickWebview(vs, x + width / 2, y + 4);
+    P.pause();
+    await P.waitState((s) => !s.playing, { what: 'focused player is paused' });
+    await pressSpace(vs);
     await P.waitState((s) => s.playing, { what: 'Space reaches the player' });
   }),
   check('frame-link', null, async (_, vs, h) => {
@@ -62,20 +67,25 @@ module.exports = [
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   }),
   check('clipboard', file, async (P, vs) => {
-    const read = () => lib.probe(vs, { clipboard: true }, 'debug clipboard');
-    const previous = await read();
+    const clipboard = (action) => lib.probe(vs, { clipboard: action, expected: P.name }, 'debug clipboard');
     try {
+      assert.equal((await clipboard('snapshot')).matched, true);
+      assert.equal((await clipboard('verify')).matched, false);
       P.key('c', { shift: true });
-      await lib.waitProbe(read, (s) => s.text?.includes('vscode://') && s.text.includes(P.name), 'frame link copied');
+      await lib.waitProbe(() => clipboard('verify'), (s) => s.matched, 'frame link copied', 10000);
     } finally {
-      await lib.probe(vs, { clipboard: true, text: previous.text }, 'debug clipboard');
+      assert.equal((await clipboard('restore')).matched, true);
     }
   }),
   check('first-open-popup', file, async (_, vs, h) => {
     const shown = await tabs(vs, (s) => s.popupShown > 0, 'first-video popup');
+    assert.equal(shown.popupShown, 1);
+    vs.send({ command: 'notifications.clearAll' });
+    const dismissed = await tabs(vs, (s) => !s.onboardingPending, 'first prompt dismissed');
     await h.openClip(vs, other());
-    const again = await tabs(vs, (s) => s.tabs.some((t) => t.active && t.label === 'rotated.mp4'), 'second tab');
-    assert.equal(again.popupShown, shown.popupShown);
+    const again = await tabs(vs, (s) => s.onboardingDecisions > dismissed.onboardingDecisions &&
+      s.tabs.some((t) => t.active && t.label === 'rotated.mp4'), 'second onboarding decision');
+    assert.equal(again.popupShown, 1);
   }),
   check('restore-tabs', file, async (P, vs, h) => {
     const second = await lib.fixture(vs, h, { clip: other() });

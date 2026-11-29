@@ -36,7 +36,8 @@ newest report for the selected suite. `--release` adds the file-icon scenario to
 
 `--serve` selects the thin suite and reuses one hidden VS Code profile across serial thin runs from the same worktree. The owner
 process publishes the profile in `out/hidden-serve.json` and closes it after two idle minutes or
-`--serve-stop`. Run without `--serve` after editing extension code to get a fresh extension host.
+`--serve-stop`. The machine-wide lock records the owner through shutdown. The next incompatible
+runner waits for that owner to exit before starting VS Code. Run without `--serve` after editing extension code to get a fresh extension host.
 
 ## Scenarios (layer 3)
 

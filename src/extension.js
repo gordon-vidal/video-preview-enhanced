@@ -715,6 +715,7 @@ async function exportClips(viewer, clip, jobs, compare = false) {
     return;
   }
   clipExports.add(viewer);
+  if (logFile) viewer.debugClipExported = null;
   try {
     const native = await tools();
     if (!native) {
@@ -726,13 +727,15 @@ async function exportClips(viewer, clip, jobs, compare = false) {
       return;
     }
     const testDir = logFile && process.env.VPE_CLIP_EXPORT_DIR;
-    await clipExport.exportClips({
+    const written = await clipExport.exportClips({
       vscode, tools: native, jobs, compare, defaultUri: vscode.Uri.joinPath(source, '..'), log,
       announce: (message) => viewer.post({ type: 'toast', text: message, ms: 5000 }),
       testFolder: testDir ? vscode.Uri.file(testDir) : undefined,
       testConfirm: !!testDir && process.env.VPE_CLIP_EXPORT_CONFIRM === '1',
     });
+    if (logFile) viewer.debugClipExported = written || 0;
   } catch (e) {
+    if (logFile) viewer.debugClipExported = 0;
     log(`A–B export failed: ${e.message}`);
     vscode.window.showErrorMessage(`Video Preview: A–B export failed. ${e.message}`);
   } finally {
@@ -1197,7 +1200,8 @@ function activate(context) {
   // Test hook: with VPE_LOG set, JSON lines appended to <log>.cmd are sent to open viewers or run as commands.
   createDebugCommands({
     vscode, fs, log, logFile, viewers: unifiedViewers, frameserver, remotestream, setPickHook, openUrl,
-    popupShown: () => offers?.popupShown() ?? 0, resetOffers: () => offers?.reset(),
+    popupShown: () => offers?.popupShown() ?? 0, onboardingDecisions: () => offers?.onboardingDecisions() ?? 0,
+    onboardingPending: () => offers?.onboardingPending() ?? false, resetOffers: () => offers?.reset(),
     resetLinkSimulator, linkStats: () => linkSim?.stats() ?? null, openLink: (uri) => openLink(context, uri),
     resetTools: () => { toolsPromise = null; }, // PATH may have gained or lost ffmpeg
     setCompareFiles: (files) => { testCompareFiles = files; },
@@ -1609,7 +1613,10 @@ async function exportRange(viewer, c, range) {
   if (viewer.disposed || viewer.exporting) return; // another export started while the dialogs were open
   const job = new AbortController();
   viewer.exporting = job;
-  if (logFile) viewer.debugExported = { done: 0, total: count };
+  if (logFile) {
+    viewer.debugExported = { done: 0, total: count };
+    viewer.debugExportWaits = 0;
+  }
   // The page decodes and draws only while shown: bring it to the front.
   viewer.panel.reveal(undefined, true);
   let done = 0;
@@ -1629,12 +1636,18 @@ async function exportRange(viewer, c, range) {
         for (let k = range.fa; k <= range.fb && !work.aborted;) {
           if (!viewer.panel.visible) {
             // The page draws nothing while hidden: wait until it is shown again.
+            if (logFile) {
+              viewer.debugExportPaused = true;
+              viewer.debugExportWaits++;
+            }
             progress.report({ message: `${done} / ${count}, paused while the player is hidden` });
             await new Promise((resolve) => setTimeout(resolve, 500));
             continue;
           }
+          if (logFile) viewer.debugExportPaused = false;
           const r = await viewer.grabFrame(k, work, c.id);
           if (work.aborted) break;
+          if (r?.hidden) continue;
           if (!r || r.error || !r.data) { failed = r && r.error ? r.error : 'no picture'; break; }
           // VFR or gapped video: the seek can settle on a neighbour. Name the file from the frame shown; skip repeats.
           const shown = Number.isInteger(r.frame) ? r.frame : k;
@@ -1674,6 +1687,7 @@ async function exportRange(viewer, c, range) {
   } catch (e) {
     failed = e && e.message ? e.message : String(e);
   } finally {
+    if (logFile) viewer.debugExportPaused = false;
     if (viewer.exporting === job) viewer.exporting = null;
     if (!viewer.disposed) viewer.post({ type: 'exportEnd' });
   }

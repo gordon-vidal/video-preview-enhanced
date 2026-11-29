@@ -46,12 +46,14 @@ module.exports = [
   }, { settings: { 'videoPreviewEnhanced.compare.maxVideos': 16 } }),
   check('cell-overlays', null, async (_, vs, h) => {
     vs.send({ compareFiles: [a(), b(h)] });
-    await at(vs, (s) => s.tiles.every((t) => t.frame !== null), 'compare pictures');
+    await at(vs, (s) => s.tiles.length === 2 && s.tiles.every((t) => t.frame !== null), 'compare pictures');
     vs.send({ compare: true, action: 'stageSize', w: 400, h: 240 });
     vs.send({ compare: true, action: 'syncMode', on: true });
     const { cells } = await lib.waitProbe(() => lib.probe(vs, { compare: true, action: 'ui' }, 'compare ui'),
       (s) => s.stage[2] === 400 && s.syncMode, 'compact synced layout');
-    for (const { rect, pillRects, nudgeRects, tile } of cells.filter((cell) => cell.tile !== 'add')) {
+    const videoCells = cells.filter((cell) => cell.tile !== 'add');
+    assert.deepEqual(videoCells.map((cell) => String(cell.tile)).sort(), ['0', '1']);
+    for (const { rect, pillRects, nudgeRects, tile } of videoCells) {
       const [x, y, w, h] = rect;
       for (const bounds of [pillRects[0], nudgeRects[0]]) {
         assert.ok(bounds, `tile ${tile} has no overlay`);

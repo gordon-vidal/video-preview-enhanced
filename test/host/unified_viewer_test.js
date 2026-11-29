@@ -329,6 +329,12 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
       const cancelled = viewer.grabFrame(6, ac.signal);
       ac.abort();
       assert.deepStrictEqual(await cancelled, { error: 'export cancelled' });
+      const parked = viewer.grabFrame(7);
+      panel.visible = false;
+      handlers.view();
+      assert.deepStrictEqual(await Promise.race([parked, Promise.resolve('still pending')]), { hidden: true });
+      panel.visible = true;
+      handlers.view();
       const pending = viewer.grabFrame(7);
       await open(handlers); // a new document: exports in flight end
       assert.deepStrictEqual(await pending, { error: 'export cancelled' });

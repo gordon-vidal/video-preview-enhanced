@@ -2,7 +2,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { HiddenCode, OUT, sleep, pathWithoutFfmpeg } = require('./hidden');
+const { HiddenCode, ROOT, OUT, sleep, pathWithoutFfmpeg } = require('./hidden');
+const { registerWarmOwner } = require('../lib/vscode_lock');
 
 const state = path.join(OUT, 'hidden-serve.json');
 const request = path.join(OUT, 'hidden-serve-request.json');
@@ -22,53 +23,93 @@ function write(file, value) {
   fs.renameSync(file + '.tmp', file);
 }
 
-async function acquire(code) {
-  write(request, { client: process.pid, code });
+function canAttach(warm, workspace) {
+  if (path.normalize(warm.workspace).toLowerCase() !== path.normalize(workspace).toLowerCase()) return false;
   const previous = read(state);
-  if (alive(previous?.owner) && previous.code.exe === code.exe && alive(previous.pid)) {
-    return HiddenCode.attach(previous);
-  }
-  if (alive(previous?.owner)) await stop();
-  write(request, { client: process.pid, code });
-  const child = spawn(process.execPath, [__filename], { detached: true, stdio: 'ignore', windowsHide: true });
-  child.unref();
-  for (const deadline = Date.now() + 60000; Date.now() < deadline && alive(child.pid);) {
-    const current = read(state);
-    if (current?.owner === child.pid) return HiddenCode.attach(current);
-    await sleep(150);
-  }
-  throw new Error('hidden VS Code serve process did not become ready');
+  return previous?.owner === warm.pid && alive(previous.pid) && !read(request)?.stop;
 }
 
-async function stop() {
-  const owner = read(state)?.owner;
-  if (!alive(owner)) return;
-  write(request, { stop: true });
-  for (const deadline = Date.now() + 15000; alive(owner) && Date.now() < deadline;) await sleep(150);
-  if (alive(owner)) throw new Error('hidden VS Code serve process did not stop');
+async function acquire(code) {
+  const previous = read(state);
+  if (alive(previous?.owner) && previous.code.exe === code.exe && alive(previous.pid)) {
+    write(request, { client: process.pid, owner: previous.owner });
+    return HiddenCode.attach(previous);
+  }
+  await stop();
+  const lease = { client: process.pid, code, deadline: Date.now() + 60000 };
+  write(request, lease);
+  const child = spawn(process.execPath, [__filename], { detached: true, stdio: 'ignore', windowsHide: true });
+  const exited = new Promise((resolve) => {
+    child.once('exit', resolve);
+    child.once('error', resolve);
+  });
+  child.unref();
+  try {
+    registerWarmOwner(child.pid, request, ROOT, code.exe);
+    write(request, { ...lease, owner: child.pid });
+    while (Date.now() < lease.deadline && alive(child.pid)) {
+      const current = read(state);
+      if (current?.owner === child.pid) return HiddenCode.attach(current);
+      await sleep(150);
+    }
+    throw new Error('hidden VS Code serve process did not become ready');
+  } catch (error) {
+    child.ref();
+    await stop({ pid: child.pid, request });
+    await exited;
+    throw error;
+  }
+}
+
+async function stop(warm = { pid: read(state)?.owner, request }) {
+  if (!alive(warm.pid)) return;
+  write(warm.request, { stop: true });
+  for (const deadline = Date.now() + 15000; alive(warm.pid) && Date.now() < deadline;) await sleep(150);
+  if (alive(warm.pid)) throw new Error('hidden VS Code serve process did not stop');
 }
 
 async function serve() {
-  const { code } = read(request);
+  let lease = read(request);
+  while (lease && !lease.owner && !lease.stop && alive(lease.client) && Date.now() < lease.deadline) {
+    await sleep(50);
+    lease = read(request);
+  }
+  if (lease?.owner !== process.pid || Date.now() >= lease.deadline) return;
+  const { code, deadline } = lease;
   const vs = new HiddenCode({ code, tag: 'vpe3-serve', trustedInput: true, env: { PATH: pathWithoutFfmpeg() } });
+  let startup;
   try {
-    await vs.start();
-    await vs.waitLog(/activated: module load/, { timeout: 45000 });
+    const ready = (async () => {
+      await vs.start([], Math.max(1, deadline - Date.now()));
+      await vs.waitLog(/activated: module load/, { timeout: Math.max(1, deadline - Date.now()) });
+    })();
+    const cancelled = new Promise((_, reject) => {
+      startup = setInterval(() => {
+        const current = read(request);
+        if (Date.now() >= deadline || current?.stop || current?.owner !== process.pid || !alive(current?.client)) {
+          reject(new Error('hidden VS Code startup cancelled'));
+        }
+      }, 100);
+    });
+    await Promise.race([ready, cancelled]);
+    clearInterval(startup);
+    if (Date.now() >= deadline || read(request)?.owner !== process.pid) return;
     write(state, { owner: process.pid, code, pid: vs.pid, desktop: vs.desktop, user: vs.user,
       dir: vs.dir, ext: vs.ext, work: vs.work, log: vs.log, envMain: vs.envMain, envCli: vs.envCli });
     let last = Date.now();
     while (alive(vs.pid)) {
-      const lease = read(request);
-      if (lease?.stop) break;
-      if (alive(lease?.client)) last = Date.now();
+      const current = read(request);
+      if (current?.stop) break;
+      if (alive(current?.client)) last = Date.now();
       if (Date.now() - last >= idleMs) break;
       await sleep(250);
     }
   } finally {
-    if (read(state)?.owner === process.pid) fs.rmSync(state, { force: true });
+    clearInterval(startup);
     await vs.stop();
+    if (read(state)?.owner === process.pid) fs.rmSync(state, { force: true });
   }
 }
 
 if (require.main === module) serve().catch(() => { process.exitCode = 1; });
-module.exports = { acquire, stop };
+module.exports = { acquire, canAttach, stop };

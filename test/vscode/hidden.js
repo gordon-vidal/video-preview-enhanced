@@ -126,7 +126,7 @@ class HiddenCode {
   }
 
   /** Launches Code.exe on the hidden desktop; extra args (e.g. a file) go on its command line. */
-  async start(extra = []) {
+  async start(extra = [], timeout = 60000) {
     const args = [...this.profileArgs(), '--skip-welcome', '--skip-release-notes',
       '--disable-workspace-trust', '--disable-telemetry', '--new-window'];
     if (this.trustedInput) args.push('--remote-debugging-port=0');
@@ -137,7 +137,7 @@ class HiddenCode {
         const match = /^(\d+)\r?\n/.exec(out);
         if (match) { clearTimeout(timer); resolve(Number(match[1])); }
       });
-      const timer = setTimeout(() => { job.child.kill(); reject(new Error('hidden VS Code launch timed out')); }, 60000);
+      const timer = setTimeout(() => { job.child.kill(); reject(new Error('hidden VS Code launch timed out')); }, timeout);
       job.closed.then(({ code, out, err }) => {
         clearTimeout(timer);
         reject(new Error(`hidden VS Code exited ${code}: ${err || out}`));
@@ -228,6 +228,11 @@ class HiddenCode {
   async kill() {
     this.stopping = true;
     clearInterval(this.tail);
+    for (const waiter of this.waiters) {
+      clearTimeout(waiter.timer);
+      waiter.reject(new Error('VS Code profile is closing'));
+    }
+    this.waiters.clear();
     const jobs = [...this.jobs];
     for (const { child } of jobs) child.kill();
     await Promise.all(jobs.map((job) => job.closed));

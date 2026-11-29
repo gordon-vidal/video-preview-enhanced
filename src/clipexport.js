@@ -309,7 +309,7 @@ async function exportClips({ vscode, tools, jobs, compare, defaultUri, log, anno
     announce(message);
     vscode.window.showInformationMessage(message);
   };
-  await vscode.window.withProgress({
+  return vscode.window.withProgress({
     location: vscode.ProgressLocation.Notification, title: 'Export A–B video', cancellable: true,
   }, async (progress, token) => {
     const ctl = new AbortController();
@@ -400,6 +400,7 @@ async function exportClips({ vscode, tools, jobs, compare, defaultUri, log, anno
       signal.throwIfAborted();
       const sync = compare && syncStarts.size > 1 ? ['Time zero differs across clips because of source frame rounding.'] : [];
       info([`A–B export to ${folder.fsPath}`, ...written, ...sync, ...skipped.map((s) => `Skipped ${s}`)].join('\n'));
+      return written.length;
     } catch (e) {
       if (!signal.aborted) throw e;
       info(['A–B export cancelled', ...written].join('\n'));

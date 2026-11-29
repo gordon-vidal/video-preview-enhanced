@@ -80,6 +80,29 @@ async function testGate(lock, script) {
   await run(true);
 }
 
+async function testWarm(lock, tmp) {
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { windowsHide: true });
+  const exited = new Promise((resolve) => child.once('exit', resolve));
+  try {
+    const { acquired } = await action(lock, 'acquire', 'vscode', process.pid);
+    const request = path.join(tmp, 'lease.json');
+    await action(lock, 'warm', acquired, child.pid, request, tmp, 'Code.exe');
+    const blocked = await action(lock, 'acquire', 'perf', process.pid);
+    assert.equal(blocked.pid, String(process.pid));
+    await action(lock, 'release', acquired);
+    const next = await action(lock, 'acquire', 'perf', process.pid);
+    assert.equal(next.warm.pid, child.pid);
+    assert.equal(next.warm.request, request);
+    child.kill();
+    await exited;
+    await action(lock, 'release', next.acquired);
+    assert.equal(fs.existsSync(lock), false);
+  } finally {
+    if (child.exitCode === null) child.kill();
+    await exited;
+  }
+}
+
 async function main() {
   if (process.platform !== 'win32' || spawnSync('python', ['-V'], { windowsHide: true }).status !== 0) {
     console.log('SKIP requires Windows and Python 3');
@@ -90,6 +113,7 @@ async function main() {
     const lock = path.join(tmp, 'lock');
     await testTakeover(lock);
     await testGate(lock, path.join(tmp, 'layer.js'));
+    await testWarm(lock, tmp);
     console.log('VS Code lock takeover, process identity and launch gate: ok');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });

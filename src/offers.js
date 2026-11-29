@@ -34,7 +34,8 @@ function createOffers(deps) {
     setupFfmpeg, downloadRemoteFfmpeg, openSettings, hostPlatform, hostArch, hostname, sessions } = deps;
   let hintShown = false; // the "set up ffmpeg" hint, at most once per session
   let onboardPending = false; // the first-open popup is showing (no other popup meanwhile)
-  let onboardShown = false; // the first-open popup was shown in this session
+  let onboardShown = 0;
+  let onboardingDecisions = 0;
   let hintPending = false; // the "set up ffmpeg" hint is showing
   let probeOfferShown = false; // the GPU test offer, at most once per session
   let probeOfferPending = false; // that offer is showing
@@ -51,15 +52,18 @@ function createOffers(deps) {
    * "Not now" / "Don't Show Again". Once per session until "Don't Show Again"; never in SSH/container or untrusted windows.
    */
   async function maybeOnboard() {
-    const base = { state: globalState.get(decide.ONBOARD_KEY), remote: effectiveRemoteName(vscode), trusted: vscode.workspace.isTrusted, pending: popupPending(), shownThisSession: onboardShown };
-    if (!decide.shouldOnboard({ ...base, toolsInstalled: false })) return;
+    const base = { state: globalState.get(decide.ONBOARD_KEY), remote: effectiveRemoteName(vscode), trusted: vscode.workspace.isTrusted, pending: popupPending(), shownThisSession: onboardShown > 0 };
+    if (!decide.shouldOnboard({ ...base, toolsInstalled: false })) { onboardingDecisions++; return; }
     onboardPending = true;
+    let decided = false;
     try {
       const t = await tools();
       if (t) { await globalState.update(decide.ONBOARD_KEY, decide.afterOnboard('had-ffmpeg')); return; }
       const st0 = globalState.get(decide.ONBOARD_KEY);
       if (st0 && st0.choice === 'builtin') return; // "Don't Show Again"
-      onboardShown = true;
+      onboardShown++;
+      onboardingDecisions++;
+      decided = true;
       log('onboarding: first video, asking about ffmpeg');
       const answer = await vscode.window.showInformationMessage(decide.ONBOARD_TEXT.replace('{mb}', setup.downloadSizeMB()), decide.ONBOARD_SETUP, decide.ONBOARD_LATER, decide.ONBOARD_BUILTIN);
       const st = decide.afterOnboard(answer);
@@ -67,6 +71,7 @@ function createOffers(deps) {
       log(`onboarding: answer ${st.choice}`);
       if (st.choice === 'ffmpeg') setupFfmpeg();
     } finally {
+      if (!decided) onboardingDecisions++;
       onboardPending = false;
     }
   }
@@ -159,12 +164,13 @@ function createOffers(deps) {
 
   function reset() {
     hintShown = false;
-    onboardShown = false;
+    onboardShown = 0;
+    onboardingDecisions = 0;
     probeOfferShown = false;
     remoteOfferAsked.clear();
   }
 
-  return { reset, popupShown: () => Number(onboardShown), maybeOnboard, maybeHint, maybeOfferProbe, maybeOfferRemoteFfmpeg, popupPending };
+  return { reset, popupShown: () => onboardShown, onboardingDecisions: () => onboardingDecisions, onboardingPending: () => onboardPending, maybeOnboard, maybeHint, maybeOfferProbe, maybeOfferRemoteFfmpeg, popupPending };
 }
 // checkJs: end
 

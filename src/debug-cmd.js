@@ -32,6 +32,8 @@ const DEBUG_COMMANDS = new Set([
  * @param {(context: any, url: string, where: string) => Promise<any>} deps.openUrl
  * @param {(uri: any) => Promise<any>} deps.openLink
  * @param {() => number} [deps.popupShown]
+ * @param {() => number} [deps.onboardingDecisions]
+ * @param {() => boolean} [deps.onboardingPending]
  * @param {() => void} [deps.resetOffers]
  * @param {() => void} [deps.resetLinkSimulator]
  * @param {() => any} [deps.linkStats]
@@ -92,6 +94,12 @@ function createDebugCommands(deps) {
     if (logFile) {
       const cmdFile = `${logFile}.cmd`;
       let seen = 0;
+      let savedClipboard;
+      const restoreClipboard = async () => {
+        if (savedClipboard === undefined) return;
+        await vscode.env.clipboard.writeText(savedClipboard);
+        savedClipboard = undefined;
+      };
       fs.watchFile(cmdFile, { interval: 300 }, () => {
         fs.readFile(cmdFile, 'utf8', (err, text) => {
           if (err) return;
@@ -162,14 +170,18 @@ function createDebugCommands(deps) {
               }
               if (c.resetState) {
                 const reset = async () => {
-                  if (c.closeEditors) {
+                  const full = c.resetState.full === true;
+                  if (full && c.resetState.closeEditors) {
                     await vscode.commands.executeCommand('workbench.action.closeAllEditors');
                     await vscode.commands.executeCommand('notifications.clearAll');
                   }
-                  if (c.closeEditors) deps.resetOffers?.();
-                  const stores = [context.globalState, context.workspaceState].filter(Boolean);
+                  if (full) {
+                    await restoreClipboard();
+                    deps.resetOffers?.();
+                  }
+                  const stores = [context.globalState, full && context.workspaceState].filter(Boolean);
                   const cfg = vscode.workspace.getConfiguration();
-                  const keys = c.settingsKeys || [];
+                  const keys = full ? c.resetState.settingsKeys || [] : [];
                   await Promise.all([
                     ...stores.flatMap((store) => store.keys().map((k) => store.update(k, undefined))),
                     ...keys.filter((/** @type {string} */ k) => !cfg.inspect || cfg.inspect(k)?.globalValue !== undefined)
@@ -201,18 +213,32 @@ function createDebugCommands(deps) {
                 continue;
               }
               if (c.clipboard) {
-                const clipboard = vscode.env.clipboard;
-                const action = typeof c.text === 'string'
-                  ? clipboard.writeText(c.text).then(() => c.text)
-                  : clipboard.readText();
-                action.then((/** @type {string} */ text) => log(`debug clipboard ${JSON.stringify({ id: c.id, text })}`),
-                  (/** @type {Error} */ error) => log(`debug clipboard ${JSON.stringify({ id: c.id, error: error.message })}`));
+                const action = async () => {
+                  if (c.clipboard === 'snapshot') {
+                    await restoreClipboard();
+                    savedClipboard = await vscode.env.clipboard.readText();
+                    await vscode.env.clipboard.writeText('');
+                  } else if (c.clipboard === 'restore') {
+                    await restoreClipboard();
+                  } else if (c.clipboard === 'verify' && savedClipboard !== undefined) {
+                    const current = await vscode.env.clipboard.readText();
+                    return current.startsWith('vscode://')
+                      && current.includes(encodeURIComponent(String(c.expected)));
+                  } else {
+                    throw new Error('invalid clipboard check');
+                  }
+                  return true;
+                };
+                action().then((matched) => log(`debug clipboard ${JSON.stringify({ id: c.id, matched })}`),
+                  () => log(`debug clipboard ${JSON.stringify({ id: c.id, error: 'clipboard operation failed' })}`));
                 continue;
               }
               if (c.hostState) {
                 const tabs = (vscode.window.tabGroups?.all || []).flatMap((/** @type {any} */ group) =>
                   group.tabs.map((/** @type {any} */ t) => ({ label: t.label, active: t.isActive, viewType: t.input?.viewType })));
                 log(`debug host ${JSON.stringify({ id: c.id, tabs, hostPid: node.process.pid, popupShown: deps.popupShown?.() ?? 0,
+                  onboardingDecisions: deps.onboardingDecisions?.() ?? 0,
+                  onboardingPending: deps.onboardingPending?.() ?? false,
                   restoredTabs: tabs.filter((t) => t.viewType?.startsWith('videoPreviewEnhanced.')).map((t) => t.label),
                   link: deps.linkStats?.() ?? null, viewers: named(c).map((v) => v.debugState()) })}`);
                 continue;
