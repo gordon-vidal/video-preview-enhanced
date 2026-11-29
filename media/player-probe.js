@@ -68,7 +68,6 @@
     /** The adapter with its extras (transcodeInfo, sound), beyond EngineAdapter; read late (it may be rebuilt). */
     const ax = () => /** @type {any} */ (getAdapter());
     /** Apply a pure state step to the controller's state. @param {(ws: any) => any} f */
-    const update = (f) => getUi().setState(f(getUi().getState()));
     /**
      * Runs a controller action; false when the controller has no such action (or it failed).
      * @param {string} name @param {any[]} a
@@ -122,27 +121,18 @@
       get A() { return debugApi.tiles[0]; }, get B() { return debugApi.tiles[1]; },
       step: stepBy, seekClock: debugApi.seekClock, seekA: debugApi.seekClock, play: debugApi.play, pause: debugApi.pause,
       setMode: (/** @type {string} */ m) => act('layout', m),
-      setDock: (/** @type {string} */ d) => { if (typeof S.setDock === 'function') update((ws) => S.setDock(ws, d)); },
-      setHeroRatio: (/** @type {number} */ r) => {
-        if (typeof S.setHeroRatio === 'function') update((ws) => S.setHeroRatio(ws, Number(r)));
-      },
+      setDock: (/** @type {string} */ d) => ux().session().execute({ type: 'setDock', dock: d }),
+      setHeroRatio: (/** @type {number} */ r) => ux().session().execute({ type: 'setHeroRatio', ratio: Number(r) }),
       setSyncMode: (/** @type {boolean} */ on) => { if (tabNow().syncMode !== !!on) act('sync'); },
       setOffset: (/** @type {any} */ i, /** @type {number} */ v, /** @type {string} */ unit) => {
         const id = tileId(i);
-        let ws = getUi().getState();
         const u = unit === 'ms' ? 'ms' : 'frames';
-        const cur = S.getOffset ? S.getOffset(S.getTab(ws), id) : null;
-        if (cur && cur.unit !== u && typeof S.setOffsetUnit === 'function') {
-          ws = S.setOffsetUnit(ws, id, u, (engine.getClip(id) || {}).fps || tabNow().fps);
-        }
-        if (typeof S.setOffset === 'function') getUi().setState(S.setOffset(ws, id, Number(v) || 0));
+        ux().session().execute({ type: 'setOffset', clipId: id, offset: { unit: u, value: Number(v) || 0 } });
       },
       setClock: (/** @type {any} */ i) => act('setClock', tileId(i)),
       setSound: (/** @type {any} */ i) => act('setSound', tileId(i)),
       removeTile: (/** @type {any} */ i) => act('removeTile', tileId(i)),
-      setSplit: (/** @type {number} */ x) => {
-        if (typeof S.setSplitRatio === 'function') update((ws) => S.setSplitRatio(ws, Number(x)));
-      },
+      setSplit: (/** @type {number} */ x) => ux().session().execute({ type: 'setSplit', ratio: Number(x) }),
       swapSides: () => act('swap'),
       nudge: (/** @type {any} */ i, /** @type {number} */ d) => act('nudge', tileId(i), Number(d) || 1),
       leave: () => act('leaveCompare'),
