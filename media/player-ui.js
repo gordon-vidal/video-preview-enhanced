@@ -93,81 +93,6 @@
   const WHEEL_NOTCH = 50;
 
   /**
-   * The keyboard shortcuts of the single player (media/player.js), Compare (media/compare.js) and create(), as one
-   * table. Each page maps the action names it supports to its own functions (runKey); a name a page lacks, or a
-   * handler that returns false, is "not handled" and the key goes on to VS Code. Ctrl / Cmd / Alt keys are not player
-   * keys, except with AltGr (Ctrl+Alt on Windows), which types [ ] { } # on many layouts.
-   * @param {{ key: string, shiftKey?: boolean, ctrlKey?: boolean, metaKey?: boolean, altKey?: boolean }} e
-   * @param {{ altGr?: boolean }} [o]
-   * @returns {{ action: string, arg?: any } | null}
-   */
-  function keyCommand(e, o = {}) {
-    if (e.metaKey || (!o.altGr && (e.ctrlKey || e.altKey))) return null;
-    const a = (/** @type {string} */ action, /** @type {any} */ arg) => (arg === undefined ? { action } : { action, arg });
-    const shift = !!e.shiftKey;
-    switch (e.key) {
-      case ' ': case 'k': case 'K': return a('playPause');
-      case 'j': case 'J': return a('skip', -10);
-      case 'l': case 'L': return a('skip', 10);
-      case 'ArrowLeft': return a('jump', { dir: -1, shift });
-      case 'ArrowRight': return a('jump', { dir: 1, shift });
-      case ',': return a('prevFrame');
-      case '.': return a('nextFrame');
-      case '<': case '[': return a('rateStep', -1);
-      case '>': case ']': return a('rateStep', 1);
-      case 'ArrowUp': return a('volumeStep', 0.05);
-      case 'ArrowDown': return a('volumeStep', -0.05);
-      case 'Home': return a('home');
-      case 'End': return a('end');
-      case 'm': case 'M': return a('mute');
-      case 'r': case 'R': return a('loop');
-      case 'f': case 'F': return a('fullscreen');
-      case 'N': return shift ? a('nextVideo') : null;
-      case 'P': return shift ? a('prevVideo') : null;
-      case 'a': case 'A': return a('setA');
-      case 'b': case 'B': return a('setB');
-      case 'Backspace': return a('clearAB');
-      case 't': case 'T': return a('copyTime');
-      case 'z': case 'Z': return shift ? null : a('cyclePicture');
-      case '+': case '=': return a('plus');
-      case '-': case '_': return a('minus');
-      case 'i': case 'I': return shift ? null : a('info');
-      case 's': case 'S': return a('saveFrame');
-      case 'c': case 'C': return shift ? null : a('cc');
-      case 'w': case 'W': return shift ? null : a('scopes');
-      case 'x': case 'X': return shift ? null : a('swap');
-      // Shift+D only: plain D (a quick pick) is gone (maintainer, 2026-11-27); + Add video / Compare › Add video… pick.
-      case 'D': return shift ? a('capture') : null;
-      case '?': return a('keys');
-      case 'Escape': return a('escape');
-      default: return /^[0-9]$/.test(e.key) ? a('seekTenth', Number(e.key)) : null;
-    }
-  }
-
-  /**
-   * The action name a key runs (keyCommand without its argument).
-   * @param {{ key: string, shiftKey?: boolean, ctrlKey?: boolean, metaKey?: boolean, altKey?: boolean }} e
-   * @returns {string | null}
-   */
-  function keyAction(e) {
-    const c = keyCommand(e);
-    return c ? c.action : null;
-  }
-
-  /**
-   * Run one keydown through keyCommand and a page's action table; a handler gets (arg, event).
-   * @param {any} e KeyboardEvent
-   * @param {Record<string, (arg: any, e: any) => any>} table
-   * @param {{ altGr?: boolean }} [o]
-   * @returns {boolean} whether the page used the key (the caller then calls preventDefault)
-   */
-  function runKey(e, table, o) {
-    const c = keyCommand(e, o);
-    if (!c || typeof table[c.action] !== 'function') return false;
-    return table[c.action](c.arg, e) !== false;
-  }
-
-  /**
    * What "pick another video" (+ Add video, Compare › Add video…) asks of the host, per surface:
    *   'player'  production single player: { type: 'comparePick', t } (a quick pick; Compare then takes the tab)
    *   'compare' production Compare: null (plain D has no handler; Compare › Add video posts startAddMode)
@@ -578,6 +503,7 @@
    *   railCfg?: { layout?: string, width?: number, column?: string, playable?: boolean },
    *   container?: HTMLElement,
    *   keyTarget?: EventTarget,
+   *   inputAdapter?: import('./ui/DesktopInputAdapter').IInputAdapter,
    *   tickMs?: number,
    *   onChange?: (ws: any, ui: any) => void,
    *   playbackState?: () => import('./playback/player').PlayerState,
@@ -601,13 +527,16 @@
     const transport = /** @type {typeof import('./playback/transport')} */ (env.transport ?? win.VpePlayback?.transport);
     const GLOBAL_WIDGETS = ['VpeUi', 'VpeControls', 'VpeFolderRail', 'VpeCtxMenu', 'VpeAbLoop', 'VpeAutoplay', 'VpeTime', 'VpePicture',
       'VpeModes', 'VpePlayerUiTiles', 'VpePlayerUiInput', 'CompareGrid', 'VpePlayerUiTools', 'VpePlayerUiLifecycle',
-      'VpeReducedResNotice', 'VpeSlowNotice', 'VpeRangeDrag', 'VpeSession'];
+      'VpeReducedResNotice', 'VpeSlowNotice', 'VpeRangeDrag', 'VpeSession', 'VpeWebviewUi'];
     const W = /** @type {any} */ ({ ...Object.fromEntries(GLOBAL_WIDGETS.map((k) => [k, win[k]])), ...(env.widgets || {}) });
     for (const k of ['VpeUi', 'VpeControls', 'VpeFolderRail', 'VpeCtxMenu', 'VpeAbLoop', 'VpeAutoplay']) {
       if (!W[k]) throw new Error(`player-ui: widget ${k} is missing`);
     }
     if (!W.VpeSession || typeof W.VpeSession.SessionController !== 'function') {
       throw new Error('player-ui: VpeSession (media/dist/session-core.js) is required');
+    }
+    if (!env.inputAdapter && typeof W.VpeWebviewUi?.DesktopInputAdapter !== 'function') {
+      throw new Error('player-ui: DesktopInputAdapter (media/dist/webview-ui.js) is required');
     }
     const UI_PRIM = W.VpeUi;
     const ICONS = UI_PRIM.ICONS;
@@ -662,6 +591,9 @@
 
     /** @type {(() => void)[]} */
     const cleanups = [];
+    /** @type {import('./ui/DesktopInputAdapter').IInputAdapter} */
+    const inputAdapter = env.inputAdapter || new W.VpeWebviewUi.DesktopInputAdapter();
+    cleanups.push(() => inputAdapter.dispose());
     /**
      * The page's empty button placeholders (#overlay's action, the #notice buttons) get their words only when a
      * message needs them; until then a stand-in name keeps every button named in words. Once they hold text, the
@@ -1999,7 +1931,7 @@
     const openPicker = () => { if (rail) rail.open(); else act.pickVideo(); };
     /** @type {Record<string, (...a: any[]) => any>} */
     const dispatchTable = act;
-    /** The shared key table (keyCommand) over this page's actions; a key's argument, if any, is the first one. */
+    /** Adapts keyboard actions that differ from their button equivalents. */
     /** @type {Record<string, (arg: any, e: any) => any>} */
     const keyTable = {};
     for (const [name, f] of Object.entries(act)) {
@@ -2104,7 +2036,7 @@
       if (tipEl.parentNode) tipEl.parentNode.insertBefore(thumbCanvas, tipEl);
       cleanups.push(() => { if (thumbCanvas.parentNode) thumbCanvas.parentNode.removeChild(thumbCanvas); });
     }
-    const seekHover = Input && tipEl ? Input.bindSeekHover({
+    const seekHover = Input && tipEl ? inputAdapter.bindPointer(() => Input.bindSeekHover({
       seekEl, tipEl, thumbCanvas, win,
       getInfo: () => {
         const t = tab();
@@ -2119,8 +2051,7 @@
         if (thumbCanvas) thumbCanvas.hidden = true;
         if (typeof engine.thumbnailLeave === 'function') engine.thumbnailLeave(immediate);
       },
-    }) : null;
-    if (seekHover) cleanups.push(() => seekHover.dispose());
+    })) : null;
 
     // ---- Spotlight splitter (along tab.dock) and Split Wipe divider ----
     /** When a splitter drag ended: the click that follows is not a play / pause. */
@@ -2280,7 +2211,7 @@
     let panLast = { dx: 0, dy: 0 };
     /** The tile a pan began on: the drag moves its picture under the pointer. @type {any} */
     let panArea = null;
-    const wheelPan = Input ? Input.bindStageWheelAndPan({
+    const wheelPan = Input ? inputAdapter.bindPointer(() => Input.bindStageWheelAndPan({
       stage: stageEl, win,
       isPlaying: () => tab().playing,
       isZoomed: () => {
@@ -2306,8 +2237,7 @@
         panLast = { dx, dy };
         run([...(panArea ? [measureAt(panArea)] : []), { type: 'panBy', dx: ddx, dy: ddy }]);
       },
-    }) : null;
-    if (wheelPan) cleanups.push(() => wheelPan.dispose());
+    })) : null;
     /** The click after a tile drag, a pan or a splitter drag is its release, not a play / pause. */
     const consumeDragClick = () => (tileDrag && tileDrag.wasRecentDrag())
       || (wheelPan && wheelPan.wasRecentPan()) || Date.now() - splitterEndedAt < DRAG_CLICK_MS;
@@ -2657,28 +2587,20 @@
       return false;
     };
 
-    // ---- keyboard shortcuts ----
-    listen(env.keyTarget || doc, 'keydown', (/** @type {KeyboardEvent} */ e) => {
-      // Typing in a field (the rail filter), a list box, or Space / Enter on a focused button: not player keys.
-      if (W.VpeModes && W.VpeModes.ownsKey) { if (W.VpeModes.ownsKey(e)) return; } else {
-        const t = /** @type {any} */ (e.target);
-        if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
-      }
-      // A tile drag took this Esc itself.
-      if (e.key === 'Escape' && e.defaultPrevented) return;
-      // Ctrl / Cmd keys the shared table leaves to VS Code, except the player's own: ←/→ jump, C copy, G go to.
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
-        const k = e.key;
-        let used = false;
-        if (k === 'ArrowLeft' || k === 'ArrowRight') { jumpBy(JUMP.ctrl, k === 'ArrowLeft' ? -1 : 1); used = true; }
-        else if (k === 'c' || k === 'C') { act.copyFrame(); used = true; }
-        else if (k === 'g' || k === 'G') used = act.gotoBox() !== false;
-        if (used) { e.preventDefault(); return; }
-      }
-      if (toolKey(e)) { e.preventDefault(); return; }
-      const altGr = !!(e.getModifierState && e.getModifierState('AltGraph'));
-      if (runKey(e, keyTable, { altGr })) { e.preventDefault(); return; }
-      if (zen && e.key === 'Escape') zen.onKey(e);
+    inputAdapter.bindKeyboard(env.keyTarget || doc, {
+      ownsKey(e) {
+        if (W.VpeModes?.ownsKey) return W.VpeModes.ownsKey(e);
+        const target = /** @type {HTMLElement | null} */ (e.target);
+        return !!target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+      },
+      handleToolKey: toolKey,
+      dispatch(shortcut, event) {
+        if (shortcut.action === 'ctrlJump') { jumpBy(JUMP.ctrl, shortcut.arg); return true; }
+        if (shortcut.action === 'copyFrame') { act.copyFrame(); return true; }
+        const handler = keyTable[shortcut.action];
+        return typeof handler === 'function' && handler('arg' in shortcut ? shortcut.arg : undefined, event) !== false;
+      },
+      onUnhandledEscape(e) { zen?.onKey(e); },
     });
 
     // ---- drag & drop a video file onto the player to compare ----
@@ -3599,7 +3521,7 @@
   }
 
   const api = {
-    HOST_COMMANDS, PICTURE_MODES, TIME_MODE_NAMES, pickVideoMessage, defaultPrefs, keyCommand, keyAction, runKey, nextTimeMode, timeReadout,
+    HOST_COMMANDS, PICTURE_MODES, TIME_MODE_NAMES, pickVideoMessage, defaultPrefs, nextTimeMode, timeReadout,
     formatTime, bindButtons, stepBy, bindStepBadges, pinPercent, bindAbPins, pictureButton, copyInfoText, createContextMenu,
     createFolderRail, goNeighbour, spotlightRatioAt, spotlightKeyRatio, splitKeyRatio, splitRatioAt,
     bindSplitDivider, applyHostMessage, compareRows, create,

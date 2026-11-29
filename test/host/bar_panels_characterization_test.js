@@ -22,6 +22,7 @@ const widgets = {
   VpePlayerUiInput: require('../../media/player-ui-input'),
   VpePlayerUiTiles: require('../../media/player-ui-tiles'),
   CompareGrid: require('../../media/compare-grid'),
+  VpeWebviewUi: require('../../media/dist/webview-ui'),
   VpeSession: require('../../media/dist/session-core'),
 };
 

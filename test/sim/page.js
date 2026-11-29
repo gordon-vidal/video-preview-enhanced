@@ -33,6 +33,7 @@ const WIDGETS = {
   VpePlayerUiLifecycle: require('../../media/player-ui-lifecycle'),
   VpeReducedResNotice: require('../../media/reduced-res-notice'),
   VpeSlowNotice: require('../../media/slow-notice'),
+  VpeWebviewUi: require('../../media/dist/webview-ui'),
   VpeSession: require('../../media/dist/session-core'),
 };
 const EPOCH = Date.UTC(2026, 10, 28);

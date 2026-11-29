@@ -31,6 +31,7 @@ async function build() {
     legalComments: 'none',
     plugins: [signalsSharedPlugin],
     banner: { js: BANNER },
+    footer: { js: "if (typeof module === 'object' && module.exports) module.exports = VpeWebviewUi;" },
     // Same bytes on every machine: no absolute paths or timestamps in the output.
     logLevel: 'silent',
   });

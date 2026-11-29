@@ -84,6 +84,7 @@ const mediaJs = fs.readdirSync(MEDIA)
         VpeUi: require('../../media/ui-primitives'),
         VpeControls: recording, VpeFolderRail: require('../../media/folder-rail'), VpeCtxMenu: require('../../media/ctxmenu'),
         VpeAbLoop: require('../../media/abloop'), VpeAutoplay: require('../../media/autoplay'), VpeTime: require('../../media/timefmt'),
+        VpeWebviewUi: require('../../media/dist/webview-ui'),
         VpeSession: require('../../media/dist/session-core'),
       },
     });
