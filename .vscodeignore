@@ -23,6 +23,7 @@ tsconfig.check.json
 tsconfig.contracts.json
 tsconfig.ui.json
 tsconfig.playback.json
+tsconfig.session.json
 # Type declarations for `npm run typecheck` only: no page or host loads them
 media/**/*.d.ts
 .dependency-cruiser.cjs
@@ -33,6 +34,7 @@ knip.json
 # Webview UI sources: only the bundle media/dist/webview-ui.js ships (built by tools/build-ui.js)
 media/ui/**
 media/playback/**
+media/session/**
 
 # Repository-only files (the README, CHANGELOG, LICENSE and THIRD_PARTY_NOTICES ship)
 .editorconfig
