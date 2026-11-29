@@ -114,6 +114,17 @@ test('scheduleSave debounces, keeps the newest snapshot and dedupes unchanged on
   assert.deepStrictEqual(e.writes, [{ t: 2 }, { t: 3 }]);
 });
 
+test('a waiting save keeps the session field written meanwhile (media/session WebviewStateStorage)', () => {
+  const e = env();
+  const p = L.createPrefsSync({ win: e.win, host: e.host, storage: e.storage });
+  p.scheduleSave({ t: 1 });
+  e.setState({ ...(e.getState() || {}), session: { 'vpe.session.prefs': { rate: 2 } } });
+  assert.strictEqual(e.flush(), 1);
+  assert.deepStrictEqual(e.getState(), { t: 1, session: { 'vpe.session.prefs': { rate: 2 } } });
+  p.saveNow({ t: 2 });
+  assert.deepStrictEqual(e.getState().session, { 'vpe.session.prefs': { rate: 2 } }, 'saveNow too');
+});
+
 test('saveNow flushes a waiting snapshot at once and cancels its timer', () => {
   const e = env();
   const p = L.createPrefsSync({ win: e.win, host: e.host, storage: e.storage });

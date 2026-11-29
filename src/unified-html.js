@@ -41,6 +41,9 @@ const UNIFIED_SCRIPTS = [
   'scopes.js', 'exactframe.js', 'reduced-res-notice.js', 'slow-notice.js', 'subtitles.js', 'tracks-menu.js', 'xray.js', 'modes.js',
   'range-drag.js', 'controls.js', 'ctxmenu.js', 'timefmt.js', 'abloop.js', 'autoplay.js', 'folder-rail.js',
   'debug-probe.js', 'frame-player.js',
+  // The headless session (npm run build:session, ADR 0005): globalThis.VpeSession. Before the UI bundle, whose
+  // Signals then reuse the session's runtime (tools/signals-shared.mjs).
+  'dist/session-core.js',
   // Preact, Signals and Floating UI bundled from media/ui/ (npm run build:ui): the globalThis.VpeWebviewUi bridge.
   'dist/webview-ui.js',
   // ... plus Compare's tiles.

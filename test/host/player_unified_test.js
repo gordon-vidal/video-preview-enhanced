@@ -2595,6 +2595,94 @@ testAsync('debug hooks in Compare: cells as shown, Swap in the report, Split as 
   }
 });
 
+test('session: a video opened in a new tab of the page is that tab alone; the Compare tab before keeps its videos', () => {
+  withPage(({ app }) => {
+    const ui = app.ui;
+    const first = S.getTab(ui.getState()).id;
+    assert.deepStrictEqual(S.getTab(ui.getState()).tiles, ['A', 'B']);
+    // Two videos, Capture off: a plain open makes a new tab of the page (the mock-up's tab strip).
+    if (S.getTab(ui.getState()).capture) ui.dispatch('capture');
+    assert.strictEqual(S.getTab(ui.getState()).capture, false);
+    ui.onHostMessage({ type: 'openVideo', clipId: 'C', label: 'c.mp4' });
+    const ws = ui.getState();
+    assert.notStrictEqual(S.getTab(ws).id, first, 'a new tab is active');
+    assert.deepStrictEqual(S.getTab(ws).tiles, ['C'], 'the new tab shows C alone');
+    assert.deepStrictEqual(ui.session().layout.value.tiles.map((t) => t.clipId), ['C']);
+    assert.deepStrictEqual(S.getTab(ws, first).tiles, ['A', 'B'], 'the Compare tab keeps A and B');
+    ui.setState(S.selectTab(ui.getState(), first));
+    assert.deepStrictEqual(S.getTab(ui.getState()).tiles, ['A', 'B']);
+    assert.deepStrictEqual(ui.session().layout.value.tiles.map((t) => t.clipId), ['A', 'B']);
+  }, { cfg: { clips: [CLIPS[0], CLIPS[1], { id: 'C', name: 'c.mp4', fps: 25, frames: 250 }], tiles: ['A', 'B'] } });
+});
+
+test('session: removeVideo of the only video changes nothing (the page never shows no video)', () => {
+  withPage(({ app, posted }) => {
+    const tiles = posted.filter((m) => m.type === 'tiles').length;
+    app.ui.onHostMessage({ type: 'removeVideo', clipId: 'A' });
+    assert.deepStrictEqual(S.getTab(app.ui.getState()).tiles, ['A']);
+    assert.deepStrictEqual(app.ui.session().layout.value.tiles.map((t) => t.clipId), ['A']);
+    assert.strictEqual(posted.filter((m) => m.type === 'tiles').length, tiles, 'no tiles report');
+  });
+});
+
+test('session: a frame rate learnt late for a tile that is not the clock reaches the session (offset units)', () => {
+  withPage(({ app, send, made }) => {
+    send({ type: 'open' });
+    const b = made.find((p) => p.clip.id === 'B');
+    Object.assign(b, { fps: 50, n: 500, meta: { duration: 10 } });
+    b.hooks.onMeta();
+    assert.strictEqual(S.getTab(app.ui.getState()).clockId, 'A');
+    app.ui.dispatch('nudge', 'B', 2);
+    app.ui.dispatch('offsetUnit', 'B', 'ms');
+    assert.deepStrictEqual(S.getOffset(S.getTab(app.ui.getState()), 'B'), { unit: 'ms', v: 40 }, '2 frames at 50 fps');
+  }, { cfg: { clips: [MIXED[0], { id: 'B', name: 'b.mp4' }], tiles: ['A', 'B'] }, engineApi: liveEngineApi() });
+});
+
+test('the headless session owns Compare (ADR 0005 1B-2): each change reaches the host once, the page keeps the clock', () => {
+  const { createUnifiedSession } = require('../../src/unified-session');
+  let session = null;
+  const hostSink = (send) => {
+    session = createUnifiedSession({ initialClip: { id: 'A', label: 'clip-a', fsPath: '/videos/clip-a' }, onPost: (m) => send(m) });
+    return (m) => { session.onMessage(m); };
+  };
+  withPage(({ app, posted, doc }) => {
+    assert.ok(app.ui.session(), 'the page runs the session');
+    const count = (type) => posted.filter((m) => m.type === type).length;
+    assert.strictEqual(count('ready'), 1, "one ready: the page's");
+    const tilesSeen = posted.filter((m) => m.type === 'tiles').map((m) => JSON.stringify([m.tiles, m.current]));
+    assert.ok(tilesSeen.every((k, i) => i === 0 || k !== tilesSeen[i - 1]), 'no tiles report repeats the one before');
+
+    session.addClip({ id: 'B', label: 'clip-b', fsPath: '/videos/clip-b' });
+    assert.deepStrictEqual(S.getTab(app.ui.getState()).tiles, ['A', 'B']);
+    assert.strictEqual(app.ui.session().layout.value.mode, 'compare');
+    assert.strictEqual(doc.getElementById('toast').textContent, 'Added clip-b (2 videos)');
+
+    const before = { tileOrder: count('tileOrder'), capture: count('capture'), tiles: count('tiles') };
+    app.ui.dispatch('swap');
+    assert.strictEqual(count('tileOrder'), before.tileOrder + 1, 'one tileOrder');
+    assert.strictEqual(count('tiles'), before.tiles + 1, 'one tiles report');
+    assert.deepStrictEqual(session.order, ['B', 'A']);
+    app.ui.dispatch('capture');
+    app.ui.dispatch('capture');
+    assert.strictEqual(count('capture'), before.capture + 2, 'one capture message per change');
+
+    app.ui.dispatch('layout', 'spotlight'); // the clock tile (A) is enlarged
+    app.ui.dispatch('nudge', 'B', 1);
+    const t = S.getTab(app.ui.getState());
+    assert.deepStrictEqual([t.layout, t.spotlightId, S.getOffset(t, 'B').v], ['spotlight', 'A', 1], "the session's view is the tab's");
+
+    app.ui.dispatch('setClock', 'B');
+    app.ui.dispatch('seek', 12);
+    app.ui.dispatch('leaveCompare');
+    const leave = posted.filter((m) => m.type === 'leaveCompare');
+    assert.strictEqual(leave.length, 1);
+    assert.strictEqual(leave[0].keepId, 'B');
+    assert.ok(Math.abs(leave[0].t - 12 / S.getTab(app.ui.getState()).fps) < 1e-9, "the page's position, not the session's");
+    assert.deepStrictEqual(S.getTab(app.ui.getState()).tiles, ['B']);
+    assert.deepStrictEqual(session.clips.map((c) => c.id), ['B']);
+  }, { hostSink });
+});
+
 (async () => {
   for (const [name, fn] of asyncTests) {
     try { await fn(); count++; } catch (e) { e.message = `${name}: ${e.message}`; console.error(e); process.exit(1); }

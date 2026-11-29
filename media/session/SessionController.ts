@@ -296,6 +296,7 @@ export class SessionController implements ISessionController {
       case 'noticeAction':
         if (this.ui.notices.remove(cmd.id)) this.send({ type: 'noticeAction', noticeId: cmd.id, actionId: cmd.actionId });
         return;
+      case 'showToast': this.toast(cmd.text, cmd.ms); return;
       case 'dismissToast': this.ui.toasts.dismiss(); return;
       case 'toggleRail': if (this.available.folderRail) this.ui.setRailOpen(!this.ui.railOpen.peek()); return;
       case 'setRailWidth': if (this.available.folderRail) this.prefs.update({ railWidth: cmd.width }); return;
@@ -523,7 +524,8 @@ export class SessionController implements ISessionController {
   }
 
   private toast(text: string, ms?: number): void {
-    this.ui.toasts.show(text, ms);
+    // As long as asked, up to 10 s (media/player-host-adapter.js MAX_TOAST_MS).
+    this.ui.toasts.show(text, ms !== undefined && Number.isFinite(ms) && ms > 0 ? Math.min(10000, Math.round(ms)) : undefined);
   }
 
   private send(command: HostCommand): void {

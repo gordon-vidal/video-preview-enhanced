@@ -953,12 +953,13 @@ test('cosmetic changes while playing send no playback commands; seeks carry a ne
   assert.strictEqual(engine.last('setPlayback')[0].seekId, plans[0][0].seekId, 'a speed change is not a seek');
 });
 
-test('the bundle exposes only the facade and frozen constants', () => {
+test('the bundle exposes only the facade, the VS Code adapters and frozen constants', () => {
   assert.deepStrictEqual(Object.keys(Session).sort(), [
-    'HERO_DEFAULT', 'HERO_MAX', 'HERO_MIN', 'LOADING_DELAY_MS', 'MAX_VIDEOS_LIMIT', 'RATE_MAX', 'RATE_MIN',
-    'RATE_PRESETS', 'SessionController', 'TOAST_MS',
+    'DetachedMediaEngine', 'HERO_DEFAULT', 'HERO_MAX', 'HERO_MIN', 'LOADING_DELAY_MS', 'MAX_VIDEOS_LIMIT', 'RATE_MAX', 'RATE_MIN',
+    'RATE_PRESETS', 'SessionController', 'TOAST_MS', 'VSCODE_DESKTOP', 'VsCodeHostAdapter',
   ]);
   assert.ok(Object.isFrozen(Session.RATE_PRESETS));
+  assert.ok(Object.isFrozen(Session.VSCODE_DESKTOP));
   assert.deepStrictEqual([Session.RATE_MIN, Session.RATE_MAX], [0.25, 4]);
 });
 

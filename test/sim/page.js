@@ -33,6 +33,7 @@ const WIDGETS = {
   VpePlayerUiLifecycle: require('../../media/player-ui-lifecycle'),
   VpeReducedResNotice: require('../../media/reduced-res-notice'),
   VpeSlowNotice: require('../../media/slow-notice'),
+  VpeSession: require('../../media/dist/session-core'),
 };
 const EPOCH = Date.UTC(2026, 10, 28);
 const TRACE_MAX = Number(process.env.VPE_SIM_TRACE) || 200; // events kept for a failure's dump

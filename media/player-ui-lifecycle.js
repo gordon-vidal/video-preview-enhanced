@@ -154,10 +154,13 @@
       const s = snapshot !== undefined ? snapshot : pending;
       pending = undefined;
       if (disposed || s === undefined) return false;
-      const json = JSON.stringify(s);
+      // The session's field (media/session WebviewStateStorage) may have been written since the snapshot was taken.
+      const session = loadSaved().session;
+      const next = session !== undefined && s && typeof s === 'object' ? { ...s, session } : s;
+      const json = JSON.stringify(next);
       if (json === lastSaved) return false;
       lastSaved = json;
-      storage.setState(s);
+      storage.setState(next);
       return true;
     }
 

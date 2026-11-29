@@ -199,6 +199,8 @@ export interface NoticeView extends NoticeSpec {}
 export interface ToastView {
   readonly id: number;
   readonly text: string;
+  /** How long it stays. */
+  readonly ms: number;
 }
 
 export interface RailView {
@@ -306,6 +308,8 @@ export type ChromeCommand =
   | { readonly type: 'closeOverlay' }
   | { readonly type: 'dismissNotice'; readonly id: string }
   | { readonly type: 'noticeAction'; readonly id: string; readonly actionId: string }
+  /** A short message of the page's own (a copy, a key's feedback); a new one replaces the one shown. */
+  | { readonly type: 'showToast'; readonly text: string; readonly ms?: number }
   | { readonly type: 'dismissToast' }
   | { readonly type: 'toggleRail' }
   | { readonly type: 'setRailWidth'; readonly width: number }
