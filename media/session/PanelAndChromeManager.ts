@@ -68,7 +68,7 @@ export class ToastPresenter {
   show(text: string, ms = TOAST_MS): void {
     if (!text) return;
     this.clearTimer();
-    this.current.value = Object.freeze({ id: this.nextId++, text });
+    this.current.value = Object.freeze({ id: this.nextId++, text, ms });
     this.timer = this.scheduler.setTimeout(() => { this.timer = null; this.current.value = null; }, ms);
   }
 

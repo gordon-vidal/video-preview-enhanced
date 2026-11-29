@@ -124,6 +124,7 @@ function buildMockupHtml(opts = {}) {
 
   // Real production UI & pure state scripts (in dependency order).
   const scriptFiles = [
+    'media/dist/session-core.js',
     'media/dist/webview-ui.js',
     'media/compare-grid.js',
     'media/player-state.js',

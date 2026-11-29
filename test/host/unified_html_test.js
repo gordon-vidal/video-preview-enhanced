@@ -84,6 +84,9 @@ const srcsOf = (html, nonce = 'NONCE123') => [...html.matchAll(new RegExp(`<scri
     before('dist/playback-core.js', consumer);
   }
   assert.ok(!UNIFIED_SCRIPTS.includes('compare-sync.js'), 'the old Compare lockstep is gone (player-unified.js holdLagging)');
+  // The session's signals runtime is the one the UI bundle reuses (tools/signals-shared.mjs); both before player-ui.js.
+  before('dist/session-core.js', 'dist/webview-ui.js');
+  before('dist/session-core.js', 'player-ui.js');
   for (const dep of ['player-state.js', 'compare-grid.js']) before(dep, 'player-ui-tiles.js');
   for (const ui of ['player-ui-tiles.js', 'player-ui-input.js', 'player-ui-tools.js', 'player-ui-lifecycle.js']) {
     before(ui, 'player-ui.js');

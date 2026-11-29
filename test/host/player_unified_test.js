@@ -2595,6 +2595,51 @@ testAsync('debug hooks in Compare: cells as shown, Swap in the report, Split as 
   }
 });
 
+test('the headless session owns Compare (ADR 0005 1B-2): each change reaches the host once, the page keeps the clock', () => {
+  const { createUnifiedSession } = require('../../src/unified-session');
+  let session = null;
+  const hostSink = (send) => {
+    session = createUnifiedSession({ initialClip: { id: 'A', label: 'clip-a', fsPath: '/videos/clip-a' }, onPost: (m) => send(m) });
+    return (m) => { session.onMessage(m); };
+  };
+  withPage(({ app, posted, doc }) => {
+    assert.ok(app.ui.session(), 'the page runs the session');
+    const count = (type) => posted.filter((m) => m.type === type).length;
+    assert.strictEqual(count('ready'), 1, "one ready: the page's");
+    const tilesSeen = posted.filter((m) => m.type === 'tiles').map((m) => JSON.stringify([m.tiles, m.current]));
+    assert.ok(tilesSeen.every((k, i) => i === 0 || k !== tilesSeen[i - 1]), 'no tiles report repeats the one before');
+
+    session.addClip({ id: 'B', label: 'clip-b', fsPath: '/videos/clip-b' });
+    assert.deepStrictEqual(S.getTab(app.ui.getState()).tiles, ['A', 'B']);
+    assert.strictEqual(app.ui.session().layout.value.mode, 'compare');
+    assert.strictEqual(doc.getElementById('toast').textContent, 'Added clip-b (2 videos)');
+
+    const before = { tileOrder: count('tileOrder'), capture: count('capture'), tiles: count('tiles') };
+    app.ui.dispatch('swap');
+    assert.strictEqual(count('tileOrder'), before.tileOrder + 1, 'one tileOrder');
+    assert.strictEqual(count('tiles'), before.tiles + 1, 'one tiles report');
+    assert.deepStrictEqual(session.order, ['B', 'A']);
+    app.ui.dispatch('capture');
+    app.ui.dispatch('capture');
+    assert.strictEqual(count('capture'), before.capture + 2, 'one capture message per change');
+
+    app.ui.dispatch('layout', 'spotlight'); // the clock tile (A) is enlarged
+    app.ui.dispatch('nudge', 'B', 1);
+    const t = S.getTab(app.ui.getState());
+    assert.deepStrictEqual([t.layout, t.spotlightId, S.getOffset(t, 'B').v], ['spotlight', 'A', 1], "the session's view is the tab's");
+
+    app.ui.dispatch('setClock', 'B');
+    app.ui.dispatch('seek', 12);
+    app.ui.dispatch('leaveCompare');
+    const leave = posted.filter((m) => m.type === 'leaveCompare');
+    assert.strictEqual(leave.length, 1);
+    assert.strictEqual(leave[0].keepId, 'B');
+    assert.ok(Math.abs(leave[0].t - 12 / S.getTab(app.ui.getState()).fps) < 1e-9, "the page's position, not the session's");
+    assert.deepStrictEqual(S.getTab(app.ui.getState()).tiles, ['B']);
+    assert.deepStrictEqual(session.clips.map((c) => c.id), ['B']);
+  }, { hostSink });
+});
+
 (async () => {
   for (const [name, fn] of asyncTests) {
     try { await fn(); count++; } catch (e) { e.message = `${name}: ${e.message}`; console.error(e); process.exit(1); }

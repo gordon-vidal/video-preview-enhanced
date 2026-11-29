@@ -35,7 +35,8 @@
 //                        { type: 'status', text } | { type: 'error', message, hint?, action? }  the #overlay
 //                        { type: 'pauseForTest' }               the GPU test waits for playback to stop
 // Page -> host messages: { type: 'rail' | 'neighbour', ... }  posted by VpeFolderRail itself
-//                        { type: 'tiles', tabId, tiles, current }  after any change of the active tab's videos
+//                        With the session (media/dist/session-core.js), it sends these five and capture itself:
+//                        { type: 'tiles', tiles, current }  after any change of the active tab's videos
 //                        { type: 'pickVideo', exclude }            "+ Add video" / "Pick…" / Compare › Add video
 //                        { type: 'tileOrder', order, current }    after a drag, ▲ / ▼ or Swap reordered the tiles
 //                        { type: 'replaceVideo', oldId, exclude }  tile menu / Compare › video › Replace video…
@@ -462,6 +463,32 @@
   }
 
   /** @param {any} stateApi @param {any} tab */
+  /**
+   * The tile moves (from, to) that turn `from` into `to` (the same ids): one move when one tile changed its slot,
+   * as a drag does, so the host hears one new order.
+   * @param {string[]} from @param {string[]} to @returns {[number, number][]}
+   */
+  function movesTo(from, to) {
+    const same = (/** @type {string[]} */ a) => a.length === to.length && a.every((id, i) => id === to[i]);
+    if (same(from)) return [];
+    for (let i = 0; i < from.length; i++) {
+      for (let j = 0; j < from.length; j++) {
+        if (i === j) continue;
+        const next = from.slice();
+        next.splice(j, 0, ...next.splice(i, 1));
+        if (same(next)) return [[i, j]];
+      }
+    }
+    /** @type {[number, number][]} */
+    const moves = [];
+    const cur = from.slice();
+    to.forEach((id, i) => {
+      const k = cur.indexOf(id);
+      if (k >= 0 && k !== i) { cur.splice(i, 0, ...cur.splice(k, 1)); moves.push([k, i]); }
+    });
+    return moves;
+  }
+
   function tilesKey(stateApi, tab) { return `${tab.id}|${tab.tiles.join(',')}`; }
 
   /**
@@ -576,7 +603,7 @@
     const transport = /** @type {typeof import('./playback/transport')} */ (env.transport ?? win.VpePlayback?.transport);
     const GLOBAL_WIDGETS = ['VpeUi', 'VpeControls', 'VpeFolderRail', 'VpeCtxMenu', 'VpeAbLoop', 'VpeAutoplay', 'VpeTime', 'VpePicture',
       'VpeModes', 'VpePlayerUiTiles', 'VpePlayerUiInput', 'CompareGrid', 'VpePlayerUiTools', 'VpePlayerUiLifecycle',
-      'VpeReducedResNotice', 'VpeSlowNotice', 'VpeRangeDrag'];
+      'VpeReducedResNotice', 'VpeSlowNotice', 'VpeRangeDrag', 'VpeSession'];
     const W = /** @type {any} */ ({ ...Object.fromEntries(GLOBAL_WIDGETS.map((k) => [k, win[k]])), ...(env.widgets || {}) });
     for (const k of ['VpeUi', 'VpeControls', 'VpeFolderRail', 'VpeCtxMenu', 'VpeAbLoop', 'VpeAutoplay']) {
       if (!W[k]) throw new Error(`player-ui: widget ${k} is missing`);
@@ -703,7 +730,20 @@
       if (notices && notices.shouldSuppressToast(text, { liveChipVisible: !!(liveChipEl && !liveChipEl.hidden) })) return;
       rawToast(text, ms);
     };
-    const toast = showToast;
+    /** The headless session and its VS Code host (set up below, with the state; null without media/dist/session-core.js). */
+    /** @type {any} */
+    let session = null;
+    /** @type {any} */
+    let platform = null;
+    /**
+     * A toast of the page's own: the session shows it (one toast at a time, whoever asked).
+     * @param {string} text
+     * @param {number} [ms]
+     */
+    const toast = (text, ms) => {
+      if (session) session.execute({ type: 'showToast', text: String(text || ''), ...(ms ? { ms } : {}) });
+      else showToast(text, ms);
+    };
     /** The last context the notices were told ('' before the first), so render() calls setContext only on a change. */
     let noticeContextKey = '';
     /**
@@ -887,12 +927,123 @@
      */
     let lastPostedCapture = !!tab().capture;
     const postCapture = () => {
+      if (session) return;
       const t = tab();
       const on = !!t.capture;
       if (on === lastPostedCapture) return;
       lastPostedCapture = on;
       postHost({ type: 'capture', tabId: t.id, on });
     };
+
+    // ---- the headless session (ADR 0005 phase 1B-2): Compare, capture and toasts ----
+    // It owns the active tab's Compare view (tiles, order, layout, dock, sizes, offsets, clock, sound, details cards,
+    // "Remove?", Sync offsets) and capture, and alone tells the host about them. Play / pause and the position stay
+    // with the page's playback path until 1B-3: the session's engine is detached, and after every change its view is
+    // copied into the active tab (adoptSession), where render and the playback intents read it.
+    const Session = W.VpeSession && typeof W.VpeSession.SessionController === 'function' ? W.VpeSession : null;
+    /** While the session takes the page's tab, its intermediate views are not copied back. */
+    let seeding = false;
+    /** The Compare fields of the tab the session last showed (or took). */
+    let sessionKey = '';
+    let lastToastId = 0;
+    const compareKey = (/** @type {any} */ t) => JSON.stringify([t.id, t.tiles, !!t.capture, t.layout, t.spotlightId, t.dock,
+      t.heroRatio, t.split, t.tiles.map((/** @type {string} */ id) => S.getOffset(t, id)), t.clockId, t.soundId, t.statsOpen,
+      t.removeConfirmId, t.syncMode, t.maxVideos]);
+    /** A clip as the session takes it: what the engine knows so far (0 = not known yet). @param {string} id */
+    const clipInput = (id) => {
+      const c = /** @type {any} */ (engine.getClip(id) || {});
+      const n = (/** @type {any} */ v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : 0);
+      return {
+        id, name: String(c.name || id), fps: n(c.fps), frames: n(c.frames), duration: n(c.duration), width: n(c.width),
+        height: n(c.height), hasAudio: c.hasAudio !== false, codec: typeof c.codec === 'string' ? c.codec : '',
+      };
+    };
+    /** The session's clock at the page's position (the page plays until 1B-3): what leaving Compare reports. */
+    const syncSessionClock = () => {
+      const t = tab();
+      if (!t.clockId) return;
+      session.handlePlaybackEvent({ type: 'clipInfo', clip: { id: t.clockId, fps: fps(), frames: t.maxFrame + 1 } });
+      session.handlePlaybackEvent({ type: 'frame', clipId: t.clockId, frame: t.frame });
+    };
+    /** The session's view of Compare, copied into the active tab. @param {{ draw?: boolean }} [o] */
+    function adoptSession(o = {}) {
+      if (!session || seeding || disposed) return;
+      const L = session.layout.peek();
+      if (L.mode === 'empty') return;
+      const prev = tab();
+      /** @type {Record<string, { unit: string, v: number }>} */
+      const offsets = {};
+      for (const x of L.tiles) offsets[x.clipId] = { unit: x.offset.unit, v: x.offset.value };
+      const confirm = L.tiles.find((/** @type {any} */ x) => x.removeConfirm);
+      const next = {
+        ...prev, tiles: L.tiles.map((/** @type {any} */ x) => x.clipId), capture: session.chrome.peek().capture,
+        layout: L.layout, spotlightId: L.spotlightId, dock: L.dock, heroRatio: L.heroRatio, split: L.split, offsets,
+        clockId: L.clockId, soundId: L.soundId, statsOpen: L.tiles.filter((/** @type {any} */ x) => x.statsOpen).map((/** @type {any} */ x) => x.clipId),
+        removeConfirmId: confirm ? confirm.clipId : null, syncMode: L.syncMode, maxVideos: L.maxVideos,
+      };
+      const key = compareKey(next);
+      sessionKey = key;
+      if (key === compareKey(prev)) return;
+      ws = { ...ws, tabs: ws.tabs.map((/** @type {any} */ x) => (x.id === prev.id ? next : x)) };
+      syncClock(prev);
+      if (o.draw !== false) render();
+    }
+    /** The session takes the active tab as it is: at boot, and when the page's state is set from outside. */
+    function seedSession() {
+      const t = tab();
+      const run = (/** @type {any} */ cmd) => session.execute(cmd);
+      const L = () => session.layout.peek();
+      seeding = true;
+      try {
+        session.handleHostEvent({ type: 'sessionState', clips: t.tiles.map(clipInput), order: t.tiles.slice(), capture: !!t.capture, maxVideos: t.maxVideos });
+        for (const id of t.tiles) {
+          const off = S.getOffset(t, id);
+          if (off.unit !== 'frames') run({ type: 'setOffsetUnit', clipId: id, unit: off.unit });
+          if (off.v) run({ type: 'setOffset', clipId: id, offset: { unit: off.unit, value: off.v } });
+          if (t.statsOpen.includes(id)) run({ type: 'toggleTileStats', clipId: id });
+        }
+        if (t.clockId && t.clockId !== L().clockId) run({ type: 'setClock', clipId: t.clockId });
+        if (t.soundId && t.soundId !== L().soundId) run({ type: 'setSound', clipId: t.soundId });
+        if (t.layout !== L().layout) run({ type: 'setLayout', layout: t.layout });
+        if (t.spotlightId && t.spotlightId !== L().spotlightId) run({ type: 'toggleEnlarge', clipId: t.spotlightId });
+        if (t.dock !== L().dock) run({ type: 'setDock', dock: t.dock });
+        if (t.heroRatio !== L().heroRatio) run({ type: 'setHeroRatio', ratio: t.heroRatio });
+        if (t.split !== L().split) run({ type: 'setSplit', ratio: t.split });
+        if (!!t.syncMode !== L().syncMode) run({ type: 'toggleSyncMode' });
+        if (t.removeConfirmId) run({ type: 'setRemoveConfirm', clipId: t.removeConfirmId });
+        // Taking the tab says nothing: a toast it raised is not news.
+        run({ type: 'dismissToast' });
+        const toastNow = session.chrome.peek().toast;
+        lastToastId = toastNow ? toastNow.id : lastToastId;
+      } finally {
+        seeding = false;
+      }
+      adoptSession({ draw: false });
+    }
+    /** A Compare or capture change: the session's when there is one (its view comes back through adoptSession). */
+    const viaSession = (/** @type {any} */ cmd, /** @type {() => void} */ legacy) => { if (session) session.execute(cmd); else legacy(); };
+    if (Session) {
+      const perf = win.performance;
+      platform = new Session.VsCodeHostAdapter({ port: host, ready: 'page', capabilities: { maxVideos: Session.MAX_VIDEOS_LIMIT } });
+      session = new Session.SessionController({
+        engine: new Session.DetachedMediaEngine(), host: platform,
+        scheduler: {
+          now: () => (perf ? perf.now() : Date.now()),
+          setTimeout: (/** @type {() => void} */ fn, /** @type {number} */ ms) => win.setTimeout(fn, ms),
+          clearTimeout: (/** @type {any} */ h) => win.clearTimeout(h),
+        },
+      });
+      const offLayout = session.layout.subscribe(() => adoptSession());
+      const offChrome = session.chrome.subscribe((/** @type {any} */ c) => {
+        adoptSession();
+        const t = c.toast;
+        if (!t || t.id === lastToastId || seeding) return;
+        lastToastId = t.id;
+        showToast(t.text, t.ms);
+      });
+      seedSession();
+      cleanups.push(() => { offLayout(); offChrome(); session.dispose(); platform.dispose(); });
+    }
 
     // ---- the real Folder Rail: its own messages go straight to the host ----
     /** @type {any} */
@@ -1050,8 +1201,8 @@
               enlargeLabel: t.layout === 'spotlight' && t.spotlightId === r.id ? 'Back to grid' : 'Enlarge tile',
               onBack: () => k.show('cmp'),
               onNudge: (/** @type {number} */ dir) => { act.nudge(r.id, dir); k.render(); },
-              onUnit: (/** @type {string} */ u) => { commit(S.setOffsetUnit(ws, r.id, u, clipFps(r.id))); k.render(); },
-              onReset: () => { commit(S.resetOffset(ws, r.id), `${r.letter} in step`); k.render(); },
+              onUnit: (/** @type {string} */ u) => { act.offsetUnit(r.id, u); k.render(); },
+              onReset: () => { act.resetOffset(r.id); k.render(); },
               onClock: () => { act.setClock(r.id); k.render(); },
               onSound: () => { act.setSound(r.id); k.render(); },
               onSwap: () => { act.swap(); k.render(); },
@@ -1079,11 +1230,11 @@
           seg.setAttribute('role', 'group');
           seg.setAttribute('aria-label', `Offset unit of ${r.letter}`);
           for (const [u, label] of [['frames', 'Frames'], ['ms', 'Time ms']]) {
-            seg.appendChild(k.btn('chip', label, () => { commit(S.setOffsetUnit(ws, r.id, u, clipFps(r.id))); k.render(); }, { aria: { 'aria-pressed': String(r.offset.unit === u) } }));
+            seg.appendChild(k.btn('chip', label, () => { act.offsetUnit(r.id, u); k.render(); }, { aria: { 'aria-pressed': String(r.offset.unit === u) } }));
           }
           unitRow.appendChild(seg);
           f.appendChild(unitRow);
-          if (r.offset.v) f.appendChild(k.btn('link', 'Reset offset', () => { commit(S.resetOffset(ws, r.id), `${r.letter} in step`); k.render(); }, { aria: { 'aria-label': `Reset the offset of ${r.letter}` } }));
+          if (r.offset.v) f.appendChild(k.btn('link', 'Reset offset', () => { act.resetOffset(r.id); k.render(); }, { aria: { 'aria-label': `Reset the offset of ${r.letter}` } }));
           f.appendChild(k.el('div', 'sep'));
           f.appendChild(switchRow(k, `${r.letter} sets the clock`, r.clock, () => { act.setClock(r.id); k.render(); }));
           if (hasAudio(r.id)) f.appendChild(switchRow(k, `Sound from ${r.letter}`, r.sound, () => { act.setSound(r.id); k.render(); }));
@@ -1395,7 +1546,7 @@
       });
       return next;
     };
-    const tellOrder = () => { const t = tab(); postHost({ type: 'tileOrder', order: t.tiles.slice(), current: t.tiles[0] }); };
+    const tellOrder = () => { if (session) return; const t = tab(); postHost({ type: 'tileOrder', order: t.tiles.slice(), current: t.tiles[0] }); };
     /** The video a − / + key nudges in Compare: the tile under the pointer, else the one the panel shows. */
     const nudgeTarget = () => {
       const h = hover ? hover.current() : null;
@@ -1498,35 +1649,36 @@
       escape: () => {
         const t = tab();
         if (tileDrag && tileDrag.isDragging()) { tileDrag.cancel(); return true; }
-        if (t.removeConfirmId) { commit(S.setRemoveConfirm(ws, null)); return true; }
+        if (t.removeConfirmId) { act.disarmRemove(); return true; }
         if (tileMenu && tileMenu.isOpen()) { tileMenu.close(); return true; }
         if (controls.anyOpen()) { controls.closeAll(true); return true; }
         if (ctxMenu.isOpen()) { ctxMenu.close(true); return true; }
         if (notices && notices.handleEscape()) return true;
         if (insp && insp.handleEscape()) { controls.refresh(); return true; }
-        if (t.syncMode) { commit(S.toggleSyncMode(ws), 'Sync offsets off'); return true; }
-        if (t.layout === 'spotlight' && t.spotlightId) { withGlide(() => commit(S.toggleEnlarge(ws, t.spotlightId))); return true; }
-        if (t.capture) { const r = S.toggleCapture(ws); commit(r.state, r.toast); return true; }
+        if (t.syncMode) { act.sync(); return true; }
+        if (t.layout === 'spotlight' && t.spotlightId) { act.enlarge(t.spotlightId); return true; }
+        if (t.capture) { act.capture(); return true; }
         return false;
       },
-      capture: () => { const r = S.toggleCapture(ws); commit(r.state, r.toast); },
-      split: () => commit(S.toggleSplit(ws)),
+      capture: () => viaSession({ type: 'toggleCapture' }, () => { const r = S.toggleCapture(ws); commit(r.state, r.toast); }),
+      split: () => viaSession({ type: 'toggleSplit' }, () => commit(S.toggleSplit(ws))),
       sync: () => {
-        commit(S.toggleSyncMode(ws));
+        viaSession({ type: 'toggleSyncMode' }, () => commit(S.toggleSyncMode(ws)));
         toast(tab().syncMode ? 'Sync offsets: nudge each tile with − / +, Esc to finish' : 'Sync offsets off');
       },
       layout: (/** @type {string} */ m) => {
         const t = tab();
-        if (S.normalizeLayout(m) === t.layout) return;
-        withGlide(() => commit(S.setLayout(ws, m)));
+        const mode = S.normalizeLayout(m);
+        if (!mode || mode === t.layout) return;
+        withGlide(() => viaSession({ type: 'setLayout', layout: mode }, () => commit(S.setLayout(ws, m))));
         const ui = S.deriveUi(tab());
         if (ui.isMulti) announce(`Layout: ${ui.layoutLabel}`);
       },
-      enlarge: (/** @type {string} */ id) => withGlide(() => commit(S.toggleEnlarge(ws, id))),
+      enlarge: (/** @type {string} */ id) => withGlide(() => viaSession({ type: 'toggleEnlarge', clipId: id }, () => commit(S.toggleEnlarge(ws, id)))),
       swap: () => {
         const t = tab();
         if (t.tiles.length !== 2) return false;
-        withGlide(() => commit(S.swapSides(ws)));
+        withGlide(() => viaSession({ type: 'swapSides' }, () => commit(S.swapSides(ws))));
         tellOrder();
         const n = tab();
         announce(`Swapped: ${clipName(n.tiles[0])} is A, ${clipName(n.tiles[1])} is B`);
@@ -1538,7 +1690,7 @@
         const from = t.tiles.indexOf(id);
         const to = from + d;
         if (from < 0 || to < 0 || to >= t.tiles.length) return;
-        withGlide(() => commit(S.moveTile(ws, from, to)));
+        withGlide(() => viaSession({ type: 'moveTile', from, to }, () => commit(S.moveTile(ws, from, to))));
         tellOrder();
         announce(`Moved ${clipName(id)} to ${S.TILE_KEYS[to]}`);
       },
@@ -1546,24 +1698,45 @@
         const t = tab();
         if (t.tiles.length <= 1 || !t.tiles.includes(id)) return;
         // Leaving 2 videos for 1 is the way back to the single player: it keeps the clock (S.removeTile, unified).
+        if (session) {
+          session.execute({ type: 'removeClip', clipId: id });
+          // Down to one video, the session says 'Back to single video' itself.
+          if (tab().tiles.length > 1 && !tab().tiles.includes(id)) toast(`Removed ${clipName(id)}`);
+          return;
+        }
         const r = S.removeTile(ws, id);
         commit(r.state, r.toast || `Removed ${clipName(id)}`);
       },
+      /** A pending "Remove?" goes (Esc, the pointer left its tile, a drag began). */
+      disarmRemove: () => viaSession({ type: 'setRemoveConfirm', clipId: null }, () => commit(S.setRemoveConfirm(ws, null))),
+      offsetUnit: (/** @type {string} */ id, /** @type {string} */ u) => viaSession({ type: 'setOffsetUnit', clipId: id, unit: u },
+        () => commit(S.setOffsetUnit(ws, id, u, clipFps(id)))),
+      resetOffset: (/** @type {string} */ id) => {
+        viaSession({ type: 'resetOffset', clipId: id }, () => commit(S.resetOffset(ws, id)));
+        toast(`${letterOf(tab(), id)} in step`);
+      },
+      heroRatio: (/** @type {number} */ r) => viaSession({ type: 'setHeroRatio', ratio: r }, () => commit(S.setHeroRatio(ws, r))),
       /** The tile's remove button: from 3 videos on the first click asks "Remove?" and the second removes. */
       removeClick: (/** @type {string} */ id) => {
         const t = tab();
-        if (t.tiles.length > 2 && t.removeConfirmId !== id) { commit(S.setRemoveConfirm(ws, id)); announce(`Remove ${clipName(id)}? Click again to remove`); return; }
+        if (t.tiles.length > 2 && t.removeConfirmId !== id) { viaSession({ type: 'setRemoveConfirm', clipId: id }, () => commit(S.setRemoveConfirm(ws, id))); announce(`Remove ${clipName(id)}? Click again to remove`); return; }
         act.removeTile(id);
       },
       nudge: (/** @type {string} */ id, /** @type {number} */ d) => {
-        commit(S.nudgeOffset(ws, id, d, clipFps(id)));
+        if (session) for (let i = Math.abs(Math.round(d)); i > 0; i--) session.execute({ type: 'nudgeOffset', clipId: id, direction: d < 0 ? -1 : 1 });
+        else commit(S.nudgeOffset(ws, id, d, clipFps(id)));
         const t = tab();
         announce(`${letterOf(t, id)} ${S.formatOffset(S.getOffset(t, id)).long}`);
       },
       setClock: (/** @type {string} */ id) => {
-        const next = S.setClock(ws, id);
-        if (next === ws) return;
-        commit(next);
+        if (session) {
+          if (tab().clockId === id || !tab().tiles.includes(id)) return;
+          session.execute({ type: 'setClock', clipId: id });
+        } else {
+          const next = S.setClock(ws, id);
+          if (next === ws) return;
+          commit(next);
+        }
         announce(`${letterOf(tab(), id)} sets the clock`);
       },
       setSound: (/** @type {string} */ id) => {
@@ -1571,14 +1744,22 @@
         const was = tab().soundId;
         if (was === id) { prefs.muted = !prefs.muted; render(); toast(prefs.muted ? 'Muted' : `Sound from ${letterOf(tab(), id)}`); return; }
         prefs.muted = false;
+        if (session) { session.execute({ type: 'setSound', clipId: id }); render(); toast(`Sound from ${letterOf(tab(), id)}`); return; }
         commit(S.setSound(ws, id), `Sound from ${letterOf(tab(), id)}`);
       },
-      toggleStats: (/** @type {string} */ id) => commit(S.toggleTileStats(ws, id)),
+      toggleStats: (/** @type {string} */ id) => viaSession({ type: 'toggleTileStats', clipId: id }, () => commit(S.toggleTileStats(ws, id))),
       openTile: (/** @type {string} */ id) => { selId = id; controls.show('cmpVid', cmpPanelBtn); },
-      replace: (/** @type {string} */ id) => postHost({ type: 'replaceVideo', oldId: id, exclude: tab().tiles.slice() }),
+      replace: (/** @type {string} */ id) => viaSession({ type: 'pickReplacement', clipId: id },
+        () => postHost({ type: 'replaceVideo', oldId: id, exclude: tab().tiles.slice() })),
       leaveCompare: () => {
         const t = tab();
         const keepId = t.clockId || t.tiles[0];
+        if (session) {
+          if (t.tiles.length < 2) return;
+          syncSessionClock();
+          session.execute({ type: 'leaveCompare', keepId });
+          return;
+        }
         const r = S.leaveCompare(ws, keepId);
         if (r.state === ws) return;
         postHost({ type: 'leaveCompare', keepId, t: t.frame / fps() });
@@ -1589,7 +1770,7 @@
       plus: () => { if (tab().tiles.length >= 2) act.nudge(nudgeTarget(), 1); else zoomAt(ZOOM_STEP, null, null); },
       zoomAt: (/** @type {number} */ factor, /** @type {number} */ cx, /** @type {number} */ cy) => zoomAt(factor, cx, cy),
       resetView: () => commit(S.resetView(ws)),
-      pickVideo: () => postHost(pickVideoMessage('unified', { exclude: tab().tiles })),
+      pickVideo: () => viaSession({ type: 'pickVideo' }, () => postHost(pickVideoMessage('unified', { exclude: tab().tiles }))),
       nextVideo: () => goNeighbour(rail, postHost, 1),
       prevVideo: () => goNeighbour(rail, postHost, -1),
     };
@@ -1765,7 +1946,7 @@
       });
       listen(splitterEl, 'pointermove', (/** @type {any} */ e) => {
         if (!sDrag || e.pointerId !== sDrag.id) return;
-        commit(S.setHeroRatio(ws, ratioFrom(e)));
+        act.heroRatio(ratioFrom(e));
       });
       const endS = (/** @type {any} */ e) => {
         if (!sDrag || (e && e.pointerId !== undefined && e.pointerId !== sDrag.id)) return;
@@ -1778,13 +1959,13 @@
       listen(splitterEl, 'pointerup', endS);
       listen(splitterEl, 'pointercancel', endS);
       listen(splitterEl, 'click', (/** @type {any} */ e) => e.stopPropagation());
-      listen(splitterEl, 'dblclick', (/** @type {any} */ e) => { e.stopPropagation(); commit(S.setHeroRatio(ws, S.HERO_DEFAULT)); });
+      listen(splitterEl, 'dblclick', (/** @type {any} */ e) => { e.stopPropagation(); act.heroRatio(S.HERO_DEFAULT); });
       // The same keys as Compare's splitter (media/compare.js): arrows along the dock, Shift for big steps, Home / End.
       listen(splitterEl, 'keydown', (/** @type {KeyboardEvent} */ e) => {
         const next = spotlightKeyRatio(e, tab().dock, tab().heroRatio, 0.1, 0.9);
         if (next === null) return;
         e.preventDefault(); e.stopPropagation();
-        commit(S.setHeroRatio(ws, next));
+        act.heroRatio(next);
       });
     }
     // The Split Wipe divider: the same binding as media/compare.js, over the picture as shown (letterboxing).
@@ -1794,7 +1975,7 @@
       stageRect: () => stageEl.getBoundingClientRect(),
       pictureRect: () => lastSplitPic,
       get: () => tab().split,
-      set: (r) => commit(S.setSplitRatio(ws, r)),
+      set: (r) => viaSession({ type: 'setSplit', ratio: r }, () => commit(S.setSplitRatio(ws, r))),
       onDragEnd: (moved) => { if (moved) splitterEndedAt = Date.now(); },
       listen: (el, type, fn) => listen(el, type, fn),
     });
@@ -1810,7 +1991,7 @@
       cellsEl, stage: stageEl, getSplit: splitInfo,
       onChange: (/** @type {number | null} */ _next, /** @type {number | null} */ prev) => {
         const t = tab();
-        if (prev !== null && t.removeConfirmId && idOfVid.get(prev) === t.removeConfirmId) commit(S.setRemoveConfirm(ws, null));
+        if (prev !== null && t.removeConfirmId && idOfVid.get(prev) === t.removeConfirmId) act.disarmRemove();
       },
     }) : null;
     if (hover) cleanups.push(() => hover.dispose());
@@ -1865,7 +2046,7 @@
         controls.closeAll(false);
         ctxMenu.close(false);
         if (tileMenu) tileMenu.close();
-        if (tab().removeConfirmId) commit(S.setRemoveConfirm(ws, null));
+        if (tab().removeConfirmId) act.disarmRemove();
       },
       onPreview: (/** @type {any} */ p) => {
         const changed = !preview || p.changed;
@@ -1879,6 +2060,11 @@
         const ids = order.map((v) => /** @type {string} */ (idOfVid.get(v)));
         const t = tab();
         withGlide(() => {
+          if (session) {
+            for (const [from, to] of movesTo(t.tiles, ids)) session.execute({ type: 'moveTile', from, to });
+            if (t.layout === 'spotlight' && tab().spotlightId !== ids[0]) session.execute({ type: 'toggleEnlarge', clipId: ids[0] });
+            return;
+          }
           let next = reorderTo(ws, ids);
           if (t.layout === 'spotlight' && S.getTab(next).spotlightId !== ids[0]) next = S.toggleEnlarge(next, ids[0]);
           commit(next);
@@ -1891,7 +2077,7 @@
       onCommitDock: (/** @type {string} */ edge) => {
         preview = null;
         showSkeleton(null);
-        withGlide(() => commit(S.setDock(ws, edge)));
+        withGlide(() => viaSession({ type: 'setDock', dock: edge }, () => commit(S.setDock(ws, edge))));
         announce(`Spotlight docked ${edge}`);
       },
       onCancel: () => { preview = null; showSkeleton(null); withGlide(render); },
@@ -2924,7 +3110,7 @@
 
       // The host learns about every change of this tab's videos (rail members, folder position).
       const key = tilesKey(S, t);
-      if (key !== lastTilesKey) {
+      if (key !== lastTilesKey && !session) {
         lastTilesKey = key;
         postHost({ type: 'tiles', tabId: t.id, tiles: t.tiles.slice(), current: t.tiles[0] });
       }
@@ -3009,6 +3195,7 @@
     function onHostMessage(/** @type {any} */ msg) {
       if (!msg || disposed) return;
       if (msg.type === 'rail') { if (rail) rail.onMessage(msg); syncCapsule(tab().tiles.length >= 2); return; }
+      if (session && (msg.type === 'toast' || msg.type === 'capture')) { platform.receive(msg); return; }
       if (msg.type === 'toast') {
         // The host may say how long (ms); else the toast's own default.
         const ms = Number(msg.ms);
@@ -3066,7 +3253,32 @@
       if (r.handled) {
         // A video arrived: an error left over from the one before is gone.
         if (overlay && overlay.isShown()) overlay.hide();
-        commit(r.state, r.toast);
+        // Another tab of the page (the mock-up's tab strip) is outside the session: it takes that tab afterwards.
+        if (!session || S.getTab(r.state).id !== tab().id) {
+          commit(r.state, r.toast);
+          if (session) seedSession();
+          return;
+        }
+        sessionVideo(msg);
+      }
+    }
+
+    /** openVideo / replaceTile / removeVideo through the session, plus what stays the page's: the position. */
+    function sessionVideo(/** @type {any} */ msg) {
+      const before = tab();
+      platform.receive(msg);
+      const after = tab();
+      const changed = before.tiles.join(',') !== after.tiles.join(',');
+      if (msg.type === 'openVideo' && msg.replace && before.tiles.length === 1 && !before.capture && changed) {
+        // Folder navigation in the single player: the next video starts paused at its start.
+        commit(S.seekFrame(after.playing ? S.togglePlay(ws) : ws, 0));
+      } else if (msg.type === 'replaceTile' && changed) {
+        const label = msg.label || clipName(msg.newId);
+        // Autoplay "Play next in folder": the next one plays from its start; a manual Next keeps play / pause.
+        if (msg.autoPlay === true) commit(S.seekFrame(after.playing ? ws : S.togglePlay(ws), 0), `Replaced with ${label}`);
+        else toast(`Replaced with ${label}`);
+      } else if (msg.type === 'removeVideo' && changed) {
+        toast(after.tiles.length === 1 ? 'Back to single video' : 'Removed from Compare');
       }
     }
 
@@ -3119,6 +3331,8 @@
       render,
       onHostMessage,
       /** Run one action by name (the same table the keys, bar and menus use). */
+      /** The headless session (media/dist/session-core.js), or null without it. */
+      session: () => session,
       dispatch: (/** @type {string} */ name, /** @type {any[]} */ ...args) => {
         if (!dispatchTable[name]) throw new Error(`player-ui: unknown action ${name}`);
         return dispatchTable[name](...args);
@@ -3128,6 +3342,7 @@
       setState: (/** @type {any} */ next, /** @type {'presentation' | 'prefs'} */ kind = 'prefs') => {
         ws = next;
         if (kind !== 'presentation') ab.clear();
+        if (session && compareKey(tab()) !== sessionKey) seedSession();
         render({ kind });
       },
       getPrefs: () => ({ ...prefs, picMode: tab().picMode, loop: prefs.onEnd === 'loop', abSet: ab.isSet() }),
@@ -3136,6 +3351,7 @@
       /** The clock video's decoder learnt its real fps / length: the seek bar, readout and stepping follow it. */
       syncClockMeta: () => {
         const before = ws;
+        if (session) for (const id of tab().tiles) session.handlePlaybackEvent({ type: 'clipInfo', clip: clipInput(id) });
         syncClock(null);
         if (ws !== before) render();
       },

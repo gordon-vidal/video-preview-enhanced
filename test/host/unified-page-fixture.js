@@ -25,6 +25,7 @@ const widgets = () => ({
   VpePlayerUiLifecycle: require('../../media/player-ui-lifecycle'),
   VpeReducedResNotice: require('../../media/reduced-res-notice'),
   VpeSlowNotice: require('../../media/slow-notice'),
+  VpeSession: require('../../media/dist/session-core'),
 });
 
 /** Run fn with the browser globals the widgets read directly. */

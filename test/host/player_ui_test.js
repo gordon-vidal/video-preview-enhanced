@@ -413,6 +413,8 @@ const realWidgets = () => ({
   VpePlayerUiTiles: require('../../media/player-ui-tiles'),
   VpePlayerUiInput: require('../../media/player-ui-input'),
   CompareGrid: require('../../media/compare-grid'),
+  // The headless session (ADR 0005), as the page and the mock-up load it: Compare, capture and toasts are its.
+  VpeSession: require('../../media/dist/session-core'),
 });
 /** Run fn with the browser globals the widgets read directly (document, window, matchMedia, animation frames). */
 const withGlobals = (dom, fn) => {
@@ -515,7 +517,7 @@ const withGlobals = (dom, fn) => {
 
     ui.render();
     assert.ok(changes.length > 0, 'onChange runs after render');
-    assert.deepStrictEqual(host.log.find((m) => m.type === 'tiles'), { type: 'tiles', tabId: 1, tiles: ['clip-0'], current: 'clip-0' },
+    assert.deepStrictEqual(host.log.find((m) => m.type === 'tiles'), { type: 'tiles', tiles: ['clip-0'], current: 'clip-0' },
       'the page tells the host which videos it shows');
     assert.strictEqual(drawn[drawn.length - 1].id, 'clip-0', 'the engine adapter draws the tile');
     assert.strictEqual($('splitBtn').parentNode, $('cmpGroup'), 'Split sits in the Compare capsule');
@@ -1054,7 +1056,9 @@ const withGlobals = (dom, fn) => {
         assert.strictEqual($('panel').hidden, true, 'then it closes');
         $('rate').fire('wheel', { deltaY: -100 });
         $('panel').fire('pointerenter', {});
-        assert.strictEqual(dom.win.timers.some((t) => t && t.ms === 1500), false, 'pointing into it cancels the fade');
+        // The speed toast's own 1500 ms timer may be pending too: the panel's fade is the one that must not run.
+        for (let i = 0; i < dom.win.timers.length; i++) { const t = dom.win.timers[i]; if (t && t.ms === 1500) { dom.win.timers[i] = null; t.fn(); } }
+        assert.ok(!$('panel').classList.contains('fading'), 'pointing into it cancels the fade');
         assert.strictEqual($('panel').hidden, false);
         $('rate').fire('wheel', { deltaY: 100 });
         assert.strictEqual($('panel').hidden, false, 'a popover that is kept stays while the wheel turns');
@@ -2125,11 +2129,11 @@ async function phase34() {
 
   // Compare capture is told to the host on every change (Astra #2 High #4), not kept in the page alone.
   await mountTools({ tiles: ['clip-0'] }, async ({ ui, host, tab }) => {
-    const caps = () => host.log.filter((m) => m.type === 'capture').map((m) => ({ on: m.on, tabId: m.tabId }));
+    const caps = () => host.log.filter((m) => m.type === 'capture').map((m) => ({ on: m.on }));
     assert.deepStrictEqual(caps(), [], 'nothing posted at boot');
     ui.dispatch('capture');
     assert.strictEqual(tab().capture, true);
-    assert.deepStrictEqual(caps(), [{ on: true, tabId: tab().id }], 'capture on is posted');
+    assert.deepStrictEqual(caps(), [{ on: true }], 'capture on is posted');
     ui.render();
     assert.strictEqual(caps().length, 1, 'a redraw without a change posts nothing');
     ui.dispatch('capture');
