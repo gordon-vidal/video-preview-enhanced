@@ -237,6 +237,8 @@ export class AudioOutput implements TimeSource {
   }
 
   private autoplayBlocked = false;
+  private autoplayResume: Promise<void> | null = null;
+  private gestureResume: Promise<void> | null = null;
 
   private reportAutoplayBlock(blocked: boolean): void {
     if (this.autoplayBlocked === blocked) return;
@@ -253,7 +255,7 @@ export class AudioOutput implements TimeSource {
   unlock(): void {
     if (!this.backend || this.unlocked || this.resting) return;
     if (this.backend.state === 'running') this.unlocked = true;
-    else this.resume();
+    else this.resume(true);
   }
 
   stateChanged(): void {
@@ -331,9 +333,16 @@ export class AudioOutput implements TimeSource {
     this.applyGain();
   }
 
-  private resume(): void {
+  private resume(fromGesture = false): void {
+    const backend = this.backend;
+    if (!backend || this.gestureResume || (!fromGesture && this.autoplayResume)) return;
     this.retireAnchor();
-    void this.backend?.resume().then(() => this.stateChanged(), () => {});
+    // Chromium can leave an autoplay resume pending until resume is called inside user activation.
+    const key = fromGesture ? 'gestureResume' : 'autoplayResume';
+    const pending = backend.resume();
+    this[key] = pending;
+    const clear = () => { this[key] = null; };
+    void pending.then(() => { clear(); this.stateChanged(); }, clear);
     this.stateChanged();
   }
 

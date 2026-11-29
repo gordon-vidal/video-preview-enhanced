@@ -140,7 +140,7 @@ test('timing model: NTSC, ms-rounded timestamps, start offset, gaps and VFR numb
 });
 
 test('autoplay: blocked sound unlocks from the picture, pill, or M without pausing', () => {
-  for (const gesture of ['picture', 'pill', 'mute', 'm']) {
+  for (const gesture of ['picture', 'touch', 'pill', 'mute', 'm']) {
     withPage(`audio-blocked-${gesture}`, {
       clips: [{ ...A30, hasAudio: true }], cfg: { prefs: { autoplay: true } }, model: () => ({ audioSuspended: true }),
     }, (page) => {
@@ -152,16 +152,45 @@ test('autoplay: blocked sound unlocks from the picture, pill, or M without pausi
       assert.strictEqual(mute.getAttribute('aria-label'), 'Click to unmute');
       if (gesture === 'm') page.doc.body.fire('keydown', { key: 'm' });
       else {
-        const target = gesture === 'picture' ? page.dom.$('cells').querySelector('canvas') : page.dom.$(gesture === 'mute' ? 'mute' : 'unmutePill');
-        target.fire('pointerdown', { pointerType: 'mouse', button: 0 });
+        const target = ['picture', 'touch'].includes(gesture) ? page.dom.$('cells').querySelector('canvas') : page.dom.$(gesture === 'mute' ? 'mute' : 'unmutePill');
+        const pointerType = gesture === 'touch' ? 'touch' : 'mouse';
+        target.fire('pointerdown', { pointerType, button: 0 });
+        target.fire('pointerup', { pointerType, button: 0 });
         target.fire('click', { detail: 1, button: 0 });
       }
       assert.strictEqual(edgeOf(page.player(), 'unlockAudio').length, 1);
+      page.advance(20);
       assert.strictEqual(pill.hidden, true);
       assert.strictEqual(mute.classList.contains('muted'), false);
       assert.strictEqual(page.ui.getPrefs().muted, false);
       assert.strictEqual(page.ui.session().chrome.value.toast, null);
       assert.strictEqual(page.tab().playing, true);
+    });
+  }
+});
+
+test('autoplay: Compare labels the blocked tile and lets either sound button unlock audio', () => {
+  for (const switchSource of [false, true]) {
+    withPage(`compare-audio-${switchSource}`, {
+      clips: [{ ...A30, hasAudio: true }, clip('B', 30, 90, { hasAudio: true })], tiles: ['A', 'B'],
+      cfg: { prefs: { autoplay: true } }, model: () => ({ audioSuspended: true }),
+    }, (page) => {
+      page.open().advance(200);
+      const btn = (i) => page.dom.$('cells').querySelector(`.mute-mini[data-act="sound"][data-i="${i}"]`);
+      assert.strictEqual(btn(0).getAttribute('aria-label'), 'Click to unmute');
+      assert.strictEqual(btn(0).getAttribute('title'), 'Click to unmute');
+      assert.strictEqual(btn(0).getAttribute('aria-pressed'), 'false');
+      assert.strictEqual(btn(1).getAttribute('aria-label'), 'Sound from B');
+      assert.strictEqual(btn(0).innerHTML, btn(1).innerHTML, 'the blocked tile shows the muted speaker');
+      const target = btn(switchSource ? 1 : 0);
+      target.fire('pointerdown', { pointerType: 'mouse', button: 0 });
+      target.fire('click', { detail: 1, button: 0 });
+      page.advance(20);
+      assert.strictEqual(page.tab().soundId, switchSource ? 'B' : 'A');
+      assert.strictEqual(btn(switchSource ? 1 : 0).getAttribute('aria-pressed'), 'true');
+      assert.strictEqual(btn(switchSource ? 1 : 0).getAttribute('aria-label'), switchSource ? 'Mute B' : 'Mute A');
+      assert.strictEqual(page.dom.$('unmutePill').hidden, true);
+      assert.strictEqual(page.ui.getPrefs().muted, false);
     });
   }
 });

@@ -2711,25 +2711,41 @@
       const t = session.transport.peek();
       return t.audioBlocked && !t.muted && hasAudio(tab().soundId);
     };
-    let unlockClick = false;
+    let blockedAtGesture = false;
+    let pointerUnlocked = false;
+    /** @type {EventTarget | null} */ let keyboardButton = null;
     const unlock = () => session.execute({ type: 'unlockAudio' });
-    listen(doc, 'pointerdown', () => { unlockClick = soundBlocked(); unlock(); }, true);
+    listen(doc, 'pointerdown', (/** @type {PointerEvent} */ e) => {
+      blockedAtGesture = soundBlocked();
+      keyboardButton = null;
+      pointerUnlocked = e.pointerType === 'mouse';
+      if (pointerUnlocked) unlock();
+    }, true);
     listen(doc, 'pointerup', (/** @type {PointerEvent} */ e) => {
-      if (e.pointerType !== 'mouse') unlock();
+      if (e.pointerType !== 'mouse' && !pointerUnlocked) {
+        pointerUnlocked = true;
+        unlock();
+      }
     }, true);
     listen(keyTarget, 'keydown', (/** @type {KeyboardEvent} */ e) => {
-      unlockClick = soundBlocked();
-      unlockKey = unlockClick ? e : null;
+      blockedAtGesture = soundBlocked();
+      unlockKey = blockedAtGesture ? e : null;
+      keyboardButton = e.key === 'Enter' || e.key === ' ' ? e.target : null;
       unlock();
     }, true);
     listen(doc, 'click', (/** @type {MouseEvent} */ e) => {
       const target = /** @type {Element | null} */ (e.target);
-      const blocked = unlockClick || soundBlocked();
-      unlockClick = false;
-      if (blocked) unlock();
+      const handled = e.detail ? pointerUnlocked : keyboardButton !== null && keyboardButton === target;
+      const blocked = (handled && blockedAtGesture) || soundBlocked();
+      blockedAtGesture = false;
+      pointerUnlocked = false;
+      keyboardButton = null;
+      if (blocked && !handled) unlock();
       if (!target) return;
       const picture = tab().playing && stageEl.contains(target) && !target.closest(NOT_THE_PICTURE);
-      const mute = target.closest('#mute, .mute-mini[data-act="sound"][aria-pressed="true"]');
+      const selectedSound = target.closest('.mute-mini[data-act="sound"]')?.getAttribute('data-i');
+      const mute = target.closest('#mute')
+        || (selectedSound != null && idOfVid.get(Number(selectedSound)) === tab().soundId);
       if ((blocked && (picture || mute)) || target.closest('#unmutePill')) {
         if (picture) dismissClick();
         e.preventDefault();
@@ -2778,6 +2794,12 @@
       return { frame: Math.max(0, f), out: f < 0 || f > t.maxFrame };
     }
 
+    function tileSound(/** @type {any} */ t, /** @type {string} */ id) {
+      const selected = hasAudio(id) && t.soundId === id && !prefs.muted;
+      const blocked = selected && session.transport.peek().audioBlocked;
+      return { heard: selected && !blocked, blocked };
+    }
+
     /** One tile's overlay markup (Compare's pill, ⓘ, sound, remove, nudge, ▲ / ▼), as media/compare.js draws it. */
     function overlayHtml(/** @type {any} */ t, /** @type {any} */ r, /** @type {any} */ ui) {
       const id = r.clipId;
@@ -2790,7 +2812,8 @@
       const confirming = t.removeConfirmId === id;
       const statsOn = t.statsOpen.includes(id);
       const audio = hasAudio(id);
-      const heard = audio && t.soundId === id && !prefs.muted;
+      const { heard, blocked } = tileSound(t, id);
+      const soundLabel = blocked ? 'Click to unmute' : `Sound from ${k}`;
       const isClock = t.clockId === id;
       const off = S.formatOffset(S.getOffset(t, id));
       const enl = isHero ? 'Back to grid' : 'Enlarge tile';
@@ -2800,7 +2823,7 @@
       const top = side ? '' : `<div class="tile-top-acts"><button type="button" class="tbtn" data-act="enlarge" data-enlarge data-i="${v}" title="${enl}" aria-label="${enl} ${k}">${isHero ? ICONS.collapse : ICONS.expand}</button>${rm}</div>`;
       const soundBtn = !audio
         ? `<button class="mute-mini no-audio" type="button" data-act="sound" data-i="${v}" aria-label="No audio track in ${k}" aria-disabled="true" title="No audio track">${ICONS.noAudio}</button>`
-        : `<button class="mute-mini${heard ? ' on' : ''}" type="button" data-act="sound" data-i="${v}" aria-label="${heard ? `Mute ${k}` : `Sound from ${k}`}" aria-pressed="${heard}" title="${heard ? 'Mute' : `Sound from ${k}`}">${heard ? ICONS.sound : ICONS.muted}</button>`;
+        : `<button class="mute-mini${heard ? ' on' : ''}" type="button" data-act="sound" data-i="${v}" aria-label="${heard ? `Mute ${k}` : soundLabel}" aria-pressed="${heard}" title="${heard ? 'Mute' : soundLabel}">${heard ? ICONS.sound : ICONS.muted}</button>`;
       const pill = `<div class="tile-bottom-pill pill ${side === 'R' ? 'right' : 'left'}${isClock ? ' clock' : ''}" data-zoom-drag="1">`
         + '<span class="zoom-grip" title="Drag here to reposition while zoomed" aria-hidden="true">⋮⋮</span>'
         + `<button class="pill-open" type="button" data-act="openVid" data-i="${v}" title="${name}: offset, clock, sound, replace, remove" aria-label="${k}: ${name}${isClock ? ', sets the clock' : ''}. Offset, clock and sound"><span class="ltr">${k}</span><span class="nm">${name}</span><span class="fr mono"></span></button>`
@@ -2824,7 +2847,7 @@
         vid: vid(id), letter: r.letter, name: clipName(id), tileCount: t.tiles.length,
         side: r.role === 'split-a' ? 'L' : r.role === 'split-b' ? 'R' : '',
         isHero: r.role === 'hero', confirming: t.removeConfirmId === id, statsOn: t.statsOpen.includes(id),
-        hasAudio: audio, heard: audio && t.soundId === id && !prefs.muted, isClock: t.clockId === id,
+        hasAudio: audio, ...tileSound(t, id), isClock: t.clockId === id,
         offsetShort: off.short, offsetLong: off.long,
         icons: {
           close: ICONS.close, expand: ICONS.expand, collapse: ICONS.collapse, info: ICONS.info,
@@ -2992,7 +3015,8 @@
         const shown = shownOf(t, r.clipId);
         if (entry.ov) {
           const ovKey = [real.letter, real.role, t.tiles.length, t.removeConfirmId === r.clipId, t.statsOpen.includes(r.clipId),
-            t.soundId === r.clipId, prefs.muted, t.clockId === r.clipId, JSON.stringify(S.getOffset(t, r.clipId)), t.tiles.indexOf(r.clipId)].join('|');
+            t.soundId === r.clipId, prefs.muted, session.transport.peek().audioBlocked, t.clockId === r.clipId,
+            JSON.stringify(S.getOffset(t, r.clipId)), t.tiles.indexOf(r.clipId)].join('|');
           if (ovKey !== entry.ovKey) {
             entry.ovKey = ovKey;
             const tileUi = /** @type {any} */ (globalThis).VpeWebviewUi;

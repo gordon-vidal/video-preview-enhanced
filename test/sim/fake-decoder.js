@@ -187,9 +187,11 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
     close() { p.dispose(); },
     unlockAudio() {
       if (!audioSuspended) return;
-      audioSuspended = false;
       note({ op: 'unlockAudio' });
-      hooks.onAudioBlocked(false);
+      later(() => {
+        audioSuspended = false;
+        hooks.onAudioBlocked(false);
+      }, 0);
     },
     // ---- transport ----
     seekFrame(i, force = false, land = 0) {

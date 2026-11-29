@@ -27,8 +27,8 @@ export interface TileOverlayProps {
   confirming: boolean;
   statsOn: boolean;
   hasAudio: boolean;
-  /** The sound comes from this tile and is not muted. */
   heard: boolean;
+  blocked: boolean;
   isClock: boolean;
   /** The offset as the pill shows it ("+3f") and as its name reads ("+3 frames"). */
   offsetShort: string;
@@ -39,6 +39,7 @@ export interface TileOverlayProps {
 export function TileOverlay(p: TileOverlayProps) {
   const v = String(p.vid);
   const k = p.letter;
+  const soundLabel = p.blocked ? 'Click to unmute' : `Sound from ${k}`;
   const split = p.side !== '';
   const enl = p.isHero ? 'Back to grid' : 'Enlarge tile';
   const confirm = p.tileCount > 2 && p.confirming;
@@ -127,9 +128,9 @@ export function TileOverlay(p: TileOverlayProps) {
             type="button"
             data-act="sound"
             data-i={v}
-            aria-label={p.heard ? `Mute ${k}` : `Sound from ${k}`}
+            aria-label={p.heard ? `Mute ${k}` : soundLabel}
             aria-pressed={p.heard}
-            title={p.heard ? 'Mute' : `Sound from ${k}`}
+            title={p.heard ? 'Mute' : soundLabel}
             dangerouslySetInnerHTML={{ __html: p.heard ? p.icons.sound : p.icons.muted }}
           />
         )}

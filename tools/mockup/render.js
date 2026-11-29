@@ -15,6 +15,9 @@ const ROOT = path.join(__dirname, '..', '..');
 const SCENARIOS = {
   single: { tiles: ['clip-0'], capture: false, layout: 'grid', railOpen: false, label: 'Single video (1×1)' },
   'autoplay-muted': { tiles: ['clip-0'], frame: 0, audioBlocked: true, label: 'Autoplay: Click to unmute' },
+  'autoplay-muted-compare': {
+    tiles: ['clip-0', 'clip-1'], frame: 0, audioBlocked: true, label: 'Compare autoplay: Click to unmute',
+  },
   'single-rail': { tiles: ['clip-0'], capture: false, layout: 'grid', railOpen: true, label: 'Single video + Folder Rail' },
   'capture-waiting': { tiles: ['clip-0'], capture: true, layout: 'grid', railOpen: false, label: 'Compare ready (1×1, Capture ON)' },
   'grid-2': { tiles: ['clip-0', 'clip-1'], capture: true, layout: 'grid', railOpen: false, label: 'Compare 2×1 Grid' },
