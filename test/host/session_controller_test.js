@@ -730,6 +730,34 @@ test('the bundle exposes only the facade and frozen constants', () => {
   assert.deepStrictEqual([Session.RATE_MIN, Session.RATE_MAX], [0.25, 4]);
 });
 
+test('reloading the same session notifies the engine of the frame-0 discontinuity', () => {
+  const { s, engine, host, run } = setup({ clips: [clip('a')] });
+  run({ type: 'seekFrame', frame: 12 });
+  const beforeId = engine.last('setPlayback')[0].seekId;
+  engine.clear();
+  host.emit({ type: 'sessionState', clips: [clip('a')], order: ['a'], capture: false, maxVideos: 8 });
+  assert.strictEqual(s.transport.value.frame, 0);
+  const plans = engine.callsOf('setPlayback');
+  assert.strictEqual(plans.length, 1);
+  assert.strictEqual(plans[0][0].frame, 0);
+  assert.ok(plans[0][0].seekId > beforeId);
+});
+
+test('replaceClip with the same id clears a pending loading spinner', () => {
+  const { s, clock, run } = setup({ clips: [clip('a')] });
+  s.handlePlaybackEvent({ type: 'waiting', clipIds: ['a'] });
+  run({ type: 'replaceClip', oldId: 'a', clip: clip('a', { frames: 120 }) });
+  clock.advance(Session.LOADING_DELAY_MS + 50);
+  assert.deepStrictEqual(s.transport.value.loading, []);
+});
+
+test('overflowing derived clip metadata never produces Infinity', () => {
+  const { s } = setup({ clips: [clip('a')] });
+  s.handlePlaybackEvent({ type: 'clipInfo', clip: clip('a', { frames: 0, duration: 1e308, fps: 25 }) });
+  assert.ok(Number.isFinite(s.transport.value.maxFrame), `maxFrame ${s.transport.value.maxFrame}`);
+  assert.strictEqual(s.transport.value.maxFrame, 0);
+});
+
 let failed = 0;
 for (const c of cases) {
   try {

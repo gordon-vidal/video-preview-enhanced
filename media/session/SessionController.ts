@@ -226,7 +226,10 @@ export class SessionController implements ISessionController {
           if (this.compare.remove(cmd.clipId) && this.compare.count() === 1) this.toast('Back to single video');
         });
         return;
-      case 'replaceClip': this.withClock('reset', () => this.compare.replace(cmd.oldId, cmd.clip)); return;
+      case 'replaceClip':
+        this.withClock('reset', () => this.compare.replace(cmd.oldId, cmd.clip));
+        if (cmd.clip.id === cmd.oldId) this.clock.retainWaiting(this.compare.ids(), [cmd.oldId]);
+        return;
       case 'moveTile': this.compare.move(cmd.from, cmd.to); return;
       case 'swapSides': this.compare.swapSides(); return;
       case 'setLayout': this.compare.setLayout(cmd.layout); return;
@@ -344,6 +347,7 @@ export class SessionController implements ISessionController {
         this.ab.clear();
         this.compare.load(e.clips, e.order, e.maxVideos);
         this.clock.resetForClock(false);
+        this.seekId.value++;
         this.ui.setCapture(e.capture);
         return;
       case 'openVideo':

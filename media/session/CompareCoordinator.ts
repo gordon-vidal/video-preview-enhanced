@@ -42,13 +42,16 @@ export function normalizeClip(c: ClipInfo): ClipInfo {
   const fps = finite(c.fps);
   const duration = finite(c.duration);
   const counted = Math.floor(finite(c.frames));
-  const frames = counted > 0 ? counted : fps > 0 ? Math.floor(duration * fps) : 0;
+  const rawFrames = counted > 0 ? counted : fps > 0 ? Math.floor(duration * fps) : 0;
+  const frames = Number.isFinite(rawFrames) && rawFrames > 0 ? rawFrames : 0;
+  const rawDuration = duration || (fps > 0 ? frames / fps : 0);
+  const safeDuration = Number.isFinite(rawDuration) && rawDuration > 0 ? rawDuration : 0;
   return Object.freeze({
     id: String(c.id),
     name: typeof c.name === 'string' && c.name ? c.name : String(c.id),
     fps,
     frames,
-    duration: duration || (fps > 0 ? frames / fps : 0),
+    duration: safeDuration,
     width: finite(c.width),
     height: finite(c.height),
     hasAudio: c.hasAudio === true,
