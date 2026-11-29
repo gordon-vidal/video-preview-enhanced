@@ -174,8 +174,7 @@
         const FramePlayer = FP.createFramePlayer({
           canvas: cv, vscode: tagged, log: hooks.log, clock: hooks.clock,
           showMessage: (/** @type {any} */ text) => hooks.showMessage(text),
-          // The bar owns mute: a refused autoplay with sound plays on muted, the bar is not changed from here.
-          setMute: () => {},
+          onAudioBlocked: hooks.onAudioBlocked,
           getRate: () => hooks.getRate(), getLoop: () => hooks.getLoop(),
           getMuted: () => hooks.getMuted(), getVolume: () => hooks.getVolume(),
           onEnded: (/** @type {any} */ _p, /** @type {any} */ info) => hooks.onEnded(info),

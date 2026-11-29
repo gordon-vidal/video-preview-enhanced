@@ -285,7 +285,7 @@ class Element extends Node {
   setPointerCapture(id) { this._captures.add(id); }
   releasePointerCapture(id) { this._captures.delete(id); }
   hasPointerCapture(id) { return this._captures.has(id); }
-  getContext() { return this.localName === 'canvas' ? { canvas: this } : null; }
+  getContext() { return this.localName === 'canvas' ? { canvas: this, drawImage() {} } : null; }
 }
 for (const k of BOOL_ATTRS) {
   Object.defineProperty(Element.prototype, k, {

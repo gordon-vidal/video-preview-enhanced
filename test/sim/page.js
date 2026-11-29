@@ -44,7 +44,7 @@ const OUT = path.join(__dirname, '..', 'out');
  * Boots the page. `clips`: the config's clips (all of them tiles when `tiles` says so); `model(clip)`: the fake
  * decoder's model per clip; `seed`: the PRNG (latency jitter, vsync jitter, adversary).
  * @param {{ clips: any[], tiles?: string[], cfg?: any, model?: (clip: any) => any, seed?: number,
- *   vsync?: { vsyncMs?: number, jitterMs?: number, dropRate?: number }, prefs?: any }} o
+ *   vsync?: { vsyncMs?: number, jitterMs?: number, dropRate?: number }, prefs?: any, realFrames?: boolean }} o
  */
 function createPage(o) {
   const seed = o.seed === undefined ? 1 : o.seed;
@@ -100,7 +100,8 @@ function createPage(o) {
   let app;
   try {
     app = U.boot({
-      doc: dom.doc, win, vscode, createPlayer: factory, widgets: WIDGETS,
+      doc: dom.doc, win, vscode, createPlayer: o.realFrames ? undefined : factory,
+      widgets: o.realFrames ? { ...WIDGETS, VpeFramePlayer: require('../../media/frame-player') } : WIDGETS,
       stateApi: S, engineApi: EngineAdapter, hostApi: HostAdapter, uiApi: PUI,
     });
   } catch (e) { restore(); throw e; }
@@ -162,7 +163,12 @@ function createPage(o) {
       const t = tab();
       return {
         frame: t.frame, playing: t.playing, clock: page.clockId(),
-        tiles: t.tiles.map((id) => { const p = app.players.get(id); return p ? [id, p.currentFrame(), p.isPlaying(), p.seekTarget !== null, p.settled()] : [id]; }),
+        tiles: t.tiles.map((id) => {
+          const p = app.players.get(id);
+          if (!p) return [id];
+          const facts = p.portFacts();
+          return [id, p.currentFrame(), p.isPlaying(), facts.pendingSeek, !facts.busy];
+        }),
       };
     },
     traceText(n = 40) { return trace.slice(-n).map((e) => JSON.stringify(e)).join('\n'); },

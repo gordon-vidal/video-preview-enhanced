@@ -16,7 +16,7 @@
    * @property {{ postMessage: (m: any) => void }} vscode the host channel
    * @property {(...a: any[]) => void} log
    * @property {(text: string) => void} showMessage the overlay message ('' clears it)
-   * @property {(muted: boolean, byUser?: boolean) => void} setMute
+   * @property {(blocked: boolean) => void} [onAudioBlocked]
    * @property {{ now: () => number }} [clock] the page's (default: performance.now)
    * @property {() => number} getRate
    * @property {() => boolean} [getLoop] the page's loop; without it, what setLoop() was given
@@ -27,7 +27,7 @@
 
   /** @param {FramePlayerDeps} deps */
   function createFramePlayer(deps) {
-    const { canvas, vscode, log, showMessage, setMute, getRate, getMuted, getVolume } = deps;
+    const { canvas, vscode, log, showMessage, getRate, getMuted, getVolume } = deps;
     const onEnded = deps.onEnded || (() => {});
     const clock = deps.clock || clockApi.createSystemClock();
 
@@ -63,6 +63,7 @@
         this.loopSet = false;
         this.events = decoderPort.createPortEvents({ onListenerError: (e, event) => log(`DecoderPort ${event} listener failed: ${e}`) });
         this.audioPending = false;
+        this.audioBlocked = false;
         this.ctx = canvas.getContext('2d');
         if (meta.width) { canvas.width = meta.width; canvas.height = meta.height; }
         canvas.hidden = false;
@@ -124,7 +125,11 @@
       }
       setLoop(loop) { this.loopSet = !!loop; }
 
-      syncAudio(force) {
+      unlockAudio() {
+        if (this.audioBlocked) this.syncAudio(true, true);
+      }
+
+      syncAudio(force, unlock = false) {
         const a = this.audio;
         if (!a) return;
         a.playbackRate = getRate();
@@ -132,13 +137,18 @@
         a.volume = getVolume();
         if (this.scrubbing || this.hidden || !this.playing || this.t >= a.duration) { if (!a.paused) a.pause(); return; }
         if (force || Math.abs(a.currentTime - this.t) > 0.12) a.currentTime = this.t;
-        if (a.paused && !this.audioPending) {
-          this.audioPending = true;
-          a.play().catch((/** @type {any} */ e) => {
-            // Autoplay with sound needs a user gesture; continue muted.
-            if (!this.disposed && e && e.name === 'NotAllowedError' && !getMuted()) { setMute(true, false); this.syncAudio(true); }
-          }).finally(() => { this.audioPending = false; });
-        }
+        if (!a.paused || this.audioPending || (this.audioBlocked && !unlock)) return;
+        this.audioPending = true;
+        const report = (/** @type {boolean} */ blocked) => {
+          this.audioPending = false;
+          if (this.disposed || this.audioBlocked === blocked) return;
+          this.audioBlocked = blocked;
+          deps.onAudioBlocked?.(blocked);
+        };
+        void a.play().then(() => report(false), (/** @type {unknown} */ error) => {
+          const denied = (error instanceof DOMException || error instanceof Error) && error.name === 'NotAllowedError';
+          report(this.audioBlocked || denied);
+        });
       }
 
       tick(now) {
