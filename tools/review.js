@@ -40,11 +40,14 @@ Usage: node tools/review.js [target] [flags]      (no arguments in a terminal: i
   --code <version>      another portable VS Code version instead of the pinned one (Windows)
   --installed           use the installed 'code' instead of the portable build (always, off Windows)
   --media <folder>      open this folder instead of the generated review folder
+  --extra-media <path>  add a local folder (as a workspace root) or file (into local/) alongside the review clips; repeatable
+  --all-media           include every video file in test/media/ (not just the curated varied set)
+  --no-local            ignore review.local.json at the repo root (VPE_REVIEW_CONFIG overrides its path or 'off')
   --checklist <file.md> copy it into the folder as REVIEW.md and open it
   --link <preset>       simulate a Remote-SSH link: ${Object.keys(LINKS).join(' | ')}
   --transcode <mode>    seed the Live transcode setting: ${TRANSCODES.join(' | ')}
-  --stress              add the stress clips (4K at 60-120 Mb/s, long GOPs, B-frames, ProRes, VFR, 10 min; ~10 GB,
-                        made once into test/media/.stress/ by test/media/make_stress_media.js; VPE_FFMPEG picks ffmpeg)
+  --stress              generate missing stress clips (4K at 60-120 Mb/s, long GOPs, B-frames, ProRes, VFR, 10 min; ~10 GB,
+                        into test/media/.stress/ by test/media/make_stress_media.js; already-generated clips are auto-included)
   --stress-quick        the same clips, shorter (~2.5 GB)
   --ffmpeg <exe>        seed videoPreviewEnhanced.ffmpegPath with this ffmpeg (ffprobe next to it): every review uses
                         it, no setup popup or download (for example a build whose NVENC matches your GPU driver)
@@ -63,16 +66,17 @@ const fail = (message) => { throw new ReviewError(message); };
 const SWITCHES = {
   dirty: 'dirty', dev: 'dev', installed: 'installed', dryrun: 'dryRun', nowait: 'noWait', keep: 'keep',
   noffmpeg: 'noFfmpeg', noffmpegonpath: 'noFfmpegOnPath', firstrun: 'firstRun', ui: 'ui', help: 'help', h: 'help',
-  stress: 'stress', stressquick: 'stressQuick',
+  stress: 'stress', stressquick: 'stressQuick', allmedia: 'allMedia', nolocal: 'noLocal',
 };
 const VALUES = { code: 'code', media: 'media', checklist: 'checklist', link: 'link', transcode: 'transcode', ffmpeg: 'ffmpeg' };
+const MULTI_VALUES = { extramedia: 'extraMedia' };
 
 /** argv -> options. Throws ReviewError on an unknown flag or a bad value. */
 function parseArgs(argv) {
   const o = {
     target: 'main', dirty: false, dev: false, installed: false, code: '', media: '', checklist: '',
     link: 'off', transcode: '', dryRun: false, noWait: false, keep: false, noFfmpeg: false, noFfmpegOnPath: false, firstRun: false,
-    ui: false, help: false, stress: false, stressQuick: false, ffmpeg: '',
+    ui: false, help: false, stress: false, stressQuick: false, ffmpeg: '', allMedia: false, noLocal: false, extraMedia: [],
   };
   let haveTarget = false;
   for (let i = 0; i < argv.length; i++) {
@@ -90,6 +94,10 @@ function parseArgs(argv) {
       const v = m[2] !== undefined ? m[2] : argv[++i];
       if (v === undefined) fail(`${argv[i - 1]} needs a value`);
       o[VALUES[name]] = v;
+    } else if (MULTI_VALUES[name]) {
+      const v = m[2] !== undefined ? m[2] : argv[++i];
+      if (v === undefined) fail(`${argv[i - 1]} needs a value`);
+      o[MULTI_VALUES[name]].push(v);
     } else fail(`unknown option: ${argv[i]} (see --help)`);
   }
   o.link = o.link.toLowerCase(); o.transcode = o.transcode.toLowerCase();
@@ -120,7 +128,8 @@ const UI_ROWS = [
   { id: 'transcode', label: 'Live transcode', options: ['Auto (default)', 'Always', 'Off'] },
   { id: 'ffmpeg', label: 'FFmpeg', options: ['Normal', 'Hide on PATH', 'No ffmpeg at all'] },
   { id: 'firstRun', label: 'Setup guide', options: ['Closed', 'Open on start (first run)'] },
-  { id: 'stress', label: 'Stress clips', options: ['No', 'Quick (~2.5 GB, made once)', 'Full (~10 GB, made once)'] },
+  { id: 'allMedia', label: 'Test media', options: ['Varied core', 'All test/media/'] },
+  { id: 'stress', label: 'Stress clips', options: ['Auto (if present)', 'Quick (~2.5 GB, made once)', 'Full (~10 GB, made once)'] },
   { id: 'keep', label: 'Keep temp profile', options: ['No', 'Yes'] },
 ];
 const LAUNCH_ROW = UI_ROWS.length;
@@ -142,6 +151,7 @@ function createUiState({ branches = [], platform = process.platform, args = null
       transcode: a && a.transcode ? TRANSCODES.indexOf(a.transcode) : 0,
       ffmpeg: a && a.noFfmpeg ? 2 : a && a.noFfmpegOnPath ? 1 : 0,
       firstRun: a && a.firstRun ? 1 : 0,
+      allMedia: a && a.allMedia ? 1 : 0,
       stress: a && a.stress ? 2 : a && a.stressQuick ? 1 : 0,
       keep: a && a.keep ? 1 : 0,
     },
@@ -201,6 +211,7 @@ function stateToArgs(state) {
   if (state.v.ffmpeg === 1) args.push('--no-ffmpeg-on-path');
   if (state.v.ffmpeg === 2) args.push('--no-ffmpeg');
   if (state.v.firstRun === 1) args.push('--first-run');
+  if (state.v.allMedia === 1) args.push('--all-media');
   if (state.v.stress === 1) args.push('--stress-quick');
   if (state.v.stress === 2) args.push('--stress');
   if (state.v.keep === 1) args.push('--keep');
@@ -341,7 +352,15 @@ const isFile = (p) => { try { return fs.statSync(p).isFile(); } catch { return f
 const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
 
 function linkOrCopy(from, to) {
-  try { fs.linkSync(from, to); } catch { fs.copyFileSync(from, to); }
+  try {
+    fs.linkSync(from, to);
+  } catch (e) {
+    // Avoid copying multi-GB clips across volumes when symlinks are permitted.
+    if (e && e.code === 'EXDEV') {
+      try { fs.symlinkSync(from, to, 'file'); return; } catch { /* fall back to copy */ }
+    }
+    fs.copyFileSync(from, to);
+  }
 }
 
 /** Version from extension/package.json inside a .vsix (a zip), without a zip library. */
@@ -421,22 +440,149 @@ function resolveVsCode(o, getCode) {
   return r;
 }
 
-// Review folder: group, path relative to test/media (the file keeps its own name).
+// Review folder: [group, path relative to test/media, optional?]. Optional entries are generated/git-ignored
+// fixtures included silently when present on disk.
 const MEDIA_PLAN = [
-  ['codecs', 'h264_aac_anim_1080p.mp4'], ['codecs', 'hevc_10_2160p.mp4'], ['codecs', 'av1_10_1080p.mp4'],
-  ['codecs', 'vp9_opus_anim_1080p.webm'], ['codecs', 'prores_proxy_1080p.mov'], ['codecs', 'dnxhr_lb_1080p.mov'],
-  ['codecs', 'mpeg2_1080p.mpg'],
-  ['hdr', 'hevc_10_pq_2160p.mp4'], ['hdr', 'hevc_10_hlg_2160p.mp4'],
+  ['codecs', 'h264_aac_anim_1080p.mp4'], ['codecs', 'h264_8_2160p.mp4'], ['codecs', 'h264_10_1080p.mp4'],
+  ['codecs', 'hevc_10_2160p.mp4'], ['codecs', 'hevc_8_1080p.mp4'],
+  ['codecs', 'av1_10_1080p.mp4'], ['codecs', 'av1_10_2160p.mp4'],
+  ['codecs', 'vp9_opus_anim_1080p.webm'], ['codecs', 'vp9_2160p.webm'],
+  ['codecs', 'prores_proxy_1080p.mov'], ['codecs', 'dnxhr_lb_1080p.mov'], ['codecs', 'mpeg2_1080p.mpg'],
+  ['codecs', 'cases/s_mjpeg.avi'], ['codecs', 'cases/s_xvid.avi'], ['codecs', 'cases/vp8_2s.webm'],
+  ['hdr', 'hevc_10_pq_2160p.mp4'], ['hdr', 'hevc_10_hlg_2160p.mp4'], ['hdr', 'cases/hdr/h264_pq.mp4'],
+  ['hdr', 'cases/hdr/dv5.mp4', true], ['hdr', 'cases/hdr/dv81.mp4', true], ['hdr', 'cases/hdr/dv84.mp4', true],
   ['containers', 'containers/h264_aac.avi'], ['containers', 'containers/h264_aac.flv'],
   ['containers', 'containers/h264_aac.m2ts'], ['containers', 'containers/h264_aac.mkv'],
   ['containers', 'containers/h264_aac.mov'], ['containers', 'containers/vp8_vorbis.webm'],
+  ['containers', 'cases/fmt/dnxhr_pcm.mxf'], ['containers', 'cases/fmt/mpeg2_ac3.vob'],
+  ['containers', 'cases/fmt/theora_vorbis.ogv'], ['containers', 'cases/fmt/wmv2_wma.wmv'],
+  ['containers', 'cases/fmt/wmv2_wma.asf'],
+  ['formats', 'cases/fmt/h264_444.mp4'], ['formats', 'cases/fmt/h264_high10.mp4'],
+  ['formats', 'cases/fmt/h264_vfr.mkv'], ['formats', 'cases/fmt/mpeg2_interlaced.mpg'],
+  ['formats', 'cases/fmt/odd_853x479.mkv'], ['formats', 'cases/fmt/h264_ac3_51.mkv'],
+  ['formats', 'cases/fmt/h264_noaudio.mp4'], ['formats', 'cases/fmt/audio_only.mkv'],
+  ['formats', 'cases/fmt/av1_opus.mkv'], ['formats', 'cases/fmt/hevc10_opus.mkv'],
+  ['bitmap-subtitles', 'cases/bitmapsubs/bitmap_pgs.mkv'], ['bitmap-subtitles', 'cases/bitmapsubs/bitmap_dvd.mkv'],
+  ['bitmap-subtitles', 'cases/bitmapsubs/bitmap_dvb.ts'], ['bitmap-subtitles', 'cases/bitmapsubs/bitmap_dvb.mts'],
   ['tracks-and-subtitles', 'cases/tracks_multi.mkv'],
-  ['tracks-and-subtitles', 'tracks/tracks_vtt.webm'], ['tracks-and-subtitles', 'tracks/opengop_hevc.mkv'],
+  ['tracks-and-subtitles', 'tracks/tracks_vtt.webm', true], ['tracks-and-subtitles', 'tracks/tracks_lossless.mkv', true],
+  ['tracks-and-subtitles', 'tracks/tracks_multi.mp4', true], ['tracks-and-subtitles', 'tracks/opengop_hevc.mkv', true],
+  ['tracks-and-subtitles', 'tracks/opengop_h264.mkv', true],
+  ['compare', 'cases/cmp/ref.mp4'], ['compare', 'cases/cmp/lowq.mp4'], ['compare', 'cases/cmp/offset3.mp4'],
   ['long-and-odd', 'cases/long_20s.mp4'], ['long-and-odd', 'cases/rotated.mp4'],
-  ['long-and-odd', 'cases/h264_60fps.mkv'], ['long-and-odd', 'cases/ntsc_2997.mkv'],
-  ['long-and-odd', 'cases/truehd_51side.mkv'],
-  ['long-and-odd', 'cases/damaged_h264.mkv'], ['long-and-odd', 'cases/trunc.mkv'],
+  ['long-and-odd', 'cases/h264_60fps.mkv'], ['long-and-odd', 'cases/vp9_60fps.mkv'],
+  ['long-and-odd', 'cases/ntsc_2997.mkv'], ['long-and-odd', 'cases/truehd_51side.mkv'],
+  ['long-and-odd', 'cases/flac_71_centre.mkv'], ['long-and-odd', 'cases/gapped_30fps.mkv'],
+  ['long-and-odd', 'cases/start3600.mts'], ['long-and-odd', 'cases/audio_longer.mp4'],
+  ['long-and-odd', 'cases/bars75_709.mp4'], ['long-and-odd', 'cases/damaged_h264.mkv'],
+  ['long-and-odd', 'cases/trunc.mkv'], ['long-and-odd', 'cases/trunc_faststart.mp4'],
+  ['long-and-odd', 'cases/step4k_hevc10.mp4'], ['long-and-odd', 'cases/multiview_h264.mp4', true],
 ];
+
+const MEDIA_EXT_RE = /\.(mp4|mkv|mov|webm|avi|flv|m2ts|mts|ts|mpg|mpeg|mxf|vob|ogv|asf|wmv|m4v|3gp|ogg|flac|wav|mp3|aac|opus)$/i;
+const DISABLED_CONFIG_RE = /^(off|0|false|none)$/i;
+
+function expandLocalPath(raw, baseDir) {
+  if (typeof raw !== 'string' || !raw.trim()) return '';
+  const trimmed = raw.trim();
+  if (trimmed === '~' || trimmed.startsWith('~/') || trimmed.startsWith('~\\')) {
+    return path.resolve(os.homedir(), trimmed.slice(2));
+  }
+  return path.isAbsolute(trimmed) ? path.normalize(trimmed) : path.resolve(baseDir, trimmed);
+}
+
+/** Loads git-ignored review.local.json (or VPE_REVIEW_CONFIG). Returns defaults when absent or disabled. */
+function loadLocalConfig(main, o, env = process.env) {
+  const defaults = {
+    path: '', extraFolders: [], extraFiles: [], ffmpeg: '',
+    allMedia: false, includeStress: true, includeHeavy: true,
+  };
+  if (o.noLocal) return defaults;
+  const envVal = (env.VPE_REVIEW_CONFIG || '').trim();
+  if (envVal && DISABLED_CONFIG_RE.test(envVal)) return defaults;
+  const cfgPath = envVal ? expandLocalPath(envVal, process.cwd()) : path.join(main, 'review.local.json');
+  if (!isFile(cfgPath)) {
+    if (envVal) fail(`VPE_REVIEW_CONFIG file not found: ${cfgPath}`);
+    return defaults;
+  }
+  let raw;
+  try { raw = JSON.parse(fs.readFileSync(cfgPath, 'utf8')); } catch (e) {
+    fail(`invalid JSON in ${cfgPath}: ${e.message}`);
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) fail(`${cfgPath} must contain a JSON object`);
+  const baseDir = path.dirname(cfgPath);
+  const extraFolders = [];
+  if (raw.extraFolders !== undefined) {
+    if (!Array.isArray(raw.extraFolders)) fail(`${cfgPath}: extraFolders must be an array`);
+    for (const entry of raw.extraFolders) {
+      if (typeof entry === 'string') {
+        const p = expandLocalPath(entry, baseDir);
+        if (p) extraFolders.push({ name: path.basename(p) || p, path: p });
+      } else if (entry && typeof entry === 'object' && typeof entry.path === 'string') {
+        const p = expandLocalPath(entry.path, baseDir);
+        if (p) extraFolders.push({ name: (entry.name && String(entry.name).trim()) || path.basename(p) || p, path: p });
+      } else fail(`${cfgPath}: each extraFolders entry must be a path string or { name, path }`);
+    }
+  }
+  const extraFiles = [];
+  if (raw.extraFiles !== undefined) {
+    if (!Array.isArray(raw.extraFiles)) fail(`${cfgPath}: extraFiles must be an array`);
+    for (const entry of raw.extraFiles) {
+      if (typeof entry !== 'string') fail(`${cfgPath}: each extraFiles entry must be a path string`);
+      const p = expandLocalPath(entry, baseDir);
+      if (p) extraFiles.push(p);
+    }
+  }
+  const ffmpeg = typeof raw.ffmpeg === 'string' && raw.ffmpeg.trim() ? expandLocalPath(raw.ffmpeg, baseDir) : '';
+  return {
+    path: cfgPath,
+    extraFolders,
+    extraFiles,
+    ffmpeg,
+    allMedia: Boolean(raw.allMedia),
+    includeStress: raw.includeStress !== false,
+    includeHeavy: raw.includeHeavy !== false,
+  };
+}
+
+/** Lists existing media files directly inside `dir` (sorted), ignoring hidden/temp entries. */
+function listMediaFilesInDir(dir) {
+  if (!isDir(dir)) return [];
+  return fs.readdirSync(dir, { withFileTypes: true })
+    .filter((d) => d.isFile() && !d.name.startsWith('.') && MEDIA_EXT_RE.test(d.name))
+    .map((d) => ({ name: d.name, file: path.join(dir, d.name) }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Recursively collects remaining media files under test/media/ not already in `seenPaths`. */
+function collectAllTestMedia(roots, seenPaths) {
+  const seenRel = new Set();
+  const out = [];
+  const walk = (mediaRoot, relDir) => {
+    const dir = relDir ? path.join(mediaRoot, relDir) : mediaRoot;
+    if (!isDir(dir)) return;
+    const entries = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+    for (const d of entries) {
+      if (d.name.startsWith('.')) continue; // .stress and .heavy have their own groups; skip .making-*
+      const rel = relDir ? `${relDir}/${d.name}` : d.name;
+      if (d.isDirectory()) { walk(mediaRoot, rel); continue; }
+      if (!d.isFile() || !MEDIA_EXT_RE.test(d.name) || seenRel.has(rel)) continue;
+      seenRel.add(rel);
+      const full = path.join(dir, d.name);
+      if (seenPaths.has(path.normalize(full).toLowerCase())) continue;
+      const group = relDir ? `all-media/${relDir}` : 'all-media/root';
+      out.push([group, full, d.name]);
+    }
+  };
+  for (const root of roots) walk(path.join(root, 'test', 'media'), '');
+  return out;
+}
+
+/** Multi-root VS Code workspace JSON mounting the review folder plus any extra local folders. */
+function buildWorkspaceJson(openFolder, extraFolders) {
+  const folders = [{ name: 'Review Clips', path: openFolder }, ...extraFolders.map((f) => ({ name: f.name, path: f.path }))];
+  return `${JSON.stringify({ folders }, null, 2)}\n`;
+}
 
 const BASE_SETTINGS = {
   'workbench.startupEditor': 'none',
@@ -512,6 +658,9 @@ function hideFfmpeg(o, env, work, dryRun) {
 async function launch(o) {
   const toolRoot = path.resolve(__dirname, '..');
   const main = findMain(toolRoot);
+  const localCfg = loadLocalConfig(main, o);
+  const allMedia = o.allMedia || localCfg.allMedia;
+  const ffmpegPath = o.ffmpeg || (!o.noFfmpeg && !o.noFfmpegOnPath ? localCfg.ffmpeg : '');
   const isVsix = isVsixPath(o.target);
 
   // 1. target. buildDir stays '' when the temp worktree (made once the temp folder exists) is the source.
@@ -561,35 +710,103 @@ async function launch(o) {
     return '';
   };
   const items = [], missing = [];
-  for (const [group, rel] of MEDIA_PLAN) {
+  const seenPaths = new Set();
+  const seenGroupNames = new Set();
+  const addItem = (group, file, rawName) => {
+    let name = rawName;
+    let n = 2;
+    while (seenGroupNames.has(`${group}\0${name.toLowerCase()}`)) {
+      const ext = path.extname(rawName);
+      name = `${path.basename(rawName, ext)}_${n++}${ext}`;
+    }
+    seenGroupNames.add(`${group}\0${name.toLowerCase()}`);
+    seenPaths.add(path.normalize(file).toLowerCase());
+    items.push([group, file, name]);
+  };
+  for (const [group, rel, optional] of MEDIA_PLAN) {
     const p = findMedia(rel);
-    if (p) items.push([group, p, path.basename(rel)]); else missing.push(rel);
+    if (p) addItem(group, p, path.basename(rel));
+    else if (!optional) missing.push(rel);
+  }
+  if (allMedia && !o.media) {
+    for (const [group, file, name] of collectAllTestMedia([toolRoot, main], seenPaths)) addItem(group, file, name);
   }
   // Stress clips: generated once into the main checkout (shared by every worktree), git-ignored.
   const stressWhat = {};
+  const stressGen = [toolRoot, main].map((r) => path.join(r, 'test', 'media', 'make_stress_media.js')).find(isFile);
+  const stressOut = path.join(main, 'test', 'media', '.stress');
   if ((o.stress || o.stressQuick) && o.media) note('--stress is ignored with --media (your own folder)');
   else if (o.stress || o.stressQuick) {
     const quick = !o.stress;
-    const out = path.join(main, 'test', 'media', '.stress');
-    const gen = [toolRoot, main].map((r) => path.join(r, 'test', 'media', 'make_stress_media.js')).find(isFile);
-    if (!gen) fail('--stress: test/media/make_stress_media.js not found in this checkout');
-    const genArgs = [gen, ...(quick ? ['--quick'] : []), '--out', out];
-    cmd(`node ${q(gen)}${quick ? ' --quick' : ''} --out ${q(out)}`);
+    if (!stressGen) fail('--stress: test/media/make_stress_media.js not found in this checkout');
+    const genArgs = [stressGen, ...(quick ? ['--quick'] : []), '--out', stressOut];
+    cmd(`node ${q(stressGen)}${quick ? ' --quick' : ''} --out ${q(stressOut)}`);
     if (!o.dryRun) {
       say('Making the stress clips that are missing (once; later runs reuse them) ...');
       const r = spawnSync(process.execPath, genArgs, { stdio: 'inherit', windowsHide: true });
       if (r.status !== 0) note('some stress clips could not be made (see above); the others are used');
     }
-    for (const x of require(gen).list({ out, quick })) {
+    for (const x of require(stressGen).list({ out: stressOut, quick })) {
       stressWhat[x.name] = x.what;
-      if (o.dryRun || isFile(x.file)) items.push(['stress', x.file, x.name]); else missing.push(`stress/${x.name}`);
+      if (o.dryRun || isFile(x.file)) addItem('stress', x.file, x.name); else missing.push(`stress/${x.name}`);
     }
+  } else if (!o.media && localCfg.includeStress) {
+    // Auto-include already-generated stress clips (prefer full over quick) without invoking the generator.
+    const stressDir = [
+      path.join(main, 'test', 'media', '.stress', 'full'),
+      path.join(main, 'test', 'media', '.stress', 'quick'),
+      path.join(toolRoot, 'test', 'media', '.stress', 'full'),
+      path.join(toolRoot, 'test', 'media', '.stress', 'quick'),
+    ].find((d) => listMediaFilesInDir(d).length > 0);
+    if (stressDir) {
+      if (stressGen) {
+        const quick = path.basename(stressDir) === 'quick';
+        for (const x of require(stressGen).list({ out: path.dirname(stressDir), quick })) stressWhat[x.name] = x.what;
+      }
+      for (const f of listMediaFilesInDir(stressDir)) addItem('stress', f.file, f.name);
+    }
+  }
+  if (!o.media && localCfg.includeHeavy) {
+    const seenHeavy = new Set();
+    for (const root of [main, toolRoot]) {
+      for (const f of listMediaFilesInDir(path.join(root, 'test', 'media', '.heavy'))) {
+        if (seenHeavy.has(f.name.toLowerCase())) continue;
+        seenHeavy.add(f.name.toLowerCase());
+        addItem('heavy', f.file, f.name);
+      }
+    }
+  }
+  // Extra local folders (mounted as multi-root workspace folders) and files (linked into local/).
+  const extraFolders = [];
+  const seenExtraFolders = new Set();
+  const addExtraFolder = (name, folderPath) => {
+    const key = path.normalize(folderPath).toLowerCase();
+    if (seenExtraFolders.has(key)) return;
+    seenExtraFolders.add(key);
+    extraFolders.push({ name, path: folderPath });
+  };
+  for (const f of localCfg.extraFolders) {
+    if (isDir(f.path)) addExtraFolder(f.name, f.path);
+    else note(`local config folder not found (skipped): ${f.path}`);
+  }
+  for (const p of localCfg.extraFiles) {
+    if (isFile(p)) {
+      if (!o.media) addItem('local', p, path.basename(p));
+    } else note(`local config file not found (skipped): ${p}`);
+  }
+  for (const raw of o.extraMedia) {
+    const p = expandLocalPath(raw, process.cwd());
+    if (isDir(p)) addExtraFolder(path.basename(p) || p, p);
+    else if (isFile(p)) {
+      if (o.media) note(`--extra-media file is ignored with --media: ${raw}`);
+      else addItem('local', p, path.basename(p));
+    } else fail(`--extra-media path not found: ${raw}`);
   }
   const sidecarSrc = findMedia('cases/long_20s.mp4');
   const srt = [toolRoot, main].map((r) => path.join(r, 'test', 'subtitles', 'fixtures', 'overlap.srt'))
     .find(isFile) || '';
   if (o.media && !isDir(o.media)) fail(`--media folder not found: ${o.media}`);
-  if (o.ffmpeg && !isFile(o.ffmpeg)) fail(`--ffmpeg file not found: ${o.ffmpeg}`);
+  if (ffmpegPath && !isFile(ffmpegPath)) fail(`--ffmpeg file not found: ${ffmpegPath}`);
   if (o.checklist && !isFile(o.checklist)) fail(`--checklist file not found: ${o.checklist}`);
 
   // The run's own temp folder, made only now that nothing can be refused any more (a dry run just names one).
@@ -599,6 +816,8 @@ async function launch(o) {
   const extDir = path.join(work, 'extensions');
   const videos = path.join(work, 'videos');
   const openFolder = o.media || videos;
+  const workspaceFile = extraFolders.length ? path.join(work, 'review.code-workspace') : '';
+  const openTarget = workspaceFile || openFolder;
   const reviewMd = path.join(openFolder, 'REVIEW.md');
   const needWorktree = !isVsix && !buildDir;
   if (needWorktree) buildDir = src;
@@ -616,9 +835,12 @@ async function launch(o) {
   say(`  VS Code      : ${vs.version}  [${vs.exe}]`);
   say(`  profile      : ${work}  (user-data, extensions)`);
   say(`  folder       : ${openFolder}${o.media ? '  (your own folder)' : ''}`);
+  if (allMedia && !o.media) say('  test media   : all test/media/ clips');
+  if (localCfg.path) say(`  local config : ${localCfg.path}`);
+  if (extraFolders.length) say(`  extra folders: ${extraFolders.map((f) => `${f.name} (${f.path})`).join(', ')}`);
   if (o.link !== 'off') say(`  ssh link     : ${LINKS[o.link]}  [${o.link}]`);
   if (o.transcode) say(`  transcode    : ${o.transcode}  (seeded in settings.json)`);
-  if (o.ffmpeg) say(`  ffmpeg       : ${path.resolve(o.ffmpeg)}  (videoPreviewEnhanced.ffmpegPath)`);
+  if (ffmpegPath) say(`  ffmpeg       : ${path.resolve(ffmpegPath)}  (videoPreviewEnhanced.ffmpegPath)`);
   if (o.firstRun) say('  first run    : the setup guide opens on start, as after a fresh install');
   if (missing.length) {
     say(`  missing media: ${missing.join(', ')}  (made by test/media/make_media.js, test/tracks/make_media.js)`);
@@ -627,7 +849,7 @@ async function launch(o) {
 
   const settings = { ...BASE_SETTINGS };
   if (o.transcode) settings['videoPreviewEnhanced.transcode'] = o.transcode;
-  if (o.ffmpeg) settings['videoPreviewEnhanced.ffmpegPath'] = path.resolve(o.ffmpeg);
+  if (ffmpegPath) settings['videoPreviewEnhanced.ffmpegPath'] = path.resolve(ffmpegPath);
   // VS Code's default; the extension then opens its setup guide on the first start (src/walkthrough.js shouldOpenGuide)
   if (o.firstRun) settings['workbench.welcomePage.walkthroughs.openOnInstall'] = true;
   const settingsFile = path.join(userData, 'User', 'settings.json');
@@ -640,7 +862,7 @@ async function launch(o) {
     '--skip-welcome', '--disable-workspace-trust'];
   if (o.dev) launchArgs.push(`--extensionDevelopmentPath=${buildDir}`);
   if (vs.wait && !o.noWait) launchArgs.push('--wait');
-  launchArgs.push(openFolder, reviewMd);
+  launchArgs.push(openTarget, reviewMd);
   const launchCmd = `${q(vs.exe)} ${showLaunch(launchArgs)}`;
   const envLines = Object.entries({ ...extra, ...(o.noFfmpeg ? { VPE_FFMPEG_SEARCH: 'off' } : {}) })
     .map(([k, v]) => `ENV: ${k}=${v}`);
@@ -653,7 +875,7 @@ async function launch(o) {
     if (needWorktree) cmd(wtCmd);
     if (needBuild) cmd(buildCmd);
     cmd(`write ${q(settingsFile)}  (no welcome page, no trust prompt, no updates, telemetry off${
-      o.transcode ? `, transcode ${o.transcode}` : ''}${o.ffmpeg ? `, ffmpegPath ${path.resolve(o.ffmpeg)}` : ''})`);
+      o.transcode ? `, transcode ${o.transcode}` : ''}${ffmpegPath ? `, ffmpegPath ${path.resolve(ffmpegPath)}` : ''})`);
     if (!o.dev) cmd(installCmd);
     if (!o.media) {
       for (const i of items) cmd(`hardlink-or-copy ${q(i[1])} -> ${q(path.join(videos, i[0], i[2]))}`);
@@ -661,6 +883,7 @@ async function launch(o) {
         cmd(`sidecar pair: ${q(path.join(videos, 'subtitles', 'long_20s.mp4'))} + long_20s.en.srt (from ${q(srt)})`);
       }
     }
+    if (workspaceFile) cmd(`write ${q(workspaceFile)}  (${extraFolders.length + 1} workspace folders)`);
     cmd(o.checklist ? `copy ${q(o.checklist)} -> ${q(reviewMd)}` : `write default ${q(reviewMd)}`);
     for (const l of envLines) say(l);
     cmd(launchCmd);
@@ -741,10 +964,13 @@ async function launch(o) {
         linkOrCopy(sidecarSrc, path.join(d, 'long_20s.mp4')); fs.copyFileSync(srt, path.join(d, 'long_20s.en.srt'));
       }
     }
+    if (workspaceFile) fs.writeFileSync(workspaceFile, buildWorkspaceJson(openFolder, extraFolders));
     if (o.checklist) fs.copyFileSync(o.checklist, reviewMd);
     else {
       const sidecar = Boolean(sidecarSrc && srt);
-      fs.writeFileSync(reviewMd, defaultChecklist({ o, describe, version, sha, vs, items, missing, sidecar, stressWhat }));
+      fs.writeFileSync(reviewMd, defaultChecklist({
+        o, describe, version, sha, vs, items, missing, sidecar, stressWhat, extraFolders,
+      }));
     }
     say('Launching VS Code ...');
     for (const l of envLines) say(l);
@@ -795,13 +1021,18 @@ async function stopVsCode(child, exited, timeoutMs = 10000) {
 }
 
 /** The default REVIEW.md: what was started and a tick list of the clips. */
-function defaultChecklist({ o, describe, version, sha, vs, items, missing, sidecar, stressWhat = {} }) {
+function defaultChecklist({
+  o, describe, version, sha, vs, items, missing, sidecar, stressWhat = {}, extraFolders = [],
+}) {
   let md = `# Review: ${describe}\n\nversion ${version}, commit ${sha}, VS Code ${vs.version}\n\n`;
   if (o.link !== 'off') {
     const vars = Object.entries(linkEnv(o.link)).map(([k, v]) => `${k}=${v}`).join(', ');
     md += `SSH link simulation: ${LINKS[o.link]} (${vars})\n\n`;
   }
   if (o.transcode) md += `Live transcode setting: ${o.transcode}\n\n`;
+  if (extraFolders.length) {
+    md += `## local folders\n${extraFolders.map((f) => `- ${f.name}: \`${f.path}\`\n`).join('')}\n`;
+  }
   if (o.media) return `${md}Your own folder: ${o.media}\n`;
   md += 'This folder holds linked copies of test clips (deleted when the window closes). '
     + 'Open them and check they play:\n\n';
@@ -818,10 +1049,11 @@ function defaultChecklist({ o, describe, version, sha, vs, items, missing, sidec
 }
 
 /** The menu's choice as options, plus what was given on the command line and the menu cannot change
- *  (--dry-run, --media, --checklist, --code, --no-wait). */
+ *  (--dry-run, --media, --extra-media, --no-local, --checklist, --code, --no-wait, --ffmpeg). */
 function mergeMenuArgs(original, picked) {
   const o = parseArgs(picked);
-  for (const k of ['media', 'checklist', 'code', 'noWait', 'ffmpeg']) o[k] = original[k];
+  for (const k of ['media', 'checklist', 'code', 'noWait', 'ffmpeg', 'noLocal']) o[k] = original[k];
+  o.extraMedia = [...original.extraMedia];
   o.dryRun = o.dryRun || original.dryRun;
   return o;
 }
@@ -853,6 +1085,7 @@ if (require.main === module) {
 }
 
 module.exports = {
-  LINK_SPECS, parseArgs, linkEnv, createUiState, applyKey, renderUi, stateToArgs, parseKeys, readVsixVersion, LINKS,
-  mergeMenuArgs, cleanEnv, makeWorkDir, stopVsCode,
+  LINK_SPECS, MEDIA_PLAN, parseArgs, linkEnv, createUiState, applyKey, renderUi, stateToArgs, parseKeys,
+  readVsixVersion, LINKS, mergeMenuArgs, cleanEnv, makeWorkDir, stopVsCode, loadLocalConfig,
+  collectAllTestMedia, buildWorkspaceJson, defaultChecklist,
 };

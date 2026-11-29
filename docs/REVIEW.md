@@ -23,10 +23,14 @@ copy instead); starts the pinned portable VS Code (`test/vscode/.code/<version>`
 `get_code.js` when missing; Windows only, elsewhere the installed `code` is used) with a brand-new
 `--user-data-dir` and `--extensions-dir` under the system temp folder as `vpe-review-<timestamp>` (so
 none of your settings or extensions leak in, and your real VS Code profile is never touched), installs
-the VSIX there, and opens `.../videos` with hard links to test clips grouped as `codecs`, `hdr`,
-`containers`, `tracks-and-subtitles`, `subtitles` (a sidecar `.srt`) and `long-and-odd`, plus
-`REVIEW.md`. Missing clips are skipped and listed. `VSCODE_*` and `ELECTRON_RUN_AS_NODE` are removed
-from the environment first, so it also works from a VS Code terminal.
+the VSIX there, and opens `.../videos` with hard links to a varied set of test clips grouped as `codecs`, `hdr`
+(including Dolby Vision when generated), `containers`, `formats`, `bitmap-subtitles`, `tracks-and-subtitles`,
+`subtitles` (a sidecar `.srt`), `compare` and `long-and-odd`, plus `REVIEW.md`. Any already-generated local clips in
+`test/media/.stress/` and `test/media/.heavy/` are included automatically without re-running their generators. Missing
+required clips are skipped and listed. When extra local folders are added via `review.local.json` or `--extra-media`,
+VS Code opens a temporary multi-root `.code-workspace` file instead so your real folders are mounted directly without
+copying or symlinking. `VSCODE_*` and `ELECTRON_RUN_AS_NODE` are removed from the environment first, so it also works
+from a VS Code terminal.
 
 ## The menu
 
@@ -44,6 +48,7 @@ flags starts with those selected). It prints the equivalent command at the botto
 
 Rows: Target, Mode (dev host or installed VSIX), Working copy (committed or dirty), VS Code (pinned
 portable or installed), SSH / Link sim, Live transcode, FFmpeg (normal, hidden on PATH, none at all),
+Setup guide, Test media (varied core or all `test/media/`), Stress clips (auto if present, quick, full),
 Keep temp profile.
 
 ## Flags
@@ -58,9 +63,12 @@ Both spellings work, in any case: `--dry-run` and `-DryRun`, `--no-ffmpeg-on-pat
 | `--code <version>` | another portable VS Code version instead of the pinned one (Windows) |
 | `--installed` | use your normally installed `code` (still with the fresh profile); the only choice off Windows |
 | `--media <folder>` | open your own folder instead of the generated one |
+| `--extra-media <path>` | mount an extra local folder (as a workspace root in `.code-workspace`) or link an extra file into `local/` alongside the review clips; repeatable |
+| `--all-media` | include every video file under `test/media/` (the remaining clips outside the curated groups go under `all-media/`) |
+| `--no-local` | ignore `review.local.json` for this run (or set `VPE_REVIEW_CONFIG=off`) |
 | `--checklist <file.md>` | copy it into the folder as `REVIEW.md` and open it (for example one checklist per change) |
 | `--link <preset>` | simulate a Remote-SSH link: `off`, `fast-ssh`, `typical-ssh`, `slow-ssh`, `very-slow-ssh`, `flaky-ssh` or `remote` (below) |
-| `--stress` | add a `stress` group of generated clips (below); `--stress-quick`: the same, shorter |
+| `--stress` | generate any missing `stress` clips (below) and include them; `--stress-quick`: the same, shorter. Already-generated clips are included automatically even without this flag |
 | `--ffmpeg <exe>` | seed `videoPreviewEnhanced.ffmpegPath` with this ffmpeg (ffprobe next to it): every review uses it, with no setup popup or download. Useful when the ffmpeg on PATH has an NVENC newer than your NVIDIA driver (the extension then encodes on the CPU and says so) |
 | `--transcode <mode>` | `auto`, `always` or `off`: seeds `videoPreviewEnhanced.transcode` in the throwaway profile (default: not set) |
 | `--ui` | open the menu |
@@ -87,6 +95,36 @@ summary, in `--dry-run` as `ENV:` lines and in the generated `REVIEW.md`:
 | `remote` | Remote-SSH (no throttle) | `VPE_SIMULATE_REMOTE=ssh-remote` |
 
 The launcher only passes the variables on; the build under review has to read them.
+
+### Local media & personal defaults (`review.local.json`)
+
+To keep `review.cmd` / `review.sh` shareable while still testing your own local videos, create a git-ignored
+`review.local.json` at the main repo root (shared automatically by every worktree; override its path with
+`VPE_REVIEW_CONFIG` or disable with `--no-local` / `VPE_REVIEW_CONFIG=off`):
+
+```json
+{
+  "extraFolders": [
+    "D:/my-test-videos",
+    { "name": "Camera Samples", "path": "E:/camera-samples" }
+  ],
+  "extraFiles": [
+    "D:/clips/problem-file.mkv"
+  ],
+  "ffmpeg": "C:/tools/ffmpeg/bin/ffmpeg.exe",
+  "allMedia": false,
+  "includeStress": true,
+  "includeHeavy": true
+}
+```
+
+- `extraFolders`: mounted as additional roots in a temporary `.code-workspace` file — zero copies, zero symlinks,
+  works across drives, and cleanup only deletes the temporary `.code-workspace` file (never your folders). Missing
+  folders are skipped with a note (for example when an external drive is unplugged).
+- `extraFiles`: individual files linked into `videos/local/`.
+- `ffmpeg`: default `--ffmpeg` path (overridden by `--ffmpeg`, `--no-ffmpeg` or `--no-ffmpeg-on-path`).
+- `allMedia`, `includeStress`, `includeHeavy`: default toggles for `--all-media` and auto-including existing
+  `test/media/.stress/` and `test/media/.heavy/` clips.
 
 ### Stress clips
 

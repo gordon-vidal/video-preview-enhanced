@@ -41,3 +41,5 @@ build/libav/dist_*/
 /test/media/.heavy/
 # stress clips, several GB (test/media/make_stress_media.js, review.cmd --stress)
 /test/media/.stress/
+# local-only review.cmd media/defaults (docs/REVIEW.md)
+/review.local.json

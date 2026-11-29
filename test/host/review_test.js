@@ -13,8 +13,15 @@ const script = path.join(root, 'tools', 'review.js');
 const review = require(script);
 const tmp = os.tmpdir().toLowerCase();
 
+const TEST_ENV = { ...process.env, VPE_REVIEW_CONFIG: 'off' };
+
 function node(...args) {
-  return spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', cwd: os.tmpdir(), windowsHide: true });
+  return spawnSync(process.execPath, [script, ...args],
+    { encoding: 'utf8', cwd: os.tmpdir(), env: TEST_ENV, windowsHide: true });
+}
+function nodeWithEnv(extraEnv, ...args) {
+  return spawnSync(process.execPath, [script, ...args],
+    { encoding: 'utf8', cwd: os.tmpdir(), env: { ...process.env, ...extraEnv }, windowsHide: true });
 }
 function dry(...args) {
   const r = node('--dry-run', ...args);
@@ -106,6 +113,81 @@ for (const [flag, quick] of [['--stress', false], ['--stress-quick', true]]) {
 }
 assert(!cmds(dry('HEAD', '--dev')).some((x) => /make_stress_media/.test(x)), 'no stress clips unless asked');
 
+// Expanded media groups, --all-media, --extra-media, review.local.json and multi-root .code-workspace
+{
+  const baseCmds = cmds(dry('HEAD', '--dev'));
+  assert(baseCmds.some((x) => /bitmap-subtitles[\\/]bitmap_pgs\.mkv/.test(x)), 'bitmap-subtitles included');
+  assert(baseCmds.some((x) => /formats[\\/]h264_444\.mp4/.test(x)), 'formats included');
+  assert(baseCmds.some((x) => /compare[\\/]ref\.mp4/.test(x)), 'compare included');
+  assert(baseCmds.some((x) => /containers[\\/]dnxhr_pcm\.mxf/.test(x)), 'mxf container included');
+
+  const allOut = dry('HEAD', '--dev', '--all-media');
+  assert(/test media\s+: all test\/media\/ clips/.test(allOut), '--all-media in summary');
+  const allCmds = cmds(allOut);
+  assert(allCmds.some((x) => /all-media[\\/]/.test(x)), '--all-media adds remaining test/media clips');
+
+  // --extra-media: folder opens a multi-root .code-workspace, file links into local/, missing path fails
+  const extraDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-review-extra-'));
+  const extraFolder = path.join(extraDir, 'my-clips');
+  const extraFile = path.join(extraDir, 'solo.mp4');
+  const fakeFf = path.join(extraDir, 'ffmpeg.exe');
+  fs.mkdirSync(extraFolder, { recursive: true });
+  fs.writeFileSync(extraFile, '');
+  fs.writeFileSync(fakeFf, '');
+  try {
+    const extraOut = dry('HEAD', '--dev', '--extra-media', extraFolder, '--extra-media', extraFile);
+    assert(/extra folders: my-clips/.test(extraOut), 'extra folder in summary');
+    const ec = cmds(extraOut);
+    assert(ec.some((x) => /review\.code-workspace/.test(x) && /2 workspace folders/.test(x)), 'writes .code-workspace');
+    assert(ec.some((x) => isLaunch(x) && /review\.code-workspace" "[^"]*REVIEW\.md"/.test(x)),
+      'VS Code launches the .code-workspace');
+    assert(ec.some((x) => /hardlink-or-copy .*solo\.mp4" -> ".*[\\/]local[\\/]solo\.mp4"/.test(x)),
+      'extra file linked into local/');
+    assert.notStrictEqual(node('--dry-run', 'HEAD', '--extra-media', path.join(extraDir, 'missing')).status, 0,
+      'missing --extra-media refused');
+
+    // review.local.json via VPE_REVIEW_CONFIG: extraFolders, extraFiles, ffmpeg default, missing folder skipped
+    const cfgFile = path.join(extraDir, 'review.local.json');
+    fs.writeFileSync(cfgFile, JSON.stringify({
+      extraFolders: [{ name: 'Camera', path: extraFolder }, path.join(extraDir, 'unplugged-drive')],
+      extraFiles: [extraFile],
+      ffmpeg: fakeFf,
+      allMedia: true,
+      includeStress: false,
+      includeHeavy: false,
+    }));
+    const cfgRun = nodeWithEnv({ VPE_REVIEW_CONFIG: cfgFile }, '--dry-run', 'HEAD', '--dev');
+    assert.strictEqual(cfgRun.status, 0, cfgRun.stdout + cfgRun.stderr);
+    assert(/local config\s+: /.test(cfgRun.stdout), 'local config in summary');
+    assert(/extra folders: Camera/.test(cfgRun.stdout), 'named extraFolder in summary');
+    assert(/local config folder not found \(skipped\)/.test(cfgRun.stdout), 'missing local folder skipped with note');
+    assert(/ffmpeg\s+: .*ffmpeg\.exe/.test(cfgRun.stdout), 'ffmpeg default from local config');
+    assert(/test media\s+: all test\/media\/ clips/.test(cfgRun.stdout), 'allMedia default from local config');
+    assert(!cmds(cfgRun.stdout).some((x) => /[\\/](stress|heavy)[\\/]/.test(x)),
+      'includeStress/includeHeavy false suppresses auto-included stress/heavy');
+
+    // --no-ffmpeg overrides local config ffmpeg; --no-local ignores the config completely
+    const noFfRun = nodeWithEnv({ VPE_REVIEW_CONFIG: cfgFile }, '--dry-run', 'HEAD', '--dev', '--no-ffmpeg');
+    assert.strictEqual(noFfRun.status, 0, noFfRun.stdout + noFfRun.stderr);
+    assert(!/ffmpeg\s+: /.test(noFfRun.stdout), '--no-ffmpeg overrides local config ffmpeg');
+    const noLocalRun = nodeWithEnv({ VPE_REVIEW_CONFIG: cfgFile }, '--dry-run', 'HEAD', '--dev', '--no-local');
+    assert.strictEqual(noLocalRun.status, 0, noLocalRun.stdout + noLocalRun.stderr);
+    assert(!/local config|extra folders|review\.code-workspace/.test(noLocalRun.stdout), '--no-local ignores config');
+
+    // Pure helpers: buildWorkspaceJson and defaultChecklist with extraFolders
+    const ws = JSON.parse(review.buildWorkspaceJson('/tmp/videos', [{ name: 'Camera', path: extraFolder }]));
+    assert.deepStrictEqual(ws.folders, [
+      { name: 'Review Clips', path: '/tmp/videos' },
+      { name: 'Camera', path: extraFolder },
+    ]);
+    const md = review.defaultChecklist({
+      o: review.parseArgs(['HEAD']), describe: 'HEAD', version: '1.0.0', sha: 'abc', vs: { version: '1.0' },
+      items: [], missing: [], sidecar: false, extraFolders: [{ name: 'Camera', path: extraFolder }],
+    });
+    assert(md.includes('## local folders') && md.includes('Camera'), 'checklist lists mounted local folders');
+  } finally { fs.rmSync(extraDir, { recursive: true, force: true }); }
+}
+
 // --ffmpeg: seeds videoPreviewEnhanced.ffmpegPath; a missing file or --no-ffmpeg alongside is refused.
 {
   const exe = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-review-ff-')), 'ffmpeg.exe');
@@ -150,12 +232,15 @@ assert(/needs an interactive terminal/.test(node('--ui').stderr));
 
 // ---- argument spellings ----
 const posix = review.parseArgs(['HEAD', '--dev', '--dirty', '--dry-run', '--no-wait', '--keep', '--installed',
-  '--no-ffmpeg-on-path', '--code', '1.100.0', '--media', 'm', '--checklist', 'c.md', '--ui']);
+  '--no-ffmpeg-on-path', '--code', '1.100.0', '--media', 'm', '--extra-media', 'e1', '--extra-media', 'e2',
+  '--all-media', '--no-local', '--checklist', 'c.md', '--ui']);
 const legacy = review.parseArgs(['HEAD', '-Dev', '-Dirty', '-DryRun', '-NoWait', '-Keep', '-Installed',
-  '-NoFfmpegOnPath', '-Code', '1.100.0', '-Media', 'm', '-Checklist', 'c.md', '-Ui']);
+  '-NoFfmpegOnPath', '-Code', '1.100.0', '-Media', 'm', '-ExtraMedia', 'e1', '-ExtraMedia', 'e2',
+  '-AllMedia', '-NoLocal', '-Checklist', 'c.md', '-Ui']);
 assert.deepStrictEqual(posix, legacy);
 assert.strictEqual(posix.dev && posix.dirty && posix.dryRun && posix.noWait && posix.keep && posix.installed, true);
-assert.strictEqual(posix.noFfmpegOnPath && posix.ui, true);
+assert.strictEqual(posix.noFfmpegOnPath && posix.ui && posix.allMedia && posix.noLocal, true);
+assert.deepStrictEqual(posix.extraMedia, ['e1', 'e2']);
 assert.strictEqual(posix.noFfmpeg, false);
 assert.strictEqual(review.parseArgs(['--no-ffmpeg']).noFfmpeg, true);
 assert.strictEqual(review.parseArgs([]).target, 'main');
@@ -185,20 +270,22 @@ assert.deepStrictEqual(review.stateToArgs(s), ['main', '--dirty']);
 ({ state: s } = press(s, 'down', 'right')); // Live transcode -> Always
 ({ state: s } = press(s, 'down', 'right', 'right')); // FFmpeg -> No ffmpeg at all
 ({ state: s } = press(s, 'down', 'right')); // Setup guide -> Open on start
+({ state: s } = press(s, 'down', 'right')); // Test media -> All test/media/
 ({ state: s } = press(s, 'down', 'right')); // Stress clips -> Quick
 ({ state: s } = press(s, 'down', 'right')); // Keep -> Yes
 assert.deepStrictEqual(review.stateToArgs(s), ['main', '--dirty', '--installed', '--link', 'flaky-ssh', '--transcode',
-  'always', '--no-ffmpeg', '--first-run', '--stress-quick', '--keep']);
+  'always', '--no-ffmpeg', '--first-run', '--all-media', '--stress-quick', '--keep']);
 const parsed = review.parseArgs(review.stateToArgs(s)); // the menu only makes arguments the launcher accepts
 assert.strictEqual(parsed.link, 'flaky-ssh');
 assert.strictEqual(parsed.transcode, 'always');
 assert.strictEqual(parsed.noFfmpeg, true);
 assert.strictEqual(parsed.firstRun, true);
+assert.strictEqual(parsed.allMedia, true);
 assert.strictEqual(parsed.stressQuick, true);
 assert.strictEqual(review.createUiState({ args: review.parseArgs(['--stress']) }).v.stress, 2, '--stress pre-selects Full');
 ({ state: s } = press(s, 'left', 'left')); // Yes -> No -> Yes
 assert.strictEqual(s.v.keep, 1, 'a two-state row wraps');
-({ state: s } = press(s, 'up', 'up', 'up', 'left')); // FFmpeg: No ffmpeg -> Hide on PATH
+({ state: s } = press(s, 'up', 'up', 'up', 'up', 'left')); // FFmpeg: No ffmpeg -> Hide on PATH
 assert(review.stateToArgs(s).includes('--no-ffmpeg-on-path'));
 assert.strictEqual(Object.keys(review.LINKS).length, 7);
 
@@ -213,7 +300,7 @@ assert.strictEqual(s.target, 'main', 'wraps around');
 ({ state: s } = press(s, 'left'));
 assert.strictEqual(s.target, 'feat/x');
 ({ state: s } = press(s, 'down', 'up', 'up')); // Up from the first row goes to Launch
-assert.strictEqual(s.row, 10);
+assert.strictEqual(s.row, 11);
 ({ state: s } = press(s, 'down'));
 assert.strictEqual(s.row, 0, 'wraps to the top');
 ({ state: s } = press(fresh(), 'e', 'q', 'x', '.', 'v', 's', 'i', 'x', 'backspace', 'x')); // 'q' is text while typing
@@ -255,12 +342,13 @@ assert.deepStrictEqual(review.stateToArgs(seeded),
 // the text on screen
 const screen = review.renderUi(fresh());
 for (const label of ['Target', 'Mode', 'Working copy', 'VS Code', 'SSH / Link sim', 'Live transcode', 'FFmpeg',
-  'Keep temp profile', '[ Launch ]', 'Dev host (fast)', 'Committed', 'Pinned portable', 'Off (local)', 'Auto (default)', 'Normal']) {
+  'Test media', 'Keep temp profile', '[ Launch ]', 'Dev host (fast)', 'Committed', 'Pinned portable',
+  'Off (local)', 'Auto (default)', 'Normal', 'Varied core']) {
   assert(screen.includes(label), `menu shows ${label}`);
 }
 assert(/^> Target\s+main$/m.test(screen), 'cursor on Target');
 assert(/Command: node tools\/review\.js main --dev$/.test(screen), 'shows the command');
-assert(screen.split('\n').filter((l) => /^[> ] /.test(l)).length === 11, '10 rows and Launch');
+assert(screen.split('\n').filter((l) => /^[> ] /.test(l)).length === 12, '11 rows and Launch');
 const typing = review.renderUi(press(fresh(), 'e', 'x').state);
 assert(/Target\s+x_/.test(typing) && /Esc = cancel/.test(typing), 'typing is visible');
 assert(/\(not used for a \.vsix\)/.test(review.renderUi(press(fresh(), 'e',
@@ -326,13 +414,14 @@ if (process.platform === 'win32') {
 // Ctrl+C quits, also while typing a ref
 assert.strictEqual(press(fresh(), 'e', 'x', 'ctrl-c').action, 'quit');
 
-// Launch from the menu keeps what the menu cannot change (--dry-run, --media, --checklist, --code, --no-wait)
+// Launch from the menu keeps what the menu cannot change (--dry-run, --media, --extra-media, --no-local, --checklist, --code, --no-wait)
 {
-  const original = review.parseArgs(['--ui', '--dry-run', '--media', 'm', '--checklist', 'c.md', '--code', '1.1.1',
-    '--no-wait', '--keep', 'HEAD']);
+  const original = review.parseArgs(['--ui', '--dry-run', '--media', 'm', '--extra-media', 'x1', '--no-local',
+    '--checklist', 'c.md', '--code', '1.1.1', '--no-wait', '--keep', 'HEAD']);
   const menu = review.stateToArgs(press(review.createUiState({ args: original, platform: 'win32' }), 'right').state);
   const merged = review.mergeMenuArgs(original, menu);
-  assert.strictEqual(merged.dryRun && merged.noWait, true);
+  assert.strictEqual(merged.dryRun && merged.noWait && merged.noLocal, true);
+  assert.deepStrictEqual(merged.extraMedia, ['x1']);
   assert.deepStrictEqual([merged.media, merged.checklist, merged.code], ['m', 'c.md', '1.1.1']);
   assert.strictEqual(merged.keep, true, 'menu choices still come from the menu');
   assert.strictEqual(merged.target, 'main', 'target from the menu (HEAD -> next)');
@@ -418,7 +507,7 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { retu
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-review-fake-'));
   try {
     const bin = fakeVsCode(dir);
-    const env = { ...process.env, FAKE_DIR: dir, FAKE_OUT: path.join(dir, 'install.json'),
+    const env = { ...process.env, VPE_REVIEW_CONFIG: 'off', FAKE_DIR: dir, FAKE_OUT: path.join(dir, 'install.json'),
       VPE_SIMULATE_LINK: 'slow-ssh', VPE_SIMULATE_REMOTE: 'stale', VPE_FFMPEG_SEARCH: 'off', VSCODE_FAKE: '1' };
     const pathKey = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') || 'PATH';
     env[pathKey] = bin + path.delimiter + (env[pathKey] || '');
