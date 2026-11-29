@@ -505,8 +505,8 @@ test('end matrix: Compare Loop wraps through the clock\'s end, every decoder\'s 
 test('end matrix: A-B wraps from B to A while playing, never more than one frame outside [A, B]', () => {
   withPage('ab', { clips: [clip('A', 30, 300)] }, (page) => {
     page.open().settle();
-    page.ui.ab.set('a', 40 / 30, 40);
-    page.ui.ab.set('b', 70 / 30, 70);
+    page.act('setMarkAt', 'a', 40);
+    page.act('setMarkAt', 'b', 70);
     page.act('seek', 40);
     page.settle();
     page.act('playPause');

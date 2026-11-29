@@ -14,9 +14,14 @@ import { TransportCoordinator } from './TransportCoordinator';
 
 const PICTURE_NAMES = { fit: 'Fit', fill: 'Fill', stretch: 'Stretch', actual: '100%' } as const;
 
+/** The page's toast clock (media/player-ui-input.js fmtClock): m:ss.mmm, h:mm:ss.mmm from an hour. */
 const formatTime = (t: number): string => {
-  const m = Math.floor(t / 60);
-  return `${m}:${(t - m * 60).toFixed(2).padStart(5, '0')}`;
+  const ms = Math.max(0, Math.round(t * 1000));
+  const h = Math.floor(ms / 3600000);
+  const m = Math.floor(ms / 60000) % 60;
+  const s = String(Math.floor(ms / 1000) % 60).padStart(2, '0');
+  const frac = String(ms % 1000).padStart(3, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${s}.${frac}` : `${m}:${s}.${frac}`;
 };
 
 const IN_STEP: TileOffset = Object.freeze({ unit: 'frames', value: 0 });
@@ -95,7 +100,7 @@ export class SessionController implements ISessionController {
         muted: p.muted,
         onEnd: p.onEnd,
         loading: this.clock.loading.value,
-        ab: this.ab.view.value,
+        ab: { ...this.ab.view.value, endTarget: this.ab.endTarget(c ? Math.max(0, c.frames - 1) : 0) },
       });
     });
     this.layout = computed(() => {
@@ -230,11 +235,12 @@ export class SessionController implements ISessionController {
         return;
       case 'toggleLoop': this.clock.toggleLoop(); this.toast(this.prefs.prefs.peek().onEnd === 'loop' ? 'Loop on' : 'Loop off'); return;
       case 'toggleAbMark': this.markAb(cmd.end, false); return;
-      case 'setAbMark': this.markAb(cmd.end, true); return;
+      case 'setAbMark': this.markAb(cmd.end, true, cmd.frame); return;
       case 'clearAb': if (this.ab.isSet()) { this.ab.clear(); this.toast('A–B range cleared'); } return;
       case 'addClip': this.addClip(cmd.clip); return;
       case 'removeClip':
-        this.withClock('reset', () => {
+        // The clock tile gone, the next one keeps the moment (clamped to its length), as leaving Compare does.
+        this.withClock('retime', () => {
           if (this.compare.remove(cmd.clipId) && this.compare.count() === 1) this.toast('Back to single video');
         });
         return;
@@ -275,7 +281,8 @@ export class SessionController implements ISessionController {
         if (this.layout.peek().canAdd) this.send({ type: 'pickVideo', exclude: this.compare.ids() });
         else if (this.compare.count() > 0) this.toast(`Maximum ${this.compare.view.peek().maxVideos} videos reached`);
         return;
-      case 'setViewport': this.picture.setViewport(cmd.size, cmd.dpr); return;
+      case 'setViewport': this.picture.setViewport(cmd.size, cmd.dpr, cmd.source); return;
+      case 'setPictureView': this.picture.setView(cmd.view); return;
       case 'cyclePicture': {
         const mode = this.picture.cycle();
         this.prefs.update({ picture: mode });
@@ -332,12 +339,15 @@ export class SessionController implements ISessionController {
     return true;
   }
 
-  private markAb(end: AbEnd, reset: boolean): void {
+  private markAb(end: AbEnd, reset: boolean, at?: number): void {
     const c = this.compare.clock.peek();
     if (!c) return;
-    const frame = this.clock.frame.peek();
+    const frame = at !== undefined && Number.isFinite(at)
+      ? Math.max(0, Math.min(this.clock.maxFrame(), Math.round(at))) : this.clock.frame.peek();
     if (reset) this.ab.set(end, frame, this.clock.fps());
     else this.ab.toggle(end, frame, this.clock.fps());
+    // A dragged pin shows its own time while it moves: no toast on release.
+    if (at !== undefined) return;
     const { a, b } = this.ab.view.peek();
     if (a && b) this.toast(`A–B range ${formatTime(a.time)} – ${formatTime(b.time)} (loop and export)`);
     else if (a) this.toast(`Range start ${formatTime(a.time)} (B sets the end)`);
@@ -391,7 +401,7 @@ export class SessionController implements ISessionController {
         if (wasClock && e.autoPlay) this.clock.play();
         return;
       }
-      case 'removeVideo': this.withClock('reset', () => this.compare.drop(e.clipId)); return;
+      case 'removeVideo': this.withClock('retime', () => this.compare.drop(e.clipId)); return;
       case 'capture': this.ui.setCapture(e.on); return;
       case 'toast': this.toast(e.text, e.ms); return;
       case 'notice': this.ui.notices.push(e.notice); return;

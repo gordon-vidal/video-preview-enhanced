@@ -168,7 +168,7 @@ test('the loading spinner shows only after the delay and goes when the wait ends
 test('A-B: set, swap when B is before A, wrap while playing, clear', () => {
   const { s, engine, run } = setup();
   run({ type: 'seekFrame', frame: 100 }, { type: 'toggleAbMark', end: 'a' });
-  assert.strictEqual(s.chrome.value.toast.text, 'Range start 0:04.00 (B sets the end)');
+  assert.strictEqual(s.chrome.value.toast.text, 'Range start 0:04.000 (B sets the end)');
   run({ type: 'seekFrame', frame: 50 }, { type: 'toggleAbMark', end: 'b' });
   const ab = s.transport.value.ab;
   assert.deepStrictEqual([ab.a.frame, ab.b.frame, ab.isRange], [50, 100, true]);
@@ -182,7 +182,7 @@ test('A-B: set, swap when B is before A, wrap while playing, clear', () => {
   run({ type: 'toggleAbMark', end: 'a' });
   assert.strictEqual(s.transport.value.ab.a, null);
   run({ type: 'clearAb' });
-  assert.deepStrictEqual(s.transport.value.ab, { a: null, b: null, isRange: false });
+  assert.deepStrictEqual(s.transport.value.ab, { a: null, b: null, isRange: false, endTarget: null });
   assert.strictEqual(s.chrome.value.toast.text, 'A–B range cleared');
 });
 
@@ -226,6 +226,55 @@ test('Compare: the platform cap wins over the host cap', () => {
   const { s } = setup({ capabilities: WEB, maxVideos: 16, clips: [clip('a'), clip('b'), clip('c'), clip('d'), clip('e')] });
   assert.strictEqual(s.layout.value.maxVideos, 4);
   assert.strictEqual(s.layout.value.tiles.length, 4);
+});
+
+test('Compare: removing the clock tile keeps the moment on the next clock, clamped to its length', () => {
+  const { s, engine, run } = setup({ clips: [clip('a', { fps: 50, frames: 500 }), clip('b', { fps: 25, frames: 100 })] });
+  run({ type: 'seekFrame', frame: 100 }, { type: 'play' });
+  engine.clear();
+  run({ type: 'removeClip', clipId: 'a' });
+  assert.deepStrictEqual([s.transport.value.clockId, s.transport.value.frame, s.transport.value.playing], ['b', 50, true], '2 s');
+  assert.strictEqual(engine.callsOf('setPlayback').length, 1, 'one plan');
+  {
+    const r = setup({ clips: [clip('a', { fps: 25, frames: 250 }), clip('b', { fps: 25, frames: 100 })] });
+    r.run({ type: 'seekFrame', frame: 200 });
+    r.host.emit({ type: 'removeVideo', clipId: 'a' });
+    assert.strictEqual(r.s.transport.value.frame, 99, 'past its end: its last frame');
+  }
+});
+
+test('picture: a gesture measured on another tile keeps the point under the pointer on that tile', () => {
+  const { s, run } = setup({ clips: [clip('w', { width: 1920, height: 1080 }), clip('t', { width: 1080, height: 1920 })] });
+  // The clock is w (landscape); the pointer is over t (portrait) in a 340 x 370 area: fit 208 x 370.
+  run({ type: 'setViewport', size: { w: 340, h: 370 }, source: { w: 1080, h: 1920 } }, { type: 'zoomBy', factor: 2, at: { x: 153, y: 185 } });
+  const P = s.layout.value.picture;
+  const w = 1080 * (370 / 1920) * 2;
+  const u0 = (153 - (340 - w / 2) / 2) / (w / 2);
+  assert.ok(Math.abs(170 - (P.cx - u0) * w - 153) < 1e-9, 'the point stays under the pointer');
+  run({ type: 'setViewport', size: { w: 340, h: 370 } }, { type: 'resetPicture' }, { type: 'zoomBy', factor: 2, at: { x: 153, y: 185 } });
+  assert.notStrictEqual(s.layout.value.picture.cx, P.cx, 'measured on the clock picture instead, the point differs');
+});
+
+test('picture: a saved view comes back clamped; a bad one changes nothing', () => {
+  const { s, run } = setup();
+  run({ type: 'setViewport', size: { w: 640, h: 360 } }, { type: 'setPictureView', view: { mode: 'fit', zoom: 2, cx: 0.4, cy: 0.9 } });
+  assert.deepStrictEqual(s.layout.value.picture, { mode: 'fit', zoom: 2, cx: 0.4, cy: 0.75, zoomed: true });
+  run({ type: 'setPictureView', view: { mode: 'huge', zoom: 2, cx: 0.5, cy: 0.5 } }, { type: 'setPictureView', view: { mode: 'fit', zoom: NaN, cx: 0.5, cy: 0.5 } });
+  assert.strictEqual(s.layout.value.picture.cx, 0.4);
+});
+
+test('A-B: the end target loops only a range with frames in it', () => {
+  const { s, run } = setup();
+  const target = () => s.transport.value.ab.endTarget;
+  assert.strictEqual(target(), null);
+  run({ type: 'setAbMark', end: 'b', frame: 0 });
+  assert.strictEqual(target(), null, 'B alone on frame 0');
+  run({ type: 'clearAb' }, { type: 'setAbMark', end: 'a', frame: 249 });
+  assert.strictEqual(target(), null, 'A on the last frame');
+  run({ type: 'setAbMark', end: 'a', frame: 40 });
+  assert.strictEqual(target(), 40, 'A alone before the end');
+  run({ type: 'setAbMark', end: 'b', frame: 80 });
+  assert.strictEqual(target(), 40);
 });
 
 test('Compare: pickVideo asks the host, excluding what is shown', () => {
@@ -955,7 +1004,7 @@ test('cosmetic changes while playing send no playback commands; seeks carry a ne
 
 test('the bundle exposes only the facade, the VS Code adapters and frozen constants', () => {
   assert.deepStrictEqual(Object.keys(Session).sort(), [
-    'DetachedMediaEngine', 'HERO_DEFAULT', 'HERO_MAX', 'HERO_MIN', 'LOADING_DELAY_MS', 'MAX_VIDEOS_LIMIT', 'RATE_MAX', 'RATE_MIN',
+    'HERO_DEFAULT', 'HERO_MAX', 'HERO_MIN', 'LOADING_DELAY_MS', 'MAX_VIDEOS_LIMIT', 'PageMediaEngineAdapter', 'RATE_MAX', 'RATE_MIN',
     'RATE_PRESETS', 'SessionController', 'TOAST_MS', 'VSCODE_DESKTOP', 'VsCodeHostAdapter',
   ]);
   assert.ok(Object.isFrozen(Session.RATE_PRESETS));

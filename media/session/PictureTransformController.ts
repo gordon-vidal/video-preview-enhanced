@@ -1,17 +1,12 @@
 import { computed, signal, type ReadonlySignal, type Signal } from '@preact/signals-core';
-import type { PictureMode, PictureView, Point, Size } from './contracts';
+import type { PictureMode, PictureTransform, PictureView, Point, Size } from './contracts';
 
 const MODES: readonly PictureMode[] = ['fit', 'fill', 'stretch', 'actual'];
 /** Device pixels per video pixel at most, and 100 % zoomed out to a sixteenth (media/picture.js). */
 const ABS_MAX = 64;
 const ACTUAL_MIN = 1 / 16;
 
-interface Transform {
-  readonly mode: PictureMode;
-  readonly zoom: number;
-  readonly cx: number;
-  readonly cy: number;
-}
+type Transform = PictureTransform;
 
 interface Geometry {
   /** The picture's shape and its own pixel size (100 % shows this many device pixels). */
@@ -53,6 +48,8 @@ export class PictureTransformController {
   private readonly transform: Signal<Transform>;
   private readonly viewport = signal<Size>({ w: 0, h: 0 });
   private dpr = 1;
+  /** The picture a gesture over another tile measures (its own video); null: the clock's. */
+  private sourceOverride: Size | null = null;
   readonly view: ReadonlySignal<PictureView>;
 
   constructor(initialMode: PictureMode, private readonly source: ReadonlySignal<Size>) {
@@ -64,11 +61,19 @@ export class PictureTransformController {
   }
 
   /** A new area or display scale keeps the view, clamped to what the new geometry allows. */
-  setViewport(size: Size, dpr?: number): void {
+  setViewport(size: Size, dpr?: number, source?: Size): void {
     if (!(size.w >= 0 && size.h >= 0)) return;
+    const wasOverride = this.sourceOverride !== null;
+    const prev = this.viewport.peek();
+    const prevDpr = this.dpr;
     if (dpr !== undefined && Number.isFinite(dpr) && dpr > 0) this.dpr = dpr;
+    this.sourceOverride = source && source.w > 0 && source.h > 0 ? Object.freeze({ w: source.w, h: source.h }) : null;
     this.viewport.value = Object.freeze({ w: size.w, h: size.h });
-    this.apply(this.clamped(this.transform.peek()));
+    // Returning from a non-clock tile gesture keeps the shared center (each tile clamps its own pan at draw time).
+    const returningFromOverride = wasOverride && this.sourceOverride === null;
+    if (!returningFromOverride && (prev.w !== size.w || prev.h !== size.h || prevDpr !== this.dpr || this.sourceOverride !== null)) {
+      this.apply(this.clamped(this.transform.peek()));
+    }
   }
 
   mode(): PictureMode {
@@ -86,6 +91,12 @@ export class PictureTransformController {
     const mode = plain ? (MODES[(MODES.indexOf(t.mode) + 1) % MODES.length] ?? 'fit') : 'fit';
     this.apply(fresh(mode));
     return mode;
+  }
+
+  /** A saved view (another tab's): an unknown mode or a zoom that is not a number changes nothing. */
+  setView(view: Transform): boolean {
+    if (!MODES.includes(view.mode) || !(view.zoom > 0) || !Number.isFinite(view.cx) || !Number.isFinite(view.cy)) return false;
+    return this.apply(this.clamped({ mode: view.mode, zoom: view.zoom, cx: view.cx, cy: view.cy }));
   }
 
   reset(): boolean {
@@ -126,7 +137,7 @@ export class PictureTransformController {
   }
 
   private geometry(): Geometry {
-    return { source: this.source.peek(), viewport: this.viewport.peek(), dpr: this.dpr };
+    return { source: this.sourceOverride ?? this.source.peek(), viewport: this.viewport.peek(), dpr: this.dpr };
   }
 
   private rectOf(t: Transform, g: Geometry): { x: number; y: number; w: number; h: number } {
