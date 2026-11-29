@@ -5,7 +5,7 @@
    instead of styling itself (test/host/unified_css_test.js checks it). ==== */
 #notice, #toast, #overlay.error, #pxread, #stats, #goto, #scopes, .panel, #sheet .sheet, #ctxmenu, #menu, .vpe-pop,
 .hover-pop, .tile-stats, .sync-pill, .nudge, .pill, .tile-bottom-pill, .tbtn, .addcell, .skeleton-label,
-.ended-badge, .edge-shelf, .rail-collapse-tab {
+.ended-badge, .edge-shelf, .rail-collapse-tab, #unmutePill {
   background: var(--vpe-surface-float);
   backdrop-filter: var(--vpe-card-blur);
   -webkit-backdrop-filter: var(--vpe-card-blur);
@@ -56,6 +56,13 @@ body { display: flex; flex-direction: column; }
   align-items: center;
   justify-content: center;
 }
+#unmutePill {
+  position: absolute; bottom: 12px; left: 50%; translate: -50% 0; z-index: 4;
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px;
+  border-radius: 999px; box-shadow: var(--vpe-shadow-low);
+  font: inherit; font-size: 12px; cursor: pointer;
+}
+#unmutePill svg { width: 16px; height: 16px; }
 #stage.fit video, #stage.fit canvas {
   max-width: 100%;
   max-height: 100%;

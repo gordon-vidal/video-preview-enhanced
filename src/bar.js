@@ -46,6 +46,8 @@ const speedButton = () => '<span class="badgew ratew">' +
   '<button id="rateReset" class="badge ratereset" title="Normal speed (1×)" aria-label="Reset speed to 1×" hidden>' +
   '<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"' +
   ' stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.5-5.8"/><path d="M4 3.5V9h5.5"/></svg></button></span>';
+const unmutePillHtml = `<button id="unmutePill" type="button" hidden>${icons.muted}Click to unmute</button>`;
+
 const playFlashHtml = `<div id="playFlash" aria-hidden="true">${icons.play}${icons.pause}</div>`;
 const pictures = [
   svg(frame + '<rect x="8" y="8" width="8" height="8" rx="1"/>', 'i-fit'),
@@ -116,4 +118,4 @@ ${(folder ? folderCapsule : '') + compareCapsule + playerCompareButton(canCompar
 </div>`;
 }
 
-module.exports = { barHtml, playFlashHtml };
+module.exports = { barHtml, playFlashHtml, unmutePillHtml };

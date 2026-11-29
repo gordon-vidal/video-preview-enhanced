@@ -6,7 +6,7 @@
 // test (test/host/unified_html_test.js) checks the CSP, the script order and the DOM the controller needs. Its
 // host is src/unified-viewer.js (through src/unified-session.js render), which passes the boot script as `entryScript`.
 const { assetTags, frameSourcesOf } = require('./page-assets');
-const { barHtml, playFlashHtml } = require('./bar');
+const { barHtml, playFlashHtml, unmutePillHtml } = require('./bar');
 const { folderRailHtml } = require('./folder-rail-html');
 
 // checkJs: start
@@ -106,6 +106,7 @@ ${earlyJs}${styles}
   <div id="overlay"><div id="message">Opening…</div><div id="hint"></div><button id="action" class="vpe-btn vpe-btn-main" hidden></button></div>
   <div id="dropHint" hidden aria-hidden="true">Drop to compare</div>
   ${playFlashHtml}
+  ${unmutePillHtml}
   <div id="toast" hidden aria-hidden="true"></div>
   <div id="notice" hidden>
     <span id="noticeText"></span>

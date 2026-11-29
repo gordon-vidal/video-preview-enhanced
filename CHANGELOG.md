@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Autoplay shows **Click to unmute** when VS Code blocks sound, including for image sequences with a WAV sidecar. In Compare, the selected sound tile shows the same prompt. Click or press a key in the player to restore sound as the video plays. New tabs remember the last mute choice, and ? ? Autoplay includes **Play when opened**.
+
 ## 0.13.3 (2026-11-29)
 
 Snappier playback, tighter Compare synchronization, and smoother TrueHD audio — backed by a new modular playback core (timeline, seek planner, transport, Compare sync, audio output, media clock, and preview scheduler).

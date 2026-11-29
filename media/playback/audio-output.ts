@@ -236,6 +236,16 @@ export class AudioOutput implements TimeSource {
     segment.when = when + buf.duration;
   }
 
+  private autoplayBlocked = false;
+  private autoplayResume: Promise<void> | null = null;
+  private gestureResume: Promise<void> | null = null;
+
+  private reportAutoplayBlock(blocked: boolean): void {
+    if (this.autoplayBlocked === blocked) return;
+    this.autoplayBlocked = blocked;
+    this.host.onAutoplayMute(blocked);
+  }
+
   audioBlocked(): boolean {
     if (!this.backend || !this.host.enabled() || this.unlocked || this.resting) return false;
     if (this.backend.state === 'running') this.unlocked = true;
@@ -245,7 +255,7 @@ export class AudioOutput implements TimeSource {
   unlock(): void {
     if (!this.backend || this.unlocked || this.resting) return;
     if (this.backend.state === 'running') this.unlocked = true;
-    else this.resume();
+    else this.resume(true);
   }
 
   stateChanged(): void {
@@ -255,7 +265,7 @@ export class AudioOutput implements TimeSource {
     }
     this.unlocked = true;
     if (!this.host.playing()) this.restLater();
-    if (!this.muted) this.host.onAutoplayMute(false);
+    this.reportAutoplayBlock(false);
     this.host.onRunning();
   }
 
@@ -266,7 +276,7 @@ export class AudioOutput implements TimeSource {
     if (this.resting || (this.unlocked && backend.state === 'suspended')) this.wakeAudio(backend);
     else if (backend.state === 'suspended') {
       this.resume();
-      if (backend.state === 'suspended' && !this.muted) this.host.onAutoplayMute(true);
+      if (backend.state === 'suspended' && !this.muted) this.reportAutoplayBlock(true);
     } else if (backend.state === 'running') this.unlocked = true;
   }
 
@@ -316,13 +326,23 @@ export class AudioOutput implements TimeSource {
   setVolume(volume: number, muted: boolean): void {
     this.volume = volume;
     this.muted = muted;
-    if (!muted && this.backend?.state === 'suspended' && !this.resting) this.resume();
+    if (!muted && this.backend?.state === 'suspended' && !this.resting) {
+      this.resume();
+      if (this.host.playing() && this.audioBlocked()) this.reportAutoplayBlock(true);
+    }
     this.applyGain();
   }
 
-  private resume(): void {
+  private resume(fromGesture = false): void {
+    const backend = this.backend;
+    if (!backend || this.gestureResume || (!fromGesture && this.autoplayResume)) return;
     this.retireAnchor();
-    void this.backend?.resume().then(() => this.stateChanged(), () => {});
+    // Chromium can leave an autoplay resume pending until resume is called inside user activation.
+    const key = fromGesture ? 'gestureResume' : 'autoplayResume';
+    const pending = backend.resume();
+    this[key] = pending;
+    const clear = () => { this[key] = null; };
+    void pending.then(() => { clear(); this.stateChanged(); }, clear);
     this.stateChanged();
   }
 

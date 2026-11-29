@@ -64,6 +64,7 @@
    * @typedef {object} Prefs
    * @property {string} onEnd       'off' | 'loop' | 'next' ... (media/autoplay.js)
    * @property {number} rate
+   * @property {boolean} autoplay
    * @property {boolean} muted
    * @property {number} volume
    * @property {string | null} stepSize  null: the setting stepButtons decides
@@ -84,7 +85,7 @@
   /** @returns {Prefs} */
   function defaultPrefs() {
     return {
-      onEnd: 'off', rate: 1, muted: true, volume: 0.85, stepSize: 'frame', picMode: 'fit', picZoom: 1,
+      onEnd: 'off', autoplay: true, rate: 1, muted: false, volume: 0.85, stepSize: 'frame', picMode: 'fit', picZoom: 1,
       transcodeMode: 'auto', transcodeMaxBitrate: 0, transcodeRes: 0, timeMode: 0,
     };
   }
@@ -997,7 +998,7 @@
       const P = session.layout.peek().picture;
       const a = pictureArea();
       // The pan in px also follows the tile's size and the display scale (Actual mode's CSS size is video px / DPR).
-      const key = JSON.stringify([T.clockId, T.playing, T.frame, T.rate, T.volume, T.muted, T.onEnd, T.ab, P, a && [a.id, a.w, a.h],
+      const key = JSON.stringify([T.clockId, T.playing, T.frame, T.rate, T.volume, T.muted, T.audioBlocked, T.onEnd, T.ab, P, a && [a.id, a.w, a.h],
         dprNow(), a && clipInput(a.id)]);
       if (key === mirroredKey) return false;
       mirroredKey = key;
@@ -1159,6 +1160,7 @@
     const perf = win.performance;
     platform = new Session.VsCodeHostAdapter({ port: host, ready: 'page', capabilities: { maxVideos: Session.MAX_VIDEOS_LIMIT } });
     engineBridge = new Session.PageMediaEngineAdapter({
+      unlockAudio: () => engine.unlockAudio?.(),
       // The decoders hear one tile (none while muted).
       setAudioRouting: (/** @type {any} */ r) => {
         if (typeof engine.setSoundSource === 'function') engine.setSoundSource(r.muted ? null : r.source);
@@ -1450,7 +1452,7 @@
           compare: isMulti ? { soundLabel: `from ${letterOf(t, t.soundId || t.tiles[0])}` } : null,
           rate: prefs.rate,
           loop: prefs.onEnd === 'loop',
-          autoplay: { mode: prefs.onEnd, label: W.VpeAutoplay.label(prefs.onEnd), next: !isMulti && !isUrl },
+          autoplay: { onOpen: prefs.autoplay, mode: prefs.onEnd, label: W.VpeAutoplay.label(prefs.onEnd), next: !isMulti && !isUrl },
           jump: JUMP,
           stepButtons,
           stepSize: prefs.stepSize,
@@ -1506,6 +1508,11 @@
       act: {
         stepSize: (/** @type {string} */ v) => { prefs.stepSize = v; drawBar(); controls.refresh(); toast(`Step buttons: ${W.VpeControls.stepName(v)}`); },
         loop: () => act.loop(),
+        setPlayOnOpen: (/** @type {boolean} */ value) => {
+          prefs.autoplay = value;
+          postHost({ type: 'pref', key: 'autoplay', value });
+          controls.refresh();
+        },
         setAutoplay: (/** @type {string} */ m) => setOnEnd(m),
         cycleAB: () => markAB(null),
         copyFrame: () => act.copyFrame(),
@@ -2340,7 +2347,7 @@
       };
     };
     const persist = () => { if (prefsSync && storage && !disposed) prefsSync.scheduleSave(snapshotState()); };
-    const playbackPrefsNow = () => ({ volume: prefs.volume, rate: prefs.rate, timeMode: prefs.timeMode, stepSize: prefs.stepSize });
+    const playbackPrefsNow = () => ({ volume: prefs.volume, rate: prefs.rate, muted: prefs.muted, timeMode: prefs.timeMode, stepSize: prefs.stepSize });
     const stageEls = /** @type {any[]} */ ([]);
     const ownEl = (/** @type {string} */ tag, /** @type {string} */ cls) => {
       const x = doc.createElement(tag);
@@ -2484,6 +2491,7 @@
         },
         // VS Code's settings changed: the jump sizes, what the step buttons step, Live transcode.
         onApplyLivePrefs: (/** @type {any} */ p) => {
+          if (typeof p.autoplay === 'boolean') prefs.autoplay = p.autoplay;
           if (p.jump) {
             for (const k of /** @type {const} */ (['arrow', 'shift', 'ctrl', 'wheel', 'wheelShift'])) {
               const v = p.jump[k];
@@ -2587,7 +2595,10 @@
       return false;
     };
 
-    inputAdapter.bindKeyboard(env.keyTarget || doc, {
+    const keyTarget = env.keyTarget || doc;
+    /** @type {KeyboardEvent | null} */
+    let unlockKey = null;
+    inputAdapter.bindKeyboard(keyTarget, {
       ownsKey(e) {
         if (W.VpeModes?.ownsKey) return W.VpeModes.ownsKey(e);
         const target = /** @type {HTMLElement | null} */ (e.target);
@@ -2595,6 +2606,7 @@
       },
       handleToolKey: toolKey,
       dispatch(shortcut, event) {
+        if (event === unlockKey && shortcut.action === 'mute') return true;
         if (shortcut.action === 'ctrlJump') { jumpBy(JUMP.ctrl, shortcut.arg); return true; }
         if (shortcut.action === 'copyFrame') { act.copyFrame(); return true; }
         const handler = keyTable[shortcut.action];
@@ -2694,6 +2706,53 @@
     }
     /** What on the stage is not the picture: its own controls, banners and boxes. */
     const NOT_THE_PICTURE = 'button, input, a, #notice, #goto, #splitter, #divider, #menu, #ctxmenu, .tile-stats';
+    const unmutePill = $('unmutePill');
+    const soundBlocked = () => {
+      const t = session.transport.peek();
+      return t.audioBlocked && !t.muted && hasAudio(tab().soundId);
+    };
+    let blockedAtGesture = false;
+    let pointerUnlocked = false;
+    /** @type {EventTarget | null} */ let keyboardButton = null;
+    const unlock = () => session.execute({ type: 'unlockAudio' });
+    listen(doc, 'pointerdown', (/** @type {PointerEvent} */ e) => {
+      blockedAtGesture = soundBlocked();
+      keyboardButton = null;
+      pointerUnlocked = e.pointerType === 'mouse';
+      if (pointerUnlocked) unlock();
+    }, true);
+    listen(doc, 'pointerup', (/** @type {PointerEvent} */ e) => {
+      if (e.pointerType !== 'mouse' && !pointerUnlocked) {
+        pointerUnlocked = true;
+        unlock();
+      }
+    }, true);
+    listen(keyTarget, 'keydown', (/** @type {KeyboardEvent} */ e) => {
+      blockedAtGesture = soundBlocked();
+      unlockKey = blockedAtGesture ? e : null;
+      keyboardButton = e.key === 'Enter' || e.key === ' ' ? e.target : null;
+      unlock();
+    }, true);
+    listen(doc, 'click', (/** @type {MouseEvent} */ e) => {
+      const target = /** @type {Element | null} */ (e.target);
+      const handled = e.detail ? pointerUnlocked : keyboardButton !== null && keyboardButton === target;
+      const blocked = (handled && blockedAtGesture) || soundBlocked();
+      blockedAtGesture = false;
+      pointerUnlocked = false;
+      keyboardButton = null;
+      if (blocked && !handled) unlock();
+      if (!target) return;
+      const picture = tab().playing && stageEl.contains(target) && !target.closest(NOT_THE_PICTURE);
+      const selectedSound = target.closest('.mute-mini[data-act="sound"]')?.getAttribute('data-i');
+      const mute = target.closest('#mute')
+        || (selectedSound != null && idOfVid.get(Number(selectedSound)) === tab().soundId);
+      if ((blocked && (picture || mute)) || target.closest('#unmutePill')) {
+        if (picture) dismissClick();
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }, true);
+
     // One video: a click anywhere on the picture (the tile's canvas, the stage around a letterboxed picture, a
     // subtitle) plays / pauses at once (no double-click wait: the double-click is fullscreen), as media/player.js.
     listen(stageEl, 'click', (/** @type {any} */ e) => {
@@ -2735,6 +2794,12 @@
       return { frame: Math.max(0, f), out: f < 0 || f > t.maxFrame };
     }
 
+    function tileSound(/** @type {any} */ t, /** @type {string} */ id) {
+      const selected = hasAudio(id) && t.soundId === id && !prefs.muted;
+      const blocked = selected && session.transport.peek().audioBlocked;
+      return { heard: selected && !blocked, blocked };
+    }
+
     /** One tile's overlay markup (Compare's pill, ⓘ, sound, remove, nudge, ▲ / ▼), as media/compare.js draws it. */
     function overlayHtml(/** @type {any} */ t, /** @type {any} */ r, /** @type {any} */ ui) {
       const id = r.clipId;
@@ -2747,7 +2812,8 @@
       const confirming = t.removeConfirmId === id;
       const statsOn = t.statsOpen.includes(id);
       const audio = hasAudio(id);
-      const heard = audio && t.soundId === id && !prefs.muted;
+      const { heard, blocked } = tileSound(t, id);
+      const soundLabel = blocked ? 'Click to unmute' : `Sound from ${k}`;
       const isClock = t.clockId === id;
       const off = S.formatOffset(S.getOffset(t, id));
       const enl = isHero ? 'Back to grid' : 'Enlarge tile';
@@ -2757,7 +2823,7 @@
       const top = side ? '' : `<div class="tile-top-acts"><button type="button" class="tbtn" data-act="enlarge" data-enlarge data-i="${v}" title="${enl}" aria-label="${enl} ${k}">${isHero ? ICONS.collapse : ICONS.expand}</button>${rm}</div>`;
       const soundBtn = !audio
         ? `<button class="mute-mini no-audio" type="button" data-act="sound" data-i="${v}" aria-label="No audio track in ${k}" aria-disabled="true" title="No audio track">${ICONS.noAudio}</button>`
-        : `<button class="mute-mini${heard ? ' on' : ''}" type="button" data-act="sound" data-i="${v}" aria-label="${heard ? `Mute ${k}` : `Sound from ${k}`}" aria-pressed="${heard}" title="${heard ? 'Mute' : `Sound from ${k}`}">${heard ? ICONS.sound : ICONS.muted}</button>`;
+        : `<button class="mute-mini${heard ? ' on' : ''}" type="button" data-act="sound" data-i="${v}" aria-label="${heard ? `Mute ${k}` : soundLabel}" aria-pressed="${heard}" title="${heard ? 'Mute' : soundLabel}">${heard ? ICONS.sound : ICONS.muted}</button>`;
       const pill = `<div class="tile-bottom-pill pill ${side === 'R' ? 'right' : 'left'}${isClock ? ' clock' : ''}" data-zoom-drag="1">`
         + '<span class="zoom-grip" title="Drag here to reposition while zoomed" aria-hidden="true">⋮⋮</span>'
         + `<button class="pill-open" type="button" data-act="openVid" data-i="${v}" title="${name}: offset, clock, sound, replace, remove" aria-label="${k}: ${name}${isClock ? ', sets the clock' : ''}. Offset, clock and sound"><span class="ltr">${k}</span><span class="nm">${name}</span><span class="fr mono"></span></button>`
@@ -2781,7 +2847,7 @@
         vid: vid(id), letter: r.letter, name: clipName(id), tileCount: t.tiles.length,
         side: r.role === 'split-a' ? 'L' : r.role === 'split-b' ? 'R' : '',
         isHero: r.role === 'hero', confirming: t.removeConfirmId === id, statsOn: t.statsOpen.includes(id),
-        hasAudio: audio, heard: audio && t.soundId === id && !prefs.muted, isClock: t.clockId === id,
+        hasAudio: audio, ...tileSound(t, id), isClock: t.clockId === id,
         offsetShort: off.short, offsetLong: off.long,
         icons: {
           close: ICONS.close, expand: ICONS.expand, collapse: ICONS.collapse, info: ICONS.info,
@@ -2949,7 +3015,8 @@
         const shown = shownOf(t, r.clipId);
         if (entry.ov) {
           const ovKey = [real.letter, real.role, t.tiles.length, t.removeConfirmId === r.clipId, t.statsOpen.includes(r.clipId),
-            t.soundId === r.clipId, prefs.muted, t.clockId === r.clipId, JSON.stringify(S.getOffset(t, r.clipId)), t.tiles.indexOf(r.clipId)].join('|');
+            t.soundId === r.clipId, prefs.muted, session.transport.peek().audioBlocked, t.clockId === r.clipId,
+            JSON.stringify(S.getOffset(t, r.clipId)), t.tiles.indexOf(r.clipId)].join('|');
           if (ovKey !== entry.ovKey) {
             entry.ovKey = ovKey;
             const tileUi = /** @type {any} */ (globalThis).VpeWebviewUi;
@@ -3018,6 +3085,8 @@
         tracksBtn.setAttribute('aria-label', cc.label);
         tracksBtn.title = cc.title;
       } else if (tracksBtn) tracksBtn.classList.toggle('on', false);
+      const blocked = soundBlocked();
+      if (unmutePill) unmutePill.hidden = !(t.playing && blocked);
       if (muteBtn) {
         const noAudio = !hasAudio(t.soundId);
         muteBtn.disabled = noAudio;
@@ -3029,11 +3098,11 @@
           muteBtn.setAttribute('aria-label', 'No audio track');
           muteBtn.title = 'No audio track';
         } else {
-          muteBtn.classList.toggle('muted', prefs.muted);
-          muteBtn.setAttribute('aria-pressed', String(prefs.muted));
+          muteBtn.classList.toggle('muted', prefs.muted || blocked);
+          muteBtn.setAttribute('aria-pressed', String(prefs.muted || blocked));
           const from = multi ? ` (sound from ${letterOf(t, t.soundId)})` : '';
-          muteBtn.setAttribute('aria-label', `${prefs.muted ? 'Unmute' : 'Mute'}${from}`);
-          muteBtn.title = `${prefs.muted ? 'Unmute' : 'Mute'}${from}  M`;
+          muteBtn.setAttribute('aria-label', blocked ? 'Click to unmute' : `${prefs.muted ? 'Unmute' : 'Mute'}${from}`);
+          muteBtn.title = blocked ? 'Click to unmute' : `${prefs.muted ? 'Unmute' : 'Mute'}${from}  M`;
         }
       }
       if (volEl) volEl.value = String(prefs.muted ? 0 : prefs.volume);
@@ -3497,6 +3566,8 @@
         inSession(() => { for (const id of tab().tiles) session.handlePlaybackEvent({ type: 'clipInfo', clip: clipInput(id) }); },
           ws !== before ? { kind: 'change' } : {});
       },
+      onAudioBlocked: (/** @type {string} */ clipId, /** @type {boolean} */ blocked) =>
+        session.handlePlaybackEvent({ type: 'audioBlocked', clipId, blocked }),
       setLoading,
       /** The tiles whose loading spinner shows (tests and the harness). */
       loading: () => [...loadingShown],

@@ -18,7 +18,7 @@ them all, with the jump sizes you chose. In the player and Compare, you can also
 | 0–9 | Jump to 0–90 % |
 | Home / End | First / last frame |
 | ↑ / ↓ | Volume ±5 % |
-| M | Mute. Playback starts muted until you click, because VS Code blocks autoplay with sound |
+| M | Toggle mute. When **Click to unmute** is showing, restore sound and keep playing |
 | R | Loop on or off (Autoplay: Loop ↔ Off; from Play next in folder: Loop) |
 | A / B | Set the start / end of the A–B range for looping and export (press again to clear) |
 | Backspace | Clear the A–B range |

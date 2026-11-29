@@ -9,6 +9,7 @@ const { limitOf: gpuSessionsLimit } = require('./gpu-sessions');
 /** The jump sizes the page shows and changes: only the values package.json declares. */
 const JUMPS = ['frame', 1, 5, 10, 30];
 const PREFS = {
+  autoplay: { values: [true, false], dflt: true },
   'jump.arrow': { values: JUMPS, dflt: 5 }, 'jump.shift': { values: JUMPS, dflt: 1 }, 'jump.ctrl': { values: JUMPS, dflt: 'frame' },
   'jump.wheel': { values: JUMPS, dflt: 'frame' }, 'jump.wheelShift': { values: JUMPS, dflt: 1 },
   // The buttons beside Play: 'frame' steps one frame, 'jump' jumps by the Ctrl+arrow size.
@@ -16,13 +17,13 @@ const PREFS = {
 };
 const PLAYBACK_PREFS_KEY = 'videoPreviewEnhanced.playbackPrefs';
 const FALLBACK_KEY = 'videoPreviewEnhanced.settingFallback';
-const DEFAULT_PLAYBACK_PREFS = { volume: 1, rate: 1, timeMode: 0, stepSize: null };
+const DEFAULT_PLAYBACK_PREFS = { volume: 1, rate: 1, timeMode: 0, stepSize: null, muted: false };
 // The step buttons' size (media/controls.js STEP_SIZES); null follows the stepButtons setting.
 const STEP_SIZES = ['frame', 'frames5', 1, 5, 10];
 
 // checkJs: start
 /**
- * @typedef {{ volume: number, rate: number, timeMode: number, stepSize: string | number | null }} PlaybackPrefs
+ * @typedef {{ volume: number, rate: number, timeMode: number, stepSize: string | number | null, muted?: boolean }} PlaybackPrefs
  * @typedef {{ get(key: string): any, update(key: string, value: any): PromiseLike<void> }} Memento
  * @typedef {{ post(msg: any): void }} PageTarget
  */
@@ -42,7 +43,8 @@ function sanitizePlaybackPrefs(raw, base = DEFAULT_PLAYBACK_PREFS) {
   const tm = Number(src.timeMode);
   const timeMode = tm === 0 || tm === 1 || tm === 2 ? tm : base.timeMode;
   const stepSize = src.stepSize === null || STEP_SIZES.includes(src.stepSize) ? src.stepSize : base.stepSize;
-  return { volume, rate, timeMode, stepSize };
+  const muted = typeof src.muted === 'boolean' ? src.muted : base.muted === true;
+  return { volume, rate, timeMode, stepSize, muted };
 }
 
 /**
@@ -74,10 +76,12 @@ function createSettings({ vscode, getState, log, transcodePolicy, pages }) {
     if (!gs || !m || typeof m !== 'object') return undefined;
     const prev = storedPlaybackPrefs();
     const next = sanitizePlaybackPrefs(m, prev);
-    if (['volume', 'rate', 'timeMode', 'stepSize'].every((k) => next[k] === prev[k])) return undefined;
-    // Every other viewer follows at once (their pages stay alive in the background), not only new tabs.
-    // Not the sender: an echo would snap its slider back mid-drag and redraw its open panel.
-    for (const sess of allPages()) if (sess !== from) sess.post({ type: 'playbackPrefs', prefs: next });
+    const { muted, ...shared } = next;
+    const sharedChanged = Object.keys(shared).some((k) => shared[k] !== prev[k]);
+    if (!sharedChanged && muted === prev.muted) return undefined;
+    if (sharedChanged) {
+      for (const sess of allPages()) if (sess !== from) sess.post({ type: 'playbackPrefs', prefs: shared });
+    }
     return gs.update(PLAYBACK_PREFS_KEY, next);
   }
 
@@ -85,7 +89,8 @@ function createSettings({ vscode, getState, log, transcodePolicy, pages }) {
   const cacheMB = (v) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(2048, Math.max(0, n)) : 64; };
 
   /** The prefs object the pages get: jump sizes, step buttons, picture size, transcode, remembered playback prefs. */
-  function prefsOf(/** @type {any} */ c) {
+  function prefsOf(/** @type {any} */ c, initial = true) {
+    const { muted, ...shared } = storedPlaybackPrefs();
     const v = (/** @type {string} */ k) => (PREFS[k].values.includes(c.jumps[k]) ? c.jumps[k] : PREFS[k].dflt);
     return {
       jump: { arrow: v('jump.arrow'), shift: v('jump.shift'), ctrl: v('jump.ctrl'), wheel: v('jump.wheel'), wheelShift: v('jump.wheelShift') },
@@ -97,7 +102,8 @@ function createSettings({ vscode, getState, log, transcodePolicy, pages }) {
       transcodeResolution: c.transcodeResolution || 0,
       autoplay: c.autoplay !== false,
       onEnd: c.onEnd || 'off',
-      ...storedPlaybackPrefs(),
+      ...shared,
+      ...(initial ? { muted } : {}),
     };
   }
 
@@ -115,7 +121,7 @@ function createSettings({ vscode, getState, log, transcodePolicy, pages }) {
   function config() {
     const c = vscode.workspace.getConfiguration('videoPreviewEnhanced');
     return {
-      autoplay: c.get('autoplay', true),
+      autoplay: settingOr(c, 'autoplay', true),
       // Autoplay: onEnd where set, else the deprecated loop where set, else off (src/folder-rail.js resolveOnEnd).
       onEnd: resolveOnEnd(c.inspect ? c.inspect('onEnd') : undefined, c.inspect ? c.inspect('loop') : undefined),
       railLayout: LAYOUTS.includes(c.get('folderRail.layout')) ? c.get('folderRail.layout') : 'dock',
@@ -181,7 +187,7 @@ function createSettings({ vscode, getState, log, transcodePolicy, pages }) {
     } catch (/** @type {any} */ e) { log(`setting ${key}: fallback save failed: ${e && e.message || e}`); }
     if (!ok && (PREFS[key] || key.startsWith('transcode'))) {
       // No configuration-change event comes for a refused write, so the pages are told here.
-      const prefs = prefsOf(config());
+      const prefs = prefsOf(config(), false);
       const msg = { type: 'prefs', prefs };
       for (const sess of allPages()) sess.post(msg);
     }

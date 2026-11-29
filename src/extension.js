@@ -1127,7 +1127,7 @@ function activate(context) {
             if (s && s.setMaxBitrateMbps) s.setMaxBitrateMbps(c.transcodeMaxBitrate);
           }
         }
-        const msg = { type: 'prefs', prefs: prefsOf(c) };
+        const msg = { type: 'prefs', prefs: prefsOf(c, false) };
         for (const v of unifiedViewers) v.post(msg);
       }
     }),

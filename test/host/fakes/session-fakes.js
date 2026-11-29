@@ -31,6 +31,7 @@ class FakeMediaEngine {
   closeClip(id) { this.open.delete(id); this.calls.push({ method: 'closeClip', args: [id] }); }
   showFrame(id, frame) { this.calls.push({ method: 'showFrame', args: [id, frame] }); return Promise.resolve(frame); }
   setPlayback(plan) { this.calls.push({ method: 'setPlayback', args: [plan] }); }
+  unlockAudio() { this.calls.push({ method: 'unlockAudio', args: [] }); }
   setAudioRouting(r) { this.calls.push({ method: 'setAudioRouting', args: [r] }); }
   renderTile(surface, id, spec) { this.calls.push({ method: 'renderTile', args: [surface, id, spec] }); }
 

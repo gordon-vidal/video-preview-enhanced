@@ -128,7 +128,7 @@ test('audio clock, scheduling, and lifecycle', async () => {
 });
 
 
-function stretchFixture(initialState = 'running') {
+function stretchFixture(initialState = 'running', resume) {
   const clock = createVirtualClock();
   const chunks = [];
   const starts = [];
@@ -147,7 +147,10 @@ function stretchFixture(initialState = 'running') {
   output.attach({
     get state() { return state; },
     get currentTime() { return audioTime; },
-    resume: async () => { state = 'running'; },
+    async resume() {
+      if (resume) await resume();
+      state = 'running';
+    },
     suspend: async () => { state = 'suspended'; },
     close: async () => {},
     makeBuffer: buffer,
@@ -171,6 +174,26 @@ function stretchFixture(initialState = 'running') {
     },
   };
 }
+
+test('audio unlock coalesces pending gesture resumes and can retry after rejection', async () => {
+  const attempts = [];
+  const { output } = stretchFixture('suspended', () => new Promise((resolve, reject) => {
+    attempts.push({ resolve, reject });
+  }));
+  output.play();
+  output.unlock();
+  output.unlock();
+  assert.equal(attempts.length, 2, 'one autoplay request and one activation request');
+  attempts[1].reject(new Error('resume failed'));
+  await new Promise((resolve) => setImmediate(resolve));
+  output.unlock();
+  output.unlock();
+  assert.equal(attempts.length, 3, 'a later gesture can retry once');
+  attempts[2].resolve();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(output.audioBlocked(), false);
+  attempts[0].resolve();
+});
 
 test('unmute waits for a fresh audio anchor before publishing media time', async () => {
   const { clock, output, add, anchor, advanceAudio, suspend } = stretchFixture('suspended');

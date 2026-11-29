@@ -25,7 +25,7 @@
    *   location?: { origin?: string },
    * }} Win
    */
-  /** @typedef {{ volume?: number, rate?: number, timeMode?: number, stepSize?: any }} PlaybackPrefs */
+  /** @typedef {{ muted?: boolean, volume?: number, rate?: number, timeMode?: number, stepSize?: any }} PlaybackPrefs */
 
   const noop = () => {};
   const STEP_SIZE_NULL = null;
@@ -48,6 +48,7 @@
     const rate = Number(p.rate);
     if (p.rate !== undefined && Number.isFinite(rate) && rate > 0) out.rate = rate;
     if ([0, 1, 2].includes(p.timeMode)) out.timeMode = p.timeMode;
+    if (typeof p.muted === 'boolean') out.muted = p.muted;
     if (p.stepSize !== undefined) out.stepSize = p.stepSize; // null: back to the stepButtons setting
     return out;
   }
@@ -58,9 +59,10 @@
    * @param {any} p
    */
   function cleanLivePrefs(p) {
-    /** @type {{ jump?: any, stepButtons?: 'frame'|'jump', transcode?: string, transcodeMaxBitrate?: number, transcodeResolution?: number }} */
+    /** @type {{ autoplay?: boolean, jump?: any, stepButtons?: 'frame'|'jump', transcode?: string, transcodeMaxBitrate?: number, transcodeResolution?: number }} */
     const out = {};
     if (!p || typeof p !== 'object') return out;
+    if (typeof p.autoplay === 'boolean') out.autoplay = p.autoplay;
     if (p.jump && typeof p.jump === 'object') out.jump = { ...p.jump };
     if (p.stepButtons !== undefined) out.stepButtons = p.stepButtons === 'jump' ? 'jump' : 'frame';
     if (p.transcode) out.transcode = String(p.transcode);
@@ -114,9 +116,11 @@
       const clean = cleanPlaybackPrefs(p);
       const next = { ...known, ...clean };
       if (sameJson(next, known)) return false;
+      const muteChanged = next.muted !== known.muted;
       known = next;
       mergeIntoState(clean);
       host.postMessage({ type: 'playbackPrefs', volume: known.volume, rate: known.rate, timeMode: known.timeMode,
+        ...(muteChanged ? { muted: known.muted } : {}),
         stepSize: known.stepSize === undefined ? STEP_SIZE_NULL : known.stepSize });
       return true;
     }

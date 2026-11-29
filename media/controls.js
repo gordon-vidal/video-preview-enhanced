@@ -604,7 +604,14 @@ const VpeControls = (() => {
       f.appendChild(head('Autoplay'));
       const a = s.autoplay || { mode: 'off', next: false };
       const modes = [['off', 'Off', 'Stop on the last frame'], ...(a.next ? [['next', 'Play next in folder', 'Then stop at the last video']] : []), ['loop', 'Loop', 'Start over']];
-      f.appendChild(radios('Autoplay', modes.map(([m, label, sub]) => ({ label, sub, checked: a.mode === m, pick: () => env.act.setAutoplay(m) }))));
+      const onOpen = s.autoplay?.onOpen !== false;
+      const row = btn('row', 'Play when opened', () => env.act.setPlayOnOpen(!onOpen), {
+        aria: { role: 'switch', 'aria-checked': String(onOpen) },
+      });
+      row.appendChild(sw(onOpen));
+      f.appendChild(row);
+      f.appendChild(el('div', 'pnote', 'At the end'));
+      f.appendChild(radios('At the end', modes.map(([m, label, sub]) => ({ label, sub, checked: a.mode === m, pick: () => env.act.setAutoplay(m) }))));
       const note = el('div', 'pnote');
       note.append(kbd('R'), ' turns Loop on and off. An A–B range always repeats.');
       f.appendChild(note);
@@ -865,7 +872,10 @@ const VpeControls = (() => {
       panel.hidden = false;
       engine()?.showTopLayer(panel);
       render();
-      const first = /** @type {HTMLElement|null} */ ((v === 'subs' || v === 'audio' || v === 'quality' || v === 'step' || v === 'autoplay' ? panel.querySelector('[aria-checked="true"]') : v === 'speed' && popover() ? panel.querySelector('#speedSlider') : null) || panel.querySelector('[data-nav]'));
+      const selected = v === 'subs' || v === 'audio' || v === 'quality' || v === 'step' || v === 'autoplay'
+        ? panel.querySelector('[role="radio"][aria-checked="true"]')
+        : v === 'speed' && popover() ? panel.querySelector('#speedSlider') : null;
+      const first = /** @type {HTMLElement|null} */ (selected || panel.querySelector('[data-nav]'));
       if (first && focus) first.focus();
     }
     /** A bar button: opens its page, or closes it when it is the page shown. */

@@ -18,7 +18,7 @@ Pause the video and press `,` (previous frame) or `.` (next frame), or scroll th
 
 ## Why is there no sound at first?
 
-VS Code blocks sound until you interact with the page. Click the video or press `M`.
+If VS Code blocks sound on autoplay, the video keeps playing silently and shows **Click to unmute**. Click anywhere in the player or press a key such as `M` to restore sound. The player remembers your mute choice for new tabs.
 
 ## MP4 files open in VS Code's own preview
 

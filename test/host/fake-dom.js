@@ -107,23 +107,26 @@ class Target {
     if (!fn) return;
     if (!this._listeners.has(type)) this._listeners.set(type, []);
     const l = this._listeners.get(type);
-    if (!l.some((x) => x.fn === fn)) l.push({ fn, once: !!(opts && opts.once) });
+    const capture = opts === true || !!opts?.capture;
+    if (!l.some((x) => x.fn === fn && x.capture === capture)) l.push({ fn, capture, once: !!opts?.once });
   }
-  removeEventListener(type, fn) {
+  removeEventListener(type, fn, opts) {
+    const capture = opts === true || !!opts?.capture;
     const l = this._listeners.get(type) || [];
-    const i = l.findIndex((x) => x.fn === fn);
+    const i = l.findIndex((x) => x.fn === fn && x.capture === capture);
     if (i >= 0) l.splice(i, 1);
   }
   listenerCount(type) { return (this._listeners.get(type) || []).length; }
-  _invoke(e) {
+  _invoke(e, capture = false) {
     e.currentTarget = this;
     for (const x of (this._listeners.get(e.type) || []).slice()) {
-      if (x.once) this.removeEventListener(e.type, x.fn);
+      if (x.capture !== capture) continue;
+      if (x.once) this.removeEventListener(e.type, x.fn, capture);
       if (typeof x.fn === 'function') x.fn.call(this, e); else x.fn.handleEvent(e);
       if (e.immediateStopped) break;
     }
     const prop = this[`on${e.type}`];
-    if (typeof prop === 'function' && !e.immediateStopped) prop.call(this, e);
+    if (!capture && typeof prop === 'function' && !e.immediateStopped) prop.call(this, e);
   }
   /** Dispatch on this node, then (if it bubbles) each ancestor, the document and the window, until stopped. */
   dispatchEvent(e) {
@@ -131,6 +134,10 @@ class Target {
     e.target = e.target || this;
     const path = [];
     for (let n = this; n; n = n._parentForEvents ? n._parentForEvents() : null) path.push(n);
+    for (const n of path.slice().reverse()) {
+      n._invoke(e, true);
+      if (e.propagationStopped) return !e.defaultPrevented;
+    }
     for (const n of path) {
       n._invoke(e);
       if (e.propagationStopped || !e.bubbles) break;
@@ -278,7 +285,7 @@ class Element extends Node {
   setPointerCapture(id) { this._captures.add(id); }
   releasePointerCapture(id) { this._captures.delete(id); }
   hasPointerCapture(id) { return this._captures.has(id); }
-  getContext() { return this.localName === 'canvas' ? { canvas: this } : null; }
+  getContext() { return this.localName === 'canvas' ? { canvas: this, drawImage() {} } : null; }
 }
 for (const k of BOOL_ATTRS) {
   Object.defineProperty(Element.prototype, k, {
