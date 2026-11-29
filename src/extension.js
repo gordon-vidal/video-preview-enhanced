@@ -105,7 +105,11 @@ let linkSim = null;
 const sessionLink = new LinkSessionMemory();
 // The open viewers (src/unified-viewer.js), the registry that says which one captures a newly opened video, and what
 // they get from this host (set in activate).
+const { FullscreenController } = require('./fullscreen-controller');
+const { VscodeWorkbench } = require('./vscode-workbench');
+
 const unifiedViewers = new Set();
+let fullscreen;
 const unifiedRegistry = createUnifiedRegistry();
 let unifiedDeps = null;
 /** The viewer the user used last (export and subtitle commands act on it when no viewer is active). */
@@ -949,6 +953,10 @@ function activate(context) {
   T_ACTIVATE = Date.now();
   out = vscode.window.createOutputChannel('Video Preview Enhanced');
   globalState = context.globalState;
+  const workbench = new VscodeWorkbench(vscode, globalState, unifiedViewers,
+    new Set([...VIEW_TYPES, COMPARE_VIEW_TYPE, URL_VIEW_TYPE, SEQUENCE_VIEW_TYPE]));
+  fullscreen = new FullscreenController(workbench, (error) => log(`fullscreen: ${error}`));
+  const recovery = fullscreen.recover();
   resetLinkSimulator();
   context.subscriptions.push({ dispose: () => { linkSim?.dispose(); linkSim = null; } });
   hwKnown = globalState.get(gpuCacheKey()) || null;
@@ -1181,7 +1189,9 @@ function activate(context) {
     compareFolder: (folder, viewer) => compareFolderRow(viewer, folder),
     openFolderFile: (viewer, target, opts) => openFolderFile(viewer, target, opts),
     // The first-open popup (no ffmpeg yet) once a video's page shows, as the player did.
-    onReady: () => { offers.maybeOnboard().catch((e) => log(`onboarding failed: ${e && e.message || e}`)); },
+    fullscreen: (viewer) => fullscreen.toggle(viewer),
+    fullscreenAnswer: (viewer, answer) => fullscreen.confirm(viewer, answer),
+    onReady: (viewer) => { fullscreen.sync(viewer); offers.maybeOnboard().catch((e) => log(`onboarding failed: ${e && e.message || e}`)); },
     adoptMs: ADOPT_MS,
     // VPE_SIMULATE_LINK (tests): every panel's native traffic shares one slow link.
     link: (name) => (linkSim ? linkSim.wrapChannel(name) : null),
@@ -1206,6 +1216,7 @@ function activate(context) {
   maybeOpenSetupGuide(); // after the commands above are registered
   T_ACTIVATED = Date.now();
   if (logFile) log(`activated: module load ${T_ACTIVATE - T_LOAD} ms, activate() ${T_ACTIVATED - T_ACTIVATE} ms, pid ${process.pid}`);
+  return recovery;
 }
 
 // ---- the decoder config and the native decision, per clip ----
@@ -1888,7 +1899,10 @@ async function showViewerNow(context, panel, clip, openTarget, more, { allowDupl
   panelViewers.set(panel, viewer);
   lastViewer = viewer;
   viewer.session.onChange((e) => {
-    if (e === 'active' && viewer.session.active) lastViewer = viewer;
+    if (e === 'active' && viewer.session.active) {
+      lastViewer = viewer;
+      fullscreen.sync(viewer);
+    }
     if (e === 'clips' || e === 'capture' || e === 'active') updateContexts();
     // A VS Code preview tab (italic) is replaced by the next single-click in the Explorer before routeOpen() runs:
     // keep the tab permanently as soon as Capture turns on or it grows into a comparison.
@@ -1902,6 +1916,7 @@ async function showViewerNow(context, panel, clip, openTarget, more, { allowDupl
     }
   });
   viewer.onDispose = () => {
+    fullscreen.viewerClosed(viewer);
     unifiedViewers.delete(viewer);
     if (lastViewer === viewer) lastViewer = null;
     updateContexts();
@@ -2544,7 +2559,8 @@ async function openLink(context, link) {
   await vscode.commands.executeCommand('vscode.openWith', target, playerViewType(target));
 }
 
-function deactivate() {
+async function deactivate() {
+  await fullscreen?.dispose();
   for (const v of [...unifiedViewers]) v.dispose();
 }
 

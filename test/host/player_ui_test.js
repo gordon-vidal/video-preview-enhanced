@@ -2557,6 +2557,51 @@ async function phase34() {
     assert.equal(host.log.filter((m) => m.type === 'fullscreen').length, 3);
   });
 
+  await mountTools({ tiles: ['clip-0'] }, async ({ ui, host, key, $, dom }) => {
+    const { doc, win } = dom;
+    const body = doc.body.classList;
+    const answer = () => host.log.filter((message) => message.type === 'fullscreenAnswer').at(-1)?.answer;
+    const offer = () => ui.onHostMessage({ type: 'fullscreenConfirm', pending: true });
+    offer();
+    assert.match($('noticeText').textContent, /all VS Code windows.*F or Esc/);
+    assert.equal($('noticeAction').textContent, 'Enter fullscreen');
+    assert.equal($('noticeSettings').textContent, 'Once');
+    $('noticeClose').fire('click');
+    assert.equal(answer(), 'cancel');
+    assert.ok(!body.contains('maxi'));
+    offer();
+    key('Escape');
+    assert.equal(answer(), 'cancel');
+    offer();
+    $('noticeSettings').fire('click');
+    assert.equal(answer(), 'once');
+    offer();
+    $('noticeAction').fire('click');
+    assert.equal(answer(), 'remember');
+
+    ui.onHostMessage({ type: 'fullscreen', active: true });
+    assert.ok(body.contains('maxi'));
+    assert.ok(!win.timers.some((timer) => timer?.ms === 2500), 'no idle timer while paused');
+    ui.dispatch('playPause');
+    const hide = win.timers.findIndex((timer) => timer?.ms === 2500);
+    assert.notEqual(hide, -1);
+    win.timers[hide].fn();
+    assert.ok(body.contains('idle'));
+    doc.fire('mousemove');
+    assert.ok(!body.contains('idle'));
+    ui.dispatch('playPause');
+    assert.ok(!body.contains('idle'), 'pause shows the bar');
+    ui.dispatch('keys');
+    const requests = () => host.log.filter((message) => message.type === 'fullscreen').length;
+    const count = requests();
+    key('Escape');
+    assert.equal(requests(), count, 'the shortcuts panel consumes Escape');
+    key('Escape');
+    assert.equal(requests(), count + 1, 'one unhandled Escape requests exit');
+    ui.onHostMessage({ type: 'fullscreen', active: false });
+    assert.ok(!body.contains('maxi'));
+  });
+
   // The rendered harness inlines the tool and lifecycle modules and hands them to create().
   const html = buildMockupHtml({ scenario: 'single' });
   for (const src of ['media/reduced-res-notice.js', 'media/slow-notice.js', 'media/player-ui-tools.js', 'media/player-ui-lifecycle.js']) {

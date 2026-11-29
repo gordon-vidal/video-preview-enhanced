@@ -1,7 +1,6 @@
 // @ts-check
 // Shared webview input interactions (Phase 2 of the player UI seam, media/player-ui.js): the seek bar hover tip,
-// wheel-to-step / Ctrl+wheel zoom / drag-to-pan on the stage, 
-// Esc-Esc tracker, auto-pause on hidden tabs, the polite live region, and the go-to frame / time box. Player
+// wheel-to-step / Ctrl+wheel zoom / drag-to-pan on the stage, auto-pause on hidden tabs, the polite live region, and the go-to frame / time box. Player
 // (media/player.js) and Compare (media/compare.js) each had their own copy of these; this module is the one copy
 // both can call, over injected `doc` / `win` so the millisecond Node tests (test/host/player_ui_input_test.js) drive
 // them on the strict fake DOM (test/host/fake-dom.js). Zero VS Code, zero decoder coupling: every effect on the
@@ -367,7 +366,7 @@
 
   const api = {
     DOT, TIP_EDGE, PAN_THRESHOLD, PAN_CLICK_GUARD, PAN_IGNORE, fmtClock, zoomFactor,
-    formatSeekTip, formatSeekAria, bindSeekHover, bindStageWheelAndPan, 
+    formatSeekTip, formatSeekAria, bindSeekHover, bindStageWheelAndPan,
     createVisibilityController, createLiveAnnouncer, parseGoto, createGotoBox,
   };
   // checkJs: end

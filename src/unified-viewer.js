@@ -244,6 +244,7 @@ function applyNativeBudget(entries, opts = {}) {
  * @param {(label: string, defaultUri: any, many: boolean) => Promise<any[] | undefined>} [o.deps.pick]
  * @param {(m: any, from: any) => any} [o.deps.setPlaybackPrefs]
  * @param {(viewer: any) => any} [o.deps.fullscreen]
+ * @param {(viewer: any, answer: 'remember' | 'once' | 'cancel') => any} [o.deps.fullscreenAnswer]
  * @param {(uri: UriLike, log: (m: string) => void) => Promise<any[]>} [o.deps.findSidecars]  sidecar subtitles
  * @param {(c: ViewerClip | null, viewer: any) => Promise<any[] | undefined>} [o.deps.loadSubtitles]
  *   "Load subtitles…": the picked files as { id, name, data }
@@ -1178,6 +1179,7 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
     onCopyText: (text) => vscode.env.clipboard.writeText(text),
     onOpenSettings: () => vscode.commands.executeCommand('workbench.action.openSettings', '@ext:gordon-vidal.video-preview-enhanced'),
     onFullscreen: () => deps.fullscreen?.(viewer),
+    onFullscreenAnswer: (answer) => deps.fullscreenAnswer?.(viewer, answer),
     onPlaybackPrefs: (m) => (deps.setPlaybackPrefs ? deps.setPlaybackPrefs(m, viewer) : undefined),
     onRailMessage,
     onLoadSubs: (c) => loadSubs(/** @type {any} */ (c)),

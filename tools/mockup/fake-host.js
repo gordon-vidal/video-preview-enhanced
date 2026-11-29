@@ -189,6 +189,11 @@
       }
       if (m.type === 'toast') { toast(m.text, m.ms); return; }
       if (m.type === 'fullscreen') { setFullscreen(!fullscreen); return; }
+      if (m.type === 'fullscreenAnswer') {
+        deliver({ type: 'fullscreenConfirm', pending: false });
+        if (m.answer !== 'cancel') setFullscreen(true);
+        return;
+      }
       if (Object.prototype.hasOwnProperty.call(COMMAND_TOASTS, m.type) && COMMAND_TOASTS[m.type]) {
         deliver({ type: 'toast', text: COMMAND_TOASTS[m.type] });
       }

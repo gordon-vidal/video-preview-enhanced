@@ -849,7 +849,9 @@
     "typecheck:ui": "tsc -p tsconfig.ui.json",
     "build:session": "node tools/build-session.js",
     "typecheck:session": "tsc -p tsconfig.session.json",
-    "verify:fast": "npm run typecheck && npm run typecheck:ui && npm run typecheck:playback && npm run typecheck:session && node tools/build-ui.js --check && node tools/build-playback.js --check && node tools/build-session.js --check && dependency-cruiser --config .dependency-cruiser.cjs src media && knip && node tools/check-syntax.js && node tools/check-personal-data.js && node tools/check-links.js",
+    "build:host": "node tools/build-host.js",
+    "typecheck:host": "tsc -p tsconfig.host.json",
+    "verify:fast": "npm run typecheck && npm run typecheck:ui && npm run typecheck:playback && npm run typecheck:session && npm run typecheck:host && node tools/build-host.js --check && node tools/build-ui.js --check && node tools/build-playback.js --check && node tools/build-session.js --check && dependency-cruiser --config .dependency-cruiser.cjs src media && knip && node tools/check-syntax.js && node tools/check-personal-data.js && node tools/check-links.js",
     "arch:dupes": "jscpd src media",
     "arch:check": "npm run verify:fast && npm run arch:dupes"
   },

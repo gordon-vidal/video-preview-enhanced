@@ -26,6 +26,11 @@ const SCENARIOS = {
   // Every #notice banner the player has, built by its production helper (docs/notes/notifications.md): `host` arrives as
   // the host sends it, `slow` / `reducedRes` go through media/slow-notice.js / media/reduced-res-notice.js, `clipRefusal`
   // through the notice controller.
+  notice: {
+    tiles: ['clip-0'], capture: false, layout: 'grid', railOpen: false,
+    notice: { host: { type: 'fullscreenConfirm', pending: true } },
+    label: 'Notice: fullscreen',
+  },
   'notice-reduced-res': {
     tiles: ['clip-0'], capture: false, layout: 'grid', railOpen: false,
     notice: { reducedRes: { width: 1920, height: 1080, sourceWidth: 3840, sourceHeight: 2160, pixFmt: 'yuv420p10le' } },

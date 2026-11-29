@@ -80,5 +80,4 @@ window with a 4 px margin (right and bottom edges; `max-height` scrolls on a ver
 
 - Not done: Compare page menu; dynamic subtitle / audio lists.
 - Whether a real right-click is delivered to the page in every VS Code version is VS Code's: the page only handles
-  `contextmenu`. In browser fullscreen on a host that refuses it, the player falls back to the editor's Zen Mode; the menu
-  works there as well, being part of the page.
+  `contextmenu`. The menu remains available in Theater.

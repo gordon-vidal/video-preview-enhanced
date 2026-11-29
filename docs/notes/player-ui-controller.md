@@ -213,7 +213,7 @@ its effects (`unifiedDeps`) and routes every video to it:
 - **Host features**: sidecar and loaded subtitles, Save frame, Copy link, A–B frame / clip export and the ffmpeg
   command, the resume position, the system player, the ffmpeg setup and GPU-test offers, decode-speed samples,
   slow-playback and reduced-resolution notices, the folder rail (in place: a row plays in the single video's place
-  or joins a comparison), live prefs, playback prefs across tabs, Zen Mode, the `VPE_LOG` test hook
+  or joins a comparison), live prefs, playback prefs across tabs, fullscreen, the `VPE_LOG` test hook
   (`src/debug-cmd.js`) and `VPE_SIMULATE_LINK`.
 
 ### Not carried over

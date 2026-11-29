@@ -33,7 +33,7 @@ The banner is a neutral card so it reads as a message rather than a strip of but
   hide → ×, Esc closes it (after any open panel), the text goes to the polite live region.
 - Centered at the top, `min(460px, 100% - 32px)` wide; on a narrow editor the buttons wrap onto another row.
 
-Every banner has a mockup scenario built by its production helper: `notice` (Zen Mode full width),
+Every banner has a mockup scenario built by its production helper: `notice` (fullscreen confirmation),
 `notice-reduced-res`, `notice-slow`, `notice-ffmpeg` and `notice-clip-refusal`, e.g.
 `node tools/mockup/render.js --scenario notice-slow --out .tmp/notice.html`.
 
@@ -65,22 +65,11 @@ Every banner has a mockup scenario built by its production helper: `notice` (Zen
   equals. Entries the user dismissed meanwhile (persisted dismissals) or that no longer apply are dropped.
 - `hide(kind)` withdraws a kind from the banner and the queue; `hide()` clears both.
 
-## Zen Mode layout offer
+## Fullscreen confirmation
 
-F in a webview falls back to VS Code Zen Mode, which centers the editor by default (`zenMode.centerLayout: true`), so
-the video does not fill the screen. VS Code has no API to ask whether Zen Mode is on, so the extension never guesses
-and never writes the setting by itself. After a toggle, the host (`toggleZen` in `src/extension.js`,
-`takeZenLayoutOffer` in `src/focus-mode.js`) sends `zenLayoutOffer` at most once per window, only while the setting is
-still on and the user has not chosen **Keep centered**. The banner (kind `zenLayout`, priority `info`):
-
-> Fullscreen uses VS Code's Zen Mode, which shows the video in a centered column. Fill the whole screen instead? This
-> turns off Zen Mode's centered layout for all of VS Code.
-> **Fill the screen (all of VS Code)** · **Settings** · **Keep centered** · ×
-
-- **Fill the screen** writes `zenMode.centerLayout: false` to user settings; VS Code re-lays out Zen Mode live, so the
-  video widens at once, and the setting itself remembers the answer. Every open tab closes the banner.
-- **Settings** opens `@id:zenMode.centerLayout`. **Keep centered** is stored in `globalState`
-  (`hideZenLayoutNotice`) and broadcast like the other "Don't show again" answers. **×** / Esc: this window only.
+The first request to enter Theater shows the fullscreen notice. **Enter fullscreen** remembers the choice,
+**Once** enters for this session, and **?** or **Esc** cancels. The notice explains that the chrome settings
+affect all VS Code windows in the profile, and closed side bars stay closed after exit.
 
 ## Playback stopped before the end
 

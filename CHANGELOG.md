@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fullscreen:** Press F or double-click to fill the VS Code window. Esc exits and restores your workbench settings.
+
 ## 0.13.3 (2026-11-29)
 
 Snappier playback, tighter Compare synchronization, and smoother TrueHD audio — backed by a new modular playback core (timeline, seek planner, transport, Compare sync, audio output, media clock, and preview scheduler).

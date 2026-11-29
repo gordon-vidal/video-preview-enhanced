@@ -1173,17 +1173,21 @@
       },
     });
     const landLater = () => { if (!sessionDepth) landSession(); };
+    const fullscreenChrome = new W.VpeWebviewUi.FullscreenChrome(doc, win,
+      () => run([{ type: 'toggleFullscreen' }]));
+    const syncFullscreen = () => fullscreenChrome.update(session.chrome.value.fullscreen, session.transport.value.playing);
     const offLayout = session.layout.subscribe(landLater);
-    const offTransport = session.transport.subscribe(() => { landLater(); onLoadingChange(); });
+    const offTransport = session.transport.subscribe(() => { landLater(); onLoadingChange(); syncFullscreen(); });
     const offChrome = session.chrome.subscribe((/** @type {any} */ c) => {
       landLater();
+      syncFullscreen();
       const t = c.toast;
       if (!t || t.id === lastToastId || seeding) return;
       lastToastId = t.id;
       showToast(t.text, t.ms);
     });
     seedSession();
-    cleanups.push(() => { offLayout(); offTransport(); offChrome(); session.dispose(); platform.dispose(); });
+    cleanups.push(() => { offLayout(); offTransport(); offChrome(); fullscreenChrome.dispose(); session.dispose(); platform.dispose(); });
 
     const tp = {
       /** @param {number} f @param {{ pause?: boolean }} [o] */
@@ -2570,7 +2574,7 @@
         const handler = keyTable[shortcut.action];
         return typeof handler === 'function' && handler('arg' in shortcut ? shortcut.arg : undefined, event) !== false;
       },
-      onUnhandledEscape() {},
+      onUnhandledEscape(e) { fullscreenChrome.onUnhandledEscape(e); },
     });
 
     // ---- drag & drop a video file onto the player to compare ----
@@ -3289,6 +3293,24 @@
       if (msg.type === 'rail') { if (rail) rail.onMessage(msg); syncCapsule(tab().tiles.length >= 2); return; }
       if (msg.type === 'toast' || msg.type === 'capture') { inSession(() => platform.receive(msg)); return; }
       if (msg.type === 'fullscreen') { inSession(() => platform.receive(msg)); return; }
+      if (msg.type === 'fullscreenConfirm') {
+        if (msg.pending) {
+          const answer = (/** @type {'remember' | 'once' | 'cancel'} */ value) => {
+            postHost({ type: 'fullscreenAnswer', answer: value });
+          };
+          notices?.show({
+            kind: 'fullscreen',
+            text: "Fullscreen hides VS Code?s tabs, status bar and side bars in all VS Code windows until you exit "
+              + "with F or Esc. Side bars don?t reopen by themselves.",
+            action: { label: 'Enter fullscreen', run: () => answer('remember'), close: true,
+              title: 'Enter fullscreen and remember this choice' },
+            settings: { label: 'Once', run: () => answer('once'), close: true,
+              title: 'Enter fullscreen this time' },
+            onClose: () => answer('cancel'),
+          });
+        } else notices?.hide('fullscreen');
+        return;
+      }
       if (msg.type === 'setVisible') { if (vis) vis.setVisible(msg.visible !== false, msg.active !== false); return; }
       // A notice turned off in Settings: remembered, and closed if it shows (media/player.js).
       if (msg.type === 'hideReducedResNotice' || msg.type === 'hideSlowPlaybackNotice') {

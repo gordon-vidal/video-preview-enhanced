@@ -1,17 +1,21 @@
-# Player bar, fullscreen and playback notice
+# Fullscreen in the video player
 
-The Compare label took up room in the bar, the Zen Mode fallback could narrow the video, and the smooth-playback notice left the effect on saved frames unclear.
+Press **F**, double-click the video, or use the **Fullscreen** button to enter Theater. The video fills the VS Code
+window. **F11** independently toggles operating-system fullscreen, so you can use both together.
 
 ```text
-┌──┬──┐  Compare icon
-└──┴──┘
+Fullscreen hides VS Code?s tabs, status bar and side bars in all VS Code windows until you exit
+with F or Esc. Side bars don?t reopen by themselves.
 
-Playing at 1920×1080 (8-bit) for smooth playback. …
-[Use full resolution (this tab)] [Settings] [Don't show again] [×]
+[ Enter fullscreen ]  [ Once ]  [ ? ]
 ```
 
-The split-view icon uses the Picture Size button’s outer frame. Its tooltip and accessible name are **Compare** or **Add to Compare**. Tab moves focus to the button. Enter or Space activates it. Escape dismisses the start dialog and returns focus to the button.
+**Enter fullscreen** remembers your choice for future entries. **Once** enters for this session. The close button
+(**Dismiss**) and **Esc** cancel. While the video is playing, controls hide after 2.5 seconds of inactivity.
+Mouse movement, keyboard input, or moving focus shows them again.
 
-**F** and the **Fullscreen** button share the Zen Mode fallback in the player and Compare. The video uses the full editor width until the user exits with **F** or the button.
+Press **F** or **Esc** to exit. An open player menu or panel consumes **Esc** first. Theater also exits when you
+close the active player or switch to an editor outside the video player. Switching between player tabs keeps it on.
 
-The banner wraps in narrow panes and announces its message through the player’s live region. The close button is named **Dismiss**. Closing the banner returns focus to **Play** when focus was inside it.
+Theater restores user settings that still have the values it applied. Any settings you edited during Theater
+keep your changes. Reopen the side bars and panel through VS Code when you need them.

@@ -18,3 +18,4 @@ export type { FolderRailListProps, FolderRailRow } from './FolderRailList';
 export const ready = true;
 
 export { DesktopInputAdapter, keyCommand } from './DesktopInputAdapter';
+export { FullscreenChrome } from './FullscreenChrome';

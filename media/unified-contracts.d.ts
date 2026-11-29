@@ -281,8 +281,9 @@ export type PageToHostMessage = PageEnvelope & (
   // The clip's position (`t` seconds, `d` its duration), kept for a reload in place.
   | { type: 'pos'; clipId?: string; key?: string; t: number; d?: number }
   | { type: 'loadSubs'; clipId?: string; key?: string }
-  | { type: 'openSettings' | 'openUrl' | 'external' | 'fullscreen'; clipId?: string; key?: string }
-  | { type: 'focusMode' | 'focusModeExited' }
+  | { type: 'openSettings' | 'openUrl' | 'external'; clipId?: string; key?: string }
+  | { type: 'fullscreen' }
+  | { type: 'fullscreenAnswer'; answer: 'remember' | 'once' | 'cancel' }
   | { type: 'action'; id: string; [field: string]: any }
   // The slow-playback notice's choice ('every' frame or 'skip'), saved as the whenSlow setting.
   | { type: 'whenSlow'; value?: string }
@@ -324,6 +325,8 @@ export interface ReplaceTileMsg {
 
 /** Host -> page. */
 export type HostToPageMessage = PageEnvelope & (
+  | { type: 'fullscreen'; active: boolean }
+  | { type: 'fullscreenConfirm'; pending: boolean }
   | {
     type: 'sessionState'; clips: ClipDescriptor[]; order: string[]; capture: boolean; maxVideos: number;
     /** What the first clip plays from: 'file', 'url' or 'sequence'. */
