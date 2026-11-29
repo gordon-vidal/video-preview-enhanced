@@ -1994,9 +1994,11 @@ async function phase34() {
     assert.deepStrictEqual(last('railAdopted'), { type: 'railAdopted', id: 'h1', ok: true }, 'the handoff applies and the host may close the source tab');
     assert.deepStrictEqual([ui.getPrefs().onEnd, tab().frame, tab().playing], ['next', 0, true], 'Autoplay next, from the start, playing');
     ui.onHostMessage({ type: 'railHandoffCancel', id: 'h1' });
-    ui.dispatch('seek', 240);
+    // A frame before the end: Play on the last frame starts over.
+    ui.dispatch('seek', tab().maxFrame - 1);
     ui.dispatch('playPause'); ui.dispatch('playPause');
-    clock();
+    assert.strictEqual(tab().playing, true);
+    clock(); clock();
     assert.ok(host.log.some((m) => m.type === 'neighbour' && m.d === 1 && m.auto === true), 'the natural end plays the next video in the folder');
     assert.deepStrictEqual(tab().tiles, ['clip-1']);
     ui.onHostMessage({ type: 'error', message: 'Cannot open this file', hint: 'Optional ffmpeg can play it.', action: 'setupFfmpeg' });
@@ -2289,6 +2291,89 @@ async function phase34() {
       assert.strictEqual(neighbours(), 1, 'the natural end plays the next video in the folder');
       assert.deepStrictEqual(tab().tiles, ['clip-1']);
     }, { env: { tickMs: 0, onIntent: (tab, _commit, kind) => evs.push({ kind, frame: tab.frame, playing: tab.playing }) } });
+  }
+
+  // The session drives transport, A–B, picture and the shared prefs (ADR 0005 1B-3): one playback commit per action,
+  // decoder frames never echo back as commands, the sound and the shared prefs reach the engine and the host once per
+  // change, and the shared picture view (a point of the picture) is the page's pan in CSS px of the first tile.
+  {
+    const evs = [];
+    const take = () => evs.splice(0).map((e) => e.kind);
+    const sound = [];
+    const base = toolEngine();
+    const engine = {
+      ...base,
+      setSoundSource: (id) => sound.push(['source', id]),
+      setVolume: (v, muted) => sound.push(['volume', v, muted]),
+    };
+    await mountTools({ tiles: ['clip-0'] }, async ({ ui, tab, key, count, dom }) => {
+      const s = ui.session();
+      take();
+      sound.length = 0;
+      ui.dispatch('playPause');
+      assert.deepStrictEqual(take(), ['play'], 'Play: one commit');
+      for (let f = 1; f <= 5; f++) ui.onDecoderFrame(f);
+      assert.deepStrictEqual(take(), Array(5).fill('presentation'), 'decoder frames are presentations, never seeks');
+      assert.deepStrictEqual([s.transport.value.frame, tab().frame], [5, 5], 'the session and the bar follow the decoder');
+
+      // A–B: the decoder reaching B is sent back to A once, as a restart.
+      ui.dispatch('setMarkAt', 'a', 10);
+      ui.dispatch('setMarkAt', 'b', 20);
+      assert.deepStrictEqual([s.transport.value.ab.a.frame, s.transport.value.ab.b.frame, ui.ab.af, ui.ab.bf], [10, 20, 10, 20]);
+      take();
+      ui.onDecoderFrame(15);
+      ui.onDecoderFrame(20);
+      assert.deepStrictEqual(take(), ['presentation', 'restart'], 'B wraps to A with one restart');
+      assert.deepStrictEqual([tab().frame, tab().playing], [10, true]);
+      ui.dispatch('clearAB');
+      take();
+
+      // Speed: one commit, one playbackPrefs to the host; the sound is not touched.
+      const prefsPosts = count('playbackPrefs');
+      key(']');
+      assert.deepStrictEqual(take(), ['prefs']);
+      assert.strictEqual(count('playbackPrefs'), prefsPosts + 1, 'the new speed is posted once');
+      assert.deepStrictEqual(sound, [], 'a speed change routes no sound');
+      // Volume: the engine hears it once, the decoders get no commit.
+      ui.dispatch('volume', 0.5);
+      assert.deepStrictEqual(sound, [['source', 'clip-0'], ['volume', 0.5, false]], 'the volume (unmuted) routed once');
+      assert.deepStrictEqual(take(), [], 'no playback commit for the volume');
+      assert.strictEqual(count('playbackPrefs'), prefsPosts + 2);
+      ui.dispatch('volume', 0.5);
+      assert.strictEqual(sound.length, 2, 'the same volume routes nothing');
+      assert.strictEqual(count('playbackPrefs'), prefsPosts + 2, 'and posts nothing');
+      // Another tab's speed comes in quietly: no echo to the host.
+      ui.onHostMessage({ type: 'playbackPrefs', prefs: { volume: 0.5, rate: 2, timeMode: 0, stepSize: 'frame' } });
+      assert.deepStrictEqual([s.transport.value.rate, ui.getPrefs().rate], [2, 2]);
+      assert.strictEqual(count('playbackPrefs'), prefsPosts + 2, "another tab's prefs are not posted back");
+
+      // Picture: zoom about the middle, then a drag; the pan is the session's point in px of the picture.
+      const { width: W0, height: H0 } = { width: dom.$('stage').clientWidth || 680, height: dom.$('stage').clientHeight || 370 };
+      const nat = engine.naturalSize('clip-0');
+      const fit = Math.min(W0 / nat.width, H0 / nat.height);
+      ui.dispatch('zoomAt', 2, null, null);
+      assert.deepStrictEqual([tab().zoom, tab().panX, tab().panY, s.layout.value.picture.zoom], [2, 0, 0, 2]);
+      const drag = ui.parts.wheelPan;
+      assert.ok(drag, 'the stage pans');
+      const w = nat.width * fit * 2;
+      const h = nat.height * fit * 2;
+      s.execute({ type: 'panBy', dx: 50, dy: -20 });
+      const P = s.layout.value.picture;
+      assert.ok(Math.abs(P.cx - (0.5 - 50 / w)) < 1e-9 && Math.abs(P.cy - (0.5 + 20 / h)) < 1e-9, 'the session keeps a picture point');
+      assert.deepStrictEqual([tab().panX, tab().panY], [50, -20], 'the page shows it as CSS px');
+      s.execute({ type: 'panBy', dx: 1e6, dy: 0 });
+      assert.ok(Math.abs(tab().panX - (w - W0) / 2) < 1e-6, 'the picture edge stops at the tile edge');
+      ui.dispatch('resetView');
+      assert.deepStrictEqual([tab().zoom, tab().panX, tab().panY], [1, 0, 0]);
+
+      // DPR: the zoom limit is 64 device px per video px, so a denser screen zooms less far.
+      dom.win.devicePixelRatio = 8;
+      ui.render();
+      ui.dispatch('zoomAt', 1000, null, null);
+      const max = (64 * nat.width) / 8 / (nat.width * fit);
+      assert.ok(max < S.ZOOM_MAX && Math.abs(tab().zoom - max) < 1e-9, `zoom capped at ${max}: ${tab().zoom}`);
+      dom.win.devicePixelRatio = 1;
+    }, { engine, env: { tickMs: 0, onIntent: (t, _commit, kind) => evs.push({ kind, frame: t.frame, playing: t.playing }) } });
   }
 
   // Fullscreen (F, button, double-click): tries real browser fullscreen first; falls back to Zen Mode only when refused.

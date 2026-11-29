@@ -814,8 +814,8 @@ test('natural end: Loop and an A-B range restart the decoder (seek and play), th
     // A-B: the end wraps to A.
     app.ui.dispatch('loop');
     assert.notStrictEqual(app.ui.getPrefs().onEnd, 'loop');
-    app.ui.ab.set('a', 2, 50);
-    app.ui.ab.set('b', 4, 100);
+    app.ui.dispatch('setMarkAt', 'a', 50);
+    app.ui.dispatch('setMarkAt', 'b', 100);
     p.hooks.onFrame(100);
     p.playing = false;
     p.hooks.onEnded({ natural: true });
@@ -2638,7 +2638,7 @@ test('session: a frame rate learnt late for a tile that is not the clock reaches
   }, { cfg: { clips: [MIXED[0], { id: 'B', name: 'b.mp4' }], tiles: ['A', 'B'] }, engineApi: liveEngineApi() });
 });
 
-test('the headless session owns Compare (ADR 0005 1B-2): each change reaches the host once, the page keeps the clock', () => {
+test('the headless session owns Compare and the position (ADR 0005): each change reaches the host once', () => {
   const { createUnifiedSession } = require('../../src/unified-session');
   let session = null;
   const hostSink = (send) => {
@@ -2677,7 +2677,7 @@ test('the headless session owns Compare (ADR 0005 1B-2): each change reaches the
     const leave = posted.filter((m) => m.type === 'leaveCompare');
     assert.strictEqual(leave.length, 1);
     assert.strictEqual(leave[0].keepId, 'B');
-    assert.ok(Math.abs(leave[0].t - 12 / S.getTab(app.ui.getState()).fps) < 1e-9, "the page's position, not the session's");
+    assert.ok(Math.abs(leave[0].t - 12 / S.getTab(app.ui.getState()).fps) < 1e-9, 'the position when leaving');
     assert.deepStrictEqual(S.getTab(app.ui.getState()).tiles, ['B']);
     assert.deepStrictEqual(session.clips.map((c) => c.id), ['B']);
   }, { hostSink });

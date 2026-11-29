@@ -245,13 +245,13 @@ function walk(kind, seed, steps) {
       } else if (name === 'rate') page.act('rateSet', [0.5, 1, 2][pick(3)]);
       else if (name === 'loop') page.act('loop');
       else if (name === 'ab') {
-        if (page.ui.ab.isSet()) page.ui.ab.clear();
+        if (page.ui.ab.isSet()) page.act('clearAB');
         else {
           const a = pick(max - 20);
           const b = a + 10 + pick(20);
           abFrames = [a, b];
-          page.ui.ab.set('a', a / t.fps, a);
-          page.ui.ab.set('b', b / t.fps, b);
+          page.act('setMarkAt', 'a', a);
+          page.act('setMarkAt', 'b', b);
         }
       } else if (name === 'offset') {
         page.commit((ws) => S.nudgeOffset(ws, t.tiles[1 + pick(t.tiles.length - 1)], pick(41) - 20), 'offset');

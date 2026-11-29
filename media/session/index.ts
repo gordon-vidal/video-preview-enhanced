@@ -6,4 +6,5 @@ export { TOAST_MS } from './PanelAndChromeManager';
 export { RATE_MIN, RATE_MAX } from './PreferencesStore';
 export { VsCodeHostAdapter, VSCODE_DESKTOP } from './VsCodeHostAdapter';
 export type { WireMessage, WirePort, WebviewState, VsCodeHostOptions } from './VsCodeHostAdapter';
-export { DetachedMediaEngine } from './DetachedMediaEngine';
+export { PageMediaEngineAdapter } from './PageMediaEngineAdapter';
+export type { PageCommitKind, PagePlaybackIntent, PageEngineSink } from './PageMediaEngineAdapter';

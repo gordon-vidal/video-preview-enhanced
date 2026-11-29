@@ -257,8 +257,11 @@ export type TransportCommand =
 export type AbCommand =
   /** A / B keys: toggles that end at the current frame. */
   | { readonly type: 'toggleAbMark'; readonly end: AbEnd }
-  /** The menu's "Set Loop Start / End": sets anew, never clears. */
-  | { readonly type: 'setAbMark'; readonly end: AbEnd }
+  /**
+   * The menu's "Set Loop Start / End" (at the current frame), or a dragged pin released on `frame` (no toast): sets
+   * anew, never clears.
+   */
+  | { readonly type: 'setAbMark'; readonly end: AbEnd; readonly frame?: number }
   | { readonly type: 'clearAb' };
 
 export type CompareCommand =

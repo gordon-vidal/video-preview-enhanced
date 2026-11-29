@@ -3,7 +3,7 @@
 // through IPlatformHost: HostCommands out as the wire messages src/unified-session.js reads, the host's wire
 // messages in as HostEvents, the webview's saved state as storage. Also: a SessionController over it.
 const assert = require('assert');
-const { VsCodeHostAdapter, VSCODE_DESKTOP, DetachedMediaEngine, SessionController } = require('../../media/dist/session-core');
+const { VsCodeHostAdapter, VSCODE_DESKTOP, PageMediaEngineAdapter, SessionController } = require('../../media/dist/session-core');
 const { createVirtualClock } = require('../lib/virtual-clock');
 
 /** A wire port that records what was posted, with a webview state like vscode.getState / setState. */
@@ -159,10 +159,10 @@ test('dispose: nothing goes out or comes in afterwards; unsubscribe stops one li
   host.subscribe((e) => other.push(e))();
 });
 
-test('a session over it: host messages drive Compare, its commands reach the wire once, the engine stays detached', () => {
+test('a session over it: host messages drive Compare, its commands reach the wire once', () => {
   const p = port({});
   const host = new VsCodeHostAdapter({ port: p, ready: 'page' });
-  const s = new SessionController({ engine: new DetachedMediaEngine(), host, scheduler: createVirtualClock() });
+  const s = new SessionController({ engine: new PageMediaEngineAdapter({ setAudioRouting: () => {}, planChanged: () => {} }), host, scheduler: createVirtualClock() });
   host.receive({ type: 'sessionState', clips: [{ clipId: 'a', label: 'a.mp4', fps: 25, frames: 250 }], order: ['a'], capture: false, maxVideos: 8 });
   host.receive({ type: 'openVideo', clipId: 'b', label: 'b.mp4', clip: { fps: 25, frames: 250 }, compare: true });
   assert.deepStrictEqual(s.layout.value.tiles.map((t) => t.clipId), ['a', 'b']);

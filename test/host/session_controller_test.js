@@ -168,7 +168,7 @@ test('the loading spinner shows only after the delay and goes when the wait ends
 test('A-B: set, swap when B is before A, wrap while playing, clear', () => {
   const { s, engine, run } = setup();
   run({ type: 'seekFrame', frame: 100 }, { type: 'toggleAbMark', end: 'a' });
-  assert.strictEqual(s.chrome.value.toast.text, 'Range start 0:04.00 (B sets the end)');
+  assert.strictEqual(s.chrome.value.toast.text, 'Range start 0:04.000 (B sets the end)');
   run({ type: 'seekFrame', frame: 50 }, { type: 'toggleAbMark', end: 'b' });
   const ab = s.transport.value.ab;
   assert.deepStrictEqual([ab.a.frame, ab.b.frame, ab.isRange], [50, 100, true]);
@@ -226,6 +226,21 @@ test('Compare: the platform cap wins over the host cap', () => {
   const { s } = setup({ capabilities: WEB, maxVideos: 16, clips: [clip('a'), clip('b'), clip('c'), clip('d'), clip('e')] });
   assert.strictEqual(s.layout.value.maxVideos, 4);
   assert.strictEqual(s.layout.value.tiles.length, 4);
+});
+
+test('Compare: removing the clock tile keeps the moment on the next clock, clamped to its length', () => {
+  const { s, engine, run } = setup({ clips: [clip('a', { fps: 50, frames: 500 }), clip('b', { fps: 25, frames: 100 })] });
+  run({ type: 'seekFrame', frame: 100 }, { type: 'play' });
+  engine.clear();
+  run({ type: 'removeClip', clipId: 'a' });
+  assert.deepStrictEqual([s.transport.value.clockId, s.transport.value.frame, s.transport.value.playing], ['b', 50, true], '2 s');
+  assert.strictEqual(engine.callsOf('setPlayback').length, 1, 'one plan');
+  {
+    const r = setup({ clips: [clip('a', { fps: 25, frames: 250 }), clip('b', { fps: 25, frames: 100 })] });
+    r.run({ type: 'seekFrame', frame: 200 });
+    r.host.emit({ type: 'removeVideo', clipId: 'a' });
+    assert.strictEqual(r.s.transport.value.frame, 99, 'past its end: its last frame');
+  }
 });
 
 test('Compare: pickVideo asks the host, excluding what is shown', () => {
@@ -955,7 +970,7 @@ test('cosmetic changes while playing send no playback commands; seeks carry a ne
 
 test('the bundle exposes only the facade, the VS Code adapters and frozen constants', () => {
   assert.deepStrictEqual(Object.keys(Session).sort(), [
-    'DetachedMediaEngine', 'HERO_DEFAULT', 'HERO_MAX', 'HERO_MIN', 'LOADING_DELAY_MS', 'MAX_VIDEOS_LIMIT', 'RATE_MAX', 'RATE_MIN',
+    'HERO_DEFAULT', 'HERO_MAX', 'HERO_MIN', 'LOADING_DELAY_MS', 'MAX_VIDEOS_LIMIT', 'PageMediaEngineAdapter', 'RATE_MAX', 'RATE_MIN',
     'RATE_PRESETS', 'SessionController', 'TOAST_MS', 'VSCODE_DESKTOP', 'VsCodeHostAdapter',
   ]);
   assert.ok(Object.isFrozen(Session.RATE_PRESETS));

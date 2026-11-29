@@ -935,17 +935,40 @@
       postHost({ type: 'capture', tabId: t.id, on });
     };
 
-    // ---- the headless session (ADR 0005 phase 1B-2): Compare, capture and toasts ----
-    // It owns the active tab's Compare view (tiles, order, layout, dock, sizes, offsets, clock, sound, details cards,
-    // "Remove?", Sync offsets) and capture, and alone tells the host about them. Play / pause and the position stay
-    // with the page's playback path until 1B-3: the session's engine is detached, and after every change its view is
-    // copied into the active tab (adoptSession), where render and the playback intents read it.
+    // ---- the headless session (ADR 0005): Compare, capture, toasts, transport, A–B, picture and shared prefs ----
+    // It owns the active tab's Compare view, play / pause and the position, speed, sound, Autoplay, the A–B marks and
+    // the picture size / zoom / pan, and alone tells the host about tiles, order and capture. The page's playback path
+    // (media/playback/) still runs the decoders from the page's tab: after every session change its views are copied
+    // into the tab, prefs and A–B marks (landSession), and its engine (PageMediaEngineAdapter) hands over at most one
+    // playback commit. Decoder frames, ends and waits go back to it as playback events.
     const Session = W.VpeSession && typeof W.VpeSession.SessionController === 'function' ? W.VpeSession : null;
     /** While the session takes the page's tab, its intermediate views are not copied back. */
     let seeding = false;
     /** The Compare fields of the tab the session last showed (or took). */
     let sessionKey = '';
     let lastToastId = 0;
+    /** @type {any} the session's engine: media/session/PageMediaEngineAdapter.ts */
+    let engineBridge = null;
+    /** Nesting of the page's session work: it lands once, when the outermost ends. */
+    let sessionDepth = 0;
+    /** Until the page is built, session changes are copied in without drawing (see the end of create). */
+    let pageReady = false;
+    /** The session's transport, A–B and picture views as last copied into the page. */
+    let mirroredKey = '';
+    /** setLoading's tick time while the session hears a decoder wait (its clock then runs on the page's ticks). */
+    /** @type {number | null} */
+    let waitNow = null;
+    /** The loading spinners follow the session (set up with them, further down). */
+    let onLoadingChange = () => {};
+    /** pts and kind of the pictures each A–B mark was set on, by its clock frame (the clip export cuts there). */
+    /** @type {Map<number, { pts: number, synthetic: boolean }>} */
+    const abPts = new Map();
+    /** The clock clip's rate, length and size the session last heard. */
+    let fedClock = '';
+    /** What the session last heard of each tile's clip from the engine, by clip id. @type {Map<string, string>} */
+    const fedClips = new Map();
+    /** The picture area the session last heard (setViewport). */
+    let fedViewport = '';
     const compareKey = (/** @type {any} */ t) => JSON.stringify([t.id, t.tiles, !!t.capture, t.layout, t.spotlightId, t.dock,
       t.heroRatio, t.split, t.tiles.map((/** @type {string} */ id) => S.getOffset(t, id)), t.clockId, t.soundId, t.statsOpen,
       t.removeConfirmId, t.syncMode, t.maxVideos]);
@@ -953,23 +976,103 @@
     const clipInput = (id) => {
       const c = /** @type {any} */ (engine.getClip(id) || {});
       const n = (/** @type {any} */ v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : 0);
+      const nat = typeof engine.naturalSize === 'function' ? engine.naturalSize(id) : null;
       return {
-        id, name: String(c.name || id), fps: n(c.fps), frames: n(c.frames), duration: n(c.duration), width: n(c.width),
-        height: n(c.height), hasAudio: c.hasAudio !== false, codec: typeof c.codec === 'string' ? c.codec : '',
+        id, name: String(c.name || id), fps: n(c.fps), frames: n(c.frames), duration: n(c.duration),
+        width: n(nat && nat.width) || n(c.width), height: n(nat && nat.height) || n(c.height),
+        hasAudio: c.hasAudio !== false, codec: typeof c.codec === 'string' ? c.codec : '',
       };
     };
-    /** The session's clock at the page's position (the page plays until 1B-3): what leaving Compare reports. */
-    const syncSessionClock = () => {
+    /**
+     * The session's clock clip as the page knows it: the tab's frame rate and length (the page's may be what the host
+     * knows better) and the picture's size (the zoom limits and the pan).
+     */
+    const feedClock = () => {
       const t = tab();
-      if (!t.clockId) return;
-      session.handlePlaybackEvent({ type: 'clipInfo', clip: { id: t.clockId, fps: fps(), frames: t.maxFrame + 1 } });
-      session.handlePlaybackEvent({ type: 'frame', clipId: t.clockId, frame: t.frame });
+      if (!t.clockId || seeding) return;
+      const nat = clipInput(t.clockId);
+      const key = `${t.clockId}|${fps()}|${t.maxFrame}|${nat.width}|${nat.height}`;
+      if (key === fedClock) return;
+      fedClock = key;
+      session.handlePlaybackEvent({
+        type: 'clipInfo', clip: { id: t.clockId, fps: fps(), frames: t.maxFrame + 1, width: nat.width, height: nat.height },
+      });
     };
-    /** The session's view of Compare, copied into the active tab. @param {{ draw?: boolean }} [o] */
-    function adoptSession(o = {}) {
-      if (!session || seeding || disposed) return;
+    /**
+     * A video that came in by id alone (a host's openVideo) gets what the engine knows of it, before it can become the
+     * clock (its frame rate keeps the moment).
+     */
+    const feedTiles = () => {
+      const tiles = session.layout.peek().tiles;
+      // A video that left and comes back is a new clip to the session.
+      for (const id of [...fedClips.keys()]) if (!tiles.some((/** @type {any} */ x) => x.clipId === id)) fedClips.delete(id);
+      for (const x of tiles) {
+        const c = clipInput(x.clipId);
+        const key = JSON.stringify(c);
+        if (fedClips.get(x.clipId) === key) continue;
+        fedClips.set(x.clipId, key);
+        if (c.fps || c.frames || c.width) session.handlePlaybackEvent({ type: 'clipInfo', clip: c });
+      }
+    };
+    /** The first tile's area: the shared picture view (mode, zoom, the point at its middle) is measured there. */
+    const pictureArea = () => {
+      const c = S.deriveUi(tab(), { width: stageEl.clientWidth || 680, height: stageEl.clientHeight || 370 }).cells[0];
+      return c ? { id: c.clipId, x: c.x, y: c.y, w: c.w, h: c.h } : null;
+    };
+    const dprNow = () => (Number(win.devicePixelRatio) > 0 ? Number(win.devicePixelRatio) : 1);
+    /**
+     * The session's picture point at the middle (cx, cy: 0..1 of the picture) as the page's pan: the CSS px the zoomed
+     * picture moved from the middle of the first tile. @param {any} P PictureView
+     */
+    const panOf = (P) => {
+      const a = pictureArea();
+      if (!a || typeof engine.pictureRect !== 'function') return { panX: 0, panY: 0 };
+      const r = engine.pictureRect(a.id, a.w, a.h, P.mode, P.zoom, 0, 0);
+      if (!r || !(r.w > 0 && r.h > 0)) return { panX: 0, panY: 0 };
+      // To a millionth of a px: the round trip through 0..1 must not leave 1e-14 crumbs on a whole-px drag.
+      const px = (/** @type {number} */ v) => Math.round(v * 1e6) / 1e6 + 0;
+      return { panX: px((0.5 - P.cx) * r.w), panY: px((0.5 - P.cy) * r.h) };
+    };
+    /** The page's A–B marks follow the session's, on the pictures each was set on. @param {any} v AbRangeView */
+    function mirrorAb(v) {
+      const set = (/** @type {'a' | 'b'} */ end, /** @type {any} */ m) => {
+        const p = abPts.get(m.frame);
+        ab.reset(end, m.time, m.frame, p ? p.pts : m.time, p ? p.synthetic : false);
+      };
+      ab.clear();
+      if (v.a) set('a', v.a);
+      if (v.b) set('b', v.b);
+      for (const f of [...abPts.keys()]) if (f !== (v.a && v.a.frame) && f !== (v.b && v.b.frame)) abPts.delete(f);
+      for (const k of [...abTileMarks.keys()]) if (k !== ab.aPts && k !== ab.bPts) abTileMarks.delete(k);
+    }
+    /** The session's transport, A–B, picture and shared prefs, copied into the page. Returns whether anything changed. */
+    function mirrorSession() {
+      const T = session.transport.peek();
+      const P = session.layout.peek().picture;
+      const a = pictureArea();
+      const key = JSON.stringify([T.clockId, T.playing, T.frame, T.rate, T.volume, T.muted, T.onEnd, T.ab, P, a && [a.w, a.h]]);
+      if (key === mirroredKey) return false;
+      mirroredKey = key;
+      prefs.rate = T.rate;
+      prefs.volume = T.volume;
+      prefs.muted = T.muted;
+      prefs.onEnd = T.onEnd;
+      prefs.picMode = P.mode;
+      if (T.clockId !== null) {
+        if (tab().playing !== T.playing) ws = S.togglePlay(ws);
+        if (tab().frame !== T.frame) ws = S.seekFrame(ws, T.frame);
+      }
+      if (tab().picMode !== P.mode) ws = S.setPicMode(ws, P.mode);
+      const { panX, panY } = panOf(P);
+      const t = tab();
+      if (t.zoom !== P.zoom || t.panX !== panX || t.panY !== panY) ws = S.setZoom(ws, P.zoom, panX, panY);
+      mirrorAb(T.ab);
+      return true;
+    }
+    /** The session's view of Compare, copied into the active tab. Returns whether it changed. */
+    function adoptCompare() {
       const L = session.layout.peek();
-      if (L.mode === 'empty') return;
+      if (L.mode === 'empty') return false;
       const prev = tab();
       /** @type {Record<string, { unit: string, v: number }>} */
       const offsets = {};
@@ -983,67 +1086,175 @@
       };
       const key = compareKey(next);
       sessionKey = key;
-      if (key === compareKey(prev)) return;
+      if (key === compareKey(prev)) return false;
       ws = { ...ws, tabs: ws.tabs.map((/** @type {any} */ x) => (x.id === prev.id ? next : x)) };
       syncClock(prev);
-      if (o.draw !== false) render();
+      return true;
+    }
+    /**
+     * Copies the session's views into the page and draws once, with the one playback commit the change needs: the
+     * engine's (what the plan changed), else `o.kind` (the decoders must hear a change outside the plan, as an A–B
+     * mark), else a presentation (a decoder frame moved the position) or nothing new for the decoders.
+     * @param {{ kind?: string, render?: { skipCells?: boolean } }} [o]
+     */
+    function landSession(o = {}) {
+      if (!session || seeding || disposed || !pageReady) return;
+      const before = ws;
+      let compared = false;
+      let mirrored = false;
+      sessionDepth++;
+      try {
+        compared = adoptCompare();
+        // A new clock's rate and length (syncClock) may move the position: the session hears them first.
+        feedClock();
+        mirrored = mirrorSession();
+      } finally {
+        sessionDepth--;
+      }
+      const intent = engineBridge.take();
+      const kind = intent ? intent.kind : o.kind || (compared ? 'change' : ws !== before ? 'presentation' : undefined);
+      if (!kind && !mirrored && !compared) return;
+      render({ ...(o.render || {}), kind: /** @type {any} */ (kind) });
+    }
+    /**
+     * Session work of the page (commands, decoder and host events), landed once after the outermost. `as` is the
+     * commit the page knows the decoders need (a restart after their end, a presentation of where they already are).
+     * @param {() => void} fn @param {{ as?: string, kind?: string, render?: { skipCells?: boolean } }} [o]
+     */
+    function inSession(fn, o = {}) {
+      sessionDepth++;
+      try {
+        feedClock();
+        if (o.as) engineBridge.expect(o.as);
+        fn();
+        if (sessionDepth === 1) feedTiles();
+      } finally {
+        sessionDepth--;
+      }
+      if (sessionDepth === 0) landSession(o);
+    }
+    /** Session commands, landed once. @param {any[]} cmds @param {Parameters<typeof inSession>[1]} [o] */
+    const run = (cmds, o) => inSession(() => { for (const c of cmds) session.execute(c); }, o);
+    /** The session measures the shared picture view in the first tile's area (before a render draws the cells). */
+    function syncViewport() {
+      const a = pictureArea();
+      if (!a || seeding) return;
+      const key = `${a.w}|${a.h}|${dprNow()}`;
+      if (key === fedViewport) return;
+      fedViewport = key;
+      sessionDepth++;
+      try {
+        feedClock();
+        session.execute({ type: 'setViewport', size: { w: a.w, h: a.h }, dpr: dprNow() });
+        mirrorSession();
+      } finally {
+        sessionDepth--;
+      }
     }
     /** The session takes the active tab as it is: at boot, and when the page's state is set from outside. */
     function seedSession() {
       const t = tab();
-      const run = (/** @type {any} */ cmd) => session.execute(cmd);
+      const exec = (/** @type {any} */ cmd) => session.execute(cmd);
       const L = () => session.layout.peek();
       seeding = true;
       try {
         session.handleHostEvent({ type: 'sessionState', clips: t.tiles.map(clipInput), order: t.tiles.slice(), capture: !!t.capture, maxVideos: t.maxVideos });
         for (const id of t.tiles) {
           const off = S.getOffset(t, id);
-          if (off.unit !== 'frames') run({ type: 'setOffsetUnit', clipId: id, unit: off.unit });
-          if (off.v) run({ type: 'setOffset', clipId: id, offset: { unit: off.unit, value: off.v } });
-          if (t.statsOpen.includes(id)) run({ type: 'toggleTileStats', clipId: id });
+          if (off.unit !== 'frames') exec({ type: 'setOffsetUnit', clipId: id, unit: off.unit });
+          if (off.v) exec({ type: 'setOffset', clipId: id, offset: { unit: off.unit, value: off.v } });
+          if (t.statsOpen.includes(id)) exec({ type: 'toggleTileStats', clipId: id });
         }
-        if (t.clockId && t.clockId !== L().clockId) run({ type: 'setClock', clipId: t.clockId });
-        if (t.soundId && t.soundId !== L().soundId) run({ type: 'setSound', clipId: t.soundId });
-        if (t.layout !== L().layout) run({ type: 'setLayout', layout: t.layout });
-        if (t.spotlightId && t.spotlightId !== L().spotlightId) run({ type: 'toggleEnlarge', clipId: t.spotlightId });
-        if (t.dock !== L().dock) run({ type: 'setDock', dock: t.dock });
-        if (t.heroRatio !== L().heroRatio) run({ type: 'setHeroRatio', ratio: t.heroRatio });
-        if (t.split !== L().split) run({ type: 'setSplit', ratio: t.split });
-        if (!!t.syncMode !== L().syncMode) run({ type: 'toggleSyncMode' });
-        if (t.removeConfirmId) run({ type: 'setRemoveConfirm', clipId: t.removeConfirmId });
+        if (t.clockId && t.clockId !== L().clockId) exec({ type: 'setClock', clipId: t.clockId });
+        if (t.soundId && t.soundId !== L().soundId) exec({ type: 'setSound', clipId: t.soundId });
+        if (t.layout !== L().layout) exec({ type: 'setLayout', layout: t.layout });
+        if (t.spotlightId && t.spotlightId !== L().spotlightId) exec({ type: 'toggleEnlarge', clipId: t.spotlightId });
+        if (t.dock !== L().dock) exec({ type: 'setDock', dock: t.dock });
+        if (t.heroRatio !== L().heroRatio) exec({ type: 'setHeroRatio', ratio: t.heroRatio });
+        if (t.split !== L().split) exec({ type: 'setSplit', ratio: t.split });
+        if (!!t.syncMode !== L().syncMode) exec({ type: 'toggleSyncMode' });
+        if (t.removeConfirmId) exec({ type: 'setRemoveConfirm', clipId: t.removeConfirmId });
+        // The page's shared prefs and position: the session goes on from where the page is.
+        session.handleHostEvent({ type: 'prefs', prefs: { rate: prefs.rate, volume: prefs.volume, muted: prefs.muted, onEnd: prefs.onEnd, picture: t.picMode } });
+        if (t.clockId) {
+          session.handlePlaybackEvent({ type: 'clipInfo', clip: { id: t.clockId, fps: fps(), frames: t.maxFrame + 1 } });
+          exec({ type: 'seekFrame', frame: t.frame });
+          if (t.playing) exec({ type: 'play' });
+        }
         // Taking the tab says nothing: a toast it raised is not news.
-        run({ type: 'dismissToast' });
+        exec({ type: 'dismissToast' });
         const toastNow = session.chrome.peek().toast;
         lastToastId = toastNow ? toastNow.id : lastToastId;
       } finally {
         seeding = false;
       }
-      adoptSession({ draw: false });
+      fedClock = '';
+      fedViewport = '';
+      mirroredKey = '';
+      fedClips.clear();
+      sessionDepth++;
+      try {
+        feedTiles();
+        adoptCompare();
+        feedClock();
+        syncViewport();
+        mirrorSession();
+      } finally {
+        sessionDepth--;
+      }
+      // The page commits the state it was given itself.
+      engineBridge.take();
     }
-    /** A Compare or capture change: the session's when there is one (its view comes back through adoptSession). */
-    const viaSession = (/** @type {any} */ cmd, /** @type {() => void} */ legacy) => { if (session) session.execute(cmd); else legacy(); };
+    /** A Compare or capture change: the session's when there is one (its view comes back through landSession). */
+    const viaSession = (/** @type {any} */ cmd, /** @type {() => void} */ legacy) => { if (session) run([cmd]); else legacy(); };
     if (Session) {
       const perf = win.performance;
       platform = new Session.VsCodeHostAdapter({ port: host, ready: 'page', capabilities: { maxVideos: Session.MAX_VIDEOS_LIMIT } });
+      engineBridge = new Session.PageMediaEngineAdapter({
+        // The decoders hear one tile (none while muted).
+        setAudioRouting: (/** @type {any} */ r) => {
+          if (typeof engine.setSoundSource === 'function') engine.setSoundSource(r.muted ? null : r.source);
+          if (typeof engine.setVolume === 'function') engine.setVolume(r.volume, r.muted);
+        },
+        planChanged: () => { if (!sessionDepth && !seeding) landSession(); },
+      });
       session = new Session.SessionController({
-        engine: new Session.DetachedMediaEngine(), host: platform,
+        engine: engineBridge, host: platform,
         scheduler: {
-          now: () => (perf ? perf.now() : Date.now()),
+          now: () => (waitNow !== null ? waitNow : perf ? perf.now() : Date.now()),
           setTimeout: (/** @type {() => void} */ fn, /** @type {number} */ ms) => win.setTimeout(fn, ms),
           clearTimeout: (/** @type {any} */ h) => win.clearTimeout(h),
         },
       });
-      const offLayout = session.layout.subscribe(() => adoptSession());
+      const landLater = () => { if (!sessionDepth) landSession(); };
+      const offLayout = session.layout.subscribe(landLater);
+      const offTransport = session.transport.subscribe(() => { landLater(); onLoadingChange(); });
       const offChrome = session.chrome.subscribe((/** @type {any} */ c) => {
-        adoptSession();
+        landLater();
         const t = c.toast;
         if (!t || t.id === lastToastId || seeding) return;
         lastToastId = t.id;
         showToast(t.text, t.ms);
       });
       seedSession();
-      cleanups.push(() => { offLayout(); offChrome(); session.dispose(); platform.dispose(); });
+      cleanups.push(() => { offLayout(); offTransport(); offChrome(); session.dispose(); platform.dispose(); });
     }
+    /** Transport through the session; the page's own state path without media/dist/session-core.js. */
+    const tp = {
+      /** @param {number} f @param {{ pause?: boolean }} [o] */
+      seek: (f, o = {}) => {
+        if (session) { run([...(o.pause ? [{ type: 'pause' }] : []), { type: 'seekFrame', frame: f }]); return; }
+        commit(S.seekFrame(o.pause && tab().playing ? S.togglePlay(ws) : ws, f));
+      },
+      /** Frame steps pause first. @param {number} n */
+      step: (n) => { if (session) run([{ type: 'step', frames: n }]); else commit(S.stepFrame(ws, n)); },
+      /** @param {boolean} on */
+      setPlaying: (on) => {
+        if (tab().playing === on) return;
+        if (session) run([{ type: on ? 'play' : 'pause' }]);
+        else { ws = S.togglePlay(ws); render(); }
+      },
+    };
 
     // ---- the real Folder Rail: its own messages go straight to the host ----
     /** @type {any} */
@@ -1053,11 +1264,12 @@
     /** @type {any} */
     let tileMenu = null;
     const setOnEnd = (/** @type {string} */ m, { silent = false } = {}) => {
-      prefs.onEnd = m;
+      if (session) run([{ type: 'setOnEnd', mode: m }], { kind: 'prefs' });
+      else prefs.onEnd = m;
       if (rail) rail.refreshOnEnd();
       if (controls) controls.refresh();
       if (!silent) toast(`Autoplay: ${W.VpeAutoplay.label(m)}`);
-      notifyIntent('prefs');
+      if (!session) notifyIntent('prefs');
     };
     const rail = createFolderRail(W.VpeFolderRail, doc, {
       toast,
@@ -1368,10 +1580,12 @@
         zoomPicture: (/** @type {number} */ d) => {
           const t = tab();
           const minZ = t.picMode === 'actual' ? S.ZOOM_MIN : 1;
-          commit(S.setZoom(ws, Math.max(minZ, Math.min(S.ZOOM_MAX, +(t.zoom + d * 0.25).toFixed(2)))));
+          const z = Math.max(minZ, Math.min(S.ZOOM_MAX, +(t.zoom + d * 0.25).toFixed(2)));
+          if (session) run([{ type: 'zoomBy', factor: z / t.zoom }]);
+          else commit(S.setZoom(ws, z));
           controls.refresh();
         },
-        resetPicture: () => { commit(S.setZoom(ws, 1, 0, 0)); controls.refresh(); },
+        resetPicture: () => { if (session) run([{ type: 'resetPicture' }]); else commit(S.setZoom(ws, 1, 0, 0)); controls.refresh(); },
         selectSub: (/** @type {string} */ k) => {
           if (!subs) return;
           subs.select(k === 'off' ? -1 : Number(k));
@@ -1472,14 +1686,20 @@
 
     // ---- actions (the bar, the keys, the menus and the panels all land here) ----
     function setRate(/** @type {number} */ r, refresh = true) {
-      prefs.rate = W.VpeControls.clampRate(r);
-      drawBar();
+      if (session) run([{ type: 'setRate', rate: W.VpeControls.clampRate(r) }], { render: { skipCells: true } });
+      else {
+        prefs.rate = W.VpeControls.clampRate(r);
+        drawBar();
+        notifyIntent('prefs');
+      }
       if (refresh) controls.refresh();
-      notifyIntent('prefs');
     }
     function setPicture(/** @type {string} */ m) {
-      prefs.picMode = m;
-      commit(S.setPicMode(ws, m));
+      if (session) run([{ type: 'setPicture', mode: m }]);
+      else {
+        prefs.picMode = m;
+        commit(S.setPicMode(ws, m));
+      }
       controls.refresh();
       toast(pictureToastText(m));
     }
@@ -1513,6 +1733,16 @@
       const cap = captureMark(t);
       const pts = cap ? cap.pts : sec;
       const synthetic = cap ? cap.synthetic : false;
+      if (session) {
+        // The session keeps the marks (and says the toast); the page keeps the pictures they were set on.
+        abPts.set(t.frame, { pts, synthetic });
+        if (cap) abTileMarks.set(pts, cap.tiles);
+        const v = session.transport.peek().ab;
+        const end = which || (!v.a ? 'a' : !v.b ? 'b' : null);
+        run([end ? { type: which && reset ? 'setAbMark' : 'toggleAbMark', end } : { type: 'clearAb' }], { kind: 'prefs' });
+        controls.refresh();
+        return;
+      }
       if (which && reset) ab.reset(which, sec, t.frame, pts, synthetic);
       else if (which) ab.set(which, sec, t.frame, pts, synthetic);
       else ab.cycle(sec, t.frame, pts, synthetic);
@@ -1524,6 +1754,17 @@
     }
     /** Zoom every tile by `factor` about a stage point (client coordinates); the picture under it stays put. */
     function zoomAt(/** @type {number} */ factor, /** @type {number | null} */ cx, /** @type {number | null} */ cy) {
+      if (session) {
+        // The session zooms about a point of the first tile's area (CSS px from its corner).
+        const a = pictureArea();
+        const r = stageEl.getBoundingClientRect();
+        const at = a && cx !== null && cy !== null ? { x: cx - r.left - a.x, y: cy - r.top - a.y } : null;
+        // The page draws at most S.ZOOM_MAX; the session's own limit (64 device px per video px) may be higher.
+        const z = session.layout.peek().picture.zoom;
+        run([{ type: 'zoomBy', factor: Math.min(factor, S.ZOOM_MAX / z), ...(at ? { at } : {}) }]);
+        controls.refresh();
+        return;
+      }
       const t = tab();
       const minZ = t.picMode === 'actual' ? S.ZOOM_MIN : 1;
       const z = Math.max(minZ, Math.min(S.ZOOM_MAX, t.zoom * factor));
@@ -1536,7 +1777,7 @@
       controls.refresh();
     }
     /** A jump of the arrow keys: seconds, or 'frame' (one frame, paused). */
-    const jumpBy = (/** @type {number | string} */ v, /** @type {number} */ dir) => (v === 'frame' ? commit(S.stepFrame(ws, dir)) : act.skip(dir * Number(v)));
+    const jumpBy = (/** @type {number | string} */ v, /** @type {number} */ dir) => (v === 'frame' ? tp.step(dir) : act.skip(dir * Number(v)));
     /** Reorder the tiles to `ids` (each step a player-state moveTile, so offsets and clock follow their clips). */
     const reorderTo = (/** @type {any} */ state, /** @type {string[]} */ ids) => {
       let next = state;
@@ -1556,7 +1797,9 @@
     const act = {
       playPause: () => {
         if (vis) vis.forgetResume();
-        ws = S.togglePlay(ws);
+        // The decoders hear it before N synchronous tile canvas redraws.
+        if (session) run([{ type: 'togglePlay' }], { render: { skipCells: true } });
+        else ws = S.togglePlay(ws);
         const t = tab();
         playBtn.classList.toggle('playing', t.playing);
         if (idle) idle.wake();
@@ -1564,17 +1807,16 @@
         playBtn.setAttribute('aria-label', playLabel);
         playBtn.title = `${playLabel}  Space`;
         flashPlay(t.playing);
-        // Tell the decoders immediately instead of waiting behind N synchronous tile canvas redraws.
-        render({ skipCells: true, kind: 'play' });
+        if (!session) render({ skipCells: true, kind: 'play' });
       },
-      skip: (/** @type {number} */ sec) => commit(S.seekFrame(ws, tab().frame + Math.round(sec * fps()))),
+      skip: (/** @type {number} */ sec) => tp.seek(tab().frame + Math.round(sec * fps())),
       /** J / L: ten seconds, with the toast the player shows. */
       skipKey: (/** @type {number} */ sec) => { act.skip(sec); toast(`${sec > 0 ? '+' : ''}${sec} s`); },
       jump: (/** @type {{ dir: number, shift?: boolean }} */ o) => jumpBy(o.shift ? JUMP.shift : JUMP.arrow, o.dir),
-      stepButton: (/** @type {number} */ dir) => stepBy(W.VpeControls, stepPrefs(), dir, { step: (n) => commit(S.stepFrame(ws, n)), skip: (sec) => act.skip(sec) }),
-      home: () => commit(S.seekFrame(ws, 0)),
-      end: () => { const t = tab(); commit(S.seekFrame(t.playing ? S.togglePlay(ws) : ws, t.maxFrame)); },
-      seekTenth: (/** @type {number} */ n) => commit(S.seekFrame(ws, (n / 10) * tab().maxFrame)),
+      stepButton: (/** @type {number} */ dir) => stepBy(W.VpeControls, stepPrefs(), dir, { step: (n) => tp.step(n), skip: (sec) => act.skip(sec) }),
+      home: () => tp.seek(0),
+      end: () => tp.seek(tab().maxFrame, { pause: true }),
+      seekTenth: (/** @type {number} */ n) => tp.seek((n / 10) * tab().maxFrame),
       rateStep: (/** @type {number} */ d) => { setRate(prefs.rate + d * W.VpeControls.SPEED_STEP); toast(W.VpeControls.speedText ? W.VpeControls.speedText(prefs.rate) : `${prefs.rate}×`); },
       /** The reset badge: back to one set speed. */
       rateSet: (/** @type {number} */ r) => { setRate(r); toast(W.VpeControls.speedText ? W.VpeControls.speedText(prefs.rate) : `${prefs.rate}×`); },
@@ -1594,25 +1836,48 @@
       },
       // One video: the page grabs the frame itself (VpePlayerUiTools); Compare's view is the host's to save.
       saveFrame: () => { if (frameExport && hasSnapshot && single()) void frameExport.saveFrame(); else postHost({ type: 'saveFrame' }); },
-      prevFrame: () => commit(S.stepFrame(ws, -1)),
-      nextFrame: () => commit(S.stepFrame(ws, 1)),
-      seek: (/** @type {number} */ f) => commit(S.seekFrame(ws, f)),
+      prevFrame: () => tp.step(-1),
+      nextFrame: () => tp.step(1),
+      seek: (/** @type {number} */ f) => tp.seek(f),
       mute: () => {
         if (!hasAudio(tab().soundId)) { toast('No audio track'); return; }
+        if (session) { run([{ type: 'toggleMute' }]); return; }
         prefs.muted = !prefs.muted;
         render();
       },
-      volume: (/** @type {number} */ v) => { prefs.volume = Math.max(0, Math.min(1, v)); prefs.muted = prefs.volume === 0; render(); },
+      volume: (/** @type {number} */ v) => {
+        const vol = Math.max(0, Math.min(1, v));
+        // The slider at 0 mutes; any other volume unmutes.
+        if (session) { run([{ type: 'setVolume', volume: vol }, ...(vol === 0 ? [{ type: 'setMuted', muted: true }] : [])]); return; }
+        prefs.volume = vol; prefs.muted = prefs.volume === 0; render();
+      },
       loop: () => {
-        prefs.onEnd = W.VpeAutoplay.toggleLoop ? W.VpeAutoplay.toggleLoop(prefs.onEnd) : (prefs.onEnd === 'loop' ? 'off' : 'loop');
+        // The session says Loop on / off itself.
+        if (session) run([{ type: 'toggleLoop' }], { kind: 'prefs' });
+        else prefs.onEnd = W.VpeAutoplay.toggleLoop ? W.VpeAutoplay.toggleLoop(prefs.onEnd) : (prefs.onEnd === 'loop' ? 'off' : 'loop');
         if (rail) rail.refreshOnEnd();
         controls.refresh();
+        if (session) return;
         toast(prefs.onEnd === 'loop' ? 'Loop on' : 'Loop off');
         notifyIntent('prefs');
       },
       setA: () => markAB('a'),
       setB: () => markAB('b'),
-      clearAB: () => { ab.clear(); abTileMarks.clear(); controls.refresh(); render(); toast('A–B range cleared'); },
+      /** A dragged pin: end `which` set at clock frame `f` (the position stays). */
+      setMarkAt: (/** @type {'a' | 'b'} */ which, /** @type {number} */ f) => {
+        const sec = f / fps();
+        if (session) {
+          abPts.set(f, { pts: sec, synthetic: false });
+          run([{ type: 'setAbMark', end: which, frame: f }], { kind: 'prefs' });
+        } else ab.reset(which, sec, f, sec, false);
+        controls.refresh();
+      },
+      clearAB: () => {
+        // The session says it when there was a range to clear.
+        if (session && ab.isSet()) run([{ type: 'clearAb' }]);
+        else { ab.clear(); abTileMarks.clear(); render(); toast('A–B range cleared'); }
+        controls.refresh();
+      },
       cycleTime: () => {
         const t = tab();
         if (t.tiles.length === 1 && /** @type {any} */ (engine.getClip(t.tiles[0]) || {}).live) return;
@@ -1699,7 +1964,7 @@
         if (t.tiles.length <= 1 || !t.tiles.includes(id)) return;
         // Leaving 2 videos for 1 is the way back to the single player: it keeps the clock (S.removeTile, unified).
         if (session) {
-          session.execute({ type: 'removeClip', clipId: id });
+          run([{ type: 'removeClip', clipId: id }]);
           // Down to one video, the session says 'Back to single video' itself.
           if (tab().tiles.length > 1 && !tab().tiles.includes(id)) toast(`Removed ${clipName(id)}`);
           return;
@@ -1723,7 +1988,7 @@
         act.removeTile(id);
       },
       nudge: (/** @type {string} */ id, /** @type {number} */ d) => {
-        if (session) for (let i = Math.abs(Math.round(d)); i > 0; i--) session.execute({ type: 'nudgeOffset', clipId: id, direction: d < 0 ? -1 : 1 });
+        if (session) run(Array.from({ length: Math.abs(Math.round(d)) }, () => ({ type: 'nudgeOffset', clipId: id, direction: d < 0 ? -1 : 1 })));
         else commit(S.nudgeOffset(ws, id, d, clipFps(id)));
         const t = tab();
         announce(`${letterOf(t, id)} ${S.formatOffset(S.getOffset(t, id)).long}`);
@@ -1731,7 +1996,7 @@
       setClock: (/** @type {string} */ id) => {
         if (session) {
           if (tab().clockId === id || !tab().tiles.includes(id)) return;
-          session.execute({ type: 'setClock', clipId: id });
+          run([{ type: 'setClock', clipId: id }]);
         } else {
           const next = S.setClock(ws, id);
           if (next === ws) return;
@@ -1742,9 +2007,14 @@
       setSound: (/** @type {string} */ id) => {
         if (!hasAudio(id)) { toast(`No audio track in ${letterOf(tab(), id)}`); return; }
         const was = tab().soundId;
-        if (was === id) { prefs.muted = !prefs.muted; render(); toast(prefs.muted ? 'Muted' : `Sound from ${letterOf(tab(), id)}`); return; }
+        if (was === id) {
+          if (session) run([{ type: 'toggleMute' }]);
+          else { prefs.muted = !prefs.muted; render(); }
+          toast(prefs.muted ? 'Muted' : `Sound from ${letterOf(tab(), id)}`);
+          return;
+        }
+        if (session) { run([{ type: 'setMuted', muted: false }, { type: 'setSound', clipId: id }]); toast(`Sound from ${letterOf(tab(), id)}`); return; }
         prefs.muted = false;
-        if (session) { session.execute({ type: 'setSound', clipId: id }); render(); toast(`Sound from ${letterOf(tab(), id)}`); return; }
         commit(S.setSound(ws, id), `Sound from ${letterOf(tab(), id)}`);
       },
       toggleStats: (/** @type {string} */ id) => viaSession({ type: 'toggleTileStats', clipId: id }, () => commit(S.toggleTileStats(ws, id))),
@@ -1756,8 +2026,7 @@
         const keepId = t.clockId || t.tiles[0];
         if (session) {
           if (t.tiles.length < 2) return;
-          syncSessionClock();
-          session.execute({ type: 'leaveCompare', keepId });
+          run([{ type: 'leaveCompare', keepId }]);
           return;
         }
         const r = S.leaveCompare(ws, keepId);
@@ -1769,7 +2038,7 @@
       minus: () => { if (tab().tiles.length >= 2) act.nudge(nudgeTarget(), -1); else zoomAt(1 / ZOOM_STEP, null, null); },
       plus: () => { if (tab().tiles.length >= 2) act.nudge(nudgeTarget(), 1); else zoomAt(ZOOM_STEP, null, null); },
       zoomAt: (/** @type {number} */ factor, /** @type {number} */ cx, /** @type {number} */ cy) => zoomAt(factor, cx, cy),
-      resetView: () => commit(S.resetView(ws)),
+      resetView: () => { if (session) run([{ type: 'resetPicture' }]); else commit(S.resetView(ws)); },
       pickVideo: () => viaSession({ type: 'pickVideo' }, () => postHost(pickVideoMessage('unified', { exclude: tab().tiles }))),
       nextVideo: () => goNeighbour(rail, postHost, 1),
       prevVideo: () => goNeighbour(rail, postHost, -1),
@@ -1891,7 +2160,7 @@
         fps,
         dur: () => tab().maxFrame / fps(),
         tipLabel: (snap) => clockText(snap.t),
-        commit: (w, snap) => { ab.reset(w, snap.t, snap.f, snap.t, false); controls.refresh(); },
+        commit: (w, snap) => act.setMarkAt(w, snap.f),
         end: () => { if (tipEl) tipEl.hidden = true; render(); },
       });
     }
@@ -2061,8 +2330,10 @@
         const t = tab();
         withGlide(() => {
           if (session) {
-            for (const [from, to] of movesTo(t.tiles, ids)) session.execute({ type: 'moveTile', from, to });
-            if (t.layout === 'spotlight' && tab().spotlightId !== ids[0]) session.execute({ type: 'toggleEnlarge', clipId: ids[0] });
+            inSession(() => {
+              for (const [from, to] of movesTo(t.tiles, ids)) session.execute({ type: 'moveTile', from, to });
+              if (t.layout === 'spotlight' && session.layout.peek().spotlightId !== ids[0]) session.execute({ type: 'toggleEnlarge', clipId: ids[0] });
+            });
             return;
           }
           let next = reorderTo(ws, ids);
@@ -2104,9 +2375,10 @@
       onZoomWheel: (/** @type {number} */ factor, /** @type {number} */ cx, /** @type {number} */ cy) => zoomAt(factor, cx, cy),
       onPanStart: () => { panLast = { dx: 0, dy: 0 }; return true; },
       onPanMove: (/** @type {number} */ dx, /** @type {number} */ dy) => {
-        const next = S.panBy(ws, dx - panLast.dx, dy - panLast.dy);
+        const ddx = dx - panLast.dx, ddy = dy - panLast.dy;
         panLast = { dx, dy };
-        commit(next);
+        if (session) run([{ type: 'panBy', dx: ddx, dy: ddy }]);
+        else commit(S.panBy(ws, ddx, ddy));
       },
     }) : null;
     if (wheelPan) cleanups.push(() => wheelPan.dispose());
@@ -2121,8 +2393,8 @@
     const vis = Input ? Input.createVisibilityController({
       doc, win, playback: transport.createVisibilityPlayback(!doc.hidden),
       isPlaying: () => tab().playing,
-      onAutoPause: () => { ws = S.togglePlay(ws); render(); },
-      onAutoResume: () => { if (!tab().playing) { ws = S.togglePlay(ws); render(); } },
+      onAutoPause: () => tp.setPlaying(false),
+      onAutoResume: () => tp.setPlaying(true),
       onHideCleanup: () => {
         if (seekHover) seekHover.cancel(true);
         if (tileDrag) tileDrag.cancel();
@@ -2142,10 +2414,7 @@
       gotoBox = Input.createGotoBox({
         doc, win, inputEl: boxEl.querySelector('input'), boxEl,
         getClipMeta: () => { const t = tab(); return { fps: fps(), duration: t.maxFrame / fps(), frames: t.maxFrame + 1, current: t.frame }; },
-        onSeek: (/** @type {any} */ g) => {
-          const base = tab().playing ? S.togglePlay(ws) : ws;
-          commit(S.seekFrame(base, 'frame' in g ? g.frame : Math.round(g.time * fps())));
-        },
+        onSeek: (/** @type {any} */ g) => tp.seek('frame' in g ? g.frame : Math.round(g.time * fps()), { pause: true }),
         onToast: toast,
         formatTime: clockText,
       });
@@ -2176,16 +2445,18 @@
        */
       showFrame: (/** @type {string} */ id, /** @type {number} */ k, /** @type {any} */ opts) => {
         if (typeof engine.showFrame !== 'function') {
-          commit(S.seekFrame(tab().playing ? S.togglePlay(ws) : ws, k));
+          tp.seek(k, { pause: true });
           return shownOf(tab(), id).frame;
         }
-        if (tab().playing) commit(S.togglePlay(ws));
+        tp.setPlaying(false);
         const signal = opts && opts.signal;
         return Promise.resolve(/** @type {any} */ (engine).showFrame(id, k, { signal })).then((/** @type {any} */ f) => {
           if (typeof f !== 'number' || !Number.isFinite(f)) return null;
           const t = tab();
           if (!disposed && !(signal && signal.aborted) && t.tiles.includes(id)) {
-            commit(S.seekFrame(ws, clockFrameOf(t, id, f)), '', 'presentation');
+            // The decoder is there already: the position follows, nothing is told back.
+            if (session) inSession(() => session.handlePlaybackEvent({ type: 'frame', clipId: t.clockId || t.tiles[0], frame: clockFrameOf(t, id, f) }));
+            else commit(S.seekFrame(ws, clockFrameOf(t, id, f)), '', 'presentation');
           }
           return f;
         });
@@ -2275,7 +2546,7 @@
         getActiveClip: () => (single() ? tab().tiles[0] : nudgeTarget()),
         getFrame: () => ({ frame: tab().frame, t: tab().frame / fps() }),
         onToast: toast,
-        onSeek: (/** @type {number} */ sec) => commit(S.seekFrame(ws, Math.round(sec * fps()))),
+        onSeek: (/** @type {number} */ sec) => tp.seek(Math.round(sec * fps())),
         onBeforeInspect: exactTool,
         isSingle: single,
         listen: false, // the page's key handler routes the tool keys (keyCommand has W and X, Esc has an order)
@@ -2313,7 +2584,7 @@
           return { clipId: id, frame: f, t: f / r, fps: r, compare: t.tiles.length > 1, page: env.page };
         },
         onToast: toast,
-        onPause: () => { if (tab().playing) { ws = S.togglePlay(ws); render(); } },
+        onPause: () => tp.setPlaying(false),
         onBeforeSnapshot: exactTool,
         getRange: (/** @type {string} */ kind) => (kind === 'clipRange' ? ab.presentationRange() : ab.exportRange(fps(), tab().maxFrame + 1)),
         getClipRanges: clipRangesNow,
@@ -2347,11 +2618,14 @@
         win, host: hostPort, storage: storage || memStore,
         // Another tab changed a shared pref: apply it quietly (drawBar's publish then finds nothing new).
         onApplyPlaybackPrefs: (/** @type {any} */ p) => {
-          if (p.volume !== undefined) prefs.volume = p.volume;
-          if (p.rate !== undefined) prefs.rate = W.VpeControls.clampRate(p.rate);
           if (p.timeMode !== undefined) prefs.timeMode = p.timeMode;
           if (p.stepSize !== undefined) prefs.stepSize = p.stepSize;
-          render({ kind: 'prefs' });
+          /** @type {any} */
+          const shared = {};
+          if (p.volume !== undefined) shared.volume = p.volume;
+          if (p.rate !== undefined) shared.rate = W.VpeControls.clampRate(p.rate);
+          if (session) inSession(() => session.handleHostEvent({ type: 'prefs', prefs: shared }), { kind: 'prefs' });
+          else { Object.assign(prefs, shared); render({ kind: 'prefs' }); }
           controls.refresh();
         },
         // VS Code's settings changed: the jump sizes, what the step buttons step, Live transcode.
@@ -2375,10 +2649,7 @@
       cleanups.push(() => { if (storage) prefsSync.saveNow(snapshotState()); prefsSync.dispose(); });
       gotoResume = Life.createGotoAndResume({
         // A frame link opens paused on its frame (1-based in links, 0-based in the state).
-        onSeek: (/** @type {any} */ g) => {
-          const base = tab().playing ? S.togglePlay(ws) : ws;
-          commit(S.seekFrame(base, 'frame' in g ? g.frame - 1 : Math.round(g.time * fps())));
-        },
+        onSeek: (/** @type {any} */ g) => tp.seek('frame' in g ? g.frame - 1 : Math.round(g.time * fps()), { pause: true }),
         onSetLayout: (/** @type {string} */ m) => { if (!single()) act.layout(m); },
         onToast: toast,
       });
@@ -2386,6 +2657,7 @@
         host: hostPort, rail, autoplayNext: transport.autoplayNext,
         onSetAutoplay: (/** @type {string} */ m) => setOnEnd(m, { silent: true }),
         onPlayFromStart: () => {
+          if (session) { run([{ type: 'seekFrame', frame: 0 }, { type: 'play' }]); return; }
           const base = S.seekFrame(ws, 0);
           commit(S.getTab(base).playing ? base : S.togglePlay(base));
         },
@@ -2399,7 +2671,7 @@
       }
       bridge = Life.createLifecycleBridge({
         win, host: hostPort,
-        onPauseForTest: () => { if (!tab().playing) return false; ws = S.togglePlay(ws); render(); return true; },
+        onPauseForTest: () => { if (!tab().playing) return false; tp.setPlaying(false); return true; },
         onToast: toast,
         onDispose: () => disposeAll(),
       });
@@ -3007,6 +3279,8 @@
     }
     function render(/** @type {{ skipCells?: boolean, kind?: Parameters<typeof notifyIntent>[0] }} */ opts = {}) {
       if (disposed) return;
+      // A new stage size moves the shared picture view: the session measures it before the cells are drawn.
+      if (session) syncViewport();
       notifyIntent(opts.kind);
       realised = env.playbackState?.();
       postCapture();
@@ -3100,9 +3374,9 @@
       playBtn.title = `${playLabel}  Space`;
       drawBar();
 
-      // The engine hears one tile (none while muted).
+      // The engine hears one tile (none while muted); with the session its engine routes the sound.
       const sound = `${prefs.muted ? '' : t.soundId}|${prefs.volume}|${prefs.muted}`;
-      if (sound !== lastSound) {
+      if (!session && sound !== lastSound) {
         lastSound = sound;
         if (typeof engine.setSoundSource === 'function') engine.setSoundSource(prefs.muted ? null : t.soundId);
         if (typeof engine.setVolume === 'function') engine.setVolume(prefs.volume, prefs.muted);
@@ -3130,12 +3404,30 @@
       if (disposed || !Number.isFinite(frame)) return;
       const t = tab();
       const wrap = transport.abWrap(ab, frame / fps(), t.playing);
+      if (session) {
+        // Reaching B, the session goes back to A: the decoder hears that seek as a restart.
+        inSession(() => session.handlePlaybackEvent({ type: 'frame', clipId: t.clockId || t.tiles[0], frame }), wrap !== null ? { as: 'restart' } : {});
+        return;
+      }
       if (wrap !== null) { restartAt(Math.round(wrap * fps())); return; }
       commit(S.seekFrame(ws, frame), '', 'presentation');
     }
     /** Play again from clock frame `f`: the decoder stopped at its end, so it hears the seek and the play. */
     function restartAt(/** @type {number} */ f) {
+      if (session) { run([{ type: 'seekFrame', frame: f }, { type: 'play' }], { as: 'restart' }); return; }
       commit(S.seekFrame(tab().playing ? ws : S.togglePlay(ws), f), '', 'restart');
+    }
+    /** The decoder paused by itself (its end, or decoding stopped) at `frame`: the session follows, the decoder hears nothing. */
+    function endedAt(/** @type {number} */ frame) {
+      const t = tab();
+      if (session) {
+        inSession(() => {
+          session.execute({ type: 'pause' });
+          session.handlePlaybackEvent({ type: 'frame', clipId: t.clockId || t.tiles[0], frame });
+        }, { as: 'presentation' });
+        return;
+      }
+      commit(S.seekFrame(t.playing ? S.togglePlay(ws) : ws, frame), '', 'presentation');
     }
     /** @param {{ natural?: boolean, stopped?: boolean, reason?: import('./playback/transport').EndReason }} [o] */
     function decoderEnded(o = {}) {
@@ -3143,15 +3435,17 @@
       const t = tab();
       const decision = transport.endAction(transport.reportedReason(o), prefs.onEnd, ab);
       if (decision.action === 'stopped') {
-        if (t.playing) commit(S.togglePlay(ws), '', 'presentation');
+        if (t.playing) endedAt(t.frame);
         showStopped(t.frame);
         return 'stopped';
       }
       if ('to' in decision) {
-        restartAt(Math.round(decision.to * fps()));
+        // The session takes the A–B range or Loop back (a seek even onto the frame it is at); the decoder restarts.
+        if (session) inSession(() => session.handlePlaybackEvent({ type: 'ended', clipId: t.clockId || t.tiles[0], natural: true }), { as: 'restart' });
+        else restartAt(Math.round(decision.to * fps()));
         return decision.action;
       }
-      commit(S.seekFrame(t.playing ? S.togglePlay(ws) : ws, t.maxFrame), '', 'presentation');
+      endedAt(t.maxFrame);
       if ((o.natural ?? true) && t.tiles.length === 1) {
         const clip = /** @type {any} */ (engine.getClip(t.tiles[0]) || {});
         const visible = vis ? vis.isVisible() : !doc.hidden;
@@ -3195,7 +3489,7 @@
     function onHostMessage(/** @type {any} */ msg) {
       if (!msg || disposed) return;
       if (msg.type === 'rail') { if (rail) rail.onMessage(msg); syncCapsule(tab().tiles.length >= 2); return; }
-      if (session && (msg.type === 'toast' || msg.type === 'capture')) { platform.receive(msg); return; }
+      if (session && (msg.type === 'toast' || msg.type === 'capture')) { inSession(() => platform.receive(msg)); return; }
       if (msg.type === 'toast') {
         // The host may say how long (ms); else the toast's own default.
         const ms = Number(msg.ms);
@@ -3274,20 +3568,36 @@
       const before = tab();
       // The page never shows no video (S.removeTile): the session would be left empty.
       if (msg.type === 'removeVideo' && before.tiles.length <= 1) return;
-      platform.receive(msg);
-      const after = tab();
-      const changed = before.tiles.join(',') !== after.tiles.join(',');
-      if (msg.type === 'openVideo' && msg.replace && before.tiles.length === 1 && !before.capture && changed) {
+      let changed = false;
+      inSession(() => {
+        platform.receive(msg);
+        const now = session.layout.peek().tiles.map((/** @type {any} */ x) => x.clipId);
+        changed = before.tiles.join(',') !== now.join(',');
         // Folder navigation in the single player: the next video starts paused at its start.
-        commit(S.seekFrame(after.playing ? S.togglePlay(ws) : ws, 0));
-      } else if (msg.type === 'replaceTile' && changed) {
-        const label = msg.label || clipName(msg.newId);
+        if (msg.type === 'openVideo' && msg.replace && before.tiles.length === 1 && !before.capture && changed) {
+          session.execute({ type: 'pause' });
+          session.execute({ type: 'seekFrame', frame: 0 });
+        }
         // Autoplay "Play next in folder": the next one plays from its start; a manual Next keeps play / pause.
-        if (msg.autoPlay === true) commit(S.seekFrame(after.playing ? ws : S.togglePlay(ws), 0), `Replaced with ${label}`);
-        else toast(`Replaced with ${label}`);
+        if (msg.type === 'replaceTile' && changed && msg.autoPlay === true) {
+          session.execute({ type: 'seekFrame', frame: 0 });
+          session.execute({ type: 'play' });
+        }
+      });
+      const after = tab();
+      if (msg.type === 'replaceTile' && changed) {
+        toast(`Replaced with ${msg.label || clipName(msg.newId)}`);
       } else if (msg.type === 'removeVideo' && changed) {
         toast(after.tiles.length === 1 ? 'Back to single video' : 'Removed from Compare');
       }
+    }
+
+    // The page is built: session changes draw from here on (what came before is copied in now).
+    pageReady = true;
+    if (session) {
+      sessionDepth++;
+      try { adoptCompare(); mirrorSession(); } finally { sessionDepth--; }
+      engineBridge.take();
     }
 
     // ---- what a newly opened page shows first: a frame link, else the saved position of this video ----
@@ -3304,6 +3614,8 @@
     const loadingSince = new Map();
     /** Tiles whose spinner shows now: their wait passed LOADING_DELAY_MS. @type {Set<string>} */
     let loadingShown = new Set();
+    // A wait the session's timer ended or passed its delay between ticks.
+    onLoadingChange = () => { if (session && !disposed) showLoading(new Set(session.transport.peek().loading)); };
     const seekRowEl = seekEl && seekEl.parentElement;
     /**
      * The decoders of these tiles still work on the frame asked for (media/player-unified.js calls this every animation
@@ -3313,10 +3625,20 @@
      * @param {string[]} ids @param {number} [now]
      */
     function setLoading(ids, now = win.performance ? win.performance.now() : Date.now()) {
+      if (session) {
+        // The session times the waits (on this tick's clock) and says which tiles show a spinner.
+        waitNow = now;
+        try { inSession(() => session.handlePlaybackEvent({ type: 'waiting', clipIds: ids.slice() })); } finally { waitNow = null; }
+        showLoading(new Set(session.transport.peek().loading));
+        return;
+      }
       const want = new Set(ids);
       for (const id of [...loadingSince.keys()]) if (!want.has(id)) loadingSince.delete(id);
       for (const id of want) if (!loadingSince.has(id)) loadingSince.set(id, now);
-      const shown = loadingAfter(loadingSince, now, LOADING_DELAY_MS);
+      showLoading(loadingAfter(loadingSince, now, LOADING_DELAY_MS));
+    }
+    /** The spinners of these tiles show (and the seek bar pulses). @param {Set<string>} shown */
+    function showLoading(shown) {
       const same = shown.size === loadingShown.size && [...shown].every((id) => loadingShown.has(id));
       // Cells are rebuilt on layout changes: re-apply when a shown tile's cell lost its class.
       if (same && [...shown].every((id) => { const e = cellNodes.get(id); return !e || e.cell.classList.contains('loading'); })) return;
@@ -3349,9 +3671,23 @@
       getState: () => ws,
       setState: (/** @type {any} */ next, /** @type {'presentation' | 'prefs'} */ kind = 'prefs') => {
         ws = next;
-        if (kind !== 'presentation') ab.clear();
-        if (session && compareKey(tab()) !== sessionKey) seedSession();
-        render({ kind });
+        if (!session) {
+          if (kind !== 'presentation') ab.clear();
+          render({ kind });
+          return;
+        }
+        if (compareKey(tab()) !== sessionKey) { seedSession(); render({ kind }); return; }
+        // The same videos: the position and play / pause the caller set go to the session, committed as it asked.
+        const t = tab();
+        inSession(() => {
+          const T = session.transport.peek();
+          if (t.frame !== T.frame) {
+            if (kind === 'presentation') session.handlePlaybackEvent({ type: 'frame', clipId: T.clockId || t.tiles[0], frame: t.frame });
+            else session.execute({ type: 'seekFrame', frame: t.frame });
+          }
+          if (t.playing !== T.playing) session.execute({ type: t.playing ? 'play' : 'pause' });
+          if (t.picMode !== session.layout.peek().picture.mode) session.execute({ type: 'setPicture', mode: t.picMode });
+        }, { as: kind, kind });
       },
       getPrefs: () => ({ ...prefs, picMode: tab().picMode, loop: prefs.onEnd === 'loop', abSet: ab.isSet() }),
       /** Whether the seek bar or the volume slider is being dragged (the test hooks' drag state). */
@@ -3359,8 +3695,12 @@
       /** The clock video's decoder learnt its real fps / length: the seek bar, readout and stepping follow it. */
       syncClockMeta: () => {
         const before = ws;
-        if (session) for (const id of tab().tiles) session.handlePlaybackEvent({ type: 'clipInfo', clip: clipInput(id) });
         syncClock(null);
+        if (session) {
+          inSession(() => { for (const id of tab().tiles) session.handlePlaybackEvent({ type: 'clipInfo', clip: clipInput(id) }); },
+            ws !== before ? { kind: 'change' } : {});
+          return;
+        }
         if (ws !== before) render();
       },
       setLoading,
