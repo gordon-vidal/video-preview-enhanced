@@ -88,7 +88,7 @@ export interface PlatformCapabilities {
   readonly folderRail: boolean;
   readonly nativeFfmpeg: boolean;
   readonly liveTranscode: boolean;
-  readonly focusMode: boolean;
+  readonly fullscreen: boolean;
   readonly clipboard: boolean;
   readonly maxVideos: number;
 }
@@ -229,7 +229,7 @@ export interface ChromeAvailability {
   readonly nextInFolder: boolean;
   readonly setupFfmpeg: boolean;
   readonly transcode: boolean;
-  readonly focusMode: boolean;
+  readonly fullscreen: boolean;
   readonly copy: boolean;
   readonly subtitles: boolean;
   readonly inspector: boolean;
@@ -243,7 +243,7 @@ export interface ChromeView {
   readonly toast: ToastView | null;
   readonly rail: RailView;
   readonly capture: boolean;
-  readonly focusMode: boolean;
+  readonly fullscreen: boolean;
   readonly transcode: TranscodeMode;
   readonly available: ChromeAvailability;
 }
@@ -339,7 +339,7 @@ export type ChromeCommand =
   | { readonly type: 'setRailLayout'; readonly layout: RailLayout }
   | { readonly type: 'nextInFolder'; readonly direction: Direction }
   | { readonly type: 'toggleCapture' }
-  | { readonly type: 'toggleFocusMode' }
+  | { readonly type: 'toggleFullscreen' }
   | { readonly type: 'setTranscodeMode'; readonly mode: TranscodeMode }
   | { readonly type: 'setupFfmpeg' }
   | { readonly type: 'copyText'; readonly text: string }
@@ -360,7 +360,7 @@ export type HostCommand =
   /** `t`: the clock's time in seconds when leaving, where the kept video goes on. */
   | { readonly type: 'leaveCompare'; readonly keepId: ClipId; readonly t: number }
   | { readonly type: 'neighbour'; readonly direction: Direction; readonly auto: boolean }
-  | { readonly type: 'focusMode'; readonly active: boolean }
+  | { readonly type: 'fullscreen' }
   | { readonly type: 'transcodePref'; readonly mode: TranscodeMode }
   | { readonly type: 'setupFfmpeg' }
   | { readonly type: 'copyText'; readonly text: string }
@@ -380,7 +380,7 @@ export type HostEvent =
   | { readonly type: 'toast'; readonly text: string; readonly ms?: number }
   | { readonly type: 'notice'; readonly notice: NoticeSpec }
   | { readonly type: 'hideNotice'; readonly id: string }
-  | { readonly type: 'focusMode'; readonly active: boolean }
+  | { readonly type: 'fullscreen'; readonly active: boolean }
   | { readonly type: 'goto'; readonly clipId?: ClipId; readonly frame: number }
   | { readonly type: 'prefs'; readonly prefs: Partial<SessionPrefs> };
 

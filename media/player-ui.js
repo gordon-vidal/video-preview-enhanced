@@ -10,7 +10,7 @@
 // Zero VS Code, zero decoder coupling. The widget modules come in through `env.widgets` (default: the page globals)
 // so nothing here reaches for a global the caller did not choose. Optional ones switch features on: VpePlayerUiTiles
 // + CompareGrid (tile glide, drag / dock, tile menu, details card, ▲ / ▼, hover) and VpePlayerUiInput (seek tip and
-// thumbnail, wheel step / zoom / pan, idle bar, Zen Esc Esc, auto-pause, live region, go-to box), VpePlayerUiTools
+// thumbnail, wheel step / zoom / pan, auto-pause, live region, go-to box), VpePlayerUiTools
 // (#notice banners, scopes / inspector / stats / X-ray, subtitles, frame save / copy and the A–B export protocol) and
 // VpePlayerUiLifecycle (shared playback prefs and saved state, frame links and resume, Autoplay next and rail
 // handoffs, the #overlay status / error, tile size, pauseForTest, pagehide). Pure helpers at the top are exported for
@@ -21,13 +21,11 @@
 //                        { type: 'removeVideo', clipId }  a rail click on a video already in this Compare
 //                        { type: 'toast', text }
 //                        { type: 'replaceTile', oldId, newId, label? }  the answer to 'replaceVideo'
-//                        { type: 'focusMode', active }    Zen Mode on / off (Esc Esc then posts 'focusModeExited')
 //                        { type: 'setVisible', visible, active? }  the webview panel shown / hidden (auto-pause)
 //                        { type: 'subs', tracks, select? }      subtitle tracks (VpePlayerUiTools)
 //                        { type: 'abQuery' | 'exportGrab' | 'exportEnd', ... }  the A–B export protocol
-//                        { type: 'hideReducedResNotice' | 'hideSlowPlaybackNotice' | 'hideZenLayoutNotice' }  a notice
-//                          turned off (Settings, "Don't show again", or Zen full width chosen in any tab)
-//                        { type: 'zenLayoutOffer' }  F fell back to Zen Mode, which centers: offer full width (#notice)
+//                        { type: 'hideReducedResNotice' | 'hideSlowPlaybackNotice' }  a notice
+//                          turned off (Settings, "Don't show again",)
 //                        { type: 'slowPlayback', variant, offerSetup?, mb? }  the decoder plays slowly (#notice)
 //                        { type: 'playbackPrefs', prefs } | { type: 'prefs', prefs }  shared prefs / live settings
 //                        { type: 'goto', mode?, frame?, t? }    a frame link opened on this tab
@@ -1699,7 +1697,6 @@
         run([{ type: 'togglePlay' }], { render: { skipCells: true } });
         const t = tab();
         playBtn.classList.toggle('playing', t.playing);
-        if (idle) idle.wake();
         const playLabel = `${t.playing ? 'Pause' : 'Play'}${t.tiles.length >= 2 ? ' all' : ''}`;
         playBtn.setAttribute('aria-label', playLabel);
         playBtn.title = `${playLabel}  Space`;
@@ -1788,7 +1785,7 @@
       },
       /** W: the scopes (luma waveform, RGB parade, vectorscope, histogram, off). */
       scopes: () => { if (!insp) return false; insp.cycleScopes(); return true; },
-      fullscreen: () => { toggleFullscreen(); },
+      fullscreen: () => run([{ type: 'toggleFullscreen' }]),
       info: () => controls.toggle('info', infoBtn),
       keys: () => controls.toggleSheet(),
       gotoBox: () => { if (gotoBox) gotoBox.open(); else return false; return true; },
@@ -1796,7 +1793,7 @@
        * Esc closes one thing, innermost first: a tile drag, a pending "Remove?", the tile menu, the panels and the
        * player menu, the notice banner, the inspection tools (inspector, scopes, X-ray), Sync offsets, the Spotlight,
        * last Capture (Add from the Explorer, docs/PRODUCT.md "Add Mode": Esc turns it off; the host is told).
-       * Nothing left: false, and the key goes on (Zen Mode's Esc Esc, then VS Code).
+       * Nothing left: false, and the key goes to VS Code.
        */
       escape: () => {
         const t = tab();
@@ -1903,30 +1900,6 @@
       nextVideo: () => goNeighbour(rail, postHost, 1),
       prevVideo: () => goNeighbour(rail, postHost, -1),
     };
-    let fsBusy = false;
-    /**
-     * Fullscreen (F, bar button, double-click): try real browser/monitor fullscreen first (as media/player.js and
-     * media/compare.js did, which also enables the idle-bar auto-hide); fall back to VS Code Zen Mode (`focusMode`)
-     * only when the Fullscreen API is unavailable or refused by the host.
-     */
-    async function toggleFullscreen() {
-      if (fsBusy) return;
-      fsBusy = true;
-      try {
-        const root = doc && doc.documentElement;
-        if (doc && doc.fullscreenElement && typeof doc.exitFullscreen === 'function') {
-          await doc.exitFullscreen();
-        } else if (root && typeof root.requestFullscreen === 'function') {
-          await root.requestFullscreen();
-        } else {
-          postHost({ type: 'focusMode' });
-        }
-      } catch {
-        postHost({ type: 'focusMode' });
-      } finally {
-        fsBusy = false;
-      }
-    }
     /** The capture banner's and the add slot's "pick a video": the Folder Rail, else the host's picker. */
     const openPicker = () => { if (rail) rail.open(); else act.pickVideo(); };
     /** @type {Record<string, (...a: any[]) => any>} */
@@ -2242,10 +2215,7 @@
     const consumeDragClick = () => (tileDrag && tileDrag.wasRecentDrag())
       || (wheelPan && wheelPan.wasRecentPan()) || Date.now() - splitterEndedAt < DRAG_CLICK_MS;
 
-    // ---- fullscreen idle bar, Zen Mode Esc Esc, auto-pause hidden tabs, the go-to box ----
-    const idle = Input ? Input.createIdleController({ doc, win, isPlaying: () => tab().playing }) : null;
-    if (idle) cleanups.push(() => idle.dispose());
-    const zen = Input ? Input.createZenEscTracker({ win, onExitZen: () => postHost({ type: 'focusModeExited' }) }) : null;
+    // ---- auto-pause hidden tabs and the go-to box ----
     const vis = Input ? Input.createVisibilityController({
       doc, win, playback: transport.createVisibilityPlayback(!doc.hidden),
       isPlaying: () => tab().playing,
@@ -2600,7 +2570,7 @@
         const handler = keyTable[shortcut.action];
         return typeof handler === 'function' && handler('arg' in shortcut ? shortcut.arg : undefined, event) !== false;
       },
-      onUnhandledEscape(e) { zen?.onKey(e); },
+      onUnhandledEscape() {},
     });
 
     // ---- drag & drop a video file onto the player to compare ----
@@ -3318,23 +3288,7 @@
       if (!msg || disposed) return;
       if (msg.type === 'rail') { if (rail) rail.onMessage(msg); syncCapsule(tab().tiles.length >= 2); return; }
       if (msg.type === 'toast' || msg.type === 'capture') { inSession(() => platform.receive(msg)); return; }
-      if (msg.type === 'focusMode') { if (zen) zen.setActive(!!msg.active); return; }
-      // F fell back to Zen Mode, which centers the video: the host asks once per window (docs/keys.md).
-      if (msg.type === 'zenLayoutOffer') {
-        if (notices) {
-          notices.show({
-            kind: 'zenLayout',
-            text: 'Fullscreen uses VS Code\'s Zen Mode, which shows the video in a centered column. Fill the whole '
-              + 'screen instead? This turns off Zen Mode\'s centered layout for all of VS Code.',
-            action: { label: 'Fill the screen (all of VS Code)', id: 'zenFullWidth', close: true,
-              title: 'Sets zenMode.centerLayout to false in your user settings' },
-            settings: { label: 'Settings', id: 'zenLayoutSettings', title: 'Open the Zen Mode: Center Layout setting' },
-            hide: { label: 'Keep centered', id: 'hideZenLayoutNotice', close: true, title: 'Keep the centered column and stop asking' },
-          });
-        }
-        return;
-      }
-      if (msg.type === 'hideZenLayoutNotice') { if (notices) notices.hide('zenLayout'); return; }
+      if (msg.type === 'fullscreen') { inSession(() => platform.receive(msg)); return; }
       if (msg.type === 'setVisible') { if (vis) vis.setVisible(msg.visible !== false, msg.active !== false); return; }
       // A notice turned off in Settings: remembered, and closed if it shows (media/player.js).
       if (msg.type === 'hideReducedResNotice' || msg.type === 'hideSlowPlaybackNotice') {
@@ -3511,7 +3465,7 @@
       ab,
       /** The tile gesture and input controllers (null without their widget modules), for tests and the harness. */
       parts: {
-        glide, tileDrag, hover, seekHover, wheelPan, idle, zen, vis, gotoBox,
+        glide, tileDrag, hover, seekHover, wheelPan, vis, gotoBox,
         notices, insp, subs, frameExport, prefsSync, gotoResume, railCtl, overlay, bridge,
       },
       dispose: () => disposeAll(),

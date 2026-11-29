@@ -44,7 +44,7 @@ const { unifiedHtml } = require('./unified-html');
  * @property {() => any} [onOpenSettings]
  * @property {(m: PageMessage) => any} [onOpenUrl]
  * @property {(m: PageMessage) => any} [onExternal]
- * @property {(what: 'toggle' | 'exited') => any} [onFocusMode]
+ * @property {() => any} [onFullscreen]
  * @property {(m: PageMessage, s: UnifiedSession) => any} [onPlaybackPrefs]
  * @property {(m: PageMessage, s: UnifiedSession) => any} [onRailMessage]  'rail' and 'neighbour'
  * @property {(clip: UnifiedClip, m: PageMessage) => any} [onReadBlock]
@@ -610,8 +610,7 @@ function createUnifiedSession(deps) {
       case 'external': return deps.onExternal ? deps.onExternal(m) : undefined;
       // F: a webview may not go fullscreen itself, so it is Zen Mode, as the player's fallback was before.
       case 'fullscreen':
-      case 'focusMode': return deps.onFocusMode ? deps.onFocusMode('toggle') : undefined;
-      case 'focusModeExited': return deps.onFocusMode ? deps.onFocusMode('exited') : undefined;
+      case 'fullscreen': return deps.onFullscreen?.();
       case 'rail':
       case 'neighbour': return deps.onRailMessage ? deps.onRailMessage(m, session) : undefined;
       // A clip's file blocks and seek-bar thumbnails: by the tile's clip id, never a path from the page.

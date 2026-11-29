@@ -67,7 +67,7 @@ export class SessionController implements ISessionController {
       nextInFolder: caps.folderRail,
       setupFfmpeg: caps.nativeFfmpeg,
       transcode: caps.liveTranscode && this.engine.transcode !== null,
-      focusMode: caps.focusMode,
+      fullscreen: caps.fullscreen,
       copy: caps.clipboard,
       subtitles: this.engine.subtitles !== null,
       inspector: this.engine.inspector !== null,
@@ -139,7 +139,7 @@ export class SessionController implements ISessionController {
           width: p.railWidth, columns: p.railColumns, layout: p.railLayout,
         },
         capture: this.ui.capture.value,
-        focusMode: this.ui.focusMode.value,
+        fullscreen: this.ui.fullscreen.value,
         transcode: p.transcode,
         available: this.available,
       });
@@ -313,12 +313,8 @@ export class SessionController implements ISessionController {
         if (this.available.nextInFolder) this.send({ type: 'neighbour', direction: cmd.direction, auto: false });
         return;
       case 'toggleCapture': this.toggleCapture(); return;
-      case 'toggleFocusMode':
-        if (this.available.focusMode) {
-          const on = !this.ui.focusMode.peek();
-          this.ui.setFocusMode(on);
-          this.send({ type: 'focusMode', active: on });
-        }
+      case 'toggleFullscreen':
+        if (this.available.fullscreen) this.send({ type: 'fullscreen' });
         return;
       case 'setTranscodeMode':
         if (this.available.transcode) {
@@ -406,7 +402,7 @@ export class SessionController implements ISessionController {
       case 'toast': this.toast(e.text, e.ms); return;
       case 'notice': this.ui.notices.push(e.notice); return;
       case 'hideNotice': this.ui.notices.remove(e.id); return;
-      case 'focusMode': this.ui.setFocusMode(e.active); return;
+      case 'fullscreen': this.ui.setFullscreen(e.active); return;
       case 'goto':
         if (e.clipId !== undefined) this.withClock('retime', () => this.compare.setClock(e.clipId ?? ''));
         this.clock.pause();

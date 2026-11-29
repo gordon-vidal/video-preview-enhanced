@@ -483,11 +483,13 @@ test('folder rail, focus mode and capture on the desktop host', () => {
   assert.deepStrictEqual(s.chrome.value.rail, { available: true, open: true, width: 160, columns: 3, layout: 'grid' });
   run({ type: 'nextInFolder', direction: -1 });
   assert.deepStrictEqual(host.sentOf('neighbour').pop(), { type: 'neighbour', direction: -1, auto: false });
-  run({ type: 'toggleFocusMode' });
-  assert.strictEqual(s.chrome.value.focusMode, true);
-  assert.deepStrictEqual(host.sentOf('focusMode').pop(), { type: 'focusMode', active: true });
-  host.emit({ type: 'focusMode', active: false });
-  assert.strictEqual(s.chrome.value.focusMode, false);
+  run({ type: 'toggleFullscreen' });
+  assert.strictEqual(s.chrome.value.fullscreen, false);
+  assert.deepStrictEqual(host.sentOf('fullscreen').pop(), { type: 'fullscreen' });
+  host.emit({ type: 'fullscreen', active: true });
+  assert.strictEqual(s.chrome.value.fullscreen, true);
+  host.emit({ type: 'fullscreen', active: false });
+  assert.strictEqual(s.chrome.value.fullscreen, false);
   run({ type: 'setTranscodeMode', mode: 'always' }, { type: 'setupFfmpeg' }, { type: 'copyText', text: 'x' });
   assert.deepStrictEqual(host.sentOf('transcodePref').pop(), { type: 'transcodePref', mode: 'always' });
   assert.strictEqual(host.sentOf('setupFfmpeg').length, 1);
@@ -500,20 +502,20 @@ test('a web-like host hides and blocks what it cannot do', () => {
   const { s, host, run } = setup({ capabilities: WEB, facets: false });
   const a = s.chrome.value.available;
   assert.deepStrictEqual(
-    [a.folderRail, a.nextInFolder, a.setupFfmpeg, a.transcode, a.focusMode, a.subtitles, a.inspector, a.copy],
+    [a.folderRail, a.nextInFolder, a.setupFfmpeg, a.transcode, a.fullscreen, a.subtitles, a.inspector, a.copy],
     [false, false, false, false, false, false, false, true],
   );
   host.clear();
   run(
     { type: 'toggleRail' }, { type: 'setRailWidth', width: 300 }, { type: 'nextInFolder', direction: 1 },
-    { type: 'setOnEnd', mode: 'next' }, { type: 'toggleFocusMode' }, { type: 'setTranscodeMode', mode: 'always' },
+    { type: 'setOnEnd', mode: 'next' }, { type: 'toggleFullscreen' }, { type: 'setTranscodeMode', mode: 'always' },
     { type: 'setupFfmpeg' }, { type: 'openPanel', panel: 'tracks' }, { type: 'openPanel', panel: 'inspect' },
   );
   assert.deepStrictEqual(host.sent, []);
   assert.strictEqual(s.chrome.value.rail.open, false);
   assert.strictEqual(s.chrome.value.rail.width, 240);
   assert.strictEqual(s.transport.value.onEnd, 'off');
-  assert.strictEqual(s.chrome.value.focusMode, false);
+  assert.strictEqual(s.chrome.value.fullscreen, false);
   assert.strictEqual(s.chrome.value.transcode, 'auto');
   assert.strictEqual(s.chrome.value.panel, null);
   assert.strictEqual(s.capabilities.folderRail, false);

@@ -320,17 +320,10 @@ async function runHostAdapterContract(label, createAdapter) {
   host.post({ type: 'toast', text: 'Plain' });
   assert.deepStrictEqual(ofType(take(), 'toast')[0], { type: 'toast', text: 'Plain' }, at('toast without ms'));
 
-  // ---- focusMode (Zen Mode) ----
-  host.post({ type: 'focusMode', active: true });
-  assert.deepStrictEqual(ofType(take(), 'focusMode'), [{ type: 'focusMode', active: true }], at('focusMode on'));
-  host.post({ type: 'focusModeExited' });
-  assert.deepStrictEqual(ofType(take(), 'focusMode'), [{ type: 'focusMode', active: false }], at('focusModeExited turns it off'));
-  if (host.exitFocusMode) {
-    host.post({ type: 'focusMode', active: true });
-    take();
-    host.exitFocusMode();
-    assert.deepStrictEqual(ofType(take(), 'focusMode'), [{ type: 'focusMode', active: false }], at('leaving Zen Mode elsewhere is reported'));
-  }
+  host.post({ type: 'fullscreen' });
+  assert.deepStrictEqual(ofType(take(), 'fullscreen'), [{ type: 'fullscreen', active: true }], at('fullscreen on'));
+  host.post({ type: 'fullscreen' });
+  assert.deepStrictEqual(ofType(take(), 'fullscreen'), [{ type: 'fullscreen', active: false }], at('fullscreen off'));
 
   // ---- unknown or malformed messages are harmless ----
   for (const m of [undefined, null, {}, { type: 'noSuchMessage' }, { type: 'rail' }, { type: 'rail', op: 'activate', gen: -1, id: 'x' },

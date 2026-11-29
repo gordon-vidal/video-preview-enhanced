@@ -20,7 +20,7 @@ function make(more = {}) {
     onTitleChange: (t) => titles.push(t),
     onPlaybackPrefs: rec('playbackPrefs'), onCopyText: rec('copyText'), onSaveFrame: rec('saveFrame'),
     onOpenSettings: rec('openSettings'), onOpenUrl: rec('openUrl'), onExternal: rec('external'),
-    onFocusMode: rec('focusMode'), onRailMessage: rec('rail'), onReadBlock: rec('readBlock'), onThumb: rec('thumb'),
+    onFullscreen: rec('fullscreen'), onRailMessage: rec('rail'), onReadBlock: rec('readBlock'), onThumb: rec('thumb'),
     onDispose: rec('dispose'),
     ...more,
   });
@@ -176,8 +176,7 @@ const toasts = (posts) => posts.filter((m) => m.type === 'toast').map((m) => m.t
     await s.onMessage({ type: 'openSettings' });
     await s.onMessage({ type: 'openUrl' });
     await s.onMessage({ type: 'external', clipId: 'a.mp4' });
-    await s.onMessage({ type: 'focusMode' });
-    await s.onMessage({ type: 'focusModeExited' });
+    await s.onMessage({ type: 'fullscreen' });
     await s.onMessage({ type: 'rail', op: 'list' });
     await s.onMessage({ type: 'neighbour', dir: 1 });
     await s.onMessage({ type: 'readBlock', clipId: 'b.mp4', pos: 0, len: 10 });
@@ -187,14 +186,14 @@ const toasts = (posts) => posts.filter((m) => m.type === 'toast').map((m) => m.t
     await s.onMessage(null);
     await s.onMessage({ type: 'unknown' });
     assert.deepStrictEqual(calls.map((c) => c[0]), ['playbackPrefs', 'copyText', 'saveFrame', 'openSettings', 'openUrl',
-      'external', 'focusMode', 'focusMode', 'rail', 'rail', 'readBlock', 'thumb']);
+      'external', 'fullscreen', 'rail', 'rail', 'readBlock', 'thumb']);
     assert.strictEqual(calls[0][1].volume, 0.5);
     assert.strictEqual(calls[0][2], s);
     assert.strictEqual(calls[1][1], '42');
-    assert.deepStrictEqual([calls[6][1], calls[7][1]], ['toggle', 'exited']);
-    assert.strictEqual(calls[10][1].fsPath, '/v/b.mp4');
-    assert.strictEqual(calls[10][2].pos, 0);
-    assert.strictEqual(calls[11][1].id, 'a.mp4');
+    assert.equal(calls[6][1], undefined);
+    assert.strictEqual(calls[9][1].fsPath, '/v/b.mp4');
+    assert.strictEqual(calls[9][2].pos, 0);
+    assert.strictEqual(calls[10][1].id, 'a.mp4');
   }
 
   { // Clip descriptors: probed facts reach the page (sessionState, openVideo, replaceTile), paths never do.

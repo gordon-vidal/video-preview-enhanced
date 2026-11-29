@@ -256,9 +256,6 @@ function slowProbe(delays) {
       await v.send({ type: 'compareDrop', uris: [U(b).toString()] });
       assert.deepStrictEqual(joined(v), ['rotated.mp4']);
       assert.deepStrictEqual([ctx('videoPreviewEnhanced.activeSingle'), ctx('videoPreviewEnhanced.activeCompare')], [false, true], 'grown in place: a Compare');
-      // F: a webview cannot go fullscreen on its own: Zen Mode, as the old player's fallback.
-      await v.send({ type: 'fullscreen' });
-      assert.ok((V.executed || []).some((e) => e[0] === 'workbench.action.toggleZenMode'), 'F toggles Zen Mode');
       v.panel.active = false;
       v.setVisible(true);
       assert.deepStrictEqual([ctx('videoPreviewEnhanced.activeSingle'), ctx('videoPreviewEnhanced.activeCompare')], [false, false], 'not active: neither');

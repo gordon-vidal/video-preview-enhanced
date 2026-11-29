@@ -1,6 +1,6 @@
 // @ts-check
 // Shared webview input interactions (Phase 2 of the player UI seam, media/player-ui.js): the seek bar hover tip,
-// wheel-to-step / Ctrl+wheel zoom / drag-to-pan on the stage, fullscreen idle hiding of the bar, the Zen Mode
+// wheel-to-step / Ctrl+wheel zoom / drag-to-pan on the stage, 
 // Esc-Esc tracker, auto-pause on hidden tabs, the polite live region, and the go-to frame / time box. Player
 // (media/player.js) and Compare (media/compare.js) each had their own copy of these; this module is the one copy
 // both can call, over injected `doc` / `win` so the millisecond Node tests (test/host/player_ui_input_test.js) drive
@@ -222,69 +222,7 @@
   /** The Ctrl+wheel zoom factor: exp(-deltaY * 0.002), with deltaY clamped to ±300 (one notch ≈ ×1.22). */
   const zoomFactor = (/** @type {number} */ deltaY) => Math.exp(-clamp(Number(deltaY) || 0, -300, 300) * 0.002);
 
-  // ---- 3. idle bar in fullscreen ---------------------------------------------------------------------
-
-  /**
-   * Hides the bar (`body.idle`) after `timeoutMs` without input while fullscreen and playing; any mouse move,
-   * focus move (a keyboard user tabbing to the hidden bar), key or fullscreen change shows it again.
-   * @param {{ doc: any, win: any, isFullscreen?: () => boolean, isPlaying: () => boolean, isSuppressed?: () => boolean,
-   *   timeoutMs?: number }} o
-   */
-  function createIdleController({ doc, win, isFullscreen = () => !!doc.fullscreenElement, isPlaying,
-    isSuppressed = () => false, timeoutMs = 2500 }) {
-    let timer = 0;
-    const can = () => isFullscreen() && isPlaying() && !isSuppressed();
-    function wake() {
-      doc.body.classList.remove('idle');
-      if (timer) win.clearTimeout(timer);
-      timer = 0;
-      if (!can()) return;
-      timer = win.setTimeout(() => {
-        timer = 0;
-        if (can()) doc.body.classList.add('idle'); // the state may have changed while waiting
-      }, timeoutMs);
-    }
-    const events = ['mousemove', 'focusin', 'keydown', 'fullscreenchange'];
-    for (const ev of events) doc.addEventListener(ev, wake);
-    return {
-      wake,
-      isIdle: () => doc.body.classList.contains('idle'),
-      dispose() {
-        for (const ev of events) doc.removeEventListener(ev, wake);
-        if (timer) win.clearTimeout(timer);
-        timer = 0;
-        doc.body.classList.remove('idle');
-      },
-    };
-  }
-
-  // ---- 4. Zen Mode Esc Esc ---------------------------------------------------------------------------
-
-  /**
-   * VS Code leaves Zen Mode on Esc Esc. The page sees both keys; this tells the host when it happened so its Zen
-   * flag stays in sync. The caller passes Escape keys that no earlier handler (menus, panels) consumed.
-   * @param {{ win?: any, windowMs?: number, onExitZen: () => void, now?: () => number }} o
-   */
-  function createZenEscTracker({ win, windowMs = 1000, onExitZen, now = clockOf(win) }) {
-    let active = false;
-    let lastEscAt = -Infinity;
-    return {
-      /** Follows `body.maxi` (the host's Zen Mode / maximised state). */
-      setActive(/** @type {boolean} */ on) { active = !!on; if (!active) lastEscAt = -Infinity; },
-      get active() { return active; },
-      /** Returns true when this key completed an Esc Esc. Never consumes the key. */
-      onKey(/** @type {any} */ e) {
-        if (!e || e.key !== 'Escape' || e.repeat || !active) return false;
-        const t = now();
-        if (t - lastEscAt <= windowMs) { lastEscAt = -Infinity; onExitZen(); return true; }
-        lastEscAt = t;
-        return false;
-      },
-      reset() { lastEscAt = -Infinity; },
-    };
-  }
-
-  // ---- 5. visibility: auto-pause hidden tabs ---------------------------------------------------------
+  // ---- 3. visibility: auto-pause hidden tabs ---------------------------------------------------------
 
   /**
    * Background tabs keep their webview alive; they must not play unseen. Hidden (the page's visibilitychange or
@@ -429,7 +367,7 @@
 
   const api = {
     DOT, TIP_EDGE, PAN_THRESHOLD, PAN_CLICK_GUARD, PAN_IGNORE, fmtClock, zoomFactor,
-    formatSeekTip, formatSeekAria, bindSeekHover, bindStageWheelAndPan, createIdleController, createZenEscTracker,
+    formatSeekTip, formatSeekAria, bindSeekHover, bindStageWheelAndPan, 
     createVisibilityController, createLiveAnnouncer, parseGoto, createGotoBox,
   };
   // checkJs: end

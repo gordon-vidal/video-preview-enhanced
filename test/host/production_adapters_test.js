@@ -108,7 +108,7 @@ function makeBridge(/** @type {{ page?: string, boot?: string }} */ env = { page
   await runHostAdapterContract('production HostAdapter', () => {
     const b = makeBridge();
     // The fake's own record of what reached the host, so the contract checks the round trip too.
-    return Object.assign(b.host, { snapshot: b.fake.snapshot, broadcastPrefs: b.fake.broadcastPrefs, exitFocusMode: b.fake.exitFocusMode });
+    return Object.assign(b.host, { snapshot: b.fake.snapshot, broadcastPrefs: b.fake.broadcastPrefs, exitFullscreen: b.fake.exitFullscreen });
   });
 
   // ---- engine: metadata from the players ----
