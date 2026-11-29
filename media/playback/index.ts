@@ -12,4 +12,6 @@ export type {
   SeekedEvent, StatsEvent,
 } from './decoder-port';
 export { AudioOutput } from './audio-output';
+export { MediaClock } from './media-clock';
+export type { AnchorEvent, AnchorWhy, ClockSource } from './media-clock';
 export type { AudioBackend } from './audio-output';

@@ -60,9 +60,10 @@ function findFfmpeg() {
 
 /** One VS Code instance with its own temporary profile, on its own hidden desktop. */
 class HiddenCode {
-  constructor({ code, settings, env: extraEnv, devPath = true, keep = false, tag = 'vpe' }) {
+  constructor({ code, settings, env: extraEnv, devPath = true, keep = false, tag = 'vpe', trustedInput = false }) {
     this.code = code;
     this.devPath = devPath;
+    this.trustedInput = trustedInput;
     this.keep = keep;
     this.dir = fs.mkdtempSync(path.join(os.tmpdir(), `${tag}-vscode-`));
     this.desktop = `${tag}-${process.pid}-${path.basename(this.dir).slice(-6)}`;
@@ -96,6 +97,15 @@ class HiddenCode {
     this.stopped = false;
   }
 
+  /** Attaches a client without taking ownership of the profile or the launcher. */
+  static attach(state) {
+    const vs = Object.assign(Object.create(HiddenCode.prototype), state, {
+      jobs: new Set(), waiters: new Set(), lines: [], pos: fs.statSync(state.log).size,
+    });
+    vs.tail = setInterval(() => vs.readLog(), 150);
+    return vs;
+  }
+
   /** The wrapper's Windows job also owns descendants whose original parent has exited. */
   launch(args, onOutput = () => {}) {
     if (this.stopping || this.stopped) throw new Error('VS Code profile is closing');
@@ -116,9 +126,10 @@ class HiddenCode {
   }
 
   /** Launches Code.exe on the hidden desktop; extra args (e.g. a file) go on its command line. */
-  async start(extra = []) {
+  async start(extra = [], timeout = 60000) {
     const args = [...this.profileArgs(), '--skip-welcome', '--skip-release-notes',
       '--disable-workspace-trust', '--disable-telemetry', '--new-window'];
+    if (this.trustedInput) args.push('--remote-debugging-port=0');
     if (this.devPath) args.push(`--extensionDevelopmentPath=${ROOT}`);
     args.push(this.work, ...extra);
     this.pid = await new Promise((resolve, reject) => {
@@ -126,7 +137,7 @@ class HiddenCode {
         const match = /^(\d+)\r?\n/.exec(out);
         if (match) { clearTimeout(timer); resolve(Number(match[1])); }
       });
-      const timer = setTimeout(() => { job.child.kill(); reject(new Error('hidden VS Code launch timed out')); }, 60000);
+      const timer = setTimeout(() => { job.child.kill(); reject(new Error('hidden VS Code launch timed out')); }, timeout);
       job.closed.then(({ code, out, err }) => {
         clearTimeout(timer);
         reject(new Error(`hidden VS Code exited ${code}: ${err || out}`));
@@ -217,6 +228,11 @@ class HiddenCode {
   async kill() {
     this.stopping = true;
     clearInterval(this.tail);
+    for (const waiter of this.waiters) {
+      clearTimeout(waiter.timer);
+      waiter.reject(new Error('VS Code profile is closing'));
+    }
+    this.waiters.clear();
     const jobs = [...this.jobs];
     for (const { child } of jobs) child.kill();
     await Promise.all(jobs.map((job) => job.closed));

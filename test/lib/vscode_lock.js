@@ -18,10 +18,11 @@ async function acquireVscodeLock(layer) {
   if (process.platform !== 'win32') return null; // Only Windows can run the hidden desktop.
   let waitingFor;
   for (;;) {
-    const { acquired, layer: heldLayer, pid, started, note } = lockAction('acquire', layer, process.pid);
+    const { acquired, warm, layer: heldLayer, pid, started, note } = lockAction('acquire', layer, process.pid);
     if (acquired) {
       const children = [];
       return {
+        token: acquired, warm,
         track(childPid) {
           children.push(lockAction('track', acquired, layer, childPid).tracked);
         },
@@ -36,4 +37,10 @@ async function acquireVscodeLock(layer) {
   }
 }
 
-module.exports = { acquireVscodeLock };
+function registerWarmOwner(pid, request, workspace, executable) {
+  const token = process.env.VPE_RUNNER_LOCK;
+  if (!token) throw new Error('Use test/run.js to start a served instance');
+  lockAction('warm', token, pid, request, workspace, executable);
+}
+
+module.exports = { acquireVscodeLock, registerWarmOwner };

@@ -18,7 +18,8 @@ Four layers, each with one job. Lower layers carry the detail; real VS Code prov
   one-line reason in your report or PR, so a reviewer can see what was left out. Rerun an individual layer-3 case or result with
   `--grep "^scenario/case$"` or `--grep "^scenario/case/result$"`. `--rerun-failed` selects failures from the newest
   saved report. The runner waits for CPU load to settle before each scenario. For a fast real-editor smoke pass (~3-4 min covering every real-VS-Code
-  boundary: `seeking`, `multiview-native`, `picture-size`, `ui`), run `node test/run.js vscode --smoke`; keep the
+  boundary: `seeking`, `multiview-native`, `picture-size`, `ui`), run `node test/run.js vscode --thin       # independent checks over 10 real VS Code boundaries
+node test/run.js vscode --smoke`; keep the
   full layer-3 run for releases. `--changed` is only a hint: it selects by file name, and the core player files
   are in nearly every scenario, so it usually picks the whole layer.
 - **Before a release:** everything, including layer 4 against the last release's numbers. Only a release must have
@@ -202,7 +203,9 @@ exports against namespace and lazy consumers before removing them.
 - **Layer 3** (`test/vscode/scenarios.js`, `test/vscode/README.md`): the scenarios of
   `test/vscode/scenario_list.js`; `--changed` picks them by `test/vscode/scenario_map.js`, and `--smoke` runs
   the fast-merge preset (`SMOKE` in `test/vscode/scenario_map.js`; `--smoke --explain` prints what it picks
-  without starting VS Code).
+  without starting VS Code). The opt-in `--thin` suite runs checks as `scenario/check` with a fresh fixture
+  and a 60 s check budget (scaled like the other layer-3 budgets). Use `--grep '^scenario/check$'` for one
+  check and `--release` with `--thin` to include file-icon checks.
 - **Layer 4** (`test/perf/run.js`): benches of `test/perf/benches.js`, compared with `test/perf/results/`.
 - Run layers 3 and 4 through `test/run.js`. They share `vpe-vscode-lock` in the system temp directory
   across worktrees. A waiting runner prints the holder and starts after it releases the lock.

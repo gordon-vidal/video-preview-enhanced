@@ -505,7 +505,9 @@ class EncodedStream {
     const active = [this.w, this.h];
     return {
       size: active, pendingRestart, targetSize: pendingRestart ? this.debugResizeTarget ?? null : active,
-      tier: this.tier, slowLink: !!this.debugSlowLink,
+      tier: this.tier, slowLink: !!this.debugSlowLink, tonemap: this.tonemapOk,
+      ffmpegProcesses: [this.proc, this.audioProc, this.standby]
+        .filter((p) => p?.pid && p.exitCode === null && !p.signalCode).length,
     };
   }
 

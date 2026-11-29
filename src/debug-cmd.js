@@ -15,7 +15,7 @@ const DEBUG_COMMANDS = new Set([
   'videoPreviewEnhanced.openWith', 'videoPreviewEnhanced.playSequence', 'videoPreviewEnhanced.compareWith',
   'videoPreviewEnhanced.addToCompareFromPlayer',
   'videoPreviewEnhanced.showLog', 'workbench.action.closeActiveEditor', 'workbench.action.closeAllEditors', 'workbench.action.reloadWindow',
-  'notifications.clearAll', 'videoPreviewEnhanced.exportRange', 'videoPreviewEnhanced.addFromExplorer', 'videoPreviewEnhanced.stopAddFromExplorer', 'workbench.files.action.refreshFilesExplorer',
+  'videoPreviewEnhanced.loadSubtitles', 'notifications.clearAll', 'videoPreviewEnhanced.exportRange', 'videoPreviewEnhanced.addFromExplorer', 'videoPreviewEnhanced.stopAddFromExplorer', 'workbench.files.action.refreshFilesExplorer',
   'videoPreviewEnhanced.exportVideoRange', 'videoPreviewEnhanced.exportCompareVideoRange',
 ]);
 
@@ -31,6 +31,12 @@ const DEBUG_COMMANDS = new Set([
  * @param {(hook: ((items: any[]) => Promise<any>) | null) => void} deps.setPickHook  src/comparepick.js
  * @param {(context: any, url: string, where: string) => Promise<any>} deps.openUrl
  * @param {(uri: any) => Promise<any>} deps.openLink
+ * @param {() => number} [deps.popupShown]
+ * @param {() => number} [deps.onboardingDecisions]
+ * @param {() => boolean} [deps.onboardingPending]
+ * @param {() => void} [deps.resetOffers]
+ * @param {() => void} [deps.resetLinkSimulator]
+ * @param {() => any} [deps.linkStats]
  * @param {() => void} deps.resetTools  forget the found ffmpeg (PATH may have changed)
  * @param {(files: any[] | undefined) => void} deps.setCompareFiles  the open dialog's result for the next Start Compare
  * @param {(viewer: any, index: number, uri: any) => Promise<any>} [deps.replaceClip]  a viewer's video at index replaced
@@ -88,6 +94,12 @@ function createDebugCommands(deps) {
     if (logFile) {
       const cmdFile = `${logFile}.cmd`;
       let seen = 0;
+      let savedClipboard;
+      const restoreClipboard = async () => {
+        if (savedClipboard === undefined) return;
+        await vscode.env.clipboard.writeText(savedClipboard);
+        savedClipboard = undefined;
+      };
       fs.watchFile(cmdFile, { interval: 300 }, () => {
         fs.readFile(cmdFile, 'utf8', (err, text) => {
           if (err) return;
@@ -95,6 +107,11 @@ function createDebugCommands(deps) {
           for (const line of lines.slice(seen)) {
             try {
               const c = JSON.parse(line);
+              if (c.resetAndReload) {
+                fs.writeFileSync(cmdFile, '');
+                vscode.commands.executeCommand('workbench.action.reloadWindow');
+                continue;
+              }
               if (c.command) {
                 if (DEBUG_COMMANDS.has(c.command)) vscode.commands.executeCommand(c.command, c.arg ? vscode.Uri.file(c.arg) : undefined);
                 else log(`debug command not allowed: ${c.command}`);
@@ -147,13 +164,32 @@ function createDebugCommands(deps) {
               if (c.env) {
                 for (const [k, v] of Object.entries(c.env)) { if (v === null) delete node.process.env[k]; else node.process.env[k] = String(v); }
                 resetTools(); // PATH may have gained or lost ffmpeg
+                if ('VPE_SIMULATE_LINK' in c.env) deps.resetLinkSimulator?.();
                 log(`debug done ${c.id} env`);
                 continue;
               }
               if (c.resetState) {
-                const keys = context.globalState.keys();
-                Promise.all(keys.map((k) => context.globalState.update(k, undefined)))
-                  .then(() => log(`debug done ${c.id} resetState ${keys.length}`), (e) => log(`debug done ${c.id} resetState failed: ${e && e.message || e}`));
+                const reset = async () => {
+                  const full = c.resetState.full === true;
+                  if (full && c.resetState.closeEditors) {
+                    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+                    await vscode.commands.executeCommand('notifications.clearAll');
+                  }
+                  if (full) {
+                    await restoreClipboard();
+                    deps.resetOffers?.();
+                  }
+                  const stores = [context.globalState, full && context.workspaceState].filter(Boolean);
+                  const cfg = vscode.workspace.getConfiguration();
+                  const keys = full ? c.resetState.settingsKeys || [] : [];
+                  await Promise.all([
+                    ...stores.flatMap((store) => store.keys().map((k) => store.update(k, undefined))),
+                    ...keys.filter((/** @type {string} */ k) => !cfg.inspect || cfg.inspect(k)?.globalValue !== undefined)
+                      .map((/** @type {string} */ k) => cfg.update(k, undefined, vscode.ConfigurationTarget.Global)),
+                  ]);
+                };
+                reset().then(() => log(`debug done ${c.id} resetState`),
+                  (e) => log(`debug done ${c.id} resetState failed: ${e && e.message || e}`));
                 continue;
               }
               if (c.tabs) { // the editor tabs, for tests (compare takes a player's place)
@@ -176,8 +212,35 @@ function createDebugCommands(deps) {
                 }
                 continue;
               }
+              if (c.clipboard) {
+                const action = async () => {
+                  if (c.clipboard === 'snapshot') {
+                    await restoreClipboard();
+                    savedClipboard = await vscode.env.clipboard.readText();
+                    await vscode.env.clipboard.writeText('');
+                  } else if (c.clipboard === 'restore') {
+                    await restoreClipboard();
+                  } else if (c.clipboard === 'verify' && savedClipboard !== undefined) {
+                    const current = await vscode.env.clipboard.readText();
+                    return current.startsWith('vscode://')
+                      && current.includes(encodeURIComponent(String(c.expected)));
+                  } else {
+                    throw new Error('invalid clipboard check');
+                  }
+                  return true;
+                };
+                action().then((matched) => log(`debug clipboard ${JSON.stringify({ id: c.id, matched })}`),
+                  () => log(`debug clipboard ${JSON.stringify({ id: c.id, error: 'clipboard operation failed' })}`));
+                continue;
+              }
               if (c.hostState) {
-                log(`debug host ${JSON.stringify({ id: c.id, viewers: named(c).map((v) => v.debugState()) })}`);
+                const tabs = (vscode.window.tabGroups?.all || []).flatMap((/** @type {any} */ group) =>
+                  group.tabs.map((/** @type {any} */ t) => ({ label: t.label, active: t.isActive, viewType: t.input?.viewType })));
+                log(`debug host ${JSON.stringify({ id: c.id, tabs, hostPid: node.process.pid, popupShown: deps.popupShown?.() ?? 0,
+                  onboardingDecisions: deps.onboardingDecisions?.() ?? 0,
+                  onboardingPending: deps.onboardingPending?.() ?? false,
+                  restoredTabs: tabs.filter((t) => t.viewType?.startsWith('videoPreviewEnhanced.')).map((t) => t.label),
+                  link: deps.linkStats?.() ?? null, viewers: named(c).map((v) => v.debugState()) })}`);
                 continue;
               }
               if (c.compare) { for (const v of comparing()) v.post({ ...c, type: 'debug' }); continue; }
@@ -216,7 +279,7 @@ function createDebugCommands(deps) {
                   for (const m of text.matchAll(/\{\s*"key":\s*"([^"]+)",\s*"command":\s*"([^"]+)"(?:,\s*"when":\s*"((?:[^"\\]|\\.)*)")?/g)) {
                     if (want.has(m[1].toLowerCase()) || [...want].some((w) => m[1].toLowerCase().startsWith(`${w} `))) found.push({ key: m[1], command: m[2], when: m[3] || '' });
                   }
-                  log(`debug keybindings ${JSON.stringify({ size: text.length, found })}`);
+                  log(`debug keybindings ${JSON.stringify({ id: c.id, size: text.length, found })}`);
                   await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
                 }, (e) => log(`debug keybindings failed: ${e && e.message || e}`));
                 continue;

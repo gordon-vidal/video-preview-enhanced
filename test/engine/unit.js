@@ -177,6 +177,32 @@ test('#6 the clock waits for an accurate seek and starts at its target', () => {
   assert.ok(Math.abs(P.now.call(p) - 5.5) < 1e-9);
 });
 
+test('user seeks, pause and rate changes forget a slow episode; keyframe skips do not', () => {
+  const slow = () => {
+    const p = player({ playing: true, whenSlow: 'skip', shownT: 0, meta: { duration: 60, size: 1e6 } });
+    P.anchor.call(p, 0);
+    p.catchUpPolicy.nothingToSkip();
+    p.behindUntil = 1e9;
+    P.skipTo.call(p, 5);
+    P.skipTo.call(p, 10);
+    assert.deepEqual([p.autoEvery, p.catchUpPolicy.state.skips.length, !!p.behindUntil], [true, 2, true],
+      'internal keyframe skips keep the episode');
+    return p;
+  };
+  const forgot = (p, how) => assert.deepEqual([p.autoEvery, p.catchUpPolicy.state.skips.length, p.behindUntil],
+    [false, 0, 0], how);
+  ctx.perfNow = 1000;
+  let p = slow();
+  P.setRate.call(p, 0.5);
+  forgot(p, 'setRate');
+  p = slow();
+  P.pause.call(p);
+  forgot(p, 'pause');
+  p = slow();
+  P.seekTime.call(p, 20);
+  forgot(p, 'seek');
+});
+
 test('#6 every-frame mode keeps up when frames are decoded past the clock', () => {
   ctx.perfNow = 0;
   const p = player({ playing: true, fps: 120, amode: 'none', eof: true, shownT: 0 });
@@ -1080,7 +1106,7 @@ test('unmuting after playing on a suspended AudioContext hands the clock to audi
   resolveResume();
   await new Promise((r) => setTimeout(r, 0));
 
-  // Before the next tick, now() must still read from the outgoing timer clock (5.0 s), never the stale anchorMedia (0 s).
+  // Before the next tick, now() must still read from the outgoing timer clock (5.0 s), never the stale anchor (0 s).
   assert.strictEqual(L.prototype.audioMaster.call(p), true);
   assert.strictEqual(p.anchoredOnAudio, false);
   assert.ok(Math.abs(L.prototype.now.call(p) - 5.0) < 1e-6, `now() jumped to ${L.prototype.now.call(p)} instead of staying at 5.0`);

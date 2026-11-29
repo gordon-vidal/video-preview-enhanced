@@ -302,6 +302,7 @@ class NativeDecoder {
         if (this.channel !== ch || this.link !== 'pending') return;
         clearTimeout(this.connectTimer);
         this.link = 'stream';
+        this.frameServerTransport = kind;
         this.log(`native transport: ${kind} (127.0.0.1:${frameserver.port}, connected after ${Date.now() - this.connectFrom} ms)`);
         this.settled();
         this.flushWaiting();
@@ -739,6 +740,15 @@ class NativeDecoder {
         if (!this.channel.sendEnd(gen)) this.toMessages('connection gone');
       } else this.post({ type: 'batch', gen, eof: true, video: [], audio: [] });
     }
+  }
+
+  debugState() {
+    return {
+      transport: this.link === 'stream' ? this.frameServerTransport : this.link,
+      size: [this.w, this.h],
+      pendingRestart: !!this.resizePending,
+      ffmpegProcesses: [this.proc, this.standby].filter((p) => p?.pid && p.exitCode === null && !p.signalCode).length,
+    };
   }
 
   /** Starting, or frames went to the webview in the last 1.5 s (playing; a paused player stops asking). */

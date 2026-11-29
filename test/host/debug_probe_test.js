@@ -1,10 +1,79 @@
 'use strict';
-// node test/host/debug_probe_test.js: Layer 1 unit tests for media/debug-probe.js
+// node test/run.js unit --grep debug_probe: Layer 1 unit tests for media/debug-probe.js
 // (installing, command dispatch, probe queries, passive 60Hz continuity telemetry sampling/reporting,
 // generation boundaries across seeks/loops, pageErrors, and idempotent teardown).
 const assert = require('node:assert/strict');
 const VpeDebugProbe = require('../../media/debug-probe');
 const { load } = require('./mock_vscode');
+const { createDebugCommands } = require('../../src/debug-cmd');
+
+async function resetProbe(full) {
+  const config = new Map([['files.associations', { '*.video': 'video' }], ['unrelated', true]]);
+  const store = (key) => {
+    const values = new Map([[key, true]]);
+    return { keys: () => [...values.keys()], update: async (k) => values.delete(k) };
+  };
+  const context = { globalState: store('global'), workspaceState: store('workspace'), subscriptions: [] };
+  let onWrite;
+  let done;
+  const completed = new Promise((resolve) => { done = resolve; });
+  const command = { id: 7, resetState: full ? { full: true, settingsKeys: ['files.associations'] } : true };
+  createDebugCommands({
+    logFile: 'fixture',
+    log: done,
+    fs: {
+      watchFile: (_, options, listener) => { onWrite = listener; },
+      readFile: (_, encoding, callback) => callback(null, JSON.stringify(command)),
+    },
+    vscode: {
+      commands: { executeCommand: async () => {} },
+      workspace: { getConfiguration: () => ({ update: async (key) => config.delete(key) }) },
+      ConfigurationTarget: { Global: 1 },
+    },
+  }).install(context);
+  onWrite();
+  assert.equal(await completed, 'debug done 7 resetState');
+  assert.deepEqual(context.globalState.keys(), []);
+  assert.deepEqual(context.workspaceState.keys(), full ? [] : ['workspace']);
+  assert.equal(config.has('files.associations'), !full);
+  assert.equal(config.get('unrelated'), true);
+}
+
+async function clipboardProbe() {
+  let current = 'private clipboard fixture';
+  const original = current;
+  const logged = [];
+  let command = '';
+  let onWrite;
+  let done;
+  createDebugCommands({
+    logFile: 'fixture',
+    log: (line) => { logged.push(line); done(line); },
+    fs: {
+      watchFile: (_, options, listener) => { onWrite = listener; },
+      readFile: (_, encoding, callback) => callback(null, command),
+    },
+    vscode: { env: { clipboard: {
+      readText: async () => current,
+      writeText: async (value) => { current = value; },
+    } } },
+  }).install({ subscriptions: [] });
+
+  async function request(clipboard) {
+    const result = new Promise((resolve) => { done = resolve; });
+    command += JSON.stringify({ clipboard, expected: 'sample.mp4' }) + '\n';
+    onWrite();
+    return JSON.parse((await result).slice('debug clipboard '.length));
+  }
+
+  assert.deepEqual(await request('snapshot'), { matched: true });
+  assert.equal((await request('verify')).matched, false);
+  current = 'vscode://example.player/open?file=sample.mp4';
+  assert.equal((await request('verify')).matched, true);
+  assert.equal((await request('restore')).matched, true);
+  assert.equal(current, original);
+  assert.ok(logged.every((line) => !line.includes(original) && !line.includes('vscode://')));
+}
 
 function makeElem(id = '', tagName = 'DIV') {
   const attrs = {};
@@ -251,6 +320,9 @@ function createHarness(initialPlayer = null) {
 
 // 1. HTML script wiring in src/extension.js: debug-probe.js loads with CSP nonce before player.js.
 (async () => {
+  await clipboardProbe();
+  await resetProbe(false);
+  await resetProbe(true);
   const path = require('node:path');
   const h = load({});
   const s = h.open(path.join(__dirname, '..', '..', 'media', 'probe', 'hevc_10_2160.mkv'));
@@ -303,6 +375,8 @@ function createHarness(initialPlayer = null) {
     isPlaying: () => playing,
     currentTime: () => t,
     currentFrame: () => frame,
+    ac: { state: 'running', currentTime: 2.5 },
+    loopWraps: 2,
     audioMaster: () => true,
     play: () => { playing = true; },
     pause: () => { playing = false; },
@@ -311,6 +385,9 @@ function createHarness(initialPlayer = null) {
     now: () => t,
   };
   h.setPlayer(p);
+  const playback = h.askProbe('state');
+  assert.deepEqual(playback.audioClock, { master: true, state: 'running', contextTime: 2.5 });
+  assert.equal(playback.loopWraps, 2);
 
   h.sendDebug({ action: 'seek', t: 1.5 });
   assert.deepEqual(seeks, [1.5]);

@@ -61,6 +61,11 @@ const sample = { ratio: 0.4, native: false };
   assert.strictEqual(t.calls.setup, 1, '"Set up ffmpeg" runs the setup flow');
   await t.offers.maybeOnboard();
   assert.strictEqual(t.shown.length, 1, 'once per session');
+  assert.equal(t.offers.onboardingDecisions(), 2);
+  assert.equal(t.offers.popupShown(), t.shown.length);
+  t.offers.reset();
+  assert.equal(t.offers.onboardingDecisions(), 0);
+  assert.equal(t.offers.popupShown(), 0);
 
   t = make({ answers: [decide.ONBOARD_BUILTIN] });
   await t.offers.maybeOnboard();

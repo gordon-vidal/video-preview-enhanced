@@ -11,7 +11,7 @@
 const { GLRenderer, matrixBySize } = VpeGlRenderer;
 const { taggedMatrix, h264Config, hdrLabel, toWebAudio, AUDIO_CODECS, speedText,
   nv12ToI420 } = VpeCodecUtils;
-const { timeline, seekPlanner, transport, clock: clockApi, decoderPort, AudioOutput } = /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
+const { timeline, seekPlanner, transport, clock: clockApi, decoderPort, AudioOutput, MediaClock } = /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
 const { memFor, pictureArea, startupTimeline, mark } = VpeDecoderBoot;
 
 // eslint-disable-next-line no-unused-vars
@@ -619,7 +619,7 @@ function createEngine(env) {
         beforeWakeEnds: () => {
           const held = this.now();
           return () => {
-            if (this.playing && !this.disposed) this.anchor(held);
+            if (this.playing && !this.disposed) this.anchor(held, 'wake');
             wake();
           };
         },
@@ -1298,6 +1298,7 @@ function createEngine(env) {
 
     /** At drained EOF the complete pass can restart without resetting either decoder. */
     restartLoop(now, end) {
+      this.loopWraps = (this.loopWraps || 0) + 1;
       const start = this.startT || 0;
       const cache = this.loopCache;
       if (!cache?.video.length || cache.video.some((fr) => !fr.yuv)) {
@@ -1561,13 +1562,31 @@ function createEngine(env) {
 
     setWhenSlow(value) {
       this.whenSlow = value;
-      this.autoEvery = false;
+      this.catchUpPolicy.reset();
       if (this.nonRef) this.setNonRef(false);
-      this.skipLog = [];
       toast(this.whenSlow === 'every' ? 'When slow: show every frame' : 'When slow: skip frames, keep time');
     }
 
     // ---- clock ------------------------------------------------------------
+
+    // Lazy: the engine tests build players without the constructor.
+    get mediaClock() {
+      if (!this.ownClock) {
+        this.ownClock = new MediaClock(clock, () => this.audioOutput,
+          (e) => log(`clock listener failed: ${e && e.message || e}`));
+        this.ownClock.onAnchor((e) => this.audioOutput.onAnchor(e, true));
+      }
+      return this.ownClock;
+    }
+
+    get anchoredOnAudio() { return this.mediaClock.master() === 'audio'; }
+
+    get catchUpPolicy() { return this.ownCatchUp || (this.ownCatchUp = transport.createCatchUp()); }
+    get behindUntil() { return this.catchUpPolicy.state.behindUntil; }
+    set behindUntil(t) { this.catchUpPolicy.state.behindUntil = t || 0; }
+    get autoEvery() { return this.catchUpPolicy.state.autoEvery; }
+    get nonRef() { return this.catchUpPolicy.state.nonRef; }
+    get fast() { return this.catchUpPolicy.state.fast; }
 
     audioMaster() { return this.audioOutput.master(this.rate); }
 
@@ -1577,8 +1596,7 @@ function createEngine(env) {
     }
 
     syncAudioClock(now) {
-      const master = this.audioMaster();
-      if (this.playing && (this.anchoredOnAudio !== master || (master && !this.audioOutput.running()))) this.anchor(now);
+      if (this.playing) this.mediaClock.syncMaster(now);
     }
 
     // checkJs: start
@@ -1591,7 +1609,7 @@ function createEngine(env) {
       this.followerClock = clockFn;
       if (clockFn) {
         this.loopCache = null;
-        this.behindUntil = 0;
+        this.catchUpPolicy.clearBehind();
         this.waitPic = false;
       }
       if (this.playing) this.holdAt(clockFn ? clockFn() : time);
@@ -1600,7 +1618,7 @@ function createEngine(env) {
     /** Restart sound and anchor the local clock at an absolute media timestamp. @param {number} mediaTime */
     holdAt(mediaTime) {
       this.stopAudio();
-      this.anchor(mediaTime);
+      this.anchor(mediaTime, 'source');
     }
     // checkJs: end
 
@@ -1633,25 +1651,21 @@ function createEngine(env) {
 
     now() {
       const phase = this.playbackPhase();
-      if (phase === 'scrubbing') return this.scrubHeldT;
-      if (phase === 'paused') return this.pauseT;
-      if (this.followerClock) return this.followerClock();
-      if (phase !== 'playing') return this.pauseT;
-      const audioTime = this.anchoredOnAudio ? this.audioOutput.anchoredMediaTime() : null;
-      const time = audioTime ?? this.anchorMedia + ((clock.now() - this.anchorPerf) / 1000) * this.rate;
+      const mc = this.mediaClock;
+      if (phase === 'scrubbing') mc.hold(this.scrubHeldT);
+      else if (phase !== 'playing') mc.hold(this.pauseT);
+      else mc.releaseHold();
+      mc.follow(this.followerClock || null);
+      const time = mc.mediaNow();
+      if (phase !== 'playing' || this.followerClock) return time;
       return this.remoteStream && !this.hidden && !this.eof && !this.queue.length && this.shownT !== null
         ? Math.min(time, this.remotePictureLimit()) : time;
     }
 
     remotePictureLimit() { return this.shownT + Math.max(0.15, 1 / (this.fps || 30)); }
 
-    anchor(t) {
-      this.anchorMedia = t;
-      this.anchorPerf = clock.now();
-      this.anchoredOnAudio = this.audioMaster();
-      // Clock handoffs keep queued sound. Seeks and rate changes stop it explicitly.
-      this.audioOutput.onAnchor({ mediaT: t, at: this.anchorPerf, rate: this.rate }, true);
-    }
+    /** Clock handoffs keep queued sound; seeks and rate changes stop it explicitly. */
+    anchor(t, why = 'seek') { this.mediaClock.anchor(t, why, this.rate); }
 
     stopAudio() { this.audioOutput.stop(); }
 
@@ -1724,7 +1738,7 @@ function createEngine(env) {
         && this.seekTarget === null && this.shownT !== null && !this.hidden && (remoteStarved || localStarved)) {
         if (!this.waitPic) { this.waitPic = true; if (!this.slowWarned) log(`waiting for the picture at ${this.rel(this.shownT).toFixed(2)} s (${remoteStarved ? 'remote stream buffering' : 'no sound drives the clock'})`); }
         if (remoteStarved) this.stopAudio();
-        else this.behindUntil = performance.now() + 3000;
+        else this.catchUpPolicy.markBehind(performance.now());
         this.reanchorCount = (this.reanchorCount || 0) + 1;
         this.anchor(remoteStarved ? now : this.shownT + 1 / (this.fps || 30));
         now = this.now();
@@ -1745,8 +1759,7 @@ function createEngine(env) {
       const st = this.stepTo;
       const exactStep = !this.playing && !!st && st.gen === this.gen && !st.timer && this.seekTarget === null
         && Math.abs(st.t - this.pauseT) < 1e-4;
-      const everyFrame = this.playing && (this.whenSlow === 'every' || this.autoEvery)
-        && this.behindUntil && performance.now() < this.behindUntil;
+      const everyFrame = this.catchUpPolicy.everyFrame(performance.now(), !!this.playing, this.whenSlow);
       const due = timeline.dueIndex(this.queue, now, timeline.presentation,
         { fps: this.fps, limit, exactStep, everyFrame: !!everyFrame });
       for (let i = 0; i <= due; i++) {
@@ -1758,40 +1771,29 @@ function createEngine(env) {
         // Decoding can't keep up (e.g. 4K HEVC in WebAssembly): let the clock wait for
         // the picture instead of running away, so playback slows down but stays whole.
         if (!this.followerClock && this.playing && now - show.t > 0.25 && this.vmode !== 'none') {
-          this.behindUntil = performance.now() + 3000;
+          const decision = this.catchUpPolicy.late({
+            now: performance.now(), whenSlow: this.whenSlow, lateBy: now - show.t, soft: this.vmode === 'soft',
+            remote: !!this.remoteStream, skipping: !!this.skipping,
+            // With non-reference frames dropped, fewer frames cover the same media time.
+            speed: this.nonRef ? this.mediaRate : this.decodeRate && this.fps ? this.decodeRate / this.fps : undefined,
+            fastAllowed: !!this.cfg.fastWhenBehind
+              && !!(this.info && this.info.video && FAST_CODECS.has(this.info.video.codec)),
+          });
           if (!this.slowWarned) {
             this.slowWarned = true;
             log(`decoding behind real time at ${this.rel(show.t).toFixed(2)} s (${this.whenSlow})`);
             if (!this.cfg.native && !(this.ffmpeg && this.ffmpeg.installed)) toast('Slower than real time here. Optional ffmpeg decodes this on the GPU.');
           }
-          // Skipping only helps when decoding is nearly real time. Far below that (4K in
-          // WebAssembly at 0.4x, keyframes seconds apart) every jump lands too late: show
-          // every frame instead and say so.
-          const recentSkips = (this.skipLog || []).filter((x) => performance.now() - x < 6000).length;
-          // Decode speed in media time: with non-reference frames dropped, fewer frames cover the same time.
-          const speed = this.nonRef ? this.mediaRate : this.decodeRate && this.fps ? this.decodeRate / this.fps : undefined;
-          // Repeated keyframe seeks flush the stream's buffers while the link is already starved.
-          // A remote stream's late frames are a link or encoder stall, not slow decoding: it never
-          // keyframe-skips (below) and doesn't switch to showing every frame for good, which would
-          // stop and restart the sound on every stall.
-          const tooSlow = !this.remoteStream && ((speed !== undefined && speed !== null && speed < 0.75) || recentSkips >= 3);
-          if (this.whenSlow === 'skip' && tooSlow && !this.autoEvery) {
-            this.autoEvery = true;
-            log('skipping does not keep up; showing every frame instead');
-          }
-          // Skipping: first stop decoding non-reference frames (B-frames mostly), then jump to keyframes.
-          if (this.whenSlow === 'skip' && !this.autoEvery && this.vmode === 'soft' && !this.nonRef) this.setNonRef(true);
-          if (this.nonRef && (this.whenSlow !== 'skip' || this.autoEvery)) this.setNonRef(false);
-          // Opt-in fast preview: the picture is approximate while playing behind; exact again when paused.
-          if (this.cfg.fastWhenBehind && !this.fast && this.vmode === 'soft' && this.info && this.info.video && FAST_CODECS.has(this.info.video.codec)) this.setFast(true);
-          if (this.whenSlow === 'every' || this.autoEvery) {
-            // Show every frame: the clock waits for the picture.
+          if (decision.autoEvery) log('skipping does not keep up; showing every frame instead');
+          if (decision.nonRef !== null) this.nonRefChanged(decision.nonRef);
+          if (decision.fast) this.fastChanged(true);
+          if (decision.action === 'wait') {
             this.stopAudio();
             this.reanchorCount = (this.reanchorCount || 0) + 1;
             this.anchor(show.t);
             now = show.t;
-          } else if (!this.remoteStream && now - show.t > 0.6 && !this.skipping && !(this.nonRef && performance.now() - this.nonRefAt < 2000)) {
-            // Keep time: jump the decoder to the next keyframe after where the clock will be.
+          } else if (decision.action === 'skip') {
+            // Jump the decoder to the next keyframe after where the clock will be.
             this.skipTo(now + Math.min(2, 0.4 + (now - show.t) * 0.5));
           }
         }
@@ -1849,9 +1851,9 @@ function createEngine(env) {
         log(`sound ready at ${this.rel(now).toFixed(3)} s (no picture)`);
         vscode.postMessage({ type: 'playing' });
       }
-      // Caught up for a while: decode every frame again (longer each time it falls behind soon after).
-      if (this.nonRef && (!this.behindUntil || performance.now() > this.behindUntil + (this.nonRefHold || 5000))) this.setNonRef(false);
-      if (this.fast && (!this.behindUntil || performance.now() > this.behindUntil + 5000)) this.setFast(false);
+      const settled = this.catchUpPolicy.settle(performance.now());
+      if (settled.nonRef) this.setNonRef(false);
+      if (settled.fast) this.setFast(false);
       this.sampleSpeed(performance.now());
       if (this.remoteStream) this.sampleRemoteLink(performance.now(), now);
       this.pump();
@@ -1905,21 +1907,22 @@ function createEngine(env) {
     }
 
     setNonRef(on) {
-      if (on) this.loopCache = null;
-      const t = performance.now();
-      if (on && this.nonRefOffAt && t - this.nonRefOffAt < 5000) this.nonRefHold = Math.min(60000, (this.nonRefHold || 5000) * 2);
-      this.nonRef = on;
-      if (on) this.nonRefUsed = true;
-      this.nonRefAt = t;
-      if (!on) this.nonRefOffAt = t;
+      this.catchUpPolicy.setNonRef(on, performance.now());
+      this.nonRefChanged(on);
+    }
+
+    nonRefChanged(on) {
+      if (on) { this.loopCache = null; this.nonRefUsed = true; }
       log(on ? 'behind: not decoding non-reference frames' : 'caught up: decoding every frame again');
       this.worker.postMessage({ type: 'skipNonRef', on });
     }
 
     /** Fast preview (skip_loop_filter) on or off. fastUsed: frames since the last exact seek may be approximate. */
     setFast(on) {
-      if (!!this.fast === on) return;
-      this.fast = on;
+      if (this.catchUpPolicy.setFast(on)) this.fastChanged(on);
+    }
+
+    fastChanged(on) {
       if (on) { this.fastUsed = true; this.loopCache = null; }
       log(on ? 'behind: fast preview (no deblocking) while playing' : 'fast preview off');
       this.worker.postMessage({ type: 'fastDecode', on });
@@ -1971,7 +1974,7 @@ function createEngine(env) {
       });
       if (restart !== null) { this.seekAbs(restart, true); return; }
       this.runFromT = this.pauseT; // Autoplay: how far playback ran before reaching the end (ended)
-      this.anchor(this.pauseT);
+      this.anchor(this.pauseT, 'play');
     }
 
     pause() {
@@ -1979,6 +1982,7 @@ function createEngine(env) {
       if (!this.playing) return;
       this.pauseT = this.now();
       this.playing = false;
+      this.catchUpPolicy.reset();
       if (this.remoteStream) this.worker.postMessage({ type: 'playback', playing: false });
       this.stopAudio();
       this.audioOutput.restLater();
@@ -2429,7 +2433,7 @@ function createEngine(env) {
     /** Real-time catch-up: continue from the first keyframe at or after t, clock untouched. */
     skipTo(t) {
       const end = this.startT !== null && this.meta.duration ? this.startT + this.meta.duration : Infinity;
-      if (t > end - 0.5) { this.autoEvery = true; return; } // nothing left to skip to
+      if (t > end - 0.5) { this.catchUpPolicy.nothingToSkip(); return; }
       this.skipping = true;
       this.cancelSharp();
       this.gen++;
@@ -2451,7 +2455,7 @@ function createEngine(env) {
       this.audio = [];
       this.audioKeepUntil = undefined;
       this.skips = (this.skips || 0) + 1;
-      (this.skipLog = this.skipLog || []).push(performance.now());
+      this.catchUpPolicy.skipped(performance.now());
       this.worker.postMessage({ type: 'seek', gen: this.gen, t, fast: true });
     }
 
@@ -2460,6 +2464,7 @@ function createEngine(env) {
       if (this.vmode === undefined) return; // keys before the decoder is ready
       if (this.meta.live) return; // a live stream plays from the live edge (Open Video URL…)
       if (!stepping) this.clearStepGoal();
+      this.catchUpPolicy.reset();
       force ||= this.transportErrors?.stopped(this.gen) === true;
       const dur = this.meta.duration || 0;
       const r = Math.max(0, dur ? Math.min(rel, dur - 0.5 / (this.fps || 30)) : rel);
@@ -2820,8 +2825,9 @@ function createEngine(env) {
       if (r === this.rate) return;
       const now = this.now();
       this.rate = r;
+      this.catchUpPolicy.reset();
       this.stopAudio();
-      this.anchor(now);
+      this.anchor(now, 'rate');
       if (this.pauseT !== undefined && !this.playing) this.pauseT = now;
       if (!this.audioOutput.canStretch(r) && this.amode !== 'none') toast('Sound plays at 0.25×–4× only');
     }
@@ -2899,7 +2905,7 @@ function createEngine(env) {
         this.stopAudio();
         this.audio = [];
         this.audioKeepUntil = undefined;
-        if (this.playing) this.anchor(now);
+        if (this.playing) this.anchor(now, 'source');
         const reply = this.waitWorker('audioSelected', 'selectAudio');
         this.worker.postMessage({ type: 'selectAudio', id, mode, t: now });
         let r;

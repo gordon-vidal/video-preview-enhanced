@@ -285,22 +285,35 @@ const pictureOrError = (s) => s.firstShown || (!s.engine && s.canvas[0] > 0 && !
 async function open(vs, h, file, { until = pictureOrError, timeout = 40000 } = {}) {
   const P = new Player(vs, h, file);
   P.fromMark = await h.openClip(vs, P.file);
-  if (until) {
-    // The page answers `state` once its script runs; until then nothing comes back, so just poll.
-    const t0 = Date.now();
-    for (;;) {
-      let s = null;
-      try { s = await P.ask('state', {}, 4000); } catch (e) { if (/no WebGL2/.test(e.message)) throw e; /* else: not up yet */ }
-      if (s && until(s)) { P.first = s; break; }
-      if (Date.now() - t0 > timeout) throw new Error(`${P.name}: TIMEOUT after ${timeout / 1000} s waiting for the page to open${s ? ` (${JSON.stringify(brief(s))})` : ' (no answer from the page)'}`);
-      await sleep(300);
-    }
-    if (vs.meter) vs.meter.clipOpened();
+  if (until) await waitOpen(P, { until, timeout });
+  return P;
+}
+
+async function waitOpen(P, { until = pictureOrError, timeout = 40000 } = {}) {
+  const vs = P.vs;
+  // The page answers `state` once its script runs.
+  const t0 = Date.now();
+  for (;;) {
+    let s = null;
+    try { s = await P.ask('state', {}, 4000); } catch (e) { if (/no WebGL2/.test(e.message)) throw e; /* else: not up yet */ }
+    if (s && until(s)) { P.first = s; break; }
+    if (Date.now() - t0 > timeout) throw new Error(`${P.name}: TIMEOUT after ${timeout / 1000} s waiting for the page to open${s ? ` (${JSON.stringify(brief(s))})` : ' (no answer from the page)'}`);
+    await sleep(300);
   }
+  if (vs.meter) vs.meter.clipOpened();
+  return P;
+}
+
+/** Opens one check's fixture after the runner applies its isolated profile settings. */
+async function fixture(vs, h, { clip: file, settings, stage, until } = {}) {
+  if (settings) await h.hook({ settings });
+  if (!file) return null;
+  const P = await open(vs, h, typeof file === 'function' ? file(h) : file, { until });
+  if (stage) await stage(P);
   return P;
 }
 
 /** The log lines of this instance from `from` on that match re. */
 const lines = (vs, re, from = 0) => { vs.mark(); return vs.lines.slice(from).filter((l) => re.test(l)); };
 
-module.exports = { withSelection, selected, hostState, compareState, waitProbe, pageError, frames, pictureOrError, ERR, sleep, esc, kv, recorder, clip, media, refFrames, refSlots, ncc, Player, open, lines, brief };
+module.exports = { withSelection, selected, hostState, compareState, waitProbe, pageError, frames, pictureOrError, ERR, sleep, esc, kv, recorder, clip, media, refFrames, refSlots, ncc, Player, open, waitOpen, fixture, probe, lines, brief };

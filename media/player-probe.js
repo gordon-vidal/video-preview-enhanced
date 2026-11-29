@@ -294,11 +294,14 @@
             const id = clockIdOf(tabNow());
             const p = clockPlayer();
             const exact = exactHost.of(p);
+            const play = playbackState();
             return {
               playback: {
                 decision: p?.cfg?.native ? 'native' : p?.vmode || null,
                 restored: debugRestored.get(id) || null,
                 exactSize: exact ? [exact.w, exact.h] : null,
+                landedGen: play.landedGen[id] ?? null,
+                shownFrame: play.shown[id] ?? null,
                 nativeDepth: p?.nativeColour?.depth || null,
               },
               prefs: pr, volume: Number(pr.volume) || 0, muted: !!pr.muted, loop: loopPref(pr), onEnd: pr.onEnd,

@@ -804,12 +804,13 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
   }
   /**
    * Asks the page for frame k (0-based) of an A-B export as PNG bytes; resolves with { data, frame } or { error }.
-   * Only time the panel is shown counts toward the timeout (a hidden page draws nothing).
+   * Hiding the panel interrupts the pending grab so the exporter can retry the same frame when shown.
    * @param {number} frame @param {AbortSignal} [signal] @param {string} [clipId]
    * @returns {Promise<any>}
    */
   function grabFrame(frame, signal, clipId) {
     if (disposed || (signal && signal.aborted)) return Promise.resolve({ error: 'export cancelled' });
+    if (panel.visible === false) return Promise.resolve({ hidden: true });
     const id = ++exportSeq;
     return new Promise((resolve) => {
       /** @type {any} */
@@ -822,19 +823,16 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
         resolve(reply);
       };
       const cancel = () => finish({ error: 'export cancelled' });
-      const arm = () => {
-        timer = setTimeout(() => {
-          if (panel.visible === false) { arm(); return; }
-          finish({ error: 'the player did not answer within 30 s' });
-        }, EXPORT_FRAME_MS);
-      };
       exportWait.set(id, finish);
       if (signal) signal.addEventListener('abort', cancel, { once: true });
-      arm();
+      timer = setTimeout(() => finish({ error: 'the player did not answer within 30 s' }), EXPORT_FRAME_MS);
       postAny(clipId ? { type: 'exportGrab', id, frame, clipId } : { type: 'exportGrab', id, frame });
     });
   }
-  const cancelExports = () => { for (const finish of [...exportWait.values()]) finish({ error: 'export cancelled' }); };
+  /** @param {{ error?: string, hidden?: boolean }} [reason] */
+  const cancelExports = (reason = { error: 'export cancelled' }) => {
+    for (const finish of [...exportWait.values()]) finish(reason);
+  };
   /**
    * The page reports the position every second; a file's resume position is stored when it stops moving (pause,
    * end), jumps (seek), every 30 s while playing, and on close (src/extension.js rememberPos).
@@ -1301,7 +1299,10 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
     if (disposed) return;
     session.setActive(!!panel.active);
     if (rail) { if (!panel.visible) rail.cancel(); else if (railOpen) rail.resume(); }
-    if (!panel.visible && thumbJob) thumbJob.controller.abort();
+    if (!panel.visible) {
+      if (thumbJob) thumbJob.controller.abort();
+      cancelExports({ hidden: true });
+    }
     for (const [id, kind] of kinds) {
       const d = natives.get(id);
       if ((kind === 'stream' || kind === 'native') && d && d.setHidden) d.setHidden(!panel.visible);
@@ -1328,13 +1329,22 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
     decoderKind: (clipId) => kinds.get(clipId) || null,
     /** @type {{ done: number, total: number } | null} */
     debugExported: null,
+    debugClipExported: null,
+    debugExportPaused: false,
+    debugExportWaits: 0,
     debugState: () => ({
-      tiles: session.clips.map((c) => ({
-        decision: kinds.get(c.id) || 'builtin',
-        storedPosition: positions.get(c.id)?.saved || null,
-        stream: natives.get(c.id)?.debugState?.() || null,
-      })),
-      exported: viewer.debugExported,
+      tiles: session.clips.map((c) => {
+        const decision = kinds.get(c.id) || 'builtin';
+        const decoder = natives.get(c.id)?.debugState?.() || null;
+        return {
+          decision,
+          storedPosition: positions.get(c.id)?.saved || null,
+          stream: decision === 'stream' ? decoder : null,
+          ...decoder,
+        };
+      }),
+      exported: viewer.debugExported, clipExported: viewer.debugClipExported,
+      exportPaused: viewer.debugExportPaused, exportWaits: viewer.debugExportWaits,
     }),
     /** Native ffmpeg is decoding for this panel right now (the GPU test waits for it). */
     busy: () => [...natives.values()].some((d) => typeof d.busy === 'function' && d.busy()),

@@ -27,6 +27,7 @@ function selectScenarios(list, grep, sub, failed) {
         (!targets || targets.some((target) => includes(name, target)));
       const selected = (result) => (!keep || keep.test(result)) && (!drop || !drop.test(result)) &&
         requested(result ? `${base}/${result}` : base);
+      if (scenario.thin && !selected('')) return [];
       const exact = [grep, sub].map(literal).filter((match) => match?.[2])
         .map((match) => match[1].replace(/\\\./g, '.'));
       const expected = [...new Set([...exact, ...(targets || [])])].filter((name) =>

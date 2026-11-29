@@ -1221,6 +1221,18 @@ messages, the picture cache and drawing, and takes its time and timers from `o.c
 loads after `dist/playback-core.js`. `test/unit/preview_scheduler_test.js` covers the scheduling on the virtual clock
 and checks that `ThumbService` uses no real timer.
 
+**S10 implemented.** [`media-clock.ts`](../../media/playback/media-clock.ts): `MediaClock` on the injected `Clock`
+and a `ClockSource` (the `AudioOutput`): `anchor(mediaT, why, rate)` picks the master once and notifies `onAnchor`
+listeners (a throwing one is reported and skipped), `mediaNow()` reads a hold, then a follower clock, then the
+master it was anchored on, and `syncMaster(t)` re-anchors at a time sampled on the outgoing clock when sound gains,
+loses or stops owning the clock, so unmute, dry sound and rest hand over without a jump. The engine's `now`,
+`anchor` and audio handoff use it; the phase decisions stay in `playbackPhase`. The behind policy (every frame vs
+skip, the switch to every frame when skipping does not keep up, non-reference dropping with its doubling hold, fast
+preview, recovery) is `transport.createCatchUp()`; a user seek, pause, rate or setting change starts a new episode,
+the engine's own keyframe skips do not. The engine keeps the logs, worker messages and keyframe skips.
+`test/unit/media_clock_test.js` covers both with the real `AudioOutput` on a drifting, slow-waking fake audio clock.
+Not moved: the engine's starved-stream holds and `settled`.
+
 ### 4.1 Parity checklist (run at every step; each line names its proving test after the step)
 
 - Play / pause / step ±1 exact on WebCodecs (Annex-B and avcC containers), WebAssembly, native, frame-player; seek
@@ -1261,6 +1273,11 @@ and checks that `ThumbService` uses no real timer.
 
 `file-icons` pixel comparisons move to a release-only run (`--release`).
 
+**S11 implemented.** On the Windows hidden desktop on 2026-11-29, `node test/run.js vscode --thin`
+passed 73 of 73 checks across 10 scenarios in 349.963 s, with zero retries. The final Explorer
+preview-tab assertion passed its isolated rerun. A warmed `--serve` rerun of
+`webcodecs/step-exact` took 5.543 s. The existing scenarios stay until the thin suite passes ten nightly runs.
+
 ### 5.2 Per-check rerun (runner changes)
 
 - `--grep` selects scenario, step and result (`^webcodecs/step-exact$` runs one check); target ~30 s: launch +
@@ -1273,7 +1290,7 @@ and checks that `ThumbService` uses no real timer.
 - Per-check budget 60 s (× the existing scale factors); a timeout records that check and moves on.
 - `--rerun-failed` reads the newest `out/scenarios-*.json`; WebGL2 loss reruns only the affected check.
 
-### 5.3 Rules (enforced by a host test that scans `test/vscode/cases/`)
+### 5.3 Rules (enforced by a host test that scans `test/vscode/thin/`)
 
 - No `sleep(` outside the polling helpers; no `waitLog` / log regexes; assertions read probe state only.
 - Probe fields replace the log: `decision` and `transport` per tile, `landedGen`, frame size and pending restart,

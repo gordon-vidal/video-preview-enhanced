@@ -513,6 +513,10 @@
           if (p) {
             Object.assign(s, {
               vmode: p.vmode, amode: p.amode, fps: p.fps, n: p.n, duration: p.meta && p.meta.duration, shownCount: p.shownCount || p.shown || 0, dropped: p.dropped || 0, late: p.late || 0, eof: p.eof,
+              loopWraps: p.loopWraps || 0,
+              audioClock: p.ac ? {
+                master: !!p.audioMaster?.(), state: p.ac.state, contextTime: p.ac.currentTime,
+              } : null,
               audioMaster: p.audioMaster ? p.audioMaster() : null, ac: p.ac ? p.ac.state : null, sources: p.sources && p.sources.size !== undefined ? p.sources.size : null,
               t: p.currentTime(), frame: p.currentFrame(), label: p.meta && p.meta.label, firstShown: !!p.firstShown, gen: p.gen, playing: p.isPlaying(), rate: p.rate,
               hdr: p.gl ? p.gl.hdr : null, audioChunks: Array.isArray(p.audio) ? p.audio.length : null, audioChannels: Array.isArray(p.audio) && p.audio.length ? p.audio[0].buf.numberOfChannels : null,
@@ -788,7 +792,7 @@
       }
       if (m.action === 'wcprobe') {
         wcProbe(win, doc, activeProbeCleanups).then(
-          (r) => { if (!disposed) log(`wcprobe ${JSON.stringify(r)}`); },
+          (r) => { if (!disposed) log(`wcprobe ${JSON.stringify({ id: m.id, ...r })}`); },
           (err) => { if (!disposed) log(`wcprobe failed: ${err}`); },
         );
       }
