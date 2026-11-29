@@ -1871,6 +1871,13 @@ test('DecoderPort: a failed open is a fatal port error; a stale decode error is 
   assert.deepStrictEqual(errors.map((e) => [e.gen, e.fatal]), [[5, false]], 'the first try of the current request');
 });
 
+test('DecoderPort: a stale decode error keeps the loop cache', async () => {
+  const cache = { video: [], audio: [], buffers: new Set(), bytes: 0 };
+  const p = player({ gen: 5, loopCache: cache });
+  await p.onWorker({ type: 'error', gen: 4, where: 'more', message: 'damaged' });
+  assert.strictEqual(p.loopCache, cache);
+});
+
 test('DecoderPort: a throwing listener neither stops the others nor the end of playback', () => {
   const p = player({ shownT: 9, pauseT: 9, playing: true, loop: false });
   const seen = [];

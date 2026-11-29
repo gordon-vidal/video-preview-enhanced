@@ -48,11 +48,11 @@ function framePlayer(clock) {
     const i = Number(blob.index);
     return { index: i, width: 320, height: 180, close() {} };
   };
-  // The host answers each 'frames' request with the JPEGs a little later.
+  // The host answers each 'frames' request later than a hide and show take, echoing its req.
   const vscode = {
     postMessage: (m) => {
       if (m.type !== 'frames') return;
-      clock.setTimeout(() => { for (const i of m.indices) port.onFrame(i, { index: i }); }, 5);
+      clock.setTimeout(() => { for (const i of m.indices) port.onFrame(i, { index: i }, m.req); }, 60);
     },
   };
   const FramePlayer = createFramePlayer({
@@ -188,8 +188,50 @@ async function testFramePlayerHiddenAudio() {
   } finally { globalThis.Audio = RealAudio; }
 }
 
+/** The host's reply to a request sent before a hide arrives after the show, before the reply to the new request. */
+async function testFramePlayerPreHideReply() {
+  const { p, pending, sent, clock } = heldFramePlayer();
+  const pictures = [];
+  p.onPort('picture', (e) => pictures.push(e.frame));
+  const old = sent.find((m) => m.type === 'frames' && m.indices.includes(0));
+  assert.ok(old && Number.isSafeInteger(old.req), 'the request carries an id');
+  p.setHidden(true);
+  p.setHidden(false);
+  const fresh = sent.filter((m) => m.type === 'frames' && m.indices.includes(0)).pop();
+  assert.ok(fresh !== old && fresh.req !== old.req, 'shown again: frame 0 asked for under a new id');
+  p.onFrame(0, new Uint8Array([0]), old.req);
+  assert.equal(pending.length, 0, 'the reply to the request from before the hide is not decoded');
+  assert.ok(p.inflight.has(0), 'and leaves the new request in flight');
+  p.onFrame(0, new Uint8Array([0]), fresh.req);
+  assert.equal(pending.length, 1);
+  pending[0]();
+  await new Promise((r) => setImmediate(r));
+  assert.ok(p.bitmaps.has(0) && !p.inflight.has(0), 'the new reply fills the cache');
+  p.tick(clock.now() + 16);
+  assert.deepEqual(pictures, [0], 'and is the picture presented');
+  p.close();
+}
+
+/** A paused seek to the frame already on screen completes at once. */
+async function testFramePlayerSameFrameSeek() {
+  const { p, pending, sent, clock } = heldFramePlayer();
+  const seeked = [];
+  p.onPort('seeked', (e) => seeked.push([e.gen, e.frame]));
+  p.onFrame(0, new Uint8Array([0]), sent[0].req);
+  pending[0]();
+  await new Promise((r) => setImmediate(r));
+  p.tick(clock.now() + 16);
+  assert.equal(p.shown, 0);
+  p.seekFrame(0);
+  p.tick(clock.now() + 32);
+  assert.deepEqual(seeked, [[p.gen, 0]], 'seeked with the new generation at the asked frame');
+  p.close();
+}
+
 (async () => {
   testLegacyFacts();
+  await testFramePlayerPreHideReply();
+  await testFramePlayerSameFrameSeek();
   testPortEvents();
   testListenerIsolation();
   await testFramePlayerHiddenReplies();

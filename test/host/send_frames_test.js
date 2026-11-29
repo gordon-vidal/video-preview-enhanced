@@ -28,7 +28,12 @@ const { load } = require('./mock_vscode');
     }
     const got = s.posted.filter((m) => m.type === 'frame');
     assert.deepStrictEqual(got.map((m) => m.index), [0, 1, 2, 7], 'every index answered');
+    assert.ok(got.every((m) => !('req' in m)), 'no id asked, none echoed');
     assert.deepStrictEqual(got.map((m) => m.data.length), [3, 0, 3, 0]);
+    // The frame player's request id comes back on every reply (media/frame-player.js drops replies to older ones).
+    s.posted.length = 0;
+    await s.send({ type: 'frames', indices: [0, 2], req: 7 });
+    assert.deepStrictEqual(s.posted.filter((m) => m.type === 'frame').map((m) => [m.index, m.req]), [[0, 7], [2, 7]]);
     panel.dispose();
     console.log('send frames: ok');
   } finally {

@@ -48,6 +48,10 @@
         this.last = 0;
         /** @type {Map<number, any>} */ this.bitmaps = new Map();
         /** @type {Set<number>} */ this.inflight = new Set();
+        // Which request each frame in flight belongs to: the host echoes req, so a reply to one from before a hide
+        // cannot stand in for (or clear) the newer request for that frame.
+        /** @type {Map<number, number>} */ this.asked = new Map();
+        this.reqSeq = 0;
         this.shown = -1;
         this.shownCount = 0;
         this.disposed = false;
@@ -55,7 +59,7 @@
         // Bumped on hide and show: a picture decoded across one belongs to requests that are gone.
         this.epoch = 0;
         this.redraw = false;
-        this.seekGen = -1;
+        /** @type {{ gen: number, frame: number } | null} */ this.seekTo = null;
         this.loopSet = false;
         this.events = decoderPort.createPortEvents({ onListenerError: (e, event) => log(`DecoderPort ${event} listener failed: ${e}`) });
         this.audioPending = false;
@@ -106,7 +110,7 @@
       seekFrame(i) {
         i = Math.max(0, Math.min(this.n - 1, i));
         this.gen++;
-        this.seekGen = this.gen;
+        this.seekTo = { gen: this.gen, frame: i };
         this.t = (i + 0.5) / this.fps;
         this.runFrom = this.t;
         this.syncAudio(true);
@@ -157,6 +161,7 @@
         this.last = now;
         const target = this.frameAt(this.t);
         this.request(target);
+        let drew = false;
         if (target !== this.shown || this.redraw) {
           const bmp = this.bitmaps.get(target);
           if (bmp) {
@@ -169,14 +174,17 @@
             this.shown = target;
             this.shownCount++;
             this.redraw = false;
-            const gen = this.gen;
-            this.events.emit('picture', { pts: target / this.fps, frame: target, gen, quality: 'full',
+            drew = true;
+            this.events.emit('picture', { pts: target / this.fps, frame: target, gen: this.gen, quality: 'full',
               width: bmp.width, height: bmp.height });
-            if (this.seekGen === gen) {
-              this.seekGen = -1;
-              this.events.emit('seeked', { gen, pts: target / this.fps, frame: target });
-            }
           }
+        }
+        const s = this.seekTo;
+        if (s && s.gen !== this.gen) this.seekTo = null;
+        // Landed: its first picture drawn, or the asked frame was already on screen.
+        else if (s && !this.redraw && (drew || this.shown === s.frame)) {
+          this.seekTo = null;
+          this.events.emit('seeked', { gen: s.gen, pts: this.shown / this.fps, frame: this.shown });
         }
       }
 
@@ -196,8 +204,9 @@
           if (i >= 0 && !this.bitmaps.has(i) && !this.inflight.has(i)) want.push(i);
         }
         if (!want.length || this.inflight.size > ahead * 2) return;
-        for (const i of want) this.inflight.add(i);
-        vscode.postMessage({ type: 'frames', indices: want });
+        const req = ++this.reqSeq;
+        for (const i of want) { this.inflight.add(i); this.asked.set(i, req); }
+        vscode.postMessage({ type: 'frames', indices: want, req });
         this.evict(target, ahead);
       }
 
@@ -211,19 +220,23 @@
         }
       }
 
-      onFrame(index, data) {
-        if (this.disposed || this.hidden) return;
+      /** @param {number} index @param {any} data @param {number} [req] the request it answers (a host that sends none: any) */
+      onFrame(index, data, req) {
+        const current = () => req === undefined || this.asked.get(index) === req;
+        if (this.disposed || this.hidden || !current()) return;
         const epoch = this.epoch;
         createImageBitmap(new Blob([data])).then((bmp) => {
-          if (this.disposed || epoch !== this.epoch) { bmp.close(); return; }
+          if (this.disposed || epoch !== this.epoch || !current()) { bmp.close(); return; }
           this.inflight.delete(index);
+          this.asked.delete(index);
           const old = this.bitmaps.get(index);
           if (old) old.close();
           this.bitmaps.set(index, bmp);
           if (this.shown < 0) showMessage('');
         }, (e) => {
-          if (this.disposed || epoch !== this.epoch) return;
+          if (this.disposed || epoch !== this.epoch || !current()) return;
           this.inflight.delete(index);
+          this.asked.delete(index);
           log(`frame ${index} failed to decode: ${e}`);
           if (this.shown < 0) showMessage(`Frame ${index + 1} could not be decoded.`);
         });
@@ -261,6 +274,7 @@
           for (const bmp of this.bitmaps.values()) bmp.close();
           this.bitmaps.clear();
           this.inflight.clear();
+          this.asked.clear();
         } else {
           this.last = clock.now();
           this.redraw = true;
@@ -285,6 +299,7 @@
         for (const bmp of this.bitmaps.values()) bmp.close();
         this.bitmaps.clear();
         this.inflight.clear();
+        this.asked.clear();
       }
 
       snapshotSource() { return canvas; }

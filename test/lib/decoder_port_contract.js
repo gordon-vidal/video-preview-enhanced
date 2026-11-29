@@ -103,7 +103,8 @@ async function runDecoderPortContract(label, makePort) {
 
     // ---- hidden: rests, and shown again presents its frame anew, also with a seek still on its way ----
     for (const [target, inFlight] of [[k, false], [Math.floor(frames / 4), true]]) {
-      if (inFlight) port.seekFrame(target);
+      // In flight: the request for the target has gone out and its reply arrives only after the show.
+      if (inFlight) { port.seekFrame(target); await h.wait(20); }
       port.setHidden(true);
       port.setHidden(true);
       await h.until(() => !facts().busy, at(`hidden: rests (seek in flight: ${inFlight})`), 5000);

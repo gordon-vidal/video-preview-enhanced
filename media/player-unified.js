@@ -1062,7 +1062,7 @@
         }
         case 'frame': {
           const p = players.get(id);
-          if (p && typeof p.onFrame === 'function') p.onFrame(m.index, m.data);
+          if (p && typeof p.onFrame === 'function') p.onFrame(m.index, m.data, m.req);
           scheduleTick();
           return;
         }

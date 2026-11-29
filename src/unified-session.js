@@ -633,7 +633,7 @@ function createUnifiedSession(deps) {
       case 'frames': {
         const c = clipFor(m);
         if (!c || !deps.onNative || !Array.isArray(m.indices)) return undefined;
-        return deps.onNative(c, { ...m, m: { type: 'frames', indices: m.indices } });
+        return deps.onNative(c, { ...m, m: { type: 'frames', indices: m.indices, ...(Number.isSafeInteger(m.req) ? { req: m.req } : {}) } });
       }
       default: return deps.onOther ? deps.onOther(m, session) : undefined;
     }

@@ -295,9 +295,9 @@ function createEngine(env) {
         case 'videoReread': this.onVideoReread(m); break;
         case 'log': log(m.msg); break;
         case 'error':
-          this.loopCache = null;
           // A reply to an older request (decoder-worker.js stamps its gen) neither counts nor shows.
           if (DECODE_STEPS.has(m.where) && m.gen !== undefined && m.gen !== this.gen) break;
+          this.loopCache = null;
           if (DECODE_STEPS.has(m.where) && this.decodeError(m)) break;
           if (m.where === 'open' || m.where === 'init') {
             this.ports().emit('error', { gen: this.gen, where: m.where, message: String(m.message), fatal: true });
