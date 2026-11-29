@@ -1,8 +1,15 @@
 # <img src="media/icon.png" alt="" width="36" height="36" align="absmiddle"> Video Preview Enhanced
 
-**Play all major video formats with sound in VS Code, locally, over Remote‑SSH, or in WSL.**
+[![CI](https://github.com/gordon-vidal/video-preview-enhanced/actions/workflows/ci.yml/badge.svg)](https://github.com/gordon-vidal/video-preview-enhanced/actions/workflows/ci.yml)
+[![Visual Studio Marketplace Version](https://img.shields.io/visual-studio-marketplace/v/gordon-vidal.video-preview-enhanced?label=Visual%20Studio%20Marketplace)](https://marketplace.visualstudio.com/items?itemName=gordon-vidal.video-preview-enhanced)
+[![Visual Studio Marketplace Downloads](https://img.shields.io/visual-studio-marketplace/d/gordon-vidal.video-preview-enhanced?label=marketplace%20downloads)](https://marketplace.visualstudio.com/items?itemName=gordon-vidal.video-preview-enhanced)
+[![Open VSX Version](https://img.shields.io/open-vsx/v/gordon-vidal/video-preview-enhanced?label=open%20vsx)](https://open-vsx.org/extension/gordon-vidal/video-preview-enhanced)
+[![Open VSX Downloads](https://img.shields.io/open-vsx/dt/gordon-vidal/video-preview-enhanced?label=open%20vsx%20downloads)](https://open-vsx.org/extension/gordon-vidal/video-preview-enhanced)
+[![License: MIT](https://img.shields.io/github/license/gordon-vidal/video-preview-enhanced?color=blue)](LICENSE)
 
-**Install:** [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=gordon-vidal.video-preview-enhanced) · [Open VSX](https://open-vsx.org/extension/gordon-vidal/video-preview-enhanced)
+Play all major video formats **with sound** in VS Code — locally, over Remote‑SSH, or in WSL.
+
+![Playing 4K 10-bit HEVC over Remote-SSH at 30 fps with instant seeking and frame-by-frame stepping](media/marketing/hero-remote.gif)
 
 - **Every common format, with sound:** MP4, MKV, MOV, AVI, WebM, WMV, MXF and more, including HEVC, AV1 and ProRes.
 - **Nothing else to install, no admin rights:** plays right away. Add portable FFmpeg with one click (still no admin rights) and 4K HEVC and AV1 play in real time on your GPU.
@@ -16,8 +23,6 @@
 ## Remote video streaming
 
 Double-click a video in a **Remote‑SSH or WSL workspace** and it plays, with no download first. Heavy footage is no problem: with FFmpeg on the SSH host, it is transcoded there into a light H.264 stream sized to your player, which steps down on a slow connection—enabling real-time playback and instant seeking of 4K and high-bitrate video over the network. Run **Video Preview: Open Video URL…** to play a link or an HLS / DASH stream.
-
-![Playing 4K 10-bit HEVC over Remote-SSH at 30 fps with instant seeking and frame-by-frame stepping](media/marketing/hero-remote.gif)
 
 ## Compare, frame by frame
 
