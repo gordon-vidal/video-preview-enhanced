@@ -2019,7 +2019,7 @@ function syncedPlayer(clip, host, hooks) {
     tick() { if (p.frozen) { p.seekPending = false; return; } tick(); if (p.playing) p.shownCount++; },
     syncState: () => Object.freeze({
       startT: 0, shownT: p.frame / fps, pauseT: p.frame / fps, seekTarget: null, nextQueuedT: null, eof: false,
-      gen: p.gen, fps, shownCount: p.shownCount, current: true, firstFrameReady: false, settled: !p.playing,
+      gen: p.gen, fps, shownCount: p.shownCount, current: true,
     }),
     rel: (x) => x,
     now: () => p.frame / fps,

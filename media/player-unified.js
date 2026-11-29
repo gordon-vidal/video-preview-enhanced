@@ -13,7 +13,7 @@
 // Auto-boots in a webview (a window, #cfg and acquireVsCodeApi); Node tests (test/host/player_unified_test.js) call
 // boot() with the fake DOM, a stub vscode and a stub createPlayer.
 (function (root) {
-  const { timeline, seekPlanner, transport, clock: clockApi } = typeof module === 'object' && module.exports
+  const { timeline, seekPlanner, transport, sync: syncApi, clock: clockApi } = typeof module === 'object' && module.exports
     ? require('./dist/playback-core')
     : /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
   // checkJs: start
@@ -478,6 +478,11 @@
     /** Last rate / loop sent via onTransport (null until first set; falls back to controller prefs). */
     let currentRate = /** @type {number | null} */ (null);
     let currentLoop = /** @type {boolean | null} */ (null);
+    /** The playback rate: the last one sent, else the controller's. */
+    function rateNow() {
+      const pr = prefsNow();
+      return currentRate !== null ? currentRate : pr && Number(pr.rate) > 0 ? Number(pr.rate) : 1;
+    }
     /**
      * Initialize a newly created/replaced decoder with the controller's active playback rate and loop policy before
      * playback starts (engine.js defaults to 1x and loop=true).
@@ -485,8 +490,7 @@
      */
     function applyRateAndLoop(p) {
       if (!p) return;
-      const prefs = ui && typeof ui.getPrefs === 'function' ? ui.getPrefs() : null;
-      const rate = currentRate !== null ? currentRate : (prefs && Number(prefs.rate) > 0 ? Number(prefs.rate) : 1);
+      const rate = rateNow();
       const loop = effectiveLoop(ui ? S.getTab(ui.getState()) : null);
       try {
         if (rate > 0 && typeof p.setRate === 'function') p.setRate(rate);
@@ -520,10 +524,7 @@
         wake: () => scheduleTick(),
         showMessage: (msg, hint) => showDecoderMessage(id, msg, hint),
         toast: (text, ms) => toast(text, ms),
-        getRate: () => {
-          const pr = prefsNow();
-          return currentRate !== null ? currentRate : pr && Number(pr.rate) > 0 ? Number(pr.rate) : 1;
-        },
+        getRate: rateNow,
         getLoop: () => effectiveLoop(ui ? S.getTab(ui.getState()) : null),
         getMuted: () => {
           const s = typeof /** @type {any} */ (adapter).sound === 'function' ? /** @type {any} */ (adapter).sound() : null;
@@ -776,8 +777,8 @@
 
     // ---- the decoder clock drives the controller; the controller's seeks and play / pause drive the decoders ----
     let fromClock = false;
-    /** The tiles (and clock) the decoders were last set up for: their loop flag. Null: set them up again. @type {string | null} */
-    let setupKey = null;
+    /** Compare sync (media/playback/sync.ts): setup, corrections, the paced shared time, lockstep. */
+    const syncCore = syncApi.createSync({ clock });
     /**
      * The frame each tile's decoder was last sought to, or noted at while the clock moved it (null: outside its
      * clip). It only answers "does this tile need a seek": whether a decoder plays is read from the decoder itself
@@ -793,13 +794,7 @@
      */
     /** @type {Map<string, { frame: number, reason: import('./playback/transport').EndReason }>} */
     const endedAt = new Map();
-    /**
-     * The target a paused, settled tile was last sought to because it showed another frame (reconcile on a frame):
-     * one such seek per target. Forgotten when the tile plays.
-     * @type {Map<string, number>}
-     */
-    const corrected = new Map();
-    const clockIdOf = (/** @type {any} */ t) => (t.clockId && t.tiles.includes(t.clockId) ? t.clockId : t.tiles[0]);
+    const clockIdOf = (/** @type {any} */ t) => syncApi.clockIdOf(t.tiles, t.clockId);
     /**
      * The shared clock frame the clock decoder's own frame stands for: shownFrame's inverse in the adapter, so a frame
      * read back and sent out again lands on the same decoder frame (one mapping for mixed rates and ms offsets).
@@ -828,13 +823,17 @@
       // clock with a negative offset at its end must not push the bar past its last frame.
       const max = Number(t.maxFrame) > 0 ? Number(t.maxFrame) : Infinity;
       const f = Math.max(0, Math.min(max, sharedFrameOf(t, id, Math.round(frame))));
-      if (f === t.frame) return;
+      if (f !== t.frame) publishFrame(id, f);
+    }
+    /** The clock moved the timeline to shared frame `f`. @param {string} id @param {number} f */
+    function publishFrame(id, f) {
+      const playing = S.getTab(ui.getState()).playing;
       fromClock = true;
       try {
         if (typeof ui.onDecoderFrame === 'function') ui.onDecoderFrame(f, id);
         else ui.dispatch('seek', f);
       } finally { fromClock = false; }
-      if (t.playing) reportPos(false);
+      if (playing) reportPos(false);
     }
     /**
      * The clock decoder stopped at its end (or on an error): the controller decides (loop, autoplay, pause).
@@ -848,9 +847,17 @@
       const ep = players.get(id);
       const at = ep ? frameOf(ep) : NaN;
       const reason = transport.reportedReason(info);
-      const stopped = reason !== 'natural';
       if (Number.isFinite(at)) endedAt.set(id, { frame: at, reason });
-      if (id !== clockIdOf(t)) return;
+      if (id === clockIdOf(t)) clockEnded(id, info);
+    }
+    /**
+     * The timeline ended at the clock: the controller decides (loop, autoplay, pause).
+     * @param {string} id @param {any} info
+     */
+    function clockEnded(id, info) {
+      const t = S.getTab(ui.getState());
+      const reason = transport.reportedReason(info);
+      const stopped = reason !== 'natural';
       const natural = !!(info && info.natural);
       const onEnd = (typeof ui.getPrefs === 'function' && ui.getPrefs().onEnd) || 'off';
       if (natural) {
@@ -885,6 +892,7 @@
       if (disposed || !ui) return;
       const t = S.getTab(ui.getState());
       const id = clockIdOf(t);
+      if (paced) { pumpPaced(t, id, paced); return; }
       const p = players.get(id);
       // While paused with a seek/step still in flight, or waiting to restore after a reload, never overwrite t.frame;
       // its other work (the paused read-ahead) does not hold back the frame it shows. Playing, the same while a seek
@@ -893,6 +901,22 @@
       if (!p || pendingRestore.has(id) || heldOf(id) !== null || (!t.playing && owesFrame(p)) || seekPending(p)) return;
       if (typeof p.currentFrame === 'function') {
         try { onPlayerFrame(id, Number(p.currentFrame())); } catch { /* a closing decoder */ }
+      }
+    }
+    /**
+     * Compare plays with the clock tile outside its clip: the paced frame moves the bar until the clock comes in
+     * (reconcile then seeks and plays it); at the timeline's end the clock's end handling runs.
+     * @param {any} t @param {string} id @param {{ frame: number, from: number, max: number }} pace
+     */
+    function pumpPaced(t, id, pace) {
+      // The tick moved the tab itself (a goto, a restore): the next tick paces from there.
+      if (t.frame !== pace.from || !t.playing) return;
+      const { frame: f, max } = pace;
+      syncCore.paced(f);
+      if (f !== t.frame) publishFrame(id, f);
+      if (f >= max) {
+        const current = S.getTab(ui.getState());
+        if (current.playing && current.frame === f) clockEnded(id, { natural: true });
       }
     }
     /** A seek sent to this decoder has not shown its frame yet (media/engine.js seekTarget). @param {any} p */
@@ -974,8 +998,18 @@
      */
     function tick(now) {
       if (disposed || !ui) return;
+      try { tickTiles(now); } finally { syncCore.end(); paced = null; }
+    }
+    /** @param {number} now */
+    function tickTiles(now) {
       let painted = false;
-      for (const [id, p] of visiblePlayers(S.getTab(ui.getState()))) {
+      const t0 = S.getTab(ui.getState());
+      const cid0 = clockIdOf(t0);
+      const vis = visiblePlayers(t0);
+      let sampled = false;
+      // The clock tile ticks first; every follower then reads the one sample taken after it.
+      for (const [id, p] of [...vis.filter((e) => e[0] === cid0), ...vis.filter((e) => e[0] !== cid0)]) {
+        if (!sampled && id !== cid0) { sampled = true; beginSync(S.getTab(ui.getState())); }
         if (typeof p.tick !== 'function') continue;
         const prev = Number(p.shownCount) || 0;
         try { p.tick(now); } catch (err) { log(`decoder ${id} tick: ${err && /** @type {any} */ (err).message || err}`); }
@@ -992,7 +1026,7 @@
           endedAt.delete(id);
           const cur = S.getTab(ui.getState());
           if (cur.tiles.length <= 1 || id === clockIdOf(cur)) {
-            setupKey = null;
+            syncCore.invalidate();
             let nextWs = S.seekFrame(ui.getState(), r.frame);
             if (r.playing && !S.getTab(nextWs).playing) nextWs = S.togglePlay(nextWs);
             else if (!r.playing && S.getTab(nextWs).playing) nextWs = S.togglePlay(nextWs);
@@ -1016,6 +1050,7 @@
           painted = true;
         }
       }
+      if (!sampled) beginSync(S.getTab(ui.getState()));
       pump();
       sendDeferred();
       // Every frame: a decoder that stopped or started on its own (its end, a recovered stall) is put back in line.
@@ -1174,115 +1209,107 @@
       }
     }
 
-    /** The clock each follower decoder follows (media/engine.js setFollowerMode), per decoder. @type {WeakMap<object, string | null>} */
-    const followerOf = new WeakMap();
     /** Offset in seconds of tile `id` (frames at its own rate, or ms). @param {any} t @param {string} id @param {number} fps */
-    function offsetSecOf(t, id, fps) {
-      const off = S.getOffset ? S.getOffset(t, id) : null;
-      if (EngineApi && typeof EngineApi.offsetSeconds === 'function') return EngineApi.offsetSeconds(off, fps);
-      if (!off) return 0;
-      return off.unit === 'ms' ? (Number(off.v) || 0) / 1000 : fps > 0 ? (Number(off.v) || 0) / fps : 0;
+    const offsetSecOf = (t, id, fps) => timeline.offsetSeconds(S.getOffset ? S.getOffset(t, id) : null, fps);
+    /**
+     * One sample of the clock (media/playback/sync.ts): its position, or the paced shared time while it is outside
+     * its clip, and its offset. Null outside Compare or before the clock has a picture.
+     * @returns {import('./playback/sync').Sample | null}
+     */
+    function sampleClock() {
+      if (disposed || !ui) return null;
+      const t = S.getTab(ui.getState());
+      if (t.tiles.length < 2) return null;
+      const cid = clockIdOf(t);
+      const c = players.get(cid);
+      const paced = syncCore.pacedSec(t.frame, Number(t.fps));
+      if (paced !== null) return { clockRel: paced, clockOffset: 0, virtual: true };
+      if (!c || typeof c.syncState !== 'function') return null;
+      const cs = c.syncState();
+      if (cs.startT === null) return null;
+      return { clockRel: syncApi.clockPosition(cs, () => c.now()), clockOffset: offsetSecOf(t, cid, cs.fps), virtual: false };
     }
     /**
-     * A follower decoder's media time from the clock decoder's (media/stepgoal.js followerTime: the clock's time, its
-     * offset off, the tile's on, nudged a quarter frame early): the follower presents what the clock presents
-     * instead of running on its own clock and drifting. Read at every one of the follower's ticks.
+     * A follower decoder's media time: the clock's (one sample per tick), its offset off, the tile's on, nudged a
+     * quarter frame early, so the follower presents what the clock presents instead of drifting on its own clock.
      * @param {string} id @param {any} p
      */
     function followerClock(id, p) {
-      const follow = followerTimeFn();
       return () => {
         const st = p.syncState();
-        if (disposed || !ui) return st.pauseT;
+        if (disposed || !ui || st.startT === null) return st.pauseT;
         const t = S.getTab(ui.getState());
-        const cid = clockIdOf(t);
-        const c = players.get(cid);
-        if (!c || c === p || st.startT === null || typeof c.syncState !== 'function') return st.pauseT;
-        const cs = c.syncState();
-        if (cs.startT === null) return st.pauseT;
-        return st.startT + follow(clockPosition(c, cs), offsetSecOf(t, cid, cs.fps), offsetSecOf(t, id, st.fps), st.fps);
+        const c = players.get(clockIdOf(t));
+        if (!c || c === p) return st.pauseT;
+        const v = syncCore.followerTimeOf({ startT: st.startT, tileOffset: offsetSecOf(t, id, st.fps), fps: st.fps }, sampleClock);
+        return v === null ? st.pauseT : v;
       };
     }
-    /** media/stepgoal.js followerTime (or the same sum when it is not loaded). */
-    function followerTimeFn() {
-      const G2 = W('VpeStepGoal');
-      const { followerNudge } = timeline.presentation;
-      return (/** @type {number} */ ct, /** @type {number} */ co, /** @type {number} */ to, /** @type {number} */ r) =>
-        G2 && typeof G2.followerTime === 'function' ? G2.followerTime(ct, co, to, r, followerNudge)
-          : ct - co + to + followerNudge / r;
-    }
-    /** The clock decoder's picture time once its seek is done, else its running time. @param {any} c @param {any} cs */
-    const clockPosition = (c, cs) => c.rel(cs.shownT !== null && cs.seekTarget === null ? cs.shownT : c.now());
-
-    // ---- lockstep: a follower that falls behind holds the clock (and the sound) until it catches up ----
-    /** A lagging follower that shows no progress for this long stops holding the group (a seek that never lands). */
-    const LOCK_STALL_MS = 3000;
-    /** Per lagging follower decoder: its progress mark and since when it has not changed. @type {Map<any, { mark: string, since: number }>} */
-    const stalls = new Map();
-    /** The clock decoder and its seek generation the stalls were measured against. */
-    let lockClock = /** @type {any} */ (null);
-    let lockGen = -1;
     /**
-     * While playing, a follower more than max(0.12 s, 2 frames) behind the clock's picture (a slow 4K HEVC tile in the
-     * built-in decoder next to an H.264 clock) holds the clock on its picture, and the heard tile with it, so the
-     * pictures stay together instead of the clock running away. One that makes no progress for LOCK_STALL_MS stops
-     * holding. Only decoders that report their sync state (media/engine.js syncState / holdAt) take part.
+     * While playing, a follower that lags holds the clock on its picture and the heard tile with it
+     * (media/playback/sync.ts lockstep). Only decoders that report their sync state (syncState / holdAt) take part.
      * @param {any} t @param {boolean} playing @param {number} [now]
      */
     function holdLagging(t, playing, now) {
       const cid = clockIdOf(t);
       const c = players.get(cid);
       if (!playing || t.tiles.length < 2 || !c || typeof c.syncState !== 'function' || typeof c.holdAt !== 'function'
-        || typeof c.rel !== 'function' || playingOf(c) !== true) { stalls.clear(); return; }
+        || typeof c.rel !== 'function' || playingOf(c) !== true) { syncCore.lockstep(null); return; }
       const cs = c.syncState();
-      if (cs.startT === null) return;
-      if (c !== lockClock || cs.gen !== lockGen) { lockClock = c; lockGen = cs.gen; stalls.clear(); }
-      const clockRel = clockPosition(c, cs);
-      const follow = followerTimeFn();
-      const at = Number.isFinite(now) ? /** @type {number} */ (now) : clock.now();
-      let hold = false;
+      const s = syncCore.sample();
+      if (!s || s.virtual) { syncCore.lockstep(null); return; }
+      /** @type {import('./playback/sync').FollowerView[]} */
+      const followers = [];
       for (const id of t.tiles) {
         const p = players.get(id);
         if (!p || id === cid) continue;
-        if (typeof p.syncState !== 'function' || playingOf(p) !== true || targetOf(t, id) === null) { stalls.delete(p); continue; }
+        if (typeof p.syncState !== 'function' || playingOf(p) !== true || targetOf(t, id) === null) {
+          followers.push({ key: p, id, st: null, tileOffset: 0 });
+          continue;
+        }
         const st = p.syncState();
-        if (st.startT === null) continue;
-        const due = st.startT + follow(clockRel, offsetSecOf(t, cid, cs.fps), offsetSecOf(t, id, st.fps), st.fps);
-        const done = st.eof && st.nextQueuedT === null;
-        // Its next picture is not due yet (after a seek, a gap, another frame grid): it shows what is due.
-        const waitsForClock = st.seekTarget === null && st.nextQueuedT !== null && st.nextQueuedT > due + 0.25 / st.fps;
-        const lag = st.seekTarget !== null || st.shownT === null ? Infinity : due - st.shownT;
-        if (done || waitsForClock || !(lag > Math.max(0.12, 2 / st.fps))) { stalls.delete(p); continue; }
-        const mark = `${st.gen}|${st.shownCount}|${st.nextQueuedT}|${st.seekTarget}`;
-        const seen = stalls.get(p);
-        if (!seen || seen.mark !== mark) { stalls.set(p, { mark, since: at }); hold = true; }
-        else if (at - seen.since <= LOCK_STALL_MS) hold = true;
+        followers.push({ key: p, id, st, tileOffset: offsetSecOf(t, id, st.fps) });
       }
-      // Not while the clock's own picture is about to jump (a seek within its decoded frames): holding at the old
-      // picture would take its time back there.
-      if (!hold || cs.shownT === null || cs.seekTarget !== null || cs.current === false) return;
-      c.holdAt(cs.shownT);
+      const at = Number.isFinite(now) ? /** @type {number} */ (now) : clock.now();
+      const r = syncCore.lockstep({ clockKey: c, cs, clockRel: s.clockRel, clockOffset: s.clockOffset, followers, now: at });
+      if (r.holdAt === null) return;
+      c.holdAt(r.holdAt);
       const sid = soundIdNow();
-      const s = sid && sid !== cid ? players.get(sid) : null;
-      if (s && playingOf(s) === true && typeof s.holdAt === 'function' && typeof s.now === 'function') s.holdAt(s.now());
+      const sp = sid && sid !== cid ? players.get(sid) : null;
+      if (sp && playingOf(sp) === true && typeof sp.holdAt === 'function' && typeof sp.now === 'function') sp.holdAt(sp.now());
     }
     /**
-     * In Compare every decoder but the clock's follows the clock decoder's time (where the decoder can: media/engine.js
-     * setFollowerMode / syncState); the clock, and a single video, run on their own. Stub and frame decoders keep their
-     * own clock and are kept in line by reconcile alone.
+     * In Compare every decoder but the clock's follows the clock (where the decoder can: setFollowerMode /
+     * syncState); the clock, and a single video, run on their own. Stub and frame decoders are kept in line by
+     * reconcile alone.
      * @param {any} t
      */
     function syncFollowers(t) {
-      const cid = clockIdOf(t);
       for (const id of t.tiles) {
         const p = players.get(id);
         if (!p || typeof p !== 'object' || typeof p.setFollowerMode !== 'function' || typeof p.syncState !== 'function') continue;
-        const want = t.tiles.length >= 2 && id !== cid ? cid : null;
-        if ((followerOf.get(p) ?? null) === want) continue;
-        followerOf.set(p, want);
+        const want = syncApi.leaderOf(t.tiles, t.clockId, id);
+        if (!syncCore.follow(p, want)) continue;
         try { p.setFollowerMode(want ? followerClock(id, p) : null); } catch (err) { log(`decoder ${id} follow: ${err && /** @type {any} */ (err).message || err}`); }
       }
     }
+    /**
+     * The start of a tick: Compare playing with the clock tile outside its clip paces the shared time on the page's
+     * clock; then the clock is sampled once for every follower.
+     * @param {any} t
+     */
+    function beginSync(t) {
+      const cid = clockIdOf(t);
+      const c = players.get(cid);
+      const outside = t.tiles.length >= 2 && !!t.playing && !!c && targetOf(t, cid) === null && playingOf(c) !== true;
+      const fps = Number(t.fps) || 0;
+      const r = syncCore.pace({ active: outside, frame: t.frame, fps, rate: rateNow() });
+      const max = Number(t.maxFrame) > 0 ? Number(t.maxFrame) : Infinity;
+      paced = r && { frame: Math.max(0, Math.min(max, r.frame)), from: t.frame, max };
+      syncCore.begin(paced ? { clockRel: paced.frame / fps, clockOffset: 0, virtual: true } : sampleClock());
+    }
+    /** @type {{ frame: number, from: number, max: number } | null} */
+    let paced = null;
 
     /**
      * Make every decoder of the tab agree with it, from whatever each decoder does now. Idempotent: it runs on every
@@ -1327,18 +1354,17 @@
           if (!playing || target === null) {
             // Paused tab, or outside its clip: it must not play (nor be heard from 0 behind "No frame").
             if (is === true || (is === null && !o.tick)) { if (typeof p.pause === 'function') p.pause(); }
-            else if (o.tick && !failed && target !== null && !movedNow && t.tiles.length >= 2 && corrected.get(id) !== target
-              && !busy(p)) {
+            else if (o.tick && !failed && target !== null && !movedNow && t.tiles.length >= 2 && !busy(p)
+              && syncCore.correct(id, target, frameOf(p))) {
               // Compare, paused and settled on another frame than its target (a follower that ran on its own clock,
               // one whose last seek landed elsewhere, a clock that played past the timeline's end): sought there, once
               // per target so a decoder that cannot reach it never seeks on every frame. A single video's frame is
               // the timeline itself (pump).
-              const now = frameOf(p);
-              if (Number.isFinite(now) && now !== target) { corrected.set(id, target); seekTo(id, p, target); }
+              seekTo(id, p, target);
             }
             continue;
           }
-          corrected.delete(id);
+          syncCore.release(id);
           const held = plannerOf(id, p).play();
           if (held) { sought.set(id, held.target); endedAt.delete(id); send(p, held); movedNow = true; } // play from the newest target
           if (is === true || (is === null && o.tick) || typeof p.play !== 'function') continue;
@@ -1365,13 +1391,10 @@
      * @param {any} t
      */
     function setup(t) {
-      const tilesKey = t.tiles.join(',');
-      const key = `${tilesKey}|${clockIdOf(t)}`;
-      if (key === setupKey) return;
-      const tilesChanged = setupKey === null || setupKey.slice(0, setupKey.lastIndexOf('|')) !== tilesKey;
-      setupKey = key;
-      for (const m of [sought, endedAt, corrected]) for (const id of [...m.keys()]) if (!t.tiles.includes(id)) m.delete(id);
-      if (!tilesChanged) return;
+      const changed = syncCore.setup(t.tiles, clockIdOf(t));
+      if (!changed) return;
+      for (const m of [sought, endedAt]) for (const id of [...m.keys()]) if (!t.tiles.includes(id)) m.delete(id);
+      if (!changed.tilesChanged) return;
       const loop = effectiveLoop(t);
       for (const id of t.tiles) {
         const p = players.get(id);
@@ -1403,7 +1426,7 @@
     function restartAtEnd(t) {
       const cid = clockIdOf(t);
       const p = players.get(cid);
-      if (!p) return false;
+      if (!p || (t.tiles.length >= 2 && t.frame < t.maxFrame && targetOf(t, cid) === null)) return false;
       const e = planners.get(cid);
       const pending = seekPending(p) || (e?.p === p && e.planner.outstanding(viewOf(p)) !== null);
       const end = endedAt.get(cid);
@@ -1449,7 +1472,7 @@
         return;
       }
       // New tiles first go through driveDecoders (onChange), which seeks and starts them all.
-      if (setupKey === null || setupKey.slice(0, setupKey.lastIndexOf('|')) !== t.tiles.join(',')) return;
+      if (!syncCore.setUpFor(t.tiles)) return;
       switch (c.type) {
         case 'seek': {
           const f = Math.round(Number(c.value));
@@ -1801,9 +1824,7 @@
       if (!ui) return null;
       const t = S.getTab(ui.getState());
       const s = typeof /** @type {any} */ (adapter).sound === 'function' ? /** @type {any} */ (adapter).sound() : null;
-      const sid = s && s.soundSource;
-      if (sid && t.tiles.includes(sid)) return sid;
-      return t.soundId && t.tiles.includes(t.soundId) ? t.soundId : clockIdOf(t);
+      return syncApi.soundIdOf(t.tiles, { source: s && s.soundSource, soundId: t.soundId, clockId: t.clockId });
     }
     /** The panel's data with the heard decoder's sound streams (one stream: none to choose). @param {any} s */
     function audioView(s) {
@@ -2352,13 +2373,13 @@
       }
       disposePlayer(id);
       sought.delete(id);
-      corrected.delete(id);
+      syncCore.release(id);
       endedAt.delete(id);
       const p = ensurePlayer(id);
       if (!p || !ui) return p;
       const t = S.getTab(ui.getState());
       if (t.tiles.includes(id)) {
-        setupKey = null;
+        syncCore.invalidate();
         driveDecoders(t);
       }
       return p;
@@ -2434,10 +2455,9 @@
       opened = true;
       syncPlayers(ui.getState());
       if (typeof createPlayer !== 'function' || [...players.values()].some(isReady)) markReady();
-      setupKey = null;
+      syncCore.reset();
       sought.clear();
       planners.clear();
-      corrected.clear();
       endedAt.clear();
       driveDecoders(S.getTab(ui.getState()));
     }

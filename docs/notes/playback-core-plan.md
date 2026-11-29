@@ -836,7 +836,7 @@ interface TransportState { phase: Phase; endReason?: 'natural'|'stopped'|'error'
 interface SyncState { lagging: string | null; outOfRange: Record<string, boolean>; followerTime(tileId): number }
 // Owns: unified followerClock/followerTimeFn, holdLagging + LOCK_STALL_MS, syncFollowers, reconcile corrections,
 // setup/setupKey, corrected; engine setFollowerMode/holdAt/retargetPaused/syncState.settled; adapter
-// setSoundSource/applySound; stepgoal followerTime/followerSeekAction. Clock tile, offsets, sound = intent (2.0).
+// setSoundSource/applySound; stepgoal followerTime. Clock tile, offsets, sound = intent (2.0).
 
 // preview-scheduler.js — thumbs.js scheduling half (slot grid, hover/rest/kick priority, pass pacing, fill plan)
 
@@ -1178,6 +1178,12 @@ landing decisions. `restartAtEnd` reads the planner's outstanding target (sent a
 seek away from the last frame decodes". Still open for S4:
 the engine's own `stepFrame` / `flushStep` / `runBackRetry` path (direct callers in `test/engine/unit.js`, Q8),
 engine `tick(now)` on the page's frame time, DecoderPort `requestPicture` / `onPicture` events, and Compare.
+
+**S6 implemented.** [`sync.ts`](../../media/playback/sync.ts) shares one clock sample per animation tick across
+followers and owns follower timing, lockstep stall tracking, clock selection, and paused correction gating.
+The page applies those decisions to the decoders and holds the audible tile with the clock. When the clock tile is
+outside its clip, the shared timeline advances on the page clock until the tile can play again. The simulator
+covers starting or seeking in that gap and looping back into it.
 
 **S9 implemented.** `media/playback/preview-scheduler.ts`: the slot grid, the keyframe index, hover priority (own
 picture, rested refine, neighbours), the pass gates (off, hidden, dragging, busy, GPU sweeps while playing), duty

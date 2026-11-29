@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Compare with an offset clock tile:** playback continues while the shared timeline is outside the clock tile's clip, including after a loop wraps to the start.
+
 - **Play after a failed seek:** pressing Play retries the failed target. In Compare, a tile that fails to seek stays paused while the other tiles continue.
 
 - **Resume after switching tabs:** returning to a video while its sound is still playing past the last picture resumes from the decoder's seek instead of starting the video over.

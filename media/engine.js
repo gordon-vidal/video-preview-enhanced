@@ -1278,21 +1278,14 @@ function createEngine(env) {
       return this.queue[0]?.t <= time + lead && this.queue[this.queue.length - 1].t >= time;
     }
 
-    /** Presentation readiness for lockstep sync, distinct from the idle frame-loop check settled(). */
+    /** What Compare's lockstep reads (media/playback/sync.ts TileSync). */
     syncState() {
       const { startT, shownT, pauseT, seekTarget, eof, gen } = this;
-      const fps = this.fps || 30;
-      const nextQueuedT = this.queue[0]?.t ?? null;
-      const due = pauseT + 0.25 / fps;
-      const current = shownT !== null && (!this.shownStale || this.vmode === 'none');
-      // A stale picture can pass the time checks below while the queue head is still ahead: never call it settled.
-      const ready = seekTarget === null && current && startT !== null;
       return Object.freeze({
-        startT, shownT, pauseT, seekTarget, nextQueuedT, eof, gen, fps, shownCount: this.shownCount || 0,
+        startT, shownT, pauseT, seekTarget, nextQueuedT: this.queue[0]?.t ?? null, eof, gen, fps: this.fps || 30,
+        shownCount: this.shownCount || 0,
         // Whether the shown picture continues into the queue: false from a seek or jump until its first picture shows.
-        current,
-        firstFrameReady: ready && shownT === startT && due < startT + 0.75 / fps,
-        settled: ready && shownT <= due + 1e-6 && (nextQueuedT === null ? eof : nextQueuedT > due),
+        current: shownT !== null && (!this.shownStale || this.vmode === 'none'),
       });
     }
 
@@ -1579,11 +1572,6 @@ function createEngine(env) {
     holdAt(mediaTime) {
       this.stopAudio();
       this.anchor(mediaTime);
-    }
-
-    /** Move the paused playhead without discarding decoded frames. @param {number} mediaTime */
-    retargetPaused(mediaTime) {
-      if (!this.playing) this.pauseT = mediaTime;
     }
     // checkJs: end
 
