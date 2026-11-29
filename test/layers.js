@@ -226,6 +226,7 @@ const unit = [
   { file: 'test/unit/packet_cache_test.js', sources: ['media/packet-cache.js'] },
   { file: 'test/unit/codec_utils_test.js', sources: ['media/codec-utils.js', 'media/engine.js'] },
   { file: 'test/unit/compare_metrics_test.js', sources: ['media/compare-metrics.js', 'media/compare-compositor.js', 'media/player-unified.js', 'media/player-ui.js', 'media/player-state.js'] },
+  { file: 'test/unit/decoder_port_test.js', sources: [...PLAYBACK_SRC, 'media/frame-player.js', 'test/sim/fake-decoder.js', 'test/lib/decoder_port_contract.js'] },
   { file: 'test/unit/frame_player_test.js', sources: ['media/frame-player.js', 'media/player-unified.js', 'media/player-ui.js', 'media/player-state.js'] },
   { file: 'test/unit/gl_renderer_test.js', sources: ['media/gl-renderer.js', 'media/engine.js', 'media/compare-compositor.js', 'media/player-unified.js', 'media/player-ui.js', 'media/player-state.js'] },
   { file: 'test/unit/scrub_drag_test.js', sources: ['media/range-drag.js', 'media/player-unified.js', 'media/player-ui.js', 'media/player-state.js'] },
@@ -247,6 +248,7 @@ const engine = [
   ...fs.readdirSync(path.join(__dirname, 'engine')).filter((f) => /^(frames|formats)_\w+\.js$/.test(f) && !/_lib\.js$/.test(f)).sort()
     .map((f) => ({ file: rel('test/engine', f), needs: ['ffmpeg'], sources: ENGINE_SRC })),
   { file: 'test/engine/compare_metrics.js', needs: ['ffmpeg'], sources: [...ENGINE_SRC, 'media/compare-metrics.js'] },
+  { file: 'test/engine/decoder_port.js', media: ['vp8_2s.webm', 's_h264.mp4'], sources: [...ENGINE_SRC, 'test/lib/decoder_port_contract.js'] },
   { file: 'test/engine/scrub.js', needs: ['ffmpeg'], media: ['s_h264.mp4'], sources: ENGINE_SRC },
   { file: 'test/engine/continuity_fuzz.js', needs: ['ffmpeg'], sources: ENGINE_SRC },
   { file: 'test/engine/chaos.js', needs: ['ffmpeg'], sources: [...ENGINE_SRC, 'test/media/make_heavy_media.js'],

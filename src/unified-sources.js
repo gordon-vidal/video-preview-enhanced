@@ -40,7 +40,7 @@ async function sequenceFacts(seq, fps, stat = (f) => fs.promises.stat(f)) {
 }
 
 /**
- * An image sequence's decoder: answers the frame player's 'frames' requests in order, one 'frame' per index (empty
+ * An image sequence's decoder: answers the frame player's 'frames' requests in order, one 'frame' per index, with the request's `req` (empty
  * when unreadable, or the player keeps it in flight forever).
  * @param {{ source?: any }} c  c.source: { files }
  * @param {SourceIo} io
@@ -57,6 +57,7 @@ function createSequenceDecoder(c, io, o = {}) {
       if (disposed || !m || m.type !== 'frames' || !Array.isArray(m.indices) || m.indices.length > MAX_FRAME_REQUEST) return undefined;
       /** @type {number[]} */
       const want = m.indices;
+      const tag = Number.isSafeInteger(m.req) ? { req: m.req } : {};
       // Every slot, holes too (every() skips a sparse array's holes).
       for (let k = 0; k < want.length; k++) if (!Number.isSafeInteger(want[k]) || want[k] < 0) return undefined;
       const run = async () => {
@@ -70,7 +71,7 @@ function createSequenceDecoder(c, io, o = {}) {
               data = new Uint8Array(b.buffer, b.byteOffset, b.byteLength);
             } catch (e) { io.log(`frame ${i}: ${errText(e)}`); }
           }
-          if (!disposed) io.postRaw({ type: 'frame', index: i, data });
+          if (!disposed) io.postRaw({ type: 'frame', index: i, data, ...tag });
         }
       };
       chain = chain.then(run, run);

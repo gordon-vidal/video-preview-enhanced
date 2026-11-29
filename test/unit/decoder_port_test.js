@@ -1,0 +1,281 @@
+'use strict';
+// node test/run.js unit --grep decoder_port: the DecoderPort contract (test/lib/decoder_port_contract.js) on the
+// simulator's FakeDecoderPort and on the frame player (media/frame-player.js) with a stub canvas and host, both on
+// a virtual clock; the facts normalizer for decoders without portFacts().
+const assert = require('node:assert/strict');
+const { runDecoderPortContract } = require('../lib/decoder_port_contract');
+const { createVirtualClock, mulberry32 } = require('../lib/virtual-clock');
+const { createFakeDecoder } = require('../sim/fake-decoder');
+const { createFramePlayer } = require('../../media/frame-player');
+const { decoderPort } = require('../../media/dist/playback-core');
+
+const STEP_MS = 1000 / 60;
+
+/** Moves the clock in vsync steps, ticking the port, until cond() holds; lets promise callbacks run between steps. */
+function driver(clock, port) {
+  const step = async () => {
+    clock.advance(STEP_MS);
+    port.tick(clock.now());
+    await new Promise((r) => setImmediate(r));
+  };
+  return {
+    port,
+    async until(cond, what, ms = 10000) {
+      const end = clock.now() + ms;
+      while (!cond()) {
+        if (clock.now() >= end) throw new Error(`${what}: not after ${ms} virtual ms`);
+        await step();
+      }
+    },
+    async wait(ms) { const end = clock.now() + ms; while (clock.now() < end) await step(); },
+  };
+}
+
+async function fakeContract() {
+  await runDecoderPortContract('FakeDecoderPort', async () => {
+    const clock = createVirtualClock(0);
+    const hooks = { wake() {}, onReady() {}, onMeta() {}, onEnded() {} };
+    const port = createFakeDecoder({ clip: { id: 'A', fps: 30, frames: 90 } }, mulberry32(7), clock, hooks);
+    return driver(clock, port);
+  });
+}
+
+function framePlayer(clock) {
+  const canvas = { width: 0, height: 0, hidden: true, getContext: () => ({ drawImage() {} }) };
+  /** @type {any} */
+  let port = null;
+  globalThis.createImageBitmap = async (blob) => {
+    const i = Number(blob.index);
+    return { index: i, width: 320, height: 180, close() {} };
+  };
+  // The host answers each 'frames' request later than a hide and show take, echoing its req.
+  const vscode = {
+    postMessage: (m) => {
+      if (m.type !== 'frames') return;
+      clock.setTimeout(() => { for (const i of m.indices) port.onFrame(i, { index: i }, m.req); }, 60);
+    },
+  };
+  const FramePlayer = createFramePlayer({
+    canvas, vscode, clock, log() {}, showMessage() {}, setMute() {},
+    getRate: () => 1, getMuted: () => true, getVolume: () => 1,
+  });
+  port = new FramePlayer({ frames: 60, fps: 30, width: 320, height: 180 }, null);
+  return port;
+}
+
+async function framePlayerContract() {
+  const RealBlob = globalThis.Blob;
+  // The stub bitmap knows its frame: onFrame's Blob of the "JPEG" carries the index through.
+  globalThis.Blob = class { constructor(parts) { this.index = parts[0] && parts[0].index; } };
+  try {
+    await runDecoderPortContract('FramePlayer', async () => {
+      const clock = createVirtualClock(0);
+      return driver(clock, framePlayer(clock));
+    });
+  } finally { globalThis.Blob = RealBlob; }
+}
+
+function testLegacyFacts() {
+  const { factsOf } = decoderPort;
+  // A page stub with the engine's old fields: a seek on its way, no settled().
+  const stub = { firstShown: true, seekTarget: 12, shownStale: true, n: 30, currentFrame: () => 4, isPlaying: () => false };
+  const f = factsOf(stub);
+  assert.equal(f.presented, true);
+  assert.equal(f.pendingSeek, true);
+  assert.equal(f.owesFrame, true);
+  assert.equal(f.busy, true);
+  assert.equal(f.shown, 4);
+  assert.equal(f.frames, 30);
+  // A decoder that throws knows nothing yet; none at all neither.
+  const bad = { currentFrame() { throw new Error('gone'); } };
+  assert.equal(factsOf(bad).presented, false);
+  assert.equal(factsOf(null).frame, NaN);
+  // A stub that is ready and counts no pictures.
+  assert.deepEqual([factsOf({ ready: true }).ready, factsOf({ ready: true }).reportsPictures], [true, false]);
+  // A full port's own facts win.
+  const own = { portFacts: () => ({ ...f, frame: 9 }), currentFrame: () => 1 };
+  assert.equal(factsOf(own).frame, 9);
+}
+
+function testPortEvents() {
+  const ev = decoderPort.createPortEvents();
+  const got = [];
+  const off = ev.on('picture', (e) => got.push(e.frame));
+  ev.emit('picture', { frame: 1 });
+  off();
+  ev.emit('picture', { frame: 2 });
+  ev.on('end', (e) => got.push(e.reason));
+  ev.clear();
+  ev.emit('end', { reason: 'natural' });
+  assert.deepEqual(got, [1]);
+}
+
+function testListenerIsolation() {
+  const reported = [];
+  const ev = decoderPort.createPortEvents({ onListenerError: (e) => reported.push(e.message) });
+  const got = [];
+  ev.on('end', () => { throw new Error('first listener'); });
+  ev.on('end', (e) => got.push(e.reason));
+  ev.emit('end', { reason: 'natural' });
+  assert.deepEqual([got, reported], [['natural'], ['first listener']], 'the second listener still runs');
+  const closing = decoderPort.createPortEvents();
+  const after = [];
+  closing.on('end', () => closing.clear());
+  closing.on('end', () => after.push('called'));
+  closing.emit('end', { reason: 'natural' });
+  assert.deepEqual(after, [], 'a close() inside a listener stops the delivery');
+}
+
+/** A frame player whose createImageBitmap calls wait until the test resolves them. */
+function heldFramePlayer(o = {}) {
+  const clock = createVirtualClock(0);
+  const sent = [];
+  const pending = [];
+  globalThis.createImageBitmap = () => new Promise((resolve) => {
+    const bmp = { width: 320, height: 180, closed: false, close() { this.closed = true; } };
+    pending.push(() => { resolve(bmp); return bmp; });
+  });
+  const FramePlayer = createFramePlayer({
+    canvas: { width: 0, height: 0, getContext: () => ({ drawImage() {} }) }, vscode: { postMessage: (m) => sent.push(m) },
+    clock, log() {}, showMessage() {}, setMute() {}, getRate: () => o.rate || 1, getMuted: () => true, getVolume: () => 1,
+  });
+  return { p: new FramePlayer({ frames: 60, fps: 30, width: 320, height: 180 }, o.wav || null), pending, sent, clock };
+}
+
+async function testFramePlayerHiddenReplies() {
+  const { p, pending } = heldFramePlayer();
+  p.onFrame(5, new Uint8Array([5]));
+  assert.equal(pending.length, 1);
+  p.setHidden(true);
+  p.onFrame(6, new Uint8Array([6]));
+  assert.equal(pending.length, 1, 'a reply while hidden is not decoded');
+  p.setHidden(false);
+  assert.ok(p.inflight.has(5), 'shown again: frame 5 asked for anew');
+  const bmp = pending[0]();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(p.bitmaps.has(5), false, 'the decode started before the hide does not enter the cache');
+  assert.equal(bmp.closed, true, 'and its bitmap is closed');
+  assert.ok(p.inflight.has(5), 'the new request for frame 5 is still in flight');
+  p.close();
+}
+
+async function testFramePlayerHiddenAudio() {
+  const RealAudio = globalThis.Audio;
+  const audios = [];
+  globalThis.Audio = class {
+    constructor() { this.paused = true; this.currentTime = 0; this.duration = 10; this.plays = 0; audios.push(this); }
+    play() { this.plays++; this.paused = false; return Promise.resolve(); }
+    pause() { this.paused = true; }
+    removeAttribute() {}
+    load() {}
+  };
+  try {
+    const { p } = heldFramePlayer({ wav: new Uint8Array(64) });
+    const a = audios[0];
+    p.play();
+    await new Promise((r) => setImmediate(r));
+    assert.equal(a.paused, false, 'playing with sound');
+    p.setHidden(true);
+    assert.equal(a.paused, true, 'hidden: the sound pauses');
+    p.setRate(2);
+    p.seekFrame(10);
+    p.setVolume();
+    await new Promise((r) => setImmediate(r));
+    assert.equal(a.paused, true, 'a rate change or seek while hidden does not start it again');
+    p.setHidden(false);
+    assert.equal(a.paused, false, 'shown again: the sound resumes');
+    p.close();
+  } finally { globalThis.Audio = RealAudio; }
+}
+
+/** The host's reply to a request sent before a hide arrives after the show, before the reply to the new request. */
+async function testFramePlayerPreHideReply() {
+  const { p, pending, sent, clock } = heldFramePlayer();
+  const pictures = [];
+  p.onPort('picture', (e) => pictures.push(e.frame));
+  const old = sent.find((m) => m.type === 'frames' && m.indices.includes(0));
+  assert.ok(old && Number.isSafeInteger(old.req), 'the request carries an id');
+  p.setHidden(true);
+  p.setHidden(false);
+  const fresh = sent.filter((m) => m.type === 'frames' && m.indices.includes(0)).pop();
+  assert.ok(fresh !== old && fresh.req !== old.req, 'shown again: frame 0 asked for under a new id');
+  p.onFrame(0, new Uint8Array([0]), old.req);
+  assert.equal(pending.length, 0, 'the reply to the request from before the hide is not decoded');
+  assert.ok(p.inflight.has(0), 'and leaves the new request in flight');
+  p.onFrame(0, new Uint8Array([0]), fresh.req);
+  assert.equal(pending.length, 1);
+  pending[0]();
+  await new Promise((r) => setImmediate(r));
+  assert.ok(p.bitmaps.has(0) && !p.inflight.has(0), 'the new reply fills the cache');
+  p.tick(clock.now() + 16);
+  assert.deepEqual(pictures, [0], 'and is the picture presented');
+  p.close();
+}
+
+/** A paused seek to the frame already on screen completes at once. */
+async function testFramePlayerSameFrameSeek() {
+  const { p, pending, sent, clock } = heldFramePlayer();
+  const seeked = [];
+  p.onPort('seeked', (e) => seeked.push([e.gen, e.frame]));
+  p.onFrame(0, new Uint8Array([0]), sent[0].req);
+  pending[0]();
+  await new Promise((r) => setImmediate(r));
+  p.tick(clock.now() + 16);
+  assert.equal(p.shown, 0);
+  p.seekFrame(0);
+  p.tick(clock.now() + 32);
+  assert.deepEqual(seeked, [[p.gen, 0]], 'seeked with the new generation at the asked frame');
+  p.close();
+}
+
+/** Playing, a seek to the frame on screen lands there, not on the next picture the clock reaches. */
+async function testFramePlayerSameFrameSeekPlaying() {
+  const { p, pending, sent, clock } = heldFramePlayer();
+  const seeked = [];
+  p.onPort('seeked', (e) => seeked.push([e.gen, e.frame]));
+  for (const i of [0, 1, 2]) p.onFrame(i, new Uint8Array([i]), sent[0].req);
+  for (const resolve of pending) resolve();
+  await new Promise((r) => setImmediate(r));
+  p.tick(clock.now());
+  assert.equal(p.shown, 0);
+  p.play();
+  p.seekFrame(0);
+  const gen = p.gen;
+  for (let k = 1; k <= 4; k++) p.tick(clock.now() + k * 20);
+  assert.ok(p.shown >= 1, 'playback moved on');
+  assert.deepEqual(seeked, [[gen, 0]], 'one seeked, at frame 0');
+  p.close();
+}
+
+/** A 'seeked' listener that closes or hides the player: that tick asks the host for nothing more. */
+async function testFramePlayerClosedBySeekedListener() {
+  for (const how of ['close', 'hide']) {
+    const { p, pending, sent, clock } = heldFramePlayer();
+    p.onFrame(0, new Uint8Array([0]), sent[0].req);
+    pending[0]();
+    await new Promise((r) => setImmediate(r));
+    p.tick(clock.now());
+    p.onPort('seeked', () => { if (how === 'close') p.close(); else p.setHidden(true); });
+    p.seekFrame(30); // away from the window asked for, so a tick that went on would ask again
+    p.seekFrame(0);
+    sent.length = 0;
+    p.tick(clock.now() + 16);
+    assert.deepEqual(sent.filter((m) => m.type === 'frames'), [], `${how} in the listener: no request after it`);
+    p.close();
+  }
+}
+
+(async () => {
+  testLegacyFacts();
+  await testFramePlayerClosedBySeekedListener();
+  await testFramePlayerSameFrameSeekPlaying();
+  await testFramePlayerPreHideReply();
+  await testFramePlayerSameFrameSeek();
+  testPortEvents();
+  testListenerIsolation();
+  await testFramePlayerHiddenReplies();
+  await testFramePlayerHiddenAudio();
+  await fakeContract();
+  await framePlayerContract();
+  console.log('decoder_port_test: ok');
+})().catch((e) => { console.error(e); process.exit(1); });

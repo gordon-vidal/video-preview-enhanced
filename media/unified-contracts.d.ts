@@ -300,6 +300,8 @@ export type PageToHostMessage = PageEnvelope & (
   | { type: 'neighbour'; d: number; auto?: boolean; rail?: any }
   // A decoder's own traffic, tagged with its clip (media/player-unified.js defaultCreatePlayer).
   | { type: 'readBlock'; clipId: string; key?: string; pos: number; len: number }
+  // A frame player's pictures; each 'frame' reply carries the request's req back.
+  | { type: 'frames'; clipId?: string; key?: string; indices: number[]; req?: number }
   | { type: 'thumb'; clipId: string; key?: string; id?: number; cancel?: boolean; [field: string]: any }
   | { type: 'nd'; clipId?: string; key?: string; m: any }
   | { type: 'log'; msg: string; clipId?: string; key?: string }
@@ -370,7 +372,7 @@ export type HostToPageMessage = PageEnvelope & (
   // of its sound sent ahead, the built-in decoder restarted with the host's meta, and Live transcode giving way to the
   // built-in decoder (`notice`: why).
   | { type: 'frames'; clipId?: string; key?: string; meta: any; wav?: any }
-  | { type: 'frame'; clipId?: string; key?: string; index: number; data: any }
+  | { type: 'frame'; clipId?: string; key?: string; index: number; data: any; req?: number }
   | { type: 'wavPart'; clipId?: string; key?: string; data: any }
   | { type: 'libav'; clipId?: string; key?: string; meta?: any }
   | { type: 'originalTile'; clipId?: string; key?: string; notice?: string }

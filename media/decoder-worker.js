@@ -103,7 +103,7 @@ self.onmessage = (e) => {
         default: return undefined;
       }
     } catch (err) {
-      post({ type: 'error', where: m.type, id: m.id, message: String(err && err.message || err), stack: err && err.stack });
+      post({ type: 'error', where: m.type, id: m.id, ...(m.gen !== undefined ? { gen: m.gen } : {}), message: String(err && err.message || err), stack: err && err.stack });
       return undefined;
     }
   });

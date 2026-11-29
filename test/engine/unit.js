@@ -1833,6 +1833,67 @@ test('remote Live transcode: an old sharp-frame result neither cancels nor stand
   }
 });
 
+test('DecoderPort: a picture size sent now replaces one waiting for the next seek', () => {
+  const p = player({ meta: { duration: 10, size: 1e6, native: true } });
+  assert.strictEqual(p.setOutputSize(640, 360, { when: 'next-seek' }), true);
+  assert.strictEqual(p.setOutputSize(1280, 720, { when: 'now' }), true);
+  p.seekAbs(2);
+  const views = p.worker.msgs.filter((m) => m.type === 'view').map((m) => [m.w, m.h]);
+  assert.deepStrictEqual(views, [[1280, 720]], 'the older next-seek size is never sent');
+  const q = player({ meta: { duration: 10, size: 1e6, native: true } });
+  q.setOutputSize(640, 360, { when: 'next-seek' });
+  q.seekAbs(2);
+  q.seekAbs(3);
+  assert.deepStrictEqual(q.worker.msgs.filter((m) => m.type === 'view').map((m) => [m.w, m.h]), [[640, 360]], 'sent once, with the next seek');
+});
+
+test('DecoderPort: portInfo().lossy follows the Live transcode the host chose', async () => {
+  const info = { video: { width: 1280, height: 720 } };
+  const p = player({ remoteStream: true, vmode: 'webcodecs', nativeLossy: false, info, meta: { duration: 10, size: 1e6, native: true } });
+  assert.strictEqual(p.portInfo().lossy, false, 'visually lossless transcode');
+  await p.onWorker({ type: 'transcodeInfo', transcode: { lossy: true } });
+  assert.strictEqual(p.portInfo().lossy, true, 'lossy transcode');
+  await p.onWorker({ type: 'transcodeInfo', transcode: { lossy: false } });
+  assert.strictEqual(p.portInfo().lossy, false);
+});
+
+test('DecoderPort: a failed open is a fatal port error; a stale decode error is dropped', async () => {
+  const p = player({ gen: 5 });
+  const errors = [];
+  p.onPort('error', (e) => errors.push(e));
+  await p.onWorker({ type: 'error', where: 'open', message: 'not a video' });
+  assert.deepStrictEqual(errors.map((e) => [e.where, e.fatal, e.gen]), [['open', true, 5]]);
+  errors.length = 0;
+  // Three replies to an older request (gen 4) must not count against the newest one's three tries.
+  for (let i = 0; i < 3; i++) await p.onWorker({ type: 'error', gen: 4, where: 'more', message: 'damaged' });
+  assert.deepStrictEqual(errors, [], 'stale errors emit nothing');
+  await p.onWorker({ type: 'error', gen: 5, where: 'more', message: 'damaged' });
+  assert.deepStrictEqual(errors.map((e) => [e.gen, e.fatal]), [[5, false]], 'the first try of the current request');
+});
+
+test('DecoderPort: a stale decode error keeps the loop cache', async () => {
+  const cache = { video: [], audio: [], buffers: new Set(), bytes: 0 };
+  const p = player({ gen: 5, loopCache: cache });
+  await p.onWorker({ type: 'error', gen: 4, where: 'more', message: 'damaged' });
+  assert.strictEqual(p.loopCache, cache);
+});
+
+test('DecoderPort: a throwing listener neither stops the others nor the end of playback', () => {
+  const p = player({ shownT: 9, pauseT: 9, playing: true, loop: false });
+  const seen = [];
+  p.onPort('end', () => { throw new Error('listener bug'); });
+  p.onPort('end', (e) => seen.push(e.reason));
+  p.finishPlayback(9.9, 'natural', true, 'end');
+  assert.deepStrictEqual(seen, ['natural']);
+  assert.strictEqual(p.playing, false, 'paused at the end');
+  const q = player({ shownT: 9, pauseT: 9, playing: true, loop: false });
+  const later = [];
+  q.onPort('end', () => q.close());
+  q.onPort('end', () => later.push('called'));
+  q.finishPlayback(9.9, 'natural', true, 'end');
+  assert.deepStrictEqual(later, [], 'nothing is delivered after close()');
+});
+
 (async () => {
   // A pending promise alone doesn't keep Node alive. Require the suite to finish.
   process.exitCode = 1;

@@ -1,12 +1,13 @@
 'use strict';
-// FakeDecoderPort for the page simulator (docs/notes/playback-core-plan.md 3.2): a decoder with the legacy engine
-// surface media/player-unified.js reads today (seekTarget, shownStale, catchUp, skipping, eof, syncState(),
-// setFollowerMode, holdAt, currentFrame(), settled(), playbackPhase() ...), on a virtual clock, from a timing model.
+// FakeDecoderPort for the page simulator (docs/notes/playback-core-plan.md 3.2): a DecoderPort
+// (media/playback/decoder-port.ts; test/lib/decoder_port_contract.js) plus the engine surface the page itself still
+// reads (syncState(), setFollowerMode, holdAt, currentFrame() ...), on a virtual clock, from a timing model.
 // Its rules copy media/engine.js where the page can see them (frameAt, frameSeekTime, play at the end, pause, the
 // end / stopped split, follower clock); its latency, read-ahead and faults are knobs. Every call into it and every
 // picture it shows is recorded (`edge`): the decoder side of the characterization boundary.
 
 const { createFakeTimeSource } = require('../lib/virtual-clock');
+const { decoderPort } = require('../../media/dist/playback-core');
 
 const PAUSED_AHEAD_S = 1; // media/engine.js keeps decoding about a second ahead of a paused picture
 const DECODE_TRIES = 3; // media/engine.js decodeError: stop after three failures at one spot
@@ -105,6 +106,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
   const ts = model.audio ? createFakeTimeSource({ clock, ...model.audio }) : null;
   let anchorAc = 0;
   let waking = false;
+  const events = decoderPort.createPortEvents();
   const p = {
     clip, edge, timing: tm,
     meta: /** @type {any} */ ({ duration: tm.duration, size: 1e6 }),
@@ -155,6 +157,33 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
         eof: p.eof, gen: p.gen, fps: tm.fps, shownCount: p.shownCount, current: p.shownT !== null && !p.shownStale,
       });
     },
+    // ---- DecoderPort ----
+    portFacts() {
+      const presented = p.firstShown === true || p.shownCount > 0;
+      const frame = p.currentFrame();
+      const pendingSeek = p.seekTarget !== null;
+      return {
+        gen: p.gen, ready: false, reportsPictures: true, presented, shown: presented ? frame : null,
+        shownCount: p.shownCount, frame, frames: p.n, playing: p.playing, phase: p.playbackPhase(), pendingSeek,
+        stale: p.shownStale && p.vmode !== 'none',
+        owesFrame: pendingSeek || p.shownStale || p.catchUp || p.skipping || (p.firstShown === false && !p.eof),
+        busy: !p.settled(), waitingPicture: p.waitPic, loop: p.loop,
+      };
+    },
+    portInfo() {
+      if (p.vmode === undefined) return null;
+      return { kind: 'fake', startT: tm.startT, duration: tm.duration, fps: tm.fps, frames: tm.frames, width: 1280,
+        height: 720, hasAudio: !model.noAudio, lossy: !!model.quality };
+    },
+    onPort: events.on,
+    canServe(target) {
+      const t = 'pts' in target ? target.pts : tm.startT + p.frameSeekTime(target.frame);
+      const k = landingOf(tm, t);
+      if (k === p.shownK || (run.lo >= 0 && k >= run.lo && k <= run.hi)) return { cost: 'cached', ms: knob('cacheMs', 0) };
+      return { cost: 'decode' };
+    },
+    setOutputSize() { return false; },
+    close() { p.dispose(); },
     // ---- transport ----
     seekFrame(i, force = false, land = 0) {
       note({ op: 'seekFrame', frame: i, land, ...callState() });
@@ -238,6 +267,8 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
     onExactFrame() {}, onStream() {}, onResize() {}, thumbnail() { return false; }, thumbnailLeave() {},
     draw() {}, bufferedRanges: () => [], statsText: () => `fake ${clip.id}`,
     dispose() {
+      if (p.disposed) return;
+      events.clear();
       note({ op: 'dispose' });
       p.disposed = true;
       for (const id of timers) clock.clearTimeout(id);
@@ -371,6 +402,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
   function present(s) {
     drawing = false;
     show(s.k, s.quality, s.gen);
+    events.emit('seeked', { gen: s.gen, pts: pics[s.k].t, frame: frameAtOf(tm, pics[s.k].t) });
     p.pauseT = pics[s.k].t;
     if (s.quality === 'quick') {
       const gen = p.gen;
@@ -383,6 +415,8 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
         p.shownCount++;
         p.quality = 'sharp';
         note({ ev: 'picture', gen, pts: shownPts, frame: frameAtOf(tm, shownPts), quality: 'sharp', replaces: shownPts });
+        events.emit('picture', { pts: shownPts, frame: frameAtOf(tm, shownPts), gen, quality: 'sharp', replaces: shownPts,
+          width: 1280, height: 720 });
         hooks.wake();
         if (!p.playing) startAhead();
       }, model.quality.sharpMs);
@@ -398,6 +432,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
     p.shownCount++;
     p.quality = quality;
     note({ ev: 'picture', gen, pts: pics[k].t, frame: frameAtOf(tm, pics[k].t), quality });
+    events.emit('picture', { pts: pics[k].t, frame: frameAtOf(tm, pics[k].t), gen, quality, width: 1280, height: 720 });
     if (!p.firstShown) {
       p.firstShown = true;
       if (hooks.onReady) hooks.onReady();
@@ -422,6 +457,8 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
       errSpot = errSpot && errSpot.spot === spot ? { spot, n: errSpot.n + 1 } : { spot, n: 1 };
       if (errSpot.n <= (err.tries ?? DECODE_TRIES)) {
         note({ ev: 'error', frame: err.frame, n: errSpot.n });
+        events.emit('error', { gen: p.gen, where: 'decode', message: 'damaged picture', fatal: errSpot.n >= DECODE_TRIES,
+          spot: err.frame });
         if (errSpot.n >= DECODE_TRIES) { stuckGen = p.gen; stopped(p.shownT ?? mt, 'decode errors'); }
         return;
       }
@@ -442,6 +479,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
     if (ts) ts.suspend();
     const natural = !p.hidden && ran >= 0.25;
     note({ ev: 'ended', natural, ran: Math.round(ran * 1000) / 1000 });
+    events.emit('end', { gen: p.gen, reason: 'natural', terminal: true, lastPts: at });
     hooks.onEnded({ natural, ran, terminal: true });
   }
   function stopped(at, why) {
@@ -450,6 +488,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
     if (ts) ts.suspend();
     const t = Math.max(0, at - tm.startT);
     note({ ev: 'stopped', t, why });
+    events.emit('end', { gen: p.gen, reason: 'stopped', terminal: false, lastPts: at });
     hooks.onEnded({ natural: false, stopped: true, terminal: false, t });
   }
 

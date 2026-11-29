@@ -1,10 +1,10 @@
 import type { Clock } from './clock';
+import { applyLoop, factsOf, type Decoder, type DecoderFacts, type DecoderPhase as Phase } from './decoder-port';
 import { createSeekPlanner } from './seek-planner';
 import * as syncApi from './sync';
 import * as timeline from './timeline';
 import * as transport from './transport';
 
-type Phase = 'idle' | 'loading' | 'paused' | 'seeking' | 'scrubbing' | 'waking' | 'playing' | 'ended' | 'stopped' | 'error';
 export interface TabIntent {
   readonly tiles: readonly string[];
   readonly clockId?: string | null;
@@ -12,41 +12,6 @@ export interface TabIntent {
   readonly maxFrame: number;
   readonly playing: boolean;
   readonly fps: number;
-}
-
-export interface DecoderPort {
-  firstShown?: boolean;
-  ready?: boolean;
-  shown?: number;
-  shownCount?: number;
-  shownStale?: boolean;
-  seekTarget?: number | null;
-  n?: number;
-  eof?: boolean;
-  waitPic?: boolean;
-  catchUp?: boolean;
-  skipping?: boolean;
-  bitmaps?: unknown;
-  playing?: boolean;
-  vmode?: string;
-  loop?: boolean;
-  tick?(now: number): void;
-  currentFrame?(): number;
-  frameSeekTime?(frame: number): number;
-  seekFrame?(frame: number, stepping?: boolean, land?: number): void;
-  seekTime?(time: number, stepping?: boolean, preview?: boolean, land?: number): void;
-  playbackPhase?(): Phase;
-  isPlaying?(): boolean;
-  settled?(): boolean;
-  play?(): void;
-  pause?(): void;
-  setRate?(rate: number): void;
-  setLoop?(loop: boolean): void;
-  syncState?(): syncApi.TileSync;
-  setFollowerMode?(clock: (() => number) | null): void;
-  holdAt?(pts: number): void;
-  now?(): number;
-  rel?(pts: number): number;
 }
 
 export type CommitKind = 'change' | 'presentation' | 'play' | 'restart' | 'prefs';
@@ -63,7 +28,7 @@ interface Options {
   soundIdNow(): string | null;
   scheduleTick(): void;
   log(message: string): void;
-  afterTileTick?(id: string, port: DecoderPort, shown: boolean): void;
+  afterTileTick?(id: string, port: Decoder, shown: boolean): void;
   onRestored?(id: string, tab: TabIntent): void;
 }
 
@@ -91,21 +56,9 @@ interface Events {
   error: { id: string; error: unknown };
 }
 
-export const presented = (p: DecoderPort | undefined) => !!p
-  && (p.firstShown === true || (typeof p.shown === 'number' && p.shown >= 0) || Number(p.shownCount) > 0);
-function seekPending(p: DecoderPort) {
-  try { return p.seekTarget !== null && p.seekTarget !== undefined; } catch { return false; }
-}
-function decoderBusy(p: DecoderPort) {
-  try {
-    if (typeof p.settled === 'function') return !p.settled();
-    if (typeof p.isPlaying === 'function' ? p.isPlaying() : p.playing) return true;
-    // A frame player (media/frame-player.js) draws its target once the picture has arrived and decoded: until
-    // then each animation frame looks again (it has no wake of its own).
-    if (typeof p.shown === 'number' && p.bitmaps && typeof p.currentFrame === 'function' && p.shown !== p.currentFrame()) return true;
-    return (p.seekTarget !== null && p.seekTarget !== undefined) || !!p.shownStale;
-  } catch { return false; }
-}
+export const presented = (p: Decoder | undefined) => factsOf(p).presented;
+const seekPending = (p: Decoder) => factsOf(p).pendingSeek;
+const decoderBusy = (p: Decoder) => factsOf(p).busy;
 
 
 export function createPlayer(options: Options) {
@@ -113,7 +66,7 @@ export function createPlayer(options: Options) {
   let tab: TabIntent | undefined;
   let committed = -1;
   let lagging: string | null = null;
-  const players = new Map<string, DecoderPort>();
+  const players = new Map<string, Decoder>();
   const reopening = new Set<string>();
   const failed = new Set<string>();
   const unpositioned = new Set<string>();
@@ -142,36 +95,26 @@ export function createPlayer(options: Options) {
     return visiblePlayers(t).filter(([id, p]) => {
       if (reopening.has(id)) return true;
       if (targetOf(t, id) === null) return false;
-      try {
-        if (typeof p.playbackPhase === 'function') {
-          const phase = p.playbackPhase();
-          if (phase === 'loading' || phase === 'seeking') return true;
-          // Playing with no picture to show (a remote stream buffering): the clock holds at the frozen frame.
-          if (phase === 'playing') return !!p.waitPic;
-          if (phase !== 'paused') return false;
-        } else if (typeof p.isPlaying === 'function' ? p.isPlaying() : p.playing) return false;
-        return owesFrame(p);
-      } catch { return false; }
+      const f = factsOf(p);
+      if (f.phase !== null) {
+        if (f.phase === 'loading' || f.phase === 'seeking') return true;
+        // Playing with no picture to show (a remote stream buffering): the clock holds at the frozen frame.
+        if (f.phase === 'playing') return f.waitingPicture;
+        if (f.phase !== 'paused') return false;
+      } else if (f.playing) return false;
+      return f.owesFrame;
     }).map((e) => e[0]);
-  }
-  function owesFrame(p: DecoderPort) {
-    if (!('seekTarget' in p)) return decoderBusy(p);
-    return (p.seekTarget !== null && p.seekTarget !== undefined) || !!p.shownStale || !!p.catchUp || !!p.skipping
-      || (p.firstShown === false && !p.eof);
   }
 
   function decoderTarget(t: TabIntent, id: string, frame: number) {
     const target = targetOf(t, id, frame);
     return target === null && t.tiles.length < 2 ? Math.max(0, Math.round(Number(frame) || 0)) : target;
   }
-  const playingOf = (p: DecoderPort) => {
-    try { return typeof p.isPlaying === 'function' ? !!p.isPlaying() : typeof p.playing === 'boolean' ? p.playing : null; } catch { return null; }
-  };
-  const frameOf = (p: DecoderPort) => {
-    try { return typeof p.currentFrame === 'function' ? Number(p.currentFrame()) : NaN; } catch { return NaN; }
-  };
-  const atEnd = (p: DecoderPort) => Number(p.n) > 1 && frameOf(p) >= Number(p.n) - 1;
-  function seekTo(id: string, p: DecoderPort, target: number, now = false, land = 0) {
+  const playingOf = (p: Decoder) => factsOf(p).playing;
+  const frameOf = (p: Decoder) => factsOf(p).frame;
+  const atEndOf = (f: DecoderFacts) => f.frames > 1 && f.frame >= f.frames - 1;
+  const atEnd = (p: Decoder) => atEndOf(factsOf(p));
+  function seekTo(id: string, p: Decoder, target: number, now = false, land = 0) {
     const failed = endedAt.get(id)?.reason === 'error';
     endedAt.delete(id);
     sought.set(id, target);
@@ -179,14 +122,14 @@ export function createPlayer(options: Options) {
     // (sendDeferred): each restart drops the frames decoded so far (engine seekAbs) and, native, starts another ffmpeg.
     send(id, p, plannerOf(id, p).seek(target, viewOf(p), { land, now: now || failed }));
   }
-  function send(id: string, p: DecoderPort, s: { target: number; land: number } | null) {
+  function send(id: string, p: Decoder, s: { target: number; land: number } | null) {
     if (!s) return;
     emit('discontinuity', { id, target: s.target });
     if (typeof p.seekFrame === 'function') p.seekFrame(s.target, false, s.land);
     else if (typeof p.seekTime === 'function' && typeof p.frameSeekTime === 'function') p.seekTime(p.frameSeekTime(s.target), false, false, s.land);
   }
-  const planners = new Map<string, { p: DecoderPort; planner: ReturnType<typeof createSeekPlanner> }>();
-  function plannerOf(id: string, p: DecoderPort) {
+  const planners = new Map<string, { p: Decoder; planner: ReturnType<typeof createSeekPlanner> }>();
+  function plannerOf(id: string, p: Decoder) {
     const e = planners.get(id);
     if (e && e.p === p) return e.planner;
     const planner = createSeekPlanner({ clock, onLanded: ({ gen }) => emit('landed', { id, gen }) });
@@ -197,11 +140,9 @@ export function createPlayer(options: Options) {
     const e = planners.get(id);
     return e && e.p === players.get(id) ? e.planner.held() : null;
   };
-  const viewOf = (p: DecoderPort) => {
-    const pending = seekPending(p);
-    let stale = false;
-    try { stale = p.shownStale === true && p.vmode !== 'none'; } catch { stale = false; }
-    return { pending, playing: playingOf(p), presented: !pending && !stale };
+  const viewOf = (p: Decoder) => {
+    const f = factsOf(p);
+    return { pending: f.pendingSeek, playing: f.playing, presented: !f.pendingSeek && !f.stale };
   };
   function sendDeferred() {
     for (const [id, e] of [...planners]) {
@@ -228,7 +169,7 @@ export function createPlayer(options: Options) {
     if (cs.startT === null) return null;
     return { clockRel: syncApi.clockPosition(cs, () => c.now?.() ?? cs.pauseT), clockOffset: offsetSecOf(t, cid, cs.fps), virtual: false };
   }
-  function followerClock(id: string, p: DecoderPort) {
+  function followerClock(id: string, p: Decoder) {
     return () => {
       const st = p.syncState!();
       const t = tab;
@@ -381,9 +322,9 @@ export function createPlayer(options: Options) {
 
 
 
-  const applied = new WeakMap<DecoderPort, { rate?: number; loop?: boolean }>();
+  const applied = new WeakMap<Decoder, { rate?: number; loop?: boolean }>();
 
-  function applySettings(p: DecoderPort, t: TabIntent) {
+  function applySettings(p: Decoder, t: TabIntent) {
     try {
       const settings = applied.get(p) ?? {};
       applied.set(p, settings);
@@ -393,9 +334,9 @@ export function createPlayer(options: Options) {
         settings.rate = rate;
       }
       const loop = effectiveLoop(t);
-      if (settings.loop !== loop || (typeof p.loop === 'boolean' && p.loop !== loop)) {
-        if (p.setLoop) p.setLoop(loop);
-        else p.loop = loop;
+      const now = factsOf(p).loop;
+      if (settings.loop !== loop || (now !== null && now !== loop)) {
+        applyLoop(p, loop);
         settings.loop = loop;
       }
     } catch (error) { log(String(error)); }
@@ -421,7 +362,7 @@ export function createPlayer(options: Options) {
     reconcile(tab, { record: kind === 'presentation', seek: kind !== 'presentation', force: kind === 'restart' });
   }
 
-  function addTile(spec: { id: string }, port: DecoderPort) {
+  function addTile(spec: { id: string }, port: Decoder) {
     failed.delete(spec.id);
     players.set(spec.id, port);
     unpositioned.add(spec.id);
@@ -439,7 +380,7 @@ export function createPlayer(options: Options) {
     syncCore.release(id);
   }
 
-  function restartTile(id: string, port: DecoderPort) {
+  function restartTile(id: string, port: Decoder) {
     removeTile(id);
     addTile({ id }, port);
     if (tab?.tiles.includes(id)) {
@@ -451,8 +392,9 @@ export function createPlayer(options: Options) {
     if (readyWithoutPictureCounter(port)) restoreTile(id);
   }
 
-  function readyWithoutPictureCounter(p: DecoderPort) {
-    return p.ready && p.firstShown === undefined && p.shown === undefined;
+  function readyWithoutPictureCounter(p: Decoder) {
+    const f = factsOf(p);
+    return f.ready && !f.reportsPictures;
   }
 
   function restoreTile(id: string) {
@@ -508,8 +450,10 @@ export function createPlayer(options: Options) {
       return;
     }
     const p = players.get(id);
-    if (!p || reopening.has(id) || heldOf(id) !== null || (!tab.playing && owesFrame(p)) || seekPending(p)) return;
-    if (p.currentFrame) onFrame(id, frameOf(p));
+    if (!p || reopening.has(id) || heldOf(id) !== null) return;
+    const f = factsOf(p);
+    if ((!tab.playing && f.owesFrame) || f.pendingSeek) return;
+    onFrame(id, f.frame);
   }
 
   function state(): PlayerState {
@@ -526,7 +470,7 @@ export function createPlayer(options: Options) {
     const endReason = failed.has(clockId) ? 'error' : endedAt.get(clockId)?.reason;
     const phase = reopening.has(clockId) ? 'loading' : endReason === 'natural' ? 'ended' : endReason
       ?? (loading.includes(clockId) && !presented(leader) ? 'loading'
-        : leader && seekPending(leader) ? 'seeking' : leader?.playbackPhase?.()
+        : leader && seekPending(leader) ? 'seeking' : (leader && factsOf(leader).phase)
         ?? (leader ? playingOf(leader) ? 'playing' : 'paused' : 'idle'));
     let working = tab.playing && !failed.has(clockId);
     let settled = true;
@@ -535,12 +479,12 @@ export function createPlayer(options: Options) {
       const want = decoderTarget(tab, id, tab.frame);
       outOfRange[id] = want === null;
       target[id] = p ? planners.get(id)?.planner.outstanding(viewOf(p)) ?? want : want;
-      const current = p && presented(p) ? (p.bitmaps ? p.shown : frameOf(p)) : NaN;
-      shown[id] = typeof current === 'number' && Number.isFinite(current) ? current : null;
+      const f = factsOf(p);
+      shown[id] = f.shown;
       landedGen[id] = planners.get(id)?.planner.state().landedGen || null;
-      const pending = reopening.has(id) || (p ? decoderBusy(p) : false);
+      const pending = reopening.has(id) || (p ? f.busy : false);
       working ||= pending;
-      settled &&= !!p && (want === null || (!pending && (!p.currentFrame || frameOf(p) === want)));
+      settled &&= !!p && (want === null || (!pending && (!Number.isFinite(f.frame) || f.frame === want)));
     }
     return { shown, phase, endReason, landedGen, target, loading, outOfRange, lagging, settled,
       busy: working, owesFrame: loading.length > 0 };
@@ -557,7 +501,7 @@ export function createPlayer(options: Options) {
       if (presented(p) || readyWithoutPictureCounter(p)) restoreTile(id);
     }
 
-    const tickTile = ([id, p]: readonly [string, DecoderPort]) => {
+    const tickTile = ([id, p]: readonly [string, Decoder]) => {
       if (players.get(id) !== p) return;
       try {
         p.tick?.(now);

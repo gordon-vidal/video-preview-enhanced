@@ -11,7 +11,7 @@
 const { GLRenderer, matrixBySize } = VpeGlRenderer;
 const { taggedMatrix, h264Config, hdrLabel, toWebAudio, AUDIO_CODECS, speedText,
   nv12ToI420 } = VpeCodecUtils;
-const { timeline, seekPlanner, transport, clock: clockApi } = /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
+const { timeline, seekPlanner, transport, clock: clockApi, decoderPort } = /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
 const { memFor, pictureArea, startupTimeline, mark } = VpeDecoderBoot;
 
 // eslint-disable-next-line no-unused-vars
@@ -295,8 +295,13 @@ function createEngine(env) {
         case 'videoReread': this.onVideoReread(m); break;
         case 'log': log(m.msg); break;
         case 'error':
+          // A reply to an older request (decoder-worker.js stamps its gen) neither counts nor shows.
+          if (DECODE_STEPS.has(m.where) && m.gen !== undefined && m.gen !== this.gen) break;
           this.loopCache = null;
           if (DECODE_STEPS.has(m.where) && this.decodeError(m)) break;
+          if (m.where === 'open' || m.where === 'init') {
+            this.ports().emit('error', { gen: this.gen, where: m.where, message: String(m.message), fatal: true });
+          }
           log(`worker ${m.where} error: ${m.message}`);
           if (m.where === 'open') showMessage('This file could not be opened.', 'It may be damaged or incomplete (for example a recording that was cut off before it finished), or not a video file.');
           else if (m.where === 'init') showMessage('The decoder could not be loaded.', m.message);
@@ -951,8 +956,13 @@ function createEngine(env) {
     /** Native: tell the host the picture area's size (player.js calls this when the stage resizes or the picture is zoomed). */
     nativeView(zoomed) {
       const view = this.meta.native && !this.disposed && this.worker ? pictureArea(zoomed) : null;
+      if (view) this.postView(view, !!zoomed);
+    }
+
+    postView(view, zoomed = false) {
+      this.nextView = null; // a size sent now replaces one waiting for the next seek
       // Live transcode: while playing, a larger picture starts in the host without a seek (sound and clock go on).
-      if (view) this.worker.postMessage({ type: 'view', ...view, ...(zoomed ? { zoomed: true } : {}), ...(this.remoteStream && this.playing ? { playing: true } : {}) });
+      this.worker.postMessage({ type: 'view', ...view, ...(zoomed ? { zoomed: true } : {}), ...(this.remoteStream && this.playing ? { playing: true } : {}) });
     }
 
     updateNativeSize() {
@@ -1369,6 +1379,61 @@ function createEngine(env) {
     }
 
     queuedBytes() { return this.queue.reduce((n, f) => n + f.bytes, 0); }
+
+    // ---- DecoderPort (media/playback/decoder-port.ts): the core reads these, not the fields ----
+    portFacts() {
+      const pendingSeek = this.seekTarget !== null;
+      const presented = this.firstShown === true || (this.shownCount || 0) > 0;
+      const frame = Number(this.currentFrame());
+      return {
+        gen: this.gen, ready: this.vmode !== undefined, reportsPictures: true, presented,
+        shown: presented && Number.isFinite(frame) ? frame : null, shownCount: this.shownCount || 0, frame,
+        frames: this.n || 0, playing: !!this.playing, phase: this.playbackPhase(), pendingSeek,
+        stale: !!this.shownStale && this.vmode !== 'none',
+        owesFrame: pendingSeek || !!this.shownStale || !!this.catchUp || !!this.skipping,
+        busy: !this.settled(), waitingPicture: !!this.waitPic, loop: this.loop,
+      };
+    }
+
+    portInfo() {
+      if (this.vmode === undefined || this.disposed) return null;
+      const v = (this.info && this.info.video) || {};
+      const kind = this.remoteStream ? 'remote' : this.cfg.native ? 'native' : this.vmode === 'webcodecs' ? 'webcodecs' : 'wasm';
+      const duration = Number(this.meta.duration);
+      return {
+        kind, startT: this.startT || 0, duration: this.meta.live || !(duration > 0) ? null : duration, fps: this.fps || 0,
+        frames: this.n || 0, width: this.meta.width || v.width || 0, height: this.meta.height || v.height || 0,
+        hasAudio: !!(this.info && this.info.audio), lossy: !!this.nativeLossy,
+      };
+    }
+
+    onPort(event, cb) { return this.ports().on(event, cb); }
+
+    ports() {
+      return this.portEvents || (this.portEvents = decoderPort.createPortEvents({
+        onListenerError: (e, event) => log(`DecoderPort ${event} listener failed: ${e && e.stack || e}`),
+      }));
+    }
+
+    canServe(target) {
+      if (this.disposed || this.vmode === undefined) return { cost: 'restart' };
+      const frame = 'frame' in target ? target.frame : this.frameAt(target.pts);
+      const at = (t) => typeof t === 'number' && this.frameAt(t) === frame;
+      if (at(this.shownT) || this.queue.some((f) => at(f.t)) || (this.back || []).some((f) => at(f.t))) return { cost: 'cached', ms: 0 };
+      if (this.packetsHeld((this.startT || 0) + this.frameSeekTime(frame))) return { cost: 'packets' };
+      return { cost: this.cfg.native && !this.remoteStream ? 'restart' : 'decode' };
+    }
+
+    /** Native and Live transcode only: the host sizes its frames to the picture area (src/native.js setView). */
+    setOutputSize(width, height, o) {
+      if (!this.meta.native || this.disposed || !this.worker) return false;
+      const view = { w: Math.max(16, Math.round(width)), h: Math.max(16, Math.round(height)) };
+      if (o && o.when === 'next-seek') this.nextView = view;
+      else this.postView(view);
+      return true;
+    }
+
+    close() { this.dispose(); }
 
     /**
      * Nothing will change without an outside event (env.wake, or the page's input): paused with no
@@ -1841,6 +1906,9 @@ function createEngine(env) {
             env.onMeta(this);
           }
         }
+        const picture = { pts: show.t, ...(Number.isFinite(show.srcT) ? { srcPts: show.srcT } : {}), frame: this.frameAt(show.t),
+          gen: this.gen, quality: 'full', width: show.vf ? show.vf.displayWidth : show.yuv.width,
+          height: show.vf ? show.vf.displayHeight : show.yuv.height };
         if (show.vf) {
           this.gl.drawFrame(show.vf);
           show.vf.close();
@@ -1849,10 +1917,12 @@ function createEngine(env) {
         this.shownT = show.t;
         this.shownStale = false;
         this.shownCount = (this.shownCount || 0) + 1;
+        this.ports().emit('picture', picture);
         if (this.landingGen === this.gen && this.seekTarget === null) {
           this.landingGen = undefined;
           this.lastSeekMs = clock.now() - this.seekStartMs; // seek to its frame shown
           log(`seek landed in ${Math.round(this.lastSeekMs)} ms (gen ${this.gen})`);
+          this.ports().emit('seeked', { gen: this.gen, pts: show.t, frame: picture.frame });
         }
         const ps = this.playStart;
         if (ps && this.playing && ps.pictureMs === undefined && show.t > ps.from + 0.5 / (this.fps || 30)) {
@@ -1907,6 +1977,7 @@ function createEngine(env) {
       const report = transport.endReport(reason, at, this.runFromT, terminal, !!this.hidden);
       this.endState = { gen: this.gen, reason, at: this.shownT ?? at };
       this.pause();
+      this.ports().emit('end', { gen: this.gen, reason, terminal: !!terminal, lastPts: at });
       if (report.stopped) {
         const t = Math.max(0, at - (this.startT || 0));
         log(`decoding stopped at ${t.toFixed(3)} s${this.meta.duration ? ` of ${this.meta.duration.toFixed(3)} s` : ''}: ${why}`);
@@ -1919,6 +1990,8 @@ function createEngine(env) {
       const { action, count } = this.transportErrors.record(this.gen, this.readVT);
       this.requesting = false;
       if (action === 'ignore') return true;
+      this.ports().emit('error', { gen: this.gen, where: String(m.where), message: String(m.message), fatal: action === 'stop',
+        ...(Number.isFinite(this.readVT) ? { spot: this.readVT } : {}) });
       log(`worker ${m.where} error: ${m.message}`);
       if (action === 'stop') {
         this.finishPlayback(this.shownT ?? this.now(), 'error', false, `the decoder failed ${count} times here`);
@@ -2094,6 +2167,7 @@ function createEngine(env) {
       if (have && sound) have.audioUntil = sound.end;
       this.pendingHave = have ? { gen: this.gen, packets: have.packets, sound: sound ? sound.items : [], audioUntil: sound ? sound.end : undefined } : null;
       if (this.fill) this.fill = null; // the host stops its fill on a seek
+      if (this.nextView) this.postView(this.nextView);
       this.worker.postMessage({ type: 'seek', gen: this.gen, t,
         // The encode those packets came from (src/stream.js skipHeld continues only that encode's own frames).
         ...(have ? { have: { keyT: have.keyT, lastT: have.lastT, enc: have.enc, ...(have.audioUntil !== undefined ? { audioUntil: have.audioUntil } : {}) } } : {}),
@@ -2344,6 +2418,8 @@ function createEngine(env) {
         // Scaled up: the renderer sizes its canvas by the frame's display size, which is the stream's.
         big = r.w > 0 && r.h > 0 ? new VideoFrame(vf, { displayWidth: r.w, displayHeight: r.h }) : null;
         this.gl.drawFrame(big || vf);
+        this.ports().emit('picture', { pts: r.t, frame: this.frameAt(r.t), gen: this.gen, quality: 'quick',
+          width: r.w || vf.displayWidth, height: r.h || vf.displayHeight });
       } catch (e) {
         st.failed++;
         log(`quick picture: draw failed (${e && e.message || e})`);
@@ -2401,6 +2477,8 @@ function createEngine(env) {
         if (this.cfg.debug || env.debug) this.sharpThumb = { ...sharpThumb(vf, r.t), req: r.id, gen: r.gen };
         this.gl.drawFrame(vf);
         this.captureThumb(r.t);
+        this.ports().emit('picture', { pts: r.t, frame: this.frameAt(r.t), gen: this.gen, quality: 'sharp', replaces: r.t,
+          width: vf.displayWidth, height: vf.displayHeight });
       } finally { vf.close(); }
       const now = performance.now();
       const st = this.sharpStats;
@@ -3268,6 +3346,7 @@ function createEngine(env) {
 
     dispose() {
       if (this.disposed) return;
+      this.ports().clear();
       clearTimeout(this.fillTimer);
       if (this.sharpTimer) clearTimeout(this.sharpTimer);
       this.sharp = null;

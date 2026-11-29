@@ -854,7 +854,8 @@ interface Player {
 The UI keeps its command vocabulary (`play`, `seek`, `step`, …) as `player-state.js` actions; `Player` does not
 duplicate them, it consumes the committed intent.
 
-**DecoderPort** (engine adapter, frame-player, native frames; `FakeDecoderPort` in `test/sim/`):
+**DecoderPort** (engine adapter, frame-player, native frames; `FakeDecoderPort` in `test/sim/`). The target shape;
+S8 landed its read, event, sizing, `canServe` and lifecycle half (section 4, S8):
 
 ```ts
 type Gen = number;                      // core generation; each adapter maps it (engine: worker gen / seekGen,
@@ -1075,9 +1076,9 @@ today (`seekTarget`, `shownStale`, `catchUp`, `skipping`, `eof`, `syncState()`, 
 
 ### 3.4 What it does not prove: contract tests
 
-`runDecoderPortContract(makePort)` (pattern of `test/host/adapter_contract_test.js`) runs against `FakeDecoderPort`
-(layer 1), the engine adapter on real wasm through `test/engine/harness.js` (layer 2), and once per adapter kind in
-layer 3 (WebCodecs, native frames, frame-player). The page↔host protocol contract (2.1) is run from both sides in S2b.
+`runDecoderPortContract(makePort)` (`test/lib/decoder_port_contract.js`, pattern of `test/host/adapter_contract_test.js`)
+runs against `FakeDecoderPort` and the frame player (layer 1) and the engine on real wasm through
+`test/engine/harness.js` (layer 2). A run once per adapter kind in layer 3 (WebCodecs, native frames) is still to come. The page↔host protocol contract (2.1) is run from both sides in S2b.
 
 ### 3.5 The fixes of the last two weeks, as simulator cases
 
@@ -1141,7 +1142,7 @@ decoder edge**: all three exist today and after the move.
 | **S5 transport** | S2a end/loop/stop/A-B/autoplay/auto-pause scenarios; `frames_onend.js`, `frames_edges.js`, S1 A-B on the production wrap | `transport.js` (reuses `autoplay.js`, `abloop.js`); engine `onEnd` facts and error spots; unified `onPlayerEnded`/`restartAtEnd`/`effectiveLoop`/`pendingAutoPlay`, UI `decoderFrame` wrap / `decoderEnded` / `restartAt` / visibility, frame-player end/loop; keep the direct engine A-B entry point while its engine tests exercise delayed ticks and VFR | transport unit tests; invariants 5, 7 | autoplay-loop (whole), `abloop`, ctxmenu `commands/ab-loop`, folder-rail `autoplay/*` (→ tab-swap wiring), `pair/short-clock-eof`, `multiview-short-loop`, clip-export Compare wrap | **high** (6 of 22 recent fixes) → single video first, Compare second | ~500 lines, 5 files; 3-4 sessions |
 | **S6 sync** | S2a Compare scenarios | `sync.js`: follower time (one MediaClock sample per tick), offsets → tile frame, `holdLagging`, reconcile corrections, clock switch/remove, holding the heard tile | invariant 6 on 2-16 tiles | multiview `sync/*`, `large/lockstep-offsets`, `panel/video-page`, `offset-3` | medium-high → `compare-wiring` play checks stay | ~450 lines; 3 sessions |
 | **S7 Player facade** | S2a unchanged; `player_ui_test.js`; mockup harness | `player.ts`; `Player.setIntent(tab, commit)`; `emitTransport`, `quiet`, `fromClock`, `onTransport`, `transportOf` go; subs, probe, tool hosts to their own files; unified → ~1,000-line shell | Player contract (fake engine and production) | `hls_quality*` restore → sim | medium (UI wiring) | ~600 lines; 3 sessions |
-| **S8 DecoderPort for the rest** | `runDecoderPortContract` on the engine adapter (from S4), then frame-player and native frames | frame-player and native frames implement DecoderPort (quality/replaces, `setOutputSize`, metadata, `exactGrab`); engine fields become adapter-private | contract in layers 1-2 | per-adapter checks fold into thin L3 | medium | ~600 lines; 3-4 sessions |
+| **S8 DecoderPort for the rest** (implemented in part) | `runDecoderPortContract` on the fake, the frame player and the engine | landed: `portFacts` / `portInfo` / `onPort` (quality, `replaces`, `gen` stamps) / `canServe` / `setOutputSize` / `setHidden` / `close` on the engine, the frame player and `FakeDecoderPort`; `player.ts` reads only facts. Deferred: opaque picture handles (`show` / `release`) with per-picture colour / HDR metadata, `requestPicture` / `startRun`, `exactGrab` on the port, the WebCodecs / native layer-3 contract run, retiring the legacy `factsOf` stubs | contract in layers 1-2 | per-adapter checks fold into thin L3 | medium | ~600 lines; 3-4 sessions |
 | **S9 preview-scheduler** (independent; any time after S0) | `seek_preview_test.js`, `seek_preview_pass_test.js` | scheduling half of `thumbs.js` on Clock | rest speed-up, pass pause while playing/hidden, pacing on the virtual clock | seek-preview → one wiring check | low | ~500 lines; 2 sessions |
 | **S10 MediaClock + catch-up** (optional) | S2a rate / audio-only / late-start / rest; `test/engine/unit.js` invisible and sound tests | engine `now`/`anchor`/`audioMaster`/`updateAudioLive`/`playbackPhase`/`settled` → MediaClock; audio as TimeSource with `onAnchor`; catch-up policy → transport | MediaClock with `FakeTimeSource` drift | `rate/speed`, `audio-only`, `loop-rest`, `autoplay-late-start/*` | **high** for A/V sync → layer 4 before/after; worth doing only if S2a/S4 show clock bugs | ~500 lines; 3-4 sessions |
 | **S11 Thin layer 3** | — | section 5 | — | remaining MOVE-DOWN rows retire as their step lands; KEEP set rewritten into 10 scenarios | medium (runner) → old scenarios kept until the new set passes 10 nightly runs | runner ~400, cases ~2,000 lines; 4-5 sessions |
@@ -1191,6 +1192,27 @@ reads the latest tab intent when its first picture arrives. A decoder that throw
 playback work until replaced. The Compare metrics probe reads settlement from the facade. The page wires the
 existing engine and frame player to the facade and delegates subtitles, tool hosts, and debug probes to their own
 modules.
+
+**S8 implemented (read, events, sizing, lifecycle).** No big-bang rewrite: the engine keeps its pictures and
+commands, and the port is added beside them. [`decoder-port.ts`](../../media/playback/decoder-port.ts) types the boundary:
+`portFacts()` (one snapshot of what the core reads: shown frame, pending seek, stale picture, owes a frame, busy,
+phase, `gen`), `portInfo()`, `onPort` events (`picture` with quality and `replaces`, `seeked`, `end`, `error`, each
+stamped with the generation it belongs to; a throwing listener is reported and skipped, `close()` stops a delivery),
+`canServe`, `setOutputSize(w, h, {when})` (native and Live transcode: the newest size wins, `'now'` drops a pending
+`'next-seek'` one), `setHidden` (shown again, the picture is presented anew) and an idempotent `close`. The engine
+(WebCodecs, WebAssembly, native frames, Live transcode), the frame player (on the injected `Clock`; hidden drops
+replies and decodes from before the hide and keeps its sound paused) and `FakeDecoderPort` implement it; worker errors
+carry their request's `gen`, and a stale one is not counted. `player.ts` reads decoders only through `factsOf()`.
+`test/lib/decoder_port_contract.js` runs against the fake and the frame player (layer 1) and the engine on two real
+files (layer 2). Follow-ups, not part of S8:
+
+- opaque picture handles (`show(handle)` / `release(handle)`) with per-picture colour and HDR metadata, and
+  `requestPicture` / `startRun` in place of `seekFrame` / `play`;
+- `exactGrab` on the port (exact grabs stay in `media/exactframe.js`; `portInfo().lossy` says when one is needed) and
+  `stats` events;
+- the contract run once per adapter kind in layer 3 (WebCodecs, native frames);
+- retiring `factsOf`'s legacy normalizer once the page test stubs implement `portFacts()`, and the remaining engine
+  field reads in the page and `player-engine-adapter.js` `showFrame`.
 
 **S9 implemented.** `media/playback/preview-scheduler.ts`: the slot grid, the keyframe index, hover priority (own
 picture, rested refine, neighbours), the pass gates (off, hidden, dragging, busy, GPU sweeps while playing), duty
