@@ -12,6 +12,8 @@
 
 - **Play right after seeking away from the end:** pressing Play on the last frame while a seek elsewhere was still decoding started the video over from the beginning; it now plays from where you sought.
 
+- **TrueHD sound:** videos with Dolby TrueHD (or other sound in very short frames) no longer hitch about 0.7 s after Play, alone or in Compare.
+
 - **Loop from a range start:** with only A set, reaching the end of the video loops back to A.
 
 ## 0.13.2 (2026-11-28)

@@ -382,6 +382,44 @@ function audioToFloat(f) {
   return planes;
 }
 
+/**
+ * Back-to-back PCM items of one format and track, joined into chunks of at least `minDur` seconds.
+ * TrueHD decodes 1200 frames of 40 samples a second: one item (and one buffer per channel) each stalled the page.
+ * Contiguous: within the 5 ms the engine treats as continuous (container times rounded to the ms).
+ */
+function coalescePcm(items, minDur = 0.05) {
+  const out = [];
+  const same = (a, b) => a.sampleRate === b.sampleRate && a.mask === b.mask && a.aid === b.aid && a.planes.length === b.planes.length;
+  let i = 0;
+  while (i < items.length) {
+    const first = items[i];
+    let j = i + 1;
+    let n = first.planes.length ? first.planes[0].length : 0;
+    if (first.t !== null && first.planes.length) {
+      while (j < items.length && n < minDur * first.sampleRate) {
+        const it = items[j];
+        if (it.t === null || !same(first, it) || Math.abs(it.t - (first.t + n / first.sampleRate)) >= 0.005) break;
+        n += it.planes[0].length;
+        j++;
+      }
+    }
+    if (j === i + 1) { out.push(first); i = j; continue; }
+    // One buffer per chunk, a plane per channel in it.
+    const ch = first.planes.length;
+    const buf = new Float32Array(n * ch);
+    const planes = Array.from({ length: ch }, (_, c) => buf.subarray(c * n, (c + 1) * n));
+    let at = 0;
+    for (let k = i; k < j; k++) {
+      const ps = items[k].planes;
+      for (let c = 0; c < ch; c++) planes[c].set(ps[c], at);
+      at += ps[0].length;
+    }
+    out.push({ ...first, planes });
+    i = j;
+  }
+  return out;
+}
+
 async function more(m) {
   if (m.gen !== gen || eof) return;
   const [res, packets] = pendingRead || await libav.ff_read_frame_multi(fmt, pkt, { limit: m.limit || 512 * 1024 });
@@ -426,11 +464,11 @@ async function more(m) {
   } else if (A.mode === 'soft' && (ap.length || (atEnd && !A.drained))) {
     if (atEnd) A.drained = true;
     const frames = await libav.ff_decode_multi(A.c, A.pkt, A.frame, ap, { fin: atEnd, ignoreErrors: true });
-    for (const f of frames) {
-      const planes = audioToFloat(f);
-      // The layout mask: the engine mixes layouts WebAudio can't downmix (7.1, 2.1, ...) to stereo.
-      msg.audio.push({ kind: 'pcm', t: frameTime(f, A.tb), sampleRate: f.sample_rate, planes, mask: Number(f.channel_layout) || 0, aid: A.idx });
-      for (const p of planes) transfer.push(p.buffer);
+    // The layout mask: the engine mixes layouts WebAudio can't downmix (7.1, 2.1, ...) to stereo.
+    const pcm = frames.map((f) => ({ kind: 'pcm', t: frameTime(f, A.tb), sampleRate: f.sample_rate, planes: audioToFloat(f), mask: Number(f.channel_layout) || 0, aid: A.idx }));
+    for (const it of coalescePcm(pcm)) {
+      msg.audio.push(it);
+      for (const p of it.planes) transfer.push(p.buffer);
     }
   }
   if (atEnd) eof = true;

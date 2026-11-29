@@ -744,6 +744,54 @@ test('#18 the worker runs only the newest of queued seeks', async () => {
   assert.ok(seeks <= 2, `${seeks} seeks ran for 20 queued`);
 });
 
+test('the worker joins back-to-back PCM frames into ~50 ms chunks before posting them (TrueHD: 1200 a second)', () => {
+  const w = { TextDecoder, postMessage() {}, MessageChannel: class { constructor() { this.port1 = {}; this.port2 = { postMessage() {} }; } } };
+  w.self = w;
+  vm.createContext(w);
+  vm.runInContext(fs.readFileSync(path.join(media, 'decoder-worker.js'), 'utf8'), w);
+  assert.strictEqual(typeof w.coalescePcm, 'function', 'the worker posts every decoded PCM frame on its own');
+  const sr = 48000;
+  // Container times rounded to the ms, as in Matroska; sample values say which frame and channel they came from.
+  const pcm = (i, o = {}) => ({ kind: 'pcm', t: Math.round((i * 40) / sr * 1000) / 1000, sampleRate: sr, mask: 0x60f, aid: 1,
+    planes: Array.from({ length: 6 }, (_, c) => Float32Array.from({ length: 40 }, (_, k) => i * 1e-4 + c * 1e-2 + k * 1e-6)), ...o });
+  const frames = Array.from({ length: 5200 }, (_, i) => pcm(i));
+  const out = w.coalescePcm(frames);
+  assert.ok(out.length >= 85 && out.length <= 88, `${out.length} chunks for 5200 frames`);
+  assert.strictEqual(new Set(out.flatMap((it) => it.planes.map((p) => p.buffer))).size, out.length, 'one buffer per chunk');
+  assert.strictEqual(out.reduce((n, it) => n + it.planes[0].length, 0), 5200 * 40, 'samples lost or doubled');
+  let at = 0;
+  for (const it of out) {
+    assert.strictEqual(it.t, frames[at / 40].t, 'a chunk starts at the time of its first frame');
+    assert.deepStrictEqual([it.kind, it.sampleRate, it.mask, it.aid, it.planes.length], ['pcm', sr, 0x60f, 1, 6]);
+    for (let c = 0; c < 6; c++) for (let k = 0; k < it.planes[c].length; k += 13) {
+      const s = at + k;
+      assert.strictEqual(it.planes[c][k], frames[Math.floor(s / 40)].planes[c][s % 40], `sample ${s} channel ${c}`);
+    }
+    at += it.planes[0].length;
+  }
+  // Breaks: rate, channels, layout, track, a gap over 5 ms; a frame without a time stays on its own.
+  const at0 = (i) => ({ t: (i * 40) / sr });
+  const cases = [
+    [pcm(0), pcm(1), pcm(2, { sampleRate: 44100 }), pcm(3, { sampleRate: 44100, t: 2 * 40 / sr + 40 / 44100 })],
+    [pcm(0), pcm(1), pcm(2, { planes: [new Float32Array(40), new Float32Array(40)] })],
+    [pcm(0), pcm(1), pcm(2, { mask: 0x3f })],
+    [pcm(0), pcm(1), pcm(2, { aid: 2 })],
+    [pcm(0), pcm(1), pcm(2, { t: 2 * 40 / sr + 0.0051 })],
+    [pcm(0), pcm(1, { t: null }), pcm(2)],
+  ];
+  for (const [n, list] of cases.entries()) {
+    list.forEach((it, i) => { if (i < 2 && it.t !== null) Object.assign(it, at0(i)); });
+    const got = w.coalescePcm(list);
+    const want = n === 5 ? [0, null, list[2].t] : [0, list[2].t];
+    assert.deepStrictEqual([...got.map((it) => it.t)], want, `case ${n}`);
+    assert.strictEqual(got.reduce((s, it) => s + it.planes[0].length, 0), list.length * 40, `case ${n}: samples`);
+  }
+  // Within 5 ms (a ms-rounded time) still continues; a long frame passes through untouched.
+  assert.strictEqual(w.coalescePcm([pcm(0, at0(0)), pcm(1, { t: 40 / sr + 0.0049 })]).length, 1);
+  const long = pcm(0, { planes: [new Float32Array(4800)] });
+  assert.strictEqual(w.coalescePcm([long])[0], long);
+});
+
 test('sound: tiny TrueHD chunks are joined, layouts WebAudio cannot downmix are mixed to stereo', () => {
   /** An AudioContext whose buffers keep their samples. */
   const realAc = () => ({
