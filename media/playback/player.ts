@@ -274,11 +274,6 @@ export class PlaybackCore {
         const failed = tile.end?.reason === 'error';
         if (failed && id !== clockId) continue;
 
-        if (!hasWantPort(p)) {
-          this.reconcileLegacy(t, tile, p, target, playing, o);
-          continue;
-        }
-
         const before = tile.queue.lastRequestedFrame ?? tile.queue.landedFrame;
         let seekTarget: { readonly frame: number; readonly land?: number; readonly now?: boolean } | null = null;
 
@@ -499,24 +494,46 @@ export class PlaybackCore {
 
   private sendWant(tile: TilePlayback, want: Want): void {
     const p = tile.port!;
-    p.setWant!(want, want.follow !== null ? this.followerClock(tile.id, p) : undefined);
-    this.syncCore.follow(p, want.follow);
+    if (hasWantPort(p)) {
+      p.setWant!(want, want.follow !== null ? this.followerClock(tile.id, p) : undefined);
+      this.syncCore.follow(p, want.follow);
+      return;
+    }
+    if (want.pos) {
+      if (typeof p.seekFrame === 'function') p.seekFrame(want.pos.frame, false, want.pos.land ?? 0);
+      else if (typeof p.seekTime === 'function' && typeof p.frameSeekTime === 'function') {
+        p.seekTime(p.frameSeekTime(want.pos.frame), false, false, want.pos.land ?? 0);
+      }
+    }
+    const is = playingOf(p);
+    if (want.playing) { if (is !== true) p.play?.(); }
+    else if (is === true) p.pause?.();
+    // Synchronous legacy test stubs (no setWant/portHave, often driven with noRaf) land immediately.
+    if (!factsOf(p).pendingSeek && !factsOf(p).stale) tile.queue.poll(this.legacyHave(tile, p), this.options.clock.now());
   }
 
   private pollQueues(now: number): void {
     for (const tile of [...this.tiles.values()]) {
       const p = tile.port;
-      if (!p || !hasWantPort(p) || tile.waiting || tile.failed) continue;
-      const res = tile.queue.poll(p.portHave!(), now);
+      if (!p || tile.waiting || tile.failed) continue;
+      const have = hasWantPort(p) ? p.portHave!() : this.legacyHave(tile, p);
+      const res = tile.queue.poll(have, now);
       if (res.ackedPos) this.emit('landed', { id: tile.id, gen: res.ackedPos.gen });
       if (res.dispatch) {
         if (res.retried) this.options.log(`decoder ${tile.id}: operation ack timeout, retrying once`);
         this.dispatchWant(tile, res.dispatch);
-      } else if (res.timedOut) {
+      } else if (res.timedOut && hasWantPort(p)) {
         this.options.log(`decoder ${tile.id}: operation timed out after retry, marking failed`);
         this.failTile(tile.id, p, new Error(`Decoder ${tile.id} did not acknowledge operation`));
       }
     }
+  }
+
+  private legacyHave(tile: TilePlayback, p: Decoder) {
+    const f = factsOf(p);
+    const cur = tile.queue.inFlightGen;
+    const settled = !f.pendingSeek && !f.stale;
+    return { facts: f, applied: { controls: cur.controls, pos: settled ? cur.pos : null } };
   }
 
   private failTile(id: string, p: Decoder, error: unknown): void {
@@ -525,21 +542,6 @@ export class PlaybackCore {
     failed.lifecycle = { kind: 'failed', reason: error instanceof Error ? error.message : String(error) };
     try { p.pause?.(); } catch { /* Keep the original error. */ }
     this.emit('error', { id, error });
-  }
-
-  private reconcileLegacy(
-    t: TabIntent, tile: TilePlayback, p: Decoder, target: number | null, playing: boolean, o: Reconcile,
-  ): void {
-    if ((o.force || o.seek) && target !== null) {
-      this.emit('discontinuity', { id: tile.id, target });
-      p.seekFrame?.(target, false, 0);
-    }
-    const is = playingOf(p);
-    if (!playing || target === null) {
-      if (is === true || (is === null && !o.tick)) p.pause?.();
-    } else if (is !== true) {
-      p.play?.();
-    }
   }
 
   private sampleClock(): syncApi.Sample | null {
@@ -714,6 +716,7 @@ export class PlaybackCore {
     const f = factsOf(p);
     // A new decoder whose first picture is its target already needs no second seek there.
     const onTarget = fresh && target !== null && f.shown === target && !f.pendingSeek && !f.stale;
+    if (onTarget) tile.queue.notePosition(target);
     if (joining && hasWantPort(p) && onTarget) {
       try {
         const w = tile.queue.enqueue(this.controlsOf(tab, id, tab.playing), this.options.clock.now());

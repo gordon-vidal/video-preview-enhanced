@@ -95,6 +95,10 @@ export class OperationQueue {
     return this.queued !== null;
   }
 
+  get inFlightGen(): { readonly controls: Gen | null; readonly pos: Gen | null } {
+    return { controls: this.inFlight?.want.gen ?? null, pos: this.inFlight?.want.pos?.gen ?? null };
+  }
+
   /** Clears the remembered position when a tile moves outside its clip. */
   clearPosition(): void {
     this.requestedPos = null;
