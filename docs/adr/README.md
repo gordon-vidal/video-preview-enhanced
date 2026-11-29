@@ -28,3 +28,7 @@ Short, durable records of key product and architecture decisions.
 ## Discussed & rejected
 - <Alternative> — <why it was rejected>
 ```
+
+## Index
+
+- [0007: The player owns playback state](0007-player-owned-playback.md)
