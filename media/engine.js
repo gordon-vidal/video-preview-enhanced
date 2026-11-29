@@ -1179,8 +1179,8 @@ function createEngine(env) {
         ps.soundReadyMs = Math.round(performance.now() - ps.t0);
         this.notePlayStart();
       }
-      // Tiny chunks (TrueHD: 40 samples, under a millisecond) join the previous one while it is short
-      // and not playing yet: a source node per chunk was 1200 nodes a second.
+      // Short chunks (a batch's last; the worker joins TrueHD's 40-sample frames within a batch) join the
+      // previous one while it is short and not playing yet: a source node each was up to 1200 nodes a second.
       if (prev && !prev.src && t === prev.t + prev.dur && prev.dur < 0.05 && prev.buf.sampleRate === sampleRate && prev.buf.numberOfChannels === planes.length) {
         const n0 = prev.buf.length;
         const joined = this.ac.createBuffer(planes.length, n0 + planes[0].length, sampleRate);
