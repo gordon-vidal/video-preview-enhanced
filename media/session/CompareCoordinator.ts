@@ -74,14 +74,19 @@ export function normalizeClip(c: ClipInput): ClipInfo {
 function mergeInfo(base: ClipInfo, known: ClipInput): ClipInfo {
   const num = (v: number | undefined, old: number): number => (finite(v) > 0 ? finite(v) : old);
   const text = (v: string | undefined, old: string): string => (typeof v === 'string' && v ? v : old);
+  const fps = num(known.fps, base.fps);
   const duration = num(known.duration, base.duration);
-  // A new length or rate without a count: the count is derived from them again, not kept from before.
-  const retimed = duration > 0 && (finite(known.duration) > 0 || finite(known.fps) > 0);
+  const explicitFrames = Math.floor(finite(known.frames));
+  // Recompute frames from duration * fps only when no count is supplied and timing actually changed with both known.
+  const timingChanged = (fps !== base.fps || duration !== base.duration) && fps > 0 && duration > 0;
+  const frames = explicitFrames > 0
+    ? explicitFrames
+    : (base.frames > 0 && !timingChanged) ? base.frames : 0;
   return normalizeClip({
     id: base.id,
     name: text(known.name, base.name),
-    fps: num(known.fps, base.fps),
-    frames: num(known.frames, retimed ? 0 : base.frames),
+    fps,
+    frames,
     duration,
     width: num(known.width, base.width),
     height: num(known.height, base.height),
@@ -334,13 +339,14 @@ export class CompareCoordinator {
     return true;
   }
 
-  /** A tile's offset in seconds (frames at that tile's own rate). */
-  offsetSeconds(id: ClipId): number {
+  /** A tile's offset in seconds (frames at that tile's own rate, or `fallbackFps` while its rate is unknown). */
+  offsetSeconds(id: ClipId, fallbackFps = 0): number {
     const s = this.state.peek();
     const o = s.offsets[id] ?? IN_STEP;
     const c = this.clip(id);
     if (o.unit === 'ms') return o.value / 1000;
-    return c && c.fps > 0 ? o.value / c.fps : 0;
+    const rate = c && c.fps > 0 ? c.fps : fallbackFps > 0 ? fallbackFps : 0;
+    return rate > 0 ? o.value / rate : 0;
   }
 
   setSound(id: ClipId): boolean {

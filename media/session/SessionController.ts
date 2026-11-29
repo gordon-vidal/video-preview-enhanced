@@ -150,6 +150,11 @@ export class SessionController implements ISessionController {
       ]);
     });
 
+    const audioKey = computed(() => {
+      const p = this.prefs.prefs.value;
+      return `${this.compare.view.value.soundId ?? ''}|${p.volume}|${p.muted ? 1 : 0}`;
+    });
+
     this.cleanups.push(
       effect(() => this.syncEngineClips(this.compare.view.value.tiles)),
       effect(() => {
@@ -157,8 +162,11 @@ export class SessionController implements ISessionController {
         untracked(() => this.engine.setPlayback(this.plan()));
       }),
       effect(() => {
-        const p = this.prefs.prefs.value;
-        this.engine.setAudioRouting({ source: this.compare.view.value.soundId, volume: p.volume, muted: p.muted });
+        void audioKey.value;
+        untracked(() => {
+          const p = this.prefs.prefs.peek();
+          this.engine.setAudioRouting({ source: this.compare.view.peek().soundId, volume: p.volume, muted: p.muted });
+        });
       }),
     );
     let lastTiles = '';
@@ -484,11 +492,12 @@ export class SessionController implements ISessionController {
     const s = this.compare.view.peek();
     const clock = this.compare.clock.peek();
     if (!clock) return;
-    const t = this.clock.frame.peek() / this.clock.fps();
-    const base = this.compare.offsetSeconds(clock.id);
+    const clockFps = this.clock.fps();
+    const t = this.clock.frame.peek() / clockFps;
+    const base = this.compare.offsetSeconds(clock.id, clockFps);
     for (const c of s.tiles) {
-      const fps = c.fps > 0 ? c.fps : this.clock.fps();
-      const f = Math.round((t + this.compare.offsetSeconds(c.id) - base) * fps);
+      const fps = c.fps > 0 ? c.fps : clockFps;
+      const f = Math.round((t + this.compare.offsetSeconds(c.id, clockFps) - base) * fps);
       this.engine.showFrame(c.id, Math.max(0, Math.min(Math.max(0, c.frames - 1), f))).catch(() => undefined);
     }
   }

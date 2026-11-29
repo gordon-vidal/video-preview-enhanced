@@ -990,6 +990,40 @@ test('overflowing derived clip metadata never produces Infinity', () => {
   assert.strictEqual(s.transport.value.maxFrame, 0);
 });
 
+test('partial clipInfo with duration only preserves an explicit frame count and position when fps is unknown', () => {
+  const { s, run } = setup({ clips: [{ id: 'a', name: 'a.mp4', frames: 250, fps: 0, duration: 0 }] });
+  run({ type: 'seekFrame', frame: 40 });
+  assert.deepStrictEqual([s.transport.value.maxFrame, s.transport.value.frame], [249, 40]);
+  s.handlePlaybackEvent({ type: 'clipInfo', clip: { id: 'a', duration: 10 } });
+  assert.deepStrictEqual([s.transport.value.maxFrame, s.transport.value.frame], [249, 40]);
+});
+
+test('setOffsetUnit keeps the exact same displayed frame when follower fps is pending', () => {
+  const { engine, run } = setup({
+    clips: [clip('a', { fps: 25, frames: 250 }), { id: 'b', name: 'b.mp4', frames: 250, fps: 0, duration: 0 }],
+  });
+  run({ type: 'setOffset', clipId: 'b', offset: { unit: 'frames', value: 5 } }, { type: 'seekFrame', frame: 20 });
+  const before = engine.callsOf('showFrame').filter(([id]) => id === 'b').at(-1)[1];
+  engine.clear();
+  run({ type: 'setOffsetUnit', clipId: 'b', unit: 'ms' }, { type: 'seekFrame', frame: 21 }, { type: 'seekFrame', frame: 20 });
+  const after = engine.callsOf('showFrame').filter(([id]) => id === 'b').at(-1)[1];
+  assert.strictEqual(before, 25);
+  assert.strictEqual(after, before);
+});
+
+test('UI-only Compare updates do not resend setAudioRouting', () => {
+  const { engine, run } = setup({ clips: [clip('a'), clip('b')] });
+  run({ type: 'toggleEnlarge', clipId: 'a' });
+  engine.clear();
+  run(
+    { type: 'setHeroRatio', ratio: 0.6 },
+    { type: 'setDock', dock: 'right' },
+    { type: 'toggleTileStats', clipId: 'a' },
+    { type: 'toggleSyncMode' },
+  );
+  assert.deepStrictEqual(engine.callsOf('setAudioRouting'), []);
+});
+
 let failed = 0;
 for (const c of cases) {
   try {
