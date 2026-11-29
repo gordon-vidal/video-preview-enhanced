@@ -182,3 +182,66 @@ export function createSync({ clock }: { clock: Clock }) {
 }
 
 export type Sync = ReturnType<typeof createSync>;
+
+// ---- joining a playing group (ADR 0007) ----
+
+/** The seek latency a tile's first join assumes; a conservative start, replaced by what its decoder measures. */
+export const JOIN_LATENCY_MS = 250;
+/** A joined follower this far behind its due picture re-prerolls instead of decoding up to the clock. */
+export const LATE_S = 0.5;
+const JOIN_LEAD_MAX_MS = 8000;
+
+/** How far ahead of the group clock one tile prerolls: twice its seek latency (EWMA), doubled after each miss. */
+export class JoinTiming {
+  private latencyMs: number;
+  private factor = 1;
+
+  constructor(initialMs = JOIN_LATENCY_MS, private readonly weight = 0.3) {
+    this.latencyMs = initialMs;
+  }
+
+  leadMs(): number {
+    return Math.min(JOIN_LEAD_MAX_MS, (2 * this.latencyMs + 100) * this.factor);
+  }
+
+  /** Shared frames ahead of the clock's frame for a group playing at `fps` and `rate`. */
+  leadFrames(fps: number, rate: number): number {
+    return Math.max(1, Math.ceil((this.leadMs() / 1000) * fps * rate));
+  }
+
+  landed(ms: number): void {
+    if (Number.isFinite(ms) && ms >= 0) this.latencyMs += this.weight * (ms - this.latencyMs);
+  }
+
+  /** The picture landed behind the clock: the next preroll aims further ahead. */
+  missed(): void {
+    this.factor = Math.min(this.factor * 2, JOIN_LEAD_MAX_MS);
+  }
+
+  joined(): void {
+    this.factor = 1;
+  }
+}
+
+export type JoinStep = 'wait' | 'join' | 'retry';
+
+/**
+ * A prerolled picture at tile frame `frame` and the clock's tile frame `due`: hold, follow, or aim again. A picture
+ * that lands behind the clock is a miss; once held, the clock may pass it by a tick's worth of frames.
+ */
+export function joinStep(frame: number, due: number, leadFrames: number, landing: boolean): JoinStep {
+  if (due < frame - 2 * leadFrames - 1) return 'retry'; // the clock went back (a seek)
+  if (due < frame) return 'wait';
+  if (landing) return due === frame ? 'join' : 'retry';
+  return due - frame <= Math.max(2, leadFrames >> 2) ? 'join' : 'retry';
+}
+
+/** Seek-only drift correction: a joined follower later than LATE_S behind the clock prerolls again. */
+export class DriftPolicy {
+  constructor(private readonly lateS = LATE_S) {}
+
+  late(o: { shown: number | null; due: number | null; fps: number }): boolean {
+    if (o.shown === null || o.due === null || !(o.fps > 0)) return false;
+    return (o.due - o.shown) / o.fps > this.lateS;
+  }
+}

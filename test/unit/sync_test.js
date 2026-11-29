@@ -177,4 +177,36 @@ assert.equal(Y.clockPosition({ startT: 1, shownT: 3, seekTarget: null }, () => 9
 assert.equal(Y.clockPosition({ startT: 1, shownT: 3, seekTarget: 4 }, () => 4), 3);
 assert.equal(Y.clockPosition({ startT: null, shownT: null, seekTarget: null }, () => 5), 5);
 
-console.log('sync: follower time, lockstep, roles, sound, pacer');
+// ---- joining a playing group: lead from measured seek latency, hold, join, retry further ahead ----
+{
+  const j = new Y.JoinTiming(250);
+  assert.equal(j.leadMs(), 600, 'a conservative lead before any seek is measured');
+  assert.equal(j.leadFrames(30, 1), 18);
+  assert.equal(j.leadFrames(30, 2), 36, 'faster playback covers more frames in the same time');
+  for (let i = 0; i < 20; i++) j.landed(50);
+  assert.ok(j.leadMs() < 210, `the lead follows a fast decoder: ${j.leadMs()}`);
+  const fast = j.leadMs();
+  j.missed();
+  assert.equal(j.leadMs(), fast * 2, 'a miss doubles the lead');
+  j.joined();
+  assert.equal(j.leadMs(), fast, 'a join resets it');
+
+  assert.equal(Y.joinStep(100, 90, 18, true), 'wait', 'landed ahead: hold');
+  assert.equal(Y.joinStep(100, 100, 18, true), 'join', 'the clock is on the picture');
+  assert.equal(Y.joinStep(100, 101, 18, true), 'retry', 'landed behind the clock: a miss');
+  assert.equal(Y.joinStep(100, 102, 18, false), 'join', 'held, the clock may pass it by a tick');
+  assert.equal(Y.joinStep(100, 120, 18, false), 'retry', 'held, the clock jumped past it');
+  assert.equal(Y.joinStep(100, 40, 18, false), 'retry', 'the clock went back');
+}
+
+// ---- drift: seek only, beyond half a second late ----
+{
+  const d = new Y.DriftPolicy();
+  assert.equal(d.late({ shown: 100, due: 115, fps: 30 }), false, 'half a second is not late');
+  assert.equal(d.late({ shown: 100, due: 116, fps: 30 }), true);
+  assert.equal(d.late({ shown: 100, due: 50, fps: 30 }), false, 'ahead is not late');
+  assert.equal(d.late({ shown: null, due: 50, fps: 30 }), false);
+  assert.equal(d.late({ shown: 1, due: null, fps: 30 }), false, 'outside its clip');
+}
+
+console.log('sync: follower time, lockstep, roles, sound, pacer, join, drift');
