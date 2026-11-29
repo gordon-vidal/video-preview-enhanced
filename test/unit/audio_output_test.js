@@ -231,3 +231,26 @@ test('a timestamp gap survives even before the first stretch output', () => {
   output.schedule(0, true);
   assert.deepEqual(starts.map(({ when, duration }) => [when, duration]), [[0, 0.0025], [0.125, 0.0025]]);
 });
+
+
+test('short stretch segments respect the audio scheduling lookahead', () => {
+  const { output, add, anchor, starts, advanceAudio } = stretchFixture();
+  add(0);
+  add(2);
+  add(4);
+  anchor(0);
+  output.schedule(0, true);
+  assert.deepEqual(starts.map((source) => source.when), [0]);
+
+  advanceAudio(0.49);
+  output.schedule(0.98, true);
+  assert.deepEqual(starts.map((source) => source.when), [0]);
+
+  advanceAudio(0.5);
+  output.schedule(1, true);
+  assert.deepEqual(starts.map((source) => source.when), [0, 1]);
+
+  advanceAudio(1.5);
+  output.schedule(3, true);
+  assert.deepEqual(starts.map((source) => source.when), [0, 1, 2]);
+});

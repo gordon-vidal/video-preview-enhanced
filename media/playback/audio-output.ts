@@ -202,17 +202,20 @@ export class AudioOutput implements TimeSource {
         if (segment && endOfInput) this.finishSegment(backend, anchor, segment);
         return;
       }
-      if (segment?.when != null && segment.when > backend.currentTime + 0.5) return;
+      const horizon = backend.currentTime + 0.5;
+      if (segment?.when != null && segment.when > horizon) return;
       const { sampleRate, numberOfChannels: channels } = chunk.buf;
       if (segment && (segment.sampleRate !== sampleRate || segment.channels !== channels
         || chunk.t > this.stretchCursor + 0.005)) {
         this.finishSegment(backend, anchor, segment);
       }
+      const skip = Math.max(0, Math.round((this.stretchCursor - chunk.t) * sampleRate));
+      const inputT = chunk.t + skip / sampleRate;
+      if (!this.segment && anchor.audioT + (inputT - anchor.mediaT) / anchor.rate > horizon) return;
       const active = this.segment ??= { sampleRate, channels, stream: stretch(channels, sampleRate), when: null };
       active.stream.setRate(anchor.rate);
-      const skip = Math.max(0, Math.round((this.stretchCursor - chunk.t) * sampleRate));
       const planes = Array.from({ length: channels }, (_, c) => chunk.buf.getChannelData(c).subarray(skip));
-      const out = active.stream.push(planes, chunk.t + skip / sampleRate);
+      const out = active.stream.push(planes, inputT);
       this.stretchCursor = chunk.t + chunk.dur;
       this.scheduleStretchOutput(backend, anchor, active, out);
     }
