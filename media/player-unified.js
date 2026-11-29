@@ -422,13 +422,14 @@
       },
       /** The subtitle session's port: clip `clipId`'s decoder demuxes stream `trackId`, every other one none. */
       selectSubtitleStream: (/** @type {string} */ clipId, /** @type {any} */ trackId) => selectSubtitleStream(clipId, trackId),
-      /** Picture subtitles follow the decoder's own time and generation, placed on the shown picture (client px). */
+      /** Picture subtitles follow the decoder's own time and generation. */
       subtitleFrame: (/** @type {string} */ id) => {
         const p = players.get(id);
         let seconds = NaN;
         try { seconds = p ? Number(p.currentTime()) : NaN; } catch { seconds = NaN; }
-        return { seconds, gen: p && typeof p.gen === 'number' ? p.gen : undefined, picture: pictureClientRect() };
+        return { seconds, gen: p && typeof p.gen === 'number' ? p.gen : undefined };
       },
+      subtitlePicture: () => pictureClientRect(),
       packetIndex: (/** @type {string} */ id) => xrayHost.packetIndex(id),
       chapters: (/** @type {string} */ id) => chaptersOf(id),
       /**
@@ -947,15 +948,27 @@
       if (!err || !err.disposed) log(`${what} failed: ${err && err.message || err}`);
     };
     const renderSubs = () => { if (!disposed && ui && ui.parts && ui.parts.subsView) ui.parts.subsView.render(); };
-    /** @param {string} clipId @param {any} trackId */
+    /** @type {WeakMap<object, { id: number | string | null }>} */
+    const subtitleRequests = new WeakMap();
+    /** @param {string} clipId @param {number | string | null} trackId */
     function selectSubtitleStream(clipId, trackId) {
       for (const [cid, p] of players) {
         if (!p || typeof p.selectSub !== 'function') continue;
         const tr = tracksOf(p);
         if (!tr) continue;
         const want = cid === clipId ? trackId : null;
-        if ((tr.subId === undefined ? null : tr.subId) === want) continue;
-        try { Promise.resolve(p.selectSub(want)).catch(trackErr('selectSub')); } catch (err) { trackErr('selectSub')(err); }
+        const pending = subtitleRequests.get(p);
+        if (pending ? pending.id === want : (tr.subId ?? null) === want) continue;
+        // The decoder serializes track changes. Its reported selection can still precede a queued request.
+        const request = { id: want };
+        subtitleRequests.set(p, request);
+        const finish = () => { if (subtitleRequests.get(p) === request) subtitleRequests.delete(p); };
+        try {
+          Promise.resolve(p.selectSub(want)).catch(trackErr('selectSub')).finally(finish);
+        } catch (err) {
+          finish();
+          trackErr('selectSub')(err);
+        }
       }
     }
     /** media/engine.js's onTracks: the streams are known or a selection changed. @param {string} id @param {any} pl */

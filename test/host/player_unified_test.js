@@ -1356,7 +1356,121 @@ test('embedded subtitles: listed once with names, the default stream on, text cu
   }, { createPlayer: trackPlayer });
 });
 
-test('embedded subtitles: no default stream leaves them off; a sidecar file the host sends shows through cueAt', () => {
+test('Compare dismisses the CC popover, suspends demuxing and restores the chosen track', () => {
+  withPage(({ doc, app, send, made }) => {
+    send({ type: 'open' });
+    const p = made[0];
+    p.hooks.onTracks(p);
+    app.ui.parts.subs.select(app.ui.parts.subs.state.peek().tracks[1].key);
+    assert.strictEqual(p.subId, 5);
+    doc.getElementById('tracks').click();
+    assert.strictEqual(app.ui.controls.view(), 'subs');
+    app.ui.setState(S.createWorkspaceState({ tiles: ['A', 'B'] }));
+    assert.strictEqual(app.ui.controls.view(), null);
+    assert.strictEqual(p.subId, null);
+    app.ui.setState(S.createWorkspaceState({ tiles: ['A'] }));
+    assert.strictEqual(p.subId, 5);
+  }, { createPlayer: trackPlayer, cfg: { clips: CLIPS.slice(0, 2), tiles: ['A'] } });
+});
+
+test('subtitle rendering reads layout only with a cue and the decoder clock only for bitmap tracks', () => {
+  withPage(({ doc, app, send, made }) => {
+    send({ type: 'open' });
+    app.ui.render();
+    const p = made[0];
+    const subs = app.ui.parts.subs;
+    const stage = doc.getElementById('stage');
+    const canvas = doc.getElementById('cells').querySelector('.cell canvas');
+    let layoutReads = 0;
+    let clockReads = 0;
+    for (const element of [stage, canvas]) {
+      const rect = element.getBoundingClientRect.bind(element);
+      element.getBoundingClientRect = () => { layoutReads++; return rect(); };
+    }
+    p.currentTime = () => { clockReads++; return 0; };
+    const reads = () => {
+      layoutReads = 0;
+      clockReads = 0;
+      app.ui.parts.subsView.render();
+      return [layoutReads, clockReads];
+    };
+    assert.deepStrictEqual(reads(), [0, 0]);
+    p.hooks.onTracks(p);
+    assert.deepStrictEqual(reads(), [0, 0], 'text track in a gap');
+    p.onSubCue({ track: 4, start: 0, end: 1, text: 'At the current frame' });
+    const [layout, clock] = reads();
+    assert.ok(layout > 0);
+    assert.strictEqual(clock, 0);
+    subs.select(subs.state.peek().tracks.find((t) => t.kind === 'bitmap').key);
+    assert.deepStrictEqual(reads(), [0, 1], 'bitmap track in a gap');
+  }, { createPlayer: trackPlayer });
+});
+
+testAsync('entering Compare cancels an embedded selection queued by the decoder', () =>
+  withPage(async ({ app, send, made }) => {
+    send({ type: 'open' });
+    const p = made[0];
+    const select = p.selectSub;
+    let pending = Promise.resolve();
+    p.selectSub = (id) => { pending = pending.then(() => select(id)); return pending; };
+    p.hooks.onTracks(p);
+    app.ui.setState(S.createWorkspaceState({ tiles: ['A', 'B'] }));
+    await microtasks();
+    assert.strictEqual(p.subId, null);
+    app.ui.setState(S.createWorkspaceState({ tiles: ['A'] }));
+    await microtasks();
+    assert.strictEqual(p.subId, 4);
+  }, { createPlayer: trackPlayer, cfg: { clips: CLIPS.slice(0, 2), tiles: ['A'] } }));
+
+test('Load subtitle file routes to the displayed video when the host lists another first', () => {
+  const { createUnifiedSession } = require('../../src/unified-session');
+  const files = [{ name: 'loaded.srt', data: '1\n00:00:01,000 --> 00:00:03,000\nLoaded for B\n' }];
+  const loaded = [];
+  const hostSink = (send) => {
+    const session = createUnifiedSession({
+      initialClip: CLIPS[0],
+      onLoadSubs(clip) {
+        loaded.push(clip.id);
+        send({ type: 'subs', clipId: clip.id, files, select: true });
+      },
+    });
+    session.addClip(CLIPS[1]);
+    assert.deepStrictEqual(session.order, ['A', 'B']);
+    return (m) => { if (m.type === 'loadSubs') session.onMessage(m); };
+  };
+  withPage(({ doc, app, send }) => {
+    send({ type: 'open' });
+    app.ui.controls.show('subs', doc.getElementById('cog'));
+    const load = [...doc.getElementById('panel').querySelectorAll('button')]
+      .find((b) => b.textContent.includes('Load subtitle file'));
+    load.click();
+    assert.deepStrictEqual(loaded, ['B']);
+    app.ui.dispatch('seek', 50);
+    assert.strictEqual(doc.getElementById('subs').textContent, 'Loaded for B');
+  }, { hostSink, cfg: { clips: CLIPS.slice(0, 2), tiles: ['B'] } });
+});
+
+testAsync('a newer bitmap span marker clears the paused overlay without a tick', () =>
+  withPage(async ({ doc, app, send, made }) => {
+    send({ type: 'open' });
+    const p = made[0];
+    p.hooks.onTracks(p);
+    const subs = app.ui.parts.subs;
+    subs.select(subs.state.peek().tracks[2].key);
+    app.ui.dispatch('seek', 150);
+    p.onSubCue({ track: 6, span: 1, gen: 1, start: 5, end: 7, frame: [320, 180], rects: [{ x: 10, y: 20, w: 30, h: 40 }] });
+    await microtasks();
+    const box = doc.querySelector('.subs-pic');
+    assert.ok(box.querySelector('.subs-bitmap'));
+    const frame = p.frame;
+    p.onSubCue({ track: 6, span: 2, gen: 1, rects: null });
+    await microtasks();
+    assert.strictEqual(p.frame, frame);
+    assert.strictEqual(box.hidden, true);
+    assert.strictEqual(box.querySelector('.subs-bitmap'), null);
+  }, { createPlayer: trackPlayer }));
+
+test('embedded subtitles: no default stream leaves them off; a sidecar file the host sends shows on the overlay', () => {
   const noDefault = (clip, host, hooks) => {
     const p = trackPlayer(clip, host, hooks);
     p.subTracks = p.subTracks.map((s) => ({ ...s, default: false }));

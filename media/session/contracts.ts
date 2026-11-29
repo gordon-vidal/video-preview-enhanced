@@ -470,7 +470,6 @@ export interface SubtitleTrack {
 export interface ISubtitleProvider {
   tracks(clipId: ClipId): readonly SubtitleTrack[];
   select(clipId: ClipId, track: number | null): void;
-  cueAt(clipId: ClipId, seconds: number): string | null;
 }
 
 export interface TranscodeStatus {

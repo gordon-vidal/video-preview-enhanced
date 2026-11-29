@@ -75,18 +75,21 @@ export class BitmapCueIndex {
   get bytes(): number { return this.byteCount; }
   get cues(): readonly BitmapCue[] { return this.list; }
 
-  /** False when the packet is old (an earlier span), a span marker, or a known picture. */
+  /** True when the packet changes the span, generation or pictures. */
   add(p: BitmapPacket): boolean {
     if (p.span < this.spanNow) return false;
-    if (p.span > this.spanNow) { this.reset(); this.spanNow = p.span; }
-    if (typeof p.gen === 'number' && p.gen > this.genNow) this.genNow = p.gen;
-    if (!p.rects || typeof p.start !== 'number' || !Number.isFinite(p.start)) return false;
+    const newSpan = p.span > this.spanNow;
+    const newGen = typeof p.gen === 'number' && p.gen > this.genNow;
+    if (newSpan) { this.reset(); this.spanNow = p.span; }
+    if (newGen) this.genNow = p.gen;
+    const advanced = newSpan || newGen;
+    if (!p.rects || typeof p.start !== 'number' || !Number.isFinite(p.start)) return advanced;
     const cue: BitmapCue = {
       kind: 'bitmap', start: p.start, end: typeof p.end === 'number' ? p.end : null, rects: p.rects,
       frame: [Number(p.frame?.[0]) || 1, Number(p.frame?.[1]) || 1], span: p.span, gen: p.gen ?? 0,
     };
     const k = keyOf(cue);
-    if (this.keys.has(k)) return false;
+    if (this.keys.has(k)) return advanced;
     this.keys.add(k);
     this.list.splice(upperBound(this.list, cue.start), 0, cue);
     for (const r of cue.rects) this.byteCount += r.w * r.h;

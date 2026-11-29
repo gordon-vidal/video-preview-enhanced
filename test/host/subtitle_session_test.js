@@ -95,3 +95,24 @@ test('gap previews clear on real cues or dismissal and bitmap look is disabled',
   assert.equal(view().delayMs, -50);
   assert.deepEqual(session.cuesAt(4), []);
 });
+
+test('selecting Off or a different track clears the gap preview', () => {
+  const { session, view } = setup();
+  session.onHostFiles({ files: [file('english', 'English')] });
+  session.onEmbeddedTracks('video-a', streams);
+  const text = view().selectedKey;
+  const bitmap = view().tracks.find((track) => track.kind === 'bitmap').key;
+  session.adjustSize(1);
+  assert.equal(cueText(session.cuesAt(4)[0]), 'Subtitle preview');
+  session.select(null);
+  assert.equal(view().previewCueActive, false);
+  assert.deepEqual(session.cuesAt(4), []);
+  session.select(text);
+  session.adjustSize(1);
+  assert.equal(cueText(session.cuesAt(4)[0]), 'Subtitle preview');
+  session.select(bitmap);
+  assert.deepEqual(session.cuesAt(4), []);
+  session.select(text);
+  assert.equal(view().previewCueActive, false);
+  assert.deepEqual(session.cuesAt(4), []);
+});

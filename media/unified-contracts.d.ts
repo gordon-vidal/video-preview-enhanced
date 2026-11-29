@@ -155,10 +155,9 @@ export interface EngineAdapter {
   bufferedRanges?(clipId: string): any[];
   /** The subtitle session's port (media/session/subtitles/SubtitleSession.ts): demux this embedded stream (null: none). */
   selectSubtitleStream?(clipId: string, trackId: number | string | null): void;
-  /** Picture subtitles: the decoder's time and generation, and the shown picture in client px. */
-  subtitleFrame?(clipId: string): {
-    seconds: number; gen?: number; picture: { left: number; top: number; width: number; height: number } | null;
-  } | null;
+  /** Picture subtitles: the decoder's time and generation. */
+  subtitleFrame?(clipId: string): { seconds: number; gen?: number } | null;
+  subtitlePicture?(): { left: number; top: number; width: number; height: number } | null;
   /**
    * What the reduced-resolution notice reads, and what tells the notices (setContext) that Live transcode or
    * streaming plays. null: no such clip.

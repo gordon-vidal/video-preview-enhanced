@@ -118,6 +118,7 @@ export class SubtitleSession {
   /** Real cues found by the last cuesAt (a look change then needs no preview). */
   private realShown = false;
   private lastSync = '';
+  private active = true;
   private disposed = false;
 
   constructor(deps: SubtitleSessionDeps) {
@@ -175,6 +176,13 @@ export class SubtitleSession {
     this.syncDecoders(true);
   }
 
+  /** Suspend demuxing in Compare while keeping the single video's settings. */
+  setActive(active: boolean): void {
+    if (active === this.active) return;
+    this.active = active;
+    this.syncDecoders(false);
+  }
+
   // ---- what the host and the decoders tell ----
 
   /** The host's { type: 'subs', files, clipId?, select?, restore? }: sidecars, a file the user loaded, HLS renditions. */
@@ -212,7 +220,7 @@ export class SubtitleSession {
     }
   }
 
-  /** One packet a decoder demuxed (text, or a picture with its span and gen). True when it added a cue. */
+  /** One packet a decoder demuxed (text, or a picture with its span and gen). True when it changes the cues or their validity. */
   onEmbeddedCue(clipId: string, packet: unknown): boolean {
     if (this.disposed || !isRec(packet)) return false;
     const cat = this.catalogs.get(clipId);
@@ -292,7 +300,7 @@ export class SubtitleSession {
       if (this.preview.peek()) this.preview.value = false;
       return real;
     }
-    return this.preview.peek() && !v.isBitmap ? [PREVIEW_CUE] : [];
+    return v.selectedKey !== null && this.preview.peek() && !v.isBitmap ? [PREVIEW_CUE] : [];
   }
 
   /** For the webview's saved state. */
@@ -330,7 +338,12 @@ export class SubtitleSession {
   private choose(key: TrackKey, user: boolean): void {
     if (user) this.chosen = true;
     if (key !== OFF) this.lastOn = key;
-    this.sel.value = key;
+    if (key !== this.sel.peek()) {
+      batch(() => {
+        this.preview.value = false;
+        this.sel.value = key;
+      });
+    }
     this.syncDecoders(false);
     if (user) {
       const v = this.state.peek();
@@ -348,7 +361,7 @@ export class SubtitleSession {
   private syncDecoders(force: boolean): void {
     const clip = this.clip.peek();
     if (clip === null || this.disposed) return;
-    const id = this.catalogOf(clip)?.streamOf(this.sel.peek())?.id ?? null;
+    const id = this.active ? this.catalogOf(clip)?.streamOf(this.sel.peek())?.id ?? null : null;
     const key = `${clip}\n${id}`;
     if (!force && key === this.lastSync) return;
     this.lastSync = key;
@@ -356,9 +369,10 @@ export class SubtitleSession {
   }
 
   private changeLook(apply: () => void): void {
-    if (this.state.peek().isBitmap) return;
+    const view = this.state.peek();
+    if (view.isBitmap) return;
     apply();
-    if (!this.realShown) this.preview.value = true;
+    if (view.selectedKey !== null && !this.realShown) this.preview.value = true;
   }
 
   private toastDelay(): void {

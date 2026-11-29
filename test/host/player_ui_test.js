@@ -1642,7 +1642,6 @@ const toolEngine = (base = createFakeEngine()) => ({
   packetIndex: () => [{ t: 0, key: true }, { t: 1, key: false }, { t: 2, key: true }, { t: 4, key: true }],
   chapters: () => [{ start: 0, title: 'Intro' }, { start: 5, title: 'Middle' }],
   pixelAt: (_id, x, y) => ({ text: `rgb(${x},${y},0)` }),
-  cueAt: (_id, t, track) => (t >= 1 && t < 3 ? `cue ${track}` : null),
   pictureInfo: () => ({ nativeLossy: true, video: { width: 1280, height: 720, sourceWidth: 3840, sourceHeight: 2160 } }),
 });
 /** mount() for the tool and lifecycle wiring; `fn` may be async (the globals stay until it settles). */
@@ -1967,6 +1966,12 @@ async function phase34() {
     ui.dispatch('seek', 96);
     const sizeUp = [...$('panel').querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === 'Size up');
     sizeUp.click();
+    assert.strictEqual($('subs').textContent, 'Subtitle preview');
+    $('panel').querySelector('[role="radio"]').click();
+    assert.strictEqual(ui.controls.view(), 'subs', 'Off leaves the popover open');
+    assert.strictEqual($('subs').hidden, true, 'Off clears the preview');
+    key('c');
+    [...$('panel').querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === 'Size up').click();
     assert.strictEqual($('subs').textContent, 'Subtitle preview');
     key('Escape');
     assert.strictEqual($('subs').hidden, true, 'closing CC clears the preview');

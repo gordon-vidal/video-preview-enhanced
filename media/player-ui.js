@@ -1422,7 +1422,12 @@
             view: subs.state.peek(),
             onBack: () => k.show('main'),
             onSelect: (/** @type {string | null} */ key) => subs.select(key),
-            onLoad: () => { k.close(false); postHost({ type: 'loadSubs' }); },
+            onLoad: () => {
+              const tiles = tab().tiles;
+              if (tiles.length !== 1) return;
+              k.close(false);
+              postHost({ type: 'loadSubs', clipId: tiles[0] });
+            },
             onSize: (/** @type {number} */ n) => subs.adjustSize(n),
             onSizeReset: () => subs.resetSize(),
             onBackground: (/** @type {string} */ b) => subs.setBackground(b),
@@ -2298,7 +2303,7 @@
     /** The engine as the tool controllers read it: a still of the shown frame as bytes, frame k shown paused. */
     const toolEngine = {
       statsText: engineFn('statsText'), packetIndex: engineFn('packetIndex'), chapters: engineFn('chapters'),
-      pixelAt: engineFn('pixelAt'), cueAt: engineFn('cueAt'), selectSubtitle: engineFn('selectSubtitle'),
+      pixelAt: engineFn('pixelAt'),
       snapshot: hasSnapshot ? (/** @type {string} */ id) => {
         const bytes = (/** @type {any} */ s) => (s && s.data !== undefined ? s.data : s);
         // An exact frame comes from the extension host (Live transcode): the still is then a promise.
@@ -2460,6 +2465,7 @@
         subsOverlay = UiB.createSubtitleOverlay(subsEl, { rgba: Sess.bitmapRgba, box: Sess.bitmapBox });
         cleanups.push(() => subsOverlay.dispose());
       }
+      subs.setActive(single());
       subs.setClip(tab().tiles[0] || null);
       let firstState = true;
       const offSubs = subs.state.subscribe(() => {
@@ -2500,18 +2506,26 @@
      * generation when the page has them (engine.subtitleFrame), text the shown frame.
      */
     function renderSubs() {
-      if (!subs || !subsOverlay || disposed) return;
+      if (!subs || disposed) return;
       const t = tab();
-      if (t.tiles.length !== 1) { subsOverlay.hide(); return; }
+      if (t.tiles.length !== 1) {
+        subs.setActive(false);
+        if (controls.view() === 'subs') controls.close(false);
+        subsOverlay?.hide();
+        return;
+      }
       const id = t.tiles[0];
       subs.setClip(id);
+      subs.setActive(true);
+      if (!subsOverlay) return;
       const st = subs.state.peek();
-      const f = typeof engine.subtitleFrame === 'function' ? engine.subtitleFrame(id) : null;
-      const bitmapClock = st.isBitmap && f && Number.isFinite(f.seconds);
-      const cues = subs.cuesAt(bitmapClock ? f.seconds : t.frame / fps(), bitmapClock && typeof f.gen === 'number' ? f.gen : undefined);
+      if (st.selectedKey === null) { subsOverlay.hide(); return; }
+      const f = st.isBitmap && typeof engine.subtitleFrame === 'function' ? engine.subtitleFrame(id) : null;
+      const bitmapClock = f && Number.isFinite(f.seconds);
+      const cues = subs.cuesAt(bitmapClock ? f.seconds : t.frame / fps(), f?.gen);
       if (!cues.length) { subsOverlay.hide(); return; }
       const sr = stageEl.getBoundingClientRect();
-      let picture = f && f.picture ? f.picture : null;
+      let picture = typeof engine.subtitlePicture === 'function' ? engine.subtitlePicture() : null;
       if (!picture) {
         const { width, height } = stageSize();
         const r = typeof engine.pictureRect === 'function' ? picRect(id, width, height) : { x: 0, y: 0, w: width, h: height };

@@ -22,7 +22,7 @@ class FakeMediaEngine {
     this.calls = [];
     this.thumbnails = on ? { request: async () => null } : null;
     this.inspector = on ? { pixelAt: () => null, facts: () => [] } : null;
-    this.subtitles = on ? { tracks: () => [], select: () => {}, cueAt: () => null } : null;
+    this.subtitles = on ? { tracks: () => [], select: () => {} } : null;
     this.transcode = on ? { status: () => null, setResolution: () => {} } : null;
   }
 
