@@ -93,7 +93,7 @@
         this.playing = true;
         this.runFrom = this.t; // Autoplay: how far playback ran before the end
         this.last = clock.now();
-        this.syncAudio(true);
+        this.syncAudio(true, true);
       }
       pause() {
         this.playing = false;
@@ -129,7 +129,7 @@
         if (this.audioBlocked) this.syncAudio(true, true);
       }
 
-      syncAudio(force, unlock = false) {
+      syncAudio(force, retryBlocked = false) {
         const a = this.audio;
         if (!a) return;
         a.playbackRate = getRate();
@@ -137,7 +137,7 @@
         a.volume = getVolume();
         if (this.scrubbing || this.hidden || !this.playing || this.t >= a.duration) { if (!a.paused) a.pause(); return; }
         if (force || Math.abs(a.currentTime - this.t) > 0.12) a.currentTime = this.t;
-        if (!a.paused || this.audioPending || (this.audioBlocked && !unlock)) return;
+        if (!a.paused || this.audioPending || (this.audioBlocked && !retryBlocked)) return;
         this.audioPending = true;
         const report = (/** @type {boolean} */ blocked) => {
           this.audioPending = false;

@@ -223,7 +223,7 @@ function testWavAndDispose() {
   assert.equal(urls.length, 0, 'the object URL is released');
 }
 
-async function testWavAutoplayUnlock() {
+async function testWavAutoplayUnlock({ restart = false } = {}) {
   const { createPage } = require('../sim/page');
   const savedAudio = globalThis.Audio;
   let attempts = 0;
@@ -256,9 +256,13 @@ async function testWavAutoplayUnlock() {
     const mute = page.dom.$('mute');
     assert.equal(pill.hidden, false, 'a refused WAV autoplay surfaces the stage pill');
     assert.equal(mute.getAttribute('aria-label'), 'Click to unmute');
-    const canvas = page.dom.$('cells').querySelector('canvas');
-    canvas.fire('pointerdown', { pointerType: 'mouse', button: 0 });
-    canvas.fire('click', { detail: 1, button: 0 });
+    if (restart) {
+      page.act('playPause');
+      assert.equal(page.tab().playing, false);
+    }
+    const target = restart ? page.dom.$('play') : page.dom.$('cells').querySelector('canvas');
+    target.fire('pointerdown', { pointerType: 'mouse', button: 0 });
+    target.fire('click', { detail: 1, button: 0 });
     assert.equal(attempts, 2, 'retry inside the gesture');
     assert.equal(pill.hidden, false, 'audio has yet to confirm playback');
     await tick();
@@ -272,6 +276,7 @@ async function testWavAutoplayUnlock() {
 
 (async () => {
   await testWavAutoplayUnlock();
+  await testWavAutoplayUnlock({ restart: true });
   testReadAheadWindow();
   testWindowScalesWithRate();
   testEndOfClipAndLoop();
