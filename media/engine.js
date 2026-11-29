@@ -1714,7 +1714,7 @@ function createEngine(env) {
     // ---- presentation ---------------------------------------------------------
 
     tick(_wallTime, loopRange) {
-      this.wantPort?.reconcile(this.vmode !== undefined && (this.startT !== null || this.meta.live), !this.meta.live);
+      this.wantPort?.reconcile(this.vmode !== undefined && (this.startT !== null || this.meta.live || this.vmode === 'none'), !this.meta.live);
       if (this.disposed) return;
       if (this.scrubHeldT !== undefined || this.vmode === undefined) return;
       this.updateAudioLive(this.now());
