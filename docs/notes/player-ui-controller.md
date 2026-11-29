@@ -52,6 +52,7 @@ empty; and a stage click called `controls.isOpen()`, which does not exist.
 | `stateApi` | `media/player-state.js` (pure unified tab/compare state). |
 | `engine` | **EngineAdapter**: `clips`, `getClip(id)`, `draw(canvas, clipId, frame, { splitClipRatio })`, optional `facts(id)`. |
 | `host` | **HostAdapter**: `post(msg)`. The host answers through the returned `onHostMessage(msg)`. |
+| `inputAdapter` | Optional `IInputAdapter`. Binds keyboard, seek hover and stage gestures to the shell's actions and is disposed with the controller. Defaults to `DesktopInputAdapter`. |
 | `widgets` | `VpeControls`, `VpeFolderRail`, `VpeCtxMenu`, `VpeAbLoop`, `VpeAutoplay`, `VpeTime` (default: page globals). |
 | `initial`, `prefs`, `railCfg` | First state, bar prefs, rail config. |
 | `tickMs`, `onChange` | Playback clock for engines without one (0 = off); called after each render (harness chrome). |

@@ -59,8 +59,6 @@ const ROOT = path.join(__dirname, '..', '..');
   const input = new DesktopInputAdapter();
   const target = new EventTarget();
   const calls = [];
-  const pointerBinding = { dispose: () => calls.push('pointer disposed') };
-  assert.strictEqual(input.bindPointer(() => pointerBinding), pointerBinding);
   input.bindKeyboard(target, {
     ownsKey: (e) => e.key === 'a',
     handleToolKey: (e) => e.key === 'w' && !!calls.push('tool'),
@@ -83,8 +81,7 @@ const ROOT = path.join(__dirname, '..', '..');
   assert.strictEqual(press('Escape'), false);
   input.dispose();
   assert.strictEqual(press(' '), false);
-  input.dispose();
-  assert.deepStrictEqual(calls, ['playPause', 5, 'tool', 'copyFrame', 'escape', 'unhandled escape', 'pointer disposed']);
+  assert.deepStrictEqual(calls, ['playPause', 5, 'tool', 'copyFrame', 'escape', 'unhandled escape']);
 
   // D: the viewer picks another video in any N, through the host; the old pages' shapes are kept by the mapping.
   assert.deepStrictEqual(PUI.pickVideoMessage('player', { t: 2.5 }), { type: 'comparePick', t: 2.5 });
@@ -898,6 +895,29 @@ const withGlobals = (dom, fn) => {
     });
   };
   const last = (log, type) => log.filter((m) => m.type === type).pop();
+
+  {
+    let stage;
+    let disposed = false;
+    const inputAdapter = {
+      bindKeyboard() {},
+      bindSeekHover() { return null; },
+      bindStageGestures(options) { stage = options; return null; },
+      dispose() { disposed = true; stage = null; },
+    };
+    mount(S.createWorkspaceState({ tiles: ['clip-0'] }), ({ key, tab, $ }) => {
+      assert.strictEqual(stage.stage, $('stage'));
+      const frame = tab().frame;
+      key('.');
+      assert.strictEqual(tab().frame, frame, 'the substitute leaves the desktop shortcut unbound');
+      $('stage').fire('wheel', { deltaY: 100 });
+      assert.strictEqual(tab().frame, frame, 'the substitute leaves desktop wheel stepping unbound');
+      stage.onStepWheel(1, false);
+      assert.strictEqual(tab().frame, frame + 1, 'the substitute invokes the same player action');
+    }, { inputAdapter });
+    assert.strictEqual(disposed, true);
+    assert.strictEqual(stage, null);
+  }
 
   // Duplicate right-click fix: one video opens the player menu exactly once (ctxmenu.js's own listener).
   mount({ tiles: ['clip-0'] }, ({ $, ui, menuOpens }) => {

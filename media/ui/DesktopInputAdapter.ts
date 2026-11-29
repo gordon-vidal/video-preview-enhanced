@@ -67,16 +67,64 @@ interface KeyboardRouting {
   onUnhandledEscape(event: KeyboardEvent): void;
 }
 
+interface SeekHoverOptions {
+  seekEl: HTMLInputElement;
+  tipEl: HTMLElement;
+  thumbCanvas?: HTMLCanvasElement;
+  win: Window;
+  getInfo(): { frames: number; fps: number; duration: number; letter?: string; formatTime(time: number): string };
+  onThumbnail?: (time: number, canvas: HTMLCanvasElement, scrubbing: boolean, place: { px: number; width: number }) => void;
+  onThumbnailLeave(immediate: boolean): void;
+}
+
+interface StageGestureOptions {
+  stage: HTMLElement;
+  win: Window;
+  isPlaying(): boolean;
+  isZoomed(): boolean;
+  isBlocked(): boolean;
+  getZoom(): number;
+  onStepWheel(direction: number, shift: boolean): void;
+  onZoomWheel(factor: number, clientX: number, clientY: number): void;
+  onPanStart(start: { clientX: number; clientY: number }): boolean;
+  onPanMove(dx: number, dy: number): void;
+}
+
+interface SeekHoverBinding {
+  cancel(immediate?: boolean): void;
+}
+
+interface StageGestureBinding {
+  cancel(): void;
+  wasRecentPan(): boolean;
+}
+
+interface DesktopGestures {
+  bindSeekHover(options: SeekHoverOptions): SeekHoverBinding & Disposable;
+  bindStageWheelAndPan(options: StageGestureOptions): StageGestureBinding & Disposable;
+}
+
 export interface IInputAdapter extends Disposable {
   bindKeyboard(target: EventTarget, routing: KeyboardRouting): void;
-  bindPointer<T extends Disposable>(mount: () => T): T | null;
+  bindSeekHover(options: SeekHoverOptions): SeekHoverBinding | null;
+  bindStageGestures(options: StageGestureOptions): StageGestureBinding | null;
 }
 
 export class DesktopInputAdapter implements IInputAdapter {
   private readonly bindings: Disposable[] = [];
 
-  bindPointer<T extends Disposable>(mount: () => T): T {
-    const binding = mount();
+  constructor(private readonly gestures?: DesktopGestures) {}
+
+  bindSeekHover(options: SeekHoverOptions): SeekHoverBinding | null {
+    if (!this.gestures) return null;
+    const binding = this.gestures.bindSeekHover(options);
+    this.bindings.push(binding);
+    return binding;
+  }
+
+  bindStageGestures(options: StageGestureOptions): StageGestureBinding | null {
+    if (!this.gestures) return null;
+    const binding = this.gestures.bindStageWheelAndPan(options);
     this.bindings.push(binding);
     return binding;
   }

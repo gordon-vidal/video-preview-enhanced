@@ -592,7 +592,7 @@
     /** @type {(() => void)[]} */
     const cleanups = [];
     /** @type {import('./ui/DesktopInputAdapter').IInputAdapter} */
-    const inputAdapter = env.inputAdapter || new W.VpeWebviewUi.DesktopInputAdapter();
+    const inputAdapter = env.inputAdapter || new W.VpeWebviewUi.DesktopInputAdapter(Input);
     cleanups.push(() => inputAdapter.dispose());
     /**
      * The page's empty button placeholders (#overlay's action, the #notice buttons) get their words only when a
@@ -2036,7 +2036,7 @@
       if (tipEl.parentNode) tipEl.parentNode.insertBefore(thumbCanvas, tipEl);
       cleanups.push(() => { if (thumbCanvas.parentNode) thumbCanvas.parentNode.removeChild(thumbCanvas); });
     }
-    const seekHover = Input && tipEl ? inputAdapter.bindPointer(() => Input.bindSeekHover({
+    const seekHover = tipEl ? inputAdapter.bindSeekHover({
       seekEl, tipEl, thumbCanvas, win,
       getInfo: () => {
         const t = tab();
@@ -2051,7 +2051,7 @@
         if (thumbCanvas) thumbCanvas.hidden = true;
         if (typeof engine.thumbnailLeave === 'function') engine.thumbnailLeave(immediate);
       },
-    })) : null;
+    }) : null;
 
     // ---- Spotlight splitter (along tab.dock) and Split Wipe divider ----
     /** When a splitter drag ended: the click that follows is not a play / pause. */
@@ -2211,7 +2211,7 @@
     let panLast = { dx: 0, dy: 0 };
     /** The tile a pan began on: the drag moves its picture under the pointer. @type {any} */
     let panArea = null;
-    const wheelPan = Input ? inputAdapter.bindPointer(() => Input.bindStageWheelAndPan({
+    const wheelPan = inputAdapter.bindStageGestures({
       stage: stageEl, win,
       isPlaying: () => tab().playing,
       isZoomed: () => {
@@ -2237,7 +2237,7 @@
         panLast = { dx, dy };
         run([...(panArea ? [measureAt(panArea)] : []), { type: 'panBy', dx: ddx, dy: ddy }]);
       },
-    })) : null;
+    });
     /** The click after a tile drag, a pan or a splitter drag is its release, not a play / pause. */
     const consumeDragClick = () => (tileDrag && tileDrag.wasRecentDrag())
       || (wheelPan && wheelPan.wasRecentPan()) || Date.now() - splitterEndedAt < DRAG_CLICK_MS;
