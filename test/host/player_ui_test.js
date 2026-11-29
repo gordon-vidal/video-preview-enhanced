@@ -846,7 +846,6 @@ const withGlobals = (dom, fn) => {
     assert.strictEqual(tab().tiles.length, 1, 'Leave compare keeps A');
     assert.strictEqual($('tracks').hidden, false, 'single-video controls come back');
 
-    // Without a Fullscreen API (e.g. a host that refuses fullscreen), fullscreen falls back to Zen Mode.
     ui.dispatch('fullscreen');
     assert.ok(host.log.some((m) => m.type === 'fullscreen'));
 
@@ -2564,7 +2563,8 @@ async function phase34() {
     const offer = () => ui.onHostMessage({ type: 'fullscreenConfirm', pending: true });
     offer();
     assert.equal($('noticeText').textContent, "Theater hides tabs and the status bar in all VS Code windows. "
-      + "It also closes this window's side bars and panel. Press F or Esc to exit.");
+      + "It closes this window's side bars and panel and adds a temporary entry to your settings.json. "
+      + "Press F or Esc to exit fullscreen in all windows.");
     assert.ok(!$('noticeText').textContent.includes('?'));
     assert.equal($('noticeAction').textContent, 'Enter fullscreen');
     assert.equal($('noticeSettings').textContent, 'Once');

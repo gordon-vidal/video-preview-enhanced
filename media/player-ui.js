@@ -3301,7 +3301,8 @@
           notices?.show({
             kind: 'fullscreen',
             text: "Theater hides tabs and the status bar in all VS Code windows. "
-              + "It also closes this window's side bars and panel. Press F or Esc to exit.",
+              + "It closes this window's side bars and panel and adds a temporary entry to your settings.json. "
+              + "Press F or Esc to exit fullscreen in all windows.",
             action: { label: 'Enter fullscreen', run: () => answer('remember'), close: true,
               title: 'Enter fullscreen and remember this choice' },
             settings: { label: 'Once', run: () => answer('once'), close: true,

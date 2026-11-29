@@ -21,11 +21,12 @@ module.exports = {
     };
     const keys = Object.keys(overrides);
     const original = read();
-    const waitFor = async (expected) => {
+    const waitFor = async (expected, saved = false) => {
       const end = Date.now() + 10000;
       do {
         const actual = read();
-        if (keys.every((key) => actual[key] === expected[key])) return true;
+        if (Object.hasOwn(actual, 'videoPreviewEnhanced.fullscreen.saved') === saved
+            && keys.every((key) => actual[key] === expected[key])) return true;
         await h.sleep(100);
       } while (Date.now() < end);
       return false;
@@ -46,9 +47,9 @@ module.exports = {
     await run('restores-on-close', async (ok) => {
       const player = await lib.open(vs, h, file);
       ok(await enter(player), 'F shows the fullscreen confirmation');
-      ok(await waitFor(overrides), 'Theater writes all seven user settings');
+      ok(await waitFor(overrides, true), 'Theater writes all seven user settings and saves the originals');
       vs.send({ command: 'workbench.action.closeActiveEditor' });
-      ok(await waitFor(original), 'Closing the player restores all seven user settings');
+      ok(await waitFor(original), 'Closing the player restores all seven user settings and clears the saved setting');
     });
     await run('compare-switch', async (ok) => {
       const player = await lib.open(vs, h, file);
@@ -69,16 +70,16 @@ module.exports = {
       vs.send({ compareFiles: [file, second] });
       await vs.waitLog(/viewer opened \(2 videos\)/, { from, timeout: 30000, what: 'standalone Compare' });
       await compare.waitState((s) => s.fullscreen, { what: 'Theater transfers from the video tab to Compare' });
-      ok(await waitFor(overrides), 'the switch to Compare keeps user settings overridden');
+      ok(await waitFor(overrides, true), 'the switch to Compare keeps user settings overridden');
 
       compare.key('f');
       await compare.waitState((s) => !s.fullscreen, { what: 'F exits Theater in Compare' });
-      ok(await waitFor(original), 'F in Compare restores user settings');
+      ok(await waitFor(original), 'F in Compare restores user settings and clears the saved setting');
       await enter(compare);
-      ok(await waitFor(overrides), 'F in Compare enters Theater');
+      ok(await waitFor(overrides, true), 'F in Compare enters Theater');
       compare.key('Escape');
       await compare.waitState((s) => !s.fullscreen, { what: 'Esc exits Theater in Compare' });
-      ok(await waitFor(original), 'Esc in Compare restores user settings');
+      ok(await waitFor(original), 'Esc in Compare restores user settings and clears the saved setting');
     });
     return out;
   },

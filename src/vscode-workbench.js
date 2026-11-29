@@ -1,12 +1,13 @@
 'use strict';
 
+const { SAVED } = require('./fullscreen-controller');
+
 class VscodeWorkbench {
-  constructor(vscode, state, viewers, viewTypes, theaterState) {
+  constructor(vscode, state, viewers, viewTypes) {
     this.vscode = vscode;
     this.state = state;
     this.viewers = viewers;
     this.viewTypes = viewTypes;
-    this.theaterState = theaterState;
   }
 
   activeViewer() {
@@ -20,15 +21,18 @@ class VscodeWorkbench {
       && group.viewColumn === viewer.panel.viewColumn && viewer.panel.viewType === panelType);
   }
 
-  activeTab() {
-    return this.vscode.window.tabGroups?.activeTabGroup.activeTab;
-  }
-
   onChange(listener) {
     const groups = this.vscode.window.tabGroups;
-    const tabs = groups?.onDidChangeTabs?.(({ closed }) => listener(closed));
+    const tabs = groups?.onDidChangeTabs?.(() => listener());
     const layout = groups?.onDidChangeTabGroups?.(() => listener());
     return { dispose() { tabs?.dispose(); layout?.dispose(); } };
+  }
+
+  onSavedChange(listener) {
+    return this.vscode.workspace.onDidChangeConfiguration((event) => {
+      if (event.affectsConfiguration(SAVED)) return listener();
+      return undefined;
+    });
   }
 
   getGlobal(key) {
@@ -43,7 +47,7 @@ class VscodeWorkbench {
     return this.vscode.commands.executeCommand(command);
   }
 
-  withTheaterState(action) { return this.theaterState.transact(action); }
+  warn(text) { this.vscode.window.showWarningMessage(text); }
 
   getState(key) { return this.state.get(key); }
   updateState(key, value) { return this.state.update(key, value); }

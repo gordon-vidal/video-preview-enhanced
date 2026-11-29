@@ -207,6 +207,10 @@
         "category": "Video Preview"
       },
       {
+        "command": "videoPreviewEnhanced.exitFullscreen",
+        "title": "Video Preview Enhanced: Exit Fullscreen"
+      },
+      {
         "command": "videoPreviewEnhanced.startCompare",
         "title": "Video Preview Enhanced: Start Compare"
       },
@@ -392,6 +396,14 @@
     "configuration": {
       "title": "Video Preview Enhanced",
       "properties": {
+        "videoPreviewEnhanced.fullscreen.saved": {
+          "type": "object",
+          "scope": "application",
+          "ignoreSync": true,
+          "tags": ["advanced"],
+          "additionalProperties": { "type": ["boolean", "string", "null"] },
+          "description": "Temporary workbench settings that Video Preview Enhanced fills and clears while fullscreen is on."
+        },
         "videoPreviewEnhanced.autoplay": {
           "type": "boolean",
           "default": true,

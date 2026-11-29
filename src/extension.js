@@ -107,7 +107,6 @@ const sessionLink = new LinkSessionMemory();
 // they get from this host (set in activate).
 const { FullscreenController } = require('./fullscreen-controller');
 const { VscodeWorkbench } = require('./vscode-workbench');
-const { TheaterStateStore } = require('./theater-state-store');
 
 const unifiedViewers = new Set();
 let fullscreen;
@@ -955,19 +954,9 @@ function activate(context) {
   out = vscode.window.createOutputChannel('Video Preview Enhanced');
   globalState = context.globalState;
   const reportFullscreen = (error) => log(`fullscreen: ${error}`);
-  const theaterState = new TheaterStateStore(context.globalStorageUri.fsPath, globalState, reportFullscreen);
   const workbench = new VscodeWorkbench(vscode, globalState, unifiedViewers,
-    new Set([...VIEW_TYPES, COMPARE_VIEW_TYPE, URL_VIEW_TYPE, SEQUENCE_VIEW_TYPE]), theaterState);
-  fullscreen = new FullscreenController(workbench, reportFullscreen, {
-    ownerId: require('node:crypto').randomUUID(),
-    now: Date.now,
-    every(callback, ms) {
-      const timer = setInterval(callback, ms);
-      timer.unref();
-      return { dispose: () => clearInterval(timer) };
-    },
-  });
-  const recovery = fullscreen.recover();
+    new Set([...VIEW_TYPES, COMPARE_VIEW_TYPE, URL_VIEW_TYPE, SEQUENCE_VIEW_TYPE]));
+  fullscreen = new FullscreenController(workbench, reportFullscreen);
   resetLinkSimulator();
   context.subscriptions.push({ dispose: () => { linkSim?.dispose(); linkSim = null; } });
   hwKnown = globalState.get(gpuCacheKey()) || null;
@@ -1021,6 +1010,7 @@ function activate(context) {
       await openSequence(context, target);
     }),
     vscode.commands.registerCommand('videoPreviewEnhanced.showLog', () => out.show()),
+    vscode.commands.registerCommand('videoPreviewEnhanced.exitFullscreen', () => fullscreen.exit()),
     // Arguments are ignored: the URL comes from the input box only (never from a command link or a page).
     vscode.commands.registerCommand('videoPreviewEnhanced.openUrl', async () => {
       const url = await promptUrl();
@@ -1227,7 +1217,6 @@ function activate(context) {
   maybeOpenSetupGuide(); // after the commands above are registered
   T_ACTIVATED = Date.now();
   if (logFile) log(`activated: module load ${T_ACTIVATE - T_LOAD} ms, activate() ${T_ACTIVATED - T_ACTIVATE} ms, pid ${process.pid}`);
-  return recovery;
 }
 
 // ---- the decoder config and the native decision, per clip ----

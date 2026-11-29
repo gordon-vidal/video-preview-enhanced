@@ -3,130 +3,160 @@
 const assert = require('node:assert/strict');
 const { FullscreenController } = require('../../src/fullscreen-controller');
 
-(async () => {
-  const received = [];
-  const a = { post: (message) => received.push(['a', message]) };
-  const b = { post: (message) => received.push(['b', message]) };
-  let active = a;
-  let changed;
-  const state = new Map();
-  const settings = new Map([['workbench.editor.showTabs', 'multiple']]);
-  const commands = [];
-  const errors = [];
-  const heartbeats = new Map();
-  let clock = 0;
-  let failedKey;
-  let shared = Promise.resolve();
-  const makeController = (id, workbench = port) => new FullscreenController(workbench, (error) => errors.push(String(error)), {
-    ownerId: id,
-    now: () => clock,
-    every: (callback) => {
-      heartbeats.set(id, callback);
-      return { dispose: () => heartbeats.delete(id) };
-    },
-  });
-  const port = {
-    activeViewer: () => active,
-    activeTab: () => active ?? undefined,
-    onChange: (listener) => { changed = listener; return { dispose() {} }; },
-    withTheaterState: (action) => {
-      const result = shared.then(() => action({
-        read: () => state.get('theater.snapshot'),
-        write: async (value) => { state.set('theater.snapshot', value); },
-      }));
-      shared = result.catch(() => {});
-      return result;
-    },
-    getState: (key) => state.get(key),
-    updateState: async (key, value) => { state.set(key, value); },
-    getGlobal: (key) => settings.get(key),
-    updateGlobal: async (key, value) => {
-      if (key === failedKey) throw new Error('cannot restore setting');
-      if (value !== undefined) assert.ok(state.get('theater.snapshot'), 'snapshot precedes writes');
-      settings.set(key, value);
-    },
-    executeCommand: async (command) => { commands.push(command); },
+const SAVED = 'videoPreviewEnhanced.fullscreen.saved';
+const TABS = 'workbench.editor.showTabs';
+const STATUS = 'workbench.statusBar.visible';
+const BREADCRUMBS = 'breadcrumbs.enabled';
+
+function fixture() {
+  const settings = new Map([[TABS, 'multiple']]);
+  const listeners = new Set();
+  const windows = [];
+  let failure;
+  const settle = async () => {
+    for (const win of windows) await win.controller.sync(win.active);
   };
-  const controller = makeController('a');
-  await controller.toggle(a);
-  assert.deepEqual(received.pop(), ['a', { type: 'fullscreenConfirm', pending: true }]);
-  await controller.confirm(a, 'cancel');
-  assert.equal(settings.get('workbench.editor.showTabs'), 'multiple');
-  await controller.toggle(a);
-  await controller.confirm(a, 'once');
-  assert.equal(settings.get('workbench.editor.showTabs'), 'none');
-  assert.equal(settings.size, 7);
-  assert.deepEqual(commands, [
-    'workbench.action.closeSidebar', 'workbench.action.closeAuxiliaryBar',
-    'workbench.action.closePanel', 'workbench.action.maximizeEditorHideSidebar',
-  ]);
-  assert.deepEqual(received.at(-1), ['a', { type: 'fullscreen', active: true }]);
-  active = b;
-  await changed();
-  assert.deepEqual(received.slice(-2), [
-    ['a', { type: 'fullscreen', active: false }], ['b', { type: 'fullscreen', active: true }],
-  ]);
-  settings.set('window.commandCenter', true);
-  active = null;
-  await changed();
-  assert.equal(settings.get('workbench.editor.showTabs'), 'multiple');
-  assert.equal(settings.get('breadcrumbs.enabled'), undefined);
-  assert.equal(settings.get('window.commandCenter'), true);
-  assert.equal(state.get('theater.snapshot'), undefined);
+  const window = () => {
+    const messages = [];
+    const commands = [];
+    const warnings = [];
+    const viewer = { post: (message) => messages.push(message) };
+    let active = viewer;
+    let changed;
+    let remembered = false;
+    const port = {
+      activeViewer: () => active,
+      onChange: (callback) => { changed = callback; return { dispose() {} }; },
+      onSavedChange: (callback) => {
+        listeners.add(callback);
+        return { dispose: () => listeners.delete(callback) };
+      },
+      getGlobal: (key) => settings.get(key),
+      updateGlobal: async (key, value) => {
+        if (failure?.(key, value)) throw new Error('write denied');
+        if (key !== SAVED && value !== undefined) assert.ok(settings.has(SAVED), 'save before writing overrides');
+        if (value === undefined) settings.delete(key);
+        else settings.set(key, value);
+        if (key === SAVED) for (const listener of listeners) listener();
+      },
+      getState: () => remembered,
+      updateState: async (_key, value) => { remembered = value; },
+      executeCommand: async (command) => { commands.push(command); },
+      warn: (text) => { warnings.push(text); },
+    };
+    const controller = new FullscreenController(port, () => {});
+    const win = {
+      viewer, messages, commands, warnings, controller,
+      get active() { return active; },
+      async switchTo(next) { active = next; await changed(); },
+    };
+    windows.push(win);
+    return win;
+  };
+  return { settings, window, settle, fail: (condition) => { failure = condition; } };
+}
 
-  active = a;
-  await controller.toggle(a);
-  assert.deepEqual(received.at(-1), ['a', { type: 'fullscreenConfirm', pending: true }]);
-  await controller.confirm(a, 'remember');
-  active = b;
-  await changed([a]);
-  assert.equal(settings.get('workbench.editor.showTabs'), 'multiple', 'closing Theater exits even if another player becomes active');
-  active = a;
-  await controller.toggle(a);
-  await controller.viewerClosed(a);
-  assert.equal(settings.get('workbench.editor.showTabs'), 'multiple');
-  await Promise.all([controller.toggle(a), controller.toggle(a)]);
-  assert.equal(settings.get('workbench.editor.showTabs'), 'multiple');
-  await controller.toggle(a);
-  assert.equal(settings.get('workbench.editor.showTabs'), 'none');
-  const other = makeController('b', { ...port, activeViewer: () => b });
-  await other.recover();
-  assert.equal(settings.get('workbench.editor.showTabs'), 'none', 'activation preserves live Theater');
-  for (clock = 10000; clock <= 30000; clock += 10000) await heartbeats.get('a')();
-  await other.recover();
-  assert.equal(settings.get('workbench.editor.showTabs'), 'none', 'heartbeats keep the owner live');
-  settings.set('window.commandCenter', true);
-  await other.toggle(b);
-  assert.equal(settings.get('window.commandCenter'), true, 'joining does not rewrite global settings');
-  await controller.toggle(a);
-  assert.equal(settings.get('workbench.editor.showTabs'), 'none', 'the second owner still needs Theater');
-  await other.toggle(b);
-  assert.equal(settings.get('workbench.editor.showTabs'), 'multiple', 'last exit restores original settings');
-  assert.equal(settings.get('window.commandCenter'), true);
+async function enter(win, answer = 'once') {
+  await win.controller.toggle(win.viewer);
+  if (win.messages.at(-1)?.type === 'fullscreenConfirm') await win.controller.confirm(win.viewer, answer);
+}
 
-  await Promise.all([controller.toggle(a), other.toggle(b)]);
-  await Promise.all([controller.toggle(a), other.toggle(b)]);
-  assert.equal(settings.get('workbench.editor.showTabs'), 'multiple', 'concurrent enter and exit preserve snapshot');
+(async () => {
+  {
+    const f = fixture();
+    const a = f.window();
+    await a.controller.toggle(a.viewer);
+    assert.deepEqual(a.messages.at(-1), { type: 'fullscreenConfirm', pending: true });
+    await a.controller.confirm(a.viewer, 'cancel');
+    assert.equal(f.settings.get(TABS), 'multiple');
+    await enter(a, 'remember');
+    assert.equal(f.settings.get(TABS), 'none');
+    assert.deepEqual(a.commands, [
+      'workbench.action.closeSidebar', 'workbench.action.closeAuxiliaryBar',
+      'workbench.action.closePanel', 'workbench.action.maximizeEditorHideSidebar',
+    ]);
+    const b = f.window();
+    f.settings.delete(BREADCRUMBS);
+    await enter(b);
+    assert.equal(f.settings.get(BREADCRUMBS), false, 'joining finishes applying missing overrides');
+    assert.deepEqual(b.messages.at(-1), { type: 'fullscreen', active: true });
+    f.settings.set('window.commandCenter', true);
+    await a.controller.toggle(a.viewer);
+    await f.settle();
+    assert.deepEqual(b.messages.at(-1), { type: 'fullscreen', active: false });
+    assert.equal(f.settings.get(TABS), 'multiple', 'the original setting survived joining');
+    assert.equal(f.settings.get('window.commandCenter'), true, 'user edit survives exit');
+    assert.equal(f.settings.has(BREADCRUMBS), false);
+    assert.equal(f.settings.has(SAVED), false);
+    await a.controller.toggle(a.viewer);
+    const next = { post: (message) => a.messages.push(message) };
+    await a.switchTo(next);
+    assert.deepEqual(a.messages.at(-1), { type: 'fullscreen', active: true });
+    await a.switchTo(null);
+    assert.equal(f.settings.has(SAVED), false, 'switching to a non-player ends Theater');
+  }
 
-  await controller.toggle(a);
-  clock += 31000;
-  await other.recover();
-  assert.equal(settings.get('workbench.editor.showTabs'), 'multiple', 'a stale owner is recovered');
-  await controller.dispose();
+  for (const recovery of ['F', 'command', 'join']) {
+    const f = fixture();
+    const a = f.window();
+    f.fail((key) => key === TABS);
+    await enter(a);
+    assert.equal(f.settings.get(BREADCRUMBS), false, 'an interrupted entry applied an earlier setting');
+    assert.equal(f.settings.get(TABS), 'multiple');
+    assert.ok(a.messages.some((message) => message.type === 'toast'), 'entry write failure is visible');
+    await a.controller.dispose();
+    f.fail(undefined);
+    const b = f.window();
+    if (recovery === 'F') {
+      await b.controller.sync(b.viewer);
+      assert.deepEqual(b.messages.at(-1), { type: 'fullscreen', active: true });
+      await b.controller.toggle(b.viewer);
+    } else if (recovery === 'join') {
+      await enter(b);
+      assert.equal(f.settings.get(TABS), 'none');
+      await b.controller.exit();
+    } else {
+      await b.switchTo(null);
+      assert.ok(f.settings.has(SAVED), 'a window without a player leaves recovery data alone');
+      f.fail((key) => key === BREADCRUMBS);
+      await b.controller.exit();
+      assert.ok(b.warnings.some((warning) => warning.includes('Exit Fullscreen')), 'shows recovery failure without a player');
+      f.fail(undefined);
+      await b.controller.exit();
+    }
+    assert.equal(f.settings.get(TABS), 'multiple');
+    assert.equal(f.settings.has(BREADCRUMBS), false);
+    assert.equal(f.settings.has(SAVED), false);
+  }
 
-  await other.toggle(b);
-  failedKey = 'workbench.editor.showTabs';
-  await other.toggle(b);
-  assert.equal(settings.get(failedKey), 'none', 'the failed key remains overridden');
-  assert.equal(settings.get('breadcrumbs.enabled'), undefined, 'keys before failure are restored');
-  assert.equal(settings.get('workbench.statusBar.visible'), undefined, 'keys after failure are restored');
-  assert.ok(errors.some((error) => error.includes(failedKey)), 'logs the failed key');
-  assert.deepEqual(Object.keys(state.get('theater.snapshot').snapshot), [failedKey], 'retains only the failed key');
-  failedKey = undefined;
-  await other.recover();
-  assert.equal(settings.get('workbench.editor.showTabs'), 'multiple');
-  assert.equal(state.get('theater.snapshot'), undefined);
-  await other.dispose();
+  {
+    const f = fixture();
+    const a = f.window();
+    await enter(a);
+    f.fail((key) => key === TABS);
+    await a.controller.exit();
+    assert.ok(a.messages.some((message) => message.type === 'toast'), 'restore failure is visible');
+    assert.equal(f.settings.has(BREADCRUMBS), false, 'restores settings before failure');
+    assert.equal(f.settings.has(STATUS), false, 'restores settings after failure');
+    assert.equal(f.settings.get(TABS), 'none');
+    // A later unrelated change to an already restored key must survive the retry.
+    f.settings.set(STATUS, false);
+    f.fail(undefined);
+    await a.controller.exit();
+    assert.equal(f.settings.get(STATUS), false);
+    assert.equal(f.settings.get(TABS), 'multiple');
+    assert.equal(f.settings.has(SAVED), false);
+  }
+
+  {
+    const f = fixture();
+    const a = f.window();
+    f.fail((key) => key === SAVED);
+    await enter(a);
+    assert.ok(a.messages.some((message) => message.type === 'toast'), 'snapshot write failure is visible');
+    assert.equal(f.settings.get(TABS), 'multiple');
+    assert.equal(f.settings.has(BREADCRUMBS), false);
+  }
 })().catch((error) => {
   console.error(error);
   process.exitCode = 1;

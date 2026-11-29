@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- **Fullscreen:** Press F or double-click to fill the VS Code window. Esc exits and restores your workbench settings.
+- **Fullscreen:** Press F or double-click to fill the VS Code window. Esc exits Theater in all windows and restores
+  your workbench settings. The **Exit Fullscreen** command also works without an open player.
 
 ## 0.13.3 (2026-11-29)
 

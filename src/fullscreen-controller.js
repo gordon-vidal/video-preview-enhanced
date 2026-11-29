@@ -18,7 +18,8 @@ var __copyProps = (to, from, except, desc) => {
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 var fullscreen_controller_exports = {};
 __export(fullscreen_controller_exports, {
-  FullscreenController: () => FullscreenController
+  FullscreenController: () => FullscreenController,
+  SAVED: () => SAVED
 });
 module.exports = __toCommonJS(fullscreen_controller_exports);
 const OVERRIDES = {
@@ -30,41 +31,35 @@ const OVERRIDES = {
   "workbench.activityBar.location": "hidden",
   "workbench.statusBar.visible": false
 };
-const HEARTBEAT_MS = 1e4;
-const STALE_MS = 3e4;
 const SETTINGS = Object.keys(OVERRIDES);
+const SAVED = "videoPreviewEnhanced.fullscreen.saved";
 const REMEMBER = "theater.confirmed";
 class FullscreenController {
-  constructor(workbench, report, clock) {
+  constructor(workbench, report) {
     this.workbench = workbench;
     this.report = report;
-    this.clock = clock;
-    this.events = workbench.onChange((closed) => this.enqueue(async () => {
-      if (this.tab && closed?.includes(this.tab)) await this.exit();
-      else await this.reconcile();
-    }));
+    this.events = [
+      workbench.onChange(() => this.enqueue(() => this.reconcile())),
+      workbench.onSavedChange(() => this.enqueue(async () => {
+        if (!workbench.getGlobal(SAVED)) this.setViewer(void 0);
+      }))
+    ];
   }
   workbench;
   report;
-  clock;
   queue = Promise.resolve();
-  tab;
   viewer;
   pending;
-  heartbeat;
   disposed = false;
   events;
-  recover() {
-    return this.enqueue(() => this.refresh());
-  }
   toggle(viewer) {
     return this.enqueue(async () => {
-      if (this.disposed || this.workbench.activeViewer() !== viewer) return;
+      if (this.workbench.activeViewer() !== viewer) return;
       if (this.viewer) {
-        await this.exit();
+        await this.restore(viewer);
       } else if (this.pending === viewer) {
         this.clearConfirmation();
-      } else if (this.workbench.getState(REMEMBER)) {
+      } else if (this.workbench.getGlobal(SAVED) || this.workbench.getState(REMEMBER)) {
         await this.enter(viewer);
       } else {
         this.clearConfirmation();
@@ -77,149 +72,92 @@ class FullscreenController {
     return this.enqueue(async () => {
       if (this.pending !== viewer) return;
       this.clearConfirmation();
-      if (answer === "cancel" || this.disposed || this.workbench.activeViewer() !== viewer) return;
+      if (answer === "cancel" || this.workbench.activeViewer() !== viewer) return;
       await this.enter(viewer);
       if (answer === "remember") await this.workbench.updateState(REMEMBER, true);
     });
   }
   sync(viewer) {
     return this.enqueue(async () => {
-      if (this.disposed || this.workbench.activeViewer() !== viewer) return;
-      const wasActive = this.viewer === viewer;
-      await this.reconcile();
-      if (wasActive && this.viewer === viewer) viewer.post({ type: "fullscreen", active: true });
+      if (!viewer || this.workbench.activeViewer() !== viewer) return;
+      if (this.workbench.getGlobal(SAVED)) {
+        this.clearConfirmation();
+        if (this.viewer === viewer) viewer.post({ type: "fullscreen", active: true });
+        else this.setViewer(viewer);
+      }
       if (this.pending === viewer) viewer.post({ type: "fullscreenConfirm", pending: true });
     });
   }
   viewerClosed(viewer) {
     return this.enqueue(async () => {
       if (this.pending === viewer) this.clearConfirmation();
-      if (this.viewer === viewer) await this.exit();
+      if (this.viewer === viewer) await this.reconcile();
     });
   }
-  dispose() {
+  exit() {
+    return this.enqueue(() => this.restore(this.workbench.activeViewer() ?? this.viewer));
+  }
+  async dispose() {
     this.disposed = true;
-    this.events.dispose();
-    this.stopHeartbeat();
-    return this.enqueue(async () => {
-      this.clearConfirmation();
-      await this.exit();
-    });
+    for (const event of this.events) event.dispose();
+    await this.queue;
   }
   enqueue(action) {
-    this.queue = this.queue.then(action).catch(this.report);
+    this.queue = this.queue.then(async () => {
+      if (!this.disposed) await action();
+    }).catch(this.report);
     return this.queue;
   }
   clearConfirmation() {
     this.pending?.post({ type: "fullscreenConfirm", pending: false });
     this.pending = void 0;
   }
+  setViewer(viewer) {
+    if (this.viewer === viewer) return;
+    this.viewer?.post({ type: "fullscreen", active: false });
+    this.viewer = viewer;
+    viewer?.post({ type: "fullscreen", active: true });
+  }
   async reconcile() {
     const active = this.workbench.activeViewer();
     if (this.pending && this.pending !== active) this.clearConfirmation();
     if (!this.viewer || active === void 0 || active === this.viewer) return;
-    if (!active) {
-      await this.exit();
-      return;
-    }
-    this.viewer?.post({ type: "fullscreen", active: false });
-    this.viewer = active;
-    this.tab = this.workbench.activeTab();
-    active.post({ type: "fullscreen", active: true });
+    if (active) this.setViewer(active);
+    else await this.restore(this.viewer);
   }
   async enter(viewer) {
-    const tab = this.workbench.activeTab();
-    await this.workbench.withTheaterState(async (store) => {
-      if (this.disposed || this.workbench.activeViewer() !== viewer) return;
-      const record = this.read(store);
-      const owners = this.liveOwners(record);
-      const joining = record && Object.keys(owners).length > 0;
-      if (record && !joining && !await this.restore(store, record.snapshot)) return;
-      const snapshot = joining ? record.snapshot : this.capture();
-      await store.write({ snapshot, owners: { ...owners, [this.clock.ownerId]: this.clock.now() } });
-      this.viewer = viewer;
-      this.tab = tab;
-      try {
-        if (!joining) {
-          for (const key of SETTINGS) {
-            if (snapshot[key] !== OVERRIDES[key]) await this.workbench.updateGlobal(key, OVERRIDES[key]);
-          }
-        }
-      } catch (error) {
-        this.clearViewer();
-        await this.restore(store, snapshot);
-        throw error;
-      }
-    });
-    if (this.viewer !== viewer) return;
-    this.startHeartbeat();
     try {
+      const saved = this.workbench.getGlobal(SAVED);
+      if (saved && SETTINGS.some((key) => saved[key] === void 0)) {
+        await this.restore(viewer);
+        if (this.workbench.getGlobal(SAVED)) return;
+      }
+      if (!this.workbench.getGlobal(SAVED)) {
+        const snapshot = Object.fromEntries(SETTINGS.map((key) => [key, this.workbench.getGlobal(key) ?? null]));
+        await this.workbench.updateGlobal(SAVED, snapshot);
+      }
+      for (const key of SETTINGS) {
+        if (!this.workbench.getGlobal(SAVED)) return;
+        if (this.workbench.getGlobal(key) !== OVERRIDES[key]) await this.workbench.updateGlobal(key, OVERRIDES[key]);
+      }
       for (const command of ["closeSidebar", "closeAuxiliaryBar", "closePanel", "maximizeEditorHideSidebar"]) {
         await this.workbench.executeCommand(`workbench.action.${command}`);
       }
     } catch (error) {
-      await this.exit();
-      throw error;
+      this.report(error);
+      this.warn(viewer, "Could not apply all fullscreen settings.");
     }
-    if (this.workbench.activeViewer() === viewer) viewer.post({ type: "fullscreen", active: true });
-    else await this.reconcile();
-  }
-  async exit() {
-    if (!this.viewer) return;
-    await this.workbench.withTheaterState(async (store) => {
-      const record = this.read(store);
-      if (!record || !(this.clock.ownerId in record.owners)) return;
-      const owners = this.liveOwners(record);
-      delete owners[this.clock.ownerId];
-      if (Object.keys(owners).length) await store.write({ snapshot: record.snapshot, owners });
-      else await this.restore(store, record.snapshot);
-    });
-    this.clearViewer();
-    this.stopHeartbeat();
-  }
-  clearViewer() {
-    this.viewer?.post({ type: "fullscreen", active: false });
-    this.viewer = void 0;
-    this.tab = void 0;
-  }
-  startHeartbeat() {
-    if (!this.heartbeat && !this.disposed) {
-      this.heartbeat = this.clock.every(() => this.enqueue(() => this.refresh()), HEARTBEAT_MS);
+    if (this.workbench.getGlobal(SAVED)) {
+      this.setViewer(viewer);
+      await this.reconcile();
     }
   }
-  stopHeartbeat() {
-    this.heartbeat?.dispose();
-    this.heartbeat = void 0;
-  }
-  async refresh() {
-    if (this.disposed) return;
-    await this.workbench.withTheaterState(async (store) => {
-      const record = this.read(store);
-      const owners = this.liveOwners(record);
-      if (record && owners[this.clock.ownerId] !== void 0 && this.viewer) {
-        owners[this.clock.ownerId] = this.clock.now();
-        await store.write({ snapshot: record.snapshot, owners });
-      } else {
-        if (this.viewer) this.clearViewer();
-        if (record && Object.keys(owners).length === 0) await this.restore(store, record.snapshot);
-      }
-      if (Object.keys(owners).length) this.startHeartbeat();
-      else this.stopHeartbeat();
-    });
-  }
-  read(store) {
-    const saved = store.read();
-    if (!saved || "snapshot" in saved) return saved;
-    return { snapshot: Object.fromEntries(SETTINGS.map((key) => [key, saved[key] ?? null])), owners: {} };
-  }
-  liveOwners(record) {
-    const cutoff = this.clock.now() - STALE_MS;
-    return Object.fromEntries(Object.entries(record?.owners ?? {}).filter(([, lastSeen]) => lastSeen > cutoff));
-  }
-  capture() {
-    return Object.fromEntries(SETTINGS.map((key) => [key, this.workbench.getGlobal(key) ?? null]));
-  }
-  async restore(store, snapshot) {
+  async restore(viewer) {
+    const snapshot = this.workbench.getGlobal(SAVED);
+    if (!snapshot) {
+      this.setViewer(void 0);
+      return;
+    }
     const failed = {};
     for (const key of SETTINGS) {
       const original = snapshot[key];
@@ -233,12 +171,25 @@ class FullscreenController {
         this.report(new Error(`restore ${key}: ${error}`));
       }
     }
-    const restored = Object.keys(failed).length === 0;
-    await store.write(restored ? void 0 : { snapshot: failed, owners: {} });
-    return restored;
+    const retry = Object.keys(failed).length > 0;
+    try {
+      await this.workbench.updateGlobal(SAVED, retry ? failed : void 0);
+      if (!retry) {
+        this.setViewer(void 0);
+        return;
+      }
+    } catch (error) {
+      this.report(error);
+    }
+    this.warn(viewer, "Could not restore all fullscreen settings. Run Exit Fullscreen to retry.");
+  }
+  warn(viewer, text) {
+    if (viewer) viewer.post({ type: "toast", text, ms: 6500 });
+    if (!viewer || this.workbench.activeViewer() !== viewer) this.workbench.warn(text);
   }
 }
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
-  FullscreenController
+  FullscreenController,
+  SAVED
 });
