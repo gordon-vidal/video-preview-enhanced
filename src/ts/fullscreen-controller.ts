@@ -137,8 +137,13 @@ export class FullscreenController {
     const active = this.workbench.activeViewer();
     if (this.pending && this.pending !== active) this.clearConfirmation();
     if (!this.viewer || active === undefined || active === this.viewer) return;
-    if (active) this.setViewer(active);
-    else await this.restore(this.viewer);
+    if (active) {
+      this.setViewer(active);
+    } else {
+      const prev = this.viewer;
+      this.setViewer(undefined);
+      await this.restore(prev);
+    }
   }
 
   private async enter(viewer: FullscreenViewer): Promise<void> {
@@ -157,6 +162,7 @@ export class FullscreenController {
         if (this.workbench.getGlobal(key) !== OVERRIDES[key]) await this.workbench.updateGlobal(key, OVERRIDES[key]);
       }
       for (const command of ['closeSidebar', 'closeAuxiliaryBar', 'closePanel', 'maximizeEditorHideSidebar']) {
+        if (!this.workbench.getGlobal(SAVED)) return;
         await this.workbench.executeCommand(`workbench.action.${command}`);
       }
     } catch (error) {

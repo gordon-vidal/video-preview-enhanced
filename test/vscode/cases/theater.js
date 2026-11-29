@@ -24,9 +24,11 @@ module.exports = {
     const waitFor = async (expected, saved = false) => {
       const end = Date.now() + 10000;
       do {
-        const actual = read();
-        if (Object.hasOwn(actual, 'videoPreviewEnhanced.fullscreen.saved') === saved
-            && keys.every((key) => actual[key] === expected[key])) return true;
+        try {
+          const actual = read();
+          if (Object.hasOwn(actual, 'videoPreviewEnhanced.fullscreen.saved') === saved
+              && keys.every((key) => actual[key] === expected[key])) return true;
+        } catch {}
         await h.sleep(100);
       } while (Date.now() < end);
       return false;

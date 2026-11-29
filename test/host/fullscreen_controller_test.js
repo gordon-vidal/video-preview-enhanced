@@ -49,6 +49,7 @@ function fixture() {
       viewer, messages, commands, warnings, controller,
       get active() { return active; },
       async switchTo(next) { active = next; await changed(); },
+      async closeViewer() { active = null; await controller.viewerClosed(viewer); },
     };
     windows.push(win);
     return win;
@@ -156,6 +157,39 @@ async function enter(win, answer = 'once') {
     assert.ok(a.messages.some((message) => message.type === 'toast'), 'snapshot write failure is visible');
     assert.equal(f.settings.get(TABS), 'multiple');
     assert.equal(f.settings.has(BREADCRUMBS), false);
+  }
+
+  {
+    // Failed restore on viewer close / non-player switch clears the viewer and does not spam warnings.
+    const f = fixture();
+    const a = f.window();
+    await enter(a);
+    f.fail((key) => key === TABS);
+    await a.closeViewer();
+    assert.equal(a.warnings.length, 1, 'warns once on failed restore during close');
+    assert.ok(f.settings.has(SAVED), 'keeps failed key in SAVED for retry');
+    await a.switchTo(null);
+    await a.switchTo(null);
+    assert.equal(a.warnings.length, 1, 'subsequent non-player tab switches do not repeat the warning');
+    f.fail(undefined);
+    await a.controller.exit();
+    assert.equal(f.settings.get(TABS), 'multiple');
+    assert.equal(f.settings.has(SAVED), false);
+  }
+
+  {
+    // Partial SAVED snapshot from an earlier failed restore is cleaned up before entering Theater cleanly.
+    const f = fixture();
+    const a = f.window();
+    f.settings.set(TABS, 'none');
+    f.settings.set(SAVED, { [TABS]: 'multiple' });
+    await enter(a);
+    assert.equal(f.settings.get(TABS), 'none');
+    assert.equal(f.settings.get(SAVED)?.[TABS], 'multiple', 're-snapshots the restored original');
+    assert.equal(f.settings.get(SAVED)?.[BREADCRUMBS], null, 'captures full 7-key snapshot after partial recovery');
+    await a.controller.exit();
+    assert.equal(f.settings.get(TABS), 'multiple');
+    assert.equal(f.settings.has(SAVED), false);
   }
 })().catch((error) => {
   console.error(error);

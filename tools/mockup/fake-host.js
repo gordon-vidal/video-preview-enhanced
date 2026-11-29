@@ -229,7 +229,7 @@
         for (const k of PREF_KEYS) if (p && p[k] !== undefined) prefs[k] = p[k];
         deliver({ type: 'playbackPrefs', prefs: { ...prefs } });
       },
-      /** The user left VS Code's Zen Mode by other means (Escape twice, the command palette). */
+      /** The user left Theater fullscreen (Escape, F, or Exit Fullscreen). */
       exitFullscreen() { setFullscreen(false); },
       toast,
       snapshot: () => ({
