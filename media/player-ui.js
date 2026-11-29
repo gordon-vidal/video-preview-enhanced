@@ -57,7 +57,6 @@
    * @typedef {Pick<FullEngineAdapter, 'clips' | 'getClip' | 'draw'> & Partial<FullEngineAdapter>} EngineAdapter
    * @typedef {Pick<import('./unified-contracts').HostAdapter, 'post' | 'storage'>} HostAdapter
    * @typedef {import('./unified-contracts').ClipMeta} ClipMeta
-   * @typedef {import('./unified-contracts').TransportCommand} TransportCommand
    * @typedef {import('./unified-contracts').UnifiedControllerApi} UnifiedControllerApi
    */
   /**
@@ -556,10 +555,11 @@
    *   keyTarget?: EventTarget,
    *   tickMs?: number,
    *   onChange?: (ws: any, ui: any) => void,
-   *   onTransport?: (ev: TransportCommand) => void,
+   *   playbackState?: () => import('./playback/player').PlayerState,
+   *   onIntent?: import('./playback/player').Player['setIntent'],
    * }} env
    * `tickMs: 0` (the default) hands the clock to a decoder: a page without one (the mock-up) passes a tick, e.g. 42 ms.
-   * The page then reports what the user does through `onTransport` and
+   * The page then reports what the user does through `onIntent` and
    * follows the decoder through the controller's `onDecoderFrame` / `onDecoderEnded`.
    */
   function create(env) {
@@ -842,33 +842,14 @@
       else if (glide) glide.cancel();
     };
 
-    // ---- transport: what a decoder clock (tickMs: 0) must hear, and the frames it reports back ----
-    /** The transport as last seen (null before the first look): a change from it is a user's play, seek, rate or loop. */
-    /** @type {{ tabId: number, frame: number, playing: boolean, rate: number, loop: boolean } | null} */
-    let seen = null;
-    /** True while the decoder's own frames, its end or a confirmed presentation land: those are not told back. */
-    let quiet = false;
-    const tell = (/** @type {TransportCommand} */ ev) => { if (env.onTransport && !disposed) env.onTransport(ev); };
-    /** Compare the transport with the last look and tell `env.onTransport` what changed (seek first, then play / pause). */
-    const emitTransport = () => {
-      const t = tab();
-      const now = { tabId: t.id, frame: t.frame, playing: t.playing, rate: prefs.rate,
-        loop: transport.decoderLoop(1, prefs.onEnd, ab.isSet()) };
-      const was = seen;
-      seen = now;
-      // Another tab is another clock: it was not sought, it was switched to.
-      if (!was || quiet || was.tabId !== now.tabId) return;
-      if (now.frame !== was.frame) tell({ type: 'seek', frame: now.frame, playing: now.playing });
-      if (now.playing !== was.playing) tell({ type: now.playing ? 'play' : 'pause', frame: now.frame, playing: now.playing });
-      if (now.rate !== was.rate) tell({ type: 'rate', rate: now.rate });
-      if (now.loop !== was.loop) tell({ type: 'loop', loop: now.loop });
-    };
-    /** Run a state change the decoder made itself (its frames, its end, a frame it confirmed): not told back. */
-    const quietly = (/** @type {() => void} */ fn) => {
-      const q = quiet;
-      quiet = true;
-      try { fn(); } finally { quiet = q; }
-    };
+    let commitNumber = 0;
+    let committedState = null;
+    /** @param {import('./playback/player').CommitKind} kind */
+    function notifyIntent(kind = 'change') {
+      if (!env.onIntent || disposed || (kind === 'change' && ws === committedState)) return;
+      committedState = ws;
+      env.onIntent(tab(), ++commitNumber, kind);
+    }
 
     /**
      * The clock moved to another video (or another tab), or (prev null: ui.syncClockMeta()) its decoder learnt the
@@ -887,18 +868,17 @@
       if (prev && prev.id === t.id && prev.clockId === t.clockId) return;
       const stale = (meta.fps !== undefined && meta.fps !== t.fps) || (meta.maxFrame !== undefined && meta.maxFrame !== t.maxFrame);
       if (!prev && !stale) return;
-      const before = t.frame;
       ws = S.syncClockMeta(ws, meta);
-      if (seen && seen.tabId === t.id && seen.frame === before) seen.frame = tab().frame;
     };
 
     /** One state transition: replace the state, follow a new clock, say the toast, redraw. */
-    const commit = (/** @type {any} */ next, toastText = '') => {
+    const commit = (/** @type {any} */ next, toastText = '',
+      /** @type {'change' | 'presentation' | 'restart'} */ kind = 'change') => {
       const prev = tab();
       ws = next;
       syncClock(prev);
       if (toastText) toast(toastText);
-      render();
+      render({ kind });
     };
     const postHost = (/** @type {any} */ msg) => { if (!disposed) host.post(msg); };
     /**
@@ -926,7 +906,7 @@
       if (rail) rail.refreshOnEnd();
       if (controls) controls.refresh();
       if (!silent) toast(`Autoplay: ${W.VpeAutoplay.label(m)}`);
-      emitTransport();
+      notifyIntent('prefs');
     };
     const rail = createFolderRail(W.VpeFolderRail, doc, {
       toast,
@@ -1344,7 +1324,7 @@
       prefs.rate = W.VpeControls.clampRate(r);
       drawBar();
       if (refresh) controls.refresh();
-      emitTransport();
+      notifyIntent('prefs');
     }
     function setPicture(/** @type {string} */ m) {
       prefs.picMode = m;
@@ -1389,7 +1369,7 @@
       for (const k of [...abTileMarks.keys()]) if (k !== ab.aPts && k !== ab.bPts) abTileMarks.delete(k);
       toast(ab.toast((/** @type {number} */ s) => (W.VpeTime && typeof W.VpeTime.fmtClock === 'function' ? W.VpeTime.fmtClock(s) : fmt(Math.round(s * fps())))));
       controls.refresh();
-      render();
+      render({ kind: 'prefs' });
     }
     /** Zoom every tile by `factor` about a stage point (client coordinates); the picture under it stays put. */
     function zoomAt(/** @type {number} */ factor, /** @type {number | null} */ cx, /** @type {number | null} */ cy) {
@@ -1434,8 +1414,7 @@
         playBtn.title = `${playLabel}  Space`;
         flashPlay(t.playing);
         // Tell the decoders immediately instead of waiting behind N synchronous tile canvas redraws.
-        emitTransport();
-        render({ skipCells: true });
+        render({ skipCells: true, kind: 'play' });
       },
       skip: (/** @type {number} */ sec) => commit(S.seekFrame(ws, tab().frame + Math.round(sec * fps()))),
       /** J / L: ten seconds, with the toast the player shows. */
@@ -1478,7 +1457,7 @@
         if (rail) rail.refreshOnEnd();
         controls.refresh();
         toast(prefs.onEnd === 'loop' ? 'Loop on' : 'Loop off');
-        emitTransport();
+        notifyIntent('prefs');
       },
       setA: () => markAB('a'),
       setB: () => markAB('b'),
@@ -2020,7 +1999,7 @@
           if (typeof f !== 'number' || !Number.isFinite(f)) return null;
           const t = tab();
           if (!disposed && !(signal && signal.aborted) && t.tiles.includes(id)) {
-            quietly(() => commit(S.seekFrame(ws, clockFrameOf(t, id, f))));
+            commit(S.seekFrame(ws, clockFrameOf(t, id, f)), '', 'presentation');
           }
           return f;
         });
@@ -2186,7 +2165,7 @@
           if (p.rate !== undefined) prefs.rate = W.VpeControls.clampRate(p.rate);
           if (p.timeMode !== undefined) prefs.timeMode = p.timeMode;
           if (p.stepSize !== undefined) prefs.stepSize = p.stepSize;
-          render();
+          render({ kind: 'prefs' });
           controls.refresh();
         },
         // VS Code's settings changed: the jump sizes, what the step buttons step, Live transcode.
@@ -2439,7 +2418,11 @@
     }
 
     /** The frame a tile shows at the clock frame (offset in frames or ms), and whether it is past either end. */
+    let realised = /** @type {import('./playback/player').PlayerState | undefined} */ (undefined);
     function shownOf(/** @type {any} */ t, /** @type {string} */ id) {
+      if (realised && id in realised.outOfRange) {
+        return { frame: realised.shown[id] ?? realised.target[id] ?? 0, out: realised.outOfRange[id] };
+      }
       const off = S.getOffset(t, id);
       if (typeof engine.shownFrame === 'function') {
         // The clock frame counts frames of the clock tile: its rate goes along (Compare may mix 24 and 60 fps).
@@ -2836,8 +2819,10 @@
         secondary: { label: 'Stop adding', title: 'Stop adding videos to Compare (Esc)', run: () => act.capture() },
       });
     }
-    function render(/** @type {{ skipCells?: boolean }} */ opts = {}) {
+    function render(/** @type {{ skipCells?: boolean, kind?: Parameters<typeof notifyIntent>[0] }} */ opts = {}) {
       if (disposed) return;
+      notifyIntent(opts.kind);
+      realised = env.playbackState?.();
       postCapture();
       syncNoticeContext();
       const t = tab();
@@ -2950,7 +2935,6 @@
       persist();
       if (controls && controls.view && (controls.view() === 'cmp' || controls.view() === 'cmpVid') && !ui.isMulti) controls.close(false);
       if (tileMenu && !ui.isMulti && tileMenu.isOpen()) tileMenu.close();
-      emitTransport();
       if (env.onChange) env.onChange(ws, ui);
     }
 
@@ -2961,14 +2945,11 @@
       const t = tab();
       const wrap = transport.abWrap(ab, frame / fps(), t.playing);
       if (wrap !== null) { restartAt(Math.round(wrap * fps())); return; }
-      quietly(() => commit(S.seekFrame(ws, frame)));
+      commit(S.seekFrame(ws, frame), '', 'presentation');
     }
     /** Play again from clock frame `f`: the decoder stopped at its end, so it hears the seek and the play. */
     function restartAt(/** @type {number} */ f) {
-      quietly(() => commit(S.seekFrame(tab().playing ? ws : S.togglePlay(ws), f)));
-      const t = tab();
-      tell({ type: 'seek', frame: t.frame, playing: true });
-      tell({ type: 'play', frame: t.frame, playing: true });
+      commit(S.seekFrame(tab().playing ? ws : S.togglePlay(ws), f), '', 'restart');
     }
     /** @param {{ natural?: boolean, stopped?: boolean, reason?: import('./playback/transport').EndReason }} [o] */
     function decoderEnded(o = {}) {
@@ -2976,7 +2957,7 @@
       const t = tab();
       const decision = transport.endAction(transport.reportedReason(o), prefs.onEnd, ab);
       if (decision.action === 'stopped') {
-        if (t.playing) quietly(() => commit(S.togglePlay(ws)));
+        if (t.playing) commit(S.togglePlay(ws), '', 'presentation');
         showStopped(t.frame);
         return 'stopped';
       }
@@ -2984,7 +2965,7 @@
         restartAt(Math.round(decision.to * fps()));
         return decision.action;
       }
-      quietly(() => commit(S.seekFrame(t.playing ? S.togglePlay(ws) : ws, t.maxFrame)));
+      commit(S.seekFrame(t.playing ? S.togglePlay(ws) : ws, t.maxFrame), '', 'presentation');
       if ((o.natural ?? true) && t.tiles.length === 1) {
         const clip = /** @type {any} */ (engine.getClip(t.tiles[0]) || {});
         const visible = vis ? vis.isVisible() : !doc.hidden;
@@ -3144,8 +3125,12 @@
       },
       actions: () => Object.keys(dispatchTable),
       getState: () => ws,
-      setState: (/** @type {any} */ next) => { ws = next; ab.clear(); render(); },
-      getPrefs: () => ({ ...prefs, picMode: tab().picMode, loop: prefs.onEnd === 'loop' }),
+      setState: (/** @type {any} */ next, /** @type {'presentation' | 'prefs'} */ kind = 'prefs') => {
+        ws = next;
+        if (kind !== 'presentation') ab.clear();
+        render({ kind });
+      },
+      getPrefs: () => ({ ...prefs, picMode: tab().picMode, loop: prefs.onEnd === 'loop', abSet: ab.isSet() }),
       /** Whether the seek bar or the volume slider is being dragged (the test hooks' drag state). */
       dragState: () => ({ seek: !!(seekDrag && seekDrag.dragging()), volume: !!(volDrag && volDrag.dragging()) }),
       /** The clock video's decoder learnt its real fps / length: the seek bar, readout and stepping follow it. */
@@ -3157,7 +3142,7 @@
       setLoading,
       /** The tiles whose loading spinner shows (tests and the harness). */
       loading: () => [...loadingShown],
-      /** A decoder clock (tickMs: 0) presented this clock frame: the UI follows without telling onTransport. */
+      /** A decoder clock (tickMs: 0) presented this clock frame: the UI follows as a presentation commit. */
       onDecoderFrame: (/** @type {number} */ frame) => decoderFrame(frame),
       /** A decoder clock reached its end: A-B wrap, Loop, or pause and Autoplay next. */
       onDecoderEnded: (/** @type {{ natural?: boolean, stopped?: boolean, reason?: import('./playback/transport').EndReason }} */ o) => decoderEnded(o),

@@ -22,7 +22,6 @@ const FakeHost = require('./mockup/fake-host.js');
  * @typedef {import('../media/unified-contracts').PageToHostType} PageToHostType
  * @typedef {import('../media/unified-contracts').HostToPageType} HostToPageType
  * @typedef {import('../media/unified-contracts').ClipDescriptor} ClipDescriptor
- * @typedef {import('../media/unified-contracts').TransportCommand} TransportCommand
  * @typedef {import('../media/unified-contracts').TileSizePayload} TileSizePayload
  */
 
@@ -51,11 +50,9 @@ const env = value;
 const engines = [prodEngine, fakeEngine];
 /** @type {Array<typeof env.host>} */
 const hosts = [prodHost, fakeHost];
-/** The controller reports the transport in TransportCommand, which the page's onTransport takes. */
-/** @type {(ev: TransportCommand) => void} */
-const onTransport = /** @type {NonNullable<typeof env.onTransport>} */ (value);
-/** @type {(ev: TransportCommand) => void} */
-const pageTransport = /** @type {ReturnType<typeof Unified.boot>} */ (value).onTransport;
+// The page passes each committed intent through the Player facade.
+/** @type {NonNullable<typeof env.onIntent>} */
+const onIntent = /** @type {import('../media/playback/player').Player} */ (value).setIntent;
 
 // ---- messages: each side's handler takes the other side's union ----
 const session = /** @type {ReturnType<typeof Session.createUnifiedSession>} */ (value);
@@ -80,6 +77,6 @@ const decoderType = /** @type {typeof Unified.DECODER_TYPES[number]} */ (value);
 const tileSize = session.lastTileSize;
 
 module.exports = {
-  prodEngine, fakeEngine, prodHost, fakeHost, controller, engines, hosts, onTransport, pageTransport, hostReads,
+  prodEngine, fakeEngine, prodHost, fakeHost, controller, engines, hosts, onIntent, hostReads,
   hostPosts, descriptor, pageReads, controllerReads, hostCommand, decoderType, tileSize,
 };

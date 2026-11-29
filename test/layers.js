@@ -18,7 +18,11 @@ const hostTests = fs.readdirSync(path.join(__dirname, 'host')).filter((f) => f.e
 const simDir = path.join(__dirname, 'sim');
 const simTests = fs.existsSync(simDir) ? fs.readdirSync(simDir).filter((f) => f.endsWith('_test.js')).sort() : [];
 const PLAYBACK_SRC = ['media/playback', 'media/dist/playback-core.js'];
-const PAGE_SIM_SRC = [...PLAYBACK_SRC, 'media/player-unified.js', 'media/player-ui.js', 'media/player-state.js', 'media/player-engine-adapter.js', 'test/sim', 'test/lib/virtual-clock.js', 'test/host/fake-dom.js'];
+const PAGE_SIM_SRC = [
+  ...PLAYBACK_SRC, 'media/player-unified.js', 'media/player-subs.js', 'media/player-tool-hosts.js', 'media/player-probe.js',
+  'media/player-ui.js', 'media/player-state.js', 'media/player-engine-adapter.js',
+  'test/sim', 'test/lib/virtual-clock.js', 'test/host/fake-dom.js',
+];
 const HOST_ARGS = {
   // Tests that check files given on the command line: the generated case clips.
   'avi_scan_test.js': ['test/media/cases/s_mjpeg.avi', 'test/media/cases/s_xvid.avi', 'test/media/containers/h264_aac.avi'],
@@ -226,6 +230,7 @@ const unit = [
   { file: 'test/unit/gl_renderer_test.js', sources: ['media/gl-renderer.js', 'media/engine.js', 'media/compare-compositor.js', 'media/player-unified.js', 'media/player-ui.js', 'media/player-state.js'] },
   { file: 'test/unit/scrub_drag_test.js', sources: ['media/range-drag.js', 'media/player-unified.js', 'media/player-ui.js', 'media/player-state.js'] },
   { file: 'test/unit/timefmt_test.js', sources: ['media/timefmt.js', 'media/player-unified.js', 'media/player-ui.js', 'media/player-state.js'] },
+  { file: 'test/unit/player_test.js', sources: PAGE_SIM_SRC },
   { file: 'test/unit/timeline_test.js', sources: PLAYBACK_SRC },
   { file: 'test/unit/transport_test.js', sources: PLAYBACK_SRC },
   { file: 'test/unit/sync_test.js', sources: PLAYBACK_SRC },

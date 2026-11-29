@@ -959,7 +959,7 @@ const withGlobals = (dom, fn) => {
       const told = [];
       const ui = PUI.create({ transport,
         doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets, initial: { tiles: ['clip-0'] }, tickMs: 0,
-        onTransport: (ev) => told.push(ev),
+        onIntent: (tab, commit, kind) => told.push({ tab, commit, kind }),
       });
       const $ = dom.$;
       const tab = () => S.getTab(ui.getState());
@@ -983,7 +983,7 @@ const withGlobals = (dom, fn) => {
         dom.doc.body.fire('keydown', { key: 'r' });
         runShortTimers();
         assert.strictEqual(ui.getPrefs().loop, true, 'R: loop on in the prefs');
-        assert.deepStrictEqual(told.filter((e) => e.type === 'loop').pop(), { type: 'loop', loop: true }, 'the decoders hear it');
+        assert.deepStrictEqual(told.at(-1).kind, 'prefs', 'the decoders hear it');
         assert.strictEqual($('live').textContent, 'Loop on', 'the live region says so');
         dom.doc.body.fire('keydown', { key: 'r' });
         assert.strictEqual(ui.getPrefs().loop, false);
@@ -1108,7 +1108,7 @@ const withGlobals = (dom, fn) => {
         dom.win.fire('pointerup', { pointerId: 2, clientX: 680 * 0.75, clientY: -250 });
         assert.deepStrictEqual([ui.dragState().seek, tab().frame, seek.value], [false, want, String(want)], 'lands where let go');
         assert.strictEqual($('now').textContent, nowDragged, 'the time readout showed the release point while dragging');
-        assert.deepStrictEqual(told.filter((e) => e.type === 'seek').pop(), { type: 'seek', frame: want, playing: false });
+        assert.deepStrictEqual(told.at(-1).tab.frame, want);
 
         // Speed slider: the panel is not redrawn under the drag, so it goes on off the edges until the release.
         ui.controls.show('speed', $('rate'));
@@ -2224,7 +2224,7 @@ async function phase34() {
     assert.strictEqual($('panel').querySelectorAll('[role=radio]').length, 0, 'no subtitle choices without tracks');
   }, { env: { tickMs: undefined, widgets: { ...toolWidgets(), VpePlayerUiTools: undefined } } });
 
-  // A decoder clock (tickMs: 0): user transport goes out through onTransport, decoder frames and ends come in.
+  // A decoder clock (tickMs: 0): user actions and decoder notifications commit distinct intent kinds.
   {
     const evs = [];
     const take = () => evs.splice(0);
@@ -2233,31 +2233,33 @@ async function phase34() {
       ui.parts.notices.setDismissals({ reducedRes: true });
       take();
       ui.dispatch('playPause');
-      assert.deepStrictEqual(take(), [{ type: 'play', frame: 48, playing: true }], 'Play is told');
+      assert.deepStrictEqual(take(), [{ kind: 'play', frame: 48, playing: true }], 'Play is told');
       ui.onDecoderFrame(60);
       ui.onDecoderFrame(61);
-      assert.deepStrictEqual([tab().frame, $('seek').value, take()], [61, '61', []], 'decoder frames move the bar, and are not told back');
+      assert.deepStrictEqual([tab().frame, $('seek').value, take()], [61, '61', [{ kind: 'presentation', frame: 60, playing: true },
+        { kind: 'presentation', frame: 61, playing: true }]], 'decoder frames move the bar');
       ui.dispatch('seek', 100);
-      assert.deepStrictEqual(take(), [{ type: 'seek', frame: 100, playing: true }], 'a seek is told');
+      assert.deepStrictEqual(take(), [{ kind: 'change', frame: 100, playing: true }], 'a seek is told');
       key(']');
-      assert.deepStrictEqual(take(), [{ type: 'rate', rate: ui.getPrefs().rate }], 'a speed change is told');
+      assert.deepStrictEqual(take(), [{ kind: 'prefs', frame: 100, playing: true }], 'a speed change is told');
       ui.dispatch('playPause');
-      assert.deepStrictEqual(take(), [{ type: 'pause', frame: 100, playing: false }], 'Pause is told');
+      assert.deepStrictEqual(take(), [{ kind: 'play', frame: 100, playing: false }], 'Pause is told');
       ui.dispatch('playPause');
       take();
 
       // A natural end without Loop: pause on the last frame, nothing told back.
       assert.strictEqual(ui.onDecoderEnded(), 'end');
-      assert.deepStrictEqual([tab().playing, tab().frame, take()], [false, tab().maxFrame, []], 'paused on the last frame');
+      assert.deepStrictEqual([tab().playing, tab().frame, take()], [false, tab().maxFrame,
+        [{ kind: 'presentation', frame: tab().maxFrame, playing: false }]], 'paused on the last frame');
 
       // Loop: the decoder hears the restart.
       ui.dispatch('loop');
-      assert.deepStrictEqual(take(), [{ type: 'loop', loop: true }], 'Loop is told');
+      assert.deepStrictEqual(take(), [{ kind: 'prefs', frame: tab().maxFrame, playing: false }], 'Loop is told');
       ui.dispatch('playPause');
       take();
       assert.strictEqual(ui.onDecoderEnded(), 'loop');
       assert.deepStrictEqual([tab().playing, tab().frame], [true, 0], 'Loop plays again from the start');
-      assert.deepStrictEqual(take(), [{ type: 'seek', frame: 0, playing: true }, { type: 'play', frame: 0, playing: true }]);
+      assert.deepStrictEqual(take(), [{ kind: 'restart', frame: 0, playing: true }]);
 
       // A–B: the end wraps to A (before Loop).
       ui.dispatch('seek', 24); key('a');
@@ -2265,7 +2267,7 @@ async function phase34() {
       take();
       assert.strictEqual(ui.onDecoderEnded(), 'ab');
       assert.deepStrictEqual([tab().frame, tab().playing], [24, true], 'the A–B range wraps to A');
-      assert.deepStrictEqual(take(), [{ type: 'seek', frame: 24, playing: true }, { type: 'play', frame: 24, playing: true }]);
+      assert.deepStrictEqual(take(), [{ kind: 'restart', frame: 24, playing: true }]);
       ui.dispatch('clearAB');
       ui.dispatch('loop');
       take();
@@ -2282,7 +2284,7 @@ async function phase34() {
       assert.strictEqual(ui.onDecoderEnded(), 'end');
       assert.strictEqual(neighbours(), 1, 'the natural end plays the next video in the folder');
       assert.deepStrictEqual(tab().tiles, ['clip-1']);
-    }, { env: { tickMs: 0, onTransport: (e) => evs.push(e) } });
+    }, { env: { tickMs: 0, onIntent: (tab, _commit, kind) => evs.push({ kind, frame: tab.frame, playing: tab.playing }) } });
   }
 
   // Fullscreen (F, button, double-click): tries real browser fullscreen first; falls back to Zen Mode only when refused.

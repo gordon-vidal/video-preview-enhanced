@@ -125,9 +125,9 @@ export function createSync({ clock }: { clock: Clock }) {
      * Compare plays while the clock tile is outside its clip (its offset): the shared time runs on the page's clock
      * until the clock tile comes in. `frame` is the tab's frame; a frame the pacer did not publish re-anchors it.
      */
-    pace(o: { active: boolean; frame: number; fps: number; rate: number }) {
+    pace(o: { active: boolean; frame: number; fps: number; rate: number; now?: number }) {
       if (!o.active || !(o.fps > 0)) { pacer = null; return null; }
-      const now = clock.now();
+      const now = o.now ?? clock.now();
       if (!pacer || pacer.frame !== o.frame) pacer = { sec: o.frame / o.fps, at: now, rate: o.rate, frame: o.frame };
       else if (pacer.rate !== o.rate) pacer = { ...pacer, sec: pacedAt(pacer, now), at: now, rate: o.rate };
       const sec = pacedAt(pacer, now);

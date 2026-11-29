@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Decoder restarts:** seeks, frame steps, and pauses made while a decoder reopens survive the restart, including during HLS quality changes. If the replacement fails during a playback update, the loading indicator clears.
+
 - **Compare with an offset clock tile:** playback continues while the shared timeline is outside the clock tile's clip, including after a loop wraps to the start.
 
 - **Play after a failed seek:** pressing Play retries the failed target. In Compare, a tile that fails to seek stays paused while the other tiles continue.

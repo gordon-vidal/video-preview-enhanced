@@ -9,7 +9,7 @@
 | HLS live, DASH (`.mpd`) | Not played: the player says it needs ffmpeg and offers **Set up ffmpeg** | ffmpeg |
 | DRM-protected HLS (SAMPLE-AES, FairPlay, Widevine, PlayReady) | Not played: "This stream is protected" (VS Code has no content decryption module) | Same |
 
-- **Quality (HLS):** for a stream with several variants the ⚙ panel has **Quality ›**: **Auto** (the default) or a variant ("1080p", "720p", …). Auto picks once when the stream opens: the smallest picture that fills the player, at most 80 % of the download rate measured on the first segment. Picking a quality reopens the stream at that variant from the same moment. There is no switching while it plays.
+- **Quality (HLS):** for a stream with several variants the ⚙ panel has **Quality ›**: **Auto** (the default) or a variant ("1080p", "720p", …). Auto picks once when the stream opens: the smallest picture that fills the player, at most 80 % of the download rate measured on the first segment. Picking a quality reopens the stream at the current position. A seek, step, or pause during reopening applies to the new variant.
 - **Subtitles from the stream (HLS):** WebVTT subtitle renditions are listed in the CC / Subtitles panel by name and language (marked "stream"); the default one is shown automatically.
 - Closing the URL tab cancels pending requests. Changing HLS quality cancels requests for the previous variant.
 - **Live streams** play from the live edge; the seek bar is off and the time shows `LIVE` (clicking it doesn't switch to timecode or frames). The ⓘ panel shows the host and "stream" instead of a file size.
