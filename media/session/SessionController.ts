@@ -100,7 +100,7 @@ export class SessionController implements ISessionController {
         muted: p.muted,
         onEnd: p.onEnd,
         loading: this.clock.loading.value,
-        ab: this.ab.view.value,
+        ab: { ...this.ab.view.value, endTarget: this.ab.endTarget(c ? Math.max(0, c.frames - 1) : 0) },
       });
     });
     this.layout = computed(() => {
@@ -281,7 +281,8 @@ export class SessionController implements ISessionController {
         if (this.layout.peek().canAdd) this.send({ type: 'pickVideo', exclude: this.compare.ids() });
         else if (this.compare.count() > 0) this.toast(`Maximum ${this.compare.view.peek().maxVideos} videos reached`);
         return;
-      case 'setViewport': this.picture.setViewport(cmd.size, cmd.dpr); return;
+      case 'setViewport': this.picture.setViewport(cmd.size, cmd.dpr, cmd.source); return;
+      case 'setPictureView': this.picture.setView(cmd.view); return;
       case 'cyclePicture': {
         const mode = this.picture.cycle();
         this.prefs.update({ picture: mode });

@@ -2376,6 +2376,127 @@ async function phase34() {
     }, { engine, env: { tickMs: 0, onIntent: (t, _commit, kind) => evs.push({ kind, frame: t.frame, playing: t.playing }) } });
   }
 
+  // Compare lockstep (Astra 1B-3 #1): every tile shows the same point of its own picture, even when the tiles' shapes
+  // differ and the clock is not the first tile; a wheel zoom over the second tile keeps the point under the pointer.
+  {
+    const clips = [{ id: 'w', name: 'w.mp4', fps: 24, frames: 240, width: 1920, height: 1080 },
+      { id: 't', name: 't.mp4', fps: 24, frames: 240, width: 1080, height: 1920 }];
+    const base = toolEngine(createFakeEngine(clips));
+    const drawn = new Map();
+    const engine = { ...base, draw: (cv, id, f, o) => { drawn.set(id, o); return base.draw(cv, id, f, o); } };
+    await mountTools(S.createWorkspaceState({ tiles: ['w', 't'] }), async ({ ui, tab, dom }) => {
+      ui.dispatch('setClock', 't');
+      const stage = dom.$('stage');
+      const size = { width: stage.clientWidth || 680, height: stage.clientHeight || 370 };
+      const cellOf = (id) => S.deriveUi(tab(), size).cells.find((c) => c.clipId === id);
+      /** The picture point (0..1) of tile `id` under area point (x, y), as the tile was last drawn. */
+      const pointOf = (id, x, y) => {
+        const o = drawn.get(id);
+        const r = base.pictureRect(id, o.width, o.height, o.picMode, o.zoom, o.panX, o.panY);
+        return { u: (x - r.x) / r.w, v: (y - r.y) / r.h };
+      };
+      const c = cellOf('t');
+      const sr = stage.getBoundingClientRect();
+      // Away from the edges: there the picture must still cover the tile, which may move the point.
+      const lx = c.w * 0.45;
+      const ly = c.h * 0.55;
+      const before = pointOf('t', lx, ly);
+      ui.dispatch('zoomAt', 2, sr.left + c.x + lx, sr.top + c.y + ly);
+      ui.render();
+      const after = pointOf('t', lx, ly);
+      assert.ok(Math.abs(after.u - before.u) < 1e-6 && Math.abs(after.v - before.v) < 1e-6,
+        `the point under the pointer on the second tile stays: ${JSON.stringify([before, after])}`);
+      const P = ui.session().layout.value.picture;
+      for (const id of ['w', 't']) {
+        const cell = cellOf(id);
+        const mid = pointOf(id, cell.w / 2, cell.h / 2);
+        const o = drawn.get(id);
+        const r = base.pictureRect(id, o.width, o.height, o.picMode, o.zoom, 0, 0);
+        // A picture that fits its tile on an axis stays centred there; else the point, kept within the picture.
+        const want = (cv, size, area) => (size > area ? Math.max(area / (2 * size), Math.min(1 - area / (2 * size), cv)) : 0.5);
+        assert.ok(Math.abs(mid.u - want(P.cx, r.w, cell.w)) < 1e-6 && Math.abs(mid.v - want(P.cy, r.h, cell.h)) < 1e-6,
+          `${id} shows the shared point: ${JSON.stringify([mid, P.cx, P.cy])}`);
+      }
+    }, { engine, env: { tickMs: 0 } });
+  }
+
+  // A display-scale change alone (Astra 1B-3 #2): in Actual mode the picture's CSS size follows the DPR, so the same
+  // picture point is a different pan in px.
+  {
+    let dpr = 1;
+    const base = toolEngine();
+    const engine = {
+      ...base,
+      pictureRect: (id, w, h, mode, zoom, px, py) => {
+        if (mode !== 'actual') return base.pictureRect(id, w, h, mode, zoom, px, py);
+        const n = base.naturalSize(id);
+        const pw = (n.width / dpr) * zoom;
+        const ph = (n.height / dpr) * zoom;
+        return { x: (w - pw) / 2 + px, y: (h - ph) / 2 + py, w: pw, h: ph };
+      },
+    };
+    await mountTools({ tiles: ['clip-0'] }, async ({ ui, tab, dom }) => {
+      const s = ui.session();
+      s.execute({ type: 'setPicture', mode: 'actual' });
+      s.execute({ type: 'panBy', dx: 100, dy: 50 });
+      assert.deepStrictEqual([tab().picMode, tab().panX, tab().panY], ['actual', 100, 50]);
+      const { cx, cy } = s.layout.value.picture;
+      dpr = 2;
+      dom.win.devicePixelRatio = 2;
+      ui.render();
+      const n = engine.naturalSize('clip-0');
+      assert.deepStrictEqual([s.layout.value.picture.cx, s.layout.value.picture.cy], [cx, cy], 'the same picture point');
+      assert.ok(Math.abs(tab().panX - (0.5 - cx) * (n.width / 2)) < 1e-6 && Math.abs(tab().panX - 50) < 1e-6,
+        `the pan follows the picture's new CSS size: ${tab().panX}`);
+      assert.ok(Math.abs(tab().panY - 25) < 1e-6, `${tab().panY}`);
+      dom.win.devicePixelRatio = 1;
+    }, { engine, env: { tickMs: 0 } });
+  }
+
+  // Tabs keep their own picture view (Astra 1B-3 #3): switching between two Fit tabs restores each one's zoom and pan.
+  {
+    const ws0 = S.createWorkspaceState({ tiles: ['clip-0'] });
+    const two = { ...ws0, tabs: [...ws0.tabs, S.createTab({ id: 2, tiles: ['clip-1'] })] };
+    await mountTools(two, async ({ ui, tab }) => {
+      const s = ui.session();
+      ui.dispatch('zoomAt', 2, null, null);
+      s.execute({ type: 'panBy', dx: 40, dy: 0 });
+      assert.deepStrictEqual([tab().id, tab().zoom, tab().panX], [1, 2, 40]);
+      ui.setState(S.selectTab(ui.getState(), 2));
+      assert.deepStrictEqual([tab().id, tab().picMode, tab().zoom, tab().panX, tab().panY], [2, 'fit', 1, 0, 0], 'tab 2: its own view');
+      assert.deepStrictEqual([s.layout.value.picture.zoom, s.layout.value.picture.cx], [1, 0.5]);
+      ui.setState(S.selectTab(ui.getState(), 1));
+      assert.deepStrictEqual([tab().id, tab().zoom, tab().panX, tab().panY], [1, 2, 40, 0], 'tab 1: zoom and pan back');
+      assert.strictEqual(s.layout.value.picture.zoom, 2);
+      // The same tab set from outside with another view: the session takes it.
+      ui.setState(S.setZoom(ui.getState(), 3, -20, 0));
+      assert.deepStrictEqual([tab().zoom, tab().panX, s.layout.value.picture.zoom], [3, -20, 3]);
+    }, { env: { tickMs: 0 } });
+  }
+
+  // The end of the file with boundary marks (Astra 1B-3 #4): B alone on frame 0, or A alone on the last frame, loop
+  // nothing; with Loop off and Autoplay "Play next" the end pauses on the last frame and plays the next video once.
+  for (const [end, at] of [['b', () => 0], ['a', (t) => t.maxFrame]]) {
+    const evs = [];
+    await mountTools({ tiles: ['clip-0'] }, async ({ ui, tab, count }) => {
+      ui.onHostMessage({ type: 'railHandoff', id: 'h1', onEnd: 'next', fromAutoNext: false, rail: { open: false } });
+      assert.strictEqual(ui.getPrefs().onEnd, 'next');
+      const last = tab().maxFrame;
+      ui.dispatch('setMarkAt', end, at(tab()));
+      ui.dispatch('seek', last - 30);
+      if (!tab().playing) ui.dispatch('playPause');
+      for (let f = last - 29; f <= last; f++) ui.onDecoderFrame(f);
+      evs.length = 0;
+      const nexts = count('neighbour');
+      assert.strictEqual(ui.onDecoderEnded(), 'end', `${end}: no A–B restart`);
+      assert.deepStrictEqual(evs[0], { kind: 'presentation', frame: last, playing: false },
+        `${end}: paused on the last frame, the decoder told nothing`);
+      assert.ok(!evs.some((e) => e.kind === 'restart'), `${end}: no restart`);
+      assert.strictEqual(count('neighbour'), nexts + 1, `${end}: the next video, asked for once`);
+      assert.deepStrictEqual(tab().tiles, ['clip-1']);
+    }, { env: { tickMs: 0, onIntent: (t, _c, kind) => evs.push({ kind, frame: t.frame, playing: t.playing }) } });
+  }
+
   // Fullscreen (F, button, double-click): tries real browser fullscreen first; falls back to Zen Mode only when refused.
   {
     let entered = 0;

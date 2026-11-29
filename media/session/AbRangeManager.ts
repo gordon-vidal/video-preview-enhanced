@@ -19,7 +19,7 @@ const ordered = (m: Marks): Marks => Object.freeze(m.a && m.b && m.b.frame < m.a
  */
 export class AbRangeManager {
   private readonly marks = signal<Marks>(NO_MARKS);
-  readonly view: ReadonlySignal<AbRangeView> = computed(() => {
+  readonly view: ReadonlySignal<Omit<AbRangeView, 'endTarget'>> = computed(() => {
     const { a, b } = this.marks.value;
     return Object.freeze({ a, b, isRange: a !== null && b !== null });
   });

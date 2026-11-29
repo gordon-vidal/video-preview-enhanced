@@ -132,6 +132,11 @@ export interface AbRangeView {
   readonly b: AbMarkView | null;
   /** Both ends set: the loop range and the export range exist. */
   readonly isRange: boolean;
+  /**
+   * Where the end of the file sends playback back to: a looping range's start, or A alone before the end. null: the
+   * marks do not loop (B alone on frame 0, A on the last frame), and the end is Loop's, Autoplay's or a stop.
+   */
+  readonly endTarget: number | null;
 }
 
 export interface TransportView {
@@ -164,6 +169,14 @@ export interface TileView {
   readonly statsOpen: boolean;
   /** The tile's remove button asks "Remove?" (one tile at a time). */
   readonly removeConfirm: boolean;
+}
+
+/** The shared picture view as it is kept: mode, zoom and the picture point (0..1) at the middle of the area. */
+export interface PictureTransform {
+  readonly mode: PictureMode;
+  readonly zoom: number;
+  readonly cx: number;
+  readonly cy: number;
 }
 
 export interface PictureView {
@@ -295,7 +308,13 @@ export type CompareCommand =
 
 export type PictureCommand =
   /** The picture area, and device pixels per CSS pixel (100 % shows one video pixel per device pixel). */
-  | { readonly type: 'setViewport'; readonly size: Size; readonly dpr?: number }
+  /**
+   * `source`: the picture measured there, when it is not the clock's (a gesture over another Compare tile: its own
+   * video in its own area). Without it the clock clip.
+   */
+  | { readonly type: 'setViewport'; readonly size: Size; readonly dpr?: number; readonly source?: Size }
+  /** Another view, as saved with a tab: clamped to the geometry. */
+  | { readonly type: 'setPictureView'; readonly view: PictureTransform }
   | { readonly type: 'cyclePicture' }
   | { readonly type: 'setPicture'; readonly mode: PictureMode }
   /** Ctrl+wheel / zoom keys: multiply the zoom keeping the picture point under `at` (default: the middle). */

@@ -1014,24 +1014,63 @@
         if (c.fps || c.frames || c.width) session.handlePlaybackEvent({ type: 'clipInfo', clip: c });
       }
     };
-    /** The first tile's area: the shared picture view (mode, zoom, the point at its middle) is measured there. */
+    const cellsNow = () => S.deriveUi(tab(), { width: stageEl.clientWidth || 680, height: stageEl.clientHeight || 370 }).cells;
+    /** @param {any} c a cell of S.deriveUi */
+    const areaOf = (c) => (c ? { id: /** @type {string} */ (c.clipId), x: c.x, y: c.y, w: c.w, h: c.h } : null);
+    /** The clock tile's area: the session measures the shared view there, on the clock's own picture. */
     const pictureArea = () => {
-      const c = S.deriveUi(tab(), { width: stageEl.clientWidth || 680, height: stageEl.clientHeight || 370 }).cells[0];
-      return c ? { id: c.clipId, x: c.x, y: c.y, w: c.w, h: c.h } : null;
+      const cells = cellsNow();
+      return areaOf(cells.find((/** @type {any} */ c) => c.clipId === tab().clockId) || cells[0]);
+    };
+    /** The tile under a client point (stage cells), or null. @param {number} x @param {number} y */
+    const areaAt = (x, y) => {
+      const r = stageEl.getBoundingClientRect();
+      const sx = x - r.left;
+      const sy = y - r.top;
+      return areaOf(cellsNow().find((/** @type {any} */ c) => sx >= c.x && sx < c.x + c.w && sy >= c.y && sy < c.y + c.h));
     };
     const dprNow = () => (Number(win.devicePixelRatio) > 0 ? Number(win.devicePixelRatio) : 1);
     /**
-     * The session's picture point at the middle (cx, cy: 0..1 of the picture) as the page's pan: the CSS px the zoomed
-     * picture moved from the middle of the first tile. @param {any} P PictureView
+     * A gesture is measured where it happens: that tile's area and its own picture (setViewport `source`), so the
+     * point under the pointer stays put on that tile. The next render measures the clock tile again.
+     * @param {{ id: string, w: number, h: number }} a
      */
-    const panOf = (P) => {
-      const a = pictureArea();
-      if (!a || typeof engine.pictureRect !== 'function') return { panX: 0, panY: 0 };
-      const r = engine.pictureRect(a.id, a.w, a.h, P.mode, P.zoom, 0, 0);
+    const measureAt = (a) => {
+      fedViewport = '';
+      const n = clipInput(a.id);
+      const source = a.id !== tab().clockId && n.width > 0 && n.height > 0 ? { source: { w: n.width, h: n.height } } : {};
+      return { type: 'setViewport', size: { w: a.w, h: a.h }, dpr: dprNow(), ...source };
+    };
+    /** Centred when the picture fits the area on that axis, else the point kept within the picture. */
+    const centreOn = (/** @type {number} */ c, /** @type {number} */ size, /** @type {number} */ area) =>
+      (size > area ? Math.max(area / (2 * size), Math.min(1 - area / (2 * size), c)) : 0.5);
+    // To a millionth of a px: the round trip through 0..1 must not leave 1e-14 crumbs on a whole-px drag.
+    const px6 = (/** @type {number} */ v) => Math.round(v * 1e6) / 1e6 + 0;
+    /**
+     * Tile `id`'s pan in a w×h area: the shared view's point (cx, cy: 0..1 of the picture) at the middle of that tile's
+     * own picture, so every tile shows the same part of its own video (Compare lockstep) whatever its shape.
+     * Without the session, the tab's pan.
+     * @param {string} id @param {number} w @param {number} h @param {string} [mode] @param {number} [zoom]
+     */
+    const panFor = (id, w, h, mode = tab().picMode, zoom = tab().zoom) => {
+      if (!session) return { panX: tab().panX, panY: tab().panY };
+      const r = typeof engine.pictureRect === 'function' ? engine.pictureRect(id, w, h, mode, zoom, 0, 0) : null;
       if (!r || !(r.w > 0 && r.h > 0)) return { panX: 0, panY: 0 };
-      // To a millionth of a px: the round trip through 0..1 must not leave 1e-14 crumbs on a whole-px drag.
-      const px = (/** @type {number} */ v) => Math.round(v * 1e6) / 1e6 + 0;
-      return { panX: px((0.5 - P.cx) * r.w), panY: px((0.5 - P.cy) * r.h) };
+      const P = session.layout.peek().picture;
+      return { panX: px6((0.5 - centreOn(P.cx, r.w, w)) * r.w), panY: px6((0.5 - centreOn(P.cy, r.h, h)) * r.h) };
+    };
+    /** Tile `id`'s picture as drawn in a w×h area (engine.pictureRect with that tile's pan). */
+    const picRect = (/** @type {string} */ id, /** @type {number} */ w, /** @type {number} */ h) => {
+      const t = tab();
+      const p = panFor(id, w, h);
+      return engine.pictureRect(id, w, h, t.picMode, t.zoom, p.panX, p.panY);
+    };
+    /** A tab's view as the session keeps it: its pan on the clock tile's picture as that picture's point. @param {any} t */
+    const viewOf = (t) => {
+      const a = pictureArea();
+      const r = a && typeof engine.pictureRect === 'function' ? engine.pictureRect(a.id, a.w, a.h, t.picMode, t.zoom, 0, 0) : null;
+      const ok = r && r.w > 0 && r.h > 0;
+      return { mode: t.picMode, zoom: t.zoom, cx: ok ? 0.5 - t.panX / r.w : 0.5, cy: ok ? 0.5 - t.panY / r.h : 0.5 };
     };
     /** The page's A–B marks follow the session's, on the pictures each was set on. @param {any} v AbRangeView */
     function mirrorAb(v) {
@@ -1050,7 +1089,9 @@
       const T = session.transport.peek();
       const P = session.layout.peek().picture;
       const a = pictureArea();
-      const key = JSON.stringify([T.clockId, T.playing, T.frame, T.rate, T.volume, T.muted, T.onEnd, T.ab, P, a && [a.w, a.h]]);
+      // The pan in px also follows the tile's size and the display scale (Actual mode's CSS size is video px / DPR).
+      const key = JSON.stringify([T.clockId, T.playing, T.frame, T.rate, T.volume, T.muted, T.onEnd, T.ab, P, a && [a.id, a.w, a.h],
+        dprNow(), a && clipInput(a.id)]);
       if (key === mirroredKey) return false;
       mirroredKey = key;
       prefs.rate = T.rate;
@@ -1063,7 +1104,7 @@
         if (tab().frame !== T.frame) ws = S.seekFrame(ws, T.frame);
       }
       if (tab().picMode !== P.mode) ws = S.setPicMode(ws, P.mode);
-      const { panX, panY } = panOf(P);
+      const { panX, panY } = a ? panFor(a.id, a.w, a.h, P.mode, P.zoom) : { panX: 0, panY: 0 };
       const t = tab();
       if (t.zoom !== P.zoom || t.panX !== panX || t.panY !== panY) ws = S.setZoom(ws, P.zoom, panX, panY);
       mirrorAb(T.ab);
@@ -1154,6 +1195,8 @@
     /** The session takes the active tab as it is: at boot, and when the page's state is set from outside. */
     function seedSession() {
       const t = tab();
+      // The incoming tab's own zoom and pan, before anything copies the session's view over them.
+      const view = viewOf(t);
       const exec = (/** @type {any} */ cmd) => session.execute(cmd);
       const L = () => session.layout.peek();
       seeding = true;
@@ -1198,6 +1241,7 @@
         adoptCompare();
         feedClock();
         syncViewport();
+        session.execute({ type: 'setPictureView', view });
         mirrorSession();
       } finally {
         sessionDepth--;
@@ -1719,7 +1763,7 @@
         if (typeof engine.pictureRect === 'function' && nat && nat.width > 0) {
           const { width, height } = stageSize();
           const cell = S.deriveUi(t, { width, height }).cells[0] || { w: width, h: height };
-          const r = engine.pictureRect(id, cell.w, cell.h, t.picMode, t.zoom, t.panX, t.panY);
+          const r = picRect(id, cell.w, cell.h);
           if (r && r.w > 0) pct = P.percent(r, { w: nat.width, h: nat.height }, Number(win.devicePixelRatio) || 1);
         }
       } catch { /* no size yet: the name alone */ }
@@ -1755,13 +1799,14 @@
     /** Zoom every tile by `factor` about a stage point (client coordinates); the picture under it stays put. */
     function zoomAt(/** @type {number} */ factor, /** @type {number | null} */ cx, /** @type {number | null} */ cy) {
       if (session) {
-        // The session zooms about a point of the first tile's area (CSS px from its corner).
-        const a = pictureArea();
+        // About the pointer on the tile it is over (CSS px from that tile's corner), else the clock tile's middle.
+        const a = (cx !== null && cy !== null ? areaAt(cx, cy) : null) || pictureArea();
+        if (!a) return;
         const r = stageEl.getBoundingClientRect();
-        const at = a && cx !== null && cy !== null ? { x: cx - r.left - a.x, y: cy - r.top - a.y } : null;
+        const at = cx !== null && cy !== null ? { x: cx - r.left - a.x, y: cy - r.top - a.y } : null;
         // The page draws at most S.ZOOM_MAX; the session's own limit (64 device px per video px) may be higher.
         const z = session.layout.peek().picture.zoom;
-        run([{ type: 'zoomBy', factor: Math.min(factor, S.ZOOM_MAX / z), ...(at ? { at } : {}) }]);
+        run([measureAt(a), { type: 'zoomBy', factor: Math.min(factor, S.ZOOM_MAX / z), ...(at ? { at } : {}) }]);
         controls.refresh();
         return;
       }
@@ -2307,7 +2352,7 @@
         if (t.zoom !== 1 || t.panX !== 0 || t.panY !== 0) return true;
         if (t.picMode === 'fit' || t.picMode === 'stretch' || typeof engine.pictureRect !== 'function') return false;
         const { width, height } = stageSize();
-        const r = engine.pictureRect(t.tiles[0], width, height, t.picMode, t.zoom, t.panX, t.panY);
+        const r = picRect(t.tiles[0], width, height);
         return !!r && (r.w > width + 0.5 || r.h > height + 0.5);
       },
       onBusyChange: (/** @type {boolean} */ busy) => {
@@ -2357,6 +2402,8 @@
 
     // ---- wheel: step while paused, Ctrl+wheel zoom about the pointer, drag to pan a zoomed picture ----
     let panLast = { dx: 0, dy: 0 };
+    /** The tile a pan began on: the drag moves its picture under the pointer. @type {any} */
+    let panArea = null;
     const wheelPan = Input ? Input.bindStageWheelAndPan({
       stage: stageEl, win,
       isPlaying: () => tab().playing,
@@ -2365,7 +2412,7 @@
         if (t.zoom !== 1 || t.panX !== 0 || t.panY !== 0) return true;
         if (t.picMode === 'fit' || t.picMode === 'stretch' || typeof engine.pictureRect !== 'function') return false;
         const { width, height } = stageSize();
-        const r = engine.pictureRect(t.tiles[0], width, height, t.picMode, t.zoom, t.panX, t.panY);
+        const r = picRect(t.tiles[0], width, height);
         return !!r && (r.w > width + 0.5 || r.h > height + 0.5);
       },
       isBlocked: () => !!(tileDrag && tileDrag.isDragging()),
@@ -2373,11 +2420,15 @@
       // The wheel's own jump sizes (jump.wheel, jump.wheelShift): a frame by default, Shift+wheel a second.
       onStepWheel: (/** @type {number} */ dir, /** @type {boolean} */ shift) => jumpBy(shift ? JUMP.wheelShift : JUMP.wheel, dir),
       onZoomWheel: (/** @type {number} */ factor, /** @type {number} */ cx, /** @type {number} */ cy) => zoomAt(factor, cx, cy),
-      onPanStart: () => { panLast = { dx: 0, dy: 0 }; return true; },
+      onPanStart: (/** @type {{ clientX: number, clientY: number }} */ e) => {
+        panLast = { dx: 0, dy: 0 };
+        panArea = session ? areaAt(e.clientX, e.clientY) || pictureArea() : null;
+        return true;
+      },
       onPanMove: (/** @type {number} */ dx, /** @type {number} */ dy) => {
         const ddx = dx - panLast.dx, ddy = dy - panLast.dy;
         panLast = { dx, dy };
-        if (session) run([{ type: 'panBy', dx: ddx, dy: ddy }]);
+        if (session) run([...(panArea ? [measureAt(panArea)] : []), { type: 'panBy', dx: ddx, dy: ddy }]);
         else commit(S.panBy(ws, ddx, ddy));
       },
     }) : null;
@@ -2562,7 +2613,7 @@
             const t = tab();
             const { width, height } = stageSize();
             return typeof engine.pictureRect === 'function'
-              ? engine.pictureRect(t.tiles[0], width, height, t.picMode, t.zoom, t.panX, t.panY) : { x: 0, y: 0, w: width, h: height };
+              ? picRect(t.tiles[0], width, height) : { x: 0, y: 0, w: width, h: height };
           },
           onToast: toast,
           onUpdate: () => { drawBar(); controls.refresh(); persist(); },
@@ -2600,7 +2651,7 @@
       const sr = stageEl.getBoundingClientRect();
       const { width, height } = stageSize();
       const pic = typeof engine.pictureRect === 'function'
-        ? engine.pictureRect(id, width, height, t.picMode, t.zoom, t.panX, t.panY) : { x: 0, y: 0, w: width, h: height };
+        ? picRect(id, width, height) : { x: 0, y: 0, w: width, h: height };
       const c = /** @type {any} */ (engine.getClip(id) || {});
       const nat = typeof engine.naturalSize === 'function' ? engine.naturalSize(id) : { width: c.width || pic.w, height: c.height || pic.h };
       if (!(pic.w > 0 && pic.h > 0)) return false;
@@ -2686,7 +2737,7 @@
       if (!c) return null;
       const dpr = win.devicePixelRatio || 1;
       const pic = !ui.isMulti && typeof engine.pictureRect === 'function'
-        ? engine.pictureRect(c.clipId, c.w, c.h, t.picMode, t.zoom, t.panX, t.panY)
+        ? picRect(c.clipId, c.w, c.h)
         : null;
       const w = Math.round((pic && pic.w > 0 ? pic.w : c.w) * dpr);
       const h = Math.round((pic && pic.h > 0 ? pic.h : c.h) * dpr);
@@ -3087,7 +3138,7 @@
         entry.cell.dataset.letter = real.letter;
         // Letterboxing: the tile chrome hugs the picture as shown (media/compare.js --pic-l / -r / -t / -b).
         const pic = typeof engine.pictureRect === 'function'
-          ? engine.pictureRect(r.clipId, at.w, at.h, t.picMode, t.zoom, t.panX, t.panY)
+          ? picRect(r.clipId, at.w, at.h)
           : { x: 0, y: 0, w: at.w, h: at.h };
         const inset = (/** @type {number} */ v) => `${Math.max(0, Math.round(v))}px`;
         entry.cell.style.setProperty('--pic-l', inset(pic.x));
@@ -3146,7 +3197,7 @@
           height: at.h,
           splitClipRatio: r.role === 'split-b' ? t.split : null,
           splitClipX: r.role === 'split-b' && lastSplitPic ? (lastSplitPic.x - at.x) + lastSplitPic.w * t.split : null,
-          picMode: t.picMode, zoom: t.zoom, panX: t.panX, panY: t.panY,
+          picMode: t.picMode, zoom: t.zoom, ...panFor(r.clipId, at.w, at.h),
         });
       }
       if (lay.addSlot && addSlotNode) {
@@ -3295,7 +3346,7 @@
       }
       const c0 = ui.cells[0];
       const pic0 = c0 && typeof engine.pictureRect === 'function'
-        ? engine.pictureRect(c0.clipId, c0.w, c0.h, t.picMode, t.zoom, t.panX, t.panY)
+        ? picRect(c0.clipId, c0.w, c0.h)
         : null;
       const pannable = t.zoom > 1 || t.panX !== 0 || t.panY !== 0
         || !!(c0 && pic0 && t.picMode !== 'fit' && t.picMode !== 'stretch' && (pic0.w > c0.w + 0.5 || pic0.h > c0.h + 0.5));
@@ -3429,11 +3480,24 @@
       }
       commit(S.seekFrame(t.playing ? S.togglePlay(ws) : ws, frame), '', 'presentation');
     }
+    /**
+     * What the end of the file does, by the session's rules (the ones its 'ended' event then carries out): a range
+     * that loops (or A alone before the end) wins, then Loop; B alone on frame 0 or A on the last frame loop nothing.
+     * @param {import('./playback/transport').EndReason} reason
+     */
+    function sessionEndAction(reason) {
+      if (reason !== 'natural') return /** @type {const} */ ({ action: 'stopped' });
+      const T = session.transport.peek();
+      if (T.ab.endTarget !== null) return /** @type {const} */ ({ action: 'ab', to: T.ab.endTarget / T.fps });
+      if (T.onEnd === 'loop') return /** @type {const} */ ({ action: 'loop', to: 0 });
+      return /** @type {const} */ ({ action: 'end' });
+    }
     /** @param {{ natural?: boolean, stopped?: boolean, reason?: import('./playback/transport').EndReason }} [o] */
     function decoderEnded(o = {}) {
       if (disposed) return 'none';
       const t = tab();
-      const decision = transport.endAction(transport.reportedReason(o), prefs.onEnd, ab);
+      const reason = transport.reportedReason(o);
+      const decision = session ? sessionEndAction(reason) : transport.endAction(reason, prefs.onEnd, ab);
       if (decision.action === 'stopped') {
         if (t.playing) endedAt(t.frame);
         showStopped(t.frame);
@@ -3670,6 +3734,7 @@
       actions: () => Object.keys(dispatchTable),
       getState: () => ws,
       setState: (/** @type {any} */ next, /** @type {'presentation' | 'prefs'} */ kind = 'prefs') => {
+        const prevTab = tab();
         ws = next;
         if (!session) {
           if (kind !== 'presentation') ab.clear();
@@ -3677,8 +3742,9 @@
           return;
         }
         if (compareKey(tab()) !== sessionKey) { seedSession(); render({ kind }); return; }
-        // The same videos: the position and play / pause the caller set go to the session, committed as it asked.
+        // The same videos: the position, play / pause and picture the caller set go to the session, committed as asked.
         const t = tab();
+        const pictureSet = t.picMode !== prevTab.picMode || t.zoom !== prevTab.zoom || t.panX !== prevTab.panX || t.panY !== prevTab.panY;
         inSession(() => {
           const T = session.transport.peek();
           if (t.frame !== T.frame) {
@@ -3686,7 +3752,7 @@
             else session.execute({ type: 'seekFrame', frame: t.frame });
           }
           if (t.playing !== T.playing) session.execute({ type: t.playing ? 'play' : 'pause' });
-          if (t.picMode !== session.layout.peek().picture.mode) session.execute({ type: 'setPicture', mode: t.picMode });
+          if (pictureSet) session.execute({ type: 'setPictureView', view: viewOf(t) });
         }, { as: kind, kind });
       },
       getPrefs: () => ({ ...prefs, picMode: tab().picMode, loop: prefs.onEnd === 'loop', abSet: ab.isSet() }),
