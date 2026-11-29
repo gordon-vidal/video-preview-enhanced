@@ -129,8 +129,12 @@ before releases or in performance work.
   (`tools/mockup/render.js`, UI wiring in `media/player-ui.js`, following
   `.claude/skills/ui-mockup/SKILL.md`), document changes in `docs/notes/` with visuals, keys and
   a11y names, and open a PR or ask first.
-- Code: `'use strict'`, 2 spaces, LF, about 120 columns. Keep dependencies lean,
-  and propose a dependency or build-system change whenever it clearly pays for itself. Put logic in
+- Code: 2 spaces, LF, about 120 columns (`'use strict'` in legacy JS). New and rewritten modules
+  use **strict TypeScript + OOP with deep, explicit interfaces** ([ADR 0005](docs/adr/0005-typescript-oop-and-headless-session.md)):
+  small single-responsibility classes (`private`/`readonly` fields, constructor DI, `dispose()`),
+  discriminated-union commands/events, zero `any` on public boundaries, and behavioral unit tests
+  (delete internal-coupled legacy tests as modules are rewritten). Keep dependencies lean, and
+  propose a dependency or build-system change whenever it clearly pays for itself. Put logic in
   small modules a Node test can load without VS Code or a browser.
 - **Comments: few and short** (maintainer, 2026-11-27). Comment only a non-obvious why (a platform
   quirk, a measured number, a trap); no narration of what the code does, no history ("was X, now
