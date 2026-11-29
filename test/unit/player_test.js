@@ -118,6 +118,32 @@ assert.strictEqual(player.state().shown.A, 50);
 assert.strictEqual(player.state().settled, true);
 assert.strictEqual(player.tick(clock.now()).busy, false);
 
+for (const pauseThrows of [false, true]) {
+  commitIntent(tab(50));
+  const port = decoder('A');
+  player.restartTile('A', port);
+  advance(1600);
+  commitIntent(tab(50, true), 'play');
+  assert.strictEqual(port.isPlaying(), true);
+
+  let ticks = 0;
+  let pauses = 0;
+  const pause = port.pause;
+  port.pause = () => {
+    pauses++;
+    if (pauseThrows) throw Error('decoder pause failed');
+    pause();
+  };
+  port.tick = () => { ticks++; throw Error('playing decoder tick failed'); };
+
+  assert.strictEqual(player.tick(clock.now()).busy, false);
+  assert.strictEqual(pauses, 1, 'a failing decoder is asked to stop audio');
+  if (!pauseThrows) assert.strictEqual(port.isPlaying(), false);
+  assert.strictEqual(player.state().phase, 'error');
+  assert.strictEqual(player.tick(clock.now()).busy, false);
+  assert.strictEqual(ticks, 1, 'retirement still holds if pause throws');
+}
+
 // The actual page and controller publish the same facade state from their decoder boundary.
 withPage('player-facade-boundary', { clips: [clip('A'), clip('B')], tiles: ['A', 'B'] }, (page) => {
   page.open();

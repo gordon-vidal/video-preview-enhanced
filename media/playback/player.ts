@@ -565,6 +565,7 @@ export function createPlayer(options: Options) {
         if (players.get(id) === p) {
           removeTile(id);
           failed.add(id);
+          try { p.pause?.(); } catch { /* Keep the original tick error. */ }
         }
         emit('error', { id, error });
         return;
