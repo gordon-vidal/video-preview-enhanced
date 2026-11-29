@@ -1,12 +1,13 @@
 import { computed, signal, type ReadonlySignal } from '@preact/signals-core';
 import type { ClipId, ClipInfo, Direction, LayoutMode, TileOffset } from './contracts';
+import { deepFreeze } from './freeze';
 
 const TILE_KEYS = 'ABCDEFGHIJKLMNOP';
 export const MAX_VIDEOS_LIMIT = TILE_KEYS.length;
 export const DEFAULT_MAX_VIDEOS = 8;
 /** One ms nudge (media/compare.js nudge). */
 const MS_STEP = 10;
-const IN_STEP: TileOffset = { unit: 'frames', value: 0 };
+const IN_STEP: TileOffset = Object.freeze({ unit: 'frames', value: 0 });
 
 export interface CompareState {
   readonly tiles: readonly ClipInfo[];
@@ -26,9 +27,34 @@ export const tileLetter = (index: number): string => TILE_KEYS.charAt(index) || 
 const clampMax = (n: number): number => Math.max(2, Math.min(MAX_VIDEOS_LIMIT, Math.floor(n) || DEFAULT_MAX_VIDEOS));
 
 const roundOffset = (o: TileOffset): TileOffset => {
-  const v = o.unit === 'ms' ? Math.round(o.value * 1000) / 1000 : Math.round(o.value);
-  return { unit: o.unit, value: Number.isFinite(v) && v !== 0 ? v : 0 };
+  const unit = o.unit === 'ms' ? 'ms' : 'frames';
+  const v = unit === 'ms' ? Math.round(o.value * 1000) / 1000 : Math.round(o.value);
+  return Object.freeze({ unit, value: Number.isFinite(v) && v !== 0 ? v : 0 });
 };
+
+const finite = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
+
+/**
+ * A clip as the session keeps it: a frozen copy with every number finite and non-negative (0 = unknown). A frame
+ * count the decoder did not give comes from the duration.
+ */
+export function normalizeClip(c: ClipInfo): ClipInfo {
+  const fps = finite(c.fps);
+  const duration = finite(c.duration);
+  const counted = Math.floor(finite(c.frames));
+  const frames = counted > 0 ? counted : fps > 0 ? Math.floor(duration * fps) : 0;
+  return Object.freeze({
+    id: String(c.id),
+    name: typeof c.name === 'string' && c.name ? c.name : String(c.id),
+    fps,
+    frames,
+    duration: duration || (fps > 0 ? frames / fps : 0),
+    width: finite(c.width),
+    height: finite(c.height),
+    hasAudio: c.hasAudio === true,
+    codec: typeof c.codec === 'string' ? c.codec : '',
+  });
+}
 
 /**
  * Restores every cross-field invariant (media/player-state.js reconcile): clock, sound and Spotlight point at tiles
@@ -87,19 +113,32 @@ export class CompareCoordinator {
     return this.state.peek().tiles.length;
   }
 
-  /** The host's session: its clips in order and its cap (never above what the platform allows). */
-  load(clips: readonly ClipInfo[], maxVideos: number): void {
+  /**
+   * The host's session: its clips in the declared order (clips the order leaves out follow in their own order),
+   * then its cap, never above what the platform allows. The first in order is the clock.
+   */
+  load(clips: readonly ClipInfo[], order: readonly ClipId[], maxVideos: number): void {
     const max = Math.min(clampMax(maxVideos), clampMax(this.platformMax));
-    const unique = clips.filter((c, i) => clips.findIndex((d) => d.id === c.id) === i).slice(0, max);
-    this.commit({ ...this.state.peek(), tiles: unique, maxVideos: max, layout: 'grid', offsets: {} });
+    const unique = clips.map(normalizeClip).filter((c, i, all) => all.findIndex((d) => d.id === c.id) === i);
+    const rank = (c: ClipInfo): number => {
+      const i = order.indexOf(c.id);
+      return i < 0 ? order.length + unique.indexOf(c) : i;
+    };
+    const tiles = [...unique].sort((x, y) => rank(x) - rank(y)).slice(0, max);
+    this.commit({
+      ...this.state.peek(), tiles, maxVideos: max, layout: 'grid', offsets: {}, clockId: null, soundId: null,
+      spotlightId: null,
+    });
   }
 
   /** The single player: exactly this clip. */
-  single(clip: ClipInfo): void {
+  single(input: ClipInfo): void {
+    const clip = normalizeClip(input);
     this.commit({ ...this.state.peek(), tiles: [clip], layout: 'grid', offsets: {}, clockId: clip.id, soundId: clip.id });
   }
 
-  add(clip: ClipInfo): AddResult {
+  add(input: ClipInfo): AddResult {
+    const clip = normalizeClip(input);
     const s = this.state.peek();
     if (s.tiles.some((c) => c.id === clip.id)) return 'duplicate';
     if (s.tiles.length >= s.maxVideos) return 'full';
@@ -126,7 +165,8 @@ export class CompareCoordinator {
   }
 
   /** A new video in a tile's slot: it starts in step, and clock / sound / Spotlight follow the slot. */
-  replace(oldId: ClipId, clip: ClipInfo): boolean {
+  replace(oldId: ClipId, input: ClipInfo): boolean {
+    const clip = normalizeClip(input);
     const s = this.state.peek();
     const idx = s.tiles.findIndex((c) => c.id === oldId);
     if (idx < 0) return false;
@@ -143,7 +183,8 @@ export class CompareCoordinator {
   }
 
   /** Clip info the decoder learnt (real fps / frame count): same slot, same offsets. */
-  updateInfo(clip: ClipInfo): boolean {
+  updateInfo(input: ClipInfo): boolean {
+    const clip = normalizeClip(input);
     const s = this.state.peek();
     const idx = s.tiles.findIndex((c) => c.id === clip.id);
     if (idx < 0) return false;
@@ -246,6 +287,6 @@ export class CompareCoordinator {
   }
 
   private commit(next: CompareState): void {
-    this.state.value = reconcile(next);
+    this.state.value = deepFreeze(reconcile(next));
   }
 }

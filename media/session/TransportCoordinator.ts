@@ -3,7 +3,7 @@ import type { ClipId, ClipInfo, Direction, IScheduler, OnEndMode, TimerHandle } 
 import { clampRate, type PreferencesStore } from './PreferencesStore';
 
 /** The speed ladder (media/controls.js SPEEDS). */
-export const RATE_PRESETS: readonly number[] = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
+export const RATE_PRESETS: readonly number[] = Object.freeze([0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4]);
 /** A wait shorter than this shows no spinner (media/player-ui.js LOADING_DELAY_MS). */
 export const LOADING_DELAY_MS = 150;
 /** A run shorter than this is a seek to the end, not playback reaching it (media/autoplay.js MIN_RUN). */
@@ -186,6 +186,18 @@ export class TransportCoordinator {
     this.refreshLoading();
   }
 
+  /**
+   * Tile membership changed: waits of tiles that left (or `restart`ed, a reload of the same id) end now, so no
+   * spinner appears later for a tile that is gone.
+   */
+  retainWaiting(present: readonly ClipId[], restart: readonly ClipId[] = []): void {
+    let changed = false;
+    for (const id of [...this.waitingSince.keys()]) {
+      if (!present.includes(id) || restart.includes(id)) { this.waitingSince.delete(id); changed = true; }
+    }
+    if (changed || this.loadingState.peek().some((id) => !this.waitingSince.has(id))) this.refreshLoading();
+  }
+
   private refreshLoading(): void {
     const now = this.scheduler.now();
     const shown: ClipId[] = [];
@@ -196,7 +208,7 @@ export class TransportCoordinator {
       else nextDue = Math.min(nextDue, due);
     }
     const prev = this.loadingState.peek();
-    if (prev.length !== shown.length || shown.some((id, i) => prev[i] !== id)) this.loadingState.value = shown;
+    if (prev.length !== shown.length || shown.some((id, i) => prev[i] !== id)) this.loadingState.value = Object.freeze(shown);
     if (this.loadingTimer) this.scheduler.clearTimeout(this.loadingTimer);
     this.loadingTimer = nextDue === Infinity
       ? null

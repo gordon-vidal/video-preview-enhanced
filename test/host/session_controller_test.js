@@ -3,7 +3,12 @@
 // through ISessionController (execute, handleHostEvent, handlePlaybackEvent). Assertions read its public signals,
 // the HostCommands it sends and the IMediaEngine calls it makes.
 const assert = require('assert');
-const { SessionController, RATE_PRESETS, LOADING_DELAY_MS, TOAST_MS } = require('../../media/dist/session-core');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const Session = require('../../media/dist/session-core');
+
+const { SessionController, LOADING_DELAY_MS, TOAST_MS } = Session;
 const { createVirtualClock } = require('../lib/virtual-clock');
 const { FakeMediaEngine, FakePlatformHost, WEB, clip } = require('./fakes/session-fakes');
 
@@ -86,8 +91,9 @@ test('speed: clamped 0.25-4 in 0.05 steps, presets walk the ladder and persist',
   assert.strictEqual(s.transport.value.rate, 1.25);
   run({ type: 'stepRatePreset', direction: -1 }, { type: 'stepRatePreset', direction: -1 });
   assert.strictEqual(s.transport.value.rate, 0.75);
-  for (let i = 0; i < 20; i++) run({ type: 'stepRatePreset', direction: 1 });
-  assert.strictEqual(s.transport.value.rate, RATE_PRESETS[RATE_PRESETS.length - 1]);
+  const climb = [];
+  for (let i = 0; i < 8; i++) { run({ type: 'stepRatePreset', direction: 1 }); climb.push(s.transport.value.rate); }
+  assert.deepStrictEqual(climb, [1, 1.25, 1.5, 2, 3, 4, 4, 4], 'the ladder tops out at 4x');
   assert.strictEqual(s.chrome.value.toast.text, '4×');
   assert.strictEqual(Object.values(host.stored)[0].rate, 4);
 });
@@ -490,6 +496,238 @@ test('dispose: unsubscribes from the host, stops timers and ignores later input'
   assert.deepStrictEqual(host.sent, []);
   assert.deepStrictEqual(engine.calls, []);
   s.dispose();
+});
+
+// ---- review regressions ------------------------------------------------------------------------------------------
+
+test('bundles: the session and the webview UI share one signals runtime in a page', () => {
+  const ctx = vm.createContext({});
+  for (const f of ['session-core.js', 'webview-ui.js']) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', '..', 'media', 'dist', f), 'utf8'), ctx, { filename: f });
+  }
+  ctx.deps = { engine: new FakeMediaEngine(), host: new FakePlatformHost(), scheduler: createVirtualClock() };
+  const seen = vm.runInContext(`
+    const s = new VpeSession.SessionController(deps);
+    const seen = [];
+    VpeWebviewUi.effect(() => { seen.push(s.transport.value.rate); });
+    s.execute({ type: 'setRate', rate: 2 });
+    seen;
+  `, ctx);
+  assert.deepStrictEqual([...seen], [1, 2]);
+});
+
+test('bundles: the session bundle works alone', () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', '..', 'media', 'dist', 'session-core.js'), 'utf8'), ctx);
+  ctx.deps = { engine: new FakeMediaEngine(), host: new FakePlatformHost(), scheduler: createVirtualClock() };
+  assert.strictEqual(vm.runInContext('new VpeSession.SessionController(deps).transport.value.rate', ctx), 1);
+});
+
+test('A-B: switching to a clock at another frame rate keeps the marks at their moments', () => {
+  const { s, run } = setup({ clips: [clip('a'), clip('b', { fps: 50, frames: 500 })] });
+  run({ type: 'seekFrame', frame: 50 }, { type: 'toggleAbMark', end: 'a' });
+  run({ type: 'seekFrame', frame: 100 }, { type: 'toggleAbMark', end: 'b' }, { type: 'setClock', clipId: 'b' });
+  const ab = s.transport.value.ab;
+  assert.deepStrictEqual([ab.a.frame, ab.a.time, ab.b.frame, ab.b.time], [100, 2, 200, 4]);
+  run({ type: 'play' });
+  s.handlePlaybackEvent({ type: 'frame', clipId: 'b', frame: 150 });
+  assert.strictEqual(s.transport.value.frame, 150, 'no wrap at the old B frame');
+  s.handlePlaybackEvent({ type: 'frame', clipId: 'b', frame: 200 });
+  assert.strictEqual(s.transport.value.frame, 100, 'wraps at B, back to A');
+});
+
+test('A-B: a shorter clock pulls the marks inside it', () => {
+  const { s, run } = setup({ clips: [clip('a'), clip('short', { frames: 75, duration: 3 })] });
+  run({ type: 'seekFrame', frame: 50 }, { type: 'toggleAbMark', end: 'a' });
+  run({ type: 'seekFrame', frame: 100 }, { type: 'toggleAbMark', end: 'b' }, { type: 'setClock', clipId: 'short' });
+  const ab = s.transport.value.ab;
+  assert.deepStrictEqual([ab.a.frame, ab.b.frame, ab.b.time], [50, 74, 74 / 25]);
+  run({ type: 'play' });
+  s.handlePlaybackEvent({ type: 'frame', clipId: 'short', frame: 74 });
+  assert.strictEqual(s.transport.value.frame, 50, 'B is reachable');
+});
+
+/** An engine that reports the plan's frame back at once, as a decoder with the frame cached may. */
+class EchoEngine extends FakeMediaEngine {
+  setPlayback(plan) {
+    super.setPlayback(plan);
+    if (this.session && plan.playing && plan.clockId) {
+      if (this.callsOf('setPlayback').length > 50) throw new Error('runaway setPlayback');
+      this.session.handlePlaybackEvent({ type: 'frame', clipId: plan.clockId, frame: plan.frame });
+    }
+  }
+}
+
+test('A-B: a range with nothing between its ends never loops (no runaway with an echoing engine)', () => {
+  const engine = new EchoEngine();
+  const host = new FakePlatformHost();
+  const s = new SessionController({ engine, host, scheduler: createVirtualClock() });
+  engine.session = s;
+  host.emit({ type: 'sessionState', clips: [clip('a')], order: ['a'], capture: false, maxVideos: 8 });
+  s.execute({ type: 'seekFrame', frame: 100 });
+  s.execute({ type: 'setAbMark', end: 'a' });
+  s.execute({ type: 'setAbMark', end: 'b' });
+  assert.strictEqual(s.transport.value.ab.isRange, true, 'still a one-frame export range');
+  s.execute({ type: 'play' });
+  s.handlePlaybackEvent({ type: 'frame', clipId: 'a', frame: 100 });
+  s.handlePlaybackEvent({ type: 'frame', clipId: 'a', frame: 101 });
+  assert.strictEqual(s.transport.value.frame, 101, 'plays on past the empty range');
+  assert.ok(engine.callsOf('setPlayback').length < 10);
+
+  s.execute({ type: 'clearAb' });
+  s.execute({ type: 'seekFrame', frame: 0 });
+  s.execute({ type: 'setAbMark', end: 'b' });
+  s.handlePlaybackEvent({ type: 'frame', clipId: 'a', frame: 0 });
+  s.handlePlaybackEvent({ type: 'frame', clipId: 'a', frame: 5 });
+  assert.strictEqual(s.transport.value.frame, 5, 'B alone on frame 0 does not loop');
+  assert.strictEqual(engine.last('setPlayback')[0].loop, false);
+  s.execute({ type: 'setOnEnd', mode: 'loop' });
+  assert.strictEqual(engine.last('setPlayback')[0].loop, true, 'Loop is not overridden by an empty range');
+});
+
+test('A-B: A on the last frame does not restart the end over and over', () => {
+  const { s, run } = setup();
+  run({ type: 'seekFrame', frame: 249 }, { type: 'setAbMark', end: 'a' }, { type: 'play' });
+  s.handlePlaybackEvent({ type: 'ended', clipId: 'a', natural: true });
+  assert.strictEqual(s.transport.value.playing, false);
+});
+
+test('dispose during playback stops the engine and closes every clip; a second dispose does nothing', () => {
+  const { s, engine, run } = setup({ clips: [clip('a'), clip('b')] });
+  run({ type: 'play' });
+  engine.clear();
+  s.dispose();
+  assert.strictEqual(engine.last('setPlayback')[0].playing, false);
+  assert.strictEqual(engine.open.size, 0);
+  assert.deepStrictEqual(engine.callsOf('closeClip').map((c) => c[0]).sort(), ['a', 'b']);
+  engine.clear();
+  s.dispose();
+  assert.deepStrictEqual(engine.calls, []);
+});
+
+test('host: the session order decides the tiles and the clock', () => {
+  const { s, host } = setup({ clips: [] });
+  host.emit({ type: 'sessionState', clips: [clip('a'), clip('b')], order: ['b', 'a'], capture: false, maxVideos: 8 });
+  assert.deepStrictEqual(s.layout.value.tiles.map((t) => t.clipId), ['b', 'a']);
+  assert.strictEqual(s.transport.value.clockId, 'b');
+  host.emit({ type: 'sessionState', clips: [clip('a'), clip('b'), clip('c')], order: ['c', 'a', 'b'], capture: false, maxVideos: 2 });
+  assert.deepStrictEqual(s.layout.value.tiles.map((t) => t.clipId), ['c', 'a'], 'order first, then the cap');
+});
+
+test('host: a picture preference change applies live; other preferences keep the zoom', () => {
+  const { s, host, run } = setup();
+  run({ type: 'setViewport', size: { w: 1000, h: 800 } });
+  host.emit({ type: 'prefs', prefs: { picture: 'fill' } });
+  assert.strictEqual(s.layout.value.picture.mode, 'fill');
+  assert.strictEqual(Object.values(host.stored)[0].picture, 'fill');
+  run({ type: 'zoomBy', factor: 2 });
+  host.emit({ type: 'prefs', prefs: { rate: 2 } });
+  host.emit({ type: 'prefs', prefs: { picture: 'fill' } });
+  assert.strictEqual(s.layout.value.picture.zoom, 2);
+  assert.strictEqual(s.transport.value.rate, 2);
+});
+
+test('loading: a tile removed before or after the delay never shows or keeps a spinner', () => {
+  const { s, host, clock, run } = setup({ clips: [clip('a'), clip('b'), clip('c')] });
+  s.handlePlaybackEvent({ type: 'waiting', clipIds: ['b'] });
+  run({ type: 'removeClip', clipId: 'b' });
+  clock.advance(LOADING_DELAY_MS * 2);
+  assert.deepStrictEqual(s.transport.value.loading, [], 'removed before the delay');
+  s.handlePlaybackEvent({ type: 'waiting', clipIds: ['c'] });
+  clock.advance(LOADING_DELAY_MS);
+  assert.deepStrictEqual(s.transport.value.loading, ['c']);
+  host.emit({ type: 'removeVideo', clipId: 'c' });
+  assert.deepStrictEqual(s.transport.value.loading, [], 'removed after the delay');
+  s.handlePlaybackEvent({ type: 'waiting', clipIds: ['a'] });
+  clock.advance(LOADING_DELAY_MS);
+  host.emit({ type: 'replaceTile', oldId: 'a', clip: clip('a'), autoPlay: false });
+  assert.deepStrictEqual(s.transport.value.loading, [], 'a reload ends the old wait');
+  assert.strictEqual(clock.pending(), 0);
+});
+
+test('snapshots and retained inputs cannot change session state', () => {
+  const { s, host, run } = setup({ clips: [] });
+  const a = clip('a');
+  const b = clip('b');
+  host.emit({ type: 'sessionState', clips: [a, b], order: ['a', 'b'], capture: false, maxVideos: 8 });
+  const offset = { unit: 'frames', value: 3 };
+  run({ type: 'setOffset', clipId: 'b', offset }, { type: 'seekFrame', frame: 10 }, { type: 'toggleAbMark', end: 'a' });
+  const notice = { id: 'n', priority: 'info', text: 'hello', actions: [{ id: 'go', label: 'Go' }], dismissible: true };
+  host.emit({ type: 'notice', notice });
+
+  a.frames = 1; a.name = 'hacked';
+  offset.value = 99;
+  notice.text = 'changed'; notice.actions[0].label = 'changed'; notice.actions.push({ id: 'x', label: 'x' });
+  assert.strictEqual(s.transport.value.maxFrame, 249);
+  assert.strictEqual(s.layout.value.tiles[0].name, 'a.mp4');
+  assert.strictEqual(s.layout.value.tiles[1].offset.value, 3);
+  assert.deepStrictEqual(s.chrome.value.notices[0].actions, [{ id: 'go', label: 'Go' }]);
+  assert.strictEqual(s.chrome.value.notices[0].text, 'hello');
+
+  const t = s.transport.value;
+  const l = s.layout.value;
+  const c = s.chrome.value;
+  assert.throws(() => { t.ab.a.frame = 0; }, TypeError);
+  assert.throws(() => { l.tiles[0].offset.value = 5; }, TypeError);
+  assert.throws(() => { l.tiles.push({}); }, TypeError);
+  assert.throws(() => { c.notices[0].actions[0].label = 'x'; }, TypeError);
+  assert.throws(() => { c.rail.width = 1; }, TypeError);
+  assert.throws(() => { l.picture.zoom = 9; }, TypeError);
+  assert.strictEqual(s.transport.value.ab.a.frame, 10);
+});
+
+test('malformed clip metadata never poisons the clock; corrected metadata takes over', () => {
+  const { s, run } = setup({ clips: [clip('bad', { frames: NaN, fps: -1, duration: Infinity, width: NaN, height: -5 })] });
+  run({ type: 'seekFrame', frame: 10 }, { type: 'skip', seconds: 1 }, { type: 'setViewport', size: { w: 800, h: 450 } });
+  run({ type: 'zoomBy', factor: 2 }, { type: 'toggleAbMark', end: 'a' });
+  const t = s.transport.value;
+  for (const k of ['frame', 'maxFrame', 'fps', 'time', 'duration']) assert.ok(Number.isFinite(t[k]), `${k} ${t[k]}`);
+  assert.strictEqual(t.frame, 0);
+  assert.ok(Number.isFinite(s.layout.value.picture.zoom));
+  s.handlePlaybackEvent({ type: 'clipInfo', clip: clip('bad', { frames: 100.7, fps: 25, duration: 4 }) });
+  run({ type: 'seekFrame', frame: 500 });
+  assert.strictEqual(s.transport.value.maxFrame, 99, 'a fractional count is whole frames');
+  assert.strictEqual(s.transport.value.frame, 99);
+  s.handlePlaybackEvent({ type: 'clipInfo', clip: clip('bad', { frames: 0, fps: 25, duration: 4 }) });
+  assert.strictEqual(s.transport.value.maxFrame, 99, 'an unknown count comes from the duration');
+});
+
+test('picture: 100 % follows the display scale', () => {
+  const { s, run } = setup();
+  // 1920 video px at DPR 2 is 960 CSS px: it fits a 1000 px area, so it cannot be dragged sideways.
+  run({ type: 'setPicture', mode: 'actual' }, { type: 'setViewport', size: { w: 1000, h: 800 }, dpr: 2 });
+  run({ type: 'panBy', dx: -300, dy: 0 });
+  assert.strictEqual(s.layout.value.picture.cx, 0.5);
+  run({ type: 'setViewport', size: { w: 1000, h: 800 }, dpr: 1 }, { type: 'panBy', dx: -300, dy: 0 });
+  assert.ok(Math.abs(s.layout.value.picture.cx - (0.5 + 300 / 1920)) < 1e-9, `cx ${s.layout.value.picture.cx}`);
+  run({ type: 'setViewport', size: { w: 1000, h: 800 }, dpr: 2 });
+  assert.strictEqual(s.layout.value.picture.cx, 0.5, 'back to fitting: centred again');
+});
+
+test('cosmetic changes while playing send no playback commands; seeks carry a new seekId', () => {
+  const { engine, run } = setup({ clips: [clip('a'), clip('b')] });
+  run({ type: 'setLayout', layout: 'split' }, { type: 'play' });
+  const id = engine.last('setPlayback')[0].seekId;
+  engine.clear();
+  for (const ratio of [0.1, 0.3, 0.5, 0.7, 0.9]) run({ type: 'setSplit', ratio });
+  run(
+    { type: 'setRailWidth', width: 300 }, { type: 'togglePanel', panel: 'speed' }, { type: 'toggleShortcuts' },
+    { type: 'setViewport', size: { w: 640, h: 360 } }, { type: 'zoomBy', factor: 2 }, { type: 'setVolume', volume: 0.5 },
+  );
+  assert.deepStrictEqual(engine.callsOf('setPlayback'), []);
+  run({ type: 'seekFrame', frame: 30 });
+  const plans = engine.callsOf('setPlayback');
+  assert.strictEqual(plans.length, 1);
+  assert.deepStrictEqual([plans[0][0].seekId > id, plans[0][0].frame], [true, 30]);
+  run({ type: 'setRate', rate: 2 });
+  assert.strictEqual(engine.last('setPlayback')[0].seekId, plans[0][0].seekId, 'a speed change is not a seek');
+});
+
+test('the bundle exposes only the facade and frozen constants', () => {
+  assert.deepStrictEqual(Object.keys(Session).sort(),
+    ['LOADING_DELAY_MS', 'MAX_VIDEOS_LIMIT', 'RATE_MAX', 'RATE_MIN', 'RATE_PRESETS', 'SessionController', 'TOAST_MS']);
+  assert.ok(Object.isFrozen(Session.RATE_PRESETS));
+  assert.deepStrictEqual([Session.RATE_MIN, Session.RATE_MAX], [0.25, 4]);
 });
 
 let failed = 0;

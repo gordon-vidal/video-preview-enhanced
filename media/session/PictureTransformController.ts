@@ -52,26 +52,27 @@ const isZoomed = (t: Transform): boolean => (t.mode === 'actual' ? Math.abs(t.zo
 export class PictureTransformController {
   private readonly transform: Signal<Transform>;
   private readonly viewport = signal<Size>({ w: 0, h: 0 });
+  private dpr = 1;
   readonly view: ReadonlySignal<PictureView>;
 
-  constructor(
-    initialMode: PictureMode,
-    private readonly source: ReadonlySignal<Size>,
-    private readonly dpr = 1,
-  ) {
+  constructor(initialMode: PictureMode, private readonly source: ReadonlySignal<Size>) {
     this.transform = signal(fresh(initialMode));
     this.view = computed(() => {
       const t = this.transform.value;
-      return { mode: t.mode, zoom: t.zoom, cx: t.cx, cy: t.cy, zoomed: isZoomed(t) };
+      return Object.freeze({ mode: t.mode, zoom: t.zoom, cx: t.cx, cy: t.cy, zoomed: isZoomed(t) });
     });
   }
 
-  get viewportSize(): ReadonlySignal<Size> { return this.viewport; }
-
-  setViewport(size: Size): void {
+  /** A new area or display scale keeps the view, clamped to what the new geometry allows. */
+  setViewport(size: Size, dpr?: number): void {
     if (!(size.w >= 0 && size.h >= 0)) return;
-    this.viewport.value = { w: size.w, h: size.h };
+    if (dpr !== undefined && Number.isFinite(dpr) && dpr > 0) this.dpr = dpr;
+    this.viewport.value = Object.freeze({ w: size.w, h: size.h });
     this.apply(this.clamped(this.transform.peek()));
+  }
+
+  mode(): PictureMode {
+    return this.transform.peek().mode;
   }
 
   setMode(mode: PictureMode): boolean {

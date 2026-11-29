@@ -23,7 +23,13 @@ export class NoticeQueue {
       .map((q) => q.spec);
   }
 
-  push(spec: NoticeSpec): void {
+  /** Keeps a frozen copy: the sender's object can change afterwards without touching the queue. */
+  push(input: NoticeSpec): void {
+    const spec: NoticeSpec = Object.freeze({
+      id: input.id, priority: RANK[input.priority] === undefined ? 'info' : input.priority, text: input.text,
+      actions: Object.freeze(input.actions.map((a) => Object.freeze({ id: a.id, label: a.label }))),
+      dismissible: input.dismissible,
+    });
     const list = this.items.peek();
     const old = list.find((q) => q.spec.id === spec.id);
     const entry = { spec, seq: old ? old.seq : this.seq++ };
@@ -62,7 +68,7 @@ export class ToastPresenter {
   show(text: string, ms = TOAST_MS): void {
     if (!text) return;
     this.clearTimer();
-    this.current.value = { id: this.nextId++, text };
+    this.current.value = Object.freeze({ id: this.nextId++, text });
     this.timer = this.scheduler.setTimeout(() => { this.timer = null; this.current.value = null; }, ms);
   }
 
@@ -113,7 +119,7 @@ export class PanelAndChromeManager {
 
   openPanel(id: PanelId, subpage: string | null = null): void {
     this.overlayState.value = null;
-    this.panelState.value = { id, subpage };
+    this.panelState.value = Object.freeze({ id, subpage });
   }
 
   togglePanel(id: PanelId): void {
@@ -147,7 +153,7 @@ export class PanelAndChromeManager {
     if (this.closeOverlay()) return true;
     const p = this.panelState.peek();
     if (p && p.subpage) {
-      this.panelState.value = { id: p.id, subpage: null };
+      this.panelState.value = Object.freeze({ id: p.id, subpage: null });
       return true;
     }
     return this.closePanel();

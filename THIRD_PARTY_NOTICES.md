@@ -5,10 +5,11 @@ component: a decode-only WebAssembly build of FFmpeg, made with libav.js. Everyt
 else in the package (`src/`, `media/*.js`, `media/*.css`) is this project's own code
 under the MIT licence, with no runtime npm dependencies.
 
-## Webview UI libraries (bundled into `media/dist/webview-ui.js`)
+## Webview UI libraries (bundled into `media/dist/webview-ui.js` and `media/dist/session-core.js`)
 
 `media/dist/webview-ui.js` is built by `npm run build:ui` from `media/ui/` and bundles the following
-MIT-licensed libraries (including their bundled transitive dependencies). They are declared as
+MIT-licensed libraries (including their bundled transitive dependencies); `media/dist/session-core.js`
+(`npm run build:session`, from `media/session/`) bundles `@preact/signals-core` only. They are declared as
 `devDependencies` in `package.json` so `node_modules` is not shipped in the VSIX; their full
 upstream copyright notices and MIT licence texts are included below.
 

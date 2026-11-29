@@ -260,7 +260,8 @@ export type CompareCommand =
   | { readonly type: 'pickVideo' };
 
 export type PictureCommand =
-  | { readonly type: 'setViewport'; readonly size: Size }
+  /** The picture area, and device pixels per CSS pixel (100 % shows one video pixel per device pixel). */
+  | { readonly type: 'setViewport'; readonly size: Size; readonly dpr?: number }
   | { readonly type: 'cyclePicture' }
   | { readonly type: 'setPicture'; readonly mode: PictureMode }
   /** Ctrl+wheel / zoom keys: multiply the zoom keeping the picture point under `at` (default: the middle). */
@@ -349,9 +350,12 @@ export interface ISessionController {
 export interface PlaybackPlan {
   readonly playing: boolean;
   readonly rate: number;
-  /** The decoder starts over by itself (Loop with no A-B range). */
+  /** The decoder starts over by itself (Loop with no looping A-B range). */
   readonly loop: boolean;
   readonly clockId: ClipId | null;
+  /** Counts discontinuous seeks: the engine moves to `frame` only when this changed since its last plan. */
+  readonly seekId: number;
+  /** The clock frame of the last seek (or of the plan's start); the engine's own playback runs on from it. */
   readonly frame: number;
   readonly tiles: readonly { readonly clipId: ClipId; readonly offset: TileOffset }[];
 }

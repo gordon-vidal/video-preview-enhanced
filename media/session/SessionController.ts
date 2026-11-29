@@ -1,10 +1,11 @@
-import { batch, computed, effect, untracked, type ReadonlySignal } from '@preact/signals-core';
+import { batch, computed, effect, signal, untracked, type ReadonlySignal } from '@preact/signals-core';
 import { AbRangeManager } from './AbRangeManager';
 import { CompareCoordinator, tileLetter } from './CompareCoordinator';
+import { deepFreeze } from './freeze';
 import type {
   AbEnd, ChromeAvailability, ChromeView, ClipId, ClipInfo, HostCommand, HostEvent, IMediaEngine, IPlatformHost,
   IScheduler, ISessionController, LayoutView, PanelId, PlatformCapabilities, PlaybackEvent, PlaybackPlan,
-  SessionCommand, SessionDeps, Size, TransportView,
+  SessionCommand, SessionDeps, Size, TileOffset, TransportView,
 } from './contracts';
 import { PanelAndChromeManager } from './PanelAndChromeManager';
 import { PictureTransformController } from './PictureTransformController';
@@ -17,6 +18,8 @@ const formatTime = (t: number): string => {
   const m = Math.floor(t / 60);
   return `${m}:${(t - m * 60).toFixed(2).padStart(5, '0')}`;
 };
+
+const IN_STEP: TileOffset = Object.freeze({ unit: 'frames', value: 0 });
 
 const unreachable = (x: never): never => { throw new Error(`Unhandled ${JSON.stringify(x)}`); };
 
@@ -44,6 +47,8 @@ export class SessionController implements ISessionController {
   private readonly available: ChromeAvailability;
   private readonly cleanups: (() => void)[] = [];
   private readonly engineClips = new Set<ClipId>();
+  /** Bumped by every discontinuous seek (PlaybackPlan.seekId). */
+  private readonly seekId = signal(0);
   private disposed = false;
 
   constructor(deps: SessionDeps) {
@@ -77,7 +82,7 @@ export class SessionController implements ISessionController {
       const p = this.prefs.prefs.value;
       const fps = c && c.fps > 0 ? c.fps : 24;
       const frame = this.clock.frame.value;
-      return {
+      return deepFreeze({
         clockId: c ? c.id : null,
         playing: this.clock.playing.value,
         frame,
@@ -91,16 +96,16 @@ export class SessionController implements ISessionController {
         onEnd: p.onEnd,
         loading: this.clock.loading.value,
         ab: this.ab.view.value,
-      };
+      });
     });
     this.layout = computed(() => {
       const s = this.compare.view.value;
       const n = s.tiles.length;
-      return {
+      return deepFreeze({
         mode: n === 0 ? 'empty' : n === 1 ? 'single' : 'compare',
         tiles: s.tiles.map((c, index) => ({
           clipId: c.id, index, letter: tileLetter(index), name: c.name,
-          offset: s.offsets[c.id] ?? { unit: 'frames', value: 0 },
+          offset: s.offsets[c.id] ?? IN_STEP,
           isClock: c.id === s.clockId, isSound: c.id === s.soundId, isSpotlight: c.id === s.spotlightId,
         })),
         layout: s.layout,
@@ -111,11 +116,11 @@ export class SessionController implements ISessionController {
         maxVideos: s.maxVideos,
         canAdd: n >= 1 && n < s.maxVideos,
         picture: this.picture.view.value,
-      };
+      });
     });
     this.chrome = computed(() => {
       const p = this.prefs.prefs.value;
-      return {
+      return deepFreeze({
         panel: this.ui.panel.value,
         overlay: this.ui.overlay.value,
         notices: this.ui.notices.ordered(),
@@ -128,14 +133,23 @@ export class SessionController implements ISessionController {
         focusMode: this.ui.focusMode.value,
         transcode: p.transcode,
         available: this.available,
-      };
+      });
+    });
+    // Only what the engine plays from: a split drag, a rail resize or a panel never reaches it.
+    const playbackKey = computed(() => {
+      const s = this.compare.view.value;
+      const p = this.prefs.prefs.value;
+      void this.ab.view.value;
+      return JSON.stringify([
+        this.clock.playing.value, p.rate, p.onEnd === 'loop' && !this.ab.loops(), s.clockId, this.seekId.value,
+        s.tiles.map((c) => [c.id, s.offsets[c.id] ?? IN_STEP]),
+      ]);
     });
 
     this.cleanups.push(
       effect(() => this.syncEngineClips(this.compare.view.value.tiles)),
       effect(() => {
-        // The plan follows these; the position itself reaches the engine through seeks, not every shown frame.
-        void [this.compare.view.value, this.prefs.prefs.value, this.clock.playing.value, this.ab.view.value];
+        void playbackKey.value;
         untracked(() => this.engine.setPlayback(this.plan()));
       }),
       effect(() => {
@@ -174,6 +188,10 @@ export class SessionController implements ISessionController {
     if (this.disposed) return;
     this.disposed = true;
     for (const fn of this.cleanups.splice(0)) fn();
+    // The session owns what it opened: nothing plays or stays open after it.
+    this.engine.setPlayback({ ...this.plan(), playing: false });
+    for (const id of [...this.engineClips]) this.engine.closeClip(id);
+    this.engineClips.clear();
     this.clock.dispose();
     this.ui.dispose();
   }
@@ -231,7 +249,7 @@ export class SessionController implements ISessionController {
         if (this.layout.peek().canAdd) this.send({ type: 'pickVideo', exclude: this.compare.ids() });
         else if (this.compare.count() > 0) this.toast(`Maximum ${this.compare.view.peek().maxVideos} videos reached`);
         return;
-      case 'setViewport': this.picture.setViewport(cmd.size); return;
+      case 'setViewport': this.picture.setViewport(cmd.size, cmd.dpr); return;
       case 'cyclePicture': {
         const mode = this.picture.cycle();
         this.prefs.update({ picture: mode });
@@ -291,9 +309,8 @@ export class SessionController implements ISessionController {
     const c = this.compare.clock.peek();
     if (!c) return;
     const frame = this.clock.frame.peek();
-    const mark = { frame, time: frame / this.clock.fps() };
-    if (reset) this.ab.set(end, mark);
-    else this.ab.toggle(end, mark);
+    if (reset) this.ab.set(end, frame, this.clock.fps());
+    else this.ab.toggle(end, frame, this.clock.fps());
     const { a, b } = this.ab.view.peek();
     if (a && b) this.toast(`A–B range ${formatTime(a.time)} – ${formatTime(b.time)} (loop and export)`);
     else if (a) this.toast(`Range start ${formatTime(a.time)} (B sets the end)`);
@@ -325,7 +342,7 @@ export class SessionController implements ISessionController {
     switch (e.type) {
       case 'sessionState':
         this.ab.clear();
-        this.compare.load(e.clips, e.maxVideos);
+        this.compare.load(e.clips, e.order, e.maxVideos);
         this.clock.resetForClock(false);
         this.ui.setCapture(e.capture);
         return;
@@ -336,6 +353,8 @@ export class SessionController implements ISessionController {
       case 'replaceTile': {
         const wasClock = this.compare.clock.peek()?.id === e.oldId;
         this.withClock('reset', () => this.compare.replace(e.oldId, e.clip));
+        // A reload of the same id is a new decoder: its old wait is over.
+        if (e.clip.id === e.oldId) this.clock.retainWaiting(this.compare.ids(), [e.oldId]);
         if (wasClock && e.autoPlay) this.clock.play();
         return;
       }
@@ -350,7 +369,13 @@ export class SessionController implements ISessionController {
         this.clock.pause();
         this.afterSeek(this.clock.seekFrame(e.frame));
         return;
-      case 'prefs': this.prefs.update(e.prefs); return;
+      case 'prefs':
+        this.prefs.update(e.prefs);
+        // Only a picture choice that differs from the live one resets the view (and so the zoom).
+        if (e.prefs.picture !== undefined && this.prefs.prefs.peek().picture !== this.picture.mode()) {
+          this.picture.setMode(this.prefs.prefs.peek().picture);
+        }
+        return;
       default: unreachable(e);
     }
   }
@@ -362,12 +387,12 @@ export class SessionController implements ISessionController {
         if (e.clipId !== clockId) return;
         this.clock.onClockFrame(e.frame);
         const wrap = this.ab.wrapTarget(this.clock.frame.peek(), this.clock.playing.peek());
-        if (wrap !== null) this.afterSeek(this.clock.seekFrame(wrap), true);
+        if (wrap !== null) this.afterSeek(this.clock.seekFrame(wrap));
         return;
       }
       case 'ended': {
         if (e.clipId !== clockId) return;
-        const d = this.clock.decideEnd(this.ab.endTarget(), e.natural, this.available.nextInFolder);
+        const d = this.clock.decideEnd(this.ab.endTarget(this.clock.maxFrame()), e.natural, this.available.nextInFolder);
         if (d.action === 'range' || d.action === 'loop') {
           this.afterSeek(this.clock.seekFrame(d.action === 'range' ? d.frame : 0), true);
           this.clock.play();
@@ -381,7 +406,7 @@ export class SessionController implements ISessionController {
       case 'clipInfo':
         if (this.compare.updateInfo(e.clip) && e.clip.id === clockId) {
           this.clock.clampToClock();
-          this.ab.clampTo(this.clock.maxFrame(), this.clock.fps());
+          this.ab.retime(this.clock.fps(), this.clock.maxFrame());
         }
         return;
       case 'error':
@@ -403,6 +428,8 @@ export class SessionController implements ISessionController {
     if (before?.id !== after?.id) {
       if (change === 'retime' && before && after) {
         this.clock.retime(before.fps);
+        this.ab.retime(this.clock.fps(), this.clock.maxFrame());
+        this.seekId.value++;
       } else {
         this.ab.clear();
         this.clock.resetForClock(false);
@@ -411,11 +438,14 @@ export class SessionController implements ISessionController {
     return out;
   }
 
-  /** A seek reached the engine: a new plan while playing, the exact frames while paused. */
+  /**
+   * A discontinuous seek: a new plan revision (the engine moves there), plus the exact frames while paused. `force`
+   * restarts from the frame even when the position did not change (the end of the file back to A).
+   */
   private afterSeek(frame: number | null, force = false): void {
     if (frame === null && !force) return;
-    if (this.clock.playing.peek()) this.engine.setPlayback(this.plan());
-    else this.showFrames();
+    this.seekId.value++;
+    if (!this.clock.playing.peek()) this.showFrames();
   }
 
   private afterOffset(changed: boolean): void {
@@ -439,13 +469,14 @@ export class SessionController implements ISessionController {
     const s = this.compare.view.peek();
     const p = this.prefs.prefs.peek();
     return {
-      playing: this.clock.playing.peek(), rate: p.rate, loop: p.onEnd === 'loop' && !this.ab.isSet(), clockId: s.clockId,
-      frame: this.clock.frame.peek(), tiles: s.tiles.map((c) => ({ clipId: c.id, offset: s.offsets[c.id] ?? { unit: 'frames', value: 0 } })),
+      playing: this.clock.playing.peek(), rate: p.rate, loop: p.onEnd === 'loop' && !this.ab.loops(), clockId: s.clockId,
+      seekId: this.seekId.peek(), frame: this.clock.frame.peek(), tiles: s.tiles.map((c) => ({ clipId: c.id, offset: s.offsets[c.id] ?? IN_STEP })),
     };
   }
 
   private syncEngineClips(tiles: readonly ClipInfo[]): void {
     const want = new Set(tiles.map((c) => c.id));
+    untracked(() => this.clock.retainWaiting([...want]));
     for (const id of [...this.engineClips]) {
       if (!want.has(id)) { this.engineClips.delete(id); this.engine.closeClip(id); }
     }

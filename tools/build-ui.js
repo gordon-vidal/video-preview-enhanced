@@ -5,6 +5,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const esbuild = require('esbuild');
+const { signalsSharedPlugin } = require('./build-core');
 
 const root = path.join(__dirname, '..');
 const entry = path.join(root, 'media', 'ui', 'index.ts');
@@ -28,6 +29,7 @@ async function build() {
     target: 'chrome114',
     minify: true,
     legalComments: 'none',
+    plugins: [signalsSharedPlugin],
     banner: { js: BANNER },
     // Same bytes on every machine: no absolute paths or timestamps in the output.
     logLevel: 'silent',
