@@ -1228,7 +1228,8 @@ master it was anchored on, and `syncMaster(t)` re-anchors at a time sampled on t
 loses or stops owning the clock, so unmute, dry sound and rest hand over without a jump. The engine's `now`,
 `anchor` and audio handoff use it; the phase decisions stay in `playbackPhase`. The behind policy (every frame vs
 skip, the switch to every frame when skipping does not keep up, non-reference dropping with its doubling hold, fast
-preview, recovery) is `transport.createCatchUp()`; the engine keeps the logs, worker messages and keyframe skips.
+preview, recovery) is `transport.createCatchUp()`; a user seek, pause, rate or setting change starts a new episode,
+the engine's own keyframe skips do not. The engine keeps the logs, worker messages and keyframe skips.
 `test/unit/media_clock_test.js` covers both with the real `AudioOutput` on a drifting, slow-waking fake audio clock.
 Not moved: the engine's starved-stream holds and `settled`.
 

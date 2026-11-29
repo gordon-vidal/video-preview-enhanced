@@ -27,6 +27,7 @@ export class MediaClock {
   private onAudio = false;
   private held: number | null = null;
   private follower: (() => number) | null = null;
+  private gen = 0;
   private readonly listeners = new Set<Listener>();
 
   constructor(
@@ -49,7 +50,10 @@ export class MediaClock {
     this.r = rate;
     this.onAudio = !!this.src()?.master(rate);
     const e = { mediaT, at: this.at, rate, why };
+    // A listener that anchors again supersedes this event: the rest hear only the newer one.
+    const gen = ++this.gen;
     for (const cb of [...this.listeners]) {
+      if (gen !== this.gen) return;
       try { cb(e); } catch (error) { this.report(error); }
     }
   }

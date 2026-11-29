@@ -1981,6 +1981,7 @@ function createEngine(env) {
       if (!this.playing) return;
       this.pauseT = this.now();
       this.playing = false;
+      this.catchUpPolicy.reset();
       if (this.remoteStream) this.worker.postMessage({ type: 'playback', playing: false });
       this.stopAudio();
       this.audioOutput.restLater();
@@ -2462,6 +2463,7 @@ function createEngine(env) {
       if (this.vmode === undefined) return; // keys before the decoder is ready
       if (this.meta.live) return; // a live stream plays from the live edge (Open Video URL…)
       if (!stepping) this.clearStepGoal();
+      this.catchUpPolicy.reset();
       force ||= this.transportErrors?.stopped(this.gen) === true;
       const dur = this.meta.duration || 0;
       const r = Math.max(0, dur ? Math.min(rel, dur - 0.5 / (this.fps || 30)) : rel);
@@ -2822,6 +2824,7 @@ function createEngine(env) {
       if (r === this.rate) return;
       const now = this.now();
       this.rate = r;
+      this.catchUpPolicy.reset();
       this.stopAudio();
       this.anchor(now, 'rate');
       if (this.pauseT !== undefined && !this.playing) this.pauseT = now;

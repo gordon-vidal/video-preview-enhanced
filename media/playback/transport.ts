@@ -264,10 +264,14 @@ export function createCatchUp() {
       const since = (ms: number) => !state.behindUntil || now > state.behindUntil + ms;
       return { nonRef: state.nonRef && since(state.nonRefHold), fast: state.fast && since(HOLD_MS) };
     },
-    skipped(now: number) { state.skips.push(now); },
+    skipped(now: number) {
+      state.skips = [...state.skips.filter((x) => now - x < SKIP_WINDOW_MS), now].slice(-SKIPS_TOO_MANY);
+    },
     nothingToSkip() { state.autoEvery = true; },
+    /** A user seek, pause, rate or setting change: a new episode. Keyframe skips do not call this. */
     reset() {
       state.autoEvery = false;
+      state.behindUntil = 0;
       state.skips = [];
     },
     snapshot: (whenSlow: WhenSlow) => ({

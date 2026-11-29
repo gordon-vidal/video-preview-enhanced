@@ -214,3 +214,60 @@ test('catch-up: recovery hysteresis for non-reference dropping and fast preview'
   c.clearBehind();
   assert.deepEqual(c.settle(30100), { nonRef: true, fast: true }, 'not behind at all');
 });
+
+test('a nested anchor supersedes the outer one for listeners that have not seen it yet', () => {
+  const clock = createVirtualClock();
+  const media = new MediaClock(clock, null);
+  const second = [];
+  let nested = false;
+  media.onAnchor((e) => { if (e.mediaT === 1 && !nested) { nested = true; media.anchor(2, 'seek'); } });
+  media.onAnchor((e) => second.push(e.mediaT));
+  media.anchor(1, 'seek');
+  assert.deepEqual(second, [2]);
+  assert.equal(second.at(-1), media.mediaNow());
+});
+
+test('suspending the audio context while sound owns the clock hands over to the timer', () => {
+  const { clock, ctx, output, media } = audioRig({ driftPpm: 800 });
+  output.updateLive(0);
+  media.anchor(0, 'play');
+  assert.equal(media.master(), 'audio');
+  clock.advance(4000);
+  const before = media.mediaNow();
+  near(before, 4 * 1.0008, 1e-6);
+  ctx.suspend();
+  output.stateChanged();
+  assert.equal(output.running(), false);
+  near(media.mediaNow(), before, 1e-9);
+  assert.equal(media.syncMaster(media.mediaNow()), true);
+  assert.equal(media.master(), 'timer');
+  near(media.mediaNow(), before, 1e-9);
+  clock.advance(1000);
+  near(media.mediaNow(), before + 1);
+});
+
+test('catch-up: skip history keeps only the skips that can still count', () => {
+  const c = transport.createCatchUp();
+  const late = (now) => c.late({ now, whenSlow: 'skip', lateBy: 0.7, soft: false, remote: false,
+    fastAllowed: false, skipping: false, speed: null });
+  for (let t = 0; t < 1000; t++) c.skipped(t * 100);
+  assert.ok(c.state.skips.length <= 3, `${c.state.skips.length} kept`);
+  const d = transport.createCatchUp();
+  for (const t of [0, 1000, 2000]) d.skipped(t);
+  assert.equal(d.late({ now: 6000, whenSlow: 'skip', lateBy: 0.7, soft: false, remote: false, fastAllowed: false,
+    skipping: false, speed: null }).autoEvery, false, 'a skip exactly 6 s ago no longer counts');
+  d.skipped(5999);
+  assert.equal(d.late({ now: 6000, whenSlow: 'skip', lateBy: 0.7, soft: false, remote: false, fastAllowed: false,
+    skipping: false, speed: null }).autoEvery, true);
+  assert.equal(late(99900 + 6000).action, 'skip', 'the kept skips are past the window');
+});
+
+test('catch-up: reset forgets the slow episode', () => {
+  const c = transport.createCatchUp();
+  c.late({ now: 0, whenSlow: 'skip', lateBy: 0.7, soft: false, remote: false, fastAllowed: false, skipping: false,
+    speed: 0.1 });
+  c.skipped(0);
+  assert.equal(c.state.autoEvery, true);
+  c.reset();
+  assert.deepEqual([c.state.autoEvery, c.state.skips, c.behind(1)], [false, [], false]);
+});
