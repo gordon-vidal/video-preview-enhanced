@@ -618,8 +618,10 @@ const anySelector = (css, test) => [...selectorsOf(css)].some(test);
   const tokens = read('tokens-vscode.css');
   const sheets = [['player.css', PLAYER], ['compare.css', COMPARE], ['folder-rail.css', read('folder-rail.css')]];
   const defined = new Set([tokens, ...sheets.map(([, css]) => css)].flatMap((css) => [...css.matchAll(/(--vpe-[\w-]+)\s*:/g)].map((m) => m[1])));
-  for (const [name, css] of sheets) {
-    const used = [...new Set([...css.matchAll(/var\((--vpe-[\w-]+)/g)].map((m) => m[1]))];
+  // Scripts read tokens too: var(--vpe-x) in canvas fonts, getPropertyValue('--vpe-x') via xray.js's v('--vpe-x').
+  const scripts = fs.readdirSync(MEDIA).filter((f) => /\.(js|ts|tsx)$/.test(f)).map((f) => [f, read(f)]);
+  for (const [name, src] of [['tokens-vscode.css', tokens], ...sheets, ...scripts]) {
+    const used = [...new Set([...src.matchAll(/(?:var\(|['"`])(--vpe-[\w-]+)/g)].map((m) => m[1]))];
     assert.deepStrictEqual(used.filter((t) => !defined.has(t)), [], `${name}: tokens no stylesheet defines`);
   }
 }
