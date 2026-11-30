@@ -285,7 +285,9 @@ through" fallback as the local setup command — `downloadManaged()` is shared b
 - **Which build:** `setup.chooseBuild` with the host's GPUs and NVIDIA driver (`hardware.detect()` on
   the remote): `lspci`, else the display devices in `/sys/bus/pci/devices` (NVIDIA, Intel, AMD;
   WSL's paravirtual 1414 adapter is skipped); the driver from `/proc/driver/nvidia/version`, else
-  `nvidia-smi` (WSL and many containers have neither lspci nor the /proc file). A known driver caps
+  `nvidia-smi` (WSL and many containers have neither lspci nor the /proc file); on WSL also
+  `/usr/lib/wsl/lib/nvidia-smi`, which an sshd session's PATH leaves out (measured). A stored GPU
+  record with no GPUs on Linux is detected again each session instead of being kept 30 days. A known driver caps
   the release line even with no GPU listed: driver 581.15 (WSL2, RTX 4070) gets 8.1, whose NVENC
   works there; 9.x needs 610+.
 - **Where:** `context.globalStorageUri` of the remote extension host, `ffmpeg-builds/<id>/`, new folder

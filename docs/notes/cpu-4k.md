@@ -82,7 +82,7 @@ byte-identical at full size. So `scale_cuda` now also takes 8-bit 4:2:0 HEVC, AV
 ## What changed
 
 - **`decide.vendorMethod`:** without a GPU test record the method comes from the GPU vendor
-  `hardware.detect()` already reports (WMI on Windows, `lspci` on Linux; nothing is decoded):
+  `hardware.detect()` already reports (the registry on Windows; `lspci` or sysfs plus `nvidia-smi` on Linux; nothing is decoded):
   NVIDIA → `cuda` (scale_cuda), Intel → `qsv` (vpp_qsv, Windows), other Windows GPUs (AMD) →
   `d3d11va` (DXVA2, which `auto` picks, fell behind on the PQ clip), otherwise `auto`. The vendors
   are stored in globalState (`videoPreviewEnhanced.gpus`) and detected again once per session in

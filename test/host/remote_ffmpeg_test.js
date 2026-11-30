@@ -165,7 +165,7 @@ function listAll(dir) {
 
     // The offer comes when a video opens: what Live transcode does, with no claim about this file's speed.
     const text = rf.offerText({ host: 'box', mb: 135 });
-    assert.match(text, /^Video Preview works best in this remote window with ffmpeg on box: Live transcode plays .* smoothly, using its GPU/);
+    assert.match(text, /^Video Preview works best in this remote window with ffmpeg on box: Live transcode streams .* as light H.264, using its GPU/);
     assert.match(text, /Download portable ffmpeg \(~135 MB, no admin\) into the extension's folder on box\?/);
     assert.ok(!/remote stream|slow/i.test(text), 'no pre-Live-transcode wording, nothing measured');
 
@@ -216,7 +216,7 @@ function listAll(dir) {
     const { load } = require('./mock_vscode');
     const clip = path.join(__dirname, '..', '..', 'media', 'probe', 'hevc_10_2160.mkv');
     const noFfmpeg = { 'videoPreviewEnhanced.ffmpegPath': path.join(work, 'no-such-ffmpeg') };
-    async function session({ remote = 'ssh-remote', answer, settings = {} } = {}) {
+    async function session({ remote = 'ssh-remote', answer, settings = {}, asked = true } = {}) {
       const h = load({ settings: { ...noFfmpeg, ...settings } });
       const offers = [];
       const infos = [];
@@ -231,7 +231,9 @@ function listAll(dir) {
       await s.send({ type: 'ready' });
       await s.until((p) => p.some((m) => m.type === 'sessionState'), 15000);
       const soft = async () => { await s.send({ type: 'softVideo', codec: 'hevc', depth: 10 }); await new Promise((r) => setTimeout(r, 100)); };
-      await new Promise((r) => setTimeout(r, 100)); // the offer on open looks for ffmpeg first
+      // The offer on open looks for ffmpeg first (a PATH search, slow on a loaded CI machine).
+      if (asked) await s.until(() => offers.length > 0, 5000);
+      else await new Promise((r) => setTimeout(r, 100));
       return { h, s, offers, infos, soft };
     }
     const hostKey = rf.remoteKey('ssh-remote');
@@ -266,7 +268,7 @@ function listAll(dir) {
 
     // Not asked: WSL (the first-open popup covers it), local windows, decoder builtin, remoteStream off.
     for (const o of [{ remote: 'wsl' }, { remote: null }, { settings: { 'videoPreviewEnhanced.decoder': 'builtin' } }, { settings: { 'videoPreviewEnhanced.remoteStream': 'off' } }]) {
-      x = await session({ ...o, answer: rf.OFFER_DOWNLOAD });
+      x = await session({ ...o, answer: rf.OFFER_DOWNLOAD, asked: false });
       await x.soft();
       assert.strictEqual(x.offers.length, 0, JSON.stringify(o));
       x.s.panel.dispose(); x.h.dispose();
@@ -274,7 +276,7 @@ function listAll(dir) {
 
     // Unsupported CPU: not asked.
     process.env.VPE_TEST_ARCH = 'ia32';
-    x = await session({ answer: rf.OFFER_DOWNLOAD });
+    x = await session({ answer: rf.OFFER_DOWNLOAD, asked: false });
     await x.soft();
     assert.strictEqual(x.offers.length, 0, 'ia32: not asked');
     x.s.panel.dispose(); x.h.dispose();

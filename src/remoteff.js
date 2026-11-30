@@ -55,8 +55,8 @@ const OFFER_NEVER = "Don't Show Again";
 
 /** Shown when a video opens, before anything was measured: no claim about this file's speed. */
 function offerText({ host, mb }) {
-  return `Video Preview works best in this remote window with ffmpeg on ${host}: Live transcode plays 4K, HDR, HEVC, AV1 ` +
-    `and ProRes smoothly, using its GPU when available. Download portable ffmpeg (~${mb} MB, no admin) into the extension's folder on ${host}?`;
+  return `Video Preview works best in this remote window with ffmpeg on ${host}: Live transcode streams 4K, HDR, HEVC, AV1 ` +
+    `and ProRes as light H.264, using its GPU when available. Download portable ffmpeg (~${mb} MB, no admin) into the extension's folder on ${host}?`;
 }
 
 /** globalState OFFER_KEY after an answer: "Don't Show Again" is kept per remote. */
