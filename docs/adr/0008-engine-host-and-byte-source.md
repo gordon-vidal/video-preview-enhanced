@@ -1,6 +1,6 @@
 # 0008: The engine talks to its host through EngineHost and ByteSource
 
-- **Status:** Draft
+- **Status:** Signed off by maintainer (2026-11-30)
 - **Builds on:** [0005: Strict TypeScript, OOP Boundaries & Headless Session Layer](0005-typescript-oop-and-headless-session.md)
 
 ## Decision
