@@ -268,7 +268,7 @@ node test/benchq.js node test/vscode/run.js --quick --grep "case/(startup|native
 | Decoder pool: pictures across segments | `pool.js` `budget` | 600 MB |
 | Decoder pool: bytes per answer | `pool.js` `batchBytes` | 100 MB |
 | Decoder pool: extra workers (one WebAssembly heap each) | `pool.js` `maxWorkers` | min(cores − 2, 6) |
-| File blocks cached for the readers | `engine.js onBlock` | 64 MB |
+| File blocks cached for the readers | `platform/block-cache.ts` `budget` | 64 MB |
 | Frame buffers kept for reuse, per decoder worker | `decoder-worker.js FREE_BYTES` | 64 MB |
 | Seek-bar thumbnails | `thumbs.js cap` | 30 MB |
 | Native frames queued in the extension host | `native.js MAX_QUEUED_FRAMES` | 12 frames |

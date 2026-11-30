@@ -1,8 +1,12 @@
 import type { ByteSource } from './byte-source';
-import type { EngineHost, EngineReport, HostReply, NativeDecoderHost } from './engine-host';
-import { HostThumbnailClient } from './host-thumbnails';
+import type { EngineHost, EngineReport } from './engine-host';
+import type { HostThumbReply } from './host-thumbnails';
 import type { TimerClock } from './timer';
-import { VsCodeByteSource, type WebviewChannel } from './vscode-byte-source';
+import { VsCodeByteSource, type BlockReply, type WebviewChannel } from './vscode-byte-source';
+import { VsCodeNativeDecoder, type NativeWireReply } from './vscode-native-decoder';
+
+/** Host -> page messages for one decoder that its host object answers (media/player-unified.js routes them). */
+export type VsCodeHostReply = BlockReply | HostThumbReply | NativeWireReply;
 
 export interface VsCodeEngineHostOptions {
   /** The page's channel for this decoder (media/player-unified.js tags each message with the clip). */
@@ -14,21 +18,16 @@ export interface VsCodeEngineHostOptions {
 
 /** The engine inside a VS Code webview: today's wire protocol to src/, unchanged (docs/notes/engine-host-seam.md). */
 export class VsCodeEngineHost implements EngineHost {
-  readonly native: NativeDecoderHost;
+  readonly native: VsCodeNativeDecoder;
   private readonly channel: WebviewChannel;
   private readonly page: number | undefined;
-  private readonly thumbs: HostThumbnailClient;
   private readonly sources = new Set<VsCodeByteSource>();
   private disposed = false;
 
   constructor(o: VsCodeEngineHostOptions) {
     this.channel = o.channel;
     this.page = o.page;
-    this.thumbs = new HostThumbnailClient(o.channel, o.page, o.clock);
-    this.native = {
-      post: (m) => { if (!this.disposed) this.channel.postMessage({ type: 'nd', m }); },
-      thumbnail: (ask, signal) => (this.disposed ? Promise.resolve(null) : this.thumbs.request(ask, signal)),
-    };
+    this.native = new VsCodeNativeDecoder(o.channel, o.page, o.clock);
   }
 
   openBytes(size: number): ByteSource {
@@ -41,16 +40,20 @@ export class VsCodeEngineHost implements EngineHost {
 
   report(report: EngineReport): void { if (!this.disposed) this.channel.postMessage(report); }
 
-  receive(reply: HostReply): void {
+  /** A reply the page routed to this decoder; other message types are ignored. */
+  receive(reply: VsCodeHostReply): void {
     if (this.disposed) return;
-    if (reply.type === 'thumb') { this.thumbs.receive(reply); return; }
-    for (const source of this.sources) if (source.deliver(reply)) return;
+    switch (reply.type) {
+      case 'block': for (const source of this.sources) if (source.deliver(reply)) return; break;
+      case 'thumb': case 'nd': case 'ndv': case 'nda': case 'resize': this.native.receive(reply); break;
+      default: break;
+    }
   }
 
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.thumbs.dispose();
+    this.native.dispose();
     for (const source of this.sources) source.dispose();
     this.sources.clear();
   }

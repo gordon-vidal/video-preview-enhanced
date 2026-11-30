@@ -142,7 +142,7 @@ async function open(file, o = {}) {
           o.onRead?.(m.pos, n);
           const buf = Buffer.alloc(n);
           if (n) fs.readSync(fd, buf, 0, n, m.pos);
-          P.player.onBlock(m.pos, new Uint8Array(buf.buffer, buf.byteOffset, n));
+          host.receive({ type: 'block', pos: m.pos, data: new Uint8Array(buf.buffer, buf.byteOffset, n) });
         });
       },
     } });

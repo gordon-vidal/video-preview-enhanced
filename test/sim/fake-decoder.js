@@ -278,8 +278,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
     stall(ms) { stallUntil = clock.now() + ms; },
     /** Test knob: the paused decoder moves on by itself to picture k (a picture due after a pause), and wakes. */
     driftTo(k) { run.hi = Math.max(run.hi, k); p.pauseT = pics[k].t; p.shownStale = true; hooks.wake(); },
-    setVolume() {}, onBlock() {}, onWorker() {}, onNativeVideo() {}, onNativeAudio() {}, onHostThumb() {},
-    onExactFrame() {}, onStream() {}, onResize() {}, thumbnail() { return false; }, thumbnailLeave() {},
+    setVolume() {}, onExactFrame() {}, onStream() {}, thumbnail() { return false; }, thumbnailLeave() {},
     draw() {}, bufferedRanges: () => [], statsText: () => `fake ${clip.id}`,
     dispose() {
       if (p.disposed) return;

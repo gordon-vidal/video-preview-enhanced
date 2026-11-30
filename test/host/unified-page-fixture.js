@@ -55,14 +55,13 @@ function settle(fn, after) {
 function stubPlayer(clip, host, hooks) {
   const p = {
     clip, hooks, calls: [], disposed: false, playing: false, frame: 0, ready: true,
-    onBlock: (...a) => p.calls.push(['block', ...a]),
-    onWorker: (m) => p.calls.push(['nd', m]),
-    onNativeVideo: (m) => p.calls.push(['ndv', m]),
-    onNativeAudio: (m) => p.calls.push(['nda', m]),
-    onHostThumb: (m) => p.calls.push(['thumb', m]),
+    // What the page routes to the decoder's host object (media/platform VsCodeEngineHost.receive).
+    engineHost: {
+      receive: (m) => p.calls.push(m.type === 'block' ? ['block', m.pos, m.data, m.error] : m.type === 'nd' ? ['nd', m.m] : [m.type, m]),
+      dispose() {},
+    },
     onExactFrame: (m) => p.calls.push(['exactFrame', m]),
     onStream: (m) => p.calls.push(['stream', m]),
-    onResize: (m) => p.calls.push(['resize', m]),
     seekFrame: (f) => { p.frame = f; p.calls.push(['seek', f]); },
     setRate: (r) => p.calls.push(['rate', r]),
     setLoop: (l) => p.calls.push(['loop', l]),

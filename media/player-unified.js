@@ -40,31 +40,22 @@
    *   clock?: any }} BootEnv
    */
 
+  /** Bytes, host thumbnails and the native decoder's replies: the decoder's own host object reads them. @param {any} p @param {any} m */
+  const toEngineHost = (p, m) => { if (p.engineHost) p.engineHost.receive(m); };
   /**
-   * Host -> page messages only a decoder reads, and the player method each one goes to (media/player.js and
-   * media/compare.js route the same ones). The target is the message's clipId (or Compare's `key`); with one video an
-   * untagged message goes to it.
+   * Host -> page messages only a decoder reads, and where each one goes. The target is the message's clipId (or
+   * Compare's `key`); with one video an untagged message goes to it.
    * @type {Record<string, (p: any, m: any) => void>}
    */
   const DECODER_ROUTES = {
-    block: (p, m) => { if (typeof p.onBlock === 'function') p.onBlock(m.pos, m.data, m.error); },
-    resize: (p, m) => {
-      if (typeof p.onResize === 'function') p.onResize(m);
-      else if (typeof p.refreshNativeFrame === 'function') p.refreshNativeFrame(false);
-    },
-    nd: (p, m) => {
-      if (typeof p.onNd === 'function') { p.onNd(m.m); return; }
-      // Compare's native tiles learn their decoded size this way (media/compare.js 'nd').
-      if (m.m && m.m.type === 'size' && p.info && p.info.video && typeof p.updateNativeSize === 'function') {
-        Object.assign(p.info.video, { width: m.m.width, height: m.m.height });
-        p.updateNativeSize();
-      } else if (typeof p.onWorker === 'function') p.onWorker(m.m);
-    },
-    ndv: (p, m) => { if (typeof p.onNativeVideo === 'function') p.onNativeVideo(m); },
-    nda: (p, m) => { if (typeof p.onNativeAudio === 'function') p.onNativeAudio(m); },
-    // media/engine.js onHostThumb answers only its own page's replies; the host adapter takes the envelope off, so
-    // routeDecoder puts the page id back on.
-    thumb: (p, m) => { if (typeof p.onHostThumb === 'function') p.onHostThumb(m); },
+    block: toEngineHost,
+    resize: toEngineHost,
+    nd: toEngineHost,
+    ndv: toEngineHost,
+    nda: toEngineHost,
+    // Host thumbnails answer only their own page's replies; the host adapter takes the envelope off, so routeDecoder
+    // puts the page id back on.
+    thumb: toEngineHost,
     exactFrame: (p, m) => { if (typeof p.onExactFrame === 'function') p.onExactFrame(m); },
     stream: (p, m) => { if (typeof p.onStream === 'function') p.onStream(m); },
   };

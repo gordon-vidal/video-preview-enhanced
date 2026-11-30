@@ -63,18 +63,19 @@ const logs = [];
 const trackEvents = [];
 let ready;
 let readyP;
-const engine = globalThis.createEngine({
-  host: new globalThis.VpePlatform.VsCodeEngineHost({ page: undefined, channel: {
+const host = new globalThis.VpePlatform.VsCodeEngineHost({ page: undefined, channel: {
     postMessage: (m) => {
       if (m.type !== 'readBlock') return;
       setImmediate(() => {
         const n = Math.max(0, Math.min(m.len, size - m.pos));
         const buf = Buffer.alloc(n);
         if (n) fs.readSync(fd, buf, 0, n, m.pos);
-        player.onBlock(m.pos, new Uint8Array(buf.buffer, buf.byteOffset, n));
+        host.receive({ type: 'block', pos: m.pos, data: new Uint8Array(buf.buffer, buf.byteOffset, n) });
       });
     },
-  } }),
+  } });
+const engine = globalThis.createEngine({
+  host,
   canvas,
   log: (x) => { logs.push(x); if (LOG) console.log(`    ${x}`); },
   showMessage: (a, b) => { if (a) logs.push(`MESSAGE ${a} ${b || ''}`); },

@@ -1,21 +1,22 @@
 # Engine host seam: ByteSource and EngineHost
 
-Status: implemented on `refactor/engine-host-seam` (ADR [0008](../adr/0008-engine-host-and-byte-source.md), proposed).
+Status: implemented (ADR [0008](../adr/0008-engine-host-and-byte-source.md), signed off), with the native decoder's
+replies behind `NativeDecoderHost`.
 Goal: `media/engine.js` runs outside VS Code (a web or PWA build) without changing the wire protocol to `src/`.
 
 ## Shape
 
 ```text
 media/engine.js ── report() · native.post() · native.thumbnail() ──▶ EngineHost
-      │                                                              ├─ VsCodeEngineHost ── postMessage ──▶ src/ (unchanged)
+      │  ◀── native.onReply(NativeReply) ──────────────────────────── ├─ VsCodeEngineHost ── postMessage ──▶ src/ (unchanged)
+      │                                                              │    └─ VsCodeNativeDecoder: nd out; thumb, nd, ndv, nda, resize in
       │                                                              └─ BlobEngineHost (web: native = null)
       └─ BlockCache ── read(pos, len, signal) ──▶ ByteSource
                                                   ├─ VsCodeByteSource: readBlock out, block back
                                                   └─ BlobByteSource: File / Blob .slice().arrayBuffer()
 
-page routes (media/player-unified.js DECODER_ROUTES)
-  block, thumb            ─▶ engine.onBlock / onHostThumb ─▶ host.receive()
-  nd, ndv, nda, resize    ─▶ engine methods, as before (native decoder replies)
+page routes (media/player-unified.js DECODER_ROUTES): block, thumb, nd, ndv, nda, resize
+  ─▶ the clip's VsCodeEngineHost.receive(raw) ─▶ its byte source, thumbnail client, or parsed into a NativeReply
 ```
 
 All of it is strict TypeScript in `media/platform/`, bundled to `media/dist/platform-core.js` (`VpePlatform`,
@@ -38,11 +39,21 @@ Page → host. Every one of these went through `env.vscode.postMessage` before; 
 
 Host → page → engine:
 
-| Message | Goes to | Now |
+| Message | Before the seam | Now |
 |---|---|---|
 | `block {pos, data, error?}` | `engine.onBlock` | `host.receive` → the waiting `VsCodeByteSource` read |
 | `thumb {page, id, rel, w, h, fmt, data, next?, more?, end?, kn?, cpu?, gpu?}` | `engine.onHostThumb` | `host.receive` → `HostThumbnailClient` |
-| `nd {m}` (`streams`, `link`, `configured`, `batch`, `seeked`, `size`, `transcodeInfo`, `fillBatch`, `sharpFrame`, `quickFrame`, `subs`, `log`, `error` ...), `ndv`, `nda`, `resize` | `engine.onWorker`, `onNativeVideo`, `onNativeAudio`, `refreshNativeFrame` | unchanged: the native decoder's replies, routed by the page |
+| `nd {m}` (`streams`, `link`, `transport`, `refresh`, `configured`, `batch`, `seeked`, `transcodeInfo`, `fillBatch`, `sharpFrame`, `quickFrame`, `subs`, `log`, `error` ...) | `engine.onWorker` | `host.receive` → `{type: 'message'}` → `engine.onWorker` |
+| `nd {m: {type: 'size', width, height}}` | the page set the size and label itself | `{type: 'message'}` → the same, in the engine (no wake, no `onMeta`, as before) |
+| `ndv {gen, t, src?, w, h, ys, data}` | `engine.onNativeVideo` | `{type: 'video', frame}` → `engine.onNativeVideo` |
+| `nda {gen, t, rate, n, data}` | `engine.onNativeAudio` | `{type: 'audio', audio}` → `engine.onNativeAudio` |
+| `resize {tiles}` | `engine.refreshNativeFrame(false)` | `{type: 'resize'}` → `engine.refreshNativeFrame(false)` |
+
+The "Now" column goes through `VsCodeEngineHost.receive`; for the last five, `VsCodeNativeDecoder` parses the message
+into a `NativeReply` (`media/platform/engine-host.ts`) and hands it to the engine's `native.onReply` listener. A
+malformed reply (no `m`, frame bytes missing, a non-number `gen`) is dropped there; before, it threw in the engine and
+the page logged it. Only a decoder the host runs listens, so a `resize` no longer reaches a WebAssembly decoder (src/
+sends it only for host-decoded clips).
 
 Not host traffic: `media/packet-cache.js` (Live transcode packets kept on the page) sends nothing; the decoder worker's
 own `read` / `block` / `readers` messages stay inside the page; `cfg.wcFailed`, `cfg.remote` and `meta.native` arrive
@@ -51,8 +62,13 @@ with the page's config.
 ## Choices
 
 - **Capabilities are fields, not missing methods.** `host.native` is `null` on a web host. The engine checks it in
-  two places: a clip with native meta shows "The decoder failed to start." and host thumbnails answer `null`.
-  Live transcode is a mode of the native decoder (the host decides it), not a separate capability.
+  two places: a clip with native meta shows "The decoder failed to start." (and gets a stopped worker, so a later seek
+  or resize does nothing) and host thumbnails answer `null`. Live transcode is a mode of the native decoder (the host
+  decides it), not a separate capability.
+- **Replies are a listener, delivery is the host's.** The engine subscribes with `native.onReply` when it starts a
+  native decoder and leaves on dispose; it never sees a wire message. `receive` is not on `EngineHost`: how replies
+  arrive (VS Code messages, or nothing at all on a web page) is the concrete host's business, so the VS Code wire types
+  (`BlockReply`, `HostThumbReply`, `NativeWireReply`) stay beside `VsCodeEngineHost`. A disposed host delivers nothing.
 - **Retry policy stays in the cache, delivery in the source.** The 15 s no-reply retry and the 1 s error cooldown
   are cache policy. A retry aborts the first read so `VsCodeByteSource` asks the host again; a late reply to the
   first request then answers the retry (same `pos`). After the second timeout readers get an empty block and a later
@@ -67,8 +83,6 @@ with the page's config.
 
 ## Next
 
-- The native decoder's replies (`nd`, `ndv`, `nda`, `resize`) could arrive through `NativeDecoderHost` as typed
-  events instead of the page's routes.
 - The frame player (`media/playback/frame-player.ts`, image sequences and MJPEG AVI) still takes a `vscode` object
   for its `frames` requests.
 - An HTTP `Range` `ByteSource` is the next web source.

@@ -174,6 +174,7 @@ function createEngine(env) {
           return;
         }
         this.cfg = { ...this.cfg, native: true };
+        this.nativeOff = native.onReply((r) => this.onNativeReply(r));
         this.worker = {
           postMessage: (m) => {
             // Frame buffers from the frame server are reused here; never send them to the host.
@@ -226,10 +227,6 @@ function createEngine(env) {
 
     onWorkerRead(pos, len, rid = 0) {
       if (!this.disposed) this.blockReader().read(pos, len, rid);
-    }
-
-    onBlock(pos, data, error) {
-      if (!this.disposed) host.receive({ type: 'block', pos, data, error });
     }
 
     dropBlockReader(rid) { this.blockCache?.dropReader(rid); }
@@ -879,6 +876,25 @@ function createEngine(env) {
         }
         this.pump();
       });
+    }
+
+    /** A native decoder's reply (EngineHost.native): its messages are the worker's. */
+    onNativeReply(r) {
+      if (this.disposed) return;
+      switch (r.type) {
+        case 'message': {
+          const m = r.message;
+          // A new frame size: no wake and no onMeta, as the page's route did before the host seam.
+          if (m.type === 'size' && this.info && this.info.video) {
+            Object.assign(this.info.video, { width: m.width, height: m.height });
+            this.updateNativeSize();
+          } else this.onWorker(m);
+          break;
+        }
+        case 'video': this.onNativeVideo(r.frame); break;
+        case 'audio': this.onNativeAudio(r.audio); break;
+        case 'resize': this.refreshNativeFrame(false); break;
+      }
     }
 
     /** Native backend: one raw frame per message (or frame server record). recycle: its buffer holds only this frame and comes back through keepBuffers. */
@@ -3094,9 +3110,6 @@ function createEngine(env) {
         ...(mode === 'sweep' ? { to: opts.to, step: opts.step, gpu: !!opts.gpu } : {}) }, signal);
     }
 
-    /** player.js: the host's answer to hostThumb(). */
-    onHostThumb(m) { host.receive({ ...m, type: 'thumb' }); }
-
     /**
      * The frame just drawn at `t` as a seek-bar preview, when its slot has none: the canvas (already turned and
      * tone-mapped) scaled to the 160 x 120 box, at most one per slot, one at a time, never while playback is behind.
@@ -3249,6 +3262,7 @@ function createEngine(env) {
       }
       if (this.thumbs) this.thumbs.dispose();
       if (this.worker) this.worker.terminate();
+      this.nativeOff?.();
       this.audioOutput.dispose();
       for (const f of this.queue) this.release(f);
       if (this.lastShown && this.lastShown.vf) this.lastShown.vf.close();

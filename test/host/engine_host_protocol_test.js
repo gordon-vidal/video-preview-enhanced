@@ -60,17 +60,17 @@ function setup(fields = {}) {
   }
 
   { // Bytes: one-block read-ahead, 1 MiB blocks; the reply goes to the reader that asked.
-    const { player, posted, toWorker } = setup();
+    const { player, posted, toWorker, host } = setup();
     player.onWorkerRead(10, 100, 0);
     assert.deepStrictEqual(posted, [
       { type: 'readBlock', page: PAGE, pos: 0, len: MiB },
       { type: 'readBlock', page: PAGE, pos: MiB, len: MiB },
     ]);
-    player.onBlock(0, Uint8Array.from({ length: 16 }, (_, i) => i));
+    host.receive({ type: 'block', pos: 0, data: Uint8Array.from({ length: 16 }, (_, i) => i) });
     await flush();
     assert.deepStrictEqual(toWorker, [{ type: 'block', pos: 10, data: [10, 11, 12, 13, 14, 15], rid: 0 }]);
     player.onWorkerRead(MiB + 1, 1, 1);
-    player.onBlock(MiB, new Uint8Array(0), 'EIO');
+    host.receive({ type: 'block', pos: MiB, data: new Uint8Array(0), error: 'EIO' });
     await flush();
     assert.deepStrictEqual(toWorker.at(-1), { type: 'block', pos: MiB + 1, data: [], rid: 1 });
     assert.deepStrictEqual(posted.slice(2), [{ type: 'readBlock', page: PAGE, pos: 2 * MiB, len: MiB }],
@@ -162,6 +162,42 @@ function setup(fields = {}) {
     assert.deepStrictEqual(posted, [{ type: 'nd', m: { type: 'open' } }], 'replies send nothing to the host');
   }
 
+  { // The host parses each native reply: typed, and malformed ones dropped instead of thrown in the engine.
+    const { host } = setup();
+    const replies = [];
+    const off = host.native.onReply((r) => replies.push(json(r)));
+    const data = new Uint8Array(12);
+    host.receive({ type: 'nd', clipId: 'A', m: { type: 'seeked', gen: 3, t: 1 } });
+    host.receive({ type: 'nd' });
+    host.receive({ type: 'nd', m: 'seeked' });
+    host.receive({ type: 'ndv', gen: 3, t: 1, w: 4, h: 2, ys: 8, data, extra: 1 });
+    host.receive({ type: 'ndv', gen: 3, t: 1, w: 4, h: 2, ys: 8 });
+    host.receive({ type: 'nda', gen: 3, t: 1, n: 1, data: new Uint8Array(8) });
+    host.receive({ type: 'nda', gen: '3', t: 1, n: 1, data: new Uint8Array(8) });
+    host.receive({ type: 'resize', tiles: [0] });
+    host.receive({ type: 'exactFrame' });
+    assert.deepStrictEqual(replies, [
+      { type: 'message', message: { type: 'seeked', gen: 3, t: 1 } },
+      { type: 'video', frame: { gen: 3, t: 1, w: 4, h: 2, ys: 8, data: Array.from(data) } },
+      { type: 'audio', audio: { gen: 3, t: 1, n: 1, data: [0, 0, 0, 0, 0, 0, 0, 0] } },
+      { type: 'resize' },
+    ]);
+    off();
+    host.receive({ type: 'resize' });
+    assert.strictEqual(replies.length, 4, 'a listener that left hears nothing');
+  }
+
+  { // The host gone (the page disposes it with the decoder): replies reach nothing.
+    const calls = [];
+    const { player, host } = setup({ meta: { native: true, size: 0 }, keepBuffers() {},
+      seekAbs: () => calls.push('seek'), onNativeVideo: () => calls.push('frame') });
+    await player.start();
+    host.dispose();
+    host.receive({ type: 'resize' });
+    host.receive({ type: 'ndv', gen: 0, t: 1, w: 4, h: 2, ys: 8, data: new Uint8Array(12) });
+    assert.deepStrictEqual(calls, []);
+  }
+
   { // A clip that needs native ffmpeg on a host without it: the failed start leaves nothing that throws later.
     const ctx = loadEngine();
     const messages = [];
@@ -182,12 +218,12 @@ function setup(fields = {}) {
   }
 
   { // Host thumbnails (native, Live transcode): request, reply, sweep, cancel.
-    const { player, posted } = setup();
+    const { player, posted, host } = setup();
     const ac = new AbortController();
     const key = player.hostThumb(1.25, 160, 90, ac.signal, 'key', { pass: true });
     assert.deepStrictEqual(posted, [{ type: 'thumb', page: PAGE, id: 1, t: 1.25, w: 160, h: 90, mode: 'key', pass: true }]);
-    player.onHostThumb({ type: 'thumb', page: PAGE + 1, id: 1, rel: 9, data: [9] });
-    player.onHostThumb({ type: 'thumb', page: PAGE, id: 1, rel: 1, w: 160, h: 90, fmt: 'jpeg', data: [1, 2], cpu: 3,
+    host.receive({ type: 'thumb', page: PAGE + 1, id: 1, rel: 9, data: [9] });
+    host.receive({ type: 'thumb', page: PAGE, id: 1, rel: 1, w: 160, h: 90, fmt: 'jpeg', data: [1, 2], cpu: 3,
       next: { rel: 2, data: [3] }, more: [{ rel: 3, data: [4] }, { rel: 4 }], end: true, kn: null });
     assert.deepStrictEqual(json(await key), { rel: 1, w: 160, h: 90, fmt: 'jpeg', data: [1, 2], next: { rel: 2, data: [3] },
       kn: null, more: [{ rel: 3, data: [4] }], end: true, cpu: 3 });
@@ -199,7 +235,7 @@ function setup(fields = {}) {
     assert.deepStrictEqual(posted.at(-1), { type: 'thumb', page: PAGE, id: 2, t: 0, w: 80, h: 45, mode: 'sweep', to: 5,
       step: 1, gpu: true, cancel: true });
     const empty = player.hostThumb(2, 80, 45, new AbortController().signal);
-    player.onHostThumb({ type: 'thumb', page: PAGE, id: 3 });
+    host.receive({ type: 'thumb', page: PAGE, id: 3 });
     assert.strictEqual(await empty, null, 'no picture');
     assert.strictEqual(posted.length, 4);
   }

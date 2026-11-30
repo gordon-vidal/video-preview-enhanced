@@ -1,4 +1,4 @@
-import type { HostThumb, HostThumbAsk, HostThumbPicture, HostThumbReply } from './engine-host';
+import type { HostThumb, HostThumbAsk, HostThumbPicture } from './engine-host';
 import { systemTimerClock, type TimerClock } from './timer';
 import type { WebviewChannel } from './vscode-byte-source';
 
@@ -18,11 +18,30 @@ export interface ThumbRequest {
   readonly cancel?: true;
 }
 
+type WireBytes = ArrayLike<number> | ArrayBuffer | null;
+
+/** Host -> page: the answer to a ThumbRequest (src/thumbhost.js). */
+export interface HostThumbReply {
+  readonly type: 'thumb';
+  readonly page?: number;
+  readonly id: number;
+  readonly rel?: number;
+  readonly w?: number;
+  readonly h?: number;
+  readonly fmt?: string;
+  readonly data?: WireBytes;
+  readonly next?: { readonly rel: number; readonly data?: WireBytes } | null;
+  readonly more?: ReadonlyArray<{ readonly rel: number; readonly data?: WireBytes } | null>;
+  readonly end?: boolean;
+  readonly kn?: null;
+  readonly cpu?: number;
+  readonly gpu?: string;
+}
+
 const ASK_MS = 10e3;
 const SWEEP_MS = 30e3;
 
-type Bytes = ArrayLike<number> | ArrayBuffer;
-const picture = (x: { readonly rel: number; readonly data?: Bytes | null } | null | undefined): HostThumbPicture | null =>
+const picture = (x: { readonly rel: number; readonly data?: WireBytes } | null | undefined): HostThumbPicture | null =>
   (x && x.data ? { rel: x.rel, data: new Uint8Array(x.data) } : null);
 
 /** Seek-bar pictures from the VS Code host: each ask times out, and an abort or timeout withdraws it there. */
