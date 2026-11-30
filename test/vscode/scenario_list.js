@@ -3,7 +3,7 @@
 // A step runs one case from test/vscode/cases with that case's settings and environment, after the stored
 // state was cleared and all editors closed. `only` / `skip` (regex on the case's result names) keep the
 // results that belong here; the others moved to layer 2 (test/engine) or 4 (test/perf), see
-// docs/notes/test-inventory.md. `sources` feeds --changed (test/vscode/scenario_map.js).
+// docs/TESTING.md. `sources` feeds --changed (test/vscode/scenario_map.js).
 //
 // Step: { case, only?, skip?, settings?, env?, ffmpeg?, keepState?, timeout? }
 

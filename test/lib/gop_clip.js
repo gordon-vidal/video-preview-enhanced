@@ -1,5 +1,5 @@
 'use strict';
-// Long-GOP clips for seek-bar preview tests and benches (docs/notes/seek-preview.md): testsrc2 at 30 fps with
+// Long-GOP clips for seek-bar preview tests and benches (docs/features.md): testsrc2 at 30 fps with
 // B-frames and keyframes at 0 and 10 s only. Generated once into the temp folder (no LFS media).
 //
 //   const gop = require('../lib/gop_clip');

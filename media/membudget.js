@@ -1,5 +1,5 @@
 // @ts-check
-// Memory budgets from the machine's memory (docs/notes/startup-memory.md).
+// Memory budgets from the machine's memory (docs/performance.md).
 // The fixed sizes the player had until 0.5 are the budgets of a 32 GB machine; smaller
 // machines get proportionally less, down to a floor that still plays 4K. Used by the
 // extension host (os.totalmem / os.freemem, local windows) and by the webview (remote windows:

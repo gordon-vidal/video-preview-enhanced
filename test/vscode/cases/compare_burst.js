@@ -1,5 +1,5 @@
 'use strict';
-// Open together (docs/notes/compare-ui.md "Open together") in a real VS Code. An Explorer multi-selection can't be
+// Open together in a real VS Code. An Explorer multi-selection can't be
 // driven on the hidden desktop: the `openWithBurst` hook runs vscode.openWith for several files at once, which is
 // what "Open With…" on a selection does. They become one compare and no tab of theirs is left. One video, or two
 // opened apart (past the window), stay separate players; the setting turns it off.

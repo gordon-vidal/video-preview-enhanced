@@ -3,7 +3,7 @@
 // maintainer's `review.cmd --link very-slow-ssh --transcode always`), on a generated 4K H.264 clip at ~80 Mb/s with a
 // keyframe every 10 s (the stress clips' shape, test/media .stress): how long opening takes until a picture shows, and
 // whether every seek input moves what the UI owns (seek bar, time) at once, with the loading ring after 150 ms and the
-// picture after it (docs/notes/seek-pending-feedback.md).
+// picture after it.
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');

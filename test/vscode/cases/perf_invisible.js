@@ -1,5 +1,5 @@
 'use strict';
-// Optimisations a user should never notice (docs/notes/perf-invisible.md), in a real VS Code:
+// Optimisations a user should never notice (docs/performance.md), in a real VS Code:
 //   perf-invisible: a hidden native tab stops its ffmpeg and comes back at the same frame when shown;
 //     the AudioContext rests a few seconds after a pause and play resumes it with the sound as the clock
 //     and little drift; a paused native or WebCodecs player reads ~1 s ahead, not to the memory budget;

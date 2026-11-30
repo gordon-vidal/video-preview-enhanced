@@ -1,5 +1,5 @@
 'use strict';
-// Compare's UI in a real VS Code (docs/notes/compare-ui.md, the approved mock-up): entering from a player
+// Compare's UI in a real VS Code: entering from a player
 // grows its tab in place (one tab, one page) and starts at its position; the player's bar (no CC, the
 // Compare button); the Compare panel and a video's page (offset in frames / ms, Reset, clock, sound);
 // the hover pills and ‹ offset › nudges, − / + on the video under the pointer; side by side / split with

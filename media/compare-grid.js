@@ -2,7 +2,7 @@
 // Compare with many videos: the grid and the per-tile budgets, shared by the page (media/player-ui*.js) and
 // the host (src/unified-viewer.js), small enough for a Node test (test/host/compare_grid_test.js).
 // Up to 4 videos everything stays as it was; from 5 on
-// the tiles split fixed budgets, so 16 videos use about what 4 did (docs/notes/multiview-engine.md).
+// the tiles split fixed budgets, so 16 videos use about what 4 did.
 'use strict';
 
 (() => {

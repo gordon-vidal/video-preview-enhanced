@@ -1,5 +1,5 @@
 'use strict';
-// Real source timestamps for native ffmpeg playback (docs/notes/native-source-pts.md).
+// Real source timestamps for native ffmpeg playback.
 //
 // ffmpeg used to resample the picture to the probed frame rate (-fps_mode cfr), so the webview
 // only knew "frame i is at base + i / fps". An exact A-B clip needs the file's own timestamp of

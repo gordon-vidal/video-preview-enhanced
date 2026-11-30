@@ -155,7 +155,7 @@ const TEST_IV2 = Buffer.from('000102030405060708090a0b0c0d0e0f', 'hex');
 const CUE_TEXT = { en: (k) => `English cue ${k}`, de: (k) => `Deutscher Satz ${k}` };
 
 /**
- * The MoviPlayer-parity fixtures (docs/notes/url-stream.md), made from the HLS segments above (kept when present):
+ * The MoviPlayer-parity fixtures (docs/urls.md), made from the HLS segments above (kept when present):
  *   master_full.m3u8   the two variants of master.m3u8 with SUBTITLES renditions (WebVTT, English default + German),
  *                      a muxed AUDIO rendition and an I-frame playlist
  *   subs/<lang>/index.m3u8 + seg<k>.vtt  2 s WebVTT segments with X-TIMESTAMP-MAP at the clip's first timestamp;

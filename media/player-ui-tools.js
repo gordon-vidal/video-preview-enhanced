@@ -5,7 +5,7 @@
 //
 //   createNoticeController      the #notice banner (action / Settings / Don't show again / ×), reduced-resolution,
 //                               slow-playback and A-B clip refusal variants, persisted dismissals, Esc, one banner at
-//                               a time by priority with a pending queue (docs/notes/notifications.md)
+//                               a time by priority with a pending queue (docs/DESIGN.md)
 //   shouldSuppressToast         drops a #toast that repeats the open banner or the bottom bar's Live chip
 //   createInspectionController  Scopes (W), pixel inspector (X), stats overlay (Shift+I), Codec X-ray (Shift+X) with
 //                               keyframe ({ }) and chapter (PageUp / PageDown) steps, Esc order

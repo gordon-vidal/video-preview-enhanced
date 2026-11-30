@@ -1,5 +1,5 @@
 'use strict';
-// Seek-bar previews (docs/notes/seek-preview.md) in a real VS Code, simple mode (the default).
+// Seek-bar previews (docs/features.md) in a real VS Code, simple mode (the default).
 //   pass:    without any hover, the background keyframe pass gives every place on the bar a picture, then closes
 //            its worker (or ends its ffmpeg); a hover then draws at once with no request
 //   pass-hidden: a tab hidden before the pass starts does no pass work until it is shown again

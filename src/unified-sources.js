@@ -1,10 +1,10 @@
 'use strict';
 // Host decoders for the unified viewer's clips that are not a file read in blocks (src/unified-viewer.js
-// deps.openSequence and deps.openUrlStream, docs/notes/player-ui-controller.md "Production wiring"):
+// deps.openSequence and deps.openUrlStream, docs/adr/0005-typescript-oop-and-headless-session.md):
 //
 // - an image sequence: the page's frame player (media/frame-player.js) asks for pictures ('frames'), each one goes
 //   back as a 'frame' with the file's bytes;
-// - a video URL (Open Video URL…, docs/notes/url-stream.md): native ffmpeg plays streams and anything the decoder rule
+// - a video URL (Open Video URL…, docs/urls.md): native ffmpeg plays streams and anything the decoder rule
 //   gives it; otherwise the page's built-in decoder reads blocks over HTTP (urlsource.HttpFile / HlsFile) by clip id.
 //   Either way the page is told with a 'libav' message (its player restarts with that decoder) once the URL is known.
 //

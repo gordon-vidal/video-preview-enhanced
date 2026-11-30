@@ -1,5 +1,5 @@
 'use strict';
-// CPU per process while native ffmpeg plays 4K HEVC 10-bit (docs/notes/cpu-4k.md). Only with
+// CPU per process while native ffmpeg plays 4K HEVC 10-bit (docs/performance.md). Only with
 // VPE_CPU_BENCH=1 in the runner's environment; run it through test/benchq.js.
 //   cpu-4k-<variant>: a fresh profile (no GPU test record), the seek-bar preview pass off (VPE_THUMB_PASS=0),
 //   20 s stream copies of hevc_10_2160p.mp4 and hevc_10_pq_2160p.mp4 (made in the temp folder).

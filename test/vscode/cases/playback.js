@@ -1,6 +1,6 @@
 'use strict';
 // Playback behaviour in a real VS Code (ported from test/browser tests.js open/*, rate, neighbour, rotation, pill,
-// resume, audio, and review1.js autoplay / end of sound / damaged files; docs/notes/test-migration.md).
+// resume, audio, and review1.js autoplay / end of sound / damaged files; docs/TESTING.md).
 //   playback        (autoplay off)  open/<fmt>, speed, neighbour files, rotation, pill, resume, damaged and cut files, sound
 //   playback_autoplay (autoplay on, loop off)  late first time stamp, sound longer than the picture
 //   playback_loop   (autoplay on, loop on)     sound-only loop point
@@ -238,7 +238,7 @@ module.exports = [{
         ok(s.audioChannels === 2, `${s.audioChannels} channels for WebAudio`);
       } finally { await P.close(); }
     });
-    // Seek-bar previews (docs/notes/seek-preview.md) cost playback nothing: 4K H.264 plays with the same dropped and
+    // Seek-bar previews (docs/features.md) cost playback nothing: 4K H.264 plays with the same dropped and
     // late frames with capture and the background pass off and on; reports what a 4K capture cost the frame loop.
     if (!h.ffmpeg) R.skip('thumbs/capture-4k', 'no ffmpeg (clip generator)');
     else await R.run('thumbs/capture-4k', async (ok, r) => {

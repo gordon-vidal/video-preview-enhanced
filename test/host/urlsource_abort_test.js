@@ -1,5 +1,5 @@
 'use strict';
-// Network cancellation in src/urlsource.js (docs/review/2026-11-21-architecture.md L2): a load's AbortSignal
+// Network cancellation in src/urlsource.js: a load's AbortSignal
 // reaches inspection, HLS planning and range reads; an abort settles them at once with an AbortError; no
 // 'abort' listener stays on a shared signal; and ffmpeg asks for certificate checks (-tls_verify 1) on https://.
 // Local servers only (127.0.0.1); the HTTPS part also needs ffprobe/ffmpeg and openssl and is skipped without them.

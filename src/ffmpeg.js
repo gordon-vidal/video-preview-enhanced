@@ -232,7 +232,7 @@ async function isPlaylistFile(file) {
  * Network protocols ffmpeg may use for a URL the user entered (Open Video URL…, src/urlsource.js):
  * http(s) and what it rides on (tcp, tls), crypto (AES-128 HLS segments) and httpproxy (https
  * through a proxy). Never `file`: a remote playlist or manifest can't make ffmpeg read local files
- * or UNC shares. Files never get these (security review 2026-11-19 #1; docs/notes/url-stream.md).
+ * or UNC shares. Files never get these (security review 2026-11-19 #1; docs/urls.md).
  */
 const URL_PROTOCOLS = 'http,https,tcp,tls,crypto,httpproxy';
 const URL_RW_TIMEOUT_US = 20000000;

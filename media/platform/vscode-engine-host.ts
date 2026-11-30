@@ -18,7 +18,7 @@ export interface VsCodeEngineHostOptions {
   readonly log?: (line: string) => void;
 }
 
-/** The engine inside a VS Code webview: today's wire protocol to src/, unchanged (docs/notes/engine-host-seam.md). */
+/** The engine inside a VS Code webview: today's wire protocol to src/, unchanged (docs/adr/0008-engine-host-and-byte-source.md). */
 export class VsCodeEngineHost implements EngineHost {
   readonly native: VsCodeNativeDecoder;
   private readonly channel: WebviewChannel;

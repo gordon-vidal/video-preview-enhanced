@@ -31,7 +31,7 @@ them all, with the jump sizes you chose. In the player and Compare, you can also
 | Esc | Close a panel, the shortcuts, the **Compare** confirmation, a playback notice, the Pixel Inspector or Scopes |
 
 Alt+← / Alt+→ are VS Code's Go Back / Go Forward and Ctrl+K starts VS Code's key chords: the player
-leaves them alone (`docs/notes/ui-simple.md`).
+leaves them alone.
 
 ## Inspection
 
@@ -81,7 +81,7 @@ leaves them alone (`docs/notes/ui-simple.md`).
 
 ## Right-click menu
 
-Right-clicking the player opens the player's own menu (themed like the ⚙ panel, shortcuts right-aligned, ✓ on Loop; it also works in fullscreen; arrow keys, Enter and Escape work in it) with quick actions on this moment, like a browser's or YouTube's. Each entry shows its key: **Play** / **Pause** (Space), **Loop** (R, ✓ when on), then **Set Range Start (A)**, **Set Range End (B)** and **Clear A–B Range** (Backspace, while a range is set), then **Copy Frame** (Ctrl+C), **Save Frame as PNG…** (S), **Copy Timestamp** (T), then **Start Compare** (or **Add to Compare** while a Compare is open; video files only), then **Keyboard Shortcuts** (?) and **Settings…** (opens the ⚙ panel). The frame link is `Shift+C`. How it plays (speed, sound, subtitles, tools) is in the ⚙ panel. It is part of the page, so it needs no VS Code menu support and no commands; details in `docs/notes/context-menu.md`.
+Right-clicking the player opens the player's own menu (themed like the ⚙ panel, shortcuts right-aligned, ✓ on Loop; it also works in fullscreen; arrow keys, Enter and Escape work in it) with quick actions on this moment, like a browser's or YouTube's. Each entry shows its key: **Play** / **Pause** (Space), **Loop** (R, ✓ when on), then **Set Range Start (A)**, **Set Range End (B)** and **Clear A–B Range** (Backspace, while a range is set), then **Copy Frame** (Ctrl+C), **Save Frame as PNG…** (S), **Copy Timestamp** (T), then **Start Compare** (or **Add to Compare** while a Compare is open; video files only), then **Keyboard Shortcuts** (?) and **Settings…** (opens the ⚙ panel). The frame link is `Shift+C`. How it plays (speed, sound, subtitles, tools) is in the ⚙ panel. It is part of the page, so it needs no VS Code menu support and no commands..
 
 ## Folder rail
 

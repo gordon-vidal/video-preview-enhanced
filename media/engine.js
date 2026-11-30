@@ -3042,7 +3042,7 @@ function createEngine(env) {
     // libav.js worker whose file reads share the block cache above as
     // reader 'thumbs', or for native ffmpeg and Live transcode by a short ffmpeg on the extension host
     // (src/thumbhost.js, never the running stream). Not for URLs or audio-only files; MJPEG/image sequences use
-    // FramePlayer and have no thumbnails (docs/notes/seek-preview.md).
+    // FramePlayer and have no thumbnails (docs/features.md).
 
     /** The thumbnail service, made on first use (a capture or a hover); null when this file has none. */
     thumbService() {
@@ -3067,7 +3067,7 @@ function createEngine(env) {
         hw: !this.cfg.native && this.vmode === 'webcodecs' && this.vconf ? this.vconf : null,
         hwOn: () => !this.previewDecoderOff,
         // First guess per frame between keyframes, refined by replies: about 1 ns per source pixel for native ffmpeg
-        // with the cheap flags (2 threads), PER_PX_WASM for the single-threaded worker (docs/notes/seek-preview.md).
+        // with the cheap flags (2 threads), PER_PX_WASM for the single-threaded worker (docs/features.md).
         // Native and Live transcode decode the source, not the smaller picture they send the page.
         frameMs: ((v.sourceWidth || v.width) * (v.sourceHeight || v.height) || 2e6)
           * (this.cfg.native ? 1e-6 : PER_PX_WASM),

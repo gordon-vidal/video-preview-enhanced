@@ -327,7 +327,7 @@ const anySelector = (css, test) => [...selectorsOf(css)].some(test);
   assert.strictEqual(pxRules.length, 1, '#pxread z-index is set once');
 }
 
-{ // The #notice banner reads as a message (docs/notes/notifications.md, "Banner layout"): the text on its own line
+{ // The #notice banner reads as a message (docs/DESIGN.md): the text on its own line
   // with the buttons on a row below it, × in the corner; neutral, no accent colour or icon. Its buttons are the shared
   // .vpe-btn (no notice-only button look).
   const notice = merged(PLAYER, '#notice');

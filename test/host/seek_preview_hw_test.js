@@ -1,6 +1,6 @@
 'use strict';
 // node test/run.js unit --grep seek_preview_hw: the seek-bar preview fill on the WebCodecs preview decoder
-// (media/thumbs.js o.hw, docs/notes/seek-preview.md) with a stand-in thumbnail worker:
+// (media/thumbs.js o.hw, docs/features.md) with a stand-in thumbnail worker:
 // - only a file with playback's WebCodecs config opens the worker with it, and only then do sweeps ask for the GPU;
 // - none in workers, a decoder failure in a reply, or the debug toggle off: sweeps in software, and a failure is
 //   remembered when the worker starts again;

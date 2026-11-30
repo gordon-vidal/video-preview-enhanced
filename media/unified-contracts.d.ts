@@ -1,4 +1,4 @@
-// The unified viewer's contracts, in one place (docs/notes/player-ui-controller.md, "Contracts"). Declarations
+// The unified viewer's contracts, in one place (docs/adr/0005-typescript-oop-and-headless-session.md). Declarations
 // only: no runtime code, never loaded by a page or the extension host, no build step. The modules name these
 // types through JSDoc (`import('./unified-contracts').EngineAdapter`), and `npm run typecheck` checks them across
 // files (tsconfig.contracts.json, tools/unified-contracts-check.js).

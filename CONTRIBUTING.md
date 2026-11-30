@@ -75,7 +75,7 @@ commit, enable the shared hook once per clone: `git config core.hooksPath .githo
 - Put pure logic in small modules that a Node test can load without VS Code or a browser.
 - New user-visible behaviour: update `README.md` (the Marketplace page) and the matching page in `docs/`,
   and add a line under **Unreleased** in `CHANGELOG.md`.
-- Design notes for larger changes go in `docs/notes/`. Product decisions are in `docs/PRODUCT.md`.
+- Product decisions are in `docs/PRODUCT.md`; signed-off architecture decisions are in `docs/adr/`.
 - Test media must be openly licensed (CC BY or similar, no NC / ND) and credited in
   [test/media/LICENSES.md](test/media/LICENSES.md). Prefer generating clips with the scripts in
   `test/media/` over committing new binaries.

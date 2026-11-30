@@ -31,7 +31,7 @@ function methodOrder(hw) {
 /**
  * Methods for the seek-bar preview pass (src/thumbhost.js), best first; empty: software only. Not playback's order:
  * the pass is measured by CPU time, and d3d11va's copies cost several times what d3d12va or cuda cost (still far
- * below software), so it comes last (docs/notes/seek-preview.md). hw: hardware.detect()'s shape, null when unknown.
+ * below software), so it comes last (docs/features.md). hw: hardware.detect()'s shape, null when unknown.
  */
 function previewMethods(hw) {
   if (!hw) return [];
@@ -61,7 +61,7 @@ function gpuFilter(method, filters, v) {
   if (method === 'qsv') return !filters || filters.has('vpp_qsv') ? 'vpp_qsv' : '';
   // A 10-bit 4:2:0 surface can be reduced without changing the chroma layout; an 8-bit one (NV12) is
   // only split into planes and scaled (4K VP9 8-bit: ffmpeg 58 % -> 30 % of a core, same bytes at full size;
-  // docs/notes/cpu-4k.md). Full-range (yuvj) sources keep the CPU path.
+  // docs/performance.md). Full-range (yuvj) sources keep the CPU path.
   if (method === 'cuda' && filters?.has('scale_cuda') && v &&
       ((/^(hevc|av1|vp9)$/.test(v.codec) && /^(yuv420p10le|p010le)$/.test(v.pixFmt)) ||
        (/^(hevc|av1|vp9|h264)$/.test(v.codec) && v.pixFmt === 'yuv420p'))) return 'scale_cuda';

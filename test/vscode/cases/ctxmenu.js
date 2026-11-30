@@ -1,5 +1,5 @@
 'use strict';
-// The right-click menu in a real VS Code (media/ctxmenu.js, docs/notes/context-menu.md): an HTML menu in the page,
+// The right-click menu in a real VS Code (media/ctxmenu.js): an HTML menu in the page,
 // so it can be opened and clicked on the hidden desktop. The test hook opens it (ctxOpen, at a point) and picks an
 // item (ctxPick: a click on the item's button); the page state reports what the open menu shows.
 const path = require('path');

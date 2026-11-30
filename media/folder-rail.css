@@ -1,5 +1,5 @@
 /* The folder rail (media/folder-rail.js, src/folder-rail-html.js) and the bar's folder capsule (src/bar.js).
-   docs/notes/folder-rail.md has the design; the tokens (--vpe-*) are media/player.css's. Monochrome: no accent colour. */
+   The tokens (--vpe-*) are media/player.css's. Monochrome: no accent colour. */
 
 /* #stage and the rail share #main; the rail docked takes real width beside the picture, overlaid it floats. */
 #main { position: relative; flex: 1; min-height: 0; display: flex; }

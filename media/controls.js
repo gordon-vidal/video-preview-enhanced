@@ -1,5 +1,5 @@
 // @ts-check
-// The player's panels (docs/notes/ui-simple.md): the settings panel behind the cog (speed, loop,
+// The player's panels: the settings panel behind the cog (speed, loop,
 // A-B loop, subtitles, audio track, copy frame, keyboard shortcuts, jump sizes, tools), the speed
 // panel, the subtitles and audio-track pages, the file facts (i) and the keyboard shortcuts sheet (?).
 // One panel at a time, anchored above the bar's right end; each bar button toggles its own page.
@@ -498,7 +498,7 @@ const VpeControls = (() => {
       // The name lists the tools this page offers (Compare has no pixel inspector: X swaps sides there).
       if (insp.length) f.appendChild(btn('row', 'Inspection', () => show('inspect'), { icon: ICON.inspect, value: insp.map((t) => t.key).join(' '), chev: true, aria: { 'aria-label': `Inspection: ${insp.map((t) => { const n = t.title || t.label; return n.charAt(0).toLowerCase() + n.slice(1); }).join(', ')}` } }));
       f.appendChild(el('div', 'sep'));
-      // Plays an http(s) link or HLS / DASH stream in a new tab (docs/notes/url-stream.md); the URL is typed in VS Code's input box.
+      // Plays an http(s) link or HLS / DASH stream in a new tab (docs/urls.md); the URL is typed in VS Code's input box.
       if (env.act.openUrl) f.appendChild(btn('row', 'Open video URL…', () => { close(false); env.act.openUrl(); }, { icon: ICON.globe }));
       if (s.canExternal && env.act.external) f.appendChild(btn('row', 'Open in system player', () => { close(false); env.act.external(); }, { icon: ICON.external }));
       f.appendChild(btn('row', 'Keyboard shortcuts', () => openSheet(buttons.cog), { icon: ICON.keys, kbd: '?', aria: { 'aria-haspopup': 'dialog' } }));

@@ -1,6 +1,6 @@
 // @ts-check
 'use strict';
-// The unified page's host side (docs/notes/player-ui-controller.md, "Production wiring"): one webview
+// The unified page's host side (docs/adr/0005-typescript-oop-and-headless-session.md): one webview
 // panel that grows from 1 video to N and back to 1 in place, without a new webview: this coordinator only tells the
 // page what changed (openVideo, replaceTile) and keeps the host's view of it: the clips, their display order, the
 // tab title, the folder rail's "in Compare" marks and whether newly opened videos join this panel (capture).

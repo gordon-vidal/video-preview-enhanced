@@ -139,7 +139,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, [tabindex]:focu
    look is the shared .vpe-btn-main. */
 #action, #overlay .overlay-action { pointer-events: auto; margin-top: 8px; }
 
-/* A short confirmation: the notice card's look without buttons (docs/notes/notifications.md, "Banner layout"). */
+/* A short confirmation: the notice card's look without buttons (docs/DESIGN.md). */
 #toast {
   --toast-top: 12px;
   position: absolute;
@@ -212,7 +212,7 @@ body.idle { cursor: none; }
   z-index: 10;
 }
 
-/* The banner reads as a message, not a strip of buttons (docs/notes/notifications.md, "Banner layout"): the text on its
+/* The banner reads as a message, not a strip of buttons (docs/DESIGN.md): the text on its
    own line, the buttons on a row under it starting where the text starts (main action filled), x in the corner. */
 #notice {
   box-sizing: border-box;
@@ -450,7 +450,7 @@ body.idle { cursor: none; }
 
 @media (prefers-reduced-motion: reduce) { #bar { transition: none; } }
 
-/* ---- The bar (src/bar.js) and the panels (media/controls.js), docs/notes/ui-simple.md ---- */
+/* ---- The bar (src/bar.js) and the panels (media/controls.js) ---- */
 :root {
   --vpe-fill-subtle: color-mix(in srgb, var(--vpe-fg) 6%, transparent);
   --vpe-bd-subtle: color-mix(in srgb, var(--vpe-fg) 15%, transparent);
@@ -579,8 +579,7 @@ body.idle { cursor: none; }
 #cog svg { transition: transform 200ms ease-out; }
 #cog.open svg { transform: rotate(45deg); }
 #seek, #volume, #speedSlider { touch-action: none; }
-/* Narrow panes shed the bar's secondary buttons in this order; each stays reachable another way (docs/notes/ui-simple.md,
-   "Narrow bar"). Play, the step buttons, the time, Settings and Fullscreen stay longest. The folder capsule
+/* Narrow panes shed the bar's secondary buttons in this order; each stays reachable another way. Play, the step buttons, the time, Settings and Fullscreen stay longest. The folder capsule
    (media/folder-rail.css) goes first, at 750 px (the bar needs about 737 px with it): Shift+N / Shift+P and a right-click
    on the step buttons still change the video. Compare's bar is wider and sheds earlier (media/compare.css). */
 @media (max-width: 750px) {
@@ -716,7 +715,7 @@ body.vscode-high-contrast .panel .chip[aria-pressed="true"], body.vscode-high-co
 @media (prefers-reduced-motion: reduce) { #cog svg { transition: none; } }
 #sheet .srow .grow { white-space: normal; }
 
-/* ==== Right-click menu: #ctxmenu (media/ctxmenu.js, docs/notes/context-menu.md) ====
+/* ==== Right-click menu: #ctxmenu (media/ctxmenu.js) ====
    Same tokens as .panel (settings), so it matches the ⚙ panel and VS Code's own menus in every theme.
    Kept in its own block at the end of the file so edits to the bar's rules never touch it. */
 #ctxmenu {

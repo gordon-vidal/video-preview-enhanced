@@ -1,6 +1,6 @@
 'use strict';
 // Frame stepping, seeking and the end of a file in a real VS Code (ported from test/browser step/*, seek/*,
-// abloop, review1 step-ms-rounded / end-key / eof-flush; docs/notes/test-migration.md). The picture is
+// abloop, review1 step-ms-rounded / end-key / eof-flush; docs/TESTING.md). The picture is
 // compared with ffmpeg's decode of the same file (test/vscode/lib.js expectFrame), so "frame 45" means the
 // picture of frame 45, not just a counter.
 const lib = require('../lib');

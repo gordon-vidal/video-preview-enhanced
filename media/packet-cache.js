@@ -1,5 +1,5 @@
 // @ts-check
-// Live transcode over a remote link: the H.264 packets the page received, kept by GOP (docs/notes/instant-seek-remote.md).
+// Live transcode over a remote link: the H.264 packets the page received, kept by GOP (docs/remote.md).
 // A paused seek or step back into a GOP held here decodes from these packets instead of asking the host to send the
 // GOP again over the link (1-3 MB at 1080p: seconds on a slow SSH link). Compressed, so a small budget holds minutes.
 // The sound received is kept too, as it came (Opus batches or 16-bit PCM), within the same budget: play after a seek

@@ -1,5 +1,5 @@
 'use strict';
-// The unified viewer's cross-file contract check (docs/notes/player-ui-controller.md, "Contracts"). Never run and
+// The unified viewer's cross-file contract check (docs/adr/0005-typescript-oop-and-headless-session.md). Never run and
 // never loaded: `npm run typecheck` (tools/check-js.js, tsconfig.contracts.json) compiles it with module resolution
 // on, so each `require` below is the module's real exported type, and every assignment holds that type to
 // media/unified-contracts.d.ts. A module that drifts from a contract (a renamed method, another argument order, a

@@ -1,5 +1,5 @@
 'use strict';
-// Seek-bar preview latency, WASM worker vs native ffmpeg (docs/notes/seek-preview.md).
+// Seek-bar preview latency, WASM worker vs native ffmpeg (docs/features.md).
 //   node test/thumbs/scrub_bench.js            key: 20 keyframe misses on the 2 s 4K clips (p50 / p95)
 //   node test/thumbs/scrub_bench.js between    refine: the exact picture 1, 5 and 9 s after a keyframe on generated
 //                                              10 s-GOP clips (1080p H.264, 4K HEVC 10-bit), median of 3

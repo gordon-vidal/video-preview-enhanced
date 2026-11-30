@@ -1,5 +1,5 @@
 'use strict';
-// "Compare with…" quick pick (key D in the player, docs/notes/compare-ui.md "Starting a compare"): the other
+// "Compare with…" quick pick (key D in the player): the other
 // videos of this video's folder first, then the rest of the workspace, then "Browse…". Within each part the
 // videos compared or opened from compare most recently come first, then natural name order. Pure, so a Node
 // test can check the order without VS Code.

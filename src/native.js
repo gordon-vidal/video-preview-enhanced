@@ -23,9 +23,9 @@ const STANDBY_MS = 20000;
 const CONNECT_MS = 3000;
 // fitView: frames no larger than the player's picture needs, in these steps (the smallest that holds
 // the picture's device pixels). A 4K frame costs the extension host, VS Code's network process, the
-// renderer and the GPU process about 2.4 cores together on an i7-9700K (docs/notes/cpu-4k.md); 1080p
+// renderer and the GPU process about 2.4 cores together on an i7-9700K (docs/performance.md); 1080p
 // still ~0.8 core at 30 fps, so a picture shown at 720 or 540 device pixels (a split editor, a laptop
-// panel) gets 720p or 540p frames (docs/notes/perf-invisible.md).
+// panel) gets 720p or 540p frames (docs/performance.md).
 const VIEW_HEIGHTS = [540, 720, 1080, 1440, 2160];
 // Failures last as long as this ffmpeg installation's tools object. Keep small inputs
 // separate because hardware decoders can reject dimensions below their minimum.

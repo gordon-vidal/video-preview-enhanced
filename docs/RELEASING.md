@@ -62,7 +62,6 @@ Push the tag only when you want it on GitHub (a draft release can also create it
 - **Public repository:** vsce rewrites relative image and link paths in the listing against
   `repository`, so the screenshots on the Marketplace page only show once the repository is public.
 - Check that the display name `Video Preview Enhanced` is still unique on the Marketplace.
-  `docs/notes/marketplace-seo.md` has the name, description and keyword reasoning.
 
 ### Steps
 

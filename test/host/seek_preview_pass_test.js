@@ -1,6 +1,6 @@
 'use strict';
 // node test/run.js unit --grep seek_preview_pass: the background keyframe pass of the seek-bar previews
-// (media/thumbs.js passArm, docs/notes/seek-preview.md phase 3) and the host's keyframe run (src/thumbhost.js).
+// (media/thumbs.js passArm, docs/features.md) and the host's keyframe run (src/thumbhost.js).
 // - starts only when armed, after its delay; asks coarse to fine (middle, quarters, eighths ...), one at a time;
 // - skips slots already answered (captured frames, keyframes known from earlier replies);
 // - pauses while busy, hidden, the pointer drags, or another tile sets the clock; a running pass request is cancelled

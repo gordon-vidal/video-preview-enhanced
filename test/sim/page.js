@@ -1,5 +1,5 @@
 'use strict';
-// The page simulator (docs/notes/playback-core-plan.md S2a): today's media/player-unified.js, media/player-ui.js and
+// The page simulator (docs/adr/0007-player-owned-playback.md): today's media/player-unified.js, media/player-ui.js and
 // media/player-state.js on the strict fake DOM, over the virtual clock (animation frames, timers, Date.now and
 // performance.now) and FakeDecoderPort. Tests read only the boundary that survives the playback-core move: intent
 // (player-state commits, UI actions), realised state (the tab, the rendered bar and loading marks) and the decoder

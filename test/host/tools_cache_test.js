@@ -3,7 +3,7 @@
 //  - locateTools with a cache record for this exact pair of binaries (resolved path, size, time) starts
 //    nothing; a changed binary (size or time) or another path checks again; only working tools are stored.
 //  - probe() of the same file again is served from memory (a copy); a touched or changed file probes again.
-// With ffmpeg on PATH, also the real check and a real file; prints the times (docs/notes/perf-invisible.md).
+// With ffmpeg on PATH, also the real check and a real file; prints the times (docs/performance.md).
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');

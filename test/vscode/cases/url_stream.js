@@ -1,5 +1,5 @@
 'use strict';
-// Open Video URL (src/urlsource.js, docs/notes/url-stream.md) in a real VS Code, served from 127.0.0.1
+// Open Video URL (src/urlsource.js, docs/urls.md) in a real VS Code, served from 127.0.0.1
 // (test/urlserver.js: no internet). The streams are made from one 10 s clip by the local ffmpeg, so
 // every picture can be checked against ffmpeg's decode of that clip (lib expectFrame).
 //

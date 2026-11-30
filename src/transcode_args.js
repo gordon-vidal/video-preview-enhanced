@@ -157,7 +157,7 @@ function hdrTransfer(v) {
  * CPU tone-mapper, or an encoder that is not NVENC (libx264 after an NVENC/driver mismatch). A seek decodes every frame
  * from the source keyframe to the target, and copying each 4K frame to RAM cost more than decoding it: RTX 4070, 4K
  * HEVC 10-bit at 100 Mb/s, target 248 frames into its GOP, HDR to 1080p: 6.4 s with CPU decode, 3.3 s with NVDEC
- * copying every frame, 1.9 s this way; playing, 34 fps -> 57 fps (docs/notes/instant-seek-remote.md).
+ * copying every frame, 1.9 s this way; playing, 34 fps -> 57 fps (docs/remote.md).
  * null when CUDA decode is not the method here or the filters are missing. `fmt` is what comes down (p010le, nv12).
  */
 function cudaDecodeDownload(o, fmt) {

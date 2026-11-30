@@ -1,6 +1,6 @@
 'use strict';
 // node test/run.js unit --grep engine_host_protocol: the messages media/engine.js sends the VS Code extension host
-// (docs/notes/engine-host-seam.md), pinned as JSON so the host seam cannot change the wire protocol to src/.
+// (docs/adr/0008-engine-host-and-byte-source.md), pinned as JSON so the host seam cannot change the wire protocol to src/.
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');

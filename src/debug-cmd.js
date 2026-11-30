@@ -269,7 +269,7 @@ function createDebugCommands(deps) {
                 continue;
               }
               if (c.action === 'defaultKeybindings') {
-                // VS Code's default keybindings for the given keys (docs/notes/ui-simple.md: which player keys a workbench command also gets).
+                // VS Code's default keybindings for the given keys.
                 vscode.commands.executeCommand('workbench.action.openDefaultKeybindingsFile').then(async () => {
                   await new Promise((r) => setTimeout(r, 1500));
                   const ed = vscode.window.activeTextEditor;
