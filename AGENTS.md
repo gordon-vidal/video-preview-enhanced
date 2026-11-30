@@ -17,7 +17,7 @@ plus a webview viewer (`media/`, with `media/ui/` bundled into `media/dist/webvi
 - **WebCodecs video is H.264 (8-bit 4:2:0) and VP8 only:** VS Code explicitly allowlists only H.264
   and VP8 in webviews (`src/vs/base/common/media.ts`, `microsoft/vscode#344372`). Even though stock
   Electron supports HEVC, VP9, and AV1, real VS Code webviews return unsupported for all three.
-  Already built, measured, and dropped — see [docs/notes/webcodecs-hevc-vp9-av1.md](docs/notes/webcodecs-hevc-vp9-av1.md).
+  Already built, measured, and dropped.
 - **WebCodecs audio & WASM threads:** Real VS Code webviews do **not** support `AudioDecoder` for
   AAC or Opus, and webviews are not cross-origin isolated (no `SharedArrayBuffer`, so no pthreads
   in WebAssembly).
@@ -36,7 +36,7 @@ plus a webview viewer (`media/`, with `media/ui/` bundled into `media/dist/webvi
 | `test/vscode/` | Layers 3-4: real VS Code on a hidden desktop (Windows). `cases/` are the scenarios |
 | `test/subtitles`, `test/timestretch`, `test/inspect` | More Node unit tests that CI runs |
 | `test/media/` | Test clips (Git LFS) and generators; licences in `test/media/LICENSES.md` |
-| `docs/` | User docs, `PRODUCT.md` (product truth), `DESIGN.md` (look and UI tokens), `TESTING.md` (test truth), `RELEASING.md`, `REVIEW.md`, `adr/` (signed-off decisions), `notes/` (design notes) |
+| `docs/` | Public user docs, `PRODUCT.md` (product truth), `DESIGN.md` (look and UI tokens), `TESTING.md` (test truth), `RELEASING.md`, `REVIEW.md`, `adr/` (signed-off decisions) |
 | `tools/`, `review.cmd`, `review.sh` | Maintainer helpers (`tools/mockup/` = reusable interactive UI mockup harness: real CSS/bar/state and the shared `media/player-ui.js` controller over a fake engine and host; `review.cmd` / `review.sh` = visible review profile; humans only) |
 | `build/libav/` | Scripts that rebuild the WebAssembly decoder (Linux/WSL only; rarely needed) |
 | `.private-context/` | Git-ignored maintainer notes, local only (see below) |
@@ -127,8 +127,7 @@ before releases or in performance work.
   cleanly separated (see [docs/TESTING.md](docs/TESTING.md)). Do not restyle or rearrange the
   player on your own. Always contribute UI/UX work to the reusable mockup harness
   (`tools/mockup/render.js`, UI wiring in `media/player-ui.js`, following
-  `.claude/skills/ui-mockup/SKILL.md`), document changes in `docs/notes/` with visuals, keys and
-  a11y names, and open a PR or ask first.
+  `.claude/skills/ui-mockup/SKILL.md`), and open a PR or ask first.
 - Code: 2 spaces, LF, about 120 columns (`'use strict'` in legacy JS). New and rewritten modules
   use **strict TypeScript + OOP with deep, explicit interfaces** ([ADR 0005](docs/adr/0005-typescript-oop-and-headless-session.md)):
   small single-responsibility classes (`private`/`readonly` fields, constructor DI, `dispose()`),
@@ -139,7 +138,7 @@ before releases or in performance work.
 - **Comments: few and short** (maintainer, 2026-11-27). Comment only a non-obvious why (a platform
   quirk, a measured number, a trap); no narration of what the code does, no history ("was X, now
   Y" belongs in the commit). Comments and notes go stale faster than code.
-- **Stale is a bug**: when you find a comment, `docs/notes/` design note, or doc that no longer
+- **Stale is a bug**: when you find a comment or doc that no longer
   matches the code, fix or delete it in the same change (or a follow-up commit on the branch).
   Delete outdated text rather than adding "update:" paragraphs on top.
 - Test media must be openly licensed (no NC/ND) and credited in `test/media/LICENSES.md`;
@@ -171,13 +170,23 @@ before releases or in performance work.
   remains), delete the merged local branch (`git branch -d`), and run `git worktree prune`. Never
   force-delete (`-D`) unmerged work.
 
-## Private context
+## Public docs vs. private context
 
-If `.private-context/` exists at the repo root, read its `README.md` and `AGENTS.md` (if present) first: it holds the
-maintainer's local notes (personal workflow rules, handover, roadmap, decisions, environment, marketing drafts). It is
-private: never copy, quote or summarise it into tracked files, commits, PRs, issues, logs or
-chat shared outside this machine. If it is absent, work from the public docs only. Layout:
-[docs/private-context.md](docs/private-context.md).
+Keep tracked `docs/` lean and evergreen — **never** commit working notes, scratchpads, plans, or
+reviews into `docs/` (do not recreate `docs/notes/` or `docs/review/`).
+
+- **Tracked `docs/` (public, evergreen only):**
+  - User documentation (`docs/features.md`, `docs/formats.md`, `docs/keys.md`, `docs/commands-and-settings.md`, `docs/remote.md`, `docs/ffmpeg.md`, `docs/urls.md`, `docs/faq.md`, `docs/performance.md`, `docs/privacy-and-security.md`, `docs/licences.md`, `docs/agents.md`, `docs/comparison.md`)
+  - Maintainer source-of-truth specs (`docs/PRODUCT.md`, `docs/DESIGN.md`, `docs/TESTING.md`, `docs/RELEASING.md`, `docs/REVIEW.md`)
+  - Signed-off architectural decisions (`docs/adr/`)
+- **Git-ignored `.private-context/` (local only):**
+  - Everything else: implementation plans, work-in-progress design notes, audits/reviews, test
+    inventories, bug-hunt journals, research, competitor/SEO notes, before/after screenshots,
+    handover, roadmap, environment notes, and drafts.
+
+If `.private-context/` exists at the repo root, read its `README.md` and `AGENTS.md` (if present)
+first. It is private: never copy, quote or summarise it into tracked files, commits, PRs, issues,
+logs or chat shared outside this machine. If it is absent, work from the public docs only.
 
 ## Skills
 

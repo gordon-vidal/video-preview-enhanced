@@ -29,7 +29,7 @@ node test/vscode/get_code.js                        # once: a pinned portable VS
 
 ## Thin scenarios
 
-`--thin` selects the ten scenarios in [the playback plan](../../docs/notes/playback-core-plan.md#51-the-10-scenarios).
+`--thin` selects the ten core layer-3 scenarios.
 Each check closes the previous editors, resets the test profile's state, applies its settings and
 environment, and opens its own fixture. The Web Audio check sends a trusted click to the hidden editor over its local DevTools connection.
 Each result is named `scenario/check`. `--rerun-failed` uses the

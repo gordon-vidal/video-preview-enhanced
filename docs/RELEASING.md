@@ -110,5 +110,3 @@ For a matching Dark Modern, Light Modern and High Contrast pack, run
 `high-contrast.png` sequentially on the hidden desktop through the same screenshot runner
 and queue. Existing files with these names are replaced. Use `--plan` to print the paths
 and themes without starting VS Code or creating files.
-
-See [screenshot notes](notes/screenshots.md) for the footage and the remaining manual captures.

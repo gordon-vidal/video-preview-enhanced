@@ -15,7 +15,7 @@ Replace long prose explanations with a scannable visual artifact plus 3–5 shor
 |---|---|
 | **Chat in T3 Code** (architecture, data flow, state machine, design gate) | Self-contained HTML rendered inline via `html_preview` → `html_render` using T3 theme CSS variables (`--card`, `--border`, `--foreground`, `--muted`, `--accent`, `--warning`, `--success`; no page background, no outer card, fluid width). |
 | **Interactive UI / UX proposal** (player bar, panels, overlays, Compare) | Use the **`ui-mockup`** skill (`node tools/mockup/render.js`) so the preview uses the real CSS and `media/player-ui.js` — never hand-craft fake player UI HTML. |
-| **Repo docs** (`docs/adr/`, `docs/notes/`, PR descriptions) | Standard Mermaid (`flowchart LR/TD`, `sequenceDiagram`, `stateDiagram-v2`). |
+| **Repo docs** (`docs/adr/`, PR descriptions) | Standard Mermaid (`flowchart LR/TD`, `sequenceDiagram`, `stateDiagram-v2`). |
 | **Quick structural check** (dependency graph of real imports) | `npx dependency-cruiser --config .dependency-cruiser.cjs --output-type mermaid src media` (or scoped to one folder). |
 
 ## 2. Anchor diagrams to this repo's layers

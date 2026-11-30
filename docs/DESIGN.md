@@ -9,7 +9,7 @@ inconsistencies that no rule covers yet (see [Not codified yet](#not-codified-ye
 finds a drift, settle it with the maintainer, write the rule down here, and where possible add a check to
 `unified_css_test.js`, so the same drift cannot come back (the retrospective rule in `AGENTS.md`).
 
-![Cards in the player: the ⚙ panel and a toast over a comparison](notes/img/design-cards.png)
+![Cards in the player: the ⚙ panel and a toast over a comparison](img/design-cards.png)
 
 ## Principles
 
@@ -107,7 +107,7 @@ Side panels (the overlay Folder Rail) share the background but are not cards.
 
 ## Buttons
 
-![The error screen: a centered card with one main button](notes/img/error-card.png)
+![The error screen: a centered card with one main button](img/error-card.png)
 
 
 - **One button:** `.vpe-btn`, 4 px corners (`--vpe-btn-radius`), 12 px text, **24 px** high on the picture (notices,
@@ -163,8 +163,7 @@ the order of opening replaces z-index.
 
 ## Messages
 
-Which channel to use: [notes/notifications.md](notes/notifications.md) (ownership matrix, priority queue, placement).
-In short: a **toast** confirms what the user just did (no buttons, disappears); a **notice** asks for a decision or
+A **toast** confirms what the user just did (no buttons, disappears); a **notice** asks for a decision or
 reports a lasting state (text on its own line, buttons below: main action filled, then Settings, then the "don't show
 again" answer, × in the corner); a **callout** explains a mode once, next to the control that shows the mode (any
 answer, × or a press outside closes it); the **error screen** is a centered card when a video cannot play; things

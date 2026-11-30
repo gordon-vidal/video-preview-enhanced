@@ -12,7 +12,7 @@
 - File bytes come from a `ByteSource` (`size`, `read(pos, len, signal)`, `dispose`): `VsCodeByteSource` (today's
   `readBlock` / `block` messages) or `BlobByteSource` (a web page's `File`). The block cache is rewritten on it.
 - Strict TypeScript in `media/platform/` (`media/dist/platform-core.js`); `VsCodeEngineHost` keeps the wire protocol
-  to `src/` byte for byte. Design note: [engine-host-seam.md](../notes/engine-host-seam.md).
+  to `src/` byte for byte.
 
 ## Why
 
