@@ -7,6 +7,7 @@ const path = require('path');
 const vm = require('vm');
 
 const MEDIA = path.join(__dirname, '..', '..', 'media');
+const { deliverToDecoder } = require('../../media/player-unified');
 const MiB = 1 << 20;
 const PAGE = 7;
 const flush = () => new Promise((r) => setImmediate(r));
@@ -34,16 +35,17 @@ function setup(fields = {}) {
   const posted = [];
   const channel = { postMessage: (m) => posted.push(json(m)) };
   const host = ctx.VpePlatform ? new ctx.VpePlatform.VsCodeEngineHost({ channel, page: PAGE }) : undefined;
+  const metas = [];
   const env = { ...(host ? { host } : { vscode: channel }), log() {}, showMessage() {}, toast() {}, onReady() {},
-    onMeta() {} };
+    onMeta: (p) => metas.push(p), wake() {} };
   const engine = ctx.createEngine(env);
   const toWorker = [];
   const own = { meta: { size: 20 * MiB }, cfg: {}, mem: { blocks: 64 * MiB }, gen: 0, disposed: false,
-    worker: { postMessage: (m) => toWorker.push(json(m)) }, ...fields };
+    worker: { postMessage: (m) => toWorker.push(json(m)) }, engineHost: host, ...fields };
   // Own data properties also shadow the prototype's getters (decodeRate, catchUpPolicy).
   const player = Object.create(engine.LibavPlayer.prototype);
   for (const [k, value] of Object.entries(own)) Object.defineProperty(player, k, { value, writable: true, configurable: true });
-  return { player, posted, toWorker, host };
+  return { player, posted, toWorker, host, metas };
 }
 
 (async () => {
@@ -58,17 +60,17 @@ function setup(fields = {}) {
   }
 
   { // Bytes: one-block read-ahead, 1 MiB blocks; the reply goes to the reader that asked.
-    const { player, posted, toWorker } = setup();
+    const { player, posted, toWorker, host } = setup();
     player.onWorkerRead(10, 100, 0);
     assert.deepStrictEqual(posted, [
       { type: 'readBlock', page: PAGE, pos: 0, len: MiB },
       { type: 'readBlock', page: PAGE, pos: MiB, len: MiB },
     ]);
-    player.onBlock(0, Uint8Array.from({ length: 16 }, (_, i) => i));
+    host.receive({ type: 'block', pos: 0, data: Uint8Array.from({ length: 16 }, (_, i) => i) });
     await flush();
     assert.deepStrictEqual(toWorker, [{ type: 'block', pos: 10, data: [10, 11, 12, 13, 14, 15], rid: 0 }]);
     player.onWorkerRead(MiB + 1, 1, 1);
-    player.onBlock(MiB, new Uint8Array(0), 'EIO');
+    host.receive({ type: 'block', pos: MiB, data: new Uint8Array(0), error: 'EIO' });
     await flush();
     assert.deepStrictEqual(toWorker.at(-1), { type: 'block', pos: MiB + 1, data: [], rid: 1 });
     assert.deepStrictEqual(posted.slice(2), [{ type: 'readBlock', page: PAGE, pos: 2 * MiB, len: MiB }],
@@ -122,13 +124,116 @@ function setup(fields = {}) {
     ]);
   }
 
+  { // Native decoder replies (native ffmpeg, Live transcode): each one routed by the page reaches the engine.
+    const calls = [];
+    const { player, posted, metas } = setup({
+      meta: { native: true, size: 0, duration: 10 }, keepBuffers() {}, startT: null, pauseT: 2, playing: false,
+      seekTarget: null, info: { video: { codec: 'h264', pixFmt: 'yuv420p', width: 1280, height: 720,
+        sourceWidth: 1920, sourceHeight: 1080 } },
+      addFrame: (f) => calls.push(['frame', json({ t: f.t, srcT: f.srcT, w: f.yuv.width, h: f.yuv.height, n: f.bytes })]),
+      addAudio: (t, rate, [l, r]) => calls.push(['audio', t, rate, Array.from(l), Array.from(r)]),
+      seekAbs: (t, keep, recover) => calls.push(['seek', t, keep, recover]),
+    });
+    await player.start();
+    const page = (m) => deliverToDecoder(player, m);
+    // nd: the decoder's worker-like messages (src/native.js, src/stream.js) go to onWorker.
+    page({ type: 'nd', clipId: 'A', m: { type: 'transcodeInfo', transcode: { lossy: true } } });
+    assert.deepStrictEqual(json(player.info.transcode), { lossy: true });
+    assert.strictEqual(player.nativeLossy, true);
+    assert.strictEqual(metas.length, 1);
+    // nd size: the new frame size and label, without onMeta (as the page's route did before the host seam).
+    page({ type: 'nd', m: { type: 'size', width: 640, height: 360 } });
+    assert.deepStrictEqual([player.info.video.width, player.info.video.height], [640, 360]);
+    assert.match(player.meta.label, /shown at 640×360/);
+    assert.strictEqual(metas.length, 1);
+    // ndv: one raw frame of this generation; an older generation's is dropped.
+    page({ type: 'ndv', gen: 0, t: 1.5, src: 1.48, w: 4, h: 2, ys: 8, data: new Uint8Array(12) });
+    page({ type: 'ndv', gen: 9, t: 1.6, w: 4, h: 2, ys: 8, data: new Uint8Array(12) });
+    // nda: interleaved stereo f32 split into two channels.
+    page({ type: 'nda', gen: 0, t: 1.5, rate: 44100, n: 2, data: new Uint8Array(new Float32Array([1, -1, 0.5, -0.5]).buffer) });
+    page({ type: 'nda', gen: 9, t: 1.6, rate: 44100, n: 1, data: new Uint8Array(8) });
+    // resize: the host sized the frames anew; seek again to the shown moment.
+    page({ type: 'resize', clipId: 'A', key: 'A', tiles: ['A'] });
+    assert.deepStrictEqual(calls, [
+      ['frame', { t: 1.5, srcT: 1.48, w: 4, h: 2, n: 12 }],
+      ['audio', 1.5, 44100, [1, 0.5], [-1, -0.5]],
+      ['seek', 2, false, false],
+    ]);
+    assert.deepStrictEqual(posted, [{ type: 'nd', m: { type: 'open' } }], 'replies send nothing to the host');
+  }
+
+  { // The host parses each native reply: typed, and malformed ones dropped instead of thrown in the engine.
+    const { host } = setup();
+    const replies = [];
+    const off = host.native.onReply((r) => replies.push(json(r)));
+    const data = new Uint8Array(12);
+    host.receive({ type: 'nd', clipId: 'A', m: { type: 'seeked', gen: 3, t: 1 } });
+    host.receive({ type: 'nd' });
+    host.receive({ type: 'nd', m: 'seeked' });
+    host.receive({ type: 'ndv', gen: 3, t: 1, w: 4, h: 2, ys: 8, data, extra: 1 });
+    host.receive({ type: 'ndv', gen: 3, t: 1, w: 4, h: 2, ys: 8 });
+    host.receive({ type: 'nda', gen: 3, t: 1, n: 1, data: new Uint8Array(8) });
+    host.receive({ type: 'nda', gen: '3', t: 1, n: 1, data: new Uint8Array(8) });
+    host.receive({ type: 'resize', tiles: [0] });
+    host.receive({ type: 'exactFrame' });
+    assert.deepStrictEqual(replies, [
+      { type: 'message', message: { type: 'seeked', gen: 3, t: 1 } },
+      { type: 'video', frame: { gen: 3, t: 1, w: 4, h: 2, ys: 8, data: Array.from(data) } },
+      { type: 'audio', audio: { gen: 3, t: 1, n: 1, data: [0, 0, 0, 0, 0, 0, 0, 0] } },
+      { type: 'resize' },
+    ]);
+    off();
+    host.receive({ type: 'resize' });
+    assert.strictEqual(replies.length, 4, 'a listener that left hears nothing');
+  }
+
+  { // A malformed reply leaves a trace, once per message type, so a changed sender cannot freeze the picture silently.
+    const logs = [];
+    const host = new (loadEngine().VpePlatform.VsCodeEngineHost)({ channel: { postMessage() {} }, page: PAGE,
+      log: (line) => logs.push(line) });
+    host.receive({ type: 'ndv', gen: 3 });
+    host.receive({ type: 'ndv', gen: 4 });
+    host.receive({ type: 'nda', gen: '3' });
+    assert.deepStrictEqual(logs, ["native reply dropped: malformed 'ndv'", "native reply dropped: malformed 'nda'"]);
+  }
+
+  { // The host gone (the page disposes it with the decoder): replies reach nothing.
+    const calls = [];
+    const { player, host } = setup({ meta: { native: true, size: 0 }, keepBuffers() {},
+      seekAbs: () => calls.push('seek'), onNativeVideo: () => calls.push('frame') });
+    await player.start();
+    host.dispose();
+    host.receive({ type: 'resize' });
+    host.receive({ type: 'ndv', gen: 0, t: 1, w: 4, h: 2, ys: 8, data: new Uint8Array(12) });
+    assert.deepStrictEqual(calls, []);
+  }
+
+  { // A clip that needs native ffmpeg on a host without it: the failed start leaves nothing that throws later.
+    const ctx = loadEngine();
+    const messages = [];
+    const host = new ctx.VpePlatform.BlobEngineHost(new Blob([new Uint8Array(4)]));
+    const gl = new Proxy({}, { get: (t, k) => (typeof k === 'string' && /^[A-Z0-9_]+$/.test(k) ? 1 : () => ({})) });
+    const canvas = { getContext: () => gl, style: {}, getBoundingClientRect: () => ({ width: 640, height: 360 }) };
+    const engine = ctx.createEngine({ host, canvas, log() {}, showMessage: (m) => messages.push(m), toast() {},
+      onReady() {}, onMeta() {}, wake() {} });
+    const native = new engine.LibavPlayer({ native: true, size: 4, duration: 10 }, {});
+    await native.started;
+    assert.deepStrictEqual(messages, ['The decoder failed to start.']);
+    native.seekAbs(3, false);
+    native.refreshNativeFrame(false);
+    native.postView({ w: 640, h: 360 });
+    native.setNonRef(true);
+    native.setFast(true);
+    native.dispose();
+  }
+
   { // Host thumbnails (native, Live transcode): request, reply, sweep, cancel.
-    const { player, posted } = setup();
+    const { player, posted, host } = setup();
     const ac = new AbortController();
     const key = player.hostThumb(1.25, 160, 90, ac.signal, 'key', { pass: true });
     assert.deepStrictEqual(posted, [{ type: 'thumb', page: PAGE, id: 1, t: 1.25, w: 160, h: 90, mode: 'key', pass: true }]);
-    player.onHostThumb({ type: 'thumb', page: PAGE + 1, id: 1, rel: 9, data: [9] });
-    player.onHostThumb({ type: 'thumb', page: PAGE, id: 1, rel: 1, w: 160, h: 90, fmt: 'jpeg', data: [1, 2], cpu: 3,
+    host.receive({ type: 'thumb', page: PAGE + 1, id: 1, rel: 9, data: [9] });
+    host.receive({ type: 'thumb', page: PAGE, id: 1, rel: 1, w: 160, h: 90, fmt: 'jpeg', data: [1, 2], cpu: 3,
       next: { rel: 2, data: [3] }, more: [{ rel: 3, data: [4] }, { rel: 4 }], end: true, kn: null });
     assert.deepStrictEqual(json(await key), { rel: 1, w: 160, h: 90, fmt: 'jpeg', data: [1, 2], next: { rel: 2, data: [3] },
       kn: null, more: [{ rel: 3, data: [4] }], end: true, cpu: 3 });
@@ -140,7 +245,7 @@ function setup(fields = {}) {
     assert.deepStrictEqual(posted.at(-1), { type: 'thumb', page: PAGE, id: 2, t: 0, w: 80, h: 45, mode: 'sweep', to: 5,
       step: 1, gpu: true, cancel: true });
     const empty = player.hostThumb(2, 80, 45, new AbortController().signal);
-    player.onHostThumb({ type: 'thumb', page: PAGE, id: 3 });
+    host.receive({ type: 'thumb', page: PAGE, id: 3 });
     assert.strictEqual(await empty, null, 'no picture');
     assert.strictEqual(posted.length, 4);
   }
@@ -177,7 +282,6 @@ function setup(fields = {}) {
     const native = Object.assign(Object.create(engine.LibavPlayer.prototype), { meta: { native: true }, cfg: {}, disposed: false });
     await native.start();
     assert.deepStrictEqual(messages, [['The decoder failed to start.', 'There is no native decoder here.']]);
-    assert.strictEqual(native.worker, undefined);
   }
 
   console.log('engine_host_protocol_test: ok');

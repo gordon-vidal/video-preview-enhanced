@@ -2489,10 +2489,10 @@ test('Audio track page in Compare: the sound tile\'s streams, and a pick switche
   }, { cfg: { clips: [CLIPS[0], CLIPS[1]], tiles: ['A', 'B'] }, createPlayer: twoTrackPlayer });
 });
 
-test('native thumbnails: the host\'s reply reaches media/engine.js onHostThumb with this page\'s id', () => {
+test('native thumbnails: the host\'s reply reaches the decoder\'s host object with this page\'s id', () => {
   withPage(({ send, made }) => {
     send({ type: 'open' });
-    // The host adapter takes the envelope off; onHostThumb ignores a reply for another page (m.page !== env.page).
+    // The host adapter takes the envelope off; HostThumbnailClient ignores a reply for another page.
     send({ type: 'thumb', clipId: 'A', key: 'A', id: 3, w: 4, h: 2, data: [1] });
     const got = made[0].calls.filter((c) => c[0] === 'thumb').map((c) => c[1]);
     assert.strictEqual(got.length, 1);

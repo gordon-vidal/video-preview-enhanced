@@ -1,5 +1,4 @@
 import type { ByteSource } from './byte-source';
-import type { BlockReply } from './vscode-byte-source';
 
 /** What the engine reports to its host: nothing here changes playback, the host may ignore all of it. */
 export type EngineReport =
@@ -93,39 +92,68 @@ export interface HostThumb {
   readonly gpu: string | undefined;
 }
 
+type Fields = { readonly [field: string]: unknown };
+
 /**
- * A decoder that runs beside the page (native ffmpeg in the extension host, or Live transcode streamed from a
- * remote one). Its replies reach the engine through the page's message routes (media/player-unified.js 'nd').
+ * A native decoder's message: the same ones the WebAssembly worker sends (media/engine.js onWorker), so the engine
+ * handles both alike. Only the most-used fields are spelled out; the rest are not checked (src/ is trusted).
  */
+export type NativeMessage = Fields & (
+  | { readonly type: 'streams'; readonly info: unknown }
+  | { readonly type: 'link'; readonly mode: string; readonly url: string }
+  | { readonly type: 'transport' | 'size'; readonly width: number; readonly height: number }
+  | { readonly type: 'configured'; readonly video: string; readonly audio: string }
+  | { readonly type: 'seeked' | 'batch'; readonly gen: number }
+  | { readonly type: 'transcodeInfo'; readonly transcode: unknown }
+  | { readonly type: 'log'; readonly msg: string }
+  | { readonly type: 'error'; readonly where: string; readonly message: string; readonly gen?: number }
+  | { readonly type: 'refresh' | 'fillBatch' | 'sharpFrame' | 'quickFrame' | 'subs' | 'videoMode' | 'videoReread'
+      | 'remoteNotice' }
+);
+
+/** One raw frame: Y, then U and V at `ys` and `ys * 5 / 4` (8-bit, or 16-bit words for HDR). */
+export interface NativeVideoFrame {
+  readonly gen: number;
+  /** seconds: the slot on the decoder's timeline */
+  readonly t: number;
+  /** the picture's own timestamp from ffmpeg (src/nativepts.js), when it has one */
+  readonly src?: number;
+  readonly w: number;
+  readonly h: number;
+  readonly ys: number;
+  readonly data: Uint8Array;
+}
+
+/** Interleaved stereo float32 samples at the rate the page asked for. */
+export interface NativeAudioChunk {
+  readonly gen: number;
+  readonly t: number;
+  readonly rate?: number;
+  /** samples per channel */
+  readonly n: number;
+  readonly data: Uint8Array;
+}
+
+/** What a native decoder sends the engine. */
+export type NativeReply =
+  | { readonly type: 'message'; readonly message: NativeMessage }
+  | { readonly type: 'video'; readonly frame: NativeVideoFrame }
+  | { readonly type: 'audio'; readonly audio: NativeAudioChunk }
+  /** The host sized the decoder's frames anew (the picture area changed): show the same moment again. */
+  | { readonly type: 'resize' };
+
+/** A decoder that runs beside the page (native ffmpeg in the extension host, or Live transcode streamed from a remote one). */
 export interface NativeDecoderHost {
   post(command: NativeCommand): void;
+  /** The decoder's replies; returns a function that stops them. */
+  onReply(listener: (reply: NativeReply) => void): () => void;
   /** null when the host has no picture (or the ask was aborted, or timed out). */
   thumbnail(ask: HostThumbAsk, signal: AbortSignal): Promise<HostThumb | null>;
 }
 
-/** Host -> engine replies to what the host object itself asked. Decoder traffic ('nd', 'ndv', ...) is routed by the page. */
-export type HostReply = BlockReply | HostThumbReply;
-
-export interface HostThumbReply {
-  readonly type: 'thumb';
-  readonly page?: number;
-  readonly id: number;
-  readonly rel?: number;
-  readonly w?: number;
-  readonly h?: number;
-  readonly fmt?: string;
-  readonly data?: ArrayLike<number> | ArrayBuffer | null;
-  readonly next?: { readonly rel: number; readonly data?: ArrayLike<number> | ArrayBuffer | null } | null;
-  readonly more?: ReadonlyArray<{ readonly rel: number; readonly data?: ArrayLike<number> | ArrayBuffer | null } | null>;
-  readonly end?: boolean;
-  readonly kn?: null;
-  readonly cpu?: number;
-  readonly gpu?: string;
-}
-
 /**
  * Everything media/engine.js needs from where it runs, for one decoder (one player). The page makes one per
- * decoder and the engine disposes it.
+ * decoder and disposes it with the decoder. How replies reach the host (VS Code messages) is the host's own business.
  */
 export interface EngineHost {
   /** The opened file's bytes. Called once per decoder; the caller owns (and disposes) the source. */
@@ -133,7 +161,5 @@ export interface EngineHost {
   report(report: EngineReport): void;
   /** null: no native decoder here (a web page). */
   readonly native: NativeDecoderHost | null;
-  /** A reply the page routed to this decoder. */
-  receive(reply: HostReply): void;
   dispose(): void;
 }

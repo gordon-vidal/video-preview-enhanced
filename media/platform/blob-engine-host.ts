@@ -14,7 +14,5 @@ export class BlobEngineHost implements EngineHost {
 
   report(report: EngineReport): void { this.onReport(report); }
 
-  receive(): void {}
-
   dispose(): void {}
 }
