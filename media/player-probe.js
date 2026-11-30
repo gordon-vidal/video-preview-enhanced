@@ -12,15 +12,9 @@
       exactHost, scopesHost, pictureClientRect, visibleCellCanvas, realCanvas, elOf,
     } = env;
 
-    // ---- Compare metrics (media/compare-metrics.js): debug builds only, logged, never shown ----
-    /** media/compare-metrics.js's runner: the paused pair's PSNR / SSIM and the first-difference search. */
     let debugMetrics = /** @type {any} */ (null);
-    /** Decoders whose drawn frames are kept for the metrics' exact luma (VpeCompareMetrics.captureLuma). */
     const lumaCaptured = new Set();
-    /**
-     * Debug builds keep each drawn frame of a Compare with 2-4 tiles for exact metrics (media/compare.js did so
-     * outside a large grid: cloning every frame of 5+ tiles is expensive); a larger grid lets them go.
-     */
+    // Cloning every drawn frame of 5+ tiles is expensive: luma capture stays on for 2-4 tiles only.
     function syncLumaCapture() {
       const M = W('VpeCompareMetrics');
       if (!cfg.debug || !M || typeof M.captureLuma !== 'function') return;
@@ -38,7 +32,6 @@
       }
       for (const p of [...lumaCaptured]) if (![...players.values()].includes(p)) lumaCaptured.delete(p);
     }
-    /** The two tiles of a two-video Compare, in display order, or null. */
     function metricsPair() {
       if (!getUi()) return null;
       const t = S.getTab(getUi().getState());
@@ -46,14 +39,10 @@
       const ps = t.tiles.map((/** @type {string} */ id) => players.get(id));
       return ps.every(Boolean) ? ps : null;
     }
-    // ---- test hooks: window.vpe / window.vpeCompare and the debug probes the layer-3 scenarios talk to ----
-    /** The controller with its extras (rail, controls, ctxMenu, ab), beyond UnifiedControllerApi. */
     const ux = () => /** @type {any} */ (getUi());
     const tabNow = () => S.getTab(getUi().getState());
     /**
-     * The shared timeline frame at which the clock video shows the frame holding its own time `sec` (a decoder's
-     * seekTime picks it: 1.35 s at 30 fps is frame 40). The clock's sync offset is taken off, so a clock shifted by
-     * -500 ms seeked to 0.5 s shows 0.5 s and an unshifted tile 1.0 s, not the other way round.
+     * Takes the clock's sync offset off: a clock shifted -500 ms seeked to 0.5 s shows 0.5 s, unshifted tiles 1.0 s.
      * @param {number} sec
      */
     const clockTimeFrame = (sec) => {
@@ -65,12 +54,9 @@
     };
     const clockPlayer = () => (getUi() ? players.get(clockIdOf(tabNow())) || null : null);
     const compareActive = () => !!getUi() && tabNow().tiles.length >= 2;
-    /** The adapter with its extras (transcodeInfo, sound), beyond EngineAdapter; read late (it may be rebuilt). */
+    // Read late: the adapter may be rebuilt.
     const ax = () => /** @type {any} */ (getAdapter());
-    /**
-     * Runs a controller action; false when the controller has no such action (or it failed).
-     * @param {string} name @param {any[]} a
-     */
+    /** @param {string} name @param {any[]} a */
     const act = (name, ...a) => {
       try { getUi().dispatch(name, ...a); return true; } catch (err) {
         log(`debug ${name}: ${err && /** @type {any} */ (err).message || err}`);
@@ -90,7 +76,7 @@
       if (Number(r) > 0) act('rateStep', (Number(r) - ratePrefs()) / step);
     };
     const playTo = (/** @type {boolean} */ on) => { if (tabNow().playing !== on) act('playPause'); };
-    /** The tile id at a Compare index (a number, or a clip id), else the first tile. @param {any} i */
+    /** @param {any} i */
     const tileId = (i) => {
       const tiles = tabNow().tiles;
       return typeof i === 'string' && tiles.includes(i) ? i : tiles[Number(i)] || tiles[0];
@@ -107,14 +93,12 @@
       tab: () => tabNow(),
       step: stepBy, play: () => playTo(true), pause: () => playTo(false),
       seekFrame: (/** @type {number} */ f) => act('seek', Math.round(Number(f) || 0)),
-      // The frame holding time s of the clock video (media/compare.js seekClock): 1.35 s at 30 fps is frame 40.
       seekClock: (/** @type {number} */ s) => act('seek', clockTimeFrame(s)),
       setRate: setRateTo,
       pictureInfo: (/** @type {string} */ id) => (typeof ax().pictureInfo === 'function'
         ? ax().pictureInfo(id || clockIdOf(tabNow())) : null),
       transcodeInfo: (/** @type {string} */ id) => (typeof ax().transcodeInfo === 'function' ? ax().transcodeInfo(id) : null),
     };
-    /** media/compare.js window.vpeCompare, over the unified state (tiles by their index in the active tab). */
     const compareApi = {
       get tiles() { return debugApi.tiles; }, get clock() { return clockPlayer(); },
       get A() { return debugApi.tiles[0]; }, get B() { return debugApi.tiles[1]; },
@@ -140,14 +124,9 @@
     let compareDebugTiles = 0;
     let compareDebugGen = 0;
 
-    /** The page's elements by id, for the probes' `ui.<id>` reads. */
     const uiEls = new Proxy({}, { get: (_t, k) => (typeof k === 'string' ? elOf(k) : undefined) });
-    /**
-     * Layout properties read from the visible tile canvas in #cells (its style: the nearest-neighbour drawing at high
-     * zoom); pixel buffer props read from the decoder canvas.
-     */
+    // Layout properties come from the visible tile canvas, pixel buffer properties from the decoder canvas.
     const LAYOUT_PROPS = new Set(['getBoundingClientRect', 'offsetWidth', 'offsetHeight', 'clientWidth', 'clientHeight', 'hidden', 'style']);
-    /** The clock tile's canvas (its decoder's own), else the page's #canvas: what the probe measures and reads. */
     const liveCanvas = new Proxy({}, {
       get: (_t, k) => {
         if (k === 'getBoundingClientRect') {
@@ -177,17 +156,14 @@
       try { return o && typeof o[k] === 'function' ? o[k](...a) : dflt; } catch { return dflt; }
     };
 
-    /**
-     * media/debug-probe.js (window.VpeDebugProbe) over the unified page, as media/player.js installs it: the probe
-     * reads the clock tile's decoder. With 2+ tiles the Compare probe answers instead (one handler per message).
-     */
+    // With 2+ tiles the Compare probe answers instead: one handler per message.
     function installDebugProbe() {
       const Probe = W('VpeDebugProbe');
       if (!Probe || typeof Probe.install !== 'function' || !win) return null;
       const VS = W('VpeScopes') || {};
       const H = W('VpeHdr') || null;
       const T = W('VpeTime') || {};
-      /** @type {Map<any, any>} the probe's message listeners, wrapped to stay quiet while Compare answers */
+      /** @type {Map<any, any>} */
       const wrapped = new Map();
       const probeWin = new Proxy(win, {
         get: (t, k) => {
@@ -208,10 +184,6 @@
         },
       });
       const panelButtons = () => Array.from(elOf('panel').querySelectorAll('button') || []);
-      /**
-       * The seek-bar thumbnail as the probe reads it (`#thumb` holding a canvas, media/player.js): the unified page's
-       * one canvas.seek-thumb in #seekRow (media/player-ui.js), wrapped.
-       */
       const thumbView = () => {
         const c = typeof doc.querySelector === 'function' ? doc.querySelector('canvas.seek-thumb') : null;
         if (!c) return null;
@@ -257,13 +229,12 @@
             debugPixels: H && typeof H.debugPixels === 'function' ? H.debugPixels : () => Promise.reject(new Error('no VpeHdr on this page')),
             probe: H && typeof H.probe === 'function' ? H.probe : () => Promise.reject(new Error('no VpeHdr on this page')),
           },
-          // Read late: the controller's A-B marks, whatever object holds them now.
+          // Read late: the controller may replace the object holding its A-B marks.
           ab: { presentationRange: () => safe(ux().ab, 'presentationRange', null)() },
           frameText: typeof T.frameText === 'function' ? T.frameText : (/** @type {number} */ f, /** @type {number} */ n) => `${f + 1} / ${n}`,
           step: stepBy,
           setRate: setRateTo,
-          // Through the controller, so its frame, the seek bar and every decoder move (a decoder seeked alone is put
-          // back by the controller's next drive). The frame holding t, as a decoder's seekTime picks it.
+          // Through the controller: a decoder seeked alone is put back by the controller's next drive.
           seek: (/** @type {number} */ sec) => {
             act('seek', clockTimeFrame(sec));
             scheduleTick();
@@ -321,10 +292,6 @@
       }
     }
 
-    /**
-     * media/compare-metrics.js's runner over this page's two tiles (createDebugMetrics), its pictures read back by a
-     * VpeCompareMetrics.install over the compositor's GL helpers; null when the page lacks either module.
-     */
     function makeDebugMetrics() {
       const M = W('VpeCompareMetrics');
       const C = W('VpeCompareCompositor');
@@ -353,7 +320,7 @@
           clearTimer: (/** @type {any} */ h) => (win && typeof win.clearTimeout === 'function' ? win.clearTimeout(h) : clearTimeout(h)),
         });
         const stop = dm.dispose;
-        // The read-back canvas's WebGL context goes with the page, not at garbage collection.
+        // Free the read-back canvas's WebGL context with the page, not at garbage collection.
         dm.dispose = () => { stop(); if (readback) readback.resetReadback(); readback = null; };
         return dm;
       } catch (err) {
@@ -362,12 +329,7 @@
       }
     }
 
-    /**
-     * media/compare-debug.js (VpeCompareDebug) over the unified page, as media/compare.js installs it. It reads the
-     * tile count once (N), so it is installed again when the count changes; an older install keeps its listener but
-     * no longer matches the page (its `cfg.page` is a value no message carries), as does every install while the tab
-     * shows one video.
-     */
+    // VpeCompareDebug reads the tile count once: reinstall when the count changes.
     let started = false;
     function installCompareDebug() {
       if (!started) return;
@@ -380,7 +342,7 @@
       const off = {};
       const Grid = W('CompareGrid');
       const t = () => tabNow();
-      /** Display index of the clip, -1 when it is not shown. @param {any} id */
+      /** @param {any} id */
       const indexOf = (id) => t().tiles.indexOf(id);
       let sel = 0;
       const scanner = debugMetrics ? debugMetrics.scanner
@@ -389,14 +351,11 @@
         get mode() { return t().layout; }, get dock() { return t().dock; }, get heroRatio() { return t().heroRatio; },
         get clock() { return Math.max(0, indexOf(clockIdOf(t()))); }, get sound() { return indexOf(t().soundId); },
         get muted() { return !!(prefsNow() || {}).muted; }, get split() { return t().split; },
-        // Each shown tile's place in the order the videos joined (media/compare.js kept its tiles in that order and
-        // reordered a separate list): Swap or a move shows as order[0] !== 0 (the report's `swap`).
         get order() { return loadOrder(t().tiles); },
         get offsets() { return t().tiles.map((/** @type {string} */ id) => (S.getOffset ? S.getOffset(t(), id) : { v: 0, unit: 'frames' })); },
         get pic() { return { mode: t().picMode, zoom: t().zoom, cx: 0.5, cy: 0.5 }; },
         get rate() { return ratePrefs(); }, get loop() { return loopPref(prefsNow()); },
         get sel() { return sel; }, set sel(v) { sel = Number(v) || 0; },
-        // The scan's PSNR threshold (the debug 'scan' action sets it, then starts the scan).
         get thresh() { return scanner.thresh; }, set thresh(v) { if (Number(v) > 0) scanner.thresh = Number(v); },
       };
       const cellsEl = elOf('cells');
@@ -406,7 +365,6 @@
         const r = engine.pictureRect(cid, box.w, box.h, tab.picMode, tab.zoom, tab.panX, tab.panY);
         return r && r.w > 0 ? { x: box.x + r.x, y: box.y + r.y, w: r.w, h: r.h } : { ...box };
       };
-      // The cells as shown (layout order; Split Wipe's halves as one), the same grouping as the debug `ui` answer.
       const groups = () => (typeof CD.cellGroups === 'function' ? CD.cellGroups(cellsEl.children)
         : Array.from(cellsEl.children || []).map((/** @type {any} */ d) => [d]));
       const cells = () => {
@@ -456,8 +414,6 @@
             const tr = createPlayer && /** @type {any} */ (createPlayer).tileRenderers;
             return tr ? tr.sharedContexts : 0;
           },
-          // The pointer over a tile, as the hover tracker (media/player-ui-tiles.js) hears it: a pointermove at the
-          // tile's centre (Split Wipe: the middle of its side of the divider); null: the pointer leaves the tiles.
           setHover: (/** @type {number | null} */ i) => {
             const Ev = win && (win.PointerEvent || win.MouseEvent);
             if (!Ev) return;
@@ -482,8 +438,6 @@
             const want = targetOf(t(), id);
             return !p || want === null || want === undefined || typeof p.currentFrame !== 'function' || Number(p.currentFrame()) === want;
           }),
-          // The report's `stage`: the whole picture area in device pixels, as media/compare.js tileSize() (the
-          // scenarios fit each tile's picture into its share of it).
           tileSize: () => {
             const r = elOf('stage').getBoundingClientRect();
             const dpr = (win && Number(win.devicePixelRatio) > 0) ? Number(win.devicePixelRatio) : 1;

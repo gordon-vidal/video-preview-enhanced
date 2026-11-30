@@ -1,7 +1,4 @@
 // @ts-check
-// Pure unified player & compare state (zero DOM, zero VS Code, zero decoder).
-// Shared by the webview UI, Node unit tests (millisecond verification), and the reusable mockup harness
-// (tools/mockup/render.js). Plain JS, no build step (ADR 0001).
 'use strict';
 
 (() => {
@@ -25,8 +22,7 @@
   /** @typedef {'fit' | 'fill' | 'stretch' | 'actual'} PicMode */
 
   /**
-   * A tile's offset against the clock, as in Compare (media/compare.js `st.offsets`): whole frames of that video,
-   * or milliseconds kept to 1/1000 ms so frames → ms → frames is lossless at 23.976 / 29.97.
+   * ms kept to 1/1000 ms so frames → ms → frames is lossless at 23.976 / 29.97.
    * @typedef {object} Offset
    * @property {OffsetUnit} unit
    * @property {number} v
@@ -35,23 +31,23 @@
   /**
    * @typedef {object} TabState
    * @property {number} id
-   * @property {string[]} tiles ordered clip ids currently in this tab
-   * @property {boolean} capture when true, newly opened videos join this tab
+   * @property {string[]} tiles
+   * @property {boolean} capture
    * @property {LayoutMode} layout
-   * @property {string | null} spotlightId clip id currently enlarged in Spotlight (null in Grid/Split)
-   * @property {DockSide} dock which edge the Spotlight main tile sits on
-   * @property {number} heroRatio Spotlight main tile fraction (0.10-0.90)
-   * @property {number} split Split Wipe divider fraction (0-1, as in Compare: Home 0 %, End 100 %)
-   * @property {Record<string, Offset>} offsets per-clip offsets; exactly one entry per tile
-   * @property {string | null} clockId the tile whose time the seek bar and frame counter show (null only when empty)
-   * @property {string | null} soundId the tile heard; the others are muted (null only when empty)
-   * @property {string[]} statsOpen clip ids whose ⓘ details card is open
-   * @property {string | null} removeConfirmId clip id whose remove button asks "Remove?"
-   * @property {number} zoom picture zoom of every tile (1 = the mode's own size)
-   * @property {number} panX horizontal pan in CSS px
-   * @property {number} panY vertical pan in CSS px
-   * @property {PicMode} picMode picture size mode (media/picture.js MODES)
-   * @property {boolean} syncMode whether per-tile offset steppers are shown
+   * @property {string | null} spotlightId
+   * @property {DockSide} dock
+   * @property {number} heroRatio 0.10-0.90
+   * @property {number} split 0-1
+   * @property {Record<string, Offset>} offsets exactly one entry per tile
+   * @property {string | null} clockId null only when empty
+   * @property {string | null} soundId null only when empty
+   * @property {string[]} statsOpen
+   * @property {string | null} removeConfirmId
+   * @property {number} zoom 1 = the mode's own size
+   * @property {number} panX CSS px
+   * @property {number} panY CSS px
+   * @property {PicMode} picMode
+   * @property {boolean} syncMode
    * @property {boolean} playing
    * @property {number} frame
    * @property {number} maxFrame
@@ -81,7 +77,6 @@
    */
 
   /**
-   * The Spotlight splitter: the gap band between the main tile and the strip.
    * 'horizontal' = a horizontal line (dock top / bottom, dragged up and down); 'vertical' for left / right.
    * @typedef {object} SplitterRect
    * @property {'horizontal' | 'vertical'} orientation
@@ -110,23 +105,23 @@
    * @property {boolean} showDivider
    * @property {CellRect[]} cells
    * @property {{ x: number, y: number, w: number, h: number } | null} addSlot
-   * @property {SplitterRect | null} splitter Spotlight splitter geometry (null outside Spotlight)
+   * @property {SplitterRect | null} splitter
    */
 
   const TILE_KEYS = 'ABCDEFGHIJKLMNOP';
   const DOCKS = /** @type {const} */ (['top', 'bottom', 'left', 'right']);
   const PIC_MODES = /** @type {const} */ (['fit', 'fill', 'stretch', 'actual']);
   const DEFAULT_MAX_VIDEOS = 8;
-  /** Spotlight main tile default, as media/compare-grid.js SPOTLIGHT_DEFAULT. */
+  // Same as media/compare-grid.js SPOTLIGHT_DEFAULT.
   const HERO_DEFAULT = 0.72;
-  /** Gap between tiles in CSS px, as media/compare-grid.js GAP. */
+  // CSS px, same as media/compare-grid.js GAP.
   const GAP = 2;
-  /** Zoom bounds the pure state accepts (media/picture.js ACTUAL_MIN / ABS_MAX); the engine applies the per-mode limits. */
+  // media/picture.js ACTUAL_MIN / ABS_MAX; the engine applies the per-mode limits.
   const ZOOM_MIN = 1 / 16;
   const ZOOM_MAX = 64;
-  /** One ms nudge, as media/compare.js `nudge`. */
+  // Same as media/compare.js `nudge`.
   const MS_STEP = 10;
-  /** @type {Record<string, LayoutMode>} Compare's old names for the same layouts. */
+  /** @type {Record<string, LayoutMode>} */
   const LAYOUT_ALIASES = { grid: 'grid', side: 'grid', spotlight: 'spotlight', split: 'split', wipe: 'split' };
 
   /**
@@ -140,7 +135,6 @@
   const round3 = (v) => Math.round(v * 1000) / 1000;
 
   /**
-   * An offset value rounded for its unit: whole frames, or ms to 1/1000 (media/compare.js setOffset).
    * @param {OffsetUnit} unit
    * @param {number} v
    */
@@ -150,7 +144,7 @@
   };
 
   /**
-   * Coerce a stored or legacy offset (a plain number = frames) to `{ unit, v }`.
+   * A legacy plain number means frames.
    * @param {unknown} o
    * @returns {Offset}
    */
@@ -167,8 +161,7 @@
   }
 
   /**
-   * Offset text as Compare shows it (media/compare-grid.js offText): short "0", "+3 f", "−40 ms" (U+2212 minus) for
-   * the nudge and panel rows, long "In step", "+1 frame", "+3 frames", "−40 ms" for the page.
+   * U+2212 minus, not a hyphen.
    * @param {Offset | number | null | undefined} off
    * @returns {{ short: string, long: string }}
    */
@@ -197,9 +190,7 @@
   }
 
   /**
-   * Restore every cross-field invariant after an action: clock, sound, Spotlight and the per-tile UI ids point at
-   * tiles that exist, offsets have exactly one entry per tile, and the layout is valid for N (N = 1 is the plain
-   * single player). Every tab change goes through here, so no action can leave a dangling id behind.
+   * Every tab change goes through here, so no action can leave a dangling id behind.
    * @param {TabState} t
    * @returns {TabState}
    */
@@ -313,7 +304,6 @@
   }
 
   /**
-   * A layout name or one of Compare's aliases ('wipe' = Split, 'side' = Grid); null when unknown.
    * @param {unknown} mode
    * @returns {LayoutMode | null}
    */
@@ -324,7 +314,6 @@
   }
 
   /**
-   * Toggle capture ("open new videos in this compare view") on a tab.
    * Only one tab captures at a time.
    * @param {WorkspaceState} ws
    * @param {number} [tabId]
@@ -334,7 +323,7 @@
     const target = getTab(ws, tabId);
     const nextOn = !target.capture;
     const tabs = ws.tabs.map((t) => ({ ...t, capture: t.id === target.id ? nextOn : false }));
-    // One video: Add mode's own prompt explains it (deriveUi showCaptureBanner), so no toast says it a second time.
+    // One video: Add mode's own prompt explains it, so no toast says it a second time.
     const toast = nextOn
       ? (target.tiles.length === 1 ? '' : 'New videos will open in this compare view')
       : 'Paused — new videos open in their own tab';
@@ -342,8 +331,6 @@
   }
 
   /**
-   * Open a video (e.g. Explorer click). If any tab is capturing, the video joins that tab.
-   * Otherwise it opens in the active single-video tab or creates a new tab.
    * @param {WorkspaceState} ws
    * @param {string} clipId
    * @param {{ forceNewTab?: boolean, label?: string }} [opts]
@@ -352,7 +339,7 @@
   function openVideo(ws, clipId, opts = {}) {
     const label = opts.label || clipId;
     const active = getTab(ws);
-    // Capture pauses automatically while another editor/tab is active: only an active capturing tab catches opens.
+    // Capture pauses while another editor/tab is active: only an active capturing tab catches opens.
     const capTab = !opts.forceNewTab && active.capture ? active : null;
     if (capTab) {
       if (capTab.tiles.includes(clipId)) {
@@ -399,9 +386,7 @@
   }
 
   /**
-   * Replace the video of a single-video tab in place (folder ‹ / › and the rail's click in a single view).
-   * Unlike `openVideo` it never joins a capturing tab: the user navigated *this* tab, not "open another".
-   * Multi-video tabs are left unchanged (navigation there is the host's call; see `replaceTile`).
+   * Unlike `openVideo` it never joins a capturing tab: the user navigated *this* tab.
    * @param {WorkspaceState} ws
    * @param {string} clipId
    * @param {number} [tabId]
@@ -414,8 +399,6 @@
   }
 
   /**
-   * Replace one tile's video in a compare view, keeping its slot. The new video starts in step (offset 0), and the
-   * Spotlight, clock and sound follow the slot when they were on the replaced video.
    * @param {WorkspaceState} ws
    * @param {string} oldId
    * @param {string} newId
@@ -448,7 +431,6 @@
   }
 
   /**
-   * Remove a tile from a tab. Dropping to 1 video seamlessly restores single-player state.
    * @param {WorkspaceState} ws
    * @param {string} clipId
    * @param {number} [tabId]
@@ -464,7 +446,6 @@
     let nextLayout = target.layout;
     let nextSpot = target.spotlightId;
     if (nextSpot === clipId) {
-      // Removing the enlarged tile collapses Spotlight (the user did not pick a new main tile).
       nextLayout = 'grid';
       nextSpot = null;
     }
@@ -479,11 +460,10 @@
   }
 
   /**
-   * Move a tile to another slot (drag onto another tile, or the ‹ / › move arrows). Offsets, the Spotlight tile and
-   * the Split sides follow the clip, not the slot, so only the order changes.
+   * Offsets, the Spotlight tile and the Split sides follow the clip, not the slot.
    * @param {WorkspaceState} ws
-   * @param {number} from slot index
-   * @param {number} to slot index
+   * @param {number} from
+   * @param {number} to
    * @param {number} [tabId]
    * @returns {WorkspaceState}
    */
@@ -498,9 +478,7 @@
   }
 
   /**
-   * The clock tile's frame rate and length, after the clock moved to another video. `tab.frame` counts frames of the
-   * clock video, so it is carried over by time (`frame / oldFps * newFps`), clamped to the new length.
-   * An explicit `meta.frame` wins. Missing or invalid fields keep the tab's own value; no change returns `ws`.
+   * `tab.frame` counts clock-video frames, so it is carried over by time. No change returns `ws` itself.
    * @param {WorkspaceState} ws
    * @param {{ fps?: number, maxFrame?: number, frame?: number }} meta
    * @param {number} [tabId]
@@ -520,7 +498,6 @@
   }
 
   /**
-   * A tile's offset (zero frames when it has none).
    * @param {TabState} tab
    * @param {string} clipId
    * @returns {Offset}
@@ -530,7 +507,6 @@
   }
 
   /**
-   * Set a tile's offset value in its current unit (frames rounded to whole frames, ms to 1/1000 ms).
    * @param {WorkspaceState} ws
    * @param {string} clipId
    * @param {number} v
@@ -547,7 +523,6 @@
   }
 
   /**
-   * One nudge (or `dir` nudges) of a tile's offset: a frame of that video, or 10 ms.
    * @param {WorkspaceState} ws
    * @param {string} clipId
    * @param {number} dir
@@ -564,7 +539,6 @@
   }
 
   /**
-   * Picture size mode; a new mode starts at its own size, centred (media/picture.js `fresh`).
    * @param {WorkspaceState} ws
    * @param {string} mode
    * @param {number} [tabId]
@@ -577,7 +551,6 @@
   }
 
   /**
-   * Zoom every tile (clamped to 1/16-64; the engine applies the per-mode limits), optionally with a new pan.
    * @param {WorkspaceState} ws
    * @param {number} zoom
    * @param {number} [panX]
@@ -647,13 +620,12 @@
   }
 
   /**
-   * Spotlight cells and splitter in whole stage pixels, the same geometry as media/compare-grid.js spotlightLayout:
-   * the main tile on `tab.dock`, a GAP px band, then the strip of the other tiles (in slot order) split by GAP px.
+   * The same geometry as media/compare-grid.js spotlightLayout.
    * @param {TabState} tab
    * @param {string} heroId
    * @param {number} W
    * @param {number} H
-   * @param {number} minSize smallest cell side (1 with a stage, 0 without one)
+   * @param {number} minSize
    * @returns {{ cells: CellRect[], splitter: SplitterRect }}
    */
   function spotlightCells(tab, heroId, W, H, minSize) {
@@ -663,8 +635,8 @@
     const dock = tab.dock;
     const ratio = tab.heroRatio;
     const horizontal = dock === 'top' || dock === 'bottom';
-    const along = horizontal ? H : W; // the axis the main tile and the strip share
-    const across = horizontal ? W : H; // the axis the strip tiles are laid along
+    const along = horizontal ? H : W;
+    const across = horizontal ? W : H;
     const gap = along > GAP ? GAP : 0;
     const heroLen = Math.round(Math.max(0, along - gap) * ratio);
     const stripLen = Math.max(0, along - gap - heroLen);
@@ -675,8 +647,8 @@
     const sgap = across > GAP * (subN - 1) ? GAP : 0;
     const sub = Math.max(0, across - sgap * (subN - 1)) / subN;
     /**
-     * @param {number} a position along the shared axis
-     * @param {number} b position along the strip axis
+     * @param {number} a
+     * @param {number} b
      * @param {number} la
      * @param {number} lb
      */
@@ -699,9 +671,6 @@
   }
 
   /**
-   * Pure UI derivation from tab state + stage dimensions.
-   * Guarantees N === 1 is always full-width (no empty black half), single-player controls react
-   * seamlessly to N, and Spotlight / Split / Grid cell rectangles stay consistent everywhere.
    * Without a stage the flags, labels and cell order are the same and every rectangle is 0 × 0.
    * @param {TabState} tab
    * @param {{ width: number, height: number }} [stage]

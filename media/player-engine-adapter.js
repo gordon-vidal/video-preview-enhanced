@@ -1,26 +1,11 @@
 // @ts-check
 'use strict';
-// Production EngineAdapter for media/player-ui.js (docs/adr/0005-typescript-oop-and-headless-session.md).
-// It puts the decoders a page already runs (engine.js players, frame-player.js, the Compare compositor) behind the
-// same contract the mockup's FakeEngine passes (test/host/adapter_contract_test.js), so VpePlayerUi.create() can
-// mount in a production webview without knowing about decoders.
-//
-//   const engine = VpeEngineAdapter.create({
-//     clips: [{ id: 'A', name: 'a.mp4' }, ...],   // what the page shows; player metadata fills the rest
-//     getPlayer: (id) => players[id] || null,     // the page's decoder per clip (may be null until it opens)
-//     compositor, pictureApi: VpePicture, controlsApi: VpeControls,
-//   });
-//
-// The adapter owns no decoder and no clock of its own (showFrame polls on the injected Clock): it reads what the
-// player knows (meta, fps, n, info) on every call, so a player that opens later, or is replaced, is picked up without
-// telling the adapter.
 (function (root) {
   const { timeline, clock: clockApi } = typeof module === 'object' && module.exports
     ? require('./dist/playback-core')
     : /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
   // checkJs: start
   /**
-   * The shared contracts (media/unified-contracts.d.ts): this adapter implements EngineAdapter.
    * @typedef {import('./unified-contracts').EngineAdapter} EngineAdapter
    * @typedef {import('./unified-contracts').ClipSpec} ClipSpec
    * @typedef {import('./unified-contracts').ClipMeta} ClipMeta
@@ -29,8 +14,6 @@
    * @typedef {{ clips: ClipSpec[], getPlayer: (id: string) => any, compositor?: any, pictureApi?: any,
    *   controlsApi?: any, doc?: any, showFrameTimeoutMs?: number, streamInfo?: (id: string) => any,
    *   grabExact?: (id: string, player: any) => any, clock?: any }} EngineAdapterOptions
-   * streamInfo: the host's 'stream' report for a clip (URL / HLS: its Quality variants), or null.
-   * grabExact: the page's exact-frame request for a clip (media/exactframe.js grab), or null when none applies.
    */
 
   const FALLBACK = { fps: 24, frames: 240, width: 1920, height: 1080 };
@@ -38,14 +21,10 @@
 
   const pos = (/** @type {any} */ v) => (Number(v) > 0 ? Number(v) : 0);
   const clamp01 = (/** @type {any} */ v) => Math.max(0, Math.min(1, Number(v) || 0));
-  /** From this many CSS px per video pixel a tile is drawn nearest-neighbour (200 %, as media/inspect.js). */
+  // Same threshold as media/inspect.js: 2 CSS px per video pixel.
   const NEAREST_AT = 2;
 
-  /**
-   * A seek-bar thumbnail into the hover canvas, sized to it: media/thumbs.js's { bmp, w, h, rot } (turned like the
-   * video, as ThumbService.draw), else any drawable with a size. False when there is nothing to draw.
-   * @param {any} cv @param {any} pic
-   */
+  /** @param {any} cv @param {any} pic */
   function drawThumbPicture(cv, pic) {
     const ctx = cv && typeof cv.getContext === 'function' ? cv.getContext('2d') : null;
     if (!ctx || !pic) return false;
@@ -73,8 +52,6 @@
   const { offsetFrames, offsetSeconds, presentation } = timeline;
 
   /**
-   * Fit / fill / stretch / actual inside a cell, zoom about the centre, pan in px: the contract's maths, used when
-   * no pictureApi (media/picture.js) is given.
    * @param {{ width: number, height: number }} nat @param {number} cellW @param {number} cellH
    * @param {string} mode @param {number} zoom @param {number} panX @param {number} panY
    * @returns {Rect}
@@ -125,11 +102,7 @@
   /** @param {Uint8Array | null} bytes */
   const isPng = (bytes) => !!bytes && bytes.length > 8 && PNG_SIGNATURE.every((b, i) => bytes[i] === b);
 
-  /**
-   * The clock frame in the tile's own frames: a Compare clock may run at another clip's rate, so it is mapped
-   * through time (clockFrame / clockFps seconds). Without a clock rate, or the same rate, the frame is kept as is.
-   * @param {number} clockFrame @param {number} tileFps @param {number} [clockFps]
-   */
+  /** @param {number} clockFrame @param {number} tileFps @param {number} [clockFps] */
   function clockToTileFrame(clockFrame, tileFps, clockFps) {
     return Math.round(timeline.clockFrameInTile(clockFrame, tileFps, Number(clockFps)));
   }
@@ -146,11 +119,7 @@
 
   const hex2 = (/** @type {number} */ v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
 
-  /**
-   * A player's pixel read as the { text } the inspector copies (media/player-ui-tools.js pickAt), keeping the
-   * channels when there are some. Accepts a string, { text }, { r, g, b, a? } or [r, g, b, a?]; else null.
-   * @param {any} v @param {number} x @param {number} y
-   */
+  /** @param {any} v @param {number} x @param {number} y */
   function formatPixel(v, x, y) {
     if (v === null || v === undefined) return null;
     if (typeof v === 'string') return v ? { text: v } : null;
@@ -161,7 +130,6 @@
     const channels = rgb ? { r, g, b, a: typeof a === 'number' && Number.isFinite(a) ? a : 255 } : {};
     if (!arr && typeof v.text === 'string' && v.text) return { ...v, ...channels, text: v.text };
     if (!rgb) return null;
-    // Same wording as the single player's inspector (media/inspect.js).
     return { ...channels, text: `x=${Math.round(x)} y=${Math.round(y)} rgb=(${r},${g},${b}) #${hex2(r)}${hex2(g)}${hex2(b)}` };
   }
 
@@ -173,7 +141,7 @@
     if (!opts || !Array.isArray(opts.clips) || typeof opts.getPlayer !== 'function') {
       throw new Error('VpeEngineAdapter.create: clips (array) and getPlayer (function) are required');
     }
-    // Live: registerClip / unregisterClip change both in place, so `engine.clips` follows the page's tiles.
+    // Changed in place by registerClip / unregisterClip, so `engine.clips` stays live.
     const specs = opts.clips.filter((c) => c && typeof c.id === 'string');
     const byId = new Map(specs.map((c) => [c.id, c]));
     const { compositor, pictureApi, controlsApi } = opts;
@@ -193,7 +161,7 @@
     };
 
     /**
-     * The clip as the player knows it now; the spec's own numbers win (the host may know them before the decoder).
+     * The spec's own numbers win: the host may know them before the decoder.
      * @param {string} id @returns {ClipMeta | null}
      */
     function getClip(id) {
@@ -231,7 +199,7 @@
       return c ? { width: c.width, height: c.height } : { width: FALLBACK.width, height: FALLBACK.height };
     }
 
-    /** "About this video": VpeControls.facts over what the player knows, else a plain summary. @param {string} id */
+    /** @param {string} id */
     function facts(id) {
       const c = clipOrFirst(id);
       if (!c) return { title: String(id), sub: '', rows: [['Video', 'not open']] };
@@ -268,12 +236,7 @@
       };
     }
 
-    /**
-     * The frame a tile shows at the shared clock frame with its sync offset; outside the clip there is no picture.
-     * With `clockFps` (the clock's rate, when it differs from the tile's) the clock frame is mapped through time
-     * first, then the offset in the tile's own frames is added.
-     * @param {string} clipId @param {number} clockFrame @param {Offset} [offset] @param {number} [clockFps]
-     */
+    /** @param {string} clipId @param {number} clockFrame @param {Offset} [offset] @param {number} [clockFps] */
     function shownFrame(clipId, clockFrame, offset, clockFps) {
       const c = clipOrFirst(clipId);
       if (!c) return { frame: null, outOfRange: true };
@@ -283,8 +246,7 @@
     }
 
     /**
-     * shownFrame's inverse for the clock tile: the shared clock frame at which the clip's decoder shows
-     * `decoderFrame` with its offset (not clamped: the caller keeps it inside the timeline).
+     * Not clamped: the caller keeps it inside the timeline.
      * @param {string} clipId @param {number} decoderFrame @param {Offset} [offset] @param {number} [clockFps]
      */
     function clockFrameFromDecoder(clipId, decoderFrame, offset, clockFps) {
@@ -294,8 +256,6 @@
     }
 
     /**
-     * The picture's rect in cell pixels. With media/picture.js the pan is the shared view's (cx, cy) point as Compare
-     * keeps it; panX / panY in px shift that result, so both callers agree.
      * @param {string} clipId @param {number} cellW @param {number} cellH
      * @param {string} [picMode] @param {number} [zoom] @param {number} [panX] @param {number} [panY]
      * @returns {Rect}
@@ -309,19 +269,18 @@
           const view = { w: Math.max(0, Number(cellW) || 0), h: Math.max(0, Number(cellH) || 0) };
           const size = { w: nat.width, h: nat.height };
           const z = Number(zoom) > 0 ? Number(zoom) : 1;
-          // rectOf clamps the pan to keep the picture covering the area; the adapter's pan is a free shift in px.
+          // Not rectOf's pan: it clamps to keep the picture covering the area; the adapter's pan is a free px shift.
           const r = pictureApi.rectOf({ mode, zoom: z, cx: 0.5, cy: 0.5 }, size, size, view, { dpr });
           if (r && [r.x, r.y, r.w, r.h].every(Number.isFinite)) {
             return { x: r.x + (Number(panX) || 0), y: r.y + (Number(panY) || 0), w: r.w, h: r.h };
           }
-        } catch { /* fall through to the plain maths */ }
+        } catch {}
       }
       return plainRect(nat, cellW, cellH, mode, zoom, panX, panY);
     }
 
     /**
-     * Present a tile's frame into a canvas: the compositor if the page has one, else the player's own draw, else
-     * the player's current picture (snapshotSource) fitted with the split clip. Never throws.
+     * Never throws.
      * @param {any} canvas @param {string} clipId @param {number} frame
      * @param {{ splitClipRatio?: number | null, splitClipX?: number | null, width?: number, height?: number, picMode?: string, zoom?: number, panX?: number, panY?: number }} [o]
      */
@@ -357,17 +316,17 @@
         ctx.fillRect(0, 0, w, h);
         if (src && src.width > 0 && src.height > 0) {
           const r = pictureRect(clipId, cssW, cssH, o.picMode || 'fit', o.zoom, o.panX, o.panY);
-          // Zoomed in, every video pixel stays a sharp square (the pixel inspector reads them; media/inspect.js).
+          // The pixel inspector reads these pixels: keep them sharp squares when zoomed in.
           const nearest = r.w / src.width >= NEAREST_AT;
           ctx.imageSmoothingEnabled = !nearest;
           if (canvas.style) canvas.style.imageRendering = nearest ? 'pixelated' : '';
           ctx.drawImage(src, r.x * dpr, r.y * dpr, r.w * dpr, r.h * dpr);
         }
         ctx.restore();
-      } catch { /* a tile that cannot paint stays as it was */ }
+      } catch {}
     }
 
-    // ---- seek-bar hover preview: a scrub is coalesced to one microtask so thumbnailLeave() can cancel it ----
+    // A scrub is coalesced to one microtask so thumbnailLeave() can cancel it.
     /** @type {{ clipId: string, seconds: number, cb: any, scrub?: boolean } | null} */
     let pendingThumb = null;
     let thumbGen = 0;
@@ -388,8 +347,7 @@
           try { drawn = drawThumbPicture(q.cb, picture); } catch { drawn = false; }
           const st = q.cb.style;
           if (drawn) { if (st) { st.width = ''; st.height = ''; } } else {
-            // No thumbnail service (a URL, an MJPEG sequence ...): the picture fitted in thumbs.js's 160 x 120 box at
-            // a fixed CSS size. Sized from the canvas' own clientWidth x dpr it grew on every hover on HiDPI screens.
+            // Fixed CSS size: sized from the canvas' clientWidth x dpr it grew on every hover on HiDPI screens.
             const nw = pos(c.width) || 16;
             const nh = pos(c.height) || 9;
             const s = Math.min(160 / nw, 120 / nh);
@@ -407,8 +365,8 @@
       if (!asked) give(null);
     }
     /**
-     * @param {string} clipId @param {number} seconds @param {any} cb a function ({ clipId, seconds, frame, width,
-     *   height, picture? }) or a canvas @param {boolean} [scrubbing]
+     * @param {string} clipId @param {number} seconds @param {any} cb
+     * @param {boolean} [scrubbing]
      */
     function thumbnail(clipId, seconds, cb, scrubbing) {
       if (!scrubbing) { pendingThumb = null; deliverThumb({ clipId, seconds, cb }); return; }
@@ -428,13 +386,12 @@
       pendingThumb = null;
       for (const s of specs) {
         const p = playerOf(s.id);
-        if (p && typeof p.thumbnailLeave === 'function') { try { p.thumbnailLeave(immediate); } catch { /* ignore */ } }
+        if (p && typeof p.thumbnailLeave === 'function') { try { p.thumbnailLeave(immediate); } catch {} }
       }
     }
 
     /**
-     * A still at natural size as PNG bytes. An exact-frame grabber on the player (snapshot(frame)) wins; otherwise
-     * the player's current picture is captured, so the caller seeks to `frame` first.
+     * Without an exact-frame grabber the current picture is captured: the caller seeks to `frame` first.
      * @param {string} clipId @param {number} [frame]
      */
     function snapshot(clipId, frame) {
@@ -450,7 +407,7 @@
           const s = p.snapshot(f);
           const data = s && toBytes(s.data !== undefined ? s.data : s);
           if (isPng(data)) return out(/** @type {Uint8Array} */ (data), pos(s && s.width) || c.width, pos(s && s.height) || c.height);
-        } catch { /* fall back to the shown picture */ }
+        } catch {}
       }
       const src = p && typeof p.snapshotSource === 'function' ? p.snapshotSource() : null;
       if (!src) return null;
@@ -469,13 +426,7 @@
     }
 
     /**
-     * Show `frame` paused and resolve with the frame actually on screen once the player has presented it (VFR or
-     * gapped video can land on a neighbour), or null: unknown clip, no player, aborted, or nothing after 20 s.
-     * A player's own showFrame(frame, opts) wins; otherwise the adapter seeks and watches the player settle
-     * (engine.js: seekTarget / shownT / shownCount / shownStale; frame-player.js: shown), as media/player.js does.
-     * An engine.js player counts only on positive evidence: a fresh picture (shownCount past its value at the seek,
-     * not stale, no seek pending), or the exact frame already cleanly on screen. A seek that never presents gives
-     * null, never the previous picture: an export or a still must not silently take the wrong frame.
+     * Resolves the frame actually shown (VFR may land on a neighbour); no picture gives null, never the old one.
      * @param {string} clipId @param {number} frame @param {{ signal?: AbortSignal | null }} [o]
      * @returns {Promise<number | null>}
      */
@@ -486,7 +437,7 @@
       const p = c ? playerOf(clipId) : null;
       if (!c || !p || aborted()) return null;
       const k = Math.max(0, Math.min(c.frames - 1, Math.round(Number(frame) || 0)));
-      try { if (typeof p.pause === 'function') p.pause(); } catch { /* a closed player */ }
+      try { if (typeof p.pause === 'function') p.pause(); } catch {}
       if (typeof p.showFrame === 'function') {
         let r;
         try { r = await p.showFrame(k, o); } catch { return null; }
@@ -495,7 +446,7 @@
       if (typeof p.seekFrame !== 'function') return null;
       const engineLike = 'seekTarget' in p;
       const current = () => (typeof p.currentFrame === 'function' ? Number(p.currentFrame()) : NaN);
-      // A stale picture (engine.js: skipped over, or a seek's first picture not shown yet) is never settled.
+      // A stale picture (skipped over, or a seek's first picture not shown yet) never settles.
       const settled = () => p.seekTarget == null && !p.shownStale && p.shownT !== null && p.shownT !== undefined;
       if (engineLike ? settled() && current() === k : p.shown === k) return k;
       const before = Number(p.shownCount) || 0;
@@ -528,13 +479,7 @@
       });
     }
 
-    /**
-     * The pixel under picture point (x, y) as { text } (plus r, g, b, a when known), or null when the clip's
-     * player cannot read pixels. The player's pixelAt wins, else its readPixels, else the presented picture as
-     * media/inspect.js reads it (engine.js has neither): its WebGL renderer (p.gl.gl), its 2D context (p.ctx), or
-     * its canvas (snapshotSource() / canvas) through a 1×1 2D canvas. (x, y) are the canvas's pixels.
-     * @param {string} clipId @param {number} x @param {number} y
-     */
+    /** (x, y) are canvas pixels. @param {string} clipId @param {number} x @param {number} y */
     function pixelAt(clipId, x, y) {
       const p = playerOf(clipId);
       if (!p) return null;
@@ -542,14 +487,11 @@
         if (typeof p.pixelAt === 'function') return formatPixel(p.pixelAt(x, y), x, y);
         if (typeof p.readPixels === 'function') return formatPixel(p.readPixels(x, y), x, y);
         return formatPixel(samplePresented(p, Math.floor(Number(x)), Math.floor(Number(y))), x, y);
-      } catch { /* a lost context or a closed player: no pixel */ }
+      } catch {}
       return null;
     }
 
-    /**
-     * RGBA of the presented picture at canvas pixel (x, y), or null (outside it, or nothing to read).
-     * @param {any} p @param {number} x @param {number} y
-     */
+    /** @param {any} p @param {number} x @param {number} y */
     function samplePresented(p, x, y) {
       if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0) return null;
       let src = null;
@@ -570,7 +512,6 @@
       }
       if (p.ctx && typeof p.ctx.getImageData === 'function') return p.ctx.getImageData(x, y, 1, 1).data;
       if (!src || !w || !h) return null;
-      // A 2D canvas is read directly; any other source (a WebGL canvas, a bitmap) is drawn into a 1×1 canvas.
       const own = typeof src.getContext === 'function' && !(p.gl && p.gl.gl) ? src.getContext('2d') : null;
       if (own && typeof own.getImageData === 'function') return own.getImageData(x, y, 1, 1).data;
       if (!doc || typeof doc.createElement !== 'function') return null;
@@ -583,7 +524,6 @@
       return ctx.getImageData(0, 0, 1, 1).data;
     }
 
-    // ---- sound: one tile is heard, every other is muted ----
     /** @type {string | null} */
     let soundSource = null;
     let volume = 1;
@@ -593,7 +533,7 @@
         const p = playerOf(s.id);
         if (!p || typeof p.setVolume !== 'function') continue;
         const heard = s.id === soundSource;
-        try { p.setVolume(volume, heard ? muted : true); } catch { /* a closed player */ }
+        try { p.setVolume(volume, heard ? muted : true); } catch {}
       }
     }
     /** @param {string | null} clipId */
@@ -608,12 +548,7 @@
       applySound();
     }
 
-    // ---- clips opened, replaced or closed after boot ----
-    /**
-     * Add a clip the page opened after boot (or update a known one's spec in place). Its player is found through
-     * getPlayer as for the boot clips. Returns the clip as getClip gives it, or null for a spec without an id.
-     * @param {ClipSpec} clip
-     */
+    /** @param {ClipSpec} clip */
     function registerClip(clip) {
       if (!clip || typeof clip.id !== 'string' || !clip.id) return null;
       const known = byId.get(clip.id);
@@ -622,19 +557,18 @@
         if (i >= 0) specs[i] = clip;
       } else specs.push(clip);
       byId.set(clip.id, clip);
-      applySound(); // a new player starts muted unless it is the sound source
+      applySound();
       return getClip(clip.id);
     }
     /**
-     * Forget a clip the page closed or replaced. Its player is muted first; if it was the sound source, no tile
-     * is heard until the page picks another (the adapter never moves the sound on its own). True when known.
+     * The adapter never moves the sound on its own: if this was the sound source, no tile is heard.
      * @param {string} clipId
      */
     function unregisterClip(clipId) {
       const spec = byId.get(clipId);
       if (!spec) return false;
       const p = playerOf(clipId);
-      if (p && typeof p.setVolume === 'function') { try { p.setVolume(volume, true); } catch { /* closed */ } }
+      if (p && typeof p.setVolume === 'function') { try { p.setVolume(volume, true); } catch {} }
       byId.delete(clipId);
       const i = specs.indexOf(spec);
       if (i >= 0) specs.splice(i, 1);
@@ -642,24 +576,14 @@
       return true;
     }
 
-    /**
-     * An optional pass-through: the player's method, or `fallback` when it has none (or throws).
-     * @param {string} name @param {any} fallback
-     */
+    /** @param {string} name @param {any} fallback */
     const passThrough = (name, fallback) => (/** @type {string} */ clipId, /** @type {any[]} */ ...args) => {
       const p = playerOf(clipId);
       if (!p || typeof p[name] !== 'function') return fallback;
       try { return p[name](...args); } catch { return fallback; }
     };
 
-    // ---- what the picture is made of: the reduced-resolution / slow-playback notices and the Live chip read it ----
-    /**
-     * `{ clipId, nativeLossy, transcoded, streaming, video, stream, display }` for the clip, or null for an unknown
-     * one. nativeLossy: native ffmpeg scaled the picture down or reduced it to 8-bit (engine.js); transcoded: Live
-     * transcode (the host said so in the clip's spec, or the decoder is fed a remote stream); streaming: a URL / HLS
-     * clip (the host's 'stream' report, then also `quality`) or a remote Live stream.
-     * @param {string} clipId
-     */
+    /** @param {string} clipId */
     function pictureInfo(clipId) {
       const c = clipOrFirst(clipId);
       if (!c) return null;
@@ -679,13 +603,7 @@
         ...(quality ? { quality } : {}),
       };
     }
-    /**
-     * The shown picture's times for an A-B mark (media/player.js abTime / synthTimes, media/comparerange.js
-     * snapshotTile): `shownRel` from the clip's first picture, `markRel` the file's own timestamp (native ffmpeg
-     * reports it, engine.js shownMarkTime; the other decoders' picture times are that already), `synthetic` when the
-     * time is only a slot count (native without picture timestamps, Live transcode). null before a picture shows.
-     * @param {string} clipId
-     */
+    /** @param {string} clipId */
     function markOf(clipId) {
       const c = clipOrFirst(clipId);
       const p = c ? playerOf(c.id) : null;
@@ -701,11 +619,7 @@
         };
       } catch { return null; }
     }
-    /**
-     * The Live transcode the clip plays through (the first transcoded clip when no id is given), or null when none
-     * does: `{ clipId, lossy, transcode, stream, quality }` (engine.js info.transcode / info.remoteStream).
-     * @param {string} [clipId]
-     */
+    /** @param {string} [clipId] */
     function transcodeInfo(clipId) {
       const ids = typeof clipId === 'string' ? [clipId] : specs.map((s) => s.id);
       for (const id of ids) {
@@ -720,19 +634,14 @@
       }
       return null;
     }
-    /**
-     * The exact (full-resolution) picture of the clip's shown frame during Live transcode or lossy native playback:
-     * the player's own exactFrame() wins, else the page's grabExact (answered by the host's 'exactFrame' reply).
-     * Resolves `{ img, w, h, png }`, `{ error }` or null (no player, or the shown picture is exact already).
-     * @param {string} clipId
-     */
+    /** @param {string} clipId */
     function exactFrame(clipId) {
       const p = playerOf(clipId);
       if (!p) return Promise.resolve(null);
       try {
         if (typeof p.exactFrame === 'function') return Promise.resolve(p.exactFrame()).catch(() => null);
         if (typeof opts.grabExact === 'function') return Promise.resolve(opts.grabExact(clipId, p)).catch(() => null);
-      } catch { /* a closed player */ }
+      } catch {}
       return Promise.resolve(null);
     }
 
@@ -760,13 +669,11 @@
       exactFrame,
       setSoundSource,
       setVolume,
-      /** Inspection and subtitles, when the clip's player has them (else null / []). */
       readPixels: passThrough('readPixels', null),
       statsText: passThrough('statsText', ''),
       packetIndex: passThrough('packetIndex', null),
       chapters: passThrough('chapters', []),
       bufferedRanges: passThrough('bufferedRanges', []),
-      /** What the adapter applied (tests and debugging). */
       sound: () => ({ soundSource, volume, muted }),
     };
     // More than the contract (sound), so checked as a value, not as a fresh literal.

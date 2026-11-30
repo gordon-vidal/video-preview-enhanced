@@ -1,20 +1,4 @@
 // @ts-check
-// The player's tool controllers as small DOM controllers, lifted out of media/player.js / media/compare.js so the
-// real page and the mockup harness (tools/mockup/) can share them and a Node test (test/host/player_ui_tools_test.js)
-// drives them on the strict fake DOM (test/host/fake-dom.js):
-//
-//   createNoticeController      the #notice banner (action / Settings / Don't show again / ×), reduced-resolution,
-//                               slow-playback and A-B clip refusal variants, persisted dismissals, Esc, one banner at
-//                               a time by priority with a pending queue (docs/DESIGN.md)
-//   shouldSuppressToast         drops a #toast that repeats the open banner or the bottom bar's Live chip
-//   createInspectionController  Scopes (W), pixel inspector (X), stats overlay (Shift+I), Codec X-ray (Shift+X) with
-//                               keyframe ({ }) and chapter (PageUp / PageDown) steps, Esc order
-//   createPixelInspector        the inspector's #pxread (position, RGB, YUV, loupe) and #pxgrid at high zoom
-//   createFrameExportController save / copy frame, copy timestamp / link, the A-B export protocol with the host
-//
-// Zero VS Code, zero decoder coupling: the DOM, the engine (an adapter over the decoders), the host (postMessage)
-// and the widgets come in as arguments. Optional engine methods may be missing: the controllers then say so in a
-// toast (or do nothing) instead of throwing.
 'use strict';
 
 (() => {
@@ -48,19 +32,13 @@
   /** @param {any} fn @param {any} [fallback] */
   const attempt = (fn, fallback = null) => { try { return fn(); } catch { return fallback; } };
 
-  // ---- 1. the notice banner -------------------------------------------------------------------------------------
-
-  /** The ids inside #notice (src/unified-html.js); missing ones are created so a bare container also works. */
   const NOTICE_PARTS = [['text', 'noticeText', 'span'], ['action', 'noticeAction', 'button'],
     ['settings', 'noticeSettings', 'button'], ['hide', 'noticeHide', 'button'], ['close', 'noticeClose', 'button']];
-  /** The shared button classes (docs/DESIGN.md, Buttons) of each part; the main action is the filled one. */
   const NOTICE_PART_CLASS = /** @type {Record<string, string>} */ ({
     action: 'vpe-btn vpe-btn-main', settings: 'vpe-btn noticeSecondary', hide: 'vpe-btn noticeSecondary', close: 'vpe-close',
   });
 
   /**
-   * Wire one button to a NoticeButton: its label, tooltip and click (run, else the host action), closing after it when
-   * asked. Shared by the notice banner and the callout so both behave the same.
    * @param {any} button @param {NoticeButton | null | undefined} a @param {(id: string) => void} onAction
    * @param {() => void} close
    */
@@ -76,12 +54,10 @@
       if (a.close) close();
     };
   }
-  /** Pointer events on the banner must not reach the stage (a click there toggles play). */
+  // Pointer events on the banner must not reach the stage: a click there toggles play.
   const NOTICE_SWALLOW = ['click', 'dblclick', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'wheel'];
   /**
-   * One banner at a time: a notice the user must act on (an error, a refused A-B clip) beats the pixel-accuracy offer,
-   * which beats the decoder's speed advice, which beats plain information. Higher preempts lower (the lower one waits
-   * in the queue); lower waits behind higher; equal replaces (the replaced one waits).
+   * Higher preempts lower (which waits); lower waits behind higher; equal replaces (the replaced one waits).
    * @type {Readonly<Record<string, number>>}
    */
   const NOTICE_PRIORITY = Object.freeze({ error: 3, clipRefusal: 3, reducedRes: 2, slowPlayback: 1, info: 0 });
@@ -89,7 +65,7 @@
   const priorityOf = (n) => (n && n.kind && NOTICE_PRIORITY[n.kind] !== undefined ? NOTICE_PRIORITY[n.kind] : 0);
   /** @param {Notice} n */
   const keyOf = (n) => n.key || n.kind || '';
-  /** The state class on the banner's container while it shows: player.css moves #toast clear of it. */
+  // player.css moves #toast clear of the banner by this class.
   const NOTICE_OPEN_CLASS = 'notice-open';
 
   /**
@@ -97,14 +73,14 @@
    * @param {any} env.doc
    * @param {any} [env.win]
    * @param {any} env.noticeEl
-   * @param {any} [env.playBtnEl] gets the focus back when the banner closes with the focus in it
-   * @param {any} [env.stageEl] gets the notice-open class while the banner shows (default: the banner's parent)
-   * @param {(video: any, stream: any, display: any) => Notice} [env.reducedResHelper] media/reduced-res-notice.js
-   * @param {(variant: any, offerSetup?: boolean, mb?: number) => any} [env.slowHelper] media/slow-notice.js
-   * @param {(id: string, detail?: any) => void} [env.onAction] host actions ({ type: 'action', id } in production)
-   * @param {(kind: string, dismissals: Record<string, boolean>) => void} [env.onDismiss] persist the dismissals
-   * @param {(text: string) => void} [env.onAnnounce] the polite live region
-   * @param {Record<string, boolean>} [env.dismissals] persisted state: { reducedRes, slowPlayback }
+   * @param {any} [env.playBtnEl]
+   * @param {any} [env.stageEl]
+   * @param {(video: any, stream: any, display: any) => Notice} [env.reducedResHelper]
+   * @param {(variant: any, offerSetup?: boolean, mb?: number) => any} [env.slowHelper]
+   * @param {(id: string, detail?: any) => void} [env.onAction]
+   * @param {(kind: string, dismissals: Record<string, boolean>) => void} [env.onDismiss]
+   * @param {(text: string) => void} [env.onAnnounce]
+   * @param {Record<string, boolean>} [env.dismissals]
    */
   function createNoticeController(env) {
     const { doc, noticeEl, playBtnEl } = env;
@@ -130,11 +106,9 @@
     /** @type {Notice | null} */
     let current = null;
     let reducedOffered = false;
-    /** Slow-playback notice kinds shown on this page ('slow' or 'setupFfmpeg'): each once. */
     const slowWarned = new Set();
-    /** @type {Notice[]} notices waiting behind `current`, deduped by key */
+    /** @type {Notice[]} */
     let pending = [];
-    /** What plays now: Live transcode / remote streaming make the local decoder's speed advice irrelevant. */
     let context = { transcoded: false, streaming: false };
     /** @type {any} */
     let resizeObs = null;
@@ -142,7 +116,7 @@
     const swallow = (/** @type {any} */ e) => e.stopPropagation();
     for (const t of NOTICE_SWALLOW) noticeEl.addEventListener(t, swallow);
 
-    /** The banner's bottom edge for player.css (#toast sits under it, even when the text wraps to two lines). */
+    // player.css reads this edge: #toast sits under the banner even when its text wraps to two lines.
     function measure() {
       if (!stageEl || !stageEl.style || noticeEl.hidden) return;
       const h = noticeEl.offsetHeight;
@@ -169,12 +143,10 @@
       pending = pending.filter((p) => keyOf(p) !== keyOf(n));
       pending.push(n);
     }
-    /** A waiting notice that may no longer show: dismissed meanwhile, or slow advice during Live transcode. */
     function stale(/** @type {Notice} */ n) {
       if (n.kind && dismissals[n.kind]) return true;
       return n.kind === 'slowPlayback' && (context.transcoded || context.streaming);
     }
-    /** The highest-priority waiting notice (first come first among equals), or null. */
     function takeNext() {
       pending = pending.filter((p) => !stale(p));
       if (!pending.length) return null;
@@ -183,7 +155,7 @@
       return pending.splice(best, 1)[0];
     }
 
-    /** @param {boolean} [refocus] always return the focus to Play (Esc) */
+    /** @param {boolean} [refocus] */
     function close(refocus = false) {
       if (!current) return;
       const n = current;
@@ -205,10 +177,8 @@
     parts.close.onclick = () => closeByUser();
 
     /**
-     * Offer a notice. A lower-priority one waits behind the open banner (never flashes over it); an equal or higher
-     * one takes the banner and the replaced one waits (unless it has the same key: then it is simply updated).
      * @param {Notice} n
-     * @returns {boolean} true when it shows now, false when it waits in the queue
+     * @returns {boolean}
      */
     function show(n) {
       if (current && keyOf(current) !== keyOf(n)) {
@@ -240,11 +210,9 @@
     }
 
     /**
-     * Pixel tools on a picture that native ffmpeg scaled down or reduced to 8-bit, or that Live transcode re-encoded:
-     * offer the exact pixels, once per page; any close of this banner is remembered.
      * @param {{ reason?: string, nativeLossy?: boolean, transcoded?: boolean, video?: any, stream?: any,
      *   display?: any }} o
-     * @returns {boolean} offered (shown now, or waiting behind a higher-priority banner)
+     * @returns {boolean}
      */
     function maybeShowReducedRes(o) {
       if (dismissals.reducedRes || reducedOffered || !(o.nativeLossy || o.transcoded)) return false;
@@ -262,12 +230,9 @@
     }
 
     /**
-     * The decoder's slow-playback hint: each kind once per page; × remembers it for the page's state. Never during
-     * Live transcode or remote streaming (per call or setContext): the bar's Live chip owns that state, and the
-     * local decoder's advice (skip frames, set up ffmpeg) does not apply to it.
      * @param {string | { variant: string, offerSetup?: boolean, mb?: number, transcoded?: boolean,
      *   streaming?: boolean }} slowNotice
-     * @returns {boolean} offered (shown now, or waiting behind a higher-priority banner)
+     * @returns {boolean}
      */
     function maybeShowSlowPlayback(slowNotice) {
       const o = typeof slowNotice === 'string' ? { variant: slowNotice } : slowNotice || /** @type {any} */ ({});
@@ -288,10 +253,7 @@
       return true;
     }
 
-    /**
-     * What plays now. Switching to Live transcode or streaming drops a shown or waiting slow-playback notice.
-     * @param {{ transcoded?: boolean, streaming?: boolean }} c
-     */
+    /** @param {{ transcoded?: boolean, streaming?: boolean }} c */
     function setContext(c) {
       context = { transcoded: !!(c && c.transcoded), streaming: !!(c && c.streaming) };
       if (!context.transcoded && !context.streaming) return;
@@ -300,7 +262,7 @@
     }
 
     /**
-     * An exact A-B clip needs the file's own picture times: Live transcode and some native ffmpeg do not have them.
+     * An exact A-B clip needs the file's own picture times: Live transcode and some native ffmpeg lack them.
      * @param {{ syntheticTimes?: boolean, transcoded?: boolean }} [o]
      */
     function showClipRefusal(o = {}) {
@@ -327,22 +289,16 @@
 
     return {
       show, maybeShowReducedRes, maybeShowSlowPlayback, showClipRefusal, setContext,
-      /**
-       * Withdraw `kind` (shown or waiting; the next waiting notice then shows), or with no kind clear everything.
-       * @param {string} [kind]
-       */
+      /** @param {string} [kind] */
       hide(kind) {
         pending = kind ? pending.filter((p) => p.kind !== kind) : [];
         if (current && (!kind || current.kind === kind)) close();
       },
-      /** Esc from the page's own key handler; true when it closed the banner. */
       handleEscape() { if (!current) return false; closeByUser(true); return true; },
       isOpen: () => !!current,
       kind: () => (current ? current.kind || '' : null),
-      /** Kinds waiting behind the banner, in queue order. */
       pendingKinds: () => pending.map((p) => p.kind || ''),
       /**
-       * shouldSuppressToast with this banner's state filled in.
        * @param {string} text
        * @param {{ liveChipVisible?: boolean }} [o]
        */
@@ -361,16 +317,12 @@
     };
   }
 
-  /** Status toasts that only restate what the bottom bar's Live chip already shows. User confirmations stay. */
   const LIVE_STATUS_TOAST =
     /^(playing (a |as )?live transcode|live transcode (started|running|active|is on)|transcoding\b|streaming\b)/;
   /** @param {string} s */
   const squash = (s) => String(s || '').toLowerCase().replace(/\s+/g, ' ').replace(/[.…!]+$/, '').trim();
 
   /**
-   * True when a #toast would only repeat what is already on screen: the open #notice banner (the same words, or a
-   * fragment of them) or the bar's Live chip (a Live transcode status line). Confirmations of a user action
-   * ("Live transcode: auto", "Frame copied") never match. Empty text is always suppressed.
    * @param {string} text
    * @param {{ noticeOpen?: boolean, noticeText?: string, liveChipVisible?: boolean }} [o]
    */
@@ -385,18 +337,12 @@
     return false;
   }
 
-  // ---- 1b. the callout: a short explanation anchored to the control it is about ---------------------------------
-
   /**
-   * A callout (docs/DESIGN.md, Building blocks): the .vpe-pop card next to a button, with a title, a line of text, the
-   * shared buttons (one main action) and ×. It is not a notice: it explains a mode that started, once, and goes on any
-   * answer, × or a press outside. Placement comes from the caller (the overlay engine's positionAnchored), so this
-   * module stays free of layout code.
    * @param {object} env
    * @param {any} env.doc
-   * @param {any} env.el the .vpe-pop element (src/unified-html.js #capCallout)
-   * @param {(id: string) => void} [env.onAction] host actions for buttons that have an id instead of run
-   * @param {(el: any) => (() => void) | void} [env.place] position it next to its anchor; returns a stop function
+   * @param {any} env.el
+   * @param {(id: string) => void} [env.onAction]
+   * @param {(el: any) => (() => void) | void} [env.place]
    * @param {(text: string) => void} [env.onAnnounce]
    */
   function createCalloutController(env) {
@@ -464,32 +410,29 @@
     };
   }
 
-  // ---- 2. inspection: scopes, pixel inspector, stats, Codec X-ray ---------------------------------------------------
-
   const SCOPE_MODES = ['waveform', 'parade', 'vector', 'histogram'];
   /** @type {Record<string, string>} */
   const SCOPE_NAMES = { waveform: 'Luma waveform', parade: 'RGB parade', vector: 'Vectorscope', histogram: 'Histogram' };
   const INSPECTOR_MODES = ['loupe', 'readout'];
   const STATS_MS = 250;
 
-  /** True for keys typed into a text field (those are not shortcuts). @param {any} t */
+  /** @param {any} t */
   const typing = (t) => !!t && (t.localName === 'input' || t.localName === 'textarea' || t.isContentEditable === true);
 
   /**
    * @param {object} env
    * @param {any} env.doc
    * @param {any} env.win
-   * @param {any} env.engine statsText(id), packetIndex(id), chapters(id), pixelAt(id, x, y): all optional
+   * @param {any} env.engine
    * @param {Host} [env.host]
-   * @param {{ scopes?: any, inspector?: any, stats?: any, xray?: any }} [env.widgets] scopes.setMode(mode | null),
-   *   inspector.setMode(mode | null), stats: the overlay element, xray.show(packets) / hide(); all optional
-   * @param {() => any} [env.getActiveClip] the clip id the tools read (compare: the focused tile)
-   * @param {() => { frame: number, t: number }} [env.getFrame] the shown frame and its time (s)
+   * @param {{ scopes?: any, inspector?: any, stats?: any, xray?: any }} [env.widgets]
+   * @param {() => any} [env.getActiveClip]
+   * @param {() => { frame: number, t: number }} [env.getFrame]
    * @param {Toast} [env.onToast]
    * @param {(t: number) => void} [env.onSeek]
-   * @param {(tool: string) => void} [env.onBeforeInspect] the reduced-resolution offer (exactTool)
-   * @param {() => boolean} [env.isSingle] X belongs to the inspector only in the single player
-   * @param {boolean} [env.listen] listen to keydown on `doc` (default true)
+   * @param {(tool: string) => void} [env.onBeforeInspect]
+   * @param {() => boolean} [env.isSingle]
+   * @param {boolean} [env.listen]
    */
   function createInspectionController(env) {
     const { doc, win, engine } = env;
@@ -512,9 +455,8 @@
     let packets = null;
     /** @type {Promise<any[] | null | undefined> | null} */
     let packetsLoading = null;
-    /** The clip `packets` / `packetsLoading` belong to. */
     let packetsClip = /** @type {any} */ (null);
-    /** Bumped on a clip change and on dispose: an index request that started before answers nobody. */
+    // Bumped on a clip change and on dispose: an index request that started before answers nobody.
     let packetsReq = 0;
     let disposed = false;
 
@@ -548,10 +490,7 @@
       toast(next === 0 ? 'Pixel inspector: click copies the value (X again: no loupe)'
         : next === 1 ? 'Pixel inspector without loupe' : 'Pixel inspector off');
     }
-    /**
-     * A click on the picture while the inspector is on copies the pixel under it. True when handled.
-     * @param {number} x @param {number} y picture coordinates
-     */
+    /** (x, y) are picture coordinates. @param {number} x @param {number} y */
     function pickAt(x, y) {
       if (inspector < 0) return false;
       if (!has('pixelAt')) { toast('Pixel values are not available for this video'); return true; }
@@ -579,7 +518,6 @@
       if (statsOn) { drawStats(); statsTimer = win.setInterval(drawStats, STATS_MS); }
     }
 
-    /** Forget the packet index and let no request in flight store or act on its answer. */
     function dropPackets() {
       packetsReq++;
       packets = null;
@@ -587,8 +525,7 @@
       packetsClip = null;
     }
     /**
-     * The packet index, read once per clip (the engine may answer with a promise). Resolves with `undefined` when the
-     * answer came too late (the clip changed or the page went meanwhile): callers then do nothing.
+     * Resolves `undefined` when the answer came too late (clip changed, page gone): callers then do nothing.
      * @returns {Promise<any[] | null | undefined>}
      */
     function loadPackets() {
@@ -599,8 +536,7 @@
       if (!has('packetIndex')) return Promise.resolve(null);
       if (!packetsLoading) {
         const req = packetsReq;
-        /** True when this answer is still wanted; a request of the current generation for a clip no longer shown
-         * also lets go of the slot, so a return to that clip asks again. */
+        // A current-generation answer for a clip no longer shown frees the slot, so returning to that clip asks again.
         const current = () => {
           if (disposed || req !== packetsReq) return false;
           if (clip() === clipId) return true;
@@ -639,7 +575,7 @@
         if (xrayOn && widgets.xray && widgets.xray.show) widgets.xray.show(list || []);
       });
     }
-    /** { / }: the previous or next keyframe. @param {number} dir @returns {Promise<void>} */
+    /** @param {number} dir @returns {Promise<void>} */
     function stepKey(dir) {
       if (!has('packetIndex')) { toast('Keyframe steps need the built-in decoder engine'); return Promise.resolve(); }
       return loadPackets().then((list) => {
@@ -654,7 +590,7 @@
         onSeek(target);
       });
     }
-    /** PageUp / PageDown: the chapter start before or after the shown time (as media/xray.js). @param {number} dir */
+    /** @param {number} dir */
     function stepChapter(dir) {
       /** @type {any[]} */
       const ch = has('chapters') ? attempt(() => engine.chapters(clip()), []) || [] : [];
@@ -662,7 +598,6 @@
       const cur = frameNow().t;
       let target = null;
       if (dir > 0) target = ch.find((c) => c.start > cur + 0.05);
-      // Back to the start of this chapter, or to the previous one when near its start.
       else for (let i = ch.length - 1; i >= 0; i--) if (ch[i].start < cur - 1) { target = ch[i]; break; }
       if (!target) { if (dir < 0) { onSeek(0); toast('Start'); } else toast('Last chapter'); return; }
       onSeek(Math.max(0, target.start));
@@ -670,7 +605,7 @@
       toast(target.title ? `Chapter ${n}: ${target.title}` : `Chapter ${n}`);
     }
 
-    /** Esc: inspector, then scopes, then X-ray (the production order). True when something closed. */
+    // Esc closes the inspector, then the scopes, then X-ray (the production order).
     function handleEscape() {
       if (inspector >= 0) { setInspector(-1); toast('Pixel inspector off'); return true; }
       if (scope >= 0) { setScope(-1); toast('Scopes off'); return true; }
@@ -678,7 +613,7 @@
       return false;
     }
 
-    /** The tool keys. True when handled. @param {any} e */
+    /** @param {any} e */
     function handleKey(e) {
       const altGr = !!(e.getModifierState && e.getModifierState('AltGraph'));
       if (e.metaKey || (!altGr && (e.ctrlKey || e.altKey)) || typing(e.target)) return false;
@@ -702,7 +637,7 @@
 
     return {
       handleKey, handleEscape, cycleScopes, cycleInspector, toggleStats, toggleXray, stepKey, stepChapter, pickAt,
-      /** A new clip or frame: the stats text now, the packet index again for another clip. @param {{ clipChanged?: boolean }} [o] */
+      /** @param {{ clipChanged?: boolean }} [o] */
       refresh(o = {}) {
         if (o.clipChanged) { dropPackets(); if (xrayOn) toggleXray(true); }
         drawStats();
@@ -723,34 +658,28 @@
     };
   }
 
-  // ---- 2b. the pixel inspector's read-out, loupe and pixel grid (the inspection controller's `inspector`) -----------
-
-  /** Loupe source size (odd: the centre pixel is the cursor) and its scale, as media/inspect.js. */
+  // Odd: the centre pixel is the cursor. Same values as media/inspect.js.
   const LOUPE_PX = 15;
   const LOUPE_SCALE = 8;
-  /** The pixel grid shows from this many CSS px per video pixel (800 %), as media/inspect.js. */
+  // Same threshold as media/inspect.js: 8 CSS px per video pixel.
   const GRID_AT = 8;
   /** @param {number} r @param {number} g @param {number} b */
   const hexOf = (r, g, b) => `#${[r, g, b].map((c) => c.toString(16).padStart(2, '0')).join('').toUpperCase()}`;
 
   /**
    * @typedef {{ rect: { left: number, top: number, width: number, height: number }, width: number, height: number }} PixelTarget
-   *   the picture on screen (client px) and its size in pixels
    * @typedef {{ y: number, u: number, v: number, depth: number }} Yuv
    * @typedef {{ block?: ArrayLike<number> | null, rgb?: number[] | null, yuv?: Yuv | Promise<Yuv | null> | null,
-   *   rot?: number }} PixelRead a LOUPE_PX² RGBA block around the pixel (or just its rgb), its code values
+   *   rot?: number }} PixelRead
    */
   /**
-   * The pixel inspector as a widget (media/inspect.js's read-out without its zoom and pan, which the shared
-   * controller owns): `#pxread` beside the pointer with the loupe and the pixel's position, RGB and YUV, and `#pxgrid`
-   * over the picture from GRID_AT. The pixels come from `read` (the decoder side), so the DOM part runs on the fake DOM.
    * @param {object} env
    * @param {any} env.doc
-   * @param {any} [env.win] requestAnimationFrame (else a pick runs at once), ImageData
-   * @param {any} env.stageEl the pointer is read here; #pxread and #pxgrid are made inside it
+   * @param {any} [env.win]
+   * @param {any} env.stageEl
    * @param {() => PixelTarget | null} env.getTarget
    * @param {(x: number, y: number) => PixelRead | null} env.read
-   * @param {() => boolean} [env.gridAllowed] false hides the grid (Compare)
+   * @param {() => boolean} [env.gridAllowed]
    */
   function createPixelInspector(env) {
     const { doc, stageEl } = env;
@@ -803,7 +732,7 @@
     stageEl.addEventListener('pointermove', onMove);
     stageEl.addEventListener('pointerleave', onLeave);
 
-    /** The loupe: the block scaled up without smoothing, the centre pixel framed. @param {ArrayLike<number>} block @param {number} sum */
+    /** @param {ArrayLike<number>} block @param {number} sum */
     function drawLoupe(block, sum) {
       const ImageDataCtor = win.ImageData || /** @type {any} */ (globalThis).ImageData;
       const lctx = typeof loupe.getContext === 'function' ? loupe.getContext('2d') : null;
@@ -824,7 +753,6 @@
       lctx.strokeRect(m + 0.5, m + 0.5, LOUPE_SCALE - 1, LOUPE_SCALE - 1);
     }
 
-    /** Read the pixel under the pointer and show it beside the pointer, flipped at the stage's edges. */
     function pick() {
       if (disposed || !mode || !mouse) return;
       const t = attempt(() => env.getTarget());
@@ -868,7 +796,6 @@
       readout.style.top = `${Math.max(4, top)}px`;
     }
 
-    /** The grid over the visible part of the picture, from GRID_AT CSS px per video pixel. */
     function layoutGrid() {
       const t = attempt(() => env.getTarget());
       const k = t && t.width > 0 ? t.rect.width / t.width : 0;
@@ -891,13 +818,12 @@
     }
 
     return {
-      /** The inspection controller's mode: 'loupe', 'readout' (no loupe) or null (off). @param {string | null} m */
+      /** @param {string | null} m */
       setMode(m) {
         mode = m === 'loupe' || m === 'readout' ? m : null;
         if (stageEl.classList) stageEl.classList.toggle('inspecting', !!mode);
         if (!mode) hide(); else if (mouse) pick();
       },
-      /** The picture changed (a frame, zoom, pan, another video): the grid follows, the read-out reads again. */
       refresh() { layoutGrid(); if (mode && mouse) pick(); },
       pick,
       getState: () => ({ mode, grid: !grid.hidden, shown: !readout.hidden, text: readout.hidden ? '' : text.textContent, last }),
@@ -910,11 +836,9 @@
     };
   }
 
-  // ---- 4. frame save / copy and the A-B export protocol --------------------------------------------------------
-
   const EXPORT_FRAME_TIMEOUT_MS = 20000;
 
-  /** m:ss.mmm (h:mm:ss.mmm from an hour). @param {number} t seconds */
+  /** @param {number} t seconds */
   function fmtStamp(t) {
     const ms = Math.max(0, Math.round((Number(t) || 0) * 1000));
     const h = Math.floor(ms / 3600000);
@@ -928,26 +852,25 @@
   /**
    * @typedef {object} FrameContext
    * @property {any} [clipId]
-   * @property {number} frame the shown frame, 0-based
-   * @property {number} t its time (s)
+   * @property {number} frame 0-based
+   * @property {number} t seconds
    * @property {number} [fps]
-   * @property {boolean} [transcoded] Live transcode pixels
-   * @property {boolean} [compare] copies say "View"
-   * @property {any} [page] the page id the host tags messages with
+   * @property {boolean} [transcoded]
+   * @property {boolean} [compare]
+   * @property {any} [page]
    */
   /**
    * @param {object} env
-   * @param {any} [env.win] navigator.clipboard, ClipboardItem, Blob, setTimeout, AbortController
-   * @param {any} env.engine snapshot(id) → Blob | Uint8Array | null; showFrame(id, k, { signal }) → frame | null
+   * @param {any} [env.win]
+   * @param {any} env.engine
    * @param {Host} env.host
    * @param {(clipId?: any) => FrameContext | null} env.getContext
    * @param {Toast} [env.onToast]
    * @param {(clipId?: any) => void} [env.onPause]
-   * @param {(what: string) => void} [env.onBeforeSnapshot] the reduced-resolution offer (exactTool)
-   * @param {(kind: string) => any} [env.getRange] the A-B range for an export kind, or null
-   * @param {() => Array<{ clipId: string, range: any }> | null} [env.getClipRanges] Compare: each tile's clip range
-   *   (compareClipRanges), or null with one video or no range
-   * @param {(range: any) => void} [env.onRefuse] an exact clip refused (synthetic picture times)
+   * @param {(what: string) => void} [env.onBeforeSnapshot]
+   * @param {(kind: string) => any} [env.getRange]
+   * @param {() => Array<{ clipId: string, range: any }> | null} [env.getClipRanges]
+   * @param {(range: any) => void} [env.onRefuse]
    * @param {(text: string) => void} [env.log]
    */
   function createFrameExportController(env) {
@@ -982,8 +905,7 @@
     }
 
     /**
-     * The shown frame's PNG with its number, the number taken before any await (stepping meanwhile must not label
-     * this frame's pixels with another number). null: nothing to grab, or the frame changed meanwhile.
+     * The frame number is taken before any await: stepping meanwhile must not relabel this frame's pixels.
      * @param {any} clipId @param {string} what
      */
     async function grab(clipId, what) {
@@ -1037,7 +959,7 @@
       toast('Timestamp copied');
       return true;
     }
-    /** A link to the frame: its 1-based number and the middle of the frame (it lands there before the rate is known). @param {any} [clipId] */
+    /** @param {any} [clipId] */
     function copyLink(clipId) {
       const ctx = ctxOf(clipId);
       if (!ctx) return false;
@@ -1047,12 +969,10 @@
     }
 
     /**
-     * ⚙ › A–B Range, or the host asking (abQuery): send the range for an export kind.
      * @param {'exportRange' | 'clipRange' | 'ffmpegRange'} kind
-     * @param {boolean} [promptInHost] the host asked: an empty range goes back so it can say so itself
+     * @param {boolean} [promptInHost]
      */
     function exportAb(kind, promptInHost = false) {
-      // Compare: one range per tile (the host exports every eligible tile and refuses only when all are synthetic).
       const ranges = kind === 'clipRange' && env.getClipRanges ? env.getClipRanges() : null;
       if (ranges && ranges.length) {
         const ctx = ctxOf(undefined);
@@ -1068,8 +988,7 @@
     }
 
     /**
-     * Shows frame k paused; resolves with the frame on screen once it settles (VFR or gapped video can land on a
-     * neighbour: the host names files from it), or null after 20 s, on cancel or dispose.
+     * Resolves the frame on screen (VFR may land on a neighbour): the host names files from it.
      * @param {any} clipId @param {number} k @param {AbortSignal} signal @returns {Promise<number | null>}
      */
     function showFrame(clipId, k, signal) {
@@ -1092,7 +1011,7 @@
           (f) => finish(typeof f === 'number' ? f : null), () => finish(null));
       });
     }
-    /** The host asks for frame k of an A-B export: one at a time, in order. @param {any} id @param {number} k */
+    /** One at a time, in order. @param {any} id @param {number} k */
     function exportGrab(id, k) {
       const signal = exportAbort.signal;
       const run = async () => {
@@ -1116,13 +1035,12 @@
       exportChain = exportChain.then(run, run);
       return exportChain;
     }
-    /** Stop the export in progress: pending frames answer nothing (the host cancelled or the page is going). */
     function cancelExport() {
       exportAbort.abort();
       if (!disposed) exportAbort = new AbortCtor();
     }
 
-    /** The host's export messages. True when handled. @param {any} m */
+    /** @param {any} m */
     function onHostMessage(m) {
       if (!m || disposed) return false;
       const ctx = ctxOf(undefined);
@@ -1139,13 +1057,10 @@
 
     return {
       saveFrame, copyFrame, copyTimestamp, copyLink, exportAb, exportGrab, cancelExport, onHostMessage,
-      /** Resolves when the queued export frames are done (tests, page teardown). */
       idle: () => exportChain,
       dispose() { disposed = true; exportAbort.abort(); },
     };
   }
-
-  // ---- A-B clip marks (media/comparerange.js, as media/player.js and media/compare.js set them) ----
 
   /**
    * @typedef {{ shownRel: number, markRel: number, synthetic: boolean, fps: number }} AbMarkInfo
@@ -1154,10 +1069,7 @@
    */
 
   /**
-   * An A or B mark on the shared timeline from what each tile shows now: the clock tile's picture time (`t`) and its
-   * own source timestamp (`pts`, what an exact clip cuts at), both minus the clock's offset; per tile its own picture's
-   * source time when that picture is on the clock's moment (within 1.5 frames), else null (still seeking: the nominal
-   * mapping is used for that tile). null when the clock tile shows no picture.
+   * `t` / `pts` are minus the clock's offset; a tile's own time counts only within 1.5 frames of the clock's moment.
    * @param {{ clockId: string, tiles: AbTileInput[] }} o
    * @returns {{ t: number, pts: number, synthetic: boolean, tiles: Record<string, AbTileMark | null> } | null}
    */
@@ -1177,9 +1089,6 @@
   }
 
   /**
-   * Each Compare tile's clip range for an A-B export (media/compare.js exportAB): from the pictures it showed at A and B,
-   * else A and B mapped through its offset (a follower gets the early-presentation allowance). `synthetic` (sent as
-   * `native`, src/clipsource.js) when a time is only a slot count.
    * @param {{ a: number, b: number, synthetic?: boolean, clockId: string,
    *   tiles: Array<{ clipId: string, offset: number, fps: number, synthetic?: boolean,
    *     atA?: AbTileMark | null, atB?: AbTileMark | null }> }} o

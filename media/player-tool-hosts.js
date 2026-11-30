@@ -10,7 +10,7 @@
       getUi, getAdapter, isDisposed, scheduleTick, grabExact, exactKeyOf, exactUsable,
     } = env;
 
-    /** An element of the page, or an inert stand-in (the unified page lacks a few of media/player.js's). @param {string} id */
+    /** @param {string} id */
     function elOf(id) {
       const e = doc.getElementById(id);
       if (e) return e;
@@ -24,18 +24,12 @@
         addEventListener() {}, removeEventListener() {}, dispatchEvent: () => true, click() {}, focus() {}, closest: none,
       };
     }
-    /** The clock tile's decoder (the one the single-video tools read), or null. */
     function clockPlayerNow() { return getUi() ? players.get(clockIdOf(S.getTab(getUi().getState()))) || null : null; }
-    /** The first tile's canvas in #cells (what the user sees), or null. */
     function visibleCellCanvas() {
       const cellsEl = doc.getElementById('cells');
       return (cellsEl && typeof cellsEl.querySelector === 'function' && cellsEl.querySelector('.cell canvas')) || null;
     }
-    /**
-     * The clock clip's picture as shown, in client px: its tile canvas's box with the controller's picture size,
-     * zoom and pan (the adapter's pictureRect). null before a tile is laid out.
-     * @returns {{ left: number, top: number, width: number, height: number } | null}
-     */
+    /** @returns {{ left: number, top: number, width: number, height: number } | null} */
     function pictureClientRect() {
       const adapter = getAdapter();
       if (!getUi()) return null;
@@ -78,7 +72,6 @@
         return out;
       }
       if (p.ctx && typeof p.ctx.getImageData === 'function') return p.ctx.getImageData(x - h, y - h, n, n).data;
-      // Any other picture (a frame player's canvas, a bitmap): through an n×n scratch canvas.
       const src = typeof p.snapshotSource === 'function' ? p.snapshotSource() : cv;
       if (!src || typeof doc.createElement !== 'function') return null;
       const scratch = doc.createElement('canvas');
@@ -90,8 +83,7 @@
       return ctx.getImageData(0, 0, n, n).data;
     }
     /**
-     * The source's code values under canvas pixel (x, y): CPU frames (the built-in decoder) at once, WebCodecs frames
-     * through copyTo (a promise), as media/inspect.js; null when the decoder keeps neither.
+     * WebCodecs frames answer through copyTo (a promise), CPU frames at once.
      * @param {any} p @param {any} cv @param {number} x @param {number} y @param {number} rot
      */
     function yuvOf(p, cv, x, y, rot) {
@@ -113,21 +105,16 @@
         const buf = new Uint8Array(vf.allocationSize({ rect }));
         return Promise.resolve(vf.copyTo(buf, { rect }))
           .then((layouts) => I.vfSample(vf.format, buf, layouts, vr.x + sx - ax, vr.y + sy - ay) || null, () => null);
-      } catch { return null; } // a closed frame
+      } catch { return null; }
     }
-    /**
-     * The exact (full-resolution) picture of the paused clock frame during Live transcode or lossy native playback
-     * (grabExact, as media/player.js exactTick did): `{ key, w, h, img, matrix, png, ctx? }`. The pixel inspector and the
-     * scopes read it instead of the decoded picture while it belongs to the shown frame (docs/PRODUCT.md "Exact frame").
-     */
     const exactHost = (() => {
       /** @type {any} */
       let exact = null;
       let settle = { key: '', at: 0 };
       let asked = '';
-      /** The exact picture of `p`'s shown frame, or null. @param {any} p */
+      /** @param {any} p */
       const of = (p) => (exact && p && exact.key === exactKeyOf(p) ? exact : null);
-      /** A 2D context holding the exact picture (small getImageData reads), made once per picture. @param {any} e */
+      /** @param {any} e */
       const ctxOf = (e) => {
         if (!e.ctx) {
           const c = doc.createElement('canvas');
@@ -138,18 +125,13 @@
         }
         return e.ctx;
       };
-      /** The paused clock decoder whose shown frame an open inspector or scope still needs the exact picture of. */
       function wanting() {
         if (!getUi() || S.getTab(getUi().getState()).playing || !(pixelHost.inspecting() || scopesHost.active())) return null;
         const p = clockPlayerNow();
         if (!exactUsable(p) || (p.seekTarget !== null && p.seekTarget !== undefined)) return null;
         return of(p) || asked === exactKeyOf(p) ? null : p;
       }
-      /**
-       * From the frame loop: with the inspector or the scopes on and the clock clip paused on a frame that stayed for
-       * 150 ms, ask the host once for that frame's exact picture (Live transcode keeps playing the encoded stream).
-       * @param {number} now
-       */
+      /** @param {number} now */
       function tick(now) {
         const p = wanting();
         if (!p) { settle = { key: '', at: 0 }; return; }
@@ -165,12 +147,11 @@
           exact = { ...r, key };
           if (cfg.debug && r.png) log(`exact frame ${r.w}x${r.h} for frame ${frame + 1}`); // test hook (layer 3)
           pixelHost.refresh();
-          scheduleTick(); // the scopes sample again with it (their key changes)
+          scheduleTick();
         }, () => {});
       }
       return {
         of, ctxOf, tick,
-        /** The loop keeps running while the shown frame still waits for its exact-picture request. */
         waiting: () => !!wanting(),
       };
     })();
@@ -201,8 +182,7 @@
             if (!p || !cv) return null;
             const ex = exactOf(p);
             if (ex) {
-              // The source's own pixels (RGB, already turned): no YUV code values to read.
-              try { return { block: exactCtx(ex).getImageData(x - (n >> 1), y - (n >> 1), n, n).data, rgb: null, rot: 0, yuv: null }; } catch { /* decoded picture below */ }
+              try { return { block: exactCtx(ex).getImageData(x - (n >> 1), y - (n >> 1), n, n).data, rgb: null, rot: 0, yuv: null }; } catch {}
             }
             let block = null;
             try { block = readBlock(p, cv, x, y, n); } catch { block = null; }
@@ -220,11 +200,9 @@
         return inst;
       };
       return {
-        /** Whether the pixel inspector is on (it then wants the exact picture of a paused frame). */
         inspecting: () => !!(inst && (inst.getState() || {}).mode),
-        /** The inspection controller's inspector widget. @param {string | null} m */
+        /** @param {string | null} m */
         setMode: (m) => { const i = m ? ensure() : inst; if (i) i.setMode(m); },
-        /** The picture moved or changed: the grid follows (made once the picture is zoomed), the read-out reads again. */
         refresh: () => {
           if (!inst && getUi()) {
             const t = S.getTab(getUi().getState());
@@ -238,10 +216,8 @@
       };
     })();
 
-    // ---- Codec X-ray (Shift+X): media/xray.js's strip, its index for the keyframe keys, chapters ----
     /**
-     * Runs fn with document keydown listeners left out: media/xray.js listens for Shift+X, { } and PageUp / PageDown
-     * itself, which the shared controller routes here already (they would run twice).
+     * media/xray.js listens for its own keys, which the controller already routes here: they would run twice.
      * @param {() => any} fn
      */
     function withoutKeydown(fn) {
@@ -257,7 +233,7 @@
     const xrayHost = (() => {
       /** @type {any} */
       let xr = null;
-      /** The live keyframe list per clip (the controller keeps the first answer). @type {Map<string, any[]>} */
+      /** The controller keeps the first answer: each list grows in place. @type {Map<string, any[]>} */
       const keyLists = new Map();
       const make = () => {
         if (xr || isDisposed()) return xr;
@@ -267,7 +243,7 @@
         try {
           xr = withoutKeydown(() => create({
             cfg, ui: { seek, tip: elOf('tip'), rate: elOf('rate') }, getPlayer: () => clockPlayerNow(), fmtTime: fmtClock,
-            // The controller says on / off itself.
+            // The controller toasts on / off itself.
             toast: (/** @type {any} */ text, /** @type {any} */ ms) => { if (!/^Codec X-ray (on|off)\b/.test(String(text))) toast(text, ms); },
             log: (/** @type {any} */ s) => log(s),
           }));
@@ -281,11 +257,7 @@
       return {
         show: () => { const x = make(); if (x && !x.isShown()) x.toggle(true); },
         hide: () => { if (xr && xr.isShown()) xr.toggle(false); },
-        /**
-         * The clip's keyframes as { key, t } (s from its start), read from the strip's index whenever the controller
-         * looks (the index grows while the strip is open). null for a decoder without the built-in demuxer.
-         * @param {string} id
-         */
+        /** @param {string} id */
         packetIndex: (id) => {
           const p = players.get(id);
           if (!p || typeof p.onWorkerRead !== 'function' || !make()) return null;
@@ -306,18 +278,13 @@
           }
           return list;
         },
-        /** The chapter ticks on the seek bar follow the clock decoder (media/xray.js chapterTicks). */
-        tick: () => { if (xr && typeof xr.chapterTicks === 'function') { try { xr.chapterTicks(); } catch { /* no player */ } } },
+        tick: () => { if (xr && typeof xr.chapterTicks === 'function') { try { xr.chapterTicks(); } catch {} } },
         state,
         forget: (/** @type {string} */ id) => { keyLists.delete(id); },
-        dispose: () => { if (xr && xr.isShown()) { try { xr.toggle(false); } catch { /* gone */ } } },
+        dispose: () => { if (xr && xr.isShown()) { try { xr.toggle(false); } catch {} } },
       };
     })();
-    /**
-     * The clip's chapters as { start (s from its start), title? }: the decoder's own, else the file's (media/engine.js
-     * info), else what the X-ray index found.
-     * @param {string} id
-     */
+    /** @param {string} id */
     function chaptersOf(id) {
       const p = players.get(id);
       if (!p) return [];
@@ -330,16 +297,12 @@
         .filter((/** @type {any} */ c) => Number.isFinite(c.start));
     }
 
-    /** The clock tile's decoder canvas (a real element, which drawImage and the scopes need), else the page's #canvas. */
+    // A real element: drawImage and the scopes need one.
     function realCanvas() {
       const p = getUi() ? players.get(clockIdOf(S.getTab(getUi().getState()))) : null;
       return (p && (p.cv || p.canvas)) || (doc && typeof doc.getElementById === 'function' ? doc.getElementById('canvas') : null) || null;
     }
-    /**
-     * The scopes (W, Inspection › Scopes) for the controller's inspection tools (inspectWidgets.scopes). media/scopes.js
-     * samples one real canvas, so its panel is made again when the clock tile's decoder canvas changes (another video,
-     * a rebuilt decoder). The controller toasts the mode; the panel's own toast stays quiet.
-     */
+    // media/scopes.js samples one real canvas: rebuild the panel when the clock tile's decoder canvas changes.
     const scopesHost = (() => {
       /** @type {any} */
       let inst = null;
@@ -349,7 +312,7 @@
       let want = null;
       const drop = () => {
         if (!inst) return;
-        try { inst.setMode(null); } catch { /* ignore */ }
+        try { inst.setMode(null); } catch {}
         const old = doc && typeof doc.getElementById === 'function' ? doc.getElementById('scopes') : null;
         if (old && typeof old.remove === 'function') old.remove();
         inst = null;
@@ -365,7 +328,6 @@
         try {
           inst = VS.create({
             stage, canvas: cv, getPlayer: () => (realCanvas() === cv ? clockPlayerNow() : null),
-            // The exact picture of the paused frame under Live transcode (exactHost), else the decoded one.
             getExact: () => (realCanvas() === cv ? exactHost.of(clockPlayerNow()) : null),
             toast: () => {}, log, returnFocus: () => { const b = doc.getElementById('play'); if (b && b.focus) b.focus(); },
           });
@@ -387,7 +349,6 @@
           if (sc) sc.setMode(want);
           scheduleTick();
         },
-        /** From the shared loop: follow the clock canvas, then sample (~10 Hz playing, once per paused frame). */
         tick: (/** @type {number} */ now) => {
           if (!want) return;
           const sc = ensure();
