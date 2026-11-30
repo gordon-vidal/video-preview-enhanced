@@ -199,8 +199,10 @@ const realPlatform = process.platform;
       '/sys/bus/pci/devices/4634:00:00.0/class': '0x088000\n', '/sys/bus/pci/devices/4634:00:00.0/vendor': '0x1af4\n',
       '/sys/bus/pci/devices/e853:00:00.0/class': '0x010000\n', '/sys/bus/pci/devices/e853:00:00.0/vendor': '0x1af4\n',
     });
-    const smiRun = (out) => async (cmd, args) => {
+    const smiCalls = [];
+    const smiRun = (out) => async (cmd, args, ms) => {
       if (cmd === 'nvidia-smi') {
+        smiCalls.push({ cmd, ms });
         assert.deepStrictEqual(args, ['--query-gpu=name,driver_version', '--format=csv,noheader']);
         return { code: 0, stdout: out, stderr: '' };
       }
@@ -210,7 +212,14 @@ const realPlatform = process.platform;
     info = await hw.detect({ run: answer, fs: wslFs });
     assert.strictEqual(info.nvidiaDriver, '581.15', 'WSL: the driver from nvidia-smi');
     assert.deepStrictEqual(info.gpus, [{ vendor: 'nvidia', name: 'NVIDIA GeForce RTX 4070', driver: '581.15' }], 'WSL: the GPU from nvidia-smi');
-    assert.ok(calls.some((c) => c.cmd === 'nvidia-smi' && c.ms <= 5000), 'nvidia-smi with a short timeout');
+    assert.ok(smiCalls.length && smiCalls.every((c) => c.ms <= 10000), 'nvidia-smi with a short timeout');
+    // Remote-SSH into WSL: sshd's PATH leaves out /usr/lib/wsl/lib (measured), so the bare name does not start.
+    const WSL_SMI = '/usr/lib/wsl/lib/nvidia-smi';
+    const sshFs = fakeFs({ ...wslFs.files, [WSL_SMI]: '' });
+    answer = async (cmd, args, ms) => (cmd === WSL_SMI ? smiRun('NVIDIA GeForce RTX 4070, 581.15\n')('nvidia-smi', args, ms)
+      : { code: -1, stdout: '', stderr: 'Error: spawn ENOENT' });
+    info = await hw.detect({ run: answer, fs: sshFs });
+    assert.strictEqual(info.nvidiaDriver, '581.15', 'SSH into WSL: nvidia-smi from /usr/lib/wsl/lib');
 
     // A server or container without pciutils: the PCI bus in sysfs names the vendors; /proc has the NVIDIA driver.
     const serverFs = fakeFs({

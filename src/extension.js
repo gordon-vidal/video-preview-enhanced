@@ -960,6 +960,8 @@ function activate(context) {
   resetLinkSimulator();
   context.subscriptions.push({ dispose: () => { linkSim?.dispose(); linkSim = null; } });
   hwKnown = globalState.get(gpuCacheKey()) || null;
+  // Linux without lspci / nvidia-smi on an older detection stored no GPUs: detect again rather than wait 30 days.
+  hwStale = !!(hwKnown && hwKnown.os === 'linux' && !(hwKnown.gpus || []).length);
   offers = createOffers({
     vscode, globalState, log, decide, probe, remoteff, setup, tools, config, probeRecordFor, probeRunning: () => !!probeRun, machine, runProbeUi,
     setupFfmpeg,

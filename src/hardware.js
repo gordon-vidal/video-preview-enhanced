@@ -95,11 +95,13 @@ async function windowsGpusFromPowerShell() {
 }
 
 const SYS_PCI = '/sys/bus/pci/devices';
+// WSL's nvidia-smi: on PATH in wsl.exe shells, not in sshd sessions (measured), and slow on its first run after boot.
+const WSL_SMI = '/usr/lib/wsl/lib/nvidia-smi';
 const VENDOR_NAMES = { nvidia: 'NVIDIA', intel: 'Intel', amd: 'AMD', qualcomm: 'Qualcomm' };
 
 /**
  * Display adapters (PCI class 0x03xxxx) of known vendors on the PCI bus, for hosts without lspci (pciutils is often
- * missing on servers and in containers). Other vendors are skipped: there they are virtual adapters (WSL's 1414).
+ * missing on servers and in containers). Other vendors are skipped: virtual or server video chips (WSL's 1414, ASPEED).
  */
 function sysfsGpus(fsi) {
   const gpus = [];
@@ -137,7 +139,11 @@ async function linuxHardware(hw, io) {
     if (m) hw.nvidiaDriver = m[1];
   } catch { /* no NVIDIA kernel module (or WSL / a container, where only nvidia-smi knows the driver) */ }
   if (!hw.nvidiaDriver) {
-    const s = await tryRun('nvidia-smi', ['--query-gpu=name,driver_version', '--format=csv,noheader'], 4000);
+    const args = ['--query-gpu=name,driver_version', '--format=csv,noheader'];
+    let wsl = false;
+    try { wsl = io.fs.existsSync(WSL_SMI); } catch { wsl = false; }
+    let s = await tryRun('nvidia-smi', args, wsl ? 10000 : 4000);
+    if (wsl && (!s || s.code === -1)) s = await tryRun(WSL_SMI, args, 10000); // not on PATH (a hang is not retried)
     const smi = s && s.code === 0 ? parseNvidiaSmi(s.stdout) : null;
     if (smi) {
       hw.nvidiaDriver = smi.driver;
