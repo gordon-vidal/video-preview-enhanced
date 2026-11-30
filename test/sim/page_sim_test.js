@@ -11,13 +11,7 @@ const { createRunner } = require('./runner');
 const expectOr = (ok, message, evidence) => { if (!ok) throw Object.assign(new Error(message), { evidence }); };
 
 /** Current-code bugs (docs/TESTING.md "Known issues"); each matcher checks the bug's own evidence. */
-const KNOWN = {
-  'dispose: the hide timer of a toast does not outlive the page': {
-    reason: 'media/controls.js toast() keeps a bare setTimeout that dispose does not clear',
-    matches: (e) => !!e.evidence && e.evidence.frames === 0 && e.evidence.timers === 1
-      && e.evidence.global.length === 1 && e.evidence.global[0] === 'media/controls.js',
-  },
-};
+const KNOWN = {};
 const { test, done } = createRunner('page_sim', KNOWN);
 
 const clip = (id, fps, frames, extra = {}) => ({ id, name: `${id.toLowerCase()}.mp4`, fps, frames, width: 1280, height: 720, ...extra });
@@ -911,6 +905,39 @@ test('dispose: no timer and no animation frame left behind', () => {
     left = { timers: page.clock.pending(), frames: page.clock.pendingFrames() };
   });
   assert.deepStrictEqual(left, { timers: 0, frames: 0 });
+});
+
+test('mount: play, dispose and boot again on the same page; one action per click, nothing left behind', () => {
+  withPage('remount', { clips: [clip('A', 30, 300)] }, (page) => {
+    page.open();
+    const bound = page.listenerDiff();
+    assert.ok(bound.length > 50, `the page binds its view (${bound.length})`);
+    page.dom.$('play').click();
+    page.advance(300);
+    assert.strictEqual(page.tab().playing, true, 'Play plays');
+    assert.ok(page.player().isPlaying(), 'and the decoder runs');
+
+    const first = page.app;
+    page.reboot();
+    assert.ok(first.isDisposed());
+    assert.strictEqual(first.view.mounted, null, 'the old view is unmounted');
+    page.open();
+    assert.deepStrictEqual(page.listenerDiff(), bound, 'the new page binds each listener once');
+    const before = page.player().edge.filter((e) => e.op === 'play').length;
+    page.dom.$('play').click();
+    page.advance(300);
+    assert.strictEqual(page.tab().playing, true, 'one click plays after the reboot');
+    assert.strictEqual(page.player().edge.filter((e) => e.op === 'play').length, before + 1, 'and starts the decoder once');
+    const sent = (type) => page.posted.filter((m) => m.type === type).length;
+    const n = sent('neighbour');
+    page.dom.$('capPrev').click();
+    assert.strictEqual(sent('neighbour'), n + 1, 'one ‹ click, one neighbour');
+    page.dom.$('play').click();
+    page.settle();
+    page.dispose();
+    assert.deepStrictEqual(page.listenerDiff(), [], 'dispose gives back every listener of the page');
+    assert.deepStrictEqual({ timers: page.clock.pending(), frames: page.clock.pendingFrames() }, { timers: 0, frames: 0 });
+  });
 });
 
 // ---- timing models: paused steps land on the named picture and the bar says it ----

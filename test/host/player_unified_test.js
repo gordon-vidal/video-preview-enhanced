@@ -270,20 +270,21 @@ function liveEngineApi() {
   };
 }
 
-/** The production controller plus onDecoderFrame / onDecoderEnded (records the calls; keeps create's env). */
+/** The production view plus onDecoderFrame / onDecoderEnded (records the calls; keeps the mount's env). */
 function hookedUiApi() {
   const rec = { calls: [], env: null };
   return {
     rec,
     api: {
       ...PUI,
-      create(env) {
+      mountDesktop(env, root) {
         rec.env = env;
-        const ui = PUI.create(env);
+        const view = PUI.mountDesktop(env, root);
+        const ui = view.mounted.api;
         const frame = ui.onDecoderFrame;
         ui.onDecoderFrame = (f, id) => { rec.calls.push(['frame', f, id]); frame(f, id); };
         ui.onDecoderEnded = (o) => rec.calls.push(['ended', o]);
-        return ui;
+        return view;
       },
     },
   };

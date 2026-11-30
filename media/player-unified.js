@@ -1021,13 +1021,15 @@
       ...tools,
     });
     const uiWidgets = W('VpeControls') ? { ...widgets, VpeControls: wrapControls(W('VpeControls')) } : widgets;
-    ui = UiApi.create({
+    // The view mounts on the page's body and ends with dispose() below (media/ui/ViewShell.ts).
+    const view = UiApi.mountDesktop({
       doc, win, stateApi: S, engine, host, transport, widgets: uiWidgets, initial,
       prefs: cfg.prefs, railCfg: cfg.rail || cfg.railCfg, storage: host.storage, goto: cfg.goto,
       fragment: win && win.location ? win.location.hash : null, railCarry: cfg.railCarry, page: cfg.page,
       tickMs: 0, onChange, onIntent, playbackState: playback.state,
       inspectWidgets: { scopes: scopesHost, inspector: pixelHost, xray: xrayHost },
-    });
+    }, doc.body);
+    ui = view.mounted.api;
     onIntent(S.getTab(ui.getState()), 0, 'prefs');
     onChange(ui.getState());
 
@@ -1253,7 +1255,7 @@
       xrayHost.dispose();
       for (const id of [...players.keys()]) disposePlayer(id);
       for (const x of [sync, compositor]) if (x && typeof x.dispose === 'function') { try { x.dispose(); } catch { /* ignore */ } }
-      try { ui.dispose(); } catch { /* ignore */ }
+      try { view.dispose(); } catch { /* ignore */ }
       host.dispose();
     }
     if (win && typeof win.addEventListener === 'function') win.addEventListener('pagehide', dispose, { once: true });
@@ -1270,7 +1272,7 @@
     else host.post({ type: 'ready' });
 
     return {
-      ui, host, engine, players, playback, onHostMessage, pump: playback.pump, tick, dispose, isDisposed: () => disposed,
+      ui, view, host, engine, players, playback, onHostMessage, pump: playback.pump, tick, dispose, isDisposed: () => disposed,
       /** The host's last 'sessionState' (null with a host that sends 'open' instead). */
       session: () => (session ? { ...session, ids: session.ids.slice() } : null),
     };
