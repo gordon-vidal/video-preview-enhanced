@@ -245,7 +245,7 @@ function createEngine(env) {
         // Native: the picture area changed size; the host sizes the frames anew with a seek to the same moment.
         case 'refresh': if (this.info && !this.hidden) this.refreshNativeFrame(); break;
         case 'size':
-          if (this.info && this.info.video) {
+          if (this.info && this.info.video && Number.isFinite(m.width) && Number.isFinite(m.height)) {
             Object.assign(this.info.video, { width: m.width, height: m.height });
             this.updateNativeSize();
             env.onMeta(this);
@@ -882,15 +882,7 @@ function createEngine(env) {
     onNativeReply(r) {
       if (this.disposed) return;
       switch (r.type) {
-        case 'message': {
-          const m = r.message;
-          // A new frame size: no wake and no onMeta, as the page's route did before the host seam.
-          if (m.type === 'size' && this.info && this.info.video) {
-            Object.assign(this.info.video, { width: m.width, height: m.height });
-            this.updateNativeSize();
-          } else this.onWorker(m);
-          break;
-        }
+        case 'message': this.onWorker(r.message); break;
         case 'video': this.onNativeVideo(r.frame); break;
         case 'audio': this.onNativeAudio(r.audio); break;
         case 'resize': this.refreshNativeFrame(false); break;

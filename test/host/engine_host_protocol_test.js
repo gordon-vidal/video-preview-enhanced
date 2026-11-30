@@ -141,11 +141,14 @@ function setup(fields = {}) {
     assert.deepStrictEqual(json(player.info.transcode), { lossy: true });
     assert.strictEqual(player.nativeLossy, true);
     assert.strictEqual(metas.length, 1);
-    // nd size: the new frame size and label, without onMeta (as the page's route did before the host seam).
+    // nd size: the new frame size and label reach the info overlay at once (onMeta); a size without numbers changes nothing.
     page({ type: 'nd', m: { type: 'size', width: 640, height: 360 } });
     assert.deepStrictEqual([player.info.video.width, player.info.video.height], [640, 360]);
     assert.match(player.meta.label, /shown at 640×360/);
-    assert.strictEqual(metas.length, 1);
+    assert.strictEqual(metas.length, 2);
+    page({ type: 'nd', m: { type: 'size' } });
+    assert.deepStrictEqual([player.info.video.width, player.info.video.height], [640, 360]);
+    assert.doesNotMatch(player.meta.label, /undefined/);
     // ndv: one raw frame of this generation; an older generation's is dropped.
     page({ type: 'ndv', gen: 0, t: 1.5, src: 1.48, w: 4, h: 2, ys: 8, data: new Uint8Array(12) });
     page({ type: 'ndv', gen: 9, t: 1.6, w: 4, h: 2, ys: 8, data: new Uint8Array(12) });
