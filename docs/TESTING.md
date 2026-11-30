@@ -82,6 +82,9 @@ holds the boundary: `.dependency-cruiser.cjs` (`npm run verify:fast`) forbids `p
 `player-ui.js` any import of `src/`, Node built-ins or the decoder modules (`engine.js`, `frame-player.js`,
 `gl-renderer.js`, `compare-compositor.js`, `decoder-*`, `libav-vpe/`), and `test/host/player_ui_test.js`
 ("Boundary contract") fails if either file names a DOM, VS Code or decoder global it must not use.
+The same file keeps the layers apart for future web or touch shells: `media/session/`, `media/ui/`, `media/platform/` (generic
+parts) and `media/playback/` may not import each other's VS Code implementations (`VsCodeHostAdapter.ts`, `platform/vscode-*.ts`) or
+the desktop views. It sees imports only, not `window` globals in classic scripts.
 
 ### Parts
 
