@@ -72,6 +72,9 @@
   const DECODER_TYPES = /** @type {Array<'block' | 'resize' | 'nd' | 'ndv' | 'nda' | 'thumb' | 'exactFrame' | 'stream'>} */ (
     Object.keys(DECODER_ROUTES));
 
+  /** One decoder message to the decoder its clip names (routeDecoder found it). @param {any} p @param {any} m */
+  const deliverToDecoder = (p, m) => DECODER_ROUTES[m.type](p, m);
+
   /** The clip a decoder message is for: clipId, else `key` (what the default factory tags a decoder's posts with). @param {any} m */
   const keyOf = (m) => (typeof m.clipId === 'string' ? m.clipId : typeof m.key === 'string' ? m.key : null);
 
@@ -1091,7 +1094,7 @@
         }
         if (!p) continue;
         const msg = m.type === 'thumb' ? { ...m, page: cfg.page } : m;
-        try { DECODER_ROUTES[m.type](p, msg); } catch (err) { log(`${m.type}: ${err && /** @type {any} */ (err).message || err}`); }
+        try { deliverToDecoder(p, msg); } catch (err) { log(`${m.type}: ${err && /** @type {any} */ (err).message || err}`); }
       }
     }
 
@@ -1276,7 +1279,7 @@
     };
   }
 
-  const api = { boot, clipsOf, readCfg, sessionIds, applySessionState, DECODER_TYPES };
+  const api = { boot, clipsOf, readCfg, sessionIds, applySessionState, DECODER_TYPES, deliverToDecoder };
   // checkJs: end
   if (typeof module === 'object' && module.exports) module.exports = api;
   else {

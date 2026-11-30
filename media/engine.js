@@ -167,7 +167,12 @@ function createEngine(env) {
       if (this.meta.native) {
         // Native ffmpeg in the extension host decodes; same messages as the worker.
         const native = host.native;
-        if (!native) { showMessage('The decoder failed to start.', 'There is no native decoder here.'); return; }
+        if (!native) {
+          // Later commands (a seek, a resize) go nowhere instead of throwing.
+          this.worker = { postMessage() {}, terminate() {} };
+          showMessage('The decoder failed to start.', 'There is no native decoder here.');
+          return;
+        }
         this.cfg = { ...this.cfg, native: true };
         this.worker = {
           postMessage: (m) => {
