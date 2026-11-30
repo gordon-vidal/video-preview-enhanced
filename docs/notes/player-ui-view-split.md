@@ -93,6 +93,8 @@ Parallel work after slice 1: slice 4 gesture modules and slice 3 host parsing ca
 
 ## Maintainer decisions
 
+Decided by the maintainer (2026-11-30): all five as recommended below.
+
 1. Share desktop markup across hosts or fork early? Recommend sharing DesktopShell, with different platform adapters and token maps. PRODUCT specifies one approved player layout. A redesigned desktop layout needs separate approval.
 2. Key canvases by clip or rebuild on layout changes? Recommend keyed attachment and explicit detach on clip removal. Confirm compositor target changes never recreate a decoder.
 3. Port inactive workspace state now or keep a compatibility projection? Recommend keeping the persisted format and moving ownership in slice 2, with old snapshots in characterization tests.
