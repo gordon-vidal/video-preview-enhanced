@@ -533,7 +533,7 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
   {
     const opts = [];
     const ectx = { performance, ThumbService: class { constructor(o) { opts.push(o); } } };
-    ectx.VpeBlockCache = require('../../media/block-cache');
+    ectx.VpePlatform = require('../../media/dist/platform-core');
     ectx.VpeGlRenderer = require('../../media/gl-renderer');
     ectx.VpePlayback = require('../../media/dist/playback-core');
     ectx.VpeCodecUtils = require('../../media/codec-utils');

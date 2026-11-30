@@ -13,10 +13,10 @@ const flush = () => new Promise((r) => setImmediate(r));
 const json = (v) => JSON.parse(JSON.stringify(v, (k, x) => (ArrayBuffer.isView(x) ? Array.from(x) : x)));
 
 function loadEngine() {
-  const ctx = { performance, setTimeout, clearTimeout, console };
+  const ctx = { performance, setTimeout, clearTimeout, console, AbortController };
   ctx.self = ctx;
   vm.createContext(ctx);
-  for (const f of ['dist/platform-core.js', 'block-cache.js']) {
+  for (const f of ['dist/platform-core.js']) {
     const file = path.join(MEDIA, f);
     if (fs.existsSync(file)) vm.runInContext(fs.readFileSync(file, 'utf8'), ctx, { filename: file });
   }
@@ -43,7 +43,7 @@ function setup(fields = {}) {
   // Own data properties also shadow the prototype's getters (decodeRate, catchUpPolicy).
   const player = Object.create(engine.LibavPlayer.prototype);
   for (const [k, value] of Object.entries(own)) Object.defineProperty(player, k, { value, writable: true, configurable: true });
-  return { player, posted, toWorker };
+  return { player, posted, toWorker, host };
 }
 
 (async () => {
@@ -133,6 +133,41 @@ function setup(fields = {}) {
     player.onHostThumb({ type: 'thumb', page: PAGE, id: 3 });
     assert.strictEqual(await empty, null, 'no picture');
     assert.strictEqual(posted.length, 4);
+  }
+
+  { // The page going away: open thumbnail asks answer null without a cancel message.
+    const { player, posted, host } = setup();
+    const open = player.hostThumb(1, 80, 45, new AbortController().signal);
+    host.dispose();
+    assert.strictEqual(await open, null);
+    assert.strictEqual(posted.length, 1);
+  }
+
+  { // A web page: bytes from a Blob, reports to a callback, no native decoder.
+    const ctx = loadEngine();
+    const reports = [];
+    const messages = [];
+    const bytes = Uint8Array.from({ length: 64 }, (_, i) => i);
+    const host = new ctx.VpePlatform.BlobEngineHost(new Blob([bytes]), (r) => reports.push(r));
+    const engine = ctx.createEngine({ host, log() {}, showMessage: (m, hint) => messages.push([m, hint]), toast() {},
+      onReady() {}, onMeta() {} });
+    const toWorker = [];
+    const player = Object.assign(Object.create(engine.LibavPlayer.prototype), {
+      meta: { size: 64 }, cfg: {}, mem: { blocks: MiB }, gen: 0, disposed: false,
+      worker: { postMessage: (m) => toWorker.push(json(m)) },
+    });
+    player.onWorkerRead(60, 4, 0);
+    for (let i = 0; i < 20 && !toWorker.length; i++) await flush();
+    assert.deepStrictEqual(toWorker, [{ type: 'block', pos: 60, data: [60, 61, 62, 63], rid: 0 }]);
+    player.info = { audio: { codec: 'opus' } };
+    player.trackOp = () => Promise.resolve();
+    await player.audioToSoft('slow');
+    assert.deepStrictEqual(json(reports), [{ type: 'wcFailed', codec: 'audio-opus', reason: 'slow' }]);
+    assert.strictEqual(await player.hostThumb(1, 80, 45, new AbortController().signal), null, 'no host thumbnails');
+    const native = Object.assign(Object.create(engine.LibavPlayer.prototype), { meta: { native: true }, cfg: {}, disposed: false });
+    await native.start();
+    assert.deepStrictEqual(messages, [['The decoder failed to start.', 'There is no native decoder here.']]);
+    assert.strictEqual(native.worker, undefined);
   }
 
   console.log('engine_host_protocol_test: ok');

@@ -41,7 +41,6 @@
     "media/playback/sync.ts",
     "media/playback/player.ts",
     "src/thumbhost.js",
-    "media/block-cache.js",
     "media/gl-renderer.js",
     "media/engine.js",
     "media/codec-utils.js",

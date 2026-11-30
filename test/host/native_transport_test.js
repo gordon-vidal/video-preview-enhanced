@@ -20,7 +20,7 @@ async function droppedStream(outstandingSeek) {
   const messages = [];
   const raw = [];
   const ctx = { performance, FrameStream: { open(opts) { callbacks = opts; return { close: noop }; } } };
-  ctx.VpeBlockCache = require('../../media/block-cache');
+  ctx.VpePlatform = require('../../media/dist/platform-core');
   ctx.VpeGlRenderer = require('../../media/gl-renderer');
   ctx.VpePlayback = require('../../media/dist/playback-core');
   ctx.VpeCodecUtils = require('../../media/codec-utils');

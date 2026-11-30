@@ -154,6 +154,7 @@
     if ((typeof createEngine !== 'function' && !FP) || !d) return null;
     const C = (win && win.VpeCompareCompositor) || (G && G.VpeCompareCompositor);
     const Grid = (win && win.CompareGrid) || (G && G.CompareGrid);
+    const Platform = (win && win.VpePlatform) || (G && G.VpePlatform);
     const tiles = C && typeof C.createTileRenderers === 'function' && Grid ? C.createTileRenderers({ doc: d, Grid }) : null;
     /** @type {CreatePlayer & { tileRenderers?: any }} */
     const create = (clip, _host, hooks) => {
@@ -185,10 +186,10 @@
         fp.cfg = { native: false };
         return fp;
       }
-      if (typeof createEngine !== 'function') return null;
+      if (typeof createEngine !== 'function' || !Platform) return null;
       const eng = createEngine({
         page: cfg.page, debug: !!cfg.debug, canvas: cv, clock: hooks.clock,
-        vscode: tagged,
+        host: new Platform.VsCodeEngineHost({ channel: tagged, page: cfg.page }),
         log: hooks.log,
         showMessage: (/** @type {any} */ msg, /** @type {any} */ hint) => hooks.showMessage(msg, hint),
         toast: (/** @type {any} */ text, /** @type {any} */ ms) => hooks.toast(text, ms),

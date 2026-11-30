@@ -51,7 +51,7 @@ globalThis.DecoderPool = class extends BasePool { postMessage(m, tr) { super.pos
 
 // The page's scripts the engine uses, in the page's order (src/extension.js): HDR helpers, then the engine.
 for (const f of ['membudget.js', 'hdr.js']) vm.runInThisContext(fs.readFileSync(path.join(MEDIA, f), 'utf8'), { filename: path.join(MEDIA, f) });
-globalThis.VpeBlockCache = require('../../media/block-cache');
+globalThis.VpePlatform = require('../../media/dist/platform-core');
 globalThis.VpeGlRenderer = require('../../media/gl-renderer');
 globalThis.VpePlayback = require('../../media/dist/playback-core');
 globalThis.VpeCodecUtils = require('../../media/codec-utils');
@@ -112,7 +112,7 @@ async function open(file, o = {}) {
   if (o.pool === false) delete globalThis.DecoderPool; // eslint-disable-line no-param-reassign
   let ready = false;
   const engine = globalThis.createEngine({
-    vscode: {
+    host: new globalThis.VpePlatform.VsCodeEngineHost({ page: undefined, channel: {
       postMessage: (m) => {
         if (m.type !== 'readBlock') { P.hostMessages.push(m); return; }
         // P.stallReads: reads go unanswered from then on (a stalled feed: no data and no end of file).
@@ -126,7 +126,7 @@ async function open(file, o = {}) {
           P.player.onBlock(m.pos, new Uint8Array(buf.buffer, buf.byteOffset, n));
         });
       },
-    },
+    } }),
     canvas,
     log: (x) => { logs.push(String(x)); if (o.log) console.log(`    [${P.name}] ${x}`); },
     showMessage: (a, b) => { if (a) messages.push(`${a}${b ? ` (${b})` : ''}`); },
