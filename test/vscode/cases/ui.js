@@ -1,5 +1,5 @@
 'use strict';
-// The player's bar and panels in a real VS Code (docs/notes/ui-simple.md, docs/notes/a11y.md): names, roles
+// The player's bar and panels in a real VS Code: names, roles
 // and states of the bar's controls, the seek bar's time as aria-valuetext, the polite live region, a click
 // on the picture (play / pause, or closing a panel), each panel button toggling its panel, keyboard focus
 // in the panels and the shortcuts sheet, subtitle controls, speed step and clamp, jump sizes (from the

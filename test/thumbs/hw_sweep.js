@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-// The thumbnail worker's sweeps on the WebCodecs preview decoder (media/thumbs-worker.js hwSink; docs/notes/
-// seek-preview.md), with a stand-in VideoDecoder (test/thumbs/fake_webcodecs.js) on a generated 12 s H.264 clip with
+// The thumbnail worker's sweeps on the WebCodecs preview decoder (media/thumbs-worker.js hwSink; docs/features.md), with a stand-in VideoDecoder (test/thumbs/fake_webcodecs.js) on a generated 12 s H.264 clip with
 // keyframes at 0 and 10 s (test/lib/gop_clip.js):
 // - open with playback's config: the decoder is checked with prefer-hardware; none in workers, or not supported: the
 //   worker says why and sweeps stay software;

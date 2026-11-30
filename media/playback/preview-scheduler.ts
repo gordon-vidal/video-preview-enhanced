@@ -1,4 +1,4 @@
-// The scheduling half of the seek-bar previews (media/thumbs.js, docs/notes/seek-preview.md): the slot grid, which
+// The scheduling half of the seek-bar previews (media/thumbs.js, docs/features.md): the slot grid, which
 // slot to ask for next, when the background pass may decode and how fast. No pictures, workers or host messages.
 import type { Clock, TimerId } from './clock';
 

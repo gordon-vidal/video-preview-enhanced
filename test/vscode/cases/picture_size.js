@@ -1,5 +1,5 @@
 'use strict';
-// Picture size (docs/notes/ui-simple.md "Picture size") in a real VS Code: the bar button (icon, tooltip and
+// Picture size in a real VS Code: the bar button (icon, tooltip and
 // label name the mode and the next one), Z cycling Fit, Fill, Stretch, 100 %, zoomed in Z going back to Fit,
 // the ⚙ Picture size page (modes, zoom row), a drag that moves pans while a click still plays / pauses,
 // compare (one mode and one zoom / pan for every tile), and native ffmpeg frames sized to Fill and 100 %.

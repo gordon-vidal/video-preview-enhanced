@@ -1,5 +1,5 @@
 'use strict';
-// Seeded walks over today's page checking invariants 1-10 (docs/notes/playback-core-plan.md 3.3; ADR 0007; replay: docs/TESTING.md).
+// Seeded walks over today's page checking invariants 1-10 (ADR 0007; replay: docs/TESTING.md).
 const assert = require('assert');
 const { mulberry32 } = require('../lib/virtual-clock');
 const { withPage, S } = require('./page');

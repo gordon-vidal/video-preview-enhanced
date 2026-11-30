@@ -1,5 +1,5 @@
 'use strict';
-// Start-up time and memory in a real VS Code (docs/notes/startup-memory.md).
+// Start-up time and memory in a real VS Code (docs/performance.md).
 //   startup-gpu / startup-wasm / startup-native: open a clip in a fresh VS Code (cold: the
 //       extension activates, nothing compiled yet), close it, open it twice more (warm). Each
 //       open: command to first frame, and the phases from the webview's start-up timeline (VPE_LOG).

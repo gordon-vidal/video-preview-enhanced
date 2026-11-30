@@ -1,5 +1,5 @@
 'use strict';
-// The player's one layout (docs/notes/ui-simple.md) and compare's views in a real VS Code (docs/PRODUCT.md "Multi-view").
+// The player's one layout and compare's views in a real VS Code (docs/PRODUCT.md "Multi-view").
 // Everything is read through the VPE_LOG test hook: the player's `modes report` line (media/player.js)
 // and compare's `compare report` line (media/compare.js).
 const path = require('path');

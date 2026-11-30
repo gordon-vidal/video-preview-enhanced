@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// The extension in a real VS Code Remote-SSH window (research track E, docs/notes/remote-stream.md).
+// The extension in a real VS Code Remote-SSH window (research track E, docs/remote.md).
 //
 //   node test/vscode/remote_ssh.js --ssh-config <file> [--host vpe-wsl] [--mode default|off|auto|on] [--seeks] [--long N]
 //        [--remote-home /home/<user>] [--unc //wsl.localhost/Ubuntu] [--remote-ffmpeg <path on the remote>]

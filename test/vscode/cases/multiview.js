@@ -574,7 +574,7 @@ module.exports = [{
     return [{ name: 'native/frame-server-403', ok: !problems.length, problems }];
   },
 }, {
-  // More than 4 videos (docs/notes/multiview-engine.md): 9 tiles on the GPU and built-in decoders in a 3x3 grid,
+  // More than 4 videos: 9 tiles on the GPU and built-in decoders in a 3x3 grid,
   // tiles beyond 4 on one shared renderer; lockstep, offsets, another clock, play, remove, add up to 16 (4x4), close.
   name: 'multiview-large',
   settings: { 'videoPreviewEnhanced.compare.maxVideos': 16 },

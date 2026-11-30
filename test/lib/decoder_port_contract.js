@@ -1,5 +1,5 @@
 'use strict';
-// The DecoderPort contract (media/playback/decoder-port.ts; docs/notes/playback-core-plan.md 3.4), written once and run
+// The DecoderPort contract (media/playback/decoder-port.ts; docs/adr/0007-player-owned-playback.md), written once and run
 // against every decoder the core drives: FakeDecoderPort and FramePlayer in layer 1 (test/unit/decoder_port_test.js),
 // the real engine on WebAssembly in layer 2 (test/engine/decoder_port.js). A fake that passes here is a verified fake.
 //

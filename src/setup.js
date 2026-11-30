@@ -90,7 +90,7 @@ function downloadSizeMB(os = process.platform, arch = process.arch) {
 
 /**
  * Highest BtbN FFmpeg release line whose NVENC headers match an NVIDIA driver version
- * (docs/notes/4k60-smooth.md, ADR 0002): n9.0+ needs NVENC API 13.1 (driver 610+),
+ * (ADR 0002): n9.0+ needs NVENC API 13.1 (driver 610+),
  * n8.0/n8.1 uses SDK 13.0 (driver 570+), earlier lines use SDK 11.1 (driver 471.41+).
  * Returns null when no cap applies (no NVIDIA GPU, unknown driver, or driver >= 610).
  */

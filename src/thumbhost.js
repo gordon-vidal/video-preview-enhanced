@@ -11,7 +11,7 @@
 //   T, T + step, ... before `to` (one picture per slot, select filter).
 // Background sweeps decode on the GPU when one is known (hwaccel.previewMethods): a whole 2 min 4K HEVC file costs
 // about 1 s of CPU there instead of 53 s. Hover pictures and runs stay software: GPU start-up costs about as much as
-// one picture or 8 keyframes (docs/notes/seek-preview.md). A method that fails falls back to software in the same
+// one picture or 8 keyframes (docs/features.md). A method that fails falls back to software in the same
 // request and is not tried again for that codec and depth while this ffmpeg is in use.
 // Background requests (`pass`) decode with one thread instead of two and report their CPU time (-benchmark).
 // The page always gets JPEG (3-6 KB instead of ~60 KB RGBA, which matters on a remote link's RPC pipe) plus each

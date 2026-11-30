@@ -1,6 +1,6 @@
 'use strict';
-// The player's bar (seek bar and buttons) of the unified page (src/unified-html.js, one page for 1 to N videos;
-// docs/notes/ui-simple.md, docs/notes/compare-ui.md). Compare's layout, swap, sync and panel buttons are in #cmpGroup,
+// The player's bar (seek bar and buttons) of the unified page (src/unified-html.js, one page for 1 to N videos).
+// Compare's layout, swap, sync and panel buttons are in #cmpGroup,
 // hidden until the page holds two videos or more (media/player-ui.js render).
 const { ICONS } = require('../media/ui-primitives.js');
 

@@ -58,8 +58,8 @@ ffmpeg installed is the best setup in general, but not strictly better everywher
   (globalState), as the first guess for the early-started ffmpeg, so the first 4K video of a session doesn't restart
   ffmpeg at the picture size (~300 ms). Invisible: zoomed sizes are never remembered, `sizeFramesToView` off ignores it,
   and a number in `nativeMaxHeight` wins. Built-in decoding, compare tiles and pixel tools are unaffected.
-  (4K HEVC 10-bit in a ~1080 px panel: about 3.7 cores before, 1 core with this and the vendor default; docs/notes/cpu-4k.md.)
-- **Invisible optimisations** (2026-11-20: work a user never notices; measurements in docs/notes/perf-invisible.md):
+  (4K HEVC 10-bit in a ~1080 px panel: about 3.7 cores before, 1 core with this and the vendor default; docs/performance.md.)
+- **Invisible optimisations** (2026-11-20: work a user never notices; measurements in docs/performance.md):
   - A hidden tab stops its native ffmpeg, the loop standby and the host's frame queue (remote stream: its encoder); showing it re-seeks.
   - The page's frame loop rests while paused and nothing changes (input, messages and decoder output wake it); no unchanged state saves.
   - Paused, native ffmpeg and WebCodecs decode about 1 s ahead; the built-in decoder still fills its memory budget.
@@ -82,7 +82,7 @@ ffmpeg installed is the best setup in general, but not strictly better everywher
   keyframes about half the time and the rest about a quarter (half while the pointer rests on the bar), below-normal
   priority, native ffmpeg on the GPU where
   available (hover pictures stay software), paused while playback is behind or the tab is hidden. No preview pictures
-  are stored on disk (docs/notes/seek-preview.md).
+  are stored on disk (docs/features.md).
 
 ## Onboarding
 
@@ -104,7 +104,7 @@ ffmpeg installed is the best setup in general, but not strictly better everywher
 - **One player, no modes.** The separate advanced layout is dropped; `advancedMode` is deprecated and ignored.
 - **Bar:** previous frame, play/pause, next frame, mute (new tabs inherit the last mute choice, with sound on by default; dimmed and disabled when the video has no audio track), volume (folded behind mute until hovered), time (click: time / timecode / frame number),
   then CC (only when the video has a subtitle track, 2026-11-22), the folder capsule `‹ 2/5 ›` (a file in a folder of 2+
-  videos; it also shows the folder rail, docs/notes/folder-rail.md), **Compare** (video files), ⓘ (about this video),
+  videos; it also shows the folder rail), **Compare** (video files), ⓘ (about this video),
   speed, ⚙, picture size, fullscreen. No status pill: only real problems show (a notice, once).
 - **CC popover** lists subtitle tracks and provides size, background and delay. Bottom text cues lift above the open
   popover. Size and background are shared across videos and disabled for picture subtitles. Delay resets when changing

@@ -72,7 +72,7 @@ assert.match(playerStyles, /#seek:focus:not\(:focus-visible\), #volume:focus:not
 assert.match(playerStyles, /#seek:focus-visible, #volume:focus-visible \{ outline: 1px solid var\(--vpe-focus\); outline-offset: 2px; \}/);
 assert.match(playerStyles, /\.vol-wrap:not\(\.no-audio\):hover \.vol-slide/, 'no-audio keeps the volume slider folded');
 assert.match(playerStyles, /\.vol-wrap\.no-audio #mute \{ opacity: 0\.4;/, 'no-audio dims the disabled mute button');
-// Narrow panes shed bar buttons in steps (docs/notes/ui-simple.md, "Narrow bar"); the step buttons go only at the last one.
+// Narrow panes shed bar buttons in steps; the step buttons go only at the last one.
 const ladder = [...playerStyles.matchAll(/@media \(max-width: (\d+)px\) \{([\s\S]*?)\n\}/g)].map((m) => [Number(m[1]), m[2]]);
 // The folder capsule goes at 750 px: with it the single player's bar needs about 737 px (maintainer, 2026-11-27).
 assert.deepStrictEqual(ladder.map((m) => m[0]), [750, 640, 500, 400, 320, 250], 'narrow bar steps');

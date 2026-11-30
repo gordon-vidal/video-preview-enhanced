@@ -1,6 +1,6 @@
 'use strict';
 // node test/host/native_hdr_test.js: native ffmpeg sends 10-bit frames for HDR output
-// (docs/notes/hdr-output.md). With the page's 'open' carrying hdr, a PQ clip comes as
+// (docs/features.md). With the page's 'open' carrying hdr, a PQ clip comes as
 // yuv420p10le (2 bytes per sample, 'streams' says depth 10) at 1/sqrt(2) of the height cap, with
 // the same samples ffmpeg itself gives; without hdr, and for SDR video, frames stay 8-bit as before.
 // Real ffmpeg (PATH or VPE_FFMPEG); skipped without it.

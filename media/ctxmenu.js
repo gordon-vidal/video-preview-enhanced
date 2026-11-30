@@ -1,5 +1,5 @@
 // @ts-check
-// The player's right-click menu (docs/notes/context-menu.md): an HTML menu inside the page, drawn with the
+// The player's right-click menu: an HTML menu inside the page, drawn with the
 // same theme tokens as the settings panel (media/player.css, "#ctxmenu" block at the end). Not VS Code's native
 // webview menu: that one cannot right-align a shortcut, draw a check mark, or show over fullscreen.
 // `items(state)` is plain data (test/host/ctxmenu_test.js loads it in Node); `create(env)` is the DOM part.

@@ -1,5 +1,5 @@
 'use strict';
-// The unified viewer's host (docs/notes/player-ui-controller.md, "Production wiring"): one webview panel that shows
+// The unified viewer's host (docs/adr/0005-typescript-oop-and-headless-session.md): one webview panel that shows
 // one video and grows to N and back in place. It gives src/unified-session.js (the pure coordinator) its effects:
 // the page (src/unified-html.js with media/player-unified.js), each clip's file blocks, native ffmpeg decoder, Live
 // transcode stream and seek-bar thumbnails by clip id, subtitles, frame export and links, the resume position, the

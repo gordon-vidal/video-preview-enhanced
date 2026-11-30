@@ -1,5 +1,5 @@
 'use strict';
-// Native frame transport (src/frameserver.js, docs/notes/native-transfer.md) in a real VS Code.
+// Native frame transport (src/frameserver.js, docs/performance.md) in a real VS Code.
 //   native-transfer:          a 4K HEVC 10-bit clip with native ffmpeg, default settings: frames
 //                             arrive over the localhost frame server (log "native transport: http")
 //                             at the size the player's picture needs (540p, 720p, 1080p, 1440p or 2160p) and play.

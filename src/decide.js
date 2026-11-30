@@ -17,7 +17,7 @@ const TRANSPORT_BPS = 150e6;
 // The localhost frame server (src/frameserver.js, local windows). Raw: 430-890 MB/s into a real
 // VS Code 1.147 webview ('transfer-bench' in test/vscode/cases/native_transfer.js, i7-9700K, busy
 // machine). While playing 4K the webview takes 370-470 MB/s (it also uploads and draws each frame;
-// the host is ~idle): 4K30 plays in full, 4K60 at 30-37 fps. docs/notes/native-transfer.md.
+// the host is ~idle): 4K30 plays in full, 4K60 at 30-37 fps. docs/performance.md.
 const FRAME_SERVER_BPS = 400e6;
 // Automatic nativeMaxHeight over the frame server: the largest of these whose frames fit FRAME_SERVER_BPS
 // at the video's frame rate (4K 4:2:0 is 12.4 MB a frame: 30 fps fits, 60 fps gets 1440p).
@@ -130,7 +130,7 @@ function webcodecsPlays(v) {
  * hardware.detect() found (a WMI / lspci query, no decoding). NVIDIA: cuda, whose scale_cuda path
  * converts 10-bit to 8-bit and scales on the GPU (4K HEVC 10-bit in VS Code: ffmpeg ~40 % of a core against
  * 115-135 % with -hwaccel auto (dxva2) / d3d11va, which download P010 and convert on the CPU;
- * docs/notes/cpu-4k.md). Intel: qsv (vpp_qsv does the same on the GPU). Other Windows GPUs (AMD):
+ * docs/performance.md). Intel: qsv (vpp_qsv does the same on the GPU). Other Windows GPUs (AMD):
  * d3d11va. Elsewhere, or hw null (not detected yet): ffmpeg's own pick ('auto'). A guessed method that fails on
  * a file falls back to 'auto', then software (src/native.js).
  */
@@ -141,7 +141,7 @@ function vendorMethod(hw) {
     if (v.has('nvidia')) return 'cuda';
     if (hw.os === 'win32' && v.has('intel')) return 'qsv';
     // AMD and others on Windows: d3d11va. -hwaccel auto takes dxva2 here, which fell to 9-14 fps on the
-    // 4K PQ clip where d3d11va kept 30 (docs/notes/cpu-4k.md).
+    // 4K PQ clip where d3d11va kept 30 (docs/performance.md).
     if (hw.os === 'win32' && hw.gpus.length) return 'd3d11va';
   }
   return 'auto';

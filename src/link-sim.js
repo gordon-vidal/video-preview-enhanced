@@ -10,7 +10,7 @@
 // pay one full RTT. Blackout windows stall both pipes: nothing is sent or delivered inside one, and the
 // backlog drains in order afterwards (nothing is dropped or reordered, like TCP over a hiccuping link).
 //
-// Env knobs (read by the host, see docs/notes/link-simulator.md):
+// Env knobs (read by the host):
 //   VPE_SIMULATE_LINK    a preset name, or key=val,... (mbps, down, up, rtt, jitter, blackout=dur/every, seed)
 //   VPE_SIMULATE_REMOTE  the window kind to pretend (ssh-remote, wsl ...); ssh-remote by default with a link
 
@@ -54,7 +54,7 @@ const realClock = {
 
 /** @typedef {{ cancel: () => void, at: number, bytes: number }} LinkSend */
 
-/** Presets: what a developer picks from a name (docs/notes/link-simulator.md). */
+/** Presets: what a developer picks from a name. */
 const LINK_PRESETS = Object.freeze({
   'fast-ssh': Object.freeze({ label: 'Fast SSH', downMbps: 25, upMbps: 25, rttMs: 15, jitterMs: 3 }),
   'typical-ssh': Object.freeze({ label: 'Typical SSH', downMbps: 8, upMbps: 8, rttMs: 40, jitterMs: 10 }),

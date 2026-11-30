@@ -1,5 +1,5 @@
 // @ts-check
-// HDR output (docs/notes/hdr-output.md): colour maths for PQ / HLG to the canvas's extended range,
+// HDR output (docs/features.md): colour maths for PQ / HLG to the canvas's extended range,
 // the decision between real HDR output and tone mapping to SDR, and a probe of what the page can do.
 // Used by the webview (engine.js, player.js) and by Node tests (test/host/hdr_math_test.js).
 'use strict';

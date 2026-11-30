@@ -1,5 +1,5 @@
 'use strict';
-// Network videos for "Video Preview: Open Video URL…" (docs/notes/url-stream.md).
+// Network videos for "Video Preview: Open Video URL…" (docs/urls.md).
 //
 // The URL always comes from the user: typed or pasted into VS Code's own input box (or picked from
 // the recent list, which holds only URLs typed there). Never from a file's contents or a webview

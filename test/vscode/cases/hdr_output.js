@@ -1,5 +1,5 @@
 'use strict';
-// HDR output (docs/notes/hdr-output.md) in a real VS Code:
+// HDR output (docs/features.md) in a real VS Code:
 // - probe: what the webview reports (dynamic range, WebGL / WebGPU HDR canvases), logged as JSON;
 // - sdr: on this (SDR) display HDR video stays tone-mapped exactly as before: no HDR canvas, the
 //   label says "HDR tone-mapped to SDR" (inspect's hdr/* cases check the colours against ffmpeg);

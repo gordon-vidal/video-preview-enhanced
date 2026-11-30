@@ -1,5 +1,5 @@
 'use strict';
-// Localhost frame transport for native ffmpeg (docs/notes/native-transfer.md).
+// Localhost frame transport for native ffmpeg (docs/performance.md).
 //
 // postMessage from the extension host to a webview carried 150-460 MB/s (laptop / desktop) and
 // kept the host thread 50-75 % busy at 4K (12.4 MB a frame). Here the host serves raw frames on

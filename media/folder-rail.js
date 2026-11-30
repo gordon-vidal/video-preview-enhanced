@@ -1,5 +1,5 @@
 // @ts-check
-// The folder rail in the page (docs/notes/folder-rail.md): the bar's ‹ 2/5 › capsule, the right-edge fold-out tab,
+// The folder rail in the page: the bar's ‹ 2/5 › capsule, the right-edge fold-out tab,
 // and the rail (header, filter, Playable formats, the column, the list, Autoplay and the position in the folder).
 // The host (src/folder-rail.js) sends the listing as data with opaque ids; rows are built with textContent, and the
 // page only ever sends back an id of the snapshot it got. The pure helpers (formatting, filtering) are exported for

@@ -11,7 +11,7 @@
 // test/vscode/get_code.js) runs on a hidden desktop (test/vscode/hidden_launch.py, test/vscode/run.js
 // HiddenCode) with a throwaway profile, connected with Remote-SSH to sshd in WSL, started as your
 // user on 127.0.0.1:2244 (the loopback setup of test/vscode/remote_ssh.js and
-// docs/notes/remote-stream.md, "Test setup"). tools/hero-gif/driver.py runs on the same desktop:
+// docs/remote.md). tools/hero-gif/driver.py runs on the same desktop:
 // it posts mouse and key messages to the window and captures it with PrintWindow, about 25 times a
 // second, each frame named with its time. The input is scripted below (STEPS); the cursor is drawn
 // afterwards from the logged input positions (PrintWindow has no cursor). The frames are then picked

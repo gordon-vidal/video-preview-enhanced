@@ -133,7 +133,7 @@ function createOffers(deps) {
    * Remote windows (SSH, containers, tunnels) whose host has no ffmpeg: as soon as a video opens (m absent), and
    * again when a picture decodes in WebAssembly (m = the page's softVideo). Offers BtbN's static Linux build
    * (x64, arm64) in the extension's folder there: once per remote and session, "Don't Show Again" per
-   * remote (docs/notes/remote-stream.md).
+   * remote (docs/remote.md).
    */
   async function maybeOfferRemoteFfmpeg(/** @type {{ name: string }} */ sess, /** @type {{ codec?: unknown }} */ m = {}) {
     // The real window, not the simulated one: this downloads a Linux build into the remote host's extension folder.

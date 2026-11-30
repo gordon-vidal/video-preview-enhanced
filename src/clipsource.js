@@ -1,5 +1,5 @@
 'use strict';
-// Early refusal of an exact A-B clip whose marks do not carry source timestamps (docs/notes/ab-clip-export.md).
+// Early refusal of an exact A-B clip whose marks do not carry source timestamps.
 // Live transcode re-times pictures, and a native ffmpeg that cannot report a picture's own time (an old
 // build, or timestamps it did not trust) labels them by count. The page says so as soon as it is asked;
 // this is the same check on the host, which also covers Compare, with a one-click way out where there is one.

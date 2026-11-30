@@ -1,5 +1,5 @@
 'use strict';
-// FakeDecoderPort for the page simulator (docs/notes/playback-core-plan.md 3.2): a DecoderPort
+// FakeDecoderPort for the page simulator (docs/adr/0007-player-owned-playback.md): a DecoderPort
 // (media/playback/decoder-port.ts; test/lib/decoder_port_contract.js) plus the engine surface the page itself still
 // reads (syncState(), setFollowerMode, holdAt, currentFrame() ...), on a virtual clock, from a timing model.
 // Its rules copy media/engine.js where the page can see them (frameAt, frameSeekTime, play at the end, pause, the

@@ -1,6 +1,6 @@
 // @ts-check
 'use strict';
-// The unified page's entry script (docs/notes/player-ui-controller.md, "Production wiring"): the one browser
+// The unified page's entry script (docs/adr/0005-typescript-oop-and-headless-session.md): the one browser
 // script src/unified-html.js loads last (`entryScript`). It owns decoder creation and host routing, and wires
 // the playback core to VpePlayerUi through the production adapters. The same page hosts one or many videos.
 //

@@ -1,6 +1,6 @@
 'use strict';
 // node test/run.js engine --grep host_seam: what media/engine.js tells the VS Code host while it opens and plays a
-// real file on WebAssembly (docs/notes/engine-host-seam.md): every byte through readBlock, one 'softVideo' capability
+// real file on WebAssembly (docs/adr/0008-engine-host-and-byte-source.md): every byte through readBlock, one 'softVideo' capability
 // report and one 'playing' when the first picture shows.
 const assert = require('assert');
 const path = require('path');

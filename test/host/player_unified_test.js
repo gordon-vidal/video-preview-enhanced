@@ -509,7 +509,7 @@ function enginePlayer(clip, host, hooks) {
 
 test('loading spinner: on while a paused seek owes its frame, off once it shows even while the read-ahead goes on', () => {
   // media/engine.js: settled() stays false while the paused read-ahead is still requesting (a slow remote link), but
-  // the frame asked for is on screen: no spinner and no seek-bar pulse for that (docs/notes/seek-pending-feedback.md).
+  // the frame asked for is on screen: no spinner and no seek-bar pulse for that.
   const reading = (clip, host, hooks) => {
     const p = enginePlayer(clip, host, hooks);
     p.requesting = false;

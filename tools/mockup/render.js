@@ -28,7 +28,7 @@ const SCENARIOS = {
   'split-wipe': { tiles: ['clip-0', 'clip-1'], capture: true, layout: 'split', railOpen: false, label: 'Split Wipe (2 videos)' },
   // The speed off 1×: the reset badge above the speed button; scroll over it for the compact speed overlay.
   'speed-off-normal': { tiles: ['clip-0'], capture: false, layout: 'grid', railOpen: false, rate: 1.5, label: 'Single video at 1.5× (speed reset badge)' },
-  // Every #notice banner the player has, built by its production helper (docs/notes/notifications.md): `host` arrives as
+  // Every #notice banner the player has, built by its production helper (docs/DESIGN.md): `host` arrives as
   // the host sends it, `slow` / `reducedRes` go through media/slow-notice.js / media/reduced-res-notice.js, `clipRefusal`
   // through the notice controller.
   notice: {

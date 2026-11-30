@@ -1,5 +1,5 @@
 'use strict';
-// Which player keys VS Code would also run a workbench command for (docs/notes/ui-simple.md "Keys and VS Code").
+// Which player keys VS Code would also run a workbench command for.
 // A webview forwards every trusted keydown to the workbench (webview/browser/pre/index.html handleInnerKeydown ->
 // 'did-keydown' -> the workbench dispatches it again), even when the page handled it. So a player key is safe only
 // when no default keybinding without an editor-only `when` matches it. This case reads VS Code's own default

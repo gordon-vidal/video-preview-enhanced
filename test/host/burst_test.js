@@ -1,5 +1,5 @@
 'use strict';
-// Open together (src/burst.js, docs/notes/compare-ui.md "Open together"): videos VS Code opens in one burst
+// Open together (src/burst.js): videos VS Code opens in one burst
 // (an Explorer multi-selection) become one compare. First the rules with fake timers, then the host with a fake
 // VS Code: a burst becomes one viewer in the first video's tab and the other tabs close; one video, or videos
 // a moment apart, are untouched; a capturing viewer takes them instead; the setting turns it off.

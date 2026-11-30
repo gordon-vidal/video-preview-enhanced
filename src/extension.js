@@ -50,7 +50,7 @@ const exclusiveWrite = lazy(() => require('./exclusivewrite')); // create-only f
 const clipExport = lazy(() => require('./clipexport'));
 const { syntheticRefusal, compareClipJobs } = require('./clipsource');
 const membudget = require('../media/membudget.js'); // decoder pool and frame caches sized from the machine's memory
-const urlsource = lazy(() => require('./urlsource')); // Open Video URL… (docs/notes/url-stream.md)
+const urlsource = lazy(() => require('./urlsource')); // Open Video URL… (docs/urls.md)
 const { createSettings, PREFS } = require('./settings'); // settings, player prefs, globalState fallback
 const { createOffers } = require('./offers'); // onboarding, hint, GPU test and remote ffmpeg offers
 const { createAssociations } = require('./associations'); // default viewer for MP4/WebM, file icons
@@ -193,7 +193,7 @@ function machine() {
 }
 
 // The GPUs found last (hardware.detect(): a WMI / lspci query, nothing decodes), kept across sessions:
-// before any GPU test, they choose ffmpeg's method (decide.vendorMethod; docs/notes/cpu-4k.md).
+// before any GPU test, they choose ffmpeg's method (decide.vendorMethod; docs/performance.md).
 function gpuCacheKey() { return hardware.gpuCacheKey(vscode.env.remoteName); }
 let hwKnown = null;
 // Detected again only when the stored record is older than this, or a method guessed from it produced no
@@ -335,7 +335,7 @@ function nativeAllowedHere() {
 }
 
 /**
- * How native frames reach the player (src/frameserver.js, docs/notes/native-transfer.md): the
+ * How native frames reach the player (src/frameserver.js, docs/performance.md): the
  * localhost frame server in a local window ('http', with postMessage as the automatic fallback),
  * postMessage in remote windows (WSL included: 127.0.0.1 there is the remote side). Tests (VPE_LOG
  * only) can pick another with VPE_NATIVE_TRANSPORT: message, http, ws, or fail (a channel the
@@ -764,7 +764,7 @@ function nativeQueue() { return (memBudgets(true) || membudget.budgets(null)).na
 let T_ACTIVATE = 0;
 let T_ACTIVATED = 0;
 
-// ---- Open Video URL… (src/urlsource.js, docs/notes/url-stream.md) ----
+// ---- Open Video URL… (src/urlsource.js, docs/urls.md) ----
 
 /** The webview panel type of a URL player (not a custom editor: there is no file). */
 const URL_VIEW_TYPE = 'videoPreviewEnhanced.url';
@@ -1090,7 +1090,7 @@ function activate(context) {
     vscode.commands.registerCommand('videoPreviewEnhanced.copyFfmpegRange', () => askRange('ffmpeg')),
     vscode.commands.registerCommand('videoPreviewEnhanced.exportVideoRange', () => askClipRange(false)),
     vscode.commands.registerCommand('videoPreviewEnhanced.exportCompareVideoRange', () => askClipRange(true)),
-    // ---- Compare: more videos into a viewer (docs/notes/compare-ui.md) ----
+    // ---- Compare: more videos into a viewer ----
     vscode.commands.registerCommand('videoPreviewEnhanced.startCompare', (uri, uris) => compareSelection(context, uri, uris)),
     vscode.commands.registerCommand('videoPreviewEnhanced.addToCompare', (uri, uris) => compareSelection(context, uri, uris)),
     vscode.commands.registerCommand('videoPreviewEnhanced.compareFolder', (uri, uris) => compareSelection(context, uri, uris)),
@@ -1756,7 +1756,7 @@ function onPageMessage(m, viewer) {
     }
     // Jump sizes and speed step from the panels: only declared values.
     case 'pref': return PREFS[m.key] && PREFS[m.key].values.includes(m.value) ? setSetting(m.key, m.value, prefTarget(m.key)) : undefined;
-    // Videos dropped on the page (docs/notes/compare-ui.md "Starting a compare"): they join this viewer.
+    // Videos dropped on the page: they join this viewer.
     case 'compareDrop': return Array.isArray(m.uris) ? addDropped(viewer, m.uris) : undefined;
     case 'addMode': return viewer.session.setCapture(!viewer.session.capture);
     case 'stopAddMode': return viewer.session.setCapture(false);
@@ -2156,7 +2156,7 @@ function scheduleCaptureCheck() {
 }
 
 /**
- * VS Code's tabs (docs/notes/compare-ui.md): new player tabs and reused preview tabs join Open Together; a video
+ * VS Code's tabs: new player tabs and reused preview tabs join Open Together; a video
  * opened in another editor while a viewer captures goes into that viewer; switching to another editor ends Capture.
  */
 function watchTabs(context) {

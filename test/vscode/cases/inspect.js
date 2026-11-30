@@ -66,7 +66,7 @@ module.exports = [{
       const P = await lib.open(vs, h, lib.clip('s_h264.mp4'));
       try {
         await P.waitFirstFrame();
-        // The bar has no frame counter any more (docs/notes/ui-simple.md): Ctrl+G opens the go-to box.
+        // The bar has no frame counter any more: Ctrl+G opens the go-to box.
         P.key('g', { ctrl: true });
         await lib.sleep(300);
         ok((await P.state()).goto, 'Ctrl+G opens the go-to box');
@@ -279,7 +279,7 @@ module.exports = [{
       const P = await lib.open(vs, h, lib.clip('long_20s.mp4'));
       try {
         await P.waitFirstFrame();
-        // The background pass (docs/notes/seek-preview.md) gives the whole bar pictures without a hover.
+        // The background pass (docs/features.md) gives the whole bar pictures without a hover.
         const s0 = await P.waitState((x) => x.strip && x.strip.pass && /^done/.test(x.strip.pass.state), { timeout: 30000, what: 'the background pass' });
         ok(s0.strip.bar === s0.strip.n && !s0.strip.hovering, `every place has a picture before the first hover (${s0.strip.bar} of ${s0.strip.n}, ${JSON.stringify(s0.strip.pass)})`);
         const [sx, sy, sw, sh] = s0.seekRect;

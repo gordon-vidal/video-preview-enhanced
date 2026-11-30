@@ -1,5 +1,5 @@
 'use strict';
-// Scripted cases on today's page for the "from S2" fixes (docs/notes/playback-core-plan.md 3.5).
+// Scripted cases on today's page for the "from S2" fixes (docs/adr/0007-player-owned-playback.md).
 const assert = require('assert');
 const { createVirtualClock, createFakeTimeSource, mulberry32 } = require('../lib/virtual-clock');
 const { buildTiming, frameAtOf, landingOf } = require('./fake-decoder');

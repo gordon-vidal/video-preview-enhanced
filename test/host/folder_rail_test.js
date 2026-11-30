@@ -2,7 +2,7 @@
 // node test/host/folder_rail_test.js: the folder rail (src/folder-rail.js host controller, media/folder-rail.js
 // helpers, src/folder-rail-html.js), Autoplay (media/autoplay.js, settings resolution) and the folder navigation of
 // src/extension.js (tab swap with a handoff intent, an already open target, Autoplay's next video), with a fake
-// file system and the mock vscode module. docs/notes/folder-rail.md has the design.
+// file system and the mock vscode module.
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');

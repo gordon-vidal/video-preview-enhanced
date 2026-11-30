@@ -80,7 +80,7 @@ module.exports = {
       to: { pathNot: '^(?:(?:node:)?path(?:/(?:posix|win32))?|src/hwaccel\\.js)$' },
     },
     // The 3-way UI / State / Engine boundary (AGENTS.md "UI changes & testable 3-way separation";
-    // docs/notes/player-ui-controller.md). test/host/player_ui_test.js "boundary contract" checks the globals.
+    // docs/adr/0005-typescript-oop-and-headless-session.md). test/host/player_ui_test.js "boundary contract" checks the globals.
     {
       name: 'player-state-imports-nothing',
       comment: 'media/player-state.js is pure state: no DOM, no VS Code, no decoder, no imports at all.',

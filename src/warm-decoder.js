@@ -1,5 +1,5 @@
 'use strict';
-// Live transcode's kept-running decoder (docs/notes/instant-seek-remote.md, "A decoder kept running behind a pipe").
+// Live transcode's kept-running decoder (docs/remote.md).
 //
 // A paused jump outside what the host holds starts a new ffmpeg today: spawn, probe, open, hardware init (NVDEC/NVENC)
 // before the first frame, 100-300 ms on a 4K HEVC source. Here one ffmpeg with the stream's own pipeline (decode,

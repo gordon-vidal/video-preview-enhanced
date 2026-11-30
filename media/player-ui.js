@@ -3483,7 +3483,7 @@
       }
       return 'end';
     }
-    /** The notice for decoding that stopped at clock frame `f` (docs/notes/notifications.md); Retry plays on from there. */
+    /** The notice for decoding that stopped at clock frame `f` (docs/DESIGN.md); Retry plays on from there. */
     function showStopped(/** @type {number} */ f) {
       if (!notices) return;
       const sec = f / fps();
@@ -3620,7 +3620,7 @@
       });
     }
 
-    // ---- waiting for a frame: a seek, step or start that has not shown yet (docs/notes/seek-pending-feedback.md) ----
+    // ---- waiting for a frame: a seek, step or start that has not shown yet ----
     /** Tiles whose spinner shows now: their wait passed Session.LOADING_DELAY_MS. @type {Set<string>} */
     let loadingShown = new Set();
     // A wait the session's timer ended or passed its delay between ticks.

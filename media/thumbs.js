@@ -1,5 +1,5 @@
 // @ts-check
-// Seek-bar hover pictures (docs/notes/seek-preview.md). Three sources fill one sorted list of pictures:
+// Seek-bar hover pictures (docs/features.md). Three sources fill one sorted list of pictures:
 // - keyframes asked for while the pointer is on the bar: a second libav.js worker (thumbs-worker.js, started on
 //   the first hover, closed o.idleMs after the pointer left) or, for native ffmpeg and Live transcode,
 //   o.request(t, w, h, signal, mode) answered by the extension host (src/thumbhost.js). The nearer keyframe on
@@ -589,7 +589,7 @@ class ThumbService {
     this.worker.postMessage({ type: 'thumb', id: this.id, t, w: this.box.w, h: this.box.h, mode: kind.refine ? 'between' : mode, ...sweep });
   }
 
-  // ---- the background pass (docs/notes/seek-preview.md) ----
+  // ---- the background pass (docs/features.md) ----
 
   /** Starts the pass once per file, after its delay; not for a remote file read by the worker (a block per keyframe). */
   passArm() {

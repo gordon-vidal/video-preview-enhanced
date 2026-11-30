@@ -1,5 +1,5 @@
 'use strict';
-// The folder rail's host side (docs/notes/folder-rail.md): directory snapshots for the page's rail, the playback
+// The folder rail's host side: directory snapshots for the page's rail, the playback
 // folder's neighbours (Shift+N / Shift+P, the bar's ‹ 2/5 › capsule, Autoplay "Play next in folder"), lazy
 // size / date / ffprobe metadata, the tab-swap handoff and the 1-click Compare preflight. Pure: every I/O call
 // is injected, so a Node test drives it (test/host/folder_rail_test.js); src/extension.js wires the real ones.

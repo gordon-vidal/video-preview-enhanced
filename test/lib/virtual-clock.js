@@ -5,7 +5,7 @@
 
 const VSYNC_MS = 1000 / 60;
 
-/** mulberry32: the simulator's seeded PRNG (docs/notes/playback-core-plan.md 3.3). @param {number} seed */
+/** mulberry32: the simulator's seeded PRNG (docs/adr/0007-player-owned-playback.md). @param {number} seed */
 function mulberry32(seed) {
   let a = seed >>> 0;
   return () => {

@@ -1,5 +1,5 @@
 'use strict';
-// node test/host/url_stream_test.js: Open Video URL (src/urlsource.js, docs/notes/url-stream.md) against a
+// node test/host/url_stream_test.js: Open Video URL (src/urlsource.js, docs/urls.md) against a
 // local HTTP server (test/urlserver.js, 127.0.0.1, no internet) with streams made by the local ffmpeg.
 //   - URL checks (http/https only), the ffmpeg input arguments (network whitelist for URLs only)
 //   - range reads, a server without ranges, 404, redirects, a slow and a stalled server

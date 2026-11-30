@@ -1,7 +1,7 @@
 'use strict';
 // node test/host/controls_test.js: the player's panels helpers (media/controls.js): speed clamp and
 // step, jump-size names, the shortcuts sheet following the jump sizes, and the "About this video"
-// facts in plain words for a native ffmpeg file and a WebAssembly file (docs/notes/ui-simple.md).
+// facts in plain words for a native ffmpeg file and a WebAssembly file.
 const assert = require('assert');
 const C = require('../../media/controls');
 

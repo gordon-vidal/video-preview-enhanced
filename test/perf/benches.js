@@ -17,12 +17,12 @@ const vscode = [
   { name: 'short-loop-fps', steps: [{ case: 'short_loop' }] },
   // Native frame sizes: fps and MB/s at 4K, and how fast frames grow on resize / zoom.
   { name: 'native-transfer', steps: [{ case: 'native-transfer' }, { case: 'native-transfer-resize' }] },
-  // The invisible optimisations (docs/notes/perf-invisible.md): A/V drift after a rest; CPU and memory when idle.
+  // The invisible optimisations (docs/performance.md): A/V drift after a rest; CPU and memory when idle.
   { name: 'perf-invisible', steps: [{ case: 'perf-invisible', only: '^audio-rest$' }] },
   { name: 'perf-invisible-bench', env: { VPE_PERF_BENCH: '1' }, steps: [{ case: 'perf-invisible-bench' }] },
-  // CPU per process while 4K HEVC 10-bit plays natively, per ffmpeg method (docs/notes/cpu-4k.md).
+  // CPU per process while 4K HEVC 10-bit plays natively, per ffmpeg method (docs/performance.md).
   ...['default', 'cuda', 'd3d11va', 'auto'].map((v) => ({ name: `cpu-4k-${v}`, env: { VPE_CPU_BENCH: '1' }, steps: [{ case: `cpu-4k-${v}` }] })),
-  // The background seek-bar preview pass (docs/notes/seek-preview.md): 4K HEVC and short 1080p H.264 playback with the
+  // The background seek-bar preview pass (docs/features.md): 4K HEVC and short 1080p H.264 playback with the
   // pass off and on; time and CPU to a full bar for 20 s / 5 min / 1 h, and the between pass on 20 s / 60 s H.264.
   ...['native', 'wasm'].map((p) => ({ name: `seek-pass-${p}`, env: { VPE_SEEK_PASS_BENCH: '1' }, steps: [{ case: `seek-pass-play-${p}` }, { case: `seek-pass-fill-${p}` }] })),
   { name: 'seek-pass-native-cpu', env: { VPE_SEEK_PASS_BENCH: '1' }, steps: [{ case: 'seek-pass-fill-native-cpu' }] },

@@ -673,7 +673,7 @@ const withGlobals = (dom, fn) => {
     assert.strictEqual(ui.controls.view(), 'info', 'I opens About this video');
     key('Escape');
 
-    // UNIFIED PROPOSAL from here on (not production): one tab grows from 1 to N videos (docs/notes/player-ui-controller.md).
+    // UNIFIED PROPOSAL from here on (not production): one tab grows from 1 to N videos (docs/adr/0005-typescript-oop-and-headless-session.md).
     // The real Folder Rail through FakeHost: open, list, activate, ‹ / ›.
     ui.rail.show();
     const snap = ui.rail.snapshot();
@@ -1252,7 +1252,7 @@ const withGlobals = (dom, fn) => {
         const nowBefore = $('now').textContent;
         seek.fire('pointerdown', { button: 0, pointerId: 2, clientX: 680 * 0.2, clientY: 2 });
         assert.deepStrictEqual([ui.dragState().seek, seek.value, tab().frame], [true, '48', beforeSeek], 'the press moves the slider and holds the picture');
-        // The time readout is the UI's: it follows the slider at once (docs/notes/seek-pending-feedback.md), the picture waits.
+        // The time readout is the UI's: it follows the slider at once, the picture waits.
         const nowAtPress = $('now').textContent;
         assert.notStrictEqual(nowAtPress, nowBefore, 'the press moves the time readout to the slider');
         dom.win.fire('pointermove', { pointerId: 2, clientX: 680 * 0.75, clientY: -250 });

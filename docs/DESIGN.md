@@ -177,12 +177,12 @@ Known gaps, each to be settled with the maintainer and then written down above:
 - **Spacing:** older rules still use near values (3, 5, 7, 9, 10, 14 px); they move onto the scale when touched.
 - **Corners besides the card and button tokens:** bar buttons 6 px, A–B and range boxes 2-3 px, the switch 9 px.
 - **A layer-3 check of the narrow-pane ladder:** the runner cannot set the window width yet, so nothing checks that
-  Fullscreen stays inside the bar at 700 / 760 / 820 px (docs/notes/ui-simple.md, "Narrow bar").
+  Fullscreen stays inside the bar at 700 / 760 / 820 px.
 
 ## Adding or changing a surface
 
 1. Start from a [building block](#building-blocks) and the tokens above (the test fails otherwise).
 2. Show it in the mockup harness (`tools/mockup/render.js`, a scenario per state) before wiring it to the host.
 3. Check dark, light and a narrow editor; keyboard (Tab, Esc) and accessible names.
-4. Write it down in `docs/notes/` with a screenshot, and update this file: a new rule, a new building block, or a
+4. Update this file: a new rule, a new building block, or a
    gap from [Not codified yet](#not-codified-yet) that is now settled.

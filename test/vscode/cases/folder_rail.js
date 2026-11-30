@@ -1,5 +1,5 @@
 'use strict';
-// The folder rail in a real VS Code (media/folder-rail.js, src/folder-rail.js, docs/notes/folder-rail.md): the bar's
+// The folder rail in a real VS Code (media/folder-rail.js, src/folder-rail.js): the bar's
 // ‹ 2/3 › capsule, the rail docked beside the picture (open, resize, browse up and back, the column menu), the
 // fold-out tab at the right edge, a right-click on |▶ (next video in this tab's place, the rail state carried over),
 // and Autoplay "Play next in folder" (once, from 0:00, and staying at the last video). Clips: test/media/cases/neigh,

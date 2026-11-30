@@ -5,7 +5,7 @@
 //   http  a streaming fetch read with a BYOB reader straight into one buffer per record; the
 //         buffers come back (recycle) once the renderer has uploaded them
 //         (Reading in a worker and transferring the frames was tried: no faster, and its fetch
-//         once failed to connect within 3 s in playback. docs/notes/native-transfer.md)
+//         once failed to connect within 3 s in playback. docs/performance.md)
 //   ws    a WebSocket, one binary message per record (the browser assembles it)
 // Every record starts with a 40-byte little-endian header: magic 'VPEF', kind (1 frame, 2 end
 // of stream), gen, w, h, ys, t (float64), payload length, src (int32: microseconds from t to the

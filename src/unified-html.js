@@ -1,6 +1,6 @@
 // @ts-check
 'use strict';
-// The unified webview page (docs/notes/player-ui-controller.md, "Production wiring"): one page for one
+// The unified webview page (docs/adr/0005-typescript-oop-and-headless-session.md): one page for one
 // video and for a comparison of N, mounted by media/player-ui.js (VpePlayerUi.create) over the production engine
 // and host adapters. Pure (src/page-assets.js for the tags): strings in, string out, so a Node
 // test (test/host/unified_html_test.js) checks the CSP, the script order and the DOM the controller needs. Its

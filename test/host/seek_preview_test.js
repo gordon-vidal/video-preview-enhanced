@@ -1,6 +1,6 @@
 'use strict';
 // node test/host/seek_preview_test.js: lazy seek-bar previews (media/thumbs.js) and the native
-// ffmpeg thumbnail (src/thumbhost.js). docs/notes/seek-preview.md.
+// ffmpeg thumbnail (src/thumbhost.js). docs/features.md.
 // - nothing is requested before the first hover; a hover decodes the pointer's place first, then a few
 //   neighbours, newest position wins; leaving stops decoding and the service closes after the idle time;
 //   no neighbours while playback is busy or for remote files;
