@@ -24,6 +24,30 @@ module.exports = {
       to: { pathNot: '^media/platform/' },
     },
     {
+      name: 'session-core-host-impl-isolated',
+      comment: 'VsCodeHostAdapter is the one VS Code implementation of the session host port (ADR 0005); only the barrel '
+        + 'wires it. Other session modules talk to the host port, so a web or touch shell can bring its own adapter.',
+      severity: 'error',
+      from: { path: '^media/session/', pathNot: '^media/session/(?:VsCodeHostAdapter|index)\\.ts$' },
+      to: { path: '^media/session/VsCodeHostAdapter\\.ts$' },
+    },
+    {
+      name: 'views-no-vscode-host-impl',
+      comment: 'media/ui/ views must run on any shell: no VS Code host implementations (session adapter, platform '
+        + 'vscode-*.ts). Views get the host through the session and platform interfaces.',
+      severity: 'error',
+      from: { path: '^media/ui/' },
+      to: { path: '^media/(?:session/VsCodeHostAdapter|platform/vscode-[^/]*)\\.ts$' },
+    },
+    {
+      name: 'platform-generic-no-vscode-impl',
+      comment: 'The generic engine host seam (engine-host, byte-source, block-cache, blob-engine-host, host-thumbnails, '
+        + 'timer) must not import the VS Code implementations.',
+      severity: 'error',
+      from: { path: '^media/platform/(?!vscode-)[^/]*\\.ts$', pathNot: '^media/platform/index\\.ts$' },
+      to: { path: '^media/platform/vscode-[^/]*\\.ts$' },
+    },
+    {
       name: 'session-core-no-core',
       severity: 'error',
       from: { path: '^media/session/' },
