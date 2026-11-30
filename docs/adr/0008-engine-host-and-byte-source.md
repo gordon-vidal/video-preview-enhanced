@@ -8,7 +8,8 @@
 - `media/engine.js` gets an `EngineHost` per decoder instead of the webview's `vscode` object: typed reports
   (`playing`, `softVideo`, `wcFailed`, `decodeSpeed`), `openBytes(size)` for the file's bytes, and an optional
   `native` capability (native ffmpeg and Live transcode: `nd` commands and host thumbnails), `null` where the host has
-  none. Host replies the page routes to the engine go to `host.receive`.
+  none. The engine hears the native decoder only through typed `native.onReply` events; the page hands raw host
+  replies to the decoder's own `VsCodeEngineHost.receive`, so no VS Code message type reaches the engine.
 - File bytes come from a `ByteSource` (`size`, `read(pos, len, signal)`, `dispose`): `VsCodeByteSource` (today's
   `readBlock` / `block` messages) or `BlobByteSource` (a web page's `File`). The block cache is rewritten on it.
 - Strict TypeScript in `media/platform/` (`media/dist/platform-core.js`); `VsCodeEngineHost` keeps the wire protocol
@@ -22,5 +23,5 @@
 
 - Converting all of `engine.js` to TypeScript now: too big; the seam is extracted where the engine meets its host.
 - Optional host methods checked where they are used: one nullable capability says what a host lacks.
-- Moving the native decoder's replies (`nd`, `ndv`, `nda`, `resize`) into the host in this step: they drive decoder
-  state. They move behind a typed `NativeDecoderHost` as the next step.
+- A generic `host.receive` on `EngineHost`: only a VS Code host is fed by the page; a web host has nothing to
+  receive, so `receive` belongs to `VsCodeEngineHost`.
