@@ -947,6 +947,25 @@ const withGlobals = (dom, fn) => {
   });
 }
 
+// ---- 7a2. A mount that fails half-way through create() leaves no listener behind ----
+{
+  const dom = fixtureDom();
+  withGlobals(dom, () => {
+    const widgets = { ...realWidgets(), VpePlayerUiTools: require('../../media/player-ui-tools'),
+      VpePlayerUiLifecycle: require('../../media/player-ui-lifecycle') };
+    const before = listenerCensus(dom);
+    const panel = dom.$('panel');
+    panel.parentNode.removeChild(panel);
+    const engine = { ...createFakeEngine(), draw() {} };
+    const host = createFakeHost({ clips: engine.clips });
+    assert.throws(() => PUI.mountDesktop({ transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets,
+      initial: S.createWorkspaceState({ tiles: ['clip-0'] }), tickMs: 42 }));
+    const after = listenerCensus(dom);
+    const left = Object.keys({ ...before, ...after }).filter((k) => (before[k] || 0) !== (after[k] || 0));
+    assert.deepStrictEqual(left, [], 'the failed mount gives back what create() bound before it threw');
+  });
+}
+
 // ---- 7b. Phase 1 & 2A wired into create(): tiles (media/player-ui-tiles.js) and input (media/player-ui-input.js) ----
 // Each block mounts a fresh controller on the real markup over FakeEngine + FakeHost (clip-2 has no audio track).
 {

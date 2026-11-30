@@ -26,6 +26,13 @@ function fakeInput(log) {
 }
 
 // ---- MountLifetime ----
+{ // A cleanup that adds another (a parent tearing down a child) still gets it run.
+  const scope = new MountLifetime(fakeTimers());
+  const ran = [];
+  scope.onDispose(() => { ran.push('parent'); scope.onDispose(() => ran.push('child')); });
+  scope.dispose();
+  assert.deepEqual(ran, ['parent', 'child']);
+}
 {
   const dom = createDom('<div id="root"><button id="b"></button></div>');
   const timers = fakeTimers();

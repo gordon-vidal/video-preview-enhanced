@@ -519,6 +519,7 @@
    *   container?: HTMLElement,
    *   keyTarget?: EventTarget,
    *   inputAdapter?: import('./ui/DesktopInputAdapter').IInputAdapter,
+   *   signal?: AbortSignal,
    *   tickMs?: number,
    *   onChange?: (ws: any, ui: any) => void,
    *   playbackState?: () => import('./playback/player').PlayerState,
@@ -610,6 +611,10 @@
     const lifetime = new AbortController();
     const signal = lifetime.signal;
     cleanups.push(() => lifetime.abort());
+    // Under a mount, its end also releases what a create() that threw half-way had bound (dispose never existed).
+    const endWithMount = () => { for (const c of cleanups.splice(0)) { try { c(); } catch { /* releasing */ } } };
+    if (env.signal?.aborted) lifetime.abort();
+    else env.signal?.addEventListener('abort', endWithMount, { once: true });
     /** @type {import('./ui/DesktopInputAdapter').IInputAdapter} */
     const inputAdapter = env.inputAdapter || new W.VpeWebviewUi.DesktopInputAdapter(Input);
     cleanups.push(() => inputAdapter.dispose());
@@ -3736,7 +3741,7 @@
         const doc = root.ownerDocument;
         const stage = doc.getElementById('stage');
         if (!stage || !root.contains(stage)) throw new Error('player-ui: #stage is not under the mount root');
-        const ui = create({ ...env, doc, inputAdapter: context.input });
+        const ui = create({ ...env, doc, inputAdapter: context.input, signal: context.scope.signal });
         context.scope.onDispose(() => ui.dispose());
         return { api: ui, session: ui.session() };
       },

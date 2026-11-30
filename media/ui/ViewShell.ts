@@ -38,6 +38,7 @@ export interface ShellContext {
 export interface ShellMount<Api> {
   /** The shell's own surface for its page (the legacy controller until its islands move). */
   readonly api: Api;
+  /** Transitional: the legacy island builds the session; from slice 2/3 the shell receives it in its context. */
   readonly session: ShellSession;
 }
 
@@ -94,7 +95,8 @@ export class MountLifetime implements MountScope, Disposable {
   dispose(): void {
     if (!this.active) return;
     const errors: unknown[] = [];
-    for (const cleanup of this.cleanups.splice(0).reverse()) {
+    // Popped one by one: a cleanup that adds another (a child torn down by its parent) still gets it run.
+    for (let cleanup = this.cleanups.pop(); cleanup; cleanup = this.cleanups.pop()) {
       try {
         cleanup();
       } catch (error) {
