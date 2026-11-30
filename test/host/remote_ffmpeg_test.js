@@ -14,6 +14,7 @@ const path = require('path');
 const zlib = require('zlib');
 const rf = require('../../src/remoteff');
 const setup = require('../../src/setup');
+const hardware = require('../../src/hardware');
 
 // ---- a tiny ustar writer (plain files, folders, symlinks) ----------------------------------
 function header(name, { size = 0, type = '0', link = '', mode = 0o755 } = {}) {
@@ -140,7 +141,24 @@ function listAll(dir) {
     assert.strictEqual(await pickFor(hwOf(null, { vaapi: true, gpus: [{ vendor: 'intel', name: 'UHD', driver: '' }] })), lines[0], 'VA-API only: newest');
     assert.strictEqual(await pickFor(hwOf(null)), lines[0], 'no GPU: newest LGPL static');
     assert.strictEqual(await pickFor(async () => { throw new Error('lspci missing'); }), lines[0], 'failed detection: newest');
-    assert.strictEqual(await pickFor(hwOf('550.54.14', { gpus: [{ vendor: 'intel', name: 'UHD', driver: '' }] })), lines[0], 'driver without an NVIDIA GPU is ignored');
+    assert.strictEqual(await pickFor(hwOf('581.15', { gpus: [] })), lines[1], 'a driver with no GPU listed still caps the line');
+    // WSL2 as measured (RTX 4070, driver 581.15): no lspci, no /proc/driver/nvidia, only nvidia-smi knows the card.
+    const realPlatform = process.platform;
+    Object.defineProperty(process, 'platform', { value: 'linux', configurable: true });
+    try {
+      const enoent = () => { throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); };
+      const sysfs = { '/sys/bus/pci/devices/41c5:00:00.0/class': '0x030200\n', '/sys/bus/pci/devices/41c5:00:00.0/vendor': '0x1414\n' };
+      const wslIo = {
+        run: async (cmd) => (cmd === 'nvidia-smi' ? { code: 0, stdout: 'NVIDIA GeForce RTX 4070, 581.15\n', stderr: '' }
+          : { code: -1, stdout: '', stderr: 'ENOENT' }),
+        fs: {
+          readFileSync: (p) => (p in sysfs ? sysfs[p] : enoent()),
+          readdirSync: (p) => (p === '/sys/bus/pci/devices' ? ['41c5:00:00.0'] : enoent()),
+          existsSync: () => false,
+        },
+      };
+      assert.strictEqual(await pickFor(() => hardware.detect(wslIo)), lines[1], 'WSL with driver 581.15: n8.1 (n9.0 NVENC needs 610+)');
+    } finally { Object.defineProperty(process, 'platform', { value: realPlatform, configurable: true }); }
     const withGpu = await rf.chooseRemoteBuild('x64', { base, detect: hwOf(null, { vaapi: true, gpus: [{ vendor: 'intel', name: 'UHD', driver: '' }] }) });
     assert.match(withGpu.note, /Intel Quick Sync, VA-API/, 'the build note names the remote GPU decoders');
     for (const n of lines) files.delete(n);

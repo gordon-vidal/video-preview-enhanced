@@ -1233,7 +1233,7 @@ None decodes with WASM (no libav-vpe / worker_threads; "libav" hits are the 'lib
 | frame_link_test | frame links name remote host, open only in matching window | 18 | mock vscode | 1 | 0 / 1.0 / pass | src/extension.js (URI handler) |
 | frameserver_test | localhost frame server over HTTP stream + WebSocket, 403 on bad token/origin, onLost, postMessage fallback | 39 | local http 127.0.0.1 | 1 | 0 / 1.9 / pass | src/frameserver.js, src/native.js |
 | gpu_offer_test | GPU-test offer notification once per session, buttons, records | 24 | **ff** (skips w/o) | 1 (+ff) | 0 / 5.7 / pass | src/extension.js maybeOfferProbe, src/decide.js, src/ffmpeg.js |
-| hardware_test | GPU detection parsing (CIM JSON, lspci, system_profiler), NVIDIA versions, encoder candidates | 50 | - | 1 | 0 / 0.1 / pass | src/hardware.js |
+| hardware_test | GPU detection parsing (CIM JSON, lspci, sysfs PCI, nvidia-smi, system_profiler), NVIDIA versions, encoder candidates | 50 | - | 1 | 0 / 0.1 / pass | src/hardware.js |
 | hdr_math_test | PQ/HLG/BT.2020->709/P3 maths vs standard reference values, output decision | 21 | - | 1 | 0 / 0.1 / pass | media/hdr.js |
 | last_view_test | last non-zoomed picture size stored and used for early native start | 9 | **ff** (skips w/o) | 1 (+ff) | 0 / 0.4 / pass | src/extension.js, src/ffmpeg.js |
 | localff_test | "use my ffmpeg": exe, folder, zip; errors for missing ffprobe / not ffmpeg | 21 | tmpdir (ffmpeg faked) | 1 | 0 / 0.2 / pass | src/localff.js, src/ffmpeg.js |
