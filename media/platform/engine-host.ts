@@ -96,7 +96,7 @@ type Fields = { readonly [field: string]: unknown };
 
 /**
  * A native decoder's message: the same ones the WebAssembly worker sends (media/engine.js onWorker), so the engine
- * handles both alike. Only the most-used fields are spelled out; the engine validates every field.
+ * handles both alike. Only the most-used fields are spelled out; the rest are not checked (src/ is trusted).
  */
 export type NativeMessage = Fields & (
   | { readonly type: 'streams'; readonly info: unknown }
@@ -153,7 +153,7 @@ export interface NativeDecoderHost {
 
 /**
  * Everything media/engine.js needs from where it runs, for one decoder (one player). The page makes one per
- * decoder and the engine disposes it. How replies reach the host (VS Code messages) is the host's own business.
+ * decoder and disposes it with the decoder. How replies reach the host (VS Code messages) is the host's own business.
  */
 export interface EngineHost {
   /** The opened file's bytes. Called once per decoder; the caller owns (and disposes) the source. */

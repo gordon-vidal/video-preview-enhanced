@@ -49,8 +49,14 @@ export class VsCodeNativeDecoder implements NativeDecoderHost {
   private readonly thumbs: HostThumbnailClient;
   private readonly listeners = new Set<(reply: NativeReply) => void>();
   private disposed = false;
+  private readonly logged = new Set<string>();
 
-  constructor(private readonly channel: WebviewChannel, page: number | undefined, clock?: TimerClock) {
+  constructor(
+    private readonly channel: WebviewChannel,
+    page: number | undefined,
+    clock?: TimerClock,
+    private readonly log: (line: string) => void = () => {},
+  ) {
     this.thumbs = new HostThumbnailClient(channel, page, clock);
   }
 
@@ -70,7 +76,12 @@ export class VsCodeNativeDecoder implements NativeDecoderHost {
     if (this.disposed) return;
     if (m.type === 'thumb') { this.thumbs.receive(m); return; }
     const reply = parseNativeReply(m);
-    if (reply) for (const listener of [...this.listeners]) listener(reply);
+    if (!reply) {
+      // Once per type: a changed sender in src/ would otherwise freeze the picture with nothing in the log.
+      if (!this.logged.has(m.type)) { this.logged.add(m.type); this.log(`native reply dropped: malformed '${m.type}'`); }
+      return;
+    }
+    for (const listener of [...this.listeners]) listener(reply);
   }
 
   dispose(): void {

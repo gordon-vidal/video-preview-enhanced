@@ -181,7 +181,7 @@
         return fp;
       }
       if (typeof createEngine !== 'function' || !Platform) return null;
-      const engineHost = new Platform.VsCodeEngineHost({ channel: tagged, page: cfg.page });
+      const engineHost = new Platform.VsCodeEngineHost({ channel: tagged, page: cfg.page, log: hooks.log });
       const eng = createEngine({
         page: cfg.page, debug: !!cfg.debug, canvas: cv, clock: hooks.clock, host: engineHost,
         log: hooks.log,

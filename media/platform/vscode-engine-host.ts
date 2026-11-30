@@ -14,6 +14,8 @@ export interface VsCodeEngineHostOptions {
   /** The webview's page id (src/unified-viewer.js) that block and thumbnail replies come back with. */
   readonly page: number | undefined;
   readonly clock?: TimerClock;
+  /** Where a malformed native reply is reported (once per message type). */
+  readonly log?: (line: string) => void;
 }
 
 /** The engine inside a VS Code webview: today's wire protocol to src/, unchanged (docs/notes/engine-host-seam.md). */
@@ -27,7 +29,7 @@ export class VsCodeEngineHost implements EngineHost {
   constructor(o: VsCodeEngineHostOptions) {
     this.channel = o.channel;
     this.page = o.page;
-    this.native = new VsCodeNativeDecoder(o.channel, o.page, o.clock);
+    this.native = new VsCodeNativeDecoder(o.channel, o.page, o.clock, o.log);
   }
 
   openBytes(size: number): ByteSource {

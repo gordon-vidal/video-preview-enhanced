@@ -12,7 +12,5 @@ export type { HostThumbReply, ThumbRequest } from './host-thumbnails';
 export { VsCodeByteSource } from './vscode-byte-source';
 export type { BlockReply, ReadBlockRequest, WebviewChannel } from './vscode-byte-source';
 export { VsCodeEngineHost } from './vscode-engine-host';
-export type { VsCodeHostReply } from './vscode-engine-host';
-export { VsCodeNativeDecoder, parseNativeReply } from './vscode-native-decoder';
-export type { NativeWireReply } from './vscode-native-decoder';
+export { VsCodeNativeDecoder } from './vscode-native-decoder';
 export type { TimerClock } from './timer';
