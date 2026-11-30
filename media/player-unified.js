@@ -189,7 +189,7 @@
       if (typeof createEngine !== 'function' || !Platform) return null;
       const engineHost = new Platform.VsCodeEngineHost({ channel: tagged, page: cfg.page });
       const eng = createEngine({
-        debug: !!cfg.debug, canvas: cv, clock: hooks.clock, host: engineHost,
+        page: cfg.page, debug: !!cfg.debug, canvas: cv, clock: hooks.clock, host: engineHost,
         log: hooks.log,
         showMessage: (/** @type {any} */ msg, /** @type {any} */ hint) => hooks.showMessage(msg, hint),
         toast: (/** @type {any} */ text, /** @type {any} */ ms) => hooks.toast(text, ms),
