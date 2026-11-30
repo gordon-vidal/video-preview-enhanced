@@ -1,12 +1,8 @@
 'use strict';
-// Subtitle files next to a video: video.srt, video.en.srt, video.eng.forced.srt,
-// and the usual release layouts Subs/video.en.srt and Subs/video/2_English.srt.
-// Matching is pure (testable); finding uses vscode.workspace.fs, so it reads
-// wherever the file is (local, WSL, SSH, containers).
 
 const SUB_EXT = /\.(srt|vtt|ass|ssa)$/i;
-const MAX_BYTES = 20 * 1024 * 1024; // one file
-const MAX_TOTAL = 32 * 1024 * 1024; // all sidecars of one video (each is sent to the webview)
+const MAX_BYTES = 20 * 1024 * 1024;
+const MAX_TOTAL = 32 * 1024 * 1024;
 const FLAGS = new Set(['forced', 'sdh', 'cc', 'hi', 'default', 'full', 'signs', 'songs']);
 const LANG_NAMES = {
   english: 'en', german: 'de', deutsch: 'de', french: 'fr', francais: 'fr', spanish: 'es', espanol: 'es', italian: 'it',
@@ -15,7 +11,6 @@ const LANG_NAMES = {
   hebrew: 'he', greek: 'el', hindi: 'hi', thai: 'th', vietnamese: 'vi', ukrainian: 'uk', romanian: 'ro', indonesian: 'id',
 };
 
-/** Language and flags from name parts such as ['eng', 'forced'] or ['2_English']. */
 function tagsOf(parts) {
   let lang = '';
   const flags = [];
@@ -32,12 +27,9 @@ function tagsOf(parts) {
 }
 
 /**
- * @param {string} video the video's file name
- * @param {{ name: string, dir?: string }[]} entries subtitle candidates; dir '' (same folder),
- *   'Subs' (a subtitles folder) or 'Subs/<video name>' (a folder per video)
- * @returns {{ name: string, rel: string, lang: string, flags: string[], exact: boolean, auto: boolean }[]} best first.
- *   auto: may be shown without asking (the same name, or a language/flag suffix). Other
- *   suffixes (movie.part2.srt, movie.extended.srt) may belong to another video: menu only.
+ * @param {string} video
+ * @param {{ name: string, dir?: string }[]} entries
+ * @returns {{ name: string, rel: string, lang: string, flags: string[], exact: boolean, auto: boolean }[]}
  */
 function matchSidecars(video, entries) {
   const base = video.replace(/\.[^.]+$/, '').toLowerCase();
@@ -58,15 +50,10 @@ function matchSidecars(video, entries) {
     else if (perVideo) out.push(tagged(e.name, rel, stem.split(/[.]/)));
   }
   const coll = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
-  // Same name first, then the same folder, then subtitle folders.
   const rank = (f) => (f.exact ? 0 : f.rel.includes('/') ? 2 : 1);
   return out.sort((a, b) => rank(a) - rank(b) || coll.compare(a.rel, b.rel));
 }
 
-/**
- * Reads the matching subtitle files for a video Uri: [{ id, name, lang, flags, exact, auto, data }]
- * (id: the file's URI). At most MAX_TOTAL bytes in all, best matches first.
- */
 async function findSidecars(vscode, videoUri, log) {
   const fsx = vscode.workspace.fs;
   const dirUri = vscode.Uri.joinPath(videoUri, '..');

@@ -1,16 +1,10 @@
 'use strict';
-// Small helpers the extension host shares: frame links (vscode://<id>/open?frame=N&t=S&file=...), the native
-// decoder's frame-size caps and launch key, and the one-line texts for the log and notifications. Everything
-// VS Code-shaped (env, Uri) and the settings reader are injected, so a Node test can drive it with fakes;
-// the wiring (sessions, pending seeks, opening the file) stays in src/extension.js openLink.
 
 // checkJs: start
-/** Same file (size and modification time) as when it was probed. */
 function sameFile(/** @type {any} */ a, /** @type {any} */ b) {
   return !!a && !!b && a.size === b.size && a.mtimeMs === b.mtimeMs;
 }
 
-/** The log's words for an HLS plan: the variant and how it was chosen. */
 function hlsPlanText(/** @type {any} */ plan) {
   if (!plan.master) return plan.playlist.encrypted ? ', AES-128' : '';
   const v = plan.variant;
@@ -20,9 +14,8 @@ function hlsPlanText(/** @type {any} */ plan) {
 }
 
 /**
- * Seek target from a link query or fragment: `t` (seconds or 1:02.5) and/or `frame` (1-based, as the player shows it).
  * @param {string} text
- * @param {(text: string) => { t?: number, frame?: number }} parseFragment media/inspect.js
+ * @param {(text: string) => { t?: number, frame?: number }} parseFragment
  */
 function gotoFrom(text, parseFragment) {
   const g = parseFragment(text);
@@ -31,13 +24,13 @@ function gotoFrom(text, parseFragment) {
 
 /**
  * @param {object} deps
- * @param {any} deps.vscode  env (remoteName, remoteAuthority, uriScheme), Uri, workspace
- * @param {(...a: any[]) => any} deps.config  the settings reader (src/settings.js)
- * @param {{ streamHeight(v: any): number }} deps.decide  src/decide.js
- * @param {() => string} deps.nativeTransport  'message' | 'http' | 'ws' | 'fail'
- * @param {{ CLIP_FPS: number }} deps.probe  src/probe.js (may be a lazy proxy)
- * @param {{ displayName(url: string): string }} deps.urlsource  src/urlsource.js (may be a lazy proxy)
- * @param {(text: string) => { t?: number, frame?: number }} deps.parseFragment media/inspect.js
+ * @param {any} deps.vscode
+ * @param {(...a: any[]) => any} deps.config
+ * @param {{ streamHeight(v: any): number }} deps.decide
+ * @param {() => string} deps.nativeTransport
+ * @param {{ CLIP_FPS: number }} deps.probe
+ * @param {{ displayName(url: string): string }} deps.urlsource
+ * @param {(text: string) => { t?: number, frame?: number }} deps.parseFragment
  */
 function createFrameLink(deps) {
   const { vscode, config, decide, nativeTransport, probe, urlsource, parseFragment } = deps;
@@ -45,13 +38,8 @@ function createFrameLink(deps) {
   /** @param {string} text */
   const gotoOf = (text) => gotoFrom(text, parseFragment);
 
-  /**
-   * vscode://<publisher>.<name>/open?frame=N&t=S&file=<path> (or uri=<full URI> for remote files):
-   * opens the file in this player at that frame, or seeks an already open one.
-   * The file comes last and runs to the end, so paths with & or + survive (VS Code has
-   * already decoded the query once).
-   * @param {string} query
-   */
+  // The file comes last and runs to the end, so paths with & or + survive (VS Code already decoded the query once).
+  /** @param {string} query */
   function parseLink(query) {
     const m = /(?:^|&)(file|uri)=(.*)$/s.exec(query);
     if (!m) return null;
@@ -59,12 +47,8 @@ function createFrameLink(deps) {
     return { target, goto: gotoOf(query.slice(0, m.index)) };
   }
 
-  /**
-   * vscode://<publisher>.<name>/compare?frame=N&t=S&mode=split&file=<a.mp4>&file=<b.mp4> (or uri=<full URI>):
-   * opens two or more videos in a synchronized Compare view, optionally at a frame/time and layout mode.
-   * Splits on known parameter boundaries so file paths containing `&` survive.
-   * @param {string} query
-   */
+  // Split on known parameter boundaries so file paths containing & survive.
+  /** @param {string} query */
   function parseCompareLink(query) {
     const targets = [];
     const gotoParts = [];
@@ -77,7 +61,7 @@ function createFrameLink(deps) {
       if (!v) continue;
       if (k === 'file') targets.push(vscode.Uri.file(v));
       else if (k === 'uri') {
-        try { targets.push(vscode.Uri.parse(v)); } catch { /* malformed URI skipped */ }
+        try { targets.push(vscode.Uri.parse(v)); } catch {}
       } else if (k === 'frame' || k === 't') gotoParts.push(part);
       else if (k === 'mode' || k === 'layout') {
         const m = v.toLowerCase();
@@ -89,17 +73,10 @@ function createFrameLink(deps) {
     return { targets, goto: gotoOf(gotoParts.join('&')), mode };
   }
 
-  // This window's remote authority (ssh-remote+host, wsl+Ubuntu), learned once.
   let windowAuthority = '';
 
-  /**
-   * The remote authority of this window, or '' in a local window or when unknown.
-   * The remote extension host sees its files as file: URIs, so a frame link has to
-   * name the host itself. env.remoteAuthority is proposed API (it throws for us);
-   * a webview resource URI carries the same authority, encoded into its host name
-   * (vscode-remote+<authority, non-alphanumerics as -xxxx>.vscode-resource...).
-   * @param {any} webview
-   */
+  // env.remoteAuthority is proposed API (throws for us); a webview resource URI's host name carries the same authority.
+  /** @param {any} webview */
   function remoteAuthority(webview) {
     const name = vscode.env.remoteName;
     if (!name) return '';
@@ -117,12 +94,7 @@ function createFrameLink(deps) {
     return windowAuthority;
   }
 
-  /**
-   * Maps a link target to a URI this extension host can open: vscode-remote links
-   * only in the window connected to that host (where they are plain files);
-   * null when the link belongs to another machine.
-   * @param {any} target
-   */
+  /** @param {any} target */
   function localTarget(target) {
     if (target.scheme !== 'vscode-remote') return target;
     const name = vscode.env.remoteName;
@@ -134,8 +106,6 @@ function createFrameLink(deps) {
   }
 
   /**
-   * The link that reopens this file at a frame; a local path where possible, so it
-   * reads well. In a remote window it names the host (uri=vscode-remote://<authority>/path).
    * @param {{ extension: { id: string } }} context
    * @param {any} uri
    * @param {number} frame
@@ -150,7 +120,6 @@ function createFrameLink(deps) {
   }
 
   /**
-   * Builds a compare link for two or more files, optionally at a frame/time and layout mode.
    * @param {{ extension: { id: string } }} context
    * @param {any[]} uris
    * @param {{ frame?: number, t?: number, mode?: string, webview?: any }} [opts]
@@ -169,11 +138,6 @@ function createFrameLink(deps) {
   }
 
   /**
-   * Native frame size caps: { stream: over the frame server, message: by postMessage (the fallback,
-   * and every remote window) }. nativeMaxHeight set: that, for both (720 at most in WSL). Automatic
-   * (0, the default): over the frame server, full resolution up to 2160p when the frames fit what it
-   * carries at the video's frame rate (decide.streamHeight: 4K30 in full, 4K60 at 1440p), 1080p by
-   * postMessage. v: the ffprobe'd video stream, when known.
    * @param {any} [c]
    * @param {any} [v]
    */
@@ -182,31 +146,27 @@ function createFrameLink(deps) {
     return { stream: c.nativeMaxAuto ? decide.streamHeight(v) : c.nativeMaxHeight, message };
   }
 
-  /** Native frames sized to the player's picture: the automatic nativeMaxHeight with sizeFramesToView on. */
   function fitsView(/** @type {any} */ c = config()) {
     return c.nativeMaxAuto && c.sizeFramesToView;
   }
 
   /**
-   * The launch parameters open() must confirm before keeping an early native decoder.
-   * @param {any} t ffmpeg tools
-   * @param {any} pr ffprobe result
-   * @param {any} d decide.decide() result
-   * @param {any} c settings
-   * @param {any} framePort the frame server's port, when the page has one
+   * @param {any} t
+   * @param {any} pr
+   * @param {any} d
+   * @param {any} c
+   * @param {any} framePort
    */
   function nativeKey(t, pr, d, c, framePort) {
     const h = nativeHeights(c, pr.video);
     return JSON.stringify([t.ffmpeg, t.version, pr.video ? [pr.video.index, pr.video.codec, pr.video.width, pr.video.height, pr.video.fps] : null, pr.audio ? pr.audio.index : null, d.method, h.stream, h.message, fitsView(c), framePort ? nativeTransport() : 'message']);
   }
 
-  /** The frame height native playback will most likely use here (for the decision's log line). */
   function nativeHeight(/** @type {any} */ c = config(), /** @type {any} */ v = null) {
     const h = nativeHeights(c, v);
     return nativeTransport() === 'message' ? h.message : h.stream;
   }
 
-  /** One-line result for a notification: how many formats play in real time, with what. */
   function probeSummary(/** @type {any} */ rec) {
     const all = /** @type {[string, any][]} */ (Object.entries(rec.results));
     const rt = all.filter(([, r]) => r.fps >= probe.CLIP_FPS * 1.2);
@@ -217,7 +177,6 @@ function createFrameLink(deps) {
       `${methods.length ? `, decoding on the GPU with ${methods.join(', ')} where that is fast enough` : ', on the CPU'}.${slow.length ? ` Slower: ${slow.join('; ')}.` : ''}`;
   }
 
-  /** A file-name stem for frames saved from a URL player. */
   function urlBase(/** @type {string} */ url) {
     return urlsource.displayName(url).replace(/\.[^.]+$/, '').replace(/[^\w.-]+/g, '_').slice(0, 60) || 'video';
   }
@@ -229,7 +188,6 @@ function createFrameLink(deps) {
 }
 // checkJs: end
 
-/** A video URI already mapped to a file on this extension host. */
 function isLocalVideo(uri, videoExt) {
   return uri.scheme === 'file' && !uri.authority && !/^[\\/]{2}/.test(uri.fsPath || '') && videoExt.test(uri.path);
 }

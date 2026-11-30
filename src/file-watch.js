@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-/** Watch one file by watching its parent, so replacing the file keeps notifications working. */
+// Watch the parent, not the file: replacing the file (atomic save) ends a watch on the file itself.
 function watchFile(file, onChange, onError, io = fs) {
   const dir = path.dirname(file);
   const base = path.basename(file).toLowerCase();

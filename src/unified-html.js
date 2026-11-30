@@ -1,10 +1,5 @@
 // @ts-check
 'use strict';
-// The unified webview page (docs/adr/0005-typescript-oop-and-headless-session.md): one page for one
-// video and for a comparison of N, mounted by media/player-ui.js (VpePlayerUi.create) over the production engine
-// and host adapters. Pure (src/page-assets.js for the tags): strings in, string out, so a Node
-// test (test/host/unified_html_test.js) checks the CSP, the script order and the DOM the controller needs. Its
-// host is src/unified-viewer.js (through src/unified-session.js render), which passes the boot script as `entryScript`.
 const { assetTags, frameSourcesOf } = require('./page-assets');
 const { barHtml, playFlashHtml, unmutePillHtml } = require('./bar');
 const { folderRailHtml } = require('./folder-rail-html');
@@ -12,59 +7,48 @@ const { folderRailHtml } = require('./folder-rail-html');
 // checkJs: start
 /**
  * @typedef {object} UnifiedHtmlInput
- * @property {string} cspSource webview.cspSource
- * @property {(...p: string[]) => string} uri a file under media/ as a webview URI
- * @property {string} base webview URI of the decoder build's folder
- * @property {string} loader the decoder loader's file name inside `base`
+ * @property {string} cspSource
+ * @property {(...p: string[]) => string} uri
+ * @property {string} base
+ * @property {string} loader
  * @property {string} nonce
- * @property {unknown} cfg the page's config object (read by the boot script from #cfg)
- * @property {boolean} [sequence] an image sequence: no decoder to download early
- * @property {number} [framePort] the localhost frame server's port, local windows only
- * @property {string} [transport] 'http' | 'ws' | 'message' (src/extension.js nativeTransport)
- * @property {boolean} [debug] VPE_LOG set: tests may use either frame transport
+ * @property {unknown} cfg
+ * @property {boolean} [sequence]
+ * @property {number} [framePort]
+ * @property {string} [transport]
+ * @property {boolean} [debug]
  * @property {boolean} [canCompare]
- * @property {boolean} [folder] the folder capsule and rail (not URLs or image sequences)
- * @property {string} [bodyClass] a class on <body> (media/compare.css scopes its stage rules to body.compare)
- * @property {string} [entryScript] the boot script under media/, loaded last (media/player-unified.js)
- * @property {string[]} [inlineCss] CSS text to inline in `<style nonce="...">` (no unstyled first paint)
- * @property {Record<string, string>} [inlineScripts] script file name -> source to inline (remote hosts)
+ * @property {boolean} [folder]
+ * @property {string} [bodyClass]
+ * @property {string} [entryScript]
+ * @property {string[]} [inlineCss]
+ * @property {Record<string, string>} [inlineScripts]
  */
 
-/** The page's stylesheets, in order: the VS Code theme tokens, the player's, Compare's (tiles, splitter, divider), the rail's. */
 const UNIFIED_CSS = ['tokens-vscode.css', 'player.css', 'compare.css', 'folder-rail.css'];
 
-/** The page's scripts in load order (each reads globals the ones before it define). */
+// Load order matters: each script reads globals the ones before it define.
 const UNIFIED_SCRIPTS = [
-  // Decoders and media utilities, each after the globals it reads ...
   'membudget.js', 'timestretch.js', 'pool.js', 'framestream.js', 'hdr.js', 'dist/platform-core.js', 'packet-cache.js',
   'dist/playback-core.js', 'thumbs.js', 'gl-renderer.js', 'codec-utils.js', 'decoder-boot.js', 'engine.js', 'picture.js', 'inspect.js',
   'scopes.js', 'exactframe.js', 'reduced-res-notice.js', 'slow-notice.js', 'xray.js', 'modes.js',
   'range-drag.js', 'controls.js', 'ctxmenu.js', 'timefmt.js', 'abloop.js', 'autoplay.js', 'folder-rail.js',
   'debug-probe.js', 'frame-player.js',
-  // The headless session (npm run build:session, ADR 0005): globalThis.VpeSession. Before the UI bundle, whose
-  // Signals then reuse the session's runtime (tools/signals-shared.mjs).
+  // Before the UI bundle: its Signals reuse the session's runtime (tools/signals-shared.mjs).
   'dist/session-core.js',
-  // Preact, Signals and Floating UI bundled from media/ui/ (npm run build:ui): the globalThis.VpeWebviewUi bridge.
   'dist/webview-ui.js',
-  // ... plus Compare's tiles.
   'compare-grid.js', 'compare-compositor.js', 'compare-metrics.js',
   'compare-debug.js',
-  // Reusable UI primitives, pure state and the shared UI controller: loaded before player-ui.js.
   'ui-primitives.js', 'player-state.js', 'player-ui-tiles.js', 'player-ui-input.js', 'player-ui-tools.js', 'player-ui-lifecycle.js',
   'player-ui.js',
   'player-subs.js', 'player-tool-hosts.js', 'player-probe.js',
-  // Production adapters: the decoders and the extension host behind the controller's contracts.
   'player-engine-adapter.js', 'player-host-adapter.js',
 ];
 
-/** `<` never closes a `<script>` element early (JSON in #cfg, the early-fetch URL list). @param {unknown} v */
+/** @param {unknown} v */
 const jsonForScript = (v) => String(JSON.stringify(v)).replace(/</g, '\\u003c');
 
-/**
- * The unified page. One stage for 1 to N videos: #cells holds the tiles, #splitter (Spotlight) and #divider
- * (Split Wipe) stay hidden until a layout needs them.
- * @param {UnifiedHtmlInput} p
- */
+/** @param {UnifiedHtmlInput} p */
 function unifiedHtml(p) {
   const { cspSource, uri, base, nonce } = p;
   const csp = [
@@ -75,12 +59,10 @@ function unifiedHtml(p) {
     // The decoder worker is created from a blob and imports libav.js and its WebAssembly.
     `script-src 'nonce-${nonce}' ${cspSource} blob: 'wasm-unsafe-eval'`,
     'worker-src blob:',
-    // Native frames from the localhost frame server (src/frameserver.js), local windows only.
     ['connect-src', cspSource, 'blob:',
       ...frameSourcesOf({ framePort: p.framePort, transport: p.transport || 'message', debug: !!p.debug })].join(' '),
   ].join('; ');
-  // The decoder's files start downloading before the page's scripts load (engine.js takes self.vpeEarly), as in
-  // Not for image sequences (no decoder).
+  // Early decoder fetch: engine.js takes self.vpeEarly; image sequences have no decoder.
   const stem = `${base}/${p.loader}`.replace(/\.js$/, '');
   const early = p.sequence ? [] : [uri('decoder-worker.js'), `${base}/${p.loader}`, `${stem}.wasm.js`, `${stem}.wasm.wasm`];
   const earlyJs = early.length ? `<script nonce="${nonce}">{const controller=new AbortController(), responses={};self.vpeEarly={controller,responses};for(const u of ${jsonForScript(early)})responses[u]=fetch(u,{signal:controller.signal}).catch(()=>null);}</script>\n` : '';

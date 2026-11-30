@@ -1,5 +1,4 @@
 'use strict';
-// Native host only. Stage clips until the copied video has been checked and omissions confirmed.
 const fs = require('fs/promises');
 const path = require('path');
 const ff = require('./ffmpeg');
@@ -8,7 +7,7 @@ const { clipFileName } = require('./rangecmd');
 const { containerFor, fallbackFor, streamsForClip, validRange, selectRange, copyArgs, seconds } = require('./cliprange');
 
 const TIMEOUT = 600000;
-const PROBE_MARGIN = 2; // Drain reordered pictures and find the next presentation timestamp after B.
+const PROBE_MARGIN = 2;
 
 async function run(cmd, args, signal) {
   signal?.throwIfAborted();
@@ -85,8 +84,7 @@ async function inspectSource(tools, file, range, signal) {
   return { ...selected, frames, begin, origin, tick, video, audio, subtitles, format: format.format_name };
 }
 
-// Hash decoded boundary pictures as well as checking timestamps. On CFR material a shifted
-// sequence can have the right count and spacing even when the demuxer has chosen the wrong GOP.
+// Hash boundary pictures too: on CFR a shifted sequence can have the right count and spacing from the wrong GOP.
 async function boundaryHashes(tools, file, index, seek, times, signal) {
   const unique = [...new Set(times)];
   const args = ['-v', 'error', '-xerror', '-nostdin', '-copyts', '-noaccurate_seek', '-noautorotate'];
@@ -136,8 +134,7 @@ async function verifyTracks(tools, file, output, src, copied, start, duration, s
       '-show_entries', 'frame=best_effort_timestamp_time,nb_samples'], signal);
     const rate = Number(stream.sample_rate);
     const eps = 0.5 / rate + 0.000001;
-    // A millisecond source clock (e.g. MKV) can round the first decoded sample
-    // slightly before zero. The clip's end is still checked to sample precision.
+    // A millisecond source clock (e.g. MKV) can round the first decoded sample slightly before zero.
     const startEps = streamTick(inputAudio[i]) / 2 + eps;
     const trackEnd = Number(stream.start_time) + Number(stream.duration);
     let last = -Infinity;
@@ -168,8 +165,7 @@ async function makeClip(tools, file, output, source, options, signal) {
   const { frames, first, origin } = source;
   const key = frames.findLastIndex((f, i) => i <= first && f.key);
   const previous = frames.findLast((f, i) => i < key && f.key)?.t - origin;
-  // A container keyframe can be an open-GOP recovery point. If the preceding keyframe
-  // needs references too, retry from the beginning, where the source must be decodable.
+  // A container keyframe can be an open-GOP recovery point; if the previous one needs references too, retry from 0.
   const seeks = previous > 0 ? [previous, 0] : [0];
   for (const seek of seeks) {
     signal?.throwIfAborted();
@@ -266,9 +262,7 @@ async function publish(from, to, signal) {
   } catch (e) {
     signal.throwIfAborted();
     if (e.code === 'EEXIST') throw e;
-    // No hard links (FAT/exFAT, some SMB and FUSE folders): reserve the name exclusively, then rename over the empty
-    // placeholder. The final name never shows partial clip data and an existing file is never replaced; for the few
-    // milliseconds between the two calls it is an empty file.
+    // No hard links (FAT/exFAT, some SMB/FUSE): reserve the name with an exclusive create, then rename over it.
     await reserveAndRename(from, to, signal);
     return;
   }
@@ -281,7 +275,7 @@ async function publish(from, to, signal) {
 async function reserveAndRename(from, to, signal) {
   await (await fs.open(to, 'wx')).close();
   const dropPlaceholder = async () => {
-    try { if ((await fs.stat(to)).size === 0) await fs.unlink(to); } catch { /* already gone */ }
+    try { if ((await fs.stat(to)).size === 0) await fs.unlink(to); } catch {}
   };
   if (signal.aborted) {
     await dropPlaceholder();

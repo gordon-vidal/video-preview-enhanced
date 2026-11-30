@@ -1,7 +1,4 @@
 'use strict';
-// Picks and downloads an ffmpeg build that fits this machine, then verifies it.
-// Downloads go through the proxy from VS Code's http.proxy setting or HTTPS_PROXY
-// (setAgentFor; see src/proxy.js).
 
 const fs = require('fs');
 const path = require('path');
@@ -13,15 +10,12 @@ const { run } = require('./ffmpeg');
 const UA = { 'User-Agent': 'video-preview-enhanced-vscode', Accept: 'application/vnd.github+json' };
 const BTBN_DL = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/';
 const RIEDL = 'https://ffmpeg.martin-riedl.de/redirect/latest';
-// A connection that sends nothing for this long fails instead of hanging the setup.
 const IDLE_TIMEOUT_MS = 30000;
 
-// url -> https.Agent or undefined: the proxy tunnel, when one is configured.
 let agentFor = () => undefined;
 function setAgentFor(fn) { agentFor = fn || (() => undefined); }
 
-// https, or plain http to this machine only (the tests' fake download server). A redirect
-// to http: anywhere else fails, so a download never leaves TLS.
+// Redirects to http: anywhere but this machine fail, so a download never leaves TLS.
 function client(url) {
   const u = new URL(url);
   if (u.protocol === 'https:') return https;
@@ -52,7 +46,6 @@ function get(url, { json = false, redirects = 6, signal } = {}) {
   });
 }
 
-/** Streams url to dest and resolves with its SHA-256. A stalled or cancelled (signal) download rejects. */
 function download(url, dest, onBytes, signal, redirects = 6) {
   return new Promise((resolve, reject) => {
     if (!/^https:/i.test(url)) { try { client(url); } catch (e) { reject(e); return; } }
@@ -81,19 +74,13 @@ function download(url, dest, onBytes, signal, redirects = 6) {
   });
 }
 
-/** Approximate download size in MB of the recommended build (shown before anything is fetched). */
 function downloadSizeMB(os = process.platform, arch = process.arch) {
   if (os === 'darwin') return 60;
   if (os === 'win32') return arch === 'arm64' ? 54 : 77;
   return 135;
 }
 
-/**
- * Highest BtbN FFmpeg release line whose NVENC headers match an NVIDIA driver version
- * (ADR 0002): n9.0+ needs NVENC API 13.1 (driver 610+),
- * n8.0/n8.1 uses SDK 13.0 (driver 570+), earlier lines use SDK 11.1 (driver 471.41+).
- * Returns null when no cap applies (no NVIDIA GPU, unknown driver, or driver >= 610).
- */
+// n9.0+ needs NVENC API 13.1 (driver 610+), n8.0/n8.1 SDK 13.0 (driver 570+), earlier lines SDK 11.1 (driver 471.41+).
 function nvidiaLineMax(driver) {
   const m = /^(\d+)(?:\.(\d+))?/.exec(String(driver || '').trim());
   if (!m) return null;
@@ -103,15 +90,7 @@ function nvidiaLineMax(driver) {
   return { major: 7, minor: 1 };
 }
 
-/**
- * Chooses a build for this machine. Returns
- * { source, label, licence, files: [{url, sha256Url | sha256, name}], sizeMB, note }.
- *
- * Uses BtbN's LGPL builds (matching this MIT extension). When an NVIDIA GPU and driver
- * version are detected, selects the highest release line compatible with that driver's
- * NVENC API (e.g. n8.1 for driver 570-609, n9.0 for 610+), falling back to the lowest
- * available release line if BtbN has retired older lines.
- */
+// LGPL builds only (licence: never GPL).
 async function chooseBuild(hw, { base = BTBN_DL } = {}) {
   if (hw.os === 'darwin') {
     const arch = hw.arch === 'arm64' ? 'arm64' : 'amd64';
@@ -127,8 +106,7 @@ async function chooseBuild(hw, { base = BTBN_DL } = {}) {
   // Shared builds are about half the size on Windows; Linux uses the static ones (no library path to set up).
   const variant = hw.os === 'win32' ? 'lgpl-shared' : 'lgpl';
   const extRe = ext.replace('.', '\\.');
-  // checksums.sha256 lists every asset of a release with its hash; reading it
-  // needs no GitHub API call (and so no API rate limit).
+  // checksums.sha256 needs no GitHub API call, so no API rate limit.
   const text = await get(`${base}latest/checksums.sha256`);
   const latest = text.split(/\r?\n/).map((l) => /^([0-9a-f]{64})\s+\*?(\S+)$/i.exec(l.trim())).filter(Boolean)
     .map((m) => ({ sha256: m[1].toLowerCase(), name: m[2], url: `${base}latest/${m[2]}` }));
@@ -159,8 +137,6 @@ async function chooseBuild(hw, { base = BTBN_DL } = {}) {
 }
 
 /**
- * The release line of an ffmpeg from its `-version` banner ('ffmpeg version n9.0-12-g...', '8.1-full_build...'), or
- * null for master and dated git builds, whose NVENC headers the banner does not tell.
  * @param {string} version
  * @returns {{ major: number, minor: number }|null}
  */
@@ -170,13 +146,10 @@ function ffmpegLine(version) {
 }
 
 const above = (a, b) => a.major > b.major || (a.major === b.major && a.minor > b.minor);
-/** The driver a release line's NVENC needs (nvidiaLineMax in reverse): 9.x 610, 8.x 570. */
+// Inverse of nvidiaLineMax: keep both in sync.
 const lineDriver = (l) => (l.major >= 9 ? '610' : l.major >= 8 ? '570' : null);
 
 /**
- * The download entry of the setup list. Recommended when no ffmpeg is found, and when the ffmpeg found cannot encode
- * on the GPU (NVENC) with this NVIDIA driver (the encoder check saw it: driverNotice, or its release line is newer than
- * the driver allows) while the download is the line that matches the driver (chooseBuild capped it).
  * @param {{ build: any, found?: { version?: string, source?: string }|null, nvidiaDriver?: string|null,
  *   driverNotice?: { minDriver?: string|null }|null }} o
  * @returns {{ id: 'build', label: string, description: string, detail: string, recommended: boolean, mismatch: { have: string, need: string, buildLine: string } | null }}
@@ -237,13 +210,7 @@ function findBinary(dir, name) {
   return null;
 }
 
-/**
- * Downloads, verifies and unpacks a build. Returns { ffmpeg, ffprobe, dir }.
- * Always unpacks into a new folder, so the build in use stays intact until the
- * caller switches over; a failed or cancelled (signal) install removes its folder.
- * opts.extract(archive, dir) replaces the unpack: it returns { ffmpeg, ffprobe } it
- * extracted (src/remoteff.js keeps only those two).
- */
+// Always unpack into a new folder: the build in use stays intact until the caller switches over.
 async function installBuild(build, storageDir, onProgress, signal, opts = {}) {
   const root = path.join(storageDir, 'ffmpeg-builds');
   const hash = crypto.createHash('sha1').update(build.files.map((f) => f.url).join('|')).digest('hex').slice(0, 10);
@@ -274,9 +241,7 @@ async function unpackInto(build, dir, root, id, onProgress, signal, extract) {
       await fs.promises.unlink(archive).catch(() => {});
       continue;
     }
-    // bsdtar (Windows 10+, macOS) and GNU tar (Linux, .tar.xz) both unpack these.
-    // On Windows use the system bsdtar explicitly: Git's GNU tar (often on PATH)
-    // reads "C:" as a remote host and can't unpack zips.
+    // Windows: use the system bsdtar; Git's GNU tar (often on PATH) reads "C:" as a remote host and can't unpack zips.
     const tar = process.platform === 'win32' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
     const r = await run(tar, ['-xf', archive, '-C', dir], 10 * 60 * 1000);
     if (r.code !== 0) throw new Error(`could not unpack ${f.name}: ${r.stderr.trim()}`);
@@ -291,18 +256,14 @@ async function unpackInto(build, dir, root, id, onProgress, signal, extract) {
     await fs.promises.chmod(ffprobe, 0o755);
   }
   if (onProgress) onProgress(1);
-  // Remove older managed builds (best effort: one still running may be locked on Windows; the next install retries).
+  // Best effort: a build still running may be locked on Windows; the next install retries.
   for (const other of fs.readdirSync(root)) {
     if (other !== id) await fs.promises.rm(path.join(root, other), { recursive: true, force: true }).catch(() => {});
   }
   return { ffmpeg, ffprobe, dir };
 }
 
-/**
- * Keeps what playback needs: ffmpeg, ffprobe and (shared builds) their DLLs.
- * Drops ffplay (a player with its own window), headers, HTML docs, encoder presets, and on Windows the
- * import libraries (the DLLs live in bin/). Licence files stay.
- */
+// Licence files must stay.
 async function prune(dir) {
   const stack = [dir];
   while (stack.length) {

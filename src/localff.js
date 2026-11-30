@@ -1,8 +1,4 @@
 'use strict';
-// "Use an ffmpeg I already have…": the user points at ffmpeg(.exe), a folder that
-// holds it (a build's root with bin/ inside is fine), or a downloaded archive
-// (.zip, .7z, .tar.xz), which is unpacked into the extension's storage like a
-// managed download. It must run (`ffmpeg -version`) and come with ffprobe.
 
 const fs = require('fs');
 const path = require('path');
@@ -13,7 +9,6 @@ const EXE = process.platform === 'win32' ? '.exe' : '';
 const ARCHIVE_RE = /\.(zip|7z|tar\.xz|txz|tar\.gz|tgz|tar)$/i;
 const MAX_DEPTH = 4;
 
-/** ffmpeg and ffprobe in dir: dir itself, dir/bin, then a few levels down (an unpacked build). */
 function findIn(dir) {
   const names = [`ffmpeg${EXE}`, `ffprobe${EXE}`];
   const has = (d) => names.every((n) => fs.existsSync(path.join(d, n)));
@@ -33,7 +28,6 @@ function findIn(dir) {
   return null;
 }
 
-/** Unpacks an archive into <storageDir>/ffmpeg-local/<id>; returns that folder. A failed unpack leaves nothing. */
 async function unpack(archive, storageDir, runFn = run) {
   const id = `${crypto.createHash('sha1').update(path.resolve(archive)).digest('hex').slice(0, 8)}-${Date.now().toString(36)}`;
   const dir = path.join(storageDir, 'ffmpeg-local', id);
@@ -48,10 +42,6 @@ async function unpack(archive, storageDir, runFn = run) {
   return dir;
 }
 
-/**
- * Resolves what the user picked to { ffmpeg, ffprobe, version, unpackedTo? }, or throws
- * an Error saying what is wrong. opts: { storageDir, run }.
- */
 async function resolveLocal(picked, opts = {}) {
   const runFn = opts.run || run;
   let st;
@@ -89,10 +79,6 @@ async function resolveLocal(picked, opts = {}) {
   return { ...found, version: line, unpackedTo };
 }
 
-/**
- * Where ffmpeg is commonly installed besides PATH (winget, Chocolatey, Scoop, Homebrew, MacPorts, Snap,
- * hand-unpacked builds). Only existence checks here; the caller verifies with `ffmpeg -version`.
- */
 function commonLocations(env = process.env, platform = process.platform) {
   const out = [];
   const add = (...p) => { if (p.every(Boolean)) out.push(path.join(...p)); };
@@ -121,7 +107,6 @@ function listDirs(dir) {
   try { return dir ? fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name) : []; } catch { return []; }
 }
 
-/** The first ffmpeg in commonLocations() that runs (`-version`, nothing decoded), or null. */
 async function findInstalled({ env, platform, runFn = run } = {}) {
   // review.cmd -NoFfmpeg sets this, to try setup as on a machine without ffmpeg.
   if ((env || process.env).VPE_FFMPEG_SEARCH === 'off') return null;

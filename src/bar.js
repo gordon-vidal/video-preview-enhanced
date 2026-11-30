@@ -1,10 +1,6 @@
 'use strict';
-// The player's bar (seek bar and buttons) of the unified page (src/unified-html.js, one page for 1 to N videos).
-// Compare's layout, swap, sync and panel buttons are in #cmpGroup,
-// hidden until the page holds two videos or more (media/player-ui.js render).
 const { ICONS } = require('../media/ui-primitives.js');
 
-// Every bar icon: an 18 px box on a 24-unit grid with 1.6 stroke (= 1.20 px rendered) and uniform ~14.4-15u vertical span.
 const STROKE = '1.6';
 const svg = (body, cls = '') => {
   const variant = cls ? ' class="' + cls + '"' : '';
@@ -29,17 +25,11 @@ const icons = {
     '<path d="M10 3h4l.7 2.6 2.1 1.2 2.6-.7 2 3.5-1.9 1.9v2.4l1.9 1.9-2 3.5-2.6-.7-2.1 1.2L14 22h-4l-.7-2.2-2.1-1.2-2.6.7-2-3.5 1.9-1.9v-2.4L2.6 9.6l2-3.5 2.6.7 2.1-1.2Z" transform="translate(0 -.5)"/>'),
   full: svg('<path d="M4 9V4h5m11 5V4h-5M4 15v5h5m11-5v5h-5"/>'),
 };
-// The range buttons show the letters of their keys and of the pins on the seek bar (A, B), not an icon.
 const rangeLabel = (letter) => '<span class="rngl" aria-hidden="true">' + letter + '</span>';
-/** A step button with its step size badge (media/controls.js drawStepBadges fills it; a click opens the size popover). */
 const stepButton = (id, title, label, key, icon) => '<span class="badgew stepw">' +
   '<button id="' + id + '" class="ib" title="' + title + '" aria-label="' + label + '" aria-keyshortcuts="' + key + '">' + icon + '</button>' +
   '<button id="' + id + 'Size" class="badge stepsz mono" data-default="1" title="Step size: 1 frame. Click to change"' +
   ' aria-label="Step size: 1 frame" aria-expanded="false" aria-controls="panel">1f</button></span>';
-/**
- * The speed button with its reset badge (shown while the speed is not 1×; a click goes back to 1×; media/player-ui.js
- * drawBar).
- */
 const speedButton = () => '<span class="badgew ratew">' +
   '<button id="rate" class="ib speed mono" title="Speed: click, or scroll to change (Shift+scroll: fine)" aria-label="Speed 1×"' +
   ' aria-expanded="false" aria-controls="panel">1×</button>' +
@@ -56,14 +46,10 @@ const pictures = [
   svg(frame + '<path d="M9 9h6v6H9Zm3 0v6m-3-3h6"/>', 'i-actual'),
 ].join('');
 
-/** The Compare button: the Capture toggle (media/player-ui.js sets aria-pressed, its title and its label). */
 const playerCompareButton = (visible) => `    <button id="startCompareBtn" class="ib" title="Compare" aria-label="Compare"` +
   `${visible ? '' : ' hidden'}>${icons.compare}</button>
 `;
 
-// The folder capsule (single player of a file only): previous / next video of the playing file's folder around its
-// place in it ("2/5"), which also opens and closes the folder rail. Hidden until the page knows the folder has more
-// than one video (media/folder-rail.js); never for URLs, image sequences or Compare.
 const chevron = (d) => '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + STROKE +
   '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + d + '"/></svg>';
 const folderCapsule = `    <div id="folderCap" class="folder-cap" role="group" aria-label="Folder" hidden>
@@ -73,11 +59,8 @@ const folderCapsule = `    <div id="folderCap" class="folder-cap" role="group" a
     </div>
 `;
 
-/** One button of the Compare capsule: hidden until the controller shows it (media/player-ui.js render). */
 const cmpButton = (id, title, icon, label = title, extra = '') => `      <button id="${id}" class="ib" title="${title}" aria-label="${label}"${extra} hidden>${icon}</button>
 `;
-// The Compare capsule (two videos or more): layouts, Swap, Sync and the Compare panel, right before the Compare / Capture
-// toggle. Same order and names the controller used to inject; the capsule itself is hidden below two videos.
 const compareCapsule = `    <div id="cmpGroup" class="cmp-group" role="group" aria-label="Compare controls" hidden>
 ${cmpButton('spotlightBtn', 'Spotlight', ICONS.spotlight)}${cmpButton('gridBtn', 'Equal Grid', ICONS.grid)}${
   cmpButton('splitBtn', 'Split Wipe (2 videos)', ICONS.split)}${cmpButton('swapBtn', 'Swap sides  X', ICONS.swap)}${
@@ -85,9 +68,6 @@ ${cmpButton('spotlightBtn', 'Spotlight', ICONS.spotlight)}${cmpButton('gridBtn',
   cmpButton('cmpBtn', 'Compare: videos, offsets, clock, sound', ICONS.cmpPanel, 'Compare', ' aria-expanded="false" aria-controls="panel"')}    </div>
 `;
 
-/**
- * The bar's markup. `canCompare`: shows the Compare button; `folder`: the player of a file (adds the folder capsule).
- */
 function barHtml({ canCompare = true, folder = false } = {}) {
   return `<div id="bar">
   <div id="seekRow">

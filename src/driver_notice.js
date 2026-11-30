@@ -1,7 +1,5 @@
 'use strict';
-// The notice shown when this ffmpeg's NVENC refuses the installed NVIDIA driver (transcode_probe.parseNvencDriverError).
-// Maintainer decision 2026-11-27: lead with what failed and what it costs, offer a matching ffmpeg first, then a driver
-// update, then keeping the slower encoder. Only encoding fails: GPU decoding still works, so the text never says it.
+// Only NVENC encoding fails; GPU decoding still works, so the notice must not say the GPU is broken.
 
 const DRIVER_PAGE = 'https://www.nvidia.com/Download/index.aspx';
 const SETUP = 'Set up matching ffmpeg';
@@ -9,15 +7,13 @@ const DRIVER = 'Update NVIDIA driver';
 const KEEP_CPU = 'Keep CPU encoding';
 const KEEP_OTHER = 'Keep current encoder';
 
-/** '610.00' -> '610'; '570.65' stays. */
 function version(v) {
   return String(v).replace(/\.0+$/, '');
 }
 
 /**
  * @param {{ notice?: { minDriver?: string|null }|null, installedDriver?: string|null, host?: string|null,
- *   otherGpuEncoder?: boolean }} o host: the remote machine's name in a remote window (its ffmpeg and driver);
- *   otherGpuEncoder: another GPU encoder (Quick Sync, AMF ...) works, so Live transcode does not fall to the CPU.
+ *   otherGpuEncoder?: boolean }} o
  * @returns {{ text: string, severity: 'warning', actions: Array<{ id: 'setup'|'driver'|'keep', label: string }> }}
  */
 function driverNotice(o = {}) {
@@ -42,9 +38,7 @@ function driverNotice(o = {}) {
 }
 
 /**
- * Shows the notice and carries out the choice. 'keep' and closing do nothing more: the caller has already recorded
- * this ffmpeg + driver pair, so the notice does not come back for it.
- * @param {any} vscode the VS Code API (window, env, Uri)
+ * @param {any} vscode
  * @param {ReturnType<typeof driverNotice>} model
  * @param {{ setupFfmpeg: () => any }} deps
  * @returns {Promise<'setup'|'driver'|'keep'|null>}

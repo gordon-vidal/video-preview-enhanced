@@ -1,20 +1,8 @@
 'use strict';
-// Host decoders for the unified viewer's clips that are not a file read in blocks (src/unified-viewer.js
-// deps.openSequence and deps.openUrlStream, docs/adr/0005-typescript-oop-and-headless-session.md):
-//
-// - an image sequence: the page's frame player (media/frame-player.js) asks for pictures ('frames'), each one goes
-//   back as a 'frame' with the file's bytes;
-// - a video URL (Open Video URL…, docs/urls.md): native ffmpeg plays streams and anything the decoder rule
-//   gives it; otherwise the page's built-in decoder reads blocks over HTTP (urlsource.HttpFile / HlsFile) by clip id.
-//   Either way the page is told with a 'libav' message (its player restarts with that decoder) once the URL is known.
-//
-// Everything from src/extension.js (ffmpeg, the decoder rule, the proxy) is injected, so a Node test drives both.
 const fs = require('fs');
 
 // checkJs: start
-/** The frame player's largest request: 121 frames ahead (the target included) and 4 behind. */
 const MAX_FRAME_REQUEST = 125;
-/** One block read over the network at most (as a file's, src/read-block.js). */
 const MAX_BLOCK = 8 * 1024 * 1024;
 
 /** @param {any} e */
@@ -26,8 +14,6 @@ const errText = (e) => (e && e.message) || String(e);
  */
 
 /**
- * What the page needs to know about an image sequence before it starts its frame player: frame count, rate,
- * duration and an estimated size (the average of the first 50 files).
  * @param {{ files: string[], dir: string, name: string }} seq @param {number} fps
  * @param {(f: string) => Promise<{ size: number }>} [stat]
  */
@@ -39,10 +25,9 @@ async function sequenceFacts(seq, fps, stat = (f) => fs.promises.stat(f)) {
   return { fps: rate, frames: seq.files.length, duration: seq.files.length / rate, size };
 }
 
+// Answer every index, empty when unreadable, or the frame player keeps the request in flight forever.
 /**
- * An image sequence's decoder: answers the frame player's 'frames' requests in order, one 'frame' per index, with the request's `req` (empty
- * when unreadable, or the player keeps it in flight forever).
- * @param {{ source?: any }} c  c.source: { files }
+ * @param {{ source?: any }} c
  * @param {SourceIo} io
  * @param {{ readFile?: (f: string) => Promise<Uint8Array> }} [o]
  */
@@ -83,27 +68,24 @@ function createSequenceDecoder(c, io, o = {}) {
 
 /**
  * @typedef {object} UrlDeps
- * @property {any} urlsource  src/urlsource.js
- * @property {() => any} netOpts  { agentFor, proxyFor, maxHeight } (src/extension.js netOpts)
- * @property {() => Promise<any>} tools  native ffmpeg, or null (also when it may not run here)
- * @property {(t: any, input: any, signal: AbortSignal) => Promise<any>} probe  ffprobe of the URL
- * @property {(info: any, plan: any) => any} ffInput  what ffmpeg reads (src/ffmpeg.js inputArgs)
- * @property {(o: { t: any, pr: any, stream: boolean, forced?: boolean }) => any} decide  decide.decide() for a URL
+ * @property {any} urlsource
+ * @property {() => any} netOpts
+ * @property {() => Promise<any>} tools
+ * @property {(t: any, input: any, signal: AbortSignal) => Promise<any>} probe
+ * @property {(info: any, plan: any) => any} ffInput
+ * @property {(o: { t: any, pr: any, stream: boolean, forced?: boolean }) => any} decide
  * @property {(o: { t: any, pr: any, d: any, input: any, io: SourceIo, onFail: (err: any) => void }) => any} openNative
- *   a NativeDecoder for the URL, already connected to io
- * @property {() => any} [view]  the last picture size, for HLS "Auto"
- * @property {() => boolean} [builtinOnly]  the decoder setting is 'builtin'
- * @property {() => string} [why]  why ffmpeg is not offered here (Restricted Mode, a remote window ...), or ''
- * @property {(plan: any, opts: any) => Promise<any>} [firstBytes]  an HLS stream's first bytes (its timeline's start)
- * @property {(plan: any) => string} [planText]  the log's words for an HLS plan (variants, renditions; src/framelink.js)
- * @property {string} [libavVariant]  the bundled decoder build's name, for the log
+ * @property {() => any} [view]
+ * @property {() => boolean} [builtinOnly]
+ * @property {() => string} [why]
+ * @property {(plan: any, opts: any) => Promise<any>} [firstBytes]
+ * @property {(plan: any) => string} [planText]
+ * @property {string} [libavVariant]
  */
 
+// The page's first messages are dropped while the URL is inspected: the 'libav' restart makes its player ask again.
 /**
- * A video URL's decoder (see the file comment). The page's first messages (from its native placeholder player) are
- * dropped while the URL is inspected: the 'libav' message that follows restarts the page's player for the decoder
- * chosen, and that one asks again.
- * @param {{ label: string, source?: any }} c  c.source: { url }
+ * @param {{ label: string, source?: any }} c
  * @param {SourceIo} io
  * @param {UrlDeps} deps
  */
@@ -144,7 +126,6 @@ function createUrlDecoder(c, io, deps) {
     if (net) { net.close(); net = null; }
   }
 
-  /** The HLS quality menu for the page ('stream'): the variants, the pick and what plays. */
   function postStream() {
     if (!plan || !plan.master || plan.variants.length < 2 || live) { io.postRaw({ type: 'stream' }); return; }
     io.postRaw({
@@ -157,11 +138,7 @@ function createUrlDecoder(c, io, deps) {
     });
   }
 
-  /**
-   * The HLS stream's WebVTT subtitle renditions, given to the page as loaded subtitle files; kept across quality
-   * changes. `file`: the opened HlsFile (its first bytes give the timeline's start).
-   * @param {AbortSignal} signal @param {any} file
-   */
+  /** @param {AbortSignal} signal @param {any} file */
   async function sendHlsSubs(signal, file) {
     if (!plan || !plan.master || live || !plan.master.media.some((/** @type {any} */ m) => m.type === 'SUBTITLES' && m.url)) return;
     const opts = { ...deps.netOpts(), signal };
@@ -197,7 +174,6 @@ function createUrlDecoder(c, io, deps) {
       t, pr, d, input: deps.ffInput(info, plan), io,
       onFail: (err) => {
         if (disposed || signal.aborted) return;
-        // Not remembered (no file): this clip tries the built-in decoder.
         io.log(`native ffmpeg can't play this URL (${errText(err)}); trying the built-in decoder`);
         noNative = errText(err) || 'ffmpeg failed';
         open();
@@ -219,7 +195,7 @@ function createUrlDecoder(c, io, deps) {
     const red = U.redact(url);
     netFailed = false;
     let host = '';
-    try { host = new URL(url).host; } catch { /* checked before */ }
+    try { host = new URL(url).host; } catch {}
     status(`Connecting to ${host}…`);
     let info;
     try { info = await U.inspect(url, opts); } catch (e) {
@@ -265,7 +241,6 @@ function createUrlDecoder(c, io, deps) {
       io.log(`decoder: ${d.use === 'native' ? `native ffmpeg (${d.method})` : 'built-in'}: ${stream ? `${info.kind} stream` : d.reason}`);
       if (d.use === 'native') { startNative(t, pr, d, info, signal); return; }
     }
-    // The built-in decoder, reading over HTTP.
     try {
       if (info.kind === 'dash') throw new U.NeedsFfmpeg(live ? 'A live DASH stream' : 'A DASH stream');
       if (info.kind === 'hls') {
@@ -307,14 +282,13 @@ function createUrlDecoder(c, io, deps) {
     sendHlsSubs(signal, U.HlsFile && net instanceof U.HlsFile ? net : null);
   }
 
-  /** The built-in decoder can't play this URL: say why, and offer ffmpeg where it would run. @param {any} e @param {any} t @param {string} probeError */
+  /** @param {any} e @param {any} t @param {string} probeError */
   function failUrl(e, t, probeError) {
     if (!e.needsFfmpeg) { fail(e); return; }
     let hint = '';
     let action = null;
     const why = deps.why ? deps.why() : '';
-    // ffprobe's and native ffmpeg's own words may quote the URL (its path, a token in its query): they are in the
-    // host log already (open, startNative); the page gets a fixed sentence.
+    // ffprobe's and ffmpeg's own words may quote the URL (path, query tokens): the page gets a fixed sentence.
     if (probeError) {
       hint = 'ffmpeg could not open it either. Details are in the Video Preview Enhanced output.';
     } else if (noNative) {
@@ -333,10 +307,8 @@ function createUrlDecoder(c, io, deps) {
   return {
     /** @param {any} m */
     handle(m) { return inner ? inner.handle(m) : undefined; },
-    /**
-     * A block of the URL for the page's built-in decoder; null while none is open. An empty answer is a read error.
-     * @param {number} pos @param {number} len @returns {Promise<Uint8Array | null>}
-     */
+    // An empty answer is a read error.
+    /** @param {number} pos @param {number} len @returns {Promise<Uint8Array | null>} */
     async readBlock(pos, len) {
       const n = net;
       if (!n || !Number.isSafeInteger(pos) || pos < 0 || !(len > 0)) return null;
@@ -349,7 +321,7 @@ function createUrlDecoder(c, io, deps) {
         return new Uint8Array(0);
       }
     },
-    /** The ⚙ panel's Quality page (HLS): 'auto' or a variant index; the page restarts from the same moment. @param {'auto' | number} p */
+    /** @param {'auto' | number} p */
     setQuality(p) {
       if (!plan || !plan.master) return undefined;
       if (p !== 'auto' && !(Number.isInteger(p) && p >= 0 && p < plan.variants.length)) return undefined;

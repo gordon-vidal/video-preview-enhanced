@@ -1,5 +1,4 @@
 'use strict';
-// Shorten FFmpeg's presentation edits without moving the media samples or their chunk offsets.
 const fs = require('fs/promises');
 
 function* boxes(buf, start = 0, end = buf.length) {
@@ -27,8 +26,7 @@ function keepFirstVideoSync(buf, track) {
   if (sync.end - sync.start < 8) throw new Error('Invalid movie sync table');
   const count = buf.readUInt32BE(sync.start + 4);
   if (sync.start + 8 + count * 4 > sync.end) throw new Error('Invalid movie sync table');
-  // A non-IDR recovery picture advertised as sync can cause readers to skip the
-  // retained references when opening an edit. Only advertise the chosen entry point.
+  // Mark only the chosen entry point sync: a non-IDR recovery picture marked sync makes readers skip references.
   if (count > 1) buf.writeUInt32BE(1, sync.start + 4);
 }
 
@@ -85,7 +83,7 @@ async function trimMovie(file, duration, singleVideoSync = false) {
       const length = n === 1 && bytesRead === 16 ? Number(header.readBigUInt64BE(8)) : n || size - pos;
       if (length < prefix || length > size - pos) break;
       if (header.toString('ascii', 4, 8) === 'moov') {
-        const data = Buffer.alloc(length - prefix); // read only the index, even for a large clip
+        const data = Buffer.alloc(length - prefix);
         const at = pos + prefix;
         if ((await fd.read(data, 0, data.length, at)).bytesRead !== data.length) break;
         shortenMovie(data, duration, singleVideoSync);

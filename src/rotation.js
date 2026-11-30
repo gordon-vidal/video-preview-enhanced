@@ -1,15 +1,12 @@
 'use strict';
-// Display rotation of MP4/MOV/3GP/M4V files (phone videos): the video track's tkhd matrix.
-// Returns 0, 90, 180 or 270 (degrees clockwise to turn the decoded picture for display).
+// Returns 0, 90, 180 or 270: degrees clockwise to turn the decoded picture for display.
 
 const fs = require('fs');
 
-// Top-level boxes walked to find moov. Real files have a handful before it (ftyp, free, mdat);
-// without a cap a file of tiny boxes kept this synchronous walk on the extension host thread for
-// one read per 8 bytes (security review 2026-11-19 #4).
+// Cap: a file of tiny boxes would otherwise keep this synchronous walk busy on the extension host thread.
 const MAX_TOP_BOXES = 1024;
 
-/** Iterates boxes in buf[start, end): yields { type, start (payload), end }. */
+// Yields { type, start, end }: start is the payload start, after the box header.
 function* boxes(buf, start, end) {
   let p = start;
   while (p + 8 <= end) {
@@ -36,7 +33,6 @@ function topLevelBoxSize(h, remaining) {
   return size >= 8 && size <= remaining ? size : 0;
 }
 
-/** Bound speculative reads even when the box table or moov is large. */
 async function readMoov(fd, fileSize, signal, maxBoxes = 32, maxBytes = 1024 * 1024) {
   const read = async (pos, len) => {
     signal?.throwIfAborted();

@@ -1,5 +1,4 @@
 'use strict';
-// Finds numbered image sequences: frame_0001.png, frame_0002.png, ...
 
 const fs = require('fs');
 const path = require('path');
@@ -13,7 +12,7 @@ function groupKey(name) {
 }
 
 /**
- * @param {string} target a folder, or one image inside a sequence
+ * @param {string} target
  * @returns {Promise<{dir: string, name: string, files: string[]}|null>}
  */
 async function findSequence(target) {

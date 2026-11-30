@@ -1,8 +1,5 @@
 // @ts-check
 'use strict';
-// The webview pages' asset helpers (the unified viewer's src/unified-html.js and src/unified-viewer.js): stylesheet and
-// script tags, the CSS and small scripts to inline, the frame server's connect-src entries. Pure apart from reading
-// media/ files once, so a Node test can check them without VS Code.
 const fs = require('fs');
 const path = require('path');
 
@@ -12,23 +9,17 @@ const INLINE_SCRIPT_MAX_BYTES = 16 * 1024;
 /** @type {Map<string, string>} */
 const mediaCache = new Map();
 
-/** Escape `</style` so inlined CSS can never end its `<style>` element early.
- * @param {string} css
- */
+/** @param {string} css */
 function escapeStyle(css) {
   return String(css).replace(/<\/style/gi, '<\\/style');
 }
 
-/** Escape `</script` and `<!--` so inlined JS can never end its `<script>` element early.
- * @param {string} js
- */
+/** @param {string} js */
 function escapeScript(js) {
   return String(js).replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--');
 }
 
 /**
- * Reads a static text asset under `mediaDir` once and keeps it in the host's memory.
- * Null when the file cannot be read (the caller falls back to the external URI).
  * @param {string} mediaDir
  * @param {string} file
  * @returns {string | null}
@@ -48,7 +39,6 @@ function readMediaAsset(mediaDir, file) {
 }
 
 /**
- * The CSS to inline (always: no unstyled first paint) and, on remote hosts, the small helper scripts.
  * @param {string} mediaDir
  * @param {{ cssFiles?: string[], scriptFiles?: string[], inlineScripts?: boolean }} o
  * @returns {{ inlineCss: string[], inlineScripts: Record<string, string> }}
@@ -74,7 +64,6 @@ function inlineAssetsFor(mediaDir, { cssFiles = [], scriptFiles = [], inlineScri
 }
 
 /**
- * The page's stylesheet tags (`<style>` when inlined, else `<link>`) and script tags (inlined where given).
  * @param {{ uri: (...p: string[]) => string, nonce: string, cssFiles: string[], scriptFiles: string[],
  *   inlineCss?: string[], inlineScripts?: Record<string, string> }} p
  */
@@ -89,10 +78,7 @@ function assetTags({ uri, nonce, cssFiles, scriptFiles, inlineCss, inlineScripts
   return { styles, scripts };
 }
 
-/**
- * The connect-src entries for native frames from the localhost frame server (src/frameserver.js).
- * @param {{ framePort?: number, transport: string, debug: boolean }} p
- */
+/** @param {{ framePort?: number, transport: string, debug: boolean }} p */
 function frameSourcesOf({ framePort, transport, debug }) {
   const loopback = framePort ? `127.0.0.1:${framePort}` : '';
   if (!loopback) return [];

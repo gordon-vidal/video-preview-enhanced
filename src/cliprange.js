@@ -82,8 +82,7 @@ function copyArgs(file, output, { video, streams, start, seek = start, duration,
     }
     audio.forEach((track, i) => {
       if (/^pcm_(?:[su]\d+(?:le|be)?|f(?:32|64)(?:le|be))$/.test(track.codec_name)) {
-        // MOV readers can decode an entire PCM packet across the edit boundary.
-        // Keep the PCM encoding and cut the samples before muxing.
+        // MOV readers decode a whole PCM packet across the edit boundary: keep PCM, cut the samples before muxing.
         args.push(`-c:a:${i}`, track.codec_name, `-filter:a:${i}`, `atrim=start=0:end=${seconds(duration)}`);
       }
     });

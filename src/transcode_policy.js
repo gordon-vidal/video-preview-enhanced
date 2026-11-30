@@ -1,6 +1,4 @@
 'use strict';
-// Pure activation, migration, remote H.264, bitrate budget and local stall policy for Live transcode (ADR 0002).
-// Zero I/O, zero VS Code dependencies — fully testable in Node.
 
 const { webcodecsPlays, FRAME_SERVER_BPS } = require('./decide');
 
@@ -13,19 +11,15 @@ const STALL_SETTLE_MS = 1500;
 const REMOTE_H264_AUTO_BPS = 12e6; // 12 Mb/s: transcode high-bitrate H.264 over remote links
 const REMOTE_H264_DOWNSCALE_BPS = 6e6; // 6 Mb/s when downscaling > 1.3x over remote links
 const ZOOM_UPGRADE_THRESHOLD = 1.5; // Compare tiles upgrade toward the source's size when zoomed in this far
-/** Live transcode resolutions a video tab can be fixed at (⚙ › Live transcode, transcodeResolution); 0 = Auto. */
 const RESOLUTIONS = [2160, 1440, 1080, 720, 480, 360];
 
-/** A stored or requested resolution: one of RESOLUTIONS, else 0 (Auto). @param {any} v @returns {number} */
+/** @param {any} v @returns {number} */
 function resolutionOf(v) {
   const n = Number(v);
   return RESOLUTIONS.includes(n) ? n : 0;
 }
 
 /**
- * Resolves the effective Live transcode mode (`auto | always | off`),
- * migrating the deprecated `remoteStream` setting when `transcode` is not explicitly set, and the retired
- * `ask` value (2026-11-23, ADR 0002) to `auto`.
  * @param {{ transcode?: string, transcodeExplicit?: boolean, remoteStream?: string, remoteStreamExplicit?: boolean }} o
  * @returns {'auto'|'always'|'off'}
  */
@@ -40,7 +34,6 @@ function resolveSetting(o = {}) {
   return MODES.includes(o.transcode) ? /** @type {any} */ (o.transcode) : 'auto';
 }
 
-/** Whether a probed video stream is HDR (PQ/HDR10, HLG, or Dolby Vision side data). */
 function isHdr(v) {
   if (!v) return false;
   if (v.dv) return true;
@@ -53,10 +46,7 @@ function isDvProfile5(v) {
   return !!(v && v.dv && v.dv.profile === 5) || /^ipt/i.test(String((v && v.colorSpace) || ''));
 }
 
-/**
- * Whether raw 8-bit 4:2:0 frame transfer locally exceeds the localhost frame server's comfortable capacity
- * (roughly above 4K 30 fps: 3840*2160*1.5*32 ≈ 398 MB/s).
- */
+// Roughly above 4K 30 fps: 3840*2160*1.5*32 ≈ 398 MB/s.
 function exceedsRawTransfer(v) {
   if (!v || !(v.width > 0 && v.height > 0)) return false;
   const fps = v.fps > 0 ? v.fps : 30;
@@ -64,10 +54,7 @@ function exceedsRawTransfer(v) {
 }
 
 /**
- * Whether a video stream can be direct-streamed (lossless H.264 bitstream copy via `-c:v copy`
- * without video re-encoding) into WebCodecs at the current output size, tier, and bitrate cap.
- *
- * @param {any} video Probed video stream metadata.
+ * @param {any} video
  * @param {{ tier?: number, h?: number, height?: number, w?: number, width?: number, maxKbps?: number, rotation?: number }} [opts]
  * @returns {boolean}
  */
@@ -91,11 +78,6 @@ function canDirectStreamVideo(video, opts = {}) {
   return true;
 }
 
-/**
- * Whether a video stream qualifies for Live transcode on a remote link (SSH/container/tunnel).
- * Always includes codecs WebCodecs can't play directly; also includes high-bitrate 8-bit H.264
- * when the source bitrate exceeds the configured cap or is high relative to the displayed size.
- */
 function remoteQualifies(v, { maxBitrateMbps = 0, viewHeight = 0 } = {}) {
   if (!v) return false;
   if (!webcodecsPlays(v)) return true;
@@ -109,7 +91,6 @@ function remoteQualifies(v, { maxBitrateMbps = 0, viewHeight = 0 } = {}) {
 }
 
 /**
- * Sensible automatic max bitrate cap (in kb/s) when `transcodeMaxBitrate` is 0 (Auto).
  * @param {{ w: number, h: number, fps?: number, remote?: boolean }} o
  * @returns {number}
  */
@@ -124,9 +105,8 @@ function autoMaxKbps({ w, h, fps = 30, remote = false }) {
   return remote ? Math.min(kbps, 20000) : kbps;
 }
 
+// Shared by the initial open and live cap updates, so Auto stays consistent.
 /**
- * Effective max bitrate cap in kb/s for a stream: explicit user cap if > 0 (clamped to MIN_BITRATE_KBPS),
- * else autoMaxKbps. Shared by initial open and live cap updates so Auto is always consistent.
  * @param {{ maxBitrateMbps?: number, w: number, h: number, fps?: number, remote?: boolean }} o
  * @returns {number}
  */
@@ -136,21 +116,14 @@ function effectiveMaxKbps(o) {
   return autoMaxKbps(o);
 }
 
-/** Calculate caps for the encoded tiles only. Auto budgets each tile for its own output.
- * @param {{w: number, h: number, fps?: number, remote?: boolean}[]} tiles
- */
+/** @param {{w: number, h: number, fps?: number, remote?: boolean}[]} tiles */
 function compareCapsKbps(tiles, maxBitrateMbps, split = true) {
   if (!(maxBitrateMbps > 0)) return tiles.map(autoMaxKbps);
   const share = maxBitrateMbps * 1000 / (split ? tiles.length : 1);
   return tiles.map(() => Math.max(MIN_BITRATE_KBPS, Math.floor(share)));
 }
 
-/**
- * Fit an encoded tile in source orientation, independently of the raw-frame transport budget.
- * `zoom` is the page's picture zoom: below ZOOM_UPGRADE_THRESHOLD a zoom in Fit mode keeps the cell's size (a small
- * Ctrl+wheel tweak must not restart ffmpeg); from there the tile grows toward the source (capped at the video's
- * height and maxHeight), and the shared bitrate cap (compareCapsKbps) still applies. Zooming back to Fit shrinks it.
- */
+// Below ZOOM_UPGRADE_THRESHOLD keep the cell's size: a small Ctrl+wheel tweak must not restart ffmpeg.
 function compareTileSize(video, maxHeight, { w, h, cols, rows, factor, zoom, actual } = {}, rotated = false) {
   const factorScale = Math.max(0.1, Math.min(64, Number(factor) || 1));
   const z = Number(zoom) > 0 ? Math.max(0.1, Math.min(64, Number(zoom))) : 0;
@@ -165,10 +138,8 @@ function compareTileSize(video, maxHeight, { w, h, cols, rows, factor, zoom, act
   return { w: wOut, h: hOut, fps: video.fps };
 }
 
+// HDR streams only with tone-mapping: remote in auto/always (it can't show HDR); local auto keeps the exact HDR path.
 /**
- * Decides what to do when a video opens.
- * Returns { action: 'stream' | 'skip', reason }.
- *
  * @param {{
  *   mode: 'auto'|'always'|'off',
  *   remote: string|undefined,
@@ -179,9 +150,6 @@ function compareTileSize(video, maxHeight, { w, h, cols, rows, factor, zoom, act
  *   compare?: boolean,
  *   toneMap?: { cpu: boolean, any: boolean },
  * }} o
- * `toneMap` is the host's tone-mapping support (src/transcode_args.js toneMapSupport). HDR (PQ, HLG, Dolby Vision 8.x)
- * streams only when it is available: over a remote link in auto/always (the remote window cannot show HDR anyway) and
- * in `always` elsewhere; a local or WSL window in auto keeps HDR on the exact native/WebGPU path.
  * @returns {{ action: 'stream'|'skip', reason: string, hdrTonemap?: boolean }}
  */
 function shouldTranscodeOnOpen(o) {
@@ -218,9 +186,6 @@ function shouldTranscodeOnOpen(o) {
 }
 
 /**
- * Evaluates whether a local native playback session has stalled on raw frame transfer
- * (not on decoding itself) and should switch to Live transcode.
- *
  * @param {{
  *   mode: 'auto'|'always'|'off',
  *   slowWindows: number,

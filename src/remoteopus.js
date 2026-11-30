@@ -1,6 +1,5 @@
 'use strict';
-// ffmpeg's Ogg transport supplies the encoder delay and exact final sample count. Keep those
-// on the host; the page receives independently decodable batches of raw Opus packets.
+// Encoder delay and the exact final sample count come from ffmpeg's Ogg transport: keep them on the host.
 class OggOpus {
   constructor(onPacket) {
     this.onPacket = onPacket;
@@ -31,7 +30,7 @@ class OggOpus {
           if (packet.length !== 19 || packet[9] !== 2 || packet[18] !== 0) throw new Error('Unsupported Opus header');
           this.preSkip = packet.readUInt16LE(10);
           this.head = new Uint8Array(packet);
-          this.head[10] = this.head[11] = 0; // trimming is explicit, including after seeks
+          this.head[10] = this.head[11] = 0;
         } else if (packet.subarray(0, 8).toString() !== 'OpusTags') {
           if (!this.head || !packet.length) throw new Error('Opus packet before header');
           const toc = packet[0];

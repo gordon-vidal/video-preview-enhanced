@@ -1,20 +1,5 @@
 'use strict';
-// A bidirectional model of a slow or flaky SSH link between the extension host and the webview, for testing
-// without a real remote: Layer 1/2 tests drive it with a virtual clock, a developer turns it on in real VS Code
-// with VPE_SIMULATE_LINK (src/extension.js deps.link, src/unified-viewer.js).
-//
-// Two pipes, `down` (host -> webview) and `up` (webview -> host). Each is a FIFO byte-budget queue: a message
-// takes bytes / rate to serialize, and nothing behind it starts before it ends, so one large batch delays every
-// later message and several Compare tiles sharing one simulator compete for the same bandwidth. After
-// serialization a message travels half the round trip (plus seeded jitter), so a small request and its reply
-// pay one full RTT. Blackout windows stall both pipes: nothing is sent or delivered inside one, and the
-// backlog drains in order afterwards (nothing is dropped or reordered, like TCP over a hiccuping link).
-//
-// Env knobs (read by the host):
-//   VPE_SIMULATE_LINK    a preset name, or key=val,... (mbps, down, up, rtt, jitter, blackout=dur/every, seed)
-//   VPE_SIMULATE_REMOTE  the window kind to pretend (ssh-remote, wsl ...); ssh-remote by default with a link
 
-// Real time, for production; tests inject a virtual clock instead.
 const realClock = {
   now: () => Date.now(),
   setTimeout: (fn, ms) => setTimeout(fn, ms),
@@ -25,13 +10,13 @@ const realClock = {
 /**
  * @typedef {object} LinkConfig
  * @property {string} [label]
- * @property {number} downMbps host -> webview, megabits per second
- * @property {number} upMbps webview -> host
- * @property {number} rttMs round trip: half of it each way
- * @property {number} [jitterMs] each message's one-way delay varies by up to +-jitterMs / 2
- * @property {number} [blackoutEveryMs] a blackout opens this often (first one this long after the start)
- * @property {number} [blackoutDurationMs] and lasts this long
- * @property {number} [seed] jitter's random seed (default 1)
+ * @property {number} downMbps
+ * @property {number} upMbps
+ * @property {number} rttMs
+ * @property {number} [jitterMs]
+ * @property {number} [blackoutEveryMs]
+ * @property {number} [blackoutDurationMs]
+ * @property {number} [seed]
  */
 
 /**
@@ -43,18 +28,17 @@ const realClock = {
 
 /**
  * @typedef {object} LinkStats
- * @property {number} downBytes sent so far, host -> webview
+ * @property {number} downBytes
  * @property {number} upBytes
  * @property {number} downMsgs
  * @property {number} upMsgs
- * @property {number} downPending sent but not delivered yet
+ * @property {number} downPending
  * @property {number} upPending
  * @property {boolean} inBlackout
  */
 
 /** @typedef {{ cancel: () => void, at: number, bytes: number }} LinkSend */
 
-/** Presets: what a developer picks from a name. */
 const LINK_PRESETS = Object.freeze({
   'fast-ssh': Object.freeze({ label: 'Fast SSH', downMbps: 25, upMbps: 25, rttMs: 15, jitterMs: 3 }),
   'typical-ssh': Object.freeze({ label: 'Typical SSH', downMbps: 8, upMbps: 8, rttMs: 40, jitterMs: 10 }),
@@ -76,7 +60,6 @@ function num(what, v, positive) {
 }
 
 /**
- * The full, checked config for any partial one.
  * @param {Partial<LinkConfig>} raw
  * @returns {Required<LinkConfig>}
  */
@@ -85,8 +68,7 @@ function normalizeConfig(raw) {
   const upMbps = num('upMbps', raw.upMbps ?? raw.downMbps, true);
   const blackoutEveryMs = num('blackoutEveryMs', raw.blackoutEveryMs ?? 0, false);
   const blackoutDurationMs = num('blackoutDurationMs', raw.blackoutDurationMs ?? 0, false);
-  // Whole milliseconds, with at least 1 ms open in every period: deliveries are whole-ms deadlines, so a blackout
-  // shorter than that, or a period with no open millisecond, could leave no deadline outside a blackout.
+  // Whole ms with at least 1 ms open per period: deliveries are whole-ms deadlines that must fall outside a blackout.
   if (!Number.isInteger(blackoutEveryMs) || !Number.isInteger(blackoutDurationMs)) {
     throw new Error(`link simulator: blackout times are whole milliseconds (got ${blackoutDurationMs} ms every ${blackoutEveryMs} ms)`);
   }
@@ -105,9 +87,6 @@ function normalizeConfig(raw) {
 }
 
 /**
- * A preset name (any case), `off` / `none` / '' (null: no simulation), or `key=val,...`:
- * mbps (both ways) or down / up (Mb/s), rtt and jitter (ms), blackout=<ms>/<every ms>, seed, preset=<name> as a base.
- * Throws an Error that says what was wrong.
  * @param {string | null | undefined} spec
  * @returns {Required<LinkConfig> | null}
  */
@@ -157,7 +136,8 @@ function parseLinkSpec(spec) {
   return normalizeConfig(cfg);
 }
 
-/** UTF-8 length of a string without Buffer or TextEncoder (this file also runs where only ES is typed). @param {string} s */
+// No Buffer or TextEncoder: this file also runs where only ES is typed.
+/** @param {string} s */
 function utf8Length(s) {
   if (/^[\x00-\x7f]*$/.test(s)) return s.length; // base64 and most JSON keys
   let n = 0;
@@ -171,9 +151,8 @@ function utf8Length(s) {
   return n;
 }
 
+// Never throws: cycles, getters and exotic objects count what can be counted.
 /**
- * About how many bytes a message costs on the wire: binary payloads at their size, strings as UTF-8, the rest as
- * JSON would write it. Never throws (cycles, getters, exotic objects count what can be counted).
  * @param {unknown} msg
  * @returns {number}
  */
@@ -221,7 +200,7 @@ function estimateMessageBytes(msg) {
   try { return size(msg, 0); } catch { return 0; }
 }
 
-/** A small seeded PRNG (mulberry32): the same seed gives the same jitter, run after run. @param {number} seed */
+/** @param {number} seed */
 function prng(seed) {
   let a = seed >>> 0;
   return () => {
@@ -233,19 +212,20 @@ function prng(seed) {
   };
 }
 
+// Arrivals never go backwards (FIFO).
 /**
  * @typedef {object} Dir one direction of the link
  * @property {number} bytesPerMs
- * @property {number} free when the pipe finishes what is queued
- * @property {number} last arrival of the newest message (arrivals never go backwards: FIFO)
- * @property {Array<{ at: number, deliver: (() => void) | null }>} queue sent, not yet delivered (a cancelled one leaves it)
+ * @property {number} free
+ * @property {number} last
+ * @property {Array<{ at: number, deliver: (() => void) | null }>} queue
  * @property {any} timer
  * @property {number} bytes
  * @property {number} msgs
  */
 
 /**
- * @param {Partial<LinkConfig> | string} config a config object (see LINK_PRESETS) or a spec string
+ * @param {Partial<LinkConfig> | string} config
  * @param {{ clock?: LinkClock, seed?: number, onError?: (e: unknown) => void }} [opts]
  */
 function createLinkSimulator(config, opts = {}) {
@@ -259,24 +239,23 @@ function createLinkSimulator(config, opts = {}) {
   const duration = cfg.blackoutDurationMs;
   let disposed = false;
 
-  /** When the blackout covering t ends, or -1 when t is not inside one. @param {number} t */
+  /** @param {number} t */
   const blackoutEnd = (t) => {
     if (!every || t - t0 < every) return -1;
     const start = t0 + Math.floor((t - t0) / every) * every;
     return t < start + duration ? start + duration : -1;
   };
-  /** The start of the first blackout after t (t itself is outside one). @param {number} t */
+  /** @param {number} t */
   const nextBlackout = (t) => t0 + (Math.floor(Math.max(0, t - t0) / every) + 1) * every;
-  /** When `need` ms of sending, started at `start`, are done: blackouts pause it. @param {number} start @param {number} need */
+  /** @param {number} start @param {number} need */
   const sendEnd = (start, need) => {
     if (!every || need <= 0) return start + need;
     let t = start;
     const out = blackoutEnd(t);
     if (out >= 0) t = out;
-    const room = nextBlackout(t) - t; // open time before the next blackout
+    const room = nextBlackout(t) - t;
     if (need <= room) return t + need;
-    // Every later period is open for `open` ms and dark for `duration`: whole periods are skipped by arithmetic, so a
-    // transfer of any length counts all its blackouts. (The epsilon keeps an exact multiple from rounding up a period.)
+    // Whole periods are skipped by arithmetic; the epsilon keeps an exact multiple from rounding up a period.
     const left = need - room;
     const open = every - duration;
     const skipped = Math.max(0, Math.ceil(left / open - 1e-9) - 1);
@@ -297,7 +276,7 @@ function createLinkSimulator(config, opts = {}) {
   /** @param {Dir} d @param {number} ms */
   const schedule = (d, ms) => { d.timer = clock.setTimeout(() => tick(d), Math.max(0, Math.ceil(ms))); };
 
-  /** The timer fired: deliver what is due, in order, then wait for the next. @param {Dir} d */
+  /** @param {Dir} d */
   const tick = (d) => {
     d.timer = null;
     if (disposed) return;
@@ -326,8 +305,7 @@ function createLinkSimulator(config, opts = {}) {
     const done = sendEnd(Math.max(now, d.free), bytes / d.bytesPerMs);
     d.free = done;
     const flight = cfg.rttMs / 2 + (cfg.jitterMs ? (rand() - 0.5) * cfg.jitterMs : 0);
-    // Whole milliseconds first, then the blackout test on that final deadline: rounding up must not land on a blackout's
-    // first millisecond. (A blackout end is rounded up too, and the test repeats for a period shorter than a millisecond.)
+    // Round to whole ms first, then test the blackout: rounding up must not land on a blackout's first ms.
     let at = Math.ceil(done + Math.max(0, flight));
     for (let end = blackoutEnd(at); end >= 0; end = blackoutEnd(at)) at = Math.ceil(end); // down: delivered when it is back
     at = Math.max(at, d.last, now);
@@ -349,10 +327,8 @@ function createLinkSimulator(config, opts = {}) {
     return { at, bytes, cancel };
   };
 
-  /** Channels still open (wrapChannel): the simulator's dispose() closes them, so none keeps its handles. */
   const channels = new Set();
 
-  /** Stops every pending delivery: nothing arrives after this, and the simulator takes no more messages. */
   const dispose = () => {
     disposed = true;
     for (const d of [down, up]) {
@@ -369,15 +345,8 @@ function createLinkSimulator(config, opts = {}) {
 
   return {
     config: cfg,
-    /** Host -> webview. `deliver` runs when the message arrives. Returns a handle (cancel), or null once disposed. */
     sendDown: (/** @type {unknown} */ msg, /** @type {() => void} */ deliver) => send(down, msg, deliver),
-    /** Webview -> host. */
     sendUp: (/** @type {unknown} */ msg, /** @type {() => void} */ deliver) => send(up, msg, deliver),
-    /**
-     * One user of the shared link (a player or a Compare panel): its messages queue with everyone's, and dispose()
-     * drops the ones it still has in flight, without a callback after it. (The bytes they already took from the pipe
-     * stay spent, as on a real connection.)
-     */
     wrapChannel: (/** @type {string} */ id) => {
       /** @type {Set<LinkSend>} */
       const mine = new Set();
@@ -398,7 +367,6 @@ function createLinkSimulator(config, opts = {}) {
         id,
         sendDown: via(down),
         sendUp: via(up),
-        /** Messages of this channel still in flight. */
         pending: () => mine.size,
         dispose: () => { closed = true; channels.delete(channel); for (const h of [...mine]) h.cancel(); },
       };
@@ -414,16 +382,15 @@ function createLinkSimulator(config, opts = {}) {
   };
 }
 
-/** One line for the log: what is being simulated. @param {Required<LinkConfig>} c */
+/** @param {Required<LinkConfig>} c */
 function describeLink(c) {
   const rate = c.downMbps === c.upMbps ? `${c.downMbps} Mb/s` : `${c.downMbps} down / ${c.upMbps} up Mb/s`;
   const dark = c.blackoutEveryMs ? `, ${c.blackoutDurationMs} ms blackout every ${c.blackoutEveryMs} ms` : '';
   return `${c.label}: ${rate}, ${c.rttMs} ms RTT, ${c.jitterMs} ms jitter${dark}, seed ${c.seed}`;
 }
 
+// A bad spec logs why and simulates nothing: a typo must never silently change the window.
 /**
- * The simulator the environment asks for, or null: VPE_SIMULATE_LINK unset, off or none. A bad spec logs why and
- * simulates nothing (so a typo never changes the window silently into something else).
  * @param {Record<string, string | undefined>} env
  * @param {(msg: string) => void} [log]
  * @param {Parameters<typeof createLinkSimulator>[1]} [opts]
@@ -444,10 +411,8 @@ function linkSimulatorFromEnv(env, log, opts) {
 }
 // checkJs: end
 
+// Only for what a window can do; real remote paths and URIs must keep using vscode.env.remoteName.
 /**
- * The remote window kind policy should see: VPE_SIMULATE_REMOTE when set (`off` = the real one), 'ssh-remote' while
- * VPE_SIMULATE_LINK is on, else vscode.env.remoteName. For what a window can do (native raw frames, Live transcode,
- * link-limited streaming); real remote paths and URIs keep using vscode.env.remoteName.
  * @param {{ env: { remoteName?: string } }} vscode
  * @param {Record<string, string | undefined>} [env]
  * @returns {string | undefined}
@@ -459,7 +424,7 @@ function effectiveRemoteName(vscode, env = process.env) {
   return vscode.env.remoteName;
 }
 
-/** True when the spec turns a simulation on (a spec that does not parse does not). @param {string | undefined} spec */
+/** @param {string | undefined} spec */
 function linkSpecActive(spec) {
   if (spec === undefined) return false;
   try { return parseLinkSpec(spec) !== null; } catch { return false; }

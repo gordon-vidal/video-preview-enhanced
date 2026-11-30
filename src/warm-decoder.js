@@ -1,52 +1,24 @@
 'use strict';
-// Live transcode's kept-running decoder (docs/remote.md).
-//
-// A paused jump outside what the host holds starts a new ffmpeg today: spawn, probe, open, hardware init (NVDEC/NVENC)
-// before the first frame, 100-300 ms on a 4K HEVC source. Here one ffmpeg with the stream's own pipeline (decode,
-// scale, tone-map, encode) keeps running, reading MPEG-TS on stdin. A jump spawns only a cheap copy remux of the source
-// from the target's keyframe (`-c copy`, no decoder: ~25 ms) and feeds its packets in. Frame-exact by timestamps:
-//
-// - The remux rewrites each packet's time (setts) onto the warm clock: the target frame at S (a segment start past
-//   anything fed before), the frames after it at S + n/fps, the frames before it (decoded for their references only) half
-//   a frame off that grid, so a select right after the decoder drops them. A frame is chosen as in the per-seek path:
-//   the source frame at the file's start + t (constant-rate sources whose frames sit on that grid only).
-// - Every segment starts with an end-of-sequence NAL (H.264 / HEVC), so the decoder treats its keyframe as a fresh start
-//   (an open-GOP CRA skips its leading pictures, as after a real seek) and gives up the old segment's held pictures.
-// - The encoder forces an IDR on the first frame of a segment (a jump of the warm clock, force_key_frames).
-// - The output is MPEG-TS: each frame's time says which segment it belongs to (older ones are dropped) and which frame
-//   it is; a frame out of sequence, or a first frame that is not an IDR with SPS/PPS, fails the segment and the stream
-//   goes back to ffmpeg per seek for this video.
-//
-// Pure helpers (arguments, MPEG-TS packets) plus WarmDecoder / WarmSegment (the process and a proc-like view of one
-// jump that src/stream.js treats as its video ffmpeg). Tests: test/host/warm_decoder_test.js.
 
 const { EventEmitter } = require('events');
 
 const TS = 188;
-// A warm process ends after this long without a segment (maintainer decision 2026-11-27).
 const WARM_IDLE_MS = 60000;
-// Sources whose packets go into MPEG-TS untouched and whose decoders honour an end-of-sequence NAL.
+// Only codecs that copy into MPEG-TS untouched and whose decoders honour an end-of-sequence NAL.
 const WARM_CODECS = ['h264', 'hevc'];
-// Encoders checked to force an IDR (with SPS/PPS) where asked; the others keep ffmpeg per seek.
+// Only encoders verified to force an IDR with SPS/PPS when asked; others keep ffmpeg per seek.
 const WARM_ENCODERS = ['libx264', 'h264_nvenc'];
 // Containers whose packets carry their own presentation times (not AVI, not raw streams).
 const WARM_CONTAINERS = /(^|,)(mov|mp4|m4a|3gp|3g2|mj2|matroska|webm|mpegts)(,|$)/;
-// The warm clock (seconds): the first segment starts about here (room for a long source GOP before it), each next one
-// this far past the latest time fed, and a new process starts before MPEG-TS's 33-bit 90 kHz clock wraps. Every
-// segment starts on the frame grid (firstS): 600 s is 0.386 of a frame off it at 23.976 fps.
+// Room for a long source GOP before the first segment; a new process starts before MPEG-TS's 33-bit clock wraps.
 const FIRST_S = 600;
 const GAP_S = 2;
 const WRAP_S = 2 ** 33 / 90000 - 600;
-// No picture this long after the target was fed: the process is stuck (fails the segment). Only the frames after the
-// target and the few the decoder holds are left to decode by then; the slowest first start measured is under 1 s.
+// The slowest first start measured is under 1 s.
 const STALL_MS = 5000;
-// An output frame off its grid slot by more than this share of a frame is out of sequence.
 const GRID_TOLERANCE = 0.15;
 
-/**
- * Why a source cannot use the kept-running decoder ('' when it can).
- * @param {any} probed src/ffmpeg.js probe result
- */
+/** @param {any} probed */
 function warmSourceRefusal(probed) {
   const v = probed && probed.video;
   if (!v) return 'no video';
@@ -55,63 +27,51 @@ function warmSourceRefusal(probed) {
   if (v.cfr !== true) return 'variable frame rate';
   if (/^(tt|bb|tb|bt)$/.test(v.fieldOrder || '')) return 'interlaced';
   if (!(v.fps > 0) || !Number.isFinite(v.fileStart)) return 'no start time';
-  // Frames on the grid from the file's start (src/stream.js args seeks to the file's start + t).
+  // Must match src/stream.js args, which seek to the file's start + t.
   const off = (Number(v.startTime) - v.fileStart) * v.fps;
   if (!Number.isFinite(off) || Math.abs(off - Math.round(off)) > 0.01) return 'frames off the file\'s time grid';
   return '';
 }
 
-/** Where the first segment starts at fps: FIRST_S moved onto the frame grid. @param {number} fps */
+/** @param {number} fps */
 const firstS = (fps) => Math.ceil(FIRST_S * fps - 1e-6) / fps;
 
-/** Keeps a decoded frame only on the warm clock's grid (frames before a target are half a frame off it). */
 function warmSelect(fps) {
   return `select='lt(abs(t*${fps}-round(t*${fps}))\\,0.25)'`;
 }
 
-/**
- * Encoder arguments of the warm process: an IDR at every jump of the warm clock (a new segment) and every gopS while it
- * runs; NVENC makes forced keyframes IDRs only when asked.
- * @param {string} encoder @param {number} gopS @param {number} fps
- */
+// NVENC makes forced keyframes IDRs only when asked.
+/** @param {string} encoder @param {number} gopS @param {number} fps */
 function warmKeyArgs(encoder, gopS, fps) {
   const every = Math.max(0.05, gopS - 0.5 / fps);
   return ['-force_key_frames', `expr:if(isnan(prev_forced_t),1,gte(t,prev_forced_t+${every.toFixed(4)}))`,
     ...(encoder === 'h264_nvenc' ? ['-forced-idr', '1'] : [])];
 }
 
-/** The warm process's input options (MPEG-TS on stdin, times kept). */
 const WARM_INPUT = ['-probesize', '1048576', '-analyzeduration', '0', '-copyts', '-f', 'mpegts', '-i', 'pipe:0'];
-/** Its output: MPEG-TS (each frame's time), the PES length written when it fits so small frames complete at once. */
+// With the PES length written, small frames complete at once.
 const WARM_OUTPUT = ['-muxdelay', '0', '-muxpreload', '0', '-omit_video_pes_length', '0', '-f', 'mpegts'];
 
-/**
- * The remux for one segment: the source's video packets from the keyframe at or before the target, copied, their times
- * moved onto the warm clock (see the file comment).
- * @param {{ file: string, streamIndex: number, t: number, fps: number, fileStart: number, S: number }} o
- */
+/** @param {{ file: string, streamIndex: number, t: number, fps: number, fileStart: number, S: number }} o */
 function remuxArgs({ file, streamIndex, t, fps, fileStart, S }) {
   const tgt = (fileStart + t).toFixed(6);
   const k = (/** @type {string} */ v) => `((${v}*TB-${tgt})*${fps})`;
-  // Before the target: whole frames half a frame early (off the grid); from it on: the exact time after S.
+  // Frames before the target sit half a frame off the grid so warmSelect drops them.
   const map = (/** @type {string} */ v) => `(${S.toFixed(6)}+if(lt(round(${k(v)})\\,0)\\,round(${k(v)})-0.5\\,${k(v)})/${fps})/TB`;
-  // Seek a quarter frame past the target: a target on a keyframe starts there, not a GOP early.
+  // A quarter frame past the target: a target on a keyframe starts there, not a GOP early.
   return ['-hide_banner', '-nostdin', '-v', 'error', '-ss', Math.max(0, t + 0.25 / fps).toFixed(4), '-copyts',
     '-noautorotate', '-protocol_whitelist', 'file', '-i', file, '-map', `0:${streamIndex}`, '-c', 'copy',
     '-bsf:v', `setts=pts=${map('PTS')}:dts=${map('DTS')}`, '-muxdelay', '0', '-muxpreload', '0', '-f', 'mpegts', 'pipe:1'];
 }
 
-/** A PES's 33-bit time at b[q..q+4], in seconds. @param {Buffer} b @param {number} q */
+/** @param {Buffer} b @param {number} q */
 function readPts(b, q) {
   const hi = (b[q] >> 1) & 7;
   const lo = ((b[q + 1] << 22) | ((b[q + 2] >> 1) << 15) | (b[q + 3] << 7) | (b[q + 4] >> 1)) >>> 0;
   return (hi * 2 ** 30 + lo) / 90000;
 }
 
-/**
- * Where a video PES starts in TS packet b (its payload offset), or -1.
- * @param {Buffer} b one 188-byte packet
- */
+/** @param {Buffer} b */
 function videoPesAt(b) {
   if (!(b[1] & 0x40)) return -1;
   const afc = (b[3] >> 4) & 3;
@@ -121,24 +81,20 @@ function videoPesAt(b) {
   return q;
 }
 
-/** The PID of TS packet b. @param {Buffer} b */
+/** @param {Buffer} b */
 const pidOf = (b) => ((b[1] & 31) << 8) | b[2];
 
-/**
- * One TS packet holding a PES with just an end-of-sequence NAL (H.264 type 10, HEVC type 36), timed like the PES that
- * follows it (ptsBytes: its 5 PTS bytes).
- * @param {number} pid @param {string} codec @param {Buffer} ptsBytes
- */
+/** @param {number} pid @param {string} codec @param {Buffer} ptsBytes */
 function eosPacket(pid, codec, ptsBytes) {
   const nal = codec === 'hevc' ? [0, 0, 0, 1, 0x48, 0x01] : [0, 0, 0, 1, 0x0a];
   const pts = Buffer.from(ptsBytes);
-  pts[0] = (pts[0] & 0x0f) | 0x20; // '0010' marker: PTS only
+  pts[0] = (pts[0] & 0x0f) | 0x20;
   const pes = Buffer.from([0, 0, 1, 0xe0, 0, 0, 0x80, 0x80, 5, ...pts, ...nal]);
   const b = Buffer.alloc(TS, 0xff);
   b[0] = 0x47;
   b[1] = 0x40 | ((pid >> 8) & 31);
   b[2] = pid & 255;
-  b[3] = 0x30; // adaptation field (stuffing) and payload; the continuity counter is set when it is sent
+  b[3] = 0x30; // the continuity counter is set when it is sent
   const af = TS - 5 - pes.length;
   b[4] = af;
   if (af > 0) b[5] = 0;
@@ -146,17 +102,9 @@ function eosPacket(pid, codec, ptsBytes) {
   return b;
 }
 
-/**
- * The remux's output on its way into the warm process: whole 188-byte packets, a video PES only once the next one
- * begins (a segment cut off mid-frame leaves no half frame in the pipe), continuity counters rewritten across segments,
- * an end-of-sequence NAL before a segment's first frame (`eos`), and the times fed (the next segment starts past them).
- * Pure: returns the bytes to write.
- */
+// Holds each video PES until the next begins, so a segment cut off mid-frame leaves no half frame in the pipe.
 class TsFeed {
-  /**
-   * @param {{ cc: Map<number, number>, codec: string, eos: boolean, S: number, fps: number }} o
-   *   cc: continuity counters per PID, shared by every segment of one process
-   */
+  /** @param {{ cc: Map<number, number>, codec: string, eos: boolean, S: number, fps: number }} o */
   constructor({ cc, codec, eos, S, fps }) {
     this.cc = cc;
     this.codec = codec;
@@ -164,12 +112,12 @@ class TsFeed {
     this.S = S;
     this.fps = fps;
     this.rest = Buffer.alloc(0);
-    /** @type {Buffer[]} the video PES being collected */
+    /** @type {Buffer[]} */
     this.hold = [];
     this.vpid = -1;
     this.maxPts = -Infinity;
-    this.firstPts = NaN; // the first frame fed (the keyframe)
-    this.post = 0; // frames fed at or after the target
+    this.firstPts = NaN;
+    this.post = 0;
   }
 
   /** @param {Buffer} chunk @returns {Buffer} */
@@ -179,7 +127,7 @@ class TsFeed {
     const out = [];
     let o = 0;
     for (; o + TS <= buf.length; o += TS) {
-      if (buf[o] !== 0x47) { // lost sync: find the next packet start
+      if (buf[o] !== 0x47) {
         const next = buf.indexOf(0x47, o + 1);
         if (next < 0) { o = buf.length; break; }
         o = next - TS;
@@ -209,7 +157,7 @@ class TsFeed {
     return this.stamp(out);
   }
 
-  /** The source ended: its last frame too. @returns {Buffer} */
+  /** @returns {Buffer} */
   end() {
     const out = this.hold;
     this.hold = [];
@@ -230,10 +178,6 @@ class TsFeed {
   }
 }
 
-/**
- * The warm process's output: one video PES per frame, complete when its length is reached or the next one begins.
- * Pure: push() returns the frames completed ({ pts, data }).
- */
 class TsFrames {
   constructor() {
     this.rest = Buffer.alloc(0);
@@ -277,7 +221,6 @@ class TsFrames {
     return done;
   }
 
-  /** The process ended: the last frame too. */
   end() {
     /** @type {{ pts: number, data: Buffer }[]} */
     const done = [];
@@ -295,7 +238,7 @@ class TsFrames {
   }
 }
 
-/** Whether an Annex B access unit is an IDR with SPS and PPS before it (a decoder can start there). @param {Buffer} data */
+/** @param {Buffer} data */
 function startsDecoder(data) {
   let sps = false;
   let pps = false;
@@ -309,11 +252,7 @@ function startsDecoder(data) {
   return false;
 }
 
-/**
- * One jump of the warm process, as src/stream.js sees a video ffmpeg: `stdout` emits the H.264 access units (Annex B,
- * AUD first, one per 'data' event) from the target on; 'exit' and 'close' when it ends (code 0: the source ended), with
- * err.text saying why on a failure; kill() ends the jump (the process keeps running).
- */
+// Must look like a video ffmpeg process to src/stream.js: stdout, 'exit' then 'close', kill().
 class WarmSegment extends EventEmitter {
   /** @param {WarmDecoder} dec @param {number} t @param {number} S */
   constructor(dec, t, S) {
@@ -330,23 +269,21 @@ class WarmSegment extends EventEmitter {
     /** @type {string | null} */
     this.signalCode = null;
     this.err = { text: '' };
-    this.n = 0; // frames out
+    this.n = 0;
     this.t0 = Date.now();
     this.firstMs = -1;
     /** @type {any} */
     this.remux = null;
     /** @type {any} */
     this.stallTimer = null;
-    this.stalled = false; // ended by the stall limit (no picture in time), not by a fault
-    this.postStall = false; // whether the post-target first-picture deadline is armed
+    this.stalled = false;
+    this.postStall = false;
     /** @type {TsFeed | null} */
     this.feed = null;
     const seg = this;
     /** @type {Buffer[]} */
     const queued = [];
     let paused = false;
-    // The stream pauses its video pipe while it holds enough ahead: the remux stops feeding (the process keeps what it
-    // holds) and frames that still come out wait here.
     const out = new EventEmitter();
     Object.assign(out, {
       destroyed: false,
@@ -375,7 +312,6 @@ class WarmSegment extends EventEmitter {
 
   get closed() { return this.exitCode !== null || this.signalCode !== null; }
 
-  /** Ends this jump (the warm process stays for the next). */
   kill(signal = 'SIGKILL') {
     if (this.closed) return true;
     this.signalCode = signal;
@@ -401,7 +337,7 @@ class WarmSegment extends EventEmitter {
     });
   }
 
-  /** A frame from the process, already routed to this segment. @param {number} pts @param {Buffer} data */
+  /** @param {number} pts @param {Buffer} data */
   frame(pts, data) {
     if (this.closed) return;
     const fps = this.dec.fps;
@@ -422,13 +358,6 @@ class WarmSegment extends EventEmitter {
   }
 }
 
-/**
- * The kept-running ffmpeg of one Live transcode stream (src/stream.js): `argv` is the stream's own video pipeline with
- * MPEG-TS on stdin and out (stream.js args with { warm: true }), `key` names that configuration (another one needs
- * another process). segment(t) starts a jump; one at a time. Ends after WARM_IDLE_MS without a segment, when the source
- * ended (its last frames need stdin closed), or on dispose(); onEnd is told once, and `release` gives back its GPU
- * encoder session.
- */
 class WarmDecoder {
   /**
    * @param {{ ffmpeg: string, argv: string[], key: string, file: string, streamIndex: number, fps: number,
@@ -452,11 +381,11 @@ class WarmDecoder {
     this.stallMs = o.stallMs ?? STALL_MS;
     /** @type {Map<number, number>} */
     this.cc = new Map();
-    this.fedUntil = -Infinity; // the latest time fed (warm clock)
+    this.fedUntil = -Infinity;
     this.segments = 0;
     /** @type {WarmSegment | null} */
     this.seg = null;
-    this.ended = false; // stdin closed (the source ended): no more segments
+    this.ended = false;
     this.dead = false;
     this.err = '';
     /** @type {any} */
@@ -465,7 +394,7 @@ class WarmDecoder {
     this.proc = this.spawnFn(this.ffmpeg, o.argv);
     const proc = this.proc;
     proc.on('error', (/** @type {any} */ e) => { this.err += String(e && e.message || e); });
-    if (proc.stdin) proc.stdin.on('error', () => {}); // a dead process: its exit says why
+    if (proc.stdin) proc.stdin.on('error', () => {});
     if (proc.stderr) proc.stderr.on('data', (/** @type {any} */ d) => { this.err = (this.err + d).slice(-2000); });
     proc.stdout.on('data', (/** @type {Buffer} */ d) => { for (const f of this.frames.push(d)) this.route(f); });
     proc.on('close', (/** @type {number | null} */ code, /** @type {string | null} */ signal) => {
@@ -480,14 +409,10 @@ class WarmDecoder {
     });
   }
 
-  /** Whether segment() can start one now. */
   get usable() { return !this.dead && !this.ended; }
 
-  /**
-   * A jump to t (seconds from the file's start, on the stream's frame grid). null when this process cannot take it (it
-   * ended, or its clock would wrap): the caller makes a new one.
-   * @param {number} t
-   */
+  // null when this process cannot take t (ended, or its clock would wrap): the caller makes a new one.
+  /** @param {number} t */
   segment(t) {
     if (!this.usable) return null;
     if (this.seg) this.seg.kill();
@@ -529,7 +454,7 @@ class WarmDecoder {
         seg.finish(1, `remux ${signal ? `signal ${signal}` : `exit ${code}`}${rerr.trim() ? `: ${rerr.trim().split(/\r?\n/).pop()}` : ''}`);
         return;
       }
-      // The source ended: its last frames come out only when the process sees the end of its input.
+      // Its last frames come out only when the process sees the end of its input.
       this.write(seg, seg.feed.end());
       this.ended = true;
       if (this.proc.stdin) this.proc.stdin.end();
@@ -544,7 +469,7 @@ class WarmDecoder {
     if (seg.closed || seg.n !== 0) return;
     seg.stallTimer = setTimeout(() => {
       if (seg.closed || seg.n !== 0) return;
-      seg.stalled = true; // slow, perhaps only for now (src/stream.js warmStalled): not a fault of the decoder
+      seg.stalled = true;
       seg.finish(1, why);
     }, this.stallMs);
   }
@@ -578,20 +503,20 @@ class WarmDecoder {
     seg.remux.stdout.resume();
   }
 
-  /** A frame out of the process: to the current segment, or dropped (an older segment's). @param {{ pts: number, data: Buffer }} f */
+  /** @param {{ pts: number, data: Buffer }} f */
   route(f) {
     const seg = this.seg;
     if (!seg || seg.closed || !(f.pts >= seg.S - 0.5 / this.fps)) return;
     seg.frame(f.pts, f.data);
   }
 
-  /** A segment ended (killed or finished): its remux stops; with none left the idle timer runs. @param {WarmSegment} seg */
+  /** @param {WarmSegment} seg */
   endSegment(seg) {
     if (seg.remux) {
       const r = seg.remux;
       seg.remux = null;
       if (r.stdout) r.stdout.destroy();
-      if (r.exitCode === null && !r.signalCode) { try { r.kill('SIGKILL'); } catch { /* gone */ } }
+      if (r.exitCode === null && !r.signalCode) { try { r.kill('SIGKILL'); } catch {} }
     }
     seg.feed = null;
     clearTimeout(seg.stallTimer);
@@ -603,13 +528,13 @@ class WarmDecoder {
     if (this.idleTimer.unref) this.idleTimer.unref();
   }
 
-  /** Stops the process (and a segment still running). @param {string} [why] */
+  /** @param {string} [why] */
   dispose(why = 'stopped') {
     if (this.dead) return;
     if (this.seg && !this.seg.closed) this.seg.kill();
     const proc = this.proc;
     if (proc.stdout) proc.stdout.destroy();
-    if (proc.exitCode === null && !proc.signalCode) { try { proc.kill('SIGKILL'); } catch { /* gone */ } }
+    if (proc.exitCode === null && !proc.signalCode) { try { proc.kill('SIGKILL'); } catch {} }
     this.finishAll(why);
   }
 

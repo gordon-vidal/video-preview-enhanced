@@ -1,6 +1,5 @@
 'use strict';
-// First-time setup Walkthrough constants and AI agent deep-link snippet.
-// Pure module (no VS Code dependency) so unit tests can verify package.json and docs/agents.md stay in sync.
+// Keep free of the vscode module: unit tests load it to check package.json and docs/agents.md stay in sync.
 
 const WALKTHROUGH_ID = 'videoPreviewEnhanced.setup';
 
@@ -19,29 +18,17 @@ const AGENT_SNIPPET = [
   'Use `vscode://` links in terminals, Markdown reports (Markdown Preview), and external apps. If a chat panel blocks `vscode://`, link directly to the video file or folder instead.',
 ].join('\n');
 
-/** Installs the video-preview-links agent skill globally via skills.sh (skills/video-preview-links/SKILL.md). */
 const SKILL_COMMAND = 'npx skills add gordon-vidal/video-preview-enhanced --skill video-preview-links -g';
 
-/** globalState key: when the extension opened the setup guide by itself (once per machine). */
 const GUIDE_KEY = 'videoPreviewEnhanced.setupGuideOpened';
 
-/**
- * Open the setup guide by itself on this start? Once, on the first start after install. VS Code opens it on its own
- * only after an install from the Extensions view; a VSIX, the command line, Remote-SSH and Settings Sync never do.
- * Not for people who used the extension before this guide existed (they answered the first-video popup), and not when
- * workbench.welcomePage.walkthroughs.openOnInstall is off (the user's own "don't open walkthroughs" choice; the tests
- * and the review launcher turn it off too).
- * @param {{ opened?: unknown, onboarding?: unknown, openOnInstall?: unknown }} ctx
- */
+// VS Code opens a walkthrough itself only after an install from the Extensions view (not VSIX, CLI, SSH or Sync).
+/** @param {{ opened?: unknown, onboarding?: unknown, openOnInstall?: unknown }} ctx */
 function shouldOpenGuide(ctx) {
   return !ctx.opened && !ctx.onboarding && ctx.openOnInstall !== false;
 }
 
-/**
- * Is a step with this `when` clause shown in this window? Only the shapes the walkthrough uses: `remoteName`,
- * `!remoteName` and `remoteName == / != '<kind>'`, joined by `||` and `&&`. Throws on anything else, so a new clause
- * fails the unit test instead of silently showing the wrong steps.
- */
+// Only the when-clause shapes the walkthrough uses; throws on anything else so a new clause fails the unit test.
 function isShown(when, remoteName) {
   if (!when) return true;
   return when.split('||').some((alt) => alt.split('&&').every((term) => {
@@ -54,7 +41,6 @@ function isShown(when, remoteName) {
   }));
 }
 
-/** The step after `id` that this window shows, or null after the last one. `steps`: package.json walkthrough steps. */
 function nextStep(steps, id, remoteName) {
   const at = steps.findIndex((s) => s.id === id);
   if (at < 0) return null;
@@ -62,7 +48,6 @@ function nextStep(steps, id, remoteName) {
   return next ? next.id : null;
 }
 
-/** Context key that marks a step done (its completionEvents list `onContext:` this key). */
 const doneKey = (id) => `videoPreviewEnhanced.setupDone.${id}`;
 
 module.exports = { WALKTHROUGH_ID, AGENT_SNIPPET, SKILL_COMMAND, GUIDE_KEY, shouldOpenGuide, isShown, nextStep, doneKey };

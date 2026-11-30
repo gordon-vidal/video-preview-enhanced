@@ -1,25 +1,21 @@
 'use strict';
-// Settings and player preferences: where a write goes, the globalState fallback when VS Code refuses it,
-// playback-pref sanitising and the broadcast to open pages. Everything VS Code-shaped is injected, so a Node
-// test can drive it (test/host/settings_test.js); src/extension.js wires the real objects.
 
 const { resolveOnEnd, LAYOUTS } = require('./folder-rail');
 const { limitOf: gpuSessionsLimit } = require('./gpu-sessions');
 
-/** The jump sizes the page shows and changes: only the values package.json declares. */
+// Must match the values package.json declares.
 const JUMPS = ['frame', 1, 5, 10, 30];
 const PREFS = {
   autoplay: { values: [true, false], dflt: true },
   'jump.arrow': { values: JUMPS, dflt: 5 }, 'jump.shift': { values: JUMPS, dflt: 1 }, 'jump.ctrl': { values: JUMPS, dflt: 'frame' },
   'jump.wheel': { values: JUMPS, dflt: 'frame' }, 'jump.wheelShift': { values: JUMPS, dflt: 1 },
-  // The buttons beside Play: 'frame' steps one frame, 'jump' jumps by the Ctrl+arrow size.
   stepButtons: { values: ['frame', 'jump'], dflt: 'frame' },
 };
 const PLAYBACK_PREFS_KEY = 'videoPreviewEnhanced.playbackPrefs';
 const FALLBACK_KEY = 'videoPreviewEnhanced.settingFallback';
 /** @type {PlaybackPrefs} */
 const DEFAULT_PLAYBACK_PREFS = { volume: 1, rate: 1, timeMode: 0, stepSize: null, muted: false, subSize: 100, subBg: 'outline' };
-// The step buttons' size (media/controls.js STEP_SIZES); null follows the stepButtons setting.
+// A null step size follows the stepButtons setting.
 const STEP_SIZES = ['frame', 'frames5', 1, 5, 10];
 
 // checkJs: start
@@ -31,7 +27,6 @@ const STEP_SIZES = ['frame', 'frames5', 1, 5, 10];
  */
 
 /**
- * Cleans a playback-prefs record from the page or from globalState; what is invalid keeps `base`.
  * @param {any} raw
  * @param {PlaybackPrefs} [base]
  * @returns {PlaybackPrefs}
@@ -46,7 +41,6 @@ function sanitizePlaybackPrefs(raw, base = DEFAULT_PLAYBACK_PREFS) {
   const timeMode = tm === 0 || tm === 1 || tm === 2 ? tm : base.timeMode;
   const stepSize = src.stepSize === null || STEP_SIZES.includes(src.stepSize) ? src.stepSize : base.stepSize;
   const muted = typeof src.muted === 'boolean' ? src.muted : base.muted === true;
-  // Subtitles: size in percent on 10 % steps, and the background (media/session/subtitles/SubtitleSettings.ts).
   const sub = Number(src.subSize);
   const subSize = src.subSize !== undefined && src.subSize !== null && Number.isFinite(sub) && sub >= 50 && sub <= 250
     ? Math.round(sub / 10) * 10 : base.subSize ?? DEFAULT_PLAYBACK_PREFS.subSize;
@@ -56,16 +50,16 @@ function sanitizePlaybackPrefs(raw, base = DEFAULT_PLAYBACK_PREFS) {
 
 /**
  * @param {object} deps
- * @param {any} deps.vscode            workspace.getConfiguration, ConfigurationTarget
- * @param {() => Memento | undefined} deps.getState  globalState (set when the extension activates)
+ * @param {any} deps.vscode
+ * @param {() => Memento | undefined} deps.getState
  * @param {(msg: string) => void} deps.log
  * @param {{ resolveSetting(o: any): any, resolutionOf(v: any): number }} deps.transcodePolicy
- * @param {Iterable<PageTarget>} [deps.pages]  the open viewers (src/unified-viewer.js)
+ * @param {Iterable<PageTarget>} [deps.pages]
  */
 function createSettings({ vscode, getState, log, transcodePolicy, pages }) {
   const allPages = () => [...(pages || [])];
 
-  /** Where to write a player preference: the scope that sets it now, so a workspace value doesn't shadow the change. */
+  // Write to the scope that sets it now, so a workspace value doesn't shadow the change.
   function prefTarget(/** @type {string} */ key) {
     const i = vscode.workspace.getConfiguration('videoPreviewEnhanced').inspect(key) || {};
     if (i.workspaceValue !== undefined) return vscode.ConfigurationTarget.Workspace;
@@ -77,7 +71,6 @@ function createSettings({ vscode, getState, log, transcodePolicy, pages }) {
     return sanitizePlaybackPrefs(gs && gs.get(PLAYBACK_PREFS_KEY));
   }
 
-  /** Saves a playback-prefs change and sends it to every page but `from`; undefined when nothing changed. */
   function rememberPlaybackPrefs(/** @type {any} */ m, /** @type {any} */ from) {
     const gs = getState();
     if (!gs || !m || typeof m !== 'object') return undefined;
@@ -92,10 +85,9 @@ function createSettings({ vscode, getState, log, transcodePolicy, pages }) {
     return gs.update(PLAYBACK_PREFS_KEY, next);
   }
 
-  /** MB from 0 (off) to 2048; 64 for anything that is not a number. @param {unknown} v */
+  /** @param {unknown} v */
   const cacheMB = (v) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(2048, Math.max(0, n)) : 64; };
 
-  /** The prefs object the pages get: jump sizes, step buttons, picture size, transcode, remembered playback prefs. */
   function prefsOf(/** @type {any} */ c, initial = true) {
     const { muted, ...shared } = storedPlaybackPrefs();
     const v = (/** @type {string} */ k) => (PREFS[k].values.includes(c.jumps[k]) ? c.jumps[k] : PREFS[k].dflt);
@@ -114,7 +106,6 @@ function createSettings({ vscode, getState, log, transcodePolicy, pages }) {
     };
   }
 
-  /** The setting, or the globalState fallback when a write failed and the setting has no value of its own. */
   function settingOr(/** @type {any} */ c, /** @type {string} */ key, /** @type {any} */ dflt) {
     const gs = getState();
     const fb = gs && gs.get(FALLBACK_KEY);
@@ -129,7 +120,6 @@ function createSettings({ vscode, getState, log, transcodePolicy, pages }) {
     const c = vscode.workspace.getConfiguration('videoPreviewEnhanced');
     return {
       autoplay: settingOr(c, 'autoplay', true),
-      // Autoplay: onEnd where set, else the deprecated loop where set, else off (src/folder-rail.js resolveOnEnd).
       onEnd: resolveOnEnd(c.inspect ? c.inspect('onEnd') : undefined, c.inspect ? c.inspect('loop') : undefined),
       railLayout: LAYOUTS.includes(c.get('folderRail.layout')) ? c.get('folderRail.layout') : 'dock',
       jumps: Object.fromEntries(Object.entries(PREFS).map(([k, p]) => [k, settingOr(c, k, p.dflt)])),
@@ -138,10 +128,9 @@ function createSettings({ vscode, getState, log, transcodePolicy, pages }) {
       whenSlow: settingOr(c, 'whenSlow', 'every'),
       fastWhenBehind: c.get('fastPreviewWhenBehind', false),
       ffmpegPath: c.get('ffmpegPath', ''),
-      // 0 (the default): automatic, see nativeHeights(). nativeMaxHeight is then the postMessage size (1080).
+      // 0 = automatic: nativeMaxHeight is then the postMessage size (1080).
       nativeMaxHeight: c.get('nativeMaxHeight', 0) > 0 ? c.get('nativeMaxHeight', 0) : 1080,
       nativeMaxAuto: !(c.get('nativeMaxHeight', 0) > 0),
-      // Performance: with the automatic nativeMaxHeight, frames only as large as the picture is shown (NativeDecoder fitView).
       sizeFramesToView: c.get('sizeFramesToView', true) !== false,
       gpuDecoding: c.get('gpuDecoding', true),
       remoteStream: c.get('remoteStream', 'auto'),
@@ -163,9 +152,7 @@ function createSettings({ vscode, getState, log, transcodePolicy, pages }) {
       })(),
       transcodeMaxBitrate: Math.max(0, Number(settingOr(c, 'transcodeMaxBitrate', 0)) || 0),
       transcodeSplitBitrate: settingOr(c, 'transcodeSplitBitrate', true),
-      // The packets a Live transcode page keeps per video for paused seeks and steps back (media/packet-cache.js).
       liveTranscodeCacheMB: cacheMB(settingOr(c, 'liveTranscodeCacheMB', 64)),
-      // Live transcode encodes at once on this machine's GPU (src/gpu-sessions.js); more go to the CPU encoder.
       gpuEncoderSessions: Math.min(64, gpuSessionsLimit(settingOr(c, 'gpuEncoderSessions', 8))),
       transcodeResolution: transcodePolicy.resolutionOf(settingOr(c, 'transcodeResolution', 0)),
       hdrOutput: c.get('hdrOutput', 'auto') === 'off' ? 'off' : 'auto',
@@ -173,11 +160,7 @@ function createSettings({ vscode, getState, log, transcodePolicy, pages }) {
     };
   }
 
-  /**
-   * Writes one of our settings. When VS Code refuses (e.g. "not a registered configuration": an older
-   * install's manifest is still loaded in this window) the choice is kept in globalState instead,
-   * logged, and no error reaches the user. Returns true when the setting itself was written.
-   */
+  // VS Code refuses writes while an older manifest is loaded ("not a registered configuration"): use globalState.
   async function setSetting(/** @type {string} */ key, /** @type {any} */ value, /** @type {any} */ target) {
     let ok = true;
     try {

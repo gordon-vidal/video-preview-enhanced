@@ -1,23 +1,10 @@
 'use strict';
-// Downloads behind an HTTP(S) proxy, without extra packages.
-//
-// VS Code's extension host already routes an extension's https requests through
-// the proxy it resolves (http.proxySupport "override", the default: http.proxy,
-// else the system/PAC proxy). That covers most setups. This module adds the case it
-// can't: an explicit proxy (http.proxy or HTTPS_PROXY) when VS Code's routing is off
-// or absent (http.proxySupport "off", plain Node in tests). It tunnels with HTTP
-// CONNECT and then speaks TLS to the real host through the tunnel, honouring
-// http.proxyStrictSSL for the certificate check (proxies that inspect TLS
-// re-sign certificates with their own authority).
+// VS Code routes extension https through its proxy unless http.proxySupport is "off"; this covers that and plain Node.
 
 const http = require('http');
 const https = require('https');
 const tls = require('tls');
 
-/**
- * The proxy URL for target, or null. settings: { proxy: http.proxy, env: process.env }.
- * NO_PROXY (comma list of hosts or .domains, or *) excludes targets.
- */
 function proxyFor(target, { proxy, env = process.env } = {}) {
   const host = new URL(target).hostname.toLowerCase();
   const noProxy = String(env.NO_PROXY || env.no_proxy || '').split(/[,\s]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
@@ -31,10 +18,6 @@ function proxyFor(target, { proxy, env = process.env } = {}) {
   return /^[a-z]+:\/\//i.test(p) ? p : `http://${p}`;
 }
 
-/**
- * Opens a CONNECT tunnel through proxyUrl to host:port; calls back with the raw socket.
- * The proxy itself may be http:// or https://; credentials in the URL become Basic auth.
- */
 function tunnel(proxyUrl, host, port, cb, { timeoutMs = 30000, rejectUnauthorized = true } = {}) {
   const p = new URL(proxyUrl);
   const headers = { Host: `${host}:${port}` };
@@ -62,7 +45,6 @@ function tunnel(proxyUrl, host, port, cb, { timeoutMs = 30000, rejectUnauthorize
   req.end();
 }
 
-/** An https.Agent whose connections go through the proxy (one tunnel per connection, no keep-alive). */
 class TunnelAgent extends https.Agent {
   constructor(proxyUrl, { strictSSL = true } = {}) {
     super({ keepAlive: false });
@@ -83,11 +65,6 @@ class TunnelAgent extends https.Agent {
   }
 }
 
-/**
- * agentFor(url) for src/setup.js: a TunnelAgent when a proxy applies, else undefined
- * (direct, or VS Code's own proxy routing). cfg: { proxy, strictSSL, proxySupport, env }.
- * With http.proxySupport "override" or "on" and no explicit proxy, VS Code routes it.
- */
 function agentFactory(cfg = {}) {
   const cache = new Map();
   return (url) => {
@@ -98,7 +75,6 @@ function agentFactory(cfg = {}) {
   };
 }
 
-/** Is this download error the network being blocked (no connection, proxy, TLS inspection), not a bad file? */
 function looksBlocked(err) {
   const m = `${err && err.code || ''} ${err && err.message || err}`;
   return /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|proxy|certificate|self.signed|UNABLE_TO|CERT_|no response|no data|HTTP (403|407|451|5\d\d)/i.test(m);

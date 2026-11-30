@@ -1,16 +1,11 @@
 'use strict';
-// The test hook (VPE_LOG only, never a setting: a workspace could point it at any file and run commands):
-// JSON lines appended to <log>.cmd are sent to open viewers (debug actions) or run as commands. The Layer 3
-// scenarios in test/vscode/ drive the extension through it. Everything the lines touch is injected.
-// A line's "name" picks the viewers whose title contains it (src/unified-session.js titleOf); a "Compare" line goes to
-// the viewers that show two videos or more.
+// VPE_LOG only, never a setting: a workspace could point it at any file and run commands.
 
 // checkJs: start
 /** Node's globals, untyped here (the check runs without @types/node). */
 const node = /** @type {any} */ (globalThis);
 
-// Commands the test hook may run: opening files and closing editors only, not the
-// ones that change settings or install things (makeDefault, setupFfmpeg…).
+// Opening files and closing editors only: never commands that change settings or install things.
 const DEBUG_COMMANDS = new Set([
   'videoPreviewEnhanced.openWith', 'videoPreviewEnhanced.playSequence', 'videoPreviewEnhanced.compareWith',
   'videoPreviewEnhanced.addToCompareFromPlayer',
@@ -24,11 +19,11 @@ const DEBUG_COMMANDS = new Set([
  * @param {any} deps.vscode
  * @param {any} deps.fs
  * @param {(msg: string) => void} deps.log
- * @param {string} deps.logFile  VPE_LOG; empty: no hook
- * @param {Set<any>} deps.viewers  the open viewers (src/unified-viewer.js createUnifiedViewer)
- * @param {any} deps.frameserver  src/frameserver.js
- * @param {any} deps.remotestream  src/remotestream.js (may be a lazy proxy)
- * @param {(hook: ((items: any[]) => Promise<any>) | null) => void} deps.setPickHook  src/comparepick.js
+ * @param {string} deps.logFile
+ * @param {Set<any>} deps.viewers
+ * @param {any} deps.frameserver
+ * @param {any} deps.remotestream
+ * @param {(hook: ((items: any[]) => Promise<any>) | null) => void} deps.setPickHook
  * @param {(context: any, url: string, where: string) => Promise<any>} deps.openUrl
  * @param {(uri: any) => Promise<any>} deps.openLink
  * @param {() => number} [deps.popupShown]
@@ -37,30 +32,24 @@ const DEBUG_COMMANDS = new Set([
  * @param {() => void} [deps.resetOffers]
  * @param {() => void} [deps.resetLinkSimulator]
  * @param {() => any} [deps.linkStats]
- * @param {() => void} deps.resetTools  forget the found ffmpeg (PATH may have changed)
- * @param {(files: any[] | undefined) => void} deps.setCompareFiles  the open dialog's result for the next Start Compare
- * @param {(viewer: any, index: number, uri: any) => Promise<any>} [deps.replaceClip]  a viewer's video at index replaced
+ * @param {() => void} deps.resetTools
+ * @param {(files: any[] | undefined) => void} deps.setCompareFiles
+ * @param {(viewer: any, index: number, uri: any) => Promise<any>} [deps.replaceClip]
  */
 function createDebugCommands(deps) {
   const { vscode, fs, log, logFile, viewers, frameserver, remotestream, setPickHook, openUrl, openLink, resetTools, setCompareFiles } = deps;
-  /** A viewer's tab title (its videos' names). @param {any} v */
+  /** @param {any} v */
   const nameOf = (v) => String(v.session && v.session.title || '');
-  /** The viewers a line names (all without a name). @param {any} c */
+  /** @param {any} c */
   const named = (c) => [...viewers].filter((v) => !v.disposed && (!c.name || nameOf(v).includes(c.name)));
-  /** The viewers that compare (two videos or more). */
   const comparing = () => [...viewers].filter((v) => !v.disposed && v.session.clips.length >= 2);
 
-  /**
-   * Test hook: throughput of the localhost frame server (src/frameserver.js) into the webview.
-   * c: { benchFs: 'ws'|'http', size, count, name }. The webview logs "benchFs: ... MB/s".
-   */
   function benchFrameServer(/** @type {any} */ c) {
     if (c.benchFs !== 'http' && c.benchFs !== 'ws') return;
     const size = c.size || 3110400;
     const count = c.count || 60;
     let data;
     for (const sess of named(c)) {
-      // A viewer that exposes its frame server channel (framePort, webviewOrigin, benchChannels) takes part.
       if (!sess.framePort || !sess.webviewOrigin || !sess.benchChannels) continue;
       data ||= node.Buffer.alloc(size, 7);
       const ch = new frameserver.Channel({
@@ -87,10 +76,7 @@ function createDebugCommands(deps) {
     }
   }
 
-  /** Starts watching <log>.cmd (only with VPE_LOG). */
   function install(/** @type {any} */ context) {
-    // Test hook: with VPE_LOG set, JSON lines appended to <log>.cmd are sent to
-    // open players (debug actions) or run as commands.
     if (logFile) {
       const cmdFile = `${logFile}.cmd`;
       let seen = 0;
@@ -117,21 +103,21 @@ function createDebugCommands(deps) {
                 else log(`debug command not allowed: ${c.command}`);
                 continue;
               }
-              if (c.openUrl) { openUrl(context, String(c.openUrl), c.where === 'side' || c.where === 'window' ? c.where : 'active').catch((e) => log(`debug openUrl: ${e && e.stack || e}`)); continue; } // tests: skips the input box
-              if (c.openLink) { openLink(vscode.Uri.parse(String(c.openLink))).catch((e) => log(`debug openLink: ${e && e.stack || e}`)); continue; } // tests: exercises the URI handler in real VS Code
-              if (c.compareFiles) { // 2-4 files into compare: the command takes the selection form (uri, uris)
+              if (c.openUrl) { openUrl(context, String(c.openUrl), c.where === 'side' || c.where === 'window' ? c.where : 'active').catch((e) => log(`debug openUrl: ${e && e.stack || e}`)); continue; }
+              if (c.openLink) { openLink(vscode.Uri.parse(String(c.openLink))).catch((e) => log(`debug openLink: ${e && e.stack || e}`)); continue; }
+              if (c.compareFiles) {
                 const list = c.compareFiles.map((f) => vscode.Uri.file(f));
                 vscode.commands.executeCommand('videoPreviewEnhanced.compare', list[0], list);
                 continue;
               }
-              if (c.startCompare || c.addToCompare) { // primary resource, then the selection
+              if (c.startCompare || c.addToCompare) {
                 const action = c.startCompare ? 'startCompare' : 'addToCompare';
                 const list = c[action].map((f) => vscode.Uri.file(f));
                 vscode.commands.executeCommand(`videoPreviewEnhanced.${action}`, list[0], list.length > 1 ? list : undefined)
                   .then(() => log(`debug done ${c.id || ''} ${action}`), (e) => log(`debug ${action} failed: ${e.message}`));
                 continue;
               }
-              if (c.pickCompare) { // tests: the next compare quick pick logs its rows and picks one (label part, or Browse…)
+              if (c.pickCompare) {
                 setPickHook(async (items) => {
                   setPickHook(null);
                   log(`debug comparepick ${JSON.stringify(items.map((i) => i.label))}`);
@@ -139,12 +125,12 @@ function createDebugCommands(deps) {
                 });
                 continue;
               }
-              if (c.openFile) { // tests: opens a file as an Explorer click would (a preview tab in the active group)
+              if (c.openFile) {
                 vscode.commands.executeCommand('vscode.open', vscode.Uri.file(c.openFile), { preview: c.preview !== false, preserveFocus: c.preserveFocus !== false })
                   .then(() => log(`debug done ${c.id || ''} openFile`), (e) => log(`debug openFile failed: ${e && e.message || e}`));
                 continue;
               }
-              if (c.openWithBurst) { // tests: several files opened at once through vscode.openWith, as an Explorer multi-selection does
+              if (c.openWithBurst) {
                 for (const f of c.openWithBurst) vscode.commands.executeCommand('vscode.openWith', vscode.Uri.file(f), c.viewType || 'videoPreviewEnhanced.player', { preview: false, preserveFocus: true }).then(undefined, (e) => log(`debug openWithBurst failed: ${e && e.message || e}`));
                 continue;
               }
@@ -152,9 +138,6 @@ function createDebugCommands(deps) {
                 for (const v of comparing()) for (const f of c.compareAdd) v.addUri(vscode.Uri.file(f), { allowDuplicate: true }).catch((/** @type {any} */ e) => log(`debug compareAdd failed: ${e && e.message || e}`));
                 continue;
               }
-              // Scenario tests (test/vscode/scenarios.js) run many checks in one VS Code: between them they change
-              // user settings, the extension host's environment (the VPE_* test switches, PATH) and clear the stored
-              // state, as a fresh profile would have. Each answers "debug done <id>" once applied.
               if (c.settings) {
                 const cfg = vscode.workspace.getConfiguration();
                 Promise.all(Object.entries(c.settings).map(([k, v]) => cfg.update(k, v === null ? undefined : v, vscode.ConfigurationTarget.Global)))
@@ -163,7 +146,7 @@ function createDebugCommands(deps) {
               }
               if (c.env) {
                 for (const [k, v] of Object.entries(c.env)) { if (v === null) delete node.process.env[k]; else node.process.env[k] = String(v); }
-                resetTools(); // PATH may have gained or lost ffmpeg
+                resetTools();
                 if ('VPE_SIMULATE_LINK' in c.env) deps.resetLinkSimulator?.();
                 log(`debug done ${c.id} env`);
                 continue;
@@ -192,7 +175,7 @@ function createDebugCommands(deps) {
                   (e) => log(`debug done ${c.id} resetState failed: ${e && e.message || e}`));
                 continue;
               }
-              if (c.tabs) { // the editor tabs, for tests (compare takes a player's place)
+              if (c.tabs) {
                 const tabs = vscode.window.tabGroups.all.map((g) => g.tabs.map((t) => ({ label: t.label, active: t.isActive, viewType: t.input && t.input.viewType ? String(t.input.viewType) : '' })));
                 log(`tabs ${JSON.stringify(tabs)}`);
                 continue;
@@ -203,7 +186,7 @@ function createDebugCommands(deps) {
                 }
                 continue;
               }
-              if (c.compareWith) { // Start Compare from a viewer, with the open dialog's result supplied by the test
+              if (c.compareWith) {
                 const from = named(c).map((v) => v.session.clips.find((/** @type {any} */ x) => x.uri && (!x.kind || x.kind === 'file'))).find(Boolean);
                 if (from) {
                   setCompareFiles(c.compareWith.map((/** @type {string} */ f) => vscode.Uri.file(f)));
@@ -250,7 +233,6 @@ function createDebugCommands(deps) {
                 continue;
               }
               if (c.bench) {
-                // Throughput of extension host -> webview messages (raw-frame transport test).
                 for (const sess of named(c)) {
                   const size = c.size || 3110400;
                   sess.post({ type: 'benchStart', count: c.count || 60, size });
@@ -269,7 +251,6 @@ function createDebugCommands(deps) {
                 continue;
               }
               if (c.action === 'defaultKeybindings') {
-                // VS Code's default keybindings for the given keys.
                 vscode.commands.executeCommand('workbench.action.openDefaultKeybindingsFile').then(async () => {
                   await new Promise((r) => setTimeout(r, 1500));
                   const ed = vscode.window.activeTextEditor;

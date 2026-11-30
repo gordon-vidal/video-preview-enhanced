@@ -1,7 +1,4 @@
 'use strict';
-// The live transcode stream's memory (src/stream.js EncodedStream): the H.264 packets and sound read from
-// ffmpeg, with the history kept for seeks back without a restart. No processes and no timers in here, so a
-// Node test can drive it with plain buffers (test/host/stream_buffer_test.js).
 const { OggOpus } = require('./remoteopus');
 // The checked build has no Node typings: the same Buffer class, typed loosely.
 const { Buffer } = /** @type {any} */ (require('node:buffer'));
@@ -10,11 +7,7 @@ const { Buffer } = /** @type {any} */ (require('node:buffer'));
 const AUDIO_RATE = 48000;
 const AUD = Buffer.from([0, 0, 1, 9]); // access unit delimiter (h264_metadata=aud=insert)
 const AUD_PREFIX = AUD.subarray(0, 3);
-// A seek this far past the last packet read, with ffmpeg still running, waits for it instead of restarting.
 const REUSE_AHEAD_S = 0.5;
-// Packets kept for seeks back without a restart: HISTORY_S (REMOTE_HISTORY_S on remote links, where a restart
-// costs a round trip and a new encode) behind the last one sent, and from SEEK_KEEP_S before the last seek
-// target, but never more than HISTORY_MAX_S behind the last sent.
 const HISTORY_S = 8;
 const REMOTE_HISTORY_S = 15;
 const SEEK_KEEP_S = 3;
@@ -24,16 +17,14 @@ const MAX_QUEUED_AUDIO = 4 * AUDIO_RATE * 4; // four seconds of unsent stereo s1
 const MAX_REGIONS = 4;
 
 /**
- * enc: the encode (one ffmpeg run or fill, src/stream.js) the packet came from.
  * @typedef {{ kind: 'packet', t: number, key: boolean, idr: boolean, data: Uint8Array, enc: number }} VideoPacket
  * @typedef {{ base: number, vBase: number, frameIndex: number, vAll: VideoPacket[], aStore: any[],
  *   aEnd: number, head: Uint8Array | undefined, videoEnded: boolean, audioEnded: boolean, bytes: number }} Region
  */
 
 /**
- * The time before which packets (up to the keyframe at or before it) may be dropped.
- * @param {number} lastT time of the last packet sent
- * @param {number} seekT the last seek target
+ * @param {number} lastT
+ * @param {number} seekT
  * @param {boolean} [remote]
  */
 function historyKeepTime(lastT, seekT, remote = false) {
@@ -44,8 +35,6 @@ function historyKeepTime(lastT, seekT, remote = false) {
 class SeekHistoryBuffer {
   /**
    * @param {{ fps?: number, hasAudio: boolean, audioEncoder?: string | null, remote?: boolean, cacheBytes?: number }} o
-   *   fps: the output frame rate (set once known); audioEncoder: the Opus encoder, null for s16 PCM;
-   *   remote: the link is a remote one (a longer history is kept)
    */
   constructor({ fps = 0, hasAudio, audioEncoder = null, remote = false, cacheBytes = (remote ? 32 : 12) * 1024 ** 2 }) {
     this.remote = remote;
@@ -57,27 +46,25 @@ class SeekHistoryBuffer {
     this.regions = [];
     this.regionBytes = 0;
     this.configuration = '';
-    this.seekT = 0; // the last seek target (trim keeps SEEK_KEEP_S before it)
-    this.enc = 0; // the encode the packets cut now come from (the stream sets it per ffmpeg run)
+    this.seekT = 0;
+    this.enc = 0;
     this.reset(0);
   }
 
-  /** Forgets everything read and starts an empty stream whose first frame is at t. */
   reset(t) {
     this.base = t;
     this.vBase = t;
-    this.frameIndex = 0; // video packets read from this stream
+    this.frameIndex = 0;
     /** @type {VideoPacket[]} */
-    this.vAll = []; // packets read: history already sent, and packets not sent yet
-    this.vNext = 0; // index in vAll of the next packet to send
-    this.aNext = 0; // next sample to send
+    this.vAll = [];
+    this.vNext = 0;
+    this.aNext = 0;
     this.aSeg = 0;
     this.resetAudio(0);
-    this.pending = Buffer.alloc(0); // video bytes not yet cut into packets
+    this.pending = Buffer.alloc(0);
     this.resetTs();
   }
 
-  /** Starts a fresh audio parser at a sample offset relative to base, discarding prior audio. */
   resetAudio(offset) {
     /** @type {any[]} */
     this.aStore = [];
@@ -85,10 +72,6 @@ class SeekHistoryBuffer {
     this.resumeAudio(offset);
   }
 
-  /**
-   * Starts a fresh audio parser at a sample offset relative to base while preserving existing
-   * audio history in aStore (so backward seeks right after resuming still hit memory).
-   */
   resumeAudio(offset) {
     const seg = ++this.aSeg;
     this.aEnd = Math.max(this.aEnd || 0, offset);
@@ -130,7 +113,7 @@ class SeekHistoryBuffer {
     }
   }
 
-  /** Swaps in the most recent region covering t. Parser fragments belong to the stopped processes. */
+  // Parser fragments belong to the stopped processes.
   restore(t, videoEnded, audioEnded) {
     for (let i = this.regions.length - 1; i >= 0; i--) {
       const region = this.regions[i];
@@ -149,7 +132,6 @@ class SeekHistoryBuffer {
     return null;
   }
 
-  /** Resets MPEG-TS demux state (used for Direct Stream `-c:v copy` PTS-preserving framing). */
   resetTs() {
     this.tsVideoPid = -1;
     this.tsPts = NaN;
@@ -158,7 +140,6 @@ class SeekHistoryBuffer {
     this.tsChunks = [];
   }
 
-  /** Cuts complete access units (AUD to AUD) off the pending bytes; at the end, the rest too. */
   split(final) {
     const buf = this.pending;
     let start = buf.indexOf(AUD);
@@ -177,12 +158,7 @@ class SeekHistoryBuffer {
     }
   }
 
-  /**
-   * Demuxes single-video-stream MPEG-TS packets from ffmpeg Direct Stream (`-c:v copy -f mpegts`),
-   * extracting each PES access unit's Annex B bytes and real 90 kHz PTS (preserving B-frame order,
-   * VFR timestamps, and keyframe-aligned seek positions).
-   * @param {boolean} final
-   */
+  /** @param {boolean} final */
   splitMpegTs(final) {
     const buf = this.pending;
     let off = 0;
@@ -223,7 +199,6 @@ class SeekHistoryBuffer {
     if (final) this.flushTsUnit();
   }
 
-  /** Flushes the buffered MPEG-TS video access unit into vAll with its parsed PTS. */
   flushTsUnit() {
     if (!this.tsInUnit) return;
     this.tsInUnit = false;
@@ -237,8 +212,8 @@ class SeekHistoryBuffer {
   }
 
   /**
-   * @param {Buffer} data one access unit
-   * @param {number} [pts] real presentation time in seconds when available (Direct Stream)
+   * @param {Buffer} data
+   * @param {number} [pts]
    */
   pushPacket(data, pts) {
     let key = false;
@@ -251,7 +226,6 @@ class SeekHistoryBuffer {
       enc: this.enc });
   }
 
-  /** Adds sound bytes from ffmpeg. True when enough is queued ahead that the caller should pause the pipe. */
   addAudio(d) {
     if (this.audioEncoder) {
       this.ogg.push(d);
@@ -267,9 +241,8 @@ class SeekHistoryBuffer {
   }
 
   /**
-   * The sound from the next unsent sample up to sample hi, as batch items (none when not enough yet).
    * @param {number} hi
-   * @param {boolean} audioEnded the sound process finished: Opus then sends short tails too
+   * @param {boolean} audioEnded
    */
   takeAudio(hi, audioEnded) {
     const from = this.aNext;
@@ -301,7 +274,7 @@ class SeekHistoryBuffer {
     return [{ kind: 's16', t: this.base + from / AUDIO_RATE, sampleRate: AUDIO_RATE, data }];
   }
 
-  /** Drops what is older than the history kept, from a keyframe on (the first kept packet must decode). */
+  // The first kept packet must be a keyframe: it must decode.
   trim() {
     if (!this.vNext) return;
     const lastT = this.vAll[this.vNext - 1].t;
@@ -334,8 +307,6 @@ class SeekHistoryBuffer {
   }
 
   /**
-   * A seek to t that memory can serve: points the send cursors at the keyframe at or before t and returns its
-   * time; null when t is outside what is held (the caller restarts ffmpeg).
    * @param {number} t
    * @param {{ hasProc: boolean, running: boolean, videoEnded: boolean, detached?: boolean, restored?: boolean }} s
    */
@@ -361,7 +332,6 @@ class SeekHistoryBuffer {
     return -1;
   }
 
-  /** Frees everything held. */
   clear() {
     this.setConfiguration('');
     this.vAll = [];

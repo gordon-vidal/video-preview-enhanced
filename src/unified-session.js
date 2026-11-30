@@ -1,43 +1,31 @@
 // @ts-check
 'use strict';
-// The unified page's host side (docs/adr/0005-typescript-oop-and-headless-session.md): one webview
-// panel that grows from 1 video to N and back to 1 in place, without a new webview: this coordinator only tells the
-// page what changed (openVideo, replaceTile) and keeps the host's view of it: the clips, their display order, the
-// tab title, the folder rail's "in Compare" marks and whether newly opened videos join this panel (capture).
-//
-// Pure: no vscode, no fs. Every effect is an injected callback, so a Node test drives it
-// (test/host/unified_session_test.js). src/unified-viewer.js gives it those effects for a real panel, and
-// src/extension.js asks createUnifiedRegistry().routeOpen() before a newly opened video gets a tab of its own.
+// Pure: no vscode, no fs; every effect is an injected callback.
 const { unifiedHtml } = require('./unified-html');
 
 // checkJs: start
 /**
  * @typedef {{ toString(): string }} UriLike
  * @typedef {object} UnifiedClip
- * @property {string} id      stable id the page uses for this clip's tile (readBlock / thumb route by it)
+ * @property {string} id
  * @property {UriLike | string} [uri]
- * @property {string} label   the file name shown in the tab title and the tile
+ * @property {string} label
  * @property {string} [fsPath]
  * @property {unknown} [meta]
- *
- * The shared contracts (media/unified-contracts.d.ts): the page's messages in, the host's out.
  * @typedef {import('../media/unified-contracts').PageToHostMessage} PageToHostMessage
  * @typedef {import('../media/unified-contracts').HostToPageMessage} HostToPageMessage
  * @typedef {import('../media/unified-contracts').ClipDescriptor} ClipDescriptor
  * @typedef {import('../media/unified-contracts').TileSizePayload} TileSize
- * A page message as received: untrusted, so every field is read loosely and checked at run time.
  * @typedef {{ type: string, [k: string]: any }} PageMessage
- *
  * @typedef {object} UnifiedSessionDeps
- * @property {any} [panel]  the WebviewPanel (title, webview.html, webview.postMessage); optional in tests
+ * @property {any} [panel]
  * @property {Partial<UnifiedClip> & { uri?: UriLike | string }} initialClip
- * @property {number} [maxVideos]  the setting compare.maxVideos (2-16)
- * @property {boolean} [capture]   start capturing newly opened videos (default off)
- * @property {(s: UnifiedSession) => any} [renderHtml]  the page's UnifiedHtmlInput when render() gets none
- * @property {(m: HostToPageMessage) => void} [onPost]    host -> page (default: panel.webview.postMessage)
+ * @property {number} [maxVideos]
+ * @property {boolean} [capture]
+ * @property {(s: UnifiedSession) => any} [renderHtml]
+ * @property {(m: HostToPageMessage) => void} [onPost]
  * @property {(title: string) => void} [onTitleChange]
  * @property {(excludeIds: string[], s: UnifiedSession) => Promise<any> | any} [onPickVideo]
- *   "Add video": a clip, an array of clips, or nothing (cancelled)
  * @property {(oldId: string, excludeIds: string[], s: UnifiedSession) => Promise<any> | any} [onReplacePick]
  * @property {(m: PageMessage, s: UnifiedSession) => any} [onSaveFrame]
  * @property {(text: string) => any} [onCopyText]
@@ -47,51 +35,41 @@ const { unifiedHtml } = require('./unified-html');
  * @property {() => any} [onFullscreen]
  * @property {(answer: 'remember' | 'once' | 'cancel') => any} [onFullscreenAnswer]
  * @property {(m: PageMessage, s: UnifiedSession) => any} [onPlaybackPrefs]
- * @property {(m: PageMessage, s: UnifiedSession) => any} [onRailMessage]  'rail' and 'neighbour'
+ * @property {(m: PageMessage, s: UnifiedSession) => any} [onRailMessage]
  * @property {(clip: UnifiedClip, m: PageMessage) => any} [onReadBlock]
  * @property {(clip: UnifiedClip, m: PageMessage) => any} [onThumb]
- * @property {(clip: UnifiedClip, m: PageMessage) => any} [onNative]  'nd': the page's native-decoder request for a clip
- * @property {(size: TileSize, clip: UnifiedClip | null) => any} [onTileSize]  the page's decode size (clip: per tile)
- * @property {(clip: UnifiedClip | null, m: PageMessage, s: UnifiedSession) => any} [onLoadSubs]  "Load subtitles…"
- * @property {(clip: UnifiedClip, m: PageMessage, s: UnifiedSession) => any} [onCopyLink]  a frame link to the clipboard
+ * @property {(clip: UnifiedClip, m: PageMessage) => any} [onNative]
+ * @property {(size: TileSize, clip: UnifiedClip | null) => any} [onTileSize]
+ * @property {(clip: UnifiedClip | null, m: PageMessage, s: UnifiedSession) => any} [onLoadSubs]
+ * @property {(clip: UnifiedClip, m: PageMessage, s: UnifiedSession) => any} [onCopyLink]
  * @property {(kind: AbKind, clip: UnifiedClip | null, m: PageMessage, s: UnifiedSession) => any} [onExportAb]
- *   the A-B export protocol: the page's range (exportRange, clipRange, ffmpegRange) or a grabbed frame (exportFrame)
- * @property {(clip: UnifiedClip, m: PageMessage, s: UnifiedSession) => any} [onExactFrame]  'grabExactFrame'
- * @property {(clip: UnifiedClip, pos: SavedPos, s: UnifiedSession) => any} [onPos]  the page's position report
- * @property {(id: string, m: PageMessage, s: UnifiedSession) => any} [onAction]  'action' (and 'whenSlow' as id 'whenSlow')
+ * @property {(clip: UnifiedClip, m: PageMessage, s: UnifiedSession) => any} [onExactFrame]
+ * @property {(clip: UnifiedClip, pos: SavedPos, s: UnifiedSession) => any} [onPos]
+ * @property {(id: string, m: PageMessage, s: UnifiedSession) => any} [onAction]
  * @property {(m: PageMessage, s: UnifiedSession) => any} [onTranscodePref]
  * @property {(clip: UnifiedClip | null, m: PageMessage, s: UnifiedSession) => any} [onTranscodeResolution]
- * @property {(clip: UnifiedClip, m: PageMessage, s: UnifiedSession) => any} [onOriginalTile]  Live transcode -> built-in
- * @property {(clip: UnifiedClip, m: PageMessage, s: UnifiedSession) => any} [onQuality]  a URL clip's HLS quality pick
- * @property {(m: PageMessage, s: UnifiedSession) => any} [onRailAdopted]  the page's answer to a 'railHandoff'
- * @property {(m: PageMessage, s: UnifiedSession) => any} [onOther]  any other page message (decode speed samples,
- *   WebCodecs failures, Compare's quick pick on key D ...): src/extension.js decides what it means
- * @property {OpenTarget | null} [openTarget]  what the first page shows first: a frame link, the saved position, the rail
+ * @property {(clip: UnifiedClip, m: PageMessage, s: UnifiedSession) => any} [onOriginalTile]
+ * @property {(clip: UnifiedClip, m: PageMessage, s: UnifiedSession) => any} [onQuality]
+ * @property {(m: PageMessage, s: UnifiedSession) => any} [onRailAdopted]
+ * @property {(m: PageMessage, s: UnifiedSession) => any} [onOther]
+ * @property {OpenTarget | null} [openTarget]
  * @property {(s: UnifiedSession) => void} [onDispose]
- *
  * @typedef {'exportRange' | 'clipRange' | 'ffmpegRange' | 'exportFrame'} AbKind
  * @typedef {'file' | 'url' | 'sequence'} SourceKind
  * @typedef {{ frame?: number, t?: number, mode?: string }} GotoTarget
  * @typedef {{ t: number, d: number }} SavedPos
  * @typedef {{ goto?: GotoTarget | null, savedPos?: SavedPos | null, railCarry?: any, fromAutoNext?: boolean }} OpenTarget
  * @typedef {ClipDescriptor & { sourceKind: SourceKind, goto?: GotoTarget, savedPos?: SavedPos }} ClipDescriptorPlus
- *
  * @typedef {'active' | 'capture' | 'clips' | 'dispose'} SessionEvent
  * @typedef {ReturnType<typeof createUnifiedSession>} UnifiedSession
  */
 
 const DEFAULT_MAX = 8;
-/** Titles name this many clips; more add " (+k)". */
 const TITLE_NAMES = 3;
-/** Page state the 'sessionState' message on 'ready' carries anyway: not queued before the page is ready. */
+// The 'ready' sessionState carries these anyway: not queued before the page is ready.
 const STATE_MESSAGES = new Set(['openVideo', 'replaceTile']);
-/** What a batch (session.batch) drops: the tile changes its closing render carries in the new page's sessionState. */
 const BATCH_DROPPED = new Set([...STATE_MESSAGES, 'removeVideo']);
-/**
- * Replies to a page's requests and its decoders' data (file blocks, native frames and sound, thumbnails, exact frames,
- * native tile sizes): they reach the page that asked at once, also inside a batch, and are never queued: a page that is
- * not ready yet asked for none of them (the one that did is gone), so they would only reach the wrong page.
- */
+// Never queued: a page not ready yet asked for none of these, so they would only reach the wrong page.
 const REPLY_MESSAGES = new Set(['block', 'nd', 'nda', 'ndv', 'thumb', 'exactFrame', 'resize']);
 
 const SOURCE_KINDS = new Set(['file', 'url', 'sequence']);
@@ -100,17 +78,13 @@ const AB_KINDS = new Set(['exportRange', 'clipRange', 'ffmpegRange', 'exportFram
 /** @param {unknown} v */
 const isId = (v) => typeof v === 'string' && v.length > 0 && v.length <= 200;
 
-/** The file a clip shows, for duplicate checks: its URI, else its path. @param {Partial<UnifiedClip>} c */
+/** @param {Partial<UnifiedClip>} c */
 function fileKeyOf(c) {
   if (c.uri) return String(c.uri);
   return c.fsPath || '';
 }
 
-/**
- * A frame link's target as the page takes it (media/player-ui-lifecycle.js cleanGoto): a frame or a time; anything
- * else is dropped.
- * @param {any} g @returns {GotoTarget | null}
- */
+/** @param {any} g @returns {GotoTarget | null} */
 function cleanGoto(g) {
   if (!g || typeof g !== 'object') return null;
   /** @type {GotoTarget} */
@@ -122,13 +96,13 @@ function cleanGoto(g) {
   return out;
 }
 
-/** A position { t, d } in seconds (d: the duration, 0 when unknown), or null. @param {any} p @returns {SavedPos | null} */
+/** @param {any} p @returns {SavedPos | null} */
 function cleanPos(p) {
   if (!p || typeof p !== 'object' || !(Number.isFinite(p.t) && p.t >= 0)) return null;
   return { t: p.t, d: Number.isFinite(p.d) && p.d >= 0 ? p.d : 0 };
 }
 
-/** What a clip plays from: its sourceKind, else its kind, else (and for anything else) a file. @param {any} c @returns {SourceKind} */
+/** @param {any} c @returns {SourceKind} */
 function sourceKindOf(c) {
   const meta = c && c.meta && typeof c.meta === 'object' ? c.meta : {};
   for (const v of [c && c.sourceKind, c && c.kind, meta.sourceKind, meta.kind]) {
@@ -137,14 +111,8 @@ function sourceKindOf(c) {
   return 'file';
 }
 
-/**
- * What the page may know about a clip: its id, label and probed facts, never its path or URI (the page reads
- * blocks by clip id). A field the clip lacks comes from its meta, if that has it. The numbers (size, duration,
- * fps ...) are what the page's decoders need before they probe (media/player-unified.js createPlayer). A frame link
- * (goto) or saved position (savedPos) the clip opens at rides along when it has one.
- * @param {UnifiedClip} c
- * @returns {ClipDescriptorPlus}
- */
+// Never the clip's path or URI: the page reads blocks by clip id.
+/** @param {UnifiedClip} c @returns {ClipDescriptorPlus} */
 function clipDescriptor(c) {
   const meta = c.meta && typeof c.meta === 'object' ? /** @type {Record<string, any>} */ (c.meta) : {};
   const src = /** @type {Record<string, any>} */ (c);
@@ -172,28 +140,20 @@ function clipDescriptor(c) {
   return d;
 }
 
-/**
- * A tileSize message's size: { tile: { w, h, ... } } (media/player-ui-lifecycle.js) or top-level w, h.
- * @param {PageMessage} m @returns {TileSize | null}
- */
+/** @param {PageMessage} m @returns {TileSize | null} */
 function tileSizeOf(m) {
   const t = m.tile && typeof m.tile === 'object' ? m.tile : m;
   const w = Number(t.w), h = Number(t.h);
   if (!(w > 0 && h > 0 && Number.isFinite(w) && Number.isFinite(h))) return null;
   /** @type {TileSize} */
   const size = { w, h };
-  // The grid and fit factor size each native tile's output (src/unified-viewer.js nativeHeightFor).
   for (const k of /** @type {const} */ (['n', 'cols', 'rows', 'zoom', 'rate', 'factor', 'aspect'])) if (Number.isFinite(t[k])) size[k] = t[k];
   if (typeof t.layout === 'string') size.layout = t.layout;
   if (typeof t.actual === 'boolean') size.actual = t.actual;
   return size;
 }
 
-/**
- * A tileSize message's per-tile cells ({ tile: { tiles: [{ clipId, w, h }] } }, media/player-ui.js in Compare): the
- * well-formed entries only (at most 64: more tiles than Compare shows are not the page's).
- * @param {PageMessage} m @returns {Array<{ clipId: string, w: number, h: number }>}
- */
+/** @param {PageMessage} m @returns {Array<{ clipId: string, w: number, h: number }>} */
 function perTileSizes(m) {
   const t = m.tile && typeof m.tile === 'object' ? m.tile : m;
   const list = Array.isArray(t.tiles) ? t.tiles.slice(0, 64) : [];
@@ -210,10 +170,7 @@ function perTileSizes(m) {
 /** @param {string} p */
 const baseName = (p) => p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || p;
 
-/**
- * The tab title for clip labels in display order: "a.mp4", "a.mp4 ↔ b.mp4", "a · b · c (+2)".
- * @param {string[]} labels
- */
+/** @param {string[]} labels */
 function titleOf(labels) {
   if (labels.length <= 1) return labels[0] || '';
   if (labels.length === 2) return `${labels[0]} ↔ ${labels[1]}`;
@@ -238,29 +195,25 @@ function createUnifiedSession(deps) {
 
   /** @type {UnifiedClip[]} */
   let clips = [normalize(deps.initialClip || {})];
-  /** @type {string[]} display order of clip ids */
+  /** @type {string[]} */
   let order = [clips[0].id];
   let capture = !!deps.capture;
   let active = false;
   let disposed = false;
   let ready = false;
-  /** @type {HostToPageMessage[]} posts before the page is ready (toasts): sent on 'ready' */
+  /** @type {HostToPageMessage[]} */
   let queued = [];
-  /**
-   * Open session.batch calls: while > 0 tile changes are not posted one by one, other posts (toasts) wait for the new
-   * page, replies (REPLY_MESSAGES) go on to the old one.
-   */
   let batchDepth = 0;
   /** @type {Map<string, { w: number, h: number }>} */
   const tileSizes = new Map();
-  /** @type {TileSize | null} the last size the page reported, for any tile */
+  /** @type {TileSize | null} */
   let lastTileSize = null;
   /** @type {{ refreshMembers(): void } | null} */
   let rail = null;
   let title = '';
-  /** @type {Map<string, SavedPos>} each clip's last reported position ('pos'), for a reload in place */
+  /** @type {Map<string, SavedPos>} */
   const positions = new Map();
-  /** @type {OpenTarget | null} what the next page shows first; sent with its sessionState, then spent */
+  /** @type {OpenTarget | null} */
   let openTarget = null;
   /** @param {OpenTarget | null | undefined} t */
   const setOpenTarget = (t) => {
@@ -278,14 +231,14 @@ function createUnifiedSession(deps) {
   /** @param {string} id */
   const clipOf = (id) => clips.find((c) => c.id === id) || null;
   const ordered = () => order.map(clipOf).filter((c) => !!c).map((c) => /** @type {UnifiedClip} */ (c));
-  /** @param {Partial<UnifiedClip>} c @param {string} [except] a clip id that does not count */
+  /** @param {Partial<UnifiedClip>} c @param {string} [except] */
   const duplicateOf = (c, except) => {
     const key = fileKeyOf(c);
     return clips.find((x) => x.id !== except && ((isId(c.id) && x.id === c.id) || (key && fileKeyOf(x) === key))) || null;
   };
 
   /** @param {SessionEvent} e */
-  const emit = (e) => { for (const fn of [...listeners]) { try { fn(e, session); } catch { /* a listener never breaks the session */ } } };
+  const emit = (e) => { for (const fn of [...listeners]) { try { fn(e, session); } catch {} } };
 
   /** @param {HostToPageMessage} m */
   function post(m) {
@@ -310,7 +263,6 @@ function createUnifiedSession(deps) {
   /** @param {string} text @param {number} ms */
   const toast = (text, ms) => post({ type: 'toast', text, ms });
 
-  /** The clips changed: tab title, rail marks, listeners. */
   function changed() {
     const next = titleOf(ordered().map((c) => c.label));
     if (next !== title) {
@@ -323,17 +275,13 @@ function createUnifiedSession(deps) {
     emit('clips');
   }
 
-  /** Clip ids sent via openVideo/replaceTile that the page has not yet echoed back in a `tiles` report. @type {Set<string>} */
+  /** @type {Set<string>} */
   const pendingAdds = new Set();
 
   /**
-   * Adds a video after the ones shown. A duplicate or a full panel only says so (a toast).
    * @param {Partial<UnifiedClip> & { uri?: UriLike | string }} clip
-   * @param {{ compare?: boolean, allowDuplicate?: boolean }} [o] compare: the page shows the clips side by side (else
-   *   it may swap the view). allowDuplicate: a file already shown joins again under a fresh clip id (an explicit
-   *   list that names the same file twice, e.g. to check that identical pictures measure as identical); everything
-   *   else (the Explorer, Add video, Add Mode) declines a duplicate.
-   * @returns {boolean} added
+   * @param {{ compare?: boolean, allowDuplicate?: boolean }} [o]
+   * @returns {boolean}
    */
   function addClip(clip, { compare = true, allowDuplicate = false } = {}) {
     if (disposed || !clip) return false;
@@ -356,12 +304,10 @@ function createUnifiedSession(deps) {
   }
 
   /**
-   * Shows another video in a tile's place (same position in the order).
    * @param {string} oldId
    * @param {Partial<UnifiedClip> & { uri?: UriLike | string }} newClip
-   * @param {{ autoPlay?: boolean }} [opts]  autoPlay: Autoplay "Play next in folder" went on at the end of the one
-   *   before, so the page plays the new video from its start (a manual Next leaves play/pause as it is)
-   * @returns {boolean} replaced
+   * @param {{ autoPlay?: boolean }} [opts]
+   * @returns {boolean}
    */
   function replaceClip(oldId, newClip, opts = {}) {
     if (disposed || !newClip || !clipOf(oldId)) return false;
@@ -380,12 +326,9 @@ function createUnifiedSession(deps) {
   }
 
   /**
-   * The same source again (its file changed on disk, or it must be decoded another way), in the tile's place and at
-   * its last position: the page starts a new decoder for it (replaceTile under a new id, reload: true) and the webview
-   * stays. Not a duplicate of the clip it replaces.
    * @param {string} clipId
    * @param {Partial<UnifiedClip> & { uri?: UriLike | string }} newClip
-   * @returns {string | null} the new clip id (null: no such clip, or a duplicate of another one)
+   * @returns {string | null}
    */
   function reloadClip(clipId, newClip) {
     if (disposed || !newClip || !clipOf(clipId)) return null;
@@ -411,23 +354,15 @@ function createUnifiedSession(deps) {
     return c.id;
   }
 
-  /**
-   * The clip a page message is about: its clipId (or key), else the first one shown. An id the session does not show
-   * is no clip (a tile closed meanwhile).
-   * @param {any} m @returns {UnifiedClip | null}
-   */
+  /** @param {any} m @returns {UnifiedClip | null} */
   function clipFor(m) {
     const id = m && (m.clipId !== undefined && m.clipId !== null ? m.clipId : m.key);
     if (id !== undefined && id !== null) return isId(id) ? clipOf(id) : null;
     return ordered()[0] || null;
   }
 
-  /**
-   * Removes one clip from a multi-video session (e.g. clicking an already-compared video in the folder rail).
-   * Never removes the last remaining clip.
-   * @param {string} id
-   * @returns {boolean} removed
-   */
+  // Never removes the last remaining clip.
+  /** @param {string} id @returns {boolean} */
   function removeClip(id) {
     if (disposed || clips.length < 2 || !clipOf(id)) return false;
     clips = clips.filter((c) => c.id !== id);
@@ -441,11 +376,7 @@ function createUnifiedSession(deps) {
     return true;
   }
 
-  /**
-   * Back to one video: the kept clip stays, capture ends.
-   * @param {string} keepId
-   * @returns {boolean} collapsed (false: no such clip)
-   */
+  /** @param {string} keepId @returns {boolean} */
   function leaveCompare(keepId) {
     if (disposed) return false;
     const kept = clipOf(keepId);
@@ -459,12 +390,7 @@ function createUnifiedSession(deps) {
     return true;
   }
 
-  /**
-   * @param {boolean} on
-   * @param {{ fromPage?: boolean }} [o] `fromPage`: the page changed it and knows already. Any other change (a
-   *   command, Esc in VS Code, an editor switch, Compare full, a removed tile) is posted so the page's banner and
-   *   Compare button follow; before 'ready' the page learns it from sessionState.
-   */
+  /** @param {boolean} on @param {{ fromPage?: boolean }} [o] */
   function setCapture(on, { fromPage = false } = {}) {
     if (capture === !!on) return;
     capture = !!on;
@@ -474,7 +400,7 @@ function createUnifiedSession(deps) {
 
   const shouldCapture = () => !disposed && capture && clips.length < maxVideos;
 
-  /** The page's tiles: the clips it still shows, in its order (a tile closed in the page). @param {PageMessage} m */
+  /** @param {PageMessage} m */
   function syncTiles(m) {
     // media/player-ui.js posts { tiles, current }; older pages { order } or { clips }.
     const list = Array.isArray(m.tiles) ? m.tiles : Array.isArray(m.order) ? m.order : Array.isArray(m.clips) ? m.clips : null;
@@ -525,7 +451,6 @@ function createUnifiedSession(deps) {
       case 'tiles': return syncTiles(m);
       case 'tileOrder': {
         const o = Array.isArray(m.order) ? m.order : null;
-        // Only a reordering of the clips shown: same ids, each once.
         if (!o || o.length !== order.length || new Set(o).size !== o.length || !o.every((id) => isId(id) && clipOf(id))) return undefined;
         for (const id of o) pendingAdds.delete(id);
         order = [...o];
@@ -535,12 +460,10 @@ function createUnifiedSession(deps) {
       case 'tileSize': {
         const size = tileSizeOf(m);
         if (!size) return undefined;
-        // A clip id the session does not show: not ours (a tile closed meanwhile).
         if (m.clipId !== undefined && !(isId(m.clipId) && clipOf(m.clipId))) return undefined;
         const c = m.clipId !== undefined ? clipOf(m.clipId) : null;
         lastTileSize = size;
         if (c) tileSizes.set(c.id, size);
-        // Compare: each tile's own cell (a Spotlight's hero and its strip differ), for the clips this session shows.
         for (const t of perTileSizes(m)) if (clipOf(t.clipId)) tileSizes.set(t.clipId, { ...size, w: t.w, h: t.h });
         return deps.onTileSize ? deps.onTileSize(size, c) : undefined;
       }
@@ -618,7 +541,7 @@ function createUnifiedSession(deps) {
         return undefined;
       case 'rail':
       case 'neighbour': return deps.onRailMessage ? deps.onRailMessage(m, session) : undefined;
-      // A clip's file blocks and seek-bar thumbnails: by the tile's clip id, never a path from the page.
+      // By the tile's clip id, never a path from the page.
       case 'readBlock': {
         const c = isId(m.clipId) ? clipOf(m.clipId) : null;
         return c && deps.onReadBlock ? deps.onReadBlock(c, m) : undefined;
@@ -627,13 +550,11 @@ function createUnifiedSession(deps) {
         const c = isId(m.clipId) ? clipOf(m.clipId) : null;
         return c && deps.onThumb ? deps.onThumb(c, m) : undefined;
       }
-      // Native ffmpeg (src/native.js): per clip; a reply goes back through postNativeReply with the same id.
       case 'nd': {
         const id = m.clipId ?? m.key;
         const c = id === undefined || id === null ? (clips.length === 1 ? clips[0] : null) : isId(id) ? clipOf(id) : null;
         return c && deps.onNative ? deps.onNative(c, m) : undefined;
       }
-      // An image sequence's frame player asks for pictures (media/frame-player.js): its host decoder answers.
       case 'frames': {
         const c = clipFor(m);
         if (!c || !deps.onNative || !Array.isArray(m.indices)) return undefined;
@@ -643,22 +564,15 @@ function createUnifiedSession(deps) {
     }
   }
 
-  /**
-   * A native decoder's message to the page for one clip, tagged so two native tiles' replies never mix.
-   * @param {string} clipId @param {any} reply
-   * @returns {boolean} posted (false: the clip is gone)
-   */
+  /** @param {string} clipId @param {any} reply @returns {boolean} */
   function postNativeReply(clipId, reply) {
     if (disposed || !isId(clipId) || !clipOf(clipId)) return false;
     post({ type: 'nd', clipId, key: clipId, m: reply });
     return true;
   }
 
-  /**
-   * The page: src/unified-html.js with the unified boot script; body.compare from 2 clips on (media/compare.css).
-   * Setting the HTML starts a new page, so posts wait for its 'ready' again.
-   * @param {any} [htmlInput] UnifiedHtmlInput (default: deps.renderHtml(session))
-   */
+  // Setting the HTML starts a new page, so posts wait for its 'ready' again.
+  /** @param {any} [htmlInput] */
   function render(htmlInput) {
     const input = htmlInput || (deps.renderHtml ? deps.renderHtml(session) : null);
     if (!input) throw new Error('unified session: render needs the page input');
@@ -670,16 +584,8 @@ function createUnifiedSession(deps) {
     return html;
   }
 
-  /**
-   * A host transaction: the clip changes `fn` makes (addClip, replaceClip, reloadClip, removeClip ...) post nothing
-   * one by one; the page is set once at the end (render), and its 'ready' sessionState carries them all. Other posts
-   * made meanwhile (toasts) wait for that page. Replies to the old page's requests (REPLY_MESSAGES: blocks, native
-   * frames, thumbnails, exact frames) reach it at once, as it lives until the render, and never the new page. `fn`
-   * may be async: the batch ends when its promise settles, also on a failure (the changes made until then still show). Nested batches render once, at the outermost end.
-   * @template T
-   * @param {() => T} fn
-   * @returns {T}
-   */
+  // Replies (REPLY_MESSAGES) still reach the old page at once; nested batches render once, at the outermost end.
+  /** @template T @param {() => T} fn @returns {T} */
   function batch(fn) {
     batchDepth++;
     let finished = false;
@@ -711,17 +617,11 @@ function createUnifiedSession(deps) {
   const session = {
     addClip, removeClip, replaceClip, reloadClip, leaveCompare, shouldCapture, onMessage, render, batch, dispose, post,
     postNativeReply, clipFor, setOpenTarget,
-    /** A session.batch is open (its tile changes wait for one render). */
     get batching() { return batchDepth > 0; },
-    /** What the next page shows first (null: nothing), until its 'ready' spends it. */
     get openTarget() { return openTarget; },
-    /** A clip's last reported position, or null. @param {string} id */
+    /** @param {string} id */
     positionOf: (id) => positions.get(id) || null,
-    /**
-     * A frame link opened on this panel while it is open: the page seeks there, paused.
-     * @param {any} target { frame?, t?, mode? } @param {string} [clipId] the tile it names (default: the page's)
-     * @returns {boolean} posted (false: not a target)
-     */
+    /** @param {any} target @param {string} [clipId] @returns {boolean} */
     goto(target, clipId) {
       const g = cleanGoto(target);
       if (disposed || !g) return false;
@@ -730,17 +630,15 @@ function createUnifiedSession(deps) {
     },
     /** @param {boolean} on */
     setCapture(on) { if (!disposed) setCapture(on); },
-    /** The panel became (in)active (onDidChangeViewState): the registry prefers the most recently active. @param {boolean} on */
+    /** @param {boolean} on */
     setActive(on) {
       if (disposed) return;
       active = !!on;
       emit('active');
     },
-    /** The folder rail controller (src/folder-rail.js createFolderRail): its "in Compare" marks follow the clips. */
     setRail(/** @type {{ refreshMembers(): void } | null} */ r) { rail = disposed ? null : r; },
-    /** The files shown, in display order (createFolderRail's deps.members). */
     members: () => ordered().map((c) => c.fsPath || '').filter(Boolean),
-    /** @param {(e: SessionEvent, s: UnifiedSession) => void} fn @returns {() => void} unsubscribe */
+    /** @param {(e: SessionEvent, s: UnifiedSession) => void} fn @returns {() => void} */
     onChange(fn) { listeners.add(fn); return () => { listeners.delete(fn); }; },
     clipOf,
     get clips() { return ordered(); },
@@ -753,19 +651,14 @@ function createUnifiedSession(deps) {
     get maxVideos() { return maxVideos; },
     /** @param {string} id */
     tileSize: (id) => tileSizes.get(id) || null,
-    /** The last size the page reported for any tile (its decode size), or null. */
     get lastTileSize() { return lastTileSize; },
   };
   changed();
   return session;
 }
 
-/**
- * Every live unified session, most recently active (or capture-switched) first. A video the user opens goes into
- * the first session that captures instead of a new tab.
- */
 function createUnifiedRegistry() {
-  /** @type {UnifiedSession[]} most recent first */
+  /** @type {UnifiedSession[]} */
   let sessions = [];
   /** @type {Map<UnifiedSession, () => void>} */
   const unsubscribe = new Map();
@@ -781,7 +674,7 @@ function createUnifiedRegistry() {
   };
 
   return {
-    /** @param {UnifiedSession} s @returns {() => void} remove */
+    /** @param {UnifiedSession} s @returns {() => void} */
     add(s) {
       if (!s || s.disposed || unsubscribe.has(s)) return () => remove(s);
       sessions = [...sessions, s];
@@ -793,11 +686,8 @@ function createUnifiedRegistry() {
       return () => remove(s);
     },
     remove,
-    /** The session a newly opened video would join, or null. */
     capturing() { return sessions.find((s) => s.shouldCapture()) || null; },
     /**
-     * A video is being opened: the capturing session takes it (a duplicate only toasts there), else the caller
-     * opens a tab.
      * @param {Partial<UnifiedClip> & { uri?: UriLike | string }} clip
      * @returns {{ captured: true, session: UnifiedSession, added: boolean } | { captured: false }}
      */
