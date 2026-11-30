@@ -100,11 +100,14 @@
    *   cfg: { layout?: string, width?: number, column?: string, playable?: boolean },
    *   getOnEnd: () => string, setOnEnd: (mode: string) => void, label: (mode: string) => string,
    *   time?: () => number,
-   *   compare?: boolean, busy?: () => boolean,
+   *   compare?: boolean, busy?: () => boolean, signal?: AbortSignal,
    * }} env
    */
   function create(env) {
     const { doc, post, toast } = env;
+    /** Listeners on the page's rail, capsule and window end with env.signal (rows go with their nodes). */
+    const on = (/** @type {any} */ target, /** @type {string} */ type, /** @type {any} */ fn, /** @type {any} */ opts) =>
+      target.addEventListener(type, fn, { ...(opts === true ? { capture: true } : opts || {}), signal: env.signal });
     const $ = (/** @type {string} */ id) => /** @type {any} */ (doc.getElementById(id));
     const rail = $('rail'), list = $('railList'), main = $('main'), stage = $('stage');
     // Compare has no bar capsule: stand-ins that are never shown keep one code path (the edge tab opens the rail).
@@ -172,15 +175,15 @@
     const opener = () => (capVisible() ? capCount : openTab);
     /** The fold-out tab joins the Tab order only while the capsule is not there to open the rail. */
     function updateOpener() { openTab.tabIndex = !open && !capVisible() ? 0 : -1; }
-    window.addEventListener('resize', updateOpener, { passive: true });
+    on(window, 'resize', updateOpener, { passive: true });
     // Opened from the keyboard (a click with no pointer, detail 0): focus goes to the list; a mouse click leaves it.
     const byKey = (/** @type {any} */ e) => e.detail === 0;
-    openTab.addEventListener('click', (/** @type {MouseEvent} */ e) => { e.stopPropagation(); setOpen(true, { focus: byKey(e) }); });
-    foldTab.addEventListener('click', (/** @type {Event} */ e) => { e.stopPropagation(); setOpen(false, { refocus: true }); });
-    closeBtn.addEventListener('click', (/** @type {Event} */ e) => { e.stopPropagation(); setOpen(false, { refocus: true }); });
-    capCount.addEventListener('click', (/** @type {MouseEvent} */ e) => { e.stopPropagation(); setOpen(!open, { focus: !open && byKey(e) }); });
-    capPrev.addEventListener('click', (/** @type {Event} */ e) => { e.stopPropagation(); go(-1); });
-    capNext.addEventListener('click', (/** @type {Event} */ e) => { e.stopPropagation(); go(1); });
+    on(openTab, 'click', (/** @type {MouseEvent} */ e) => { e.stopPropagation(); setOpen(true, { focus: byKey(e) }); });
+    on(foldTab, 'click', (/** @type {Event} */ e) => { e.stopPropagation(); setOpen(false, { refocus: true }); });
+    on(closeBtn, 'click', (/** @type {Event} */ e) => { e.stopPropagation(); setOpen(false, { refocus: true }); });
+    on(capCount, 'click', (/** @type {MouseEvent} */ e) => { e.stopPropagation(); setOpen(!open, { focus: !open && byKey(e) }); });
+    on(capPrev, 'click', (/** @type {Event} */ e) => { e.stopPropagation(); go(-1); });
+    on(capNext, 'click', (/** @type {Event} */ e) => { e.stopPropagation(); go(1); });
 
     /** The next (1) or previous (-1) video of the playing file's folder, in this tab's place (the host decides). */
     function go(/** @type {number} */ d, auto = false) {
@@ -205,7 +208,7 @@
 
     // ---- the edge tabs: revealed near the right edge (closed) or the rail's left seam (open), click only ----
     let nearSeam = false;
-    main.addEventListener('pointermove', (/** @type {PointerEvent} */ e) => {
+    on(main, 'pointermove', (/** @type {PointerEvent} */ e) => {
       const r = main.getBoundingClientRect();
       const t = /** @type {any} */ (e.target);
       // The page's own drags (Compare: a tile being moved, the spotlight split) keep both tabs away too.
@@ -221,21 +224,21 @@
       const seam = open && !busy && !drag && Math.abs(e.clientX - rail.getBoundingClientRect().left) <= 36;
       if (seam !== nearSeam) { nearSeam = seam; rail.classList.toggle('near-seam', seam); }
     }, { passive: true });
-    main.addEventListener('pointerleave', () => {
+    on(main, 'pointerleave', () => {
       if (near) { near = false; edge.classList.remove('near'); }
       if (nearSeam) { nearSeam = false; rail.classList.remove('near-seam'); }
     }, { passive: true });
 
     // ---- resize from the left edge ----
     let drag = null;
-    resizer.addEventListener('pointerdown', (/** @type {PointerEvent} */ e) => {
+    on(resizer, 'pointerdown', (/** @type {PointerEvent} */ e) => {
       if (e.button !== 0) return;
       e.preventDefault(); e.stopPropagation();
       drag = { x: e.clientX, w: width, id: e.pointerId };
       try { resizer.setPointerCapture(e.pointerId); } catch { /* synthetic */ }
       rail.classList.add('resizing');
     });
-    resizer.addEventListener('pointermove', (/** @type {PointerEvent} */ e) => {
+    on(resizer, 'pointermove', (/** @type {PointerEvent} */ e) => {
       if (!drag) return;
       width = clampWidth(drag.w + (drag.x - e.clientX));
       rail.style.setProperty('--rail-w', `${width}px`);
@@ -246,14 +249,14 @@
       rail.classList.remove('resizing');
       prefs();
     };
-    resizer.addEventListener('pointerup', endDrag);
-    resizer.addEventListener('pointercancel', endDrag);
-    resizer.addEventListener('lostpointercapture', endDrag);
+    on(resizer, 'pointerup', endDrag);
+    on(resizer, 'pointercancel', endDrag);
+    on(resizer, 'lostpointercapture', endDrag);
 
     // ---- filter, Playable formats ----
     const syncFilter = () => { if (compare) send({ op: 'filter', filter: filter.value }); };
-    filter.addEventListener('input', () => { render(); syncFilter(); });
-    filter.addEventListener('keydown', (/** @type {KeyboardEvent} */ e) => {
+    on(filter, 'input', () => { render(); syncFilter(); });
+    on(filter, 'keydown', (/** @type {KeyboardEvent} */ e) => {
       if (e.key === 'Escape') {
         e.preventDefault(); e.stopPropagation();
         if (filter.value) { filter.value = ''; render(); syncFilter(); } else setOpen(false, { refocus: true });
@@ -264,7 +267,7 @@
         if (e.key === 'Enter' && cur) activate(cur);
       }
     });
-    playableBtn.addEventListener('click', () => {
+    on(playableBtn, 'click', () => {
       playable = !playable;
       playableBtn.classList.toggle('on', playable);
       playableBtn.setAttribute('aria-checked', String(playable));
@@ -317,13 +320,13 @@
       const first = menu.querySelector('[aria-checked="true"]') || menu.querySelector('button');
       if (first) /** @type {HTMLElement} */ (first).focus();
     }
-    colBtn.addEventListener('click', (/** @type {Event} */ e) => { e.stopPropagation(); showMenu(colMenu, colBtn, 'col', column, null); });
-    colHead.addEventListener('contextmenu', (/** @type {MouseEvent} */ e) => {
+    on(colBtn, 'click', (/** @type {Event} */ e) => { e.stopPropagation(); showMenu(colMenu, colBtn, 'col', column, null); });
+    on(colHead, 'contextmenu', (/** @type {MouseEvent} */ e) => {
       e.preventDefault(); e.stopPropagation(); // not the player's right-click menu
       showMenu(colMenu, colBtn, 'col', column, { x: e.clientX, y: e.clientY });
     });
-    endBtn.addEventListener('click', (/** @type {Event} */ e) => { e.stopPropagation(); showMenu(endMenu, endBtn, 'end', env.getOnEnd(), null); });
-    colMenu.addEventListener('click', (/** @type {Event} */ e) => {
+    on(endBtn, 'click', (/** @type {Event} */ e) => { e.stopPropagation(); showMenu(endMenu, endBtn, 'end', env.getOnEnd(), null); });
+    on(colMenu, 'click', (/** @type {Event} */ e) => {
       const b = /** @type {any} */ (e.target).closest('button');
       if (!b) return;
       e.stopPropagation();
@@ -333,7 +336,7 @@
       render();
       prefs();
     });
-    endMenu.addEventListener('click', (/** @type {Event} */ e) => {
+    on(endMenu, 'click', (/** @type {Event} */ e) => {
       const b = /** @type {any} */ (e.target).closest('button');
       if (!b) return;
       e.stopPropagation();
@@ -342,7 +345,7 @@
       env.setOnEnd(b.dataset.end);
     });
     for (const m of [colMenu, endMenu]) {
-      m.addEventListener('keydown', (/** @type {KeyboardEvent} */ e) => {
+      on(m, 'keydown', (/** @type {KeyboardEvent} */ e) => {
         const items = /** @type {HTMLElement[]} */ ([...m.querySelectorAll('button')]);
         const i = items.indexOf(/** @type {any} */ (doc.activeElement));
         let handled = true;
@@ -352,7 +355,7 @@
         if (handled) { e.preventDefault(); e.stopPropagation(); }
       });
     }
-    doc.addEventListener('pointerdown', (/** @type {PointerEvent} */ e) => {
+    on(doc, 'pointerdown', (/** @type {PointerEvent} */ e) => {
       const t = /** @type {any} */ (e.target);
       if (!colMenu.hidden && !colMenu.contains(t) && t !== colBtn) hideMenu(colMenu, colBtn);
       if (!endMenu.hidden && !endMenu.contains(t) && !(t && t.closest && t.closest('#railEndBtn'))) hideMenu(endMenu, endBtn);
@@ -499,8 +502,8 @@
       if (i < 0) i = absolute ? ids.length - 1 : 0;
       setCursor(ids[Math.max(0, Math.min(ids.length - 1, i))]);
     }
-    list.addEventListener('focus', () => { if (!cur) { const a = snap.current && rows.has(snap.current) ? snap.current : null; if (a) setCursor(a); else moveCursor(0, true); } });
-    list.addEventListener('keydown', (/** @type {KeyboardEvent} */ e) => {
+    on(list, 'focus', () => { if (!cur) { const a = snap.current && rows.has(snap.current) ? snap.current : null; if (a) setCursor(a); else moveCursor(0, true); } });
+    on(list, 'keydown', (/** @type {KeyboardEvent} */ e) => {
       let handled = true;
       switch (e.key) {
         case 'ArrowDown': moveCursor(1); break;
@@ -526,13 +529,14 @@
       if (handled) { e.preventDefault(); e.stopPropagation(); }
     });
     // Escape anywhere in the rail (header buttons, the footer) closes it.
-    rail.addEventListener('keydown', (/** @type {KeyboardEvent} */ e) => {
+    on(rail, 'keydown', (/** @type {KeyboardEvent} */ e) => {
       if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); setOpen(false, { refocus: true }); }
     });
     // The player's right-click menu is about the picture's moment: not on the rail (the column header has its own).
-    rail.addEventListener('contextmenu', (/** @type {Event} */ e) => { e.preventDefault(); e.stopPropagation(); });
+    on(rail, 'contextmenu', (/** @type {Event} */ e) => { e.preventDefault(); e.stopPropagation(); });
 
     let visTimer = 0;
+    env.signal?.addEventListener('abort', () => clearTimeout(visTimer), { once: true });
     function reportVisible() {
       clearTimeout(visTimer);
       visTimer = /** @type {any} */ (setTimeout(() => {
@@ -543,7 +547,7 @@
         send({ op: 'visible', gen: snap.gen, ids: ids.slice(first, last) });
       }, 60));
     }
-    list.addEventListener('scroll', reportVisible, { passive: true });
+    on(list, 'scroll', reportVisible, { passive: true });
 
     // ---- the hover card ----
     function showHover(/** @type {string} */ id) {

@@ -245,7 +245,8 @@ console.log('controls_test: ok');
       panel, sheet, bar, buttons: { cog, info, rate: fake(), tracks: fake(), keys: fake() }, get: () => ({}), act: {},
       views: { t: { label: 'T', render: () => ({}) } },
     });
-    assert.ok(listeners.pointerdown && listeners.pointerdown.cap === true, 'capture pointerdown on the document');
+    assert.ok(listeners.pointerdown && (listeners.pointerdown.cap === true || listeners.pointerdown.cap?.capture === true),
+      'capture pointerdown on the document');
     const press = (target) => listeners.pointerdown.fn({ target });
     const open = () => { ctl.show('t', info); assert.ok(ctl.anyOpen()); };
 
