@@ -53,10 +53,10 @@ const OFFER_DOWNLOAD = 'Download ffmpeg';
 const OFFER_LATER = 'Not now';
 const OFFER_NEVER = "Don't Show Again";
 
-function offerText({ codec, host, mb }) {
-  const what = codec ? String(codec).toUpperCase() : 'This video';
-  return `${what} plays slowly in this remote window. With ffmpeg on ${host}, Live transcode plays it smoothly ` +
-    `(using its GPU when available). Download portable ffmpeg (~${mb} MB, no admin) into the extension's folder on ${host}?`;
+/** Shown when a video opens, before anything was measured: no claim about this file's speed. */
+function offerText({ host, mb }) {
+  return `Video Preview works best in this remote window with ffmpeg on ${host}: Live transcode plays 4K, HDR, HEVC, AV1 ` +
+    `and ProRes smoothly, using its GPU when available. Download portable ffmpeg (~${mb} MB, no admin) into the extension's folder on ${host}?`;
 }
 
 /** globalState OFFER_KEY after an answer: "Don't Show Again" is kept per remote. */

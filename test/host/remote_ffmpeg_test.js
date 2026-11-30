@@ -163,13 +163,11 @@ function listAll(dir) {
     assert.match(withGpu.note, /Intel Quick Sync, VA-API/, 'the build note names the remote GPU decoders');
     for (const n of lines) files.delete(n);
 
-    // The offer says what Live transcode does and that the build is matched to the host.
-    const text = rf.offerText({ codec: 'hevc', host: 'box', mb: 135 });
-    assert.match(text, /^HEVC plays slowly in this remote window/);
-    assert.match(text, /With ffmpeg on box, Live transcode plays it smoothly/);
+    // The offer comes when a video opens: what Live transcode does, with no claim about this file's speed.
+    const text = rf.offerText({ host: 'box', mb: 135 });
+    assert.match(text, /^Video Preview works best in this remote window with ffmpeg on box: Live transcode plays .* smoothly, using its GPU/);
     assert.match(text, /Download portable ffmpeg \(~135 MB, no admin\) into the extension's folder on box\?/);
-    assert.ok(!/remote stream/i.test(text), 'no pre-Live-transcode wording');
-    assert.match(rf.offerText({ host: 'box', mb: 135 }), /^This video plays/);
+    assert.ok(!/remote stream|slow/i.test(text), 'no pre-Live-transcode wording, nothing measured');
 
     // https only, except the loopback test server.
     await assert.rejects(setup.chooseBuild({ os: 'linux', arch: 'x64', gpus: [] }, { base: 'http://example.com/' }), /https only/);
@@ -233,6 +231,7 @@ function listAll(dir) {
       await s.send({ type: 'ready' });
       await s.until((p) => p.some((m) => m.type === 'sessionState'), 15000);
       const soft = async () => { await s.send({ type: 'softVideo', codec: 'hevc', depth: 10 }); await new Promise((r) => setTimeout(r, 100)); };
+      await new Promise((r) => setTimeout(r, 100)); // the offer on open looks for ffmpeg first
       return { h, s, offers, infos, soft };
     }
     const hostKey = rf.remoteKey('ssh-remote');
@@ -241,10 +240,11 @@ function listAll(dir) {
 
     // "Download ffmpeg": the arm64 build lands in the remote's extension folder, under this host's key.
     let x = await session({ answer: rf.OFFER_DOWNLOAD });
-    await x.soft();
+    assert.strictEqual(x.offers.length, 1, 'asked as soon as the video opens, before any softVideo');
     await x.s.until(() => x.h.context.globalState.get(managed), 10000);
+    await x.soft();
     assert.strictEqual(x.offers.length, 1, 'asked once');
-    assert.match(x.offers[0].text, /HEVC plays slowly in this remote window.*Live transcode.*Download portable ffmpeg \(~135 MB, no admin\)/);
+    assert.match(x.offers[0].text, /works best in this remote window with ffmpeg on .*Live transcode.*Download portable ffmpeg \(~135 MB, no admin\)/);
     assert.deepStrictEqual(x.offers[0].items, [rf.OFFER_DOWNLOAD, rf.OFFER_LATER, rf.OFFER_NEVER]);
     const rec = x.h.context.globalState.get(managed);
     assert.ok(rec.ffmpeg.startsWith(storage2) && /linuxarm64/.test(rec.ffmpeg), rec.ffmpeg);
@@ -257,6 +257,7 @@ function listAll(dir) {
 
     // "Don't Show Again" is stored for this remote.
     x = await session({ answer: rf.OFFER_NEVER });
+    assert.strictEqual(x.offers.length, 1, 'on open');
     await x.soft();
     assert.strictEqual(x.offers.length, 1);
     assert.strictEqual(x.h.context.globalState.get(rf.OFFER_KEY)[hostKey].never, true);
