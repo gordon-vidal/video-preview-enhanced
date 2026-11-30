@@ -213,17 +213,19 @@ export class CompareCoordinator {
   }
 
   /** A new video in a tile's slot: it starts in step, and clock / sound / Spotlight follow the slot. */
-  replace(oldId: ClipId, input: ClipInput): boolean {
-    const clip = normalizeClip(input);
+  replace(oldId: ClipId, input: ClipInput, reload = false): boolean {
     const s = this.state.peek();
     const idx = s.tiles.findIndex((c) => c.id === oldId);
-    if (idx < 0) return false;
+    const previous = s.tiles[idx];
+    if (!previous) return false;
+    const clip = reload ? mergeInfo({ ...previous, id: input.id }, input) : normalizeClip(input);
     if (clip.id !== oldId && this.has(clip.id)) return false;
     const swap = (id: ClipId | null): ClipId | null => (id === oldId ? clip.id : id);
     const tiles = s.tiles.slice();
     tiles[idx] = clip;
     const offsets = { ...s.offsets };
     delete offsets[oldId];
+    if (reload && s.offsets[oldId]) offsets[clip.id] = s.offsets[oldId];
     this.commit({
       ...s, tiles, offsets, spotlightId: swap(s.spotlightId), clockId: swap(s.clockId), soundId: swap(s.soundId),
       statsOpen: s.statsOpen.filter((id) => id !== oldId),

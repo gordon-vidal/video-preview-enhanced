@@ -380,7 +380,8 @@ export type HostEvent =
     readonly capture: boolean; readonly maxVideos: number;
   }
   | { readonly type: 'openVideo'; readonly clip: ClipInput; readonly compare: boolean }
-  | { readonly type: 'replaceTile'; readonly oldId: ClipId; readonly clip: ClipInput; readonly autoPlay: boolean }
+  | { readonly type: 'replaceTile'; readonly oldId: ClipId; readonly clip: ClipInput;
+      readonly autoPlay: boolean; readonly reload: boolean }
   | { readonly type: 'removeVideo'; readonly clipId: ClipId }
   | { readonly type: 'capture'; readonly on: boolean }
   | { readonly type: 'toast'; readonly text: string; readonly ms?: number }
