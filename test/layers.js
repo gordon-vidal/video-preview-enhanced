@@ -243,13 +243,14 @@ const unit = [
   { file: 'test/avi_test.js', args: ['test/media/cases/s_mjpeg.avi'], media: ['s_mjpeg.avi'], needs: ['ffmpeg'], sources: ['src/avi.js'] },
 ].filter((e) => fs.existsSync(path.join(ROOT, e.file)));
 
-// ---- layer 2: the WebAssembly decoders in Node, about a minute ----------------------------
+// ---- layer 2: the engine in Node, about a minute ------------------------------------------
 const ENGINE_SRC = [...PLAYBACK_SRC, 'media/engine.js', 'media/codec-utils.js', 'media/decoder-boot.js', 'media/block-cache.js', 'media/packet-cache.js', 'media/gl-renderer.js', 'media/decoder-worker.js', 'media/pool.js', 'media/libav-vpe', 'media/membudget.js', 'media/timestretch.js', 'media/abloop.js', 'test/engine/harness.js', 'test/lib/frames.js'];
 const engine = [
   // Frame-exact seeking and stepping (frames_*) and every format of the test media (formats_*) through
   // media/engine.js (the product's player), one file per clip set so they run in parallel.
   ...fs.readdirSync(path.join(__dirname, 'engine')).filter((f) => /^(frames|formats)_\w+\.js$/.test(f) && !/_lib\.js$/.test(f)).sort()
-    .map((f) => ({ file: rel('test/engine', f), needs: ['ffmpeg'], sources: ENGINE_SRC })),
+    .map((f) => ({ file: rel('test/engine', f), needs: ['ffmpeg'], sources: f.startsWith('frames_webcodecs')
+      ? [...ENGINE_SRC, 'test/engine/fake-webcodecs.ts', 'test/media/make_cases_media.js'] : ENGINE_SRC })),
   { file: 'test/engine/compare_metrics.js', needs: ['ffmpeg'], sources: [...ENGINE_SRC, 'media/compare-metrics.js'] },
   { file: 'test/engine/decoder_port.js', media: ['vp8_2s.webm', 's_h264.mp4'], sources: [...ENGINE_SRC, 'test/lib/decoder_port_contract.js'] },
   { file: 'test/engine/scrub.js', needs: ['ffmpeg'], media: ['s_h264.mp4'], sources: ENGINE_SRC },

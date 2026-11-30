@@ -1,0 +1,7 @@
+{
+  "extends": "./tsconfig.playback.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM"]
+  },
+  "include": ["test/engine/**/*.ts"]
+}
