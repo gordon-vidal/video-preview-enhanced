@@ -1,21 +1,18 @@
 import type { EndReason } from './transport';
 import type { TileSync } from './sync';
 
-/** Core generation: bumped by every seek, loop restart and close; an adapter stamps its pictures and events with it. */
 export type Gen = number;
 export type DecoderPhase = 'idle' | 'loading' | 'paused' | 'seeking' | 'scrubbing' | 'waking' | 'playing' | 'ended'
   | 'stopped' | 'error';
 export type DecoderKind = 'webcodecs' | 'wasm' | 'native' | 'remote' | 'frames' | 'fake';
 export type PictureQuality = 'quick' | 'sharp' | 'full';
 
-/** A shown picture, as a descriptor: the adapter keeps the VideoFrame / YUV planes / bitmap. */
 export interface PictureInfo {
   pts: number;
   srcPts?: number;
   frame: number;
   gen: Gen;
   quality: PictureQuality;
-  /** pts of the quick picture this sharp one replaces */
   replaces?: number;
   width: number;
   height: number;
@@ -35,27 +32,24 @@ export interface DecoderInfo {
   lossy: boolean;
 }
 
-/** What the core reads of a decoder each tick, in one snapshot. */
 export interface DecoderFacts {
   gen: Gen;
   ready: boolean;
   /** false: a decoder with no picture counter (the core takes `ready` as its first picture) */
   reportsPictures: boolean;
   presented: boolean;
-  /** the frame number on screen, null before the first picture */
+  /** null before the first picture */
   shown: number | null;
   shownCount: number;
-  /** the decoder's position as a frame number (NaN when it has none) */
+  /** NaN when the decoder has no position */
   frame: number;
   frames: number;
   playing: boolean | null;
   phase: DecoderPhase | null;
   pendingSeek: boolean;
-  /** the picture on screen is not the one for the decoder's position yet */
   stale: boolean;
   owesFrame: boolean;
   busy: boolean;
-  /** playing with no picture to show (a remote stream buffering) */
   waitingPicture: boolean;
   loop: boolean | null;
 }
@@ -67,7 +61,7 @@ export interface StatsEvent { decodeRate: number | null; mediaRate: number | nul
 export type FollowerClock = () => number;
 
 export interface Want {
-  /** Bump for a new control intent. Retries keep the same generation. */
+  /** Retries keep the same generation. */
   readonly gen: Gen;
   /** Null leaves position alone, including for an unseekable source. */
   readonly pos: { readonly frame: number; readonly gen: Gen; readonly land?: number } | null;
@@ -97,11 +91,9 @@ export interface DecoderPort {
   setWant(want: Want, followerClock?: FollowerClock): void;
   portHave(): Have;
   portFacts(): DecoderFacts;
-  /** null until the file's numbers are known */
   portInfo(): DecoderInfo | null;
   onPort<K extends keyof DecoderEvents>(event: K, cb: (e: DecoderEvents[K]) => void): () => void;
   canServe(target: ServeTarget): CanServeResult;
-  /** false: this decoder's pictures do not follow the picture area */
   setOutputSize(width: number, height: number, o: { when: OutputSizeWhen }): boolean;
   setHidden(hidden: boolean): void;
   /** idempotent */
@@ -121,7 +113,6 @@ export interface DecoderPort {
   rel(pts: number): number;
 }
 
-/** A decoder without portFacts(): the shape page stubs keep (fields media/engine.js and frame-player.js had). */
 export interface LegacyDecoder {
   firstShown?: boolean;
   ready?: boolean;
@@ -146,7 +137,6 @@ export interface LegacyDecoder {
   setLoop?(loop: boolean): void;
 }
 
-/** What the core drives: a full port, or a stub that has only some of it. */
 export type Decoder = Partial<DecoderPort> & LegacyDecoder;
 
 const UNKNOWN: DecoderFacts = Object.freeze({
@@ -190,7 +180,7 @@ function legacyFacts(p: LegacyDecoder): DecoderFacts {
   };
 }
 
-/** The decoder's facts; a decoder that throws reads as one that knows nothing yet. */
+/** A decoder that throws reads as one that knows nothing yet. */
 export function factsOf(p: Decoder | null | undefined): DecoderFacts {
   if (!p) return UNKNOWN;
   try { return typeof p.portFacts === 'function' ? p.portFacts() : legacyFacts(p); } catch { return UNKNOWN; }
@@ -206,10 +196,7 @@ const reportToConsole: ListenerError = (error, event) => {
   (globalThis as { console?: { error(...a: unknown[]): void } }).console?.error(`DecoderPort ${event} listener:`, error);
 };
 
-/**
- * The onPort half of a DecoderPort, for adapters written in plain JS. A throwing listener is reported and skipped:
- * the others and the decoder's own work go on. clear() (close) stops a delivery under way.
- */
+/** A throwing listener is reported and skipped; clear() (close) stops a delivery under way. */
 export function createPortEvents(o: { onListenerError?: ListenerError } = {}) {
   const report = o.onListenerError ?? reportToConsole;
   let epoch = 0;

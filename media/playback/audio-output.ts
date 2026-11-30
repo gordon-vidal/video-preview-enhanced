@@ -159,7 +159,7 @@ export class AudioOutput implements TimeSource {
   }
 
   stop(): void {
-    for (const source of this.sources) { try { source.stop(); } catch { /* already stopped */ } }
+    for (const source of this.sources) { try { source.stop(); } catch { } }
     this.sources.clear();
     for (const chunk of this.host.chunks()) chunk.src = null;
   }

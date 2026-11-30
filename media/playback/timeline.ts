@@ -2,11 +2,8 @@ declare const timelineSecBrand: unique symbol;
 declare const clockFrameBrand: unique symbol;
 declare const tileFrameBrand: unique symbol;
 
-/** Seconds on the shared playback timeline (ADR 0007 Rule 1). */
 export type TimelineSec = number & { readonly [timelineSecBrand]: true };
-/** Frame index on the clock tile's frame grid. */
 export type ClockFrame = number & { readonly [clockFrameBrand]: true };
-/** Frame index on a specific tile's frame grid. */
 export type TileFrame = number & { readonly [tileFrameBrand]: true };
 
 export const timelineSec = (sec: number): TimelineSec => sec as TimelineSec;
@@ -96,7 +93,7 @@ export function measureRate(pts: readonly number[]): { fps: number; frames: numb
   const median = deltas[Math.floor(deltas.length / 2)];
   const span = sorted[sorted.length - 1] - sorted[0];
   if (!(median > 0 && span > 0)) return undefined;
-  // Each gap contributes its estimated periods. Dividing by the whole span smooths rounded PTS.
+  // Dividing by the whole span smooths rounded PTS.
   const periods = deltas.reduce((n, delta) => n + Math.max(1, Math.round(delta / median)), 0);
   return { fps: periods / span, frames: periods + 1 };
 }
@@ -181,8 +178,6 @@ export function landing<T extends Picture>(target: number, pictures: readonly T[
   return null;
 }
 
-// ---- shared-timeline scheduling & prediction (ADR 0007 Rules 1 & 2) ----
-
 export function clockFrameToSec(frame: ClockFrame, clockFps: number): TimelineSec {
   return timelineSec(clockFps > 0 ? frame / clockFps : 0);
 }
@@ -207,7 +202,7 @@ export function secToTileFrame(
 }
 
 export interface TimelineLoop {
-  /** Active loop interval in shared timeline seconds: [start, end). */
+  /** [start, end) */
   readonly start: TimelineSec;
   readonly end: TimelineSec;
 }
@@ -225,7 +220,6 @@ export interface TimelinePrediction {
   readonly tileFrame: TileFrame | null;
 }
 
-/** Predicts where the shared timeline will be after `deltaSec`, accounting for A–B/Loop, offsets, and clip ranges. */
 export function predictTimeline(
   nowSec: TimelineSec,
   deltaSec: TimelineSec,
