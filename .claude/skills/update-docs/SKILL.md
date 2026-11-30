@@ -15,7 +15,8 @@ metadata:
 | Numbers | `docs/performance.md` (measured, dated, with the machine) |
 | Remote, URLs, privacy, ffmpeg, FAQ | `docs/remote.md`, `docs/urls.md`, `docs/privacy-and-security.md`, `docs/ffmpeg.md`, `docs/faq.md` |
 | Product decisions | `docs/PRODUCT.md` (the maintainer's call; do not edit unprompted) |
-| Design reasoning for a larger change | `docs/notes/<topic>.md` |
+| Signed-off architectural decision | `docs/adr/<NNNN>-<topic>.md` |
+| Working plans, research, reviews, scratch notes | `.private-context/` (git-ignored; never tracked `docs/`) |
 | What changed | `CHANGELOG.md` under **Unreleased** |
 
 ## Steps

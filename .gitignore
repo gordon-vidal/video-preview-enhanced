@@ -12,7 +12,7 @@ node_modules/
 Thumbs.db
 *.log
 
-# Maintainer's private notes, local only (docs/private-context.md)
+# Maintainer's private notes, local only
 .private-context/
 
 # Git worktrees kept inside the checkout
