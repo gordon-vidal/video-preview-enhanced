@@ -49,7 +49,7 @@ if (!usePool) delete globalThis.DecoderPool;
 else { const P = globalThis.DecoderPool; globalThis.DecoderPool = class extends P { postMessage(m, tr) { super.postMessage(m && m.type === 'init' ? { ...m, ...realInit } : m, tr); } }; }
 
 // ---- engine --------------------------------------------------------------------
-globalThis.VpeBlockCache = require('../../media/block-cache');
+globalThis.VpePlatform = require('../../media/dist/platform-core');
 globalThis.VpeGlRenderer = require('../../media/gl-renderer');
 globalThis.VpePlayback = require('../../media/dist/playback-core');
 globalThis.VpeCodecUtils = require('../../media/codec-utils');
@@ -64,7 +64,7 @@ const trackEvents = [];
 let ready;
 let readyP;
 const engine = globalThis.createEngine({
-  vscode: {
+  host: new globalThis.VpePlatform.VsCodeEngineHost({ page: undefined, channel: {
     postMessage: (m) => {
       if (m.type !== 'readBlock') return;
       setImmediate(() => {
@@ -74,7 +74,7 @@ const engine = globalThis.createEngine({
         player.onBlock(m.pos, new Uint8Array(buf.buffer, buf.byteOffset, n));
       });
     },
-  },
+  } }),
   canvas,
   log: (x) => { logs.push(x); if (LOG) console.log(`    ${x}`); },
   showMessage: (a, b) => { if (a) logs.push(`MESSAGE ${a} ${b || ''}`); },

@@ -9,7 +9,7 @@ const { unifiedHtml, UNIFIED_CSS, UNIFIED_SCRIPTS } = require('../../src/unified
 // The decoder and media utilities in the order their globals need (the single player's page had this order before
 // the unified page replaced it; engine.js reads the four modules before it, controls.js the panels' helpers).
 const BASE_ORDER = [
-  'membudget.js', 'timestretch.js', 'pool.js', 'framestream.js', 'hdr.js', 'block-cache.js', 'packet-cache.js',
+  'membudget.js', 'timestretch.js', 'pool.js', 'framestream.js', 'hdr.js', 'dist/platform-core.js', 'packet-cache.js',
   'dist/playback-core.js', 'thumbs.js', 'gl-renderer.js', 'codec-utils.js', 'decoder-boot.js', 'engine.js', 'picture.js',
   'inspect.js', 'scopes.js', 'exactframe.js',
   'reduced-res-notice.js', 'slow-notice.js', 'xray.js', 'modes.js', 'range-drag.js', 'controls.js',
@@ -79,7 +79,7 @@ const srcsOf = (html, nonce = 'NONCE123') => [...html.matchAll(new RegExp(`<scri
   const before = (a, b) => assert.ok(at(a) < at(b), `${a} before ${b}`);
   // The decoder and media base keeps its order, first.
   assert.deepStrictEqual(UNIFIED_SCRIPTS.slice(0, BASE_ORDER.length), BASE_ORDER, 'the base order is kept, first');
-  for (const dep of ['block-cache.js', 'gl-renderer.js', 'codec-utils.js', 'decoder-boot.js']) before(dep, 'engine.js');
+  for (const dep of ['dist/platform-core.js', 'gl-renderer.js', 'codec-utils.js', 'decoder-boot.js']) before(dep, 'engine.js');
   for (const consumer of ['thumbs.js', 'codec-utils.js', 'engine.js', 'frame-player.js', 'player-engine-adapter.js']) {
     before('dist/playback-core.js', consumer);
   }

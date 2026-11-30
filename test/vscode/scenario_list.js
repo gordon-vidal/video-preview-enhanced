@@ -13,7 +13,7 @@ const UNIFIED_SRC = ['src/unified-viewer.js', 'src/unified-session.js', 'src/uni
 const PLAYER = [...UNIFIED_MEDIA, 'media/debug-probe.js', 'media/controls.js', 'media/ctxmenu.js', 'media/range-drag.js', 'media/modes.js', 'media/timefmt.js', 'media/abloop.js', 'media/autoplay.js', 'media/frame-player.js', 'media/player.css', 'src/bar.js'];
 const RAIL = ['media/folder-rail.js', 'media/folder-rail.css', 'src/folder-rail.js', 'src/folder-rail-html.js', ...UNIFIED_SRC];
 const ENGINE_CORE = [
-  'media/engine.js', 'media/codec-utils.js', 'media/decoder-boot.js', 'media/block-cache.js', 'media/packet-cache.js', 'media/gl-renderer.js',
+  'media/engine.js', 'media/codec-utils.js', 'media/decoder-boot.js', 'media/platform', 'media/dist/platform-core.js', 'media/packet-cache.js', 'media/gl-renderer.js',
 ];
 const ENGINE = [...ENGINE_CORE, 'media/decoder-worker.js', 'media/pool.js', 'media/libav-vpe', 'media/membudget.js', 'media/timestretch.js', 'media/framestream.js', 'media/hdr.js'];
 const HOST = ['src/extension.js', ...UNIFIED_SRC, 'src/decide.js', 'src/avi.js', 'src/rotation.js'];

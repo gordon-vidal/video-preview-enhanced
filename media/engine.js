@@ -1,11 +1,10 @@
-/* global VpeCodecUtils, VpeDecoderBoot, ThumbService, FrameStream, VpeHdr, VpeBlockCache, VpeGlRenderer, VpePacketCache */
+/* global VpeCodecUtils, VpeDecoderBoot, ThumbService, FrameStream, VpeHdr, VpePlatform, VpeGlRenderer, VpePacketCache */
 // @ts-check
 // Decode-only playback engine for the webview. Demuxing and software decoding
 // run in decoder-worker.js (libav.js / WebAssembly); H.264 and VP8 go to the
 // browser's hardware decoder (WebCodecs). Frames are drawn with WebGL, sound is
 // played with WebAudio, which is also the clock. Nothing is ever re-encoded.
 'use strict';
-/** @import { ThumbRequest } from '../tools/page-work-contract.js' */
 
 /* exported createEngine, matrixBySize */
 const { GLRenderer, matrixBySize } = VpeGlRenderer;
@@ -16,7 +15,8 @@ const { memFor, pictureArea, startupTimeline, mark } = VpeDecoderBoot;
 
 // eslint-disable-next-line no-unused-vars
 function createEngine(env) {
-  const { vscode, canvas, log, showMessage, getState, setMuteUi, toast } = env;
+  // The host (media/platform/engine-host.ts) belongs to whoever made it: a player closes only what it opened.
+  const { host, canvas, log, showMessage, getState, setMuteUi, toast } = env;
   /** @type {any} */
   const clock = env.clock || clockApi.createSystemClock();
   /** Start-up timeline (epoch ms, first time only), logged with the first frame when debugging. */
@@ -166,12 +166,14 @@ function createEngine(env) {
     async start() {
       if (this.meta.native) {
         // Native ffmpeg in the extension host decodes; same messages as the worker.
+        const native = host.native;
+        if (!native) { showMessage('The decoder failed to start.', 'There is no native decoder here.'); return; }
         this.cfg = { ...this.cfg, native: true };
         this.worker = {
           postMessage: (m) => {
             // Frame buffers from the frame server are reused here; never send them to the host.
             if (m.type === 'recycle') { this.keepBuffers(m.bufs); return; }
-            vscode.postMessage({ type: 'nd', m });
+            native.post(m);
           },
           terminate: () => this.closeFrameStream(),
         };
@@ -208,12 +210,10 @@ function createEngine(env) {
       } finally { this.boot = null; }
     }
 
-    // Data for the worker's file reads comes from the extension host.
     blockReader() {
-      return this.blockCache ??= VpeBlockCache.create({
-        page: env.page, size: this.meta.size, budget: this.mem.blocks,
+      return this.blockCache ??= new VpePlatform.BlockCache({
+        source: host.openBytes(this.meta.size), budget: this.mem.blocks,
         largeBlocks: !!((this.cfg.remote || this.cfg.net) && !this.cfg.largeGrid),
-        request: (message) => vscode.postMessage(message),
         send: (rid, message, transfer) => this.sendBlock(rid, message, transfer),
         log,
       });
@@ -224,7 +224,7 @@ function createEngine(env) {
     }
 
     onBlock(pos, data, error) {
-      if (!this.disposed) this.blockReader().receive(pos, data, error);
+      if (!this.disposed) host.receive({ type: 'block', pos, data, error });
     }
 
     dropBlockReader(rid) { this.blockCache?.dropReader(rid); }
@@ -417,7 +417,7 @@ function createEngine(env) {
       }
       if (this.info.video && this.vmode === 'none') showMessage('The picture uses a codec the built-in decoder does not include.', m.videoError || '');
       // The picture decodes in WebAssembly: in a remote window the extension may offer ffmpeg there (src/remoteff.js).
-      if (this.info.video && this.vmode === 'soft' && !this.cfg.native) vscode.postMessage({ type: 'softVideo', codec: this.info.video.codec, depth: this.info.video.depth || 8 });
+      if (this.info.video && this.vmode === 'soft' && !this.cfg.native) host.report({ type: 'softVideo', codec: this.info.video.codec, depth: this.info.video.depth || 8 });
       if (this.info.audio && this.amode === 'none') toast(`No sound: ${this.info.audio.codec} is not in the built-in decoder`);
       if (this.vmode === 'webcodecs') this.makeVideoDecoder();
       if (this.amode === 'webcodecs') this.makeAudioDecoder();
@@ -585,7 +585,7 @@ function createEngine(env) {
       this.aToSoft = true;
       const codec = this.info.audio.codec;
       wcFailed.add(`audio-${codec}`);
-      vscode.postMessage({ type: 'wcFailed', codec: `audio-${codec}`, reason: why });
+      host.report({ type: 'wcFailed', codec: `audio-${codec}`, reason: why });
       log(`${why}; the built-in decoder takes over the sound`);
       return this.trackOp(async () => {
         if (this.disposed) return;
@@ -1569,7 +1569,7 @@ function createEngine(env) {
         playing: !!this.playing, rate: this.rate, hidden: !!this.hidden, sinceEventMs: Math.round(nowMs - this.spSince),
         ...(this.cfg.native ? { native: true } : {}), ...(this.remoteStream ? { remoteStream: true } : {}), ...s,
       };
-      vscode.postMessage(sample);
+      host.report(sample);
       return sample;
     }
 
@@ -1855,7 +1855,7 @@ function createEngine(env) {
           showMessage('');
           log(`first frame shown at ${show.t.toFixed(3)} s`);
           if (this.cfg.debug || env.debug) { mark('firstFrame'); log(`startup ${JSON.stringify(startupTimeline())}`); }
-          vscode.postMessage({ type: 'playing' });
+          host.report({ type: 'playing' });
         }
       }
       if (this.vmode === 'none' && this.playing) this.shownT = now;
@@ -1864,7 +1864,7 @@ function createEngine(env) {
         this.firstShown = true;
         if (!(this.info && this.info.video)) showMessage('');
         log(`sound ready at ${this.rel(now).toFixed(3)} s (no picture)`);
-        vscode.postMessage({ type: 'playing' });
+        host.report({ type: 'playing' });
       }
       const settled = this.catchUpPolicy.settle(performance.now());
       if (settled.nonRef) this.setNonRef(false);
@@ -3084,42 +3084,13 @@ function createEngine(env) {
      *   thread); to, step: a sweep's end (seconds from the start) and step; gpu: the sweep is worth the GPU
      */
     hostThumb(rel, w, h, signal, mode = 'key', opts = {}) {
-      const id = (this.hostThumbId = (this.hostThumbId || 0) + 1);
-      this.hostThumbWait = this.hostThumbWait || new Map();
-      return new Promise((resolve) => {
-        // checkJs: start
-        const request = /** @satisfies {ThumbRequest} */ ({
-          type: 'thumb', page: env.page, id, t: Math.max(0, rel), w, h, mode, ...(opts.pass ? { pass: true } : {}),
-          ...(mode === 'sweep' ? { to: opts.to, step: opts.step, gpu: !!opts.gpu } : {}),
-        });
-        // checkJs: end
-        const cancel = () => {
-          done(null);
-          vscode.postMessage({ ...request, cancel: true });
-        };
-        const done = (m) => {
-          clearTimeout(timer);
-          signal.removeEventListener('abort', cancel);
-          this.hostThumbWait.delete(id);
-          resolve(m);
-        };
-        const timer = setTimeout(cancel, mode === 'sweep' ? 30e3 : 10e3);
-        this.hostThumbWait.set(id, done);
-        signal.addEventListener('abort', cancel, { once: true });
-        vscode.postMessage(request);
-      });
+      if (!host.native) return Promise.resolve(null);
+      return host.native.thumbnail({ t: rel, w, h, mode, pass: !!opts.pass,
+        ...(mode === 'sweep' ? { to: opts.to, step: opts.step, gpu: !!opts.gpu } : {}) }, signal);
     }
 
     /** player.js: the host's answer to hostThumb(). */
-    onHostThumb(m) {
-      if (m.page !== env.page) return;
-      const done = this.hostThumbWait && this.hostThumbWait.get(m.id);
-      if (!done) return;
-      const next = m.next && m.next.data ? { rel: m.next.rel, data: new Uint8Array(m.next.data) } : undefined;
-      const more = Array.isArray(m.more) ? m.more.filter((x) => x && x.data).map((x) => ({ rel: x.rel, data: new Uint8Array(x.data) })) : undefined;
-      const cost = { cpu: Number.isFinite(m.cpu) ? m.cpu : undefined, gpu: typeof m.gpu === 'string' ? m.gpu : undefined };
-      done(m.data ? { rel: m.rel, w: m.w, h: m.h, fmt: m.fmt, data: new Uint8Array(m.data), next, kn: m.kn === null ? null : undefined, more, end: m.end === true, ...cost } : null);
-    }
+    onHostThumb(m) { host.receive({ ...m, type: 'thumb' }); }
 
     /**
      * The frame just drawn at `t` as a seek-bar preview, when its slot has none: the canvas (already turned and
@@ -3272,10 +3243,6 @@ function createEngine(env) {
         for (const w of this.waits.splice(0)) w.rej(err);
       }
       if (this.thumbs) this.thumbs.dispose();
-      if (this.hostThumbWait) {
-        for (const done of this.hostThumbWait.values()) done(null);
-        this.hostThumbWait.clear();
-      }
       if (this.worker) this.worker.terminate();
       this.audioOutput.dispose();
       for (const f of this.queue) this.release(f);

@@ -947,7 +947,7 @@ test('Astra #3: production decoder wrapper stamps page on outbound nd messages &
     return {
       LibavPlayer: function MockLibav() {
         this.dispose = () => {};
-        opts.vscode.postMessage({ type: 'nd', m: { op: 'open' } });
+        opts.host.native.post({ type: 'open' });
       },
     };
   };
@@ -960,7 +960,7 @@ test('Astra #3: production decoder wrapper stamps page on outbound nd messages &
   const dom = createDom(html);
   withGlobals(dom, () => {
     const res = U.boot({
-      doc: dom.doc, win: Object.assign(dom.win, { createEngine: win.createEngine }),
+      doc: dom.doc, win: Object.assign(dom.win, { createEngine: win.createEngine, VpePlatform: require('../../media/dist/platform-core') }),
       vscode: { postMessage: (m) => rawPosts.push(m), getState: () => null, setState() {} },
       widgets: widgets(), stateApi: S, engineApi: EngineAdapter, hostApi: HostAdapter, uiApi: PUI,
     });

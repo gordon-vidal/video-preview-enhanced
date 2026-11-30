@@ -13,7 +13,7 @@ async function engineContract() {
   const drawn = [];
   const env = {
     performance: { timeOrigin: 0, now: clock.now },
-    setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout,
+    setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, AbortController,
     VideoDecoder: class {
       constructor({ output }) { this.output = output; }
       configure() { this.state = 'configured'; }
@@ -26,7 +26,7 @@ async function engineContract() {
   };
   env.self = env;
   vm.createContext(env);
-  for (const file of ['block-cache.js', 'gl-renderer.js', 'dist/playback-core.js', 'codec-utils.js', 'decoder-boot.js', 'packet-cache.js', 'engine.js']) {
+  for (const file of ['dist/platform-core.js', 'gl-renderer.js', 'dist/playback-core.js', 'codec-utils.js', 'decoder-boot.js', 'packet-cache.js', 'engine.js']) {
     const filename = path.join(__dirname, '..', '..', 'media', file);
     vm.runInContext(fs.readFileSync(filename, 'utf8'), env, { filename });
   }
@@ -103,6 +103,7 @@ async function engineContract() {
   }, {
     cfg: { clips: [{ ...CLIPS[0], size: 6, native: true }] },
     defaultFactory: true,
+    platform: env.VpePlatform,
     createEngine: (options) => env.createEngine({ ...options, createRenderer: () => ({ setRotation() {}, drawFrame: (frame) => drawn.push(frame) }) }),
   });
   assert.equal(clock.pending(), 0, 'page disposal clears virtual timers');

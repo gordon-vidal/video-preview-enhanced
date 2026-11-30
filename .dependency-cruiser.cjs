@@ -17,6 +17,13 @@ module.exports = {
       to: { pathNot: '^(?:media/session/|node_modules/@preact/signals-core/)' },
     },
     {
+      name: 'platform-core-pure-imports',
+      comment: 'media/platform/ is the host seam of the engine (ADR 0008, proposed): only its own modules.',
+      severity: 'error',
+      from: { path: '^media/platform/' },
+      to: { pathNot: '^media/platform/' },
+    },
+    {
       name: 'session-core-no-core',
       severity: 'error',
       from: { path: '^media/session/' },

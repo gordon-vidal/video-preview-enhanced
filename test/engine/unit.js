@@ -11,10 +11,10 @@ const assert = require('assert');
 const { budgets } = require('../../media/membudget');
 
 const media = path.join(__dirname, '..', '..', 'media');
-const ctx = { performance: { now: () => ctx.perfNow }, perfNow: 0, console, setTimeout, clearTimeout, queueMicrotask, globalThis: null };
+const ctx = { performance: { now: () => ctx.perfNow }, perfNow: 0, console, setTimeout, clearTimeout, queueMicrotask, AbortController, globalThis: null };
 ctx.globalThis = ctx;
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(path.join(media, 'block-cache.js'), 'utf8'), ctx);
+vm.runInContext(fs.readFileSync(path.join(media, 'dist/platform-core.js'), 'utf8'), ctx);
 vm.runInContext(fs.readFileSync(path.join(media, 'gl-renderer.js'), 'utf8'), ctx);
 for (const file of ['dist/playback-core.js', 'codec-utils.js', 'decoder-boot.js']) {
   vm.runInContext(fs.readFileSync(path.join(media, file), 'utf8'), ctx, { filename: file });
@@ -24,7 +24,7 @@ vm.runInContext(fs.readFileSync(path.join(media, 'timestretch.js'), 'utf8'), ctx
 const noop = () => {};
 const posted = [];
 const { LibavPlayer } = ctx.createEngine({
-  vscode: { postMessage: (m) => posted.push(m) }, canvas: {}, log: noop, showMessage: noop, getState: noop, setMuteUi: noop, toast: noop,
+  host: new ctx.VpePlatform.VsCodeEngineHost({ channel: { postMessage: (m) => posted.push(m) }, page: undefined }), canvas: {}, log: noop, showMessage: noop, getState: noop, setMuteUi: noop, toast: noop,
   onMeta: noop, onReady: noop,
 });
 const P = LibavPlayer.prototype;
@@ -678,12 +678,22 @@ test('a paused step forward takes the next decoded picture only when the shown o
   assert.ok(!q.worker.msgs.some((m) => m.type === 'seek') && q.pauseT === 23 / 30, `pauseT ${q.pauseT * 30}`);
 });
 
-test('#18 a block the host fails to read does not hang the reader', () => {
-  const p = player();
-  const before = posted.length;
+/** A player with a host of its own (the page makes one per decoder), and what that host was sent. */
+function ownHostPlayer(extra) {
+  const sent = [];
+  const { LibavPlayer: L } = ctx.createEngine({
+    host: new ctx.VpePlatform.VsCodeEngineHost({ channel: { postMessage: (m) => sent.push(m) }, page: undefined }),
+    canvas: {}, log: noop, showMessage: noop, getState: noop, setMuteUi: noop, toast: noop, onMeta: noop, onReady: noop,
+  });
+  return { p: player(extra, L.prototype), sent };
+}
+
+test('#18 a block the host fails to read does not hang the reader', async () => {
+  const { p, sent: hostSent } = ownHostPlayer();
   p.onWorkerRead(100, 1 << 20);
-  assert.deepStrictEqual({ ...posted[before] }, { type: 'readBlock', page: undefined, pos: 0, len: 1 << 20 });
+  assert.deepStrictEqual({ ...hostSent[0] }, { type: 'readBlock', page: undefined, pos: 0, len: 1 << 20 });
   p.onBlock(0, null, 'EIO');
+  await tick0();
   const fail = p.worker.msgs.find((m) => m.type === 'block');
   assert.ok(fail && fail.data.byteLength === 0 && fail.pos === 100, 'reader still waiting after a read error');
 });
@@ -712,7 +722,7 @@ test('#18 dispose closes the decoders and the held frame', () => {
 
 test('#18 readers of stopped pool workers are forgotten', async () => {
   const pool = parallelPool();
-  const p = player({ meta: { duration: 10, size: 50e6 }, worker: pool });
+  const { p } = ownHostPlayer({ meta: { duration: 10, size: 50e6 }, worker: pool });
   pool.onmessage = (e) => P.onWorker.call(p, e.data);
   const sent = [];
   p.sendBlock = (rid) => sent.push(rid);
@@ -720,6 +730,7 @@ test('#18 readers of stopped pool workers are forgotten', async () => {
   pool.fallback('test');
   await tick0();
   for (const rid of [0, 1, 2]) p.onBlock(rid * (8 << 20), new Uint8Array(1));
+  await tick0();
   assert.deepStrictEqual(sent, [0], 'stale readers kept');
 });
 
@@ -1049,7 +1060,7 @@ test('invisible: settled() lets the page rest only when nothing is under way', (
   // The page is woken by the engine's async inputs.
   let woke = 0;
   const { LibavPlayer: L2 } = ctx.createEngine({
-    vscode: { postMessage: noop }, canvas: {}, log: noop, showMessage: noop, getState: noop, setMuteUi: noop, toast: noop,
+    host: new ctx.VpePlatform.VsCodeEngineHost({ channel: { postMessage: noop }, page: undefined }), canvas: {}, log: noop, showMessage: noop, getState: noop, setMuteUi: noop, toast: noop,
     onMeta: noop, onReady: noop, wake: () => woke++,
   });
   const w = Object.assign(Object.create(L2.prototype), player());
@@ -1129,7 +1140,7 @@ test('unmuting after playing on a suspended AudioContext hands the clock to audi
   });
   const muteUiCalls = [];
   const { LibavPlayer: L } = ctx.createEngine({
-    vscode: { postMessage: noop }, canvas: {}, log: noop, showMessage: noop, getState: noop,
+    host: new ctx.VpePlatform.VsCodeEngineHost({ channel: { postMessage: noop }, page: undefined }), canvas: {}, log: noop, showMessage: noop, getState: noop,
     setMuteUi: (m) => muteUiCalls.push(m), toast: noop, onMeta: noop, onReady: noop,
   });
   const p = player({
@@ -1212,7 +1223,7 @@ test('pausing while wakeAudio is still resuming keeps acRest so the next play do
   });
   const muteUiCalls = [];
   const { LibavPlayer: L } = ctx.createEngine({
-    vscode: { postMessage: noop }, canvas: {}, log: noop, showMessage: noop, getState: noop,
+    host: new ctx.VpePlatform.VsCodeEngineHost({ channel: { postMessage: noop }, page: undefined }), canvas: {}, log: noop, showMessage: noop, getState: noop,
     setMuteUi: (m) => muteUiCalls.push(m), toast: noop, onMeta: noop, onReady: noop,
   });
   const p = player({

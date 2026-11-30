@@ -88,7 +88,7 @@ const CLIPS = [
  */
 function withPage(fn, {
   cfg = {}, createPlayer = stubPlayer, hostSink = null, engineApi = EngineAdapter, uiApi = PUI, raf = false,
-  defaultFactory = false, extraWidgets = {}, createEngine, clock: pageClock = null, noRaf = false,
+  defaultFactory = false, extraWidgets = {}, createEngine, platform = null, clock: pageClock = null, noRaf = false,
 } = {}) {
   const page = 7;
   const fullCfg = { page, boot: 1, clips: [CLIPS[0]], ...cfg };
@@ -100,7 +100,7 @@ function withPage(fn, {
   dom.setRect(dom.doc.documentElement, { width: 1024, height: 768 });
   dom.setRect(dom.$('stage'), { width: 680, height: 370 });
   dom.setRect(dom.$('seek'), { width: 680, height: 4 });
-  if (createEngine) dom.win.createEngine = createEngine;
+  if (createEngine) Object.assign(dom.win, { createEngine, VpePlatform: platform || require('../../media/dist/platform-core') });
   dom.win.location = { origin: 'vscode-webview://test', hash: '' };
   // raf: animation frames run only when the test says (`frames(n, now)`); `rafQueue` shows what is waiting.
   const rafQueue = [];

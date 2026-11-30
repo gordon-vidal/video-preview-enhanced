@@ -34,3 +34,4 @@ Short, durable records of key product and architecture decisions.
 ## Index
 
 - [0007: The player owns playback state](0007-player-owned-playback.md)
+- [0008: The engine talks to its host through EngineHost and ByteSource](0008-engine-host-and-byte-source.md) (proposed)
