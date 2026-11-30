@@ -303,7 +303,7 @@ const VpeScopes = (() => {
       vctx.drawImage(img, pad, 4, gw, gh);
       // Graticule: 0, 16, 235, 255 (8-bit code values).
       const fg = css('--scope-fg', '#ccc');
-      vctx.font = '10px var(--vscode-editor-font-family, monospace)';
+      vctx.font = '10px var(--vpe-mono, monospace)';
       vctx.textBaseline = 'middle';
       for (const [lv, strong] of [[0, false], [16, true], [128, false], [235, true], [255, false]]) {
         const y = Math.round(4 + ((255 - /** @type {number} */ (lv)) / 255) * gh) + 0.5;
@@ -352,7 +352,7 @@ const VpeScopes = (() => {
       vctx.beginPath(); vctx.moveTo(cx, cy); vctx.lineTo(cx + Math.cos(sk) * 120 * k, cy - Math.sin(sk) * 120 * k); vctx.stroke();
       vctx.setLineDash([]);
       // 75 % targets.
-      vctx.font = '10px var(--vscode-editor-font-family, monospace)';
+      vctx.font = '10px var(--vpe-mono, monospace)';
       vctx.textBaseline = 'middle';
       const fg = css('--scope-fg', '#ccc');
       for (const t of targets75(a.matrix)) {

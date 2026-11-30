@@ -1,80 +1,7 @@
 'use strict';
-// A WebCodecs decoder error in the middle of a file (media/engine.js resumeAfterVideoError, decoder-worker.js
-// rereadVideo): the real engine, decoder worker and clips, with a stand-in VideoDecoder (Node has none) that
-// fails the way Chromium's does: asynchronously, after it was handed packets far ahead, closing itself and
-// dropping every packet it still held. Playback runs on the harness's virtual clock, so every picture is shown
-// (on the wall clock a late timer drops pictures, here as in a page).
-//
-// The regression (layer 3 playback/damaged-h264/damaged_h264_b.mkv, found when new tabs stopped looping by
-// default): the 5 s clip with one damaged picture at 2.5 s is read in one batch, so the failed decoder held every
-// packet to the end; the new decoder got none, the end of the file followed, and playback stopped at 2.47 s as
-// "Fully decoded".
-const { open, checks } = require('./harness');
+const { open, checks, installWebCodecs } = require('./harness');
 const J = require('./journeys');
 const media = require('../media/make_cases_media');
-
-const W = 64;
-const H = 36;
-const made = []; // every decoder of the current job
-let failAt = null; // (chunk) => true: the decoder fails on this packet; 'soft': no WebCodecs for this job
-
-function videoFrame(timestamp) {
-  return {
-    timestamp, format: 'I420', codedWidth: W, codedHeight: H, displayWidth: W, displayHeight: H,
-    colorSpace: { matrix: 'bt709', fullRange: false },
-    allocationSize: () => W * H * 3 / 2,
-    copyTo: async () => [{ offset: 0, stride: W }, { offset: W * H, stride: W / 2 }, { offset: W * H * 5 / 4, stride: W / 2 }],
-    clone() { return videoFrame(timestamp); },
-    close() { this.format = null; },
-  };
-}
-
-globalThis.EncodedVideoChunk = class { constructor(init) { Object.assign(this, init); } };
-globalThis.VideoDecoder = class {
-  static async isConfigSupported(config) { return { supported: failAt !== 'soft', config }; }
-  constructor({ output, error }) {
-    Object.assign(this, { output, error, state: 'unconfigured', queue: [], flushes: [], needKey: true, decoded: 0, timer: null });
-    made.push(this);
-  }
-  get decodeQueueSize() { return this.queue.length; }
-  configure() { this.state = 'configured'; }
-  decode(chunk) {
-    if (this.state !== 'configured') throw new Error('InvalidStateError: decode() on a closed decoder');
-    if (this.needKey && chunk.type !== 'key') throw new Error('DataError: a key frame is required after configure() or flush()');
-    this.needKey = false;
-    this.queue.push(chunk);
-    this.run();
-  }
-  run() { if (!this.timer) this.timer = setImmediate(() => { this.timer = null; this.step(); }); }
-  step() {
-    if (this.state !== 'configured') return;
-    const chunk = this.queue.shift();
-    if (chunk) {
-      if (this.ondequeue) this.ondequeue();
-      if (typeof failAt === 'function' && failAt(chunk)) {
-        // Chromium: the decoder closes, pending flushes are rejected, what it held is gone, then the callback.
-        this.state = 'closed';
-        this.queue = [];
-        for (const f of this.flushes.splice(0)) f.rej(new Error('EncodingError'));
-        this.error(new Error('Decoding error.'));
-        return;
-      }
-      this.decoded++;
-      this.output(videoFrame(chunk.timestamp));
-    }
-    if (this.queue.length) this.run(); else for (const f of this.flushes.splice(0)) f.res();
-  }
-  flush() {
-    if (this.state !== 'configured') return Promise.reject(new Error('InvalidStateError'));
-    this.needKey = true;
-    return new Promise((res, rej) => { this.flushes.push({ res, rej }); this.run(); });
-  }
-  close() {
-    this.state = 'closed';
-    this.queue = [];
-    for (const f of this.flushes.splice(0)) f.rej(new Error('AbortError'));
-  }
-};
 
 /** A picture slice (AVCC packet) whose header is all ones: damaged_h264_b.mkv's 76th picture (make_cases_media.js damageH264 'header'). */
 function damagedSlice(chunk) {
@@ -111,16 +38,22 @@ const c = checks('engine frames: a WebCodecs decoder error in mid-file');
 const job = (name, clip, fail, fn) => c.run(name, async () => {
   const f = media.make(clip);
   if (!f) throw new Error(`${clip} could not be made (ffmpeg with the needed encoder?)`);
-  failAt = fail;
-  made.length = 0;
-  const P = await open(f, { virtualClock: true });
-  try { await fn(P); } finally { P.close(); failAt = null; }
+  const fake = installWebCodecs(fail === 'soft' ? { supported: false } : { shouldFail: fail });
+  const host = [];
+  let P;
+  try {
+    P = await open(f, { virtualClock: true, onHostMessage: (message) => host.push(message) });
+    await fn(P, fake.decoders, host);
+  } finally {
+    P?.close();
+    fake.restore();
+  }
 });
 
 const DAMAGED = 'damaged_h264_b.mkv'; // 5 s, 30 fps, keyframes every second, no sound; picture 75 (2.5 s) is damaged
 
 (async () => {
-  await job('webcodecs-error/damaged-plays-on', DAMAGED, damagedSlice, async (P) => {
+  await job('webcodecs-error/damaged-plays-on', DAMAGED, damagedSlice, async (P, made) => {
     const p = P.player;
     J.assert(P.vmode === 'webcodecs', `the stand-in WebCodecs decoder is not in use (${P.vmode})`);
     // The whole file went into the decoder at the open; its error comes while still paused.
@@ -161,7 +94,7 @@ const DAMAGED = 'damaged_h264_b.mkv'; // 5 s, 30 fps, keyframes every second, no
     const missing = range(90, 150).map(frameMs).filter((t) => !shown.includes(t));
     J.assert(!missing.length, `pictures never shown after the seek (ms): ${missing.join(' ')}`);
   });
-  await job('webcodecs-error/third-error-software', DAMAGED, damagedSlice, async (P) => {
+  await job('webcodecs-error/third-error-software', DAMAGED, damagedSlice, async (P, _made, host) => {
     // The same damage hit three times (the open, two seeks into its group): the built-in decoder takes over and shows the rest.
     const p = P.player;
     await P.until(() => errorsLogged(P) === 1 && p.vReread === undefined, 'the decoder error', 10000);
@@ -171,6 +104,8 @@ const DAMAGED = 'damaged_h264_b.mkv'; // 5 s, 30 fps, keyframes every second, no
     await P.until(() => p.seekTarget === null && p.shownT !== null && p.shownT < 0.3, 'the seek back', 10000);
     P.seek(2.8);
     J.assert(await P.until(() => P.vmode === 'soft' && p.seekTarget === null, 'software video', 15000), `no software fallback after three errors (${errorsLogged(P)} errors, ${P.vmode})`);
+    J.assert(P.logs.includes('VideoDecoder keeps failing; decoding the picture in software'), 'fallback was not logged');
+    J.assert(!host.some((m) => m.type === 'wcFailed' || m.type === 'softVideo'), 'video recovery emitted a host notice');
     const { shown, ends } = watch(P);
     P.play();
     J.assert(await P.until(() => ends.length, 'the end', 15000), `never reached the end (t ${P.time().toFixed(2)} s)`);

@@ -865,7 +865,8 @@
     "typecheck:platform": "tsc -p tsconfig.platform.json",
     "build:host": "node tools/build-host.js",
     "typecheck:host": "tsc -p tsconfig.host.json",
-    "verify:fast": "npm run typecheck && npm run typecheck:ui && npm run typecheck:playback && npm run typecheck:session && npm run typecheck:platform && npm run typecheck:host && node tools/build-host.js --check && node tools/build-ui.js --check && node tools/build-playback.js --check && node tools/build-session.js --check && node tools/build-platform.js --check && dependency-cruiser --config .dependency-cruiser.cjs src media && knip && node tools/check-syntax.js && node tools/check-personal-data.js && node tools/check-links.js",
+    "typecheck:test-engine": "tsc -p tsconfig.test-engine.json",
+    "verify:fast": "npm run typecheck && npm run typecheck:ui && npm run typecheck:playback && npm run typecheck:session && npm run typecheck:platform && npm run typecheck:host && npm run typecheck:test-engine && node tools/build-host.js --check && node tools/build-ui.js --check && node tools/build-playback.js --check && node tools/build-session.js --check && node tools/build-platform.js --check && dependency-cruiser --config .dependency-cruiser.cjs src media && knip && node tools/check-syntax.js && node tools/check-personal-data.js && node tools/check-links.js",
     "arch:dupes": "jscpd src media",
     "arch:check": "npm run verify:fast && npm run arch:dupes"
   },

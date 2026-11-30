@@ -69,7 +69,7 @@ const liveRegion = /<div id="live" class="sr-only" role="status" aria-live="poli
 const playFlash = /<div id="playFlash" aria-hidden="true"><svg class="i-play"[\s\S]*?<svg class="i-pause"/;
 const playerStyles = fs.readFileSync(path.join(__dirname, '../../media/player.css'), 'utf8');
 assert.match(playerStyles, /#seek:focus:not\(:focus-visible\), #volume:focus:not\(:focus-visible\) \{ outline: none; \}/);
-assert.match(playerStyles, /#seek:focus-visible, #volume:focus-visible \{ outline: 1px solid var\(--vscode-focusBorder\); outline-offset: 2px; \}/);
+assert.match(playerStyles, /#seek:focus-visible, #volume:focus-visible \{ outline: 1px solid var\(--vpe-focus\); outline-offset: 2px; \}/);
 assert.match(playerStyles, /\.vol-wrap:not\(\.no-audio\):hover \.vol-slide/, 'no-audio keeps the volume slider folded');
 assert.match(playerStyles, /\.vol-wrap\.no-audio #mute \{ opacity: 0\.4;/, 'no-audio dims the disabled mute button');
 // Narrow panes shed bar buttons in steps (docs/notes/ui-simple.md, "Narrow bar"); the step buttons go only at the last one.
@@ -115,7 +115,7 @@ assert.match(cmpScript, /aria-label="\$\{k\} later"/);
 assert.match(cmpScript, /aria-label="Offset of \$\{k\}: \$\{off\.long\}"/);
 assert.match(tileScript, /c\.dense \? `Copy tile as shown \(\$\{k\}\)`/, 'the large grid labels copies of rendered tiles');
 assert.match(cmpStyles, /\.cell:focus-within \.ov \{ opacity: 1; \}/);
-assert.match(cmpStyles, /#cells\.dense \.pill:focus-visible \{ outline-color: var\(--vscode-focusBorder\); \}/);
+assert.match(cmpStyles, /#cells\.dense \.pill:focus-visible \{ outline-color: var\(--vpe-focus\); \}/);
 
 (async () => {
   const h = load({});

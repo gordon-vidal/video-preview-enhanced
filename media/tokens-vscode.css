@@ -1,0 +1,51 @@
+/* The only file that reads VS Code's theme (--vscode-*). Every other stylesheet and script uses these --vpe-* tokens,
+   so another shell (web, touch) replaces this file with its own and defines the same names. docs/DESIGN.md. */
+:root {
+  --vpe-fg: var(--vscode-foreground);
+  --vpe-bg: var(--vscode-editor-background);
+  --vpe-dim: var(--vscode-descriptionForeground);
+  --vpe-link: var(--vscode-textLink-foreground);
+  --vpe-focus: var(--vscode-focusBorder);
+  --vpe-contrast: var(--vscode-contrastBorder);
+  --vpe-contrast-active: var(--vscode-contrastActiveBorder);
+  --vpe-divider: var(--vscode-panel-border);
+  --vpe-shadow-color: var(--vscode-widget-shadow);
+  --vpe-font: var(--vscode-font-family);
+  --vpe-font-size: var(--vscode-font-size);
+  --vpe-mono: var(--vscode-editor-font-family, Consolas, monospace);
+
+  --vpe-hover: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.18));
+  --vpe-row-hover: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.15));
+
+  --vpe-menu-bg: var(--vscode-menu-background);
+  --vpe-menu-fg: var(--vscode-menu-foreground);
+  --vpe-menu-border: var(--vscode-menu-border);
+  --vpe-menu-sep: var(--vscode-menu-separatorBackground);
+  --vpe-widget-bg: var(--vscode-editorWidget-background);
+  --vpe-widget-border: var(--vscode-editorWidget-border);
+  --vpe-hover-widget-bg: var(--vscode-editorHoverWidget-background);
+  --vpe-hover-widget-border: var(--vscode-editorHoverWidget-border);
+  --vpe-notice-bg: var(--vscode-notifications-background);
+  --vpe-notice-fg: var(--vscode-notifications-foreground);
+
+  --vpe-button-bg: var(--vscode-button-background);
+  --vpe-button-fg: var(--vscode-button-foreground);
+  --vpe-button-hover-bg: var(--vscode-button-hoverBackground);
+  --vpe-button-border: var(--vscode-button-border);
+  --vpe-input-bg: var(--vscode-input-background);
+  --vpe-input-fg: var(--vscode-input-foreground);
+  --vpe-input-border: var(--vscode-input-border);
+  --vpe-input-error-border: var(--vscode-inputValidation-errorBorder);
+  --vpe-key-bg: var(--vscode-keybindingLabel-background);
+  --vpe-key-fg: var(--vscode-keybindingLabel-foreground);
+  --vpe-key-border: var(--vscode-keybindingLabel-border);
+  --vpe-key-bottom-border: var(--vscode-keybindingLabel-bottomBorder);
+
+  --vpe-error-bg: var(--vscode-statusBarItem-errorBackground);
+  --vpe-error-fg: var(--vscode-statusBarItem-errorForeground);
+  --vpe-warning: var(--vscode-editorWarning-foreground);
+  --vpe-chart-red: var(--vscode-charts-red);
+  --vpe-chart-green: var(--vscode-charts-green);
+  --vpe-chart-blue: var(--vscode-charts-blue);
+  --vpe-chart-yellow: var(--vscode-charts-yellow);
+}

@@ -246,11 +246,13 @@ audio. The `frames_*.js` suites cover WASM seek and step sequences, rounded time
 when audio outlasts video. Since playback-core S1, the harness uses `player-state.js` to compute step targets
 and a single-decoder copy of unified's deferred seek rule to dispatch directional frame seeks. The A–B
 journeys use `abloop.js` on presented frame numbers and restart with a frame seek and play. These tests cover
-the WASM decoder behavior. Webview input, real WebCodecs, and browser presentation remain layer 3 coverage.
-`frames_webcodecs_error.js` drives the WebCodecs path of the engine and the real
-decoder worker with a stand-in `VideoDecoder` (Node has none) that fails as Chromium's does on a damaged
-picture: playback goes on at the next keyframe, the sound stays whole, and the third error falls back to the
-built-in decoder.
+the WASM decoder behavior. The harness can also install a strict TypeScript fake at the WebCodecs video
+boundary while keeping the real engine and decoder worker. `frames_webcodecs_error.js` checks recovery at the
+next keyframe, uninterrupted sound, and the logged software fallback after three decode errors.
+`frames_webcodecs.js` checks the fake's codec lifecycle, the software path and host notice when support is
+declined, a decode error during playback, delayed output at EOF, a seek that supersedes a pending flush,
+and closure of all output frames and clones on disposal. Layer 3 covers real WebCodecs decoding,
+browser presentation, and webview input.
 
 Layer 3's `playback` exercises H.264 and VP8 WebCodecs, device-dependent High 10 and 4:4:4 H.264 decoding,
 odd-sized WebGL textures, WebCodecs video with AC-3 sound, video without audio and variable frame rates.

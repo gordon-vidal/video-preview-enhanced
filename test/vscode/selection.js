@@ -3,8 +3,19 @@
 function selectScenarios(list, grep, sub, failed) {
   const includes = (name, target) => name === target || name.startsWith(target + '/');
   const literal = (re) => re && /^\^([\w/-]+(?:\\\.[\w/-]+)*)(\$?)$/.exec(re.source.replace(/\\\//g, '/'));
+  // ^(a|b)$, ^(?:a|b) and ^a$|^b$ name several literal paths: split them so each one prunes like a single name.
+  const alternatives = (re) => {
+    const source = re.source;
+    const group = /^\^\((?:\?:)?([^()]+)\)(\$?)$/.exec(source);
+    const parts = group ? group[1].split('|').map((p) => `^${p}${group[2]}`)
+      : !source.includes('(') && source.includes('|') ? source.split('|') : null;
+    const res = parts && parts.map((p) => new RegExp(p));
+    return res && res.every(literal) ? res : null;
+  };
   const mightMatch = (base, re) => {
     if (!re) return true;
+    const alts = alternatives(re);
+    if (alts) return alts.some((alt) => mightMatch(base, alt));
     const match = literal(re);
     if (match) {
       const target = match[1].replace(/\\\./g, '.');
@@ -28,7 +39,7 @@ function selectScenarios(list, grep, sub, failed) {
       const selected = (result) => (!keep || keep.test(result)) && (!drop || !drop.test(result)) &&
         requested(result ? `${base}/${result}` : base);
       if (scenario.thin && !selected('')) return [];
-      const exact = [grep, sub].map(literal).filter((match) => match?.[2])
+      const exact = [grep, sub].flatMap((re) => (re && alternatives(re)) || [re]).map(literal).filter((match) => match?.[2])
         .map((match) => match[1].replace(/\\\./g, '.'));
       const expected = [...new Set([...exact, ...(targets || [])])].filter((name) =>
         name.startsWith(base + '/') && requested(name));
