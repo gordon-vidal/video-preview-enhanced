@@ -106,7 +106,8 @@
   /**
    * Makes a pin (#abA / #abB) draggable along the seek bar. o.rect(): the bar's client rectangle; o.n(), o.fps(),
    * o.dur(): the clip; o.move(which, snap, clientX) while dragging; o.commit(which, snap) on release; o.end() after
-   * either release or cancel (Escape, lost capture). The drag never reaches the seek bar or the stage.
+   * either release or cancel (Escape, lost capture). The drag never reaches the seek bar or the stage. o.signal: aborting
+   * it unbinds the pin.
    */
   function bindPin(/** @type {any} */ pin, /** @type {'a'|'b'} */ which, /** @type {any} */ o) {
     let active = false;
@@ -127,6 +128,7 @@
       if (commit) o.commit(which, at(e));
       o.end();
     };
+    const opts = { signal: o.signal };
     pin.addEventListener('pointerdown', (/** @type {any} */ e) => {
       if (e.button !== undefined && e.button !== 0) return;
       stop(e); e.preventDefault();
@@ -134,13 +136,13 @@
       try { pin.setPointerCapture?.(e.pointerId); } catch { /* synthetic pointer */ }
       pin.classList?.toggle('dragging', true);
       o.move(which, at(e), e.clientX);
-    });
-    pin.addEventListener('pointermove', (/** @type {any} */ e) => { if (!active) return; stop(e); o.move(which, at(e), e.clientX); });
-    pin.addEventListener('pointerup', (/** @type {any} */ e) => { stop(e); finish(e, true); });
-    pin.addEventListener('pointercancel', (/** @type {any} */ e) => finish(e, false));
-    pin.addEventListener('lostpointercapture', (/** @type {any} */ e) => finish(e, false));
-    pin.addEventListener('keydown', (/** @type {any} */ e) => { if (active && e.key === 'Escape') { e.stopPropagation(); finish(e, false); } });
-    pin.addEventListener('click', stop);
+    }, opts);
+    pin.addEventListener('pointermove', (/** @type {any} */ e) => { if (!active) return; stop(e); o.move(which, at(e), e.clientX); }, opts);
+    pin.addEventListener('pointerup', (/** @type {any} */ e) => { stop(e); finish(e, true); }, opts);
+    pin.addEventListener('pointercancel', (/** @type {any} */ e) => finish(e, false), opts);
+    pin.addEventListener('lostpointercapture', (/** @type {any} */ e) => finish(e, false), opts);
+    pin.addEventListener('keydown', (/** @type {any} */ e) => { if (active && e.key === 'Escape') { e.stopPropagation(); finish(e, false); } }, opts);
+    pin.addEventListener('click', stop, opts);
     return { dragging: () => active };
   }
 

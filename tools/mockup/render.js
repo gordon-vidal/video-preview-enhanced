@@ -443,7 +443,8 @@ ${inlinedScripts}
 
   let lastFrame = null, waitUntil = 0, waitTiles = [], waitRaf = 0;
   let harnessReady = false; // onChange may fire inside create(), before ui$ exists
-  const ui$ = globalThis.VpePlayerUi.create({
+  // The page's mount (media/ui/ViewShell.ts): the same start as media/player-unified.js, under the simulated editor.
+  const view$ = globalThis.VpePlayerUi.mountDesktop({
     doc: document,
     win: window,
     stateApi: S,
@@ -471,11 +472,12 @@ ${inlinedScripts}
     // No decoder here: the page's own clock plays the fake engine (the production default, 0, waits for a decoder).
     tickMs: 42,
     onChange: (ws, ui) => { chrome(ws, ui); simulateSeekLatency(ws); },
-  });
+  }, $('wb'));
+  const ui$ = view$.mounted.api;
   engine.unlockAudio = () => ui$.onAudioBlocked('clip-0', false);
   host.connect(ui$.onHostMessage);
   harnessReady = true;
-  globalThis.__vpeMockup = { ui: ui$, host, engine };
+  globalThis.__vpeMockup = { ui: ui$, view: view$, host, engine };
 
   // A paused seek or step that takes latencySel ms to show its frame, as on a slow remote link: the controller gets
   // setLoading() every animation frame like media/player-unified.js does, so the real spinner and bar pulse show.

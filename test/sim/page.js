@@ -12,7 +12,7 @@ const EngineAdapter = require('../../media/player-engine-adapter');
 const HostAdapter = require('../../media/player-host-adapter');
 const U = require('../../media/player-unified');
 const { unifiedHtml } = require('../../src/unified-html');
-const { createDom, Element: FakeElement, Node: FakeNode } = require('../host/fake-dom');
+const { createDom, Element: FakeElement, Node: FakeNode, listenerCensus } = require('../host/fake-dom');
 const { createVirtualClock, mulberry32 } = require('../lib/virtual-clock');
 const { createFakeDecoderFactory } = require('./fake-decoder');
 
@@ -96,22 +96,38 @@ function createPage(o) {
   const vscode = { postMessage: (m) => posted.push(m), getState: () => state, setState: (s) => { state = s; } };
   /** Timers set through the bare global setTimeout (widgets such as media/controls.js toasts). */
   const globalTimers = new Map();
+  /** Every listener before the page boots: what its dispose must give back. */
+  const baseline = listenerCensus(dom);
   const restore = installGlobals(dom, clock, win, perf, globalTimers);
+  const boot = () => U.boot({
+    doc: dom.doc, win, vscode, createPlayer: o.realFrames ? undefined : factory,
+    widgets: o.realFrames ? { ...WIDGETS, VpeFramePlayer: require('../../media/frame-player') } : WIDGETS,
+    stateApi: S, engineApi: EngineAdapter, hostApi: HostAdapter, uiApi: PUI,
+  });
   let app;
-  try {
-    app = U.boot({
-      doc: dom.doc, win, vscode, createPlayer: o.realFrames ? undefined : factory,
-      widgets: o.realFrames ? { ...WIDGETS, VpeFramePlayer: require('../../media/frame-player') } : WIDGETS,
-      stateApi: S, engineApi: EngineAdapter, hostApi: HostAdapter, uiApi: PUI,
-    });
-  } catch (e) { restore(); throw e; }
-  const ui = app.ui;
+  try { app = boot(); } catch (e) { restore(); throw e; }
+  let ui = app.ui;
   const tab = () => S.getTab(ui.getState());
   tabAt = () => { const t = tab(); return { frame: t.frame, playing: t.playing }; };
   const send = (m) => { push({ k: 'host', type: m.type }); win.fire('message', { data: { page: 7, boot: 1, ...m } }); };
   const page = {
-    S, app, ui, dom, doc: dom.doc, clock, rng, posted, trace, factory, seed,
+    S, dom, doc: dom.doc, clock, rng, posted, trace, factory, seed,
+    get app() { return app; },
+    get ui() { return ui; },
     tab, send,
+    /** Listeners now that were not there before the page booted (after dispose: a leak), and gone ones. */
+    listenerDiff() {
+      const now = listenerCensus(dom);
+      return Object.keys({ ...baseline, ...now }).filter((k) => (baseline[k] || 0) !== (now[k] || 0))
+        .map((k) => `${k}: ${baseline[k] || 0} -> ${now[k] || 0}`);
+    },
+    /** The page boots again on the same document, as after dispose: the start and end path production uses. */
+    reboot() {
+      app.dispose();
+      app = boot();
+      ui = app.ui;
+      return page;
+    },
     /** The live decoder of a clip (the newest one after a restart). */
     player: (id) => app.players.get(id || tab().tiles[0]) || null,
     clockId: () => { const t = tab(); return t.clockId && t.tiles.includes(t.clockId) ? t.clockId : t.tiles[0]; },

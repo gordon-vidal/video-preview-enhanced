@@ -105,10 +105,14 @@ class Target {
   constructor() { this._listeners = new Map(); }
   addEventListener(type, fn, opts) {
     if (!fn) return;
+    const signal = typeof opts === 'object' && opts ? opts.signal : undefined;
+    if (signal && signal.aborted) return;
     if (!this._listeners.has(type)) this._listeners.set(type, []);
     const l = this._listeners.get(type);
     const capture = opts === true || !!opts?.capture;
-    if (!l.some((x) => x.fn === fn && x.capture === capture)) l.push({ fn, capture, once: !!opts?.once });
+    if (l.some((x) => x.fn === fn && x.capture === capture)) return;
+    l.push({ fn, capture, once: !!opts?.once });
+    if (signal) signal.addEventListener('abort', () => this.removeEventListener(type, fn, { capture }), { once: true });
   }
   removeEventListener(type, fn, opts) {
     const capture = opts === true || !!opts?.capture;
@@ -389,4 +393,28 @@ function createDom(html) {
   return { doc, win, $, setRect, timers: win.timers, FakeEvent };
 }
 
-module.exports = { createDom, parseHtml, matches, FakeEvent, Element, Node };
+/**
+ * Every listener in the page by node and type ("#id click", "window resize"): what a dispose must give back.
+ * @param {{ doc: any, win: any }} dom
+ */
+function listenerCensus(dom) {
+  /** @type {Record<string, number>} */
+  const out = {};
+  const add = (name, node) => {
+    for (const [type, l] of node._listeners) if (l.length) out[`${name} ${type}`] = (out[`${name} ${type}`] || 0) + l.length;
+  };
+  add('window', dom.win);
+  add('document', dom.doc);
+  const walk = (n, at) => {
+    for (const c of n.childNodes || []) {
+      if (c.nodeType !== 1) continue;
+      const name = c.id ? `#${c.id}` : `${at} > ${c.tagName.toLowerCase()}${c.className ? `.${String(c.className).split(' ')[0]}` : ''}`;
+      add(name, c);
+      walk(c, name);
+    }
+  };
+  walk(dom.doc.documentElement || dom.doc.body, '');
+  return out;
+}
+
+module.exports = { createDom, parseHtml, matches, FakeEvent, Element, Node, listenerCensus };

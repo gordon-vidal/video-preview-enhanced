@@ -207,7 +207,7 @@
    * @param {{ ready: () => boolean, n: () => number, fps: () => number, dur: () => number,
    *   mapper?: import('./ui/SeekBarMapper').SeekBarMapper,
    *   tipLabel: (snap: { f: number, t: number }) => string,
-   *   commit: (which: 'a' | 'b', snap: { f: number, t: number }) => void, end: () => void }} src
+   *   commit: (which: 'a' | 'b', snap: { f: number, t: number }) => void, end: () => void, signal?: AbortSignal }} src
    */
   function bindAbPins(VpeAbLoop, els, src) {
     const mapper = src.mapper || null;
@@ -215,6 +215,7 @@
       const pin = els[which];
       if (!pin) continue;
       VpeAbLoop.bindPin(pin, which, {
+        signal: src.signal,
         rect: () => els.seek.getBoundingClientRect(),
         n: () => (src.ready() ? src.n() : 0),
         fps: () => (src.ready() ? src.fps() : 0),
@@ -267,11 +268,13 @@
   /**
    * The right-click menu (media/ctxmenu.js): its items run through the page's own named actions.
    * @param {any} VpeCtxMenu
-   * @param {{ menu: any, container?: any, getState: () => any, beforeOpen?: () => void, actions: Record<string, () => void> }} o
+   * @param {{ menu: any, container?: any, getState: () => any, beforeOpen?: () => void, actions: Record<string, () => void>,
+   *   signal?: AbortSignal }} o
    */
   function createContextMenu(VpeCtxMenu, o) {
     /** @type {any} */
-    const env = { menu: o.menu, getState: o.getState, beforeOpen: o.beforeOpen, run: (/** @type {string} */ a) => { if (o.actions[a]) o.actions[a](); } };
+    const env = { menu: o.menu, getState: o.getState, beforeOpen: o.beforeOpen, signal: o.signal,
+      run: (/** @type {string} */ a) => { if (o.actions[a]) o.actions[a](); } };
     if (o.container) env.container = o.container;
     return VpeCtxMenu.create(env);
   }
@@ -516,6 +519,7 @@
    *   container?: HTMLElement,
    *   keyTarget?: EventTarget,
    *   inputAdapter?: import('./ui/DesktopInputAdapter').IInputAdapter,
+   *   signal?: AbortSignal,
    *   tickMs?: number,
    *   onChange?: (ws: any, ui: any) => void,
    *   playbackState?: () => import('./playback/player').PlayerState,
@@ -603,6 +607,14 @@
 
     /** @type {(() => void)[]} */
     const cleanups = [];
+    // The legacy widgets (rail, panels, menus, pins) add their listeners with this signal; dispose aborts it.
+    const lifetime = new AbortController();
+    const signal = lifetime.signal;
+    cleanups.push(() => lifetime.abort());
+    // Under a mount, its end also releases what a create() that threw half-way had bound (dispose never existed).
+    const endWithMount = () => { for (const c of cleanups.splice(0)) { try { c(); } catch { /* releasing */ } } };
+    if (env.signal?.aborted) lifetime.abort();
+    else env.signal?.addEventListener('abort', endWithMount, { once: true });
     /** @type {import('./ui/DesktopInputAdapter').IInputAdapter} */
     const inputAdapter = env.inputAdapter || new W.VpeWebviewUi.DesktopInputAdapter(Input);
     cleanups.push(() => inputAdapter.dispose());
@@ -640,7 +652,7 @@
       }
       cleanups.push(() => mo.disconnect());
     }
-    const rawToast = $('toast') ? W.VpeControls.createToast($('toast'), announce) : announce;
+    const rawToast = $('toast') ? W.VpeControls.createToast($('toast'), announce, signal) : announce;
     const flashPlay = $('playFlash') ? W.VpeControls.createPlayFlash($('playFlash'), stageEl) : () => {};
 
     // ---- state ----
@@ -1241,6 +1253,7 @@
       if (!silent) toast(`Autoplay: ${W.VpeAutoplay.label(m)}`);
     };
     const rail = createFolderRail(W.VpeFolderRail, doc, {
+      signal,
       toast,
       post: (/** @type {any} */ m) => postHost(m),
       cfg: env.railCfg || { layout: 'dock', width: 200, column: 'duration', playable: true },
@@ -1470,6 +1483,7 @@
       ];
     };
     controls = W.VpeControls.create({
+      signal,
       panel: need('panel'),
       sheet: need('sheet'),
       bar: barEl,
@@ -1587,6 +1601,7 @@
     // ---- the real right-click menu (one video); with N >= 2 the tile menu takes the right-click instead ----
     // ctxmenu.js listens on the document itself, so create() adds no second opener (it used to open twice).
     ctxMenu = createContextMenu(W.VpeCtxMenu, {
+      signal,
       menu: need('ctxmenu'),
       container: env.container || doc.body,
       getState: () => {
@@ -2052,6 +2067,7 @@
     // Dragging an A–B pin moves that end to the nearest frame: the same helper as media/player.js and media/compare.js.
     if (W.VpeAbLoop.bindPin) {
       bindAbPins(W.VpeAbLoop, { a: abA, b: abB, seek: seekEl, tip: tipEl }, {
+        signal,
         ready: () => true,
         n: () => tab().maxFrame + 1,
         fps,
@@ -2797,7 +2813,8 @@
     /** The pending single click of a tile (see DBLCLICK_MS). */
     let clickTimer = 0;
     const DBLCLICK_MS = 250;
-    cleanups.push(() => { if (clickTimer) win.clearTimeout(clickTimer); });
+    // The cells are this controller's: they leave with it, so no click reaches a disposed controller.
+    cleanups.push(() => { if (clickTimer) win.clearTimeout(clickTimer); cellNodes.clear(); cellsEl.textContent = ''; });
     const NOT_A_TILE_CLICK = 'button, .tile-stats, #menu';
 
     /**
@@ -3709,11 +3726,54 @@
     return /** @satisfies {UnifiedControllerApi} */ (controller);
   }
 
+  /** @typedef {ReturnType<typeof create>} DesktopApi */
+  /** @typedef {Omit<Parameters<typeof create>[0], 'doc' | 'inputAdapter'>} DesktopShellEnv */
+
+  /**
+   * Today's desktop page as one ViewShell (media/ui/ViewShell.ts): create() over the markup already under `root`,
+   * ended with the mount's scope.
+   * @param {DesktopShellEnv} env
+   * @returns {import('./ui/ViewShell').ViewShell<DesktopApi>}
+   */
+  function desktopShell(env) {
+    return {
+      mount(root, context) {
+        const doc = root.ownerDocument;
+        const stage = doc.getElementById('stage');
+        if (!stage || !root.contains(stage)) throw new Error('player-ui: #stage is not under the mount root');
+        const ui = create({ ...env, doc, inputAdapter: context.input, signal: context.scope.signal });
+        context.scope.onDispose(() => ui.dispose());
+        return { api: ui, session: ui.session() };
+      },
+    };
+  }
+
+  /**
+   * Mounts the desktop shell under `root` (default: the body) through ShellHost: the one start and end of the view
+   * that the page, the mock-up and the page simulator share. `env.inputAdapter` stands in for the desktop one.
+   * @param {Parameters<typeof create>[0]} env
+   * @param {HTMLElement} [root]
+   * @returns {import('./ui/ViewShell').ShellHost<DesktopApi>}
+   */
+  function mountDesktop(env, root) {
+    const win = /** @type {any} */ (env.win || env.doc.defaultView || globalThis);
+    const W = /** @type {any} */ ({ VpeWebviewUi: win.VpeWebviewUi, VpePlayerUiInput: win.VpePlayerUiInput, ...(env.widgets || {}) });
+    const UiB = W.VpeWebviewUi;
+    if (!UiB || typeof UiB.ShellHost !== 'function') throw new Error('player-ui: ShellHost (media/dist/webview-ui.js) is required');
+    const { doc, inputAdapter, ...shellEnv } = env;
+    const view = new UiB.ShellHost(desktopShell(shellEnv), {
+      timers: win,
+      createInput: () => inputAdapter || new UiB.DesktopInputAdapter(W.VpePlayerUiInput || null),
+    });
+    view.mount(root || doc.body);
+    return view;
+  }
+
   const api = {
     HOST_COMMANDS, PICTURE_MODES, TIME_MODE_NAMES, pickVideoMessage, defaultPrefs, nextTimeMode, timeReadout,
     formatTime, bindButtons, stepBy, bindStepBadges, pinPercent, bindAbPins, pictureButton, copyInfoText, createContextMenu,
     createFolderRail, goNeighbour, spotlightRatioAt, spotlightKeyRatio, splitKeyRatio, splitRatioAt,
-    bindSplitDivider, applyHostMessage, compareRows, create,
+    bindSplitDivider, applyHostMessage, compareRows, create, desktopShell, mountDesktop,
   };
   // checkJs: end
 

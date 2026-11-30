@@ -18,11 +18,8 @@ const check = (ok, inv, message, evidence) => { if (!ok) throw new Violation(inv
  * Current-code bugs the walks found (docs/TESTING.md "Known issues"); each has a scripted reproduction in
  * page_sim_test.js. A seed is KNOWN only when its first violation carries that bug's own evidence.
  */
-const KNOWN_WALK = [
-  { id: 'toast-timer', reason: 'the hide timer of a toast (media/controls.js, a bare setTimeout) outlives dispose',
-    matches: (e) => e.inv === '8 (dispose)' && e.evidence.frames === 0 && e.evidence.global.length === 1
-      && e.evidence.timers === 1 && e.evidence.global[0] === 'media/controls.js' },
-];
+/** @type {{ id: string, reason: string, matches: (e: any) => boolean }[]} */
+const KNOWN_WALK = [];
 
 const clip = (id, fps, frames) => ({ id, name: `${id.toLowerCase()}.mp4`, fps, frames, width: 1280, height: 720 });
 const DEFER_MAX_MS = 8000; // media/player-unified.js: a held target goes out after this even if the seek never landed

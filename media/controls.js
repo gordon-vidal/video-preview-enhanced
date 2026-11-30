@@ -9,14 +9,19 @@
 /* exported VpeControls */
 const VpeControls = (() => {
   const PIC = typeof VpePicture !== 'undefined' ? VpePicture : require('./picture');
-  /** @param {HTMLElement} element @param {(text: string) => void} announce */
-  function createToast(element, announce) {
+  /**
+   * @param {HTMLElement} element @param {(text: string) => void} announce
+   * @param {AbortSignal} [signal] aborting it drops the pending hide (the page is going away)
+   */
+  function createToast(element, announce, signal) {
     let timer = 0;
     /** @type {Animation | undefined} */
     let fade;
     const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
     const fadeMs = 120;
+    signal?.addEventListener('abort', () => { clearTimeout(timer); timer = 0; }, { once: true });
     return (text, ms = 1500) => {
+      if (signal?.aborted) return;
       clearTimeout(timer);
       // An exit fade from the previous message must never hide its replacement.
       if (fade) {
@@ -382,11 +387,13 @@ const VpeControls = (() => {
    * @param {{
    *   panel: HTMLElement, sheet: HTMLElement, bar: HTMLElement,
    *   buttons: { cog: HTMLElement, info: HTMLElement, rate: HTMLElement, tracks: HTMLElement, keys: HTMLElement, remoteLive?: HTMLElement },
-   *   get: () => any, act: Record<string, (...a: any[]) => void>,
+   *   get: () => any, act: Record<string, (...a: any[]) => void>, signal?: AbortSignal,
    * }} env
    */
   function create(env) {
     const { panel, sheet, bar, buttons, onShow, onHide } = env;
+    // Listeners on the page's own nodes (the panel, the sheet, the window) end with env.signal.
+    const life = { signal: env.signal };
     /** @type {null|'main'|'autoplay'|'speed'|'ab'|'inspect'|'picture'|'transcode'|'subs'|'audio'|'quality'|'info'|'step'} */
     let view = null;
     /** @type {HTMLElement|null} */
@@ -769,6 +776,7 @@ const VpeControls = (() => {
      * button then keeps it too (toggle). A page opened another way is left alone.
      */
     let peeking = false, peekTimer = 0, fading = false;
+    env.signal?.addEventListener('abort', () => { if (peekTimer) window.clearTimeout(peekTimer); peekTimer = 0; }, { once: true });
     const setFading = (on) => { fading = on; panel.className = panel.className.replace(/ fading/g, '') + (on ? ' fading' : ''); };
     function stopPeek() {
       peeking = false;
@@ -786,7 +794,7 @@ const VpeControls = (() => {
         peekTimer = window.setTimeout(() => { const was = peeking; stopPeek(); if (was) close(false); }, FADE_MS);
       }, PEEK_MS);
     }
-    if (panel.addEventListener) for (const ev of ['pointerenter', 'pointerdown', 'focusin']) panel.addEventListener(ev, () => { if (peeking) stopPeek(); });
+    if (panel.addEventListener) for (const ev of ['pointerenter', 'pointerdown', 'focusin']) panel.addEventListener(ev, () => { if (peeking) stopPeek(); }, life);
     const LABEL = { main: 'Player settings', autoplay: 'Autoplay', speed: 'Speed', ab: 'A–B Range', inspect: 'Inspection', picture: 'Picture size', transcode: 'Live transcode', subs: 'Subtitles', audio: 'Audio track', quality: 'Quality', info: 'About this video', step: 'Step size' };
     /**
      * Pages a page adds (compare's panel and its per-video page): { label, render(s, kit), parent?, button? }.
@@ -929,13 +937,13 @@ const VpeControls = (() => {
       if (refocus) (sheetOpener?.isConnected ? sheetOpener : buttons.cog).focus();
       sheetOpener = null;
     }
-    sheet.addEventListener('click', (e) => { e.stopPropagation(); closeSheet(true); });
+    sheet.addEventListener('click', (e) => { e.stopPropagation(); closeSheet(true); }, life);
     sheet.addEventListener('keydown', (e) => {
       e.stopPropagation();
       if (e.key === 'Escape' || e.key === '?') { e.preventDefault(); closeSheet(true); }
       if (e.key === 'Tab') { e.preventDefault(); const x = sheet.querySelector('button'); if (x) /** @type {any} */ (x).focus(); }
-    });
-    panel.addEventListener('click', (e) => e.stopPropagation());
+    }, life);
+    panel.addEventListener('click', (e) => e.stopPropagation(), life);
     panel.addEventListener('keydown', (e) => {
       const nav = /** @type {HTMLElement[]} */ ([...panel.querySelectorAll('[data-nav]')]);
       const i = nav.indexOf(/** @type {any} */ (document.activeElement));
@@ -959,8 +967,8 @@ const VpeControls = (() => {
       // Navigation and activation stay in the panel (a focused button clicks itself on Enter / Space;
       // the speed slider keeps its arrows); other keys (letters, ?) reach the player.
       if (handled || e.key === 'Enter' || e.key === ' ' || (onSlider && /^Arrow|^Home$|^End$|^Page/.test(e.key))) e.stopPropagation();
-    });
-    window.addEventListener('resize', () => { if (view) place(); });
+    }, life);
+    window.addEventListener('resize', () => { if (view) place(); }, life);
 
     // Click outside: a press anywhere but the open panel and the bar's panel buttons closes the panel (the
     // buttons toggle their own page). The control that was pressed still works (Mute, Seek, Play, ...). A press
@@ -974,7 +982,7 @@ const VpeControls = (() => {
       if (Object.values(buttons).some((b) => b && b.contains(t))) return;
       dismissedAtPress = !bar.contains(t);
       close(false);
-    }, true);
+    }, { capture: true, signal: env.signal });
 
     return {
       toggle, show, peek, close, render, openSheet, closeSheet,

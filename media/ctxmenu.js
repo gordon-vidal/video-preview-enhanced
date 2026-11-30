@@ -50,7 +50,7 @@ const VpeCtxMenu = (() => {
 
   /**
    * @param {{menu: HTMLElement, getState: () => Parameters<typeof items>[0], run: (action: string) => void,
-   *          beforeOpen?: () => void, container?: HTMLElement}} env
+   *          beforeOpen?: () => void, container?: HTMLElement, signal?: AbortSignal}} env
    */
   function create(env) {
     const { menu } = env;
@@ -58,7 +58,8 @@ const VpeCtxMenu = (() => {
     let dismissedAtPress = false;
 
     // Reset the picture-dismiss flag before the floating menu's outside-press handler runs.
-    document.addEventListener('pointerdown', () => { dismissedAtPress = false; }, true);
+    const { signal } = env;
+    document.addEventListener('pointerdown', () => { dismissedAtPress = false; }, { capture: true, signal });
 
     const fm = ui.createFloatingMenu({
       doc: document, win: window, menuEl: menu, itemSelector: '[role^="menuitem"]',
@@ -107,7 +108,8 @@ const VpeCtxMenu = (() => {
         const r = (document.getElementById('stage') || document.body).getBoundingClientRect();
         open(r.left + r.width / 2, r.top + r.height / 2, true);
       } else open(e.clientX, e.clientY, kb);
-    });
+    }, { signal });
+    signal?.addEventListener('abort', () => fm.dispose(), { once: true });
 
     return {
       open, close, isOpen,

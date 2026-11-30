@@ -412,7 +412,7 @@ const ROOT = path.join(__dirname, '..', '..');
 // ---- 7. create() end to end: real widgets on a strict fake DOM of the real markup, FakeEngine + FakeHost ----
 // The fixture uses the exact shared stage/rail/bar/popup markup from tools/mockup/render.js (stageMarkupHtml)
 // so tests can never drift from the rendered harness. test/host/fake-dom.js is strict: unknown ids return null.
-const { createDom, Element: FakeElement, Node: FakeNode } = require('./fake-dom');
+const { createDom, Element: FakeElement, Node: FakeNode, listenerCensus } = require('./fake-dom');
 const { stageMarkupHtml } = require('../../tools/mockup/render');
 const FIXTURE = stageMarkupHtml();
 const STAGE = { width: 680, height: 370 };
@@ -856,6 +856,113 @@ const withGlobals = (dom, fn) => {
     assert.strictEqual(timers().length, 0, 'dispose stops the clock');
     assert.strictEqual($('play').listenerCount('click'), 0, 'dispose removes the bar listeners');
     assert.strictEqual($('divider').listenerCount('keydown'), 0, 'and the divider\'s');
+  });
+}
+
+// ---- 7a. Mount lifetime: dispose gives back every listener, and a second
+// controller on the same page runs each click once ----
+{
+  const dom = fixtureDom();
+  withGlobals(dom, () => {
+    const widgets = { ...realWidgets(), VpePlayerUiTools: require('../../media/player-ui-tools'),
+      VpePlayerUiLifecycle: require('../../media/player-ui-lifecycle') };
+    const before = listenerCensus(dom);
+    const open = () => {
+      const engine = { ...createFakeEngine(), draw() {} };
+      const host = createFakeHost({ clips: engine.clips });
+      const ui = PUI.create({ transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets,
+        initial: S.createWorkspaceState({ tiles: ['clip-0'] }), tickMs: 42 });
+      host.connect(ui.onHostMessage);
+      ui.render();
+      return { ui, host };
+    };
+    const diff = (a, b) => Object.keys({ ...a, ...b }).filter((k) => (a[k] || 0) !== (b[k] || 0))
+      .map((k) => `${k}: ${a[k] || 0} -> ${b[k] || 0}`);
+    const first = open();
+    const mounted = listenerCensus(dom);
+    first.ui.dispose();
+    assert.deepStrictEqual(diff(before, listenerCensus(dom)), [], 'dispose removes every listener it added');
+    assert.strictEqual(dom.win.timers.filter(Boolean).length, 0, 'and every timer');
+
+    const second = open();
+    assert.deepStrictEqual(diff(mounted, listenerCensus(dom)), [], 'a second controller binds what the first did, once');
+    const tab = () => S.getTab(second.ui.getState());
+    dom.$('play').click();
+    assert.strictEqual(tab().playing, true, 'one Play click plays');
+    dom.$('play').click();
+    assert.strictEqual(tab().playing, false, 'and the next one pauses');
+    const sent = (type) => second.host.log.filter((m) => m.type === type).length;
+    const n = sent('neighbour');
+    dom.$('capPrev').click();
+    assert.strictEqual(sent('neighbour'), n + 1, 'one ‹ click asks for one neighbour');
+    dom.$('cog').click();
+    assert.strictEqual(second.ui.controls.view(), 'main', 'one ⚙ click opens the panel');
+    dom.doc.body.fire('pointerdown', { button: 0 });
+    assert.strictEqual(second.ui.controls.view(), null, 'a press outside closes it');
+    second.ui.dispose();
+    assert.deepStrictEqual(diff(before, listenerCensus(dom)), [], 'the second dispose leaves nothing either');
+
+    // The same through the page's mount (mountDesktop: production, mock-up and simulator): mount, play, unmount, mount.
+    const engine = { ...createFakeEngine(), draw() {} };
+    const host = createFakeHost({ clips: engine.clips });
+    const view = PUI.mountDesktop({ transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets,
+      initial: S.createWorkspaceState({ tiles: ['clip-0'] }), tickMs: 42 });
+    const live = () => view.mounted.api;
+    host.connect((m) => live().onHostMessage(m));
+    live().render();
+    assert.deepStrictEqual(diff(mounted, listenerCensus(dom)), [], 'the mount binds what create() does, once');
+    assert.strictEqual(typeof view.mounted.session.execute, 'function', 'the mount hands out the session');
+    dom.$('play').click();
+    assert.strictEqual(view.mounted.session.transport.peek().playing, true, 'Play reaches the session signals');
+    assert.ok(dom.win.timers.some(Boolean), 'playing ticks');
+    assert.throws(() => view.mount(dom.doc.body), /already mounted/);
+    view.unmount();
+    assert.deepStrictEqual(diff(before, listenerCensus(dom)), [], 'unmount gives back every listener');
+    assert.strictEqual(dom.win.timers.filter(Boolean).length, 0, 'and every timer');
+    assert.strictEqual(dom.$('cells').childNodes.length, 0, 'and its cells');
+    const posted = host.log.length;
+    dom.$('play').click();
+    dom.$('capPrev').click();
+    dom.doc.body.fire('keydown', { key: 'k' });
+    assert.strictEqual(host.log.length, posted, 'an unmounted view posts nothing');
+
+    view.mount(dom.doc.body);
+    live().render();
+    assert.deepStrictEqual(diff(mounted, listenerCensus(dom)), [], 'a remount binds each listener once');
+    dom.$('play').click();
+    assert.strictEqual(view.mounted.session.transport.peek().playing, true, 'one click plays after a remount');
+    dom.doc.body.fire('keydown', { key: 'k' });
+    assert.strictEqual(view.mounted.session.transport.peek().playing, false, 'one key press pauses');
+    const n2 = host.log.filter((m) => m.type === 'neighbour').length;
+    dom.$('capPrev').click();
+    assert.strictEqual(host.log.filter((m) => m.type === 'neighbour').length, n2 + 1, 'one ‹ click, one neighbour');
+    dom.$('cells').querySelector('.cell').fire('contextmenu', { clientX: 10, clientY: 10, button: 2 });
+    assert.strictEqual(live().ctxMenu.isOpen(), true, 'one right-click opens one menu');
+    view.dispose();
+    assert.deepStrictEqual(diff(before, listenerCensus(dom)), [], 'dispose leaves nothing');
+    assert.throws(() => view.mount(dom.doc.body), /disposed/);
+    assert.throws(() => PUI.mountDesktop({ transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets },
+      dom.$('bar')), /#stage is not under the mount root/, 'the legacy DOM must be under the mount root');
+    assert.deepStrictEqual(diff(before, listenerCensus(dom)), [], 'a refused mount binds nothing');
+  });
+}
+
+// ---- 7a2. A mount that fails half-way through create() leaves no listener behind ----
+{
+  const dom = fixtureDom();
+  withGlobals(dom, () => {
+    const widgets = { ...realWidgets(), VpePlayerUiTools: require('../../media/player-ui-tools'),
+      VpePlayerUiLifecycle: require('../../media/player-ui-lifecycle') };
+    const before = listenerCensus(dom);
+    const panel = dom.$('panel');
+    panel.parentNode.removeChild(panel);
+    const engine = { ...createFakeEngine(), draw() {} };
+    const host = createFakeHost({ clips: engine.clips });
+    assert.throws(() => PUI.mountDesktop({ transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets,
+      initial: S.createWorkspaceState({ tiles: ['clip-0'] }), tickMs: 42 }));
+    const after = listenerCensus(dom);
+    const left = Object.keys({ ...before, ...after }).filter((k) => (before[k] || 0) !== (after[k] || 0));
+    assert.deepStrictEqual(left, [], 'the failed mount gives back what create() bound before it threw');
   });
 }
 
@@ -1526,7 +1633,7 @@ for (const key of Object.keys(SCENARIOS)) {
   const html = buildMockupHtml({ scenario: key });
   assert.ok(html.includes('data-src="media/player-ui.js"'), `${key}: inlines media/player-ui.js`);
   assert.ok(html.includes('data-src="tools/mockup/fake-host.js"'), `${key}: inlines the FakeHost`);
-  assert.ok(html.includes('VpePlayerUi.create('), `${key}: mounts the shared controller`);
+  assert.ok(html.includes('VpePlayerUi.mountDesktop('), `${key}: mounts the shared controller through the page's mount`);
   const harness = html.slice(html.lastIndexOf('<script>'));
   for (const glue of ['VpeControls.create(', 'VpeFolderRail.create(', 'VpeCtxMenu.create(', 'S.togglePlay(', 'engine.draw(']) {
     assert.ok(!harness.includes(glue), `${key}: harness has no duplicated wiring (${glue})`);

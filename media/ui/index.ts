@@ -25,3 +25,5 @@ export { DesktopInputAdapter, keyCommand } from './DesktopInputAdapter';
 export { FullscreenChrome } from './FullscreenChrome';
 export { SeekBarMapper } from './SeekBarMapper';
 export type { SeekBarMapperOptions, SeekBarRect, SeekBarTimeline, SeekPoint } from './SeekBarMapper';
+export { MountLifetime, ShellHost } from './ViewShell';
+export type { MountScope, MountTimers, ShellContext, ShellHostOptions, ShellMount, ShellSession, ViewShell } from './ViewShell';
