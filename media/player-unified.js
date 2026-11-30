@@ -639,6 +639,7 @@
       if (p && typeof p.dispose === 'function') { try { p.dispose(); } catch {} }
       p?.engineHost?.dispose();
     }
+    /** @param {any} ws */
     function syncPlayers(ws) {
       const wanted = new Set();
       for (const t of ws.tabs) for (const id of t.tiles) wanted.add(id);
