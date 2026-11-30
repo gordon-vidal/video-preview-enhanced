@@ -3,19 +3,9 @@
 
 (function () {
   // checkJs: start
-  /**
-   * Passive 60Hz continuity thresholds for active playback:
-   * - BACKWARD_CLOCK_TOLERANCE_SEC (10 ms): allows floating-point and audio-clock re-anchor micro-jitter during normal
-   *   playback while flagging real backward clock jumps within the same seek/loop generation.
-   * - BACKWARD_BEHIND_TOLERANCE_SEC (300 ms): when decoding falls behind real time in "show every frame" mode
-   *   (`p.behindUntil >= now`), `media/engine.js` re-anchors the timer clock back by up to 250 ms (`waitPic`) so the
-   *   clock waits for the next picture instead of running ahead.
-   * - FORWARD_CLOCK_TOLERANCE_SEC (500 ms): allowance above `(dtMs / 1000) * rate` for VSync-to-callback scheduling
-   *   jitter and decode catch-up on busy or hidden-desktop runners before counting an unannounced forward jump.
-   */
-  const BACKWARD_CLOCK_TOLERANCE_SEC = 0.01;
-  const BACKWARD_BEHIND_TOLERANCE_SEC = 0.3;
-  const FORWARD_CLOCK_TOLERANCE_SEC = 0.5;
+  const BACKWARD_CLOCK_TOLERANCE_SEC = 0.01; // float and audio-clock re-anchor jitter
+  const BACKWARD_BEHIND_TOLERANCE_SEC = 0.3; // engine.js waitPic re-anchors the clock back up to 250 ms when behind
+  const FORWARD_CLOCK_TOLERANCE_SEC = 0.5; // VSync-to-callback jitter and decode catch-up on busy hidden-desktop runners
 
   const DEBUG_PROBES = new Set([
     'state', 'thumb', 'pixels', 'scopesDump', 'dom', 'gotoText', 'track',
@@ -126,7 +116,7 @@
    */
 
   /**
-   * Test hook (debug only): WebCodecs support matrix in this webview, here and in a worker.
+   * Test hook (debug only).
    * @param {any} win
    * @param {any} doc
    * @param {Set<() => void>} [activeCleanups]
@@ -137,7 +127,6 @@
       vp8: ['vp8', 1920, 1080], vp9: ['vp09.00.51.08', 3840, 2160], vp9_10: ['vp09.02.51.10', 3840, 2160],
       av1: ['av01.0.12M.08', 3840, 2160], av1_10: ['av01.0.12M.10', 3840, 2160],
     };
-    // Sound: Y supported, - not, E the check threw (flac/vorbis are also asked with a description).
     const A = { aac: 'mp4a.40.2', opus: 'opus', mp3: 'mp3', flac: 'flac', vorbis: 'vorbis', pcm: 'pcm-s16' };
     async function run() {
       const VD = /** @type {any} */ (globalThis).VideoDecoder;
@@ -183,8 +172,8 @@
           if (settled) return;
           settled = true;
           if (activeCleanups) activeCleanups.delete(cancel);
-          try { w.terminate(); } catch { /* ignore */ }
-          if (url) { try { UrlApi.revokeObjectURL(url); } catch { /* ignore */ } url = null; }
+          try { w.terminate(); } catch {}
+          if (url) { try { UrlApi.revokeObjectURL(url); } catch {} url = null; }
           res(val);
         };
         const cancel = () => finish('cancelled');
@@ -193,10 +182,9 @@
         w.onerror = (/** @type {any} */ e) => finish(`worker error ${e && e.message || e}`);
       });
     } catch (e) {
-      if (url) { try { UrlApi.revokeObjectURL(url); } catch { /* ignore */ } url = null; }
+      if (url) { try { UrlApi.revokeObjectURL(url); } catch {} url = null; }
       worker = `no worker: ${e}`;
     }
-    // <video>/MSE (not used by the player; shows what the webview's media stack has).
     const T = {
       h264: 'video/mp4; codecs="avc1.640028"', hevc: 'video/mp4; codecs="hvc1.1.6.L120.90"', av1: 'video/mp4; codecs="av01.0.08M.08"',
       vp8: 'video/webm; codecs="vp8"', vp9: 'video/webm; codecs="vp9"', aac: 'audio/mp4; codecs="mp4a.40.2"', opus: 'audio/webm; codecs="opus"',
@@ -214,7 +202,6 @@
   }
 
   /**
-   * Installs the debug probe and passive 60Hz playback continuity telemetry collector.
    * @param {DebugProbeDeps} deps
    */
   function install(deps) {
@@ -233,10 +220,7 @@
       compareBackdrop, ui, controls, ctxMenu, insp, scopes, hdr, ab,
       frameText, step, setRate, runTool, getToolCount, getState,
     } = deps;
-    /**
-     * What `thumb` draws: a real canvas element. `canvas` may be a stand-in (the unified page passes a Proxy that
-     * follows the clock tile), and Chromium's drawImage rejects anything but a real image source.
-     */
+    // canvas may be a Proxy (unified page), and Chromium's drawImage takes only a real image source.
     const snapshotSource = () => (deps.snapshotSource && deps.snapshotSource()) || canvas;
 
     let disposed = false;
@@ -435,9 +419,7 @@
     const getComputedStyleFn = (/** @type {any} */ el) => (typeof win.getComputedStyle === 'function' ? win.getComputedStyle(el) : typeof getComputedStyle === 'function' ? getComputedStyle(el) : { display: '', visibility: '', outlineStyle: '', outlineWidth: '' });
 
     /**
-     * Test hook (debug only, test/vscode/lib.js): what the page shows, one JSON line per request
-     * ("<action> {json}"), and synthetic input for what the debug keys cannot do (mouse, wheel, the
-     * go-to box, menu items). Reads state and dispatches the same DOM events a user would; changes nothing else.
+     * Test hook for test/vscode/lib.js: reads state and dispatches user-like DOM events; changes nothing else.
      * @param {any} m
      */
     function debugProbe(m) {
@@ -473,7 +455,6 @@
             fullscreen: !!doc.body?.classList.contains('maxi'),
             toast: ui.toast.hidden ? '' : ui.toast.textContent, toastRect: ui.toast.hidden ? null : rect(ui.toast),
             status: p && p.status ? ((p.status() || {}).text || '') : '',
-            // The loading feedback (media/player-ui.js setLoading): tiles with a spinner, and the seek bar's pulse.
             loading: doc && doc.querySelectorAll ? doc.querySelectorAll('.cell.loading').length : 0,
             seekPulse: !!(ui.seek && ui.seek.parentElement && ui.seek.parentElement.classList.contains('seeking')),
             notice: !noticeEl || noticeEl.hidden ? '' : (noticeTextEl ? noticeTextEl.textContent : ''),
@@ -524,17 +505,14 @@
               audioSeconds: Array.isArray(p.audio) ? p.audio.reduce((/** @type {number} */ x, /** @type {any} */ a) => x + a.dur, 0) : null,
               drift: p.audioMaster && p.audioMaster() && p.shownT !== null ? p.now() - p.shownT : null,
               tracks: p.tracks ? p.tracks() : null,
-              // Live transcode, paused: the last seek's first picture (ms) and the sharp frames (media/engine.js requestSharp).
               lastSeekMs: p.lastSeekMs !== undefined ? Math.round(p.lastSeekMs) : null,
               sharp: p.sharpStats ? { ...p.sharpStats, pending: !!p.sharp } : null,
               quick: p.quickStats ? { ...p.quickStats } : null,
               play: p.playStats || null,
-              // A seek or step not landed yet (its target pending), and what the page's packet cache holds (Live transcode):
-              // tests wait for these conditions instead of sleeping.
               seekPending: p.seekTarget !== null && p.seekTarget !== undefined,
               packets: p.packetCache ? { video: p.packetCache.spans(), sound: p.packetCache.soundSpans() } : null,
             });
-            if (p.gl && p.gl.gl && p.gl.prog) { try { s.tf = p.gl.gl.getUniform(p.gl.prog, p.gl.uTf); } catch { /* not WebGL */ } }
+            if (p.gl && p.gl.gl && p.gl.prog) { try { s.tf = p.gl.gl.getUniform(p.gl.prog, p.gl.uTf); } catch {} }
           }
           const cue = subsEl && !subsEl.hidden && subsEl.querySelector('.subs-cue');
           s.subsRect = cue ? rect(cue) : null;
@@ -547,7 +525,7 @@
           break;
         }
         case 'thumb': {
-          // The canvas as w x h luma, area-averaged in two steps (as ffmpeg's scale flags=area), base64.
+          // Area-averaged in two steps to match ffmpeg's scale flags=area.
           const w = m.w || 64, h = m.h || 36;
           const src = snapshotSource();
           if (!src || !src.width || !src.height) { log(`thumb ${JSON.stringify({ id: m.id, error: 'no picture' })}`); break; }
@@ -591,7 +569,7 @@
           log(`scopesDump ${JSON.stringify(out)}`);
           break;
         }
-        case 'dom': { // a mouse / pointer / wheel event at client (x, y), or on the element with id `id`
+        case 'dom': {
           const target = m.target === 'document' ? doc : m.target ? byId(m.target) : doc.elementFromPoint(m.x, m.y);
           if (!target) { log(`dom ${JSON.stringify({ id: m.id, error: `no element at ${m.x},${m.y}` })}`); break; }
           const init = { bubbles: true, cancelable: true, clientX: m.x, clientY: m.y, button: m.button || 0, ctrlKey: !!m.ctrl, shiftKey: !!m.shift, deltaY: m.deltaY || 0, pointerId: 1, isPrimary: true };
@@ -599,7 +577,7 @@
           target.dispatchEvent(new Ctor(m.ev, init));
           break;
         }
-        case 'scrub': { // the slider dragged to `frac` (what the browser does while the mouse is held): input; end: pointerup
+        case 'scrub': {
           const max = Number(ui.seek.max) || 0;
           ui.seek.value = String(Math.round(Math.max(0, Math.min(1, m.frac)) * max));
           ui.seek.dispatchEvent(new Event('input', { bubbles: true }));
@@ -611,22 +589,22 @@
           log(`scrub ${JSON.stringify({ id: m.id, value })}`);
           break;
         }
-        case 'capture': { // seek-bar previews from shown frames on (default) or off, to compare playback with and without
+        case 'capture': {
           if (player) player.captureOff = !m.on;
           log(`capture ${JSON.stringify({ id: m.id, on: !!(player && !player.captureOff) })}`);
           break;
         }
-        case 'thumbPass': { // the background seek-bar preview pass on (default) or off, to compare playback with and without
+        case 'thumbPass': {
           if (player) player.thumbPassOff = !m.on;
           log(`thumbPass ${JSON.stringify({ id: m.id, on: !!(player && !player.thumbPassOff) })}`);
           break;
         }
-        case 'previewDecoder': { // seek-bar preview sweeps on the WebCodecs preview decoder (default) or the software worker
+        case 'previewDecoder': {
           if (player) player.previewDecoderOff = !m.on;
           log(`previewDecoder ${JSON.stringify({ id: m.id, on: !!(player && !player.previewDecoderOff) })}`);
           break;
         }
-        case 'gotoText': { // Ctrl+G, type, Enter
+        case 'gotoText': {
           doc.dispatchEvent(new KeyboardEvent('keydown', { key: 'g', ctrlKey: true }));
           const input = doc.querySelector('#goto input');
           if (!input) { log(`gotoText ${JSON.stringify({ id: m.id, error: 'no go-to box' })}`); break; }
@@ -640,7 +618,7 @@
           if (player && m.audio !== undefined && player.selectAudio) Promise.resolve(player.selectAudio(m.audio)).catch(() => {});
           break;
         }
-        case 'a11y': { // roles, names and states of the controls, the live region, focus (`focus`: a selector to focus first)
+        case 'a11y': {
           if (m.focus) { const f = doc.querySelector(m.focus); if (f) f.focus(); }
           const uiState = getState();
           const ATTRS = ['role', 'aria-label', 'aria-pressed', 'aria-expanded', 'aria-haspopup', 'aria-checked', 'aria-valuetext', 'aria-keyshortcuts', 'tabindex'];
@@ -651,14 +629,13 @@
             items: Array.from(mm.querySelectorAll('button')).map((/** @type {any} */ b) => ({ role: b.getAttribute('role'), label: b.getAttribute('aria-label') || b.textContent.trim(), checked: b.getAttribute('aria-checked'), tabindex: b.getAttribute('tabindex') })),
             groups: Array.from(mm.querySelectorAll('[role=group]')).map((/** @type {any} */ g) => g.getAttribute('aria-label')),
             separators: mm.querySelectorAll('[role=separator]').length,
-            // Children of a menu other than items, groups and separators (headings are aria-hidden).
             stray: Array.from(mm.querySelectorAll('*')).filter((/** @type {any} */ x) => !x.closest('[aria-hidden=true]') && x.parentElement && (x.parentElement === mm || x.parentElement.getAttribute('role') === 'group')
               && !/^(menuitem|menuitemradio|menuitemcheckbox|group|separator)$/.test(x.getAttribute('role') || '') && x.getAttribute('aria-hidden') !== 'true').map((/** @type {any} */ x) => x.className || x.tagName),
           });
-          // Buttons on the page with no accessible name in words (a symbol such as ▶ is not one); empty ones are unused placeholders.
+          // Empty buttons are unused placeholders, not unnamed ones.
           const unnamed = Array.from(doc.querySelectorAll('button')).filter((/** @type {any} */ b) => (b.textContent || b.getAttribute('aria-label')) && !/[A-Za-z]/.test(b.getAttribute('aria-label') || b.textContent || '')).map((/** @type {any} */ b) => b.id || b.className || b.textContent);
           const cs = a && a !== doc.body ? getComputedStyleFn(a) : null;
-          let fv = false; try { fv = !!a && a.matches(':focus-visible'); } catch { /* old engine */ }
+          let fv = false; try { fv = !!a && a.matches(':focus-visible'); } catch {}
           const ids = ['play', 'prev', 'next', 'seek', 'mute', 'volume', 'time', 'tracks', 'startCompareBtn', 'infoBtn', 'rate', 'cog', 'picBtn', 'full', 'noticeClose', 'canvas'];
           log(`a11y ${JSON.stringify({
             id: m.id,
@@ -674,10 +651,7 @@
           })}`);
           break;
         }
-        case 'trace': { // tests: `input` (any debug action), then what the UI and the picture show, each change, for `ms`
-          // One line at the end: [ms since the input, seek bar value, time text, tiles loading, bar pulse, frame shown,
-          // seek pending] at every animation frame where one of them changed, and the longest gap between frames
-          // (a busy page answers input late whatever the UI does).
+        case 'trace': {
           const t0 = perf.now();
           /** @type {any[]} */
           const rows = [];
@@ -699,17 +673,16 @@
             else log(`trace ${JSON.stringify({ id: m.id, maxGapMs: Math.round(maxGap), rows })}`);
           };
           sample(false);
-          // `inputs`: several, each `at` ms after the first (a key held, a drag); `frac` on a pointer event: that point of the bar.
           const fire = (/** @type {any} */ x) => {
             const r = ui.seek.getBoundingClientRect();
             const at = x.frac !== undefined ? { x: r.left + x.frac * r.width, y: r.top + r.height / 2, target: x.ev === 'pointerdown' ? 'seek' : 'document' } : {};
             onMessage({ data: { type: 'debug', name: m.name, ...x, ...at } });
           };
           for (const x of m.inputs || (m.input ? [m.input] : [])) { if (x.at) scheduleTimeout(() => fire(x), x.at); else fire(x); }
-          sample(); // what the input changed before the next frame, then every frame
+          sample();
           break;
         }
-        case 'click': { // the first element matching `sel` (whose text contains `text`, when given)
+        case 'click': {
           const e = Array.from(doc.querySelectorAll(m.sel)).find((/** @type {any} */ x) => !m.text || (x.textContent || '').includes(m.text));
           log(`click ${JSON.stringify({ id: m.id, found: !!e, disabled: !!(e && e.disabled) })}`);
           if (e) e.click();
@@ -737,34 +710,27 @@
       const player = getPlayer();
       if (!player) return;
       if (m.action === 'remoteStreamRate' && player.remoteStream) player.debugRemoteRate = m.bytesPerSecond;
-      // Tests: the page's packet cache for paused seeks (media/packet-cache.js) off (mb 0) or at this size.
       if (m.action === 'packetCache' && player.remoteStream) {
         const PC = /** @type {any} */ (globalThis).VpePacketCache;
         if (m.mb !== undefined) player.packetCache = m.mb > 0 && PC ? PC.create({ cap: m.mb * 1e6 }) : null;
-        // The sound kept with the packets used (play after a seek served from them) or not; it is kept either way.
+        // Only whether the held sound is used: it is kept either way.
         if (m.sound !== undefined) player.soundCacheOff = !m.sound;
       }
-      // Tests: Live transcode's paused fast first picture (host) and sharp frame (page) on or off, for before/after.
       if (m.action === 'pausedSharp' && player.remoteStream) {
         if (m.sharp !== undefined) { player.sharpOff = !m.sharp; if (!m.sharp && player.cancelSharp) player.cancelSharp(); }
-        if (m.fastFirst !== undefined) player.fastFirstHook = !!m.fastFirst; // sent with the next seek (host: on or off)
-        // The quick first picture (src/stream.js startQuick): true for any encoder (instead of x264's small first keyframe),
-        // false never, null as the link and encoder decide.
+        if (m.fastFirst !== undefined) player.fastFirstHook = !!m.fastFirst;
+        // quick: true for any encoder, false never, null as the link and encoder decide.
         if (m.quick !== undefined) player.quickHook = m.quick;
       }
-      // Tests: Live transcode's kept-running decoder on the host (src/warm-decoder.js) off or on (with the next seek).
       if (m.action === 'warmDecoder' && player.remoteStream) player.warmHook = m.on === undefined ? undefined : !!m.on;
-      // Tests: the last sharp frame's centre crop (media/engine.js sharpThumb), to tell which frame it is.
       if (m.action === 'sharpThumb') log(`sharpThumb ${JSON.stringify({ id: m.id, ...(player.sharpThumb || { error: 'no sharp frame yet' }) })}`);
-      // A page with a controller over its decoders (the unified viewer) seeks / plays through it, so its state and
-      // every decoder follow; a bare player is told directly.
+      // Seek / play through the page's controller when it has one, so every decoder follows.
       if (m.action === 'seek') { if (deps.seek) deps.seek(Number(m.t) || 0); else player.seekTime(m.t); wake(); }
       if (m.action === 'step') step(m.d);
       if (m.action === 'pause') { if (deps.pause) deps.pause(); else player.pause(); }
-      // Tests: a picture area of this many CSS pixels (as a resized panel or fullscreen would give); 0 restores it.
       if (m.action === 'stageSize') { stage.style.flex = m.h ? 'none' : ''; stage.style.width = m.w ? `${m.w}px` : ''; stage.style.height = m.h ? `${m.h}px` : ''; }
       if (m.action === 'wheel') stage.dispatchEvent(new WheelEvent('wheel', { deltaY: Number(m.deltaY) || 0, ctrlKey: !!m.ctrl, clientX: stage.getBoundingClientRect().width / 2, clientY: stage.getBoundingClientRect().height / 2, bubbles: true, cancelable: true }));
-      if (m.action === 'drop') { // tests: a drop carrying these URI lists, as VS Code would deliver (Shift held)
+      if (m.action === 'drop') {
         const dt = new DataTransfer();
         for (const [k, v] of Object.entries(m.data || {})) dt.setData(k, v);
         doc.dispatchEvent(new DragEvent('dragenter', { dataTransfer: dt, bubbles: true, cancelable: true }));
@@ -821,7 +787,6 @@
         const shownNow = player.shownCount || 0;
         const fpsShown = ((shownNow - (player.__lastShown || 0)) / 2).toFixed(1);
         player.__lastShown = shownNow;
-        // Native frames: received per second (and MB/s), CPU time of drawing one (upload + draw calls).
         const g = player.gl;
         if (player.cfg.native && g && !g.__timed) {
           g.__timed = { ms: 0, n: 0 };
@@ -829,7 +794,6 @@
           g.drawYuv = (/** @type {any} */ f) => { const t0 = perf.now(); draw(f); g.__timed.ms += perf.now() - t0; g.__timed.n++; };
         }
         if (player.cfg.native && player.ndvStats) {
-          // Native frames received (by message or from the frame server), per second over the 2 s.
           const d = player.ndvStats;
           const tm = g && g.__timed;
           s += ` ndv=${(d.n / 2).toFixed(1)}fps/${(d.bytes / 2e6).toFixed(0)}MB/s draw=${tm && tm.n ? (tm.ms / tm.n).toFixed(1) : '-'}ms`;

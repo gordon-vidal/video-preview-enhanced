@@ -1,36 +1,20 @@
 // @ts-check
-// DecoderPool: several decoder-worker.js instances behind the interface of one
-// Worker (postMessage / onmessage / onerror / terminate), so software video
-// decoding uses more than one core. Webviews are not cross-origin isolated (no
-// SharedArrayBuffer, so no WebAssembly threads); instead each worker has its own
-// libav.js and decodes its own time segment of the picture.
-//
-// Worker 0 (the primary) opens the file and does everything a single worker
-// does. When the picture is decoded in software and there are cores to spare,
-// extra video-only workers start; once they are ready the primary stops decoding
-// the picture and keeps the sound. Segment k covers [lo_k, hi_k): the first one
-// after a seek starts like a single worker (keyframe at or before the target,
-// all frames kept); later ones start at the first keyframe at or after their
-// nominal start. Frames are merged in time order and handed out only when the
-// engine asks ('more'), within a memory budget. File reads from all workers go
-// to the engine tagged with a reader id (rid), and its 'block' answers come back
-// with that id. Fewer than two extra workers, WebCodecs video, or an engine that
-// does not echo rid (opts.multiRead false): it behaves exactly like one worker.
+// Webviews are not cross-origin isolated (no SharedArrayBuffer, no wasm threads): each worker runs its own libav.js.
 'use strict';
 
 /* exported DecoderPool */
 // eslint-disable-next-line no-unused-vars
 const DecoderPool = (() => {
   const DEFAULTS = {
-    workers: undefined, // extra video workers; default min(cores - 2, 6)
+    workers: undefined,
     maxWorkers: 6,
     minWorkers: 2,
-    budget: 600e6, // bytes of decoded frames held in the pool (all segments)
-    batchFrames: 12, // frames per answer to 'more'
+    budget: 600e6, // bytes
+    batchFrames: 12,
     batchBytes: 100e6,
-    maxSegSec: 2, // segment length bounds (seconds); intra-only codecs use short ones
+    maxSegSec: 2, // seconds
     minSegFrames: 2,
-    audioLead: 3, // read sound at most this far (s) past the delivered picture
+    audioLead: 3, // seconds past the delivered picture
     multiRead: false, // the engine routes 'block' answers by rid
     minPixels: 1280 * 720, // smaller pictures decode fast enough on one core
     log: true,
@@ -39,14 +23,14 @@ const DecoderPool = (() => {
 
   class DecoderPool {
     /**
-     * @param {string | URL} url worker script (blob) URL
-     * @param {object} [opts] see DEFAULTS; globalThis.DecoderPoolOptions overrides
+     * @param {string | URL} url
+     * @param {object} [opts] globalThis.DecoderPoolOptions overrides
      */
     constructor(url, opts) {
       this.url = url;
       this.o = { ...DEFAULTS, ...(opts || {}), ...(/** @type {any} */ (globalThis).DecoderPoolOptions || {}) };
       const cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 1;
-      // Leave two cores for the page and the primary (sound, demuxing): more workers than cores is slower than one.
+      // More workers than cores is slower than one: leave two for the page and the primary.
       this.nExtra = this.o.workers !== undefined ? this.o.workers : Math.min(cores - 2, this.o.maxWorkers);
       /** @type {((e: {data: any}) => void) | null} */
       this.onmessage = null;
@@ -56,15 +40,15 @@ const DecoderPool = (() => {
       this.extras = []; // {w, rid, state: 'starting'|'ready'|'dead', seg}
       this.extrasSettled = false;
       this.gen = 0;
-      this.lastSeek = null; // {t, fast} of the current gen
-      this.lastVT = null; // last picture time handed to the engine (this gen)
-      this.lastAT = null; // last sound time read by the primary (this gen)
-      this.lastDAT = null; // last sound time handed to the engine (this gen)
+      this.lastSeek = null;
+      this.lastVT = null;
+      this.lastAT = null;
+      this.lastDAT = null;
       this.eofSent = false;
       this.primaryBusy = false;
       this.seekPending = false;
       this.internalSeek = 0;
-      this.dropVUpTo = null; // after a fallback re-sync
+      this.dropVUpTo = null;
       this.dropAUpTo = null;
       this.pendingMore = null;
       this.audioItems = [];
@@ -78,8 +62,6 @@ const DecoderPool = (() => {
       this.primary = this.spawn(0, true);
       this.workers = [this.primary];
     }
-
-    // ---- Worker interface ---------------------------------------------------
 
     postMessage(m, transfer) {
       switch (m.type) {
@@ -99,12 +81,10 @@ const DecoderPool = (() => {
         case 'more': this.onMore(m); break;
         case 'seek': this.onSeek(m); break;
         case 'hidden':
-          // Hidden tab: free the extra workers and their frames; they start again when it is shown.
           if (m.on && this.extras.length) { this.hiddenStop = true; if (this.mode === 'parallel') this.fallback('hidden'); else this.stopExtras(); }
           else if (!m.on && this.hiddenStop) { this.hiddenStop = false; this.extrasSettled = false; this.startExtras(); }
           break;
         case 'selectAudio':
-          // The primary rewinds for the new sound: read it again from there.
           this.aid = m.id;
           this.lastAT = null;
           this.dropAUpTo = null;
@@ -113,7 +93,6 @@ const DecoderPool = (() => {
           this.primary.postMessage(m, transfer || []);
           break;
         case 'selectSub':
-          // The primary rewinds to read the subtitle's recent cues: let it read at once.
           this.lastAT = null;
           this.primary.postMessage(m, transfer || []);
           break;
@@ -129,12 +108,7 @@ const DecoderPool = (() => {
       }
     }
 
-    /**
-     * Frame buffers back from the engine go to the primary in single mode. In
-     * parallel mode they are dropped: returning them to the picture workers measured
-     * slower than fresh allocation (pool, 3 workers: mpeg2 1080p 202 vs 286 fps,
-     * hevc 10-bit 2160p 16.8 vs 17.7 fps).
-     */
+    // Parallel mode drops returned buffers: recycling them measured slower (mpeg2 1080p 202 vs 286 fps).
     recycle(m, transfer) {
       if (this.mode !== 'parallel') this.primary.postMessage(m, transfer || []);
     }
@@ -150,7 +124,7 @@ const DecoderPool = (() => {
       this.segs = [];
     }
 
-    /** To the engine, asynchronously and in order, like a Worker's messages. */
+    /** Asynchronous and in order, like a Worker's messages. */
     emit(m) {
       (this.outbox = this.outbox || []).push(m);
       if (this.outbox.length > 1) return;
@@ -173,8 +147,6 @@ const DecoderPool = (() => {
       return w;
     }
 
-    // ---- primary --------------------------------------------------------------
-
     fromPrimary(m) {
       switch (m.type) {
         case 'read': this.emit({ type: 'read', pos: m.pos, len: m.len, rid: 0 }); return;
@@ -186,7 +158,6 @@ const DecoderPool = (() => {
           break;
         case 'audioSelected': this.amode = m.audio; break;
         case 'videoMode':
-          // Open-GOP H.264 fell back from WebCodecs to software: now the extra workers can help.
           if (m.video === 'soft' && this.vmode !== 'soft' && this.o.multiRead && this.nExtra >= this.o.minWorkers && !this.hiddenStop && this.bigEnough()) {
             this.vmode = m.video;
             this.extrasSettled = false;
@@ -196,7 +167,7 @@ const DecoderPool = (() => {
           break;
         case 'seeked':
           if (m.iid !== undefined) { this.internalSeek--; if (this.mode === 'single' && this.pendingMore) this.forwardMore(this.pendingMore); return; }
-          if (m.gen !== this.gen) return; // an older seek's reply: the newest is still pending
+          if (m.gen !== this.gen) return;
           this.seekPending = false;
           break;
         case 'batch': this.onPrimaryBatch(m); return;
@@ -225,9 +196,9 @@ const DecoderPool = (() => {
 
     onPrimaryBatch(b) {
       this.primaryBusy = false;
-      // Read before a fallback's re-seek: the primary reads it again after the seek.
+      // A batch read before a fallback's re-seek is read again after it.
       if (b.gen !== this.gen || this.internalSeek > 0) return;
-      if (this.aid !== undefined) b.audio = b.audio.filter((a) => a.aid === undefined || a.aid === this.aid); // sound of a track switched away from
+      if (this.aid !== undefined) b.audio = b.audio.filter((a) => a.aid === undefined || a.aid === this.aid);
       if (this.dropAUpTo !== null) b.audio = b.audio.filter((a) => a.t === null || a.t > this.dropAUpTo);
       for (const a of b.audio) if (a.t !== null) this.lastAT = Math.max(this.lastAT === null ? -Infinity : this.lastAT, a.t);
       if (this.mode === 'parallel') {
@@ -244,8 +215,6 @@ const DecoderPool = (() => {
       if (!b.eof) this.trySwitch();
       this.emit(b);
     }
-
-    // ---- extra workers --------------------------------------------------------
 
     startExtras() {
       if (this.extras.length) return;
@@ -309,8 +278,6 @@ const DecoderPool = (() => {
       if (this.mode === 'parallel') this.fallback(`worker ${rid} failed`);
     }
 
-    // ---- switching between one worker and the pool ------------------------------
-
     canSwitch() {
       return this.mode === 'single' && this.extrasSettled && this.extras.length > 0 && !this.internalSeek && this.vmode === 'soft';
     }
@@ -328,14 +295,12 @@ const DecoderPool = (() => {
       else this.startSegments('max', 0, -Infinity);
     }
 
-    /** Back to the primary alone, continuing after what was handed out. */
     fallback(why) {
       this.log(`back to one worker: ${why}`);
       this.cancelSegments();
       this.stopExtras();
       this.mode = 'single';
       this.dropVUpTo = this.lastVT;
-      // Sound already read but not handed out goes first.
       const pend = this.pendingMore;
       if (this.audioItems.length && pend) {
         this.emit({ type: 'batch', gen: this.gen, eof: false, video: [], audio: this.audioItems });
@@ -343,18 +308,16 @@ const DecoderPool = (() => {
         this.pendingMore = null;
       }
       this.audioItems = [];
-      // Sound not handed out is read again after the re-seek.
       this.dropAUpTo = this.lastDAT;
       this.lastAT = this.lastDAT;
       this.primary.postMessage({ type: 'video', on: true });
       const t = this.lastVT !== null ? this.lastVT : this.lastSeek ? this.lastSeek.t : 0;
       this.internalSeek++;
-      // Nothing handed out after a fast seek (skip): keep it fast. Internal seeks carry an id; replies are matched by it.
+      // Internal seeks carry an id; replies are matched by it.
       const fast = this.lastVT === null && !!(this.lastSeek && this.lastSeek.fast);
       this.primary.postMessage({ type: 'seek', gen: this.gen, t, fast, iid: (this.iid = (this.iid || 0) + 1) });
     }
 
-    /** Last sound time handed to the engine. */
     delivered(audio) {
       for (const a of audio) if (a.t !== null) this.lastDAT = Math.max(this.lastDAT === null ? -Infinity : this.lastDAT, a.t);
     }
@@ -384,8 +347,6 @@ const DecoderPool = (() => {
       this.startSegments(m.fast ? 'min' : 'max', m.t, -Infinity);
     }
 
-    // ---- segments ---------------------------------------------------------------
-
     cancelSegments() {
       for (const s of this.segs) {
         if (s.x && s.x.seg === s) { s.x.w.postMessage({ type: 'segctl', sid: s.sid, cancel: true }); s.x.seg = null; }
@@ -398,7 +359,6 @@ const DecoderPool = (() => {
 
     release(frames) { frames.length = 0; }
 
-    /** Estimated bytes per frame and seconds per frame. */
     frameSize() {
       if (this.frameBytes) return this.frameBytes;
       const v = this.info && this.info.video;
@@ -407,7 +367,6 @@ const DecoderPool = (() => {
 
     frameDur() { return this.fps ? 1 / this.fps : 1 / 30; }
 
-    /** Median distance between keyframes seen so far (seconds), or 0. */
     gop() {
       if (this.keys.size < 3) return 0;
       const k = [...this.keys].sort((a, b) => a - b);
@@ -417,11 +376,6 @@ const DecoderPool = (() => {
       return d.length ? d[d.length >> 1] : 0;
     }
 
-    /**
-     * Segment length: as many frames as fit the budget across the workers (short
-     * for intra-only 4K, ~1 s for 1080p), at least half a GOP so most segments
-     * start on their own keyframe.
-     */
     segLen() {
       const workers = this.extras.filter((x) => x.state === 'ready').length || 1;
       const frames = Math.max(this.o.minSegFrames, Math.floor(this.o.budget / (2 * workers * this.frameSize())));
@@ -458,7 +412,6 @@ const DecoderPool = (() => {
       return s;
     }
 
-    /** Hand idle workers the next segments. */
     assign() {
       if (this.mode !== 'parallel') return;
       while (!this.planEnd && this.idleWorker() && this.segs.length < 3 * this.extras.length) {
@@ -473,8 +426,6 @@ const DecoderPool = (() => {
       const s = this.segs.find((q) => q.sid === m.sid);
       if (!s || m.gen !== this.gen) return;
       for (const f of m.frames) {
-        // Untimed frames only come where a single worker would give them too (leading
-        // frames right after a seek); they pass through untouched.
         s.frames.push(f);
         s.recv += f.data.byteLength;
         this.nRecv = (this.nRecv || 0) + 1;
@@ -494,10 +445,6 @@ const DecoderPool = (() => {
       this.grant();
     }
 
-    /**
-     * The newest segment has no successor while every worker is busy: rather than
-     * pause at its end, it keeps going (its end moves on) until a worker is free.
-     */
     extend(s) {
       const last = this.segs[this.segs.length - 1];
       if (s !== last || s.done || s.hi !== null || this.planEnd || this.idleWorker() || !s.frames.length) return;
@@ -507,7 +454,6 @@ const DecoderPool = (() => {
       if (t >= s.next - L / 2) this.setBound(s, { next: Math.max(s.next, t) + L });
     }
 
-    /** Frame rate from the spacing of handed-out frames (median of the first 24). */
     trackFps(dt) {
       if (this.fps || !(dt > 1e-4)) return;
       (this.gaps = this.gaps || []).push(dt);
@@ -516,12 +462,11 @@ const DecoderPool = (() => {
       this.fps = 1 / this.gaps[this.gaps.length >> 1];
     }
 
-    /** Settles segment boundaries in order: hi of one is lo of the next. */
     resolve() {
       for (let j = 0; j < this.segs.length; j++) {
         const a = this.segs[j];
         if (a.K === undefined && !a.done) return;
-        if (a.eof) { // nothing after the end of the file
+        if (a.eof) {
           for (const b of this.segs.splice(j + 1)) this.dropSeg(b);
           this.planEnd = true;
           if (a.hi === null) a.hi = Infinity;
@@ -530,14 +475,13 @@ const DecoderPool = (() => {
         const b = this.segs[j + 1];
         if (!b || a.hi !== null) continue;
         if (b.K === undefined && !b.done) return;
-        if (b.K === undefined || b.K === null) { // b found no keyframe after its start: a runs to the end
+        if (b.K === undefined || b.K === null) {
           for (const c of this.segs.splice(j + 1)) this.dropSeg(c);
           this.planEnd = true;
           this.setBound(a, { hi: Infinity });
           return;
         }
         if (a.K !== undefined && a.K !== null && b.K <= a.K + EPS) {
-          // Same keyframe as a: b would decode a's frames again. Start later instead.
           this.segs.splice(j + 1, 1);
           this.dropSeg(b);
           this.stats.dupes++;
@@ -561,15 +505,9 @@ const DecoderPool = (() => {
       this.release(s.frames);
     }
 
-    /** Frames held per segment (bytes received, not yet handed out). */
     held(s) { return s.recv - s.deliv; }
 
-    /**
-     * Hands out decode allowance (cumulative bytes per segment) within the budget,
-     * earlier segments first. Each running segment may hold its share of the
-     * budget; the head (the one being handed out) may always hold two frames so it
-     * never waits on the others.
-     */
+    // The head segment may always hold two frames, so it never waits on the others.
     grant() {
       const total = this.segs.reduce((n, q) => n + this.held(q), 0);
       if (total > this.stats.peakBytes) this.stats.peakBytes = total;
@@ -588,8 +526,6 @@ const DecoderPool = (() => {
       }
     }
 
-    // ---- handing frames to the engine -------------------------------------------
-
     take() {
       const out = [];
       let bytes = 0;
@@ -598,7 +534,7 @@ const DecoderPool = (() => {
         while (s.frames.length && out.length < this.o.batchFrames && bytes < this.o.batchBytes) {
           const f = s.frames[0];
           if (f.t === null) { s.frames.shift(); s.deliv += f.data.byteLength; out.push(f); bytes += f.data.byteLength; continue; }
-          if (s.hi === null && f.t >= s.next) break; // wait for the boundary
+          if (s.hi === null && f.t >= s.next) break;
           s.frames.shift();
           s.deliv += f.data.byteLength;
           if ((s.hi !== null && f.t >= s.hi) || (this.lastVT !== null && f.t <= this.lastVT) || f.t < (s.first ? s.lo : s.start) - EPS) {
@@ -614,7 +550,6 @@ const DecoderPool = (() => {
         if (out.length >= this.o.batchFrames || bytes >= this.o.batchBytes) break;
         if (s.frames.length && !(s.hi !== null && s.frames[0].t >= s.hi)) break;
         if (!s.done) break;
-        // Segment finished and drained.
         this.release(s.frames);
         this.segs.shift();
         if (s.eof || (this.planEnd && !this.segs.length)) { this.videoEnd = true; this.segs.length = 0; break; }

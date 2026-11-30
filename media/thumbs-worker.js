@@ -1,14 +1,3 @@
-// Seek-bar thumbnail worker: a second libav.js instance, started by thumbs.js on the first hover. Separate from
-// decoder-worker.js so playback never waits on it. Decodes in software (also H.264/VP8, which playback sends to
-// WebCodecs), scales down with swscale and returns packed RGBA. File reads go through the engine's block cache as
-// reader 'thumbs'. Modes of a request at time t:
-// - 'key': the latest keyframe at or before t (one packet decoded);
-// - 'near': the same, or the first keyframe after t when that one is closer (found through the demuxer index);
-// - 'between': cheap decode (skip_frame noref, no loop filter, flags2 fast) from the keyframe up to t, keeping the
-//   last frame at or before t;
-// - 'sweep' (between pass): the same cheap decode from the keyframe at or before t on, keeping the first frame at or
-//   after each of t, t + step, ... before `to`. For files playback decodes with WebCodecs (open's hw), on the GPU in
-//   a VideoDecoder of the sweep's own (hwSink), never playback's.
 'use strict';
 
 const AVMEDIA_TYPE_VIDEO = 0;
@@ -16,18 +5,17 @@ const AV_PKT_FLAG_KEY = 1;
 const AV_PIX_FMT_RGBA = 26;
 const SWS_BILINEAR = 2;
 const BLOCK = 1 << 20;
-const MAX_PACKETS = 400; // packets read looking for a keyframe before giving up
-const MAX_BETWEEN = 3000; // packets read at most for one 'between' picture
-const HW_QUEUE = 16; // chunks waiting in the preview decoder at most
+const MAX_PACKETS = 400;
+const MAX_BETWEEN = 3000;
+const HW_QUEUE = 16;
 const HW_FLUSH_MS = 10e3;
 
 let libav = null;
 let fmt = 0;
 let pkt = 0;
 const V = { idx: -1, c: 0, pkt: 0, frame: 0, tb: [1, 1], sws: 0, swsKey: '', dst: 0 };
-/** The preview decoder's config (null: none or failed) and why there is none. */
 const HW = { conf: null, why: '' };
-const known = new Set(); // keyframe times main already has (it says when it drops one)
+const known = new Set(); // keyframe times main already has (main says when it drops one)
 let cancelBelow = 0; // requests with a smaller id are stale
 
 const post = (m, transfer) => self.postMessage(m, transfer || []);
@@ -60,12 +48,7 @@ self.onmessage = (e) => {
   });
 };
 
-/**
- * The page compiled the decoder once and sent the WebAssembly.Module: V8 shares its compiled code between
- * the workers, so each extra worker (pool, thumbnails) skips the compile. libav.js's own loader fetches
- * and compiles the wasm by URL with instantiateStreaming; this answers that one call from the module
- * (any failure falls back to the URL path).
- */
+// libav.js instantiates the wasm by URL: answer that one call from the page's shared Module (failure: the URL path).
 function useSharedModule(mod) {
   if (!mod || typeof WebAssembly.instantiateStreaming !== 'function') return () => {};
   const orig = WebAssembly.instantiateStreaming;
@@ -99,19 +82,17 @@ async function open(m) {
     if (s.codec_type !== AVMEDIA_TYPE_VIDEO || V.idx >= 0) continue;
     const cp = await libav.ff_copyout_codecpar(s.codecpar);
     const name = await libav.avcodec_get_name(s.codec_id);
-    // Same rule as decoder-worker.js: cover art is not the video.
+    // Must match decoder-worker.js: cover art is not the video.
     const coverArt = /^(png|bmp|gif)$/.test(name) || (name === 'mjpeg' && s.duration_time_base <= 1);
     if (cp.width > 0 && !coverArt) { V.idx = s.index; V.tb = [s.time_base_num, s.time_base_den]; V.codec = name; }
   }
   if (V.idx < 0) { post({ type: 'opened', ok: false, why: 'no video stream' }); return; }
-  // Only the picture's packets are read; sound and other streams are skipped in the demuxer.
   for (const s of streams) {
     if (s.index === V.idx) continue;
     await libav.AVStream_discard_s(await libav.AVFormatContext_streams_a(fmt, s.index), 48); // AVDISCARD_ALL
   }
   const st = streams.find((s) => s.index === V.idx);
   [, V.c, V.pkt, V.frame] = await libav.ff_init_decoder(st.codec_id, { codecpar: st.codecpar, time_base: V.tb });
-  // Keyframes only: anything else that reaches the decoder is dropped unparsed.
   const r = await libav.av_opt_set(V.c, 'skip_frame', 'nokey', 0);
   if (r < 0) log(`skip_frame not set (${r})`);
   V.dst = await libav.av_frame_alloc();
@@ -121,7 +102,6 @@ async function open(m) {
   post({ type: 'opened', ok: true, hw: !!HW.conf, hwWhy: HW.why, codec: V.codec, duration: d > 0 && d < 1e15 ? d / 1e6 : 0, start: st0 > 0 && st0 < 1e15 ? st0 / 1e6 : 0 });
 }
 
-/** Playback's WebCodecs config, checked for a hardware decoder in this worker. */
 async function hwOpen(conf) {
   if (typeof VideoDecoder !== 'function') { HW.why = 'no VideoDecoder in workers'; return; }
   const c = { ...conf, hardwareAcceleration: 'prefer-hardware' };
@@ -142,7 +122,6 @@ async function seekTo(t, mode) {
   return mode === 'min' ? libav.avformat_seek_file_min(fmt, -1, lo, hi, 0) : libav.avformat_seek_file_max(fmt, -1, lo, hi, 0);
 }
 
-/** The first keyframe after `t` by the demuxer index: its packet and time, or null (none found). */
 async function keyAfter(t) {
   const landed = await seekTo(t + 1e-6, 'min');
   if (landed < 0) return null;
@@ -155,7 +134,6 @@ async function keyAfter(t) {
   return null;
 }
 
-/** One thumbnail: m = {id, t (absolute seconds), w, h (box), mode?: 'key' | 'near' | 'between'}. */
 async function thumb(m) {
   if (m.mode === 'between') { await between(m); return; }
   if (m.mode === 'sweep') { await sweep(m); return; }
@@ -167,16 +145,14 @@ async function thumb(m) {
   let kp;
   let kn;
   let covered = false;
-  let late = null; // the earliest keyframe seen after the target: the answer only when none comes before it
-  // Decodes just this packet and drains the decoder (no reordering wait); false when main has that picture.
+  let late = null;
   const decodeKey = async (p) => {
     if (kt !== null && known.has(kt)) { post({ type: 'thumb', id: m.id, kt, kp, kn, covered, known: true, ms: Date.now() - t0 }); return false; }
     frames = await libav.ff_decode_multi(V.c, V.pkt, V.frame, [p], { fin: true, ignoreErrors: true, copyoutFrame: 'ptr' });
     await libav.avcodec_flush_buffers(V.c);
     return true;
   };
-  // Formats without an index (MPEG-PS/TS, some MKV) can land past the keyframe:
-  // step back (2, 6, 14 s ...) and finally to the start before giving up.
+  // Formats without an index (MPEG-PS/TS, some MKV) can land past the keyframe: step back, finally to the start.
   for (let back = 0, tries = 0; !frames.length && tries < 6; tries++) {
     const t = m.t - back;
     const landed = await seekTo(Math.max(0, t), t > 0 ? 'max' : 'min');
@@ -237,10 +213,6 @@ async function frameTime(f) {
   return noTs(lo, hi) ? null : f64(lo, hi) * V.tb[0] / V.tb[1];
 }
 
-/**
- * A picture between keyframes: decodes cheaply from the keyframe at or before m.t and keeps the last frame at or
- * before it. Replies {kt: the frame's time, kp: the keyframe's, frames: packets read, exact: true}.
- */
 async function between(m) {
   const t0 = Date.now();
   const stale = () => m.id < cancelBelow;
@@ -266,7 +238,7 @@ async function between(m) {
     }
   };
   try {
-    // Formats without an index (MPEG-PS/TS) can land past the keyframe: step back as thumb() does.
+    // Formats without an index can land past the keyframe: step back.
     for (let back = 0, tries = 0; tries < 6; tries++) {
       const t = m.t - back;
       const landed = await seekTo(Math.max(0, t), t > 0 ? 'max' : 'min');
@@ -283,7 +255,6 @@ async function between(m) {
         for (const p of packets[V.idx] || []) {
           pt = packetTime(p);
           if ((p.flags & AV_PKT_FLAG_KEY) && pt !== null && pt <= m.t + 1e-6) {
-            // A later keyframe at or before the target: the frames before it are not needed.
             if (kp !== undefined) { await libav.avcodec_flush_buffers(V.c); vp.length = 0; }
             kp = pt;
           } else if (kp === undefined) {
@@ -310,7 +281,6 @@ async function between(m) {
   }
 }
 
-/** Which frames a sweep keeps: the first at or after each of t, t + step, ... before `to`, in presentation order. */
 function picker(m) {
   const a = m.t - 0.001;
   let k = 0;
@@ -328,13 +298,6 @@ function picker(m) {
   return pk;
 }
 
-/**
- * Between-pass stretch: m = {id, t, to, step, w, h, hw?}. Replies {kt, data, more: [{kt, data}], w, h, frames: packets
- * decoded, end: the file ended}, like the host's 'run'; nothing when no frame was at or after t. With m.hw and a
- * preview decoder (open's hw) the packets go to a hardware VideoDecoder of the sweep's own, and the pictures come
- * back as ImageBitmaps (bmp instead of data, gpu: 'webcodecs'). When it fails, the stretch is decoded in software,
- * the reply says why (hwFailed), and this worker does not try it again.
- */
 async function sweep(m) {
   const t0 = Date.now();
   if (m.id < cancelBelow) { post({ type: 'thumb', id: m.id, cancelled: true }); return; }
@@ -360,10 +323,6 @@ function reply(m, r, t0, extra) {
     pics.map((x) => x.bmp || x.data.buffer));
 }
 
-/**
- * Reads the stretch's packets from the keyframe at or before m.t into a sink (swSink, hwSink). Resolves {pics, size,
- * n, atEnd}, {cancelled}, or {failed: why} when the hardware sink failed.
- */
 async function sweepWith(m, makeSink) {
   const pick = picker(m);
   const sink = makeSink(m, pick);
@@ -372,7 +331,7 @@ async function sweepWith(m, makeSink) {
   let atEnd = false;
   let ok = false;
   try {
-    // Formats without an index (MPEG-PS/TS) can land past the keyframe: step back as between() does.
+    // Formats without an index can land past the keyframe: step back.
     for (let back = 0, tries = 0; tries < 6; tries++) {
       const t = m.t - back;
       const landed = await seekTo(Math.max(0, t), t > 0 ? 'max' : 'min');
@@ -419,7 +378,6 @@ async function sweepWith(m, makeSink) {
   }
 }
 
-/** Software sink: libav.js with the cheap flags, swscale to RGBA. */
 function swSink(m, pick) {
   const s = {
     hw: false, pics: [], size: null,
@@ -442,7 +400,7 @@ function swSink(m, pick) {
   return s;
 }
 
-/** Waits until `dec` took a chunk (or a short while, where 'dequeue' is missing). */
+// The timeout covers decoders without a 'dequeue' event.
 const dequeued = (dec) => new Promise((r) => {
   const tm = setTimeout(r, 20);
   dec.addEventListener('dequeue', () => { clearTimeout(tm); r(); }, { once: true });
@@ -454,10 +412,7 @@ const within = (p, ms, what) => {
   return Promise.race([p, late]).finally(() => clearTimeout(tm));
 };
 
-/**
- * Hardware sink: a VideoDecoder of its own (never playback's), made per sweep and closed after it, so nothing holds
- * the GPU decoder between sweeps. Every frame is closed at once, a kept one after its small ImageBitmap is made.
- */
+// A VideoDecoder of its own per sweep (never playback's), closed after it, so nothing holds the GPU decoder.
 function hwSink(m, pick) {
   let dec = null;
   let err = null;
@@ -503,7 +458,6 @@ function hwSink(m, pick) {
   return s;
 }
 
-/** The largest even size inside the box with the aspect of `dw` x `dh`. */
 function fit(dw, dh, boxW, boxH) {
   const aspect = dw / dh;
   let w = boxW;
@@ -512,7 +466,6 @@ function fit(dw, dh, boxW, boxH) {
   return { w: Math.max(2, w & ~1), h: Math.max(2, h & ~1) };
 }
 
-/** swscale to RGBA inside the box, keeping the display aspect (sample aspect ratio). */
 async function scale(src, boxW, boxH) {
   const sw = await libav.AVFrame_width(src);
   const sh = await libav.AVFrame_height(src);

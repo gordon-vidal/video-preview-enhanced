@@ -1,28 +1,18 @@
 // @ts-check
 'use strict';
-// Raw frames from the extension host's localhost frame server (src/frameserver.js), read by the
-// webview itself instead of arriving as postMessage. Modes:
-//   http  a streaming fetch read with a BYOB reader straight into one buffer per record; the
-//         buffers come back (recycle) once the renderer has uploaded them
-//         (Reading in a worker and transferring the frames was tried: no faster, and its fetch
-//         once failed to connect within 3 s in playback. docs/performance.md)
-//   ws    a WebSocket, one binary message per record (the browser assembles it)
-// Every record starts with a 40-byte little-endian header: magic 'VPEF', kind (1 frame, 2 end
-// of stream), gen, w, h, ys, t (float64), payload length, src (int32: microseconds from t to the
-// picture's own source timestamp, -2^31 when unknown; src/nativepts.js).
+// Record layout must match src/frameserver.js (40-byte LE header; src: µs from t to source pts, -2^31 unknown).
+// Reading in a worker was measured no faster, and its fetch once failed to connect within 3 s.
 // eslint-disable-next-line no-unused-vars
 const FrameStream = (() => {
   const HEADER = 40;
   const MAX_POOL = 4;
 
-  /** One record header from a DataView at offset 0. src: the picture's own timestamp (s), or null. */
   function parseHead(/** @type {DataView} */ dv) {
     const t = dv.getFloat64(24, true);
     const word = dv.getInt32(36, true);
     return { kind: dv.getUint32(4, true), gen: dv.getUint32(8, true), w: dv.getUint32(12, true), h: dv.getUint32(16, true), ys: dv.getUint32(20, true), t, len: dv.getUint32(32, true), src: word === -0x80000000 ? null : t + word / 1e6 };
   }
 
-  /** Reads records from a fetch body: (url, take(len) -> reusable buffer or null, onOpen(), onRecord(head, buf), signal). */
   async function readHttp(url, take, onOpen, onRecord, signal) {
     const MAGIC = 0x46455056;
     const res = await fetch(url, { cache: 'no-store', signal });
@@ -30,7 +20,7 @@ const FrameStream = (() => {
     onOpen();
     /** @type {any} */
     const reader = res.body.getReader({ mode: 'byob' });
-    // Reads exactly n bytes into buf (detached and handed back by each read).
+    // BYOB detaches buf on every read: continue with value.buffer.
     const fill = async (buf, n) => {
       let off = 0;
       while (off < n) {
@@ -52,12 +42,7 @@ const FrameStream = (() => {
     }
   }
 
-  /**
-   * opts: { mode: 'ws'|'http', url, onOpen(), onRecord(head, data: Uint8Array, owned: boolean),
-   * onClose(error|null) (not after close()) }.
-   * Returns { close(), recycle(ArrayBuffer) }: give an owned record's buffer back for reuse.
-   * owned: the data's buffer holds only this payload.
-   */
+  /** onClose is not called after close(); recycle() takes only buffers of records delivered with owned = true. */
   function open(opts) {
     let closed = false;
     const done = (err) => { if (!closed) { closed = true; opts.onClose(err || null); } };
@@ -77,7 +62,7 @@ const FrameStream = (() => {
       };
       ws.onerror = () => { ws.close(); done(new Error('WebSocket error')); };
       ws.onclose = (e) => done(new Error(`WebSocket closed (${e.code})`));
-      return { close() { closed = true; try { ws.close(); } catch { /* closed */ } }, recycle() {} };
+      return { close() { closed = true; try { ws.close(); } catch {} }, recycle() {} };
     }
     const ctl = new AbortController();
     const pool = [];
@@ -88,7 +73,7 @@ const FrameStream = (() => {
       close() { closed = true; pool.length = 0; ctl.abort(); },
       recycle(buf) {
         if (closed || !buf || !buf.byteLength) return;
-        // A compare tile can change size on the same stream. Make room for its new buffers.
+        // A compare tile can change size mid-stream: drop the oldest buffer rather than refuse the new size.
         if (pool.length === MAX_POOL) pool.shift();
         pool.push(buf);
       },

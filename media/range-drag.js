@@ -1,7 +1,6 @@
 'use strict';
 /* exported VpeRangeDrag */
 
-/** Keep range drags on the input even outside the webview. Native keyboard input stays enabled. */
 const VpeRangeDrag = {
   bindSeek(input, { preview, finish, commit, mapPointer, mapValue }) {
     let pending = null;
@@ -95,10 +94,7 @@ const VpeRangeDrag = {
     return { dragging: () => pointerId !== null, stop };
   },
 
-  /**
-   * The wheel over a slider steps it: onStep(+1 up / -1 down); return false to leave the event alone (the page
-   * scrolls). Returns the unbind function.
-   */
+  /** onStep returning false leaves the wheel event to the page (it scrolls). */
   wheelStep(input, onStep) {
     const on = (e) => {
       if (!e.deltaY || onStep(e.deltaY < 0 ? 1 : -1) === false) return;

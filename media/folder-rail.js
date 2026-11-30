@@ -1,19 +1,14 @@
 // @ts-check
-// The folder rail in the page: the bar's ‹ 2/5 › capsule, the right-edge fold-out tab,
-// and the rail (header, filter, Playable formats, the column, the list, Autoplay and the position in the folder).
-// The host (src/folder-rail.js) sends the listing as data with opaque ids; rows are built with textContent, and the
-// page only ever sends back an id of the snapshot it got. The pure helpers (formatting, filtering) are exported for
-// Node tests (test/host/folder_rail_test.js).
+// Rows use textContent only, and the page only ever sends back an id from the snapshot it got.
 'use strict';
 
 (function (root) {
   // checkJs: start
   const COLUMN_LABEL = { duration: 'Duration', size: 'Size', modified: 'Modified', none: 'None' };
   const WIDTH = { min: 176, max: 360, dflt: 218 };
-  const EDGE_PX = 48; // how near the picture's right edge the fold-out tab shows
-  const ROW_PX = 25; // 24 px rows + 1 px gap (folder-rail.css)
+  const EDGE_PX = 48;
+  const ROW_PX = 25; // must match folder-rail.css: 24 px rows + 1 px gap
 
-  // 24-unit icons with the bar's 1.6 stroke (src/bar.js).
   const svg = (size, body, fill = 'none') => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="${fill}" stroke="${fill === 'none' ? 'currentColor' : 'none'}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
   const ICO = {
     up: svg(13, '<path d="M9 14L4 9l5-5"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/>'),
@@ -24,9 +19,7 @@
     cmp: svg(11, '<rect x="2.5" y="4.5" width="19" height="15" rx="1.5"/><path d="M12 4.5v15"/>'),
   };
 
-  // ---- pure helpers ----------------------------------------------------------------------------------------
-
-  /** 75.2 -> "1:15"; 3725 -> "1:02:05"; unknown -> "—". @param {any} s */
+  /** @param {any} s */
   function fmtDuration(s) {
     const n = Number(s);
     if (!(n > 0) || !Number.isFinite(n)) return '—';
@@ -35,7 +28,7 @@
     const pad = (/** @type {number} */ x) => String(x).padStart(2, '0');
     return h ? `${h}:${pad(m)}:${pad(sec)}` : `${m}:${pad(sec)}`;
   }
-  /** Bytes as "2.1 KB", "14.2 MB", "1.4 GB"; unknown -> "—". @param {any} b */
+  /** @param {any} b */
   function fmtSize(b) {
     const n = Number(b);
     if (!(n >= 0) || !Number.isFinite(n)) return '—';
@@ -45,7 +38,7 @@
     while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
     return `${v >= 100 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
   }
-  /** Today: "14:22"; this year: "Nov 22"; older: "2024-03-05"; unknown -> "—". @param {any} ms @param {number} [now] */
+  /** @param {any} ms @param {number} [now] */
   function fmtModified(ms, now = Date.now()) {
     const n = Number(ms);
     if (!(n > 0)) return '—';
@@ -55,7 +48,7 @@
     if (d.getFullYear() === today.getFullYear()) return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   }
-  /** The right-hand column's text for an entry. @param {{kind: string}} e @param {any} m @param {string} column */
+  /** @param {{kind: string}} e @param {any} m @param {string} column */
   function colText(e, m, column) {
     if (column === 'none' || e.kind === 'up') return '';
     const meta = m || {};
@@ -65,8 +58,6 @@
     return e.kind === 'video' ? fmtDuration(meta.duration) : '';
   }
   /**
-   * The rows shown: `..` (unless filtering), folders, then files; with Playable formats on, only videos among the
-   * files. The filter matches anywhere in the name, case-insensitively.
    * @template {{name: string, kind: string}} E
    * @param {E[]} entries @param {{ q?: string, playable?: boolean }} o
    * @returns {E[]}
@@ -79,20 +70,16 @@
       return !needle || e.name.toLowerCase().includes(needle);
     });
   }
-  /** "2/5", or '' when the file is not among them. @param {number} index 0-based @param {number} count */
+  /** @param {number} index 0-based @param {number} count */
   const posText = (index, count) => (index >= 0 && count > 0 ? `${index + 1}/${count}` : '');
-  /** The capsule shows for a folder of two videos or more that holds the playing one. */
   const capsuleShown = (/** @type {number} */ index, /** @type {number} */ count) => index >= 0 && count > 1;
   const clampWidth = (/** @type {any} */ w) => {
     const n = Math.round(Number(w));
     return Number.isFinite(n) && n > 0 ? Math.max(WIDTH.min, Math.min(WIDTH.max, n)) : WIDTH.dflt;
   };
-  /** Whether the pointer at (x, y) should reveal the fold-out tab. */
   function nearEdge(/** @type {{ x: number, right: number, open: boolean, buttons: number, overScopes: boolean, panning: boolean, idle: boolean }} */ s) {
     return !s.open && !s.buttons && !s.overScopes && !s.panning && !s.idle && s.x >= s.right - EDGE_PX && s.x <= s.right;
   }
-
-  // ---- the DOM part ----------------------------------------------------------------------------------------
 
   /**
    * @param {{
@@ -105,17 +92,15 @@
    */
   function create(env) {
     const { doc, post, toast } = env;
-    /** Listeners on the page's rail, capsule and window end with env.signal (rows go with their nodes). */
     const on = (/** @type {any} */ target, /** @type {string} */ type, /** @type {any} */ fn, /** @type {any} */ opts) =>
       target.addEventListener(type, fn, { ...(opts === true ? { capture: true } : opts || {}), signal: env.signal });
     const $ = (/** @type {string} */ id) => /** @type {any} */ (doc.getElementById(id));
     const rail = $('rail'), list = $('railList'), main = $('main'), stage = $('stage');
-    // Compare has no bar capsule: stand-ins that are never shown keep one code path (the edge tab opens the rail).
+    // Compare has no bar capsule: hidden stand-ins keep one code path.
     const stand = (/** @type {string} */ tag) => { const x = doc.createElement(tag); x.hidden = true; return x; };
     const cap = $('folderCap') || stand('div'), capCount = $('capCount') || stand('button');
     const capPrev = $('capPrev') || stand('button'), capNext = $('capNext') || stand('button');
     let compare = !!env.compare;
-    /** Compare: the ids of the listed videos it shows, and how many it shows. */
     let members = new Set();
     let memberCount = 0;
     const edge = $('railEdge'), openTab = $('railOpenTab'), foldTab = $('railFoldTab'), closeBtn = $('railClose');
@@ -134,7 +119,7 @@
     let snap = { gen: 0, crumb: '', entries: [], current: null };
     /** @type {Map<string, any>} */ let metas = new Map();
     /** @type {Map<string, { row: HTMLElement, col: HTMLElement|null, e: any }>} */ let rows = new Map();
-    /** @type {string|null} */ let cur = null; // keyboard cursor (row id)
+    /** @type {string|null} */ let cur = null;
     let place = { index: -1, count: 0 };
     let near = false;
 
@@ -148,7 +133,6 @@
     }
     applyLayout();
 
-    // ---- open / close ----
     function setOpen(on, { focus = false, refocus = false } = {}) {
       if (on === open) return;
       open = on;
@@ -169,14 +153,12 @@
       }
       updateOpener();
     }
-    /** The capsule is shown (the narrow-bar ladder hides it below 720 px with CSS, not with `hidden`). */
+    // The narrow-bar ladder hides the capsule with CSS below 720 px, not with `hidden`.
     const capVisible = () => !cap.hidden && cap.getClientRects().length > 0;
-    /** Where the keyboard opens the rail: the capsule's count, else the fold-out tab. */
     const opener = () => (capVisible() ? capCount : openTab);
-    /** The fold-out tab joins the Tab order only while the capsule is not there to open the rail. */
     function updateOpener() { openTab.tabIndex = !open && !capVisible() ? 0 : -1; }
     on(window, 'resize', updateOpener, { passive: true });
-    // Opened from the keyboard (a click with no pointer, detail 0): focus goes to the list; a mouse click leaves it.
+    // detail 0: a keyboard click, which moves focus to the list.
     const byKey = (/** @type {any} */ e) => e.detail === 0;
     on(openTab, 'click', (/** @type {MouseEvent} */ e) => { e.stopPropagation(); setOpen(true, { focus: byKey(e) }); });
     on(foldTab, 'click', (/** @type {Event} */ e) => { e.stopPropagation(); setOpen(false, { refocus: true }); });
@@ -185,17 +167,13 @@
     on(capPrev, 'click', (/** @type {Event} */ e) => { e.stopPropagation(); go(-1); });
     on(capNext, 'click', (/** @type {Event} */ e) => { e.stopPropagation(); go(1); });
 
-    /** The next (1) or previous (-1) video of the playing file's folder, in this tab's place (the host decides). */
     function go(/** @type {number} */ d, auto = false) {
       post({ type: 'neighbour', d, ...(auto ? { auto: true } : {}), rail: carry() });
     }
-    /** What the next tab of a folder navigation takes over. */
     function carry() {
       return { open, width, filter: filter ? filter.value : '', onEnd: env.getOnEnd() };
     }
     /**
-     * Takes over a folder navigation's rail state (src/folder-rail.js RailCarry): the same for a new tab (its cfg)
-     * and an already open one (railHandoff). Open or closed, width and filter all follow the source tab.
      * @param {{ open?: boolean, width?: number, filter?: string } | null | undefined} c
      */
     function adopt(c) {
@@ -206,12 +184,10 @@
       setOpen(!!c.open);
     }
 
-    // ---- the edge tabs: revealed near the right edge (closed) or the rail's left seam (open), click only ----
     let nearSeam = false;
     on(main, 'pointermove', (/** @type {PointerEvent} */ e) => {
       const r = main.getBoundingClientRect();
       const t = /** @type {any} */ (e.target);
-      // The page's own drags (Compare: a tile being moved, the spotlight split) keep both tabs away too.
       const pageBusy = !!(env.busy && env.busy());
       const busy = e.buttons !== 0 || !!(t && t.closest && t.closest('#scopes')) || pageBusy
         || stage.classList.contains('panning') || doc.body.classList.contains('idle');
@@ -229,7 +205,6 @@
       if (nearSeam) { nearSeam = false; rail.classList.remove('near-seam'); }
     }, { passive: true });
 
-    // ---- resize from the left edge ----
     let drag = null;
     on(resizer, 'pointerdown', (/** @type {PointerEvent} */ e) => {
       if (e.button !== 0) return;
@@ -253,7 +228,6 @@
     on(resizer, 'pointercancel', endDrag);
     on(resizer, 'lostpointercapture', endDrag);
 
-    // ---- filter, Playable formats ----
     const syncFilter = () => { if (compare) send({ op: 'filter', filter: filter.value }); };
     on(filter, 'input', () => { render(); syncFilter(); });
     on(filter, 'keydown', (/** @type {KeyboardEvent} */ e) => {
@@ -277,10 +251,8 @@
     playableBtn.classList.toggle('on', playable);
     playableBtn.setAttribute('aria-checked', String(playable));
 
-    // ---- menus: the column (left-click on DURATION ▾ or right-click on the header) and Autoplay ----
-    /** The webview UI bundle's overlay engine (media/ui/floating.ts), when the page loaded it. */
     const overlay = () => /** @type {any} */ (globalThis).VpeWebviewUi?.showTopLayer ? /** @type {any} */ (globalThis).VpeWebviewUi : null;
-    /** @type {Map<HTMLElement, () => void>} stops following the button of each open menu */
+    /** @type {Map<HTMLElement, () => void>} */
     const followers = new Map();
     function hideMenu(/** @type {HTMLElement} */ m, /** @type {HTMLElement} */ b) {
       followers.get(m)?.();
@@ -322,7 +294,7 @@
     }
     on(colBtn, 'click', (/** @type {Event} */ e) => { e.stopPropagation(); showMenu(colMenu, colBtn, 'col', column, null); });
     on(colHead, 'contextmenu', (/** @type {MouseEvent} */ e) => {
-      e.preventDefault(); e.stopPropagation(); // not the player's right-click menu
+      e.preventDefault(); e.stopPropagation();
       showMenu(colMenu, colBtn, 'col', column, { x: e.clientX, y: e.clientY });
     });
     on(endBtn, 'click', (/** @type {Event} */ e) => { e.stopPropagation(); showMenu(endMenu, endBtn, 'end', env.getOnEnd(), null); });
@@ -371,7 +343,7 @@
       rows = new Map();
       const shown = filterEntries(snap.entries, { q: filter.value, playable });
       const ui = /** @type {any} */ (globalThis).VpeWebviewUi;
-      // The Preact list (media/ui/FolderRailList.tsx) once the UI bundle has run; Node's fake-DOM tests build the rows here.
+      // Without the UI bundle (Node fake-DOM tests) the rows are built by hand.
       if (ui && typeof ui.renderFolderRailList === 'function') renderRowsPreact(ui, shown);
       else renderRowsDom(shown);
       if (cur && !rows.has(cur)) cur = null;
@@ -408,7 +380,7 @@
         if (row) rows.set(e.id, { row, col: row.querySelector('.r-col'), e });
       }
     }
-    /** The same rows built by hand (no UI bundle). @param {any[]} shown */
+    /** @param {any[]} shown */
     function renderRowsDom(shown) {
       if (snap.error || !shown.length) {
         const empty = doc.createElement('div');
@@ -435,8 +407,6 @@
         if (e.kind === 'up') row.title = 'Parent folder';
         else name.title = e.name;
         row.append(ic, name);
-        // A video: compare it with the playing one; a folder: compare all its videos.
-        // (In Compare a click on a video adds it; only folders keep the button there.)
         const canCompare = (e.kind === 'video' && !active && !compare) || e.kind === 'dir';
         /** @type {HTMLElement|null} */
         let col = null;
@@ -475,7 +445,6 @@
       if (e.kind === 'file') { toast('Not a video file'); return; }
       if (e.id === snap.current) return;
       if (e.kind === 'up' || e.kind === 'dir') {
-        // The cursor goes back to the folder walked out of (".."), like a file manager.
         send({ op: 'browse', gen: snap.gen, id });
         return;
       }
@@ -528,11 +497,9 @@
       }
       if (handled) { e.preventDefault(); e.stopPropagation(); }
     });
-    // Escape anywhere in the rail (header buttons, the footer) closes it.
     on(rail, 'keydown', (/** @type {KeyboardEvent} */ e) => {
       if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); setOpen(false, { refocus: true }); }
     });
-    // The player's right-click menu is about the picture's moment: not on the rail (the column header has its own).
     on(rail, 'contextmenu', (/** @type {Event} */ e) => { e.preventDefault(); e.stopPropagation(); });
 
     let visTimer = 0;
@@ -549,7 +516,6 @@
     }
     on(list, 'scroll', reportVisible, { passive: true });
 
-    // ---- the hover card ----
     function showHover(/** @type {string} */ id) {
       const r = rows.get(id);
       if (!r || (r.e.kind !== 'video' && r.e.kind !== 'file')) { hideHover(); return; }
@@ -571,7 +537,6 @@
     }
     function hideHover() { hover.hidden = true; delete hover.dataset.id; }
 
-    // ---- messages from the host ----
     function onMessage(/** @type {any} */ m) {
       switch (m.op) {
         case 'list': {
@@ -580,7 +545,6 @@
           if (compare) { members = new Set(Array.isArray(m.members) ? m.members : []); memberCount = Number(m.count) || 0; showCount(); }
           metas = new Map();
           cur = keep;
-          // Walked out of a folder: the cursor on that folder's row.
           if (m.from) cur = m.from;
           render();
           if (!cur && snap.current && rows.has(snap.current)) /** @type {any} */ (rows.get(snap.current)).row.scrollIntoView({ block: 'center' });
@@ -601,7 +565,6 @@
         }
         case 'pos': setPos(Number(m.index), Number(m.count)); break;
         case 'members': {
-          // Compare's videos changed: mark the rows it now shows, without rebuilding the list.
           if (m.gen !== snap.gen || !Array.isArray(m.ids)) break;
           members = new Set(m.ids);
           memberCount = Number(m.count) || 0;
@@ -628,9 +591,8 @@
     }
     function refreshOnEnd() { endVal.textContent = env.label(env.getOnEnd()).replace('Play next in folder', 'Next'); }
     refreshOnEnd();
-    /** Compare's footer: how many videos it shows (no Autoplay there). */
     function showCount() { if (compare) pos.textContent = memberCount ? `${memberCount} in Compare` : ''; }
-    /** Unified viewer: switch between single-video and Compare rail mode in place. @param {boolean} on */
+    /** @param {boolean} on */
     function setCompare(on) {
       const next = !!on;
       if (next === compare) return;
@@ -653,7 +615,7 @@
       show: () => setOpen(true),
       close: () => setOpen(false, { refocus: true }),
       toggle: () => setOpen(!open, { focus: !open }),
-      /** Test hook: what the rail and the capsule show. */
+      /** Test hook. */
       snapshot: () => ({
         open, layout, width, column, playable, filter: filter.value, crumb: snap.crumb, gen: snap.gen,
         railRect: open ? (() => { const r = rail.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })() : null,

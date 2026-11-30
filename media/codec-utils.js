@@ -1,5 +1,4 @@
 // @ts-check
-// Codec metadata, audio layouts and frame conversions shared by the decode paths.
 'use strict';
 
 (() => {
@@ -7,7 +6,6 @@
     ? require('./dist/playback-core')
     : /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
   // checkJs: start
-  /** Matrix tags from libav's AVCOL_SPC or WebCodecs' VideoColorSpace. */
   function taggedMatrix(tag) {
     switch (tag) {
       case 1: case 'bt709': return 709;
@@ -28,27 +26,19 @@
     const level = v.level > 0 ? v.level : 51;
     return { codec: `avc1.${hex2(profile)}00${hex2(level)}`, codedWidth: v.width, codedHeight: v.height };
   }
-  /** " · HDR PQ" / " · HDR HLG" for the info overlay, with "(HDR output)" or "(HDR tone-mapped to SDR)" once decided. */
   const hdrLabel = (v, out, hdr = /** @type {any} */ (globalThis).VpeHdr) => {
     const k = v && v.colorTrc === 16 ? ' · HDR PQ' : v && v.colorTrc === 18 ? ' · HDR HLG' : '';
     const dv = v && v.dv && hdr ? hdr.dolbyVision(v.dv) : null;
     const d = dv ? ` · ${dv.label} (${dv.base} base layer)` : '';
     return k && out && hdr ? `${k} (${hdr.outputLabel(out.on)})${d}` : `${k}${d}`;
   };
-  // AV_CH_* bits of a channel layout mask, in ffmpeg's channel order.
   const CH_FC = 0x4;
   const CH_LFE = 0x8;
   const WEBAUDIO_LAYOUTS = new Set([0x3, 0x4, 0x33, 0x603, 0x3f, 0x60f]); // stereo, mono, quad, quad(side), 5.1, 5.1(side)
-  /**
-   * WebAudio downmixes only mono, stereo, quad and 5.1 (by channel count, in that order); any other
-   * layout (7.1, 6.1, 5.0, 2.1, ...) would keep just its first two channels, dropping the centre
-   * (dialogue). Those are mixed to stereo here: centre and centre-back at -3 dB to both sides,
-   * left/right surrounds at -3 dB to their side, LFE dropped (as WebAudio does for 5.1).
-   */
+  // WebAudio downmixes only mono/stereo/quad/5.1; other layouts would keep just FL/FR and lose the centre (dialogue).
   function toWebAudio(planes, mask) {
     const ch = planes.length;
     if (ch <= 2 || (mask ? WEBAUDIO_LAYOUTS.has(mask) : ch === 4 || ch === 6)) return planes;
-    // Each channel's AV_CH bit, from the mask, else ffmpeg's default layout for this count.
     const bits = [];
     if (mask) for (let b = 0; b < 64 && bits.length < ch; b++) { if (b < 32 ? mask & (1 << b) : 0) bits.push(1 << b); }
     const defaults = [0x1, 0x2, CH_FC, CH_LFE, 0x200, 0x400, 0x10, 0x20]; // FL FR FC LFE SL SR BL BR
@@ -71,17 +61,14 @@
   }
   const AUDIO_CODECS = { mp3: 'mp3', flac: 'flac', vorbis: 'vorbis', opus: 'opus', aac: 'mp4a.40.2' };
 
-  /** "0.31×", "1.2×", "<0.01×": decode speed for the pill, never Infinity or thousands. */
   const speedText = (r) => (!Number.isFinite(r) || r > 99 ? '>99×' : r >= 10 ? `${r.toFixed(0)}×` : r >= 0.995 ? `${r.toFixed(1)}×` : r >= 0.01 ? `${r.toFixed(2)}×` : '<0.01×');
 
-  /** Rate from frame timestamps in seconds, or undefined when there is no measurable interval. */
   /** @param {readonly number[]} timestamps */
   function measureRate(timestamps) { return timeline.measureRate(timestamps)?.fps; }
 
   const { snapRate } = timeline;
 
   /**
-   * Copy padded NV12 planes into tightly packed I420 planes.
    * @param {Uint8Array} src
    * @param {{offset: number, stride: number}[]} lay
    * @param {number} w

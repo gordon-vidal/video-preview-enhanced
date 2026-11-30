@@ -1,16 +1,4 @@
-// Codec X-ray index worker: a demux-only pass over the video stream (libav.js,
-// no decoding). For every video packet it reports pts, dts, duration, size, the
-// keyframe flag and the picture type (I/P/B), parsed in JS from the first bytes
-// of the packet (H.264 and HEVC slice headers, MPEG-1/2 picture headers, MPEG-4
-// VOP headers; codecs without B-frames: keyframe = I, others = P).
-//
-// Its file reads go through the engine's block cache as reader 'xray', so a
-// remote file's blocks are fetched once for playback and the index.
-//
-// Work comes in time segments ('seg' {id, t0, t1}): packets whose decode time
-// (dts, else pts) is in [t0, t1). A segment that follows the previous one is read
-// on without seeking; any other one seeks to the keyframe at or before t0.
-// Results stream back as 'pk' chunks of typed arrays, then 'segdone'.
+// File reads go through the engine's block cache as reader 'xray': a remote file's blocks are fetched once.
 'use strict';
 
 const AVMEDIA_TYPE_VIDEO = 0;
@@ -27,8 +15,8 @@ let pkt = 0;
 let vidx = -1;
 let tb = 1;
 let codec = '';
-let carry = []; // packets read past the previous segment's end (records)
-let lastEnd = NaN; // t1 of the previous segment when carry continues it
+let carry = [];
+let lastEnd = NaN;
 let atEof = false;
 const parser = { lengthSize: 0, pps: new Map() };
 
@@ -75,7 +63,7 @@ async function open(m) {
     if (s.codec_type !== AVMEDIA_TYPE_VIDEO || vidx >= 0) continue;
     const cp = await libav.ff_copyout_codecpar(s.codecpar);
     const name = await libav.avcodec_get_name(s.codec_id);
-    // Same choice as decoder-worker.js: skip cover art.
+    // Must match decoder-worker.js: skip cover art.
     const coverArt = /^(png|bmp|gif)$/.test(name) || (name === 'mjpeg' && s.duration_time_base <= 1);
     if (cp.width > 0 && !coverArt) { vidx = s.index; tb = s.time_base_num / s.time_base_den; codec = name; extradata = cp.extradata || null; }
   }
@@ -85,14 +73,12 @@ async function open(m) {
   const fmtDur = await libav.AVFormatContext_duration(fmt);
   const duration = fmtDur > 0 && fmtDur < 1e15 ? fmtDur / 1e6 : 0;
   const chapters = await xrayChapters();
-  // The first packets tell where the timeline starts; they start segment 0.
   carry = await readSome();
   const first = carry.find((r) => isFinite(r.k));
   lastEnd = first ? first.k : 0;
   post({ type: 'opened', video: true, stream: vidx, codec, duration, chapters, first: first ? first.k : 0, firstPts: first ? first.pts : 0 });
 }
 
-/** One read call: records for the video packets, [] at the end of the file. */
 async function readSome(limit = 2 << 20) {
   if (atEof) return [];
   const [res, packets] = await libav.ff_read_frame_multi(fmt, pkt, { limit });
@@ -109,7 +95,6 @@ async function readSome(limit = 2 << 20) {
       key, type: pictType(p.data, key),
     });
   }
-  // Repeat the previous decode time for packets without one (they stay in its segment).
   return out;
 }
 
@@ -127,9 +112,7 @@ async function segment(m) {
   const t0 = m.t0;
   const t1 = m.t1 === null ? Infinity : m.t1;
   if (!(Math.abs(lastEnd - t0) < 1e-9)) {
-    // Not a continuation: seek to the keyframe at or before t0 and start reading at
-    // a keyframe packet (MPEG-PS guesses wrong times for packets before it).
-    // Containers without an exact index can land past t0; then go back further.
+    // Start at a keyframe (MPEG-PS guesses wrong times before it); inexact indexes can land past t0: go back further.
     for (let back = 0; ; back = back ? back * 2 : 1) {
       const r = await seekTo(t0 - back);
       const buf = [];
@@ -161,10 +144,9 @@ async function segment(m) {
     if (!recs.length && atEof) break;
     for (let i = 0; i < recs.length; i++) {
       const r = recs[i];
-      if (!isFinite(r.k)) r.k = prevK; // no timestamp: stays with the previous packet
+      if (!isFinite(r.k)) r.k = prevK;
       prevK = r.k;
       if (r.k >= t1) { carry = recs.slice(i); done = true; break; }
-      // Before t0 (read after a seek), or untimed right after a seek: not this segment's.
       if (r.k >= t0 - 1e-9) out.push(r);
     }
     if (out.length >= 4000 && !done) flush(false);
@@ -174,7 +156,6 @@ async function segment(m) {
   post({ type: 'segdone', id, n, eof: atEof && !carry.length });
 }
 
-// ---- chapters (same as decoder-worker.js) -----------------------------------
 async function xrayChapters() {
   const out = [];
   try {
@@ -191,9 +172,6 @@ async function xrayChapters() {
   return out.sort((a, b) => a.start - b.start);
 }
 
-// ---- picture types --------------------------------------------------------------
-
-/** Exp-Golomb bit reader over NAL payload bytes, skipping emulation prevention bytes. */
 class Bits {
   constructor(b, o, end) { this.b = b; this.p = o; this.end = Math.min(end, b.length); this.cur = 0; this.left = 0; this.zeros = 0; }
   byte() {
@@ -212,12 +190,10 @@ class Bits {
   ue() { let z = 0; while (!this.u1()) if (++z > 31) throw new RangeError('ue'); return 2 ** z - 1 + this.u(z); }
 }
 
-/** NAL units of a packet as [start, end) of each NAL (header included). */
 function* nals(b) {
   const n = b.length;
   const L = parser.lengthSize;
-  // Length-prefixed (avcC/hvcC) unless the first length doesn't fit: a short NAL's
-  // 4-byte length starts 00 00 01 like an Annex B start code, so lengths win.
+  // Length-prefixed unless the first length doesn't fit: a short NAL's 4-byte length looks like an Annex B start code.
   let first = 0;
   for (let i = 0; i < L && i < n; i++) first = first * 256 + b[i];
   if (L && first > 0 && first <= n - L) {
@@ -230,7 +206,7 @@ function* nals(b) {
     }
     return;
   }
-  // Annex B: start codes 00 00 01, found lazily (big SEIs come before the slice).
+  // Annex B: start codes found lazily (big SEIs come before the slice).
   let s = -1;
   for (let i = 0; i + 2 < n; i++) {
     if (b[i] === 0 && b[i + 1] === 0 && b[i + 2] === 1) {
@@ -250,7 +226,7 @@ function hevcPps(b, s, e) {
     r.u1(); // dependent_slice_segments_enabled_flag
     r.u1(); // output_flag_present_flag
     parser.pps.set(id, r.u(3)); // num_extra_slice_header_bits
-  } catch { /* short */ }
+  } catch {}
 }
 
 function setupParser(ex) {
@@ -323,7 +299,6 @@ function pictType(b, key) {
           }
         }
         return key ? T_I : T_UNKNOWN;
-      // No B-frames in these: everything that is not a keyframe predicts forward.
       case 'vp8': case 'vp9': case 'av1': case 'theora': case 'flv1': case 'h263': case 'h263p':
       case 'wmv1': case 'wmv2': case 'msmpeg4v1': case 'msmpeg4v2': case 'msmpeg4v3': case 'h261':
         return key ? T_I : T_P;

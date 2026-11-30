@@ -1,28 +1,8 @@
 // @ts-check
-// Seek-bar hover pictures (docs/features.md). Three sources fill one sorted list of pictures:
-// - keyframes asked for while the pointer is on the bar: a second libav.js worker (thumbs-worker.js, started on
-//   the first hover, closed o.idleMs after the pointer left) or, for native ffmpeg and Live transcode,
-//   o.request(t, w, h, signal, mode) answered by the extension host (src/thumbhost.js). The nearer keyframe on
-//   either side of the pointer is shown; replies teach the service the keyframe times (keys);
-// - frames the player already shows (playback, seeks, steps), handed over by engine.js through offer();
-// - refining: after the pointer rested REST_MS on a slot whose best picture is more than X away, one cheap
-//   decode of the exact picture, when its estimated cost fits the budget (never while dragging or busy);
-// - the background pass (passArm, after the first frame): keyframes coarse to fine over the slots still without a
-//   picture, then the fill ('sweep' requests, decoded cheaply or on the GPU): first the floor (min(N, FLOOR) evenly
-//   spread slots get a picture of their own), then every other slot coarse to fine until each has one. One request
-//   at a time, paced to PASS_DUTY_KEYS of the time for keyframes and PASS_DUTY for sweeps (PASS_DUTY_HOVER while the
-//   pointer rests on the bar), paused while
-//   busy, hidden, dragging or another tile sets the clock. For files playback decodes with WebCodecs (o.hw), the
-//   worker's sweeps run on a hardware VideoDecoder of their own, paused while playing; software after a failure.
-// The bar is a grid of N slots of X seconds (interval()); one picture per slot is enough. Pictures are kept
-// as small JPEGs; a few near the pointer also as ready-to-draw ImageBitmaps (HOT). Not used for MJPEG
-// AVI/image sequences (FramePlayer, no libav) or audio-only files.
-// Slot grid, priorities, gates and pacing: media/playback/preview-scheduler.ts; this file is the adapter.
 'use strict';
 
 const ThumbPlan = /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis))
   .VpePlayback.previewScheduler;
-/** Ready-to-draw bitmaps kept at most (the rest stay as JPEG and are decoded again on show). */
 const HOT = 32;
 const JPEG_QUALITY = 0.75;
 
@@ -30,11 +10,9 @@ const JPEG_QUALITY = 0.75;
  * @typedef {{ t: number, kind: 'key' | 'frame', end: number, jpeg: Blob | null, bmp: ImageBitmap | null,
  *   w: number, h: number, rot: number, used: number, warming?: Promise<void> | null, gone?: boolean,
  *   refined?: boolean }} Entry
- *   t: source time (absolute seconds); a key entry answers every time in [t, end] (its keyframe is the latest
- *   keyframe there); rot: how the bitmap is turned when drawn (captures come from the canvas, already turned).
+ *   t: absolute seconds; a key entry answers every time in [t, end]; captures arrive already turned (rot).
  */
 
-/** The ImageBitmaps a worker reply carries (GPU memory): closed when nothing takes them. */
 function closeBitmaps(m) {
   if (!m) return;
   if (m.bmp) m.bmp.close();
@@ -46,37 +24,33 @@ function closeBitmaps(m) {
 class ThumbService {
   /**
    * @param {object} o
-   * @param {string} o.workerSrcUrl URL of thumbs-worker.js (fetched, then run from a blob)
-   * @param {{loader: string, toImport: string, wasmurl: string, variant: string}} o.libav blob URLs of libav.js
-   * @param {number} o.size file size
+   * @param {string} o.workerSrcUrl
+   * @param {{loader: string, toImport: string, wasmurl: string, variant: string}} o.libav blob URLs
+   * @param {number} o.size
    * @param {number} o.duration seconds
-   * @param {number} o.startT first presentation time (absolute)
+   * @param {number} o.startT absolute seconds
    * @param {number} [o.fps]
-   * @param {number} [o.rotation] 0/90/180/270 clockwise
-   * @param {(pos: number, len: number) => void} o.onRead the worker wants file data
-   * @param {() => void} [o.onIdle] the worker stopped reading for now
-   * @param {() => boolean} [o.busy] true while playback needs the CPU (no neighbour filling then)
-   * @param {boolean} [o.remote] the file is on another machine (SSH/WSL): no neighbour filling,
-   *   since every thumbnail costs at least one 4 MB block over the connection
-   * @param {number} [o.idleMs] ms after the pointer left until the worker is closed (default 20 s)
-   * @param {number} [o.radius] neighbouring slots filled each side of the pointer (default 4)
+   * @param {number} [o.rotation] clockwise degrees
+   * @param {(pos: number, len: number) => void} o.onRead
+   * @param {() => void} [o.onIdle]
+   * @param {() => boolean} [o.busy]
+   * @param {boolean} [o.remote]
+   * @param {number} [o.idleMs] ms
+   * @param {number} [o.radius]
    * @param {(msg: string) => void} [o.log]
-   * @param {number} [o.cap] bytes of pictures kept (JPEGs plus hot bitmaps)
+   * @param {number} [o.cap] bytes
    * @param {(t: number, w: number, h: number, signal: AbortSignal, mode?: 'key' | 'near' | 'exact' | 'run' | 'sweep',
    *   opts?: {pass?: boolean, to?: number, step?: number}) => Promise<any>} [o.request]
-   *   decodes one thumbnail elsewhere (native ffmpeg in the extension host) instead of the libav.js
-   *   worker; resolves {kt, w, h, data, fmt, next?: {kt, data}} (data is a JPEG when fmt is 'jpeg', else RGBA) or null;
-   *   'run': the next keyframes from t on, {kt, data, more: [{kt, data}], end} (end: no keyframe after the last);
-   *   'sweep': the first frame at or after each of t, t + step, ... before `to`, decoded cheaply, in the same shape
-   * @param {() => boolean} [o.playing] playback runs (the smaller refine budget)
-   * @param {number} [o.frameMs] first guess of what decoding one frame between keyframes costs (ms); replies refine it
-   * @param {number} [o.restMs] rest before refining (default REST_MS)
-   * @param {{delayMs?: number}} [o.pass] the background pass (passArm)
-   * @param {() => boolean} [o.hidden] the page is hidden (no pass work)
-   * @param {() => boolean} [o.passOn] the pass may run (this tile sets the clock, not turned off by a test)
-   * @param {object | null} [o.hw] playback's WebCodecs VideoDecoderConfig: the worker's sweeps decode on the GPU
-   * @param {() => boolean} [o.hwOn] the preview decoder may be used now (a bench compares it with the software one)
-   * @param {import('./playback/clock').Clock} [o.clock] time and timers (default: the page's)
+   *   resolves {kt, w, h, data, fmt, next?} or null; data is a JPEG when fmt is 'jpeg', else RGBA
+   * @param {() => boolean} [o.playing]
+   * @param {number} [o.frameMs] ms
+   * @param {number} [o.restMs]
+   * @param {{delayMs?: number}} [o.pass]
+   * @param {() => boolean} [o.hidden]
+   * @param {() => boolean} [o.passOn]
+   * @param {object | null} [o.hw]
+   * @param {() => boolean} [o.hwOn]
+   * @param {import('./playback/clock').Clock} [o.clock]
    */
   constructor(o) {
     this.o = o;
@@ -87,52 +61,48 @@ class ThumbService {
     this.X = this.grid.X;
     this.n = this.grid.n;
     this.box = this.rot === 90 || this.rot === 270 ? { w: 120, h: 160 } : { w: 160, h: 120 };
-    this.cap = o.cap > 0 ? o.cap : 30e6; // less on small machines: media/membudget.js
+    this.cap = o.cap > 0 ? o.cap : 30e6;
     /** @type {Entry[]} sorted by t */
     this.list = [];
     this.bytes = 0;
-    /** @type {Map<number, Entry | null>} slot -> the keyframe a request answered (null: none found) */
+    /** @type {Map<number, Entry | null>} null: asked, none found */
     this.asked = new Map();
     this.epoch = 0;
     this.worker = null;
     this.state = 'off'; // off | starting | ready | failed
     this.id = 0;
-    this.inflight = null; // {id, slot, prefetch}
-    this.want = null; // slot the pointer is on
-    this.wantT = 0; // the pointer's time (absolute)
+    this.inflight = null;
+    this.want = null;
+    this.wantT = 0; // absolute seconds
     this.cb = null;
     this.debounce = ThumbPlan.createTimer(this.clock);
     this.idleTimer = ThumbPlan.createTimer(this.clock);
     this.restTimer = ThumbPlan.createTimer(this.clock);
     this.passTimer = ThumbPlan.createTimer(this.clock);
     this.stats = { requests: 0, decoded: 0, ms: [], captured: 0, captureMs: [], refines: 0, refineMs: [], skipped: 0 };
-    /** @type {{t: number, kind: string, refined: boolean} | null} the last picture handed to a hover callback */
+    /** @type {{t: number, kind: string, refined: boolean} | null} */
     this.shown = null;
     this.kx = ThumbPlan.createKeyIndex(o.startT);
     this.keys = this.kx.list;
     this.frameMs = o.frameMs > 0 ? o.frameMs : 2;
     this.restSlot = -1;
     this.restSince = 0;
-    /** @type {Set<number>} slots refined (or tried) */
+    /** @type {Set<number>} */
     this.refined = new Set();
-    /** @type {Set<number>} slots a refine was skipped for (over budget), counted once */
+    /** @type {Set<number>} */
     this.skipped = new Set();
-    /** The background pass's state (passArm), or null. */
     this.ps = null;
-    /** @type {Set<number>} slots that had a picture inside them (an evicted one is not decoded again) */
+    /** @type {Set<number>} */
     this.owned = new Set();
-    /** Why the preview decoder is not used for this file ('' while it may be); kept across worker restarts. */
     this.hwFailed = '';
-    /** The worker had the preview decoder when it last opened (each open says again). */
     this.hwReady = false;
   }
 
-  /** Seconds per slot. @param {number} d duration @param {number} [fps] */
+  /** @param {number} d @param {number} [fps] */
   static interval(d, fps) { return ThumbPlan.interval(d, fps); }
 
   now() { return this.clock.now(); }
 
-  /** Counters (tests, notes). */
   stats0() {
     let hot = 0;
     let jpegs = 0;
@@ -154,7 +124,6 @@ class ThumbService {
       bar: this.answered(), pass: this.passStats(),
       previewDecoder: !this.o.hw ? 'none' : this.hwFailed ? `failed: ${this.hwFailed}` : this.hwReady ? 'ready' : 'not started',
       state: this.state, worker: !!this.worker, hovering: this.want !== null,
-      // The pointer's slot and its neighbourhood have their pictures (nothing left to ask for there).
       filled: this.want !== null && !this.inflight && !this.need(this.want) && this.nextNear() === null,
     };
   }
@@ -167,7 +136,6 @@ class ThumbService {
   /** @param {number} slot */
   target(slot) { return this.grid.target(slot); }
 
-  /** Index of the first entry with t >= time. */
   index(time) {
     let lo = 0;
     let hi = this.list.length;
@@ -175,7 +143,6 @@ class ThumbService {
     return lo;
   }
 
-  /** The entry closest to `time` inside `slot`, or null. */
   inSlot(slot, time) {
     const a = this.o.startT + slot * this.X;
     const b = a + this.X;
@@ -195,10 +162,6 @@ class ThumbService {
   /** @param {number} time */
   nearerKey(time) { return this.kx.nearer(time); }
 
-  /**
-   * The keyframe answer for `slot`: a request's answer, else the nearer known keyframe's picture (null while it is
-   * not decoded), else a key entry whose range covers the slot's target.
-   */
   keyFor(slot) {
     const a = this.asked.get(slot);
     if (a && !a.gone) return a;
@@ -212,29 +175,19 @@ class ThumbService {
     return null;
   }
 
-  /**
-   * The best picture for the pointer at `time` in `slot`: the slot's own, or a closer one next to the pointer;
-   * `exact`: no keyframe request would give a better one.
-   */
   best(slot, time) {
     const own = this.inSlot(slot, time) || this.keyFor(slot);
     const i = this.index(time);
     let e = own;
     for (const c of [this.list[i - 1], this.list[i]]) if (c && (!e || Math.abs(c.t - time) < Math.abs(e.t - time))) e = c;
-    // Without an own picture, the nearest one stands in while the slot's picture decodes.
     return e ? { e, exact: !!own } : null;
   }
 
-  /** Whether `slot` still needs a request. */
   need(slot) {
-    if (this.asked.get(slot) === null) return false; // asked, nothing found
+    if (this.asked.get(slot) === null) return false;
     return !this.inSlot(slot, this.target(slot)) && !this.keyFor(slot);
   }
 
-  /**
-   * Pointer at `rel` seconds on the bar. cb(picture | null) is called with the
-   * cached picture at once, or later when it is decoded (only if still wanted).
-   */
   hover(rel, cb, scrub = false) {
     if (this.disposed) return;
     const slot = this.slotOf(rel);
@@ -247,17 +200,14 @@ class ThumbService {
     const b = this.best(slot, this.wantT);
     if (b) this.give(b.e);
     this.warmAround(slot);
-    // The pointer always wins: a drag, or a slot that needs work, cancels a running pass request.
     const work = !(b && b.exact && this.nextNear() === null);
     if (this.inflight && this.inflight.pass && (work || scrub)) this.cancel(this.inflight);
-    if (!work) return; // the slot's picture and neighbours are there
+    if (!work) return;
     this.start();
-    // Let the active decode finish. Only the latest pending position gets dispatched.
     if (this.inflight) { this.kick(); return; }
     if (!this.debounce.active) this.debounce.set(() => this.kick(), ThumbPlan.HOVER_DEBOUNCE_MS);
   }
 
-  /** The pointer reached another slot (or drags): a running refine is stale, and the rest starts again. */
   moved(slot) {
     this.restSlot = slot;
     this.restSince = this.now();
@@ -272,13 +222,8 @@ class ThumbService {
     }, this.o.restMs ?? ThumbPlan.REST_MS);
   }
 
-  /** Whether this file can refine at all: not for a remote file read by the worker (a GOP of blocks over the link). */
   canRefine() { return !this.disposed && (!!this.o.request || !this.o.remote); }
 
-  /**
-   * The estimated cost (ms) of refining `slot` now, or null when it should not: not rested, dragging, busy, done,
-   * a close enough picture, or over budget (counted in stats.skipped).
-   */
   refineCost(slot) {
     if (!this.canRefine() || this.scrub || this.want !== slot || this.refined.has(slot)) return null;
     if (!ThumbPlan.rested(this.restSince, this.now(), this.o.restMs ?? ThumbPlan.REST_MS)) return null;
@@ -295,13 +240,11 @@ class ThumbService {
     return r.cost;
   }
 
-  /** Median time of a keyframe request (the fixed part of a refine: process start, seek, one decode). */
   medianMs() {
     const s = this.stats.ms.slice().sort((a, b) => a - b);
     return s.length ? s[s.length >> 1] : 0;
   }
 
-  /** Hands `e` to the hover callback, at once when its bitmap is ready, else after decoding its JPEG. */
   give(e) {
     const cb = this.cb;
     if (!cb) return;
@@ -314,7 +257,6 @@ class ThumbService {
     });
   }
 
-  /** Decodes a cold entry's JPEG into its bitmap. */
   warm(e) {
     if (e.bmp || !e.jpeg) return Promise.resolve();
     if (!e.warming) {
@@ -329,7 +271,6 @@ class ThumbService {
     return e.warming;
   }
 
-  /** Warms the pictures of the slots next to the pointer, so moving along the bar draws at once. */
   warmAround(slot) {
     for (let d = 1; d <= 2; d++) {
       for (const s of [slot - d, slot + d]) {
@@ -340,7 +281,6 @@ class ThumbService {
     }
   }
 
-  /** Pointer left the bar. */
   leave(immediate = false) {
     this.want = null;
     this.cb = null;
@@ -349,12 +289,10 @@ class ThumbService {
     this.restSlot = -1;
     const req = this.inflight;
     if (immediate || (this.o.request && req && !req.pass)) { this.stop(); return; }
-    // Ordinary hover can keep the warm context after cancelling the packet scan; a pass request goes on.
     if (req && !req.pass && this.worker) this.cancel(req);
     if (!this.inflight) this.kick();
   }
 
-  /** Cancels a running request: an abort of the host job, or a `cancel` to the worker. */
   cancel(req) {
     if (req.cancelSent) return;
     req.cancelSent = true;
@@ -362,7 +300,6 @@ class ThumbService {
     else if (this.worker) this.worker.postMessage({ type: 'cancel', below: req.id + 1 });
   }
 
-  /** Whether a frame shown at `t` (absolute) would fill a slot that has no picture of its own yet. */
   wants(t) {
     if (this.disposed) return false;
     const rel = t - this.o.startT;
@@ -371,9 +308,9 @@ class ThumbService {
   }
 
   /**
-   * engine.js: a frame the player showed at `t` (absolute), scaled to fit the 160 x 120 box. The service owns `bmp`.
-   * @param {number} t @param {ImageBitmap} bmp @param {number} [rot] how it is turned when drawn
-   * @param {number} [ms] what making it cost (stats)
+   * engine.js hands over ownership of bmp, scaled to fit the 160 x 120 box.
+   * @param {number} t @param {ImageBitmap} bmp @param {number} [rot]
+   * @param {number} [ms]
    */
   offer(t, bmp, rot = 0, ms) {
     if (!this.wants(t) || !(bmp.width > 0 && bmp.height > 0)) { bmp.close(); return false; }
@@ -393,7 +330,6 @@ class ThumbService {
     return true;
   }
 
-  /** Adds `e` in time order (replacing an entry at the same time) and keeps the budget. */
   insert(e) {
     const i = this.index(e.t);
     const old = this.list[i];
@@ -405,7 +341,6 @@ class ThumbService {
     this.trim();
   }
 
-  /** Stores a bitmap-only entry as JPEG too, so its bitmap can be let go. */
   async encode(e) {
     if (e.jpeg || !e.bmp) return;
     let blob = null;
@@ -426,7 +361,6 @@ class ThumbService {
     return c.convertToBlob({ type: 'image/jpeg', quality: JPEG_QUALITY });
   }
 
-  /** Removes an entry (and tells the worker it may decode that keyframe again). */
   drop(e, i = this.list.indexOf(e)) {
     if (i >= 0) this.list.splice(i, 1);
     e.gone = true;
@@ -436,7 +370,6 @@ class ThumbService {
     if (e.kind === 'key' && this.worker) this.worker.postMessage({ type: 'forget', kt: e.t });
   }
 
-  /** Keeps at most HOT bitmaps and the bytes under the cap: cold bitmaps first, then whole entries, least used first. */
   trim() {
     const byUse = this.list.slice().sort((a, b) => a.used - b.used);
     let hot = 0;
@@ -479,7 +412,6 @@ class ThumbService {
     this.stop();
   }
 
-  /** Frees the worker (and its WebAssembly memory); the next hover starts it again. */
   stop() {
     this.epoch++;
     if (this.inflight && this.inflight.pass && this.inflight.mode !== 'sweep' && this.ps) this.ps.retry = this.inflight.slot;
@@ -506,7 +438,6 @@ class ThumbService {
     this.bytes = 0;
   }
 
-  /** Engine: a file block for the worker. */
   post(msg, transfer) { if (this.worker) this.worker.postMessage(msg, transfer || []); }
 
   onMessage(m) {
@@ -532,16 +463,13 @@ class ThumbService {
     }
   }
 
-  /** Sends the next request: the hovered slot first, otherwise a prefetch slot. */
   kick() {
     if (this.state !== 'ready' || (!this.worker && !this.o.request)) return;
     this.idleTimer.clear();
     if (this.inflight) return;
     if (this.want === null) {
       if (this.passKick()) return;
-      // Pointer away and no pass work: close the worker after some idle time.
       if (this.o.onIdle) this.o.onIdle();
-      // Never hovered (the pass alone used it): close at once.
       const left = ThumbPlan.idleLeft(this.lastHover, this.now(), this.o.idleMs ?? ThumbPlan.IDLE_MS);
       if (left <= 0) this.stop();
       else this.idleTimer.set(() => this.kick(), left);
@@ -552,7 +480,6 @@ class ThumbService {
     const pick = ThumbPlan.pickHover(want, { need: (s) => this.need(s), refine: () => this.refineCost(want) !== null, busy,
       near: () => this.nextNear() });
     if (!pick) {
-      // Pointer on the bar and everything near it is there: the pass goes on, faster (or playback is busy).
       if (!this.scrub && this.passKick()) return;
       if (this.o.onIdle) this.o.onIdle();
       const later = this.nextNear() !== null || (this.canRefine() && !this.scrub && !this.refined.has(this.want));
@@ -563,8 +490,6 @@ class ThumbService {
   }
 
   /**
-   * Asks for `slot`'s picture: its known keyframe by time ('key'), the nearer keyframe ('near'), the exact picture
-   * (refine), the keyframes from the slot's start on ('run', host only), or a between-pass stretch ('sweep').
    * @param {number} slot
    * @param {{prefetch?: boolean, refine?: boolean, pass?: boolean, run?: boolean, sweep?: {to: number, gpu?: boolean}}} kind
    */
@@ -589,9 +514,6 @@ class ThumbService {
     this.worker.postMessage({ type: 'thumb', id: this.id, t, w: this.box.w, h: this.box.h, mode: kind.refine ? 'between' : mode, ...sweep });
   }
 
-  // ---- the background pass (docs/features.md) ----
-
-  /** Starts the pass once per file, after its delay; not for a remote file read by the worker (a block per keyframe). */
   passArm() {
     const p = this.o.pass;
     if (!p || this.ps || this.disposed || (this.o.remote && !this.o.request)) return;
@@ -599,7 +521,7 @@ class ThumbService {
       order: ThumbPlan.coarseToFine(this.n), at: 0, tried: new Set(), retry: /** @type {number | null} */ (null),
       ms: 0, requests: 0, runs: 0, done: '', t0: this.now(), pace: ThumbPlan.createPassPacer(this.clock),
       floorS: /** @type {number | null} */ (null), fullS: /** @type {number | null} */ (null),
-      /** @type {any} the fill, set once the keyframe pass has nothing left (fillNext) */
+      /** @type {any} */
       bw: null,
     };
     this.passLater(p.delayMs ?? ThumbPlan.PASS_DELAY_MS);
@@ -608,7 +530,6 @@ class ThumbService {
   /** @param {number} ms */
   passLater(ms) { this.passTimer.set(() => this.passStep(), ms); }
 
-  /** Why the pass waits now ('' when it may decode); `sweep`: for a sweep, which also waits while playing on the GPU. */
   passWhy(sweep = false) {
     const o = this.o;
     return ThumbPlan.passWhy({ on: o.passOn, hidden: o.hidden, dragging: () => this.want !== null && !!this.scrub, busy: o.busy,
@@ -616,15 +537,12 @@ class ThumbService {
       hwPlaying: () => this.hwSweeps() && !!(o.playing && o.playing()) }, sweep);
   }
 
-  /** Sweeps would use the preview decoder (as far as known before the worker opened). */
   hwSweeps() { return !!this.o.hw && !this.hwFailed && (!this.o.hwOn || this.o.hwOn()) && !this.o.request; }
 
-  /** The next sweep goes to the preview decoder. */
   hwOn() { return this.hwReady && this.hwSweeps(); }
 
   passPause(why) { this.ps.pace.pause(why); }
 
-  /** Share of the time the pass may decode after a request of this kind: sweeps more while the pointer rests on the bar, paused. */
   passDuty(sweep) {
     return ThumbPlan.passDuty({ sweep, hovering: this.want !== null, dragging: !!this.scrub,
       playing: !!(this.o.playing && this.o.playing()) });
@@ -632,7 +550,6 @@ class ThumbService {
 
   passNotBefore() { return this.ps.pace.notBefore((sweep) => this.passDuty(sweep)); }
 
-  /** Timer: watches a running pass request (cancelled when it should give way), or starts the next one. */
   passStep() {
     const ps = this.ps;
     if (!ps || ps.done || this.disposed) return;
@@ -654,7 +571,6 @@ class ThumbService {
     this.start();
   }
 
-  /** kick() with nothing to do for the pointer: sends the next pass request; true while the pass keeps the worker. */
   passKick() {
     const ps = this.ps;
     if (!ps || ps.done || this.disposed) return false;
@@ -663,14 +579,12 @@ class ThumbService {
     if (why) {
       this.passPause(why);
       this.passLater(ThumbPlan.PASS_RETRY_MS);
-      // A short busy spell keeps the worker; hidden, another clock tile or a long pause let it close.
       return why === 'busy' && ps.pace.keepsWorker(this.o.idleMs ?? ThumbPlan.IDLE_MS);
     }
     const slot = this.passNext();
     const sweep = slot === null ? this.fillNext() : null;
     if (slot === null && !sweep) { this.passDone('complete'); return false; }
     const at = this.passNotBefore();
-    // Looked at again within the retry: the pointer coming or going changes the pace.
     if (at > now) { ps.pace.resume(); this.passLater(Math.min(at - now, ThumbPlan.PASS_RETRY_MS)); return true; }
     if (sweep) {
       const waits = this.passWhy(true);
@@ -698,20 +612,17 @@ class ThumbService {
 
   passNext() { return ThumbPlan.passNext(this.ps, (s) => this.need(s)); }
 
-  /** Host only: keyframe runs when they pay off. */
   runMode() { return !!this.o.request && ThumbPlan.runsPay(this.keys, this.X); }
 
   /** @param {number} slot */
   runFrom(slot) { return ThumbPlan.runFrom(slot, this.ps.tried, (s) => this.need(s)); }
 
-  /** After a pass reply: its cost (wall time, or the reported CPU when that is more) sets the pause before the next. */
   passAfter(req, m) {
     const ps = this.ps;
     if (!req.pass || !ps) return;
     const ms = ps.pace.record(req.t, m.cpu, req.mode === 'sweep');
     const cancelled = m.cancelled || req.cancelSent;
     if (req.mode === 'sweep') {
-      // A cancelled sweep starts again from its first slot still without a picture.
       ps.bw.ms += ms;
       if (Number.isFinite(m.cpu)) ps.bw.cpu += m.cpu;
       if (m.gpu) ps.bw.gpu = m.gpu;
@@ -733,21 +644,18 @@ class ThumbService {
     this.log(`pass ${why}: ${this.answered()} of ${this.n} places, ${ps.requests} asks (${ps.runs} runs), ${Math.round(ps.ms)} ms decoding in ${Math.round(this.now() - ps.t0)} ms${fill}`);
   }
 
-  /** Whether `slot` never had a picture inside it (what the fill gives it). */
   ownNeed(slot) { return !this.owned.has(slot); }
 
   /** @param {number} time */
   keyBefore(time) { return this.kx.before(time); }
 
   /**
-   * The fill's next sweep once the keyframe pass has nothing left (ThumbPlan.fillPlan: the floor, then the rest).
    * @returns {{slot: number, t: number, to: number, gpu: boolean} | null}
    */
   fillNext() {
     const ps = this.ps;
     const now = this.now();
     if (!ps.bw) {
-      // Cost per frame: the refines' (or the engine's first guess) until a sweep measures it.
       ps.bw = { state: 'running', frameMs: this.frameMs, ms: 0, cpu: 0, requests: 0, pictures: 0, gpu: '',
         tried: new Set(), floor: this.grid.floorSlots() };
     }
@@ -765,7 +673,6 @@ class ThumbService {
     return plan.sweep;
   }
 
-  /** A sweep reply: pictures for slots that never had one; its cost per frame replaces the guess. */
   async onSweep(req, m) {
     const bw = this.ps && this.ps.bw;
     const ok = !m.cancelled && !req.cancelSent;
@@ -803,7 +710,6 @@ class ThumbService {
     this.kick();
   }
 
-  /** Slots with a picture (or known to have none). */
   answered() {
     let n = 0;
     for (let s = 0; s < this.n; s++) if (!this.need(s)) n++;
@@ -824,7 +730,6 @@ class ThumbService {
   /** @param {number} n */
   static coarseToFine(n) { return ThumbPlan.coarseToFine(n); }
 
-  /** Native backend: one cancellable thumbnail from the extension host. */
   async requestHost(req) {
     let r = null;
     try {
@@ -834,19 +739,16 @@ class ThumbService {
     this.onThumb({ ...r, id: req.id, ms: Math.round(this.now() - req.t) });
   }
 
-  /** The nearest slot around the pointer without a picture (within the radius), or null. */
   nextNear() {
     if (this.scrub || this.o.remote || this.want === null) return null;
     return ThumbPlan.nearestOpen(this.want, this.n, this.o.radius ?? ThumbPlan.NEAR_RADIUS, (s) => this.need(s));
   }
 
-  /** A keyframe entry already in the list at time `kt`. */
   keyAt(kt) {
     const e = this.list[this.index(kt)];
     return e && e.t === kt && e.kind === 'key' ? e : null;
   }
 
-  /** A reply's picture as a bitmap and its JPEG (null for RGBA or a bitmap), or null when the reply has none that fits. */
   async picture(m) {
     if (m.bmp) {
       const fits = m.bmp.width === m.w && m.bmp.height === m.h && m.w > 0 && m.w <= this.box.w && m.h > 0 && m.h <= this.box.h;
@@ -866,7 +768,6 @@ class ThumbService {
     } catch (err) { this.log(`bitmap failed: ${err}`); return null; }
   }
 
-  /** Adds a decoded picture to the list. */
   add(t, kind, p, w, h) {
     /** @type {Entry} */
     const e = { t, kind, end: t, jpeg: p.blob, bmp: p.bmp, w, h, rot: this.rot, used: this.now() };
@@ -875,7 +776,6 @@ class ThumbService {
     return e;
   }
 
-  /** A refine reply: the exact picture becomes a frame entry; its cost teaches frameMs. */
   async onRefine(req, m) {
     const p = !m.cancelled && !req.cancelSent && Number.isFinite(m.kt) ? await this.picture(m) : null;
     if (this.inflight !== req) { if (p) p.bmp.close(); return; }
@@ -902,7 +802,6 @@ class ThumbService {
     this.kick();
   }
 
-  /** A host run: consecutive keyframes, so each teaches the next (and the last none when the run reached the end). */
   async onRun(req, m) {
     const pics = [];
     if (!m.cancelled && !req.cancelSent && Number.isFinite(m.kt)) {
@@ -930,11 +829,9 @@ class ThumbService {
     if (req.mode === 'sweep') { await this.onSweep(req, m); return; }
     if (!m.cancelled && !req.cancelSent) {
       const asked = req.at;
-      // A timestamp-less picture stands for the asked time (this slot only).
       const kt = Number.isFinite(m.kt) ? m.kt : asked;
       const next = m.next && Number.isFinite(m.next.kt) && m.next.kt > kt ? m.next : null;
       if (Number.isFinite(m.kt)) {
-        // A 'near' reply knows the keyframe after (kn, or the host decoded it; null: none to the end).
         const kn = Number.isFinite(m.kn) || m.kn === null ? m.kn : next ? next.kt : undefined;
         this.addKey(Number.isFinite(m.kp) ? m.kp : kt, kn);
         if (Number.isFinite(kn)) this.addKey(kn);
@@ -954,7 +851,6 @@ class ThumbService {
         if (p && this.inflight === req) this.add(next.kt, 'key', p, m.w, m.h); else if (p) p.bmp.close();
         if (this.inflight !== req) return;
       }
-      // The slot's answer: the nearer of the two keyframes a 'near' reply brought.
       const T = this.target(req.slot);
       const alt = next && this.keyAt(next.kt);
       if (alt && (!e || alt.t - T < T - e.t)) e = alt;
@@ -979,7 +875,6 @@ class ThumbService {
   }
 
   /**
-   * Draws a picture from hover() into a canvas, turned like the video.
    * @param {HTMLCanvasElement} cv
    * @param {{bmp: ImageBitmap, w: number, h: number, rot: number}} p
    */
