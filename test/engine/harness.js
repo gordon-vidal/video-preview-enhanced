@@ -106,7 +106,7 @@ async function open(file, o = {}) {
   const fd = fs.openSync(file, 'r');
   const logs = [];
   const messages = [];
-  const P = { file, name: path.basename(file), logs, messages, shown: null, uploads: 0, ab: AB.create() };
+  const P = { file, name: path.basename(file), logs, messages, hostMessages: [], shown: null, uploads: 0, ab: AB.create() };
   const gl = fakeGl((y, w, h, deep) => { P.shown = { y, w, h, deep }; P.uploads++; });
   const canvas = { getContext: () => gl, width: 0, height: 0, hidden: false, style: {}, getBoundingClientRect: () => ({ width: 640, height: 360 }) };
   if (o.pool === false) delete globalThis.DecoderPool; // eslint-disable-line no-param-reassign
@@ -114,8 +114,9 @@ async function open(file, o = {}) {
   const engine = globalThis.createEngine({
     vscode: {
       postMessage: (m) => {
+        if (m.type !== 'readBlock') { P.hostMessages.push(m); return; }
         // P.stallReads: reads go unanswered from then on (a stalled feed: no data and no end of file).
-        if (m.type !== 'readBlock' || !P.player || P.stallReads) return;
+        if (!P.player || P.stallReads) return;
         setImmediate(() => {
           if (P.closed) return;
           const n = Math.max(0, Math.min(m.len, size - m.pos));

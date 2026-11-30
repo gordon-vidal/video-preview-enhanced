@@ -252,6 +252,7 @@ const engine = [
     .map((f) => ({ file: rel('test/engine', f), needs: ['ffmpeg'], sources: ENGINE_SRC })),
   { file: 'test/engine/compare_metrics.js', needs: ['ffmpeg'], sources: [...ENGINE_SRC, 'media/compare-metrics.js'] },
   { file: 'test/engine/decoder_port.js', media: ['vp8_2s.webm', 's_h264.mp4'], sources: [...ENGINE_SRC, 'test/lib/decoder_port_contract.js'] },
+  { file: 'test/engine/host_seam.js', media: ['vp8_2s.webm'], sources: ENGINE_SRC },
   { file: 'test/engine/scrub.js', needs: ['ffmpeg'], media: ['s_h264.mp4'], sources: ENGINE_SRC },
   { file: 'test/engine/continuity_fuzz.js', needs: ['ffmpeg'], sources: ENGINE_SRC },
   { file: 'test/engine/chaos.js', needs: ['ffmpeg'], sources: [...ENGINE_SRC, 'test/media/make_heavy_media.js'],
