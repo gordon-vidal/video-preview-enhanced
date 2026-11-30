@@ -1,17 +1,11 @@
 // @ts-check
-// The player's panels: the settings panel behind the cog (speed, loop,
-// A-B loop, subtitles, audio track, copy frame, keyboard shortcuts, jump sizes, tools), the speed
-// panel, the subtitles and audio-track pages, the file facts (i) and the keyboard shortcuts sheet (?).
-// One panel at a time, anchored above the bar's right end; each bar button toggles its own page.
-// The facts are plain words from what the player already knows (VpeControls.facts, also used by
-// test/host/controls_test.js). Colours come from the VS Code theme (media/player.css).
 'use strict';
 /* exported VpeControls */
 const VpeControls = (() => {
   const PIC = typeof VpePicture !== 'undefined' ? VpePicture : require('./picture');
   /**
    * @param {HTMLElement} element @param {(text: string) => void} announce
-   * @param {AbortSignal} [signal] aborting it drops the pending hide (the page is going away)
+   * @param {AbortSignal} [signal]
    */
   function createToast(element, announce, signal) {
     let timer = 0;
@@ -50,7 +44,7 @@ const VpeControls = (() => {
     /** @type {Animation | undefined} */
     let flash;
     return (/** @type {boolean} */ playing) => {
-      // Use the visible stage bounds so scrolling a 100% picture cannot move the flash offscreen.
+      // The visible stage bounds, so scrolling a 100% picture cannot move the flash offscreen.
       const { left, top, width, height } = stage.getBoundingClientRect();
       element.style.left = `${left + width / 2}px`;
       element.style.top = `${top + height / 2}px`;
@@ -78,7 +72,6 @@ const VpeControls = (() => {
     if (bPct !== null) pinB.style.left = `${bPct}%`;
   }
 
-  /** The A / B buttons beside the time: pressed while that end of the A-B range is set. */
   function drawRangeButtons(/** @type {HTMLElement} */ btnA, /** @type {HTMLElement} */ btnB, /** @type {{a: number|null, b: number|null}} */ ab) {
     btnA.setAttribute('aria-pressed', String(ab.a !== null));
     btnB.setAttribute('aria-pressed', String(ab.b !== null));
@@ -102,41 +95,24 @@ const VpeControls = (() => {
     picture: SVG('<rect x="3" y="5" width="18" height="14" rx="1.5"></rect><rect x="8" y="9" width="8" height="6" rx="0.8"></rect>'),
     quality: SVG('<rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="M7 15v-3M11 15V9M15 15v-5M19 15V8" stroke-width="1.4"></path>'),
   };
-  /**
-   * The speed ladder: the presets in the speed panel and what the wheel over the speed button walks through
-   * (Shift+wheel and Shift+< / > keep the fine steps of SPEED_STEP).
-   */
   const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
-  /** The preset chips in the speed popover: the most used speeds, one row (maintainer, 2026-11-27). */
   const PANEL_SPEEDS = [0.5, 1, 1.5, 2];
-  /** How long a peeked popover stays after the last peek, then how long it fades (create's peek). */
   const PEEK_MS = 1500, FADE_MS = 200;
   const SPEED_MIN = 0.25, SPEED_MAX = 4, SPEED_STEP = 0.05;
-  /**
-   * The next preset above (dir 1) or below (dir -1) a speed: a speed between two presets goes to the nearer one in
-   * that direction; the ends stay where they are.
-   */
   const presetRate = (r, dir) => {
     const v = Number(r);
     if (dir > 0) return SPEEDS.find((p) => p > v + 1e-6) ?? SPEEDS[SPEEDS.length - 1];
     for (let i = SPEEDS.length - 1; i >= 0; i--) if (SPEEDS[i] < v - 1e-6) return SPEEDS[i];
     return SPEEDS[0];
   };
-  /** Jump sizes: one frame or seconds (settings videoPreviewEnhanced.jump.arrow / jump.shift / jump.ctrl). */
   const NAV = ['frame', 1, 5, 10, 30];
   const navName = (v) => (v === 'frame' ? '1 frame' : `${v} s`);
-  /**
-   * Step sizes of the buttons beside Play, picked with the small badge on them (this tab only, like the picture
-   * size button): one frame, five frames, or seconds. Until a pick the setting stepButtons decides (stepSizeOf).
-   */
   const STEP_SIZES = ['frame', 'frames5', 1, 5, 10];
   const stepName = (v) => (v === 'frame' ? '1 frame' : v === 'frames5' ? '5 frames' : `${v} s`);
   const stepBadge = (v) => (v === 'frame' ? '1f' : v === 'frames5' ? '5f' : `${v}s`);
   /** @param {{stepSize?: any, stepButtons?: string, jump: {ctrl: any}}} p */
   const stepSizeOf = (p) => (p.stepSize !== undefined && p.stepSize !== null ? p.stepSize : p.stepButtons === 'jump' ? p.jump.ctrl : 'frame');
-  /** How many frames (n) or seconds (s) one press of a step button moves. */
   const stepAmount = (v) => (v === 'frame' ? { n: 1 } : v === 'frames5' ? { n: 5 } : { s: Number(v) });
-  /** The badges on the two step buttons: the size, quiet at the default one frame (data-default, media/player.css). */
   function drawStepBadges(/** @type {HTMLElement[]} */ badges, v) {
     for (const b of badges) {
       if (!b) continue;
@@ -146,10 +122,7 @@ const VpeControls = (() => {
       b.setAttribute('aria-label', `Step size: ${stepName(v)}`);
     }
   }
-  /**
-   * The volume slider folds behind Mute (media/player.css .vol-wrap); while it is dragged its wrapper keeps it open
-   * (.dragging), so a drag that leaves the pair does not shut the slider under the pointer.
-   */
+  /** The wrapper keeps .dragging so a drag that leaves Mute + slider does not fold the slider under the pointer. */
   function holdVolumeOpen(/** @type {HTMLElement} */ input) {
     const wrap = input.closest('.vol-wrap');
     const win = input.ownerDocument.defaultView;
@@ -166,7 +139,6 @@ const VpeControls = (() => {
       win.addEventListener('pointercancel', end, true);
     });
   }
-  /** Tooltips and labels of the buttons beside Play for the step size (stepSizeOf), else prefs.stepButtons. */
   const stepTips = (p) => {
     const ctrl = /Mac/i.test((typeof navigator !== 'undefined' && navigator.platform) || '') ? 'Cmd' : 'Ctrl';
     if (p.stepSize !== undefined && p.stepSize !== null && p.stepSize !== 'frame') {
@@ -187,13 +159,9 @@ const VpeControls = (() => {
     return { back: 'Previous frame  ,', fwd: 'Next frame  .', backLabel: 'Previous frame', fwdLabel: 'Next frame' };
   };
   const speedText = (v) => `${+Number(v).toFixed(2)}×`;
-  /**
-   * Speeds the player offers: 0.25–4× in steps of 0.05, the range in which the sound keeps its pitch
-   * (timestretch.js), so the sound never drops out because of the speed.
-   */
+  /** 0.25–4× in 0.05 steps: the range where timestretch.js keeps the pitch, so the sound never drops out. */
   const clampRate = (r) => Math.min(SPEED_MAX, Math.max(SPEED_MIN, Math.round(Number(r) * 20) / 20));
 
-  // ---- file facts in plain words ------------------------------------------------------------
   const VCODEC = {
     h264: 'H.264 (AVC)', hevc: 'HEVC (H.265)', av1: 'AV1', vp9: 'VP9', vp8: 'VP8', mpeg2video: 'MPEG-2', mpeg1video: 'MPEG-1',
     mpeg4: 'MPEG-4 Part 2', msmpeg4v3: 'MPEG-4 (DivX 3)', prores: 'Apple ProRes', dnxhd: 'Avid DNxHD / DNxHR', mjpeg: 'Motion JPEG',
@@ -229,10 +197,7 @@ const VpeControls = (() => {
   }
   const fpsText = (f) => `${+Number(f).toFixed(Math.abs(f - Math.round(f)) < 0.005 ? 0 : 2)} frames per second`;
 
-  // ---- HLS quality (variants of a master playlist) -------------------------------------------
-  /** "1080p", else the bit rate when the playlist gives no picture size. */
   const variantName = (v) => (v.height ? `${v.height}p` : v.bandwidth ? rateText(v.bandwidth).replace(/^about /, '') : `Variant ${v.id + 1}`);
-  /** The rows of the Quality page: Auto, then the variants from the largest picture (and rate) down; duplicates once. */
   function qualityRows(q) {
     const cur = q.variants.find((v) => v.id === q.current);
     const seen = new Set();
@@ -253,14 +218,12 @@ const VpeControls = (() => {
       })),
     ];
   }
-  /** The ⚙ row's value: "Auto (720p)" or "720p". */
   function qualityLabel(q) {
     const cur = q.variants.find((v) => v.id === q.current);
     return q.pick === 'auto' ? `Auto${cur ? ` (${variantName(cur)})` : ''}` : cur ? variantName(cur) : '';
   }
 
   /**
-   * The facts of the info panel.
    * @param {{ name: string, size?: number, duration?: number, width?: number, height?: number, fps?: number,
    *   info?: any, vmode?: string, amode?: string, native?: boolean, remoteStream?: boolean, frames?: boolean, tracks?: any, subFiles?: number,
    *   stream?: { host: string, live?: boolean, variant?: { width: number, height: number, bandwidth: number } | null } | null }} o
@@ -306,18 +269,15 @@ const VpeControls = (() => {
     else if (o.vmode === 'soft') by = 'the built-in decoder (WebAssembly, on the processor)';
     else if (o.amode === 'webcodecs' || o.amode === 'soft') by = 'the built-in decoder';
     if (by) rows.push(['Played by', by]);
-    // A URL: where it comes from and that it streams, instead of a file size (a live stream has no length).
     const st = o.stream;
     const sub = st ? [st.host, st.live ? 'live stream' : 'stream', st.live ? '' : durText(o.duration || 0)] : [o.size ? sizeText(o.size) : '', durText(o.duration || 0)];
     if (st && st.variant) rows.push(['Stream', `HLS variant ${st.variant.width && st.variant.height ? `${st.variant.width} × ${st.variant.height}, ` : ''}${rateText(st.variant.bandwidth)}`]);
     return { title: o.name || '', sub: sub.filter(Boolean).join(' · '), rows };
   }
 
-  // ---- the keyboard shortcuts sheet ----------------------------------------------------------
   const ctrlName = /Mac/i.test((typeof navigator !== 'undefined' && navigator.platform) || '') ? 'Cmd' : 'Ctrl';
   function keyGroups(p) {
     if (p.compare) {
-      // Compare (media/compare.js): one bar for all videos.
       return [
         { title: 'Playback', rows: [['Play / pause (all)', 'Space', 'K'], ['Click a video', 'Play / pause'], [`Speed −/+ ${SPEED_STEP}`, 'Shift+<', 'Shift+>'], ['Loop', 'R'], ['A–B range start / end', 'A', 'B']] },
         { title: 'Seek', rows: [[`Back / forward ${navName(p.jump.arrow)}`, '←', '→'], [`Back / forward ${navName(p.jump.shift)}`, 'Shift+←', 'Shift+→'], [`Back / forward ${navName(p.jump.ctrl)}`, `${ctrlName}+←`, `${ctrlName}+→`], ['Back / forward 10 s', 'J', 'L'], ['Start / end', 'Home', 'End']] },
@@ -339,9 +299,6 @@ const VpeControls = (() => {
   }
 
   /**
-   * The remote Live transcode chip (#remoteLiveBtn): shown only in remote windows while a video plays through
-   * Live transcode, so a local window stays quiet. It names the picture height and bitrate cap, or the quality
-   * ladder's direction while it changes, and opens the Live transcode page (Auto / Always / Off, max bitrate).
    * @param {{ remote?: boolean, active?: boolean, height?: number, transcode?: any }} o
    */
   function remoteChipState(o) {
@@ -352,7 +309,6 @@ const VpeControls = (() => {
     const res = h > 0 ? `${h}p` : '';
     const kbps = Number(tc.maxKbps) || 0;
     const rate = kbps >= 1000 ? `${+(kbps / 1000).toFixed(1)} Mb/s` : kbps > 0 ? `${Math.round(kbps)} kb/s` : '';
-    // A resolution fixed for this video (⚙ › Live transcode › Resolution): the ladder does not move it.
     const locked = Number(tc.locked) > 0;
     const lowered = !locked && tc.tier > 0;
     let text;
@@ -369,12 +325,10 @@ const VpeControls = (() => {
     return { visible: true, text, title, ariaLabel, adapting: !!((dir && !locked) || lowered) };
   }
 
-  /** Live transcode heights a video can be fixed at (src/transcode_policy.js RESOLUTIONS). */
+  /** Must match src/transcode_policy.js RESOLUTIONS. */
   const TRANSCODE_HEIGHTS = [2160, 1440, 1080, 720, 480, 360];
   /**
-   * The Resolution chips of ⚙ › Live transcode: Auto, then the heights up to the source's (up to 1080p when it is not
-   * known), and the current one even when it is above the source (a saved default), so the checked chip is shown.
-   * @param {number} source the source video's height (0: unknown) @param {number} current 0 = Auto
+   * @param {number} source 0: unknown @param {number} current 0: Auto
    * @returns {{ h: number, label: string }[]}
    */
   function resolutionChoices(source, current) {
@@ -392,7 +346,6 @@ const VpeControls = (() => {
    */
   function create(env) {
     const { panel, sheet, bar, buttons, onShow, onHide } = env;
-    // Listeners on the page's own nodes (the panel, the sheet, the window) end with env.signal.
     const life = { signal: env.signal };
     /** @type {null|'main'|'autoplay'|'speed'|'ab'|'inspect'|'picture'|'transcode'|'subs'|'audio'|'quality'|'info'|'step'} */
     let view = null;
@@ -422,11 +375,8 @@ const VpeControls = (() => {
       b.addEventListener('click', (e) => { e.stopPropagation(); onClick(e); });
       return b;
     };
-    /** A page's title row: back to `to` (the main page, or a compare page's parent). */
     const head = (title, to = 'main') => btn('row head', title, () => show(to), { icon: ICON.back, aria: { 'aria-label': `Back from ${title}` } });
     /**
-     * Stepper: [name] − value + in one row of chips. With reset, the value is a chip that resets; without, plain text
-     * (taking the middle when there is no name). down / up label the − / + buttons.
      * @param {{ name: string, value: string, minus: () => void, plus: () => void, reset?: () => void, showName?: boolean, down?: string, up?: string }} o
      */
     const stepper = (o) => {
@@ -446,15 +396,10 @@ const VpeControls = (() => {
     };
     const heading = (t) => { const h = el('div', 'phead', t); h.setAttribute('aria-hidden', 'true'); return h; };
 
-    /**
-     * The main page, in three groups: Playback (everyday controls), Tools (two sub-pages: A–B Range, with its
-     * exports, and Inspection) and the footer links. The jump sizes live in VS Code's settings only.
-     */
     function renderMain(s) {
       const f = document.createDocumentFragment();
       f.appendChild(heading('Playback'));
       if (s.autoplay) {
-        // The player: Off / Play next in folder / Loop (setting onEnd; media/autoplay.js), the rail footer's choice too.
         f.appendChild(btn('row', 'Autoplay', () => show('autoplay'), { icon: ICON.loop, value: s.autoplay.label, chev: true, aria: { 'aria-label': `Autoplay, ${s.autoplay.label}` } }));
       } else {
         const loop = btn('row', 'Repeat video', () => { env.act.loop(); render(); }, { icon: ICON.loop, aria: { role: 'switch', 'aria-checked': String(!!s.loop) } });
@@ -463,12 +408,10 @@ const VpeControls = (() => {
       }
       f.appendChild(btn('row', 'Speed', () => show('speed'), { icon: ICON.speed, value: speedText(s.rate), chev: true }));
       if (s.compare) {
-        // Compare (media/compare.js): the sound comes from one video, chosen in the Compare panel.
         f.appendChild(btn('row', 'Sound', () => show('cmp', buttons.cmp), { icon: ICON.audio, value: s.compare.soundLabel, chev: true }));
       } else {
         f.appendChild(btn('row', 'Subtitles', () => show('subs'), { icon: ICON.subs, value: s.subsLabel, chev: true }));
         f.appendChild(btn('row', 'Audio track', () => show('audio'), { icon: ICON.audio, value: s.audioLabel, chev: true }));
-        // An HLS stream with several variants: the picture quality (the stream reopens at that variant).
         if (s.quality) f.appendChild(btn('row', 'Quality', () => show('quality'), { icon: ICON.quality, value: qualityLabel(s.quality), chev: true }));
       }
       if (s.picture) f.appendChild(btn('row', 'Picture size', () => show('picture'), { icon: ICON.picture, value: `${PIC.name(s.picture.mode)}${s.picture.pct !== null ? ` · ${s.picture.pct}%` : ''}`, chev: true, aria: { 'aria-label': `Picture size, ${PIC.name(s.picture.mode)}` } }));
@@ -479,7 +422,6 @@ const VpeControls = (() => {
         const modeName = tm === 'auto' ? 'Auto' : tm === 'always' ? 'Always' : 'Off';
         f.appendChild(btn('row', 'Live transcode', () => show('transcode'), { icon: ICON.quality, value: `${modeName}${res}${mbps}`, chev: true, aria: { 'aria-label': `Live transcode, ${modeName}${res}${mbps}` } }));
       }
-      // Tools that are neither inspection nor A–B (Compare): a row of their own.
       for (const t of (s.tools || []).filter((x) => !x.group)) {
         const b = btn('row', t.title || t.label, () => { if (!t.keepOpen) close(false); t.run(); }, { value: t.note, chev: !!t.keepOpen });
         if (t.ariaLabel) b.setAttribute('aria-label', t.ariaLabel);
@@ -495,10 +437,8 @@ const VpeControls = (() => {
         f.appendChild(ab);
       }
       const insp = inspectTools(s);
-      // The name lists the tools this page offers (Compare has no pixel inspector: X swaps sides there).
       if (insp.length) f.appendChild(btn('row', 'Inspection', () => show('inspect'), { icon: ICON.inspect, value: insp.map((t) => t.key).join(' '), chev: true, aria: { 'aria-label': `Inspection: ${insp.map((t) => { const n = t.title || t.label; return n.charAt(0).toLowerCase() + n.slice(1); }).join(', ')}` } }));
       f.appendChild(el('div', 'sep'));
-      // Plays an http(s) link or HLS / DASH stream in a new tab (docs/urls.md); the URL is typed in VS Code's input box.
       if (env.act.openUrl) f.appendChild(btn('row', 'Open video URL…', () => { close(false); env.act.openUrl(); }, { icon: ICON.globe }));
       if (s.canExternal && env.act.external) f.appendChild(btn('row', 'Open in system player', () => { close(false); env.act.external(); }, { icon: ICON.external }));
       f.appendChild(btn('row', 'Keyboard shortcuts', () => openSheet(buttons.cog), { icon: ICON.keys, kbd: '?', aria: { 'aria-haspopup': 'dialog' } }));
@@ -510,7 +450,6 @@ const VpeControls = (() => {
 
     const inspectTools = (s) => (s.tools || []).filter((t) => t.group === 'inspect');
 
-    /** A–B Range: the range itself and everything that uses it (exports), in one place. Keys A and B work anywhere. */
     function renderAB(s) {
       const f = document.createDocumentFragment();
       f.appendChild(head('A–B Range'));
@@ -532,7 +471,6 @@ const VpeControls = (() => {
       return f;
     }
 
-    /** Inspection: the pixel and codec tools, each with its key (they stay one key away). */
     function renderInspect(s) {
       const f = document.createDocumentFragment();
       f.appendChild(head('Inspection'));
@@ -544,11 +482,6 @@ const VpeControls = (() => {
       return f;
     }
 
-    /**
-     * The speed page (maintainer's pick "A2", 2026-11-27), from blocks: a stepper (− speed +), the slider (the volume
-     * bar's look) and one row of preset chips. From the speed button it is a popover (POPOVERS); from ⚙ a page with a
-     * title to go back. The keys are in the shortcut sheet, not here.
-     */
     function renderSpeed(s) {
       const f = document.createDocumentFragment();
       if (!popover()) f.appendChild(head('Speed'));
@@ -564,7 +497,6 @@ const VpeControls = (() => {
       input.dataset.nav = '1';
       sl.appendChild(input);
       f.append(top, sl);
-      // The most used speeds as one row of chips; 1× is the way back to normal.
       const box = el('div', 'jbox');
       const presets = el('div', 'jopts one-row');
       presets.setAttribute('role', 'group');
@@ -574,8 +506,7 @@ const VpeControls = (() => {
       }
       box.appendChild(presets);
       f.appendChild(box);
-      // Apply the rate without rebuilding the panel while the slider owns the pointer; the wheel steps it, as on
-      // the volume bar.
+      // No render() while the slider owns the pointer: rebuilding the panel would end the drag.
       speedDrag = VpeRangeDrag.bind(input);
       VpeRangeDrag.wheelStep(input, (dir) => { env.act.stepRate(dir); render(); });
       input.addEventListener('input', () => {
@@ -605,7 +536,6 @@ const VpeControls = (() => {
       return f;
     }
 
-    /** Autoplay: what happens at the end of the video. "Play next in folder" only for a file in a folder. */
     function renderAutoplay(s) {
       const f = document.createDocumentFragment();
       f.appendChild(head('Autoplay'));
@@ -625,11 +555,10 @@ const VpeControls = (() => {
       return f;
     }
 
-    /** The step size popover (badge on ◀| / |▶): the sizes; a pick applies to both buttons and closes it. */
     function renderStep(s) {
       const f = document.createDocumentFragment();
       const cur = s.stepSize;
-      const sizes = STEP_SIZES.includes(cur) ? STEP_SIZES : [...STEP_SIZES, cur]; // e.g. 30 s from the setting
+      const sizes = STEP_SIZES.includes(cur) ? STEP_SIZES : [...STEP_SIZES, cur];
       const g = radios('Step size', sizes.map((v) => ({ label: stepName(v), checked: v === cur, pick: () => { env.act.stepSize(v); close(true); } })));
       f.appendChild(g);
       return f;
@@ -680,7 +609,6 @@ const VpeControls = (() => {
         { label: 'Off', sub: 'Never transcode', checked: tc.mode === 'off', pick: () => env.act.setTranscode('off') },
       ]));
       f.appendChild(el('div', 'sep'));
-      // This video's resolution, while it plays through Live transcode (Compare sizes its tiles itself: no act).
       if (tc.active && env.act.setTranscodeResolution) {
         const cur = Number(tc.resolution) || 0;
         const rbox = el('div', 'jbox');
@@ -703,7 +631,7 @@ const VpeControls = (() => {
           row.appendChild(btn('secondary vpe-btn', `Save ${name} as default`, () => { env.act.saveTranscodeResolution(cur); render(); }, {
             aria: { 'aria-label': `Save ${name} as the default Live transcode resolution for new videos` },
           }));
-          const pad = el('div', 'jbox'); // (the panel's side padding)
+          const pad = el('div', 'jbox');
           pad.appendChild(row);
           f.appendChild(pad);
         }
@@ -744,7 +672,6 @@ const VpeControls = (() => {
       const f = document.createDocumentFragment();
       const d = s.facts;
       if (s.infoTabs) {
-        // Compare: one tab per video (A, B, ...).
         const tabs = el('div', 'seg');
         tabs.setAttribute('role', 'tablist');
         s.infoTabs.keys.forEach((k, i) => tabs.appendChild(btn('', k, () => { s.infoTabs.pick(i); render(); }, { aria: { role: 'tab', 'aria-selected': String(i === s.infoTabs.sel), 'aria-pressed': String(i === s.infoTabs.sel), 'aria-label': `About ${k}` } })));
@@ -764,17 +691,8 @@ const VpeControls = (() => {
       return f;
     }
 
-    /**
-     * Popovers: pages that sit right above the bar button that opened them, without a title row. Others open at the
-     * bar's right end. view → the env.buttons keys that open it as a popover.
-     */
     const POPOVERS = { step: ['stepPrev', 'stepNext'], speed: ['rate'], subs: ['tracks'] };
     const popover = () => !!opener && !!view && (POPOVERS[view] || []).some((k) => buttons[k] === opener);
-    /**
-     * Peek: a popover opened for a moment without taking focus (the wheel over the speed button). It fades out
-     * PEEK_MS after the last peek; pointing into it, pressing in it or focusing it keeps it open, and a click on its
-     * button then keeps it too (toggle). A page opened another way is left alone.
-     */
     let peeking = false, peekTimer = 0, fading = false;
     env.signal?.addEventListener('abort', () => { if (peekTimer) window.clearTimeout(peekTimer); peekTimer = 0; }, { once: true });
     const setFading = (on) => { fading = on; panel.className = panel.className.replace(/ fading/g, '') + (on ? ' fading' : ''); };
@@ -796,10 +714,7 @@ const VpeControls = (() => {
     }
     if (panel.addEventListener) for (const ev of ['pointerenter', 'pointerdown', 'focusin']) panel.addEventListener(ev, () => { if (peeking) stopPeek(); }, life);
     const LABEL = { main: 'Player settings', autoplay: 'Autoplay', speed: 'Speed', ab: 'A–B Range', inspect: 'Inspection', picture: 'Picture size', transcode: 'Live transcode', subs: 'Subtitles', audio: 'Audio track', quality: 'Quality', info: 'About this video', step: 'Step size' };
-    /**
-     * Pages a page adds (compare's panel and its per-video page): { label, render(s, kit), parent?, button? }.
-     * `button`: the bar button (env.buttons key) that shows it open; `parent`: where Esc goes.
-     */
+    /** env.views pages: { label, render(s, kit), parent? (where Esc goes), button? (env.buttons key shown open) }. */
     const VIEWS = env.views || {};
     const sw = (on) => { const x = el('span', `switch${on ? ' on' : ''}`); x.appendChild(el('span', 'knob')); return x; };
     const kit = { el, btn, kbd, head, heading, sw, ICON, show: (v) => show(v), close: (r) => close(r), render: () => render(), popover: () => popover() };
@@ -825,22 +740,18 @@ const VpeControls = (() => {
       const r = bar.getBoundingClientRect();
       panel.style.bottom = `${Math.max(8, window.innerHeight - r.top + 8)}px`;
       panel.style.maxHeight = `${Math.max(120, r.top - 16)}px`;
-      // A popover sits right above the button it was opened from; the other pages at the bar's right end.
       if (popover() && opener) {
         const o = opener.getBoundingClientRect();
         const w = panel.offsetWidth;
         panel.style.left = `${Math.round(Math.max(8, Math.min(window.innerWidth - w - 8, o.left + o.width / 2 - w / 2)))}px`;
         panel.style.right = 'auto';
-        // Floating UI follows the button from here (the bar's bottom edge keeps the vertical position).
+        // axis 'x': the bar's bottom edge keeps the vertical position.
         if (engine() && !follow) follow = engine().positionAnchored(opener, panel, { placement: 'top', padding: 8, axis: 'x' });
       } else { unfollow(); panel.style.left = ''; panel.style.right = ''; }
     }
-    /** The webview UI bundle's overlay engine (media/ui/floating.ts), when the page loaded it. */
     const engine = () => /** @type {any} */ (globalThis).VpeWebviewUi?.showTopLayer ? /** @type {any} */ (globalThis).VpeWebviewUi : null;
-    /** Stops following the opener button (a popover only). */
     let follow = null;
     function unfollow() { if (follow) follow(); follow = null; }
-    /** Bar buttons show which panel is open. */
     function sync() {
       const set = (b, on) => { if (b) { b.setAttribute('aria-expanded', String(on)); b.classList.toggle('open', on); } };
       const own = view && VIEWS[view] ? VIEWS[view].button : null;
@@ -853,7 +764,6 @@ const VpeControls = (() => {
       set(buttons.rate, view === 'speed' && opener === buttons.rate);
       set(buttons.tracks, view === 'subs' && opener === buttons.tracks);
     }
-    /** Opens (or switches to) a page; focus moves into it unless `focus` is false (peek). */
     function show(v, from, focus = true) {
       const leavingSubs = view === 'subs' && (v !== view || (from !== undefined && from !== opener));
       if (from !== undefined) { opener = from; unfollow(); }
@@ -870,9 +780,8 @@ const VpeControls = (() => {
       const first = /** @type {HTMLElement|null} */ (selected || panel.querySelector('[data-nav]'));
       if (first && focus) first.focus();
     }
-    /** A bar button: opens its page, or closes it when it is the page shown. */
     function toggle(v, from) {
-      if (view === v && peeking) { stopPeek(); show(v, from); return; } // a click on a peeked popover keeps it
+      if (view === v && peeking) { stopPeek(); show(v, from); return; }
       if (view === v) { close(true); return; }
       show(v, from);
     }
@@ -964,15 +873,12 @@ const VpeControls = (() => {
         default: handled = false;
       }
       if (handled) e.preventDefault();
-      // Navigation and activation stay in the panel (a focused button clicks itself on Enter / Space;
-      // the speed slider keeps its arrows); other keys (letters, ?) reach the player.
+      // Enter / Space click the focused button and the slider keeps its keys; other keys (letters, ?) reach the player.
       if (handled || e.key === 'Enter' || e.key === ' ' || (onSlider && /^Arrow|^Home$|^End$|^Page/.test(e.key))) e.stopPropagation();
     }, life);
     window.addEventListener('resize', () => { if (view) place(); }, life);
 
-    // Click outside: a press anywhere but the open panel and the bar's panel buttons closes the panel (the
-    // buttons toggle their own page). The control that was pressed still works (Mute, Seek, Play, ...). A press
-    // in the picture area only dismisses: `consumeDismiss()` tells its click handler so it does not play / pause.
+    // A press in the picture only dismisses: consumeDismiss() keeps its click from playing / pausing.
     let dismissedAtPress = false;
     document.addEventListener('pointerdown', (e) => {
       dismissedAtPress = false;
@@ -986,13 +892,11 @@ const VpeControls = (() => {
 
     return {
       toggle, show, peek, close, render, openSheet, closeSheet,
-      /** True once after a press outside the bar closed a panel: the click that follows was the dismissal. */
       consumeDismiss: () => { const d = dismissedAtPress; dismissedAtPress = false; return d; },
       toggleSheet: () => { if (sheet.hidden) openSheet(); else closeSheet(true); },
       view: () => view, sheetOpen: () => !sheet.hidden,
       anyOpen: () => !!view || !sheet.hidden,
       closeAll: (refocus) => { close(refocus); closeSheet(refocus); },
-      /** Re-renders an open page when the player's state changes (tracks found, speed key…). */
       refresh: () => { if (view) render(); else sync(); },
     };
   }

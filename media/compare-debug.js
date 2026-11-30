@@ -52,11 +52,7 @@
    */
 
   /**
-   * The stage's cell elements as the viewer sees them, one group per cell: in layout order (rows top to bottom, then
-   * left to right), not in the order they were made. The unified page keeps a tile's element across reorder, swap and
-   * dock changes and only moves it (style left / top), so its DOM order is the order the tiles first appeared. A tile
-   * lifted by a drag counts where it is dragged to (its translate). The two halves of a Split Wipe are one cell, the
-   * left (split-a) first.
+   * Layout order (rows, then left to right), not DOM order: the page moves tile elements without reordering them.
    * @param {ArrayLike<any>} children
    * @returns {any[][]}
    */
@@ -75,7 +71,7 @@
       if (lift) { x += Number(lift[1]); y += Number(lift[2]); }
       return { d, i, x, y };
     });
-    // Half a pixel apart is the same row (rounding of the layout).
+    // Half a pixel apart is the same row (layout rounding).
     at.sort((a, b) => (Math.abs(a.y - b.y) > 0.5 ? a.y - b.y : Math.abs(a.x - b.x) > 0.5 ? a.x - b.x : a.i - b.i));
     return at.map((e) => [e.d]);
   }
@@ -105,13 +101,11 @@
       };
     }
 
-    // Test hook (VPE_LOG only): the host forwards debug messages from the test runner.
     function report() {
       const { tiles, clock, cells, syncMode } = getState();
       const per = (f) => tiles.map(f).join(',');
       const g = Grid.gridFor(N, st.mode);
       log(`compare report n=${N} mode=${st.mode} dock=${st.dock} heroRatio=${st.heroRatio.toFixed(2)} syncMode=${syncMode} modes=${N > 2 ? 'spotlight,grid' : 'spotlight,grid,split'} canvas=${canvas.width}x${canvas.height} grid=${g.cols}x${g.rows} max=${maxTiles()} now=${Math.round(performance.now())}`
-        // WebGL contexts in use: the compositor, the shared renderer (5+ tiles), each engine's own (2-4 tiles), metrics.
         + ` contexts=${contextCount() + tiles.filter((p) => p.gl && p.gl.gl).length}`
         + ` frame=${clock ? clock.currentFrame() + 1 : '-'} clock=${st.clock} sound=${st.sound} muted=${st.muted} split=${st.split.toFixed(3)} swap=${N === 2 && st.order[0] === 1}`
         + ` playing=${per((p) => (p.playing ? 1 : 0))} frames=${per((p) => (p.shownT === null ? '-' : frameOf(p) + 1))} shown=${per((p) => p.shownCount || 0)}`
@@ -124,7 +118,6 @@
         + ` picture=${st.pic.mode} zoom=${st.pic.zoom.toFixed(3)} cx=${st.pic.cx.toFixed(3)} cy=${st.pic.cy.toFixed(3)} factor=${frameFactor()} fulls=${cells.filter((c) => !c.add).map((c) => [c.full.x, c.full.y, c.full.w, c.full.h].map(Math.round).join('/')).join(';')} cells=${cells.filter((c) => !c.add).length} add=${cells.some((c) => c.add)} divider=${!!($('divider') && !$('divider').hidden)} panel=${controls.view() || '-'} menu=${!ui.menu.hidden}`
         + ` rate=${st.rate} loop=${st.loop} scan=${scanner.running ? 'running' : scanner.found ? `found:${scanner.found.frame + 1}` : '-'}`);
     }
-    /** What the page shows, as JSON (test hook): the bar, the open panel, the menu, the tiles' overlays. */
     function uiState() {
       const { cells, hover, syncMode, statsIds } = getState();
       const text = (e) => (e ? (e.textContent || '').replace(/\s+/g, ' ').trim() : '');
@@ -150,7 +143,6 @@
           rows: [...ui.panel.querySelectorAll('button')].map((b) => ({ label: b.getAttribute('aria-label') || text(b), pressed: b.getAttribute('aria-pressed'), checked: b.getAttribute('aria-checked') })),
         },
         sheet: ui.sheet.hidden ? null : text(ui.sheet),
-        // The folder rail (media/folder-rail.js snapshot), when the page has one.
         rail: /** @type {any} */ (window).vpeCompare?.railState?.() ?? null,
         active: document.activeElement?.id || document.activeElement?.getAttribute('aria-label'),
         menu: ui.menu.hidden ? null : { tile: Number(ui.menu.dataset.tile), items: [...ui.menu.querySelectorAll('.vpe-mi')].map((b) => text(b)) },
@@ -164,7 +156,6 @@
               label: b.getAttribute('aria-label'), disabled: b.disabled, focused: b === document.activeElement,
             })),
             hasSpot: !!one(g, '[data-act="spot"]'),
-            // The tile's Enlarge button: "Enlarge tile" (into Spotlight, or swap into it) or "Back to grid" (the main tile).
             enlarge: (() => { const b = one(g, '[data-act="enlarge"]'); return b ? b.getAttribute('title') : null; })(),
             hasRm: !!one(g, '[data-act="remove"]'),
             rmConfirm: !!one(g, '[data-act="remove"].confirm'),
@@ -218,7 +209,7 @@
         case 'panel': if (m.view) controls.show(m.view, m.view === 'main' ? ui.cog : ui.cmpBtn); else controls.closeAll(false); break;
         case 'select': st.sel = tileOr0(m.tile); break;
         case 'hover': setHover(m.tile === null || m.tile === undefined ? null : tileOr0(m.tile)); break;
-        case 'menu': { // right-click on a cell (its centre, or a fraction x of the stage width)
+        case 'menu': {
           const r = stage.getBoundingClientRect();
           const x = m.x !== undefined ? r.left + m.x * r.width : r.left + r.width / 2;
           const y = m.y !== undefined ? r.top + m.y * r.height : r.top + r.height / 2;
@@ -226,23 +217,23 @@
           target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 }));
           break;
         }
-        case 'menuPick': { // the menu item whose text starts with `label`
+        case 'menuPick': {
           const b = [...ui.menu.querySelectorAll('.vpe-mi')].find((x) => (x.querySelector('.vpe-mi-label')?.textContent || '').trim().startsWith(m.label));
           if (b) /** @type {any} */ (b).click(); else log(`menuPick: no item ${m.label}`);
           break;
         }
-        case 'click': { // a button: CSS selector, or a panel / menu button by its text
+        case 'click': {
           let el = m.sel ? document.querySelector(m.sel) : null;
           const name = (b) => (b.getAttribute('aria-label') || b.textContent || '').replace(/\s+/g, ' ').trim();
           for (const where of ['#panel', '#menu', '#cells', '#bar']) if (!el && m.text) el = [...document.querySelectorAll(`${where} button`)].find((b) => name(b).startsWith(m.text)) || null;
           if (el) /** @type {any} */ (el).click(); else log(`click: nothing for ${m.sel || m.text}`);
           break;
         }
-        case 'drag': { // the split divider dragged to fraction `x` of the picture, with pointer events
+        case 'drag': {
           const dv = $('divider');
           if (!dv || dv.hidden) { log('drag: no divider'); break; }
           const c = getState().cells[0];
-          // The divider tracks the picture as shown (letterboxing): its part inside the cell, in client pixels.
+          // The divider spans the letterboxed picture, not the whole cell.
           const o = cellsEl.getBoundingClientRect();
           const full = c.full || c.pic;
           const left = o.left + Math.max(c.x, full.x);
@@ -255,7 +246,7 @@
           ev('pointerup', left + width * m.x);
           break;
         }
-        case 'dom': { // a mouse / pointer / wheel event at client (x, y), or at an explicit target
+        case 'dom': {
           const target = m.target === 'document' ? document : m.target ? $(m.target) : document.elementFromPoint(m.x, m.y);
           if (!target) { log(`dom: nothing at ${m.x},${m.y}`); break; }
           if (m.ev === 'pointerdown') {
@@ -278,7 +269,7 @@
         case 'report': setTimeout(report, m.delay || 400); break;
         case 'playbackState': log(`compare playback ${JSON.stringify({ id: m.id, ...playbackState() })}`); break;
         case 'ui': setTimeout(() => log(`compare ui ${JSON.stringify({ id: m.id, ...uiState() })}`), m.delay || 50); break;
-        case 'a11y': { // names and states of the bar's buttons, the live region, focus
+        case 'a11y': {
           if (m.focus) { const f = document.querySelector(m.focus); if (f) /** @type {any} */ (f).focus(); }
           if (m.click) { const c = document.querySelector(m.click); if (c) /** @type {any} */ (c).click(); }
           const { clock, tiles } = getState();

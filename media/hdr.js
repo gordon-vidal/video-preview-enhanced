@@ -1,11 +1,7 @@
 // @ts-check
-// HDR output (docs/features.md): colour maths for PQ / HLG to the canvas's extended range,
-// the decision between real HDR output and tone mapping to SDR, and a probe of what the page can do.
-// Used by the webview (engine.js, player.js) and by Node tests (test/host/hdr_math_test.js).
 'use strict';
 
 (function (root) {
-  // ---- SMPTE ST 2084 (PQ) and ARIB STD-B67 / BT.2100 (HLG) -----------------------------------
   const M1 = 0.1593017578125;
   const M2 = 78.84375;
   const C1 = 0.8359375;
@@ -16,7 +12,6 @@
     const p = Math.max(e, 0) ** (1 / M2);
     return 10000 * (Math.max(p - C1, 0) / (C2 - C3 * p)) ** (1 / M1);
   }
-  /** Nits -> PQ signal. */
   function pqInverse(n) {
     const p = (Math.max(n, 0) / 10000) ** M1;
     return ((C1 + C2 * p) / (1 + C3 * p)) ** M2;
@@ -24,17 +19,12 @@
   const HA = 0.17883277;
   const HB = 0.28466892; // 1 - 4a
   const HC = 0.55991073; // 0.5 - a ln(4a)
-  /** HLG signal (0..1) -> normalised scene light (0..1), BT.2100 inverse OETF. */
   function hlgInverseOetf(e) {
     e = Math.min(Math.max(e, 0), 1);
     return e <= 0.5 ? (e * e) / 3 : (Math.exp((e - HC) / HA) + HB) / 12;
   }
-  /** HLG system gamma for a display of `peak` nits (BT.2100: 1.2 at 1000 nits). */
+  /** BT.2100: 1.2 at 1000 nits. */
   const hlgGamma = (peak) => 1.2 + 0.42 * Math.log10(peak / 1000);
-  /**
-   * HLG signal RGB (BT.2020) -> display light in nits on a `peak`-nit display: inverse OETF,
-   * then the OOTF (luminance to the power gamma - 1 scales all three channels).
-   */
   function hlgToNits(rgb, peak = 1000) {
     const e = rgb.map(hlgInverseOetf);
     const y = 0.2627 * e[0] + 0.678 * e[1] + 0.0593 * e[2];
@@ -42,9 +32,7 @@
     return e.map((v) => k * v);
   }
 
-  // ---- Primaries ---------------------------------------------------------------------------
-  // Row-major 3x3, linear light. BT.2020 -> BT.709 is ITU-R BT.2087; BT.2020 -> Display P3 (D65)
-  // from the primaries' XYZ matrices (computed in test/host/hdr_math_test.js and checked there).
+  // Row-major 3x3, linear light (colMajor() for WebGL / WGSL).
   const BT2020_TO_709 = [
     [1.6604910, -0.5876411, -0.0728499],
     [-0.1245505, 1.1328999, -0.0083494],
@@ -55,48 +43,32 @@
     [-0.0652975, 1.0757879, -0.0104905],
     [0.0028218, -0.0195985, 1.0167767],
   ];
-  /** BT.709 primaries (PQ / HLG video tagged BT.709, rare) -> Display P3. */
   const BT709_TO_P3 = [
     [0.8224620, 0.1775380, 0],
     [0.0331942, 0.9668058, 0],
     [0.0170826, 0.0723974, 0.9105199],
   ];
   const mul = (m, v) => m.map((r) => r[0] * v[0] + r[1] * v[1] + r[2] * v[2]);
-  /** Column-major for gl.uniformMatrix3fv. */
   const colMajor = (m) => [m[0][0], m[1][0], m[2][0], m[0][1], m[1][1], m[2][1], m[0][2], m[1][2], m[2][2]];
 
-  // ---- Extended-range output ---------------------------------------------------------------
-  /** HDR reference white (BT.2408): drawn at the display's SDR white, 1.0 in the canvas. */
+  /** BT.2408 reference white: drawn at the display's SDR white, 1.0 in the canvas. */
   const REF_WHITE = 203;
-  /** sRGB transfer, extended to the whole real line (sign kept, values above 1 continue the curve). */
+  /** Sign kept; values above 1 continue the curve. */
   function srgbEncodeExt(x) {
     const a = Math.abs(x);
     const y = a <= 0.0031308 ? 12.92 * a : 1.055 * a ** (1 / 2.4) - 0.055;
     return x < 0 ? -y : y;
   }
-  /**
-   * The value the canvas gets for one pixel: display-light nits in BT.2020 -> the canvas's
-   * primaries (BT.709 for 'srgb', P3 for 'display-p3'), relative to reference white (1.0 = 203
-   * nits = SDR white; 4.93 = 1000 nits), then the sRGB transfer (extended) that both predefined
-   * canvas colour spaces use. Negative values (outside the canvas gamut) are kept: the extended
-   * float canvas carries them, as scRGB does.
-   */
+  /** Negative values (outside the canvas gamut) are kept: the extended float canvas carries them, as scRGB does. */
   function nitsToCanvas(nits2020, space = 'display-p3') {
     const lin = mul(space === 'srgb' ? BT2020_TO_709 : BT2020_TO_P3, nits2020).map((v) => v / REF_WHITE);
     return lin.map(srgbEncodeExt);
   }
-  /** A PQ or HLG BT.2020 signal (non-linear R'G'B', 0..1) -> canvas values (see nitsToCanvas). */
   function signalToCanvas(rgb, trc, space = 'display-p3', hlgPeak = 1000) {
     const nits = trc === 16 ? rgb.map(pqEotf) : hlgToNits(rgb, hlgPeak);
     return nitsToCanvas(nits, space);
   }
 
-  // ---- Decision ----------------------------------------------------------------------------
-  /**
-   * Whether to show HDR content as HDR. setting: videoPreviewEnhanced.hdrOutput ('auto' | 'off');
-   * caps: the probe (displayHdr: the display reports high dynamic range; api: an output path that
-   * works here, or ''); force: test override. Returns { on, why }.
-   */
   function decide(setting, caps, force) {
     if (force) return { on: !!(caps && caps.api), why: caps && caps.api ? 'forced (test)' : 'forced, but no HDR canvas here' };
     if (setting === 'off') return { on: false, why: 'setting off' };
@@ -106,12 +78,7 @@
     return { on: true, why: 'HDR display' };
   }
 
-  /**
-   * Dolby Vision from the stream's configuration record ({ profile, compat }: dv_profile and
-   * dv_bl_signal_compatibility_id). Players without Dolby's decoder show the base layer: HDR10
-   * (compatibility 1, or 6 for profile 7's Blu-ray layer), HLG (4) or SDR (2). Profile 5 and
-   * others with compatibility 0 have no such layer (IPT-PQ-c2 needs the RPU reshaping): not shown.
-   */
+  /** Without Dolby's decoder only the base layer shows; compatibility 0 (e.g. profile 5, IPT-PQ-c2) has none. */
   function dolbyVision(dv) {
     if (!dv || !(dv.profile >= 0)) return null;
     const c = dv.compat | 0;
@@ -119,11 +86,8 @@
     return { profile: dv.profile, compat: c, base, supported: !!base, label: `Dolby Vision ${dv.profile}${base ? `.${c}` : ''}` };
   }
 
-  /** The info and stats text for an HDR picture's output: "HDR output" or "HDR tone-mapped to SDR". */
   const outputLabel = (on) => (on ? 'HDR output' : 'HDR tone-mapped to SDR');
 
-  // ---- The page: what it can do ------------------------------------------------------------
-  /** WebGL 2 with a float16 drawing buffer in display-p3 and extended tone mapping (null: not here). */
   function webglHdr(gl) {
     const g = /** @type {any} */ (gl);
     const out = { colorSpace: 'drawingBufferColorSpace' in g, storage: typeof g.drawingBufferStorage === 'function', toneMapping: typeof g.drawingBufferToneMapping === 'function', format: 0, ok: false, error: '' };
@@ -139,11 +103,6 @@
     return out;
   }
 
-  /**
-   * Everything the page reports about HDR output (no side effects on the player's canvas).
-   * displayHdr: (dynamic-range: high). api: 'webgl' when WebGL takes a float16 buffer with
-   * extended tone mapping, 'webgpu' when a WebGPU canvas does, else ''.
-   */
   async function probe() {
     const r = /** @type {any} */ ({});
     const mq = (q) => { try { return matchMedia(q).matches; } catch { return null; } };
@@ -157,7 +116,6 @@
     r.isolated = self.crossOriginIsolated;
     const fp = /** @type {any} */ (document).featurePolicy || /** @type {any} */ (document).permissionsPolicy;
     r.policy = fp && fp.allowsFeature ? { webgpu: safe(() => fp.allowsFeature('webgpu')), features: safe(() => fp.features().filter((f) => /gpu|xr|hdr|display/.test(f))) } : null;
-    // WebGL 2
     try {
       const c = document.createElement('canvas');
       c.width = c.height = 4;
@@ -170,14 +128,12 @@
         r.webgl.unpackColorSpace = 'unpackColorSpace' in gl;
       } else r.webgl = null;
     } catch (e) { r.webgl = { error: String(e) }; }
-    // 2D canvas with float16 storage
     try {
       const c = document.createElement('canvas');
       const ctx = /** @type {any} */ (c.getContext('2d', /** @type {any} */ ({ colorSpace: 'display-p3', colorType: 'float16' })));
       const a = ctx && ctx.getContextAttributes ? ctx.getContextAttributes() : {};
       r.canvas2d = { colorSpace: a.colorSpace, colorType: a.colorType || a.pixelFormat };
     } catch (e) { r.canvas2d = { error: String(e) }; }
-    // WebGPU
     const gpu = /** @type {any} */ (navigator).gpu;
     r.webgpu = { present: !!gpu };
     if (gpu) {
@@ -209,11 +165,6 @@
     r.api = r.webgl && r.webgl.ok ? 'webgl' : r.webgpu.extended ? 'webgpu' : '';
     return r;
   }
-  /**
-   * Does a float16 WebGL canvas keep values above 1 (and below 0) when WebGPU copies it
-   * (copyExternalImageToTexture)? Clears a display-p3 RGBA16F WebGL buffer to (2, 0.5, -0.25),
-   * copies it into an rgba16float texture and reads that back.
-   */
   async function glToGpuCopy(device) {
     const c = document.createElement('canvas');
     c.width = c.height = 4;
@@ -236,13 +187,8 @@
     const half = (x) => { const s = x >> 15 ? -1 : 1; const e = (x >> 10) & 31; const f = x & 1023; return e === 0 ? s * f * 2 ** -24 : e === 31 ? (f ? NaN : s * Infinity) : s * (1 + f / 1024) * 2 ** (e - 15); };
     return { gl: [...glPx].map((v) => +v.toFixed(3)), gpu: [...h].map((v) => +half(v).toFixed(3)) };
   }
-  // ---- The player's HDR output --------------------------------------------------------------
   let started = null;
-  /**
-   * Once per page: should HDR pictures be shown as HDR here? setting 'off' or an SDR display
-   * answers at once without touching WebGPU (the SDR setups stay as they were); otherwise a WebGPU
-   * device and a canvas with extended tone mapping are tried. Resolves { on, why, device, caps }.
-   */
+  /** Setting 'off' or an SDR display answers without touching WebGPU. */
   function start(setting, force) {
     if (started) return started;
     started = (async () => {
@@ -269,17 +215,11 @@
     })();
     return started;
   }
-  /** The output canvas: float16, Display P3, values above 1.0 shown brighter than SDR white. */
   function gpuConfig(device) {
     return { device, format: 'rgba16float', colorSpace: 'display-p3', toneMapping: { mode: 'extended' }, alphaMode: 'opaque' };
   }
 
-  /**
-   * The YUV -> R'G'B' conversion of a decoded picture, as GLRenderer.drawYuv does it (engine.js):
-   * scale takes raw n-bit sample values to 0..1, then rgb = m * (yuv * scale - off). m is
-   * column-major. HDR (PQ / HLG, deeper than 8 bits) uses exact n-bit levels (64..940 at 10-bit).
-   * f: { width, height, depth, fullRange, space (601 / 709 / 2020), trc }.
-   */
+  /** Must match GLRenderer's yuvMatrix, except scale takes raw n-bit samples to 0..1. m is column-major. */
   function yuvParams(f) {
     const depth = f.depth || 8;
     const deep = depth > 8;
@@ -302,8 +242,7 @@
     };
   }
 
-  // WGSL: raw samples (r8uint / r16uint, bilinear by hand like WebGL's LINEAR + CLAMP_TO_EDGE),
-  // YUV -> R'G'B' (yuvParams), PQ / HLG -> nits, primaries to Display P3, / 203, extended sRGB curve.
+  // r8uint / r16uint are not filterable: samp() is bilinear by hand, like WebGL's LINEAR + CLAMP_TO_EDGE.
   const WGSL = `
 struct U { m: mat3x3f, prim: mat3x3f, off: vec3f, scale: f32, tf: i32, rot: i32, pad0: i32, pad1: i32 };
 @group(0) @binding(0) var<uniform> u: U;
@@ -359,11 +298,8 @@ fn pqToNits(e: vec3f) -> vec3f {
 }`;
 
   /**
-   * Shows HDR pictures over the player's canvas. The player's WebGL canvas keeps drawing the
-   * tone-mapped SDR picture (the pixel tools, scopes, thumbnails and export read it). WebGPU
-   * uploads the same YUV planes and draws the HDR values (WGSL above) into an extended-range
-   * float16 Display P3 canvas laid exactly over the player's canvas. (Copying a float16 WebGL
-   * canvas into WebGPU clamps to 0..1 at 8 bits in VS Code 1.147, so WebGL can't draw it.)
+   * The WebGL canvas keeps the tone-mapped SDR picture (pixel tools, scopes, thumbnails and export read it).
+   * WebGPU draws HDR itself: copying a float16 WebGL canvas into WebGPU clamps to 0..1 at 8 bits (VS Code 1.147).
    */
   class Output {
     constructor(device, under) {
@@ -393,7 +329,6 @@ fn pqToNits(e: vec3f) -> vec3f {
       this.bind = null;
     }
 
-    /** One decoded picture (the GLRenderer.drawYuv frame), turned by rot degrees clockwise. */
     draw(f, rot) {
       const dev = this.device;
       const g = /** @type {any} */ (self);
@@ -460,7 +395,6 @@ fn pqToNits(e: vec3f) -> vec3f {
       this.device.queue.submit([enc.finish()]);
     }
 
-    /** Lay the output over the player's canvas (zoom and pan move that one: follow its box). */
     place() {
       const u = this.under;
       const p = /** @type {HTMLElement} */ (u.parentElement);
@@ -479,7 +413,6 @@ fn pqToNits(e: vec3f) -> vec3f {
 
     hide() { this.canvas.hidden = true; }
 
-    /** Tests: the last picture's output values at pts ([x, y] canvas pixels): drawn again into a texture and read back. */
     async read(pts) {
       if (!this.bind) return [];
       const g = /** @type {any} */ (self);
@@ -512,7 +445,6 @@ fn pqToNits(e: vec3f) -> vec3f {
 
   const half = (x) => { const s = x >> 15 ? -1 : 1; const e = (x >> 10) & 31; const f = x & 1023; return e === 0 ? s * f * 2 ** -24 : e === 31 ? (f ? NaN : s * Infinity) : s * (1 + f / 1024) * 2 ** (e - 15); };
 
-  /** Tests (debug hook 'hdrpixels'): the player's HDR output state and, when on, the output values at pts. */
   async function debugPixels(player, pts) {
     const o = player && player.hdrOutput;
     if (!o) return { state: null };

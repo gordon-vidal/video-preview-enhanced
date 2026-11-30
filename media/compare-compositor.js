@@ -1,5 +1,4 @@
 // @ts-check
-// WebGL helpers for Compare's metrics, and the tiles' renderers (one shared beyond four tiles).
 'use strict';
 
 (() => {
@@ -45,11 +44,7 @@
   }
 
   /**
-   * WebGL renderers for a page's video tiles. Chromium keeps 16 WebGL contexts per page and silently loses the oldest
-   * beyond that, so the first `maxOwn` live tiles get a renderer of their own and every further tile shares one
-   * renderer on a scratch canvas: its picture is drawn there and copied into the tile's canvas (a 2D canvas, no
-   * context of its own). With more than four tiles each picture is capped so all of them hold one 4K picture
-   * (media/compare-grid.js texturePixels).
+   * Chromium keeps 16 WebGL contexts per page and silently loses the oldest beyond that, hence the shared renderer.
    * @param {{ doc: any, Grid: any, maxOwn?: number }} o
    */
   function createTileRenderers({ doc, Grid, maxOwn = 4 }) {
@@ -58,7 +53,6 @@
     let scratch = /** @type {any} */ (null);
     let users = 0;
     const maxPixels = () => Grid.texturePixels(own.size + users);
-    /** A renderer of its own on `cv`, its context lost when the tile goes. */
     function ownRenderer(Renderer, cv) {
       const r = new Renderer(cv);
       Object.defineProperty(r, 'maxPixels', { get: maxPixels, set() {}, configurable: true });
@@ -132,9 +126,8 @@
       return out;
     }
     return {
-      /** For media/engine.js's env.createRenderer. @param {any} Renderer media/gl-renderer.js GLRenderer @param {any} cv */
+      /** @param {any} Renderer @param {any} cv */
       create(Renderer, cv) { return own.size < maxOwn ? ownRenderer(Renderer, cv) : sharedRenderer(Renderer, cv); },
-      /** 1 while the shared renderer's WebGL context is open (each own renderer's is its tile's p.gl.gl). */
       get sharedContexts() { return shared ? 1 : 0; },
     };
   }

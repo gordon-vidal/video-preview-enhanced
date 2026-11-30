@@ -1,14 +1,9 @@
 // @ts-check
-// The player's right-click menu: an HTML menu inside the page, drawn with the
-// same theme tokens as the settings panel (media/player.css, "#ctxmenu" block at the end). Not VS Code's native
-// webview menu: that one cannot right-align a shortcut, draw a check mark, or show over fullscreen.
-// `items(state)` is plain data (test/host/ctxmenu_test.js loads it in Node); `create(env)` is the DOM part.
-// Shortcuts are only shown: the page's own keys run them, so no workbench keybinding is involved.
+// Not VS Code's native webview menu: it cannot right-align a shortcut, draw a check mark, or show over fullscreen.
 'use strict';
 /* exported VpeCtxMenu */
 const VpeCtxMenu = (() => {
   /**
-   * The menu for a player state: groups separated by one separator, an empty group dropped.
    * `action` names an entry of the page's MENU_ACTIONS.
    * @param {{ready: boolean, playing: boolean, loop: boolean, abSet: boolean, file: boolean, compareOpen: boolean}} s
    * @returns {({sep: true} | {id: string, action: string, label: string, key?: string, checked?: boolean})[]}
@@ -57,7 +52,7 @@ const VpeCtxMenu = (() => {
     const ui = /** @type {any} */ (globalThis).VpeUi || (typeof require === 'function' ? require('./ui-primitives') : null);
     let dismissedAtPress = false;
 
-    // Reset the picture-dismiss flag before the floating menu's outside-press handler runs.
+    // Capture phase: reset the flag before the floating menu's outside-press handler runs.
     const { signal } = env;
     document.addEventListener('pointerdown', () => { dismissedAtPress = false; }, { capture: true, signal });
 
@@ -91,14 +86,13 @@ const VpeCtxMenu = (() => {
       }
     }
 
-    /** Opens at a point in the page (clamped so the whole menu stays visible). `focusFirst`: opened from the keyboard. */
     function open(x, y, focusFirst = false) {
       if (env.beforeOpen) env.beforeOpen();
       build();
       fm.openAt(x, y, { focusFirst });
     }
 
-    // The page's own menu replaces VS Code's; text fields keep the native Cut / Copy / Paste.
+    // Text fields keep the native Cut / Copy / Paste.
     document.addEventListener('contextmenu', (e) => {
       const t = /** @type {Element|null} */ (e.target instanceof Element ? e.target : null);
       if (t && t.closest('input:not([type=range]):not([type=button]), textarea, select, [contenteditable=""], [contenteditable="true"]')) return;
@@ -113,9 +107,7 @@ const VpeCtxMenu = (() => {
 
     return {
       open, close, isOpen,
-      /** True once after a press outside closed the menu in the picture area: the click that follows was the dismissal. */
       consumeDismiss: () => { const d = dismissedAtPress; dismissedAtPress = false; return d; },
-      /** Test hook: what the open menu shows. */
       snapshot: () => (isOpen() ? {
         left: menu.offsetLeft, top: menu.offsetTop, width: menu.offsetWidth, height: menu.offsetHeight,
         items: entries().map((b) => ({

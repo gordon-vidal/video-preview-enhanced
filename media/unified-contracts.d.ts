@@ -1,18 +1,6 @@
-// The unified viewer's contracts, in one place (docs/adr/0005-typescript-oop-and-headless-session.md). Declarations
-// only: no runtime code, never loaded by a page or the extension host, no build step. The modules name these
-// types through JSDoc (`import('./unified-contracts').EngineAdapter`), and `npm run typecheck` checks them across
-// files (tsconfig.contracts.json, tools/unified-contracts-check.js).
-//
-// Who implements what:
-//   EngineAdapter        media/player-engine-adapter.js (production), tools/mockup/fake-engine.js (mockup)
-//   HostAdapter          media/player-host-adapter.js (production), tools/mockup/fake-host.js (mockup)
-//   UnifiedControllerApi media/player-ui.js VpePlayerUi.create()
-//   PageToHostMessage    posted by media/player-ui*.js and media/player-unified.js, read by src/unified-session.js
-//   HostToPageMessage    posted by src/unified-session.js (and the host that owns it), read by the page
+// Declarations only, never loaded at runtime: modules name these types in JSDoc; `npm run typecheck` checks them.
+// PageToHostMessage: page -> src/unified-session.js. HostToPageMessage: src/unified-session.js (and its owner) -> page.
 
-// ---- clips ------------------------------------------------------------------------------------------------------
-
-/** What a page may be told about a clip before its decoder opened it. Only `id` is required. */
 export interface ClipSpec {
   id: string;
   name?: string;
@@ -27,7 +15,7 @@ export interface ClipSpec {
   [extra: string]: unknown;
 }
 
-/** A clip as the engine knows it: every number filled in (a fallback until the decoder learnt the real one). */
+/** Every number filled in, with fallbacks until the decoder learns the real one. */
 export interface ClipMeta {
   id: string;
   name: string;
@@ -39,14 +27,10 @@ export interface ClipMeta {
   hasAudio: boolean;
   codec: string;
   size: number;
-  /** The mockup's tint for a synthetic clip (tools/mockup/fake-engine.js); no decoder sets it. */
   color?: string;
 }
 
-/**
- * A clip as the host describes it to the page (src/unified-session.js clipDescriptor): its id, label and probed
- * facts, never its path or URI. The page reads blocks by `clipId`.
- */
+/** Never carries the clip's path or URI; the page reads blocks by `clipId`. */
 export interface ClipDescriptor {
   clipId: string;
   label: string;
@@ -69,7 +53,7 @@ export interface ClipDescriptor {
 /** A tile's offset against the clock: frames (a number) or `{ unit: 'frames' | 'seconds', v }`. */
 export type OffsetSpec = number | { unit?: string; v?: number } | null | undefined;
 
-/** A picture's rectangle inside its cell, in CSS pixels. */
+/** CSS pixels, inside its cell. */
 export interface PictureRect {
   x: number;
   y: number;
@@ -77,7 +61,6 @@ export interface PictureRect {
   h: number;
 }
 
-/** One picture sample under the pointer (the pixel inspector). */
 export interface PixelSample {
   r: number;
   g: number;
@@ -110,13 +93,7 @@ export interface DrawOptions {
   panY?: number;
 }
 
-// ---- EngineAdapter ----------------------------------------------------------------------------------------------
-
-/**
- * The decoders behind the controller. The core is what both implementations have and
- * test/host/adapter_contract_test.js holds them to; the optional hooks are inspection and subtitles, where a
- * controller feature simply stays off without them.
- */
+/** adapter_contract_test.js holds both implementations to the required members; hooks marked ? may be absent. */
 export interface EngineAdapter {
   unlockAudio?(): void;
   /** The clips known now (registerClip / unregisterClip change it in place). */
@@ -147,38 +124,28 @@ export interface EngineAdapter {
   unregisterClip(clipId: string): boolean;
   pixelAt(clipId: string, x: number, y: number): PixelSample | null;
 
-  // Optional inspection and subtitle hooks.
   readPixels?(clipId: string, ...args: any[]): any;
   statsText?(clipId: string): string;
   packetIndex?(clipId: string): any;
   chapters?(clipId: string): any[];
   bufferedRanges?(clipId: string): any[];
-  /** The subtitle session's port (media/session/subtitles/SubtitleSession.ts): demux this embedded stream (null: none). */
+  /** Demux this embedded stream for the subtitle session (null: none). */
   selectSubtitleStream?(clipId: string, trackId: number | string | null): void;
-  /** Picture subtitles: the decoder's time and generation. */
   subtitleFrame?(clipId: string): { seconds: number; gen?: number } | null;
   subtitlePicture?(): { left: number; top: number; width: number; height: number } | null;
-  /**
-   * What the reduced-resolution notice reads, and what tells the notices (setContext) that Live transcode or
-   * streaming plays. null: no such clip.
-   */
+  /** Read by the reduced-resolution notice and setContext. null: no such clip. */
   pictureInfo?(clipId: string): PictureInfo | null;
   /** The Live transcode the clip (else the first transcoded clip) plays through, or null when none does. */
   transcodeInfo?(clipId?: string): TranscodeInfo | null;
   /**
-   * The clip's shown picture for an A-B mark: its time from the clip's first picture (`shownRel`), the file's own
-   * timestamp of it for an exact clip (`markRel`) and whether that time is only a slot count (`synthetic`: native
-   * ffmpeg without picture timestamps, Live transcode). null before a picture shows.
+   * shownRel: time from the clip's first picture; markRel: the file's own timestamp (exact clip); synthetic: time is
+   * only a slot count (native ffmpeg without timestamps, Live transcode). null before a picture shows.
    */
   markOf?(clipId: string): AbMarkInfo | null;
-  /**
-   * The exact (full-resolution) picture of the clip's shown frame during Live transcode or lossy native playback:
-   * `{ img, w, h, png }`, `{ error }`, or null (no player, or the shown picture is exact already).
-   */
+  /** null: no player, or the shown picture is exact already. */
   exactFrame?(clipId: string): Promise<ExactFrameResult | null>;
 }
 
-/** EngineAdapter.pictureInfo: how the shown picture differs from the file. */
 export interface PictureInfo {
   clipId?: string;
   /** Native ffmpeg scaled the picture down or reduced it to 8-bit. */
@@ -194,7 +161,6 @@ export interface PictureInfo {
   [extra: string]: unknown;
 }
 
-/** EngineAdapter.markOf. */
 export interface AbMarkInfo {
   shownRel: number;
   markRel: number;
@@ -202,7 +168,6 @@ export interface AbMarkInfo {
   fps: number;
 }
 
-/** EngineAdapter.transcodeInfo. */
 export interface TranscodeInfo {
   clipId: string;
   lossy: boolean;
@@ -211,18 +176,13 @@ export interface TranscodeInfo {
   quality: any;
 }
 
-/** EngineAdapter.exactFrame: the picture, or why there is none. */
 export type ExactFrameResult = { img: any; w: number; h: number; png?: any } | { error: string };
 
-// ---- messages ---------------------------------------------------------------------------------------------------
-
-/** The folder-rail protocol's own payload (src/folder-rail.js, media/folder-rail.js); typed there. */
 export interface RailPayload {
   op?: string;
   [field: string]: any;
 }
 
-/** A page's decode size for its tiles (media/player-ui-lifecycle.js scheduleTileSize). */
 export interface TileSizePayload {
   w: number;
   h: number;
@@ -235,11 +195,10 @@ export interface TileSizePayload {
   factor?: number;
   aspect?: number;
   actual?: boolean;
-  /** Compare: each tile's own cell in device pixels (src/unified-session.js keeps them per clip). */
+  /** Compare: each tile's own cell in device pixels. */
   tiles?: Array<{ clipId: string; w: number; h: number }>;
 }
 
-/** Shared playback preferences (src/settings.js rememberPlaybackPrefs). */
 export interface PlaybackPrefs {
   volume?: number;
   rate?: number;
@@ -248,12 +207,11 @@ export interface PlaybackPrefs {
   muted?: boolean;
 }
 
-/** An A-B range as the export commands take it. */
 export interface RangePayload {
   [field: string]: any;
 }
 
-/** Page -> host. `page` / `boot` (the adapter's envelope) ride on every message. */
+/** `page` / `boot` (the adapter's envelope) ride on every message. */
 export type PageToHostMessage = PageEnvelope & (
   | { type: 'ready'; tile?: TileSizePayload; origin?: string; view?: { w: number; h: number } }
   | { type: 'tiles'; tabId?: string; tiles: string[]; current?: string | null; capture?: boolean }
@@ -291,19 +249,14 @@ export type PageToHostMessage = PageEnvelope & (
   | { type: 'action'; id: string; [field: string]: any }
   // The slow-playback notice's choice ('every' frame or 'skip'), saved as the whenSlow setting.
   | { type: 'whenSlow'; value?: string }
-  // The Live transcode settings: its mode and the bitrate cap.
   | { type: 'transcodePref'; mode?: string; maxBitrateMbps?: number }
-  // A Live transcode resolution for the clip (`height`), and whether it is a pick to remember.
   | { type: 'transcodeResolution'; clipId?: string; key?: string; height?: number; pick?: boolean }
-  // Leave Live transcode for the built-in decoder on this tile.
   | { type: 'originalTile'; clipId?: string; key?: string }
-  // A URL / HLS clip's quality pick.
   | { type: 'quality'; clipId?: string; key?: string; pick?: any }
   | { type: 'goto'; [field: string]: any }
   | { type: 'railAdopted'; id: number; ok: boolean }
   | ({ type: 'rail' } & RailPayload)
   | { type: 'neighbour'; d: number; auto?: boolean; rail?: any }
-  // A decoder's own traffic, tagged with its clip (media/player-unified.js defaultCreatePlayer).
   | { type: 'readBlock'; clipId: string; key?: string; pos: number; len: number }
   // A frame player's pictures; each 'frame' reply carries the request's req back.
   | { type: 'frames'; clipId?: string; key?: string; indices: number[]; req?: number }
@@ -318,16 +271,14 @@ export interface PageEnvelope {
 }
 
 /**
- * Host -> page: a video in a tile's place. `reload`: the same file again with another decoder (the page restarts the
- * tile in place). `autoPlay`: Autoplay "Play next in folder" went on at the end of the one before, so the page plays
- * the new video from frame 0; absent (a manual Next), play/pause stays as it was.
+ * `reload`: the same file with another decoder (the page restarts the tile in place). `autoPlay`: play the new video
+ * from frame 0; absent (a manual Next), play/pause stays as it was.
  */
 export interface ReplaceTileMsg {
   type: 'replaceTile'; oldId: string; newId: string; label?: string; clip?: ClipDescriptor; reload?: boolean;
   autoPlay?: boolean;
 }
 
-/** Host -> page. */
 export type HostToPageMessage = PageEnvelope & (
   | { type: 'fullscreen'; active: boolean }
   | { type: 'fullscreenConfirm'; pending: boolean }
@@ -347,7 +298,6 @@ export type HostToPageMessage = PageEnvelope & (
   }
   | ReplaceTileMsg
   | { type: 'removeVideo'; clipId: string }
-  // Capture (Add from the Explorer) changed in the host: a command, Esc in VS Code, an editor switch, Compare full.
   | { type: 'capture'; on: boolean }
   | { type: 'toast'; text: string; ms?: number }
   | { type: 'setVisible' | 'visible'; visible: boolean; active?: boolean }
@@ -355,9 +305,8 @@ export type HostToPageMessage = PageEnvelope & (
   | { type: 'prefs'; prefs: Record<string, any> }
   // A frame link opened on this panel: the page seeks there, paused (`clipId`: the tile it names).
   | ({ type: 'goto'; clipId?: string } & GotoTarget)
-  // Subtitle files found next to the clip or loaded by the user (`files`: the same list; `select`: turn one on).
   | { type: 'subs'; clipId?: string; key?: string; tracks: any[]; files?: any[]; select?: any; restore?: boolean }
-  // Whether native ffmpeg is installed, and whether to offer setting it up (`mb`: its download size).
+  // `mb`: ffmpeg's download size.
   | { type: 'ffmpegState'; installed: boolean; offer: boolean; mb?: number }
   | { type: 'abQuery' | 'exportGrab' | 'exportEnd'; [field: string]: any }
   | { type: 'hideReducedResNotice' | 'hideSlowPlaybackNotice' }
@@ -368,15 +317,10 @@ export type HostToPageMessage = PageEnvelope & (
   | { type: 'error'; message: string; hint?: string; action?: any }
   | { type: 'pauseForTest' }
   | ({ type: 'rail' } & RailPayload)
-  // A decoder's own traffic (media/player-unified.js DECODER_ROUTES), for the clip in clipId / key.
   | { type: 'block'; clipId?: string; key?: string; pos: number; data: Uint8Array; error?: string }
   | { type: 'nd'; clipId?: string; key?: string; m: any }
   | { type: 'ndv' | 'nda' | 'thumb' | 'exactFrame' | 'stream'; clipId?: string; key?: string; [field: string]: any }
   | { type: 'resize'; clipId?: string; key?: string; tiles?: Array<number | string> }
-  // The page's own decoder lifecycle (media/player-unified.js LIFECYCLE_TYPES), for the clip in clipId / key:
-  // a frame player's meta (MJPEG AVI, image sequences) and its sound when it came whole, one of its pictures, a part
-  // of its sound sent ahead, the built-in decoder restarted with the host's meta, and Live transcode giving way to the
-  // built-in decoder (`notice`: why).
   | { type: 'frames'; clipId?: string; key?: string; meta: any; wav?: any }
   | { type: 'frame'; clipId?: string; key?: string; index: number; data: any; req?: number }
   | { type: 'wavPart'; clipId?: string; key?: string; data: any }
@@ -394,53 +338,33 @@ export interface GotoTarget {
 export type PageToHostType = PageToHostMessage['type'];
 export type HostToPageType = HostToPageMessage['type'];
 
-// ---- HostAdapter ------------------------------------------------------------------------------------------------
-
-/** The webview's saved state (survives a reload). */
 export interface HostStorage {
   getState(): any;
   setState(state: any): void;
 }
 
-/**
- * The extension host behind the controller. `post` takes the controller's messages; a production adapter may
- * translate them for an older host, so it accepts any `{ type }` object and never throws.
- */
+/** A production adapter may translate messages for an older host: `post` accepts any `{ type }` and never throws. */
 export interface HostAdapter {
   post(msg: PageToHostMessage | { type: string; [field: string]: any }): void;
-  /** The host's messages go to `onHostMessage` from now on. */
   connect(onHostMessage: (msg: HostToPageMessage) => void): void;
   dispose(): void;
   storage?: HostStorage;
 }
 
-// ---- controller -------------------------------------------------------------------------------------------------
-
-/** What VpePlayerUi.create() returns. */
 export interface UnifiedControllerApi {
   onAudioBlocked(clipId: string, blocked: boolean): void;
   render(): void;
   onHostMessage(msg: HostToPageMessage | { type: string; [field: string]: any }): void;
-  /**
-   * A decoder clock presented this clock frame: the UI reports a presentation commit. The page also names the
-   * clock's clip; the controller knows its clock tile and does not need it.
-   */
+  /** `clipId` is informational: the controller knows its clock tile. */
   onDecoderFrame(frame: number, clipId?: string): void;
-  /** A decoder clock reached its end: A-B wrap, Loop, or pause and Autoplay next; stopped before it: pause and a notice. */
   onDecoderEnded(info?: { natural?: boolean; stopped?: boolean }): void;
-  /** The clock video's decoder learnt its real fps / length. */
   syncClockMeta(): void;
-  /**
-   * These tiles' decoders still work on the frame asked for (a seek, step or start not shown yet): after a short delay
-   * each shows a loading spinner and the seek bar pulses. Called every animation frame while busy, then with [].
-   */
+  /** Called every animation frame while tiles are still busy on the frame asked for, then with []. */
   setLoading(clipIds: string[], now?: number): void;
-  /** The tiles whose loading spinner shows. */
   loading(): string[];
-  /** Run one action by name (the table the keys, bar and menus use); throws for an unknown name. */
+  /** Throws for an unknown name. */
   dispatch(name: string, ...args: any[]): any;
   actions(): string[];
-  /** The workspace state of media/player-state.js. */
   getState(): any;
   setState(next: any, kind?: 'presentation' | 'prefs'): void;
   getPrefs(): Record<string, any>;

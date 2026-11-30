@@ -1,15 +1,10 @@
 // @ts-check
-// Reusable zero-dependency UI primitives shared by the webview modules (ctxmenu.js, player-ui-tiles.js,
-// player-ui.js, controls.js): one SVG icon factory & registry, one viewport-clamping floating-menu controller
-// (keyboard nav, Esc/Tab focus restore, outside-click dismissal, blur/resize close), and shared panel row builders.
-// Zero VS Code, zero decoder, zero Node built-in dependencies.
 'use strict';
 
 (() => {
   // checkJs: start
 
   /**
-   * Build an accessible decorative inline SVG on a 24×24 grid (matching src/bar.js stroke weight).
    * @param {string} body
    * @param {number} [size]
    * @param {number} [sw]
@@ -17,7 +12,6 @@
   const svg = (body, size = 18, sw = 1.6) =>
     `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 
-  /** Shared icons for Compare controls, tile overlays, and panel rows. */
   const ICONS = {
     split: svg('<rect x="4" y="5" width="16" height="14" rx="1.6"/><path d="M12 3v18"/>'),
     sync: svg('<rect x="4" y="6" width="11.5" height="4.2" rx="1.1"/><rect x="8.5" y="13.8" width="11.5" height="4.2" rx="1.1"/><path d="M12 3.5v17" stroke-dasharray="1.8 2.2"/>'),
@@ -40,7 +34,6 @@
   };
 
   /**
-   * Clamp a floating surface (menu/popover) inside the viewport with a margin on every edge.
    * @param {number} x @param {number} y @param {number} w @param {number} h
    * @param {number} vw @param {number} vh @param {number} [margin]
    * @returns {{ left: number, top: number }}
@@ -52,9 +45,6 @@
   }
 
   /**
-   * Shared floating-menu lifecycle controller: viewport clamping, roving arrow/Home/End focus, Enter/Space
-   * activation, Esc/Tab focus restore, outside pointerdown dismissal, and window blur/resize dismissal.
-   * Used by both media/ctxmenu.js and media/player-ui-tiles.js (createTileMenu).
    * @param {object} o
    * @param {Document} o.doc
    * @param {any} o.win
@@ -76,7 +66,6 @@
     let opener = null;
 
     const isOpen = () => !menuEl.hidden;
-    /** The webview UI bundle's overlay engine (media/ui/floating.ts), when the page loaded it. */
     const overlay = () => /** @type {any} */ (globalThis).VpeWebviewUi?.showTopLayer ? /** @type {any} */ (globalThis).VpeWebviewUi : null;
     const items = () => /** @type {HTMLElement[]} */ ([...menuEl.querySelectorAll(itemSelector)]);
 
@@ -96,7 +85,7 @@
     }
 
     /**
-     * Position an already-populated menu at (x, y), clamped inside the viewport, and focus it.
+     * The menu must already be populated.
      * @param {number} x @param {number} y @param {{ focusFirst?: boolean }} [opts]
      */
     function openAt(x, y, opts = {}) {
@@ -187,7 +176,6 @@
   }
 
   /**
-   * Panel switch row builder (VpeControls helper `k`).
    * @param {any} k @param {string} label @param {boolean} on @param {() => void} run @param {any} [extra]
    */
   function switchRow(k, label, on, run, extra = {}) {
@@ -197,7 +185,6 @@
   }
 
   /**
-   * Panel segmented-control row builder (VpeControls helper `k`): one label + mutually exclusive chip buttons.
    * @param {any} k @param {string} label @param {[string, string][]} options
    * @param {string} current @param {(value: string) => void} onPick @param {string} [ariaLabel]
    */
@@ -215,9 +202,6 @@
   }
 
   /**
-   * One menu row (docs/DESIGN.md, Menus), shared by the right-click menu, the tile menu and the rail's menus: a check
-   * column, the label, the shortcut or hint on the right. `checked` undefined: a plain menuitem; true / false: checkable
-   * (`role` menuitemcheckbox unless given, e.g. menuitemradio).
    * @param {Document} doc
    * @param {{ label: string, key?: string, checked?: boolean, role?: string }} it
    * @returns {HTMLButtonElement}
@@ -249,7 +233,7 @@
     return b;
   }
 
-  /** A menu separator. @param {Document} doc */
+  /** @param {Document} doc */
   function menuSep(doc) {
     const s = doc.createElement('div');
     s.className = 'vpe-msep';

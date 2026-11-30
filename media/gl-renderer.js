@@ -28,13 +28,10 @@
   ];
   const IDENTITY_3X3 = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 
-  /** Default matrix by frame dimensions (BT.709 for HD+, BT.601 for SD). */
   const matrixBySize = (/** @type {number} */ w, /** @type {number} */ h) => (w >= 1280 || h >= 720 ? 709 : 601);
 
   /**
-   * YUV -> R'G'B' conversion parameters for a decoded picture:
-   * scale normalizes raw sample values, then rgb = m * (yuv * scale - off), with column-major m.
-   * HDR (PQ 16 / HLG 18, >8-bit) uses exact n-bit levels (64..940 at 10-bit); SDR keeps 8-bit levels.
+   * rgb = m * (yuv * scale - off), m column-major; HDR (PQ / HLG, >8-bit) uses exact n-bit levels, SDR 8-bit levels.
    * @param {{
    *   width: number, height: number, depth?: number,
    *   fullRange?: boolean, space?: number, trc?: number
@@ -67,7 +64,6 @@
   }
 
   /**
-   * HDR -> SDR tone-mapping parameters (PQ 16 -> tf 1, HLG 18 -> tf 2, SDR -> tf 0).
    * @param {number | undefined} trc
    * @param {number | undefined} prim
    * @param {number} [hdrPeak]
@@ -94,9 +90,6 @@
   }
 
   /**
-   * Install an explicit render/capture listener on a renderer or shared-renderer proxy.
-   * Calls `onFrame({ yuv } | { vf } | null)` on each draw and `null` on dispose, with zero
-   * extra pixel copies or GPU readbacks inside the renderer.
    * @param {any} target
    * @param {((frame: CapturedFrame) => void) | null} onFrame
    */
@@ -117,7 +110,7 @@
       if (!gl) throw new Error('WebGL2 is not available');
       this.gl = gl;
       this.cv = cv;
-      this.maxPixels = 0; // compare's shared large-grid renderer caps its output (media/compare-grid.js)
+      this.maxPixels = 0;
       const vs = `#version 300 es
         in vec2 p; out vec2 uv; uniform int rot;
         void main() {
@@ -217,7 +210,6 @@
       this.uScale = gl.getUniformLocation(prog, 'scale');
       this.uRot = gl.getUniformLocation(prog, 'rot');
       this.rot = 0;
-      // 16-bit planes (10/12-bit video) as normalized textures, so the shader converts them.
       this.norm16 = gl.getExtension('EXT_texture_norm16');
       this.uMode = gl.getUniformLocation(prog, 'mode');
       this.uM = gl.getUniformLocation(prog, 'm');
@@ -225,9 +217,9 @@
       this.uTf = gl.getUniformLocation(prog, 'tf');
       this.uPrim = gl.getUniformLocation(prog, 'prim');
       this.uEetf = gl.getUniformLocation(prog, 'eetf');
-      this.hdrPeak = 0; // content peak in nits from the stream (0: assume 1000)
+      this.hdrPeak = 0; // content peak in nits (0: assume 1000)
       this.hdrKey = '';
-      this.hdr = 0; // transfer of the last picture: 0 SDR, 16 PQ, 18 HLG
+      this.hdr = 0; // 0 SDR, 16 PQ, 18 HLG
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
       /** @type {((buf: ArrayBufferLike) => void) | null} */
       this.onUploaded = null;
@@ -236,11 +228,11 @@
       /** @type {((frame: CapturedFrame) => void) | null} */
       this.onFrame = null;
       /** @type {((f: YuvFrame | null) => void) | null} */
-      this.twin = null; // HDR output: each picture also goes to the WebGPU HDR canvas (Player.setupHdr)
+      this.twin = null;
       this.disposed = false;
     }
 
-    /** Phone videos: turn the picture by 0/90/180/270 degrees clockwise. @param {number} deg */
+    /** Clockwise. @param {number} deg */
     setRotation(deg) {
       if (this.disposed) return;
       this.rot = [90, 180, 270].includes(deg) ? deg : 0;
@@ -262,9 +254,7 @@
     }
 
     /**
-     * Binds plane texture i (on the active unit) with storage for w x h R8 or R16
-     * samples. Storage is allocated once per size and format (texStorage2D); frames
-     * then only upload (texSubImage2D), with no reallocation per frame.
+     * Storage is allocated once per size and format (texStorage2D); frames only upload, never reallocate.
      * @param {number} i
      * @param {number} w
      * @param {number} h
@@ -290,7 +280,7 @@
       } else gl.bindTexture(gl.TEXTURE_2D, this.tex[i]);
     }
 
-    /** Allocate native 4:2:0 textures while ffmpeg is still decoding the first picture. @param {number} w @param {number} h */
+    /** @param {number} w @param {number} h */
     prepareNative(w, h) {
       if (this.disposed) return;
       const gl = this.gl;
@@ -299,7 +289,7 @@
         gl.activeTexture(gl.TEXTURE0 + i);
         this.plane(i, i ? w / 2 : w, i ? h / 2 : h, false);
       }
-      // Initialize the sampling path and mask colour writes to keep the opening canvas black.
+      // Colour writes masked so the opening canvas stays black.
       gl.colorMask(false, false, false, false);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       gl.colorMask(true, true, true, true);
@@ -307,8 +297,6 @@
     }
 
     /**
-     * Planar YUV from the decoder: 8..16 bits, 4:2:0 / 4:2:2 / 4:4:4. Deep and
-     * full-chroma formats are converted here on the GPU instead of in WebAssembly.
      * @param {YuvFrame} f
      */
     drawYuv(f) {
@@ -338,15 +326,12 @@
         }
       }
       gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
-      // The planes are on the GPU: the decoder can reuse this buffer.
-      // Give the previous frame's buffer back, not this one: the pixel inspector and compare mode
-      // still read the shown frame's planes, and a paused redraw uploads the same frame again.
+      // Give back the previous frame's buffer, not this one: the inspector and Compare still read the shown planes.
       if (this.onUploaded) {
         const buf = f.recycle ? f.data.buffer : null;
         if (this.heldBuf && this.heldBuf !== buf) this.onUploaded(this.heldBuf);
         this.heldBuf = buf;
       }
-      // Samples arrive normalized to the texture range; rescale n-bit values to 0..1.
       gl.uniform1f(this.uScale, p.scale);
       gl.uniformMatrix3fv(this.uM, false, p.m);
       gl.uniform3fv(this.uOff, p.off);
@@ -357,9 +342,6 @@
     }
 
     /**
-     * HDR (PQ 16 / HLG 18) is tone-mapped to SDR in the shader: linear light, BT.2020 -> BT.709
-     * primaries (AVCOL_PRI 9), BT.2390 EETF from the content peak (default 1000 nits) to
-     * 203 nits = SDR white, BT.1886 encode. Anything else draws exactly as before.
      * @param {number | undefined} trc
      * @param {number | undefined} prim
      */
@@ -376,11 +358,10 @@
       gl.uniform1i(this.uTf, t.tf);
       if (!t.tf) return;
       gl.uniform3fv(this.uEetf, t.eetf);
-      // Column-major: BT.2020 -> BT.709 (ITU-R BT.2087), identity for other primaries.
       gl.uniformMatrix3fv(this.uPrim, false, t.prim);
     }
 
-    /** A VideoFrame from WebCodecs (already RGB-ready). @param {VideoFrameLike} vf */
+    /** @param {VideoFrameLike} vf */
     drawFrame(vf) {
       if (this.disposed) return;
       if (this.onFrame) this.onFrame({ vf });
@@ -396,7 +377,7 @@
     }
 
     /**
-     * Idempotently frees textures, buffers, shaders and program, and clears capture/recycle hooks.
+     * Idempotent.
      * @param {{ loseContext?: boolean }} [opts]
      */
     dispose(opts) {
