@@ -1,10 +1,9 @@
 import type { ByteSource } from './byte-source';
 import { systemTimerClock, type TimerClock, type TimerHandle } from './timer';
 
-/** A decoder worker's read id: pool workers use numbers, the thumbnail worker 'thumbs', side readers their own. */
 export type ReaderId = number | string;
 
-/** The answer a reader gets: the bytes from `pos` to the end of their block, empty when they cannot be read. */
+/** Empty when the bytes cannot be read. */
 export interface ReaderBlock {
   readonly type: 'block';
   readonly pos: number;
@@ -15,7 +14,6 @@ export interface ReaderBlock {
 export interface BlockCacheOptions {
   /** Owned: disposed with the cache. */
   readonly source: ByteSource;
-  /** Bytes of blocks to keep (membudget.js `blocks`); each reader still keeps its read-ahead floor. */
   readonly budget: number;
   /** 4 MiB blocks, four ahead: remote reads cost a round trip. */
   readonly largeBlocks: boolean;
@@ -34,7 +32,6 @@ const RETRY_TICK_MS = 5000;
 const NO_REPLY_MS = 15000;
 const ERROR_COOLDOWN_MS = 1000;
 
-/** One player's file blocks, shared by all its readers. Each reader gets its own copy to transfer to its worker. */
 export class BlockCache {
   private readonly source: ByteSource;
   private readonly budget: number;
@@ -59,7 +56,6 @@ export class BlockCache {
     this.send = o.send;
     this.log = o.log;
     this.clock = o.clock ?? systemTimerClock;
-    // Large Compare grids keep each tile on the smaller geometry (the engine passes largeBlocks false).
     this.blockSize = o.largeBlocks ? 4 << 20 : 1 << 20;
     this.readAhead = o.largeBlocks ? 4 : 1;
     this.floor = this.readAhead + 2;
@@ -80,10 +76,8 @@ export class BlockCache {
     this.armTimer();
   }
 
-  /** The reader stopped reading here: its position no longer keeps blocks. */
   forgetPosition(rid: ReaderId): void { this.readers.delete(rid); }
 
-  /** The worker is already stopping, so discard its wait without sending a reply. */
   dropReader(rid: ReaderId): void {
     this.forgetPosition(rid);
     this.waiting.delete(rid);
@@ -123,8 +117,7 @@ export class BlockCache {
     if (this.disposed) return;
     this.inflight.delete(pos);
     if (error || !data?.byteLength) {
-      // A decoder can ask again immediately after the empty reply. Hold that read
-      // for the retry timer so a persistent disk error cannot spin the host.
+      // Hold the retry read for the timer so a persistent disk error cannot spin the host.
       this.retryAfter = this.clock.now() + ERROR_COOLDOWN_MS;
       this.log(`block ${pos}: ${error || 'no data'}`);
       this.failBlock(pos);
@@ -137,7 +130,7 @@ export class BlockCache {
     this.answerReads();
   }
 
-  /** Keep the blocks nearest to any reader. Insertion order breaks ties. */
+  /** Insertion order breaks ties. */
   private evict(newest: number): void {
     const limit = Math.max(this.budget, this.readers.size * this.floor * this.blockSize);
     while (this.bytes > limit && this.blocks.size > this.floor) {
@@ -189,7 +182,6 @@ export class BlockCache {
     this.timer = null;
   }
 
-  /** A block with no answer is asked for once more, then its readers get an empty reply. */
   private retryReads(): void {
     this.timer = null;
     for (const bpos of new Set(Array.from(this.waiting.values(), (p) => this.align(p)))) {

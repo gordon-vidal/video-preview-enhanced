@@ -1,11 +1,9 @@
 import { ByteSourceError, checkRange, ReadAbortedError, type ByteSource } from './byte-source';
 
-/** The webview side of `acquireVsCodeApi()` (or the page's per-clip channel that tags each message). */
 export interface WebviewChannel {
   postMessage(message: unknown): void;
 }
 
-/** Page -> host: one range of the opened file (src/read-block.js answers it). */
 export interface ReadBlockRequest {
   readonly type: 'readBlock';
   readonly page: number | undefined;
@@ -13,7 +11,7 @@ export interface ReadBlockRequest {
   readonly len: number;
 }
 
-/** Host -> page: the answer to a ReadBlockRequest, matched by `pos`; empty data or `error` is a failed read. */
+/** Empty data or `error` is a failed read. */
 export interface BlockReply {
   readonly type: 'block';
   readonly pos: number;
@@ -26,11 +24,7 @@ interface Waiter {
   reject(err: Error): void;
 }
 
-/**
- * Bytes over VS Code's webview messages: `readBlock` out, `block` back. Replies carry only `pos`, so reads of the
- * same `pos` share one request. A reader that aborts leaves; when none is left the next read asks again (the host's
- * answer may have been lost).
- */
+// When the last waiter of a `pos` aborts, the next read asks again: the host's answer may have been lost.
 export class VsCodeByteSource implements ByteSource {
   private readonly pending = new Map<number, Set<Waiter>>();
   private readonly asked = new Map<number, number>();
@@ -76,7 +70,7 @@ export class VsCodeByteSource implements ByteSource {
     });
   }
 
-  /** A `block` reply from the host. False when no read waits for it (late, or after an abort). */
+  /** False when no read waits for it (late, or after an abort). */
   deliver(reply: BlockReply): boolean {
     const waiters = this.pending.get(reply.pos);
     if (!waiters) return false;

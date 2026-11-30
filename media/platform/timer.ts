@@ -1,6 +1,5 @@
 export type TimerHandle = ReturnType<typeof setTimeout>;
 
-/** Time and timers, injectable so tests run on a virtual clock. */
 export interface TimerClock {
   now(): number;
   set(fn: () => void, ms: number): TimerHandle;
