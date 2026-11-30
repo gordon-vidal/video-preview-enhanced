@@ -34,6 +34,19 @@ lib.withSelection((name) => name === 'keep', () => {
 const { selectScenarios, collectResults, rerunTargets, unstartedScenarios } = require('../vscode/selection');
 const scenarios = [{ name: 'demo', steps: [{ case: 'raw' }] }, { name: 'later', steps: [{ case: 'other' }] }];
 
+{ // An alternation of literal names starts only those scenarios and cases, not the whole layer.
+  const many = ['open-formats', 'native', 'remote-stream', 'seeking'].map((name) =>
+    ({ name, steps: [{ case: name.replace('-', '_') }, { case: 'other' }] }));
+  const pick = (re) => selectScenarios(many, re).map((s) => `${s.name}:${s.steps.map((t) => t.case).join(',')}`);
+  assert.deepEqual(pick(/^(open-formats|native)$/), ['open-formats:open_formats,other', 'native:native,other']);
+  assert.deepEqual(pick(/^(?:open-formats|native)$/), ['open-formats:open_formats,other', 'native:native,other']);
+  assert.deepEqual(pick(/^open-formats$|^native$/), ['open-formats:open_formats,other', 'native:native,other']);
+  assert.deepEqual(pick(/^(open-formats\/open_formats|native\/other)$/), ['open-formats:open_formats', 'native:other']);
+  const [[exact]] = selectScenarios(many, /^(seeking\/seeking\/a|seeking\/seeking\/b)$/).map((s) => s.steps);
+  assert.deepEqual(exact.expected, ['seeking/seeking/a', 'seeking/seeking/b']);
+  assert.equal(pick(/^(open|nat)ive/).length, 4, 'a pattern that is not a list of names still selects broadly');
+}
+
 const [[broad]] = selectScenarios(scenarios, /requested/).map((s) => s.steps);
 const aborted = { name: 'earlier', ok: false, abort: true, problems: ['setup broke'] };
 assert.deepEqual(collectResults('demo/raw', [aborted], broad.selected, broad.expected),

@@ -5,6 +5,7 @@ node test/run.js vscode                             # layer 3: every scenario (d
 node test/run.js vscode --changed                   # the scenarios that cover your changes (scenario_map.js)
 node test/run.js vscode --grep '^seeking$'          # one scenario; --list shows the selected steps
 node test/run.js vscode --grep '^playback/playback/resume/position$'
+node test/run.js vscode --grep '^(seeking|native|ui/ui)$'   # several names: only those scenarios start
 node test/run.js vscode --rerun-failed
 node test/run.js vscode --thin                       # thin checks in thin/
 node test/run.js vscode --thin --grep '^webcodecs/step-exact$'
