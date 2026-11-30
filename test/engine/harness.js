@@ -8,8 +8,7 @@
 //   P.seekFrame(45); await P.expectFrame(45);  // the engine says 45 and the picture is ffmpeg's frame 45
 //   P.close();
 //
-// Node has no WebCodecs: every codec takes the WebAssembly decoder here
-// (H.264 and VP8 too, which VS Code decodes on the GPU; layer 3 checks those).
+// Node uses WebAssembly by default. Suites can install a fake WebCodecs decoder at the browser boundary.
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -20,6 +19,28 @@ const AB = require('../../media/abloop');
 const ROOT = path.resolve(__dirname, '..', '..');
 const MEDIA = path.join(ROOT, 'media');
 const { shutdownWorkers } = require('../tracks/driver'); // installs the Worker shim (worker_threads) and DecoderPool (media/pool.js)
+
+let createFakeWebCodecs;
+function installWebCodecs(options) {
+  if (!createFakeWebCodecs) {
+    const sourcefile = path.join(__dirname, 'fake-webcodecs.ts');
+    const { code } = require('esbuild').transformSync(fs.readFileSync(sourcefile, 'utf8'), {
+      sourcefile, loader: 'ts', format: 'cjs', target: 'es2022', sourcemap: 'inline',
+    });
+    const compiled = { exports: {} };
+    vm.compileFunction(code, ['module', 'exports'], { filename: sourcefile })(compiled, compiled.exports);
+    ({ createFakeWebCodecs } = compiled.exports);
+  }
+  const fake = createFakeWebCodecs(options);
+  const keys = ['VideoDecoder', 'EncodedVideoChunk', 'VideoFrame'];
+  const previous = keys.map((key) => Object.getOwnPropertyDescriptor(globalThis, key));
+  for (const key of keys) Object.defineProperty(globalThis, key, { value: fake[key], configurable: true, writable: true });
+  fake.restore = () => keys.forEach((key, i) => {
+    if (previous[i]) Object.defineProperty(globalThis, key, previous[i]);
+    else delete globalThis[key];
+  });
+  return fake;
+}
 
 // ---- browser stubs (once per process) --------------------------------------------------------
 globalThis.self = globalThis;
@@ -76,8 +97,7 @@ function fakeGl(onLuma) {
       const view = offset ? data.subarray(offset) : data;
       onLuma(frames.thumbOfPlane(view, w, h, stride, deep ? 10 : 0), w, h, deep);
     },
-    // A WebCodecs VideoFrame drawn as it is (a test's stand-in decoder, frames_webcodecs_error.js): a shown
-    // picture without planes to compare.
+    // A WebCodecs texture upload has no luma plane to compare.
     texImage2D: (...a) => {
       const src = a[a.length - 1];
       if (src && typeof src === 'object' && 'timestamp' in src) onLuma(null, src.displayWidth, src.displayHeight, false);
@@ -115,6 +135,7 @@ async function open(file, o = {}) {
     vscode: {
       postMessage: (m) => {
         // P.stallReads: reads go unanswered from then on (a stalled feed: no data and no end of file).
+        if (m.type !== 'readBlock') o.onHostMessage?.(m);
         if (m.type !== 'readBlock' || !P.player || P.stallReads) return;
         setImmediate(() => {
           if (P.closed) return;
@@ -343,4 +364,4 @@ function checks(title) {
   return { run, done };
 }
 
-module.exports = { open, checks, sleep, ROOT };
+module.exports = { open, checks, sleep, installWebCodecs, ROOT };
