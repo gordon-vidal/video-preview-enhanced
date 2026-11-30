@@ -653,6 +653,7 @@ body.vscode-high-contrast .panel .chip[aria-pressed="true"], body.vscode-high-co
 @media (prefers-reduced-motion: reduce) { #cog svg { transition: none; } }
 #sheet .srow .grow { white-space: normal; }
 
+/* ==== Right-click menu: its own block at the end of the file, so edits to the bar's rules never touch it. */
 #ctxmenu {
   position: fixed; z-index: 20; box-sizing: border-box; min-width: 240px; max-width: calc(100vw - 8px); max-height: calc(100vh - 8px); overflow-y: auto;
   display: flex; flex-direction: column; padding: 4px 0; outline: none; box-shadow: var(--vpe-shadow-high);

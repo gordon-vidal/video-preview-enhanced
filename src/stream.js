@@ -1164,7 +1164,7 @@ class EncodedStream {
     this.cancelOverlap();
     if (m.playing !== undefined) this.playing = !!m.playing;
     this.gen = m.gen;
-    this.link.resetForSeek(Date.now());
+    this.link.resetForSeek(Date.now()); // the buffer refills after any seek, from memory or not
     const idx = Math.max(0, Math.floor(m.t * this.fps + 1e-6));
     const t = idx / this.fps;
     this.seekT = t;
