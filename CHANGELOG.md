@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Remote ffmpeg:** in a Remote-SSH, container or tunnel window without ffmpeg, the download offer now comes as soon as a video opens instead of after playback turned slow. On hosts without `lspci` or the NVIDIA kernel file (WSL, many servers and containers) the NVIDIA driver is now found through `nvidia-smi`, so the download (and **Set up matching ffmpeg**) picks the ffmpeg whose GPU encoding works with that driver (e.g. 8.1 for driver 581).
+- **Info overlay:** with native ffmpeg or Live transcode, a new frame size (for example after resizing the picture area) now shows in the info overlay straight away.
 
 ## 0.14.0 (2026-11-30)
 
