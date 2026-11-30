@@ -2,8 +2,7 @@
 // Start-up time and memory in a real VS Code (docs/notes/startup-memory.md).
 //   startup-gpu / startup-wasm / startup-native: open a clip in a fresh VS Code (cold: the
 //       extension activates, nothing compiled yet), close it, open it twice more (warm). Each
-//       open: command to first frame, and the phases from the extension's and the webview's
-//       start-up timelines (VPE_LOG only: "startup host {...}", "webview: startup {...}").
+//       open: command to first frame, and the phases from the webview's start-up timeline (VPE_LOG).
 //   memory / memory-8gb: 4K HEVC 10-bit in the built-in decoder: plays, then paused (decodes
 //       ahead up to the budget, the "Fully decoded" cache); the private memory of the extension
 //       host, the webview's renderer and the whole VS Code process tree, before and at peak.
@@ -14,22 +13,16 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const caseMedia = require('../../media/make_cases_media');
+const { Player } = require('../lib');
 
 const res = (name, problems, extra = {}) => ({ name, ok: !problems.length, problems, ...extra });
 const GB = 1024 ** 3;
 
-/** Phases (ms) from the host and webview timelines of one open. */
-function phases(t0, host, web) {
+/** Phases (ms) from the webview timeline of one open. */
+function phases(t0, web) {
   const d = (a, b) => (a && b ? b - a : undefined);
   const p = {
     total: d(t0, web.firstFrame),
-    cliToSession: d(t0, host.session),
-    sessionToFirstFrame: d(host.session, web.firstFrame),
-    activate: host.activated && host.activate >= t0 ? d(host.load, host.activated) : 0,
-    webviewCreate: d(host.session, web.origin), // panel + iframe until the page's navigation starts
-    pageLoad: d(web.origin, web.ready), // HTML, CSS, 12 scripts, parse and run
-    hostDecide: d(host.ready, host.posted), // ffmpeg lookup, ffprobe, decision
-    toEngine: d(web.ready, web.engine), // ready -> 'libav' message -> engine (or the preload)
     libavFetch: d(web.engine, web.libavFetched),
     libavInit: d(web.libavFetched, web.libavReady), // worker: importScripts + wasm compile/instantiate
     openStreams: d(web.libavReady || web.engine, web.streams), // demuxer open, first block reads (native: ffmpeg starts)
@@ -46,28 +39,28 @@ async function openTimed(vs, h, clip, label, expectNative) {
   const t0 = Date.now();
   const from = await h.openClip(vs, path.join(h.MEDIA, clip));
   await vs.waitLog(new RegExp(`\\[${h.esc(file)}\\] webview: first frame shown`), { from, timeout: 60000, what: `${file}: first frame` });
-  const hl = await vs.waitLog(new RegExp(`\\[${h.esc(file)}\\] startup host `), { from, timeout: 5000 }).catch(() => null);
-  const wl = await vs.waitLog(new RegExp(`\\[${h.esc(file)}\\] webview: startup `), { from, timeout: 5000 }).catch(() => null);
-  const host = hl ? JSON.parse(hl.replace(/^.*?startup host /, '')) : {};
-  const web = wl ? JSON.parse(wl.replace(/^.*?webview: startup /, '')) : {};
-  if (expectNative && (host.path !== 'native' || !web.nativeDraw)) throw new Error(`${file}: native decoder did not show the first frame`);
+  const wl = await vs.waitLog(new RegExp(`\\[${h.esc(file)}\\] webview: startup `), { from, timeout: 5000 });
+  const web = JSON.parse(wl.replace(/^.*?webview: startup /, ''));
   const init = vs.lines.slice(from).filter((l) => l.includes(tag) && /init: libav ready/.test(l)).map((l) => Number((/in (\d+) ms/.exec(l) || [])[1]));
-  const ph = phases(t0, host, web);
-  if (host.path === 'native') {
+  const ph = phases(t0, web);
+  if (expectNative) {
+    const state = await new Player(vs, h, path.join(h.MEDIA, clip)).state();
+    if (state.playback?.decision !== 'native' || !web.nativeDraw) {
+      throw new Error(`${file}: expected native startup (decoder ${state.playback?.decision}, draw ${web.nativeDraw ?? 'missing'})`);
+    }
     const lines = vs.lines.slice(from).filter((l) => l.includes(tag));
     const timeOf = (re) => {
       const line = lines.find((l) => re.test(l));
       return line ? Date.parse(line.split(' ')[0]) : undefined;
     };
-    const decoded = timeOf(/native: first frame \d+ ms after start/);
+    const firstDecode = /native: first frame (\d+) ms after start/;
+    const decoded = timeOf(firstDecode);
+    const spawnToDecoded = firstDecode.exec(lines.find((l) => firstDecode.test(l)) || '');
     const sent = timeOf(/native: first frame sent/);
     const connected = /connected after (\d+) ms/.exec(lines.find((l) => /native transport:.*connected after/.test(l)) || '');
     const d = (a, b) => a && b ? b - a : undefined;
     Object.assign(ph, {
-      probeToSpawn: d(host.probeStart, host.nativeStart),
-      sessionToSpawn: d(host.session, host.nativeStart),
-      spawnToProbeDone: d(host.nativeStart, host.probeDone),
-      spawnToDecoded: d(host.nativeStart, decoded),
+      spawnToDecoded: spawnToDecoded ? Number(spawnToDecoded[1]) : undefined,
       connect: connected ? Number(connected[1]) : undefined,
       prepareCanvas: d(web.nativePrepareStart, web.nativePrepareEnd),
       decodedToSend: d(decoded, sent),

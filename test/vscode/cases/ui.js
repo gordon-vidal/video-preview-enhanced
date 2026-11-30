@@ -249,7 +249,11 @@ module.exports = [{
         const loaded = await P.waitState((q) => !q.bar.ccHidden, { what: 'CC visible after loading an SRT' });
         ok(/^Subtitles on: loaded\.srt/.test(loaded.bar.cc), `loaded track label: ${loaded.bar.cc}`);
         await P.ask('click', { sel: '#tracks' });
-        await P.waitState((q) => q.bar.cc === 'Subtitles off', { what: 'CC turns the loaded track off' });
+        await P.waitState((q) => q.panel?.view === 'subs' && q.panel.popover, { what: 'CC opens the subtitle popover' });
+        await P.ask('click', { sel: '#panel [role="radio"]', text: 'Off' });
+        await P.waitState((q) => q.bar.cc === 'Subtitles off', { what: 'Off disables the loaded track' });
+        await P.ask('click', { sel: '#tracks' });
+        await P.waitState((q) => !q.panel, { what: 'subtitle popover closed' });
       } finally {
         fs.rmSync(file, { force: true });
         fs.rmdirSync(dir);

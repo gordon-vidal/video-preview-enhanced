@@ -147,7 +147,8 @@ export function hostEventOf(message: unknown): HostEvent | null {
     case 'replaceTile': {
       const oldId = str(m['oldId']);
       const clip = clipOf(m['newId'], m['label'], m['clip']);
-      return oldId !== null && clip ? { type: 'replaceTile', oldId, clip, autoPlay: m['autoPlay'] === true } : null;
+      if (oldId === null || !clip) return null;
+      return { type: 'replaceTile', oldId, clip, autoPlay: m['autoPlay'] === true, reload: m['reload'] === true };
     }
     case 'removeVideo': {
       const clipId = str(m['clipId']);

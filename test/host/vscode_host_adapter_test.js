@@ -82,7 +82,7 @@ test('the host messages the session reads come in as HostEvents', () => {
         order: ['b', 'a'], capture: true, maxVideos: 6 }],
     [{ type: 'openVideo', clipId: 'b', label: 'B', clip, compare: true }, { type: 'openVideo', clip: { id: 'b', name: 'B', fps: 25, frames: 250, duration: 10, width: 640, height: 360, hasAudio: false, codec: 'h264' }, compare: true }],
     [{ type: 'openVideo', clipId: 'c' }, { type: 'openVideo', clip: { id: 'c', name: 'c' }, compare: false }],
-    [{ type: 'replaceTile', oldId: 'a', newId: 'c', label: 'c.mp4', autoPlay: true }, { type: 'replaceTile', oldId: 'a', clip: { id: 'c', name: 'c.mp4' }, autoPlay: true }],
+    [{ type: 'replaceTile', oldId: 'a', newId: 'c', label: 'c.mp4', autoPlay: true }, { type: 'replaceTile', oldId: 'a', clip: { id: 'c', name: 'c.mp4' }, autoPlay: true, reload: false }],
     [{ type: 'removeVideo', clipId: 'b' }, { type: 'removeVideo', clipId: 'b' }],
     [{ type: 'capture', on: false }, { type: 'capture', on: false }],
     [{ type: 'toast', text: 'Hi', ms: 2000 }, { type: 'toast', text: 'Hi', ms: 2000 }],

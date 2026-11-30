@@ -397,7 +397,7 @@ export class SessionController implements ISessionController {
         return;
       case 'replaceTile': {
         const wasClock = this.compare.clock.peek()?.id === e.oldId;
-        this.withClock('reset', () => this.compare.replace(e.oldId, e.clip));
+        this.withClock(e.reload ? 'retime' : 'reset', () => this.compare.replace(e.oldId, e.clip, e.reload));
         // A reload of the same id is a new decoder: its old wait is over.
         if (e.clip.id === e.oldId) this.clock.retainWaiting(this.compare.ids(), [e.oldId]);
         if (wasClock && e.autoPlay) this.clock.play();

@@ -389,6 +389,25 @@ test('host: Autoplay next replaces the clock tile and plays on', () => {
   assert.strictEqual(s.transport.value.frame, 0);
 });
 
+test('host: decoder reload preserves position and playback intent', () => {
+  const host = new Session.VsCodeHostAdapter({ port: { post() {} } });
+  const engine = new FakeMediaEngine();
+  const s = new SessionController({ engine, host, scheduler: createVirtualClock() });
+  host.receive({ type: 'openVideo', clipId: 'a', clip: clip('a', { fps: 25 }) });
+  s.execute({ type: 'seekFrame', frame: 50 });
+  s.execute({ type: 'play' });
+  host.receive({ type: 'replaceTile', oldId: 'a', newId: 'b', reload: true, clip: { fps: 30, duration: 10 } });
+  assert.deepStrictEqual([s.transport.value.clockId, s.transport.value.frame, s.transport.value.playing],
+    ['b', 60, true]);
+  assert.strictEqual(engine.last('setPlayback')[0].frame, 60);
+
+  s.execute({ type: 'pause' });
+  host.receive({ type: 'replaceTile', oldId: 'b', newId: 'c', reload: true });
+  assert.deepStrictEqual([s.transport.value.clockId, s.transport.value.frame, s.transport.value.playing],
+    ['c', 60, false]);
+  s.dispose();
+});
+
 test('host: a frame link seeks paused, on the tile it names', () => {
   const { s, host, run } = setup({ clips: [clip('a'), clip('b')] });
   run({ type: 'play' });

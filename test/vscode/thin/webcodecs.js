@@ -30,9 +30,11 @@ module.exports = [
   ...['h264_vfr.mkv', 'h264_noaudio.mp4', 'h264_ac3_51.mkv', 'vp8_vorbis.webm'].map((file) =>
     openAndPlay(file.split('.')[0].replaceAll('_', '-'), generated(`fmt/${file}`))),
   check('step-exact', h264, async (P) => {
-    assert.ok((await seek(P, 30)).playback.landedGen > 0, 'seek generation landed');
+    await decode(P, 'webcodecs');
+    const before = await seek(P, 30);
     P.step(-1);
-    await P.waitState((s) => s.frame === 29 && !s.playing, { what: 'previous frame' });
+    await P.waitState((s) => s.frame === 29 && s.playback?.shownFrame === 29
+      && s.shownCount > before.shownCount && !s.playing, { what: 'previous frame displayed' });
   }),
   check('edges', h264, async (P) => {
     P.key('End');

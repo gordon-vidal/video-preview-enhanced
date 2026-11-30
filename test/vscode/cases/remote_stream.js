@@ -900,12 +900,16 @@ module.exports = [{
       const p = await lib.open(vs, h, file);
       try {
         await p.waitState((s) => s.vmode === 'webcodecs' && s.firstShown);
+        p.play();
+        const playing = await p.waitState((s) => s.playing && s.vmode === 'webcodecs' && s.t >= 2,
+          { what: 'live transcode has advanced' });
         const from = vs.mark();
         p.act({ action: 'remoteStreamKill' });
         // The hook kills ffmpeg with SIGKILL since fb6d612 (as the extension does: SIGTERM doesn't stop one blocked on a pipe on Linux).
         await vs.waitLog(/remote stream failed \(signal SIG(KILL|TERM)\b.*\); using the built-in decoder/, { from });
         const s = await p.waitState((s) => s.vmode === 'soft' && s.firstShown && s.playing);
         ok(s.canvas[1] === 360, `built-in decoder canvas: ${s.canvas}`);
+        ok(s.t >= playing.t - 1 / s.fps, `fallback moved from ${playing.t} s back to ${s.t} s`);
         ok(starts(vs, p.name, from) === 0, 'stream was retried after the failure');
       } finally { await h.closeClip(vs); }
     });

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## 0.14.0 (2026-11-30)
+
+- **Live transcode fallback** keeps the current position and whether the video is playing when ffmpeg fails and the built-in decoder takes over.
 - **Native ffmpeg seeking on MPEG-PS/TS clips:** stepping back or seeking in unindexed `.mpg`/`.ts` files no longer overshoots to a later keyframe and stays in sync in Compare.
 - **Seek bar clicks match the hover preview:** clicking or dragging the seek bar, pressing digit keys, or dragging A–B pins now uses one shared pointer-to-frame mapping, so the player always lands on the exact time and frame shown in the hover preview tip.
 - **Fullscreen:** Press F or double-click to fill the VS Code window. Esc exits Theater in all windows and restores

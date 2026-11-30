@@ -463,7 +463,7 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
     if (disposed || !c || !c.native || !isFileClip(c)) return false;
     builtIn.add(fileKey(c.uri));
     closeNative(c.id);
-    const done = session.replaceClip(c.id, /** @type {any} */ ({
+    const done = !!session.reloadClip(c.id, /** @type {any} */ ({
       ...c, id: clipIdOf(c.uri, `b${++reloads}`), native: false, transcode: false, decision: null,
     }));
     if (done && notice) toast(notice, 4000);
