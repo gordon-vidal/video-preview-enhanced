@@ -15,7 +15,7 @@ const { memFor, pictureArea, startupTimeline, mark } = VpeDecoderBoot;
 
 // eslint-disable-next-line no-unused-vars
 function createEngine(env) {
-  // One host per decoder (media/platform/engine-host.ts): bytes, reports and the optional native decoder.
+  // The host (media/platform/engine-host.ts) belongs to whoever made it: a player closes only what it opened.
   const { host, canvas, log, showMessage, getState, setMuteUi, toast } = env;
   /** @type {any} */
   const clock = env.clock || clockApi.createSystemClock();
@@ -3243,7 +3243,6 @@ function createEngine(env) {
         for (const w of this.waits.splice(0)) w.rej(err);
       }
       if (this.thumbs) this.thumbs.dispose();
-      host.dispose();
       if (this.worker) this.worker.terminate();
       this.audioOutput.dispose();
       for (const f of this.queue) this.release(f);

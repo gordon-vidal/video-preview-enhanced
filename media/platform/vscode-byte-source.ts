@@ -33,6 +33,7 @@ interface Waiter {
  */
 export class VsCodeByteSource implements ByteSource {
   private readonly pending = new Map<number, Set<Waiter>>();
+  private readonly asked = new Map<number, number>();
   private disposed = false;
 
   constructor(
@@ -41,14 +42,21 @@ export class VsCodeByteSource implements ByteSource {
     readonly size: number,
   ) {}
 
+  get closed(): boolean { return this.disposed; }
+
   read(pos: number, len: number, signal?: AbortSignal): Promise<Uint8Array> {
     if (this.disposed) return Promise.reject(new ByteSourceError('closed'));
     if (signal?.aborted) return Promise.reject(new ReadAbortedError());
     try { checkRange(this.size, pos, len); } catch (err) { return Promise.reject(err); }
     let waiters = this.pending.get(pos);
+    if (waiters && len > (this.asked.get(pos) ?? 0)) {
+      // The reply names only `pos`, so a longer read cannot share the shorter request in flight.
+      return Promise.reject(new ByteSourceError(`a shorter read of ${pos} is pending`));
+    }
     if (!waiters) {
       waiters = new Set();
       this.pending.set(pos, waiters);
+      this.asked.set(pos, len);
       const request: ReadBlockRequest = { type: 'readBlock', page: this.page, pos, len };
       this.channel.postMessage(request);
     }
@@ -56,11 +64,11 @@ export class VsCodeByteSource implements ByteSource {
     return new Promise<Uint8Array>((resolve, reject) => {
       const onAbort = (): void => {
         set.delete(waiter);
-        if (!set.size && this.pending.get(pos) === set) this.pending.delete(pos);
+        if (!set.size && this.pending.get(pos) === set) { this.pending.delete(pos); this.asked.delete(pos); }
         reject(new ReadAbortedError());
       };
       const waiter: Waiter = {
-        resolve: (data) => { signal?.removeEventListener('abort', onAbort); resolve(data); },
+        resolve: (data) => { signal?.removeEventListener('abort', onAbort); resolve(data.byteLength > len ? data.subarray(0, len) : data); },
         reject: (err) => { signal?.removeEventListener('abort', onAbort); reject(err); },
       };
       set.add(waiter);
@@ -73,6 +81,7 @@ export class VsCodeByteSource implements ByteSource {
     const waiters = this.pending.get(reply.pos);
     if (!waiters) return false;
     this.pending.delete(reply.pos);
+    this.asked.delete(reply.pos);
     const data = reply.data;
     if (reply.error || !data?.byteLength) {
       const err = new ByteSourceError(reply.error || 'no data');
@@ -89,5 +98,6 @@ export class VsCodeByteSource implements ByteSource {
     const err = new ByteSourceError('closed');
     for (const waiters of this.pending.values()) for (const w of waiters) w.reject(err);
     this.pending.clear();
+    this.asked.clear();
   }
 }

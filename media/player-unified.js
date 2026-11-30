@@ -187,9 +187,9 @@
         return fp;
       }
       if (typeof createEngine !== 'function' || !Platform) return null;
+      const engineHost = new Platform.VsCodeEngineHost({ channel: tagged, page: cfg.page });
       const eng = createEngine({
-        page: cfg.page, debug: !!cfg.debug, canvas: cv, clock: hooks.clock,
-        host: new Platform.VsCodeEngineHost({ channel: tagged, page: cfg.page }),
+        debug: !!cfg.debug, canvas: cv, clock: hooks.clock, host: engineHost,
         log: hooks.log,
         showMessage: (/** @type {any} */ msg, /** @type {any} */ hint) => hooks.showMessage(msg, hint),
         toast: (/** @type {any} */ text, /** @type {any} */ ms) => hooks.toast(text, ms),
@@ -205,6 +205,7 @@
       const meta = clip.meta && typeof clip.meta === 'object' ? clip.meta
         : { size: clip.size || 0, duration: clip.duration || 0, label: clip.name || '', native: !!clip.native };
       const p = new eng.LibavPlayer(meta, { ...(cfg.engine || {}), rotation: Number(clip.rotation) || 0 });
+      p.engineHost = engineHost;
       p.cv = cv;
       p.key = clip.id;
       return p;
@@ -750,6 +751,7 @@
       // The cues were this decoder's reads (picture cues carry its worker's gen): a new decoder reads them again.
       subsSession()?.forgetCues(id);
       if (p && typeof p.dispose === 'function') { try { p.dispose(); } catch { /* already closed */ } }
+      p?.engineHost?.dispose();
     }
     /** Every clip of every tab has a decoder; one no tab shows any more is closed. @param {any} ws */
     function syncPlayers(ws) {

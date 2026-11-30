@@ -1,4 +1,4 @@
-import { ReadAbortedError, type ByteSource } from './byte-source';
+import type { ByteSource } from './byte-source';
 import { systemTimerClock, type TimerClock, type TimerHandle } from './timer';
 
 /** A decoder worker's read id: pool workers use numbers, the thumbnail worker 'thumbs', side readers their own. */
@@ -112,7 +112,8 @@ export class BlockCache {
     this.source.read(pos, this.blockSize, entry.abort.signal).then(
       (data) => { if (this.inflight.get(pos) === entry) this.receive(pos, data); },
       (err: unknown) => {
-        if (this.inflight.get(pos) !== entry || err instanceof ReadAbortedError) return;
+        // Only our own cancel is quiet: a source that gives up by itself fails its readers now, not at the retry.
+        if (this.inflight.get(pos) !== entry || entry.abort.signal.aborted) return;
         this.receive(pos, null, err instanceof Error ? err.message : String(err));
       },
     );

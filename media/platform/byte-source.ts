@@ -6,9 +6,9 @@ export interface ByteSource {
   /** Total length in bytes. */
   readonly size: number;
   /**
-   * Up to `len` bytes from `pos`: shorter only at the end of the file. Rejects with a ByteSourceError when the bytes
-   * cannot be read (also for `pos` at or past the end) and with an AbortError DOMException-like error when `signal`
-   * aborts first.
+   * Up to `len` bytes from `pos`: shorter only at the end of the file. A source that cannot deliver the whole range
+   * (an HTTP server answering a shorter 206 or a 200) rejects with a ByteSourceError rather than return less; so does
+   * an unreadable range (also `pos` at or past the end). Rejects with an AbortError when `signal` aborts first.
    */
   read(pos: number, len: number, signal?: AbortSignal): Promise<Uint8Array>;
   /** Rejects every pending read; later reads reject at once. */

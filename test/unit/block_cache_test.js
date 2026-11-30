@@ -165,5 +165,19 @@ function setup(options = {}) {
     cache.dispose();
   }
 
+  { // A source that gives up by itself (an HTTP timeout) fails its readers at once, not at the 15 s retry.
+    const { ReadAbortedError } = require('../../media/dist/platform-core');
+    const replies = [];
+    const logs = [];
+    const source = { size: 4 * MiB, read: () => Promise.reject(new ReadAbortedError()), dispose() {} };
+    const cache = new BlockCache({ source, budget: 64 * MiB, largeBlocks: false, log: (m) => logs.push(m),
+      send: (rid, message) => replies.push(message) });
+    cache.read(0, 4, 0);
+    await flush();
+    assert.deepEqual(replies.map((r) => [r.rid, r.pos, r.data.length]), [[0, 0, 0]]);
+    assert.match(logs.join(' '), /block 0: read aborted/);
+    cache.dispose();
+  }
+
   console.log('block cache checks passed');
 })().catch((e) => { console.error(e); process.exit(1); });

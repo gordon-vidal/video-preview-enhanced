@@ -34,7 +34,7 @@ function setup(fields = {}) {
   const posted = [];
   const channel = { postMessage: (m) => posted.push(json(m)) };
   const host = ctx.VpePlatform ? new ctx.VpePlatform.VsCodeEngineHost({ channel, page: PAGE }) : undefined;
-  const env = { page: PAGE, ...(host ? { host } : { vscode: channel }), log() {}, showMessage() {}, toast() {}, onReady() {},
+  const env = { ...(host ? { host } : { vscode: channel }), log() {}, showMessage() {}, toast() {}, onReady() {},
     onMeta() {} };
   const engine = ctx.createEngine(env);
   const toWorker = [];
@@ -47,6 +47,16 @@ function setup(fields = {}) {
 }
 
 (async () => {
+  { // The host belongs to whoever made it: after its dispose nothing reaches the channel and no bytes open.
+    const { posted, host } = setup();
+    host.dispose();
+    host.report({ type: 'playing' });
+    host.native.post({ type: 'playback', playing: true });
+    assert.strictEqual(await host.native.thumbnail({ t: 0, w: 8, h: 8, mode: 'key' }, new AbortController().signal), null);
+    assert.throws(() => host.openBytes(10));
+    assert.deepStrictEqual(posted, []);
+  }
+
   { // Bytes: one-block read-ahead, 1 MiB blocks; the reply goes to the reader that asked.
     const { player, posted, toWorker } = setup();
     player.onWorkerRead(10, 100, 0);

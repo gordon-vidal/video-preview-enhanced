@@ -18,5 +18,16 @@ const { open, checks, ROOT } = require('./harness');
         [{ type: 'softVideo', codec: 'vp8', depth: 8 }, { type: 'playing' }]);
     } finally { P.close(); }
   });
+  await run('a player leaves its host to whoever made it', async () => {
+    const P = await open(path.join(ROOT, 'test', 'media', 'cases', 'vp8_2s.webm'));
+    try {
+      P.player.dispose();
+      const source = P.host.openBytes(P.player.meta.size);
+      const read = source.read(0, 4);
+      read.catch(() => {});
+      assert.ok(read instanceof Promise, 'the host still opens bytes after the player that used it is gone');
+      source.dispose();
+    } finally { P.close(); }
+  });
   await done();
 })();

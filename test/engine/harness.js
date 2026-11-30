@@ -131,8 +131,7 @@ async function open(file, o = {}) {
   const canvas = { getContext: () => gl, width: 0, height: 0, hidden: false, style: {}, getBoundingClientRect: () => ({ width: 640, height: 360 }) };
   if (o.pool === false) delete globalThis.DecoderPool; // eslint-disable-line no-param-reassign
   let ready = false;
-  const engine = globalThis.createEngine({
-    host: new globalThis.VpePlatform.VsCodeEngineHost({ page: undefined, channel: {
+  const host = new globalThis.VpePlatform.VsCodeEngineHost({ page: undefined, channel: {
       postMessage: (m) => {
         if (m.type !== 'readBlock') { P.hostMessages.push(m); o.onHostMessage?.(m); return; }
         // P.stallReads: reads go unanswered from then on (a stalled feed: no data and no end of file).
@@ -146,7 +145,10 @@ async function open(file, o = {}) {
           P.player.onBlock(m.pos, new Uint8Array(buf.buffer, buf.byteOffset, n));
         });
       },
-    } }),
+    } });
+  P.host = host;
+  const engine = globalThis.createEngine({
+    host,
     canvas,
     log: (x) => { logs.push(String(x)); if (o.log) console.log(`    [${P.name}] ${x}`); },
     showMessage: (a, b) => { if (a) messages.push(`${a}${b ? ` (${b})` : ''}`); },
@@ -166,7 +168,7 @@ async function open(file, o = {}) {
     P.afterTick?.();
     P.onTick?.();
   }, 8);
-  P.close = () => { if (P.closed) return; P.closed = true; clearInterval(tick); if (P.clock) P.clock.release(); try { P.player.dispose(); } catch { /* gone */ } fs.closeSync(fd); };
+  P.close = () => { if (P.closed) return; P.closed = true; clearInterval(tick); if (P.clock) P.clock.release(); try { P.player.dispose(); } catch { /* gone */ } host.dispose(); fs.closeSync(fd); };
 
   const fail = () => {
     const m = messages.find((x) => /could not|failed|damaged|incomplete|cannot|unsupported/i.test(x));

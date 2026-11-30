@@ -54,10 +54,16 @@ with the page's config.
   two places: a clip with native meta shows "The decoder failed to start." and host thumbnails answer `null`.
   Live transcode is a mode of the native decoder (the host decides it), not a separate capability.
 - **Retry policy stays in the cache, delivery in the source.** The 15 s no-reply retry and the 1 s error cooldown
-  are cache policy. A retry aborts the first read so `VsCodeByteSource` asks the host again; a reply that comes
-  after its read was aborted or given up is dropped (before, a late reply was still cached).
+  are cache policy. A retry aborts the first read so `VsCodeByteSource` asks the host again; a late reply to the
+  first request then answers the retry (same `pos`). After the second timeout readers get an empty block and a later
+  reply is dropped (before, it was still cached; accepted for now). A source that aborts on its own fails its readers
+  at once.
 - **Replies are matched by `pos` only** (the host's `block` carries no length), so reads of the same position share
-  one request.
+  one request; a longer read while a shorter one is pending is refused rather than answered short.
+- **No short reads mid-file.** A source that cannot deliver the whole range rejects (the contract test checks it), so
+  an HTTP source must turn a short 206 or a whole-file 200 into an error.
+- **The host belongs to whoever made it.** The page makes one per decoder and disposes it with the decoder; a player
+  closes only what it opened (its block cache and source, its thumbnail requests).
 
 ## Next
 

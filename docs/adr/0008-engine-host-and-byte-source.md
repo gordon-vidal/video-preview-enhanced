@@ -1,6 +1,6 @@
 # 0008: The engine talks to its host through EngineHost and ByteSource
 
-- **Status:** Proposed (not signed off)
+- **Status:** Draft
 - **Builds on:** [0005: Strict TypeScript, OOP Boundaries & Headless Session Layer](0005-typescript-oop-and-headless-session.md)
 
 ## Decision
@@ -22,4 +22,5 @@
 
 - Converting all of `engine.js` to TypeScript now: too big; the seam is extracted where the engine meets its host.
 - Optional host methods checked where they are used: one nullable capability says what a host lacks.
-- Moving the native decoder's replies (`nd`, `ndv`, `nda`) into the host now: they drive decoder state; later.
+- Moving the native decoder's replies (`nd`, `ndv`, `nda`, `resize`) into the host in this step: they drive decoder
+  state. They move behind a typed `NativeDecoderHost` as the next step.

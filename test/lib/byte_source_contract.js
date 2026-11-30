@@ -36,6 +36,21 @@ async function runByteSourceContract(label, make) {
     h.source.dispose();
   }
 
+  { // Overlapping reads of one position: each gets all it asked for, or fails; never a short read mid-file.
+    const h = await make(bytes);
+    const short = h.source.read(0, 4);
+    const long = h.source.read(0, 50);
+    for (const p of [short, long]) p.catch(() => {});
+    await settle();
+    h.serve();
+    for (const [p, len] of [[short, 4], [long, 50]]) {
+      const got = await p.then((data) => [...data], (err) => err.name);
+      if (got !== 'ByteSourceError') assert.deepStrictEqual(got, [...bytes.subarray(0, len)], at(`overlapping read of ${len}`));
+    }
+    assert.deepStrictEqual([...await read(h, 0, 50)], [...bytes.subarray(0, 50)], at('the long read after the short one'));
+    h.source.dispose();
+  }
+
   {
     const h = await make(bytes);
     const early = new AbortController();
