@@ -264,8 +264,8 @@ const anySelector = (css, test) => [...selectorsOf(css)].some(test);
   for (const dup of ['.cap-banner {', '.cap-pulse {', '#startCompareBtn {', '#bar .ib.active {', '.cell.add .addcell {']) {
     assert.ok(!render.includes(dup), `render.js no longer restyles ${dup}`);
   }
-  // The harness stands in for VS Code only (--vscode-* theme colours); the player's own tokens (--vpe-*) come from
-  // player.css, or a mock-up shows a look the product does not have (a blue accent, another card background).
+  // The harness stands in for VS Code only (the --vscode-* variables media/tokens-vscode.css maps); the player's own
+  // tokens (--vpe-*) come from player.css, or a mock-up shows a look the product does not have (a blue accent, another card background).
   const ownTokens = [...render.matchAll(/(--vpe-[\w-]+)\s*:/g)].map((m) => m[1]);
   assert.deepStrictEqual(ownTokens, [], 'render.js sets no --vpe-* token');
 }
@@ -360,10 +360,10 @@ const anySelector = (css, test) => [...selectorsOf(css)].some(test);
   // border colour. A surface that styles itself fails here: join the card rule instead.
   const RAIL = read('folder-rail.css');
   const root = merged(PLAYER, ':root');
-  assert.match(root['--vpe-surface-float'], /var\(--vscode-menu-background\b.*\) 90%, transparent\)$/, '90% opacity');
+  assert.match(root['--vpe-surface-float'], /var\(--vpe-menu-bg\b.*\) 90%, transparent\)$/, '90% opacity');
   assert.strictEqual(root['--vpe-card-blur'], 'blur(2px)', '2 px blur');
   assert.strictEqual(root['--vpe-card-radius'], '8px');
-  for (const k of ['--vpe-shadow-low', '--vpe-shadow-high']) assert.match(root[k] || '', /var\(--vscode-widget-shadow\b/, k);
+  for (const k of ['--vpe-shadow-low', '--vpe-shadow-high']) assert.match(root[k] || '', /var\(--vpe-shadow-color\b/, k);
   const MEMBERS = ['#notice', '#toast', '#overlay.error', '#pxread', '#stats', '#goto', '#scopes', '.panel', '#sheet .sheet',
     '#ctxmenu', '#menu', '.vpe-pop', '.hover-pop', '.tile-stats', '.sync-pill', '.nudge', '.pill',
     '.tile-bottom-pill', '.tbtn', '.addcell', '.skeleton-label', '.ended-badge', '.edge-shelf', '.rail-collapse-tab'];
@@ -382,8 +382,8 @@ const anySelector = (css, test) => [...selectorsOf(css)].some(test);
   for (const [name, css] of [['player.css', PLAYER], ['compare.css', COMPARE], ['folder-rail.css', RAIL]]) {
     const src = stripComments(css);
     assert.ok(!/backdrop-filter:\s*blur\(/.test(src), `${name}: blur only through var(--vpe-card-blur)`);
-    const mixes = src.match(/color-mix\([^;]*--vscode-(menu|editorWidget)-background[^;]*;/g) || [];
-    assert.ok(mixes.every((m) => /^color-mix\(in srgb, var\(--vscode-menu-background, #1e1f23\) 90%/.test(m)) && (name !== 'player.css' || mixes.length === 1),
+    const mixes = src.match(/color-mix\([^;]*--vpe-(menu|widget)-bg[^;]*;/g) || [];
+    assert.ok(mixes.every((m) => /^color-mix\(in srgb, var\(--vpe-menu-bg, #1e1f23\) 90%/.test(m)) && (name !== 'player.css' || mixes.length === 1),
       `${name}: no translucent surface besides --vpe-surface-float (${mixes.join(' | ')})`);
     for (const r of rules(css)) {
       if (r.body === cardRules[0].body && css === PLAYER) continue;
@@ -412,15 +412,15 @@ const anySelector = (css, test) => [...selectorsOf(css)].some(test);
   const btn = merged(PLAYER, '.vpe-btn');
   assert.deepStrictEqual([btn['border-radius'], btn.height, btn['font-size']], ['var(--vpe-btn-radius)', 'var(--vpe-btn-h)', '12px']);
   assert.strictEqual(merged(PLAYER, '.panel .vpe-btn').height, 'var(--vpe-btn-h-panel)');
-  assert.match(merged(PLAYER, '.vpe-btn-main').background || '', /^var\(--vscode-button-background\b/);
-  // High Contrast leaves the button fill unset and draws buttons with --vscode-button-border: without it the main
+  assert.match(merged(PLAYER, '.vpe-btn-main').background || '', /^var\(--vpe-button-bg\b/);
+  // High Contrast leaves the button fill unset and draws buttons with --vpe-button-border: without it the main
   // action is bare text on the card.
-  assert.match(merged(PLAYER, '.vpe-btn-main')['border-color'] || '', /^var\(--vscode-button-border\b/,
+  assert.match(merged(PLAYER, '.vpe-btn-main')['border-color'] || '', /^var\(--vpe-button-border\b/,
     "the main action keeps VS Code's button border");
   const RAIL = read('folder-rail.css');
   for (const [name, css] of [['player.css', PLAYER], ['compare.css', COMPARE], ['folder-rail.css', RAIL]]) {
     for (const r of rules(css)) {
-      if (!/--vscode-button-background/.test(r.body)) continue;
+      if (!/--vpe-button-bg/.test(r.body)) continue;
       assert.ok(r.selectors.every((x) => /\.vpe-btn-main\b/.test(x)), `${name} ${r.selectors.join(', ')}: VS Code's button colour only on .vpe-btn-main`);
     }
   }
@@ -451,7 +451,7 @@ const anySelector = (css, test) => [...selectorsOf(css)].some(test);
   assert.strictEqual(declsOf(COMPARE, '.tbtn:hover').background, 'var(--vpe-hover)');
   for (const sel of ['.tbtn.rm:hover', '.tbtn.rm.confirm']) {
     const d = declsOf(COMPARE, sel);
-    assert.match(d.background, /^var\(--vscode-/, `${sel}: a VS Code colour`);
+    assert.match(d.background, /^var\(--vpe-/, `${sel}: a theme token`);
     assert.ok(!/#[0-9a-f]{3,6}|rgba?\(/i.test(`${d.background} ${d['border-color'] || ''} ${d.color || ''}`.replace(/var\([^)]*\)/g, '')),
       `${sel}: no fixed colours outside a var() fallback`);
   }
@@ -484,7 +484,7 @@ const anySelector = (css, test) => [...selectorsOf(css)].some(test);
 }
 
 { // Card text colour comes from the card rule only (--vpe-panel-fg): a member's own rule does not repaint it with
-  // --vscode-foreground or a fixed colour (docs/DESIGN.md, The card rule).
+  // --vpe-fg or a fixed colour (docs/DESIGN.md, The card rule).
   const RAIL = read('folder-rail.css');
   const card = rules(PLAYER).find((r) => !r.at && /var\(--vpe-surface-float\)/.test(r.body));
   const members = new Set(card.selectors.map(norm));
@@ -559,7 +559,7 @@ const anySelector = (css, test) => [...selectorsOf(css)].some(test);
   assert.strictEqual(row.display, 'flex');
   assert.strictEqual(row['font-size'], '13px');
   assert.match(declsOf(PLAYER, '.vpe-mi:hover').background || '', /^var\(--vpe-row-hover\)$/);
-  assert.match(merged(PLAYER, '.vpe-mi:focus-visible').outline || '', /var\(--vscode-focusBorder\)/);
+  assert.match(merged(PLAYER, '.vpe-mi:focus-visible').outline || '', /var\(--vpe-focus\)/);
   for (const sel of ['.vpe-mi-check', '.vpe-mi-key', '.vpe-msep']) assert.ok(anySelector(PLAYER, (x) => x === sel), `${sel} is styled`);
   const old = [];
   for (const [name, css] of [['player.css', PLAYER], ['compare.css', COMPARE], ['folder-rail.css', RAIL]]) {
@@ -586,7 +586,7 @@ const anySelector = (css, test) => [...selectorsOf(css)].some(test);
       const m = /(?:^|;)\s*font-size:\s*([^;]+)/.exec(r.body) || /(?:^|;)\s*font:\s*(?:\d+\s+)?(\d+(?:\.\d+)?px)/.exec(r.body);
       if (!m) continue;
       const v = m[1].trim();
-      if (/^(11|12|13)px$/.test(v) || /^var\(--vscode-font-size\)$|em$/.test(v)) continue;
+      if (/^(11|12|13)px$/.test(v) || /^var\(--vpe-font-size\)$|em$/.test(v)) continue;
       for (const x of r.selectors.map(norm)) {
         const ok = (/^(9|10)px$/.test(v) && MARKS.test(x)) || (/^(14|16)px$/.test(v) && TITLES.test(x)) || GLYPHS.test(x);
         if (!ok) off.push(`${name}: ${x} ${v}`);
@@ -597,6 +597,33 @@ const anySelector = (css, test) => [...selectorsOf(css)].some(test);
   // The bar's readouts are on it too (12 px, maintainer 2026-11-27).
   assert.strictEqual(merged(PLAYER, '#row #time')['font-size'], '12px');
   assert.strictEqual(merged(PLAYER, '#row #rate')['font-size'], '12px');
+}
+
+{ // ADR 0005: media/tokens-vscode.css is the only place that reads VS Code's theme; everything else uses --vpe-*.
+  const ROOT = path.join(__dirname, '..', '..');
+  const SKIP = new Set(['media/tokens-vscode.css', 'media/dist', 'media/libav-vpe', 'media/screenshots', 'media/marketing',
+    'src/agent-instructions.js']); // the instructions page is a separate document, not the player
+  const leaks = [];
+  const walk = (rel) => {
+    for (const e of fs.readdirSync(path.join(ROOT, rel), { withFileTypes: true })) {
+      const r = `${rel}/${e.name}`;
+      if (SKIP.has(r)) continue;
+      if (e.isDirectory()) walk(r);
+      else if (/\.(css|js|ts|tsx|html|mjs)$/.test(e.name) && /--vscode-/.test(fs.readFileSync(path.join(ROOT, r), 'utf8'))) leaks.push(r);
+    }
+  };
+  walk('media');
+  walk('src');
+  assert.deepStrictEqual(leaks, [], `--vscode-* only in media/tokens-vscode.css (use the --vpe-* token): ${leaks.join(', ')}`);
+  const tokens = read('tokens-vscode.css');
+  const sheets = [['player.css', PLAYER], ['compare.css', COMPARE], ['folder-rail.css', read('folder-rail.css')]];
+  const defined = new Set([tokens, ...sheets.map(([, css]) => css)].flatMap((css) => [...css.matchAll(/(--vpe-[\w-]+)\s*:/g)].map((m) => m[1])));
+  // Scripts read tokens too: var(--vpe-x) in canvas fonts, getPropertyValue('--vpe-x') via xray.js's v('--vpe-x').
+  const scripts = fs.readdirSync(MEDIA).filter((f) => /\.(js|ts|tsx)$/.test(f)).map((f) => [f, read(f)]);
+  for (const [name, src] of [['tokens-vscode.css', tokens], ...sheets, ...scripts]) {
+    const used = [...new Set([...src.matchAll(/(?:var\(|['"`])(--vpe-[\w-]+)/g)].map((m) => m[1]))];
+    assert.deepStrictEqual(used.filter((t) => !defined.has(t)), [], `${name}: tokens no stylesheet defines`);
+  }
 }
 
 console.log('unified_css: ok');

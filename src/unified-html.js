@@ -30,8 +30,8 @@ const { folderRailHtml } = require('./folder-rail-html');
  * @property {Record<string, string>} [inlineScripts] script file name -> source to inline (remote hosts)
  */
 
-/** The page's stylesheets, in order: the player's, Compare's (tiles, splitter, divider) and the folder rail's. */
-const UNIFIED_CSS = ['player.css', 'compare.css', 'folder-rail.css'];
+/** The page's stylesheets, in order: the VS Code theme tokens, the player's, Compare's (tiles, splitter, divider), the rail's. */
+const UNIFIED_CSS = ['tokens-vscode.css', 'player.css', 'compare.css', 'folder-rail.css'];
 
 /** The page's scripts in load order (each reads globals the ones before it define). */
 const UNIFIED_SCRIPTS = [

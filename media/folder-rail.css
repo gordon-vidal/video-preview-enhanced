@@ -57,12 +57,12 @@
   z-index: 5; user-select: none;
 }
 .rail[hidden] { display: none; }
-.rail.dock { position: relative; flex: none; background: var(--vscode-editorWidget-background); }
+.rail.dock { position: relative; flex: none; background: var(--vpe-widget-bg); }
 .rail.overlay {
   position: absolute; top: 0; right: 0; bottom: 0;
   background: var(--vpe-surface-float);
   backdrop-filter: var(--vpe-card-blur); -webkit-backdrop-filter: var(--vpe-card-blur);
-  box-shadow: -8px 0 28px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.35));
+  box-shadow: -8px 0 28px var(--vpe-shadow-color, rgba(0, 0, 0, 0.35));
 }
 /* The resize grip on the left edge; the fold tab sits outside it (left of the rail) and above it. */
 .resizer { position: absolute; left: -3px; top: 0; bottom: 0; width: 7px; cursor: ew-resize; z-index: 6; touch-action: none; }
@@ -73,7 +73,7 @@
 .r-crumb { flex: 1; min-width: 0; font-size: 12px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .r-btn {
   appearance: none; border: 1px solid transparent; background: transparent;
-  color: var(--vscode-foreground); border-radius: 4px; height: 22px; min-width: 22px;
+  color: var(--vpe-fg); border-radius: 4px; height: 22px; min-width: 22px;
   padding: 0 5px; font: inherit; font-size: 11px; cursor: pointer;
   display: inline-flex; align-items: center; justify-content: center; gap: 4px;
 }
@@ -86,7 +86,7 @@
 .r-search {
   width: 100%; height: 24px; padding: 0 7px; box-sizing: border-box;
   background: var(--vpe-fill-subtle); border: 1px solid var(--vpe-bd-subtle);
-  border-radius: 4px; color: var(--vscode-foreground); font: inherit; font-size: 11px; outline: none;
+  border-radius: 4px; color: var(--vpe-fg); font: inherit; font-size: 11px; outline: none;
 }
 .r-search:focus { border-color: var(--vpe-bd-active); }
 .r-search::placeholder { color: var(--vpe-dim); }
@@ -95,7 +95,7 @@
   color: var(--vpe-dim); font: inherit; font-size: 11px; cursor: pointer;
   display: inline-flex; align-items: center; gap: 6px;
 }
-.r-playable:hover, .r-playable.on { color: var(--vscode-foreground); }
+.r-playable:hover, .r-playable.on { color: var(--vpe-fg); }
 .r-chk-box {
   width: 13px; height: 13px; border-radius: 3px; box-sizing: border-box;
   border: 1px solid var(--vpe-bd-subtle); background: var(--vpe-fill-subtle);
@@ -114,7 +114,7 @@
   font: inherit; text-transform: inherit; letter-spacing: inherit;
   padding: 1px 4px; border-radius: 3px; cursor: pointer;
 }
-.col-pick:hover, .col-pick[aria-expanded="true"] { background: var(--vpe-hover); color: var(--vscode-foreground); }
+.col-pick:hover, .col-pick[aria-expanded="true"] { background: var(--vpe-hover); color: var(--vpe-fg); }
 
 /* The list: 24 px rows (Details) */
 .r-list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 4px 4px; display: flex; flex-direction: column; gap: 1px; outline: none; }
@@ -132,7 +132,7 @@
   content: ""; position: absolute; left: 0; top: 4px; bottom: 4px; width: 2px;
   border-radius: 1px; background: var(--vpe-bd-active);
 }
-.r-list:focus-visible .r-row.cur { box-shadow: inset 0 0 0 1px var(--vscode-focusBorder); }
+.r-list:focus-visible .r-row.cur { box-shadow: inset 0 0 0 1px var(--vpe-focus); }
 /* In Compare: the videos it shows get a quieter fill and bar than the single player's playing row. */
 .r-row.in-cmp { background: var(--vpe-fill-subtle); }
 .r-row.in-cmp::before {
@@ -147,7 +147,7 @@
 .r-col { font-family: var(--vpe-mono); font-size: 11px; color: var(--vpe-dim); font-variant-numeric: tabular-nums; flex: none; }
 .r-cmp {
   display: none; appearance: none; border: 1px solid var(--vpe-bd-subtle); background: transparent;
-  color: var(--vscode-foreground); border-radius: 4px; height: 18px; width: 18px; padding: 0;
+  color: var(--vpe-fg); border-radius: 4px; height: 18px; width: 18px; padding: 0;
   align-items: center; justify-content: center; cursor: pointer; flex: none;
 }
 .r-row:hover .r-cmp, .r-row.cur .r-cmp { display: inline-flex; }
@@ -160,7 +160,7 @@
   padding: 4px 6px; border-top: 1px solid var(--vpe-sep); font-size: 11px; color: var(--vpe-dim);
 }
 .end-btn {
-  appearance: none; border: none; background: transparent; color: var(--vscode-foreground);
+  appearance: none; border: none; background: transparent; color: var(--vpe-fg);
   border-radius: 4px; height: 22px; padding: 0 6px; font: inherit; font-size: 11px; cursor: pointer;
   display: inline-flex; align-items: center; gap: 4px; min-width: 0; white-space: nowrap; overflow: hidden;
 }
@@ -185,14 +185,14 @@
 }
 .hover-pop[hidden] { display: none; }
 .hover-body { padding: 5px 7px; font-size: 11px; display: flex; flex-direction: column; gap: 2px; }
-.hover-title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--vscode-foreground); }
+.hover-title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--vpe-fg); }
 .hover-meta { font-family: var(--vpe-mono); font-size: 11px; color: var(--vpe-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hover-meta:empty { display: none; }
 
 /* Fullscreen with the bar hidden: so are both edge tabs. */
 body.idle .edge-zone, body.idle .rail-collapse-tab { display: none; }
 
-body.vscode-high-contrast .r-row:hover, body.vscode-high-contrast .r-row.active { outline: 1px dashed var(--vscode-contrastActiveBorder, transparent); outline-offset: -1px; }
+body.vscode-high-contrast .r-row:hover, body.vscode-high-contrast .r-row.active { outline: 1px dashed var(--vpe-contrast-active, transparent); outline-offset: -1px; }
 /* Reduced motion: no glide, the tabs simply appear (and nothing is kept on a compositor layer for it). */
 @media (prefers-reduced-motion: reduce) {
   .edge-shelf, .rail-collapse-tab { transition: none; will-change: auto; }

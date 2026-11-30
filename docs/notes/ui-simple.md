@@ -13,7 +13,7 @@ streamlined right-click menu). This branch builds it. Simple mode is the player 
 | Plain-language file facts, speed clamp, key groups (pure, host-tested) | `media/controls.js` (`facts`, `clampRate`, `keyGroups`) |
 | Wiring: keys, buttons, tools list, CC, status notice, time formats, test probes | `media/player.js` |
 | Subtitle / audio lists for the panels | `media/session/subtitles/SubtitleSession.ts` (tracks, choice, look, delay; the CC popover `media/ui/SubtitlePanel.tsx`) and `media/player-subs.js` (sound streams) |
-| Theme colours (`--vscode-*` only, HC outlines, reduced motion) | `media/player.css` (end of file) |
+| Theme colours (`--vpe-*` tokens from `media/tokens-vscode.css`, HC outlines, reduced motion) | `media/player.css` (end of file) |
 | Right-click menu | `media/ctxmenu.js` (HTML menu; `#ctxmenu` block at the end of `media/player.css`) |
 | Settings `videoPreviewEnhanced.jump.arrow / jump.shift / jump.ctrl` | `package.json`; written by `setSetting()` (`pref` message, only declared values) |
 | Stream facts the panel needs | `src/ffmpeg.js` (audio bit rate, track counts), `src/native.js` (bit rates, source channels / rate, GPU method, counts), `media/decoder-worker.js` (codec bit rates) |

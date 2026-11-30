@@ -13,8 +13,8 @@ finds a drift, settle it with the maintainer, write the rule down here, and wher
 
 ## Principles
 
-- **Look like VS Code.** Colours come from the VS Code theme (`--vscode-*`), so light, dark and high-contrast themes
-  work without extra rules. The player is mostly black and white; colour comes only from VS Code's own tokens.
+- **Look like VS Code.** Colours come from the VS Code theme, read in one file (`media/tokens-vscode.css`, see Theme tokens below), so light,
+  dark and high-contrast themes work without extra rules. The player is mostly black and white; colour comes only from VS Code's own tokens.
 - **One card look.** Everything that floats over the picture (notices, toasts, menus, panels, popovers, dialogs,
   readouts, tile pills) is the same card. Do not invent a new surface.
 - **Reuse first, so things look the same everywhere.** Before you make anything new, look at the
@@ -46,6 +46,19 @@ What exists today; build new UI from these first.
 | Switch (`.panel .switch`) | `media/controls.js` | An on / off setting in the ⚙ panel |
 | Pills (`.pill`, `.sync-pill`) | `media/compare.css` | Compact labels and steppers on a tile (the stepper's round 19 px buttons are part of the pill) |
 | Tile buttons (`.tbtn`) | `media/compare.css` | Square icon buttons on a tile (Spotlight, remove, the keyboard reorder arrows) |
+
+## Theme tokens (`media/tokens-vscode.css`)
+
+`media/tokens-vscode.css` is the **only** file that reads `--vscode-*`: it maps each VS Code variable to a role-named
+`--vpe-*` token on `:root` (`--vpe-fg`, `--vpe-bg`, `--vpe-dim`, `--vpe-focus`, `--vpe-button-bg`, `--vpe-menu-bg`, ...).
+Every other stylesheet and script (`player.css`, `compare.css`, `folder-rail.css`, `xray.js`, `scopes.js`) uses the
+`--vpe-*` names, keeping its own fallback (`var(--vpe-fg, #fff)`). `unified_css_test.js` fails on any other file under
+`media/` or `src/` that mentions `--vscode-`, and on a `var(--vpe-…)` that nothing defines.
+
+Another shell (web, touch) supplies its own tokens file instead: it defines the same `--vpe-*` names on `:root` and is
+loaded first in the page's stylesheet list (`UNIFIED_CSS` in `src/unified-html.js`). A new colour need is a new
+role-named token there, not a `--vscode-*` reference elsewhere. The mock-up harness loads the real file and stands in
+for VS Code by defining the `--vscode-*` variables itself.
 
 ## Tokens (`:root` in `media/player.css`)
 
@@ -82,14 +95,14 @@ Side panels (the overlay Folder Rail) share the background but are not cards.
 
 ## Colour
 
-- **Accent blue only from VS Code:** `--vscode-button-background` for the one main action of a notice or dialog,
-  `--vscode-focusBorder` for focus rings and "a mode is on" marks (the Add mode dot, the drop frame).
+- **Accent blue only from VS Code:** `--vpe-button-bg` for the one main action of a notice or dialog,
+  `--vpe-focus` for focus rings and "a mode is on" marks (the Add mode dot, the drop frame).
 - No hard-coded colours on cards or the bar, and a card's text colour comes only from the card rule
   (`--vpe-panel-fg`; a member does not repaint it). Fixed black and white are allowed only on the picture itself:
   the picture's own black (video, tile canvases, seek thumbnails, scope plots), dimmers over it (drop frame, shortcut
   sheet backdrop, play flash, the ended-clip matte) and marks drawn on it (Compare divider, Spotlight splitter, tile
   edges, a lifted tile's shadow, the loading ring, A–B pins, pixel grid, subtitles, status text). `unified_css_test.js` holds that list.
-- A mismatch or warning highlight inside a card uses VS Code's token (`--vscode-editorWarning-foreground`).
+- A mismatch or warning highlight inside a card uses VS Code's token (`--vpe-warning`).
 - Warnings and errors are said in words; a notice has no accent colour or icon.
 
 ## Buttons
@@ -104,7 +117,7 @@ Side panels (the overlay Folder Rail) share the background but are not cards.
 - **Own building blocks, not `.vpe-btn`:** the bar's icon buttons (34 px square, transparent, 6 px corners, hover
   fill), the ⚙ panel's switch, and a tile pill's stepper (round 19 px buttons inside the pill).
 - **One main action per surface**, `.vpe-btn-main`, in VS Code's button colour; it is the only rule allowed to use
-  `--vscode-button-background`. Everything else is outlined; a selected chip uses the "on" fill.
+  `--vpe-button-bg`. Everything else is outlined; a selected chip uses the "on" fill.
 - **Containers never restyle "all their buttons".** A generic `.x button` rule skips the shared ones
   (`:not(.vpe-btn)`); `unified_css_test.js` checks it. (The rail's menu rows once turned a callout's buttons into rows.)
 
@@ -129,7 +142,7 @@ Side panels (the overlay Folder Rail) share the background but are not cards.
 
 ## Focus
 
-- Every focusable control shows keyboard focus as a **1 px `--vscode-focusBorder` outline** (`:focus-visible`, one
+- Every focusable control shows keyboard focus as a **1 px `--vpe-focus` outline** (`:focus-visible`, one
   rule near the top of `player.css`); a mouse click shows none. Sliders keep 2 px of offset so the ring clears the
   thumb. A rule may hide the outline only where it draws the focus some other way (a list's cursor row).
 

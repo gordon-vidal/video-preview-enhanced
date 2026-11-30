@@ -1,5 +1,5 @@
 'use strict';
-// Reusable interactive UI mockup harness: inlines the REAL player.css, compare.css, folder-rail.css,
+// Reusable interactive UI mockup harness: inlines the REAL tokens-vscode.css, player.css, compare.css, folder-rail.css,
 // src/bar.js, src/folder-rail-html.js and the real page scripts (player-state.js, controls.js, ctxmenu.js,
 // folder-rail.js, ...), then mounts the shared UI controller media/player-ui.js over FakeEngine
 // (tools/mockup/fake-engine.js) and FakeHost (tools/mockup/fake-host.js). The harness itself only draws the
@@ -125,6 +125,7 @@ function buildMockupHtml(opts = {}) {
   const theme = ['light', 'hc'].includes(String(opts.theme)) ? opts.theme : 'dark';
   const wbHeight = Math.max(380, Math.min(900, Math.round(Number(opts.height) || 510)));
 
+  const tokensCss = readRepoFile('media/tokens-vscode.css');
   const playerCss = sanitizeCssForInlineFrame(readRepoFile('media/player.css'));
   const compareCss = sanitizeCssForInlineFrame(readRepoFile('media/compare.css'));
   const folderRailCss = sanitizeCssForInlineFrame(readRepoFile('media/folder-rail.css'));
@@ -215,6 +216,7 @@ function buildMockupHtml(opts = {}) {
 <head>
 <meta charset="utf-8">
 <style>
+${escapeStyle(tokensCss)}
 ${escapeStyle(playerCss)}
 ${escapeStyle(compareCss)}
 ${escapeStyle(folderRailCss)}
