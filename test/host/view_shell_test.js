@@ -1,5 +1,5 @@
 'use strict';
-// The mount seam (media/ui/ViewShell.ts, docs/notes/player-ui-view-split.md slice 1): what a shell binds through its
+// The mount seam (media/ui/ViewShell.ts): what a shell binds through its
 // scope ends at unmount, the host makes one input adapter per mount, and a failed or repeated mount leaves nothing.
 const assert = require('node:assert/strict');
 const { MountLifetime, ShellHost } = require('../../media/dist/webview-ui');

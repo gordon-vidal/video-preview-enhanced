@@ -1,5 +1,5 @@
-// The mount seam between a view shell and its page (docs/notes/player-ui-view-split.md, slice 1). Production, the
-// mock-up harness and the page simulator start and end the view through ShellHost.
+// The mount seam between a view shell and its page. Production, the mock-up harness and the page simulator start
+// and end the view through ShellHost.
 import type { ISessionController } from '../session/contracts';
 import type { IInputAdapter } from './DesktopInputAdapter';
 

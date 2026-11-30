@@ -3726,7 +3726,7 @@
 
   /**
    * Today's desktop page as one ViewShell (media/ui/ViewShell.ts): create() over the markup already under `root`,
-   * ended with the mount's scope. The islands move out of create() in later slices (docs/notes/player-ui-view-split.md).
+   * ended with the mount's scope.
    * @param {DesktopShellEnv} env
    * @returns {import('./ui/ViewShell').ViewShell<DesktopApi>}
    */

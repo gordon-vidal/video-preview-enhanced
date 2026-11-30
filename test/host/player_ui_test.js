@@ -859,7 +859,7 @@ const withGlobals = (dom, fn) => {
   });
 }
 
-// ---- 7a. Mount lifetime (docs/notes/player-ui-view-split.md slice 1): dispose gives back every listener, and a second
+// ---- 7a. Mount lifetime: dispose gives back every listener, and a second
 // controller on the same page runs each click once ----
 {
   const dom = fixtureDom();
