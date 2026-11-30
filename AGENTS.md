@@ -115,9 +115,6 @@ before releases or in performance work.
 - `README.md` is the only Marketplace and GitHub landing page: keep it short and user-facing; put
   detail in `docs/`. User-visible change = README/docs update plus a line under **Unreleased** in
   `CHANGELOG.md`. README claims and numbers must match a measured run.
-- **ADR sign-off**: agents draft ADRs (`Status: Draft`) and never mark them signed off themselves. To ask for
-  sign-off, paste the complete ADR verbatim in chat with a clickable link to the file; a summary or diff is not enough
-  ([docs/adr/README.md](docs/adr/README.md)).
 - `docs/PRODUCT.md` is the product source of truth. A change that contradicts it needs the
   maintainer's decision first.
 - **One look ([docs/DESIGN.md](docs/DESIGN.md))**: every floating surface uses the card tokens in `media/player.css`
