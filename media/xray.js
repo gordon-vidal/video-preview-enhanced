@@ -48,10 +48,10 @@ function createXray(env) {
     const cs = getComputedStyle(document.body);
     const v = (name, fb) => (cs.getPropertyValue(name) || '').trim() || fb;
     return {
-      t: [v('--vscode-descriptionForeground', '#888'), v('--vscode-charts-red', '#e5534b'), v('--vscode-charts-blue', '#4493f8'), v('--vscode-charts-green', '#3fb950')],
-      line: v('--vscode-charts-yellow', '#d29922'),
-      fg: v('--vscode-foreground', '#ccc'),
-      dim: v('--vscode-editorWidget-background', '#252526'),
+      t: [v('--vpe-dim', '#888'), v('--vpe-chart-red', '#e5534b'), v('--vpe-chart-blue', '#4493f8'), v('--vpe-chart-green', '#3fb950')],
+      line: v('--vpe-chart-yellow', '#d29922'),
+      fg: v('--vpe-fg', '#ccc'),
+      dim: v('--vpe-widget-bg', '#252526'),
     };
   }
   new MutationObserver(() => { colors = null; dirtyBase = true; }).observe(document.body, { attributes: true, attributeFilter: ['class'] });

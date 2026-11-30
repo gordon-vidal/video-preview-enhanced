@@ -56,7 +56,7 @@ const srcsOf = (html, nonce = 'NONCE123') => [...html.matchAll(new RegExp(`<scri
   assert.match(html, /^<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">\n/);
   const links = [...html.matchAll(/<link rel="stylesheet" href="vsc:\/media\/([^"]+)">/g)].map((m) => m[1]);
   assert.deepStrictEqual(links, UNIFIED_CSS);
-  assert.deepStrictEqual(UNIFIED_CSS, ['player.css', 'compare.css', 'folder-rail.css']);
+  assert.deepStrictEqual(UNIFIED_CSS, ['tokens-vscode.css', 'player.css', 'compare.css', 'folder-rail.css']);
 }
 
 { // Every script tag carries the nonce; the tags are exactly UNIFIED_SCRIPTS, in order, after the config.
