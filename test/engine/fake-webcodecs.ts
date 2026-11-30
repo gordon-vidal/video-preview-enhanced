@@ -45,6 +45,8 @@ class FakeVideoFrame {
     const size = this.allocationSize();
     if (destination.byteLength < size) throw new TypeError('VideoFrame destination is too small');
     destination.fill(0, 0, size);
+    // Stamps the picture into its luma plane so a test can tell which one reached the renderer.
+    new DataView(destination.buffer, destination.byteOffset, 8).setFloat64(0, this.timestamp, true);
     const stride = this.codedWidth;
     const ySize = stride * this.codedHeight;
     return [{ offset: 0, stride }, { offset: ySize, stride: stride / 2 },
@@ -66,6 +68,8 @@ class FakeVideoFrame {
 interface DecoderOptions {
   readonly supported?: boolean;
   readonly latencyMs?: number;
+  // Delay between accepting a chunk (decodeQueueSize drops) and its output, as a real codec may have.
+  readonly outputDelayMs?: number;
   readonly reorderDepth?: number;
   readonly matrix?: 'bt709' | 'smpte170m';
   readonly failAtChunk?: number;
@@ -88,6 +92,19 @@ interface Flush {
 type Work = { readonly kind: 'decode'; readonly chunk: FakeEncodedVideoChunk } | Flush;
 type DecoderState = 'unconfigured' | 'configured' | 'closed';
 
+interface DecoderConfig {
+  readonly codec: string;
+}
+
+function checkConfig(config: unknown): asserts config is DecoderConfig {
+  const codec = (config as { codec?: unknown } | null)?.codec;
+  if (typeof codec !== 'string' || !codec.trim()) throw new TypeError('Invalid VideoDecoderConfig: codec is required');
+}
+
+function supports(options: DecoderOptions) {
+  return options.supported ?? true;
+}
+
 function invalidState() {
   return new DOMException('Invalid codec state', 'InvalidStateError');
 }
@@ -104,6 +121,7 @@ class FakeVideoDecoder {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private draining = false;
   private dequeueScheduled = false;
+  private readonly outputTimers = new Set<ReturnType<typeof setTimeout>>();
   ondequeue: (() => void) | null = null;
 
   constructor(
@@ -117,10 +135,18 @@ class FakeVideoDecoder {
   get pendingFlushes() { return this.flushes.size; }
   get decoded() { return this.emitted; }
 
-  configure(_config: { readonly codec: string }) {
+  configure(config: DecoderConfig) {
     this.checkNotClosed();
+    checkConfig(config);
     this.currentState = 'configured';
     this.needKey = true;
+    if (supports(this.options)) return;
+    queueMicrotask(() => {
+      if (this.state === 'closed') return;
+      const error = new DOMException('Unsupported configuration', 'NotSupportedError');
+      this.stop('closed', error);
+      this.callbacks.error(error);
+    });
   }
 
   decode(chunk: FakeEncodedVideoChunk) {
@@ -160,6 +186,8 @@ class FakeVideoDecoder {
     this.currentState = state;
     clearTimeout(this.timer);
     this.timer = undefined;
+    for (const timer of this.outputTimers) clearTimeout(timer);
+    this.outputTimers.clear();
     this.draining = false;
     this.work.length = 0;
     this.outputs.length = 0;
@@ -201,7 +229,7 @@ class FakeVideoDecoder {
     this.emitted++;
     this.outputs.push(chunk.timestamp);
     this.outputs.sort((a, b) => a - b);
-    if (this.outputs.length > (this.options.reorderDepth ?? 0)) this.emitFrame();
+    if (this.outputs.length > (this.options.reorderDepth ?? 0)) this.emitLater();
     this.schedule();
   }
 
@@ -214,6 +242,19 @@ class FakeVideoDecoder {
     this.work.shift();
     flush.resolve();
     this.schedule();
+  }
+
+  private emitLater() {
+    const delay = this.options.outputDelayMs;
+    if (delay === undefined) {
+      this.emitFrame();
+      return;
+    }
+    const timer = setTimeout(() => {
+      this.outputTimers.delete(timer);
+      this.emitFrame();
+    }, delay);
+    this.outputTimers.add(timer);
   }
 
   private emitFrame() {
@@ -239,8 +280,9 @@ export function createFakeWebCodecs(options: DecoderOptions = {}) {
       }
     },
     VideoDecoder: class extends FakeVideoDecoder {
-      static async isConfigSupported(config: { readonly codec: string }) {
-        return { supported: options.supported ?? true, config: { ...config } };
+      static async isConfigSupported(config: DecoderConfig) {
+        checkConfig(config);
+        return { supported: supports(options), config: { ...config } };
       }
 
       constructor(callbacks: DecoderCallbacks) {
