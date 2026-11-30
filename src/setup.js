@@ -137,6 +137,8 @@ async function chooseBuild(hw, { base = BTBN_DL } = {}) {
     .map((x) => ({ asset: x.a, major: Number(x.m[1]), minor: Number(x.m[2]) }))
     .sort((p, q) => q.major - p.major || q.minor - p.minor);
   const vendors = new Set((hw.gpus || []).map((g) => g.vendor));
+  // A known NVIDIA driver means an NVIDIA GPU even when none was listed (WSL, hosts without lspci).
+  if (hw.nvidiaDriver) vendors.add('nvidia');
   const cap = vendors.has('nvidia') ? nvidiaLineMax(hw.nvidiaDriver) : null;
   const pick = cap
     ? (candidates.find((c) => c.major < cap.major || (c.major === cap.major && c.minor <= cap.minor))

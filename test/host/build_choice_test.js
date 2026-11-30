@@ -63,6 +63,10 @@ const hw = (extra) => ({ os: 'win32', arch: 'x64', gpus: [], nvidiaDriver: null,
   b = await setup.chooseBuild(hw({ os: 'linux', vaapi: true, gpus: [{ vendor: 'amd', name: 'Radeon', driver: '' }] }));
   assert.strictEqual(b.files[0].name, 'ffmpeg-n9.0-latest-linux64-lgpl-9.0.tar.xz', 'linux: static LGPL');
   assert.match(b.note, /VA-API/);
+  // A known NVIDIA driver is proof of an NVIDIA GPU, also when no GPU was listed (WSL, a host without lspci).
+  b = await setup.chooseBuild(hw({ os: 'linux', gpus: [], nvidiaDriver: '581.15' }));
+  assert.strictEqual(b.files[0].name, 'ffmpeg-n8.1-latest-linux64-lgpl-8.1.tar.xz', 'driver 581.15 without a listed GPU: n8.1');
+  assert.match(b.note, /NVIDIA NVDEC/);
   b = await setup.chooseBuild(hw({ os: 'darwin', arch: 'arm64' }));
   assert.strictEqual(b.files.length, 2);
   assert.match(b.files[0].url, /macos\/arm64/);

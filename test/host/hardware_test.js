@@ -15,6 +15,21 @@ const hw = require('../../src/hardware');
 require.cache[ffmpegPath].exports = real;
 delete require.cache[path.resolve(__dirname, '../../src/hardware.js')];
 
+/** A read-only fs over { '/abs/path': text }: readdirSync lists the names directly below a folder. */
+function fakeFs(files) {
+  const enoent = (p) => Object.assign(new Error(`ENOENT: ${p}`), { code: 'ENOENT' });
+  return {
+    files,
+    readFileSync: (p) => { if (p in files) return files[p]; throw enoent(p); },
+    existsSync: (p) => p in files || Object.keys(files).some((k) => k.startsWith(`${p}/`)),
+    readdirSync: (p) => {
+      const names = [...new Set(Object.keys(files).filter((k) => k.startsWith(`${p}/`)).map((k) => k.slice(p.length + 1).split('/')[0]))];
+      if (!names.length) throw enoent(p);
+      return names.sort();
+    },
+  };
+}
+
 const setPlatform = (p) => Object.defineProperty(process, 'platform', { value: p, configurable: true });
 const realPlatform = process.platform;
 
@@ -175,7 +190,67 @@ const realPlatform = process.platform;
     assert.strictEqual(typeof info.vaapi, 'boolean');
     // lspci missing (spawn error result): nothing found, no throw.
     answer = async () => ({ code: -1, stdout: '', stderr: 'ENOENT' });
-    assert.deepStrictEqual((await hw.detect()).gpus, []);
+    assert.deepStrictEqual((await hw.detect({ fs: fakeFs({}) })).gpus, []);
+
+    // WSL2 (measured: Ubuntu, RTX 4070, driver 581.15): no lspci, no /proc/driver/nvidia, the GPU on the PCI bus is
+    // Microsoft's paravirtual one (1414:008e), and nvidia-smi (/usr/lib/wsl/lib) knows the card and its driver.
+    const wslFs = fakeFs({
+      '/sys/bus/pci/devices/41c5:00:00.0/class': '0x030200\n', '/sys/bus/pci/devices/41c5:00:00.0/vendor': '0x1414\n',
+      '/sys/bus/pci/devices/4634:00:00.0/class': '0x088000\n', '/sys/bus/pci/devices/4634:00:00.0/vendor': '0x1af4\n',
+      '/sys/bus/pci/devices/e853:00:00.0/class': '0x010000\n', '/sys/bus/pci/devices/e853:00:00.0/vendor': '0x1af4\n',
+    });
+    const smiCalls = [];
+    const smiRun = (out) => async (cmd, args, ms) => {
+      if (cmd === 'nvidia-smi') {
+        smiCalls.push({ cmd, ms });
+        assert.deepStrictEqual(args, ['--query-gpu=name,driver_version', '--format=csv,noheader']);
+        return { code: 0, stdout: out, stderr: '' };
+      }
+      return { code: -1, stdout: '', stderr: 'ENOENT' };
+    };
+    answer = smiRun('NVIDIA GeForce RTX 4070, 581.15\n');
+    info = await hw.detect({ run: answer, fs: wslFs });
+    assert.strictEqual(info.nvidiaDriver, '581.15', 'WSL: the driver from nvidia-smi');
+    assert.deepStrictEqual(info.gpus, [{ vendor: 'nvidia', name: 'NVIDIA GeForce RTX 4070', driver: '581.15' }], 'WSL: the GPU from nvidia-smi');
+    assert.ok(smiCalls.length && smiCalls.every((c) => c.ms <= 10000), 'nvidia-smi with a short timeout');
+    // Remote-SSH into WSL: sshd's PATH leaves out /usr/lib/wsl/lib (measured), so the bare name does not start.
+    const WSL_SMI = '/usr/lib/wsl/lib/nvidia-smi';
+    const sshFs = fakeFs({ ...wslFs.files, [WSL_SMI]: '' });
+    answer = async (cmd, args, ms) => (cmd === WSL_SMI ? smiRun('NVIDIA GeForce RTX 4070, 581.15\n')('nvidia-smi', args, ms)
+      : { code: -1, stdout: '', stderr: 'Error: spawn ENOENT' });
+    info = await hw.detect({ run: answer, fs: sshFs });
+    assert.strictEqual(info.nvidiaDriver, '581.15', 'SSH into WSL: nvidia-smi from /usr/lib/wsl/lib');
+
+    // A server or container without pciutils: the PCI bus in sysfs names the vendors; /proc has the NVIDIA driver.
+    const serverFs = fakeFs({
+      '/sys/bus/pci/devices/0000:00:02.0/class': '0x030000\n', '/sys/bus/pci/devices/0000:00:02.0/vendor': '0x8086\n',
+      '/sys/bus/pci/devices/0000:01:00.0/class': '0x030200\n', '/sys/bus/pci/devices/0000:01:00.0/vendor': '0x10de\n',
+      '/sys/bus/pci/devices/0000:02:00.0/class': '0x038000\n', '/sys/bus/pci/devices/0000:02:00.0/vendor': '0x1002\n',
+      '/sys/bus/pci/devices/0000:00:1f.3/class': '0x040300\n', '/sys/bus/pci/devices/0000:00:1f.3/vendor': '0x8086\n',
+      '/proc/driver/nvidia/version': 'NVRM version: NVIDIA UNIX x86_64 Kernel Module  570.133.07  Fri Feb 28 2025\nGCC version: gcc 12\n',
+    });
+    answer = smiRun('');
+    info = await hw.detect({ run: answer, fs: serverFs });
+    assert.deepStrictEqual(info.gpus.map((g) => g.vendor), ['intel', 'nvidia', 'amd'], 'display classes only, in bus order');
+    assert.strictEqual(info.nvidiaDriver, '570.133.07');
+    assert.strictEqual(info.gpus[1].driver, '570.133.07');
+    // ... and nvidia-smi names that card when /proc has no driver; its unnamed sysfs entry is not doubled.
+    answer = smiRun('NVIDIA L4, 575.51.03\n');
+    const noProc = fakeFs(Object.fromEntries(Object.entries(serverFs.files).filter(([k]) => !k.startsWith('/proc'))));
+    info = await hw.detect({ run: answer, fs: noProc });
+    assert.deepStrictEqual(info.gpus.filter((g) => g.vendor === 'nvidia'), [{ vendor: 'nvidia', name: 'NVIDIA L4', driver: '575.51.03' }]);
+    assert.strictEqual(info.nvidiaDriver, '575.51.03');
+    // lspci names win over sysfs; nvidia-smi failing, timing out or printing junk changes nothing.
+    for (const out of ['', 'NVIDIA-SMI has failed because it could not communicate with the NVIDIA driver.\n', 'No devices were found\n']) {
+      answer = async (cmd) => (cmd === 'lspci'
+        ? { code: 0, stdout: '00:02.0 "VGA compatible controller" "Intel Corporation" "UHD Graphics 630"\n', stderr: '' }
+        : { code: out ? 9 : -1, stdout: out, stderr: '' });
+      info = await hw.detect({ run: answer, fs: wslFs });
+      assert.deepStrictEqual(info.gpus, [{ vendor: 'intel', name: 'Intel Corporation UHD Graphics 630', driver: '' }], JSON.stringify(out));
+      assert.strictEqual(info.nvidiaDriver, null);
+    }
+    answer = async () => { throw new Error('spawn failed'); };
+    assert.deepStrictEqual((await hw.detect({ run: answer, fs: wslFs })).gpus, [], 'a throwing runner never throws');
 
     // ---- macOS ----------------------------------------------------------------------
     setPlatform('darwin');
@@ -203,6 +278,7 @@ const realPlatform = process.platform;
   assert.deepStrictEqual(hw.candidateEncoders({ os: 'win32', ...g('nvidia', 'intel', 'amd') }), ['h264_nvenc', 'h264_qsv', 'h264_amf']);
   assert.deepStrictEqual(hw.candidateEncoders({ os: 'linux', ...g('amd'), vaapi: false }), [], 'AMF is Windows-only; no VAAPI device');
   assert.deepStrictEqual(hw.candidateEncoders({ os: 'linux', ...g('amd'), vaapi: true }), ['h264_vaapi']);
+  assert.deepStrictEqual(hw.candidateEncoders({ os: 'linux', ...g(), nvidiaDriver: '581.15', vaapi: false }), ['h264_nvenc'], 'a known driver means NVENC is worth a try');
   assert.deepStrictEqual(hw.candidateEncoders({ os: 'darwin', ...g('apple') }), ['h264_videotoolbox']);
   assert.deepStrictEqual(hw.candidateEncoders({ os: 'darwin', ...g('amd') }), ['h264_videotoolbox']);
   assert.deepStrictEqual(hw.candidateEncoders({ os: 'win32', ...g('qualcomm') }), ['h264_mf']);

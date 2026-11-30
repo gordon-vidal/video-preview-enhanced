@@ -214,9 +214,20 @@ const sample = { ratio: 0.4, native: false };
 
   // ---- remote ffmpeg offer ----
   const rem = { remote: 'ssh-remote' };
+  // As soon as a video opens (no softVideo yet): asked, with no claim about this file's speed.
+  t = make({ ...rem, answers: [remoteff.OFFER_LATER] });
+  await t.offers.maybeOfferRemoteFfmpeg(sess);
+  assert.strictEqual(t.shown.length, 1, 'offered on open');
+  assert.strictEqual(t.shown[0][0], remoteff.offerText({ host: 'devbox', mb: 'linux-x64-80' }));
+  assert.doesNotMatch(t.shown[0][0], /slow/i, 'nothing measured yet');
+  assert.match(t.logs[0], /\[a\.mp4\] opened and devbox has no ffmpeg: offering the download/);
+  await t.offers.maybeOfferRemoteFfmpeg(sess);
+  await t.offers.maybeOfferRemoteFfmpeg(sess, { codec: 'hevc' });
+  assert.strictEqual(t.shown.length, 1, 'not again on the next open or on softVideo in this session');
+
   t = make({ ...rem, answers: [remoteff.OFFER_DOWNLOAD] });
   await t.offers.maybeOfferRemoteFfmpeg(sess, { codec: 'hevc' });
-  assert.strictEqual(t.shown[0][0], remoteff.offerText({ codec: 'hevc', host: 'devbox', mb: 'linux-x64-80' }));
+  assert.strictEqual(t.shown[0][0], remoteff.offerText({ host: 'devbox', mb: 'linux-x64-80' }), 'softVideo (fallback): the same text');
   assert.deepStrictEqual(t.shown[0].slice(1), ['Download ffmpeg', 'Not now', "Don't Show Again"]);
   assert.strictEqual(t.calls.download, 1);
   assert.match(t.logs[0], /\[a\.mp4\] hevc decodes in WebAssembly and devbox has no ffmpeg: offering the download/);
@@ -225,10 +236,10 @@ const sample = { ratio: 0.4, native: false };
   await t.offers.maybeOfferRemoteFfmpeg(sess, { codec: 'hevc' });
   assert.strictEqual(t.shown.length, 1, 'once per remote and session');
 
-  // A codec that is not a short word is not put into the copy.
+  // A codec that is not a short word is not put into the log.
   t = make({ ...rem, answers: [remoteff.OFFER_LATER] });
   await t.offers.maybeOfferRemoteFfmpeg(sess, { codec: '<b>bad codec</b>' });
-  assert.strictEqual(t.shown[0][0], remoteff.offerText({ codec: '', host: 'devbox', mb: 'linux-x64-80' }));
+  assert.doesNotMatch(t.logs.join(' '), /bad codec/);
   assert.strictEqual(t.calls.download, 0);
   assert.strictEqual(t.store.get(remoteff.OFFER_KEY)[key].answer, 'later');
 
@@ -245,13 +256,14 @@ const sample = { ratio: 0.4, native: false };
   const noOffer = [{ remote: undefined }, { remote: 'wsl' }, { trusted: false }, { config: { transcode: 'off' } }, { config: { decoder: 'builtin' } }, { tools: { version: '7' } }];
   for (const over of noOffer) {
     t = make({ ...rem, answers: [remoteff.OFFER_DOWNLOAD], ...over });
-    await t.offers.maybeOfferRemoteFfmpeg(sess, {});
+    await t.offers.maybeOfferRemoteFfmpeg(sess);
+    await t.offers.maybeOfferRemoteFfmpeg(sess, { codec: 'hevc' });
     assert.strictEqual(t.shown.length, 0, JSON.stringify(over));
   }
   t = make({ ...rem, answers: [remoteff.OFFER_DOWNLOAD] });
   t.store.set(remoteff.OFFER_KEY, { [key]: { never: true } });
-  await t.offers.maybeOfferRemoteFfmpeg(sess, {});
-  assert.strictEqual(t.shown.length, 0);
+  await t.offers.maybeOfferRemoteFfmpeg(sess);
+  assert.strictEqual(t.shown.length, 0, "\"Don't Show Again\" also on open");
 
   // Pending: not while onboarding shows; two tabs asking at once ask once.
   t = make({ ...rem, answers: [remoteff.OFFER_LATER] });

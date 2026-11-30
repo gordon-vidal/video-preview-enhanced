@@ -960,6 +960,8 @@ function activate(context) {
   resetLinkSimulator();
   context.subscriptions.push({ dispose: () => { linkSim?.dispose(); linkSim = null; } });
   hwKnown = globalState.get(gpuCacheKey()) || null;
+  // Linux without lspci / nvidia-smi on an older detection stored no GPUs: detect again rather than wait 30 days.
+  hwStale = !!(hwKnown && hwKnown.os === 'linux' && !(hwKnown.gpus || []).length);
   offers = createOffers({
     vscode, globalState, log, decide, probe, remoteff, setup, tools, config, probeRecordFor, probeRunning: () => !!probeRun, machine, runProbeUi,
     setupFfmpeg,
@@ -1189,10 +1191,14 @@ function activate(context) {
     onPageMessage: (m, viewer) => onPageMessage(m, viewer),
     compareFolder: (folder, viewer) => compareFolderRow(viewer, folder),
     openFolderFile: (viewer, target, opts) => openFolderFile(viewer, target, opts),
-    // The first-open popup (no ffmpeg yet) once a video's page shows, as the player did.
     fullscreen: (viewer) => fullscreen.toggle(viewer),
     fullscreenAnswer: (viewer, answer) => fullscreen.confirm(viewer, answer),
-    onReady: (viewer) => { fullscreen.sync(viewer); offers.maybeOnboard().catch((e) => log(`onboarding failed: ${e && e.message || e}`)); },
+    // No ffmpeg yet: the first-open popup, or in an SSH / container window the download offer, once a video's page shows.
+    onReady: (viewer) => {
+      fullscreen.sync(viewer);
+      offers.maybeOnboard().catch((e) => log(`onboarding failed: ${e && e.message || e}`));
+      if (vscode.env.remoteName) offers.maybeOfferRemoteFfmpeg(speedStateOf(viewer)).catch((e) => log(`remote ffmpeg offer: ${e && e.stack || e}`));
+    },
     adoptMs: ADOPT_MS,
     // VPE_SIMULATE_LINK (tests): every panel's native traffic shares one slow link.
     link: (name) => (linkSim ? linkSim.wrapChannel(name) : null),

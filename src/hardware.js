@@ -94,7 +94,69 @@ async function windowsGpusFromPowerShell() {
   return gpus;
 }
 
-async function detect() {
+const SYS_PCI = '/sys/bus/pci/devices';
+// WSL's nvidia-smi: on PATH in wsl.exe shells, not in sshd sessions (measured), and slow on its first run after boot.
+const WSL_SMI = '/usr/lib/wsl/lib/nvidia-smi';
+const VENDOR_NAMES = { nvidia: 'NVIDIA', intel: 'Intel', amd: 'AMD', qualcomm: 'Qualcomm' };
+
+/**
+ * Display adapters (PCI class 0x03xxxx) of known vendors on the PCI bus, for hosts without lspci (pciutils is often
+ * missing on servers and in containers). Other vendors are skipped: virtual or server video chips (WSL's 1414, ASPEED).
+ */
+function sysfsGpus(fsi) {
+  const gpus = [];
+  let devices = [];
+  try { devices = fsi.readdirSync(SYS_PCI).sort(); } catch { return gpus; }
+  for (const d of devices) {
+    try {
+      if (!/^0x03/i.test(String(fsi.readFileSync(`${SYS_PCI}/${d}/class`, 'utf8')).trim())) continue;
+      const vendor = PCI_VENDORS[String(fsi.readFileSync(`${SYS_PCI}/${d}/vendor`, 'utf8')).trim().replace(/^0x/i, '').toLowerCase()];
+      if (vendor) gpus.push({ vendor, name: `${VENDOR_NAMES[vendor]} GPU (PCI ${d})`, driver: '' });
+    } catch { /* a device that vanished or is unreadable */ }
+  }
+  return gpus;
+}
+
+/** The first GPU of `nvidia-smi --query-gpu=name,driver_version --format=csv,noheader`, or null. */
+function parseNvidiaSmi(text) {
+  const m = /^(.+?),\s*(\d+\.\d+(?:\.\d+)?)\s*$/m.exec(String(text || ''));
+  return m ? { name: m[1].trim(), driver: m[2] } : null;
+}
+
+async function linuxHardware(hw, io) {
+  const tryRun = async (cmd, args, ms) => { try { return await io.run(cmd, args, ms); } catch { return null; } };
+  const r = await tryRun('lspci', ['-mm'], 5000);
+  for (const line of ((r && r.stdout) || '').split('\n')) {
+    if (!/VGA|3D controller|Display controller/i.test(line)) continue;
+    const name = line.split('"').filter((x, i) => i % 2 === 1).slice(1, 3).join(' ');
+    hw.gpus.push({ vendor: vendorOf(name), name, driver: '' });
+  }
+  const fromSysfs = !hw.gpus.length;
+  if (fromSysfs) hw.gpus.push(...sysfsGpus(io.fs));
+  try {
+    const v = io.fs.readFileSync('/proc/driver/nvidia/version', 'utf8');
+    const m = /Kernel Module\s+(?:for \S+\s+)?([\d.]+)/.exec(v);
+    if (m) hw.nvidiaDriver = m[1];
+  } catch { /* no NVIDIA kernel module (or WSL / a container, where only nvidia-smi knows the driver) */ }
+  if (!hw.nvidiaDriver) {
+    const args = ['--query-gpu=name,driver_version', '--format=csv,noheader'];
+    let wsl = false;
+    try { wsl = io.fs.existsSync(WSL_SMI); } catch { wsl = false; }
+    let s = await tryRun('nvidia-smi', args, wsl ? 10000 : 4000);
+    if (wsl && (!s || s.code === -1)) s = await tryRun(WSL_SMI, args, 10000); // not on PATH (a hang is not retried)
+    const smi = s && s.code === 0 ? parseNvidiaSmi(s.stdout) : null;
+    if (smi) {
+      hw.nvidiaDriver = smi.driver;
+      const nv = hw.gpus.find((g) => g.vendor === 'nvidia');
+      if (!nv) hw.gpus.push({ vendor: 'nvidia', name: smi.name, driver: smi.driver });
+      else if (fromSysfs) nv.name = smi.name; // the sysfs entry has no model name
+    }
+  }
+  try { hw.vaapi = io.fs.existsSync('/dev/dri/renderD128'); } catch { hw.vaapi = false; }
+}
+
+/** io: { run, fs } stand-ins for tests; the Linux probes go through them. */
+async function detect(io = {}) {
   const hw = { os: process.platform, arch: process.arch, gpus: [], nvidiaDriver: null, vaapi: false };
   try {
     if (process.platform === 'win32') {
@@ -103,18 +165,7 @@ async function detect() {
       if (!gpus.length) gpus = await windowsGpusFromPowerShell(); // reg.exe failed or listed no real adapter
       hw.gpus.push(...gpus);
     } else if (process.platform === 'linux') {
-      const r = await run('lspci', ['-mm'], 5000);
-      for (const line of r.stdout.split('\n')) {
-        if (!/VGA|3D controller|Display controller/i.test(line)) continue;
-        const name = line.split('"').filter((x, i) => i % 2 === 1).slice(1, 3).join(' ');
-        hw.gpus.push({ vendor: vendorOf(name), name, driver: '' });
-      }
-      try {
-        const v = fs.readFileSync('/proc/driver/nvidia/version', 'utf8');
-        const m = /Kernel Module\s+(?:for \S+\s+)?([\d.]+)/.exec(v);
-        if (m) hw.nvidiaDriver = m[1];
-      } catch { /* no NVIDIA kernel module */ }
-      hw.vaapi = fs.existsSync('/dev/dri/renderD128');
+      await linuxHardware(hw, { run: io.run || run, fs: io.fs || fs });
     } else if (process.platform === 'darwin') {
       const r = await run('system_profiler', ['SPDisplaysDataType', '-json'], 15000);
       try {
@@ -133,6 +184,7 @@ async function detect() {
 /** Hardware encoders worth trying on this machine, best first. */
 function candidateEncoders(hw) {
   const v = new Set(hw.gpus.map((g) => g.vendor));
+  if (hw.nvidiaDriver) v.add('nvidia');
   const list = [];
   if (hw.os === 'darwin') list.push('h264_videotoolbox');
   if (v.has('nvidia')) list.push('h264_nvenc');

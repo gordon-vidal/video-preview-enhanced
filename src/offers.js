@@ -130,12 +130,12 @@ function createOffers(deps) {
   }
 
   /**
-   * Remote windows (SSH, containers, tunnels): the picture of this file decodes in WebAssembly, the
-   * remote stream would take it, and the remote has no ffmpeg. Offers BtbN's static Linux build
+   * Remote windows (SSH, containers, tunnels) whose host has no ffmpeg: as soon as a video opens (m absent), and
+   * again when a picture decodes in WebAssembly (m = the page's softVideo). Offers BtbN's static Linux build
    * (x64, arm64) in the extension's folder there: once per remote and session, "Don't Show Again" per
    * remote (docs/notes/remote-stream.md).
    */
-  async function maybeOfferRemoteFfmpeg(/** @type {{ name: string }} */ sess, /** @type {{ codec?: unknown }} */ m) {
+  async function maybeOfferRemoteFfmpeg(/** @type {{ name: string }} */ sess, /** @type {{ codec?: unknown }} */ m = {}) {
     // The real window, not the simulated one: this downloads a Linux build into the remote host's extension folder.
     const remote = vscode.env.remoteName;
     const c = config();
@@ -154,8 +154,8 @@ function createOffers(deps) {
     const codec = typeof m.codec === 'string' && /^[\w-]{1,24}$/.test(m.codec) ? m.codec : '';
     let answer;
     try {
-      log(`[${sess.name}] ${codec || 'video'} decodes in WebAssembly and ${host} has no ffmpeg: offering the download`);
-      answer = await vscode.window.showInformationMessage(remoteff.offerText({ codec, host, mb: setup.downloadSizeMB('linux', hostArch()) }),
+      log(`[${sess.name}] ${codec ? `${codec} decodes in WebAssembly` : 'opened'} and ${host} has no ffmpeg: offering the download`);
+      answer = await vscode.window.showInformationMessage(remoteff.offerText({ host, mb: setup.downloadSizeMB('linux', hostArch()) }),
         remoteff.OFFER_DOWNLOAD, remoteff.OFFER_LATER, remoteff.OFFER_NEVER);
     } finally { remoteOfferPending = false; }
     await globalState.update(remoteff.OFFER_KEY, remoteff.afterOffer(globalState.get(remoteff.OFFER_KEY), key, answer));

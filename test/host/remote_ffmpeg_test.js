@@ -14,6 +14,7 @@ const path = require('path');
 const zlib = require('zlib');
 const rf = require('../../src/remoteff');
 const setup = require('../../src/setup');
+const hardware = require('../../src/hardware');
 
 // ---- a tiny ustar writer (plain files, folders, symlinks) ----------------------------------
 function header(name, { size = 0, type = '0', link = '', mode = 0o755 } = {}) {
@@ -140,18 +141,33 @@ function listAll(dir) {
     assert.strictEqual(await pickFor(hwOf(null, { vaapi: true, gpus: [{ vendor: 'intel', name: 'UHD', driver: '' }] })), lines[0], 'VA-API only: newest');
     assert.strictEqual(await pickFor(hwOf(null)), lines[0], 'no GPU: newest LGPL static');
     assert.strictEqual(await pickFor(async () => { throw new Error('lspci missing'); }), lines[0], 'failed detection: newest');
-    assert.strictEqual(await pickFor(hwOf('550.54.14', { gpus: [{ vendor: 'intel', name: 'UHD', driver: '' }] })), lines[0], 'driver without an NVIDIA GPU is ignored');
+    assert.strictEqual(await pickFor(hwOf('581.15', { gpus: [] })), lines[1], 'a driver with no GPU listed still caps the line');
+    // WSL2 as measured (RTX 4070, driver 581.15): no lspci, no /proc/driver/nvidia, only nvidia-smi knows the card.
+    const realPlatform = process.platform;
+    Object.defineProperty(process, 'platform', { value: 'linux', configurable: true });
+    try {
+      const enoent = () => { throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); };
+      const sysfs = { '/sys/bus/pci/devices/41c5:00:00.0/class': '0x030200\n', '/sys/bus/pci/devices/41c5:00:00.0/vendor': '0x1414\n' };
+      const wslIo = {
+        run: async (cmd) => (cmd === 'nvidia-smi' ? { code: 0, stdout: 'NVIDIA GeForce RTX 4070, 581.15\n', stderr: '' }
+          : { code: -1, stdout: '', stderr: 'ENOENT' }),
+        fs: {
+          readFileSync: (p) => (p in sysfs ? sysfs[p] : enoent()),
+          readdirSync: (p) => (p === '/sys/bus/pci/devices' ? ['41c5:00:00.0'] : enoent()),
+          existsSync: () => false,
+        },
+      };
+      assert.strictEqual(await pickFor(() => hardware.detect(wslIo)), lines[1], 'WSL with driver 581.15: n8.1 (n9.0 NVENC needs 610+)');
+    } finally { Object.defineProperty(process, 'platform', { value: realPlatform, configurable: true }); }
     const withGpu = await rf.chooseRemoteBuild('x64', { base, detect: hwOf(null, { vaapi: true, gpus: [{ vendor: 'intel', name: 'UHD', driver: '' }] }) });
     assert.match(withGpu.note, /Intel Quick Sync, VA-API/, 'the build note names the remote GPU decoders');
     for (const n of lines) files.delete(n);
 
-    // The offer says what Live transcode does and that the build is matched to the host.
-    const text = rf.offerText({ codec: 'hevc', host: 'box', mb: 135 });
-    assert.match(text, /^HEVC plays slowly in this remote window/);
-    assert.match(text, /With ffmpeg on box, Live transcode plays it smoothly/);
+    // The offer comes when a video opens: what Live transcode does, with no claim about this file's speed.
+    const text = rf.offerText({ host: 'box', mb: 135 });
+    assert.match(text, /^Video Preview works best in this remote window with ffmpeg on box: Live transcode streams .* as light H.264, using its GPU/);
     assert.match(text, /Download portable ffmpeg \(~135 MB, no admin\) into the extension's folder on box\?/);
-    assert.ok(!/remote stream/i.test(text), 'no pre-Live-transcode wording');
-    assert.match(rf.offerText({ host: 'box', mb: 135 }), /^This video plays/);
+    assert.ok(!/remote stream|slow/i.test(text), 'no pre-Live-transcode wording, nothing measured');
 
     // https only, except the loopback test server.
     await assert.rejects(setup.chooseBuild({ os: 'linux', arch: 'x64', gpus: [] }, { base: 'http://example.com/' }), /https only/);
@@ -200,7 +216,7 @@ function listAll(dir) {
     const { load } = require('./mock_vscode');
     const clip = path.join(__dirname, '..', '..', 'media', 'probe', 'hevc_10_2160.mkv');
     const noFfmpeg = { 'videoPreviewEnhanced.ffmpegPath': path.join(work, 'no-such-ffmpeg') };
-    async function session({ remote = 'ssh-remote', answer, settings = {} } = {}) {
+    async function session({ remote = 'ssh-remote', answer, settings = {}, asked = true } = {}) {
       const h = load({ settings: { ...noFfmpeg, ...settings } });
       const offers = [];
       const infos = [];
@@ -215,6 +231,9 @@ function listAll(dir) {
       await s.send({ type: 'ready' });
       await s.until((p) => p.some((m) => m.type === 'sessionState'), 15000);
       const soft = async () => { await s.send({ type: 'softVideo', codec: 'hevc', depth: 10 }); await new Promise((r) => setTimeout(r, 100)); };
+      // The offer on open looks for ffmpeg first (a PATH search, slow on a loaded CI machine).
+      if (asked) await s.until(() => offers.length > 0, 5000);
+      else await new Promise((r) => setTimeout(r, 100));
       return { h, s, offers, infos, soft };
     }
     const hostKey = rf.remoteKey('ssh-remote');
@@ -223,10 +242,11 @@ function listAll(dir) {
 
     // "Download ffmpeg": the arm64 build lands in the remote's extension folder, under this host's key.
     let x = await session({ answer: rf.OFFER_DOWNLOAD });
-    await x.soft();
+    assert.strictEqual(x.offers.length, 1, 'asked as soon as the video opens, before any softVideo');
     await x.s.until(() => x.h.context.globalState.get(managed), 10000);
+    await x.soft();
     assert.strictEqual(x.offers.length, 1, 'asked once');
-    assert.match(x.offers[0].text, /HEVC plays slowly in this remote window.*Live transcode.*Download portable ffmpeg \(~135 MB, no admin\)/);
+    assert.match(x.offers[0].text, /works best in this remote window with ffmpeg on .*Live transcode.*Download portable ffmpeg \(~135 MB, no admin\)/);
     assert.deepStrictEqual(x.offers[0].items, [rf.OFFER_DOWNLOAD, rf.OFFER_LATER, rf.OFFER_NEVER]);
     const rec = x.h.context.globalState.get(managed);
     assert.ok(rec.ffmpeg.startsWith(storage2) && /linuxarm64/.test(rec.ffmpeg), rec.ffmpeg);
@@ -239,6 +259,7 @@ function listAll(dir) {
 
     // "Don't Show Again" is stored for this remote.
     x = await session({ answer: rf.OFFER_NEVER });
+    assert.strictEqual(x.offers.length, 1, 'on open');
     await x.soft();
     assert.strictEqual(x.offers.length, 1);
     assert.strictEqual(x.h.context.globalState.get(rf.OFFER_KEY)[hostKey].never, true);
@@ -247,7 +268,7 @@ function listAll(dir) {
 
     // Not asked: WSL (the first-open popup covers it), local windows, decoder builtin, remoteStream off.
     for (const o of [{ remote: 'wsl' }, { remote: null }, { settings: { 'videoPreviewEnhanced.decoder': 'builtin' } }, { settings: { 'videoPreviewEnhanced.remoteStream': 'off' } }]) {
-      x = await session({ ...o, answer: rf.OFFER_DOWNLOAD });
+      x = await session({ ...o, answer: rf.OFFER_DOWNLOAD, asked: false });
       await x.soft();
       assert.strictEqual(x.offers.length, 0, JSON.stringify(o));
       x.s.panel.dispose(); x.h.dispose();
@@ -255,7 +276,7 @@ function listAll(dir) {
 
     // Unsupported CPU: not asked.
     process.env.VPE_TEST_ARCH = 'ia32';
-    x = await session({ answer: rf.OFFER_DOWNLOAD });
+    x = await session({ answer: rf.OFFER_DOWNLOAD, asked: false });
     await x.soft();
     assert.strictEqual(x.offers.length, 0, 'ia32: not asked');
     x.s.panel.dispose(); x.h.dispose();
