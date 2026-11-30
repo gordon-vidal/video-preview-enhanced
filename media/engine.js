@@ -1,9 +1,5 @@
 /* global VpeCodecUtils, VpeDecoderBoot, ThumbService, FrameStream, VpeHdr, VpePlatform, VpeGlRenderer, VpePacketCache */
 // @ts-check
-// Decode-only playback engine for the webview. Demuxing and software decoding
-// run in decoder-worker.js (libav.js / WebAssembly); H.264 and VP8 go to the
-// browser's hardware decoder (WebCodecs). Frames are drawn with WebGL, sound is
-// played with WebAudio, which is also the clock. Nothing is ever re-encoded.
 'use strict';
 
 /* exported createEngine, matrixBySize */
@@ -15,13 +11,11 @@ const { memFor, pictureArea, startupTimeline, mark } = VpeDecoderBoot;
 
 // eslint-disable-next-line no-unused-vars
 function createEngine(env) {
-  // The host (media/platform/engine-host.ts) belongs to whoever made it: a player closes only what it opened.
+  // The host belongs to whoever made it: a player closes only what it opened.
   const { host, canvas, log, showMessage, getState, setMuteUi, toast } = env;
   /** @type {any} */
   const clock = env.clock || clockApi.createSystemClock();
-  /** Start-up timeline (epoch ms, first time only), logged with the first frame when debugging. */
   const mark = (k) => { const m = self.vpeMarks || (self.vpeMarks = {}); if (!(k in m)) m[k] = Math.round(performance.timeOrigin + performance.now()); };
-  /** The page's start-up: navigation, script and libav.js loads (epoch ms), and the marks above. */
   const startupTimeline = () => {
     const o = performance.timeOrigin;
     const at = (x) => (x > 0 ? Math.round(o + x) : undefined);
@@ -36,20 +30,12 @@ function createEngine(env) {
     };
   };
   const { bootDecoder, preload, takePreload, dropPreload } = VpeDecoderBoot.create(env);
-  // Live transcode, paused: the host fills in this much video behind the shown frame (fillBehind), looked at no more
-  // than every FILL_CHECK_MS (also during a fast wheel scroll back), when less than FILL_AHEAD_S behind it is held.
-  // Steps back then decode on the page.
   const FILL_SPAN_S = 2;
   const FILL_AHEAD_S = 1.5;
   const FILL_CHECK_MS = 250;
-  // Live transcode, paused: once a frame has stayed shown this long, the host sends it visually lossless (requestSharp).
-  // Steps and scrolls faster than this ask for nothing.
   const SHARP_WAIT_MS = 150;
-  const PER_PX_WASM = 3.5e-6; // ms per pixel, cheap decode in the thumbnail worker: measured 1.6e-6 (1080p H.264) to 3.3e-6 (4K HEVC)
-  /**
-   * Tests (debug only): the luma of the top-left 320x180 of a sharp frame (test clips move there), at full size, for
-   * test/vscode to compare with the source's frames (which frame it is). BT.709 limited range, as ffmpeg's gray output.
-   */
+  const PER_PX_WASM = 3.5e-6; // measured 1.6e-6 (1080p H.264) to 3.3e-6 (4K HEVC) ms/px
+  // Test hook: must match ffmpeg's gray output (BT.709 limited range) that test/vscode compares with.
   const sharpThumb = (vf, t) => {
     try {
       const w = Math.min(320, vf.displayWidth);
@@ -69,48 +55,29 @@ function createEngine(env) {
       return { t, w, h, x: sx, y: sy, size: [vf.displayWidth, vf.displayHeight], luma: btoa(bin) };
     } catch (e) { return { t, error: String(e && e.message || e) }; }
   };
-  const SPEED_WARMUP_MS = 1500; // decode speed samples (sampleSpeed): ignore the start
+  const SPEED_WARMUP_MS = 1500;
   const SPEED_SAMPLE_MS = 3000;
-  const FAST_CODECS = new Set(['hevc', 'h264']); // decoders that honour skip_loop_filter (fast preview)
-  // Worker reads and decodes can be retried at the same spot.
+  const FAST_CODECS = new Set(['hevc', 'h264']); // only these honour skip_loop_filter
   const DECODE_STEPS = new Set(['more', 'seek', 'segment']);
-  const SETUP_NOTICE_RATIO = 0.5; // below this decode speed (x real time), prioritize the ffmpeg setup notice
-  const onTracks = env.onTracks || (() => {}); // (player) when the track list or a selection changes
-  // Live transcode: whether this video sets the clock (a single video, Compare's clock tile): only it keeps a decoder
-  // running on the host between seeks (src/warm-decoder.js), sent with each seek.
+  const SETUP_NOTICE_RATIO = 0.5;
+  const onTracks = env.onTracks || (() => {});
   const isClock = env.isClock || (() => true);
-  // (player, {natural, ran}) once playback paused at the end of the file with loop off (media/autoplay.js decides what next).
   const onEnded = env.onEnded || (() => {});
-  // Something arrived or changed outside the page's input events (a worker or host message, a decoder
-  // output, a seek from code): the page's frame loop runs again if it was resting (Player.settled).
   const wake = env.wake || (() => {});
 
-  /** Decode speed is measured over this many ms of frame arrivals. */
   const RATE_WINDOW = 4000;
-  /** WebCodecs frames kept open while paused (hardware decoders stall when all their surfaces are held). */
+  // Hardware decoders stall when all their output surfaces are held.
   const GPU_FRAMES = 6;
-  /** Paused read-ahead (s) for decoders much faster than real time (native ffmpeg, WebCodecs); the built-in decoder fills its budget. */
   const PAUSED_AHEAD_S = 1.0;
   const REMOTE_AHEAD_S = 3.25;
-  /**
-   * Paused steps that need a seek while the previous step's seek is still decoding start at most this often (ms):
-   * a quick turn of the wheel was one seek per notch (each a new ffmpeg process with native decoding).
-   */
+  // Each wheel notch was a seek (a new ffmpeg process with native decoding).
   const STEP_SEEK_MS = 80;
-  /**
-   * Remote Live transcode: a step seek waits for the wheel to rest this long (each notch restarts the wait, up to
-   * REMOTE_STEP_MAX_MS after the first): every seek sends the GOP before its target over the link again, and at a
-   * few Mbit/s that takes longer than STEP_SEEK_MS, so quick notches queued GOP after GOP.
-   */
+  // Remote: every seek resends the target's GOP over the link, slower than STEP_SEEK_MS at a few Mbit/s.
   const REMOTE_STEP_QUIET_MS = 200;
   const REMOTE_STEP_MAX_MS = 1000;
-  /** WebCodecs frames copied to memory at a time for steps back (keepBack); the rest of a GOP waits in line. */
   const BACK_COPIES = 3;
-  /** A step back waits this long at most for those copies before it seeks instead. */
   const BACK_WAIT_MS = 400;
-  /** Sound codecs whose WebCodecs decoder lagged in this webview (audioToSoft): the built-in decoder from then on. */
   const wcFailed = new Set();
-  // ---- Player -------------------------------------------------------------
   class LibavPlayer {
     constructor(meta, cfg) {
       this.meta = meta;
@@ -123,33 +90,31 @@ function createEngine(env) {
       this.fps = 0;
       this.n = 0;
       this.gen = 0;
-      this.startT = null; // first presentation time in the file
-      this.queue = []; // decoded video, sorted by t: {t, yuv?|vf?, bytes}
-      this.audio = []; // {t, dur, buf: AudioBuffer, src}
+      this.startT = null;
+      this.queue = [];
+      this.audio = [];
       this.requesting = false;
       this.eof = false;
       this.playing = false;
-      this.pauseT = 0; // absolute media time while paused
+      this.pauseT = 0;
       this.shownT = null;
-      // The shown picture predates the queue (a seek or jump since): frames between them were never shown.
       this.shownStale = false;
       this.seekTarget = null;
       this.seekBefore = null;
       this.seekGoalFrame = null;
-      this.hold = null; // last frame before a seek target
-      this.back = []; // decoded frames just before the shown one, paused (keepBack): steps back are served from them
+      this.hold = null;
+      this.back = [];
       this.backBytes = 0;
-      this.keptBufs = new WeakSet(); // buffers of frames shown and kept for steps (not recycled after upload)
+      this.keptBufs = new WeakSet();
       this.tsSeen = [];
       this.vdec = null;
       this.adec = null;
       this.outCount = 0;
       canvas.hidden = false;
-      if (cfg.noWebgl) throw new Error('WebGL2 is not available'); // test hook (VPE_NO_WEBGL, with VPE_LOG)
-      // Compare's large grid draws every tile with one shared renderer (Chromium keeps 16 WebGL contexts per page).
+      if (cfg.noWebgl) throw new Error('WebGL2 is not available'); // test hook (VPE_NO_WEBGL)
+      // Chromium allows 16 WebGL contexts per page: Compare's large grid shares one renderer.
       this.gl = env.createRenderer ? env.createRenderer(GLRenderer) : new GLRenderer(canvas);
       this.gl.setRotation(cfg.rotation || 0);
-      // Uploaded buffers go back to the decoder unless the next loop still needs them.
       this.gl.onUploaded = (buf) => {
         if (this.worker && buf.byteLength && !this.loopCache?.buffers.has(buf) && !this.keptBufs.has(buf)) this.worker.postMessage({ type: 'recycle', bufs: [buf] }, [buf]);
       };
@@ -165,10 +130,9 @@ function createEngine(env) {
 
     async start() {
       if (this.meta.native) {
-        // Native ffmpeg in the extension host decodes; same messages as the worker.
         const native = host.native;
         if (!native) {
-          // Later commands (a seek, a resize) go nowhere instead of throwing.
+          // Later commands (a seek, a resize) must not throw.
           this.worker = { postMessage() {}, terminate() {} };
           showMessage('The decoder failed to start.', 'There is no native decoder here.');
           return;
@@ -185,28 +149,24 @@ function createEngine(env) {
         };
         mark('engine');
         log('engine: native ffmpeg backend');
-        // HDR output: ffmpeg sends 10-bit samples for HDR video (an SDR display answers at once).
         const hdr = await this.hdrStart();
         if (this.disposed) return;
-        // The picture area: native frames are sized to it (src/native.js fitView).
         const view = pictureArea();
         this.worker.postMessage({ type: 'open', ...(hdr && hdr.on ? { hdr: true } : {}), ...(view ? { view } : {}) });
         return;
       }
       try {
         mark('engine');
-        // Started while the page loaded (preload(), the usual case for the player), else now.
         this.boot = takePreload() || bootDecoder(this.cfg, this.mem);
         const d = await this.boot.promise;
         if (this.disposed) return;
-        this.workerBlob = d.url; // kept: the pool starts more workers from it later
-        this.libavBlobs = d.libav; // also for the thumbnail worker
+        this.workerBlob = d.url; // kept: the pool starts more workers from it
+        this.libavBlobs = d.libav;
         this.worker = d.worker;
         this.worker.onmessage = (e) => this.onWorker(e.data);
         this.worker.onerror = (e) => { log(`worker error: ${e.message} ${e.filename}:${e.lineno}`); showMessage('The decoder failed to start.', e.message); };
         mark('libavFetched');
         log(`engine: decoder ${d.preloaded ? 'preloaded' : 'loaded'} (worker source ${d.chars} chars)`);
-        // What the worker said before this player took it over ('ready' when it was preloaded).
         for (const m of d.queue) this.onWorker(m);
         if (d.error) this.worker.onerror(d.error);
       } catch (err) {
@@ -240,9 +200,8 @@ function createEngine(env) {
         case 'read': this.onWorkerRead(m.pos, m.len, m.rid); break;
         case 'readers': for (const rid of m.drop) this.dropBlockReader(rid); break;
         case 'streams': mark('streams'); await this.onStreams(m.info); break;
-        case 'link': this.openFrameStream(m); break; // native: the frame server's address, before 'streams'
+        case 'link': this.openFrameStream(m); break;
         case 'transport': this.recoverFrameStream(m); break;
-        // Native: the picture area changed size; the host sizes the frames anew with a seek to the same moment.
         case 'refresh': if (this.info && !this.hidden) this.refreshNativeFrame(); break;
         case 'size':
           if (this.info && this.info.video && Number.isFinite(m.width) && Number.isFinite(m.height)) {
@@ -273,8 +232,7 @@ function createEngine(env) {
               this.seekTarget = this.pauseT = m.t;
               this.anchor(m.t);
             }
-            // The seek is answered: the next request has one owner. The held packets and sound (takeHeld) feed in
-            // without asking; the pump below then sends the one request for what follows.
+            // Order matters: takeHeld feeds held packets in unasked, then pump sends the one next request.
             this.requesting = false;
             this.skipping = false;
             if (this.pendingHave) this.takeHeld(m);
@@ -286,7 +244,7 @@ function createEngine(env) {
         case 'videoReread': this.onVideoReread(m); break;
         case 'log': log(m.msg); break;
         case 'error':
-          // A reply to an older request (decoder-worker.js stamps its gen) neither counts nor shows.
+          // A reply to an older request (the worker stamps its gen) neither counts nor shows.
           if (DECODE_STEPS.has(m.where) && m.gen !== undefined && m.gen !== this.gen) break;
           this.loopCache = null;
           if (DECODE_STEPS.has(m.where) && this.decodeError(m)) break;
@@ -297,7 +255,6 @@ function createEngine(env) {
           if (m.where === 'open') showMessage('This file could not be opened.', 'It may be damaged or incomplete (for example a recording that was cut off before it finished), or not a video file.');
           else if (m.where === 'init') showMessage('The decoder could not be loaded.', m.message);
           this.requesting = false;
-          // The re-read after a decoder error failed in the worker: go on as if it had answered so.
           if (m.where === 'rereadVideo') this.onVideoReread({ gen: this.gen, rewound: false });
           break;
       }
@@ -311,7 +268,6 @@ function createEngine(env) {
       const a = info.audio;
       let video = 'none';
       let audio = 'none';
-      // Dolby Vision without an HDR10, HLG or SDR base layer (profile 5): no picture we could show right.
       const dv = v && typeof VpeHdr !== 'undefined' ? VpeHdr.dolbyVision(v.dv) : null;
       if (dv && !dv.supported) {
         log(`unsupported: ${dv.label} (base layer compatibility ${dv.compat})`);
@@ -319,14 +275,13 @@ function createEngine(env) {
         return;
       }
       if (info.native) {
-        // Native ffmpeg already decodes to raw frames and PCM.
         video = v ? 'soft' : 'none';
         audio = a ? 'soft' : 'none';
         this.meta.width = v ? v.sourceWidth : 0;
         this.meta.height = v ? v.sourceHeight : 0;
         // Use the source size for untagged video even when ffmpeg scales it down for transport.
         this.nativeColour = v ? { space: taggedMatrix(v.colorSpace) || matrixBySize(v.sourceWidth, v.sourceHeight), trc: v.colorTrc, prim: v.colorPrimaries } : {};
-        // HDR output: 10-bit samples in 16-bit words (the host's 'open' asked for them).
+        // HDR: 10-bit samples in 16-bit words.
         if (v && v.depth > 8) this.nativeColour.depth = v.depth;
         this.gl.hdrPeak = (v && v.hdrPeak) || 0;
         this.setupHdr(v);
@@ -345,11 +300,8 @@ function createEngine(env) {
         let conf = null;
         if (v.codec === 'h264') conf = h264Config(v);
         else if (v.codec === 'vp8') conf = { codec: 'vp8', codedWidth: v.width, codedHeight: v.height };
-        // HDR (PQ/HLG): the built-in decoder, so our shader tone-maps it. A WebCodecs frame
-        // uploaded to WebGL arrives as the PQ/HLG signal in BT.2020 primaries, not tone-mapped
-        // (Edge 2026-11, checked); HDR in H.264/VP8 is rare, so software is the simple fix.
+        // WebCodecs frames in WebGL stay PQ/HLG in BT.2020, not tone-mapped (Edge 2026-11): HDR goes to software.
         this.gl.hdrPeak = v.hdrPeak || 0;
-        // Why the picture is (not) on WebCodecs, for the stats overlay.
         this.wcInfo = conf ? { codec: conf.codec } : null;
         if (conf && (v.colorTrc === 16 || v.colorTrc === 18)) { this.wcInfo.skipped = 'HDR, exact tone mapping'; conf = null; log('HDR video: decoded in software for tone mapping'); }
         this.setupHdr(v);
@@ -361,8 +313,6 @@ function createEngine(env) {
         }
         this.meta.width = v.width;
         this.meta.height = v.height;
-        // The container may state the rate (MP4/MOV, MXF: avg_frame_rate) or the frame count (MP4 sample table):
-        // the count is known at once, End works before 24 timestamps were seen. trackTs refines it afterwards.
         const dur = this.meta.duration || 0;
         const stated = v.fps > 0 ? v.fps : v.frames > 0 && dur > 0 ? v.frames / dur : 0;
         if (stated > 0 && dur > 0 && !this.fps) this.setFrameRate(stated);
@@ -374,13 +324,11 @@ function createEngine(env) {
         this.audioId = a.id === undefined ? null : a.id;
       }
       this.meta.label = `${v ? v.codec : 'no video'}${a ? ` + ${a.codec}` : ''}${hdrLabel(v, this.hdrOutput)} · decoded: video ${video === 'webcodecs' ? 'by the GPU (WebCodecs)' : video === 'soft' ? 'by the built-in decoder' : '–'}, audio ${audio === 'webcodecs' ? 'WebCodecs' : audio === 'soft' ? 'built-in decoder' : '–'}`;
-      // The stream can change size and encoder mid-playback. Display dimensions follow its frames.
       if (info.remoteStream) {
         const s = info.remoteStream;
         this.meta.label = `${s.sourceCodec} ${s.sourcePixFmt} ${s.sourceWidth}×${s.sourceHeight} · streamed from the remote host as H.264, decoded by WebCodecs`;
         this.nativeLossy = !(info.transcode && info.transcode.lossy === false);
         this.remoteStream = true;
-        // The packets received, for paused seeks and steps back without the link (seekFromPackets).
         if (typeof VpePacketCache !== 'undefined' && !(this.cfg.packetCacheMB === 0)) {
           this.packetCache = VpePacketCache.create({ cap: (this.cfg.packetCacheMB || 64) * 1e6 });
         }
@@ -390,7 +338,6 @@ function createEngine(env) {
       if (!this.disposed) this.worker.postMessage({ type: 'config', video, audio, deep: !!this.gl.norm16 });
     }
 
-    /** WebCodecs for the sound when the browser has the codec, else the built-in decoder. */
     async audioConfig(a) {
       const codec = AUDIO_CODECS[a.codec];
       const failed = wcFailed.has(`audio-${a.codec}`) || (this.cfg.wcFailed || []).includes(`audio-${a.codec}`);
@@ -407,7 +354,6 @@ function createEngine(env) {
     }
 
     onConfigured(m) {
-      // Switched to software after WebCodecs errors: continue from the shown frame.
       if (this.reconfigure) { this.reconfigure = false; this.vmode = m.video; this.seekAbs(this.shownT !== null ? this.shownT : this.pauseT); return; }
       this.vmode = m.video;
       this.amode = m.audio;
@@ -418,7 +364,6 @@ function createEngine(env) {
         return;
       }
       if (this.info.video && this.vmode === 'none') showMessage('The picture uses a codec the built-in decoder does not include.', m.videoError || '');
-      // The picture decodes in WebAssembly: in a remote window the extension may offer ffmpeg there (src/remoteff.js).
       if (this.info.video && this.vmode === 'soft' && !this.cfg.native) host.report({ type: 'softVideo', codec: this.info.video.codec, depth: this.info.video.depth || 8 });
       if (this.info.audio && this.amode === 'none') toast(`No sound: ${this.info.audio.codec} is not in the built-in decoder`);
       if (this.vmode === 'webcodecs') this.makeVideoDecoder();
@@ -430,7 +375,6 @@ function createEngine(env) {
       this.pump();
     }
 
-    /** resume: the decoder that replaces a failed one in the same read (resumeAfterVideoError); else a new read starts. */
     makeVideoDecoder(resume = false) {
       const g = this.gen;
       if (!resume) { this.vOutT = undefined; this.vKeyT = undefined; this.keyAfter = undefined; this.vRereadTo = undefined; }
@@ -441,10 +385,9 @@ function createEngine(env) {
           let t = vf.timestamp / 2e6;
           if (this.noPts) t = (this.ptsBase || 0) + this.outCount / (this.fps || 30);
           this.outCount++;
-          if (!(t <= this.vOutT)) this.vOutT = t; // how far the picture got out of this read (resumeAfterVideoError)
+          if (!(t <= this.vOutT)) this.vOutT = t;
           const fr = { t, vf, bytes: vf.displayWidth * vf.displayHeight * 1.5 };
-          // Chromium can default to BT.709 for untagged SD or miss a container-only tag.
-          // When its matrix differs, let our shader convert the decoded planes.
+          // Chromium can default untagged SD to BT.709 or miss a container-only tag: our shader converts instead.
           if (!this.noSpill && this.frameMatrix(vf) !== (taggedMatrix(vf.colorSpace && vf.colorSpace.matrix) || 709)) this.toMemory(fr);
           this.addFrame(fr);
         },
@@ -452,7 +395,6 @@ function createEngine(env) {
           log(`VideoDecoder error: ${e.message}`);
           if (g !== this.gen || this.vmode !== 'webcodecs') return;
           this.loopCache = null;
-          // The error closed the decoder: a new one continues from the next keyframe. Keeps failing: decode in software.
           this.vErrors = (this.vErrors || 0) + 1;
           if (this.vErrors < 3) { this.resumeAfterVideoError(); return; }
           log('VideoDecoder keeps failing; decoding the picture in software');
@@ -463,40 +405,29 @@ function createEngine(env) {
           this.worker.postMessage({ type: 'config', video: 'soft', audio: this.amode, deep: !!this.gl.norm16 });
         },
       });
-      // The decoder taking packets (decodeQueueSize falls) can let pump() read on: wake a resting page.
+      // decodeQueueSize falling can let pump() read on: wake a resting page.
       this.vdec.ondequeue = () => wake();
       this.vdec.configure(this.vconf);
       this.needKey = true;
     }
 
-    /**
-     * A new decoder after a WebCodecs error. The failed one took every packet it still held with it, and
-     * WebCodecs is handed packets far ahead of what it has decoded: in a short file all of them, to the end.
-     * So the worker reads the picture again from the failure, and the new decoder starts at the first keyframe
-     * after it. (Without the re-read the end of the file followed the error: a 5 s clip with one damaged
-     * picture at 2.5 s stopped there as "fully decoded".)
-     */
+    // The failed decoder took all its queued packets (in a short file, to the end): re-read from the failure.
     resumeAfterVideoError() {
-      // The failure lies after the last picture that came out, or at the keyframe the decoder started with.
       const from = Math.max(this.vOutT ?? -Infinity, this.vKeyT ?? -Infinity);
       this.makeVideoDecoder(true);
-      // No presentation times to find the place by, or packets fed by the host (Live transcode: no demuxer
-      // here to rewind): the new decoder takes the next keyframe that is read.
       if (this.noPts || !Number.isFinite(from) || this.cfg.native) return;
       this.keyAfter = from;
-      this.vRereadTo = this.readVT; // packets up to here were counted for the frame rate already
-      this.vReread = this.gen; // pending until 'videoReread': no reads meanwhile (pump), and no end of file
+      this.vRereadTo = this.readVT;
+      this.vReread = this.gen; // blocks pump and EOF until 'videoReread'
       this.worker.postMessage({ type: 'rereadVideo', gen: this.gen, t: from });
     }
 
-    /** The worker's answer to 'rereadVideo': the picture comes again from the failure on, or it can't (rewound false). */
     onVideoReread(m) {
       if (m.gen !== this.gen || this.vReread !== this.gen) return;
       this.vReread = undefined;
       const held = this.eofHeld === this.gen;
       this.eofHeld = undefined;
       if (m.rewound) {
-        // Also for an end of file that is being flushed or was reached with the failed decoder: read on.
         this.eof = false;
         this.rewinds = (this.rewinds || 0) + 1;
       } else {
@@ -512,7 +443,7 @@ function createEngine(env) {
       this.requesting = true; // wait for videoMode before asking the worker for more
       log('open-GOP H.264: no IDR to start WebCodecs at; decoding the picture in software');
       this.wcInfo = { ...(this.wcInfo || {}), failed: 'open GOP, no IDR' };
-      try { this.vdec.close(); } catch { /* closed */ }
+      try { this.vdec.close(); } catch {}
       this.vdec = null;
       this.worker.postMessage({ type: 'videoMode', video: 'soft' });
     }
@@ -524,7 +455,6 @@ function createEngine(env) {
         return;
       }
       this.vmode = 'soft';
-      // Start over where the picture is wanted (a pending accurate seek, else the playhead).
       const t = this.seekTarget !== null ? this.seekTarget : this.shownT !== null && !this.playing ? this.shownT : this.now();
       this.seekAbs(t);
     }
@@ -552,19 +482,13 @@ function createEngine(env) {
       this.adec.configure(this.aconf);
     }
 
-    /**
-     * WebCodecs sound that can't keep up, while more than a second of it waits in the decoder:
-     * it comes out slower than it plays (rate above 1x, measured over 0.5 s), or little is decoded
-     * ahead of the playhead, for 0.4 s. Edge's AAC decoder here releases sound at about real time,
-     * so 2x starved for seconds. The built-in decoder takes over from the playhead.
-     */
+    // Edge's AAC WebCodecs decoder releases sound at about real time, so 2x starved for seconds.
     checkAudioLag() {
       if (this.amode !== 'webcodecs' || !this.adec || !this.playing || this.aToSoft || this.seekTarget !== null || this.aSubmitT === undefined || this.cfg.native) { this.aLagFrom = null; this.aOutWin = []; return; }
       const now = this.now();
       const last = this.audio[this.audio.length - 1];
       const aEnd = last ? last.t + last.dur : now;
       const t = performance.now();
-      // Media seconds of sound coming out of the decoder per second (a new window after a rate change).
       const w = this.aOutWin && this.aOutWin.rate === this.rate ? this.aOutWin : (this.aOutWin = Object.assign([], { rate: this.rate }));
       w.push([t, aEnd]);
       while (w.length > 2 && t - w[1][0] >= 500) w.shift();
@@ -578,10 +502,6 @@ function createEngine(env) {
       this.audioToSoft(`WebCodecs ${this.info.audio.codec} sound lags at ${this.rate}x (out at ${outRate === null ? '?' : outRate.toFixed(2)}x, ${backlog.toFixed(1)} s in the decoder, ${this.adec.decodeQueueSize} chunks queued)`);
     }
 
-    /**
-     * Sound from the built-in decoder (same track). What WebCodecs already decoded keeps playing;
-     * the worker re-reads from its end, and sound before that is dropped (audioKeepUntil).
-     */
     audioToSoft(why) {
       if (this.aToSoft || this.disposed) return undefined;
       this.aToSoft = true;
@@ -593,7 +513,7 @@ function createEngine(env) {
         if (this.disposed) return;
         this.loopCache = null;
         const now = this.now();
-        if (this.adec) { try { this.adec.close(); } catch { /* closed */ } this.adec = null; }
+        if (this.adec) { try { this.adec.close(); } catch {} this.adec = null; }
         const last = this.audio[this.audio.length - 1];
         const from = last ? Math.max(now, last.t + last.dur) : now;
         this.audioKeepUntil = from;
@@ -635,7 +555,6 @@ function createEngine(env) {
     ensureAudio() {
       if (!this.info.audio || this.ac) return;
       this.ac = new AudioContext({ latencyHint: 'playback' });
-      // Native ffmpeg resamples to the context's own rate (from its next start) instead of 48 kHz.
       if (this.cfg.native && !this.remoteStream) this.worker.postMessage({ type: 'audioRate', rate: this.ac.sampleRate });
       this.gain = this.ac.createGain();
       this.gain.connect(this.ac.destination);
@@ -675,8 +594,6 @@ function createEngine(env) {
     audioBlocked() { return this.audioOutput.audioBlocked(); }
     unlockAudio() { this.audioOutput.unlock(); }
 
-    // ---- data in --------------------------------------------------------
-
     async receiveRemoteBatch(m) {
       const videoBytes = m.video.reduce((n, it) => n + it.data.byteLength, 0);
       const bytes = videoBytes + m.audio.reduce((n, it) => {
@@ -691,7 +608,7 @@ function createEngine(env) {
           w.frames += m.fragment && m.fragment.offset + videoBytes < m.fragment.total ? 0 : m.video.length;
           w.bytes += bytes;
           w.readMs += performance.now() - this.remoteReadAt;
-          w.hostWaitMs += m.hostWaitMs || 0; // the host waiting for its ffmpeg, not the link
+          w.hostWaitMs += m.hostWaitMs || 0;
         }
         if (m.fragment) {
           const { offset, total } = m.fragment;
@@ -707,10 +624,9 @@ function createEngine(env) {
             return;
           }
         } else this.remoteFragment = null;
-        // The sound as received goes into the packet cache too (takeHeld: play after a seek served from there).
         if (this.packetCache) for (const it of m.audio) this.packetCache.addSound(it);
         try {
-          // Sound held by the page goes first (takeHeld): what the host sends follows it.
+          // Order: sound held by the page (takeHeld) plays before what the host sends.
           if (this.soundGate) { await this.soundGate; if (this.disposed || m.gen !== this.gen) return; }
           if (m.audio.some((it) => it.kind === 'opus')) m.audio = await this.decodeRemoteAudio(m.audio);
           if (this.disposed || m.gen !== this.gen) return;
@@ -722,7 +638,6 @@ function createEngine(env) {
           this.worker.postMessage({ type: 'remoteAudioFailed', message: e.message });
         }
       };
-      // The VS Code test hook paces delivery at a fixed payload rate, including PCM.
       if (this.debugRemoteRate > 0) setTimeout(receive, bytes * 1000 / this.debugRemoteRate);
       else receive();
     }
@@ -768,7 +683,6 @@ function createEngine(env) {
       // Only the producer's batch answers the request in flight; the page's own packets (m.local) answer none.
       if (!m.local) this.requesting = false;
       if (this.catchUp) {
-        // The sound shows how far the re-read got (the pool's picture comes from other workers); without sound, the picture.
         const items = this.amode !== 'none' ? m.audio.filter((it) => it.aid === undefined || it.aid === this.audioId) : m.video;
         const hi = items.reduce((x, it) => (it.t !== null && it.t > x ? it.t : x), -Infinity);
         if (m.eof || hi >= this.now() + 1) this.catchUp = false;
@@ -779,15 +693,12 @@ function createEngine(env) {
         if (keep && it.kind === 'packet') keep.add(m.gen, it);
         if (it.kind === 'packet') {
           if (!this.vdec || this.vdec.state !== 'configured') continue;
-          // Read before the worker rewound the picture after a decoder error: it comes again.
           if (this.vReread === this.gen) continue;
-          // After a decoder error the pictures up to the failure are out or lost: on at the first keyframe after it.
           if (this.needKey && this.keyAfter !== undefined && it.t !== null && !(it.t > this.keyAfter + 5e-4)) continue;
-          // After configure/flush WebCodecs needs an IDR. An open-GOP I-frame (idr false) is
-          // no entry point for it, and IDRs can be minutes apart: decode in software instead.
+          // WebCodecs needs an IDR after configure/flush: open-GOP I-frames are no entry, IDRs can be minutes apart.
           if (this.needKey && it.key && it.idr === false) {
             this.openGopToSoft();
-            // The software decoder will re-read this batch. Its EOF must not clear the pending seek.
+            // Return, not continue: the software decoder re-reads this batch; its EOF must not clear the pending seek.
             return;
           }
           if (this.needKey && !it.key) continue;
@@ -795,12 +706,9 @@ function createEngine(env) {
           this.needKey = false;
           if (it.t === null) { this.noPts = true; if (this.ptsBase === undefined) this.ptsBase = it.dts || 0; }
           const ts = Math.round((it.t === null ? (it.dts || 0) : it.t) * 1e6);
-          // No presentation times (H.264 in AVI): the decode times are frame-spaced, so they give the rate.
-          // (Not a second time for packets read again after a decoder error.)
           if (!(it.t <= this.vRereadTo)) this.trackTs(it.t === null ? (Number.isFinite(it.dts) ? it.dts : null) : it.t);
           try {
-            // Carry discard on the chunk itself. Multiple edits can put a visible
-            // packet and a decode-only dependency at the same presentation time.
+            // Discard rides on the timestamp's low bit: edits can give a visible and a decode-only packet one time.
             const timestamp = ts * 2 + (it.discard ? 1 : 0);
             this.vdec.decode(new EncodedVideoChunk({ type: it.key ? 'key' : 'delta', timestamp, data: it.data }));
           } catch (e) {
@@ -813,16 +721,14 @@ function createEngine(env) {
         }
       }
       for (let it of m.audio) {
-        if (it.aid !== undefined && it.aid !== this.audioId) continue; // a track switched away from
+        if (it.aid !== undefined && it.aid !== this.audioId) continue;
         if (it.kind === 'packet') {
           if (!this.adec || this.adec.state !== 'configured' || it.t === null) continue;
           try {
             this.adec.decode(new EncodedAudioChunk({ type: 'key', timestamp: Math.round(it.t * 1e6), data: it.data }));
-            // How far sound has gone into the decoder (pump throttles on what hasn't come out yet).
             this.aSubmitT = Math.max(this.aSubmitT === undefined ? -Infinity : this.aSubmitT, it.t);
           } catch (e) { log(`audio decode: ${e.message}`); }
         } else if (it.kind === 's16') {
-          // After takeHeld: sound the page already holds may come again from the host; keep only what follows it.
           if (this.audioKeepUntil !== undefined && it.t < this.audioKeepUntil - 1e-4) {
             const cut = typeof VpePacketCache !== 'undefined' ? VpePacketCache.trimSound(it, this.audioKeepUntil) : null;
             if (!cut) continue;
@@ -837,7 +743,6 @@ function createEngine(env) {
           this.addAudio(it.t, it.sampleRate, planes);
         } else if (it.kind === 'pcm' && it.t !== null) {
           let { t, planes } = it;
-          // After audioToSoft: the re-read repeats sound that is already decoded; keep only what follows it.
           if (this.audioKeepUntil !== undefined && t < this.audioKeepUntil - 1e-4) {
             const skip = Math.round((this.audioKeepUntil - t) * it.sampleRate);
             if (!planes.length || skip >= planes[0].length) continue;
@@ -851,7 +756,6 @@ function createEngine(env) {
       this.pump();
     }
 
-    /** The demuxer is at the end. WebCodecs still holds the last frames and sound: the end is reached when both flushes are done. */
     finishEof() {
       const g = this.gen;
       const rw = this.rewinds || 0;
@@ -860,14 +764,10 @@ function createEngine(env) {
       Promise.all(flushes).then(() => {
         if (g !== this.gen) return;
         this.requesting = false;
-        // A track switch (or the re-read after a decoder error) rewound the demuxer while this end was flushed: read on instead.
         if (rw !== (this.rewinds || 0)) { this.pump(); return; }
-        // The video decoder failed (its flush with it) and its packets are asked for again: onVideoReread decides.
         if (this.vReread === this.gen) { this.eofHeld = this.gen; return; }
         this.eof = true;
-        // A short file with no rate in its container: the timestamps seen are all there are.
         if (!this.fps && this.tsSeen.length >= 3 && this.tsSeen.length < 24) this.measureRate();
-        // A seek past the last frame (End): show the last one.
         if (this.seekTarget !== null) {
           this.insertHold();
           this.seekTarget = null;
@@ -878,7 +778,6 @@ function createEngine(env) {
       });
     }
 
-    /** A native decoder's reply (EngineHost.native): its messages are the worker's. */
     onNativeReply(r) {
       if (this.disposed) return;
       switch (r.type) {
@@ -889,7 +788,6 @@ function createEngine(env) {
       }
     }
 
-    /** Native backend: one raw frame per message (or frame server record). recycle: its buffer holds only this frame and comes back through keepBuffers. */
     onNativeVideo(m, recycle = false) {
       wake();
       const st = this.ndvStats || (this.ndvStats = { n: 0, bytes: 0 });
@@ -898,19 +796,15 @@ function createEngine(env) {
       if (m.gen !== this.gen) return;
       if (!this.firstShown) mark('nativeFrameReceived');
       this.requesting = false;
-      const k = this.nativeColour && this.nativeColour.depth > 8 ? 2 : 1; // bytes per sample
+      const k = this.nativeColour && this.nativeColour.depth > 8 ? 2 : 1;
       const half = (m.w / 2) * k;
       this.addFrame({
-        // srcT: the picture's own timestamp from ffmpeg (src/nativepts.js); without it, t is only a slot count.
+        // srcT: ffmpeg's own timestamp; without it, t is only a slot count.
         t: m.t, bytes: m.data.byteLength, srcT: Number.isFinite(m.src) ? m.src : undefined, nativeTimestamp: !Number.isFinite(m.src),
         yuv: { width: m.w, height: m.h, data: m.data, fullRange: false, recycle, layout: [{ offset: 0, stride: m.w * k }, { offset: m.ys, stride: half }, { offset: m.ys + m.ys / 4, stride: half }], ...this.nativeColour },
       });
     }
 
-    /**
-     * Native frames from the localhost frame server (src/frameserver.js, framestream.js) instead
-     * of messages. The host distinguishes a failed negotiation from an interrupted decode.
-     */
     openFrameStream(tr) {
       this.closeFrameStream();
       const failed = (err) => {
@@ -942,22 +836,19 @@ function createEngine(env) {
       if (stream) stream.close();
     }
 
-    /** Native: tell the host the picture area's size (player.js calls this when the stage resizes or the picture is zoomed). */
     nativeView(zoomed) {
       const view = this.meta.native && !this.disposed && this.worker ? pictureArea(zoomed) : null;
       if (view) this.postView(view, !!zoomed);
     }
 
     postView(view, zoomed = false) {
-      this.nextView = null; // a size sent now replaces one waiting for the next seek
-      // Live transcode: while playing, a larger picture starts in the host without a seek (sound and clock go on).
+      this.nextView = null;
       this.worker.postMessage({ type: 'view', ...view, ...(zoomed ? { zoomed: true } : {}), ...(this.remoteStream && this.playing ? { playing: true } : {}) });
     }
 
     updateNativeSize() {
       const { video: v, audio: a } = this.info;
       this.meta.label = `${v ? `${v.codec} ${v.pixFmt}` : 'no video'}${a ? ` + ${a.codec}` : ''}${hdrLabel(v, this.hdrOutput)} · decoded by native ffmpeg${v && v.height !== v.sourceHeight ? ` · shown at ${v.width}×${v.height}` : ''}`;
-      // Scaling and 8-bit conversion change the pixels the inspection tools would read.
       this.nativeLossy = !!v && (v.height !== v.sourceHeight || v.width !== v.sourceWidth || !/^(yuv420p|yuvj420p|nv12)$/.test(v.pixFmt || ''));
     }
 
@@ -966,12 +857,10 @@ function createEngine(env) {
       Object.assign(this.info.video, { width, height });
       this.updateNativeSize();
       env.onMeta(this);
-      // Frames in the decoded queue can't fill the gap left by undelivered socket writes.
       this.refreshNativeFrame(true);
     }
 
     refreshNativeFrame(recoverTransport = false, rel) {
-      // The host's output changed (a new picture size): the kept packets are of the old one.
       if (this.packetCache) this.packetCache.clear();
       const start = this.startT || 0;
       const end = this.meta.duration ? start + this.meta.duration - 0.5 / (this.fps || 30) : Infinity;
@@ -982,7 +871,6 @@ function createEngine(env) {
       this.seekAbs(t, this.playing, recoverTransport);
     }
 
-    /** Frame buffers the renderer has uploaded go back to the frame stream for its next records. */
     keepBuffers(bufs) {
       if (this.frameStream) for (const b of bufs || []) this.frameStream.recycle(b);
     }
@@ -990,7 +878,7 @@ function createEngine(env) {
     onNativeAudio(m) {
       if (m.gen !== this.gen) return;
       this.requesting = false;
-      // Interleaved stereo f32 from the host (src/native.js sendAudio), at the rate the page asked for.
+      // Interleaved stereo f32 from the host.
       const raw = m.data.byteOffset % 4 ? m.data.slice() : m.data;
       const f = new Float32Array(raw.buffer, raw.byteOffset, m.n * 2);
       const l = new Float32Array(m.n);
@@ -999,20 +887,17 @@ function createEngine(env) {
       this.addAudio(m.t, m.rate || 48000, [l, r]);
     }
 
-    /** Frame rate from the spacing of the first presentation times. */
     trackTs(t) {
       if (t === null || this.tsSeen.length >= 40) return;
       this.tsSeen.push(t);
       if (this.tsSeen.length >= 24) this.measureRate();
     }
 
-    /** Rate from the timestamps seen; at the end of a short file (under 24 frames) from what there is. */
     measureRate() {
       const rate = timeline.measureRate(this.tsSeen);
       if (rate) this.setFrameRate(rate.fps);
     }
 
-    /** Takes a measured or stated rate (snapped to a common one when close) and derives the frame count. */
     setFrameRate(fps) {
       const rate = timeline.rateAndCount(fps, this.meta.duration);
       this.fps = rate.fps;
@@ -1024,17 +909,14 @@ function createEngine(env) {
 
     addFrame(fr) {
       const nowMs = performance.now();
-      // Arrival times for decodeRate / mediaRate (getters below).
       if (!this.rateFrom) this.rateFrom = nowMs;
       (this.rateWin = this.rateWin || []).push([nowMs, fr.t]);
       while (this.rateWin.length && nowMs - this.rateWin[0][0] > RATE_WINDOW) this.rateWin.shift();
       if (this.startT === null) {
         this.startT = fr.t;
         if (!this.playing) this.pauseT = fr.t;
-        // Autoplay anchored the clock at 0 before the start time (TS at 1.4 s, broadcast at 3600 s) was known.
         else if (this.seekTarget === null) { this.pauseT = fr.t; this.stopAudio(); this.anchor(fr.t); }
         if (this.pendingCues) { const p = this.pendingCues; this.pendingCues = null; for (const c of p) if (c.track === this.subId) this.emitCue(c); }
-        // A position restored before the start time was known is applied now.
         if (this.pendingSeek !== undefined) {
           const t = this.pendingSeek;
           this.pendingSeek = undefined;
@@ -1042,14 +924,12 @@ function createEngine(env) {
         }
       }
       this.lastT = fr.t;
-      // Accurate seek: keep only the last frame before the target until we reach it.
       if (this.seekTarget !== null) {
         const d = seekPlanner.landingDecision({ target: this.seekTarget, gen: this.gen, playing: this.playing,
           timing: { startT: this.startT, fps: this.frameNumberRate(), frames: this.n }, playbackFps: this.fps,
           land: this.seekLand, before: this.seekBefore, backCount: this.seekBackCount, holding: !!this.hold }, fr);
         if (d.kind === 'drop') { this.release(fr); return; }
         if (d.kind === 'wait' && d.back) {
-          // Step back by k pictures: every picture strictly before the frame stepped from, newest k held.
           const run = this.holdRun || (this.holdRun = []);
           run.push(fr);
           if (run.length > (this.seekBackCount || 1)) this.keepBack(run.shift());
@@ -1076,26 +956,22 @@ function createEngine(env) {
           this.hold = null;
         }
         this.seekTarget = null;
-        // Landed when its picture is drawn (tick), not when decoded: a frame that is never shown is no landing.
+        // Landed when its picture is drawn (tick), not when decoded: a frame never shown is no landing.
         if (this.seekStartMs !== undefined) this.landingGen = this.gen;
         if (!this.playing) this.scheduleFill();
-        // The clock waited for the seek (now()); start it at the target.
         if (this.playing) { this.stopAudio(); this.anchor(this.pauseT); }
       }
       this.insert(fr);
       if (this.loopCache && this.keepLoopBytes(fr.yuv ? fr.yuv.data.buffer.byteLength : fr.bytes)) {
         this.loopCache.video.push(fr);
         if (fr.yuv) this.loopCache.buffers.add(fr.yuv.data.buffer);
-        // Holding VideoFrames can use up the decoder's surfaces before it reaches EOF.
+        // Held VideoFrames can use up the decoder's surfaces before it reaches EOF.
         else if (!this.noSpill && !fr.spilling) this.toMemory(fr);
       }
       if (!this.playing || this.remoteReadAhead()) this.spill();
     }
 
-    /**
-     * Open WebCodecs frames: the queue, the frame held during an accurate seek and the
-     * inspector's copy of the shown frame (a clone keeps the decoder's surface too).
-     */
+    // A VideoFrame clone holds the decoder's surface too.
     gpuFrames() {
       let n = this.queue.reduce((k, f) => k + (f.vf ? 1 : 0), 0);
       if (this.hold && this.hold.vf) n++;
@@ -1104,11 +980,7 @@ function createEngine(env) {
       return n;
     }
 
-    /**
-     * When decoding ahead: a hardware decoder has a few output surfaces and stops
-     * when they are all held (Edge after ~13 frames). Keep the next GPU_FRAMES frames as
-     * they are and copy later ones to memory, which returns their surfaces.
-     */
+    // Hardware decoders stop when all output surfaces are held (Edge after ~13 frames): copy frames past GPU_FRAMES.
     spill() {
       if (this.noSpill) return;
       let keep = GPU_FRAMES - (this.hold && this.hold.vf ? 1 : 0) - (this.lastShown && this.lastShown.vf ? 1 : 0);
@@ -1129,7 +1001,6 @@ function createEngine(env) {
       return frame && frame !== 709 ? frame : fallback;
     }
 
-    /** Matrix of the shown frame, or of the display signal after HDR tone mapping. */
     shownMatrix(display = false) {
       if (display && this.gl.hdr) return 709;
       const s = this.lastShown;
@@ -1145,7 +1016,6 @@ function createEngine(env) {
       const w = vf.visibleRect ? vf.visibleRect.width : vf.codedWidth;
       const h = vf.visibleRect ? vf.visibleRect.height : vf.codedHeight;
       if ((fmt !== 'I420' && fmt !== 'NV12') || w !== vf.displayWidth || h !== vf.displayHeight) {
-        // Opaque, deep or anamorphic: no copy; decoding ahead stops at GPU_FRAMES instead (pump).
         this.noSpill = true;
         log(`frames stay on the GPU (${fmt}, ${w}x${h} shown ${vf.displayWidth}x${vf.displayHeight}); paused read-ahead limited`);
         return;
@@ -1154,7 +1024,7 @@ function createEngine(env) {
       try {
         const src = new Uint8Array(vf.allocationSize());
         const lay = await vf.copyTo(src);
-        if (fr.vf !== vf || vf.format === null) return; // shown or dropped meanwhile
+        if (fr.vf !== vf || vf.format === null) return;
         const { data, layout } = fmt === 'NV12' ? nv12ToI420(src, lay, w, h) : { data: src, layout: lay };
         const cs = vf.colorSpace || {};
         if (this.loopCache?.video.includes(fr)) this.keepLoopBytes(data.byteLength - fr.bytes);
@@ -1178,22 +1048,19 @@ function createEngine(env) {
 
     release(fr) { if (fr.vf) fr.vf.close(); }
 
-    /** Decoded sound (planes of float samples; mask: the channel layout, when known). */
     addAudio(t, sampleRate, planes, mask = 0) {
       if (!this.ac || !planes.length || !planes[0].length) return;
       planes = toWebAudio(planes, mask);
       const keep = this.keepLoopBytes(planes.length * planes[0].length * 4);
-      // Container times are often rounded to the ms: a chunk within 5 ms of the previous one's end continues it exactly.
+      // Container times are often rounded to the ms: a chunk within 5 ms of the previous end continues it exactly.
       const prev = this.audio[this.audio.length - 1];
       if (prev && Math.abs(t - (prev.t + prev.dur)) < 0.005) t = prev.t + prev.dur;
-      // Play's sound is ready once decoded sound covers the play position (notePlayStart), whatever the AudioContext.
       const ps = this.playStart;
       if (ps && ps.soundReadyMs === undefined && t <= ps.from + 0.02 && t + planes[0].length / sampleRate > ps.from + 0.02) {
         ps.soundReadyMs = Math.round(performance.now() - ps.t0);
         this.notePlayStart();
       }
-      // Short chunks (a batch's last; the worker joins TrueHD's 40-sample frames within a batch) join the
-      // previous one while it is short and not playing yet: a source node each was up to 1200 nodes a second.
+      // Join short chunks (TrueHD's 40-sample frames): a source node each was up to 1200 nodes a second.
       if (prev && !prev.src && t === prev.t + prev.dur && prev.dur < 0.05 && prev.buf.sampleRate === sampleRate && prev.buf.numberOfChannels === planes.length) {
         const n0 = prev.buf.length;
         const joined = this.ac.createBuffer(planes.length, n0 + planes[0].length, sampleRate);
@@ -1209,86 +1076,61 @@ function createEngine(env) {
       if (keep) this.loopCache.audio.push(chunk);
     }
 
-    // ---- flow control -----------------------------------------------------
-
     pump() {
       if (this.scrubHeldT !== undefined || this.requesting || this.eof || !this.worker || this.vmode === undefined) return;
-      if (this.localGen === this.gen) return; // served from the page's packets (seekFromPackets): no producer to ask
-      if (this.vReread === this.gen) return; // the worker is rewinding the picture after a decoder error (onVideoReread reads on)
+      if (this.localGen === this.gen) return;
+      if (this.vReread === this.gen) return;
       if (this.transportErrors?.stopped(this.gen)) return;
       const now = this.now();
-      // A paused remote stream can fill its decode cache far past the shown frame and evict
-      // that frame's seek history on the host. Leave room in the host's 20 s window for steps back.
+      // A paused remote stream must leave room in the host's 20 s seek-history window for steps back.
       const videoUntil = this.remoteStream && !this.playing ? now + 10 : undefined;
       if (videoUntil !== undefined && this.readVT >= videoUntil) return;
       const vAhead = this.queue.length ? this.queue[this.queue.length - 1].t - now : 0;
       const pending = (this.vdec ? this.vdec.decodeQueueSize : 0);
-      // Frames kept for a short loop count too: the queue is a part of them (review 2026-11-19-4 #2).
-      // (And the frames kept for steps back.)
       const bytes = Math.max(this.queue.reduce((n, f) => n + f.bytes, 0), this.loopCache ? this.loopCache.bytes : 0) + (this.backBytes || 0);
       const aEnd = this.audio.length ? this.audio[this.audio.length - 1].t + this.audio[this.audio.length - 1].dur : 0;
-      // A remote link needs enough headroom for short interruptions. Both GPU frames and copies
-      // count against the existing budget. Paused decoding still leaves room for step history.
       const playingAhead = this.remoteReadAhead() ? REMOTE_AHEAD_S : 1;
       const ahead = this.playing ? playingAhead : this.fastDecoder() ? PAUSED_AHEAD_S : 3600;
-      // Frames that can't be copied to memory hold the decoder's surfaces: paused, read ahead no further.
       const gpuFull = this.vmode === 'webcodecs' && !this.playing && this.noSpill && this.gpuFrames() + pending >= GPU_FRAMES;
-      // (Only decoded frames count: a hardware decoder can hold the packets it was given until it gets more,
-      // so counting those as read ahead stalled a paused step forward.)
+      // Only decoded frames count: a hardware decoder can hold its packets until it gets more.
       const needV = this.vmode !== 'none' && (this.queue.length + pending < 8 || vAhead < ahead) && bytes < this.budget() && pending < 30 && !gpuFull;
-      // Sound that ended early, has a gap or lost its decoder stops lagging the picture by seconds: don't read on for it.
-      // (The picture read since the last seek or rewind: after a track switch re-reads the sound, the
-      // picture decoded before it is far ahead without the sound having stalled.)
       const aStalled = this.vmode !== 'none' && this.readVT !== undefined && this.readVT > Math.max(aEnd, now) + 3;
-      // WebCodecs sound not out of the decoder yet: Edge's AAC decoder releases it at about real time,
-      // so at 2x the reader pushed the whole file's packets in (500+ queued) while the sound ran dry.
+      // Edge's AAC decoder releases sound at about real time: at 2x 500+ packets queued while the sound ran dry.
       const aInDecoder = this.amode === 'webcodecs' && this.aSubmitT !== undefined ? this.aSubmitT - Math.max(aEnd, now) : 0;
       const needA = this.amode !== 'none' && aEnd - now < 1.5 * Math.max(1, this.rate) && !aStalled && aInDecoder < 2 * Math.max(1, this.rate);
-      // After a track switch rewound the demuxer: read on regardless of budget and need until the read passes the playhead again.
       if ((this.catchUp && !this.hidden) || ((needV || needA || this.seekTarget !== null) && bytes < this.budget())) {
         this.requesting = true;
-        // Software video decodes a whole batch at once; keep batches small so frames don't pile up.
-        // Until the first picture is shown, one packet per batch: the first frame comes back as soon
-        // as it is decoded, not with the ~6 after it (1080p HEVC: ~220 -> ~135 ms from the streams to the first frame).
-        // Paused WebCodecs reads ~1 s ahead (PAUSED_AHEAD_S): in smaller batches, or one batch of small packets overshoots by seconds.
-        // A large compare grid: one packet per batch for the built-in decoder, whose batch becomes full-size frames in every tile.
+        // Measured: one packet per batch until the first picture cut 1080p HEVC's first frame from ~220 to ~135 ms.
         const limit = this.vmode === 'soft' ? (this.firstShown && !this.cfg.largeGrid ? 96 * 1024 : 1) : !this.playing && this.firstShown ? 64 * 1024 : 384 * 1024;
         if (this.remoteStream) this.remoteReadAt = performance.now();
         this.worker.postMessage({ type: 'more', gen: this.gen, limit, ...(videoUntil !== undefined ? { videoUntil } : {}) });
       }
     }
 
-    /** Native ffmpeg (also the remote stream) or WebCodecs: decoding much faster than real time (pump's paused read-ahead). */
     fastDecoder() { return !!this.cfg.native || this.vmode === 'webcodecs'; }
 
-    /** Live transcode over a remote link can buffer more once frames can be copied off decoder surfaces. */
     remoteReadAhead() { return this.remoteStream && this.info?.remoteStream?.linkAdaptive && !this.noSpill; }
 
     // checkJs: start
-    /** Override the decoded-frame budget for this tile. @param {number} budget */
+    /** @param {number} budget */
     setBudget(budget) { this.frameBudget = budget; }
     // checkJs: end
 
-    /** Memory for decoded frames: ~400 MB on 32 GB (about 130 frames of 1080p, 30 of 4K), less on smaller machines (memFor). */
     budget() { return this.frameBudget ?? (this.hidden ? 0 : this.mem.frames); }
 
-    /** Whether decoded frames span the requested playback position. */
     hasQueuedTime(time, lead) {
       return this.queue[0]?.t <= time + lead && this.queue[this.queue.length - 1].t >= time;
     }
 
-    /** What Compare's lockstep reads (media/playback/sync.ts TileSync). */
     syncState() {
       const { startT, shownT, pauseT, seekTarget, eof, gen } = this;
       return Object.freeze({
         startT, shownT, pauseT, seekTarget, nextQueuedT: this.queue[0]?.t ?? null, eof, gen, fps: this.fps || 30,
         shownCount: this.shownCount || 0,
-        // Whether the shown picture continues into the queue: false from a seek or jump until its first picture shows.
         current: shownT !== null && (!this.shownStale || this.vmode === 'none'),
       });
     }
 
-    /** A full pass from the start can share its decoded frames with the playback queue. */
     beginLoopCache() {
       const dur = this.meta.duration;
       // Picture subtitles have their own bounded history and can need the worker to read them again.
@@ -1309,7 +1151,6 @@ function createEngine(env) {
       return false;
     }
 
-    /** At drained EOF the complete pass can restart without resetting either decoder. */
     restartLoop(now, end) {
       this.loopWraps = (this.loopWraps || 0) + 1;
       const start = this.startT || 0;
@@ -1323,7 +1164,7 @@ function createEngine(env) {
         cache.ready = true;
         log(`loop: replaying ${cache.video.length} cached frames`);
       }
-      // A new generation: compare's followers resync on it (review 2026-11-19-4 #1). The worker is idle at EOF.
+      // A new generation: Compare's followers resync on it (the worker is idle at EOF).
       this.gen++;
       this.shownStale = true;
       this.queue = cache.video.slice();
@@ -1337,10 +1178,6 @@ function createEngine(env) {
       return t;
     }
 
-    /**
-     * Hidden tab: free the decoded frames and the pool's extra workers, decode nothing; re-seek when shown.
-     * Native ffmpeg (and the remote stream) stops in the host while hidden: showing always re-seeks.
-     */
     setHidden(h) {
       wake();
       if (h === !!this.hidden || this.vmode === undefined) return;
@@ -1370,7 +1207,6 @@ function createEngine(env) {
 
     queuedBytes() { return this.queue.reduce((n, f) => n + f.bytes, 0); }
 
-    // ---- DecoderPort (media/playback/decoder-port.ts): the core reads these, not the fields ----
     portFacts() {
       const pendingSeek = this.seekTarget !== null;
       const presented = this.firstShown === true || (this.shownCount || 0) > 0;
@@ -1427,7 +1263,6 @@ function createEngine(env) {
       return { cost: this.cfg.native && !this.remoteStream ? 'restart' : 'decode' };
     }
 
-    /** Native and Live transcode only: the host sizes its frames to the picture area (src/native.js setView). */
     setOutputSize(width, height, o) {
       if (!this.meta.native || this.disposed || !this.worker) return false;
       const view = { w: Math.max(16, Math.round(width)), h: Math.max(16, Math.round(height)) };
@@ -1438,27 +1273,16 @@ function createEngine(env) {
 
     close() { this.dispose(); }
 
-    /**
-     * Nothing will change without an outside event (env.wake, or the page's input): paused with no
-     * seek, read or decode under way and no frame due, or hidden. The page's frame loop may rest then.
-     */
     settled() {
       if (this.disposed || this.hidden) return true;
       if (this.vmode === undefined || this.playing || this.seekTarget !== null || this.requesting || this.catchUp || this.skipping) return false;
       if (!this.firstShown && !this.eof) return false;
-      // Packets waiting in a WebCodecs decoder don't count: its outputs and 'dequeue' events wake the page
-      // (a paused hardware decoder can hold dozens of them until frames are released).
+      // Packets in a WebCodecs decoder don't count: its outputs and 'dequeue' events wake the page.
       if (this.queue.some((f) => f.spilling)) return false;
       return !(this.queue.length && this.queue[0].t <= this.now() + 0.25 / (this.fps || 30));
     }
 
-    /**
-     * Decode speed over the last RATE_WINDOW ms (or since the last seek, when sooner), at the
-     * time of asking: frames that arrive in a burst (a software batch) count over the whole span,
-     * and a decoder that stops delivering decays towards 0. Null with under 0.5 s to go by.
-     * The old rate, (frames - 1) / (newest - oldest arrival), read 8666x for a burst of frames
-     * a millisecond apart and Infinity for frames in the same millisecond.
-     */
+    // Not (frames - 1) / (newest - oldest arrival): that read 8666x for a burst and Infinity within one ms.
     rateSpan() {
       const t = performance.now();
       const w = this.rateWin || [];
@@ -1466,9 +1290,7 @@ function createEngine(env) {
       const span = this.rateFrom ? Math.min(RATE_WINDOW, t - this.rateFrom) / 1000 : 0;
       return span >= 0.5 ? { w, span } : null;
     }
-    /** Frames decoded per second. */
     get decodeRate() { const r = this.rateSpan(); return r ? r.w.length / r.span : null; }
-    /** Media seconds decoded per second (frame times can be sparse: non-reference frames dropped). */
     get mediaRate() {
       const r = this.rateSpan();
       if (!r) return null;
@@ -1477,10 +1299,8 @@ function createEngine(env) {
       for (const [, t] of r.w) { if (t < lo) lo = t; if (t > hi) hi = t; }
       return (hi - lo + 1 / (this.fps || 30)) / r.span;
     }
-    /** Starts the decode-speed measurement over (seeks, keyframe skips). */
     resetRate() { this.rateWin = []; this.rateFrom = performance.now(); }
 
-    /** Measure delivery only while reads are outstanding, and buffer over the whole playback window. */
     sampleRemoteLink(nowMs, now) {
       if (!this.playing || this.rate !== 1 || this.hidden || this.seekTarget !== null || this.remoteVideoEnd) {
         this.remoteWindow = null;
@@ -1501,9 +1321,7 @@ function createEngine(env) {
       const decodeFps = this.decodeRate;
       this.worker.postMessage({
         type: 'remoteLink', gen: this.gen,
-        // The per-tab test throttle does not measure the window's shared link.
         debugRate: this.debugRemoteRate !== undefined,
-        // Link speed: the read time without the time the host waited for its ffmpeg.
         kbps: w.readMs - w.hostWaitMs > 0 ? w.bytes * 8 / (w.readMs - w.hostWaitMs) : 0,
         readMs: w.readMs, hostWaitMs: w.hostWaitMs,
         videoKbps: mediaMs ? w.videoBytes * 8 / mediaMs : 0,
@@ -1514,21 +1332,17 @@ function createEngine(env) {
       Object.assign(w, { start: nowMs, readMs: 0, hostWaitMs: 0, frames: 0, bytes: 0, videoBytes: 0, lowMs: 0, bufferMs: 0 });
     }
 
-    /** What the status pill shows: decode speed, what's buffered, behind or not. */
     status() {
       const now = performance.now();
       if (this.vmode === undefined) return null;
-      // Decode speed: decoded frames per wall-clock second vs the video's frame rate.
       const rate = this.decodeRate;
       const ratio = rate !== null && this.fps ? rate / this.fps : null;
       const ahead = this.queue.length ? this.rel(this.queue[this.queue.length - 1].t) - this.currentTime() : 0;
       const behind = this.behindUntil && now < this.behindUntil;
-      // Decoder reached the end with nothing in flight: stays true until the next seek.
       if (this.eof && !(this.vdec && this.vdec.decodeQueueSize) && this.seekTarget === null) {
         return { text: 'Fully decoded', level: 'ok', title: 'The rest of the video is decoded and in memory: playback and stepping are instant.' };
       }
-      // Live transcode adapts through ABR (shown in the Live chip) and never frame-skips, so local-decoder
-      // slow-playback notices ("Skip frames (all videos)") do not apply to it.
+      // Live transcode adapts through ABR and never frame-skips: local slow-playback notices don't apply.
       if (behind && !this.remoteStream) {
         const r = ratio !== null ? speedText(ratio) : 'slow';
         const mediaRatio = this.nonRef ? this.mediaRate : ratio;
@@ -1545,25 +1359,18 @@ function createEngine(env) {
           : { text: `Decoding ${r} · skipping`, level: 'warn', slowNotice: 'skip' };
       }
       if (!this.playing && ahead > 0.5) return { text: `${ahead.toFixed(1)} s decoded ahead`, level: 'info', title: 'Decoding ahead while paused.' };
-      // Keeping up: decoding only runs about a second ahead, so its speed reads ~1x and says nothing. Stay quiet.
+      // Playing and keeping up: decoding runs ~1 s ahead, so its speed reads ~1x and says nothing.
       if (this.playing || !ratio) return null;
       return { text: `Decoding ${speedText(ratio)}`, level: 'info', title: 'Decode speed relative to real time.' };
     }
 
-    /**
-     * Decode speed samples for the extension (per-machine speed records, the hint to set up
-     * ffmpeg when the built-in decoder can't keep up, and the offer of the GPU test when playback
-     * is behind with ffmpeg installed; native samples say native: true). One sample per ~3 s of plain
-     * playback (1x, shown, no seek in between): slow when it was behind real time nearly
-     * all that time, real time when never behind; mixed windows (a seek blip) say nothing.
-     */
     sampleSpeed(nowMs) {
       const v = this.info && this.info.video;
       const eligible = v && this.vmode !== undefined && this.vmode !== 'none' && this.playing && this.rate === 1 &&
         !this.hidden && this.seekTarget === null && !this.eof && this.startT !== null && !this.skipping;
       if (!eligible) { this.spWin = null; this.spSince = 0; return null; }
       if (!this.spSince) this.spSince = nowMs;
-      if (nowMs - this.spSince < SPEED_WARMUP_MS) return null; // decoders and pool workers starting up
+      if (nowMs - this.spSince < SPEED_WARMUP_MS) return null;
       const behind = !!(this.behindUntil && nowMs < this.behindUntil);
       const w = this.spWin || (this.spWin = { t0: nowMs, last: nowMs, behindMs: 0 });
       if (behind) w.behindMs += nowMs - w.last;
@@ -1592,8 +1399,6 @@ function createEngine(env) {
       if (this.nonRef) this.setNonRef(false);
       toast(this.whenSlow === 'every' ? 'When slow: show every frame' : 'When slow: skip frames, keep time');
     }
-
-    // ---- clock ------------------------------------------------------------
 
     // Lazy: the engine tests build players without the constructor.
     get mediaClock() {
@@ -1626,9 +1431,7 @@ function createEngine(env) {
     }
 
     // checkJs: start
-    /** Follow an external media clock during playback. Null resumes the engine's own clock.
-     * @param {(() => number) | null} clockFn
-     */
+    /** @param {(() => number) | null} clockFn */
     setFollowerMode(clockFn) {
       if (clockFn === this.followerClock) return;
       const time = this.playing ? this.now() : this.pauseT;
@@ -1641,22 +1444,14 @@ function createEngine(env) {
       if (this.playing) this.holdAt(clockFn ? clockFn() : time);
     }
 
-    /** Restart sound and anchor the local clock at an absolute media timestamp. @param {number} mediaTime */
+    /** @param {number} mediaTime */
     holdAt(mediaTime) {
       this.stopAudio();
       this.anchor(mediaTime, 'source');
     }
     // checkJs: end
 
-    /**
-     * Why the playhead is where it is, in one place (now(), tick() and audioMayRun() read this instead of each
-     * repeating the booleans). Order matters: the first match wins.
-     *  scrubbing: the seek bar holds a picture; paused: not playing; playing: the clock advances (a follower
-     *  tile's clock is its leader's); loading: no picture yet (opening, autoplay); seeking: an accurate seek holds
-     *  the clock until its frame is decoded (a slow seek is not "behind"); waking: the audio context is resuming.
-     *  Sound-only files (vmode 'none') are never loading or seeking.
-     * @returns {'scrubbing' | 'paused' | 'loading' | 'seeking' | 'waking' | 'playing'}
-     */
+    /** @returns {'scrubbing' | 'paused' | 'loading' | 'seeking' | 'waking' | 'playing'} */
     playbackPhase() {
       return transport.playbackPhase({
         scrubbing: this.scrubHeldT !== undefined, playing: this.playing, follower: !!this.followerClock,
@@ -1664,10 +1459,8 @@ function createEngine(env) {
       });
     }
 
-    /** True while now() advances; every other phase holds it at pauseT (or scrubHeldT). */
     clockRunning() { return this.playbackPhase() === 'playing'; }
 
-    /** Sound may be queued: the clock runs, or only the audio context is still waking (not loading or seeking). */
     audioMayRun() {
       const phase = this.playbackPhase();
       if (phase === 'waking') return true;
@@ -1690,7 +1483,7 @@ function createEngine(env) {
 
     remotePictureLimit() { return this.shownT + Math.max(0.15, 1 / (this.fps || 30)); }
 
-    /** Clock handoffs keep queued sound; seeks and rate changes stop it explicitly. */
+    // Clock handoffs keep queued sound; seeks and rate changes stop it explicitly.
     anchor(t, why = 'seek') { this.mediaClock.anchor(t, why, this.rate); }
 
     stopAudio() { this.audioOutput.stop(); }
@@ -1705,12 +1498,9 @@ function createEngine(env) {
       });
     }
 
-    /** Play got going: the picture moves and (with sound) the sound plays. Logged once, kept for the debug probe. */
     notePlayStart() {
       const ps = this.playStart;
       if (!ps || ps.pictureMs === undefined) return;
-      // Waits for the sound to be ready from the play position; heard (soundMs) only with a running AudioContext.
-      // No sound 3 s after the picture moved (sound that never came): logged without it.
       if (ps.sound && (ps.soundReadyMs === undefined || (ps.soundMs === undefined && this.ac.state === 'running')) && !ps.late) {
         if (!ps.timer) ps.timer = setTimeout(() => { if (this.playStart === ps) { ps.late = true; this.notePlayStart(); } }, 3000);
         return;
@@ -1724,8 +1514,6 @@ function createEngine(env) {
           : ps.sound ? ` (AudioContext ${this.ac ? this.ac.state : 'none'})` : ''}`);
     }
 
-    // ---- presentation ---------------------------------------------------------
-
     tick(_wallTime, loopRange) {
       this.wantPort?.reconcile(this.vmode !== undefined && (this.startT !== null || this.meta.live || this.vmode === 'none'), !this.meta.live);
       if (this.disposed) return;
@@ -1733,7 +1521,6 @@ function createEngine(env) {
       this.updateAudioLive(this.now());
       this.checkAudioLag();
       let now = this.now();
-      // Re-anchor when the clock source changes (audio started, rate changed).
       this.syncAudioClock(now);
       const { limit, wrap } = transport.decoderRange({
         range: loopRange, playing: this.playing, follower: !!this.followerClock, pending: this.seekTarget !== null,
@@ -1756,8 +1543,7 @@ function createEngine(env) {
           this.finishPlayback(at, reason, !!this.eof, why);
         }
       }
-      // Every frame (no sound driving the clock) or a starved remote Live transcode stream (network blackout):
-      // hold the clock at the next frame's time instead of running on past the frozen picture and snapping back.
+      // Hold the clock at the next frame instead of running past a frozen picture and snapping back.
       const remoteStarved = this.remoteStream && !this.queue.length && !this.eof
         && now >= this.remotePictureLimit();
       const localStarved = !this.remoteStream && !this.audioMaster() && (this.whenSlow === 'every' || this.autoEvery)
@@ -1771,18 +1557,14 @@ function createEngine(env) {
         this.anchor(remoteStarved ? now : this.shownT + 1 / (this.fps || 30));
         now = this.now();
       } else if (this.queue.length) this.waitPic = false;
-      // Before the first picture the clock holds (now()): sound starts with it.
       const firstPending = this.playbackPhase() === 'loading';
       if (firstPending && this.seekTarget === null && this.queue.length && !this.queue[0].spilling && this.queue[0].t > now) {
-        // The first decoded picture starts after the held time (a seek target between frames): start there.
         this.pauseT = this.queue[0].t;
         this.anchor(this.pauseT);
         now = this.pauseT;
       }
       if (this.audioMayRun() && !(this.remoteStream && this.waitPic)) this.scheduleAudio(now);
-      // Drop sound that is already behind the playhead (also when audio isn't playing).
       while (this.audio.length && this.audio[0].t + this.audio[0].dur < now - 0.5 && !this.audio[0].src) this.audio.shift();
-      // Show the newest frame that is due; drop older ones.
       let show = null;
       const st = this.stepTo;
       const exactStep = !this.playing && !!st && st.gen === this.gen && !st.timer && this.seekTarget === null
@@ -1796,8 +1578,6 @@ function createEngine(env) {
       }
       if (show) {
         if (this.playing && now - show.t > 1 / (this.fps || 30)) this.late = (this.late || 0) + 1;
-        // Decoding can't keep up (e.g. 4K HEVC in WebAssembly): let the clock wait for
-        // the picture instead of running away, so playback slows down but stays whole.
         if (!this.followerClock && this.playing && now - show.t > 0.25 && this.vmode !== 'none') {
           const decision = this.catchUpPolicy.late({
             now: performance.now(), whenSlow: this.whenSlow, lateBy: now - show.t, soft: this.vmode === 'soft',
@@ -1821,7 +1601,6 @@ function createEngine(env) {
             this.anchor(show.t);
             now = show.t;
           } else if (decision.action === 'skip') {
-            // Jump the decoder to the next keyframe after where the clock will be.
             this.skipTo(now + Math.min(2, 0.4 + (now - show.t) * 0.5));
           }
         }
@@ -1850,7 +1629,7 @@ function createEngine(env) {
         this.ports().emit('picture', picture);
         if (this.landingGen === this.gen && this.seekTarget === null) {
           this.landingGen = undefined;
-          this.lastSeekMs = clock.now() - this.seekStartMs; // seek to its frame shown
+          this.lastSeekMs = clock.now() - this.seekStartMs;
           log(`seek landed in ${Math.round(this.lastSeekMs)} ms (gen ${this.gen})`);
           this.ports().emit('seeked', { gen: this.gen, pts: show.t, frame: picture.frame });
         }
@@ -1859,9 +1638,8 @@ function createEngine(env) {
           ps.pictureMs = Math.round(performance.now() - ps.t0);
           this.notePlayStart();
         }
-        // Another picture: a sharp one asked for the last is no longer wanted; paused, this one may become sharp.
         if (this.remoteStream) { if (this.playing) this.cancelSharp(); else this.scheduleSharp(); }
-        // The clock held for this first picture (now()): it runs from here, not from when playback was asked for.
+        // The clock held for this first picture (now()): it runs from here, not from when play was asked for.
         if (firstPending) { this.stopAudio(); this.anchor(now); }
         if (!this.firstShown) {
           this.firstShown = true;
@@ -1872,7 +1650,6 @@ function createEngine(env) {
         }
       }
       if (this.vmode === 'none' && this.playing) this.shownT = now;
-      // Sound only (no picture stream, or none we can decode): ready once sound is decoded.
       if (this.vmode === 'none' && !this.firstShown && (this.audio.length || this.eof)) {
         this.firstShown = true;
         if (!(this.info && this.info.video)) showMessage('');
@@ -1887,10 +1664,6 @@ function createEngine(env) {
       this.pump();
     }
 
-    /**
-     * Pixel inspector and stats (inspect.js): the last shown frame. Soft frames are
-     * referenced as they are; a GPU frame is cloned (one more frame on top of the queue).
-     */
     noteShown(show) {
       if (this.lastShown && this.lastShown.vf) this.lastShown.vf.close();
       this.shownFmt = show.vf ? show.vf.format : null;
@@ -1945,7 +1718,6 @@ function createEngine(env) {
       this.worker.postMessage({ type: 'skipNonRef', on });
     }
 
-    /** Fast preview (skip_loop_filter) on or off. fastUsed: frames since the last exact seek may be approximate. */
     setFast(on) {
       if (this.catchUpPolicy.setFast(on)) this.fastChanged(on);
     }
@@ -1956,13 +1728,7 @@ function createEngine(env) {
       this.worker.postMessage({ type: 'fastDecode', on });
     }
 
-    // ---- controls ---------------------------------------------------------------
-
     rel(t) { return t - (this.startT || 0); }
-    /**
-     * The shown picture's time for an exact clip: native ffmpeg reports the file's own timestamp, the other
-     * decoders' picture times are those already. Null before a picture shows.
-     */
     shownMarkTime() {
       if (this.shownT === null) return null;
       const own = this.shownFrame && this.shownFrame.srcT;
@@ -1988,11 +1754,9 @@ function createEngine(env) {
       this.audioOutput.play();
       this.playing = true;
       if (this.remoteStream) this.worker.postMessage({ type: 'playback', playing: true });
-      // How long play takes to get going (notePlayStart): the picture moving, and the sound.
       this.playStart = { t0: performance.now(), from: this.shownT ?? this.pauseT, sound: this.amode !== 'none' && !!this.ac };
       this.endSteps();
-      // A read served from the page's packets has no sound and no producer: the host goes on from there. From the
-      // seek's target while it is still decoding (play pressed at once): the frame on screen is the one before the seek.
+      // No producer for a page-served read: seek the host, from the pending target (the shown frame predates it).
       if (this.localGen === this.gen) { this.seekAbs(this.seekTarget ?? this.shownT ?? this.pauseT, true); return; }
       const end = this.endState?.gen === this.gen ? this.endState : undefined;
       const restart = transport.playFrom({
@@ -2001,7 +1765,7 @@ function createEngine(env) {
         stop: this.seekTarget ?? end?.at, reason: end?.reason,
       });
       if (restart !== null) { this.seekAbs(restart, true); return; }
-      this.runFromT = this.pauseT; // Autoplay: how far playback ran before reaching the end (ended)
+      this.runFromT = this.pauseT;
       this.anchor(this.pauseT, 'play');
     }
 
@@ -2015,7 +1779,6 @@ function createEngine(env) {
       this.stopAudio();
       this.audioOutput.restLater();
       if (this.nonRef || this.fastUsed) {
-        // Paused frames are looked at one by one: decode every frame again (exactly), from the one shown.
         if (this.nonRef) this.setNonRef(false);
         this.setFast(false);
         this.seekAbs(this.shownT !== null ? this.shownT : this.pauseT, false);
@@ -2048,9 +1811,9 @@ function createEngine(env) {
     seekAbs(t, keepPlaying, recoverTransport = false) {
       wake();
       const wasPlaying = keepPlaying !== undefined ? keepPlaying : this.playing;
-      if (!wasPlaying && this.nonRef) this.setNonRef(false); // a paused seek or step shows every frame
-      if (!wasPlaying) this.setFast(false); // ...decoded exactly
-      if (!this.fast) this.fastUsed = false; // decoded from a keyframe again, exactly
+      if (!wasPlaying && this.nonRef) this.setNonRef(false);
+      if (!wasPlaying) this.setFast(false);
+      if (!this.fast) this.fastUsed = false;
       this.nonRefUsed = !!this.nonRef;
       this.gen++;
       this.loopCache = null;
@@ -2064,7 +1827,7 @@ function createEngine(env) {
       for (const f of this.queue) this.release(f);
       this.queue = [];
       this.releaseHold();
-      this.dropBack(); // the frames decoded up to the new target are kept instead
+      this.dropBack();
       this.stopAudio();
       this.audio = [];
       this.audioKeepUntil = undefined;
@@ -2075,24 +1838,20 @@ function createEngine(env) {
       this.seekStartMs = clock.now();
       this.outCount = 0;
       this.ptsBase = undefined;
-      if (this.vdec) { try { this.vdec.close(); } catch { /* closed */ } this.makeVideoDecoder(); }
-      if (this.adec) { try { this.adec.close(); } catch { /* closed */ } this.makeAudioDecoder(); }
+      if (this.vdec) { try { this.vdec.close(); } catch {} this.makeVideoDecoder(); }
+      if (this.adec) { try { this.adec.close(); } catch {} this.makeAudioDecoder(); }
       this.playing = wasPlaying;
       this.anchor(t);
-      this.cancelSharp(); // the host stops it on the seek too
+      this.cancelSharp();
       log(`seek to ${this.rel(t).toFixed(3)} s (gen ${this.gen})`);
       if (this.remoteStream && !wasPlaying && !recoverTransport && this.seekFromPackets(t)) return;
-      // Playing (play after a seek served from the packets, or a seek while playing): offer the host what the page
-      // holds of the target's GOP, so it sends only what follows (seeked.have, then onSeeked feeds them).
       const have = this.remoteStream && wasPlaying && !recoverTransport ? this.packetsHeld(t) : null;
-      // ...and the sound it holds from t on (a second past those packets at most), so play starts with it at once.
       const sound = have && !this.soundCacheOff && this.amode !== 'none' ? this.packetCache.soundFrom(t, have.lastT + 1) : null;
       if (have && sound) have.audioUntil = sound.end;
       this.pendingHave = have ? { gen: this.gen, packets: have.packets, sound: sound ? sound.items : [], audioUntil: sound ? sound.end : undefined } : null;
-      if (this.fill) this.fill = null; // the host stops its fill on a seek
+      if (this.fill) this.fill = null;
       if (this.nextView) this.postView(this.nextView);
       this.worker.postMessage({ type: 'seek', gen: this.gen, t,
-        // The encode those packets came from (src/stream.js skipHeld continues only that encode's own frames).
         ...(have ? { have: { keyT: have.keyT, lastT: have.lastT, enc: have.enc, ...(have.audioUntil !== undefined ? { audioUntil: have.audioUntil } : {}) } } : {}),
         ...(this.remoteStream ? { playing: this.playing, warm: this.warmHook !== undefined ? this.warmHook : !!isClock() } : {}),
         ...(this.remoteStream && this.fastFirstHook !== undefined ? { fastFirst: this.fastFirstHook } : {}),
@@ -2100,13 +1859,7 @@ function createEngine(env) {
         ...(recoverTransport ? { recoverTransport: true } : {}) });
     }
 
-    /**
-     * Live transcode, paused: a seek into a GOP the page already received decodes from the packets kept here
-     * (media/packet-cache.js) instead of asking the host to send that GOP over the link again. The host is not told:
-     * this read (localGen) has no producer, and play or a target outside the kept packets seeks the host as before.
-     * The packets after the target in its GOP go in too (steps forward from memory), then a flush: a hardware decoder
-     * can hold its last frames until more input comes, and none will.
-     */
+    // The flush is needed: a hardware decoder can hold its last frames until more input comes, and none will.
     seekFromPackets(t) {
       const cache = this.packetCache;
       if (!cache || this.vmode !== 'webcodecs' || !this.vdec || this.vdec.state !== 'configured') return false;
@@ -2115,8 +1868,8 @@ function createEngine(env) {
       const gen = this.gen;
       const ahead = cache.after(hit.keyT, hit.frameT);
       this.localGen = gen;
-      this.requesting = false; // no producer: nothing is asked of the host for this read
-      this.seekTarget = this.pauseT = hit.frameT; // what the host's 'seeked' would say: the frame at or before t
+      this.requesting = false;
+      this.seekTarget = this.pauseT = hit.frameT;
       this.anchor(hit.frameT);
       const packets = hit.packets.concat(ahead).map((p) => ({ kind: 'packet', ...p }));
       const bytes = packets.reduce((n, p) => n + p.data.byteLength, 0);
@@ -2131,22 +1884,12 @@ function createEngine(env) {
       return true;
     }
 
-    /**
-     * Paused, a frame shown: see within FILL_CHECK_MS whether the host should fill in behind it (fillBehind). A check
-     * already due is not pushed back, so a run of steps (a wheel scroll back) keeps the fill ahead of it.
-     */
+    // A check already due is not pushed back: a run of steps keeps the fill ahead of it.
     scheduleFill() {
       if (!this.remoteStream || !this.packetCache || this.fillTimer) return;
       this.fillTimer = setTimeout(() => { this.fillTimer = 0; this.fillBehind(); }, FILL_CHECK_MS);
     }
 
-    /**
-     * Live transcode, paused: steps back from a fresh jump need the frames before it, which the page never received
-     * (the host's encode started at the target). Ask the host to encode FILL_SPAN_S behind the packets held here,
-     * ending where they begin, for the packet cache only (nothing is shown or decoded now): the next steps back then
-     * decode on the page (media/packet-cache.js find) instead of a seek each over the link. Pulled a piece at a time
-     * (onFillBatch); a seek or play stops it. Again once the frame is within FILL_AHEAD_S of what is held.
-     */
     fillBehind() {
       const cache = this.packetCache;
       if (this.disposed || !cache || !this.remoteStream || this.playing || this.hidden || this.fill) return;
@@ -2155,8 +1898,7 @@ function createEngine(env) {
       const f = 1 / (this.fps || 30);
       const start = this.startT || 0;
       const need = this.shownT - FILL_AHEAD_S;
-      if (need <= start + f / 2 || cache.find(need)) return; // held far enough behind, or the file starts there
-      // Back along the GOPs held without a gap: the fill ends where the first of them begins.
+      if (need <= start + f / 2 || cache.find(need)) return;
       let to = this.shownT;
       for (let i = 0; i < 64; i++) {
         const h = cache.find(to - 0.5 * f);
@@ -2171,7 +1913,6 @@ function createEngine(env) {
       this.worker.postMessage({ type: 'fill', id, from, to });
     }
 
-    /** A piece of the fill (fillBehind): into the packet cache; the next piece is asked while still paused. */
     onFillBatch(m) {
       const fl = this.fill;
       if (!fl || m.id !== fl.id || !this.packetCache) return;
@@ -2185,11 +1926,10 @@ function createEngine(env) {
         return;
       }
       this.fill = null;
-      // Held only as far as its packets reach: a fill that stopped short (its ffmpeg failed or ended early) must not
-      // claim the frames it never sent, or a step back into them would show another frame.
+      // A fill that stopped short must not claim frames it never sent, or a step back into them shows another frame.
       const short = !!m.error || !(fl.lastT >= fl.to - 1.5 / (this.fps || 30));
       if (short) {
-        this.packetCache.close(fl.gen, -Infinity); // its last GOP covers what arrived, nothing after
+        this.packetCache.close(fl.gen, -Infinity);
         log(fl.n ? `fill behind the paused frame: ${fl.n} frames to ${this.rel(fl.lastT).toFixed(3)} s only (${m.error || 'ended early'})`
           : `fill behind the paused frame: none (${m.error || 'no frames'})`);
         this.fillRetryAt = performance.now() + (m.error === 'busy' ? 2000 : 30000);
@@ -2200,7 +1940,6 @@ function createEngine(env) {
       this.scheduleFill();
     }
 
-    /** Stop a fill in flight (play, hide): the host kills its encode. */
     cancelFill() {
       clearTimeout(this.fillTimer);
       this.fillTimer = 0;
@@ -2209,11 +1948,6 @@ function createEngine(env) {
       this.worker.postMessage({ type: 'fillStop' });
     }
 
-    /**
-     * Live transcode, paused: a frame just drawn (tick). Once it has stayed shown SHARP_WAIT_MS, ask the host for it
-     * visually lossless (requestSharp); every new picture, seek, play or hide before that cancels the wait, so steps and
-     * scrolls ask for nothing until they rest. The frames from the page's packets and decoded memory count the same.
-     */
     scheduleSharp() {
       this.cancelSharp();
       if (!this.sharpWanted()) return;
@@ -2221,13 +1955,11 @@ function createEngine(env) {
       this.sharpTimer = setTimeout(() => { this.sharpTimer = 0; this.requestSharp(r); }, SHARP_WAIT_MS);
     }
 
-    /** A lossy Live transcode picture (not Direct Stream), paused and visible, decoded by WebCodecs. */
     sharpWanted() {
       return !!this.remoteStream && !!this.nativeLossy && !this.sharpOff && !this.playing && !this.hidden && !this.disposed
         && this.vmode === 'webcodecs' && !!this.vconf && typeof VideoDecoder !== 'undefined';
     }
 
-    /** Still paused on the frame the sharp one was asked for: nothing else shown, sought or stepped since. */
     sharpStill(r) {
       return this.sharpWanted() && this.seekTarget === null && this.gen === r.gen && (this.shownCount || 0) === r.shown
         && this.shownT === r.t && !this.pendingStep();
@@ -2245,12 +1977,6 @@ function createEngine(env) {
       this.worker.postMessage({ type: 'sharp', id: r.id, t: r.t });
     }
 
-    /**
-     * A piece of the sharp frame (requestSharp; src/stream.js sharp). The whole picture decodes in a VideoDecoder of its
-     * own (sharpDecoder): an IDR fed to the main decoder would break the references of the P-frames after it. It is
-     * drawn only while the page is still paused on that frame, and kept nowhere (not the packets, the frames kept for
-     * steps back, nor the queue): the next picture shown replaces it as usual.
-     */
     onSharpFrame(m) {
       const r = this.sharp;
       if (!r || m.id !== r.id) return;
@@ -2284,18 +2010,10 @@ function createEngine(env) {
           log(`sharp frame: decode failed (${e && e.message || e})`);
         }
       };
-      // The VS Code test hook paces delivery at its fixed rate, as for the stream's batches (receiveRemoteBatch).
       if (this.debugRemoteRate > 0) setTimeout(receive, m.data.byteLength * 1000 / this.debugRemoteRate);
       else receive();
     }
 
-    /**
-     * The quick first picture of a paused host seek on a slow link (src/stream.js startQuick): the target frame alone at
-     * half the stream's width and height, one IDR, sent before the stream's own frames. It decodes in the sharp frames'
-     * decoder (never the main one: its P-frames' references would break) and is drawn scaled up to the stream's size
-     * only while that seek has shown nothing yet; the seek's own frame (or a sharp frame after it) replaces it as usual.
-     * It is kept nowhere: not the packets, the frames kept for steps back, nor the queue.
-     */
     onQuickFrame(m) {
       if (m.gen !== this.gen || !m.data) return;
       const r = { gen: m.gen, t: m.t, w: m.w, h: m.h, bytes: m.data.byteLength };
@@ -2317,19 +2035,17 @@ function createEngine(env) {
           log(`quick picture: decode failed (${e && e.message || e})`);
         }
       };
-      // The VS Code test hook paces delivery at its fixed rate, as for the stream's batches (receiveRemoteBatch).
       if (this.debugRemoteRate > 0) setTimeout(receive, m.data.byteLength * 1000 / this.debugRemoteRate);
       else receive();
     }
 
-    /** That seek is still waiting for its first picture (paused, visible, nothing shown or sought since), and r is its target. */
     quickStill(r) {
       return !!this.remoteStream && !this.playing && !this.hidden && !this.disposed && this.vmode === 'webcodecs'
         && this.gen === r.gen && this.seekTarget !== null && Math.abs(r.t - this.seekTarget) < 0.5 / (this.fps || 30)
         && !!this.vconf && typeof VideoDecoder !== 'undefined';
     }
 
-    /** @param {any} vf @param {any} r the quick picture this output decodes (onQuickFrame) */
+    /** @param {any} vf @param {any} r */
     showQuick(vf, r) {
       const current = !!r && this.quick === r;
       if (current) this.quick = null;
@@ -2338,7 +2054,7 @@ function createEngine(env) {
       if (!current || Math.round(r.t * 1e6) !== vf.timestamp || !this.quickStill(r)) { vf.close(); if (st) st.dropped++; return; }
       let big = null;
       try {
-        // Scaled up: the renderer sizes its canvas by the frame's display size, which is the stream's.
+        // The renderer sizes its canvas by the frame's display size, which is the stream's.
         big = r.w > 0 && r.h > 0 ? new VideoFrame(vf, { displayWidth: r.w, displayHeight: r.h }) : null;
         this.gl.drawFrame(big || vf);
         this.ports().emit('picture', { pts: r.t, frame: this.frameAt(r.t), gen: this.gen, quality: 'quick',
@@ -2359,12 +2075,11 @@ function createEngine(env) {
         + `${st.last.sinceSeekMs} ms after the seek`);
     }
 
-    /** The sharp frames' own decoder (onSharpFrame, and the quick picture: onQuickFrame), made once and kept. */
+    // Own decoder: an IDR fed to the main decoder would break the references of the P-frames after it.
     sharpDecoder() {
       const d = this.sharpDec;
       if (d && d.state === 'configured') return d;
-      // Which request each output answers, in decode order (each is one IDR: no reordering). The request itself, not
-      // the current one: a result of an older request must neither cancel nor stand in for a newer one.
+      // Outputs answer requests in decode order (one IDR each); an older result must not stand in for a newer one.
       this.sideJobs = [];
       try {
         const dec = new VideoDecoder({
@@ -2384,7 +2099,7 @@ function createEngine(env) {
       }
     }
 
-    /** @param {any} vf @param {any} r the sharp request this output decodes (onSharpFrame) */
+    /** @param {any} vf @param {any} r */
     showSharp(vf, r) {
       wake();
       if (!r || this.sharp !== r || Math.round(r.t * 1e6) !== vf.timestamp || !this.sharpStill(r)) {
@@ -2396,7 +2111,7 @@ function createEngine(env) {
       }
       this.sharp = null;
       try {
-        // Tests read the thumbnail and the stats below apart: both name the request (req) and the seek (gen) they show.
+        // Tests tell the thumbnail and the stats apart by req and gen.
         if (this.cfg.debug || env.debug) this.sharpThumb = { ...sharpThumb(vf, r.t), req: r.id, gen: r.gen };
         this.gl.drawFrame(vf);
         this.captureThumb(r.t);
@@ -2409,14 +2124,12 @@ function createEngine(env) {
       st.last = {
         t: r.t, frame: this.frameAt(r.t), bytes: r.bytes, req: r.id, gen: r.gen,
         ms: Math.round(now - r.t0), linkMs: Math.round(r.arrivedMs - r.t0), decodeMs: Math.round(now - r.arrivedMs),
-        // From the seek that started the paused frame (its first picture is lastSeekMs after it): a seek's whole story.
         sinceSeekMs: this.seekStartMs !== undefined ? Math.round(now - this.seekStartMs) : null,
       };
       log(`sharp frame shown at ${this.rel(r.t).toFixed(3)} s: ${(r.bytes / 1024).toFixed(0)} KiB, ${st.last.ms} ms after asking `
         + `(${st.last.linkMs} ms to arrive)`);
     }
 
-    /** Drop a sharp frame waited for or on its way (a new picture, seek, play, hide): the host kills its encode. */
     cancelSharp() {
       if (this.sharpTimer) clearTimeout(this.sharpTimer);
       this.sharpTimer = 0;
@@ -2426,7 +2139,6 @@ function createEngine(env) {
       this.worker.postMessage({ type: 'sharpStop' });
     }
 
-    /** The kept packets of the GOP holding t, from its keyframe to the last one held (null: none, or not WebCodecs). */
     packetsHeld(t) {
       const cache = this.packetCache;
       if (!cache || this.vmode !== 'webcodecs') return null;
@@ -2436,7 +2148,6 @@ function createEngine(env) {
       return { keyT: hit.keyT, lastT: packets[packets.length - 1].t, enc: hit.enc, packets: packets.map((p) => ({ kind: 'packet', ...p })) };
     }
 
-    /** The host's answer to a seek that offered packets (seekAbs): it skipped them, so they decode from here. */
     takeHeld(m) {
       const held = this.pendingHave;
       this.pendingHave = null;
@@ -2444,8 +2155,7 @@ function createEngine(env) {
       const bytes = held.packets.reduce((n, p) => n + p.data.byteLength, 0);
       log(`seek to ${this.rel(m.t).toFixed(3)} s: ${held.packets.length} packets (${(bytes / 1024).toFixed(0)} KiB) from the page`
         + `${held.sound.length ? ` and sound to ${this.rel(held.audioUntil).toFixed(3)} s` : ''}, the host sends what follows`);
-      // PCM goes in with the picture; Opus decodes first, and the host's next batches wait for it (soundGate). Sound the
-      // host sends again anyway (it did not hold that far) is cut where the page's ends (audioKeepUntil, onBatch).
+      // Opus decodes first and the host's next batches wait for it (soundGate); re-sent sound is cut at audioKeepUntil.
       const opus = held.sound.filter((it) => it.kind === 'opus');
       const keep = () => { if (held.sound.length && this.gen === m.gen) this.audioKeepUntil = held.audioUntil; };
       this.onBatch({ gen: m.gen, video: held.packets, audio: held.sound.filter((it) => it.kind !== 'opus'), local: true });
@@ -2458,7 +2168,6 @@ function createEngine(env) {
       this.soundGate = gate;
     }
 
-    /** Real-time catch-up: continue from the first keyframe at or after t, clock untouched. */
     skipTo(t) {
       const end = this.startT !== null && this.meta.duration ? this.startT + this.meta.duration : Infinity;
       if (t > end - 0.5) { this.catchUpPolicy.nothingToSkip(); return; }
@@ -2476,10 +2185,10 @@ function createEngine(env) {
       this.seekTarget = null;
       this.seekBefore = null;
       this.shownStale = true;
-      if (this.vdec) { try { this.vdec.close(); } catch { /* closed */ } this.makeVideoDecoder(); }
-      if (this.adec) { try { this.adec.close(); } catch { /* closed */ } this.makeAudioDecoder(); }
+      if (this.vdec) { try { this.vdec.close(); } catch {} this.makeVideoDecoder(); }
+      if (this.adec) { try { this.adec.close(); } catch {} this.makeAudioDecoder(); }
       this.stopAudio();
-      this.anchor(this.now()); // same time; restarts the stretcher
+      this.anchor(this.now()); // same time: restarts the stretcher
       this.audio = [];
       this.audioKeepUntil = undefined;
       this.skips = (this.skips || 0) + 1;
@@ -2487,37 +2196,33 @@ function createEngine(env) {
       this.worker.postMessage({ type: 'seek', gen: this.gen, t, fast: true });
     }
 
-    /** land: a paused frame step's direction (+1: a target in a gap lands on the next picture, not the one before). */
+    // land +1: a target in a gap lands on the next picture, not the one before.
     seekTime(rel, stepping = false, force = false, land = 0) {
-      if (this.vmode === undefined) return; // keys before the decoder is ready
-      if (this.meta.live) return; // a live stream plays from the live edge (Open Video URL…)
+      if (this.vmode === undefined) return;
+      if (this.meta.live) return;
       if (!stepping) this.clearStepGoal();
       this.catchUpPolicy.reset();
       force ||= this.transportErrors?.stopped(this.gen) === true;
       const dur = this.meta.duration || 0;
       const r = Math.max(0, dur ? Math.min(rel, dur - 0.5 / (this.fps || 30)) : rel);
       let t = (this.startT || 0) + r;
-      // The decoded frames only when they continue from a picture shown before the target (a scrub back is no step).
       if (land > 0 && !force && !this.playing && this.shownT !== null && this.shownT < t && this.queue.length
         && this.queue[0].t > this.shownT) {
         const want = this.frameAt(t);
         const next = this.queue.find((x) => this.frameAt(x.t) >= want);
         if (next && next.t > t) t = next.t;
       }
-      // Forward within what is already decoded: no seek needed.
       if (!force && this.queue.length && t >= this.queue[0].t - 1e-3 && t <= this.queue[this.queue.length - 1].t && (this.shownT === null || t >= this.shownT)) {
         while (this.queue.length > 1 && this.queue[1].t <= t + 1e-3) this.release(this.queue.shift());
         this.dropBack();
         this.endState = undefined;
-        this.shownStale = true; // the frames skipped over were never shown
+        this.shownStale = true;
         this.pauseT = t;
         this.stopAudio();
         this.anchor(t);
         return;
       }
-      // Back onto a frame kept for steps back (keepBack: consecutive frames ending just before the shown one): no
-      // seek. The unified viewer steps its decoders with frame seeks (player-unified.js seekTo), not stepFrame, so
-      // without this every paused step back decoded its GOP again (over a remote link: the host sent it again).
+      // The viewer steps with frame seeks, not stepFrame: without this each paused step back re-decoded its GOP.
       const back = this.back;
       if (!force && !this.playing && back && back.length && this.shownT !== null && this.seekTarget === null
         && t < this.shownT - 1e-4 && t >= back[0].t - 1e-4) {
@@ -2530,7 +2235,6 @@ function createEngine(env) {
     }
     frameSeekTime(i) { return timeline.timeOfFrame(i, { fps: this.frameNumberRate() }); }
     seekFrame(i, force = false, land = 0) { this.seekTime(this.frameSeekTime(i), false, force, land); }
-    /** The requested step stays active until its picture shows or something else moves the player. */
     pendingStep() {
       const st = this.stepTo;
       if (!this.playing && st && st.gen === this.gen
@@ -2538,23 +2242,12 @@ function createEngine(env) {
       return null;
     }
 
-    /**
-     * Steps by actual frames: forward to the next decoded one, back to the last one before the shown one.
-     * A step that comes before the previous one is on screen counts from that step's frame, not from the one
-     * still shown: a step back on 4K decodes from the keyframe before (up to seconds), and wheel notches that
-     * came meanwhile all restarted from the shown frame, so 10 notches back moved one or two frames.
-     */
-    //
-    // Steps back are served from memory where they can be: the frames decoded on the way to a paused seek target
-    // (from the keyframe before it) and the frames a step forward passes are kept (this.back, up to half the frame
-    // budget, consecutive frames ending just before the shown one), so a step back on 4K HEVC shows the previous
-    // frame at once instead of decoding up to a GOP again (seconds in WebAssembly).
+    // A step before the previous one is on screen counts from that step's frame: else 10 notches back moved 1-2 frames.
     stepFrame(d, noWait = false) {
       this.seekGoalFrame = null;
       this.pause();
       let retryDeadline = 0;
       if (this.backRetry) {
-        // Notches while a step back waits for its copies: one step by the sum, keeping the first deadline.
         d += this.backRetry.d;
         retryDeadline = this.backRetry.deadline;
         clock.clearTimer(this.backRetry.timer);
@@ -2565,17 +2258,17 @@ function createEngine(env) {
       if (this.shownT === null || this.vmode === 'none') { this.endSteps(); this.seekFrame(this.currentFrame() + d); return; }
       const st = this.pendingStep();
       const pending = !!st;
-      const waiting = pending && !!st.timer; // its seek waits (STEP_SEEK_MS): what is in memory belongs to an older target
+      const waiting = pending && !!st.timer; // memory belongs to an older target
       const base = pending ? st.t : this.shownT;
       const start = this.startT || 0;
       const last = this.meta.duration ? start + this.meta.duration - f : Infinity;
       let to;
       let seek;
-      let origin; // a cache-missing step back: the picture stepped from and the pictures to go back from it
+      let origin;
       let count;
       if (d > 0) {
         const next = waiting ? null : this.queue.filter((x) => x.t > base + 1e-4)[d - 1];
-        if (next) { to = next.t; this.keepPassed(to); this.showQueued(to); } // decoded already: at once
+        if (next) { to = next.t; this.keepPassed(to); this.showQueued(to); }
         else if (!this.eof || this.queue.length) { to = Math.min(last, base + d * f); seek = this.rel(base) + d * f; }
         else return;
       } else {
@@ -2583,8 +2276,6 @@ function createEngine(env) {
         const deadline = retryDeadline || (nowWait + BACK_WAIT_MS);
         const remain = deadline - nowWait;
         if (!waiting && !noWait && remain > 0 && this.seekTarget === null && (this.backSpilling || 0) > 0) {
-          // The GOP just decoded is still being copied for steps back (even before the first copy finishes):
-          // wait up to the original BACK_WAIT_MS deadline rather than seek and re-send the GOP over the link.
           const r = { d, gen: this.gen, deadline };
           r.timer = clock.setTimer(() => this.runBackRetry(r), remain);
           this.backRetry = r;
@@ -2595,8 +2286,7 @@ function createEngine(env) {
           to = hit;
         } else {
           to = Math.max(start, base + d * f);
-          // Notches that come while the seek is still on its way count from the first one's picture: the decoder
-          // lands on that many pictures before it, whatever the spacing (VFR), not on nominal 1 / fps intervals.
+          // Notches during a seek count pictures from the first one's picture (VFR), not nominal 1 / fps intervals.
           const more = pending && (st.timer || this.seekTarget !== null) && st.origin !== undefined;
           origin = more ? st.origin : base;
           count = (more ? st.count : 0) - d;
@@ -2606,9 +2296,9 @@ function createEngine(env) {
       }
       const now = clock.now();
       if (seek === undefined) { this.stepTo = { t: to, gen: this.gen, shown: this.shownCount || 0, at: pending ? st.at : 0 }; return; }
-      if (this.meta.live) return; // a step outside the retained frames would require a seek
+      if (this.meta.live) return;
       if (waiting) {
-        st.t = to; st.seek = seek; st.origin = origin; st.count = count; // the waiting seek takes the new target
+        st.t = to; st.seek = seek; st.origin = origin; st.count = count;
         if (st.quietFrom !== undefined) { clock.clearTimer(st.timer); st.timer = clock.setTimer(() => this.flushStep(st), this.quietWait(st, now)); }
         return;
       }
@@ -2626,7 +2316,6 @@ function createEngine(env) {
       this.stepTo = { t: to, gen: this.gen, shown: this.shownCount || 0, at: now, origin, count };
     }
 
-    /** Paused: shows the queued frame at time t (frames before it leave the queue). */
     showQueued(t) {
       while (this.queue.length > 1 && this.queue[1].t <= t + 1e-3) this.release(this.queue.shift());
       this.pauseT = t;
@@ -2634,7 +2323,6 @@ function createEngine(env) {
       this.anchor(t);
     }
 
-    /** A step's seek that waited (STEP_SEEK_MS) starts now, unless something else moved the player meanwhile. */
     flushStep(s) {
       s.timer = null;
       if (this.stepTo !== s || s.gen !== this.gen || this.playing) return;
@@ -2643,10 +2331,8 @@ function createEngine(env) {
       this.stepTo = { t: s.t, gen: this.gen, shown: this.shownCount || 0, at: clock.now(), origin: s.origin, count: s.count };
     }
 
-    /** Remote: the waiting step seek starts once notches rest REMOTE_STEP_QUIET_MS, or REMOTE_STEP_MAX_MS after the first. */
     quietWait(s, now) { return Math.max(0, Math.min(REMOTE_STEP_QUIET_MS, s.quietFrom + REMOTE_STEP_MAX_MS - now)); }
 
-    /** A step back that waited for copies of frames to memory (keepBack) runs now, seeking if they are still busy. */
     runBackRetry(r) {
       if (this.backRetry !== r) return;
       clock.clearTimer(r.timer);
@@ -2662,16 +2348,13 @@ function createEngine(env) {
       if (this.backRetry) { clock.clearTimer(this.backRetry.timer); this.backRetry = null; }
     }
 
-    /** Playing or seeking elsewhere: no step on its way, no frames kept for steps back. */
     endSteps() {
       this.clearStepGoal();
       this.dropBack();
     }
 
-    /** The memory steps back may use: remote Live transcode keeps more, as a miss costs a seek over the link. */
     backBudget() { return this.remoteStream ? Math.round(this.budget() * 0.65) : this.budget() / 2; }
 
-    /** Puts a decoded frame in this.back in time order; the oldest go when it is over backBudget(). */
     insertBack(fr) {
       if (!this.back) this.dropBack();
       const back = this.back;
@@ -2679,14 +2362,13 @@ function createEngine(env) {
       if (this.backFloor !== undefined && fr.t <= this.backFloor + 1e-4) { this.release(fr); return; }
       let i = back.length;
       while (i > 0 && back[i - 1].t > fr.t) i--;
-      if (i > 0 && Math.abs(back[i - 1].t - fr.t) <= 1e-4) { this.release(fr); return; } // already kept
+      if (i > 0 && Math.abs(back[i - 1].t - fr.t) <= 1e-4) { this.release(fr); return; }
       if (i === back.length) back.push(fr);
       else back.splice(i, 0, fr);
       this.backBytes += fr.bytes;
       this.trimBack();
     }
 
-    /** The oldest kept frames go (then the oldest waiting for a copy) while over backBudget(). */
     trimBack() {
       const cap = this.backBudget();
       const wait = this.backWait || [];
@@ -2708,7 +2390,6 @@ function createEngine(env) {
       }
     }
 
-    /** Starts copies of waiting frames to memory, BACK_COPIES at a time; done ones go into this.back. */
     copyBack() {
       const wait = this.backWait;
       while (wait && wait.length && (this.backCopying || 0) < BACK_COPIES) {
@@ -2734,17 +2415,11 @@ function createEngine(env) {
       }
     }
 
-    /** Keeps a decoded frame (paused, in memory, consecutive with the kept ones) for steps back; else lets it go. */
     keepBack(fr) {
-      // (Compare steps its tiles by seeking them: no frames kept there.)
       if (this.playing || this.hidden || this.cfg.noStepBack) { this.release(fr); return; }
       if (fr.spilling) { this.dropBack(); this.release(fr); return; }
       if (fr.vf) {
-        // Remote Live transcode decodes to WebCodecs frames, which hold the decoder's surfaces: the frames just
-        // before a paused seek target are copied to memory (a few at a time) so that consecutive steps back are
-        // served from here, not from another seek and decode of the GOP over the link.
-        // A GOP decodes faster than its frames copy: they wait in line (copyBack) instead of the run being dropped,
-        // which kept only the last few pictures of each GOP.
+        // A GOP decodes faster than it copies: they wait in line (copyBack); dropping the run kept only the last few.
         const near = this.remoteStream && !this.noSpill && this.seekTarget !== null && this.seekTarget - fr.t <= 3;
         if (!near) { this.dropBack(); this.release(fr); return; }
         if (!this.back) this.dropBack();
@@ -2758,7 +2433,6 @@ function createEngine(env) {
       this.insertBack(fr);
     }
 
-    /** The pictures held for a step back (this.hold is the oldest, landing one): into the queue. */
     insertHold() {
       const run = this.holdRun && this.holdRun.length ? this.holdRun : this.hold ? [this.hold] : [];
       for (const x of run) this.insert(x);
@@ -2773,7 +2447,6 @@ function createEngine(env) {
       this.holdRun = null;
     }
 
-    /** Lets go of the frames kept for steps back and of those waiting for a copy (copies running drop theirs). */
     dropBack() {
       if (this.backWait) for (const fr of this.backWait.splice(0)) this.release(fr);
       this.back = [];
@@ -2781,29 +2454,26 @@ function createEngine(env) {
       this.backFloor = undefined;
       this.backSpilling = 0;
       this.backGen = (this.backGen || 0) + 1;
-      // A step back waiting for those copies seeks now (asynchronously: dropBack runs inside seeks and plays).
+      // Asynchronously: dropBack runs inside seeks and plays.
       if (this.backRetry) { const r = this.backRetry; setTimeout(() => this.runBackRetry(r), 0); }
     }
 
-    /** Before a paused step forward to frame time t: the shown frame and the decoded ones passed are kept for steps back. */
     keepPassed(t) {
       const sf = this.shownFrame;
       const before = this.queue.filter((x) => x.t < t - 1e-4);
-      const passed = before.filter((x) => x.yuv && !x.vf); // (WebCodecs frames still on the GPU stay)
+      const passed = before.filter((x) => x.yuv && !x.vf);
       const haveShown = this.shownT !== null && this.shownT < t - 1e-4
         && !this.queue.some((x) => Math.abs(x.t - this.shownT) < 1e-4);
       if (haveShown) {
         if (sf && sf.yuv && !sf.vf && sf.t === this.shownT) {
-          this.keptBufs.add(sf.yuv.data.buffer); // shown: else its buffer goes back to the decoder after the next upload
+          this.keptBufs.add(sf.yuv.data.buffer); // else its buffer goes back to the decoder after the next upload
           passed.push(sf);
         } else {
-          // Shown picture is not in CPU memory: keeping older frames would leave a gap.
           this.dropBack();
           return;
         }
       }
       if (passed.length < before.length + (haveShown ? 1 : 0)) {
-        // A passed frame in the queue is still on the GPU: keeping earlier frames would leave a gap.
         this.dropBack();
         return;
       }
@@ -2811,7 +2481,6 @@ function createEngine(env) {
       for (const x of passed) if (!this.back.length || x.t > this.back[this.back.length - 1].t + 1e-4) this.keepBack(x);
     }
 
-    /** A paused step back by `steps` pictures from the frame at `base`, from the kept frames: target time or null. */
     stepBack(steps, base) {
       const back = this.back;
       if (!back || !back.length || this.seekTarget !== null || !(steps >= 1) || this.transportErrors?.stopped(this.gen)) return null;
@@ -2820,9 +2489,7 @@ function createEngine(env) {
       if (!(base - back[back.length - 1].t > 1e-4)) return null;
       const i = back.length - steps;
       if (i < 0) return null;
-      // Preserve the currently shown frame in the forward queue so a following step forward returns to N instead of
-      // skipping to N+1. If N was displayed from a GPU VideoFrame (shownFrame is null), clone it from lastShown; if
-      // N cannot be restored at all, fall back to a seek rather than consuming the backward cache.
+      // Keep the shown frame N in the queue so a step forward returns to N, not N+1; if it can't be restored, seek.
       let restore = null;
       const needRestore = this.shownT !== null && Math.abs(this.shownT - base) < 1e-4
         && !this.queue.some((x) => Math.abs(x.t - this.shownT) < 1e-4);
@@ -2868,15 +2535,6 @@ function createEngine(env) {
       if (!this.queue.length || this.startT === null) return [];
       return [[this.rel(this.queue[0].t), this.rel(this.queue[this.queue.length - 1].t)]];
     }
-    // ---- audio and subtitle tracks (tracks-streams) ----------------------------
-    // tracks() lists the file's sound and subtitle streams; selectAudio/selectSub
-    // switch without touching the picture (the worker rewinds the demuxer and
-    // skips what it already handed out). Text subtitle cues go to
-    // player.onSubCue({start, end, text, ass?, track}) once per selection, in
-    // player time (like currentTime()); subCues() returns those read so far.
-    // Picture subtitles (kind 'bitmap': PGS, DVB, DVD) go the same way as
-    // {start, end|null, rects, frame, span, gen, track}, plus span markers without
-    // rects; they are not kept here (see onSubs and Subtitles.BitmapCueIndex).
 
     tracks() {
       const t = this.info && this.info.tracks;
@@ -2893,7 +2551,6 @@ function createEngine(env) {
       return Object.assign(new Error('player disposed'), { disposed: true });
     }
 
-    /** Waits for the worker's answer of this type (or its error from `where`). */
     waitWorker(type, where) {
       if (this.disposed) return Promise.reject(this.disposedError());
       return new Promise((res, rej) => (this.waits = this.waits || []).push({ type, where, res, rej }));
@@ -2906,7 +2563,6 @@ function createEngine(env) {
       if (m.type === 'error') w.rej(new Error(m.message)); else w.res(m);
     }
 
-    /** One track change at a time. */
     trackOp(fn) {
       this.trackChain = (this.trackChain || Promise.resolve()).catch(() => {}).then(() => {
         if (this.disposed) throw this.disposedError();
@@ -2915,7 +2571,6 @@ function createEngine(env) {
       return this.trackChain;
     }
 
-    /** Switches the sound to stream `id`. Resolves with tracks(). */
     selectAudio(id) {
       return this.trackOp(async () => {
         const tr = this.info && this.info.tracks && this.info.tracks.audio.find((a) => a.id === id);
@@ -2928,8 +2583,8 @@ function createEngine(env) {
         const prev = this.audioId;
         this.loopCache = null;
         this.loopOverBudget = false;
-        this.audioId = id; // from here on, sound of the old track is dropped
-        if (this.adec) { try { this.adec.close(); } catch { /* closed */ } this.adec = null; }
+        this.audioId = id;
+        if (this.adec) { try { this.adec.close(); } catch {} this.adec = null; }
         this.stopAudio();
         this.audio = [];
         this.audioKeepUntil = undefined;
@@ -2953,7 +2608,6 @@ function createEngine(env) {
       });
     }
 
-    /** Shows subtitle stream `id`, or none for null. Resolves with tracks(). */
     selectSub(id) {
       return this.trackOp(async () => {
         const want = id === null || id === undefined ? null : id;
@@ -2965,7 +2619,6 @@ function createEngine(env) {
         this.loopCache = null;
         this.subId = want;
         this.pendingCues = null;
-        // Cues of this track read before come first; new ones follow as they are read.
         for (const c of this.cueList(want)) this.emitCue(c);
         const reply = this.waitWorker('subSelected', 'selectSub');
         this.worker.postMessage({ type: 'selectSub', id: want, t: this.now() });
@@ -2982,8 +2635,6 @@ function createEngine(env) {
     }
 
     onSubs(m) {
-      // Picture subtitles are not kept here (the overlay keeps a bounded window of them):
-      // a span marker, then the pictures, each tagged with its span and the worker's gen.
       if (m.bitmap) {
         if (m.id !== this.subId) return;
         this.emitCue({ track: m.id, span: m.span, gen: m.gen, rects: null });
@@ -3017,32 +2668,20 @@ function createEngine(env) {
       return cue;
     }
 
-    /** To the overlay in player time; held back until the first frame fixes the start time. */
     emitCue(c) {
       if (this.startT === null && this.info && this.info.video && this.vmode !== 'none') { (this.pendingCues = this.pendingCues || []).push(c); return; }
       if (typeof this.onSubCue !== 'function') return;
       try { this.onSubCue(this.playerCue(c)); } catch (e) { log(`onSubCue: ${e && e.message || e}`); }
     }
 
-    /** Cues of the selected subtitle read so far, in player time. */
     subCues() { return this.startT === null && this.info && this.info.video && this.vmode !== 'none' ? [] : this.cueList(this.subId).map((c) => this.playerCue(c)); }
 
-    // ---- seek-bar thumbnails (thumbs.js, thumbs-worker.js) -------------------
-    // Shown frames become small previews for free (captureThumb). Keyframes come from the pointer on the seek bar and,
-    // after the first frame, from a low-priority background pass (clock tile only); exact pictures where the pointer
-    // rests and from the pass's fill, which gives every slot a frame of its own. They are decoded by a second
-    // libav.js worker whose file reads share the block cache above as
-    // reader 'thumbs', or for native ffmpeg and Live transcode by a short ffmpeg on the extension host
-    // (src/thumbhost.js, never the running stream). Not for URLs or audio-only files; MJPEG/image sequences use
-    // FramePlayer and have no thumbnails (docs/features.md).
-
-    /** The thumbnail service, made on first use (a capture or a hover); null when this file has none. */
     thumbService() {
       if (this.thumbs) return this.thumbs;
       const v = this.info && this.info.video;
       if (typeof ThumbService !== 'function' || !v || this.vmode === undefined || this.vmode === 'none' || this.startT === null || !(this.meta.duration > 0)) return null;
-      if (!this.cfg.native && !this.libavBlobs) return null; // Live transcode (remoteStream) asks the host like native ffmpeg
-      if (this.cfg.net) return null; // a URL: every thumbnail would be more HTTP range requests
+      if (!this.cfg.native && !this.libavBlobs) return null;
+      if (this.cfg.net) return null;
       const startT = this.startT;
       this.thumbs = new ThumbService({
         workerSrcUrl: String(this.cfg.workerUrl || '').replace(/decoder-worker\.js(\?.*)?$/, 'thumbs-worker.js$1'),
@@ -3055,12 +2694,9 @@ function createEngine(env) {
         passOn: () => !this.thumbPassOff && isClock(),
         pass: this.cfg.thumbPass === false ? undefined : {},
         playing: () => !!this.playing,
-        // Files playback decodes with WebCodecs (H.264, VP8): sweeps on a hardware decoder of the worker's own.
         hw: !this.cfg.native && this.vmode === 'webcodecs' && this.vconf ? this.vconf : null,
         hwOn: () => !this.previewDecoderOff,
-        // First guess per frame between keyframes, refined by replies: about 1 ns per source pixel for native ffmpeg
-        // with the cheap flags (2 threads), PER_PX_WASM for the single-threaded worker (docs/features.md).
-        // Native and Live transcode decode the source, not the smaller picture they send the page.
+        // Measured: ~1 ns/source pixel for native ffmpeg (cheap flags); it decodes the source, not the sent size.
         frameMs: ((v.sourceWidth || v.width) * (v.sourceHeight || v.height) || 2e6)
           * (this.cfg.native ? 1e-6 : PER_PX_WASM),
         request: this.cfg.native ? async (t, w, h, signal, mode, opts) => {
@@ -3077,7 +2713,6 @@ function createEngine(env) {
       return this.thumbs;
     }
 
-    /** Hover at `rel` seconds: cb(picture) now or when decoded. False when there are no thumbnails. */
     thumbnail(rel, cb, scrub = false) {
       if (this.hidden || this.disposed) return false;
       const s = this.thumbService();
@@ -3090,11 +2725,8 @@ function createEngine(env) {
     }
 
     /**
-     * Native and Live transcode backend: one thumbnail from the extension host ({rel, w, h, fmt: 'jpeg', data, next?,
-     * more?, end?, cpu?: ms of CPU, gpu?: the method}, or null).
      * @param {'key' | 'near' | 'exact' | 'run' | 'sweep'} [mode]
-     * @param {{pass?: boolean, to?: number, step?: number, gpu?: boolean}} [opts] pass: a background pass request (one
-     *   thread); to, step: a sweep's end (seconds from the start) and step; gpu: the sweep is worth the GPU
+     * @param {{pass?: boolean, to?: number, step?: number, gpu?: boolean}} [opts]
      */
     hostThumb(rel, w, h, signal, mode = 'key', opts = {}) {
       if (!host.native) return Promise.resolve(null);
@@ -3102,10 +2734,6 @@ function createEngine(env) {
         ...(mode === 'sweep' ? { to: opts.to, step: opts.step, gpu: !!opts.gpu } : {}) }, signal);
     }
 
-    /**
-     * The frame just drawn at `t` as a seek-bar preview, when its slot has none: the canvas (already turned and
-     * tone-mapped) scaled to the 160 x 120 box, at most one per slot, one at a time, never while playback is behind.
-     */
     captureThumb(t) {
       if (!this.thumbPassArmed) this.armThumbPass();
       if (this.capturing || this.captureOff || this.hidden || this.disposed || typeof createImageBitmap !== 'function') return;
@@ -3122,13 +2750,12 @@ function createEngine(env) {
       try {
         pending = createImageBitmap(cv, { resizeWidth, resizeHeight, resizeQuality: 'low' });
       } catch { this.capturing = false; return; }
-      const syncMs = performance.now() - t0; // what the frame loop paid; the scaling finishes off it
+      const syncMs = performance.now() - t0;
       pending.then((b) => {
         if (this.thumbs === s && !this.disposed) s.offer(t, b, 0, Math.round(syncMs * 100) / 100); else b.close();
       }, () => {}).finally(() => { this.capturing = false; });
     }
 
-    /** After the first frame drawn while visible on the clock tile: the background keyframe pass, once per file. */
     armThumbPass() {
       if (this.hidden || this.disposed || !isClock()) return;
       this.thumbPassArmed = true;
@@ -3136,24 +2763,20 @@ function createEngine(env) {
       if (s) s.passArm();
     }
 
-    /** Tests: thumbnail service counters, or null while nothing has made it. */
     thumbStrip() { return this.thumbs ? this.thumbs.stats0() : null; }
 
     thumbnailLeave(immediate = false) { if (this.thumbs) this.thumbs.leave(immediate); }
 
-    /** A thumbnail-worker read: like onWorkerRead, but only the block it needs (no read-ahead). */
     thumbRead(pos, len) {
       this.onWorkerRead(pos, len, 'thumbs');
     }
 
-    /** Decoding is behind (a status warning or a recent catch-up). */
     playbackBehind() {
       const st = this.status();
       if (st && st.level === 'warn') return true;
       return !!(this.behindUntil && performance.now() < this.behindUntil);
     }
 
-    /** Playback needs the CPU: decoding is behind, or little is decoded ahead while playing. */
     thumbsBusy() {
       if (this.playbackBehind()) return true;
       if (!this.playing || this.vmode === 'none' || this.eof) return false;
@@ -3161,14 +2784,12 @@ function createEngine(env) {
       return ahead < 0.5;
     }
 
-    /** Block answers go to the reader that asked (pool workers by rid, or the thumbnail worker). */
     sendBlock(rid, msg, transfer) {
       if (rid === 'thumbs') { if (this.thumbs) this.thumbs.post(msg, transfer); return; }
       // X-ray index worker and other side readers register in sideReaders (rid -> worker).
       const side = this.sideReaders && this.sideReaders.get(rid);
       (side || this.worker).postMessage(msg, transfer);
     }
-    // ---- end of seek-bar thumbnails --------------------------------------------
 
     revokeBlobs() {
       const b = this.libavBlobs;
@@ -3178,17 +2799,12 @@ function createEngine(env) {
       this.workerBlob = null;
     }
 
-    /** HDR output for this page (media/hdr.js): null on pages without the setting (compare). */
     hdrStart() {
       if (typeof VpeHdr === 'undefined' || !this.cfg.hdrOutput) return Promise.resolve(null);
       return VpeHdr.start(this.cfg.hdrOutput, !!this.cfg.hdrForce).catch((e) => { log(`HDR output check failed: ${e}`); return null; });
     }
 
-    /**
-     * HDR video (PQ / HLG): shown as HDR when the display reports HDR and WebGPU has an
-     * extended-range canvas here (media/hdr.js), else tone-mapped to SDR as before. The page's
-     * canvas always keeps the tone-mapped picture: the pixel tools, scopes and export read it.
-     */
+    // The page's canvas always keeps the tone-mapped picture: the pixel tools, scopes and export read it.
     async setupHdr(v) {
       if (!v || (v.colorTrc !== 16 && v.colorTrc !== 18) || this.hdrOutput) return;
       const h = await this.hdrStart();
@@ -3203,14 +2819,12 @@ function createEngine(env) {
               if (!f || !this.gl.hdr) out.hide();
               else out.draw({ ...f, space: f.space || matrixBySize(f.width, f.height) }, this.gl.rot);
             } catch (e) {
-              // The SDR picture below stays: HDR output stops for this player.
               log(`HDR output failed: ${e && e.message || e}`);
               this.gl.twin = null;
               out.dispose();
               this.hdrOutput = { on: false, why: `failed: ${String(e && e.message || e).slice(0, 120)}` };
             }
           };
-          // The picture already shown (paused at the first frame) gets its HDR version now.
           const ls = this.lastShown;
           if (ls && ls.yuv) this.gl.twin(ls.yuv);
         } catch (e) {
@@ -3234,7 +2848,7 @@ function createEngine(env) {
       clearTimeout(this.fillTimer);
       if (this.sharpTimer) clearTimeout(this.sharpTimer);
       this.sharp = null;
-      if (this.sharpDec) { try { this.sharpDec.close(); } catch { /* closed */ } this.sharpDec = null; }
+      if (this.sharpDec) { try { this.sharpDec.close(); } catch {} this.sharpDec = null; }
       this.disposed = true;
       this.remoteFragment = null;
       this.loopCache = null;
@@ -3245,7 +2859,7 @@ function createEngine(env) {
         for (const pending of this.remoteAudioPending.values()) pending.resolve([]);
         this.remoteAudioPending.clear();
       }
-      this.gen++; // late decoder outputs and worker messages of the old generation are dropped
+      this.gen++; // drops late decoder outputs and worker messages
       this.blockCache?.dispose();
       this.endSteps();
       if (this.waits && this.waits.length) {
@@ -3261,7 +2875,7 @@ function createEngine(env) {
       this.lastShown = null;
       this.queue = [];
       this.releaseHold();
-      for (const d of [this.vdec, this.adec]) if (d && d.state !== 'closed') { try { d.close(); } catch { /* closed */ } }
+      for (const d of [this.vdec, this.adec]) if (d && d.state !== 'closed') { try { d.close(); } catch {} }
       this.gl?.dispose?.();
       this.revokeBlobs();
     }
