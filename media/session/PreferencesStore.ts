@@ -25,7 +25,6 @@ const oneOf = <T extends string>(list: readonly T[], v: unknown, fallback: T): T
 const num = (v: unknown, lo: number, hi: number, fallback: number): number =>
   (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : fallback);
 
-/** The 0.05 steps of the speed slider (media/controls.js clampRate). */
 export const clampRate = (r: number): number => Math.min(RATE_MAX, Math.max(RATE_MIN, Math.round(r * 20) / 20));
 
 function sanitize(raw: Readonly<Record<string, unknown>>, base: SessionPrefs): SessionPrefs {
@@ -47,7 +46,6 @@ function sanitize(raw: Readonly<Record<string, unknown>>, base: SessionPrefs): S
 const isRecord = (v: StoredValue | undefined): v is { readonly [key: string]: StoredValue } =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/** Shared viewer preferences: every write is sanitized, so no caller can store an out-of-range value. */
 export class PreferencesStore {
   private readonly state: Signal<SessionPrefs>;
 

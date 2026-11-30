@@ -1,4 +1,3 @@
-// Subtitle files to cues: text decoding, SRT, WebVTT, ASS / SSA, and the decoders' embedded text packets.
 import type { CuePosition, StyledRun, TextCue } from './cue';
 
 // The session core has no DOM lib; TextDecoder exists in every webview and in Node.
@@ -11,7 +10,7 @@ export interface ParsedSubtitles {
   readonly cues: readonly TextCue[];
 }
 
-/** A decoder's embedded text packet: libav gives ASS events in `ass`, plain text tracks in `text`. */
+/** libav gives ASS events in `ass`, plain text tracks in `text`. */
 export interface EmbeddedTextPacket {
   readonly start: number;
   readonly end: number;
@@ -24,7 +23,6 @@ type MutableRun = StyledRun;
 
 const BOM = /^﻿/;
 
-/** Bytes to text: UTF-8/UTF-16 BOMs, else UTF-8, falling back to windows-1252. */
 export function decode(bytes: Uint8Array | ArrayBuffer): string {
   const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   if (b.length >= 3 && b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) return new TextDecoder('utf-8').decode(b.subarray(3));
@@ -47,7 +45,6 @@ export function decode(bytes: Uint8Array | ArrayBuffer): string {
 }
 
 const TIME = /^\s*(?:(\d+):)?(\d{1,2}):(\d{1,2})(?:[.,:](\d+))?\s*$/;
-/** "01:02:03,456", "02:03.456" or "1:02:03.45" in seconds; NaN when malformed. */
 export function parseTime(s: string): number {
   const m = TIME.exec(s);
   if (!m) return NaN;
@@ -65,7 +62,6 @@ const unescape = (s: string): string => s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/g
   return ENTITIES[e.toLowerCase()] ?? all;
 });
 
-/** Splits runs at newlines into lines; drops empty leading / trailing lines. */
 function toLines(runs: readonly MutableRun[]): StyledRun[][] {
   const lines: StyledRun[][] = [[]];
   for (const r of runs) {
@@ -83,10 +79,6 @@ function toLines(runs: readonly MutableRun[]): StyledRun[][] {
 const textCue = (start: number, end: number, lines: StyledRun[][], an: number, pos: CuePosition | null, scale = 1,
   layer = 0): TextCue => ({ kind: 'text', start, end, lines, an, pos, scale, layer });
 
-/**
- * <i> <b> <u> <s> <font color>, VTT <c> <v> <lang> <ruby> and timestamps, entities, and {\anN} (common in SRT).
- * Unknown tags are dropped, a stray '<' kept.
- */
 function parseMarkup(text: string, anIn = 2): { runs: StyledRun[]; an: number } {
   let an = anIn;
   const runs: StyledRun[] = [];
@@ -137,7 +129,6 @@ export function parseSrt(text: string): TextCue[] {
     if (!(end > start)) return;
     const next = timings[k + 1];
     const body = lines.slice(ti + 1, next ?? lines.length);
-    // The next cue's index line, then the blank separator.
     if (next !== undefined && body.length && /^\s*\d+\s*$/.test(body[body.length - 1] ?? '')) body.pop();
     while (body.length && !(body[body.length - 1] ?? '').trim()) body.pop();
     const { runs, an } = parseMarkup(body.join('\n'));
@@ -213,7 +204,6 @@ export function parseVtt(text: string): TextCue[] {
   return cues;
 }
 
-/** &HAABBGGRR& or decimal (SSA) to a CSS colour; '' when unparseable. */
 function assColor(raw: string): string {
   if (!raw) return '';
   const s = raw.trim().replace(/&$/, '');
@@ -240,7 +230,6 @@ interface AssContext { readonly resX: number; readonly resY: number; readonly wr
 
 const NO_STYLE: AssStyle = { i: false, b: false, u: false, s: false, c: '', an: 2, size: 0 };
 
-/** One ASS event's text with override tags: \i \b \u \s \c \1c \r \an \a \pos \move \p (drawings dropped), \N \n \h. */
 function parseAssText(text: string, style: AssStyle, ctx: AssContext): { lines: StyledRun[][]; an: number; pos: CuePosition | null } {
   const base: Style = { i: style.i, b: style.b, u: style.u, s: style.s, c: style.c };
   let st: Style = { ...base };
@@ -385,10 +374,7 @@ export function parseAss(text: string): TextCue[] {
 
 const EMBEDDED_CTX: AssContext = { resX: 384, resY: 288, wrapStyle: 0, styles: {} };
 
-/**
- * An embedded subtitle packet's text: ASS events as "ReadOrder,Layer,Style,Name,MarginL,MarginR,MarginV,Effect,Text"
- * (or a full "Dialogue:" line); plain text tracks may carry SRT-style tags.
- */
+/** ASS packets are "ReadOrder,Layer,Style,Name,MarginL,MarginR,MarginV,Effect,Text" (or a full "Dialogue:" line). */
 export function embeddedCue(c: EmbeddedTextPacket): TextCue | null {
   const start = Number(c.start);
   const end = Number(c.end);
@@ -413,7 +399,6 @@ export function embeddedCue(c: EmbeddedTextPacket): TextCue | null {
   return lines.length ? textCue(start, end, lines, an, null) : null;
 }
 
-/** Format from the content, else from the file name. */
 export function detectFormat(text: string, name = ''): SubtitleFormat {
   const ext = (/\.([a-z0-9]+)$/i.exec(name) ?? [])[1];
   const t = text.replace(BOM, '').trimStart();
@@ -425,7 +410,6 @@ export function detectFormat(text: string, name = ''): SubtitleFormat {
   return 'srt';
 }
 
-/** Bytes or text to cues, sorted by start (then ASS layer). */
 export function parse(input: string | Uint8Array | ArrayBuffer, name = ''): ParsedSubtitles {
   const text = typeof input === 'string' ? input : decode(input);
   const format = detectFormat(text, name);

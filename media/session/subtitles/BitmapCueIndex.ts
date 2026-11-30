@@ -1,8 +1,6 @@
-// Picture subtitles (PGS, DVB, DVD): the pictures of one track, and their pixels as RGBA.
 import type { BitmapCue, BitmapRect } from './cue';
 import { upperBound } from './CueIndex';
 
-/** What a decoder sends: a picture, or a span marker (no rects) when a new read began. */
 export interface BitmapPacket {
   readonly span: number;
   readonly gen?: number;
@@ -20,7 +18,7 @@ export interface BitmapBox {
   readonly height: number;
 }
 
-/** Palette bitmap to RGBA bytes (straight alpha, as ImageData wants); indices past the palette are transparent. */
+/** Straight alpha, as ImageData wants; indices past the palette are transparent. */
 export function bitmapRgba(r: BitmapRect): Uint8ClampedArray<ArrayBuffer> {
   const n = r.w * r.h;
   const out = new Uint8ClampedArray(n * 4);
@@ -51,16 +49,11 @@ export function bitmapBox(r: Pick<BitmapRect, 'x' | 'y' | 'w' | 'h'>, frame: rea
   return { left: (r.x / fw) * 100, top: (r.y / fh) * 100, width: (r.w / fw) * 100, height: (r.h / fh) * 100 };
 }
 
-/** Seconds of past pictures kept, and at most this many bitmap bytes. */
 const KEEP_S = 30;
 const KEEP_BYTES = 64 << 20;
 
 const keyOf = (c: BitmapCue): string => `${c.start.toFixed(3)}|${c.rects.map((r) => `${r.x},${r.y},${r.w}x${r.h}`).join(';')}`;
 
-/**
- * The pictures of one track for one span (a contiguous read: a packet of a newer span drops everything before). The
- * latest picture that started shows until its end or the next cue; past pictures go as time goes on.
- */
 export class BitmapCueIndex {
   private list: BitmapCue[] = [];
   private readonly keys = new Set<string>();
@@ -70,12 +63,11 @@ export class BitmapCueIndex {
 
   get size(): number { return this.list.length; }
   get span(): number { return this.spanNow; }
-  /** The newest decoder generation heard: a decoder past it has seeked and has nothing to show yet. */
+  /** A decoder past this generation has seeked and has nothing to show yet. */
   get gen(): number { return this.genNow; }
   get bytes(): number { return this.byteCount; }
   get cues(): readonly BitmapCue[] { return this.list; }
 
-  /** True when the packet changes the span, generation or pictures. */
   add(p: BitmapPacket): boolean {
     if (p.span < this.spanNow) return false;
     const newSpan = p.span > this.spanNow;
@@ -96,7 +88,7 @@ export class BitmapCueIndex {
     return true;
   }
 
-  /** When picture i stops showing (Infinity: not known yet). */
+  /** Infinity: not known yet. */
   endOf(i: number): number {
     const c = this.list[i];
     if (!c) return -Infinity;
@@ -104,14 +96,12 @@ export class BitmapCueIndex {
     return Math.min(c.end ?? Infinity, next);
   }
 
-  /** The picture showing at t: [] or [cue]. */
   at(t: number): BitmapCue[] {
     const i = upperBound(this.list, t) - 1;
     const c = this.list[i];
     return c && c.rects.length && t < this.endOf(i) ? [c] : [];
   }
 
-  /** Drops pictures that ended more than KEEP_S before t, and the oldest ones over the byte budget. */
   prune(t: number): void {
     let n = 0;
     let bytes = this.byteCount;

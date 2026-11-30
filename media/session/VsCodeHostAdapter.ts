@@ -3,16 +3,13 @@ import type {
   SessionPrefs, StoredValue, TranscodeMode,
 } from './contracts';
 
-/** A message on the webview wire (src/unified-session.js reads and writes these). */
 export type WireMessage = { readonly type: string; readonly [field: string]: unknown };
 
-/** The webview's saved state (`vscode.getState` / `setState`): it survives a reload of the page. */
 export interface WebviewState {
   getState(): unknown;
   setState(state: unknown): void;
 }
 
-/** The page's link to the extension host: media/player-host-adapter.js in VS Code, tools/mockup/fake-host.js. */
 export interface WirePort {
   post(message: WireMessage): void;
   readonly storage?: WebviewState | null | undefined;
@@ -25,7 +22,6 @@ export interface VsCodeHostOptions {
   readonly ready?: 'session' | 'page';
 }
 
-/** What the VS Code desktop host offers (folder rail, native ffmpeg, transcode, Theater, clipboard, 8 videos). */
 export const VSCODE_DESKTOP: Readonly<PlatformCapabilities> = Object.freeze({
   folderRail: true, nativeFfmpeg: true, liveTranscode: true, fullscreen: true, clipboard: true, maxVideos: 8,
 });
@@ -48,10 +44,7 @@ const toStored = (v: unknown): StoredValue | undefined => {
   return undefined;
 };
 
-/**
- * The session's keys inside the webview's saved state, under one field so the page's own fields (position, notice
- * dismissals) stay as they are. Never throws: a closing panel has no state.
- */
+/** Never throws: a closing panel has no state. */
 export class WebviewStateStorage implements IStateStorage {
   constructor(private readonly state: WebviewState | null | undefined, private readonly field = 'session') {}
 
@@ -78,7 +71,6 @@ export class WebviewStateStorage implements IStateStorage {
   }
 }
 
-/** A clip as the wire describes it (src/unified-session.js clipDescriptor, or an openVideo's clipId / label). */
 function clipOf(id: unknown, label: unknown, descriptor: unknown): ClipInput | null {
   const d: Rec = isRec(descriptor) ? descriptor : {};
   const clipId = str(id) ?? str(d['clipId']) ?? str(d['id']);
@@ -101,7 +93,6 @@ const PREF_NAMES: readonly (readonly [wire: string, pref: keyof SessionPrefs])[]
   ['railColumns', 'railColumns'], ['railLayout', 'railLayout'], ['subSize', 'subSize'], ['subBg', 'subBg'],
 ];
 
-/** The shared preferences a `prefs` / `playbackPrefs` message carries; the store sanitizes the values. */
 function prefsOf(m: Rec): Partial<SessionPrefs> | null {
   const src = isRec(m['prefs']) ? m['prefs'] : m;
   const out: Record<string, unknown> = {};
@@ -125,7 +116,6 @@ function noticeOf(v: unknown): NoticeSpec | null {
   return { id, priority, text, actions, dismissible: v['dismissible'] !== false };
 }
 
-/** Host -> page: the wire message as a typed HostEvent, or null when it is not one the session reads. */
 export function hostEventOf(message: unknown): HostEvent | null {
   if (!isRec(message) || typeof message['type'] !== 'string') return null;
   const m = message;
@@ -171,8 +161,7 @@ export function hostEventOf(message: unknown): HostEvent | null {
     }
     case 'fullscreen': return { type: 'fullscreen', active: m['active'] === true };
     case 'goto': {
-      // A frame link counts from 1 (media/playback/seek-planner.ts gotoFrame); a time-only link needs the clip's
-      // frame rate, which the page knows.
+      // A frame link counts from 1.
       const link = num(m['frame']);
       if (link === undefined || !Number.isInteger(link) || link < 1) return null;
       const frame = link - 1;
@@ -188,7 +177,6 @@ export function hostEventOf(message: unknown): HostEvent | null {
   }
 }
 
-/** Page -> host: the HostCommand as src/unified-session.js reads it. */
 export function wireMessageOf(command: HostCommand): WireMessage {
   switch (command.type) {
     case 'ready': return { type: 'ready' };
@@ -198,7 +186,7 @@ export function wireMessageOf(command: HostCommand): WireMessage {
     case 'replaceVideo': return { type: 'replaceVideo', oldId: command.oldId, exclude: [...command.exclude] };
     case 'capture': return { type: 'capture', on: command.on };
     case 'leaveCompare': return { type: 'leaveCompare', keepId: command.keepId, t: command.t };
-    // src/unified-viewer.js onRailMessage reads `d` (1 / -1) and `auto` (Autoplay's next video).
+    // src/unified-viewer.js onRailMessage reads `d` and `auto`.
     case 'neighbour': return { type: 'neighbour', d: command.direction satisfies Direction, auto: command.auto };
     case 'fullscreen': return { type: 'fullscreen' };
     case 'transcodePref': return { type: 'transcodePref', mode: command.mode satisfies TranscodeMode };
@@ -210,11 +198,6 @@ export function wireMessageOf(command: HostCommand): WireMessage {
   }
 }
 
-/**
- * The session's host in a VS Code webview (ADR 0005): typed HostCommands out through the page's wire port, the
- * host's wire messages in as HostEvents, the webview's saved state as storage. The page feeds it the host's
- * messages (`receive`), so one window listener serves the page and the session.
- */
 export class VsCodeHostAdapter implements IPlatformHost {
   readonly capabilities: Readonly<PlatformCapabilities>;
   readonly storage: IStateStorage;
@@ -241,7 +224,6 @@ export class VsCodeHostAdapter implements IPlatformHost {
     return () => { this.listeners.delete(listener); };
   }
 
-  /** One message from the host: delivered as a HostEvent when it is one; returns that event (null: not one). */
   receive(message: unknown): HostEvent | null {
     if (this.disposed) return null;
     const event = hostEventOf(message);

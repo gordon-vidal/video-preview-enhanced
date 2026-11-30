@@ -9,7 +9,6 @@ export const SUB_SIZE_DEFAULT = 100;
 export const SUB_DELAY_STEP_MS = 50;
 const BACKGROUNDS: readonly SubtitleBackground[] = ['outline', 'box'];
 
-/** The look every video shares (the host keeps it with the playback prefs). */
 export interface SubtitleLook {
   readonly sizePct: number;
   readonly background: SubtitleBackground;
@@ -20,7 +19,6 @@ export interface SubtitleSettingsView extends SubtitleLook {
   readonly delayMs: number;
 }
 
-/** A size in percent on the 10 % steps, 50-250; null when it is not a number. */
 export function subtitleSizeOf(v: unknown): number | null {
   const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) : NaN;
   if (!Number.isFinite(n)) return null;
@@ -30,10 +28,7 @@ export function subtitleSizeOf(v: unknown): number | null {
 export const subtitleBackgroundOf = (v: unknown): SubtitleBackground | null =>
   ((BACKGROUNDS as readonly unknown[]).includes(v) ? (v as SubtitleBackground) : null);
 
-/**
- * Size and background (shared by all videos: a change goes to `onShare`) and the delay (this video only). Every write
- * is clamped, so no caller can set an out-of-range value.
- */
+/** Every write is clamped, so no caller can set an out-of-range value. */
 export class SubtitleSettings {
   private readonly view: Signal<SubtitleSettingsView>;
 

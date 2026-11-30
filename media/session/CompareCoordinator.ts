@@ -5,11 +5,9 @@ import { deepFreeze } from './freeze';
 const TILE_KEYS = 'ABCDEFGHIJKLMNOP';
 export const MAX_VIDEOS_LIMIT = TILE_KEYS.length;
 export const DEFAULT_MAX_VIDEOS = 8;
-/** One ms nudge (media/compare.js nudge). */
 const MS_STEP = 10;
 const IN_STEP: TileOffset = Object.freeze({ unit: 'frames', value: 0 });
 const DOCKS: readonly DockSide[] = ['top', 'bottom', 'left', 'right'];
-/** Spotlight main tile share (media/compare-grid.js SPOTLIGHT_DEFAULT and its drag bounds). */
 export const HERO_DEFAULT = 0.72;
 export const HERO_MIN = 0.1;
 export const HERO_MAX = 0.9;
@@ -25,7 +23,6 @@ export interface CompareState {
   readonly maxVideos: number;
   readonly dock: DockSide;
   readonly heroRatio: number;
-  /** Tiles whose details card is open, in the order they were opened. */
   readonly statsOpen: readonly ClipId[];
   readonly removeConfirmId: ClipId | null;
   readonly syncMode: boolean;
@@ -45,10 +42,6 @@ const roundOffset = (o: TileOffset): TileOffset => {
 
 const finite = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
 
-/**
- * A clip as the session keeps it: a frozen copy with every number finite and non-negative (0 = unknown). A frame
- * count the decoder did not give comes from the duration.
- */
 export function normalizeClip(c: ClipInput): ClipInfo {
   const fps = finite(c.fps);
   const duration = finite(c.duration);
@@ -70,14 +63,12 @@ export function normalizeClip(c: ClipInput): ClipInfo {
   });
 }
 
-/** `known` over `base`: only the fields the decoder knows (finite positive numbers, non-empty text) replace. */
 function mergeInfo(base: ClipInfo, known: ClipInput): ClipInfo {
   const num = (v: number | undefined, old: number): number => (finite(v) > 0 ? finite(v) : old);
   const text = (v: string | undefined, old: string): string => (typeof v === 'string' && v ? v : old);
   const fps = num(known.fps, base.fps);
   const duration = num(known.duration, base.duration);
   const explicitFrames = Math.floor(finite(known.frames));
-  // Recompute frames from duration * fps only when no count is supplied and timing actually changed with both known.
   const timingChanged = (fps !== base.fps || duration !== base.duration) && fps > 0 && duration > 0;
   const frames = explicitFrames > 0
     ? explicitFrames
@@ -95,10 +86,7 @@ function mergeInfo(base: ClipInfo, known: ClipInput): ClipInfo {
   });
 }
 
-/**
- * Restores every cross-field invariant (media/player-state.js reconcile): clock, sound and Spotlight point at tiles
- * that exist, one offset per tile, and a layout valid for the tile count. Every change goes through here.
- */
+/** Every state change goes through here: it restores the cross-field invariants. */
 function reconcile(s: CompareState): CompareState {
   const ids = s.tiles.map((c) => c.id);
   const first = ids[0] ?? null;
@@ -106,7 +94,6 @@ function reconcile(s: CompareState): CompareState {
   let layout = s.layout;
   if (ids.length < 2 || (layout === 'split' && ids.length !== 2)) layout = 'grid';
   const offsets: Record<ClipId, TileOffset> = {};
-  // A single player has nothing to be offset against.
   for (const id of ids) offsets[id] = ids.length < 2 ? IN_STEP : roundOffset(s.offsets[id] ?? IN_STEP);
   return {
     ...s,
@@ -124,7 +111,6 @@ function reconcile(s: CompareState): CompareState {
   };
 }
 
-/** The tiles on screen: one video (the single player) up to `maxVideos` in Compare, and who owns clock and sound. */
 export class CompareCoordinator {
   private readonly state = signal<CompareState>(reconcile({
     tiles: [], layout: 'grid', spotlightId: null, clockId: null, soundId: null, offsets: {}, split: 0.5,
@@ -158,10 +144,6 @@ export class CompareCoordinator {
     return this.state.peek().tiles.length;
   }
 
-  /**
-   * The host's session: its clips in the declared order (clips the order leaves out follow in their own order),
-   * then its cap, never above what the platform allows. The first in order is the clock.
-   */
   load(clips: readonly ClipInput[], order: readonly ClipId[], maxVideos: number): void {
     const max = Math.min(clampMax(maxVideos), clampMax(this.platformMax));
     const unique = clips.map(normalizeClip).filter((c, i, all) => all.findIndex((d) => d.id === c.id) === i);
@@ -176,7 +158,6 @@ export class CompareCoordinator {
     });
   }
 
-  /** The single player: exactly this clip. */
   single(input: ClipInput): void {
     const clip = normalizeClip(input);
     this.commit({
@@ -194,17 +175,14 @@ export class CompareCoordinator {
     return 'added';
   }
 
-  /** False when the clip is not there or is the last one (the single player never goes empty this way). */
   remove(id: ClipId): boolean {
     const s = this.state.peek();
     if (s.tiles.length <= 1 || !this.has(id)) return false;
-    // Removing the enlarged tile collapses Spotlight: the user did not pick a new main tile.
     const layout = s.spotlightId === id ? 'grid' : s.layout;
     this.commit({ ...s, tiles: s.tiles.filter((c) => c.id !== id), layout, removeConfirmId: null });
     return true;
   }
 
-  /** The host took a clip away (file deleted, rail click): this may empty the view. */
   drop(id: ClipId): boolean {
     const s = this.state.peek();
     if (!this.has(id)) return false;
@@ -212,7 +190,6 @@ export class CompareCoordinator {
     return true;
   }
 
-  /** A new video in a tile's slot: it starts in step, and clock / sound / Spotlight follow the slot. */
   replace(oldId: ClipId, input: ClipInput, reload = false): boolean {
     const s = this.state.peek();
     const idx = s.tiles.findIndex((c) => c.id === oldId);
@@ -234,7 +211,6 @@ export class CompareCoordinator {
     return true;
   }
 
-  /** Clip info the decoder learnt (real fps / frame count): same slot, same offsets. */
   updateInfo(input: ClipInput): boolean {
     const s = this.state.peek();
     const idx = s.tiles.findIndex((c) => c.id === String(input.id));
@@ -246,7 +222,6 @@ export class CompareCoordinator {
     return true;
   }
 
-  /** Offsets, Spotlight and the Split sides follow the clip, not the slot. */
   move(from: number, to: number): boolean {
     const s = this.state.peek();
     const n = s.tiles.length;
@@ -319,21 +294,18 @@ export class CompareCoordinator {
     return true;
   }
 
-  /** The camera-app gesture: enlarge into Spotlight, promote a strip tile, or collapse the enlarged one. */
   toggleEnlarge(id: ClipId): boolean {
     const s = this.state.peek();
     if (s.tiles.length < 2 || !this.has(id)) return false;
     if (s.layout === 'spotlight' && s.spotlightId === id) {
       this.commit({ ...s, layout: 'grid', spotlightId: null, removeConfirmId: null });
     } else {
-      // Promoting a strip tile keeps an armed confirm; entering Spotlight from another layout drops it.
       const removeConfirmId = s.layout === 'spotlight' ? s.removeConfirmId : null;
       this.commit({ ...s, layout: 'spotlight', spotlightId: id, removeConfirmId });
     }
     return true;
   }
 
-  /** The seek bar, frame counter and stepping follow another tile's frames. */
   setClock(id: ClipId): boolean {
     const s = this.state.peek();
     if (!this.has(id) || s.clockId === id) return false;
@@ -341,7 +313,6 @@ export class CompareCoordinator {
     return true;
   }
 
-  /** A tile's offset in seconds (frames at that tile's own rate, or `fallbackFps` while its rate is unknown). */
   offsetSeconds(id: ClipId, fallbackFps = 0): number {
     const s = this.state.peek();
     const o = s.offsets[id] ?? IN_STEP;
@@ -370,10 +341,7 @@ export class CompareCoordinator {
     return this.setOffset(id, { unit: o.unit, value: o.value + direction * (o.unit === 'ms' ? MS_STEP : 1) });
   }
 
-  /**
-   * Frames or ms for a tile's offset, keeping the moment (media/player-state.js setOffsetUnit). ms keeps 1/1000, so
-   * frames -> ms -> frames is lossless at 23.976 / 29.97. `fallbackFps` stands in for a tile whose rate is unknown.
-   */
+  /** ms keeps 1/1000 s, so frames -> ms -> frames is lossless at 23.976 / 29.97. */
   setOffsetUnit(id: ClipId, unit: OffsetUnit, fallbackFps: number): boolean {
     const o = this.state.peek().offsets[id] ?? IN_STEP;
     if ((unit !== 'ms' && unit !== 'frames') || o.unit === unit) return false;
@@ -394,7 +362,6 @@ export class CompareCoordinator {
     return true;
   }
 
-  /** Keeps one video as the single player (the clock tile by default); null when not in Compare. */
   leave(keepId?: ClipId): ClipId | null {
     const s = this.state.peek();
     if (s.tiles.length < 2) return null;

@@ -14,7 +14,6 @@ import { TransportCoordinator } from './TransportCoordinator';
 
 const PICTURE_NAMES = { fit: 'Fit', fill: 'Fill', stretch: 'Stretch', actual: '100%' } as const;
 
-/** The page's toast clock (media/player-ui-input.js fmtClock): m:ss.mmm, h:mm:ss.mmm from an hour. */
 const formatTime = (t: number): string => {
   const ms = Math.max(0, Math.round(t * 1000));
   const h = Math.floor(ms / 3600000);
@@ -28,13 +27,8 @@ const IN_STEP: TileOffset = Object.freeze({ unit: 'frames', value: 0 });
 
 const unreachable = (x: never): never => { throw new Error(`Unhandled ${JSON.stringify(x)}`); };
 
-/** What a clock change does to the position: carry the moment over, or start the new clip at 0. */
 type ClockChange = 'retime' | 'reset';
 
-/**
- * The headless session (ADR 0005): one facade over transport, Compare, A-B, picture, chrome and prefs. Views read
- * its signals and send typed commands; the engine and the host are reached only through their ports.
- */
 export class SessionController implements ISessionController {
   readonly capabilities: Readonly<PlatformCapabilities>;
   readonly transport: ReadonlySignal<TransportView>;
@@ -146,7 +140,7 @@ export class SessionController implements ISessionController {
         available: this.available,
       });
     });
-    // Only what the engine plays from: a split drag, a rail resize or a panel never reaches it.
+    // Only what the engine plays from: split drags, rail resizes and panels must not reach it.
     const playbackKey = computed(() => {
       const s = this.compare.view.value;
       const p = this.prefs.prefs.value;
@@ -207,15 +201,12 @@ export class SessionController implements ISessionController {
     if (this.disposed) return;
     this.disposed = true;
     for (const fn of this.cleanups.splice(0)) fn();
-    // The session owns what it opened: nothing plays or stays open after it.
     this.engine.setPlayback({ ...this.plan(), playing: false });
     for (const id of [...this.engineClips]) this.engine.closeClip(id);
     this.engineClips.clear();
     this.clock.dispose();
     this.ui.dispose();
   }
-
-  // ---- commands ------------------------------------------------------------------------------------------------
 
   private run(cmd: SessionCommand): void {
     switch (cmd.type) {
@@ -236,7 +227,6 @@ export class SessionController implements ISessionController {
         else this.clock.toggleMute();
         return;
       case 'setOnEnd':
-        // Play next in folder needs a folder.
         if (cmd.mode !== 'next' || this.available.nextInFolder) this.clock.setOnEnd(cmd.mode);
         return;
       case 'toggleLoop': this.clock.toggleLoop(); this.toast(this.prefs.prefs.peek().onEnd === 'loop' ? 'Loop on' : 'Loop off'); return;
@@ -245,7 +235,6 @@ export class SessionController implements ISessionController {
       case 'clearAb': if (this.ab.isSet()) { this.ab.clear(); this.toast('A–B range cleared'); } return;
       case 'addClip': this.addClip(cmd.clip); return;
       case 'removeClip':
-        // The clock tile gone, the next one keeps the moment (clamped to its length), as leaving Compare does.
         this.withClock('retime', () => {
           if (this.compare.remove(cmd.clipId) && this.compare.count() === 1) this.toast('Back to single video');
         });
@@ -348,7 +337,6 @@ export class SessionController implements ISessionController {
       ? Math.max(0, Math.min(this.clock.maxFrame(), Math.round(at))) : this.clock.frame.peek();
     if (reset) this.ab.set(end, frame, this.clock.fps());
     else this.ab.toggle(end, frame, this.clock.fps());
-    // A dragged pin shows its own time while it moves: no toast on release.
     if (at !== undefined) return;
     const { a, b } = this.ab.view.peek();
     if (a && b) this.toast(`A–B range ${formatTime(a.time)} – ${formatTime(b.time)} (loop and export)`);
@@ -379,8 +367,6 @@ export class SessionController implements ISessionController {
     if (!on) this.toast('Paused — new videos open in their own tab');
     else if (this.compare.count() > 1) this.toast('New videos will open in this compare view');
   }
-
-  // ---- events --------------------------------------------------------------------------------------------------
 
   private onHost(e: HostEvent): void {
     switch (e.type) {
@@ -416,7 +402,6 @@ export class SessionController implements ISessionController {
         return;
       case 'prefs':
         this.prefs.update(e.prefs);
-        // Only a picture choice that differs from the live one resets the view (and so the zoom).
         if (e.prefs.picture !== undefined && this.prefs.prefs.peek().picture !== this.picture.mode()) {
           this.picture.setMode(this.prefs.prefs.peek().picture);
         }
@@ -464,7 +449,6 @@ export class SessionController implements ISessionController {
       case 'clipInfo': {
         const prevFps = this.clock.fps();
         if (this.compare.updateInfo(e.clip) && e.clip.id === clockId) {
-          // A frame rate learnt late (partial ingress): the position keeps its moment, as on a clock change.
           if (this.clock.fps() !== prevFps) this.clock.retime(prevFps);
           else this.clock.clampToClock();
           this.ab.retime(this.clock.fps(), this.clock.maxFrame());
@@ -480,9 +464,6 @@ export class SessionController implements ISessionController {
     }
   }
 
-  // ---- helpers -------------------------------------------------------------------------------------------------
-
-  /** Runs a Compare change and keeps the position right when the clock tile changed under it. */
   private withClock<T>(change: ClockChange, fn: () => T): T {
     const before = this.compare.clock.peek();
     const out = fn();
@@ -500,10 +481,6 @@ export class SessionController implements ISessionController {
     return out;
   }
 
-  /**
-   * A discontinuous seek: a new plan revision (the engine moves there), plus the exact frames while paused. `force`
-   * restarts from the frame even when the position did not change (the end of the file back to A).
-   */
   private afterSeek(frame: number | null, force = false): void {
     if (frame === null && !force) return;
     this.seekId.value++;
@@ -549,7 +526,7 @@ export class SessionController implements ISessionController {
   }
 
   private toast(text: string, ms?: number): void {
-    // As long as asked, up to 10 s (media/player-host-adapter.js MAX_TOAST_MS).
+    // Capped at 10 s like media/player-host-adapter.js MAX_TOAST_MS.
     this.ui.toasts.show(text, ms !== undefined && Number.isFinite(ms) && ms > 0 ? Math.min(10000, Math.round(ms)) : undefined);
   }
 

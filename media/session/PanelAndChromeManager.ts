@@ -3,7 +3,6 @@ import type {
   IScheduler, NoticePriority, NoticeSpec, NoticeView, OverlayId, PanelId, TimerHandle, ToastView,
 } from './contracts';
 
-/** How long a toast stays unless told otherwise. */
 export const TOAST_MS = 1500;
 const RANK: Readonly<Record<NoticePriority, number>> = { error: 0, warning: 1, info: 2 };
 
@@ -12,7 +11,6 @@ interface QueuedNotice {
   readonly seq: number;
 }
 
-/** Notices by priority, then age: one shows, the rest wait. The same id replaces its notice in place. */
 export class NoticeQueue {
   private readonly items = signal<readonly QueuedNotice[]>([]);
   private seq = 0;
@@ -23,7 +21,7 @@ export class NoticeQueue {
       .map((q) => q.spec);
   }
 
-  /** Keeps a frozen copy: the sender's object can change afterwards without touching the queue. */
+  /** Keep the frozen copy: the sender's object can change afterwards. */
   push(input: NoticeSpec): void {
     const spec: NoticeSpec = Object.freeze({
       id: input.id, priority: RANK[input.priority] === undefined ? 'info' : input.priority, text: input.text,
@@ -36,7 +34,6 @@ export class NoticeQueue {
     this.items.value = old ? list.map((q) => (q === old ? entry : q)) : [...list, entry];
   }
 
-  /** The user's ×: only a dismissible notice goes. */
   dismiss(id: string): boolean {
     const q = this.items.peek().find((n) => n.spec.id === id);
     return !!q && q.spec.dismissible && this.remove(id);
@@ -55,7 +52,6 @@ export class NoticeQueue {
   }
 }
 
-/** One short message at a time; a new one replaces the old and restarts the timer. */
 export class ToastPresenter {
   private readonly current = signal<ToastView | null>(null);
   private timer: TimerHandle | null = null;
@@ -94,10 +90,6 @@ interface PanelState {
   readonly subpage: string | null;
 }
 
-/**
- * The chrome around the picture: which panel or overlay is open, notices and toasts, the folder rail's open state,
- * capture ("new videos join this view") and focus mode. Rail sizes are preferences (PreferencesStore).
- */
 export class PanelAndChromeManager {
   readonly notices = new NoticeQueue();
   readonly toasts: ToastPresenter;
@@ -148,7 +140,6 @@ export class PanelAndChromeManager {
     return true;
   }
 
-  /** Escape closes the innermost layer: the overlay, then a panel subpage, then the panel. */
   escape(): boolean {
     if (this.closeOverlay()) return true;
     const p = this.panelState.peek();
