@@ -91,6 +91,9 @@ ffmpeg installed is the best setup in general, but not strictly better everywher
   portable ffmpeg or use a local copy), and "download portable ffmpeg" when the download is meant. "Not now" asks
   again next session; "Don't Show Again" is final and also silences the slow-playback reminder. Not in remote or
   restricted windows.
+- **Remote-SSH, container or tunnel window whose host has no ffmpeg** (2026-11-30): as soon as a video opens,
+  offer to download portable ffmpeg there (**Download ffmpeg** / **Not now** / **Don't Show Again**, per remote),
+  because Live transcode with it plays much more smoothly. No claim about the file's speed before anything is measured.
 - **When the built-in decoder falls behind** and ffmpeg isn't set up: a reminder with measured
   numbers for this kind of file (no guessed gain table).
 - **When playback falls behind with ffmpeg installed** and no GPU test has run for this ffmpeg and GPU: the GPU

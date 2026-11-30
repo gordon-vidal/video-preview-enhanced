@@ -268,17 +268,26 @@ desktop. ffmpeg 9 (winget) on PATH; its NVENC needs API 13.1, so it falls back t
 
 No ffmpeg on the remote (PATH, `ffmpegPath` there, or an earlier download) means the remote stream
 can't start and the file plays in the built-in decoder. src/remoteff.js and `maybeOfferRemoteFfmpeg()`
-in src/extension.js offer BtbN's static **LGPL** Linux build (same source, same
+in src/offers.js offer BtbN's static **LGPL** Linux build (same source, same
 `checksums.sha256` and SHA-256 check, same proxy agent, progress with cancel and "didn't get
-through" fallback as the local setup command — `downloadManaged()` is now shared by both).
+through" fallback as the local setup command — `downloadManaged()` is shared by both).
 
-- **When:** the engine posts `softVideo` when a picture decodes in WebAssembly (`vmode soft`, not
-  native). The host asks only if: a remote window other than WSL (WSL keeps the first-open popup,
-  native ffmpeg plays there), trusted workspace, `remoteStream` lets this window stream, decoder
-  not `builtin`, remote is Linux x64 or arm64, and `tools()` finds no ffmpeg. Once per remote and
-  session; "Don't Show Again" is kept per remote (`remoteFfmpegOffer` in globalState, key
-  `<remoteName>:<hostname>`, newest 20). "Not now" asks again next session. Not while the
-  first-open popup shows.
+- **When:** as soon as a video's page is ready (`onReady`, where the local first-open popup is asked),
+  whatever its codec (maintainer, 2026-11-30: ffmpeg makes everything smoother, so ask before playback
+  is slow). The page's `softVideo` (a picture decodes in WebAssembly) asks too, for a window where the
+  first ask did not show. The host asks only if: a remote window other than WSL (WSL keeps the
+  first-open popup, native ffmpeg plays there), trusted workspace, `remoteStream` lets this window
+  stream, decoder not `builtin`, remote is Linux x64 or arm64, and `tools()` finds no ffmpeg. Once
+  per remote and session; "Don't Show Again" is kept per remote (`remoteFfmpegOffer` in globalState,
+  key `<remoteName>:<hostname>`, newest 20). "Not now" asks again next session. Not while another of
+  our popups shows. The text makes no claim about the file's speed (nothing is measured yet) and does
+  not name the build: that needs the release listing, fetched only after **Download ffmpeg**.
+- **Which build:** `setup.chooseBuild` with the host's GPUs and NVIDIA driver (`hardware.detect()` on
+  the remote): `lspci`, else the display devices in `/sys/bus/pci/devices` (NVIDIA, Intel, AMD;
+  WSL's paravirtual 1414 adapter is skipped); the driver from `/proc/driver/nvidia/version`, else
+  `nvidia-smi` (WSL and many containers have neither lspci nor the /proc file). A known driver caps
+  the release line even with no GPU listed: driver 581.15 (WSL2, RTX 4070) gets 8.1, whose NVENC
+  works there; 9.x needs 610+.
 - **Where:** `context.globalStorageUri` of the remote extension host, `ffmpeg-builds/<id>/`, new folder
   per install (the build in use stays until the switch). The record is `managedFfmpeg@<remoteName>:<hostname>`
   (globalState is synced to the client and shared by all hosts; the local `managedFfmpeg` is
@@ -301,8 +310,7 @@ once/never/WSL/local/builtin/off/ia32 rules). The real `ffmpeg-n9.0-latest-linux
 (137 MB, checksum ok) in WSL: `extractTools` 7 s, 2 files; `probeEncoder` → libopenh264 (NVENC
 API too old, QSV/AMF none); 150 frames 1080p testsrc2 in 0.8 s, High profile, no B-frames.
 Real VS Code 1.147.0 over Remote-SSH (test/vscode/remote_ssh.js, sshd in WSL, no ffmpeg on the remote,
-hevc_10_1080p.mp4): the remote log shows `hevc decodes in WebAssembly and <host> has no ffmpeg: offering
-the download` 2.9 s after the open; the clip played on (built-in, 24 fps). The button was not
+hevc_10_1080p.mp4): the remote log shows the offer 2.9 s after the open; the clip played on (built-in, 24 fps). The button was not
 clicked there (no notification hook in the harness), so the download itself ran only in the host
 test and the WSL check above. Not run: an arm64 host.
 
