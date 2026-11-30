@@ -1,25 +1,17 @@
 'use strict';
-// Pure ffmpeg argument builders and H.264 SPS helpers for Live transcode (ADR 0002).
-// Zero I/O, zero VS Code dependencies — fully testable in Node.
 
 const { isHdr } = require('./transcode_policy');
 
 const CPU_ENCODERS = ['libx264', 'libopenh264'];
 const GPU_ENCODERS = ['h264_nvenc', 'h264_qsv', 'h264_amf', 'h264_mf', 'h264_videotoolbox', 'h264_vaapi'];
 
+// firstKeyBits: only libx264 honours it (NVENC ignores it, measured). SPS/PPS must not change: the page keeps both.
 /**
- * Low-latency H.264 encoder arguments, no B-frames, 2 s GOP (gopS), High profile.
- * Uses best quality (capped VBR / CQ) with strict maxrate = bufsize = cap so the stream
- * never exceeds maxKbps while staying compact on easy or low-fps scenes.
  * @param {string} enc
  * @param {number} fps
- * @param {number} [maxKbps] Strict ceiling in kb/s (0 or omitted -> default 20000 kb/s).
- * @param {number} [gopS] seconds between keyframes (an encode started paused uses PAUSED_GOP_S: src/stream.js)
+ * @param {number} [maxKbps]
+ * @param {number} [gopS]
  * @param {{ sharp?: boolean, firstKeyBits?: number }} [opts]
- *   sharp: one visually lossless picture (src/stream.js sharp: a paused frame made sharp), no rate cap;
- *   firstKeyBits: start with the rate buffer this full (bits), so the first keyframe is about that small and the frames
- *   after it refill the buffer (src/stream.js fastFirstBits). Only libx264 honours it (measured: NVENC ignores it in
- *   this mode); the other encoders get their usual arguments. The SPS/PPS stay the same, so the page keeps both.
  * @returns {string[]}
  */
 function encoderArgs(enc, fps, maxKbps, gopS = 2, opts = {}) {
@@ -61,11 +53,7 @@ function encoderArgs(enc, fps, maxKbps, gopS = 2, opts = {}) {
   }
 }
 
-/**
- * One picture, visually lossless (x264 CRF 11, NVENC CQ 13, the same order elsewhere), as an IDR with SPS/PPS: a paused
- * frame made sharp (src/stream.js sharp). No rate cap: it is a single picture, decoded by its own decoder on the page.
- * @param {string} enc @param {string} g
- */
+/** @param {string} enc @param {string} g */
 function sharpArgs(enc, g) {
   switch (enc) {
     case 'h264_nvenc':
@@ -93,7 +81,6 @@ function sharpArgs(enc, g) {
 }
 
 /**
- * Input pre-options and final pixel-format filter for CPU-decoded frames entering `enc`.
  * @param {string} enc
  * @param {string} [device]
  * @returns {{ pre: string[], vf: string }}
@@ -104,7 +91,6 @@ function encoderFrame(enc, device) {
   return { pre: [], vf: 'format=yuv420p' };
 }
 
-/** Whether a video stream is compatible with zero-copy CUDA decode -> scale_cuda -> NVENC. */
 function canCudaFullGpu(v, gpuFilters) {
   if (!v || !gpuFilters || !gpuFilters.has('scale_cuda')) return false;
   if (/^(hevc|av1|vp9)$/.test(v.codec || '') && /^(yuv420p10le|p010le)$/.test(v.pixFmt || '')) return true;
@@ -112,22 +98,18 @@ function canCudaFullGpu(v, gpuFilters) {
   return false;
 }
 
-/** Whether a video stream is compatible with zero-copy QSV decode -> vpp_qsv -> h264_qsv. */
 function canQsvFullGpu(v, gpuFilters) {
   if (!v || !gpuFilters || !gpuFilters.has('vpp_qsv')) return false;
   return /^(hevc|av1|vp9|h264)$/.test(v.codec || '') && /^(yuv420p|yuv420p10le|nv12|p010le)$/.test(v.pixFmt || 'yuv420p');
 }
 
-/** Whether a video stream is compatible with zero-copy VAAPI decode -> scale_vaapi -> h264_vaapi. */
 function canVaapiFullGpu(v, gpuFilters) {
   if (!v || !gpuFilters || !gpuFilters.has('scale_vaapi')) return false;
   return /^(hevc|av1|vp9|h264)$/.test(v.codec || '') && /^(yuv420p|yuv420p10le|nv12|p010le)$/.test(v.pixFmt || 'yuv420p');
 }
 
+// Stock BtbN LGPL builds have no tonemap_cuda, so NVENC uses the cpu path (or libplacebo when present).
 /**
- * Which HDR -> SDR tone-mapping paths the cached `ffmpeg -filters` inventory (tools.gpuFilters) offers.
- * `cpu`: zscale + tonemap (software, always works with a CPU encoder too); `any`: cpu or some hardware filter.
- * Stock BtbN LGPL builds have no tonemap_cuda, so NVENC uses the cpu path (or libplacebo when present).
  * @param {Set<string>|null|undefined} f
  * @returns {{ cpu: boolean, any: boolean }}
  */
@@ -151,15 +133,8 @@ function hdrTransfer(v) {
   return 'smpte2084';
 }
 
-/** CPU tone-map chain: explicit BT.2020 input tags (untagged files still convert), hable, BT.709 limited range out. */
-/**
- * NVDEC decode and scale_cuda on the GPU, then only the scaled frames come down (hwdownload) to a CPU stage: the
- * CPU tone-mapper, or an encoder that is not NVENC (libx264 after an NVENC/driver mismatch). A seek decodes every frame
- * from the source keyframe to the target, and copying each 4K frame to RAM cost more than decoding it: RTX 4070, 4K
- * HEVC 10-bit at 100 Mb/s, target 248 frames into its GOP, HDR to 1080p: 6.4 s with CPU decode, 3.3 s with NVDEC
- * copying every frame, 1.9 s this way; playing, 34 fps -> 57 fps (docs/remote.md).
- * null when CUDA decode is not the method here or the filters are missing. `fmt` is what comes down (p010le, nv12).
- */
+// Explicit BT.2020 input tags so untagged files still convert.
+// Only scaled frames come down: copying each 4K frame to RAM cost more than decoding it (a seek: 3.3 s -> 1.9 s).
 function cudaDecodeDownload(o, fmt) {
   const { decodeMethod, gpuFilters, video, w, h, encoder } = o;
   if (!(decodeMethod === 'cuda' || (decodeMethod === 'auto' && encoder === 'h264_nvenc'))) return null;
@@ -175,12 +150,6 @@ function cpuToneMap(v, fmt) {
     + `zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=${fmt}`;
 }
 
-/**
- * Builds the HDR -> SDR video pipeline: hardware tone-mapping matched to the active decode/encode device first
- * (QSV, VA-API zero-copy; libplacebo or OpenCL beside a GPU encoder), else scale first (a 4K -> 1080p cut saves 4x of the
- * pixel work) and zscale + tonemap on the CPU. `bad` holds the kinds that already failed on this host.
- * Returns null when no usable path exists (the policy does not start such a stream).
- */
 function buildHdrPipeline(o, encArgs, isCpu, wantGpuDec) {
   const { encoder, device, decodeMethod, gpuFilters, video, w, h } = o;
   const bad = o.badTonemap || new Set();
@@ -199,7 +168,6 @@ function buildHdrPipeline(o, encArgs, isCpu, wantGpuDec) {
       };
     }
   }
-  // CPU (or auto-downloaded) decode. A GPU encoder gets nv12 frames, a CPU encoder yuv420p.
   const fr = encoderFrame(encoder, device);
   const fmt = fr.vf.startsWith('format=nv12') ? 'nv12' : 'yuv420p';
   const mode = isCpu ? 'cpu' : 'gpu-encode';
@@ -223,7 +191,6 @@ function buildHdrPipeline(o, encArgs, isCpu, wantGpuDec) {
     };
   }
   if (sup.cpu && !bad.has('cpu')) {
-    // Decoded and scaled on the GPU when it can be (the tone-mapper then works on the small frames only).
     const down = wantGpuDec && !fr.pre.length ? cudaDecodeDownload(o, 'p010le') : null;
     if (down) {
       return { pre: down.pre, vf: `${down.vf},${cpuToneMap(video, fmt)}${tail}`, encArgs, mode, tonemap: 'cpu', gpuDecode: true };
@@ -234,12 +201,6 @@ function buildHdrPipeline(o, encArgs, isCpu, wantGpuDec) {
 }
 
 /**
- * Builds the video decode + scale + encode pipeline for ffmpeg.
- * Prefers full GPU decode -> GPU scale -> GPU encode when hardware-compatible,
- * then CPU decode -> GPU encode, then CPU decode -> software encode.
- * HDR sources (PQ, HLG, Dolby Vision 8.x) are tone-mapped to SDR BT.709 on the way: the result's `tonemap` names
- * the path (`qsv`, `vaapi`, `libplacebo`, `opencl`, `cpu`), null for SDR; `badTonemap` skips paths that failed.
- *
  * @param {{
  *   encoder: string,
  *   device?: string,
@@ -270,7 +231,6 @@ function buildVideoPipeline(o) {
     throw new Error('no HDR tone-mapping filter available (needs zscale and tonemap, or a GPU tone-mapper)');
   }
 
-  // Full GPU path: keep frames on GPU from decode through scale to H.264 encode.
   if (!isCpu && wantGpuDec) {
     if (encoder === 'h264_nvenc' && (decodeMethod === 'cuda' || decodeMethod === 'auto') && canCudaFullGpu(video, gpuFilters)) {
       return {
@@ -311,7 +271,6 @@ function buildVideoPipeline(o) {
     }
   }
 
-  // CPU decode (or hwaccel auto-download) -> scale -> GPU or CPU encoder.
   const fr = encoderFrame(encoder, device);
   // A CPU encoder (NVENC unusable, e.g. a driver older than the ffmpeg's NVENC API) can still decode on NVDEC.
   const down = isCpu && wantGpuDec && !fr.pre.length ? cudaDecodeDownload(o, 'nv12') : null;
@@ -325,39 +284,22 @@ function buildVideoPipeline(o) {
   };
 }
 
+// Seek to t + 0.0005 and drop earlier frames after decode: -ss t - 0.0005 decoded a whole GOP for nothing.
 /**
- * Where a re-encoding start at t (seconds from the file's start) has ffmpeg seek, and which frames it keeps.
- *
- * ffmpeg's input `-ss X` seeks to the keyframe at or before X and drops the frames before X. Starting at `t - 0.0005`
- * (so a rounded page time never drops the target frame) put a target on a keyframe just after X: ffmpeg seeked to the
- * keyframe before and decoded a whole GOP for nothing (1.8-2.5 s instead of 0.34-0.62 s on a 4K H.264 clip with 12 s
- * GOPs). So the seek point is `t + 0.0005` (the keyframe at or before the target) and the frames before `t - 0.0005` are
- * dropped by a select right after the decoder instead (`-noaccurate_seek`), with times moved so that zero is
- * `t - 0.0005` as before: the same frames come out, on the same output grid.
- *
- * Matroska with B-frames: ffmpeg moves the seek point 3/23 s further back for formats that do not seek by PTS, when any
- * stream has a reorder delay (fftools ffmpeg_demux.c, "dts_heuristic"). Matroska's cues are PTS, so that only reaches
- * the GOP before for targets up to 3/23 s after a keyframe; the seek point is moved forward by the same amount.
- * (MP4 seeks by PTS; other containers keep ffmpeg's margin.)
- *
  * @param {number} t @param {{ formatName?: string, bFrames?: boolean }} [src]
- * @returns {{ input: string[], vf: string }} input: before -i; vf: the filters to put first (empty for t <= 0)
+ * @returns {{ input: string[], vf: string }}
  */
 function seekArgs(t, { formatName = '', bFrames = false } = {}) {
   if (!(t > 0)) return { input: [], vf: '' };
+  // ffmpeg moves the seek 3/23 s back for Matroska with B-frames (dts_heuristic), but its cues are PTS: undo it.
   const margin = /^matroska/.test(formatName) && bFrames ? 3 / 23 : 0;
   const seek = Number((t + 0.0005 + margin).toFixed(6));
-  // Output zero as before (t - 0.0005); frames are kept from there on.
   const shift = (seek - Math.max(0, t - 0.0005)).toFixed(6);
   return { input: ['-ss', seek.toFixed(6), '-noaccurate_seek'], vf: `select='gte(t\,-${shift})',setpts=PTS+${shift}/TB` };
 }
 
+// -copyts -start_at_zero -avoid_negative_ts disabled: real source PTS must survive B-frame reordering, VFR and seeks.
 /**
- * Builds ffmpeg arguments for host-side Direct Stream (lossless H.264 bitstream copy without
- * video re-encoding). Uses `-c:v copy -bsf:v h264_mp4toannexb` inside a zero-delay MPEG-TS pipe
- * (`-f mpegts`) with `-copyts -start_at_zero -avoid_negative_ts disabled` so real source PTS
- * survive B-frame reordering, VFR timing, and keyframe-aligned seeks.
- *
  * @param {{ file: string, streamIndex?: number, startTime?: number }} o
  * @returns {string[]}
  */
@@ -376,10 +318,6 @@ function buildDirectStreamArgs({ file, streamIndex = 0, startTime = 0 }) {
   return args;
 }
 
-/**
- * H.264 level_idc for a given output size and fps (ITU-T H.264 Table A-1).
- * 4K60 needs level 5.2 (52); 4K30 fits 5.1 (51); 1080p60 fits 4.2 (42); 1080p30 fits 4.0 (40).
- */
 function defaultCodecLevel(w, h, fps) {
   const mbs = Math.ceil((w || 1920) / 16) * Math.ceil((h || 1080) / 16);
   const mbps = mbs * (fps || 30);
@@ -390,8 +328,6 @@ function defaultCodecLevel(w, h, fps) {
 }
 
 /**
- * Extracts profile_idc, constraint_set_flags and level_idc from the first SPS NAL (type 7)
- * in an Annex B access unit. Returns null if no SPS is present.
  * @param {Uint8Array|Buffer} data
  * @returns {{ profileIdc: number, constraintFlags: number, levelIdc: number, codecString: string }|null}
  */
@@ -432,7 +368,6 @@ const ENCODER_NAMES = {
 };
 
 /**
- * Human-readable pipeline description for ⓘ (About this video) and stats.
  * @param {{ encoder: string, mode?: string, remote?: boolean, w?: number, h?: number, fps?: number, maxKbps?: number, hdrTonemap?: boolean }} o
  * @returns {string}
  */

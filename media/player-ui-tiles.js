@@ -1,18 +1,4 @@
 // @ts-check
-// Compare tile interactions as small DOM controllers, lifted out of media/compare.js so the real page and the mockup
-// harness (tools/mockup/) share them and a Node test (test/host/player_ui_tiles_test.js) drives them on the strict
-// fake DOM (test/host/fake-dom.js):
-//
-//   createGlide          FLIP glide of the cell elements into their new slots (200 ms, none with reduced motion)
-//   bindTileDrag         lift a tile past 6 px, preview reorder / Spotlight swap / Spotlight edge dock, drop commits
-//   createTileMenu       the tiles' right-click menu (#menu): items, viewport clamp, keyboard, outside dismiss
-//   renderTileStatsCard  the ⓘ details card (.tile-stats), values that differ from slot A marked .diff
-//   moveArrowHandlers    ▲ / ▼ move buttons: target slot and focus kept on the moved tile's button
-//   hoverTracker         which tile is under the pointer (Split Wipe: the side of the divider)
-//
-// Zero VS Code, zero decoder coupling: every DOM access goes through the `doc` / `win` / elements the caller passes,
-// and layout geometry comes in through callbacks (the page computes cells; this module only hit-tests them).
-// The grid helpers (media/compare-grid.js) come in as `grid`, default the page global `CompareGrid`.
 'use strict';
 
 (() => {
@@ -21,18 +7,15 @@
   /** @typedef {Rect & { tiles: number[], add?: boolean, split?: boolean }} Cell */
   /** @typedef {{ mode: string, dock: string }} TileLayout */
   /**
-   * @typedef {object} GridApi The parts of media/compare-grid.js this module uses.
+   * @typedef {object} GridApi
    * @property {(px: number, py: number, W: number, H: number) => string | null} detectEdgeDock
    * @property {(order: number[], from: number, to: number) => number[]} moveTile
    * @property {(clip: any, ref: any) => { key: string, value: string, diff: boolean }[]} tileStatsRows
    * @property {(i: number, letter: string, icon: string) => string} statsCloseHtml
    */
 
-  /** Presses here are buttons or other gestures, never a tile lift (as compare.js). */
   const DRAG_IGNORE = '#divider, #splitter, #menu, .move, .tbtn, .mute-mini, .tile-stats-close, .sync-pill, .addcell';
-  /** Pointer travel before a press becomes a lift. */
   const LIFT_PX = 6;
-  /** A click this soon after a drop is the drop's release, not play / pause. */
   const RECENT_DRAG_MS = 300;
   const GLIDE_MS = 200;
   const GLIDE_EASE = 'cubic-bezier(0.2, 0, 0, 1)';
@@ -54,11 +37,8 @@
     return () => (win && win.performance && typeof win.performance.now === 'function' ? win.performance.now() : Date.now());
   }
 
-  // ---- FLIP glide --------------------------------------------------------------------------------
-
   /**
-   * Cells glide from where they were (capture) to where the new layout put them (play). Position moves by a
-   * translate and size by the inline width / height, so names and buttons in a tile are never stretched.
+   * Size glides by inline width / height, not scale, so names and buttons in a tile never stretch.
    * @param {{ doc?: Document, win: any, duration?: number }} opts
    */
   function createGlide({ win, duration = GLIDE_MS }) {
@@ -76,15 +56,12 @@
       active.delete(el);
     }
     return {
-      /** Snapshot where each cell is now. @param {Iterable<HTMLElement>} cells */
+      /** @param {Iterable<HTMLElement>} cells */
       capture(cells) {
         before = new Map();
         for (const el of cells) before.set(el, el.getBoundingClientRect());
       },
-      /**
-       * Animate each captured cell from its old rect to its current one; returns how many glide.
-       * @param {Iterable<HTMLElement>} cells
-       */
+      /** @param {Iterable<HTMLElement>} cells */
       play(cells) {
         const t = ms();
         let n = 0;
@@ -99,12 +76,10 @@
           }
           const sized = /px$/.test(el.style.width || '') && /px$/.test(el.style.height || '');
           const to = { width: el.style.width, height: el.style.height };
-          // First: jump back to the old place with no transition...
           el.style.transition = 'none';
           el.style.transform = `translate(${dx}px, ${dy}px)`;
           if (sized) { el.style.width = `${a.width}px`; el.style.height = `${a.height}px`; }
           void el.offsetWidth; // commit the start state before the transition
-          // ...then play to the new one.
           const tr = (p) => `${p} ${t}ms ${GLIDE_EASE}`;
           el.style.transition = sized ? [tr('transform'), tr('width'), tr('height')].join(', ') : tr('transform');
           el.style.transform = '';
@@ -116,25 +91,21 @@
         if (n) timers.push(win.setTimeout(() => { for (const el of [...active]) settle(el); }, t + 50));
         return n;
       },
-      /** Stop every glide where it is headed (no transition left behind). */
       cancel() {
         for (const id of timers.splice(0)) win.clearTimeout(id);
         for (const el of [...active]) settle(el);
         before = new Map();
       },
       isActive: () => active.size > 0,
-      /** The duration the next play() uses: 0 with prefers-reduced-motion. */
       duration: ms,
     };
   }
-
-  // ---- direct tile drag ----------------------------------------------------------------------------
 
   /** @param {Cell[]} cells @param {number} px @param {number} py */
   function hitCell(cells, px, py) {
     return cells.find((c) => !c.add && !c.split && px >= c.x && px <= c.x + c.w && py >= c.y && py <= c.y + c.h) || null;
   }
-  /** Bounding box of rects (the Spotlight strip), or null. @param {Rect[]} rs @returns {Rect | null} */
+  /** @param {Rect[]} rs @returns {Rect | null} */
   function boundsOf(rs) {
     if (!rs.length) return null;
     const x = Math.min(...rs.map((r) => r.x)), y = Math.min(...rs.map((r) => r.y));
@@ -144,31 +115,29 @@
 
   /**
    * @typedef {object} DragPreview
-   * @property {number} video          the lifted video
-   * @property {number[]} order        the order the tiles show now (the original one off-tile)
-   * @property {string} dock           the Spotlight dock shown now
-   * @property {boolean} changed       order or dock differs from the last preview (the page relayouts)
-   * @property {{ rect: Rect, label: string, sub: Rect | null } | null} skeleton   the drop outline, or none
-   * @property {number} dx             pointer travel since the press (the lifted tile follows it)
+   * @property {number} video
+   * @property {number[]} order
+   * @property {string} dock
+   * @property {boolean} changed
+   * @property {{ rect: Rect, label: string, sub: Rect | null } | null} skeleton
+   * @property {number} dx
    * @property {number} dy
    */
   /**
-   * Lift a tile and drop it elsewhere (compare.js B1 / B2). Grid and Spotlight strip tiles reorder (a strip tile
-   * dropped on the main tile swaps with it); the Spotlight main tile docks to the stage edge it is dropped near.
    * @param {object} o
    * @param {HTMLElement} o.stage
-   * @param {HTMLElement} o.cellsEl              holds the `.cell[data-tile]` elements
+   * @param {HTMLElement} o.cellsEl
    * @param {any} o.win
    * @param {GridApi} [o.grid]
-   * @param {() => TileLayout} o.getLayout        current mode ('grid' | 'spotlight' | 'split' ...) and dock
+   * @param {() => TileLayout} o.getLayout
    * @param {() => number[]} o.getOrder
-   * @param {(order: number[], dock: string) => Cell[]} o.getCells   stage-px cells of a layout
-   * @param {() => boolean} [o.isZoomed]          zoomed tiles pan instead: only the ⋮⋮ grip lifts
+   * @param {(order: number[], dock: string) => Cell[]} o.getCells
+   * @param {() => boolean} [o.isZoomed]
    * @param {(p: DragPreview) => void} [o.onPreview]
    * @param {(order: number[], fromIdx: number, toIdx: number) => void} [o.onCommitOrder]
    * @param {(edge: string) => void} [o.onCommitDock]
-   * @param {(busy: boolean) => void} [o.onBusyChange]   true on lift (close menus), false after drop / cancel
-   * @param {() => void} [o.onCancel]                  a lift ended without a change
+   * @param {(busy: boolean) => void} [o.onBusyChange]
+   * @param {() => void} [o.onCancel]
    * @param {() => number} [o.now]
    */
   function bindTileDrag(o) {
@@ -195,7 +164,7 @@
       const cell = target.closest('.cell');
       if (!cell || !cellsEl.contains(cell)) return;
       const video = Number(cell.dataset.tile);
-      if (!Number.isInteger(video)) return; // the split cell or the add cell
+      if (!Number.isInteger(video)) return;
       const fromIdx = order.indexOf(video);
       if (fromIdx < 0) return;
       drag = {
@@ -279,7 +248,7 @@
     /** @param {PointerEvent} e */
     function onUp(e) {
       if (!drag || e.pointerId !== drag.id) return;
-      if (drag.lifted) onMove(e); // the release point is the drop point
+      if (drag.lifted) onMove(e);
       finish(true);
     }
     /** @param {PointerEvent} e */
@@ -303,9 +272,8 @@
 
     return {
       isDragging: () => !!(drag && drag.lifted),
-      /** The lifted video, or -1 (drawn last, follows the pointer). */
       liftedVideo: () => (drag && drag.lifted ? drag.video : -1),
-      /** True within 300 ms of a drop: the click that follows is the release. @param {number} [t] */
+      /** @param {number} [t] */
       wasRecentDrag: (t = now()) => t - dragEnded < RECENT_DRAG_MS,
       cancel: () => finish(false),
       dispose() {
@@ -316,21 +284,19 @@
     };
   }
 
-  // ---- the tiles' right-click menu -----------------------------------------------------------------
-
   /**
    * @typedef {object} TileMenuContext
    * @property {number} tile
-   * @property {string} letter          the tile's label ('A', 'B' ...)
+   * @property {string} letter
    * @property {boolean} [playing]
-   * @property {boolean} [isClock]      this tile sets the clock
-   * @property {boolean} [isSound]      the sound comes from this tile
-   * @property {string} [offsetHint]    e.g. '+0.20 s'
-   * @property {string} [timeHint]      the tile's time, e.g. '0:01.234'
-   * @property {boolean} [dense]        large grid: the copy is the tile as shown
-   * @property {boolean} [canAdd]       fewer than the most videos
+   * @property {boolean} [isClock]
+   * @property {boolean} [isSound]
+   * @property {string} [offsetHint]
+   * @property {string} [timeHint]
+   * @property {boolean} [dense]
+   * @property {boolean} [canAdd]
    */
-  /** The menu's items for a tile, in order; `null` is a separator. Pure, for the tests and the mockup. @param {TileMenuContext} c */
+  /** @param {TileMenuContext} c */
   function tileMenuItems(c) {
     const k = c.letter;
     return [
@@ -354,7 +320,6 @@
   }
 
   /**
-   * The tiles' right-click menu (compare.js F1 / F2) in `menuEl` (#menu).
    * @param {object} o
    * @param {Document} o.doc
    * @param {any} o.win
@@ -400,11 +365,8 @@
     };
   }
 
-  // ---- the ⓘ details card --------------------------------------------------------------------------
-
   /**
-   * The card's rows: the clip's facts with Frames second, each marked `diff` where it differs from slot A
-   * (Frames; Picture by size or fps; Video by codec; Quality as text). `baseClip` / `baseFacts` null: this is slot A.
+   * `baseClip` / `baseFacts` null: this is slot A.
    * @param {{ clip: any, facts: { rows: string[][] }, baseClip?: any, baseFacts?: { rows: string[][] } | null, grid?: GridApi }} o
    * @returns {{ label: string, value: string, diff: boolean }[]}
    */
@@ -430,16 +392,14 @@
   }
 
   /**
-   * Fill `el` (a cell's `.tile-stats`; a new one when absent) with tile `index`'s details card (compare.js C5).
-   * The × calls onClose(index), then focuses the pill's ⓘ in `focusRoot` (the overlay the caller rebuilt).
    * @param {object} o
    * @param {Document} o.doc
    * @param {HTMLElement} [o.el]
    * @param {number} [o.index]
-   * @param {any} o.clip                 { w, h, fps, frames, codec } as compare-grid tileStatsRows reads
+   * @param {any} o.clip
    * @param {{ title: string, sub?: string, rows: string[][] }} o.facts
    * @param {any} [o.baseClip]
-   * @param {{ rows: string[][] } | null} [o.baseFacts]   slot A's facts; null for slot A itself
+   * @param {{ rows: string[][] } | null} [o.baseFacts]
    * @param {string} o.letter
    * @param {string} [o.closeIcon]
    * @param {GridApi} [o.grid]
@@ -484,53 +444,42 @@
       closeBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         onClose(index);
-        // The caller rebuilds the overlay, so the pill's ⓘ is a new element: look it up after, not before.
+        // The caller rebuilds the overlay: look the pill's ⓘ up after, not before.
         /** @type {HTMLElement | null} */ (o.focusRoot?.querySelector(`.mute-mini[data-act="info"][data-i="${index}"]`) || null)?.focus();
       });
     }
     return { el, rows };
   }
 
-  // ---- ▲ / ▼ move arrows ---------------------------------------------------------------------------
-
   const moveArrowHandlers = {
-    /**
-     * Where a move button sends its tile: `{ from, to }` order indexes, or null at an end.
-     * @param {number[]} order @param {number} video @param {number} direction -1 earlier, 1 later
-     */
+    /** `direction`: -1 earlier, 1 later. @param {number[]} order @param {number} video @param {number} direction */
     target(order, video, direction) {
       const from = order.indexOf(video);
       const to = from + direction;
       return from < 0 || to < 0 || to >= order.length ? null : { from, to };
     },
-    /**
-     * After the overlay was rebuilt: focus the moved tile's button for the same direction, or its other one
-     * (at an end the same direction is disabled). Returns the focused button.
-     * @param {ParentNode} root @param {number} video @param {number} direction
-     */
+    /** @param {ParentNode} root @param {number} video @param {number} direction */
     refocus(root, video, direction) {
       const sel = `[data-act="move"][data-i="${video}"]:not([disabled])`;
       const b = /** @type {HTMLElement | null} */ (root.querySelector(`${sel}[data-d="${direction}"]`) || root.querySelector(sel));
       b?.focus();
       return b;
     },
-    /** Read before the move: a mouse click does not leave the button focused. @param {Document} doc @param {Element} el */
+    /**
+     * Read before the move: a mouse click does not leave the button focused.
+     * @param {Document} doc @param {Element} el
+     */
     wasFocused: (doc, el) => doc.activeElement === el,
   };
 
-  // ---- the tile under the pointer -----------------------------------------------------------------
-
   /**
-   * @typedef {object} SplitInfo  Split Wipe's one cell with two tiles.
+   * @typedef {object} SplitInfo
    * @property {number[]} tiles   [left, right]
-   * @property {number} picX      the picture's left in stage px
+   * @property {number} picX      stage px
    * @property {number} picW
-   * @property {number} ratio     the divider at 0-1 of the picture
+   * @property {number} ratio     0-1 of the picture
    */
-  /**
-   * The tile at `target` / client x: the cell's tile, or in Split Wipe the side of the divider. Null off the tiles.
-   * @param {any} target @param {number} clientX @param {{ stageLeft?: number, split?: SplitInfo | null }} [o]
-   */
+  /** @param {any} target @param {number} clientX @param {{ stageLeft?: number, split?: SplitInfo | null }} [o] */
   function tileAt(target, clientX, o = {}) {
     const cell = target && target.closest ? target.closest('.cell') : null;
     const t = cell ? cell.getAttribute('data-tile') : null;
@@ -541,11 +490,7 @@
     return clientX - (o.stageLeft || 0) < s.picX + s.picW * s.ratio ? s.tiles[0] : s.tiles[1];
   }
 
-  /**
-   * Track the tile under the pointer over `cellsEl`; onChange(next, prev) when it changes (compare.js resets a
-   * pending remove confirmation there).
-   * @param {{ cellsEl: HTMLElement, stage?: HTMLElement, getSplit?: () => SplitInfo | null, onChange?: (next: number | null, prev: number | null) => void }} o
-   */
+  /** @param {{ cellsEl: HTMLElement, stage?: HTMLElement, getSplit?: () => SplitInfo | null, onChange?: (next: number | null, prev: number | null) => void }} o */
   function hoverTracker({ cellsEl, stage, getSplit, onChange }) {
     /** @type {number | null} */
     let hover = null;

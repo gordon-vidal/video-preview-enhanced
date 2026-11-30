@@ -1,57 +1,9 @@
 // @ts-check
-// Shared webview UI controller: connects the real DOM (#bar from src/bar.js, VpeControls, VpeFolderRail,
-// VpeCtxMenu, the stage cells, keyboard shortcuts) to the pure unified state (media/player-state.js) through two
-// swappable adapters, so the real webview and the mockup harness (tools/mockup/render.js) run the same code:
-//
-//   EngineAdapter  draws a tile's frame and describes a clip (tools/mockup/fake-engine.js; production: the decoders).
-//   HostAdapter    `post(msg)` is everything the page asks of the extension host (production: vscode.postMessage;
-//                  mockup: tools/mockup/fake-host.js). The host answers through the returned `onHostMessage(msg)`.
-//
-// Zero VS Code, zero decoder coupling. The widget modules come in through `env.widgets` (default: the page globals)
-// so nothing here reaches for a global the caller did not choose. Optional ones switch features on: VpePlayerUiTiles
-// + CompareGrid (tile glide, drag / dock, tile menu, details card, ▲ / ▼, hover) and VpePlayerUiInput (seek tip and
-// thumbnail, wheel step / zoom / pan, auto-pause, live region, go-to box), VpePlayerUiTools
-// (#notice banners, scopes / inspector / stats / X-ray, subtitles, frame save / copy and the A–B export protocol) and
-// VpePlayerUiLifecycle (shared playback prefs and saved state, frame links and resume, Autoplay next and rail
-// handoffs, the #overlay status / error, tile size, pauseForTest, pagehide). Pure helpers at the top are exported for
-// the millisecond Node tests (test/host/player_ui_test.js); `create(env)` is the DOM part.
-//
-// Host -> page messages: { type: 'rail', op, ... }      the folder rail protocol (src/folder-rail.js)
-//                        { type: 'openVideo', clipId, label?, compare?, replace?, forceNewTab? }
-//                        { type: 'removeVideo', clipId }  a rail click on a video already in this Compare
-//                        { type: 'toast', text }
-//                        { type: 'replaceTile', oldId, newId, label? }  the answer to 'replaceVideo'
-//                        { type: 'setVisible', visible, active? }  the webview panel shown / hidden (auto-pause)
-//                        { type: 'subs', files, clipId?, select?, restore? }  subtitle files (SubtitleSession)
-//                        { type: 'abQuery' | 'exportGrab' | 'exportEnd', ... }  the A–B export protocol
-//                        { type: 'hideReducedResNotice' | 'hideSlowPlaybackNotice' }  a notice
-//                          turned off (Settings, "Don't show again",)
-//                        { type: 'slowPlayback', variant, offerSetup?, mb? }  the decoder plays slowly (#notice)
-//                        { type: 'playbackPrefs', prefs } | { type: 'prefs', prefs }  shared prefs / live settings
-//                        { type: 'goto', mode?, frame?, t? }    a frame link opened on this tab
-//                        { type: 'railHandoff' | 'railHandoffCancel', ... }  folder navigation between tabs
-//                        { type: 'status', text } | { type: 'error', message, hint?, action? }  the #overlay
-//                        { type: 'pauseForTest' }               the GPU test waits for playback to stop
-// Page -> host messages: { type: 'rail' | 'neighbour', ... }  posted by VpeFolderRail itself
-//                        With the session (media/dist/session-core.js), it sends these five and capture itself:
-//                        { type: 'tiles', tiles, current }  after any change of the active tab's videos
-//                        { type: 'pickVideo', exclude }            "+ Add video" / "Pick…" / Compare › Add video
-//                        { type: 'tileOrder', order, current }    after a drag, ▲ / ▼ or Swap reordered the tiles
-//                        { type: 'replaceVideo', oldId, exclude }  tile menu / Compare › video › Replace video…
-//                        { type: 'leaveCompare', keepId, t }      Leave compare (keeps the clock tile)
-//                        { type: 'copyFrame', clipId? }           a tile's frame (tile menu) or the view
-//                        { type: 'copyText', text } and the command requests listed in HOST_COMMANDS
-//                        { type: 'saveFrame', frame, data } | { type: 'copyLink', frame, t }  (VpePlayerUiTools)
-//                        { type: 'exportRange' | 'clipRange' | 'ffmpegRange', range } | { type: 'exportFrame', ... }
-//                        { type: 'playbackPrefs', volume, rate, timeMode, stepSize } | { type: 'tileSize', tile }
-//                        { type: 'action', id, ... }              a notice or #overlay button
 'use strict';
 
 (() => {
   // checkJs: start
   /**
-   * The shared contracts (media/unified-contracts.d.ts). The controller needs `clips`, `getClip` and `draw` of an
-   * engine and `post` of a host; every other engine method is used only when the engine has it.
    * @typedef {import('./unified-contracts').EngineAdapter} FullEngineAdapter
    * @typedef {Pick<FullEngineAdapter, 'clips' | 'getClip' | 'draw'> & Partial<FullEngineAdapter>} EngineAdapter
    * @typedef {Pick<import('./unified-contracts').HostAdapter, 'post' | 'storage'>} HostAdapter
@@ -60,7 +12,7 @@
    */
   /**
    * @typedef {object} Prefs
-   * @property {string} onEnd       'off' | 'loop' | 'next' ... (media/autoplay.js)
+   * @property {string} onEnd       'off' | 'loop' | 'next' ...
    * @property {number} rate
    * @property {boolean} autoplay
    * @property {boolean} muted
@@ -72,11 +24,10 @@
    * @property {number} transcodeMaxBitrate
    * @property {number} transcodeRes
    * @property {number} timeMode    0 = clock, 1 = timecode, 2 = frame number
-   * @property {number} subSize     subtitle size in percent (50-250, all videos)
-   * @property {string} subBg       subtitle background: 'outline' | 'box' (all videos)
+   * @property {number} subSize     percent, 50-250
+   * @property {string} subBg       'outline' | 'box'
    */
 
-  /** Bar commands the page cannot carry out itself: posted to the host as { type }. */
   const HOST_COMMANDS = /** @type {const} */ ([
     'saveFrame', 'copyFrame', 'copyLink', 'external', 'openSettings', 'loadSubs', 'openUrl', 'fullscreen',
   ]);
@@ -90,14 +41,10 @@
     };
   }
 
-  /** Pixels of touchpad scroll that make one preset step over the speed button (a mouse notch is 100-120). */
+  // Touchpad scroll px per speed preset step (a mouse notch is 100-120).
   const WHEEL_NOTCH = 50;
 
   /**
-   * What "pick another video" (+ Add video, Compare › Add video…) asks of the host, per surface:
-   *   'player'  production single player: { type: 'comparePick', t } (a quick pick; Compare then takes the tab)
-   *   'compare' production Compare: null (plain D has no handler; Compare › Add video posts startAddMode)
-   *   'unified' create() proposal, any N: { type: 'pickVideo', exclude } (the host answers with openVideo)
    * @param {'player' | 'compare' | 'unified'} surface
    * @param {{ t?: number, exclude?: string[] }} [ctx]
    * @returns {{ type: string, t?: number, exclude?: string[] } | null}
@@ -108,12 +55,10 @@
     return null;
   }
 
-  /** What a click on the bar's time shows next: clock, SMPTE timecode, frame number (the toast says which). */
   const TIME_MODE_NAMES = /** @type {const} */ (['Time', 'Timecode', 'Frame number']);
   const nextTimeMode = (/** @type {number} */ m) => ((Number(m) || 0) + 1) % 3;
 
   /**
-   * The bar's time readout (#now, #dur) in the user's time format; the same in the player, Compare and the mockup.
    * @param {{ f: number, t: number, dur: number, fps: number, nFrames: number, mode: number, live?: boolean,
    *   fmtClock: (s: number) => string, fmtTimecode: (f: number, fps: number) => string }} o
    * @returns {{ now: string, dur: string }}
@@ -126,11 +71,10 @@
   }
 
   /**
-   * One time as text (A–B labels, Copy time): clock (m:ss.ss), SMPTE timecode, or frame number.
    * @param {number} frame
    * @param {number} fps
-   * @param {number} mode 0 | 1 | 2
-   * @param {((f: number, fps: number) => string) | null} [fmtTimecode] media/timefmt.js fmtTimecode
+   * @param {number} mode
+   * @param {((f: number, fps: number) => string) | null} [fmtTimecode]
    */
   function formatTime(frame, fps, mode, fmtTimecode) {
     const r = fps || 24;
@@ -141,7 +85,7 @@
     return `${m}:${(t % 60).toFixed(2).padStart(5, '0')}`;
   }
 
-  /** m:ss.mmm without media/timefmt.js (milliseconds cut, as its fmtClock). @param {number} sec */
+  /** Cuts the milliseconds like timefmt.js fmtClock. @param {number} sec */
   function clockFallback(sec) {
     const t = Number.isFinite(sec) && sec > 0 ? sec : 0;
     const m = Math.floor(t / 60);
@@ -152,9 +96,7 @@
   }
 
   /**
-   * Wire bar buttons. Each entry is [element, run, stop]; `stop` keeps the click from reaching the stage or the bar
-   * (whose own click handlers play / pause or dismiss panels). The pages use the `onclick` property (a page can swap
-   * one handler later, and Node tests call onclick()); create() passes `on` so dispose() can remove its listeners.
+   * Uses the `onclick` property: a page swaps one handler later, and Node tests call onclick().
    * @param {[any, () => void, boolean?][]} entries
    * @param {(el: any, fn: (e?: any) => void) => void} [on]
    */
@@ -167,11 +109,9 @@
   }
 
   /**
-   * The buttons beside Play: the size picked with their badge, else one frame or the Ctrl+arrow jump (setting
-   * stepButtons). Frames go to `step`, seconds to `skip`.
-   * @param {any} VpeControls media/controls.js
-   * @param {any} prefs { stepSize, stepButtons, jump }
-   * @param {number} dir -1 | 1
+   * @param {any} VpeControls
+   * @param {any} prefs
+   * @param {number} dir
    * @param {{ step: (frames: number) => void, skip: (seconds: number) => void }} go
    */
   function stepBy(VpeControls, prefs, dir, go) {
@@ -180,8 +120,7 @@
   }
 
   /**
-   * The badge on a step button opens the size popover above it; the click never reaches the step button or the bar.
-   * @param {any[]} badges [#prevSize, #nextSize]
+   * @param {any[]} badges
    * @param {(badge: any) => void} open
    * @param {(el: any, type: string, fn: (e: any) => void) => void} [listen]
    */
@@ -193,16 +132,11 @@
     }
   }
 
-  /**
-   * Where an A–B pin sits on the seek bar for a snapped frame (percent of the bar).
-   * @param {{ f: number, t: number }} snap @param {number} n frames @param {number} dur seconds
-   */
+  /** @param {{ f: number, t: number }} snap @param {number} n frames @param {number} dur seconds */
   const pinPercent = (snap, n, dur) => (n > 1 ? snap.f / (n - 1) * 100 : dur ? snap.t / dur * 100 : 0);
 
   /**
-   * Dragging an A–B pin on the seek bar moves that end to the nearest frame; the playhead stays. The tip above the
-   * bar says which end and where. `src.commit` stores the end (each page's own A–B bookkeeping).
-   * @param {any} VpeAbLoop media/abloop.js
+   * @param {any} VpeAbLoop
    * @param {{ a: any, b: any, seek: any, tip?: any }} els
    * @param {{ ready: () => boolean, n: () => number, fps: () => number, dur: () => number,
    *   mapper?: import('./ui/SeekBarMapper').SeekBarMapper,
@@ -247,13 +181,7 @@
     }
   }
 
-  /**
-   * The Picture size button shows the current size and names the next one (VpePicture: media/picture.js).
-   * @param {any} btn #picBtn
-   * @param {any} VpePicture
-   * @param {string} mode
-   * @param {string} [scope] e.g. 'all videos' in Compare
-   */
+  /** @param {any} btn @param {any} VpePicture @param {string} mode @param {string} [scope] */
   function pictureButton(btn, VpePicture, mode, scope) {
     if (!btn) return;
     const nx = VpePicture.next(mode);
@@ -262,11 +190,10 @@
     btn.setAttribute('aria-label', `Picture size: ${VpePicture.name(mode)}. Next: ${VpePicture.name(nx)}`);
   }
 
-  /** ⓘ › Copy details: the facts as plain lines. @param {{ title: string, sub: string, rows: string[][] }} d */
+  /** @param {{ title: string, sub: string, rows: string[][] }} d */
   const copyInfoText = (d) => [d.title, d.sub, ...d.rows.map(([k, v]) => `${k}: ${v}`)].join('\n');
 
   /**
-   * The right-click menu (media/ctxmenu.js): its items run through the page's own named actions.
    * @param {any} VpeCtxMenu
    * @param {{ menu: any, container?: any, getState: () => any, beforeOpen?: () => void, actions: Record<string, () => void>,
    *   signal?: AbortSignal }} o
@@ -279,32 +206,18 @@
     return VpeCtxMenu.create(env);
   }
 
-  /**
-   * The Folder Rail (media/folder-rail.js) when the page has its markup (#rail) and the script; else null (URLs,
-   * image sequences). Its own `rail` / `neighbour` messages go straight to `post`.
-   * @param {any} VpeFolderRail
-   * @param {any} doc
-   * @param {any} opts VpeFolderRail.create options (doc is filled in)
-   */
+  /** @param {any} VpeFolderRail @param {any} doc @param {any} opts */
   function createFolderRail(VpeFolderRail, doc, opts) {
     if (!VpeFolderRail || !doc.getElementById('rail')) return null;
     return VpeFolderRail.create({ doc, ...opts });
   }
 
-  /**
-   * Shift+N / Shift+P and the folder capsule: the folder's next / previous video (through the rail when there is
-   * one, else straight to the host).
-   * @param {any} rail @param {(m: any) => void} post @param {number} d
-   */
+  /** @param {any} rail @param {(m: any) => void} post @param {number} d */
   function goNeighbour(rail, post, d) {
     if (rail) rail.go(d); else post({ type: 'neighbour', d });
   }
 
-  /**
-   * Spotlight splitter: the main tile's share for a pointer at (px, py) in a stage of w x h, by the dock edge.
-   * @param {string} dock 'top' | 'bottom' | 'left' | 'right'
-   * @param {number} px @param {number} py @param {number} w @param {number} h
-   */
+  /** @param {string} dock @param {number} px @param {number} py @param {number} w @param {number} h */
   function spotlightRatioAt(dock, px, py, w, h) {
     if (dock === 'top') return py / h;
     if (dock === 'bottom') return 1 - py / h;
@@ -313,9 +226,11 @@
   }
 
   /**
-   * Spotlight splitter keys: arrows along the dock (Shift: 10 %), Home / End; null for any other key.
-   * @param {{ key: string, shiftKey?: boolean }} e @param {string} dock @param {number} ratio
-   * @param {number} min @param {number} max
+   * @param {{ key: string, shiftKey?: boolean }} e
+   * @param {string} dock
+   * @param {number} ratio
+   * @param {number} min
+   * @param {number} max
    * @returns {number | null}
    */
   function spotlightKeyRatio(e, dock, ratio, min, max) {
@@ -330,11 +245,7 @@
     return null;
   }
 
-  /**
-   * Split Wipe divider keys: arrows 1 % (Shift / PageUp / PageDown 10 %), Home / End; null for any other key.
-   * @param {{ key: string, shiftKey?: boolean }} e @param {number} split
-   * @returns {number | null}
-   */
+  /** @param {{ key: string, shiftKey?: boolean }} e @param {number} split @returns {number | null} */
   function splitKeyRatio(e, split) {
     const big = e.shiftKey || e.key === 'PageUp' || e.key === 'PageDown' ? 0.1 : 0.01;
     switch (e.key) {
@@ -347,10 +258,10 @@
   }
 
   /**
-   * Split Wipe: the divider's share for a pointer at clientX, over the picture as it is shown. `pic` is the displayed
-   * picture rect in stage coordinates (letterboxing, Picture size): the divider tracks the picture, not the stage.
-   * @param {number} clientX @param {{ left: number }} stageRect @param {{ x: number, w: number } | null} pic
-   * @returns {number | null} 0..1, or null without a picture
+   * @param {number} clientX
+   * @param {{ left: number }} stageRect
+   * @param {{ x: number, w: number } | null} pic
+   * @returns {number | null}
    */
   function splitRatioAt(clientX, stageRect, pic) {
     if (!pic || !(pic.w > 0)) return null;
@@ -358,10 +269,7 @@
   }
 
   /**
-   * The Split Wipe divider, end to end: a primary-button drag with pointer capture over the displayed picture
-   * (splitRatioAt), the keys (splitKeyRatio: arrows 1 %, Shift / PageUp / PageDown 10 %, Home 0 %, End 100 %), and
-   * no click through to the stage (which would play / pause). media/compare.js and create() both bind it here.
-   * @param {any} el the divider (role="slider")
+   * @param {any} el
    * @param {{ stageRect: () => { left: number }, pictureRect: () => ({ x: number, w: number } | null),
    *   get: () => number, set: (ratio: number) => void, onDragEnd?: (moved: boolean) => void,
    *   listen?: (el: any, type: string, fn: (e: any) => void) => void }} o
@@ -403,11 +311,7 @@
   }
 
   /** @param {any} stateApi @param {any} tab */
-  /**
-   * The tile moves (from, to) that turn `from` into `to` (the same ids): one move when one tile changed its slot,
-   * as a drag does, so the host hears one new order.
-   * @param {string[]} from @param {string[]} to @returns {[number, number][]}
-   */
+  /** @param {string[]} from @param {string[]} to @returns {[number, number][]} */
   function movesTo(from, to) {
     const same = (/** @type {string[]} */ a) => a.length === to.length && a.every((id, i) => id === to[i]);
     if (same(from)) return [];
@@ -430,24 +334,19 @@
   }
 
   /**
-   * Apply one host -> page message to the workspace state (pure: the DOM side lives in `create`).
-   * @param {any} S media/player-state.js
-   * @param {any} ws WorkspaceState
+   * @param {any} S
+   * @param {any} ws
    * @param {any} msg
    * @param {(id: string) => ClipMeta} getClip
    * @returns {{ state: any, toast: string, handled: boolean }}
    */
   function applyHostMessage(S, ws, msg, getClip) {
-    // A rail click on a video that is already in this Compare takes it out again (src/compare.js railAdd).
     if (msg && msg.type === 'removeVideo' && typeof msg.clipId === 'string') {
       const r = S.removeTile(ws, msg.clipId);
       return { state: r.state, toast: r.state === ws ? '' : (r.toast || 'Removed from Compare'), handled: true };
     }
-    // The host's answer to 'replaceVideo' (tile menu / panel "Replace…"): the new video takes the old one's slot.
     if (msg && msg.type === 'replaceTile' && typeof msg.oldId === 'string' && typeof msg.newId === 'string') {
       let next = S.replaceTile(ws, msg.oldId, msg.newId);
-      // Autoplay "Play next in folder": the one before paused on its last frame; the next one plays from its start
-      // (its decoder starts there once ready). A manual Next (no autoPlay) keeps play/pause as it was.
       if (msg.autoPlay === true && next !== ws) {
         next = S.seekFrame(next, 0);
         if (!S.getTab(next).playing) next = S.togglePlay(next);
@@ -466,16 +365,11 @@
     if (msg.compare && !wasCapture) state = S.toggleCapture(state).state;
     const res = S.openVideo(state, msg.clipId, { label, forceNewTab: !!msg.forceNewTab });
     let next = res.state;
-    // Explicit Compare opens (Compare With…, multi-select, Add to Compare) join without turning Explorer Capture on.
     if (msg.compare && !wasCapture && S.getTab(next).capture) next = S.toggleCapture(next).state;
     return { state: next, toast: res.toast, handled: true };
   }
 
-  /**
-   * What the Compare page lists (media/compare.js renderCompare, over the unified state): each tile's letter,
-   * name, offset ({ unit, v }) and its short text ("0", "+3 f", "−40 ms"), and whether it sets the clock or is heard.
-   * @param {any} S @param {any} tab TabState @param {(id: string) => ClipMeta} getClip
-   */
+  /** @param {any} S @param {any} tab @param {(id: string) => ClipMeta} getClip */
   function compareRows(S, tab, getClip) {
     return tab.tiles.map((/** @type {string} */ id, /** @type {number} */ i) => {
       const off = S.getOffset(tab, id);
@@ -488,11 +382,10 @@
   }
 
   const esc = (/** @type {string} */ s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] || c);
-  /** Compare's dense grid: from this many videos the tile chrome shrinks (media/compare-grid.js LARGE). */
+  /** Must match compare-grid.js LARGE. */
   const DENSE_FROM = 5;
-  /** Click guard after a splitter drag, as the tile drag's RECENT_DRAG_MS. */
+  /** Must match player-ui-tiles.js RECENT_DRAG_MS. */
   const DRAG_CLICK_MS = 300;
-  /** −/+ in the single player: one zoom step. */
   const ZOOM_STEP = 1.25;
 
   /**
@@ -525,9 +418,7 @@
    *   playbackState?: () => import('./playback/player').PlayerState,
    *   onIntent?: import('./playback/player').Player['setIntent'],
    * }} env
-   * `tickMs: 0` (the default) hands the clock to a decoder: a page without one (the mock-up) passes a tick, e.g. 42 ms.
-   * The page then reports what the user does through `onIntent` and
-   * follows the decoder through the controller's `onDecoderFrame` / `onDecoderEnded`.
+   * `tickMs: 0` (default) hands the clock to a decoder; a page without one (the mock-up) must pass a tick.
    */
   function create(env) {
     if (!env || !env.doc) throw new Error('player-ui: env.doc is required');
@@ -556,23 +447,18 @@
     }
     const UI_PRIM = W.VpeUi;
     const ICONS = UI_PRIM.ICONS;
-    /** Optional widgets: without them the tile gestures (Tiles + CompareGrid) or the input extras (Input) stay off. */
     const Tiles = W.VpePlayerUiTiles && W.CompareGrid ? W.VpePlayerUiTiles : null;
     const Grid = W.CompareGrid || null;
     const Input = W.VpePlayerUiInput || null;
-    /** Optional too: without them the notices, inspection, subtitles, frame export (Tools) or host sync (Life) stay off. */
     const Tools = W.VpePlayerUiTools || null;
     const Life = W.VpePlayerUiLifecycle || null;
     const $ = (/** @type {string} */ id) => /** @type {any} */ (doc.getElementById(id));
     const need = (/** @type {string} */ id) => { const x = $(id); if (!x) throw new Error(`player-ui: #${id} is missing`); return x; };
 
-    // ---- DOM: the real #bar (src/bar.js) and the stage ----
     const stageEl = need('stage'), barEl = need('bar');
     const cellsEl = $('cells') || stageEl.appendChild(Object.assign(doc.createElement('div'), { id: 'cells' }));
     const splitterEl = $('splitter'), dividerEl = $('divider');
     const seekEl = need('seek'), nowEl = $('now'), durEl = $('dur'), timeEl = $('time'), tipEl = $('tip');
-    // Compare: the readout is the clock video's time, so the clock's letter leads it ("A 0:01.000 / 0:03.000", as the
-    // seek bar's aria-valuetext); src/bar.js has no place for it, the controller adds it in front of #now.
     const timeLetterEl = $('timeLetter')
       || (timeEl && nowEl && nowEl.parentNode === timeEl ? timeEl.insertBefore(doc.createElement('span'), nowEl) : null);
     if (timeLetterEl) {
@@ -580,18 +466,14 @@
       timeLetterEl.className = 'who';
       timeLetterEl.setAttribute('aria-hidden', 'true');
     }
-    // The Compare button is the Capture toggle (aria-pressed, set when it renders).
     const tracksBtn = $('tracks'), cmpBtn = need('startCompareBtn');
     const playBtn = need('play'), prevBtn = need('prev'), nextBtn = need('next');
     const prevSize = $('prevSize'), nextSize = $('nextSize');
     const muteBtn = $('mute'), volEl = $('volume'), rateBtn = $('rate'), rateReset = $('rateReset');
     const cogBtn = need('cog'), infoBtn = need('infoBtn'), picBtn = $('picBtn'), fullBtn = $('full');
     const setABtn = $('setABtn'), setBBtn = $('setBBtn'), abMarks = $('abMarks'), abA = $('abA'), abB = $('abB');
-    /** The tiles' right-click menu (#menu, compare.css); pages without it get one. */
     const tileMenuEl = $('menu') || doc.body.appendChild(Object.assign(doc.createElement('div'), { id: 'menu', hidden: true }));
 
-    // Compare's capsule (#cmpGroup, src/bar.js): the layout, Swap, Sync and panel buttons are declarative markup. A
-    // minimal fixture without them gets detached stand-ins so the controller never null-checks.
     const cmpGroupEl = $('cmpGroup');
     const barButton = (/** @type {string} */ id) => {
       let b = $(id);
@@ -607,22 +489,16 @@
 
     /** @type {(() => void)[]} */
     const cleanups = [];
-    // The legacy widgets (rail, panels, menus, pins) add their listeners with this signal; dispose aborts it.
     const lifetime = new AbortController();
     const signal = lifetime.signal;
     cleanups.push(() => lifetime.abort());
-    // Under a mount, its end also releases what a create() that threw half-way had bound (dispose never existed).
-    const endWithMount = () => { for (const c of cleanups.splice(0)) { try { c(); } catch { /* releasing */ } } };
+    // A create() that threw half-way never returned dispose: the mount's end releases what it bound.
+    const endWithMount = () => { for (const c of cleanups.splice(0)) { try { c(); } catch {} } };
     if (env.signal?.aborted) lifetime.abort();
     else env.signal?.addEventListener('abort', endWithMount, { once: true });
     /** @type {import('./ui/DesktopInputAdapter').IInputAdapter} */
     const inputAdapter = env.inputAdapter || new W.VpeWebviewUi.DesktopInputAdapter(Input);
     cleanups.push(() => inputAdapter.dispose());
-    /**
-     * The page's empty button placeholders (#overlay's action, the #notice buttons) get their words only when a
-     * message needs them; until then a stand-in name keeps every button named in words. Once they hold text, the
-     * text is their name again.
-     */
     const PLACEHOLDERS = [['action', 'Overlay action'], ['noticeAction', 'Notice action'],
       ['noticeSettings', 'Notice settings'], ['noticeHide', 'Hide this notice']];
     const namePlaceholders = () => {
@@ -638,7 +514,7 @@
       target.addEventListener(type, fn, opts);
       cleanups.push(() => target.removeEventListener(type, fn, opts));
     };
-    // One polite live region: emptied first, written 50 ms later, so a repeated text is read again.
+    // Emptied first, written 50 ms later, so screen readers read a repeated text again.
     const liveEl = $('live');
     const live = Input && liveEl ? Input.createLiveAnnouncer({ liveEl, win }) : null;
     if (live) cleanups.push(live.dispose);
@@ -655,9 +531,7 @@
     const rawToast = $('toast') ? W.VpeControls.createToast($('toast'), announce, signal) : announce;
     const flashPlay = $('playFlash') ? W.VpeControls.createPlayFlash($('playFlash'), stageEl) : () => {};
 
-    // ---- state ----
     let ws = env.initial && Array.isArray(env.initial.tabs) ? env.initial : S.createWorkspaceState(env.initial || {});
-    /** The webview's saved state (prefs, position, dismissed notices, subtitle settings), when the page has one. */
     const storage = env.storage || host.storage || null;
     /** @type {any} */
     const saved = (() => {
@@ -667,11 +541,9 @@
     const prefs = { ...defaultPrefs(), ...(env.prefs || {}), ...(Life ? Life.cleanPlaybackPrefs(saved) : {}) };
     if (env.prefs?.subSize !== undefined) prefs.subSize = env.prefs.subSize;
     if (env.prefs?.subBg !== undefined) prefs.subBg = env.prefs.subBg;
-    // The tool and lifecycle controllers (media/player-ui-tools.js, media/player-ui-lifecycle.js); null without them.
     /** @type {any} */ let notices = null;
     /** @type {any} */ let callout = null;
     /** @type {any} */ let insp = null;
-    /** The subtitles (media/session/subtitles/SubtitleSession.ts) and their overlay (media/ui/SubtitleOverlay.ts). */
     /** @type {any} */ let subs = null;
     /** @type {any} */ let subsOverlay = null;
     /** @type {any} */ let subsSettings = null;
@@ -682,46 +554,26 @@
     /** @type {any} */ let overlay = null;
     /** @type {any} */ let bridge = null;
     const liveChipEl = $('remoteLiveBtn');
-    /**
-     * Every toast goes through here: one that only repeats the open #notice banner or the visible Live chip
-     * (#remoteLiveBtn) is dropped (player-ui-tools.js shouldSuppressToast), so the same news never shows twice.
-     * @param {string} text
-     * @param {number} [ms]
-     */
+    /** @param {string} text @param {number} [ms] */
     const showToast = (text, ms) => {
       if (notices && notices.shouldSuppressToast(text, { liveChipVisible: !!(liveChipEl && !liveChipEl.hidden) })) return;
       rawToast(text, ms);
     };
-    /** The headless session and its VS Code host (set up below, with the state). */
     /** @type {any} */
     let session = null;
     /** @type {any} */
     let platform = null;
-    /**
-     * A toast of the page's own: the session shows it (one toast at a time, whoever asked).
-     * @param {string} text
-     * @param {number} [ms]
-     */
+    /** @param {string} text @param {number} [ms] */
     const toast = (text, ms) => {
       session.execute({ type: 'showToast', text: String(text || ''), ...(ms ? { ms } : {}) });
     };
-    /** The last context the notices were told ('' before the first), so render() calls setContext only on a change. */
     let noticeContextKey = '';
-    /**
-     * "Use full resolution" (or "Use original video") switched the decoder in place: once no tile reports a reduced
-     * picture any more, the offer is moot, so it goes (shown or waiting) and a notice queued behind it shows.
-     * An unknown picture (no info yet) keeps it.
-     * @param {any} t TabState
-     */
+    /** @param {any} t */
     const dropReducedRes = (t) => {
       if (!notices || (notices.kind() !== 'reducedRes' && !notices.pendingKinds().includes('reducedRes'))) return;
       const infos = t.tiles.map((/** @type {string} */ id) => engine.pictureInfo(id));
       if (infos.length && infos.every((/** @type {any} */ i) => i && !i.nativeLossy && !i.transcoded)) notices.hide('reducedRes');
     };
-    /**
-     * Live transcode / streaming of the active clip (engine.pictureInfo) goes to the notices, which then keep the
-     * local decoder's slow-playback advice away: the Live chip owns that state.
-     */
     const syncNoticeContext = () => {
       if (!notices || typeof engine.pictureInfo !== 'function') return;
       const t = tab();
@@ -735,19 +587,15 @@
       notices.setContext(c);
     };
     const ab = W.VpeAbLoop.create();
-    /**
-     * What each tile showed when A or B was set, keyed by that end's pts (media/compare.js `marks`): each Compare
-     * tile's clip then starts and ends on its own pictures. Only A's and B's entries are kept.
-     * @type {Map<number, Record<string, { rel: number, synthetic: boolean } | null>>}
-     */
+    /** @type {Map<number, Record<string, { rel: number, synthetic: boolean } | null>>} */
     const abTileMarks = new Map();
-    /** A tile's sync offset in seconds (ms, or frames of that tile). @param {any} t @param {string} id */
+    /** Returns seconds. @param {any} t @param {string} id */
     const offsetSecOf = (t, id) => {
       const o = S.getOffset(t, id);
       if (!o) return 0;
       return o.unit === 'ms' ? (Number(o.v) || 0) / 1000 : (Number(o.v) || 0) / clipFps(id);
     };
-    /** The tiles' pictures as an A-B mark (VpePlayerUiTools.captureAbMark), or null without engine.markOf. @param {any} t */
+    /** @param {any} t */
     const captureMark = (t) => {
       if (!Tools || typeof Tools.captureAbMark !== 'function' || typeof engine.markOf !== 'function') return null;
       const clockId = t.clockId && t.tiles.includes(t.clockId) ? t.clockId : t.tiles[0];
@@ -759,7 +607,6 @@
         })),
       });
     };
-    /** Compare's per-tile clip ranges for the A-B export (VpePlayerUiTools.compareClipRanges); null with one video. */
     const clipRangesNow = () => {
       const t = tab();
       const span = ab.presentationRange();
@@ -779,7 +626,6 @@
         }),
       });
     };
-    /** The seek bar's and the volume slider's drags (media/range-drag.js), when the page has it. */
     /** @type {any} */ let seekDrag = null;
     /** @type {any} */ let volDrag = null;
     let disposed = false;
@@ -792,17 +638,13 @@
       return { frames: t.maxFrame + 1, fps: fps(), duration: t.maxFrame / fps() };
     };
     const fmt = (/** @type {number} */ f) => formatTime(f, fps(), prefs.timeMode, W.VpeTime ? W.VpeTime.fmtTimecode : null);
-    /** The bar's clock (m:ss.mmm, as media/timefmt.js fmtClock): the readout, the seek slider's words, the tips. */
     const clockText = (/** @type {number} */ sec) => (W.VpeTime && W.VpeTime.fmtClock
       ? W.VpeTime.fmtClock(sec) : clockFallback(sec));
     const single = () => tab().tiles.length === 1;
     /**
-     * The arrow keys' and the stage wheel's jump sizes (settings videoPreviewEnhanced.jump.*): seconds, or 'frame'.
-     * Live settings update it.
      * @type {{ arrow: number | string, shift: number | string, ctrl: number | string, wheel: number | string, wheelShift: number | string }}
      */
     const JUMP = { arrow: 5, shift: 1, ctrl: 'frame', wheel: 'frame', wheelShift: 1 };
-    /** The setting stepButtons: what the buttons beside Play step until a step size is picked. */
     let stepButtons = /** @type {'frame' | 'jump'} */ ('frame');
     const initPrefs = /** @type {any} */ (env.prefs);
     if (initPrefs && initPrefs.jump) {
@@ -821,7 +663,6 @@
     const hasAudio = (/** @type {string | null} */ id) => !id || typeof engine.hasAudio !== 'function' || !!engine.hasAudio(id);
     const clipFps = (/** @type {string} */ id) => (engine.getClip(id) || {}).fps || fps();
 
-    /** Stable video numbers for the tile modules (they key cells by `data-tile`, as Compare's video indexes). */
     /** @type {Map<string, number>} */
     const vidOf = new Map();
     /** @type {Map<number, string>} */
@@ -832,13 +673,8 @@
       return v;
     };
 
-    // ---- FLIP glide (media/player-ui-tiles.js): cells glide on reorder, swap, dock and layout switches ----
     const glide = Tiles ? Tiles.createGlide({ doc, win }) : null;
     if (glide) cleanups.push(() => glide.cancel());
-    /**
-     * Run a state change with the cells gliding from where they were; never to or from Split Wipe. `skip`: a clip
-     * whose cell must not glide (the lifted tile follows the pointer by its own transform).
-     */
     const withGlide = (/** @type {() => void} */ fn, /** @type {string | null} */ skip = null) => {
       const before = tab().layout;
       const els = () => [...cellNodes.entries()].filter(([id]) => id !== skip).map(([, e]) => e.cell);
@@ -857,12 +693,7 @@
       env.onIntent(tab(), ++commitNumber, kind);
     }
 
-    /**
-     * The clock moved to another video (or another tab), or (prev null: ui.syncClockMeta()) its decoder learnt the
-     * real frame rate / length after boot: the seek bar, readout and stepping follow that video's frame rate and
-     * length, at the same moment (S.syncClockMeta). Not a seek: the transport keeps its time. A commit on the same
-     * clock leaves the tab's numbers alone (the page's own maxFrame may be what the host knows better).
-     */
+    /** Not a seek: the transport keeps its time. Same clock: the tab's numbers stay (the host may know them better). */
     const syncClock = (/** @type {any} */ prev) => {
       const t = tab();
       if (!t.clockId) return;
@@ -879,44 +710,28 @@
 
     const postHost = (/** @type {any} */ msg) => { if (!disposed) host.post(msg); };
 
-    // ---- the headless session (ADR 0005): Compare, capture, toasts, transport, A–B, picture and shared prefs ----
-    // It owns the active tab's Compare view, play / pause and the position, speed, sound, Autoplay, the A–B marks and
-    // the picture size / zoom / pan, and alone tells the host about tiles, order and capture. The page's playback path
-    // (media/playback/) still runs the decoders from the page's tab: after every session change its views are copied
-    // into the tab, prefs and A–B marks (landSession), and its engine (PageMediaEngineAdapter) hands over at most one
-    // playback commit. Decoder frames, ends and waits go back to it as playback events.
     const Session = W.VpeSession;
-    /** While the session takes the page's tab, its intermediate views are not copied back. */
     let seeding = false;
-    /** The Compare fields of the tab the session last showed (or took). */
     let sessionKey = '';
     let lastToastId = 0;
-    /** @type {any} the session's engine: media/session/PageMediaEngineAdapter.ts */
+    /** @type {any} */
     let engineBridge = null;
-    /** Nesting of the page's session work: it lands once, when the outermost ends. */
     let sessionDepth = 0;
-    /** Until the page is built, session changes are copied in without drawing (see the end of create). */
     let pageReady = false;
-    /** The session's transport, A–B and picture views as last copied into the page. */
     let mirroredKey = '';
-    /** setLoading's tick time while the session hears a decoder wait (its clock then runs on the page's ticks). */
     /** @type {number | null} */
     let waitNow = null;
-    /** The loading spinners follow the session (set up with them, further down). */
     let onLoadingChange = () => {};
-    /** pts and kind of the pictures each A–B mark was set on, by its clock frame (the clip export cuts there). */
     /** @type {Map<number, { pts: number, synthetic: boolean }>} */
     const abPts = new Map();
-    /** The clock clip's rate, length and size the session last heard. */
     let fedClock = '';
-    /** What the session last heard of each tile's clip from the engine, by clip id. @type {Map<string, string>} */
+    /** @type {Map<string, string>} */
     const fedClips = new Map();
-    /** The picture area the session last heard (setViewport). */
     let fedViewport = '';
     const compareKey = (/** @type {any} */ t) => JSON.stringify([t.id, t.tiles, !!t.capture, t.layout, t.spotlightId, t.dock,
       t.heroRatio, t.split, t.tiles.map((/** @type {string} */ id) => S.getOffset(t, id)), t.clockId, t.soundId, t.statsOpen,
       t.removeConfirmId, t.syncMode, t.maxVideos]);
-    /** A clip as the session takes it: what the engine knows so far (0 = not known yet). @param {string} id */
+    /** 0 = not known yet. @param {string} id */
     const clipInput = (id) => {
       const c = /** @type {any} */ (engine.getClip(id) || {});
       const n = (/** @type {any} */ v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : 0);
@@ -927,10 +742,6 @@
         hasAudio: c.hasAudio !== false, codec: typeof c.codec === 'string' ? c.codec : '',
       };
     };
-    /**
-     * The session's clock clip as the page knows it: the tab's frame rate and length (the page's may be what the host
-     * knows better) and the picture's size (the zoom limits and the pan).
-     */
     const feedClock = () => {
       const t = tab();
       if (!t.clockId || seeding) return;
@@ -942,10 +753,6 @@
         type: 'clipInfo', clip: { id: t.clockId, fps: fps(), frames: t.maxFrame + 1, width: nat.width, height: nat.height },
       });
     };
-    /**
-     * A video that came in by id alone (a host's openVideo) gets what the engine knows of it, before it can become the
-     * clock (its frame rate keeps the moment).
-     */
     const feedTiles = () => {
       const tiles = session.layout.peek().tiles;
       // A video that left and comes back is a new clip to the session.
@@ -959,14 +766,13 @@
       }
     };
     const cellsNow = () => S.deriveUi(tab(), { width: stageEl.clientWidth || 680, height: stageEl.clientHeight || 370 }).cells;
-    /** @param {any} c a cell of S.deriveUi */
+    /** @param {any} c */
     const areaOf = (c) => (c ? { id: /** @type {string} */ (c.clipId), x: c.x, y: c.y, w: c.w, h: c.h } : null);
-    /** The clock tile's area: the session measures the shared view there, on the clock's own picture. */
     const pictureArea = () => {
       const cells = cellsNow();
       return areaOf(cells.find((/** @type {any} */ c) => c.clipId === tab().clockId) || cells[0]);
     };
-    /** The tile under a client point (stage cells), or null. @param {number} x @param {number} y */
+    /** @param {number} x @param {number} y */
     const areaAt = (x, y) => {
       const r = stageEl.getBoundingClientRect();
       const sx = x - r.left;
@@ -974,47 +780,37 @@
       return areaOf(cellsNow().find((/** @type {any} */ c) => sx >= c.x && sx < c.x + c.w && sy >= c.y && sy < c.y + c.h));
     };
     const dprNow = () => (Number(win.devicePixelRatio) > 0 ? Number(win.devicePixelRatio) : 1);
-    /**
-     * A gesture is measured where it happens: that tile's area and its own picture (setViewport `source`), so the
-     * point under the pointer stays put on that tile. The next render measures the clock tile again.
-     * @param {{ id: string, w: number, h: number }} a
-     */
+    /** @param {{ id: string, w: number, h: number }} a */
     const measureAt = (a) => {
       fedViewport = '';
       const n = clipInput(a.id);
       const source = a.id !== tab().clockId && n.width > 0 && n.height > 0 ? { source: { w: n.width, h: n.height } } : {};
       return { type: 'setViewport', size: { w: a.w, h: a.h }, dpr: dprNow(), ...source };
     };
-    /** Centred when the picture fits the area on that axis, else the point kept within the picture. */
     const centreOn = (/** @type {number} */ c, /** @type {number} */ size, /** @type {number} */ area) =>
       (size > area ? Math.max(area / (2 * size), Math.min(1 - area / (2 * size), c)) : 0.5);
     // To a millionth of a px: the round trip through 0..1 must not leave 1e-14 crumbs on a whole-px drag.
     const px6 = (/** @type {number} */ v) => Math.round(v * 1e6) / 1e6 + 0;
-    /**
-     * Tile `id`'s pan in a w×h area: the shared view's point (cx, cy: 0..1 of the picture) at the middle of that tile's
-     * own picture, so every tile shows the same part of its own video (Compare lockstep) whatever its shape.
-     * @param {string} id @param {number} w @param {number} h @param {string} [mode] @param {number} [zoom]
-     */
+    /** @param {string} id @param {number} w @param {number} h @param {string} [mode] @param {number} [zoom] */
     const panFor = (id, w, h, mode = tab().picMode, zoom = tab().zoom) => {
       const r = typeof engine.pictureRect === 'function' ? engine.pictureRect(id, w, h, mode, zoom, 0, 0) : null;
       if (!r || !(r.w > 0 && r.h > 0)) return { panX: 0, panY: 0 };
       const P = session.layout.peek().picture;
       return { panX: px6((0.5 - centreOn(P.cx, r.w, w)) * r.w), panY: px6((0.5 - centreOn(P.cy, r.h, h)) * r.h) };
     };
-    /** Tile `id`'s picture as drawn in a w×h area (engine.pictureRect with that tile's pan). */
     const picRect = (/** @type {string} */ id, /** @type {number} */ w, /** @type {number} */ h) => {
       const t = tab();
       const p = panFor(id, w, h);
       return engine.pictureRect(id, w, h, t.picMode, t.zoom, p.panX, p.panY);
     };
-    /** A tab's view as the session keeps it: its pan on the clock tile's picture as that picture's point. @param {any} t */
+    /** @param {any} t */
     const viewOf = (t) => {
       const a = pictureArea();
       const r = a && typeof engine.pictureRect === 'function' ? engine.pictureRect(a.id, a.w, a.h, t.picMode, t.zoom, 0, 0) : null;
       const ok = r && r.w > 0 && r.h > 0;
       return { mode: t.picMode, zoom: t.zoom, cx: ok ? 0.5 - t.panX / r.w : 0.5, cy: ok ? 0.5 - t.panY / r.h : 0.5 };
     };
-    /** The page's A–B marks follow the session's, on the pictures each was set on. @param {any} v AbRangeView */
+    /** @param {any} v */
     function mirrorAb(v) {
       const set = (/** @type {'a' | 'b'} */ end, /** @type {any} */ m) => {
         const p = abPts.get(m.frame);
@@ -1026,12 +822,11 @@
       for (const f of [...abPts.keys()]) if (f !== (v.a && v.a.frame) && f !== (v.b && v.b.frame)) abPts.delete(f);
       for (const k of [...abTileMarks.keys()]) if (k !== ab.aPts && k !== ab.bPts) abTileMarks.delete(k);
     }
-    /** The session's transport, A–B, picture and shared prefs, copied into the page. Returns whether anything changed. */
     function mirrorSession() {
       const T = session.transport.peek();
       const P = session.layout.peek().picture;
       const a = pictureArea();
-      // The pan in px also follows the tile's size and the display scale (Actual mode's CSS size is video px / DPR).
+      // Actual mode's CSS size is video px / DPR: the px pan follows the tile size and the display scale.
       const key = JSON.stringify([T.clockId, T.playing, T.frame, T.rate, T.volume, T.muted, T.audioBlocked, T.onEnd, T.ab, P, a && [a.id, a.w, a.h],
         dprNow(), a && clipInput(a.id)]);
       if (key === mirroredKey) return false;
@@ -1052,7 +847,6 @@
       mirrorAb(T.ab);
       return true;
     }
-    /** The session's view of Compare, copied into the active tab. Returns whether it changed. */
     function adoptCompare() {
       const L = session.layout.peek();
       if (L.mode === 'empty') return false;
@@ -1074,12 +868,7 @@
       syncClock(prev);
       return true;
     }
-    /**
-     * Copies the session's views into the page and draws once, with the one playback commit the change needs: the
-     * engine's (what the plan changed), else `o.kind` (the decoders must hear a change outside the plan, as an A–B
-     * mark), else a presentation (a decoder frame moved the position) or nothing new for the decoders.
-     * @param {{ kind?: string, render?: { skipCells?: boolean } }} [o]
-     */
+    /** @param {{ kind?: string, render?: { skipCells?: boolean } }} [o] */
     function landSession(o = {}) {
       if (seeding || disposed || !pageReady) return;
       const before = ws;
@@ -1088,7 +877,7 @@
       sessionDepth++;
       try {
         compared = adoptCompare();
-        // A new clock's rate and length (syncClock) may move the position: the session hears them first.
+        // The session hears a new clock's rate and length first: they may move the position.
         feedClock();
         mirrored = mirrorSession();
       } finally {
@@ -1099,11 +888,7 @@
       if (!kind && !mirrored && !compared) return;
       render({ ...(o.render || {}), kind: /** @type {any} */ (kind) });
     }
-    /**
-     * Session work of the page (commands, decoder and host events), landed once after the outermost. `as` is the
-     * commit the page knows the decoders need (a restart after their end, a presentation of where they already are).
-     * @param {() => void} fn @param {{ as?: string, kind?: string, render?: { skipCells?: boolean } }} [o]
-     */
+    /** @param {() => void} fn @param {{ as?: string, kind?: string, render?: { skipCells?: boolean } }} [o] */
     function inSession(fn, o = {}) {
       sessionDepth++;
       try {
@@ -1116,9 +901,8 @@
       }
       if (sessionDepth === 0) landSession(o);
     }
-    /** Session commands, landed once. @param {any[]} cmds @param {Parameters<typeof inSession>[1]} [o] */
+    /** @param {any[]} cmds @param {Parameters<typeof inSession>[1]} [o] */
     const run = (cmds, o) => inSession(() => { for (const c of cmds) session.execute(c); }, o);
-    /** The session measures the shared picture view in the first tile's area (before a render draws the cells). */
     function syncViewport() {
       const a = pictureArea();
       if (!a || seeding) return;
@@ -1134,10 +918,9 @@
         sessionDepth--;
       }
     }
-    /** The session takes the active tab as it is: at boot, and when the page's state is set from outside. */
     function seedSession() {
       const t = tab();
-      // The incoming tab's own zoom and pan, before anything copies the session's view over them.
+      // Read before anything copies the session's view over them.
       const view = viewOf(t);
       const exec = (/** @type {any} */ cmd) => session.execute(cmd);
       const L = () => session.layout.peek();
@@ -1159,7 +942,6 @@
         if (t.split !== L().split) exec({ type: 'setSplit', ratio: t.split });
         if (!!t.syncMode !== L().syncMode) exec({ type: 'toggleSyncMode' });
         if (t.removeConfirmId) exec({ type: 'setRemoveConfirm', clipId: t.removeConfirmId });
-        // The page's shared prefs and position: the session goes on from where the page is.
         session.handleHostEvent({ type: 'prefs', prefs: { rate: prefs.rate, volume: prefs.volume, muted: prefs.muted, onEnd: prefs.onEnd } });
         if (t.clockId) {
           session.handlePlaybackEvent({ type: 'clipInfo', clip: { id: t.clockId, fps: fps(), frames: t.maxFrame + 1 } });
@@ -1188,14 +970,12 @@
       } finally {
         sessionDepth--;
       }
-      // The page commits the state it was given itself.
       engineBridge.take();
     }
     const perf = win.performance;
     platform = new Session.VsCodeHostAdapter({ port: host, ready: 'page', capabilities: { maxVideos: Session.MAX_VIDEOS_LIMIT } });
     engineBridge = new Session.PageMediaEngineAdapter({
       unlockAudio: () => engine.unlockAudio?.(),
-      // The decoders hear one tile (none while muted).
       setAudioRouting: (/** @type {any} */ r) => {
         if (typeof engine.setSoundSource === 'function') engine.setSoundSource(r.muted ? null : r.source);
         if (typeof engine.setVolume === 'function') engine.setVolume(r.volume, r.muted);
@@ -1230,7 +1010,7 @@
     const tp = {
       /** @param {number} f @param {{ pause?: boolean }} [o] */
       seek: (f, o = {}) => run([...(o.pause ? [{ type: 'pause' }] : []), { type: 'seekFrame', frame: f }]),
-      /** Frame steps pause first. @param {number} n */
+      /** @param {number} n */
       step: (n) => run([{ type: 'step', frames: n }]),
       /** @param {boolean} on */
       setPlaying: (on) => {
@@ -1239,7 +1019,6 @@
       },
     };
 
-    // ---- the real Folder Rail: its own messages go straight to the host ----
     /** @type {any} */
     let controls = null;
     /** @type {any} */
@@ -1262,9 +1041,7 @@
       label: W.VpeAutoplay.label,
       time: () => tab().frame / fps(),
     });
-    // URLs and image sequences have no folder (unifiedHtml({ folder: false }) leaves #rail out): no rail then.
 
-    // ---- the real VpeControls: every sub-page, plus the Compare pages over the unified state ----
     const abLabel = () => {
       if (ab.a === null && ab.b === null) return 'Off';
       const a = ab.a !== null ? fmt(Math.round(ab.a * fps())) : '—';
@@ -1286,26 +1063,19 @@
         ],
       };
     };
-    /** The clip as compare-grid tileStatsRows reads it (size, fps, frames, codec). */
     const statsClip = (/** @type {string} */ id) => {
       const f = /** @type {any} */ (facts(id));
       const c = /** @type {any} */ (engine.getClip(id) || {});
       return { w: f.width || c.width || 0, h: f.height || c.height || 0, fps: f.fps || c.fps || 0, frames: f.frames || c.frames || 0, codec: f.codec || c.codec || '' };
     };
-    /** The tile the Compare › video page shows (a clip id; falls back to the clock tile). */
     let selId = /** @type {string | null} */ (null);
     const selected = () => { const t = tab(); return selId && t.tiles.includes(selId) ? selId : (t.clockId || t.tiles[0]); };
     const switchRow = UI_PRIM.switchRow;
     const segmentedRow = UI_PRIM.segmentedRow;
-    /** The Preact panel components (media/ui/ComparePanels.tsx) once the UI bundle has run; Node's fake-DOM tests have none. */
     const preactPanels = () => {
       const ui = /** @type {any} */ (globalThis).VpeWebviewUi;
       return ui && typeof ui.renderComparePanel === 'function' ? ui : null;
     };
-    /**
-     * Render a Preact page into a fragment (what VpeControls pages return): the same nodes the imperative pages build,
-     * with no wrapper element. The page is re-created on every render, so the nodes may leave their container.
-     */
     const mountPanel = (/** @type {(c: Element, p: any) => void} */ renderFn, /** @type {any} */ props) => {
       const host = doc.createElement('div');
       renderFn(host, props);
@@ -1417,7 +1187,6 @@
           readout.setAttribute('aria-label', `Offset of ${r.letter}: ${r.offLong}`);
           top.append(minus, readout, plus);
           f.appendChild(top);
-          // Frames or ms: the moment the offset stands for is kept (player-state setOffsetUnit).
           const unitRow = k.el('div', 'row static');
           unitRow.appendChild(k.el('span', 'grow', 'Unit'));
           const seg = k.el('div', 'seg');
@@ -1441,12 +1210,10 @@
           return f;
         },
       },
-      // The CC popover (from #tracks, controls.js POPOVERS) and the ⚙ › Subtitles page: media/ui/SubtitlePanel.tsx.
       subs: {
         label: 'Subtitles',
         render: (/** @type {any} */ _s, /** @type {any} */ k) => {
           const ui = /** @type {any} */ (W.VpeWebviewUi);
-          // The overlay rises clear of the popover once it is placed.
           Promise.resolve().then(() => renderSubs());
           if (!subs || !ui || typeof ui.renderSubtitlePanel !== 'function') return doc.createDocumentFragment();
           return mountPanel(ui.renderSubtitlePanel, {
@@ -1470,7 +1237,6 @@
       },
     };
 
-    /** ⚙ › Inspection (media/player.js TOOLS): each tool with its key; the inspector is X only with one video. */
     const inspectTools = (/** @type {boolean} */ isMulti) => {
       const st = insp.getState();
       const tool = (/** @type {string} */ label, /** @type {string} */ title, /** @type {string} */ key, /** @type {boolean} */ on,
@@ -1488,7 +1254,6 @@
       sheet: need('sheet'),
       bar: barEl,
       onShow: () => { if (ctxMenu) ctxMenu.close(false); if (tileMenu) tileMenu.close(); },
-      // The Subtitles popover closed: its preview cue goes, the overlay comes down again.
       onHide: () => { if (subs) subs.endPreview(); renderSubs(); },
       buttons: { cog: cogBtn, info: infoBtn, rate: rateBtn, tracks: tracksBtn, cmp: cmpPanelBtn, stepPrev: prevSize, stepNext: nextSize, remoteLive: liveChipEl },
       views: cmpViews,
@@ -1516,7 +1281,6 @@
                 : { id: 'compare', label: t.capture ? 'Pause Compare capture' : 'Start Compare', key: 'Shift+D', on: t.capture, run: () => act.capture() },
             ]),
             ...(rail ? [{ id: 'rail', label: rail.isOpen() ? 'Close Folder Rail' : 'Open Folder Rail', on: rail.isOpen(), run: () => { rail.toggle(); render(); } }] : []),
-            // ⚙ › Inspection (media/player.js TOOLS): each tool with its key; the inspector is X only with one video.
             ...(insp ? inspectTools(isMulti) : []),
           ],
           ab: {
@@ -1524,7 +1288,6 @@
               { label: 'Set Range Start (A)', key: 'A', run: () => act.setA() },
               { label: 'Set Range End (B)', key: 'B', run: () => act.setB() },
               { label: 'Clear A–B Range', key: 'Backspace', run: () => act.clearAB() },
-              // The exports ask the host with the range (media/player.js sendRange): frames, an exact clip, an ffmpeg line.
               ...(frameExport ? [
                 { label: 'Export frames A–B…', run: () => frameExport.exportAb('exportRange') },
                 ...(isUrl ? [] : [
@@ -1537,12 +1300,10 @@
           subsLabel: subs ? subs.state.peek().ccLabel : 'Off',
           audioLabel: 'Default',
           hasSound: hasAudio(t.soundId),
-          // The sound streams come from the page that knows the decoder (media/player-unified.js wrapControls).
           tracks: { audio: [] },
           facts: facts(t.tiles[sel]),
           infoTabs: isMulti ? { keys: t.tiles.map((/** @type {string} */ _id, /** @type {number} */ i) => S.TILE_KEYS[i]), sel, pick: (/** @type {number} */ i) => { infoSel = i; } } : null,
           canExternal: !isUrl && (!c0.kind || c0.kind === 'file'),
-          // Live transcode (pictureInfo's `transcoded`: the host's spec, or a remote stream feeding the decoder).
           canUseOriginal: !!(typeof engine.pictureInfo === 'function' && (engine.pictureInfo(t.tiles[sel]) || {}).transcoded),
           transcode: (() => {
             const tc = typeof /** @type {any} */ (engine).transcodeInfo === 'function'
@@ -1567,7 +1328,7 @@
         setAutoplay: (/** @type {string} */ m) => setOnEnd(m),
         cycleAB: () => markAB(null),
         copyFrame: () => act.copyFrame(),
-        // The speed slider: its panel stays as it is while the slider owns the pointer (a redraw would end the drag).
+        // The panel stays as it is while the slider owns the pointer: a redraw would end the drag.
         setRate: (/** @type {number} */ r) => setRate(r, false),
         pickRate: (/** @type {number} */ r) => setRate(r),
         stepRate: (/** @type {number} */ d) => setRate(prefs.rate + d * W.VpeControls.SPEED_STEP),
@@ -1598,8 +1359,7 @@
       },
     });
 
-    // ---- the real right-click menu (one video); with N >= 2 the tile menu takes the right-click instead ----
-    // ctxmenu.js listens on the document itself, so create() adds no second opener (it used to open twice).
+    // ctxmenu.js listens on the document itself: a second opener here would open the menu twice.
     ctxMenu = createContextMenu(W.VpeCtxMenu, {
       signal,
       menu: need('ctxmenu'),
@@ -1610,17 +1370,14 @@
       },
       beforeOpen: () => { controls.closeAll(false); if (tileMenu) tileMenu.close(); },
       actions: {
-        // From the menu "Set" always sets (at this moment); the A / B keys toggle (media/player.js MENU_ACTIONS).
         playPause: () => act.playPause(), loop: () => act.loop(), setA: () => markAB('a', true), setB: () => markAB('b', true),
         clearAB: () => act.clearAB(), copyFrame: () => act.copyFrame(), saveFrame: () => act.saveFrame(),
         copyTime: () => act.copyTime(), startCompare: () => act.capture(),
-        // Add to Compare never turns a running capture off: with capture on it picks the next video instead.
         addToCompare: () => { if (tab().capture) act.pickVideo(); else act.capture(); },
         keys: () => controls.openSheet(cogBtn), cog: () => controls.show('main', cogBtn),
       },
     });
 
-    // ---- the tiles' right-click menu (media/player-ui-tiles.js createTileMenu), N >= 2 ----
     if (Tiles) {
       tileMenu = Tiles.createTileMenu({
         doc, win, menuEl: tileMenuEl, ui: UI_PRIM,
@@ -1632,7 +1389,7 @@
             case 'setClock': act.setClock(id); break;
             case 'setSound': act.setSound(id); break;
             case 'offset': act.openTile(id); break;
-            // The page copies the tile's PNG itself (the host has no image clipboard); it toasts, or saves instead.
+            // The host has no image clipboard: the page copies the tile's PNG itself.
             case 'copyFrame': if (frameExport && hasSnapshot) void frameExport.copyFrame(id); else postHost({ type: 'saveFrame', clipId: id }); break;
             case 'copyTime': act.copyTileTime(id); break;
             case 'replace': act.replace(id); break;
@@ -1647,7 +1404,6 @@
       });
       cleanups.push(() => tileMenu.dispose());
     }
-    /** The tile under a pointer event (Split Wipe: the side of the divider), or null. */
     const tileIdAt = (/** @type {any} */ e) => {
       if (!Tiles) return null;
       const v = Tiles.tileAt(e.target, e.clientX, { stageLeft: stageEl.getBoundingClientRect().left, split: splitInfo() });
@@ -1673,7 +1429,6 @@
       openTileMenu(id, e.clientX, e.clientY);
     });
 
-    // ---- actions (the bar, the keys, the menus and the panels all land here) ----
     function setRate(/** @type {number} */ r, refresh = true) {
       run([{ type: 'setRate', rate: W.VpeControls.clampRate(r) }], { render: { skipCells: true } });
       if (refresh) controls.refresh();
@@ -1683,10 +1438,6 @@
       controls.refresh();
       toast(pictureToastText(m));
     }
-    /**
-     * "Fill (126%)" like the single player (VpePicture.pictureToast): the mode and the percent of the video's pixels the
-     * first tile's picture shows, as inspect.js says it. Just the mode's name when the engine cannot tell the size.
-     */
     function pictureToastText(/** @type {string} */ m) {
       const P = W.VpePicture;
       if (!P || typeof P.name !== 'function') return m;
@@ -1702,18 +1453,16 @@
           const r = picRect(id, cell.w, cell.h);
           if (r && r.w > 0) pct = P.percent(r, { w: nat.width, h: nat.height }, Number(win.devicePixelRatio) || 1);
         }
-      } catch { /* no size yet: the name alone */ }
+      } catch {}
       return typeof P.pictureToast === 'function' ? P.pictureToast(m, pct, false) : P.name(m);
     }
-    /** A / B (and the panel's rows) toggle that end; `reset` (the right-click menu's "Set") always sets it here. */
     function markAB(/** @type {'a' | 'b' | null} */ which, reset = false) {
       const t = tab();
       const sec = t.frame / fps();
-      // The clip cuts at the pictures on screen (their own timestamps), not the slot the clock is at.
+      // Cut at the pictures on screen (their own timestamps), not at the clock's slot.
       const cap = captureMark(t);
       const pts = cap ? cap.pts : sec;
       const synthetic = cap ? cap.synthetic : false;
-      // The session keeps the marks (and says the toast); the page keeps the pictures they were set on.
       abPts.set(t.frame, { pts, synthetic });
       if (cap) abTileMarks.set(pts, cap.tiles);
       const v = session.transport.peek().ab;
@@ -1721,9 +1470,7 @@
       run([end ? { type: which && reset ? 'setAbMark' : 'toggleAbMark', end } : { type: 'clearAb' }], { kind: 'prefs' });
       controls.refresh();
     }
-    /** Zoom every tile by `factor` about a stage point (client coordinates); the picture under it stays put. */
     function zoomAt(/** @type {number} */ factor, /** @type {number | null} */ cx, /** @type {number | null} */ cy) {
-      // About the pointer on the tile it is over (CSS px from that tile's corner), else the clock tile's middle.
       const a = (cx !== null && cy !== null ? areaAt(cx, cy) : null) || pictureArea();
       if (!a) return;
       const r = stageEl.getBoundingClientRect();
@@ -1733,9 +1480,7 @@
       run([measureAt(a), { type: 'zoomBy', factor: Math.min(factor, S.ZOOM_MAX / z), ...(at ? { at } : {}) }]);
       controls.refresh();
     }
-    /** A jump of the arrow keys: seconds, or 'frame' (one frame, paused). */
     const jumpBy = (/** @type {number | string} */ v, /** @type {number} */ dir) => (v === 'frame' ? tp.step(dir) : act.skip(dir * Number(v)));
-    /** The video a − / + key nudges in Compare: the tile under the pointer, else the one the panel shows. */
     const nudgeTarget = () => {
       const h = hover ? hover.current() : null;
       const id = h !== null && h !== undefined ? idOfVid.get(h) : null;
@@ -1744,7 +1489,7 @@
     const act = {
       playPause: () => {
         if (vis) vis.forgetResume();
-        // The decoders hear it before N synchronous tile canvas redraws.
+        // The decoders hear it before the N synchronous tile canvas redraws.
         run([{ type: 'togglePlay' }], { render: { skipCells: true } });
         const t = tab();
         playBtn.classList.toggle('playing', t.playing);
@@ -1754,7 +1499,6 @@
         flashPlay(t.playing);
       },
       skip: (/** @type {number} */ sec) => tp.seek(tab().frame + Math.round(sec * fps())),
-      /** J / L: ten seconds, with the toast the player shows. */
       skipKey: (/** @type {number} */ sec) => { act.skip(sec); toast(`${sec > 0 ? '+' : ''}${sec} s`); },
       jump: (/** @type {{ dir: number, shift?: boolean }} */ o) => jumpBy(o.shift ? JUMP.shift : JUMP.arrow, o.dir),
       stepButton: (/** @type {number} */ dir) => stepBy(W.VpeControls, stepPrefs(), dir, { step: (n) => tp.step(n), skip: (sec) => act.skip(sec) }),
@@ -1765,15 +1509,12 @@
         if (pt && pt.frame !== undefined) tp.seek(pt.frame);
       },
       rateStep: (/** @type {number} */ d) => { setRate(prefs.rate + d * W.VpeControls.SPEED_STEP); toast(W.VpeControls.speedText ? W.VpeControls.speedText(prefs.rate) : `${prefs.rate}×`); },
-      /** The reset badge: back to one set speed. */
       rateSet: (/** @type {number} */ r) => { setRate(r); toast(W.VpeControls.speedText ? W.VpeControls.speedText(prefs.rate) : `${prefs.rate}×`); },
       volumeStep: (/** @type {number} */ d) => { act.volume(prefs.volume + d); toast(`Volume ${Math.round(prefs.volume * 100)}%`); },
-      /** T: the shown time as m:ss.mmm (VpePlayerUiTools copyTimestamp), else in the bar's time format. */
       copyTime: () => {
         if (frameExport) { frameExport.copyTimestamp(); return; }
         const text = fmt(tab().frame); postHost({ type: 'copyText', text }); toast(`Copied ${text}`);
       },
-      /** Shift+C: a link to this frame (the host turns it into a vscode:// URL). */
       copyLink: () => { if (frameExport) frameExport.copyLink(); else postHost({ type: 'copyLink' }); },
       copyTileTime: (/** @type {string} */ id) => {
         const t = tab();
@@ -1781,7 +1522,6 @@
         postHost({ type: 'copyText', text });
         toast(`Copied ${text}`);
       },
-      // One video: the page grabs the frame itself (VpePlayerUiTools); Compare's view is the host's to save.
       saveFrame: () => { if (frameExport && hasSnapshot && single()) void frameExport.saveFrame(); else postHost({ type: 'saveFrame' }); },
       prevFrame: () => tp.step(-1),
       nextFrame: () => tp.step(1),
@@ -1792,18 +1532,15 @@
       },
       volume: (/** @type {number} */ v) => {
         const vol = Math.max(0, Math.min(1, v));
-        // The slider at 0 mutes; any other volume unmutes.
         run([{ type: 'setVolume', volume: vol }, ...(vol === 0 ? [{ type: 'setMuted', muted: true }] : [])]);
       },
       loop: () => {
-        // The session says Loop on / off itself.
         run([{ type: 'toggleLoop' }], { kind: 'prefs' });
         if (rail) rail.refreshOnEnd();
         controls.refresh();
       },
       setA: () => markAB('a'),
       setB: () => markAB('b'),
-      /** A dragged pin: end `which` set at clock frame `f` (the position stays). */
       setMarkAt: (/** @type {'a' | 'b'} */ which, /** @type {number} */ f) => {
         const sec = f / fps();
         abPts.set(f, { pts: sec, synthetic: false });
@@ -1811,7 +1548,6 @@
         controls.refresh();
       },
       clearAB: () => {
-        // The session says it when there was a range to clear.
         if (ab.isSet()) run([{ type: 'clearAb' }]);
         else { ab.clear(); abTileMarks.clear(); render(); toast('A–B range cleared'); }
         controls.refresh();
@@ -1827,28 +1563,21 @@
         setPicture(PICTURE_MODES[(PICTURE_MODES.indexOf(/** @type {any} */ (t.picMode)) + 1) % PICTURE_MODES.length]);
       },
       copyFrame: () => {
-        // The page copies the PNG itself (the host has no image clipboard); without a clipboard it saves instead.
+        // The host has no image clipboard: the page copies the PNG itself.
         if (frameExport && hasSnapshot && single()) { void frameExport.copyFrame(); return; }
         postHost({ type: 'copyFrame' }); toast(tab().tiles.length > 1 ? 'View copied' : 'Frame copied');
       },
-      /** C (one video): subtitles on / off; with none, ⚙ › Subtitles (to load a file). */
       cc: () => {
         if (!subs || !single()) return false;
         subsToggle();
         return true;
       },
-      /** W: the scopes (luma waveform, RGB parade, vectorscope, histogram, off). */
       scopes: () => { if (!insp) return false; insp.cycleScopes(); return true; },
       fullscreen: () => run([{ type: 'toggleFullscreen' }]),
       info: () => controls.toggle('info', infoBtn),
       keys: () => controls.toggleSheet(),
       gotoBox: () => { if (gotoBox) gotoBox.open(); else return false; return true; },
-      /**
-       * Esc closes one thing, innermost first: a tile drag, a pending "Remove?", the tile menu, the panels and the
-       * player menu, the notice banner, the inspection tools (inspector, scopes, X-ray), Sync offsets, the Spotlight,
-       * last Capture (Add from the Explorer, docs/PRODUCT.md "Add Mode": Esc turns it off; the host is told).
-       * Nothing left: false, and the key goes to VS Code.
-       */
+      /** Esc closes the innermost open thing; false when nothing is open, so the key goes to VS Code. */
       escape: () => {
         const t = tab();
         if (tileDrag && tileDrag.isDragging()) { tileDrag.cancel(); return true; }
@@ -1886,7 +1615,6 @@
         announce(`Swapped: ${clipName(n.tiles[0])} is A, ${clipName(n.tiles[1])} is B`);
         return true;
       },
-      /** Move a tile one slot earlier (-1) or later (1): the ▲ / ▼ buttons. */
       move: (/** @type {string} */ id, /** @type {number} */ d) => {
         const t = tab();
         const from = t.tiles.indexOf(id);
@@ -1899,10 +1627,8 @@
         const t = tab();
         if (t.tiles.length <= 1 || !t.tiles.includes(id)) return;
         run([{ type: 'removeClip', clipId: id }]);
-        // Down to one video, the session says 'Back to single video' itself.
         if (tab().tiles.length > 1 && !tab().tiles.includes(id)) toast(`Removed ${clipName(id)}`);
       },
-      /** A pending "Remove?" goes (Esc, the pointer left its tile, a drag began). */
       disarmRemove: () => run([{ type: 'setRemoveConfirm', clipId: null }]),
       offsetUnit: (/** @type {string} */ id, /** @type {string} */ u) => run([{ type: 'setOffsetUnit', clipId: id, unit: u }]),
       resetOffset: (/** @type {string} */ id) => {
@@ -1910,7 +1636,6 @@
         toast(`${letterOf(tab(), id)} in step`);
       },
       heroRatio: (/** @type {number} */ r) => run([{ type: 'setHeroRatio', ratio: r }]),
-      /** The tile's remove button: from 3 videos on the first click asks "Remove?" and the second removes. */
       removeClick: (/** @type {string} */ id) => {
         const t = tab();
         if (t.tiles.length > 2 && t.removeConfirmId !== id) { run([{ type: 'setRemoveConfirm', clipId: id }]); announce(`Remove ${clipName(id)}? Click again to remove`); return; }
@@ -1945,7 +1670,6 @@
         if (t.tiles.length < 2) return;
         run([{ type: 'leaveCompare', keepId: t.clockId || t.tiles[0] }]);
       },
-      /** − / +: Compare nudges the hovered (else the selected) tile; the single player zooms. */
       minus: () => { if (tab().tiles.length >= 2) act.nudge(nudgeTarget(), -1); else zoomAt(1 / ZOOM_STEP, null, null); },
       plus: () => { if (tab().tiles.length >= 2) act.nudge(nudgeTarget(), 1); else zoomAt(ZOOM_STEP, null, null); },
       zoomAt: (/** @type {number} */ factor, /** @type {number} */ cx, /** @type {number} */ cy) => zoomAt(factor, cx, cy),
@@ -1954,11 +1678,9 @@
       nextVideo: () => goNeighbour(rail, postHost, 1),
       prevVideo: () => goNeighbour(rail, postHost, -1),
     };
-    /** The capture banner's and the add slot's "pick a video": the Folder Rail, else the host's picker. */
     const openPicker = () => { if (rail) rail.open(); else act.pickVideo(); };
     /** @type {Record<string, (...a: any[]) => any>} */
     const dispatchTable = act;
-    /** Adapts keyboard actions that differ from their button equivalents. */
     /** @type {Record<string, (arg: any, e: any) => any>} */
     const keyTable = {};
     for (const [name, f] of Object.entries(act)) {
@@ -1968,7 +1690,6 @@
     keyTable.skip = (/** @type {number} */ sec) => act.skipKey(sec);
     keyTable.fullscreen = (/** @type {any} */ _arg, /** @type {any} */ e) => { if (!e || !e.repeat) act.fullscreen(); };
 
-    // ---- the real #bar ----
     const onClick = (/** @type {any} */ el, /** @type {(e?: any) => void} */ fn) => listen(el, 'click', fn);
     bindButtons([
       [cmpBtn, act.capture, true], [splitBtn, () => act.layout(tab().layout === 'split' ? 'grid' : 'split'), true],
@@ -1991,8 +1712,7 @@
       e.preventDefault(); e.stopPropagation(); act.nextVideo();
     });
     if (volEl) listen(volEl, 'input', () => act.volume(Number(volEl.value)));
-    // A drag on the seek bar or the volume keeps going off its edges, even outside the webview (media/range-drag.js:
-    // pointer capture). Pointer and keyboard values go through seekMapper so clicks/drags commit the hover tip's frame.
+    // Pointer and key values go through seekMapper so a click or drag commits the hover tip's frame.
     const mapSeekPointer = (/** @type {number} */ clientX, /** @type {{ left: number, width: number }} */ rect) => {
       const pt = seekMapper.fromClientX(clientX, rect, seekTimeline());
       return pt && pt.frame !== undefined ? pt.frame : NaN;
@@ -2003,8 +1723,7 @@
     };
     const RangeDrag = W.VpeRangeDrag || null;
     seekDrag = RangeDrag ? RangeDrag.bindSeek(seekEl, {
-      // With seek-bar thumbnails active, hold the main picture while dragging and seek on release (commit).
-      preview: (/** @type {number} */ f) => { if (!thumbCanvas) act.seek(f); else render({ skipCells: true }); }, // the time follows the slider
+      preview: (/** @type {number} */ f) => { if (!thumbCanvas) act.seek(f); else render({ skipCells: true }); },
       finish: () => render(),
       commit: (/** @type {number} */ f) => act.seek(f),
       mapPointer: mapSeekPointer,
@@ -2029,9 +1748,7 @@
     volDrag = RangeDrag && volEl ? RangeDrag.bind(volEl) : null;
     if (volDrag && W.VpeControls.holdVolumeOpen) W.VpeControls.holdVolumeOpen(volEl);
     cleanups.push(() => { if (seekDrag) seekDrag.stop(); if (volDrag) volDrag.stop(); });
-    // The wheel over the speed button walks the presets (Shift: steps of 0.05) and opens the speed popover for a
-    // moment instead of a toast (controls.peek); over the volume it steps the volume (media/player.js). Chromium turns Shift+wheel into a
-    // horizontal scroll, hence deltaX. A touchpad sends many small deltas: a preset needs a notch's worth of them.
+    // Chromium turns Shift+wheel into a horizontal scroll, hence deltaX.
     if (rateBtn) {
       let wheelAcc = 0;
       listen(rateBtn, 'wheel', (/** @type {WheelEvent} */ e) => {
@@ -2049,7 +1766,6 @@
         controls.peek('speed', rateBtn);
       }, { passive: false });
     }
-    // The reset badge above the speed button: back to 1×; focus moves to the speed button as the badge goes away.
     if (rateReset) {
       listen(rateReset, 'click', (/** @type {MouseEvent} */ e) => {
         e.stopPropagation();
@@ -2064,7 +1780,6 @@
         act.volumeStep(dir * 0.05);
       }));
     }
-    // Dragging an A–B pin moves that end to the nearest frame: the same helper as media/player.js and media/compare.js.
     if (W.VpeAbLoop.bindPin) {
       bindAbPins(W.VpeAbLoop, { a: abA, b: abB, seek: seekEl, tip: tipEl }, {
         signal,
@@ -2079,7 +1794,6 @@
       });
     }
 
-    // ---- seek bar hover tip and thumbnail (media/player-ui-input.js) ----
     /** @type {any} */
     let thumbCanvas = null;
     if (Input && tipEl && typeof engine.thumbnail === 'function') {
@@ -2107,8 +1821,6 @@
       },
     }) : null;
 
-    // ---- Spotlight splitter (along tab.dock) and Split Wipe divider ----
-    /** When a splitter drag ended: the click that follows is not a play / pause. */
     let splitterEndedAt = -Infinity;
     if (splitterEl) {
       /** @type {{ id: number } | null} */
@@ -2142,7 +1854,6 @@
       listen(splitterEl, 'pointercancel', endS);
       listen(splitterEl, 'click', (/** @type {any} */ e) => e.stopPropagation());
       listen(splitterEl, 'dblclick', (/** @type {any} */ e) => { e.stopPropagation(); act.heroRatio(S.HERO_DEFAULT); });
-      // The same keys as Compare's splitter (media/compare.js): arrows along the dock, Shift for big steps, Home / End.
       listen(splitterEl, 'keydown', (/** @type {KeyboardEvent} */ e) => {
         const next = spotlightKeyRatio(e, tab().dock, tab().heroRatio, 0.1, 0.9);
         if (next === null) return;
@@ -2150,7 +1861,6 @@
         act.heroRatio(next);
       });
     }
-    // The Split Wipe divider: the same binding as media/compare.js, over the picture as shown (letterboxing).
     /** @type {{ x: number, y: number, w: number, h: number } | null} */
     let lastSplitPic = null;
     bindSplitDivider(dividerEl, {
@@ -2161,14 +1871,12 @@
       onDragEnd: (moved) => { if (moved) splitterEndedAt = Date.now(); },
       listen: (el, type, fn) => listen(el, type, fn),
     });
-    /** Split Wipe for the tile modules: [A, B] video numbers and the divider over the picture. */
     const splitInfo = () => {
       const t = tab();
       if (t.layout !== 'split' || t.tiles.length !== 2 || !lastSplitPic) return null;
       return { tiles: [vid(t.tiles[0]), vid(t.tiles[1])], picX: lastSplitPic.x, picW: lastSplitPic.w, ratio: t.split };
     };
 
-    // ---- the tile under the pointer: a pending "Remove?" is cancelled when the pointer leaves its tile ----
     const hover = Tiles ? Tiles.hoverTracker({
       cellsEl, stage: stageEl, getSplit: splitInfo,
       onChange: (/** @type {number | null} */ _next, /** @type {number | null} */ prev) => {
@@ -2178,7 +1886,6 @@
     }) : null;
     if (hover) cleanups.push(() => hover.dispose());
 
-    // ---- tile drag: reorder, Spotlight swap, Spotlight edge dock (media/player-ui-tiles.js bindTileDrag) ----
     /** @type {{ order: string[], dock: string, video: number, dx: number, dy: number } | null} */
     let preview = null;
     /** @type {any} */
@@ -2196,13 +1903,11 @@
       Object.assign(skeletonEl.style, { left: `${sk.rect.x}px`, top: `${sk.rect.y}px`, width: `${sk.rect.w}px`, height: `${sk.rect.h}px` });
       skeletonEl.firstChild.textContent = sk.label;
     };
-    /** Drag order: the Spotlight main tile first (the tile module's hero is order[0]), then the slots. */
     const dragOrder = () => {
       const t = tab();
       const ids = t.layout === 'spotlight' && t.spotlightId ? [t.spotlightId, ...t.tiles.filter((x) => x !== t.spotlightId)] : t.tiles;
       return ids.map(vid);
     };
-    /** A tab drawn in `order` (video numbers) with `dock`: the state the drop would make. */
     const tabFor = (/** @type {number[]} */ order, /** @type {string} */ dock) => {
       const t = tab();
       const ids = order.map((v) => /** @type {string} */ (idOfVid.get(v)));
@@ -2261,9 +1966,8 @@
     }) : null;
     if (tileDrag) cleanups.push(() => tileDrag.dispose());
 
-    // ---- wheel: step while paused, Ctrl+wheel zoom about the pointer, drag to pan a zoomed picture ----
     let panLast = { dx: 0, dy: 0 };
-    /** The tile a pan began on: the drag moves its picture under the pointer. @type {any} */
+    /** @type {any} */
     let panArea = null;
     const wheelPan = inputAdapter.bindStageGestures({
       stage: stageEl, win,
@@ -2278,7 +1982,6 @@
       },
       isBlocked: () => !!(tileDrag && tileDrag.isDragging()),
       getZoom: () => tab().zoom,
-      // The wheel's own jump sizes (jump.wheel, jump.wheelShift): a frame by default, Shift+wheel a second.
       onStepWheel: (/** @type {number} */ dir, /** @type {boolean} */ shift) => jumpBy(shift ? JUMP.wheelShift : JUMP.wheel, dir),
       onZoomWheel: (/** @type {number} */ factor, /** @type {number} */ cx, /** @type {number} */ cy) => zoomAt(factor, cx, cy),
       onPanStart: (/** @type {{ clientX: number, clientY: number }} */ e) => {
@@ -2292,11 +1995,9 @@
         run([...(panArea ? [measureAt(panArea)] : []), { type: 'panBy', dx: ddx, dy: ddy }]);
       },
     });
-    /** The click after a tile drag, a pan or a splitter drag is its release, not a play / pause. */
     const consumeDragClick = () => (tileDrag && tileDrag.wasRecentDrag())
       || (wheelPan && wheelPan.wasRecentPan()) || Date.now() - splitterEndedAt < DRAG_CLICK_MS;
 
-    // ---- auto-pause hidden tabs and the go-to box ----
     const vis = Input ? Input.createVisibilityController({
       doc, win, playback: transport.createVisibilityPlayback(!doc.hidden),
       isPlaying: () => tab().playing,
@@ -2328,28 +2029,22 @@
       cleanups.push(() => gotoBox.dispose());
     }
 
-    // ---- tools (media/player-ui-tools.js): the notice banner, inspection, subtitles, frame save / copy / export ----
     const hostPort = { postMessage: (/** @type {any} */ m) => postHost(m) };
     const hasSnapshot = typeof engine.snapshot === 'function';
-    /** An optional engine method as a plain function (missing ones stay undefined: the tools then say so). */
     const engineFn = (/** @type {string} */ name) => {
       const e = /** @type {any} */ (engine);
       return typeof e[name] === 'function' ? (/** @type {any[]} */ ...a) => e[name](...a) : undefined;
     };
-    /** The engine as the tool controllers read it: a still of the shown frame as bytes, frame k shown paused. */
     const toolEngine = {
       statsText: engineFn('statsText'), packetIndex: engineFn('packetIndex'), chapters: engineFn('chapters'),
       pixelAt: engineFn('pixelAt'),
       snapshot: hasSnapshot ? (/** @type {string} */ id) => {
         const bytes = (/** @type {any} */ s) => (s && s.data !== undefined ? s.data : s);
-        // An exact frame comes from the extension host (Live transcode): the still is then a promise.
+        // Live transcode: the exact frame comes from the extension host, so the still is a promise.
         const s = /** @type {any} */ (engine).snapshot(id, shownOf(tab(), id).frame);
         return s && typeof s.then === 'function' ? s.then(bytes) : bytes(s);
       } : undefined,
-      /**
-       * Frame k of clip `id`, paused. With a decoder (engine.showFrame) the answer waits for the frame it really
-       * presented (VFR or gapped video can land on a neighbour), and the bar then shows that one.
-       */
+      /** Waits for the frame the decoder really presented: VFR or gapped video can land on a neighbour. */
       showFrame: (/** @type {string} */ id, /** @type {number} */ k, /** @type {any} */ opts) => {
         if (typeof engine.showFrame !== 'function') {
           tp.seek(k, { pause: true });
@@ -2361,18 +2056,14 @@
           if (typeof f !== 'number' || !Number.isFinite(f)) return null;
           const t = tab();
           if (!disposed && !(signal && signal.aborted) && t.tiles.includes(id)) {
-            // The decoder is there already: the position follows, nothing is told back.
+            // The decoder is there already: nothing is told back.
             inSession(() => session.handlePlaybackEvent({ type: 'frame', clipId: t.clockId || t.tiles[0], frame: clockFrameOf(t, id, f) }));
           }
           return f;
         });
       },
     };
-    /**
-     * Before an exact pixel tool or a still: offer the full-resolution picture once (media/player.js exactTool),
-     * unless the page fetches that tool's exact frames from the host itself (engine.exactFrames: Live transcode keeps
-     * playing, docs/PRODUCT.md). @param {string} [tool] 'inspector', 'scopes', 'save', 'copy', 'export'
-     */
+    /** @param {string} [tool] */
     const exactTool = (tool) => {
       if (!notices || typeof engine.pictureInfo !== 'function') return;
       const id = tab().tiles[0];
@@ -2381,7 +2072,6 @@
       const info = engine.pictureInfo(id);
       if (info) notices.maybeShowReducedRes(info);
     };
-    /** The saved state: debounced, and only when the page has a store (persist runs on every change). */
     const snapshotState = () => {
       const t = tab();
       return {
@@ -2410,7 +2100,7 @@
       const noticeEl = $('notice');
       if (noticeEl) {
         notices = Tools.createNoticeController({
-          // create() routes Esc itself (escape: the banner after the panels), so the banner adds no key listener.
+          // create() routes Esc itself (the banner after the panels): no key listener here.
           doc: {
             createElement: (/** @type {string} */ t) => doc.createElement(t),
             get activeElement() { return doc.activeElement; },
@@ -2427,12 +2117,10 @@
       }
       const calloutEl = $('capCallout');
       if (calloutEl && Tools.createCalloutController) {
-        // The overlay engine (media/ui/floating.ts) puts it in the top layer next to the "Adding videos" button.
         const engine = () => /** @type {any} */ (W.VpeWebviewUi && W.VpeWebviewUi.positionAnchored ? W.VpeWebviewUi : null);
         callout = Tools.createCalloutController({
           doc, el: calloutEl, onAnnounce: announce,
           place: (/** @type {any} */ el) => {
-            // At once above the button's right edge; the overlay engine then keeps it there (flip / shift / resize).
             const r = cmpBtn.getBoundingClientRect ? cmpBtn.getBoundingClientRect() : null;
             if (r && r.width) {
               el.style.left = `${Math.max(8, r.right - el.offsetWidth)}px`;
@@ -2451,14 +2139,13 @@
       insp = Tools.createInspectionController({
         doc, win, engine: toolEngine, host: hostPort,
         widgets: { ...iw, stats: iw.stats || $('stats') || ownEl('pre', 'stats') },
-        // Compare: the tile under the pointer, else the one the panel shows.
         getActiveClip: () => (single() ? tab().tiles[0] : nudgeTarget()),
         getFrame: () => ({ frame: tab().frame, t: tab().frame / fps() }),
         onToast: toast,
         onSeek: (/** @type {number} */ sec) => tp.seek(Math.round(sec * fps())),
         onBeforeInspect: exactTool,
         isSingle: single,
-        listen: false, // the page's key handler routes the tool keys (keyCommand has W and X, Esc has an order)
+        listen: false, // The page's key handler routes the tool keys (Esc has an order).
       });
       cleanups.push(() => insp.dispose());
       frameExport = Tools.createFrameExportController({
@@ -2480,7 +2167,6 @@
       });
       cleanups.push(() => frameExport.dispose());
     }
-    // ---- subtitles: the session's tracks and look, the overlay over the picture, the CC popover ----
     {
       const Sess = W.VpeSession;
       const subsEl = $('subs');
@@ -2514,16 +2200,11 @@
       });
       cleanups.push(() => { offSubs(); subs.dispose(); });
     }
-    /** C: on / off; with no track, ⚙ › Subtitles to load a file (C again closes it). */
     function subsToggle() {
       if (subs.state.peek().ccVisible) { subs.toggle(); return; }
       if (controls.view() === 'subs') controls.close(true); else controls.show('subs', cogBtn);
     }
-    /**
-     * The bottom text rises clear of what covers the picture's bottom: the bar floating over it (fullscreen, not
-     * idle) and the open Subtitles popover.
-     * @param {{ top: number, height: number }} pic
-     */
+    /** @param {{ top: number, height: number }} pic */
     function subsLift(pic) {
       const bottom = pic.top + pic.height;
       let lift = 0;
@@ -2537,10 +2218,6 @@
       }
       return lift;
     }
-    /**
-     * The cues of the shown time over the picture (one video). Picture subtitles use the decoder's own time and
-     * generation when the page has them (engine.subtitleFrame), text the shown frame.
-     */
     function renderSubs() {
       if (!subs || disposed) return;
       const t = tab();
@@ -2572,7 +2249,6 @@
         cues, picture, visible, liftPx: picture ? subsLift(picture) : 0, sizePct: st.sizePct, background: st.background,
       });
     }
-    /** A click on the picture with the pixel inspector on copies the pixel under it (picture coordinates). */
     const pickPixel = (/** @type {any} */ e, /** @type {string} */ id) => {
       const t = tab();
       const sr = stageEl.getBoundingClientRect();
@@ -2587,14 +2263,12 @@
       return insp.pickAt(x, y);
     };
 
-    // ---- lifecycle (media/player-ui-lifecycle.js): prefs sync, frame links / resume, rail handoff, overlay ----
     if (Life) {
-      /** Without a store the prefs still sync between tabs; nothing is written. */
       let mem = {};
       const memStore = { getState: () => mem, setState: (/** @type {any} */ s) => { mem = s; } };
       prefsSync = Life.createPrefsSync({
         win, host: hostPort, storage: storage || memStore,
-        // Another tab changed a shared pref: apply it quietly (drawBar's publish then finds nothing new).
+        // Apply quietly: drawBar's publish then finds nothing new.
         onApplyPlaybackPrefs: (/** @type {any} */ p) => {
           if (p.timeMode !== undefined) prefs.timeMode = p.timeMode;
           if (p.stepSize !== undefined) prefs.stepSize = p.stepSize;
@@ -2605,13 +2279,12 @@
           if (p.volume !== undefined) shared.volume = p.volume;
           if (p.rate !== undefined) shared.rate = W.VpeControls.clampRate(p.rate);
           inSession(() => session.handleHostEvent({ type: 'prefs', prefs: shared }), { kind: 'prefs' });
-          // Applying the subtitle look redraws the bar, which reads the session rate and volume.
+          // Order: the subtitle look redraws the bar, which reads the session rate and volume.
           if (subsSettings && (p.subSize !== undefined || p.subBg !== undefined)) {
             subsSettings.applyShared({ sizePct: p.subSize, background: p.subBg });
           }
           controls.refresh();
         },
-        // VS Code's settings changed: the jump sizes, what the step buttons step, Live transcode.
         onApplyLivePrefs: (/** @type {any} */ p) => {
           if (typeof p.autoplay === 'boolean') prefs.autoplay = p.autoplay;
           if (p.jump) {
@@ -2632,7 +2305,7 @@
       prefsSync.seed(playbackPrefsNow());
       cleanups.push(() => { if (storage) prefsSync.saveNow(snapshotState()); prefsSync.dispose(); });
       gotoResume = Life.createGotoAndResume({
-        // A frame link opens paused on its frame (1-based in links, 0-based in the state).
+        // Links are 1-based, the state 0-based.
         onSeek: (/** @type {any} */ g) => tp.seek('frame' in g ? g.frame - 1 : Math.round(g.time * fps()), { pause: true }),
         onSetLayout: (/** @type {string} */ m) => { if (!single()) act.layout(m); },
         onToast: toast,
@@ -2657,7 +2330,6 @@
       });
       cleanups.push(() => bridge.dispose());
     }
-    /** The tile size the host decodes for (native ffmpeg scales to it): the first cell, in device pixels. */
     let lastTileSizeKey = /** @type {string | null} */ (null);
     const tileNow = () => {
       const t = tab();
@@ -2670,14 +2342,11 @@
         : null;
       const w = Math.round((pic && pic.w > 0 ? pic.w : c.w) * dpr);
       const h = Math.round((pic && pic.h > 0 ? pic.h : c.h) * dpr);
-      // Compare: each tile's own cell (a Spotlight's side tiles are smaller than its hero), so the host decodes every
-      // native tile at its cell's size (src/unified-session.js keeps them per clip).
       const tiles = ui.isMulti
         ? ui.cells.map((/** @type {any} */ x) => ({ clipId: x.clipId, w: Math.round(x.w * dpr), h: Math.round(x.h * dpr) }))
         : undefined;
       return { w, h, n: ui.n, layout: ui.effectiveLayout, zoom: t.zoom, rate: prefs.rate, actual: t.picMode === 'actual', ...(tiles ? { tiles } : {}) };
     };
-    /** Layout, size, zoom or speed changed: tell the host after a quiet spell. */
     const checkTileSize = () => {
       if (!bridge) return;
       const tile = tileNow();
@@ -2686,7 +2355,6 @@
       lastTileSizeKey = key;
       if (tile) bridge.scheduleTileSize(tileNow, prefs.transcodeMode !== 'always');
     };
-    /** The clip this single page shows: the rail learns its size once, a waiting handoff may apply, X-ray reloads. */
     let lastSeedId = /** @type {string | null} */ (null);
     const seedClip = () => {
       const t = tab();
@@ -2701,9 +2369,8 @@
       railCtl.markReady();
     };
 
-    /** Keys of the tool controllers: inspection (W, X with one video, Shift+X, Shift+I, { }, PageUp / PageDown) and subtitles. */
     const INSPECT_KEYS = new Set(['w', 'W', 'x', 'X', 'I', '{', '}', 'PageUp', 'PageDown']);
-    /** V next track (Shift+V on / off), G / H the delay. @type {Record<string, () => void>} */
+    /** @type {Record<string, () => void>} */
     const SUB_KEYS = {
       v: () => subs.next(), V: () => subs.toggle(), g: () => subs.adjustDelay(-1), G: () => subs.adjustDelay(-1),
       h: () => subs.adjustDelay(1), H: () => subs.adjustDelay(1),
@@ -2715,7 +2382,6 @@
       }
       if (e.shiftKey && (e.key === 'C' || e.key === 'c') && !e.ctrlKey && !e.altKey) { act.copyLink(); return true; }
       if (insp && INSPECT_KEYS.has(e.key) && insp.handleKey(e)) { controls.refresh(); return true; }
-      // C: subtitles on / off, or (no track yet) Settings › Subtitles to load a file; C again closes it.
       if (subs && single() && (e.key === 'c' || e.key === 'C') && !e.shiftKey) { subsToggle(); return true; }
       const subKey = subs && single() && Object.prototype.hasOwnProperty.call(SUB_KEYS, e.key) ? SUB_KEYS[e.key] : undefined;
       if (subKey) { subKey(); return true; }
@@ -2742,11 +2408,9 @@
       onUnhandledEscape(e) { fullscreenChrome.onUnhandledEscape(e); },
     });
 
-    // ---- drag & drop a video file onto the player to compare ----
     const dropHintEl = $('dropHint');
     let dragDepth = 0;
     const hasDropUri = (/** @type {any} */ dt) => {
-      // URLs and image sequences compare with nothing (the host refuses too): no hint, the drop goes on to VS Code.
       const fileOnly = tab().tiles.every((/** @type {string} */ id) => {
         const c = /** @type {any} */ (engine.getClip(id) || {});
         return (c.sourceKind || c.kind || 'file') === 'file';
@@ -2772,7 +2436,7 @@
           try {
             const arr = JSON.parse(raw);
             if (Array.isArray(arr)) for (const u of arr) if (typeof u === 'string' && u && !out.includes(u)) out.push(u);
-          } catch { /* ignore */ }
+          } catch {}
         }
       }
       return out;
@@ -2802,26 +2466,19 @@
       postHost({ type: 'compareDrop', uris });
     });
 
-    // ---- the stage: one cell per tile, from deriveUi ----
-    // Cells are kept per clip while the structure (single / multi, Split or not) holds, so a click lands mid-playback
-    // and reorder, swap, dock and layout changes glide the same elements (FLIP) instead of rebuilding them.
+    // Cells are kept per clip while the structure holds, so a click lands mid-playback and changes glide (FLIP).
     let lastCellsKey = '';
-    /** @type {Map<string, { cell: any, cv: any, ov: any, stats: any, move: any, frEl: any, offEl: any, ovKey: string, statsKey: string }>} */
+    /**
+     * @type {Map<string, { cell: any, cv: any, ov: any, stats: any, move: any, frEl: any, offEl: any, ovKey: string, statsKey: string }>}
+     */
     const cellNodes = new Map();
     /** @type {any} */
     let addSlotNode = null;
-    /** The pending single click of a tile (see DBLCLICK_MS). */
     let clickTimer = 0;
     const DBLCLICK_MS = 250;
-    // The cells are this controller's: they leave with it, so no click reaches a disposed controller.
     cleanups.push(() => { if (clickTimer) win.clearTimeout(clickTimer); cellNodes.clear(); cellsEl.textContent = ''; });
     const NOT_A_TILE_CLICK = 'button, .tile-stats, #menu';
 
-    /**
-     * A click on the picture that only ends something: the release of a drag or pan, or a press that closed a panel
-     * or a menu (their consumeDismiss: the press closed it before this click), or one that closes what is still open.
-     * True when the click is used up; it then neither plays / pauses nor enlarges.
-     */
     function dismissClick() {
       // Both are read (and reset) every time: a stale "dismissed" must not swallow a later click.
       const pressed = [controls, ctxMenu].map((x) => !!(x && typeof x.consumeDismiss === 'function' && x.consumeDismiss()));
@@ -2832,7 +2489,6 @@
       }
       return false;
     }
-    /** What on the stage is not the picture: its own controls, banners and boxes. */
     const NOT_THE_PICTURE = 'button, input, a, #notice, #goto, #splitter, #divider, #menu, #ctxmenu, .tile-stats';
     const unmutePill = $('unmutePill');
     const soundBlocked = () => {
@@ -2881,8 +2537,6 @@
       }
     }, true);
 
-    // One video: a click anywhere on the picture (the tile's canvas, the stage around a letterboxed picture, a
-    // subtitle) plays / pauses at once (no double-click wait: the double-click is fullscreen), as media/player.js.
     listen(stageEl, 'click', (/** @type {any} */ e) => {
       if (!single()) return;
       if (e.target && e.target.closest && e.target.closest(NOT_THE_PICTURE)) return;
@@ -2896,7 +2550,6 @@
       act.fullscreen();
     });
 
-    /** The clock frame at which tile `id` shows its frame `f` (shownOf the other way round). */
     function clockFrameOf(/** @type {any} */ t, /** @type {string} */ id, /** @type {number} */ f) {
       const off = S.getOffset(t, id);
       const r = clipFps(id);
@@ -2904,7 +2557,6 @@
       return Math.round(((f - offFrames) / r) * (t.fps || fps()));
     }
 
-    /** The frame a tile shows at the clock frame (offset in frames or ms), and whether it is past either end. */
     let realised = /** @type {import('./playback/player').PlayerState | undefined} */ (undefined);
     function shownOf(/** @type {any} */ t, /** @type {string} */ id) {
       if (realised && id in realised.outOfRange) {
@@ -2912,7 +2564,6 @@
       }
       const off = S.getOffset(t, id);
       if (typeof engine.shownFrame === 'function') {
-        // The clock frame counts frames of the clock tile: its rate goes along (Compare may mix 24 and 60 fps).
         const r = engine.shownFrame(id, t.frame, off, t.fps || fps());
         if (r && r.frame !== null) return { frame: r.frame, out: !!r.outOfRange };
         const f = t.frame + (off.unit === 'ms' ? Math.round((off.v / 1000) * clipFps(id)) : off.v);
@@ -2928,7 +2579,6 @@
       return { heard: selected && !blocked, blocked };
     }
 
-    /** One tile's overlay markup (Compare's pill, ⓘ, sound, remove, nudge, ▲ / ▼), as media/compare.js draws it. */
     function overlayHtml(/** @type {any} */ t, /** @type {any} */ r, /** @type {any} */ ui) {
       const id = r.clipId;
       const v = vid(id);
@@ -2966,7 +2616,6 @@
       void ui;
       return top + pill + nudge;
     }
-    /** The facts overlayHtml() reads, as the Preact overlay's props. */
     function overlayProps(/** @type {any} */ t, /** @type {any} */ r) {
       const id = r.clipId;
       const audio = hasAudio(id);
@@ -2993,7 +2642,6 @@
       }).join('');
     }
 
-    // One delegated click handler for every tile button: the overlays are rebuilt when their state changes.
     listen(cellsEl, 'click', (/** @type {any} */ e) => {
       const b = e.target && e.target.closest ? e.target.closest('[data-act]') : null;
       if (!b || !cellsEl.contains(b) || b.disabled) return;
@@ -3060,10 +2708,8 @@
             cell.appendChild(move);
           }
         }
-        // A tile's double-click enlarges it, so its single click waits out the double-click window: playback
-        // never stutters pause → play before the enlarge. One video (and Split) play at once, as media/player.js.
+        // A single click waits out the double-click (enlarge) window, so playback never stutters pause → play.
         const enlargeable = ui.isMulti && !split;
-        // One video: the stage's own click handler (pictureClick) takes it, wherever on the picture it lands.
         cell.addEventListener('click', (/** @type {any} */ e) => {
           if (!ui.isMulti) return;
           if (e.target && e.target.closest && e.target.closest(NOT_A_TILE_CLICK)) return;
@@ -3085,7 +2731,6 @@
         const slot = doc.createElement('div');
         slot.className = 'cell add';
         slot.innerHTML = '<button type="button" class="addcell">+ Add video</button>';
-        // Clicking the empty space around the compact button still toggles play/pause like any tile.
         slot.addEventListener('click', (/** @type {any} */ e) => {
           if (e.target && e.target.closest && e.target.closest('button')) return;
           if (dismissClick()) return;
@@ -3101,13 +2746,10 @@
     function renderCells(/** @type {any} */ t, /** @type {any} */ ui) {
       stageEl.classList.toggle('sync-mode', t.syncMode && ui.isMulti);
       cellsEl.classList.toggle('dense', ui.n >= DENSE_FROM);
-      // The structure: which clips, single or multi, Split or not, whether there is a "+ Add video" cell.
-      // Split Wipe's two cells differ by side (split-b is drawn clipped, on top, with the "no picture" note), so a Swap
-      // there builds them again in the new order; elsewhere the same cells glide to their new places.
+      // Split Wipe's two cells differ by side (split-b is clipped, on top), so a Swap there rebuilds them.
       const split = ui.effectiveLayout === 'split';
       const key = `${ui.isMulti ? 1 : 0}|${split ? 1 : 0}|${ui.addSlot ? 1 : 0}|${(split ? t.tiles.slice() : t.tiles.slice().sort()).join(',')}`;
       if (key !== lastCellsKey) { lastCellsKey = key; buildCells(ui); }
-      // A drag preview lays the cells out as the drop would (the state changes only on the drop).
       const lay = preview && ui.effectiveLayout !== 'split' ? S.deriveUi({ ...t, tiles: preview.order, dock: preview.dock, spotlightId: t.layout === 'spotlight' ? preview.order[0] : null }, stageSize()) : ui;
       const baseA = t.tiles[0] ? statsClip(t.tiles[0]) : null;
       const factsA = t.tiles[0] ? facts(t.tiles[0]) : null;
@@ -3121,7 +2763,6 @@
         entry.cell.style.transform = lifted && preview ? `translate(${preview.dx}px, ${preview.dy}px)` : (glide && glide.isActive() ? entry.cell.style.transform : '');
         entry.cell.style.zIndex = lifted ? '5' : '';
         entry.cell.dataset.letter = real.letter;
-        // Letterboxing: the tile chrome hugs the picture as shown (media/compare.js --pic-l / -r / -t / -b).
         const pic = typeof engine.pictureRect === 'function'
           ? picRect(r.clipId, at.w, at.h)
           : { x: 0, y: 0, w: at.w, h: at.h };
@@ -3148,7 +2789,6 @@
           if (ovKey !== entry.ovKey) {
             entry.ovKey = ovKey;
             const tileUi = /** @type {any} */ (globalThis).VpeWebviewUi;
-            // The Preact overlay (media/ui/TileOverlay.tsx) once the UI bundle has run; Node's fake-DOM tests build the string.
             if (tileUi && typeof tileUi.renderTileOverlay === 'function') tileUi.renderTileOverlay(entry.ov, overlayProps(t, real));
             else entry.ov.innerHTML = overlayHtml(t, real, ui);
             if (entry.move) entry.move.innerHTML = moveHtml(t, r.clipId);
@@ -3191,7 +2831,6 @@
       }
     }
 
-    /** The bar's own state (prefs-driven parts that do not need the stage size). */
     function drawBar() {
       const t = tab();
       const multi = t.tiles.length > 1;
@@ -3200,12 +2839,9 @@
         rateBtn.textContent = sp;
         rateBtn.setAttribute('aria-label', `Speed ${sp}`);
       }
-      // The reset badge only while the speed is not 1× (always visible then, so an off-normal speed is never missed).
       if (rateReset) rateReset.hidden = Math.abs(prefs.rate - 1) < 1e-6;
       if (picBtn && W.VpePicture) pictureButton(picBtn, W.VpePicture, t.picMode, multi ? 'all videos' : '');
       else if (picBtn) picBtn.dataset.mode = t.picMode;
-      // CC: one video only, and (with the subtitle controller) only once the clip has a track; until then C and
-      // ⚙ › Subtitles offer to load a file. Without the controller there are no tracks and CC stays off.
       if (tracksBtn) {
         const cc = subs ? subs.state.peek() : null;
         tracksBtn.hidden = multi || !cc || !cc.ccVisible;
@@ -3238,7 +2874,6 @@
       if (prevSize && nextSize) W.VpeControls.drawStepBadges([prevSize, nextSize], W.VpeControls.stepSizeOf(stepPrefs()));
       if (setABtn && setBBtn) W.VpeControls.drawRangeButtons(setABtn, setBBtn, ab);
       if (abMarks && abA && abB) W.VpeControls.drawRangeMarks(abMarks, abA, abB, ab.marks(t.maxFrame / fps()));
-      // Remote Live transcode status chip (#remoteLiveBtn): shows height, bitrate cap & ABR direction in remote windows.
       if (liveChipEl && typeof W.VpeControls.remoteChipState === 'function') {
         const tc = typeof /** @type {any} */ (engine).transcodeInfo === 'function'
           ? /** @type {any} */ (engine).transcodeInfo(t.clockId || t.tiles[0]) : null;
@@ -3254,19 +2889,16 @@
           liveChipEl.classList.toggle('adapting', !!st.adapting);
         }
       }
-      // The other tabs follow a changed volume, speed, time format or step size (unchanged values post nothing).
       if (prefsSync) prefsSync.publishPlaybackPrefs(playbackPrefsNow());
       checkTileSize();
     }
 
-    /** The folder capsule is a single-video control: hidden in Compare whatever the host's pos answer said. */
     function syncCapsule(/** @type {boolean} */ isMulti) {
       const folderCap = $('folderCap');
       if (folderCap && isMulti) folderCap.hidden = true;
       if (rail && typeof rail.setCompare === 'function') rail.setCompare(isMulti);
     }
 
-    /** The Spotlight splitter on the band between the main tile and the strip, along the dock. */
     function drawSplitter(/** @type {any} */ t, /** @type {any} */ ui) {
       if (!splitterEl) return;
       splitterEl.hidden = !ui.showSplitter || !ui.splitter;
@@ -3278,7 +2910,7 @@
       splitterEl.setAttribute('role', 'separator');
       splitterEl.setAttribute('tabindex', '0');
       splitterEl.setAttribute('aria-label', 'Spotlight size');
-      // The bar is 8 px wider than the gap so it is easy to grab (compare-grid spotlightLayout).
+      // 8 px wider than the gap, so it is easy to grab (compare-grid spotlightLayout).
       Object.assign(splitterEl.style, horiz
         ? { left: `${sp.x}px`, top: `${sp.y - 4}px`, width: `${sp.w}px`, height: `${sp.h + 8}px` }
         : { left: `${sp.x - 4}px`, top: `${sp.y}px`, width: `${sp.w + 8}px`, height: `${sp.h}px` });
@@ -3291,11 +2923,6 @@
     }
 
     let lastCmpBtnKey = '';
-    /**
-     * Add mode with one video: a callout at the bar's "Adding videos" button (docs/DESIGN.md, Building blocks), once per
-     * start of Add mode. Browse folder opens the Folder Rail (else the host's picker) and closes it; Stop adding ends Add
-     * mode; × or a press outside closes it until Add mode starts again. Esc ends Add mode (escape), which closes it too.
-     */
     let capCalloutSeen = false;
     function syncCaptureCallout(/** @type {boolean} */ want) {
       if (!callout) return;
@@ -3354,7 +2981,6 @@
       }
       syncCaptureCallout(ui.showCaptureBanner);
 
-      // Compare's layout buttons: Spotlight / Equal Grid (N >= 2), Split Wipe and Swap (N = 2).
       const layoutBtn = (/** @type {any} */ b, /** @type {boolean} */ show, /** @type {boolean} */ on) => {
         b.hidden = !show;
         b.classList.toggle('active', on);
@@ -3381,8 +3007,6 @@
       const isLive = !ui.isMulti && !!(/** @type {any} */ (engine.getClip(t.tiles[0]) || {}).live);
       seekEl.disabled = isLive;
       seekEl.max = String(t.maxFrame);
-      // While the seek bar is pressed or dragged it shows where the pointer is, not the decoder's last frame, and so does
-      // the time: the UI moves on the input even when the seek waits for the release (thumbnails: the picture is held).
       const dragging = !!(seekDrag && seekDrag.dragging());
       if (!dragging) seekEl.value = String(t.frame);
       const at = dragging ? Math.max(0, Math.min(t.maxFrame, Number(seekEl.value) || 0)) : t.frame;
@@ -3393,7 +3017,6 @@
       });
       if (nowEl) nowEl.textContent = rd.now;
       if (durEl) durEl.textContent = rd.dur;
-      // The seek slider speaks the clock tile's time (Compare: with its letter first).
       const letter = ui.isMulti ? letterOf(t, t.clockId) : undefined;
       // Empty (not hidden) with one video: the button's text is then the time alone.
       if (timeLetterEl) timeLetterEl.textContent = letter ? `${letter} ` : '';
@@ -3413,7 +3036,6 @@
       drawBar();
 
       syncCapsule(ui.isMulti);
-      // Subtitles belong to the single player: the cue of the shown time over the picture.
       renderSubs();
       seedClip();
       persist();
@@ -3422,20 +3044,16 @@
       if (env.onChange) env.onChange(ws, ui);
     }
 
-    // ---- playback clock: a decoder reports its frames and its end; without one (tickMs > 0) the page ticks ----
-    /** The decoder presented `frame` (clock frames): the bar and the stage follow, nothing is told back. */
     function decoderFrame(/** @type {number} */ frame) {
       if (disposed || !Number.isFinite(frame)) return;
       const t = tab();
       const wrap = transport.abWrap(ab, frame / fps(), t.playing);
-      // Reaching B, the session goes back to A: the decoder hears that seek as a restart.
+      // Reaching B wraps to A: the decoder hears that seek as a restart.
       inSession(() => session.handlePlaybackEvent({ type: 'frame', clipId: t.clockId || t.tiles[0], frame }), wrap !== null ? { as: 'restart' } : {});
     }
-    /** Play again from clock frame `f`: the decoder stopped at its end, so it hears the seek and the play. */
     function restartAt(/** @type {number} */ f) {
       run([{ type: 'seekFrame', frame: f }, { type: 'play' }], { as: 'restart' });
     }
-    /** The decoder paused by itself (its end, or decoding stopped) at `frame`: the session follows, the decoder hears nothing. */
     function endedAt(/** @type {number} */ frame) {
       const t = tab();
       inSession(() => {
@@ -3443,11 +3061,7 @@
         session.handlePlaybackEvent({ type: 'frame', clipId: t.clockId || t.tiles[0], frame });
       }, { as: 'presentation' });
     }
-    /**
-     * What the end of the file does, by the session's rules (the ones its 'ended' event then carries out): a range
-     * that loops (or A alone before the end) wins, then Loop; B alone on frame 0 or A on the last frame loop nothing.
-     * @param {import('./playback/transport').EndReason} reason
-     */
+    /** @param {import('./playback/transport').EndReason} reason */
     function sessionEndAction(reason) {
       if (reason !== 'natural') return /** @type {const} */ ({ action: 'stopped' });
       const T = session.transport.peek();
@@ -3467,7 +3081,7 @@
         return 'stopped';
       }
       if ('to' in decision) {
-        // The session takes the A–B range or Loop back (a seek even onto the frame it is at); the decoder restarts.
+        // A seek even onto the frame it is at: the decoder restarts.
         inSession(() => session.handlePlaybackEvent({ type: 'ended', clipId: t.clockId || t.tiles[0], natural: true }), { as: 'restart' });
         return decision.action;
       }
@@ -3483,7 +3097,6 @@
       }
       return 'end';
     }
-    /** The notice for decoding that stopped at clock frame `f` (docs/DESIGN.md); Retry plays on from there. */
     function showStopped(/** @type {number} */ f) {
       if (!notices) return;
       const sec = f / fps();
@@ -3511,7 +3124,6 @@
     }
     listen(win, 'resize', render);
 
-    // ---- host -> page ----
     function onHostMessage(/** @type {any} */ msg) {
       if (!msg || disposed) return;
       if (msg.type === 'rail') { if (rail) rail.onMessage(msg); syncCapsule(tab().tiles.length >= 2); return; }
@@ -3537,7 +3149,6 @@
         return;
       }
       if (msg.type === 'setVisible') { if (vis) vis.setVisible(msg.visible !== false, msg.active !== false); return; }
-      // A notice turned off in Settings: remembered, and closed if it shows (media/player.js).
       if (msg.type === 'hideReducedResNotice' || msg.type === 'hideSlowPlaybackNotice') {
         const kind = msg.type === 'hideReducedResNotice' ? 'reducedRes' : 'slowPlayback';
         if (notices) { notices.setDismissals({ ...notices.getDismissals(), [kind]: true }); notices.hide(kind); }
@@ -3559,11 +3170,9 @@
       if (frameExport && frameExport.onHostMessage(msg)) return;
       const r = applyHostMessage(S, ws, msg, engine.getClip);
       if (r.handled) {
-        // A video arrived: an error left over from the one before is gone.
         if (overlay && overlay.isShown()) overlay.hide();
-        // Another tab of the page (the mock-up's tab strip) is outside the session: it takes that tab afterwards.
         if (S.getTab(r.state).id !== tab().id) {
-          // The session takes the incoming tab before anything (the toast) lets it copy its view into that tab.
+          // The session takes the incoming tab before the toast lets it copy its view into that tab.
           const prev = tab();
           ws = r.state;
           syncClock(prev);
@@ -3576,7 +3185,6 @@
       }
     }
 
-    /** openVideo / replaceTile / removeVideo through the session, plus what stays the page's: the position. */
     function sessionVideo(/** @type {any} */ msg) {
       const before = tab();
       // The page never shows no video (S.removeTile): the session would be left empty.
@@ -3586,12 +3194,10 @@
         platform.receive(msg);
         const now = session.layout.peek().tiles.map((/** @type {any} */ x) => x.clipId);
         changed = before.tiles.join(',') !== now.join(',');
-        // Folder navigation in the single player: the next video starts paused at its start.
         if (msg.type === 'openVideo' && msg.replace && before.tiles.length === 1 && !before.capture && changed) {
           session.execute({ type: 'pause' });
           session.execute({ type: 'seekFrame', frame: 0 });
         }
-        // Autoplay "Play next in folder": the next one plays from its start; a manual Next keeps play / pause.
         if (msg.type === 'replaceTile' && changed && msg.autoPlay === true) {
           session.execute({ type: 'seekFrame', frame: 0 });
           session.execute({ type: 'play' });
@@ -3605,13 +3211,11 @@
       }
     }
 
-    // The page is built: session changes draw from here on (what came before is copied in now).
     pageReady = true;
     sessionDepth++;
     try { adoptCompare(); mirrorSession(); } finally { sessionDepth--; }
     engineBridge.take();
 
-    // ---- what a newly opened page shows first: a frame link, else the saved position of this video ----
     if (gotoResume) {
       const t0 = tab();
       gotoResume.applyOpenTarget({
@@ -3620,26 +3224,20 @@
       });
     }
 
-    // ---- waiting for a frame: a seek, step or start that has not shown yet ----
-    /** Tiles whose spinner shows now: their wait passed Session.LOADING_DELAY_MS. @type {Set<string>} */
+    /** @type {Set<string>} */
     let loadingShown = new Set();
-    // A wait the session's timer ended or passed its delay between ticks.
     onLoadingChange = () => { if (!disposed) showLoading(new Set(session.transport.peek().loading)); };
     const seekRowEl = seekEl && seekEl.parentElement;
     /**
-     * The decoders of these tiles still work on the frame asked for (media/player-unified.js calls this every animation
-     * frame while any decoder is busy, and once with none when they all settle). The position already moved at the
-     * click; after Session.LOADING_DELAY_MS of waiting the tile shows a spinner over its picture and the seek bar pulses, so a
-     * slow seek (a remote link, a long GOP) never looks like a click that was lost.
+     * Called every animation frame while a decoder is busy, and once with none when they all settle.
      * @param {string[]} ids @param {number} [now]
      */
     function setLoading(ids, now = win.performance ? win.performance.now() : Date.now()) {
-      // The session times the waits (on this tick's clock) and says which tiles show a spinner.
       waitNow = now;
       try { inSession(() => session.handlePlaybackEvent({ type: 'waiting', clipIds: ids.slice() })); } finally { waitNow = null; }
       showLoading(new Set(session.transport.peek().loading));
     }
-    /** The spinners of these tiles show (and the seek bar pulses). @param {Set<string>} shown */
+    /** @param {Set<string>} shown */
     function showLoading(shown) {
       const same = shown.size === loadingShown.size && [...shown].every((id) => loadingShown.has(id));
       // Cells are rebuilt on layout changes: re-apply when a shown tile's cell lost its class.
@@ -3662,8 +3260,6 @@
     const controller = {
       render,
       onHostMessage,
-      /** Run one action by name (the same table the keys, bar and menus use). */
-      /** The headless session (media/dist/session-core.js). */
       session: () => session,
       dispatch: (/** @type {string} */ name, /** @type {any[]} */ ...args) => {
         if (!dispatchTable[name]) throw new Error(`player-ui: unknown action ${name}`);
@@ -3675,7 +3271,6 @@
         const prevTab = tab();
         ws = next;
         if (compareKey(tab()) !== sessionKey) { seedSession(); render({ kind }); return; }
-        // The same videos: the position, play / pause and picture the caller set go to the session, committed as asked.
         const t = tab();
         const pictureSet = t.picMode !== prevTab.picMode || t.zoom !== prevTab.zoom || t.panX !== prevTab.panX || t.panY !== prevTab.panY;
         inSession(() => {
@@ -3690,9 +3285,7 @@
       },
       getPrefs: () => ({ ...prefs, picMode: tab().picMode, loop: prefs.onEnd === 'loop', abSet: ab.isSet(),
         abRange: ab.isSet() ? { a: ab.a, b: ab.b } : null }),
-      /** Whether the seek bar or the volume slider is being dragged (the test hooks' drag state). */
       dragState: () => ({ seek: !!(seekDrag && seekDrag.dragging()), volume: !!(volDrag && volDrag.dragging()) }),
-      /** The clock video's decoder learnt its real fps / length: the seek bar, readout and stepping follow it. */
       syncClockMeta: () => {
         const before = ws;
         syncClock(null);
@@ -3702,39 +3295,29 @@
       onAudioBlocked: (/** @type {string} */ clipId, /** @type {boolean} */ blocked) =>
         session.handlePlaybackEvent({ type: 'audioBlocked', clipId, blocked }),
       setLoading,
-      /** The tiles whose loading spinner shows (tests and the harness). */
       loading: () => [...loadingShown],
-      /** A decoder clock (tickMs: 0) presented this clock frame: the UI follows as a presentation commit. */
       onDecoderFrame: (/** @type {number} */ frame) => decoderFrame(frame),
-      /** A decoder clock reached its end: A-B wrap, Loop, or pause and Autoplay next. */
       onDecoderEnded: (/** @type {{ natural?: boolean, stopped?: boolean, reason?: import('./playback/transport').EndReason }} */ o) => decoderEnded(o),
       rail,
       controls,
       ctxMenu,
       tileMenu,
       ab,
-      /** The tile gesture and input controllers (null without their widget modules), for tests and the harness. */
       parts: {
         glide, tileDrag, hover, seekHover, wheelPan, vis, gotoBox,
         notices, insp, subs, frameExport, prefsSync, gotoResume, railCtl, overlay, bridge,
-        /** The subtitle overlay draws again (a decoder's cue arrived, the view resized). */
         subsView: { render: () => renderSubs() },
       },
       dispose: () => disposeAll(),
     };
-    // More than the contract (rail, controls, menus, ab), so checked as a value, not as a fresh literal.
+    // Checked as a value, not a fresh literal: it has more than the contract.
     return /** @satisfies {UnifiedControllerApi} */ (controller);
   }
 
   /** @typedef {ReturnType<typeof create>} DesktopApi */
   /** @typedef {Omit<Parameters<typeof create>[0], 'doc' | 'inputAdapter'>} DesktopShellEnv */
 
-  /**
-   * Today's desktop page as one ViewShell (media/ui/ViewShell.ts): create() over the markup already under `root`,
-   * ended with the mount's scope.
-   * @param {DesktopShellEnv} env
-   * @returns {import('./ui/ViewShell').ViewShell<DesktopApi>}
-   */
+  /** @param {DesktopShellEnv} env @returns {import('./ui/ViewShell').ViewShell<DesktopApi>} */
   function desktopShell(env) {
     return {
       mount(root, context) {
@@ -3749,8 +3332,6 @@
   }
 
   /**
-   * Mounts the desktop shell under `root` (default: the body) through ShellHost: the one start and end of the view
-   * that the page, the mock-up and the page simulator share. `env.inputAdapter` stands in for the desktop one.
    * @param {Parameters<typeof create>[0]} env
    * @param {HTMLElement} [root]
    * @returns {import('./ui/ViewShell').ShellHost<DesktopApi>}

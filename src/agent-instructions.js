@@ -1,6 +1,4 @@
 'use strict';
-// Pure HTML builder for the "AI Tool Video-Link Instructions" webview tab.
-// Uses VS Code's built-in theme CSS variables so it matches dark, light, and high-contrast themes at any width.
 
 function escapeHtml(text) {
   return String(text)
@@ -10,10 +8,7 @@ function escapeHtml(text) {
     .replace(/"/g, '&quot;');
 }
 
-/**
- * Render the themed instructions webview HTML.
- * @param {{ snippet: string, skillCommand: string, nonce: string }} opts
- */
+/** @param {{ snippet: string, skillCommand: string, nonce: string }} opts */
 function renderHtml({ snippet, skillCommand, nonce }) {
   const escSnippet = escapeHtml(snippet);
   const escSkill = escapeHtml(skillCommand);

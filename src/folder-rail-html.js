@@ -1,21 +1,15 @@
 'use strict';
-// The folder rail's static markup (src/unified-html.js puts it beside #stage): the right-edge fold-out tab, the
-// rail with its header, filter, column header, list and footer, its two menus and the hover card. No file or
-// folder name is in it: the list comes from the host as data (src/folder-rail.js) and media/folder-rail.js
-// builds the rows with textContent. The look is media/folder-rail.css.
 
 // checkJs: start
-// Icons on the bar's 24-unit grid with the bar's 1.6 stroke (src/bar.js).
 const icon = (size, body, sw = '1.6') => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 const ICONS = {
-  // The edge tabs' chevrons: 12 px on 20 x 84 px ribbons, revealed near the edge/seam.
   open: icon(12, '<path d="M15 18l-6-6 6-6"/>', '2'),
   fold: icon(12, '<path d="M9 18l6-6-6-6"/>', '2'),
   close: icon(12, '<path d="M18 6L6 18M6 6l12 12"/>'),
   check: icon(9, '<path d="M20 6L9 17l-5-5"/>', '2.6'),
 };
 
-/** The column picker's and the Autoplay menu's choices (labels the page shows; values the host checks). */
+// Labels the page shows; values the host checks: change both sides together.
 const COLUMN_ITEMS = [['duration', 'Duration'], ['size', 'Size'], ['modified', 'Modified'], ['none', 'None']];
 const ON_END_ITEMS = [['off', 'Off'], ['next', 'Play next in folder'], ['loop', 'Loop']];
 
@@ -23,7 +17,6 @@ const menu = (id, label, attr, items) => `<div id="${id}" class="vpe-pop" role="
   items.map(([v, l]) => `<button type="button" role="menuitemradio" aria-checked="false" data-${attr}="${v}" class="vpe-mi"><span class="vpe-mi-check" aria-hidden="true"></span><span class="vpe-mi-label">${l}</span></button>`).join('') +
   '</div>';
 
-/** The rail's markup (inside #main, after #stage). */
 function folderRailHtml() {
   return `<div id="railEdge" class="edge-zone" hidden><button id="railOpenTab" class="edge-shelf" type="button" title="Open folder rail" aria-label="Open folder rail" tabindex="-1">${ICONS.open}</button></div>
 <aside id="rail" class="rail dock" aria-label="Folder" hidden>

@@ -1,6 +1,4 @@
 'use strict';
-// What machine are we on: OS, CPU architecture, GPUs and the NVIDIA driver
-// version (which decides which ffmpeg builds can use NVENC). No admin rights needed.
 
 const fs = require('fs');
 const os = require('os');
@@ -28,12 +26,10 @@ function nvidiaFromWindowsVersion(v) {
   return `${Number(last5.slice(0, 3))}.${last5.slice(3)}`;
 }
 
-// PCI vendor ids (from the registry's MatchingDeviceId) for when the provider / name text names no vendor.
 const PCI_VENDORS = { '10de': 'nvidia', '8086': 'intel', '1002': 'amd', '1022': 'amd', '5143': 'qualcomm' };
 const REG_CLASS_KEY = 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}';
 const REG_VALUES = ['DriverDesc', 'DriverVersion', 'ProviderName', 'MatchingDeviceId'];
 
-/** Shapes one adapter the same way for the registry and the PowerShell path (null = not a real GPU). */
 function makeGpu(name, vendorText, driverVersion, pciVendor) {
   if (!name || /basic display|remote display|virtual/i.test(name)) return null;
   let vendor = vendorOf(`${vendorText} ${name}`);
@@ -43,11 +39,6 @@ function makeGpu(name, vendorText, driverVersion, pciVendor) {
   return gpu;
 }
 
-/**
- * Parses `reg query <display class key> /s /v <Value>` output, one text per value in `outputs`
- * ({ DriverDesc, DriverVersion, ProviderName, MatchingDeviceId }). Adapters are the numbered subkeys
- * (0000, 0001 ...); Configuration\... and other subkeys carry none of these values and are ignored.
- */
 function parseRegistryGpus(outputs) {
   const byKey = new Map();
   for (const value of REG_VALUES) {
@@ -72,7 +63,7 @@ function parseRegistryGpus(outputs) {
   return gpus;
 }
 
-/** Windows GPUs from the registry: four ~15 ms reg.exe queries in parallel (PowerShell + CIM costs ~1.1 s cold). */
+// Registry, not PowerShell: four ~15 ms reg.exe queries in parallel vs ~1.1 s cold for PowerShell + CIM.
 async function windowsGpusFromRegistry() {
   const rs = await Promise.all(REG_VALUES.map((v) => run('reg.exe', ['query', REG_CLASS_KEY, '/s', '/v', v], 5000)));
   const outputs = {};
@@ -99,10 +90,7 @@ const SYS_PCI = '/sys/bus/pci/devices';
 const WSL_SMI = '/usr/lib/wsl/lib/nvidia-smi';
 const VENDOR_NAMES = { nvidia: 'NVIDIA', intel: 'Intel', amd: 'AMD', qualcomm: 'Qualcomm' };
 
-/**
- * Display adapters (PCI class 0x03xxxx) of known vendors on the PCI bus, for hosts without lspci (pciutils is often
- * missing on servers and in containers). Other vendors are skipped: virtual or server video chips (WSL's 1414, ASPEED).
- */
+// Many hosts lack lspci (pciutils missing on servers/containers); other vendors are virtual or server video chips.
 function sysfsGpus(fsi) {
   const gpus = [];
   let devices = [];
@@ -112,12 +100,11 @@ function sysfsGpus(fsi) {
       if (!/^0x03/i.test(String(fsi.readFileSync(`${SYS_PCI}/${d}/class`, 'utf8')).trim())) continue;
       const vendor = PCI_VENDORS[String(fsi.readFileSync(`${SYS_PCI}/${d}/vendor`, 'utf8')).trim().replace(/^0x/i, '').toLowerCase()];
       if (vendor) gpus.push({ vendor, name: `${VENDOR_NAMES[vendor]} GPU (PCI ${d})`, driver: '' });
-    } catch { /* a device that vanished or is unreadable */ }
+    } catch {}
   }
   return gpus;
 }
 
-/** The first GPU of `nvidia-smi --query-gpu=name,driver_version --format=csv,noheader`, or null. */
 function parseNvidiaSmi(text) {
   const m = /^(.+?),\s*(\d+\.\d+(?:\.\d+)?)\s*$/m.exec(String(text || ''));
   return m ? { name: m[1].trim(), driver: m[2] } : null;
@@ -143,26 +130,25 @@ async function linuxHardware(hw, io) {
     let wsl = false;
     try { wsl = io.fs.existsSync(WSL_SMI); } catch { wsl = false; }
     let s = await tryRun('nvidia-smi', args, wsl ? 10000 : 4000);
-    if (wsl && (!s || s.code === -1)) s = await tryRun(WSL_SMI, args, 10000); // not on PATH (a hang is not retried)
+    if (wsl && (!s || s.code === -1)) s = await tryRun(WSL_SMI, args, 10000);
     const smi = s && s.code === 0 ? parseNvidiaSmi(s.stdout) : null;
     if (smi) {
       hw.nvidiaDriver = smi.driver;
       const nv = hw.gpus.find((g) => g.vendor === 'nvidia');
       if (!nv) hw.gpus.push({ vendor: 'nvidia', name: smi.name, driver: smi.driver });
-      else if (fromSysfs) nv.name = smi.name; // the sysfs entry has no model name
+      else if (fromSysfs) nv.name = smi.name;
     }
   }
   try { hw.vaapi = io.fs.existsSync('/dev/dri/renderD128'); } catch { hw.vaapi = false; }
 }
 
-/** io: { run, fs } stand-ins for tests; the Linux probes go through them. */
 async function detect(io = {}) {
   const hw = { os: process.platform, arch: process.arch, gpus: [], nvidiaDriver: null, vaapi: false };
   try {
     if (process.platform === 'win32') {
       let gpus = [];
       try { gpus = await windowsGpusFromRegistry(); } catch { gpus = []; }
-      if (!gpus.length) gpus = await windowsGpusFromPowerShell(); // reg.exe failed or listed no real adapter
+      if (!gpus.length) gpus = await windowsGpusFromPowerShell();
       hw.gpus.push(...gpus);
     } else if (process.platform === 'linux') {
       await linuxHardware(hw, { run: io.run || run, fs: io.fs || fs });
@@ -172,16 +158,15 @@ async function detect(io = {}) {
         for (const g of JSON.parse(r.stdout).SPDisplaysDataType || []) {
           hw.gpus.push({ vendor: vendorOf(`${g.spdisplays_vendor || ''} ${g.sppci_model || g._name}`), name: g.sppci_model || g._name, driver: '' });
         }
-      } catch { /* ignore */ }
+      } catch {}
     }
-  } catch { /* detection is best effort */ }
+  } catch {}
   const nv = hw.gpus.find((g) => g.vendor === 'nvidia');
   if (nv && !hw.nvidiaDriver && /^\d+\.\d+$/.test(nv.driver)) hw.nvidiaDriver = nv.driver;
   if (nv && hw.nvidiaDriver) nv.driver = hw.nvidiaDriver;
   return hw;
 }
 
-/** Hardware encoders worth trying on this machine, best first. */
 function candidateEncoders(hw) {
   const v = new Set(hw.gpus.map((g) => g.vendor));
   if (hw.nvidiaDriver) v.add('nvidia');
@@ -195,10 +180,7 @@ function candidateEncoders(hw) {
   return list;
 }
 
-/**
- * Encodes a few frames with each encoder to see which really work
- * (compiled-in is not enough: drivers and devices decide).
- */
+// Compiled-in is not enough: drivers and devices decide which encoders really work.
 async function testEncoders(ffmpeg, encoders) {
   const results = {};
   for (const enc of encoders) {

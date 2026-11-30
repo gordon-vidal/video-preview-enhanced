@@ -1,8 +1,6 @@
 ﻿:root { --buf: color-mix(in srgb, var(--vpe-fg) 22%, transparent); }
 
-/* ==== The card (docs/DESIGN.md): every floating surface over the picture, in one place. A member's own rule may only
-   add a shadow level (--vpe-shadow-low / -high), pill corners (999px) or a border colour. A new surface joins this list
-   instead of styling itself (test/host/unified_css_test.js checks it). ==== */
+/* Every floating surface joins this list; a member may add only a shadow level, 999px corners or a border colour. */
 #notice, #toast, #overlay.error, #pxread, #stats, #goto, #scopes, .panel, #sheet .sheet, #ctxmenu, #menu, .vpe-pop,
 .hover-pop, .tile-stats, .sync-pill, .nudge, .pill, .tile-bottom-pill, .tbtn, .addcell, .skeleton-label,
 .ended-badge, .edge-shelf, .rail-collapse-tab, #unmutePill {
@@ -14,8 +12,6 @@
   color: var(--vpe-panel-fg);
 }
 
-/* ==== The button (docs/DESIGN.md, Buttons): text buttons in notices, callouts, panels and the error screen.
-   .vpe-btn-main is the one main action of a surface, in VS Code's button colour; the only place that uses it. ==== */
 .vpe-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box;
   height: var(--vpe-btn-h); padding: 0 10px; border-radius: var(--vpe-btn-radius);
@@ -30,7 +26,6 @@
 }
 .vpe-btn-main:hover { background: var(--vpe-button-hover-bg, var(--vpe-button-bg)); }
 .panel .vpe-btn { height: var(--vpe-btn-h-panel); }
-/* × of a notice or callout. */
 .vpe-close {
   position: absolute; top: 5px; right: 6px; line-height: 1; padding: 0 4px; border: 0; background: transparent;
   color: var(--vpe-fg); font: inherit; font-size: 14px; cursor: pointer;
@@ -74,9 +69,7 @@ body.maxi { background: #000; }
 #stage.actual video, #stage.actual canvas { flex: none; }
 video, canvas { display: block; background: #000; }
 [hidden] { display: none !important; }
-/* For screen readers only (the live region): */
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-/* Keyboard focus is always visible, in the theme's focus colour. */
 button:focus-visible, select:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 1px solid var(--vpe-focus); outline-offset: -1px; }
 #seek:focus:not(:focus-visible), #volume:focus:not(:focus-visible) { outline: none; }
 #seek:focus-visible, #volume:focus-visible { outline: 1px solid var(--vpe-focus); outline-offset: 2px; }
@@ -116,10 +109,8 @@ button:focus-visible, select:focus-visible, input:focus-visible, [tabindex]:focu
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
 }
 #message { font-size: 1.15em; }
-/* One status line per Compare tile ("A: Opening…") in the unified page (media/player-ui-lifecycle.js renderMessage). */
 #overlay .overlay-line { max-width: 46em; line-height: 1.35; overflow-wrap: anywhere; }
-/* An error stays readable above the tiles' hover controls (.ov, z-index 4) and keeps long paths inside the stage. */
-/* An error is a centered card (docs/DESIGN.md): the first line bold, the hint below, one main button. */
+/* Above the tiles' hover controls (.ov, z-index 4). */
 #overlay.error {
   z-index: 5; inset: 0; margin: auto; width: min(420px, calc(100% - 32px)); height: max-content; box-sizing: border-box;
   padding: 14px 16px; gap: 4px; align-items: flex-start; text-align: left; text-shadow: none; font-size: 12px;
@@ -127,19 +118,14 @@ button:focus-visible, select:focus-visible, input:focus-visible, [tabindex]:focu
 }
 #overlay.error #message { font-size: 13px; font-weight: 600; max-width: 100%; overflow-wrap: anywhere; }
 #overlay.error #hint { opacity: 1; color: var(--vpe-dim); }
-/* Over the (black) picture, the theme's text colour can be dark: white with the shadow reads on any picture.
-   The unified page draws into the tiles' canvases (#cells .cell > canvas), not the stage's own #canvas. */
+/* The theme's text colour can be dark over the black picture: white with the shadow reads on any picture. */
 #stage:has(> canvas:not([hidden])) #overlay:not(.error),
 #stage:has(> #cells > .cell > canvas) #overlay:not(.error) { color: #fff; }
-/* A video is dragged over the player: compare with it (media/player.js, key D's twin). */
 #dropHint { position: absolute; inset: 12px; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--vpe-focus); border-radius: 8px; background: rgba(0, 0, 0, 0.55); color: #fff; font-size: 1.3em; pointer-events: none; z-index: 5; }
 #dropHint[hidden] { display: none; }
 #hint { opacity: 0.8; max-width: 46em; }
-/* #overlay .overlay-action: the same button when the unified page creates it (media/player-ui-lifecycle.js); its
-   look is the shared .vpe-btn-main. */
 #action, #overlay .overlay-action { pointer-events: auto; margin-top: 8px; }
 
-/* A short confirmation: the notice card's look without buttons (docs/DESIGN.md). */
 #toast {
   --toast-top: 12px;
   position: absolute;
@@ -161,13 +147,9 @@ button:focus-visible, select:focus-visible, input:focus-visible, [tabindex]:focu
   pointer-events: none;
   z-index: 3;
 }
-/* Drop below a top-centre banner (a notice, Add mode's prompt included, or Go to) so neither hides the other. */
 body:has(#notice:not([hidden]), #goto:not([hidden])) #toast { --toast-top: 44px; }
-/* The notice controller (media/player-ui-tools.js) sets .notice-open and the banner's measured bottom edge, so a toast
-   sits 8px under the banner even when its text wraps (44px until measured). Specificity ties the rule above; source
-   order wins. */
+/* Ties the rule above in specificity: source order wins. 44px until the banner is measured. */
 body #stage.notice-open #toast { --toast-top: calc(var(--notice-bottom, 36px) + 8px); }
-/* When a right-anchored settings/Compare panel is open on a wide pane, centre the toast in the open space to its left. */
 @media (min-width: 720px) {
   body:has(#panel:not([hidden])) #toast { left: calc((100% - 356px) / 2); max-width: min(32em, calc(100% - 380px)); }
 }
@@ -191,7 +173,7 @@ body.idle { cursor: none; }
 
 #seekRow { position: relative; height: 18px; display: flex; align-items: center; }
 #seek { width: 100%; margin: 0; position: relative; z-index: 1; accent-color: var(--vpe-seek-fill); background: transparent; }
-/* A seek still in flight after 150 ms (media/player-ui.js setLoading): the bar breathes beside the picture's spinner. Opacity only. */
+/* Opacity only. */
 #seekRow.seeking #seek { animation: seekPending 1.1s ease-in-out infinite; }
 @keyframes seekPending { 50% { opacity: 0.55; } }
 @media (prefers-reduced-motion: reduce) { #seekRow.seeking #seek { animation: none; opacity: 0.7; } }
@@ -212,8 +194,6 @@ body.idle { cursor: none; }
   z-index: 10;
 }
 
-/* The banner reads as a message, not a strip of buttons (docs/DESIGN.md): the text on its
-   own line, the buttons on a row under it starting where the text starts (main action filled), x in the corner. */
 #notice {
   box-sizing: border-box;
   overflow-wrap: anywhere;
@@ -231,7 +211,7 @@ body.idle { cursor: none; }
   font-size: 12px;
   text-align: left;
   box-shadow: var(--vpe-shadow-low);
-  /* Above a passing #toast (3) should they ever meet: the banner has buttons, the toast is pointer-events: none. */
+  /* Above a passing #toast (3): the banner has buttons, the toast is pointer-events: none. */
   z-index: 4;
 }
 #noticeText { flex: 1 0 100%; box-sizing: border-box; line-height: 1.45; padding-right: 22px; }
@@ -256,7 +236,7 @@ body.idle { cursor: none; }
   border-radius: 1px;
   background: #fff;
   box-shadow: 0 0 0 1px #17191e;
-  /* A wider invisible grab area around the 3 px pin (media/abloop.js bindPin). */
+  /* A wider invisible grab area around the 3 px pin. */
   pointer-events: auto;
   cursor: ew-resize;
   touch-action: none;
@@ -278,7 +258,6 @@ body.idle { cursor: none; }
 #abA span { right: -1px; }
 #abB span { left: -1px; }
 
-/* ---- Inspection (inspect.js): zoom and pan, pixel grid and readout, go to, stats ---- */
 #stage.zoom { overflow: hidden; display: block; }
 #stage.zoom.pannable { cursor: grab; }
 #stage.zoom canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; max-width: none; max-height: none; }
@@ -298,7 +277,7 @@ body.idle { cursor: none; }
   line-height: 1.45;
   z-index: 2;
 }
-/* The pixel readout is what the user is reading while inspecting: above a passing toast. */
+/* Above a passing toast. */
 #pxread { display: flex; gap: 8px; align-items: flex-start; padding: 4px; pointer-events: none; white-space: pre; font-variant-numeric: tabular-nums; z-index: 4; }
 #pxread .loupe { display: block; image-rendering: pixelated; background: transparent; }
 #stats { left: 8px; bottom: 8px; margin: 0; padding: 6px 10px; pointer-events: none; white-space: pre; font-variant-numeric: tabular-nums; max-width: calc(100% - 32px); overflow: hidden; }
@@ -316,7 +295,6 @@ body.idle { cursor: none; }
 }
 #goto input:focus { border-color: var(--vpe-focus); }
 #goto.bad input { border-color: var(--vpe-input-error-border, #be1100); }
-/* ---- Subtitles: a layer over the video's displayed rectangle (placed by media/ui/SubtitleOverlay.ts) ---- */
 #subs {
   position: fixed;
   pointer-events: none;
@@ -326,7 +304,6 @@ body.idle { cursor: none; }
   font-family: var(--vpe-font);
   font-weight: 600;
   line-height: 1.22;
-  /* An outline from shadows, plus a soft drop shadow: readable on any picture. */
   text-shadow:
     -0.06em -0.06em 0 #000, 0.06em -0.06em 0 #000, -0.06em 0.06em 0 #000, 0.06em 0.06em 0 #000,
     0 -0.07em 0 #000, 0 0.07em 0 #000, -0.07em 0 0 #000, 0.07em 0 0 #000,
@@ -341,7 +318,6 @@ body.idle { cursor: none; }
   padding: 0 4%;
   gap: 0.15em;
 }
-/* --subs-lift: the bottom text rises clear of the bar or the open Subtitles popover. */
 .subs-region.bottom {
   bottom: 0; flex-direction: column-reverse; padding-bottom: 4.5%;
   transform: translateY(max(calc(-1 * var(--subs-lift, 0px)), min(0px, calc(100% - var(--subs-height, 100%)))));
@@ -356,19 +332,16 @@ body.idle { cursor: none; }
 .subs-cue.h0 { align-self: flex-start; text-align: left; }
 .subs-cue.h2 { align-self: flex-end; text-align: right; }
 .subs-cue.pos { position: absolute; width: max-content; max-width: 92%; }
-/* Background: Box draws a dark pill per line instead of the outline. */
 #subs[data-bg="box"] { text-shadow: none; line-height: 1.38; }
 #subs[data-bg="box"] .subs-text {
   background: rgba(0, 0, 0, 0.76); padding: 0.04em 0.3em; border-radius: 0.16em;
   box-decoration-break: clone; -webkit-box-decoration-break: clone;
 }
-/* Picture subtitles (PGS/DVB/DVD): .subs-pic clips to the visible video, .subs-frame covers the whole picture. */
 .subs-pic { position: fixed; pointer-events: none; z-index: 1; overflow: hidden; }
 .subs-pic[hidden] { display: none; }
 .subs-frame { position: absolute; }
 .subs-bitmap { position: absolute; display: block; }
 
-/* Seek-bar hover thumbnail (thumbs.js), above the time tip. */
 #thumb {
   position: absolute;
   bottom: 42px;
@@ -381,18 +354,15 @@ body.idle { cursor: none; }
   border: 1px solid var(--vpe-hover-widget-border, var(--vpe-widget-border, transparent));
   box-shadow: var(--vpe-shadow-low);
   pointer-events: none;
-  /* Above the open Folder Rail (.rail z-index 5, collapse tab 8) so scrubbing previews stay visible. */
+  /* Above the open Folder Rail (.rail z-index 5, collapse tab 8). */
   z-index: 9;
 }
 #thumb canvas { display: block; background: #000; }
-/* The unified page's hover thumbnail: one canvas in #seekRow, just before #tip (media/player-ui.js), drawn by the engine
-   and placed by its left (the pointer). The same frame as #thumb, without the wrapper. */
 #seekRow canvas.seek-thumb {
   position: absolute;
   bottom: 42px;
   transform: translateX(-50%);
-  /* Never larger than a thumbnail (media/thumbs.js and src/thumbhost.js make them at most 160 px): a canvas sized
-     from its own layout must not grow over the picture. */
+  /* A canvas sized from its own layout must not grow over the picture (thumbnails are at most 160 px). */
   max-width: 160px;
   max-height: 160px;
   border-radius: var(--vpe-card-radius);
@@ -403,7 +373,6 @@ body.idle { cursor: none; }
   z-index: 9;
 }
 #seekRow canvas.seek-thumb[hidden] { display: none; }
-/* ---- xray: Codec X-ray strip (media/xray.js) ---- */
 #xray, #seekRow { --xray-inset: 8px; }
 #xray { position: relative; height: 46px; cursor: crosshair; }
 #xray canvas { display: block; width: 100%; height: 100%; background: transparent; }
@@ -429,9 +398,7 @@ body.idle { cursor: none; }
   position: absolute; top: 0; width: 3px; height: 10px; margin-left: -1px; border-radius: 1px;
   background: var(--vpe-fg, #888); opacity: 0.6;
 }
-/* ---- end xray ---- */
 
-/* ---- scopes (media/scopes.js) and A-B export buttons ---- */
 #scopes {
   position: absolute; right: 8px; bottom: 8px; z-index: 2; padding: 4px 6px 6px; pointer-events: none;
   --scope-fg: var(--vpe-panel-fg);
@@ -444,24 +411,19 @@ body.idle { cursor: none; }
   color: inherit; background: transparent; cursor: pointer; font: inherit; font-size: 14px;
 }
 .scopesHeader button:hover { background: var(--vpe-hover, rgba(128, 128, 128, 0.18)); }
-/* ---- end scopes ---- */
-
-/* ---- High contrast and reduced motion ---- */
 
 @media (prefers-reduced-motion: reduce) { #bar { transition: none; } }
 
-/* ---- The bar (src/bar.js) and the panels (media/controls.js) ---- */
 :root {
   --vpe-fill-subtle: color-mix(in srgb, var(--vpe-fg) 6%, transparent);
   --vpe-bd-subtle: color-mix(in srgb, var(--vpe-fg) 15%, transparent);
   --vpe-bd-active: color-mix(in srgb, var(--vpe-fg) 52%, transparent);
   --vpe-seek-fill: color-mix(in srgb, var(--vpe-fg) 78%, transparent);
   --vpe-seek-ab: color-mix(in srgb, var(--vpe-fg) 22%, transparent);
-  /* The one card look (docs/DESIGN.md): every floating surface uses these, test/host/unified_css_test.js checks it. */
+  /* Every floating surface uses these; test/host/unified_css_test.js checks it. */
   --vpe-surface-float: color-mix(in srgb, var(--vpe-menu-bg, #1e1f23) 90%, transparent);
   --vpe-card-blur: blur(2px);
   --vpe-card-radius: 8px;
-  /* The button scale (docs/DESIGN.md, Buttons): one corner size, compact on the picture, taller in panels. */
   --vpe-btn-radius: 4px;
   --vpe-btn-h: 24px;
   --vpe-btn-h-panel: 28px;
@@ -495,12 +457,9 @@ body.idle { cursor: none; }
 #play.playing .i-pause { display: block; }
 #mute .i-muted, #mute.muted .i-sound { display: none; }
 #mute.muted .i-muted { display: block; }
-/* Picture size button: the icon of the current mode (media/picture.js). */
 #picBtn svg { display: none; }
 #picBtn[data-mode="fit"] .i-fit, #picBtn[data-mode="fill"] .i-fill, #picBtn[data-mode="stretch"] .i-stretch, #picBtn[data-mode="actual"] .i-actual { display: block; }
-/* Volume: folded behind Mute until the pointer or focus is on the pair, or a drag is under way (media/player.js and
-   media/compare.js set .dragging from pointerdown to pointerup / pointercancel, so leaving the slider mid-drag keeps it open).
-   Keep #volume at its fixed width inside an overflow-clipped .vol-slide wrapper so the slider reveals smoothly without squishing. */
+/* Keep #volume at its fixed width inside the overflow-clipped .vol-slide, so the slider reveals without squishing. */
 .vol-wrap { display: inline-flex; align-items: center; flex: none; }
 .vol-slide {
   display: inline-flex; align-items: center; overflow: hidden; flex: none;
@@ -511,12 +470,9 @@ body.idle { cursor: none; }
   max-width: 98px; opacity: 1; pointer-events: auto;
 }
 #row #mute:disabled, .vol-wrap.no-audio #mute { opacity: 0.4; cursor: default; background: transparent; outline: none; }
-/* Slider: the native range in the foreground colour (the volume bar, the speed slider). */
 .range { accent-color: var(--vpe-fg); }
 #volume { width: 84px; margin: 0 10px 0 4px; flex: none; }
 @media (prefers-reduced-motion: reduce) { .vol-slide { transition: none; } }
-/* Bar badge: a small pill on top of a bar button (src/bar.js .badgew > button + button.badge), nearly the button's
-   width so it is easy to hit. Used by the step size badge and the speed reset badge. */
 .badgew { position: relative; display: inline-flex; flex: none; }
 #row button.badge {
   position: absolute; top: -4px; left: 50%; transform: translateX(-50%); z-index: 1;
@@ -524,9 +480,7 @@ body.idle { cursor: none; }
   font: 600 9px/11px var(--vpe-mono); color: var(--vpe-dim); background: var(--vpe-bg, #1e1e1e);
 }
 #row button.badge:hover, #row button.badge:focus-visible, #row button.badge.open { color: var(--vpe-fg); background: var(--vpe-bg, #1e1e1e); border-color: var(--vpe-accent); }
-/* Step size badge on ◀| and |▶ (media/controls.js drawStepBadges): shown only on hover, keyboard focus or while its
-   popover is open (maintainer, 2026-11-22), so the bar stays quiet; the buttons' tooltips still name the size.
-   :focus-visible, not :focus-within: a mouse click leaves focus on the step button and would pin the badge. */
+/* :focus-visible, not :focus-within: a mouse click leaves focus on the step button and would pin the badge. */
 #row button.stepsz { opacity: 0; pointer-events: none; transition: opacity 120ms ease-out; }
 #row button.stepsz[data-default="0"] { color: var(--vpe-fg); }
 #row .stepw:hover button.stepsz, #row .stepw:has(:focus-visible) button.stepsz, #row button.stepsz.open { opacity: 1; pointer-events: auto; }
@@ -535,7 +489,6 @@ body.idle { cursor: none; }
 .panel.step .row.radio { height: 30px; padding: 0 14px 0 10px; gap: 8px; }
 #row #time { font-family: var(--vpe-mono); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; padding: 0 8px; }
 #row #time #dur { color: var(--vpe-dim); margin-left: 0.45em; }
-/* A / B range buttons beside the time: 16x16 visual box (1.2px border) inside a 24x28 hit target; outline-only active state. */
 #row button.rng { min-width: 24px; height: 28px; padding: 0 2px; opacity: 0.8; }
 .rngl {
   display: grid; place-items: center; width: 16px; height: 16px; box-sizing: border-box;
@@ -556,17 +509,14 @@ body.idle { cursor: none; }
   background: var(--vpe-hover); border-color: var(--vpe-bd-active); color: var(--vpe-fg);
 }
 #row #remoteLiveBtn.adapting { border-color: var(--vpe-bd-active); }
-/* One width for every speed (the longest is five characters, "1.25×"), so the bar does not shift while it changes. */
+/* One width for every speed (the longest is "1.25×"), so the bar does not shift while it changes. */
 #row #rate { font-family: var(--vpe-mono); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; width: calc(5ch + 14px); min-width: 40px; }
-/* Speed reset badge (src/bar.js speedButton): a bar badge shown whenever the speed is not 1×, so an off-normal
-   speed is never missed; a click goes back to 1×. */
 #row button.ratereset { display: grid; place-items: center; }
 #row button.ratereset[hidden] { display: none; }
 #tracks .ccline { position: relative; display: flex; }
 #tracks.on .ccline::after {
   content: ''; position: absolute; inset: auto 0 -3px; border-bottom: 2px solid var(--vpe-accent);
 }
-/* The unified page's Compare button is the Capture toggle (media/player-ui.js): icon + the label, which needs a gap. */
 #startCompareBtn { width: auto; padding: 0 6px; gap: 5px; font-size: 11px; }
 #startCompareBtn.cap-on {
   background: color-mix(in srgb, var(--vpe-focus) 16%, transparent);
@@ -574,14 +524,11 @@ body.idle { cursor: none; }
   color: var(--vpe-fg); padding: 0 7px;
 }
 .cap-pulse { width: 7px; height: 7px; border-radius: 50%; background: var(--vpe-focus); flex: none; }
-/* A toggled-on bar button (a layout, Sync offsets): outlined like the Compare capsule's active state. */
 #bar .ib.active { background: var(--vpe-fill-subtle); border: 1px solid var(--vpe-bd-active); }
 #cog svg { transition: transform 200ms ease-out; }
 #cog.open svg { transform: rotate(45deg); }
 #seek, #volume, #speedSlider { touch-action: none; }
-/* Narrow panes shed the bar's secondary buttons in this order; each stays reachable another way. Play, the step buttons, the time, Settings and Fullscreen stay longest. The folder capsule
-   (media/folder-rail.css) goes first, at 750 px (the bar needs about 737 px with it): Shift+N / Shift+P and a right-click
-   on the step buttons still change the video. Compare's bar is wider and sheds earlier (media/compare.css). */
+/* The folder capsule goes first, at 750 px: the bar needs about 737 px with it. */
 @media (max-width: 750px) {
   #row #folderCap { display: none; }
 }
@@ -616,12 +563,8 @@ kbd {
   border-bottom-width: 2px;
 }
 
-/* Page-level layers (player.css, folder-rail.css, compare.css): Folder Rail 5 (its collapse tab 8 inside it) < panel 7
-   < seek thumbnail 9 < seek tip 10 < popovers (rail hover card 12, rail menus 14, tile menu 16) < context menu 20
-   < #sheet 40 (modal: above everything, also the stage's drag and split overlays, which reach 30). */
-/* Top layer (media/ui/floating.ts showTopLayer sets popover="manual"): the UA's [popover] rules centre the box
-   (inset 0, margin auto, fit-content) and add a border and padding. Reset what the surfaces below do not set themselves,
-   at zero specificity so every rule of theirs still wins. In the top layer the order of opening replaces z-index. */
+/* Layers: rail 5 (tab 8) < panel 7 < thumb 9 < tip 10 < popovers 12-16 < ctx menu 20 < #sheet 40 (overlays 30). */
+/* Resets the UA's [popover] rules at zero specificity so ours win; in the top layer, opening order replaces z-index. */
 :where(#ctxmenu, #menu, .vpe-pop, .panel)[popover] { inset: auto; margin: 0; width: auto; height: auto; overflow: visible; }
 .panel {
   position: fixed; right: 16px; z-index: 7; width: 316px; box-sizing: border-box; overflow-y: auto;
@@ -629,9 +572,7 @@ kbd {
   font-size: 13px;
 }
 .panel.speed { width: 220px; gap: 8px; padding-bottom: 10px; }
-/* Popover: a page right above the bar button that opened it, without the title row (controls.js POPOVERS). */
 .panel.speed.popover { padding-top: 10px; }
-/* A popover peeked open (the wheel over its button) fades out after the last turn (controls.js peek). */
 .panel.fading { opacity: 0; transition: opacity 200ms ease-out; }
 @media (prefers-reduced-motion: reduce) { .panel.fading { transition: none; } }
 .panel.info { width: 360px; padding: 14px 16px; gap: 10px; }
@@ -646,7 +587,6 @@ kbd {
 .panel .row svg { flex: none; }
 .panel .row.head { height: 40px; padding: 0 10px; gap: 8px; font-weight: 600; border-bottom: 1px solid var(--vpe-sep); }
 .panel .row.radio { height: 34px; gap: 10px; }
-/* The radio mark (a span before the label in .radios rows). */
 .panel .row .mark { width: 14px; flex: none; font-size: 10px; color: var(--vpe-accent); }
 .panel .abicon { width: 18px; flex: none; text-align: center; font-weight: 600; font-size: 10px; letter-spacing: -0.02em; white-space: nowrap; }
 .panel .switch { position: relative; width: 34px; height: 18px; flex: none; border-radius: 9px; background: var(--vpe-fill-subtle); border: 1px solid var(--vpe-bd-subtle); box-sizing: border-box; }
@@ -667,9 +607,7 @@ kbd {
 .panel .jtitle { font-size: 12px; }
 .panel .jopts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
 .panel .jopts .chip { padding: 0 2px; }
-/* Chips that fit one row share it equally (the speed presets). */
 .panel .jopts.one-row { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
-/* A stepper's value with no name in front (the speed): it takes the row's middle. */
 .panel .jrow .zval.grow { flex: 1; }
 .panel .pnote, .panel .ptext { padding: 2px 14px 4px; font-size: 11px; line-height: 1.5; color: var(--vpe-dim); }
 .panel .ptext { font-size: 13px; padding-top: 6px; }
@@ -715,9 +653,7 @@ body.vscode-high-contrast .panel .chip[aria-pressed="true"], body.vscode-high-co
 @media (prefers-reduced-motion: reduce) { #cog svg { transition: none; } }
 #sheet .srow .grow { white-space: normal; }
 
-/* ==== Right-click menu: #ctxmenu (media/ctxmenu.js) ====
-   Same tokens as .panel (settings), so it matches the ⚙ panel and VS Code's own menus in every theme.
-   Kept in its own block at the end of the file so edits to the bar's rules never touch it. */
+/* ==== Right-click menu: its own block at the end of the file, so edits to the bar's rules never touch it. */
 #ctxmenu {
   position: fixed; z-index: 20; box-sizing: border-box; min-width: 240px; max-width: calc(100vw - 8px); max-height: calc(100vh - 8px); overflow-y: auto;
   display: flex; flex-direction: column; padding: 4px 0; outline: none; box-shadow: var(--vpe-shadow-high);
@@ -725,15 +661,12 @@ body.vscode-high-contrast .panel .chip[aria-pressed="true"], body.vscode-high-co
 }
 #ctxmenu[hidden] { display: none; }
 
-/* ==== The callout (docs/DESIGN.md, Building blocks): a .vpe-pop card next to the control it explains. ==== */
 .vpe-pop.callout {
   position: fixed; width: min(280px, calc(100vw - 16px)); padding: 10px 28px 10px 12px; font-size: 12px; line-height: 1.45;
 }
 .callout-title { font-weight: 600; }
 .callout-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 
-/* ==== Menu rows (docs/DESIGN.md, Menus): VpeUi.menuItem / menuSep (ui-primitives.js) build every row of the
-   right-click menu, the tile menu and the rail's menus; these rules are their only look. ==== */
 .vpe-mi {
   display: flex; align-items: center; flex: none; width: 100%; height: 28px; box-sizing: border-box; padding: 0 12px 0 4px;
   border: 0; border-radius: 0; background: none; color: inherit; font: inherit; font-size: 13px; text-align: left;

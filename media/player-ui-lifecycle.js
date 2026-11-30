@@ -1,14 +1,4 @@
 // @ts-check
-// Player UI lifecycle and host sync (phase 4): the parts of the page that talk to the extension host and to the
-// webview's saved state, cut out of media/player.js and media/compare.js so a Node test can drive them on the fake
-// DOM (test/host/player_ui_lifecycle_test.js). Five small controllers:
-//   createPrefsSync           shared playback prefs (volume, speed, time display, step size), live settings, setState
-//   createGotoAndResume       frame links (#t= / #frame=, vscode:// goto) and the resume position when a tab opens
-//   createRailHandoffController  Autoplay's "Play next in folder", folder-rail handoffs between tabs, the rail seed
-//   createOverlayController   the centre overlay: status lines, errors with their one action button
-//   createLifecycleBridge     ready / tileSize to the host, pauseForTest, pagehide
-// Nothing here knows VS Code, a decoder or the page's globals: the window (timers, events), the host (postMessage),
-// the state store (getState / setState) and every effect come in as arguments.
 'use strict';
 
 (function (root) {
@@ -30,12 +20,7 @@
   const noop = () => {};
   const STEP_SIZE_NULL = null;
 
-  // ---------------------------------------------------------------------------------------------------------------
-  // 1. Prefs sync
-  // ---------------------------------------------------------------------------------------------------------------
-
   /**
-   * Keeps only the fields a playback-prefs message may carry, each valid (src/extension.js rememberPlaybackPrefs).
    * @param {any} p
    * @returns {PlaybackPrefs}
    */
@@ -56,11 +41,7 @@
     return out;
   }
 
-  /**
-   * The live settings the host sends when VS Code's settings change ({ type: 'prefs' }), normalised the way
-   * media/player.js reads them. Fields the message leaves out stay out.
-   * @param {any} p
-   */
+  /** Fields the message leaves out stay out. @param {any} p */
   function cleanLivePrefs(p) {
     /** @type {{ autoplay?: boolean, jump?: any, stepButtons?: 'frame'|'jump', transcode?: string, transcodeMaxBitrate?: number, transcodeResolution?: number }} */
     const out = {};
@@ -86,10 +67,8 @@
    * }} opts
    */
   function createPrefsSync({ win, host, storage, onApplyPlaybackPrefs = noop, onApplyLivePrefs = noop, debounceMs = 300 }) {
-    /** The shared prefs as this tab last knew them (sent or received): a publish of the same values is no news. */
     /** @type {PlaybackPrefs} */
     let known = {};
-    /** JSON of the last snapshot written to storage. */
     let lastSaved = '';
     /** @type {any} */
     let timer = null;
@@ -101,7 +80,6 @@
       const s = storage.getState();
       return s && typeof s === 'object' ? s : {};
     };
-    /** The prefs also live in the saved state, so a reload starts with them (media/player.js postPlaybackPrefs). */
     const mergeIntoState = (/** @type {PlaybackPrefs} */ p) => {
       const next = { ...loadSaved(), ...p };
       storage.setState(next);
@@ -109,10 +87,9 @@
     };
 
     /**
-     * This tab changed a shared pref: tell the host (the other tabs follow it). Unchanged values post nothing, which
-     * also stops the echo of a prefs message this tab just applied.
+     * Unchanged values post nothing: that also stops the echo of a prefs message this tab just applied.
      * @param {PlaybackPrefs} p
-     * @returns {boolean} whether a message went out
+     * @returns {boolean}
      */
     function publishPlaybackPrefs(p) {
       if (disposed) return false;
@@ -130,10 +107,7 @@
       return true;
     }
 
-    /**
-     * Host messages this controller owns. Returns whether it handled the message.
-     * @param {any} msg
-     */
+    /** @param {any} msg */
     function onHostMessage(msg) {
       if (disposed || !msg) return false;
       if (msg.type === 'playbackPrefs') {
@@ -153,17 +127,13 @@
       return false;
     }
 
-    /**
-     * Writes the snapshot unless it equals the last one written (a paused page would write the same state every
-     * second otherwise). Returns whether it wrote.
-     * @param {any} [snapshot]
-     */
+    /** Skips an unchanged snapshot: a paused page would write the same state every second. @param {any} [snapshot] */
     function saveNow(snapshot) {
       if (timer !== null) { win.clearTimeout(timer); timer = null; }
       const s = snapshot !== undefined ? snapshot : pending;
       pending = undefined;
       if (disposed || s === undefined) return false;
-      // The session's field (media/session WebviewStateStorage) may have been written since the snapshot was taken.
+      // The session (media/session WebviewStateStorage) may have written its field since the snapshot was taken.
       const session = loadSaved().session;
       const next = session !== undefined && s && typeof s === 'object' ? { ...s, session } : s;
       const json = JSON.stringify(next);
@@ -173,7 +143,7 @@
       return true;
     }
 
-    /** Saves `snapshot` after `debounceMs` of quiet; a newer snapshot replaces a waiting one. @param {any} snapshot */
+    /** @param {any} snapshot */
     function scheduleSave(snapshot) {
       if (disposed) return;
       pending = snapshot;
@@ -188,7 +158,6 @@
       disposed = true;
     }
 
-    /** Seeds what this tab knows (the saved state or the host's initial prefs) without posting anything. */
     const seed = (/** @type {any} */ p) => { known = { ...known, ...cleanPlaybackPrefs(p) }; };
 
     return {
@@ -198,31 +167,21 @@
     };
   }
 
-  // ---------------------------------------------------------------------------------------------------------------
-  // 2. Goto and resume
-  // ---------------------------------------------------------------------------------------------------------------
-
-  /** A resume position shorter than this (seconds) is the start: no seek, no toast. */
   const RESUME_MIN = 0.5;
-  /** A resume position this close to the end (seconds) starts over instead: the video was watched to its end. */
   const RESUME_END_MARGIN = 1;
 
-  /**
-   * Seconds from "90", "90.5", "1:30", "1:30.5" or "1:02:03". NaN when it is none of these.
-   * @param {string} s
-   */
+  /** @param {string} s */
   function parseClock(s) {
     const str = String(s).trim();
     if (!/^\d+(?::\d{1,2}){0,2}(?:\.\d+)?$/.test(str)) return NaN;
     const parts = str.split(':').map(Number);
-    // Minutes and seconds after the first field stay below 60 ("1:99" is a typo, not 2:39).
+    // "1:99" is a typo, not 2:39.
     if (parts.slice(1).some((x) => x >= 60)) return NaN;
     return parts.reduce((acc, part) => acc * 60 + part, 0);
   }
 
   /**
-   * A URL fragment frame link: `#t=<seconds | m:ss | h:mm:ss>` or `#frame=<1-based>` (the first one that parses
-   * among `&`-separated keys). Null when it has none.
+   * `#frame=` is 1-based.
    * @param {string | null | undefined} hash
    * @returns {{ t: number } | { frame: number } | null}
    */
@@ -245,7 +204,7 @@
     return null;
   }
 
-  /** m:ss.mmm (h:mm:ss.mmm past an hour): the fallback when no formatter is given. @param {number} t */
+  /** @param {number} t */
   function defaultFormatTime(t) {
     const ms = Math.max(0, Math.round(t * 1000));
     const h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, s = Math.floor(ms / 1000) % 60;
@@ -254,7 +213,7 @@
   }
 
   /**
-   * A goto target from a host message or config: { frame } (1-based) or { t }, plus an optional layout `mode`.
+   * `frame` is 1-based.
    * @param {any} g
    * @returns {{ frame?: number, t?: number, mode?: string } | null}
    */
@@ -289,8 +248,6 @@
     }
 
     /**
-     * What a newly opened tab shows first. A frame link (config goto, else the URL fragment) wins over the saved
-     * position and opens paused; else a saved position past RESUME_MIN and not at the end resumes with a toast.
      * @param {{ gotoCfg?: any, fragment?: string | { t?: number, frame?: number } | null, savedTime?: number, duration?: number }} a
      * @returns {{ kind: 'goto', paused: true, frame?: number, t?: number, mode?: string } | { kind: 'resume', t: number } | { kind: 'start' }}
      */
@@ -312,7 +269,7 @@
       return { kind: 'start' };
     }
 
-    /** A live { type: 'goto', mode?, frame?, t? } from the host (a frame link opened on this tab). @param {any} msg */
+    /** @param {any} msg */
     function handleGotoMessage(msg) {
       if (!msg || msg.type !== 'goto') return false;
       const g = cleanGoto(msg);
@@ -322,10 +279,6 @@
 
     return { applyOpenTarget, handleGotoMessage, parseFragmentLink };
   }
-
-  // ---------------------------------------------------------------------------------------------------------------
-  // 3. Rail handoff (Autoplay "Play next in folder", folder navigation between tabs)
-  // ---------------------------------------------------------------------------------------------------------------
 
   /**
    * @param {{
@@ -339,14 +292,10 @@
   function createRailHandoffController({ host, rail = null, autoplayNext, onSetAutoplay = noop, onPlayFromStart = noop }) {
     let ready = false;
     let seeded = false;
-    /** @type {any} the newest handoff not applied yet (a newer one replaces it) */
+    /** @type {any} */
     let pending = null;
 
-    /**
-     * The video played into its end. Autoplay "Play next in folder" opens the next one, but only for a visible tab
-     * playing forward a file of a folder (not a URL).
-     * @param {{ visible?: boolean, rate?: number, isFile?: boolean, autoplayMode?: string }} s
-     */
+    /** @param {{ visible?: boolean, rate?: number, isFile?: boolean, autoplayMode?: string }} s */
     function onNaturalEnd({ visible, rate, isFile, autoplayMode }) {
       if (!rail || !autoplayNext({ mode: autoplayMode, natural: true, visible, rate, file: isFile })) return false;
       rail.go(1, true);
@@ -365,13 +314,11 @@
       return true;
     }
 
-    /** The player began (first picture on the way, resume applied): a waiting handoff applies now. */
     function markReady() {
       ready = true;
       apply();
     }
 
-    /** A new clip loads in this page: handoffs wait again and the rail gets a fresh seed. */
     function resetClip() {
       ready = false;
       seeded = false;
@@ -388,7 +335,7 @@
       }
     }
 
-    /** The rail as it was before a tab swap or reload (config railCarry). @param {any} carry */
+    /** @param {any} carry */
     function adoptCarry(carry) {
       if (!rail || !carry) return false;
       if (carry.onEnd) onSetAutoplay(carry.onEnd);
@@ -396,10 +343,7 @@
       return true;
     }
 
-    /**
-     * Tells the rail this file's duration and picture size so it need not probe it again; once per clip.
-     * @param {{ duration?: number, width?: number, height?: number, codec?: string }} meta
-     */
+    /** @param {{ duration?: number, width?: number, height?: number, codec?: string }} meta */
     function seedSelf({ duration, width, height, codec } = {}) {
       if (seeded || !rail) return false;
       seeded = true;
@@ -415,11 +359,6 @@
     };
   }
 
-  // ---------------------------------------------------------------------------------------------------------------
-  // 4. Overlay (status, errors, the one action)
-  // ---------------------------------------------------------------------------------------------------------------
-
-  /** The actions an error may offer, by id (the host names the id only). */
   const ACTIONS = { setupFfmpeg: 'Set up ffmpeg' };
 
   /**
@@ -493,7 +432,6 @@
     }
 
     /**
-     * A progress line ("Opening…", "Switching quality…") or one line per Compare tile ("A: Opening…").
      * @param {string | string[]} textOrLines
      * @param {string} [hint]
      */
@@ -506,10 +444,7 @@
       announce(hint ? `${text} ${hint}` : text);
     }
 
-    /**
-     * An error, its hint and at most one action (by id; the label is ACTIONS[id] unless given).
-     * @param {{ message: string, hint?: string, action?: string | { id: string, label?: string } | null }} e
-     */
+    /** @param {{ message: string, hint?: string, action?: string | { id: string, label?: string } | null }} e */
     function showError({ message, hint = '', action: act = null }) {
       const text = renderMessage(String(message || ''));
       hintEl.textContent = hint || '';
@@ -531,7 +466,6 @@
     }
 
     /**
-     * Host 'error' (shown) and 'status' (shown only while the overlay is up and nothing plays yet).
      * @param {any} msg
      * @param {{ started?: boolean }} [ctx]
      */
@@ -548,11 +482,7 @@
     return { showStatus, showError, hide, onHostMessage, isShown: () => !overlayEl.hidden };
   }
 
-  // ---------------------------------------------------------------------------------------------------------------
-  // 5. Lifecycle bridge (ready, tile size, pauseForTest, pagehide)
-  // ---------------------------------------------------------------------------------------------------------------
-
-  /** Tile-size debounce: raw native frames resize fast; a transcoded tile restarts ffmpeg, so it waits longer. */
+  // A transcoded tile restarts ffmpeg on resize, so it waits longer than raw native frames.
   const TILE_FAST_MS = 150;
   const TILE_SLOW_MS = 300;
 
@@ -583,8 +513,7 @@
     }
 
     /**
-     * Posts { type: 'tileSize', tile } after a quiet spell; `tile` may be a function read when the timer fires (the
-     * size after the resize settled). An empty or unchanged size posts nothing.
+     * `tile` may be a function, read when the timer fires (the size after the resize settled).
      * @param {any} tile
      * @param {boolean} [fast]
      */
@@ -606,7 +535,6 @@
     /** @param {any} msg */
     function onHostMessage(msg) {
       if (!msg || msg.type !== 'pauseForTest') return false;
-      // onPauseForTest returns false when nothing was playing: nothing to say then.
       if (onPauseForTest() !== false) onToast('Paused while ffmpeg is tested', 3000);
       return true;
     }

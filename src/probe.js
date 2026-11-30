@@ -1,21 +1,6 @@
 'use strict';
-// The ffmpeg probe: on this machine, with this ffmpeg and GPU driver, which
-// decoding method plays each codec/resolution fastest, and does it decode
-// correctly? Short clips of real footage (media/probe/) go through the native
-// decode pipeline, including GPU scaling where playback uses it.
-// Results are stored per ffmpeg version and GPU driver
-// fingerprint, so a new ffmpeg or driver tests again.
-//
-// Few ffmpeg processes, because starting one costs 0.2-0.7 s and each GPU decoder
-// another 0.1-1 s (on a busy laptop more):
-// 1. the reference run: software decoding of every clip in one process (each clip an
-//    input with its own output: frame CHECK_FRAME, small, to its own pipe);
-// 2. per method and resolution one run: the clips that still need this method are
-//    concatenated (concat filter), each looped for a short segment. The frame counter
-//    (-progress) gives each segment's speed, the decoder's log says whether the frames
-//    came from the GPU (ffmpeg falls back to software silently), and frame CHECK_FRAME
-//    of each segment, sent to a pipe, is compared with the reference (broken drivers).
-// The runs follow each other (a run beside another would slow both down).
+// Few ffmpeg processes: starting one costs 0.2-0.7 s and each GPU decoder another 0.1-1 s.
+// Runs follow each other: a run beside another would slow both down.
 
 const { spawn } = require('child_process');
 const crypto = require('crypto');
@@ -24,8 +9,7 @@ const os = require('os');
 const path = require('path');
 const hwaccel = require('./hwaccel');
 
-// frames: frames in the clip (segments are counted in frames). In each resolution the
-// codecs GPUs most often lack (AV1, then VP9) come last: a decoder that fails ends a run.
+// Codecs GPUs most often lack (AV1, then VP9) come last in each resolution: a decoder that fails ends a run.
 const CLIPS = [
   { file: 'h264_8_1080.mkv', codec: 'h264', depth: 8, res: '1080', frames: 30 },
   { file: 'hevc_8_1080.mkv', codec: 'hevc', depth: 8, res: '1080', frames: 30 },
@@ -43,29 +27,20 @@ const CLIP_FPS = 30;
 // The frame compared against software decoding (a predicted frame: broken drivers show there too).
 const CHECK_FRAME = 4;
 const CHECK_SIZE = [640, 360];
-// Input i of a run is read at CHECK_RATE + i fps (-r): ffmpeg's log line naming the pixel
-// format an input's decoder delivers sometimes loses its "[... stream i:0]" prefix (another
-// thread logged half a line just before); the rate in it still says which input it was.
+// Input i reads at CHECK_RATE + i fps: the pixel-format log line can lose its "[... stream i:0]" prefix.
 const CHECK_RATE = 100;
-// Below this, the GPU picture is wrong (green or garbled frames are far below 20 dB;
-// the same picture through a different scaler stays above 35 dB).
+// Green or garbled frames are far below 20 dB; the same picture through another scaler stays above 35 dB.
 const MIN_PSNR = 30;
-// A method decoding at least this fast (2x real time for 30 fps) is good enough:
-// the first such one in the platform's order wins over a faster one further down
-// (the GPU leaves the CPU free and uses less power).
+// The first comfortable method in platform order wins over a faster one further down (GPU frees the CPU, less power).
 const COMFORT_FPS = 60;
-// Once a method reaches this, the methods after it in order are not timed: the choice for
-// any video up to 60 fps (decide.js wants 2x its frame rate) can no longer change.
+// decide.js wants 2x the frame rate: once a method reaches this, later ones can't change the choice for up to 60 fps.
 const STOP_FPS = 2 * COMFORT_FPS;
-// A method further down the order replaces an earlier one only when it is at least this much
-// faster: two methods within a few percent of each other don't swap places from run to run.
+// Hysteresis: two methods within a few percent of each other don't swap places from run to run.
 const HYSTERESIS = 1.3;
-// Frames per timing segment (the clip repeated), and the frames at its start not measured
-// (the decoder starts with its segment; its first frames take longer).
+// The decoder starts with its segment; its first frames take longer.
 const SEGMENT_FRAMES = { 1080: 60, 2160: 30 };
 const SKIP_FRAMES = 6;
 const CPU_SEGMENTS = 3;
-// A segment still running after this long is slow; its speed so far is its result.
 const SEGMENT_LIMIT_MS = 2500;
 const START_LIMIT_MS = 20000;
 const REF_LIMIT_MS = 30000;
@@ -73,27 +48,16 @@ const STATE_KEY = 'videoPreviewEnhanced.probe';
 // Part of the fingerprint: a probe that measures differently (3: per-stream GPU scaling) tests again.
 const PROBE_VERSION = 3;
 
-/**
- * What decides whether stored results still apply: the probe's version, ffmpeg build and where it is, GPUs with
- * driver versions, OS version, and whether GPU decoding is allowed at all (gpu false: CPU only).
- */
 function fingerprint(tools, hw, gpu = true) {
   const gpus = (hw.gpus || []).map((g) => `${g.name}@${g.driver || ''}`).sort().join(';');
   const text = [PROBE_VERSION, tools.version || '', tools.ffmpeg || '', gpus, hw.nvidiaDriver || '', `${os.platform()} ${os.release()}`, gpu ? 'gpu' : 'cpu'].join('|');
   return crypto.createHash('sha1').update(text).digest('hex').slice(0, 16);
 }
 
-// ---- running ffmpeg -------------------------------------------------------------
-
-/**
- * Spawns ffmpeg hidden, at normal priority (it is short, and playback runs at normal priority
- * too). pipes: extra output pipes (fd 3, 4, ...), collected. onStdout(text), onStderr(text):
- * output as it arrives, onPipe(i, bytes) the extra pipes' data. Returns { done: Promise<{ code, stderr, pipes: Buffer[], aborted, killed }>, kill() }.
- */
 function ffSpawn(ffmpeg, args, { pipes = 0, onStdout, onStderr, onPipe, signal, limitMs = REF_LIMIT_MS } = {}) {
   let p;
   let killed = false;
-  const kill = () => { killed = true; try { p.kill(); } catch { /* gone */ } };
+  const kill = () => { killed = true; try { p.kill(); } catch {} };
   const done = new Promise((resolve) => {
     try {
       p = spawn(ffmpeg, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe', ...Array(pipes).fill('pipe')] });
@@ -119,7 +83,6 @@ function ffSpawn(ffmpeg, args, { pipes = 0, onStdout, onStderr, onPipe, signal, 
   return { done, kill };
 }
 
-/** Output size the native player would use for a clip of this height (src/native.js). */
 function outSize(res, maxHeight) {
   const [w, h] = res === '2160' ? [3840, 2160] : [1920, 1080];
   let oh = Math.min(h, maxHeight || 1080);
@@ -132,11 +95,6 @@ function outSize(res, maxHeight) {
 const CHECK_SCALE = `scale=${CHECK_SIZE[0]}:${CHECK_SIZE[1]}:flags=bilinear,format=yuv420p`;
 const FRAME_BYTES = (CHECK_SIZE[0] * CHECK_SIZE[1] * 3) / 2;
 
-/**
- * Arguments for the reference run: software decoding (one thread each: five frames only),
- * frame CHECK_FRAME of every clip through playback's filter chain at its playback size
- * (sizes[i]), then made small, to pipe:3, pipe:4, ...
- */
 function referenceArgs(files, sizes) {
   const args = ['-hide_banner', '-nostdin', '-v', 'error', '-filter_threads', '1'];
   for (const f of files) args.push('-threads', '1', '-i', f);
@@ -147,34 +105,19 @@ function referenceArgs(files, sizes) {
   return args;
 }
 
-/** Runs the reference: { code, stderr, frames: [Buffer|null per input], aborted }. */
 async function ffReference(ffmpeg, args, n, { signal } = {}) {
   const r = await ffSpawn(ffmpeg, args, { pipes: n, signal }).done;
   return { code: r.code, stderr: r.stderr, aborted: r.aborted, frames: r.pipes.map((b) => (b.length >= FRAME_BYTES ? b.subarray(0, FRAME_BYTES) : null)) };
 }
 
-/**
- * Loops of a clip and frames of its timing segment. Software decoding of the light clips is
- * fast (300-1000 fps): its segments are CPU_SEGMENTS times longer, so they last long enough
- * (0.2-0.4 s) to be measured.
- */
+// Software decoding of the light clips runs 300-1000 fps: longer segments so they last 0.2-0.4 s.
 function segmentOf(clip, method) {
   const want = (SEGMENT_FRAMES[clip.res] || 60) * (method === 'none' ? CPU_SEGMENTS : 1);
   const loops = Math.max(1, Math.ceil(want / (clip.frames || 30)));
   return { loops, frames: loops * (clip.frames || 30) };
 }
 
-/**
- * Arguments for a run: the clips (all of one resolution, so one output size) one after the
- * other (concat filter), each repeated for its segment, decoded with `method` and through
- * the baseline filter chain, then dropped (null). Every frame is tagged with its clip (metadata
- * vpe=i, printed after concat): the log says when each frame of each clip was done. Frame
- * CHECK_FRAME of each segment goes, small, to pipe:3. -v verbose: the decoders' pixel formats
- * (GPU or software frames) and, at the end, frames decoded and errors per input.
- * A clip is repeated by a concat list (loopList in listDir), not -stream_loop: a loop seeks back
- * and flushes the decoder (qsv then drops frames and sets up again; playback never does that).
- * Without listDir: -stream_loop. items: [{ path|file, frames, res, codec, pixFmt, depth }], size: [w, h].
- */
+// A concat list, not -stream_loop: a loop seeks back and flushes the decoder (qsv then drops frames and sets up again).
 function runArgs(method, items, size, listDir, gpuFilters) {
   const [w, h] = size;
   const filters = items.map((it) => hwaccel.gpuFilter(method, gpuFilters, it));
@@ -196,7 +139,6 @@ function runArgs(method, items, size, listDir, gpuFilters) {
   return args;
 }
 
-/** A concat list (ffconcat) that plays `file` `loops` times, written into dir once. */
 function loopList(dir, file, loops) {
   const list = path.join(dir, `${path.basename(file).replace(/[^\w.-]/g, '_')}.${loops}.ffconcat`);
   if (!fs.existsSync(list)) {
@@ -207,18 +149,12 @@ function loopList(dir, file, loops) {
   return list;
 }
 
-/**
- * Speed of a segment from the times its frames were done: from the frame SKIP_FRAMES into it
- * (the decoder starts when its segment does; its first frames take longer) to its last frame.
- * 0 with fewer than 5 frames to measure.
- */
 function segmentSpeed(times) {
   const skip = Math.min(SKIP_FRAMES, Math.max(0, times.length - 6));
   const span = times[times.length - 1] - times[skip];
   return times.length - skip >= 6 && span > 0 ? ((times.length - 1 - skip) * 1000) / span : 0;
 }
 
-/** Per input of a finished run (ffmpeg -v verbose summary): { frames, errors }. */
 function decodedPerInput(stderr) {
   const out = {};
   const re = /Input stream #(\d+):\d+ \(video\): \d+ packets read[^;\n]*; (\d+) frames decoded; (\d+) decode errors/g;
@@ -227,20 +163,12 @@ function decodedPerInput(stderr) {
   return out;
 }
 
-/**
- * Runs a run (see runArgs). A segment that takes longer than SEGMENT_LIMIT_MS ends it: its speed
- * so far is its result (slow). A decoder that fails ends the whole run (one filter graph): the
- * log names it (bad). A segment with fewer frames than planned shifts the check frames after it:
- * those clips aren't done (another run).
- * Returns { code, stderr, fps: [per item], checks: [Buffer|null per item], done: [segment
- * finished per item], bad: index of the clip that failed (or -1), slow, aborted }.
- */
 async function ffRun(ffmpeg, args, items, { signal } = {}) {
   const n = items.length;
   const method = args.includes('-hwaccel') ? args[args.indexOf('-hwaccel') + 1] : 'none';
   const want = items.map((it) => segmentOf(it, method).frames);
   const times = Array.from({ length: n }, () => []);
-  let cur = -1; // the segment frames are coming from
+  let cur = -1;
   let curStart = 0;
   let buf = '';
   let slow = false;
@@ -265,7 +193,6 @@ async function ffRun(ffmpeg, args, items, { signal } = {}) {
   const r = await h.done;
   clearInterval(watchdog);
   const fps = times.map((t) => Math.round(segmentSpeed(t) * 10) / 10);
-  // Finished: every segment before the current one, and the current one when the run ended by itself.
   const done = times.map((t, i) => i < cur || (i === cur && !r.killed && r.code === 0));
   let bad = -1;
   if (slow && cur >= 0) {
@@ -294,13 +221,6 @@ async function ffRun(ffmpeg, args, items, { signal } = {}) {
   return { code: r.code, stderr: r.stderr, fps, checks, done, bad, slow, aborted: r.aborted };
 }
 
-// ---- choosing ------------------------------------------------------------------
-
-/**
- * The method for a list of tried methods (in the platform's order): walking the order, a later
- * method replaces the current choice only when the current one is not comfortable (below need,
- * COMFORT_FPS by default) and the later one is at least HYSTERESIS times faster.
- */
 function pickMethod(tried, need = COMFORT_FPS) {
   let best = null;
   for (const t of tried) {
@@ -311,9 +231,6 @@ function pickMethod(tried, need = COMFORT_FPS) {
   return best;
 }
 
-// ---- the probe -----------------------------------------------------------------
-
-/** Bits per pixel and frame of a clip (file size over frames and pixels): how hard its bitstream is. */
 function clipBpp(file, clip) {
   try {
     const px = clip.res === '2160' ? 3840 * 2160 : 1920 * 1080;
@@ -321,19 +238,11 @@ function clipBpp(file, clip) {
   } catch { return 0; }
 }
 
-/**
- * Tests every clip with every method of this platform's order.
- * opts: { tools, hw, clipDir, maxHeight, methods?, clips?, signal?, onProgress?(fraction, text), log?,
- *         idle?() -> Promise: resolves when nothing else needs the machine (awaited before each ffmpeg run:
- *         native playback and the probe would slow each other down and skew its timings),
- *         reference?(files, sizes) -> ffReference result, run?(method, items, size) -> ffRun result }
- * Returns { fp, ffmpeg, gpus, at, secs, maxHeight, complete, results: { class: { method, fps, realtimeFactor, sw, bpp, tried } } }.
- */
 async function runProbe(opts) {
   const { tools, hw, clipDir, signal } = opts;
   const t0 = Date.now();
   const reference = opts.reference || ((files, sizes) => ffReference(tools.ffmpeg, referenceArgs(files, sizes), files.length, { signal }));
-  let listDir = null; // concat lists for the default run
+  let listDir = null;
   const run = opts.run || ((m, items, size) => {
     if (!listDir) listDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-probe-'));
     return ffRun(tools.ffmpeg, runArgs(m, items, size, listDir, tools.gpuFilters), items, { signal });
@@ -342,7 +251,6 @@ async function runProbe(opts) {
   const idle = opts.idle || (async () => {});
   const progress = opts.onProgress || (() => {});
   const maxHeight = opts.maxHeight || 1080;
-  // methods: ['none'] when GPU decoding is switched off (videoPreviewEnhanced.gpuDecoding).
   const order = opts.methods || hwaccel.methodOrder(hw);
   const clips = (opts.clips || CLIPS).map((c) => ({
     ...c, path: path.join(clipDir, c.file),
@@ -352,7 +260,6 @@ async function runProbe(opts) {
   const aborted = () => !!(signal && signal.aborted);
   const fail = (c, m, error, extra = {}) => { c.tried[m] = { method: m, ok: false, fps: 0, error, ...extra }; };
 
-  // 1. The software reference.
   progress(0, 'decoding the test clips on the CPU');
   await idle();
   if (aborted()) return finish(false);
@@ -363,11 +270,9 @@ async function runProbe(opts) {
     if (!c.ref) log(`probe ${c.file}: software decoding failed: ${firstError(ref.stderr) || `exit ${ref.code}`}`);
   });
 
-  // 2. Per method (in order) and resolution one run over the clips that still need it.
   const fast = (c) => Object.values(c.tried).some((t) => t.ok && t.fps >= STOP_FPS);
   const small = (c) => c.res === '2160' && clips.find((s) => s.res === '1080' && s.codec === c.codec && s.depth === c.depth);
-  // 4K: a GPU method that failed or wasn't comfortable on the same codec at 1080p has a
-  // quarter of the pixels' worth of headroom left at best; not timed (the CPU always is).
+  // 4K: a GPU method that failed or wasn't comfortable at 1080p has a quarter of the headroom at best: not timed.
   // Not timed at 1080p (an earlier method was fast enough there): unknown, so timed.
   const hopeless = (c, m) => {
     const s = m !== 'none' && small(c);
@@ -383,7 +288,6 @@ async function runProbe(opts) {
       let todo = clips.filter((c) => c.res === res && hwaccel.methodMayDecode(m, c.codec) && !fast(c) && !hopeless(c, m));
       for (const c of todo.filter((x) => !x.ref)) fail(c, m, 'software decoding of this clip failed (no reference picture)');
       todo = todo.filter((c) => c.ref);
-      // A clip that fails or a segment that runs too long ends a run; the clips after it get another.
       for (let attempt = 0; todo.length && attempt < 6; attempt++) {
         await idle();
         if (aborted()) return finish(false);
@@ -409,7 +313,6 @@ async function runProbe(opts) {
   }
   return finish(true);
 
-  /** A clip's result in a run: GPU frames (no silent fallback), the right picture, the speed. */
   function judge(c, m, r, i) {
     if (m !== 'none') {
       const fb = hwaccel.checkFallback(m, r.stderr, { rate: CHECK_RATE + i, codec: c.codec });
@@ -429,13 +332,12 @@ async function runProbe(opts) {
   }
 
   function finish(complete) {
-    if (listDir) { try { fs.rmSync(listDir, { recursive: true, force: true }); } catch { /* temp dir: fine */ } listDir = null; }
+    if (listDir) { try { fs.rmSync(listDir, { recursive: true, force: true }); } catch {} listDir = null; }
     const results = {};
     for (const c of clips) {
       const tried = order.map((m) => c.tried[m]).filter(Boolean);
       const bpp = clipBpp(c.path, c);
-      // The stored choice is for a typical file (hwaccel.TYPICAL_BPP), not the light clip: software
-      // speeds scaled as decide.js scales them for each file.
+      // The stored choice is for a typical file (hwaccel.TYPICAL_BPP), not the light clip, scaled as decide.js does.
       const typical = tried.map((t) => (t.method === 'none' && t.ok ? { ...t, fps: t.fps * hwaccel.bitrateFactor('none', bpp, {}) } : t));
       const pickT = pickMethod(typical);
       const best = pickT && tried.find((t) => t.method === pickT.method);
@@ -459,15 +361,11 @@ function firstError(stderr) {
   return l.replace(/^\[[^\]]*\]\s*/g, '').slice(0, 200);
 }
 
-// ---- stored results ------------------------------------------------------------
-
-/** Stored results when they belong to this ffmpeg and GPU driver (fp), else null. */
 function stored(state, fp) {
   const r = state.get(STATE_KEY);
   return r && r.fp === fp && r.complete ? r : null;
 }
 
-/** The latest stored results whatever their fingerprint (used until the background re-test is done). */
 function latest(state) {
   return state.get(STATE_KEY) || null;
 }
@@ -476,7 +374,6 @@ function save(state, record) {
   return state.update(STATE_KEY, record);
 }
 
-/** Text table of a probe record (log and the Re-test result). */
 function table(record) {
   const rows = [`ffmpeg probe (${record.ffmpeg ? record.ffmpeg.replace(/ Copyright.*/, '') : '?'}; ${record.gpus.join(', ') || 'no GPU found'}${record.secs ? `; ${record.secs} s` : ''})`];
   rows.push('class            method     fps  x real time  (all tried)');

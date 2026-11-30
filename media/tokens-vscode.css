@@ -1,5 +1,4 @@
-/* The only file that reads VS Code's theme (--vscode-*). Every other stylesheet and script uses these --vpe-* tokens,
-   so another shell (web, touch) replaces this file with its own and defines the same names. docs/DESIGN.md. */
+/* The only file that reads --vscode-*: another shell replaces it and must define the same --vpe-* names. */
 :root {
   --vpe-fg: var(--vscode-foreground);
   --vpe-bg: var(--vscode-editor-background);

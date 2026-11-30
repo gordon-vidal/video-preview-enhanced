@@ -1,9 +1,5 @@
 #!/usr/bin/env node
 'use strict';
-// Records a short, compact (~3.5 s, <1 MB) GIF of hovering along the seek bar so the live
-// thumbnail preview card is big and clear at README / Marketplace width.
-//
-//   node tools/hero-gif/record-seek.js [--out media/marketing] [--fps 15]
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -61,11 +57,10 @@ async function main() {
       try {
         const r = await drv.send({ op: 'size', w: WIN.w, h: WIN.h }, 3000);
         if (r.title) break;
-      } catch { /* starting */ }
+      } catch {}
       await sleep(250);
     }
     await vs.waitLog(/\[big_buck_bunny_1080p\.mp4\] webview: first frame shown/, { from, timeout: 30000, what: 'player' });
-    // Hide Explorer sidebar (Ctrl+B) so the player fills the compact window and the thumbnail card is big.
     await drv.send({ op: 'key', vk: 0x42, mods: ['ctrl'] });
     await sleep(400);
     vs.send({ name: 'big_buck_bunny_1080p.mp4', action: 'pause' });
@@ -88,7 +83,7 @@ async function main() {
       }
     };
 
-    // Prime the thumbnail decoder before recording starts so the card is already visible on frame 1.
+    // Prime the thumbnail decoder before recording so the card is visible on frame 1.
     await drv.send({ op: 'move', ...cur });
     await sleep(700);
     await drv.send({ op: 'rec', on: true });
@@ -109,7 +104,7 @@ async function main() {
 
     await compose({ tmp, frames, out: OUT, width: WIN.w, fps: FPS, name: 'seek-preview' });
   } finally {
-    if (drv) try { await drv.send({ op: 'quit' }, 3000); } catch { /* gone */ }
+    if (drv) try { await drv.send({ op: 'quit' }, 3000); } catch {}
     await vs.stop().catch(() => {});
   }
 }

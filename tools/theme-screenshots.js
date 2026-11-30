@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 'use strict';
-// Capture sequentially through the existing hidden-desktop runner; --plan launches nothing.
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
@@ -32,7 +31,6 @@ function main(argv) {
   }
   if (process.platform !== 'win32') throw new Error('Hidden-desktop screenshots require Windows.');
   if (!fs.statSync(shots[0].args[2]).isFile()) throw new Error('Video input must be a file.');
-  // The queue serializes this pack with the documented single-screenshot command.
   const result = spawnSync(process.execPath,
     [path.join(ROOT, 'test/benchq.js'), process.execPath, __filename, '--capture', ...argv],
     { stdio: 'inherit', windowsHide: true, cwd: ROOT });

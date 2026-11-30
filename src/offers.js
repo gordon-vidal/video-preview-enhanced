@@ -1,25 +1,21 @@
 'use strict';
-const { effectiveRemoteName } = require('./link-sim'); // VPE_SIMULATE_LINK / VPE_SIMULATE_REMOTE pretend a window is SSH
-// The popups that offer ffmpeg: first-open onboarding, the slow-playback hint, the GPU test offer and the
-// remote download offer. This holds their per-session state (shown / pending flags) so at most one is up at a
-// time; the rules for whether to ask live in src/decide.js and src/remoteff.js. Everything VS Code-shaped and
-// every action (set up, download, run the test) is injected: test/host/offers_test.js drives it in plain Node.
+const { effectiveRemoteName } = require('./link-sim');
 
 // checkJs: start
 /**
  * @param {object} deps
- * @param {any} deps.vscode        env.remoteName, workspace.isTrusted, window.showInformationMessage
+ * @param {any} deps.vscode
  * @param {{ get(key: string): any, update(key: string, value: any): PromiseLike<void> }} deps.globalState
  * @param {(msg: string) => void} deps.log
- * @param {any} deps.decide        src/decide.js (rules, keys, copy)
- * @param {any} deps.probe         src/probe.js (latest())
- * @param {any} deps.remoteff      src/remoteff.js (rules, keys, copy)
- * @param {any} deps.setup         src/setup.js (downloadSizeMB)
- * @param {() => Promise<any>} deps.tools        native ffmpeg, or null
+ * @param {any} deps.decide
+ * @param {any} deps.probe
+ * @param {any} deps.remoteff
+ * @param {any} deps.setup
+ * @param {() => Promise<any>} deps.tools
  * @param {() => { gpuDecoding: boolean, decoder: string, transcode: string }} deps.config
  * @param {(t: any) => any} deps.probeRecordFor
- * @param {() => boolean} deps.probeRunning  a GPU test is running
- * @param {() => Promise<any>} deps.machine  detected GPUs
+ * @param {() => boolean} deps.probeRunning
+ * @param {() => Promise<any>} deps.machine
  * @param {(t: any, hw: any, o: any) => Promise<any>} deps.runProbeUi
  * @param {() => void} deps.setupFfmpeg
  * @param {() => Promise<void>} deps.downloadRemoteFfmpeg
@@ -27,30 +23,25 @@ const { effectiveRemoteName } = require('./link-sim'); // VPE_SIMULATE_LINK / VP
  * @param {() => string} deps.hostPlatform
  * @param {() => string} deps.hostArch
  * @param {() => string} deps.hostname
- * @param {Iterable<any>} deps.sessions  open players (paused for the GPU test)
+ * @param {Iterable<any>} deps.sessions
  */
 function createOffers(deps) {
   const { vscode, globalState, log, decide, probe, remoteff, setup, tools, config, probeRecordFor, probeRunning, machine, runProbeUi,
     setupFfmpeg, downloadRemoteFfmpeg, openSettings, hostPlatform, hostArch, hostname, sessions } = deps;
-  let hintShown = false; // the "set up ffmpeg" hint, at most once per session
-  let onboardPending = false; // the first-open popup is showing (no other popup meanwhile)
+  let hintShown = false;
+  let onboardPending = false;
   let onboardShown = 0;
   let onboardingDecisions = 0;
-  let hintPending = false; // the "set up ffmpeg" hint is showing
-  let probeOfferShown = false; // the GPU test offer, at most once per session
-  let probeOfferPending = false; // that offer is showing
-  const remoteOfferAsked = new Set(); // remotes asked about an ffmpeg download in this session
-  let remoteOfferPending = false; // that question is showing
+  let hintPending = false;
+  let probeOfferShown = false;
+  let probeOfferPending = false;
+  const remoteOfferAsked = new Set();
+  let remoteOfferPending = false;
 
-  /** Another popup of ours is showing (onboarding, the setup hint, the remote download offer, or the GPU test offer). */
   function popupPending() {
     return onboardPending || hintPending || remoteOfferPending || probeOfferPending;
   }
 
-  /**
-   * The first video of a session while no ffmpeg is found: "Set up ffmpeg",
-   * "Not now" / "Don't Show Again". Once per session until "Don't Show Again"; never in SSH/container or untrusted windows.
-   */
   async function maybeOnboard() {
     const base = { state: globalState.get(decide.ONBOARD_KEY), remote: effectiveRemoteName(vscode), trusted: vscode.workspace.isTrusted, pending: popupPending(), shownThisSession: onboardShown > 0 };
     if (!decide.shouldOnboard({ ...base, toolsInstalled: false })) { onboardingDecisions++; return; }
@@ -60,7 +51,7 @@ function createOffers(deps) {
       const t = await tools();
       if (t) { await globalState.update(decide.ONBOARD_KEY, decide.afterOnboard('had-ffmpeg')); return; }
       const st0 = globalState.get(decide.ONBOARD_KEY);
-      if (st0 && st0.choice === 'builtin') return; // "Don't Show Again"
+      if (st0 && st0.choice === 'builtin') return;
       onboardShown++;
       onboardingDecisions++;
       decided = true;
@@ -76,9 +67,8 @@ function createOffers(deps) {
     }
   }
 
-  /** The built-in decoder stays below real time and there's no ffmpeg: suggest it, without nagging. */
   async function maybeHint(/** @type {{ name: string, slowRun: number }} */ sess, /** @type {{ ratio: number }} */ sample) {
-    if (popupPending()) return; // one question at a time
+    if (popupPending()) return;
     if (!vscode.workspace.isTrusted) return; // shouldHint says no anyway; don't run ffmpeg -version to learn it
     const t = await tools();
     const ok = decide.shouldHint({
@@ -87,7 +77,7 @@ function createOffers(deps) {
     });
     if (!ok) return;
     hintShown = true;
-    const rec = probe.latest(globalState); // an earlier ffmpeg's probe, if any
+    const rec = probe.latest(globalState);
     const text = decide.hintText(sample, { mb: setup.downloadSizeMB(), probeRecord: rec && rec.complete ? rec : null });
     log(`[${sess.name}] built-in decoding at ${sample.ratio.toFixed(2)}x (sample ${sess.slowRun}); suggesting ffmpeg: ${text}`);
     hintPending = true;
@@ -97,12 +87,6 @@ function createOffers(deps) {
     if (answer === 'Set up') setupFfmpeg();
   }
 
-  /**
-   * Playback stays below real time with ffmpeg installed (native ffmpeg, or the built-in decoder) and no GPU
-   * test result fits this ffmpeg and GPU: offer the test once (decide.shouldOfferProbe). It never runs by
-   * itself; "Run test" pauses the videos playing natively (the test would wait for them) and runs it with
-   * its progress and Cancel; the result applies to the next open, or to this video with "Reopen video".
-   */
   async function maybeOfferProbe(/** @type {any} */ sess, /** @type {{ ratio: number, native?: boolean }} */ sample) {
     if (probeOfferShown || popupPending() || probeRunning()) return;
     const remote = effectiveRemoteName(vscode);
@@ -129,12 +113,6 @@ function createOffers(deps) {
     return runProbeUi(t, await machine(), { userAsked: true, reload: sess });
   }
 
-  /**
-   * Remote windows (SSH, containers, tunnels) whose host has no ffmpeg: as soon as a video opens (m absent), and
-   * again when a picture decodes in WebAssembly (m = the page's softVideo). Offers BtbN's static Linux build
-   * (x64, arm64) in the extension's folder there: once per remote and session, "Don't Show Again" per
-   * remote (docs/remote.md).
-   */
   async function maybeOfferRemoteFfmpeg(/** @type {{ name: string }} */ sess, /** @type {{ codec?: unknown }} */ m = {}) {
     // The real window, not the simulated one: this downloads a Linux build into the remote host's extension folder.
     const remote = vscode.env.remoteName;

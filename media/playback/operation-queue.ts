@@ -1,7 +1,6 @@
 import type { Gen, Have, Want } from './decoder-port';
 import { HOLD_MAX_MS } from './seek-planner';
 
-/** Time before an unacknowledged decoder operation is retried once (ADR 0007 Rule 4). */
 export const ACK_TIMEOUT_MS = 10_000;
 
 export interface OpRequest {
@@ -32,11 +31,6 @@ interface QueuedOp {
   readonly since: number;
 }
 
-/**
- * Per-tile operation queue (ADR 0007): serializes and coalesces all decoder intents
- * (seek, play/pause, rate, loop, follow, hidden), keeps requested vs acknowledged
- * generations strictly separate, and enforces bounded ack timeouts.
- */
 export class OperationQueue {
   private readonly holdMaxMs: number;
   private readonly ackTimeoutMs: number;
@@ -59,7 +53,6 @@ export class OperationQueue {
     this.ackTimeoutMs = opts.ackTimeoutMs ?? ACK_TIMEOUT_MS;
   }
 
-  /** Latest requested frame that has not yet been acknowledged, or null once landed. */
   maskedTarget(): number | null {
     if (this.queued?.req.pos) return this.queued.req.pos.frame;
     if (this.requestedPos && this.acknowledgedPos?.gen !== this.requestedPos.gen) {
@@ -99,7 +92,6 @@ export class OperationQueue {
     return { controls: this.inFlight?.want.gen ?? null, pos: this.inFlight?.want.pos?.gen ?? null };
   }
 
-  /** Clears the remembered position when a tile moves outside its clip. */
   clearPosition(): void {
     this.requestedPos = null;
     this.queued = null;
@@ -108,7 +100,6 @@ export class OperationQueue {
     }
   }
 
-  /** Records a presentation advance from the decoder so seeking back to a prior target is not skipped. */
   notePosition(frame: number | null): void {
     if (this.hasPendingPos) return;
     if (frame === null) {
@@ -120,12 +111,11 @@ export class OperationQueue {
     }
   }
 
-  /** Records that the decoder stopped itself (end/error) so a subsequent Play/Retry dispatches playing: true. */
   noteStopped(): void {
     this.lastControls = null;
   }
 
-  /** Submits a new intent. Returns the Want to send immediately, or null if held while a paused seek is in flight. */
+  /** Returns the Want to send now, or null when held behind a paused seek in flight. */
   enqueue(req: OpRequest, now: number, decoderPending = false): Want | null {
     const pos = req.pos ?? null;
     const inFlightPos = this.inFlight?.want.pos ?? null;
@@ -151,12 +141,10 @@ export class OperationQueue {
       return null;
     }
 
-    // Flushing or immediate dispatch cancels any earlier held request (latest wins).
     this.queued = null;
     return this.dispatch(req, now, 0);
   }
 
-  /** Reconciles decoder acknowledgements and dispatches any held request once ready (or retries on timeout). */
   poll(have: Have, now: number): OpPollResult {
     let ackedPos: { readonly gen: Gen; readonly frame: number } | null = null;
     let ackedControls: Gen | null = null;
@@ -178,7 +166,6 @@ export class OperationQueue {
       if (posDone && ctrlDone) this.inFlight = null;
     }
 
-    // Promote held paused request once the in-flight seek lands, play starts, or HOLD_MAX_MS elapses.
     if (this.queued) {
       const posPending = (!!this.inFlight?.want.pos && this.acknowledgedPos?.gen !== this.inFlight.want.pos.gen)
         || have.facts.pendingSeek;
@@ -190,7 +177,6 @@ export class OperationQueue {
       }
     }
 
-    // Bounded ack timeout (ADR 0007 Rule 4): retry once, then report timedOut.
     if (this.inFlight && now - this.inFlight.sentAt >= this.ackTimeoutMs) {
       if (this.inFlight.retries < 1) {
         const prev = this.inFlight;
@@ -214,7 +200,6 @@ export class OperationQueue {
     return { ackedPos, ackedControls, dispatch: null, retried: false, timedOut: false };
   }
 
-  /** Cancels any pending or held operations (e.g. on superseding intent or reset). */
   cancel(): void {
     this.inFlight = null;
     this.queued = null;

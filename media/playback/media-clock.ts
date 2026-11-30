@@ -12,9 +12,8 @@ export interface AnchorEvent {
 }
 
 export interface ClockSource extends TimeSource {
-  /** Whether this source would own the clock if anchored now at `rate`. */
   master(rate: number): boolean;
-  /** The source's time extrapolated from its last anchor, also after it stopped owning the clock. */
+  /** Extrapolated from the last anchor, also after the source stopped owning the clock. */
   anchoredMediaTime(): number | null;
 }
 
@@ -76,7 +75,7 @@ export class MediaClock {
 
   follow(fn: (() => number) | null): void { this.follower = fn; }
 
-  /** Re-anchors at `mediaT` (sampled on the outgoing master) when the source gained, lost or stopped the clock. */
+  /** `mediaT` must be sampled on the outgoing master. */
   syncMaster(mediaT = this.mediaNow()): boolean {
     const source = this.src();
     const want = !!source?.master(this.r);

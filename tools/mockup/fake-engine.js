@@ -1,10 +1,7 @@
 'use strict';
-// Deterministic synthetic EngineAdapter for the reusable UI mockup harness (tools/mockup/render.js).
-// Draws crisp, animated 2D canvas frames per clip with zero decoder/ffmpeg/WebCodecs dependencies.
-// It implements the EngineAdapter contract of media/unified-contracts.d.ts (tools/unified-contracts-check.js).
 (() => {
   /** @typedef {import('../../media/unified-contracts').EngineAdapter} EngineAdapter */
-  // width/height are the natural picture size; hasAudio false on clip-2 so a no-audio clip is testable.
+  // hasAudio false on clip-2 so a no-audio clip is testable.
   const SAMPLE_CLIPS = [
     { id: 'clip-0', name: 'shot_01_graded.mp4', codec: 'H.264 4K', fps: 24, frames: 240, width: 3840, height: 2160, hasAudio: true, color: '#38bdf8', bg1: '#0f2942', bg2: '#1d4e89', accent: '#38bdf8' },
     { id: 'clip-1', name: 'shot_01_raw.mov', codec: 'ProRes 422', fps: 24, frames: 240, width: 1920, height: 1080, hasAudio: true, color: '#f59e0b', bg1: '#3b240c', bg2: '#7c3e0f', accent: '#fbbf24' },
@@ -15,26 +12,20 @@
   ].map((c) => ({ ...c, duration: c.frames / c.fps }));
 
   function createFakeEngine(/** @type {any[]} */ initialClips = SAMPLE_CLIPS) {
-    // A copy: registerClip / unregisterClip change this engine's list, never the caller's (or SAMPLE_CLIPS).
+    // A copy: registerClip / unregisterClip must never change the caller's list (or SAMPLE_CLIPS).
     const clips = initialClips.slice();
     const first = clips[0];
     let nextSeed = clips.length;
     const byId = new Map(clips.map((c, idx) => [c.id, { ...c, seed: idx }]));
     const clipOf = (/** @type {string} */ id) => byId.get(id) || byId.get(clips.length ? clips[0].id : first.id) || { ...first, seed: 0 };
-    // Caller-supplied clips may omit the newer metadata: fall back to a 1080p, 24 fps, 240-frame clip with sound.
     const fpsOf = (/** @type {any} */ c) => (c.fps > 0 ? c.fps : 24);
     const framesOf = (/** @type {any} */ c) => (c.frames > 0 ? c.frames : 240);
     const sizeOf = (/** @type {any} */ c) => ({ width: c.width > 0 ? c.width : 1920, height: c.height > 0 ? c.height : 1080 });
-    /** What the contract tests read back: calls the page made that have no visible output in a fake. */
     const fake = {
       soundSource: /** @type {string | null} */ (null), volume: 1, muted: false, thumbnails: 0, thumbHover: false,
-      /** @type {Record<string, number>} the frame each clip last showed through showFrame */
+      /** @type {Record<string, number>} */
       shown: /** @type {Record<string, number>} */ ({}),
-      /**
-       * Simulated seek latency (tools/mockup/render.js): until `until` (performance.now() ms) each clip keeps
-       * drawing the frame it showed before the seek, as a real decoder keeps its last picture until the new one lands.
-       * Call it right after the render that asked for the new frame. @param {string[]} clipIds @param {number} until
-       */
+      /** @param {string[]} clipIds @param {number} until */
       hold(clipIds, until) {
         const t = clock();
         for (const id of clipIds) {
@@ -46,20 +37,18 @@
           holds.set(id, { frame: t - d.changedAt < 50 ? d.prev : d.cur, until });
         }
       },
-      /** The frame a held clip keeps showing, or null when it is not held. @param {string} clipId */
+      /** @param {string} clipId */
       held(clipId) {
         const h = holds.get(clipId);
         return h && clock() < h.until ? h.frame : null;
       },
-      /** End every hold now (the next draw shows the frame asked for). */
       release() { holds.clear(); },
     };
     const clock = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
-    /** @type {Map<string, { frame: number, until: number }>} clips whose new frame has not "landed" yet */
+    /** @type {Map<string, { frame: number, until: number }>} */
     const holds = new Map();
-    /** @type {Map<string, { cur: number, prev: number, changedAt: number }>} the last frames each clip drew */
+    /** @type {Map<string, { cur: number, prev: number, changedAt: number }>} */
     const drawn = new Map();
-    /** The frame to paint for `frame` asked of `clipId`: the held one while a hold lasts. */
     function heldFrame(/** @type {string} */ clipId, /** @type {number} */ frame) {
       const h = holds.get(clipId);
       if (h && clock() < h.until) return h.frame;
@@ -69,12 +58,11 @@
       else if (d.cur !== frame) { d.prev = d.cur; d.cur = frame; d.changedAt = clock(); }
       return frame;
     }
-    /** @type {{ clipId: string, seconds: number, cb: any } | null} a scrub preview coalesced to the next microtask */
+    /** @type {{ clipId: string, seconds: number, cb: any } | null} */
     let pendingThumb = null;
     let thumbGen = 0;
 
     /**
-     * Paint frame `frame` of `clip`; the canvas gets the CSS size (opts.width/height, else its own) times `dpr`.
      * @param {HTMLCanvasElement} canvas @param {any} clip @param {number} frame
      * @param {{ width?: number, height?: number, splitClipRatio?: number | null, splitClipX?: number | null }} opts @param {number} dpr
      */
@@ -144,7 +132,7 @@
       getClip(id) {
         return byId.get(id) || clips[0];
       },
-      /** A clip opened after boot (or a known one updated). Returns it, or null without an id. @param {any} clip */
+      /** @param {any} clip */
       registerClip(clip) {
         if (!clip || typeof clip.id !== 'string' || !clip.id) return null;
         const known = byId.get(clip.id);
@@ -152,11 +140,10 @@
         if (i >= 0) clips[i] = clip;
         else clips.push(clip);
         const base = SAMPLE_CLIPS[(known ? known.seed : nextSeed) % SAMPLE_CLIPS.length];
-        // Colours come from a sample clip so a new tile still draws; the caller's fields win.
         byId.set(clip.id, { ...base, ...clip, seed: known ? known.seed : nextSeed++ });
         return clip;
       },
-      /** Forget a closed clip; true when it was known. @param {string} clipId */
+      /** @param {string} clipId */
       unregisterClip(clipId) {
         if (!byId.has(clipId)) return false;
         byId.delete(clipId);
@@ -167,8 +154,6 @@
         return true;
       },
       /**
-       * Render a deterministic synthetic video frame onto a 2D canvas. While a simulated seek latency holds the clip
-       * (fake.hold), the frame it showed before stays, as a real decoder keeps its last picture until the new one lands.
        * @param {HTMLCanvasElement} canvas
        * @param {string} clipId
        * @param {number} frame
@@ -180,12 +165,10 @@
         paintFrame(canvas, clip, heldFrame(clip.id, frame), opts, dpr);
       },
 
-      // ---- metadata ----
       /** @param {string} clipId */
       naturalSize(clipId) { return sizeOf(clipOf(clipId)); },
       /** @param {string} clipId */
       hasAudio(clipId) { return clipOf(clipId).hasAudio !== false; },
-      /** "About this video" facts, same shape as the fallback in media/player-ui.js (title, sub, rows). */
       facts(/** @type {string} */ clipId) {
         const c = clipOf(clipId);
         const { width, height } = sizeOf(c);
@@ -203,11 +186,7 @@
         };
       },
 
-      // ---- timing ----
       /**
-       * The frame a tile shows at the shared clock frame, given its sync offset (frames, or { unit, v }).
-       * Outside the clip there is no picture: { frame: null, outOfRange: true }. A clock at another rate
-       * (`clockFps`) is mapped through time into the clip's frames before the offset is added.
        * @param {string} clipId @param {number} clockFrame
        * @param {number | { unit: 'frames' | 'ms', v: number } | null} [offset] @param {number} [clockFps]
        */
@@ -228,10 +207,7 @@
         return { frame: f, outOfRange: false };
       },
 
-      // ---- geometry ----
       /**
-       * The picture's rect inside a cell, in cell pixels: 'fit' letterboxes, 'fill' covers (may overflow the cell),
-       * 'stretch' takes the cell, 'actual' is 1:1 natural pixels; zoom scales about the centre, pan shifts in px.
        * @param {string} clipId @param {number} cellW @param {number} cellH
        * @param {string} [picMode] @param {number} [zoom] @param {number} [panX] @param {number} [panY]
        */
@@ -254,11 +230,8 @@
         return { x: (cw - w) / 2 + (Number(panX) || 0), y: (ch - h) / 2 + (Number(panY) || 0), w, h };
       },
 
-      // ---- seek-bar hover preview ----
       /**
-       * Preview of the frame at `seconds`. `cb` is a function (gets { clipId, seconds, frame, width, height }) or a
-       * canvas (drawn into). A scrub (`scrubbing`) is coalesced to one microtask, so thumbnailLeave() can still
-       * cancel it; otherwise the preview is delivered at once. No timers: nothing keeps Node alive.
+       * A scrub is coalesced to one microtask so thumbnailLeave() can still cancel it; no timers: nothing may keep Node alive.
        * @param {string} clipId @param {number} seconds @param {any} cb @param {boolean} [scrubbing]
        */
       thumbnail(clipId, seconds, cb, scrubbing) {
@@ -270,8 +243,7 @@
           fake.thumbnails++;
           if (typeof p.cb === 'function') p.cb({ clipId: c.id, seconds: frame / fps, frame, ...sizeOf(c) });
           else if (p.cb && typeof p.cb.getContext === 'function') {
-            // Like media/thumbs.js: a picture fitted in 160 x 120 at one canvas pixel per CSS pixel, so the canvas'
-            // own size is its layout size (sizing it from clientWidth x dpr grew it on every hover on HiDPI).
+            // One canvas pixel per CSS pixel: sizing from clientWidth x dpr grew the canvas on every hover on HiDPI.
             const { width, height } = sizeOf(c);
             const s = Math.min(160 / width, 120 / height);
             paintFrame(p.cb, c, frame, { width: Math.round(width * s), height: Math.round(height * s) }, 1);
@@ -288,19 +260,14 @@
           if (p && gen === thumbGen) deliver(p);
         });
       },
-      /** The pointer left the seek bar: drop any pending preview. @param {boolean} [_immediate] */
+      /** @param {boolean} [_immediate] */
       thumbnailLeave(_immediate) {
         thumbGen++;
         pendingThumb = null;
         fake.thumbHover = false;
       },
 
-      // ---- capture ----
-      /**
-       * A still of a frame at natural size. The bytes are a well-formed PNG header (signature, IHDR and IEND with
-       * real CRCs) but carry no pixel data: a full 4K frame would be ~25 MB of zeros for no test value.
-       * @param {string} clipId @param {number} [frame]
-       */
+      /** No pixel data: a 4K frame would be ~25 MB of zeros for no test value. @param {string} clipId @param {number} [frame] */
       snapshot(clipId, frame) {
         const c = clipOf(clipId);
         const { width, height } = sizeOf(c);
@@ -309,8 +276,7 @@
         return { clipId: c.id, frame: f, width, height, mimeType: 'image/png', data: pngHeader(width, height) };
       },
       /**
-       * Show `frame` paused; resolves (next microtask, like a presented picture) with the frame shown, or null for
-       * an unknown clip or an aborted signal. @param {string} clipId @param {number} frame
+       * @param {string} clipId @param {number} frame
        * @param {{ signal?: AbortSignal | null }} [opts] @returns {Promise<number | null>}
        */
       async showFrame(clipId, frame, opts = {}) {
@@ -323,10 +289,7 @@
         fake.shown[c.id] = f;
         return f;
       },
-      /**
-       * The pixel at picture point (x, y): a deterministic colour per clip and place, as { r, g, b, a, text }.
-       * Outside the picture there is none (null). @param {string} clipId @param {number} x @param {number} y
-       */
+      /** @param {string} clipId @param {number} x @param {number} y */
       pixelAt(clipId, x, y) {
         const c = byId.get(clipId);
         if (!c) return null;
@@ -341,10 +304,9 @@
         return { r, g, b, a: 255, text: `x=${px} y=${py} rgb=(${r},${g},${b}) #${hex}` };
       },
 
-      // ---- sound ----
-      /** Which tile's audio plays (null = none). @param {string | null} clipId */
+      /** @param {string | null} clipId */
       setSoundSource(clipId) { fake.soundSource = clipId && byId.has(clipId) ? clipId : null; },
-      /** @param {number} volume 0..1 @param {boolean} muted */
+      /** @param {number} volume @param {boolean} muted */
       setVolume(volume, muted) {
         fake.volume = Math.max(0, Math.min(1, Number(volume) || 0));
         fake.muted = !!muted;
@@ -377,7 +339,7 @@
       const td = new Uint8Array([...type].map((ch) => ch.charCodeAt(0)).concat(body));
       out.push(...u32(body.length), ...td, ...u32(crc32(td)));
     };
-    chunk('IHDR', [...u32(width), ...u32(height), 8, 2, 0, 0, 0]); // 8-bit RGB, no interlace
+    chunk('IHDR', [...u32(width), ...u32(height), 8, 2, 0, 0, 0]);
     chunk('IEND', []);
     return new Uint8Array(out);
   }

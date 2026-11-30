@@ -1,7 +1,3 @@
-// A Compare tile's overlay (ADR 0004 phase 3): the top-right Enlarge / Remove buttons, the bottom pill (letter, name,
-// frame, details, sound) and the offset nudge. It renders the markup media/player-ui.js overlayHtml() used to build
-// (same classes, data-* hooks and names), so the controller's one delegated click handler on the stage keeps working
-// and the stylesheets do not change. Pure view: the controller passes the facts, the icons are its SVG strings.
 import { render } from 'preact';
 
 export interface TileOverlayIcons {
@@ -15,13 +11,10 @@ export interface TileOverlayIcons {
 }
 
 export interface TileOverlayProps {
-  /** The tile's numeric video id (data-i). */
   vid: number;
   letter: string;
   name: string;
-  /** How many tiles Compare shows; the Remove confirmation only exists above two. */
   tileCount: number;
-  /** Split Wipe's two sides: 'L' / 'R' (no top buttons, no details button); '' for a normal tile. */
   side: '' | 'L' | 'R';
   isHero: boolean;
   confirming: boolean;
@@ -30,7 +23,6 @@ export interface TileOverlayProps {
   heard: boolean;
   blocked: boolean;
   isClock: boolean;
-  /** The offset as the pill shows it ("+3f") and as its name reads ("+3 frames"). */
   offsetShort: string;
   offsetLong: string;
   icons: TileOverlayIcons;
@@ -161,7 +153,6 @@ export function TileOverlay(p: TileOverlayProps) {
   );
 }
 
-/** Render (or update) the overlay into `container`, the tile's `.ov` element. */
 export function renderTileOverlay(container: Element, props: TileOverlayProps): void {
   render(<TileOverlay {...props} />, container);
 }

@@ -1,16 +1,5 @@
 'use strict';
-// The unified viewer's host (docs/adr/0005-typescript-oop-and-headless-session.md): one webview panel that shows
-// one video and grows to N and back in place. It gives src/unified-session.js (the pure coordinator) its effects:
-// the page (src/unified-html.js with media/player-unified.js), each clip's file blocks, native ffmpeg decoder, Live
-// transcode stream and seek-bar thumbnails by clip id, subtitles, frame export and links, the resume position, the
-// file watcher, the open dialogs, the folder rail and the shared playback preferences.
-//
-// It is the extension's only viewer: src/extension.js opens every video here (a file, a URL, an image sequence, a
-// frame link, Compare's commands), one panel per tab.
-//
-// The vscode API and everything it reads from extension.js are injected (o.deps), so a Node test drives it with a
-// fake panel (test/host/unified_viewer_test.js). Every dep beyond the first few is optional: without it the feature
-// is off (no sidecar search, no resume saving ...), never an error.
+// Every dep beyond the first few is optional: without it the feature is off, never an error.
 const nodeFs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -27,21 +16,16 @@ const folderRail = require('./folder-rail');
 
 // checkJs: start
 const MAX_BLOCK = 8 * 1024 * 1024;
-/** The page's boot script (media/), loaded after UNIFIED_SCRIPTS. */
+// Loaded after UNIFIED_SCRIPTS.
 const ENTRY_SCRIPT = 'player-unified.js';
 /** Schemes whose fsPath is the real file for this (workspace) extension host: local, WSL, Remote-SSH. */
 const FS_SCHEMES = new Set(['file', 'vscode-remote']);
 const ORIGIN = /^vscode-webview:\/\/[a-z0-9-]+$/;
-/** A file rewritten on disk (render or capture loops) settles this long before its clip reloads. */
 const WATCH_DELAY_MS = 800;
-/** An A-B export frame the page does not answer while shown: given up. */
 const EXPORT_FRAME_MS = 30000;
-/** A rail handoff the page does not adopt in this time: cancelled (src/extension.js ADOPT_MS). */
 const ADOPT_MS = 20000;
-/** The resume position is stored when it stops moving, jumps, or this often while playing (src/extension.js). */
 const SAVE_POS_MS = 30000;
 const EXACT_NOT_ELIGIBLE = 'exact frames are for Live transcode or downscaled native ffmpeg of a video file';
-/** ⚙ rows that open VS Code's Settings at one setting. */
 const SETTING_ACTIONS = /** @type {Record<string, string>} */ ({
   nativeResolutionSettings: '@id:videoPreviewEnhanced.nativeMaxHeight',
   transcodeSettings: '@id:videoPreviewEnhanced.transcode',
@@ -54,27 +38,25 @@ const NOTICES = new Set(['hideSlowPlaybackNotice', 'hideReducedResNotice']);
  * @typedef {import('./unified-session').UnifiedSession} UnifiedSession
  * @typedef {import('./unified-session').SavedPos} SavedPos
  * @typedef {{ scheme: string, fsPath: string, authority?: string, path?: string, with(change: any): any, toString(): string }} UriLike
- * @typedef {object} ViewerClip a clip of this lane: a file on disk (or a URL / image sequence the caller prepared)
+ * @typedef {object} ViewerClip
  * @property {string} id
  * @property {UriLike} uri
  * @property {string} fsPath
  * @property {string} label
  * @property {number} size
- * @property {number} [mtime]  the file's mtimeMs when it was read (the file watcher's baseline)
+ * @property {number} [mtime]
  * @property {number} rotation
- * @property {boolean} native  decoded on the host ('nd'): native ffmpeg, Live transcode, or the URL / sequence source
- * @property {boolean} [transcode]  Live transcode (EncodedStream) rather than raw native frames
- * @property {any} decision    extension.js nativeFor()'s answer when `native` (tools, method, probed, stream ...), else null
- * @property {'file' | 'url' | 'sequence'} [kind]  default 'file'
+ * @property {boolean} native
+ * @property {boolean} [transcode]
+ * @property {any} decision
+ * @property {'file' | 'url' | 'sequence'} [kind]
  * @property {number} [width]
  * @property {number} [height]
  * @property {number} [fps]
  * @property {number} [duration]
  * @property {any} [goto]
  * @property {SavedPos} [savedPos]
- * @property {any} [source]  a URL or sequence clip's own data for its opener (never sent to the page)
- *
- * A host-side decoder for one clip: NativeDecoder, EncodedStream, or what openUrlStream / openSequence return.
+ * @property {any} [source]
  * @typedef {{ handle(m: any): any, dispose(): void, resize?: Function, lossy?: () => boolean, setHidden?: (on: boolean) => void,
  *   setCompareOutput?: Function, setView?: (v: { w: number, h: number }, playing?: boolean) => void,
  *   setMaxBitrateMbps?: (mbps: number) => void, setResolution?: (h: number) => void,
@@ -84,19 +66,17 @@ const NOTICES = new Set(['hideSlowPlaybackNotice', 'hideReducedResNotice']);
  *   origin?: string | null, transport?: string }} DecoderIo
  */
 
-/** A video the unified viewer can open from disk: a file on a real file system (not a URL or a virtual file). @param {any} uri */
+/** @param {any} uri */
 const isViewable = (uri) => !!uri && FS_SCHEMES.has(uri.scheme);
 
-/** The file a uri names, without query or fragment. @param {UriLike} uri */
+/** @param {UriLike} uri */
 const fileKey = (uri) => uri.with({ query: '', fragment: '' }).toString();
 
 /** @param {string} s */
 const sha = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 16);
 
-/**
- * A clip's id on the page: stable for the file, and no part of its path (the page never learns where a file is).
- * @param {UriLike} uri @param {string} [suffix]
- */
+// No part of the path: the page never learns where a file is.
+/** @param {UriLike} uri @param {string} [suffix] */
 const clipIdOf = (uri, suffix = '') => `c${sha(fileKey(uri))}${suffix}`;
 
 /** @param {unknown} v */
@@ -105,18 +85,14 @@ const positive = (v) => (Number.isFinite(v) && /** @type {number} */ (v) > 0 ? /
 /** @param {any} e */
 const errText = (e) => (e && e.message) || String(e);
 
-/** A clip that plays from a file on disk (not a URL or a sequence). @param {any} c */
+/** @param {any} c */
 const isFileClip = (c) => !!c && sourceKindOf(c) === 'file' && !!c.fsPath && !!c.uri;
 
 /**
- * Everything the host must know about a file before the page may open it: its size, rotation and whether native
- * ffmpeg decodes it (the same decision Compare asks for a tile). A Live transcode decision (decision.stream) is this
- * lane's only when the caller can start streams (deps.streams); else such a file plays through the built-in decoder.
  * @param {UriLike} uri
  * @param {{ fs?: { stat(p: string): Promise<{ size: number, mtimeMs?: number }> }, rotationOf?: (file: string) => Promise<number>,
  *   nativeFor?: ((file: string, transport: string, tile: any, o?: { compare: boolean }) => Promise<any>) | null,
  *   transport?: () => string, log?: (m: string) => void, streams?: boolean, skipNative?: boolean, compare?: boolean }} deps
- *   compare: the clip shows in a Compare (several videos), whose transcode policy differs from a single video's
  * @returns {Promise<ViewerClip>}
  */
 async function prepareClip(uri, deps) {
@@ -145,12 +121,8 @@ async function prepareClip(uri, deps) {
   };
 }
 
-/**
- * A URL or image-sequence clip: decoded on the host by deps.openUrlStream / deps.openSequence, never read in blocks.
- * `key` (the URL, or the sequence's pattern) only makes the id; it is not sent to the page.
- * @param {'url' | 'sequence'} kind @param {string} key @param {Partial<ViewerClip>} [more] label, probed facts, source
- * @returns {ViewerClip}
- */
+// key only makes the id; it is never sent to the page.
+/** @param {'url' | 'sequence'} kind @param {string} key @param {Partial<ViewerClip>} [more] @returns {ViewerClip} */
 function sourceClip(kind, key, more = {}) {
   return /** @type {ViewerClip} */ (/** @type {any} */ ({
     size: 0, rotation: 0, native: true, decision: null, label: kind === 'url' ? 'video' : 'sequence', ...more,
@@ -158,11 +130,7 @@ function sourceClip(kind, key, more = {}) {
   }));
 }
 
-/**
- * The output height for a native ffmpeg tile: the tile's picture (per tile, or the page's stage split by its grid,
- * times its fit factor), never above the source or the decision's cap.
- * @param {ViewerClip} c @param {any} size TileSizePayload @param {boolean} perTile
- */
+/** @param {ViewerClip} c @param {any} size @param {boolean} perTile */
 function nativeHeightFor(c, size, perTile) {
   const d = c.decision;
   const v = d && d.probed && d.probed.video;
@@ -178,8 +146,6 @@ function nativeHeightFor(c, size, perTile) {
 }
 
 /**
- * Scales native ffmpeg Compare tile heights down together so their combined raw YUV420p transfer rate stays within
- * the frame-server (FRAME_SERVER_BPS) or postMessage (TRANSPORT_BPS) budget at playback speed `rate`.
  * @param {Array<{ clip: ViewerClip, height: number }>} entries
  * @param {{ rate?: number, onMessages?: boolean, large?: boolean }} [opts]
  * @returns {Map<string, number>}
@@ -214,74 +180,63 @@ function applyNativeBudget(entries, opts = {}) {
  * @param {object} o
  * @param {any} o.vscode
  * @param {{ extensionUri: any }} o.context
- * @param {any} o.panel  the WebviewPanel (a custom editor's, or one made for this viewer)
- * @param {ViewerClip} o.clip  the first video (prepareClip, or sourceClip for a URL / sequence)
- * @param {{ add(s: UnifiedSession): () => void } | null} [o.registry]  createUnifiedRegistry(): capture routing
+ * @param {any} o.panel
+ * @param {ViewerClip} o.clip
+ * @param {{ add(s: UnifiedSession): () => void } | null} [o.registry]
  * @param {{ goto?: any, savedPos?: SavedPos | null, railCarry?: any, railBrowse?: string | null, fromAutoNext?: boolean } | null} [o.openTarget]
- *   what the page shows first: a frame link, the saved position (resume), the rail carried over a tab swap or reload
- * @param {object} o.deps  what src/extension.js shares with the shipped player and Compare
+ * @param {object} o.deps
  * @param {(m: string) => void} o.deps.log
- * @param {(webview: any) => any} o.deps.engineCfg  the page's decoder config (as Compare's)
+ * @param {(webview: any) => any} o.deps.engineCfg
  * @param {() => { dir: any, loader: string }} o.deps.libavBuild
  * @param {() => any} o.deps.prefs
  * @param {() => number} [o.deps.maxVideos]
  * @param {((file: string, transport: string, tile: any, o?: { compare: boolean }) => Promise<any>) | null} [o.deps.nativeFor]
  * @param {() => string} [o.deps.nativeTransport]
  * @param {() => number} [o.deps.nativeQueue]
- * @param {() => boolean} [o.deps.fitTiles]  native ffmpeg frames sized to the tile (sizeFramesToView with the automatic
- *   nativeMaxHeight); false: the decision's full size. Default true.
- * @param {(opts: any) => HostDecoder} [o.deps.createNative]  default: new NativeDecoder(opts)
- * @param {(c: ViewerClip, err: any, rejectedMedia: boolean) => any} [o.deps.nativeFailed]  native ffmpeg failed on a
- *   clip (it plays in the page from now on): `rejectedMedia` when ffmpeg ran and refused the file
- * @param {(c: ViewerClip, opts: any) => HostDecoder} [o.deps.createStream]  a Live transcode EncodedStream for a clip
- *   whose decision has a stream (opts: decision, maxHeight, maxKbps, resolution, rotation, hidden, post, log, onFail)
+ * @param {() => boolean} [o.deps.fitTiles]
+ * @param {(opts: any) => HostDecoder} [o.deps.createNative]
+ * @param {(c: ViewerClip, err: any, rejectedMedia: boolean) => any} [o.deps.nativeFailed]
+ * @param {(c: ViewerClip, opts: any) => HostDecoder} [o.deps.createStream]
  * @param {() => { transcodeMaxBitrate?: number, transcodeSplitBitrate?: boolean }} [o.deps.transcodePrefs]
- * @param {(c: ViewerClip, io: DecoderIo) => HostDecoder | null} [o.deps.openUrlStream]  a URL clip's decoder
- * @param {(c: ViewerClip, io: DecoderIo) => HostDecoder | null} [o.deps.openSequence]  an image sequence's decoder
- * @param {(c: ViewerClip, pick: 'auto' | number, viewer: any) => any} [o.deps.setQuality]  when the decoder has none
- * @param {number} [o.deps.framePort]  the localhost frame server's port (the CSP names it), local windows only
+ * @param {(c: ViewerClip, io: DecoderIo) => HostDecoder | null} [o.deps.openUrlStream]
+ * @param {(c: ViewerClip, io: DecoderIo) => HostDecoder | null} [o.deps.openSequence]
+ * @param {(c: ViewerClip, pick: 'auto' | number, viewer: any) => any} [o.deps.setQuality]
+ * @param {number} [o.deps.framePort]
  * @param {(file: string) => Promise<number>} [o.deps.rotationOf]
  * @param {(label: string, defaultUri: any, many: boolean) => Promise<any[] | undefined>} [o.deps.pick]
  * @param {(m: any, from: any) => any} [o.deps.setPlaybackPrefs]
  * @param {(viewer: import('./ts/fullscreen-controller').FullscreenViewer) => Promise<void>} [o.deps.fullscreen]
  * @param {(viewer: import('./ts/fullscreen-controller').FullscreenViewer, answer: 'remember' | 'once' | 'cancel')
  *   => Promise<void>} [o.deps.fullscreenAnswer]
- * @param {(uri: UriLike, log: (m: string) => void) => Promise<any[]>} [o.deps.findSidecars]  sidecar subtitles
+ * @param {(uri: UriLike, log: (m: string) => void) => Promise<any[]>} [o.deps.findSidecars]
  * @param {(c: ViewerClip | null, viewer: any) => Promise<any[] | undefined>} [o.deps.loadSubtitles]
- *   "Load subtitles…": the picked files as { id, name, data }
  * @param {(c: ViewerClip, m: any, viewer: any) => any} [o.deps.saveFrame]
  * @param {(c: ViewerClip, at: { frame: number, t: number }, viewer: any) => Promise<string | undefined> | string | undefined} [o.deps.copyLink]
- *   the frame link's text (the viewer copies it and says so)
  * @param {(kind: string, c: ViewerClip | null, m: any, viewer: any) => any} [o.deps.exportAb]
- *   an A-B export with the page's range (exportRange, clipRange, ffmpegRange); grabFrame() serves its frames
  * @param {(a: { clip: ViewerClip, decoder: HostDecoder, t: number, reqId: number, isCurrent: () => boolean }) => Promise<any>} [o.deps.grabExactFrame]
- *   one full-resolution PNG ({ png, w, h, matrix } | { error } | { cancelled } | { stale })
- * @param {(c: ViewerClip, pos: SavedPos) => any} [o.deps.savePos]  the resume position of a file
- * @param {() => any} [o.deps.previewGpu]  the GPUs for seek-bar preview sweeps (hardware.detect()'s shape), or null
+ * @param {(c: ViewerClip, pos: SavedPos) => any} [o.deps.savePos]
+ * @param {() => any} [o.deps.previewGpu]
  * @param {(file: string, onChange: () => void, onError: (e: any) => void) => { close(): void }} [o.deps.watchFile]
  * @param {number} [o.deps.watchDelayMs]
- * @param {(c: ViewerClip | null, viewer: any) => any} [o.deps.external]  open in the system player
- * @param {() => any} [o.deps.openUrl]  "Open video URL…"
+ * @param {(c: ViewerClip | null, viewer: any) => any} [o.deps.external]
+ * @param {() => any} [o.deps.openUrl]
  * @param {() => Promise<any> | any} [o.deps.setupFfmpeg]
- * @param {(key: string, value: any) => any} [o.deps.setSetting]  whenSlow (validated here)
- * @param {(id: string) => any} [o.deps.hideNotice]  "Don't show again": stored and broadcast by the caller
- * @param {() => string[]} [o.deps.hiddenNotices]  the notices hidden for good, sent to each new page
- * @param {() => Promise<any> | any} [o.deps.ffmpegState]  { installed, offer, mb } for the page's ffmpeg pill
- * @param {(m: any, viewer: any) => any} [o.deps.setTranscodePref]  writes the Live transcode settings
- * @param {(id: string, m: any, viewer: any) => any} [o.deps.onAction]  any other 'action' id
- * @param {(viewer: any) => any} [o.deps.onReady]  the page is ready (each new page; the first-run offers wait for it)
- * @param {(m: any, viewer: any) => any} [o.deps.onPageMessage]  a page message neither the session nor the viewer
- *   handles (decode speed samples, WebCodecs failures, Compare's quick pick ...)
+ * @param {(key: string, value: any) => any} [o.deps.setSetting]
+ * @param {(id: string) => any} [o.deps.hideNotice]
+ * @param {() => string[]} [o.deps.hiddenNotices]
+ * @param {() => Promise<any> | any} [o.deps.ffmpegState]
+ * @param {(m: any, viewer: any) => any} [o.deps.setTranscodePref]
+ * @param {(id: string, m: any, viewer: any) => any} [o.deps.onAction]
+ * @param {(viewer: any) => any} [o.deps.onReady]
+ * @param {(m: any, viewer: any) => any} [o.deps.onPageMessage]
  * @param {{ cache: any, probe: any, prefs: { get(): any, set(v: any): any }, layout: () => string, caseless: boolean } | null} [o.deps.rail]
- * @param {(folder: UriLike, viewer: any) => any} [o.deps.compareFolder]  the rail's "Compare all videos in folder"
+ * @param {(folder: UriLike, viewer: any) => any} [o.deps.compareFolder]
  * @param {(viewer: any, targetPath: string, opts: { rail?: any, fromAutoNext?: boolean }) => any} [o.deps.openFolderFile]
- *   folder navigation from a single-video tab (tab swap via railHandoff); omitted: replaces the clip in place
  * @param {number} [o.deps.adoptMs]
  * @param {(name: string) => ({ sendDown(m: any, deliver: () => void): any, sendUp(m: any, deliver: () => void): any,
- *   dispose(): void } | null)} [o.deps.link]  tests (VPE_SIMULATE_LINK): this panel's slice of a simulated slow link,
- *   which the native decoders' 'nd' messages take both ways (src/link-sim.js wrapChannel)
+ *   dispose(): void } | null)} [o.deps.link]
  * @param {boolean} [o.deps.debug]
- * @param {boolean} [o.deps.remote]  a remote window: the page's small scripts are inlined
+ * @param {boolean} [o.deps.remote]
  */
 function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarget, deps }) {
   const media = vscode.Uri.joinPath(context.extensionUri, 'media');
@@ -289,32 +244,32 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
   webview.options = { enableScripts: true, localResourceRoots: [media] };
   let page = 0;
   let disposed = false;
-  /** @type {string | null} the page's origin, for the frame server (null: frames go over messages) */
+  /** @type {string | null} */
   let origin = null;
-  /** @type {Map<string, Promise<{ fh: any, size: number }>>} one open file per clip */
+  /** @type {Map<string, Promise<{ fh: any, size: number }>>} */
   const files = new Map();
-  /** @type {Map<string, HostDecoder>} clip id -> its host decoder */
+  /** @type {Map<string, HostDecoder>} */
   const natives = new Map();
-  /** @type {Map<string, 'native' | 'stream' | 'source'>} what each host decoder is */
+  /** @type {Map<string, 'native' | 'stream' | 'source'>} */
   const kinds = new Map();
-  /** @type {Set<string>} files (fileKey) the user switched to the built-in decoder: a reload keeps it */
+  /** @type {Set<string>} */
   const builtIn = new Set();
-  /** @type {Map<string, number>} a clip's Live transcode resolution (⚙ › Live transcode › Resolution) */
+  /** @type {Map<string, number>} */
   const resolutions = new Map();
-  /** @type {Map<string, any[]>} subtitles loaded with "Load subtitles…", by file: restored for a reloaded clip */
+  /** @type {Map<string, any[]>} */
   const extraSubs = new Map();
-  /** @type {Set<string>} clips whose sidecar subtitles this page has */
+  /** @type {Set<string>} */
   const subsSent = new Set();
-  /** @type {Map<string, { close(): void }>} clip id -> its file watcher */
+  /** @type {Map<string, { close(): void }>} */
   const watchers = new Map();
-  /** @type {Map<string, number>} file -> mtime of the last load (a change event without a new mtime is no change) */
+  /** @type {Map<string, number>} */
   const stamps = new Map();
-  /** @type {Map<string, any>} clip id -> its pending reload timer */
+  /** @type {Map<string, any>} */
   const watchTimers = new Map();
   /** @typedef {{ clip: ViewerClip, pos?: SavedPos, saved?: SavedPos, savedAt?: number }} PosState */
-  /** @type {Map<string, PosState>} the resume position per clip */
+  /** @type {Map<string, PosState>} */
   const positions = new Map();
-  /** @type {Map<number, (reply: any) => void>} A-B export frames the page was asked for */
+  /** @type {Map<number, (reply: any) => void>} */
   const exportWait = new Map();
   let exportSeq = 0;
   /** @type {{ id: number, done: (ok: boolean) => void } | null} */
@@ -323,7 +278,7 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
   let reloads = 0;
   /** @type {{ id: any, clipId: string, controller: AbortController } | null} */
   let thumbJob = null;
-  /** @type {Set<{ close(): void }>} tests (VPE_LOG benchFs): frame server benchmark channels of this page */
+  /** @type {Set<{ close(): void }>} */
   const benchChannels = new Set();
   const closeBenches = () => { for (const ch of [...benchChannels]) ch.close(); };
   /** @type {ReturnType<typeof folderRail.createFolderRail> | null} */
@@ -332,7 +287,7 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
   /** @type {string | null} */
   let railBrowse = openTarget && typeof openTarget.railBrowse === 'string' && openTarget.railBrowse ? openTarget.railBrowse : null;
   const link = deps.link ? deps.link(clip.label) : null;
-  /** @type {UnifiedSession} set below; the helpers before it run only once it exists */
+  /** @type {UnifiedSession} */
   let session = /** @type {any} */ (null);
   /** @param {string} m */
   const log = (m) => {
@@ -340,11 +295,7 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
     const tag = session && session.clips.length >= 2 ? `compare ${t}` : t;
     deps.log(`[${tag}] ${m}`);
   };
-  /**
-   * A decoder's log line. One video: "[name] native decode from ..." (what the tests and a bug report read); beside
-   * others the tile's letter leads ("tile B: ..."), so the lines of a comparison's tiles stay apart.
-   * @param {ViewerClip} c @param {string} m
-   */
+  /** @param {ViewerClip} c @param {string} m */
   const clipLog = (c, m) => {
     if (session && session.clips.length >= 2) {
       const i = session.order.indexOf(c.id);
@@ -352,7 +303,7 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
       log(`${key}: ${m}`);
     } else log(m);
   };
-  /** @param {UriLike} [uri] @param {boolean} [compare] the clip will show beside others (Compare's transcode policy) */
+  /** @param {UriLike} [uri] @param {boolean} [compare] */
   const prepDeps = (uri, compare = false) => ({
     rotationOf: deps.rotationOf, nativeFor: deps.nativeFor || null, transport: deps.nativeTransport, log,
     streams: !!deps.createStream, skipNative: !!uri && builtIn.has(fileKey(uri)), compare,
@@ -360,13 +311,12 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
   const fitTiles = () => (deps.fitTiles ? deps.fitTiles() !== false : true);
   /** @param {string} id @returns {ViewerClip | null} */
   const clipOf = (id) => /** @type {any} */ (session.clipOf(id));
-  /** Host -> page with fields the shared contract does not list yet. @param {Record<string, any>} m */
+  /** @param {Record<string, any>} m */
   const postAny = (m) => session.post(/** @type {any} */ (m));
   /** @param {string} text @param {number} [ms] */
   const toast = (text, ms) => postAny(ms ? { type: 'toast', text, ms } : { type: 'toast', text });
   const fileClipOf = () => (isFileClip(clip) ? clip : null);
 
-  // ---- the page ----
   /** @param {UnifiedSession} s */
   function renderHtml(s) {
     const uri = (/** @type {string[]} */ ...p) => webview.asWebviewUri(vscode.Uri.joinPath(media, ...p)).toString();
@@ -383,7 +333,6 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
       rail: deps.rail && folder ? { ...folderRail.sanitizeRailPrefs(deps.rail.prefs.get()), layout: deps.rail.layout() } : null,
       sourceKind: first ? sourceKindOf(first) : 'file',
     };
-    // The page reads these at boot (media/player-ui-lifecycle.js applyOpenTarget, the rail's adoptCarry).
     if (target && target.goto) cfg.goto = target.goto;
     if (target && target.savedPos) cfg.savedPos = target.savedPos;
     if (target && target.railCarry) cfg.railCarry = target.railCarry;
@@ -400,8 +349,8 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
     };
   }
 
-  // ---- file blocks, by clip id ----
-  /** One open per file, even when reads race; the size is taken at open. @param {ViewerClip} c */
+  // One open per file, even when reads race; the size is taken at open.
+  /** @param {ViewerClip} c */
   function blockFile(c) {
     let p = files.get(c.id);
     if (!p) {
@@ -422,7 +371,6 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
   }
   /** @param {ViewerClip} c @param {any} m */
   function readBlock(c, m) {
-    // A URL read by the page's built-in decoder: its host decoder fetches the blocks; a sequence has none.
     if (!isFileClip(c)) return readSourceBlock(c, m);
     const at = page;
     // A reply for a clip the panel dropped, or for the page before a reload, is not sent.
@@ -452,12 +400,7 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
       (reply) => postAny({ ...reply, key: c.id, clipId: c.id }));
   }
 
-  // ---- host decoders (native ffmpeg, Live transcode, URL / sequence), by clip id ----
-  /**
-   * The same file in the tile's place, decoded in the page: a new clip id, so the page starts a new decoder.
-   * @param {string} id @param {string} [notice] a toast saying why
-   * @returns {boolean} switched
-   */
+  /** @param {string} id @param {string} [notice] @returns {boolean} */
   function toBuiltIn(id, notice) {
     const c = clipOf(id);
     if (disposed || !c || !c.native || !isFileClip(c)) return false;
@@ -508,11 +451,7 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
     kinds.set(c.id, 'native');
     return decoder;
   }
-  /**
-   * A Live transcode clip's output (height, bitrate cap) for its tile, with the bitrate shared by the streams shown
-   * (src/transcode_policy.js compareCapsKbps). Null: not known yet (the page has not sent its size).
-   * @param {ViewerClip} c
-   */
+  /** @param {ViewerClip} c */
   function streamOutput(c) {
     const shown = session.clips.map((x) => /** @type {ViewerClip} */ (/** @type {any} */ (x)))
       .filter((x) => x.transcode && x.decision && x.decision.probed && x.decision.probed.video);
@@ -543,8 +482,6 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
       maxKbps: out ? out.kbps : undefined,
       fitView: !multi && fitTiles(),
       resolution: resolutions.get(c.id), rotation: c.rotation || 0, hidden: panel.visible === false,
-      // A kept-running decoder on the host (src/warm-decoder.js) for a single video; in Compare the page's seeks say
-      // which tile sets the clock (only that one keeps one).
       warm: !multi,
       post: (/** @type {any} */ msg) => {
         if (!current()) return;
@@ -562,7 +499,7 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
     kinds.set(c.id, 'stream');
     return stream;
   }
-  /** A URL or sequence clip's decoder, from the caller's opener. @param {ViewerClip} c */
+  /** @param {ViewerClip} c */
   function startSource(c) {
     const open = sourceKindOf(c) === 'url' ? deps.openUrlStream : deps.openSequence;
     if (!open) return null;
@@ -611,23 +548,14 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
     if (m.m.type === 'open' && kinds.get(c.id) === 'stream' && panel.visible === false && decoder.setHidden) decoder.setHidden(true);
     return decoder.handle(m.m);
   }
-  /** @type {Set<string>} native clips whose smaller frame size waits for the next seek (resizeDecoders) */
+  /** @type {Set<string>} */
   const lazyShrink = new Set();
-  /**
-   * The frame size a native decoder sends now (`pending`: the size it will send once a seek applies the caps).
-   * Null for a decoder that does not say (a test double).
-   * @param {HostDecoder} dec @param {boolean} [pending]
-   * @returns {{ width: number, height: number } | null}
-   */
+  /** @param {HostDecoder} dec @param {boolean} [pending] @returns {{ width: number, height: number } | null} */
   function frameSizeOf(dec, pending = false) {
     if (typeof dec.videoSize !== 'function' || !(Number(dec.w) > 0) || !(Number(dec.h) > 0)) return null;
     if (pending) return dec.videoSize();
     return { width: Number(dec.w), height: Number(dec.h) };
   }
-  /**
-   * The page's decode size changed (layout, zoom, rate): every native tile gets its new output size, every Live
-   * transcode its new size and bitrate share; a tile that must seek to apply it gets 'resize' (by clip id).
-   */
   function resizeDecoders() {
     if (disposed) return;
     const fit = fitTiles();
@@ -681,8 +609,7 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
         if (!changed) continue;
         const view = `native: picture ${Math.round(Number(size.w) || 0)}x${Math.round(Number(size.h) || 0)}`;
         if (had && now && had.height > now.height && session.clips.length < 2) {
-          // One video alone: smaller frames wait for the next seek or loop (a picture resized back and forth across a
-          // step does not restart ffmpeg each time); larger ones apply at once, below.
+          // One video: smaller frames wait for the next seek or loop; resizing across a step must not restart ffmpeg.
           lazyShrink.add(c.id);
           clipLog(c, `${view}: frames ${had.width}x${had.height} -> ${now.width}x${now.height} at the next seek`);
           continue;
@@ -692,8 +619,6 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
         resized.push(c.id);
       } else if (kind === 'stream') {
         if (session.clips.length < 2) {
-          // One video: its frames follow the picture only with sizeFramesToView; otherwise it keeps the size and
-          // bitrate cap it started with (never Compare's per-tile output and share).
           if (fit && typeof dec.setView === 'function') dec.setView({ w: size.w, h: size.h });
         } else if (typeof dec.setCompareOutput === 'function') {
           const out = streamOutput(c);
@@ -704,7 +629,7 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
     }
     for (const id of resized) postAny({ type: 'resize', clipId: id, key: id, tiles: [id] });
   }
-  /** A host-decoded file clip's seek-bar thumbnail; one at a time. @param {ViewerClip} c @param {any} m */
+  /** @param {ViewerClip} c @param {any} m */
   async function onThumb(c, m) {
     if (m.cancel) {
       if (thumbJob && thumbJob.clipId === c.id && thumbJob.id === m.id) thumbJob.controller.abort();
@@ -713,7 +638,6 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
     if (thumbJob) thumbJob.controller.abort();
     const job = { id: m.id, clipId: c.id, controller: new AbortController() };
     thumbJob = job;
-    // Native ffmpeg and Live transcode both decode keyframes of the source file on this host; a URL has no file.
     const kind = kinds.get(c.id);
     const decoder = isFileClip(c) && (kind === 'native' || kind === 'stream') ? natives.get(c.id) : null;
     let result = null;
@@ -728,7 +652,7 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
       }
     }
   }
-  /** One full-resolution PNG of a clip's source for the pixel tools (src/exact_frame.js). @param {ViewerClip} c @param {any} m */
+  /** @param {ViewerClip} c @param {any} m */
   async function onExactFrame(c, m) {
     const reqId = Number(m.reqId);
     const t = Number(m.t);
@@ -749,8 +673,7 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
     return undefined;
   }
 
-  // ---- subtitles ----
-  /** A clip's sidecar subtitles, plus files loaded earlier for its file. @param {ViewerClip} c */
+  /** @param {ViewerClip} c */
   async function sendSubs(c) {
     if (!isFileClip(c) || subsSent.has(c.id)) return;
     subsSent.add(c.id);
@@ -779,7 +702,6 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
       : { type: 'subs', tracks: got, files: got, select: true });
   }
 
-  // ---- frame links, A-B export, positions ----
   /** @param {ViewerClip} c @param {any} m */
   async function copyLink(c, m) {
     if (!Number.isSafeInteger(m.frame) || m.frame < 0) return;
@@ -802,12 +724,8 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
     if (!c) return undefined;
     return deps.exportAb ? deps.exportAb(kind, c, m, viewer) : undefined;
   }
-  /**
-   * Asks the page for frame k (0-based) of an A-B export as PNG bytes; resolves with { data, frame } or { error }.
-   * Hiding the panel interrupts the pending grab so the exporter can retry the same frame when shown.
-   * @param {number} frame @param {AbortSignal} [signal] @param {string} [clipId]
-   * @returns {Promise<any>}
-   */
+  // Hiding the panel interrupts the pending grab so the exporter can retry the same frame when shown.
+  /** @param {number} frame @param {AbortSignal} [signal] @param {string} [clipId] @returns {Promise<any>} */
   function grabFrame(frame, signal, clipId) {
     if (disposed || (signal && signal.aborted)) return Promise.resolve({ error: 'export cancelled' });
     if (panel.visible === false) return Promise.resolve({ hidden: true });
@@ -833,11 +751,7 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
   const cancelExports = (reason = { error: 'export cancelled' }) => {
     for (const finish of [...exportWait.values()]) finish(reason);
   };
-  /**
-   * The page reports the position every second; a file's resume position is stored when it stops moving (pause,
-   * end), jumps (seek), every 30 s while playing, and on close (src/extension.js rememberPos).
-   * @param {ViewerClip} c @param {SavedPos} p
-   */
+  /** @param {ViewerClip} c @param {SavedPos} p */
   function onPos(c, p) {
     if (!isFileClip(c) || !deps.savePos) return;
     const st = positions.get(c.id) || { clip: c };
@@ -857,7 +771,6 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
     try { deps.savePos(c, st.pos); } catch (e) { log(`${c.label}: cannot save the position: ${errText(e)}`); }
   }
 
-  // ---- the file watcher: a rewritten file reloads its tile in place ----
   /** @param {ViewerClip} c */
   function watch(c) {
     if (!deps.watchFile || watchers.has(c.id) || !isFileClip(c)) return;
@@ -889,13 +802,13 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
     watchers.delete(id);
     clearTimeout(watchTimers.get(id));
     watchTimers.delete(id);
-    if (w) { try { w.close(); } catch { /* closed */ } }
+    if (w) { try { w.close(); } catch {} }
   }
   /**
-   * A clip prepared again (its file changed, or its decoding may have: Live transcode on) and shown in its tile's
-   * place at its position, under a new id; the webview stays. `onlyIf`: reload only when the new preparation says so.
-   * @param {string} id @param {string} why @param {(fresh: ViewerClip, old: ViewerClip) => boolean} [onlyIf]
-   * @returns {Promise<string | null>} the new clip id
+   * @param {string} id
+   * @param {string} why
+   * @param {(fresh: ViewerClip, old: ViewerClip) => boolean} [onlyIf]
+   * @returns {Promise<string | null>}
    */
   async function reprepare(id, why, onlyIf) {
     const c = clipOf(id);
@@ -905,19 +818,15 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
     catch (e) { log(`${c.label}: cannot reload (${why}): ${errText(e)}`); return null; }
     if (disposed || !session.clipOf(id) || (onlyIf && !onlyIf(fresh, c))) return null;
     log(`${c.label}: reload (${why})`);
-    // The same file under a new id keeps the Live transcode resolution the user picked for it: moved before the old
-    // id leaves (onChange below drops the entries of ids no longer shown; a replaced or removed tile's goes with it).
+    // The new id keeps the user's Live transcode resolution: move it before the old id leaves (onChange drops it).
     const newId = clipIdOf(c.uri, `r${++reloads}`);
     const res = resolutions.get(id);
     if (res !== undefined) resolutions.set(newId, res);
-    // The old tile's file handle and decoder close when it leaves the session (see onChange below).
     const done = session.reloadClip(id, { ...fresh, id: newId });
     if (done !== newId) resolutions.delete(newId);
     return done;
   }
 
-  // ---- offers, settings, Live transcode ----
-  /** Pixel tools asked for the files' own pixels: the built-in decoder for every host-decoded file tile. */
   function useFullRes() {
     let n = 0;
     for (const c of session.clips) if (toBuiltIn(c.id)) n++;
@@ -932,21 +841,19 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
     }
     if (SETTING_ACTIONS[id]) return vscode.commands.executeCommand('workbench.action.openSettings', SETTING_ACTIONS[id]);
     if (NOTICES.has(id)) {
-      // The caller stores it and tells every open page (this one too); alone, at least this page hides it.
       if (deps.hideNotice) return deps.hideNotice(id);
       postAny({ type: id });
       return undefined;
     }
     return deps.onAction ? deps.onAction(id, m, viewer) : undefined;
   }
-  /** Live transcode mode, max bitrate or default resolution from the ⚙ panel. @param {any} m */
+  /** @param {any} m */
   async function onTranscodePref(m) {
     if (deps.setTranscodePref) await deps.setTranscodePref(m, viewer);
     if (disposed) return;
     if (m.mode === 'off') {
       for (const c of session.clips) if (kinds.get(c.id) === 'stream') toBuiltIn(c.id);
     } else if (m.mode === 'always') {
-      // Files that play some other way are asked again; one that now streams reloads in place.
       for (const c of session.clips) {
         if (kinds.get(c.id) === 'stream' || !isFileClip(c)) continue;
         builtIn.delete(fileKey(/** @type {any} */ (c).uri));
@@ -962,7 +869,7 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
       } else if (streams.length > 1) resizeDecoders();
     }
   }
-  /** This tab's Live transcode resolution: kept for the clip across its reloads. @param {ViewerClip | null} c @param {any} m */
+  /** @param {ViewerClip | null} c @param {any} m */
   function onTranscodeResolution(c, m) {
     const h = resolutionOf(m.height);
     for (const x of c ? [c] : session.clips) {
@@ -971,7 +878,7 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
       if (s && s.setResolution) s.setResolution(h);
     }
   }
-  /** A URL clip's HLS quality: 'auto' or a variant index. @param {ViewerClip} c @param {any} m */
+  /** @param {ViewerClip} c @param {any} m */
   function onQuality(c, m) {
     if (sourceKindOf(c) !== 'url') return undefined;
     const pick = m.pick === 'auto' ? 'auto' : Number(m.pick);
@@ -980,11 +887,7 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
     if (dec && dec.setQuality) return dec.setQuality(pick);
     return deps.setQuality ? deps.setQuality(c, pick, viewer) : undefined;
   }
-  /**
-   * The folder rail moves to the tab that opens the next video (auto-next, a rail row in another tab): the page
-   * hands its rail over. Resolves true when the page adopted it, false after ADOPT_MS or a newer handoff.
-   * @param {{ rail: any, fromAutoNext?: boolean, browse?: string | null }} intent @returns {Promise<boolean>}
-   */
+  /** @param {{ rail: any, fromAutoNext?: boolean, browse?: string | null }} intent @returns {Promise<boolean>} */
   function railHandoff(intent) {
     if (adoptWait) adoptWait.done(false);
     if (disposed || !intent || !intent.rail) return Promise.resolve(false);
@@ -1006,11 +909,7 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
     });
   }
 
-  // ---- adding and replacing videos ----
-  /**
-   * @param {any[] | undefined} picked @param {boolean} compare they show beside others (prepDeps)
-   * @returns {Promise<ViewerClip[]>}
-   */
+  /** @param {any[] | undefined} picked @param {boolean} compare @returns {Promise<ViewerClip[]>} */
   async function prepareAll(picked, compare) {
     const uris = (picked || []).filter(isViewable);
     /** @type {ViewerClip[]} */
@@ -1034,22 +933,17 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
     const c = session.clips.find(isFileClip);
     return c && c.uri ? vscode.Uri.joinPath(c.uri, '..') : undefined;
   };
-  /** A file of the clips' file system as a uri with their scheme and authority (remote windows too). @param {string} p */
+  /** @param {string} p */
   const uriOf = (p) => {
     const f = fileClipOf();
     const local = vscode.Uri.file(p);
     return /** @type {UriLike} */ (f ? f.uri.with({ path: local.path, fragment: '', query: '' }) : local);
   };
-  /** showFile requests started: the newest one wins (see showFile). */
   let showGen = 0;
-  /** @type {Map<string, number>} per tile, the newest Replace request (onReplacePick): an older one's pick is dropped */
+  /** @type {Map<string, number>} */
   const replaceGens = new Map();
   let replaceSeq = 0;
-  /**
-   * Adds a file to this panel (the page shows it beside the others). False: not added (a duplicate or a full panel
-   * says so in the page).
-   * @param {UriLike} uri @param {{ allowDuplicate?: boolean }} [o]
-   */
+  /** @param {UriLike} uri @param {{ allowDuplicate?: boolean }} [o] */
   async function addUri(uri, o = {}) {
     if (disposed || !isViewable(uri)) return false;
     const c = await prepareClip(uri, prepDeps(uri, true));
@@ -1057,13 +951,9 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
     if (added) log(`add ${c.label}`);
     return added;
   }
-  /**
-   * One video shown: `file` plays in its place. Several: it joins them.
-   * @param {string} file @param {{ autoPlay?: boolean }} [opts] autoPlay: Autoplay went on (the page plays it from 0)
-   */
+  /** @param {string} file @param {{ autoPlay?: boolean }} [opts] */
   async function showFile(file, opts = {}) {
-    // Latest request wins: a rapid Next / Prev (or rail click) starts another preparation before this one is done;
-    // only the newest is shown, an older one finishing later is dropped instead of flashing past.
+    // Latest request wins: an older preparation finishing later is dropped instead of flashing past.
     const gen = ++showGen;
     const uri = uriOf(file);
     const only = session.clips.length === 1 ? session.clips[0] : null;
@@ -1074,7 +964,6 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
     return session.replaceClip(only.id, c, { autoPlay: !!opts.autoPlay });
   }
 
-  // ---- the folder rail (a file on disk only) ----
   function railCtl() {
     const f = fileClipOf();
     if (rail || disposed || !deps.rail || !f) return rail;
@@ -1087,7 +976,6 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
     session.setRail(rail);
     return rail;
   }
-  /** The single video's place in its folder, for the bar's capsule and the rail's footer. */
   async function sendRailPos() {
     const c = session.clips;
     if (!deps.rail || c.length !== 1 || !c[0].fsPath || !isFileClip(c[0])) return;
@@ -1106,7 +994,6 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
       const at = await folderRail.neighbourOf(nodeFs.promises, c[0].fsPath, m.d);
       if (disposed) return undefined;
       if (!at.target) { toast(m.d > 0 ? 'Last video in this folder' : 'First video in this folder'); return undefined; }
-      // `auto`: Autoplay "Play next in folder" at the end of the video (media/folder-rail.js go): the next one plays.
       if (deps.openFolderFile) return deps.openFolderFile(viewer, at.target, { rail: m.rail, fromAutoNext: m.auto === true });
       await showFile(at.target, { autoPlay: m.auto === true });
       return sendRailPos();
@@ -1119,8 +1006,6 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
       startDir: () => railBrowse || ctl.dir() || path.dirname(f.fsPath),
       setOpen: (open) => { railOpen = open; },
       setBrowse: (dir) => { railBrowse = dir; },
-      // Single video: opens the file in its own tab (tab swap) when the host provides openFolderFile, else in place.
-      // Compare (2+): clicking a listed video toggles it in Compare (add if absent, remove if present).
       onVideo: async (e) => {
         if (session.clips.length === 1) {
           if (deps.openFolderFile) return deps.openFolderFile(viewer, e.path, { rail: m.rail, fromAutoNext: false });
@@ -1158,8 +1043,7 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
     onPickVideo: async () => prepareAll(
       deps.pick ? await deps.pick(`Add to ${session.title}`, firstDir(), true) : undefined, true),
     onReplacePick: async (oldId) => {
-      // Latest request wins per tile: a second Replace on the same tile while the first is still picking or preparing
-      // makes the first one's result stale (undefined: the session replaces nothing for it).
+      // Latest request wins per tile: a second Replace makes the first one's result stale.
       const gen = ++replaceSeq;
       replaceGens.set(oldId, gen);
       const current = () => replaceGens.get(oldId) === gen;
@@ -1205,11 +1089,9 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
     onOpenUrl: () => (deps.openUrl ? deps.openUrl() : undefined),
     onOther: (m) => (deps.onPageMessage ? deps.onPageMessage(m, viewer) : undefined),
   });
-  // A clip the panel no longer shows: its file, decoder, watcher and saved position close; a new one is watched
-  // and (on a ready page) gets its subtitles.
   session.onChange((e) => {
     if (e !== 'clips') return;
-    // The tile count of a comparison, as it grows and shrinks in place (the tests read it; the tab title follows).
+    // Tests read this log line.
     if (!disposed && session.clips.length >= 2) log(`tiles: ${session.clips.length}`);
     const shown = new Set(session.clips.map((c) => c.id));
     for (const id of [...files.keys()]) if (!shown.has(id)) closeFile(id);
@@ -1220,7 +1102,6 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
     for (const [id, st] of [...positions]) {
       if (shown.has(id)) continue;
       positions.delete(id);
-      // A closed (or reloaded) tile's last position is stored once more.
       if (st.pos && st.pos !== st.saved) savePos(st.clip, st);
     }
     for (const c of session.clips) {
@@ -1231,7 +1112,6 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
   watch(clip);
   const unregister = registry ? registry.add(session) : () => {};
 
-  /** What the page is told once it is ready: subtitles, hidden notices, the ffmpeg pill, the folder position. */
   function onPageReady() {
     subsSent.clear();
     for (const c of session.clips) sendSubs(/** @type {any} */ (c)).catch((e) => log(`subtitles: ${errText(e)}`));
@@ -1248,7 +1128,7 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
     }
   }
 
-  /** A message from the page. @param {any} m */
+  /** @param {any} m */
   function receive(m) {
     if (disposed || !m || typeof m !== 'object' || m.page !== page) return undefined;
     if (m.type === 'ready') {
@@ -1274,7 +1154,6 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
 
   function dispose() {
     if (disposed) return;
-    // The last positions are stored on close.
     for (const c of session.clips) {
       const st = positions.get(c.id);
       if (st && st.pos && st.pos !== st.saved) savePos(/** @type {any} */ (c), st);
@@ -1313,19 +1192,18 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
 
   const viewer = {
     session, panel, addUri, receive, dispose, grabFrame, railHandoff, useFullRes,
-    /** The folder the rail is currently browsing, or null. */
     railDir: () => (rail ? rail.dir() : railBrowse),
-    /** Host -> page, for the broadcasts every open page gets (playback prefs and live settings). @param {any} m */
+    /** @param {any} m */
     post: (m) => session.post(m),
-    /** An A-B export from a command: the page answers with its range (then: 'export' | 'clip' | 'ffmpeg'). @param {string} [then] */
+    /** @param {string} [then] */
     queryAb: (then) => postAny(then ? { type: 'abQuery', then } : { type: 'abQuery' }),
-    /** A frame link opened on this panel: the page seeks there, paused. @param {any} target @param {string} [clipId] */
+    /** @param {any} target @param {string} [clipId] */
     goto: (target, clipId) => session.goto(target, clipId),
-    /** A clip's file changed (or must be asked again): it reloads in its tile. @param {string} clipId */
+    /** @param {string} clipId */
     reloadClip: (clipId) => reprepare(clipId, 'reload'),
-    /** The host decoder a clip plays through, or null (tests, the exact-frame grabber). @param {string} clipId */
+    /** @param {string} clipId */
     decoderOf: (clipId) => natives.get(clipId) || null,
-    /** What a clip's host decoder is ('native', 'stream', 'source'), or null (decoded in the page). @param {string} clipId */
+    /** @param {string} clipId */
     decoderKind: (clipId) => kinds.get(clipId) || null,
     /** @type {{ done: number, total: number } | null} */
     debugExported: null,
@@ -1346,14 +1224,12 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
       exported: viewer.debugExported, clipExported: viewer.debugClipExported,
       exportPaused: viewer.debugExportPaused, exportWaits: viewer.debugExportWaits,
     }),
-    /** Native ffmpeg is decoding for this panel right now (the GPU test waits for it). */
     busy: () => [...natives.values()].some((d) => typeof d.busy === 'function' && d.busy()),
-    /** Every file clip prepared again (ffmpeg was set up or changed), followed by one clean webview refresh. @param {string} why */
+    /** @param {string} why */
     async reloadAll(why) {
       if (disposed) return;
       builtIn.clear();
-      // Prepare sequentially (avoids N parallel encoder probes) in one host transaction: no replaceTile per tile, one
-      // webview refresh at the end, so Compare tiles start together with balanced bitrate caps and updated ffmpegState.
+      // Sequential (no N parallel encoder probes) in one batch, so Compare tiles start together with balanced caps.
       await session.batch(async () => {
         for (const c of session.clips.slice()) {
           if (disposed || !isFileClip(c)) continue;
@@ -1361,18 +1237,14 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
         }
       });
     },
-    /** Live transcode tiles to the built-in decoder ("Use original video"); true when one switched. */
     useOriginalVideo: () => session.clips.filter((c) => kinds.get(c.id) === 'stream').map((c) => toBuiltIn(c.id)).some(Boolean),
-    /** Native ffmpeg tiles of this panel play at a reduced size (the frame export warns). */
     lossyTiles: () => session.clips.filter((c) => { const d = natives.get(c.id); return !!d && typeof d.lossy === 'function' && d.lossy(); }),
     /** @type {(() => void) | null} */
     onDispose: null,
-    /** Tests (src/debug-cmd.js benchFs): the frame server's port, the page's origin and the open benchmark channels. */
     framePort: deps.framePort,
     get webviewOrigin() { return origin; },
     benchChannels,
     get disposed() { return disposed; },
-    /** Sets the page (the caller awaits what the page config needs first). */
     show() {
       if (!disposed) session.render();
       const n = session.clips.length;

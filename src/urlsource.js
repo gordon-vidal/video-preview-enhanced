@@ -1,23 +1,6 @@
 'use strict';
-// Network videos for "Video Preview: Open Video URL…" (docs/urls.md).
-//
-// The URL always comes from the user: typed or pasted into VS Code's own input box (or picked from
-// the recent list, which holds only URLs typed there). Never from a file's contents or a webview
-// message. Only http: and https: are accepted; the URL is never passed to a shell.
-//
-// Without native ffmpeg the built-in decoder reads the video through the same block interface it
-// uses for local files (Session.readBlock); the blocks come from here:
-//   - HttpFile: a direct MP4/WebM/MKV/... file, read with HTTP range requests (Node http/https in
-//     the extension host, so the webview's CSP and CORS don't apply). A server without range support
-//     works for files up to MAX_WHOLE (downloaded in the background, reads wait for their bytes).
-//   - HlsFile: an HLS VOD playlist (MPEG-TS or fMP4 segments, clear or AES-128) shown to the decoder
-//     as one file: the segments one after the other (MPEG-TS concatenates; fMP4 = init segment +
-//     fragments), AES-128 decrypted here. Live playlists and DASH need native ffmpeg (NeedsFfmpeg);
-//     DRM (SAMPLE-AES, FairPlay, Widevine, PlayReady) plays nowhere (Protected).
-// For HLS master playlists hlsOpen keeps the whole master (variants, EXT-X-MEDIA renditions, I-frame
-// playlists) for the quality menu, and hlsSubtitles joins the WebVTT subtitle renditions for the page.
-// With native ffmpeg the URL itself goes to ffmpeg (src/ffmpeg.js inputArgs: a network protocol
-// whitelist only for URL inputs; files keep -protocol_whitelist file).
+// The URL only comes from VS Code's input box (or its recent list): never from file contents or a webview message.
+// Only http: and https:; the URL is never passed to a shell.
 
 const http = require('http');
 const https = require('https');
@@ -26,22 +9,18 @@ const crypto = require('crypto');
 const MAX_URL = 4096;
 const RECENT_KEY = 'videoPreviewEnhanced.recentUrls';
 const MAX_RECENT = 10;
-const HEAD_BYTES = 64 * 1024; // the first read: kind detection and the start of the file
-const MAX_WHOLE = 512 * 1024 * 1024; // a server without range requests: download files up to this size
+const HEAD_BYTES = 64 * 1024;
+const MAX_WHOLE = 512 * 1024 * 1024;
 const MAX_PLAYLIST = 8 * 1024 * 1024;
 const TIMEOUT_MS = 20000;
 const MAX_REDIRECTS = 5;
 const SIZE_CONCURRENCY = 8;
 
-/** NeedsFfmpeg: the built-in decoder can't play this URL (live HLS, DASH, encryption); why: shown to the user. */
 class NeedsFfmpeg extends Error {
   constructor(why) { super(`${why} needs native ffmpeg`); this.why = why; this.needsFfmpeg = true; }
 }
 
-/**
- * Checks a URL the user typed. Returns { url } (normalised) or { error } (a sentence for the input box).
- * http/https only, a host, no user:password@ (it would be logged and shown), no spaces or control characters.
- */
+// No user:password@: it would be logged and shown.
 function checkUrl(text) {
   const s = String(text == null ? '' : text).trim();
   if (!s) return { error: 'Enter a URL that starts with https:// or http://' };
@@ -57,7 +36,7 @@ function checkUrl(text) {
   return { url: u.href };
 }
 
-/** The URL for logs and the tab: no query string (signed URLs carry tokens there). */
+// No query string: signed URLs carry tokens there.
 function redact(url) {
   try {
     const u = new URL(url);
@@ -65,7 +44,6 @@ function redact(url) {
   } catch { return '(bad URL)'; }
 }
 
-/** A short name for the tab: the last path segment (decoded), else the host. */
 function displayName(url) {
   try {
     const u = new URL(url);
@@ -76,7 +54,6 @@ function displayName(url) {
   } catch { return 'video'; }
 }
 
-/** Recent URLs (newest first, at most MAX_RECENT) in globalState. */
 function recentUrls(state) {
   const list = state && state.get(RECENT_KEY);
   return Array.isArray(list) ? list.filter((x) => typeof x === 'string' && !checkUrl(x).error).slice(0, MAX_RECENT) : [];
@@ -88,8 +65,6 @@ function rememberUrl(state, url) {
   return state.update(RECENT_KEY, list);
 }
 
-// ---- Cancellation -----------------------------------------------------------
-
 // checkJs: start
 /** The error a cancelled request rejects with (name AbortError, like fetch). */
 function abortError() {
@@ -99,7 +74,6 @@ function abortError() {
   return e;
 }
 
-/** True for what abortError makes (and for DOMException AbortError from signal.throwIfAborted). */
 function isAbort(e) {
   return !!e && (e.name === 'AbortError' || e.code === 'ABORT_ERR');
 }
@@ -107,11 +81,8 @@ function isAbort(e) {
 /** @type {WeakMap<AbortSignal, { fns: Set<() => void>, run: () => void }>} */
 const abortHooks = new WeakMap();
 
+// All hooks of one signal share one 'abort' listener, so many requests never pile up listeners.
 /**
- * Runs fn once when signal aborts (or immediately if signal is already aborted); returns a function that
- * cancels the hook (safe to call twice). All hooks of one signal share a single 'abort' listener, so many
- * requests on one load's signal never pile up listeners (no MaxListenersExceededWarning) and none stays
- * after the last hook is gone.
  * @param {AbortSignal | undefined} signal
  * @param {() => void} fn
  * @returns {() => void}
@@ -150,17 +121,14 @@ function onAbort(signal, fn) {
 }
 // checkJs: end
 
-// ---- HTTP ----------------------------------------------------------------
-
 const agents = {
   'http:': new http.Agent({ keepAlive: true, maxSockets: 8 }),
   'https:': new https.Agent({ keepAlive: true, maxSockets: 8 }),
 };
 
-/** A sentence for a network error (what the player shows). */
 function describeError(e, url) {
   let host = '';
-  try { host = new URL(url).host; } catch { /* keep empty */ }
+  try { host = new URL(url).host; } catch {}
   const code = (e && e.code) || '';
   const msg = (e && e.message) || String(e);
   if (e && e.status) return msg;
@@ -181,11 +149,7 @@ function httpError(status, url) {
   return e;
 }
 
-/**
- * One HTTP request, following up to MAX_REDIRECTS redirects to http/https (never https -> http).
- * Resolves { res, url } with the response stream unread (the caller reads or destroys it).
- * opts: { method, headers, timeoutMs, agentFor(url) (proxy.agentFactory), proxyFor(url) (http targets), signal }.
- */
+// Follows up to MAX_REDIRECTS redirects to http/https, never https -> http.
 function open(url, opts = {}, hops = 0) {
   return new Promise((resolve, reject) => {
     if (opts.signal?.aborted) { reject(abortError()); return; }
@@ -209,8 +173,7 @@ function open(url, opts = {}, hops = 0) {
     let done = false;
     let unhook = () => {};
     const fail = (e) => { unhook(); if (!done) { done = true; reject(e); } };
-    // The hook lives as long as the request: a body read after the response is cut off by an abort too.
-    // It goes when the request closes, fails or hands over to a redirect, never later.
+    // The abort hook lives as long as the request (body reads too) and goes when it closes, fails or redirects.
     unhook = onAbort(opts.signal, () => { req.destroy(); fail(abortError()); });
     req.setTimeout(timeoutMs, () => { const e = new Error('timeout'); e.code = 'TIMEOUT'; req.destroy(e); });
     req.once('close', unhook);
@@ -239,7 +202,6 @@ function open(url, opts = {}, hops = 0) {
   });
 }
 
-/** Reads a whole response body (at most max bytes). signal: a cancelled read rejects with an AbortError. */
 function readBody(res, max, url, signal) {
   return new Promise((resolve, reject) => {
     const parts = [];
@@ -256,7 +218,7 @@ function readBody(res, max, url, signal) {
   });
 }
 
-/** GET with an optional byte range [start, end] (inclusive); resolves { status, headers, body, url }. */
+// The byte range [start, end] is inclusive.
 async function fetchRange(url, start, end, opts = {}) {
   const headers = start === undefined ? {} : { Range: `bytes=${start}-${end === undefined ? '' : end}` };
   const { res, url: final } = await open(url, { ...opts, headers });
@@ -267,13 +229,11 @@ async function fetchRange(url, start, end, opts = {}) {
   return { status: st, headers: res.headers, body, url: final };
 }
 
-/** Total size from "Content-Range: bytes a-b/total" (NaN when unknown). */
 function totalOf(headers) {
   const m = /\/(\d+)\s*$/.exec(String(headers['content-range'] || ''));
   return m ? Number(m[1]) : NaN;
 }
 
-/** What the URL holds: 'hls', 'dash', 'html' (a web page) or 'media'. head: the first bytes. */
 function kindOf(url, contentType, head) {
   const ct = String(contentType || '').toLowerCase();
   const text = head ? head.toString('latin1', 0, Math.min(head.length, 2048)).replace(/^﻿|^\xef\xbb\xbf/, '').trimStart() : '';
@@ -281,23 +241,18 @@ function kindOf(url, contentType, head) {
   if (/dash\+xml/.test(ct) || (/^<(\?xml|MPD)/i.test(text) && /<MPD[\s>]/.test(text))) return 'dash';
   if (/^<(!doctype html|html|head|body)/i.test(text) || /^text\/html/.test(ct)) return 'html';
   let p = '';
-  try { p = new URL(url).pathname.toLowerCase(); } catch { /* none */ }
+  try { p = new URL(url).pathname.toLowerCase(); } catch {}
   if (/\.m3u8?$/.test(p) && /^(#|$)/.test(text)) return 'hls';
   if (/\.mpd$/.test(p) && text.startsWith('<')) return 'dash';
   return 'media';
 }
 
-/**
- * Looks at the URL once: { kind, url (after redirects), size, rangeOk, head, contentType, playlist? }.
- * For a playlist the whole text is read (and live / encryption detected by the callers).
- */
 async function inspect(url, opts = {}) {
   const { res, url: final } = await open(url, { ...opts, headers: { Range: `bytes=0-${HEAD_BYTES - 1}` } });
   const st = res.statusCode;
   if (st !== 200 && st !== 206) { res.resume(); throw httpError(st, final); }
   const ct = res.headers['content-type'] || '';
   const len = Number(res.headers['content-length']);
-  // Everything that arrives is collected; the first chunk tells playlists from media.
   const parts = [];
   let n = 0;
   let wake = null;
@@ -319,7 +274,7 @@ async function inspect(url, opts = {}) {
     let body;
     if (st === 206 && !(totalOf(res.headers) <= HEAD_BYTES)) {
       res.destroy();
-      body = (await fetchRange(final, undefined, undefined, opts)).body; // the whole playlist
+      body = (await fetchRange(final, undefined, undefined, opts)).body;
     } else {
       await until(() => false);
       if (failed) throw failed;
@@ -339,7 +294,6 @@ async function inspect(url, opts = {}) {
   return { kind: 'media', url: final, contentType: ct, size: Number.isFinite(len) && len >= 0 ? len : NaN, rangeOk: false, head: Buffer.alloc(0) };
 }
 
-/** A direct media file over HTTP, read in blocks. info: inspect()'s result. */
 class HttpFile {
   constructor(info, opts = {}) {
     this.url = info.url;
@@ -357,7 +311,6 @@ class HttpFile {
     this.unlink = linkSignal(opts.signal, this); // last: a constructor that throws leaves no hook behind
   }
 
-  /** No range support: download the whole file in the background (reads wait for their bytes). */
   startWhole() {
     if (this.whole) return this.whole;
     const w = { buf: Buffer.alloc(this.size), got: 0, waits: [], error: this.closed ? closedError() : null };
@@ -416,10 +369,6 @@ class HttpFile {
   }
 }
 
-/**
- * Closes file when the load that opened it is cancelled (parent: that load's signal), so its requests stop with
- * the load and not only when the owner remembers to call close(). Returns the unlink function (close() calls it).
- */
 function linkSignal(parent, file) {
   if (!parent) return null;
   if (parent.aborted) { file.close(); return null; }
@@ -427,8 +376,6 @@ function linkSignal(parent, file) {
 }
 
 function closedError() { const e = new Error('the file was closed'); e.code = 'CLOSED'; return e; }
-
-// ---- HLS -----------------------------------------------------------------
 
 function attrs(s) {
   const out = {};
@@ -442,16 +389,12 @@ function byteRange(s, prevEnd) {
   return { len: Number(m[1]), start: m[2] !== undefined ? Number(m[2]) : prevEnd };
 }
 
-/** "1920x1080" -> [1920, 1080] (zeros when missing). */
 function resolution(s) {
   const m = /^(\d+)x(\d+)$/.exec(String(s || '').trim());
   return m ? [Number(m[1]), Number(m[2])] : [0, 0];
 }
 
-/**
- * An EXT-X-KEY / EXT-X-SESSION-KEY: { method, uri, iv, format } (null for METHOD=NONE). The URI is
- * resolved but not checked here (HlsFile.key only fetches http(s) keys); it is never logged or sent to the page.
- */
+// The key URI is never logged or sent to the page.
 function keyOf(a, resolve) {
   const method = String(a.METHOD || 'NONE').toUpperCase();
   if (method === 'NONE') return null;
@@ -460,12 +403,10 @@ function keyOf(a, resolve) {
   return { method, uri, iv: a.IV || null, format: a.KEYFORMAT || 'identity' };
 }
 
-/** AES-128 with a plain key file (KEYFORMAT identity): decrypted here. Everything else (SAMPLE-AES, FairPlay, Widevine, PlayReady) is DRM. */
 function isPlainAes(k) {
   return !!k && k.method === 'AES-128' && (!k.format || k.format === 'identity');
 }
 
-/** What a DRM key is, in words for the message ("SAMPLE-AES", "FairPlay", ...). */
 function drmName(k) {
   const f = String(k.format || '').toLowerCase();
   if (/streamingkeydelivery|fairplay/.test(f) || /^skd:/i.test(k.uri)) return 'FairPlay';
@@ -474,14 +415,6 @@ function drmName(k) {
   return k.method;
 }
 
-/**
- * Parses an M3U8 playlist. base: its URL (relative URIs resolve against it).
- * Master: { master: true, variants: [{ url, bandwidth, avgBandwidth, width, height, codecs, frameRate, audio, subtitles }],
- *   media: [{ type, group, name, lang, default, autoselect, forced, url, channels, characteristics }] (EXT-X-MEDIA),
- *   iframes: [{ url, bandwidth, width, height, codecs }] (EXT-X-I-FRAME-STREAM-INF), sessionKeys: [key] }.
- * Media: { master: false, segments: [{ url, duration, range, key, seq }], map, endList, encrypted, drm, live, mediaSequence }.
- *   key: the EXT-X-KEY in effect ({ method, uri, iv, format } or null); seq: the media sequence number (the IV when the key has none).
- */
 function parseM3u8(text, base) {
   const lines = String(text).split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   if (!lines.length || !lines[0].replace(/^﻿/, '').startsWith('#EXTM3U')) throw new Error('not an HLS playlist (#EXTM3U missing)');
@@ -500,7 +433,7 @@ function parseM3u8(text, base) {
   let vod = false;
   let mediaSequence = 0;
   const keys = [];
-  const lastEnd = new Map(); // resource URL -> end of its last byte range
+  const lastEnd = new Map();
   for (const l of lines) {
     if (l.startsWith('#EXT-X-STREAM-INF:')) { pendingVariant = attrs(l.slice(18)); continue; }
     if (l.startsWith('#EXT-X-I-FRAME-STREAM-INF:')) {
@@ -559,13 +492,11 @@ function parseM3u8(text, base) {
   return { master: false, segments, map, encrypted: used.length > 0, drm: drmOf(used), endList, live: !endList && !vod, mediaSequence };
 }
 
-/** '' when every key is plain AES-128 (or there are none), else the DRM's name. */
 function drmOf(keys) {
   const k = keys.find((x) => !isPlainAes(x));
   return k ? drmName(k) : '';
 }
 
-/** Protected (DRM) content: no decoder in VS Code can play it. why: shown to the user. */
 class Protected extends Error {
   constructor(name) {
     super(`This stream is protected (${name})`);
@@ -574,13 +505,6 @@ class Protected extends Error {
   }
 }
 
-/**
- * The variant to play.
- *   maxHeight: the decoder's cap (built-in decoder 1080; unknown heights count as fitting); when none fits, the smallest.
- *   throughput (b/s, measured): only variants whose BANDWIDTH is at most 80 % of it (else the lowest one).
- *   view ({ w, h } device pixels, the player's picture area): the smallest picture that covers the picture as shown
- *     (as native frames are sized to the picture); none covers it: the largest. Without a view: the highest bandwidth.
- */
 function chooseVariant(variants, { maxHeight = 1080, throughput = 0, view = null } = {}) {
   if (!variants.length) return null;
   const byBw = (a, b) => (a.bandwidth || 0) - (b.bandwidth || 0);
@@ -603,12 +527,10 @@ function chooseVariant(variants, { maxHeight = 1080, throughput = 0, view = null
   return pool.reduce((b, v) => (!b || v.bandwidth > b.bandwidth ? v : b), null);
 }
 
-/** The variant the built-in decoder plays without a view or throughput: the best one up to maxHeight, else the smallest. */
 function pickVariant(variants, maxHeight = 1080) {
   return chooseVariant(variants, { maxHeight });
 }
 
-// Measured download rates per server (host:port), for "Auto": { bps, at }. Kept for 10 minutes.
 const RATES = new Map();
 const RATE_TTL_MS = 10 * 60 * 1000;
 const MEASURE_BYTES = 1024 * 1024;
@@ -616,7 +538,6 @@ const MEASURE_MIN = 128 * 1024; // less says more about latency than about the r
 
 function hostOf(url) { try { return new URL(url).host; } catch { return ''; } }
 
-/** A download of bytes in ms: remembered for the server (a running mean). */
 function noteRate(url, bytes, ms) {
   if (!(bytes >= MEASURE_MIN) || !(ms > 0)) return 0;
   const bps = (bytes * 8 * 1000) / ms;
@@ -625,13 +546,11 @@ function noteRate(url, bytes, ms) {
   return bps;
 }
 
-/** The server's measured rate in b/s, or 0 when not measured lately. */
 function rateFor(url) {
   const r = RATES.get(hostOf(url));
   return r && Date.now() - r.at < RATE_TTL_MS ? r.bps : 0;
 }
 
-/** Times the download of the playlist's first segment (up to 1 MB): its rate in b/s, 0 when too small to tell. */
 async function measureRate(pl, opts) {
   const s = pl.segments[0];
   if (!s) return 0;
@@ -642,14 +561,6 @@ async function measureRate(pl, opts) {
   return noteRate(s.url, Math.min(r.body.length, len), Math.max(1, Date.now() - t0));
 }
 
-/**
- * Reads an HLS stream's playlists and picks what to play. info: inspect()'s result for the URL.
- * pick: 'auto' or a variant index (the quality menu); view, maxHeight: see chooseVariant. For "Auto" with
- * several variants and no recent rate for the server, the first segment of the variant chosen by the picture
- * size is timed and a slower variant taken when needed (one choice at the start, no switching while playing).
- * Resolves { url, master (parsed or null), variants, index, variant, auto, throughput, playlist (the media
- * playlist parsed), playlistUrl, live, drm }.
- */
 async function hlsOpen(info, opts = {}, { pick = 'auto', view = null, maxHeight = 1080 } = {}) {
   const top = parseM3u8(info.text, info.url);
   const plan = { url: info.url, master: null, variants: [], index: -1, variant: null, auto: true, throughput: 0, playlist: top, playlistUrl: info.url };
@@ -684,7 +595,6 @@ async function hlsOpen(info, opts = {}, { pick = 'auto', view = null, maxHeight 
   return plan;
 }
 
-/** Runs fn over items, at most n at a time. */
 async function pool(items, n, fn) {
   let i = 0;
   let failed = false; // after one failure nobody starts another request (a cancelled load stops at once)
@@ -697,7 +607,6 @@ async function pool(items, n, fn) {
   await Promise.all(workers);
 }
 
-/** The size of a whole resource: HEAD, else a 1-byte range request. */
 async function sizeOf(url, opts) {
   try {
     const { res } = await open(url, { ...opts, method: 'HEAD' });
@@ -712,7 +621,6 @@ async function sizeOf(url, opts) {
   return total;
 }
 
-/** The last n bytes of a resource and its size (Range: bytes=-n; a server without ranges sends it all). */
 async function tailOf(url, n, opts) {
   const { res, url: final } = await open(url, { ...opts, headers: { Range: `bytes=-${n}` } });
   const st = res.statusCode;
@@ -723,7 +631,6 @@ async function tailOf(url, n, opts) {
   return { size, tail: body.subarray(Math.max(0, body.length - n)) };
 }
 
-/** The 16-byte IV of an AES-128 segment: the key's IV attribute, else the media sequence number (big-endian). */
 function ivOf(key, seq) {
   const iv = Buffer.alloc(16);
   if (key.iv) {
@@ -745,19 +652,12 @@ function cbc(key, iv, data) {
   return Buffer.concat([d.update(data), d.final()]);
 }
 
-/**
- * An HLS VOD playlist as one file: [init segment] + segments. plan: hlsOpen()'s result (or inspect()'s
- * result for the URL, opened with the defaults). Throws NeedsFfmpeg for live playlists and Protected for DRM.
- * AES-128 segments (EXT-X-KEY METHOD=AES-128, KEYFORMAT identity) are decrypted here: the key is fetched once
- * per key URI (http/https only, the same request rules as the URL) and kept in this object; it is never logged
- * nor sent to the page, which sees only the decrypted bytes. Each segment's plain size comes from its last two
- * cipher blocks (the PKCS#7 padding), so reads stay random access (one range read per piece, from the block before it).
- */
+// AES-128 keys are never logged nor sent to the page: it sees only decrypted bytes.
 class HlsFile {
   constructor(plan, opts = {}) {
     this.plan = plan && plan.playlist ? plan : null;
     this.info = plan && plan.playlist ? null : plan;
-    this.abort = new AbortController(); // close() cancels the requests still running
+    this.abort = new AbortController();
     this.opts = { ...opts, signal: this.abort.signal };
     this.parts = [];
     this.size = 0;
@@ -798,7 +698,6 @@ class HlsFile {
     return this;
   }
 
-  /** The AES-128 key for a key tag (fetched once per URI). */
   key(k) {
     if (!this.keys.has(k.uri)) {
       const p = (async () => {
@@ -813,7 +712,6 @@ class HlsFile {
     return this.keys.get(k.uri);
   }
 
-  /** An encrypted part's cipher length (p.len) and plain length (p.plain), from its last two blocks. */
   async plainSize(p) {
     let tail;
     if (p.len !== null) {
@@ -834,7 +732,6 @@ class HlsFile {
     p.plain = p.len - pad;
   }
 
-  /** The part holding byte pos (binary search). */
   partAt(pos) {
     let lo = 0;
     let hi = this.parts.length - 1;
@@ -860,7 +757,6 @@ class HlsFile {
     return Buffer.concat(await Promise.all(pieces));
   }
 
-  /** Bytes [a, b) of a part's resource (relative to the part), retried once. */
   async readPart(p, a, b) {
     let last;
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -874,7 +770,6 @@ class HlsFile {
     throw this.closed ? closedError() : last;
   }
 
-  /** Plain bytes [a, b) of an AES-128 part: the cipher blocks that hold them, plus the block before as the IV. */
   async readCipher(p, a, b) {
     const ba = Math.floor(a / 16) * 16;
     const bb = Math.min(p.len, Math.ceil(b / 16) * 16);
@@ -894,20 +789,13 @@ class HlsFile {
   }
 }
 
-/** True when an HLS playlist (or, for a master playlist, its first variant) is live: no #EXT-X-ENDLIST, not VOD. */
 async function hlsLive(info, opts = {}) {
   return (await hlsOpen(info, opts, { maxHeight: opts.maxHeight || 1080 })).live;
 }
 
-// ---- HLS subtitles (WebVTT renditions) ------------------------------------
-
-const MAX_SUBS_BYTES = 20 * 1024 * 1024; // as subtitle files (src/sidecars.js)
+const MAX_SUBS_BYTES = 20 * 1024 * 1024;
 const MAX_SUB_RENDITIONS = 16;
 
-/**
- * Where a stream's timeline starts (s): the first PTS in an MPEG-TS start (the smallest of the first PES
- * headers), or an fMP4 start's first tfdt over the init segment's timescale. null when not found.
- */
 function streamStart(buf) {
   if (!buf || buf.length < 188) return null;
   if (buf[0] === 0x47) {
@@ -953,12 +841,7 @@ function vttStamp(t) {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(ms % 1000).padStart(3, '0')}`;
 }
 
-/**
- * WebVTT segments as one file, in player time. Each segment's X-TIMESTAMP-MAP (MPEGTS:<90 kHz>,LOCAL:<time>)
- * says where its cue times sit on the stream's timeline: player time = cue + MPEGTS / 90000 - LOCAL - start,
- * with start the stream's first timestamp (streamStart). Without a map, or when start is unknown, cue times are
- * taken as they are (time from the start of the playlist). Cues repeated across segments are kept once.
- */
+// player time = cue + MPEGTS / 90000 - LOCAL - start; without a map or a known start, cue times are taken as they are.
 function joinVtt(texts, start) {
   const out = ['WEBVTT', ''];
   const seen = new Set();
@@ -994,11 +877,6 @@ function joinVtt(texts, start) {
   return out.join('\n');
 }
 
-/**
- * The WebVTT subtitle renditions of the played variant (its SUBTITLES group; all of them when it names none),
- * each joined into one WebVTT text. start: streamStart of the variant (or null). Resolves
- * [{ id, name, lang, default, forced, autoselect, text } | { id, name, error }].
- */
 async function hlsSubtitles(plan, opts = {}, { start = null } = {}) {
   if (!plan.master) return [];
   const group = plan.variant && plan.variant.subtitles;
@@ -1034,7 +912,6 @@ async function hlsSubtitles(plan, opts = {}, { start = null } = {}) {
   return out;
 }
 
-/** True for a DASH manifest of type "dynamic" (live). */
 function dashLive(text) {
   return /<MPD[^>]*\btype\s*=\s*["']dynamic["']/i.test(String(text));
 }

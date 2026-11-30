@@ -6,12 +6,7 @@
   /** @typedef {{data: Uint8Array | Uint16Array, w: number, h: number, depth: number}} LumaPlane */
 
   /**
-   * Keeps the last drawn frame's source so metrics can use the decoded luma plane
-   * itself (exact, like ffmpeg) instead of luma recovered from RGB. Uses the
-   * renderer's explicit onFrame capture contract (media/gl-renderer.js).
-   * Software frames: a reference to the YUV object (read on demand; if a later
-   * frame path recycles or detaches its buffer, metrics fall back to RGB).
-   * WebCodecs frames: a clone of the VideoFrame (released when the next one is drawn).
+   * YUV frames are kept by reference (a recycled or detached buffer falls back to RGB); VideoFrames are cloned.
    * @param {any} p
    * @param {{setCapture?: (renderer: any, onFrame: (frame: any) => void) => void}} [renderer]
    */
@@ -44,7 +39,6 @@
   }
 
   /**
-   * The shown frame's luma plane, or null when it can't be had.
    * @param {any} p
    * @param {(message: string) => void} [log]
    * @returns {Promise<LumaPlane | null>}
@@ -99,9 +93,7 @@
   }
 
   /**
-   * PSNR of R, G, B and of luma Y, plus SSIM of Y when asked.
-   * Y is limited range (16-235), as the decoder had it: recovered from RGB with the
-   * reference frame's matrix weights and rounded.
+   * Y is limited range (16-235) like the decoder's: recovered from RGB with the reference matrix, then rounded.
    * @param {Uint8Array} pa
    * @param {Uint8Array} pb
    * @param {Uint8Array} ya
@@ -135,8 +127,7 @@
   }
 
   /**
-   * SSIM over 8x8 windows on a 4-pixel grid (sums of 4x4 blocks, combined 2x2),
-   * mean over all windows, using unbiased variances and constants scaled to the peak.
+   * 8x8 windows on a 4-pixel grid (2x2 sums of 4x4 blocks), unbiased variances, constants scaled to the peak.
    * @param {Uint8Array | Uint16Array} x
    * @param {Uint8Array | Uint16Array} y
    * @param {number} w
@@ -181,7 +172,6 @@
   }
 
   /**
-   * PSNR (and SSIM) of two luma planes of the same size and depth.
    * @param {LumaPlane} la
    * @param {LumaPlane} lb
    * @param {boolean} wantSsim
@@ -198,7 +188,6 @@
   }
 
   /**
-   * Bilinear resize of a luma plane (pixel centres aligned), rounded to integers.
    * @param {LumaPlane} l
    * @param {number} w
    * @param {number} h
@@ -226,7 +215,6 @@
     in vec2 uv; out vec4 o; uniform sampler2D t;
     void main() { o = vec4(texture(t, uv).rgb, 1.0); }`;
 
-  /** Reads two pictures back at the first one's size and computes PSNR / SSIM on the CPU. */
   class Metrics {
     /**
      * @param {MetricsDeps} deps
@@ -259,8 +247,8 @@
       gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, out);
     }
     /**
-     * @param {HTMLCanvasElement} a reference picture (its size is used)
-     * @param {HTMLCanvasElement} b scaled to a's size
+     * @param {HTMLCanvasElement} a
+     * @param {HTMLCanvasElement} b
      * @param {{ssim?: boolean, matrix: number}} opt
      */
     measure(a, b, opt) {
@@ -302,9 +290,6 @@
     const getMetrics = () => (metrics = metrics || new Metrics(deps));
 
     /**
-     * Metrics of two engines' shown frames. Luma comes from the decoded planes when both
-     * have the same depth and rotation. Resized planes are marked inexact.
-     * RGB PSNR is always from the pictures as shown (B scaled to A's size).
      * @param {any} pa
      * @param {any} pb
      * @param {{ssim: boolean, rgb: boolean}} options
@@ -313,7 +298,6 @@
       const [la, lb0] = await Promise.all([lumaOf(pa, log), lumaOf(pb, log)]);
       const planes = !!(la && lb0 && la.depth === lb0.depth && (pa.gl.rot || 0) === (pb.gl.rot || 0));
       const exact = planes && la.w === lb0.w && la.h === lb0.h;
-      // Another size: B's plane resized to A's (bilinear), still free of colour-matrix guesses.
       const lb = planes && !exact ? resizeLuma(lb0, la.w, la.h) : lb0;
       /** @type {({psnrRGB: number, w: number, h: number} & Partial<ReturnType<typeof computeMetrics>>
        *   & {exactY?: boolean}) | null} */
@@ -335,7 +319,6 @@
   }
 
   /**
-   * Stops what captureLuma started: the renderer no longer hands its frames over, a kept VideoFrame is closed.
    * @param {any} p
    * @param {{setCapture?: (renderer: any, onFrame: ((frame: any) => void) | null) => void}} [renderer]
    */
@@ -350,7 +333,7 @@
     if (p) p.lumaSrc = null;
   }
 
-  /** PSNR as Compare's log prints it. @param {number} v */
+  /** @param {number} v */
   const fmtDb = (v) => (v === Infinity ? '∞' : `${v.toFixed(2)} dB`);
 
   /**
@@ -374,10 +357,7 @@
    */
 
   /**
-   * Compare's metrics and first-difference search over any page (media/player-unified.js), as media/compare.js ran
-   * them: kept for a later advanced mode, so debug builds only log them (the layer-3 scenario compare_metrics reads
-   * `metrics frameA=..` and `scan: ..`). `check()` after each frame tick logs the paused pair's metrics once per pair of
-   * pictures; `scanner.start()` steps both tiles on from the next frame until B's PSNR Y drops below the threshold.
+   * Layer-3 scenario compare_metrics parses the `metrics frameA=..` and `scan: ..` log lines.
    * @param {DebugMetricsDeps} deps
    */
   function createDebugMetrics(deps) {
@@ -406,7 +386,6 @@
       }
     }
 
-    /** After a frame tick: a paused, settled pair whose pictures changed is measured (once). */
     function check() {
       const ps = pair();
       if (!ps || ps.length !== 2 || !paused()) { lastKey = ''; last = null; return; }
@@ -450,7 +429,6 @@
         if (found) this.found = found;
         log(`scan: ${text || 'Stopped'} (${this.count} frames in ${((now() - this.t0) / 1000).toFixed(1)} s)`);
       },
-      /** Shows the next frame on both tiles, then measures it once they settled. */
       next() {
         if (!this.running) return;
         if (this.frame > maxFrame()) {
@@ -499,7 +477,6 @@
     return {
       check,
       scanner,
-      /** The last metrics logged (or { out: true }), null while playing or before one. */
       metrics: () => last,
       dispose() { scanner.stop(); lastKey = ''; last = null; },
     };

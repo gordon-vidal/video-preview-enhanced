@@ -1,8 +1,5 @@
 'use strict';
-// Optional native backend: ffmpeg decodes (on the GPU where it can) and writes
-// raw YUV 4:2:0 frames and float PCM, which the webview draws and plays. It
-// speaks the same messages as media/decoder-worker.js (open, config, more, seek),
-// so the webview engine treats both alike. Nothing is ever encoded.
+// Speaks media/decoder-worker.js's messages (open, config, more, seek): the webview engine treats both alike.
 
 const { spawn } = require('child_process');
 const ff = require('./ffmpeg');
@@ -11,42 +8,25 @@ const frameserver = require('./frameserver');
 const stamps = require('./nativepts');
 const Grid = require('../media/compare-grid');
 
-const MAX_QUEUED_FRAMES = 12; // on a 32 GB machine; less on smaller ones (opts.maxQueued, media/membudget.js)
-// Sound goes out at the page's AudioContext rate (the page tells us when it makes one; else 48 kHz):
-// Web Audio resamples a buffer of any other rate itself, but ffmpeg's resampler is better and it
-// is one step less. A rate told mid-run applies from the next start of ffmpeg (startAt).
+const MAX_QUEUED_FRAMES = 12; // on a 32 GB machine; less on smaller ones (opts.maxQueued)
+// ffmpeg resamples better than Web Audio; a rate told mid-run applies from the next ffmpeg start (startAt).
 const AUDIO_RATE = 48000;
-let lastAudioRate = AUDIO_RATE; // the last rate a page told: later files of the window start with it
+let lastAudioRate = AUDIO_RATE;
 const sane = (r) => (Number.isFinite(r) && r >= 8000 && r <= 192000 ? Math.round(r) : 0);
 const STANDBY_MS = 20000;
-// The webview has this long to connect to the frame server before frames go by postMessage.
 const CONNECT_MS = 3000;
-// fitView: frames no larger than the player's picture needs, in these steps (the smallest that holds
-// the picture's device pixels). A 4K frame costs the extension host, VS Code's network process, the
-// renderer and the GPU process about 2.4 cores together on an i7-9700K (docs/performance.md); 1080p
-// still ~0.8 core at 30 fps, so a picture shown at 720 or 540 device pixels (a split editor, a laptop
-// panel) gets 720p or 540p frames (docs/performance.md).
+// A 4K frame costs ~2.4 cores across host, network, renderer and GPU processes (i7-9700K); 1080p ~0.8 at 30 fps.
 const VIEW_HEIGHTS = [540, 720, 1080, 1440, 2160];
-// Failures last as long as this ffmpeg installation's tools object. Keep small inputs
-// separate because hardware decoders can reject dimensions below their minimum.
+// Keep small inputs separate: hardware decoders can reject dimensions below their minimum.
 const failedGpuFilters = new WeakMap();
-// Methods guessed without a GPU test (decide.vendorMethod) that produced no picture, per ffmpeg
-// installation and class (same key shape as the filters): later files of that class start with
-// ffmpeg's own pick instead of failing once more.
 const failedMethods = new WeakMap();
-// ffmpeg builds (per tools) whose filter graph refused the timestamp filter: the next decoders skip it.
 const noStampTools = new WeakSet();
-// Pictures that may wait for their timestamp before the pipe is taken for silent (about two frames of skew are normal).
+// About two frames of timestamp skew are normal.
 const MAX_UNPAIRED = 16;
-// More than this many unpaired pictures and the reader waits for the stamps (they are a pipe read behind); if none
-// arrives in STAMP_SILENCE_MS the pipe is taken for dead.
 const STAMP_SKEW = 8;
 const STAMP_SILENCE_MS = 3000;
-// ffmpeg that dies after output is restarted where it stopped, unless it died before getting this much further than
-// the last time (then it falls over to another method or decoder).
 const LOSS_PROGRESS_S = 0.5;
 const STAMP_FAILURE = /metadata|No such filter|No option name|Error (?:parsing|initializing|reinitializing) (?:a )?filter|Bad file descriptor|pipe:4/i;
-// Told when a guessed method fails (the extension detects the GPUs again: they may have changed).
 let guessFailed = () => {};
 function onGuessFailed(fn) { guessFailed = typeof fn === 'function' ? fn : () => {}; }
 
@@ -55,42 +35,25 @@ function gpuFilterKey(filter, v) {
 }
 
 class NativeDecoder {
-  /**
-   * method: the decoding method from the probe ('d3d11va', 'qsv', 'none'…; 'auto'
-   * before the probe has run). onFail(error, rejectedMedia): native ffmpeg failed
-   * (failed again in software after a GPU method failed); the caller switches to
-   * the built-in decoder.
-   * transport: how frames reach the webview. 'message': postMessage (postRaw). 'http' / 'ws': the
-   * localhost frame server (src/frameserver.js), falling back to postMessage by itself when the
-   * server can't start, the webview can't connect within CONNECT_MS or the connection drops.
-   * 'fail' (tests): a channel the webview can't open, to exercise that fallback.
-   * maxHeight: the frame size cap; messageMaxHeight: a lower cap when frames go by postMessage
-   * (decided when the transport settles or changes).
-   */
   constructor({ tools, file, input, post, postRaw, log, maxHeight, messageMaxHeight, method, methodGuessed, onFail, probed, stats, transport, origin, maxQueued, onMessages, fitView, view, largeGrid = false }) {
     this.transport = transport || 'message';
-    this.onMessages = onMessages; // told once frames fall back to messages mid-play (compare re-sizes every tile)
+    this.onMessages = onMessages;
     this.origin = origin;
     this.maxQueued = maxQueued > 0 ? maxQueued : MAX_QUEUED_FRAMES;
-    // A tile of compare's large grid (5-16 videos, media/compare-grid.js): fewer frames in flight, no loop standby.
     this.largeGrid = !!largeGrid;
     this.credit = Grid.nativeCredits(this.largeGrid);
     this.messageMaxHeight = messageMaxHeight || maxHeight || 1080;
     this.link = 'message'; // 'pending' (waiting for the webview to connect), 'stream', 'message'
     this.tools = tools;
     this.file = file;
-    // What ffmpeg reads: the file's path, or { url, proxy } for a URL the user entered (src/ffmpeg.js inputArgs).
     this.input = input || file;
     this.post = post;
     this.postRaw = postRaw;
     this.log = log;
     this.maxHeight = maxHeight || 1080;
-    // The player's picture area in device pixels ({ w, h }, sent by the page; at first the last one seen):
-    // with fitView, the frame height steps down to what it shows (VIEW_HEIGHTS).
     this.fitView = !!fitView;
     this.view = viewOf(view);
     this.method = method || 'none';
-    // No GPU test chose the method (decide.vendorMethod): when it fails, ffmpeg's own pick comes before software.
     this.methodGuessed = !!methodGuessed && this.method !== 'auto' && this.method !== 'none';
     const v = probed && probed.video;
     if (this.methodGuessed && v && failedMethods.get(tools)?.has(gpuFilterKey(this.method, v))) {
@@ -99,22 +62,16 @@ class NativeDecoder {
     }
     this.onFail = onFail || (() => {});
     this.pr = probed || null;
-    this.stats = !!stats; // test logs: where the frames wait, every 2 s
+    this.stats = !!stats;
     this.proc = null;
     this.gen = 0;
-    this.frames = []; // (startAt resets them) the transport can settle before the first start
+    this.frames = [];
     this.credits = 0;
-    this.early = null; // { w, h }: ffmpeg started before the page was ready (prestart)
-    this.lossAt = -Infinity; // where ffmpeg last died after output (seconds it had reached)
+    this.early = null;
+    this.lossAt = -Infinity;
   }
 
-  /**
-   * Starts ffmpeg before the webview is ready: its spawn, demux and first decode (300-450 ms for
-   * 4K) overlap the page load. Frames wait here (no credits yet; at most maxQueued, then ffmpeg
-   * blocks) at the size the expected transport takes: the frame server's, unless frames go by
-   * message. open() keeps the process when the transport settles at that size and restarts it
-   * at the new size otherwise. Nothing reaches the webview before attach() and its 'open'.
-   */
+  // Spawn and first decode (300-450 ms for 4K) overlap the page load; nothing reaches the webview before attach().
   prestart() {
     const v = this.pr.video;
     if (v) {
@@ -126,7 +83,6 @@ class NativeDecoder {
     this.log(`native: ffmpeg started before the page (${v ? `${this.w}x${this.h}` : 'sound only'}, pid ${this.proc.pid})`);
   }
 
-  /** The session's page: where messages go, the failure handler and the webview's origin (frame server). */
   attach({ post, postRaw, onFail, origin }) {
     this.post = post;
     this.postRaw = postRaw;
@@ -134,7 +90,6 @@ class NativeDecoder {
     this.origin = origin;
   }
 
-  /** True when what the webview gets differs from the file's pixels: scaled down, or deeper/fuller chroma than 8-bit 4:2:0. */
   lossy() {
     const v = this.pr && this.pr.video;
     if (!v) return false;
@@ -156,11 +111,7 @@ class NativeDecoder {
     }
   }
 
-  /**
-   * The tab was hidden: ffmpeg, its standby and the frames waiting here go (a blocked ffmpeg holds
-   * its GPU decoder and up to maxQueued frames in this process). Showing the tab re-seeks the page
-   * (media/engine.js setHidden), and the seek starts ffmpeg again, as any seek does.
-   */
+  // A blocked ffmpeg holds its GPU decoder and up to maxQueued frames; showing the tab re-seeks (media/engine.js).
   setHidden(on) {
     this.hidden = on;
     if (!on || !this.fps || this.disposed) return;
@@ -174,15 +125,13 @@ class NativeDecoder {
     if (had) this.log('native: tab hidden, ffmpeg stopped until it is shown');
   }
 
-  /** m.hdr: the page shows HDR video as HDR (media/hdr.js): PQ / HLG video then comes as 10-bit samples. */
   async open(m = {}) {
     const pr = this.pr || await ff.probe(this.tools, this.input);
     this.pr = pr;
     this.deep = !!(m && m.hdr) && isHdr(pr.video);
     if (viewOf(m && m.view)) this.view = viewOf(m.view);
     if (pr.video) {
-      // The webview connects to the frame server first (one round trip, ~15 ms): the frame size
-      // depends on how the frames will travel.
+      // The frame size depends on the transport, so the webview connects first (~15 ms).
       const link = await this.openChannel();
       if (link) {
         const settled = new Promise((r) => { this.settle = r; });
@@ -194,7 +143,7 @@ class NativeDecoder {
       this.fps = pr.video.fps || 30;
       if (this.fitView && this.view) this.log(`native: picture ${this.view.w}x${this.view.h}: frames at ${this.w}x${this.h}`);
     }
-    if (this.disposed || this.failed) return; // failed: onFail already switched the page to the built-in decoder
+    if (this.disposed || this.failed) return;
     const early = this.early;
     this.early = null;
     if (early && this.proc && this.w === early.w && this.h === early.h && !this.deep) {
@@ -213,18 +162,15 @@ class NativeDecoder {
         native: true,
         video: pr.video ? { codec: pr.video.codec, width: this.w, height: this.h, format: 0, sourceWidth: pr.video.width, sourceHeight: pr.video.height, pixFmt: pr.video.pixFmt, fps: this.fps, bitRate: pr.video.bitRate || 0, ...colourTags(pr.video), ...(this.deep ? { depth: 10 } : {}), ...(pr.video.dv ? { dv: pr.video.dv } : {}) } : null,
         audio: pr.audio ? { codec: pr.audio.codec, sampleRate: this.rate || lastAudioRate, channels: 2, sourceRate: pr.audio.sampleRate || 0, sourceChannels: pr.audio.channels || 0, bitRate: pr.audio.bitRate || 0 } : null,
-        // For the player's "About this video" panel (media/controls.js facts).
         method: this.method, trackCounts: pr.counts || null,
       },
     });
   }
 
-  /** The output size for a link ('stream': the frame server's cap; else the message cap). */
   videoSize(link = this.link) {
     const v = this.pr.video;
     const cap8 = link === 'stream' ? this.maxHeight : Math.min(this.maxHeight, this.messageMaxHeight);
-    // HDR output: two bytes per sample; the same bytes per frame as 8-bit at the cap (1/sqrt(2) the height).
-    // The picture's size caps it too (fitView), as is: it is no transfer limit.
+    // HDR: two bytes per sample, so 1/sqrt(2) the height keeps the bytes per frame.
     const cap = Math.min(this.deep ? Math.floor(cap8 / Math.SQRT2) : cap8, this.viewCap());
     const h = Math.min(v.height, cap);
     const height = h - (h % 2);
@@ -232,18 +178,16 @@ class NativeDecoder {
     return { width: w - (w % 2), height };
   }
 
-  /** The frame height the player's picture needs (a VIEW_HEIGHTS step), Infinity without fitView or a known view. */
   viewCap() {
     const v = this.pr && this.pr.video;
     const view = this.fitView && this.view;
     if (!v || !view) return Infinity;
     const r = v.height / Math.max(1, v.width);
-    // Either orientation (phone videos turn in the shader): the larger picture height it could need.
+    // Either orientation: phone videos turn in the shader.
     const need = Math.max(Math.min(view.h, view.w * r), Math.min(view.w, view.h * r));
     return VIEW_HEIGHTS.find((h) => h >= need) || Infinity;
   }
 
-  /** The page's picture area changed (opened, resized, fullscreen): a new frame size applies with a seek to the same moment. */
   setView(m) {
     const view = viewOf(m);
     if (!view) return;
@@ -251,20 +195,17 @@ class NativeDecoder {
     if (this.fitView) this.reSize(`picture ${view.w}x${view.h}`);
   }
 
-  /** The sizeFramesToView setting changed: frames follow the picture (on) or the cap alone (off). */
   setFit(on) {
     if (this.fitView === !!on) return;
     this.fitView = !!on;
     this.reSize(`frames sized to the picture ${on ? 'on' : 'off'}`);
   }
 
-  /** Applies a new frame size (videoSize) with the next seek: at once when larger, at the next seek or loop when smaller. */
   reSize(why) {
-    if (!this.fps || !this.w) return; // open() sizes the frames
+    if (!this.fps || !this.w) return;
     const { width, height } = this.videoSize();
     if (width === this.w && height === this.h) return;
-    // Applied by the next seek (seek()). Larger frames are worth one now (fullscreen); smaller ones wait
-    // for the next seek or loop, so a picture resized back and forth across a step doesn't restart ffmpeg each time.
+    // Smaller frames wait for the next seek or loop: a picture resized across a step must not restart ffmpeg each time.
     this.resizePending = true;
     const grow = height > this.h;
     this.log(`native: ${why}: frames ${this.w}x${this.h} -> ${width}x${height}${grow ? '' : ' at the next seek'}`);
@@ -277,7 +218,7 @@ class NativeDecoder {
     this.h = height;
   }
 
-  /** Update the caps; return true if compare needs to seek this tile to apply them. */
+  // Returns true when compare must seek this tile to apply the caps.
   resize(maxHeight, messageMaxHeight) {
     this.maxHeight = maxHeight;
     this.messageMaxHeight = messageMaxHeight;
@@ -285,13 +226,9 @@ class NativeDecoder {
     const { width, height } = this.videoSize();
     if (width === this.w && height === this.h) return;
     this.resizePending = true;
-    return !this.recovering; // the recovery seek can apply it too
+    return !this.recovering;
   }
 
-  /**
-   * A frame server channel for this decoder ({ mode, url } for the webview), or null: frames go by
-   * postMessage. Until the webview connects, frames wait (CONNECT_MS at most, then postMessage).
-   */
   async openChannel() {
     if (this.transport === 'message' || !this.origin) return null;
     try { await frameserver.start(); } catch (e) { this.log(`native transport: message (frame server could not start: ${e.message})`); return null; }
@@ -319,14 +256,12 @@ class NativeDecoder {
     return { mode, url };
   }
 
-  /** The transport is known (open() waits for it). */
   settled() {
     const r = this.settle;
     this.settle = null;
     if (r) r();
   }
 
-  /** Frames go by postMessage from now on (the frame server failed, or was never used). */
   toMessages(why) {
     if (this.link === 'message') return;
     const restart = this.link === 'stream' && !!this.proc;
@@ -337,18 +272,15 @@ class NativeDecoder {
     this.link = 'message';
     this.log(`native transport: message (${why})`);
     this.settled();
-    // A large grid re-sizes all its tiles together for the message budget, also before ffmpeg starts.
     if (this.onMessages && (restart || this.largeGrid)) {
       this.messagesTimer = setTimeout(() => {
         this.messagesTimer = null;
         if (!this.disposed && this.onMessages) this.onMessages();
       }, 0);
     }
-    // open() will choose the message size before starting ffmpeg; after a hidden tab stopped it, the next seek does.
     if (!restart) { if (this.fps && this.w) this.resizePending = true; return; }
 
-    // Socket writes may have consumed credits or sent EOF without reaching the player. Wait
-    // for its recovery seek so the new process starts at the latest target, in a new generation.
+    // Socket writes may have consumed credits or sent EOF unseen: wait for the page's recovery seek.
     this.recovering = true;
     this.kill();
     this.takeStandby(NaN);
@@ -387,8 +319,7 @@ class NativeDecoder {
     this.frameBytes = v ? ((this.w * this.h * 3) / 2) * (this.deep ? 2 : 1) : 0;
     const err = proc.err;
     if (v) {
-      // Pipe chunks are ~64 KB (190 per 4K frame). A frame is kept as its list of chunks, not
-      // copied: the frame server writes the list as it is (one writev), postMessage joins it once.
+      // A frame stays a list of ~64 KB pipe chunks, not copied: the frame server writes it with one writev.
       let parts = [];
       let have = 0;
       proc.clearPartialFrame = () => { parts = []; have = 0; };
@@ -410,7 +341,6 @@ class NativeDecoder {
           proc.read++;
           if (this.st) this.st.read++;
         }
-        // Backpressure: stop reading so ffmpeg blocks instead of filling memory.
         if (this.frames.length >= this.maxQueued) {
           this.lastBackpressureAt = Date.now();
           proc.stdout.pause();
@@ -420,7 +350,7 @@ class NativeDecoder {
       });
     }
     if (proc.stamped) {
-      proc.raw = []; // pictures waiting for their timestamp
+      proc.raw = [];
       proc.stampQ = [];
       proc.placed = 0;
       proc.resampler = new stamps.Resampler(this.fps);
@@ -434,13 +364,12 @@ class NativeDecoder {
       });
     }
     if (a) {
-      // Audio is small; always drain it so ffmpeg never blocks on this pipe.
+      // Always drain audio so ffmpeg never blocks on this pipe.
       proc.stdio[3].on('data', (d) => {
         if (proc !== this.proc) return;
         this.audioChunks.push(Buffer.from(d));
         this.audioBytes += d.length;
-        // Sound counts as output except while a GPU filter is on trial (its retry would repeat the
-        // sound); a few seconds of sound without a picture ends the trial too (review 2026-11-19-6 #2).
+        // Not while a GPU filter is on trial: its retry would repeat the sound.
         if (!proc.gpuFilter || this.audioBytes > 2e6) this.gotOutput = true;
         // Before the first picture there may be no video callback to flush the audio.
         if (!this.frameIndex && !this.frames.length && this.gotOutput) this.flushWaiting();
@@ -459,10 +388,7 @@ class NativeDecoder {
       if (error) this.log(`native ffmpeg spawn failed: ${why}`);
       else if (failed) this.log(`native ffmpeg exited ${signal || code}: ${why}`);
       if (failed && this.gotOutput) {
-        // Output came, then ffmpeg died (a signal, a GPU reset, the OOM killer, an error exit): not the end of the
-        // file, which would make Loop restart into the same fault and Autoplay leave the file. Once per spot it goes
-        // on after the last picture delivered, with the same method; dying again before it got further falls over
-        // like an ffmpeg that never produced output (below).
+        // Not the end of the file: that would make Loop restart into the same fault and Autoplay leave the file.
         const fps = this.fps || 30;
         const resume = this.pr.video ? this.base + this.frameIndex / fps : this.base + this.samples / (this.rate || 48000);
         const reached = this.pr.video ? t + proc.read / fps : resume + this.audioBytes / 8 / (this.rate || 48000);
@@ -472,15 +398,13 @@ class NativeDecoder {
           this.log(`native ffmpeg stopped at ${reached.toFixed(3)} s, before the end of the file; decoding again from ${resume.toFixed(3)} s`);
           this.takeStandby(NaN);
           this.startAt(resume, this.credits);
-          this.audioFrom = sentTo; // the sound already sent is not sent twice
+          this.audioFrom = sentTo;
           return;
         }
         this.log(`native ffmpeg stopped again at ${reached.toFixed(3)} s`);
         this.gotOutput = false;
       }
       if (failed && !this.gotOutput && proc.stamped && STAMP_FAILURE.test(err.text)) {
-        // This build cannot run the timestamp filter (no metadata filter, no fd 4): one retry with ffmpeg's own
-        // constant-rate output, before any GPU or decoder fallback.
         this.log(`ffmpeg refused the timestamp filter (${why}); decoding without source timestamps`);
         this.noStamps = true;
         noStampTools.add(this.tools);
@@ -498,8 +422,6 @@ class NativeDecoder {
           this.startAt(t, this.credits);
           return;
         }
-        // Nothing came out (like mpv's hwdec fallback): a GPU method that can't do this file
-        // gets one more try in software; when software fails too, the built-in decoder takes over.
         if (this.method !== 'none') {
           const next = this.methodGuessed ? 'auto' : 'none';
           this.log(`${this.method} failed on this file; ${next === 'auto' ? "decoding with ffmpeg's own pick (-hwaccel auto)" : 'decoding in software'}`);
@@ -507,11 +429,11 @@ class NativeDecoder {
             let failed = failedMethods.get(this.tools);
             if (!failed) failedMethods.set(this.tools, failed = new Set());
             failed.add(gpuFilterKey(this.method, this.pr.video));
-            try { guessFailed(this.method); } catch { /* the listener's problem */ }
+            try { guessFailed(this.method); } catch {}
           }
           this.methodGuessed = false;
           this.method = next;
-          this.startAt(t, this.credits); // the webview's requests still stand (review 2026-11-19-6 #1)
+          this.startAt(t, this.credits);
           return;
         }
         this.failed = true;
@@ -531,7 +453,6 @@ class NativeDecoder {
     this.log(`native decode from ${t.toFixed(3)} s: ${this.w}x${this.h}${this.deep ? ' 10-bit (HDR output)' : ''} (${this.method === 'none' ? 'software' : this.method})${proc.gpuFilter ? `, ${proc.gpuFilter}` : ''}${proc.adopted ? ', ffmpeg prepared at the end' : ''}`);
   }
 
-  /** An ffmpeg decoding from t, with input -ss at seekAt <= t (output not read yet). */
   launch(t, seekAt = t) {
     const v = this.pr.video;
     const a = this.pr.audio;
@@ -541,19 +462,15 @@ class NativeDecoder {
     // HDR output (10-bit): the CPU scaler; the GPU filters here only produce 8-bit.
     const gpuFilter = this.deep || failedGpuFilters.get(this.tools)?.has(filterKey) ? '' : filter;
     const args = ['-hide_banner', '-nostdin', '-v', 'error'];
-    // Source timestamps (src/nativepts.js): every picture passes unchanged, its timestamp comes on fd 4, and the
-    // constant-rate slots are made here. Old ffmpeg builds (no -fps_mode) keep ffmpeg's own resampling.
+    // Old ffmpeg builds (no -fps_mode) keep ffmpeg's own resampling.
     const timeBase = v ? stamps.parseTimeBase(v.timeBase) : null;
     const stamped = !!timeBase && modern && !this.noStamps && !noStampTools.has(this.tools);
     if (stamped) args.push('-copyts');
-    // Leave surfaces on the GPU when the build has a filter for this source format.
     if (v) args.push(...hw.inputArgs(this.method, gpuFilter));
-    // -ss counts from the file's start; frame times from the picture's (lead: the sound starts first).
-    // Also from 0: else the cfr output fills the sound-only start with a repeat and every frame comes one late.
+    // Also from 0: else the cfr output fills a sound-only start with a repeat and every frame comes one late.
     const lead = (v && v.lead) || 0;
     if (seekAt > 0 || lead > 0) args.push('-ss', Math.max(0, seekAt + lead - 0.0005).toFixed(4));
-    // Frames stay as stored: the webview turns phone videos in its shader (src/rotation.js),
-    // as for the built-in decoder. Autorotate ran before scale=w:h and squashed them.
+    // Frames stay as stored (the webview turns them in its shader): autorotate before scale=w:h squashed them.
     if (v) args.push('-noautorotate');
     args.push(...ff.inputArgs(this.input));
     if (v) {
@@ -575,7 +492,7 @@ class NativeDecoder {
     proc.w = this.w;
     proc.h = this.h;
     proc.startedAt = Date.now();
-    proc.read = 0; // pictures read from it (how far it got, for a loss mid-file)
+    proc.read = 0;
     proc.err = { text: '', clipped: false };
     proc.stderr.on('data', (d) => {
       const text = proc.err.text + d;
@@ -586,13 +503,11 @@ class NativeDecoder {
     return proc;
   }
 
-  /** A decoded picture read from ffmpeg: queued as it is, or until its timestamp has arrived on the side pipe. */
   picture(proc, parts) {
     if (!proc.stamped) { this.frames.push({ parts, src: NaN, left: 1 }); return; }
     proc.raw.push(parts);
     this.pair(proc, !!proc.untrusted);
-    // Stamps stopped coming (or stopped following the pictures) while pictures go on: waiting for them would
-    // fill memory (12 MB a picture at 4K) and stall playback. This run goes on without source times.
+    // Waiting for stamps that stopped would fill memory (12 MB a picture at 4K) and stall playback.
     if (proc.raw.length > MAX_UNPAIRED && !proc.untrusted) {
       this.dropStamps(proc);
       this.pair(proc, true);
@@ -606,14 +521,12 @@ class NativeDecoder {
     }
   }
 
-  /** The stamps caught up (or were given up on): the reader this paused goes on, unless the queue of pictures is full. */
   endStampWait(proc) {
     proc.stampWait = false;
     clearTimeout(proc.silence);
     if (proc.stdout && proc.stdout.isPaused() && this.frames.length < this.maxQueued) proc.stdout.resume();
   }
 
-  /** This run goes on without source times (and so do the next ones of this decoder). */
   dropStamps(proc) {
     proc.untrusted = true;
     this.noStamps = true;
@@ -622,10 +535,6 @@ class NativeDecoder {
     this.endStampWait(proc);
   }
 
-  /**
-   * Pairs pictures with their timestamps (two pipes, both in decode order) and puts them on the constant-rate
-   * slots the player paces on. flush: ffmpeg is done, pictures still without a stamp go on with an unknown one.
-   */
   pair(proc, flush = false) {
     while (proc.raw.length && (proc.stampQ.length || flush || proc.untrusted)) {
       const parts = proc.raw.shift();
@@ -634,14 +543,12 @@ class NativeDecoder {
       if (stamp && stamp.n !== proc.placed) proc.untrusted = true;
       proc.placed++;
       const seconds = stamp && !proc.untrusted ? stamps.stampSeconds(stamp, proc.timeBase) : NaN;
-      // The player's time starts at the first picture; a start at 0 is that picture.
-      // The origin is the first picture of a run from 0, as ffprobe finds it for the exporter. Until one has been seen
-      // a declared start_time could disagree with it (AVI with B-frames), so marks stay without source times.
+      // A declared start_time can disagree with the first picture (AVI with B-frames).
       if (Number.isFinite(seconds) && proc.t === 0 && proc.placed === 1) this.stampOrigin = seconds;
       const src = Number.isFinite(seconds) && Number.isFinite(this.stampOrigin) ? seconds - this.stampOrigin : NaN;
       if (proc.awaitingTarget) {
         const half = 0.5 / (this.fps || 30) + 1e-4;
-        if (Number.isFinite(src) && src < proc.t - 0.0005) continue; // backed-off seek: drop pre-target pictures (matches -ss)
+        if (Number.isFinite(src) && src < proc.t - 0.0005) continue; // drop pre-target pictures (matches -ss)
         proc.awaitingTarget = false;
         if (Number.isFinite(src) && proc.seekAt > 0 && src > proc.t + half) {
           // Input -ss overshot (e.g. unindexed MPEG-PS/TS): back off and decode forward to the target.
@@ -661,7 +568,7 @@ class NativeDecoder {
         }
       }
       const slot = proc.resampler.place(seconds);
-      if (!slot) continue; // on a slot already filled: dropped, as cfr did
+      if (!slot) continue;
       if (slot.hold && proc.last) this.frames.push({ ...proc.last, left: slot.hold });
       const entry = { parts, src, left: 1 };
       proc.last = entry;
@@ -671,11 +578,7 @@ class NativeDecoder {
     if (this.frames.length >= this.maxQueued && proc.stdout && !proc.stdout.isPaused()) { this.lastBackpressureAt = Date.now(); proc.stdout.pause(); }
   }
 
-  /**
-   * At the end, an ffmpeg for the start waits (its output unread, so it blocks after its first
-   * frames): a looping clip restarts without ffmpeg's start-up (0.4-1.4 s for 4K with a GPU
-   * method on the Core Ultra laptop, most of a 2 s clip). Dropped after STANDBY_MS unused.
-   */
+  // A looping clip restarts without ffmpeg's start-up (0.4-1.4 s for 4K with a GPU method on a Core Ultra laptop).
   prepareLoop() {
     if (this.standby || this.disposed) return;
     const sb = this.launch(0);
@@ -701,17 +604,12 @@ class NativeDecoder {
     return null;
   }
 
-  /**
-   * Whether the host ffmpeg producer is keeping up / backpressured by the webview consumer
-   * (transfer bottleneck rather than decode bottleneck).
-   */
   hostKeepsUp(now = Date.now()) {
     if (this.frames.length >= 2 || !!this.draining) return true;
     if (this.proc && this.proc.stdout && this.proc.stdout.isPaused()) return true;
     return !!(this.lastBackpressureAt && now - this.lastBackpressureAt < 3500);
   }
 
-  /** Each 'more' grants credits; frames are pushed as they arrive, up to the credits. */
   more(m) {
     if (this.recovering || m.gen !== this.gen) return;
     this.credits = Math.min(this.credit.cap, (this.credits || 0) + this.credit.batch);
@@ -723,13 +621,10 @@ class NativeDecoder {
     if (!this.credits) return;
     const gen = this.gen;
     this.sendAudio(gen);
-    // Waiting for the webview to connect to the frame server: the picture waits (sound doesn't).
     if (this.link === 'pending') return;
     const ys = this.w * this.h * (this.deep ? 2 : 1);
     while (this.credits > 0 && this.frames.length) {
-      // The socket takes everything without blocking: credits only count frames the webview asked
-      // for, not ones it has read. Hold back while two frames wait in the socket (else a webview
-      // reading slower than ffmpeg decodes would queue seconds of 4K in this process).
+      // The socket never blocks: hold back while two frames wait in it, or a slow webview queues seconds of 4K here.
       if (this.link === 'stream' && this.channel.buffered > 2 * this.frameBytes) {
         this.lastBackpressureAt = Date.now();
         if (!this.draining) {
@@ -777,10 +672,8 @@ class NativeDecoder {
     };
   }
 
-  /** Starting, or frames went to the webview in the last 1.5 s (playing; a paused player stops asking). */
   busy() { return !!this.proc && Date.now() - Math.max(this.sentAt || 0, (this.spawnedAt || 0) + 3000) < 1500; }
 
-  /** Test logs: frames read from ffmpeg and sent per second, and how long frames waited for the webview or the webview for ffmpeg. */
   account() {
     if (!this.stats) return;
     const now = Date.now();
@@ -804,10 +697,9 @@ class NativeDecoder {
     const rest = all.subarray(n * 8);
     this.audioChunks = rest.length ? [Buffer.from(rest)] : [];
     this.audioBytes = rest.length;
-    // Interleaved as ffmpeg wrote it (a copy, not a per-sample loop here): the page splits the channels.
+    // A copy, not a per-sample loop: the page splits the channels.
     const t = (this.proc && Number.isFinite(this.proc.seekAt) ? this.proc.seekAt : this.base) + this.samples / this.rate;
     this.samples += n;
-    // After a restart mid-file (finish): the part of the sound the webview already has is left out.
     const skip = this.audioFrom > t ? Math.min(n, Math.round((this.audioFrom - t) * this.rate)) : 0;
     if (skip === n) return;
     const data = new Uint8Array((n - skip) * 8);
@@ -832,7 +724,7 @@ class NativeDecoder {
         this.post({ type: 'size', ...size });
       }
     }
-    this.lossAt = -Infinity; // the user moved: a loss there is a new spot
+    this.lossAt = -Infinity;
     // Start exactly on a frame: ffmpeg drops frames before -ss, and output frame i is base + i/fps.
     const fps = this.fps || 30;
     const idx = Math.max(0, Math.floor(m.t * fps + 1e-6));
@@ -876,19 +768,16 @@ class NativeDecoder {
   }
 }
 
-/** A page's { w, h } picture size in device pixels, or null. */
 function viewOf(m) {
   const w = Math.round(Number(m && m.w));
   const h = Math.round(Number(m && m.h));
   return w >= 16 && h >= 16 && w <= 32768 && h <= 32768 ? { w, h } : null;
 }
 
-/** PQ or HLG video (HDR10, HLG, HDR10+ and Dolby Vision 8.1/8.4 base layers). */
 function isHdr(v) {
   return !!v && (v.colorTransfer === 'smpte2084' || v.colorTransfer === 'arib-std-b67');
 }
 
-/** ffprobe colour names as libav's numbers (as the built-in decoder reports them). */
 function colourTags(v) {
   return {
     colorSpace: /^bt2020/.test(v.colorSpace) ? 9 : v.colorSpace === 'bt709' ? 1 : v.colorSpace === 'bt470bg' ? 5 : v.colorSpace === 'smpte170m' ? 6 : 0,

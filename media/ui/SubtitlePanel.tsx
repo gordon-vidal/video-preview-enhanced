@@ -1,12 +1,9 @@
-// The Subtitles popover (the CC button) and the ⚙ › Subtitles page: the tracks, loading a file, and the look and
-// delay. A pure view of media/session/subtitles/SubtitleSession.ts's state; the actions go back to the session.
 import { render } from 'preact';
 import type { SubtitleBackground } from '../session/subtitles/SubtitleSettings';
 import type { SubtitleViewModel } from '../session/subtitles/SubtitleSession';
 import { PanelBackHead, PanelRow, PanelSep, RadioGroup, SegmentedRow, StepperRow } from './PanelPrimitives';
 
 export interface SubtitlePanelProps {
-  /** popover: above the CC button, no title row; page: a ⚙ sub-page with its back row. */
   mode: 'popover' | 'page';
   view: SubtitleViewModel;
   onBack: () => void;

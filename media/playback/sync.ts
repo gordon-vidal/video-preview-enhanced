@@ -1,10 +1,8 @@
 import type { Clock } from './clock';
 import { presentation, timelineSec, type TimelineLoop, type TimelineSec } from './timeline';
 
-// A lagging follower that shows no progress for this long stops holding the group (a seek that never lands).
 export const LOCK_STALL_MS = 3000;
 
-/** What a decoder reports for lockstep (media/engine.js syncState). */
 export interface TileSync {
   startT: number | null;
   shownT: number | null;
@@ -23,7 +21,6 @@ export function followerTime(clockTime: number, clockOffset: number, tileOffset:
   return clockTime - clockOffset + tileOffset + nudge / tileRate;
 }
 
-/** The clock's time relative to its start: its picture once its seek is done, else its running time. */
 export function clockPosition(cs: Pick<TileSync, 'startT' | 'shownT' | 'seekTarget'>, now: () => number): number {
   return (cs.shownT !== null && cs.seekTarget === null ? cs.shownT : now()) - (cs.startT || 0);
 }
@@ -32,13 +29,11 @@ export function clockIdOf(tiles: readonly string[], clockId?: string | null): st
   return clockId && tiles.includes(clockId) ? clockId : tiles[0];
 }
 
-/** The tile a decoder follows: the clock in Compare, nobody for the clock or a single video. */
 export function leaderOf(tiles: readonly string[], clockId: string | null | undefined, id: string): string | null {
   const cid = clockIdOf(tiles, clockId);
   return tiles.length >= 2 && id !== cid ? cid ?? null : null;
 }
 
-/** The tile that is heard: the adapter's sound source, else the tab's sound tile, else the clock. */
 export function soundIdOf(tiles: readonly string[], o: { source?: string | null; soundId?: string | null;
   clockId?: string | null }): string | null {
   if (o.source && tiles.includes(o.source)) return o.source;
@@ -46,7 +41,6 @@ export function soundIdOf(tiles: readonly string[], o: { source?: string | null;
   return clockIdOf(tiles, o.clockId) ?? null;
 }
 
-/** How far a playing follower is behind its due time, or null when it does not lag (done, waiting for its time). */
 export function lagOf(st: TileSync, due: number): number | null {
   if (st.eof && st.nextQueuedT === null) return null;
   // Its next picture is not due yet (after a seek, a gap, another frame grid): it shows what is due.
@@ -55,7 +49,6 @@ export function lagOf(st: TileSync, due: number): number | null {
   return lag > Math.max(0.12, 2 / st.fps) ? lag : null;
 }
 
-/** One follower: its decoder, and its sync state only while it plays inside its clip. */
 export interface FollowerView {
   key: object;
   id: string;
@@ -92,7 +85,7 @@ export function createSync({ clock }: { clock: Clock }) {
   const pacedAt = (p: { sec: number; at: number; rate: number }, now: number) => p.sec + ((now - p.at) / 1000) * p.rate;
 
   return {
-    /** The tile list or clock changed since the last setup: tilesChanged also resets the decoders' loop flag. */
+    /** tilesChanged also resets the decoders' loop flag. */
     setup(tiles: readonly string[], clockId: string | undefined) {
       const tilesKey = tiles.join(',');
       const key = `${tilesKey}|${clockId}`;
@@ -105,14 +98,12 @@ export function createSync({ clock }: { clock: Clock }) {
     setUpFor(tiles: readonly string[]) { return setupKey !== null && tilesOf(setupKey) === tiles.join(','); },
     invalidate() { setupKey = null; },
 
-    /** True when the decoder's leader changed: the page then sets its follower mode. */
     follow(decoder: object, leader: string | null) {
       if ((roles.get(decoder) ?? null) === leader) return false;
       roles.set(decoder, leader);
       return true;
     },
 
-    /** A paused, settled Compare tile on another frame than its target is sought there once per target. */
     correct(id: string, target: number, shown: number) {
       if (corrected.get(id) === target || !Number.isFinite(shown) || shown === target) return false;
       corrected.set(id, target);
@@ -121,10 +112,6 @@ export function createSync({ clock }: { clock: Clock }) {
     release(id: string) { corrected.delete(id); },
     reset() { setupKey = null; corrected.clear(); stalls.clear(); lockClock = null; lockGen = -1; pacer = null; },
 
-    /**
-     * Compare plays while the clock tile is outside its clip (its offset): the shared time runs on the page's clock
-     * until the clock tile comes in. `frame` is the tab's frame; a frame the pacer did not publish re-anchors it.
-     */
     pace(o: { active: boolean; frame: number; fps: number; rate: number; now?: number }) {
       if (!o.active || !(o.fps > 0)) { pacer = null; return null; }
       const now = o.now ?? clock.now();
@@ -133,9 +120,7 @@ export function createSync({ clock }: { clock: Clock }) {
       const sec = pacedAt(pacer, now);
       return { sec, frame: Math.floor(sec * o.fps + 1e-6) };
     },
-    /** The pacer published `frame` (clamped by the timeline): later ticks measure from there. */
     paced(frame: number) { if (pacer) pacer.frame = frame; },
-    /** Between ticks, followers read the last paced frame while it is still on the tab. */
     pacedSec: (frame: number, fps: number) => (pacer && pacer.frame === frame && fps > 0 ? frame / fps : null),
 
     /** One sample of the clock per tick: every follower's time this tick comes from it. */
@@ -143,18 +128,12 @@ export function createSync({ clock }: { clock: Clock }) {
     end() { sample = undefined; },
     sample: () => sample ?? null,
 
-    /** A follower's media time from the tick's sample, or from `live` outside a tick. */
     followerTimeOf(tile: { startT: number; tileOffset: number; fps: number }, live: () => Sample | null) {
       const s = sample === undefined ? live() : sample;
       if (!s) return null;
       return tile.startT + followerTime(s.clockRel, s.clockOffset, tile.tileOffset, tile.fps);
     },
 
-    /**
-     * While playing, a follower more than max(0.12 s, 2 frames) behind the clock's picture holds the clock on its
-     * picture, and the heard tile with it. One that makes no progress for LOCK_STALL_MS stops holding.
-     * Returns the time to hold the clock at, or null; `lagging` names the first follower that holds.
-     */
     lockstep(o: LockstepInput | null): { holdAt: number | null; lagging: string | null } {
       if (!o) { stalls.clear(); return { holdAt: null, lagging: null }; }
       const { cs } = o;
@@ -183,15 +162,10 @@ export function createSync({ clock }: { clock: Clock }) {
 
 export type Sync = ReturnType<typeof createSync>;
 
-// ---- joining a playing group (ADR 0007) ----
-
-/** The seek latency a tile's first join assumes; a conservative start, replaced by what its decoder measures. */
 export const JOIN_LATENCY_MS = 250;
-/** A joined follower this far behind its due picture re-prerolls instead of decoding up to the clock. */
 export const LATE_S = 0.5;
 const JOIN_LEAD_MAX_MS = 8000;
 
-/** How far ahead of the group clock one tile prerolls: twice its seek latency (EWMA), doubled after each miss. */
 export class JoinTiming {
   private latencyMs: number;
   private factor = 1;
@@ -204,7 +178,6 @@ export class JoinTiming {
     return Math.min(JOIN_LEAD_MAX_MS, (2 * this.latencyMs + 100) * this.factor);
   }
 
-  /** Shared timeline seconds ahead of the clock for a group playing at `rate`. */
   leadSec(rate: number): TimelineSec {
     return timelineSec((this.leadMs() / 1000) * Math.max(0.01, rate));
   }
@@ -213,7 +186,6 @@ export class JoinTiming {
     if (Number.isFinite(ms) && ms >= 0) this.latencyMs += this.weight * (ms - this.latencyMs);
   }
 
-  /** The picture landed behind the clock: the next preroll aims further ahead. */
   missed(): void {
     this.factor = Math.min(this.factor * 2, JOIN_LEAD_MAX_MS);
   }
@@ -225,10 +197,7 @@ export class JoinTiming {
 
 export type JoinStep = 'wait' | 'join' | 'retry';
 
-/**
- * A prerolled picture at shared time `targetSec` vs the clock's shared time `dueSec`: hold, follow, or aim again.
- * All arguments are in shared TimelineSec (ADR 0007 Rule 1).
- */
+/** All arguments are in shared TimelineSec (ADR 0007 Rule 1). */
 export function joinStep(
   targetSec: TimelineSec,
   dueSec: TimelineSec,
@@ -250,13 +219,12 @@ export function joinStep(
     return ahead <= waitCap ? 'wait' : 'retry';
   }
   const delta = targetSec - dueSec;
-  if (delta > 2 * leadSec + tickSec) return 'retry'; // the clock went back (a seek)
+  if (delta > 2 * leadSec + tickSec) return 'retry';
   if (delta > 0) return 'wait';
   const late = -delta;
   return late <= joinTol ? 'join' : 'retry';
 }
 
-/** Seek-only drift correction: a joined follower later than LATE_S behind the clock prerolls again. */
 export class DriftPolicy {
   constructor(private readonly lateS = LATE_S) {}
 

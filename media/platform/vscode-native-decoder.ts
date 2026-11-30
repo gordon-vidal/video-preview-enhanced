@@ -6,10 +6,6 @@ import { HostThumbnailClient, type HostThumbReply } from './host-thumbnails';
 import type { TimerClock } from './timer';
 import type { WebviewChannel } from './vscode-byte-source';
 
-/**
- * Host -> page, for this clip: `nd {m}` a decoder message (src/unified-session.js postNativeReply), `ndv` one frame
- * and `nda` sound (src/native.js), `resize` the frames' new size (src/unified-viewer.js). Untrusted until parsed.
- */
 export interface NativeWireReply {
   readonly type: 'nd' | 'ndv' | 'nda' | 'resize';
   readonly [field: string]: unknown;
@@ -19,7 +15,7 @@ const isNum = (x: unknown): x is number => typeof x === 'number';
 // Not instanceof: the bytes may come from another realm (a test's vm context).
 const isBytes = (x: unknown): x is Uint8Array => Object.prototype.toString.call(x) === '[object Uint8Array]';
 
-/** null: nothing the engine could use (before the seam it threw in the engine). */
+/** null: nothing the engine could use. */
 export function parseNativeReply(m: NativeWireReply): NativeReply | null {
   switch (m.type) {
     case 'nd': {
@@ -44,7 +40,6 @@ export function parseNativeReply(m: NativeWireReply): NativeReply | null {
   }
 }
 
-/** Native ffmpeg or Live transcode in the VS Code host: `nd` commands out, typed replies to the engine. */
 export class VsCodeNativeDecoder implements NativeDecoderHost {
   private readonly thumbs: HostThumbnailClient;
   private readonly listeners = new Set<(reply: NativeReply) => void>();

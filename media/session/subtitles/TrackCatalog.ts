@@ -1,5 +1,3 @@
-// The subtitle tracks of one clip: the host's files (sidecars, loaded files, HLS renditions) and the decoder's
-// embedded streams, under stable keys, with their labels, cues and the automatic choice.
 import { BitmapCueIndex, type BitmapPacket } from './BitmapCueIndex';
 import { CueIndex } from './CueIndex';
 import { channelLabel, languageName, matchesUiLanguage } from './language';
@@ -8,32 +6,26 @@ import { embeddedCue, parse, type EmbeddedTextPacket } from './parse';
 export type TrackKey = string;
 export type SubtitleSource = 'file' | 'stream' | 'embedded';
 export type SubtitleKind = 'text' | 'bitmap';
-/** How a file reached the page: found next to the video (or an HLS rendition), loaded by the user, or restored. */
 export type FileOrigin = 'sidecar' | 'loaded' | 'restored';
 
-/** A subtitle file the host sends (src/sidecars.js, src/unified-viewer.js loadSubs, src/unified-sources.js HLS). */
 export interface SubtitleFileInput {
   readonly id?: string;
   readonly name: string;
   readonly data: string | Uint8Array | ArrayBuffer;
   readonly lang?: string;
   readonly flags?: readonly string[];
-  /** Named exactly as the video (movie.srt). */
   readonly exact?: boolean;
   /** May be chosen without asking (false: movie.part2.srt, which may belong to another video). */
   readonly auto?: boolean;
   readonly title?: string;
-  /** An HLS rendition. */
   readonly stream?: boolean;
 }
 
-/** A stream of the decoder (media/engine.js tracks().sub / .audio). */
 export interface StreamInfo {
   readonly id: number | string;
   readonly lang?: string;
   readonly title?: string;
   readonly codec?: string;
-  /** 'bitmap' for PGS / DVB / DVD pictures. */
   readonly kind?: string;
   readonly default?: boolean;
   readonly forced?: boolean;
@@ -42,7 +34,6 @@ export interface StreamInfo {
 
 export interface TrackLabel {
   readonly main: string;
-  /** Muted detail: the file name, or the language, codec and where it comes from. */
   readonly detail: string;
 }
 
@@ -67,7 +58,6 @@ const CODECS: Readonly<Record<string, string>> = {
   webvtt: 'WebVTT', mov_text: 'Timed text', text: 'Text',
 };
 
-/** A sound or subtitle stream: its title, else its language, else "Track n"; the details after it. */
 export function streamLabel(t: StreamInfo, n: number, uiLocale: string): TrackLabel {
   const lang = languageName(t.lang, uiLocale);
   const main = t.title || lang || `Track ${n + 1}`;
@@ -86,7 +76,6 @@ function fileLabel(f: SubtitleFileInput, uiLocale: string): TrackLabel {
   const flags = (f.flags ?? []).map((x) => FLAG_NAMES[x] ?? x).filter(Boolean);
   const tagged = (s: string): string => `${s}${flags.length ? ` (${flags.join(', ')})` : ''}`;
   const lang = languageName(f.lang, uiLocale);
-  // An HLS rendition: its NAME, then its LANGUAGE in words (when that says more) and "stream".
   if (f.stream) {
     const main = f.title || lang || 'Subtitles';
     return { main: tagged(main), detail: [lang && lang !== main ? lang : '', 'stream'].filter(Boolean).join(' · ') };
@@ -104,7 +93,6 @@ export class TrackCatalog {
 
   constructor(readonly clipId: string, private readonly uiLocale: string) {}
 
-  /** Parses and adds a file (a file with the same key is replaced). */
   addFile(f: SubtitleFileInput, origin: FileOrigin): AddFileResult {
     let cues;
     try { cues = parse(f.data, f.name).cues; } catch { return { ok: false, reason: 'unreadable' }; }
@@ -115,7 +103,6 @@ export class TrackCatalog {
     return { ok: true, key };
   }
 
-  /** Takes the files of a catalog made before the clip was known. */
   adoptFiles(from: TrackCatalog): void {
     for (const [k, f] of from.files) this.files.set(k, f);
   }
@@ -128,13 +115,11 @@ export class TrackCatalog {
     return `e:${this.clipId}:${id}`;
   }
 
-  /** The embedded stream a key names, or null. */
   streamOf(key: TrackKey | null): StreamInfo | null {
     if (!key) return null;
     return this.streams.find((t) => this.streamKey(t.id) === key) ?? null;
   }
 
-  /** A decoder's packet for stream `trackId`: false when it adds nothing. */
   addCue(trackId: number | string, packet: EmbeddedTextPacket | BitmapPacket): boolean {
     const id = String(trackId);
     const known = this.cues.get(id);
@@ -150,7 +135,6 @@ export class TrackCatalog {
     return idx.add(cue);
   }
 
-  /** The decoder closed: what it read goes (picture cues carry its worker's generation). */
   forgetCues(): void {
     this.cues.clear();
   }
@@ -178,7 +162,6 @@ export class TrackCatalog {
     return s ? (isBitmapStream(s) ? 'bitmap' : 'text') : null;
   }
 
-  /** One line naming the track ("English · movie.en.srt"), for toasts and the CC button. */
   describe(key: TrackKey): string {
     const t = this.tracks().find((x) => x.key === key);
     if (!t) return 'Off';
@@ -199,10 +182,6 @@ export class TrackCatalog {
     return idx instanceof BitmapCueIndex ? idx : null;
   }
 
-  /**
-   * Without a user's or a saved choice: the best sidecar (exact name +4, the UI language +2, forced -3; only files
-   * that may be chosen without asking), else the default embedded stream (text first). null: none.
-   */
   autoChoose(): TrackKey | null {
     const score = (f: FileTrack): number => (f.input.exact ? 4 : 0) + (matchesUiLanguage(f.input.lang, this.uiLocale) ? 2 : 0)
       + ((f.input.flags ?? []).includes('forced') ? -3 : 0);

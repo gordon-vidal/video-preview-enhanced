@@ -1,6 +1,5 @@
 import { cueText, type TextCue } from './cue';
 
-/** First index whose start is > t, in cues sorted by start. */
 export function upperBound(cues: readonly { readonly start: number }[], t: number): number {
   let lo = 0;
   let hi = cues.length;
@@ -13,7 +12,7 @@ export function upperBound(cues: readonly { readonly start: number }[], t: numbe
 
 const keyOf = (c: TextCue): string => `${c.start.toFixed(3)}|${c.end.toFixed(3)}|${cueText(c)}`;
 
-/** Text cues sorted by start, with a running maximum of end times for overlap-safe lookups. */
+/** The running maximum of end times keeps lookups correct when cues overlap. */
 export class CueIndex {
   private readonly cues: TextCue[];
   private readonly keys: Set<string>;
@@ -28,7 +27,7 @@ export class CueIndex {
     return this.cues.length;
   }
 
-  /** Adds a cue (embedded streams deliver them as the demuxer reaches them). False when it is known. */
+  /** False when the cue is already known. */
   add(cue: TextCue): boolean {
     const k = keyOf(cue);
     if (this.keys.has(k)) return false;
@@ -38,7 +37,7 @@ export class CueIndex {
     return true;
   }
 
-  /** Cues showing at t (start <= t < end), in start order. */
+  /** start <= t < end, in start order. */
   at(t: number): TextCue[] {
     const c = this.cues;
     if (!c.length) return [];

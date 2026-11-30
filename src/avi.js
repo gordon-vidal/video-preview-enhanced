@@ -1,13 +1,4 @@
 'use strict';
-// Minimal RIFF/AVI reader: stream headers plus the offset and size of every
-// video and audio chunk. Handles AVI 1.0, OpenDML (RIFF AVIX) and truncated
-// files from crashed recorders. No decoding happens here.
-//
-// Only MJPEG files need the chunk list (each frame is shown as a JPEG); for
-// every other codec the movi data is skipped after the headers. Header lists
-// are read through 1 MB windows. Inside movi, where chunks are big and
-// back to back, chunk headers go through a small window instead, so a scan
-// costs about one small read per chunk rather than the whole file.
 
 const fs = require('fs');
 
@@ -22,7 +13,6 @@ async function readAt(fh, pos, len) {
 const WINDOW = 1 << 20;
 const MOVI_WINDOW = 16 << 10;
 
-/** read(pos, len): small reads served from a window of the file (shorter at EOF). */
 function windowReader(fh, size = WINDOW, signal) {
   let base = 0;
   let buf = Buffer.alloc(0);
@@ -179,10 +169,7 @@ function finish(info) {
   };
 }
 
-// --- JPEG helpers -----------------------------------------------------------
-
-// Many camera MJPEG streams leave out the Huffman tables and rely on the
-// standard ones (ITU T.81 Annex K.3). Browsers need them spelled out.
+// Many camera MJPEG streams omit the standard Huffman tables (ITU T.81 Annex K.3); browsers need them spelled out.
 const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
 const DC_L_BITS = [0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0];
 const DC_C_BITS = [0, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0];
@@ -226,17 +213,16 @@ const STANDARD_DHT = buildStandardDht();
 function hasHuffmanTables(buf) {
   let i = 2;
   while (i + 4 <= buf.length) {
-    if (buf[i] !== 0xff) return true; // malformed; leave it to the decoder
+    if (buf[i] !== 0xff) return true;
     const marker = buf[i + 1];
     if (marker === 0xc4) return true;
-    if (marker === 0xda) return false; // reached scan data without a DHT
-    if (marker === 0xff) { i += 1; continue; } // fill byte
+    if (marker === 0xda) return false;
+    if (marker === 0xff) { i += 1; continue; }
     i += 2 + buf.readUInt16BE(i + 2);
   }
   return true;
 }
 
-/** Returns a browser-decodable JPEG for one MJPEG frame. */
 function fixJpeg(buf) {
   if (buf.length < 4 || buf[0] !== 0xff || buf[1] !== 0xd8) return buf;
   if (hasHuffmanTables(buf)) return buf;
@@ -260,7 +246,6 @@ function wavHeader(fmt, dataBytes) {
   return h;
 }
 
-/** Reads all PCM audio chunks into one WAV file in memory. */
 async function readPcmAsWav(file, audio) {
   const total = audio.chunks.reduce((n, c) => n + c.size, 0);
   const out = Buffer.alloc(44 + total);
@@ -278,10 +263,6 @@ async function readPcmAsWav(file, audio) {
   return out;
 }
 
-/**
- * The same WAV as readPcmAsWav, in parts of about partBytes (the header leads the
- * first part), so a long recording never sits in one buffer or one message.
- */
 async function* pcmWavParts(file, audio, partBytes, signal) {
   partBytes = Math.max(partBytes, 64); // the 44-byte header must fit the first part
   const total = audio.chunks.reduce((n, c) => n + c.size, 0);
@@ -302,7 +283,7 @@ async function* pcmWavParts(file, audio, partBytes, signal) {
         }
         const n = Math.min(c.size - done, part.length - fill);
         const { bytesRead } = await fh.read(part, fill, n, c.offset + done);
-        if (bytesRead < n) part.fill(0, fill + bytesRead, fill + n); // truncated file: silence
+        if (bytesRead < n) part.fill(0, fill + bytesRead, fill + n);
         fill += n;
         done += n;
         left -= n;

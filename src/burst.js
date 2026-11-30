@@ -1,11 +1,6 @@
 'use strict';
-// "Open together": VS Code opens a multi-selection of the Explorer (Open With…,
-// Enter, double-click, drop) as one editor per file in quick succession. Videos that arrive close together (each
-// within `windowMs` of the one before) are one gesture and become one compare. Pure (timers injected), so a
-// Node test checks the rules; src/extension.js (openBurst) does the opening and closing.
 
-// The opens of one gesture reach the extension host within a few ms of each other (measured: 5-8 videos, under
-// 15 ms); a longer window only delays compare. Each new video restarts it; a repeat report of one does not.
+// One gesture's opens arrive within a few ms (measured: 5-8 videos, under 15 ms); a longer window only delays compare.
 const BURST_WINDOW_MS = 120;
 
 /**
@@ -22,9 +17,6 @@ function burstColumn({ tabs, panels }) {
  * @param {{ windowMs?: number, max: () => number,
  *           onBurst: (b: { items: BurstEntry[], extra: BurstEntry[], viewColumn?: number }) => Promise<boolean>|void,
  *           setTimer?: (callback: () => void, delay: number) => any, clearTimer?: (handle: any) => void }} o
- *   `max`: the most videos compare takes now. `items` (in arrival order, one per file) go into compare;
- *   `extra` (past the maximum) stay as the separate tabs they are. `onBurst` returns (a promise of) whether compare
- *   took the videos: the players that `wait` for it are told (true: never start them).
  */
 function createBurst({ windowMs = BURST_WINDOW_MS, max, onBurst, setTimer = setTimeout, clearTimer = clearTimeout }) {
   /** @type {Map<string, BurstEntry>} */
@@ -55,7 +47,7 @@ function createBurst({ windowMs = BURST_WINDOW_MS, max, onBurst, setTimer = setT
     try {
       taken = !!(await onBurst({ items, extra, viewColumn: viewColumn ?? burstColumn(items[0]) }));
     } catch {
-      taken = false; // compare could not open: the held players start as usual
+      taken = false;
     } finally {
       for (const item of items) closing.delete(item.key);
       resume(items, taken);
@@ -63,9 +55,7 @@ function createBurst({ windowMs = BURST_WINDOW_MS, max, onBurst, setTimer = setT
   };
   return {
     /**
-     * A video was opened (its custom editor resolved, or its tab appeared; both may report the same file:
-     * they are one entry). A reused preview tab can join new opens but cannot start a compare on its own.
-     * @param {string} key  the file's uri string
+     * @param {string} key
      * @param {any} uri
      * @param {{panel?: any, tab?: any, changed?: boolean}} [source]
      */
@@ -90,12 +80,10 @@ function createBurst({ windowMs = BURST_WINDOW_MS, max, onBurst, setTimer = setT
       if (panel && !e.panels.includes(panel)) e.panels.push(panel);
       if (tab && !e.tabs.includes(tab)) e.tabs.push(tab);
     },
-    /** A single open can start immediately. Confirmed bursts hold the players until Compare takes them. */
     wait(key) {
       const entry = closing.get(key) || (pending.size > 1 && pending.get(key));
       return entry ? new Promise((done) => entry.resume.push(done)) : false;
     },
-    /** Forget what is waiting (the mode that takes opens instead started, or the feature is off). */
     cancel() {
       if (timer !== null) clearTimer(timer);
       timer = null;
@@ -106,11 +94,6 @@ function createBurst({ windowMs = BURST_WINDOW_MS, max, onBurst, setTimer = setT
   };
 }
 
-/**
- * Tabs of our player (a single click's preview tab, say) that still show one of `uris` (strings): once those
- * videos are in a compare they are duplicates. `groups` is vscode.window.tabGroups.all; with `viewColumn`
- * only that editor group is looked at.
- */
 function leftoverTabs(groups, uris, viewColumn) {
   const want = new Set(uris);
   const out = [];

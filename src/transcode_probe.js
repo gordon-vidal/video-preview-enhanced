@@ -1,13 +1,10 @@
 'use strict';
-// Platform hardware-first, software-last H.264 encoder chain and open-probe (ADR 0002).
-// Never trusts `ffmpeg -encoders` alone: opens each candidate on a tiny synthetic frame (~0.2 s)
-// and parses NVENC driver/API mismatch errors so the user gets a clear driver notice.
+// Never trust `ffmpeg -encoders` alone: open each candidate on a tiny synthetic frame (~0.2 s).
 
 const fs = require('fs');
 const os = require('os');
 const { CPU_ENCODERS, GPU_ENCODERS, encoderArgs, encoderFrame } = require('./transcode_args');
 
-/** VAAPI render nodes on a Linux host (none elsewhere). */
 function renderNodes(platform = process.platform) {
   if (platform !== 'linux') return [];
   try {
@@ -16,10 +13,6 @@ function renderNodes(platform = process.platform) {
 }
 
 /**
- * Hardware encoder chain for a platform, best first (ADR 0002):
- * - Windows: h264_nvenc -> h264_qsv -> h264_amf -> h264_mf (with -hw_encoding 1)
- * - macOS:   h264_videotoolbox
- * - Linux:   h264_nvenc -> h264_vaapi
  * @param {string} [platform]
  * @returns {string[]}
  */
@@ -30,7 +23,6 @@ function platformEncoders(platform = process.platform) {
   return ['h264_nvenc', 'h264_qsv', 'h264_amf', 'h264_vaapi'];
 }
 
-/** The CPU encoder in an `ffmpeg -encoders` listing: libx264, else libopenh264, else null. */
 function cpuEncoder(listing) {
   if (/\slibx264\s/.test(listing || '')) return 'libx264';
   if (/\slibopenh264\s/.test(listing || '')) return 'libopenh264';
@@ -38,10 +30,6 @@ function cpuEncoder(listing) {
 }
 
 /**
- * Parses FFmpeg's NVENC API/driver mismatch error from stderr.
- * Example:
- *   "Driver does not support the required nvenc API version. Required: 13.1 Found: 13.0"
- *   "The minimum required Nvidia driver for nvenc is 610.00 or newer"
  * @param {string} stderr
  * @returns {{ requiredApi: string|null, foundApi: string|null, minDriver: string|null }|null}
  */
@@ -58,10 +46,6 @@ function parseNvencDriverError(stderr) {
 }
 
 /**
- * Open-probes hardware encoders in platform order using a tiny 256x256, 3-frame test encode (~0.2 s)
- * with the stream's actual encoder arguments. Falls back to the CPU encoder (libx264 / libopenh264)
- * only if every hardware encoder fails or is absent.
- *
  * @param {string} ffmpeg
  * @param {(cmd: string, args: string[], timeoutMs: number) => Promise<{ code: number, stdout?: string, stderr?: string }>} run
  * @param {{ platform?: string, nodes?: string[] }} [opts]
@@ -104,7 +88,6 @@ async function probeEncoder(ffmpeg, run, opts = {}) {
   return { encoder: cpu, hw: false, tried, cpu, driverNotice };
 }
 
-// Encoder choice per host, ffmpeg binary and NVIDIA driver: confirmed choices are kept in globalState.
 const encoderMem = new Map();
 const ENCODER_KEY = 'remoteStreamEncoders';
 const ENCODER_CACHE_VER = 2; // bump to ignore legacy unversioned noGpu records (which defaulted to libx264)
@@ -115,10 +98,9 @@ function encoderCacheKey(tools, nvidiaDriver) {
 }
 
 /**
- * The cached encoder for this host and ffmpeg, open-probing on first use.
  * @param {{ ffmpeg: string, version?: string }} tools
  * @param {Function} run
- * @param {any} store VS Code globalState (Memento) or null
+ * @param {any} store
  * @param {Function} [log]
  * @param {{ platform?: string, nvidiaDriver?: string|null }} [opts]
  */
@@ -157,7 +139,7 @@ async function encoderFor(tools, run, store, log = () => {}, opts = {}) {
       all[key] = rec;
       const keys = Object.keys(all).sort((a, b) => (all[b].at || 0) - (all[a].at || 0));
       for (const k of keys.slice(20)) delete all[k];
-      try { await store.update(ENCODER_KEY, all); } catch { /* memory only */ }
+      try { await store.update(ENCODER_KEY, all); } catch {}
     }
     return rec;
   })();
@@ -165,11 +147,10 @@ async function encoderFor(tools, run, store, log = () => {}, opts = {}) {
   return entry.result;
 }
 
+// A CPU fallback is kept only in memory, so both places are read.
 /**
- * The NVENC driver mismatch the encoder check last saw for this ffmpeg and driver, or null (the setup list marks a
- * matching download as recommended with it). A CPU fallback is kept only in memory, so both places are read.
  * @param {{ ffmpeg: string, version?: string }|null} tools
- * @param {any} store VS Code globalState (Memento) or null
+ * @param {any} store
  * @param {string|null} [nvidiaDriver]
  */
 function knownDriverNotice(tools, store, nvidiaDriver) {

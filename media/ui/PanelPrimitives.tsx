@@ -1,9 +1,5 @@
-// Reusable panel primitives (ADR 0004 phase 2). They render the exact DOM media/controls.js builds for its pages
-// (same classes, roles and attributes as media/player.css and media/compare.css style), so a page written with them
-// looks and behaves like the imperative one. Pure view: state and actions come in as props.
 import type { ComponentChildren } from 'preact';
 
-/** The SVG bodies the panels use; same artwork as media/ui-primitives.js ICONS and media/controls.js ICON. */
 const ICON_BODIES = {
   back: { body: '<path d="M15 6l-6 6 6 6"></path>', size: 16, sw: 1.8 },
   chev: { body: '<path d="M9 6l6 6-6 6"></path>', size: 16, sw: 1.8 },
@@ -15,7 +11,6 @@ const ICON_BODIES = {
 
 export type IconName = keyof typeof ICON_BODIES;
 
-/** A decorative 24-unit-grid icon, as the bar and panel rows draw it. */
 export function Icon({ name }: { name: IconName }) {
   const i = ICON_BODIES[name];
   return (
@@ -34,7 +29,6 @@ export function Icon({ name }: { name: IconName }) {
   );
 }
 
-/** A group title ("Videos"): visual only, the rows below name themselves. */
 export function PanelHeading({ children }: { children: ComponentChildren }) {
   return (
     <div class="phead" aria-hidden="true">
@@ -48,25 +42,20 @@ export function PanelSep() {
 }
 
 export interface PanelRowProps {
-  /** The whole class attribute: "row", "row cvid", "row head", "big", "chip", "link". */
   cls: string;
   label?: ComponentChildren | null;
   onClick: () => void;
   icon?: IconName;
-  /** Content before everything else (the tile letter). */
   lead?: ComponentChildren;
   value?: ComponentChildren;
-  /** Shortcut hint shown on the row (and aria-keyshortcuts). */
   kbd?: string;
   chev?: boolean;
   ariaLabel?: string;
-  /** Extra attributes (role, aria-checked, aria-pressed, aria-disabled). */
   attrs?: Record<string, string>;
   disabled?: boolean;
   children?: ComponentChildren;
 }
 
-/** controls.js btn(): a keyboard-navigable button; a click never reaches the page behind the panel. */
 export function PanelRow(p: PanelRowProps) {
   const extra: Record<string, string> = { ...(p.attrs || {}) };
   if (p.ariaLabel !== undefined) extra['aria-label'] = p.ariaLabel;
@@ -88,7 +77,6 @@ export function PanelRow(p: PanelRowProps) {
   );
 }
 
-/** A page's title row: back to the page it came from. */
 export function PanelBackHead({ title, onBack }: { title: string; onBack: () => void }) {
   return <PanelRow cls="row head" label={title} onClick={onBack} icon="back" ariaLabel={`Back from ${title}`} />;
 }
@@ -101,7 +89,6 @@ export interface SwitchRowProps {
   kbd?: string;
 }
 
-/** A label with an on/off switch: role="switch" with aria-checked. */
 export function SwitchRow({ label, on, onToggle, icon, kbd }: SwitchRowProps) {
   return (
     <PanelRow cls="row" label={label} onClick={onToggle} icon={icon} kbd={kbd} attrs={{ role: 'switch', 'aria-checked': String(on) }}>
@@ -117,12 +104,10 @@ export interface SegmentedRowProps {
   options: ReadonlyArray<readonly [string, string]>;
   current: string;
   onPick: (value: string) => void;
-  /** Name of the group for screen readers (defaults to the label). */
   ariaLabel?: string;
   disabled?: boolean;
 }
 
-/** A label and mutually exclusive chips (aria-pressed marks the current one). */
 export function SegmentedRow({ label, options, current, onPick, ariaLabel, disabled }: SegmentedRowProps) {
   return (
     <div class="row static">
@@ -148,14 +133,11 @@ export interface StepperRowProps {
   value: string;
   onMinus: () => void;
   onPlus: () => void;
-  /** With it the value is a chip that resets; without, plain text. */
   onReset?: () => void;
-  /** A muted word after the name ("this video"). */
   hint?: string;
   disabled?: boolean;
 }
 
-/** controls.js stepper(): [name] − value + in one row of chips. */
 export function StepperRow(p: StepperRowProps) {
   return (
     <div class="jrow" role="group" aria-label={p.hint ? `${p.name}, ${p.hint}` : p.name}>
@@ -177,12 +159,10 @@ export function StepperRow(p: StepperRowProps) {
 export interface RadioItem {
   key: string;
   label: string;
-  /** Muted detail on the right. */
   detail?: string;
   checked: boolean;
 }
 
-/** controls.js radios(): one checked row of a group, a mark in front. */
 export function RadioGroup({ name, items, onPick }: { name: string; items: readonly RadioItem[]; onPick: (key: string) => void }) {
   return (
     <div class="radios" role="radiogroup" aria-label={name}>

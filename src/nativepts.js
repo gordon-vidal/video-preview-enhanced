@@ -1,23 +1,12 @@
 'use strict';
-// Real source timestamps for native ffmpeg playback.
-//
-// ffmpeg used to resample the picture to the probed frame rate (-fps_mode cfr), so the webview
-// only knew "frame i is at base + i / fps". An exact A-B clip needs the file's own timestamp of
-// the picture on screen (VFR, non-zero start, a seek that lands on the following picture), so
-// ffmpeg now passes every decoded picture through unchanged and prints its timestamp on a side
-// pipe (the metadata filter). This module pairs them and keeps the constant-rate slots the
-// player paces on: a picture holds the slots up to the next one, one that falls on an already
-// filled slot is dropped, exactly what cfr did. Pure functions and classes, no I/O.
+// Pictures pass through unchanged; one landing on an already filled slot is dropped, as -fps_mode cfr did.
 
-/** Filter text that prints each picture's timestamp on fd 4 as soon as it passes (direct: no buffering). */
 const STAMP_FD = 4;
 const STAMP_FILTER = String.raw`metadata=mode=add:key=vpe:value=1,metadata=mode=print:key=vpe:file=pipe\\:${STAMP_FD}:direct=1`;
 
-/** Lines `frame:N pts:P pts_time:T` (and `vpe=1`) from chunks of the pipe; yields {n, pts, time}. */
 class StampParser {
   constructor() { this.rest = ''; }
 
-  /** Feed a chunk; returns the stamps completed by it. */
   push(chunk) {
     const text = this.rest + chunk;
     const lines = text.split('\n');
@@ -31,11 +20,7 @@ class StampParser {
   }
 }
 
-/**
- * Seconds of a printed stamp. The integer tick count times the stream's time base is exact; the
- * printed pts_time has six significant digits only, so it just guards against a time base that
- * the filter graph changed (then the stamp is not trusted: NaN).
- */
+// pts_time has only six significant digits: use ticks x time base; pts_time only detects a time base the graph changed.
 function stampSeconds(stamp, timeBase) {
   const tb = Array.isArray(timeBase) ? timeBase[0] / timeBase[1] : NaN;
   const t = stamp.pts * tb;
@@ -43,27 +28,21 @@ function stampSeconds(stamp, timeBase) {
   return Math.abs(t - stamp.time) <= 1e-5 * Math.max(1, Math.abs(stamp.time)) ? t : NaN;
 }
 
-/** [num, den] from ffprobe's "1/90000", null when unusable. */
 function parseTimeBase(text) {
   const m = /^(\d+)\/(\d+)$/.exec(String(text || ''));
   return m && Number(m[1]) > 0 && Number(m[2]) > 0 ? [Number(m[1]), Number(m[2])] : null;
 }
 
-/**
- * Maps decoded pictures onto the constant-rate slots the webview paces on. The first picture of a
- * run takes slot 0 (the start the player asked for), later ones the slot nearest their timestamp
- * relative to it. place() returns null when the picture is dropped, else {hold}: how many extra
- * slots the PREVIOUS picture must still be held (a gap), and the picture takes the next slot.
- */
+// place(): null = dropped, else {hold}: extra slots the PREVIOUS picture must still be held.
 class Resampler {
   constructor(fps) {
     this.fps = fps > 0 ? fps : 30;
     this.first = NaN;
-    this.next = 0; // the first free slot
+    this.next = 0;
   }
 
   place(seconds) {
-    if (!Number.isFinite(seconds)) { this.next++; return { hold: 0 }; } // unknown time: one slot, as before
+    if (!Number.isFinite(seconds)) { this.next++; return { hold: 0 }; }
     if (!Number.isFinite(this.first)) {
       this.first = seconds;
       this.next = 1;
@@ -77,7 +56,6 @@ class Resampler {
   }
 }
 
-/** The extra header word: microseconds from the slot time to the picture's own, or unknown. */
 const SRC_UNKNOWN = -0x80000000;
 function encodeSrc(t, src) {
   if (!Number.isFinite(src)) return SRC_UNKNOWN;

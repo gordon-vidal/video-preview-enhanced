@@ -1,13 +1,5 @@
 // @ts-check
 'use strict';
-// The unified page's entry script (docs/adr/0005-typescript-oop-and-headless-session.md): the one browser
-// script src/unified-html.js loads last (`entryScript`). It owns decoder creation and host routing, and wires
-// the playback core to VpePlayerUi through the production adapters. The same page hosts one or many videos.
-//
-//   VpeUnified.boot({ doc, win, vscode, cfg, createPlayer, compositor, sync, widgets })   // all optional in a webview
-//
-// Auto-boots in a webview (a window, #cfg and acquireVsCodeApi); Node tests (test/host/player_unified_test.js) call
-// boot() with the fake DOM, a stub vscode and a stub createPlayer.
 (function (root) {
   const { timeline, seekPlanner, transport, sync: syncApi, clock: clockApi, createPlayer: createPlayback, presented, decoderPort } = typeof module === 'object' && module.exports
     ? require('./dist/playback-core')
@@ -18,7 +10,6 @@
 
   // checkJs: start
   /**
-   * The shared contracts (media/unified-contracts.d.ts): the adapters, the controller and both message unions.
    * @typedef {import('./unified-contracts').EngineAdapter} EngineAdapter
    * @typedef {import('./unified-contracts').HostAdapter} HostAdapter
    * @typedef {import('./unified-contracts').UnifiedControllerApi} UnifiedControllerApi
@@ -30,49 +21,38 @@
    *   toast: (text: string, ms?: number) => void, getRate: () => number, getLoop: () => boolean,
    *   getMuted: () => boolean, getVolume: () => number, onTracks: (player: any) => void, isClock?: () => boolean,
    *   clock?: any }} PlayerHooks
-   *   getRate / getLoop / getMuted / getVolume: the page's live settings for a decoder that reads them on demand
-   *   (media/frame-player.js); getMuted is true for every clip but the sound source. onTracks: media/engine.js's
-   *   track list or a track selection changed (the page reads player.tracks()). isClock: this decoder's video sets the
-   *   clock (a single video, or Compare's clock tile): Live transcode keeps a decoder running on the host only for it.
+   *   getMuted: true for every clip but the sound source. isClock: Live transcode keeps a host decoder only for it.
    * @typedef {(clip: ClipSpec, host: any, hooks: PlayerHooks) => any} CreatePlayer
    * @typedef {{ doc?: any, win?: any, vscode?: any, cfg?: any, createPlayer?: CreatePlayer | null, compositor?: any,
    *   sync?: any, widgets?: any, stateApi?: any, engineApi?: any, hostApi?: any, uiApi?: any, log?: (...a: any[]) => void,
    *   clock?: any }} BootEnv
    */
 
-  /** Bytes, host thumbnails and the native decoder's replies: the decoder's own host object reads them. @param {any} p @param {any} m */
+  /** @param {any} p @param {any} m */
   const toEngineHost = (p, m) => { if (p.engineHost) p.engineHost.receive(m); };
-  /**
-   * Host -> page messages only a decoder reads, and where each one goes. The target is the message's clipId (or
-   * Compare's `key`); with one video an untagged message goes to it.
-   * @type {Record<string, (p: any, m: any) => void>}
-   */
+  /** @type {Record<string, (p: any, m: any) => void>} */
   const DECODER_ROUTES = {
     block: toEngineHost,
     resize: toEngineHost,
     nd: toEngineHost,
     ndv: toEngineHost,
     nda: toEngineHost,
-    // Host thumbnails answer only their own page's replies; the host adapter takes the envelope off, so routeDecoder
-    // puts the page id back on.
+    // The host adapter strips the envelope, so routeDecoder puts the page id back on thumb replies.
     thumb: toEngineHost,
     exactFrame: (p, m) => { if (typeof p.onExactFrame === 'function') p.onExactFrame(m); },
     stream: (p, m) => { if (typeof p.onStream === 'function') p.onStream(m); },
   };
-  /** The decoder message types, each one a HostToPageMessage type (tools/unified-contracts-check.js). */
+  /** Each must be a HostToPageMessage type (tools/unified-contracts-check.js). */
   const DECODER_TYPES = /** @type {Array<'block' | 'resize' | 'nd' | 'ndv' | 'nda' | 'thumb' | 'exactFrame' | 'stream'>} */ (
     Object.keys(DECODER_ROUTES));
 
-  /** One decoder message to the decoder its clip names (routeDecoder found it). @param {any} p @param {any} m */
+  /** @param {any} p @param {any} m */
   const deliverToDecoder = (p, m) => DECODER_ROUTES[m.type](p, m);
 
-  /** The clip a decoder message is for: clipId, else `key` (what the default factory tags a decoder's posts with). @param {any} m */
+  /** @param {any} m */
   const keyOf = (m) => (typeof m.clipId === 'string' ? m.clipId : typeof m.key === 'string' ? m.key : null);
 
-  /**
-   * The page's clips from its config: `clips` (unified host), else one clip from clipId / name (single player).
-   * @param {any} cfg @returns {ClipSpec[]}
-   */
+  /** @param {any} cfg @returns {ClipSpec[]} */
   function clipsOf(cfg) {
     const c = cfg || {};
     if (Array.isArray(c.clips) && c.clips.length) {
@@ -81,24 +61,13 @@
     return [{ id: typeof c.clipId === 'string' ? c.clipId : 'A', name: typeof c.name === 'string' ? c.name : 'Video' }];
   }
 
-  /** The page-safe clip descriptor fields the host may send (src/unified-session.js), besides the clip's id. */
   const CLIP_FIELDS = ['name', 'size', 'duration', 'fps', 'frames', 'width', 'height', 'hasAudio', 'native', 'codec',
     'kind', 'rotation', 'transcoded'];
 
-  /**
-   * Host -> page messages about a clip's decoder as a whole (media/player.js and media/compare.js read them too), handled
-   * by the page rather than by a decoder method: 'frames' starts a frame player (MJPEG AVI, image sequences) with its
-   * meta and the sound sent ahead in 'wavPart's, 'frame' is one of its pictures, 'libav' restarts the built-in
-   * decoder with the host's meta, 'originalTile' leaves Live transcode for the built-in decoder. Not in DECODER_TYPES:
-   * media/unified-contracts.d.ts does not list them yet (tools/unified-contracts-check.js).
-   */
+  /** Not in DECODER_TYPES: unified-contracts.d.ts does not list them (tools/unified-contracts-check.js). */
   const LIFECYCLE_TYPES = ['frames', 'frame', 'wavPart', 'libav', 'originalTile'];
 
-  /**
-   * The clip descriptor a host message carries: its `clip` object, else the descriptor fields on the message (or
-   * sessionState entry) itself. Never its id (the message's clipId / newId names the clip).
-   * @param {any} m @returns {Record<string, any>}
-   */
+  /** @param {any} m @returns {Record<string, any>} */
   function descriptorOf(m) {
     if (!m || typeof m !== 'object') return {};
     /** @type {Record<string, any>} */
@@ -108,7 +77,7 @@
     return out;
   }
 
-  /** The positive numbers of a decoder's meta a clip spec keeps (fps, frames, width, height, duration). @param {any} meta */
+  /** @param {any} meta */
   function numbersOf(meta) {
     /** @type {Record<string, number>} */
     const out = {};
@@ -117,28 +86,19 @@
     return out;
   }
 
-  /** #cfg's JSON, or {} if the page has none or it does not parse. @param {any} doc */
+  /** @param {any} doc */
   function readCfg(doc) {
     const el = doc && typeof doc.getElementById === 'function' ? doc.getElementById('cfg') : null;
     if (!el) return {};
     try { const v = JSON.parse(el.textContent || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
   }
 
-  /**
-   * A clip played as separate pictures (media/frame-player.js): an image sequence, or the host's 'frames' meta.
-   * @param {any} clip @param {any} cfg
-   */
+  /** @param {any} clip @param {any} cfg */
   const isSequence = (clip, cfg) => !!(clip && (clip.frameMeta || clip.kind === 'sequence')) || !!(cfg && cfg.sequence);
 
   /**
-   * The production decoder factory over media/engine.js (the page global createEngine), as media/compare.js
-   * makeEngine builds a tile: one LibavPlayer per clip, its host messages tagged with the clip; an image sequence (or
-   * a clip the host sent 'frames' for) gets a FramePlayer (media/frame-player.js, VpeFramePlayer) instead, as
-   * media/player.js does. A LibavPlayer opens with the host's 'libav' meta when the clip carries it (`meta`). A
-   * sequence whose length is not known yet makes no decoder: the host's 'frames' brings it. null when the page has
-   * neither decoder (Node, or a page without engine.js).
-   * @param {any} G the page's globals @param {any} win @param {any} doc @param {any} vscode @param {any} cfg
-   * @param {any} [framesApi] media/frame-player.js (VpeFramePlayer)
+   * @param {any} G @param {any} win @param {any} doc @param {any} vscode @param {any} cfg
+   * @param {any} [framesApi]
    * @returns {CreatePlayer | null}
    */
   function defaultCreatePlayer(G, win, doc, vscode, cfg, framesApi) {
@@ -158,7 +118,7 @@
         ...(cfg.boot !== undefined ? { boot: cfg.boot } : {}),
         key: clip.id, clipId: clip.id,
       };
-      // Decoder traffic (blocks, native frames, picture requests) is not the controller's: straight to the host, tagged.
+      // Decoder traffic bypasses the controller: straight to the host, tagged with the clip.
       const tagged = { postMessage: (/** @type {any} */ m) => vscode.postMessage({ ...m, ...envTag }), getState: () => ({}), setState() {} };
       if (FP && isSequence(clip, cfg)) {
         const fps = Number(clip.fps) || 0;
@@ -188,10 +148,8 @@
         showMessage: (/** @type {any} */ msg, /** @type {any} */ hint) => hooks.showMessage(msg, hint),
         toast: (/** @type {any} */ text, /** @type {any} */ ms) => hooks.toast(text, ms),
         getState: () => ({}), setMuteUi: (blocked) => hooks.onAudioBlocked(blocked),
-        // The decoder's wake (a worker message, a decoded frame) runs the page's shared tick loop.
         onReady: () => hooks.onReady(), onMeta: () => hooks.onMeta(), wake: () => hooks.wake(),
         onEnded: (/** @type {any} */ _p, /** @type {any} */ info) => hooks.onEnded(info),
-        // The sound and subtitle streams (tracks-streams): the page lists them in the CC and Audio track panels.
         onTracks: (/** @type {any} */ pl) => { if (typeof hooks.onTracks === 'function') hooks.onTracks(pl); },
         isClock: () => (typeof hooks.isClock === 'function' ? hooks.isClock() : true),
         ...(tiles ? { createRenderer: (/** @type {any} */ R) => tiles.create(R, cv) } : {}),
@@ -208,10 +166,7 @@
     return create;
   }
 
-  /**
-   * The clip ids src/unified-session.js lists in a 'sessionState' (display order first, then its other clips), each once.
-   * @param {any} m @returns {string[]}
-   */
+  /** @param {any} m @returns {string[]} */
   function sessionIds(m) {
     /** @type {string[]} */
     const ids = [];
@@ -224,10 +179,8 @@
   }
 
   /**
-   * The workspace state after the host's 'sessionState': the active tab shows exactly `ids` in that order, with the
-   * host's capture and limit. Pure, in player-state steps (offsets, clock and Spotlight follow their clips); returns
-   * `ws` itself when the page already matches, so a page that booted with the host's clips changes nothing.
-   * @param {any} S media/player-state.js @param {any} ws @param {string[]} ids
+   * Returns `ws` itself when nothing changes, so a page that booted with the host's clips changes nothing.
+   * @param {any} S @param {any} ws @param {string[]} ids
    * @param {{ capture?: boolean, maxVideos?: number }} [o]
    */
   function applySessionState(S, ws, ids, o = {}) {
@@ -239,7 +192,7 @@
       next = { ...next, tabs: next.tabs.map((/** @type {any} */ t) => (t.id === t0.id ? { ...t, maxVideos: max } : t)) };
     }
     const capture0 = S.getTab(next).capture;
-    // Added first (a tab never shows no video), with capture on so openVideo joins this tab.
+    // Add before removing (a tab never shows no video), with capture on so openVideo joins this tab.
     for (const id of ids) {
       if (S.getTab(next).tiles.includes(id)) continue;
       if (!S.getTab(next).capture) next = S.toggleCapture(next).state;
@@ -276,27 +229,21 @@
     const widgets = env.widgets || {};
     const W = (/** @type {string} */ k) => widgets[k] || (win && win[k]) || G[k];
     const clock = env.clock || clockApi.createSystemClock(win);
-    // A host without animation frames has no loop, unless the injected clock brings its own.
     const canFrame = !!env.clock || !!(win && typeof win.requestAnimationFrame === 'function');
 
     /** @type {HostAdapter & { slots: () => string[] }} */
     const host = HostApi.create({ vscode, win, page: cfg.page, boot: cfg.boot });
-    // The page's log goes to the host's output channel as "webview: ..." (src/unified-viewer.js), as media/player.js
-    // posts it: the layer-3 scenarios wait for lines such as "webview: first frame shown".
+    // Layer-3 scenarios wait for host log lines such as "webview: first frame shown".
     const log = env.log || ((/** @type {any[]} */ ...a) => host.post({ type: 'log', msg: a.map(String).join(' ') }));
     const createPlayer = env.createPlayer !== undefined ? env.createPlayer
       : defaultCreatePlayer(G, win, doc, vscode, cfg, W('VpeFramePlayer'));
     const { compositor = null, sync = null } = env;
 
-    // ---- clips and their decoders ----
     /** @type {Map<string, ClipSpec>} */
     const specs = new Map(clipsOf(cfg).map((c) => [c.id, c]));
-    /**
-     * Clip ids in the order the videos joined this page (a replaced video keeps its place): the debug report's
-     * `swap` compares the shown order with it. @type {string[]}
-     */
+    /** @type {string[]} */
     let joined = clipsOf(cfg).map((c) => c.id);
-    /** Each of `tiles`' place in the joining order (0-based, ranks among `tiles`). @param {string[]} tiles */
+    /** @param {string[]} tiles */
     const loadOrder = (tiles) => {
       const at = (/** @type {string} */ id) => { const i = joined.indexOf(id); return i < 0 ? joined.length + tiles.indexOf(id) : i; };
       const ranked = tiles.slice().sort((a, b) => at(a) - at(b));
@@ -307,20 +254,11 @@
     let disposed = false;
     let opened = false;
 
-    /**
-     * An adapter with registerClip / unregisterClip learns clips in place; one without them reads its clips once, so
-     * it is rebuilt when a clip arrives. Either way the controller keeps the facade below.
-     */
-    /** The host's 'stream' report per clip (URL / HLS: the variants of the Quality page). @type {Map<string, any>} */
+    /** @type {Map<string, any>} */
     const streams = new Map();
-    /** media/exactframe.js controllers per clip, made on the first exact-frame request. @type {Map<string, any>} */
+    /** @type {Map<string, any>} */
     const exacts = new Map();
-    /**
-     * The exact picture of the clip's shown frame from the host (Live transcode, lossy native), as media/player.js
-     * asks for it: null when VpeExact is missing or the shown picture is exact already. `opts`: VpeExact grab's
-     * ({ notify: false } fetches without the "Fetching exact frame…" toast).
-     * @param {string} id @param {any} p @param {{ notify?: boolean }} [opts]
-     */
+    /** @param {string} id @param {any} p @param {{ notify?: boolean }} [opts] */
     function grabExact(id, p, opts) {
       const X = W('VpeExact');
       if (!X || disposed || !exactUsable(p)) return null;
@@ -328,7 +266,7 @@
       if (!ex) {
         ex = X.create({
           page: cfg.page, toast, log: (/** @type {string} */ s) => log(s),
-          // The reply names the clip, so it reaches this controller (routeDecoder).
+          // clipId routes the reply back to this controller (routeDecoder).
           post: (/** @type {any} */ m) => host.post({ ...m, clipId: id }),
           onFail: (/** @type {any} */ _k, /** @type {any} */ error) => toast(X.failureText(players.get(id), error), 4500),
         });
@@ -336,15 +274,11 @@
       }
       return ex.grab(exactKeyOf(p), X.shownTime(p), opts);
     }
-    /** The shown frame of a decoder as exact-frame requests key it: seek generation, frame, picture count. @param {any} p */
+    /** @param {any} p */
     const exactKeyOf = (p) => `${p.gen}|${p.currentFrame()}|${p.shownCount || 0}`;
-    /** Transfers of HDR video (libav numbers and ffprobe names): PQ, HLG. */
+    /** HDR transfers, libav numbers and ffprobe names: PQ, HLG. */
     const HDR_TRC = new Set([16, 18, 'smpte2084', 'arib-std-b67']);
-    /**
-     * Whether the host can give exact frames of the clip's decoder: Live transcode or lossy native, and not HDR (the
-     * host refuses it, src/exact_frame.js unsupported(): the picture is shown tone-mapped, so the "Use full
-     * resolution" offer stays for it). @param {any} p
-     */
+    /** Not HDR: the host refuses it (src/exact_frame.js unsupported()). @param {any} p */
     function exactUsable(p) {
       const X = W('VpeExact');
       if (!X || !p || !X.available(p, cfg)) return false;
@@ -360,7 +294,6 @@
     /** @type {EngineAdapter} */
     let adapter = makeAdapter();
     const live = () => typeof adapter.registerClip === 'function' && typeof adapter.unregisterClip === 'function';
-    /** Clip ids the adapter knows (the config's from create, then each registerClip). */
     const registered = new Set(specs.keys());
     /** @param {ClipSpec} spec */
     function learnClip(spec) {
@@ -370,18 +303,17 @@
         registered.add(spec.id);
       } catch (err) { log(`registerClip ${spec.id}: ${err && /** @type {any} */ (err).message || err}`); }
     }
-    /** No tab shows the clip any more: the adapter forgets it (a rebuilt adapter keeps its spec instead). @param {string} id */
+    /** @param {string} id */
     function forgetClip(id) {
       if (!live() || !registered.has(id)) return;
       registered.delete(id);
       specs.delete(id);
       openWith.delete(id);
       streams.delete(id);
-      try { adapter.unregisterClip(id); } catch { /* already gone */ }
+      try { adapter.unregisterClip(id); } catch {}
     }
-    /** The tools that read the exact frame from the host when the shown picture is not (pageEngine.exactFrames). */
     const EXACT_TOOLS = new Set(['inspector', 'scopes', 'save', 'copy']);
-    /** @type {Map<string, any>} shown-fps mark per clip for Shift+I stats overlay */
+    /** @type {Map<string, any>} */
     const statsMarks = new Map();
     /** @type {any} */
     const engine = new Proxy({}, {
@@ -400,7 +332,6 @@
             return res.text;
           };
         }
-        // Page-owned tools over the decoders (the adapter knows none of them): subtitles, the X-ray, chapters.
         if (typeof k === 'string' && Object.prototype.hasOwnProperty.call(pageEngine, k)) return pageEngine[k];
         const v = adapter[/** @type {any} */ (k)];
         return typeof v === 'function' ? v.bind(adapter) : v;
@@ -408,17 +339,14 @@
       has: (_t, k) => k === 'statsText' || (typeof k === 'string' && Object.prototype.hasOwnProperty.call(pageEngine, k)) || k in adapter,
     });
     /**
-     * The tool controllers' engine methods only the page can answer (media/player-ui-tools.js reads them once, so
-     * they always exist; each answers null / [] while nothing applies).
+     * media/player-ui-tools.js reads these once, so each must always exist (null / [] while nothing applies).
      * @type {Record<string, (...a: any[]) => any>}
      */
     const pageEngine = {
       unlockAudio: () => {
         for (const player of players.values()) player.unlockAudio?.();
       },
-      /** The subtitle session's port: clip `clipId`'s decoder demuxes stream `trackId`, every other one none. */
       selectSubtitleStream: (/** @type {string} */ clipId, /** @type {any} */ trackId) => selectSubtitleStream(clipId, trackId),
-      /** Picture subtitles follow the decoder's own time and generation. */
       subtitleFrame: (/** @type {string} */ id) => {
         const p = players.get(id);
         let seconds = NaN;
@@ -428,17 +356,8 @@
       subtitlePicture: () => pictureClientRect(),
       packetIndex: (/** @type {string} */ id) => xrayHost.packetIndex(id),
       chapters: (/** @type {string} */ id) => chaptersOf(id),
-      /**
-       * Whether the page fetches exact frames from the host for this clip's tool (Live transcode, lossy native; not
-       * HDR): the inspector and the scopes (exactHost), Save Frame and Copy Frame (snapshot). An A-B export is a clip.
-       */
       exactFrames: (/** @type {string} */ id, /** @type {string} */ tool) =>
         EXACT_TOOLS.has(tool) && exactUsable(players.get(id)),
-      /**
-       * A still of the clip's shown frame as PNG bytes (media/player-ui-tools.js Save / Copy Frame): the host's exact
-       * frame when it can give one (as media/player.js frameBlob did), else the decoded picture (the adapter). The
-       * host failing falls back to the decoded picture (its notice says so); the frame changing meanwhile gives null.
-       */
       snapshot: (/** @type {string} */ id, /** @type {number} */ frame) => {
         const p = players.get(id);
         if (!exactUsable(p)) return adapter.snapshot(id, frame);
@@ -451,12 +370,12 @@
       },
     };
 
-    /** A clip the host named: known from now on (its name and numbers win over the decoder's). @param {any} m */
+    /** @param {any} m */
     function addSpec(m) {
       const id = m.clipId;
       if (typeof id !== 'string') return;
       const prev = specs.get(id);
-      // The full descriptor (size, native, fps ...): a decoder made from a bare { id, name } would boot at size 0.
+      // Full descriptor: a decoder made from a bare { id, name } would boot at size 0.
       const next = { ...(prev || {}), ...descriptorOf(m), id };
       if (typeof m.label === 'string' && !next.name) next.name = m.label;
       if (!prev || JSON.stringify(prev) !== JSON.stringify(next) || (live() && !registered.has(id))) {
@@ -469,11 +388,9 @@
       return Number(prefsNow()?.rate) || 1;
     }
 
-    /** What the decoder of a clip opens with (the host's 'frames' / 'libav' meta and the sound sent ahead). @type {Map<string, any>} */
+    /** @type {Map<string, any>} */
     const openWith = new Map();
-    /** The prefs the controller has now (null before it exists). */
     const prefsNow = () => (ui && typeof ui.getPrefs === 'function' ? ui.getPrefs() || null : null);
-    /** Loop on in the controller's prefs: its end policy (onEnd 'loop'); a bare `loop` flag where there is none. */
     const loopPref = (/** @type {any} */ pr) => !!pr && (pr.onEnd !== undefined ? pr.onEnd === 'loop' : !!pr.loop);
     const effectiveLoop = (/** @type {any} */ t) =>
       transport.decoderLoop(t?.tiles?.length ?? 1, loopPref(prefsNow()) && !prefsNow()?.abSet);
@@ -489,7 +406,7 @@
       if (loopPref(pr) && dur > 0) return { start: timeline.timelineSec(0), end: timeline.timelineSec(dur) };
       return null;
     };
-    /** The decoder for `id`, made on first need (after 'open': the host serves blocks from then on). @param {string} id */
+    /** Not before 'open': the host serves blocks only from then on. @param {string} id */
     function ensurePlayer(id, replacing = false) {
       if (players.has(id) || !opened || disposed || typeof createPlayer !== 'function') return players.get(id) || null;
       const spec = specs.get(id) || { id };
@@ -499,7 +416,7 @@
         clock,
         onAudioBlocked: (blocked) => { if (port && players.get(id) === port) ui?.onAudioBlocked(id, blocked); },
         onFrame: (f) => { if (port && players.get(id) === port) playback.onFrame(id, f); markReady(); notePresented(id, f); },
-        // media/engine.js says ready once its file is open, before a picture: the overlay waits for one (isReady).
+        // media/engine.js says ready before a picture: the overlay waits for one (isReady).
         onReady: () => { if (isReady(players.get(id))) markReady(); if (ui) ui.render(); scheduleTick(); },
         onMeta: () => onPlayerMeta(id),
         onEnded: (info) => { if (port && players.get(id) === port) playback.onEnded(id, info); },
@@ -526,14 +443,13 @@
         },
       };
       try {
-        // Kept (not taken once): a clip closed and opened again, or restarted, opens with the host's meta again.
+        // openWith is kept, not taken once: a reopened or restarted clip opens with the host's meta again.
         const p = createPlayer({ ...spec, ...(openWith.get(id) || {}) }, host, hooks);
         if (p) {
           port = p;
           players.set(id, p);
           if (replacing) playback.restartTile(id, p);
           else playback.addTile({ id }, p);
-          // Embedded subtitle cues (media/engine.js emitCue): the text and picture cues of the selected track.
           if (typeof p === 'object') p.onSubCue = (/** @type {any} */ c) => onSubCue(id, c);
           probes.syncLumaCapture();
         }
@@ -547,18 +463,10 @@
       }
     }
 
-    // ---- the decoders' own messages and the "Opening…" overlay ----
-    /**
-     * True once a decoder has a picture on screen (presented). A decoder that counts its pictures (media/engine.js
-     * firstShown / shownCount, media/frame-player.js shown) is ready only then, not when it opened its file; `ready`
-     * counts only for a stub with no such counter.
-     * @param {any} p
-     */
+    /** A decoder that counts its pictures is ready only once one is shown; `ready` is for stubs. @param {any} p */
     const isReady = (p) => !!p && (presented(p)
       || (p.ready === true && !('firstShown' in p) && !('shownCount' in p) && typeof p.shown !== 'number'));
-    /** The opening overlay waits for the first decoder to be ready; false once one was (or with no decoders). */
     let opening = true;
-    /** The clip whose decoder message the overlay shows now (null: the opening status, or nothing). */
     let overlayClip = /** @type {string | null} */ (null);
     const overlayEl = () => doc.getElementById('overlay');
     const overlayPart = () => (ui && ui.parts && ui.parts.overlay) || null;
@@ -568,15 +476,13 @@
       const el = overlayEl();
       if (el) el.hidden = true;
     }
-    /** A decoder is ready (or showed its first frame): the opening overlay goes, a decoder's error stays. */
     function markReady() {
       if (!opening || !opened || disposed) return;
       opening = false;
       if (overlayClip === null) hideOverlay();
     }
     /**
-     * media/engine.js showMessage(msg, hint): a decoder's error on the overlay ('' takes its own message away again).
-     * With several videos the overlay names the clip it is about.
+     * media/engine.js showMessage: '' takes this clip's message away again.
      * @param {string} id @param {any} msg @param {any} [hint]
      */
     function showDecoderMessage(id, msg, hint) {
@@ -599,23 +505,18 @@
         if (el) { el.textContent = message; el.hidden = false; }
       }
     }
-    /** A toast on the controller (a decoder's, a notice of the host's). @param {any} text @param {any} [ms] */
+    /** @param {any} text @param {any} [ms] */
     function toast(text, ms) {
       if (!disposed && ui && text) ui.onHostMessage({ type: 'toast', text: String(text), ...(Number(ms) > 0 ? { ms: Number(ms) } : {}) });
     }
 
-    // ---- the start-up lines the layer-3 scenarios wait for (test/vscode/cases/startup.js and others) ----
+    // Layer-3 scenarios wait for these start-up lines (test/vscode/cases/startup.js).
     let firstFrameLogged = false;
     let firstPicturesLogged = false;
-    /**
-     * A decoder's log line: as it is with one decoder (media/player.js: "first frame shown at ..."), with its tile's
-     * letter in front once several decode ("[A] loop: replaying ...", as media/compare.js said it; the clip's id
-     * when it is not in the active tab).
-     * @param {string} id @param {any[]} a
-     */
+    /** @param {string} id @param {any[]} a */
     function decoderLog(id, a) {
       const line = a.map(String).join(' ');
-      // media/engine.js says it itself: the page does not say it again (notePresented).
+      // media/engine.js logs it itself: notePresented must not log it again.
       if (/^first frame shown/.test(line)) firstFrameLogged = true;
       if (players.size < 2) { log(line); return; }
       const i = ui ? S.getTab(ui.getState()).tiles.indexOf(id) : -1;
@@ -629,7 +530,7 @@
       if (!firstFrameLogged && (frame !== undefined || presented(p))) {
         firstFrameLogged = true;
         let t = NaN;
-        try { t = p && typeof p.currentTime === 'function' ? Number(p.currentTime()) : NaN; } catch { /* closing */ }
+        try { t = p && typeof p.currentTime === 'function' ? Number(p.currentTime()) : NaN; } catch {}
         if (!Number.isFinite(t)) {
           const c = engine.getClip(id);
           const f = frame !== undefined ? frame : p && typeof p.currentFrame === 'function' ? Number(p.currentFrame()) : 0;
@@ -644,19 +545,17 @@
       }
     }
 
-    /** Extract resume seconds from SavedPos `{ t, d }` or a plain number. @param {any} v */
+    /** @param {any} v */
     const resumeSecOf = (v) => {
       const n = typeof v === 'number' ? v : v && typeof v === 'object' && typeof v.t === 'number' ? v.t : NaN;
       return Number.isFinite(n) && n > 0.5 ? n : null;
     };
-    /** Pending resume time (seconds) from cfg.savedPos or sessionState.savedPos, applied once the clock clip's fps & duration arrive. */
     let pendingResumeSec = !cfg.goto ? resumeSecOf(cfg.savedPos) : null;
-    /** Pending { frame, playing } to restore after restartPlayer (e.g. HLS quality switch) once the new decoder opens. @type {Map<string, { frame: number, playing: boolean }>} */
+    /** @type {Map<string, { frame: number, playing: boolean }>} */
     const debugRestored = new Map();
-    /** Autoplay on open (setting videoPreviewEnhanced.autoplay, or Autoplay "Play next in folder"): start playing once firstShown. */
     let pendingAutoPlay = transport.initialAutoplay(!!cfg.goto, !!cfg.fromAutoNext, !!cfg.prefs?.autoplay);
     let lastPosAt = -Infinity;
-    /** Report the clock clip's position to the host so it can persist resume position across reopen. @param {boolean} [force] @param {boolean} [atEnd] */
+    /** @param {boolean} [force] @param {boolean} [atEnd] */
     function reportPos(force = true, atEnd = false) {
       if (disposed || !ui) return;
       const now = clock.now();
@@ -671,7 +570,6 @@
         host.post({ type: 'pos', clipId: cid, t: atEnd ? d : t.frame / fps, d });
       }
     }
-    /** Apply pendingResumeSec once the clock clip has real fps and duration (wins only when no goto link). */
     function tryApplyResume() {
       if (pendingResumeSec === null || disposed || !ui) return;
       const t = S.getTab(ui.getState());
@@ -689,11 +587,7 @@
       const fmt = W('VpeTime') && typeof W('VpeTime').fmtClock === 'function' ? W('VpeTime').fmtClock(sec) : `${sec.toFixed(2)}s`;
       ui.onHostMessage({ type: 'toast', text: `Resumed at ${fmt} (Home: start)`, ms: 2500 });
     }
-    /**
-     * The decoder learned its numbers (fps, length, size): the adapter's spec takes the ones the host did not give,
-     * and the clock's fps and length follow at once, even when the clock tile did not change.
-     * @param {string} id
-     */
+    /** @param {string} id */
     function onPlayerMeta(id) {
       if (disposed) return;
       const p = players.get(id);
@@ -710,9 +604,7 @@
         };
         const next = { ...spec };
         for (const [k, v] of Object.entries(learnt)) if (!(Number(next[k]) > 0) && Number(v) > 0) next[k] = Number(v);
-        // The rate and length the decoder measured (media/engine.js from the packets' timestamps) win over the
-        // host's probe: a container header can lie (an AVI saying 600 fps and 1800 frames for 30 fps and 90), and
-        // the seek bar, stepping and Compare's mapping must count the frames the decoder actually shows.
+        // Decoder-measured rate and length win over the probe: a container header can lie (AVI: 600 fps for 30).
         if (Number(p.fps) > 0) next.fps = Number(p.fps);
         if (Number(p.n) > 0) next.frames = Number(p.n);
         specs.set(id, next);
@@ -720,7 +612,7 @@
       }
       if (!ui) return;
       const t = S.getTab(ui.getState());
-      // Any tile: the session converts each tile's offset at that tile's own rate.
+      // Any tile, not just the clock: the session converts each tile's offset at that tile's own rate.
       if (typeof ui.syncClockMeta === 'function') ui.syncClockMeta();
       else if (clockIdOf(t) === id) {
         const c = engine.getClip(id);
@@ -741,13 +633,13 @@
       lastShown.delete(id);
       if (cfg.debug) debugRestored.delete(id);
       const ex = exacts.get(id);
-      if (ex) { exacts.delete(id); try { ex.invalidate(); } catch { /* nothing pending */ } }
-      // The cues were this decoder's reads (picture cues carry its worker's gen): a new decoder reads them again.
+      if (ex) { exacts.delete(id); try { ex.invalidate(); } catch {} }
+      // Picture cues carry this decoder's worker gen: a new decoder must read them again.
       subsSession()?.forgetCues(id);
-      if (p && typeof p.dispose === 'function') { try { p.dispose(); } catch { /* already closed */ } }
+      if (p && typeof p.dispose === 'function') { try { p.dispose(); } catch {} }
       p?.engineHost?.dispose();
     }
-    /** Every clip of every tab has a decoder; one no tab shows any more is closed. @param {any} ws */
+    /** @param {any} ws */
     function syncPlayers(ws) {
       const wanted = new Set();
       for (const t of ws.tabs) for (const id of t.tiles) wanted.add(id);
@@ -855,36 +747,28 @@
     });
     let tickTime = 0;
 
-    /** The shared loop's work, for the debug probe's state: animation frames that ticked, and the times it rested. */
     const loopStats = { frames: 0, rests: 0 };
     let tickPending = false;
     let raf = 0;
-    /** One animation frame: tick, then another while a visible decoder is busy or the tab plays; else rest. */
     const frame = (/** @type {number} */ now) => {
       raf = 0;
       if (disposed || !ui) { tickPending = false; return; }
-      // A wake from inside the tick (onReady, a frame, the end) asks for nothing more: the check below decides.
+      // A wake from inside the tick asks for nothing more: the check below decides.
       let working;
       try { working = tick(Number.isFinite(now) ? now : clock.now()).busy; } finally { tickPending = false; }
       loopStats.frames++;
       if (disposed || !ui) return;
-      // Open scopes keep the loop going: their GPU read finishes on a later frame, and a paused frame change is sampled.
+      // Open scopes keep the loop going: their GPU read finishes on a later frame.
       if (working || scopesHost.active() || exactHost.waiting()) scheduleTick();
       else loopStats.rests++;
     };
-    /** Wake the loop (a decoder's wake, a seek, play): one animation frame is asked for at a time. */
     function scheduleTick() {
       if (tickPending || disposed || !canFrame) return;
       tickPending = true;
       raf = /** @type {number} */ (clock.requestFrame(frame)) || 0;
     }
 
-    // ---- one idempotent step puts every decoder in line with the tab (reconcile) ----
-    /**
-     * The frame `id`'s decoder shows at shared frame `frame` of tab `t` (its offset, the clock's rate), or null when
-     * that is outside its clip.
-     * @param {any} t @param {string} id @param {number} [frame]
-     */
+    /** @param {any} t @param {string} id @param {number} [frame] */
     function targetOf(t, id, frame = t.frame) {
       const s = adapter.shownFrame(id, frame, S.getOffset ? S.getOffset(t, id) : null, t.fps);
       return s && s.frame !== null && s.frame !== undefined ? s.frame : null;
@@ -912,15 +796,9 @@
       }
     }
 
-    // ---- a frame link (cfg.goto, or the session's): the controller lands on it once the decoder knows its frames ----
     /** @type {{ frame?: number, t?: number } | null} */
     let pendingGoto = cfg.goto && typeof cfg.goto === 'object' ? cfg.goto : null;
-    /**
-     * The controller seeked to the link when it was made, before the clip's length was known (its frame may have
-     * been clamped): once the clock decoder showed its first picture, the link's frame is shown, paused, and the
-     * controller's frame is that frame.
-     * @param {string} id @param {any} p
-     */
+    /** @param {string} id @param {any} p */
     function tryApplyGoto(id, p) {
       if (pendingGoto === null || disposed || !ui) return;
       const c = engine.getClip(id);
@@ -938,7 +816,6 @@
       if (shown !== f) playback.reconcile(S.getTab(ui.getState()), { force: true, frame: f });
     }
 
-    // ---- the initial state: the config's clips in one tab, at the clip's own fps and length ----
     const first = specs.values().next().value;
     const tileIds = Array.isArray(cfg.tiles) && cfg.tiles.length ? cfg.tiles.filter((/** @type {any} */ id) => specs.has(id)) : [first.id];
     const ws0 = S.createWorkspaceState({ tiles: tileIds.length ? tileIds : [first.id], capture: tileIds.length >= 2, frame: 0 });
@@ -947,8 +824,7 @@
       ? { ...ws0, tabs: ws0.tabs.map((/** @type {any} */ t) => ({ ...t, fps: meta0.fps, maxFrame: Math.max(1, meta0.frames - 1) })) }
       : ws0;
 
-
-    /** @type {UnifiedControllerApi} the controller; null only until create() below returns */
+    /** @type {UnifiedControllerApi} */
     let ui = /** @type {any} */ (null);
     const getUi = () => ui;
     const getAdapter = () => adapter;
@@ -961,9 +837,8 @@
     const audioTracks = pageModules.subs.create({ S, win, players, syncApi, toast, log, getUi, getAdapter });
     const { soundIdNow, wrapControls } = audioTracks;
 
-    // ---- subtitles: the controller's SubtitleSession (parts.subs) hears the decoders' streams and cues ----
     const subsSession = () => /** @type {any} */ (ui && ui.parts ? ui.parts.subs : null);
-    /** A decoder's tracks() (media/engine.js), or null. @param {any} p */
+    /** @param {any} p */
     const tracksOf = (p) => { try { return p && typeof p.tracks === 'function' ? p.tracks() || null : null; } catch { return null; } };
     const trackErr = (/** @type {string} */ what) => (/** @type {any} */ err) => {
       if (!err || !err.disposed) log(`${what} failed: ${err && err.message || err}`);
@@ -980,7 +855,7 @@
         const want = cid === clipId ? trackId : null;
         const pending = subtitleRequests.get(p);
         if (pending ? pending.id === want : (tr.subId ?? null) === want) continue;
-        // The decoder serializes track changes. Its reported selection can still precede a queued request.
+        // The decoder serializes track changes: its reported selection can lag a queued request.
         const request = { id: want };
         subtitleRequests.set(p, request);
         const finish = () => { if (subtitleRequests.get(p) === request) subtitleRequests.delete(p); };
@@ -992,7 +867,7 @@
         }
       }
     }
-    /** media/engine.js's onTracks: the streams are known or a selection changed. @param {string} id @param {any} pl */
+    /** @param {string} id @param {any} pl */
     function onPlayerTracks(id, pl) {
       if (disposed) return;
       const tr = tracksOf(pl);
@@ -1001,7 +876,6 @@
       audioTracks.onPlayerTracks(id, pl);
     }
     let subsRenderQueued = false;
-    /** A decoder's cue (text, or a picture with its span and gen); one that arrived after its frame draws again. */
     function onSubCue(/** @type {string} */ id, /** @type {any} */ c) {
       const s = subsSession();
       if (disposed || !s || !s.onEmbeddedCue(id, c) || subsRenderQueued) return;
@@ -1015,7 +889,6 @@
       ...tools,
     });
     const uiWidgets = W('VpeControls') ? { ...widgets, VpeControls: wrapControls(W('VpeControls')) } : widgets;
-    // The view mounts on the page's body and ends with dispose() below (media/ui/ViewShell.ts).
     const view = UiApi.mountDesktop({
       doc, win, stateApi: S, engine, host, transport, widgets: uiWidgets, initial,
       prefs: cfg.prefs, railCfg: cfg.rail || cfg.railCfg, storage: host.storage, goto: cfg.goto,
@@ -1027,10 +900,8 @@
     onIntent(S.getTab(ui.getState()), 0, 'prefs');
     onChange(ui.getState());
 
-    // ---- host -> page ----
     /** @param {HostToPageMessage} msg */
     function onHostMessage(msg) {
-      // Read loosely: the host's message is checked field by field at run time.
       const m = /** @type {any} */ (msg);
       if (disposed || !m || typeof m.type !== 'string') return;
       if (DECODER_ROUTES[m.type]) { routeDecoder(m); return; }
@@ -1052,7 +923,7 @@
         for (const p of players.values()) if (p && typeof p.setHidden === 'function' && typeof p.setWant !== 'function') p.setHidden(hidden);
       }
       ui.onHostMessage(m);
-      // A message the controller declined (a duplicate, a full view) leaves no decoder behind.
+      // A message the controller declined (a duplicate, a full view) must leave no decoder behind.
       syncPlayers(ui.getState());
     }
 
@@ -1063,14 +934,12 @@
       let ids = [];
       if (key !== null) ids = [key];
       else if (m.type === 'resize' && Array.isArray(m.tiles)) {
-        // A tile may be named by its display index in the active tab instead of its clip id.
         const shown = ui ? S.getTab(ui.getState()).tiles : [];
         ids = m.tiles.map((/** @type {any} */ i) => (typeof i === 'number' ? shown[i] : i));
       } else if (players.size === 1) ids = [...players.keys()];
       else if (m.type === 'exactFrame' && exacts.size === 1) ids = [...exacts.keys()];
       for (const id of ids) {
         const p = players.get(id);
-        // HLS: the Quality page's variants (media/player.js streamQ), what pictureInfo / transcodeInfo report.
         if (m.type === 'stream' && typeof id === 'string' && specs.has(id)) {
           if (m.quality && Array.isArray(m.quality.variants)) streams.set(id, m.quality);
           else streams.delete(id);
@@ -1079,7 +948,6 @@
             audioTracks.refreshControls();
           }
         }
-        // An exact frame the page asked for (grabExact): the reply goes to that clip's request, with this page's id.
         if (m.type === 'exactFrame' && !(p && typeof p.onExactFrame === 'function')) {
           const ex = exacts.get(id);
           if (ex) ex.onReply({ ...m, page: cfg.page }).then(() => scheduleTick(), () => {});
@@ -1091,11 +959,7 @@
       }
     }
 
-    /**
-     * The clip a lifecycle message is for: clipId / key, else the tile `index` (display order of the active tab),
-     * else the one clip the active tab shows.
-     * @param {any} m @returns {string | null}
-     */
+    /** @param {any} m @returns {string | null} */
     function lifecycleClip(m) {
       const key = keyOf(m);
       if (key !== null) return specs.has(key) || players.has(key) ? key : null;
@@ -1107,11 +971,7 @@
       return tiles.length === 1 ? tiles[0] : null;
     }
 
-    /**
-     * The clip's decoder starts over (another decoder kind, the host's new meta): the old one closes, the new one is
-     * sought to the clip's place and given the tab's play state, rate and loop.
-     * @param {string} id
-     */
+    /** @param {string} id */
     function restartPlayer(id) {
       const replacing = players.has(id);
       disposePlayer(id);
@@ -1120,12 +980,12 @@
       return p;
     }
 
-    /** 'frames', 'frame', 'wavPart', 'libav', 'originalTile' (LIFECYCLE_TYPES). @param {any} m */
+    /** @param {any} m */
     function onLifecycle(m) {
       const id = lifecycleClip(m);
       if (id === null) { log(`${m.type}: no clip for it`); return; }
       switch (m.type) {
-        case 'wavPart': { // MJPEG AVI sound, in parts before its 'frames' message
+        case 'wavPart': { // MJPEG AVI sound arrives in parts before 'frames'
           const w = openWith.get(id) || {};
           openWith.set(id, { ...w, wavParts: [...(w.wavParts || []), m.data] });
           return;
@@ -1161,7 +1021,6 @@
           return;
         }
         case 'originalTile': {
-          // Live transcode gave way to the built-in decoder (media/compare.js useOriginalTile).
           const spec = specs.get(id);
           if (!spec) return;
           openWith.delete(id);
@@ -1180,11 +1039,7 @@
       }
     }
 
-    /**
-     * The host is ready to serve the clips: start their decoders. "Opening…" stays until the first decoder is ready
-     * (onReady or its first frame), at once when one already is or the page has no decoders.
-     * @param {any} m
-     */
+    /** @param {any} m */
     function onOpen(m) {
       if (Array.isArray(m.clips)) for (const c of m.clips) if (c && typeof c.id === 'string') addSpec({ clipId: c.id, clip: c });
       opened = true;
@@ -1193,17 +1048,12 @@
       playback.reset();
     }
 
-    /** @type {{ ids: string[], capture: boolean, maxVideos: number | null } | null} the host's last 'sessionState' */
+    /** @type {{ ids: string[], capture: boolean, maxVideos: number | null } | null} */
     let session = null;
-    /**
-     * src/unified-session.js answers 'ready' with the panel's clips, their order, capture and the limit: the page
-     * shows exactly those (a clip it booted with is not opened again) and starts their decoders, as 'open' does.
-     * @param {any} m
-     */
+    /** @param {any} m */
     function onSessionState(m) {
       const rSec = !m.goto && !cfg.goto ? resumeSecOf(m.savedPos) : null;
       if (rSec !== null) pendingResumeSec = rSec;
-      // A frame link the session carries (the page booted without it): it opens paused on that frame.
       if (!cfg.goto && m.goto && typeof m.goto === 'object' && pendingGoto === null) {
         pendingGoto = m.goto;
         pendingResumeSec = null;
@@ -1219,7 +1069,7 @@
       session = { ids, capture: !!capture, maxVideos: maxVideos === undefined ? null : maxVideos };
       const ws = ui.getState();
       const next = applySessionState(S, ws, ids, { capture, maxVideos });
-      // Decoders start with the state that names their clips: no decoder for a clip the session dropped.
+      // setState before onOpen: no decoder starts for a clip the session dropped.
       opened = true;
       if (next !== ws) ui.setState(next);
       onOpen({});
@@ -1229,11 +1079,10 @@
 
     host.connect(onHostMessage);
 
-    // ---- teardown: the page goes away (pagehide) or the caller disposes ----
     function dispose() {
       if (disposed) return;
-      // The last position reaches the host now: playing on, it was sent at most every 2 s.
-      try { reportPos(true); } catch { /* the host is gone */ }
+      // Before disposed = true (reportPos no-ops after): while playing it was sent at most every 2 s.
+      try { reportPos(true); } catch {}
       disposed = true;
       if (raf) clock.cancelFrame(raf);
       raf = 0;
@@ -1243,31 +1092,28 @@
         win.removeEventListener('resize', onResize);
       }
       if (doc && typeof doc.removeEventListener === 'function') doc.removeEventListener('visibilitychange', onVisibility);
-      try { probes.dispose(); } catch { /* closing */ }
+      try { probes.dispose(); } catch {}
       scopesHost.dispose();
       pixelHost.dispose();
       xrayHost.dispose();
       for (const id of [...players.keys()]) disposePlayer(id);
-      for (const x of [sync, compositor]) if (x && typeof x.dispose === 'function') { try { x.dispose(); } catch { /* ignore */ } }
-      try { view.dispose(); } catch { /* ignore */ }
+      for (const x of [sync, compositor]) if (x && typeof x.dispose === 'function') { try { x.dispose(); } catch {} }
+      try { view.dispose(); } catch {}
       host.dispose();
     }
     if (win && typeof win.addEventListener === 'function') win.addEventListener('pagehide', dispose, { once: true });
-    /** A hidden webview may be thrown away without a pagehide: its position is sent when it hides. */
+    // A hidden webview may be discarded without a pagehide: report the position when it hides.
     function onVisibility() { if (!disposed && doc.visibilityState === 'hidden') reportPos(true); }
     if (doc && typeof doc.addEventListener === 'function') doc.addEventListener('visibilitychange', onVisibility);
-    // Subtitles and the pixel grid are placed in client px: a resized view places them again.
     function onResize() { if (!disposed) { renderSubs(); pixelHost.refresh(); } }
     if (win && typeof win.addEventListener === 'function') win.addEventListener('resize', onResize);
 
-    // The host learns the page is up (src/extension.js answers with 'open').
     const bridge = ui.parts && ui.parts.bridge;
     if (bridge) bridge.sendReady({ origin: win && win.location ? win.location.origin : undefined });
     else host.post({ type: 'ready' });
 
     return {
       ui, view, host, engine, players, playback, onHostMessage, pump: playback.pump, tick, dispose, isDisposed: () => disposed,
-      /** The host's last 'sessionState' (null with a host that sends 'open' instead). */
       session: () => (session ? { ...session, ids: session.ids.slice() } : null),
     };
   }
@@ -1295,7 +1141,6 @@
         VpeSlowNotice: typeof VpeSlowNotice !== 'undefined' ? VpeSlowNotice : undefined,
         VpeScopes: typeof VpeScopes !== 'undefined' ? VpeScopes : undefined,
         VpeInspect: typeof VpeInspect !== 'undefined' ? VpeInspect : undefined,
-        // media/xray.js's strip (a global function).
         createXray: typeof createXray !== 'undefined' ? createXray : undefined,
         VpeHdr: typeof VpeHdr !== 'undefined' ? VpeHdr : undefined,
         VpeExact: typeof VpeExact !== 'undefined' ? VpeExact : undefined,

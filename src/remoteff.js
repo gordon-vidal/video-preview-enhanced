@@ -1,10 +1,5 @@
 'use strict';
-// ffmpeg for the remote stream (src/remotestream.js) on a Remote-SSH / container / tunnel host:
-// the same BtbN LGPL static Linux build as the local setup (src/setup.js: checksums.sha256 of
-// the same release, proxy, progress, cancel), downloaded into the extension's folder on the
-// remote (context.globalStorageUri of the remote extension host). Only ffmpeg and ffprobe are
-// unpacked, by exact member name, after the archive's listing has been checked; the extracted
-// files must be plain files inside the build folder (no links, no ../, no absolute names).
+// Unpack only ffmpeg/ffprobe by exact member name; extracted files must be plain files inside the build folder.
 
 const fs = require('fs');
 const path = require('path');
@@ -17,30 +12,19 @@ const OFFER_KEY = 'videoPreviewEnhanced.remoteFfmpegOffer';
 const MANAGED_KEY = 'videoPreviewEnhanced.managedFfmpeg';
 const ARCHES = { x64: 'x64', arm64: 'arm64' };
 
-/** Linux x64 and arm64 hosts get the offer (BtbN publishes static builds for both). */
 function supported(platform = process.platform, arch = process.arch) {
   return platform === 'linux' && !!ARCHES[arch];
 }
 
-/**
- * The key a remote's state is kept under. globalState is shared by the local and every remote
- * extension host (VS Code keeps it on the client), so remote entries carry the host's identity.
- */
+// globalState is shared by the local and every remote extension host (kept on the client): key remote entries by host.
 function remoteKey(remoteName, hostname = os.hostname()) {
   return `${remoteName || 'local'}:${hostname}`;
 }
 
-/** globalState key of the downloaded build: the local one as before, per host in remote windows. */
 function managedKey(remoteName, hostname) {
   return remoteName ? `${MANAGED_KEY}@${remoteKey(remoteName, hostname)}` : MANAGED_KEY;
 }
 
-/**
- * Whether to offer the download now. ctx: { remote, platform, arch, trusted, streamOn (the
- * remoteStream setting lets this window stream), builtinOnly (decoder: builtin), toolsInstalled,
- * askedThisSession (Set of remote keys), state (globalState OFFER_KEY), key, pending }.
- * WSL is left to the first-open popup (native ffmpeg plays there).
- */
 function shouldOffer(ctx) {
   if (!ctx.remote || ctx.remote === 'wsl' || !ctx.trusted || !ctx.streamOn || ctx.builtinOnly) return false;
   if (ctx.toolsInstalled || ctx.pending || !supported(ctx.platform, ctx.arch)) return false;
@@ -53,17 +37,14 @@ const OFFER_DOWNLOAD = 'Download ffmpeg';
 const OFFER_LATER = 'Not now';
 const OFFER_NEVER = "Don't Show Again";
 
-/** Shown when a video opens, before anything was measured: no claim about this file's speed. */
 function offerText({ host, mb }) {
   return `Video Preview works best in this remote window with ffmpeg on ${host}: Live transcode streams 4K, HDR, HEVC, AV1 ` +
     `and ProRes as light H.264, using its GPU when available. Download portable ffmpeg (~${mb} MB, no admin) into the extension's folder on ${host}?`;
 }
 
-/** globalState OFFER_KEY after an answer: "Don't Show Again" is kept per remote. */
 function afterOffer(state, key, answer, now = Date.now()) {
   const next = { ...(state || {}) };
   next[key] = { at: now, answer: answer === OFFER_DOWNLOAD ? 'download' : answer === OFFER_NEVER ? 'never' : 'later', never: answer === OFFER_NEVER };
-  // Keep the newest 20 remotes.
   const keys = Object.keys(next).sort((a, b) => (next[b].at || 0) - (next[a].at || 0));
   for (const k of keys.slice(20)) delete next[k];
   return next;
@@ -74,24 +55,17 @@ function tarCmd() {
   return process.platform === 'win32' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
 }
 
-/** A member name that is safe to pass to tar and to extract under a folder. */
 function safeMember(name) {
   if (!name || name.length > 1024 || /[\0-\x1f\\*?[\]]/.test(name)) return false;
   if (name.startsWith('/') || /^[a-z]:/i.test(name)) return false;
   return !name.split('/').some((p) => p === '..');
 }
 
-/** The shallowest member whose last path part is base (not a folder entry). */
 function pickMember(names, base) {
   return names.filter((n) => !n.endsWith('/') && path.posix.basename(n) === base)
     .sort((a, b) => a.split('/').length - b.split('/').length || a.length - b.length)[0] || null;
 }
 
-/**
- * Unpacks only ffmpeg and ffprobe from archive into dir; returns their paths. Rejects an archive
- * whose ffmpeg/ffprobe entries are unsafe names, links, or would land outside dir.
- * opts: { names: binaries to keep (default ffmpeg, ffprobe), run }.
- */
 async function extractTools(archive, dir, signal, opts = {}) {
   const runFn = opts.run || run;
   const want = opts.names || ['ffmpeg', 'ffprobe'];
@@ -118,16 +92,9 @@ async function extractTools(archive, dir, signal, opts = {}) {
   return out;
 }
 
-/**
- * Chooses the static LGPL Linux build for arch (BtbN's latest release) and downloads it into
- * storageDir/ffmpeg-builds with ffmpeg and ffprobe only. Returns { build, ffmpeg, ffprobe, dir }.
- * opts: { base (test server), extract options }.
- */
 async function chooseRemoteBuild(arch = process.arch, opts = {}) {
   if (!ARCHES[arch]) throw new Error(`no ffmpeg download for Linux ${arch}`);
-  // The GPU and NVIDIA driver of this host decide the release line (an n9.0 build needs driver 610+ for NVENC),
-  // exactly as in the local setup. Detection is best effort: without it the newest build is chosen.
-  // opts.detect: hardware.detect or a stand-in; by default only a Linux host is probed (this runs on the remote).
+  // The NVIDIA driver picks the release line: an n9.0 build needs driver 610+ for NVENC.
   const detect = opts.detect || (process.platform === 'linux' ? hardware.detect : null);
   let hw = null;
   try { hw = detect ? await detect() : null; } catch { hw = null; }

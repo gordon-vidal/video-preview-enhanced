@@ -2,7 +2,6 @@ import type { HostThumb, HostThumbAsk, HostThumbPicture } from './engine-host';
 import { systemTimerClock, type TimerClock } from './timer';
 import type { WebviewChannel } from './vscode-byte-source';
 
-/** Page -> host: one seek-bar picture (src/thumbhost.js); the same message with `cancel: true` withdraws it. */
 export interface ThumbRequest {
   readonly type: 'thumb';
   readonly page: number | undefined;
@@ -20,7 +19,6 @@ export interface ThumbRequest {
 
 type WireBytes = ArrayLike<number> | ArrayBuffer | null;
 
-/** Host -> page: the answer to a ThumbRequest (src/thumbhost.js). */
 export interface HostThumbReply {
   readonly type: 'thumb';
   readonly page?: number;
@@ -44,7 +42,6 @@ const SWEEP_MS = 30e3;
 const picture = (x: { readonly rel: number; readonly data?: WireBytes } | null | undefined): HostThumbPicture | null =>
   (x && x.data ? { rel: x.rel, data: new Uint8Array(x.data) } : null);
 
-/** Seek-bar pictures from the VS Code host: each ask times out, and an abort or timeout withdraws it there. */
 export class HostThumbnailClient {
   private readonly waits = new Map<number, (thumb: HostThumb | null) => void>();
   private lastId = 0;

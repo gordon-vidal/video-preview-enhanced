@@ -1,18 +1,4 @@
 // @ts-check
-// Codec X-ray: a strip above the seek bar with one bar per video packet (height =
-// size, colour = picture type I/P/B), a bitrate line, chapter ticks on the seek
-// bar, and keys to step between keyframes and chapters.
-//
-// The packet index comes from xray-worker.js (its own libav.js instance, demux
-// only), which reads the file through the engine's block cache as reader 'xray'.
-// The file is indexed in time segments: the ones in view, nearest the playhead
-// first, reading on without seeking while the next one is wanted. For big files a
-// view indexes at most a byte budget (2 GB local, 256 MB remote): beyond it only
-// every m-th segment is read (a stride), and zooming in fills the gaps.
-//
-// Keys: Shift+X strip on/off, { } previous/next keyframe, PageUp/PageDown
-// previous/next chapter. Over the strip: hover for details, click to go to the
-// frame, wheel to zoom, Shift+wheel to pan, double-click to zoom out.
 'use strict';
 
 /* exported createXray */
@@ -21,11 +7,10 @@ function createXray(env) {
   const { cfg, ui, getPlayer, fmtTime, toast, log } = env;
   const T_NAMES = ['?', 'I', 'P', 'B'];
   const T_LONG = ['unknown type', 'I (intra)', 'P (predicted)', 'B (bi-predicted)'];
-  const SEG_MAX = 768; // segments over the whole file
-  const SEG_MIN_S = 2; // shortest segment (s)
-  const IDLE_STOP_MS = 15e3; // the index worker (a libav.js instance) ends this long after its last work while hidden
+  const SEG_MAX = 768;
+  const SEG_MIN_S = 2;
+  const IDLE_STOP_MS = 15e3;
 
-  // ---- DOM ----------------------------------------------------------------------
   const box = document.createElement('div');
   box.id = 'xray';
   box.hidden = true;
@@ -42,7 +27,6 @@ function createXray(env) {
   ticks.id = 'xrayChapters';
   seekRow.append(ticks);
 
-  // Theme colours (VS Code chart colours where the theme has them).
   let colors = null;
   function themeColors() {
     const cs = getComputedStyle(document.body);
@@ -56,10 +40,9 @@ function createXray(env) {
   }
   new MutationObserver(() => { colors = null; dirtyBase = true; }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 
-  // ---- state --------------------------------------------------------------------
   let shown = false;
-  let st = null; // index state for the current player
-  let view = null; // [t0, t1] relative seconds, or null for the whole file
+  let st = null;
+  let view = null; // [t0, t1] in relative seconds, or null for the whole file
   let dirtyBase = true;
   let hoverX = -1;
 
@@ -82,7 +65,6 @@ function createXray(env) {
   const frameNo = (pts) => { const f = fps(); return f ? Math.max(0, Math.floor((pts - startT()) * f + 0.01)) + 1 : 0; };
   const curAbs = () => { const p = st.p; return p.shownT !== null && p.shownT !== undefined ? p.shownT : startT() + p.currentTime(); };
 
-  // ---- index worker -------------------------------------------------------------------
   async function startIndex() {
     if (!st || st.worker || st.starting || st.failed) return;
     st.starting = true;
@@ -93,7 +75,6 @@ function createXray(env) {
       if (st !== s || s.worker) return;
       const w = new Worker(src);
       s.worker = w;
-      // File reads share the engine's block cache (reader id 'xray').
       s.p.sideReaders = s.p.sideReaders || new Map();
       s.p.sideReaders.set('xray', w);
       w.onmessage = (ev) => onWorker(s, ev.data);
@@ -105,7 +86,6 @@ function createXray(env) {
     } finally { s.starting = false; }
   }
 
-  /** Worker and libav.js blob URLs: made once and shared by every start (they never change). */
   let blobs = null;
   function workerBlobs(e) {
     if (!blobs) {
@@ -124,10 +104,6 @@ function createXray(env) {
     return blobs;
   }
 
-  /**
-   * Ends the index worker; the packet index stays. A later start (strip shown,
-   * keyframe step) opens the file again and reads only the segments still missing.
-   */
   function stopWorker(s) {
     clearTimeout(s.idleTimer);
     if (s.worker) s.worker.terminate();
@@ -142,7 +118,6 @@ function createXray(env) {
 
   function stop() { if (st) stopWorker(st); }
 
-  /** Nothing to index and the strip hidden: end the worker after a while (showing the strip or a keyframe step restarts it). */
   function idleLater(s) {
     clearTimeout(s.idleTimer);
     s.idleTimer = setTimeout(() => {
@@ -167,7 +142,6 @@ function createXray(env) {
         if (m.chapters && m.chapters.length) s.chapters = m.chapters;
         const d = duration();
         const nSeg = d > 0 ? Math.max(1, Math.min(SEG_MAX, Math.ceil(d / SEG_MIN_S))) : 1;
-        // A restarted worker keeps the segments already indexed.
         if (nSeg !== s.nSeg) { s.nSeg = nSeg; s.segState = new Uint8Array(nSeg); s.seen.clear(); }
         s.segDur = d > 0 ? d / s.nSeg : Infinity;
         log(`xray: indexing ${m.codec}, ${s.nSeg} segments of ${s.segDur.toFixed(2)} s`);
@@ -201,7 +175,6 @@ function createXray(env) {
   const segT0 = (k) => st.base + k * st.segDur;
   const segDone = (k) => k < 0 || k >= st.nSeg || st.segState[k] === 2;
 
-  /** Next segment to index: demanded ones first, then the view (strided for big files). */
   function pickSeg() {
     const s = st;
     const focus = segOf(curAbs());
@@ -235,7 +208,6 @@ function createXray(env) {
     clearTimeout(s.idleTimer);
     s.busy = true;
     s.segState[k] = 1;
-    // Low priority: give playback the CPU, more so while decoding is behind.
     const p = s.p;
     const behind = p.behindUntil && performance.now() < p.behindUntil;
     const delay = p.isPlaying() ? (behind ? 500 : 40) : 0;
@@ -257,9 +229,7 @@ function createXray(env) {
     for (let i = 0; i < len; i++) {
       const pts = m.pts[i];
       if (!isFinite(pts)) continue;
-      // A packet near a segment boundary can come from both segments (MPEG-PS times
-      // differ after a seek): one packet per pts and size. Kept per boundary, and
-      // dropped once the segments on both sides are indexed (forgetEdges).
+      // MPEG-PS times differ after a seek: a packet near a segment boundary can come from both segments.
       const id = Math.round(pts * 1000) * 1000003 + (m.size[i] % 1000003);
       const edge = isFinite(s.segDur) ? Math.round((pts - s.base) / s.segDur) : 0;
       let seen = s.seen.get(edge);
@@ -273,12 +243,10 @@ function createXray(env) {
     s.dirty = true;
   }
 
-  /** Segments k0..k1 are indexed: boundaries with indexed segments on both sides can get no more duplicates. */
   function forgetEdges(s, k0, k1) {
     for (const b of [...s.seen.keys()]) if (b >= k0 && b <= k1 + 1 && segDone(b - 1) && segDone(b)) s.seen.delete(b);
   }
 
-  /** Presentation order, prefix sums of sizes and keyframe times (rebuilt at most 4x/s while loading). */
   function sorted(force) {
     const s = st;
     if (!s || !s.n) return false;
@@ -299,11 +267,11 @@ function createXray(env) {
         if (s.key[j]) keys.push(pts[j]);
       }
       s.order = order;
-      s.opts = opts; // pts in presentation order
+      s.opts = opts;
       s.cum = cum;
       s.keys = Float64Array.from(keys);
-      s.sn = n; // packets in the sorted arrays (more may have arrived since)
-      // Frame rate from the index until the engine has one (same snapping as engine.js).
+      s.sn = n; // more packets may have arrived since
+      // Must snap like engine.js.
       if (n > 24 && !s.idxFps) {
         const d = [];
         for (let i = 1; i < Math.min(n, 200); i++) if (opts[i] - opts[i - 1] > 1e-4) d.push(opts[i] - opts[i - 1]);
@@ -321,7 +289,6 @@ function createXray(env) {
     return !!s.order;
   }
 
-  /** First index in sorted array a with a[i] >= x. */
   function lower(a, x, n = a.length) {
     let lo = 0;
     let hi = n;
@@ -329,7 +296,6 @@ function createXray(env) {
     return lo;
   }
 
-  // ---- view ---------------------------------------------------------------------------
   function viewRange() {
     const d = duration() || 1;
     return view || [0, d];
@@ -349,7 +315,6 @@ function createXray(env) {
     schedule();
   }
   const inset = () => parseFloat(getComputedStyle(box).getPropertyValue('--xray-inset')) || 0;
-  /** Strip x (CSS px from the box's left) <-> relative time. */
   function xToT(x) {
     const [a, b] = viewRange();
     const w = box.clientWidth - 2 * inset();
@@ -361,8 +326,7 @@ function createXray(env) {
     return inset() + ((t - a) / (b - a)) * w;
   }
 
-  // ---- drawing ------------------------------------------------------------------------------
-  const base = document.createElement('canvas'); // bars and bitrate; the playhead goes on top
+  const base = document.createElement('canvas');
   let lastHead = NaN;
 
   function drawBase() {
@@ -379,12 +343,11 @@ function createXray(env) {
     const [v0, v1] = viewRange();
     const x0 = inset() * dpr;
     const pw = W - 2 * x0;
-    const sx = pw / (v1 - v0); // device px per second
+    const sx = pw / (v1 - v0);
     const T0 = startT();
-    const top = 12 * dpr; // legend line
+    const top = 12 * dpr;
     const hb = H - top - 1;
 
-    // Not yet indexed: hatched.
     if (s.nSeg) {
       g.fillStyle = colors.fg;
       g.globalAlpha = 0.07;
@@ -403,9 +366,8 @@ function createXray(env) {
     let max = 1;
     for (let i = i0; i < i1; i++) max = Math.max(max, s.size[s.order[i]]);
     const fd = fps() ? 1 / fps() : (i1 - i0 > 1 ? (s.opts[i1 - 1] - s.opts[i0]) / (i1 - i0 - 1) : 1 / 30);
-    const ppf = fd * sx; // device px per frame
+    const ppf = fd * sx;
     if (ppf >= 3) {
-      // One bar per frame.
       const bw = Math.max(1, Math.floor(ppf * 0.8));
       for (let i = i0; i < i1; i++) {
         const j = s.order[i];
@@ -415,7 +377,6 @@ function createXray(env) {
         g.fillRect(Math.round(x), H - h, bw, h);
       }
     } else {
-      // Zoomed out: per pixel column, the biggest packet of each type (tallest drawn first).
       const cols = Math.ceil(pw);
       const mx = [new Float32Array(cols), new Float32Array(cols), new Float32Array(cols), new Float32Array(cols)];
       for (let i = i0; i < i1; i++) {
@@ -437,7 +398,6 @@ function createXray(env) {
       }
     }
 
-    // Bitrate over a sliding window, where the index is complete.
     const win = v1 - v0 <= 6 ? 0.5 : 1;
     const step = Math.max(1, Math.round(2 * dpr));
     const pts = [];
@@ -451,7 +411,6 @@ function createXray(env) {
       if (!ok) { pts.push(null); continue; }
       const a = lower(s.opts, t - win / 2, n);
       const b = lower(s.opts, t + win / 2, n);
-      // At the ends of the file the window holds less time.
       const span = Math.min(t + win / 2, s.opts[n - 1] + fd) - Math.max(t - win / 2, s.opts[0]);
       if (span <= win * 0.25) { pts.push(null); continue; }
       const bps = ((s.cum[b] - s.cum[a]) * 8) / span;
@@ -501,8 +460,6 @@ function createXray(env) {
   }
 
   let lastLegend = 0;
-  // The strip's own frame loop runs only while it is shown (toggle starts it); the chapter ticks on the
-  // seek bar follow the player's frame loop (chapterTicks).
   let looping = false;
   function frame() {
     if (!shown) { looping = false; return; }
@@ -515,7 +472,6 @@ function createXray(env) {
     const H = Math.max(1, Math.round(box.clientHeight * dpr));
     if (st.dirty && performance.now() - st.sortedAt > st.sortGap) dirtyBase = true;
     if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; dirtyBase = true; }
-    // Follow the playhead in a zoomed view.
     const cur = p.currentTime();
     if (view && p.isPlaying() && (cur > view[1] || cur < view[0])) setView([cur, cur + (view[1] - view[0])]);
     if (performance.now() - lastLegend > 300) { lastLegend = performance.now(); updateLegend(); }
@@ -537,8 +493,6 @@ function createXray(env) {
     requestAnimationFrame(frame);
   }
 
-  // ---- interaction -----------------------------------------------------------------------
-  /** Packet (index into presentation order) nearest to strip x, within a few pixels. */
   function hit(x, force = false) {
     const s = st;
     if (!s || !sorted(force)) return -1;
@@ -567,7 +521,6 @@ function createXray(env) {
     const pts = s.opts[i];
     const fn = frameNo(pts);
     const t = pts - startT();
-    // Bitrate around this frame (1 s window).
     const a = lower(s.opts, pts - 0.5, s.sn);
     const b = lower(s.opts, pts + 0.5, s.sn);
     const kseg = segOf(pts);
@@ -605,8 +558,6 @@ function createXray(env) {
     setView([c - (c - a) * f, c + (b - c) * f]);
   }, { passive: false });
 
-  // ---- keyframe and chapter steps -------------------------------------------------------------
-  /** Keyframe after (dir 1) or before (dir -1) the shown frame; indexes what it needs first. */
   function stepKey(dir) {
     const p = player();
     if (!p) { toast('Keyframe steps need the built-in decoder engine'); return; }
@@ -631,9 +582,8 @@ function createXray(env) {
       const i = lower(keys, q.at - 1e-4) - 1;
       if (i >= 0) found = keys[i];
     }
-    // Everything between here and the keyframe (or the end) must be indexed.
     const k1 = found === null ? (q.dir > 0 ? s.nSeg - 1 : 0) : segOf(found);
-    // (one more on each side: a packet's decode time, which picks its segment, is before its pts).
+    // One more segment each side: a packet's decode time, which picks its segment, is before its pts.
     const lo = Math.max(0, Math.min(k0, k1) - 1);
     const hi = Math.min(s.nSeg - 1, Math.max(k0, k1) + 1);
     let missing = -1;
@@ -671,7 +621,6 @@ function createXray(env) {
     let target = null;
     if (dir > 0) target = ch.find((c) => c.start - t0 > cur + 0.05);
     else {
-      // Back to the start of this chapter, or to the previous one when near its start.
       for (let i = ch.length - 1; i >= 0; i--) if (ch[i].start - t0 < cur - 1) { target = ch[i]; break; }
     }
     if (!target) { if (dir < 0) { p.seekTime(0); toast('Start'); } else toast('Last chapter'); return; }
@@ -697,7 +646,7 @@ function createXray(env) {
       ticks.append(m);
     }
   }
-  // Chapter title in the seek bar's hover tip (player.js writes the time first).
+  // player.js writes the time into the tip first.
   ui.seek.addEventListener('mousemove', (e) => {
     const ch = chapters();
     const d = duration();
@@ -709,7 +658,6 @@ function createXray(env) {
     if (c) ui.tip.append(` · ${c.title || `Chapter ${ch.indexOf(c) + 1}`}`);
   });
 
-  // ---- toggle and keys -------------------------------------------------------------------
   function toggle(on) {
     const p = player();
     shown = on === undefined ? !shown : !!on;
@@ -736,7 +684,6 @@ function createXray(env) {
     if (handled) e.preventDefault();
   });
 
-  /** From the player's frame loop: chapter ticks on the seek bar (only redrawn when the chapters change). */
   const chapterTicks = () => { if (player()) renderChapters(); };
   return { toggle, stepKey, stepChapter, chapterTicks, isShown: () => shown, _state: () => st };
 }

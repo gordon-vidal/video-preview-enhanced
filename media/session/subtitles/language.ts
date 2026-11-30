@@ -1,6 +1,4 @@
-// Language codes of tracks and sidecar names (ISO 639-1 / 639-2) in words, in the UI language.
-
-/** ISO 639-2 codes (bibliographic and terminology) to 639-1: Intl.DisplayNames does not know the bibliographic ones. */
+/** Intl.DisplayNames does not know the ISO 639-2 bibliographic codes. */
 const ISO3: Readonly<Record<string, string>> = {
   eng: 'en', ger: 'de', deu: 'de', fre: 'fr', fra: 'fr', spa: 'es', ita: 'it', por: 'pt', rus: 'ru', jpn: 'ja', chi: 'zh', zho: 'zh',
   kor: 'ko', dut: 'nl', nld: 'nl', swe: 'sv', nor: 'no', nob: 'nb', dan: 'da', fin: 'fi', pol: 'pl', cze: 'cs', ces: 'cs', hun: 'hu',
@@ -21,7 +19,6 @@ function namer(uiLocale: string): Intl.DisplayNames | null {
   return n;
 }
 
-/** A language code in words in the UI language ('' for none or 'und'); an unknown code stays as it is. */
 export function languageName(code: string | null | undefined, uiLocale: string): string {
   if (!code || code === 'und') return '';
   const c = short(code);
@@ -33,7 +30,6 @@ export function languageName(code: string | null | undefined, uiLocale: string):
   }
 }
 
-/** Whether a track's language is the UI's (by the two-letter code). */
 export function matchesUiLanguage(code: string | null | undefined, uiLocale: string): boolean {
   if (!code) return false;
   return short(code).slice(0, 2) === (uiLocale || 'en').slice(0, 2).toLowerCase();
@@ -41,6 +37,5 @@ export function matchesUiLanguage(code: string | null | undefined, uiLocale: str
 
 const CHANNELS: Readonly<Record<number, string>> = { 1: 'mono', 2: 'stereo', 6: '5.1', 8: '7.1' };
 
-/** A sound stream's channel count in words ('' when unknown). */
 export const channelLabel = (n: number | null | undefined): string =>
   (n && n > 0 ? CHANNELS[n] ?? `${n} ch` : '');

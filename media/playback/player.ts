@@ -79,10 +79,6 @@ const atEnd = (p: Decoder) => atEndOf(factsOf(p));
 const hasWantPort = (p: Decoder | null | undefined): boolean =>
   !!p && typeof p.setWant === 'function' && typeof p.portHave === 'function';
 
-/**
- * Player-owned playback core (ADR 0007): owns per-tile lifecycle, operation queues,
- * masking, shared-clock preroll/join, drift correction, and bounded waiting exits.
- */
 export class PlaybackCore {
   private tab: TabIntent | undefined;
   private committed = -1;
@@ -156,7 +152,6 @@ export class PlaybackCore {
           this.applySettings(p, t);
           if (this.readyWithoutPictureCounter(p)) this.restoreTile(id);
         } else if (kind === 'change' && tile.behind) {
-          // A user seek or pause gives a behind tile a fresh chance.
           if (!t.playing) this.restoreTile(id);
           else this.preroll(t, tile, now, 0);
         } else if (kind === 'change' && (tile.lifecycle.kind === 'prerolling' || tile.lifecycle.kind === 'holding')) {
@@ -396,7 +391,6 @@ export class PlaybackCore {
       this.options.afterTileTick?.(id, p, shown);
     };
     try {
-      // Followers share the clock tile's picture from this tick.
       const leader = visible.find(([id]) => id === clockId);
       if (leader) tickTile(leader);
       this.beginSync(tab, now);
@@ -420,8 +414,6 @@ export class PlaybackCore {
     this.syncCore.reset();
     for (const group of Object.values(this.listeners)) group.clear();
   };
-
-  // ---- private helpers ----
 
   private emit<K extends keyof Events>(event: K, data: Events[K]): void {
     for (const cb of this.listeners[event]) cb(data);
@@ -702,7 +694,6 @@ export class PlaybackCore {
     return f.ready && !f.reportsPictures;
   }
 
-  /** The group's commands take the tile over: sought to its target, playing with the tab. */
   private restoreTile(id: string): void {
     const tab = this.tab;
     const tile = this.tiles.get(id);
@@ -726,8 +717,6 @@ export class PlaybackCore {
     this.reconcile(tab, { force: !onTarget, ids: [id] });
     this.options.onRestored?.(id, tab);
   }
-
-  // ---- joining a playing group (ADR 0007): preroll ahead of the clock, hold, then follow ----
 
   private tileFpsOf(t: TabIntent, p: Decoder): number {
     const info = typeof p.portInfo === 'function' ? p.portInfo() : null;
@@ -843,7 +832,7 @@ export class PlaybackCore {
     }
   }
 
-  /** Opening and joining tiles, each tick: nothing counts as positioned until its decoder acknowledged it. */
+  /** Nothing counts as positioned until its decoder acknowledged it. */
   private positionTile(t: TabIntent, tile: TilePlayback, now: number): void {
     const p = tile.port;
     if (!p) return;
@@ -857,7 +846,6 @@ export class PlaybackCore {
         this.restoreTile(tile.id);
         return;
       }
-      // Bounded exit for Opening (ADR 0007 Rule 4).
       if (now - lc.since >= this.openingTimeoutMs) {
         if (lc.retries < 1) {
           this.options.log(`decoder ${tile.id}: opening timed out, retrying once`);
@@ -917,7 +905,6 @@ export class PlaybackCore {
 
     if (lc.kind === 'prerolling') {
       if (p.portHave!().applied.pos !== lc.gen) {
-        // Bounded ack timeout for Prerolling (ADR 0007 Rule 4).
         if (now - lc.sentAt >= this.ackTimeoutMs) {
           if (lc.ackRetries < 1) {
             this.options.log(`decoder ${tile.id}: preroll ack timed out, retrying once`);
@@ -939,7 +926,6 @@ export class PlaybackCore {
     } else {
       frame = lc.frame;
       targetSec = lc.targetSec;
-      // Bounded exit for Holding (ADR 0007 Rule 4).
       if (now - lc.since >= this.holdingTimeoutMs) {
         this.options.log(`decoder ${tile.id}: hold timed out, retrying preroll`);
         this.preroll(t, tile, now, lc.attempts + 1);
@@ -956,7 +942,6 @@ export class PlaybackCore {
     }
   }
 
-  /** A joined follower later than the drift policy allows prerolls again instead of decoding up to the clock. */
   private correctDrift(t: TabIntent, now: number): void {
     if (!t.playing || t.tiles.length < 2) return;
     const dueSec = this.clockSecOf(t);

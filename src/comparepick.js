@@ -1,8 +1,4 @@
 'use strict';
-// "Compare with…" quick pick (key D in the player): the other
-// videos of this video's folder first, then the rest of the workspace, then "Browse…". Within each part the
-// videos compared or opened from compare most recently come first, then natural name order. Pure, so a Node
-// test can check the order without VS Code.
 
 const VIDEO_EXT = /\.(avi|mkv|mov|wmv|flv|mpe?g|m2ts|mts|3gp|ogv|m4v|vob|divx|asf|mxf|y4m|mp4|webm)$/i;
 const RECENT_MAX = 20;
@@ -10,17 +6,12 @@ const FOLDER_MAX_DEPTH = 16;
 const FOLDER_MAX_DIRS = 1000;
 const coll = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
-/**
- * The tile letters, 'A'-'P', in order: media/compare-grid.js TILE_KEYS, repeated because this module imports
- * nothing (.dependency-cruiser.cjs pure-logic-dependencies); test/host/unified_viewer_test.js holds them equal.
- */
+// Duplicate of media/compare-grid.js TILE_KEYS (this module imports nothing); a test holds them equal.
 const TILE_KEYS = 'ABCDEFGHIJKLMNOP';
-/** Videos in one panel at most (the setting compare.maxVideos picks 2-16; 8 by default). */
 const MAX_TILES = TILE_KEYS.length;
-/** Engine keys: 'A'-'P' for the tiles, 'sA' and 'sB' for the scan (of the first two). */
 const SCAN_KEY = /^s[AB]$/;
+// A malformed key must never mean file A.
 /**
- * The file index of an engine key, or -1 for anything else (a malformed key never means file A).
  * @param {unknown} key
  * @returns {number}
  */
@@ -29,25 +20,19 @@ function fileOfKey(key) {
   return TILE_KEYS.indexOf(key.slice(-1));
 }
 
-/**
- * Tests: answers the next "Compare with…" quick pick (its items) without showing it. Kept here, with no vscode
- * dependency, so the quick pick's owner reads it through getPickHook and src/debug-cmd.js sets it.
- * @type {((items: any[]) => Promise<any>) | null}
- */
+/** @type {((items: any[]) => Promise<any>) | null} */
 let pickHook = null;
 /** @param {((items: any[]) => Promise<any>) | null} fn */
 function setPickHook(fn) { pickHook = typeof fn === 'function' ? fn : null; }
 function getPickHook() { return pickHook; }
 
-/** `recent` with `uri` moved to the front (strings, newest first, at most RECENT_MAX). */
 function pushRecent(recent, uri) {
   return [uri, ...(recent || []).filter((u) => u !== uri)].slice(0, RECENT_MAX);
 }
 
 /**
  * @param {{ current: string, folder: string[], workspace: string[], recent?: string[] }} o
- *   uri strings: the current video, the video files next to it, the workspace's video files, the recent list
- * @returns {{ kind: 'sep'|'file'|'explorer'|'browse', label: string, uri?: string }[]} quick pick rows, in order
+ * @returns {{ kind: 'sep'|'file'|'explorer'|'browse', label: string, uri?: string }[]}
  */
 function pickRows({ current, folder, workspace, recent = [] }) {
   const rank = (u) => { const i = recent.indexOf(u); return i < 0 ? Infinity : i; };
@@ -60,12 +45,10 @@ function pickRows({ current, folder, workspace, recent = [] }) {
   const rows = [];
   if (inFolder.length) rows.push({ kind: 'sep', label: 'Same folder' }, ...inFolder.map((uri) => ({ kind: 'file', label: nameOf(uri), uri })));
   if (rest.length) rows.push({ kind: 'sep', label: 'Workspace' }, ...rest.map((uri) => ({ kind: 'file', label: nameOf(uri), uri })));
-  // "Click videos in the Explorer…" turns on add mode; Browse… opens the file dialog.
   rows.push({ kind: 'sep', label: '' }, { kind: 'explorer', label: 'Click videos in the Explorer…' }, { kind: 'browse', label: 'Browse…' });
   return rows;
 }
 
-/** Video file URIs (strings) in a drop's data: text/uri-list, application/vnd.code.uri-list, resourceurls (JSON). */
 function droppedVideos(values) {
   const out = [];
   for (const v of values || []) {
@@ -77,21 +60,13 @@ function droppedVideos(values) {
   return [...new Set(out)];
 }
 
-/**
- * The video files among a folder's entry names, in natural name order (Explorer "Add to Compare").
- */
 function folderVideos(names) {
   return [...new Set(names.filter((n) => VIDEO_EXT.test(n)))]
     .sort((a, b) => coll.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0));
 }
 
+// Breadth first: one huge empty subtree can't eat the dir budget. Each canonical dir once: symlink loops end.
 /**
- * Recursively collect video URIs under `rootUri`, level by level (breadth first; natural name order within a
- * folder: its videos first, then its subfolders queued in natural order), so one huge empty subtree cannot use
- * up the directory budget before sibling folders are looked at. Symlinked directories are followed; each
- * canonical directory (`realPath`, else the uri's own key) is walked once, so loops like `a -> root` end and
- * no video is listed twice. Entries a remote / FUSE / Docker mount reports as a bare symlink or unknown
- * (type 0) are resolved with `stat` when given. Depth and directory count are bounded.
  * @template T
  * @param {T} rootUri
  * @param {(dir: T) => Promise<[string, number][]>} readDirectory
@@ -163,14 +138,11 @@ async function collectFolderVideos(rootUri, readDirectory, joinPath, opts = {}) 
 }
 
 /**
- * What a Start / Add to Compare command acts on. Explorer passes (clicked, selectedArray); the editor tab menu passes
- * (clicked, { groupId, editorIndex }), so the selection comes from the tab strip: when the clicked tab is one of
- * several selected tabs of its group, all selected video tabs in tab order, otherwise just the clicked one.
- * @param {*} uri clicked resource
- * @param {*} second Explorer selection (array) or the tab menu's group info
- * @param {{ tabs: { isSelected?: boolean, input?: { uri?: * } }[] }[]} groups vscode.window.tabGroups.all
+ * @param {*} uri
+ * @param {*} second
+ * @param {{ tabs: { isSelected?: boolean, input?: { uri?: * } }[] }[]} groups
  * @param {(uri: *) => boolean} isVideo
- * @param {(uri: *) => string} key identity of a resource
+ * @param {(uri: *) => string} key
  */
 function compareTargets(uri, second, groups, isVideo, key = String) {
   if (Array.isArray(second) && second.length) return second;
@@ -185,7 +157,6 @@ function compareTargets(uri, second, groups, isVideo, key = String) {
   return [uri];
 }
 
-/** Candidates go after the existing tiles, in selection order. Count overflow after removing duplicates. */
 function planAddToCompare({ videos, compare, player, max, key }) {
   const target = compare || player;
   const existing = compare ? compare.uris : player ? [player.uri] : [];

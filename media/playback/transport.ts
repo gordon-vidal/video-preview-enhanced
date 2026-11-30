@@ -180,7 +180,6 @@ export interface LateFacts {
   /** WebAssembly decoding: the only decoder that can drop non-reference frames or deblocking. */
   soft: boolean;
   remote: boolean;
-  /** Decode speed in media time (1 = real time), when measured. */
   speed?: number | null;
   fastAllowed: boolean;
   skipping: boolean;
@@ -210,7 +209,6 @@ export function createCatchUp() {
   const every = (whenSlow: WhenSlow) => whenSlow === 'every' || state.autoEvery;
   const behind = (now: number) => !!state.behindUntil && now < state.behindUntil;
   const setNonRef = (on: boolean, now: number) => {
-    // Falling behind again soon after recovering keeps non-reference frames off for longer each time.
     if (on && state.nonRefOffAt && now - state.nonRefOffAt < HOLD_MS) {
       state.nonRefHold = Math.min(HOLD_MAX_MS, state.nonRefHold * 2);
     }
@@ -234,8 +232,7 @@ export function createCatchUp() {
     late(f: LateFacts): LateDecision {
       state.behindUntil = f.now + BEHIND_MS;
       const recentSkips = state.skips.filter((x) => f.now - x < SKIP_WINDOW_MS).length;
-      // Skipping only helps near real time; far below it every keyframe jump lands too late. A remote stream's late
-      // frames are a link stall, not slow decoding.
+      // Skipping only helps near real time. A remote stream's late frames are a link stall, not slow decoding.
       const tooSlow = !f.remote && ((f.speed !== undefined && f.speed !== null && f.speed < TOO_SLOW)
         || recentSkips >= SKIPS_TOO_MANY);
       const out: LateDecision = { autoEvery: false, nonRef: null, fast: false, action: null };
@@ -259,7 +256,6 @@ export function createCatchUp() {
         && !(state.nonRef && f.now - state.nonRefAt < NONREF_SETTLE_MS)) out.action = 'skip';
       return out;
     },
-    /** Caught up for a while: which of non-reference dropping and fast preview to turn off. */
     settle(now: number) {
       const since = (ms: number) => !state.behindUntil || now > state.behindUntil + ms;
       return { nonRef: state.nonRef && since(state.nonRefHold), fast: state.fast && since(HOLD_MS) };
@@ -268,7 +264,7 @@ export function createCatchUp() {
       state.skips = [...state.skips.filter((x) => now - x < SKIP_WINDOW_MS), now].slice(-SKIPS_TOO_MANY);
     },
     nothingToSkip() { state.autoEvery = true; },
-    /** A user seek, pause, rate or setting change: a new episode. Keyframe skips do not call this. */
+    /** Keyframe skips do not call this. */
     reset() {
       state.autoEvery = false;
       state.behindUntil = 0;

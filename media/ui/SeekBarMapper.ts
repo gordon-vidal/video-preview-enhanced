@@ -26,11 +26,7 @@ export interface SeekBarMapperOptions {
 const clamp = (value: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, value));
 const clamp01 = (value: number): number => (Number.isFinite(value) ? clamp(value, 0, 1) : 0);
 
-/**
- * Single authoritative pointer <-> frame/time mapping for the seek bar: used by the hover tip,
- * thumbnail preview requests, pointer clicks/drags, keyboard values, and A-B pins so what the
- * preview shows is always what a commit lands on.
- */
+// The one pointer <-> frame/time mapping (hover tip, thumbnails, clicks, keys, A-B): the preview is what a commit lands on.
 export class SeekBarMapper {
   private readonly defaultFps: number;
   private readonly tipEdgePx: number;

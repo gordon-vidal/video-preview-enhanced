@@ -1,27 +1,18 @@
 /* global matrixBySize */
 // @ts-check
-// Video scopes for the player: luma waveform, RGB parade, vectorscope and histogram
-// of the displayed frame (W cycles them, then off). The frame is sampled at about
-// 256 columns: a nearest-neighbour blit of the WebGL canvas into a small framebuffer
-// on the GPU, one small readPixels, then binning on the CPU. Updates at ~10 Hz while
-// playing and at once when a paused frame changes. Loaded before player.js.
-// The pure helpers at the top are also loaded by the Node tests.
 'use strict';
 
 /* exported VpeScopes */
 // eslint-disable-next-line no-unused-vars
 const VpeScopes = (() => {
-  const COLS = 256; // sampled columns
+  const COLS = 256;
   const MODES = ['waveform', 'parade', 'vector', 'histogram'];
   const NAMES = { waveform: 'Luma waveform', parade: 'RGB parade', vector: 'Vectorscope', histogram: 'Histogram' };
 
-  /** Luma weights (Kr, Kg, Kb) for the displayed signal. */
   const weights = (m) => m === 601 ? [0.299, 0.587, 0.114] : m === 2020 ? [0.2627, 0.678, 0.0593] : [0.2126, 0.7152, 0.0722];
 
-  /** 8-bit limited-range code value (16..235) of a 0..1 signal, unclamped and rounded. */
   const code = (v) => Math.round(16 + 219 * v);
 
-  /** Size of the sample grid for a w×h picture: COLS wide (fewer for narrow pictures), height in proportion, at most 256. */
   function sampleSize(w, h) {
     const sw = Math.max(1, Math.min(COLS, w));
     const sh = Math.max(1, Math.min(256, Math.round((sw * h) / Math.max(1, w))));
@@ -29,11 +20,8 @@ const VpeScopes = (() => {
   }
 
   /**
-   * Bins an RGBA sample grid (top row first) for the scopes in `need` (default all):
-   *  wave: luma code values per column (cols × 256 counts, index col * 256 + level)
-   *  parade: same for R, G, B ([3][cols × 256])
-   *  vec: 256 × 256 counts of (Cb, Cr) at 0.5 → radius 120, with the summed RGB of each cell for colour
-   *  hist: 256-bin counts of R, G, B and luma (full-range 0..255 display values)
+   * wave: cols × 256 counts (index col * 256 + level); parade: [R, G, B] of the same; vec: 256 × 256 (Cb, Cr) counts,
+   * 0.5 → radius 120; hist: 256 bins of R, G, B and luma.
    * @param {Uint8Array|Uint8ClampedArray} px
    * @param {string[]} [need] 'waveform', 'parade', 'vector', 'histogram'
    */
@@ -48,7 +36,6 @@ const VpeScopes = (() => {
     const vec = doVec ? new Uint32Array(256 * 256) : null;
     const vecRgb = doVec ? new Float32Array(256 * 256 * 3) : null;
     const hist = doHist ? [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)] : null;
-    // Lookup tables: each channel's share of luma, and 8-bit value -> code value.
     const lr = new Float32Array(256); const lg = new Float32Array(256); const lb = new Float32Array(256);
     const cv = new Uint8Array(256);
     for (let v = 0; v < 256; v++) { lr[v] = (kr * v) / 255; lg[v] = (kg * v) / 255; lb[v] = (kb * v) / 255; cv[v] = code(v / 255); }
@@ -73,7 +60,6 @@ const VpeScopes = (() => {
     return { w, h, matrix, wave, parade, vec, vecRgb, hist };
   }
 
-  /** Vectorscope cell (x, y in 0..255) of an RGB colour (0..1): Cb right, Cr up, 0.5 at radius 240/2. */
   function vectorXY(r, g, b, matrix) {
     const [kr, kg, kb] = weights(matrix);
     const Y = kr * r + kg * g + kb * b;
@@ -82,14 +68,12 @@ const VpeScopes = (() => {
     return [128 + cb * 240, 128 - cr * 240];
   }
 
-  /** 75 % colour-bar targets (R, Yl, G, Cy, B, Mg) in vectorscope cells. */
   function targets75(matrix) {
     const L = 0.75;
     return [['R', L, 0, 0], ['Yl', L, L, 0], ['G', 0, L, 0], ['Cy', 0, L, L], ['B', 0, 0, L], ['Mg', L, 0, L]]
       .map(([name, r, g, b]) => { const [x, y] = vectorXY(/** @type {number} */ (r), /** @type {number} */ (g), /** @type {number} */ (b), matrix); return { name, x, y, rgb: [r, g, b] }; });
   }
 
-  /** Levels in one waveform column that hold at least `minShare` of its samples, ascending. */
   function columnLevels(wave, col, minShare = 0.05) {
     let total = 0;
     for (let l = 0; l < 256; l++) total += wave[col * 256 + l];
@@ -98,14 +82,12 @@ const VpeScopes = (() => {
     return out;
   }
 
-  // ---- in the webview ---------------------------------------------------------
-
   /**
    * @param {{stage: HTMLElement, canvas: HTMLCanvasElement, getPlayer: () => any, toast: Function, log: Function, returnFocus: () => void}} env
    */
   function create(env) {
     const { stage, canvas, getPlayer, toast, log } = env;
-    const getExact = env.getExact || (() => null); // the exact picture of the paused frame (media/exactframe.js), or null
+    const getExact = env.getExact || (() => null);
     const panel = document.createElement('div');
     panel.id = 'scopes';
     panel.hidden = true;
@@ -125,18 +107,16 @@ const VpeScopes = (() => {
     panel.append(header, view);
     stage.appendChild(panel);
     const vctx = /** @type {CanvasRenderingContext2D} */ (view.getContext('2d'));
-    const img = document.createElement('canvas'); // the binned picture, before scaling and graticule
+    const img = document.createElement('canvas');
     const ictx = /** @type {CanvasRenderingContext2D} */ (img.getContext('2d'));
 
     let mode = -1; // index into MODES, -1 off
     let lastAt = 0;
     let lastKey = '';
-    let last = null; // last analysis (tests read it)
+    let last = null; // tests read it
     const perf = { n: 0, ms: 0, max: 0, sample: 0, bin: 0, draw: 0 };
 
-    // GPU sampling: blit the canvas (nearest) into a small renderbuffer, read it into a
-    // pixel-pack buffer and fence; the bytes are fetched once the GPU is done (a later
-    // animation frame), so the main thread never waits for the GPU.
+    // Read through a pixel-pack buffer and a fence, fetched on a later frame: the main thread never waits for the GPU.
     let gpu = null;
     let pending = null;
     function gpuStart(gl, sw, sh) {
@@ -179,7 +159,7 @@ const VpeScopes = (() => {
       return { gl, fence, sw, sh, at: performance.now() };
     }
 
-    /** The pixels of a finished GPU read (top row first), null while the GPU is busy, false when it failed. */
+    /** null while the GPU is busy, false when the read failed. */
     function gpuFetch(pd) {
       const gl = pd.gl;
       const st = gl.clientWaitSync(pd.fence, 0, 0);
@@ -196,7 +176,6 @@ const VpeScopes = (() => {
       return gpu.out;
     }
 
-    // Frame players (MJPEG, sequences) draw with a 2D context: scale down with drawImage.
     let cpu = null;
     function cpuSample(sw, sh, src = canvas) {
       if (!cpu) {
@@ -209,7 +188,6 @@ const VpeScopes = (() => {
       return cpu.ctx.getImageData(0, 0, sw, sh).data;
     }
 
-    /** Starts a sample of the shown frame; false when none could start (nothing shown, or one is still in flight). */
     function update() {
       const p = getPlayer();
       if (!p || !canvas.width || !canvas.height || pending) return false;
@@ -251,12 +229,9 @@ const VpeScopes = (() => {
       perf.sample += sampleMs; perf.bin += t2 - t1; perf.draw += t3 - t2;
     }
 
-    // ---- drawing ----------------------------------------------------------------
     const css = (name, fb) => (getComputedStyle(panel).getPropertyValue(name).trim() || fb);
 
-    /** Brightness of a bin: a few hits are visible, a full column saturates. */
     const glow = (n, ref) => (n ? Math.min(1, 0.35 + Math.sqrt(n / ref)) : 0);
-    /** Paints a dot of (dx0..dx1, dy0..dy1) cells around (x, y), keeping the brighter value per channel. */
     function dot(d, W, H, x, y, r, g, b, dx0, dx1, dy0, dy1) {
       for (let yy = Math.max(0, y + dy0); yy <= Math.min(H - 1, y + dy1); yy++) {
         for (let xx = Math.max(0, x + dx0); xx <= Math.min(W - 1, x + dx1); xx++) {
@@ -269,7 +244,6 @@ const VpeScopes = (() => {
       }
     }
 
-    /** A cleared ImageData of w×h, reused between updates. */
     let idCache = null;
     function imageData(w, h) {
       if (!idCache || idCache.width !== w || idCache.height !== h) idCache = ictx.createImageData(w, h);
@@ -301,7 +275,6 @@ const VpeScopes = (() => {
       const gh = view.height - 8;
       vctx.imageSmoothingEnabled = true;
       vctx.drawImage(img, pad, 4, gw, gh);
-      // Graticule: 0, 16, 235, 255 (8-bit code values).
       const fg = css('--scope-fg', '#ccc');
       vctx.font = '10px var(--vpe-mono, monospace)';
       vctx.textBaseline = 'middle';
@@ -329,7 +302,6 @@ const VpeScopes = (() => {
         const n = a.vec[i];
         if (!n) continue;
         const g = glow(n, ref);
-        // Each point in its own colour, lifted so dark colours show.
         const r = a.vecRgb[i * 3] / n; const gg = a.vecRgb[i * 3 + 1] / n; const b = a.vecRgb[i * 3 + 2] / n;
         const lift = 255 / Math.max(64, r, gg, b);
         dot(d, 256, 256, i & 255, i >> 8, r * lift * g, gg * lift * g, b * lift * g, -1, 1, -1, 1);
@@ -351,7 +323,6 @@ const VpeScopes = (() => {
       vctx.setLineDash([3, 3]);
       vctx.beginPath(); vctx.moveTo(cx, cy); vctx.lineTo(cx + Math.cos(sk) * 120 * k, cy - Math.sin(sk) * 120 * k); vctx.stroke();
       vctx.setLineDash([]);
-      // 75 % targets.
       vctx.font = '10px var(--vpe-mono, monospace)';
       vctx.textBaseline = 'middle';
       const fg = css('--scope-fg', '#ccc');
@@ -425,7 +396,6 @@ const VpeScopes = (() => {
       if (hadFocus) env.returnFocus();
     };
 
-    /** From the player's frame loop: ~10 Hz while playing, at once when a paused frame changes. */
     function tick(now) {
       poll();
       if (mode < 0) return;
@@ -435,7 +405,7 @@ const VpeScopes = (() => {
       if (p.isPlaying()) {
         if (now - lastAt < 100) return;
       } else if (key === lastKey) return;
-      if (!update()) return; // busy: try again next frame
+      if (!update()) return;
       lastAt = now;
       lastKey = key;
     }

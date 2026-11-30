@@ -1,5 +1,3 @@
-// Subtitle cues as the overlay draws them: styled text, or the pictures of PGS / DVB / DVD tracks.
-
 /** One run of text with one style. `c` is a CSS colour ('' = the overlay's). */
 export interface StyledRun {
   readonly text: string;
@@ -26,7 +24,6 @@ export interface TextCue {
   /** Numpad alignment 1..9 (2 = bottom centre). */
   readonly an: number;
   readonly pos: CuePosition | null;
-  /** Font size relative to the dialogue style (ASS). */
   readonly scale: number;
   readonly layer: number;
 }
@@ -52,7 +49,6 @@ export interface BitmapCue {
   readonly frame: readonly [number, number];
   /** The contiguous read the cue belongs to (a seek or track switch starts a new one). */
   readonly span: number;
-  /** The decoder worker's generation that read it. */
   readonly gen: number;
 }
 

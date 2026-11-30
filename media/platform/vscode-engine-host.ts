@@ -5,20 +5,15 @@ import type { TimerClock } from './timer';
 import { VsCodeByteSource, type BlockReply, type WebviewChannel } from './vscode-byte-source';
 import { VsCodeNativeDecoder, type NativeWireReply } from './vscode-native-decoder';
 
-/** Host -> page messages for one decoder that its host object answers (media/player-unified.js routes them). */
 export type VsCodeHostReply = BlockReply | HostThumbReply | NativeWireReply;
 
 export interface VsCodeEngineHostOptions {
-  /** The page's channel for this decoder (media/player-unified.js tags each message with the clip). */
   readonly channel: WebviewChannel;
-  /** The webview's page id (src/unified-viewer.js) that block and thumbnail replies come back with. */
   readonly page: number | undefined;
   readonly clock?: TimerClock;
-  /** Where a malformed native reply is reported (once per message type). */
   readonly log?: (line: string) => void;
 }
 
-/** The engine inside a VS Code webview: today's wire protocol to src/, unchanged (docs/adr/0008-engine-host-and-byte-source.md). */
 export class VsCodeEngineHost implements EngineHost {
   readonly native: VsCodeNativeDecoder;
   private readonly channel: WebviewChannel;
@@ -42,7 +37,6 @@ export class VsCodeEngineHost implements EngineHost {
 
   report(report: EngineReport): void { if (!this.disposed) this.channel.postMessage(report); }
 
-  /** A reply the page routed to this decoder; other message types are ignored. */
   receive(reply: VsCodeHostReply): void {
     if (this.disposed) return;
     switch (reply.type) {

@@ -35,8 +35,6 @@ function videoColumn(where, columns) {
 }
 
 /**
- * Palette calls use the active video when choosing a destination. Context calls
- * use the clicked resource, even if Explorer also supplies a multi-selection.
  * @param {OpenTarget} where
  * @param {unknown} clicked
  * @param {unknown} active

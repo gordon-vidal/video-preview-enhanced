@@ -1,36 +1,5 @@
 #!/usr/bin/env node
 'use strict';
-// Records the README hero GIF (media/marketing/hero-remote.gif and .mp4): a Remote-SSH workspace,
-// a video opened from the Explorer with a double-click, playing, paused, stepped back one frame,
-// then two encodes of the same clip compared in split view with the divider dragged.
-//
-//   node tools/hero-gif/record.js [--out media/marketing] [--vsix file.vsix] [--distro Ubuntu]
-//        [--width 1280] [--fps 15] [--keep] [--interactive]
-//
-// Nothing appears on the screen. VS Code (the pinned portable build: VPE_CODE or
-// test/vscode/get_code.js) runs on a hidden desktop (test/vscode/hidden_launch.py, test/vscode/run.js
-// HiddenCode) with a throwaway profile, connected with Remote-SSH to sshd in WSL, started as your
-// user on 127.0.0.1:2244 (the loopback setup of test/vscode/remote_ssh.js and
-// docs/remote.md). tools/hero-gif/driver.py runs on the same desktop:
-// it posts mouse and key messages to the window and captures it with PrintWindow, about 25 times a
-// second, each frame named with its time. The input is scripted below (STEPS); the cursor is drawn
-// afterwards from the logged input positions (PrintWindow has no cursor). The frames are then picked
-// by time at a steady rate (the machine may stutter), cut to the GIF's timeline (CUTS) and encoded
-// with ffmpeg (palettegen / paletteuse for the GIF, x264 for the MP4).
-//
-// What it sets up (once; kept for the next run):
-//   - WSL: /home/demo (made with `wsl -u root`, owned by your WSL user) holding the clips: a neutral // personal-data-ok (demo placeholder)
-//     workspace path. ~/vpe-demo/sshd (host key, authorized_keys, sshd_config with
-//     SetEnv VPE_LOG=~/vpe-demo/vpe.log for the extension's test hook) and ~/vpe-demo/server (the
-//     VS Code server, remote.SSH.serverInstallPath; the extension's VSIX is installed into it).
-//   - Windows: an SSH key and config in a temp folder; the host alias is "demo-server".
-// Needs: Windows, WSL with openssh-server, Python 3, ffmpeg on PATH, network on the first run (the
-// Remote-SSH extension, the VS Code server, vsce for the VSIX unless --vsix).
-//
-// --interactive: set up and connect, then wait (for exploring coordinates); stops when the file
-// named on stdout appears. Coordinates in STEPS are client pixels of a 1280x800 window at a 125 %
-// display scale with window.zoomLevel set for an effective 100 % (ZOOM below); after a UI change, run
-// with --interactive, take shots ({"op":"shot"} in the driver's command file) and adjust STEPS.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -55,7 +24,6 @@ const WIN = { w: 1280, h: 800 };
 const DPI = (() => { try { return Number(execFileSync('python', ['-c', 'import ctypes;ctypes.windll.user32.SetProcessDPIAware();print(ctypes.windll.user32.GetDpiForSystem())'], { encoding: 'utf8' }).trim()) || 96; } catch { return 96; } })();
 const ZOOM = Math.log(96 / DPI) / Math.log(1.2);
 
-// The workspace: [name in /home/demo, source in test/media, low-bitrate re-encode?] // personal-data-ok
 const FILES = [
   ['big_buck_bunny_1080p.mp4', 'h264_aac_anim_1080p.mp4'],
   ['meridian_2160p.mp4', 'h264_8_2160p.mp4'],
@@ -69,7 +37,6 @@ const unc = (p) => `\\\\wsl.localhost\\${DISTRO}${p.replace(/\//g, '\\')}`;
 
 function log(...a) { console.log(`[hero ${new Date().toISOString().slice(11, 19)}]`, ...a); }
 
-/** WSL side: the workspace with the clips, sshd config and its key. Returns { user, home }. */
 function setupWsl(tmp) {
   const [user, home] = wsl('echo "$(id -un) $HOME"').split(' ');
   wsl(`mkdir -p ${WORKSPACE} && chown ${user}:${user} ${WORKSPACE}`, { root: true });
@@ -97,7 +64,7 @@ function setupWsl(tmp) {
   return { user, home, d };
 }
 
-/** Windows side: a key (owner-only ACL, or OpenSSH ignores it) and an SSH config for the alias. */
+// Owner-only ACL on the key, or OpenSSH ignores it.
 function setupSsh(tmp, w) {
   const key = path.join(tmp, 'id');
   if (!fs.existsSync(key)) {
@@ -116,11 +83,11 @@ function setupSsh(tmp, w) {
 const ssh = (cfg, cmd) => execFileSync('C:/Windows/System32/OpenSSH/ssh.exe', ['-F', cfg, HOST, cmd], { encoding: 'utf8' });
 
 async function startSshd(cfg, w) {
-  try { if (ssh(cfg, 'echo up').trim() === 'up') return null; } catch { /* not running */ }
+  try { if (ssh(cfg, 'echo up').trim() === 'up') return null; } catch {}
   const p = spawn('wsl.exe', ['-d', DISTRO, '-e', '/usr/sbin/sshd', '-D', '-e', '-f', `${w.d}/sshd/sshd_config`], { windowsHide: true, stdio: 'ignore' });
   for (let i = 0; i < 40; i++) {
     await sleep(500);
-    try { if (ssh(cfg, 'echo up').trim() === 'up') return p; } catch { /* starting */ }
+    try { if (ssh(cfg, 'echo up').trim() === 'up') return p; } catch {}
   }
   throw new Error('sshd in WSL did not start');
 }
@@ -134,7 +101,6 @@ function buildVsix(tmp) {
   return out;
 }
 
-/** The extension into the remote's VS Code server (its own code-server CLI), replacing an older copy. */
 function installOnRemote(cfg, w, vsix) {
   const remote = `${w.d}/vpe.vsix`;
   fs.copyFileSync(vsix, unc(remote));
@@ -144,10 +110,8 @@ function installOnRemote(cfg, w, vsix) {
   return !/no-server/.test(out);
 }
 
-
 const HIDDEN = path.join(ROOT, 'test', 'vscode', 'hidden_launch.py');
 
-/** VS Code on a hidden desktop, connected to the workspace, with the extension on the remote and the driver beside it. */
 async function startSession({ cfg, w, vsix, tmp }) {
   const { HiddenCode, findCode, run } = require('../../test/vscode/hidden');
   const code = findCode();
@@ -198,7 +162,7 @@ async function startSession({ cfg, w, vsix, tmp }) {
   };
   let installed = installOnRemote(cfg, w, vsix);
   await connect();
-  if (!installed) { // first run: the server came with this connection
+  if (!installed) {
     if (!installOnRemote(cfg, w, vsix)) throw new Error('VS Code server not found on the remote');
     await vs.kill();
     resetLog();
@@ -214,7 +178,6 @@ async function startSession({ cfg, w, vsix, tmp }) {
   return { vs, drv, frames, data, tmp };
 }
 
-/** The driver's command file: send() resolves with its reply (which carries the driver's clock). */
 class Driver {
   constructor(cmd) { this.cmd = cmd; this.id = 0; this.events = []; }
   async send(c, timeout = 15000) {
@@ -230,15 +193,14 @@ class Driver {
   }
 }
 
-// ---- The scripted take ----
-// Client pixels of the 1280x800 window (see --interactive in the header). Explorer rows are 22 px apart.
+// Client pixels of the 1280x800 window at effective 100 % zoom; Explorer rows are 22 px apart.
 const AT = {
   start: { x: 760, y: 420 },
   row4kHevc: { x: 165, y: 160 }, // meridian_4k_hevc.mp4 (VS Code natural sort: 4 < 2160)
   play: { x: 426, y: 735 },
   stepBack: { x: 387, y: 735 },
   stepFwd: { x: 465, y: 735 },
-  time: { x: 700, y: 735 }, // click twice: time -> timecode -> frame number
+  time: { x: 700, y: 735 },
   seekA: { x: 960, y: 707 },
   seekB: { x: 560, y: 707 },
   seekC: { x: 1090, y: 707 },
@@ -275,7 +237,6 @@ async function record(s) {
   await drv.send({ op: 'rec', on: true });
   await sleep(200);
 
-  // 1. Double-click 4K 10-bit HEVC in the Remote-SSH Explorer: opens and plays without downloading.
   await cap('Play 4K over Remote-SSH');
   await glide(AT.row4kHevc, 520);
   await sleep(120);
@@ -287,15 +248,13 @@ async function record(s) {
   });
   await sleep(350);
 
-  // 2. Smooth 4K 30 fps playback with Stats HUD (Shift+I) showing 3840x2160 + remote transcode.
   await cap('4K 10-bit HEVC at 30 fps');
   await glide(AT.stage, 350);
   vs.send({ name: 'meridian_4k_hevc.mp4', action: 'key', key: 'I', shift: true });
   await sleep(2200);
   await mark('1-4k-playing');
 
-  // 3. Click around on the seek bar: instant seeking over SSH.
-  vs.send({ name: 'meridian_4k_hevc.mp4', action: 'key', key: 'I', shift: true }); // hide stats HUD
+  vs.send({ name: 'meridian_4k_hevc.mp4', action: 'key', key: 'I', shift: true });
   await cap('Instant seeking over SSH');
   await click(AT.seekA, { ms: 340 });
   await sleep(750);
@@ -306,13 +265,12 @@ async function record(s) {
   await sleep(750);
   await mark('3-seek-c');
 
-  // 4. Pause, switch time readout to frame numbers, and step frame by frame forward & back.
   await cap('Step frame by frame');
-  await click(AT.play, { ms: 320 }); // pause
+  await click(AT.play, { ms: 320 });
   await sleep(250);
-  await click(AT.time, { ms: 260 }); // timecode
+  await click(AT.time, { ms: 260 });
   await sleep(120);
-  await click(null); // frame number
+  await click(null);
   await sleep(250);
   await glide(AT.stepFwd, 260);
   for (let i = 0; i < 4; i++) {
@@ -360,8 +318,8 @@ async function main() {
     s = null;
     await require('./compose').compose({ tmp, frames: path.join(tmp, 'frames'), out: OUT, width: WIDTH, fps: FPS });
   } finally {
-    if (s) { try { await s.drv.send({ op: 'quit' }, 3000); } catch { /* gone */ } await s.vs.stop(); }
-    if (sshd) { try { wsl(`kill $(cat ${w.d}/sshd/sshd.pid)`); } catch { /* gone */ } sshd.kill(); } // only the sshd this run started
+    if (s) { try { await s.drv.send({ op: 'quit' }, 3000); } catch {} await s.vs.stop(); }
+    if (sshd) { try { wsl(`kill $(cat ${w.d}/sshd/sshd.pid)`); } catch {} sshd.kill(); } // only the sshd this run started
   }
 }
 

@@ -1,7 +1,3 @@
-// Decoder worker: demuxes with libav.js (WebAssembly) and decodes what the
-// browser can't. Runs in a Worker created from a blob URL by player.js.
-// Nothing is re-encoded: packets go to WebCodecs (hardware) or are decoded here
-// to raw YUV / float PCM.
 'use strict';
 
 const AVMEDIA_TYPE_VIDEO = 0;
@@ -18,10 +14,8 @@ let pkt = 0;
 let streams = [];
 const V = { idx: -1, mode: 'none', c: 0, pkt: 0, frame: 0, tb: [1, 1], filter: null, convWarned: false };
 
-/** Dolby Vision configuration record of the stream ({ profile, compat }), null when none (media/hdr.js dolbyVision). */
 function dolbyVision(cp) {
-  // AV_PKT_DATA_DOVI_CONF (29): AVDOVIDecoderConfigurationRecord, bytes: version major, minor,
-  // dv_profile, dv_level, rpu, el, bl present, dv_bl_signal_compatibility_id.
+  // AV_PKT_DATA_DOVI_CONF (29): byte 2 dv_profile, byte 7 dv_bl_signal_compatibility_id.
   for (const sd of cp.coded_side_data || []) {
     const d = sd && sd.data;
     if (sd && sd.type === 29 && d && d.byteLength >= 8) return { profile: d[2], compat: d[7] };
@@ -29,11 +23,7 @@ function dolbyVision(cp) {
   return null;
 }
 
-/**
- * HDR content peak in nits from the stream's side data: content light level (MaxCLL,
- * AV_PKT_DATA_CONTENT_LIGHT_LEVEL 22), else the mastering display's max luminance
- * (AV_PKT_DATA_MASTERING_DISPLAY_METADATA 20, AVRational at byte 72). 0 when unknown.
- */
+// Side data 22: content light level (MaxCLL); else 20: mastering display, max luminance AVRational at byte 72.
 function hdrPeak(cp) {
   let cll = 0;
   let mdcv = 0;
@@ -53,9 +43,9 @@ function hdrPeak(cp) {
 const A = { idx: -1, mode: 'none', c: 0, pkt: 0, frame: 0, tb: [1, 1] };
 let gen = 0;
 let eof = false;
-let seekGen = 0; // newest seek received (seeks queued behind a newer one are skipped)
-let readPos = 0; // latest packet time read since the last seek or rewind
-let pendingRead = null; // [res, packets] read by seek() to check where it landed; more() hands them out
+let seekGen = 0;
+let readPos = 0;
+let pendingRead = null;
 
 const post = (m, transfer) => self.postMessage(m, transfer || []);
 const log = (msg) => post({ type: 'log', msg: `worker: ${msg}` });
@@ -72,7 +62,6 @@ self.onmessage = (e) => {
     return;
   }
   if (m.type === 'seek') seekGen = Math.max(seekGen, m.gen);
-  // Frame buffers back from the engine after upload (see takeBuffer).
   if (m.type === 'recycle') { recycle(m.bufs); return; }
   // Segment flow control (pool.js) acts at once, between libav calls.
   if (m.type === 'segctl') { segControl(m); return; }
@@ -109,12 +98,7 @@ self.onmessage = (e) => {
   });
 };
 
-/**
- * The page compiled the decoder once and sent the WebAssembly.Module: V8 shares its compiled code between
- * the workers, so each extra worker (pool, thumbnails) skips the compile. libav.js's own loader fetches
- * and compiles the wasm by URL with instantiateStreaming; this answers that one call from the module
- * (any failure falls back to the URL path).
- */
+// libav.js's loader instantiates the wasm by URL (instantiateStreaming): answer that one call from the shared module.
 function useSharedModule(mod) {
   if (!mod || typeof WebAssembly.instantiateStreaming !== 'function') return () => {};
   const orig = WebAssembly.instantiateStreaming;
@@ -146,7 +130,6 @@ async function open(m) {
   await libav.mkblockreaderdev('in', m.size);
   [fmt, streams] = await libav.ff_init_demuxer_file('in');
   pkt = await libav.av_packet_alloc();
-  // A pool video worker (pool.js) demuxes and decodes the picture only.
   const videoOnly = m.role === 'video';
   T.videoOnly = videoOnly;
   const info = { duration: 0, video: null, audio: null };
@@ -167,17 +150,16 @@ async function open(m) {
         codec: name, width: cp.width, height: cp.height, format: cp.format, profile: cp.profile, level: cp.level,
         extradata: cp.extradata || null, tb, colorRange: cp.color_range, colorSpace: cp.color_space,
         colorTrc: cp.color_trc, colorPrimaries: cp.color_primaries, hdrPeak: hdrPeak(cp), dv: dolbyVision(cp),
-        // Bit depth as coded (the host files decode speeds per codec/depth/size).
         depth: cp.format >= 0 ? ((await describe(cp.format)) || { depth: 0 }).depth : 0,
-        bitRate: Number(cp.bit_rate) > 0 ? Number(cp.bit_rate) : 0, // for the "About this video" panel
+        bitRate: Number(cp.bit_rate) > 0 ? Number(cp.bit_rate) : 0,
         ...(await streamRate(s)),
       };
       V.codec = name;
       V.nalLen = name === 'h264' && cp.extradata && cp.extradata[0] === 1 && cp.extradata.length > 4 ? (cp.extradata[4] & 3) + 1 : 0;
       V.fullRange = cp.color_range === 2; // AVCOL_RANGE_JPEG
-      // AVCOL_SPC: 1 BT.709, 5/6 BT.601, 9/10 BT.2020; unknown -> guess from size in the renderer
+      // AVCOL_SPC: 1 BT.709, 5/6 BT.601, 9/10 BT.2020
       V.space = cp.color_space === 1 ? 709 : (cp.color_space === 5 || cp.color_space === 6) ? 601 : (cp.color_space === 9 || cp.color_space === 10) ? 2020 : 0;
-      // HDR transfer (AVCOL_TRC 16 PQ / 18 HLG) and primaries (AVCOL_PRI 9 BT.2020): the renderer tone-maps.
+      // AVCOL_TRC 16 PQ / 18 HLG
       V.trc = cp.color_trc === 16 || cp.color_trc === 18 ? cp.color_trc : 0;
       V.prim = cp.color_primaries;
     } else if (s.codec_type === AVMEDIA_TYPE_AUDIO && A.idx < 0 && !videoOnly && (firstAudio < 0 || s.index === firstAudio)) {
@@ -191,16 +173,14 @@ async function open(m) {
     }
     if (!info.duration && s.duration > 0) info.duration = s.duration;
   }
-  // Skip the other streams' packets in the demuxer (no reads for their data).
   if (videoOnly) for (const s of streams) if (s.index !== V.idx) await discard(s.index, true);
-  if (!videoOnly) info.chapters = await xrayChapters(); // xray: chapter list for the seek bar
+  if (!videoOnly) info.chapters = await xrayChapters();
   post({ type: 'streams', info });
 }
 
-/** Main thread tells us which streams it decodes itself (WebCodecs) and which we decode. */
 async function configure(m) {
   V.mode = V.idx >= 0 ? m.video : 'none';
-  V.deep = !!m.deep; // the renderer draws 16-bit and 4:2:2/4:4:4 planes itself
+  V.deep = !!m.deep;
   A.mode = A.idx >= 0 ? m.audio : 'none';
   const result = { video: V.mode, audio: A.mode };
   for (const [S, key] of [[V, 'video'], [A, 'audio']]) {
@@ -219,8 +199,7 @@ async function configure(m) {
   post({ type: 'configured', ...result });
 }
 
-// dtsFallback = false: null without a PTS. DTS is decode order (AVI with B-frames), so
-// WebCodecs packets then get the engine's evenly spaced output times (noPts) instead.
+// dtsFallback false: null without a PTS (DTS is decode order, e.g. AVI with B-frames).
 function packetTime(p, tb, dtsFallback = true) {
   let t = p.pts;
   if (t === undefined || (p.pts === libav.AV_NOPTS_VALUE_LO && p.ptshi === libav.AV_NOPTS_VALUE_HI)) {
@@ -238,10 +217,6 @@ function frameTime(f, tb) {
   return null;
 }
 
-/**
- * Describes a pixel format (cached): planar YUV with 8..16 bits and any chroma
- * subsampling is drawn directly by the WebGL shader; anything else is converted.
- */
 const fmtInfo = new Map();
 async function describe(format) {
   if (fmtInfo.has(format)) return fmtInfo.get(format);
@@ -263,20 +238,14 @@ async function describe(format) {
   return d;
 }
 
-// ---- frame output -------------------------------------------------------------
-// Decoded pictures leave the wasm heap with one copy: the three planes (rows at
-// the decoder's stride, no gaps between planes) go into one ArrayBuffer, which is
-// transferred to the engine. After the upload the engine hands buffers back
-// ('recycle'), so steady playback allocates no new frame memory.
-const FREE = []; // returned ArrayBuffers, newest last
-let FREE_BYTES = 64e6; // keep at most this much (but two buffers at any size); 'init' sets it from the machine's memory
-let FREE_MIN = 2; // compare's large grid: 0, so 16 tiles of 4K frames still fit their shared budget
+const FREE = []; // newest last
+let FREE_BYTES = 64e6;
+let FREE_MIN = 2;
 
 function recycle(bufs) {
   for (const b of bufs || []) {
     if (!(b instanceof ArrayBuffer) || !b.byteLength) continue;
     FREE.push(b);
-    // Drop the oldest (e.g. a size no longer in use) beyond the cap.
     let bytes = 0;
     for (const x of FREE) bytes += x.byteLength;
     while (FREE.length > FREE_MIN && bytes > FREE_BYTES) bytes -= FREE.shift().byteLength;
@@ -291,7 +260,6 @@ function takeBuffer(n) {
   return new ArrayBuffer(n);
 }
 
-/** Copies an AVFrame (pointer, planar YUV described by d) out of the heap and frees it. */
 function copyOut(ptr, d) {
   const L = libav;
   try {
@@ -323,10 +291,6 @@ function copyOut(ptr, d) {
   } finally { L.av_frame_free_js_sync(ptr); }
 }
 
-/**
- * Decoded frames (pointers from ff_decode_multi with copyoutFrame 'ptr') to frame
- * objects; formats the shader can't draw go to planar YUV 4:2:0 through a libavfilter graph.
- */
 async function toYuv420(ptrs) {
   const out = [];
   let i = 0;
@@ -382,11 +346,8 @@ function audioToFloat(f) {
   return planes;
 }
 
-/**
- * Back-to-back PCM items of one format and track, joined into chunks of at least `minDur` seconds.
- * TrueHD decodes 1200 frames of 40 samples a second: one item (and one buffer per channel) each stalled the page.
- * Contiguous: within the 5 ms the engine treats as continuous (container times rounded to the ms).
- */
+// TrueHD gives 1200 items of 40 samples a second: one buffer per channel each stalled the page.
+// 5 ms: the engine's continuity tolerance (container times rounded to the ms).
 function coalescePcm(items, minDur = 0.05) {
   const out = [];
   const same = (a, b) => a.sampleRate === b.sampleRate && a.mask === b.mask && a.aid === b.aid && a.planes.length === b.planes.length;
@@ -404,7 +365,6 @@ function coalescePcm(items, minDur = 0.05) {
       }
     }
     if (j === i + 1) { out.push(first); i = j; continue; }
-    // One buffer per chunk, a plane per channel in it.
     const ch = first.planes.length;
     const buf = new Float32Array(n * ch);
     const planes = Array.from({ length: ch }, (_, c) => buf.subarray(c * n, (c + 1) * n));
@@ -464,7 +424,6 @@ async function more(m) {
   } else if (A.mode === 'soft' && (ap.length || (atEnd && !A.drained))) {
     if (atEnd) A.drained = true;
     const frames = await libav.ff_decode_multi(A.c, A.pkt, A.frame, ap, { fin: atEnd, ignoreErrors: true });
-    // The layout mask: the engine mixes layouts WebAudio can't downmix (7.1, 2.1, ...) to stereo.
     const pcm = frames.map((f) => ({ kind: 'pcm', t: frameTime(f, A.tb), sampleRate: f.sample_rate, planes: audioToFloat(f), mask: Number(f.channel_layout) || 0, aid: A.idx }));
     for (const it of coalescePcm(pcm)) {
       msg.audio.push(it);
@@ -472,12 +431,11 @@ async function more(m) {
     }
   }
   if (atEnd) eof = true;
-  // Deduplicate transfer list (planes can share a buffer).
+  // Planes can share a buffer; a duplicate in a transfer list throws.
   post(msg, [...new Set(transfer)]);
 }
 
 async function seek(m) {
-  // Scrubbing queues many seeks: only the newest one runs; the others are answered at once.
   if (m.gen < seekGen) { post({ type: 'seeked', gen: m.gen, iid: m.iid }); return; }
   // Answered also when the seek throws: the pool waits for its internal seeks.
   try { await seekNow(m); } finally { post({ type: 'seeked', gen, iid: m.iid }); }
@@ -498,16 +456,14 @@ async function seekNow(m) {
   A.drained = false;
   const seekTo = async (t) => {
     const [lo, hi] = libav.f64toi64(Math.max(0, Math.round(t * 1e6)));
-    // Accurate: latest keyframe at or before the target (the player drops frames up to it).
+    // _max: latest keyframe at or before t (accurate); _min: first at or after t (fast).
     // Fast (real-time catch-up): first keyframe at or after the target.
     const r = m.fast ? await libav.avformat_seek_file_min(fmt, -1, lo, hi, 0) : await libav.avformat_seek_file_max(fmt, -1, lo, hi, 0);
     if (r < 0) log(`seek to ${t} returned ${r}`);
   };
   await seekTo(m.t);
   if (!m.fast && V.idx >= 0 && V.mode !== 'none' && !V.off) {
-    // Timestamp-searching demuxers (MPEG-PS/TS) land on any packet, possibly past the target or at the
-    // end: go back further (finally to 0) until a picture keyframe at or before the target follows.
-    // At most 8 tries (back to ~64 s before the target; each reads up to 64 MB): then take where it landed.
+    // MPEG-PS/TS land on any packet, even past the target: back off (8 tries, ~64 s) until a keyframe precedes it.
     for (let back = 0.5, t = m.t, tries = 1; ; back *= 2, tries++) {
       const { read, key, keyT } = await readToKey(m.t);
       const late = !key || (keyT !== null && keyT > m.t + 1e-3);
@@ -524,7 +480,6 @@ async function seekNow(m) {
   if (A.mode === 'soft') await libav.avcodec_flush_buffers(A.c);
 }
 
-/** After an accurate seek: reads to the first picture keyframe, a picture past `until`, or the end (kept for more()). */
 async function readToKey(until) {
   const all = {};
   let res = 0;
@@ -544,17 +499,12 @@ async function readToKey(until) {
   }
 }
 
-// ---- parallel video (pool.js) ---------------------------------------------
-// With software video on a multi-core machine, DecoderPool runs extra copies of
-// this worker that each decode one time segment of the picture; this worker
-// (the primary) then demuxes and decodes only the sound.
-
 async function discard(index, all) {
   const st = await libav.AVFormatContext_streams_a(fmt, index);
   await libav.AVStream_discard_s(st, all ? 48 : 0); // AVDISCARD_ALL / AVDISCARD_DEFAULT
 }
 
-/** Primary: stop (or resume) demuxing and decoding the picture. Resuming needs a seek. */
+// Resuming needs a seek.
 async function videoOnOff(m) {
   if (V.idx < 0) return;
   V.off = !m.on;
@@ -563,16 +513,8 @@ async function videoOnOff(m) {
   if (V.mode === 'soft') await libav.avcodec_flush_buffers(V.c);
 }
 
-// One segment at a time: frames with lo <= t < hi, in presentation order.
-// K is the time of the first keyframe the segment decodes (from the decoder's
-// output, so leading pictures that need the previous GOP never count). The
-// first segment after a seek keeps every frame like seek() + more() (lo -inf),
-// or, when the pool takes over mid-stream, frames after lo (re-seeking earlier
-// if the demuxer landed past lo). Later segments seek to the first keyframe at
-// or after their nominal start s and keep t >= max(K, s). hi is the next
-// segment's lo; until the pool knows it, decoding pauses at the first frame
-// >= next (which is <= hi). allow: cumulative bytes of frames the pool takes
-// for now; finding K ignores it so the previous segment never waits on it.
+// K comes from decoder output: leading pictures that need the previous GOP never count.
+// Finding K ignores allow, so the previous segment never waits on it.
 const SEG = { cur: null };
 const SEG_YIELD = new MessageChannel();
 const segYield = () => new Promise((res) => { SEG_YIELD.port1.onmessage = () => res(); SEG_YIELD.port2.postMessage(0); });
@@ -637,11 +579,10 @@ function segNew(m) {
 async function startSegment(s, m) {
   if (s.cancelled) return;
   const r = await segSeek(s, m.mode, m.t);
-  if (r < 0 && !s.first) { s.K = null; s.reportK = true; s.done = true; s.eof = true; segPost(s, [], [], []); return; } // past the end
+  if (r < 0 && !s.first) { s.K = null; s.reportK = true; s.done = true; s.eof = true; segPost(s, [], [], []); return; }
   if (r < 0) log(`segment seek to ${m.t} returned ${r}`);
   if (s.first && s.lo === -Infinity && m.mode === 'max') {
-    // An accurate seek, as seekNow: MPEG-PS/TS land on any packet, also past the target. Go back
-    // further (finally to 0) until a picture keyframe at or before the target follows.
+    // The same MPEG-PS/TS back-off as seekNow.
     for (let back = 0.5, t = m.t, tries = 1; !s.cancelled; back *= 2, tries++) {
       const { read, key, keyT } = await readToKey(m.t);
       const late = !key || (keyT !== null && keyT > m.t + 1e-3);
@@ -691,10 +632,8 @@ async function segStep(s) {
   let raw = await toYuv420(await libav.ff_decode_multi(V.c, V.pkt, V.frame, vp, { fin: atEnd, ignoreErrors: true, copyoutFrame: 'ptr' }));
   if (s.K === undefined) {
     const i = raw.findIndex((f) => isKey(f) && frameTime(f, V.tb) !== null);
-    const keepLeading = s.first && s.lo === -Infinity; // exactly like a single worker after a seek
-    // Taking over mid-stream needs a keyframe at or before lo. Past lo without
-    // one (inexact seeking, or the keyframe is before where the seek landed):
-    // go back further, finally to the start; then give up (the pool falls back).
+    const keepLeading = s.first && s.lo === -Infinity;
+    // Taking over mid-stream needs a keyframe at or before lo: go back further, then give up (the pool falls back).
     const late = s.first && s.lo > -Infinity && (i >= 0 ? frameTime(raw[i], V.tb) > s.lo + 1e-6 : raw.some((f) => frameTime(f, V.tb) > s.lo + 1e-6) || atEnd);
     if (late) {
       if (s.seekT <= 0 && s.retries > 0) throw new Error(`no keyframe before ${s.lo}`);
@@ -733,23 +672,12 @@ async function segStep(s) {
   if (out.length || s.done || s.reportK || keys.length) segPost(s, out, keys, [...new Set(transfer)]);
 }
 
-// ---- tracks, stream discard, subtitles (tracks-streams) -------------------
-// Every audio and subtitle stream is listed in info.tracks. Streams that are not
-// the selected picture, sound or subtitle are set to AVDISCARD_ALL, so the
-// demuxer skips their packets. Switching the sound or the subtitle rewinds the
-// demuxer a little; packets of the other streams that were already handed out
-// are skipped (matched by timestamps and size), so the picture continues as if
-// nothing happened. Text subtitles are parsed here and sent as cues ('subs').
-// Picture subtitles (PGS, DVB, DVD) are decoded here to palette bitmaps; see
-// "picture subtitles" below.
-
 const AVMEDIA_TYPE_SUBTITLE = 3;
 const DISPOSITION_DEFAULT = 1;
 const DISPOSITION_FORCED = 0x40;
 const TEXT_SUBS = new Set(['subrip', 'srt', 'text', 'ass', 'ssa', 'webvtt', 'mov_text']);
 const T = { videoOnly: false, keepStreams: false };
-// Selected subtitle. cov: time ranges (s) the demuxer has read with each track selected.
-// Picture subtitles: c/pkt/frame (decoder), span (see bitmapSpan), video size for the canvas fallback.
+// S.cov: time ranges (s) the demuxer has read with each track selected.
 const S = { idx: -1, codec: '', text: false, tb: [1, 1], window: 10, cov: new Map(), run: null, maxDur: 0, c: 0, pkt: 0, frame: 0, span: 0, prev: null, vw: 0, vh: 0 };
 const utf8 = new TextDecoder('utf-8');
 
@@ -757,18 +685,13 @@ const utf8 = new TextDecoder('utf-8');
 async function disposition(s) {
   try {
     const w = await libav.copyout_s32(s.ptr, 19);
-    // wasm32 AVStream: av_class, index, id, codecpar, priv_data, time_base, start_time,
-    // duration, nb_frames, disposition (word 14), discard (15), sample_aspect_ratio, metadata (18)
+    // wasm32 AVStream words: 1 index, 3 codecpar, 14 disposition, 15 discard, 18 metadata.
     if (w[1] !== s.index || w[3] !== s.codecpar || w[15] !== await libav.AVStream_discard(s.ptr) || w[18] !== await libav.AVStream_metadata(s.ptr)) return 0;
     return w[14] >>> 0;
   } catch { return 0; }
 }
 
-/**
- * The container's frame rate (AVStream.avg_frame_rate) and frame count (nb_frames, the sample table of MP4),
- * 0 when it states none. libav.js has no getters for them: read the struct, with the same layout check as
- * disposition() (wasm32: ... metadata word 18, avg_frame_rate num/den words 19-20, nb_frames int64 words 12-13).
- */
+// libav.js has no getters: read the struct (wasm32: nb_frames int64 words 12-13, avg_frame_rate 19-20).
 async function streamRate(s) {
   try {
     const w = await libav.copyout_s32(s.ptr, 21);
@@ -802,13 +725,11 @@ async function listTracks() {
   return out;
 }
 
-/** The sound played first: the default-flagged track, else the first. */
 function preferredAudio(list) {
   const d = list.find((a) => a.default);
   return d ? d.id : list.length ? list[0].id : -1;
 }
 
-/** Discards every stream that is not the selected picture, sound or subtitle. */
 async function applyDiscard() {
   if (!fmt) return;
   for (const s of streams) {
@@ -820,16 +741,12 @@ async function applyDiscard() {
   }
 }
 
-// ---- rewinding without repeating the picture ----
-
 const pktKey = (p) => `${p.pts}/${p.ptshi}/${p.dts}/${p.dtshi}/${p.data ? p.data.byteLength : 0}`;
 
-/** Drops packets of X handed out before a rewind; records the last one handed out. */
 function afterRewind(X, list) {
   if (X.skip && list.length) {
     const i = list.findIndex((p) => pktKey(p) === X.skip.key);
     if (i >= 0) { list = list.slice(X.skip.incl ? i : i + 1); X.skip = null; } else {
-      // Passed it without a match (inexact seek): continue after its time.
       const j = list.findIndex((p) => { const t = packetTime(p, X.tb); return t !== null && X.skip.t !== null && (X.skip.incl ? t >= X.skip.t - 1e-6 : t > X.skip.t + 2); });
       if (j < 0) return [];
       log(`rewind: stream ${X.idx} did not find its last packet again; continuing at ${packetTime(list[j], X.tb)}`);
@@ -844,14 +761,8 @@ function afterRewind(X, list) {
   return list;
 }
 
-/**
- * Seeks the demuxer back to t at most, for a new sound or subtitle track. The
- * picture (and the sound, when it stays) continue after the packets already
- * handed out. Returns false when that can't be done safely.
- * keepVideo false (rereadVideo): the picture's packets are handed out again from there.
- */
+/** Returns false when that can't be done safely. */
 async function rewind(t, keepAudio, keepVideo = true) {
-  // Packets read by seek() but not handed out yet: continue at their first one (kept) instead.
   const pend = pendingRead && pendingRead[1];
   const firstPending = (X) => {
     const p = pend && pend[X.idx] && pend[X.idx][0];
@@ -885,20 +796,11 @@ async function rewind(t, keepAudio, keepVideo = true) {
   return true;
 }
 
-// ---- the picture again after a WebCodecs error ----
-
-/**
- * The engine's VideoDecoder failed and took the packets it still held with it (in a short file every packet
- * to the end): hand the picture's packets out again from the keyframe at or before t. The engine starts its
- * new decoder at the first keyframe after t; the sound continues after its last packet.
- */
 async function rereadVideo(m) {
   let rewound = false;
   if (m.gen === gen && V.idx >= 0 && V.mode === 'webcodecs' && !V.off) rewound = await rewind(m.t, true, false);
   post({ type: 'videoReread', gen: m.gen, rewound });
 }
-
-// ---- sound track ----
 
 async function selectAudio(m) {
   const st = streams.find((s) => s.index === m.id && s.codec_type === AVMEDIA_TYPE_AUDIO);
@@ -923,8 +825,6 @@ async function selectAudio(m) {
   post({ type: 'audioSelected', id: A.idx, audio: A.mode, audioError: error, rewound });
 }
 
-// ---- dropping non-reference frames when behind (Movi) ----
-
 async function skipNonRef(m) {
   if (V.mode !== 'soft' || !V.c) return;
   // AVCodecContext.skip_frame has no libav.js accessor; it is an AVOption.
@@ -932,11 +832,7 @@ async function skipNonRef(m) {
   if (r < 0) log(`skip_frame ${m.on ? 'nonref' : 'default'} failed: ${r}`);
 }
 
-// ---- fast preview when behind (opt-in) ----
-// skip_loop_filter = all: HEVC and H.264 leave out deblocking (and HEVC SAO), about 1.2-1.5x
-// faster at 4K. The picture is approximate (the error builds up until the next keyframe), so
-// the engine uses it only while playing behind real time and decodes exactly again (a re-seek)
-// as soon as playback pauses. Other decoders (AV1, VP9, ProRes...) ignore the option.
+// skip_loop_filter=all: ~1.2-1.5x faster at 4K (HEVC/H.264) but approximate until the next keyframe.
 async function fastDecode(m) {
   V.fast = !!m.on;
   if (V.mode !== 'soft' || !V.c) return;
@@ -944,9 +840,7 @@ async function fastDecode(m) {
   if (r < 0) log(`skip_loop_filter ${m.on ? 'all' : 'default'} failed: ${r}`);
 }
 
-// ---- H.264 entry points (WebCodecs needs an IDR after configure/flush) ----
-
-/** Open-GOP H.264 without IDRs to start WebCodecs at: the engine falls back to software. */
+// WebCodecs needs an IDR after configure/flush.
 async function videoToSoft() {
   let error;
   if (V.idx >= 0 && V.mode !== 'soft') {
@@ -986,14 +880,12 @@ function isIdr(d) {
   return undefined;
 }
 
-// ---- subtitles ----
-
 async function selectSub(m) {
   const want = typeof m.id === 'number' && m.id >= 0;
   const st = want ? streams.find((s) => s.index === m.id && s.codec_type === AVMEDIA_TYPE_SUBTITLE) : null;
   if (want && !st) throw new Error(`no subtitle stream ${m.id}`);
   endRun();
-  if (S.c) { try { await libav.ff_free_decoder(S.c, S.pkt, S.frame); } catch { /* freed */ } S.c = 0; }
+  if (S.c) { try { await libav.ff_free_decoder(S.c, S.pkt, S.frame); } catch {} S.c = 0; }
   S.idx = st ? st.index : -1;
   S.codec = st ? await libav.avcodec_get_name(st.codec_id) : '';
   S.text = TEXT_SUBS.has(S.codec);
@@ -1013,14 +905,11 @@ async function selectSub(m) {
   }
   await applyDiscard();
   let rewound = false;
-  // Cues that started before now may still be showing: read them again.
-  // Covered only up to where the demuxer is now: read on from there with this track discarded, its cues are missing.
   // Picture subtitles always read again: the overlay keeps only the pictures of one contiguous read (bitmapSpan).
   if (st && (S.text ? !covered(m.t, readPos) : S.c) && typeof m.t === 'number') rewound = await rewind(Math.max(0, m.t - S.window), true);
   post({ type: 'subSelected', id: S.idx, kind: st ? (S.text ? 'text' : 'bitmap') : null, rewound, error });
 }
 
-/** ASS event text to plain text: drops {override} blocks; \N and \n break lines. */
 const assPlain = (t) => t.replace(/\{[^}]*\}/g, '').replace(/\\[Nn]/g, '\n').replace(/\\h/g, ' ');
 
 function subCue(p) {
@@ -1047,7 +936,6 @@ function subCue(p) {
   return cue;
 }
 
-/** Cues from the selected subtitle's packets; also records which times have been read. */
 async function onSubPackets(sp, all, prescan) {
   let lo = Infinity;
   let hi = -Infinity;
@@ -1072,7 +960,6 @@ async function onSubPackets(sp, all, prescan) {
   S.window = Math.min(30, Math.max(10, S.maxDur + 1));
 }
 
-/** Closes the current contiguous read and merges it into the track's covered ranges. */
 function endRun() {
   if (S.idx < 0 || !S.run) { S.run = null; return; }
   const list = S.cov.get(S.idx) || [];
@@ -1087,14 +974,12 @@ function endRun() {
   S.run = null;
 }
 
-/** Cues that can still be showing at t, and those up to `upto` (where reading continues), have all been read already. */
 function covered(t, upto = t) {
   endRun();
   const list = S.cov.get(S.idx) || [];
   return list.some((r) => r[0] <= Math.max(0, t - S.window) + 1e-3 && r[1] >= Math.max(t, upto) - 0.5);
 }
 
-/** The latest packet time of a read (any stream). */
 function lastTime(all) {
   let hi = -Infinity;
   for (const k of Object.keys(all)) {
@@ -1107,12 +992,6 @@ function lastTime(all) {
   return hi;
 }
 
-/**
- * Before a seek: cues that started up to S.window before t (and may still show)
- * are read with every other stream but one discarded (its timestamps tell when to
- * stop). Skipped when those times were read before (text only: picture
- * subtitles start a new span and always read again).
- */
 async function subPrescan(t) {
   endRun();
   if (S.idx < 0) return;
@@ -1139,34 +1018,24 @@ async function subPrescan(t) {
   log(`subtitles: read ${S.window} s before ${t.toFixed(2)} in ${(performance.now() - t0).toFixed(0)} ms (${n + 1} reads)`);
 }
 
-// ---- picture subtitles (PGS, DVB, DVD) ----
-// Decoded here to palette bitmaps (one byte per pixel plus the rect's palette,
-// 0xAARRGGBB); the overlay turns the shown one into RGBA (media/session/subtitles/BitmapCueIndex.ts). Each
-// picture replaces the one before it: PGS has no end times (an empty display set
-// clears the screen), DVB pages time out and ffmpeg-made streams send a clearing
-// page, DVD has stop times. Empty subtitles are sent too, as cues without rects.
-// A span is one contiguous read of the track, from a seek (prescan) or a track
-// switch on. The overlay drops pictures of older spans, so "shown until the next
-// one" never joins two pictures across a part that was not read.
-
 const NO_END = 0xffffffff;
 
-/** Starts a new span: tells the overlay, and resets the decoder (PGS keeps objects between display sets). */
+// The overlay drops pictures of older spans, so "shown until the next one" never joins two pictures across a gap.
+// Flush: PGS keeps objects between display sets.
 async function bitmapSpan() {
   S.span++;
   S.prev = null;
-  try { await libav.avcodec_flush_buffers(S.c); } catch { /* nothing to flush */ }
+  try { await libav.avcodec_flush_buffers(S.c); } catch {}
   post({ type: 'subs', id: S.idx, bitmap: true, span: S.span, gen, cues: [] });
 }
 
-/** DVB in MPEG-TS: the PES data starts with data_identifier 0x20 and stream id 0, which libav's dvbsub parser (not in this build) strips. */
+// DVB in MPEG-TS: strip data_identifier 0x20 and stream id 0 (libav's dvbsub parser is not in this build).
 function dvbPayload(p) {
   const d = p.data;
   if (S.codec !== 'dvb_subtitle' || !d || d.length < 3 || d[0] !== 0x20 || d[1] !== 0x00 || d[2] !== 0x0f) return p;
   return { ...p, data: d.subarray(2, d[d.length - 1] === 0xff ? d.length - 1 : d.length) };
 }
 
-/** Decodes picture subtitle packets and posts them as cues {start, end|null, rects, frame: [w, h]}. */
 async function bitmapPackets(sp) {
   let subs;
   try {
@@ -1196,7 +1065,6 @@ async function bitmapPackets(sp) {
       w = Math.max(w, r.x + r.w);
       h = Math.max(h, r.y + r.h);
     }
-    // How long pictures stay (for the prescan window): until their end or the next one.
     const p = S.prev;
     if (p && p.shown && start > p.start) S.maxDur = Math.max(S.maxDur, Math.min(p.end === null ? Infinity : p.end, start) - p.start);
     if (rects.length && end !== null) S.maxDur = Math.max(S.maxDur, end - start);
@@ -1207,9 +1075,7 @@ async function bitmapPackets(sp) {
   if (cues.length) post({ type: 'subs', id: S.idx, bitmap: true, span: S.span, gen, cues }, transfer);
 }
 
-// ---- xray: chapters ---------------------------------------------------------
-// Chapter marks (MKV/MP4/OGG...) for the seek bar: [{start, end, title}] in
-// seconds on the file's clock (same as frame times). Same code in xray-worker.js.
+// Same code in xray-worker.js: change both.
 async function xrayChapters() {
   const out = [];
   try {
@@ -1225,10 +1091,8 @@ async function xrayChapters() {
   } catch (e) { log(`chapters: ${e && e.message || e}`); }
   return out.sort((a, b) => a.start - b.start);
 }
-// ---- end xray
 
-// Remote Opus batches include 80 ms of preroll and explicit sample trimming. No WebCodecs
-// audio support is needed, and a seek cannot inherit decoder state from the previous timeline.
+// Remote Opus: a seek cannot inherit decoder state from the previous timeline (fresh decoder per batch).
 async function remoteAudio(m) {
   const audio = [];
   for (const it of m.audio) {

@@ -16,7 +16,6 @@ interface PendingPosition {
   readonly shownCount: number;
 }
 
-/** Bridges the tick-driven decoder APIs to generation-acknowledged requests. */
 export class EnginePortAdapter {
   private request: Request | null = null;
   private configured: Request | null = null;

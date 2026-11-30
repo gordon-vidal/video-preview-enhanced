@@ -1,15 +1,6 @@
 'use strict';
-// Localhost frame transport for native ffmpeg (docs/performance.md).
-//
-// postMessage from the extension host to a webview carried 150-460 MB/s (laptop / desktop) and
-// kept the host thread 50-75 % busy at 4K (12.4 MB a frame). Here the host serves raw frames on
-// 127.0.0.1 (random port, one shared server per extension host) and the webview reads them itself
-// (~0-4 % of the host thread). Each decoder gets a channel: an unguessable path
-// (/f/<id>/<32-byte token>) that accepts one connection at a time, as a streaming HTTP response
-// (the default: fetch + BYOB reader) or a WebSocket (one binary message per record). Every
-// record carries a 40-byte header (frameHeader). Requests need the token and the owning webview's
-// exact Origin. Local windows only: in remote windows 127.0.0.1 is the remote
-// machine, and the existing paths (postMessage, the remote stream) stay.
+// postMessage carried 150-460 MB/s and kept the host thread 50-75 % busy at 4K; this server costs ~0-4 %.
+// Local windows only: in remote windows 127.0.0.1 is the remote machine.
 
 const http = require('http');
 const crypto = require('crypto');
@@ -23,9 +14,8 @@ const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
 let serverP = null;
 let port = 0;
-const channels = new Map(); // id -> Channel
+const channels = new Map();
 
-/** The shared server (started on first use). Rejects when 127.0.0.1 can't be bound. */
 function start() {
   if (!serverP) {
     serverP = new Promise((resolve, reject) => {
@@ -37,7 +27,7 @@ function start() {
         srv.removeListener('error', reject);
         srv.on('error', () => {});
         port = srv.address().port;
-        srv.unref(); // never keeps the extension host alive
+        srv.unref();
         resolve(srv);
       });
     });
@@ -55,11 +45,7 @@ function stop() {
   if (p) p.then((s) => s.close(), () => {});
 }
 
-/**
- * The 40-byte record header: magic, kind, gen, w, h, ys (luma bytes), t (float64), payload length, src.
- * src (int32): microseconds from t to the picture's own source timestamp (src/nativepts.js), the
- * minimum int32 when unknown. It was reserved (0) before, so the size and every other field stay put.
- */
+// 40-byte header is a wire contract with the page: do not move fields (src: int32 us offset, INT32_MIN = unknown).
 function frameHeader(kind, gen, t, w, h, ys, len, src = NaN) {
   const b = Buffer.alloc(HEADER);
   b.writeUInt32LE(MAGIC, 0);
@@ -79,7 +65,6 @@ function parseHeader(b) {
   return { kind: b.readUInt32LE(4), gen: b.readUInt32LE(8), w: b.readUInt32LE(12), h: b.readUInt32LE(16), ys: b.readUInt32LE(20), t: b.readDoubleLE(24), len: b.readUInt32LE(32), src: decodeSrc(b.readDoubleLE(24), b.readInt32LE(36)) };
 }
 
-/** WebSocket frame header for a server -> client binary message (unmasked) of n bytes. */
 function wsHeader(n, opcode = 2) {
   if (n < 126) return Buffer.from([0x80 | opcode, n]);
   if (n < 65536) { const b = Buffer.alloc(4); b[0] = 0x80 | opcode; b[1] = 126; b.writeUInt16BE(n, 2); return b; }
@@ -97,7 +82,6 @@ const sameToken = (a, b) => {
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 };
 
-/** The channel a request names, or null (unknown id, wrong token, foreign origin). */
 function channelFor(req) {
   const m = /^\/f\/([0-9a-f]{16})\/([0-9a-f]{64})$/.exec((req.url || '').split('?')[0]);
   const c = m && channels.get(m[1]);
@@ -139,10 +123,6 @@ function onUpgrade(req, sock) {
   c.attach({ kind: 'ws', sock });
 }
 
-/**
- * One decoder's endpoint. onConnect(kind) when the webview connects, onLost(why) when an
- * established connection drops (not after close()).
- */
 class Channel {
   constructor({ origin, onConnect, onLost, onClose, expiresIn }) {
     if (!/^vscode-webview:\/\/[a-z0-9-]+$/.test(origin)) throw new Error('Missing or invalid frame channel origin');
@@ -158,7 +138,6 @@ class Channel {
     if (expiresIn) this.expiry = setTimeout(() => this.close(), expiresIn).unref();
   }
 
-  /** URLs for the webview (the server must have started). */
   urls() {
     const p = `127.0.0.1:${port}/f/${this.id}/${this.token}`;
     return { http: `http://${p}`, ws: `ws://${p}` };
@@ -180,13 +159,8 @@ class Channel {
 
   get connected() { return !!this.conn && this.conn.sock.writable; }
 
-  /** Bytes the socket hasn't taken yet (backpressure). */
   get buffered() { return this.conn ? this.conn.sock.writableLength : 0; }
 
-  /**
-   * One record: header + payload (a Buffer, or a list of Buffers written as they are, or null).
-   * Corked, so the pieces leave in one writev. False when not connected.
-   */
   send(kind, gen, t, w, h, ys, payload, src = NaN) {
     if (!this.connected) return false;
     const parts = !payload ? [] : Array.isArray(payload) ? payload : [payload];
@@ -201,12 +175,11 @@ class Channel {
     return true;
   }
 
-  /** src: the picture's own timestamp (s, same origin as t), when ffmpeg reported it. */
+  // src is in seconds, same origin as t.
   sendFrame(gen, t, w, h, ys, data, src = NaN) { return this.send(KIND_FRAME, gen, t, w, h, ys, data, src); }
 
   sendEnd(gen) { return this.send(KIND_END, gen, 0, 0, 0, 0, null); }
 
-  /** Calls fn once the socket has taken what is buffered. */
   onDrain(fn) {
     if (!this.conn || !this.conn.sock.writableLength) { fn(); return; }
     this.conn.sock.once('drain', fn);
@@ -229,7 +202,7 @@ class Channel {
 function end(conn) {
   try {
     if (conn.kind === 'ws') { conn.sock.end(Buffer.from([0x88, 0])); } else conn.res.end();
-  } catch { /* gone */ }
+  } catch {}
   setTimeout(() => conn.sock.destroy(), 200).unref();
 }
 

@@ -1,24 +1,13 @@
 // @ts-check
-// Shared webview input interactions (Phase 2 of the player UI seam, media/player-ui.js): the seek bar hover tip,
-// wheel-to-step / Ctrl+wheel zoom / drag-to-pan on the stage, auto-pause on hidden tabs, the polite live region, and the go-to frame / time box. Player
-// (media/player.js) and Compare (media/compare.js) each had their own copy of these; this module is the one copy
-// both can call, over injected `doc` / `win` so the millisecond Node tests (test/host/player_ui_input_test.js) drive
-// them on the strict fake DOM (test/host/fake-dom.js). Zero VS Code, zero decoder coupling: every effect on the
-// player goes out through a callback the caller passes.
 'use strict';
 
 (() => {
   // checkJs: start
 
-  /** Middle dot between the parts of the seek tip (Compare printed `?` here: a lost character, not a design). */
   const DOT = '·';
-  /** Pixels the seek tip keeps from either end of the bar so its text is never cut off. */
   const TIP_EDGE = 30;
-  /** A pointer must move this far (CSS px) before a press on a zoomed picture becomes a pan. */
   const PAN_THRESHOLD = 4;
-  /** A click this soon (ms) after a pan ends is the pan's release, not a play / pause click. */
   const PAN_CLICK_GUARD = 300;
-  /** Things a press on the stage must not pan from: they have their own pointer handling. */
   const PAN_IGNORE = 'button, input, select, textarea, a, [role="button"], [role="slider"], [contenteditable], '
     + '#divider, #splitter, #menu, [data-zoom-drag]';
 
@@ -27,7 +16,6 @@
     ? win.performance.now() : Date.now());
   const clamp = (/** @type {number} */ v, /** @type {number} */ lo, /** @type {number} */ hi) => Math.max(lo, Math.min(hi, v));
 
-  /** `m:ss.mmm` (or `h:mm:ss.mmm`): the default time text when the caller passes no formatter. */
   function fmtClock(/** @type {number} */ t) {
     const ms = Math.max(0, Math.round((Number(t) || 0) * 1000));
     const h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, s = Math.floor(ms / 1000) % 60;
@@ -35,12 +23,9 @@
     return h ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${frac}` : `${m}:${String(s).padStart(2, '0')}.${frac}`;
   }
 
-  // ---- 1. seek bar hover tip -------------------------------------------------------------------------
-
   /**
-   * The seek tip text: `[letter ]time · #frame[ · chapter]`, or the time alone while the frame count is unknown.
+   * `frame` is 0-based; the tip shows it 1-based.
    * @param {{ letter?: string, timeText: string, frame?: number, knownFrames?: boolean, chapterTitle?: string }} o
-   *   `frame` is the 0-based frame index (shown 1-based, as the frame counter does).
    */
   function formatSeekTip({ letter, timeText, frame, knownFrames, chapterTitle }) {
     let s = letter ? `${letter} ${timeText}` : timeText;
@@ -49,10 +34,7 @@
     return s;
   }
 
-  /**
-   * The seek slider's aria-valuetext: `[letter ]time of duration, frame N` (N 1-based; left out when unknown).
-   * @param {{ letter?: string, timeText: string, durText: string, frame?: number }} o
-   */
+  /** @param {{ letter?: string, timeText: string, durText: string, frame?: number }} o */
   function formatSeekAria({ letter, timeText, durText, frame }) {
     const head = `${letter ? `${letter} ` : ''}${timeText} of ${durText}`;
     return Number.isFinite(frame) ? `${head}, frame ${/** @type {number} */ (frame) + 1}` : head;
@@ -60,17 +42,15 @@
 
   /**
    * @typedef {object} SeekInfo
-   * @property {number} [frames]    frame count (0 / missing: unknown yet, the tip shows the time only)
+   * @property {number} [frames] 0 / missing: unknown yet
    * @property {number} [fps]
-   * @property {number} [duration]  seconds
-   * @property {string} [letter]    Compare: the clock video's tile letter
+   * @property {number} [duration] seconds
+   * @property {string} [letter]
    * @property {(t: number) => string} [formatTime]
    * @property {(t: number) => string | null | undefined} [chapterAt]
-   * @property {boolean} [scrubbing] passed on to onThumbnail (a scrub asks for faster, rougher thumbnails)
+   * @property {boolean} [scrubbing]
    */
   /**
-   * Seek bar hover tip and thumbnail. The tip follows the pointer over the bar, and the slider value while the bar
-   * is being dragged (also off the bar); it hides on leave unless a drag is on.
    * @param {{ seekEl: any, tipEl: any, thumbCanvas?: any, win?: any, mapper?: import('./ui/SeekBarMapper').SeekBarMapper,
    *   getInfo: () => SeekInfo | null | undefined,
    *   onThumbnail?: (seconds: number, canvas: any, scrubbing: boolean, place: { px: number, width: number }) => void,
@@ -90,7 +70,6 @@
       if (onThumbnail) onThumbnail(pt.time, thumbCanvas, !!(info.scrubbing || dragging), { px: pt.px, width: pt.width });
       return { t: pt.time, frame: pt.frame, px: pt.px, width: pt.width };
     }
-    /** Shows the tip for a position `x` (0..1) along the bar; returns what it showed, or null. */
     function showFraction(/** @type {number} */ x) {
       const info = getInfo();
       if (!info) return null;
@@ -154,18 +133,13 @@
     return {
       showAt, showValue, showFraction, hide,
       dragging: () => dragging,
-      /** The drag ended elsewhere (Esc, the tab hidden): stop following the slider and hide. */
       cancel(immediate = true) { dragging = false; hide(immediate); },
       dispose() { for (const [t, ev, fn] of binds) t.removeEventListener(ev, fn); },
     };
   }
 
-  // ---- 2. stage wheel (step / zoom) and drag to pan --------------------------------------------------
-
   /**
-   * Wheel on the stage: paused, plain wheel steps (`onStepWheel(dir, false)`), Shift+wheel takes the bigger step
-   * (`onStepWheel(dir, true)`; Chromium on Windows reports Shift+wheel on deltaX with deltaY 0); Ctrl / Meta+wheel
-   * (and a trackpad pinch) zooms around the pointer. A press-and-drag on a zoomed picture pans it.
+   * Chromium on Windows reports Shift+wheel on deltaX with deltaY 0.
    * @param {{ stage: any, win?: any, isPlaying: () => boolean, isZoomed?: () => boolean, isBlocked?: () => boolean,
    *   getZoom?: () => number, onStepWheel?: (dir: number, shift: boolean) => void,
    *   onZoomWheel?: (factor: number, clientX: number, clientY: number, zoom?: number) => void,
@@ -178,7 +152,6 @@
       onStepWheel, onZoomWheel, onPanStart, onPanMove, onPanEnd, ignoreSelector = PAN_IGNORE } = o;
     const now = o.now || clockOf(win);
     const onWheel = (/** @type {any} */ e) => {
-      // A tile being dragged owns the wheel: no step, no zoom, and no page scroll under it.
       if (isBlocked()) { e.preventDefault(); return; }
       if (e.ctrlKey || e.metaKey) {
         if (!onZoomWheel) return;
@@ -207,7 +180,7 @@
     const onDown = (/** @type {any} */ e) => {
       if (e.button !== 0 || drag || !isZoomed()) return;
       const target = e.target;
-      if (target && target.closest && target.closest(ignoreSelector)) return; // the ⋮⋮ grip still moves the tile
+      if (target && target.closest && target.closest(ignoreSelector)) return;
       if (onPanStart && onPanStart({ clientX: e.clientX, clientY: e.clientY, target }) === false) return;
       drag = { x: e.clientX, y: e.clientY, id: e.pointerId, moved: false };
     };
@@ -236,21 +209,16 @@
     for (const [t, ev, fn, opts] of binds) t.addEventListener(ev, fn, opts);
     return {
       panning: () => !!(drag && drag.moved),
-      /** True within 300 ms of a pan's release: the click that follows it is not a play / pause click. */
       wasRecentPan: (/** @type {number} */ t = now()) => t - panEndedAt < PAN_CLICK_GUARD,
       cancel: () => end(true),
       dispose() { end(true); for (const [t, ev, fn, opts] of binds) t.removeEventListener(ev, fn, opts); },
     };
   }
 
-  /** The Ctrl+wheel zoom factor: exp(-deltaY * 0.002), with deltaY clamped to ±300 (one notch ≈ ×1.22). */
   const zoomFactor = (/** @type {number} */ deltaY) => Math.exp(-clamp(Number(deltaY) || 0, -300, 300) * 0.002);
 
-  // ---- 3. visibility: auto-pause hidden tabs ---------------------------------------------------------
-
   /**
-   * Background tabs keep their webview alive; they must not play unseen. Hidden (the page's visibilitychange or
-   * the host's setVisible) pauses and remembers; visible again resumes only what this paused.
+   * Background tabs keep their webview alive: they must not play unseen. Visible again resumes only what this paused.
    * @param {{ doc: any, win?: any, playback: ReturnType<typeof import('./playback/transport').createVisibilityPlayback>,
    *   isPlaying: () => boolean, onAutoPause: () => void, onAutoResume: () => void,
    *   onHideCleanup?: () => void }} o
@@ -270,22 +238,17 @@
     const onVis = () => { docVisible = !doc.hidden; apply(); };
     doc.addEventListener('visibilitychange', onVis);
     return {
-      /** The host's view state (webview panel visible / active). */
       setVisible(/** @type {boolean} */ v, /** @type {boolean} */ active = true) { hostVisible = !!v; hostActive = !!active; apply(); },
       isVisible: playback.visible,
       isActive: () => hostActive,
       willResume: playback.willResume,
-      /** The user played or paused while hidden: their choice wins over the auto-resume. */
       forgetResume: playback.forgetResume,
       dispose() { doc.removeEventListener('visibilitychange', onVis); },
     };
   }
 
-  // ---- 6. polite live region -------------------------------------------------------------------------
-
   /**
-   * Toasts, messages and status changes go to one polite live region. Emptying it first and writing a moment later
-   * makes a screen reader read the same text again (a second "Frame 12" after two steps).
+   * Emptying the region first and writing a moment later makes a screen reader read the same text again.
    * @param {{ liveEl: any, win: any, delayMs?: number }} o
    */
   function createLiveAnnouncer({ liveEl, win, delayMs = 50 }) {
@@ -302,16 +265,11 @@
     };
   }
 
-  // ---- 7. go to frame / time -------------------------------------------------------------------------
-
   /**
    * @typedef {{ kind: 'frame' | 'delta', frame: number } | { kind: 'time' | 'percent', time: number }} GotoTarget
    */
   /**
-   * Parses the go-to box into a target: a frame number as the counter shows it (`1432`, `#1432`; 1 = first), a
-   * relative step (`+10`, `-3`, needs `current`), a time (`1:23.456`, `01:02:03`, `83.5`, `83.5s`) or a
-   * percentage (`50%`). Frames come back 0-based and clamped to the clip, times clamped to the duration. Null when
-   * it is none of these, or a percentage of a clip with no known duration.
+   * Frames come back 0-based and clamped to the clip; times are clamped to the duration.
    * @param {string} raw
    * @param {{ fps?: number, duration?: number, frames?: number, current?: number }} [clip]
    * @returns {GotoTarget | null}
@@ -338,9 +296,6 @@
   }
 
   /**
-   * The go-to box: opens with the current frame selected; Enter parses and seeks (the caller pauses), a bad entry
-   * marks the box (`.bad`, aria-invalid) and keeps it open; Esc or leaving the field closes it. Keys typed here
-   * never reach the player's shortcuts.
    * @param {{ doc: any, win?: any, inputEl: any, boxEl: any,
    *   getClipMeta: () => { fps?: number, duration?: number, frames?: number, current?: number } | null | undefined,
    *   onSeek: (target: GotoTarget) => void, onToast?: (text: string) => void, formatTime?: (t: number) => string }} o

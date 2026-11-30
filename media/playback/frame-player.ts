@@ -69,8 +69,7 @@ export function createFramePlayer(deps: FramePlayerDeps) {
       this.ctx = ctx;
       if (meta.width) { canvas.width = meta.width; canvas.height = meta.height ?? canvas.height; }
       canvas.hidden = false;
-      /** @type {any} */ this.audio = null;
-      // wav: one buffer, or the parts the host sent ahead in 'wavPart' messages.
+      this.audio = null;
       const wavParts = Array.isArray(wav) ? wav : wav == null ? [] : [wav];
       const parts = wavParts.filter((part): part is BlobPart => part != null
         && (typeof part === 'string' ? part.length > 0 : part instanceof Blob ? part.size > 0 : part.byteLength > 0));
@@ -122,7 +121,7 @@ export function createFramePlayer(deps: FramePlayerDeps) {
         pending: false, start: 0 });
       if (restart !== null) { this.gen++; this.t = restart; }
       this.playing = true;
-      this.runFrom = this.t; // Autoplay: how far playback ran before the end
+      this.runFrom = this.t;
       this.last = clock.now();
       this.syncAudio(true, true);
     }
@@ -189,7 +188,7 @@ export function createFramePlayer(deps: FramePlayerDeps) {
       this.wantPort.reconcile(true);
       if (this.scrubbing || this.disposed) return;
       if (this.hidden) { this.last = now; return; }
-      // The asked frame already on screen: landed there, before playback moves on.
+      // Land the asked frame before playback moves on.
       this.landSeek(false);
       // A listener may have closed or hidden it.
       if (this.disposed || this.hidden) return;
@@ -232,7 +231,6 @@ export function createFramePlayer(deps: FramePlayerDeps) {
       this.landSeek(drew);
     }
 
-    /** The pending seek lands with its first picture drawn, or on the asked frame when that is on screen. */
     private landSeek(drew: boolean) {
       const s = this.seekTo;
       if (!s) return;
@@ -242,7 +240,6 @@ export function createFramePlayer(deps: FramePlayerDeps) {
       this.events.emit('seeked', { gen: s.gen, pts: this.shown / this.fps, frame: this.shown });
     }
 
-    /** Asks the host for the frames to keep ahead of (and a few behind) the target; drops far ones. */
     private request(target: number) {
       const loop = this.loopOn();
       const ahead = Math.max(6, Math.min(120, Math.ceil(this.fps * this.speed() * 0.75) + 4));
@@ -252,7 +249,6 @@ export function createFramePlayer(deps: FramePlayerDeps) {
         if (i >= this.n) { if (!loop) break; i -= this.n; }
         if (!this.bitmaps.has(i) && !this.inflight.has(i)) want.push(i);
       }
-      // Keep a few frames behind for stepping backwards.
       for (let k = 1; k <= 4; k++) {
         const i = target - k;
         if (i >= 0 && !this.bitmaps.has(i) && !this.inflight.has(i)) want.push(i);
@@ -295,7 +291,6 @@ export function createFramePlayer(deps: FramePlayerDeps) {
       });
     }
 
-    // ---- DecoderPort ----
     portFacts(): DecoderFacts {
       const frame = this.currentFrame();
       const presented = this.shown >= 0;
@@ -322,7 +317,6 @@ export function createFramePlayer(deps: FramePlayerDeps) {
       return this.bitmaps.has(i) || i === this.shown ? { cost: 'cached', ms: 0 } : { cost: 'decode' };
     }
     setOutputSize() { return false; }
-    /** Hidden: no requests and no time; the bitmaps go (the host sends them again). */
     setHidden(h: boolean) {
       if (this.hidden === !!h) return;
       this.hidden = !!h;

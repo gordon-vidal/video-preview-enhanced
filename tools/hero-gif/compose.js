@@ -1,22 +1,10 @@
 'use strict';
-// Turns a take from record.js (timestamped window frames + the driver's input log) into the GIF,
-// the MP4 and review stills.
-//
-//   node tools/hero-gif/compose.js [--tmp <dir with frames/ and events.json>] [--out media/marketing] [--width 1280] [--fps 15]
-//
-// - Timeline: from "rec on" to "rec off" in the driver's clock, without the spans marked as cuts
-//   (waiting for a player or compare to open); spans between "speed" marks play faster. Output frame i (at i / fps) takes the captured frame
-//   closest to its moment, so a capture that stuttered under load still plays at a steady rate.
-// - Cursor: PrintWindow has none, so an arrow is drawn at the logged pointer position, with a
-//   short ring on each click.
-// - Encodes: GIF with palettegen (stats_mode=diff) / paletteuse (Bayer dither, rectangle diff),
-//   (128 colours), MP4 with x264 (yuv420p, faststart). Stills (PNG) at the take's "still" marks go to <tmp>/stills.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, execFileSync } = require('child_process');
 
-// Arrow cursor (Windows' shape at 100 %): outline polygon, then the white fill inside it.
+// PrintWindow captures no cursor: an arrow (Windows' shape at 100 %) is drawn at the logged pointer instead.
 const OUTER = [[0, 0], [0, 18.5], [4.3, 14.4], [7.2, 21], [10.4, 19.6], [7.6, 13.3], [13.3, 13.3]];
 const INNER = [[1.2, 2.8], [1.2, 15.7], [4.6, 12.5], [7.8, 19.4], [9, 18.9], [5.9, 12.1], [10.4, 12.1]];
 
@@ -29,7 +17,6 @@ function inside(poly, x, y) {
   return c;
 }
 
-/** Coverage masks of the cursor (outline, fill), 4x4 supersampled, 15 x 23 px. */
 const MASK = (() => {
   const W = 15, H = 23, o = new Float32Array(W * H), f = new Float32Array(W * H);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -55,7 +42,6 @@ function blend(buf, w, h, x, y, rgb, a) {
 function drawCursor(buf, w, h, cx, cy) {
   const { W, H, o, f } = MASK;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    // soft shadow, then black outline, then white fill
     blend(buf, w, h, cx + x + 1, cy + y + 1, [0, 0, 0], o[y * W + x] * 0.25);
   }
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -64,7 +50,6 @@ function drawCursor(buf, w, h, cx, cy) {
   }
 }
 
-/** A click: a ring that grows and fades over `k` 0..1. */
 function drawRing(buf, w, h, cx, cy, k) {
   const r = 7 + 13 * k, a = 0.55 * (1 - k), th = 2;
   for (let y = Math.floor(cy - r - th); y <= cy + r + th; y++) for (let x = Math.floor(cx - r - th); x <= cx + r + th; x++) {
@@ -94,8 +79,6 @@ async function compose({ tmp, frames, out, width = 1280, fps = 15, name = 'hero-
   if (!list.length) throw new Error('no frames');
   const t0 = events.find((e) => e.op === 'rec' && e.on).t;
   const t1 = events.find((e) => e.op === 'rec' && !e.on).t;
-  // Kept spans of the driver's clock, each with its playback rate: cuts are dropped, "speed" marks
-  // play a span faster (pure pointer travel, where nothing else moves).
   const spans = [];
   let s = t0, rate = 1;
   for (const e of events) {
@@ -148,7 +131,6 @@ async function compose({ tmp, frames, out, width = 1280, fps = 15, name = 'hero-
     stdin.end();
   });
   const scale = `scale=${width}:-2:flags=lanczos`;
-  // Optional on-screen captions from {op:'mark', caption:'...'} events (empty string clears).
   const capSpans = [];
   let capCur = null;
   for (const e of events) {
@@ -172,8 +154,7 @@ async function compose({ tmp, frames, out, width = 1280, fps = 15, name = 'hero-
   };
   const mp4 = path.join(out, `${name}.mp4`);
   await ffmpeg(['-i', master, '-vf', `${scale}${drawCaps(width)},format=yuv420p`, '-c:v', 'libx264', '-preset', 'slow', '-crf', '20', '-movflags', '+faststart', '-an', mp4]);
-  // 128 colours with Bayer scale 5 keep a 12 s, 1280 px take under 5 MB (256 / scale 4: about 6 MB);
-  // if it is still bigger, 960 px.
+  // 128 colours, Bayer scale 5: a 12 s 1280 px take stays under 5 MB (256 / scale 4: about 6 MB).
   const gif = path.join(out, `${name}.gif`);
   for (const { wd, colors } of [{ wd: width, colors: 128 }, { wd: 960, colors: 128 }, { wd: 800, colors: 96 }, { wd: 720, colors: 64 }]) {
     await ffmpeg(['-i', master, '-vf', `scale=${wd}:-2:flags=lanczos${drawCaps(wd)},split[a][b];[a]palettegen=max_colors=${colors}:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle`, '-loop', '0', gif]);

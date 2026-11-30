@@ -1,10 +1,5 @@
 'use strict';
-const T_LOAD = Date.now(); // start-up timeline (tests): when the extension's module started loading
-// Video Preview Enhanced: a decode-only video player for VS Code.
-// The extension host only reads files; all decoding happens in the webview
-// (WebCodecs for what the GPU decoder handles, libav.js WebAssembly for the rest).
-// Every video opens in the unified viewer (src/unified-viewer.js over src/unified-session.js, the page
-// media/player-unified.js): one panel that shows one video and grows to a comparison of several and back.
+const T_LOAD = Date.now();
 const vscode = require('vscode');
 const fs = require('fs');
 const os = require('os');
@@ -12,8 +7,7 @@ const path = require('path');
 const {
   VIDEO_EXT, MOVE_TO_NEW_WINDOW, videoPickerOptions, isLocalFile, videoColumn, localVideoTarget, playerViewType,
 } = require('./open-video');
-// Modules a feature needs (URLs, ffmpeg setup and download, A-B export, AVI, the remote stream) load on first use:
-// a window start pays only for what it runs. The proxy forwards property reads to the real module.
+// Lazy: a window start pays only for what it runs; the proxy forwards property reads to the real module.
 const lazy = (load) => { let m; return new Proxy({}, { get: (_, k) => (m || (m = load()))[k] }); };
 const { findSequence } = require('./sequence');
 const ff = require('./ffmpeg');
@@ -21,54 +15,52 @@ const setup = lazy(() => require('./setup'));
 const hardware = require('./hardware');
 const { NativeDecoder, onGuessFailed } = require('./native');
 const { ExactFrameGrabber } = require('./exact_frame');
-const frameserver = require('./frameserver'); // native frames over 127.0.0.1 (local windows)
-const remotestream = lazy(() => require('./remotestream')); // unified Live transcode stream engine (ADR 0002)
+const frameserver = require('./frameserver');
+const remotestream = lazy(() => require('./remotestream'));
 const transcodePolicy = lazy(() => require('./transcode_policy'));
 const driverNoticeUi = lazy(() => require('./driver_notice'));
 const transcodeProbe = lazy(() => require('./transcode_probe'));
 const transcodeArgs = lazy(() => require('./transcode_args'));
-const probe = lazy(() => require('./probe')); // ffmpeg's GPU decoding tested on this machine
-const decide = require('./decide'); // native ffmpeg or built-in, per file
-const localff = lazy(() => require('./localff')); // "Use an ffmpeg I already have…"
-const remoteff = lazy(() => require('./remoteff')); // ffmpeg downloaded on the remote host, for the remote stream
-const walkthrough = lazy(() => require('./walkthrough')); // Setup Guide walkthrough + AI agent snippet
-const agentInstructions = lazy(() => require('./agent-instructions')); // Themed instructions tab with Copy buttons
+const probe = lazy(() => require('./probe'));
+const decide = require('./decide');
+const localff = lazy(() => require('./localff'));
+const remoteff = lazy(() => require('./remoteff'));
+const walkthrough = lazy(() => require('./walkthrough'));
+const agentInstructions = lazy(() => require('./agent-instructions'));
 const proxy = lazy(() => require('./proxy'));
 const { rotationOf } = require('./rotation');
-const { createUnifiedRegistry, sourceKindOf } = require('./unified-session'); // which viewer takes a newly opened video (capture)
-const unifiedViewer = require('./unified-viewer'); // the viewer's host (one panel, 1 to N videos)
-const { createSequenceDecoder, createUrlDecoder, sequenceFacts } = require('./unified-sources'); // URL and sequence clips
+const { createUnifiedRegistry, sourceKindOf } = require('./unified-session');
+const unifiedViewer = require('./unified-viewer');
+const { createSequenceDecoder, createUrlDecoder, sequenceFacts } = require('./unified-sources');
 const {
   pickRows, pushRecent, droppedVideos, collectFolderVideos, compareTargets, VIDEO_EXT: COMPARE_VIDEO_EXT, setPickHook, getPickHook,
-} = require('./comparepick'); // Compare's quick pick, selections and the test hook
-const { BURST_WINDOW_MS, createBurst, leftoverTabs } = require('./burst'); // Open Together
+} = require('./comparepick');
+const { BURST_WINDOW_MS, createBurst, leftoverTabs } = require('./burst');
 const Grid = require('../media/compare-grid');
 const { parseFragment } = require('../media/inspect.js');
 const { findSidecars, MAX_BYTES: MAX_SUB_BYTES } = require('./sidecars');
-const rangecmd = lazy(() => require('./rangecmd')); // A-B frame export and ffmpeg command
-const exclusiveWrite = lazy(() => require('./exclusivewrite')); // create-only frame writes (no overwrite race)
+const rangecmd = lazy(() => require('./rangecmd'));
+const exclusiveWrite = lazy(() => require('./exclusivewrite'));
 const clipExport = lazy(() => require('./clipexport'));
 const { syntheticRefusal, compareClipJobs } = require('./clipsource');
-const membudget = require('../media/membudget.js'); // decoder pool and frame caches sized from the machine's memory
-const urlsource = lazy(() => require('./urlsource')); // Open Video URL… (docs/urls.md)
-const { createSettings, PREFS } = require('./settings'); // settings, player prefs, globalState fallback
-const { createOffers } = require('./offers'); // onboarding, hint, GPU test and remote ffmpeg offers
-const { createAssociations } = require('./associations'); // default viewer for MP4/WebM, file icons
-const { createFrameLink, isLocalVideo, hlsPlanText } = require('./framelink'); // frame links, native frame sizes
-const { createDebugCommands } = require('./debug-cmd'); // the VPE_LOG test hook (<log>.cmd)
-const { linkSimulatorFromEnv, effectiveRemoteName } = require('./link-sim'); // VPE_SIMULATE_LINK / VPE_SIMULATE_REMOTE
+const membudget = require('../media/membudget.js');
+const urlsource = lazy(() => require('./urlsource'));
+const { createSettings, PREFS } = require('./settings');
+const { createOffers } = require('./offers');
+const { createAssociations } = require('./associations');
+const { createFrameLink, isLocalVideo, hlsPlanText } = require('./framelink');
+const { createDebugCommands } = require('./debug-cmd');
+const { linkSimulatorFromEnv, effectiveRemoteName } = require('./link-sim');
 const { LinkSessionMemory } = require('./stream-adapt');
 const { watchFile } = require('./file-watch');
-const folderRail = require('./folder-rail'); // the folder rail, neighbours, Autoplay's next video, tab-swap handoff
+const folderRail = require('./folder-rail');
 
 const HIDE_SLOW_PLAYBACK_NOTICE = 'videoPreviewEnhanced.hideSlowPlaybackNotice';
 const HIDE_REDUCED_RES_NOTICE = 'videoPreviewEnhanced.hideReducedResNotice';
-/** The notices "Don't show again" hides for good, by the page's action id. */
 const NOTICE_KEYS = {
   hideSlowPlaybackNotice: HIDE_SLOW_PLAYBACK_NOTICE, hideReducedResNotice: HIDE_REDUCED_RES_NOTICE,
 };
 const VIEW_TYPES = ['videoPreviewEnhanced.player', 'videoPreviewEnhanced.playerOptional'];
-/** The webview panel type of a viewer a Compare command opens (not a custom editor: it has several files). */
 const COMPARE_VIEW_TYPE = 'videoPreviewEnhanced.compare';
 const SEQUENCE_VIEW_TYPE = 'videoPreviewEnhanced.sequence';
 const RECENT_KEY = 'videoPreviewEnhanced.compareRecent';
@@ -79,32 +71,21 @@ let storageDir = '';
 let toolsPromise = null;
 let extensionDir = '';
 let agentInstructionsPanel = null;
-let hwPromise = null; // hardware.detect(), once per session (Re-test detects again)
-let probeRun = null; // the running probe (one at a time)
-let probeChecked = false; // fingerprint compared this session
-let offers = null; // createOffers(), built in activate once globalState exists
-let speedsMem = null; // built-in speed records, written to globalState in batches
+let hwPromise = null;
+let probeRun = null;
+let probeChecked = false;
+let offers = null;
+let speedsMem = null;
 let speedsTimer = null;
 const POSITIONS_KEY = 'videoPreviewEnhanced.positions';
-// Schemes whose fsPath is the real file for this (workspace) extension host: local
-// files, and files on the remote machine in SSH/WSL/container windows.
 const FS_SCHEMES = new Set(['file', 'vscode-remote']);
-// Test logging and the debug command hook: only the VPE_LOG env var turns them on.
-// Never a setting: a workspace could point it at any file and run commands.
+// Only the VPE_LOG env var turns these on, never a setting: a workspace could point it at any file and run commands.
 const logFile = process.env.VPE_LOG || '';
-// Tests (with VPE_LOG only): decoder pool options for the webview, e.g. {"workers":4,"budget":1e9}.
 const debugPool = (() => { try { return logFile && process.env.VPE_POOL ? JSON.parse(process.env.VPE_POOL) : undefined; } catch { return undefined; } })();
-/**
- * The window kind that decides what this window can do (raw native frames, Live transcode, link-limited streaming).
- * vscode.env.remoteName, unless VPE_SIMULATE_REMOTE / VPE_SIMULATE_LINK pretend otherwise (src/link-sim.js). Real
- * remote paths, URIs and the host's own state keys keep using vscode.env.remoteName.
- */
+// Real remote paths, URIs and the host's own state keys keep using vscode.env.remoteName.
 const remoteName = () => effectiveRemoteName(vscode);
-/** VPE_SIMULATE_LINK: one slow / flaky link shared by every player and Compare panel (null when unset, the normal case). */
 let linkSim = null;
 const sessionLink = new LinkSessionMemory();
-// The open viewers (src/unified-viewer.js), the registry that says which one captures a newly opened video, and what
-// they get from this host (set in activate).
 const { FullscreenController } = require('./fullscreen-controller');
 const { VscodeWorkbench } = require('./vscode-workbench');
 
@@ -112,18 +93,12 @@ const unifiedViewers = new Set();
 let fullscreen;
 const unifiedRegistry = createUnifiedRegistry();
 let unifiedDeps = null;
-/** The viewer the user used last (export and subtitle commands act on it when no viewer is active). */
 let lastViewer = null;
 const clipExports = new WeakSet();
-/** Sound codecs whose WebCodecs decoder lagged in this VS Code session ('audio-aac', ...): the built-in decoder plays them from then on. */
 const wcFailed = new Set();
-// Frame links (vscode://<id>/open?…) waiting for their viewer: file URI string -> {t, frame}.
 const pendingGoto = new Map();
-// Folder navigation (src/folder-rail.js): the intent a new tab takes over (rail state, Autoplay), registered before
-// vscode.openWith, and the file metadata (ffprobe) the rails of every viewer share.
 const railHandoffs = folderRail.createHandoffs();
 const railMeta = folderRail.createMetaCache();
-/** ffprobe (cached by size and date) for the rail's Duration column and hover card; none in Restricted Mode. */
 async function railProbe(file, signal) {
   if (!vscode.workspace.isTrusted || config().decoder === 'builtin') return null;
   const t = await tools();
@@ -131,12 +106,10 @@ async function railProbe(file, signal) {
   const pr = await ff.probe(t, file, signal);
   return { duration: pr.duration, width: pr.video && pr.video.width, height: pr.video && pr.video.height, codec: pr.video && pr.video.codec };
 }
-/** The rail's remembered look (width, column, Playable formats), shared by every viewer. */
 const railPrefs = {
   get: () => globalState.get(folderRail.RAIL_PREFS_KEY),
   set: (v) => globalState.update(folderRail.RAIL_PREFS_KEY, v),
 };
-// How long a page may take to adopt a folder rail handed over to it (src/unified-viewer.js railHandoff).
 const ADOPT_MS = Number(process.env.VPE_ADOPT_MS) > 0 && logFile ? Number(process.env.VPE_ADOPT_MS) : 20000;
 const PENDING_GOTO_MS = 30e3; // a link's viewer normally opens within a second
 
@@ -153,9 +126,8 @@ const {
   gotoFrom, parseLink, parseCompareLink, remoteAuthority, localTarget, frameLink, nativeHeights, fitsView, nativeHeight, probeSummary, urlBase,
 } = createFrameLink({ vscode, config, decide, nativeTransport, probe, urlsource, parseFragment });
 
-const EXT_ID = 'gordon-vidal.video-preview-enhanced'; // publisher.name in package.json
+const EXT_ID = 'gordon-vidal.video-preview-enhanced'; // must match publisher.name in package.json
 
-/** Native ffmpeg: the setting, then a build downloaded by setup, then PATH. Null when absent. */
 function tools() {
   if (!toolsPromise) {
     probeChecked = false;
@@ -163,7 +135,6 @@ function tools() {
     // Remote windows: this host's build; an older install there may still be under the shared key.
     const managed = [globalState.get(managedKey()), globalState.get(remoteff.MANAGED_KEY)].find((m) => m && m.ffmpeg && fs.existsSync(m.ffmpeg));
     const useManaged = !c.ffmpegPath && managed && fs.existsSync(managed.ffmpeg);
-    // The tool check (three ffmpeg/ffprobe starts) is kept per binary in globalState (ff.locateTools).
     const cache = globalState ? { get: () => globalState.get(TOOLS_KEY), set: (rec) => globalState.update(TOOLS_KEY, rec) } : undefined;
     toolsPromise = ff.locateTools(useManaged ? managed.ffmpeg : c.ffmpegPath, useManaged ? managed.ffprobe : '', cache).then((t) => {
       if (t) t.source = c.ffmpegPath ? 'setting' : useManaged ? 'downloaded' : 'PATH';
@@ -174,10 +145,7 @@ function tools() {
   return toolsPromise;
 }
 
-// The last ffmpeg tool check (src/ffmpeg.js locateTools): { key, version, legacy, gpuFilters }.
 const TOOLS_KEY = 'videoPreviewEnhanced.toolsCheck';
-
-// ---- ffmpeg probe, built-in speed records, setup hint --------------------------
 
 function machine() {
   if (!hwPromise) {
@@ -192,21 +160,16 @@ function machine() {
   return hwPromise;
 }
 
-// The GPUs found last (hardware.detect(): a WMI / lspci query, nothing decodes), kept across sessions:
-// before any GPU test, they choose ffmpeg's method (decide.vendorMethod; docs/performance.md).
 function gpuCacheKey() { return hardware.gpuCacheKey(vscode.env.remoteName); }
 let hwKnown = null;
-// Detected again only when the stored record is older than this, or a method guessed from it produced no
-// picture (hwStale: a new GPU or driver); one PowerShell start (~0.3-1 s of CPU) per session otherwise.
+// One PowerShell start costs ~0.3-1 s of CPU.
 const HW_MAX_AGE_MS = 30 * 24 * 3600e3;
 let hwStale = false;
-// The first time ever, a video waits this long at most for the detection (it runs alongside ffprobe).
 const HW_WAIT_MS = 2500;
 
 // Linux: VA-API needs a DRM render node (hardware.detect() checks the same; the stored GPU record does not keep it).
 let vaapiNode = null;
 
-/** The GPUs for seek-bar preview sweeps (src/thumbhost.js): the stored ones, null while unknown or GPU decoding is off. */
 function previewGpu() {
   if (!config().gpuDecoding) return null;
   if (!hwKnown) { machine(); return null; }
@@ -214,11 +177,6 @@ function previewGpu() {
   return { ...hwKnown, vaapi: vaapiNode };
 }
 
-/**
- * The GPUs for choosing ffmpeg's method when no GPU test result fits (null when one does, or
- * GPU decoding is off): the stored ones at once (detected again in the background when they are
- * older than HW_MAX_AGE_MS or a guessed method failed), else the detection, waited for HW_WAIT_MS at most.
- */
 function gpusForMethod(t, c = config()) {
   if (!t || !c.gpuDecoding || probeRecordFor(t)) return Promise.resolve(null);
   if (hwKnown && !hwStale && Date.now() - (hwKnown.at || 0) < HW_MAX_AGE_MS) return Promise.resolve(hwKnown);
@@ -227,20 +185,11 @@ function gpusForMethod(t, c = config()) {
   return Promise.race([detecting.then(() => hwKnown, () => null), new Promise((r) => setTimeout(() => r(null), HW_WAIT_MS))]);
 }
 
-/**
- * Starts the GPU detection early (beside the ffmpeg lookup) when gpusForMethod would have to wait for it: GPU
- * decoding on and no fresh stored result. A GPU test record needs the tools, so it is not known here; it only
- * exists after a user-run test, which also stores the GPUs, so this costs nothing then. Nothing decodes.
- */
 function prefetchGpus(c = config()) {
   if (!c.gpuDecoding || (hwKnown && !hwStale && Date.now() - (hwKnown.at || 0) < HW_MAX_AGE_MS)) return;
   machine();
 }
 
-/**
- * Stored probe results that fit this ffmpeg (same build and path, same GPU switch).
- * The GPU test runs only on request ("Video Preview: Re-test ffmpeg").
- */
 function probeRecordFor(t) {
   const r = probe.latest(globalState);
   if (!r || !r.complete || !t) return null;
@@ -248,10 +197,6 @@ function probeRecordFor(t) {
   return r;
 }
 
-/**
- * Tests ffmpeg on this machine in the background (cancellable notification, low
- * priority, no windows) and stores the results. userAsked: say how it went.
- */
 function runProbeUi(t, hw, { userAsked = false, reload = null } = {}) {
   if (probeRun) return probeRun;
   const gpu = config().gpuDecoding;
@@ -262,8 +207,7 @@ function runProbeUi(t, hw, { userAsked = false, reload = null } = {}) {
     return probe.runProbe({
       tools: t, hw, clipDir: path.join(extensionDir, 'media', 'probe'), maxHeight: config().nativeMaxHeight,
       methods: gpu ? undefined : ['none'], signal: abort.signal, log,
-      // Not while native ffmpeg plays: both would slow down (4K HEVC played at 6 instead of 15 fps
-      // under a running probe on the Core Ultra laptop), and the probe's timings would be too low.
+      // Not while native ffmpeg plays: 4K HEVC fell from 15 to 6 fps under a probe, and its timings read too low.
       idle: async () => {
         for (let said = false; !abort.signal.aborted && [...unifiedViewers].some((v) => v.busy()); said = true) {
           if (!said) { log('ffmpeg probe: waiting while native playback runs'); progress.report({ message: 'waiting while a video plays' }); }
@@ -278,7 +222,6 @@ function runProbeUi(t, hw, { userAsked = false, reload = null } = {}) {
     await probe.save(globalState, rec);
     log(probe.table(rec));
     if (userAsked) {
-      // Offered on a slow video (maybeOfferProbe): its method changes on the next open, or now with a reload.
       const again = reload && !reload.disposed ? 'Reopen video' : null;
       vscode.window.showInformationMessage(`Video Preview: ${probeSummary(rec)}${again ? ' The new method applies when a video opens.' : ''}`, ...(again ? [again] : []), 'Show Details').then((p) => {
         if (p === 'Show Details') out.show();
@@ -294,7 +237,6 @@ function runProbeUi(t, hw, { userAsked = false, reload = null } = {}) {
   return probeRun;
 }
 
-/** "Video Preview: Re-test ffmpeg": detect the GPU again and run the probe. */
 async function retestFfmpeg() {
   toolsPromise = null;
   hwPromise = null;
@@ -312,7 +254,6 @@ function speeds() {
   return speedsMem || globalState.get(decide.SPEED_KEY) || {};
 }
 
-/** A built-in decode speed sample from a player: stored per class (written at most every 15 s). */
 function recordSpeed(sample) {
   speedsMem = decide.recordSpeed(speeds(), sample);
   if (!speedsTimer) {
@@ -325,39 +266,24 @@ function flushSpeeds() {
   if (speedsMem) globalState.update(decide.SPEED_KEY, speedsMem);
 }
 
-/**
- * Raw frames from a native decoder cross from the extension host to the webview.
- * That's fine on this machine and in WSL, too much for SSH and containers.
- */
+// Raw native frames are fine locally and in WSL, too much for SSH and containers.
 function nativeAllowedHere() {
   const remote = remoteName();
   return !remote || remote === 'wsl';
 }
 
-/**
- * How native frames reach the player (src/frameserver.js, docs/performance.md): the
- * localhost frame server in a local window ('http', with postMessage as the automatic fallback),
- * postMessage in remote windows (WSL included: 127.0.0.1 there is the remote side). Tests (VPE_LOG
- * only) can pick another with VPE_NATIVE_TRANSPORT: message, http, ws, or fail (a channel the
- * player can't open, to exercise the fallback).
- */
+// postMessage in remote windows: in WSL, 127.0.0.1 is the remote side.
 function nativeTransport() {
   if (remoteName()) return 'message';
   const t = logFile ? process.env.VPE_NATIVE_TRANSPORT : '';
   return /^(message|http|ws|fail)$/.test(t || '') ? t : 'http';
 }
 
-/** Proxy for downloads: http.proxy / HTTPS_PROXY tunnelled here; otherwise VS Code's own routing applies. */
 function proxyAgent() {
   const h = vscode.workspace.getConfiguration('http');
   return proxy.agentFactory({ proxy: h.get('proxy') || '', strictSSL: h.get('proxyStrictSSL', true), env: process.env });
 }
 
-/**
- * "Use an ffmpeg I already have…": ffmpeg(.exe), a folder holding it (bin/ is searched),
- * or an archive (unpacked into the extension's storage). Validated, saved to the
- * machine-scoped ffmpegPath setting. kind: 'file' or 'folder'. True when one was set.
- */
 async function pickLocalFfmpeg(kind) {
   const win = process.platform === 'win32';
   const f = await vscode.window.showOpenDialog(kind === 'folder'
@@ -377,21 +303,13 @@ async function pickLocalFfmpeg(kind) {
   return true;
 }
 
-/** globalState key of the downloaded build: per host in remote windows (globalState is shared with the client). */
+// Per host in remote windows: globalState is shared with the client.
 function managedKey() { return remoteff.managedKey(vscode.env.remoteName); }
 
-/** This extension host's OS and CPU; tests (VPE_LOG only) emulate a Linux remote with VPE_TEST_PLATFORM / VPE_TEST_ARCH. */
 function hostPlatform() { return (logFile && process.env.VPE_TEST_PLATFORM) || process.platform; }
 function hostArch() { return (logFile && process.env.VPE_TEST_ARCH) || process.arch; }
-/** BtbN's release URL; tests (VPE_LOG only) point VPE_BTBN_URL at a fake server on 127.0.0.1. */
 function buildBase() { return (logFile && process.env.VPE_BTBN_URL) || undefined; }
 
-/**
- * Downloads build into this host's extension folder (in a remote window: the remote's, with only
- * ffmpeg and ffprobe unpacked), with progress and cancel, and records it. On a blocked network it
- * offers the user's own ffmpeg or the link. Returns the install, 'picked', or null (cancelled).
- * Other errors throw.
- */
 async function downloadManaged(build) {
   const remote = vscode.env.remoteName;
   const abort = new AbortController();
@@ -422,7 +340,6 @@ async function downloadManaged(build) {
   return res;
 }
 
-/** Picks the Linux build for this host's CPU, downloads it into the extension's folder here, and reloads open players. */
 async function downloadRemoteFfmpeg() {
   const host = os.hostname();
   setup.setAgentFor(proxyAgent());
@@ -450,7 +367,6 @@ async function downloadRemoteFfmpeg() {
 
 const DRIVER_NOTICE_KEY = 'videoPreviewEnhanced.nvencDriverNotice';
 
-/** Shows a one-time notice per ffmpeg binary + NVIDIA driver when NVENC refuses an older driver. */
 function maybeShowDriverNotice(t, enc, nvidiaDriver) {
   const notice = enc.driverNotice;
   if (!notice || !globalState) return;
@@ -461,7 +377,6 @@ function maybeShowDriverNotice(t, enc, nvidiaDriver) {
   // Recorded before it shows: every answer, closing included, means "not again for this ffmpeg + driver".
   seen[key] = Date.now();
   globalState.update(DRIVER_NOTICE_KEY, seen).then(undefined, () => {});
-  // In a Remote-SSH / container window this extension host, its ffmpeg and the driver are on the remote machine.
   const remote = vscode.env.remoteName && vscode.env.remoteName !== 'wsl';
   const model = driverNoticeUi.driverNotice({
     notice, installedDriver: nvidiaDriver, host: remote ? os.hostname() : null, otherGpuEncoder: !!enc.hw,
@@ -470,7 +385,6 @@ function maybeShowDriverNotice(t, enc, nvidiaDriver) {
   driverNoticeUi.showDriverNotice(vscode, model, { setupFfmpeg: () => setupFfmpeg({ driverNotice: notice }) }).catch((e) => log(`driver notice: ${e.stack || e}`));
 }
 
-/** Shared hardware-first stream selection for the player and Compare. */
 async function transcodeOptions(t, pr, c, remote, reprobe = true) {
   const hw = await machine().catch(() => null);
   const nvidiaDriver = hw && hw.nvidiaDriver;
@@ -489,11 +403,6 @@ async function transcodeOptions(t, pr, c, remote, reprobe = true) {
   };
 }
 
-/**
- * Asks before downloading, showing exactly what comes from where (2026-11-20): the file's address
- * and checksum, licence, size and the target folder; "Show source" opens the release page in the
- * browser and asks again. Returns true for Download.
- */
 async function confirmDownload(build) {
   const f = build.files[0] || {};
   const SHOW = 'Show source';
@@ -514,11 +423,7 @@ async function confirmDownload(build) {
   }
 }
 
-/**
- * Setup for the optional native decoder: a build matched to this machine, or the user's own.
- * @param {{ driverNotice?: any, fromGuide?: boolean }} [opts] driverNotice: the NVENC driver mismatch that led here;
- *   fromGuide: called from the setup walkthrough (confirm an already-working ffmpeg and move on instead of opening the picker).
- */
+/** @param {{ driverNotice?: any, fromGuide?: boolean }} [opts] */
 async function setupFfmpeg(opts = {}) {
   if (vscode.env.remoteName && vscode.env.remoteName !== 'wsl' && remoteff.supported(hostPlatform(), hostArch())) {
     return downloadRemoteFfmpeg();
@@ -535,8 +440,6 @@ async function setupFfmpeg(opts = {}) {
     return { info, t, build, buildError };
   });
   const { info, t, build, buildError } = state;
-  // No ffmpeg on PATH: look where it is usually installed first, and offer the download only when
-  // nothing is found (2026-11-20: the first popup never mentions a download).
   if (!t) {
     const found = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Video Preview: looking for ffmpeg on this computer…' },
       () => localff.findInstalled().catch(() => null));
@@ -571,8 +474,6 @@ async function setupFfmpeg(opts = {}) {
   const now = t ? `${t.version.replace(/ Copyright.*/, '')} [${t.source}]` : 'not installed — the built-in decoder plays everything up to about 1080p';
   const driverNotice = build ? (opts.driverNotice || transcodeProbe.knownDriverNotice(t, globalState, info.nvidiaDriver)) : null;
   const dlItem = build ? setup.downloadItem({ build, found: t, nvidiaDriver: info.nvidiaDriver, driverNotice }) : null;
-  // From the walkthrough: when a working ffmpeg is already present and no driver-mismatch download is recommended,
-  // confirm it and let the walkthrough advance instead of opening a download-first picker.
   if (opts.fromGuide && t && (!dlItem || !dlItem.recommended)) {
     vscode.window.showInformationMessage(`Video Preview: using ffmpeg already on this computer (${t.version.replace(/ Copyright.*/, '')}).`);
     return;
@@ -595,8 +496,6 @@ async function setupFfmpeg(opts = {}) {
     const blocked = buildError && proxy.looksBlocked({ message: buildError });
     items.push({ id: 'none', label: '$(warning) No ffmpeg download available', detail: `${buildError}${blocked ? ' (blocked? set http.proxy, or download ffmpeg in a browser and use it below)' : ''}` });
   }
-  // When ffmpeg is already installed but has an NVENC driver mismatch, put Keep right below the recommended download
-  // so both real choices (download matching build vs. keep existing ffmpeg) are visible together.
   if (mismatch && !keepFirst) items.push(keepItem);
   items.push({
     id: 'pickFile', label: '$(file-binary) Use an ffmpeg I already have…', description: process.platform === 'win32' ? 'ffmpeg.exe, or a downloaded .zip / .7z' : 'ffmpeg, or a downloaded archive',
@@ -641,28 +540,24 @@ async function setupFfmpeg(opts = {}) {
   return finishSetup();
 }
 
-/** After a setup step: look for ffmpeg again, say so, and reopen the open videos with it. */
 async function finishSetup() {
   toolsPromise = null;
   const nt = await tools();
   vscode.window.showInformationMessage(nt ? `Video Preview: ffmpeg is set up (${nt.version.replace(/ Copyright.*/, '')}).` : 'Video Preview: ffmpeg not found yet');
   reloadViewers('ffmpeg changed');
-  // No automatic GPU test after setup either; "Video Preview: Re-test ffmpeg" runs it on request.
+  // No automatic GPU test after setup: "Re-test ffmpeg" runs it on request.
 }
 
-/** The bundled decode-only libav.js build (media/libav-vpe, LGPL). */
 function libavBuild(extUri) {
   const dir = vscode.Uri.joinPath(extUri, 'media', 'libav-vpe');
   const loader = fs.readdirSync(dir.fsPath).find((n) => /^libav-[\d.]+-vpe\.js$/.test(n));
   return { dir, loader, variant: 'vpe' };
 }
 
-/** The viewer the export and subtitle commands act on: the active one, else the one used last. */
 function activeViewer() {
   return [...unifiedViewers].find((v) => v.panel.active) || (lastViewer && !lastViewer.disposed ? lastViewer : null);
 }
 
-/** Export commands: ask the active viewer for its A-B range (it replies with 'exportRange', 'ffmpegRange' or 'clipRange'). */
 function askRange(then) {
   const v = activeViewer();
   const first = v && v.session.clips[0];
@@ -680,15 +575,11 @@ function askClipRange(compare) {
   else vscode.window.showInformationMessage('Video Preview: open a video or Compare and mark an A-B range first.');
 }
 
-/** A viewer's file clips, all reloaded (ffmpeg was set up, downloaded or changed). @param {string} why */
+/** @param {string} why */
 function reloadViewers(why) {
   for (const v of unifiedViewers) v.reloadAll(why).catch((e) => log(`reload (${why}) failed: ${e && e.message || e}`));
 }
 
-/**
- * A-B clip export (src/clipexport.js) of a viewer's clip: native ffmpeg cuts the file. `clip` is the clip the page's
- * range is for. One export per viewer at a time.
- */
 async function exportClips(viewer, clip, jobs, compare = false) {
   if (clipExports.has(viewer)) return;
   const source = clip && clip.uri;
@@ -703,7 +594,6 @@ async function exportClips(viewer, clip, jobs, compare = false) {
   const live = viewer.session.clips.flatMap((c, i) => (viewer.decoderKind(c.id) === 'stream' ? [i] : []));
   const refusal = syntheticRefusal(jobs, live, compare);
   if (refusal) {
-    // Marks without source timestamps: refuse before any ffmpeg work, and offer the switch in one click.
     const answer = await vscode.window.showWarningMessage(refusal.message, ...(refusal.label ? [refusal.label] : []));
     if (answer && answer === refusal.label && !viewer.disposed) {
       if (refusal.tiles.length) viewer.useOriginalVideo();
@@ -744,17 +634,11 @@ async function exportClips(viewer, clip, jobs, compare = false) {
   }
 }
 
-/**
- * Memory budgets for this machine (media/membudget.js): from os.totalmem() and os.freemem() in local
- * windows. Remote windows: null (this host is the remote machine; the webview sizes from its own
- * navigator.deviceMemory). Tests (VPE_LOG only): VPE_TOTALMEM emulates a machine with that many bytes.
- */
 function memBudgets(forNative = false) {
   const emulated = logFile && Number(process.env.VPE_TOTALMEM) > 0 ? Number(process.env.VPE_TOTALMEM) : 0;
   // WSL's native queue lives on the host, even though its webview is on the client.
   if (!emulated && remoteName() && !(forNative && nativeAllowedHere())) return null;
-  // macOS reports only wholly free pages (its file cache counts as used), so a healthy Mac would look
-  // nearly full: size it from the total alone (review 2026-11-19-3 M4).
+  // macOS counts its file cache as used, so a healthy Mac looks nearly full: size from the total alone.
   const free = process.platform === 'darwin' ? undefined : os.freemem();
   return membudget.budgets(emulated ? membudget.basisGB(emulated) : membudget.basisGB(os.totalmem(), free));
 }
@@ -764,16 +648,9 @@ function nativeQueue() { return (memBudgets(true) || membudget.budgets(null)).na
 let T_ACTIVATE = 0;
 let T_ACTIVATED = 0;
 
-// ---- Open Video URL… (src/urlsource.js, docs/urls.md) ----
-
-/** The webview panel type of a URL player (not a custom editor: there is no file). */
 const URL_VIEW_TYPE = 'videoPreviewEnhanced.url';
 
-/**
- * Asks for a URL in VS Code's own input (the recent list first, when there is one). The URL only ever
- * comes from here: typed, pasted (the clipboard pre-fills the box when it holds an http(s) URL, for the
- * user to confirm) or picked from URLs entered here before. Resolves the checked URL or undefined.
- */
+// The URL only ever comes from this input box (typed, pasted or picked), never from a command link or a page.
 async function promptUrl() {
   const recent = urlsource.recentUrls(globalState);
   if (recent.length) {
@@ -785,7 +662,7 @@ async function promptUrl() {
     if (pick.url) return pick.url;
   }
   let clip = '';
-  try { clip = (await vscode.env.clipboard.readText()).trim(); } catch { /* no clipboard */ }
+  try { clip = (await vscode.env.clipboard.readText()).trim(); } catch {}
   const text = await vscode.window.showInputBox({
     title: 'Open Video URL',
     prompt: 'A direct link to a video file (MP4, WebM, MKV…) or an HLS (.m3u8) / DASH (.mpd) stream. http:// and https:// only.',
@@ -800,20 +677,17 @@ async function promptUrl() {
   return c.url;
 }
 
-/** The first workspace folder (a default for dialogs of URL players, which have no folder), or undefined. */
 function workspaceFolder() {
   const f = vscode.workspace.workspaceFolders;
   return f && f.length ? f[0].uri : undefined;
 }
 
-/** Network options for src/urlsource.js: proxy (http.proxy / HTTPS_PROXY, like the ffmpeg download) and the variant cap. */
 function netOpts() {
   const h = vscode.workspace.getConfiguration('http');
   const cfg = { proxy: h.get('proxy') || '', strictSSL: h.get('proxyStrictSSL', true), env: process.env };
   return { agentFor: proxy.agentFactory(cfg), proxyFor: (u) => proxy.proxyFor(u, cfg), maxHeight: 1080 };
 }
 
-/** The first 256 KB of an HLS plan's stream (init segment and first segment), for urlsource.streamStart. */
 async function firstBytes(plan, opts) {
   const pl = plan.playlist;
   const s = pl.segments[0];
@@ -828,11 +702,6 @@ async function firstBytes(plan, opts) {
   return Buffer.concat([init, await get(s.url, s.range, 256 * 1024)]);
 }
 
-/**
- * Opens a viewer panel for a URL the user entered (checked again here). where: 'active' (this editor group),
- * 'side' (the group beside it, as VS Code's "Open to the Side") or 'window' (a new window: the panel opens
- * here, then VS Code moves it with workbench.action.moveEditorToNewWindow).
- */
 async function openUrl(context, url, where = 'active') {
   const c = urlsource.checkUrl(url);
   if (c.error) { vscode.window.showWarningMessage(`Video Preview: ${c.error}`); return undefined; }
@@ -891,14 +760,10 @@ async function openLocalVideo(where, clicked) {
   }
 }
 
-/** Open Together (src/burst.js): videos VS Code opens within a moment of each other become one viewer. */
 let burst = null;
-/** The viewer a panel hosts (a burst can catch a video whose tab already became a viewer). */
 const panelViewers = new WeakMap();
-/** Tests (VPE_LOG only): the next Start Compare's open dialog result. */
 let testCompareFiles;
 
-/** First start after install: open the setup guide once (walkthrough.shouldOpenGuide says when). */
 function maybeOpenSetupGuide() {
   const ctx = {
     opened: globalState.get(walkthrough.GUIDE_KEY),
@@ -911,11 +776,6 @@ function maybeOpenSetupGuide() {
   vscode.commands.executeCommand('videoPreviewEnhanced.openSetupGuide').then(undefined, (e) => log(`setup guide failed: ${e && e.message || e}`));
 }
 
-/**
- * A setup guide step's Next / Got it / Skip / Done button: mark the step done and show the next step this window has,
- * or close the guide after the last one. `id` comes from the button's command link.
- * Skipping the ffmpeg step explicitly declines the first-video ffmpeg popup too (people who close the tour still get it).
- */
 async function setupNext(context, id, { skipped = true } = {}) {
   if (typeof id !== 'string' || !/^[\w-]{1,40}$/.test(id)) return;
   if (id === 'ffmpeg' && skipped) {
@@ -929,7 +789,6 @@ async function setupNext(context, id, { skipped = true } = {}) {
     { category: `${EXT_ID}#${walkthrough.WALKTHROUGH_ID}`, step: next }, false);
 }
 
-/** Pick the Live transcode mode (Auto / Always / Off) in a list, with the setting's own one-line explanations. */
 async function chooseTranscode(context) {
   // contributes.configuration may be one object or a list of them
   const props = [].concat(context.extension.packageJSON.contributes.configuration)
@@ -968,17 +827,14 @@ function activate(context) {
     downloadRemoteFfmpeg,
     openSettings: (id) => vscode.commands.executeCommand('workbench.action.openSettings', id),
     hostPlatform, hostArch, hostname: () => os.hostname(),
-    // The GPU test pauses what plays through native ffmpeg ('pauseForTest').
     sessions: { [Symbol.iterator]: () => [...unifiedViewers].map((v) => ({
       native: v.session.clips.some((c) => v.decoderKind(c.id) === 'native'), disposed: v.disposed, post: (m) => v.post(m),
     }))[Symbol.iterator]() },
   });
-  // A method guessed from the stored GPUs produced no picture: maybe another GPU or driver now; detect again.
   onGuessFailed(() => { hwStale = true; hwPromise = null; });
   storageDir = context.globalStorageUri.fsPath;
   extensionDir = context.extensionUri.fsPath;
   burst = createBurst({
-    // Tests (VPE_BURST_MS): a shorter window.
     windowMs: Number(process.env.VPE_BURST_MS) > 0 ? Number(process.env.VPE_BURST_MS) : BURST_WINDOW_MS,
     max: maxVideos, onBurst: (b) => openBurst(context, b),
   });
@@ -1032,12 +888,11 @@ function activate(context) {
     vscode.commands.registerCommand('videoPreviewEnhanced.makeDefault', () => makeDefault(true)),
     vscode.commands.registerCommand('videoPreviewEnhanced.undoDefault', () => undoDefault()),
     vscode.commands.registerCommand('videoPreviewEnhanced.openSetupGuide', () => vscode.commands.executeCommand('workbench.action.openWalkthrough', `${EXT_ID}#${walkthrough.WALKTHROUGH_ID}`, false)),
-    // Setup guide buttons (package.json walkthrough): Next / Got it / Done on every step, and ffmpeg setup that moves on.
     vscode.commands.registerCommand('videoPreviewEnhanced.setupNext', (id) => setupNext(context, id)),
     vscode.commands.registerCommand('videoPreviewEnhanced.setupFfmpegFromGuide', async (id) => {
       await setupFfmpeg({ fromGuide: true });
       toolsPromise = null;
-      if (await tools()) await setupNext(context, id, { skipped: false }); // set up (or already there): on to the next step
+      if (await tools()) await setupNext(context, id, { skipped: false });
     }),
     vscode.commands.registerCommand('videoPreviewEnhanced.chooseTranscode', () => chooseTranscode(context)),
     // Types the skills.sh install command into a terminal without running it: the user sees what runs and presses Enter.
@@ -1085,26 +940,21 @@ function activate(context) {
       vscode.window.showInformationMessage('Video Preview: open a video first, then load subtitles for it.');
       return undefined;
     }),
-    // ---- A-B export: the page answers 'abQuery' with its range, then the host runs it ----
     vscode.commands.registerCommand('videoPreviewEnhanced.exportRange', () => askRange('export')),
     vscode.commands.registerCommand('videoPreviewEnhanced.copyFfmpegRange', () => askRange('ffmpeg')),
     vscode.commands.registerCommand('videoPreviewEnhanced.exportVideoRange', () => askClipRange(false)),
     vscode.commands.registerCommand('videoPreviewEnhanced.exportCompareVideoRange', () => askClipRange(true)),
-    // ---- Compare: more videos into a viewer ----
     vscode.commands.registerCommand('videoPreviewEnhanced.startCompare', (uri, uris) => compareSelection(context, uri, uris)),
     vscode.commands.registerCommand('videoPreviewEnhanced.addToCompare', (uri, uris) => compareSelection(context, uri, uris)),
     vscode.commands.registerCommand('videoPreviewEnhanced.compareFolder', (uri, uris) => compareSelection(context, uri, uris)),
     vscode.commands.registerCommand('videoPreviewEnhanced.compare', (uri, uris) => compareList(context, uri, uris)),
     vscode.commands.registerCommand('videoPreviewEnhanced.compareWith', (uri, opts) => compareWith(context, uri, opts)),
     vscode.commands.registerCommand('videoPreviewEnhanced.addToCompareFromPlayer', (uri) => addToCompareFromPlayer(uri)),
-    // Add from Explorer is the viewer's Capture: the next videos opened join it instead of opening their own tab.
     vscode.commands.registerCommand('videoPreviewEnhanced.addFromExplorer', () => {
       const v = activeViewer();
-      if (isFileViewer(v)) v.session.setCapture(!v.session.capture); // a URL or an image sequence compares with nothing
+      if (isFileViewer(v)) v.session.setCapture(!v.session.capture);
     }),
     vscode.commands.registerCommand('videoPreviewEnhanced.stopAddFromExplorer', () => stopCapture('stopped')),
-    // Switching to a text editor ends Add Mode (docs/PRODUCT.md "Add Mode"); a video opening in a tab of its own does not.
-    // Other editors (a video tab, an image, Settings) end it too: watchTabs. A video opened as text is captured there.
     ...[vscode.window.onDidChangeActiveTextEditor && vscode.window.onDidChangeActiveTextEditor((editor) => {
       if (!editor) return;
       const doc = editor.document && editor.document.uri;
@@ -1115,7 +965,6 @@ function activate(context) {
       if (e.affectsConfiguration('videoPreviewEnhanced.ffmpegPath')) toolsPromise = null;
       if (e.affectsConfiguration('videoPreviewEnhanced.gpuDecoding')) probeChecked = false;
       if (e.affectsConfiguration('videoPreviewEnhanced.overrideFileIcons')) fileIcons({ force: true });
-      // Docked or overlaid: the same rail, another class; every open viewer follows at once.
       if (e.affectsConfiguration('videoPreviewEnhanced.folderRail.layout')) {
         const layout = config().railLayout;
         for (const v of unifiedViewers) v.post({ type: 'rail', op: 'layout', layout });
@@ -1128,7 +977,6 @@ function activate(context) {
         || e.affectsConfiguration('videoPreviewEnhanced.remoteStream')) {
         const c = config();
         if (e.affectsConfiguration('videoPreviewEnhanced.transcodeMaxBitrate')) {
-          // One stream in a panel takes the cap itself; several share it (src/unified-viewer.js resizeDecoders).
           for (const v of unifiedViewers) {
             const streams = v.session.clips.filter((x) => v.decoderKind(x.id) === 'stream');
             const s = streams.length === 1 ? v.decoderOf(streams[0].id) : null;
@@ -1149,7 +997,6 @@ function activate(context) {
   autoDefault();
   fileIcons();
 
-  // ---- what every viewer gets from this host (src/unified-viewer.js o.deps) ----
   unifiedDeps = {
     log, engineCfg: (w) => engineCfg(context, w), nativeFor, nativeTransport, nativeQueue, rotationOf,
     fitTiles: () => fitsView(config()),
@@ -1193,25 +1040,22 @@ function activate(context) {
     openFolderFile: (viewer, target, opts) => openFolderFile(viewer, target, opts),
     fullscreen: (viewer) => fullscreen.toggle(viewer),
     fullscreenAnswer: (viewer, answer) => fullscreen.confirm(viewer, answer),
-    // No ffmpeg yet: the first-open popup, or in an SSH / container window the download offer, once a video's page shows.
     onReady: (viewer) => {
       fullscreen.sync(viewer);
       offers.maybeOnboard().catch((e) => log(`onboarding failed: ${e && e.message || e}`));
       if (vscode.env.remoteName) offers.maybeOfferRemoteFfmpeg(speedStateOf(viewer)).catch((e) => log(`remote ffmpeg offer: ${e && e.stack || e}`));
     },
     adoptMs: ADOPT_MS,
-    // VPE_SIMULATE_LINK (tests): every panel's native traffic shares one slow link.
     link: (name) => (linkSim ? linkSim.wrapChannel(name) : null),
     debug: !!logFile, remote: !!vscode.env.remoteName,
   };
 
-  // Test hook: with VPE_LOG set, JSON lines appended to <log>.cmd are sent to open viewers or run as commands.
   createDebugCommands({
     vscode, fs, log, logFile, viewers: unifiedViewers, frameserver, remotestream, setPickHook, openUrl,
     popupShown: () => offers?.popupShown() ?? 0, onboardingDecisions: () => offers?.onboardingDecisions() ?? 0,
     onboardingPending: () => offers?.onboardingPending() ?? false, resetOffers: () => offers?.reset(),
     resetLinkSimulator, linkStats: () => linkSim?.stats() ?? null, openLink: (uri) => openLink(context, uri),
-    resetTools: () => { toolsPromise = null; }, // PATH may have gained or lost ffmpeg
+    resetTools: () => { toolsPromise = null; },
     setCompareFiles: (files) => { testCompareFiles = files; },
     replaceClip: async (viewer, index, uri) => {
       const old = viewer.session.clips[index];
@@ -1225,9 +1069,6 @@ function activate(context) {
   if (logFile) log(`activated: module load ${T_ACTIVATE - T_LOAD} ms, activate() ${T_ACTIVATED - T_ACTIVATE} ms, pid ${process.pid}`);
 }
 
-// ---- the decoder config and the native decision, per clip ----
-
-/** The page's decoder config (media/engine.js cfg), shared by every clip of a viewer. */
 function engineCfg(context, w) {
   const c = config();
   const build = libavBuild(context.extensionUri);
@@ -1239,23 +1080,15 @@ function engineCfg(context, w) {
     remote: !!remoteName(), whenSlow: c.whenSlow, fastWhenBehind: c.fastWhenBehind, debug: !!logFile,
     wcFailed: [...wcFailed],
     pool: debugPool,
-    mem: memBudgets(), // the whole machine's; the page shares it among the clips it shows
+    mem: memBudgets(),
     hdrOutput: c.hdrOutput,
-    packetCacheMB: c.liveTranscodeCacheMB, // 0: off (media/engine.js onStreams)
-    // Tests (VPE_LOG only): VPE_HDR_FORCE=1 takes the HDR output path on an SDR display.
+    packetCacheMB: c.liveTranscodeCacheMB,
     hdrForce: !!logFile && process.env.VPE_HDR_FORCE === '1',
-    // Benches (VPE_LOG only): VPE_THUMB_PASS=0 keeps the background seek-bar preview pass off.
     ...(logFile && process.env.VPE_THUMB_PASS === '0' ? { thumbPass: false } : {}),
-    // Tests (VPE_LOG only): VPE_NO_WEBGL=1 makes the decoder fail as on a machine without WebGL2 (the error screen).
     noWebgl: !!logFile && process.env.VPE_NO_WEBGL === '1',
   };
 }
 
-/**
- * Native ffmpeg or Live transcode for a file (src/unified-viewer.js prepareClip): the probe, the transcode policy and
- * the decoder rule. Null: the built-in decoder. `tile`: the tile's picture size when known (Live transcode's height).
- * `o.compare`: the file shows beside others (Compare's transcode policy); a single video in its tab does not.
- */
 async function nativeFor(file, transport, tile, o = {}) {
   const c = config();
   const remote = remoteName();
@@ -1274,11 +1107,9 @@ async function nativeFor(file, transport, tile, o = {}) {
       mode: c.transcode, remote, video: pr.video, compare: !!(o && o.compare),
       maxBitrateMbps: c.transcodeMaxBitrate, viewHeight: tile && tile.h, toneMap: transcodeArgs.toneMapSupport(t.gpuFilters),
     });
-    // Each clip decides on its own (codec, bit rate): say why, so a mixed grid can be explained from the log.
     if (decision.action !== 'stream') log(`${name}: live transcode skipped: ${decision.reason}`);
     else {
       const stream = await transcodeOptions(t, pr, c, remoteLink, false);
-      // Policy chose it; whether it runs depends on an encoder being available.
       log(stream ? `[${name}] decoder: remote stream (${stream.encoder}): ${decision.reason}`
         : `[${name}] live transcode chosen (${decision.reason}) but no encoder is available: falling back`);
       if (stream) return { tools: t, probed: pr, maxHeight: maxStreamHeight, stream };
@@ -1292,18 +1123,12 @@ async function nativeFor(file, transport, tile, o = {}) {
     failed, gpu: c.gpuDecoding, maxHeight,
     transport: transport === 'message' ? 'message' : 'stream',
   });
-  // Tests (VPE_LOG only): VPE_NATIVE_METHOD holds ffmpeg's method (cuda, d3d11va, auto, none…), as a stored probe would.
   const forced = logFile ? process.env.VPE_NATIVE_METHOD : '';
   const method = forced && d.use === 'native' ? forced : d.method;
   log(`[${name}] decoder: ${d.use === 'native' ? `native ffmpeg (${method})` : 'built-in'}: ${d.reason}`);
   return { tools: d.use === 'native' ? t : null, probed: pr, method, methodGuessed: !!d.guessed, maxHeight, messageMaxHeight, reason: d.reason };
 }
 
-/**
- * Native ffmpeg failed on a file (the viewer plays it in the page from now on). Remembered only when ffmpeg ran and
- * rejected the media; otherwise the tools are looked up again (the next window checks them instead of trusting the
- * stored check).
- */
 async function nativeFailed(c, error, rejectedMedia) {
   log(`[${c.label}] native ffmpeg can't play this file (${error && error.message || error}); using the built-in decoder`);
   globalState.update(TOOLS_KEY, undefined).then(undefined, () => {});
@@ -1312,15 +1137,14 @@ async function nativeFailed(c, error, rejectedMedia) {
       const st = fs.statSync(c.fsPath);
       await globalState.update(decide.FAILED_KEY, decide.addFailed(globalState.get(decide.FAILED_KEY), c.fsPath, st, String(error || '')));
       return;
-    } catch { /* gone: nothing to remember */ }
+    } catch {}
   }
   toolsPromise = null;
 }
 
-/** A Live transcode stream for a clip whose decision has one (src/unified-viewer.js startStream). */
 function createStream(c, o) {
   const d = o.decision;
-  // The GPU encoder session budget is host-wide (src/gpu-sessions.js): the setting applies to the streams started from now.
+  // The GPU encoder session budget is host-wide: the setting applies to streams started from now on.
   require('./gpu-sessions').sessions.setLimit(config().gpuEncoderSessions);
   const stream = new remotestream.EncodedStream({
     ...d.stream, tools: d.tools, file: c.fsPath, probed: d.probed, hidden: o.hidden, rotation: o.rotation || 0,
@@ -1333,36 +1157,27 @@ function createStream(c, o) {
   return stream;
 }
 
-/** Live transcode mode, max bitrate or default resolution from the ⚙ panel (machine-scoped settings). */
 async function setTranscodePref(m) {
   if (m.mode !== undefined && transcodePolicy.MODES.includes(m.mode)) await setSetting('transcode', m.mode, vscode.ConfigurationTarget.Global);
   if (m.maxBitrateMbps !== undefined) {
     await setSetting('transcodeMaxBitrate', Math.max(0, Number(m.maxBitrateMbps) || 0), vscode.ConfigurationTarget.Global);
   }
-  // Save as default: new clips start at it; open ones keep their own resolution.
   if (m.resolution !== undefined) {
     await setSetting('transcodeResolution', transcodePolicy.resolutionOf(m.resolution), vscode.ConfigurationTarget.Global);
   }
 }
 
-/**
- * Whether the page may offer the ffmpeg setup (status pill) and mention ffmpeg (toast): offered when it isn't
- * installed, in a local trusted window, unless "Don't Show Again". Restricted Mode runs no ffmpeg at all.
- */
 async function ffmpegState() {
   const t = vscode.workspace.isTrusted ? await tools() : null;
   const h = globalState.get(decide.HINT_KEY) || {};
   return { installed: !!t, offer: !t && !vscode.env.remoteName && vscode.workspace.isTrusted && !h.never, mb: setup.downloadSizeMB() };
 }
 
-// ---- URL clips (src/unified-sources.js createUrlDecoder) ----
-
-/** What a URL clip's decoder needs from this host. @param {any} c @param {any} io */
+/** @param {any} c @param {any} io */
 function urlDeps(c, io) {
   const url = c.source && c.source.url;
   return {
     urlsource, netOpts,
-    // Native ffmpeg where it may run: not with the builtin setting, in Restricted Mode or where frames cross a link.
     tools: async () => {
       const cfg = config();
       return cfg.decoder !== 'builtin' && vscode.workspace.isTrusted && nativeAllowedHere() ? tools() : null;
@@ -1372,7 +1187,6 @@ function urlDeps(c, io) {
       const target = info && info.url ? info.url : url;
       const h = vscode.workspace.getConfiguration('http');
       const p = proxy.proxyFor(target, { proxy: h.get('proxy') || '', env: process.env });
-      // HLS master playlist: ffprobe picks the streams of the chosen variant (src/ffmpeg.js probe).
       const variant = plan && plan.master && plan.variant ? { bandwidth: plan.variant.bandwidth } : undefined;
       return { url: target, proxy: p || undefined, strictSSL: h.get('proxyStrictSSL', true) !== false, variant };
     },
@@ -1405,9 +1219,6 @@ function urlDeps(c, io) {
   };
 }
 
-// ---- subtitles, frames, positions, the system player ----
-
-/** "Load subtitles…": pick files (in remote windows, on the remote side); the viewer shows the first. */
 async function loadSubtitles(c, viewer) {
   const kind = c ? c.kind || 'file' : 'file';
   const folder = !c ? workspaceFolder() : kind === 'sequence' ? vscode.Uri.file(c.source.dir) : kind === 'url' ? workspaceFolder() : vscode.Uri.joinPath(c.uri, '..');
@@ -1432,28 +1243,24 @@ async function loadSubtitles(c, viewer) {
   return files;
 }
 
-/** A clip's name for files written from it (frames, exports). */
 function baseNameOf(c) {
   if (c.kind === 'sequence') return c.source.name.replace(/#+/, '').replace(/\.[^.]+$/, '');
   if (c.kind === 'url') return urlBase(c.source.url);
   return path.parse(c.fsPath).name;
 }
 
-/** The folder files written from a clip go to by default. */
 function folderOf(c) {
   if (c.kind === 'sequence') return vscode.Uri.file(c.source.dir);
   if (c.kind === 'url') return workspaceFolder() || vscode.Uri.file(os.homedir());
   return vscode.Uri.joinPath(c.uri, '..');
 }
 
-/** "Save frame": the page's PNG of the frame shown, to a file the user picks. */
 async function saveFrame(c, m, viewer) {
-  // From the page: PNG bytes and a frame index that names the default file (security review 2026-11-19 #7).
+  // From the page: untrusted PNG bytes and a frame index that names the default file.
   const data = m.data;
   const frame = m.frame;
   if (!(data instanceof Uint8Array) || !Number.isInteger(frame) || frame < 0) return;
   const defaultUri = vscode.Uri.joinPath(folderOf(c), `${baseNameOf(c)}_frame${String(frame + 1).padStart(5, '0')}.png`);
-  // Tests (VPE_LOG with VPE_SAVE_DIR): no native dialog, the file goes to that folder.
   const target = logFile && process.env.VPE_SAVE_DIR ? vscode.Uri.file(path.join(process.env.VPE_SAVE_DIR, path.basename(defaultUri.fsPath)))
     : await vscode.window.showSaveDialog({ defaultUri, filters: { 'PNG image': ['png'] } });
   if (!target || viewer.disposed) return;
@@ -1464,7 +1271,7 @@ async function saveFrame(c, m, viewer) {
 }
 
 // checkJs: start
-/** Where a file was left last time (same size and date), unless it was near the start or end. @param {string} file */
+/** @param {string} file */
 function resumeAt(file) {
   if (!globalState || !file) return null;
   const e = (globalState.get(POSITIONS_KEY) || {})[file];
@@ -1475,10 +1282,7 @@ function resumeAt(file) {
   return e.t > 5 && e.d - e.t > 5 ? { t: e.t, d: e.d } : null;
 }
 
-/**
- * A file's resume position (the viewer decides when: stopped, jumped, every 30 s, closed); the 200 most recent.
- * @param {string} file @param {{ t: number, d: number }} pos
- */
+/** @param {string} file @param {{ t: number, d: number }} pos */
 function savePos(file, pos) {
   if (!globalState || !file || !(pos.t >= 0)) return;
   let st;
@@ -1491,7 +1295,6 @@ function savePos(file, pos) {
 }
 // checkJs: end
 
-/** The system player: only for a file (or a sequence's first picture) on this machine. */
 function openExternal(c, viewer) {
   if (!c || vscode.env.remoteName || c.kind === 'url') {
     viewer.post({ type: 'toast', text: 'The system player opens files on this computer only', ms: 3000 });
@@ -1501,7 +1304,6 @@ function openExternal(c, viewer) {
   return c.uri && c.uri.scheme === 'file' ? vscode.env.openExternal(c.uri) : undefined;
 }
 
-/** Single full-resolution frames for the pixel tools (src/exact_frame.js), one grabber per host decoder. */
 const exactGrabbers = new WeakMap();
 async function grabExactFrame({ clip, decoder, t, isCurrent }) {
   const video = decoder && decoder.pr && decoder.pr.video;
@@ -1514,15 +1316,11 @@ async function grabExactFrame({ clip, decoder, t, isCurrent }) {
   return grabber.grab({ tools: decoder.tools, file: decoder.file, t, video, rotation: clip.rotation || 0, page: 0, isCurrent: () => isCurrent() });
 }
 
-// ---- A-B export (src/rangecmd.js) ----
-
-/** The page's A-B range for an export, or a grabbed frame nobody waits for any more. */
 function exportAb(kind, c, m, viewer) {
   if (!c) return undefined;
   if (kind === 'exportRange') return exportRange(viewer, c, m.range);
   if (kind === 'ffmpegRange') return copyFfmpegRange(viewer, c, m.range);
   if (kind === 'clipRange') {
-    // Compare: one clip per tile, each from the range the page measured for it (A_, B_ ... in display order).
     if (Array.isArray(m.ranges) && viewer.session.clips.length >= 2) {
       return exportClips(viewer, c, compareClipJobs(viewer.session.clips, m.ranges, Grid.TILE_KEYS), true);
     }
@@ -1532,7 +1330,6 @@ function exportAb(kind, c, m, viewer) {
   return undefined;
 }
 
-/** Every frame (or every Nth frame) of A-B as `<video>_f000123.png` in a folder the user picks (written through workspace.fs: remote too). */
 async function exportRange(viewer, c, range) {
   if (viewer.exporting) { vscode.window.showInformationMessage('Video Preview: an export is already running.'); return; }
   const problem = rangecmd.rangeProblem(range);
@@ -1573,7 +1370,6 @@ async function exportRange(viewer, c, range) {
     if (ok !== 'Export Anyway') return;
   }
   const base = baseNameOf(c);
-  // Tests (VPE_LOG with VPE_EXPORT_DIR): no native dialog, the frames go to that folder.
   const pick = logFile && process.env.VPE_EXPORT_DIR ? [vscode.Uri.file(process.env.VPE_EXPORT_DIR)] : await vscode.window.showOpenDialog({
     canSelectFolders: true, canSelectFiles: false, canSelectMany: false,
     openLabel: `Export ${count} frames here`, defaultUri: folderOf(c),
@@ -1581,7 +1377,6 @@ async function exportRange(viewer, c, range) {
   if (viewer.disposed || !pick || !pick.length) return;
   const folder = pick[0];
   const where = folder.scheme === 'file' ? folder.fsPath : folder.toString();
-  // Ask before writing over frames exported before.
   const caseInsensitive = folder.scheme === 'file' && (process.platform === 'win32' || process.platform === 'darwin');
   const nameKey = (x) => (caseInsensitive ? x.toLowerCase() : x);
   const hasStat = typeof vscode.workspace.fs.stat === 'function';
@@ -1618,7 +1413,7 @@ async function exportRange(viewer, c, range) {
     if (ok !== 'Overwrite') return;
     for (const x of plannedCollisions) approvedOverwrites.add(nameKey(x));
   }
-  if (viewer.disposed || viewer.exporting) return; // another export started while the dialogs were open
+  if (viewer.disposed || viewer.exporting) return;
   const job = new AbortController();
   viewer.exporting = job;
   if (logFile) {
@@ -1640,7 +1435,7 @@ async function exportRange(viewer, c, range) {
       const closed = setInterval(() => { if (viewer.disposed) job.abort(); }, 500);
       try {
         const end = range.fa + count * stride;
-        let last = -1; // the last frame written
+        let last = -1;
         for (let k = range.fa; k <= range.fb && !work.aborted;) {
           if (!viewer.panel.visible) {
             // The page draws nothing while hidden: wait until it is shown again.
@@ -1706,7 +1501,6 @@ async function exportRange(viewer, c, range) {
   else vscode.window.showInformationMessage(`Video Preview: exported ${done} of ${count} frames to ${where}`);
 }
 
-/** Copies an ffmpeg command that cuts A-B: exact (re-encode) or fast (-c copy, keyframe-aligned). */
 async function copyFfmpegRange(viewer, c, range) {
   if (c.kind === 'url' || c.kind === 'sequence') { vscode.window.showInformationMessage('Video Preview: the ffmpeg command for A–B is for video files.'); return; }
   const problem = rangecmd.rangeProblem(range);
@@ -1722,9 +1516,6 @@ async function copyFfmpegRange(viewer, c, range) {
   if (!viewer.disposed) viewer.post({ type: 'toast', text: 'ffmpeg command copied' });
 }
 
-// ---- page messages the viewer passes on: decode speed, WebCodecs failures, drops ----
-
-/** Per viewer: the slow-playback run the offers look at (src/offers.js). */
 const speedStates = new WeakMap();
 function speedStateOf(viewer) {
   let st = speedStates.get(viewer);
@@ -1745,7 +1536,6 @@ function speedStateOf(viewer) {
 function onPageMessage(m, viewer) {
   switch (m.type) {
     case 'wcFailed':
-      // WebCodecs lagged on this sound codec: the built-in decoder plays it in every later page this session.
       if (typeof m.codec === 'string' && /^[\w-]{1,16}$/.test(m.codec)) { wcFailed.add(m.codec); log(`[${viewer.session.title}] WebCodecs failed for ${m.codec}: ${String(m.reason || '').slice(0, 200)}`); }
       return undefined;
     case 'decodeSpeed': return onSpeed(m, viewer);
@@ -1756,7 +1546,6 @@ function onPageMessage(m, viewer) {
     }
     // Jump sizes and speed step from the panels: only declared values.
     case 'pref': return PREFS[m.key] && PREFS[m.key].values.includes(m.value) ? setSetting(m.key, m.value, prefTarget(m.key)) : undefined;
-    // Videos dropped on the page: they join this viewer.
     case 'compareDrop': return Array.isArray(m.uris) ? addDropped(viewer, m.uris) : undefined;
     case 'addMode': return viewer.session.setCapture(!viewer.session.capture);
     case 'stopAddMode': return viewer.session.setCapture(false);
@@ -1764,19 +1553,14 @@ function onPageMessage(m, viewer) {
   }
 }
 
-/**
- * A decode speed sample from the page (media/engine.js sampleSpeed): built-in samples are stored per class and may
- * bring the setup hint; slow ones, and native ones whose host keeps up, may bring the GPU test offer.
- */
 function onSpeed(m, viewer) {
   if (m.remoteStream) return;
   const clip = typeof m.clipId === 'string' ? viewer.session.clipOf(m.clipId) : viewer.session.clips[0];
   if (!clip || clip.transcode || viewer.decoderKind(clip.id) === 'stream') return;
-  // Native ffmpeg: the clip's decoder once it runs, else what the clip was prepared for (a file's native decision).
   const nd = viewer.decoderKind(clip.id) === 'native' ? viewer.decoderOf(clip.id) : null;
   const native = !!nd || !!(clip.native && clip.decision && clip.decision.tools);
   const method = nd ? nd.method : native ? clip.decision.method : '';
-  if (!!m.native !== native) return; // a sample from before the page switched decoders
+  if (!!m.native !== native) return;
   const sample = {
     codec: String(m.codec || ''), depth: Number(m.depth) || 8, width: Number(m.width) || 0, height: Number(m.height) || 0,
     fps: Number(m.fps) || 0, ratio: Number(m.ratio) || 0, realtime: !!m.realtime, native,
@@ -1802,29 +1586,20 @@ function onSpeed(m, viewer) {
   }
 }
 
-// ---- opening videos: a file, a URL (openUrl above), a sequence, a frame link, Open Together ----
-
-/**
- * What prepareClip needs (src/unified-viewer.js). `compare`: the clip shows beside others (Compare's transcode
- * policy); false for a single video opened in its own tab.
- */
 function prepDeps(compare = false) {
   return { rotationOf, nativeFor, transport: nativeTransport, log, streams: true, compare };
 }
 
-/** The setting compare.maxVideos: how many videos one viewer shows at most. */
 function maxVideos() {
   return Grid.clampMax(vscode.workspace.getConfiguration('videoPreviewEnhanced').get('compare.maxVideos'));
 }
 
-/** The frame server's port for a new page (local windows; the CSP names it), or undefined. */
 async function framePortForPage() {
   if (remoteName() || nativeTransport() === 'message') return undefined;
   try { await frameserver.start(); return frameserver.port; }
   catch (e) { log(`frame server could not start: ${e.message}`); return undefined; }
 }
 
-/** Whether `panel` has closed since this call (a tab closed while its video was being probed gets no viewer). */
 function closeWatch(panel) {
   let gone = !!panelClosed.get(panel);
   if (!panelClosed.has(panel)) {
@@ -1835,15 +1610,9 @@ function closeWatch(panel) {
 }
 const panelClosed = new WeakMap();
 
-/**
- * The context keys of the editor menus: a comparison is open (2+ videos), a viewer captures (Add from Explorer), and
- * what the active viewer shows now (a tab grows and shrinks in place, so its editor id no longer tells): one video
- * file (activeSingle) or a comparison (activeCompare). URLs and image sequences are neither.
- */
 function updateContexts() {
   const all = [...unifiedViewers];
   const set = (key, on) => {
-    // Tests read the menu context's changes from the log (VPE_LOG).
     if (logFile && contextLogged.get(key) !== on) log(`compare: ${key}=${on}`);
     contextLogged.set(key, on);
     return Promise.resolve(vscode.commands.executeCommand('setContext', key, on)).catch(() => {});
@@ -1855,18 +1624,11 @@ function updateContexts() {
   set('videoPreviewEnhanced.activeSingle', files === 1);
   set('videoPreviewEnhanced.activeCompare', files >= 2);
 }
-/** The last value each editor-menu context key was set to (the log says when it changes). @type {Map<string, boolean>} */
+/** @type {Map<string, boolean>} */
 const contextLogged = new Map();
 
-/** Why the next Add Mode change happens, for the log line (set just before the session is told). */
 let captureWhy = '';
 
-/**
- * A viewer in `panel` showing `clip` first (and `more` beside it). `openTarget`: a frame link's moment or the saved
- * position. Resolves the viewer, or null when the panel closed meanwhile. One panel never gets two viewers: calls for
- * the same panel run one after the other, and once it has a viewer a later call resolves null, or with `join` (Open
- * Together) adds its clips to that viewer and resolves it.
- */
 async function showViewer(context, panel, clip, openTarget = null, more = [], { allowDuplicate = false, join = false } = {}) {
   const before = panelShows.get(panel) || Promise.resolve();
   let done = () => {};
@@ -1879,7 +1641,6 @@ async function showViewer(context, panel, clip, openTarget = null, more = [], { 
     done();
   }
 }
-/** showViewer calls in progress, per panel (each waits for the one before). */
 const panelShows = new WeakMap();
 
 async function showViewerNow(context, panel, clip, openTarget, more, { allowDuplicate, join }) {
@@ -1896,7 +1657,7 @@ async function showViewerNow(context, panel, clip, openTarget, more, { allowDupl
   const framePort = await framePortForPage();
   if (closed()) return null;
   if (existing()) return joinTo(existing());
-  remoteAuthority(panel.webview); // learn the host for frame links arriving later
+  remoteAuthority(panel.webview);
   const viewer = unifiedViewer.createUnifiedViewer({
     vscode, context, panel, clip, registry: unifiedRegistry, openTarget, deps: { ...unifiedDeps, framePort },
   });
@@ -1910,8 +1671,7 @@ async function showViewerNow(context, panel, clip, openTarget, more, { allowDupl
       fullscreen.sync(viewer);
     }
     if (e === 'clips' || e === 'capture' || e === 'active') updateContexts();
-    // A VS Code preview tab (italic) is replaced by the next single-click in the Explorer before routeOpen() runs:
-    // keep the tab permanently as soon as Capture turns on or it grows into a comparison.
+    // VS Code replaces a preview (italic) tab on the next Explorer single-click before routeOpen() runs: pin it.
     if (((e === 'capture' && viewer.session.capture) || (e === 'clips' && viewer.session.clips.length >= 2))
       && viewer.panel && viewer.panel.active && vscode.commands && typeof vscode.commands.executeCommand === 'function') {
       Promise.resolve(vscode.commands.executeCommand('workbench.action.keepEditor')).catch(() => {});
@@ -1933,11 +1693,6 @@ async function showViewerNow(context, panel, clip, openTarget, more, { allowDupl
   return viewer;
 }
 
-/**
- * A video file VS Code opens in our editor (resolveCustomEditor): a frame link's moment (#t= / #frame=, a pending
- * vscode:// link) or the saved position applies; a viewer whose Capture is on takes it and this tab closes unused;
- * several opened together become one viewer (Open Together); else this tab becomes a viewer.
- */
 async function resolveVideo(context, rawUri, panel) {
   if (logFile) log(`[${path.basename(rawUri.path)}] player resolve started`);
   const closed = closeWatch(panel);
@@ -1953,27 +1708,23 @@ async function resolveVideo(context, rawUri, panel) {
     setTimeout(() => panel.dispose(), 0);
     return undefined;
   }
-  // A folder navigation of a single-video tab (Shift+N, the rail, Autoplay) opens this tab in its place: never taken
-  // by Open Together or Compare's Add Mode.
+  // A folder navigation's tab is never taken by Open Together or Compare's Add Mode.
   const handoff = railHandoffs.take(fileKey(uri), panel.viewColumn);
   panelUris.set(panel, key);
-  // Opened with others within a moment: the burst takes them into one viewer and this tab waits for its verdict.
   const burstable = !goto && !handoff && noteOpen(uri, { panel });
   if (burstable && await holdOpen(uri)) return undefined;
-  // The burst made this tab a viewer (or closed it), or another viewer is being shown in it.
   const taken = () => closed() || panelViewers.has(panel);
   if (taken()) return undefined;
   let clip;
   try {
-    clip = await unifiedViewer.prepareClip(uri, prepDeps(false)); // one video in its own tab
+    clip = await unifiedViewer.prepareClip(uri, prepDeps(false));
   } catch (e) {
     log(`cannot open ${path.basename(uri.fsPath)}: ${e && e.stack || e}`);
     vscode.window.showErrorMessage(`Video Preview: cannot open ${path.basename(uri.fsPath)}: ${e && e.code === 'ENOENT' ? 'the file does not exist' : e && e.message || e}`);
     setTimeout(() => panel.dispose(), 0);
     return undefined;
   }
-  // A video that left holdOpen alone can still join a burst while it is probed (the next one arrived meanwhile):
-  // that burst may be making this very tab its viewer. Wait for its verdict; taken means no single viewer here.
+  // A video can still join a burst while it is probed: that burst may be making this very tab its viewer.
   if (burstable && await burstVerdict(uri)) return undefined;
   if (taken()) return undefined;
   if (!goto && !handoff) {
@@ -1995,11 +1746,6 @@ async function resolveVideo(context, rawUri, panel) {
   return undefined;
 }
 
-/**
- * Folder navigation from a single-video tab (next/prev, capsule, rail row, Autoplay "Play next in folder"): opens the
- * target file in its own VS Code tab in this editor group (or hands over to an existing tab for it), carries over the
- * rail state and Autoplay mode, then closes the source tab (tab swap).
- */
 async function openFolderFile(viewer, targetPath, { rail = null, fromAutoNext = false } = {}) {
   const f = viewer.session.clips.find((c) => c.uri && (!c.kind || c.kind === 'file'));
   const local = vscode.Uri.file(targetPath);
@@ -2010,7 +1756,6 @@ async function openFolderFile(viewer, targetPath, { rail = null, fromAutoNext = 
   const browse = carry.open && viewer.railDir ? viewer.railDir() : null;
   const intent = { rail: carry, fromAutoNext: !!fromAutoNext, browse };
   if (logFile) log(`[${viewer.session.title}] folder: open ${path.basename(targetPath)}${fromAutoNext ? ' (autoplay next)' : ''}`);
-  // Open already in this editor group as a single-video tab: focus it and hand off the rail state; close this tab once adopted.
   const open = [...unifiedViewers].find((v) => v !== viewer && !v.disposed
     && v.session.clips.length === 1 && v.session.clips[0].uri
     && fileKey(v.session.clips[0].uri) === key && v.panel.viewColumn === column);
@@ -2030,7 +1775,6 @@ async function openFolderFile(viewer, targetPath, { rail = null, fromAutoNext = 
   if (!viewer.disposed) viewer.panel.dispose();
 }
 
-/** "Play sequence": numbered pictures in a folder, played by the page's frame player. */
 async function openSequence(context, target) {
   const seq = await findSequence(target.fsPath);
   if (!seq) {
@@ -2045,36 +1789,24 @@ async function openSequence(context, target) {
   return showViewer(context, panel, clip);
 }
 
-/** The setting compare.openTogether: several videos opened at once (an Explorer multi-selection) become one viewer. */
 function openTogether() {
   return vscode.workspace.getConfiguration('videoPreviewEnhanced').get('compare.openTogether', true) !== false;
 }
 
-/**
- * A video VS Code is opening: part of a burst? (not while a viewer captures: that one takes them). `source`: our
- * editor's panel (resolveCustomEditor), or its tab ({ tab }; a reused preview tab: { tab, changed: true }).
- * @param {any} uri @param {{ panel?: any, tab?: any, changed?: boolean }} source
- */
+/** @param {any} uri @param {{ panel?: any, tab?: any, changed?: boolean }} source */
 function noteOpen(uri, source) {
   if (!burst || !uri || !unifiedViewer.isViewable(uri) || !COMPARE_VIDEO_EXT.test(uri.path) || !openTogether() || unifiedRegistry.capturing()) return false;
   burst.add(uri.toString(), uri, source);
   return true;
 }
 
-/**
- * After noteOpen: one macrotask is waited first, so that opens VS Code delivered together are all noted. Resolves
- * true once a burst took the video, false when it is alone or after 10 s (open it as usual).
- */
+// One macrotask first, so opens VS Code delivered together are all noted; gives up after 10 s.
 async function holdOpen(uri) {
   if (!burst.waiting) return false;
   await new Promise((done) => setImmediate(done));
   return burstVerdict(uri);
 }
 
-/**
- * A burst taking `uri` right now: resolves its verdict (true: taken, never start a viewer for it), capped at 10 s;
- * false when no burst has it (pending alone, or none).
- */
 async function burstVerdict(uri) {
   const held = burst ? burst.wait(uri.toString()) : false;
   if (!held) return false;
@@ -2083,19 +1815,15 @@ async function burstVerdict(uri) {
   return Promise.race([held, cap]).finally(() => clearTimeout(timer));
 }
 
-/** The file each of our editor's panels was opened for (resolveVideo): its own tab is not a leftover. */
 const panelUris = new WeakMap();
 
-/** Our editor's tabs (the player custom editor; the Compare / URL / sequence webviews have no uri). */
 const isPlayerTab = (tab) => !!(tab && tab.input && tab.input.uri && typeof tab.input.viewType === 'string'
   && tab.input.viewType.startsWith('videoPreviewEnhanced.'));
 
-/** Closes a tab (the Tab API may be missing in test doubles). */
 function closeTab(tab) {
-  try { Promise.resolve(vscode.window.tabGroups.close(tab)).catch(() => {}); } catch { /* tab API missing, or gone */ }
+  try { Promise.resolve(vscode.window.tabGroups.close(tab)).catch(() => {}); } catch {}
 }
 
-/** Ends every viewer's Capture; `why` goes to the log line. */
 function stopCapture(why) {
   for (const v of unifiedViewers) {
     if (!v.session.capture) continue;
@@ -2105,13 +1833,8 @@ function stopCapture(why) {
   }
 }
 
-/** Video tabs opened while a viewer captured: they are about to be taken (and closed), not an editor switch. */
 const capturedTabs = new WeakSet();
 
-/**
- * A video opened in another editor (VS Code's own preview when this extension is not the default, a text tab) while
- * `target` captures: once prepared, close its tab only if `target` still owns Capture and accepts it.
- */
 async function captureOpened(uri, tab, target) {
   let clip;
   try { clip = await unifiedViewer.prepareClip(uri, prepDeps(true)); }
@@ -2122,10 +1845,6 @@ async function captureOpened(uri, tab, target) {
   closeTab(tab);
 }
 
-/**
- * The capturing viewer is no longer the active editor (another tab or group, an image, Settings, a walkthrough):
- * Capture ends (docs/PRODUCT.md "Add Mode"), except while the active tab is a video that is being captured.
- */
 function checkCaptureEditor() {
   const capturing = [...unifiedViewers].filter((v) => !v.disposed && v.session.capture);
   if (!capturing.length) return;
@@ -2149,16 +1868,12 @@ function checkCaptureEditor() {
   }
 }
 let captureCheck = null;
-/** The tab and webview notifications arrive in either order: a new video tab gets first refusal. */
+// Tab and webview notifications arrive in either order: a new video tab gets first refusal.
 function scheduleCaptureCheck() {
   if (captureCheck) return;
   captureCheck = setImmediate(() => { captureCheck = null; checkCaptureEditor(); });
 }
 
-/**
- * VS Code's tabs: new player tabs and reused preview tabs join Open Together; a video
- * opened in another editor while a viewer captures goes into that viewer; switching to another editor ends Capture.
- */
 function watchTabs(context) {
   const groups = vscode.window.tabGroups;
   if (!groups || typeof groups.onDidChangeTabs !== 'function') return;
@@ -2183,7 +1898,6 @@ function watchTabs(context) {
         noteOpen(uri, { tab });
         continue;
       }
-      // Our editor is not the default for this file: the capturing viewer takes it once prepared.
       if (target) {
         captureOpened(uri, tab, target).catch((err) => log(`capture failed: ${err && err.stack || err}`));
       }
@@ -2193,10 +1907,6 @@ function watchTabs(context) {
   if (typeof groups.onDidChangeTabGroups === 'function') context.subscriptions.push(groups.onDidChangeTabGroups(scheduleCaptureCheck));
 }
 
-/**
- * After Open Together: the burst's other tabs, and player tabs in that group still showing one of its videos (a single
- * click's preview tab, a tab pinned by Enter), are duplicates now. The viewer's own tab stays.
- */
 function closeBurstTabs(viewer, items, viewColumn) {
   const groups = vscode.window.tabGroups;
   if (!groups) return;
@@ -2209,7 +1919,6 @@ function closeBurstTabs(viewer, items, viewColumn) {
   for (const tab of tabs) if (!isOwn(tab)) closeTab(tab);
 }
 
-/** Open Together: the burst's videos in one viewer (in a tab that already is one, else the first tab or a new Compare panel). */
 async function openBurst(context, { items, extra, viewColumn }) {
   const currentPanels = () => items.flatMap((it) => it.panels);
   const hostOf = () => currentPanels().map((p) => panelViewers.get(p)).find((v) => v && !v.disposed) || null;
@@ -2222,19 +1931,15 @@ async function openBurst(context, { items, extra, viewColumn }) {
   }
   host = host || hostOf();
   if (!host && clips.length < 2) return false;
-  // A tab that already became a viewer (it opened alone a moment before) takes the others only while there is room;
-  // else they open as usual.
   if (host && (!clips.length || host.session.clips.length + clips.length > host.session.maxVideos)) return false;
   const panels = currentPanels();
   let viewer = host;
   if (viewer) {
     for (const c of clips) viewer.session.addClip(c, { compare: true });
   } else if (panels.length) {
-    // join: a tab that became a single viewer meanwhile takes the others instead of a second viewer in its panel.
     viewer = await showViewer(context, panels[0], clips[0], null, clips.slice(1), { join: true });
   } else {
-    // Tab events can fire before VS Code resolves any custom editor (e.g. dropping several videos into the editor area):
-    // open a Compare panel directly and close the opened player tabs below.
+    // Tab events can fire before VS Code resolves any custom editor (e.g. several videos dropped in the editor area).
     const panel = vscode.window.createWebviewPanel(
       COMPARE_VIEW_TYPE, clips.map((c) => c.label).join(' · '), viewColumn ?? vscode.ViewColumn.Active, { retainContextWhenHidden: true },
     );
@@ -2242,32 +1947,27 @@ async function openBurst(context, { items, extra, viewColumn }) {
     viewer = await showViewer(context, panel, clips[0], null, clips.slice(1));
   }
   if (!viewer) return false;
-  for (const p of currentPanels()) if (p !== viewer.panel) { try { p.dispose(); } catch { /* gone already */ } }
+  for (const p of currentPanels()) if (p !== viewer.panel) { try { p.dispose(); } catch {} }
   closeBurstTabs(viewer, items, viewColumn);
   log(`${viewer.session.clips.length} videos opened together -> one compare${extra.length ? `, ${extra.length} more stay as tabs` : ''}`);
   if (extra.length) vscode.window.showWarningMessage(`Video Preview: compare shows up to ${maxVideos()} videos; the other ${extra.length} stay open as they are.`);
   return true;
 }
 
-// ---- Compare: more videos into a viewer ----
-
 const fileKey = (uri) => uri.with({ query: '', fragment: '' }).toString();
 
-/** The viewer showing `uri` (the active one first), or null. */
 function viewerOf(uri) {
   const key = fileKey(uri);
   const all = [...unifiedViewers].filter((v) => !v.disposed && v.session.clips.some((c) => c.uri && fileKey(c.uri) === key));
   return all.find((v) => v.panel.active) || all.find((v) => v.panel.visible) || all[0] || null;
 }
 
-/** The first file the active viewer shows (the "current video" of the Compare commands), or null. */
 function activeVideo() {
   const v = [...unifiedViewers].find((x) => x.panel.active);
   const c = v && v.session.clips.find((x) => x.uri && (!x.kind || x.kind === 'file'));
   return c ? c.uri : null;
 }
 
-/** Prepared clips for uris; one that cannot be opened is logged and left out. */
 async function prepareUris(uris) {
   const out = [];
   for (const u of uris) {
@@ -2278,17 +1978,12 @@ async function prepareUris(uris) {
   return out;
 }
 
-/** Remembers videos compared lately (the quick pick lists them first). */
 function rememberRecent(uris) {
   let recent = globalState.get(RECENT_KEY) || [];
   for (const u of uris) recent = pushRecent(recent, u.toString());
   globalState.update(RECENT_KEY, recent);
 }
 
-/**
- * A new viewer tab with `uris` side by side (up to compare.maxVideos). `goto`: a compare link's moment. `allowDuplicate`:
- * a file named twice shows twice (an explicit list, e.g. identical pictures for the metrics); otherwise once.
- */
 async function openCompare(context, uris, { goto = null, allowDuplicate = false } = {}) {
   const max = maxVideos();
   if (uris.length > max) vscode.window.showWarningMessage(`Video Preview: compare shows up to ${max} videos; showing the first ${max}.`);
@@ -2301,7 +1996,6 @@ async function openCompare(context, uris, { goto = null, allowDuplicate = false 
   return showViewer(context, panel, clips[0], goto ? { goto } : null, clips.slice(1), { allowDuplicate });
 }
 
-/** `uris` join `viewer` (no duplicates, up to compare.maxVideos); the page says what happened. */
 async function addToViewer(viewer, uris) {
   const have = new Set(viewer.session.clips.filter((c) => c.uri).map((c) => fileKey(c.uri)));
   const fresh = uris.filter((u, i) => !have.has(fileKey(u)) && uris.findIndex((x) => fileKey(x) === fileKey(u)) === i);
@@ -2320,7 +2014,6 @@ async function addToViewer(viewer, uris) {
   return viewer;
 }
 
-/** A file or folder of a selection: its videos (a folder's in natural order, subfolders too). */
 async function selectionVideos(uri) {
   if (!(uri instanceof vscode.Uri) || !FS_SCHEMES.has(uri.scheme)) return [];
   try {
@@ -2335,7 +2028,6 @@ async function selectionVideos(uri) {
       {
         dir, symlink,
         stat: (u) => vscode.workspace.fs.stat(u),
-        // Canonical path for loop detection (local files and Remote-SSH / container workspace hosts).
         realPath: (u) => (FS_SCHEMES.has(u.scheme) && u.fsPath ? fs.promises.realpath(u.fsPath) : Promise.resolve(u.toString())),
         key: fileKey,
         log: (m) => log(`compare folder: ${m}`),
@@ -2347,25 +2039,18 @@ async function selectionVideos(uri) {
   }
 }
 
-/**
- * Start Compare / Add to Compare / Compare folder on an Explorer selection: the videos join the active viewer (or the
- * one used last), else a new viewer shows them.
- */
 async function compareSelection(context, uri, uris) {
   const selection = compareTargets(uri, uris, vscode.window.tabGroups && vscode.window.tabGroups.all, (u) => COMPARE_VIDEO_EXT.test(u.path), fileKey);
   const videos = (await Promise.all(selection.map(selectionVideos))).flat();
   if (!videos.length) { vscode.window.showInformationMessage('Video Preview: no videos in the selection.'); return null; }
-  // An open Compare (most recently active first) before the active single video (src/comparepick.js planAddToCompare).
   const single = activeViewer();
   const target = recentCompare() || (single && isFileViewer(single) ? single : null);
   if (target) return addToViewer(target, videos);
   const viewer = await openCompare(context, videos);
-  // One video starts a Compare of its own with Add Mode on (the next videos opened join it); several are the whole set.
   if (viewer && viewer.session.clips.length === 1) viewer.session.setCapture(true);
   return viewer;
 }
 
-/** The internal 'compare' command (tests): a new viewer with the list as given (the same file twice too), or two picked files. */
 async function compareList(context, uri, uris) {
   const list = (Array.isArray(uris) && uris.length ? uris : uri ? [uri] : []).filter((u) => COMPARE_VIDEO_EXT.test(u.path));
   if (list.length >= 2) return openCompare(context, list, { allowDuplicate: true });
@@ -2375,7 +2060,6 @@ async function compareList(context, uri, uris) {
   return b ? openCompare(context, [a, b]) : null;
 }
 
-/** Compare With…: pick files to show beside `uri` (the viewer showing it takes them). */
 async function compareWith(context, uri) {
   const a = (uri instanceof vscode.Uri ? uri : null) || activeVideo() || (await pickVideos('Compare: video A', undefined, false) || [])[0];
   if (!a) return null;
@@ -2386,18 +2070,17 @@ async function compareWith(context, uri) {
   return v ? addToViewer(v, files) : openCompare(context, [a, ...files]);
 }
 
-/** The quick pick's rows for video `a` (or a folder): its folder, the workspace, Browse… (src/comparepick.js). */
 async function pickItems(a, folderUri) {
   const dir = folderUri || (a ? vscode.Uri.joinPath(a, '..') : null);
   let folder = [];
   if (dir) {
-    try { folder = (await vscode.workspace.fs.readDirectory(dir)).filter(([, ty]) => ty !== 2).map(([n]) => vscode.Uri.joinPath(dir, n).toString()); } catch { /* unreadable: workspace only */ }
+    try { folder = (await vscode.workspace.fs.readDirectory(dir)).filter(([, ty]) => ty !== 2).map(([n]) => vscode.Uri.joinPath(dir, n).toString()); } catch {}
   }
   let workspace = [];
   try {
     const found = await vscode.workspace.findFiles('**/*.{avi,mkv,mov,wmv,flv,mpg,mpeg,m2ts,mts,3gp,ogv,m4v,vob,divx,asf,mxf,y4m,mp4,webm}', '**/node_modules/**', 300);
     workspace = found.map((u) => u.toString());
-  } catch { /* no workspace */ }
+  } catch {}
   return pickRows({ current: a ? a.toString() : '', folder, workspace, recent: globalState.get(RECENT_KEY) || [] }).map((r) => (
     r.kind === 'sep' ? { kind: vscode.QuickPickItemKind.Separator, label: r.label }
       : {
@@ -2407,10 +2090,6 @@ async function pickItems(a, folderUri) {
       }));
 }
 
-/**
- * The page's "Add video" / "Replace" dialog (src/unified-viewer.js deps.pick). A test's pick hook
- * (src/comparepick.js setPickHook) answers from the quick pick's rows instead; a test's Start Compare files come next.
- */
 async function pickVideos(label, defaultUri, many) {
   const hook = getPickHook();
   if (hook) {
@@ -2424,7 +2103,6 @@ async function pickVideos(label, defaultUri, many) {
   return vscode.window.showOpenDialog({ canSelectMany: !!many, openLabel: label, defaultUri, filters: videoPickerOptions().filters });
 }
 
-/** "Add to Compare" from a player tab: the video joins the comparison used last. */
 async function addToCompareFromPlayer(uri) {
   const video = (uri instanceof vscode.Uri ? uri : null) || activeVideo();
   if (!video || !FS_SCHEMES.has(video.scheme) || !COMPARE_VIDEO_EXT.test(video.path)) return null;
@@ -2432,25 +2110,18 @@ async function addToCompareFromPlayer(uri) {
   return compare ? addToViewer(compare, [video]) : null;
 }
 
-/** A viewer of video files (not a URL or an image sequence): only those compare. */
 function isFileViewer(v) {
   return !!v && !v.disposed && v.session.clips.length > 0 && v.session.clips.every((c) => sourceKindOf(c) === 'file' && !!c.uri);
 }
 
-/** The open Compare (2+ videos) used most recently (the active one first), or null. */
 function recentCompare() {
   const compares = [...unifiedViewers].filter((v) => isFileViewer(v) && v.session.clips.length >= 2);
   if (!compares.length) return null;
-  const order = unifiedRegistry.sessions; // most recently active first
+  const order = unifiedRegistry.sessions;
   const rank = (v) => (v.panel.active ? -1 : order.indexOf(v.session) < 0 ? order.length : order.indexOf(v.session));
   return compares.sort((a, b) => rank(a) - rank(b))[0];
 }
 
-/**
- * The folder rail's "Compare all videos in folder" on a folder row: the folder's videos (the same walk as Compare
- * folder in the Explorer) take a single video's place as a comparison, or join a comparison (no duplicates, up to
- * compare.maxVideos). A toast says when there is nothing to do.
- */
 async function compareFolderRow(viewer, folderUri) {
   if (!folderUri || !FS_SCHEMES.has(folderUri.scheme)) return;
   const videos = await selectionVideos(folderUri);
@@ -2466,7 +2137,6 @@ async function compareFolderRow(viewer, folderUri) {
   const uris = plan.keys.map((k) => byKey.get(k));
   log(`compare: folder rail: ${name} (${videos.length} videos) -> ${plan.action}`);
   if (plan.action === 'open') {
-    // The folder's videos replace the single video: the first takes its tile, the others join.
     const only = viewer.session.clips[0];
     const [first, ...rest] = await prepareUris(uris);
     if (!first || viewer.disposed) return;
@@ -2485,7 +2155,6 @@ async function compareFolderRow(viewer, folderUri) {
     : plan.action === 'full' ? `Compare is full (${max} videos)` : `The videos of ${name} are in Compare already`);
 }
 
-/** Videos dropped on a page (uri strings): they join its viewer. Not a URL's or an image sequence's: those compare with nothing. */
 async function addDropped(viewer, dropped) {
   if (!isFileViewer(viewer)) return undefined;
   const authority = remoteAuthority(viewer.panel.webview);
@@ -2494,13 +2163,11 @@ async function addDropped(viewer, dropped) {
       const u = vscode.Uri.parse(s);
       if (u.scheme !== 'vscode-remote') return u;
       if (authority && u.authority === authority) return u.with({ scheme: 'file', authority: '' });
-    } catch { /* not a URI */ }
+    } catch {}
     return null;
   }).filter((u) => u && isLocalVideo(u, VIDEO_EXT));
   return files.length ? addToViewer(viewer, files) : undefined;
 }
-
-// ---- frame links (vscode://…/open, …/compare) ----
 
 function resolveLinkTarget(rawTarget) {
   const target = localTarget(rawTarget);
@@ -2531,7 +2198,6 @@ async function openLink(context, link) {
       targets.push(r.target);
     }
     const goto = parsed.goto || parsed.mode ? { ...(parsed.goto || {}), ...(parsed.mode ? { mode: parsed.mode } : {}) } : null;
-    // The same videos open already: that viewer shows the moment.
     const keys = targets.slice(0, maxVideos()).map(fileKey);
     const open = [...unifiedViewers].find((v) => !v.disposed && v.session.clips.length === keys.length
       && v.session.clips.every((c, i) => c.uri && fileKey(c.uri) === keys[i]));

@@ -1,12 +1,6 @@
 'use strict';
-// The Live transcode stream's quality ladder (EncodedStream.adapt in src/stream.js), without ffmpeg or the
-// webview: it takes the webview's 2 s link samples and decides when the picture steps down or back up.
-// Uses dual fast/slow EWMA bandwidth estimates (hls.js style), a 1-window panic step-down on severe
-// starvation, an upgrade buffer guard, a cooldown after drops, and exponential oscillation backoff.
-// EncodedStream applies what it decides (resize, restart ffmpeg, notices).
 
 // checkJs: start
-/** Capped slow-link tiers (used when allowLinkAdapt is enabled on remote links). Index 0 is "no cap". */
 const LINK_TIERS = [
   null,
   { height: 1080, kbps: 5500 },
@@ -15,25 +9,20 @@ const LINK_TIERS = [
   { height: 360, kbps: 450 },
 ];
 const TOP_TIER_CAP_KBPS = 5500;
-// Link samples (2 s windows from the webview) are ignored until this long after ffmpeg's first
-// output following a start, restart or seek, so its start-up stall is not taken for a slow link.
+// Ignore samples until this long after ffmpeg's first output, so its start-up stall is not taken for a slow link.
 const LINK_SETTLE_MS = 2500;
 // A window counts as link-limited only when the host waited for ffmpeg less than this share of the read time.
 const ENCODER_WAIT_SHARE = 0.5;
 // Dual EWMA smoothing factors (fast tracks drops quickly; slow resists brief SSH throughput bursts).
 const EWMA_FAST_ALPHA = 0.5;
 const EWMA_SLOW_ALPHA = 0.35;
-// Windows in a row: this many bad ones step down (1 on panic starvation), this many good ones step up.
 const DOWN_RUN = 2;
 const UP_RUN = 4;
 const MAX_UP_RUN = 16;
-// Severe starvation: step down after 1 window instead of waiting for DOWN_RUN.
 const PANIC_BUFFER_S = 0.1;
 const PANIC_MEDIA_RATE = 0.5;
-// Require enough buffer before stepping up so restart latency does not immediately rebuffer
-// even when the decoded-frame budget limits how far ahead WebCodecs can buffer.
+// Need this much buffer before stepping up, or restart latency rebuffers right away.
 const UP_BUFFER_S = 0.35;
-// A step-down within this window after a step-up doubles `upRun` (up to MAX_UP_RUN) to damp oscillation.
 const OSCILLATION_WINDOW_MS = 45000;
 const UP_COOLDOWN_MS = 28000;
 const LINK_MEMORY_TTL_MS = 10 * 60 * 1000;
@@ -42,21 +31,20 @@ const SAMPLE_GAP_MS = 3500;
 
 /**
  * @typedef {object} LinkSample a window from media/engine.js sampleRemoteLink
- * @property {number} kbps delivered in the window
- * @property {number} [videoKbps] the video's own rate at the top tier
+ * @property {number} kbps
+ * @property {number} [videoKbps]
  * @property {number} mediaRate
- * @property {number} buffer seconds of picture buffered
+ * @property {number} buffer
  * @property {boolean} starved
  * @property {boolean} behind
  * @property {number} [readMs]
- * @property {number} [hostWaitMs] of readMs, how long the host waited for ffmpeg
+ * @property {number} [hostWaitMs]
  */
 
 /**
  * @typedef {{fastKbps: number, slowKbps: number, tier: number, timestamp: number, upAfter?: number}} LinkSnapshot
  */
 
-/** One record per extension host session, which serves one VS Code window and remote authority. */
 class LinkSessionMemory {
   constructor() {
     /** @type {LinkSnapshot | undefined} */
@@ -75,14 +63,14 @@ class LinkSessionMemory {
 
 /**
  * @typedef {object} LinkDecision
- * @property {boolean} down the window was bad (true) rather than good (false)
- * @property {boolean} panic 1-window panic step-down triggered on severe starvation
- * @property {number} nextCap kb/s of the profile above the current tier (the top rate at tier 0)
- * @property {number} fastKbps fast EWMA link throughput estimate in kb/s
- * @property {number} slowKbps slow EWMA link throughput estimate in kb/s
+ * @property {boolean} down
+ * @property {boolean} panic
+ * @property {number} nextCap
+ * @property {number} fastKbps
+ * @property {number} slowKbps
  * @property {boolean} linkLimited
- * @property {string} detail the window in words, for logs and notices
- * @property {'none' | 'tier' | 'floor'} change 'tier': `tier` was changed; 'floor': a step down was due at the lowest tier
+ * @property {string} detail
+ * @property {'none' | 'tier' | 'floor'} change
  */
 
 class LinkAdaptController {
@@ -95,36 +83,30 @@ class LinkAdaptController {
     this.slowKbps = initialLink?.slowKbps ?? 0;
     this.bwSamples = initialLink ? 1 : 0;
     this.linkRun = 0; // + bad windows in a row, - good ones
-    this.upRun = UP_RUN; // consecutive good windows required to step up (backs off on oscillation)
-    this.lastUpgradeAt = -Infinity; // ms timestamp of last step-up
+    this.upRun = UP_RUN;
+    this.lastUpgradeAt = -Infinity;
     this.upAfter = this.tier && initialLink
       ? (initialLink.upAfter !== undefined ? initialLink.upAfter : initialLink.timestamp + UP_COOLDOWN_MS)
       : -Infinity;
     this.lastLinkSample = 0;
-    this.settleAt = Infinity; // when link samples count again (see LINK_SETTLE_MS)
-    /** Notices the user got already: 'quality', 'slow'. */
+    this.settleAt = Infinity;
     this.noticed = new Set();
   }
 
-  /** ffmpeg is (re)starting: no sample counts until its first output. */
   waitForOutput() { this.settleAt = Infinity; }
 
-  /** ffmpeg restarted for a new tier or after a stall: the run so far is void. */
   resetForRestart() {
     this.settleAt = Infinity;
     this.linkRun = 0;
   }
 
-  /** A seek: the buffer refills from memory or not, so the next windows are not the link's. */
   resetForSeek(now) {
     this.linkRun = 0;
     this.settleAt = now + LINK_SETTLE_MS;
   }
 
-  /** ffmpeg's first bytes after a start: samples count again after the settle window. */
   noteFirstOutput(now) { this.settleAt = now + LINK_SETTLE_MS; }
 
-  /** True the first time per kind (a notice is shown once per stream). */
   firstNotice(kind) {
     if (this.noticed.has(kind)) return false;
     this.noticed.add(kind);
@@ -140,18 +122,17 @@ class LinkAdaptController {
     };
   }
 
+  // now is ms; pcm is the kb/s the sound adds (0 without sound).
   /**
-   * One window from the link. Returns null while ffmpeg's start-up is in the settle window, else what was seen
-   * and whether the tier changed (this.tier is already the new tier then).
    * @param {LinkSample} m
-   * @param {number} now ms
-   * @param {number} pcm kb/s the sound adds to the stream (0 without sound)
+   * @param {number} now
+   * @param {number} pcm
    * @returns {LinkDecision | null}
    */
   onSample(m, now, pcm) {
     if (now - this.lastLinkSample > SAMPLE_GAP_MS) this.linkRun = 0;
     this.lastLinkSample = now;
-    if (now < this.settleAt) return null; // ffmpeg start-up is in this window
+    if (now < this.settleAt) return null;
     const videoKbps = m.videoKbps ?? 0;
     if (!this.tier && videoKbps > 0) {
       this.topKbps = this.topKbps ? 0.75 * this.topKbps + 0.25 * videoKbps : videoKbps;
@@ -159,8 +140,7 @@ class LinkAdaptController {
     }
     const readMs = m.readMs ?? 0;
     const linkLimited = !(readMs > 0) || (m.hostWaitMs || 0) < ENCODER_WAIT_SHARE * readMs;
-    // A healthy window with no delivery may just have a full buffer. Count zero only during
-    // link starvation, and skip encoder-limited stalls so a slow CPU doesn't pollute estimates.
+    // Count zero delivery only in link starvation (a full buffer delivers nothing too); skip encoder-limited stalls.
     if ((linkLimited && (m.kbps > 0 || m.starved)) || (m.kbps > 0 && !m.starved && !m.behind)) {
       if (this.bwSamples === 0) {
         this.fastKbps = m.kbps;

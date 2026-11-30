@@ -1,12 +1,5 @@
 #!/usr/bin/env node
 'use strict';
-// Review launcher (docs/REVIEW.md): a fresh VS Code with a given build of the extension installed and a
-// folder of test videos open, in a throwaway profile. Windows, macOS and Linux; no dependencies.
-//
-//   node tools/review.js [target] [flags]     (--help lists them)
-//   node tools/review.js                      in a terminal: a small menu instead of flags (--ui forces it)
-//
-// Flags are accepted PowerShell-style (-DryRun) and POSIX-style (--dry-run): case and hyphens are ignored.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -15,9 +8,6 @@ const { spawn, spawnSync } = require('child_process');
 
 const IS_WIN = process.platform === 'win32';
 
-// ---- options -------------------------------------------------------------------------------------
-
-/** Simulated Remote-SSH link presets (menu text); the key is the --link value. */
 const LINKS = {
   off: 'Off (local)',
   'fast-ssh': 'Fast SSH (25 Mbps, 15ms)',
@@ -27,7 +17,6 @@ const LINKS = {
   'flaky-ssh': 'Flaky SSH (4 Mbps, 120ms + drops)',
   remote: 'Remote-SSH (no throttle)',
 };
-/** Links the extension has no preset for: its own key=val spec (src/link-sim.js parseLinkSpec). */
 const LINK_SPECS = { 'very-slow-ssh': 'mbps=1,rtt=150,jitter=30' };
 const TRANSCODES = ['auto', 'always', 'off'];
 
@@ -71,7 +60,6 @@ const SWITCHES = {
 const VALUES = { code: 'code', media: 'media', checklist: 'checklist', link: 'link', transcode: 'transcode', ffmpeg: 'ffmpeg' };
 const MULTI_VALUES = { extramedia: 'extraMedia' };
 
-/** argv -> options. Throws ReviewError on an unknown flag or a bad value. */
 function parseArgs(argv) {
   const o = {
     target: 'main', dirty: false, dev: false, installed: false, code: '', media: '', checklist: '',
@@ -107,7 +95,6 @@ function parseArgs(argv) {
   return o;
 }
 
-/** Environment the simulated link adds to the launched VS Code (read by the extension host). */
 function linkEnv(link) {
   if (link === 'off') return {};
   return link === 'remote'
@@ -116,8 +103,6 @@ function linkEnv(link) {
 }
 
 const isVsixPath = (target) => /\.vsix$/i.test(target);
-
-// ---- interactive menu (pure state machine; the terminal loop is runUi) ----------------------------------
 
 const UI_ROWS = [
   { id: 'target', label: 'Target' },
@@ -135,12 +120,11 @@ const UI_ROWS = [
 const LAUNCH_ROW = UI_ROWS.length;
 const LINK_IDS = Object.keys(LINKS);
 
-/** Fresh menu state. `args` (from parseArgs) pre-selects what was already given on the command line. */
 function createUiState({ branches = [], platform = process.platform, args = null } = {}) {
   const a = args;
   return {
     row: 0,
-    edit: null, // text being typed into Target, or null
+    edit: null,
     target: a ? a.target : 'main',
     targets: ['main', 'HEAD', ...branches.filter((b) => b !== 'main' && b !== 'HEAD')],
     v: {
@@ -160,13 +144,12 @@ function createUiState({ branches = [], platform = process.platform, args = null
 
 function cycle(index, step, length) { return (index + step + length) % length; }
 
-/** Apply one key (see parseKeys); returns { state, action } with action null | 'launch' | 'dry' | 'quit'. */
 function applyKey(state, key) {
   const s = { ...state, v: { ...state.v } };
   const done = (action = null) => ({ state: s, action });
 
-  if (key === 'ctrl-c') return done('quit'); // also while typing a ref
-  if (s.edit !== null) { // typing a ref or .vsix path
+  if (key === 'ctrl-c') return done('quit');
+  if (s.edit !== null) {
     if (key === 'enter') { if (s.edit.trim()) s.target = s.edit.trim(); s.edit = null; }
     else if (key === 'esc') s.edit = null;
     else if (key === 'backspace') s.edit = s.edit.slice(0, -1);
@@ -199,10 +182,9 @@ function applyKey(state, key) {
   return done();
 }
 
-/** The command-line arguments that the menu state stands for (what is run, and shown at the bottom). */
 function stateToArgs(state) {
   const args = [state.target];
-  const vsix = isVsixPath(state.target); // a package is neither built nor developed
+  const vsix = isVsixPath(state.target);
   if (!vsix && state.v.mode === 0) args.push('--dev');
   if (!vsix && state.v.dirty === 1) args.push('--dirty');
   if (state.v.code === 1) args.push('--installed');
@@ -220,7 +202,6 @@ function stateToArgs(state) {
 
 const showArgs = (args) => args.map((x) => (/\s/.test(x) ? `"${x}"` : x)).join(' ');
 
-/** The menu as plain text (no colours), one string. */
 function renderUi(state) {
   const vsix = isVsixPath(state.target);
   const lines = [
@@ -249,13 +230,11 @@ const KEYS = {
   '\r': 'enter', '\n': 'enter', '\x1b': 'esc', '\x7f': 'backspace', '\b': 'backspace', '\x03': 'ctrl-c',
 };
 
-/** Raw terminal input -> key names ('up', 'enter', 'q', ' ' ...); other escape sequences become 'unknown'. */
 function parseKeys(chunk) {
   const tokens = chunk.match(/\x1b\[[0-9;]*[A-Za-z~]|\x1bO[A-Z]|\x1b|[\s\S]/gu) || [];
   return tokens.map((t) => KEYS[t] || ([...t].length === 1 ? t : 'unknown'));
 }
 
-/** Runs the menu on the terminal; resolves to the argument list to run, or null when the user quit. */
 function runUi(initial) {
   return new Promise((resolve) => {
     const { stdin, stdout } = process;
@@ -282,13 +261,10 @@ function runUi(initial) {
   });
 }
 
-// ---- helpers -------------------------------------------------------------------------------------
-
 const q = (s) => `"${s}"`;
 const say = (s = '') => console.log(s);
 const cmd = (s) => console.log(`CMD: ${s}`);
 const note = (s) => console.log(`review: ${s}`);
-/** Display form of launch arguments: values quoted, bare flags as they are. */
 const showLaunch = (args) => args.map((a) => {
   if (!a.startsWith('--')) return q(a);
   const eq = a.indexOf('=');
@@ -300,14 +276,13 @@ function git(cwd, ...args) {
   return { ok: r.status === 0, out: (r.stdout || '').trim(), raw: r.stdout || '' };
 }
 
-/** Runs a program to completion; .cmd/.bat files (npx.cmd) go through cmd.exe. */
 function run(file, args, opts = {}) {
   if (IS_WIN && /\.(cmd|bat)$/i.test(file)) {
     // cmd.exe expands %NAME% even inside quotes and there is no way to escape it on a command line.
     if ([file, ...args].some((a) => a.includes('%'))) {
       fail(`cannot pass '%' in an argument to ${file}: ${args.join(' ')}`);
     }
-    const plain = (a) => /^[\w@.:=/\\-]+$/.test(a); // flags stay bare; paths with spaces or & ( ) get quotes
+    const plain = (a) => /^[\w@.:=/\\-]+$/.test(a);
     const line = `"${[file, ...args].map((a) => (plain(a) ? a : q(a))).join(' ')}"`;
     return spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', line],
       { encoding: 'utf8', windowsHide: true, windowsVerbatimArguments: true, ...opts });
@@ -315,7 +290,6 @@ function run(file, args, opts = {}) {
   return spawnSync(file, args, { encoding: 'utf8', windowsHide: true, ...opts });
 }
 
-/** Windows: the Code.exe and cli.js that VS Code's bin\code.cmd starts, read from the script (null if it differs). */
 function parseCodeCmd(cli) {
   let text;
   try { text = fs.readFileSync(cli, 'utf8'); } catch { return null; }
@@ -324,8 +298,7 @@ function parseCodeCmd(cli) {
   return m ? { exe: path.resolve(dir, m[1]), script: path.resolve(dir, m[2]) } : null;
 }
 
-/** Runs VS Code's command-line interface. On Windows it starts what code.cmd would, without cmd.exe (which would
- *  expand a %NAME% in a path argument). */
+/** Not via cmd.exe on Windows: it would expand a %NAME% in a path argument. */
 function runCode(cli, args, env) {
   const p = IS_WIN && /\.cmd$/i.test(cli) ? parseCodeCmd(cli) : null;
   if (p) {
@@ -343,7 +316,7 @@ function which(name) {
       if (!fs.statSync(p).isFile()) continue;
       if (!IS_WIN) fs.accessSync(p, fs.constants.X_OK);
       return p;
-    } catch { /* next */ }
+    } catch {}
   }
   return '';
 }
@@ -355,15 +328,14 @@ function linkOrCopy(from, to) {
   try {
     fs.linkSync(from, to);
   } catch (e) {
-    // Avoid copying multi-GB clips across volumes when symlinks are permitted.
+    // EXDEV: symlink rather than copy multi-GB clips across volumes.
     if (e && e.code === 'EXDEV') {
-      try { fs.symlinkSync(from, to, 'file'); return; } catch { /* fall back to copy */ }
+      try { fs.symlinkSync(from, to, 'file'); return; } catch {}
     }
     fs.copyFileSync(from, to);
   }
 }
 
-/** Version from extension/package.json inside a .vsix (a zip), without a zip library. */
 function readVsixVersion(file) {
   const buf = fs.readFileSync(file);
   let end = buf.length - 22;
@@ -386,15 +358,12 @@ function readVsixVersion(file) {
   throw new Error('no extension/package.json');
 }
 
-// ---- the launch ----------------------------------------------------------------------------------
-
 function findMain(toolRoot) {
   const r = git(toolRoot, 'rev-parse', '--path-format=absolute', '--git-common-dir');
   if (!r.ok || !r.out) fail(`${toolRoot} is not a git checkout`);
   return path.dirname(path.normalize(r.out));
 }
 
-/** Path of the worktree that has `target` checked out as a branch, or ''. */
 function worktreeOf(main, target) {
   let found = '', cur = {};
   for (const line of git(main, 'worktree', 'list', '--porcelain').raw.split(/\r?\n/).concat('')) {
@@ -407,7 +376,6 @@ function worktreeOf(main, target) {
   return found;
 }
 
-/** Which VS Code to start: { cli, exe, version, fetch, wait }. */
 function resolveVsCode(o, getCode) {
   const r = { cli: '', exe: '', version: '', fetch: false, wait: false };
   if (o.installed || !IS_WIN) { // get_code.js only knows the Windows portable build
@@ -440,8 +408,7 @@ function resolveVsCode(o, getCode) {
   return r;
 }
 
-// Review folder: [group, path relative to test/media, optional?]. Optional entries are generated/git-ignored
-// fixtures included silently when present on disk.
+// [group, path under test/media, optional]: optional entries are git-ignored and included only when present.
 const MEDIA_PLAN = [
   ['codecs', 'h264_aac_anim_1080p.mp4'], ['codecs', 'h264_8_2160p.mp4'], ['codecs', 'h264_10_1080p.mp4'],
   ['codecs', 'hevc_10_2160p.mp4'], ['codecs', 'hevc_8_1080p.mp4'],
@@ -491,7 +458,6 @@ function expandLocalPath(raw, baseDir) {
   return path.isAbsolute(trimmed) ? path.normalize(trimmed) : path.resolve(baseDir, trimmed);
 }
 
-/** Loads git-ignored review.local.json (or VPE_REVIEW_CONFIG). Returns defaults when absent or disabled. */
 function loadLocalConfig(main, o, env = process.env) {
   const defaults = {
     path: '', extraFolders: [], extraFiles: [], ffmpeg: '',
@@ -545,7 +511,6 @@ function loadLocalConfig(main, o, env = process.env) {
   };
 }
 
-/** Lists existing media files directly inside `dir` (sorted), ignoring hidden/temp entries. */
 function listMediaFilesInDir(dir) {
   if (!isDir(dir)) return [];
   return fs.readdirSync(dir, { withFileTypes: true })
@@ -554,7 +519,6 @@ function listMediaFilesInDir(dir) {
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** Recursively collects remaining media files under test/media/ not already in `seenPaths`. */
 function collectAllTestMedia(roots, seenPaths) {
   const seenRel = new Set();
   const out = [];
@@ -578,7 +542,6 @@ function collectAllTestMedia(roots, seenPaths) {
   return out;
 }
 
-/** Multi-root VS Code workspace JSON mounting the review folder plus any extra local folders. */
 function buildWorkspaceJson(openFolder, extraFolders) {
   const folders = [{ name: 'Review Clips', path: openFolder }, ...extraFolders.map((f) => ({ name: f.name, path: f.path }))];
   return `${JSON.stringify({ folders }, null, 2)}\n`;
@@ -608,8 +571,7 @@ function stamp(d = new Date()) {
 // Set by this launcher only: a value inherited from the parent shell must not leak into the run.
 const OWN_ENV = ['ELECTRON_RUN_AS_NODE', 'VPE_SIMULATE_LINK', 'VPE_SIMULATE_REMOTE', 'VPE_FFMPEG_SEARCH'];
 
-/** The environment of the launched VS Code: no VSCODE_* / ELECTRON_RUN_AS_NODE leaking in from a VS Code terminal,
- *  and none of the simulation variables (--link and --no-ffmpeg add theirs afterwards). */
+/** No VSCODE_* / ELECTRON_RUN_AS_NODE leaking in from a VS Code terminal. */
 function cleanEnv(parent = process.env) {
   const env = {};
   for (const [k, v] of Object.entries(parent)) {
@@ -618,16 +580,12 @@ function cleanEnv(parent = process.env) {
   return env;
 }
 
-/** A new, empty temp folder for one run; mkdtemp makes the name unique even within the same second. */
+/** mkdtemp: the stamp alone is not unique within the same second. */
 function makeWorkDir(when = stamp()) {
   return fs.mkdtempSync(path.join(os.tmpdir(), `vpe-review-${when}-`));
 }
 
-/**
- * --no-ffmpeg-on-path / --no-ffmpeg: the new VS Code sees no ffmpeg on PATH, as on a machine without it (to try
- * the first-video offer and the download). Changes `env` only. Off Windows ffmpeg usually sits in /usr/bin next to
- * everything else, so such a directory is replaced by a shim directory of symlinks to all its other files.
- */
+/** Off Windows ffmpeg sits in /usr/bin beside everything else, so that dir becomes a shim of symlinks to the rest. */
 function hideFfmpeg(o, env, work, dryRun) {
   const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') || 'PATH';
   const dirs = (env[key] || '').split(path.delimiter).filter(Boolean);
@@ -644,7 +602,7 @@ function hideFfmpeg(o, env, work, dryRun) {
       fs.mkdirSync(shim, { recursive: true });
       for (const f of fs.readdirSync(d)) {
         if (f === 'ffmpeg' || f === 'ffprobe') continue;
-        try { fs.symlinkSync(path.join(d, f), path.join(shim, f)); } catch { /* skip */ }
+        try { fs.symlinkSync(path.join(d, f), path.join(shim, f)); } catch {}
       }
     }
     return shim;
@@ -663,7 +621,6 @@ async function launch(o) {
   const ffmpegPath = o.ffmpeg || (!o.noFfmpeg && !o.noFfmpegOnPath ? localCfg.ffmpeg : '');
   const isVsix = isVsixPath(o.target);
 
-  // 1. target. buildDir stays '' when the temp worktree (made once the temp folder exists) is the source.
   let vsix = '', buildDir = '', sha = '', short = '', version = '', describe = '';
   if (isVsix) {
     if (!isFile(o.target)) fail(`no such .vsix: ${o.target}`);
@@ -677,7 +634,7 @@ async function launch(o) {
     sha = rev.out;
     short = git(main, 'rev-parse', '--short=7', sha).out;
     describe = `${o.target} @ ${short}`;
-    const wt = worktreeOf(main, o.target); // a worktree that has this branch checked out?
+    const wt = worktreeOf(main, o.target);
     if (wt) {
       const dirtyCount = git(wt, 'status', '--porcelain').raw.split(/\r?\n/).filter(Boolean).length;
       if (o.dirty) {
@@ -696,12 +653,10 @@ async function launch(o) {
     }
   }
 
-  // 3a. VS Code
   let getCode = path.join(main, 'test', 'vscode', 'get_code.js');
   if (!isFile(getCode)) getCode = path.join(toolRoot, 'test', 'vscode', 'get_code.js');
   const vs = resolveVsCode(o, getCode);
 
-  // 4. review folder
   const findMedia = (rel) => {
     for (const root of [toolRoot, main]) {
       const p = path.join(root, 'test', 'media', ...rel.split('/'));
@@ -731,7 +686,7 @@ async function launch(o) {
   if (allMedia && !o.media) {
     for (const [group, file, name] of collectAllTestMedia([toolRoot, main], seenPaths)) addItem(group, file, name);
   }
-  // Stress clips: generated once into the main checkout (shared by every worktree), git-ignored.
+  // Stress clips live in the main checkout (shared by every worktree).
   const stressWhat = {};
   const stressGen = [toolRoot, main].map((r) => path.join(r, 'test', 'media', 'make_stress_media.js')).find(isFile);
   const stressOut = path.join(main, 'test', 'media', '.stress');
@@ -751,7 +706,6 @@ async function launch(o) {
       if (o.dryRun || isFile(x.file)) addItem('stress', x.file, x.name); else missing.push(`stress/${x.name}`);
     }
   } else if (!o.media && localCfg.includeStress) {
-    // Auto-include already-generated stress clips (prefer full over quick) without invoking the generator.
     const stressDir = [
       path.join(main, 'test', 'media', '.stress', 'full'),
       path.join(main, 'test', 'media', '.stress', 'quick'),
@@ -776,7 +730,6 @@ async function launch(o) {
       }
     }
   }
-  // Extra local folders (mounted as multi-root workspace folders) and files (linked into local/).
   const extraFolders = [];
   const seenExtraFolders = new Set();
   const addExtraFolder = (name, folderPath) => {
@@ -809,9 +762,9 @@ async function launch(o) {
   if (ffmpegPath && !isFile(ffmpegPath)) fail(`--ffmpeg file not found: ${ffmpegPath}`);
   if (o.checklist && !isFile(o.checklist)) fail(`--checklist file not found: ${o.checklist}`);
 
-  // The run's own temp folder, made only now that nothing can be refused any more (a dry run just names one).
+  // Made only now that nothing can be refused any more.
   const work = o.dryRun ? path.join(os.tmpdir(), `vpe-review-${stamp()}-XXXXXX`) : makeWorkDir();
-  const src = path.join(work, 'src'); // temp worktree (when needed)
+  const src = path.join(work, 'src');
   const userData = path.join(work, 'user-data');
   const extDir = path.join(work, 'extensions');
   const videos = path.join(work, 'videos');
@@ -823,7 +776,6 @@ async function launch(o) {
   if (needWorktree) buildDir = src;
   if (!isVsix) vsix = path.join(work, `vpe-${short}.vsix`);
 
-  // summary
   const needBuild = !o.dev && !isVsix;
   const extra = linkEnv(o.link);
   say();
@@ -850,7 +802,7 @@ async function launch(o) {
   const settings = { ...BASE_SETTINGS };
   if (o.transcode) settings['videoPreviewEnhanced.transcode'] = o.transcode;
   if (ffmpegPath) settings['videoPreviewEnhanced.ffmpegPath'] = path.resolve(ffmpegPath);
-  // VS Code's default; the extension then opens its setup guide on the first start (src/walkthrough.js shouldOpenGuide)
+  // The extension opens its setup guide on the first start only with VS Code's default here.
   if (o.firstRun) settings['workbench.welcomePage.walkthroughs.openOnInstall'] = true;
   const settingsFile = path.join(userData, 'User', 'settings.json');
   const buildArgs = ['--yes', '--prefer-offline', '@vscode/vsce', 'package', '-o', vsix];
@@ -902,7 +854,7 @@ async function launch(o) {
     }
     try {
       fs.rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 2000 });
-    } catch { /* reported below */ }
+    } catch {}
     if (fs.existsSync(work)) note(`could not fully remove ${work}`); else say(`Cleaned up ${work}`);
     keep = true; // once
   };
@@ -989,11 +941,7 @@ async function launch(o) {
   }
 }
 
-/**
- * Stops the VS Code process tree started as `child` and resolves true only once nothing of it is left (so its
- * profile can be deleted): on Windows taskkill exited 0 and the child exited; elsewhere the child
- * exited and its whole process group is gone. False when that is not confirmed within `timeoutMs`.
- */
+/** True only once nothing of the process tree is left, so its profile can be deleted. */
 async function stopVsCode(child, exited, timeoutMs = 10000) {
   if (!child) return true;
   const deadline = Date.now() + timeoutMs;
@@ -1020,7 +968,6 @@ async function stopVsCode(child, exited, timeoutMs = 10000) {
   return true;
 }
 
-/** The default REVIEW.md: what was started and a tick list of the clips. */
 function defaultChecklist({
   o, describe, version, sha, vs, items, missing, sidecar, stressWhat = {}, extraFolders = [],
 }) {
@@ -1048,8 +995,6 @@ function defaultChecklist({
   return md;
 }
 
-/** The menu's choice as options, plus what was given on the command line and the menu cannot change
- *  (--dry-run, --media, --extra-media, --no-local, --checklist, --code, --no-wait, --ffmpeg). */
 function mergeMenuArgs(original, picked) {
   const o = parseArgs(picked);
   for (const k of ['media', 'checklist', 'code', 'noWait', 'ffmpeg', 'noLocal']) o[k] = original[k];
@@ -1069,7 +1014,7 @@ async function cli(argv) {
       const main = findMain(path.resolve(__dirname, '..'));
       branches = git(main, 'for-each-ref', '--sort=-committerdate', '--format=%(refname:short)', 'refs/heads')
         .raw.split(/\r?\n/).filter(Boolean).slice(0, 30);
-    } catch { /* no git: only main and HEAD */ }
+    } catch {}
     const picked = await runUi(createUiState({ branches, args: argv.length ? o : null }));
     if (!picked) return;
     o = mergeMenuArgs(o, picked);

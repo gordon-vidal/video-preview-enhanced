@@ -1,14 +1,5 @@
 #!/usr/bin/env node
 'use strict';
-// Records the Compare showcase GIF/MP4 (media/marketing/compare-showcase.gif and .mp4) and,
-// optionally, the README stills (seek-preview.png, pro-tools.png) in a single local hidden-desktop
-// VS Code session (no WSL / Remote-SSH / VSIX build needed — runs in ~20 s).
-//
-//   node tools/hero-gif/record-compare.js [--out media/marketing] [--width 1280] [--fps 15]
-//        [--stills] [--probe] [--keep]
-//
-// Iterating on captions, speed, or encoding only:
-//   node tools/hero-gif/compose.js --tmp <tmpdir>/vpe-compare --name compare-showcase --out media/marketing
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -28,7 +19,6 @@ const HIDDEN = path.join(ROOT, 'test', 'vscode', 'hidden_launch.py');
 
 function log(...a) { console.log(`[compare-gif ${new Date().toISOString().slice(11, 19)}]`, ...a); }
 
-/** Prepare 4 openly licensed 1080p30 H.264 clips (from BBB, CC BY 3.0) in a neutral folder. */
 function prepareClips(cacheDir, workDir) {
   const src = path.join(MEDIA, 'h264_aac_anim_1080p.mp4');
   if (!fs.existsSync(src) || fs.statSync(src).size < 10000) {
@@ -67,15 +57,14 @@ function saveShotPng(rawFile, pngFile) {
 // Client pixels of the 1280x800 window at effective 100 % zoom (sidebar ~240 px, Explorer rows 22 px apart).
 const AT = {
   start: { x: 760, y: 420 },
-  row1: { x: 140, y: 116 }, // 01_source.mp4
-  row4: { x: 140, y: 182 }, // 04_take_b_late.mp4
-  menuCompare: { dx: 90, dy: 174 }, // "Compare Videos" in Explorer context menu (relative to right-click on row4)
-  // Compare 2x2 grid (editor area x ~ 360..1268, y ~ 70..700):
+  row1: { x: 140, y: 116 },
+  row4: { x: 140, y: 182 },
+  menuCompare: { dx: 90, dy: 174 },
   tileA: { x: 580, y: 240 },
   tileD: { x: 1040, y: 540 },
-  tileDPlus: { x: 1244, y: 406 }, // › button on bottom-right tile D (measured from 5-synced.png)
+  tileDPlus: { x: 1244, y: 406 },
   play: { x: 426, y: 735 },
-  time: { x: 705, y: 735 }, // click twice: time -> timecode -> #frame
+  time: { x: 705, y: 735 },
 };
 
 async function startLocalSession(tmp) {
@@ -101,7 +90,7 @@ async function startLocalSession(tmp) {
       'window.commandCenter': false,
     },
   });
-  // Neutral folder name shown in Explorer header (no temp random suffix or username).
+  // Neutral folder name in the Explorer header: no temp suffix or username.
   const neutralWork = path.join(vs.dir, 'render-review');
   prepareClips(path.join(tmp, 'clips'), neutralWork);
   vs.work = neutralWork;
@@ -113,12 +102,11 @@ async function startLocalSession(tmp) {
   for (const f of [cmd, `${cmd}.out`]) fs.writeFileSync(f, '');
   await run('python', ['-I', HIDDEN, vs.desktop, vs.envMain, 'pythonw.exe', '-I', path.join(__dirname, 'driver.py'), cmd, frames]);
   const drv = new Driver(cmd);
-  // Wait for VS Code window to appear and resize it to 1280x800.
   for (let i = 0; i < 60; i++) {
     try {
       const r = await drv.send({ op: 'size', w: WIN.w, h: WIN.h }, 3000);
       if (r.title) break;
-    } catch { /* window still starting */ }
+    } catch {}
     await sleep(300);
   }
   await sleep(3500);
@@ -184,7 +172,6 @@ async function runTake(s) {
   await drv.send({ op: 'rec', on: true });
   await sleep(150);
 
-  // Beat 1: Select 4 clips -> right-click -> Compare Videos
   await cap('Select videos → Compare');
   await click(AT.row1, { ms: 420 });
   await sleep(120);
@@ -202,32 +189,29 @@ async function runTake(s) {
     await sleep(400);
   });
 
-  // Beat 2: 2x2 grid playing in sync (switch time readout to #frame so stepping is unmistakable)
   await cap('Up to 16 videos, synced');
   await click(AT.time, { ms: 240 });
   await sleep(90);
   await click(null);
-  await click(AT.play, { ms: 240 }); // play
+  await click(AT.play, { ms: 240 });
   await glide(AT.tileA, 260);
   await sleep(1400);
   await mark('2-playing');
 
-  // Beat 3: Pause, scroll wheel to step frame by frame in sync
   await cap('Step frame by frame');
-  await click(AT.play, { ms: 220 }); // pause
+  await click(AT.play, { ms: 220 });
   await glide(AT.tileA, 220);
   await sleep(180);
   for (let i = 0; i < 6; i++) {
-    await drv.send({ op: 'wheel', ...cur, delta: -120 }); // forward 1 frame
+    await drv.send({ op: 'wheel', ...cur, delta: -120 });
     await sleep(220);
   }
   await mark('3-stepped');
   for (let i = 0; i < 2; i++) {
-    await drv.send({ op: 'wheel', ...cur, delta: 120 }); // back 1 frame
+    await drv.send({ op: 'wheel', ...cur, delta: 120 });
     await sleep(220);
   }
 
-  // Beat 4: Ctrl+scroll to zoom in on all tiles, then drag to pan together
   await cap('Zoom & pan all together');
   for (let i = 0; i < 5; i++) {
     await drv.send({ op: 'wheel', ...cur, delta: 120, mods: ['ctrl'] });
@@ -242,9 +226,8 @@ async function runTake(s) {
   await sleep(320);
   await mark('4-zoomed');
 
-  // Beat 5: Reset zoom (0), hover late tile D and nudge offset +3f until frame numbers & picture match
   await cap('Sync one frame at a time');
-  await drv.send({ op: 'key', vk: 0x30 }); // '0' resets zoom/fit
+  await drv.send({ op: 'key', vk: 0x30 });
   await sleep(250);
   await glide(AT.tileD, 340);
   await sleep(220);
@@ -273,7 +256,6 @@ async function runTake(s) {
     vs.send({ name: '01_source.mp4', action: 'pause' });
     vs.send({ name: '01_source.mp4', action: 'seek', t: 1.2 });
     await sleep(500);
-    // Hover seek bar around 60% to show live thumbnail preview card.
     await glide({ x: 840, y: 707 }, 200);
     await sleep(900);
     const rawSeek = path.join(tmp, 'seek-preview.bgra');
@@ -282,7 +264,6 @@ async function runTake(s) {
     fs.rmSync(rawSeek, { force: true });
     log(`wrote ${path.join(OUT, 'seek-preview.png')}`);
 
-    // Move off seek bar, open RGB Parade scopes (W twice) + Codec X-ray (Shift+X).
     await glide({ x: 760, y: 360 }, 150);
     await sleep(250);
     vs.send({ name: '01_source.mp4', action: 'key', key: 'w' });
@@ -314,7 +295,7 @@ async function main() {
     }
   } finally {
     if (s) {
-      try { await s.drv.send({ op: 'quit' }, 3000); } catch { /* gone */ }
+      try { await s.drv.send({ op: 'quit' }, 3000); } catch {}
       await s.vs.stop();
     }
   }
