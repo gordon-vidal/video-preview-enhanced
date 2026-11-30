@@ -1,7 +1,7 @@
 {
   "name": "video-preview-enhanced",
   "displayName": "Video Preview Enhanced",
-  "description": "Play MP4, MKV, MOV, AVI and WebM with sound in VS Code. Remote-SSH, WSL, video URLs, frame-accurate stepping, synchronized comparison and PNG export.",
+  "description": "The all-in-one VS Code video player: clean everyday playback for MP4, MKV, MOV, AVI, WebM, HEVC & AV1 with sound, plus frame-by-frame stepping, synced side-by-side compare & Remote-SSH.",
   "version": "0.14.0",
   "publisher": "gordon-vidal",
   "license": "MIT",
@@ -12,7 +12,7 @@
   "bugs": {
     "url": "https://github.com/gordon-vidal/video-preview-enhanced/issues"
   },
-  "homepage": "https://gordonvidal.dev/projects/",
+  "homepage": "https://gordonvidal.dev/video-preview-enhanced/",
   "engines": {
     "vscode": "^1.82.0"
   },
@@ -21,20 +21,14 @@
     "Other"
   ],
   "keywords": [
-    "video",
     "video player",
-    "video preview",
     "video viewer",
     "media player",
-    "mkv",
-    "avi",
-    "mov",
     "mp4",
+    "mkv",
+    "mov",
+    "avi",
     "webm",
-    "wmv",
-    "flv",
-    "mpeg",
-    "m2ts",
     "mxf",
     "hevc",
     "h265",
@@ -44,9 +38,16 @@
     "prores",
     "ffmpeg",
     "frame by frame",
-    "subtitles",
     "compare",
+    "side by side",
+    "split screen",
+    "extract frames",
+    "computer vision",
+    "comfyui",
+    "ai video",
+    "scopes",
     "codec",
+    "subtitles",
     "remote ssh",
     "wsl",
     "audio"
