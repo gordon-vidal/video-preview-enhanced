@@ -187,6 +187,16 @@ function setup(fields = {}) {
     assert.strictEqual(replies.length, 4, 'a listener that left hears nothing');
   }
 
+  { // A malformed reply leaves a trace, once per message type, so a changed sender cannot freeze the picture silently.
+    const logs = [];
+    const host = new (loadEngine().VpePlatform.VsCodeEngineHost)({ channel: { postMessage() {} }, page: PAGE,
+      log: (line) => logs.push(line) });
+    host.receive({ type: 'ndv', gen: 3 });
+    host.receive({ type: 'ndv', gen: 4 });
+    host.receive({ type: 'nda', gen: '3' });
+    assert.deepStrictEqual(logs, ["native reply dropped: malformed 'ndv'", "native reply dropped: malformed 'nda'"]);
+  }
+
   { // The host gone (the page disposes it with the decoder): replies reach nothing.
     const calls = [];
     const { player, host } = setup({ meta: { native: true, size: 0 }, keepBuffers() {},
