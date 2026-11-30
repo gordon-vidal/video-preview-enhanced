@@ -135,9 +135,11 @@ before releases or in performance work.
   (delete internal-coupled legacy tests as modules are rewritten). Keep dependencies lean, and
   propose a dependency or build-system change whenever it clearly pays for itself. Put logic in
   small modules a Node test can load without VS Code or a browser.
-- **Comments: few and short** (maintainer, 2026-11-27). Comment only a non-obvious why (a platform
-  quirk, a measured number, a trap); no narration of what the code does, no history ("was X, now
-  Y" belongs in the commit). Comments and notes go stale faster than code.
+- **No comments, except traps** (maintainer, 2026-11-30). Agents read every comment as context, and comments go
+  stale. Allowed: a one-line trap next to code that breaks if "simplified" (a platform quirk, a measured number, a
+  contract or invariant callers rely on), and JSDoc type annotations in legacy JS (`npm run typecheck` reads them).
+  Prefer a failing test over a trap comment. No narration of what the code does, no history, no pointers to plans.
+  Decisions go in `docs/adr/`, plans and notes in `.private-context/`. A wrong comment is deleted, not fixed.
 - **Stale is a bug**: when you find a comment or doc that no longer
   matches the code, fix or delete it in the same change (or a follow-up commit on the branch).
   Delete outdated text rather than adding "update:" paragraphs on top.
