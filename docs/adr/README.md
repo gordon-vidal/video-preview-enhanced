@@ -11,6 +11,8 @@ Short, durable records of key product and architecture decisions.
 - **Keep every ADR super short** — a few tight bullet points, no essays.
 - **Exact match to the maintainer:** capture what the maintainer actually decided, not an agent's extrapolation.
 - **Maintainer sign-off required:** agents may draft an ADR (`Status: Draft`), but **never** mark it signed off until the maintainer explicitly approves the wording.
+- **Show the whole text when asking for sign-off:** paste the complete ADR file verbatim in chat (a fenced block) with a
+  clickable link to the file, and say what changes on sign-off. A summary, a paraphrase or a diff is not reviewable.
 
 ## Template (`NNNN-<short-topic>.md`)
 
