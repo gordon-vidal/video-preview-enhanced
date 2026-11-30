@@ -1,12 +1,8 @@
-// The subtitle overlay (ADR 0004/0005 view layer): text cues in #subs placed over the displayed picture, picture
-// subtitles (PGS / DVB / DVD) in .subs-pic, both drawn from media/session/subtitles/ cues. Only DOM work here: which
-// cues show comes from SubtitleSession.cuesAt.
 import type { BitmapCue, Cue, TextCue } from '../session/subtitles/cue';
 import type { BitmapBox } from '../session/subtitles/BitmapCueIndex';
 import type { BitmapRect } from '../session/subtitles/cue';
 import type { SubtitleBackground } from '../session/subtitles/SubtitleSettings';
 
-/** Client pixels. */
 export interface ClientRect {
   readonly left: number;
   readonly top: number;
@@ -16,23 +12,19 @@ export interface ClientRect {
 
 export interface SubtitleFrame {
   readonly cues: readonly Cue[];
-  /** The displayed picture (zoom and pan included), or null when none shows. */
   readonly picture: ClientRect | null;
-  /** The part of the page the picture may show in (the stage): text stays inside it. */
   readonly visible: ClientRect | null;
-  /** How far the bottom text must rise to clear the bar or an open popover. */
   readonly liftPx: number;
   readonly sizePct: number;
   readonly background: SubtitleBackground;
 }
 
-/** The pixel helpers the session core has (passed in: the UI bundle imports types only from it). */
+/** Passed in: the UI bundle imports only types from the session core. */
 export interface BitmapPixels {
   rgba(r: BitmapRect): Uint8ClampedArray<ArrayBuffer>;
   box(r: BitmapRect, frame: readonly number[]): BitmapBox;
 }
 
-/** Draws text cues into a layer, rebuilding the DOM only when the shown cues change. */
 class TextCueRenderer {
   private sig = '';
   private readonly ids = new WeakMap<Cue, number>();
@@ -82,7 +74,7 @@ class TextCueRenderer {
     el.className = `subs-cue h${h}`;
     el.setAttribute('dir', 'auto');
     if (c.scale && c.scale !== 1) el.style.fontSize = `${c.scale}em`;
-    // One inline box per cue: Box draws its background per line around it.
+    // One inline box per cue: box-decoration draws its background per line.
     const text = doc.createElement('span');
     text.className = 'subs-text';
     c.lines.forEach((line, k) => {
@@ -110,7 +102,6 @@ class TextCueRenderer {
   }
 }
 
-/** Draws the shown picture into `box` (an element covering the whole picture): one canvas per rect. */
 class BitmapCueRenderer {
   private cur: BitmapCue | null = null;
 
@@ -150,7 +141,6 @@ export class SubtitleOverlay {
   private picPlaced = '';
   private disposed = false;
 
-  /** `layer` is #subs (position: fixed); the picture box goes right before it. */
   constructor(private readonly layer: HTMLElement, pixels: BitmapPixels) {
     const doc = layer.ownerDocument;
     this.text = new TextCueRenderer(layer);
@@ -190,10 +180,6 @@ export class SubtitleOverlay {
     this.pic.parentNode?.removeChild(this.pic);
   }
 
-  /**
-   * Puts the text layer over the picture's visible part (actual size scrolls inside the stage) with its bottom
-   * raised by `liftPx` as space allows; the font follows the picture and the size. False: too small.
-   */
   private placeOverPicture(r: ClientRect, liftPx: number, o: Pick<SubtitleFrame, 'visible' | 'sizePct'>): boolean {
     const v = o.visible;
     const left = v ? Math.max(r.left, v.left) : r.left;
@@ -218,7 +204,6 @@ export class SubtitleOverlay {
     return true;
   }
 
-  /** Picture subtitles stay where they are in the picture: the frame covers the whole picture, the box clips it. */
   private placePicture(r: ClientRect, v: ClientRect | null): boolean {
     const left = v ? Math.max(r.left, v.left) : r.left;
     const right = v ? Math.min(r.left + r.width, v.left + v.width) : r.left + r.width;
@@ -247,5 +232,4 @@ export class SubtitleOverlay {
   }
 }
 
-/** For the classic page scripts (media/player-ui.js). */
 export const createSubtitleOverlay = (layer: HTMLElement, pixels: BitmapPixels): SubtitleOverlay => new SubtitleOverlay(layer, pixels);

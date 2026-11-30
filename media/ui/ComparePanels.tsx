@@ -1,6 +1,3 @@
-// The Compare panel ("cmp") and its per-video page ("cmpVid") as Preact components (ADR 0004 phase 2). They replace the
-// imperative render functions in media/player-ui.js; the controller computes the data (compare rows, offsets, layout
-// state) and passes it with the actions, so the markup is a pure function of the props.
 import { render } from 'preact';
 import { PanelBackHead, PanelHeading, PanelRow, PanelSep, SegmentedRow, SwitchRow } from './PanelPrimitives';
 
@@ -8,17 +5,14 @@ export interface CompareRowData {
   id: string;
   letter: string;
   name: string;
-  /** The value text on the right ("⏱ 🔊 +3f"). */
   value: string;
   ariaLabel: string;
 }
 
 export interface ComparePanelProps {
   rows: CompareRowData[];
-  /** "2 of 4" next to "Add video…"; null when no more videos fit. */
   addValue: string | null;
   capture: boolean;
-  /** Two videos or more: the layout, Swap, Sync and Leave rows. */
   multi: boolean;
   layoutModes: ReadonlyArray<readonly [string, string]>;
   layout: string;
@@ -82,7 +76,6 @@ export type OffsetUnit = 'frames' | 'ms';
 export interface CompareVideoPanelProps {
   letter: string;
   name: string;
-  /** Short offset ("+3f") and its spoken form. */
   offText: string;
   offLong: string;
   unit: OffsetUnit;
@@ -91,7 +84,6 @@ export interface CompareVideoPanelProps {
   sound: boolean;
   hasAudio: boolean;
   showSwap: boolean;
-  /** "Enlarge tile" or "Back to grid". */
   enlargeLabel: string;
   onBack: () => void;
   onNudge: (dir: -1 | 1) => void;
@@ -151,12 +143,10 @@ export function CompareVideoPanel(p: CompareVideoPanelProps) {
   );
 }
 
-/** Mount the Compare page into `container` (replacing what it held). */
 export function renderComparePanel(container: Element, props: ComparePanelProps): void {
   render(<ComparePanel {...props} />, container);
 }
 
-/** Mount a video's Compare page into `container`. */
 export function renderCompareVideoPanel(container: Element, props: CompareVideoPanelProps): void {
   render(<CompareVideoPanel {...props} />, container);
 }
