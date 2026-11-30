@@ -22,7 +22,6 @@ fs.writeFileSync(path.join(dir, 'version.txt'), inventory);
 const encoders = spawnSync(ffmpeg, ['-hide_banner', '-encoders'], { encoding: 'utf8', windowsHide: true }).stdout;
 fs.writeFileSync(path.join(dir, 'encoders.txt'), encoders);
 if (!fs.existsSync(source) || fs.statSync(source).size < 1024) {
-  // Duplicated frames, not genuine 60 fps motion. Compare quality against this generated source.
   sync(['-stream_loop', '-1', '-i', 'test/media/hevc_10_2160p.mp4', '-t', '12', '-an',
     '-vf', 'fps=60,format=yuv420p10le', '-c:v', 'libx265', '-preset', 'ultrafast',
     '-x265-params', 'pools=2:frame-threads=2', '-crf', '18', source]);

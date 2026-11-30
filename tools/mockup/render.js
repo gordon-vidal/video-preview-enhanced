@@ -1,10 +1,4 @@
 'use strict';
-// Reusable interactive UI mockup harness: inlines the REAL tokens-vscode.css, player.css, compare.css, folder-rail.css,
-// src/bar.js, src/folder-rail-html.js and the real page scripts (player-state.js, controls.js, ctxmenu.js,
-// folder-rail.js, ...), then mounts the shared UI controller media/player-ui.js over FakeEngine
-// (tools/mockup/fake-engine.js) and FakeHost (tools/mockup/fake-host.js). The harness itself only draws the
-// simulated VS Code chrome around the player (Explorer strip, tabs, scenario picker); it has no player wiring.
-// Zero build step; output renders cleanly inside T3 Code's 728 px inline html_render frame.
 const fs = require('fs');
 const path = require('path');
 const { barHtml, playFlashHtml, unmutePillHtml } = require('../../src/bar');
@@ -26,11 +20,7 @@ const SCENARIOS = {
   'grid-4': { tiles: ['clip-0', 'clip-1', 'clip-2', 'clip-3'], capture: true, layout: 'grid', railOpen: false, label: 'Compare 2×2 (4 videos)' },
   spotlight: { tiles: ['clip-0', 'clip-1', 'clip-2'], capture: true, layout: 'spotlight', spotlightId: 'clip-0', railOpen: false, label: 'Spotlight (enlarged tile + strip)' },
   'split-wipe': { tiles: ['clip-0', 'clip-1'], capture: true, layout: 'split', railOpen: false, label: 'Split Wipe (2 videos)' },
-  // The speed off 1×: the reset badge above the speed button; scroll over it for the compact speed overlay.
   'speed-off-normal': { tiles: ['clip-0'], capture: false, layout: 'grid', railOpen: false, rate: 1.5, label: 'Single video at 1.5× (speed reset badge)' },
-  // Every #notice banner the player has, built by its production helper (docs/DESIGN.md): `host` arrives as
-  // the host sends it, `slow` / `reducedRes` go through media/slow-notice.js / media/reduced-res-notice.js, `clipRefusal`
-  // through the notice controller.
   notice: {
     tiles: ['clip-0'], capture: false, layout: 'grid', railOpen: false,
     notice: { host: { type: 'fullscreenConfirm', pending: true } },
@@ -53,7 +43,6 @@ const SCENARIOS = {
     tiles: ['clip-0'], capture: false, layout: 'grid', railOpen: false, notice: { clipRefusal: { transcoded: true } },
     label: 'Notice: A–B clip refused (Live transcode)',
   },
-  // The decoder stopped before the end of the file (media/engine.js stopped()), reported as the engine reports it.
   'notice-decode-stopped': {
     tiles: ['clip-0'], capture: false, layout: 'grid', railOpen: false, notice: { decoderStopped: 0.6 },
     label: 'Notice: playback stopped before the end (damaged or cut-off file)',
@@ -65,8 +54,7 @@ const escapeScript = (s) => String(s).replace(/<\/script/gi, '<\\/script').repla
 const readRepoFile = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 /**
- * Make real webview CSS safe for auto-sized inline frames (e.g. T3 html_preview/html_render):
- * strips viewport-height units (vh) and root html/body height:100% which cause resize loops.
+ * vh units and html/body height:100% cause resize loops in auto-sized inline frames (T3 html_preview/html_render).
  * @param {string} css
  */
 function sanitizeCssForInlineFrame(css) {
@@ -75,12 +63,7 @@ function sanitizeCssForInlineFrame(css) {
     .replace(/\b(\d+(?:\.\d+)?)vh\b/gi, '480px');
 }
 
-/**
- * Shared stage + rail + bar + popup markup used by both the rendered mockup harness and the strict Node DOM
- * fixture (test/host/player_ui_test.js), so the test fixture can never drift from the rendered harness. The stage
- * carries src/unified-html.js's #subs cue layer, #overlay (status / error; hidden here, the fake engine opens at once)
- * and #notice banner, so the tool and lifecycle controllers run against the same elements as production.
- */
+// Shared with test/host/player_ui_test.js's DOM fixture so the fixture cannot drift from the rendered harness.
 function stageMarkupHtml() {
   const realBarHtml = barHtml({ canCompare: true, folder: true });
   const realRailHtml = folderRailHtml();
@@ -115,8 +98,6 @@ function stageMarkupHtml() {
 }
 
 /**
- * Build a self-contained HTML mockup using the real production CSS, bar/rail markup, controls,
- * context menu, folder rail, and pure state modules.
  * @param {{ scenario?: string, theme?: 'dark' | 'light' | 'hc', height?: number }} [opts]
  * @returns {string}
  */
@@ -130,7 +111,7 @@ function buildMockupHtml(opts = {}) {
   const compareCss = sanitizeCssForInlineFrame(readRepoFile('media/compare.css'));
   const folderRailCss = sanitizeCssForInlineFrame(readRepoFile('media/folder-rail.css'));
 
-  // Real production UI & pure state scripts (in dependency order).
+  // Dependency order.
   const scriptFiles = [
     'media/dist/session-core.js',
     'media/dist/webview-ui.js',
@@ -161,8 +142,7 @@ function buildMockupHtml(opts = {}) {
     .map((rel) => `<script data-src="${rel}">\n${escapeScript(readRepoFile(rel))}\n</script>`)
     .join('\n');
 
-  // VS Code's theme colours only (the player derives its --vpe-* tokens from them in player.css). 'hc' is High
-  // Contrast Dark: no button fill (VS Code leaves it unset), borders in the contrast colours, body.vscode-high-contrast.
+  // High Contrast Dark has no button fill (VS Code leaves it unset).
   const THEME_VARS = {
     light: `--vscode-editor-background:#ffffff; --vscode-foreground:#1f2328; --vscode-editorWidget-background:#f3f3f3;
        --vscode-editorWidget-foreground:#1f2328; --vscode-editorWidget-border:rgba(0,0,0,0.14);

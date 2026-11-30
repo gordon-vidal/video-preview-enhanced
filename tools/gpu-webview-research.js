@@ -1,6 +1,5 @@
 'use strict';
 // Run only through: node test/benchq.js node tools/gpu-webview-research.js <scratch-dir>
-// Uses the production player and hidden desktop. This measures saved H.264, not a live encoder.
 const fs = require('fs');
 const path = require('path');
 const H = require('../test/vscode/hidden');

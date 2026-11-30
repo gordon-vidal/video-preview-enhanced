@@ -255,7 +255,7 @@ def main():
                 return
             try:
                 r = handle(c)
-            except Exception as e:  # report, keep running
+            except Exception as e:
                 r = {'error': repr(e)}
             r.update({'id': c.get('id'), 't': t})
             with open(CMD + '.out', 'a', encoding='utf-8') as f:

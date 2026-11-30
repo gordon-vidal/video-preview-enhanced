@@ -1,13 +1,5 @@
 #!/usr/bin/env node
 'use strict';
-// Click-through mock-up of the "Set up Video Preview Enhanced" walkthrough, for talking about the copy
-// without starting VS Code. It reads the real walkthrough (package.json contributes.walkthroughs and
-// media/walkthrough/*.md), so editing the copy there and re-running this updates the mock-up too.
-//
-//   node tools/walkthrough-mockup.js [out.html]     default: <temp>/vpe-walkthrough-mockup.html
-//
-// The look copies VS Code 1.147's Welcome editor (dark theme). It is a sketch, not a pixel match: the
-// real thing is checked with review.cmd / review.sh.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -20,7 +12,6 @@ for (const c of pkg.contributes.commands || []) commands[c.command] = (c.categor
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-/** Inline Markdown: code, bold, links (command: links become data-cmd anchors). */
 function inline(s) {
   const parts = String(s).split(/(`[^`]+`)/);
   return parts.map((p) => {
@@ -36,7 +27,7 @@ function link(text, href, button) {
   return `<a class="${button ? 'btn' : 'lnk'}" href="#" data-cmd="${esc(cmd || href)}">${text}</a>`;
 }
 
-/** Step description: like VS Code, a line that is only a link becomes a button. */
+// Like VS Code: a description line that is only a link becomes a button.
 function description(d) {
   return d.split('\n').map((line) => {
     const m = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(line.trim());
@@ -44,8 +35,6 @@ function description(d) {
   }).join('');
 }
 
-/** Block Markdown, just what media/walkthrough/*.md uses: headings, lists, tables, fences, paragraphs. */
-/** A picture next to the Markdown file, inlined so the mock-up is one self-contained file. */
 function picture(alt, src, dir) {
   const file = path.join(dir, src);
   const type = { '.jpg': 'jpeg', '.jpeg': 'jpeg', '.png': 'png', '.svg': 'svg+xml', '.gif': 'gif', '.webp': 'webp' }[path.extname(file).toLowerCase()];

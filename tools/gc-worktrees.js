@@ -1,9 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// Removes git worktrees and local branches that are already merged into a base ref (default refs/heads/main).
-// Dry run unless --apply. Only ever uses the safe forms (`git worktree remove`, `git branch -d`): a worktree
-// with changes, initialized submodules, a lock or a detached HEAD is reported and left alone, and nothing is
-// force-deleted. Pure decision helpers (classify*, parse*) are checkJs-typed and testable without git.
+// Only the safe forms (`git worktree remove`, `git branch -d`); never force-delete.
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -29,7 +26,6 @@ const { spawnSync } = require('node:child_process');
  */
 
 /**
- * Parses `git worktree list --porcelain` (both `-z` NUL-delimited and newline-delimited).
  * The first entry is always the primary worktree.
  * @param {string} text
  * @returns {Worktree[]}
@@ -76,7 +72,7 @@ function parseWorktrees(text) {
 }
 
 /**
- * A path as comparable text: absolute, forward slashes, case-folded on Windows (git prints C:/x, node C:\x).
+ * Case-folded on Windows: git prints C:/x, node C:\x.
  * @param {string} p
  * @param {string} [platform]
  * @returns {string}
@@ -87,7 +83,6 @@ function norm(p, platform = path.sep === '\\' ? 'win32' : 'linux') {
 }
 
 /**
- * Is `dir` the worktree root or inside it?
  * @param {string} dir
  * @param {string} root
  * @param {string} [platform]
@@ -100,7 +95,7 @@ function isInside(dir, root, platform) {
 }
 
 /**
- * Decides one worktree. Cheap, absolute protections come first so git calls run only for candidates.
+ * Cheap, absolute protections come first so git calls run only for candidates.
  * @param {Worktree} wt
  * @param {WorktreeCtx} ctx
  * @returns {Decision}
@@ -127,7 +122,6 @@ function classifyWorktree(wt, ctx) {
 }
 
 /**
- * Decides one local branch.
  * @param {string} name
  * @param {string} commit
  * @param {BranchCtx} ctx
@@ -144,10 +138,7 @@ function classifyBranch(name, commit, ctx) {
   return { action: 'remove', reason: `merged into ${ctx.base}` };
 }
 
-/**
- * Parses CLI arguments.
- * @param {string[]} argv
- */
+/** @param {string[]} argv */
 function parseArgs(argv) {
   const o = { apply: false, base: 'main', baseExplicit: false, json: false, help: false, error: '' };
   for (let i = 0; i < argv.length; i++) {
@@ -173,7 +164,7 @@ in progress or contain initialized submodules; never force-deletes.
 `;
 
 /**
- * Runs git in `cwd` and returns exact exit status and raw stdout/stderr without throwing on non-zero exit.
+ * Does not throw on a non-zero exit.
  * @param {string} cwd
  * @param {string[]} args
  * @returns {{status: number, stdout: string, stderr: string}}
@@ -187,7 +178,6 @@ function gitRun(cwd, args) {
 }
 
 /**
- * Runs git in `cwd`; returns trimmed stdout, or throws with git's message.
  * @param {string} cwd
  * @param {string[]} args
  * @returns {string}
@@ -199,7 +189,6 @@ function git(cwd, args) {
 }
 
 /**
- * Resolves symlinks/junctions when the path exists; falls back to path.resolve otherwise.
  * @param {string} p
  * @returns {string}
  */
@@ -212,7 +201,6 @@ function realPath(p) {
 }
 
 /**
- * Canonical absolute git admin directory for a checkout (handles junctions, symlinks and case differences).
  * @param {string} dir
  * @returns {string}
  */
@@ -222,7 +210,7 @@ function gitDirOf(dir) {
 }
 
 /**
- * Returns true iff `commit` is an ancestor of `targetCommit`. Throws on git command errors (exit != 0 and != 1).
+ * Throws on git errors (exit other than 0 and 1).
  * @param {string} cwd
  * @param {string} commit
  * @param {string} targetCommit
@@ -236,7 +224,7 @@ function isAncestor(cwd, commit, targetCommit) {
 }
 
 /**
- * Resolves the base ref once in the invoking worktree so `--base HEAD` and ambiguous tags stay faithful.
+ * Resolved once in the invoking worktree so `--base HEAD` and ambiguous tags stay faithful.
  * @param {string} cwd
  * @param {string} base
  * @param {boolean} baseExplicit
@@ -266,7 +254,7 @@ function resolveBase(cwd, base, baseExplicit) {
     if (!commit) throw new Error(`unknown base ref: ${base}`);
     return { ref: base, commit, branch: base.slice('refs/heads/'.length) };
   }
-  // Prefer a local branch over a same-named tag when both exist.
+  // Prefer a local branch over a same-named tag.
   const localCommit = resolveCommit(`refs/heads/${base}`);
   if (localCommit) return { ref: base, commit: localCommit, branch: base };
   const anyCommit = resolveCommit(base);
@@ -293,7 +281,7 @@ function operationInProgress(gitDir) {
 }
 
 /**
- * Finds branches reserved by a rebase or bisect, including those omitted by `git worktree list`.
+ * Includes branches reserved by a rebase or bisect that `git worktree list` omits.
  * @param {string} gitDir
  */
 function inProgressBranches(gitDir) {
@@ -302,7 +290,7 @@ function inProgressBranches(gitDir) {
   for (const rel of ['rebase-merge/head-name', 'rebase-apply/head-name', 'rebase-merge/update-refs']) {
     const p = path.join(gitDir, rel);
     if (!fs.statSync(p, { throwIfNoEntry: false })) continue;
-    // Git stores each update-refs entry as a refname followed by two object IDs on separate lines.
+    // update-refs: each refname is followed by two object IDs on separate lines.
     for (const line of fs.readFileSync(p, 'utf8').split(/\r?\n/)) {
       if (line.startsWith(heads)) branches.add(line.slice(heads.length));
     }
@@ -317,8 +305,7 @@ function inProgressBranches(gitDir) {
 }
 
 /**
- * True when a worktree has any initialized submodule (gitlink with a `.git` file/dir inside it).
- * Ordinary `git worktree remove` refuses such worktrees without `--force`.
+ * `git worktree remove` refuses a worktree with an initialized submodule unless forced.
  * @param {string} wtPath
  * @returns {boolean}
  */
@@ -336,7 +323,6 @@ function hasInitializedSubmodule(wtPath) {
 }
 
 /**
- * True when a worktree has staged, unstaged, untracked or submodule changes (ignoring submodule ignore rules).
  * @param {string} wtPath
  * @returns {boolean}
  */
@@ -347,7 +333,7 @@ function isDirtyWorktree(wtPath) {
 }
 
 /**
- * Builds the plan: what would be removed, what is skipped (with the reason), and any inspection errors. Reads only.
+ * Reads only.
  * @param {{cwd: string, base: string, baseExplicit?: boolean}} opts
  * @returns {Plan}
  */
@@ -408,9 +394,7 @@ function plan({ cwd, base, baseExplicit = base !== 'main' }) {
     plannedWorktrees.push({ path: wt.path, branch: wt.branch, head: wt.head, ...d });
   }
 
-  // Also scan registered worktree admin directories directly so locked/offline checkouts (e.g. on a
-  // disconnected drive) still reserve their in-progress rebase head-name and update-refs branches.
-  // Any error reading admin metadata marks the reservation scan incomplete and blocks branch deletion.
+  // Scan admin dirs too: locked/offline worktrees still reserve rebase branches; any read error blocks branch deletion.
   let reservationScanIncomplete = false;
   try {
     const commonRaw = git(primary, ['rev-parse', '--git-common-dir']);
@@ -437,7 +421,7 @@ function plan({ cwd, base, baseExplicit = base !== 'main' }) {
     errors.push({ kind: 'worktree', label: primary, error: e instanceof Error ? e.message : String(e) });
   }
 
-  // Use %(refname:strip=2) with tab delimiters so local branch names are exact even when a tag shares the name.
+  // strip=2 with tabs: exact local names even when a tag shares the name.
   const refsRaw = git(primary, ['for-each-ref', '--format=%(refname:strip=2)%09%(objectname)%09%(upstream)', 'refs/heads']);
   /** @type {PlannedBranch[]} */
   const plannedBranches = [];
@@ -453,7 +437,7 @@ function plan({ cwd, base, baseExplicit = base !== 'main' }) {
         keptBranches,
         safeDeleteBlocked: (_name, tip) => {
           if (reservationScanIncomplete) return 'incomplete worktree reservation scan';
-          // Match git branch -d's check so dry-run doesn't advertise deletions that git branch -d will refuse.
+          // Match git branch -d's check so a dry run does not advertise deletions git will refuse.
           if (upstreamRef) {
             const up = gitRun(primary, ['rev-parse', '--verify', '--quiet', `${upstreamRef}^{commit}`]);
             if (up.status === 0) {
@@ -481,8 +465,7 @@ function plan({ cwd, base, baseExplicit = base !== 'main' }) {
 }
 
 /**
- * Applies a plan: revalidates each worktree/branch immediately before removal so concurrent edits are never lost.
- * Worktrees are removed first (a branch cannot be deleted while checked out), then branches.
+ * Revalidates each item right before removal; worktrees go first (a checked-out branch cannot be deleted).
  * @param {Plan} p
  * @returns {ApplyResult[]}
  */
@@ -540,7 +523,6 @@ function apply(p) {
 }
 
 /**
- * Formats a plan (and optional apply results) for human-readable output.
  * @param {Plan} p
  * @param {ApplyResult[]|null} results
  * @returns {string}
@@ -559,7 +541,6 @@ function format(p, results) {
 }
 
 /**
- * CLI body; returns the exit code. io = { cwd, out(text), err(text) } so a test can run it.
  * @param {string[]} argv
  * @param {{cwd: string, out: (text: string) => void, err: (text: string) => void}} io
  * @returns {number}

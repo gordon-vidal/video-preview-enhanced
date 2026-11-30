@@ -1,18 +1,13 @@
 #!/usr/bin/env node
 'use strict';
-// Claude Code PreToolUse hook (see .claude/settings.json): blocks shell commands that would open a
-// visible VS Code window or a browser during an agent run. The hidden-desktop test runner is not
-// affected: agents run `node test/vscode/run.js ...`, whose first word is `node`; it launches Code.exe
-// itself through test/vscode/hidden_launch.py.
+// The hidden-desktop runner must stay allowed: its command's first word is `node` (test/vscode/hidden_launch.py).
 // Exit 2 + stderr = block (the message goes back to the agent); exit 0 = no opinion.
-// Also usable by hand: echo '{"tool_input":{"command":"code ."}}' | node tools/hooks/block-visible-launch.js
 
 const PROGRAMS = new Set([
   'code', 'code-insiders', 'codium', 'cursor', 'windsurf', 'msedge', 'chrome', 'google-chrome', 'chromium',
   'chromium-browser', 'firefox', 'brave', 'brave-browser', 'opera', 'vivaldi', 'iexplore', 'explorer',
   'xdg-open', 'sensible-browser', 'x-www-browser', 'gio', 'open', 'wslview', 'review',
 ]);
-// Commands that open "whatever is associated" and are only a problem with a URL or an HTML file.
 const OPENERS = new Set(['start', 'start-process', 'saps', 'invoke-item', 'ii']);
 const URL_OR_HTML = /(https?:\/\/|file:\/\/|\.html?\b)/i;
 const WRAPPERS = new Set(['cmd', 'cmd.exe', 'powershell', 'powershell.exe', 'pwsh', 'pwsh.exe', 'sh', 'bash', 'env',
@@ -28,11 +23,9 @@ function base(word) {
 }
 
 function violation(command) {
-  // Split into simple commands; also look inside quoted wrapper arguments (cmd /c "start x.html").
   const segments = command.split(/&&|\|\||[;|\n]/);
   for (const seg of segments) {
     let w = words(seg).filter((x) => x && !/^[A-Za-z_]\w*=/.test(x));
-    // Peel wrappers and their flags: `cmd /c start ...`, `powershell -Command Start-Process ...`.
     while (w.length && (WRAPPERS.has(w[0].toLowerCase()) || /^[-/][A-Za-z]+$/.test(w[0]))) w = w.slice(1);
     if (w.length === 1 && /\s/.test(w[0])) w = words(w[0]);
     if (!w.length) continue;

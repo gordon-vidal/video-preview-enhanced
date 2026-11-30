@@ -1,7 +1,5 @@
 #!/usr/bin/env node
 'use strict';
-// Checks relative links and #anchors in tracked Markdown files (no network, no dependencies).
-// Run by CI; also: node tools/check-links.js
 const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');

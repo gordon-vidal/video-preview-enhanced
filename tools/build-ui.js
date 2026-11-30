@@ -1,7 +1,4 @@
 'use strict';
-// node tools/build-ui.js [--check]: bundles media/ui/index.ts (Preact, @preact/signals, @floating-ui/dom) into
-// media/dist/webview-ui.js, a browser IIFE that sets globalThis.VpeWebviewUi (ADR 0004). The bundle is committed so
-// the VSIX needs no build step or node_modules; --check fails when the committed file differs from a fresh build.
 const fs = require('node:fs');
 const path = require('node:path');
 const esbuild = require('esbuild');
@@ -22,7 +19,6 @@ async function build() {
     format: 'iife',
     globalName: 'VpeWebviewUi',
     platform: 'browser',
-    // .tsx components use Preact's automatic JSX runtime (tsconfig.ui.json says the same for the type check).
     jsx: 'automatic',
     jsxImportSource: 'preact',
     // VS Code 1.82 ships Chromium 114.
@@ -32,7 +28,6 @@ async function build() {
     plugins: [signalsSharedPlugin],
     banner: { js: BANNER },
     footer: { js: "if (typeof module === 'object' && module.exports) module.exports = VpeWebviewUi;" },
-    // Same bytes on every machine: no absolute paths or timestamps in the output.
     logLevel: 'silent',
   });
   const text = result.outputFiles[0].text.replace(/\r\n/g, '\n');

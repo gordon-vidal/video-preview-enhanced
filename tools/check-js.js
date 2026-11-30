@@ -10,8 +10,7 @@ const format = {
   getNewLine: () => '\n',
 };
 
-// checkJs is file-wide. Keep semantic errors outside the opt-in regions out of CI
-// while TypeScript still infers types from the real surrounding code.
+// checkJs is file-wide: only errors inside the opt-in regions count, the rest still feeds type inference.
 function checkedLines(file) {
   const lines = new Set();
   let active = false;
@@ -28,11 +27,10 @@ function checkedLines(file) {
   return lines;
 }
 
-/** Files checked in full: the contract files (no opt-in region; they hold types and assertions only). */
 const WHOLE_FILES = new Set(['read-block-contract.js', 'unified-contracts-check.js'].map((name) => path.join(__dirname, name)));
 const isWhole = (file) => file.isDeclarationFile || WHOLE_FILES.has(path.resolve(file.fileName));
 
-/** @param {string} name a tsconfig in the repo root @returns {{ program: import('typescript').Program, errors: readonly import('typescript').Diagnostic[] } | null} */
+/** @param {string} name @returns {{ program: import('typescript').Program, errors: readonly import('typescript').Diagnostic[] } | null} */
 function load(name) {
   const config = ts.getParsedCommandLineOfConfigFile(path.join(root, name), {}, {
     ...ts.sys,
@@ -50,7 +48,6 @@ function load(name) {
   };
 }
 
-/** tsconfig.check.json: every listed file's opt-in regions (the contract files in full). */
 function checkRegions() {
   const loaded = load('tsconfig.check.json');
   if (!loaded) return;
@@ -70,12 +67,7 @@ function checkRegions() {
   diagnostics.forEach(report);
 }
 
-/**
- * tsconfig.contracts.json: the unified viewer's contracts across files. Imports resolve here, so
- * tools/unified-contracts-check.js sees each module's real exported types and holds them to
- * media/unified-contracts.d.ts. Only the contract files' own errors count: the modules it pulls in are checked by
- * their regions above, not in full under this program's `strict`.
- */
+// Only the contract files' own errors count: the modules they pull in are checked by their regions, not under `strict`.
 function checkContracts() {
   const loaded = load('tsconfig.contracts.json');
   if (!loaded) return;

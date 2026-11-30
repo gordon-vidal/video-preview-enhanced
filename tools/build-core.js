@@ -1,6 +1,4 @@
 'use strict';
-// Bundles one strict-TypeScript core (media/<name>/index.ts) into media/dist/ as an IIFE global that Node tests can
-// also require. `--check` fails when the committed bundle is out of date.
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -8,7 +6,7 @@ const esbuild = require('esbuild');
 
 const SHIM = path.join(__dirname, 'signals-shared.mjs');
 
-/** Routes every @preact/signals-core import (also from @preact/signals) through the shared-runtime shim. */
+// Imports from @preact/signals reach signals-core too: every bundle must share one runtime (see signals-shared.mjs).
 const signalsSharedPlugin = {
   name: 'vpe-signals-shared',
   /** @param {import('esbuild').PluginBuild} b */

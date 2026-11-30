@@ -1,9 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// Fails when a tracked text file contains personal data: a home-directory path of a real user or an
-// e-mail address (GitHub noreply and obvious placeholders are fine), or a pointer to private notes (PRIVATE_REFS).
-// Run by CI; also: node tools/check-personal-data.js
-// Allow a line on purpose with the marker "personal-data-ok" in it.
+// A line containing the marker "personal-data-ok" is allowed on purpose.
 const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -14,8 +11,6 @@ const checks = [
   { what: 'Windows home path', re: /[A-Za-z]:[\\/]+Users[\\/]+([^\\/\s"'`)<>*:]+)/g },
   { what: 'Unix home path', re: /(?:^|[\s"'`(=:])\/(?:home|Users)\/([^/\s"'`)<>*:]+)/g },
 ];
-// Public files must not point at private ones: docs/notes/ and docs/review/ live in the git-ignored
-// .private-context/ and .private-context/ itself is named only by the files that guard it.
 const PRIVATE_REFS = [
   { what: 'reference to private notes (use a public doc under docs/ or drop it)', re: /docs\/(?:notes|review)\//g,
     allow: /^(AGENTS\.md|tools\/check-personal-data\.js)$/ },
@@ -24,7 +19,6 @@ const PRIVATE_REFS = [
 ];
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
 const EMAIL_OK = /(@users\.noreply\.github\.com|noreply@|@example\.(com|org|net)$|@localhost)/i;
-// Not a source of text we wrote: media, binaries, lock files, third-party licence texts.
 const SKIP = /\.(png|jpe?g|gif|webp|ico|mp4|mkv|mov|avi|webm|wmv|flv|mxf|mpg|ogv|vob|wasm|woff2?|ttf|vsix|zip|gz|xz|bin|sub|idx|sup|sbv)$|(^|\/)package-lock\.json$|^media\/libav-vpe\//i;
 
 const files = execFileSync('git', ['ls-files', '-z'], { cwd: root, maxBuffer: 1 << 26 })

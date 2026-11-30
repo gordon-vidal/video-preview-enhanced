@@ -1,18 +1,4 @@
 'use strict';
-// Deterministic HostAdapter for the mockup harness: answers media/player-ui.js the way the extension host does
-// (src/folder-rail.js routeRailMessage, src/extension.js neighbour / pos), over a two-folder fake tree built from the
-// FakeEngine clips. No DOM, no VS Code: test/host/player_ui_test.js drives it in Node.
-//
-//   const host = createFakeHost({ clips });
-//   const ui = VpePlayerUi.create({ ..., host });
-//   host.connect(ui.onHostMessage);
-//
-// Unified host protocol (page -> host, and what the fake answers): 'tileOrder' { order } and 'leaveCompare'
-// { keepId, t } update the tiles and the rail's members; 'tileSize' { w, h, cols, rows, zoom } is recorded;
-// 'replaceVideo' { oldId } answers { type: 'replaceTile', oldId, newId }; 'playbackPrefs' { prefs } is stored and
-// broadcastPrefs() simulates another tab's change; 'toast' { text, ms? } echoes back (ms capped at 10 s);
-// is the contract every HostAdapter (this fake and media/player-host-adapter.js) must pass; its types are
-// media/unified-contracts.d.ts (HostAdapter, PageToHostMessage, HostToPageMessage).
 (() => {
   /** @typedef {import('../../media/unified-contracts').HostAdapter} HostAdapter */
   const ROOT_CRUMB = 'clips / dailies_v4';
@@ -34,7 +20,6 @@
   /**
    * @param {{ clips: { id: string, name: string, fps?: number, frames?: number }[], subfolder?: number,
    *           now?: number, deliver?: (msg: any) => void }} opts
-   *   subfolder: how many of the last clips live in the "renders" subfolder (default 2).
    */
   function createFakeHost(opts) {
     const clips = opts.clips || [];
@@ -43,20 +28,18 @@
     const subClips = clips.slice(clips.length - nSub);
     const now = opts.now || Date.UTC(2026, 10, 20, 12, 0, 0);
     let deliver = opts.deliver || (() => {});
-    /** Every message the page posted, in order (tests and the harness footer read it). */
     const log = [];
     let gen = 0;
     let folder = 'root';
     let railOpen = false;
     let tiles = [];
     let current = null;
-    /** @type {string[]} the last display order the page reported ('tileOrder') */
+    /** @type {string[]} */
     let tileOrder = [];
     /** @type {{ w: number, h: number, cols: number, rows: number, zoom: number } | null} */
     let tileSize = null;
-    /** @type {{ keepId: string | null, t: number } | null} the last 'leaveCompare' */
+    /** @type {{ keepId: string | null, t: number } | null} */
     let leftCompare = null;
-    /** Shared playback preferences (the host keeps one copy for every player tab). */
     const prefs = { volume: 0.85, rate: 1, timeMode: 'clock', stepSize: 'frame' };
     let fullscreen = false;
 
@@ -107,7 +90,7 @@
         case 'prefs': case 'visible': case 'hover': case 'filter': case 'self': return;
         default: break;
       }
-      if (m.gen !== gen) return; // an old listing: the host ignores it (src/folder-rail.js ctl.entry)
+      if (m.gen !== gen) return;
       const e = entries(folder).find((x) => x.id === m.id);
       if (!e) return;
       if (m.op === 'browse' && (e.kind === 'dir' || e.kind === 'up')) {
@@ -115,7 +98,6 @@
         folder = e.kind === 'dir' ? 'sub' : 'root';
         list(was === 'sub' && folder === 'root' ? 'dir:renders' : undefined);
       } else if ((m.op === 'activate' || m.op === 'compare') && e.kind === 'video' && tiles.length >= 2) {
-        // In Compare a video row toggles membership (as the old Compare did): in → out, out → in.
         deliver(tiles.includes(e.id) ? { type: 'removeVideo', clipId: e.id } : { type: 'openVideo', clipId: e.id, label: e.name, compare: true });
       } else if (m.op === 'activate' && e.kind === 'video') {
         deliver({ type: 'openVideo', clipId: e.id, label: e.name, replace: true });
@@ -156,7 +138,6 @@
         return;
       }
       if (m.type === 'tileOrder') {
-        // The page reordered its tiles (drag, swap): the rail's members follow the new display order.
         const order = Array.isArray(m.order) ? m.order : Array.isArray(m.tiles) ? m.tiles : [];
         tileOrder = order.filter((id) => typeof id === 'string');
         setTiles(tileOrder, m.current || tileOrder[0] || null);
@@ -167,7 +148,6 @@
         return;
       }
       if (m.type === 'replaceVideo') {
-        // "Replace this tile": the host picks the next video not already shown and swaps it in.
         const oldId = m.oldId || m.clipId;
         const taken = new Set([...tiles, oldId, ...(m.exclude || [])]);
         const next = clips.find((c) => !taken.has(c.id));
@@ -199,14 +179,13 @@
       }
     }
 
-    /** Membership changed outside a 'tiles' report (order, replace, leave): keep rail members and position current. */
     function setTiles(/** @type {string[]} */ next, /** @type {string | null} */ cur) {
       tiles = next.slice();
       current = cur;
       if (railOpen) deliver({ type: 'rail', op: 'members', gen, ids: tiles.filter((id) => entries(folder).some((e) => e.id === id)), count: tiles.length });
       pos();
     }
-    /** A toast to the page; `ms` (how long it stays) is optional and capped at 10 s like the real host. */
+    /** `ms` is capped at 10 s like the real host. */
     function toast(/** @type {any} */ text, /** @type {any} */ ms) {
       const n = Number(ms);
       deliver({ type: 'toast', text: String(text || ''), ...(n > 0 ? { ms: Math.min(MAX_TOAST_MS, Math.round(n)) } : {}) });
@@ -220,16 +199,12 @@
       post,
       log,
       connect(/** @type {(m: any) => void} */ fn) { deliver = fn; },
-      /** Nothing to release: the fake holds no listener of its own. */
       dispose() { deliver = () => {}; },
-      /** The simulated VS Code Explorer: a click opens the video the way the extension does. */
       explorerOpen(id) { deliver({ type: 'openVideo', clipId: id, label: label(id) }); },
-      /** Another player tab changed its playback preferences: the host broadcasts them to this page. */
       broadcastPrefs(/** @type {any} */ p) {
         for (const k of PREF_KEYS) if (p && p[k] !== undefined) prefs[k] = p[k];
         deliver({ type: 'playbackPrefs', prefs: { ...prefs } });
       },
-      /** The user left Theater fullscreen (Escape, F, or Exit Fullscreen). */
       exitFullscreen() { setFullscreen(false); },
       toast,
       snapshot: () => ({
