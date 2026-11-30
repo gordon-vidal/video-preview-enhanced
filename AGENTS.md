@@ -100,9 +100,19 @@ before releases or in performance work.
   `--first-run` or `--no-ffmpeg`), and (3) show any open questions and copyable/visual UI inline
   in chat (never buried in a file). For VS Code / Electron webview quirks, check upstream VS Code
   issues and "Known VS Code platform limits" above before building diagnostic branches.
-- **Retrospective rule**: whenever a recurring bug class, architectural smell, or workflow
-  misalignment surfaces, propose a concrete update to `AGENTS.md`, a skill, or an automated check
-  (and prune any obsolete rule).
+- **Fix the cause, not just the symptom**: every bug, review finding or surprising behaviour is a
+  question about the design, not only about the line that failed. After the red → green fix, ask:
+  - Is this one instance of a class? Look for the same pattern elsewhere and for the missing piece
+    that let it happen (an unclear owner, scattered state, a duplicated helper, a silent failure).
+  - What established practice would rule the whole class out, and are we using it?
+  - How do mature, state-of-the-art players and tools solve the same problem, and what can we adopt
+    or learn from them?
+  Fix small systemic causes in the same change; propose larger ones (with a short design note or ADR
+  draft) instead of rewriting unasked. Leave the code you touch cleaner and closer to the project's
+  current conventions than you found it. When a lesson applies beyond this change, propose an
+  update to this file, a skill or an automated check, and prune rules that no longer hold.
+  Every fix report or PR says what the root cause was and what was done about it, or why it was a
+  one-off.
 - **Testing & red → green**: run single tests via `node test/run.js <layer> --grep <re>` (never bare
   `node test/host/...`). Bug fixes require a failing reproduction first (red → green); refactors lock
   observable public behavior first; never test internals or weaken/delete failing tests. Full rules:
