@@ -15,6 +15,10 @@ const mediaJs = fs.readdirSync(MEDIA)
   .filter((f) => f.endsWith('.js'))
   .map((f) => fs.readFileSync(path.join(MEDIA, f), 'utf8'))
   .join('\n');
+const senderSrc = mediaJs + '\n' + fs.readdirSync(path.join(MEDIA, 'session'))
+  .filter((f) => f.endsWith('.ts'))
+  .map((f) => fs.readFileSync(path.join(MEDIA, 'session', f), 'utf8'))
+  .join('\n');
 
 { // Every interactive control ID (<button id="...">, <input id="...">, <select id="...">) emitted by unifiedHtml()
   // must be referenced somewhere in media/*.js (no orphaned UI controls).
@@ -36,14 +40,14 @@ const mediaJs = fs.readdirSync(MEDIA)
   assert.deepStrictEqual(missing, [], `unwired interactive HTML IDs in unifiedHtml(): ${missing.join(', ')}`);
 }
 
-{ // Every page-to-host message `case '...'` handled by src/unified-session.js must have a sender in media/*.js.
+{ // Every page-to-host message `case '...'` handled by src/unified-session.js must have a sender in media/*.js or media/session/*.ts.
   const sessionSrc = fs.readFileSync(path.join(ROOT, 'src', 'unified-session.js'), 'utf8');
   const cases = [...new Set([...sessionSrc.matchAll(/case\s+'([a-zA-Z0-9_-]+)'\s*:/g)].map((m) => m[1]))];
   assert.ok(cases.length >= 20, `expected >= 20 session message cases, found ${cases.length}`);
-  // 'readBlock' is sent dynamically by the libav worker bridge; every other case is posted literally from media/*.js.
+  // 'readBlock' is sent dynamically by the libav worker bridge; every other case is posted literally from media/*.js or media/session/*.ts.
   const DYNAMIC_SENDERS = new Set(['readBlock']);
-  const missing = cases.filter((c) => !DYNAMIC_SENDERS.has(c) && !new RegExp(`['"]${c}['"]`).test(mediaJs));
-  assert.deepStrictEqual(missing, [], `session message cases with no sender in media/*.js: ${missing.join(', ')}`);
+  const missing = cases.filter((c) => !DYNAMIC_SENDERS.has(c) && !new RegExp(`['"]${c}['"]`).test(senderSrc));
+  assert.deepStrictEqual(missing, [], `session message cases with no sender in media/*.js or media/session/*.ts: ${missing.join(', ')}`);
 }
 
 { // No mockup-era stubs or demo data left in media/player-ui.js: canExternal is not hardcoded false, and the mock-up's
