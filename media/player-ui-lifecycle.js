@@ -5,63 +5,7 @@
   // checkJs: start
 
   /** @typedef {{ postMessage: (msg: any) => void }} Host */
-  /** @typedef {{ kind: 'frame', frame: number, mode?: string } | { kind: 'time', seconds: number, mode?: string } | { kind: 'layout', mode: string }} OpenLink */
-
   const noop = () => {};
-  const RESUME_MIN = 0.5;
-  const RESUME_END_MARGIN = 1;
-
-  /** @param {number} t */
-  function defaultFormatTime(t) {
-    const ms = Math.max(0, Math.round(t * 1000));
-    const h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, s = Math.floor(ms / 1000) % 60;
-    const tail = `${String(s).padStart(2, '0')}.${String(ms % 1000).padStart(3, '0')}`;
-    return h ? `${h}:${String(m).padStart(2, '0')}:${tail}` : `${m}:${tail}`;
-  }
-
-  /**
-   * @param {{
-   *   onSeek: (target: { frame: number } | { time: number }) => void,
-   *   onSetLayout?: (mode: string) => void,
-   *   onToast?: (text: string) => void,
-   *   formatTime?: (t: number) => string,
-   * }} opts
-   */
-  function createGotoAndResume({ onSeek, onSetLayout = noop, onToast = noop, formatTime = defaultFormatTime }) {
-    /** @param {OpenLink} link */
-    function go(link) {
-      if (link.mode) onSetLayout(link.mode);
-      if (link.kind === 'frame') {
-        onSeek({ frame: link.frame });
-        onToast(`Frame ${link.frame + 1}`);
-      } else if (link.kind === 'time') {
-        onSeek({ time: link.seconds });
-        onToast(formatTime(link.seconds));
-      }
-    }
-
-    /**
-     * @param {{ link?: OpenLink | null, savedTime?: number, duration?: number }} a
-     * @returns {{ kind: 'goto', paused: true, link: OpenLink } | { kind: 'resume', t: number } | { kind: 'start' }}
-     */
-    function applyOpenTarget({ link, savedTime, duration } = {}) {
-      if (link && link.kind !== 'layout') {
-        go(link);
-        return { kind: 'goto', paused: true, link };
-      }
-      const t = Number(savedTime);
-      const d = Number(duration);
-      const nearEnd = Number.isFinite(d) && d > 0 && d - t < RESUME_END_MARGIN;
-      if (Number.isFinite(t) && t > RESUME_MIN && !nearEnd) {
-        onSeek({ time: t });
-        onToast(`Resumed at ${formatTime(t)} (Home: start)`);
-        return { kind: 'resume', t };
-      }
-      return { kind: 'start' };
-    }
-
-    return { applyOpenTarget, go };
-  }
 
   const ACTIONS = { setupFfmpeg: 'Set up ffmpeg' };
 
@@ -187,7 +131,7 @@
   }
 
   // checkJs: end
-  const api = { createGotoAndResume, createOverlayController, defaultFormatTime, RESUME_MIN, RESUME_END_MARGIN, ACTIONS };
+  const api = { createOverlayController, ACTIONS };
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (root) /** @type {any} */ (root).VpePlayerUiLifecycle = api;
 }(typeof self !== 'undefined' ? self : typeof window !== 'undefined' ? window : this));

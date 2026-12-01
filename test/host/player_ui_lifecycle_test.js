@@ -1,7 +1,8 @@
 'use strict';
-// Millisecond tests for the player's open target and centre overlay (media/player-ui-lifecycle.js) on the strict fake
-// DOM (test/host/fake-dom.js). The VS Code lifecycle (prefs, saved state, frame link parsing, folder rail handoff,
-// ready, tileSize, pagehide) is media/session/VsCodePagePlatform.ts: test/host/page_platform_test.js.
+// Millisecond tests for the player's centre overlay (media/player-ui-lifecycle.js) on the strict fake DOM
+// (test/host/fake-dom.js). The VS Code lifecycle (prefs, saved state, frame link parsing, folder rail handoff,
+// ready, tileSize, pagehide) is media/session/VsCodePagePlatform.ts: test/host/page_platform_test.js; the start target
+// media/session/StartTarget.ts: test/host/start_target_test.js.
 const assert = require('assert');
 const L = require('../../media/player-ui-lifecycle');
 const { createDom } = require('./fake-dom');
@@ -18,79 +19,6 @@ function env(html = '') {
   const host = { postMessage: (m) => posted.push(m) };
   return { ...dom, host, posted };
 }
-
-// ---- open target and live goto ----
-
-function gotoEnv() {
-  const calls = [];
-  const g = L.createGotoAndResume({
-    onSeek: (x) => calls.push(['seek', x]),
-    onSetLayout: (m) => calls.push(['layout', m]),
-    onToast: (t) => calls.push(['toast', t]),
-    formatTime: (t) => `T${t}`,
-  });
-  return { g, calls };
-}
-
-test('a time link opens paused on that time', () => {
-  const { g, calls } = gotoEnv();
-  const link = { kind: 'time', seconds: 65 };
-  assert.deepStrictEqual(g.applyOpenTarget({ link, savedTime: 0, duration: 100 }), { kind: 'goto', paused: true, link });
-  assert.deepStrictEqual(calls, [['seek', { time: 65 }], ['toast', 'T65']]);
-});
-
-test('a frame link (0-based) opens paused on that frame and names it 1-based', () => {
-  const { g, calls } = gotoEnv();
-  const link = { kind: 'frame', frame: 23 };
-  assert.deepStrictEqual(g.applyOpenTarget({ link }), { kind: 'goto', paused: true, link });
-  assert.deepStrictEqual(calls, [['seek', { frame: 23 }], ['toast', 'Frame 24']]);
-});
-
-test('a link beats the saved time and sets the layout first', () => {
-  const { g, calls } = gotoEnv();
-  const r = g.applyOpenTarget({ link: { kind: 'frame', frame: 6, mode: 'grid' }, savedTime: 50, duration: 100 });
-  assert.strictEqual(r.kind, 'goto');
-  assert.deepStrictEqual(calls, [['layout', 'grid'], ['seek', { frame: 6 }], ['toast', 'Frame 7']]);
-});
-
-test('no link, or a layout-only one, falls back to the resume', () => {
-  const { g, calls } = gotoEnv();
-  assert.deepStrictEqual(g.applyOpenTarget({ link: { kind: 'layout', mode: 'grid' }, savedTime: 20, duration: 100 }), { kind: 'resume', t: 20 });
-  assert.deepStrictEqual(calls, [['seek', { time: 20 }], ['toast', 'Resumed at T20 (Home: start)']]);
-});
-
-test('resume threshold: not at the start, not at the end', () => {
-  const { g, calls } = gotoEnv();
-  assert.deepStrictEqual(g.applyOpenTarget({ savedTime: 0.5, duration: 100 }), { kind: 'start' });
-  assert.deepStrictEqual(g.applyOpenTarget({ savedTime: 0, duration: 100 }), { kind: 'start' });
-  assert.deepStrictEqual(g.applyOpenTarget({ savedTime: 99.5, duration: 100 }), { kind: 'start' });
-  assert.deepStrictEqual(g.applyOpenTarget({}), { kind: 'start' });
-  assert.deepStrictEqual(calls, []);
-  assert.deepStrictEqual(g.applyOpenTarget({ savedTime: 0.6, duration: 100 }), { kind: 'resume', t: 0.6 });
-  // Unknown duration: any position past the threshold resumes.
-  assert.deepStrictEqual(g.applyOpenTarget({ savedTime: 500 }), { kind: 'resume', t: 500 });
-  assert.strictEqual(calls.filter((c) => c[0] === 'toast').length, 2);
-});
-
-test('the default formatter writes m:ss.mmm', () => {
-  const toasts = [];
-  const g = L.createGotoAndResume({ onSeek: () => {}, onToast: (t) => toasts.push(t) });
-  g.applyOpenTarget({ savedTime: 75.25 });
-  assert.deepStrictEqual(toasts, ['Resumed at 1:15.250 (Home: start)']);
-  assert.strictEqual(L.defaultFormatTime(3723.5), '1:02:03.500');
-});
-
-test('a live goto sets the layout and seeks to the frame or time', () => {
-  const { g, calls } = gotoEnv();
-  g.go({ kind: 'frame', frame: 2, mode: 'spotlight' });
-  g.go({ kind: 'time', seconds: 2.5 });
-  g.go({ kind: 'layout', mode: 'grid' });
-  assert.deepStrictEqual(calls, [
-    ['layout', 'spotlight'], ['seek', { frame: 2 }], ['toast', 'Frame 3'],
-    ['seek', { time: 2.5 }], ['toast', 'T2.5'],
-    ['layout', 'grid'],
-  ]);
-});
 
 // ---- overlay ----
 
@@ -206,7 +134,7 @@ test('host error and status messages', () => {
 });
 
 test('the browser global and CommonJS export are the same API', () => {
-  for (const k of ['createGotoAndResume', 'createOverlayController', 'defaultFormatTime']) {
+  for (const k of ['createOverlayController']) {
     assert.strictEqual(typeof L[k], 'function', k);
   }
 });

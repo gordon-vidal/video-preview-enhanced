@@ -45,9 +45,7 @@ function fragmentLinkOf(hash: string | null | undefined): OpenLink | null {
   return null;
 }
 
-/** What the page opens on: the host's goto beats the URL fragment, also when it names only a layout (then nothing). */
+/** What the page opens on: the host's goto beats the URL fragment, also when it names only a layout. */
 export function openLinkOf(goto: unknown, hash: string | null | undefined): OpenLink | null {
-  const link = gotoLinkOf(goto);
-  if (link) return link.kind === 'layout' ? null : link;
-  return fragmentLinkOf(hash);
+  return gotoLinkOf(goto) ?? fragmentLinkOf(hash);
 }

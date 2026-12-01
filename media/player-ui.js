@@ -555,7 +555,6 @@
     /** @type {any} */ let subsOverlay = null;
     /** @type {any} */ let subsSettings = null;
     /** @type {any} */ let frameExport = null;
-    /** @type {any} */ let gotoResume = null;
     /** @type {any} */ let overlay = null;
     const liveChipEl = $('remoteLiveBtn');
     /** @param {string} text @param {number} [ms] */
@@ -2275,7 +2274,6 @@
       switch (e.type) {
         case 'sharedPrefs': applySharedPrefs(e.prefs); return;
         case 'livePrefs': applyLivePrefs(e.prefs); return;
-        case 'goto': if (gotoResume) gotoResume.go(e.link); return;
         case 'folderHandoff': adoptFolder(e.carry, e.fromAutoNext); return;
         case 'pauseForTest':
           if (tab().playing) { tp.setPlaying(false); toast('Paused while ffmpeg is tested', 3000); }
@@ -2287,11 +2285,6 @@
     flushPage = () => { pagePlatform.state.saveNow(snapshotState()); };
     if (rail && pagePlatform.launch.folder) adoptFolder(pagePlatform.launch.folder, false);
     if (Life) {
-      gotoResume = Life.createGotoAndResume({
-        onSeek: (/** @type {any} */ g) => tp.seek('frame' in g ? g.frame : Math.round(g.time * fps()), { pause: true }),
-        onSetLayout: (/** @type {string} */ m) => { if (!single()) act.layout(m); },
-        onToast: toast,
-      });
       const overlayEl = $('overlay'), messageEl = $('message'), hintEl = $('hint');
       if (overlayEl && messageEl && hintEl) {
         overlay = Life.createOverlayController({
@@ -3157,14 +3150,6 @@
     try { adoptCompare(); mirrorSession(); } finally { sessionDepth--; }
     session.take();
 
-    if (gotoResume) {
-      const t0 = tab();
-      gotoResume.applyOpenTarget({
-        link: pagePlatform.launch.link,
-        savedTime: saved.clipId === t0.tiles[0] ? saved.time : undefined, duration: t0.maxFrame / fps(),
-      });
-    }
-
     /** @type {Set<string>} */
     let loadingShown = new Set();
     onLoadingChange = () => { if (!disposed) showLoading(new Set(session.transport.peek().loading)); };
@@ -3244,7 +3229,7 @@
       ab,
       parts: {
         glide, tileDrag, hover, seekHover, wheelPan, vis, gotoBox,
-        notices, insp, subs, frameExport, gotoResume, overlay, platform: pagePlatform,
+        notices, insp, subs, frameExport, overlay, platform: pagePlatform,
         subsView: { render: () => renderSubs() },
       },
       dispose: () => disposeAll(),

@@ -5,27 +5,7 @@ const assert = require('assert');
 const { withPage, S } = require('./page');
 const { createRunner } = require('./runner');
 
-const KNOWN = {
-  'start target: a saved position from the host and one from the webview state resume once': {
-    reason: 'two owners of the open target: the view at mount (the saved time from the platform state store), '
-      + 'player-unified.js again when the clock shows (the host savedPos)',
-    matches: (e) => /resumed once/.test(e.message) && /120/.test(e.message),
-  },
-  'start target: a frame link reaches the decoder as one seek': {
-    reason: 'the link is applied at mount (VsCodePagePlatform.launch, parsed by OpenLink.ts) and again by '
-      + 'player-unified.js (cfg.goto) when the clock shows',
-    matches: (e) => /one seek/.test(e.message) && /30,\s*30/.test(e.message),
-  },
-  'start target: a layout-only link sets the layout and stays at the start, paused': {
-    reason: 'OpenLink.openLinkOf drops a layout-only goto and player-unified.js only seeks: the layout is lost at boot',
-    matches: (e) => /'grid'/.test(e.message) && /'spotlight'/.test(e.message),
-  },
-  'start target: a session state after the landing moves nothing': {
-    reason: 'player-unified.js arms the resume again from every sessionState, also after the page landed',
-    matches: (e) => /150 !== 10/.test(e.message),
-  },
-};
-const { test, done } = createRunner('session_policy_sim', KNOWN);
+const { test, done } = createRunner('session_policy_sim');
 
 const clip = (id, fps, frames, extra = {}) => ({ id, name: `${id.toLowerCase()}.mp4`, fps, frames, width: 1280, height: 720, ...extra });
 const seeksOf = (p) => p.edge.filter((e) => e.op === 'seekFrame' || e.op === 'seekTime');

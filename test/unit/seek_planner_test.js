@@ -183,20 +183,6 @@ const paused = (pending) => ({ pending, playing: false });
 }
 
 {
-  // Open intents: resume position and frame link.
-  const clip = { fps: 30, frames: 300, duration: 10 };
-  assert.equal(SP.resumeFrame(4.5, clip), 135);
-  assert.equal(SP.resumeFrame(0.5, clip), null, 'near the start: no resume');
-  assert.equal(SP.resumeFrame(9.2, clip), null, 'near the end: no resume');
-  assert.equal(SP.resumeFrame(null, clip), null);
-  assert.equal(SP.resumeFrame(4, { fps: 30, frames: 300 }), 120, 'duration from the frame count');
-  assert.equal(SP.gotoFrame({ frame: 46 }, clip), 45, 'link frames count from 1');
-  assert.equal(SP.gotoFrame({ frame: 9999 }, clip), 299);
-  assert.equal(SP.gotoFrame({ t: 1.5 }, clip), 45);
-  assert.equal(SP.gotoFrame({}, clip), null);
-}
-
-{
   // Clock injection: the system clock reads its host on every call; without animation frames it falls back to timers.
   const calls = [];
   let t = 5;

@@ -1827,7 +1827,7 @@ for (const key of Object.keys(SCENARIOS)) {
 }
 
 // ---- 10. Phase 3 and 4 wired into create(): VpePlayerUiTools (notices, inspection, subtitles, frame export) and
-// VpePlayerUiLifecycle (prefs sync, goto / resume, rail handoff, overlay, lifecycle bridge), over the same fixture ----
+// VpePlayerUiLifecycle (prefs sync, rail handoff, overlay, lifecycle bridge), over the same fixture ----
 const toolWidgets = () => ({
   ...realWidgets(),
   VpePlayerUiTools: require('../../media/player-ui-tools'),
@@ -1890,7 +1890,7 @@ async function phase34() {
   await mountTools({ tiles: ['clip-0'] }, async ({ ui, host, key, $, dom }) => {
     const n = ui.parts.notices;
     assert.ok(n && ui.parts.insp && ui.parts.subs && ui.parts.frameExport, 'the tool controllers are mounted');
-    assert.ok(ui.parts.platform && ui.parts.gotoResume && ui.parts.overlay, 'and the lifecycle ones');
+    assert.ok(ui.parts.platform && ui.parts.overlay, 'and the lifecycle ones');
     key('w');
     assert.strictEqual($('notice').hidden, false, 'W first offers the full-resolution picture (exactTool)');
     assert.match($('noticeText').textContent, /^Playing at 1280×720 \(8-bit\)/, 'media/reduced-res-notice.js words it');
@@ -2204,8 +2204,9 @@ async function phase34() {
     let store = { clipId: 'clip-0', time: 4, volume: 0.4, rate: 1.5, subSize: 120, subBg: 'box' };
     const storage = { getState: () => store, setState: (s) => { store = s; } };
     await mountTools({ tiles: ['clip-0'] }, async ({ ui, tab, key, last, count, run, $ }) => {
-      assert.deepStrictEqual([tab().frame, ui.getPrefs().volume, ui.getPrefs().rate], [96, 0.4, 1.5], 'resumes at the saved time with the saved prefs');
-      assert.strictEqual($('toast').textContent, 'Resumed at 0:04.000 (Home: start)');
+      assert.deepStrictEqual([ui.getPrefs().volume, ui.getPrefs().rate], [0.4, 1.5], 'the saved prefs');
+      assert.ok(!/Resumed/.test($('toast').textContent), 'the page root\'s start target resumes, not the view');
+      ui.dispatch('seek', 96);
       const look = () => {
         const { sizePct, background } = ui.parts.subs.state.peek();
         return [sizePct, background];
@@ -2230,14 +2231,13 @@ async function phase34() {
     }, { env: { storage, prefs: { subSize: 140, subBg: 'outline' } } });
   }
 
-  // Live goto, rail handoff, Autoplay next, the overlay, pauseForTest, tile size.
+  // A link left to the page root, rail handoff, Autoplay next, the overlay, pauseForTest, tile size.
   await mountTools({ tiles: ['clip-0'] }, async ({ ui, host, tab, key, last, run, clock, $ }) => {
     assert.ok(host.log.some((m) => m.type === 'rail' && m.op === 'self' && m.duration === 10 && m.width === 3840), 'the rail learns this clip once');
-    ui.dispatch('playPause');
+    const before = tab().frame;
     ui.onHostMessage({ type: 'goto', frame: 100 });
-    assert.deepStrictEqual([tab().frame, tab().playing, $('toast').textContent], [99, false, 'Frame 100'], 'a frame link: frame 100, paused');
-    ui.onHostMessage({ type: 'goto', t: 3 });
-    assert.strictEqual(tab().frame, 72);
+    assert.deepStrictEqual([tab().frame, $('toast').textContent], [before, ''], 'a link is the page root\'s start target\'s, not the view\'s');
+    ui.dispatch('playPause');
     ui.onHostMessage({ type: 'railHandoff', id: 'h1', onEnd: 'next', fromAutoNext: true, rail: { open: false } });
     assert.deepStrictEqual(last('railAdopted'), { type: 'railAdopted', id: 'h1', ok: true }, 'the handoff applies and the host may close the source tab');
     assert.deepStrictEqual([ui.getPrefs().onEnd, tab().frame, tab().playing], ['next', 0, true], 'Autoplay next, from the start, playing');

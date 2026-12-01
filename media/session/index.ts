@@ -10,6 +10,8 @@ export { PageMediaEngineAdapter } from './PageMediaEngineAdapter';
 export type { PageCommitKind, PagePlaybackIntent, PageEngineSink } from './PageMediaEngineAdapter';
 export { PageSession } from './PageSession';
 export { decideEnd } from './EndPolicy';
+export { StartTarget } from './StartTarget';
+export type { IStartTarget, StartClip, StartLanding, StartOffer, StartTargetDeps, PageSavedTime } from './StartTarget';
 export type { EndDecision, EndFacts, EndSettings } from './EndPolicy';
 export type { PageAudioSink, PageSessionDeps } from './PageSession';
 export { SubtitleSession } from './subtitles/SubtitleSession';

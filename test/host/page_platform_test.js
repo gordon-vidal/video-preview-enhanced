@@ -176,7 +176,8 @@ test('frame links: #t= (s, m:ss, h:mm:ss) and #frame= (1-based) fragments, and t
   assert.deepStrictEqual(linkOf({ t: 2.5 }, '#frame=2'), { kind: 'time', seconds: 2.5 });
   assert.strictEqual(linkOf({ frame: 0 }, '#nonsense'), null, 'an unusable goto falls back to the fragment');
   assert.deepStrictEqual(linkOf({ frame: 0 }, '#frame=2'), { kind: 'frame', frame: 1 });
-  assert.strictEqual(linkOf({ mode: 'grid' }, '#frame=2'), null, 'a layout-only goto opens on no link');
+  assert.deepStrictEqual(linkOf({ mode: 'grid' }, '#frame=2'), { kind: 'layout', mode: 'grid' },
+    'a layout-only goto opens on its layout, not on the fragment');
 });
 
 test('a live goto raises the link (0-based) or the layout; an unusable one raises nothing', () => {

@@ -1,7 +1,7 @@
 // @ts-check
 'use strict';
 (function (root) {
-  const { timeline, seekPlanner, transport, sync: syncApi, clock: clockApi, createPlayer: createPlayback, presented, decoderPort } = typeof module === 'object' && module.exports
+  const { timeline, transport, sync: syncApi, clock: clockApi, createPlayer: createPlayback, presented, decoderPort } = typeof module === 'object' && module.exports
     ? require('./dist/playback-core')
     : /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
   const pageModules = typeof module === 'object' && module.exports
@@ -573,15 +573,9 @@
       }
     }
 
-    /** @param {any} v */
-    const resumeSecOf = (v) => {
-      const n = typeof v === 'number' ? v : v && typeof v === 'object' && typeof v.t === 'number' ? v.t : NaN;
-      return Number.isFinite(n) && n > 0.5 ? n : null;
-    };
-    let pendingResumeSec = !cfg.goto ? resumeSecOf(cfg.savedPos) : null;
     /** @type {Map<string, { frame: number, playing: boolean }>} */
     const debugRestored = new Map();
-    let pendingAutoPlay = transport.initialAutoplay(!!cfg.goto, !!cfg.fromAutoNext, !!cfg.prefs?.autoplay);
+    let pendingAutoPlay = false;
     let lastPosAt = -Infinity;
     /** @param {boolean} [force] @param {boolean} [atEnd] */
     function reportPos(force = true, atEnd = false) {
@@ -597,23 +591,6 @@
         lastPosAt = now;
         host.post({ type: 'pos', clipId: cid, t: atEnd ? d : t.frame / fps, d });
       }
-    }
-    function tryApplyResume() {
-      if (pendingResumeSec === null || disposed || !ui) return;
-      const t = S.getTab(ui.getState());
-      const cid = clockIdOf(t);
-      const c = cid ? engine.getClip(cid) : null;
-      const fps = (c && c.fps) || 0;
-      const frames = (c && c.frames) || 0;
-      const dur = (c && c.duration) || (fps > 0 && frames > 0 ? frames / fps : 0);
-      if (!(fps > 0 && frames > 1 && dur > 0)) return;
-      const sec = pendingResumeSec;
-      pendingResumeSec = null;
-      const targetFrame = seekPlanner.resumeFrame(sec, { fps, frames, duration: dur });
-      if (targetFrame === null) return;
-      ui.dispatch('seek', targetFrame);
-      const fmt = W('VpeTime') && typeof W('VpeTime').fmtClock === 'function' ? W('VpeTime').fmtClock(sec) : `${sec.toFixed(2)}s`;
-      playerSession.execute({ type: 'showToast', text: `Resumed at ${fmt} (Home: start)`, ms: 2500 });
     }
     /** @param {string} id */
     function onPlayerMeta(id) {
@@ -705,10 +682,7 @@
         const isClock = id === clockIdOf(S.getTab(ui.getState()));
         if (!firstFrameLogged || !firstPicturesLogged) notePresented(id);
         if (shown) markReady();
-        if (isClock && shown) {
-          tryApplyResume();
-          tryApplyGoto(id, p);
-        }
+        if (isClock && shown && !start.landed) landOn(() => start.land());
         if (transport.autoplayReady(pendingAutoPlay, shown, isClock)) {
           pendingAutoPlay = false;
           const ws = ui.getState();
@@ -824,24 +798,30 @@
       }
     }
 
-    /** @type {{ frame?: number, t?: number } | null} */
-    let pendingGoto = cfg.goto && typeof cfg.goto === 'object' ? cfg.goto : null;
-    /** @param {string} id @param {any} p */
-    function tryApplyGoto(id, p) {
-      if (pendingGoto === null || disposed || !ui) return;
-      const c = engine.getClip(id);
-      const fps = (c && c.fps) || Number(p.fps) || 0;
-      const frames = (c && c.frames) || Number(p.n) || 0;
-      if (!(fps > 0 && frames > 1)) return;
-      const g = pendingGoto;
-      pendingGoto = null;
-      const f = seekPlanner.gotoFrame(g, { fps, frames });
-      if (f === null) return;
-      if (S.getTab(ui.getState()).playing) ui.setState(S.togglePlay(ui.getState()));
-      if (S.getTab(ui.getState()).frame !== f) { ui.dispatch('seek', f); return; }
+    function startClock() {
+      if (disposed || !ui) return null;
+      const cid = clockIdOf(S.getTab(ui.getState()));
+      if (!cid) return null;
+      const c = engine.getClip(cid);
+      const p = players.get(cid);
+      const fps = (c && c.fps) || Number(p && p.fps) || 0;
+      const frames = (c && c.frames) || Number(p && p.n) || 0;
+      return { clipId: cid, fps, frames, ...(c && c.duration > 0 ? { duration: c.duration } : {}) };
+    }
+    /**
+     * A landing the session already stood on moves no decoder: this one must still show that frame.
+     * @param {() => import('./session/StartTarget').StartLanding | null} landFn
+     */
+    function landOn(landFn) {
+      if (disposed || !ui) return;
+      const before = S.getTab(ui.getState()).frame;
+      const landing = landFn();
+      if (!landing || landing.kind === 'start' || landing.frame !== before) return;
+      const t = S.getTab(ui.getState());
+      const p = players.get(clockIdOf(t));
       let shown = NaN;
-      try { shown = typeof p.currentFrame === 'function' ? Number(p.currentFrame()) : NaN; } catch { shown = NaN; }
-      if (shown !== f) playback.reconcile(S.getTab(ui.getState()), { force: true, frame: f });
+      try { shown = p && typeof p.currentFrame === 'function' ? Number(p.currentFrame()) : NaN; } catch { shown = NaN; }
+      if (shown !== landing.frame) playback.reconcile(t, { force: true, frame: landing.frame });
     }
 
     const first = specs.values().next().value;
@@ -912,6 +892,13 @@
     }
     const playerSession = UiApi.createDesktopSession({ host, engine, win, widgets: { VpeSession: W('VpeSession') } });
     undo.push(() => playerSession.dispose());
+    const savedPage = platform.state.load();
+    const start = new (W('VpeSession').StartTarget)({
+      link: platform.launch.link, hostSaved: cfg.savedPos, session: playerSession, clock: startClock,
+      pageSaved: typeof savedPage.clipId === 'string' && typeof savedPage.time === 'number'
+        ? { clipId: savedPage.clipId, seconds: savedPage.time } : null,
+    });
+    pendingAutoPlay = transport.initialAutoplay(start.linked, !!cfg.fromAutoNext, !!cfg.prefs?.autoplay);
     const probes = pageModules.probe.create({
       S, W, win, doc, cfg, host, engine, players, specs, streams, timeline, playerSession,
       clockIdOf, sharedFrameOf, targetOf, playbackState: playback.state, loadOrder, createPlayer, prefsNow, loopPref,
@@ -927,6 +914,7 @@
     }, doc.body);
     undo.push(() => view.dispose());
     ui = view.mounted.api;
+    start.begin();
     onIntent(S.getTab(ui.getState()), 0, 'prefs');
     onChange(ui.getState());
 
@@ -1082,13 +1070,6 @@
     let session = null;
     /** @param {any} m */
     function onSessionState(m) {
-      const rSec = !m.goto && !cfg.goto ? resumeSecOf(m.savedPos) : null;
-      if (rSec !== null) pendingResumeSec = rSec;
-      if (!cfg.goto && m.goto && typeof m.goto === 'object' && pendingGoto === null) {
-        pendingGoto = m.goto;
-        pendingResumeSec = null;
-        pendingAutoPlay = false;
-      }
       const ids = sessionIds(m);
       for (const c of Array.isArray(m.clips) ? m.clips : []) {
         const id = c && typeof c === 'object' ? c.clipId || c.id : null;
@@ -1102,6 +1083,10 @@
       // setState before onOpen: no decoder starts for a clip the session dropped.
       opened = true;
       if (next !== ws) ui.setState(next);
+      if (!start.landed) {
+        start.offer({ goto: m.goto, savedPos: m.savedPos });
+        if (start.linked) pendingAutoPlay = false;
+      }
       onOpen({});
     }
 
@@ -1132,6 +1117,7 @@
     }
     const offPlatform = platform.subscribe((e) => {
       if (e.type === 'pageHide') dispose();
+      else if (e.type === 'goto') landOn(() => start.follow(e.link));
       // A hidden webview may be discarded without a pagehide: report the position when it hides.
       else if (e.type === 'hidden' && !disposed) reportPos(true);
     });
