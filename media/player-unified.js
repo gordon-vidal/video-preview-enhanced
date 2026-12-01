@@ -320,7 +320,12 @@
       tickPending = false;
     });
     undo.add(() => { for (const x of [sync, compositor]) if (x && typeof x.dispose === 'function') x.dispose(); });
-    undo.add(() => { for (const id of [...players.keys()]) disposePlayer(id); });
+    undo.add(() => {
+      /** @type {unknown[]} */
+      const errors = [];
+      for (const id of [...players.keys()]) { try { disposePlayer(id); } catch (error) { errors.push(error); } }
+      if (errors.length) throw errors[0];
+    });
     let opened = false;
 
     /** @type {Map<string, any>} */
@@ -683,7 +688,7 @@
       // Picture cues carry this decoder's worker gen: a new decoder must read them again.
       subsSession()?.forgetCues(id);
       if (p && typeof p.dispose === 'function') { try { p.dispose(); } catch {} }
-      p?.engineHost?.dispose();
+      try { p?.engineHost?.dispose(); } catch (err) { log(`engine host ${id}: ${err && /** @type {any} */ (err).message || err}`); }
     }
     /** @param {any} ws */
     function syncPlayers(ws) {

@@ -298,6 +298,25 @@ test('a boot that throws anywhere: nothing runs on, nothing listens, the saved p
   }
 });
 
+test('a decoder whose host throws on release leaves the others released, at dispose and when its tile goes', () => {
+  const failingHost = (env) => ({ ...env, createPlayer: (...a) => {
+    const p = env.createPlayer(...a);
+    if (p.clip && p.clip.id === 'A') p.engineHost = { dispose() { throw new Error('host gone'); } };
+    return p;
+  } });
+  withPage('dispose-host-throws', { clips: [clip('A'), clip('B')], tiles: ['A', 'B'], bootEnv: failingHost }, (page) => {
+    page.open().settle();
+    const [a, b] = [page.player('A'), page.player('B')];
+    page.send({ type: 'removeVideo', clipId: 'A' });
+    page.settle();
+    assert.deepStrictEqual([page.tab().tiles, a.disposed, b.disposed], [['B'], true, false], 'A goes, B plays on');
+    assert.doesNotThrow(() => page.app.dispose());
+    assert.deepStrictEqual([a.disposed, b.disposed], [true, true], 'both decoders are released');
+    assert.ok(page.posted.some((m) => m.type === 'log' && /engine host A: host gone/.test(m.msg)), 'and the failure is logged');
+    assert.deepStrictEqual(page.listenerDiff(), []);
+  });
+});
+
 test('restore: the saved time belongs to the clock clip, also when it is not the first tile', () => {
   withPage('saved-clock', { clips: [clip('A', 30, 300), clip('B', 25, 250)], tiles: ['A', 'B'] }, (page) => {
     page.open().settle();
