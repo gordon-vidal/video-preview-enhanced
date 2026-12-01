@@ -1117,7 +1117,7 @@ test('the bundle exposes the session facade, VS Code adapters and subtitle APIs'
   assert.deepStrictEqual(Object.keys(Session).sort(), [
     'HERO_DEFAULT', 'HERO_MAX', 'HERO_MIN', 'LOADING_DELAY_MS', 'MAX_VIDEOS_LIMIT', 'PageMediaEngineAdapter', 'PageSession',
     'RATE_MAX', 'RATE_MIN', 'RATE_PRESETS', 'SessionController', 'TOAST_MS', 'VSCODE_DESKTOP', 'VsCodeHostAdapter',
-    'VsCodePagePlatform', 'VsCodeWebviewPort', 'sharedPrefsOf',
+    'VsCodePagePlatform', 'VsCodeWebviewPort', 'decideEnd', 'sharedPrefsOf',
     'SubtitleSession', 'SubtitleSettings', 'TrackCatalog', 'CueIndex', 'BitmapCueIndex', 'bitmapRgba', 'bitmapBox',
     'parse', 'parseSrt', 'parseVtt', 'parseAss', 'parseTime', 'decode', 'detectFormat', 'embeddedCue', 'cueText',
     'languageName', 'matchesUiLanguage', 'streamLabel', 'channelLabel', 'subtitleSizeOf', 'subtitleBackgroundOf',

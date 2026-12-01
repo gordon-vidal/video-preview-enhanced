@@ -9,6 +9,8 @@ export type { WireMessage, WirePort, WebviewState, VsCodeHostOptions } from './V
 export { PageMediaEngineAdapter } from './PageMediaEngineAdapter';
 export type { PageCommitKind, PagePlaybackIntent, PageEngineSink } from './PageMediaEngineAdapter';
 export { PageSession } from './PageSession';
+export { decideEnd } from './EndPolicy';
+export type { EndDecision, EndFacts, EndSettings } from './EndPolicy';
 export type { PageAudioSink, PageSessionDeps } from './PageSession';
 export { SubtitleSession } from './subtitles/SubtitleSession';
 export type {

@@ -1,19 +1,26 @@
 'use strict';
 // The end of a file with Autoplay (setting onEnd, media/autoplay.js) in the WebAssembly decoder: the matrix of
 // Off / Play next in folder / Loop and an A–B range against natural playback, a seek to the end and stepping.
-// The page's part (media/player.js handleEnded) is the same decision, driven here on the engine's report.
+// The page's part is the session's one end decision (media/session/EndPolicy.ts decideEnd), driven here on the
+// engine's report.
 const { runJobs, J } = require('./frames_lib');
 const Autoplay = require('../../media/autoplay');
 const AbLoop = require('../../media/abloop');
+const { decideEnd } = require('../../media/dist/session-core');
+const { transport } = require('../../media/dist/playback-core');
 
 /** The page: the decoder loops only for Loop without a range; at an end the decision runs (and A–B plays on). */
 function page(P, mode, ab = AbLoop.create()) {
   const acts = [];
   P.player.setLoop(Autoplay.engineLoops(mode, ab.isSet()));
   P.onEnded = (info) => {
-    const act = Autoplay.atEnd({ mode, a: ab.a, b: ab.b, natural: info.natural, file: true });
+    const rangeTarget = ab.a !== null ? ab.a : ab.b !== null ? 0 : null;
+    const act = decideEnd(
+      { reason: transport.reportedReason(info), natural: !!info.natural, hidden: false, inFolder: true },
+      { onEnd: mode, rangeTarget, rate: RATE, tiles: 1, canGoNext: true },
+    );
     acts.push({ ...act, natural: info.natural, ran: info.ran, stopped: !!info.stopped, at: P.time() });
-    if (act.action === 'ab') { P.player.seekTime(act.to); P.player.play(); }
+    if (act.action === 'range') { P.player.seekTime(act.frame); P.player.play(); }
   };
   return acts;
 }
@@ -84,8 +91,8 @@ runJobs('engine frames: Autoplay at the end of the file', [
     J.assert(!P.playing(), 'still paused');
   }],
   ['onend/next-stalled-feed', CLIP, async (P) => {
-    // The feed stalls (no data, no end of file) and the clock runs past the declared end: the watchdog pauses, but
-    // the report is not "played into the end", so Play next in folder stays on this file.
+    // The feed stalls (no data, no end of file) and the clock runs past the declared end: the watchdog pauses and
+    // reports an early stop, not "played into the end", so Play next in folder stays on this file.
     const acts = page(P, 'next');
     const p = P.player;
     P.stallReads = true;
@@ -94,7 +101,7 @@ runJobs('engine frames: Autoplay at the end of the file', [
     p.play();
     p.now = () => end + 2;
     J.assert(await P.until(() => acts.length, 'the watchdog', 10000), 'the watchdog never paused');
-    J.assert(acts[0].action === 'stop' && !acts[0].natural, `stalled feed: ${JSON.stringify(acts)}`);
+    J.assert(acts[0].action === 'stopped' && !acts[0].natural, `stalled feed: ${JSON.stringify(acts)}`);
     J.assert(!P.playing(), 'paused');
     P.onTick = null;
   }],
@@ -135,7 +142,7 @@ runJobs('engine frames: Autoplay at the end of the file', [
     P.seek(1.2);
     P.play();
     J.assert(await P.until(() => acts.length, 'the end', 20000), 'never reached the end');
-    J.assert(acts[0].action === 'ab' && acts[0].to === 1, `A–B: ${JSON.stringify(acts)}`);
+    J.assert(acts[0].action === 'range' && acts[0].frame === 1, `A–B: ${JSON.stringify(acts)}`);
     J.assert(await P.until(() => P.playing() && P.time() >= 1 && P.time() < 1.6, 'back at A', 10000), `A–B: playing from A (t ${P.time().toFixed(2)})`);
   }],
 ]);

@@ -436,16 +436,24 @@ function rail(fsys, o = {}) {
     assert.ok(!RailPage.nearEdge({ ...edge, buttons: 1 }), 'not during a drag');
   }
 
-  // ---- Autoplay at the end (media/autoplay.js) ----
+  // ---- Autoplay at the end (media/autoplay.js; the decision is the session's decideEnd) ----
   {
-    const at = (o) => Autoplay.atEnd({ mode: 'off', a: null, b: null, natural: true, ...o });
+    const { decideEnd } = require('../../media/dist/session-core');
+    const at = (o) => decideEnd(
+      { reason: 'natural', natural: true, hidden: false, inFolder: true, ...o },
+      { onEnd: 'off', rangeTarget: null, rate: 1, tiles: 1, canGoNext: true, ...o },
+    );
     assert.deepStrictEqual(at({}), { action: 'stop' });
-    assert.deepStrictEqual(at({ mode: 'next' }), { action: 'next' });
-    assert.deepStrictEqual(at({ mode: 'next', natural: false }), { action: 'stop' }, 'a seek to the end does not advance');
-    assert.deepStrictEqual(at({ mode: 'next', hidden: true }), { action: 'stop' }, 'not while hidden');
-    assert.deepStrictEqual(at({ mode: 'next', file: false }), { action: 'stop' }, 'a URL has no folder');
-    assert.deepStrictEqual(at({ mode: 'next', a: 2 }), { action: 'ab', to: 2 }, 'an A–B range wins');
-    assert.deepStrictEqual(at({ mode: 'loop', b: 5 }), { action: 'ab', to: 0 }, 'only B: back to the start');
+    assert.deepStrictEqual(at({ onEnd: 'next' }), { action: 'next' });
+    assert.deepStrictEqual(at({ onEnd: 'next', natural: false }), { action: 'stop' }, 'a seek to the end does not advance');
+    assert.deepStrictEqual(at({ onEnd: 'next', hidden: true }), { action: 'stop' }, 'not while hidden');
+    assert.deepStrictEqual(at({ onEnd: 'next', inFolder: false }), { action: 'stop' }, 'a URL has no folder');
+    assert.deepStrictEqual(at({ onEnd: 'next', rate: 0 }), { action: 'stop' }, 'not while paused by speed 0');
+    assert.deepStrictEqual(at({ onEnd: 'next', tiles: 2 }), { action: 'stop' }, 'not in Compare');
+    assert.deepStrictEqual(at({ onEnd: 'next', canGoNext: false }), { action: 'stop' }, 'not without a next file');
+    assert.deepStrictEqual(at({ onEnd: 'next', rangeTarget: 2 }), { action: 'range', frame: 2 }, 'an A–B range wins');
+    assert.deepStrictEqual(at({ onEnd: 'loop' }), { action: 'loop' });
+    assert.deepStrictEqual(at({ onEnd: 'next', reason: 'stopped' }), { action: 'stopped' }, 'an early stop is no end');
     assert.strictEqual(Autoplay.toggleLoop('off'), 'loop');
     assert.strictEqual(Autoplay.toggleLoop('loop'), 'off');
     assert.strictEqual(Autoplay.toggleLoop('next'), 'loop', 'R from Play next in folder: Loop');
