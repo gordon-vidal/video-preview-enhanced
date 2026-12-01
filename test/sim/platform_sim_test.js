@@ -298,6 +298,27 @@ test('a boot that throws anywhere: nothing runs on, nothing listens, the saved p
   }
 });
 
+test('restore: the saved time belongs to the clock clip, also when it is not the first tile', () => {
+  withPage('saved-clock', { clips: [clip('A', 30, 300), clip('B', 25, 250)], tiles: ['A', 'B'] }, (page) => {
+    page.open().settle();
+    page.act('setClock', 'B');
+    page.act('seek', 50);
+    page.settle();
+    page.dom.win.fire('pagehide');
+    const s = page.app.host.storage.getState();
+    assert.deepStrictEqual([s.clipId, s.time], ['B', 2], 'the clock clip and its time');
+  });
+});
+
+test('restore: a 0.14.1 snapshot of a Compare page (keyed by the first tile, then its clock) still resumes', () => {
+  const state = { volume: 0.85, rate: 1, muted: false, clipId: 'A', time: 2, dismissals: {} };
+  withPage('saved-0.14.1-compare', { clips: [clip('A', 30, 300), clip('B', 25, 250)], tiles: ['A', 'B'], state }, (page) => {
+    page.open().settle();
+    assert.deepStrictEqual([page.clockId(), page.tab().frame], ['A', 60]);
+    assert.match(toastText(page), /Resumed at 0:02/);
+  });
+});
+
 test('restore: a new page reads the saved prefs and resumes at the saved time', () => {
   withPage('restore', { clips: [clip('A', 30, 300)] }, (page) => {
     page.open().settle();

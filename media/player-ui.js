@@ -603,10 +603,12 @@
       if (!o) return 0;
       return o.unit === 'ms' ? (Number(o.v) || 0) / 1000 : (Number(o.v) || 0) / clipFps(id);
     };
+    /** @param {any} t @returns {string | undefined} */
+    const clockOf = (t) => (t.clockId && t.tiles.includes(t.clockId) ? t.clockId : t.tiles[0]);
     /** @param {any} t */
     const captureMark = (t) => {
       if (!Tools || typeof Tools.captureAbMark !== 'function' || typeof engine.markOf !== 'function') return null;
-      const clockId = t.clockId && t.tiles.includes(t.clockId) ? t.clockId : t.tiles[0];
+      const clockId = clockOf(t);
       if (!clockId) return null;
       return Tools.captureAbMark({
         clockId,
@@ -622,7 +624,7 @@
       const atA = abTileMarks.get(/** @type {number} */ (ab.aPts)) || {};
       const atB = abTileMarks.get(/** @type {number} */ (ab.bPts)) || {};
       const lo = /** @type {number} */ (ab.aPts) <= /** @type {number} */ (ab.bPts);
-      const clockId = t.clockId && t.tiles.includes(t.clockId) ? t.clockId : t.tiles[0];
+      const clockId = clockOf(t);
       return Tools.compareClipRanges({
         a: span.a, b: span.b, synthetic: !!span.native, clockId,
         tiles: t.tiles.map((/** @type {string} */ id) => {
@@ -2051,7 +2053,7 @@
     const snapshotState = () => {
       const t = tab();
       return {
-        ...pagePlatform.state.load(), ...playbackPrefsNow(), clipId: t.tiles[0], time: t.frame / fps(),
+        ...pagePlatform.state.load(), ...playbackPrefsNow(), clipId: clockOf(t), time: t.frame / fps(),
         dismissals: notices ? notices.getDismissals() : saved.dismissals || {},
         subs: subs ? subs.saved() : saved.subs,
       };
