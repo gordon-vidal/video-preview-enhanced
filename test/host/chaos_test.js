@@ -23,7 +23,7 @@ cp.spawn = (cmd, args, options) => {
     else killAfterOutput = false;
   }
   const paced = fault ? ['-re', ...args] : args;
-  const exportProgress = fault && !options.stdio;
+  const exportProgress = fault && !/^(pipe:\d*|-)$/.test(args.at(-1));
   if (exportProgress) paced.unshift('-progress', 'pipe:1', '-stats_period', '0.05');
   const proc = spawn(cmd, paced, options);
   const record = { proc, closed: new Promise((resolve) => proc.once('close', resolve)), killed: false };
