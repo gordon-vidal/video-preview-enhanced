@@ -215,7 +215,7 @@ const limits = (f) => ({ timeout: TIMEOUTS[f] || DEFAULT_TIMEOUT, stall: STALLS[
 
 const unit = [
   ...hostTests.map((f) => ({ file: rel('test/host', f), args: HOST_ARGS[f], media: HOST_MEDIA[f], needs: HOST_NEEDS[f] })),
-  ...simTests.map((f) => ({ file: rel('test/sim', f), ...(f === 'page_sim_test.js' || f === 'walk_sim_test.js' ? { sources: PAGE_SIM_SRC } : {}) })),
+  ...simTests.map((f) => ({ file: rel('test/sim', f), ...(f === 'page_sim_test.js' || f === 'walk_sim_test.js' || f === 'session_policy_sim_test.js' ? { sources: PAGE_SIM_SRC } : {}) })),
   { file: 'test/engine/unit.js', sources: [...PLAYBACK_SRC, 'media/engine.js', 'media/codec-utils.js', 'media/decoder-boot.js', 'media/platform', 'media/dist/platform-core.js', 'media/gl-renderer.js', 'media/pool.js', 'media/timestretch.js', 'media/membudget.js', 'media/decoder-worker.js'] },
   { file: 'test/inspect/inspect_test.js', sources: ['media/inspect.js'] },
   { file: 'test/subtitles/run.js', sources: ['media/session/subtitles'] },
