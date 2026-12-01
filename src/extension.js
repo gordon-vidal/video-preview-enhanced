@@ -440,6 +440,19 @@ async function confirmDownload(build) {
   }
 }
 
+const OFFERED_USE = 'Use';
+const OFFERED_DOWNLOAD = 'Download instead';
+
+/** @param {{ dir: string }} place @returns {Promise<string | undefined>} */
+function askToUseOffered(place) {
+  return vscode.window.showInformationMessage(`Use the ffmpeg in ${place.dir}?`, {
+    modal: true,
+    detail: 'Another user of this PC could have put it there, so Video Preview does not use it by itself. Choose Use if you '
+      + 'or your administrator installed it: it is saved as the ffmpeg path in Settings (all windows). Otherwise download '
+      + 'a portable build into the extension\'s own folder.',
+  }, OFFERED_USE, OFFERED_DOWNLOAD);
+}
+
 /** @param {{ driverNotice?: any, fromGuide?: boolean }} [opts] */
 async function setupFfmpeg(opts = {}) {
   if (host().kind === 'remote' && remoteff.supported(hostPlatform(), hostArch())) {
@@ -458,15 +471,27 @@ async function setupFfmpeg(opts = {}) {
   });
   const { info, t, build, buildError } = state;
   if (!t) {
-    const found = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Video Preview: looking for ffmpeg on this computer…' },
-      () => locator.offered().then((p) => p && p.ffmpeg, () => null));
-    if (found) {
+    const offered = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Video Preview: looking for ffmpeg on this computer…' },
+      () => locator.offered().catch(() => null));
+    const answer = offered && await askToUseOffered(offered);
+    if (offered && !answer) return;
+    if (answer === OFFERED_USE) {
       try {
-        const r = await localff.resolveLocal(found, { storageDir });
+        const r = await localff.resolveLocal(offered.ffmpeg, { storageDir });
         await setSetting('ffmpegPath', r.ffmpeg, vscode.ConfigurationTarget.Global);
         log(`setup: found ffmpeg ${r.version} at ${r.ffmpeg}`);
         return finishSetup();
-      } catch (e) { log(`setup: found ${found} but can't use it: ${e.message}`); }
+      } catch (e) { log(`setup: found ${offered.ffmpeg} but can't use it: ${e.message}`); }
+    }
+    if (answer === OFFERED_DOWNLOAD && build) {
+      try {
+        if (!(await confirmDownload(build)) || !(await downloadManaged(build))) return;
+        return finishSetup();
+      } catch (e) {
+        vscode.window.showErrorMessage(`Video Preview setup failed: ${e.message}`);
+        log(`setup failed: ${e.stack || e}`);
+        return;
+      }
     }
     if (build) {
       const DL = 'Download portable ffmpeg';

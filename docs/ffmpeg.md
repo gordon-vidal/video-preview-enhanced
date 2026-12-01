@@ -15,7 +15,7 @@ The first of these that runs (`ffmpeg -version` and ffprobe next to it) is used:
 1. `videoPreviewEnhanced.ffmpegPath`, then the build setup downloaded. If one of these is set but does not run, no other ffmpeg is used and **Show Log** says so.
 2. ffmpeg and ffprobe on PATH.
 3. Where ffmpeg is usually installed, for when VS Code's PATH misses it (an editor started from the Dock, a Remote-SSH server). The folder found is remembered for the next window, and **Show Log** names it (`[found: <folder>]`):
-   - Windows: winget (`%LOCALAPPDATA%\Microsoft\WinGet\Links` and its packages), Scoop, `C:\Program Files\ffmpeg\bin`. `C:\ffmpeg` and Chocolatey's folder under `C:\ProgramData` are never used by themselves, because any local user can create them; **Set Up Optional ffmpeg** suggests them.
+   - Windows: winget (`%LOCALAPPDATA%\Microsoft\WinGet\Links` and its packages), Scoop, `C:\Program Files\ffmpeg\bin`. `C:\ffmpeg` and Chocolatey's folder under `C:\ProgramData` are never used by themselves, because another user of the PC could have put ffmpeg there: **Set Up Optional ffmpeg** asks first (**Use** saves it in `videoPreviewEnhanced.ffmpegPath`, **Download instead** downloads a build).
    - macOS and Linux: Homebrew, MacPorts, `/usr/local/bin`, `/usr/bin`, Linuxbrew, Nix, `~/.local/bin`, `~/bin`, `$CONDA_PREFIX/bin`, jellyfin-ffmpeg, and the snap last. A file or folder that users other than you and root can write to is skipped.
    - In WSL and remote windows, the PATH of your login shell (`~/.profile`, `~/.bashrc`, `~/.zshrc`) too: it is read in the background, so a video never waits for it; when it finds ffmpeg, open videos reload with it.
 
