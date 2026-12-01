@@ -622,6 +622,11 @@
     /** @type {Map<string, { frame: number, playing: boolean }>} */
     const debugRestored = new Map();
     let pendingAutoPlay = false;
+    /** When the clock showed its first picture; the Autoplay wait counts from it. */
+    let clockShownAt = /** @type {number | null} */ (null);
+    /** @type {unknown} */
+    let autoplayTimer = null;
+    undo.add(() => { clock.clearTimer(autoplayTimer); autoplayTimer = null; });
     let lastPosAt = -Infinity;
     /** @param {boolean} [force] @param {boolean} [atEnd] */
     function reportPos(force = true, atEnd = false) {
@@ -729,10 +734,15 @@
         if (!firstFrameLogged || !firstPicturesLogged) notePresented(id);
         if (shown) markReady();
         if (isClock && shown && !start.landed) landOn(() => start.land());
-        if (transport.autoplayReady(pendingAutoPlay && !start.holdsAutoplay, shown, isClock)) {
+        if (isClock && shown && clockShownAt === null) clockShownAt = clock.now();
+        const wait = pendingAutoPlay && clockShownAt !== null ? start.autoplayWait(clock.now() - clockShownAt) : 0;
+        if (transport.autoplayReady(pendingAutoPlay && wait === 0, shown, isClock)) {
           pendingAutoPlay = false;
           const ws = ui.getState();
           if (!S.getTab(ws).playing) ui.setState(S.togglePlay(ws));
+        } else if (wait > 0 && Number.isFinite(wait) && autoplayTimer === null) {
+          // A paused page stops ticking: this tick asks again when the wait ends.
+          autoplayTimer = clock.setTimer(() => { autoplayTimer = null; scheduleTick(); }, wait);
         }
         const count = decoderPort.factsOf(p).shownCount;
         if (count > 0 && count !== lastShown.get(id)) {

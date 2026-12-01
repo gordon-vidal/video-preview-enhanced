@@ -520,8 +520,8 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
     p.n = tm.frames;
     p.meta = { duration: tm.duration, size: 1e6, fps: tm.fps, frames: tm.frames };
   };
-  // Opening: the file's numbers after openMs (the length lengthLateMs later: a stream that says it late), then the
-  // first picture as a seek to the start.
+  // Opening: the file's numbers after openMs (the length lengthLateMs later: a stream that says it late, or never at
+  // Infinity), then the first picture as a seek to the start.
   later(() => {
     if (p.disposed) return;
     p.vmode = 'av';
@@ -532,7 +532,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
     note({ ev: 'open', fps: tm.fps, frames: p.n });
     if (hooks.onMeta) hooks.onMeta();
     if (p.seekTarget === null && p.shownT === null) seekAbs(tm.startT, 0, false);
-    if (model.lengthLateMs) {
+    if (Number.isFinite(model.lengthLateMs) && model.lengthLateMs > 0) {
       later(() => {
         if (p.disposed) return;
         learnLength();

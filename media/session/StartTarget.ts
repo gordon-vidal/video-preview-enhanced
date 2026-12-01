@@ -5,6 +5,8 @@ import { formatTime } from './timeText';
 const RESUME_MIN_S = 0.5;
 const RESUME_END_MARGIN_S = 1;
 const RESUME_TOAST_MS = 2500;
+// A stream may never say its length (HLS, a remote file without one): Autoplay must not wait for it forever.
+export const RESUME_AUTOPLAY_WAIT_MS = 2000;
 
 /** The clock clip's numbers so far: the probe's until the decoder corrects them; 0 while unknown. */
 export interface StartClip {
@@ -48,8 +50,11 @@ export type StartLanding =
 export interface IStartTarget {
   /** A link decides the start: the page opens paused and Autoplay does not start it. */
   readonly linked: boolean;
-  /** A link decides the start, or a saved position may still land: Autoplay waits. */
-  readonly holdsAutoplay: boolean;
+  /**
+   * How much longer Autoplay waits, `shownMs` after the clock's first picture: forever for a link, at most
+   * RESUME_AUTOPLAY_WAIT_MS for a saved position that may still land (it still lands later, once), else 0.
+   */
+  autoplayWait(shownMs: number): number;
   readonly landed: boolean;
   /** Applies the launch link's layout; called once the view is mounted. */
   begin(): void;
@@ -97,11 +102,12 @@ export class StartTarget implements IStartTarget {
   get linked(): boolean { return this.link !== null; }
   get landed(): boolean { return this.done; }
 
-  get holdsAutoplay(): boolean {
-    if (this.link) return true;
-    if (this.done) return false;
+  autoplayWait(shownMs: number): number {
+    if (this.link) return Infinity;
+    if (this.done) return 0;
     const clip = this.clock();
-    return clip !== null && this.savedFor(clip.clipId) !== null;
+    if (clip === null || this.savedFor(clip.clipId) === null) return 0;
+    return Math.max(0, RESUME_AUTOPLAY_WAIT_MS - shownMs);
   }
 
   begin(): void {

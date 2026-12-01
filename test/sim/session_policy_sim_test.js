@@ -319,6 +319,31 @@ test('start target: with Autoplay and a clip that says its length late, playing 
   });
 });
 
+test('start target: with Autoplay and a stream that never says its length, it plays after a short wait', () => {
+  withPage('st-autoplay-never', { clips: [{ id: 'A', name: 'a.mp4' }], state: { clipId: 'A', time: 4 },
+    cfg: { prefs: { autoplay: true } }, model: () => ({ fps: 30, frames: 300, lengthLateMs: Infinity }) }, (page) => {
+    page.open();
+    const shownAt = page.clock.now();
+    page.runUntil(() => page.tab().playing, 4000, 'Autoplay after the wait');
+    const waited = page.clock.now() - shownAt;
+    assert.ok(waited >= 1900 && waited <= 2200, `waited ${Math.round(waited)} ms`);
+    assert.deepStrictEqual(page.toasts.filter((t) => /Resumed/.test(t)), [], 'nothing to resume yet');
+  });
+});
+
+test('start target: a length that arrives after the wait still resumes once, while playing', () => {
+  withPage('st-autoplay-later', { clips: [{ id: 'A', name: 'a.mp4' }], state: { clipId: 'A', time: 6 },
+    cfg: { prefs: { autoplay: true } }, model: () => ({ fps: 30, frames: 300, lengthLateMs: 3000 }) }, (page) => {
+    page.open();
+    page.runUntil(() => page.tab().playing, 3000, 'Autoplay after the wait');
+    page.runUntil(() => page.toasts.some((t) => /Resumed/.test(t)), 2000, 'the late resume');
+    page.advance(200);
+    assert.ok(page.tab().playing && page.tab().frame >= 180, `plays on from the resume: ${page.tab().frame}`);
+    page.advance(1000);
+    assert.deepStrictEqual(page.toasts.filter((t) => /Resumed/.test(t)), ['Resumed at 0:06.000 (Home: start)'], 'once');
+  });
+});
+
 test('start target: a link before the first picture on the frame already shown sends the opening decoder no seek', () => {
   const unopened = (env) => ({ ...env, createPlayer: (...a) => {
     const p = env.createPlayer(...a);
