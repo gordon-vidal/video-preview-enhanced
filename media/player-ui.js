@@ -518,6 +518,8 @@
       target.addEventListener(type, fn, opts);
       cleanups.push(() => target.removeEventListener(type, fn, opts));
     };
+    // The session outlives this mount: a release registered later is lost when create() throws before it.
+    const own = (/** @type {() => void} */ release) => { cleanups.push(release); };
     // Emptied first, written 50 ms later, so screen readers read a repeated text again.
     const liveEl = $('live');
     const live = Input && liveEl ? Input.createLiveAnnouncer({ liveEl, win }) : null;
@@ -965,23 +967,23 @@
       }
       session.take();
     }
-    const unwatchPlan = session.watchPlan(() => { if (!sessionDepth && !seeding && !disposed) landSession(); });
+    own(session.watchPlan(() => { if (!sessionDepth && !seeding && !disposed) landSession(); }));
     const landLater = () => { if (!sessionDepth) landSession(); };
     const fullscreenChrome = new W.VpeWebviewUi.FullscreenChrome(doc, win,
       () => run([{ type: 'toggleFullscreen' }]));
+    own(() => fullscreenChrome.dispose());
     const syncFullscreen = () => fullscreenChrome.update(session.chrome.value.fullscreen, session.transport.value.playing);
-    const offLayout = session.layout.subscribe(landLater);
-    const offTransport = session.transport.subscribe(() => { landLater(); onLoadingChange(); syncFullscreen(); });
-    const offChrome = session.chrome.subscribe((/** @type {any} */ c) => {
+    own(session.layout.subscribe(landLater));
+    own(session.transport.subscribe(() => { landLater(); onLoadingChange(); syncFullscreen(); }));
+    own(session.chrome.subscribe((/** @type {any} */ c) => {
       landLater();
       syncFullscreen();
       const t = c.toast;
       if (!t || t.id === lastToastId || seeding) return;
       lastToastId = t.id;
       showToast(t.text, t.ms);
-    });
+    }));
     seedSession();
-    cleanups.push(() => { unwatchPlan(); offLayout(); offTransport(); offChrome(); fullscreenChrome.dispose(); });
 
     const tp = {
       /** @param {number} f @param {{ pause?: boolean }} [o] */
@@ -2158,6 +2160,7 @@
         decoders: { selectEmbedded: (/** @type {string} */ clipId, /** @type {any} */ id) => { if (selectStream) selectStream(clipId, id); } },
         feedback: { toast: (/** @type {string} */ t) => toast(t), log: () => {} },
       });
+      own(() => subs.dispose());
       const UiB = /** @type {any} */ (W.VpeWebviewUi);
       if (subsEl && UiB && typeof UiB.createSubtitleOverlay === 'function') {
         subsOverlay = UiB.createSubtitleOverlay(subsEl, { rgba: Sess.bitmapRgba, box: Sess.bitmapBox });
@@ -2166,15 +2169,14 @@
       subs.setActive(single());
       subs.setClip(tab().tiles[0] || null);
       let firstState = true;
-      const offSubs = subs.state.subscribe(() => {
+      own(subs.state.subscribe(() => {
         if (firstState) { firstState = false; return; }
         if (disposed) return;
         drawBar();
         controls.refresh();
         renderSubs();
         persist();
-      });
-      cleanups.push(() => { offSubs(); subs.dispose(); });
+      }));
     }
     function subsToggle() {
       if (subs.state.peek().ccVisible) { subs.toggle(); return; }

@@ -982,6 +982,32 @@ const withGlobals = (dom, fn) => {
   });
 }
 
+// ---- 7a3. A mount that fails after it watched the session lets the next mount on that session play ----
+{
+  const dom = fixtureDom();
+  withGlobals(dom, () => {
+    const widgets = realWidgets();
+    const diff = (a, b) => Object.keys({ ...a, ...b }).filter((k) => (a[k] || 0) !== (b[k] || 0));
+    const before = listenerCensus(dom);
+    const engine = { ...createFakeEngine(), draw() {} };
+    const host = createFakeHost({ clips: engine.clips });
+    const session = PUI.createDesktopSession({ host, engine, win: dom.win, widgets });
+    const env = { transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets, session,
+      initial: S.createWorkspaceState({ tiles: ['clip-0'] }), tickMs: 42 };
+    const adopt = session.adoptTab;
+    session.adoptTab = () => { throw new Error('adoptTab failed'); };
+    assert.throws(() => PUI.mountDesktop(env), /adoptTab failed/);
+    session.adoptTab = adopt;
+    const again = PUI.mountDesktop(env);
+    again.mounted.api.render();
+    dom.$('play').click();
+    assert.strictEqual(session.transport.peek().playing, true, 'the remount on the same session plays');
+    again.dispose();
+    session.dispose();
+    assert.deepStrictEqual(diff(before, listenerCensus(dom)), [], 'and the failed mount left nothing bound');
+  });
+}
+
 // ---- 7b. Phase 1 & 2A wired into create(): tiles (media/player-ui-tiles.js) and input (media/player-ui-input.js) ----
 // Each block mounts a fresh controller on the real markup over FakeEngine + FakeHost (clip-2 has no audio track).
 {
