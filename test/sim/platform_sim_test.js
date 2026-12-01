@@ -262,6 +262,24 @@ test('restore: a new page reads the saved prefs and resumes at the saved time', 
   });
 });
 
+test('restore: the webview state 0.14.1 saved, as it wrote it, restores its prefs and resumes at its time', () => {
+  const state = {
+    volume: 0.4, rate: 1.5, muted: true, timeMode: 2, stepSize: 'frame', subSize: 120, subBg: 'box',
+    clipId: 'A', time: 4, dismissals: { reducedRes: true }, subs: { clip: 'A', sel: null, lastOn: null, delayMs: 250 },
+    session: { 'vpe.session.prefs': {
+      rate: 1.5, volume: 0.4, muted: true, onEnd: 'off', picture: 'fit', transcode: 'auto', railWidth: 240, railColumns: 1,
+      railLayout: 'list', subSize: 120, subBg: 'box',
+    } },
+  };
+  withPage('restore-0.14.1', { clips: [clip('A', 30, 300)], state }, (page) => {
+    page.open().settle();
+    const p = page.ui.getPrefs();
+    assert.deepStrictEqual([p.volume, p.rate, p.muted, p.timeMode, p.subSize, p.subBg], [0.4, 1.5, true, 2, 120, 'box']);
+    assert.strictEqual(page.tab().frame, 120);
+    assert.match(toastText(page), /Resumed at/);
+  });
+});
+
 test('pauseForTest: pauses a playing page with a toast; a paused one stays quiet', () => {
   withPage('pause-for-test', { clips: [clip('A', 30, 300)] }, (page) => {
     page.open().settle();

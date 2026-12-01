@@ -543,7 +543,7 @@ const withGlobals = (dom, fn) => {
     const changes = [];
     const ui = createUi({ transport,
       doc: dom.doc, win: dom.win, stateApi: S, engine: spyEngine, host, widgets,
-      initial: { tiles: ['clip-0'] }, tickMs: 42, onChange: (ws, d) => changes.push(d),
+      initial: { tiles: ['clip-0'] }, tickMs: 42, onChange: (ws, d) => changes.push(d), platform: 'vscode',
     });
     host.connect(ui.onHostMessage);
     const $ = dom.$;
@@ -581,8 +581,9 @@ const withGlobals = (dom, fn) => {
     // The real #bar buttons drive the state; their clicks do not reach the stage.
     $('play').querySelector('svg').fire('click');
     assert.strictEqual(tab().playing, true, 'a click on #play (its icon, bubbling to the button) toggles playback');
+    assert.deepStrictEqual(timers().map((t) => t.ms).sort((x, y) => x - y), [42, 150, 300],
+      'one playback clock; the others are the tile size (150 ms) and saved state (300 ms) waits of the VS Code platform');
     const clocks = timers().filter((t) => t.ms === 42);
-    assert.strictEqual(clocks.length, 1, 'one playback clock');
     clocks[0].fn();
     assert.strictEqual(tab().frame, 49, 'the clock advances one frame while playing');
     $('prev').fire('click');
