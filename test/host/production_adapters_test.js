@@ -1,11 +1,11 @@
 'use strict';
-// The production adapters (media/player-engine-adapter.js, media/player-host-adapter.js) against the same contract
+// The production adapters (media/player-engine-adapter.js, media/session/VsCodeWebviewPort.ts) against the same contract
 // the mockup's fakes pass (test/host/adapter_contract_test.js), plus what only the production side does: player
 // metadata, the sound routing over N players, the page / boot envelope and the webview state. No video is decoded: the players are in-memory stubs, the host is FakeHost behind a vscode bridge.
 const assert = require('assert');
 const { runEngineAdapterContract, runHostAdapterContract, fakeCanvas } = require('./adapter_contract_test');
 const VpeEngineAdapter = require('../../media/player-engine-adapter.js');
-const VpeHostAdapter = require('../../media/player-host-adapter.js');
+const { VsCodeWebviewPort } = require('../../media/dist/session-core');
 const VpePicture = require('../../media/picture.js');
 const { createFakeEngine } = require('../../tools/mockup/fake-engine');
 const { createFakeHost } = require('../../tools/mockup/fake-host');
@@ -97,7 +97,7 @@ function makeBridge(/** @type {{ page?: string, boot?: string }} */ env = { page
     getState: () => state,
     setState: (/** @type {any} */ s) => { state = s; },
   };
-  const host = VpeHostAdapter.create({ vscode, win, page, boot });
+  const host = new VsCodeWebviewPort({ vscode, win, page, boot });
   return { host, fake, sent, listeners, dispatch, vscode };
 }
 
@@ -280,7 +280,7 @@ function makeBridge(/** @type {{ page?: string, boot?: string }} */ env = { page
     assert.strictEqual(b.host.storage.getState(), undefined);
     b.host.storage.setState({ volume: 0.3 });
     assert.deepStrictEqual(b.host.storage.getState(), { volume: 0.3 });
-    const throwing = VpeHostAdapter.create({ vscode: { postMessage() {}, getState() { throw new Error('x'); }, setState() { throw new Error('x'); } }, win: null });
+    const throwing = new VsCodeWebviewPort({ vscode: { postMessage() {}, getState() { throw new Error('x'); }, setState() { throw new Error('x'); } }, win: null });
     assert.doesNotThrow(() => { throwing.storage.setState({}); throwing.storage.getState(); });
 
     /** @type {any[]} */

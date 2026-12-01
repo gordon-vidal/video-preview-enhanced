@@ -9,7 +9,6 @@ const path = require('path');
 const S = require('../../media/player-state');
 const PUI = require('../../media/player-ui');
 const EngineAdapter = require('../../media/player-engine-adapter');
-const HostAdapter = require('../../media/player-host-adapter');
 const U = require('../../media/player-unified');
 const { unifiedHtml } = require('../../src/unified-html');
 const { createDom, Element: FakeElement, Node: FakeNode, listenerCensus } = require('../host/fake-dom');
@@ -44,7 +43,8 @@ const OUT = path.join(__dirname, '..', 'out');
  * Boots the page. `clips`: the config's clips (all of them tiles when `tiles` says so); `model(clip)`: the fake
  * decoder's model per clip; `seed`: the PRNG (latency jitter, vsync jitter, adversary).
  * @param {{ clips: any[], tiles?: string[], cfg?: any, model?: (clip: any) => any, seed?: number,
- *   vsync?: { vsyncMs?: number, jitterMs?: number, dropRate?: number }, prefs?: any, realFrames?: boolean }} o
+ *   vsync?: { vsyncMs?: number, jitterMs?: number, dropRate?: number }, prefs?: any, realFrames?: boolean,
+ *   bootEnv?: (env: any) => any }} o `bootEnv`: changes what each boot gets (a spy, a failure).
  */
 function createPage(o) {
   const seed = o.seed === undefined ? 1 : o.seed;
@@ -92,18 +92,18 @@ function createPage(o) {
     performance: perf,
   });
   const posted = [];
-  let state;
+  let state = o.state;
   const vscode = { postMessage: (m) => posted.push(m), getState: () => state, setState: (s) => { state = s; } };
   /** Timers set through the bare global setTimeout (widgets such as media/controls.js toasts). */
   const globalTimers = new Map();
   /** Every listener before the page boots: what its dispose must give back. */
   const baseline = listenerCensus(dom);
   const restore = installGlobals(dom, clock, win, perf, globalTimers);
-  const boot = () => U.boot({
+  const boot = () => U.boot((o.bootEnv || ((env) => env))({
     doc: dom.doc, win, vscode, createPlayer: o.realFrames ? undefined : factory,
     widgets: o.realFrames ? { ...WIDGETS, VpeFramePlayer: require('../../media/frame-player') } : WIDGETS,
-    stateApi: S, engineApi: EngineAdapter, hostApi: HostAdapter, uiApi: PUI,
-  });
+    stateApi: S, engineApi: EngineAdapter, uiApi: PUI,
+  }));
   let app;
   try { app = boot(); } catch (e) { restore(); throw e; }
   let ui = app.ui;

@@ -137,6 +137,7 @@ function buildMockupHtml(opts = {}) {
     'media/player-ui.js',
     'tools/mockup/fake-engine.js',
     'tools/mockup/fake-host.js',
+    'tools/mockup/fake-platform.js',
   ];
   const inlinedScripts = scriptFiles
     .map((rel) => `<script data-src="${rel}">\n${escapeScript(readRepoFile(rel))}\n</script>`)
@@ -424,12 +425,16 @@ ${inlinedScripts}
   let lastFrame = null, waitUntil = 0, waitTiles = [], waitRaf = 0;
   let harnessReady = false; // onChange may fire inside create(), before ui$ exists
   // The page's mount (media/ui/ViewShell.ts): the same start as media/player-unified.js, under the simulated editor.
+  const session$ = globalThis.VpePlayerUi.createDesktopSession({ host, engine, win: window });
+  const platform$ = globalThis.VpeFakePlatform.createFakePlatform();
   const view$ = globalThis.VpePlayerUi.mountDesktop({
     doc: document,
     win: window,
     stateApi: S,
     engine,
     host,
+    session: session$,
+    platform: platform$,
     widgets: {
       VpeControls: demoControls(typeof VpeControls !== 'undefined' ? VpeControls : globalThis.VpeControls),
       VpeFolderRail: typeof VpeFolderRail !== 'undefined' ? VpeFolderRail : globalThis.VpeFolderRail,
@@ -455,9 +460,9 @@ ${inlinedScripts}
   }, $('wb'));
   const ui$ = view$.mounted.api;
   engine.unlockAudio = () => ui$.onAudioBlocked('clip-0', false);
-  host.connect(ui$.onHostMessage);
+  host.connect((m) => globalThis.VpePlayerUi.routeHostMessage(m, { platform: platform$, session: session$, view: ui$ }));
   harnessReady = true;
-  globalThis.__vpeMockup = { ui: ui$, view: view$, host, engine };
+  globalThis.__vpeMockup = { ui: ui$, view: view$, session: session$, platform: platform$, host, engine };
 
   // A paused seek or step that takes latencySel ms to show its frame, as on a slow remote link: the controller gets
   // setLoading() every animation frame like media/player-unified.js does, so the real spinner and bar pulse show.
@@ -515,8 +520,8 @@ ${inlinedScripts}
     }
     const blocked = sc.audioBlocked === true;
     ui$.onAudioBlocked('clip-0', blocked);
-    ui$.session().execute({ type: 'setOnEnd', mode: blocked ? 'loop' : 'off' });
-    if (blocked) ui$.session().execute({ type: 'play' });
+    session$.execute({ type: 'setOnEnd', mode: blocked ? 'loop' : 'off' });
+    if (blocked) session$.execute({ type: 'play' });
     if (sc.railOpen) ui$.rail.show();
     else if (ui$.rail.isOpen()) ui$.rail.close();
     if ((sc.rate || 1) !== ui$.getPrefs().rate) ui$.dispatch('rateSet', sc.rate || 1);

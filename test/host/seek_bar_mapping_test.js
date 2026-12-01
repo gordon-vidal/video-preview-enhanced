@@ -14,6 +14,7 @@ const { folderRailHtml } = require('../../src/folder-rail-html');
 
 const ROOT = path.join(__dirname, '..', '..');
 const { SeekBarMapper } = require('../../media/dist/webview-ui');
+const { createFakePlatform } = require('../../tools/mockup/fake-platform');
 
 function withDomGlobals(dom, fn) {
   const prev = {
@@ -151,6 +152,8 @@ function runMounted({ clips, tiles, clockId, offsets, withRangeDrag }, fn) {
       engine,
       host,
       widgets: realWidgets(extra),
+      session: PUI.createDesktopSession({ host, engine, win: dom.win, widgets: realWidgets(extra) }),
+      platform: createFakePlatform(),
       initial: { tiles, ...(clockId ? { clockId } : {}), ...(offsets ? { offsets } : {}) },
       tickMs: 0,
     });

@@ -4,7 +4,7 @@
 // path must hear becomes one pending commit of the right kind; decoder events never come back as commands; the sound
 // reaches the page once per change; paused frames ride on the commit, not on a second decoder call.
 const assert = require('assert');
-const { PageMediaEngineAdapter, SessionController } = require('../../media/dist/session-core');
+const { PageMediaEngineAdapter, PageSession, SessionController, VsCodeHostAdapter } = require('../../media/dist/session-core');
 const { createVirtualClock } = require('../lib/virtual-clock');
 const { FakePlatformHost, clip } = require('./fakes/session-fakes');
 
@@ -114,6 +114,56 @@ test('clips: the session opens and closes what it shows', () => {
   assert.deepStrictEqual(engine.clips().map((c) => c.id), ['a']);
   s.dispose();
   assert.deepStrictEqual(engine.clips(), []);
+});
+
+// ---- PageSession: built by the composition root, lent to one view at a time ----
+
+function pageSession() {
+  const posted = [];
+  const audio = [];
+  const host = new VsCodeHostAdapter({ port: { post: (m) => posted.push(m) }, ready: 'page' });
+  const clock = createVirtualClock();
+  const session = new PageSession({ host, scheduler: clock,
+    audio: { unlockAudio: () => audio.push('unlock'), setAudioRouting: (r) => audio.push(r) } });
+  return { session, posted, audio, clock };
+}
+
+test('page session: host messages become session events; plan changes reach the one view that watches', () => {
+  const { session, posted } = pageSession();
+  assert.strictEqual(session.receive({ type: 'nope' }), null);
+  assert.strictEqual(session.receive({ type: 'openVideo', clipId: 'a', label: 'a.mp4', clip: { fps: 25, frames: 250 } }).type,
+    'openVideo');
+  assert.strictEqual(session.layout.peek().mode, 'single');
+  assert.deepStrictEqual(posted.filter((m) => m.type === 'tiles'), [{ type: 'tiles', tiles: ['a'], current: 'a' }]);
+  session.take();
+  let wakes = 0;
+  const off = session.watchPlan(() => { wakes++; });
+  assert.throws(() => session.watchPlan(() => {}), /already watches/, 'one view at a time');
+  session.execute({ type: 'play' });
+  assert.strictEqual(wakes, 1);
+  assert.strictEqual(session.take().kind, 'play');
+  off();
+  session.execute({ type: 'pause' });
+  assert.strictEqual(wakes, 1, 'an unmounted view hears nothing');
+  const again = session.watchPlan(() => { wakes++; });
+  session.expect('presentation');
+  session.execute({ type: 'play' });
+  assert.deepStrictEqual([wakes, session.take().kind], [2, 'presentation'], 'the next view takes over');
+  again();
+  session.dispose();
+  session.dispose();
+  assert.strictEqual(session.receive({ type: 'toast', text: 'x' }), null, 'disposed with its host');
+});
+
+test("page session: a wait seen at a frame's time shows the ring from that time", () => {
+  const { session, clock } = pageSession();
+  session.receive({ type: 'openVideo', clipId: 'a', label: 'a.mp4', clip: { fps: 25, frames: 250 } });
+  clock.advance(1000);
+  session.handlePlaybackEvent({ type: 'waiting', clipIds: ['a'], at: clock.now() - 140 });
+  assert.deepStrictEqual(session.transport.peek().loading, []);
+  clock.advance(10);
+  assert.deepStrictEqual(session.transport.peek().loading, ['a'], 'due 150 ms after the frame, not after the call');
+  session.dispose();
 });
 
 (async () => {

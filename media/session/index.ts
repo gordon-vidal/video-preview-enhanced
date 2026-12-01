@@ -8,6 +8,10 @@ export { VsCodeHostAdapter, VSCODE_DESKTOP } from './VsCodeHostAdapter';
 export type { WireMessage, WirePort, WebviewState, VsCodeHostOptions } from './VsCodeHostAdapter';
 export { PageMediaEngineAdapter } from './PageMediaEngineAdapter';
 export type { PageCommitKind, PagePlaybackIntent, PageEngineSink } from './PageMediaEngineAdapter';
+export { PageSession } from './PageSession';
+export { decideEnd } from './EndPolicy';
+export type { EndDecision, EndFacts, EndSettings } from './EndPolicy';
+export type { PageAudioSink, PageSessionDeps } from './PageSession';
 export { SubtitleSession } from './subtitles/SubtitleSession';
 export type {
   ISubtitleDecoderPort, ISubtitleFeedback, SavedSubtitleState, SubtitleSessionDeps, SubtitleViewModel,
@@ -29,3 +33,10 @@ export type { Cue, TextCue, BitmapCue, BitmapRect, StyledRun, CueLine, CuePositi
 export { parse, parseSrt, parseVtt, parseAss, parseTime, decode, detectFormat, embeddedCue } from './subtitles/parse';
 export type { ParsedSubtitles, SubtitleFormat, EmbeddedTextPacket } from './subtitles/parse';
 export { languageName, matchesUiLanguage, channelLabel } from './subtitles/language';
+export { VsCodeWebviewPort } from './VsCodeWebviewPort';
+export type { VsCodeApi, VsCodeWebviewPortOptions, PageTag } from './VsCodeWebviewPort';
+export { VsCodePagePlatform } from './VsCodePagePlatform';
+export type { VsCodePagePlatformOptions, VisibilitySource } from './VsCodePagePlatform';
+export type { PageState, TimerPort } from './PageStateStore';
+export type { FolderHandoffOffer, HandoffId } from './FolderHandoff';
+export { sharedPrefsOf } from './PagePrefs';

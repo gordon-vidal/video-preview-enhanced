@@ -23,23 +23,25 @@ export interface MountScope {
   onDispose(cleanup: () => void): void;
 }
 
-export interface ShellContext {
+export interface ShellContext<Session extends ShellSession = ShellSession> {
   readonly scope: MountScope;
   /** `dispose()` must be idempotent. */
   readonly input: IInputAdapter;
+  /** Lent by the composition root, which disposes it after the last unmount. */
+  readonly session: Session;
 }
 
 export interface ShellMount<Api> {
   readonly api: Api;
-  readonly session: ShellSession;
 }
 
-export interface ViewShell<Api> {
-  mount(root: HTMLElement, context: ShellContext): ShellMount<Api>;
+export interface ViewShell<Api, Session extends ShellSession = ShellSession> {
+  mount(root: HTMLElement, context: ShellContext<Session>): ShellMount<Api>;
 }
 
-export interface ShellHostOptions {
+export interface ShellHostOptions<Session extends ShellSession = ShellSession> {
   readonly timers: MountTimers;
+  readonly session: Session;
   createInput(): IInputAdapter;
 }
 
@@ -101,11 +103,11 @@ export class MountLifetime implements MountScope, Disposable {
   }
 }
 
-export class ShellHost<Api> implements Disposable {
+export class ShellHost<Api, Session extends ShellSession = ShellSession> implements Disposable {
   private current: { readonly view: ShellMount<Api>; readonly lifetime: MountLifetime; readonly input: IInputAdapter } | null = null;
   private disposed = false;
 
-  constructor(private readonly shell: ViewShell<Api>, private readonly options: ShellHostOptions) {}
+  constructor(private readonly shell: ViewShell<Api, Session>, private readonly options: ShellHostOptions<Session>) {}
 
   get mounted(): ShellMount<Api> | null {
     return this.current?.view ?? null;
@@ -118,7 +120,7 @@ export class ShellHost<Api> implements Disposable {
     const input = this.options.createInput();
     let view: ShellMount<Api>;
     try {
-      view = this.shell.mount(root, { scope: lifetime, input });
+      view = this.shell.mount(root, { scope: lifetime, input, session: this.options.session });
     } catch (error) {
       ShellHost.release(lifetime, input);
       throw error;

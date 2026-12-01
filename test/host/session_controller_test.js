@@ -147,12 +147,16 @@ test('prefs come back from storage, sanitized', () => {
   assert.strictEqual(bad.s.chrome.value.rail.width, 480);
 });
 
-test('the end: off stops, loop starts over, next asks the host for the folder neighbour', () => {
+const endOf = (s) => { const e = s.transport.value.end; return e && [e.action, e.frame]; };
+
+test('the end: off stops on the last frame, loop starts over, next says so once and leaves the asking to the shell', () => {
   const { s, host, run } = setup();
+  assert.strictEqual(s.transport.value.end, null);
   run({ type: 'play' });
-  s.handlePlaybackEvent({ type: 'frame', clipId: 'a', frame: 249 });
+  s.handlePlaybackEvent({ type: 'frame', clipId: 'a', frame: 247 });
   s.handlePlaybackEvent({ type: 'ended', clipId: 'a', natural: true });
   assert.strictEqual(s.transport.value.playing, false);
+  assert.deepStrictEqual(endOf(s), ['stop', 249], 'paused on the last frame');
 
   run({ type: 'toggleLoop' }, { type: 'play' });
   assert.strictEqual(s.transport.value.onEnd, 'loop');
@@ -160,19 +164,68 @@ test('the end: off stops, loop starts over, next asks the host for the folder ne
   s.handlePlaybackEvent({ type: 'ended', clipId: 'a', natural: true });
   assert.strictEqual(s.transport.value.frame, 0);
   assert.strictEqual(s.transport.value.playing, true);
+  assert.deepStrictEqual(endOf(s), ['loop', 0]);
 
   run({ type: 'setOnEnd', mode: 'next' });
   s.handlePlaybackEvent({ type: 'frame', clipId: 'a', frame: 249 });
+  const seq = s.transport.value.end.seq;
   s.handlePlaybackEvent({ type: 'ended', clipId: 'a', natural: true });
-  assert.deepStrictEqual(host.sentOf('neighbour').pop(), { type: 'neighbour', direction: 1, auto: true });
+  assert.deepStrictEqual(endOf(s), ['next', 249]);
+  assert.strictEqual(s.transport.value.end.seq, seq + 1, 'a new end, a new number');
+  assert.strictEqual(s.transport.value.playing, false);
+  assert.strictEqual(host.sentOf('neighbour').length, 0, 'the shell navigates (it carries its rail)');
 });
 
-test('a seek to the end with Play next does not jump to the next file', () => {
-  const { s, host, run } = setup();
+test('the end belongs to its clock: another clock, or a replaced clip, starts without it', () => {
+  const ended = (clips) => {
+    const t = setup({ clips });
+    t.run({ type: 'play' });
+    t.s.handlePlaybackEvent({ type: 'frame', clipId: 'a', frame: 249 });
+    t.s.handlePlaybackEvent({ type: 'ended', clipId: 'a', natural: true });
+    assert.deepStrictEqual(endOf(t.s), ['stop', 249]);
+    return t;
+  };
+  const cmp = ended([clip('a'), clip('b')]);
+  cmp.run({ type: 'setClock', clipId: 'b' });
+  assert.strictEqual(cmp.s.transport.value.end, null, 'Compare: the clock moved to b');
+  const one = ended([clip('a')]);
+  one.s.handleHostEvent({ type: 'replaceTile', oldId: 'a', clip: clip('c'), autoPlay: false, reload: false });
+  assert.strictEqual(one.s.transport.value.end, null, 'the clip was replaced');
+});
+
+test('a seek to the end with Play next does not jump to the next file (the engine says it was no natural end)', () => {
+  const { s, run } = setup();
   run({ type: 'setOnEnd', mode: 'next' }, { type: 'play' }, { type: 'seekFrame', frame: 249 });
-  s.handlePlaybackEvent({ type: 'ended', clipId: 'a', natural: true });
-  assert.strictEqual(host.sentOf('neighbour').length, 0);
+  s.handlePlaybackEvent({ type: 'ended', clipId: 'a', natural: false });
+  assert.deepStrictEqual(endOf(s), ['stop', 249]);
   assert.strictEqual(s.transport.value.playing, false);
+});
+
+test('the end: Play next only for a shown single file played at speed that the engine says ran to its end', () => {
+  const next = (o = {}, clips) => {
+    const { s, run } = setup(clips ? { clips } : {});
+    run({ type: 'setOnEnd', mode: 'next' }, { type: 'play' });
+    s.handlePlaybackEvent({ type: 'frame', clipId: 'a', frame: 249 });
+    s.handlePlaybackEvent({ type: 'ended', clipId: 'a', natural: true, ...o });
+    return s.transport.value.end.action;
+  };
+  assert.strictEqual(next(), 'next');
+  assert.strictEqual(next({ natural: false }), 'stop', 'the engine saw a seek onto the end');
+  assert.strictEqual(next({ hidden: true }), 'stop', 'nobody watching');
+  assert.strictEqual(next({ inFolder: false }), 'stop', 'a URL has no folder');
+  assert.strictEqual(next({}, [clip('a'), clip('b')]), 'stop', 'Compare stays');
+  assert.strictEqual(next({ reason: 'stopped', frame: 120 }), 'stopped', 'a decoder that gave up early');
+});
+
+test('the end: a decoder that gave up early pauses where it stopped, even with Loop or an A–B range', () => {
+  const { s, run } = setup();
+  run({ type: 'toggleLoop' }, { type: 'seekFrame', frame: 10 }, { type: 'setAbMark', end: 'a' }, { type: 'play' });
+  s.handlePlaybackEvent({ type: 'frame', clipId: 'a', frame: 130 });
+  s.handlePlaybackEvent({ type: 'ended', clipId: 'a', natural: false, reason: 'stopped', frame: 128 });
+  assert.deepStrictEqual(endOf(s), ['stopped', 128]);
+  assert.deepStrictEqual([s.transport.value.playing, s.transport.value.frame], [false, 128]);
+  s.handlePlaybackEvent({ type: 'ended', clipId: 'b', natural: true });
+  assert.deepStrictEqual(endOf(s), ['stopped', 128], 'not the clock: no end');
 });
 
 test('the loading spinner shows only after the delay and goes when the wait ends', () => {
@@ -792,6 +845,47 @@ test('Compare walk: reorder, spotlight, offsets, replace, remove, split and swap
 
 // ---- lifecycle ---------------------------------------------------------------------------------------------------
 
+const TAB = Object.freeze({
+  clips: [clip('a'), clip('b', { fps: 50, frames: 500 })], capture: true, maxVideos: 8,
+  offsets: { b: { unit: 'ms', value: 120 } }, statsOpen: ['b'], clockId: 'b', soundId: 'b', layout: 'spotlight',
+  spotlightId: 'b', dock: 'left', heroRatio: 0.6, split: 0.5, syncMode: true, removeConfirmId: null,
+  prefs: { rate: 1.5, onEnd: 'loop' }, clock: { fps: 50, frames: 500 }, frame: 200, playing: true,
+  viewport: { size: { w: 640, h: 360 }, dpr: 1 }, picture: { mode: 'fit', zoom: 2, cx: 0.4, cy: 0.5 },
+});
+
+test('tabs: a tab is taken over in one step: one plan, one tiles message naming its clock, no toast', () => {
+  const { s, engine, host } = setup();
+  engine.clear();
+  host.clear();
+  s.adoptTab(TAB);
+  const L = s.layout.value;
+  assert.deepStrictEqual([L.mode, L.layout, L.clockId, L.soundId, L.spotlightId, L.dock, L.heroRatio, L.split, L.syncMode],
+    ['compare', 'spotlight', 'b', 'b', 'b', 'left', 0.6, 0.5, true]);
+  assert.deepStrictEqual(L.tiles.map((t) => [t.clipId, t.offset.unit, t.offset.value, t.statsOpen]),
+    [['a', 'frames', 0, false], ['b', 'ms', 120, true]]);
+  assert.deepStrictEqual([L.picture.zoom, L.picture.cx], [2, 0.4]);
+  const T = s.transport.value;
+  assert.deepStrictEqual([T.clockId, T.frame, T.playing, T.rate, T.onEnd, T.maxFrame], ['b', 200, true, 1.5, 'loop', 499]);
+  assert.strictEqual(s.chrome.value.capture, true);
+  assert.strictEqual(s.chrome.value.toast, null);
+  const plans = engine.callsOf('setPlayback').map(([p]) => p);
+  assert.strictEqual(plans.length, 1, `one plan: ${JSON.stringify(plans)}`);
+  assert.deepStrictEqual([plans[0].clockId, plans[0].frame, plans[0].playing], ['b', 200, true]);
+  assert.deepStrictEqual(host.sentOf('tiles'), [{ type: 'tiles', tiles: ['a', 'b'], current: 'b' }]);
+});
+
+test('tabs: the next tab starts clean: no A–B marks, no end, its own frame and view', () => {
+  const { s, run } = setup({ clips: [clip('a'), clip('b')] });
+  run({ type: 'seekFrame', frame: 20 }, { type: 'setAbMark', end: 'a' }, { type: 'seekFrame', frame: 40 },
+    { type: 'setAbMark', end: 'b' }, { type: 'setLayout', layout: 'split' }, { type: 'play' });
+  s.handlePlaybackEvent({ type: 'ended', clipId: 'a', natural: false, reason: 'stopped' });
+  s.adoptTab({ ...TAB, clips: [clip('a')], clockId: 'a', soundId: 'a', spotlightId: null, offsets: {}, statsOpen: [],
+    layout: 'grid', clock: null, frame: 7, playing: false, picture: { mode: 'fill', zoom: 1, cx: 0.5, cy: 0.5 } });
+  const T = s.transport.value;
+  assert.deepStrictEqual([T.ab.a, T.ab.b, T.end, T.frame, T.playing], [null, null, null, 7, false]);
+  assert.deepStrictEqual([s.layout.value.mode, s.layout.value.layout, s.layout.value.picture.mode], ['single', 'grid', 'fill']);
+});
+
 test('dispose: unsubscribes from the host, stops timers and ignores later input', () => {
   const { s, engine, host, clock, run } = setup();
   s.handlePlaybackEvent({ type: 'waiting', clipIds: ['a'] });
@@ -1038,8 +1132,9 @@ test('cosmetic changes while playing send no playback commands; seeks carry a ne
 
 test('the bundle exposes the session facade, VS Code adapters and subtitle APIs', () => {
   assert.deepStrictEqual(Object.keys(Session).sort(), [
-    'HERO_DEFAULT', 'HERO_MAX', 'HERO_MIN', 'LOADING_DELAY_MS', 'MAX_VIDEOS_LIMIT', 'PageMediaEngineAdapter', 'RATE_MAX', 'RATE_MIN',
-    'RATE_PRESETS', 'SessionController', 'TOAST_MS', 'VSCODE_DESKTOP', 'VsCodeHostAdapter',
+    'HERO_DEFAULT', 'HERO_MAX', 'HERO_MIN', 'LOADING_DELAY_MS', 'MAX_VIDEOS_LIMIT', 'PageMediaEngineAdapter', 'PageSession',
+    'RATE_MAX', 'RATE_MIN', 'RATE_PRESETS', 'SessionController', 'TOAST_MS', 'VSCODE_DESKTOP', 'VsCodeHostAdapter',
+    'VsCodePagePlatform', 'VsCodeWebviewPort', 'decideEnd', 'sharedPrefsOf',
     'SubtitleSession', 'SubtitleSettings', 'TrackCatalog', 'CueIndex', 'BitmapCueIndex', 'bitmapRgba', 'bitmapBox',
     'parse', 'parseSrt', 'parseVtt', 'parseAss', 'parseTime', 'decode', 'detectFormat', 'embeddedCue', 'cueText',
     'languageName', 'matchesUiLanguage', 'streamLabel', 'channelLabel', 'subtitleSizeOf', 'subtitleBackgroundOf',

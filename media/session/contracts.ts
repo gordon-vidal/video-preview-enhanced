@@ -121,6 +121,22 @@ export interface AbRangeView {
   readonly endTarget: number | null;
 }
 
+export type EndReason = 'natural' | 'stopped' | 'error';
+
+export type EndAction = 'stopped' | 'range' | 'loop' | 'stop' | 'next';
+
+/**
+ * What the session did at the clock's last end. stopped: the decoder gave up early, paused there; range / loop: back
+ * to `frame` playing; stop: paused on the last frame; next: that, and the folder's next file plays (the shell
+ * navigates).
+ */
+export interface EndView {
+  /** Counts the ends the session handled: a new one is a new number. */
+  readonly seq: number;
+  readonly action: EndAction;
+  readonly frame: number;
+}
+
 export interface TransportView {
   readonly audioBlocked: boolean;
   readonly clockId: ClipId | null;
@@ -136,6 +152,7 @@ export interface TransportView {
   readonly onEnd: OnEndMode;
   readonly loading: readonly ClipId[];
   readonly ab: AbRangeView;
+  readonly end: EndView | null;
 }
 
 export interface TileView {
@@ -346,11 +363,48 @@ export type HostEvent =
 export type PlaybackEvent =
   | { readonly type: 'audioBlocked'; readonly clipId: ClipId; readonly blocked: boolean }
   | { readonly type: 'frame'; readonly clipId: ClipId; readonly frame: number }
-  | { readonly type: 'ended'; readonly clipId: ClipId; readonly natural: boolean }
-  | { readonly type: 'waiting'; readonly clipIds: readonly ClipId[] }
+  | {
+    readonly type: 'ended'; readonly clipId: ClipId;
+    /** Playback ran into the end long enough and while shown: not a seek onto it. */
+    readonly natural: boolean;
+    /** Default 'natural'. */
+    readonly reason?: EndReason;
+    /** Where the decoder stopped; default: the session's frame. */
+    readonly frame?: number;
+    readonly hidden?: boolean;
+    /** The clip has folder neighbours (a file, not a URL stream). Default true. */
+    readonly inFolder?: boolean;
+  }
+  /** `at`: the scheduler time the decoders were seen waiting (a frame's timestamp); default now. */
+  | { readonly type: 'waiting'; readonly clipIds: readonly ClipId[]; readonly at?: number }
   /** What the decoder learnt: known fields fill in or correct the clip; unknown ones (absent, 0) keep what was known. */
   | { readonly type: 'clipInfo'; readonly clip: ClipInput }
   | { readonly type: 'error'; readonly clipId: ClipId; readonly message: string };
+
+/** A workspace tab as the session takes it over: all of it in one step, one plan, no toast. */
+export interface TabSnapshot {
+  readonly clips: readonly ClipInput[];
+  readonly capture: boolean;
+  readonly maxVideos: number;
+  readonly offsets: Readonly<Record<ClipId, TileOffset>>;
+  readonly statsOpen: readonly ClipId[];
+  readonly clockId: ClipId | null;
+  readonly soundId: ClipId | null;
+  readonly layout: LayoutMode;
+  readonly spotlightId: ClipId | null;
+  readonly dock: DockSide;
+  readonly heroRatio: number;
+  readonly split: number;
+  readonly syncMode: boolean;
+  readonly removeConfirmId: ClipId | null;
+  readonly prefs: Partial<Pick<SessionPrefs, 'rate' | 'volume' | 'muted' | 'onEnd'>>;
+  /** The clock's numbers as the tab knows them; they win over the clip's. */
+  readonly clock: { readonly fps: number; readonly frames: number } | null;
+  readonly frame: number;
+  readonly playing: boolean;
+  readonly viewport: { readonly size: Size; readonly dpr: number } | null;
+  readonly picture: PictureTransform | null;
+}
 
 export interface ISessionController {
   readonly transport: ReadonlySignal<TransportView>;
@@ -360,6 +414,7 @@ export interface ISessionController {
   execute(command: SessionCommand): void;
   handleHostEvent(event: HostEvent): void;
   handlePlaybackEvent(event: PlaybackEvent): void;
+  adoptTab(tab: TabSnapshot): void;
   dispose(): void;
 }
 
@@ -460,6 +515,113 @@ export interface IPlatformHost {
   readonly storage: IStateStorage;
   send(command: HostCommand): void;
   subscribe(listener: (event: HostEvent) => void): () => void;
+  dispose(): void;
+}
+
+/** A host whose events arrive as untyped messages the page hands over. */
+export interface IMessageHost extends IPlatformHost {
+  /** The event it became, already delivered to subscribers; null when the message is not one. */
+  receive(message: unknown): HostEvent | null;
+}
+
+export type TimeMode = 0 | 1 | 2;
+
+export interface SharedPlaybackPrefs {
+  readonly volume?: number;
+  readonly rate?: number;
+  readonly muted?: boolean;
+  readonly timeMode?: TimeMode;
+  /** null: back to the stepButtons setting. */
+  readonly stepSize?: StoredValue;
+  readonly subSize?: number;
+  readonly subBg?: SubtitleBackground;
+}
+
+export interface LivePrefs {
+  readonly autoplay?: boolean;
+  readonly jump?: { readonly [key: string]: StoredValue };
+  readonly stepButtons?: 'frame' | 'jump';
+  readonly transcode?: string;
+  readonly transcodeMaxBitrate?: number;
+  readonly transcodeResolution?: number;
+}
+
+/** `frame` is 0-based here; frame links on the wire and in URLs count from 1. */
+export type OpenLink =
+  | { readonly kind: 'frame'; readonly frame: number; readonly mode?: string }
+  | { readonly kind: 'time'; readonly seconds: number; readonly mode?: string }
+  | { readonly kind: 'layout'; readonly mode: string };
+
+export interface FolderCarry {
+  readonly onEnd: OnEndMode | null;
+  readonly rail: { readonly [key: string]: StoredValue } | null;
+}
+
+export interface FolderClipMeta {
+  readonly duration: number;
+  readonly width: number;
+  readonly height: number;
+  readonly codec: string;
+}
+
+export interface TileSizeReport {
+  readonly w: number;
+  readonly h: number;
+  readonly n: number;
+  readonly layout: string;
+  readonly zoom: number;
+  readonly rate: number;
+  readonly actual: boolean;
+  readonly tiles?: readonly { readonly clipId: ClipId; readonly w: number; readonly h: number }[];
+}
+
+export type SavedPage = { readonly [key: string]: StoredValue };
+
+export type PageEvent =
+  /** Another view changed the shared prefs: apply them without publishing them again. */
+  | { readonly type: 'sharedPrefs'; readonly prefs: SharedPlaybackPrefs }
+  | { readonly type: 'livePrefs'; readonly prefs: LivePrefs }
+  | { readonly type: 'goto'; readonly link: OpenLink }
+  /** Delivered once the clip is ready; the host hears back after every listener ran. */
+  | { readonly type: 'folderHandoff'; readonly carry: FolderCarry | null; readonly fromAutoNext: boolean }
+  | { readonly type: 'pauseForTest' }
+  | { readonly type: 'hidden' }
+  /** The page goes away: its owner disposes now, flushing what it still has to save first. */
+  | { readonly type: 'pageHide' };
+
+export interface PageLaunch {
+  readonly link: OpenLink | null;
+  readonly folder: FolderCarry | null;
+}
+
+export interface IPageStateStore {
+  load(): SavedPage;
+  saveSoon(snapshot: SavedPage): void;
+  /** Without a snapshot: the waiting one, if any. Unchanged state is not written again. */
+  saveNow(snapshot?: SavedPage): boolean;
+  readonly pending: boolean;
+}
+
+export interface IFolderPort {
+  /** A new clip shows: the rail hears its facts (when given), and a waiting handoff is delivered. */
+  clipReady(meta?: FolderClipMeta): void;
+}
+
+export interface IPagePlatform {
+  readonly capabilities: Readonly<PlatformCapabilities>;
+  readonly launch: PageLaunch;
+  readonly state: IPageStateStore;
+  /** null without capabilities.folderRail. */
+  readonly folder: IFolderPort | null;
+  ready(): void;
+  /** False when nothing changed: nothing is sent, which also stops the echo of applied sharedPrefs. */
+  publishPrefs(prefs: SharedPlaybackPrefs): boolean;
+  seedPrefs(prefs: SharedPlaybackPrefs): void;
+  /** `read` runs when the size settled; an unchanged size is not reported again. */
+  reportTileSize(read: () => TileSizeReport | null, fast: boolean): void;
+  subscribe(listener: (event: PageEvent) => void): () => void;
+  /** A raw host message, offered by the composition root before the session and the view: true when it was this one's. */
+  receive(message: unknown): boolean;
   dispose(): void;
 }
 

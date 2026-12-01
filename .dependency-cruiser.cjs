@@ -25,19 +25,20 @@ module.exports = {
     },
     {
       name: 'session-core-host-impl-isolated',
-      comment: 'VsCodeHostAdapter is the one VS Code implementation of the session host port (ADR 0005); only the barrel '
-        + 'wires it. Other session modules talk to the host port, so a web or touch shell can bring its own adapter.',
+      comment: 'The session VsCode*.ts modules are the VS Code implementations of the host and page platform ports '
+        + '(ADR 0005); only the barrel and each other wire them. Other session modules talk to the ports (IPlatformHost, '
+        + 'IPagePlatform), so a web or touch shell can bring its own adapters.',
       severity: 'error',
-      from: { path: '^media/session/', pathNot: '^media/session/(?:VsCodeHostAdapter|index)\\.ts$' },
-      to: { path: '^media/session/VsCodeHostAdapter\\.ts$' },
+      from: { path: '^media/session/', pathNot: '^media/session/(?:VsCode[^/]*|index)\\.ts$' },
+      to: { path: '^media/session/VsCode[^/]*\\.ts$' },
     },
     {
       name: 'views-no-vscode-host-impl',
-      comment: 'media/ui/ views must run on any shell: no VS Code host implementations (session adapter, platform '
+      comment: 'media/ui/ views must run on any shell: no VS Code host implementations (session VsCode*.ts, platform '
         + 'vscode-*.ts). Views get the host through the session and platform interfaces.',
       severity: 'error',
       from: { path: '^media/ui/' },
-      to: { path: '^media/(?:session/VsCodeHostAdapter|platform/vscode-[^/]*)\\.ts$' },
+      to: { path: '^media/(?:session/VsCode[^/]*|platform/vscode-[^/]*)\\.ts$' },
     },
     {
       name: 'platform-generic-no-vscode-impl',

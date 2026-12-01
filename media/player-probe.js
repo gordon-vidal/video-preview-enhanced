@@ -6,7 +6,7 @@
   /** @param {any} env */
   function create(env) {
     const {
-      S, W, win, doc, cfg, host, engine, players, specs, streams, timeline,
+      S, W, win, doc, cfg, host, engine, players, specs, streams, timeline, playerSession,
       clockIdOf, sharedFrameOf, targetOf, playbackState, loadOrder, createPlayer, prefsNow, loopPref,
       log, scheduleTick, loopStats, tickPending, debugRestored, getUi, getAdapter, isDisposed,
       exactHost, scopesHost, pictureClientRect, visibleCellCanvas, realCanvas, elOf,
@@ -104,18 +104,18 @@
       get A() { return debugApi.tiles[0]; }, get B() { return debugApi.tiles[1]; },
       step: stepBy, seekClock: debugApi.seekClock, seekA: debugApi.seekClock, play: debugApi.play, pause: debugApi.pause,
       setMode: (/** @type {string} */ m) => act('layout', m),
-      setDock: (/** @type {string} */ d) => ux().session().execute({ type: 'setDock', dock: d }),
-      setHeroRatio: (/** @type {number} */ r) => ux().session().execute({ type: 'setHeroRatio', ratio: Number(r) }),
+      setDock: (/** @type {string} */ d) => playerSession.execute({ type: 'setDock', dock: d }),
+      setHeroRatio: (/** @type {number} */ r) => playerSession.execute({ type: 'setHeroRatio', ratio: Number(r) }),
       setSyncMode: (/** @type {boolean} */ on) => { if (tabNow().syncMode !== !!on) act('sync'); },
       setOffset: (/** @type {any} */ i, /** @type {number} */ v, /** @type {string} */ unit) => {
         const id = tileId(i);
         const u = unit === 'ms' ? 'ms' : 'frames';
-        ux().session().execute({ type: 'setOffset', clipId: id, offset: { unit: u, value: Number(v) || 0 } });
+        playerSession.execute({ type: 'setOffset', clipId: id, offset: { unit: u, value: Number(v) || 0 } });
       },
       setClock: (/** @type {any} */ i) => act('setClock', tileId(i)),
       setSound: (/** @type {any} */ i) => act('setSound', tileId(i)),
       removeTile: (/** @type {any} */ i) => act('removeTile', tileId(i)),
-      setSplit: (/** @type {number} */ x) => ux().session().execute({ type: 'setSplit', ratio: Number(x) }),
+      setSplit: (/** @type {number} */ x) => playerSession.execute({ type: 'setSplit', ratio: Number(x) }),
       swapSides: () => act('swap'),
       nudge: (/** @type {any} */ i, /** @type {number} */ d) => act('nudge', tileId(i), Number(d) || 1),
       leave: () => act('leaveCompare'),

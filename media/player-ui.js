@@ -9,6 +9,7 @@
    * @typedef {Pick<import('./unified-contracts').HostAdapter, 'post' | 'storage'>} HostAdapter
    * @typedef {import('./unified-contracts').ClipMeta} ClipMeta
    * @typedef {import('./unified-contracts').UnifiedControllerApi} UnifiedControllerApi
+   * @typedef {import('./session/PageSession').PageSession} PageSession
    */
   /**
    * @typedef {object} Prefs
@@ -23,7 +24,7 @@
    * @property {string} transcodeMode
    * @property {number} transcodeMaxBitrate
    * @property {number} transcodeRes
-   * @property {number} timeMode    0 = clock, 1 = timecode, 2 = frame number
+   * @property {import('./session/contracts').TimeMode} timeMode    0 = clock, 1 = timecode, 2 = frame number
    * @property {number} subSize     percent, 50-250
    * @property {string} subBg       'outline' | 'box'
    */
@@ -56,7 +57,7 @@
   }
 
   const TIME_MODE_NAMES = /** @type {const} */ (['Time', 'Timecode', 'Frame number']);
-  const nextTimeMode = (/** @type {number} */ m) => ((Number(m) || 0) + 1) % 3;
+  const nextTimeMode = (/** @type {number} */ m) => /** @type {import('./session/contracts').TimeMode} */ (((Number(m) || 0) + 1) % 3);
 
   /**
    * @param {{ f: number, t: number, dur: number, fps: number, nFrames: number, mode: number, live?: boolean,
@@ -401,10 +402,7 @@
    *     VpePlayerUiTools?: any, VpePlayerUiLifecycle?: any, VpeReducedResNotice?: any, VpeSlowNotice?: any,
    *     VpeRangeDrag?: any },
    *   inspectWidgets?: { scopes?: any, inspector?: any, stats?: any, xray?: any },
-   *   storage?: { getState: () => any, setState: (s: any) => void },
-   *   goto?: { frame?: number, t?: number, mode?: string } | null,
-   *   fragment?: string | null,
-   *   railCarry?: any,
+   *   platform: import('./session/contracts').IPagePlatform,
    *   page?: any,
    *   initial?: any,
    *   prefs?: Partial<Prefs>,
@@ -412,6 +410,7 @@
    *   container?: HTMLElement,
    *   keyTarget?: EventTarget,
    *   inputAdapter?: import('./ui/DesktopInputAdapter').IInputAdapter,
+   *   session: PageSession,
    *   signal?: AbortSignal,
    *   tickMs?: number,
    *   onChange?: (ws: any, ui: any) => void,
@@ -439,8 +438,9 @@
     for (const k of ['VpeUi', 'VpeControls', 'VpeFolderRail', 'VpeCtxMenu', 'VpeAbLoop', 'VpeAutoplay']) {
       if (!W[k]) throw new Error(`player-ui: widget ${k} is missing`);
     }
-    if (!W.VpeSession || typeof W.VpeSession.SessionController !== 'function') {
-      throw new Error('player-ui: VpeSession (media/dist/session-core.js) is required');
+    const session = env.session;
+    if (!session || typeof session.watchPlan !== 'function' || typeof session.adoptTab !== 'function') {
+      throw new Error('player-ui: env.session must be the page session (createDesktopSession)');
     }
     if (!env.inputAdapter && typeof W.VpeWebviewUi?.DesktopInputAdapter !== 'function') {
       throw new Error('player-ui: DesktopInputAdapter (media/dist/webview-ui.js) is required');
@@ -514,6 +514,8 @@
       target.addEventListener(type, fn, opts);
       cleanups.push(() => target.removeEventListener(type, fn, opts));
     };
+    // The session outlives this mount: a release registered later is lost when create() throws before it.
+    const own = (/** @type {() => void} */ release) => { cleanups.push(release); };
     // Emptied first, written 50 ms later, so screen readers read a repeated text again.
     const liveEl = $('live');
     const live = Input && liveEl ? Input.createLiveAnnouncer({ liveEl, win }) : null;
@@ -532,13 +534,18 @@
     const flashPlay = $('playFlash') ? W.VpeControls.createPlayFlash($('playFlash'), stageEl) : () => {};
 
     let ws = env.initial && Array.isArray(env.initial.tabs) ? env.initial : S.createWorkspaceState(env.initial || {});
-    const storage = env.storage || host.storage || null;
+    const pagePlatform = env.platform;
+    if (!pagePlatform || typeof pagePlatform.subscribe !== 'function' || !pagePlatform.state) {
+      throw new Error('player-ui: env.platform must be the page platform (IPagePlatform)');
+    }
+    /** @type {(() => void) | null} */
+    let flushPage = null;
+    // The waiting save is flushed before the platform goes; the page's owner disposes its platform after this view.
+    cleanups.push(() => { if (flushPage) flushPage(); });
     /** @type {any} */
-    const saved = (() => {
-      try { const s = storage && storage.getState(); return s && typeof s === 'object' ? s : {}; } catch { return {}; }
-    })();
+    const saved = pagePlatform.state.load();
     /** @type {Prefs} */
-    const prefs = { ...defaultPrefs(), ...(env.prefs || {}), ...(Life ? Life.cleanPlaybackPrefs(saved) : {}) };
+    const prefs = { ...defaultPrefs(), ...(env.prefs || {}), ...W.VpeSession.sharedPrefsOf(saved) };
     if (env.prefs?.subSize !== undefined) prefs.subSize = env.prefs.subSize;
     if (env.prefs?.subBg !== undefined) prefs.subBg = env.prefs.subBg;
     /** @type {any} */ let notices = null;
@@ -548,21 +555,14 @@
     /** @type {any} */ let subsOverlay = null;
     /** @type {any} */ let subsSettings = null;
     /** @type {any} */ let frameExport = null;
-    /** @type {any} */ let prefsSync = null;
     /** @type {any} */ let gotoResume = null;
-    /** @type {any} */ let railCtl = null;
     /** @type {any} */ let overlay = null;
-    /** @type {any} */ let bridge = null;
     const liveChipEl = $('remoteLiveBtn');
     /** @param {string} text @param {number} [ms] */
     const showToast = (text, ms) => {
       if (notices && notices.shouldSuppressToast(text, { liveChipVisible: !!(liveChipEl && !liveChipEl.hidden) })) return;
       rawToast(text, ms);
     };
-    /** @type {any} */
-    let session = null;
-    /** @type {any} */
-    let platform = null;
     /** @param {string} text @param {number} [ms] */
     const toast = (text, ms) => {
       session.execute({ type: 'showToast', text: String(text || ''), ...(ms ? { ms } : {}) });
@@ -710,17 +710,14 @@
 
     const postHost = (/** @type {any} */ msg) => { if (!disposed) host.post(msg); };
 
-    const Session = W.VpeSession;
     let seeding = false;
+    let adopted = false;
+    const onEndNow = () => session.transport.peek().onEnd;
     let sessionKey = '';
     let lastToastId = 0;
-    /** @type {any} */
-    let engineBridge = null;
     let sessionDepth = 0;
     let pageReady = false;
     let mirroredKey = '';
-    /** @type {number | null} */
-    let waitNow = null;
     let onLoadingChange = () => {};
     /** @type {Map<number, { pts: number, synthetic: boolean }>} */
     const abPts = new Map();
@@ -834,7 +831,6 @@
       prefs.rate = T.rate;
       prefs.volume = T.volume;
       prefs.muted = T.muted;
-      prefs.onEnd = T.onEnd;
       prefs.picMode = P.mode;
       if (T.clockId !== null) {
         if (tab().playing !== T.playing) ws = S.togglePlay(ws);
@@ -883,7 +879,7 @@
       } finally {
         sessionDepth--;
       }
-      const intent = engineBridge.take();
+      const intent = session.take();
       const kind = intent ? intent.kind : o.kind || (compared ? 'change' : ws !== before ? 'presentation' : undefined);
       if (!kind && !mirrored && !compared) return;
       render({ ...(o.render || {}), kind: /** @type {any} */ (kind) });
@@ -893,7 +889,7 @@
       sessionDepth++;
       try {
         feedClock();
-        if (o.as) engineBridge.expect(o.as);
+        if (o.as) session.expect(/** @type {any} */ (o.as));
         fn();
         if (sessionDepth === 1) feedTiles();
       } finally {
@@ -920,43 +916,34 @@
     }
     function seedSession() {
       const t = tab();
-      // Read before anything copies the session's view over them.
-      const view = viewOf(t);
-      const exec = (/** @type {any} */ cmd) => session.execute(cmd);
-      const L = () => session.layout.peek();
+      const a = pictureArea();
+      /** @type {Record<string, { unit: 'frames' | 'ms', value: number }>} */
+      const offsets = {};
+      for (const id of t.tiles) {
+        const off = S.getOffset(t, id);
+        offsets[id] = { unit: off.unit, value: off.v };
+      }
       seeding = true;
       try {
-        session.handleHostEvent({ type: 'sessionState', clips: t.tiles.map(clipInput), order: t.tiles.slice(), capture: !!t.capture, maxVideos: t.maxVideos });
-        for (const id of t.tiles) {
-          const off = S.getOffset(t, id);
-          if (off.unit !== 'frames') exec({ type: 'setOffsetUnit', clipId: id, unit: off.unit });
-          if (off.v) exec({ type: 'setOffset', clipId: id, offset: { unit: off.unit, value: off.v } });
-          if (t.statsOpen.includes(id)) exec({ type: 'toggleTileStats', clipId: id });
-        }
-        if (t.clockId && t.clockId !== L().clockId) exec({ type: 'setClock', clipId: t.clockId });
-        if (t.soundId && t.soundId !== L().soundId) exec({ type: 'setSound', clipId: t.soundId });
-        if (t.layout !== L().layout) exec({ type: 'setLayout', layout: t.layout });
-        if (t.spotlightId && t.spotlightId !== L().spotlightId) exec({ type: 'toggleEnlarge', clipId: t.spotlightId });
-        if (t.dock !== L().dock) exec({ type: 'setDock', dock: t.dock });
-        if (t.heroRatio !== L().heroRatio) exec({ type: 'setHeroRatio', ratio: t.heroRatio });
-        if (t.split !== L().split) exec({ type: 'setSplit', ratio: t.split });
-        if (!!t.syncMode !== L().syncMode) exec({ type: 'toggleSyncMode' });
-        if (t.removeConfirmId) exec({ type: 'setRemoveConfirm', clipId: t.removeConfirmId });
-        session.handleHostEvent({ type: 'prefs', prefs: { rate: prefs.rate, volume: prefs.volume, muted: prefs.muted, onEnd: prefs.onEnd } });
-        if (t.clockId) {
-          session.handlePlaybackEvent({ type: 'clipInfo', clip: { id: t.clockId, fps: fps(), frames: t.maxFrame + 1 } });
-          exec({ type: 'seekFrame', frame: t.frame });
-          if (t.playing) exec({ type: 'play' });
-        }
-        // Taking the tab says nothing: a toast it raised is not news.
-        exec({ type: 'dismissToast' });
+        session.adoptTab({
+          clips: t.tiles.map(clipInput), capture: !!t.capture, maxVideos: t.maxVideos, offsets, statsOpen: t.statsOpen.slice(),
+          clockId: t.clockId, soundId: t.soundId, layout: t.layout, spotlightId: t.spotlightId, dock: t.dock,
+          heroRatio: t.heroRatio, split: t.split, syncMode: !!t.syncMode, removeConfirmId: t.removeConfirmId,
+          prefs: { rate: prefs.rate, volume: prefs.volume, muted: prefs.muted,
+            ...(adopted ? {} : { onEnd: /** @type {any} */ (prefs.onEnd) }) },
+          clock: t.clockId ? { fps: fps(), frames: t.maxFrame + 1 } : null, frame: t.frame, playing: t.playing,
+          viewport: a ? { size: { w: a.w, h: a.h }, dpr: dprNow() } : null,
+          // Read before anything copies the session's view over the tab's.
+          picture: viewOf(t),
+        });
+        adopted = true;
         const toastNow = session.chrome.peek().toast;
         lastToastId = toastNow ? toastNow.id : lastToastId;
       } finally {
         seeding = false;
       }
       fedClock = '';
-      fedViewport = '';
+      fedViewport = a ? `${a.w}|${a.h}|${dprNow()}` : '';
       mirroredKey = '';
       fedClips.clear();
       sessionDepth++;
@@ -964,48 +951,29 @@
         feedTiles();
         adoptCompare();
         feedClock();
-        syncViewport();
-        session.execute({ type: 'setPictureView', view });
         mirrorSession();
       } finally {
         sessionDepth--;
       }
-      engineBridge.take();
+      session.take();
     }
-    const perf = win.performance;
-    platform = new Session.VsCodeHostAdapter({ port: host, ready: 'page', capabilities: { maxVideos: Session.MAX_VIDEOS_LIMIT } });
-    engineBridge = new Session.PageMediaEngineAdapter({
-      unlockAudio: () => engine.unlockAudio?.(),
-      setAudioRouting: (/** @type {any} */ r) => {
-        if (typeof engine.setSoundSource === 'function') engine.setSoundSource(r.muted ? null : r.source);
-        if (typeof engine.setVolume === 'function') engine.setVolume(r.volume, r.muted);
-      },
-      planChanged: () => { if (!sessionDepth && !seeding) landSession(); },
-    });
-    session = new Session.SessionController({
-      engine: engineBridge, host: platform,
-      scheduler: {
-        now: () => (waitNow !== null ? waitNow : perf ? perf.now() : Date.now()),
-        setTimeout: (/** @type {() => void} */ fn, /** @type {number} */ ms) => win.setTimeout(fn, ms),
-        clearTimeout: (/** @type {any} */ h) => win.clearTimeout(h),
-      },
-    });
+    own(session.watchPlan(() => { if (!sessionDepth && !seeding && !disposed) landSession(); }));
     const landLater = () => { if (!sessionDepth) landSession(); };
     const fullscreenChrome = new W.VpeWebviewUi.FullscreenChrome(doc, win,
       () => run([{ type: 'toggleFullscreen' }]));
+    own(() => fullscreenChrome.dispose());
     const syncFullscreen = () => fullscreenChrome.update(session.chrome.value.fullscreen, session.transport.value.playing);
-    const offLayout = session.layout.subscribe(landLater);
-    const offTransport = session.transport.subscribe(() => { landLater(); onLoadingChange(); syncFullscreen(); });
-    const offChrome = session.chrome.subscribe((/** @type {any} */ c) => {
+    own(session.layout.subscribe(landLater));
+    own(session.transport.subscribe(() => { landLater(); onLoadingChange(); syncFullscreen(); }));
+    own(session.chrome.subscribe((/** @type {any} */ c) => {
       landLater();
       syncFullscreen();
       const t = c.toast;
       if (!t || t.id === lastToastId || seeding) return;
       lastToastId = t.id;
       showToast(t.text, t.ms);
-    });
+    }));
     seedSession();
-    cleanups.push(() => { offLayout(); offTransport(); offChrome(); fullscreenChrome.dispose(); session.dispose(); platform.dispose(); });
 
     const tp = {
       /** @param {number} f @param {{ pause?: boolean }} [o] */
@@ -1036,7 +1004,7 @@
       toast,
       post: (/** @type {any} */ m) => postHost(m),
       cfg: env.railCfg || { layout: 'dock', width: 200, column: 'duration', playable: true },
-      getOnEnd: () => prefs.onEnd,
+      getOnEnd: onEndNow,
       setOnEnd,
       label: W.VpeAutoplay.label,
       time: () => tab().frame / fps(),
@@ -1266,8 +1234,8 @@
         return {
           compare: isMulti ? { soundLabel: `from ${letterOf(t, t.soundId || t.tiles[0])}` } : null,
           rate: prefs.rate,
-          loop: prefs.onEnd === 'loop',
-          autoplay: { onOpen: prefs.autoplay, mode: prefs.onEnd, label: W.VpeAutoplay.label(prefs.onEnd), next: !isMulti && !isUrl },
+          loop: onEndNow() === 'loop',
+          autoplay: { onOpen: prefs.autoplay, mode: onEndNow(), label: W.VpeAutoplay.label(onEndNow()), next: !isMulti && !isUrl },
           jump: JUMP,
           stepButtons,
           stepSize: prefs.stepSize,
@@ -1366,7 +1334,7 @@
       container: env.container || doc.body,
       getState: () => {
         const t = tab();
-        return { ready: true, playing: t.playing, loop: prefs.onEnd === 'loop', abSet: ab.isSet(), file: true, compareOpen: t.tiles.length >= 2 };
+        return { ready: true, playing: t.playing, loop: onEndNow() === 'loop', abSet: ab.isSet(), file: true, compareOpen: t.tiles.length >= 2 };
       },
       beforeOpen: () => { controls.closeAll(false); if (tileMenu) tileMenu.close(); },
       actions: {
@@ -2075,12 +2043,12 @@
     const snapshotState = () => {
       const t = tab();
       return {
-        ...(prefsSync ? prefsSync.loadSaved() : {}), ...playbackPrefsNow(), clipId: t.tiles[0], time: t.frame / fps(),
+        ...pagePlatform.state.load(), ...playbackPrefsNow(), clipId: t.tiles[0], time: t.frame / fps(),
         dismissals: notices ? notices.getDismissals() : saved.dismissals || {},
         subs: subs ? subs.saved() : saved.subs,
       };
     };
-    const persist = () => { if (prefsSync && storage && !disposed) prefsSync.scheduleSave(snapshotState()); };
+    const persist = () => { if (!disposed) pagePlatform.state.saveSoon(snapshotState()); };
     const playbackPrefsNow = () => ({
       volume: prefs.volume, rate: prefs.rate, muted: prefs.muted, timeMode: prefs.timeMode, stepSize: prefs.stepSize,
       subSize: prefs.subSize, subBg: prefs.subBg,
@@ -2182,6 +2150,7 @@
         decoders: { selectEmbedded: (/** @type {string} */ clipId, /** @type {any} */ id) => { if (selectStream) selectStream(clipId, id); } },
         feedback: { toast: (/** @type {string} */ t) => toast(t), log: () => {} },
       });
+      own(() => subs.dispose());
       const UiB = /** @type {any} */ (W.VpeWebviewUi);
       if (subsEl && UiB && typeof UiB.createSubtitleOverlay === 'function') {
         subsOverlay = UiB.createSubtitleOverlay(subsEl, { rgba: Sess.bitmapRgba, box: Sess.bitmapBox });
@@ -2190,15 +2159,14 @@
       subs.setActive(single());
       subs.setClip(tab().tiles[0] || null);
       let firstState = true;
-      const offSubs = subs.state.subscribe(() => {
+      own(subs.state.subscribe(() => {
         if (firstState) { firstState = false; return; }
         if (disposed) return;
         drawBar();
         controls.refresh();
         renderSubs();
         persist();
-      });
-      cleanups.push(() => { offSubs(); subs.dispose(); });
+      }));
     }
     function subsToggle() {
       if (subs.state.peek().ccVisible) { subs.toggle(); return; }
@@ -2263,72 +2231,73 @@
       return insp.pickAt(x, y);
     };
 
+    /** @param {any} p */
+    const applySharedPrefs = (p) => {
+      if (p.timeMode !== undefined) prefs.timeMode = p.timeMode;
+      if (p.stepSize !== undefined) prefs.stepSize = p.stepSize;
+      if (p.subSize !== undefined) prefs.subSize = p.subSize;
+      if (p.subBg !== undefined) prefs.subBg = p.subBg;
+      /** @type {any} */
+      const shared = {};
+      if (p.volume !== undefined) shared.volume = p.volume;
+      if (p.rate !== undefined) shared.rate = W.VpeControls.clampRate(p.rate);
+      inSession(() => session.handleHostEvent({ type: 'prefs', prefs: shared }), { kind: 'prefs' });
+      // Order: the subtitle look redraws the bar, which reads the session rate and volume.
+      if (subsSettings && (p.subSize !== undefined || p.subBg !== undefined)) {
+        subsSettings.applyShared({ sizePct: p.subSize, background: p.subBg });
+      }
+      controls.refresh();
+    };
+    /** @param {any} p */
+    const applyLivePrefs = (p) => {
+      if (typeof p.autoplay === 'boolean') prefs.autoplay = p.autoplay;
+      if (p.jump) {
+        for (const k of /** @type {const} */ (['arrow', 'shift', 'ctrl', 'wheel', 'wheelShift'])) {
+          const v = p.jump[k];
+          if (v === 'frame') JUMP[k] = 'frame';
+          else if (Number(v) > 0) JUMP[k] = Number(v);
+        }
+      }
+      if (p.stepButtons) stepButtons = p.stepButtons;
+      if (p.transcode) prefs.transcodeMode = p.transcode;
+      if (p.transcodeMaxBitrate !== undefined) prefs.transcodeMaxBitrate = p.transcodeMaxBitrate;
+      if (p.transcodeResolution !== undefined) prefs.transcodeRes = p.transcodeResolution;
+      drawBar();
+      controls.refresh();
+    };
+    /** @param {{ onEnd: string | null, rail: any } | null} carry @param {boolean} fromAutoNext */
+    const adoptFolder = (carry, fromAutoNext) => {
+      if (carry && carry.onEnd) setOnEnd(carry.onEnd, { silent: true });
+      if (rail && carry && carry.rail) rail.adopt(carry.rail);
+      if (fromAutoNext) run([{ type: 'seekFrame', frame: 0 }, { type: 'play' }]);
+    };
+    cleanups.push(pagePlatform.subscribe((e) => {
+      switch (e.type) {
+        case 'sharedPrefs': applySharedPrefs(e.prefs); return;
+        case 'livePrefs': applyLivePrefs(e.prefs); return;
+        case 'goto': if (gotoResume) gotoResume.go(e.link); return;
+        case 'folderHandoff': adoptFolder(e.carry, e.fromAutoNext); return;
+        case 'pauseForTest':
+          if (tab().playing) { tp.setPlaying(false); toast('Paused while ffmpeg is tested', 3000); }
+          return;
+        default: return;
+      }
+    }));
+    pagePlatform.seedPrefs(playbackPrefsNow());
+    flushPage = () => { pagePlatform.state.saveNow(snapshotState()); };
+    if (rail && pagePlatform.launch.folder) adoptFolder(pagePlatform.launch.folder, false);
     if (Life) {
-      let mem = {};
-      const memStore = { getState: () => mem, setState: (/** @type {any} */ s) => { mem = s; } };
-      prefsSync = Life.createPrefsSync({
-        win, host: hostPort, storage: storage || memStore,
-        // Apply quietly: drawBar's publish then finds nothing new.
-        onApplyPlaybackPrefs: (/** @type {any} */ p) => {
-          if (p.timeMode !== undefined) prefs.timeMode = p.timeMode;
-          if (p.stepSize !== undefined) prefs.stepSize = p.stepSize;
-          if (p.subSize !== undefined) prefs.subSize = p.subSize;
-          if (p.subBg !== undefined) prefs.subBg = p.subBg;
-          /** @type {any} */
-          const shared = {};
-          if (p.volume !== undefined) shared.volume = p.volume;
-          if (p.rate !== undefined) shared.rate = W.VpeControls.clampRate(p.rate);
-          inSession(() => session.handleHostEvent({ type: 'prefs', prefs: shared }), { kind: 'prefs' });
-          // Order: the subtitle look redraws the bar, which reads the session rate and volume.
-          if (subsSettings && (p.subSize !== undefined || p.subBg !== undefined)) {
-            subsSettings.applyShared({ sizePct: p.subSize, background: p.subBg });
-          }
-          controls.refresh();
-        },
-        onApplyLivePrefs: (/** @type {any} */ p) => {
-          if (typeof p.autoplay === 'boolean') prefs.autoplay = p.autoplay;
-          if (p.jump) {
-            for (const k of /** @type {const} */ (['arrow', 'shift', 'ctrl', 'wheel', 'wheelShift'])) {
-              const v = p.jump[k];
-              if (v === 'frame') JUMP[k] = 'frame';
-              else if (Number(v) > 0) JUMP[k] = Number(v);
-            }
-          }
-          if (p.stepButtons) stepButtons = p.stepButtons;
-          if (p.transcode) prefs.transcodeMode = p.transcode;
-          if (p.transcodeMaxBitrate !== undefined) prefs.transcodeMaxBitrate = p.transcodeMaxBitrate;
-          if (p.transcodeResolution !== undefined) prefs.transcodeRes = p.transcodeResolution;
-          drawBar();
-          controls.refresh();
-        },
-      });
-      prefsSync.seed(playbackPrefsNow());
-      cleanups.push(() => { if (storage) prefsSync.saveNow(snapshotState()); prefsSync.dispose(); });
       gotoResume = Life.createGotoAndResume({
-        // Links are 1-based, the state 0-based.
-        onSeek: (/** @type {any} */ g) => tp.seek('frame' in g ? g.frame - 1 : Math.round(g.time * fps()), { pause: true }),
+        onSeek: (/** @type {any} */ g) => tp.seek('frame' in g ? g.frame : Math.round(g.time * fps()), { pause: true }),
         onSetLayout: (/** @type {string} */ m) => { if (!single()) act.layout(m); },
         onToast: toast,
       });
-      railCtl = Life.createRailHandoffController({
-        host: hostPort, rail, autoplayNext: transport.autoplayNext,
-        onSetAutoplay: (/** @type {string} */ m) => setOnEnd(m, { silent: true }),
-        onPlayFromStart: () => run([{ type: 'seekFrame', frame: 0 }, { type: 'play' }]),
-      });
-      if (env.railCarry) railCtl.adoptCarry(env.railCarry);
       const overlayEl = $('overlay'), messageEl = $('message'), hintEl = $('hint');
       if (overlayEl && messageEl && hintEl) {
         overlay = Life.createOverlayController({
           doc, overlayEl, messageEl, hintEl, actionEl: $('action') || undefined, host: hostPort, onAnnounce: announce,
         });
       }
-      bridge = Life.createLifecycleBridge({
-        win, host: hostPort,
-        onPauseForTest: () => { if (!tab().playing) return false; tp.setPlaying(false); return true; },
-        onToast: toast,
-        onDispose: () => disposeAll(),
-      });
-      cleanups.push(() => bridge.dispose());
     }
     let lastTileSizeKey = /** @type {string | null} */ (null);
     const tileNow = () => {
@@ -2348,12 +2317,11 @@
       return { w, h, n: ui.n, layout: ui.effectiveLayout, zoom: t.zoom, rate: prefs.rate, actual: t.picMode === 'actual', ...(tiles ? { tiles } : {}) };
     };
     const checkTileSize = () => {
-      if (!bridge) return;
       const tile = tileNow();
       const key = tile ? JSON.stringify(tile) : '';
       if (key === lastTileSizeKey) return;
       lastTileSizeKey = key;
-      if (tile) bridge.scheduleTileSize(tileNow, prefs.transcodeMode !== 'always');
+      if (tile) pagePlatform.reportTileSize(tileNow, prefs.transcodeMode !== 'always');
     };
     let lastSeedId = /** @type {string | null} */ (null);
     const seedClip = () => {
@@ -2361,12 +2329,12 @@
       if (t.tiles.length !== 1 || t.tiles[0] === lastSeedId) return;
       lastSeedId = t.tiles[0];
       if (insp) insp.refresh({ clipChanged: true });
-      if (!railCtl) return;
+      if (!pagePlatform.folder) return;
       const c = /** @type {any} */ (engine.getClip(lastSeedId) || {});
       const r = c.fps || fps();
-      railCtl.resetClip();
-      railCtl.seedSelf({ duration: (c.frames || t.maxFrame + 1) / r, width: c.width, height: c.height, codec: c.codec });
-      railCtl.markReady();
+      pagePlatform.folder.clipReady(rail
+        ? { duration: (c.frames || t.maxFrame + 1) / r, width: c.width, height: c.height, codec: c.codec }
+        : undefined);
     };
 
     const INSPECT_KEYS = new Set(['w', 'W', 'x', 'X', 'I', '{', '}', 'PageUp', 'PageDown']);
@@ -2889,7 +2857,7 @@
           liveChipEl.classList.toggle('adapting', !!st.adapting);
         }
       }
-      if (prefsSync) prefsSync.publishPlaybackPrefs(playbackPrefsNow());
+      pagePlatform.publishPrefs(playbackPrefsNow());
       checkTileSize();
     }
 
@@ -3054,48 +3022,27 @@
     function restartAt(/** @type {number} */ f) {
       run([{ type: 'seekFrame', frame: f }, { type: 'play' }], { as: 'restart' });
     }
-    function endedAt(/** @type {number} */ frame) {
-      const t = tab();
-      inSession(() => {
-        session.execute({ type: 'pause' });
-        session.handlePlaybackEvent({ type: 'frame', clipId: t.clockId || t.tiles[0], frame });
-      }, { as: 'presentation' });
-    }
-    /** @param {import('./playback/transport').EndReason} reason */
-    function sessionEndAction(reason) {
-      if (reason !== 'natural') return /** @type {const} */ ({ action: 'stopped' });
-      const T = session.transport.peek();
-      if (T.ab.endTarget !== null) return /** @type {const} */ ({ action: 'ab', to: T.ab.endTarget / T.fps });
-      if (T.onEnd === 'loop') return /** @type {const} */ ({ action: 'loop', to: 0 });
-      return /** @type {const} */ ({ action: 'end' });
-    }
     /** @param {{ natural?: boolean, stopped?: boolean, reason?: import('./playback/transport').EndReason }} [o] */
     function decoderEnded(o = {}) {
       if (disposed) return 'none';
       const t = tab();
-      const reason = transport.reportedReason(o);
-      const decision = sessionEndAction(reason);
-      if (decision.action === 'stopped') {
-        if (t.playing) endedAt(t.frame);
-        showStopped(t.frame);
-        return 'stopped';
-      }
-      if ('to' in decision) {
+      const clipId = t.clockId || t.tiles[0];
+      const clip = /** @type {any} */ (engine.getClip(clipId) || {});
+      const before = session.transport.peek().end;
+      inSession(() => {
+        session.handlePlaybackEvent({
+          type: 'ended', clipId, natural: o.natural ?? true, reason: transport.reportedReason(o), frame: t.frame,
+          hidden: !(vis ? vis.isVisible() : !doc.hidden), inFolder: !!rail && clip.sourceKind !== 'url' && clip.kind !== 'url',
+        });
+        const end = session.transport.peek().end;
         // A seek even onto the frame it is at: the decoder restarts.
-        inSession(() => session.handlePlaybackEvent({ type: 'ended', clipId: t.clockId || t.tiles[0], natural: true }), { as: 'restart' });
-        return decision.action;
-      }
-      endedAt(t.maxFrame);
-      if ((o.natural ?? true) && t.tiles.length === 1) {
-        const clip = /** @type {any} */ (engine.getClip(t.tiles[0]) || {});
-        const visible = vis ? vis.isVisible() : !doc.hidden;
-        const isFile = clip.sourceKind !== 'url' && clip.kind !== 'url';
-        if (railCtl) railCtl.onNaturalEnd({ visible, rate: prefs.rate, isFile, autoplayMode: prefs.onEnd });
-        else if (rail && transport.autoplayNext({ visible, natural: true, rate: prefs.rate, file: isFile, mode: prefs.onEnd })) {
-          rail.go(1, true);
-        }
-      }
-      return 'end';
+        session.expect(end && (end.action === 'range' || end.action === 'loop') ? 'restart' : 'presentation');
+      });
+      const end = session.transport.peek().end;
+      if (!end || end === before) return 'none';
+      if (end.action === 'stopped') showStopped(end.frame);
+      if (end.action === 'next' && rail) rail.go(1, true);
+      return end.action;
     }
     function showStopped(/** @type {number} */ f) {
       if (!notices) return;
@@ -3127,8 +3074,6 @@
     function onHostMessage(/** @type {any} */ msg) {
       if (!msg || disposed) return;
       if (msg.type === 'rail') { if (rail) rail.onMessage(msg); syncCapsule(tab().tiles.length >= 2); return; }
-      if (msg.type === 'toast' || msg.type === 'capture') { inSession(() => platform.receive(msg)); return; }
-      if (msg.type === 'fullscreen') { inSession(() => platform.receive(msg)); return; }
       if (msg.type === 'fullscreenConfirm') {
         if (msg.pending) {
           const answer = (/** @type {'remember' | 'once' | 'cancel'} */ value) => {
@@ -3161,11 +3106,7 @@
         if (notices) notices.maybeShowSlowPlayback(msg);
         return;
       }
-      if (prefsSync && prefsSync.onHostMessage(msg)) return;
-      if (gotoResume && gotoResume.handleGotoMessage(msg)) return;
-      if (railCtl && railCtl.onHostMessage(msg)) return;
       if (overlay && overlay.onHostMessage(msg, { started: false })) return;
-      if (bridge && bridge.onHostMessage(msg)) return;
       if (msg.type === 'subs') { if (subs) subs.onHostFiles(msg); return; }
       if (frameExport && frameExport.onHostMessage(msg)) return;
       const r = applyHostMessage(S, ws, msg, engine.getClip);
@@ -3191,7 +3132,7 @@
       if (msg.type === 'removeVideo' && before.tiles.length <= 1) return;
       let changed = false;
       inSession(() => {
-        platform.receive(msg);
+        session.receive(msg);
         const now = session.layout.peek().tiles.map((/** @type {any} */ x) => x.clipId);
         changed = before.tiles.join(',') !== now.join(',');
         if (msg.type === 'openVideo' && msg.replace && before.tiles.length === 1 && !before.capture && changed) {
@@ -3214,12 +3155,12 @@
     pageReady = true;
     sessionDepth++;
     try { adoptCompare(); mirrorSession(); } finally { sessionDepth--; }
-    engineBridge.take();
+    session.take();
 
     if (gotoResume) {
       const t0 = tab();
       gotoResume.applyOpenTarget({
-        gotoCfg: env.goto, fragment: env.fragment,
+        link: pagePlatform.launch.link,
         savedTime: saved.clipId === t0.tiles[0] ? saved.time : undefined, duration: t0.maxFrame / fps(),
       });
     }
@@ -3233,8 +3174,7 @@
      * @param {string[]} ids @param {number} [now]
      */
     function setLoading(ids, now = win.performance ? win.performance.now() : Date.now()) {
-      waitNow = now;
-      try { inSession(() => session.handlePlaybackEvent({ type: 'waiting', clipIds: ids.slice() })); } finally { waitNow = null; }
+      inSession(() => session.handlePlaybackEvent({ type: 'waiting', clipIds: ids.slice(), at: now }));
       showLoading(new Set(session.transport.peek().loading));
     }
     /** @param {Set<string>} shown */
@@ -3260,7 +3200,6 @@
     const controller = {
       render,
       onHostMessage,
-      session: () => session,
       dispatch: (/** @type {string} */ name, /** @type {any[]} */ ...args) => {
         if (!dispatchTable[name]) throw new Error(`player-ui: unknown action ${name}`);
         return dispatchTable[name](...args);
@@ -3283,7 +3222,7 @@
           if (pictureSet) session.execute({ type: 'setPictureView', view: viewOf(t) });
         }, { as: kind, kind });
       },
-      getPrefs: () => ({ ...prefs, picMode: tab().picMode, loop: prefs.onEnd === 'loop', abSet: ab.isSet(),
+      getPrefs: () => ({ ...prefs, onEnd: onEndNow(), picMode: tab().picMode, loop: onEndNow() === 'loop', abSet: ab.isSet(),
         abRange: ab.isSet() ? { a: ab.a, b: ab.b } : null }),
       dragState: () => ({ seek: !!(seekDrag && seekDrag.dragging()), volume: !!(volDrag && volDrag.dragging()) }),
       syncClockMeta: () => {
@@ -3297,7 +3236,7 @@
       setLoading,
       loading: () => [...loadingShown],
       onDecoderFrame: (/** @type {number} */ frame) => decoderFrame(frame),
-      onDecoderEnded: (/** @type {{ natural?: boolean, stopped?: boolean, reason?: import('./playback/transport').EndReason }} */ o) => decoderEnded(o),
+      onDecoderEnded: (/** @type {{ natural?: boolean, stopped?: boolean, reason?: import('./session/contracts').EndReason }} */ o) => decoderEnded(o),
       rail,
       controls,
       ctxMenu,
@@ -3305,7 +3244,7 @@
       ab,
       parts: {
         glide, tileDrag, hover, seekHover, wheelPan, vis, gotoBox,
-        notices, insp, subs, frameExport, prefsSync, gotoResume, railCtl, overlay, bridge,
+        notices, insp, subs, frameExport, gotoResume, overlay, platform: pagePlatform,
         subsView: { render: () => renderSubs() },
       },
       dispose: () => disposeAll(),
@@ -3314,36 +3253,85 @@
     return /** @satisfies {UnifiedControllerApi} */ (controller);
   }
 
-  /** @typedef {ReturnType<typeof create>} DesktopApi */
-  /** @typedef {Omit<Parameters<typeof create>[0], 'doc' | 'inputAdapter'>} DesktopShellEnv */
+  const SESSION_MESSAGES = new Set(['toast', 'capture', 'fullscreen']);
 
-  /** @param {DesktopShellEnv} env @returns {import('./ui/ViewShell').ViewShell<DesktopApi>} */
+  /**
+   * Each composition root's one route for a raw host message: the platform first, then the session's own messages
+   * (those no view policy wraps), then the view.
+   * @param {any} msg
+   * @param {{ platform: Pick<import('./session/contracts').IPagePlatform, 'receive'>,
+   *   session: Pick<PageSession, 'receive'>, view: { onHostMessage: (m: any) => void } }} to
+   */
+  function routeHostMessage(msg, to) {
+    if (!msg || typeof msg.type !== 'string') return;
+    if (to.platform.receive(msg)) return;
+    if (SESSION_MESSAGES.has(msg.type)) { to.session.receive(msg); return; }
+    to.view.onHostMessage(msg);
+  }
+
+  /** @typedef {ReturnType<typeof create>} DesktopApi */
+  /** @typedef {Omit<Parameters<typeof create>[0], 'doc' | 'inputAdapter' | 'session'>} DesktopShellEnv */
+
+  /** @param {DesktopShellEnv} env @returns {import('./ui/ViewShell').ViewShell<DesktopApi, PageSession>} */
   function desktopShell(env) {
     return {
       mount(root, context) {
         const doc = root.ownerDocument;
         const stage = doc.getElementById('stage');
         if (!stage || !root.contains(stage)) throw new Error('player-ui: #stage is not under the mount root');
-        const ui = create({ ...env, doc, inputAdapter: context.input, signal: context.scope.signal });
+        const ui = create({ ...env, doc, inputAdapter: context.input, session: context.session, signal: context.scope.signal });
         context.scope.onDispose(() => ui.dispose());
-        return { api: ui, session: ui.session() };
+        return { api: ui };
       },
     };
   }
 
   /**
-   * @param {Parameters<typeof create>[0]} env
+   * The page's session, built by its composition root: the VS Code host over `host`, the sound through `engine`.
+   * The caller disposes it after the view's last unmount.
+   * @param {{ host: HostAdapter, engine: EngineAdapter, win?: any, widgets?: { VpeSession?: any } }} o
+   * @returns {PageSession}
+   */
+  function createDesktopSession(o) {
+    const win = /** @type {any} */ (o.win || globalThis);
+    const Session = (o.widgets && o.widgets.VpeSession) || win.VpeSession;
+    if (!Session || typeof Session.PageSession !== 'function') {
+      throw new Error('player-ui: VpeSession (media/dist/session-core.js) is required');
+    }
+    const engine = /** @type {any} */ (o.engine);
+    const perf = win.performance;
+    return new Session.PageSession({
+      host: new Session.VsCodeHostAdapter({ port: o.host, ready: 'page', capabilities: { maxVideos: Session.MAX_VIDEOS_LIMIT } }),
+      audio: {
+        unlockAudio: () => engine.unlockAudio?.(),
+        setAudioRouting: (/** @type {any} */ r) => {
+          if (typeof engine.setSoundSource === 'function') engine.setSoundSource(r.muted ? null : r.source);
+          if (typeof engine.setVolume === 'function') engine.setVolume(r.volume, r.muted);
+        },
+      },
+      scheduler: {
+        now: () => (perf ? perf.now() : Date.now()),
+        setTimeout: (/** @type {() => void} */ fn, /** @type {number} */ ms) => win.setTimeout(fn, ms),
+        clearTimeout: (/** @type {any} */ h) => win.clearTimeout(h),
+      },
+    });
+  }
+
+  /**
+   * @param {Parameters<typeof create>[0]} env `session`: from createDesktopSession, lent to every mount.
    * @param {HTMLElement} [root]
-   * @returns {import('./ui/ViewShell').ShellHost<DesktopApi>}
+   * @returns {import('./ui/ViewShell').ShellHost<DesktopApi, PageSession>}
    */
   function mountDesktop(env, root) {
     const win = /** @type {any} */ (env.win || env.doc.defaultView || globalThis);
     const W = /** @type {any} */ ({ VpeWebviewUi: win.VpeWebviewUi, VpePlayerUiInput: win.VpePlayerUiInput, ...(env.widgets || {}) });
     const UiB = W.VpeWebviewUi;
     if (!UiB || typeof UiB.ShellHost !== 'function') throw new Error('player-ui: ShellHost (media/dist/webview-ui.js) is required');
-    const { doc, inputAdapter, ...shellEnv } = env;
+    if (!env.session) throw new Error('player-ui: env.session is required (createDesktopSession)');
+    const { doc, inputAdapter, session, ...shellEnv } = env;
     const view = new UiB.ShellHost(desktopShell(shellEnv), {
       timers: win,
+      session,
       createInput: () => inputAdapter || new UiB.DesktopInputAdapter(W.VpePlayerUiInput || null),
     });
     view.mount(root || doc.body);
@@ -3354,7 +3342,7 @@
     HOST_COMMANDS, PICTURE_MODES, TIME_MODE_NAMES, pickVideoMessage, defaultPrefs, nextTimeMode, timeReadout,
     formatTime, bindButtons, stepBy, bindStepBadges, pinPercent, bindAbPins, pictureButton, copyInfoText, createContextMenu,
     createFolderRail, goNeighbour, spotlightRatioAt, spotlightKeyRatio, splitKeyRatio, splitRatioAt,
-    bindSplitDivider, applyHostMessage, compareRows, create, desktopShell, mountDesktop,
+    bindSplitDivider, applyHostMessage, compareRows, create, createDesktopSession, desktopShell, mountDesktop, routeHostMessage,
   };
   // checkJs: end
 

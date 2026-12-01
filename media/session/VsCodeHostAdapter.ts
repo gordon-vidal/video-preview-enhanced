@@ -1,5 +1,5 @@
 import type {
-  ClipId, ClipInput, Direction, HostCommand, HostEvent, IPlatformHost, IStateStorage, NoticeSpec, PlatformCapabilities,
+  ClipId, ClipInput, Direction, HostCommand, HostEvent, IMessageHost, IStateStorage, NoticeSpec, PlatformCapabilities,
   SessionPrefs, StoredValue, TranscodeMode,
 } from './contracts';
 
@@ -198,7 +198,7 @@ export function wireMessageOf(command: HostCommand): WireMessage {
   }
 }
 
-export class VsCodeHostAdapter implements IPlatformHost {
+export class VsCodeHostAdapter implements IMessageHost {
   readonly capabilities: Readonly<PlatformCapabilities>;
   readonly storage: IStateStorage;
   private readonly port: WirePort;

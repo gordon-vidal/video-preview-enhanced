@@ -1,11 +1,12 @@
 import { batch, computed, effect, signal, untracked, type ReadonlySignal } from '@preact/signals-core';
 import { AbRangeManager } from './AbRangeManager';
 import { CompareCoordinator, tileLetter } from './CompareCoordinator';
+import { decideEnd } from './EndPolicy';
 import { deepFreeze } from './freeze';
 import type {
-  AbEnd, ChromeAvailability, ChromeView, ClipId, ClipInfo, ClipInput, HostCommand, HostEvent, IMediaEngine, IPlatformHost,
-  IScheduler, ISessionController, LayoutView, PanelId, PlatformCapabilities, PlaybackEvent, PlaybackPlan,
-  SessionCommand, SessionDeps, Size, TileOffset, TransportView,
+  AbEnd, ChromeAvailability, ChromeView, ClipId, ClipInfo, ClipInput, EndView, HostCommand, HostEvent, IMediaEngine,
+  IPlatformHost, IScheduler, ISessionController, LayoutView, PanelId, PlatformCapabilities, PlaybackEvent, PlaybackPlan,
+  SessionCommand, SessionDeps, Size, TabSnapshot, TileOffset, TransportView,
 } from './contracts';
 import { PanelAndChromeManager } from './PanelAndChromeManager';
 import { PictureTransformController } from './PictureTransformController';
@@ -49,6 +50,8 @@ export class SessionController implements ISessionController {
   private readonly engineClips = new Set<ClipId>();
   /** Bumped by every discontinuous seek (PlaybackPlan.seekId). */
   private readonly seekId = signal(0);
+  private readonly lastEnd = signal<EndView | null>(null);
+  private endSeq = 0;
   private disposed = false;
 
   constructor(deps: SessionDeps) {
@@ -97,6 +100,7 @@ export class SessionController implements ISessionController {
         onEnd: p.onEnd,
         loading: this.clock.loading.value,
         ab: { ...this.ab.view.value, endTarget: this.ab.endTarget(c ? Math.max(0, c.frames - 1) : 0) },
+        end: this.lastEnd.value,
       });
     });
     this.layout = computed(() => {
@@ -195,6 +199,11 @@ export class SessionController implements ISessionController {
   handlePlaybackEvent(event: PlaybackEvent): void {
     if (this.disposed) return;
     batch(() => this.onPlayback(event));
+  }
+
+  adoptTab(tab: TabSnapshot): void {
+    if (this.disposed) return;
+    batch(() => this.adopt(tab));
   }
 
   dispose(): void {
@@ -368,6 +377,37 @@ export class SessionController implements ISessionController {
     else if (this.compare.count() > 1) this.toast('New videos will open in this compare view');
   }
 
+  private adopt(t: TabSnapshot): void {
+    const layout = (): LayoutView => this.layout.peek();
+    this.onHost({ type: 'sessionState', clips: t.clips, order: t.clips.map((c) => c.id), capture: t.capture, maxVideos: t.maxVideos });
+    for (const { id } of t.clips) {
+      const off = t.offsets[id];
+      if (off && off.unit !== 'frames') this.run({ type: 'setOffsetUnit', clipId: id, unit: off.unit });
+      if (off && off.value) this.run({ type: 'setOffset', clipId: id, offset: off });
+      if (t.statsOpen.includes(id)) this.run({ type: 'toggleTileStats', clipId: id });
+    }
+    if (t.clockId && t.clockId !== layout().clockId) this.run({ type: 'setClock', clipId: t.clockId });
+    if (t.soundId && t.soundId !== layout().soundId) this.run({ type: 'setSound', clipId: t.soundId });
+    if (t.layout !== layout().layout) this.run({ type: 'setLayout', layout: t.layout });
+    if (t.spotlightId && t.spotlightId !== layout().spotlightId) this.run({ type: 'toggleEnlarge', clipId: t.spotlightId });
+    if (t.dock !== layout().dock) this.run({ type: 'setDock', dock: t.dock });
+    if (t.heroRatio !== layout().heroRatio) this.run({ type: 'setHeroRatio', ratio: t.heroRatio });
+    if (t.split !== layout().split) this.run({ type: 'setSplit', ratio: t.split });
+    if (t.syncMode !== layout().syncMode) this.run({ type: 'toggleSyncMode' });
+    if (t.removeConfirmId) this.run({ type: 'setRemoveConfirm', clipId: t.removeConfirmId });
+    this.onHost({ type: 'prefs', prefs: t.prefs });
+    if (t.clockId) {
+      if (t.clock) this.onPlayback({ type: 'clipInfo', clip: { id: t.clockId, fps: t.clock.fps, frames: t.clock.frames } });
+      this.run({ type: 'seekFrame', frame: t.frame });
+      if (t.playing) this.run({ type: 'play' });
+    }
+    if (t.viewport) this.run({ type: 'setViewport', size: t.viewport.size, dpr: t.viewport.dpr });
+    if (t.picture) this.run({ type: 'setPictureView', view: t.picture });
+    this.lastEnd.value = null;
+    // Taking a tab says nothing: a toast it raised is not news.
+    this.ui.toasts.dismiss();
+  }
+
   private onHost(e: HostEvent): void {
     switch (e.type) {
       case 'sessionState':
@@ -432,20 +472,9 @@ export class SessionController implements ISessionController {
         if (wrap !== null) this.afterSeek(this.clock.seekFrame(wrap));
         return;
       }
-      case 'ended': {
-        if (e.clipId !== clockId) return;
-        const d = this.clock.decideEnd(this.ab.endTarget(this.clock.maxFrame()), e.natural, this.available.nextInFolder);
-        if (d.action === 'range' || d.action === 'loop') {
-          this.afterSeek(this.clock.seekFrame(d.action === 'range' ? d.frame : 0), true);
-          this.clock.play();
-        } else {
-          this.clock.pause();
-          if (d.action === 'next') this.send({ type: 'neighbour', direction: 1, auto: true });
-        }
-        return;
-      }
+      case 'ended': this.onEnded(e); return;
       case 'audioBlocked': this.setAudioBlocked(e.clipId, e.blocked && this.compare.has(e.clipId)); return;
-      case 'waiting': this.clock.setWaiting(e.clipIds.filter((id) => this.compare.has(id))); return;
+      case 'waiting': this.clock.setWaiting(e.clipIds.filter((id) => this.compare.has(id)), e.at); return;
       case 'clipInfo': {
         const prevFps = this.clock.fps();
         if (this.compare.updateInfo(e.clip) && e.clip.id === clockId) {
@@ -464,11 +493,34 @@ export class SessionController implements ISessionController {
     }
   }
 
+  private onEnded(e: Extract<PlaybackEvent, { type: 'ended' }>): void {
+    if (e.clipId !== this.compare.clock.peek()?.id) return;
+    const p = this.prefs.prefs.peek();
+    const d = decideEnd(
+      { reason: e.reason ?? 'natural', natural: e.natural, hidden: e.hidden === true,
+        inFolder: e.inFolder !== false },
+      { onEnd: p.onEnd, rangeTarget: this.ab.endTarget(this.clock.maxFrame()), rate: p.rate, tiles: this.compare.count(),
+        canGoNext: this.available.nextInFolder },
+    );
+    let frame: number;
+    if (d.action === 'range' || d.action === 'loop') {
+      frame = d.action === 'range' ? d.frame : 0;
+      this.afterSeek(this.clock.seekFrame(frame), true);
+      this.clock.play();
+    } else {
+      this.clock.pause();
+      if (d.action === 'stopped') { if (e.frame !== undefined) this.clock.onClockFrame(e.frame); } else this.clock.onClockFrame(this.clock.maxFrame());
+      frame = this.clock.frame.peek();
+    }
+    this.lastEnd.value = { seq: ++this.endSeq, action: d.action, frame };
+  }
+
   private withClock<T>(change: ClockChange, fn: () => T): T {
     const before = this.compare.clock.peek();
     const out = fn();
     const after = this.compare.clock.peek();
     if (before?.id !== after?.id) {
+      this.lastEnd.value = null;
       if (change === 'retime' && before && after) {
         this.clock.retime(before.fps);
         this.ab.retime(this.clock.fps(), this.clock.maxFrame());
@@ -526,7 +578,7 @@ export class SessionController implements ISessionController {
   }
 
   private toast(text: string, ms?: number): void {
-    // Capped at 10 s like media/player-host-adapter.js MAX_TOAST_MS.
+    // Capped at 10 s like VsCodeWebviewPort capToast.
     this.ui.toasts.show(text, ms !== undefined && Number.isFinite(ms) && ms > 0 ? Math.min(10000, Math.round(ms)) : undefined);
   }
 

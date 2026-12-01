@@ -41,6 +41,7 @@ node test/run.js vscode --smoke`; keep the
 | The UI controller and state (`media/player-ui.js` and its modules, `media/player-state.js`, `media/player-unified.js`) | `ui`, `compare`, `folder-rail` |
 | Subtitles, tracks | `subtitles` |
 | Folder rail, the bar's capsule, Autoplay, folder navigation (`src/folder-rail.js`, `media/folder-rail.js`, `media/autoplay.js`) | `folder-rail`, `ui`, `compare` |
+| The page lifecycle: ready, saved state, folder rail handoff, frame links (`media/session/VsCodePagePlatform.ts` and its parts) | `folder-rail`, `restore`, `remote-stream` |
 - **GitHub Actions:** layers 1-2 on every push and pull request. Layer 3 stays local for now (needs a GPU).
 
 ## Test design and red-green-refactor
@@ -84,7 +85,7 @@ holds the boundary: `.dependency-cruiser.cjs` (`npm run verify:fast`) forbids `p
 `gl-renderer.js`, `compare-compositor.js`, `decoder-*`, `libav-vpe/`), and `test/host/player_ui_test.js`
 ("Boundary contract") fails if either file names a DOM, VS Code or decoder global it must not use.
 The same file keeps the layers apart for future web or touch shells: `media/session/`, `media/ui/`, `media/platform/` (generic
-parts) and `media/playback/` may not import each other's VS Code implementations (`VsCodeHostAdapter.ts`, `platform/vscode-*.ts`) or
+parts) and `media/playback/` may not import each other's VS Code implementations (`session/VsCode*.ts`, `platform/vscode-*.ts`) or
 the desktop views. It sees imports only, not `window` globals in classic scripts.
 
 ### Parts
@@ -93,8 +94,9 @@ the desktop views. It sees imports only, not `window` globals in classic scripts
 |---|---|---|---|
 | **1A** Pure state | Layout, capture, add / remove / enlarge / split (0–100 %) / sync / offsets, tabs | `test/host/player_state_test.js` | milliseconds |
 | **1B** UI controller | The shared helpers alone, then `create()` over the real widgets on a **strict** fake DOM of the real markup (`src/bar.js`, `src/folder-rail-html.js`; `test/host/fake-dom.js`: unknown ids are `null`, `closest()` and bubbling are real), FakeEngine + FakeHost; the controller modules (`media/player-ui-tiles.js`, `-input.js`, `-tools.js`, `-lifecycle.js`) on the same fake DOM; the view mount (`media/ui/ViewShell.ts`): unmount and dispose give back every listener (`listenerCensus`), a remount binds once | `test/host/player_ui_test.js`, `player_ui_tiles_test.js`, `player_ui_input_test.js`, `player_ui_tools_test.js`, `player_ui_lifecycle_test.js`, `view_shell_test.js` | seconds |
-| **1D** Page simulator | Today's page (`media/player-unified.js` + controller + `player-state.js`) on the fake DOM over `test/sim/fake-decoder.js` and the virtual clock (`test/lib/virtual-clock.js`: vsync frames, timers, `Date.now`, `performance.now`); scripted cases for the playback fixes and seeded walks with replay invariants. Asserts only intent, realised state (tab, rendered bar, loading marks) and the decoder edge; expected pictures come from `test/sim/oracle.js` (fixture numbers and the documented Compare rounding), never from production helpers. `reboot()` starts the page again on the same DOM and `listenerDiff()` lists listeners left behind. Replay a walk: `VPE_SIM_SEED=<seed> node test/run.js unit --grep walk_sim`; `VPE_SIM_WALKS=<n>` for more walks, `VPE_SIM_TRACE=<n>` for a longer trace in `test/out/sim-*.jsonl` | `test/sim/page_sim_test.js`, `test/sim/walk_sim_test.js` | seconds |
-| **1C** Adapter contracts | One EngineAdapter / HostAdapter contract suite run against the mockup fakes (`tools/mockup/fake-engine.js`, `fake-host.js`) and the production adapters (`media/player-engine-adapter.js`, `media/player-host-adapter.js`), plus production-only behaviour | `test/host/adapter_contract_test.js`, `test/host/production_adapters_test.js` | under a second |
+| **1D** Page simulator | Today's page (`media/player-unified.js` + controller + `player-state.js`) on the fake DOM over `test/sim/fake-decoder.js` and the virtual clock (`test/lib/virtual-clock.js`: vsync frames, timers, `Date.now`, `performance.now`); scripted cases for the playback fixes and seeded walks with replay invariants. Asserts only intent, realised state (tab, rendered bar, loading marks) and the decoder edge; expected pictures come from `test/sim/oracle.js` (fixture numbers and the documented Compare rounding), never from production helpers. `reboot()` starts the page again on the same DOM and `listenerDiff()` lists listeners left behind. Replay a walk: `VPE_SIM_SEED=<seed> node test/run.js unit --grep walk_sim`; `VPE_SIM_WALKS=<n>` for more walks, `VPE_SIM_TRACE=<n>` for a longer trace in `test/out/sim-*.jsonl`. The session's page policy (tab switches, restored snapshots, open targets, the end) at the same boundary | `test/sim/page_sim_test.js`, `test/sim/walk_sim_test.js`, `test/sim/session_policy_sim_test.js` | seconds |
+| **1C** Adapter contracts | One EngineAdapter / HostAdapter contract suite run against the mockup fakes (`tools/mockup/fake-engine.js`, `fake-host.js`) and the production adapters (`media/player-engine-adapter.js`, `media/session/VsCodeWebviewPort.ts`), plus production-only behaviour | `test/host/adapter_contract_test.js`, `test/host/production_adapters_test.js` | under a second |
+| **1G** Page platform | The page's VS Code lifecycle behind `IPagePlatform` (`media/session/VsCodePagePlatform.ts`): every message it sends src/ (ready, shared prefs, folder rail seed and handoff answer, tile size) and the saved webview state pinned as JSON on the page simulator, and the platform alone (prefs echo, debounced save, frame links, handoff waiting for the clip, pagehide and hiding); the composition root's dispose order (final position, view, session, platform, port), a boot that throws, and the one route for host messages (platform, then the session's own, then the view). The mock-up and the 1B tests mount the view over `tools/mockup/fake-platform.js` | `test/sim/platform_sim_test.js`, `test/host/page_platform_test.js` | under a second |
 | **1E** DecoderPort contract | One suite (`test/lib/decoder_port_contract.js`: open, seek / step landing, generation stamps, `canServe`, hidden, play / pause, end, loop, close) run against `FakeDecoderPort` and the frame player on the virtual clock, and in layer 2 against `media/engine.js` on WebAssembly (`test/engine/decoder_port.js`) | `test/unit/decoder_port_test.js` | seconds |
 | **1F** Engine host seam | One ByteSource suite (`test/lib/byte_source_contract.js`: ranges, end of file, invalid ranges, abort, dispose) run against the VS Code and Blob sources; the block cache on a ByteSource; every message `media/engine.js` sends the VS Code host pinned as JSON, plus a web host without native ffmpeg ([ADR 0008](adr/0008-engine-host-and-byte-source.md)) | `test/unit/byte_source_test.js`, `test/unit/block_cache_test.js`, `test/host/engine_host_protocol_test.js`, layer 2 `test/engine/host_seam.js` | under a second |
 | **2** Engine contract | Decoders, seeking, clocks, the frame stream, without the UI | `test/engine/` | seconds |
@@ -107,7 +109,7 @@ must prove is the real-webview half of a gesture, not decoding.
 ### What runs in production
 
 The viewer's page (`media/player-unified.js` in `src/unified-html.js`) mounts `create()` over the production adapters
-(`media/player-engine-adapter.js`, `media/player-host-adapter.js`) for one video and for several, so a 1B test of
+(`media/player-engine-adapter.js`, `media/session/VsCodeWebviewPort.ts`, `VsCodePagePlatform.ts`) for one video and for several, so a 1B test of
 `create()` over the fakes tests the code that ships; 1C holds the fakes and the production adapters to the same
 contract. What only a real webview shows (layout, focus, pointer capture, letterboxed picture rects, decoding) is
 layer 3.
@@ -301,4 +303,10 @@ Listed here, reported as KNOWN by the test (not failing it), and removed when th
   [`engine.js` `frameSeekTime`](../media/engine.js#L2598) can skip pictures in a dense VFR segment.
   Other failures, including picture and memory budget assertions, fail the suite. VFR seek and A–B
   fuzz runs independently, and the 10-second GOP fuzz remains required.
+- `test/sim/session_policy_sim_test.js` reports KNOWN for two start-target cases: a host-saved position plus a
+  webview-saved time resume twice (two seeks, two toasts), and a frame link reaches the decoder as two seeks to the
+  same frame. The start target has two owners: at mount the view (`media/player-ui.js`, through
+  `media/player-ui-lifecycle.js`) applies the platform's launch link (`VsCodePagePlatform.launch`, parsed by
+  `media/session/OpenLink.ts`) or the saved time from its state store, and `media/player-unified.js` applies its own
+  copy (`cfg.goto`, the host's `savedPos`) again when the clock shows its first picture.
 
