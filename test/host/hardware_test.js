@@ -65,6 +65,7 @@ const realPlatform = process.platform;
     assert.strictEqual(info.nvidiaDriver, '581.15');
     assert.strictEqual(info.gpus[1].driver, '31.0.101.4502');
     assert.strictEqual(calls[calls.length - 1].cmd, 'powershell.exe');
+    assert.strictEqual(info.status, 'detected');
 
     // PowerShell prints one object (not a list) for a single GPU.
     answer = cim({ Name: 'AMD Radeon RX 7900', AdapterCompatibility: 'Advanced Micro Devices, Inc.', DriverVersion: '31.0.21001.1' });
@@ -82,12 +83,15 @@ const realPlatform = process.platform;
     info = await hw.detect();
     assert.deepStrictEqual(info.gpus.map((g) => [g.vendor, g.driver]), [['qualcomm', ''], ['other', '']]);
 
-    // Garbage, empty output, a failing command and a throwing runner never throw.
-    for (const a of [cim('not json {'), cim(''), async () => ({ code: 1, stdout: '', stderr: 'boom' }), async () => { throw new Error('spawn failed'); }]) {
+    // Garbage, empty output, a failing command and a throwing runner never throw. Only PowerShell printing nothing
+    // says "no GPU"; when no command answered, the GPUs are unknown (callers must not store that as "none").
+    for (const [a, status] of [[cim('not json {'), 'unknown'], [cim(''), 'detected'],
+      [async () => ({ code: 1, stdout: '', stderr: 'boom' }), 'unknown'], [async () => { throw new Error('spawn failed'); }, 'unknown']]) {
       answer = a;
       info = await hw.detect();
       assert.deepStrictEqual(info.gpus, []);
       assert.strictEqual(info.vaapi, false);
+      assert.strictEqual(info.status, status, String(a));
     }
 
     // ---- Windows registry (reg.exe, tried before PowerShell) ---------------------------
@@ -113,6 +117,7 @@ const realPlatform = process.platform;
     assert.deepStrictEqual(info.gpus, [{ vendor: 'nvidia', name: 'NVIDIA GeForce RTX 4070', driver: '572.42' }]);
     assert.strictEqual(info.nvidiaDriver, '572.42', 'Windows 32.0.15.7242 -> 572.42, as the PowerShell path');
     assert.deepStrictEqual(calls.map((c) => c.cmd), ['reg.exe', 'reg.exe', 'reg.exe', 'reg.exe'], 'registry only, no PowerShell');
+    assert.strictEqual(info.status, 'detected');
     assert.deepStrictEqual(calls[0].args.slice(0, 3), ['query', CLASS.replace('HKEY_LOCAL_MACHINE', 'HKLM'), '/s']);
 
     answer = regRunner({ '0000': INTEL });
@@ -182,9 +187,11 @@ const realPlatform = process.platform;
     assert.deepStrictEqual(info.gpus.map((g) => g.vendor), ['intel', 'nvidia', 'amd'], 'only VGA / 3D / Display lines');
     assert.ok(/UHD Graphics 770/.test(info.gpus[0].name));
     assert.strictEqual(typeof info.vaapi, 'boolean');
-    // lspci missing (spawn error result): nothing found, no throw.
+    assert.strictEqual(info.status, 'detected');
+    // lspci missing (spawn error result), no PCI bus to read, no nvidia-smi: nothing found, no throw, GPUs unknown.
     answer = async () => ({ code: -1, stdout: '', stderr: 'ENOENT' });
-    assert.deepStrictEqual((await hw.detect({ fs: fakeFs({}) })).gpus, []);
+    info = await hw.detect({ fs: fakeFs({}) });
+    assert.deepStrictEqual([info.gpus, info.status], [[], 'unknown']);
 
     // WSL2 (measured: Ubuntu, RTX 4070, driver 581.15): no lspci, no /proc/driver/nvidia, the GPU on the PCI bus is
     // Microsoft's paravirtual one (1414:008e), and nvidia-smi (/usr/lib/wsl/lib) knows the card and its driver.
@@ -226,6 +233,7 @@ const realPlatform = process.platform;
     answer = smiRun('');
     info = await hw.detect({ run: answer, fs: serverFs });
     assert.deepStrictEqual(info.gpus.map((g) => g.vendor), ['intel', 'nvidia', 'amd'], 'display classes only, in bus order');
+    assert.strictEqual(info.status, 'detected', 'the PCI bus answered');
     assert.strictEqual(info.nvidiaDriver, '570.133.07');
     assert.strictEqual(info.gpus[1].driver, '570.133.07');
     // ... and nvidia-smi names that card when /proc has no driver; its unnamed sysfs entry is not doubled.
@@ -257,13 +265,15 @@ const realPlatform = process.platform;
     answer = cim({ SPDisplaysDataType: null });
     assert.deepStrictEqual((await hw.detect()).gpus, [], 'missing list');
     answer = cim('{broken');
-    assert.deepStrictEqual((await hw.detect()).gpus, [], 'broken json');
+    info = await hw.detect();
+    assert.deepStrictEqual([info.gpus, info.status], [[], 'unknown'], 'broken json');
 
     // ---- other platform -------------------------------------------------------------
     setPlatform('freebsd');
     info = await hw.detect();
     assert.deepStrictEqual(info.gpus, []);
     assert.strictEqual(info.os, 'freebsd');
+    assert.strictEqual(info.status, 'unknown');
   } finally { setPlatform(realPlatform); }
 
   // ---- candidateEncoders --------------------------------------------------------

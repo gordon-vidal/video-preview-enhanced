@@ -161,7 +161,8 @@ function machine() {
   if (!hwPromise) {
     hwPromise = hardware.detect();
     hwPromise.then((hw) => {
-      if (!hw) return;
+      // A failed detection is no "no GPU": not stored, so the next window detects again.
+      if (!hw || hw.status === 'unknown') return;
       hwKnown = { os: hw.os, gpus: hw.gpus.map((g) => ({ vendor: g.vendor, name: g.name })), at: Date.now() };
       hwStale = false;
       if (globalState) globalState.update(host().gpuKey, hwKnown);
