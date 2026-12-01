@@ -9,8 +9,8 @@ const path = require('path');
 const S = require('../../media/player-state');
 const PUI = require('../../media/player-ui');
 const EngineAdapter = require('../../media/player-engine-adapter');
-const HostAdapter = require('../../media/player-host-adapter');
 const U = require('../../media/player-unified');
+const Playback = require('../../media/dist/playback-core');
 const { unifiedHtml } = require('../../src/unified-html');
 const { createDom, Element: FakeElement, Node: FakeNode, listenerCensus } = require('../host/fake-dom');
 const { createVirtualClock, mulberry32 } = require('../lib/virtual-clock');
@@ -99,10 +99,13 @@ function createPage(o) {
   /** Every listener before the page boots: what its dispose must give back. */
   const baseline = listenerCensus(dom);
   const restore = installGlobals(dom, clock, win, perf, globalTimers);
+  /** Every Autoplay decision the page asks the playback core for (transport.autoplayNext). */
+  const autoplayAsks = [];
+  const transport = { ...Playback.transport, autoplayNext: (a) => { autoplayAsks.push(a); return Playback.transport.autoplayNext(a); } };
   const boot = () => U.boot({
-    doc: dom.doc, win, vscode, createPlayer: o.realFrames ? undefined : factory,
+    doc: dom.doc, win, vscode, transport, createPlayer: o.realFrames ? undefined : factory,
     widgets: o.realFrames ? { ...WIDGETS, VpeFramePlayer: require('../../media/frame-player') } : WIDGETS,
-    stateApi: S, engineApi: EngineAdapter, hostApi: HostAdapter, uiApi: PUI,
+    stateApi: S, engineApi: EngineAdapter, uiApi: PUI,
   });
   let app;
   try { app = boot(); } catch (e) { restore(); throw e; }
@@ -111,7 +114,7 @@ function createPage(o) {
   tabAt = () => { const t = tab(); return { frame: t.frame, playing: t.playing }; };
   const send = (m) => { push({ k: 'host', type: m.type }); win.fire('message', { data: { page: 7, boot: 1, ...m } }); };
   const page = {
-    S, dom, doc: dom.doc, clock, rng, posted, trace, factory, seed,
+    S, dom, doc: dom.doc, clock, rng, posted, trace, factory, seed, autoplayAsks,
     get app() { return app; },
     get ui() { return ui; },
     tab, send,

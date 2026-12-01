@@ -638,13 +638,8 @@ test('loading ring while playing: a slow decoder that skips shows no ring; pause
 
 // ---- end, stop, loop and A-B ----
 
-/** Spies on the controller's Autoplay decision (railCtl.onNaturalEnd): an intent the realised end gives back. */
-const autoplayAsks = (page) => {
-  const ctl = page.ui.parts.railCtl;
-  const asks = [];
-  if (ctl) { const f = ctl.onNaturalEnd; ctl.onNaturalEnd = (o) => { asks.push(o); return f(o); }; }
-  return asks;
-};
+/** The Autoplay decisions (transport.autoplayNext) the page asks for from now on: an intent the realised end gives back. */
+const autoplayAsks = (page) => { page.autoplayAsks.length = 0; return page.autoplayAsks; };
 const playsOf = (p) => edgeOf(p, 'play').length;
 
 test('end matrix: a natural end with Loop off pauses on the last frame and asks Autoplay once', () => {

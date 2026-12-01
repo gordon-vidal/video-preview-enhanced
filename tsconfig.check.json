@@ -63,7 +63,6 @@
     "media/player-ui-tools.js",
     "media/player-ui-lifecycle.js",
     "media/player-engine-adapter.js",
-    "media/player-host-adapter.js",
     "media/player-subs.js",
     "media/player-tool-hosts.js",
     "media/player-probe.js",

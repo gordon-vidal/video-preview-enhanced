@@ -405,6 +405,7 @@
    *   goto?: { frame?: number, t?: number, mode?: string } | null,
    *   fragment?: string | null,
    *   railCarry?: any,
+   *   platform?: any,
    *   page?: any,
    *   initial?: any,
    *   prefs?: Partial<Prefs>,
@@ -533,12 +534,23 @@
 
     let ws = env.initial && Array.isArray(env.initial.tabs) ? env.initial : S.createWorkspaceState(env.initial || {});
     const storage = env.storage || host.storage || null;
+    const ownsPagePlatform = !env.platform;
     /** @type {any} */
-    const saved = (() => {
-      try { const s = storage && storage.getState(); return s && typeof s === 'object' ? s : {}; } catch { return {}; }
-    })();
+    const pagePlatform = env.platform || new W.VpeSession.VsCodePagePlatform({
+      port: { post: (/** @type {any} */ m) => postHost(m), storage }, timers: win, win,
+      origin: win.location ? win.location.origin : undefined, goto: env.goto, fragment: env.fragment, folderCarry: env.railCarry,
+    });
+    /** @type {(() => void) | null} */
+    let flushPage = null;
+    // The waiting save is flushed before the platform goes; the page's owner disposes its platform after this view.
+    cleanups.push(() => {
+      if (flushPage) flushPage();
+      if (ownsPagePlatform) pagePlatform.dispose();
+    });
+    /** @type {any} */
+    const saved = pagePlatform.state.load();
     /** @type {Prefs} */
-    const prefs = { ...defaultPrefs(), ...(env.prefs || {}), ...(Life ? Life.cleanPlaybackPrefs(saved) : {}) };
+    const prefs = { ...defaultPrefs(), ...(env.prefs || {}), ...W.VpeSession.sharedPrefsOf(saved) };
     if (env.prefs?.subSize !== undefined) prefs.subSize = env.prefs.subSize;
     if (env.prefs?.subBg !== undefined) prefs.subBg = env.prefs.subBg;
     /** @type {any} */ let notices = null;
@@ -548,11 +560,8 @@
     /** @type {any} */ let subsOverlay = null;
     /** @type {any} */ let subsSettings = null;
     /** @type {any} */ let frameExport = null;
-    /** @type {any} */ let prefsSync = null;
     /** @type {any} */ let gotoResume = null;
-    /** @type {any} */ let railCtl = null;
     /** @type {any} */ let overlay = null;
-    /** @type {any} */ let bridge = null;
     const liveChipEl = $('remoteLiveBtn');
     /** @param {string} text @param {number} [ms] */
     const showToast = (text, ms) => {
@@ -2075,12 +2084,12 @@
     const snapshotState = () => {
       const t = tab();
       return {
-        ...(prefsSync ? prefsSync.loadSaved() : {}), ...playbackPrefsNow(), clipId: t.tiles[0], time: t.frame / fps(),
+        ...pagePlatform.state.load(), ...playbackPrefsNow(), clipId: t.tiles[0], time: t.frame / fps(),
         dismissals: notices ? notices.getDismissals() : saved.dismissals || {},
         subs: subs ? subs.saved() : saved.subs,
       };
     };
-    const persist = () => { if (prefsSync && storage && !disposed) prefsSync.scheduleSave(snapshotState()); };
+    const persist = () => { if (storage && !disposed) pagePlatform.state.saveSoon(snapshotState()); };
     const playbackPrefsNow = () => ({
       volume: prefs.volume, rate: prefs.rate, muted: prefs.muted, timeMode: prefs.timeMode, stepSize: prefs.stepSize,
       subSize: prefs.subSize, subBg: prefs.subBg,
@@ -2263,72 +2272,74 @@
       return insp.pickAt(x, y);
     };
 
+    /** @param {any} p */
+    const applySharedPrefs = (p) => {
+      if (p.timeMode !== undefined) prefs.timeMode = p.timeMode;
+      if (p.stepSize !== undefined) prefs.stepSize = p.stepSize;
+      if (p.subSize !== undefined) prefs.subSize = p.subSize;
+      if (p.subBg !== undefined) prefs.subBg = p.subBg;
+      /** @type {any} */
+      const shared = {};
+      if (p.volume !== undefined) shared.volume = p.volume;
+      if (p.rate !== undefined) shared.rate = W.VpeControls.clampRate(p.rate);
+      inSession(() => session.handleHostEvent({ type: 'prefs', prefs: shared }), { kind: 'prefs' });
+      // Order: the subtitle look redraws the bar, which reads the session rate and volume.
+      if (subsSettings && (p.subSize !== undefined || p.subBg !== undefined)) {
+        subsSettings.applyShared({ sizePct: p.subSize, background: p.subBg });
+      }
+      controls.refresh();
+    };
+    /** @param {any} p */
+    const applyLivePrefs = (p) => {
+      if (typeof p.autoplay === 'boolean') prefs.autoplay = p.autoplay;
+      if (p.jump) {
+        for (const k of /** @type {const} */ (['arrow', 'shift', 'ctrl', 'wheel', 'wheelShift'])) {
+          const v = p.jump[k];
+          if (v === 'frame') JUMP[k] = 'frame';
+          else if (Number(v) > 0) JUMP[k] = Number(v);
+        }
+      }
+      if (p.stepButtons) stepButtons = p.stepButtons;
+      if (p.transcode) prefs.transcodeMode = p.transcode;
+      if (p.transcodeMaxBitrate !== undefined) prefs.transcodeMaxBitrate = p.transcodeMaxBitrate;
+      if (p.transcodeResolution !== undefined) prefs.transcodeRes = p.transcodeResolution;
+      drawBar();
+      controls.refresh();
+    };
+    /** @param {{ onEnd: string | null, rail: any } | null} carry @param {boolean} fromAutoNext */
+    const adoptFolder = (carry, fromAutoNext) => {
+      if (carry && carry.onEnd) setOnEnd(carry.onEnd, { silent: true });
+      if (rail && carry && carry.rail) rail.adopt(carry.rail);
+      if (fromAutoNext) run([{ type: 'seekFrame', frame: 0 }, { type: 'play' }]);
+    };
+    cleanups.push(pagePlatform.subscribe((e) => {
+      switch (e.type) {
+        case 'sharedPrefs': applySharedPrefs(e.prefs); return;
+        case 'livePrefs': applyLivePrefs(e.prefs); return;
+        case 'goto': if (gotoResume) gotoResume.go(e.link); return;
+        case 'folderHandoff': adoptFolder(e.carry, e.fromAutoNext); return;
+        case 'pauseForTest':
+          if (tab().playing) { tp.setPlaying(false); toast('Paused while ffmpeg is tested', 3000); }
+          return;
+        case 'pageHide': if (ownsPagePlatform) disposeAll(); return;
+        default: return;
+      }
+    }));
+    pagePlatform.seedPrefs(playbackPrefsNow());
+    flushPage = () => { if (storage) pagePlatform.state.saveNow(snapshotState()); };
+    if (rail && pagePlatform.launch.folder) adoptFolder(pagePlatform.launch.folder, false);
     if (Life) {
-      let mem = {};
-      const memStore = { getState: () => mem, setState: (/** @type {any} */ s) => { mem = s; } };
-      prefsSync = Life.createPrefsSync({
-        win, host: hostPort, storage: storage || memStore,
-        // Apply quietly: drawBar's publish then finds nothing new.
-        onApplyPlaybackPrefs: (/** @type {any} */ p) => {
-          if (p.timeMode !== undefined) prefs.timeMode = p.timeMode;
-          if (p.stepSize !== undefined) prefs.stepSize = p.stepSize;
-          if (p.subSize !== undefined) prefs.subSize = p.subSize;
-          if (p.subBg !== undefined) prefs.subBg = p.subBg;
-          /** @type {any} */
-          const shared = {};
-          if (p.volume !== undefined) shared.volume = p.volume;
-          if (p.rate !== undefined) shared.rate = W.VpeControls.clampRate(p.rate);
-          inSession(() => session.handleHostEvent({ type: 'prefs', prefs: shared }), { kind: 'prefs' });
-          // Order: the subtitle look redraws the bar, which reads the session rate and volume.
-          if (subsSettings && (p.subSize !== undefined || p.subBg !== undefined)) {
-            subsSettings.applyShared({ sizePct: p.subSize, background: p.subBg });
-          }
-          controls.refresh();
-        },
-        onApplyLivePrefs: (/** @type {any} */ p) => {
-          if (typeof p.autoplay === 'boolean') prefs.autoplay = p.autoplay;
-          if (p.jump) {
-            for (const k of /** @type {const} */ (['arrow', 'shift', 'ctrl', 'wheel', 'wheelShift'])) {
-              const v = p.jump[k];
-              if (v === 'frame') JUMP[k] = 'frame';
-              else if (Number(v) > 0) JUMP[k] = Number(v);
-            }
-          }
-          if (p.stepButtons) stepButtons = p.stepButtons;
-          if (p.transcode) prefs.transcodeMode = p.transcode;
-          if (p.transcodeMaxBitrate !== undefined) prefs.transcodeMaxBitrate = p.transcodeMaxBitrate;
-          if (p.transcodeResolution !== undefined) prefs.transcodeRes = p.transcodeResolution;
-          drawBar();
-          controls.refresh();
-        },
-      });
-      prefsSync.seed(playbackPrefsNow());
-      cleanups.push(() => { if (storage) prefsSync.saveNow(snapshotState()); prefsSync.dispose(); });
       gotoResume = Life.createGotoAndResume({
-        // Links are 1-based, the state 0-based.
-        onSeek: (/** @type {any} */ g) => tp.seek('frame' in g ? g.frame - 1 : Math.round(g.time * fps()), { pause: true }),
+        onSeek: (/** @type {any} */ g) => tp.seek('frame' in g ? g.frame : Math.round(g.time * fps()), { pause: true }),
         onSetLayout: (/** @type {string} */ m) => { if (!single()) act.layout(m); },
         onToast: toast,
       });
-      railCtl = Life.createRailHandoffController({
-        host: hostPort, rail, autoplayNext: transport.autoplayNext,
-        onSetAutoplay: (/** @type {string} */ m) => setOnEnd(m, { silent: true }),
-        onPlayFromStart: () => run([{ type: 'seekFrame', frame: 0 }, { type: 'play' }]),
-      });
-      if (env.railCarry) railCtl.adoptCarry(env.railCarry);
       const overlayEl = $('overlay'), messageEl = $('message'), hintEl = $('hint');
       if (overlayEl && messageEl && hintEl) {
         overlay = Life.createOverlayController({
           doc, overlayEl, messageEl, hintEl, actionEl: $('action') || undefined, host: hostPort, onAnnounce: announce,
         });
       }
-      bridge = Life.createLifecycleBridge({
-        win, host: hostPort,
-        onPauseForTest: () => { if (!tab().playing) return false; tp.setPlaying(false); return true; },
-        onToast: toast,
-        onDispose: () => disposeAll(),
-      });
-      cleanups.push(() => bridge.dispose());
     }
     let lastTileSizeKey = /** @type {string | null} */ (null);
     const tileNow = () => {
@@ -2348,12 +2359,11 @@
       return { w, h, n: ui.n, layout: ui.effectiveLayout, zoom: t.zoom, rate: prefs.rate, actual: t.picMode === 'actual', ...(tiles ? { tiles } : {}) };
     };
     const checkTileSize = () => {
-      if (!bridge) return;
       const tile = tileNow();
       const key = tile ? JSON.stringify(tile) : '';
       if (key === lastTileSizeKey) return;
       lastTileSizeKey = key;
-      if (tile) bridge.scheduleTileSize(tileNow, prefs.transcodeMode !== 'always');
+      if (tile) pagePlatform.reportTileSize(tileNow, prefs.transcodeMode !== 'always');
     };
     let lastSeedId = /** @type {string | null} */ (null);
     const seedClip = () => {
@@ -2361,12 +2371,12 @@
       if (t.tiles.length !== 1 || t.tiles[0] === lastSeedId) return;
       lastSeedId = t.tiles[0];
       if (insp) insp.refresh({ clipChanged: true });
-      if (!railCtl) return;
+      if (!pagePlatform.folder) return;
       const c = /** @type {any} */ (engine.getClip(lastSeedId) || {});
       const r = c.fps || fps();
-      railCtl.resetClip();
-      railCtl.seedSelf({ duration: (c.frames || t.maxFrame + 1) / r, width: c.width, height: c.height, codec: c.codec });
-      railCtl.markReady();
+      pagePlatform.folder.clipReady(rail
+        ? { duration: (c.frames || t.maxFrame + 1) / r, width: c.width, height: c.height, codec: c.codec }
+        : undefined);
     };
 
     const INSPECT_KEYS = new Set(['w', 'W', 'x', 'X', 'I', '{', '}', 'PageUp', 'PageDown']);
@@ -2889,7 +2899,7 @@
           liveChipEl.classList.toggle('adapting', !!st.adapting);
         }
       }
-      if (prefsSync) prefsSync.publishPlaybackPrefs(playbackPrefsNow());
+      pagePlatform.publishPrefs(playbackPrefsNow());
       checkTileSize();
     }
 
@@ -3090,8 +3100,7 @@
         const clip = /** @type {any} */ (engine.getClip(t.tiles[0]) || {});
         const visible = vis ? vis.isVisible() : !doc.hidden;
         const isFile = clip.sourceKind !== 'url' && clip.kind !== 'url';
-        if (railCtl) railCtl.onNaturalEnd({ visible, rate: prefs.rate, isFile, autoplayMode: prefs.onEnd });
-        else if (rail && transport.autoplayNext({ visible, natural: true, rate: prefs.rate, file: isFile, mode: prefs.onEnd })) {
+        if (rail && transport.autoplayNext({ visible, natural: true, rate: prefs.rate, file: isFile, mode: prefs.onEnd })) {
           rail.go(1, true);
         }
       }
@@ -3161,11 +3170,8 @@
         if (notices) notices.maybeShowSlowPlayback(msg);
         return;
       }
-      if (prefsSync && prefsSync.onHostMessage(msg)) return;
-      if (gotoResume && gotoResume.handleGotoMessage(msg)) return;
-      if (railCtl && railCtl.onHostMessage(msg)) return;
+      if (pagePlatform.receive && pagePlatform.receive(msg)) return;
       if (overlay && overlay.onHostMessage(msg, { started: false })) return;
-      if (bridge && bridge.onHostMessage(msg)) return;
       if (msg.type === 'subs') { if (subs) subs.onHostFiles(msg); return; }
       if (frameExport && frameExport.onHostMessage(msg)) return;
       const r = applyHostMessage(S, ws, msg, engine.getClip);
@@ -3219,7 +3225,7 @@
     if (gotoResume) {
       const t0 = tab();
       gotoResume.applyOpenTarget({
-        gotoCfg: env.goto, fragment: env.fragment,
+        link: pagePlatform.launch.link,
         savedTime: saved.clipId === t0.tiles[0] ? saved.time : undefined, duration: t0.maxFrame / fps(),
       });
     }
@@ -3305,7 +3311,7 @@
       ab,
       parts: {
         glide, tileDrag, hover, seekHover, wheelPan, vis, gotoBox,
-        notices, insp, subs, frameExport, prefsSync, gotoResume, railCtl, overlay, bridge,
+        notices, insp, subs, frameExport, gotoResume, overlay, platform: pagePlatform,
         subsView: { render: () => renderSubs() },
       },
       dispose: () => disposeAll(),

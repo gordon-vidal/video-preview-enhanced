@@ -8,7 +8,6 @@ const assert = require('assert');
 const S = require('../../media/player-state');
 const PUI = require('../../media/player-ui');
 const EngineAdapter = require('../../media/player-engine-adapter');
-const HostAdapter = require('../../media/player-host-adapter');
 const U = require('../../media/player-unified');
 const { unifiedHtml } = require('../../src/unified-html');
 const { createDom } = require('./fake-dom');
@@ -187,7 +186,7 @@ test('pagehide disposes the decoders, the controller and the host adapter', () =
     assert.strictEqual(app.isDisposed(), true);
     assert.ok(made.every((p) => p.disposed), 'every decoder closed');
     assert.strictEqual(app.players.size, 0);
-    assert.strictEqual(app.ui.parts.bridge.isDisposed(), true, 'the controller is down');
+    assert.strictEqual(app.view.mounted, null, 'the controller is down');
     assert.strictEqual(win.listenerCount('message'), 0, 'the host adapter stopped listening');
     send({ type: 'toast', text: 'late' });
     app.host.post({ type: 'pickVideo' });
@@ -963,7 +962,7 @@ test('Astra #3: production decoder wrapper stamps page on outbound nd messages &
     const res = U.boot({
       doc: dom.doc, win: Object.assign(dom.win, { createEngine: win.createEngine, VpePlatform: require('../../media/dist/platform-core') }),
       vscode: { postMessage: (m) => rawPosts.push(m), getState: () => null, setState() {} },
-      widgets: widgets(), stateApi: S, engineApi: EngineAdapter, hostApi: HostAdapter, uiApi: PUI,
+      widgets: widgets(), stateApi: S, engineApi: EngineAdapter, uiApi: PUI,
     });
     dom.win.fire('message', { data: { type: 'open', page: 7, boot: 'b1' } });
     const ndMsg = rawPosts.find((m) => m.type === 'nd');

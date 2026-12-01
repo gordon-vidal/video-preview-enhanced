@@ -42,7 +42,7 @@ const UNIFIED_SCRIPTS = [
   'ui-primitives.js', 'player-state.js', 'player-ui-tiles.js', 'player-ui-input.js', 'player-ui-tools.js', 'player-ui-lifecycle.js',
   'player-ui.js',
   'player-subs.js', 'player-tool-hosts.js', 'player-probe.js',
-  'player-engine-adapter.js', 'player-host-adapter.js',
+  'player-engine-adapter.js',
 ];
 
 /** @param {unknown} v */

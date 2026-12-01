@@ -2,7 +2,6 @@
 // Never run or loaded: `npm run typecheck` compiles it to hold each module to media/unified-contracts.d.ts.
 
 const ProdEngine = require('../media/player-engine-adapter.js');
-const ProdHost = require('../media/player-host-adapter.js');
 const PlayerUi = require('../media/player-ui.js');
 const Unified = require('../media/player-unified.js');
 const Session = require('../src/unified-session.js');
@@ -29,8 +28,6 @@ const prodEngine = /** @type {ReturnType<typeof ProdEngine.create>} */ (value);
 const fakeEngine = /** @type {ReturnType<typeof FakeEngine.createFakeEngine>} */ (value);
 
 /** @type {HostAdapter} */
-const prodHost = /** @type {ReturnType<typeof ProdHost.create>} */ (value);
-/** @type {HostAdapter} */
 const fakeHost = /** @type {ReturnType<typeof FakeHost.createFakeHost>} */ (value);
 
 /** @type {UnifiedControllerApi} */
@@ -40,7 +37,7 @@ const env = value;
 /** @type {Array<typeof env.engine>} */
 const engines = [prodEngine, fakeEngine];
 /** @type {Array<typeof env.host>} */
-const hosts = [prodHost, fakeHost];
+const hosts = [fakeHost];
 /** @type {NonNullable<typeof env.onIntent>} */
 const onIntent = /** @type {import('../media/playback/player').Player} */ (value).setIntent;
 
@@ -63,6 +60,6 @@ const decoderType = /** @type {typeof Unified.DECODER_TYPES[number]} */ (value);
 const tileSize = session.lastTileSize;
 
 module.exports = {
-  prodEngine, fakeEngine, prodHost, fakeHost, controller, engines, hosts, onIntent, hostReads,
+  prodEngine, fakeEngine, fakeHost, controller, engines, hosts, onIntent, hostReads,
   hostPosts, descriptor, pageReads, controllerReads, hostCommand, decoderType, tileSize,
 };

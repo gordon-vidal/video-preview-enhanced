@@ -24,8 +24,8 @@
    *   getMuted: true for every clip but the sound source. isClock: Live transcode keeps a host decoder only for it.
    * @typedef {(clip: ClipSpec, host: any, hooks: PlayerHooks) => any} CreatePlayer
    * @typedef {{ doc?: any, win?: any, vscode?: any, cfg?: any, createPlayer?: CreatePlayer | null, compositor?: any,
-   *   sync?: any, widgets?: any, stateApi?: any, engineApi?: any, hostApi?: any, uiApi?: any, log?: (...a: any[]) => void,
-   *   clock?: any }} BootEnv
+   *   sync?: any, widgets?: any, stateApi?: any, engineApi?: any, uiApi?: any, log?: (...a: any[]) => void,
+   *   clock?: any, transport?: typeof transport }} BootEnv
    */
 
   /** @param {any} p @param {any} m */
@@ -221,18 +221,24 @@
     const cfg = env.cfg || readCfg(doc);
     const S = env.stateApi || G.VpePlayerState;
     const EngineApi = env.engineApi || G.VpeEngineAdapter;
-    const HostApi = env.hostApi || G.VpeHostAdapter;
     const UiApi = env.uiApi || G.VpePlayerUi;
-    for (const [name, v] of [['VpePlayerState', S], ['VpeEngineAdapter', EngineApi], ['VpeHostAdapter', HostApi], ['VpePlayerUi', UiApi]]) {
-      if (!v) throw new Error(`VpeUnified.boot: ${name} is missing`);
-    }
     const widgets = env.widgets || {};
     const W = (/** @type {string} */ k) => widgets[k] || (win && win[k]) || G[k];
+    const Session = W('VpeSession');
+    for (const [name, v] of [['VpePlayerState', S], ['VpeEngineAdapter', EngineApi], ['VpeSession', Session], ['VpePlayerUi', UiApi]]) {
+      if (!v) throw new Error(`VpeUnified.boot: ${name} is missing`);
+    }
     const clock = env.clock || clockApi.createSystemClock(win);
     const canFrame = !!env.clock || !!(win && typeof win.requestAnimationFrame === 'function');
 
-    /** @type {HostAdapter & { slots: () => string[] }} */
-    const host = HostApi.create({ vscode, win, page: cfg.page, boot: cfg.boot });
+    /** @type {HostAdapter & { post: (msg: any) => void }} */
+    const host = new Session.VsCodeWebviewPort({ vscode, win: win || null, page: cfg.page, boot: cfg.boot });
+    const location = win && win.location ? win.location : null;
+    /** @type {any} */
+    const platform = new Session.VsCodePagePlatform({
+      port: host, timers: win || G, win, doc, origin: location ? location.origin : undefined,
+      goto: cfg.goto, fragment: location ? location.hash : null, folderCarry: cfg.railCarry,
+    });
     // Layer-3 scenarios wait for host log lines such as "webview: first frame shown".
     const log = env.log || ((/** @type {any[]} */ ...a) => host.post({ type: 'log', msg: a.map(String).join(' ') }));
     const createPlayer = env.createPlayer !== undefined ? env.createPlayer
@@ -890,9 +896,8 @@
     });
     const uiWidgets = W('VpeControls') ? { ...widgets, VpeControls: wrapControls(W('VpeControls')) } : widgets;
     const view = UiApi.mountDesktop({
-      doc, win, stateApi: S, engine, host, transport, widgets: uiWidgets, initial,
-      prefs: cfg.prefs, railCfg: cfg.rail || cfg.railCfg, storage: host.storage, goto: cfg.goto,
-      fragment: win && win.location ? win.location.hash : null, railCarry: cfg.railCarry, page: cfg.page,
+      doc, win, stateApi: S, engine, host, transport: env.transport || transport, widgets: uiWidgets, initial,
+      prefs: cfg.prefs, railCfg: cfg.rail || cfg.railCfg, storage: host.storage, platform, page: cfg.page,
       tickMs: 0, onChange, onIntent, playbackState: playback.state,
       inspectWidgets: { scopes: scopesHost, inspector: pixelHost, xray: xrayHost },
     }, doc.body);
@@ -1087,11 +1092,8 @@
       if (raf) clock.cancelFrame(raf);
       raf = 0;
       tickPending = false;
-      if (win && typeof win.removeEventListener === 'function') {
-        win.removeEventListener('pagehide', dispose);
-        win.removeEventListener('resize', onResize);
-      }
-      if (doc && typeof doc.removeEventListener === 'function') doc.removeEventListener('visibilitychange', onVisibility);
+      offPlatform();
+      if (win && typeof win.removeEventListener === 'function') win.removeEventListener('resize', onResize);
       try { probes.dispose(); } catch {}
       scopesHost.dispose();
       pixelHost.dispose();
@@ -1099,21 +1101,21 @@
       for (const id of [...players.keys()]) disposePlayer(id);
       for (const x of [sync, compositor]) if (x && typeof x.dispose === 'function') { try { x.dispose(); } catch {} }
       try { view.dispose(); } catch {}
+      platform.dispose();
       host.dispose();
     }
-    if (win && typeof win.addEventListener === 'function') win.addEventListener('pagehide', dispose, { once: true });
-    // A hidden webview may be discarded without a pagehide: report the position when it hides.
-    function onVisibility() { if (!disposed && doc.visibilityState === 'hidden') reportPos(true); }
-    if (doc && typeof doc.addEventListener === 'function') doc.addEventListener('visibilitychange', onVisibility);
+    const offPlatform = platform.subscribe((e) => {
+      if (e.type === 'pageHide') dispose();
+      // A hidden webview may be discarded without a pagehide: report the position when it hides.
+      else if (e.type === 'hidden' && !disposed) reportPos(true);
+    });
     function onResize() { if (!disposed) { renderSubs(); pixelHost.refresh(); } }
     if (win && typeof win.addEventListener === 'function') win.addEventListener('resize', onResize);
 
-    const bridge = ui.parts && ui.parts.bridge;
-    if (bridge) bridge.sendReady({ origin: win && win.location ? win.location.origin : undefined });
-    else host.post({ type: 'ready' });
+    platform.ready();
 
     return {
-      ui, view, host, engine, players, playback, onHostMessage, pump: playback.pump, tick, dispose, isDisposed: () => disposed,
+      ui, view, host, platform, engine, players, playback, onHostMessage, pump: playback.pump, tick, dispose, isDisposed: () => disposed,
       session: () => (session ? { ...session, ids: session.ids.slice() } : null),
     };
   }

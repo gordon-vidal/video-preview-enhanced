@@ -94,14 +94,13 @@ const srcsOf = (html, nonce = 'NONCE123') => [...html.matchAll(new RegExp(`<scri
   // The widgets player-ui.js takes from the window (GLOBAL_WIDGETS) are loaded before it.
   for (const w of ['controls.js', 'folder-rail.js', 'ctxmenu.js', 'abloop.js', 'autoplay.js', 'timefmt.js', 'picture.js',
     'modes.js']) before(w, 'player-ui.js');
-  for (const a of ['player-engine-adapter.js', 'player-host-adapter.js']) {
-    before('player-ui.js', a);
-    for (const core of ['engine.js', 'frame-player.js', 'compare-compositor.js']) before(core, a);
-  }
-  assert.deepStrictEqual(UNIFIED_SCRIPTS.slice(-2), ['player-engine-adapter.js', 'player-host-adapter.js'], 'adapters last');
+  before('player-ui.js', 'player-engine-adapter.js');
+  for (const core of ['engine.js', 'frame-player.js', 'compare-compositor.js']) before(core, 'player-engine-adapter.js');
+  assert.deepStrictEqual(UNIFIED_SCRIPTS.slice(-1), ['player-engine-adapter.js'], 'the engine adapter last');
+  assert.ok(!UNIFIED_SCRIPTS.includes('player-host-adapter.js'), 'the webview port is in dist/session-core.js');
 }
 
-{ // entryScript: the boot script loads last; without one the page ends with the adapters.
+{ // entryScript: the boot script loads last; without one the page ends with the engine adapter.
   const html = unifiedHtml(input({ entryScript: 'player-unified.js' }));
   const srcs = srcsOf(html);
   assert.deepStrictEqual(srcs, [...UNIFIED_SCRIPTS, 'player-unified.js']);
