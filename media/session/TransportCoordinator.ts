@@ -4,8 +4,6 @@ import { clampRate, type PreferencesStore } from './PreferencesStore';
 
 export const RATE_PRESETS: readonly number[] = Object.freeze([0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4]);
 export const LOADING_DELAY_MS = 150;
-/** A run shorter than this is a seek to the end, not playback reaching it (media/autoplay.js MIN_RUN). */
-const MIN_RUN_S = 0.25;
 
 export interface ClockSnapshot {
   readonly clockId: ClipId | null;
@@ -21,7 +19,6 @@ export class TransportCoordinator {
   private readonly loadingState = signal<readonly ClipId[]>([]);
   private readonly waitingSince = new Map<ClipId, number>();
   private loadingTimer: TimerHandle | null = null;
-  private runStart = 0;
 
   constructor(
     private readonly clock: ReadonlySignal<ClipInfo | null>,
@@ -54,7 +51,6 @@ export class TransportCoordinator {
   play(): boolean {
     if (!this.clock.peek() || this.playingState.peek()) return false;
     if (this.frameState.peek() >= this.maxFrame() && this.maxFrame() > 0) this.frameState.value = 0;
-    this.runStart = this.frameState.peek();
     this.playingState.value = true;
     return true;
   }
@@ -73,7 +69,6 @@ export class TransportCoordinator {
   seekFrame(frame: number): number | null {
     if (!this.clock.peek() || !Number.isFinite(frame)) return null;
     const f = Math.max(0, Math.min(this.maxFrame(), Math.round(frame)));
-    this.runStart = f;
     if (f === this.frameState.peek()) return null;
     this.frameState.value = f;
     return f;
@@ -129,14 +124,9 @@ export class TransportCoordinator {
     if (Number.isFinite(frame)) this.frameState.value = Math.max(0, Math.min(this.maxFrame(), Math.round(frame)));
   }
 
-  /** Playing ran into the end since the last play or seek, not a seek onto it. */
-  ranToEnd(): boolean {
-    return this.playingState.peek() && (this.frameState.peek() - this.runStart) / this.fps() >= MIN_RUN_S;
-  }
 
   resetForClock(autoPlay: boolean): void {
     this.frameState.value = 0;
-    this.runStart = 0;
     this.playingState.value = autoPlay && this.clock.peek() !== null;
   }
 

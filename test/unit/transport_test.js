@@ -79,21 +79,12 @@ assert.equal(progress(1, false), false);
 assert.equal(progress(1, true), true);
 
 const ab = create();
-assert.deepEqual(T.endAction('natural', 'loop', ab), { action: 'loop', to: 0 });
-assert.deepEqual(T.endAction('natural', 'off', ab), { action: 'end' });
 ab.set('b', 3, 90);
 assert.equal(T.abWrap(ab, 3, true), 0);
 ab.set('a', 1, 30);
 assert.equal(T.abWrap(ab, 3, false), null);
 assert.equal(T.abWrap(ab, 2.99, true), null);
 assert.equal(T.abWrap(ab, 3, true), 1);
-assert.deepEqual(T.endAction('natural', 'loop', ab), { action: 'ab', to: 1 });
-assert.deepEqual(T.endAction('stopped', 'loop', ab), { action: 'stopped' });
-assert.deepEqual(T.endAction('error', 'next', ab), { action: 'stopped' });
-
-ab.clear();
-ab.set('a', 1, 30);
-assert.deepEqual(T.endAction('natural', 'next', ab), { action: 'ab', to: 1 });
 
 const decoderRange = { playing: true, follower: false, pending: false, eof: false, fps: 25,
   range: { start: 1, end: 2 }, now: 2.002, next: 2.004 };
@@ -105,11 +96,6 @@ const rangeEOF = { ...decoderRange, eof: true, lastPicture: 2, next: undefined }
 assert.equal(T.decoderRange({ ...rangeEOF, now: 2.039 }).wrap, null);
 assert.equal(T.decoderRange({ ...rangeEOF, now: 2.04 }).wrap, 1);
 
-const next = { mode: 'next', natural: true, visible: true, rate: 1, file: true };
-assert.equal(T.autoplayNext(next), true);
-for (const change of [{ mode: 'off' }, { natural: false }, { visible: false }, { rate: 0 }, { rate: -1 }, { file: false }]) {
-  assert.equal(T.autoplayNext({ ...next, ...change }), false);
-}
 assert.equal(T.initialAutoplay(false, true, false), true);
 assert.equal(T.initialAutoplay(true, true, true), false);
 assert.equal(T.autoplayReady(true, false, true), false);

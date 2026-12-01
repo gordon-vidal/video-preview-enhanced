@@ -176,10 +176,10 @@ test('the end: off stops on the last frame, loop starts over, next says so once 
   assert.strictEqual(host.sentOf('neighbour').length, 0, 'the shell navigates (it carries its rail)');
 });
 
-test('a seek to the end with Play next does not jump to the next file', () => {
+test('a seek to the end with Play next does not jump to the next file (the engine says it was no natural end)', () => {
   const { s, run } = setup();
   run({ type: 'setOnEnd', mode: 'next' }, { type: 'play' }, { type: 'seekFrame', frame: 249 });
-  s.handlePlaybackEvent({ type: 'ended', clipId: 'a', natural: true });
+  s.handlePlaybackEvent({ type: 'ended', clipId: 'a', natural: false });
   assert.deepStrictEqual(endOf(s), ['stop', 249]);
   assert.strictEqual(s.transport.value.playing, false);
 });

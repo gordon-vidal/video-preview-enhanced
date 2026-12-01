@@ -710,6 +710,8 @@
     const postHost = (/** @type {any} */ msg) => { if (!disposed) host.post(msg); };
 
     let seeding = false;
+    let adopted = false;
+    const onEndNow = () => session.transport.peek().onEnd;
     let sessionKey = '';
     let lastToastId = 0;
     let sessionDepth = 0;
@@ -828,7 +830,6 @@
       prefs.rate = T.rate;
       prefs.volume = T.volume;
       prefs.muted = T.muted;
-      prefs.onEnd = T.onEnd;
       prefs.picMode = P.mode;
       if (T.clockId !== null) {
         if (tab().playing !== T.playing) ws = S.togglePlay(ws);
@@ -927,12 +928,14 @@
           clips: t.tiles.map(clipInput), capture: !!t.capture, maxVideos: t.maxVideos, offsets, statsOpen: t.statsOpen.slice(),
           clockId: t.clockId, soundId: t.soundId, layout: t.layout, spotlightId: t.spotlightId, dock: t.dock,
           heroRatio: t.heroRatio, split: t.split, syncMode: !!t.syncMode, removeConfirmId: t.removeConfirmId,
-          prefs: { rate: prefs.rate, volume: prefs.volume, muted: prefs.muted, onEnd: /** @type {any} */ (prefs.onEnd) },
+          prefs: { rate: prefs.rate, volume: prefs.volume, muted: prefs.muted,
+            ...(adopted ? {} : { onEnd: /** @type {any} */ (prefs.onEnd) }) },
           clock: t.clockId ? { fps: fps(), frames: t.maxFrame + 1 } : null, frame: t.frame, playing: t.playing,
           viewport: a ? { size: { w: a.w, h: a.h }, dpr: dprNow() } : null,
           // Read before anything copies the session's view over the tab's.
           picture: viewOf(t),
         });
+        adopted = true;
         const toastNow = session.chrome.peek().toast;
         lastToastId = toastNow ? toastNow.id : lastToastId;
       } finally {
@@ -1000,7 +1003,7 @@
       toast,
       post: (/** @type {any} */ m) => postHost(m),
       cfg: env.railCfg || { layout: 'dock', width: 200, column: 'duration', playable: true },
-      getOnEnd: () => prefs.onEnd,
+      getOnEnd: onEndNow,
       setOnEnd,
       label: W.VpeAutoplay.label,
       time: () => tab().frame / fps(),
@@ -1230,8 +1233,8 @@
         return {
           compare: isMulti ? { soundLabel: `from ${letterOf(t, t.soundId || t.tiles[0])}` } : null,
           rate: prefs.rate,
-          loop: prefs.onEnd === 'loop',
-          autoplay: { onOpen: prefs.autoplay, mode: prefs.onEnd, label: W.VpeAutoplay.label(prefs.onEnd), next: !isMulti && !isUrl },
+          loop: onEndNow() === 'loop',
+          autoplay: { onOpen: prefs.autoplay, mode: onEndNow(), label: W.VpeAutoplay.label(onEndNow()), next: !isMulti && !isUrl },
           jump: JUMP,
           stepButtons,
           stepSize: prefs.stepSize,
@@ -1330,7 +1333,7 @@
       container: env.container || doc.body,
       getState: () => {
         const t = tab();
-        return { ready: true, playing: t.playing, loop: prefs.onEnd === 'loop', abSet: ab.isSet(), file: true, compareOpen: t.tiles.length >= 2 };
+        return { ready: true, playing: t.playing, loop: onEndNow() === 'loop', abSet: ab.isSet(), file: true, compareOpen: t.tiles.length >= 2 };
       },
       beforeOpen: () => { controls.closeAll(false); if (tileMenu) tileMenu.close(); },
       actions: {
@@ -2275,7 +2278,7 @@
         onToast: toast,
       });
       railCtl = Life.createRailHandoffController({
-        host: hostPort, rail, autoplayNext: transport.autoplayNext,
+        host: hostPort, rail,
         onSetAutoplay: (/** @type {string} */ m) => setOnEnd(m, { silent: true }),
         onPlayFromStart: () => run([{ type: 'seekFrame', frame: 0 }, { type: 'play' }]),
       });
@@ -3018,48 +3021,27 @@
     function restartAt(/** @type {number} */ f) {
       run([{ type: 'seekFrame', frame: f }, { type: 'play' }], { as: 'restart' });
     }
-    function endedAt(/** @type {number} */ frame) {
-      const t = tab();
-      inSession(() => {
-        session.execute({ type: 'pause' });
-        session.handlePlaybackEvent({ type: 'frame', clipId: t.clockId || t.tiles[0], frame });
-      }, { as: 'presentation' });
-    }
-    /** @param {import('./playback/transport').EndReason} reason */
-    function sessionEndAction(reason) {
-      if (reason !== 'natural') return /** @type {const} */ ({ action: 'stopped' });
-      const T = session.transport.peek();
-      if (T.ab.endTarget !== null) return /** @type {const} */ ({ action: 'ab', to: T.ab.endTarget / T.fps });
-      if (T.onEnd === 'loop') return /** @type {const} */ ({ action: 'loop', to: 0 });
-      return /** @type {const} */ ({ action: 'end' });
-    }
     /** @param {{ natural?: boolean, stopped?: boolean, reason?: import('./playback/transport').EndReason }} [o] */
     function decoderEnded(o = {}) {
       if (disposed) return 'none';
       const t = tab();
-      const reason = transport.reportedReason(o);
-      const decision = sessionEndAction(reason);
-      if (decision.action === 'stopped') {
-        if (t.playing) endedAt(t.frame);
-        showStopped(t.frame);
-        return 'stopped';
-      }
-      if ('to' in decision) {
+      const clipId = t.clockId || t.tiles[0];
+      const clip = /** @type {any} */ (engine.getClip(clipId) || {});
+      const before = session.transport.peek().end;
+      inSession(() => {
+        session.handlePlaybackEvent({
+          type: 'ended', clipId, natural: o.natural ?? true, reason: transport.reportedReason(o), frame: t.frame,
+          hidden: !(vis ? vis.isVisible() : !doc.hidden), inFolder: clip.sourceKind !== 'url' && clip.kind !== 'url',
+        });
+        const end = session.transport.peek().end;
         // A seek even onto the frame it is at: the decoder restarts.
-        inSession(() => session.handlePlaybackEvent({ type: 'ended', clipId: t.clockId || t.tiles[0], natural: true }), { as: 'restart' });
-        return decision.action;
-      }
-      endedAt(t.maxFrame);
-      if ((o.natural ?? true) && t.tiles.length === 1) {
-        const clip = /** @type {any} */ (engine.getClip(t.tiles[0]) || {});
-        const visible = vis ? vis.isVisible() : !doc.hidden;
-        const isFile = clip.sourceKind !== 'url' && clip.kind !== 'url';
-        if (railCtl) railCtl.onNaturalEnd({ visible, rate: prefs.rate, isFile, autoplayMode: prefs.onEnd });
-        else if (rail && transport.autoplayNext({ visible, natural: true, rate: prefs.rate, file: isFile, mode: prefs.onEnd })) {
-          rail.go(1, true);
-        }
-      }
-      return 'end';
+        session.expect(end && (end.action === 'range' || end.action === 'loop') ? 'restart' : 'presentation');
+      });
+      const end = session.transport.peek().end;
+      if (!end || end === before) return 'none';
+      if (end.action === 'stopped') { showStopped(end.frame); return 'stopped'; }
+      if (end.action === 'next' && rail) rail.go(1, true);
+      return end.action === 'range' ? 'ab' : end.action === 'loop' ? 'loop' : 'end';
     }
     function showStopped(/** @type {number} */ f) {
       if (!notices) return;
@@ -3245,7 +3227,7 @@
           if (pictureSet) session.execute({ type: 'setPictureView', view: viewOf(t) });
         }, { as: kind, kind });
       },
-      getPrefs: () => ({ ...prefs, picMode: tab().picMode, loop: prefs.onEnd === 'loop', abSet: ab.isSet(),
+      getPrefs: () => ({ ...prefs, onEnd: onEndNow(), picMode: tab().picMode, loop: onEndNow() === 'loop', abSet: ab.isSet(),
         abRange: ab.isSet() ? { a: ab.a, b: ab.b } : null }),
       dragState: () => ({ seek: !!(seekDrag && seekDrag.dragging()), volume: !!(volDrag && volDrag.dragging()) }),
       syncClockMeta: () => {

@@ -1,4 +1,4 @@
-import { atEnd, engineLoops, natural } from '../autoplay.js';
+import { engineLoops, natural } from '../autoplay.js';
 
 export type EndReason = 'natural' | 'stopped' | 'error';
 export type EndReport = {
@@ -116,19 +116,6 @@ export function decoderRange(s: {
   const next = s.next ?? (s.eof && s.lastPicture !== undefined
     ? Math.max(limit, s.lastPicture + 1 / s.fps) : Infinity);
   return { limit, wrap: (s.next === undefined || s.next > limit) && s.now >= next ? s.range.start : null };
-}
-
-export function endAction(reason: EndReason, mode: string, range: Range) {
-  if (reason !== 'natural') return { action: 'stopped' } as const;
-  const rangeEnd = atEnd({ mode, a: range.a, b: range.b, natural: false });
-  if (rangeEnd.action === 'ab') return rangeEnd;
-  if (mode === 'loop') return { action: 'loop', to: 0 } as const;
-  return { action: 'end' } as const;
-}
-
-export function autoplayNext(s: { mode?: string; natural: boolean; visible?: boolean; rate?: number; file?: boolean }) {
-  return atEnd({ mode: s.mode, a: null, b: null, natural: s.natural, hidden: !s.visible,
-    rate: s.rate ?? 0, file: !!s.file }).action === 'next';
 }
 
 export function initialAutoplay(goto: boolean, fromNext: boolean, autoplay: boolean): boolean {

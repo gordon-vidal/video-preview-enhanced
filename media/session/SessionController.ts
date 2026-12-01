@@ -497,7 +497,7 @@ export class SessionController implements ISessionController {
     if (e.clipId !== this.compare.clock.peek()?.id) return;
     const p = this.prefs.prefs.peek();
     const d = decideEnd(
-      { reason: e.reason ?? 'natural', natural: e.natural && this.clock.ranToEnd(), hidden: e.hidden === true,
+      { reason: e.reason ?? 'natural', natural: e.natural, hidden: e.hidden === true,
         inFolder: e.inFolder !== false },
       { onEnd: p.onEnd, rangeTarget: this.ab.endTarget(this.clock.maxFrame()), rate: p.rate, tiles: this.compare.count(),
         canGoNext: this.available.nextInFolder },

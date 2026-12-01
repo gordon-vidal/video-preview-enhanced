@@ -2,7 +2,7 @@ import type { EndReason, OnEndMode } from './contracts';
 
 export interface EndFacts {
   readonly reason: EndReason;
-  /** The engine and the session agree that playback ran into the end, not a seek onto it. */
+  /** The engine's fact: playback ran into the end (long enough, while shown), not a seek onto it. */
   readonly natural: boolean;
   readonly hidden: boolean;
   readonly inFolder: boolean;
