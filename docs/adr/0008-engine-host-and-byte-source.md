@@ -6,7 +6,7 @@
 ## Decision
 
 - `media/engine.js` gets an `EngineHost` per decoder instead of the webview's `vscode` object: typed reports
-  (`playing`, `softVideo`, `wcFailed`, `decodeSpeed`), `openBytes(size)` for the file's bytes, and an optional
+  (`playing`, `wcFailed`, `decodeSpeed`), `openBytes(size)` for the file's bytes, and an optional
   `native` capability (native ffmpeg and Live transcode: `nd` commands and host thumbnails), `null` where the host has
   none. The engine hears the native decoder only through typed `native.onReply` events; the page hands raw host
   replies to the decoder's own `VsCodeEngineHost.receive`, so no VS Code message type reaches the engine.

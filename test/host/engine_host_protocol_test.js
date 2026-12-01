@@ -84,15 +84,6 @@ function setup(fields = {}) {
     player.dropBlockReader(0);
   }
 
-  { // Capability report: the picture decodes in WebAssembly (the host may offer ffmpeg); never for native.
-    const { player, posted } = setup({ info: { video: { codec: 'hevc', depth: 10 } }, ensureAudio() {}, pump() {} });
-    player.onConfigured({ video: 'soft', audio: 'none' });
-    assert.deepStrictEqual(posted, [{ type: 'softVideo', codec: 'hevc', depth: 10 }]);
-    const native = setup({ info: { video: { codec: 'hevc' } }, cfg: { native: true }, ensureAudio() {}, pump() {} });
-    native.player.onConfigured({ video: 'soft', audio: 'none' });
-    assert.deepStrictEqual(native.posted, []);
-  }
-
   { // Decoder fallback: WebCodecs sound lagged, the built-in decoder takes over.
     const { player, posted } = setup({ info: { audio: { codec: 'aac' } }, trackOp: () => Promise.resolve() });
     await player.audioToSoft('AudioDecoder fell behind');

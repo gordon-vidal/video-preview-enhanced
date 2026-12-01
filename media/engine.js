@@ -364,7 +364,6 @@ function createEngine(env) {
         return;
       }
       if (this.info.video && this.vmode === 'none') showMessage('The picture uses a codec the built-in decoder does not include.', m.videoError || '');
-      if (this.info.video && this.vmode === 'soft' && !this.cfg.native) host.report({ type: 'softVideo', codec: this.info.video.codec, depth: this.info.video.depth || 8 });
       if (this.info.audio && this.amode === 'none') toast(`No sound: ${this.info.audio.codec} is not in the built-in decoder`);
       if (this.vmode === 'webcodecs') this.makeVideoDecoder();
       if (this.amode === 'webcodecs') this.makeAudioDecoder();

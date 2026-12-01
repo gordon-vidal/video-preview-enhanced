@@ -105,7 +105,7 @@ const DAMAGED = 'damaged_h264_b.mkv'; // 5 s, 30 fps, keyframes every second, no
     P.seek(2.8);
     J.assert(await P.until(() => P.vmode === 'soft' && p.seekTarget === null, 'software video', 15000), `no software fallback after three errors (${errorsLogged(P)} errors, ${P.vmode})`);
     J.assert(P.logs.includes('VideoDecoder keeps failing; decoding the picture in software'), 'fallback was not logged');
-    J.assert(!host.some((m) => m.type === 'wcFailed' || m.type === 'softVideo'), 'video recovery emitted a host notice');
+    J.assert(!host.some((m) => m.type === 'wcFailed'), 'video recovery emitted a host notice');
     const { shown, ends } = watch(P);
     P.play();
     J.assert(await P.until(() => ends.length, 'the end', 15000), `never reached the end (t ${P.time().toFixed(2)} s)`);

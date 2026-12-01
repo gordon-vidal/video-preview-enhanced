@@ -90,7 +90,7 @@ function makeVscode(settings = {}) {
 }
 
 /** What a page's decoder sends for its own clip. */
-const DECODER_MESSAGES = new Set(['readBlock', 'thumb', 'nd', 'frames', 'grabExactFrame', 'exportFrame', 'decodeSpeed', 'wcFailed', 'softVideo']);
+const DECODER_MESSAGES = new Set(['readBlock', 'thumb', 'nd', 'frames', 'grabExactFrame', 'exportFrame', 'decodeSpeed', 'wcFailed']);
 
 function load({ settings, env, setup, state: sharedState } = {}) {
   // As in the real-VS-Code test profiles: the setup guide does not open by itself unless a test asks for it.

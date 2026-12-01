@@ -148,7 +148,6 @@ async function expectNaturalEnd(P, duringPlayback) {
     await withVideo({ supported: false }, async (P, fake) => {
       assert.equal(P.vmode, 'soft');
       assert.equal(fake.decoders.length, 0);
-      assert.deepEqual(host.filter((m) => m.type === 'softVideo'), [{ type: 'softVideo', codec: 'vp8', depth: 8 }]);
       await P.expectFrame(0, 'software picture matches ffmpeg');
     }, { onHostMessage: (message) => host.push(message) });
   });
