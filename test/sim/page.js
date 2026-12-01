@@ -9,7 +9,6 @@ const path = require('path');
 const S = require('../../media/player-state');
 const PUI = require('../../media/player-ui');
 const EngineAdapter = require('../../media/player-engine-adapter');
-const HostAdapter = require('../../media/player-host-adapter');
 const U = require('../../media/player-unified');
 const { unifiedHtml } = require('../../src/unified-html');
 const { createDom, Element: FakeElement, Node: FakeNode, listenerCensus } = require('../host/fake-dom');
@@ -102,7 +101,7 @@ function createPage(o) {
   const boot = () => U.boot({
     doc: dom.doc, win, vscode, createPlayer: o.realFrames ? undefined : factory,
     widgets: o.realFrames ? { ...WIDGETS, VpeFramePlayer: require('../../media/frame-player') } : WIDGETS,
-    stateApi: S, engineApi: EngineAdapter, hostApi: HostAdapter, uiApi: PUI,
+    stateApi: S, engineApi: EngineAdapter, uiApi: PUI,
   });
   let app;
   try { app = boot(); } catch (e) { restore(); throw e; }

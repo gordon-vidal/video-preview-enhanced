@@ -31,3 +31,10 @@ export type { Cue, TextCue, BitmapCue, BitmapRect, StyledRun, CueLine, CuePositi
 export { parse, parseSrt, parseVtt, parseAss, parseTime, decode, detectFormat, embeddedCue } from './subtitles/parse';
 export type { ParsedSubtitles, SubtitleFormat, EmbeddedTextPacket } from './subtitles/parse';
 export { languageName, matchesUiLanguage, channelLabel } from './subtitles/language';
+export { VsCodeWebviewPort } from './VsCodeWebviewPort';
+export type { VsCodeApi, VsCodeWebviewPortOptions, PageTag } from './VsCodeWebviewPort';
+export { VsCodePagePlatform } from './VsCodePagePlatform';
+export type { VsCodePagePlatformOptions, VisibilitySource } from './VsCodePagePlatform';
+export type { PageState, TimerPort } from './PageStateStore';
+export type { FolderHandoffOffer, HandoffId } from './FolderHandoff';
+export { sharedPrefsOf } from './PagePrefs';

@@ -3,7 +3,6 @@
 const S = require('../../media/player-state');
 const PUI = require('../../media/player-ui');
 const EngineAdapter = require('../../media/player-engine-adapter');
-const HostAdapter = require('../../media/player-host-adapter');
 const U = require('../../media/player-unified');
 const { unifiedHtml } = require('../../src/unified-html');
 const { createDom, Element: FakeElement, Node: FakeNode } = require('./fake-dom');
@@ -126,7 +125,7 @@ function withPage(fn, {
     const app = U.boot({
       doc: dom.doc, win: dom.win, vscode, ...(defaultFactory ? {} : { createPlayer: factory }),
       widgets: { ...widgets(), ...extraWidgets },
-      stateApi: S, engineApi, hostApi: HostAdapter, uiApi, ...(pageClock ? { clock: pageClock } : {}),
+      stateApi: S, engineApi, uiApi, ...(pageClock ? { clock: pageClock } : {}),
     });
     return settle(() => fn({ ...dom, app, posted, send, made, vscode, frames, rafQueue }), () => app.dispose());
   });

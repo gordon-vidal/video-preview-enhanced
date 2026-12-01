@@ -20,9 +20,10 @@ const simTests = fs.existsSync(simDir) ? fs.readdirSync(simDir).filter((f) => f.
 const PLAYBACK_SRC = ['media/playback', 'media/dist/playback-core.js'];
 const PAGE_SIM_SRC = [
   ...PLAYBACK_SRC, 'media/player-unified.js', 'media/player-subs.js', 'media/player-tool-hosts.js', 'media/player-probe.js',
-  'media/player-ui.js', 'media/player-state.js', 'media/player-engine-adapter.js',
-  'test/sim', 'test/lib/virtual-clock.js', 'test/host/fake-dom.js',
+  'media/player-ui.js', 'media/player-ui-lifecycle.js', 'media/player-state.js', 'media/player-engine-adapter.js',
+  'media/session', 'media/dist/session-core.js', 'test/sim', 'test/lib/virtual-clock.js', 'test/host/fake-dom.js',
 ];
+const PAGE_SIMS = new Set(['page_sim_test.js', 'walk_sim_test.js', 'session_policy_sim_test.js', 'platform_sim_test.js']);
 const HOST_ARGS = {
   // Tests that check files given on the command line: the generated case clips.
   'avi_scan_test.js': ['test/media/cases/s_mjpeg.avi', 'test/media/cases/s_xvid.avi', 'test/media/containers/h264_aac.avi'],
@@ -215,7 +216,7 @@ const limits = (f) => ({ timeout: TIMEOUTS[f] || DEFAULT_TIMEOUT, stall: STALLS[
 
 const unit = [
   ...hostTests.map((f) => ({ file: rel('test/host', f), args: HOST_ARGS[f], media: HOST_MEDIA[f], needs: HOST_NEEDS[f] })),
-  ...simTests.map((f) => ({ file: rel('test/sim', f), ...(f === 'page_sim_test.js' || f === 'walk_sim_test.js' || f === 'session_policy_sim_test.js' ? { sources: PAGE_SIM_SRC } : {}) })),
+  ...simTests.map((f) => ({ file: rel('test/sim', f), ...(PAGE_SIMS.has(f) ? { sources: PAGE_SIM_SRC } : {}) })),
   { file: 'test/engine/unit.js', sources: [...PLAYBACK_SRC, 'media/engine.js', 'media/codec-utils.js', 'media/decoder-boot.js', 'media/platform', 'media/dist/platform-core.js', 'media/gl-renderer.js', 'media/pool.js', 'media/timestretch.js', 'media/membudget.js', 'media/decoder-worker.js'] },
   { file: 'test/inspect/inspect_test.js', sources: ['media/inspect.js'] },
   { file: 'test/subtitles/run.js', sources: ['media/session/subtitles'] },

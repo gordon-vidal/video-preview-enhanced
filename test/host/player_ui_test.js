@@ -565,8 +565,9 @@ const withGlobals = (dom, fn) => {
     // The real #bar buttons drive the state; their clicks do not reach the stage.
     $('play').querySelector('svg').fire('click');
     assert.strictEqual(tab().playing, true, 'a click on #play (its icon, bubbling to the button) toggles playback');
-    assert.strictEqual(timers().length, 1, 'one playback clock');
-    timers()[0].fn();
+    const clocks = timers().filter((t) => t.ms === 42);
+    assert.strictEqual(clocks.length, 1, 'one playback clock');
+    clocks[0].fn();
     assert.strictEqual(tab().frame, 49, 'the clock advances one frame while playing');
     $('prev').fire('click');
     assert.deepStrictEqual([tab().playing, tab().frame], [false, 48], '#prev pauses and steps back');
@@ -1715,7 +1716,7 @@ for (const key of Object.keys(SCENARIOS)) {
   // checkJs (tools/check-js.js) covers the controller, its modules and the production adapters.
   const checked = JSON.parse(fs.readFileSync(path.join(ROOT, 'tsconfig.check.json'), 'utf8')).files;
   for (const f of ['player-ui.js', 'player-ui-tiles.js', 'player-ui-input.js', 'player-ui-tools.js', 'player-ui-lifecycle.js',
-    'player-engine-adapter.js', 'player-host-adapter.js']) assert.ok(checked.includes(`media/${f}`), `tsconfig.check.json checks media/${f}`);
+    'player-engine-adapter.js']) assert.ok(checked.includes(`media/${f}`), `tsconfig.check.json checks media/${f}`);
   // Multi-pointer guard on bindSplitDivider: a second pointer cannot hijack or terminate an active drag.
   {
     const el = createDom('<div id="d" role="slider" tabindex="0"></div>').$('d');
@@ -1804,7 +1805,7 @@ async function phase34() {
   await mountTools({ tiles: ['clip-0'] }, async ({ ui, host, key, $, dom }) => {
     const n = ui.parts.notices;
     assert.ok(n && ui.parts.insp && ui.parts.subs && ui.parts.frameExport, 'the tool controllers are mounted');
-    assert.ok(ui.parts.prefsSync && ui.parts.gotoResume && ui.parts.railCtl && ui.parts.overlay && ui.parts.bridge, 'and the lifecycle ones');
+    assert.ok(ui.parts.platform && ui.parts.gotoResume && ui.parts.overlay, 'and the lifecycle ones');
     key('w');
     assert.strictEqual($('notice').hidden, false, 'W first offers the full-resolution picture (exactTool)');
     assert.match($('noticeText').textContent, /^Playing at 1280×720 \(8-bit\)/, 'media/reduced-res-notice.js words it');

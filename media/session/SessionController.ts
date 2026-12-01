@@ -577,7 +577,7 @@ export class SessionController implements ISessionController {
   }
 
   private toast(text: string, ms?: number): void {
-    // Capped at 10 s like media/player-host-adapter.js MAX_TOAST_MS.
+    // Capped at 10 s like VsCodeWebviewPort capToast.
     this.ui.toasts.show(text, ms !== undefined && Number.isFinite(ms) && ms > 0 ? Math.min(10000, Math.round(ms)) : undefined);
   }
 

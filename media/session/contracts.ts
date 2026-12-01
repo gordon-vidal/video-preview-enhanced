@@ -74,6 +74,7 @@ export interface PlatformCapabilities {
   readonly folderRail: boolean;
   readonly nativeFfmpeg: boolean;
   readonly liveTranscode: boolean;
+  readonly urlStreams: boolean;
   readonly fullscreen: boolean;
   readonly clipboard: boolean;
   readonly maxVideos: number;
@@ -520,6 +521,105 @@ export interface IPlatformHost {
 export interface IMessageHost extends IPlatformHost {
   /** The event it became, already delivered to subscribers; null when the message is not one. */
   receive(message: unknown): HostEvent | null;
+}
+
+export type TimeMode = 0 | 1 | 2;
+
+export interface SharedPlaybackPrefs {
+  readonly volume?: number;
+  readonly rate?: number;
+  readonly muted?: boolean;
+  readonly timeMode?: TimeMode;
+  /** null: back to the stepButtons setting. */
+  readonly stepSize?: StoredValue;
+  readonly subSize?: number;
+  readonly subBg?: SubtitleBackground;
+}
+
+export interface LivePrefs {
+  readonly autoplay?: boolean;
+  readonly jump?: { readonly [key: string]: StoredValue };
+  readonly stepButtons?: 'frame' | 'jump';
+  readonly transcode?: string;
+  readonly transcodeMaxBitrate?: number;
+  readonly transcodeResolution?: number;
+}
+
+/** `frame` is 0-based here; frame links on the wire and in URLs count from 1. */
+export type OpenLink =
+  | { readonly kind: 'frame'; readonly frame: number; readonly mode?: string }
+  | { readonly kind: 'time'; readonly seconds: number; readonly mode?: string }
+  | { readonly kind: 'layout'; readonly mode: string };
+
+export interface FolderCarry {
+  readonly onEnd: OnEndMode | null;
+  readonly rail: { readonly [key: string]: StoredValue } | null;
+}
+
+export interface FolderClipMeta {
+  readonly duration: number;
+  readonly width: number;
+  readonly height: number;
+  readonly codec: string;
+}
+
+export interface TileSizeReport {
+  readonly w: number;
+  readonly h: number;
+  readonly n: number;
+  readonly layout: string;
+  readonly zoom: number;
+  readonly rate: number;
+  readonly actual: boolean;
+  readonly tiles?: readonly { readonly clipId: ClipId; readonly w: number; readonly h: number }[];
+}
+
+export type SavedPage = { readonly [key: string]: StoredValue };
+
+export type PageEvent =
+  /** Another view changed the shared prefs: apply them without publishing them again. */
+  | { readonly type: 'sharedPrefs'; readonly prefs: SharedPlaybackPrefs }
+  | { readonly type: 'livePrefs'; readonly prefs: LivePrefs }
+  | { readonly type: 'goto'; readonly link: OpenLink }
+  /** Delivered once the clip is ready; the host hears back after every listener ran. */
+  | { readonly type: 'folderHandoff'; readonly carry: FolderCarry | null; readonly fromAutoNext: boolean }
+  | { readonly type: 'pauseForTest' }
+  | { readonly type: 'hidden' }
+  /** The page goes away: its owner disposes now, flushing what it still has to save first. */
+  | { readonly type: 'pageHide' };
+
+export interface PageLaunch {
+  readonly link: OpenLink | null;
+  readonly folder: FolderCarry | null;
+}
+
+export interface IPageStateStore {
+  load(): SavedPage;
+  saveSoon(snapshot: SavedPage): void;
+  /** Without a snapshot: the waiting one, if any. Unchanged state is not written again. */
+  saveNow(snapshot?: SavedPage): boolean;
+  readonly pending: boolean;
+}
+
+export interface IFolderPort {
+  /** A new clip shows: the rail hears its facts (when given), and a waiting handoff is delivered. */
+  clipReady(meta?: FolderClipMeta): void;
+}
+
+export interface IPagePlatform {
+  readonly capabilities: Readonly<PlatformCapabilities>;
+  readonly launch: PageLaunch;
+  readonly state: IPageStateStore;
+  /** null without capabilities.folderRail. */
+  readonly folder: IFolderPort | null;
+  ready(): void;
+  /** False when nothing changed: nothing is sent, which also stops the echo of applied sharedPrefs. */
+  publishPrefs(prefs: SharedPlaybackPrefs): boolean;
+  seedPrefs(prefs: SharedPlaybackPrefs): void;
+  /** `read` runs when the size settled; an unchanged size is not reported again. */
+  reportTileSize(read: () => TileSizeReport | null, fast: boolean): void;
+  subscribe(listener: (event: PageEvent) => void): () => void;
+  dispose(): void;
 }
 
 export interface IByteSource {

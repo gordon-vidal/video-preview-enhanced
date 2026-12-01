@@ -1,0 +1,222 @@
+'use strict';
+// The page's VS Code lifecycle as src/ sees it: the messages it posts (byte for byte, as JSON) and the webview state
+// it saves, for the ready handshake, shared and live prefs, the folder rail handoff, frame links, hiding and pagehide.
+const assert = require('assert');
+const { withPage } = require('./page');
+const { createRunner } = require('./runner');
+
+const { test, done } = createRunner('platform_sim');
+
+const clip = (id, fps = 30, frames = 90) => ({ id, name: `${id.toLowerCase()}.mp4`, fps, frames, width: 1280, height: 720 });
+const A = clip('A');
+const TAG = { page: 7, boot: 1 };
+/** What the page posted since the last call, without log lines. */
+const take = (page) => page.posted.splice(0).filter((m) => m.type !== 'log');
+const saved = (page) => page.app.host.storage.getState();
+const toastText = (page) => page.doc.getElementById('toast').textContent;
+const SESSION_PREFS = (o = {}) => ({ 'vpe.session.prefs': {
+  rate: 1, volume: 0.85, muted: false, onEnd: 'off', picture: 'fit', transcode: 'auto', railWidth: 240, railColumns: 1,
+  railLayout: 'list', subSize: 100, subBg: 'outline', ...o,
+} });
+const SUBS = { clip: 'A', sel: null, lastOn: null, delayMs: 0 };
+
+test('ready: the boot posts the tiles, then one ready with the page origin, tagged with page and boot', () => {
+  withPage('ready', { clips: [A] }, (page) => {
+    assert.deepStrictEqual(take(page), [
+      { type: 'tiles', tiles: ['A'], current: 'A', ...TAG },
+      { type: 'ready', origin: 'vscode-webview://test', ...TAG },
+    ]);
+  });
+});
+
+test('open: the position, the folder rail seed and the tile size, once each', () => {
+  withPage('open', { clips: [A] }, (page) => {
+    take(page);
+    page.open().settle();
+    assert.deepStrictEqual(take(page), [
+      { type: 'pos', clipId: 'A', t: 0, d: 3, ...TAG },
+      { type: 'rail', op: 'self', duration: 3, width: 1280, height: 720, codec: 'h264', ...TAG },
+      { type: 'tileSize', tile: { w: 658, h: 370, n: 1, layout: 'grid', zoom: 1, rate: 1, actual: false }, ...TAG },
+    ]);
+    assert.deepStrictEqual(saved(page), {
+      volume: 0.85, rate: 1, muted: false, timeMode: 0, stepSize: 'frame', subSize: 100, subBg: 'outline',
+      clipId: 'A', time: 0, dismissals: {}, subs: SUBS,
+    });
+  });
+});
+
+test('delayed prefs: shared prefs before the clip opened apply quietly, are saved, and are not posted back', () => {
+  withPage('delayed-prefs', { clips: [A] }, (page) => {
+    take(page);
+    page.send({ type: 'playbackPrefs', prefs: { volume: 0.5, rate: 1.5, subSize: 120, bogus: 1 } });
+    assert.deepStrictEqual(take(page), [
+      { type: 'rail', op: 'self', duration: 3, width: 1280, height: 720, codec: '', ...TAG },
+    ], 'the redraw seeds the rail before the decoder knows the codec');
+    page.open().settle();
+    const sent = take(page);
+    assert.deepStrictEqual(sent.filter((m) => m.type === 'playbackPrefs' || m.type === 'rail'), [], 'no echo, no second seed');
+    assert.strictEqual(sent.find((m) => m.type === 'tileSize').tile.rate, 1.5, 'the tile size carries the shared rate');
+    const p = page.ui.getPrefs();
+    assert.deepStrictEqual([p.volume, p.rate, p.subSize], [0.5, 1.5, 120]);
+    assert.deepStrictEqual({ ...saved(page), session: undefined }, {
+      volume: 0.5, rate: 1.5, muted: false, timeMode: 0, stepSize: 'frame', subSize: 120, subBg: 'outline',
+      clipId: 'A', time: 0, dismissals: {}, subs: SUBS, session: undefined,
+    });
+  });
+});
+
+test('live prefs: a settings change applies without a message back; an empty one changes nothing', () => {
+  withPage('live-prefs', { clips: [A] }, (page) => {
+    page.open().settle();
+    take(page);
+    page.send({ type: 'prefs', prefs: { autoplay: true, transcode: 'always', stepButtons: 'jump' } });
+    page.send({ type: 'prefs', prefs: {} });
+    page.advance(1000);
+    assert.deepStrictEqual(take(page), []);
+    const p = page.ui.getPrefs();
+    assert.deepStrictEqual([p.autoplay, p.transcodeMode], [true, 'always']);
+  });
+});
+
+test('publish: a volume change posts the shared prefs once and saves them at once', () => {
+  withPage('publish', { clips: [A] }, (page) => {
+    page.open().settle();
+    take(page);
+    page.act('volume', 0.3);
+    assert.deepStrictEqual(take(page), [{
+      type: 'playbackPrefs', volume: 0.3, rate: 1, timeMode: 0, subSize: 100, subBg: 'outline', stepSize: 'frame', ...TAG,
+    }]);
+    assert.strictEqual(saved(page).volume, 0.3);
+    page.act('volume', 0.3);
+    assert.deepStrictEqual(take(page), [], 'the same volume posts nothing');
+    page.act('volume', 0);
+    assert.deepStrictEqual(take(page), [{
+      type: 'playbackPrefs', volume: 0, rate: 1, timeMode: 0, muted: true, subSize: 100, subBg: 'outline',
+      stepSize: 'frame', ...TAG,
+    }], 'volume 0 mutes, and only then is muted posted');
+  });
+});
+
+test('next clip: a folder rail handoff before the clip is ready waits; ready applies it once and answers', () => {
+  withPage('handoff', { clips: [A] }, (page) => {
+    take(page);
+    page.send({ type: 'railHandoff', id: 3, rail: { folder: 'x' }, onEnd: 'next', fromAutoNext: true });
+    assert.deepStrictEqual(take(page).filter((m) => m.type === 'railAdopted'), [], 'not before the clip is ready');
+    page.open();
+    page.advance(200);
+    const adopted = take(page).filter((m) => m.type === 'railAdopted');
+    assert.deepStrictEqual(adopted, [{ type: 'railAdopted', id: 3, ok: true, ...TAG }]);
+    assert.strictEqual(page.ui.getPrefs().onEnd, 'next', 'the carried end action');
+    assert.strictEqual(page.tab().playing, true, 'Autoplay next plays the new clip from the start');
+    page.send({ type: 'railHandoff', id: 4, rail: { folder: 'x' }, fromAutoNext: false });
+    assert.deepStrictEqual(take(page).filter((m) => m.type === 'railAdopted'), [{ type: 'railAdopted', id: 4, ok: true, ...TAG }],
+      'a ready clip answers at once');
+  });
+});
+
+test('next clip: railHandoffCancel drops only the matching waiting handoff', () => {
+  withPage('handoff-cancel', { clips: [A] }, (page) => {
+    page.send({ type: 'railHandoff', id: 5, rail: { folder: 'x' }, fromAutoNext: false });
+    page.send({ type: 'railHandoffCancel', id: 4 });
+    page.send({ type: 'railHandoffCancel', id: 5 });
+    page.open().settle();
+    assert.deepStrictEqual(take(page).filter((m) => m.type === 'railAdopted'), []);
+    assert.strictEqual(page.ui.getPrefs().onEnd, 'off');
+  });
+});
+
+test('stale messages: a message for another page or boot changes nothing', () => {
+  withPage('stale', { clips: [A] }, (page) => {
+    page.open().settle();
+    take(page);
+    page.dom.win.fire('message', { data: { type: 'playbackPrefs', prefs: { volume: 0.2 }, page: 7, boot: 2 } });
+    page.dom.win.fire('message', { data: { type: 'goto', frame: 40, page: 8, boot: 1 } });
+    page.settle();
+    assert.deepStrictEqual(take(page), []);
+    assert.strictEqual(page.ui.getPrefs().volume, 0.85);
+    assert.strictEqual(page.tab().frame, 0);
+  });
+});
+
+test('frame link: a goto message lands paused on its frame and says so; a #frame= fragment does on boot', () => {
+  withPage('frame-link', { clips: [clip('A', 30, 300)] }, (page) => {
+    page.open().settle();
+    page.send({ type: 'goto', frame: 31 });
+    page.settle();
+    assert.deepStrictEqual([page.tab().frame, page.tab().playing], [30, false]);
+    assert.match(toastText(page), /Frame 31/);
+    page.dom.win.location = { origin: 'vscode-webview://test', hash: '#frame=61' };
+    page.reboot().open().settle();
+    assert.deepStrictEqual([page.tab().frame, page.tab().playing], [60, false]);
+  });
+});
+
+test('hidden: a page that hides reports its position; one shown again does not', () => {
+  withPage('hidden', { clips: [A] }, (page) => {
+    page.open().settle();
+    page.act('seek', 30);
+    page.settle();
+    take(page);
+    page.doc.visibilityState = 'hidden';
+    page.doc.fire('visibilitychange');
+    page.doc.visibilityState = 'visible';
+    page.doc.fire('visibilitychange');
+    assert.deepStrictEqual(take(page), [{ type: 'pos', clipId: 'A', t: 1, d: 3, ...TAG }]);
+  });
+});
+
+test('dispose before a pending save: pagehide saves the newest snapshot, posts the final position, then nothing', () => {
+  withPage('pagehide-save', { clips: [A] }, (page) => {
+    page.open().settle();
+    page.act('volume', 0.3);
+    page.act('seek', 45);
+    page.settle();
+    take(page);
+    assert.strictEqual(saved(page).time, 1.5);
+    page.act('seek', 60);
+    page.frames(2);
+    assert.strictEqual(saved(page).time, 1.5, 'the save waits');
+    take(page);
+    page.dom.win.fire('pagehide');
+    assert.deepStrictEqual(take(page), [{ type: 'pos', clipId: 'A', t: 2, d: 3, ...TAG }]);
+    assert.deepStrictEqual(saved(page), {
+      volume: 0.3, rate: 1, muted: false, timeMode: 0, stepSize: 'frame', subSize: 100, subBg: 'outline',
+      clipId: 'A', time: 2, dismissals: {}, subs: SUBS, session: SESSION_PREFS({ volume: 0.3 }),
+    });
+    assert.ok(page.app.isDisposed());
+    page.send({ type: 'goto', frame: 10 });
+    page.send({ type: 'railHandoff', id: 9, rail: {}, fromAutoNext: false });
+    page.dom.win.fire('pagehide');
+    page.advance(1000);
+    assert.deepStrictEqual(take(page), []);
+    assert.deepStrictEqual({ timers: page.clock.pending(), frames: page.clock.pendingFrames() }, { timers: 0, frames: 0 });
+  });
+});
+
+test('restore: a new page reads the saved prefs and resumes at the saved time', () => {
+  withPage('restore', { clips: [clip('A', 30, 300)] }, (page) => {
+    page.open().settle();
+    page.act('volume', 0.4);
+    page.act('seek', 120);
+    page.settle();
+    page.reboot().open().settle();
+    assert.strictEqual(page.ui.getPrefs().volume, 0.4);
+    assert.strictEqual(page.tab().frame, 120);
+    assert.match(toastText(page), /Resumed at/);
+  });
+});
+
+test('pauseForTest: pauses a playing page with a toast; a paused one stays quiet', () => {
+  withPage('pause-for-test', { clips: [clip('A', 30, 300)] }, (page) => {
+    page.open().settle();
+    page.send({ type: 'pauseForTest' });
+    assert.doesNotMatch(toastText(page), /ffmpeg is tested/);
+    page.act('playPause');
+    page.advance(200);
+    page.send({ type: 'pauseForTest' });
+    assert.strictEqual(page.tab().playing, false);
+    assert.match(toastText(page), /Paused while ffmpeg is tested/);
+  });
+});
+
+done();
