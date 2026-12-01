@@ -1,5 +1,4 @@
 'use strict';
-const { effectiveRemoteName } = require('./link-sim');
 
 // checkJs: start
 /**
@@ -43,7 +42,7 @@ function createOffers(deps) {
   }
 
   async function maybeOnboard() {
-    const base = { state: globalState.get(decide.ONBOARD_KEY), remote: effectiveRemoteName(vscode), trusted: vscode.workspace.isTrusted, pending: popupPending(), shownThisSession: onboardShown > 0 };
+    const base = { state: globalState.get(decide.ONBOARD_KEY), remote: host().policyRemoteName, trusted: vscode.workspace.isTrusted, pending: popupPending(), shownThisSession: onboardShown > 0 };
     if (!decide.shouldOnboard({ ...base, toolsInstalled: false })) { onboardingDecisions++; return; }
     onboardPending = true;
     let decided = false;
@@ -73,7 +72,7 @@ function createOffers(deps) {
     const t = await tools();
     const ok = decide.shouldHint({
       hint: globalState.get(decide.HINT_KEY), onboard: globalState.get(decide.ONBOARD_KEY), now: Date.now(), shownThisSession: hintShown, toolsInstalled: !!t,
-      remote: effectiveRemoteName(vscode), trusted: vscode.workspace.isTrusted, slowRun: sess.slowRun, ratio: sample.ratio,
+      remote: host().policyRemoteName, trusted: vscode.workspace.isTrusted, slowRun: sess.slowRun, ratio: sample.ratio,
     });
     if (!ok) return;
     hintShown = true;
@@ -89,7 +88,7 @@ function createOffers(deps) {
 
   async function maybeOfferProbe(/** @type {any} */ sess, /** @type {{ ratio: number, native?: boolean }} */ sample) {
     if (probeOfferShown || popupPending() || probeRunning()) return;
-    const remote = effectiveRemoteName(vscode);
+    const remote = host().policyRemoteName;
     if (remote || !vscode.workspace.isTrusted) return; // never run ffmpeg -version to learn what shouldOfferProbe says anyway
     const t = await tools();
     const ctx = {
