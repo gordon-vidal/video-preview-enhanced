@@ -15,6 +15,7 @@ const { createLinkSimulator } = require('../../src/link-sim');
 const spawn = cp.spawn;
 const children = [];
 let killAfterOutput = false;
+let exportOutput = null;
 let killRepeats = 0; // more ffmpeg children after the next one that die the same way (a fault that comes back)
 cp.spawn = (cmd, args, options) => {
   const fault = cmd === ffmpeg && killAfterOutput;
@@ -23,7 +24,7 @@ cp.spawn = (cmd, args, options) => {
     else killAfterOutput = false;
   }
   const paced = fault ? ['-re', ...args] : args;
-  const exportProgress = fault && !/^(pipe:\d*|-)$/.test(args.at(-1));
+  const exportProgress = fault && args.at(-1) === exportOutput;
   if (exportProgress) paced.unshift('-progress', 'pipe:1', '-stats_period', '0.05');
   const proc = spawn(cmd, paced, options);
   const record = { proc, closed: new Promise((resolve) => proc.once('close', resolve)), killed: false };
@@ -160,6 +161,7 @@ async function nativeFault(file, faults) {
 async function exportFault(file, dir) {
   const source = await inspectSource(tools, file, { a: 0, b: 5, early: 0 });
   const output = path.join(dir, 'stage.mp4');
+  exportOutput = output;
   const settings = { exact: false };
   await killed(() => assert.rejects(makeClip(tools, file, output, source, settings), /Native ffmpeg did not complete/));
   await fs.promises.rm(output, { force: true });
