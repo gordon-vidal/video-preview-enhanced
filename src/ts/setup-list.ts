@@ -84,7 +84,6 @@ function brokenText(broken: BrokenChoice, host: HostContext): string {
     : `The downloaded ffmpeg (${broken.ffmpeg}) does not run ${where(host)}: download it again or pick another`;
 }
 
-/** The entries of "Video Preview: Set up ffmpeg" for the host the extension runs on. */
 export function setupList(o: SetupListInput): SetupList {
   const { host, tools: t, download } = o;
   const remote = host.kind === 'remote';

@@ -145,7 +145,6 @@ class SetupPrompt {
       if (this.current === mine) this.current = null;
     }
   }
-  /** The same as "Don't Show Again" for this host (Skip on the setup guide's ffmpeg step). */
   declineHere() {
     return this.storeAnswer(this.deps.host(), NEVER);
   }

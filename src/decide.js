@@ -151,9 +151,9 @@ function recordSpeed(speeds, sample, now = Date.now()) {
   return all;
 }
 
-const HINT_SLOW_SAMPLES = 2; // consecutive slow samples (about 3 s each) before the GPU test offer
+const PROBE_SLOW_SAMPLES = 2; // consecutive slow samples, about 3 s each
 // One sample this far below real time is enough: 4K HEVC/AV1/VP9 in WebAssembly run at 0.05-0.2x.
-const HINT_HOPELESS = 0.5;
+const PROBE_HOPELESS = 0.5;
 
 // The GPU test never runs by itself (docs/PRODUCT.md).
 const PROBE_OFFER_KEY = 'videoPreviewEnhanced.gpuTestOffer';
@@ -166,7 +166,7 @@ function shouldOfferProbe(ctx) {
   if (ctx.offer && ctx.offer.never) return false;
   if (ctx.shownThisSession || !ctx.toolsInstalled || ctx.probeRecord || ctx.gpu === false) return false;
   if (ctx.remote || !ctx.trusted || ctx.pending || ctx.running) return false;
-  return ctx.slowRun >= HINT_SLOW_SAMPLES || (ctx.slowRun >= 1 && ctx.ratio > 0 && ctx.ratio < HINT_HOPELESS);
+  return ctx.slowRun >= PROBE_SLOW_SAMPLES || (ctx.slowRun >= 1 && ctx.ratio > 0 && ctx.ratio < PROBE_HOPELESS);
 }
 
 function afterProbeOffer(offer, answer, now = Date.now()) {
@@ -202,5 +202,5 @@ module.exports = {
   decide, webcodecsPlays, nativeEstimate, nativeMethod, vendorMethod, transportFps, streamHeight, FRAME_SERVER_HEIGHT, FRAME_SERVER_BPS, TRANSPORT_BPS, defaultMethod, probeEntry, videoClass, builtinSpeed,
   shouldOfferProbe, afterProbeOffer, PROBE_OFFER_KEY, PROBE_OFFER_TEXT, PROBE_OFFER_RUN, PROBE_OFFER_LATER, PROBE_OFFER_NEVER,
   recordSpeed, describe, failedBefore, addFailed,
-  SPEED_KEY, FAILED_KEY, HINT_SLOW_SAMPLES, HINT_HOPELESS,
+  SPEED_KEY, FAILED_KEY,
 };

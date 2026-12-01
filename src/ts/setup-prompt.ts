@@ -179,7 +179,6 @@ export class SetupPrompt implements Disposable {
     }
   }
 
-  /** The same as "Don't Show Again" for this host (Skip on the setup guide's ffmpeg step). */
   declineHere(): Promise<void> {
     return this.storeAnswer(this.deps.host(), NEVER);
   }
