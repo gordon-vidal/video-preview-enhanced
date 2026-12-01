@@ -114,7 +114,7 @@ function createOffers(deps) {
 
   async function maybeOfferRemoteFfmpeg(/** @type {{ name: string }} */ sess, /** @type {{ codec?: unknown }} */ m = {}) {
     // The real window, not the simulated one: this downloads a Linux build into the remote host's extension folder.
-    const { remoteName: remote, hostKey: key, hostname: name } = host();
+    const { remoteName: remote, hostKey: key, label: name } = host();
     const c = config();
     const ctx = () => ({
       remote, platform: hostPlatform(), arch: hostArch(), trusted: vscode.workspace.isTrusted,

@@ -332,7 +332,7 @@ async function downloadManaged(build) {
   const abort = new AbortController();
   let res = null;
   try {
-    res = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Downloading ${build.label}${remote ? ` on ${host().hostname}` : ''}`, cancellable: true }, async (progress, token) => {
+    res = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Downloading ${build.label}${remote ? ` on ${host().label}` : ''}`, cancellable: true }, async (progress, token) => {
       let last = 0;
       token.onCancellationRequested(() => abort.abort());
       const onProgress = (fr) => {
@@ -358,27 +358,27 @@ async function downloadManaged(build) {
 }
 
 async function downloadRemoteFfmpeg() {
-  const { hostname } = host();
+  const { label: where } = host();
   setup.setAgentFor(proxyAgent());
   let build;
   try {
-    build = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Video Preview: finding the ffmpeg build for ${hostname}…` },
+    build = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Video Preview: finding the ffmpeg build for ${where}…` },
       () => remoteff.chooseRemoteBuild(hostArch(), { base: buildBase(), detect: machine }));
   } catch (e) {
     log(`remote ffmpeg: no build: ${e.stack || e}`);
-    vscode.window.showErrorMessage(`Video Preview: no ffmpeg download for ${hostname}: ${e.message}${proxy.looksBlocked(e) ? ' (behind a proxy? set "http.proxy")' : ''}. Install ffmpeg there, or set "videoPreviewEnhanced.ffmpegPath".`);
+    vscode.window.showErrorMessage(`Video Preview: no ffmpeg download for ${where}: ${e.message}${proxy.looksBlocked(e) ? ' (behind a proxy? set "http.proxy")' : ''}. Install ffmpeg there, or set "videoPreviewEnhanced.ffmpegPath".`);
     return;
   }
   let res;
   try { res = await downloadManaged(build); } catch (e) {
     log(`remote ffmpeg: download failed: ${e.stack || e}`);
-    vscode.window.showErrorMessage(`Video Preview: the ffmpeg download on ${hostname} failed: ${e.message}`);
+    vscode.window.showErrorMessage(`Video Preview: the ffmpeg download on ${where} failed: ${e.message}`);
     return;
   }
   if (!res) return;
   locator.refresh();
   const nt = await tools();
-  vscode.window.showInformationMessage(nt ? `Video Preview: ffmpeg ready on ${hostname} (${nt.version.replace(/ Copyright.*/, '')}). Live transcode uses it from now on.` : `Video Preview: ffmpeg was downloaded on ${hostname} but does not run there; see the output log.`);
+  vscode.window.showInformationMessage(nt ? `Video Preview: ffmpeg ready on ${where} (${nt.version.replace(/ Copyright.*/, '')}). Live transcode uses it from now on.` : `Video Preview: ffmpeg was downloaded on ${where} but does not run there; see the output log.`);
   reloadViewers('ffmpeg changed');
 }
 
@@ -396,7 +396,7 @@ function maybeShowDriverNotice(t, enc, nvidiaDriver) {
   globalState.update(DRIVER_NOTICE_KEY, seen).then(undefined, () => {});
   const here = host();
   const model = driverNoticeUi.driverNotice({
-    notice, installedDriver: nvidiaDriver, host: here.kind === 'remote' ? here.hostname : null, otherGpuEncoder: !!enc.hw,
+    notice, installedDriver: nvidiaDriver, host: here.kind === 'remote' ? here.label : null, otherGpuEncoder: !!enc.hw,
   });
   log(`[live transcode] ${model.text}${notice.requiredApi && notice.foundApi ? ` (NVENC API ${notice.requiredApi} vs ${notice.foundApi})` : ''}`);
   driverNoticeUi.showDriverNotice(vscode, model, { setupFfmpeg: () => setupFfmpeg({ driverNotice: notice }) }).catch((e) => log(`driver notice: ${e.stack || e}`));

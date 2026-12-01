@@ -1,3 +1,4 @@
+import type { Disposable } from './disposable';
 import type { HostContext } from './host-context';
 import type { ShellAnswer } from './login-shell';
 import { FileTrust, UsualFolders, dirOf, type Env, type LocatorFs, type Place, type ToolPair } from './ffmpeg-places';
@@ -27,10 +28,6 @@ export type LocatorState<T extends CheckedTools> =
 export interface LocatorChange<T extends CheckedTools> {
   readonly previous: LocatorState<T>;
   readonly current: LocatorState<T>;
-}
-
-export interface Disposable {
-  dispose(): void;
 }
 
 export interface PairMemory {
