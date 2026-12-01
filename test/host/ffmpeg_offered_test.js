@@ -44,8 +44,8 @@ const { load } = require('./mock_vscode');
 
     let s = await run(undefined);
     assert.strictEqual(lists.length, 1, 'the setup list');
-    assert.deepStrictEqual(lists[0].map((i) => i.id), ['offered', 'build', 'pickFile', 'pickFolder', 'pm', 'keep']);
-    assert.strictEqual(lists[0][0].label, `$(check) Use the ffmpeg in ${bin}`);
+    assert.deepStrictEqual(lists[0].map((i) => i.id), ['build', 'offered', 'pickFile', 'pickFolder', 'pm', 'keep']);
+    assert.strictEqual(lists[0][1].label, `$(file-binary) Use the ffmpeg in ${bin}`);
     assert.deepStrictEqual(resolved, [], 'nothing there runs before it is picked');
     assert.strictEqual(s[0][0], `Use the ffmpeg in ${bin}?`, 'picked: asked before anything there runs');
     assert.strictEqual(s[0][1].modal, true);

@@ -65,19 +65,19 @@ function setupList(o) {
   const retest = t && !remote ? { id: "retest", label: `$(beaker) Re-test ffmpeg ${where(host)}`, detail: "Measures each GPU decoding method with short test clips (a minute or two, in the background)." } : null;
   const keepFirst = !!t && (!download || !download.recommended);
   const items = [];
-  if (!t && o.offered) {
-    items.push({
-      id: "offered",
-      label: `$(check) Use the ffmpeg in ${o.offered.dir}`,
-      detail: "Found in a folder another user of this computer could have put it in: you are asked before it is used."
-    });
-  }
   if (keepFirst) items.push(keep);
   if (keepFirst && retest) items.push(retest);
   if (download) items.push(download);
   else {
     const blocked = o.blocked ? " (blocked? set http.proxy, or download ffmpeg in a browser and use it below)" : "";
     items.push({ id: "none", label: "$(warning) No ffmpeg download available", detail: `${o.buildError}${blocked}` });
+  }
+  if (!t && o.offered) {
+    items.push({
+      id: "offered",
+      label: `$(file-binary) Use the ffmpeg in ${o.offered.dir}`,
+      detail: "Found in a folder another user of this computer could have put it in: you are asked before it is used."
+    });
   }
   if (mismatch && !keepFirst) items.push(keep);
   items.push({

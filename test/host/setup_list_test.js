@@ -38,12 +38,12 @@ const cases = {
     assert.match(list.title, /· RTX 4070 \(driver 581\.15\)$/);
   },
 
-  'an ffmpeg only offered: its own entry first, never with one found'() {
+  'an ffmpeg only offered: its own entry below the recommended download, never with one found'() {
     const offered = { dir: 'C:\\ffmpeg\\bin', ffmpeg: 'C:\\ffmpeg\\bin\\ffmpeg.exe', ffprobe: 'C:\\ffmpeg\\bin\\ffprobe.exe', auto: false };
     const list = setupList({ ...base, host: hostOf(undefined), platform: 'win32', offered, download: setup.downloadItem({ build: winBuild }) });
-    assert.deepStrictEqual(ids(list).slice(0, 2), ['offered', 'build']);
-    assert.strictEqual(list.items[0].label, '$(check) Use the ffmpeg in C:\\ffmpeg\\bin');
-    assert.match(list.items[0].detail, /another user of this computer could have put it in: you are asked before it is used/);
+    assert.deepStrictEqual(ids(list).slice(0, 2), ['build', 'offered']);
+    assert.strictEqual(list.items[1].label, '$(file-binary) Use the ffmpeg in C:\\ffmpeg\\bin');
+    assert.match(list.items[1].detail, /another user of this computer could have put it in: you are asked before it is used/);
     assert.ok(!ids(setupList({ ...base, host: hostOf(undefined), tools: found, offered, download: null })).includes('offered'));
   },
 
