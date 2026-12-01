@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **ffmpeg checks no longer hang:** a native ffmpeg, ffprobe or unpacking command that stops responding (or leaves a helper process running) is now ended with everything it started when its time is up or the player closes, instead of waiting forever.
+- **ffmpeg checks no longer hang:** a native ffmpeg, ffprobe or unpacking command that stops responding is now asked to stop and then ended with everything it started when its time is up, it is cancelled, or the window closes or reloads. A helper process it leaves holding its output after it finishes no longer keeps the check waiting; on Linux and macOS the helper is ended too, on Windows it is left running (its process number may already belong to another program).
 
 ## 0.14.1 (2026-12-01)
 
