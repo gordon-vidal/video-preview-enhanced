@@ -8,6 +8,7 @@ const { unifiedHtml } = require('../../src/unified-html');
 const VpePlayerUi = require('../../media/player-ui');
 const { createFakeEngine } = require('../../tools/mockup/fake-engine');
 const { createFakeHost } = require('../../tools/mockup/fake-host');
+const { createFakePlatform } = require('../../tools/mockup/fake-platform');
 
 const widgets = {
   VpeUi: require('../../media/ui-primitives'),
@@ -56,12 +57,14 @@ function viewer(t, tiles = ['clip-0']) {
   Object.assign(globalThis, globals);
   const engine = { ...createFakeEngine(), draw() {} };
   const host = createFakeHost({ clips: engine.clips });
+  const session = VpePlayerUi.createDesktopSession({ host, engine, win, widgets });
+  const platform = createFakePlatform();
   ui = VpePlayerUi.create({ transport,
-    doc, win, engine, host, widgets, stateApi: require('../../media/player-state'),
-    session: VpePlayerUi.createDesktopSession({ host, engine, win, widgets }),
+    doc, win, engine, host, widgets, stateApi: require('../../media/player-state'), session, platform,
     initial: { tiles, layout: 'grid' }, prefs: { muted: false }, tickMs: 0,
   });
-  host.connect(ui.onHostMessage);
+  const view = ui;
+  host.connect((m) => VpePlayerUi.routeHostMessage(m, { platform, session, view }));
   ui.render();
   ui.onHostMessage({ type: 'rail', op: 'pos', index: 0, count: 4 });
   ui.onHostMessage({ type: 'subs', files: [{ name: 'English.srt', lang: 'en', data: '1\n00:00:01,000 --> 00:00:03,000\nHello\n' }] });

@@ -23,7 +23,7 @@ export interface VsCodeHostOptions {
 }
 
 export const VSCODE_DESKTOP: Readonly<PlatformCapabilities> = Object.freeze({
-  folderRail: true, nativeFfmpeg: true, liveTranscode: true, urlStreams: true, fullscreen: true, clipboard: true, maxVideos: 8,
+  folderRail: true, nativeFfmpeg: true, liveTranscode: true, fullscreen: true, clipboard: true, maxVideos: 8,
 });
 
 type Rec = { readonly [key: string]: unknown };

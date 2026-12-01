@@ -74,7 +74,6 @@ export interface PlatformCapabilities {
   readonly folderRail: boolean;
   readonly nativeFfmpeg: boolean;
   readonly liveTranscode: boolean;
-  readonly urlStreams: boolean;
   readonly fullscreen: boolean;
   readonly clipboard: boolean;
   readonly maxVideos: number;
@@ -619,6 +618,8 @@ export interface IPagePlatform {
   /** `read` runs when the size settled; an unchanged size is not reported again. */
   reportTileSize(read: () => TileSizeReport | null, fast: boolean): void;
   subscribe(listener: (event: PageEvent) => void): () => void;
+  /** A raw host message, offered by the composition root before the session and the view: true when it was this one's. */
+  receive(message: unknown): boolean;
   dispose(): void;
 }
 

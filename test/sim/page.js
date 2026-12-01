@@ -43,7 +43,8 @@ const OUT = path.join(__dirname, '..', 'out');
  * Boots the page. `clips`: the config's clips (all of them tiles when `tiles` says so); `model(clip)`: the fake
  * decoder's model per clip; `seed`: the PRNG (latency jitter, vsync jitter, adversary).
  * @param {{ clips: any[], tiles?: string[], cfg?: any, model?: (clip: any) => any, seed?: number,
- *   vsync?: { vsyncMs?: number, jitterMs?: number, dropRate?: number }, prefs?: any, realFrames?: boolean }} o
+ *   vsync?: { vsyncMs?: number, jitterMs?: number, dropRate?: number }, prefs?: any, realFrames?: boolean,
+ *   bootEnv?: (env: any) => any }} o `bootEnv`: changes what each boot gets (a spy, a failure).
  */
 function createPage(o) {
   const seed = o.seed === undefined ? 1 : o.seed;
@@ -98,11 +99,11 @@ function createPage(o) {
   /** Every listener before the page boots: what its dispose must give back. */
   const baseline = listenerCensus(dom);
   const restore = installGlobals(dom, clock, win, perf, globalTimers);
-  const boot = () => U.boot({
+  const boot = () => U.boot((o.bootEnv || ((env) => env))({
     doc: dom.doc, win, vscode, createPlayer: o.realFrames ? undefined : factory,
     widgets: o.realFrames ? { ...WIDGETS, VpeFramePlayer: require('../../media/frame-player') } : WIDGETS,
     stateApi: S, engineApi: EngineAdapter, uiApi: PUI,
-  });
+  }));
   let app;
   try { app = boot(); } catch (e) { restore(); throw e; }
   let ui = app.ui;

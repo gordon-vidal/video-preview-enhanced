@@ -15,6 +15,8 @@ const PUI = require('../../media/player-ui');
 const { DesktopInputAdapter, keyCommand } = require('../../media/dist/webview-ui');
 const { createFakeEngine } = require('../../tools/mockup/fake-engine');
 const { createFakeHost } = require('../../tools/mockup/fake-host');
+const { createFakePlatform } = require('../../tools/mockup/fake-platform');
+const Session = require('../../media/dist/session-core');
 const { buildMockupHtml, SCENARIOS } = require('../../tools/mockup/render');
 
 const T0 = Date.now();
@@ -423,13 +425,27 @@ const fixtureDom = (html = FIXTURE) => {
   if (dom.$('seek')) dom.setRect(dom.$('seek'), { width: 680, height: 4 });
   return dom;
 };
-/** The test is the page's composition root: it builds the session, lends it to the view and ends both with it. */
+/** The VS Code page platform over the test's host, as media/player-unified.js builds it. */
+const vscodePlatform = (env) => new Session.VsCodePagePlatform({
+  port: { post: (m) => env.host.post(m), storage: env.storage || env.host.storage }, timers: env.win, win: env.win,
+});
+/**
+ * The test is the page's composition root: it builds the session and the platform (`platform: 'vscode'`: the VS Code
+ * one, else the fake), lends them to the view, routes host messages and ends all three with it, at pagehide too.
+ */
 const createUi = (env) => {
   const session = PUI.createDesktopSession({ host: env.host, engine: env.engine, win: env.win, widgets: env.widgets });
+  const platform = env.platform === 'vscode' ? vscodePlatform(env) : env.platform || createFakePlatform();
   let ui;
-  try { ui = PUI.create({ ...env, session }); } catch (e) { session.dispose(); throw e; }
+  try { ui = PUI.create({ ...env, session, platform }); } catch (e) { session.dispose(); platform.dispose(); throw e; }
   const end = ui.dispose;
-  return Object.assign(ui, { session, dispose: () => { end(); session.dispose(); } });
+  const view = { onHostMessage: ui.onHostMessage };
+  const dispose = () => { end(); session.dispose(); platform.dispose(); };
+  platform.subscribe((e) => { if (e.type === 'pageHide') dispose(); });
+  return Object.assign(ui, {
+    session, platform, dispose,
+    onHostMessage: (m) => PUI.routeHostMessage(m, { platform, session, view }),
+  });
 };
 const realWidgets = () => ({
   VpeUi: require('../../media/ui-primitives'),
@@ -915,8 +931,9 @@ const withGlobals = (dom, fn) => {
     const engine = { ...createFakeEngine(), draw() {} };
     const host = createFakeHost({ clips: engine.clips });
     const session = PUI.createDesktopSession({ host, engine, win: dom.win, widgets });
+    const platform = createFakePlatform();
     const view = PUI.mountDesktop({ transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets, session,
-      initial: S.createWorkspaceState({ tiles: ['clip-0'] }), tickMs: 42 });
+      platform, initial: S.createWorkspaceState({ tiles: ['clip-0'] }), tickMs: 42 });
     const live = () => view.mounted.api;
     host.connect((m) => live().onHostMessage(m));
     live().render();
@@ -974,12 +991,32 @@ const withGlobals = (dom, fn) => {
     const host = createFakeHost({ clips: engine.clips });
     const session = PUI.createDesktopSession({ host, engine, win: dom.win, widgets });
     assert.throws(() => PUI.mountDesktop({ transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets, session,
-      initial: S.createWorkspaceState({ tiles: ['clip-0'] }), tickMs: 42 }));
+      platform: createFakePlatform(), initial: S.createWorkspaceState({ tiles: ['clip-0'] }), tickMs: 42 }), /#panel/);
     session.dispose();
     const after = listenerCensus(dom);
     const left = Object.keys({ ...before, ...after }).filter((k) => (before[k] || 0) !== (after[k] || 0));
     assert.deepStrictEqual(left, [], 'the failed mount gives back what create() bound before it threw');
   });
+}
+
+// ---- 7a4. A raw host message goes to the platform first, then to the session (its own kinds), then to the view ----
+{
+  const got = [];
+  const to = (platformTakes) => ({
+    platform: { receive: (m) => { got.push(['platform', m.type]); return platformTakes; } },
+    session: { receive: (m) => { got.push(['session', m.type]); return null; } },
+    view: { onHostMessage: (m) => got.push(['view', m.type]) },
+  });
+  PUI.routeHostMessage({ type: 'goto', frame: 3 }, to(true));
+  for (const type of ['toast', 'capture', 'fullscreen', 'openVideo', 'rail']) PUI.routeHostMessage({ type }, to(false));
+  PUI.routeHostMessage(null, to(false));
+  PUI.routeHostMessage({ text: 'no type' }, to(false));
+  assert.deepStrictEqual(got, [
+    ['platform', 'goto'],
+    ['platform', 'toast'], ['session', 'toast'], ['platform', 'capture'], ['session', 'capture'],
+    ['platform', 'fullscreen'], ['session', 'fullscreen'], ['platform', 'openVideo'], ['view', 'openVideo'],
+    ['platform', 'rail'], ['view', 'rail'],
+  ]);
 }
 
 // ---- 7a3. A mount that fails after it watched the session lets the next mount on that session play ----
@@ -993,7 +1030,7 @@ const withGlobals = (dom, fn) => {
     const host = createFakeHost({ clips: engine.clips });
     const session = PUI.createDesktopSession({ host, engine, win: dom.win, widgets });
     const env = { transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets, session,
-      initial: S.createWorkspaceState({ tiles: ['clip-0'] }), tickMs: 42 };
+      platform: createFakePlatform(), initial: S.createWorkspaceState({ tiles: ['clip-0'] }), tickMs: 42 };
     const adopt = session.adoptTab;
     session.adoptTab = () => { throw new Error('adoptTab failed'); };
     assert.throws(() => PUI.mountDesktop(env), /adoptTab failed/);
@@ -1802,7 +1839,8 @@ async function mountTools(initial, fn, extra = {}) {
     const host = createFakeHost({ clips: engine.clips });
     const docKeys0 = dom.doc.listenerCount('keydown');
     const winHide0 = dom.win.listenerCount('pagehide');
-    const ui = createUi({ transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets: toolWidgets(), initial, tickMs: 42, ...(extra.env || {}) });
+    const ui = createUi({ transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets: toolWidgets(), initial, tickMs: 42,
+      platform: 'vscode', ...(extra.env || {}) });
     host.connect(ui.onHostMessage);
     ui.render();
     const tab = () => S.getTab(ui.getState());

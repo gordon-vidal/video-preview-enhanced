@@ -193,6 +193,62 @@ test('dispose before a pending save: pagehide saves the newest snapshot, posts t
   });
 });
 
+const PUI = require('../../media/player-ui');
+const Session = require('../../media/dist/session-core');
+/** Boot env changes that note each part's dispose in `order` (and the final position as 'pos'). */
+const spyDisposes = (order, o = {}) => (env) => {
+  const spy = (part, name) => { const end = part.dispose.bind(part); part.dispose = () => { order.push(name); end(); }; return part; };
+  return {
+    ...env,
+    vscode: { ...env.vscode, postMessage: (m) => { if (m.type === 'pos') order.push('pos'); env.vscode.postMessage(m); } },
+    uiApi: {
+      ...PUI,
+      createDesktopSession: (s) => { const session = spy(PUI.createDesktopSession(s), 'session'); if (o.sessions) o.sessions.push(session); return session; },
+      mountDesktop: (e, root) => { if (o.mountFails && o.mountFails()) throw new Error('mount failed'); return spy(PUI.mountDesktop(e, root), 'view'); },
+    },
+    widgets: {
+      ...env.widgets,
+      VpeSession: {
+        ...Session,
+        VsCodePagePlatform: class extends Session.VsCodePagePlatform { dispose() { order.push('platform'); super.dispose(); } },
+        VsCodeWebviewPort: class extends Session.VsCodeWebviewPort { dispose() { order.push('port'); super.dispose(); } },
+      },
+    },
+  };
+};
+
+test('dispose: the final position, then the view, the session, the platform and the port', () => {
+  const order = [];
+  withPage('dispose-order', { clips: [A], bootEnv: spyDisposes(order) }, (page) => {
+    page.open().settle();
+    page.act('seek', 30);
+    page.settle();
+    order.length = 0;
+    page.dom.win.fire('pagehide');
+    assert.deepStrictEqual(order, ['pos', 'view', 'session', 'platform', 'port']);
+    assert.deepStrictEqual(page.listenerDiff(), []);
+  });
+});
+
+test('a boot that throws: the session it made is disposed, and the platform and port listen to nothing', () => {
+  const order = [];
+  const sessions = [];
+  let boots = 0;
+  withPage('boot-throws', { clips: [A], bootEnv: spyDisposes(order, { sessions, mountFails: () => ++boots === 2 }) }, (page) => {
+    page.open().settle();
+    order.length = 0;
+    assert.throws(() => page.reboot(), /mount failed/);
+    assert.deepStrictEqual(order.filter((x) => x !== 'pos'), ['view', 'session', 'platform', 'port', 'session', 'platform', 'port'],
+      'the old page, then what the failed boot had made, newest first');
+    assert.strictEqual(sessions[1].receive({ type: 'toast', text: 'late' }), null, 'the session of the failed boot is disposed');
+    assert.deepStrictEqual(page.listenerDiff(), [], 'no pagehide, visibilitychange or message listener is left');
+    take(page);
+    page.send({ type: 'goto', frame: 10 });
+    page.dom.win.fire('pagehide');
+    assert.deepStrictEqual(take(page), []);
+  });
+});
+
 test('restore: a new page reads the saved prefs and resumes at the saved time', () => {
   withPage('restore', { clips: [clip('A', 30, 300)] }, (page) => {
     page.open().settle();

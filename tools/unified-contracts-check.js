@@ -7,6 +7,7 @@ const Unified = require('../media/player-unified.js');
 const Session = require('../src/unified-session.js');
 const FakeEngine = require('./mockup/fake-engine.js');
 const FakeHost = require('./mockup/fake-host.js');
+const FakePlatform = require('./mockup/fake-platform.js');
 
 /**
  * @typedef {import('../media/unified-contracts').EngineAdapter} EngineAdapter
@@ -18,6 +19,7 @@ const FakeHost = require('./mockup/fake-host.js');
  * @typedef {import('../media/unified-contracts').HostToPageType} HostToPageType
  * @typedef {import('../media/unified-contracts').ClipDescriptor} ClipDescriptor
  * @typedef {import('../media/unified-contracts').TileSizePayload} TileSizePayload
+ * @typedef {import('../media/session/contracts').IPagePlatform} IPagePlatform
  */
 
 const value = /** @type {any} */ (null);
@@ -27,8 +29,18 @@ const prodEngine = /** @type {ReturnType<typeof ProdEngine.create>} */ (value);
 /** @type {EngineAdapter} */
 const fakeEngine = /** @type {ReturnType<typeof FakeEngine.createFakeEngine>} */ (value);
 
+// The port hands on what src/ sent unchecked (WireMessage): the page validates each field itself.
+/** @type {Omit<HostAdapter, 'connect'> & { connect(listener: (m: import('../media/session/VsCodeHostAdapter').WireMessage) => void): void }} */
+const prodHost = /** @type {import('../media/session/VsCodeWebviewPort').VsCodeWebviewPort} */ (value);
 /** @type {HostAdapter} */
 const fakeHost = /** @type {ReturnType<typeof FakeHost.createFakeHost>} */ (value);
+
+/** @type {IPagePlatform} */
+const prodPlatform = /** @type {import('../media/session/VsCodePagePlatform').VsCodePagePlatform} */ (value);
+/** @type {IPagePlatform} */
+const fakePlatform = /** @type {ReturnType<typeof FakePlatform.createFakePlatform>} */ (value);
+/** @type {Array<typeof env.platform>} */
+const platforms = [prodPlatform, fakePlatform];
 
 /** @type {UnifiedControllerApi} */
 const controller = /** @type {ReturnType<typeof PlayerUi.create>} */ (value);
@@ -60,6 +72,7 @@ const decoderType = /** @type {typeof Unified.DECODER_TYPES[number]} */ (value);
 const tileSize = session.lastTileSize;
 
 module.exports = {
-  prodEngine, fakeEngine, fakeHost, controller, engines, hosts, onIntent, hostReads,
+  prodEngine, fakeEngine, prodHost, fakeHost, prodPlatform, fakePlatform, platforms, controller, engines, hosts, onIntent,
+  hostReads,
   hostPosts, descriptor, pageReads, controllerReads, hostCommand, decoderType, tileSize,
 };

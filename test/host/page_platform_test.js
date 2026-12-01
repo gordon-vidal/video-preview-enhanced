@@ -44,7 +44,6 @@ function env(options = {}) {
 test('a VS Code page has every capability, and a host may turn one off (no folder rail: no folder port)', () => {
   const e = env();
   assert.deepStrictEqual({ ...e.platform.capabilities }, { ...VSCODE_DESKTOP });
-  assert.strictEqual(e.platform.capabilities.urlStreams, true);
   assert.ok(Object.isFrozen(e.platform.capabilities));
   assert.ok(e.platform.folder);
   const bare = env({ platform: { capabilities: { folderRail: false } } });

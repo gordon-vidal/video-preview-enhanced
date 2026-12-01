@@ -212,6 +212,19 @@
 
   /** @param {BootEnv} env */
   function boot(env = {}) {
+    const ctx = openPage(env);
+    /** @type {(() => void)[]} */
+    const undo = [() => ctx.host.dispose(), () => ctx.platform.dispose()];
+    try {
+      return startPage(ctx, undo);
+    } catch (error) {
+      for (const release of undo.splice(0).reverse()) { try { release(); } catch {} }
+      throw error;
+    }
+  }
+
+  /** @param {BootEnv} env */
+  function openPage(env) {
     const G = /** @type {any} */ (globalThis);
     const win = env.win || G.window;
     const doc = env.doc || (win && win.document);
@@ -239,6 +252,15 @@
       port: host, timers: win || G, win, doc, origin: location ? location.origin : undefined,
       goto: cfg.goto, fragment: location ? location.hash : null, folderCarry: cfg.railCarry,
     });
+    return { env, G, win, doc, vscode, cfg, S, EngineApi, UiApi, widgets, W, clock, canFrame, host, platform };
+  }
+
+  /**
+   * @param {ReturnType<typeof openPage>} ctx
+   * @param {(() => void)[]} undo What a throw before the page is up releases, newest last.
+   */
+  function startPage(ctx, undo) {
+    const { env, G, win, doc, vscode, cfg, S, EngineApi, UiApi, widgets, W, clock, canFrame, host, platform } = ctx;
     // Layer-3 scenarios wait for host log lines such as "webview: first frame shown".
     const log = env.log || ((/** @type {any[]} */ ...a) => host.post({ type: 'log', msg: a.map(String).join(' ') }));
     const createPlayer = env.createPlayer !== undefined ? env.createPlayer
@@ -513,7 +535,7 @@
     }
     /** @param {any} text @param {any} [ms] */
     function toast(text, ms) {
-      if (!disposed && ui && text) ui.onHostMessage({ type: 'toast', text: String(text), ...(Number(ms) > 0 ? { ms: Number(ms) } : {}) });
+      if (!disposed && ui && text) playerSession.execute({ type: 'showToast', text: String(text), ...(Number(ms) > 0 ? { ms: Number(ms) } : {}) });
     }
 
     // Layer-3 scenarios wait for these start-up lines (test/vscode/cases/startup.js).
@@ -591,7 +613,7 @@
       if (targetFrame === null) return;
       ui.dispatch('seek', targetFrame);
       const fmt = W('VpeTime') && typeof W('VpeTime').fmtClock === 'function' ? W('VpeTime').fmtClock(sec) : `${sec.toFixed(2)}s`;
-      ui.onHostMessage({ type: 'toast', text: `Resumed at ${fmt} (Home: start)`, ms: 2500 });
+      playerSession.execute({ type: 'showToast', text: `Resumed at ${fmt} (Home: start)`, ms: 2500 });
     }
     /** @param {string} id */
     function onPlayerMeta(id) {
@@ -889,6 +911,7 @@
       Promise.resolve().then(() => { subsRenderQueued = false; renderSubs(); });
     }
     const playerSession = UiApi.createDesktopSession({ host, engine, win, widgets: { VpeSession: W('VpeSession') } });
+    undo.push(() => playerSession.dispose());
     const probes = pageModules.probe.create({
       S, W, win, doc, cfg, host, engine, players, specs, streams, timeline, playerSession,
       clockIdOf, sharedFrameOf, targetOf, playbackState: playback.state, loadOrder, createPlayer, prefsNow, loopPref,
@@ -898,10 +921,11 @@
     const uiWidgets = W('VpeControls') ? { ...widgets, VpeControls: wrapControls(W('VpeControls')) } : widgets;
     const view = UiApi.mountDesktop({
       doc, win, stateApi: S, engine, host, transport, widgets: uiWidgets, initial,
-      prefs: cfg.prefs, railCfg: cfg.rail || cfg.railCfg, storage: host.storage, platform, page: cfg.page,
+      prefs: cfg.prefs, railCfg: cfg.rail || cfg.railCfg, platform, page: cfg.page,
       tickMs: 0, onChange, onIntent, playbackState: playback.state, session: playerSession,
       inspectWidgets: { scopes: scopesHost, inspector: pixelHost, xray: xrayHost },
     }, doc.body);
+    undo.push(() => view.dispose());
     ui = view.mounted.api;
     onIntent(S.getTab(ui.getState()), 0, 'prefs');
     onChange(ui.getState());
@@ -928,7 +952,7 @@
         playback.setHidden(hidden);
         for (const p of players.values()) if (p && typeof p.setHidden === 'function' && typeof p.setWant !== 'function') p.setHidden(hidden);
       }
-      ui.onHostMessage(m);
+      UiApi.routeHostMessage(m, { platform, session: playerSession, view: ui });
       // A message the controller declined (a duplicate, a full view) must leave no decoder behind.
       syncPlayers(ui.getState());
     }

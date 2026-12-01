@@ -24,7 +24,7 @@
    * @property {string} transcodeMode
    * @property {number} transcodeMaxBitrate
    * @property {number} transcodeRes
-   * @property {number} timeMode    0 = clock, 1 = timecode, 2 = frame number
+   * @property {import('./session/contracts').TimeMode} timeMode    0 = clock, 1 = timecode, 2 = frame number
    * @property {number} subSize     percent, 50-250
    * @property {string} subBg       'outline' | 'box'
    */
@@ -57,7 +57,7 @@
   }
 
   const TIME_MODE_NAMES = /** @type {const} */ (['Time', 'Timecode', 'Frame number']);
-  const nextTimeMode = (/** @type {number} */ m) => ((Number(m) || 0) + 1) % 3;
+  const nextTimeMode = (/** @type {number} */ m) => /** @type {import('./session/contracts').TimeMode} */ (((Number(m) || 0) + 1) % 3);
 
   /**
    * @param {{ f: number, t: number, dur: number, fps: number, nFrames: number, mode: number, live?: boolean,
@@ -402,11 +402,7 @@
    *     VpePlayerUiTools?: any, VpePlayerUiLifecycle?: any, VpeReducedResNotice?: any, VpeSlowNotice?: any,
    *     VpeRangeDrag?: any },
    *   inspectWidgets?: { scopes?: any, inspector?: any, stats?: any, xray?: any },
-   *   storage?: { getState: () => any, setState: (s: any) => void },
-   *   goto?: { frame?: number, t?: number, mode?: string } | null,
-   *   fragment?: string | null,
-   *   railCarry?: any,
-   *   platform?: any,
+   *   platform: import('./session/contracts').IPagePlatform,
    *   page?: any,
    *   initial?: any,
    *   prefs?: Partial<Prefs>,
@@ -538,20 +534,14 @@
     const flashPlay = $('playFlash') ? W.VpeControls.createPlayFlash($('playFlash'), stageEl) : () => {};
 
     let ws = env.initial && Array.isArray(env.initial.tabs) ? env.initial : S.createWorkspaceState(env.initial || {});
-    const storage = env.storage || host.storage || null;
-    const ownsPagePlatform = !env.platform;
-    /** @type {any} */
-    const pagePlatform = env.platform || new W.VpeSession.VsCodePagePlatform({
-      port: { post: (/** @type {any} */ m) => postHost(m), storage }, timers: win, win,
-      origin: win.location ? win.location.origin : undefined, goto: env.goto, fragment: env.fragment, folderCarry: env.railCarry,
-    });
+    const pagePlatform = env.platform;
+    if (!pagePlatform || typeof pagePlatform.subscribe !== 'function' || !pagePlatform.state) {
+      throw new Error('player-ui: env.platform must be the page platform (IPagePlatform)');
+    }
     /** @type {(() => void) | null} */
     let flushPage = null;
     // The waiting save is flushed before the platform goes; the page's owner disposes its platform after this view.
-    cleanups.push(() => {
-      if (flushPage) flushPage();
-      if (ownsPagePlatform) pagePlatform.dispose();
-    });
+    cleanups.push(() => { if (flushPage) flushPage(); });
     /** @type {any} */
     const saved = pagePlatform.state.load();
     /** @type {Prefs} */
@@ -2058,7 +2048,7 @@
         subs: subs ? subs.saved() : saved.subs,
       };
     };
-    const persist = () => { if (storage && !disposed) pagePlatform.state.saveSoon(snapshotState()); };
+    const persist = () => { if (!disposed) pagePlatform.state.saveSoon(snapshotState()); };
     const playbackPrefsNow = () => ({
       volume: prefs.volume, rate: prefs.rate, muted: prefs.muted, timeMode: prefs.timeMode, stepSize: prefs.stepSize,
       subSize: prefs.subSize, subBg: prefs.subBg,
@@ -2290,12 +2280,11 @@
         case 'pauseForTest':
           if (tab().playing) { tp.setPlaying(false); toast('Paused while ffmpeg is tested', 3000); }
           return;
-        case 'pageHide': if (ownsPagePlatform) disposeAll(); return;
         default: return;
       }
     }));
     pagePlatform.seedPrefs(playbackPrefsNow());
-    flushPage = () => { if (storage) pagePlatform.state.saveNow(snapshotState()); };
+    flushPage = () => { pagePlatform.state.saveNow(snapshotState()); };
     if (rail && pagePlatform.launch.folder) adoptFolder(pagePlatform.launch.folder, false);
     if (Life) {
       gotoResume = Life.createGotoAndResume({
@@ -3085,8 +3074,6 @@
     function onHostMessage(/** @type {any} */ msg) {
       if (!msg || disposed) return;
       if (msg.type === 'rail') { if (rail) rail.onMessage(msg); syncCapsule(tab().tiles.length >= 2); return; }
-      if (msg.type === 'toast' || msg.type === 'capture') { inSession(() => session.receive(msg)); return; }
-      if (msg.type === 'fullscreen') { inSession(() => session.receive(msg)); return; }
       if (msg.type === 'fullscreenConfirm') {
         if (msg.pending) {
           const answer = (/** @type {'remember' | 'once' | 'cancel'} */ value) => {
@@ -3119,7 +3106,6 @@
         if (notices) notices.maybeShowSlowPlayback(msg);
         return;
       }
-      if (pagePlatform.receive && pagePlatform.receive(msg)) return;
       if (overlay && overlay.onHostMessage(msg, { started: false })) return;
       if (msg.type === 'subs') { if (subs) subs.onHostFiles(msg); return; }
       if (frameExport && frameExport.onHostMessage(msg)) return;
@@ -3267,6 +3253,22 @@
     return /** @satisfies {UnifiedControllerApi} */ (controller);
   }
 
+  const SESSION_MESSAGES = new Set(['toast', 'capture', 'fullscreen']);
+
+  /**
+   * Each composition root's one route for a raw host message: the platform first, then the session's own messages
+   * (those no view policy wraps), then the view.
+   * @param {any} msg
+   * @param {{ platform: Pick<import('./session/contracts').IPagePlatform, 'receive'>,
+   *   session: Pick<PageSession, 'receive'>, view: { onHostMessage: (m: any) => void } }} to
+   */
+  function routeHostMessage(msg, to) {
+    if (!msg || typeof msg.type !== 'string') return;
+    if (to.platform.receive(msg)) return;
+    if (SESSION_MESSAGES.has(msg.type)) { to.session.receive(msg); return; }
+    to.view.onHostMessage(msg);
+  }
+
   /** @typedef {ReturnType<typeof create>} DesktopApi */
   /** @typedef {Omit<Parameters<typeof create>[0], 'doc' | 'inputAdapter' | 'session'>} DesktopShellEnv */
 
@@ -3340,7 +3342,7 @@
     HOST_COMMANDS, PICTURE_MODES, TIME_MODE_NAMES, pickVideoMessage, defaultPrefs, nextTimeMode, timeReadout,
     formatTime, bindButtons, stepBy, bindStepBadges, pinPercent, bindAbPins, pictureButton, copyInfoText, createContextMenu,
     createFolderRail, goNeighbour, spotlightRatioAt, spotlightKeyRatio, splitKeyRatio, splitRatioAt,
-    bindSplitDivider, applyHostMessage, compareRows, create, createDesktopSession, desktopShell, mountDesktop,
+    bindSplitDivider, applyHostMessage, compareRows, create, createDesktopSession, desktopShell, mountDesktop, routeHostMessage,
   };
   // checkJs: end
 
