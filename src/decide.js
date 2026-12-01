@@ -151,88 +151,9 @@ function recordSpeed(speeds, sample, now = Date.now()) {
   return all;
 }
 
-const HINT_KEY = 'videoPreviewEnhanced.setupHint';
-const HINT_SLOW_SAMPLES = 2; // consecutive slow samples (about 3 s each) before the hint
+const HINT_SLOW_SAMPLES = 2; // consecutive slow samples (about 3 s each) before the GPU test offer
 // One sample this far below real time is enough: 4K HEVC/AV1/VP9 in WebAssembly run at 0.05-0.2x.
 const HINT_HOPELESS = 0.5;
-const SNOOZE_MS = 7 * 24 * 3600e3;
-
-const BUILTIN_QUIET_MS = 30 * 24 * 3600 * 1000;
-
-function shouldHint(ctx) {
-  const h = ctx.hint || {};
-  if (h.never) return false;
-  if (h.snoozedUntil && ctx.now < h.snoozedUntil) return false;
-  if (ctx.shownThisSession || ctx.toolsInstalled || ctx.remote || !ctx.trusted) return false;
-  // "Don't Show Again" in the first-video popup is final (2026-11-20).
-  const o = ctx.onboard;
-  if (o && o.choice === 'builtin') return false;
-  return ctx.slowRun >= HINT_SLOW_SAMPLES || (ctx.slowRun >= 1 && ctx.ratio > 0 && ctx.ratio < HINT_HOPELESS);
-}
-
-// Measured 2026-11-19 (i7-9700K, RTX 4070, ffmpeg 9.0.2, test/bench/run_bench.js); WASM is ~2x slower in VS Code.
-const MEASURED_GAIN = {
-  'hevc/8/1080': { cpu: 9.3, gpu: 11.4 },
-  'hevc/10/1080': { cpu: 9.4, gpu: 15.3 },
-  'hevc/10/2160': { cpu: 7.5, gpu: 27 },
-  'av1/8/1080': { cpu: 16.5, gpu: 13.8 },
-  'av1/10/1080': { cpu: 8.9, gpu: 7.3 },
-  'av1/10/2160': { cpu: 10.3, gpu: 36 },
-  'vp9/8/1080': { cpu: 13.8, gpu: 12 },
-  'vp9/8/2160': { cpu: 14.1, gpu: 20.5 },
-  'prores/10/1080': { cpu: 6.6, gpu: null },
-  'mpeg2video/8/1080': { cpu: 8.6, gpu: 2.4 },
-};
-
-function measuredGain(sample) {
-  const cls = hwaccel.classOf(sample.codec, sample.depth, sample.width, sample.height);
-  if (MEASURED_GAIN[cls]) return { ...MEASURED_GAIN[cls], from: cls };
-  const fam = cls.split('/')[0];
-  const same = Object.entries(MEASURED_GAIN).filter(([c]) => c.split('/')[0] === fam);
-  if (!same.length) return null;
-  const low = (k) => Math.min(...same.map(([, g]) => g[k] || g.cpu));
-  return { cpu: low('cpu'), gpu: low('gpu'), from: `${fam}, other sizes` };
-}
-
-function nativeGain(sample, probeRecord) {
-  const fps = sample.fps || 30;
-  const builtinFps = sample.ratio * fps;
-  if (!(builtinFps > 0)) return null;
-  const v = { codec: sample.codec, pixFmt: sample.depth > 8 ? 'yuv420p10le' : 'yuv420p', width: sample.width, height: sample.height, fps };
-  const cap = transportFps(v);
-  const est = probeRecord ? nativeEstimate(probeRecord, v) : null;
-  if (est) { const f = Math.min(est.fps, cap); return { fps: f, gain: f / builtinFps, source: 'probe' }; }
-  const g = measuredGain(sample);
-  if (!g) return null;
-  const best = Math.max(g.cpu, g.gpu || 0);
-  // Real time is only claimed from the CPU number: which GPU decoders work differs per machine.
-  return { fps: Math.min(builtinFps * g.cpu, cap), gain: best, cpu: g.cpu, gpu: g.gpu, source: 'table' };
-}
-
-const times = (x) => `${x >= 10 ? Math.round(x) : Math.round(x * 10) / 10}×`;
-
-function hintText(sample, { mb, probeRecord } = {}) {
-  const fps = sample.fps || 30;
-  const shown = Math.max(0.1, sample.ratio * fps);
-  const head = `${describe(sample)} plays at about ${shown >= 10 ? Math.round(shown) : shown.toFixed(1)} of ${Math.round(fps)} frames per second here.`;
-  const size = `(≈${mb} MB, no admin needed)`;
-  const g = nativeGain(sample, probeRecord);
-  if (!g) return `${head} Set up ffmpeg ${size} to play it much faster on this computer.`;
-  if (g.source === 'probe') {
-    return g.fps >= fps ? `${head} Set up ffmpeg ${size}: plays smoothly here (about ${times(g.gain)} faster, tested on this computer).`
-      : `${head} Set up ffmpeg ${size}: about ${times(g.gain)} faster here (tested on this computer).`;
-  }
-  const how = g.gpu && g.gpu > g.cpu * 1.2 ? `about ${times(g.gpu)} faster with a GPU (${times(g.cpu)} on CPU)` : `about ${times(g.cpu)} faster`;
-  const rt = g.fps >= fps ? ', likely smooth here' : '';
-  return `${head} Set up ffmpeg ${size}: ${how} on our test PC${rt}.`;
-}
-
-function afterHint(hint, answer, now = Date.now()) {
-  const h = { ...(hint || {}), shownAt: now };
-  if (answer === "Don't Show Again") h.never = true;
-  else if (answer === 'Not now' || !answer) h.snoozedUntil = now + SNOOZE_MS;
-  return h;
-}
 
 // The GPU test never runs by itself (docs/PRODUCT.md).
 const PROBE_OFFER_KEY = 'videoPreviewEnhanced.gpuTestOffer';
@@ -261,24 +182,6 @@ function describe(s) {
   return `${names[s.codec] || String(s.codec).toUpperCase()} ${s.depth > 8 ? `${s.depth}-bit ` : ''}${res}`;
 }
 
-const ONBOARD_KEY = 'videoPreviewEnhanced.onboarding';
-const ONBOARD_SETUP = 'Set up ffmpeg';
-const ONBOARD_LATER = 'Not now';
-const ONBOARD_BUILTIN = "Don't Show Again";
-const ONBOARD_TEXT = 'Video Preview works best with ffmpeg: 4K, HDR, HEVC, AV1 and ProRes play smoothly on your GPU. Set it up now?';
-
-function shouldOnboard(ctx) {
-  if ((ctx.state && ctx.state.choice === 'builtin') || ctx.pending || ctx.shownThisSession) return false;
-  if (!ctx.trusted || (ctx.remote && ctx.remote !== 'wsl')) return false;
-  return !ctx.toolsInstalled;
-}
-
-function afterOnboard(answer, now = Date.now()) {
-  const choice = answer === ONBOARD_SETUP ? 'ffmpeg' : answer === ONBOARD_BUILTIN ? 'builtin' : answer === ONBOARD_LATER ? 'later'
-    : answer === 'had-ffmpeg' ? 'had-ffmpeg' : 'dismissed';
-  return { at: now, choice };
-}
-
 // Earlier entries could include tool and spawn failures, so start with a fresh cache.
 const FAILED_KEY = 'videoPreviewEnhanced.nativeRejectedMedia';
 
@@ -298,7 +201,6 @@ function addFailed(list, file, st, error, now = Date.now()) {
 module.exports = {
   decide, webcodecsPlays, nativeEstimate, nativeMethod, vendorMethod, transportFps, streamHeight, FRAME_SERVER_HEIGHT, FRAME_SERVER_BPS, TRANSPORT_BPS, defaultMethod, probeEntry, videoClass, builtinSpeed,
   shouldOfferProbe, afterProbeOffer, PROBE_OFFER_KEY, PROBE_OFFER_TEXT, PROBE_OFFER_RUN, PROBE_OFFER_LATER, PROBE_OFFER_NEVER,
-  recordSpeed, shouldHint, afterHint, describe, failedBefore, addFailed, nativeGain, hintText,
-  BUILTIN_QUIET_MS, shouldOnboard, afterOnboard, ONBOARD_KEY, ONBOARD_SETUP, ONBOARD_LATER, ONBOARD_BUILTIN, ONBOARD_TEXT,
-  SPEED_KEY, HINT_KEY, FAILED_KEY, HINT_SLOW_SAMPLES, HINT_HOPELESS, SNOOZE_MS, MEASURED_GAIN, measuredGain,
+  recordSpeed, describe, failedBefore, addFailed,
+  SPEED_KEY, FAILED_KEY, HINT_SLOW_SAMPLES, HINT_HOPELESS,
 };

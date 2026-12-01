@@ -1,7 +1,8 @@
 'use strict';
 // node test/run.js unit --grep ffmpeg_offered: "Set Up ffmpeg" through the mock vscode (src/extension.js setupFfmpeg) when
-// the only ffmpeg is in a folder that is offered but never used by itself (Windows: Chocolatey's bin, C:\ffmpeg): a modal
-// asks first; Use saves it, Download instead goes to the download, closing it changes nothing.
+// the only ffmpeg is in a folder that is offered but never used by itself (Windows: Chocolatey's bin, C:\ffmpeg): the list
+// shows it as an entry; picking it asks in a modal first; Use saves it, Download instead goes to the download, closing it
+// changes nothing. Nothing there runs before it is picked.
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -33,21 +34,25 @@ const { load } = require('./mock_vscode');
     localff.resolveLocal = async (picked) => { resolved.push(picked); return { ffmpeg: picked, ffprobe: '', version: 'ffmpeg version 8.1' }; };
     h.vscode.ProgressLocation = { Notification: 15 };
     h.vscode.window.withProgress = (_o, fn) => fn({ report() {} });
-    let picks = 0;
-    h.vscode.window.showQuickPick = async () => { picks++; return undefined; };
+    let lists = [];
+    h.vscode.window.showQuickPick = async (items) => { lists.push(items); return items.find((i) => i.id === 'offered'); };
     let shown;
     let answers;
     h.vscode.window.showInformationMessage = async (...a) => { shown.push(a); return answers.shift(); };
     const saves = () => h.vscode._updates.filter((u) => u[0] === 'videoPreviewEnhanced.ffmpegPath');
-    const run = async (...queue) => { shown = []; answers = queue; await h.vscode._commands['videoPreviewEnhanced.setupFfmpeg'](); return shown; };
+    const run = async (...queue) => { shown = []; lists = []; answers = queue; await h.vscode._commands['videoPreviewEnhanced.setupFfmpeg'](); return shown; };
 
     let s = await run(undefined);
-    assert.strictEqual(s[0][0], `Use the ffmpeg in ${bin}?`, 'asked before anything there runs');
+    assert.strictEqual(lists.length, 1, 'the setup list');
+    assert.deepStrictEqual(lists[0].map((i) => i.id), ['offered', 'build', 'pickFile', 'pickFolder', 'pm', 'keep']);
+    assert.strictEqual(lists[0][0].label, `$(check) Use the ffmpeg in ${bin}`);
+    assert.deepStrictEqual(resolved, [], 'nothing there runs before it is picked');
+    assert.strictEqual(s[0][0], `Use the ffmpeg in ${bin}?`, 'picked: asked before anything there runs');
     assert.strictEqual(s[0][1].modal, true);
     assert.match(s[0][1].detail, /another user of this PC could have put it there/i);
     assert.match(s[0][1].detail, /Settings/);
     assert.deepStrictEqual(s[0].slice(2), ['Use', 'Download instead']);
-    assert.deepStrictEqual([s.length, resolved, saves(), picks], [1, [], [], 0], 'closed: nothing used, saved or asked next');
+    assert.deepStrictEqual([s.length, resolved, saves()], [1, [], []], 'closed: nothing used, saved or asked next');
 
     s = await run('Download instead', undefined);
     assert.strictEqual(s[1][0], 'Download portable ffmpeg?', 'straight to the download, with its file and checksum');

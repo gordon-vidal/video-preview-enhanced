@@ -7,83 +7,25 @@
  * @param {{ get(key: string): any, update(key: string, value: any): PromiseLike<void> }} deps.globalState
  * @param {(msg: string) => void} deps.log
  * @param {any} deps.decide
- * @param {any} deps.probe
- * @param {any} deps.remoteff
- * @param {any} deps.setup
  * @param {() => Promise<any>} deps.settledTools
- * @param {() => { gpuDecoding: boolean, decoder: string, transcode: string }} deps.config
+ * @param {() => { gpuDecoding: boolean }} deps.config
  * @param {(t: any) => any} deps.probeRecordFor
  * @param {() => boolean} deps.probeRunning
  * @param {() => Promise<any>} deps.machine
  * @param {(t: any, hw: any, o: any) => Promise<any>} deps.runProbeUi
- * @param {() => void} deps.setupFfmpeg
- * @param {() => Promise<void>} deps.downloadRemoteFfmpeg
  * @param {(settingId: string) => void} [deps.openSettings]
- * @param {() => string} deps.hostPlatform
- * @param {() => string} deps.hostArch
  * @param {() => import('./host-context').HostContext} deps.host
+ * @param {() => boolean} deps.otherPending  the ffmpeg prompt or the setup list is up
  * @param {Iterable<any>} deps.sessions
  */
 function createOffers(deps) {
-  const { vscode, globalState, log, decide, probe, remoteff, setup, settledTools, config, probeRecordFor, probeRunning, machine, runProbeUi,
-    setupFfmpeg, downloadRemoteFfmpeg, openSettings, hostPlatform, hostArch, host, sessions } = deps;
-  let hintShown = false;
-  let onboardPending = false;
-  let onboardShown = 0;
-  let onboardingDecisions = 0;
-  let hintPending = false;
+  const { vscode, globalState, log, decide, settledTools, config, probeRecordFor, probeRunning, machine, runProbeUi,
+    openSettings, host, otherPending, sessions } = deps;
   let probeOfferShown = false;
   let probeOfferPending = false;
-  const remoteOfferAsked = new Set();
-  let remoteOfferPending = false;
 
   function popupPending() {
-    return onboardPending || hintPending || remoteOfferPending || probeOfferPending;
-  }
-
-  async function maybeOnboard() {
-    const base = { state: globalState.get(decide.ONBOARD_KEY), remote: host().policyRemoteName, trusted: vscode.workspace.isTrusted, pending: popupPending(), shownThisSession: onboardShown > 0 };
-    if (!decide.shouldOnboard({ ...base, toolsInstalled: false })) { onboardingDecisions++; return; }
-    onboardPending = true;
-    let decided = false;
-    try {
-      const t = await settledTools();
-      if (t) { await globalState.update(decide.ONBOARD_KEY, decide.afterOnboard('had-ffmpeg')); return; }
-      const st0 = globalState.get(decide.ONBOARD_KEY);
-      if (st0 && st0.choice === 'builtin') return;
-      onboardShown++;
-      onboardingDecisions++;
-      decided = true;
-      log('onboarding: first video, asking about ffmpeg');
-      const answer = await vscode.window.showInformationMessage(decide.ONBOARD_TEXT.replace('{mb}', setup.downloadSizeMB()), decide.ONBOARD_SETUP, decide.ONBOARD_LATER, decide.ONBOARD_BUILTIN);
-      const st = decide.afterOnboard(answer);
-      await globalState.update(decide.ONBOARD_KEY, st);
-      log(`onboarding: answer ${st.choice}`);
-      if (st.choice === 'ffmpeg') setupFfmpeg();
-    } finally {
-      if (!decided) onboardingDecisions++;
-      onboardPending = false;
-    }
-  }
-
-  async function maybeHint(/** @type {{ name: string, slowRun: number }} */ sess, /** @type {{ ratio: number }} */ sample) {
-    if (popupPending()) return;
-    if (!vscode.workspace.isTrusted) return; // shouldHint says no anyway; don't run ffmpeg -version to learn it
-    const t = await settledTools();
-    const ok = decide.shouldHint({
-      hint: globalState.get(decide.HINT_KEY), onboard: globalState.get(decide.ONBOARD_KEY), now: Date.now(), shownThisSession: hintShown, toolsInstalled: !!t,
-      remote: host().policyRemoteName, trusted: vscode.workspace.isTrusted, slowRun: sess.slowRun, ratio: sample.ratio,
-    });
-    if (!ok) return;
-    hintShown = true;
-    const rec = probe.latest(globalState);
-    const text = decide.hintText(sample, { mb: setup.downloadSizeMB(), probeRecord: rec && rec.complete ? rec : null });
-    log(`[${sess.name}] built-in decoding at ${sample.ratio.toFixed(2)}x (sample ${sess.slowRun}); suggesting ffmpeg: ${text}`);
-    hintPending = true;
-    let answer;
-    try { answer = await vscode.window.showInformationMessage(text, 'Set up', 'Not now', "Don't Show Again"); } finally { hintPending = false; }
-    await globalState.update(decide.HINT_KEY, decide.afterHint(globalState.get(decide.HINT_KEY), answer));
-    if (answer === 'Set up') setupFfmpeg();
+    return probeOfferPending || otherPending();
   }
 
   async function maybeOfferProbe(/** @type {any} */ sess, /** @type {{ ratio: number, native?: boolean }} */ sample) {
@@ -112,40 +54,11 @@ function createOffers(deps) {
     return runProbeUi(t, await machine(), { userAsked: true, reload: sess });
   }
 
-  async function maybeOfferRemoteFfmpeg(/** @type {{ name: string }} */ sess, /** @type {{ codec?: unknown }} */ m = {}) {
-    // The real window, not the simulated one: this downloads a Linux build into the remote host's extension folder.
-    const { remoteName: remote, hostKey: key, label: name } = host();
-    const c = config();
-    const ctx = () => ({
-      remote, platform: hostPlatform(), arch: hostArch(), trusted: vscode.workspace.isTrusted,
-      streamOn: c.transcode !== 'off', builtinOnly: c.decoder === 'builtin',
-      askedThisSession: remoteOfferAsked, state: globalState.get(remoteff.OFFER_KEY), key, pending: popupPending(),
-    });
-    if (!remoteff.shouldOffer(ctx())) return;
-    if (await settledTools()) return;
-    if (!remoteff.shouldOffer(ctx())) return; // another tab asked meanwhile
-    remoteOfferAsked.add(key);
-    remoteOfferPending = true;
-    const codec = typeof m.codec === 'string' && /^[\w-]{1,24}$/.test(m.codec) ? m.codec : '';
-    let answer;
-    try {
-      log(`[${sess.name}] ${codec ? `${codec} decodes in WebAssembly` : 'opened'} and ${name} has no ffmpeg: offering the download`);
-      answer = await vscode.window.showInformationMessage(remoteff.offerText({ host: name, mb: setup.downloadSizeMB('linux', hostArch()) }),
-        remoteff.OFFER_DOWNLOAD, remoteff.OFFER_LATER, remoteff.OFFER_NEVER);
-    } finally { remoteOfferPending = false; }
-    await globalState.update(remoteff.OFFER_KEY, remoteff.afterOffer(globalState.get(remoteff.OFFER_KEY), key, answer));
-    if (answer === remoteff.OFFER_DOWNLOAD) await downloadRemoteFfmpeg();
-  }
-
   function reset() {
-    hintShown = false;
-    onboardShown = 0;
-    onboardingDecisions = 0;
     probeOfferShown = false;
-    remoteOfferAsked.clear();
   }
 
-  return { reset, popupShown: () => onboardShown, onboardingDecisions: () => onboardingDecisions, onboardingPending: () => onboardPending, maybeOnboard, maybeHint, maybeOfferProbe, maybeOfferRemoteFfmpeg, popupPending };
+  return { reset, maybeOfferProbe, popupPending, probeOfferPending: () => probeOfferPending };
 }
 // checkJs: end
 

@@ -7,36 +7,10 @@ const setup = require('./setup');
 const hardware = require('./hardware');
 const { run } = require('./ffmpeg');
 
-const OFFER_KEY = 'videoPreviewEnhanced.remoteFfmpegOffer';
 const ARCHES = { x64: 'x64', arm64: 'arm64' };
 
 function supported(platform = process.platform, arch = process.arch) {
   return platform === 'linux' && !!ARCHES[arch];
-}
-
-function shouldOffer(ctx) {
-  if (!ctx.remote || ctx.remote === 'wsl' || !ctx.trusted || !ctx.streamOn || ctx.builtinOnly) return false;
-  if (ctx.toolsInstalled || ctx.pending || !supported(ctx.platform, ctx.arch)) return false;
-  if (ctx.askedThisSession && ctx.askedThisSession.has(ctx.key)) return false;
-  const s = ctx.state && ctx.state[ctx.key];
-  return !(s && s.never);
-}
-
-const OFFER_DOWNLOAD = 'Download ffmpeg';
-const OFFER_LATER = 'Not now';
-const OFFER_NEVER = "Don't Show Again";
-
-function offerText({ host, mb }) {
-  return `Video Preview works best in this remote window with ffmpeg on ${host}: Live transcode streams 4K, HDR, HEVC, AV1 ` +
-    `and ProRes as light H.264, using its GPU when available. Download portable ffmpeg (~${mb} MB, no admin) into the extension's folder on ${host}?`;
-}
-
-function afterOffer(state, key, answer, now = Date.now()) {
-  const next = { ...(state || {}) };
-  next[key] = { at: now, answer: answer === OFFER_DOWNLOAD ? 'download' : answer === OFFER_NEVER ? 'never' : 'later', never: answer === OFFER_NEVER };
-  const keys = Object.keys(next).sort((a, b) => (next[b].at || 0) - (next[a].at || 0));
-  for (const k of keys.slice(20)) delete next[k];
-  return next;
 }
 
 function tarCmd() {
@@ -99,7 +73,5 @@ function installRemoteBuild(build, storageDir, onProgress, signal, opts = {}) {
 }
 
 module.exports = {
-  OFFER_KEY, OFFER_DOWNLOAD, OFFER_LATER, OFFER_NEVER,
-  supported, shouldOffer, offerText, afterOffer,
-  safeMember, pickMember, extractTools, chooseRemoteBuild, installRemoteBuild,
+  supported, safeMember, pickMember, extractTools, chooseRemoteBuild, installRemoteBuild,
 };

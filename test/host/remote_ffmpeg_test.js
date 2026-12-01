@@ -1,10 +1,9 @@
 'use strict';
-// node test/host/remote_ffmpeg_test.js: ffmpeg downloaded on the remote for the remote stream
-// (src/remoteff.js, src/setup.js, the offer in src/extension.js). A fake BtbN release on
-// 127.0.0.1 (checksums.sha256 and archives) and a fake Linux remote (mock vscode with
-// remoteName, VPE_TEST_PLATFORM / VPE_TEST_ARCH): x64 and arm64 builds, checksum failure,
-// unsafe archive members (../, absolute, links), only ffmpeg and ffprobe kept, and the offer
-// (once per remote and session, "Don't Show Again", not in WSL, local, builtin or off windows).
+// node test/run.js unit --grep remote_ffmpeg: ffmpeg downloaded on the remote for the remote stream (src/remoteff.js,
+// src/setup.js, the prompt and setup list in src/extension.js). A fake BtbN release on 127.0.0.1 (checksums.sha256 and
+// archives) and a fake Linux remote (mock vscode with remoteName, VPE_TEST_PLATFORM / VPE_TEST_ARCH): x64 and arm64
+// builds, checksum failure, unsafe archive members (../, absolute, links), only ffmpeg and ffprobe kept, and the
+// prompt's "Set up ffmpeg" list for the host ("Don't Show Again" per host, none in builtin or off windows).
 const assert = require('assert');
 const crypto = require('crypto');
 const fs = require('fs');
@@ -14,6 +13,7 @@ const path = require('path');
 const zlib = require('zlib');
 const rf = require('../../src/remoteff');
 const { HostContext, MANAGED_KEY } = require('../../src/host-context');
+const { SET_UP, REMOTE_KEY } = require('../../src/setup-prompt');
 const setup = require('../../src/setup');
 const hardware = require('../../src/hardware');
 
@@ -102,16 +102,6 @@ function listAll(dir) {
     for (const bad of ['../ffmpeg', 'a/../../ffmpeg', '/usr/bin/ffmpeg', 'C:/x/ffmpeg', 'a\\..\\ffmpeg', 'a/*/ffmpeg', 'a/b\nc/ffmpeg', '']) assert.ok(!rf.safeMember(bad), JSON.stringify(bad));
     assert.strictEqual(rf.pickMember(['a/', 'a/bin/ffmpeg', 'a/x/y/ffmpeg', 'a/ffmpeg/'], 'ffmpeg'), 'a/bin/ffmpeg');
 
-    const key = 'ssh-remote:box';
-    const base0 = { remote: 'ssh-remote', platform: 'linux', arch: 'x64', trusted: true, streamOn: true, builtinOnly: false, toolsInstalled: false, askedThisSession: new Set(), state: undefined, key, pending: false };
-    assert.strictEqual(rf.shouldOffer(base0), true);
-    for (const over of [{ remote: undefined }, { remote: 'wsl' }, { trusted: false }, { streamOn: false }, { builtinOnly: true }, { toolsInstalled: true }, { pending: true },
-      { arch: 'ia32' }, { platform: 'darwin' }, { askedThisSession: new Set([key]) }, { state: rf.afterOffer(undefined, key, rf.OFFER_NEVER) }]) {
-      assert.strictEqual(rf.shouldOffer({ ...base0, ...over }), false, JSON.stringify(over, (k, v) => (v instanceof Set ? [...v] : v)));
-    }
-    assert.strictEqual(rf.shouldOffer({ ...base0, state: rf.afterOffer(undefined, key, rf.OFFER_LATER) }), true, '"Not now" asks again in a later session');
-    assert.strictEqual(rf.shouldOffer({ ...base0, state: rf.afterOffer(undefined, 'ssh-remote:other', rf.OFFER_NEVER) }), true, '"Don\'t Show Again" is per remote');
-
     // ---- build choice: x64 and arm64 from the same checksums.sha256 --------------------------
     for (const arch of ['linux64', 'linuxarm64']) {
       files.set(`ffmpeg-n7.1-latest-${arch}-lgpl-7.1.tar.xz`, tarOf(goodTree(arch).map((e) => ({ ...e, name: e.name.replace('n8.0', 'n7.1').replace('-8.0', '-7.1') }))));
@@ -164,12 +154,6 @@ function listAll(dir) {
     assert.match(withGpu.note, /Intel Quick Sync, VA-API/, 'the build note names the remote GPU decoders');
     for (const n of lines) files.delete(n);
 
-    // The offer comes when a video opens: what Live transcode does, with no claim about this file's speed.
-    const text = rf.offerText({ host: 'box', mb: 135 });
-    assert.match(text, /^Video Preview works best in this remote window with ffmpeg on box: Live transcode streams .* as light H.264, using its GPU/);
-    assert.match(text, /Download portable ffmpeg \(~135 MB, no admin\) into the extension's folder on box\?/);
-    assert.ok(!/remote stream|slow/i.test(text), 'no pre-Live-transcode wording, nothing measured');
-
     // https only, except the loopback test server.
     await assert.rejects(setup.chooseBuild({ os: 'linux', arch: 'x64', gpus: [] }, { base: 'http://example.com/' }), /https only/);
 
@@ -209,7 +193,7 @@ function listAll(dir) {
       files.delete(name);
     }
 
-    // ---- the offer, in a fake SSH remote ------------------------------------------------------
+    // ---- the prompt and the setup list, in a fake SSH remote --------------------------------------
     process.env.VPE_LOG = path.join(work, 'vpe.log');
     process.env.VPE_TEST_PLATFORM = 'linux';
     process.env.VPE_TEST_ARCH = 'arm64';
@@ -217,71 +201,110 @@ function listAll(dir) {
     const { load } = require('./mock_vscode');
     const clip = path.join(__dirname, '..', '..', 'media', 'probe', 'hevc_10_2160.mkv');
     const noFfmpeg = { 'videoPreviewEnhanced.ffmpegPath': path.join(work, 'no-such-ffmpeg') };
-    async function session({ remote = 'ssh-remote', answer, settings = {}, asked = true } = {}) {
+    async function session({ remote = 'ssh-remote', answer, pick = null, settings = {}, asked = true } = {}) {
       const h = load({ settings: { ...noFfmpeg, ...settings } });
-      const offers = [];
+      const prompts = [];
       const infos = [];
+      const lists = [];
+      const dialogs = [];
       h.vscode.env.remoteName = remote;
       h.vscode.window.showInformationMessage = async (text, ...items) => {
-        infos.push(text);
-        if (items.includes(rf.OFFER_DOWNLOAD)) { offers.push({ text, items }); return answer; }
+        infos.push({ text, items });
+        if (items.includes(SET_UP)) { prompts.push({ text, items }); return answer; }
+        if (items[0] && items[0].modal) return 'Download';
         return undefined;
       };
-      h.vscode.window.withProgress = async (o, fn) => fn({ report() {} }, { onCancellationRequested() {} });
+      h.vscode.window.showQuickPick = async (items, o) => { lists.push({ items, o }); return items.find((i) => i.id === pick); };
+      h.vscode.window.showOpenDialog = async (o) => { dialogs.push(o); return undefined; };
+      h.vscode.window.withProgress = async (o, fn) => { infos.push({ text: o.title, items: [] }); return fn({ report() {} }, { onCancellationRequested() {} }); };
       const s = h.open(clip);
       await s.send({ type: 'ready' });
       await s.until((p) => p.some((m) => m.type === 'sessionState'), 15000);
-      const soft = async () => { await s.send({ type: 'softVideo', codec: 'hevc', depth: 10 }); await new Promise((r) => setTimeout(r, 100)); };
-      // The offer on open looks for ffmpeg first (a PATH search, slow on a loaded CI machine).
-      if (asked) await s.until(() => offers.length > 0, 5000);
+      // The prompt looks for ffmpeg first (a PATH search, slow on a loaded CI machine).
+      if (asked) await s.until(() => prompts.length > 0, 5000);
       else await new Promise((r) => setTimeout(r, 100));
-      return { h, s, offers, infos, soft };
+      return { h, s, prompts, infos, lists, dialogs };
     }
     const sshHost = new HostContext({ remoteName: 'ssh-remote', platform: process.platform, arch: process.arch, hostname: os.hostname() });
-    const { hostKey, managedKey: managed } = sshHost;
+    const { hostKey, managedKey: managed, label: name } = sshHost;
     const storage2 = path.join(os.tmpdir(), 'vpe_host_test_storage', 'ffmpeg-builds');
+    const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-    // "Download ffmpeg": the arm64 build lands in the remote's extension folder, under this host's key.
-    let x = await session({ answer: rf.OFFER_DOWNLOAD });
-    assert.strictEqual(x.offers.length, 1, 'asked as soon as the video opens, before any softVideo');
+    // "Set up ffmpeg" opens the setup list for the host; its download lands in the remote's extension folder, under its key.
+    let x = await session({ answer: SET_UP, pick: 'build' });
+    assert.strictEqual(x.prompts.length, 1, 'asked as soon as the video opens');
+    assert.strictEqual(x.prompts[0].text, `No ffmpeg found on ${name}. With it, Live transcode streams 4K, HDR, HEVC, AV1 and ProRes to this `
+      + `window as light H.264, using the GPU there when available. Set up ffmpeg: an optional download for ${name} (about 135 MB) `
+      + `or one already there. Don't Show Again: for ${name}.`);
+    assert.deepStrictEqual(x.prompts[0].items, [SET_UP, "Don't Show Again"]);
     await x.s.until(() => x.h.context.globalState.get(managed), 10000);
-    await x.soft();
-    assert.strictEqual(x.offers.length, 1, 'asked once');
-    assert.match(x.offers[0].text, /works best in this remote window with ffmpeg on .*Live transcode.*Download portable ffmpeg \(~135 MB, no admin\)/);
-    assert.deepStrictEqual(x.offers[0].items, [rf.OFFER_DOWNLOAD, rf.OFFER_LATER, rf.OFFER_NEVER]);
+    assert.ok(x.infos.some((i) => i.text === `Video Preview: checking ${name}…`), 'checking the host behind a progress');
+    const list = x.lists[0];
+    assert.deepStrictEqual(list.items.map((i) => i.id), ['build', 'pickFile', 'pickFolder', 'pm', 'keep'], 'no GPU re-test remotely');
+    assert.strictEqual(list.items[0].label, `$(cloud-download) Download portable ffmpeg for ${name}  (recommended)`);
+    assert.match(list.items[0].description, /^ffmpeg 8\.0 \(linuxarm64, LGPL\)/);
+    assert.strictEqual(list.items[1].label, `$(file-binary) Use an ffmpeg already on ${name}…`);
+    assert.strictEqual(list.items[3].label, `$(copy) Copy the install command for ${name}`);
+    assert.strictEqual(list.items[3].description, 'sudo apt install ffmpeg   # or: sudo dnf install ffmpeg / sudo pacman -S ffmpeg', 'an emulated host: the common ones');
+    assert.match(list.o.title, new RegExp(`^Video Preview: optional ffmpeg · ${esc(name)} · linux arm64 · `));
     const rec = x.h.context.globalState.get(managed);
     assert.ok(rec.ffmpeg.startsWith(storage2) && /linuxarm64/.test(rec.ffmpeg), rec.ffmpeg);
     assert.strictEqual(fs.readFileSync(rec.ffmpeg, 'utf8'), 'ffmpeg linuxarm64');
     assert.strictEqual(x.h.context.globalState.get(MANAGED_KEY), undefined, 'the local build record is untouched');
     assert.ok(hits.includes('/latest/ffmpeg-n8.0-latest-linuxarm64-lgpl-8.0.tar.xz'));
-    await x.soft();
-    assert.strictEqual(x.offers.length, 1, 'not again in this session');
+    await x.s.until(() => x.infos.some((i) => /^Video Preview: ffmpeg (ready|not found) on /.test(i.text)), 5000);
+    x.s.panel.dispose(); x.h.dispose();
+    fs.rmSync(storage2, { recursive: true, force: true });
+
+    // The install command for the host is copied, not run, and says where to run it.
+    x = await session({ answer: SET_UP, pick: 'pm' });
+    await x.s.until(() => x.h.vscode.env.clipboard.text, 5000);
+    assert.strictEqual(x.h.vscode.env.clipboard.text, 'sudo apt install ffmpeg   # or: sudo dnf install ffmpeg / sudo pacman -S ffmpeg');
+    await x.s.until(() => x.infos.some((i) => /install command copied/.test(i.text)), 5000);
+    const copied = x.infos.find((i) => /install command copied/.test(i.text));
+    assert.deepStrictEqual([copied.text, copied.items], [`Video Preview: install command copied. Run it in a terminal on ${name}, then choose Check Again.`, ['Check Again']]);
     x.s.panel.dispose(); x.h.dispose();
 
-    // "Don't Show Again" is stored for this remote.
-    x = await session({ answer: rf.OFFER_NEVER });
-    assert.strictEqual(x.offers.length, 1, 'on open');
-    await x.soft();
-    assert.strictEqual(x.offers.length, 1);
-    assert.strictEqual(x.h.context.globalState.get(rf.OFFER_KEY)[hostKey].never, true);
+    // An ffmpeg already on the host: the dialog starts in the host's home folder.
+    x = await session({ answer: SET_UP, pick: 'pickFile' });
+    await x.s.until(() => x.dialogs.length > 0, 5000);
+    assert.strictEqual(x.dialogs[0].defaultUri.fsPath, os.homedir());
+    x.s.panel.dispose(); x.h.dispose();
+
+    // "Don't Show Again" is stored for this remote; the next video asks nothing.
+    x = await session({ answer: "Don't Show Again" });
+    await x.s.until(() => x.h.context.globalState.get(REMOTE_KEY), 5000);
+    assert.strictEqual(x.h.context.globalState.get(REMOTE_KEY)[hostKey].never, true);
     assert.strictEqual(x.h.context.globalState.get(managed), undefined, 'nothing downloaded');
-    x.s.panel.dispose(); x.h.dispose();
+    x.s.panel.dispose();
+    const s2 = x.h.open(clip);
+    await s2.send({ type: 'ready' });
+    await s2.until((p) => p.some((m) => m.type === 'sessionState'), 15000);
+    await new Promise((r) => setTimeout(r, 100));
+    assert.strictEqual(x.prompts.length, 1, 'not asked again');
+    s2.panel.dispose(); x.h.dispose();
 
-    // Not asked: WSL (the first-open popup covers it), local windows, decoder builtin, remoteStream off.
-    for (const o of [{ remote: 'wsl' }, { remote: null }, { settings: { 'videoPreviewEnhanced.decoder': 'builtin' } }, { settings: { 'videoPreviewEnhanced.remoteStream': 'off' } }]) {
-      x = await session({ ...o, answer: rf.OFFER_DOWNLOAD, asked: false });
-      await x.soft();
-      assert.strictEqual(x.offers.length, 0, JSON.stringify(o));
+    // Not asked: decoder builtin, Live transcode off in a remote window.
+    for (const o of [{ settings: { 'videoPreviewEnhanced.decoder': 'builtin' } }, { settings: { 'videoPreviewEnhanced.remoteStream': 'off' } }]) {
+      x = await session({ ...o, answer: SET_UP, asked: false });
+      assert.strictEqual(x.prompts.length, 0, JSON.stringify(o));
+      x.s.panel.dispose(); x.h.dispose();
+    }
+    // WSL and local windows: the same prompt, about this computer (WSL: "in WSL", not the PC's name).
+    for (const remote of ['wsl', null]) {
+      x = await session({ remote });
+      assert.match(x.prompts[0].text, remote ? /^No ffmpeg found in WSL\. With it, 4K/ : /^No ffmpeg found on this computer\. With it, 4K/, String(remote));
       x.s.panel.dispose(); x.h.dispose();
     }
 
-    // Unsupported CPU: not asked.
+    // Unsupported CPU: asked without a download; the list says why, the other entries still work.
     process.env.VPE_TEST_ARCH = 'ia32';
-    x = await session({ answer: rf.OFFER_DOWNLOAD, asked: false });
-    await x.soft();
-    assert.strictEqual(x.offers.length, 0, 'ia32: not asked');
+    x = await session({ answer: SET_UP });
+    assert.match(x.prompts[0].text, new RegExp(`Set up ffmpeg: install it on ${esc(name)} or use one already there\\.`));
+    await x.s.until(() => x.lists.length > 0, 5000);
+    assert.deepStrictEqual(x.lists[0].items.map((i) => i.id), ['none', 'pickFile', 'pickFolder', 'pm', 'keep']);
+    assert.strictEqual(x.lists[0].items[0].detail, `The portable download is for Linux x64 and arm64 hosts; ${name} runs Linux ia32. Install ffmpeg there or use one already there.`);
     x.s.panel.dispose(); x.h.dispose();
-    fs.rmSync(storage2, { recursive: true, force: true });
     console.log('remote ffmpeg: ok');
   } finally {
     srv.close();

@@ -280,10 +280,4 @@ async function prune(dir) {
   }
 }
 
-function packageManagerCommand() {
-  if (process.platform === 'win32') return 'winget install --id Gyan.FFmpeg -e';
-  if (process.platform === 'darwin') return 'brew install ffmpeg';
-  return 'sudo apt install ffmpeg   # or: sudo dnf install ffmpeg / sudo pacman -S ffmpeg';
-}
-
-module.exports = { chooseBuild, downloadItem, ffmpegLine, installBuild, packageManagerCommand, downloadSizeMB, setAgentFor, prune, findBinary, nvidiaLineMax, BTBN_DL };
+module.exports = { chooseBuild, downloadItem, ffmpegLine, installBuild, downloadSizeMB, setAgentFor, prune, findBinary, nvidiaLineMax, BTBN_DL };

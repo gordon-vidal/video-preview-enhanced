@@ -2,8 +2,7 @@
 // node test/host/decide_test.js: native ffmpeg or built-in, per file (src/decide.js):
 // with ffmpeg everything but 8-bit H.264/VP8 goes native (docs/PRODUCT.md); remote
 // windows, Restricted Mode, files native failed on, pixel tools; the method from probe
-// results scaled to the file's size and frame rate; the speed records; the first-open
-// popup; and the "set up ffmpeg" hint's throttling and wording.
+// results scaled to the file's size and frame rate; the speed records; how a video is described.
 const assert = require('assert');
 const d = require('../../src/decide');
 const hw = require('../../src/hwaccel');
@@ -148,42 +147,8 @@ assert.strictEqual(s['hevc/10/2160'].ratio, 0.58, 'exponential average');
 assert.strictEqual(d.builtinSpeed(s, v('hevc', 'yuv420p10le', 3840, 2160)), 0.58);
 assert.strictEqual(d.builtinSpeed(s, v('hevc', 'yuv420p', 3840, 2160)), null);
 
-// ---- hint ---------------------------------------------------------------------------
-const h = { hint: {}, now: 1000, shownThisSession: false, toolsInstalled: false, remote: undefined, trusted: true, slowRun: 2 };
-assert.strictEqual(d.shouldHint(h), true);
-assert.strictEqual(d.shouldHint({ ...h, slowRun: 1 }), false, 'one slow sample (a seek blip) is not enough');
-assert.strictEqual(d.shouldHint({ ...h, slowRun: 1, ratio: 0.7 }), false, 'one sample near real time is not enough');
-assert.strictEqual(d.shouldHint({ ...h, onboard: { choice: 'builtin', at: h.now - 1000 } }), false, 'just chose the built-in decoder');
-assert.strictEqual(d.shouldHint({ ...h, onboard: { choice: 'builtin', at: h.now - d.BUILTIN_QUIET_MS - 1 } }), false, "Don't Show Again is final");
-assert.strictEqual(d.shouldHint({ ...h, onboard: { choice: 'dismissed', at: h.now } }), true, 'dismissing the popup is not a choice');
-assert.strictEqual(d.shouldHint({ ...h, slowRun: 1, ratio: 0.2 }), true, 'one hopeless sample is enough');
-assert.strictEqual(d.shouldHint({ ...h, slowRun: 0, ratio: 0.2 }), false);
-assert.strictEqual(d.shouldHint({ ...h, slowRun: 1, ratio: 0.2, hint: { never: true } }), false, "hopeless still respects Don't Show Again");
-assert.strictEqual(d.shouldHint({ ...h, toolsInstalled: true }), false);
-assert.strictEqual(d.shouldHint({ ...h, shownThisSession: true }), false, 'once per session');
-assert.strictEqual(d.shouldHint({ ...h, remote: 'ssh-remote' }), false);
-assert.strictEqual(d.shouldHint({ ...h, trusted: false }), false);
-assert.strictEqual(d.shouldHint({ ...h, hint: d.afterHint({}, "Don't Show Again", 1000), now: 1e15 }), false, "Don't Show Again: never");
-const later = d.afterHint({}, 'Not now', 1000);
-assert.strictEqual(d.shouldHint({ ...h, hint: later, now: 2000 }), false, 'Not now: snoozed');
-assert.strictEqual(d.shouldHint({ ...h, hint: later, now: 1000 + d.SNOOZE_MS + 1 }), true, 'asks again a week later');
-assert.ok(d.afterHint({}, undefined, 5).snoozedUntil > 5, 'closing it counts as not now');
-assert.ok(!d.afterHint({}, 'Set up', 5).snoozedUntil);
+// ---- describe ------------------------------------------------------------------------
 assert.strictEqual(d.describe({ codec: 'hevc', depth: 10, width: 3840, height: 2160 }), 'HEVC 10-bit 4K');
-// Expected gain in the hint: the measured table without a probe; real time claimed from the CPU number only.
-const slow4k = { codec: 'hevc', depth: 10, width: 3840, height: 2160, fps: 30, ratio: 0.1 };
-let g = d.nativeGain(slow4k, null);
-assert.deepStrictEqual([g.source, g.cpu, g.gpu], ['table', d.MEASURED_GAIN['hevc/10/2160'].cpu, d.MEASURED_GAIN['hevc/10/2160'].gpu]);
-assert.match(d.hintText(slow4k, { mb: 77 }), /^HEVC 10-bit 4K plays at about 3\.0 of 30 frames per second here\. Set up ffmpeg \(≈77 MB, no admin needed\): about \d+× faster with a GPU \([\d.]+× on CPU\) on our test PC\.$/);
-assert.match(d.hintText({ ...slow4k, ratio: 0.4 }, { mb: 77 }), /faster with a GPU \([\d.]+× on CPU\) on our test PC, likely smooth here\.$/);
-assert.match(d.hintText({ ...slow4k, codec: 'prores', width: 1920, height: 1080, ratio: 0.7 }, { mb: 77 }), /ProRes 10-bit 1080p .*about [\d.]+× faster on our test PC, likely smooth here\.$/, 'no GPU number: CPU only');
-assert.strictEqual(d.measuredGain({ codec: 'hevc', depth: 8, width: 3840, height: 2160 }).cpu, Math.min(...Object.entries(d.MEASURED_GAIN).filter(([c]) => c.startsWith('hevc/')).map(([, x]) => x.cpu)), 'unmeasured class: the lowest of the codec');
-assert.match(d.hintText({ ...slow4k, codec: 'wmv3' }, { mb: 77 }), /Set up ffmpeg \(≈77 MB, no admin needed\) to play it much faster on this computer\.$/, 'not measured: no number');
-// A probe from an earlier ffmpeg on this machine wins; capped at what 1080p frames can carry (48 fps).
-const probed = { results: { 'hevc/10/2160': { method: 'd3d11va', bpp: 0.01, tried: [{ method: 'd3d11va', ok: true, fps: 120 }] } } };
-g = d.nativeGain(slow4k, probed);
-assert.deepStrictEqual([g.source, g.fps], ['probe', 48]);
-assert.match(d.hintText(slow4k, { mb: 77, probeRecord: probed }), /plays smoothly here \(about 16× faster, tested on this computer\)\.$/);
 assert.strictEqual(d.describe({ codec: 'h264', depth: 8, width: 1920, height: 1080 }), 'H.264 1080p');
 
 // ---- files native failed on ------------------------------------------------------------

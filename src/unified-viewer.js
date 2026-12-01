@@ -227,7 +227,9 @@ function applyNativeBudget(entries, opts = {}) {
  * @param {() => Promise<any> | any} [o.deps.ffmpegState]
  * @param {(m: any, viewer: any) => any} [o.deps.setTranscodePref]
  * @param {(id: string, m: any, viewer: any) => any} [o.deps.onAction]
- * @param {(viewer: any) => any} [o.deps.onReady]
+ * @param {(viewer: any) => any} [o.deps.onReady]  each new page, also after a reload
+ * @param {(viewer: any) => any} [o.deps.onOpened]  a ready page shows a video this panel has not shown before: not on a
+ *   reload or a recreated document; videos that join in place count as shown
  * @param {(m: any, viewer: any) => any} [o.deps.onPageMessage]
  * @param {{ cache: any, probe: any, prefs: { get(): any, set(v: any): any }, layout: () => string, caseless: boolean } | null} [o.deps.rail]
  * @param {(folder: UriLike, viewer: any) => any} [o.deps.compareFolder]
@@ -260,6 +262,9 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
   const extraSubs = new Map();
   /** @type {Set<string>} */
   const subsSent = new Set();
+  /** @type {Set<string>} */
+  const shownVideos = new Set();
+  const videoKey = (/** @type {any} */ c) => (c.uri ? fileKey(c.uri) : c.id);
   /** @type {Map<string, { close(): void }>} */
   const watchers = new Map();
   /** @type {Map<string, number>} */
@@ -1106,7 +1111,9 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
     }
     for (const c of session.clips) {
       watch(/** @type {any} */ (c));
-      if (session.ready) sendSubs(/** @type {any} */ (c)).catch((err) => log(`subtitles: ${errText(err)}`));
+      if (!session.ready) continue;
+      shownVideos.add(videoKey(c));
+      sendSubs(/** @type {any} */ (c)).catch((err) => log(`subtitles: ${errText(err)}`));
     }
   });
   watch(clip);
@@ -1125,6 +1132,11 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
     sendRailPos().catch((e) => log(`folder: ${e && e.code || e}`));
     if (deps.onReady) {
       try { deps.onReady(viewer); } catch (e) { log(`ready: ${errText(e)}`); }
+    }
+    const fresh = session.clips.filter((c) => !shownVideos.has(videoKey(c)));
+    for (const c of fresh) shownVideos.add(videoKey(c));
+    if (fresh.length && deps.onOpened) {
+      try { deps.onOpened(viewer); } catch (e) { log(`opened: ${errText(e)}`); }
     }
   }
 

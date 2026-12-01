@@ -711,6 +711,32 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
       handlers.dispose();
     }
 
+    { // onOpened (the "no ffmpeg" prompt): once per video this panel shows, not on the new page of a reload (reloadAll
+      // renders a new page, which sends 'ready' again) or of a recreated document; a video joining in place counts as shown.
+      const { panel, handlers } = fakePanel();
+      const clipA = await prepareClip(a, {});
+      const readies = [];
+      const opened = [];
+      const viewer = createUnifiedViewer({ vscode, context, panel, clip: clipA, registry: null, deps: deps({
+        onReady: () => readies.push(1), onOpened: (v) => opened.push(v.session.clips.map((c) => c.label)),
+      }) });
+      viewer.show();
+      await open(handlers);
+      assert.deepStrictEqual(opened, [['a.mp4']]);
+      await viewer.reloadAll('ffmpeg changed');
+      await open(handlers, 2);
+      assert.strictEqual(readies.length, 2, 'the reload made a new page');
+      await open(handlers, 2);
+      assert.strictEqual(readies.length, 3, 'VS Code recreated the document');
+      assert.deepStrictEqual(opened, [['a.mp4']], 'not asked again for the same video');
+      assert.ok(await viewer.addUri(b));
+      await settle();
+      await viewer.reloadAll('ffmpeg changed');
+      await open(handlers, 3);
+      assert.deepStrictEqual(opened, [['a.mp4']]);
+      handlers.dispose();
+    }
+
     { // Folder: latest request wins. A slow Next is overtaken by a later choice (here: the video already shown, a no-op);
       // the slow preparation finishing afterwards must not replace the tile.
       const sub = path.join(dir, 'rapid');
