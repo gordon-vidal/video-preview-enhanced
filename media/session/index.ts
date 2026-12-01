@@ -8,6 +8,8 @@ export { VsCodeHostAdapter, VSCODE_DESKTOP } from './VsCodeHostAdapter';
 export type { WireMessage, WirePort, WebviewState, VsCodeHostOptions } from './VsCodeHostAdapter';
 export { PageMediaEngineAdapter } from './PageMediaEngineAdapter';
 export type { PageCommitKind, PagePlaybackIntent, PageEngineSink } from './PageMediaEngineAdapter';
+export { PageSession } from './PageSession';
+export type { PageAudioSink, PageSessionDeps } from './PageSession';
 export { SubtitleSession } from './subtitles/SubtitleSession';
 export type {
   ISubtitleDecoderPort, ISubtitleFeedback, SavedSubtitleState, SubtitleSessionDeps, SubtitleViewModel,

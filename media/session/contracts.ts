@@ -121,6 +121,20 @@ export interface AbRangeView {
   readonly endTarget: number | null;
 }
 
+export type EndReason = 'natural' | 'stopped' | 'error';
+
+/**
+ * What the session did at the clock's last end. stopped: the decoder gave up early, paused there; range / loop: back
+ * to `frame` playing; stop: paused on the last frame; next: that, and the folder's next file plays (the shell
+ * navigates).
+ */
+export interface EndView {
+  /** Counts the ends the session handled: a new one is a new number. */
+  readonly seq: number;
+  readonly action: 'stopped' | 'range' | 'loop' | 'stop' | 'next';
+  readonly frame: number;
+}
+
 export interface TransportView {
   readonly audioBlocked: boolean;
   readonly clockId: ClipId | null;
@@ -136,6 +150,7 @@ export interface TransportView {
   readonly onEnd: OnEndMode;
   readonly loading: readonly ClipId[];
   readonly ab: AbRangeView;
+  readonly end: EndView | null;
 }
 
 export interface TileView {
@@ -346,11 +361,48 @@ export type HostEvent =
 export type PlaybackEvent =
   | { readonly type: 'audioBlocked'; readonly clipId: ClipId; readonly blocked: boolean }
   | { readonly type: 'frame'; readonly clipId: ClipId; readonly frame: number }
-  | { readonly type: 'ended'; readonly clipId: ClipId; readonly natural: boolean }
-  | { readonly type: 'waiting'; readonly clipIds: readonly ClipId[] }
+  | {
+    readonly type: 'ended'; readonly clipId: ClipId;
+    /** Playback ran into the end long enough and while shown: not a seek onto it. */
+    readonly natural: boolean;
+    /** Default 'natural'. */
+    readonly reason?: EndReason;
+    /** Where the decoder stopped; default: the session's frame. */
+    readonly frame?: number;
+    readonly hidden?: boolean;
+    /** The clip has folder neighbours (a file, not a URL stream). Default true. */
+    readonly inFolder?: boolean;
+  }
+  /** `at`: the scheduler time the decoders were seen waiting (a frame's timestamp); default now. */
+  | { readonly type: 'waiting'; readonly clipIds: readonly ClipId[]; readonly at?: number }
   /** What the decoder learnt: known fields fill in or correct the clip; unknown ones (absent, 0) keep what was known. */
   | { readonly type: 'clipInfo'; readonly clip: ClipInput }
   | { readonly type: 'error'; readonly clipId: ClipId; readonly message: string };
+
+/** A workspace tab as the session takes it over: all of it in one step, one plan, no toast. */
+export interface TabSnapshot {
+  readonly clips: readonly ClipInput[];
+  readonly capture: boolean;
+  readonly maxVideos: number;
+  readonly offsets: Readonly<Record<ClipId, TileOffset>>;
+  readonly statsOpen: readonly ClipId[];
+  readonly clockId: ClipId | null;
+  readonly soundId: ClipId | null;
+  readonly layout: LayoutMode;
+  readonly spotlightId: ClipId | null;
+  readonly dock: DockSide;
+  readonly heroRatio: number;
+  readonly split: number;
+  readonly syncMode: boolean;
+  readonly removeConfirmId: ClipId | null;
+  readonly prefs: Partial<Pick<SessionPrefs, 'rate' | 'volume' | 'muted' | 'onEnd'>>;
+  /** The clock's numbers as the tab knows them; they win over the clip's. */
+  readonly clock: { readonly fps: number; readonly frames: number } | null;
+  readonly frame: number;
+  readonly playing: boolean;
+  readonly viewport: { readonly size: Size; readonly dpr: number } | null;
+  readonly picture: PictureTransform | null;
+}
 
 export interface ISessionController {
   readonly transport: ReadonlySignal<TransportView>;
@@ -360,6 +412,7 @@ export interface ISessionController {
   execute(command: SessionCommand): void;
   handleHostEvent(event: HostEvent): void;
   handlePlaybackEvent(event: PlaybackEvent): void;
+  adoptTab(tab: TabSnapshot): void;
   dispose(): void;
 }
 
@@ -461,6 +514,12 @@ export interface IPlatformHost {
   send(command: HostCommand): void;
   subscribe(listener: (event: HostEvent) => void): () => void;
   dispose(): void;
+}
+
+/** A host whose events arrive as untyped messages the page hands over. */
+export interface IMessageHost extends IPlatformHost {
+  /** The event it became, already delivered to subscribers; null when the message is not one. */
+  receive(message: unknown): HostEvent | null;
 }
 
 export interface IByteSource {

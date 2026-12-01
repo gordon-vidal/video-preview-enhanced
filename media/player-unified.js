@@ -882,8 +882,9 @@
       subsRenderQueued = true;
       Promise.resolve().then(() => { subsRenderQueued = false; renderSubs(); });
     }
+    const playerSession = UiApi.createDesktopSession({ host, engine, win, widgets: { VpeSession: W('VpeSession') } });
     const probes = pageModules.probe.create({
-      S, W, win, doc, cfg, host, engine, players, specs, streams, timeline,
+      S, W, win, doc, cfg, host, engine, players, specs, streams, timeline, playerSession,
       clockIdOf, sharedFrameOf, targetOf, playbackState: playback.state, loadOrder, createPlayer, prefsNow, loopPref,
       log, scheduleTick, loopStats, tickPending: () => tickPending, debugRestored, getUi, getAdapter, isDisposed,
       ...tools,
@@ -893,7 +894,7 @@
       doc, win, stateApi: S, engine, host, transport, widgets: uiWidgets, initial,
       prefs: cfg.prefs, railCfg: cfg.rail || cfg.railCfg, storage: host.storage, goto: cfg.goto,
       fragment: win && win.location ? win.location.hash : null, railCarry: cfg.railCarry, page: cfg.page,
-      tickMs: 0, onChange, onIntent, playbackState: playback.state,
+      tickMs: 0, onChange, onIntent, playbackState: playback.state, session: playerSession,
       inspectWidgets: { scopes: scopesHost, inspector: pixelHost, xray: xrayHost },
     }, doc.body);
     ui = view.mounted.api;
@@ -1099,6 +1100,7 @@
       for (const id of [...players.keys()]) disposePlayer(id);
       for (const x of [sync, compositor]) if (x && typeof x.dispose === 'function') { try { x.dispose(); } catch {} }
       try { view.dispose(); } catch {}
+      try { playerSession.dispose(); } catch {}
       host.dispose();
     }
     if (win && typeof win.addEventListener === 'function') win.addEventListener('pagehide', dispose, { once: true });
@@ -1113,7 +1115,8 @@
     else host.post({ type: 'ready' });
 
     return {
-      ui, view, host, engine, players, playback, onHostMessage, pump: playback.pump, tick, dispose, isDisposed: () => disposed,
+      ui, view, playerSession, host, engine, players, playback, onHostMessage, pump: playback.pump, tick, dispose,
+      isDisposed: () => disposed,
       session: () => (session ? { ...session, ids: session.ids.slice() } : null),
     };
   }

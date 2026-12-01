@@ -300,4 +300,8 @@ Listed here, reported as KNOWN by the test (not failing it), and removed when th
   [`engine.js` `frameSeekTime`](../media/engine.js#L2598) can skip pictures in a dense VFR segment.
   Other failures, including picture and memory budget assertions, fail the suite. VFR seek and A–B
   fuzz runs independently, and the 10-second GOP fuzz remains required.
+- `test/sim/session_policy_sim_test.js` reports KNOWN for two start-target cases: a host-saved position plus a
+  webview-saved time resume twice (two seeks, two toasts), and a frame link reaches the decoder as two seeks to the
+  same frame. The start target has two owners: `media/player-ui-lifecycle.js` applies it at mount and
+  `media/player-unified.js` again when the clock shows its first picture.
 

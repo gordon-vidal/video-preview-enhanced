@@ -4,14 +4,6 @@ import { clampRate, type PreferencesStore } from './PreferencesStore';
 
 export const RATE_PRESETS: readonly number[] = Object.freeze([0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4]);
 export const LOADING_DELAY_MS = 150;
-/** A run shorter than this is a seek to the end, not playback reaching it (media/autoplay.js MIN_RUN). */
-const MIN_RUN_S = 0.25;
-
-export type EndDecision =
-  | { readonly action: 'range'; readonly frame: number }
-  | { readonly action: 'loop' }
-  | { readonly action: 'next' }
-  | { readonly action: 'stop' };
 
 export interface ClockSnapshot {
   readonly clockId: ClipId | null;
@@ -27,7 +19,6 @@ export class TransportCoordinator {
   private readonly loadingState = signal<readonly ClipId[]>([]);
   private readonly waitingSince = new Map<ClipId, number>();
   private loadingTimer: TimerHandle | null = null;
-  private runStart = 0;
 
   constructor(
     private readonly clock: ReadonlySignal<ClipInfo | null>,
@@ -60,7 +51,6 @@ export class TransportCoordinator {
   play(): boolean {
     if (!this.clock.peek() || this.playingState.peek()) return false;
     if (this.frameState.peek() >= this.maxFrame() && this.maxFrame() > 0) this.frameState.value = 0;
-    this.runStart = this.frameState.peek();
     this.playingState.value = true;
     return true;
   }
@@ -79,7 +69,6 @@ export class TransportCoordinator {
   seekFrame(frame: number): number | null {
     if (!this.clock.peek() || !Number.isFinite(frame)) return null;
     const f = Math.max(0, Math.min(this.maxFrame(), Math.round(frame)));
-    this.runStart = f;
     if (f === this.frameState.peek()) return null;
     this.frameState.value = f;
     return f;
@@ -135,19 +124,9 @@ export class TransportCoordinator {
     if (Number.isFinite(frame)) this.frameState.value = Math.max(0, Math.min(this.maxFrame(), Math.round(frame)));
   }
 
-  decideEnd(rangeTarget: number | null, natural: boolean, canGoNext: boolean): EndDecision {
-    const ran = (this.frameState.peek() - this.runStart) / this.fps();
-    const reallyNatural = natural && this.playingState.peek() && ran >= MIN_RUN_S;
-    if (rangeTarget !== null) return { action: 'range', frame: rangeTarget };
-    const mode = this.prefs.prefs.peek().onEnd;
-    if (mode === 'loop') return { action: 'loop' };
-    if (mode === 'next' && reallyNatural && canGoNext) return { action: 'next' };
-    return { action: 'stop' };
-  }
 
   resetForClock(autoPlay: boolean): void {
     this.frameState.value = 0;
-    this.runStart = 0;
     this.playingState.value = autoPlay && this.clock.peek() !== null;
   }
 
@@ -162,12 +141,11 @@ export class TransportCoordinator {
     if (!this.clock.peek()) this.playingState.value = false;
   }
 
-  setWaiting(clipIds: readonly ClipId[]): void {
-    const now = this.scheduler.now();
+  setWaiting(clipIds: readonly ClipId[], now = this.scheduler.now()): void {
     const want = new Set(clipIds);
     for (const id of [...this.waitingSince.keys()]) if (!want.has(id)) this.waitingSince.delete(id);
     for (const id of want) if (!this.waitingSince.has(id)) this.waitingSince.set(id, now);
-    this.refreshLoading();
+    this.refreshLoading(now);
   }
 
   retainWaiting(present: readonly ClipId[], restart: readonly ClipId[] = []): void {
@@ -178,8 +156,7 @@ export class TransportCoordinator {
     if (changed || this.loadingState.peek().some((id) => !this.waitingSince.has(id))) this.refreshLoading();
   }
 
-  private refreshLoading(): void {
-    const now = this.scheduler.now();
+  private refreshLoading(now = this.scheduler.now()): void {
     const shown: ClipId[] = [];
     let nextDue = Infinity;
     for (const [id, since] of this.waitingSince) {
@@ -192,7 +169,8 @@ export class TransportCoordinator {
     if (this.loadingTimer) this.scheduler.clearTimeout(this.loadingTimer);
     this.loadingTimer = nextDue === Infinity
       ? null
-      : this.scheduler.setTimeout(() => { this.loadingTimer = null; this.refreshLoading(); }, nextDue - now);
+      : this.scheduler.setTimeout(() => { this.loadingTimer = null; this.refreshLoading(); },
+        Math.max(0, nextDue - this.scheduler.now()));
   }
 
   dispose(): void {

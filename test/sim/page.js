@@ -92,7 +92,7 @@ function createPage(o) {
     performance: perf,
   });
   const posted = [];
-  let state;
+  let state = o.state;
   const vscode = { postMessage: (m) => posted.push(m), getState: () => state, setState: (s) => { state = s; } };
   /** Timers set through the bare global setTimeout (widgets such as media/controls.js toasts). */
   const globalTimers = new Map();

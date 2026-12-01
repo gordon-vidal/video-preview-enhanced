@@ -406,7 +406,7 @@ const ROOT = path.join(__dirname, '..', '..');
       VpeFolderRail: require('../../media/folder-rail'), VpeCtxMenu: require('../../media/ctxmenu'),
       VpeAbLoop: require('../../media/abloop'), VpeAutoplay: require('../../media/autoplay'),
     },
-  })), /VpeSession/);
+  })), /env\.session/);
 }
 
 // ---- 7. create() end to end: real widgets on a strict fake DOM of the real markup, FakeEngine + FakeHost ----
@@ -422,6 +422,14 @@ const fixtureDom = (html = FIXTURE) => {
   if (dom.$('stage')) dom.setRect(dom.$('stage'), STAGE);
   if (dom.$('seek')) dom.setRect(dom.$('seek'), { width: 680, height: 4 });
   return dom;
+};
+/** The test is the page's composition root: it builds the session, lends it to the view and ends both with it. */
+const createUi = (env) => {
+  const session = PUI.createDesktopSession({ host: env.host, engine: env.engine, win: env.win, widgets: env.widgets });
+  let ui;
+  try { ui = PUI.create({ ...env, session }); } catch (e) { session.dispose(); throw e; }
+  const end = ui.dispose;
+  return Object.assign(ui, { session, dispose: () => { end(); session.dispose(); } });
 };
 const realWidgets = () => ({
   VpeUi: require('../../media/ui-primitives'),
@@ -478,7 +486,7 @@ const withGlobals = (dom, fn) => {
   for (const gone of ['seek', 'startCompareBtn']) {
     const d = fixtureDom(FIXTURE.replace(new RegExp(` id="${gone}"`), ' data-was="gone"'));
     assert.strictEqual(d.$(gone), null);
-    withGlobals(d, () => assert.throws(() => PUI.create({ transport,
+    withGlobals(d, () => assert.throws(() => createUi({ transport,
       doc: d.doc, win: d.win, stateApi: S, engine: createFakeEngine(), host: createFakeHost({ clips: createFakeEngine().clips }),
       widgets: realWidgets(), tickMs: 0,
     }), new RegExp(`#${gone} is missing`), `create() refuses a page without #${gone}`));
@@ -489,7 +497,7 @@ const withGlobals = (dom, fn) => {
     assert.strictEqual(d.$('rail'), null);
     withGlobals(d, () => {
       const host = createFakeHost({ clips: createFakeEngine().clips });
-      const ui = PUI.create({ transport, doc: d.doc, win: d.win, stateApi: S, engine: { ...createFakeEngine(), draw() {} }, host, widgets: realWidgets(), tickMs: 0 });
+      const ui = createUi({ transport, doc: d.doc, win: d.win, stateApi: S, engine: { ...createFakeEngine(), draw() {} }, host, widgets: realWidgets(), tickMs: 0 });
       host.connect(ui.onHostMessage);
       ui.render();
       assert.strictEqual(ui.rail, null, 'create() mounts without #rail: no rail');
@@ -517,7 +525,7 @@ const withGlobals = (dom, fn) => {
     const spyEngine = { ...engine, draw: (cv, id, frame, opts) => drawn.push({ id, frame, split: opts && opts.splitClipRatio, splitX: opts && opts.splitClipX }) };
     const host = createFakeHost({ clips: engine.clips });
     const changes = [];
-    const ui = PUI.create({ transport,
+    const ui = createUi({ transport,
       doc: dom.doc, win: dom.win, stateApi: S, engine: spyEngine, host, widgets,
       initial: { tiles: ['clip-0'] }, tickMs: 42, onChange: (ws, d) => changes.push(d),
     });
@@ -804,12 +812,12 @@ const withGlobals = (dom, fn) => {
     assert.strictEqual(spl.getAttribute('aria-valuenow'), '30');
     spl.fire('dblclick');
     assert.ok(Math.abs(tab().heroRatio - S.HERO_DEFAULT) < 1e-9, 'double-click resets the Spotlight size to 72 %');
-    ui.session().execute({ type: 'setDock', dock: 'left' });
+    ui.session.execute({ type: 'setDock', dock: 'left' });
     assert.deepStrictEqual([spl.classList.contains('v'), spl.classList.contains('h'), spl.getAttribute('aria-orientation')],
       [true, false, 'vertical'], 'dock left: a vertical bar');
     spl.fire('keydown', { key: 'ArrowRight' });
     assert.ok(Math.abs(tab().heroRatio - (S.HERO_DEFAULT + 0.05)) < 1e-9, '→ grows the main tile (dock left)');
-    ui.session().execute({ type: 'setDock', dock: 'top' });
+    ui.session.execute({ type: 'setDock', dock: 'top' });
     assert.strictEqual(tab().syncMode, true, 'Sync mode is still on');
     ui.controls.show('cmp', $('startCompareBtn'));
     key('Escape');
@@ -870,7 +878,7 @@ const withGlobals = (dom, fn) => {
     const open = () => {
       const engine = { ...createFakeEngine(), draw() {} };
       const host = createFakeHost({ clips: engine.clips });
-      const ui = PUI.create({ transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets,
+      const ui = createUi({ transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets,
         initial: S.createWorkspaceState({ tiles: ['clip-0'] }), tickMs: 42 });
       host.connect(ui.onHostMessage);
       ui.render();
@@ -905,15 +913,16 @@ const withGlobals = (dom, fn) => {
     // The same through the page's mount (mountDesktop: production, mock-up and simulator): mount, play, unmount, mount.
     const engine = { ...createFakeEngine(), draw() {} };
     const host = createFakeHost({ clips: engine.clips });
-    const view = PUI.mountDesktop({ transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets,
+    const session = PUI.createDesktopSession({ host, engine, win: dom.win, widgets });
+    const view = PUI.mountDesktop({ transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets, session,
       initial: S.createWorkspaceState({ tiles: ['clip-0'] }), tickMs: 42 });
     const live = () => view.mounted.api;
     host.connect((m) => live().onHostMessage(m));
     live().render();
     assert.deepStrictEqual(diff(mounted, listenerCensus(dom)), [], 'the mount binds what create() does, once');
-    assert.strictEqual(typeof view.mounted.session.execute, 'function', 'the mount hands out the session');
+    assert.ok(!('session' in view.mounted) && !('session' in live()), 'the view hands out no session: the page owns it');
     dom.$('play').click();
-    assert.strictEqual(view.mounted.session.transport.peek().playing, true, 'Play reaches the session signals');
+    assert.strictEqual(session.transport.peek().playing, true, 'Play reaches the session signals');
     assert.ok(dom.win.timers.some(Boolean), 'playing ticks');
     assert.throws(() => view.mount(dom.doc.body), /already mounted/);
     view.unmount();
@@ -930,9 +939,9 @@ const withGlobals = (dom, fn) => {
     live().render();
     assert.deepStrictEqual(diff(mounted, listenerCensus(dom)), [], 'a remount binds each listener once');
     dom.$('play').click();
-    assert.strictEqual(view.mounted.session.transport.peek().playing, true, 'one click plays after a remount');
+    assert.strictEqual(session.transport.peek().playing, true, 'one click plays after a remount');
     dom.doc.body.fire('keydown', { key: 'k' });
-    assert.strictEqual(view.mounted.session.transport.peek().playing, false, 'one key press pauses');
+    assert.strictEqual(session.transport.peek().playing, false, 'one key press pauses');
     const n2 = host.log.filter((m) => m.type === 'neighbour').length;
     dom.$('capPrev').click();
     assert.strictEqual(host.log.filter((m) => m.type === 'neighbour').length, n2 + 1, 'one ‹ click, one neighbour');
@@ -941,8 +950,12 @@ const withGlobals = (dom, fn) => {
     view.dispose();
     assert.deepStrictEqual(diff(before, listenerCensus(dom)), [], 'dispose leaves nothing');
     assert.throws(() => view.mount(dom.doc.body), /disposed/);
-    assert.throws(() => PUI.mountDesktop({ transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets },
+    assert.throws(() => PUI.mountDesktop({ transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets }),
+      /env\.session is required/, 'the composition root lends the session');
+    assert.throws(() => PUI.mountDesktop({ transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets, session },
       dom.$('bar')), /#stage is not under the mount root/, 'the legacy DOM must be under the mount root');
+    session.dispose();
+    assert.strictEqual(dom.win.timers.filter(Boolean).length, 0, 'the page disposes the session: no timer left');
     assert.deepStrictEqual(diff(before, listenerCensus(dom)), [], 'a refused mount binds nothing');
   });
 }
@@ -958,8 +971,10 @@ const withGlobals = (dom, fn) => {
     panel.parentNode.removeChild(panel);
     const engine = { ...createFakeEngine(), draw() {} };
     const host = createFakeHost({ clips: engine.clips });
-    assert.throws(() => PUI.mountDesktop({ transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets,
+    const session = PUI.createDesktopSession({ host, engine, win: dom.win, widgets });
+    assert.throws(() => PUI.mountDesktop({ transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets, session,
       initial: S.createWorkspaceState({ tiles: ['clip-0'] }), tickMs: 42 }));
+    session.dispose();
     const after = listenerCensus(dom);
     const left = Object.keys({ ...before, ...after }).filter((k) => (before[k] || 0) !== (after[k] || 0));
     assert.deepStrictEqual(left, [], 'the failed mount gives back what create() bound before it threw');
@@ -990,7 +1005,7 @@ const withGlobals = (dom, fn) => {
       const thumbs = [];
       const engine = { ...base, draw() {}, thumbnail: (id, sec, _cv, scrub) => base.thumbnail(id, sec, (p) => thumbs.push(p), scrub) };
       const host = createFakeHost({ clips: engine.clips });
-      const ui = PUI.create({ transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets, initial, tickMs: 42, ...extra });
+      const ui = createUi({ transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets, initial, tickMs: 42, ...extra });
       host.connect(ui.onHostMessage);
       ui.render();
       const tab = () => S.getTab(ui.getState());
@@ -1111,7 +1126,7 @@ const withGlobals = (dom, fn) => {
       const engine = { ...createFakeEngine(), draw() {} };
       const host = createFakeHost({ clips: engine.clips });
       const told = [];
-      const ui = PUI.create({ transport,
+      const ui = createUi({ transport,
         doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets, initial: { tiles: ['clip-0'] }, tickMs: 0,
         onIntent: (tab, commit, kind) => told.push({ tab, commit, kind }),
       });
@@ -1447,7 +1462,7 @@ const withGlobals = (dom, fn) => {
     assert.ok(focused && focused.dataset.act === 'move' && c1.contains(focused), 'focus stays on the moved tile');
     assert.strictEqual(c1.querySelector('[data-act="move"][data-d="1"]').disabled, true, 'the last slot cannot move later');
     // Out of range: an offset past the clip's end shows "ended" and no frame number.
-    ui.session().execute({ type: 'setOffset', clipId: 'clip-2', offset: { unit: 'frames', value: 300 } });
+    ui.session.execute({ type: 'setOffset', clipId: 'clip-2', offset: { unit: 'frames', value: 300 } });
     assert.ok(cellOf('clip-2').classList.contains('ended'), 'past its end the tile says so');
     assert.strictEqual(cellOf('clip-2').querySelector('.fr').textContent, '—');
   });
@@ -1760,7 +1775,7 @@ async function mountTools(initial, fn, extra = {}) {
     const host = createFakeHost({ clips: engine.clips });
     const docKeys0 = dom.doc.listenerCount('keydown');
     const winHide0 = dom.win.listenerCount('pagehide');
-    const ui = PUI.create({ transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets: toolWidgets(), initial, tickMs: 42, ...(extra.env || {}) });
+    const ui = createUi({ transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets: toolWidgets(), initial, tickMs: 42, ...(extra.env || {}) });
     host.connect(ui.onHostMessage);
     ui.render();
     const tab = () => S.getTab(ui.getState());
@@ -2454,7 +2469,7 @@ async function phase34() {
       setVolume: (v, muted) => sound.push(['volume', v, muted]),
     };
     await mountTools({ tiles: ['clip-0'] }, async ({ ui, tab, key, count, dom }) => {
-      const s = ui.session();
+      const s = ui.session;
       take();
       sound.length = 0;
       ui.dispatch('playPause');
@@ -2553,7 +2568,7 @@ async function phase34() {
       const after = pointOf('t', lx, ly);
       assert.ok(Math.abs(after.u - before.u) < 1e-6 && Math.abs(after.v - before.v) < 1e-6,
         `the point under the pointer on the second tile stays: ${JSON.stringify([before, after])}`);
-      const P = ui.session().layout.value.picture;
+      const P = ui.session.layout.value.picture;
       for (const id of ['w', 't']) {
         const cell = cellOf(id);
         const mid = pointOf(id, cell.w / 2, cell.h / 2);
@@ -2583,7 +2598,7 @@ async function phase34() {
       },
     };
     await mountTools({ tiles: ['clip-0'] }, async ({ ui, tab, dom }) => {
-      const s = ui.session();
+      const s = ui.session;
       s.execute({ type: 'setPicture', mode: 'actual' });
       s.execute({ type: 'panBy', dx: 100, dy: 50 });
       assert.deepStrictEqual([tab().picMode, tab().panX, tab().panY], ['actual', 100, 50]);
@@ -2605,7 +2620,7 @@ async function phase34() {
     const ws0 = S.createWorkspaceState({ tiles: ['clip-0'] });
     const two = { ...ws0, tabs: [...ws0.tabs, S.createTab({ id: 2, tiles: ['clip-1'] })] };
     await mountTools(two, async ({ ui, tab }) => {
-      const s = ui.session();
+      const s = ui.session;
       ui.dispatch('zoomAt', 2, null, null);
       s.execute({ type: 'panBy', dx: 40, dy: 0 });
       assert.deepStrictEqual([tab().id, tab().zoom, tab().panX], [1, 2, 40]);
@@ -2630,11 +2645,11 @@ async function phase34() {
     const ws0 = S.createWorkspaceState({ tiles: ['clip-0'] });
     const two = { ...ws0, tabs: [...ws0.tabs, S.createTab({ id: 2, tiles: ['clip-1'] })] };
     await mountTools(two, async ({ ui }) => {
-      ui.session().execute({ type: 'setPicture', mode: 'fill' });
+      ui.session.execute({ type: 'setPicture', mode: 'fill' });
       const prefPic = () => saved && saved.session && saved.session['vpe.session.prefs'] && saved.session['vpe.session.prefs'].picture;
       assert.strictEqual(prefPic(), 'fill');
       ui.setState(S.selectTab(ui.getState(), 2));
-      assert.strictEqual(ui.session().layout.value.picture.mode, 'fit');
+      assert.strictEqual(ui.session.layout.value.picture.mode, 'fit');
       assert.strictEqual(prefPic(), 'fill', 'tab switch must not overwrite shared picture pref');
     }, { engine, env: { tickMs: 0, host: hostWithStorage } });
   }
@@ -2642,7 +2657,7 @@ async function phase34() {
   // Panning a non-clock portrait tile survives the next render returning to the landscape clock tile.
   {
     await mountTools({ tiles: ['clip-0', 'clip-1'] }, async ({ ui, dom }) => {
-      const s = ui.session();
+      const s = ui.session;
       s.handlePlaybackEvent({ type: 'clipInfo', clip: { id: 'clip-0', width: 1920, height: 1080, fps: 25, frames: 250 } });
       s.handlePlaybackEvent({ type: 'clipInfo', clip: { id: 'clip-1', width: 1080, height: 1920, fps: 25, frames: 250 } });
       dom.$('stage').getBoundingClientRect = () => ({ left: 0, top: 0, width: 680, height: 370, right: 680, bottom: 370 });

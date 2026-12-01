@@ -1,5 +1,4 @@
 'use strict';
-const { transport } = require('../../media/dist/playback-core');
 // Millisecond tests for the player's lifecycle and host-sync controllers (media/player-ui-lifecycle.js) on the strict
 // fake DOM (test/host/fake-dom.js): shared playback prefs and saved state, frame links and resume, the folder-rail
 // handoff, the centre overlay and the ready / tileSize / pauseForTest / pagehide bridge. Timers are the fake window's
@@ -259,27 +258,12 @@ function railEnv(withRail = true) {
     onMessage: (m) => calls.push(['railMsg', m.op]),
   } : null;
   const c = L.createRailHandoffController({
-    host: e.host, rail, autoplayNext: transport.autoplayNext,
+    host: e.host, rail,
     onSetAutoplay: (m) => calls.push(['autoplay', m]),
     onPlayFromStart: () => calls.push(['play0']),
   });
   return { e, c, calls };
 }
-
-test('Autoplay next on a natural end opens the next video only when it should', () => {
-  const { c, calls } = railEnv();
-  const ok = { visible: true, rate: 1, isFile: true, autoplayMode: 'next' };
-  assert.strictEqual(c.onNaturalEnd({ ...ok, autoplayMode: 'loop' }), false);
-  assert.strictEqual(c.onNaturalEnd({ ...ok, autoplayMode: 'off' }), false);
-  assert.strictEqual(c.onNaturalEnd({ ...ok, visible: false }), false);
-  assert.strictEqual(c.onNaturalEnd({ ...ok, rate: 0 }), false);
-  assert.strictEqual(c.onNaturalEnd({ ...ok, rate: -1 }), false);
-  assert.strictEqual(c.onNaturalEnd({ ...ok, isFile: false }), false);
-  assert.deepStrictEqual(calls, []);
-  assert.strictEqual(c.onNaturalEnd(ok), true);
-  assert.deepStrictEqual(calls, [['go', 1, true]]);
-  assert.strictEqual(railEnv(false).c.onNaturalEnd(ok), false, 'no rail, no next');
-});
 
 test('a railHandoff before markReady waits, then applies and answers railAdopted', () => {
   const { e, c, calls } = railEnv();

@@ -157,7 +157,7 @@ test('autoplay: blocked sound unlocks from the picture, pill, or M without pausi
       assert.strictEqual(pill.hidden, true);
       assert.strictEqual(mute.classList.contains('muted'), false);
       assert.strictEqual(page.ui.getPrefs().muted, false);
-      assert.strictEqual(page.ui.session().chrome.value.toast, null);
+      assert.strictEqual(page.app.playerSession.chrome.value.toast, null);
       assert.strictEqual(page.tab().playing, true);
     });
   }
@@ -638,26 +638,27 @@ test('loading ring while playing: a slow decoder that skips shows no ring; pause
 
 // ---- end, stop, loop and A-B ----
 
-/** Spies on the controller's Autoplay decision (railCtl.onNaturalEnd): an intent the realised end gives back. */
-const autoplayAsks = (page) => {
-  const ctl = page.ui.parts.railCtl;
-  const asks = [];
-  if (ctl) { const f = ctl.onNaturalEnd; ctl.onNaturalEnd = (o) => { asks.push(o); return f(o); }; }
-  return asks;
+/** The session's end decisions from now on (TransportView.end): one per end it handled. */
+const endsOf = (page) => {
+  const session = page.app.playerSession;
+  const ends = [];
+  let last = session.transport.peek().end;
+  session.transport.subscribe((T) => { if (T.end && T.end !== last) { last = T.end; ends.push(T.end.action); } });
+  return ends;
 };
 const playsOf = (p) => edgeOf(p, 'play').length;
 
-test('end matrix: a natural end with Loop off pauses on the last frame and asks Autoplay once', () => {
+test('end matrix: a natural end with Loop off pauses on the last frame, decided once', () => {
   withPage('end-off', { clips: [A30] }, (page) => {
     page.open().settle();
-    const asks = autoplayAsks(page);
+    const ends = endsOf(page);
     page.act('playPause');
     page.runUntil(() => !page.tab().playing, 5000, 'end');
     const p = page.player();
     page.settle();
     assert.strictEqual(page.tab().frame, 89);
     assert.strictEqual(page.bar().frame, 89);
-    assert.strictEqual(asks.length, 1, 'Autoplay is asked on a natural end');
+    assert.deepStrictEqual(ends, ['stop'], 'one end, a stop (Autoplay off)');
     assert.deepStrictEqual(p.edge.filter((e) => e.ev === 'ended').map((e) => e.natural), [true]);
     assert.ok(page.rested());
   });
@@ -668,7 +669,7 @@ test('end matrix: Loop wraps once per end, to frame 0, and keeps playing', () =>
     page.open().settle();
     page.act('loop');
     page.act('playPause');
-    const asks = autoplayAsks(page);
+    const ends = endsOf(page);
     page.advance(3000 * 2 + 1500);
     const p = page.player();
     // The decoder's own loop (engine.js loop flag, single video) or the page's restart: one wrap per pass.
@@ -676,7 +677,7 @@ test('end matrix: Loop wraps once per end, to frame 0, and keeps playing', () =>
     assert.strictEqual(wraps, 2, `two passes ended, two wraps: ${JSON.stringify(p.edge.filter((e) => e.ev).map((e) => e.ev).slice(-12))}`);
     assert.ok(page.tab().playing);
     assert.ok(page.tab().frame < 89 && page.tab().frame > 20, `mid third pass: ${page.tab().frame}`);
-    assert.strictEqual(asks.length, 0, 'Loop never asks Autoplay');
+    assert.ok(!ends.includes('stop') && !ends.includes('next'), `Loop never stops or goes next: ${ends}`);
   });
 });
 
@@ -723,7 +724,7 @@ test('end matrix: data that ends early stops (notice, no Loop, no Autoplay); Ret
   withPage('early-eof', { clips: [A30], model: () => ({ dataEndsAt: 45 }) }, (page) => {
     page.open().settle();
     page.act('loop');
-    const asks = autoplayAsks(page);
+    const ends = endsOf(page);
     page.act('playPause');
     page.runUntil(() => !page.tab().playing, 5000, 'stopped');
     const p = page.player();
@@ -732,7 +733,7 @@ test('end matrix: data that ends early stops (notice, no Loop, no Autoplay); Ret
     page.settle();
     assert.strictEqual(seeksOf(p).length, n, 'no Loop restart');
     assert.strictEqual(playsOf(p), plays, 'nothing plays');
-    assert.strictEqual(asks.length, 0, 'no Autoplay');
+    assert.ok(ends.length > 0 && ends.every((a) => a === 'stopped'), `stopped, no Autoplay: ${ends}`);
     assert.ok(p.edge.some((e) => e.ev === 'stopped'));
     assert.strictEqual(page.tab().frame, 44, 'stays on the last picture');
     assert.strictEqual(page.doc.getElementById('notice').hidden, false);
