@@ -21,11 +21,15 @@ try {
   assert.deepStrictEqual(hostJsProblems(root), []);
 
   write('src/new.js', "'use strict';\n");
+  write('src/new.cjs', "'use strict';\n");
+  write('src/sub/new.mjs', 'export {};\n');
   fs.unlinkSync(path.join(root, 'src/sub/older.js'));
   const problems = hostJsProblems(root);
-  assert.strictEqual(problems.length, 2);
-  assert.match(problems[0], /^src\/new\.js is new hand-written host JavaScript: .*src\/ts\/.*adr\/0005/);
-  assert.match(problems[1], /^src\/sub\/older\.js is no longer hand-written JavaScript: remove its line from tools\//);
+  assert.strictEqual(problems.length, 4, problems.join('\n'));
+  assert.match(problems[0], /^src\/new\.cjs is new hand-written host JavaScript: .*src\/ts\/.*adr\/0005/);
+  assert.match(problems[1], /^src\/new\.js is new hand-written host JavaScript: /);
+  assert.match(problems[2], /^src\/sub\/new\.mjs is new hand-written host JavaScript: /);
+  assert.match(problems[3], /^src\/sub\/older\.js is no longer hand-written JavaScript: remove its line from tools\//);
   console.log('check host js: ok');
 } finally {
   fs.rmSync(root, { recursive: true, force: true });
