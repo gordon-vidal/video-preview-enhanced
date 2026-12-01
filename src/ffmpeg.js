@@ -2,6 +2,7 @@
 
 const { spawn } = require('child_process');
 const { ProcessRunner } = require('./process-runner');
+const { fileStamp } = require('./tool-stamp');
 const os = require('os');
 const path = require('path');
 const fs = require('fs');
@@ -91,14 +92,6 @@ function unwrapShim(exe, platform = process.platform) {
 async function resolveTool(cmd) {
   const f = await whichFile(cmd);
   return f ? unwrapShim(f) : null;
-}
-
-// The folder too: a shared build's DLLs can change without the exe.
-async function fileStamp(file) {
-  try {
-    const [s, d] = await Promise.all([fs.promises.stat(file), fs.promises.stat(path.dirname(file))]);
-    return `${s.size}:${Math.round(s.mtimeMs)}:${Math.round(d.mtimeMs)}`;
-  } catch { return null; }
 }
 
 async function toolsKey(ffmpeg, ffprobe) {
