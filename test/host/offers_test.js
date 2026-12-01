@@ -19,7 +19,8 @@ function shellLocator(remoteName) {
   const locator = new FfmpegLocator({
     host: () => host, env: { HOME: '/home/u' }, uid: 1000,
     fs: {
-      stat: async (p) => (p.startsWith('/opt/media/bin') || p === '/opt' || p === '/' ? { isFile: p.endsWith('/ffmpeg') || p.endsWith('/ffprobe'), mode: 0o755, uid: 0 } : null),
+      stat: async (p) => (p === pair.ffmpeg || p === pair.ffprobe || `${pair.ffmpeg}/`.startsWith(p.replace(/\/?$/, '/'))
+        ? { isFile: p === pair.ffmpeg || p === pair.ffprobe, mode: 0o755, uid: 0 } : null),
       realpath: async (p) => p, listDirs: async () => [],
     },
     check: async (ffmpeg) => (ffmpeg === pair.ffmpeg ? { ...pair, version: 'ffmpeg version 8.1' } : null),

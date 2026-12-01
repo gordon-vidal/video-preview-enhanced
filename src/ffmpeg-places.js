@@ -36,6 +36,13 @@ const nodeLocatorFs = {
       return null;
     }
   },
+  async realpath(file) {
+    try {
+      return await import_node_fs.promises.realpath(file);
+    } catch {
+      return null;
+    }
+  },
   async listDirs(dir) {
     try {
       return (await import_node_fs.promises.readdir(dir, { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => e.name);
@@ -114,7 +121,15 @@ class UsualFolders {
 function othersCanReplace(st, uid) {
   return (st.mode & 18) !== 0 && st.uid !== 0 && st.uid !== uid;
 }
+function foldersAbove(file) {
+  const out = [];
+  for (let dir = import_node_path.posix.dirname(file); ; dir = import_node_path.posix.dirname(dir)) {
+    out.push(dir);
+    if (dir === import_node_path.posix.dirname(dir)) return out;
+  }
+}
 class FileTrust {
+  /** `uid` is undefined where the platform has none (Windows). */
   constructor(fs, platform, uid) {
     this.fs = fs;
     this.platform = platform;
@@ -126,11 +141,16 @@ class FileTrust {
   async exists(file) {
     return !!(await this.fs.stat(file))?.isFile;
   }
-  /** POSIX: neither the file nor its folder can be replaced by a user other than root and the current one. */
+  /** POSIX: no user other than root and the current one can replace the file, the real file behind a link, or a folder
+   * above either. */
   async adoptable(file) {
-    if (this.platform === "win32" || this.uid < 0) return this.exists(file);
-    const [st, dir] = await Promise.all([this.fs.stat(file), this.fs.stat(import_node_path.posix.dirname(file))]);
-    return !!st && !!dir && st.isFile && !othersCanReplace(st, this.uid) && !othersCanReplace(dir, this.uid);
+    const uid = this.uid;
+    if (this.platform === "win32" || uid === void 0) return this.exists(file);
+    const real = await this.fs.realpath(file);
+    if (!real) return false;
+    const folders = [.../* @__PURE__ */ new Set([...foldersAbove(real), ...foldersAbove(file)])];
+    const [st, ...dirs] = await Promise.all([this.fs.stat(real), ...folders.map((d) => this.fs.stat(d))]);
+    return !!st?.isFile && !othersCanReplace(st, uid) && dirs.every((d) => !!d && !othersCanReplace(d, uid));
   }
   async adoptablePair(pair) {
     const [a, b] = await Promise.all([this.adoptable(pair.ffmpeg), this.adoptable(pair.ffprobe)]);

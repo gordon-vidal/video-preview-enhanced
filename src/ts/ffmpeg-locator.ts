@@ -46,7 +46,7 @@ export interface LocatorDeps<T extends CheckedTools> {
   /** Read at each search: VPE_FFMPEG_SEARCH and the folders' variables may change between searches. */
   readonly env: Env;
   readonly fs: LocatorFs;
-  readonly uid: number;
+  readonly uid: number | undefined;
   /** Runs `-version` on the pair ('' = on PATH; an empty ffprobe = beside ffmpeg); null when it does not run. */
   check(ffmpeg: string, ffprobe: string): Promise<T | null>;
   setting(): string;

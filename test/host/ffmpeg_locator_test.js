@@ -21,16 +21,21 @@ const WIN_ENV = { LOCALAPPDATA: 'C:\\Users\\u\\AppData\\Local', USERPROFILE: 'C:
 const PKGS = 'C:\\Users\\u\\AppData\\Local\\Microsoft\\WinGet\\Packages';
 const GYAN = 'Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe';
 
-/** A fake disk: files (path -> { mode, uid }); folders exist when a file is in them; `dirs` overrides a folder's owner. */
-function disk(files = {}, { dirs = {}, listing = {} } = {}) {
+/** A fake disk: files (path -> { mode, uid }); folders exist when a file is in them; `dirs` overrides a folder's owner;
+ * `links` (path -> target file) are followed by stat and resolved by realpath. */
+function disk(files = {}, { dirs = {}, listing = {}, links = {} } = {}) {
   const sep = (p) => (p.includes('\\') ? '\\' : '/');
+  const real = (p) => links[p] || p;
+  const paths = () => [...Object.keys(files), ...Object.keys(links)];
   return {
-    async stat(p) {
+    async stat(link) {
+      const p = real(link);
       if (files[p]) return { isFile: true, mode: 0o100755, uid: 0, ...files[p] };
       if (dirs[p]) return { isFile: false, mode: 0o40755, uid: 0, ...dirs[p] };
-      if (Object.keys(files).some((f) => f.startsWith(p + sep(p)))) return { isFile: false, mode: 0o40755, uid: 0 };
+      if (paths().some((f) => f.startsWith(p.endsWith(sep(p)) ? p : p + sep(p)))) return { isFile: false, mode: 0o40755, uid: 0 };
       return null;
     },
+    async realpath(p) { return (await this.stat(p)) ? real(p) : null; },
     async listDirs(dir) { return listing[dir] || []; },
   };
 }
@@ -38,7 +43,7 @@ const posixPair = (dir, probe = 'ffprobe', st = {}) => ({ [`${dir}/ffmpeg`]: st,
 const winPair = (dir) => ({ [`${dir}\\ffmpeg.exe`]: {}, [`${dir}\\ffprobe.exe`]: {} });
 
 /** A locator over fakes; `runs` lists what `-version` accepts ('PATH' for the PATH check). */
-function make({ platform = 'linux', remote, env = { HOME: '/home/u' }, files = {}, dirs, listing, runs = [], setting = '', managed = null,
+function make({ platform = 'linux', remote, env = { HOME: '/home/u' }, files = {}, dirs, listing, links, runs = [], setting = '', managed = null,
   remembered, shell = async () => null, hold = async () => {} } = {}) {
   const checked = [];
   const logs = [];
@@ -47,7 +52,7 @@ function make({ platform = 'linux', remote, env = { HOME: '/home/u' }, files = {
   const shells = [];
   const host = hostOf(platform, remote);
   const locator = new FfmpegLocator({
-    host: () => host, env, fs: disk(files, { dirs, listing }), uid: platform === 'win32' ? -1 : ME,
+    host: () => host, env, fs: disk(files, { dirs, listing, links }), uid: platform === 'win32' ? undefined : ME,
     check: async (ffmpeg, ffprobe) => {
       checked.push(ffmpeg || 'PATH');
       await hold();
@@ -174,6 +179,21 @@ const cases = {
     t = make({ files: posixPair('/srv/x', 'ffprobe', { uid: 1001, mode: 0o100777 }), runs: [media.ffmpeg], remembered: media });
     assert.strictEqual(await t.locator.tools(), null, 'a remembered pair that others can replace since');
     assert.deepStrictEqual(t.store.writes, [undefined]);
+
+    const shared = { mode: 0o40777, uid: 1001 };
+    const linked = { '/home/u/bin/ffmpeg': '/srv/shared/ffmpeg', '/home/u/bin/ffprobe': '/srv/shared/ffprobe' };
+    t = make({ files: posixPair('/srv/shared'), links: linked, dirs: { '/srv/shared': shared }, runs: ['/home/u/bin/ffmpeg'] });
+    assert.strictEqual(await t.locator.tools(), null, 'a link of yours into a folder anyone can write');
+    assert.deepStrictEqual(t.checked, ['PATH'], 'never run');
+    const deeper = { '/home/u/bin/ffmpeg': '/srv/shared/bin/ffmpeg', '/home/u/bin/ffprobe': '/srv/shared/bin/ffprobe' };
+    t = make({ files: posixPair('/srv/shared/bin'), links: deeper, dirs: { '/srv/shared': shared }, runs: ['/home/u/bin/ffmpeg'] });
+    assert.strictEqual(await t.locator.tools(), null, 'a folder above the real file that anyone can write: its bin/ can be swapped');
+    t = make({ files: posixPair('/usr/lib/ffmpeg'), links: { '/home/u/bin/ffmpeg': '/usr/lib/ffmpeg/ffmpeg', '/home/u/bin/ffprobe': '/usr/lib/ffmpeg/ffprobe' },
+      dirs: { '/home/u/bin': shared }, runs: ['/home/u/bin/ffmpeg'] });
+    assert.strictEqual(await t.locator.tools(), null, 'the link\'s own folder still counts');
+    t = make({ files: posixPair('/usr/lib/ffmpeg'), links: { '/home/u/bin/ffmpeg': '/usr/lib/ffmpeg/ffmpeg', '/home/u/bin/ffprobe': '/usr/lib/ffmpeg/ffprobe' },
+      dirs: { '/home/u/bin': { mode: 0o40755, uid: ME } }, runs: ['/home/u/bin/ffmpeg'] });
+    assert.strictEqual((await t.locator.tools()).foundIn, '/home/u/bin', 'a link of yours to a root-owned build: used');
   },
 
   async 'Windows: winget, Scoop and Program Files are used; Chocolatey and C:\\ffmpeg are only offered'() {
@@ -394,12 +414,19 @@ const cases = {
     try {
       const f = path.join(tmp, process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
       fs.writeFileSync(f, '', { mode: 0o775 });
-      const uid = typeof process.getuid === 'function' ? process.getuid() : -1;
+      const uid = typeof process.getuid === 'function' ? process.getuid() : undefined;
       const trust = new FileTrust(nodeLocatorFs, process.platform, uid);
       assert.strictEqual(await trust.adoptable(f), true);
       assert.strictEqual(await trust.adoptable(path.join(tmp, 'missing')), false);
       assert.strictEqual(await trust.adoptable(tmp), false, 'a folder is no binary');
       assert.deepStrictEqual(await nodeLocatorFs.listDirs(path.join(tmp, 'none')), []);
+      if (process.platform !== 'win32') {
+        fs.symlinkSync(f, path.join(tmp, 'link'));
+        fs.symlinkSync(path.join(tmp, 'gone'), path.join(tmp, 'dangling'));
+        assert.strictEqual(await nodeLocatorFs.realpath(path.join(tmp, 'link')), fs.realpathSync(f));
+        assert.strictEqual(await trust.adoptable(path.join(tmp, 'link')), true, 'a link to a file of yours');
+        assert.strictEqual(await trust.adoptable(path.join(tmp, 'dangling')), false);
+      }
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   },
 };

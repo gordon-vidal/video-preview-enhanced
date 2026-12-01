@@ -21,7 +21,9 @@ export interface FileStat {
 }
 
 export interface LocatorFs {
+  /** Follows symbolic links. */
   stat(file: string): Promise<FileStat | null>;
+  realpath(file: string): Promise<string | null>;
   listDirs(dir: string): Promise<string[]>;
 }
 
@@ -30,6 +32,13 @@ export const nodeLocatorFs: LocatorFs = {
     try {
       const st = await fsp.stat(file);
       return { isFile: st.isFile(), mode: st.mode, uid: st.uid };
+    } catch {
+      return null;
+    }
+  },
+  async realpath(file) {
+    try {
+      return await fsp.realpath(file);
     } catch {
       return null;
     }
@@ -111,18 +120,32 @@ export function othersCanReplace(st: Pick<FileStat, 'mode' | 'uid'>, uid: number
   return (st.mode & 0o022) !== 0 && st.uid !== 0 && st.uid !== uid;
 }
 
+function foldersAbove(file: string): string[] {
+  const out: string[] = [];
+  for (let dir = posix.dirname(file); ; dir = posix.dirname(dir)) {
+    out.push(dir);
+    if (dir === posix.dirname(dir)) return out;
+  }
+}
+
 export class FileTrust {
-  constructor(private readonly fs: LocatorFs, private readonly platform: NodeJS.Platform, private readonly uid: number) {}
+  /** `uid` is undefined where the platform has none (Windows). */
+  constructor(private readonly fs: LocatorFs, private readonly platform: NodeJS.Platform, private readonly uid: number | undefined) {}
 
   async exists(file: string): Promise<boolean> {
     return !!(await this.fs.stat(file))?.isFile;
   }
 
-  /** POSIX: neither the file nor its folder can be replaced by a user other than root and the current one. */
+  /** POSIX: no user other than root and the current one can replace the file, the real file behind a link, or a folder
+   * above either. */
   async adoptable(file: string): Promise<boolean> {
-    if (this.platform === 'win32' || this.uid < 0) return this.exists(file);
-    const [st, dir] = await Promise.all([this.fs.stat(file), this.fs.stat(posix.dirname(file))]);
-    return !!st && !!dir && st.isFile && !othersCanReplace(st, this.uid) && !othersCanReplace(dir, this.uid);
+    const uid = this.uid;
+    if (this.platform === 'win32' || uid === undefined) return this.exists(file);
+    const real = await this.fs.realpath(file);
+    if (!real) return false;
+    const folders = [...new Set([...foldersAbove(real), ...foldersAbove(file)])];
+    const [st, ...dirs] = await Promise.all([this.fs.stat(real), ...folders.map((d) => this.fs.stat(d))]);
+    return !!st?.isFile && !othersCanReplace(st, uid) && dirs.every((d) => !!d && !othersCanReplace(d, uid));
   }
 
   async adoptablePair(pair: ToolPair): Promise<boolean> {

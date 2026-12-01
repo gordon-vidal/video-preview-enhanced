@@ -153,7 +153,7 @@ const TOOLS_KEY = 'videoPreviewEnhanced.toolsCheck';
 function createLocator(runner) {
   const cache = { get: () => globalState.get(TOOLS_KEY), set: (rec) => globalState.update(TOOLS_KEY, rec) };
   const located = new FfmpegLocator({
-    host, env: process.env, fs: nodeLocatorFs, uid: typeof process.getuid === 'function' ? process.getuid() : -1,
+    host, env: process.env, fs: nodeLocatorFs, uid: typeof process.getuid === 'function' ? process.getuid() : undefined,
     check: (ffmpeg, ffprobe) => ff.locateTools(ffmpeg, ffprobe, cache),
     setting: () => config().ffmpegPath,
     // Remote windows: this host's build; an older install there may still be under the shared key.
