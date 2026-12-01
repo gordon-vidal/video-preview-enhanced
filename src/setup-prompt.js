@@ -227,7 +227,7 @@ class SetupPrompt {
         await this.spec.found(host);
         return "found";
       }
-      if (this.disposed || this.spec.declined(host)) return "skipped";
+      if (this.disposed || !this.spec.eligible(host) || this.deps.othersPending()) return "skipped";
       this.shownCount++;
       this.decisionCount++;
       decided = true;

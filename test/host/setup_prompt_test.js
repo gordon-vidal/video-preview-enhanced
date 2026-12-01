@@ -2,8 +2,9 @@
 // node test/run.js unit --grep setup_prompt: src/setup-prompt.js, the "no ffmpeg" prompt when a video opens, on a fake
 // notification port, clock and store: asked on every open until answered, never two at once, a prompt left unanswered
 // for a minute of focused window no longer blocks, × versus "Don't Show Again", answers per machine (WSL shares the
-// local one) and per remote host, earlier answers, the guards, the wait for a background lookup, and a late
-// "Set up ffmpeg" that finds ffmpeg already set up or meets a disposed prompt; a "missing" is looked for again.
+// local one) and per remote host, earlier answers, the guards (again after the lookup), the wait for a background
+// lookup, and a late "Set up ffmpeg" that finds ffmpeg already set up or meets a disposed prompt; a "missing" is
+// looked for again.
 const assert = require('assert');
 const {
   SetupPrompt, VsCodeNotificationPort, promptText, LOCAL_KEY, REMOTE_KEY, HINT_KEY, SET_UP, NEVER, STALE_MS,
@@ -56,6 +57,7 @@ function make({ remote, hostname, settings = {}, tools = null, settled, lateTool
     },
   };
   const logs = [];
+  const current = { trusted: true, decoder: 'auto', transcode: 'auto', ...settings };
   const prompt = new SetupPrompt({
     port,
     store: { get: (k) => store.get(k), update: async (k, v) => { store.set(k, v); } },
@@ -74,7 +76,7 @@ function make({ remote, hostname, settings = {}, tools = null, settled, lateTool
       },
     },
     host: () => env.host,
-    settings: () => ({ trusted: true, decoder: 'auto', transcode: 'auto', ...settings }),
+    settings: () => current,
     othersPending: () => env.others,
     downloadMB: (host) => (host.kind === 'remote' && mb === 'none' ? null : mb),
     setUp: async () => { calls.setUp++; },
@@ -83,7 +85,7 @@ function make({ remote, hostname, settings = {}, tools = null, settled, lateTool
   });
   const setFocus = (focused) => { focus.focused = focused; for (const l of focus.listeners) l(focused); };
   const advance = (ms) => { now += ms; };
-  return { prompt, shown, calls, logs, store, env, setFocus, advance };
+  return { prompt, shown, calls, logs, store, env, settings: current, setFocus, advance };
 }
 
 /** Starts an ask and waits until it shows (or ends). Boxed: an async function returning the ask would wait for it. */
@@ -214,6 +216,20 @@ const cases = {
     const kept = make({ tools: { version: '8.1' }, store: new Map([[LOCAL_KEY, { at: 1, choice: 'dismissed' }]]) });
     assert.strictEqual(await kept.prompt.ask(), 'found');
     assert.strictEqual(kept.store.get(LOCAL_KEY).choice, 'dismissed', 'an earlier answer stays');
+  },
+
+  async 'checked again after the lookup: the setup list, another popup or a setting change meanwhile wins'() {
+    for (const [what, change] of [['another popup or the setup list', (t) => { t.env.others = true; }],
+      ['built-in decoder chosen', (t) => { t.settings.decoder = 'builtin'; }]]) {
+      let release;
+      const t = make({ settled: () => new Promise((resolve) => { release = resolve; }) });
+      const asking = t.prompt.ask('a.mp4');
+      await tick();
+      change(t);
+      release(null);
+      assert.strictEqual(await asking, 'skipped', what);
+      assert.strictEqual(t.shown.length, 0, what);
+    }
   },
 
   async 'WSL and Remote-SSH: the login shell answers after tools(), and the prompt waits for it'() {
