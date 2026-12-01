@@ -16,6 +16,14 @@ const KNOWN = {
       + 'player-unified.js (cfg.goto) when the clock shows',
     matches: (e) => /one seek/.test(e.message) && /30,\s*30/.test(e.message),
   },
+  'start target: a layout-only link sets the layout and stays at the start, paused': {
+    reason: 'OpenLink.openLinkOf drops a layout-only goto and player-unified.js only seeks: the layout is lost at boot',
+    matches: (e) => /'grid'/.test(e.message) && /'spotlight'/.test(e.message),
+  },
+  'start target: a session state after the landing moves nothing': {
+    reason: 'player-unified.js arms the resume again from every sessionState, also after the page landed',
+    matches: (e) => /150 !== 10/.test(e.message),
+  },
 };
 const { test, done } = createRunner('session_policy_sim', KNOWN);
 
@@ -168,6 +176,8 @@ test('start target: a saved position from the host and one from the webview stat
       page.open().settle();
       const seeks = seeksOf(page.player()).map((e) => e.frame);
       assert.deepStrictEqual(seeks.filter((f) => f > 0).length, 1, `resumed once: ${JSON.stringify(seeks)}`);
+      assert.strictEqual(page.tab().frame, 180, 'the host position wins: it is the newer one across windows');
+      assert.deepStrictEqual(page.toasts, ['Resumed at 0:06.000 (Home: start)']);
     });
 });
 
@@ -176,6 +186,145 @@ test('start target: a frame link reaches the decoder as one seek', () => {
     page.open().settle();
     const seeks = seeksOf(page.player()).map((e) => e.frame);
     assert.deepStrictEqual(seeks, [30], `one seek: ${JSON.stringify(seeks)}`);
+  });
+});
+
+// ---- start target: what the page opens on, decided once when the clock's numbers are known ----
+
+const A300 = () => clip('A', 30, 300);
+const RESUMED = (s) => `Resumed at ${s} (Home: start)`;
+const landedSeeks = (page) => seeksOf(page.player()).map((e) => e.frame);
+
+test('start target: a frame link alone lands paused on its frame with one toast', () => {
+  withPage('st-link', { clips: [A300()], cfg: { goto: { frame: 31 } } }, (page) => {
+    page.open().settle();
+    assert.deepStrictEqual([page.tab().frame, page.tab().playing, page.player().currentFrame()], [30, false, 30]);
+    assert.deepStrictEqual(page.toasts, ['Frame 31']);
+  });
+});
+
+test('start target: a time link in the URL fragment lands on its frame with one toast', () => {
+  withPage('st-fragment', { clips: [A300()], hash: '#t=2' }, (page) => {
+    page.open().settle();
+    assert.deepStrictEqual([page.tab().frame, page.tab().playing], [60, false]);
+    assert.deepStrictEqual(page.toasts, ['0:02.000']);
+  });
+});
+
+test('start target: the host\'s saved position alone resumes once with one toast', () => {
+  withPage('st-host', { clips: [A300()], cfg: { savedPos: { t: 6, d: 10 } } }, (page) => {
+    page.open().settle();
+    assert.strictEqual(page.tab().frame, 180);
+    assert.deepStrictEqual(landedSeeks(page).filter((f) => f > 0), [180]);
+    assert.deepStrictEqual(page.toasts, [RESUMED('0:06.000')]);
+  });
+});
+
+test('start target: the webview\'s saved time alone resumes once with one toast', () => {
+  withPage('st-page', { clips: [A300()], state: { clipId: 'A', time: 4 } }, (page) => {
+    page.open().settle();
+    assert.strictEqual(page.tab().frame, 120);
+    assert.deepStrictEqual(landedSeeks(page).filter((f) => f > 0), [120]);
+    assert.deepStrictEqual(page.toasts, [RESUMED('0:04.000')]);
+  });
+});
+
+test('start target: a link beats both saved positions', () => {
+  withPage('st-link-both', { clips: [A300()], cfg: { goto: { frame: 31 }, savedPos: { t: 6, d: 10 } },
+    state: { clipId: 'A', time: 4 } }, (page) => {
+    page.open().settle();
+    assert.deepStrictEqual([page.tab().frame, page.tab().playing], [30, false]);
+    assert.deepStrictEqual(page.toasts, ['Frame 31']);
+  });
+});
+
+test('start target: with nothing to land on the page starts at 0, says nothing and seeks nowhere', () => {
+  withPage('st-none', { clips: [A300()], state: { clipId: 'B', time: 4 } }, (page) => {
+    page.open().settle();
+    assert.strictEqual(page.tab().frame, 0);
+    assert.deepStrictEqual(landedSeeks(page).filter((f) => f > 0), []);
+    assert.deepStrictEqual(page.toasts, []);
+  });
+});
+
+test('start target: a link beyond the end lands on the last frame', () => {
+  withPage('st-beyond', { clips: [A300()], cfg: { goto: { frame: 9999 } } }, (page) => {
+    page.open().settle();
+    assert.deepStrictEqual([page.tab().frame, page.tab().playing, page.player().currentFrame()], [299, false, 299]);
+    assert.strictEqual(page.toasts.length, 1);
+  });
+});
+
+test('start target: a link with a layout opens Compare in that layout on its frame', () => {
+  withPage('st-link-mode', { clips: [A300(), clip('B', 30, 300)], tiles: ['A', 'B'], cfg: { goto: { frame: 31, mode: 'split' } } },
+    (page) => {
+      page.open().settle();
+      assert.deepStrictEqual([page.tab().layout, page.tab().frame, page.tab().playing], ['split', 30, false]);
+      assert.deepStrictEqual(page.toasts, ['Frame 31']);
+    });
+});
+
+test('start target: a layout-only link sets the layout and stays at the start, paused', () => {
+  withPage('st-mode', { clips: [A300(), clip('B', 30, 300)], tiles: ['A', 'B'],
+    cfg: { goto: { mode: 'spotlight' }, prefs: { autoplay: true } } }, (page) => {
+    page.open().settle();
+    assert.deepStrictEqual([page.tab().layout, page.tab().frame, page.tab().playing], ['spotlight', 0, false]);
+    assert.deepStrictEqual(page.toasts, []);
+  });
+});
+
+test('start target: a reload restores the webview\'s saved time once', () => {
+  withPage('st-reload', { clips: [A300()] }, (page) => {
+    page.open().settle();
+    page.act('seek', 90);
+    page.settle();
+    page.reboot().open().settle();
+    assert.strictEqual(page.tab().frame, 90);
+    assert.deepStrictEqual(page.toasts, [RESUMED('0:03.000')]);
+  });
+});
+
+test('start target: the next clip in the folder starts at 0 and plays, with the carry, without a resume', () => {
+  withPage('st-next', { clips: [A300()], state: { clipId: 'Z', time: 4 },
+    cfg: { fromAutoNext: true, railCarry: { onEnd: 'next', rail: { open: false } } } }, (page) => {
+    page.open();
+    page.advance(300);
+    assert.ok(page.tab().playing, 'plays');
+    assert.ok(page.tab().frame < 30, `from the start: ${page.tab().frame}`);
+    assert.strictEqual(page.ui.getPrefs().onEnd, 'next', 'Play next carried');
+    assert.deepStrictEqual(page.toasts.filter((t) => /Resumed/.test(t)), []);
+  });
+});
+
+test('start target: a saved position that arrives with the session state resumes once', () => {
+  withPage('st-session-pos', { clips: [A300()] }, (page) => {
+    page.send({ type: 'sessionState', clips: [{ clipId: 'A', label: 'a.mp4' }], order: ['A'], savedPos: { t: 5, d: 10 } });
+    page.open().settle();
+    assert.strictEqual(page.tab().frame, 150);
+    assert.deepStrictEqual(page.toasts, [RESUMED('0:05.000')]);
+  });
+});
+
+test('start target: a session state after the landing moves nothing', () => {
+  withPage('st-late', { clips: [A300()], cfg: { savedPos: { t: 6, d: 10 } } }, (page) => {
+    page.open().settle();
+    page.act('seek', 10);
+    page.settle();
+    page.send({ type: 'sessionState', clips: [{ clipId: 'A', label: 'a.mp4' }], order: ['A'], savedPos: { t: 5, d: 10 } });
+    page.advance(200);
+    page.settle();
+    assert.strictEqual(page.tab().frame, 10);
+    assert.strictEqual(page.toasts.length, 1);
+  });
+});
+
+test('start target: a link while the page is open lands paused at once with one toast', () => {
+  withPage('st-live', { clips: [A300(), clip('B', 30, 300)], tiles: ['A', 'B'] }, (page) => {
+    page.open().settle();
+    page.send({ type: 'goto', frame: 100, mode: 'grid' });
+    page.settle();
+    assert.deepStrictEqual([page.tab().frame, page.tab().playing, page.tab().layout], [99, false, 'grid']);
+    assert.deepStrictEqual(page.toasts, ['Frame 100']);
   });
 });
 

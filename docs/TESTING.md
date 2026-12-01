@@ -308,5 +308,7 @@ Listed here, reported as KNOWN by the test (not failing it), and removed when th
   same frame. The start target has two owners: at mount the view (`media/player-ui.js`, through
   `media/player-ui-lifecycle.js`) applies the platform's launch link (`VsCodePagePlatform.launch`, parsed by
   `media/session/OpenLink.ts`) or the saved time from its state store, and `media/player-unified.js` applies its own
-  copy (`cfg.goto`, the host's `savedPos`) again when the clock shows its first picture.
+  copy (`cfg.goto`, the host's `savedPos`) again when the clock shows its first picture. Two more start-target cases
+  are KNOWN for the same split: a layout-only link loses its layout at boot, and a `sessionState` after the landing
+  arms the resume again.
 

@@ -44,7 +44,8 @@ const OUT = path.join(__dirname, '..', 'out');
  * decoder's model per clip; `seed`: the PRNG (latency jitter, vsync jitter, adversary).
  * @param {{ clips: any[], tiles?: string[], cfg?: any, model?: (clip: any) => any, seed?: number,
  *   vsync?: { vsyncMs?: number, jitterMs?: number, dropRate?: number }, prefs?: any, realFrames?: boolean,
- *   bootEnv?: (env: any) => any }} o `bootEnv`: changes what each boot gets (a spy, a failure).
+ *   bootEnv?: (env: any) => any, hash?: string, state?: any }} o `bootEnv`: changes what each boot gets (a spy, a failure);
+ *   `hash`: the page URL's fragment; `state`: the webview state it boots with.
  */
 function createPage(o) {
   const seed = o.seed === undefined ? 1 : o.seed;
@@ -74,7 +75,7 @@ function createPage(o) {
   dom.setRect(dom.$('stage'), { width: 680, height: 370 });
   dom.setRect(dom.$('seek'), { width: 680, height: 4 });
   const win = dom.win;
-  win.location = { origin: 'vscode-webview://test', hash: '' };
+  win.location = { origin: 'vscode-webview://test', hash: o.hash || '' };
   const intervals = new Map();
   const perf = { now: () => clock.now() };
   Object.assign(win, {
@@ -104,14 +105,24 @@ function createPage(o) {
     widgets: o.realFrames ? { ...WIDGETS, VpeFramePlayer: require('../../media/frame-player') } : WIDGETS,
     stateApi: S, engineApi: EngineAdapter, uiApi: PUI,
   }));
+  /** Every toast the page raised, in order, across reboots. */
+  const toasts = [];
+  let offToasts = () => {};
+  const watchToasts = (a) => {
+    offToasts();
+    let lastId = null;
+    offToasts = a.playerSession.chrome.subscribe((c) => {
+      if (c.toast && c.toast.id !== lastId) { lastId = c.toast.id; toasts.push(c.toast.text); }
+    });
+  };
   let app;
-  try { app = boot(); } catch (e) { restore(); throw e; }
+  try { app = boot(); watchToasts(app); } catch (e) { restore(); throw e; }
   let ui = app.ui;
   const tab = () => S.getTab(ui.getState());
   tabAt = () => { const t = tab(); return { frame: t.frame, playing: t.playing }; };
   const send = (m) => { push({ k: 'host', type: m.type }); win.fire('message', { data: { page: 7, boot: 1, ...m } }); };
   const page = {
-    S, dom, doc: dom.doc, clock, rng, posted, trace, factory, seed,
+    S, dom, doc: dom.doc, clock, rng, posted, trace, factory, seed, toasts,
     get app() { return app; },
     get ui() { return ui; },
     tab, send,
@@ -123,8 +134,10 @@ function createPage(o) {
     },
     /** The page boots again on the same document, as after dispose: the start and end path production uses. */
     reboot() {
+      offToasts();
       app.dispose();
       app = boot();
+      watchToasts(app);
       ui = app.ui;
       return page;
     },
@@ -205,6 +218,7 @@ function createPage(o) {
     dispose() {
       if (page.disposed) return;
       page.disposed = true;
+      offToasts();
       try { app.dispose(); } finally { restore(); }
     },
   };
