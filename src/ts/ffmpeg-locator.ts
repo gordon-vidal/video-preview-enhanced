@@ -1,4 +1,5 @@
 import type { HostContext } from './host-context';
+import type { ShellAnswer } from './login-shell';
 import { FileTrust, UsualFolders, dirOf, type Env, type LocatorFs, type Place, type ToolPair } from './ffmpeg-places';
 
 export type ToolSource = 'setting' | 'downloaded' | 'PATH' | 'found';
@@ -38,7 +39,7 @@ export interface PairMemory {
 }
 
 export interface ShellLookup {
-  find(signal: AbortSignal): Promise<ToolPair | null>;
+  find(signal: AbortSignal): Promise<ShellAnswer>;
 }
 
 export interface LocatorDeps<T extends CheckedTools> {
@@ -219,9 +220,20 @@ export class FfmpegLocator<T extends CheckedTools> implements Disposable {
 
   private async loginShellHit(signal: AbortSignal): Promise<T | null> {
     try {
-      const pair = await this.deps.loginShell.find(signal);
-      if (!pair || signal.aborted || !(await this.trust.adoptablePair(pair))) return null;
-      return await this.deps.check(pair.ffmpeg, pair.ffprobe);
+      const answer = await this.deps.loginShell.find(signal);
+      if (signal.aborted) return null;
+      if (answer.kind === 'none') {
+        this.deps.log(`native ffmpeg: login shell: ${answer.reason}`);
+        return null;
+      }
+      const { pair } = answer;
+      if (!(await this.trust.adoptablePair(pair))) {
+        this.deps.log(`native ffmpeg: login shell: ${pair.ffmpeg} is in a folder other users can change; not used`);
+        return null;
+      }
+      const tools = await this.deps.check(pair.ffmpeg, pair.ffprobe);
+      if (!tools) this.deps.log(`native ffmpeg: login shell: ${pair.ffmpeg} does not run`);
+      return tools;
     } catch (error) {
       this.deps.log(`native ffmpeg: login shell lookup failed: ${error instanceof Error ? error.message : String(error)}`);
       return null;

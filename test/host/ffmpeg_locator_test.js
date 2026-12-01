@@ -61,7 +61,7 @@ function make({ platform = 'linux', remote, env = { HOME: '/home/u' }, files = {
     setting: () => setting,
     managed: () => managed,
     memory: { get: () => store.value, set: async (pair) => { store.value = pair; store.writes.push(pair); } },
-    loginShell: { find: (signal) => { shells.push(signal); return shell(signal); } },
+    loginShell: { find: async (signal) => { shells.push(signal); const hit = await shell(signal); return hit ? { kind: 'found', pair: hit } : { kind: 'none', reason: 'nothing there' }; } },
     log: (l) => logs.push(l),
   });
   locator.onDidChange((c) => events.push(`${c.previous.kind}>${c.current.kind}`));
@@ -264,6 +264,9 @@ const cases = {
       await tick(5);
       assert.deepStrictEqual([miss.locator.state.kind, miss.events.at(-1), miss.store.writes], ['missing', 'searching>missing', []]);
     }
+    const quiet = make({ remote: 'wsl', runs: [] });
+    await quiet.locator.settled();
+    assert.strictEqual(quiet.logs.at(-1), 'native ffmpeg: login shell: nothing there', 'a miss says why');
     const unsafe = make({ remote: 'ssh-remote', runs: ['/srv/x/ffmpeg'], files: posixPair('/srv/x', 'ffprobe', { uid: 1001, mode: 0o100777 }),
       shell: async () => ({ ffmpeg: '/srv/x/ffmpeg', ffprobe: '/srv/x/ffprobe' }) });
     await unsafe.locator.tools();
@@ -375,21 +378,38 @@ const cases = {
     assert.strictEqual(await make({ platform: 'win32', env: { ...WIN_ENV, VPE_FFMPEG_SEARCH: 'off' }, files: winPair('C:\\ffmpeg\\bin') }).locator.offered(), null);
   },
 
-  async 'the login shell lookup: marker, flags, ffprobe required'() {
+  async 'the login shell lookup: per shell, rc noise and aliases ignored, a reason for every miss'() {
     const calls = [];
-    const runner = (stdout, kind = 'exited') => ({ run: async (r) => { calls.push(r); return { kind, code: 0, signal: null, stdout, stderr: '' }; } });
+    const runner = (stdout, kind = 'exited', code = 0) => ({ run: async (r) => { calls.push(r); return { kind, code, signal: null, error: new Error('ENOENT'), stdout, stderr: '' }; } });
+    const find = (stdout, shell = '/bin/bash', kind, code) => new LoginShellLookup(runner(stdout, kind, code), { SHELL: shell }, 'linux').find();
+    const pair = { ffmpeg: '/opt/media/bin/ffmpeg', ffprobe: '/opt/media/bin/ffprobe' };
     const banner = 'Welcome!\n/not/this/ffmpeg\n__vpe_ffmpeg__\n/opt/media/bin/ffmpeg\n/opt/media/bin/ffprobe\n';
-    let hit = await new LoginShellLookup(runner(banner), { SHELL: '/bin/bash' }, 'linux').find();
-    assert.deepStrictEqual(hit, { ffmpeg: '/opt/media/bin/ffmpeg', ffprobe: '/opt/media/bin/ffprobe' }, 'what an rc file prints first is ignored');
-    assert.deepStrictEqual([calls[0].command, calls[0].args], ['/bin/bash', ['-ilc', 'echo __vpe_ffmpeg__; command -v ffmpeg; command -v ffprobe']]);
-    assert.ok(calls[0].timeoutMs <= 5000);
-    await new LoginShellLookup(runner(''), { SHELL: '/usr/local/bin/fish' }, 'darwin').find();
-    assert.strictEqual(calls[1].args[0], '-lc', 'other shells: a login shell');
-    for (const [stdout, env, platform, kind] of [['__vpe_ffmpeg__\n/opt/x/ffmpeg\n', { SHELL: '/bin/bash' }, 'linux'], ['', { SHELL: '/bin/bash' }, 'linux'],
-      [banner, {}, 'linux'], [banner, { SHELL: 'bash' }, 'linux'], [banner, { SHELL: '/bin/bash' }, 'win32'], [banner, { SHELL: '/bin/bash' }, 'linux', 'timedOut']]) {
-      hit = await new LoginShellLookup(runner(stdout, kind), env, platform).find();
-      assert.strictEqual(hit, null, JSON.stringify([stdout, env, platform, kind]));
+    assert.deepStrictEqual(await find(banner), { kind: 'found', pair }, 'what an rc file prints first is ignored');
+    assert.deepStrictEqual([calls[0].command, calls[0].args[0], calls[0].timeoutMs], ['/bin/bash', '-ilc', 10000]);
+    assert.match(calls[0].args[1], /unalias ffmpeg ffprobe.*unset -f ffmpeg ffprobe.*__vpe_ffmpeg__.*command -v ffmpeg; command -v ffprobe$/,
+      'an alias or function of that name does not hide the file');
+    for (const [shell, args] of [['/usr/bin/zsh', ['-ilc']], ['/bin/dash', ['-lc']], ['/bin/ksh', ['-lc']], ['/usr/bin/fish', ['-l', '-c']], ['/bin/tcsh', ['-c']], ['/bin/csh', ['-c']]]) {
+      assert.strictEqual((await find(banner, shell)).kind, 'found', shell);
+      const call = calls.at(-1);
+      assert.deepStrictEqual(call.args.slice(0, -1), args, shell);
+      assert.match(call.args.at(-1), /csh$/.test(shell) ? /which ffmpeg; which ffprobe$/ : /command -v ffmpeg; command -v ffprobe$/, shell);
     }
+    const n = calls.length;
+    for (const [shell, reason] of [['/usr/bin/nu', /^unsupported shell nu/], ['/usr/bin/xonsh', /^unsupported shell xonsh/], ['', /^SHELL is not set/], ['bash', /^SHELL is not set/]]) {
+      assert.match((await find(banner, shell)).reason, reason, shell);
+    }
+    assert.strictEqual(calls.length, n, 'nothing started for them');
+    assert.strictEqual((await new LoginShellLookup(runner(banner), { SHELL: '/bin/bash' }, 'win32').find()).kind, 'none');
+    for (const [stdout, kind, code, reason] of [
+      [banner, 'timedOut', 0, /^\/bin\/bash: no answer within 10 s/],
+      ['', 'exited', 1, /^\/bin\/bash: ended \(code 1\) before the lookup ran/],
+      [banner, 'spawnFailed', 0, /^\/bin\/bash: did not start/],
+      ['__vpe_ffmpeg__\n/opt/x/ffmpeg\n', 'exited', 1, /^\/bin\/bash: no ffprobe on its PATH$/],
+      ['__vpe_ffmpeg__\nffmpeg: aliased to /x/ffmpeg\n', 'exited', 1, /^\/bin\/bash: no ffmpeg or ffprobe on its PATH \(it printed "ffmpeg: aliased to \/x\/ffmpeg"\)$/],
+    ]) {
+      assert.match((await find(stdout, '/bin/bash', kind, code)).reason, reason, JSON.stringify([stdout, kind]));
+    }
+    assert.deepStrictEqual(await find(banner, '/bin/bash', 'aborted'), { kind: 'none', reason: 'stopped' });
   },
 
   async 'the login shell through ProcessRunner: no input, and a shell ignoring SIGTERM still ends'() {

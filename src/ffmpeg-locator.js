@@ -173,9 +173,20 @@ class FfmpegLocator {
   }
   async loginShellHit(signal) {
     try {
-      const pair = await this.deps.loginShell.find(signal);
-      if (!pair || signal.aborted || !await this.trust.adoptablePair(pair)) return null;
-      return await this.deps.check(pair.ffmpeg, pair.ffprobe);
+      const answer = await this.deps.loginShell.find(signal);
+      if (signal.aborted) return null;
+      if (answer.kind === "none") {
+        this.deps.log(`native ffmpeg: login shell: ${answer.reason}`);
+        return null;
+      }
+      const { pair } = answer;
+      if (!await this.trust.adoptablePair(pair)) {
+        this.deps.log(`native ffmpeg: login shell: ${pair.ffmpeg} is in a folder other users can change; not used`);
+        return null;
+      }
+      const tools = await this.deps.check(pair.ffmpeg, pair.ffprobe);
+      if (!tools) this.deps.log(`native ffmpeg: login shell: ${pair.ffmpeg} does not run`);
+      return tools;
     } catch (error) {
       this.deps.log(`native ffmpeg: login shell lookup failed: ${error instanceof Error ? error.message : String(error)}`);
       return null;

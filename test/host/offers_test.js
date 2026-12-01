@@ -26,7 +26,7 @@ function shellLocator(remoteName) {
     check: async (ffmpeg) => (ffmpeg === pair.ffmpeg ? { ...pair, version: 'ffmpeg version 8.1' } : null),
     setting: () => '', managed: () => null,
     memory: { get: () => undefined, set: async () => {} },
-    loginShell: { find: async () => { await shell; return pair; } },
+    loginShell: { find: async () => { await shell; return { kind: 'found', pair }; } },
     log: () => {},
   });
   return { locator, release };

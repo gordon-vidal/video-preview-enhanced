@@ -23,7 +23,15 @@ __export(login_shell_exports, {
 module.exports = __toCommonJS(login_shell_exports);
 var import_node_path = require("node:path");
 const MARK = "__vpe_ffmpeg__";
-const DEFAULT_TIMEOUT_MS = 4e3;
+const DEFAULT_TIMEOUT_MS = 1e4;
+const POSIX_LOOKUP = `unalias ffmpeg ffprobe 2>/dev/null; unset -f ffmpeg ffprobe 2>/dev/null; echo ${MARK}; command -v ffmpeg; command -v ffprobe`;
+function commandFor(shell) {
+  if (shell === "bash" || shell === "zsh") return { flags: ["-ilc"], lookup: POSIX_LOOKUP };
+  if (["sh", "dash", "ash", "ksh", "ksh93", "mksh", "yash"].includes(shell)) return { flags: ["-lc"], lookup: POSIX_LOOKUP };
+  if (shell === "fish") return { flags: ["-l", "-c"], lookup: `echo ${MARK}; command -v ffmpeg; command -v ffprobe` };
+  if (shell === "csh" || shell === "tcsh") return { flags: ["-c"], lookup: `unalias ffmpeg; unalias ffprobe; echo ${MARK}; which ffmpeg; which ffprobe` };
+  return null;
+}
 class LoginShellLookup {
   constructor(runner, env, platform, timeoutMs = DEFAULT_TIMEOUT_MS) {
     this.runner = runner;
@@ -38,22 +46,27 @@ class LoginShellLookup {
   /** ffmpeg and ffprobe on the login shell's PATH, as VS Code reads the shell environment for a local window. */
   async find(signal) {
     const shell = this.env["SHELL"];
-    if (this.platform === "win32" || !shell || !import_node_path.posix.isAbsolute(shell)) return null;
-    const flags = /^(bash|zsh)$/.test(import_node_path.posix.basename(shell)) ? "-ilc" : "-lc";
-    const r = await this.runner.run({
-      command: shell,
-      args: [flags, `echo ${MARK}; command -v ffmpeg; command -v ffprobe`],
-      timeoutMs: this.timeoutMs,
-      signal
-    });
-    if (r.kind !== "exited") return null;
+    if (this.platform === "win32") return { kind: "none", reason: "not on Windows" };
+    if (!shell || !import_node_path.posix.isAbsolute(shell)) return { kind: "none", reason: "SHELL is not set to a full path" };
+    const name = import_node_path.posix.basename(shell);
+    const command = commandFor(name);
+    if (!command) return { kind: "none", reason: `unsupported shell ${name} (${shell})` };
+    const r = await this.runner.run({ command: shell, args: [...command.flags, command.lookup], timeoutMs: this.timeoutMs, signal });
+    if (r.kind === "aborted") return { kind: "none", reason: "stopped" };
+    if (r.kind === "timedOut") return { kind: "none", reason: `${shell}: no answer within ${Math.round(this.timeoutMs / 1e3)} s` };
+    if (r.kind === "spawnFailed") return { kind: "none", reason: `${shell}: did not start (${r.error.message})` };
+    if (r.kind === "outputLimit") return { kind: "none", reason: `${shell}: printed too much` };
     const lines = r.stdout.split(/\r?\n/).map((l) => l.trim());
     const at = lines.lastIndexOf(MARK);
-    if (at < 0) return null;
-    const after = lines.slice(at + 1).filter((l) => import_node_path.posix.isAbsolute(l));
-    const ffmpeg = after.find((l) => import_node_path.posix.basename(l) === "ffmpeg");
-    const ffprobe = after.find((l) => import_node_path.posix.basename(l) === "ffprobe");
-    return ffmpeg && ffprobe ? { ffmpeg, ffprobe } : null;
+    if (at < 0) return { kind: "none", reason: `${shell}: ended (code ${r.code ?? r.signal}) before the lookup ran` };
+    const after = lines.slice(at + 1).filter((l) => l);
+    const paths = after.filter((l) => import_node_path.posix.isAbsolute(l));
+    const ffmpeg = paths.find((l) => import_node_path.posix.basename(l) === "ffmpeg");
+    const ffprobe = paths.find((l) => import_node_path.posix.basename(l) === "ffprobe");
+    if (ffmpeg && ffprobe) return { kind: "found", pair: { ffmpeg, ffprobe } };
+    const missing = [ffmpeg ? "" : "ffmpeg", ffprobe ? "" : "ffprobe"].filter((x) => x).join(" or ");
+    const other = after.find((l) => !import_node_path.posix.isAbsolute(l));
+    return { kind: "none", reason: `${shell}: no ${missing} on its PATH${other ? ` (it printed "${other.slice(0, 80)}")` : ""}` };
   }
 }
 // Annotate the CommonJS export names for ESM import in node:
