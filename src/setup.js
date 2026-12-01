@@ -151,10 +151,10 @@ const lineDriver = (l) => (l.major >= 9 ? '610' : l.major >= 8 ? '570' : null);
 
 /**
  * @param {{ build: any, found?: { version?: string, source?: string }|null, nvidiaDriver?: string|null,
- *   driverNotice?: { minDriver?: string|null }|null }} o
+ *   driverNotice?: { minDriver?: string|null }|null, host?: string|null }} o  host: a remote window's host
  * @returns {{ id: 'build', label: string, description: string, detail: string, recommended: boolean, mismatch: { have: string, need: string, buildLine: string } | null }}
  */
-function downloadItem({ build, found = null, nvidiaDriver = null, driverNotice = null }) {
+function downloadItem({ build, found = null, nvidiaDriver = null, driverNotice = null, host = null }) {
   let why = '';
   let mismatch = null;
   const cap = nvidiaLineMax(nvidiaDriver);
@@ -175,9 +175,10 @@ function downloadItem({ build, found = null, nvidiaDriver = null, driverNotice =
     }
   }
   const recommended = !found || !!why;
+  const matches = cap && build.line && !above(build.line, cap) ? `, matches NVIDIA driver ${nvidiaDriver}` : '';
   return {
-    id: 'build', label: `$(cloud-download) Download portable ffmpeg${recommended ? '  (recommended)' : ''}`,
-    description: `${build.label}, ~${build.sizeMB} MB from ${build.source}, no admin rights`,
+    id: 'build', label: `$(cloud-download) Download portable ffmpeg${host ? ` for ${host}` : ''}${recommended ? '  (recommended)' : ''}`,
+    description: `${build.label}${matches}, ~${build.sizeMB} MB from ${build.source}, no admin rights`,
     detail: `${why}Real-time 4K, HEVC 10-bit, AV1 and ProRes. ${build.note ? `${build.note}. ` : ''}Checked against the SHA-256 listed in the same release; stored in the extension's folder.`,
     recommended,
     mismatch,

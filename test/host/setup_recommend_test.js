@@ -24,7 +24,7 @@ assert.strictEqual(setup.ffmpegLine('ffmpeg version 2024-11-03-git-df00705e00-fu
   assert.strictEqual(it.id, 'build');
   assert.match(it.label, RECOMMENDED);
   assert.ok(it.recommended);
-  assert.strictEqual(it.description, 'ffmpeg 8.1 (win64, LGPL), ~77 MB from BtbN/FFmpeg-Builds, no admin rights');
+  assert.strictEqual(it.description, 'ffmpeg 8.1 (win64, LGPL), matches NVIDIA driver 581.15, ~77 MB from BtbN/FFmpeg-Builds, no admin rights', 'says why this line');
 }
 
 // ---- ffmpeg 9.0 on PATH, driver 581: 9.x needs 610, the download (8.1) matches -> recommended, and says why ----
