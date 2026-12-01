@@ -1778,11 +1778,20 @@ for (const key of Object.keys(SCENARIOS)) {
   assert.deepStrictEqual(vscodeMentions('host: new Session.VsCodeHostAdapter({ port })'), ['VsCodeHostAdapter'], 'catches a member access');
   assert.deepStrictEqual(vscodeMentions("W['VsCodePagePlatform']; /** @type {VsCodeWebviewPort} */"), ['VsCodePagePlatform', 'VsCodeWebviewPort'],
     'catches a computed name and a type');
-  const viewFiles = fs.readdirSync(path.join(ROOT, 'media')).filter((f) => /^player-ui(?:-[\w-]+)?\.js$/.test(f));
-  assert.ok(viewFiles.length >= 5, `the view modules: ${viewFiles}`);
+  const uiFiles = (dir) => fs.readdirSync(path.join(ROOT, 'media', dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory()
+    ? uiFiles(`${dir}/${e.name}`) : /\.(?:jsx?|tsx?)$/.test(e.name) ? [`${dir}/${e.name}`] : []));
+  const viewFiles = [
+    ...fs.readdirSync(path.join(ROOT, 'media')).filter((f) => /^player-ui(?:-[\w-]+)?\.js$/.test(f)),
+    'controls.js', 'folder-rail.js', 'ctxmenu.js', 'ui-primitives.js', ...uiFiles('ui'),
+  ];
+  for (const f of ['player-ui.js', 'player-ui-lifecycle.js', 'ui/ViewShell.ts', 'ui/DesktopInputAdapter.ts']) {
+    assert.ok(viewFiles.includes(f), `the check reads media/${f}`);
+  }
+  const read = (f) => fs.readFileSync(path.join(ROOT, 'media', f), 'utf8');
+  assert.deepStrictEqual(vscodeMentions(read('player-unified.js')).sort(), ['VsCodeHostAdapter', 'VsCodePagePlatform', 'VsCodeWebviewPort'],
+    'on disk it finds those of the composition root (allowed there)');
   for (const f of viewFiles) {
-    assert.deepStrictEqual(vscodeMentions(fs.readFileSync(path.join(ROOT, 'media', f), 'utf8')), [],
-      `media/${f} names no VS Code session class: the composition root builds them`);
+    assert.deepStrictEqual(vscodeMentions(read(f)), [], `media/${f} names no VS Code session class: the composition root builds them`);
   }
 
   const stateSrc = fs.readFileSync(path.join(ROOT, 'media/player-state.js'), 'utf8');
