@@ -3,8 +3,8 @@
 // src/extension.js, with the mock vscode): asked whenever a video opens while no ffmpeg is found, with "Set up ffmpeg"
 // (runs the setup list) and "Don't Show Again" (final); closing it asks again on the next open; videos opening while it
 // shows add none; SSH windows ask about the host; never in untrusted windows, nor when ffmpeg is found (VPE_FFMPEG or
-// PATH; skipped without one), also when set up outside the extension after a miss; the setup guide's Skip declines it;
-// the player's own "Set up ffmpeg" offer follows the same answer (WSL included).
+// PATH; skipped without one), also when set up outside the extension after a miss; the setup guide's Skip declines it
+// (in a remote window for that host); the player's own "Set up ffmpeg" offer follows the same answer (WSL included).
 const assert = require('assert');
 const path = require('path');
 const setup = require('../../src/setup');
@@ -126,6 +126,12 @@ async function start({ answer, hang = false, remote, trusted = true, settings = 
   assert.strictEqual(x.h.context.globalState.get(ffprompt.LOCAL_KEY).choice, 'builtin');
   s = await x.openOne();
   assert.strictEqual(x.shown.filter(isPrompt).length, 0, 'no prompt after skipping ffmpeg in the guide');
+  s.panel.dispose(); x.h.dispose();
+  x = await start({ remote: 'ssh-remote' });
+  await x.h.vscode._commands['videoPreviewEnhanced.setupNext']('remote');
+  assert.deepStrictEqual(Object.values(x.h.context.globalState.get(ffprompt.REMOTE_KEY)).map((r) => r.never), [true]);
+  s = await x.openOne();
+  assert.strictEqual(x.shown.filter(isPrompt).length, 0, 'no prompt for the host after skipping its step in the guide');
   s.panel.dispose(); x.h.dispose();
 
   // ffmpeg found: not asked.

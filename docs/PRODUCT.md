@@ -89,28 +89,30 @@ ffmpeg installed is the best setup in general, but not strictly better everywher
 
 - **Every opened video while no ffmpeg is found asks, until answered** (2026-11-30; every window: local, WSL,
   Remote-SSH, containers, tunnels): one notification, "No ffmpeg found on this computer" ("in WSL", or "on <host>"),
-  what it brings and where "Don't Show Again" applies, with **Set up ffmpeg** / **Don't Show Again** (no "Not now").
-  In remote windows it names Live transcode (light H.264 to this window). No claim about the file's speed before
-  anything is measured; the GPU only "when available". It names the optional download and its size, or, on a host
-  without one, installing it there. It asks for every opened video (not when a tab reloads) until ffmpeg is set up or
-  the user picks "Don't Show Again"; closing it with × keeps nothing that silences it. Never two of our popups at once:
-  tabs opening together, or a video opening while the prompt, another offer or the setup is up, ask nothing; a prompt
-  left unanswered in the notification centre stops counting after about a minute of focused window. Not in
-  Restricted Mode, with `decoder: builtin`, or in a remote window whose Live transcode is off. "Don't Show Again" is
-  per machine locally (WSL shares it) and per host in remote windows; earlier "Don't Show Again" answers are kept
-  (also the one on the former slow-playback reminder), earlier "Not now" answers are not; Skip on the setup guide's
-  ffmpeg step counts as "Don't Show Again". A late **Set up ffmpeg** first checks whether ffmpeg was set up meanwhile.
-  Say "set up" (download portable ffmpeg or use a local copy), and "download portable ffmpeg" when the download is
-  meant.
+  what it brings and where "Don't Show Again" applies, with **Set up ffmpeg** / **Don't Show Again** (no "Not now"). In
+  remote windows it names Live transcode (light H.264 to this window). No claim about the file's speed before anything
+  is measured; the GPU only "when available". It names the optional download and its size, or, on a host without one,
+  installing it there. It asks for every opened video (not when a tab reloads) until ffmpeg is set up or the user picks
+  "Don't Show Again"; closing it with × keeps nothing that silences it. Never two of our popups at once: tabs opening
+  together, or a video opening while the prompt, another offer or the setup (its "Check Again" included) is up, ask
+  nothing; a prompt left unanswered in the notification centre stops counting after about a minute of focused window.
+  Not in Restricted Mode, with `decoder: builtin`, or in a remote window whose Live transcode is off. "Don't Show Again"
+  is per machine locally (WSL shares it) and per host in remote windows; earlier "Don't Show Again" answers are kept
+  (also the one on the former slow-playback reminder), earlier "Not now" answers are not; a later answer (×, or **Set up
+  ffmpeg** in another window) never undoes it; Skip on the setup guide's ffmpeg step, or in a remote window its remote
+  step, counts as "Don't Show Again". A "no ffmpeg" is looked for again before each prompt, so an ffmpeg installed
+  meanwhile is found; a late **Set up ffmpeg** checks the same way first. Say "set up" (download portable ffmpeg or use
+  a local copy), and "download portable ffmpeg" when the download is meant.
 - **"Set up ffmpeg" is one list everywhere** (2026-11-30: the prompt, the command palette, the NVENC driver notice),
   filled in for the host: download portable ffmpeg (for the host in remote windows, recommended without ffmpeg, naming
   the build and the NVIDIA driver it matches), use an ffmpeg already there (file or folder; the dialog browses that
-  machine), the package manager's install command (typed into a terminal locally, copied in remote windows), keep, and
-  remove a downloaded build. Locally also an ffmpeg found where it is only offered (asked before it runs) and the GPU
-  re-test; a setting or download that does not run is said in the list's first line. A remote host without a download
-  (not Linux x64/arm64) says why and keeps the other entries.
+  machine), the package manager's install command (typed into a terminal locally, copied in remote windows; then "Check
+  Again"), keep, and remove a downloaded build. Locally also an ffmpeg found where it is only offered (below the
+  download; asked before it runs) and the GPU re-test; a setting or download that does not run is said in the list's
+  first line. A remote host without a download (not Linux x64/arm64) says why and keeps the other entries.
 - **When the built-in decoder falls behind** and ffmpeg isn't set up: no notification of its own (the prompt already
-  asks on every open); the player's notice offers "Set up ffmpeg".
+  asks on every open); the player's notice offers "Set up ffmpeg" in local and WSL windows, unless "Don't Show Again"
+  was picked there.
 - **When playback falls behind with ffmpeg installed** and no GPU test has run for this ffmpeg and GPU: the GPU
   test offer (Decoder rule above), once per session, "Don't Show Again" kept.
 

@@ -1,4 +1,4 @@
-### Optional portable ffmpeg (~80 MB, no admin rights)
+### Optional portable ffmpeg (no admin rights)
 
 Common videos (**H.264** and **VP8**) already play on your graphics card with nothing installed.
 

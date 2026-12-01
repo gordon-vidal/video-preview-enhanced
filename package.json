@@ -779,7 +779,7 @@
           {
             "id": "ffmpeg",
             "title": "Smooth 4K, HDR & phone videos",
-            "description": "Everyday videos already play on your graphics card. For 4K, HDR and phone videos, one click downloads a portable ffmpeg (about 80 MB, no admin rights) or uses one you already have. When it is ready, the guide moves on.\n[Set up ffmpeg](command:videoPreviewEnhanced.setupFfmpegFromGuide?%5B%22ffmpeg%22%5D)\n[Skip](command:videoPreviewEnhanced.setupNext?%5B%22ffmpeg%22%5D)",
+            "description": "Everyday videos already play on your graphics card. For 4K, HDR and phone videos, one click downloads a portable ffmpeg (no admin rights) or uses one you already have. When it is ready, the guide moves on.\n[Set up ffmpeg](command:videoPreviewEnhanced.setupFfmpegFromGuide?%5B%22ffmpeg%22%5D)\n[Skip](command:videoPreviewEnhanced.setupNext?%5B%22ffmpeg%22%5D)",
             "when": "!remoteName || remoteName == 'wsl'",
             "media": {
               "markdown": "media/walkthrough/ffmpeg.md"
@@ -806,7 +806,7 @@
             "id": "remoteLater",
             "title": "Good to know: remote servers",
             "when": "!remoteName || remoteName == 'wsl'",
-            "description": "Nothing to do now. When you first open a video over Remote-SSH, in WSL or in a container, you may need to set up ffmpeg on that machine too; a message offers it in one click. Over Remote-SSH or in a container the video is then streamed as a lighter copy, because a network connection is slower than your own disk; that keeps it smooth.\n[Got it](command:videoPreviewEnhanced.setupNext?%5B%22remoteLater%22%5D)",
+            "description": "Nothing to do now. When you first open a video over Remote-SSH, in WSL or in a container, you may need to set up ffmpeg on that machine too: a message says so, and its Set up ffmpeg lists the ways to get it there. Over Remote-SSH or in a container the video is then streamed as a lighter copy, because a network connection is slower than your own disk; that keeps it smooth.\n[Got it](command:videoPreviewEnhanced.setupNext?%5B%22remoteLater%22%5D)",
             "media": {
               "markdown": "media/walkthrough/remote.md"
             },

@@ -780,7 +780,7 @@ function maybeOpenSetupGuide() {
 
 async function setupNext(context, id, { skipped = true } = {}) {
   if (typeof id !== 'string' || !/^[\w-]{1,40}$/.test(id)) return;
-  if (id === 'ffmpeg' && skipped) await setupPrompt.declineHere();
+  if ((id === 'ffmpeg' || id === 'remote') && skipped) await setupPrompt.declineHere();
   await vscode.commands.executeCommand('setContext', walkthrough.doneKey(id), true);
   const steps = context.extension.packageJSON.contributes.walkthroughs[0].steps;
   const next = walkthrough.nextStep(steps, id, host().remoteName);
