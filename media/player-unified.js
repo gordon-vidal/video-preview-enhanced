@@ -724,7 +724,7 @@
         if (!firstFrameLogged || !firstPicturesLogged) notePresented(id);
         if (shown) markReady();
         if (isClock && shown && !start.landed) landOn(() => start.land());
-        if (transport.autoplayReady(pendingAutoPlay && !start.linked, shown, isClock)) {
+        if (transport.autoplayReady(pendingAutoPlay && !start.holdsAutoplay, shown, isClock)) {
           pendingAutoPlay = false;
           const ws = ui.getState();
           if (!S.getTab(ws).playing) ui.setState(S.togglePlay(ws));
@@ -837,18 +837,22 @@
       }
     }
 
+    // Not engine.getClip: it fills an unknown length with a made-up one (240 frames) that a resume would land in.
     function startClock() {
       if (disposed || !ui) return null;
       const cid = clockIdOf(S.getTab(ui.getState()));
       if (!cid) return null;
-      const c = engine.getClip(cid);
+      const spec = /** @type {any} */ (specs.get(cid) || {});
       const p = players.get(cid);
-      const fps = (c && c.fps) || Number(p && p.fps) || 0;
-      const frames = (c && c.frames) || Number(p && p.n) || 0;
-      return { clipId: cid, fps, frames, ...(c && c.duration > 0 ? { duration: c.duration } : {}) };
+      const pos = (/** @type {any} */ v) => (Number(v) > 0 ? Number(v) : 0);
+      const fps = pos(spec.fps) || pos(p && p.fps);
+      const duration = pos(spec.duration);
+      const frames = pos(spec.frames) || pos(p && p.n) || (duration && fps ? Math.round(duration * fps) : 0);
+      return { clipId: cid, fps, frames, ...(duration ? { duration } : {}), ...(spec.live ? { live: true } : {}) };
     }
     /**
-     * A landing the session already stood on moves no decoder: this one must still show that frame.
+     * A landing the session already stood on moves no decoder: a decoder that shows a picture must show that frame
+     * (one still opening lands on its start anyway).
      * @param {() => import('./session/StartTarget').StartLanding | null} landFn
      */
     function landOn(landFn) {
@@ -858,6 +862,7 @@
       if (!landing || landing.kind === 'start' || landing.frame !== before) return;
       const t = S.getTab(ui.getState());
       const p = players.get(clockIdOf(t));
+      if (!p || !presented(p)) return;
       let shown = NaN;
       try { shown = p && typeof p.currentFrame === 'function' ? Number(p.currentFrame()) : NaN; } catch { shown = NaN; }
       if (shown !== landing.frame) playback.reconcile(t, { force: true, frame: landing.frame });

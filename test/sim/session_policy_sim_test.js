@@ -307,6 +307,39 @@ test('start target: a link before the first picture becomes the start target; Au
   });
 });
 
+test('start target: with Autoplay and a clip that says its length late, playing starts at the resumed time', () => {
+  withPage('st-autoplay-late', { clips: [{ id: 'A', name: 'a.mp4' }], state: { clipId: 'A', time: 4 },
+    cfg: { prefs: { autoplay: true } }, model: () => ({ fps: 30, frames: 300, lengthLateMs: 400 }) }, (page) => {
+    page.open();
+    page.runUntil(() => page.tab().playing, 3000, 'Autoplay');
+    page.advance(300);
+    const played = page.trace.filter((e) => e.k === 'state' && e.playing);
+    assert.ok(played.length && played.every((e) => e.frame >= 120), `never plays before the resume: ${JSON.stringify(played.slice(0, 3))}`);
+    assert.deepStrictEqual(page.toasts.filter((t) => /Resumed/.test(t)), [RESUMED('0:04.000')]);
+  });
+});
+
+test('start target: a link before the first picture on the frame already shown sends the opening decoder no seek', () => {
+  const unopened = (env) => ({ ...env, createPlayer: (...a) => {
+    const p = env.createPlayer(...a);
+    const frameOf = p.currentFrame;
+    p.currentFrame = () => (p.firstShown ? frameOf() : NaN);
+    return p;
+  } });
+  withPage('st-live-same', { clips: [A300()], bootEnv: unopened }, (page) => {
+    page.send({ type: 'open' });
+    page.runUntil(() => page.player() && page.player().vmode !== undefined, 1000, 'opened');
+    assert.ok(!page.player().firstShown, 'the decoder has opened but shows nothing yet');
+    const opening = page.player().edge.length;
+    page.send({ type: 'goto', frame: 1 });
+    page.settle();
+    assert.deepStrictEqual([page.tab().frame, page.tab().playing], [0, false]);
+    assert.deepStrictEqual(seeksOf({ edge: page.player().edge.slice(opening) }), [],
+      'the decoder opens on frame 0 anyway: no forced seek while it opens');
+    assert.deepStrictEqual(page.toasts, ['Frame 1']);
+  });
+});
+
 test('start target: a link while the page is open lands paused at once with one toast', () => {
   withPage('st-live', { clips: [A300(), clip('B', 30, 300)], tiles: ['A', 'B'] }, (page) => {
     page.open().settle();

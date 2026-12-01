@@ -138,4 +138,36 @@ test('a live link before the landing becomes the start target; after it, it land
   assert.deepStrictEqual(sent, [{ type: 'setLayout', layout: 'grid' }]);
 });
 
+test('a layout-only live link before the landing sets the layout and keeps the pending start target', () => {
+  const resume = setup({ hostSaved: 6, clock: null });
+  assert.strictEqual(resume.start.follow({ kind: 'layout', mode: 'grid' }), null);
+  assert.strictEqual(resume.start.linked, false, 'Autoplay is not held by a layout');
+  resume.setClock(CLIP);
+  assert.deepStrictEqual(resume.start.land(), { kind: 'resume', frame: 180, seconds: 6 }, 'the resume still lands');
+  const link = setup({ link: { kind: 'frame', frame: 9 }, clock: null });
+  link.start.follow({ kind: 'layout', mode: 'spotlight' });
+  link.setClock(CLIP);
+  assert.deepStrictEqual(link.start.land(), { kind: 'link', frame: 9 }, 'the launch link still lands');
+  assert.deepStrictEqual(link.sent[0], { type: 'setLayout', layout: 'spotlight' });
+});
+
+test('Autoplay waits while a link decides or a resume may still land, and only then', () => {
+  const unknown = { clipId: 'A', fps: 30, frames: 0 };
+  const r = setup({ pageSaved: { clipId: 'A', seconds: 4 }, clock: unknown });
+  assert.strictEqual(r.start.holdsAutoplay, true, 'the length is not known yet: the resume may still land');
+  assert.strictEqual(r.start.land(), null);
+  r.setClock(CLIP);
+  r.start.land();
+  assert.strictEqual(r.start.holdsAutoplay, false, 'landed');
+  assert.strictEqual(setup({ pageSaved: { clipId: 'B', seconds: 4 } }).start.holdsAutoplay, false, 'another clip\'s time');
+  assert.strictEqual(setup({}).start.holdsAutoplay, false, 'nothing to land');
+  assert.strictEqual(setup({ link: { kind: 'frame', frame: 3 } }).start.holdsAutoplay, true, 'a link');
+  const still = setup({ hostSaved: 6, clock: { clipId: 'A', fps: 30, frames: 1 } });
+  assert.deepStrictEqual(still.start.land(), { kind: 'start' }, 'one picture: nothing to resume');
+  assert.strictEqual(still.start.holdsAutoplay, false, 'a single-frame clip is not held');
+  const live = setup({ pageSaved: { clipId: 'A', seconds: 4 }, clock: { clipId: 'A', fps: 30, frames: 0, live: true } });
+  assert.deepStrictEqual(live.start.land(), { kind: 'start' }, 'a live stream has no position to resume');
+  assert.strictEqual(live.start.holdsAutoplay, false);
+});
+
 console.log(`start_target_test: ${count} tests passed in ${Date.now() - T0} ms`);

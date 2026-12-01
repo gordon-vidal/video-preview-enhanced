@@ -6,12 +6,14 @@ const RESUME_MIN_S = 0.5;
 const RESUME_END_MARGIN_S = 1;
 const RESUME_TOAST_MS = 2500;
 
-/** The clock clip's numbers as the decoder knows them. */
+/** The clock clip's numbers so far: the probe's until the decoder corrects them; 0 while unknown. */
 export interface StartClip {
   readonly clipId: ClipId;
   readonly fps: number;
   readonly frames: number;
   readonly duration?: number;
+  /** A live stream: no position to resume. */
+  readonly live?: boolean;
 }
 
 /** The webview state's saved time: it belongs to one clip. */
@@ -34,7 +36,7 @@ export interface StartTargetDeps {
   /** Used only when the host has no saved position. */
   readonly pageSaved: PageSavedTime | null;
   readonly session: { execute(command: SessionCommand): void };
-  /** The clock clip's numbers now; null while the decoder does not know them. */
+  /** null before the page has a clock clip. */
   readonly clock: () => StartClip | null;
 }
 
@@ -46,12 +48,17 @@ export type StartLanding =
 export interface IStartTarget {
   /** A link decides the start: the page opens paused and Autoplay does not start it. */
   readonly linked: boolean;
+  /** A link decides the start, or a saved position may still land: Autoplay waits. */
+  readonly holdsAutoplay: boolean;
   readonly landed: boolean;
   /** Applies the launch link's layout; called once the view is mounted. */
   begin(): void;
   /** Ignored once the page landed. */
   offer(target: StartOffer): void;
-  /** A link while the page is open: before the landing it becomes the start target, after it lands at once. */
+  /**
+   * A link while the page is open: before the landing it becomes the start target (a layout-only one only sets the
+   * layout), after it lands at once.
+   */
   follow(link: OpenLink): StartLanding | null;
   /** Called when the clock shows a picture: lands once, when its numbers are known; null before and after. */
   land(): StartLanding | null;
@@ -90,6 +97,13 @@ export class StartTarget implements IStartTarget {
   get linked(): boolean { return this.link !== null; }
   get landed(): boolean { return this.done; }
 
+  get holdsAutoplay(): boolean {
+    if (this.link) return true;
+    if (this.done) return false;
+    const clip = this.clock();
+    return clip !== null && this.savedFor(clip.clipId) !== null;
+  }
+
   begin(): void {
     if (this.link) this.applyLayout(this.link);
   }
@@ -107,8 +121,9 @@ export class StartTarget implements IStartTarget {
 
   follow(link: OpenLink): StartLanding | null {
     if (!this.done) {
-      this.link = link;
       this.applyLayout(link);
+      if (link.kind === 'layout') return null;
+      this.link = link;
       return this.land();
     }
     this.applyLayout(link);
@@ -119,10 +134,14 @@ export class StartTarget implements IStartTarget {
   land(): StartLanding | null {
     if (this.done) return null;
     const clip = this.clock();
+    if (clip !== null && !this.link && (clip.live || clip.frames === 1)) {
+      this.done = true;
+      return { kind: 'start' };
+    }
     if (!usable(clip)) return null;
     this.done = true;
     if (this.link) return this.goTo(this.link, clip);
-    const seconds = this.hostSaved ?? (this.pageSaved && this.pageSaved.clipId === clip.clipId ? this.pageSaved.seconds : null);
+    const seconds = this.savedFor(clip.clipId);
     const frame = seconds === null ? null : resumeFrame(seconds, clip);
     if (seconds === null || frame === null) return { kind: 'start' };
     this.session.execute({ type: 'seekFrame', frame });
@@ -137,6 +156,10 @@ export class StartTarget implements IStartTarget {
     this.session.execute({ type: 'seekFrame', frame });
     this.session.execute({ type: 'showToast', text: link.kind === 'time' ? formatTime(link.seconds) : `Frame ${frame + 1}` });
     return { kind: 'link', frame };
+  }
+
+  private savedFor(clipId: ClipId): number | null {
+    return this.hostSaved ?? (this.pageSaved && this.pageSaved.clipId === clipId ? this.pageSaved.seconds : null);
   }
 
   private applyLayout(link: OpenLink): void {
