@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **ffmpeg outside PATH is found:** when VS Code's PATH has no ffmpeg (an editor started from the Dock, a Remote-SSH server that skips `~/.bashrc`), the extension now looks where ffmpeg is usually installed (winget, Scoop, Homebrew, MacPorts, Nix, Linuxbrew, conda, `~/.local/bin`, the snap and others) and, in WSL and remote windows, on your login shell's PATH in the background. The folder found is remembered and shown in the log. See [Where ffmpeg is found](docs/ffmpeg.md#where-ffmpeg-is-found).
 - **ffmpeg checks no longer hang:** a native ffmpeg, ffprobe or unpacking command that stops responding is now asked to stop and then ended with everything it started when its time is up, it is cancelled, or the window closes or reloads. A helper process it leaves holding its output after it finishes no longer keeps the check waiting; on Linux and macOS the helper is ended too, on Windows it is left running (its process number may already belong to another program).
 
 ## 0.14.1 (2026-12-01)
