@@ -1,6 +1,7 @@
 'use strict';
 
 const { spawn } = require('child_process');
+const { ProcessRunner } = require('./process-runner');
 const os = require('os');
 const path = require('path');
 const fs = require('fs');
@@ -22,23 +23,17 @@ function redactErrorUrls(text) {
   });
 }
 
-function run(cmd, args, timeoutMs = 30000, signal) {
-  return new Promise((resolve) => {
-    let stdout = '';
-    let stderr = '';
-    let p;
-    try {
-      p = spawn(cmd, args, { windowsHide: true, signal });
-    } catch (e) {
-      resolve({ code: -1, stdout, stderr: redactErrorUrls(String(e)) });
-      return;
-    }
-    const timer = setTimeout(() => p.kill(), timeoutMs);
-    p.stdout.on('data', (d) => (stdout += d));
-    p.stderr.on('data', (d) => (stderr += d));
-    p.on('error', (e) => { clearTimeout(timer); resolve({ code: -1, stdout, stderr: redactErrorUrls(String(e)) }); });
-    p.on('close', (code) => { clearTimeout(timer); resolve({ code, stdout, stderr: redactErrorUrls(stderr) }); });
-  });
+const runner = new ProcessRunner(spawn);
+
+/** @returns {Promise<{ code: number | null, stdout: string, stderr: string }>} code: null when killed, -1 when it did not start or was aborted */
+async function run(cmd, args, timeoutMs = 30000, signal) {
+  const r = await runner.run({ command: cmd, args, timeoutMs, signal });
+  switch (r.kind) {
+    case 'exited': return { code: r.code, stdout: r.stdout, stderr: redactErrorUrls(r.stderr) };
+    case 'spawnFailed': return { code: -1, stdout: r.stdout, stderr: redactErrorUrls(String(r.error)) };
+    case 'aborted': return { code: -1, stdout: r.stdout, stderr: 'AbortError: The operation was aborted' };
+    default: return { code: null, stdout: r.stdout, stderr: redactErrorUrls(r.stderr) };
+  }
 }
 
 async function whichFile(cmd) {

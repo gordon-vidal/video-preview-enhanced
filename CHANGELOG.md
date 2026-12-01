@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **ffmpeg checks no longer hang:** a native ffmpeg, ffprobe or unpacking command that stops responding (or leaves a helper process running) is now ended with everything it started when its time is up or the player closes, instead of waiting forever.
+
 ## 0.14.1 (2026-12-01)
 
 - **Remote ffmpeg:** in a Remote-SSH, container or tunnel window without ffmpeg, the download offer now comes as soon as a video opens instead of after playback turned slow. On hosts without `lspci` or the NVIDIA kernel file (WSL, many servers and containers) the NVIDIA driver is now found through `nvidia-smi`, so the download (and **Set up matching ffmpeg**) picks the ffmpeg whose GPU encoding works with that driver (e.g. 8.1 for driver 581).
