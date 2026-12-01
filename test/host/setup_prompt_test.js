@@ -3,7 +3,7 @@
 // notification port, clock and store: asked on every open until answered, never two at once, a prompt left unanswered
 // for a minute of focused window no longer blocks, × versus "Don't Show Again", answers per machine (WSL shares the
 // local one) and per remote host, earlier answers, the guards, the wait for a background lookup, and a late
-// "Set up ffmpeg" that finds ffmpeg already set up.
+// "Set up ffmpeg" that finds ffmpeg already set up or meets a disposed prompt.
 const assert = require('assert');
 const {
   SetupPrompt, VsCodeNotificationPort, promptText, LOCAL_KEY, REMOTE_KEY, HINT_KEY, SET_UP, NEVER, STALE_MS,
@@ -38,7 +38,7 @@ function shellLocator(remoteName) {
   return { locator, release };
 }
 
-function make({ remote, hostname, settings = {}, tools = null, settled, store = new Map(), mb = 77 } = {}) {
+function make({ remote, hostname, settings = {}, tools = null, settled, lateTools, store = new Map(), mb = 77 } = {}) {
   let now = 1000;
   const focus = { focused: true, listeners: new Set() };
   const shown = [];
@@ -47,10 +47,10 @@ function make({ remote, hostname, settings = {}, tools = null, settled, store = 
   const port = {
     get focused() { return focus.focused; },
     onDidChangeFocus(listener) { focus.listeners.add(listener); return { dispose: () => focus.listeners.delete(listener) }; },
-    show(text, actions) {
+    show({ text, actions }) {
       let answer;
       const settledAnswer = new Promise((resolve) => { answer = resolve; });
-      shown.push({ text, actions, answer });
+      shown.push({ text, actions: actions.map((a) => a.label), answer: (label) => answer(actions.find((a) => a.label === label)?.id) });
       return settledAnswer;
     },
   };
@@ -60,7 +60,7 @@ function make({ remote, hostname, settings = {}, tools = null, settled, store = 
     store: { get: (k) => store.get(k), update: async (k, v) => { store.set(k, v); } },
     lookup: {
       settled: async () => { calls.settled++; return settled ? settled() : env.tools; },
-      tools: async () => { calls.tools++; return env.tools; },
+      tools: async () => { calls.tools++; return lateTools ? lateTools() : env.tools; },
     },
     host: () => env.host,
     settings: () => ({ trusted: true, decoder: 'auto', transcode: 'auto', ...settings }),
@@ -300,7 +300,19 @@ const cases = {
     assert.strictEqual(await t.prompt.ask(), 'skipped');
   },
 
-  async 'the VS Code port: an information message with the actions, focus from the window state'() {
+  async 'disposed while the late check runs: "Set up ffmpeg" does not start the setup'() {
+    let release;
+    const t = make({ lateTools: () => new Promise((resolve) => { release = resolve; }) });
+    const { result: asking } = await opened(t);
+    t.shown[0].answer(SET_UP);
+    await tick();
+    t.prompt.dispose();
+    release(null);
+    assert.strictEqual(await asking, 'skipped');
+    assert.strictEqual(t.calls.setUp, 0);
+  },
+
+  async 'the VS Code port: an information message with the action labels, answered by id; focus from the window state'() {
     const sent = [];
     let listener;
     const window = {
@@ -309,7 +321,7 @@ const cases = {
       onDidChangeWindowState: (l) => { listener = l; return { dispose() {} }; },
     };
     const port = new VsCodeNotificationPort(window);
-    assert.strictEqual(await port.show('text', [SET_UP, NEVER]), SET_UP);
+    assert.strictEqual(await port.show({ text: 'text', actions: [{ id: 'setUp', label: SET_UP }, { id: 'never', label: NEVER }] }), 'setUp');
     assert.deepStrictEqual(sent, [['text', SET_UP, NEVER]]);
     assert.strictEqual(port.focused, false);
     const seen = [];

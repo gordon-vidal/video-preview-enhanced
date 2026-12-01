@@ -1,4 +1,5 @@
 import type { Disposable } from './disposable';
+import type { CheckedTools } from './ffmpeg-locator';
 import type { HostContext } from './host-context';
 
 export const LOCAL_KEY = 'videoPreviewEnhanced.onboarding';
@@ -11,7 +12,20 @@ export const STALE_MS = 60_000;
 const MAX_REMOTE_HOSTS = 20;
 
 export type LocalChoice = 'ffmpeg' | 'builtin' | 'dismissed' | 'had-ffmpeg';
-export type PromptResult = 'skipped' | 'found' | 'closed' | 'never' | 'setUp' | 'alreadySetUp';
+export type PromptAnswer = 'setUp' | 'never' | 'closed';
+export type PromptResult = 'skipped' | 'found' | 'alreadySetUp' | PromptAnswer;
+export type DecoderSetting = 'auto' | 'builtin' | 'ffmpeg';
+export type TranscodeSetting = 'auto' | 'always' | 'off';
+
+export interface NoticeAction<Id extends string> {
+  readonly id: Id;
+  readonly label: string;
+}
+
+export interface RenderedNotice<Id extends string> {
+  readonly text: string;
+  readonly actions: readonly NoticeAction<Id>[];
+}
 
 export interface WindowFocus {
   readonly focused: boolean;
@@ -19,8 +33,8 @@ export interface WindowFocus {
 }
 
 export interface NotificationPort extends WindowFocus {
-  /** Settles with the chosen action, or undefined when closed with ×. */
-  show(text: string, actions: readonly string[]): PromiseLike<string | undefined>;
+  /** Settles with the chosen action's id, or undefined when closed with ×. */
+  show<Id extends string>(notice: RenderedNotice<Id>): PromiseLike<Id | undefined>;
 }
 
 export interface AnswerStore {
@@ -30,26 +44,29 @@ export interface AnswerStore {
 
 export interface PromptSettings {
   readonly trusted: boolean;
-  readonly decoder: string;
-  readonly transcode: string;
+  readonly decoder: DecoderSetting;
+  readonly transcode: TranscodeSetting;
 }
 
 export interface ToolsLookup {
   /** Also waits for background lookups (the login shell). */
-  settled(): Promise<unknown>;
-  tools(): Promise<unknown>;
+  settled(): Promise<CheckedTools | null>;
+  tools(): Promise<CheckedTools | null>;
 }
 
-export interface SetupPromptDeps {
-  readonly port: NotificationPort;
+export interface SetupPromptSpecDeps {
   readonly store: AnswerStore;
   readonly lookup: ToolsLookup;
-  host(): HostContext;
   settings(): PromptSettings;
-  othersPending(): boolean;
   downloadMB(host: HostContext): number | null;
   setUp(): Promise<unknown>;
   log(line: string): void;
+}
+
+export interface SetupPromptDeps extends SetupPromptSpecDeps {
+  readonly port: NotificationPort;
+  host(): HostContext;
+  othersPending(): boolean;
   readonly now?: () => number;
 }
 
@@ -62,8 +79,9 @@ interface VsCodeWindow {
 export class VsCodeNotificationPort implements NotificationPort {
   constructor(private readonly window: VsCodeWindow) {}
 
-  show(text: string, actions: readonly string[]): PromiseLike<string | undefined> {
-    return this.window.showInformationMessage(text, ...actions);
+  show<Id extends string>(notice: RenderedNotice<Id>): PromiseLike<Id | undefined> {
+    return this.window.showInformationMessage(notice.text, ...notice.actions.map((a) => a.label))
+      .then((label) => notice.actions.find((a) => a.label === label)?.id);
   }
 
   get focused(): boolean {
@@ -101,6 +119,38 @@ export class FocusClock implements Disposable {
   }
 }
 
+export interface NoticeClaim {
+  shown(): void;
+  release(): void;
+}
+
+export class NoticeSlot implements Disposable {
+  private current: { shownAt: number } | null = null;
+  private readonly clock: FocusClock;
+
+  constructor(focus: WindowFocus, now: () => number) {
+    this.clock = new FocusClock(focus, now);
+  }
+
+  get busy(): boolean {
+    return !!this.current && this.clock.elapsed() - this.current.shownAt < STALE_MS;
+  }
+
+  claim(): NoticeClaim {
+    const mine = { shownAt: Infinity };
+    this.current = mine;
+    return {
+      shown: () => { mine.shownAt = this.clock.elapsed(); },
+      release: () => { if (this.current === mine) this.current = null; },
+    };
+  }
+
+  dispose(): void {
+    this.current = null;
+    this.clock.dispose();
+  }
+}
+
 export function promptText(host: HostContext, mb: number | null): string {
   if (host.kind === 'remote') {
     const name = host.label;
@@ -118,102 +168,42 @@ export function promptText(host: HostContext, mb: number | null): string {
 const record = (value: unknown): Record<string, unknown> =>
   (value && typeof value === 'object' ? value as Record<string, unknown> : {});
 
-export class SetupPrompt implements Disposable {
-  private current: { shownAt: number } | null = null;
-  private shownCount = 0;
-  private decisionCount = 0;
-  private disposed = false;
-  private readonly clock: FocusClock;
+const LOGGED: Readonly<Record<PromptAnswer, string>> = { setUp: 'set up', never: "don't show again", closed: 'closed' };
 
-  constructor(private readonly deps: SetupPromptDeps) {
-    this.clock = new FocusClock(deps.port, deps.now ?? Date.now);
-  }
+export class SetupPromptSpec {
+  constructor(private readonly deps: SetupPromptSpecDeps, private readonly now: () => number) {}
 
-  get pending(): boolean {
-    return !!this.current && this.clock.elapsed() - this.current.shownAt < STALE_MS;
-  }
-
-  get shown(): number {
-    return this.shownCount;
-  }
-
-  get decisions(): number {
-    return this.decisionCount;
-  }
-
-  async ask(subject = ''): Promise<PromptResult> {
-    const host = this.deps.host();
-    if (this.disposed || !this.eligible(host) || this.pending || this.deps.othersPending()) {
-      this.decisionCount++;
-      return 'skipped';
-    }
-    const mine = { shownAt: Infinity };
-    this.current = mine;
-    let decided = false;
-    try {
-      if (await this.deps.lookup.settled()) {
-        if (host.kind !== 'remote' && this.deps.store.get(LOCAL_KEY) === undefined) await this.storeLocal('had-ffmpeg');
-        return 'found';
-      }
-      if (this.disposed || this.declined(host)) return 'skipped';
-      this.shownCount++;
-      this.decisionCount++;
-      decided = true;
-      this.deps.log(`${subject ? `[${subject}] ` : ''}ffmpeg prompt: no ffmpeg found on ${host.label}, asking to set it up`);
-      mine.shownAt = this.clock.elapsed();
-      const answer = await this.deps.port.show(promptText(host, this.deps.downloadMB(host)), [SET_UP, NEVER]);
-      if (this.disposed) return 'skipped';
-      await this.storeAnswer(host, answer);
-      this.deps.log(`ffmpeg prompt: ${answer === SET_UP ? 'set up' : answer === NEVER ? "don't show again" : 'closed'}`);
-      if (answer !== SET_UP) return answer === NEVER ? 'never' : 'closed';
-      if (await this.deps.lookup.tools()) {
-        this.deps.log('ffmpeg prompt: ffmpeg is set up already');
-        return 'alreadySetUp';
-      }
-      if (this.current === mine) this.current = null;
-      await this.deps.setUp();
-      return 'setUp';
-    } finally {
-      if (!decided) this.decisionCount++;
-      if (this.current === mine) this.current = null;
-    }
-  }
-
-  declineHere(): Promise<void> {
-    return this.storeAnswer(this.deps.host(), NEVER);
-  }
-
-  resetSession(): void {
-    this.shownCount = 0;
-    this.decisionCount = 0;
-  }
-
-  dispose(): void {
-    this.disposed = true;
-    this.current = null;
-    this.clock.dispose();
-  }
-
-  private eligible(host: HostContext): boolean {
+  eligible(host: HostContext): boolean {
     const s = this.deps.settings();
     if (!s.trusted || s.decoder === 'builtin') return false;
     if (host.kind === 'remote' && s.transcode === 'off') return false;
     return !this.declined(host);
   }
 
-  private declined(host: HostContext): boolean {
+  declined(host: HostContext): boolean {
     if (host.kind === 'remote') return record(record(this.deps.store.get(REMOTE_KEY))[host.hostKey])['never'] === true;
     return record(this.deps.store.get(LOCAL_KEY))['choice'] === 'builtin' || record(this.deps.store.get(HINT_KEY))['never'] === true;
   }
 
-  private async storeAnswer(host: HostContext, answer: string | undefined): Promise<void> {
+  render(host: HostContext): RenderedNotice<Exclude<PromptAnswer, 'closed'>> {
+    return {
+      text: promptText(host, this.deps.downloadMB(host)),
+      actions: [{ id: 'setUp', label: SET_UP }, { id: 'never', label: NEVER }],
+    };
+  }
+
+  async found(host: HostContext): Promise<void> {
+    if (host.kind !== 'remote' && this.deps.store.get(LOCAL_KEY) === undefined) await this.storeLocal('had-ffmpeg');
+  }
+
+  async record(host: HostContext, answer: PromptAnswer): Promise<void> {
     if (host.kind !== 'remote') {
-      await this.storeLocal(answer === SET_UP ? 'ffmpeg' : answer === NEVER ? 'builtin' : 'dismissed');
+      await this.storeLocal(answer === 'setUp' ? 'ffmpeg' : answer === 'never' ? 'builtin' : 'dismissed');
       return;
     }
-    if (answer !== SET_UP && answer !== NEVER) return;
+    if (answer === 'closed') return;
     const next: Record<string, unknown> = { ...record(this.deps.store.get(REMOTE_KEY)) };
-    next[host.hostKey] = { at: this.now(), answer: answer === SET_UP ? 'setup' : 'never', never: answer === NEVER };
+    next[host.hostKey] = { at: this.now(), answer: answer === 'setUp' ? 'setup' : 'never', never: answer === 'never' };
     const rank = (key: string): [number, number] => {
       const r = record(next[key]);
       return [r['never'] === true ? 1 : 0, typeof r['at'] === 'number' ? r['at'] : 0];
@@ -227,12 +217,94 @@ export class SetupPrompt implements Disposable {
     await this.deps.store.update(REMOTE_KEY, next);
   }
 
+  /** `proceed()` is asked right before the setup starts; false cancels it. */
+  async act(answer: PromptAnswer, proceed: () => boolean): Promise<PromptResult> {
+    if (answer !== 'setUp') return answer;
+    if (await this.deps.lookup.tools()) {
+      this.deps.log('ffmpeg prompt: ffmpeg is set up already');
+      return 'alreadySetUp';
+    }
+    if (!proceed()) return 'skipped';
+    await this.deps.setUp();
+    return 'setUp';
+  }
+
   /** Any record here keeps the setup guide from opening by itself (src/walkthrough.js shouldOpenGuide). */
   private storeLocal(choice: LocalChoice): PromiseLike<void> {
     return this.deps.store.update(LOCAL_KEY, { at: this.now(), choice });
   }
+}
 
-  private now(): number {
-    return (this.deps.now ?? Date.now)();
+export class SetupPrompt implements Disposable {
+  private shownCount = 0;
+  private decisionCount = 0;
+  private disposed = false;
+  private readonly slot: NoticeSlot;
+  private readonly spec: SetupPromptSpec;
+
+  constructor(private readonly deps: SetupPromptDeps) {
+    const now = deps.now ?? Date.now;
+    this.slot = new NoticeSlot(deps.port, now);
+    this.spec = new SetupPromptSpec(deps, now);
+  }
+
+  get pending(): boolean {
+    return this.slot.busy;
+  }
+
+  get shown(): number {
+    return this.shownCount;
+  }
+
+  get decisions(): number {
+    return this.decisionCount;
+  }
+
+  async ask(subject = ''): Promise<PromptResult> {
+    const host = this.deps.host();
+    if (this.disposed || !this.spec.eligible(host) || this.pending || this.deps.othersPending()) {
+      this.decisionCount++;
+      return 'skipped';
+    }
+    const claim = this.slot.claim();
+    let decided = false;
+    try {
+      if (await this.deps.lookup.settled()) {
+        await this.spec.found(host);
+        return 'found';
+      }
+      if (this.disposed || this.spec.declined(host)) return 'skipped';
+      this.shownCount++;
+      this.decisionCount++;
+      decided = true;
+      this.deps.log(`${subject ? `[${subject}] ` : ''}ffmpeg prompt: no ffmpeg found on ${host.label}, asking to set it up`);
+      claim.shown();
+      const answer = (await this.deps.port.show(this.spec.render(host))) ?? 'closed';
+      if (this.disposed) return 'skipped';
+      await this.spec.record(host, answer);
+      this.deps.log(`ffmpeg prompt: ${LOGGED[answer]}`);
+      return await this.spec.act(answer, () => {
+        if (this.disposed) return false;
+        claim.release();
+        return true;
+      });
+    } finally {
+      if (!decided) this.decisionCount++;
+      claim.release();
+    }
+  }
+
+  declineHere(): Promise<void> {
+    return this.spec.record(this.deps.host(), 'never');
+  }
+
+  resetSession(): void {
+    this.shownCount = 0;
+    this.decisionCount = 0;
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.slot.dispose();
   }
 }
