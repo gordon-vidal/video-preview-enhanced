@@ -105,7 +105,7 @@ class FfmpegLocator {
     this.setState({ kind: "searching" });
     let state;
     try {
-      state = await this.search();
+      state = await this.search(generation);
     } catch (error) {
       this.deps.log(`native ffmpeg: search failed: ${error instanceof Error ? error.message : String(error)}`);
       state = { kind: "missing" };
@@ -116,7 +116,7 @@ class FfmpegLocator {
     if (state.kind === "missing" && !state.broken) this.lookInLoginShell(generation);
     return state.kind === "found" ? state.tools : null;
   }
-  async search() {
+  async search(generation) {
     const setting = this.deps.setting();
     if (setting) return this.explicit("setting", { ffmpeg: setting, ffprobe: "" });
     const managed = this.deps.managed();
@@ -127,7 +127,8 @@ class FfmpegLocator {
     const stored = this.deps.memory.get();
     const remembered = asPair(stored);
     const hit = await this.searchFolders(remembered);
-    if (hit ? !samePair(hit.pair, remembered) : stored !== void 0) await this.remember(hit?.pair);
+    const changed = hit ? !samePair(hit.pair, remembered) : stored !== void 0;
+    if (changed && generation === this.generation) await this.remember(hit?.pair);
     return hit ? this.found(hit.tools, "found", (0, import_ffmpeg_places.dirOf)(hit.pair.ffmpeg)) : { kind: "missing" };
   }
   async explicit(source, pair) {

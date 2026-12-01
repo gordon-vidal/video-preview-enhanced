@@ -150,7 +150,7 @@ export class FfmpegLocator<T extends CheckedTools> implements Disposable {
     this.setState({ kind: 'searching' });
     let state: LocatorState<T>;
     try {
-      state = await this.search();
+      state = await this.search(generation);
     } catch (error) {
       this.deps.log(`native ffmpeg: search failed: ${error instanceof Error ? error.message : String(error)}`);
       state = { kind: 'missing' };
@@ -162,7 +162,7 @@ export class FfmpegLocator<T extends CheckedTools> implements Disposable {
     return state.kind === 'found' ? state.tools : null;
   }
 
-  private async search(): Promise<LocatorState<T>> {
+  private async search(generation: number): Promise<LocatorState<T>> {
     const setting = this.deps.setting();
     if (setting) return this.explicit('setting', { ffmpeg: setting, ffprobe: '' });
     const managed = this.deps.managed();
@@ -173,7 +173,8 @@ export class FfmpegLocator<T extends CheckedTools> implements Disposable {
     const stored = this.deps.memory.get();
     const remembered = asPair(stored);
     const hit = await this.searchFolders(remembered);
-    if (hit ? !samePair(hit.pair, remembered) : stored !== undefined) await this.remember(hit?.pair);
+    const changed = hit ? !samePair(hit.pair, remembered) : stored !== undefined;
+    if (changed && generation === this.generation) await this.remember(hit?.pair);
     return hit ? this.found(hit.tools, 'found', dirOf(hit.pair.ffmpeg)) : { kind: 'missing' };
   }
 

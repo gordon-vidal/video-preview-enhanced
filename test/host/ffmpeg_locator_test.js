@@ -307,6 +307,18 @@ const cases = {
     gate();
     assert.strictEqual((await old).source, 'PATH', 'its caller still gets its answer');
     assert.deepStrictEqual(t.locator.state, { kind: 'unknown' });
+
+    const media = { ffmpeg: '/opt/media/bin/ffmpeg', ffprobe: '/opt/media/bin/ffprobe' };
+    for (const files of [{}, posixPair('/usr/bin')]) {
+      const s = make({ files, runs: ['/usr/bin/ffmpeg'], remembered: media, hold: () => new Promise((r) => { gate = r; }) });
+      const stale = s.locator.tools();
+      await tick();
+      s.locator.refresh();
+      gate();
+      for (let i = 0; i < 5; i++) { await tick(); gate(); }
+      await stale;
+      assert.deepStrictEqual(s.store.writes, [], `a stale search neither clears nor replaces the remembered pair (${Object.keys(files).length} files)`);
+    }
   },
 
   async 'dispose: no more answers, events or lookups'() {
