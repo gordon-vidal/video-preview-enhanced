@@ -4,6 +4,9 @@
 //                      HEVC goes to native ffmpeg; no first-open popup (ffmpeg was found).
 //   onboarding:        without ffmpeg, the first-open popup once (the log line), then, after it
 //                      is dismissed, the "falling behind" reminder for 4K HEVC 10-bit.
+//   onboarding-found:  Windows, no ffmpeg on PATH but one in winget's Links folder: used, no popup.
+const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { selected } = require('../lib');
 
@@ -82,6 +85,33 @@ module.exports = [
       await h.closeClip(vs).catch(() => {});
       out.push(res('reminder-4k-hevc10', p, { hint }));
       return out;
+    },
+  },
+  {
+    // LOCALAPPDATA points at a temp folder whose Microsoft\WinGet\Links is a junction to the runner's ffmpeg folder.
+    name: 'onboarding-found',
+    async run(vs, h) {
+      if (process.platform !== 'win32' || !h.ffmpeg) return [res('found-in-usual-folder', [], { skipped: 'Windows with ffmpeg only' })];
+      const p = [];
+      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-winget-'));
+      const links = path.join(tmp, 'Microsoft', 'WinGet', 'Links');
+      fs.mkdirSync(path.dirname(links), { recursive: true });
+      fs.symlinkSync(path.dirname(h.ffmpeg), links, 'junction');
+      try {
+        await h.hook({ env: { LOCALAPPDATA: tmp, VPE_FFMPEG_SEARCH: null } });
+        const from = await show(vs, h, 'hevc_8_1080p.mp4');
+        const found = vs.lines.slice(from).find((l) => /native ffmpeg: .*\[found: /.test(l));
+        if (!found || !found.includes(`[found: ${links}]`)) p.push(`not found in ${links}: ${found || 'no log line'}`);
+        const line = await vs.waitLog(/\[hevc_8_1080p\.mp4\] decoder: /, { from, timeout: 8000 }).catch(() => '');
+        if (!/decoder: native ffmpeg \(/.test(line)) p.push(`decision: ${line || 'none logged'}`);
+        if (vs.lines.slice(from).some((l) => /onboarding: first video, asking about ffmpeg/.test(l))) p.push('asked although ffmpeg was found');
+        await h.closeClip(vs);
+      } catch (e) { p.push(e.message); } finally {
+        await h.hook({ env: { LOCALAPPDATA: process.env.LOCALAPPDATA, VPE_FFMPEG_SEARCH: 'off' } }).catch(() => {});
+        fs.unlinkSync(links);
+        fs.rmSync(tmp, { recursive: true, force: true });
+      }
+      return [res('found-in-usual-folder', p)];
     },
   },
 ];

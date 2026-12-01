@@ -41,7 +41,7 @@ const PATH = (process.env.PATH || process.env.Path || '').split(path.delimiter)
   .filter((d) => d && !fs.existsSync(path.join(d, 'ffmpeg.exe'))).join(path.delimiter);
 const noWebgl = process.env.VPE_NO_WEBGL === '1'; // the error screen without WebGL2 (hook needs VPE_LOG)
 const vpeLog = acts.length || noWebgl ? path.join(dir, 'vpe.log') : null;
-fs.writeFileSync(env, JSON.stringify({ PATH, ...(vpeLog ? { VPE_LOG: vpeLog } : {}), ...(noWebgl ? { VPE_NO_WEBGL: '1' } : {}), ELECTRON_RUN_AS_NODE: null, VSCODE_IPC_HOOK_CLI: null, VSCODE_PID: null, VSCODE_CWD: null }));
+fs.writeFileSync(env, JSON.stringify({ PATH, VPE_FFMPEG_SEARCH: 'off', ...(vpeLog ? { VPE_LOG: vpeLog } : {}), ...(noWebgl ? { VPE_NO_WEBGL: '1' } : {}), ELECTRON_RUN_AS_NODE: null, VSCODE_IPC_HOOK_CLI: null, VSCODE_PID: null, VSCODE_CWD: null }));
 const envCli = path.join(dir, 'env-cli.json');
 fs.writeFileSync(envCli, JSON.stringify({ PATH, ELECTRON_RUN_AS_NODE: '1', VSCODE_IPC_HOOK_CLI: null, VSCODE_PID: null, VSCODE_CWD: null }));
 let cli = path.join(path.dirname(code), 'resources', 'app', 'out', 'cli.js');
