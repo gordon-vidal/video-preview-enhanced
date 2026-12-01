@@ -298,6 +298,15 @@ test('start target: a session state after the landing moves nothing', () => {
   });
 });
 
+test('start target: a link before the first picture becomes the start target; Autoplay does not start it', () => {
+  withPage('st-live-early', { clips: [A300()], cfg: { savedPos: { t: 6, d: 10 }, prefs: { autoplay: true } } }, (page) => {
+    page.send({ type: 'goto', frame: 61 });
+    page.open().settle();
+    assert.deepStrictEqual([page.tab().frame, page.tab().playing], [60, false]);
+    assert.deepStrictEqual(page.toasts, ['Frame 61']);
+  });
+});
+
 test('start target: a link while the page is open lands paused at once with one toast', () => {
   withPage('st-live', { clips: [A300(), clip('B', 30, 300)], tiles: ['A', 'B'] }, (page) => {
     page.open().settle();

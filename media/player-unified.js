@@ -724,7 +724,7 @@
         if (!firstFrameLogged || !firstPicturesLogged) notePresented(id);
         if (shown) markReady();
         if (isClock && shown && !start.landed) landOn(() => start.land());
-        if (transport.autoplayReady(pendingAutoPlay, shown, isClock)) {
+        if (transport.autoplayReady(pendingAutoPlay && !start.linked, shown, isClock)) {
           pendingAutoPlay = false;
           const ws = ui.getState();
           if (!S.getTab(ws).playing) ui.setState(S.togglePlay(ws));
@@ -1128,10 +1128,7 @@
       // setState before onOpen: no decoder starts for a clip the session dropped.
       opened = true;
       if (next !== ws) ui.setState(next);
-      if (!start.landed) {
-        start.offer({ goto: m.goto, savedPos: m.savedPos });
-        if (start.linked) pendingAutoPlay = false;
-      }
+      start.offer({ goto: m.goto, savedPos: m.savedPos });
       onOpen({});
     }
 
