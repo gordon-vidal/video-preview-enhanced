@@ -1,8 +1,8 @@
 'use strict';
 // node test/run.js unit --grep ffmpeg_found: src/extension.js with the mock vscode and a real ffmpeg (VPE_FFMPEG or PATH;
 // skipped without) that is not on PATH but where it is usually installed (Windows: winget's Links folder; elsewhere
-// ~/.local/bin, or /usr/bin itself): a video opens with it, the log names the folder, the pair is remembered for the
-// next window, and VPE_FFMPEG_SEARCH=off turns the search off.
+// ~/.local/bin, or /usr/bin itself): a video opens with it, the log names the folder and the pair is remembered; a
+// remembered pair in a folder no search reaches is used first in the next window; VPE_FFMPEG_SEARCH=off turns it off.
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -78,10 +78,16 @@ async function session(state) {
     assert.match(r.decoder, /decoder: native ffmpeg \(/, 'the found ffmpeg plays the video');
     assert.deepStrictEqual(state.get(FOUND_KEY), { ffmpeg: expected.ffmpeg, ffprobe: expected.ffprobe }, 'remembered');
 
-    // The next window starts from the remembered pair, even when the usual folders moved on.
-    if (win) process.env.LOCALAPPDATA = path.join(tmp, 'elsewhere'); else process.env.HOME = path.join(tmp, 'elsewhere');
+    // Only the memory knows this folder; the usual ones (where ffmpeg still is) come after it.
+    const custom = path.join(tmp, 'custom');
+    if (win) fs.symlinkSync(realDir, custom, 'junction');
+    else { fs.mkdirSync(custom); for (const n of ['ffmpeg', 'ffprobe']) fs.symlinkSync(path.join(realDir, n), path.join(custom, n)); }
+    assert.ok(!places.some((p) => path.resolve(p.dir) === path.resolve(custom)), 'not a usual folder');
+    const pair = { ffmpeg: path.join(custom, exe('ffmpeg')), ffprobe: path.join(custom, exe('ffprobe')) };
+    state.set(FOUND_KEY, pair);
     r = await session(state);
-    assert.ok(r.lines.some((l) => l.includes(`[found: ${usual}]`)), r.lines.join('\n'));
+    assert.ok(r.lines.some((l) => l.includes(`[found: ${custom}]`)), r.lines.join('\n'));
+    assert.deepStrictEqual(state.get(FOUND_KEY), pair, 'kept');
 
     process.env.VPE_FFMPEG_SEARCH = 'off';
     r = await session(state);
@@ -89,8 +95,8 @@ async function session(state) {
     assert.doesNotMatch(r.decoder, /native ffmpeg/);
   } finally {
     restore();
-    if (win) { try { fs.unlinkSync(path.join(tmp, 'Microsoft', 'WinGet', 'Links')); } catch {} }
+    if (win) for (const j of [path.join(tmp, 'Microsoft', 'WinGet', 'Links'), path.join(tmp, 'custom')]) { try { fs.unlinkSync(j); } catch {} }
     fs.rmSync(tmp, { recursive: true, force: true });
   }
-  console.log('ffmpeg found: ok (usual folder used, logged and remembered; remembered next window; VPE_FFMPEG_SEARCH=off)');
+  console.log('ffmpeg found: ok (usual folder used, logged and remembered; a remembered pair outside them used first; VPE_FFMPEG_SEARCH=off)');
 })().catch((e) => { console.error(e); process.exit(1); });
