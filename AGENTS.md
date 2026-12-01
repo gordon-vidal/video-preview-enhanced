@@ -30,6 +30,7 @@ plus a webview viewer (`media/`, with `media/ui/` bundled into `media/dist/webvi
 | Path | What |
 |---|---|
 | `src/` | Extension host (Node, CommonJS): activation, custom editor, the viewer's host (`unified-viewer.js`, `unified-session.js`, `unified-sources.js`), ffmpeg setup, remote streaming, settings |
+| `src/ts/` | Strict-TS host modules, compiled to `src/<name>.js` by `npm run build:host`; `tools/check-host-js.js` refuses new hand-written host JS (`tools/host-js-allowlist.txt` lists the old ones) |
 | `media/` | Webview viewer (browser scripts, workers): `player-unified.js` (the page's boot), `player-state.js` (trimmed pure layout-geometry `deriveUi` & workspace/tab mirror helpers for `player-unified.js` / mockup / sim), `player-ui.js` (UI controller over Engine/Host adapters), `engine.js`, scopes, thumbs; `media/session/` is the headless strict-TS session core (ADR 0005, bundled to `media/dist/session-core.js` by `npm run build:session`; mandatory in `player-ui.js` since phase 1B-4 — owns Compare, capture, toasts, transport, A–B, picture and shared prefs through `VsCodeHostAdapter`, and reaches `media/playback/` (which still runs the decoders) through `PageMediaEngineAdapter`); `media/platform/` is the engine's strict-TS host seam (`EngineHost`, `ByteSource`, block cache; `media/dist/platform-core.js` by `npm run build:platform`, ADR 0008); `media/libav-vpe/` is the prebuilt WebAssembly decoder (do not hand-edit) |
 | `test/host/`, `test/engine/` | Layers 1-2: Node tests. `node test/run.js unit engine` runs them |
 | `test/sim/` | Layer 1 page simulator: today's page over fake decoders on a virtual clock, scripted cases and seeded walks (docs/TESTING.md, 1D) |
@@ -138,6 +139,8 @@ before releases or in performance work.
   player on your own. Always contribute UI/UX work to the reusable mockup harness
   (`tools/mockup/render.js`, UI wiring in `media/player-ui.js`, following
   `.claude/skills/ui-mockup/SKILL.md`), and open a PR or ask first.
+- **Child processes**: run short-lived commands through `ProcessRunner` (`src/ts/process-runner.ts`, or `run()` in
+  `src/ffmpeg.js`), never a bare `spawn`: it always settles, stops the whole tree and is disposed with the extension.
 - Code: 2 spaces, LF, about 120 columns (`'use strict'` in legacy JS). New and rewritten modules
   use **strict TypeScript + OOP with deep, explicit interfaces** ([ADR 0005](docs/adr/0005-typescript-oop-and-headless-session.md)):
   small single-responsibility classes (`private`/`readonly` fields, constructor DI, `dispose()`),

@@ -17,7 +17,7 @@ const ENGINE_CORE = [
 ];
 const ENGINE = [...ENGINE_CORE, 'media/decoder-worker.js', 'media/pool.js', 'media/libav-vpe', 'media/membudget.js', 'media/timestretch.js', 'media/framestream.js', 'media/hdr.js'];
 const HOST = ['src/extension.js', ...UNIFIED_SRC, 'src/decide.js', 'src/avi.js', 'src/rotation.js'];
-const NATIVE = ['src/native.js', 'src/nativepts.js', 'src/frameserver.js', 'src/ffmpeg.js', 'src/probe.js', 'src/hwaccel.js', 'src/hardware.js', 'src/localff.js', 'src/thumbhost.js'];
+const NATIVE = ['src/native.js', 'src/nativepts.js', 'src/frameserver.js', 'src/ffmpeg.js', 'src/process-runner.js', 'src/probe.js', 'src/hwaccel.js', 'src/hardware.js', 'src/localff.js', 'src/thumbhost.js'];
 const COMPARE = [
   ...UNIFIED_SRC, 'src/burst.js', 'src/comparepick.js', 'src/framelink.js',
   ...UNIFIED_MEDIA, 'media/compare-compositor.js', 'media/compare-metrics.js',
@@ -77,7 +77,7 @@ module.exports = [
     name: 'clip-export',
     journey: 'Lossless A–B clip export in the player and in an offset Compare with an ineligible tile',
     sources: ['src/clipexport.js', 'src/clipsource.js', 'src/nativepts.js', 'src/clipmovie.js', 'src/cliprange.js', 'src/rangecmd.js',
-      ...PLAYER, ...COMPARE, ...HOST],
+      'src/ffmpeg.js', 'src/process-runner.js', ...PLAYER, ...COMPARE, ...HOST],
     steps: [{ case: 'clip_export' }, { case: 'clip_export_native' }],
   },
   {
