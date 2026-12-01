@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Resume and frame links land once:** reopening a video goes to its saved position with one seek and one "Resumed at" message (the position the extension saved for the file, the newest across windows, wins over the player tab's own copy), and a frame or time link lands on its frame with one seek. A Compare link that names only a layout now opens in that layout.
+- **Resume and links land once:** reopening a video goes to its saved position with one seek and one "Resumed at" message (the position the extension saved for the file, the newest across windows, wins over the player tab's own copy); with Autoplay on, playing starts there, also when a stream says its length late. A frame or time link (also `#t=` and `#frame=`) opens paused on its frame with one seek, and a time link lands on the frame showing at that time. A Compare link that names only a layout now opens in that layout.
 - **ffmpeg checks no longer hang:** a native ffmpeg, ffprobe or unpacking command that stops responding is now asked to stop and then ended with everything it started when its time is up, it is cancelled, or the window closes or reloads. A helper process it leaves holding its output after it finishes no longer keeps the check waiting; on Linux and macOS the helper is ended too, on Windows it is left running (its process number may already belong to another program).
 
 ## 0.14.1 (2026-12-01)
