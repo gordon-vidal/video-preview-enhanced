@@ -94,7 +94,9 @@ summary, in `--dry-run` as `ENV:` lines and in the generated `REVIEW.md`:
 | `flaky-ssh` | Flaky SSH (4 Mbps, 120ms + drops) | `VPE_SIMULATE_LINK=flaky-ssh`, `VPE_SIMULATE_REMOTE=ssh-remote` |
 | `remote` | Remote-SSH (no throttle) | `VPE_SIMULATE_REMOTE=ssh-remote` |
 
-The launcher only passes the variables on; the build under review has to read them.
+The launcher only passes the variables on; the build under review has to read them. The simulation changes playback
+policy only: the "No ffmpeg found" prompt and the setup list follow the real host, so they show the local ones ("on
+this computer"). Try the remote ones in a real Remote-SSH window.
 
 ### Local media & personal defaults (`review.local.json`)
 
