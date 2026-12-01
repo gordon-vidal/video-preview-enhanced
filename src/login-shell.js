@@ -53,7 +53,7 @@ class LoginShellLookup {
     if (!command) return { kind: "none", reason: `unsupported shell ${name} (${shell})` };
     const r = await this.runner.run({ command: shell, args: [...command.flags, command.lookup], timeoutMs: this.timeoutMs, signal });
     if (r.kind === "aborted") return { kind: "none", reason: "stopped" };
-    if (r.kind === "timedOut") return { kind: "none", reason: `${shell}: no answer within ${Math.round(this.timeoutMs / 1e3)} s` };
+    if (r.kind === "timedOut") return { kind: "none", reason: `${shell}: no answer within ${this.timeoutMs / 1e3} s` };
     if (r.kind === "spawnFailed") return { kind: "none", reason: `${shell}: did not start (${r.error.message})` };
     if (r.kind === "outputLimit") return { kind: "none", reason: `${shell}: printed too much` };
     const lines = r.stdout.split(/\r?\n/).map((l) => l.trim());

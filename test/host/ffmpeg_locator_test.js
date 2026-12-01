@@ -420,7 +420,7 @@ const cases = {
       fs.writeFileSync(sh, `#!/bin/sh\ntrap '' TERM\nread line\necho "[$line]" > ${tmp}/read\nsleep 30 &\necho $! > ${tmp}/pid\nwait\n`, { mode: 0o755 });
       const t0 = Date.now();
       const hit = await new LoginShellLookup(new ProcessRunner(), { SHELL: sh }, process.platform, 300).find();
-      assert.strictEqual(hit, null);
+      assert.deepStrictEqual(hit, { kind: 'none', reason: `${sh}: no answer within 0.3 s` });
       assert.ok(Date.now() - t0 < 5000, `ended after ${Date.now() - t0} ms`);
       assert.strictEqual(fs.readFileSync(path.join(tmp, 'read'), 'utf8'), '[]\n', 'stdin is empty, not an open pipe');
       const pid = Number(fs.readFileSync(path.join(tmp, 'pid'), 'utf8'));
