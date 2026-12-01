@@ -7,11 +7,13 @@ const { createRunner } = require('./runner');
 
 const KNOWN = {
   'start target: a saved position from the host and one from the webview state resume once': {
-    reason: 'two owners of the open target (player-ui-lifecycle.js at mount, player-unified.js when the clock shows)',
+    reason: 'two owners of the open target: the view at mount (the saved time from the platform state store), '
+      + 'player-unified.js again when the clock shows (the host savedPos)',
     matches: (e) => /resumed once/.test(e.message) && /120/.test(e.message),
   },
   'start target: a frame link reaches the decoder as one seek': {
-    reason: 'the link is applied at mount and again when the clock shows',
+    reason: 'the link is applied at mount (VsCodePagePlatform.launch, parsed by OpenLink.ts) and again by '
+      + 'player-unified.js (cfg.goto) when the clock shows',
     matches: (e) => /one seek/.test(e.message) && /30,\s*30/.test(e.message),
   },
 };
