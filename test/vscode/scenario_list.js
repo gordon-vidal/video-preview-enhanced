@@ -186,8 +186,8 @@ module.exports = [
   },
   {
     name: 'onboarding',
-    journey: 'First video: the ffmpeg recommendation once (none with ffmpeg, also outside PATH), the reminder for a slow 4K file, the decoder rule',
-    sources: ['src/extension.js', 'src/decide.js', 'src/setup.js', 'src/ts/ffmpeg-locator.ts', 'src/ts/ffmpeg-places.ts'],
+    journey: 'The "No ffmpeg found" prompt on every opened video, one at a time (none with ffmpeg, also outside PATH), the decoder rule',
+    sources: ['src/extension.js', 'src/decide.js', 'src/setup.js', 'src/ts/setup-prompt.ts', 'src/ts/ffmpeg-locator.ts', 'src/ts/ffmpeg-places.ts'],
     steps: [{ case: 'onboarding-ffmpeg' }, { case: 'onboarding' }, { case: 'onboarding-found' }],
   },
   {

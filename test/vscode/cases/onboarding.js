@@ -1,16 +1,17 @@
 'use strict';
-// Decoder rule and onboarding in a real VS Code (docs/PRODUCT.md, "Decoder rule" and "Onboarding").
+// Decoder rule and the "no ffmpeg" prompt in a real VS Code (docs/PRODUCT.md, "Decoder rule" and "Onboarding").
 //   onboarding-ffmpeg: with ffmpeg, 8-bit H.264 stays on the editor's GPU decoder (WebCodecs) and
-//                      HEVC goes to native ffmpeg; no first-open popup (ffmpeg was found).
-//   onboarding:        without ffmpeg, the first-open popup once (the log line), then, after it
-//                      is dismissed, the "falling behind" reminder for 4K HEVC 10-bit.
-//   onboarding-found:  Windows, no ffmpeg on PATH but one in winget's Links folder: used, no popup.
+//                      HEVC goes to native ffmpeg; no prompt (ffmpeg was found).
+//   onboarding:        without ffmpeg, the prompt on the first video; a second video opened while it shows adds
+//                      none; after it is closed (as with ×), the next video asks again.
+//   onboarding-found:  Windows, no ffmpeg on PATH but one in winget's Links folder: used, no prompt.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { selected } = require('../lib');
 
 const res = (name, problems, extra = {}) => ({ name, ok: !problems.length, problems, ...extra });
+const ASKED = /ffmpeg prompt: no ffmpeg found on .*, asking to set it up/;
 
 /** Opens a clip and waits for its first frame; returns the log mark from before the open. */
 async function show(vs, h, file, timeout = 45000) {
@@ -46,45 +47,37 @@ module.exports = [
         await h.closeClip(vs);
         out.push(res(`decision/${file}`, p, { decision }));
       }
-      const asked = vs.lines.filter((l) => /onboarding: first video/.test(l));
-      out.push(res('no-popup-with-ffmpeg', asked.length ? ['the first-open popup was shown although ffmpeg is there'] : []));
+      const asked = vs.lines.filter((l) => ASKED.test(l));
+      out.push(res('no-popup-with-ffmpeg', asked.length ? ['the ffmpeg prompt was shown although ffmpeg is there'] : []));
       return out;
     },
   },
   {
     name: 'onboarding',
     async run(vs, h) {
-      const out = [];
-      // First video: the popup, once.
-      let p = [];
+      const p = [];
+      const count = (from) => vs.lines.slice(from).filter((l) => ASKED.test(l)).length;
       try {
+        // First video: asked. Nobody answers on the hidden desktop, so it stays up while the second opens.
+        const m0 = vs.mark();
         const from = await h.openClip(vs, path.join(h.MEDIA, 'h264_aac_anim_1080p.mp4'));
-        await vs.waitLog(/onboarding: first video, asking about ffmpeg/, { from, timeout: 30000, what: 'the first-open popup' });
+        await vs.waitLog(ASKED, { from, timeout: 30000, what: 'the prompt on the first video' });
         await vs.waitLog(/\[h264_aac_anim_1080p\.mp4\] webview: first frame shown/, { from, timeout: 45000 });
         await h.closeClip(vs);
         await show(vs, h, 'hevc_8_1080p.mp4');
         await h.sleep(1500);
         await h.closeClip(vs);
-        const n = vs.lines.filter((l) => /onboarding: first video/.test(l)).length;
-        if (n !== 1) p.push(`popup shown ${n} times, expected once`);
-      } catch (e) { p.push(e.message); }
-      out.push(res('popup-once', p));
-      if (!selected('reminder-4k-hevc10')) return out;
-      // Dismiss it (no one answers on the hidden desktop), then a 4K HEVC 10-bit clip falls behind.
-      p = [];
-      let hint = null;
-      try {
-        const m0 = vs.mark();
+        if (count(m0) !== 1) p.push(`asked ${count(m0)} times while the first prompt showed, expected once`);
+        // Closed (as with ×): the next video asks again.
+        const m1 = vs.mark();
         vs.send({ command: 'notifications.clearAll' });
-        await vs.waitLog(/onboarding: answer dismissed/, { from: m0, timeout: 10000, what: 'the popup dismissed' });
-        const from = await show(vs, h, 'hevc_10_2160p.mp4');
-        const line = await vs.waitLog(/\[hevc_10_2160p\.mp4\] built-in decoding at .*suggesting ffmpeg: /, { from, timeout: 30000, what: 'the reminder' });
-        hint = line.replace(/^.*suggesting ffmpeg: /, '');
-        if (!/^HEVC 10-bit 4K plays at about [\d.]+ of \d+ frames per second here\. Set up ffmpeg \(≈\d+ MB, no admin needed\): .*faster/.test(hint)) p.push(`wording: ${hint}`);
+        await vs.waitLog(/ffmpeg prompt: closed/, { from: m1, timeout: 10000, what: 'the prompt closed' });
+        const m2 = vs.mark();
+        await show(vs, h, 'h264_aac_anim_1080p.mp4');
+        await vs.waitLog(ASKED, { from: m2, timeout: 30000, what: 'the prompt on the next video' });
+        await h.closeClip(vs);
       } catch (e) { p.push(e.message); }
-      await h.closeClip(vs).catch(() => {});
-      out.push(res('reminder-4k-hevc10', p, { hint }));
-      return out;
+      return [res('popup-every-open', p)];
     },
   },
   {
@@ -104,7 +97,7 @@ module.exports = [
         if (!found || !found.includes(`[found: ${links}]`)) p.push(`not found in ${links}: ${found || 'no log line'}`);
         const line = await vs.waitLog(/\[hevc_8_1080p\.mp4\] decoder: /, { from, timeout: 8000 }).catch(() => '');
         if (!/decoder: native ffmpeg \(/.test(line)) p.push(`decision: ${line || 'none logged'}`);
-        if (vs.lines.slice(from).some((l) => /onboarding: first video, asking about ffmpeg/.test(l))) p.push('asked although ffmpeg was found');
+        if (vs.lines.slice(from).some((l) => ASKED.test(l))) p.push('asked although ffmpeg was found');
         await h.closeClip(vs);
       } catch (e) { p.push(e.message); } finally {
         await h.hook({ env: { LOCALAPPDATA: process.env.LOCALAPPDATA, VPE_FFMPEG_SEARCH: 'off' } }).catch(() => {});

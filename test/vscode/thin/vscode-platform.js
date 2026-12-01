@@ -85,7 +85,7 @@ module.exports = [
     await h.openClip(vs, other());
     const again = await tabs(vs, (s) => s.onboardingDecisions > dismissed.onboardingDecisions &&
       s.tabs.some((t) => t.active && t.label === 'rotated.mp4'), 'second onboarding decision');
-    assert.equal(again.popupShown, 1);
+    assert.equal(again.popupShown, 2, 'closed with ×: the next video asks again');
   }),
   check('restore-tabs', file, async (P, vs, h) => {
     const second = await lib.fixture(vs, h, { clip: other() });
