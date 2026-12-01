@@ -176,6 +176,23 @@ test('the end: off stops on the last frame, loop starts over, next says so once 
   assert.strictEqual(host.sentOf('neighbour').length, 0, 'the shell navigates (it carries its rail)');
 });
 
+test('the end belongs to its clock: another clock, or a replaced clip, starts without it', () => {
+  const ended = (clips) => {
+    const t = setup({ clips });
+    t.run({ type: 'play' });
+    t.s.handlePlaybackEvent({ type: 'frame', clipId: 'a', frame: 249 });
+    t.s.handlePlaybackEvent({ type: 'ended', clipId: 'a', natural: true });
+    assert.deepStrictEqual(endOf(t.s), ['stop', 249]);
+    return t;
+  };
+  const cmp = ended([clip('a'), clip('b')]);
+  cmp.run({ type: 'setClock', clipId: 'b' });
+  assert.strictEqual(cmp.s.transport.value.end, null, 'Compare: the clock moved to b');
+  const one = ended([clip('a')]);
+  one.s.handleHostEvent({ type: 'replaceTile', oldId: 'a', clip: clip('c'), autoPlay: false, reload: false });
+  assert.strictEqual(one.s.transport.value.end, null, 'the clip was replaced');
+});
+
 test('a seek to the end with Play next does not jump to the next file (the engine says it was no natural end)', () => {
   const { s, run } = setup();
   run({ type: 'setOnEnd', mode: 'next' }, { type: 'play' }, { type: 'seekFrame', frame: 249 });

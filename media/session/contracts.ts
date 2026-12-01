@@ -123,6 +123,8 @@ export interface AbRangeView {
 
 export type EndReason = 'natural' | 'stopped' | 'error';
 
+export type EndAction = 'stopped' | 'range' | 'loop' | 'stop' | 'next';
+
 /**
  * What the session did at the clock's last end. stopped: the decoder gave up early, paused there; range / loop: back
  * to `frame` playing; stop: paused on the last frame; next: that, and the folder's next file plays (the shell
@@ -131,7 +133,7 @@ export type EndReason = 'natural' | 'stopped' | 'error';
 export interface EndView {
   /** Counts the ends the session handled: a new one is a new number. */
   readonly seq: number;
-  readonly action: 'stopped' | 'range' | 'loop' | 'stop' | 'next';
+  readonly action: EndAction;
   readonly frame: number;
 }
 

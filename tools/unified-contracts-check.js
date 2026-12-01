@@ -71,8 +71,13 @@ const decoderType = /** @type {typeof Unified.DECODER_TYPES[number]} */ (value);
 /** @type {TileSizePayload | null} */
 const tileSize = session.lastTileSize;
 
+/** @type {import('../media/session/contracts').EndReason} */
+const sessionEndReason = /** @type {import('../media/playback/transport').EndReason} */ (value);
+/** @type {import('../media/playback/transport').EndReason} */
+const engineEndReason = /** @type {import('../media/session/contracts').EndReason} */ (value);
+
 module.exports = {
   prodEngine, fakeEngine, prodHost, fakeHost, prodPlatform, fakePlatform, platforms, controller, engines, hosts, onIntent,
   hostReads,
-  hostPosts, descriptor, pageReads, controllerReads, hostCommand, decoderType, tileSize,
+  hostPosts, descriptor, pageReads, controllerReads, hostCommand, decoderType, tileSize, sessionEndReason, engineEndReason,
 };

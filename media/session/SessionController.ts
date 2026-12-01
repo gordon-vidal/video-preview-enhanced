@@ -520,6 +520,7 @@ export class SessionController implements ISessionController {
     const out = fn();
     const after = this.compare.clock.peek();
     if (before?.id !== after?.id) {
+      this.lastEnd.value = null;
       if (change === 'retime' && before && after) {
         this.clock.retime(before.fps);
         this.ab.retime(this.clock.fps(), this.clock.maxFrame());

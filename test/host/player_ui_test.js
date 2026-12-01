@@ -1019,6 +1019,26 @@ const withGlobals = (dom, fn) => {
   ]);
 }
 
+// ---- 7a5. Without a folder rail, Play next at a natural end stops on the last frame: there is no next file ----
+{
+  const dom = fixtureDom();
+  const railEl = dom.$('rail');
+  railEl.parentNode.removeChild(railEl);
+  withGlobals(dom, () => {
+    const engine = { ...createFakeEngine(), draw() {} };
+    const host = createFakeHost({ clips: engine.clips });
+    const ui = createUi({ transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets: realWidgets(),
+      initial: S.createWorkspaceState({ tiles: ['clip-0'] }), tickMs: 0 });
+    try {
+      ui.render();
+      assert.strictEqual(ui.rail, null);
+      ui.session.execute({ type: 'setOnEnd', mode: 'next' });
+      ui.dispatch('playPause');
+      assert.strictEqual(ui.onDecoderEnded(), 'stop');
+    } finally { ui.dispose(); }
+  });
+}
+
 // ---- 7a3. A mount that fails after it watched the session lets the next mount on that session play ----
 {
   const dom = fixtureDom();
@@ -2481,7 +2501,7 @@ async function phase34() {
       take();
 
       // A natural end without Loop: pause on the last frame, nothing told back.
-      assert.strictEqual(ui.onDecoderEnded(), 'end');
+      assert.strictEqual(ui.onDecoderEnded(), 'stop');
       assert.deepStrictEqual([tab().playing, tab().frame, take()], [false, tab().maxFrame,
         [{ kind: 'presentation', frame: tab().maxFrame, playing: false }]], 'paused on the last frame');
 
@@ -2498,7 +2518,7 @@ async function phase34() {
       ui.dispatch('seek', 24); key('a');
       ui.dispatch('seek', 48); key('b');
       take();
-      assert.strictEqual(ui.onDecoderEnded(), 'ab');
+      assert.strictEqual(ui.onDecoderEnded(), 'range');
       assert.deepStrictEqual([tab().frame, tab().playing], [24, true], 'the A–B range wraps to A');
       assert.deepStrictEqual(take(), [{ kind: 'restart', frame: 24, playing: true }]);
       ui.dispatch('clearAB');
@@ -2511,10 +2531,10 @@ async function phase34() {
       const neighbours = () => host.log.filter((m) => m.type === 'neighbour' && m.d === 1 && m.auto === true).length;
       ui.dispatch('seek', tab().maxFrame);
       if (!tab().playing) ui.dispatch('playPause');
-      assert.strictEqual(ui.onDecoderEnded({ natural: false }), 'end');
+      assert.strictEqual(ui.onDecoderEnded({ natural: false }), 'stop');
       assert.strictEqual(neighbours(), 0, 'stopped short (natural: false): no next video');
       ui.dispatch('playPause');
-      assert.strictEqual(ui.onDecoderEnded(), 'end');
+      assert.strictEqual(ui.onDecoderEnded(), 'next');
       assert.strictEqual(neighbours(), 1, 'the natural end plays the next video in the folder');
       assert.deepStrictEqual(tab().tiles, ['clip-1']);
     }, { env: { tickMs: 0, onIntent: (tab, _commit, kind) => evs.push({ kind, frame: tab.frame, playing: tab.playing }) } });
@@ -2750,7 +2770,7 @@ async function phase34() {
       for (let f = last - 29; f <= last; f++) ui.onDecoderFrame(f);
       evs.length = 0;
       const nexts = count('neighbour');
-      assert.strictEqual(ui.onDecoderEnded(), 'end', `${end}: no A–B restart`);
+      assert.strictEqual(ui.onDecoderEnded(), 'next', `${end}: no A–B restart`);
       assert.deepStrictEqual(evs[0], { kind: 'presentation', frame: last, playing: false },
         `${end}: paused on the last frame, the decoder told nothing`);
       assert.ok(!evs.some((e) => e.kind === 'restart'), `${end}: no restart`);

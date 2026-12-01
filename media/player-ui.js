@@ -3032,7 +3032,7 @@
       inSession(() => {
         session.handlePlaybackEvent({
           type: 'ended', clipId, natural: o.natural ?? true, reason: transport.reportedReason(o), frame: t.frame,
-          hidden: !(vis ? vis.isVisible() : !doc.hidden), inFolder: clip.sourceKind !== 'url' && clip.kind !== 'url',
+          hidden: !(vis ? vis.isVisible() : !doc.hidden), inFolder: !!rail && clip.sourceKind !== 'url' && clip.kind !== 'url',
         });
         const end = session.transport.peek().end;
         // A seek even onto the frame it is at: the decoder restarts.
@@ -3040,9 +3040,9 @@
       });
       const end = session.transport.peek().end;
       if (!end || end === before) return 'none';
-      if (end.action === 'stopped') { showStopped(end.frame); return 'stopped'; }
+      if (end.action === 'stopped') showStopped(end.frame);
       if (end.action === 'next' && rail) rail.go(1, true);
-      return end.action === 'range' ? 'ab' : end.action === 'loop' ? 'loop' : 'end';
+      return end.action;
     }
     function showStopped(/** @type {number} */ f) {
       if (!notices) return;
@@ -3236,7 +3236,7 @@
       setLoading,
       loading: () => [...loadingShown],
       onDecoderFrame: (/** @type {number} */ frame) => decoderFrame(frame),
-      onDecoderEnded: (/** @type {{ natural?: boolean, stopped?: boolean, reason?: import('./playback/transport').EndReason }} */ o) => decoderEnded(o),
+      onDecoderEnded: (/** @type {{ natural?: boolean, stopped?: boolean, reason?: import('./session/contracts').EndReason }} */ o) => decoderEnded(o),
       rail,
       controls,
       ctxMenu,

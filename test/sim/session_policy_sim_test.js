@@ -195,16 +195,21 @@ test('end: with Play next a natural end of a single video asks for the next file
   });
 });
 
-test('end: a seek onto the end with Play next does not jump to the next file', () => {
+test('end: a seek onto the end while playing with Play next stops on the last frame and stays on this file', () => {
   withPage('end-seek-next', { clips: [clip('A', 30, 300)] }, (page) => {
     page.open().settle();
     page.send({ type: 'railHandoff', id: 'h1', onEnd: 'next', fromAutoNext: false, rail: { open: false } });
     page.settle();
-    const n = page.posted.length;
-    page.act('seek', 299);
-    page.settle();
     page.act('playPause');
-    page.advance(1500);
+    page.advance(500);
+    const n = page.posted.length;
+    const before = page.app.playerSession.transport.peek().end;
+    page.act('seek', 296);
+    page.runUntil(() => !page.tab().playing, 5000, 'end');
+    page.settle();
+    const end = page.app.playerSession.transport.peek().end;
+    assert.ok(end && end !== before, 'the end was reached');
+    assert.deepStrictEqual([end.action, end.frame, page.tab().frame], ['stop', 299, 299]);
     assert.strictEqual(sentSince(page, n, 'neighbour').length, 0);
   });
 });

@@ -1,4 +1,4 @@
-import type { EndReason, OnEndMode } from './contracts';
+import type { EndAction, EndReason, OnEndMode } from './contracts';
 
 export interface EndFacts {
   readonly reason: EndReason;
@@ -18,11 +18,8 @@ export interface EndSettings {
 }
 
 export type EndDecision =
-  | { readonly action: 'stopped' }
   | { readonly action: 'range'; readonly frame: number }
-  | { readonly action: 'loop' }
-  | { readonly action: 'next' }
-  | { readonly action: 'stop' };
+  | { readonly action: Exclude<EndAction, 'range'> };
 
 export function decideEnd(facts: EndFacts, settings: EndSettings): EndDecision {
   if (facts.reason !== 'natural') return { action: 'stopped' };
