@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 
 const root = path.join(__dirname, '..');
-const PLACEHOLDER = /^(<.*>|\.\.\.|%.*%|\$.*|\{.*\}|user|users|username|you|me|name|yourname|your-name|example|runner|runneradmin|public|default|vscode|node|ubuntu|root|x|foo|bar|u|web_user)$/i;
+const PLACEHOLDER = /^(<.*>|\.\.\.|%.*%|\$.*|\{.*\}|user|users|username|you|me|name|yourname|your-name|example|runner|runneradmin|public|default|vscode|node|ubuntu|root|linuxbrew|x|foo|bar|u|web_user)$/i;
 const checks = [
   { what: 'Windows home path', re: /[A-Za-z]:[\\/]+Users[\\/]+([^\\/\s"'`)<>*:]+)/g },
   { what: 'Unix home path', re: /(?:^|[\s"'`(=:])\/(?:home|Users)\/([^/\s"'`)<>*:]+)/g },

@@ -25,11 +25,10 @@ function redactErrorUrls(text) {
 
 let runner = new ProcessRunner(spawn);
 
-/** For activate(): commands run on a new runner until the returned disposable kills them and refuses new ones. */
+/** For activate(): commands run on the returned runner until its dispose() kills them and refuses new ones. */
 function activateRunner() {
-  const active = new ProcessRunner(spawn);
-  runner = active;
-  return { dispose: () => active.dispose() };
+  runner = new ProcessRunner(spawn);
+  return runner;
 }
 
 /** @returns {Promise<{ code: number | null, stdout: string, stderr: string }>} code: null when killed, -1 when it did not start or was aborted */

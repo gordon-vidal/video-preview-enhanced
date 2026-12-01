@@ -52,6 +52,9 @@ const { createFrameLink, isLocalVideo, hlsPlanText } = require('./framelink');
 const { createDebugCommands } = require('./debug-cmd');
 const { linkSimulatorFromEnv, effectiveRemoteName } = require('./link-sim');
 const { HostContext, MANAGED_KEY } = require('./host-context');
+const { FfmpegLocator } = require('./ffmpeg-locator');
+const { LoginShellLookup } = require('./login-shell');
+const { nodeLocatorFs } = require('./ffmpeg-places');
 const { LinkSessionMemory } = require('./stream-adapt');
 const { watchFile } = require('./file-watch');
 const folderRail = require('./folder-rail');
@@ -69,13 +72,12 @@ const RECENT_KEY = 'videoPreviewEnhanced.compareRecent';
 let out;
 let globalState;
 let storageDir = '';
-let toolsPromise = null;
+let locator = null;
 let hostContext = null;
 let extensionDir = '';
 let agentInstructionsPanel = null;
 let hwPromise = null;
 let probeRun = null;
-let probeChecked = false;
 let offers = null;
 let speedsMem = null;
 let speedsTimer = null;
@@ -139,23 +141,28 @@ const {
 const EXT_ID = 'gordon-vidal.video-preview-enhanced'; // must match publisher.name in package.json
 
 function tools() {
-  if (!toolsPromise) {
-    probeChecked = false;
-    const c = config();
-    // Remote windows: this host's build; an older install there may still be under the shared key.
-    const managed = [globalState.get(host().managedKey), globalState.get(MANAGED_KEY)].find((m) => m && m.ffmpeg && fs.existsSync(m.ffmpeg));
-    const useManaged = !c.ffmpegPath && managed && fs.existsSync(managed.ffmpeg);
-    const cache = globalState ? { get: () => globalState.get(TOOLS_KEY), set: (rec) => globalState.update(TOOLS_KEY, rec) } : undefined;
-    toolsPromise = ff.locateTools(useManaged ? managed.ffmpeg : c.ffmpegPath, useManaged ? managed.ffprobe : '', cache).then((t) => {
-      if (t) t.source = c.ffmpegPath ? 'setting' : useManaged ? 'downloaded' : 'PATH';
-      log(t ? `native ffmpeg: ${t.version.replace(/ Copyright.*/, '')} [${t.source}] ${t.ffmpeg}${t.cached ? ' (checked before)' : ''}` : 'native ffmpeg: not found (optional)');
-      return t;
-    });
-  }
-  return toolsPromise;
+  return locator ? locator.tools() : Promise.resolve(null);
 }
 
 const TOOLS_KEY = 'videoPreviewEnhanced.toolsCheck';
+
+function createLocator(runner) {
+  const cache = { get: () => globalState.get(TOOLS_KEY), set: (rec) => globalState.update(TOOLS_KEY, rec) };
+  const located = new FfmpegLocator({
+    host, env: process.env, fs: nodeLocatorFs, uid: typeof process.getuid === 'function' ? process.getuid() : -1,
+    check: (ffmpeg, ffprobe) => ff.locateTools(ffmpeg, ffprobe, cache),
+    setting: () => config().ffmpegPath,
+    // Remote windows: this host's build; an older install there may still be under the shared key.
+    managed: () => [globalState.get(host().managedKey), globalState.get(MANAGED_KEY)].find((m) => m && m.ffmpeg && fs.existsSync(m.ffmpeg)) || null,
+    memory: { get: () => globalState.get(host().foundKey), set: (pair) => globalState.update(host().foundKey, pair) },
+    loginShell: new LoginShellLookup(runner, process.env, process.platform),
+    log,
+  });
+  located.onDidChange(({ previous, current }) => {
+    if (previous.kind === 'missing' && current.kind === 'found') reloadViewers('ffmpeg found');
+  });
+  return located;
+}
 
 function machine() {
   if (!hwPromise) {
@@ -248,10 +255,9 @@ function runProbeUi(t, hw, { userAsked = false, reload = null } = {}) {
 }
 
 async function retestFfmpeg() {
-  toolsPromise = null;
+  locator.refresh();
   hwPromise = null;
   const t = await tools();
-  probeChecked = true;
   if (!t) {
     const p = await vscode.window.showInformationMessage('Video Preview: no ffmpeg found to test.', 'Set Up ffmpeg…');
     if (p) setupFfmpeg();
@@ -366,7 +372,7 @@ async function downloadRemoteFfmpeg() {
     return;
   }
   if (!res) return;
-  toolsPromise = null;
+  locator.refresh();
   const nt = await tools();
   vscode.window.showInformationMessage(nt ? `Video Preview: ffmpeg ready on ${hostname} (${nt.version.replace(/ Copyright.*/, '')}). Live transcode uses it from now on.` : `Video Preview: ffmpeg was downloaded on ${hostname} but does not run there; see the output log.`);
   reloadViewers('ffmpeg changed');
@@ -438,7 +444,7 @@ async function setupFfmpeg(opts = {}) {
   const state = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Video Preview: checking this computer…' }, async () => {
     hwPromise = null;
     const info = await machine();
-    toolsPromise = null;
+    locator.refresh();
     const t = await tools();
     let build = null;
     let buildError = '';
@@ -449,7 +455,7 @@ async function setupFfmpeg(opts = {}) {
   const { info, t, build, buildError } = state;
   if (!t) {
     const found = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Video Preview: looking for ffmpeg on this computer…' },
-      () => localff.findInstalled().catch(() => null));
+      () => locator.offered().then((p) => p && p.ffmpeg, () => null));
     if (found) {
       try {
         const r = await localff.resolveLocal(found, { storageDir });
@@ -548,7 +554,7 @@ async function setupFfmpeg(opts = {}) {
 }
 
 async function finishSetup() {
-  toolsPromise = null;
+  locator.refresh();
   const nt = await tools();
   vscode.window.showInformationMessage(nt ? `Video Preview: ffmpeg is set up (${nt.version.replace(/ Copyright.*/, '')}).` : 'Video Preview: ffmpeg not found yet');
   reloadViewers('ffmpeg changed');
@@ -825,7 +831,9 @@ function activate(context) {
   fullscreen = new FullscreenController(workbench, reportFullscreen);
   resetLinkSimulator();
   context.subscriptions.push({ dispose: () => { linkSim?.dispose(); linkSim = null; } });
-  context.subscriptions.push(ff.activateRunner());
+  const runner = ff.activateRunner();
+  locator = createLocator(runner);
+  context.subscriptions.push(runner, locator);
   hwKnown = globalState.get(host().gpuKey) || null;
   // Linux without lspci / nvidia-smi on an older detection stored no GPUs: detect again rather than wait 30 days.
   hwStale = !!(hwKnown && hwKnown.os === 'linux' && !(hwKnown.gpus || []).length);
@@ -899,7 +907,7 @@ function activate(context) {
     vscode.commands.registerCommand('videoPreviewEnhanced.setupNext', (id) => setupNext(context, id)),
     vscode.commands.registerCommand('videoPreviewEnhanced.setupFfmpegFromGuide', async (id) => {
       await setupFfmpeg({ fromGuide: true });
-      toolsPromise = null;
+      locator.refresh();
       if (await tools()) await setupNext(context, id, { skipped: false });
     }),
     vscode.commands.registerCommand('videoPreviewEnhanced.chooseTranscode', () => chooseTranscode(context)),
@@ -970,8 +978,7 @@ function activate(context) {
       stopCapture('switched editor');
     })].filter(Boolean), // (test doubles of the vscode API may lack the event)
     vscode.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration('videoPreviewEnhanced.ffmpegPath')) toolsPromise = null;
-      if (e.affectsConfiguration('videoPreviewEnhanced.gpuDecoding')) probeChecked = false;
+      if (e.affectsConfiguration('videoPreviewEnhanced.ffmpegPath')) locator.refresh();
       if (e.affectsConfiguration('videoPreviewEnhanced.overrideFileIcons')) fileIcons({ force: true });
       if (e.affectsConfiguration('videoPreviewEnhanced.folderRail.layout')) {
         const layout = config().railLayout;
@@ -1063,7 +1070,7 @@ function activate(context) {
     popupShown: () => offers?.popupShown() ?? 0, onboardingDecisions: () => offers?.onboardingDecisions() ?? 0,
     onboardingPending: () => offers?.onboardingPending() ?? false, resetOffers: () => offers?.reset(),
     resetLinkSimulator, linkStats: () => linkSim?.stats() ?? null, openLink: (uri) => openLink(context, uri),
-    resetTools: () => { toolsPromise = null; },
+    resetTools: () => locator.refresh(),
     setCompareFiles: (files) => { testCompareFiles = files; },
     replaceClip: async (viewer, index, uri) => {
       const old = viewer.session.clips[index];
@@ -1147,7 +1154,7 @@ async function nativeFailed(c, error, rejectedMedia) {
       return;
     } catch {}
   }
-  toolsPromise = null;
+  locator.refresh();
 }
 
 function createStream(c, o) {
