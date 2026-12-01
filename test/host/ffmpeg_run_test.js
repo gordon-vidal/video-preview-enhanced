@@ -6,6 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { run } = require('../../src/ffmpeg');
+const { load } = require('./mock_vscode');
 
 const CHILD = path.join(__dirname, '..', 'lib', 'process_child.js');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-run-'));
@@ -106,6 +107,16 @@ const cases = {
     assert.strictEqual(r.code, -1);
     assert.match(r.stderr, /AbortError/);
     await Promise.all([gone(c.pidFile, 'the child'), gone(c.grandchild, 'the grandchild')]);
+  },
+  async 'deactivating the extension kills the whole process tree'() {
+    const extension = load();
+    const c = child('grandchild-hang', 60000);
+    await readyAt(c.pidFile);
+    extension.dispose();
+    const r = await settles(10000, 'dispose', c.result);
+    assert.strictEqual(r.code, -1);
+    await Promise.all([gone(c.pidFile, 'the child'), gone(c.grandchild, 'the grandchild')]);
+    assert.strictEqual((await settles(1000, 'disposed', child('echo', 10000).result)).code, -1, 'nothing new starts');
   },
 };
 

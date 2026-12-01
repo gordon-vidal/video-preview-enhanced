@@ -24,6 +24,7 @@ function redactErrorUrls(text) {
 }
 
 const runner = new ProcessRunner(spawn);
+const disposeRunner = () => runner.dispose();
 
 /** @returns {Promise<{ code: number | null, stdout: string, stderr: string }>} code: null when killed, -1 when it did not start or was aborted */
 async function run(cmd, args, timeoutMs = 30000, signal) {
@@ -311,4 +312,4 @@ async function probeRun(tools, input, signal) {
   };
 }
 
-module.exports = { run, redactErrorUrls, lowerPriority, locateTools, parseGpuFilters, TOOLS_CACHE_VER, probe, whichFile, unwrapShim, resolveTool, toolsKey, probeCache, looksLikePlaylist, isPlaylistFile, inputArgs, isUrlInput, URL_PROTOCOLS };
+module.exports = { run, disposeRunner, redactErrorUrls, lowerPriority, locateTools, parseGpuFilters, TOOLS_CACHE_VER, probe, whichFile, unwrapShim, resolveTool, toolsKey, probeCache, looksLikePlaylist, isPlaylistFile, inputArgs, isUrlInput, URL_PROTOCOLS };
