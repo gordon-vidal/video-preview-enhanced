@@ -140,6 +140,10 @@ const {
 
 const EXT_ID = 'gordon-vidal.video-preview-enhanced'; // must match publisher.name in package.json
 
+function settledTools() {
+  return locator ? locator.settled() : Promise.resolve(null);
+}
+
 function tools() {
   return locator ? locator.tools() : Promise.resolve(null);
 }
@@ -257,7 +261,7 @@ function runProbeUi(t, hw, { userAsked = false, reload = null } = {}) {
 async function retestFfmpeg() {
   locator.refresh();
   hwPromise = null;
-  const t = await tools();
+  const t = await settledTools();
   if (!t) {
     const p = await vscode.window.showInformationMessage('Video Preview: no ffmpeg found to test.', 'Set Up ffmpeg…');
     if (p) setupFfmpeg();
@@ -445,7 +449,7 @@ async function setupFfmpeg(opts = {}) {
     hwPromise = null;
     const info = await machine();
     locator.refresh();
-    const t = await tools();
+    const t = await settledTools();
     let build = null;
     let buildError = '';
     setup.setAgentFor(proxyAgent());
@@ -555,7 +559,7 @@ async function setupFfmpeg(opts = {}) {
 
 async function finishSetup() {
   locator.refresh();
-  const nt = await tools();
+  const nt = await settledTools();
   vscode.window.showInformationMessage(nt ? `Video Preview: ffmpeg is set up (${nt.version.replace(/ Copyright.*/, '')}).` : 'Video Preview: ffmpeg not found yet');
   reloadViewers('ffmpeg changed');
   // No automatic GPU test after setup: "Re-test ffmpeg" runs it on request.
@@ -621,7 +625,7 @@ async function exportClips(viewer, clip, jobs, compare = false) {
   clipExports.add(viewer);
   if (logFile) viewer.debugClipExported = null;
   try {
-    const native = await tools();
+    const native = await settledTools();
     if (!native) {
       const setup = 'Set Up Optional ffmpeg';
       const answer = await vscode.window.showInformationMessage(
@@ -838,7 +842,8 @@ function activate(context) {
   // Linux without lspci / nvidia-smi on an older detection stored no GPUs: detect again rather than wait 30 days.
   hwStale = !!(hwKnown && hwKnown.os === 'linux' && !(hwKnown.gpus || []).length);
   offers = createOffers({
-    vscode, globalState, log, decide, probe, remoteff, setup, tools, config, probeRecordFor, probeRunning: () => !!probeRun, machine, runProbeUi,
+    vscode, globalState, log, decide, probe, remoteff, setup, settledTools, config,
+    probeRecordFor, probeRunning: () => !!probeRun, machine, runProbeUi,
     setupFfmpeg,
     downloadRemoteFfmpeg,
     openSettings: (id) => vscode.commands.executeCommand('workbench.action.openSettings', id),
@@ -908,7 +913,7 @@ function activate(context) {
     vscode.commands.registerCommand('videoPreviewEnhanced.setupFfmpegFromGuide', async (id) => {
       await setupFfmpeg({ fromGuide: true });
       locator.refresh();
-      if (await tools()) await setupNext(context, id, { skipped: false });
+      if (await settledTools()) await setupNext(context, id, { skipped: false });
     }),
     vscode.commands.registerCommand('videoPreviewEnhanced.chooseTranscode', () => chooseTranscode(context)),
     // Types the skills.sh install command into a terminal without running it: the user sees what runs and presses Enter.

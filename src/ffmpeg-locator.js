@@ -55,10 +55,20 @@ class FfmpegLocator {
     this.pending ??= this.resolve(this.generation);
     return this.pending;
   }
+  /** Also waits for the login shell: for questions such as "offer a download?" that are wrong while it still looks. */
+  async settled() {
+    for (; ; ) {
+      const generation = this.generation;
+      await this.tools();
+      await this.background?.done;
+      if (this.disposed) return null;
+      if (generation === this.generation) return this.current.kind === "found" ? this.current.tools : null;
+    }
+  }
   refresh() {
     if (this.disposed) return;
     this.generation++;
-    this.background?.abort();
+    this.background?.abort.abort();
     this.background = void 0;
     this.pending = void 0;
     this.setState(UNKNOWN);
@@ -80,7 +90,7 @@ class FfmpegLocator {
   dispose() {
     this.disposed = true;
     this.generation++;
-    this.background?.abort();
+    this.background?.abort.abort();
     this.background = void 0;
     this.pending = void 0;
     this.listeners.clear();
@@ -141,8 +151,10 @@ class FfmpegLocator {
   lookInLoginShell(generation) {
     if (this.deps.host().kind === "local" || !this.searchOn()) return;
     const abort = new AbortController();
-    this.background = abort;
-    void this.loginShellHit(abort.signal).then(async (hit) => {
+    const stopped = new Promise((resolve) => {
+      abort.signal.addEventListener("abort", () => resolve(), { once: true });
+    });
+    const work = this.loginShellHit(abort.signal).then(async (hit) => {
       if (!hit || abort.signal.aborted || generation !== this.generation) return;
       await this.remember({ ffmpeg: hit.ffmpeg, ffprobe: hit.ffprobe });
       if (abort.signal.aborted || generation !== this.generation) return;
@@ -150,9 +162,13 @@ class FfmpegLocator {
       this.pending = Promise.resolve(state.tools);
       this.deps.log(`native ffmpeg: ${describeTools(state.tools)} ${hit.ffmpeg} (login shell PATH)`);
       this.setState(state);
-    }).finally(() => {
-      if (this.background === abort) this.background = void 0;
     });
+    const done = Promise.race([work, stopped]).catch((error) => {
+      this.deps.log(`native ffmpeg: login shell lookup failed: ${String(error)}`);
+    }).finally(() => {
+      if (this.background?.abort === abort) this.background = void 0;
+    });
+    this.background = { abort, done };
   }
   async loginShellHit(signal) {
     try {

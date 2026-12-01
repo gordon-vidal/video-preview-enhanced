@@ -10,7 +10,7 @@
  * @param {any} deps.probe
  * @param {any} deps.remoteff
  * @param {any} deps.setup
- * @param {() => Promise<any>} deps.tools
+ * @param {() => Promise<any>} deps.settledTools
  * @param {() => { gpuDecoding: boolean, decoder: string, transcode: string }} deps.config
  * @param {(t: any) => any} deps.probeRecordFor
  * @param {() => boolean} deps.probeRunning
@@ -25,7 +25,7 @@
  * @param {Iterable<any>} deps.sessions
  */
 function createOffers(deps) {
-  const { vscode, globalState, log, decide, probe, remoteff, setup, tools, config, probeRecordFor, probeRunning, machine, runProbeUi,
+  const { vscode, globalState, log, decide, probe, remoteff, setup, settledTools, config, probeRecordFor, probeRunning, machine, runProbeUi,
     setupFfmpeg, downloadRemoteFfmpeg, openSettings, hostPlatform, hostArch, host, sessions } = deps;
   let hintShown = false;
   let onboardPending = false;
@@ -47,7 +47,7 @@ function createOffers(deps) {
     onboardPending = true;
     let decided = false;
     try {
-      const t = await tools();
+      const t = await settledTools();
       if (t) { await globalState.update(decide.ONBOARD_KEY, decide.afterOnboard('had-ffmpeg')); return; }
       const st0 = globalState.get(decide.ONBOARD_KEY);
       if (st0 && st0.choice === 'builtin') return;
@@ -69,7 +69,7 @@ function createOffers(deps) {
   async function maybeHint(/** @type {{ name: string, slowRun: number }} */ sess, /** @type {{ ratio: number }} */ sample) {
     if (popupPending()) return;
     if (!vscode.workspace.isTrusted) return; // shouldHint says no anyway; don't run ffmpeg -version to learn it
-    const t = await tools();
+    const t = await settledTools();
     const ok = decide.shouldHint({
       hint: globalState.get(decide.HINT_KEY), onboard: globalState.get(decide.ONBOARD_KEY), now: Date.now(), shownThisSession: hintShown, toolsInstalled: !!t,
       remote: host().policyRemoteName, trusted: vscode.workspace.isTrusted, slowRun: sess.slowRun, ratio: sample.ratio,
@@ -90,7 +90,7 @@ function createOffers(deps) {
     if (probeOfferShown || popupPending() || probeRunning()) return;
     const remote = host().policyRemoteName;
     if (remote || !vscode.workspace.isTrusted) return; // never run ffmpeg -version to learn what shouldOfferProbe says anyway
-    const t = await tools();
+    const t = await settledTools();
     const ctx = {
       offer: globalState.get(decide.PROBE_OFFER_KEY), shownThisSession: probeOfferShown, toolsInstalled: !!t, probeRecord: !!probeRecordFor(t),
       gpu: config().gpuDecoding, remote, trusted: vscode.workspace.isTrusted, pending: popupPending(), running: probeRunning(),
@@ -122,7 +122,7 @@ function createOffers(deps) {
       askedThisSession: remoteOfferAsked, state: globalState.get(remoteff.OFFER_KEY), key, pending: popupPending(),
     });
     if (!remoteff.shouldOffer(ctx())) return;
-    if (await tools()) return;
+    if (await settledTools()) return;
     if (!remoteff.shouldOffer(ctx())) return; // another tab asked meanwhile
     remoteOfferAsked.add(key);
     remoteOfferPending = true;

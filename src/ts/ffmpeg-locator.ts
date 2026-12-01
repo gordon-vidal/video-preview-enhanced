@@ -75,7 +75,7 @@ export class FfmpegLocator<T extends CheckedTools> implements Disposable {
   private current: LocatorState<T> = UNKNOWN;
   private pending: Promise<Located<T> | null> | undefined;
   private generation = 0;
-  private background: AbortController | undefined;
+  private background: { readonly abort: AbortController; readonly done: Promise<void> } | undefined;
   private readonly listeners = new Set<(change: LocatorChange<T>) => void>();
   private readonly trust: FileTrust;
   private disposed = false;
@@ -95,10 +95,21 @@ export class FfmpegLocator<T extends CheckedTools> implements Disposable {
     return this.pending;
   }
 
+  /** Also waits for the login shell: for questions such as "offer a download?" that are wrong while it still looks. */
+  async settled(): Promise<Located<T> | null> {
+    for (;;) {
+      const generation = this.generation;
+      await this.tools();
+      await this.background?.done;
+      if (this.disposed) return null;
+      if (generation === this.generation) return this.current.kind === 'found' ? this.current.tools : null;
+    }
+  }
+
   refresh(): void {
     if (this.disposed) return;
     this.generation++;
-    this.background?.abort();
+    this.background?.abort.abort();
     this.background = undefined;
     this.pending = undefined;
     this.setState(UNKNOWN);
@@ -121,7 +132,7 @@ export class FfmpegLocator<T extends CheckedTools> implements Disposable {
   dispose(): void {
     this.disposed = true;
     this.generation++;
-    this.background?.abort();
+    this.background?.abort.abort();
     this.background = undefined;
     this.pending = undefined;
     this.listeners.clear();
@@ -189,8 +200,8 @@ export class FfmpegLocator<T extends CheckedTools> implements Disposable {
   private lookInLoginShell(generation: number): void {
     if (this.deps.host().kind === 'local' || !this.searchOn()) return;
     const abort = new AbortController();
-    this.background = abort;
-    void this.loginShellHit(abort.signal).then(async (hit) => {
+    const stopped = new Promise<void>((resolve) => { abort.signal.addEventListener('abort', () => resolve(), { once: true }); });
+    const work = this.loginShellHit(abort.signal).then(async (hit) => {
       if (!hit || abort.signal.aborted || generation !== this.generation) return;
       await this.remember({ ffmpeg: hit.ffmpeg, ffprobe: hit.ffprobe });
       if (abort.signal.aborted || generation !== this.generation) return;
@@ -198,7 +209,11 @@ export class FfmpegLocator<T extends CheckedTools> implements Disposable {
       this.pending = Promise.resolve(state.tools);
       this.deps.log(`native ffmpeg: ${describeTools(state.tools)} ${hit.ffmpeg} (login shell PATH)`);
       this.setState(state);
-    }).finally(() => { if (this.background === abort) this.background = undefined; });
+    });
+    const done = Promise.race([work, stopped])
+      .catch((error: unknown) => { this.deps.log(`native ffmpeg: login shell lookup failed: ${String(error)}`); })
+      .finally(() => { if (this.background?.abort === abort) this.background = undefined; });
+    this.background = { abort, done };
   }
 
   private async loginShellHit(signal: AbortSignal): Promise<T | null> {

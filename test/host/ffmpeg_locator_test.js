@@ -251,6 +251,32 @@ const cases = {
     assert.deepStrictEqual([unsafe.locator.state.kind, unsafe.checked], ['missing', ['PATH']], 'a shell hit others could replace is not run');
   },
 
+  async 'settled(): the answer once the login shell has looked too'() {
+    let release;
+    const pair = { ffmpeg: '/opt/media/bin/ffmpeg', ffprobe: '/opt/media/bin/ffprobe' };
+    const t = make({ remote: 'wsl', runs: [pair.ffmpeg], files: posixPair('/opt/media/bin', 'ffprobe', { uid: ME }),
+      shell: () => new Promise((resolve) => { release = () => resolve(pair); }) });
+    let settled = null;
+    const waiting = t.locator.settled().then((v) => { settled = v; });
+    assert.strictEqual(await t.locator.tools(), null);
+    await tick(5);
+    assert.strictEqual(settled, null, 'still waiting for the shell');
+    release();
+    await waiting;
+    assert.deepStrictEqual([settled.foundIn, settled], ['/opt/media/bin', await t.locator.tools()]);
+
+    const local = make({ runs: [] });
+    assert.strictEqual(await local.locator.settled(), null, 'no background lookup: the plain answer');
+    for (const end of [(l) => l.refresh(), (l) => l.dispose()]) {
+      let lookups = 0;
+      const hang = make({ remote: 'ssh-remote', runs: [], shell: () => (lookups++ ? Promise.resolve(null) : new Promise(() => {})) });
+      const pending = hang.locator.settled();
+      await tick(5);
+      end(hang.locator);
+      assert.strictEqual(await Promise.race([pending, tick(500).then(() => 'blocked')]), null, 'a stopped lookup does not hold it');
+    }
+  },
+
   async 'refresh: back to unknown, a new search, and a late shell hit is dropped'() {
     let signal;
     let release;
