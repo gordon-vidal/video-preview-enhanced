@@ -26,6 +26,18 @@ function fakeCanvas(clientWidth = 320, clientHeight = 180) {
 
 const near = (/** @type {number} */ a, /** @type {number} */ b, /** @type {string} */ msg) => assert.ok(Math.abs(a - b) < 1e-6, `${msg}: ${a} ≈ ${b}`);
 
+/** The mock-up's page platform and the VS Code one, fresh, each named: what a host message becomes must agree. */
+function platforms() {
+  const { createFakePlatform } = require('../../tools/mockup/fake-platform');
+  const { VsCodePagePlatform } = require('../../media/dist/session-core');
+  let stored;
+  const vscode = new VsCodePagePlatform({
+    port: { post: () => {}, storage: { getState: () => stored, setState: (s) => { stored = s; } } },
+    timers: { setTimeout: () => 0, clearTimeout: () => {} },
+  });
+  return [Object.assign(createFakePlatform(), { name: 'FakePlatform' }), Object.assign(vscode, { name: 'VsCodePagePlatform' })];
+}
+
 /**
  * @param {string} label
  * @param {() => any} createAdapter returns a fresh EngineAdapter
@@ -273,8 +285,7 @@ async function runHostAdapterContract(label, createAdapter) {
   }
 
   // ---- tileSize ----
-  assert.doesNotThrow(() => host.post({ type: 'tileSize', w: 640, h: 360, cols: 2, rows: 1, zoom: 1 }), at('tileSize'));
-  if (host.snapshot) assert.deepStrictEqual(host.snapshot().tileSize, { w: 640, h: 360, cols: 2, rows: 1, zoom: 1 }, at('tileSize is recorded'));
+  assert.doesNotThrow(() => host.post({ type: 'tileSize', tile: { w: 640, h: 360 } }), at('tileSize'));
   take();
 
   // ---- pickVideo ----
@@ -301,15 +312,24 @@ async function runHostAdapterContract(label, createAdapter) {
   assert.deepStrictEqual(left.ids, [videos[1]], at('only the kept video remains'));
   if (host.snapshot) assert.deepStrictEqual(host.snapshot().leftCompare, { keepId: videos[1], t: 2.5 }, at('leaveCompare is recorded'));
 
-  // ---- playbackPrefs: stored, and another tab's change arrives as a broadcast ----
-  host.post({ type: 'playbackPrefs', prefs: { volume: 0.3, rate: 1.5, timeMode: 'frames', stepSize: 'second' } });
+  // ---- playbackPrefs: this tab's answer nothing; another tab's arrive as the broadcast the platforms decode ----
+  host.post({ type: 'playbackPrefs', prefs: { volume: 0.3, rate: 1.5, timeMode: 2 } });
   assert.strictEqual(take().length, 0, at('storing prefs answers nothing'));
-  if (host.snapshot) assert.deepStrictEqual(host.snapshot().prefs, { volume: 0.3, rate: 1.5, timeMode: 'frames', stepSize: 'second' }, at('prefs are stored'));
   if (host.broadcastPrefs) {
-    host.broadcastPrefs({ rate: 2 });
-    const b = ofType(take(), 'playbackPrefs')[0];
-    assert.ok(b, at('a cross-tab change is broadcast'));
-    assert.deepStrictEqual(b.prefs, { volume: 0.3, rate: 2, timeMode: 'frames', stepSize: 'second' }, at('the broadcast carries every pref'));
+    host.broadcastPrefs({ rate: 2, timeMode: 1 });
+    host.broadcastPrefs({ volume: 0.5 });
+    const [b1, b2] = ofType(take(), 'playbackPrefs');
+    assert.deepStrictEqual([b1.prefs.rate, b1.prefs.timeMode, b2.prefs.rate, b2.prefs.volume], [2, 1, 2, 0.5],
+      at('a cross-tab change is broadcast with the earlier prefs of the other tab'));
+    for (const platform of platforms()) {
+      const events = [];
+      platform.subscribe((e) => events.push(e));
+      assert.strictEqual(platform.receive(b2), true, at(`${platform.name} takes the broadcast`));
+      assert.deepStrictEqual(events, [{ type: 'sharedPrefs', prefs: { volume: 0.5, rate: 2, timeMode: 1, stepSize: 'frame' } }],
+        at(`${platform.name} raises it as sharedPrefs`));
+      assert.strictEqual(platform.state.load().rate, 2, at(`${platform.name} keeps it for the next page`));
+      platform.dispose();
+    }
   }
 
   // ---- toast with a duration ----

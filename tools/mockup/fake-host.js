@@ -36,11 +36,9 @@
     let current = null;
     /** @type {string[]} */
     let tileOrder = [];
-    /** @type {{ w: number, h: number, cols: number, rows: number, zoom: number } | null} */
-    let tileSize = null;
     /** @type {{ keepId: string | null, t: number } | null} */
     let leftCompare = null;
-    const prefs = { volume: 0.85, rate: 1, timeMode: 'clock', stepSize: 'frame' };
+    const prefs = { volume: 0.85, rate: 1, timeMode: 0, stepSize: 'frame' };
     let fullscreen = false;
 
     const metaOf = (c, i) => ({
@@ -143,10 +141,6 @@
         setTiles(tileOrder, m.current || tileOrder[0] || null);
         return;
       }
-      if (m.type === 'tileSize') {
-        tileSize = { w: Number(m.w) || 0, h: Number(m.h) || 0, cols: Number(m.cols) || 1, rows: Number(m.rows) || 1, zoom: Number(m.zoom) || 1 };
-        return;
-      }
       if (m.type === 'replaceVideo') {
         const oldId = m.oldId || m.clipId;
         const taken = new Set([...tiles, oldId, ...(m.exclude || [])]);
@@ -160,11 +154,6 @@
         const keepId = m.keepId || current || tiles[0] || null;
         leftCompare = { keepId, t: Number(m.t) || 0 };
         setTiles(keepId ? [keepId] : [], keepId);
-        return;
-      }
-      if (m.type === 'playbackPrefs') {
-        const src = m.prefs && typeof m.prefs === 'object' ? m.prefs : m;
-        for (const k of PREF_KEYS) if (src[k] !== undefined) prefs[k] = src[k];
         return;
       }
       if (m.type === 'toast') { toast(m.text, m.ms); return; }
@@ -209,7 +198,7 @@
       toast,
       snapshot: () => ({
         gen, folder, railOpen, tiles: tiles.slice(), current, tileOrder: tileOrder.slice(),
-        tileSize: tileSize && { ...tileSize }, leftCompare: leftCompare && { ...leftCompare }, prefs: { ...prefs }, fullscreen,
+        leftCompare: leftCompare && { ...leftCompare }, prefs: { ...prefs }, fullscreen,
       }),
     };
     return /** @satisfies {HostAdapter} */ (host);
