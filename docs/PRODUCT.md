@@ -74,8 +74,9 @@ ffmpeg installed is the best setup in general, but not strictly better everywher
 - **Nothing decodes in the background on its own** (2026-11-20: a CPU/GPU spike right after installing looks like
   malware). No automatic GPU test after install, after setup or after an ffmpeg/driver change. The test is only
   offered (a popup with "Run test" / "Not now" / "Don't Show Again") when a video plays slower than real time and this
-  ffmpeg/GPU has no test result, and runs from "Video Preview: Re-test ffmpeg". ffmpeg stays the recommended setup: the
-  first video recommends setting it up, and it is used whenever it plays a file better than the built-in decoder.
+  ffmpeg/GPU has no test result, and runs from "Video Preview: Re-test ffmpeg". ffmpeg stays the recommended setup: a
+  video opened without it recommends setting it up, and it is used whenever it plays a file better than the built-in
+  decoder.
   Exception, seek-bar previews (2026-11-27, widened 2026-11-28; replaces the lazy rule of 2026-11-20): after open a
   low-priority pass fills the bar with small pictures, keyframes first, then a picture of its own for every place on
   the bar, and runs to the end for every file, local or remote. It must stay unnoticeable: one request at a time,
@@ -86,16 +87,30 @@ ffmpeg installed is the best setup in general, but not strictly better everywher
 
 ## Onboarding
 
-- **The first video of each session while no ffmpeg is found** (2026-11-20): "Video Preview works best with
-  ffmpeg …" with **Set up ffmpeg** / **Not now** / **Don't Show Again**. Say "set up" (download
-  portable ffmpeg or use a local copy), and "download portable ffmpeg" when the download is meant. "Not now" asks
-  again next session; "Don't Show Again" is final and also silences the slow-playback reminder. Not in remote or
-  restricted windows.
-- **Remote-SSH, container or tunnel window whose host has no ffmpeg** (2026-11-30): as soon as a video opens,
-  offer to download portable ffmpeg there (**Download ffmpeg** / **Not now** / **Don't Show Again**, per remote),
-  because Live transcode with it plays much more smoothly. No claim about the file's speed before anything is measured.
-- **When the built-in decoder falls behind** and ffmpeg isn't set up: a reminder with measured
-  numbers for this kind of file (no guessed gain table).
+- **Every opened video while no ffmpeg is found asks, until answered** (2026-11-30; every window: local, WSL,
+  Remote-SSH, containers, tunnels): one notification, "No ffmpeg found on this computer" ("in WSL", or "on <host>"),
+  what it brings and where "Don't Show Again" applies, with **Set up ffmpeg** / **Don't Show Again** (no "Not now").
+  In remote windows it names Live transcode (light H.264 to this window). No claim about the file's speed before
+  anything is measured; the GPU only "when available". It names the optional download and its size, or, on a host
+  without one, installing it there. It asks for every opened video (not when a tab reloads) until ffmpeg is set up or
+  the user picks "Don't Show Again"; closing it with × keeps nothing that silences it. Never two of our popups at once:
+  tabs opening together, or a video opening while the prompt, another offer or the setup is up, ask nothing; a prompt
+  left unanswered in the notification centre stops counting after about a minute of focused window. Not in
+  Restricted Mode, with `decoder: builtin`, or in a remote window whose Live transcode is off. "Don't Show Again" is
+  per machine locally (WSL shares it) and per host in remote windows; earlier "Don't Show Again" answers are kept
+  (also the one on the former slow-playback reminder), earlier "Not now" answers are not; Skip on the setup guide's
+  ffmpeg step counts as "Don't Show Again". A late **Set up ffmpeg** first checks whether ffmpeg was set up meanwhile.
+  Say "set up" (download portable ffmpeg or use a local copy), and "download portable ffmpeg" when the download is
+  meant.
+- **"Set up ffmpeg" is one list everywhere** (2026-11-30: the prompt, the command palette, the NVENC driver notice),
+  filled in for the host: download portable ffmpeg (for the host in remote windows, recommended without ffmpeg, naming
+  the build and the NVIDIA driver it matches), use an ffmpeg already there (file or folder; the dialog browses that
+  machine), the package manager's install command (typed into a terminal locally, copied in remote windows), keep, and
+  remove a downloaded build. Locally also an ffmpeg found where it is only offered (asked before it runs) and the GPU
+  re-test; a setting or download that does not run is said in the list's first line. A remote host without a download
+  (not Linux x64/arm64) says why and keeps the other entries.
+- **When the built-in decoder falls behind** and ffmpeg isn't set up: no notification of its own (the prompt already
+  asks on every open); the player's notice offers "Set up ffmpeg".
 - **When playback falls behind with ffmpeg installed** and no GPU test has run for this ffmpeg and GPU: the GPU
   test offer (Decoder rule above), once per session, "Don't Show Again" kept.
 

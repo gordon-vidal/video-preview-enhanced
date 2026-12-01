@@ -34,6 +34,7 @@ node test/run.js vscode --smoke`; keep the
 | Native ffmpeg transport or frame sizes (`src/native.js`, `src/frameserver.js`, `sizeFramesToView`) | `native`, `picture-size-native` |
 | Running commands (`run()` in `src/ffmpeg.js`, `src/ts/process-runner.ts`) | `native`, `clip-export` |
 | Finding ffmpeg (`src/ts/ffmpeg-locator.ts`, `src/ts/ffmpeg-places.ts`, `src/ts/host-context.ts`) | `onboarding`, `remote-stream` |
+| The "No ffmpeg found" prompt and the setup list (`src/ts/setup-prompt.ts`, `src/ts/setup-list.ts`) | `onboarding`, thin `vscode-platform/first-open-popup` |
 | Drawn picture size, zoom, pan (`media/picture.js`, `media/inspect.js` geometry) | `picture-size`, `compare`, `inspect` |
 | The viewer's host and Compare commands (`src/unified-viewer.js`, `src/unified-session.js`, `src/unified-sources.js`, `src/extension.js`) | `compare`, `multiview`, `ui` |
 | Remote stream (`src/remotestream.js`) | `remote-stream` |

@@ -76,7 +76,7 @@ Both spellings work, in any case: `--dry-run` and `-DryRun`, `--no-ffmpeg-on-pat
 | `--no-wait` | return once VS Code started; nothing is cleaned up |
 | `--keep` | keep the temp profile, worktree and folder |
 | `--first-run` | open the setup guide on start, as a new user sees it after installing (the extension opens it once per profile, and every review profile is new) |
-| `--no-ffmpeg-on-path` | hide ffmpeg on PATH only: an installed copy in the usual places (winget, Scoop, Program Files; on Linux and macOS `/usr/bin`, Homebrew and the like, so there an installed ffmpeg is still found) is used by itself (`[found: …]` in the log); one only in `C:\ffmpeg` or Chocolatey's folder brings the first-video popup, and "Set up ffmpeg" asks whether to use it |
+| `--no-ffmpeg-on-path` | hide ffmpeg on PATH only: an installed copy in the usual places (winget, Scoop, Program Files; on Linux and macOS `/usr/bin`, Homebrew and the like, so there an installed ffmpeg is still found) is used by itself (`[found: …]` in the log); one only in `C:\ffmpeg` or Chocolatey's folder brings the "No ffmpeg found" prompt, and "Set up ffmpeg" lists it and asks before using it |
 | `--no-ffmpeg` | no ffmpeg at all, as on a fresh PC: PATH hidden and the lookup in the usual places off, so "Set up ffmpeg" offers to download portable ffmpeg (it lands in the throwaway profile and is deleted afterwards) |
 | `-h`, `--help` | usage |
 

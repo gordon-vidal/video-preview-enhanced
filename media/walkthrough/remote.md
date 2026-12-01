@@ -1,6 +1,6 @@
 ### Videos on another machine
 
-**Remote-SSH, WSL and containers:** the video plays on that machine, so ffmpeg has to be set up there too. The first time a video needs it, a message offers a one-click download (about 80 MB, no admin rights).
+**Remote-SSH, WSL and containers:** the video plays on that machine, so ffmpeg has to be set up there too. When a video opens there without it, a message says so; **Set up ffmpeg** offers a download for that machine (about 135 MB, no admin rights), an ffmpeg already there, or its install command.
 
 **Why a lighter copy (Remote-SSH, containers):** a network connection is much slower than your own disk. So ffmpeg on that machine turns the video into a lighter stream while you watch (**Live transcode**). It starts right away, and the quality goes down and back up with your connection.
 
