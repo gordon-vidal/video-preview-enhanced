@@ -818,7 +818,7 @@ function activate(context) {
   fullscreen = new FullscreenController(workbench, reportFullscreen);
   resetLinkSimulator();
   context.subscriptions.push({ dispose: () => { linkSim?.dispose(); linkSim = null; } });
-  context.subscriptions.push({ dispose: ff.disposeRunner });
+  context.subscriptions.push(ff.activateRunner());
   hwKnown = globalState.get(gpuCacheKey()) || null;
   // Linux without lspci / nvidia-smi on an older detection stored no GPUs: detect again rather than wait 30 days.
   hwStale = !!(hwKnown && hwKnown.os === 'linux' && !(hwKnown.gpus || []).length);

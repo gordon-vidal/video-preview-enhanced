@@ -23,8 +23,14 @@ function redactErrorUrls(text) {
   });
 }
 
-const runner = new ProcessRunner(spawn);
-const disposeRunner = () => runner.dispose();
+let runner = new ProcessRunner(spawn);
+
+/** For activate(): commands run on a new runner until the returned disposable kills them and refuses new ones. */
+function activateRunner() {
+  const active = new ProcessRunner(spawn);
+  runner = active;
+  return { dispose: () => active.dispose() };
+}
 
 /** @returns {Promise<{ code: number | null, stdout: string, stderr: string }>} code: null when killed, -1 when it did not start or was aborted */
 async function run(cmd, args, timeoutMs = 30000, signal) {
@@ -312,4 +318,4 @@ async function probeRun(tools, input, signal) {
   };
 }
 
-module.exports = { run, disposeRunner, redactErrorUrls, lowerPriority, locateTools, parseGpuFilters, TOOLS_CACHE_VER, probe, whichFile, unwrapShim, resolveTool, toolsKey, probeCache, looksLikePlaylist, isPlaylistFile, inputArgs, isUrlInput, URL_PROTOCOLS };
+module.exports = { run, activateRunner, redactErrorUrls, lowerPriority, locateTools, parseGpuFilters, TOOLS_CACHE_VER, probe, whichFile, unwrapShim, resolveTool, toolsKey, probeCache, looksLikePlaylist, isPlaylistFile, inputArgs, isUrlInput, URL_PROTOCOLS };

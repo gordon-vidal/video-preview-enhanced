@@ -117,6 +117,13 @@ const cases = {
     assert.strictEqual(r.code, -1);
     await Promise.all([gone(c.pidFile, 'the child'), gone(c.grandchild, 'the grandchild')]);
     assert.strictEqual((await settles(1000, 'disposed', child('echo', 10000).result)).code, -1, 'nothing new starts');
+    const again = load();
+    try {
+      const r2 = await settles(10000, 'reactivated', child('echo', 10000).result);
+      assert.strictEqual(r2.code, 3, 'an extension host can activate the extension again');
+    } finally {
+      again.dispose();
+    }
   },
 };
 
