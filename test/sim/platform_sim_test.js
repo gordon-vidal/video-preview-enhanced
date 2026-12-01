@@ -203,13 +203,16 @@ const spyDisposes = (order, o = {}) => (env) => {
     vscode: { ...env.vscode, postMessage: (m) => { if (m.type === 'pos') order.push('pos'); env.vscode.postMessage(m); } },
     uiApi: {
       ...PUI,
-      createDesktopSession: (s) => { const session = spy(PUI.createDesktopSession(s), 'session'); if (o.sessions) o.sessions.push(session); return session; },
       mountDesktop: (e, root) => { if (o.mountFails && o.mountFails()) throw new Error('mount failed'); return spy(PUI.mountDesktop(e, root), 'view'); },
     },
     widgets: {
       ...env.widgets,
       VpeSession: {
         ...Session,
+        PageSession: class extends Session.PageSession {
+          constructor(deps) { super(deps); if (o.sessions) o.sessions.push(this); }
+          dispose() { order.push('session'); super.dispose(); }
+        },
         VsCodePagePlatform: class extends Session.VsCodePagePlatform { dispose() { order.push('platform'); super.dispose(); } },
         VsCodeWebviewPort: class extends Session.VsCodeWebviewPort { dispose() { order.push('port'); super.dispose(); } },
       },

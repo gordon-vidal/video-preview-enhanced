@@ -8,6 +8,7 @@ const { unifiedHtml } = require('../../src/unified-html');
 const VpePlayerUi = require('../../media/player-ui');
 const { createFakeEngine } = require('../../tools/mockup/fake-engine');
 const { createFakePlatform } = require('../../tools/mockup/fake-platform');
+const { createPageSession } = require('./fakes/page-session');
 
 const widgets = {
   VpeUi: require('../../media/ui-primitives'),
@@ -60,7 +61,7 @@ function viewer(t, { count = 3, folder = false } = {}) {
   const tiles = engine.clips.slice(0, count).map((clip) => clip.id);
   ui = VpePlayerUi.create({ transport,
     doc, win, engine, host, widgets, stateApi: require('../../media/player-state'),
-    session: VpePlayerUi.createDesktopSession({ host, engine, win, widgets }), platform: createFakePlatform(),
+    session: createPageSession({ host, engine, win }), platform: createFakePlatform(),
     initial: { tiles, layout: 'grid', frame: 0 }, prefs: { muted: false }, tickMs: 0,
   });
   ui.render();

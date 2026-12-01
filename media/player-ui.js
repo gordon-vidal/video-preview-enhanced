@@ -440,7 +440,7 @@
     }
     const session = env.session;
     if (!session || typeof session.watchPlan !== 'function' || typeof session.adoptTab !== 'function') {
-      throw new Error('player-ui: env.session must be the page session (createDesktopSession)');
+      throw new Error('player-ui: env.session must be the page session (VpeSession.PageSession)');
     }
     if (!env.inputAdapter && typeof W.VpeWebviewUi?.DesktopInputAdapter !== 'function') {
       throw new Error('player-ui: DesktopInputAdapter (media/dist/webview-ui.js) is required');
@@ -3282,38 +3282,7 @@
   }
 
   /**
-   * The page's session, built by its composition root: the VS Code host over `host`, the sound through `engine`.
-   * The caller disposes it after the view's last unmount.
-   * @param {{ host: HostAdapter, engine: EngineAdapter, win?: any, widgets?: { VpeSession?: any } }} o
-   * @returns {PageSession}
-   */
-  function createDesktopSession(o) {
-    const win = /** @type {any} */ (o.win || globalThis);
-    const Session = (o.widgets && o.widgets.VpeSession) || win.VpeSession;
-    if (!Session || typeof Session.PageSession !== 'function') {
-      throw new Error('player-ui: VpeSession (media/dist/session-core.js) is required');
-    }
-    const engine = /** @type {any} */ (o.engine);
-    const perf = win.performance;
-    return new Session.PageSession({
-      host: new Session.VsCodeHostAdapter({ port: o.host, ready: 'page', capabilities: { maxVideos: Session.MAX_VIDEOS_LIMIT } }),
-      audio: {
-        unlockAudio: () => engine.unlockAudio?.(),
-        setAudioRouting: (/** @type {any} */ r) => {
-          if (typeof engine.setSoundSource === 'function') engine.setSoundSource(r.muted ? null : r.source);
-          if (typeof engine.setVolume === 'function') engine.setVolume(r.volume, r.muted);
-        },
-      },
-      scheduler: {
-        now: () => (perf ? perf.now() : Date.now()),
-        setTimeout: (/** @type {() => void} */ fn, /** @type {number} */ ms) => win.setTimeout(fn, ms),
-        clearTimeout: (/** @type {any} */ h) => win.clearTimeout(h),
-      },
-    });
-  }
-
-  /**
-   * @param {Parameters<typeof create>[0]} env `session`: from createDesktopSession, lent to every mount.
+   * @param {Parameters<typeof create>[0]} env `session`: the composition root's, lent to every mount.
    * @param {HTMLElement} [root]
    * @returns {import('./ui/ViewShell').ShellHost<DesktopApi, PageSession>}
    */
@@ -3322,7 +3291,7 @@
     const W = /** @type {any} */ ({ VpeWebviewUi: win.VpeWebviewUi, VpePlayerUiInput: win.VpePlayerUiInput, ...(env.widgets || {}) });
     const UiB = W.VpeWebviewUi;
     if (!UiB || typeof UiB.ShellHost !== 'function') throw new Error('player-ui: ShellHost (media/dist/webview-ui.js) is required');
-    if (!env.session) throw new Error('player-ui: env.session is required (createDesktopSession)');
+    if (!env.session) throw new Error('player-ui: env.session is required (the composition root builds it)');
     const { doc, inputAdapter, session, ...shellEnv } = env;
     const view = new UiB.ShellHost(desktopShell(shellEnv), {
       timers: win,
@@ -3337,7 +3306,7 @@
     HOST_COMMANDS, PICTURE_MODES, TIME_MODE_NAMES, pickVideoMessage, defaultPrefs, nextTimeMode, timeReadout,
     formatTime, bindButtons, stepBy, bindStepBadges, pinPercent, bindAbPins, pictureButton, copyInfoText, createContextMenu,
     createFolderRail, goNeighbour, spotlightRatioAt, spotlightKeyRatio, splitKeyRatio, splitRatioAt,
-    bindSplitDivider, applyHostMessage, compareRows, create, createDesktopSession, desktopShell, mountDesktop, routeHostMessage,
+    bindSplitDivider, applyHostMessage, compareRows, create, desktopShell, mountDesktop, routeHostMessage,
   };
   // checkJs: end
 

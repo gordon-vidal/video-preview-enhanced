@@ -16,6 +16,7 @@ const { DesktopInputAdapter, keyCommand } = require('../../media/dist/webview-ui
 const { createFakeEngine } = require('../../tools/mockup/fake-engine');
 const { createFakeHost } = require('../../tools/mockup/fake-host');
 const { createFakePlatform } = require('../../tools/mockup/fake-platform');
+const { createPageSession } = require('./fakes/page-session');
 const Session = require('../../media/dist/session-core');
 const { buildMockupHtml, SCENARIOS } = require('../../tools/mockup/render');
 
@@ -434,7 +435,7 @@ const vscodePlatform = (env) => new Session.VsCodePagePlatform({
  * one, else the fake), lends them to the view, routes host messages and ends all three with it, at pagehide too.
  */
 const createUi = (env) => {
-  const session = PUI.createDesktopSession({ host: env.host, engine: env.engine, win: env.win, widgets: env.widgets });
+  const session = createPageSession({ host: env.host, engine: env.engine, win: env.win });
   const platform = env.platform === 'vscode' ? vscodePlatform(env) : env.platform || createFakePlatform();
   let ui;
   try { ui = PUI.create({ ...env, session, platform }); } catch (e) { session.dispose(); platform.dispose(); throw e; }
@@ -931,7 +932,7 @@ const withGlobals = (dom, fn) => {
     // The same through the page's mount (mountDesktop: production, mock-up and simulator): mount, play, unmount, mount.
     const engine = { ...createFakeEngine(), draw() {} };
     const host = createFakeHost({ clips: engine.clips });
-    const session = PUI.createDesktopSession({ host, engine, win: dom.win, widgets });
+    const session = createPageSession({ host, engine, win: dom.win });
     const platform = createFakePlatform();
     const view = PUI.mountDesktop({ transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets, session,
       platform, initial: S.createWorkspaceState({ tiles: ['clip-0'] }), tickMs: 42 });
@@ -990,7 +991,7 @@ const withGlobals = (dom, fn) => {
     panel.parentNode.removeChild(panel);
     const engine = { ...createFakeEngine(), draw() {} };
     const host = createFakeHost({ clips: engine.clips });
-    const session = PUI.createDesktopSession({ host, engine, win: dom.win, widgets });
+    const session = createPageSession({ host, engine, win: dom.win });
     assert.throws(() => PUI.mountDesktop({ transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets, session,
       platform: createFakePlatform(), initial: S.createWorkspaceState({ tiles: ['clip-0'] }), tickMs: 42 }), /#panel/);
     session.dispose();
@@ -1049,7 +1050,7 @@ const withGlobals = (dom, fn) => {
     const before = listenerCensus(dom);
     const engine = { ...createFakeEngine(), draw() {} };
     const host = createFakeHost({ clips: engine.clips });
-    const session = PUI.createDesktopSession({ host, engine, win: dom.win, widgets });
+    const session = createPageSession({ host, engine, win: dom.win });
     const env = { transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets, session,
       platform: createFakePlatform(), initial: S.createWorkspaceState({ tiles: ['clip-0'] }), tickMs: 42 };
     const adopt = session.adoptTab;
@@ -1769,6 +1770,20 @@ for (const key of Object.keys(SCENARIOS)) {
   assert.deepStrictEqual(findForbiddenIdentifiers('const x = `${document.title}`;', STATE_FORBIDDEN), ['document'], 'catches template-expression DOM leak');
   assert.deepStrictEqual(findForbiddenIdentifiers('const w = new Worker("a.js");', UI_FORBIDDEN), ['Worker'], 'catches Worker instantiation');
   assert.deepStrictEqual(findForbiddenIdentifiers('acquireVsCodeApi();', UI_FORBIDDEN), ['acquireVsCodeApi'], 'catches VS Code API leak');
+
+  // The view reaches its session and platform through the composition root, never the VS Code implementations: a window
+  // global (VpeSession.VsCodeHostAdapter) is invisible to dependency-cruiser, so any mention fails, comments included.
+  const VSCODE_SESSION = /\bVsCode(?:HostAdapter|PagePlatform|WebviewPort)\b/g;
+  const vscodeMentions = (src) => [...new Set(src.match(VSCODE_SESSION) || [])];
+  assert.deepStrictEqual(vscodeMentions('host: new Session.VsCodeHostAdapter({ port })'), ['VsCodeHostAdapter'], 'catches a member access');
+  assert.deepStrictEqual(vscodeMentions("W['VsCodePagePlatform']; /** @type {VsCodeWebviewPort} */"), ['VsCodePagePlatform', 'VsCodeWebviewPort'],
+    'catches a computed name and a type');
+  const viewFiles = fs.readdirSync(path.join(ROOT, 'media')).filter((f) => /^player-ui(?:-[\w-]+)?\.js$/.test(f));
+  assert.ok(viewFiles.length >= 5, `the view modules: ${viewFiles}`);
+  for (const f of viewFiles) {
+    assert.deepStrictEqual(vscodeMentions(fs.readFileSync(path.join(ROOT, 'media', f), 'utf8')), [],
+      `media/${f} names no VS Code session class: the composition root builds them`);
+  }
 
   const stateSrc = fs.readFileSync(path.join(ROOT, 'media/player-state.js'), 'utf8');
   assert.deepStrictEqual(findForbiddenIdentifiers(stateSrc, STATE_FORBIDDEN), [], 'media/player-state.js has zero forbidden references');

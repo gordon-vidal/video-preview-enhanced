@@ -930,10 +930,14 @@
       subsRenderQueued = true;
       Promise.resolve().then(() => { subsRenderQueued = false; renderSubs(); });
     }
-    const playerSession = UiApi.createDesktopSession({ host, engine, win, widgets: { VpeSession: W('VpeSession') } });
+    const Session = W('VpeSession');
+    const playerSession = new Session.PageSession({
+      host: new Session.VsCodeHostAdapter({ port: host, ready: 'page', capabilities: { maxVideos: Session.MAX_VIDEOS_LIMIT } }),
+      audio: Session.pageAudioOf(engine), scheduler: Session.pageSchedulerOf(win || G),
+    });
     undo.add(() => playerSession.dispose());
     const savedPage = platform.state.load();
-    const start = new (W('VpeSession').StartTarget)({
+    const start = new Session.StartTarget({
       link: platform.launch.link, hostSaved: cfg.savedPos, session: playerSession, clock: startClock,
       pageSaved: typeof savedPage.clipId === 'string' && typeof savedPage.time === 'number'
         ? { clipId: savedPage.clipId, seconds: savedPage.time } : null,

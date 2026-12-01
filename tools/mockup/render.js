@@ -425,7 +425,11 @@ ${inlinedScripts}
   let lastFrame = null, waitUntil = 0, waitTiles = [], waitRaf = 0;
   let harnessReady = false; // onChange may fire inside create(), before ui$ exists
   // The page's mount (media/ui/ViewShell.ts): the same start as media/player-unified.js, under the simulated editor.
-  const session$ = globalThis.VpePlayerUi.createDesktopSession({ host, engine, win: window });
+  const Session = globalThis.VpeSession;
+  const session$ = new Session.PageSession({
+    host: new Session.VsCodeHostAdapter({ port: host, ready: 'page', capabilities: { maxVideos: Session.MAX_VIDEOS_LIMIT } }),
+    audio: Session.pageAudioOf(engine), scheduler: Session.pageSchedulerOf(window),
+  });
   const platform$ = globalThis.VpeFakePlatform.createFakePlatform();
   const view$ = globalThis.VpePlayerUi.mountDesktop({
     doc: document,
