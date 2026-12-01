@@ -120,10 +120,12 @@ function listAll(dir) {
       files.set(`ffmpeg-n8.0-latest-${arch}-lgpl-shared-8.0.tar.xz`, tarOf(goodTree(arch)));
     }
     files.set('ffmpeg-n8.0-latest-win64-lgpl-8.0.zip', Buffer.from('zip'));
-    const x64 = await rf.chooseRemoteBuild('x64', { base });
+    // This machine's GPU would cap the release line (WSL with an NVIDIA driver below 610): the cases below inject theirs.
+    const noGpu = async () => null;
+    const x64 = await rf.chooseRemoteBuild('x64', { base, detect: noGpu });
     assert.strictEqual(x64.files[0].name, 'ffmpeg-n8.0-latest-linux64-lgpl-8.0.tar.xz', 'x64: newest static LGPL');
     assert.strictEqual(x64.licence, 'LGPL-2.1');
-    const arm = await rf.chooseRemoteBuild('arm64', { base });
+    const arm = await rf.chooseRemoteBuild('arm64', { base, detect: noGpu });
     assert.strictEqual(arm.files[0].name, 'ffmpeg-n8.0-latest-linuxarm64-lgpl-8.0.tar.xz', 'arm64: the arm64 build');
     assert.strictEqual(arm.files[0].url, `${base}latest/ffmpeg-n8.0-latest-linuxarm64-lgpl-8.0.tar.xz`);
     await assert.rejects(rf.chooseRemoteBuild('ia32', { base }), /no ffmpeg download for Linux ia32/);
@@ -180,7 +182,7 @@ function listAll(dir) {
 
     // ---- checksum failure: rejected, nothing left, the build in use kept ------------------------
     badSum = new Set([arm.files[0].name]);
-    const armBad = await rf.chooseRemoteBuild('arm64', { base });
+    const armBad = await rf.chooseRemoteBuild('arm64', { base, detect: noGpu });
     await assert.rejects(rf.installRemoteBuild(armBad, storage), /failed its checksum/);
     assert.deepStrictEqual(builds(), [path.basename(a.dir)], 'checksum failure: no leftovers');
     assert.ok(fs.existsSync(a.ffmpeg), 'build in use kept');
@@ -199,7 +201,7 @@ function listAll(dir) {
     for (const [what, entries, re] of cases) {
       const name = 'ffmpeg-n9.0-latest-linux64-lgpl-9.0.tar.xz';
       files.set(name, entries ? tarOf(entries) : Buffer.from('not a tar'));
-      const b = await rf.chooseRemoteBuild('x64', { base });
+      const b = await rf.chooseRemoteBuild('x64', { base, detect: noGpu });
       assert.strictEqual(b.files[0].name, name);
       await assert.rejects(rf.installRemoteBuild(b, storage), re, what);
       assert.deepStrictEqual(builds(), [path.basename(a.dir)], `${what}: no leftovers`);
