@@ -1,9 +1,15 @@
 {
   "compilerOptions": {
     "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
     "noEmit": true,
+    "isolatedModules": true,
     "target": "ES2022",
-    "types": []
+    "lib": ["ES2022"],
+    "module": "commonjs",
+    "moduleResolution": "node10",
+    "types": ["node"]
   },
   "include": ["src/ts/**/*.ts"]
 }
