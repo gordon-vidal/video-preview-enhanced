@@ -1130,6 +1130,19 @@ test('cosmetic changes while playing send no playback commands; seeks carry a ne
   assert.strictEqual(engine.last('setPlayback')[0].seekId, plans[0][0].seekId, 'a speed change is not a seek');
 });
 
+test('dispose: a throwing cleanup stops none of the later ones; the first error is rethrown', () => {
+  const { s, engine, host } = setup();
+  const subscribe = host.subscribe.bind(host);
+  host.subscribe = (l) => { subscribe(l); return () => { throw new Error('unsubscribe failed'); }; };
+  const s2 = new SessionController({ engine, host, scheduler: createVirtualClock() });
+  host.emit({ type: 'sessionState', clips: [clip('a')], order: ['a'], capture: false, maxVideos: 8 });
+  s.dispose();
+  engine.calls.length = 0;
+  assert.throws(() => s2.dispose(), /unsubscribe failed/);
+  assert.strictEqual((engine.last('setPlayback') || [])[0]?.playing, false, 'playback stops');
+  assert.deepStrictEqual(engine.callsOf('closeClip'), [['a']], 'the clip is closed');
+});
+
 test('the bundle exposes the session facade, VS Code adapters and subtitle APIs', () => {
   assert.deepStrictEqual(Object.keys(Session).sort(), [
     'HERO_DEFAULT', 'HERO_MAX', 'HERO_MIN', 'LOADING_DELAY_MS', 'MAX_VIDEOS_LIMIT', 'PageMediaEngineAdapter', 'PageSession',

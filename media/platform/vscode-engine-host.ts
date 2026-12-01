@@ -1,6 +1,7 @@
 import type { ByteSource } from './byte-source';
 import type { EngineHost, EngineReport } from './engine-host';
 import type { HostThumbReply } from './host-thumbnails';
+import { releaseAll } from './release';
 import type { TimerClock } from './timer';
 import { VsCodeByteSource, type BlockReply, type WebviewChannel } from './vscode-byte-source';
 import { VsCodeNativeDecoder, type NativeWireReply } from './vscode-native-decoder';
@@ -49,8 +50,8 @@ export class VsCodeEngineHost implements EngineHost {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.native.dispose();
-    for (const source of this.sources) source.dispose();
+    const sources = [...this.sources];
     this.sources.clear();
+    releaseAll([() => this.native.dispose(), ...sources.map((source) => () => source.dispose())]);
   }
 }

@@ -11,6 +11,7 @@ import type {
 import { PanelAndChromeManager } from './PanelAndChromeManager';
 import { PictureTransformController } from './PictureTransformController';
 import { PreferencesStore } from './PreferencesStore';
+import { releaseAll } from './release';
 import { formatTime } from './timeText';
 import { TransportCoordinator } from './TransportCoordinator';
 
@@ -201,12 +202,14 @@ export class SessionController implements ISessionController {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    for (const fn of this.cleanups.splice(0)) fn();
-    this.engine.setPlayback({ ...this.plan(), playing: false });
-    for (const id of [...this.engineClips]) this.engine.closeClip(id);
-    this.engineClips.clear();
-    this.clock.dispose();
-    this.ui.dispose();
+    releaseAll([
+      ...this.cleanups.splice(0),
+      () => this.engine.setPlayback({ ...this.plan(), playing: false }),
+      ...[...this.engineClips].map((id) => () => this.engine.closeClip(id)),
+      () => this.engineClips.clear(),
+      () => this.clock.dispose(),
+      () => this.ui.dispose(),
+    ]);
   }
 
   private run(cmd: SessionCommand): void {

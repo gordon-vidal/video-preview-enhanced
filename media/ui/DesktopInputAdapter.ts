@@ -1,3 +1,5 @@
+import { releaseAll } from '../session/release';
+
 type KeyStroke = Pick<KeyboardEvent, 'key'> &
   Partial<Pick<KeyboardEvent, 'shiftKey' | 'ctrlKey' | 'metaKey' | 'altKey'>>;
 
@@ -137,7 +139,7 @@ export class DesktopInputAdapter implements IInputAdapter {
   }
 
   dispose(): void {
-    for (const binding of this.bindings.splice(0)) binding.dispose();
+    releaseAll(this.bindings.splice(0).map((binding) => () => binding.dispose()));
   }
 
   private handleKey(event: KeyboardEvent, routing: KeyboardRouting): void {

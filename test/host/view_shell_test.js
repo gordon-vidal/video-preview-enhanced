@@ -25,6 +25,23 @@ function fakeInput(log) {
   };
 }
 
+// ---- DesktopInputAdapter ----
+{ // A binding whose release throws stops none of the later ones; the first error is rethrown.
+  const { DesktopInputAdapter } = require('../../media/dist/webview-ui');
+  const dom = createDom('<div id="k"></div>');
+  const target = dom.$('k');
+  const before = target.listenerCount('keydown');
+  const input = new DesktopInputAdapter({
+    bindSeekHover: () => ({ dispose() { throw new Error('hover release failed'); } }),
+    bindStageWheelAndPan: () => null,
+  });
+  input.bindSeekHover({});
+  input.bindKeyboard(target, { ownsKey: () => false });
+  assert.equal(target.listenerCount('keydown'), before + 1);
+  assert.throws(() => input.dispose(), /hover release failed/);
+  assert.equal(target.listenerCount('keydown'), before, 'the key listener is released too');
+}
+
 // ---- MountLifetime ----
 { // A cleanup that adds another (a parent tearing down a child) still gets it run.
   const scope = new MountLifetime(fakeTimers());
