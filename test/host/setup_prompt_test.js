@@ -75,24 +75,24 @@ function make({ remote, hostname, settings = {}, tools = null, settled, store = 
   return { prompt, shown, calls, logs, store, env, setFocus, advance };
 }
 
-/** Starts an ask and waits until it shows (or ends). */
+/** Starts an ask and waits until it shows (or ends). Boxed: an async function returning the ask would wait for it. */
 async function opened(t, subject = 'a.mp4') {
-  const asking = t.prompt.ask(subject);
+  const result = t.prompt.ask(subject);
   await tick();
-  return asking;
+  return { result };
 }
 
 const cases = {
   async 'asked on every open: two buttons, the local text, × asks again on the next open'() {
     const t = make();
-    let asking = await opened(t);
+    let { result: asking } = await opened(t);
     assert.deepStrictEqual([t.shown.length, t.shown[0].text, t.shown[0].actions], [1, LOCAL_TEXT, [SET_UP, NEVER]]);
     assert.match(t.logs[0], /^\[a\.mp4\] ffmpeg prompt: no ffmpeg found on this computer, asking to set it up$/);
     t.shown[0].answer(undefined);
     assert.strictEqual(await asking, 'closed');
     assert.strictEqual(t.store.get(LOCAL_KEY).choice, 'dismissed', 'kept for the setup guide, but suppresses nothing');
     assert.match(t.logs.at(-1), /ffmpeg prompt: closed/);
-    asking = await opened(t, 'b.mp4');
+    ({ result: asking } = await opened(t, 'b.mp4'));
     assert.strictEqual(t.shown.length, 2, 'the next open asks again');
     t.shown[1].answer(undefined);
     await asking;
@@ -103,7 +103,7 @@ const cases = {
 
   async 'one at a time: opens while it shows add none, nor while another popup or the setup is up'() {
     const t = make();
-    const first = await opened(t);
+    const { result: first } = await opened(t);
     assert.strictEqual(t.prompt.pending, true);
     assert.strictEqual(await t.prompt.ask('b.mp4'), 'skipped');
     assert.strictEqual(await t.prompt.ask('c.mp4'), 'skipped');
@@ -131,7 +131,7 @@ const cases = {
 
   async 'an unanswered prompt stops counting as pending after a minute of focused window'() {
     const t = make();
-    const first = await opened(t);
+    const { result: first } = await opened(t);
     t.advance(STALE_MS - 1);
     assert.strictEqual(t.prompt.pending, true);
     t.setFocus(false);
@@ -140,7 +140,7 @@ const cases = {
     t.setFocus(true);
     t.advance(1);
     assert.strictEqual(t.prompt.pending, false);
-    const second = await opened(t, 'b.mp4');
+    const { result: second } = await opened(t, 'b.mp4');
     assert.strictEqual(t.shown.length, 2, 'the next open asks again');
     t.shown[0].answer(NEVER);
     assert.strictEqual(await first, 'never', 'the old one still takes its answer');
@@ -151,18 +151,18 @@ const cases = {
 
   async '"Don\'t Show Again" is kept; "Set up ffmpeg" runs the setup and asks again while none is found'() {
     let t = make();
-    let asking = await opened(t);
+    let { result: asking } = await opened(t);
     t.shown[0].answer(NEVER);
     assert.strictEqual(await asking, 'never');
     assert.strictEqual(t.store.get(LOCAL_KEY).choice, 'builtin');
     assert.deepStrictEqual([await t.prompt.ask('b.mp4'), t.shown.length, t.calls.setUp], ['skipped', 1, 0]);
 
     t = make();
-    asking = await opened(t);
+    ({ result: asking } = await opened(t));
     t.shown[0].answer(SET_UP);
     assert.strictEqual(await asking, 'setUp');
     assert.deepStrictEqual([t.calls.setUp, t.store.get(LOCAL_KEY).choice], [1, 'ffmpeg']);
-    asking = await opened(t, 'b.mp4');
+    ({ result: asking } = await opened(t, 'b.mp4'));
     assert.strictEqual(t.shown.length, 2, 'the setup ended without ffmpeg: asked again');
     t.shown[1].answer(undefined);
     await asking;
@@ -170,7 +170,7 @@ const cases = {
 
   async 'a late "Set up ffmpeg" checks first whether ffmpeg was set up meanwhile'() {
     const t = make();
-    const asking = await opened(t);
+    const { result: asking } = await opened(t);
     t.env.tools = { version: 'ffmpeg version 8.1' };
     t.shown[0].answer(SET_UP);
     assert.strictEqual(await asking, 'alreadySetUp');
@@ -223,7 +223,7 @@ const cases = {
   async 'answers per machine: WSL shares the local one, each remote host has its own'() {
     const store = new Map();
     let t = make({ remote: 'wsl', store });
-    let asking = await opened(t);
+    let { result: asking } = await opened(t);
     assert.match(t.shown[0].text, /^No ffmpeg found in WSL\. .*Don't Show Again: for this computer, WSL included\.$/);
     assert.match(t.logs[0], /no ffmpeg found on WSL, asking/);
     t.shown[0].answer(NEVER);
@@ -231,14 +231,14 @@ const cases = {
     assert.strictEqual(await make({ store }).prompt.ask(), 'skipped', 'the local window shares it');
 
     t = make({ remote: 'ssh-remote', hostname: 'alpha', store });
-    asking = await opened(t);
+    ({ result: asking } = await opened(t));
     assert.strictEqual(t.shown.length, 1, 'a remote host is not silenced by the local answer');
     t.shown[0].answer(NEVER);
     await asking;
     assert.deepStrictEqual(Object.keys(store.get(REMOTE_KEY)), ['ssh-remote:alpha']);
     assert.strictEqual(await make({ remote: 'ssh-remote', hostname: 'alpha', store }).prompt.ask(), 'skipped');
     const beta = make({ remote: 'ssh-remote', hostname: 'beta', store });
-    asking = await opened(beta);
+    ({ result: asking } = await opened(beta));
     assert.strictEqual(beta.shown.length, 1, 'another host still asks');
     beta.shown[0].answer(undefined);
     await asking;
@@ -248,7 +248,7 @@ const cases = {
   async 'remote: the host in the text, with and without a download; Set up kept per host, 20 hosts at most'() {
     const store = new Map([[REMOTE_KEY, Object.fromEntries(Array.from({ length: 25 }, (_, i) => [`ssh-remote:h${i}`, { at: i, answer: 'later', never: i < 3 }]))]]);
     let t = make({ remote: 'ssh-remote', store, mb: 135 });
-    let asking = await opened(t);
+    let { result: asking } = await opened(t);
     assert.strictEqual(t.shown[0].text, 'No ffmpeg found on devbox. With it, Live transcode streams 4K, HDR, HEVC, AV1 and ProRes to this '
       + 'window as light H.264, using the GPU there when available. Set up ffmpeg: an optional download for devbox (about 135 MB) '
       + "or one already there. Don't Show Again: for devbox.");
@@ -260,7 +260,7 @@ const cases = {
     assert.ok(['h0', 'h1', 'h2'].every((h) => kept[`ssh-remote:${h}`]), '"Don\'t Show Again" answers are kept first');
     assert.ok(!kept['ssh-remote:h3'], 'then the newest');
     t = make({ remote: 'ssh-remote', mb: 'none' });
-    asking = await opened(t);
+    ({ result: asking } = await opened(t));
     assert.match(t.shown[0].text, /Set up ffmpeg: install it on devbox or use one already there\. Don't Show Again: for devbox\.$/);
     t.shown[0].answer(undefined);
     await asking;
@@ -283,7 +283,7 @@ const cases = {
     ];
     for (const [remote, entry] of ask) {
       const t = make({ remote, store: new Map([entry]) });
-      const asking = await opened(t);
+      const { result: asking } = await opened(t);
       assert.strictEqual(t.shown.length, 1, JSON.stringify([remote, entry]));
       t.shown[0].answer(undefined);
       await asking;
@@ -292,7 +292,7 @@ const cases = {
 
   async 'disposed: an answer after dispose stores and runs nothing'() {
     const t = make();
-    const asking = await opened(t);
+    const { result: asking } = await opened(t);
     t.prompt.dispose();
     t.shown[0].answer(SET_UP);
     assert.strictEqual(await asking, 'skipped');
@@ -324,9 +324,15 @@ const cases = {
   },
 };
 
+let complete = false;
+process.on('beforeExit', () => {
+  if (!complete) { console.error('setup prompt: a case never settled'); process.exitCode = 1; }
+});
+
 (async () => {
   for (const [name, fn] of Object.entries(cases)) {
     try { await fn(); } catch (e) { e.message = `${name}: ${e.message}`; throw e; }
   }
+  complete = true;
   console.log(`setup prompt: ${Object.keys(cases).length} cases ok`);
 })().catch((e) => { console.error(e); process.exit(1); });
