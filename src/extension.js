@@ -47,7 +47,7 @@ const membudget = require('../media/membudget.js');
 const urlsource = lazy(() => require('./urlsource'));
 const { createSettings, PREFS } = require('./settings');
 const { createOffers } = require('./offers');
-const { SetupPrompt, VsCodeNotificationPort, LOCAL_KEY: PROMPT_LOCAL_KEY } = require('./setup-prompt');
+const { SetupPrompt, VsCodeNotificationPort, NoticeSlot, LOCAL_KEY: PROMPT_LOCAL_KEY } = require('./setup-prompt');
 const setupList = lazy(() => require('./setup-list'));
 const { createAssociations } = require('./associations');
 const { createFrameLink, isLocalVideo, hlsPlanText } = require('./framelink');
@@ -83,6 +83,7 @@ let probeRun = null;
 let offers = null;
 let setupPrompt = null;
 let setupDepth = 0;
+let setupToast = null;
 let speedsMem = null;
 let speedsTimer = null;
 const POSITIONS_KEY = 'videoPreviewEnhanced.positions';
@@ -448,6 +449,10 @@ async function useOffered(place, build) {
 
 const toolsName = (t) => t.version.replace(/ Copyright.*/, '');
 
+function setupBusy() {
+  return setupDepth > 0 || !!(setupToast && setupToast.busy);
+}
+
 /** @param {{ driverNotice?: any, fromGuide?: boolean }} [opts] */
 async function setupFfmpeg(opts = {}) {
   setupDepth++;
@@ -502,15 +507,13 @@ async function runSetup(opts) {
     } else if (pick.id === 'pm' && remote) {
       await vscode.env.clipboard.writeText(installCommand);
       log(`setup: copied the install command for ${here.label}: ${installCommand}`);
-      // Not awaited: an unanswered toast would keep the setup "running" and block the prompt.
-      vscode.window.showInformationMessage(`Video Preview: install command copied. Run it in a terminal on ${here.label}, then choose Check Again.`, 'Check Again')
-        .then((again) => (again ? finishSetup() : undefined), () => {});
+      checkAgainLater(`Video Preview: install command copied. Run it in a terminal on ${here.label}, then choose Check Again.`);
       return;
     } else if (pick.id === 'pm') {
       const term = vscode.window.createTerminal('Install ffmpeg');
       term.show();
       term.sendText(installCommand, false);
-      vscode.window.showInformationMessage('Press Enter in the terminal to install ffmpeg, then run "Video Preview: Re-test ffmpeg".');
+      checkAgainLater('Video Preview: press Enter in the terminal to install ffmpeg, then choose Check Again.');
       return;
     } else if (pick.id === 'pickFile' || pick.id === 'pickFolder') {
       if (!(await pickLocalFfmpeg(pick.id === 'pickFolder' ? 'folder' : 'file'))) return;
@@ -524,6 +527,16 @@ async function runSetup(opts) {
     return;
   }
   return finishSetup();
+}
+
+/** Not awaited: the user installs in a terminal first, and the toast may park in the notification centre. */
+function checkAgainLater(text) {
+  const claim = setupToast.claim();
+  claim.shown();
+  vscode.window.showInformationMessage(text, 'Check Again').then((again) => {
+    claim.release();
+    return again ? finishSetup() : undefined;
+  }, () => claim.release());
 }
 
 async function finishSetup() {
@@ -815,20 +828,23 @@ function activate(context) {
     vscode, globalState, log, decide, settledTools, config,
     probeRecordFor, probeRunning: () => !!probeRun, machine, runProbeUi,
     openSettings: (id) => vscode.commands.executeCommand('workbench.action.openSettings', id),
-    host, otherPending: () => !!(setupPrompt && setupPrompt.pending) || setupDepth > 0,
+    host, otherPending: () => !!(setupPrompt && setupPrompt.pending) || setupBusy(),
     sessions: { [Symbol.iterator]: () => [...unifiedViewers].map((v) => ({
       native: v.session.clips.some((c) => v.decoderKind(c.id) === 'native'), disposed: v.disposed, post: (m) => v.post(m),
     }))[Symbol.iterator]() },
   });
+  const notices = new VsCodeNotificationPort(vscode.window);
+  setupToast = new NoticeSlot(notices, Date.now);
+  context.subscriptions.push(setupToast);
   setupPrompt = new SetupPrompt({
-    port: new VsCodeNotificationPort(vscode.window), store: globalState, host,
+    port: notices, store: globalState, host,
     lookup: {
       get state() { return locator.state; },
       refresh: () => { locator.refresh(); settledTools().then((t) => { if (t) reloadViewers('ffmpeg found'); }, () => {}); },
       settled: settledTools, tools,
     },
     settings: () => { const c = config(); return { trusted: !!vscode.workspace.isTrusted, decoder: c.decoder, transcode: c.transcode }; },
-    othersPending: () => offers.probeOfferPending() || setupDepth > 0,
+    othersPending: () => offers.probeOfferPending() || setupBusy(),
     downloadMB, setUp: () => setupFfmpeg(), log,
   });
   context.subscriptions.push(setupPrompt);

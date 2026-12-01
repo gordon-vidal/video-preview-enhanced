@@ -201,7 +201,7 @@ function listAll(dir) {
     const { load } = require('./mock_vscode');
     const clip = path.join(__dirname, '..', '..', 'media', 'probe', 'hevc_10_2160.mkv');
     const noFfmpeg = { 'videoPreviewEnhanced.ffmpegPath': path.join(work, 'no-such-ffmpeg') };
-    async function session({ remote = 'ssh-remote', answer, pick = null, settings = {}, asked = true } = {}) {
+    async function session({ remote = 'ssh-remote', answer, pick = null, settings = {}, asked = true, holdCheckAgain = false } = {}) {
       const h = load({ settings: { ...noFfmpeg, ...settings } });
       const prompts = [];
       const infos = [];
@@ -212,7 +212,14 @@ function listAll(dir) {
         infos.push({ text, items });
         if (items.includes(SET_UP)) { prompts.push({ text, items }); return answer; }
         if (items[0] && items[0].modal) return 'Download';
+        if (holdCheckAgain && items.includes('Check Again')) return new Promise(() => {});
         return undefined;
+      };
+      const terminals = [];
+      h.vscode.window.createTerminal = (name) => {
+        const term = { name, sent: [], show() {}, sendText(text) { term.sent.push(text); } };
+        terminals.push(term);
+        return term;
       };
       h.vscode.window.showQuickPick = async (items, o) => { lists.push({ items, o }); return items.find((i) => i.id === pick); };
       h.vscode.window.showOpenDialog = async (o) => { dialogs.push(o); return undefined; };
@@ -223,7 +230,7 @@ function listAll(dir) {
       // The prompt looks for ffmpeg first (a PATH search, slow on a loaded CI machine).
       if (asked) await s.until(() => prompts.length > 0, 5000);
       else await new Promise((r) => setTimeout(r, 100));
-      return { h, s, prompts, infos, lists, dialogs };
+      return { h, s, prompts, infos, lists, dialogs, terminals };
     }
     const sshHost = new HostContext({ remoteName: 'ssh-remote', platform: process.platform, arch: process.arch, hostname: os.hostname() });
     const { hostKey, managedKey: managed, label: name } = sshHost;
@@ -256,13 +263,27 @@ function listAll(dir) {
     x.s.panel.dispose(); x.h.dispose();
     fs.rmSync(storage2, { recursive: true, force: true });
 
-    // The install command for the host is copied, not run, and says where to run it.
-    x = await session({ answer: SET_UP, pick: 'pm' });
+    // The install command for the host is copied, not run, and says where to run it. While its "Check Again" is up,
+    // the next video does not add the prompt beside it.
+    x = await session({ answer: SET_UP, pick: 'pm', holdCheckAgain: true });
     await x.s.until(() => x.h.vscode.env.clipboard.text, 5000);
     assert.strictEqual(x.h.vscode.env.clipboard.text, 'sudo apt install ffmpeg   # or: sudo dnf install ffmpeg / sudo pacman -S ffmpeg');
     await x.s.until(() => x.infos.some((i) => /install command copied/.test(i.text)), 5000);
     const copied = x.infos.find((i) => /install command copied/.test(i.text));
     assert.deepStrictEqual([copied.text, copied.items], [`Video Preview: install command copied. Run it in a terminal on ${name}, then choose Check Again.`, ['Check Again']]);
+    const next = x.h.open(clip);
+    await next.send({ type: 'ready' });
+    await next.until((p) => p.some((m) => m.type === 'sessionState'), 15000);
+    await new Promise((r) => setTimeout(r, 300));
+    assert.strictEqual(x.prompts.length, 1, 'never two on screen at once');
+    next.panel.dispose(); x.s.panel.dispose(); x.h.dispose();
+
+    // Locally the command is typed into a terminal, not run; the same "Check Again" looks for ffmpeg afterwards.
+    x = await session({ remote: null, answer: SET_UP, pick: 'pm' });
+    await x.s.until(() => x.infos.some((i) => /press Enter in the terminal/.test(i.text)), 5000);
+    assert.deepStrictEqual(x.terminals.map((t) => [t.name, t.sent]), [['Install ffmpeg', ['sudo apt install ffmpeg   # or: sudo dnf install ffmpeg / sudo pacman -S ffmpeg']]]);
+    const typed = x.infos.find((i) => /press Enter in the terminal/.test(i.text));
+    assert.deepStrictEqual([typed.text, typed.items], ['Video Preview: press Enter in the terminal to install ffmpeg, then choose Check Again.', ['Check Again']]);
     x.s.panel.dispose(); x.h.dispose();
 
     // An ffmpeg already on the host: the dialog starts in the host's home folder.

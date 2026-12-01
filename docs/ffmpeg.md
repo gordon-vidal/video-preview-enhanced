@@ -6,7 +6,7 @@ The built-in decoder uses VS Code's GPU decoder only for H.264 and VP8: VS Code'
 
 - **Download a build** (recommended): on Windows and Linux the LGPL build from [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds) (about 77 MB on Windows), on macOS from [martin-riedl.de](https://ffmpeg.martin-riedl.de). It is checked against the SHA-256 its publisher lists and unpacked into the extension's own folder; only ffmpeg, ffprobe and their DLLs are kept. The download honours `http.proxy` / `HTTPS_PROXY` (and `http.proxyStrictSSL`); if it is blocked, the extension offers the next option or copies the download link.
 - **Use an ffmpeg you already have:** pick `ffmpeg.exe`, a folder with an unpacked build (its `bin/` is found), or a downloaded `.zip` / `.7z` (unpacked for you). It must run and have ffprobe next to it. Saved in `videoPreviewEnhanced.ffmpegPath`.
-- **Install with your package manager** (`winget`, `brew`, `apt` and others; may need admin rights).
+- **Install with your package manager** (`winget`, `brew`, `apt` and others; may need admin rights): the command is typed into a terminal for you to run; then choose **Check Again**.
 
 ### Where ffmpeg is found
 
