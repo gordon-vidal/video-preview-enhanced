@@ -9,11 +9,12 @@ export const SET_UP = 'Set up ffmpeg';
 export const NEVER = "Don't Show Again";
 /** VS Code hides a toast into the notification centre after 10-20 s of focused window and never says so. */
 export const STALE_MS = 60_000;
+const REPLACED = 'replaced';
 const MAX_REMOTE_HOSTS = 20;
 
 export type LocalChoice = 'ffmpeg' | 'builtin' | 'dismissed' | 'had-ffmpeg';
 export type PromptAnswer = 'setUp' | 'never' | 'closed';
-export type PromptResult = 'skipped' | 'found' | 'alreadySetUp' | PromptAnswer;
+export type PromptResult = 'skipped' | 'found' | 'alreadySetUp' | typeof REPLACED | PromptAnswer;
 export type DecoderSetting = 'auto' | 'builtin' | 'ffmpeg';
 export type TranscodeSetting = 'auto' | 'always' | 'off';
 
@@ -122,7 +123,6 @@ export class FocusClock implements Disposable {
 }
 
 export interface NoticeClaim {
-  shown(): void;
   release(): void;
 }
 
@@ -138,13 +138,11 @@ export class NoticeSlot implements Disposable {
     return !!this.current && this.clock.elapsed() - this.current.shownAt < STALE_MS;
   }
 
+  /** Take it when the notice shows: a claim never released stops counting after STALE_MS of focused window. */
   claim(): NoticeClaim {
-    const mine = { shownAt: Infinity };
+    const mine = { shownAt: this.clock.elapsed() };
     this.current = mine;
-    return {
-      shown: () => { mine.shownAt = this.clock.elapsed(); },
-      release: () => { if (this.current === mine) this.current = null; },
-    };
+    return { release: () => { if (this.current === mine) this.current = null; } };
   }
 
   dispose(): void {
@@ -253,6 +251,8 @@ export class SetupPrompt implements Disposable {
   private shownCount = 0;
   private decisionCount = 0;
   private disposed = false;
+  private looking = false;
+  private shows = 0;
   private readonly slot: NoticeSlot;
   private readonly spec: SetupPromptSpec;
 
@@ -262,6 +262,7 @@ export class SetupPrompt implements Disposable {
     this.spec = new SetupPromptSpec(deps, now);
   }
 
+  /** For our other popups: this prompt shows, unanswered, for at most STALE_MS of focused window. */
   get pending(): boolean {
     return this.slot.busy;
   }
@@ -274,38 +275,54 @@ export class SetupPrompt implements Disposable {
     return this.decisionCount;
   }
 
+  /** Also while an earlier one is unanswered: VS Code closes an identical notification when one is added (its
+   * NotificationsModel.addNotification), so one shows, and the earlier one settles undefined, as 'replaced'. */
   async ask(subject = ''): Promise<PromptResult> {
     const host = this.deps.host();
-    if (this.disposed || !this.spec.eligible(host) || this.pending || this.deps.othersPending()) {
-      this.decisionCount++;
-      return 'skipped';
+    if (this.disposed || this.looking || !this.spec.eligible(host) || this.deps.othersPending()) {
+      return this.decided('skipped');
     }
-    const claim = this.slot.claim();
-    let decided = false;
+    this.looking = true;
+    let installed: boolean;
     try {
-      if (await this.spec.installed()) {
-        await this.spec.found(host);
-        return 'found';
-      }
-      if (this.disposed || !this.spec.eligible(host) || this.deps.othersPending()) return 'skipped';
-      this.shownCount++;
+      installed = await this.spec.installed();
+    } catch (e) {
       this.decisionCount++;
-      decided = true;
-      this.deps.log(`${subject ? `[${subject}] ` : ''}ffmpeg prompt: no ffmpeg found on ${host.label}, asking to set it up`);
-      claim.shown();
-      const answer = (await this.deps.port.show(this.spec.render(host))) ?? 'closed';
+      throw e;
+    } finally {
+      this.looking = false;
+    }
+    if (installed) {
+      await this.spec.found(host);
+      return this.decided('found');
+    }
+    if (this.disposed || !this.spec.eligible(host) || this.deps.othersPending()) return this.decided('skipped');
+    this.shownCount++;
+    this.decisionCount++;
+    const tag = subject ? `[${subject}] ` : '';
+    this.deps.log(`${tag}ffmpeg prompt: no ffmpeg found on ${host.label}, asking to set it up`);
+    const claim = this.slot.claim();
+    const showing = ++this.shows;
+    try {
+      const chosen = await this.deps.port.show(this.spec.render(host));
       if (this.disposed) return 'skipped';
+      if (chosen === undefined && showing !== this.shows) {
+        this.deps.log(`${tag}ffmpeg prompt: replaced by a newer one`);
+        return REPLACED;
+      }
+      const answer = chosen ?? 'closed';
+      claim.release();
       await this.spec.record(host, answer);
       this.deps.log(`ffmpeg prompt: ${LOGGED[answer]}`);
-      return await this.spec.act(answer, () => {
-        if (this.disposed) return false;
-        claim.release();
-        return true;
-      });
+      return await this.spec.act(answer, () => !this.disposed);
     } finally {
-      if (!decided) this.decisionCount++;
       claim.release();
     }
+  }
+
+  private decided(result: PromptResult): PromptResult {
+    this.decisionCount++;
+    return result;
   }
 
   declinedHere(): boolean {

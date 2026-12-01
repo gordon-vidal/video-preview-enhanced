@@ -1,13 +1,14 @@
 'use strict';
 // node test/run.js unit --grep setup_prompt: src/setup-prompt.js, the "no ffmpeg" prompt when a video opens, on a fake
-// notification port, clock and store: asked on every open until answered, never two at once, a prompt left unanswered
-// for a minute of focused window no longer blocks, × versus "Don't Show Again", answers per machine (WSL shares the
+// notification port, clock and store: asked on every open until answered, also while an earlier prompt is unanswered
+// (VS Code replaces it; it settles as replaced and stores nothing), pending for our other popups for a minute of
+// focused window at most, × versus "Don't Show Again", answers per machine (WSL shares the
 // local one) and per remote host, earlier answers, the guards (again after the lookup), the wait for a background
 // lookup, and a late "Set up ffmpeg" that finds ffmpeg already set up or meets a disposed prompt; a "missing" is
 // looked for again.
 const assert = require('assert');
 const {
-  SetupPrompt, VsCodeNotificationPort, promptText, LOCAL_KEY, REMOTE_KEY, HINT_KEY, SET_UP, NEVER, STALE_MS,
+  SetupPrompt, VsCodeNotificationPort, NoticeSlot, promptText, LOCAL_KEY, REMOTE_KEY, HINT_KEY, SET_UP, NEVER, STALE_MS,
 } = require('../../src/setup-prompt');
 const { HostContext } = require('../../src/host-context');
 const { FfmpegLocator } = require('../../src/ffmpeg-locator');
@@ -114,19 +115,44 @@ const cases = {
     assert.deepStrictEqual([t.prompt.shown, t.prompt.decisions], [0, 0]);
   },
 
-  async 'one at a time: opens while it shows add none, nor while another popup or the setup is up'() {
+  async 'an unanswered prompt (parked in the notification centre) never silences the next open: shown again'() {
     const t = make();
     const { result: first } = await opened(t);
+    const { result: second } = await opened(t, 'b.mp4');
+    assert.strictEqual(t.shown.length, 2, 'VS Code replaces the identical older one with this one');
+    assert.deepStrictEqual([t.shown[1].text, t.shown[1].actions], [t.shown[0].text, t.shown[0].actions],
+      'identical: what lets VS Code replace it');
+    assert.match(t.logs.at(-1), /^\[b\.mp4\] ffmpeg prompt: no ffmpeg found on this computer, asking to set it up$/);
     assert.strictEqual(t.prompt.pending, true);
-    assert.strictEqual(await t.prompt.ask('b.mp4'), 'skipped');
-    assert.strictEqual(await t.prompt.ask('c.mp4'), 'skipped');
-    assert.strictEqual(t.shown.length, 1);
     t.shown[0].answer(undefined);
-    await first;
+    assert.strictEqual(await first, 'replaced', 'VS Code closed the older one');
+    assert.deepStrictEqual([t.store.size, t.logs.at(-1)], [0, '[a.mp4] ffmpeg prompt: replaced by a newer one'],
+      'nothing stored, not "closed"');
+    assert.strictEqual(t.prompt.pending, true, 'the newer prompt is still up');
+    t.shown[1].answer(NEVER);
+    assert.strictEqual(await second, 'never');
+    assert.strictEqual(t.store.get(LOCAL_KEY).choice, 'builtin');
     assert.strictEqual(t.prompt.pending, false);
+    assert.deepStrictEqual([t.prompt.shown, t.prompt.decisions], [2, 2]);
+  },
+
+  async 'the replaced prompt settling after the newer one was answered loses nothing'() {
+    const t = make();
+    const { result: first } = await opened(t);
+    const { result: second } = await opened(t, 'b.mp4');
+    t.shown[1].answer(NEVER);
+    await second;
+    t.shown[0].answer(undefined);
+    assert.strictEqual(await first, 'replaced');
+    assert.strictEqual(t.store.get(LOCAL_KEY).choice, 'builtin', '"Don\'t Show Again" stays');
+    assert.strictEqual(await t.prompt.ask('c.mp4'), 'skipped');
+  },
+
+  async 'not while another popup of ours or the setup is up'() {
+    const t = make();
     t.env.others = true;
-    assert.strictEqual(await t.prompt.ask('d.mp4'), 'skipped');
-    assert.deepStrictEqual([t.shown.length, t.prompt.decisions], [1, 4]);
+    assert.strictEqual(await t.prompt.ask('a.mp4'), 'skipped');
+    assert.deepStrictEqual([t.shown.length, t.prompt.decisions, t.calls.settled], [0, 1, 0]);
   },
 
   async 'two tabs opening together while the lookup runs ask once'() {
@@ -142,7 +168,7 @@ const cases = {
     assert.strictEqual(await a, 'closed');
   },
 
-  async 'an unanswered prompt stops counting as pending after a minute of focused window'() {
+  async 'pending, for our other popups: an unanswered prompt stops counting after a minute of focused window'() {
     const t = make();
     const { result: first } = await opened(t);
     t.advance(STALE_MS - 1);
@@ -154,12 +180,27 @@ const cases = {
     t.advance(1);
     assert.strictEqual(t.prompt.pending, false);
     const { result: second } = await opened(t, 'b.mp4');
-    assert.strictEqual(t.shown.length, 2, 'the next open asks again');
-    t.shown[0].answer(NEVER);
-    assert.strictEqual(await first, 'never', 'the old one still takes its answer');
-    assert.strictEqual(t.prompt.pending, true, 'the newer prompt is still up');
+    assert.strictEqual(t.prompt.pending, true, 'counted again from the newer prompt');
+    t.shown[0].answer(undefined);
+    await first;
     t.shown[1].answer(undefined);
-    await second;
+    assert.strictEqual(await second, 'closed');
+    assert.strictEqual(t.prompt.pending, false);
+  },
+
+  'NoticeSlot: a claim counts from when it is taken, so one never released still expires'() {
+    let now = 0;
+    const slot = new NoticeSlot({ focused: true, onDidChangeFocus: () => ({ dispose() {} }) }, () => now);
+    const stuck = slot.claim();
+    assert.strictEqual(slot.busy, true);
+    now += STALE_MS;
+    assert.strictEqual(slot.busy, false);
+    const newer = slot.claim();
+    stuck.release();
+    assert.strictEqual(slot.busy, true, 'an older claim does not release a newer one');
+    newer.release();
+    assert.strictEqual(slot.busy, false);
+    slot.dispose();
   },
 
   async '"Don\'t Show Again" is kept; "Set up ffmpeg" runs the setup and asks again while none is found'() {
@@ -309,7 +350,6 @@ const cases = {
     const store = new Map();
     const a = make({ store });
     const { result: first } = await opened(a);
-    a.advance(STALE_MS);
     const { result: second } = await opened(a, 'b.mp4');
     const b = make({ store });
     const { result: other } = await opened(b);

@@ -93,9 +93,11 @@ ffmpeg installed is the best setup in general, but not strictly better everywher
   remote windows it names Live transcode (light H.264 to this window). No claim about the file's speed before anything
   is measured; the GPU only "when available". It names the optional download and its size, or, on a host without one,
   installing it there. It asks for every opened video (not when a tab reloads) until ffmpeg is set up or the user picks
-  "Don't Show Again"; closing it with × keeps nothing that silences it. Never two of our popups at once: tabs opening
-  together, or a video opening while the prompt, another offer or the setup (its "Check Again" included) is up, ask
-  nothing; a prompt left unanswered in the notification centre stops counting after about a minute of focused window.
+  "Don't Show Again"; closing it with × or leaving it unanswered (hidden in the notification centre) keeps nothing that
+  silences it: the next video shows it again, and VS Code replaces the unanswered one, so one is on screen. Never two of
+  our popups at once: tabs opening together ask once, and a video opening while another offer or the setup (its "Check
+  Again" included) is up asks nothing; one of those, or the prompt itself, left unanswered in the notification centre
+  stops holding back the others after about a minute of focused window.
   Not in Restricted Mode, with `decoder: builtin`, or in a remote window whose Live transcode is off. "Don't Show Again"
   is per machine locally (WSL shares it) and per host in remote windows; earlier "Don't Show Again" answers are kept
   (also the one on the former slow-playback reminder), earlier "Not now" answers are not; a later answer (×, or **Set up

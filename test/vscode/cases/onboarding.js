@@ -2,8 +2,9 @@
 // Decoder rule and the "no ffmpeg" prompt in a real VS Code (docs/PRODUCT.md, "Decoder rule" and "Onboarding").
 //   onboarding-ffmpeg: with ffmpeg, 8-bit H.264 stays on the editor's GPU decoder (WebCodecs) and
 //                      HEVC goes to native ffmpeg; no prompt (ffmpeg was found).
-//   onboarding:        without ffmpeg, the prompt on the first video; a second video opened while it shows adds
-//                      none; after it is closed (as with ×), the next video asks again.
+//   onboarding:        without ffmpeg, the prompt on the first video; a second video opened while it is still
+//                      unanswered asks again (VS Code replaces the first, which settles as replaced, not closed);
+//                      after it is closed (as with ×), the next video asks again.
 //   onboarding-found:  Windows, no ffmpeg on PATH but one in winget's Links folder: used, no prompt.
 const fs = require('fs');
 const os = require('os');
@@ -12,6 +13,7 @@ const { selected } = require('../lib');
 
 const res = (name, problems, extra = {}) => ({ name, ok: !problems.length, problems, ...extra });
 const ASKED = /ffmpeg prompt: no ffmpeg found on .*, asking to set it up/;
+const ANSWERED = /ffmpeg prompt: (closed|set up|don't show again)$/;
 
 /** Opens a clip and waits for its first frame; returns the log mark from before the open. */
 async function show(vs, h, file, timeout = 45000) {
@@ -58,16 +60,22 @@ module.exports = [
       const p = [];
       const count = (from) => vs.lines.slice(from).filter((l) => ASKED.test(l)).length;
       try {
-        // First video: asked. Nobody answers on the hidden desktop, so it stays up while the second opens.
+        // First video: asked. Nobody answers on the hidden desktop, so it is still unanswered when the second opens.
         const m0 = vs.mark();
         const from = await h.openClip(vs, path.join(h.MEDIA, 'h264_aac_anim_1080p.mp4'));
         await vs.waitLog(ASKED, { from, timeout: 30000, what: 'the prompt on the first video' });
         await vs.waitLog(/\[h264_aac_anim_1080p\.mp4\] webview: first frame shown/, { from, timeout: 45000 });
         await h.closeClip(vs);
-        await show(vs, h, 'hevc_8_1080p.mp4');
+        const second = await show(vs, h, 'hevc_8_1080p.mp4');
+        await vs.waitLog(/\[hevc_8_1080p\.mp4\] ffmpeg prompt: no ffmpeg found/, { from: second, timeout: 30000,
+          what: 'asked again while the first prompt is unanswered' });
+        await vs.waitLog(/\[h264_aac_anim_1080p\.mp4\] ffmpeg prompt: replaced by a newer one/,
+          { from: second, timeout: 10000, what: 'VS Code closed the identical first prompt' });
         await h.sleep(1500);
         await h.closeClip(vs);
-        if (count(m0) !== 1) p.push(`asked ${count(m0)} times while the first prompt showed, expected once`);
+        if (count(m0) !== 2) p.push(`asked ${count(m0)} times for two videos, expected twice`);
+        const answered = vs.lines.slice(m0).filter((l) => ANSWERED.test(l));
+        if (answered.length) p.push(`the replaced prompt was taken as an answer: ${answered.join(' | ')}`);
         // Closed (as with ×): the next video asks again.
         const m1 = vs.mark();
         vs.send({ command: 'notifications.clearAll' });

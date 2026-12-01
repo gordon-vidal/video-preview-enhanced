@@ -1,8 +1,8 @@
 'use strict';
 // node test/run.js unit --grep onboarding: the "no ffmpeg" prompt in the extension (src/setup-prompt.js through
 // src/extension.js, with the mock vscode): asked whenever a video opens while no ffmpeg is found, with "Set up ffmpeg"
-// (runs the setup list) and "Don't Show Again" (final); closing it asks again on the next open; videos opening while it
-// shows add none, the next video in a folder (a new tab) asks; SSH windows ask about the host; never in untrusted
+// (runs the setup list) and "Don't Show Again" (final); closing it asks again on the next open, and so does each video
+// opening while it is unanswered; the next video in a folder (a new tab) asks; SSH windows ask about the host; never in untrusted
 // windows, nor when ffmpeg is found (VPE_FFMPEG or PATH; skipped without one), also when set up outside the extension
 // after a miss; the setup guide's Skip declines it (in a remote window for that host); the player's own "Set up ffmpeg"
 // offer follows the same answer (WSL included).
@@ -86,10 +86,10 @@ async function start({ answer, hang = false, remote, trusted = true, settings = 
   assert.strictEqual(x.shown.filter(isPrompt).length, 1, 'an earlier "Not now" is not');
   s.panel.dispose(); x.h.dispose();
 
-  // Never two at once: videos opened while the prompt shows add none.
+  // Left unanswered (parked in the notification centre): each video asks again; real VS Code replaces the older one.
   x = await start({ hang: true });
   const tabs = [await x.openOne(), await x.openOne(), await x.openOne()];
-  assert.strictEqual(x.shown.filter(isPrompt).length, 1, 'one prompt for three videos');
+  assert.strictEqual(x.shown.filter(isPrompt).length, 3, 'an unanswered prompt silences no video');
   for (const t of tabs) t.panel.dispose();
   x.h.dispose();
 

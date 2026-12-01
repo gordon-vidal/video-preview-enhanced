@@ -38,6 +38,7 @@ const HINT_KEY = "videoPreviewEnhanced.setupHint";
 const SET_UP = "Set up ffmpeg";
 const NEVER = "Don't Show Again";
 const STALE_MS = 6e4;
+const REPLACED = "replaced";
 const MAX_REMOTE_HOSTS = 20;
 class VsCodeNotificationPort {
   constructor(window) {
@@ -88,17 +89,13 @@ class NoticeSlot {
   get busy() {
     return !!this.current && this.clock.elapsed() - this.current.shownAt < STALE_MS;
   }
+  /** Take it when the notice shows: a claim never released stops counting after STALE_MS of focused window. */
   claim() {
-    const mine = { shownAt: Infinity };
+    const mine = { shownAt: this.clock.elapsed() };
     this.current = mine;
-    return {
-      shown: () => {
-        mine.shownAt = this.clock.elapsed();
-      },
-      release: () => {
-        if (this.current === mine) this.current = null;
-      }
-    };
+    return { release: () => {
+      if (this.current === mine) this.current = null;
+    } };
   }
   dispose() {
     this.current = null;
@@ -201,8 +198,11 @@ class SetupPrompt {
   shownCount = 0;
   decisionCount = 0;
   disposed = false;
+  looking = false;
+  shows = 0;
   slot;
   spec;
+  /** For our other popups: this prompt shows, unanswered, for at most STALE_MS of focused window. */
   get pending() {
     return this.slot.busy;
   }
@@ -212,38 +212,53 @@ class SetupPrompt {
   get decisions() {
     return this.decisionCount;
   }
+  /** Also while an earlier one is unanswered: VS Code closes an identical notification when one is added (its
+   * NotificationsModel.addNotification), so one shows, and the earlier one settles undefined, as 'replaced'. */
   async ask(subject = "") {
     const host = this.deps.host();
-    if (this.disposed || !this.spec.eligible(host) || this.pending || this.deps.othersPending()) {
-      this.decisionCount++;
-      return "skipped";
+    if (this.disposed || this.looking || !this.spec.eligible(host) || this.deps.othersPending()) {
+      return this.decided("skipped");
     }
-    const claim = this.slot.claim();
-    let decided = false;
+    this.looking = true;
+    let installed;
     try {
-      if (await this.spec.installed()) {
-        await this.spec.found(host);
-        return "found";
-      }
-      if (this.disposed || !this.spec.eligible(host) || this.deps.othersPending()) return "skipped";
-      this.shownCount++;
+      installed = await this.spec.installed();
+    } catch (e) {
       this.decisionCount++;
-      decided = true;
-      this.deps.log(`${subject ? `[${subject}] ` : ""}ffmpeg prompt: no ffmpeg found on ${host.label}, asking to set it up`);
-      claim.shown();
-      const answer = await this.deps.port.show(this.spec.render(host)) ?? "closed";
+      throw e;
+    } finally {
+      this.looking = false;
+    }
+    if (installed) {
+      await this.spec.found(host);
+      return this.decided("found");
+    }
+    if (this.disposed || !this.spec.eligible(host) || this.deps.othersPending()) return this.decided("skipped");
+    this.shownCount++;
+    this.decisionCount++;
+    const tag = subject ? `[${subject}] ` : "";
+    this.deps.log(`${tag}ffmpeg prompt: no ffmpeg found on ${host.label}, asking to set it up`);
+    const claim = this.slot.claim();
+    const showing = ++this.shows;
+    try {
+      const chosen = await this.deps.port.show(this.spec.render(host));
       if (this.disposed) return "skipped";
+      if (chosen === void 0 && showing !== this.shows) {
+        this.deps.log(`${tag}ffmpeg prompt: replaced by a newer one`);
+        return REPLACED;
+      }
+      const answer = chosen ?? "closed";
+      claim.release();
       await this.spec.record(host, answer);
       this.deps.log(`ffmpeg prompt: ${LOGGED[answer]}`);
-      return await this.spec.act(answer, () => {
-        if (this.disposed) return false;
-        claim.release();
-        return true;
-      });
+      return await this.spec.act(answer, () => !this.disposed);
     } finally {
-      if (!decided) this.decisionCount++;
       claim.release();
     }
+  }
+  decided(result) {
+    this.decisionCount++;
+    return result;
   }
   declinedHere() {
     return this.spec.declined(this.deps.host());

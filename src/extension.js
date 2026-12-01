@@ -532,7 +532,6 @@ async function runSetup(opts) {
 /** Not awaited: the user installs in a terminal first, and the toast may park in the notification centre. */
 function checkAgainLater(text) {
   const claim = setupToast.claim();
-  claim.shown();
   vscode.window.showInformationMessage(text, 'Check Again').then((again) => {
     claim.release();
     return again ? finishSetup() : undefined;
