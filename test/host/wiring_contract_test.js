@@ -84,6 +84,7 @@ const senderSrc = mediaJs + '\n' + fs.readdirSync(path.join(MEDIA, 'session'))
     const host = createFakeHost({ clips: engine.clips });
     const ui = PUI.create({ transport,
       doc: dom.doc, win: dom.win, stateApi: S, engine: { ...engine, draw() {} }, host, tickMs: 0,
+      session: PUI.createDesktopSession({ host, engine, win: dom.win, widgets: { VpeSession: require('../../media/dist/session-core') } }),
       widgets: {
         VpeUi: require('../../media/ui-primitives'),
         VpeControls: recording, VpeFolderRail: require('../../media/folder-rail'), VpeCtxMenu: require('../../media/ctxmenu'),

@@ -85,19 +85,23 @@ function fakeInput(log) {
   const inputs = [];
   let plays = 0;
   const session = { transport: {}, layout: {}, chrome: {}, capabilities: {}, execute() {} };
+  const lent = [];
   const shell = {
     mount(at, context) {
       assert.equal(at, root);
       log.push('mount');
+      lent.push(context.session);
       context.scope.listen(dom.$('play'), 'click', () => { plays++; context.scope.setTimeout(() => {}, 100); });
       context.scope.onDispose(() => log.push('shell'));
-      return { api: { input: context.input }, session };
+      return { api: { input: context.input } };
     },
   };
-  const host = new ShellHost(shell, { timers, createInput: () => { const i = fakeInput(log); inputs.push(i); return i; } });
+  const host = new ShellHost(shell, { timers, session,
+    createInput: () => { const i = fakeInput(log); inputs.push(i); return i; } });
   assert.equal(host.mounted, null);
   const first = host.mount(root);
-  assert.equal(first.session, session);
+  assert.deepEqual(lent, [session], "the mount is lent the composition root's session");
+  assert.ok(!('session' in first), 'and does not hand one out');
   assert.equal(host.mounted, first);
   assert.throws(() => host.mount(root), /already mounted/);
   dom.$('play').click();
@@ -117,6 +121,7 @@ function fakeInput(log) {
   assert.notEqual(second.api.input, first.api.input, 'one input adapter per mount');
   dom.$('play').click();
   assert.equal(plays, 2, 'one click, one action after a remount');
+  assert.deepEqual(lent, [session, session], 'the same session for every mount');
   host.dispose();
   host.dispose();
   assert.deepEqual(inputs.map((i) => i.disposed()), [1, 1]);
@@ -134,7 +139,7 @@ function fakeInput(log) {
       context.scope.onDispose(() => log.push('shell'));
       throw new Error('no #stage');
     },
-  }, { timers: fakeTimers(), createInput: () => fakeInput(log) });
+  }, { timers: fakeTimers(), session: {}, createInput: () => fakeInput(log) });
   assert.throws(() => host.mount(dom.$('root')), /no #stage/);
   assert.deepEqual(log, ['shell', 'input']);
   assert.deepEqual(listenerCensus(dom), {});

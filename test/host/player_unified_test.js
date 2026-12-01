@@ -157,7 +157,7 @@ test('back to one video: body.compare off and the removed decoder closed', () =>
     // Leave compare via the controller also closes the other decoder.
     send({ type: 'openVideo', clipId: 'B', compare: true, clip: CLIPS[1] });
     assert.strictEqual(made.length, 3);
-    app.ui.session().execute({ type: 'leaveCompare', keepId: 'B' });
+    app.playerSession.execute({ type: 'leaveCompare', keepId: 'B' });
     assert.strictEqual(isCompare(doc), false);
     assert.strictEqual(made[0].disposed, true, 'A left');
     assert.strictEqual(made[2].disposed, false);
@@ -2133,7 +2133,7 @@ test('compare lockstep: a follower that lags holds the clock (and the heard tile
     const [pA, pB, pC] = made;
     assert.strictEqual(typeof pB.follow, 'function', 'a follower follows the clock decoder');
     assert.strictEqual(pA.follow, null, 'the clock runs on its own');
-    app.ui.session().execute({ type: 'setSound', clipId: 'C' });
+    app.playerSession.execute({ type: 'setSound', clipId: 'C' });
     app.ui.dispatch('playPause');
     frames(10, 40);
     assert.deepStrictEqual([pA.holds.length, pC.holds.length], [0, 0], 'in step: nothing is held');
@@ -2479,7 +2479,7 @@ test('Audio track page in Compare: the sound tile\'s streams, and a pick switche
     const [pA, pB] = made;
     pA.hooks.onTracks(pA);
     pB.hooks.onTracks(pB);
-    app.ui.session().execute({ type: 'setSound', clipId: 'B' });
+    app.playerSession.execute({ type: 'setSound', clipId: 'B' });
     app.ui.controls.show('audio');
     const radios = () => Array.from(doc.getElementById('panel').querySelectorAll('[role=radio]'));
     const text = radios().map((b) => b.textContent).join(' | ');
@@ -2713,11 +2713,11 @@ test('session: a video opened in a new tab of the page is that tab alone; the Co
     const ws = ui.getState();
     assert.notStrictEqual(S.getTab(ws).id, first, 'a new tab is active');
     assert.deepStrictEqual(S.getTab(ws).tiles, ['C'], 'the new tab shows C alone');
-    assert.deepStrictEqual(ui.session().layout.value.tiles.map((t) => t.clipId), ['C']);
+    assert.deepStrictEqual(app.playerSession.layout.value.tiles.map((t) => t.clipId), ['C']);
     assert.deepStrictEqual(S.getTab(ws, first).tiles, ['A', 'B'], 'the Compare tab keeps A and B');
     ui.setState(S.selectTab(ui.getState(), first));
     assert.deepStrictEqual(S.getTab(ui.getState()).tiles, ['A', 'B']);
-    assert.deepStrictEqual(ui.session().layout.value.tiles.map((t) => t.clipId), ['A', 'B']);
+    assert.deepStrictEqual(app.playerSession.layout.value.tiles.map((t) => t.clipId), ['A', 'B']);
   }, { cfg: { clips: [CLIPS[0], CLIPS[1], { id: 'C', name: 'c.mp4', fps: 25, frames: 250 }], tiles: ['A', 'B'] } });
 });
 
@@ -2726,7 +2726,7 @@ test('session: removeVideo of the only video changes nothing (the page never sho
     const tiles = posted.filter((m) => m.type === 'tiles').length;
     app.ui.onHostMessage({ type: 'removeVideo', clipId: 'A' });
     assert.deepStrictEqual(S.getTab(app.ui.getState()).tiles, ['A']);
-    assert.deepStrictEqual(app.ui.session().layout.value.tiles.map((t) => t.clipId), ['A']);
+    assert.deepStrictEqual(app.playerSession.layout.value.tiles.map((t) => t.clipId), ['A']);
     assert.strictEqual(posted.filter((m) => m.type === 'tiles').length, tiles, 'no tiles report');
   });
 });
@@ -2752,7 +2752,7 @@ test('the headless session owns Compare and the position (ADR 0005): each change
     return (m) => { session.onMessage(m); };
   };
   withPage(({ app, posted, doc }) => {
-    assert.ok(app.ui.session(), 'the page runs the session');
+    assert.ok(app.playerSession, 'the page runs the session');
     const count = (type) => posted.filter((m) => m.type === type).length;
     assert.strictEqual(count('ready'), 1, "one ready: the page's");
     const tilesSeen = posted.filter((m) => m.type === 'tiles').map((m) => JSON.stringify([m.tiles, m.current]));
@@ -2760,7 +2760,7 @@ test('the headless session owns Compare and the position (ADR 0005): each change
 
     session.addClip({ id: 'B', label: 'clip-b', fsPath: '/videos/clip-b' });
     assert.deepStrictEqual(S.getTab(app.ui.getState()).tiles, ['A', 'B']);
-    assert.strictEqual(app.ui.session().layout.value.mode, 'compare');
+    assert.strictEqual(app.playerSession.layout.value.mode, 'compare');
     assert.strictEqual(doc.getElementById('toast').textContent, 'Added clip-b (2 videos)');
 
     const before = { tileOrder: count('tileOrder'), capture: count('capture'), tiles: count('tiles') };

@@ -58,6 +58,7 @@ function viewer(t, tiles = ['clip-0']) {
   const host = createFakeHost({ clips: engine.clips });
   ui = VpePlayerUi.create({ transport,
     doc, win, engine, host, widgets, stateApi: require('../../media/player-state'),
+    session: VpePlayerUi.createDesktopSession({ host, engine, win, widgets }),
     initial: { tiles, layout: 'grid' }, prefs: { muted: false }, tickMs: 0,
   });
   host.connect(ui.onHostMessage);

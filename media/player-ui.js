@@ -9,6 +9,7 @@
    * @typedef {Pick<import('./unified-contracts').HostAdapter, 'post' | 'storage'>} HostAdapter
    * @typedef {import('./unified-contracts').ClipMeta} ClipMeta
    * @typedef {import('./unified-contracts').UnifiedControllerApi} UnifiedControllerApi
+   * @typedef {import('./session/PageSession').PageSession} PageSession
    */
   /**
    * @typedef {object} Prefs
@@ -412,6 +413,7 @@
    *   container?: HTMLElement,
    *   keyTarget?: EventTarget,
    *   inputAdapter?: import('./ui/DesktopInputAdapter').IInputAdapter,
+   *   session: PageSession,
    *   signal?: AbortSignal,
    *   tickMs?: number,
    *   onChange?: (ws: any, ui: any) => void,
@@ -439,8 +441,9 @@
     for (const k of ['VpeUi', 'VpeControls', 'VpeFolderRail', 'VpeCtxMenu', 'VpeAbLoop', 'VpeAutoplay']) {
       if (!W[k]) throw new Error(`player-ui: widget ${k} is missing`);
     }
-    if (!W.VpeSession || typeof W.VpeSession.SessionController !== 'function') {
-      throw new Error('player-ui: VpeSession (media/dist/session-core.js) is required');
+    const session = env.session;
+    if (!session || typeof session.watchPlan !== 'function' || typeof session.adoptTab !== 'function') {
+      throw new Error('player-ui: env.session must be the page session (createDesktopSession)');
     }
     if (!env.inputAdapter && typeof W.VpeWebviewUi?.DesktopInputAdapter !== 'function') {
       throw new Error('player-ui: DesktopInputAdapter (media/dist/webview-ui.js) is required');
@@ -559,10 +562,6 @@
       if (notices && notices.shouldSuppressToast(text, { liveChipVisible: !!(liveChipEl && !liveChipEl.hidden) })) return;
       rawToast(text, ms);
     };
-    /** @type {any} */
-    let session = null;
-    /** @type {any} */
-    let platform = null;
     /** @param {string} text @param {number} [ms] */
     const toast = (text, ms) => {
       session.execute({ type: 'showToast', text: String(text || ''), ...(ms ? { ms } : {}) });
@@ -710,17 +709,12 @@
 
     const postHost = (/** @type {any} */ msg) => { if (!disposed) host.post(msg); };
 
-    const Session = W.VpeSession;
     let seeding = false;
     let sessionKey = '';
     let lastToastId = 0;
-    /** @type {any} */
-    let engineBridge = null;
     let sessionDepth = 0;
     let pageReady = false;
     let mirroredKey = '';
-    /** @type {number | null} */
-    let waitNow = null;
     let onLoadingChange = () => {};
     /** @type {Map<number, { pts: number, synthetic: boolean }>} */
     const abPts = new Map();
@@ -883,7 +877,7 @@
       } finally {
         sessionDepth--;
       }
-      const intent = engineBridge.take();
+      const intent = session.take();
       const kind = intent ? intent.kind : o.kind || (compared ? 'change' : ws !== before ? 'presentation' : undefined);
       if (!kind && !mirrored && !compared) return;
       render({ ...(o.render || {}), kind: /** @type {any} */ (kind) });
@@ -893,7 +887,7 @@
       sessionDepth++;
       try {
         feedClock();
-        if (o.as) engineBridge.expect(o.as);
+        if (o.as) session.expect(/** @type {any} */ (o.as));
         fn();
         if (sessionDepth === 1) feedTiles();
       } finally {
@@ -970,26 +964,9 @@
       } finally {
         sessionDepth--;
       }
-      engineBridge.take();
+      session.take();
     }
-    const perf = win.performance;
-    platform = new Session.VsCodeHostAdapter({ port: host, ready: 'page', capabilities: { maxVideos: Session.MAX_VIDEOS_LIMIT } });
-    engineBridge = new Session.PageMediaEngineAdapter({
-      unlockAudio: () => engine.unlockAudio?.(),
-      setAudioRouting: (/** @type {any} */ r) => {
-        if (typeof engine.setSoundSource === 'function') engine.setSoundSource(r.muted ? null : r.source);
-        if (typeof engine.setVolume === 'function') engine.setVolume(r.volume, r.muted);
-      },
-      planChanged: () => { if (!sessionDepth && !seeding) landSession(); },
-    });
-    session = new Session.SessionController({
-      engine: engineBridge, host: platform,
-      scheduler: {
-        now: () => (waitNow !== null ? waitNow : perf ? perf.now() : Date.now()),
-        setTimeout: (/** @type {() => void} */ fn, /** @type {number} */ ms) => win.setTimeout(fn, ms),
-        clearTimeout: (/** @type {any} */ h) => win.clearTimeout(h),
-      },
-    });
+    const unwatchPlan = session.watchPlan(() => { if (!sessionDepth && !seeding && !disposed) landSession(); });
     const landLater = () => { if (!sessionDepth) landSession(); };
     const fullscreenChrome = new W.VpeWebviewUi.FullscreenChrome(doc, win,
       () => run([{ type: 'toggleFullscreen' }]));
@@ -1005,7 +982,7 @@
       showToast(t.text, t.ms);
     });
     seedSession();
-    cleanups.push(() => { offLayout(); offTransport(); offChrome(); fullscreenChrome.dispose(); session.dispose(); platform.dispose(); });
+    cleanups.push(() => { unwatchPlan(); offLayout(); offTransport(); offChrome(); fullscreenChrome.dispose(); });
 
     const tp = {
       /** @param {number} f @param {{ pause?: boolean }} [o] */
@@ -3127,8 +3104,8 @@
     function onHostMessage(/** @type {any} */ msg) {
       if (!msg || disposed) return;
       if (msg.type === 'rail') { if (rail) rail.onMessage(msg); syncCapsule(tab().tiles.length >= 2); return; }
-      if (msg.type === 'toast' || msg.type === 'capture') { inSession(() => platform.receive(msg)); return; }
-      if (msg.type === 'fullscreen') { inSession(() => platform.receive(msg)); return; }
+      if (msg.type === 'toast' || msg.type === 'capture') { inSession(() => session.receive(msg)); return; }
+      if (msg.type === 'fullscreen') { inSession(() => session.receive(msg)); return; }
       if (msg.type === 'fullscreenConfirm') {
         if (msg.pending) {
           const answer = (/** @type {'remember' | 'once' | 'cancel'} */ value) => {
@@ -3191,7 +3168,7 @@
       if (msg.type === 'removeVideo' && before.tiles.length <= 1) return;
       let changed = false;
       inSession(() => {
-        platform.receive(msg);
+        session.receive(msg);
         const now = session.layout.peek().tiles.map((/** @type {any} */ x) => x.clipId);
         changed = before.tiles.join(',') !== now.join(',');
         if (msg.type === 'openVideo' && msg.replace && before.tiles.length === 1 && !before.capture && changed) {
@@ -3214,7 +3191,7 @@
     pageReady = true;
     sessionDepth++;
     try { adoptCompare(); mirrorSession(); } finally { sessionDepth--; }
-    engineBridge.take();
+    session.take();
 
     if (gotoResume) {
       const t0 = tab();
@@ -3233,8 +3210,7 @@
      * @param {string[]} ids @param {number} [now]
      */
     function setLoading(ids, now = win.performance ? win.performance.now() : Date.now()) {
-      waitNow = now;
-      try { inSession(() => session.handlePlaybackEvent({ type: 'waiting', clipIds: ids.slice() })); } finally { waitNow = null; }
+      inSession(() => session.handlePlaybackEvent({ type: 'waiting', clipIds: ids.slice(), at: now }));
       showLoading(new Set(session.transport.peek().loading));
     }
     /** @param {Set<string>} shown */
@@ -3260,7 +3236,6 @@
     const controller = {
       render,
       onHostMessage,
-      session: () => session,
       dispatch: (/** @type {string} */ name, /** @type {any[]} */ ...args) => {
         if (!dispatchTable[name]) throw new Error(`player-ui: unknown action ${name}`);
         return dispatchTable[name](...args);
@@ -3315,35 +3290,68 @@
   }
 
   /** @typedef {ReturnType<typeof create>} DesktopApi */
-  /** @typedef {Omit<Parameters<typeof create>[0], 'doc' | 'inputAdapter'>} DesktopShellEnv */
+  /** @typedef {Omit<Parameters<typeof create>[0], 'doc' | 'inputAdapter' | 'session'>} DesktopShellEnv */
 
-  /** @param {DesktopShellEnv} env @returns {import('./ui/ViewShell').ViewShell<DesktopApi>} */
+  /** @param {DesktopShellEnv} env @returns {import('./ui/ViewShell').ViewShell<DesktopApi, PageSession>} */
   function desktopShell(env) {
     return {
       mount(root, context) {
         const doc = root.ownerDocument;
         const stage = doc.getElementById('stage');
         if (!stage || !root.contains(stage)) throw new Error('player-ui: #stage is not under the mount root');
-        const ui = create({ ...env, doc, inputAdapter: context.input, signal: context.scope.signal });
+        const ui = create({ ...env, doc, inputAdapter: context.input, session: context.session, signal: context.scope.signal });
         context.scope.onDispose(() => ui.dispose());
-        return { api: ui, session: ui.session() };
+        return { api: ui };
       },
     };
   }
 
   /**
-   * @param {Parameters<typeof create>[0]} env
+   * The page's session, built by its composition root: the VS Code host over `host`, the sound through `engine`.
+   * The caller disposes it after the view's last unmount.
+   * @param {{ host: HostAdapter, engine: EngineAdapter, win?: any, widgets?: { VpeSession?: any } }} o
+   * @returns {PageSession}
+   */
+  function createDesktopSession(o) {
+    const win = /** @type {any} */ (o.win || globalThis);
+    const Session = (o.widgets && o.widgets.VpeSession) || win.VpeSession;
+    if (!Session || typeof Session.PageSession !== 'function') {
+      throw new Error('player-ui: VpeSession (media/dist/session-core.js) is required');
+    }
+    const engine = /** @type {any} */ (o.engine);
+    const perf = win.performance;
+    return new Session.PageSession({
+      host: new Session.VsCodeHostAdapter({ port: o.host, ready: 'page', capabilities: { maxVideos: Session.MAX_VIDEOS_LIMIT } }),
+      audio: {
+        unlockAudio: () => engine.unlockAudio?.(),
+        setAudioRouting: (/** @type {any} */ r) => {
+          if (typeof engine.setSoundSource === 'function') engine.setSoundSource(r.muted ? null : r.source);
+          if (typeof engine.setVolume === 'function') engine.setVolume(r.volume, r.muted);
+        },
+      },
+      scheduler: {
+        now: () => (perf ? perf.now() : Date.now()),
+        setTimeout: (/** @type {() => void} */ fn, /** @type {number} */ ms) => win.setTimeout(fn, ms),
+        clearTimeout: (/** @type {any} */ h) => win.clearTimeout(h),
+      },
+    });
+  }
+
+  /**
+   * @param {Parameters<typeof create>[0]} env `session`: from createDesktopSession, lent to every mount.
    * @param {HTMLElement} [root]
-   * @returns {import('./ui/ViewShell').ShellHost<DesktopApi>}
+   * @returns {import('./ui/ViewShell').ShellHost<DesktopApi, PageSession>}
    */
   function mountDesktop(env, root) {
     const win = /** @type {any} */ (env.win || env.doc.defaultView || globalThis);
     const W = /** @type {any} */ ({ VpeWebviewUi: win.VpeWebviewUi, VpePlayerUiInput: win.VpePlayerUiInput, ...(env.widgets || {}) });
     const UiB = W.VpeWebviewUi;
     if (!UiB || typeof UiB.ShellHost !== 'function') throw new Error('player-ui: ShellHost (media/dist/webview-ui.js) is required');
-    const { doc, inputAdapter, ...shellEnv } = env;
+    if (!env.session) throw new Error('player-ui: env.session is required (createDesktopSession)');
+    const { doc, inputAdapter, session, ...shellEnv } = env;
     const view = new UiB.ShellHost(desktopShell(shellEnv), {
       timers: win,
+      session,
       createInput: () => inputAdapter || new UiB.DesktopInputAdapter(W.VpePlayerUiInput || null),
     });
     view.mount(root || doc.body);
@@ -3354,7 +3362,7 @@
     HOST_COMMANDS, PICTURE_MODES, TIME_MODE_NAMES, pickVideoMessage, defaultPrefs, nextTimeMode, timeReadout,
     formatTime, bindButtons, stepBy, bindStepBadges, pinPercent, bindAbPins, pictureButton, copyInfoText, createContextMenu,
     createFolderRail, goNeighbour, spotlightRatioAt, spotlightKeyRatio, splitKeyRatio, splitRatioAt,
-    bindSplitDivider, applyHostMessage, compareRows, create, desktopShell, mountDesktop,
+    bindSplitDivider, applyHostMessage, compareRows, create, createDesktopSession, desktopShell, mountDesktop,
   };
   // checkJs: end
 

@@ -151,6 +151,7 @@ function runMounted({ clips, tiles, clockId, offsets, withRangeDrag }, fn) {
       engine,
       host,
       widgets: realWidgets(extra),
+      session: PUI.createDesktopSession({ host, engine, win: dom.win, widgets: realWidgets(extra) }),
       initial: { tiles, ...(clockId ? { clockId } : {}), ...(offsets ? { offsets } : {}) },
       tickMs: 0,
     });

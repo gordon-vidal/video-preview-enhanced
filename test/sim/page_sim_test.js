@@ -157,7 +157,7 @@ test('autoplay: blocked sound unlocks from the picture, pill, or M without pausi
       assert.strictEqual(pill.hidden, true);
       assert.strictEqual(mute.classList.contains('muted'), false);
       assert.strictEqual(page.ui.getPrefs().muted, false);
-      assert.strictEqual(page.ui.session().chrome.value.toast, null);
+      assert.strictEqual(page.app.playerSession.chrome.value.toast, null);
       assert.strictEqual(page.tab().playing, true);
     });
   }
