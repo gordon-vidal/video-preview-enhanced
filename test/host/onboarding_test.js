@@ -38,6 +38,9 @@ async function start({ answer, hang = false, remote, trusted = true, settings = 
 }
 
 (async () => {
+  // Before any extension loads: a disposed extension stops the runner ff.locateTools uses.
+  const tools = await ff.locateTools(process.env.VPE_FFMPEG || '', '');
+
   // Every open: asked, with two choices; "Don't Show Again" is final.
   let x = await start({ answer: undefined });
   let s = await x.openOne();
@@ -111,7 +114,6 @@ async function start({ answer, hang = false, remote, trusted = true, settings = 
   s.panel.dispose(); x.h.dispose();
 
   // ffmpeg found: not asked.
-  const tools = await ff.locateTools(process.env.VPE_FFMPEG || '', '');
   if (tools) {
     x = await start({ settings: { 'videoPreviewEnhanced.ffmpegPath': tools.ffmpeg } });
     s = await x.openOne();
