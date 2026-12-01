@@ -2313,6 +2313,18 @@ async function phase34() {
     ui.onHostMessage({ type: 'subs', tracks: [{ name: 'x' }] });
     assert.strictEqual(host.log.length, n, 'a disposed page posts nothing');
   });
+  // A throwing cleanup (here the last save) stops none of the others; dispose rethrows the first error.
+  {
+    const platform = createFakePlatform();
+    platform.state.saveNow = () => { throw new Error('storage gone'); };
+    await mountTools({ tiles: ['clip-0'] }, async ({ ui, dom, docKeys0 }) => {
+      assert.throws(() => ui.dispose(), /storage gone/);
+      assert.strictEqual(dom.doc.listenerCount('keydown'), docKeys0, 'the key listener went too');
+      assert.ok(!dom.timers.some((x) => x && x.ms === 42), 'the playback clock stopped');
+      assert.doesNotThrow(() => ui.session.watchPlan(() => {})(), 'the session hooks were given back');
+      assert.doesNotThrow(() => ui.dispose(), 'once');
+    }, { env: { platform } });
+  }
   await mountTools({ tiles: ['clip-0'] }, async ({ ui, dom, host, key }) => {
     dom.win.fire('pagehide');
     const n = host.log.length;

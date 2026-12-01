@@ -492,8 +492,17 @@
     const lifetime = new AbortController();
     const signal = lifetime.signal;
     cleanups.push(() => lifetime.abort());
+    // Oldest first (the save goes before the platform); a cleanup that adds another still runs it.
+    const releaseAll = () => {
+      /** @type {unknown[]} */
+      const errors = [];
+      for (let c = cleanups.shift(); c; c = cleanups.shift()) {
+        try { c(); } catch (error) { errors.push(error); }
+      }
+      return errors;
+    };
     // A create() that threw half-way never returned dispose: the mount's end releases what it bound.
-    const endWithMount = () => { for (const c of cleanups.splice(0)) { try { c(); } catch {} } };
+    const endWithMount = () => { releaseAll(); };
     if (env.signal?.aborted) lifetime.abort();
     else env.signal?.addEventListener('abort', endWithMount, { once: true });
     /** @type {import('./ui/DesktopInputAdapter').IInputAdapter} */
@@ -3179,7 +3188,8 @@
     function disposeAll() {
       if (disposed) return;
       disposed = true;
-      for (const c of cleanups.splice(0)) c();
+      const errors = releaseAll();
+      if (errors.length) throw errors[0];
     }
 
     const controller = {
