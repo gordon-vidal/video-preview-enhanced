@@ -914,43 +914,32 @@
     }
     function seedSession() {
       const t = tab();
-      // Read before anything copies the session's view over them.
-      const view = viewOf(t);
-      const exec = (/** @type {any} */ cmd) => session.execute(cmd);
-      const L = () => session.layout.peek();
+      const a = pictureArea();
+      /** @type {Record<string, { unit: 'frames' | 'ms', value: number }>} */
+      const offsets = {};
+      for (const id of t.tiles) {
+        const off = S.getOffset(t, id);
+        offsets[id] = { unit: off.unit, value: off.v };
+      }
       seeding = true;
       try {
-        session.handleHostEvent({ type: 'sessionState', clips: t.tiles.map(clipInput), order: t.tiles.slice(), capture: !!t.capture, maxVideos: t.maxVideos });
-        for (const id of t.tiles) {
-          const off = S.getOffset(t, id);
-          if (off.unit !== 'frames') exec({ type: 'setOffsetUnit', clipId: id, unit: off.unit });
-          if (off.v) exec({ type: 'setOffset', clipId: id, offset: { unit: off.unit, value: off.v } });
-          if (t.statsOpen.includes(id)) exec({ type: 'toggleTileStats', clipId: id });
-        }
-        if (t.clockId && t.clockId !== L().clockId) exec({ type: 'setClock', clipId: t.clockId });
-        if (t.soundId && t.soundId !== L().soundId) exec({ type: 'setSound', clipId: t.soundId });
-        if (t.layout !== L().layout) exec({ type: 'setLayout', layout: t.layout });
-        if (t.spotlightId && t.spotlightId !== L().spotlightId) exec({ type: 'toggleEnlarge', clipId: t.spotlightId });
-        if (t.dock !== L().dock) exec({ type: 'setDock', dock: t.dock });
-        if (t.heroRatio !== L().heroRatio) exec({ type: 'setHeroRatio', ratio: t.heroRatio });
-        if (t.split !== L().split) exec({ type: 'setSplit', ratio: t.split });
-        if (!!t.syncMode !== L().syncMode) exec({ type: 'toggleSyncMode' });
-        if (t.removeConfirmId) exec({ type: 'setRemoveConfirm', clipId: t.removeConfirmId });
-        session.handleHostEvent({ type: 'prefs', prefs: { rate: prefs.rate, volume: prefs.volume, muted: prefs.muted, onEnd: prefs.onEnd } });
-        if (t.clockId) {
-          session.handlePlaybackEvent({ type: 'clipInfo', clip: { id: t.clockId, fps: fps(), frames: t.maxFrame + 1 } });
-          exec({ type: 'seekFrame', frame: t.frame });
-          if (t.playing) exec({ type: 'play' });
-        }
-        // Taking the tab says nothing: a toast it raised is not news.
-        exec({ type: 'dismissToast' });
+        session.adoptTab({
+          clips: t.tiles.map(clipInput), capture: !!t.capture, maxVideos: t.maxVideos, offsets, statsOpen: t.statsOpen.slice(),
+          clockId: t.clockId, soundId: t.soundId, layout: t.layout, spotlightId: t.spotlightId, dock: t.dock,
+          heroRatio: t.heroRatio, split: t.split, syncMode: !!t.syncMode, removeConfirmId: t.removeConfirmId,
+          prefs: { rate: prefs.rate, volume: prefs.volume, muted: prefs.muted, onEnd: /** @type {any} */ (prefs.onEnd) },
+          clock: t.clockId ? { fps: fps(), frames: t.maxFrame + 1 } : null, frame: t.frame, playing: t.playing,
+          viewport: a ? { size: { w: a.w, h: a.h }, dpr: dprNow() } : null,
+          // Read before anything copies the session's view over the tab's.
+          picture: viewOf(t),
+        });
         const toastNow = session.chrome.peek().toast;
         lastToastId = toastNow ? toastNow.id : lastToastId;
       } finally {
         seeding = false;
       }
       fedClock = '';
-      fedViewport = '';
+      fedViewport = a ? `${a.w}|${a.h}|${dprNow()}` : '';
       mirroredKey = '';
       fedClips.clear();
       sessionDepth++;
@@ -958,8 +947,6 @@
         feedTiles();
         adoptCompare();
         feedClock();
-        syncViewport();
-        session.execute({ type: 'setPictureView', view });
         mirrorSession();
       } finally {
         sessionDepth--;

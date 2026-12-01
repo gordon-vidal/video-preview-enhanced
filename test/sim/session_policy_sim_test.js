@@ -5,12 +5,7 @@ const assert = require('assert');
 const { withPage, S } = require('./page');
 const { createRunner } = require('./runner');
 
-const KNOWN = {
-  'tabs: switching restores each tab\'s frame, clock, layout and zoom; the decoder hears one seek per switch': {
-    reason: 'the page replays a tab as separate session commands: the host first hears the tiles with the wrong clock',
-    matches: (e) => /the host hears the tab's tiles once/.test(e.message) && /'A'\n/.test(e.message),
-  },
-};
+const KNOWN = {};
 const { test, done } = createRunner('session_policy_sim', KNOWN);
 
 const clip = (id, fps, frames, extra = {}) => ({ id, name: `${id.toLowerCase()}.mp4`, fps, frames, width: 1280, height: 720, ...extra });
