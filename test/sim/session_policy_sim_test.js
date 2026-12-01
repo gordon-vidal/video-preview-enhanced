@@ -5,7 +5,16 @@ const assert = require('assert');
 const { withPage, S } = require('./page');
 const { createRunner } = require('./runner');
 
-const KNOWN = {};
+const KNOWN = {
+  'start target: a saved position from the host and one from the webview state resume once': {
+    reason: 'two owners of the open target (player-ui-lifecycle.js at mount, player-unified.js when the clock shows)',
+    matches: (e) => /resumed once/.test(e.message) && /120/.test(e.message),
+  },
+  'start target: a frame link reaches the decoder as one seek': {
+    reason: 'the link is applied at mount and again when the clock shows',
+    matches: (e) => /one seek/.test(e.message) && /30,\s*30/.test(e.message),
+  },
+};
 const { test, done } = createRunner('session_policy_sim', KNOWN);
 
 const clip = (id, fps, frames, extra = {}) => ({ id, name: `${id.toLowerCase()}.mp4`, fps, frames, width: 1280, height: 720, ...extra });
@@ -114,9 +123,9 @@ test('restore: a damaged snapshot restores nothing and breaks nothing', () => {
   });
 });
 
-// ---- open targets: a frame link, a saved position and the clock's numbers arriving in any order ----
+// ---- start targets: a frame link, a saved position and the clock's numbers arriving in any order ----
 
-test('open target: a link wins over a saved position; it lands once, paused, with one toast', () => {
+test('start target: a link wins over a saved position; it lands once, paused, with one toast', () => {
   withPage('goto-resume', { clips: [clip('A', 30, 300)], cfg: { goto: { frame: 31 }, savedPos: { t: 6, d: 10 } } }, (page) => {
     page.open().settle();
     assert.deepStrictEqual([page.tab().frame, page.tab().playing], [30, false]);
@@ -125,7 +134,7 @@ test('open target: a link wins over a saved position; it lands once, paused, wit
   });
 });
 
-test('open target: a saved position near the end starts at 0; one in the middle lands once even when the clip says it late', () => {
+test('start target: a saved position near the end starts at 0; one in the middle lands once even when the clip says it late', () => {
   withPage('resume-end', { clips: [clip('A', 30, 300)], cfg: { savedPos: { t: 9.5, d: 10 } } }, (page) => {
     page.open().settle();
     assert.strictEqual(page.tab().frame, 0, 'within the end margin: from the start');
@@ -143,11 +152,28 @@ test('open target: a saved position near the end starts at 0; one in the middle 
   });
 });
 
-test('open target: a link that arrives with the session state lands paused; Autoplay does not start it', () => {
+test('start target: a link that arrives with the session state lands paused; Autoplay does not start it', () => {
   withPage('goto-session', { clips: [clip('A', 30, 300)], cfg: { prefs: { autoplay: true } } }, (page) => {
     page.send({ type: 'sessionState', clips: [{ clipId: 'A', label: 'a.mp4' }], order: ['A'], goto: { frame: 61 } });
     page.open().settle();
     assert.deepStrictEqual([page.tab().frame, page.tab().playing], [60, false]);
+  });
+});
+
+test('start target: a saved position from the host and one from the webview state resume once', () => {
+  withPage('resume-twice', { clips: [clip('A', 30, 300)], cfg: { savedPos: { t: 6, d: 10 } }, state: { clipId: 'A', time: 4 } },
+    (page) => {
+      page.open().settle();
+      const seeks = seeksOf(page.player()).map((e) => e.frame);
+      assert.deepStrictEqual(seeks.filter((f) => f > 0).length, 1, `resumed once: ${JSON.stringify(seeks)}`);
+    });
+});
+
+test('start target: a frame link reaches the decoder as one seek', () => {
+  withPage('goto-once', { clips: [clip('A', 30, 300)], cfg: { goto: { frame: 31 } } }, (page) => {
+    page.open().settle();
+    const seeks = seeksOf(page.player()).map((e) => e.frame);
+    assert.deepStrictEqual(seeks, [30], `one seek: ${JSON.stringify(seeks)}`);
   });
 });
 
