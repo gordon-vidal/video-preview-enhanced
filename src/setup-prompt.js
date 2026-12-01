@@ -106,14 +106,12 @@ class NoticeSlot {
   }
 }
 function promptText(host, mb) {
+  const download = mb ? `optional download (about ${mb} MB) or ` : "";
   if (host.kind === "remote") {
-    const name = host.label;
-    const how2 = mb ? `an optional download for ${name} (about ${mb} MB) or one already there` : `install it on ${name} or use one already there`;
-    return `No ffmpeg found on ${name}. With it, Live transcode streams 4K, HDR, HEVC, AV1 and ProRes to this window as light H.264, using the GPU there when available. Set up ffmpeg: ${how2}. Don't Show Again: for ${name}.`;
+    return `No ffmpeg found on ${host.label} (Don't Show Again: this host only). With it, Live transcode streams 4K, HDR, HEVC, AV1 and ProRes to this window as light H.264. Set up ffmpeg: ${download || "install it or use "}one already there.`;
   }
-  const wsl = host.kind === "wsl";
-  const how = mb ? `an optional download (about ${mb} MB) or one you have` : "one you have";
-  return `No ffmpeg found ${wsl ? "in WSL" : "on this computer"}. With it, 4K, HDR, HEVC, AV1 and ProRes play smoothly, using your GPU when available. Set up ffmpeg: ${how}. Don't Show Again: for this computer${wsl ? ", WSL included" : ""}.`;
+  const where = host.kind === "wsl" ? "in WSL (Don't Show Again: this computer too)" : "on this computer (Don't Show Again: WSL too)";
+  return `No ffmpeg found ${where}. With it, 4K, HDR, HEVC, AV1 and ProRes play smoothly, on your GPU when available. Set up ffmpeg: ${download || "use "}one you have.`;
 }
 const record = (value) => value && typeof value === "object" ? value : {};
 const LOGGED = { setUp: "set up", never: "don't show again", closed: "closed" };

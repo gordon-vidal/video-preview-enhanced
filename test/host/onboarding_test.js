@@ -49,8 +49,8 @@ async function start({ answer, hang = false, remote, trusted = true, settings = 
   let x = await start({ answer: undefined });
   let s = await x.openOne();
   const q = x.shown.find(isPrompt);
-  assert.strictEqual(q[0], 'No ffmpeg found on this computer. With it, 4K, HDR, HEVC, AV1 and ProRes play smoothly, using your GPU when available. '
-    + `Set up ffmpeg: an optional download (about ${setup.downloadSizeMB()} MB) or one you have. Don't Show Again: for this computer.`);
+  assert.strictEqual(q[0], "No ffmpeg found on this computer (Don't Show Again: WSL too). With it, 4K, HDR, HEVC, AV1 and ProRes play "
+    + `smoothly, on your GPU when available. Set up ffmpeg: optional download (about ${setup.downloadSizeMB()} MB) or one you have.`);
   assert.deepStrictEqual(q.slice(1), ['Set up ffmpeg', "Don't Show Again"]);
   s.panel.dispose();
   s = await x.openOne();
@@ -103,7 +103,7 @@ async function start({ answer, hang = false, remote, trusted = true, settings = 
   // An SSH window asks about the host; an untrusted one never asks.
   x = await start({ remote: 'ssh-remote' });
   s = await x.openOne();
-  assert.match(x.shown.filter(isPrompt)[0][0], /^No ffmpeg found on .+\. With it, Live transcode streams .* as light H\.264/);
+  assert.match(x.shown.filter(isPrompt)[0][0], /^No ffmpeg found on .+ \(Don't Show Again: this host only\)\. With it, Live transcode streams .* as light H\.264/);
   s.panel.dispose(); x.h.dispose();
   x = await start({ trusted: false });
   s = await x.openOne();

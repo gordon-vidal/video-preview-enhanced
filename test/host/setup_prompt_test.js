@@ -14,8 +14,8 @@ const { FfmpegLocator } = require('../../src/ffmpeg-locator');
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 const hostOf = (remoteName, hostname = 'devbox') => new HostContext({ remoteName, platform: 'linux', arch: 'x64', hostname });
-const LOCAL_TEXT = 'No ffmpeg found on this computer. With it, 4K, HDR, HEVC, AV1 and ProRes play smoothly, using your GPU when '
-  + "available. Set up ffmpeg: an optional download (about 77 MB) or one you have. Don't Show Again: for this computer.";
+const LOCAL_TEXT = "No ffmpeg found on this computer (Don't Show Again: WSL too). With it, 4K, HDR, HEVC, AV1 and ProRes play "
+  + 'smoothly, on your GPU when available. Set up ffmpeg: optional download (about 77 MB) or one you have.';
 
 /** A real locator that finds nothing by itself; its login shell answers when `release` is called. */
 function shellLocator(remoteName) {
@@ -263,7 +263,7 @@ const cases = {
     const store = new Map();
     let t = make({ remote: 'wsl', store });
     let { result: asking } = await opened(t);
-    assert.match(t.shown[0].text, /^No ffmpeg found in WSL\. .*Don't Show Again: for this computer, WSL included\.$/);
+    assert.match(t.shown[0].text, /^No ffmpeg found in WSL \(Don't Show Again: this computer too\)\. With it, 4K.* one you have\.$/);
     assert.match(t.logs[0], /no ffmpeg found on WSL, asking/);
     t.shown[0].answer(NEVER);
     await asking;
@@ -288,9 +288,9 @@ const cases = {
     const store = new Map([[REMOTE_KEY, Object.fromEntries(Array.from({ length: 25 }, (_, i) => [`ssh-remote:h${i}`, { at: i, answer: 'later', never: i < 3 }]))]]);
     let t = make({ remote: 'ssh-remote', store, mb: 135 });
     let { result: asking } = await opened(t);
-    assert.strictEqual(t.shown[0].text, 'No ffmpeg found on devbox. With it, Live transcode streams 4K, HDR, HEVC, AV1 and ProRes to this '
-      + 'window as light H.264, using the GPU there when available. Set up ffmpeg: an optional download for devbox (about 135 MB) '
-      + "or one already there. Don't Show Again: for devbox.");
+    assert.strictEqual(t.shown[0].text, "No ffmpeg found on devbox (Don't Show Again: this host only). With it, Live transcode "
+      + 'streams 4K, HDR, HEVC, AV1 and ProRes to this window as light H.264. Set up ffmpeg: optional download (about 135 MB) '
+      + 'or one already there.');
     t.shown[0].answer(SET_UP);
     await asking;
     const kept = store.get(REMOTE_KEY);
@@ -300,7 +300,7 @@ const cases = {
     assert.ok(!kept['ssh-remote:h3'], 'then the newest');
     t = make({ remote: 'ssh-remote', mb: 'none' });
     ({ result: asking } = await opened(t));
-    assert.match(t.shown[0].text, /Set up ffmpeg: install it on devbox or use one already there\. Don't Show Again: for devbox\.$/);
+    assert.match(t.shown[0].text, /Set up ffmpeg: install it or use one already there\.$/);
     t.shown[0].answer(undefined);
     await asking;
   },
@@ -409,7 +409,7 @@ const cases = {
   },
 
   'promptText: without a download size locally'() {
-    assert.match(promptText(hostOf(undefined), null), /Set up ffmpeg: one you have\. Don't Show Again: for this computer\.$/);
+    assert.match(promptText(hostOf(undefined), null), /Set up ffmpeg: use one you have\.$/);
   },
 };
 
