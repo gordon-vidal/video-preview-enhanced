@@ -1,5 +1,4 @@
 'use strict';
-const { effectiveRemoteName } = require('./link-sim');
 
 // checkJs: start
 /**
@@ -11,7 +10,7 @@ const { effectiveRemoteName } = require('./link-sim');
  * @param {any} deps.probe
  * @param {any} deps.remoteff
  * @param {any} deps.setup
- * @param {() => Promise<any>} deps.tools
+ * @param {() => Promise<any>} deps.settledTools
  * @param {() => { gpuDecoding: boolean, decoder: string, transcode: string }} deps.config
  * @param {(t: any) => any} deps.probeRecordFor
  * @param {() => boolean} deps.probeRunning
@@ -22,12 +21,12 @@ const { effectiveRemoteName } = require('./link-sim');
  * @param {(settingId: string) => void} [deps.openSettings]
  * @param {() => string} deps.hostPlatform
  * @param {() => string} deps.hostArch
- * @param {() => string} deps.hostname
+ * @param {() => import('./host-context').HostContext} deps.host
  * @param {Iterable<any>} deps.sessions
  */
 function createOffers(deps) {
-  const { vscode, globalState, log, decide, probe, remoteff, setup, tools, config, probeRecordFor, probeRunning, machine, runProbeUi,
-    setupFfmpeg, downloadRemoteFfmpeg, openSettings, hostPlatform, hostArch, hostname, sessions } = deps;
+  const { vscode, globalState, log, decide, probe, remoteff, setup, settledTools, config, probeRecordFor, probeRunning, machine, runProbeUi,
+    setupFfmpeg, downloadRemoteFfmpeg, openSettings, hostPlatform, hostArch, host, sessions } = deps;
   let hintShown = false;
   let onboardPending = false;
   let onboardShown = 0;
@@ -43,12 +42,12 @@ function createOffers(deps) {
   }
 
   async function maybeOnboard() {
-    const base = { state: globalState.get(decide.ONBOARD_KEY), remote: effectiveRemoteName(vscode), trusted: vscode.workspace.isTrusted, pending: popupPending(), shownThisSession: onboardShown > 0 };
+    const base = { state: globalState.get(decide.ONBOARD_KEY), remote: host().policyRemoteName, trusted: vscode.workspace.isTrusted, pending: popupPending(), shownThisSession: onboardShown > 0 };
     if (!decide.shouldOnboard({ ...base, toolsInstalled: false })) { onboardingDecisions++; return; }
     onboardPending = true;
     let decided = false;
     try {
-      const t = await tools();
+      const t = await settledTools();
       if (t) { await globalState.update(decide.ONBOARD_KEY, decide.afterOnboard('had-ffmpeg')); return; }
       const st0 = globalState.get(decide.ONBOARD_KEY);
       if (st0 && st0.choice === 'builtin') return;
@@ -70,10 +69,10 @@ function createOffers(deps) {
   async function maybeHint(/** @type {{ name: string, slowRun: number }} */ sess, /** @type {{ ratio: number }} */ sample) {
     if (popupPending()) return;
     if (!vscode.workspace.isTrusted) return; // shouldHint says no anyway; don't run ffmpeg -version to learn it
-    const t = await tools();
+    const t = await settledTools();
     const ok = decide.shouldHint({
       hint: globalState.get(decide.HINT_KEY), onboard: globalState.get(decide.ONBOARD_KEY), now: Date.now(), shownThisSession: hintShown, toolsInstalled: !!t,
-      remote: effectiveRemoteName(vscode), trusted: vscode.workspace.isTrusted, slowRun: sess.slowRun, ratio: sample.ratio,
+      remote: host().policyRemoteName, trusted: vscode.workspace.isTrusted, slowRun: sess.slowRun, ratio: sample.ratio,
     });
     if (!ok) return;
     hintShown = true;
@@ -89,9 +88,9 @@ function createOffers(deps) {
 
   async function maybeOfferProbe(/** @type {any} */ sess, /** @type {{ ratio: number, native?: boolean }} */ sample) {
     if (probeOfferShown || popupPending() || probeRunning()) return;
-    const remote = effectiveRemoteName(vscode);
+    const remote = host().policyRemoteName;
     if (remote || !vscode.workspace.isTrusted) return; // never run ffmpeg -version to learn what shouldOfferProbe says anyway
-    const t = await tools();
+    const t = await settledTools();
     const ctx = {
       offer: globalState.get(decide.PROBE_OFFER_KEY), shownThisSession: probeOfferShown, toolsInstalled: !!t, probeRecord: !!probeRecordFor(t),
       gpu: config().gpuDecoding, remote, trusted: vscode.workspace.isTrusted, pending: popupPending(), running: probeRunning(),
@@ -115,25 +114,23 @@ function createOffers(deps) {
 
   async function maybeOfferRemoteFfmpeg(/** @type {{ name: string }} */ sess, /** @type {{ codec?: unknown }} */ m = {}) {
     // The real window, not the simulated one: this downloads a Linux build into the remote host's extension folder.
-    const remote = vscode.env.remoteName;
+    const { remoteName: remote, hostKey: key, label: name } = host();
     const c = config();
-    const key = remoteff.remoteKey(remote);
     const ctx = () => ({
       remote, platform: hostPlatform(), arch: hostArch(), trusted: vscode.workspace.isTrusted,
       streamOn: c.transcode !== 'off', builtinOnly: c.decoder === 'builtin',
       askedThisSession: remoteOfferAsked, state: globalState.get(remoteff.OFFER_KEY), key, pending: popupPending(),
     });
     if (!remoteff.shouldOffer(ctx())) return;
-    if (await tools()) return;
+    if (await settledTools()) return;
     if (!remoteff.shouldOffer(ctx())) return; // another tab asked meanwhile
     remoteOfferAsked.add(key);
     remoteOfferPending = true;
-    const host = hostname();
     const codec = typeof m.codec === 'string' && /^[\w-]{1,24}$/.test(m.codec) ? m.codec : '';
     let answer;
     try {
-      log(`[${sess.name}] ${codec ? `${codec} decodes in WebAssembly` : 'opened'} and ${host} has no ffmpeg: offering the download`);
-      answer = await vscode.window.showInformationMessage(remoteff.offerText({ host, mb: setup.downloadSizeMB('linux', hostArch()) }),
+      log(`[${sess.name}] ${codec ? `${codec} decodes in WebAssembly` : 'opened'} and ${name} has no ffmpeg: offering the download`);
+      answer = await vscode.window.showInformationMessage(remoteff.offerText({ host: name, mb: setup.downloadSizeMB('linux', hostArch()) }),
         remoteff.OFFER_DOWNLOAD, remoteff.OFFER_LATER, remoteff.OFFER_NEVER);
     } finally { remoteOfferPending = false; }
     await globalState.update(remoteff.OFFER_KEY, remoteff.afterOffer(globalState.get(remoteff.OFFER_KEY), key, answer));

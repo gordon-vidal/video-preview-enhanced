@@ -3,26 +3,15 @@
 
 const fs = require('fs');
 const path = require('path');
-const os = require('os');
 const setup = require('./setup');
 const hardware = require('./hardware');
 const { run } = require('./ffmpeg');
 
 const OFFER_KEY = 'videoPreviewEnhanced.remoteFfmpegOffer';
-const MANAGED_KEY = 'videoPreviewEnhanced.managedFfmpeg';
 const ARCHES = { x64: 'x64', arm64: 'arm64' };
 
 function supported(platform = process.platform, arch = process.arch) {
   return platform === 'linux' && !!ARCHES[arch];
-}
-
-// globalState is shared by the local and every remote extension host (kept on the client): key remote entries by host.
-function remoteKey(remoteName, hostname = os.hostname()) {
-  return `${remoteName || 'local'}:${hostname}`;
-}
-
-function managedKey(remoteName, hostname) {
-  return remoteName ? `${MANAGED_KEY}@${remoteKey(remoteName, hostname)}` : MANAGED_KEY;
 }
 
 function shouldOffer(ctx) {
@@ -110,7 +99,7 @@ function installRemoteBuild(build, storageDir, onProgress, signal, opts = {}) {
 }
 
 module.exports = {
-  OFFER_KEY, MANAGED_KEY, OFFER_DOWNLOAD, OFFER_LATER, OFFER_NEVER,
-  supported, remoteKey, managedKey, shouldOffer, offerText, afterOffer,
+  OFFER_KEY, OFFER_DOWNLOAD, OFFER_LATER, OFFER_NEVER,
+  supported, shouldOffer, offerText, afterOffer,
   safeMember, pickMember, extractTools, chooseRemoteBuild, installRemoteBuild,
 };

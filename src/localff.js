@@ -79,43 +79,4 @@ async function resolveLocal(picked, opts = {}) {
   return { ...found, version: line, unpackedTo };
 }
 
-function commonLocations(env = process.env, platform = process.platform) {
-  const out = [];
-  const add = (...p) => { if (p.every(Boolean)) out.push(path.join(...p)); };
-  if (platform === 'win32') {
-    const local = env.LOCALAPPDATA;
-    add(local, 'Microsoft', 'WinGet', 'Links', 'ffmpeg.exe');
-    // winget packages: Packages\<id>_<source>\<build>\bin\ffmpeg.exe
-    const pk = local && path.join(local, 'Microsoft', 'WinGet', 'Packages');
-    for (const d of listDirs(pk).filter((n) => /ffmpeg/i.test(n))) {
-      for (const b of listDirs(path.join(pk, d))) add(pk, d, b, 'bin', 'ffmpeg.exe');
-      add(pk, d, 'bin', 'ffmpeg.exe');
-    }
-    add(env.ProgramData, 'chocolatey', 'bin', 'ffmpeg.exe');
-    add(env.USERPROFILE, 'scoop', 'shims', 'ffmpeg.exe');
-    add(env.USERPROFILE, 'scoop', 'apps', 'ffmpeg', 'current', 'bin', 'ffmpeg.exe');
-    add(env.ProgramFiles, 'ffmpeg', 'bin', 'ffmpeg.exe');
-    add(env.SystemDrive || 'C:', path.sep, 'ffmpeg', 'bin', 'ffmpeg.exe');
-  } else {
-    for (const d of ['/opt/homebrew/bin', '/usr/local/bin', '/opt/local/bin', '/usr/bin', '/snap/bin']) add(d, 'ffmpeg');
-    add(env.HOME, '.local', 'bin', 'ffmpeg');
-  }
-  return [...new Set(out)];
-}
-
-function listDirs(dir) {
-  try { return dir ? fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name) : []; } catch { return []; }
-}
-
-async function findInstalled({ env, platform, runFn = run } = {}) {
-  // review.cmd -NoFfmpeg sets this, to try setup as on a machine without ffmpeg.
-  if ((env || process.env).VPE_FFMPEG_SEARCH === 'off') return null;
-  for (const p of commonLocations(env, platform)) {
-    if (!fs.existsSync(p)) continue;
-    const v = await runFn(p, ['-hide_banner', '-version'], 10000);
-    if (v.code === 0) return p;
-  }
-  return null;
-}
-
-module.exports = { resolveLocal, findIn, unpack, ARCHIVE_RE, commonLocations, findInstalled };
+module.exports = { resolveLocal, findIn, unpack, ARCHIVE_RE };

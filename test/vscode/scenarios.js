@@ -77,11 +77,11 @@ async function runScenario(sc, ctx, attempt = 1, carry = { t0: Date.now(), retry
   let clockClosed = false; // a step still running after the budget ended the scenario must not charge a phase
   const phase = (p) => { if (!clockClosed) clock.to(p); };
   phase('launchMs');
-  const stripped = H.pathWithoutFfmpeg();
+  const noFf = H.noFfmpegEnv();
   const served = sc.thin && flag('--serve') && attempt === 1;
   const server = served ? require('./serve') : null;
   if (!served && flag('--serve')) await require('./serve').stop();
-  const vs = server ? await server.acquire(code) : new H.HiddenCode({ code, keep: flag('--keep'), tag: 'vpe3', trustedInput: sc.thin && sc.steps.some((step) => ['audio-clock', 'keybinding'].includes(step.case)), env: { PATH: stripped, ...(sc.env || {}) }, settings: sc.settings });
+  const vs = server ? await server.acquire(code) : new H.HiddenCode({ code, keep: flag('--keep'), tag: 'vpe3', trustedInput: sc.thin && sc.steps.some((step) => ['audio-clock', 'keybinding'].includes(step.case)), env: { ...noFf, ...(sc.env || {}) }, settings: sc.settings });
   // Log waits are timed per case (vs.meter, set below) by wrapping the instance's method; the class stays as it is.
   const rawWaitLog = vs.waitLog.bind(vs);
   vs.waitLog = (re, o) => {
@@ -148,7 +148,7 @@ async function runScenario(sc, ctx, attempt = 1, carry = { t0: Date.now(), retry
         for (const [k, v] of Object.entries(want)) if (JSON.stringify(applied[k]) !== JSON.stringify(v)) diff[k] = v;
         if (Object.keys(diff).length) await hook(vs, { settings: diff });
         applied = Object.fromEntries(Object.entries(want).filter(([, v]) => v !== null));
-        const env = { PATH: useFf ? process.env.PATH : stripped, ...(c.env || {}), ...(step.env || {}) };
+        const env = { ...noFf, ...(useFf ? { PATH: process.env.PATH } : {}), ...(c.env || {}), ...(step.env || {}) };
         const envDiff = {};
         for (const k of Object.keys(envApplied)) if (!(k in env)) envDiff[k] = null;
         for (const [k, v] of Object.entries(env)) if (envApplied[k] !== v) envDiff[k] = v;
@@ -222,7 +222,7 @@ async function runScenario(sc, ctx, attempt = 1, carry = { t0: Date.now(), retry
         try {
           const settingsKeys = [...new Set([...resetKeys, ...Object.keys(applied)])];
           await hook(vs, { resetState: { full: true, closeEditors: true, settingsKeys } });
-          await hook(vs, { env: { ...Object.fromEntries(Object.keys(envApplied).map((k) => [k, null])), PATH: stripped } });
+          await hook(vs, { env: { ...Object.fromEntries(Object.keys(envApplied).map((k) => [k, null])), ...noFf } });
         } catch { interrupted ??= sc.steps.at(-1); }
       }
       await vs.kill();

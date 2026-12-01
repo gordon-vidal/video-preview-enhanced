@@ -617,7 +617,7 @@
           "type": "string",
           "default": "",
           "scope": "machine",
-          "description": "Path to your own ffmpeg for native decoding. Empty: the one setup downloaded, then PATH."
+          "description": "Path to your own ffmpeg for native decoding. Empty: the one setup downloaded, then PATH, then where ffmpeg is usually installed."
         },
         "videoPreviewEnhanced.gpuDecoding": {
           "type": "boolean",

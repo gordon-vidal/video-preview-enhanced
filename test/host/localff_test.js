@@ -69,18 +69,6 @@ const fakeRun = async (cmd, args, ms) => {
     assert.strictEqual(fs.readdirSync(path.join(storage, 'ffmpeg-local')).length, before, 'a useless archive leaves nothing behind');
     const broken = put(path.join(work, 'broken.zip'), 'not a zip');
     await assert.rejects(localff.resolveLocal(broken, { run: fakeRun, storageDir: storage }), /could not unpack/);
-    // Setup looks in the usual install places before offering a download (winget package, Chocolatey).
-    const la = path.join(work, 'LocalAppData');
-    const pkgFf = put(path.join(la, 'Microsoft', 'WinGet', 'Packages', 'Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe', 'ffmpeg-9.0-full_build', 'bin', 'ffmpeg.exe'), 'ffmpeg');
-    const winEnv = { LOCALAPPDATA: la, ProgramData: path.join(work, 'ProgramData'), USERPROFILE: path.join(work, 'user'), ProgramFiles: path.join(work, 'PF'), SystemDrive: path.join(work, 'sys') };
-    assert.ok(localff.commonLocations(winEnv, 'win32').includes(pkgFf), 'winget package bin');
-    assert.strictEqual(await localff.findInstalled({ env: winEnv, platform: 'win32', runFn: fakeRun }), pkgFf);
-    // A file that isn't ffmpeg is skipped; nothing found gives null.
-    fs.writeFileSync(pkgFf, 'not ffmpeg');
-    assert.strictEqual(await localff.findInstalled({ env: winEnv, platform: 'win32', runFn: fakeRun }), null);
-    const choco = put(path.join(work, 'ProgramData', 'chocolatey', 'bin', 'ffmpeg.exe'), 'ffmpeg');
-    assert.strictEqual(await localff.findInstalled({ env: winEnv, platform: 'win32', runFn: fakeRun }), choco);
-    assert.ok(localff.commonLocations({ HOME: '/home/u' }, 'linux').includes(path.join('/opt/homebrew/bin', 'ffmpeg')));
     console.log('local ffmpeg: ok');
   } finally {
     fs.rmSync(work, { recursive: true, force: true });

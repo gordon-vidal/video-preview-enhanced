@@ -4,18 +4,21 @@
 // guessed from it produced no picture (src/native.js onGuessFailed); otherwise the stored GPUs choose
 // ffmpeg's method with nothing started. Mock vscode, ffmpeg on PATH (or VPE_FFMPEG); skipped without.
 const assert = require('assert');
+const os = require('os');
 const path = require('path');
 const ff = require('../../src/ffmpeg');
 const hardware = require('../../src/hardware');
+const { HostContext } = require('../../src/host-context');
 const native = require('../../src/native');
 const { load } = require('./mock_vscode');
 
 const clip = path.join(__dirname, '..', '..', 'media', 'probe', 'hevc_10_2160.mkv');
-const HW_KEY = hardware.gpuCacheKey();
+const HW_KEY = new HostContext({ remoteName: undefined, platform: process.platform, arch: process.arch, hostname: os.hostname() }).gpuKey;
 const DAY = 24 * 3600e3;
 
 let detects = 0;
-hardware.detect = async () => { detects++; return { os: 'win32', arch: 'x64', gpus: [{ vendor: 'nvidia', name: 'Test GPU', driver: '581.15' }], nvidiaDriver: null, vaapi: false }; };
+let detected = { os: 'win32', arch: 'x64', gpus: [{ vendor: 'nvidia', name: 'Test GPU', driver: '581.15' }], nvidiaDriver: null, vaapi: false, status: 'detected' };
+hardware.detect = async () => { detects++; return detected; };
 let guessFailed = null;
 const realOn = native.onGuessFailed;
 native.onGuessFailed = (fn) => { guessFailed = fn; realOn(fn); };
@@ -65,5 +68,13 @@ native.onGuessFailed = (fn) => { guessFailed = fn; realOn(fn); };
   r = await session({ os: 'win32', gpus, at: Date.now() - DAY }, () => guessFailed('cuda'));
   assert.strictEqual(r.n, 0, 'a recent record was detected again');
   assert.strictEqual(r.again, 1, 'a failed guessed method did not detect the GPUs again');
-  console.log('vendor detect: ok (recent record: no detection; none, 40 days old, no time, a failed guess: detected)');
+  // A detection where no command answered is no "no GPU": the stored record stays, and none is stored.
+  detected = { ...detected, gpus: [], status: 'unknown' };
+  const old = { os: 'win32', gpus, at: Date.now() - 40 * DAY };
+  r = await session(old);
+  assert.strictEqual(r.n, 1);
+  assert.deepStrictEqual(r.stored, old, 'a failed detection replaced the stored GPUs');
+  r = await session(null);
+  assert.strictEqual(r.stored, undefined, 'a failed detection was stored as "no GPU"');
+  console.log('vendor detect: ok (recent record: no detection; none, 40 days old, no time, a failed guess: detected; a failed detection: not stored)');
 })().catch((e) => { console.error(e); process.exit(1); });

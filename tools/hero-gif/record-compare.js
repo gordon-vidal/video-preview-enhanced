@@ -4,7 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { HiddenCode, findCode, pathWithoutFfmpeg, run, ROOT, MEDIA, sleep } = require('../../test/vscode/hidden');
+const { HiddenCode, findCode, run, ROOT, MEDIA, sleep } = require('../../test/vscode/hidden');
 const { Driver, WIN, ZOOM } = require('./record');
 const { compose } = require('./compose');
 

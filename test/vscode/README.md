@@ -46,7 +46,7 @@ runner waits for that owner to exit before starting VS Code. Run without `--serv
 hidden desktop) that runs several cases from `cases/` one after another, grouped by user journey. Before each
 case the runner closes all editors and, through the extension's test hook, sets that case's settings
 (`settings` hook), the extension host's environment (`env` hook: the `VPE_*` test switches, PATH with or
-without ffmpeg) and clears the stored state (`resetState`), so every case starts as on a fresh profile. A
+without ffmpeg, `VPE_FFMPEG_SEARCH=off` so the usual install folders are not searched) and clears the stored state (`resetState`), so every case starts as on a fresh profile. A
 step's `only` / `skip` (regex on the case's result names) leave out results that live in layer 2 or 4
 from the result list. Results are named `<scenario>/<case>/<result>`; the JSON goes to
 `out/scenarios-<time>.json`.
@@ -96,7 +96,7 @@ results say `retried`); twice in a row is a failure.
 | `seek-preview` | seek_preview, seek_preview_native | The seek-bar picture: hover, drag, release on the exact frame (WebAssembly and native) | 73 s, 2 |
 | `hdr` | hdr_output, hdr_output_forced, hdr_output_forced_native | HDR output: the display probe, tone mapping on SDR, Dolby Vision, PQ / HLG on an HDR canvas (built-in and native 10-bit) | 95 s, 15 |
 | `wheel-step` | wheel_step, wheel_step_native | Paused mouse-wheel steps on 4K HEVC 10-bit (2 s keyframe interval, about 45 Mbit/s) and the 4K PQ clip: rapid and slow notches back and forward land on exactly the frame (built-in, native, native HDR output) | about 150 s, 4 |
-| `onboarding` | onboarding-ffmpeg, onboarding | First video: the ffmpeg recommendation once (none with ffmpeg), the reminder for a slow 4K file, the decoder rule | 30 s, 5 |
+| `onboarding` | onboarding-ffmpeg, onboarding, onboarding-found | First video: the ffmpeg recommendation once (none with ffmpeg, also outside PATH), the reminder for a slow 4K file, the decoder rule | 33 s, 6 |
 | `url` | url_stream | Open Video URL: MP4, HLS (TS, fMP4, AES, qualities, subtitles), DRM and web pages refused, DASH and live need ffmpeg | 111 s, 14 |
 | `url-native` | url_stream_native, url_stream_native_mp4 | Open Video URL with ffmpeg: HLS, DASH, live, HEVC MP4 natively; H.264 MP4 stays on the GPU | 97 s, 9 |
 | `remote-stream` | remote_stream, remote_stream_long, remote_stream_fallback | Remote windows: formats the GPU decoder can't play are re-encoded to H.264 by ffmpeg; seeks, scrubbing, the quality ladder, pixel tools | 139 s, 11 |
@@ -130,7 +130,7 @@ WebGL2 losses, make 3 the default (`VPE_PARALLEL`, or the default in `scenarios.
 A module in `cases/<name>.js` exports `{ name, settings?, env?, ffmpeg?, run: async (vs, h) => [{ name, ok,
 problems }] }` (or an array of them); add it as a step to a scenario in `scenario_list.js` (and its sources).
 `ffmpeg: true` gives the extension native ffmpeg (`videoPreviewEnhanced.ffmpegPath` and PATH); otherwise the
-extension has none. `h` has `MEDIA, sleep, fwd, esc, openClip, closeClip, playClip, seconds, quick, ffmpeg,
+extension has none. `h` has `MEDIA, sleep, fwd, esc, openClip, closeClip, playClip, seconds, quick, ffmpeg, hook,
 scenario` (`h.scenario` is set in layer 3, unset in layer 4: measure only when it is unset); `vs` has
 `send(json)` (test hook commands, below), `mark()`, `lines`, `waitLog(re, { from, timeout })` and `cli(args)`.
 `lib.js` has the player handle: `lib.open(vs, h, lib.clip('s_h264.mp4'))`, `P.state()`, `P.seek(t)`,

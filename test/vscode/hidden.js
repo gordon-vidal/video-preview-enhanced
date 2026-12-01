@@ -51,6 +51,11 @@ function pathWithoutFfmpeg() {
     .join(path.delimiter);
 }
 
+/** The extension host's environment for "no ffmpeg": none on PATH, and no lookup where ffmpeg is usually installed. */
+function noFfmpegEnv() {
+  return { PATH: pathWithoutFfmpeg(), VPE_FFMPEG_SEARCH: 'off' };
+}
+
 function findFfmpeg() {
   const c = opt('--ffmpeg') || process.env.VPE_FFMPEG;
   if (c) return c;
@@ -288,4 +293,4 @@ function updaterRunning() {
 }
 
 
-module.exports = { HiddenCode, findCode, findFfmpeg, pathWithoutFfmpeg, saveGpuLogs, updaterRunning, openClip, closeClip, NO_WEBGL, STRIP, ROOT, MEDIA, OUT, sleep, fwd };
+module.exports = { HiddenCode, findCode, findFfmpeg, noFfmpegEnv, saveGpuLogs, updaterRunning, openClip, closeClip, NO_WEBGL, STRIP, ROOT, MEDIA, OUT, sleep, fwd };

@@ -7,8 +7,32 @@ const decide = require('../../src/decide');
 const remoteff = require('../../src/remoteff');
 const probe = require('../../src/probe');
 const { createOffers } = require('../../src/offers');
+const { HostContext } = require('../../src/host-context');
+const { FfmpegLocator } = require('../../src/ffmpeg-locator');
 
-function make({ remote, trusted = true, tools = null, config = {}, answers = [], probeRecord = false, probeRunning = false } = {}) {
+/** A locator that finds nothing by itself; the login shell answers when `release` is called. */
+function shellLocator(remoteName) {
+  let release;
+  const shell = new Promise((resolve) => { release = resolve; });
+  const pair = { ffmpeg: '/opt/media/bin/ffmpeg', ffprobe: '/opt/media/bin/ffprobe' };
+  const host = new HostContext({ remoteName, platform: 'linux', arch: 'x64', hostname: 'devbox' });
+  const locator = new FfmpegLocator({
+    host: () => host, env: { HOME: '/home/u' }, uid: 1000,
+    fs: {
+      stat: async (p) => (p === pair.ffmpeg || p === pair.ffprobe || `${pair.ffmpeg}/`.startsWith(p.replace(/\/?$/, '/'))
+        ? { isFile: p === pair.ffmpeg || p === pair.ffprobe, mode: 0o755, uid: 0 } : null),
+      realpath: async (p) => p, listDirs: async () => [],
+    },
+    check: async (ffmpeg) => (ffmpeg === pair.ffmpeg ? { ...pair, version: 'ffmpeg version 8.1' } : null),
+    setting: () => '', managed: () => null,
+    memory: { get: () => undefined, set: async () => {} },
+    loginShell: { find: async () => { await shell; return { kind: 'found', pair }; } },
+    log: () => {},
+  });
+  return { locator, release };
+}
+
+function make({ remote, trusted = true, tools = null, locator = null, config = {}, answers = [], probeRecord = false, probeRunning = false } = {}) {
   const store = new Map();
   const globalState = { get: (k) => store.get(k), update: async (k, v) => { store.set(k, v); } };
   const shown = [];
@@ -34,7 +58,7 @@ function make({ remote, trusted = true, tools = null, config = {}, answers = [],
   const offers = createOffers({
     vscode, globalState, log: (m) => logs.push(m), decide, probe, remoteff,
     setup: { downloadSizeMB: (os, arch) => (os ? `${os}-${arch}-80` : '90') },
-    tools: async () => { calls.toolsCalls++; return tools; },
+    settledTools: async () => { calls.toolsCalls++; return locator ? locator.settled() : tools; },
     config: () => ({ gpuDecoding: true, decoder: 'auto', transcode: 'auto', ...config }),
     probeRecordFor: () => (probeRecord ? { complete: true } : null),
     probeRunning: () => probeRunning,
@@ -43,7 +67,8 @@ function make({ remote, trusted = true, tools = null, config = {}, answers = [],
     setupFfmpeg: () => { calls.setup++; },
     downloadRemoteFfmpeg: async () => { calls.download++; },
     openSettings: (id) => { calls.settings.push(id); },
-    hostPlatform: () => 'linux', hostArch: () => 'x64', hostname: () => 'devbox', sessions,
+    hostPlatform: () => 'linux', hostArch: () => 'x64', sessions,
+    host: () => new HostContext({ remoteName: env.remote, platform: 'linux', arch: 'x64', hostname: 'devbox' }),
   });
   return { offers, store, shown, calls, logs, post, env, gates, state: globalState };
 }
@@ -231,7 +256,7 @@ const sample = { ratio: 0.4, native: false };
   assert.deepStrictEqual(t.shown[0].slice(1), ['Download ffmpeg', 'Not now', "Don't Show Again"]);
   assert.strictEqual(t.calls.download, 1);
   assert.match(t.logs[0], /\[a\.mp4\] hevc decodes in WebAssembly and devbox has no ffmpeg: offering the download/);
-  const key = remoteff.remoteKey('ssh-remote');
+  const key = 'ssh-remote:devbox';
   assert.strictEqual(t.store.get(remoteff.OFFER_KEY)[key].answer, 'download');
   await t.offers.maybeOfferRemoteFfmpeg(sess, { codec: 'hevc' });
   assert.strictEqual(t.shown.length, 1, 'once per remote and session');
@@ -275,6 +300,21 @@ const sample = { ratio: 0.4, native: false };
   t.env.hang = false; t.gates[0](remoteff.OFFER_LATER); await Promise.all([p1, p2]);
   assert.strictEqual(t.shown.length, 1);
   assert.strictEqual(t.offers.popupPending(), false);
+
+  // The login shell (WSL, Remote-SSH) answers after tools(): the offers wait for it rather than ask about a missing ffmpeg.
+  for (const [remote, ask] of [['wsl', (o) => o.maybeOnboard()], ['ssh-remote', (o) => o.maybeOfferRemoteFfmpeg(sess)]]) {
+    const { locator, release } = shellLocator(remote);
+    t = make({ remote, locator, answers: [decide.ONBOARD_SETUP, remoteff.OFFER_DOWNLOAD] });
+    const asking = ask(t.offers);
+    await new Promise((r) => setTimeout(r, 20));
+    assert.strictEqual(locator.state.kind, 'missing', `${remote}: tools() answered before the shell`);
+    assert.strictEqual(t.shown.length, 0, `${remote}: no popup while the shell is still looking`);
+    release();
+    await asking;
+    assert.strictEqual(locator.state.kind, 'found');
+    assert.deepStrictEqual([t.shown.length, t.calls.setup, t.calls.download], [0, 0, 0], `${remote}: the shell found ffmpeg, nothing offered`);
+    locator.dispose();
+  }
 
   // ---- Live transcode: no pop-up (it is automatic; the player's own UI says so) ----
   assert.strictEqual(t.offers.maybeInformTranscode, undefined, 'the one-time Live transcode notice is gone');

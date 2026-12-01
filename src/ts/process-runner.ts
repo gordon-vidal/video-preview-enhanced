@@ -1,5 +1,6 @@
 import { spawn as nodeSpawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
 import { win32 } from 'node:path';
+import type { Disposable } from './disposable';
 
 export type RunOutcome =
   | { readonly kind: 'exited'; readonly code: number | null; readonly signal: NodeJS.Signals | null }
@@ -255,7 +256,7 @@ function asError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
 }
 
-export class ProcessRunner {
+export class ProcessRunner implements Disposable {
   private readonly running = new Set<ProcessRun>();
   private disposed = false;
 

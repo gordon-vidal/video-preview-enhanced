@@ -1,12 +1,7 @@
 'use strict';
 
 const fs = require('fs');
-const os = require('os');
 const { run } = require('./ffmpeg');
-
-function gpuCacheKey(remoteName, hostname = os.hostname(), platform = process.platform) {
-  return 'videoPreviewEnhanced.gpus@' + JSON.stringify([remoteName || 'local', platform, hostname]);
-}
 
 function vendorOf(text) {
   const t = String(text).toLowerCase();
@@ -39,7 +34,7 @@ function makeGpu(name, vendorText, driverVersion, pciVendor) {
   return gpu;
 }
 
-function parseRegistryGpus(outputs) {
+function registryAdapters(outputs) {
   const byKey = new Map();
   for (const value of REG_VALUES) {
     let key = null;
@@ -53,9 +48,12 @@ function parseRegistryGpus(outputs) {
       }
     }
   }
+  return [...byKey.keys()].sort().map((key) => byKey.get(key));
+}
+
+function parseRegistryGpus(outputs) {
   const gpus = [];
-  for (const key of [...byKey.keys()].sort()) {
-    const e = byKey.get(key);
+  for (const e of registryAdapters(outputs)) {
     const pci = /ven_([0-9a-f]{4})/i.exec(e.MatchingDeviceId || '');
     const gpu = makeGpu(e.DriverDesc, e.ProviderName, e.DriverVersion, pci && pci[1].toLowerCase());
     if (gpu) gpus.push(gpu);
@@ -68,21 +66,22 @@ async function windowsGpusFromRegistry() {
   const rs = await Promise.all(REG_VALUES.map((v) => run('reg.exe', ['query', REG_CLASS_KEY, '/s', '/v', v], 5000)));
   const outputs = {};
   REG_VALUES.forEach((v, i) => { outputs[v] = rs[i] && rs[i].code === 0 ? rs[i].stdout : ''; });
-  return parseRegistryGpus(outputs);
+  return { gpus: parseRegistryGpus(outputs), answered: registryAdapters(outputs).some((e) => e.DriverDesc) };
 }
 
 async function windowsGpusFromPowerShell() {
   const r = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
     'Get-CimInstance Win32_VideoController | Select-Object Name,AdapterCompatibility,DriverVersion | ConvertTo-Json -Compress'], 15000);
-  let list = [];
-  try { list = JSON.parse(r.stdout || '[]'); } catch { list = []; }
+  let list;
+  try { list = r.code === 0 ? JSON.parse(r.stdout || '[]') : null; } catch { list = null; }
+  if (list === null) return { gpus: [], answered: false };
   if (!Array.isArray(list)) list = [list];
   const gpus = [];
   for (const g of list) {
     const gpu = g && makeGpu(g.Name, g.AdapterCompatibility, g.DriverVersion);
     if (gpu) gpus.push(gpu);
   }
-  return gpus;
+  return { gpus, answered: true };
 }
 
 const SYS_PCI = '/sys/bus/pci/devices';
@@ -94,7 +93,7 @@ const VENDOR_NAMES = { nvidia: 'NVIDIA', intel: 'Intel', amd: 'AMD', qualcomm: '
 function sysfsGpus(fsi) {
   const gpus = [];
   let devices = [];
-  try { devices = fsi.readdirSync(SYS_PCI).sort(); } catch { return gpus; }
+  try { devices = fsi.readdirSync(SYS_PCI).sort(); } catch { return null; }
   for (const d of devices) {
     try {
       if (!/^0x03/i.test(String(fsi.readFileSync(`${SYS_PCI}/${d}/class`, 'utf8')).trim())) continue;
@@ -113,13 +112,17 @@ function parseNvidiaSmi(text) {
 async function linuxHardware(hw, io) {
   const tryRun = async (cmd, args, ms) => { try { return await io.run(cmd, args, ms); } catch { return null; } };
   const r = await tryRun('lspci', ['-mm'], 5000);
+  let answered = !!r && r.code === 0;
   for (const line of ((r && r.stdout) || '').split('\n')) {
     if (!/VGA|3D controller|Display controller/i.test(line)) continue;
     const name = line.split('"').filter((x, i) => i % 2 === 1).slice(1, 3).join(' ');
     hw.gpus.push({ vendor: vendorOf(name), name, driver: '' });
   }
   const fromSysfs = !hw.gpus.length;
-  if (fromSysfs) hw.gpus.push(...sysfsGpus(io.fs));
+  if (fromSysfs) {
+    const bus = sysfsGpus(io.fs);
+    if (bus) { answered = true; hw.gpus.push(...bus); }
+  }
   try {
     const v = io.fs.readFileSync('/proc/driver/nvidia/version', 'utf8');
     const m = /Kernel Module\s+(?:for \S+\s+)?([\d.]+)/.exec(v);
@@ -133,6 +136,7 @@ async function linuxHardware(hw, io) {
     if (wsl && (!s || s.code === -1)) s = await tryRun(WSL_SMI, args, 10000);
     const smi = s && s.code === 0 ? parseNvidiaSmi(s.stdout) : null;
     if (smi) {
+      answered = true;
       hw.nvidiaDriver = smi.driver;
       const nv = hw.gpus.find((g) => g.vendor === 'nvidia');
       if (!nv) hw.gpus.push({ vendor: 'nvidia', name: smi.name, driver: smi.driver });
@@ -140,27 +144,39 @@ async function linuxHardware(hw, io) {
     }
   }
   try { hw.vaapi = io.fs.existsSync('/dev/dri/renderD128'); } catch { hw.vaapi = false; }
+  return answered;
 }
 
+/** `status`: 'unknown' when no source answered, so an empty `gpus` is no "no GPU" (do not store it as one). */
 async function detect(io = {}) {
-  const hw = { os: process.platform, arch: process.arch, gpus: [], nvidiaDriver: null, vaapi: false };
+  const hw = { os: process.platform, arch: process.arch, gpus: [], nvidiaDriver: null, vaapi: false, status: 'unknown' };
+  let answered = false;
   try {
     if (process.platform === 'win32') {
-      let gpus = [];
-      try { gpus = await windowsGpusFromRegistry(); } catch { gpus = []; }
-      if (!gpus.length) gpus = await windowsGpusFromPowerShell();
+      let reg = { gpus: [], answered: false };
+      try { reg = await windowsGpusFromRegistry(); } catch {}
+      answered = reg.answered;
+      let gpus = reg.gpus;
+      if (!gpus.length) {
+        const ps = await windowsGpusFromPowerShell();
+        gpus = ps.gpus;
+        answered = answered || ps.answered;
+      }
       hw.gpus.push(...gpus);
     } else if (process.platform === 'linux') {
-      await linuxHardware(hw, { run: io.run || run, fs: io.fs || fs });
+      answered = await linuxHardware(hw, { run: io.run || run, fs: io.fs || fs });
     } else if (process.platform === 'darwin') {
       const r = await run('system_profiler', ['SPDisplaysDataType', '-json'], 15000);
       try {
-        for (const g of JSON.parse(r.stdout).SPDisplaysDataType || []) {
+        const list = JSON.parse(r.stdout).SPDisplaysDataType || [];
+        answered = r.code === 0;
+        for (const g of list) {
           hw.gpus.push({ vendor: vendorOf(`${g.spdisplays_vendor || ''} ${g.sppci_model || g._name}`), name: g.sppci_model || g._name, driver: '' });
         }
       } catch {}
     }
   } catch {}
+  hw.status = answered ? 'detected' : 'unknown';
   const nv = hw.gpus.find((g) => g.vendor === 'nvidia');
   if (nv && !hw.nvidiaDriver && /^\d+\.\d+$/.test(nv.driver)) hw.nvidiaDriver = nv.driver;
   if (nv && hw.nvidiaDriver) nv.driver = hw.nvidiaDriver;
@@ -197,4 +213,4 @@ async function testEncoders(ffmpeg, encoders) {
   return results;
 }
 
-module.exports = { gpuCacheKey, detect, candidateEncoders, testEncoders, nvidiaFromWindowsVersion, parseRegistryGpus };
+module.exports = { detect, candidateEncoders, testEncoders, nvidiaFromWindowsVersion, parseRegistryGpus };

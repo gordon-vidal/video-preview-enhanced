@@ -1,3 +1,5 @@
+import type { Disposable } from './disposable';
+
 const OVERRIDES = {
   'breadcrumbs.enabled': false,
   'window.commandCenter': false,
@@ -24,14 +26,10 @@ export interface FullscreenViewer {
   post(event: FullscreenEvent): void;
 }
 
-interface Subscription {
-  dispose(): void;
-}
-
 export interface WorkbenchPort {
   activeViewer(): FullscreenViewer | null | undefined;
-  onChange(listener: () => Promise<void>): Subscription;
-  onSavedChange(listener: () => Promise<void>): Subscription;
+  onChange(listener: () => Promise<void>): Disposable;
+  onSavedChange(listener: () => Promise<void>): Disposable;
   getGlobal(key: Setting): Value;
   getGlobal(key: typeof SAVED): Snapshot | undefined;
   updateGlobal(key: Setting, value: Value): PromiseLike<void>;
@@ -47,7 +45,7 @@ export class FullscreenController {
   private viewer: FullscreenViewer | undefined;
   private pending: FullscreenViewer | undefined;
   private disposed = false;
-  private readonly events: Subscription[];
+  private readonly events: Disposable[];
 
   constructor(private readonly workbench: WorkbenchPort, private readonly report: (error: unknown) => void) {
     this.events = [

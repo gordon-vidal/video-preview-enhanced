@@ -8,6 +8,17 @@ The built-in decoder uses VS Code's GPU decoder only for H.264 and VP8: VS Code'
 - **Use an ffmpeg you already have:** pick `ffmpeg.exe`, a folder with an unpacked build (its `bin/` is found), or a downloaded `.zip` / `.7z` (unpacked for you). It must run and have ffprobe next to it. Saved in `videoPreviewEnhanced.ffmpegPath`.
 - **Install with your package manager** (`winget`, `brew`, `apt` and others; may need admin rights).
 
+### Where ffmpeg is found
+
+The first of these that runs (`ffmpeg -version` and ffprobe next to it) is used:
+
+1. `videoPreviewEnhanced.ffmpegPath`, then the build setup downloaded. If one of these is set but does not run, no other ffmpeg is used and **Show Log** says so.
+2. ffmpeg and ffprobe on PATH.
+3. Where ffmpeg is usually installed, for when VS Code's PATH misses it (a PATH set only in an interactive shell on a remote host, a Remote-SSH server that skips `~/.bashrc`). The folder found is remembered for the next window, and **Show Log** names it (`[found: <folder>]`):
+   - Windows: winget (`%LOCALAPPDATA%\Microsoft\WinGet\Links` and its packages), Scoop, `C:\Program Files\ffmpeg\bin`. `C:\ffmpeg` and Chocolatey's folder under `C:\ProgramData` are never used by themselves, because another user of the PC could have put ffmpeg there: **Set Up Optional ffmpeg** asks first (**Use** saves it in `videoPreviewEnhanced.ffmpegPath`, **Download instead** downloads a build).
+   - macOS and Linux: Homebrew, MacPorts, `/usr/local/bin`, `/usr/bin`, Linuxbrew, Nix, `~/.local/bin`, `~/bin`, `$CONDA_PREFIX/bin`, jellyfin-ffmpeg, and the snap last. A file (or the file a link points to) is skipped when users other than you and root can write to it or to a folder above it.
+   - In WSL and remote windows, the PATH of your login shell too (bash, zsh, fish, tcsh and other sh-like shells, with `~/.profile`, `~/.bashrc`, `~/.zshrc` and the like): it is read in the background for up to 10 seconds, so a video never waits for it, and when it finds ffmpeg, open videos reload with it. The first-video popup and the remote download offer wait for it. **Show Log** says why it found nothing.
+
 **When you open a video** without ffmpeg (once per VS Code session), a notification recommends it: **Set up ffmpeg** opens the setup above (download portable ffmpeg, or use one you already have); **Not now** asks again next session; **Don't Show Again** keeps the built-in decoder for good (H.264 and VP8 still play on the GPU) and also silences the slow-playback reminder. Not in Remote-SSH, container or Restricted Mode windows.
 
 **When the built-in decoder falls behind** for a few seconds and no ffmpeg is installed, a small notification suggests the setup with **Set up**, **Not now** (asks again after a week at the earliest) and **Don't Show Again**. It reports the current file's decoding speed and estimates the ffmpeg gain from a local ffmpeg test when available. The fallback estimates below come from an earlier decode-only run reported on 2026-11-19 (i7-9700K, RTX 4070, ffmpeg 9.0.2, clips in `test/media`). That run timed the WebAssembly decoder outside VS Code. The notification says "likely real time" when the CPU estimate reaches the clip's frame rate.
