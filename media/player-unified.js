@@ -210,21 +210,50 @@
     return same ? ws : next;
   }
 
+  /** What a page made, released newest first; the stops run before any release, so no tick reaches a released part. */
+  function createUndo() {
+    /** @type {(() => void)[]} */
+    const releases = [];
+    /** @type {(() => void)[]} */
+    const stops = [];
+    /** @param {(() => void)[]} list @param {unknown[]} errors */
+    const drain = (list, errors) => {
+      for (let release = list.pop(); release; release = list.pop()) {
+        try { release(); } catch (error) { errors.push(error); }
+      }
+      return errors;
+    };
+    return {
+      /** @param {() => void} release */
+      add(release) { releases.push(release); },
+      /** @param {() => void} stop */
+      onStop(stop) { stops.push(stop); },
+      stop: () => drain(stops, []),
+      release: () => drain(releases, drain(stops, [])),
+    };
+  }
+  /** @typedef {ReturnType<typeof createUndo>} Undo */
+
   /** @param {BootEnv} env */
   function boot(env = {}) {
-    const ctx = openPage(env);
-    /** @type {(() => void)[]} */
-    const undo = [() => ctx.host.dispose(), () => ctx.platform.dispose()];
+    const undo = createUndo();
+    /** @type {{ dispose(): void } | null} */
+    let platform = null;
     try {
+      const ctx = openPage(env, undo);
+      platform = ctx.platform;
       return startPage(ctx, undo);
     } catch (error) {
-      for (const release of undo.splice(0).reverse()) { try { release(); } catch {} }
+      undo.stop();
+      // A page that never finished starting saves nothing: its platform goes before the view's last save.
+      try { if (platform) platform.dispose(); } catch {}
+      undo.release();
       throw error;
     }
   }
 
-  /** @param {BootEnv} env */
-  function openPage(env) {
+  /** @param {BootEnv} env @param {Undo} undo */
+  function openPage(env, undo) {
     const G = /** @type {any} */ (globalThis);
     const win = env.win || G.window;
     const doc = env.doc || (win && win.document);
@@ -246,18 +275,20 @@
 
     /** @type {HostAdapter & { post: (msg: any) => void }} */
     const host = new Session.VsCodeWebviewPort({ vscode, win: win || null, page: cfg.page, boot: cfg.boot });
+    undo.add(() => host.dispose());
     const location = win && win.location ? win.location : null;
     /** @type {any} */
     const platform = new Session.VsCodePagePlatform({
       port: host, timers: win || G, win, doc, origin: location ? location.origin : undefined,
       goto: cfg.goto, fragment: location ? location.hash : null, folderCarry: cfg.railCarry,
     });
+    undo.add(() => platform.dispose());
     return { env, G, win, doc, vscode, cfg, S, EngineApi, UiApi, widgets, W, clock, canFrame, host, platform };
   }
 
   /**
    * @param {ReturnType<typeof openPage>} ctx
-   * @param {(() => void)[]} undo What a throw before the page is up releases, newest last.
+   * @param {Undo} undo Every part is added as it is made: dispose and a throwing boot release the same list.
    */
   function startPage(ctx, undo) {
     const { env, G, win, doc, vscode, cfg, S, EngineApi, UiApi, widgets, W, clock, canFrame, host, platform } = ctx;
@@ -280,6 +311,16 @@
     /** @type {Map<string, any>} */
     const players = new Map();
     let disposed = false;
+    let tickPending = false;
+    let raf = 0;
+    undo.onStop(() => {
+      disposed = true;
+      if (raf) clock.cancelFrame(raf);
+      raf = 0;
+      tickPending = false;
+    });
+    undo.add(() => { for (const x of [sync, compositor]) if (x && typeof x.dispose === 'function') x.dispose(); });
+    undo.add(() => { for (const id of [...players.keys()]) disposePlayer(id); });
     let opened = false;
 
     /** @type {Map<string, any>} */
@@ -750,8 +791,6 @@
     let tickTime = 0;
 
     const loopStats = { frames: 0, rests: 0 };
-    let tickPending = false;
-    let raf = 0;
     const frame = (/** @type {number} */ now) => {
       raf = 0;
       if (disposed || !ui) { tickPending = false; return; }
@@ -842,6 +881,7 @@
       scheduleTick, grabExact, exactKeyOf, exactUsable,
     });
     const { exactHost, pixelHost, xrayHost, scopesHost, chaptersOf, pictureClientRect } = tools;
+    for (const toolHost of [scopesHost, pixelHost, xrayHost]) undo.add(() => toolHost.dispose());
     const audioTracks = pageModules.subs.create({ S, win, players, syncApi, toast, log, getUi, getAdapter });
     const { soundIdNow, wrapControls } = audioTracks;
 
@@ -891,7 +931,7 @@
       Promise.resolve().then(() => { subsRenderQueued = false; renderSubs(); });
     }
     const playerSession = UiApi.createDesktopSession({ host, engine, win, widgets: { VpeSession: W('VpeSession') } });
-    undo.push(() => playerSession.dispose());
+    undo.add(() => playerSession.dispose());
     const savedPage = platform.state.load();
     const start = new (W('VpeSession').StartTarget)({
       link: platform.launch.link, hostSaved: cfg.savedPos, session: playerSession, clock: startClock,
@@ -905,6 +945,7 @@
       log, scheduleTick, loopStats, tickPending: () => tickPending, debugRestored, getUi, getAdapter, isDisposed,
       ...tools,
     });
+    undo.add(() => probes.dispose());
     const uiWidgets = W('VpeControls') ? { ...widgets, VpeControls: wrapControls(W('VpeControls')) } : widgets;
     const view = UiApi.mountDesktop({
       doc, win, stateApi: S, engine, host, transport, widgets: uiWidgets, initial,
@@ -912,7 +953,7 @@
       tickMs: 0, onChange, onIntent, playbackState: playback.state, session: playerSession,
       inspectWidgets: { scopes: scopesHost, inspector: pixelHost, xray: xrayHost },
     }, doc.body);
-    undo.push(() => view.dispose());
+    undo.add(() => view.dispose());
     ui = view.mounted.api;
     start.begin();
     onIntent(S.getTab(ui.getState()), 0, 'prefs');
@@ -1096,33 +1137,22 @@
 
     function dispose() {
       if (disposed) return;
-      // Before disposed = true (reportPos no-ops after): while playing it was sent at most every 2 s.
+      // Before the stop (reportPos no-ops after): while playing it was sent at most every 2 s.
       try { reportPos(true); } catch {}
-      disposed = true;
-      if (raf) clock.cancelFrame(raf);
-      raf = 0;
-      tickPending = false;
-      offPlatform();
-      if (win && typeof win.removeEventListener === 'function') win.removeEventListener('resize', onResize);
-      try { probes.dispose(); } catch {}
-      scopesHost.dispose();
-      pixelHost.dispose();
-      xrayHost.dispose();
-      for (const id of [...players.keys()]) disposePlayer(id);
-      for (const x of [sync, compositor]) if (x && typeof x.dispose === 'function') { try { x.dispose(); } catch {} }
-      try { view.dispose(); } catch {}
-      try { playerSession.dispose(); } catch {}
-      platform.dispose();
-      host.dispose();
+      const errors = undo.release();
+      if (errors.length) throw errors[0];
     }
-    const offPlatform = platform.subscribe((e) => {
+    undo.add(platform.subscribe((e) => {
       if (e.type === 'pageHide') dispose();
       else if (e.type === 'goto') landOn(() => start.follow(e.link));
       // A hidden webview may be discarded without a pagehide: report the position when it hides.
       else if (e.type === 'hidden' && !disposed) reportPos(true);
-    });
+    }));
     function onResize() { if (!disposed) { renderSubs(); pixelHost.refresh(); } }
-    if (win && typeof win.addEventListener === 'function') win.addEventListener('resize', onResize);
+    if (win && typeof win.addEventListener === 'function') {
+      win.addEventListener('resize', onResize);
+      undo.add(() => win.removeEventListener('resize', onResize));
+    }
 
     platform.ready();
 

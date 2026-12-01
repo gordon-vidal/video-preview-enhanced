@@ -238,8 +238,9 @@ test('a boot that throws: the session it made is disposed, and the platform and 
     page.open().settle();
     order.length = 0;
     assert.throws(() => page.reboot(), /mount failed/);
-    assert.deepStrictEqual(order.filter((x) => x !== 'pos'), ['view', 'session', 'platform', 'port', 'session', 'platform', 'port'],
-      'the old page, then what the failed boot had made, newest first');
+    assert.deepStrictEqual(order.filter((x) => x !== 'pos'),
+      ['view', 'session', 'platform', 'port', 'platform', 'session', 'platform', 'port'],
+      'the old page, then the platform of the failed boot (a page that never started saves nothing), then the rest newest first');
     assert.strictEqual(sessions[1].receive({ type: 'toast', text: 'late' }), null, 'the session of the failed boot is disposed');
     assert.deepStrictEqual(page.listenerDiff(), [], 'no pagehide, visibilitychange or message listener is left');
     take(page);
@@ -247,6 +248,51 @@ test('a boot that throws: the session it made is disposed, and the platform and 
     page.dom.win.fire('pagehide');
     assert.deepStrictEqual(take(page), []);
   });
+});
+
+/** Boot env changes that make the second boot throw in its platform's constructor, its host connect or its ready. */
+const failAt = (at, order, boots) => (env) => {
+  const e = spyDisposes(order)(env);
+  const second = ++boots.n === 2;
+  const Base = e.widgets.VpeSession;
+  const boom = () => { throw new Error(`${at} failed`); };
+  return {
+    ...e,
+    widgets: {
+      ...e.widgets,
+      VpeSession: {
+        ...Base,
+        VsCodePagePlatform: class extends Base.VsCodePagePlatform {
+          constructor(o) { if (second && at === 'platform') boom(); super(o); }
+          ready() { if (second && at === 'ready') boom(); super.ready(); }
+        },
+        VsCodeWebviewPort: class extends Base.VsCodeWebviewPort {
+          connect(l) { if (second && at === 'connect' && l) boom(); super.connect(l); }
+        },
+      },
+    },
+  };
+};
+
+test('a boot that throws anywhere: nothing runs on, nothing listens, the saved position stays', () => {
+  for (const at of ['platform', 'connect', 'ready']) {
+    const order = [];
+    const boots = { n: 0 };
+    withPage(`boot-throws-${at}`, { clips: [clip('A', 30, 300)], bootEnv: failAt(at, order, boots) }, (page) => {
+      page.open().settle();
+      page.act('seek', 120);
+      page.settle();
+      const storage = page.app.host.storage;
+      order.length = 0;
+      assert.throws(() => page.reboot(), new RegExp(`${at} failed`));
+      assert.strictEqual(order[order.length - 1], 'port', `${at}: the failed boot's port goes last: ${order}`);
+      assert.strictEqual(storage.getState().time, 4, `${at}: a page that never finished starting saves nothing`);
+      assert.deepStrictEqual(page.listenerDiff(), [], `${at}: no listener is left`);
+      page.advance(1000);
+      assert.deepStrictEqual({ timers: page.clock.pending(), frames: page.clock.pendingFrames() }, { timers: 0, frames: 0 },
+        `${at}: no timer or frame runs on`);
+    });
+  }
 });
 
 test('restore: a new page reads the saved prefs and resumes at the saved time', () => {
