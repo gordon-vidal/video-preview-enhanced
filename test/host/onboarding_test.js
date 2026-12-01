@@ -2,9 +2,10 @@
 // node test/run.js unit --grep onboarding: the "no ffmpeg" prompt in the extension (src/setup-prompt.js through
 // src/extension.js, with the mock vscode): asked whenever a video opens while no ffmpeg is found, with "Set up ffmpeg"
 // (runs the setup list) and "Don't Show Again" (final); closing it asks again on the next open; videos opening while it
-// shows add none; SSH windows ask about the host; never in untrusted windows, nor when ffmpeg is found (VPE_FFMPEG or
-// PATH; skipped without one), also when set up outside the extension after a miss; the setup guide's Skip declines it
-// (in a remote window for that host); the player's own "Set up ffmpeg" offer follows the same answer (WSL included).
+// shows add none, the next video in a folder (a new tab) asks; SSH windows ask about the host; never in untrusted
+// windows, nor when ffmpeg is found (VPE_FFMPEG or PATH; skipped without one), also when set up outside the extension
+// after a miss; the setup guide's Skip declines it (in a remote window for that host); the player's own "Set up ffmpeg"
+// offer follows the same answer (WSL included).
 const assert = require('assert');
 const path = require('path');
 const setup = require('../../src/setup');
@@ -99,6 +100,25 @@ async function start({ answer, hang = false, remote, trusted = true, settings = 
   assert.ok(x.setupRan(), 'Set up: the setup flow');
   assert.strictEqual(x.h.context.globalState.get(ffprompt.LOCAL_KEY).choice, 'ffmpeg');
   s.panel.dispose(); x.h.dispose();
+
+  // Folder ›: the next video opens in a new tab of its own (vscode.openWith), which asks like any opened video.
+  const FOLDER_NEXT_ASKS = true;
+  x = await start({ answer: undefined });
+  s = await x.openOne();
+  const nextTabs = [];
+  const execute = x.h.vscode.commands.executeCommand;
+  x.h.vscode.commands.executeCommand = async (id, ...a) => {
+    if (id !== 'vscode.openWith') return execute(id, ...a);
+    const tab = x.h.open(a[0]);
+    nextTabs.push(tab);
+    return tab.send({ type: 'ready' });
+  };
+  await s.send({ type: 'neighbour', d: 1, rail: { open: true, width: 260, onEnd: 'next' } });
+  for (let i = 0; i < 100 && !nextTabs.length; i++) await wait(20);
+  await nextTabs[0].until((p) => p.some((m) => m.type === 'sessionState'), 15000);
+  for (let i = 0; i < 40 && x.shown.filter(isPrompt).length < 2; i++) await wait(25);
+  assert.strictEqual(x.shown.filter(isPrompt).length, FOLDER_NEXT_ASKS ? 2 : 1, 'folder ›: the next video');
+  nextTabs[0].panel.dispose(); s.panel.dispose(); x.h.dispose();
 
   // An SSH window asks about the host; an untrusted one never asks.
   x = await start({ remote: 'ssh-remote' });
