@@ -145,11 +145,16 @@ class SetupPromptSpec {
   }
   async record(host, answer) {
     if (host.kind !== "remote") {
-      await this.storeLocal(answer === "setUp" ? "ffmpeg" : answer === "never" ? "builtin" : "dismissed");
+      const stored = this.deps.store.get(LOCAL_KEY);
+      if (answer === "never") await this.storeLocal("builtin");
+      else if (record(stored)["choice"] === "builtin") return;
+      else if (answer === "setUp") await this.storeLocal("ffmpeg");
+      else if (stored === void 0) await this.storeLocal("dismissed");
       return;
     }
     if (answer === "closed") return;
     const next = { ...record(this.deps.store.get(REMOTE_KEY)) };
+    if (answer === "setUp" && record(next[host.hostKey])["never"] === true) return;
     next[host.hostKey] = { at: this.now(), answer: answer === "setUp" ? "setup" : "never", never: answer === "never" };
     const rank = (key) => {
       const r = record(next[key]);

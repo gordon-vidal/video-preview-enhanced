@@ -266,6 +266,44 @@ const cases = {
     await asking;
   },
 
+  async 'a later answer never undoes a stored decline: two prompts, one store'() {
+    const store = new Map();
+    const a = make({ store });
+    const { result: first } = await opened(a);
+    a.advance(STALE_MS);
+    const { result: second } = await opened(a, 'b.mp4');
+    const b = make({ store });
+    const { result: other } = await opened(b);
+    assert.strictEqual(a.shown.length + b.shown.length, 3, 'a parked prompt in this window, a newer one, one in another window');
+    a.shown[0].answer(NEVER);
+    await first;
+    a.shown[1].answer(undefined);
+    await second;
+    assert.strictEqual(store.get(LOCAL_KEY).choice, 'builtin', '× in this window');
+    b.shown[0].answer(SET_UP);
+    assert.strictEqual(await other, 'setUp', 'the setup still runs');
+    assert.strictEqual(store.get(LOCAL_KEY).choice, 'builtin', '"Set up ffmpeg" in another window');
+    assert.strictEqual(await make({ store }).prompt.ask(), 'skipped');
+
+    const set = new Map([[LOCAL_KEY, { at: 1, choice: 'ffmpeg' }]]);
+    const t = make({ store: set });
+    const { result: closed } = await opened(t);
+    t.shown[0].answer(undefined);
+    await closed;
+    assert.strictEqual(set.get(LOCAL_KEY).choice, 'ffmpeg', '× only writes "dismissed" when nothing is stored');
+
+    const remote = new Map();
+    const r1 = make({ remote: 'ssh-remote', store: remote });
+    const r2 = make({ remote: 'ssh-remote', store: remote });
+    const { result: r1asking } = await opened(r1);
+    const { result: r2asking } = await opened(r2);
+    r1.shown[0].answer(NEVER);
+    await r1asking;
+    r2.shown[0].answer(SET_UP);
+    await r2asking;
+    assert.strictEqual(remote.get(REMOTE_KEY)['ssh-remote:devbox'].never, true, 'remote: "Set up ffmpeg" keeps the decline for the host');
+  },
+
   async 'earlier answers: "Don\'t Show Again" survives, also the old slow-playback hint\'s; "Not now" does not'() {
     const skip = [
       [undefined, [LOCAL_KEY, { at: 1, choice: 'builtin' }]],
