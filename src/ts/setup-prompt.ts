@@ -1,5 +1,5 @@
 import type { Disposable } from './disposable';
-import type { CheckedTools } from './ffmpeg-locator';
+import type { CheckedTools, LocatorState } from './ffmpeg-locator';
 import type { HostContext } from './host-context';
 
 export const LOCAL_KEY = 'videoPreviewEnhanced.onboarding';
@@ -49,6 +49,8 @@ export interface PromptSettings {
 }
 
 export interface ToolsLookup {
+  readonly state: { readonly kind: LocatorState<CheckedTools>['kind'] };
+  refresh(): void;
   /** Also waits for background lookups (the login shell). */
   settled(): Promise<CheckedTools | null>;
   tools(): Promise<CheckedTools | null>;
@@ -192,6 +194,11 @@ export class SetupPromptSpec {
     };
   }
 
+  async installed(): Promise<boolean> {
+    this.lookAgainIfMissing();
+    return !!(await this.deps.lookup.settled());
+  }
+
   async found(host: HostContext): Promise<void> {
     if (host.kind !== 'remote' && this.deps.store.get(LOCAL_KEY) === undefined) await this.storeLocal('had-ffmpeg');
   }
@@ -225,6 +232,7 @@ export class SetupPromptSpec {
   /** `proceed()` is asked right before the setup starts; false cancels it. */
   async act(answer: PromptAnswer, proceed: () => boolean): Promise<PromptResult> {
     if (answer !== 'setUp') return answer;
+    this.lookAgainIfMissing();
     if (await this.deps.lookup.tools()) {
       this.deps.log('ffmpeg prompt: ffmpeg is set up already');
       return 'alreadySetUp';
@@ -232,6 +240,10 @@ export class SetupPromptSpec {
     if (!proceed()) return 'skipped';
     await this.deps.setUp();
     return 'setUp';
+  }
+
+  private lookAgainIfMissing(): void {
+    if (this.deps.lookup.state.kind === 'missing') this.deps.lookup.refresh();
   }
 
   /** Any record here keeps the setup guide from opening by itself (src/walkthrough.js shouldOpenGuide). */
@@ -274,7 +286,7 @@ export class SetupPrompt implements Disposable {
     const claim = this.slot.claim();
     let decided = false;
     try {
-      if (await this.deps.lookup.settled()) {
+      if (await this.spec.installed()) {
         await this.spec.found(host);
         return 'found';
       }

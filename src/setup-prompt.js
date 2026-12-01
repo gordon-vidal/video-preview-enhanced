@@ -140,6 +140,10 @@ class SetupPromptSpec {
       actions: [{ id: "setUp", label: SET_UP }, { id: "never", label: NEVER }]
     };
   }
+  async installed() {
+    this.lookAgainIfMissing();
+    return !!await this.deps.lookup.settled();
+  }
   async found(host) {
     if (host.kind !== "remote" && this.deps.store.get(LOCAL_KEY) === void 0) await this.storeLocal("had-ffmpeg");
   }
@@ -171,6 +175,7 @@ class SetupPromptSpec {
   /** `proceed()` is asked right before the setup starts; false cancels it. */
   async act(answer, proceed) {
     if (answer !== "setUp") return answer;
+    this.lookAgainIfMissing();
     if (await this.deps.lookup.tools()) {
       this.deps.log("ffmpeg prompt: ffmpeg is set up already");
       return "alreadySetUp";
@@ -178,6 +183,9 @@ class SetupPromptSpec {
     if (!proceed()) return "skipped";
     await this.deps.setUp();
     return "setUp";
+  }
+  lookAgainIfMissing() {
+    if (this.deps.lookup.state.kind === "missing") this.deps.lookup.refresh();
   }
   /** Any record here keeps the setup guide from opening by itself (src/walkthrough.js shouldOpenGuide). */
   storeLocal(choice) {
@@ -215,7 +223,7 @@ class SetupPrompt {
     const claim = this.slot.claim();
     let decided = false;
     try {
-      if (await this.deps.lookup.settled()) {
+      if (await this.spec.installed()) {
         await this.spec.found(host);
         return "found";
       }

@@ -821,7 +821,12 @@ function activate(context) {
     }))[Symbol.iterator]() },
   });
   setupPrompt = new SetupPrompt({
-    port: new VsCodeNotificationPort(vscode.window), store: globalState, lookup: { settled: settledTools, tools }, host,
+    port: new VsCodeNotificationPort(vscode.window), store: globalState, host,
+    lookup: {
+      get state() { return locator.state; },
+      refresh: () => { locator.refresh(); settledTools().then((t) => { if (t) reloadViewers('ffmpeg found'); }, () => {}); },
+      settled: settledTools, tools,
+    },
     settings: () => { const c = config(); return { trusted: !!vscode.workspace.isTrusted, decoder: c.decoder, transcode: c.transcode }; },
     othersPending: () => offers.probeOfferPending() || setupDepth > 0,
     downloadMB: (here) => {

@@ -3,7 +3,7 @@
 // notification port, clock and store: asked on every open until answered, never two at once, a prompt left unanswered
 // for a minute of focused window no longer blocks, × versus "Don't Show Again", answers per machine (WSL shares the
 // local one) and per remote host, earlier answers, the guards, the wait for a background lookup, and a late
-// "Set up ffmpeg" that finds ffmpeg already set up or meets a disposed prompt.
+// "Set up ffmpeg" that finds ffmpeg already set up or meets a disposed prompt; a "missing" is looked for again.
 const assert = require('assert');
 const {
   SetupPrompt, VsCodeNotificationPort, promptText, LOCAL_KEY, REMOTE_KEY, HINT_KEY, SET_UP, NEVER, STALE_MS,
@@ -42,7 +42,8 @@ function make({ remote, hostname, settings = {}, tools = null, settled, lateTool
   let now = 1000;
   const focus = { focused: true, listeners: new Set() };
   const shown = [];
-  const calls = { settled: 0, tools: 0, setUp: 0 };
+  const calls = { settled: 0, tools: 0, setUp: 0, refresh: 0 };
+  let cached;
   const env = { host: hostOf(remote, hostname), others: false, tools };
   const port = {
     get focused() { return focus.focused; },
@@ -59,8 +60,18 @@ function make({ remote, hostname, settings = {}, tools = null, settled, lateTool
     port,
     store: { get: (k) => store.get(k), update: async (k, v) => { store.set(k, v); } },
     lookup: {
-      settled: async () => { calls.settled++; return settled ? settled() : env.tools; },
-      tools: async () => { calls.tools++; return lateTools ? lateTools() : env.tools; },
+      get state() { return { kind: cached === undefined ? 'unknown' : cached ? 'found' : 'missing' }; },
+      refresh() { calls.refresh++; cached = undefined; },
+      settled: async () => {
+        calls.settled++;
+        if (cached === undefined) cached = (settled ? await settled() : env.tools) ?? null;
+        return cached;
+      },
+      tools: async () => {
+        calls.tools++;
+        if (cached === undefined) cached = (lateTools ? await lateTools() : env.tools) ?? null;
+        return cached;
+      },
     },
     host: () => env.host,
     settings: () => ({ trusted: true, decoder: 'auto', transcode: 'auto', ...settings }),
@@ -176,6 +187,18 @@ const cases = {
     assert.strictEqual(await asking, 'alreadySetUp');
     assert.strictEqual(t.calls.setUp, 0);
     assert.match(t.logs.at(-1), /ffmpeg is set up already/);
+  },
+
+  async 'a "missing" is looked for again on the next open: ffmpeg installed outside the extension is found'() {
+    const t = make();
+    const { result: asking } = await opened(t);
+    t.shown[0].answer(undefined);
+    await asking;
+    t.env.tools = { version: 'ffmpeg version 8.1' };
+    assert.strictEqual(await t.prompt.ask('b.mp4'), 'found');
+    assert.deepStrictEqual([t.shown.length, t.calls.refresh], [1, 1]);
+    assert.strictEqual(await t.prompt.ask('c.mp4'), 'found');
+    assert.strictEqual(t.calls.refresh, 1, 'a found ffmpeg is not looked for again');
   },
 
   async 'waits for a background lookup: found late, nothing is asked'() {

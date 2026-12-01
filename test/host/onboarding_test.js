@@ -3,7 +3,7 @@
 // src/extension.js, with the mock vscode): asked whenever a video opens while no ffmpeg is found, with "Set up ffmpeg"
 // (runs the setup list) and "Don't Show Again" (final); closing it asks again on the next open; videos opening while it
 // shows add none; SSH windows ask about the host; never in untrusted windows, nor when ffmpeg is found (VPE_FFMPEG or
-// PATH; skipped without one); the setup guide's Skip declines it.
+// PATH; skipped without one), also when set up outside the extension after a miss; the setup guide's Skip declines it.
 const assert = require('assert');
 const path = require('path');
 const setup = require('../../src/setup');
@@ -27,11 +27,13 @@ async function start({ answer, hang = false, remote, trusted = true, settings = 
   h.vscode.window.withProgress = (o) => { if (/checking (this computer|\S+)…/.test(o.title)) setupRan = true; return new Promise(() => {}); };
   h.vscode.env.remoteName = remote;
   h.vscode.workspace.isTrusted = trusted;
+  // The prompt looks for ffmpeg again after a miss, so it may come a moment after the page is up.
   const openOne = async () => {
+    const before = shown.filter(isPrompt).length;
     const s = h.open(clip);
     await s.send({ type: 'ready' });
     await s.until((p) => p.some((m) => m.type === 'sessionState'), 15000);
-    await wait(50);
+    for (let i = 0; i < 20 && shown.filter(isPrompt).length === before; i++) await wait(25);
     return s;
   };
   return { h, shown, openOne, setupRan: () => setupRan };
@@ -81,6 +83,7 @@ async function start({ answer, hang = false, remote, trusted = true, settings = 
   // "Set up ffmpeg" runs the setup flow.
   x = await start({ answer: ffprompt.SET_UP });
   s = await x.openOne();
+  for (let i = 0; i < 100 && !x.setupRan(); i++) await wait(20);
   assert.ok(x.setupRan(), 'Set up: the setup flow');
   assert.strictEqual(x.h.context.globalState.get(ffprompt.LOCAL_KEY).choice, 'ffmpeg');
   s.panel.dispose(); x.h.dispose();
@@ -120,6 +123,16 @@ async function start({ answer, hang = false, remote, trusted = true, settings = 
     assert.strictEqual(x.shown.filter(isPrompt).length, 0, 'ffmpeg found');
     assert.strictEqual(x.h.context.globalState.get(ffprompt.LOCAL_KEY).choice, 'had-ffmpeg');
     s.panel.dispose(); x.h.dispose();
+
+    // Set up outside the extension after a miss (no settings event, like an install on PATH): the next video finds it.
+    const later = { ...none };
+    x = await start({ settings: later });
+    s = await x.openOne();
+    assert.strictEqual(x.shown.filter(isPrompt).length, 1);
+    later['videoPreviewEnhanced.ffmpegPath'] = tools.ffmpeg;
+    const next = await x.openOne();
+    assert.strictEqual(x.shown.filter(isPrompt).length, 1, 'found on the next open, not asked again');
+    s.panel.dispose(); next.panel.dispose(); x.h.dispose();
   }
   await wait(10);
   console.log(`onboarding: ok${tools ? '' : ' (ffmpeg-found part skipped)'}`);
