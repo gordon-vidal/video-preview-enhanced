@@ -26,19 +26,31 @@ __export(process_runner_exports, {
 module.exports = __toCommonJS(process_runner_exports);
 var import_node_child_process = require("node:child_process");
 var import_node_path = require("node:path");
-const DEFAULT_LIMITS = { drainMs: 1e3, settleMs: 2e3, maxOutputBytes: 256 * 1024 * 1024 };
+const DEFAULT_LIMITS = { drainMs: 1e3, graceMs: 1e3, settleMs: 2e3, maxOutputBytes: 256 * 1024 * 1024 };
 const MAX_TIMER_MS = 2 ** 31 - 1;
 class PosixTreeKiller {
+  constructor(sendSignal = (pid, signal) => {
+    process.kill(pid, signal);
+  }) {
+    this.sendSignal = sendSignal;
+  }
+  sendSignal;
   ownProcessGroup = true;
+  terminate(child) {
+    this.send(child, "SIGTERM");
+  }
   kill(child) {
+    this.send(child, "SIGKILL");
+  }
+  send(child, signal) {
     if (child.pid !== void 0) {
       try {
-        process.kill(-child.pid, "SIGKILL");
+        this.sendSignal(-child.pid, signal);
         return;
       } catch {
       }
     }
-    child.kill("SIGKILL");
+    child.kill(signal);
   }
 }
 class WindowsTreeKiller {
@@ -49,20 +61,26 @@ class WindowsTreeKiller {
   spawn;
   ownProcessGroup = false;
   taskkill;
+  terminate(child) {
+    if (child.pid !== void 0) this.run(["/T", "/PID", String(child.pid)], () => {
+    });
+  }
   kill(child) {
     const fallback = () => {
       child.kill("SIGKILL");
     };
     if (child.pid === void 0) return fallback();
+    this.run(["/T", "/F", "/PID", String(child.pid)], fallback);
+  }
+  run(args, onFailure) {
     try {
-      const args = ["/T", "/F", "/PID", String(child.pid)];
-      const killer = this.spawn(this.taskkill, args, { stdio: "ignore", windowsHide: true });
-      killer.once("error", fallback);
-      killer.once("exit", (code) => {
-        if (code !== 0) fallback();
+      const taskkill = this.spawn(this.taskkill, args, { stdio: "ignore", windowsHide: true });
+      taskkill.once("error", onFailure);
+      taskkill.once("exit", (code) => {
+        if (code !== 0) onFailure();
       });
     } catch {
-      fallback();
+      onFailure();
     }
   }
 }
@@ -110,7 +128,8 @@ class ProcessRun {
   child;
   exit;
   stopReason;
-  killed = false;
+  stopping = false;
+  hardKilled = false;
   outputSinceCheck = false;
   done = false;
   onAbort = () => this.stop("aborted");
@@ -141,12 +160,14 @@ class ProcessRun {
     this.after(deadline, () => this.stop("timedOut"));
     signal?.addEventListener("abort", this.onAbort, { once: true });
   }
-  stop(reason) {
-    if (this.done || this.killed || !this.child) return;
-    this.killed = true;
+  stop(reason, now = false) {
+    if (this.done || !this.child) return;
+    if (this.stopping) {
+      if (now) this.hardKill();
+      return;
+    }
     if (!this.exit) this.stopReason = reason;
-    this.killer.kill(this.child);
-    this.after(this.limits.settleMs, () => this.abandon());
+    this.endTree(now ? 0 : this.limits.graceMs);
   }
   collect(buffer, chunk) {
     this.outputSinceCheck = true;
@@ -154,13 +175,38 @@ class ProcessRun {
   }
   exited(code, signal) {
     this.exit = { code, signal };
-    if (!this.stopReason) this.drain();
+    if (!this.stopping) this.drain();
   }
   // Timers run before pending pipe reads in a busy event loop: only give up after a turn without output.
   drain() {
     if (this.done) return;
     this.outputSinceCheck = false;
-    this.after(this.limits.drainMs, () => setImmediate(() => this.outputSinceCheck ? this.drain() : this.abandon()));
+    this.after(this.limits.drainMs, () => setImmediate(() => {
+      if (this.done || this.stopping) return;
+      if (this.outputSinceCheck) this.drain();
+      else this.endTree(this.limits.graceMs);
+    }));
+  }
+  endTree(graceMs) {
+    this.stopping = true;
+    if (!this.child || !this.reachable()) return this.abandon();
+    if (graceMs > 0) {
+      this.killer.terminate(this.child);
+      this.after(graceMs, () => this.hardKill());
+    } else {
+      this.hardKill();
+    }
+    this.after(graceMs + this.limits.settleMs, () => this.abandon());
+  }
+  hardKill() {
+    if (this.hardKilled || this.done || !this.child) return;
+    this.hardKilled = true;
+    if (!this.reachable()) return this.abandon();
+    this.killer.kill(this.child);
+  }
+  // After exit a Windows PID may already belong to another process; a still-held POSIX group id cannot be reused.
+  reachable() {
+    return !this.exit || this.killer.ownProcessGroup;
   }
   abandon() {
     if (this.done) return;
@@ -214,9 +260,10 @@ class ProcessRunner {
       run.start();
     });
   }
+  /** Kills at once, without a grace period: the extension host may be about to exit. */
   dispose() {
     this.disposed = true;
-    for (const run of this.running) run.stop("aborted");
+    for (const run of this.running) run.stop("aborted", true);
   }
 }
 // Annotate the CommonJS export names for ESM import in node:

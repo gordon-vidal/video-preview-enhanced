@@ -18,32 +18,46 @@ export interface RunRequest {
 }
 
 export type Spawn = (command: string, args: readonly string[], options: SpawnOptions) => ChildProcess;
+export type SendSignal = (pid: number, signal: NodeJS.Signals) => void;
 
 export interface TreeKiller {
+  /** The child leads its own process group, whose id stays reserved after the child exits while a member lives. */
   readonly ownProcessGroup: boolean;
+  terminate(child: ChildProcess): void;
   kill(child: ChildProcess): void;
 }
 
 export interface RunLimits {
   readonly drainMs: number;
+  readonly graceMs: number;
   readonly settleMs: number;
   readonly maxOutputBytes: number;
 }
 
-const DEFAULT_LIMITS: RunLimits = { drainMs: 1000, settleMs: 2000, maxOutputBytes: 256 * 1024 * 1024 };
+const DEFAULT_LIMITS: RunLimits = { drainMs: 1000, graceMs: 1000, settleMs: 2000, maxOutputBytes: 256 * 1024 * 1024 };
 const MAX_TIMER_MS = 2 ** 31 - 1;
 
 export class PosixTreeKiller implements TreeKiller {
   readonly ownProcessGroup = true;
 
+  constructor(private readonly sendSignal: SendSignal = (pid, signal) => { process.kill(pid, signal); }) {}
+
+  terminate(child: ChildProcess): void {
+    this.send(child, 'SIGTERM');
+  }
+
   kill(child: ChildProcess): void {
+    this.send(child, 'SIGKILL');
+  }
+
+  private send(child: ChildProcess, signal: NodeJS.Signals): void {
     if (child.pid !== undefined) {
       try {
-        process.kill(-child.pid, 'SIGKILL');
+        this.sendSignal(-child.pid, signal);
         return;
       } catch {}
     }
-    child.kill('SIGKILL');
+    child.kill(signal);
   }
 }
 
@@ -55,17 +69,24 @@ export class WindowsTreeKiller implements TreeKiller {
     this.taskkill = win32.join(systemRoot, 'System32', 'taskkill.exe');
   }
 
+  terminate(child: ChildProcess): void {
+    if (child.pid !== undefined) this.run(['/T', '/PID', String(child.pid)], () => {});
+  }
+
   kill(child: ChildProcess): void {
     const fallback = (): void => { child.kill('SIGKILL'); };
     if (child.pid === undefined) return fallback();
+    // Before child.kill(): taskkill /T finds the grandchildren through the still-running parent.
+    this.run(['/T', '/F', '/PID', String(child.pid)], fallback);
+  }
+
+  private run(args: readonly string[], onFailure: () => void): void {
     try {
-      // Before child.kill(): taskkill /T finds the grandchildren through the still-running parent.
-      const args = ['/T', '/F', '/PID', String(child.pid)];
-      const killer = this.spawn(this.taskkill, args, { stdio: 'ignore', windowsHide: true });
-      killer.once('error', fallback);
-      killer.once('exit', (code) => { if (code !== 0) fallback(); });
+      const taskkill = this.spawn(this.taskkill, args, { stdio: 'ignore', windowsHide: true });
+      taskkill.once('error', onFailure);
+      taskkill.once('exit', (code) => { if (code !== 0) onFailure(); });
     } catch {
-      fallback();
+      onFailure();
     }
   }
 }
@@ -104,7 +125,8 @@ class ProcessRun {
   private child: ChildProcess | undefined;
   private exit: { readonly code: number | null; readonly signal: NodeJS.Signals | null } | undefined;
   private stopReason: StopReason | undefined;
-  private killed = false;
+  private stopping = false;
+  private hardKilled = false;
   private outputSinceCheck = false;
   private done = false;
   private readonly onAbort = (): void => this.stop('aborted');
@@ -146,12 +168,14 @@ class ProcessRun {
     signal?.addEventListener('abort', this.onAbort, { once: true });
   }
 
-  stop(reason: StopReason): void {
-    if (this.done || this.killed || !this.child) return;
-    this.killed = true;
+  stop(reason: StopReason, now = false): void {
+    if (this.done || !this.child) return;
+    if (this.stopping) {
+      if (now) this.hardKill();
+      return;
+    }
     if (!this.exit) this.stopReason = reason;
-    this.killer.kill(this.child);
-    this.after(this.limits.settleMs, () => this.abandon());
+    this.endTree(now ? 0 : this.limits.graceMs);
   }
 
   private collect(buffer: OutputBuffer, chunk: Buffer | string): void {
@@ -161,14 +185,42 @@ class ProcessRun {
 
   private exited(code: number | null, signal: NodeJS.Signals | null): void {
     this.exit = { code, signal };
-    if (!this.stopReason) this.drain();
+    if (!this.stopping) this.drain();
   }
 
   // Timers run before pending pipe reads in a busy event loop: only give up after a turn without output.
   private drain(): void {
     if (this.done) return;
     this.outputSinceCheck = false;
-    this.after(this.limits.drainMs, () => setImmediate(() => (this.outputSinceCheck ? this.drain() : this.abandon())));
+    this.after(this.limits.drainMs, () => setImmediate(() => {
+      if (this.done || this.stopping) return;
+      if (this.outputSinceCheck) this.drain();
+      else this.endTree(this.limits.graceMs);
+    }));
+  }
+
+  private endTree(graceMs: number): void {
+    this.stopping = true;
+    if (!this.child || !this.reachable()) return this.abandon();
+    if (graceMs > 0) {
+      this.killer.terminate(this.child);
+      this.after(graceMs, () => this.hardKill());
+    } else {
+      this.hardKill();
+    }
+    this.after(graceMs + this.limits.settleMs, () => this.abandon());
+  }
+
+  private hardKill(): void {
+    if (this.hardKilled || this.done || !this.child) return;
+    this.hardKilled = true;
+    if (!this.reachable()) return this.abandon();
+    this.killer.kill(this.child);
+  }
+
+  // After exit a Windows PID may already belong to another process; a still-held POSIX group id cannot be reused.
+  private reachable(): boolean {
+    return !this.exit || this.killer.ownProcessGroup;
   }
 
   private abandon(): void {
@@ -225,8 +277,9 @@ export class ProcessRunner {
     });
   }
 
+  /** Kills at once, without a grace period: the extension host may be about to exit. */
   dispose(): void {
     this.disposed = true;
-    for (const run of this.running) run.stop('aborted');
+    for (const run of this.running) run.stop('aborted', true);
   }
 }
