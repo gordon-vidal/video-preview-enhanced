@@ -1,14 +1,15 @@
 'use strict';
 // node test/run.js unit --grep ffmpeg_found: src/extension.js with the mock vscode and a real ffmpeg (VPE_FFMPEG or PATH;
 // skipped without) that is not on PATH but where it is usually installed (Windows: winget's Links folder; elsewhere
-// ~/.local/bin): a video opens with it, the log names the folder, the pair is remembered for the next window, and
-// VPE_FFMPEG_SEARCH=off turns the search off.
+// ~/.local/bin, or /usr/bin itself): a video opens with it, the log names the folder, the pair is remembered for the
+// next window, and VPE_FFMPEG_SEARCH=off turns the search off.
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const ff = require('../../src/ffmpeg');
 const { FOUND_KEY } = require('../../src/host-context');
+const { UsualFolders, nodeLocatorFs } = require('../../src/ffmpeg-places');
 const { load } = require('./mock_vscode');
 
 const clip = path.join(__dirname, '..', '..', 'media', 'probe', 'hevc_10_2160.mkv');
@@ -67,11 +68,15 @@ async function session(state) {
     process.env.PATH = pathWithout(realDir);
     delete process.env.VPE_FFMPEG_SEARCH;
     const state = new Map();
+    // Linux: /usr/bin and the like are usual folders themselves, ahead of ~/.local/bin.
+    const places = await new UsualFolders(process.platform, process.env, nodeLocatorFs).places();
+    const expected = places.find((p) => p.auto && fs.existsSync(p.ffmpeg) && fs.existsSync(p.ffprobe));
+    usual = expected.dir;
 
     let r = await session(state);
     assert.ok(r.lines.some((l) => l.includes(`[found: ${usual}]`)), r.lines.join('\n'));
     assert.match(r.decoder, /decoder: native ffmpeg \(/, 'the found ffmpeg plays the video');
-    assert.deepStrictEqual(state.get(FOUND_KEY), { ffmpeg: path.join(usual, exe('ffmpeg')), ffprobe: path.join(usual, exe('ffprobe')) }, 'remembered');
+    assert.deepStrictEqual(state.get(FOUND_KEY), { ffmpeg: expected.ffmpeg, ffprobe: expected.ffprobe }, 'remembered');
 
     // The next window starts from the remembered pair, even when the usual folders moved on.
     if (win) process.env.LOCALAPPDATA = path.join(tmp, 'elsewhere'); else process.env.HOME = path.join(tmp, 'elsewhere');
