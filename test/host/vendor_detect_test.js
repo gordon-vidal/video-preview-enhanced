@@ -4,14 +4,16 @@
 // guessed from it produced no picture (src/native.js onGuessFailed); otherwise the stored GPUs choose
 // ffmpeg's method with nothing started. Mock vscode, ffmpeg on PATH (or VPE_FFMPEG); skipped without.
 const assert = require('assert');
+const os = require('os');
 const path = require('path');
 const ff = require('../../src/ffmpeg');
 const hardware = require('../../src/hardware');
+const { HostContext } = require('../../src/host-context');
 const native = require('../../src/native');
 const { load } = require('./mock_vscode');
 
 const clip = path.join(__dirname, '..', '..', 'media', 'probe', 'hevc_10_2160.mkv');
-const HW_KEY = hardware.gpuCacheKey();
+const HW_KEY = new HostContext({ remoteName: undefined, platform: process.platform, arch: process.arch, hostname: os.hostname() }).gpuKey;
 const DAY = 24 * 3600e3;
 
 let detects = 0;

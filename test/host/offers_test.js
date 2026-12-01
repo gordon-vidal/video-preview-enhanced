@@ -7,6 +7,7 @@ const decide = require('../../src/decide');
 const remoteff = require('../../src/remoteff');
 const probe = require('../../src/probe');
 const { createOffers } = require('../../src/offers');
+const { HostContext } = require('../../src/host-context');
 
 function make({ remote, trusted = true, tools = null, config = {}, answers = [], probeRecord = false, probeRunning = false } = {}) {
   const store = new Map();
@@ -43,7 +44,8 @@ function make({ remote, trusted = true, tools = null, config = {}, answers = [],
     setupFfmpeg: () => { calls.setup++; },
     downloadRemoteFfmpeg: async () => { calls.download++; },
     openSettings: (id) => { calls.settings.push(id); },
-    hostPlatform: () => 'linux', hostArch: () => 'x64', hostname: () => 'devbox', sessions,
+    hostPlatform: () => 'linux', hostArch: () => 'x64', sessions,
+    host: () => new HostContext({ remoteName: env.remote, platform: 'linux', arch: 'x64', hostname: 'devbox' }),
   });
   return { offers, store, shown, calls, logs, post, env, gates, state: globalState };
 }
@@ -231,7 +233,7 @@ const sample = { ratio: 0.4, native: false };
   assert.deepStrictEqual(t.shown[0].slice(1), ['Download ffmpeg', 'Not now', "Don't Show Again"]);
   assert.strictEqual(t.calls.download, 1);
   assert.match(t.logs[0], /\[a\.mp4\] hevc decodes in WebAssembly and devbox has no ffmpeg: offering the download/);
-  const key = remoteff.remoteKey('ssh-remote');
+  const key = 'ssh-remote:devbox';
   assert.strictEqual(t.store.get(remoteff.OFFER_KEY)[key].answer, 'download');
   await t.offers.maybeOfferRemoteFfmpeg(sess, { codec: 'hevc' });
   assert.strictEqual(t.shown.length, 1, 'once per remote and session');

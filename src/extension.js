@@ -51,6 +51,7 @@ const { createAssociations } = require('./associations');
 const { createFrameLink, isLocalVideo, hlsPlanText } = require('./framelink');
 const { createDebugCommands } = require('./debug-cmd');
 const { linkSimulatorFromEnv, effectiveRemoteName } = require('./link-sim');
+const { HostContext, MANAGED_KEY } = require('./host-context');
 const { LinkSessionMemory } = require('./stream-adapt');
 const { watchFile } = require('./file-watch');
 const folderRail = require('./folder-rail');
@@ -69,6 +70,7 @@ let out;
 let globalState;
 let storageDir = '';
 let toolsPromise = null;
+let hostContext = null;
 let extensionDir = '';
 let agentInstructionsPanel = null;
 let hwPromise = null;
@@ -82,8 +84,16 @@ const FS_SCHEMES = new Set(['file', 'vscode-remote']);
 // Only the VPE_LOG env var turns these on, never a setting: a workspace could point it at any file and run commands.
 const logFile = process.env.VPE_LOG || '';
 const debugPool = (() => { try { return logFile && process.env.VPE_POOL ? JSON.parse(process.env.VPE_POOL) : undefined; } catch { return undefined; } })();
-// Real remote paths, URIs and the host's own state keys keep using vscode.env.remoteName.
-const remoteName = () => effectiveRemoteName(vscode);
+function host() {
+  const facts = {
+    remoteName: vscode.env.remoteName, policyRemoteName: effectiveRemoteName(vscode),
+    platform: process.platform, arch: process.arch, hostname: os.hostname(),
+  };
+  if (!hostContext || !hostContext.describes(facts)) hostContext = new HostContext(facts);
+  return hostContext;
+}
+// Real remote paths, URIs and the host's own state keys keep using the real remoteName.
+const remoteName = () => host().policyRemoteName;
 let linkSim = null;
 const sessionLink = new LinkSessionMemory();
 const { FullscreenController } = require('./fullscreen-controller');
@@ -133,7 +143,7 @@ function tools() {
     probeChecked = false;
     const c = config();
     // Remote windows: this host's build; an older install there may still be under the shared key.
-    const managed = [globalState.get(managedKey()), globalState.get(remoteff.MANAGED_KEY)].find((m) => m && m.ffmpeg && fs.existsSync(m.ffmpeg));
+    const managed = [globalState.get(host().managedKey), globalState.get(MANAGED_KEY)].find((m) => m && m.ffmpeg && fs.existsSync(m.ffmpeg));
     const useManaged = !c.ffmpegPath && managed && fs.existsSync(managed.ffmpeg);
     const cache = globalState ? { get: () => globalState.get(TOOLS_KEY), set: (rec) => globalState.update(TOOLS_KEY, rec) } : undefined;
     toolsPromise = ff.locateTools(useManaged ? managed.ffmpeg : c.ffmpegPath, useManaged ? managed.ffprobe : '', cache).then((t) => {
@@ -154,13 +164,12 @@ function machine() {
       if (!hw) return;
       hwKnown = { os: hw.os, gpus: hw.gpus.map((g) => ({ vendor: g.vendor, name: g.name })), at: Date.now() };
       hwStale = false;
-      if (globalState) globalState.update(gpuCacheKey(), hwKnown);
+      if (globalState) globalState.update(host().gpuKey, hwKnown);
     }, () => {});
   }
   return hwPromise;
 }
 
-function gpuCacheKey() { return hardware.gpuCacheKey(vscode.env.remoteName); }
 let hwKnown = null;
 // One PowerShell start costs ~0.3-1 s of CPU.
 const HW_MAX_AGE_MS = 30 * 24 * 3600e3;
@@ -303,19 +312,16 @@ async function pickLocalFfmpeg(kind) {
   return true;
 }
 
-// Per host in remote windows: globalState is shared with the client.
-function managedKey() { return remoteff.managedKey(vscode.env.remoteName); }
-
 function hostPlatform() { return (logFile && process.env.VPE_TEST_PLATFORM) || process.platform; }
 function hostArch() { return (logFile && process.env.VPE_TEST_ARCH) || process.arch; }
 function buildBase() { return (logFile && process.env.VPE_BTBN_URL) || undefined; }
 
 async function downloadManaged(build) {
-  const remote = vscode.env.remoteName;
+  const remote = host().remoteName;
   const abort = new AbortController();
   let res = null;
   try {
-    res = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Downloading ${build.label}${remote ? ` on ${os.hostname()}` : ''}`, cancellable: true }, async (progress, token) => {
+    res = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Downloading ${build.label}${remote ? ` on ${host().hostname}` : ''}`, cancellable: true }, async (progress, token) => {
       let last = 0;
       token.onCancellationRequested(() => abort.abort());
       const onProgress = (fr) => {
@@ -335,33 +341,33 @@ async function downloadManaged(build) {
     if (!next || !(await pickLocalFfmpeg('file'))) return null;
     return 'picked';
   }
-  await globalState.update(managedKey(), { ffmpeg: res.ffmpeg, ffprobe: res.ffprobe, label: build.label });
+  await globalState.update(host().managedKey, { ffmpeg: res.ffmpeg, ffprobe: res.ffprobe, label: build.label });
   log(`downloaded ${build.label} to ${res.dir}`);
   return res;
 }
 
 async function downloadRemoteFfmpeg() {
-  const host = os.hostname();
+  const { hostname } = host();
   setup.setAgentFor(proxyAgent());
   let build;
   try {
-    build = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Video Preview: finding the ffmpeg build for ${host}…` },
+    build = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Video Preview: finding the ffmpeg build for ${hostname}…` },
       () => remoteff.chooseRemoteBuild(hostArch(), { base: buildBase(), detect: machine }));
   } catch (e) {
     log(`remote ffmpeg: no build: ${e.stack || e}`);
-    vscode.window.showErrorMessage(`Video Preview: no ffmpeg download for ${host}: ${e.message}${proxy.looksBlocked(e) ? ' (behind a proxy? set "http.proxy")' : ''}. Install ffmpeg there, or set "videoPreviewEnhanced.ffmpegPath".`);
+    vscode.window.showErrorMessage(`Video Preview: no ffmpeg download for ${hostname}: ${e.message}${proxy.looksBlocked(e) ? ' (behind a proxy? set "http.proxy")' : ''}. Install ffmpeg there, or set "videoPreviewEnhanced.ffmpegPath".`);
     return;
   }
   let res;
   try { res = await downloadManaged(build); } catch (e) {
     log(`remote ffmpeg: download failed: ${e.stack || e}`);
-    vscode.window.showErrorMessage(`Video Preview: the ffmpeg download on ${host} failed: ${e.message}`);
+    vscode.window.showErrorMessage(`Video Preview: the ffmpeg download on ${hostname} failed: ${e.message}`);
     return;
   }
   if (!res) return;
   toolsPromise = null;
   const nt = await tools();
-  vscode.window.showInformationMessage(nt ? `Video Preview: ffmpeg ready on ${host} (${nt.version.replace(/ Copyright.*/, '')}). Live transcode uses it from now on.` : `Video Preview: ffmpeg was downloaded on ${host} but does not run there; see the output log.`);
+  vscode.window.showInformationMessage(nt ? `Video Preview: ffmpeg ready on ${hostname} (${nt.version.replace(/ Copyright.*/, '')}). Live transcode uses it from now on.` : `Video Preview: ffmpeg was downloaded on ${hostname} but does not run there; see the output log.`);
   reloadViewers('ffmpeg changed');
 }
 
@@ -377,9 +383,9 @@ function maybeShowDriverNotice(t, enc, nvidiaDriver) {
   // Recorded before it shows: every answer, closing included, means "not again for this ffmpeg + driver".
   seen[key] = Date.now();
   globalState.update(DRIVER_NOTICE_KEY, seen).then(undefined, () => {});
-  const remote = vscode.env.remoteName && vscode.env.remoteName !== 'wsl';
+  const here = host();
   const model = driverNoticeUi.driverNotice({
-    notice, installedDriver: nvidiaDriver, host: remote ? os.hostname() : null, otherGpuEncoder: !!enc.hw,
+    notice, installedDriver: nvidiaDriver, host: here.kind === 'remote' ? here.hostname : null, otherGpuEncoder: !!enc.hw,
   });
   log(`[live transcode] ${model.text}${notice.requiredApi && notice.foundApi ? ` (NVENC API ${notice.requiredApi} vs ${notice.foundApi})` : ''}`);
   driverNoticeUi.showDriverNotice(vscode, model, { setupFfmpeg: () => setupFfmpeg({ driverNotice: notice }) }).catch((e) => log(`driver notice: ${e.stack || e}`));
@@ -425,7 +431,7 @@ async function confirmDownload(build) {
 
 /** @param {{ driverNotice?: any, fromGuide?: boolean }} [opts] */
 async function setupFfmpeg(opts = {}) {
-  if (vscode.env.remoteName && vscode.env.remoteName !== 'wsl' && remoteff.supported(hostPlatform(), hostArch())) {
+  if (host().kind === 'remote' && remoteff.supported(hostPlatform(), hostArch())) {
     return downloadRemoteFfmpeg();
   }
   const state = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Video Preview: checking this computer…' }, async () => {
@@ -529,7 +535,7 @@ async function setupFfmpeg(opts = {}) {
     } else if (pick.id === 'pickFile' || pick.id === 'pickFolder') {
       if (!(await pickLocalFfmpeg(pick.id === 'pickFolder' ? 'folder' : 'file'))) return;
     } else if (pick.id === 'remove') {
-      await globalState.update(managedKey(), undefined);
+      await globalState.update(host().managedKey, undefined);
       await fs.promises.rm(path.join(storageDir, 'ffmpeg-builds'), { recursive: true, force: true }).catch(() => {});
     }
   } catch (e) {
@@ -783,7 +789,7 @@ async function setupNext(context, id, { skipped = true } = {}) {
   }
   await vscode.commands.executeCommand('setContext', walkthrough.doneKey(id), true);
   const steps = context.extension.packageJSON.contributes.walkthroughs[0].steps;
-  const next = walkthrough.nextStep(steps, id, vscode.env.remoteName);
+  const next = walkthrough.nextStep(steps, id, host().remoteName);
   if (!next) { await vscode.commands.executeCommand('workbench.action.closeActiveEditor'); return; }
   await vscode.commands.executeCommand('workbench.action.openWalkthrough',
     { category: `${EXT_ID}#${walkthrough.WALKTHROUGH_ID}`, step: next }, false);
@@ -819,7 +825,7 @@ function activate(context) {
   resetLinkSimulator();
   context.subscriptions.push({ dispose: () => { linkSim?.dispose(); linkSim = null; } });
   context.subscriptions.push(ff.activateRunner());
-  hwKnown = globalState.get(gpuCacheKey()) || null;
+  hwKnown = globalState.get(host().gpuKey) || null;
   // Linux without lspci / nvidia-smi on an older detection stored no GPUs: detect again rather than wait 30 days.
   hwStale = !!(hwKnown && hwKnown.os === 'linux' && !(hwKnown.gpus || []).length);
   offers = createOffers({
@@ -827,7 +833,7 @@ function activate(context) {
     setupFfmpeg,
     downloadRemoteFfmpeg,
     openSettings: (id) => vscode.commands.executeCommand('workbench.action.openSettings', id),
-    hostPlatform, hostArch, hostname: () => os.hostname(),
+    hostPlatform, hostArch, host,
     sessions: { [Symbol.iterator]: () => [...unifiedViewers].map((v) => ({
       native: v.session.clips.some((c) => v.decoderKind(c.id) === 'native'), disposed: v.disposed, post: (m) => v.post(m),
     }))[Symbol.iterator]() },
@@ -1044,11 +1050,11 @@ function activate(context) {
     onReady: (viewer) => {
       fullscreen.sync(viewer);
       offers.maybeOnboard().catch((e) => log(`onboarding failed: ${e && e.message || e}`));
-      if (vscode.env.remoteName) offers.maybeOfferRemoteFfmpeg(speedStateOf(viewer)).catch((e) => log(`remote ffmpeg offer: ${e && e.stack || e}`));
+      if (host().remoteName) offers.maybeOfferRemoteFfmpeg(speedStateOf(viewer)).catch((e) => log(`remote ffmpeg offer: ${e && e.stack || e}`));
     },
     adoptMs: ADOPT_MS,
     link: (name) => (linkSim ? linkSim.wrapChannel(name) : null),
-    debug: !!logFile, remote: !!vscode.env.remoteName,
+    debug: !!logFile, remote: !!host().remoteName,
   };
 
   createDebugCommands({
@@ -1171,7 +1177,7 @@ async function setTranscodePref(m) {
 async function ffmpegState() {
   const t = vscode.workspace.isTrusted ? await tools() : null;
   const h = globalState.get(decide.HINT_KEY) || {};
-  return { installed: !!t, offer: !t && !vscode.env.remoteName && vscode.workspace.isTrusted && !h.never, mb: setup.downloadSizeMB() };
+  return { installed: !!t, offer: !t && !host().remoteName && vscode.workspace.isTrusted && !h.never, mb: setup.downloadSizeMB() };
 }
 
 /** @param {any} c @param {any} io */
@@ -1297,7 +1303,7 @@ function savePos(file, pos) {
 // checkJs: end
 
 function openExternal(c, viewer) {
-  if (!c || vscode.env.remoteName || c.kind === 'url') {
+  if (!c || host().remoteName || c.kind === 'url') {
     viewer.post({ type: 'toast', text: 'The system player opens files on this computer only', ms: 3000 });
     return undefined;
   }
@@ -1542,7 +1548,7 @@ function onPageMessage(m, viewer) {
     case 'decodeSpeed': return onSpeed(m, viewer);
     case 'softVideo': {
       const id = typeof m.clipId === 'string' ? m.clipId : null;
-      if (vscode.env.remoteName && !(id && viewer.decoderOf(id))) offers.maybeOfferRemoteFfmpeg(speedStateOf(viewer), m).catch((e) => log(`remote ffmpeg offer: ${e && e.stack || e}`));
+      if (host().remoteName && !(id && viewer.decoderOf(id))) offers.maybeOfferRemoteFfmpeg(speedStateOf(viewer), m).catch((e) => log(`remote ffmpeg offer: ${e && e.stack || e}`));
       return undefined;
     }
     // Jump sizes and speed step from the panels: only declared values.

@@ -13,6 +13,7 @@ const os = require('os');
 const path = require('path');
 const zlib = require('zlib');
 const rf = require('../../src/remoteff');
+const { HostContext, MANAGED_KEY } = require('../../src/host-context');
 const setup = require('../../src/setup');
 const hardware = require('../../src/hardware');
 
@@ -97,8 +98,6 @@ function listAll(dir) {
     // ---- pure rules --------------------------------------------------------------------------
     assert.ok(rf.supported('linux', 'x64') && rf.supported('linux', 'arm64'));
     for (const [p, a] of [['linux', 'ia32'], ['linux', 'arm'], ['darwin', 'arm64'], ['win32', 'x64']]) assert.ok(!rf.supported(p, a), `${p} ${a}`);
-    assert.strictEqual(rf.managedKey(undefined), rf.MANAGED_KEY, 'local key unchanged');
-    assert.strictEqual(rf.managedKey('ssh-remote', 'box'), `${rf.MANAGED_KEY}@ssh-remote:box`);
     for (const ok of ['a/bin/ffmpeg', 'ffmpeg', 'x-1.0/bin/ffprobe']) assert.ok(rf.safeMember(ok), ok);
     for (const bad of ['../ffmpeg', 'a/../../ffmpeg', '/usr/bin/ffmpeg', 'C:/x/ffmpeg', 'a\\..\\ffmpeg', 'a/*/ffmpeg', 'a/b\nc/ffmpeg', '']) assert.ok(!rf.safeMember(bad), JSON.stringify(bad));
     assert.strictEqual(rf.pickMember(['a/', 'a/bin/ffmpeg', 'a/x/y/ffmpeg', 'a/ffmpeg/'], 'ffmpeg'), 'a/bin/ffmpeg');
@@ -236,8 +235,8 @@ function listAll(dir) {
       else await new Promise((r) => setTimeout(r, 100));
       return { h, s, offers, infos, soft };
     }
-    const hostKey = rf.remoteKey('ssh-remote');
-    const managed = `${rf.MANAGED_KEY}@${hostKey}`;
+    const sshHost = new HostContext({ remoteName: 'ssh-remote', platform: process.platform, arch: process.arch, hostname: os.hostname() });
+    const { hostKey, managedKey: managed } = sshHost;
     const storage2 = path.join(os.tmpdir(), 'vpe_host_test_storage', 'ffmpeg-builds');
 
     // "Download ffmpeg": the arm64 build lands in the remote's extension folder, under this host's key.
@@ -251,7 +250,7 @@ function listAll(dir) {
     const rec = x.h.context.globalState.get(managed);
     assert.ok(rec.ffmpeg.startsWith(storage2) && /linuxarm64/.test(rec.ffmpeg), rec.ffmpeg);
     assert.strictEqual(fs.readFileSync(rec.ffmpeg, 'utf8'), 'ffmpeg linuxarm64');
-    assert.strictEqual(x.h.context.globalState.get(rf.MANAGED_KEY), undefined, 'the local build record is untouched');
+    assert.strictEqual(x.h.context.globalState.get(MANAGED_KEY), undefined, 'the local build record is untouched');
     assert.ok(hits.includes('/latest/ffmpeg-n8.0-latest-linuxarm64-lgpl-8.0.tar.xz'));
     await x.soft();
     assert.strictEqual(x.offers.length, 1, 'not again in this session');

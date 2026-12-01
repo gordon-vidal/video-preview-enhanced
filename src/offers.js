@@ -22,12 +22,12 @@ const { effectiveRemoteName } = require('./link-sim');
  * @param {(settingId: string) => void} [deps.openSettings]
  * @param {() => string} deps.hostPlatform
  * @param {() => string} deps.hostArch
- * @param {() => string} deps.hostname
+ * @param {() => import('./host-context').HostContext} deps.host
  * @param {Iterable<any>} deps.sessions
  */
 function createOffers(deps) {
   const { vscode, globalState, log, decide, probe, remoteff, setup, tools, config, probeRecordFor, probeRunning, machine, runProbeUi,
-    setupFfmpeg, downloadRemoteFfmpeg, openSettings, hostPlatform, hostArch, hostname, sessions } = deps;
+    setupFfmpeg, downloadRemoteFfmpeg, openSettings, hostPlatform, hostArch, host, sessions } = deps;
   let hintShown = false;
   let onboardPending = false;
   let onboardShown = 0;
@@ -115,9 +115,8 @@ function createOffers(deps) {
 
   async function maybeOfferRemoteFfmpeg(/** @type {{ name: string }} */ sess, /** @type {{ codec?: unknown }} */ m = {}) {
     // The real window, not the simulated one: this downloads a Linux build into the remote host's extension folder.
-    const remote = vscode.env.remoteName;
+    const { remoteName: remote, hostKey: key, hostname: name } = host();
     const c = config();
-    const key = remoteff.remoteKey(remote);
     const ctx = () => ({
       remote, platform: hostPlatform(), arch: hostArch(), trusted: vscode.workspace.isTrusted,
       streamOn: c.transcode !== 'off', builtinOnly: c.decoder === 'builtin',
@@ -128,12 +127,11 @@ function createOffers(deps) {
     if (!remoteff.shouldOffer(ctx())) return; // another tab asked meanwhile
     remoteOfferAsked.add(key);
     remoteOfferPending = true;
-    const host = hostname();
     const codec = typeof m.codec === 'string' && /^[\w-]{1,24}$/.test(m.codec) ? m.codec : '';
     let answer;
     try {
-      log(`[${sess.name}] ${codec ? `${codec} decodes in WebAssembly` : 'opened'} and ${host} has no ffmpeg: offering the download`);
-      answer = await vscode.window.showInformationMessage(remoteff.offerText({ host, mb: setup.downloadSizeMB('linux', hostArch()) }),
+      log(`[${sess.name}] ${codec ? `${codec} decodes in WebAssembly` : 'opened'} and ${name} has no ffmpeg: offering the download`);
+      answer = await vscode.window.showInformationMessage(remoteff.offerText({ host: name, mb: setup.downloadSizeMB('linux', hostArch()) }),
         remoteff.OFFER_DOWNLOAD, remoteff.OFFER_LATER, remoteff.OFFER_NEVER);
     } finally { remoteOfferPending = false; }
     await globalState.update(remoteff.OFFER_KEY, remoteff.afterOffer(globalState.get(remoteff.OFFER_KEY), key, answer));
