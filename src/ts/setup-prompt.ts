@@ -311,6 +311,10 @@ export class SetupPrompt implements Disposable {
     }
   }
 
+  declinedHere(): boolean {
+    return this.spec.declined(this.deps.host());
+  }
+
   declineHere(): Promise<void> {
     return this.spec.record(this.deps.host(), 'never');
   }

@@ -247,6 +247,9 @@ class SetupPrompt {
       claim.release();
     }
   }
+  declinedHere() {
+    return this.spec.declined(this.deps.host());
+  }
   declineHere() {
     return this.spec.record(this.deps.host(), "never");
   }

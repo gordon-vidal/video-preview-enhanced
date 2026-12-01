@@ -47,7 +47,7 @@ const membudget = require('../media/membudget.js');
 const urlsource = lazy(() => require('./urlsource'));
 const { createSettings, PREFS } = require('./settings');
 const { createOffers } = require('./offers');
-const { SetupPrompt, VsCodeNotificationPort, HINT_KEY, LOCAL_KEY: PROMPT_LOCAL_KEY } = require('./setup-prompt');
+const { SetupPrompt, VsCodeNotificationPort, LOCAL_KEY: PROMPT_LOCAL_KEY } = require('./setup-prompt');
 const setupList = lazy(() => require('./setup-list'));
 const { createAssociations } = require('./associations');
 const { createFrameLink, isLocalVideo, hlsPlanText } = require('./framelink');
@@ -829,11 +829,7 @@ function activate(context) {
     },
     settings: () => { const c = config(); return { trusted: !!vscode.workspace.isTrusted, decoder: c.decoder, transcode: c.transcode }; },
     othersPending: () => offers.probeOfferPending() || setupDepth > 0,
-    downloadMB: (here) => {
-      if (here.kind !== 'remote') return setup.downloadSizeMB(hostPlatform(), hostArch());
-      return remoteff.supported(hostPlatform(), hostArch()) ? setup.downloadSizeMB('linux', hostArch()) : null;
-    },
-    setUp: () => setupFfmpeg(), log,
+    downloadMB, setUp: () => setupFfmpeg(), log,
   });
   context.subscriptions.push(setupPrompt);
   onGuessFailed(() => { hwStale = true; hwPromise = null; });
@@ -1170,8 +1166,15 @@ async function setTranscodePref(m) {
 
 async function ffmpegState() {
   const t = vscode.workspace.isTrusted ? await tools() : null;
-  const h = globalState.get(HINT_KEY) || {};
-  return { installed: !!t, offer: !t && !host().remoteName && vscode.workspace.isTrusted && !h.never, mb: setup.downloadSizeMB() };
+  const here = host();
+  const offer = !t && here.kind !== 'remote' && !!vscode.workspace.isTrusted && !setupPrompt.declinedHere();
+  return { installed: !!t, offer, mb: downloadMB(here) };
+}
+
+/** @param {import('./host-context').HostContext} here */
+function downloadMB(here) {
+  if (here.kind !== 'remote') return setup.downloadSizeMB(hostPlatform(), hostArch());
+  return remoteff.supported(hostPlatform(), hostArch()) ? setup.downloadSizeMB('linux', hostArch()) : null;
 }
 
 /** @param {any} c @param {any} io */

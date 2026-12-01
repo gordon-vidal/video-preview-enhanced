@@ -3,7 +3,8 @@
 // src/extension.js, with the mock vscode): asked whenever a video opens while no ffmpeg is found, with "Set up ffmpeg"
 // (runs the setup list) and "Don't Show Again" (final); closing it asks again on the next open; videos opening while it
 // shows add none; SSH windows ask about the host; never in untrusted windows, nor when ffmpeg is found (VPE_FFMPEG or
-// PATH; skipped without one), also when set up outside the extension after a miss; the setup guide's Skip declines it.
+// PATH; skipped without one), also when set up outside the extension after a miss; the setup guide's Skip declines it;
+// the player's own "Set up ffmpeg" offer follows the same answer (WSL included).
 const assert = require('assert');
 const path = require('path');
 const setup = require('../../src/setup');
@@ -15,6 +16,7 @@ const clip = path.join(__dirname, '..', '..', 'media', 'probe', 'hevc_10_2160.mk
 const none = { 'videoPreviewEnhanced.ffmpegPath': path.join(__dirname, 'no-such-ffmpeg.exe') }; // ffmpeg "not installed"
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const isPrompt = (a) => a[1] === ffprompt.SET_UP;
+const offer = (s) => s.posted.find((m) => m.type === 'ffmpegState').offer;
 
 async function start({ answer, hang = false, remote, trusted = true, settings = none, state } = {}) {
   const h = load({ settings, ...(state ? { state: new Map(Object.entries(state)) } : {}) });
@@ -58,11 +60,21 @@ async function start({ answer, hang = false, remote, trusted = true, settings = 
 
   x = await start({ answer: ffprompt.NEVER });
   s = await x.openOne();
+  assert.strictEqual(offer(s), true, 'the player offers "Set up ffmpeg" when playback is slow');
   s.panel.dispose();
   s = await x.openOne();
   assert.strictEqual(x.shown.filter(isPrompt).length, 1, "Don't Show Again: not again");
   assert.strictEqual(x.h.context.globalState.get(ffprompt.LOCAL_KEY).choice, 'builtin');
+  assert.strictEqual(offer(s), false, "Don't Show Again: nor in the player");
   assert.ok(!x.setupRan());
+  s.panel.dispose(); x.h.dispose();
+  x = await start({ remote: 'wsl', state: { [ffprompt.LOCAL_KEY]: { at: 1, choice: 'builtin' } } });
+  s = await x.openOne();
+  assert.strictEqual(offer(s), false, 'WSL shares the local answer');
+  s.panel.dispose(); x.h.dispose();
+  x = await start({ remote: 'wsl', answer: undefined });
+  s = await x.openOne();
+  assert.strictEqual(offer(s), true, 'WSL: offered in the player too');
   s.panel.dispose(); x.h.dispose();
   x = await start({ state: { [ffprompt.LOCAL_KEY]: { at: 1, choice: 'builtin' } } });
   s = await x.openOne();
