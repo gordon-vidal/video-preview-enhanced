@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
-const { HiddenCode, ROOT, OUT, sleep, pathWithoutFfmpeg, NO_SEARCH } = require('./hidden');
+const { HiddenCode, ROOT, OUT, sleep, noFfmpegEnv } = require('./hidden');
 const { registerWarmOwner } = require('../lib/vscode_lock');
 
 const state = path.join(OUT, 'hidden-serve.json');
@@ -91,7 +91,7 @@ async function serve() {
   }
   if (lease?.owner !== process.pid || Date.now() >= lease.deadline) return;
   const { code, deadline } = lease;
-  const vs = new HiddenCode({ code, tag: 'vpe3-serve', trustedInput: true, env: { PATH: pathWithoutFfmpeg(), ...NO_SEARCH } });
+  const vs = new HiddenCode({ code, tag: 'vpe3-serve', trustedInput: true, env: noFfmpegEnv() });
   let startup;
   try {
     const ready = (async () => {
