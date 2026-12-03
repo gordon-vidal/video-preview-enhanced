@@ -240,7 +240,7 @@ function listAll(dir) {
     // "Set up ffmpeg" opens the setup list for the host; its download lands in the remote's extension folder, under its key.
     let x = await session({ answer: SET_UP, pick: 'build' });
     assert.strictEqual(x.prompts.length, 1, 'asked as soon as the video opens');
-    assert.strictEqual(x.prompts[0].text, `No ffmpeg found on ${name} (Don't Show Again: this host only). With it, Live transcode `
+    assert.strictEqual(x.prompts[0].text, `No ffmpeg found on ${name}. With it, Live transcode `
       + 'streams 4K, HDR, HEVC, AV1 and ProRes to this window as light H.264. Set up ffmpeg: optional download (about 135 MB) '
       + 'or one already there.');
     assert.deepStrictEqual(x.prompts[0].items, [SET_UP, "Don't Show Again"]);
@@ -314,7 +314,7 @@ function listAll(dir) {
     // WSL and local windows: the same prompt, about this computer (WSL: "in WSL", not the PC's name).
     for (const remote of ['wsl', null]) {
       x = await session({ remote });
-      assert.match(x.prompts[0].text, remote ? /^No ffmpeg found in WSL \(.*\)\. With it, 4K/ : /^No ffmpeg found on this computer \(.*\)\. With it, 4K/, String(remote));
+      assert.match(x.prompts[0].text, remote ? /^No ffmpeg found in WSL\. With it, 4K/ : /^No ffmpeg found on this computer\. With it, 4K/, String(remote));
       x.s.panel.dispose(); x.h.dispose();
     }
 

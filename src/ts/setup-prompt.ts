@@ -154,10 +154,10 @@ export class NoticeSlot implements Disposable {
 export function promptText(host: HostContext, mb: number | null): string {
   const download = mb ? `optional download (about ${mb} MB) or ` : '';
   if (host.kind === 'remote') {
-    return `No ffmpeg found on ${host.label} (Don't Show Again: this host only). With it, Live transcode streams 4K, HDR, `
+    return `No ffmpeg found on ${host.label}. With it, Live transcode streams 4K, HDR, `
       + `HEVC, AV1 and ProRes to this window as light H.264. Set up ffmpeg: ${download || 'install it or use '}one already there.`;
   }
-  const where = host.kind === 'wsl' ? "in WSL (Don't Show Again: this computer too)" : "on this computer (Don't Show Again: WSL too)";
+  const where = host.kind === 'wsl' ? 'in WSL' : 'on this computer';
   return `No ffmpeg found ${where}. With it, 4K, HDR, HEVC, AV1 and ProRes play smoothly, on your GPU when available. `
     + `Set up ffmpeg: ${download || 'use '}one you have.`;
 }
