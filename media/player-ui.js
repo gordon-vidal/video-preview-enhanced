@@ -440,7 +440,7 @@
     }
     const session = env.session;
     if (!session || typeof session.watchPlan !== 'function' || typeof session.adoptTab !== 'function') {
-      throw new Error('player-ui: env.session must be the page session (createDesktopSession)');
+      throw new Error('player-ui: env.session must be the page session (VpeSession.PageSession)');
     }
     if (!env.inputAdapter && typeof W.VpeWebviewUi?.DesktopInputAdapter !== 'function') {
       throw new Error('player-ui: DesktopInputAdapter (media/dist/webview-ui.js) is required');
@@ -492,8 +492,17 @@
     const lifetime = new AbortController();
     const signal = lifetime.signal;
     cleanups.push(() => lifetime.abort());
+    // Oldest first (the save goes before the platform); a cleanup that adds another still runs it.
+    const releaseAll = () => {
+      /** @type {unknown[]} */
+      const errors = [];
+      for (let c = cleanups.shift(); c; c = cleanups.shift()) {
+        try { c(); } catch (error) { errors.push(error); }
+      }
+      return errors;
+    };
     // A create() that threw half-way never returned dispose: the mount's end releases what it bound.
-    const endWithMount = () => { for (const c of cleanups.splice(0)) { try { c(); } catch {} } };
+    const endWithMount = () => { releaseAll(); };
     if (env.signal?.aborted) lifetime.abort();
     else env.signal?.addEventListener('abort', endWithMount, { once: true });
     /** @type {import('./ui/DesktopInputAdapter').IInputAdapter} */
@@ -555,7 +564,6 @@
     /** @type {any} */ let subsOverlay = null;
     /** @type {any} */ let subsSettings = null;
     /** @type {any} */ let frameExport = null;
-    /** @type {any} */ let gotoResume = null;
     /** @type {any} */ let overlay = null;
     const liveChipEl = $('remoteLiveBtn');
     /** @param {string} text @param {number} [ms] */
@@ -595,10 +603,12 @@
       if (!o) return 0;
       return o.unit === 'ms' ? (Number(o.v) || 0) / 1000 : (Number(o.v) || 0) / clipFps(id);
     };
+    /** @param {any} t @returns {string | undefined} */
+    const clockOf = (t) => (t.clockId && t.tiles.includes(t.clockId) ? t.clockId : t.tiles[0]);
     /** @param {any} t */
     const captureMark = (t) => {
       if (!Tools || typeof Tools.captureAbMark !== 'function' || typeof engine.markOf !== 'function') return null;
-      const clockId = t.clockId && t.tiles.includes(t.clockId) ? t.clockId : t.tiles[0];
+      const clockId = clockOf(t);
       if (!clockId) return null;
       return Tools.captureAbMark({
         clockId,
@@ -614,7 +624,7 @@
       const atA = abTileMarks.get(/** @type {number} */ (ab.aPts)) || {};
       const atB = abTileMarks.get(/** @type {number} */ (ab.bPts)) || {};
       const lo = /** @type {number} */ (ab.aPts) <= /** @type {number} */ (ab.bPts);
-      const clockId = t.clockId && t.tiles.includes(t.clockId) ? t.clockId : t.tiles[0];
+      const clockId = clockOf(t);
       return Tools.compareClipRanges({
         a: span.a, b: span.b, synthetic: !!span.native, clockId,
         tiles: t.tiles.map((/** @type {string} */ id) => {
@@ -2043,7 +2053,7 @@
     const snapshotState = () => {
       const t = tab();
       return {
-        ...pagePlatform.state.load(), ...playbackPrefsNow(), clipId: t.tiles[0], time: t.frame / fps(),
+        ...pagePlatform.state.load(), ...playbackPrefsNow(), clipId: clockOf(t), time: t.frame / fps(),
         dismissals: notices ? notices.getDismissals() : saved.dismissals || {},
         subs: subs ? subs.saved() : saved.subs,
       };
@@ -2275,7 +2285,6 @@
       switch (e.type) {
         case 'sharedPrefs': applySharedPrefs(e.prefs); return;
         case 'livePrefs': applyLivePrefs(e.prefs); return;
-        case 'goto': if (gotoResume) gotoResume.go(e.link); return;
         case 'folderHandoff': adoptFolder(e.carry, e.fromAutoNext); return;
         case 'pauseForTest':
           if (tab().playing) { tp.setPlaying(false); toast('Paused while ffmpeg is tested', 3000); }
@@ -2287,11 +2296,6 @@
     flushPage = () => { pagePlatform.state.saveNow(snapshotState()); };
     if (rail && pagePlatform.launch.folder) adoptFolder(pagePlatform.launch.folder, false);
     if (Life) {
-      gotoResume = Life.createGotoAndResume({
-        onSeek: (/** @type {any} */ g) => tp.seek('frame' in g ? g.frame : Math.round(g.time * fps()), { pause: true }),
-        onSetLayout: (/** @type {string} */ m) => { if (!single()) act.layout(m); },
-        onToast: toast,
-      });
       const overlayEl = $('overlay'), messageEl = $('message'), hintEl = $('hint');
       if (overlayEl && messageEl && hintEl) {
         overlay = Life.createOverlayController({
@@ -3157,14 +3161,6 @@
     try { adoptCompare(); mirrorSession(); } finally { sessionDepth--; }
     session.take();
 
-    if (gotoResume) {
-      const t0 = tab();
-      gotoResume.applyOpenTarget({
-        link: pagePlatform.launch.link,
-        savedTime: saved.clipId === t0.tiles[0] ? saved.time : undefined, duration: t0.maxFrame / fps(),
-      });
-    }
-
     /** @type {Set<string>} */
     let loadingShown = new Set();
     onLoadingChange = () => { if (!disposed) showLoading(new Set(session.transport.peek().loading)); };
@@ -3194,7 +3190,8 @@
     function disposeAll() {
       if (disposed) return;
       disposed = true;
-      for (const c of cleanups.splice(0)) c();
+      const errors = releaseAll();
+      if (errors.length) throw errors[0];
     }
 
     const controller = {
@@ -3244,7 +3241,7 @@
       ab,
       parts: {
         glide, tileDrag, hover, seekHover, wheelPan, vis, gotoBox,
-        notices, insp, subs, frameExport, gotoResume, overlay, platform: pagePlatform,
+        notices, insp, subs, frameExport, overlay, platform: pagePlatform,
         subsView: { render: () => renderSubs() },
       },
       dispose: () => disposeAll(),
@@ -3287,38 +3284,7 @@
   }
 
   /**
-   * The page's session, built by its composition root: the VS Code host over `host`, the sound through `engine`.
-   * The caller disposes it after the view's last unmount.
-   * @param {{ host: HostAdapter, engine: EngineAdapter, win?: any, widgets?: { VpeSession?: any } }} o
-   * @returns {PageSession}
-   */
-  function createDesktopSession(o) {
-    const win = /** @type {any} */ (o.win || globalThis);
-    const Session = (o.widgets && o.widgets.VpeSession) || win.VpeSession;
-    if (!Session || typeof Session.PageSession !== 'function') {
-      throw new Error('player-ui: VpeSession (media/dist/session-core.js) is required');
-    }
-    const engine = /** @type {any} */ (o.engine);
-    const perf = win.performance;
-    return new Session.PageSession({
-      host: new Session.VsCodeHostAdapter({ port: o.host, ready: 'page', capabilities: { maxVideos: Session.MAX_VIDEOS_LIMIT } }),
-      audio: {
-        unlockAudio: () => engine.unlockAudio?.(),
-        setAudioRouting: (/** @type {any} */ r) => {
-          if (typeof engine.setSoundSource === 'function') engine.setSoundSource(r.muted ? null : r.source);
-          if (typeof engine.setVolume === 'function') engine.setVolume(r.volume, r.muted);
-        },
-      },
-      scheduler: {
-        now: () => (perf ? perf.now() : Date.now()),
-        setTimeout: (/** @type {() => void} */ fn, /** @type {number} */ ms) => win.setTimeout(fn, ms),
-        clearTimeout: (/** @type {any} */ h) => win.clearTimeout(h),
-      },
-    });
-  }
-
-  /**
-   * @param {Parameters<typeof create>[0]} env `session`: from createDesktopSession, lent to every mount.
+   * @param {Parameters<typeof create>[0]} env `session`: the composition root's, lent to every mount.
    * @param {HTMLElement} [root]
    * @returns {import('./ui/ViewShell').ShellHost<DesktopApi, PageSession>}
    */
@@ -3327,7 +3293,7 @@
     const W = /** @type {any} */ ({ VpeWebviewUi: win.VpeWebviewUi, VpePlayerUiInput: win.VpePlayerUiInput, ...(env.widgets || {}) });
     const UiB = W.VpeWebviewUi;
     if (!UiB || typeof UiB.ShellHost !== 'function') throw new Error('player-ui: ShellHost (media/dist/webview-ui.js) is required');
-    if (!env.session) throw new Error('player-ui: env.session is required (createDesktopSession)');
+    if (!env.session) throw new Error('player-ui: env.session is required (the composition root builds it)');
     const { doc, inputAdapter, session, ...shellEnv } = env;
     const view = new UiB.ShellHost(desktopShell(shellEnv), {
       timers: win,
@@ -3342,7 +3308,7 @@
     HOST_COMMANDS, PICTURE_MODES, TIME_MODE_NAMES, pickVideoMessage, defaultPrefs, nextTimeMode, timeReadout,
     formatTime, bindButtons, stepBy, bindStepBadges, pinPercent, bindAbPins, pictureButton, copyInfoText, createContextMenu,
     createFolderRail, goNeighbour, spotlightRatioAt, spotlightKeyRatio, splitKeyRatio, splitRatioAt,
-    bindSplitDivider, applyHostMessage, compareRows, create, createDesktopSession, desktopShell, mountDesktop, routeHostMessage,
+    bindSplitDivider, applyHostMessage, compareRows, create, desktopShell, mountDesktop, routeHostMessage,
   };
   // checkJs: end
 

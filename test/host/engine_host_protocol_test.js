@@ -278,5 +278,14 @@ function setup(fields = {}) {
     assert.deepStrictEqual(messages, [['The decoder failed to start.', 'There is no native decoder here.']]);
   }
 
+  { // A throwing native decoder release leaves the byte sources released; the first error is rethrown.
+    const { VsCodeEngineHost } = require('../../media/dist/platform-core');
+    const host = new VsCodeEngineHost({ channel: { postMessage() {} }, page: PAGE });
+    const sources = [host.openBytes(10), host.openBytes(20)];
+    host.native.dispose = () => { throw new Error('native release failed'); };
+    assert.throws(() => host.dispose(), /native release failed/);
+    assert.deepStrictEqual(sources.map((x) => x.closed), [true, true], 'every byte source is closed');
+  }
+
   console.log('engine_host_protocol_test: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

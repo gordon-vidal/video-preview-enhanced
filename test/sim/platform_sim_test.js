@@ -203,13 +203,16 @@ const spyDisposes = (order, o = {}) => (env) => {
     vscode: { ...env.vscode, postMessage: (m) => { if (m.type === 'pos') order.push('pos'); env.vscode.postMessage(m); } },
     uiApi: {
       ...PUI,
-      createDesktopSession: (s) => { const session = spy(PUI.createDesktopSession(s), 'session'); if (o.sessions) o.sessions.push(session); return session; },
       mountDesktop: (e, root) => { if (o.mountFails && o.mountFails()) throw new Error('mount failed'); return spy(PUI.mountDesktop(e, root), 'view'); },
     },
     widgets: {
       ...env.widgets,
       VpeSession: {
         ...Session,
+        PageSession: class extends Session.PageSession {
+          constructor(deps) { super(deps); if (o.sessions) o.sessions.push(this); }
+          dispose() { order.push('session'); super.dispose(); }
+        },
         VsCodePagePlatform: class extends Session.VsCodePagePlatform { dispose() { order.push('platform'); super.dispose(); } },
         VsCodeWebviewPort: class extends Session.VsCodeWebviewPort { dispose() { order.push('port'); super.dispose(); } },
       },
@@ -238,14 +241,100 @@ test('a boot that throws: the session it made is disposed, and the platform and 
     page.open().settle();
     order.length = 0;
     assert.throws(() => page.reboot(), /mount failed/);
-    assert.deepStrictEqual(order.filter((x) => x !== 'pos'), ['view', 'session', 'platform', 'port', 'session', 'platform', 'port'],
-      'the old page, then what the failed boot had made, newest first');
+    assert.deepStrictEqual(order.filter((x) => x !== 'pos'),
+      ['view', 'session', 'platform', 'port', 'platform', 'session', 'platform', 'port'],
+      'the old page, then the platform of the failed boot (a page that never started saves nothing), then the rest newest first');
     assert.strictEqual(sessions[1].receive({ type: 'toast', text: 'late' }), null, 'the session of the failed boot is disposed');
     assert.deepStrictEqual(page.listenerDiff(), [], 'no pagehide, visibilitychange or message listener is left');
     take(page);
     page.send({ type: 'goto', frame: 10 });
     page.dom.win.fire('pagehide');
     assert.deepStrictEqual(take(page), []);
+  });
+});
+
+/** Boot env changes that make the second boot throw in its platform's constructor, its host connect or its ready. */
+const failAt = (at, order, boots) => (env) => {
+  const e = spyDisposes(order)(env);
+  const second = ++boots.n === 2;
+  const Base = e.widgets.VpeSession;
+  const boom = () => { throw new Error(`${at} failed`); };
+  return {
+    ...e,
+    widgets: {
+      ...e.widgets,
+      VpeSession: {
+        ...Base,
+        VsCodePagePlatform: class extends Base.VsCodePagePlatform {
+          constructor(o) { if (second && at === 'platform') boom(); super(o); }
+          ready() { if (second && at === 'ready') boom(); super.ready(); }
+        },
+        VsCodeWebviewPort: class extends Base.VsCodeWebviewPort {
+          connect(l) { if (second && at === 'connect' && l) boom(); super.connect(l); }
+        },
+      },
+    },
+  };
+};
+
+test('a boot that throws anywhere: nothing runs on, nothing listens, the saved position stays', () => {
+  for (const at of ['platform', 'connect', 'ready']) {
+    const order = [];
+    const boots = { n: 0 };
+    withPage(`boot-throws-${at}`, { clips: [clip('A', 30, 300)], bootEnv: failAt(at, order, boots) }, (page) => {
+      page.open().settle();
+      page.act('seek', 120);
+      page.settle();
+      const storage = page.app.host.storage;
+      order.length = 0;
+      assert.throws(() => page.reboot(), new RegExp(`${at} failed`));
+      assert.strictEqual(order[order.length - 1], 'port', `${at}: the failed boot's port goes last: ${order}`);
+      assert.strictEqual(storage.getState().time, 4, `${at}: a page that never finished starting saves nothing`);
+      assert.deepStrictEqual(page.listenerDiff(), [], `${at}: no listener is left`);
+      page.advance(1000);
+      assert.deepStrictEqual({ timers: page.clock.pending(), frames: page.clock.pendingFrames() }, { timers: 0, frames: 0 },
+        `${at}: no timer or frame runs on`);
+    });
+  }
+});
+
+test('a decoder whose host throws on release leaves the others released, at dispose and when its tile goes', () => {
+  const failingHost = (env) => ({ ...env, createPlayer: (...a) => {
+    const p = env.createPlayer(...a);
+    if (p.clip && p.clip.id === 'A') p.engineHost = { dispose() { throw new Error('host gone'); } };
+    return p;
+  } });
+  withPage('dispose-host-throws', { clips: [clip('A'), clip('B')], tiles: ['A', 'B'], bootEnv: failingHost }, (page) => {
+    page.open().settle();
+    const [a, b] = [page.player('A'), page.player('B')];
+    page.send({ type: 'removeVideo', clipId: 'A' });
+    page.settle();
+    assert.deepStrictEqual([page.tab().tiles, a.disposed, b.disposed], [['B'], true, false], 'A goes, B plays on');
+    assert.doesNotThrow(() => page.app.dispose());
+    assert.deepStrictEqual([a.disposed, b.disposed], [true, true], 'both decoders are released');
+    assert.ok(page.posted.some((m) => m.type === 'log' && /engine host A: host gone/.test(m.msg)), 'and the failure is logged');
+    assert.deepStrictEqual(page.listenerDiff(), []);
+  });
+});
+
+test('restore: the saved time belongs to the clock clip, also when it is not the first tile', () => {
+  withPage('saved-clock', { clips: [clip('A', 30, 300), clip('B', 25, 250)], tiles: ['A', 'B'] }, (page) => {
+    page.open().settle();
+    page.act('setClock', 'B');
+    page.act('seek', 50);
+    page.settle();
+    page.dom.win.fire('pagehide');
+    const s = page.app.host.storage.getState();
+    assert.deepStrictEqual([s.clipId, s.time], ['B', 2], 'the clock clip and its time');
+  });
+});
+
+test('restore: a 0.14.1 snapshot of a Compare page (keyed by the first tile, then its clock) still resumes', () => {
+  const state = { volume: 0.85, rate: 1, muted: false, clipId: 'A', time: 2, dismissals: {} };
+  withPage('saved-0.14.1-compare', { clips: [clip('A', 30, 300), clip('B', 25, 250)], tiles: ['A', 'B'], state }, (page) => {
+    page.open().settle();
+    assert.deepStrictEqual([page.clockId(), page.tab().frame], ['A', 60]);
+    assert.match(toastText(page), /Resumed at 0:02/);
   });
 });
 

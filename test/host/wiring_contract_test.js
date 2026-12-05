@@ -7,6 +7,7 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const { unifiedHtml } = require('../../src/unified-html');
+const { createPageSession } = require('./fakes/page-session');
 
 const ROOT = path.join(__dirname, '..', '..');
 const MEDIA = path.join(ROOT, 'media');
@@ -85,7 +86,7 @@ const senderSrc = mediaJs + '\n' + fs.readdirSync(path.join(MEDIA, 'session'))
     const host = createFakeHost({ clips: engine.clips });
     const ui = PUI.create({ transport,
       doc: dom.doc, win: dom.win, stateApi: S, engine: { ...engine, draw() {} }, host, tickMs: 0,
-      session: PUI.createDesktopSession({ host, engine, win: dom.win, widgets: { VpeSession: require('../../media/dist/session-core') } }),
+      session: createPageSession({ host, engine, win: dom.win }),
       platform: createFakePlatform(),
       widgets: {
         VpeUi: require('../../media/ui-primitives'),

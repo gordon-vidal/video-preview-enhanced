@@ -111,7 +111,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
   let audioSuspended = model.audioSuspended === true;
   const p = {
     clip, edge, timing: tm,
-    meta: /** @type {any} */ ({ duration: tm.duration, size: 1e6 }),
+    meta: /** @type {any} */ (model.lengthLateMs ? { size: 1e6 } : { duration: tm.duration, size: 1e6 }),
     fps: 0, n: 0, info: { video: { codec: 'h264', width: 1280, height: 720 } },
     vmode: /** @type {string | undefined} */ (undefined),
     startT: /** @type {number | null} */ (null),
@@ -516,17 +516,30 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
     hooks.onEnded({ natural: false, stopped: true, terminal: false, t });
   }
 
-  // Opening: the file's numbers after openMs, then the first picture as a seek to the start.
+  const learnLength = () => {
+    p.n = tm.frames;
+    p.meta = { duration: tm.duration, size: 1e6, fps: tm.fps, frames: tm.frames };
+  };
+  // Opening: the file's numbers after openMs (the length lengthLateMs later: a stream that says it late, or never at
+  // Infinity), then the first picture as a seek to the start.
   later(() => {
     if (p.disposed) return;
     p.vmode = 'av';
     p.startT = tm.startT;
     p.fps = tm.fps;
-    p.n = tm.frames;
-    p.meta = { duration: tm.duration, size: 1e6, fps: tm.fps, frames: tm.frames };
-    note({ ev: 'open', fps: tm.fps, frames: tm.frames });
+    if (!model.lengthLateMs) learnLength();
+    else p.meta = { size: 1e6, fps: tm.fps };
+    note({ ev: 'open', fps: tm.fps, frames: p.n });
     if (hooks.onMeta) hooks.onMeta();
     if (p.seekTarget === null && p.shownT === null) seekAbs(tm.startT, 0, false);
+    if (Number.isFinite(model.lengthLateMs) && model.lengthLateMs > 0) {
+      later(() => {
+        if (p.disposed) return;
+        learnLength();
+        note({ ev: 'length', frames: tm.frames });
+        if (hooks.onMeta) hooks.onMeta();
+      }, model.lengthLateMs);
+    }
   }, knob('openMs', 20));
   return p;
 }

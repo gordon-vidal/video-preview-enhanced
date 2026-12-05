@@ -1,7 +1,7 @@
 import type { ReadonlySignal } from '@preact/signals-core';
 import type {
-  AudioRouting, ChromeView, HostEvent, IMessageHost, IScheduler, ISessionController, LayoutView, PlatformCapabilities,
-  PlaybackEvent, SessionCommand, TabSnapshot, TransportView,
+  AudioRouting, ChromeView, ClipId, HostEvent, IMessageHost, IScheduler, ISessionController, LayoutView,
+  PlatformCapabilities, PlaybackEvent, SessionCommand, TabSnapshot, TimerHandle, TransportView,
 } from './contracts';
 import { PageMediaEngineAdapter, type PageCommitKind, type PagePlaybackIntent } from './PageMediaEngineAdapter';
 import { SessionController } from './SessionController';
@@ -9,6 +9,37 @@ import { SessionController } from './SessionController';
 export interface PageAudioSink {
   unlockAudio(): void;
   setAudioRouting(routing: AudioRouting): void;
+}
+
+/** The sound controls of the page's engine adapter; one it lacks is skipped. */
+export interface PageSoundEngine {
+  unlockAudio?(): void;
+  setSoundSource?(clipId: ClipId | null): void;
+  setVolume?(volume: number, muted: boolean): void;
+}
+
+export function pageAudioOf(engine: PageSoundEngine): PageAudioSink {
+  return {
+    unlockAudio: () => engine.unlockAudio?.(),
+    setAudioRouting: (routing) => {
+      engine.setSoundSource?.(routing.muted ? null : routing.source);
+      engine.setVolume?.(routing.volume, routing.muted);
+    },
+  };
+}
+
+export interface PageTimers {
+  setTimeout(callback: () => void, ms: number): unknown;
+  clearTimeout(handle: never): void;
+  readonly performance?: { now(): number };
+}
+
+export function pageSchedulerOf(timers: PageTimers): IScheduler {
+  return {
+    now: () => (timers.performance ? timers.performance.now() : Date.now()),
+    setTimeout: (callback, ms) => timers.setTimeout(callback, ms) as TimerHandle,
+    clearTimeout: (handle) => timers.clearTimeout(handle as never),
+  };
 }
 
 export interface PageSessionDeps {

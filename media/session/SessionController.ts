@@ -11,18 +11,11 @@ import type {
 import { PanelAndChromeManager } from './PanelAndChromeManager';
 import { PictureTransformController } from './PictureTransformController';
 import { PreferencesStore } from './PreferencesStore';
+import { releaseAll } from './release';
+import { formatTime } from './timeText';
 import { TransportCoordinator } from './TransportCoordinator';
 
 const PICTURE_NAMES = { fit: 'Fit', fill: 'Fill', stretch: 'Stretch', actual: '100%' } as const;
-
-const formatTime = (t: number): string => {
-  const ms = Math.max(0, Math.round(t * 1000));
-  const h = Math.floor(ms / 3600000);
-  const m = Math.floor(ms / 60000) % 60;
-  const s = String(Math.floor(ms / 1000) % 60).padStart(2, '0');
-  const frac = String(ms % 1000).padStart(3, '0');
-  return h ? `${h}:${String(m).padStart(2, '0')}:${s}.${frac}` : `${m}:${s}.${frac}`;
-};
 
 const IN_STEP: TileOffset = Object.freeze({ unit: 'frames', value: 0 });
 
@@ -209,12 +202,14 @@ export class SessionController implements ISessionController {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    for (const fn of this.cleanups.splice(0)) fn();
-    this.engine.setPlayback({ ...this.plan(), playing: false });
-    for (const id of [...this.engineClips]) this.engine.closeClip(id);
-    this.engineClips.clear();
-    this.clock.dispose();
-    this.ui.dispose();
+    releaseAll([
+      ...this.cleanups.splice(0),
+      () => this.engine.setPlayback({ ...this.plan(), playing: false }),
+      ...[...this.engineClips].map((id) => () => this.engine.closeClip(id)),
+      () => this.engineClips.clear(),
+      () => this.clock.dispose(),
+      () => this.ui.dispose(),
+    ]);
   }
 
   private run(cmd: SessionCommand): void {

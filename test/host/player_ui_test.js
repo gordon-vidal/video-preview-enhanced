@@ -16,6 +16,7 @@ const { DesktopInputAdapter, keyCommand } = require('../../media/dist/webview-ui
 const { createFakeEngine } = require('../../tools/mockup/fake-engine');
 const { createFakeHost } = require('../../tools/mockup/fake-host');
 const { createFakePlatform } = require('../../tools/mockup/fake-platform');
+const { createPageSession } = require('./fakes/page-session');
 const Session = require('../../media/dist/session-core');
 const { buildMockupHtml, SCENARIOS } = require('../../tools/mockup/render');
 
@@ -434,7 +435,7 @@ const vscodePlatform = (env) => new Session.VsCodePagePlatform({
  * one, else the fake), lends them to the view, routes host messages and ends all three with it, at pagehide too.
  */
 const createUi = (env) => {
-  const session = PUI.createDesktopSession({ host: env.host, engine: env.engine, win: env.win, widgets: env.widgets });
+  const session = createPageSession({ host: env.host, engine: env.engine, win: env.win });
   const platform = env.platform === 'vscode' ? vscodePlatform(env) : env.platform || createFakePlatform();
   let ui;
   try { ui = PUI.create({ ...env, session, platform }); } catch (e) { session.dispose(); platform.dispose(); throw e; }
@@ -931,7 +932,7 @@ const withGlobals = (dom, fn) => {
     // The same through the page's mount (mountDesktop: production, mock-up and simulator): mount, play, unmount, mount.
     const engine = { ...createFakeEngine(), draw() {} };
     const host = createFakeHost({ clips: engine.clips });
-    const session = PUI.createDesktopSession({ host, engine, win: dom.win, widgets });
+    const session = createPageSession({ host, engine, win: dom.win });
     const platform = createFakePlatform();
     const view = PUI.mountDesktop({ transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets, session,
       platform, initial: S.createWorkspaceState({ tiles: ['clip-0'] }), tickMs: 42 });
@@ -990,7 +991,7 @@ const withGlobals = (dom, fn) => {
     panel.parentNode.removeChild(panel);
     const engine = { ...createFakeEngine(), draw() {} };
     const host = createFakeHost({ clips: engine.clips });
-    const session = PUI.createDesktopSession({ host, engine, win: dom.win, widgets });
+    const session = createPageSession({ host, engine, win: dom.win });
     assert.throws(() => PUI.mountDesktop({ transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets, session,
       platform: createFakePlatform(), initial: S.createWorkspaceState({ tiles: ['clip-0'] }), tickMs: 42 }), /#panel/);
     session.dispose();
@@ -1049,7 +1050,7 @@ const withGlobals = (dom, fn) => {
     const before = listenerCensus(dom);
     const engine = { ...createFakeEngine(), draw() {} };
     const host = createFakeHost({ clips: engine.clips });
-    const session = PUI.createDesktopSession({ host, engine, win: dom.win, widgets });
+    const session = createPageSession({ host, engine, win: dom.win });
     const env = { transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets, session,
       platform: createFakePlatform(), initial: S.createWorkspaceState({ tiles: ['clip-0'] }), tickMs: 42 };
     const adopt = session.adoptTab;
@@ -1770,6 +1771,29 @@ for (const key of Object.keys(SCENARIOS)) {
   assert.deepStrictEqual(findForbiddenIdentifiers('const w = new Worker("a.js");', UI_FORBIDDEN), ['Worker'], 'catches Worker instantiation');
   assert.deepStrictEqual(findForbiddenIdentifiers('acquireVsCodeApi();', UI_FORBIDDEN), ['acquireVsCodeApi'], 'catches VS Code API leak');
 
+  // The view reaches its session and platform through the composition root, never the VS Code implementations: a window
+  // global (VpeSession.VsCodeHostAdapter) is invisible to dependency-cruiser, so any mention fails, comments included.
+  const VSCODE_SESSION = /\bVsCode(?:HostAdapter|PagePlatform|WebviewPort)\b/g;
+  const vscodeMentions = (src) => [...new Set(src.match(VSCODE_SESSION) || [])];
+  assert.deepStrictEqual(vscodeMentions('host: new Session.VsCodeHostAdapter({ port })'), ['VsCodeHostAdapter'], 'catches a member access');
+  assert.deepStrictEqual(vscodeMentions("W['VsCodePagePlatform']; /** @type {VsCodeWebviewPort} */"), ['VsCodePagePlatform', 'VsCodeWebviewPort'],
+    'catches a computed name and a type');
+  const uiFiles = (dir) => fs.readdirSync(path.join(ROOT, 'media', dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory()
+    ? uiFiles(`${dir}/${e.name}`) : /\.(?:jsx?|tsx?)$/.test(e.name) ? [`${dir}/${e.name}`] : []));
+  const viewFiles = [
+    ...fs.readdirSync(path.join(ROOT, 'media')).filter((f) => /^player-ui(?:-[\w-]+)?\.js$/.test(f)),
+    'controls.js', 'folder-rail.js', 'ctxmenu.js', 'ui-primitives.js', ...uiFiles('ui'),
+  ];
+  for (const f of ['player-ui.js', 'player-ui-lifecycle.js', 'ui/ViewShell.ts', 'ui/DesktopInputAdapter.ts']) {
+    assert.ok(viewFiles.includes(f), `the check reads media/${f}`);
+  }
+  const read = (f) => fs.readFileSync(path.join(ROOT, 'media', f), 'utf8');
+  assert.deepStrictEqual(vscodeMentions(read('player-unified.js')).sort(), ['VsCodeHostAdapter', 'VsCodePagePlatform', 'VsCodeWebviewPort'],
+    'on disk it finds those of the composition root (allowed there)');
+  for (const f of viewFiles) {
+    assert.deepStrictEqual(vscodeMentions(read(f)), [], `media/${f} names no VS Code session class: the composition root builds them`);
+  }
+
   const stateSrc = fs.readFileSync(path.join(ROOT, 'media/player-state.js'), 'utf8');
   assert.deepStrictEqual(findForbiddenIdentifiers(stateSrc, STATE_FORBIDDEN), [], 'media/player-state.js has zero forbidden references');
   for (const f of ['player-ui.js', 'player-ui-tools.js', 'player-ui-lifecycle.js']) {
@@ -1827,7 +1851,7 @@ for (const key of Object.keys(SCENARIOS)) {
 }
 
 // ---- 10. Phase 3 and 4 wired into create(): VpePlayerUiTools (notices, inspection, subtitles, frame export) and
-// VpePlayerUiLifecycle (prefs sync, goto / resume, rail handoff, overlay, lifecycle bridge), over the same fixture ----
+// VpePlayerUiLifecycle (prefs sync, rail handoff, overlay, lifecycle bridge), over the same fixture ----
 const toolWidgets = () => ({
   ...realWidgets(),
   VpePlayerUiTools: require('../../media/player-ui-tools'),
@@ -1890,7 +1914,7 @@ async function phase34() {
   await mountTools({ tiles: ['clip-0'] }, async ({ ui, host, key, $, dom }) => {
     const n = ui.parts.notices;
     assert.ok(n && ui.parts.insp && ui.parts.subs && ui.parts.frameExport, 'the tool controllers are mounted');
-    assert.ok(ui.parts.platform && ui.parts.gotoResume && ui.parts.overlay, 'and the lifecycle ones');
+    assert.ok(ui.parts.platform && ui.parts.overlay, 'and the lifecycle ones');
     key('w');
     assert.strictEqual($('notice').hidden, false, 'W first offers the full-resolution picture (exactTool)');
     assert.match($('noticeText').textContent, /^Playing at 1280×720 \(8-bit\)/, 'media/reduced-res-notice.js words it');
@@ -2204,8 +2228,9 @@ async function phase34() {
     let store = { clipId: 'clip-0', time: 4, volume: 0.4, rate: 1.5, subSize: 120, subBg: 'box' };
     const storage = { getState: () => store, setState: (s) => { store = s; } };
     await mountTools({ tiles: ['clip-0'] }, async ({ ui, tab, key, last, count, run, $ }) => {
-      assert.deepStrictEqual([tab().frame, ui.getPrefs().volume, ui.getPrefs().rate], [96, 0.4, 1.5], 'resumes at the saved time with the saved prefs');
-      assert.strictEqual($('toast').textContent, 'Resumed at 0:04.000 (Home: start)');
+      assert.deepStrictEqual([ui.getPrefs().volume, ui.getPrefs().rate], [0.4, 1.5], 'the saved prefs');
+      assert.ok(!/Resumed/.test($('toast').textContent), 'the page root\'s start target resumes, not the view');
+      ui.dispatch('seek', 96);
       const look = () => {
         const { sizePct, background } = ui.parts.subs.state.peek();
         return [sizePct, background];
@@ -2230,14 +2255,13 @@ async function phase34() {
     }, { env: { storage, prefs: { subSize: 140, subBg: 'outline' } } });
   }
 
-  // Live goto, rail handoff, Autoplay next, the overlay, pauseForTest, tile size.
+  // A link left to the page root, rail handoff, Autoplay next, the overlay, pauseForTest, tile size.
   await mountTools({ tiles: ['clip-0'] }, async ({ ui, host, tab, key, last, run, clock, $ }) => {
     assert.ok(host.log.some((m) => m.type === 'rail' && m.op === 'self' && m.duration === 10 && m.width === 3840), 'the rail learns this clip once');
-    ui.dispatch('playPause');
+    const before = tab().frame;
     ui.onHostMessage({ type: 'goto', frame: 100 });
-    assert.deepStrictEqual([tab().frame, tab().playing, $('toast').textContent], [99, false, 'Frame 100'], 'a frame link: frame 100, paused');
-    ui.onHostMessage({ type: 'goto', t: 3 });
-    assert.strictEqual(tab().frame, 72);
+    assert.deepStrictEqual([tab().frame, $('toast').textContent], [before, ''], 'a link is the page root\'s start target\'s, not the view\'s');
+    ui.dispatch('playPause');
     ui.onHostMessage({ type: 'railHandoff', id: 'h1', onEnd: 'next', fromAutoNext: true, rail: { open: false } });
     assert.deepStrictEqual(last('railAdopted'), { type: 'railAdopted', id: 'h1', ok: true }, 'the handoff applies and the host may close the source tab');
     assert.deepStrictEqual([ui.getPrefs().onEnd, tab().frame, tab().playing], ['next', 0, true], 'Autoplay next, from the start, playing');
@@ -2313,6 +2337,18 @@ async function phase34() {
     ui.onHostMessage({ type: 'subs', tracks: [{ name: 'x' }] });
     assert.strictEqual(host.log.length, n, 'a disposed page posts nothing');
   });
+  // A throwing cleanup (here the last save) stops none of the others; dispose rethrows the first error.
+  {
+    const platform = createFakePlatform();
+    platform.state.saveNow = () => { throw new Error('storage gone'); };
+    await mountTools({ tiles: ['clip-0'] }, async ({ ui, dom, docKeys0 }) => {
+      assert.throws(() => ui.dispose(), /storage gone/);
+      assert.strictEqual(dom.doc.listenerCount('keydown'), docKeys0, 'the key listener went too');
+      assert.ok(!dom.timers.some((x) => x && x.ms === 42), 'the playback clock stopped');
+      assert.doesNotThrow(() => ui.session.watchPlan(() => {})(), 'the session hooks were given back');
+      assert.doesNotThrow(() => ui.dispose(), 'once');
+    }, { env: { platform } });
+  }
   await mountTools({ tiles: ['clip-0'] }, async ({ ui, dom, host, key }) => {
     dom.win.fire('pagehide');
     const n = host.log.length;

@@ -9,6 +9,7 @@ const VpePlayerUi = require('../../media/player-ui');
 const { createFakeEngine } = require('../../tools/mockup/fake-engine');
 const { createFakeHost } = require('../../tools/mockup/fake-host');
 const { createFakePlatform } = require('../../tools/mockup/fake-platform');
+const { createPageSession } = require('./fakes/page-session');
 
 const widgets = {
   VpeUi: require('../../media/ui-primitives'),
@@ -57,7 +58,7 @@ function viewer(t, tiles = ['clip-0']) {
   Object.assign(globalThis, globals);
   const engine = { ...createFakeEngine(), draw() {} };
   const host = createFakeHost({ clips: engine.clips });
-  const session = VpePlayerUi.createDesktopSession({ host, engine, win, widgets });
+  const session = createPageSession({ host, engine, win });
   const platform = createFakePlatform();
   ui = VpePlayerUi.create({ transport,
     doc, win, engine, host, widgets, stateApi: require('../../media/player-state'), session, platform,

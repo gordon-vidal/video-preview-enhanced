@@ -1,5 +1,5 @@
 import type { Clock } from './clock';
-import { frameAt, landingRelation, type Timing } from './timeline';
+import { landingRelation, type Timing } from './timeline';
 
 export type SeekReason = 'user' | 'step' | 'wheel' | 'goto' | 'resume' | 'restore' | 'sync';
 
@@ -160,17 +160,4 @@ export function onPicture(ctx: LandingContext, p: PictureInfo): 'show' | 'wait' 
 
 export function seekStart(t: number, { picture }: { picture: boolean }) {
   return { seekTarget: picture ? t : null, seekLand: 0, seekBefore: null, shownStale: true, pauseT: t, runFromT: t };
-}
-
-export function resumeFrame(sec: number | null, clip: { fps: number; frames: number; duration?: number }): number | null {
-  const { fps, frames } = clip;
-  const dur = clip.duration || (fps > 0 && frames > 0 ? frames / fps : 0);
-  if (sec === null || !(fps > 0 && frames > 1 && dur > 0) || sec <= 0.5 || sec >= dur - 1) return null;
-  return Math.max(0, Math.min(frames - 1, Math.round(sec * fps)));
-}
-
-export function gotoFrame(link: { frame?: number; t?: number }, clip: { fps: number; frames: number }): number | null {
-  const f = Number.isFinite(Number(link.frame)) ? Math.round(Number(link.frame)) - 1
-    : Number.isFinite(Number(link.t)) ? frameAt(Number(link.t), { fps: clip.fps }, { rounding: 'plain' }) : NaN;
-  return Number.isFinite(f) ? Math.max(0, Math.min(clip.frames - 1, f)) : null;
 }

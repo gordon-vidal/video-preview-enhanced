@@ -38,6 +38,7 @@
     "media/ui/SeekBarMapper.ts",
     "media/ui/ViewShell.ts",
     "media/session/PageSession.ts",
+    "media/session/StartTarget.ts",
     "media/session/contracts.ts",
     "media/playback/index.ts",
     "media/playback/transport.ts",

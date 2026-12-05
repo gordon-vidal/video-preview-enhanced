@@ -1,4 +1,5 @@
 import type { ISessionController } from '../session/contracts';
+import { releaseAll } from '../session/release';
 import type { IInputAdapter } from './DesktopInputAdapter';
 
 export interface Disposable {
@@ -87,19 +88,16 @@ export class MountLifetime implements MountScope, Disposable {
   /** A throwing cleanup does not stop the rest. */
   dispose(): void {
     if (!this.active) return;
-    const errors: unknown[] = [];
-    // Popped one by one: a cleanup that adds another still gets it run.
-    for (let cleanup = this.cleanups.pop(); cleanup; cleanup = this.cleanups.pop()) {
-      try {
-        cleanup();
-      } catch (error) {
-        errors.push(error);
-      }
-    }
-    this.controller.abort();
-    for (const handle of this.timers) this.clock.clearTimeout(handle);
-    this.timers.clear();
-    if (errors.length) throw errors[0];
+    const { cleanups, controller, clock, timers } = this;
+    releaseAll((function* drain() {
+      // Popped one by one: a cleanup that adds another still gets it run.
+      for (let cleanup = cleanups.pop(); cleanup; cleanup = cleanups.pop()) yield cleanup;
+      yield () => controller.abort();
+      yield () => {
+        for (const handle of timers) clock.clearTimeout(handle);
+        timers.clear();
+      };
+    }()));
   }
 }
 
@@ -143,10 +141,6 @@ export class ShellHost<Api, Session extends ShellSession = ShellSession> impleme
   }
 
   private static release(lifetime: MountLifetime, input: IInputAdapter): void {
-    try {
-      lifetime.dispose();
-    } finally {
-      input.dispose();
-    }
+    releaseAll([() => lifetime.dispose(), () => input.dispose()]);
   }
 }

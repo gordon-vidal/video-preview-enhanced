@@ -9,6 +9,9 @@
 
   /** @type {PlatformCapabilities} */
   const DESKTOP = { folderRail: true, nativeFfmpeg: true, liveTranscode: true, fullscreen: true, clipboard: true, maxVideos: 8 };
+  /** @returns {typeof import('../../media/session/PagePrefs').sharedPrefsOf} */
+  const sharedPrefsOf = () => (typeof module !== 'undefined' && module.exports
+    ? require('../../media/dist/session-core') : /** @type {any} */ (globalThis).VpeSession).sharedPrefsOf;
 
   /** @param {{ saved?: SavedPage, launch?: Partial<PageLaunch>, capabilities?: Partial<PlatformCapabilities> }} [o] */
   function createFakePlatform(o = {}) {
@@ -66,8 +69,20 @@
         listeners.add(listener);
         return () => { listeners.delete(listener); };
       },
-      /** @param {unknown} _message */
-      receive: (_message) => false,
+      /**
+       * Another tab's prefs, as the VS Code platform decodes them: the mock-up's host broadcasts them.
+       * @param {unknown} message
+       */
+      receive(message) {
+        const m = /** @type {any} */ (message);
+        if (disposed || !m || m.type !== 'playbackPrefs') return false;
+        const prefs = sharedPrefsOf()(m.prefs);
+        if (!Object.keys(prefs).length) return true;
+        known = { ...known, ...prefs };
+        saved = { ...saved, ...prefs };
+        platform.fire({ type: 'sharedPrefs', prefs });
+        return true;
+      },
       dispose() { disposed = true; listeners.clear(); },
       log,
       /** @param {PageEvent} event */

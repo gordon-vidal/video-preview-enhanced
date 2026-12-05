@@ -1,7 +1,7 @@
 // @ts-check
 'use strict';
 (function (root) {
-  const { timeline, seekPlanner, transport, sync: syncApi, clock: clockApi, createPlayer: createPlayback, presented, decoderPort } = typeof module === 'object' && module.exports
+  const { timeline, transport, sync: syncApi, clock: clockApi, createPlayer: createPlayback, presented, decoderPort } = typeof module === 'object' && module.exports
     ? require('./dist/playback-core')
     : /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
   const pageModules = typeof module === 'object' && module.exports
@@ -210,21 +210,50 @@
     return same ? ws : next;
   }
 
+  /** What a page made, released newest first; the stops run before any release, so no tick reaches a released part. */
+  function createUndo() {
+    /** @type {(() => void)[]} */
+    const releases = [];
+    /** @type {(() => void)[]} */
+    const stops = [];
+    /** @param {(() => void)[]} list @param {unknown[]} errors */
+    const drain = (list, errors) => {
+      for (let release = list.pop(); release; release = list.pop()) {
+        try { release(); } catch (error) { errors.push(error); }
+      }
+      return errors;
+    };
+    return {
+      /** @param {() => void} release */
+      add(release) { releases.push(release); },
+      /** @param {() => void} stop */
+      onStop(stop) { stops.push(stop); },
+      stop: () => drain(stops, []),
+      release: () => drain(releases, drain(stops, [])),
+    };
+  }
+  /** @typedef {ReturnType<typeof createUndo>} Undo */
+
   /** @param {BootEnv} env */
   function boot(env = {}) {
-    const ctx = openPage(env);
-    /** @type {(() => void)[]} */
-    const undo = [() => ctx.host.dispose(), () => ctx.platform.dispose()];
+    const undo = createUndo();
+    /** @type {{ dispose(): void } | null} */
+    let platform = null;
     try {
+      const ctx = openPage(env, undo);
+      platform = ctx.platform;
       return startPage(ctx, undo);
     } catch (error) {
-      for (const release of undo.splice(0).reverse()) { try { release(); } catch {} }
+      undo.stop();
+      // A page that never finished starting saves nothing: its platform goes before the view's last save.
+      try { if (platform) platform.dispose(); } catch {}
+      undo.release();
       throw error;
     }
   }
 
-  /** @param {BootEnv} env */
-  function openPage(env) {
+  /** @param {BootEnv} env @param {Undo} undo */
+  function openPage(env, undo) {
     const G = /** @type {any} */ (globalThis);
     const win = env.win || G.window;
     const doc = env.doc || (win && win.document);
@@ -246,18 +275,20 @@
 
     /** @type {HostAdapter & { post: (msg: any) => void }} */
     const host = new Session.VsCodeWebviewPort({ vscode, win: win || null, page: cfg.page, boot: cfg.boot });
+    undo.add(() => host.dispose());
     const location = win && win.location ? win.location : null;
     /** @type {any} */
     const platform = new Session.VsCodePagePlatform({
       port: host, timers: win || G, win, doc, origin: location ? location.origin : undefined,
       goto: cfg.goto, fragment: location ? location.hash : null, folderCarry: cfg.railCarry,
     });
+    undo.add(() => platform.dispose());
     return { env, G, win, doc, vscode, cfg, S, EngineApi, UiApi, widgets, W, clock, canFrame, host, platform };
   }
 
   /**
    * @param {ReturnType<typeof openPage>} ctx
-   * @param {(() => void)[]} undo What a throw before the page is up releases, newest last.
+   * @param {Undo} undo Every part is added as it is made: dispose and a throwing boot release the same list.
    */
   function startPage(ctx, undo) {
     const { env, G, win, doc, vscode, cfg, S, EngineApi, UiApi, widgets, W, clock, canFrame, host, platform } = ctx;
@@ -280,6 +311,21 @@
     /** @type {Map<string, any>} */
     const players = new Map();
     let disposed = false;
+    let tickPending = false;
+    let raf = 0;
+    undo.onStop(() => {
+      disposed = true;
+      if (raf) clock.cancelFrame(raf);
+      raf = 0;
+      tickPending = false;
+    });
+    undo.add(() => { for (const x of [sync, compositor]) if (x && typeof x.dispose === 'function') x.dispose(); });
+    undo.add(() => {
+      /** @type {unknown[]} */
+      const errors = [];
+      for (const id of [...players.keys()]) { try { disposePlayer(id); } catch (error) { errors.push(error); } }
+      if (errors.length) throw errors[0];
+    });
     let opened = false;
 
     /** @type {Map<string, any>} */
@@ -573,15 +619,14 @@
       }
     }
 
-    /** @param {any} v */
-    const resumeSecOf = (v) => {
-      const n = typeof v === 'number' ? v : v && typeof v === 'object' && typeof v.t === 'number' ? v.t : NaN;
-      return Number.isFinite(n) && n > 0.5 ? n : null;
-    };
-    let pendingResumeSec = !cfg.goto ? resumeSecOf(cfg.savedPos) : null;
     /** @type {Map<string, { frame: number, playing: boolean }>} */
     const debugRestored = new Map();
-    let pendingAutoPlay = transport.initialAutoplay(!!cfg.goto, !!cfg.fromAutoNext, !!cfg.prefs?.autoplay);
+    let pendingAutoPlay = false;
+    /** When the clock showed its first picture; the Autoplay wait counts from it. */
+    let clockShownAt = /** @type {number | null} */ (null);
+    /** @type {unknown} */
+    let autoplayTimer = null;
+    undo.add(() => { clock.clearTimer(autoplayTimer); autoplayTimer = null; });
     let lastPosAt = -Infinity;
     /** @param {boolean} [force] @param {boolean} [atEnd] */
     function reportPos(force = true, atEnd = false) {
@@ -597,23 +642,6 @@
         lastPosAt = now;
         host.post({ type: 'pos', clipId: cid, t: atEnd ? d : t.frame / fps, d });
       }
-    }
-    function tryApplyResume() {
-      if (pendingResumeSec === null || disposed || !ui) return;
-      const t = S.getTab(ui.getState());
-      const cid = clockIdOf(t);
-      const c = cid ? engine.getClip(cid) : null;
-      const fps = (c && c.fps) || 0;
-      const frames = (c && c.frames) || 0;
-      const dur = (c && c.duration) || (fps > 0 && frames > 0 ? frames / fps : 0);
-      if (!(fps > 0 && frames > 1 && dur > 0)) return;
-      const sec = pendingResumeSec;
-      pendingResumeSec = null;
-      const targetFrame = seekPlanner.resumeFrame(sec, { fps, frames, duration: dur });
-      if (targetFrame === null) return;
-      ui.dispatch('seek', targetFrame);
-      const fmt = W('VpeTime') && typeof W('VpeTime').fmtClock === 'function' ? W('VpeTime').fmtClock(sec) : `${sec.toFixed(2)}s`;
-      playerSession.execute({ type: 'showToast', text: `Resumed at ${fmt} (Home: start)`, ms: 2500 });
     }
     /** @param {string} id */
     function onPlayerMeta(id) {
@@ -665,7 +693,7 @@
       // Picture cues carry this decoder's worker gen: a new decoder must read them again.
       subsSession()?.forgetCues(id);
       if (p && typeof p.dispose === 'function') { try { p.dispose(); } catch {} }
-      p?.engineHost?.dispose();
+      try { p?.engineHost?.dispose(); } catch (err) { log(`engine host ${id}: ${err && /** @type {any} */ (err).message || err}`); }
     }
     /** @param {any} ws */
     function syncPlayers(ws) {
@@ -705,14 +733,16 @@
         const isClock = id === clockIdOf(S.getTab(ui.getState()));
         if (!firstFrameLogged || !firstPicturesLogged) notePresented(id);
         if (shown) markReady();
-        if (isClock && shown) {
-          tryApplyResume();
-          tryApplyGoto(id, p);
-        }
-        if (transport.autoplayReady(pendingAutoPlay, shown, isClock)) {
+        if (isClock && shown && !start.landed) landOn(() => start.land());
+        if (isClock && shown && clockShownAt === null) clockShownAt = clock.now();
+        const wait = pendingAutoPlay && clockShownAt !== null ? start.autoplayWait(clock.now() - clockShownAt) : 0;
+        if (transport.autoplayReady(pendingAutoPlay && wait === 0, shown, isClock)) {
           pendingAutoPlay = false;
           const ws = ui.getState();
           if (!S.getTab(ws).playing) ui.setState(S.togglePlay(ws));
+        } else if (wait > 0 && Number.isFinite(wait) && autoplayTimer === null) {
+          // A paused page stops ticking: this tick asks again when the wait ends.
+          autoplayTimer = clock.setTimer(() => { autoplayTimer = null; scheduleTick(); }, wait);
         }
         const count = decoderPort.factsOf(p).shownCount;
         if (count > 0 && count !== lastShown.get(id)) {
@@ -776,8 +806,6 @@
     let tickTime = 0;
 
     const loopStats = { frames: 0, rests: 0 };
-    let tickPending = false;
-    let raf = 0;
     const frame = (/** @type {number} */ now) => {
       raf = 0;
       if (disposed || !ui) { tickPending = false; return; }
@@ -824,24 +852,35 @@
       }
     }
 
-    /** @type {{ frame?: number, t?: number } | null} */
-    let pendingGoto = cfg.goto && typeof cfg.goto === 'object' ? cfg.goto : null;
-    /** @param {string} id @param {any} p */
-    function tryApplyGoto(id, p) {
-      if (pendingGoto === null || disposed || !ui) return;
-      const c = engine.getClip(id);
-      const fps = (c && c.fps) || Number(p.fps) || 0;
-      const frames = (c && c.frames) || Number(p.n) || 0;
-      if (!(fps > 0 && frames > 1)) return;
-      const g = pendingGoto;
-      pendingGoto = null;
-      const f = seekPlanner.gotoFrame(g, { fps, frames });
-      if (f === null) return;
-      if (S.getTab(ui.getState()).playing) ui.setState(S.togglePlay(ui.getState()));
-      if (S.getTab(ui.getState()).frame !== f) { ui.dispatch('seek', f); return; }
+    // Not engine.getClip: it fills an unknown length with a made-up one (240 frames) that a resume would land in.
+    function startClock() {
+      if (disposed || !ui) return null;
+      const cid = clockIdOf(S.getTab(ui.getState()));
+      if (!cid) return null;
+      const spec = /** @type {any} */ (specs.get(cid) || {});
+      const p = players.get(cid);
+      const pos = (/** @type {any} */ v) => (Number(v) > 0 ? Number(v) : 0);
+      const fps = pos(spec.fps) || pos(p && p.fps);
+      const duration = pos(spec.duration);
+      const frames = pos(spec.frames) || pos(p && p.n) || (duration && fps ? Math.round(duration * fps) : 0);
+      return { clipId: cid, fps, frames, ...(duration ? { duration } : {}), ...(spec.live ? { live: true } : {}) };
+    }
+    /**
+     * A landing the session already stood on moves no decoder: a decoder that shows a picture must show that frame
+     * (one still opening lands on its start anyway).
+     * @param {() => import('./session/StartTarget').StartLanding | null} landFn
+     */
+    function landOn(landFn) {
+      if (disposed || !ui) return;
+      const before = S.getTab(ui.getState()).frame;
+      const landing = landFn();
+      if (!landing || landing.kind === 'start' || landing.frame !== before) return;
+      const t = S.getTab(ui.getState());
+      const p = players.get(clockIdOf(t));
+      if (!p || !presented(p)) return;
       let shown = NaN;
-      try { shown = typeof p.currentFrame === 'function' ? Number(p.currentFrame()) : NaN; } catch { shown = NaN; }
-      if (shown !== f) playback.reconcile(S.getTab(ui.getState()), { force: true, frame: f });
+      try { shown = p && typeof p.currentFrame === 'function' ? Number(p.currentFrame()) : NaN; } catch { shown = NaN; }
+      if (shown !== landing.frame) playback.reconcile(t, { force: true, frame: landing.frame });
     }
 
     const first = specs.values().next().value;
@@ -862,6 +901,7 @@
       scheduleTick, grabExact, exactKeyOf, exactUsable,
     });
     const { exactHost, pixelHost, xrayHost, scopesHost, chaptersOf, pictureClientRect } = tools;
+    for (const toolHost of [scopesHost, pixelHost, xrayHost]) undo.add(() => toolHost.dispose());
     const audioTracks = pageModules.subs.create({ S, win, players, syncApi, toast, log, getUi, getAdapter });
     const { soundIdNow, wrapControls } = audioTracks;
 
@@ -910,14 +950,26 @@
       subsRenderQueued = true;
       Promise.resolve().then(() => { subsRenderQueued = false; renderSubs(); });
     }
-    const playerSession = UiApi.createDesktopSession({ host, engine, win, widgets: { VpeSession: W('VpeSession') } });
-    undo.push(() => playerSession.dispose());
+    const Session = W('VpeSession');
+    const playerSession = new Session.PageSession({
+      host: new Session.VsCodeHostAdapter({ port: host, ready: 'page', capabilities: { maxVideos: Session.MAX_VIDEOS_LIMIT } }),
+      audio: Session.pageAudioOf(engine), scheduler: Session.pageSchedulerOf(win || G),
+    });
+    undo.add(() => playerSession.dispose());
+    const savedPage = platform.state.load();
+    const start = new Session.StartTarget({
+      link: platform.launch.link, hostSaved: cfg.savedPos, session: playerSession, clock: startClock,
+      pageSaved: typeof savedPage.clipId === 'string' && typeof savedPage.time === 'number'
+        ? { clipId: savedPage.clipId, seconds: savedPage.time } : null,
+    });
+    pendingAutoPlay = transport.initialAutoplay(start.linked, !!cfg.fromAutoNext, !!cfg.prefs?.autoplay);
     const probes = pageModules.probe.create({
       S, W, win, doc, cfg, host, engine, players, specs, streams, timeline, playerSession,
       clockIdOf, sharedFrameOf, targetOf, playbackState: playback.state, loadOrder, createPlayer, prefsNow, loopPref,
       log, scheduleTick, loopStats, tickPending: () => tickPending, debugRestored, getUi, getAdapter, isDisposed,
       ...tools,
     });
+    undo.add(() => probes.dispose());
     const uiWidgets = W('VpeControls') ? { ...widgets, VpeControls: wrapControls(W('VpeControls')) } : widgets;
     const view = UiApi.mountDesktop({
       doc, win, stateApi: S, engine, host, transport, widgets: uiWidgets, initial,
@@ -925,8 +977,9 @@
       tickMs: 0, onChange, onIntent, playbackState: playback.state, session: playerSession,
       inspectWidgets: { scopes: scopesHost, inspector: pixelHost, xray: xrayHost },
     }, doc.body);
-    undo.push(() => view.dispose());
+    undo.add(() => view.dispose());
     ui = view.mounted.api;
+    start.begin();
     onIntent(S.getTab(ui.getState()), 0, 'prefs');
     onChange(ui.getState());
 
@@ -1082,13 +1135,6 @@
     let session = null;
     /** @param {any} m */
     function onSessionState(m) {
-      const rSec = !m.goto && !cfg.goto ? resumeSecOf(m.savedPos) : null;
-      if (rSec !== null) pendingResumeSec = rSec;
-      if (!cfg.goto && m.goto && typeof m.goto === 'object' && pendingGoto === null) {
-        pendingGoto = m.goto;
-        pendingResumeSec = null;
-        pendingAutoPlay = false;
-      }
       const ids = sessionIds(m);
       for (const c of Array.isArray(m.clips) ? m.clips : []) {
         const id = c && typeof c === 'object' ? c.clipId || c.id : null;
@@ -1102,6 +1148,7 @@
       // setState before onOpen: no decoder starts for a clip the session dropped.
       opened = true;
       if (next !== ws) ui.setState(next);
+      start.offer({ goto: m.goto, savedPos: m.savedPos });
       onOpen({});
     }
 
@@ -1111,32 +1158,22 @@
 
     function dispose() {
       if (disposed) return;
-      // Before disposed = true (reportPos no-ops after): while playing it was sent at most every 2 s.
+      // Before the stop (reportPos no-ops after): while playing it was sent at most every 2 s.
       try { reportPos(true); } catch {}
-      disposed = true;
-      if (raf) clock.cancelFrame(raf);
-      raf = 0;
-      tickPending = false;
-      offPlatform();
-      if (win && typeof win.removeEventListener === 'function') win.removeEventListener('resize', onResize);
-      try { probes.dispose(); } catch {}
-      scopesHost.dispose();
-      pixelHost.dispose();
-      xrayHost.dispose();
-      for (const id of [...players.keys()]) disposePlayer(id);
-      for (const x of [sync, compositor]) if (x && typeof x.dispose === 'function') { try { x.dispose(); } catch {} }
-      try { view.dispose(); } catch {}
-      try { playerSession.dispose(); } catch {}
-      platform.dispose();
-      host.dispose();
+      const errors = undo.release();
+      if (errors.length) throw errors[0];
     }
-    const offPlatform = platform.subscribe((e) => {
+    undo.add(platform.subscribe((e) => {
       if (e.type === 'pageHide') dispose();
+      else if (e.type === 'goto') landOn(() => start.follow(e.link));
       // A hidden webview may be discarded without a pagehide: report the position when it hides.
       else if (e.type === 'hidden' && !disposed) reportPos(true);
-    });
+    }));
     function onResize() { if (!disposed) { renderSubs(); pixelHost.refresh(); } }
-    if (win && typeof win.addEventListener === 'function') win.addEventListener('resize', onResize);
+    if (win && typeof win.addEventListener === 'function') {
+      win.addEventListener('resize', onResize);
+      undo.add(() => win.removeEventListener('resize', onResize));
+    }
 
     platform.ready();
 
