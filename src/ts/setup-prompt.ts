@@ -3,14 +3,14 @@ import type { CheckedTools, LocatorState } from './ffmpeg-locator';
 import type { HostContext } from './host-context';
 
 export const LOCAL_KEY = 'videoPreviewEnhanced.onboarding';
-export const REMOTE_KEY = 'videoPreviewEnhanced.remoteFfmpegOffer';
+export const HOSTS_KEY = 'videoPreviewEnhanced.remoteFfmpegOffer';
 export const HINT_KEY = 'videoPreviewEnhanced.setupHint';
 export const SET_UP = 'Set up ffmpeg';
 export const NEVER = "Don't Show Again";
 /** VS Code hides a toast into the notification centre after 10-20 s of focused window and never says so. */
 export const STALE_MS = 60_000;
 const REPLACED = 'replaced';
-const MAX_REMOTE_HOSTS = 20;
+const MAX_HOSTS = 20;
 
 export type LocalChoice = 'ffmpeg' | 'builtin' | 'dismissed' | 'had-ffmpeg';
 export type PromptAnswer = 'setUp' | 'never' | 'closed';
@@ -178,7 +178,7 @@ export class SetupPromptSpec {
   }
 
   declined(host: HostContext): boolean {
-    if (host.kind === 'remote') return record(record(this.deps.store.get(REMOTE_KEY))[host.hostKey])['never'] === true;
+    if (host.kind !== 'local') return record(record(this.deps.store.get(HOSTS_KEY))[host.hostKey])['never'] === true;
     return record(this.deps.store.get(LOCAL_KEY))['choice'] === 'builtin' || record(this.deps.store.get(HINT_KEY))['never'] === true;
   }
 
@@ -199,16 +199,22 @@ export class SetupPromptSpec {
   }
 
   async record(host: HostContext, answer: PromptAnswer): Promise<void> {
-    if (host.kind !== 'remote') {
-      const stored = this.deps.store.get(LOCAL_KEY);
-      if (answer === 'never') await this.storeLocal('builtin');
-      else if (record(stored)['choice'] === 'builtin') return;
-      else if (answer === 'setUp') await this.storeLocal('ffmpeg');
-      else if (stored === undefined) await this.storeLocal('dismissed');
-      return;
-    }
+    if (host.kind !== 'remote') await this.recordUser(host.kind === 'local' || answer !== 'never' ? answer : 'closed');
+    if (host.kind !== 'local') await this.recordHost(host, answer);
+  }
+
+  /** On this computer also its "Don't Show Again"; WSL shares globalState with it, so a decline there goes per host. */
+  private async recordUser(answer: PromptAnswer): Promise<void> {
+    const stored = this.deps.store.get(LOCAL_KEY);
+    if (answer === 'never') await this.storeLocal('builtin');
+    else if (record(stored)['choice'] === 'builtin') return;
+    else if (answer === 'setUp') await this.storeLocal('ffmpeg');
+    else if (stored === undefined) await this.storeLocal('dismissed');
+  }
+
+  private async recordHost(host: HostContext, answer: PromptAnswer): Promise<void> {
     if (answer === 'closed') return;
-    const next: Record<string, unknown> = { ...record(this.deps.store.get(REMOTE_KEY)) };
+    const next: Record<string, unknown> = { ...record(this.deps.store.get(HOSTS_KEY)) };
     if (answer === 'setUp' && record(next[host.hostKey])['never'] === true) return;
     next[host.hostKey] = { at: this.now(), answer: answer === 'setUp' ? 'setup' : 'never', never: answer === 'never' };
     const rank = (key: string): [number, number] => {
@@ -220,8 +226,8 @@ export class SetupPromptSpec {
       const [nb, tb] = rank(b);
       return nb - na || tb - ta;
     });
-    for (const key of keys.slice(MAX_REMOTE_HOSTS)) delete next[key];
-    await this.deps.store.update(REMOTE_KEY, next);
+    for (const key of keys.slice(MAX_HOSTS)) delete next[key];
+    await this.deps.store.update(HOSTS_KEY, next);
   }
 
   /** `proceed()` is asked right before the setup starts; false cancels it. */

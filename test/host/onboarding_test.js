@@ -5,7 +5,7 @@
 // opening while it is unanswered; the next video in a folder (a new tab) asks; SSH windows ask about the host; never in untrusted
 // windows, nor when ffmpeg is found (VPE_FFMPEG or PATH; skipped without one), also when set up outside the extension
 // after a miss; the setup guide's Skip declines it (in a remote window for that host); the player's own "Set up ffmpeg"
-// offer follows the same answer (WSL included).
+// offer follows the same answer; WSL has its own.
 const assert = require('assert');
 const path = require('path');
 const setup = require('../../src/setup');
@@ -71,7 +71,20 @@ async function start({ answer, hang = false, remote, trusted = true, settings = 
   s.panel.dispose(); x.h.dispose();
   x = await start({ remote: 'wsl', state: { [ffprompt.LOCAL_KEY]: { at: 1, choice: 'builtin' } } });
   s = await x.openOne();
-  assert.strictEqual(offer(s), false, 'WSL shares the local answer');
+  assert.strictEqual(x.shown.filter(isPrompt).length, 1, 'WSL is asked on its own');
+  assert.strictEqual(offer(s), true, 'WSL: the local answer does not hide the player offer');
+  s.panel.dispose(); x.h.dispose();
+  x = await start({ remote: 'wsl', answer: ffprompt.NEVER });
+  s = await x.openOne();
+  s.panel.dispose();
+  s = await x.openOne();
+  assert.strictEqual(x.shown.filter(isPrompt).length, 1, "WSL: Don't Show Again, not again there");
+  assert.strictEqual(offer(s), false, "WSL: Don't Show Again, nor in the player");
+  s.panel.dispose();
+  x.h.vscode.env.remoteName = undefined;
+  s = await x.openOne();
+  assert.strictEqual(x.shown.filter(isPrompt).length, 2, 'this computer is still asked');
+  assert.strictEqual(offer(s), true, 'and offered in the player');
   s.panel.dispose(); x.h.dispose();
   x = await start({ remote: 'wsl', answer: undefined });
   s = await x.openOne();
@@ -149,7 +162,7 @@ async function start({ answer, hang = false, remote, trusted = true, settings = 
   s.panel.dispose(); x.h.dispose();
   x = await start({ remote: 'ssh-remote' });
   await x.h.vscode._commands['videoPreviewEnhanced.setupNext']('remote');
-  assert.deepStrictEqual(Object.values(x.h.context.globalState.get(ffprompt.REMOTE_KEY)).map((r) => r.never), [true]);
+  assert.deepStrictEqual(Object.values(x.h.context.globalState.get(ffprompt.HOSTS_KEY)).map((r) => r.never), [true]);
   s = await x.openOne();
   assert.strictEqual(x.shown.filter(isPrompt).length, 0, 'no prompt for the host after skipping its step in the guide');
   s.panel.dispose(); x.h.dispose();

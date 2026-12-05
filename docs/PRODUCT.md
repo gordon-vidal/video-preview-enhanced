@@ -99,11 +99,12 @@ ffmpeg installed is the best setup in general, but not strictly better everywher
   Again" included) is up asks nothing; one of those, or the prompt itself, left unanswered in the notification centre
   stops holding back the others after about a minute of focused window.
   Not in Restricted Mode, with `decoder: builtin`, or in a remote window whose Live transcode is off. "Don't Show Again"
-  is per machine locally (WSL shares it) and per host in remote windows; earlier "Don't Show Again" answers are kept
-  (also the one on the former slow-playback reminder), earlier "Not now" answers are not; a later answer (×, or **Set up
-  ffmpeg** in another window) never undoes it; Skip on the setup guide's ffmpeg step, or in a remote window its remote
-  step, counts as "Don't Show Again". A "no ffmpeg" is looked for again before each prompt, so an ffmpeg installed
-  meanwhile is found; a late **Set up ffmpeg** checks the same way first. Say "set up" (download portable ffmpeg or use
+  is per machine (2026-12-05): this computer, WSL and each remote host are asked and remember it separately (an answer
+  given before WSL had its own counts for this computer only); earlier "Don't Show Again" answers are kept (also the
+  one on the former slow-playback reminder), earlier "Not now" answers are not; a later answer (×, or **Set up ffmpeg**
+  in another window) never undoes it; Skip on the setup guide's ffmpeg step, or in a remote window its remote step,
+  counts as "Don't Show Again" for that machine. A "no ffmpeg" is looked for again before each prompt, so an ffmpeg
+  installed meanwhile is found; a late **Set up ffmpeg** checks the same way first. Say "set up" (download portable ffmpeg or use
   a local copy), and "download portable ffmpeg" when the download is meant.
 - **"Set up ffmpeg" is one list everywhere** (2026-11-30: the prompt, the command palette, the NVENC driver notice),
   filled in for the host: download portable ffmpeg (for the host in remote windows, recommended without ffmpeg, naming

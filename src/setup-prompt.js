@@ -20,10 +20,10 @@ var setup_prompt_exports = {};
 __export(setup_prompt_exports, {
   FocusClock: () => FocusClock,
   HINT_KEY: () => HINT_KEY,
+  HOSTS_KEY: () => HOSTS_KEY,
   LOCAL_KEY: () => LOCAL_KEY,
   NEVER: () => NEVER,
   NoticeSlot: () => NoticeSlot,
-  REMOTE_KEY: () => REMOTE_KEY,
   SET_UP: () => SET_UP,
   STALE_MS: () => STALE_MS,
   SetupPrompt: () => SetupPrompt,
@@ -33,13 +33,13 @@ __export(setup_prompt_exports, {
 });
 module.exports = __toCommonJS(setup_prompt_exports);
 const LOCAL_KEY = "videoPreviewEnhanced.onboarding";
-const REMOTE_KEY = "videoPreviewEnhanced.remoteFfmpegOffer";
+const HOSTS_KEY = "videoPreviewEnhanced.remoteFfmpegOffer";
 const HINT_KEY = "videoPreviewEnhanced.setupHint";
 const SET_UP = "Set up ffmpeg";
 const NEVER = "Don't Show Again";
 const STALE_MS = 6e4;
 const REPLACED = "replaced";
-const MAX_REMOTE_HOSTS = 20;
+const MAX_HOSTS = 20;
 class VsCodeNotificationPort {
   constructor(window) {
     this.window = window;
@@ -126,7 +126,7 @@ class SetupPromptSpec {
     return !this.declined(host);
   }
   declined(host) {
-    if (host.kind === "remote") return record(record(this.deps.store.get(REMOTE_KEY))[host.hostKey])["never"] === true;
+    if (host.kind !== "local") return record(record(this.deps.store.get(HOSTS_KEY))[host.hostKey])["never"] === true;
     return record(this.deps.store.get(LOCAL_KEY))["choice"] === "builtin" || record(this.deps.store.get(HINT_KEY))["never"] === true;
   }
   render(host) {
@@ -143,16 +143,20 @@ class SetupPromptSpec {
     if (host.kind !== "remote" && this.deps.store.get(LOCAL_KEY) === void 0) await this.storeLocal("had-ffmpeg");
   }
   async record(host, answer) {
-    if (host.kind !== "remote") {
-      const stored = this.deps.store.get(LOCAL_KEY);
-      if (answer === "never") await this.storeLocal("builtin");
-      else if (record(stored)["choice"] === "builtin") return;
-      else if (answer === "setUp") await this.storeLocal("ffmpeg");
-      else if (stored === void 0) await this.storeLocal("dismissed");
-      return;
-    }
+    if (host.kind !== "remote") await this.recordUser(host.kind === "local" || answer !== "never" ? answer : "closed");
+    if (host.kind !== "local") await this.recordHost(host, answer);
+  }
+  /** On this computer also its "Don't Show Again"; WSL shares globalState with it, so a decline there goes per host. */
+  async recordUser(answer) {
+    const stored = this.deps.store.get(LOCAL_KEY);
+    if (answer === "never") await this.storeLocal("builtin");
+    else if (record(stored)["choice"] === "builtin") return;
+    else if (answer === "setUp") await this.storeLocal("ffmpeg");
+    else if (stored === void 0) await this.storeLocal("dismissed");
+  }
+  async recordHost(host, answer) {
     if (answer === "closed") return;
-    const next = { ...record(this.deps.store.get(REMOTE_KEY)) };
+    const next = { ...record(this.deps.store.get(HOSTS_KEY)) };
     if (answer === "setUp" && record(next[host.hostKey])["never"] === true) return;
     next[host.hostKey] = { at: this.now(), answer: answer === "setUp" ? "setup" : "never", never: answer === "never" };
     const rank = (key) => {
@@ -164,8 +168,8 @@ class SetupPromptSpec {
       const [nb, tb] = rank(b);
       return nb - na || tb - ta;
     });
-    for (const key of keys.slice(MAX_REMOTE_HOSTS)) delete next[key];
-    await this.deps.store.update(REMOTE_KEY, next);
+    for (const key of keys.slice(MAX_HOSTS)) delete next[key];
+    await this.deps.store.update(HOSTS_KEY, next);
   }
   /** `proceed()` is asked right before the setup starts; false cancels it. */
   async act(answer, proceed) {
@@ -279,10 +283,10 @@ class SetupPrompt {
 0 && (module.exports = {
   FocusClock,
   HINT_KEY,
+  HOSTS_KEY,
   LOCAL_KEY,
   NEVER,
   NoticeSlot,
-  REMOTE_KEY,
   SET_UP,
   STALE_MS,
   SetupPrompt,

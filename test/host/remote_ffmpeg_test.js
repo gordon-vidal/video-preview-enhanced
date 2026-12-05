@@ -13,7 +13,7 @@ const path = require('path');
 const zlib = require('zlib');
 const rf = require('../../src/remoteff');
 const { HostContext, MANAGED_KEY } = require('../../src/host-context');
-const { SET_UP, REMOTE_KEY } = require('../../src/setup-prompt');
+const { SET_UP, HOSTS_KEY } = require('../../src/setup-prompt');
 const setup = require('../../src/setup');
 const hardware = require('../../src/hardware');
 
@@ -294,8 +294,8 @@ function listAll(dir) {
 
     // "Don't Show Again" is stored for this remote; the next video asks nothing.
     x = await session({ answer: "Don't Show Again" });
-    await x.s.until(() => x.h.context.globalState.get(REMOTE_KEY), 5000);
-    assert.strictEqual(x.h.context.globalState.get(REMOTE_KEY)[hostKey].never, true);
+    await x.s.until(() => x.h.context.globalState.get(HOSTS_KEY), 5000);
+    assert.strictEqual(x.h.context.globalState.get(HOSTS_KEY)[hostKey].never, true);
     assert.strictEqual(x.h.context.globalState.get(managed), undefined, 'nothing downloaded');
     x.s.panel.dispose();
     const s2 = x.h.open(clip);

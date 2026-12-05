@@ -2,13 +2,13 @@
 // node test/run.js unit --grep setup_prompt: src/setup-prompt.js, the "no ffmpeg" prompt when a video opens, on a fake
 // notification port, clock and store: asked on every open until answered, also while an earlier prompt is unanswered
 // (VS Code replaces it; it settles as replaced and stores nothing), pending for our other popups for a minute of
-// focused window at most, × versus "Don't Show Again", answers per machine (WSL shares the
-// local one) and per remote host, earlier answers, the guards (again after the lookup), the wait for a background
+// focused window at most, × versus "Don't Show Again", answers per machine (this computer, WSL and each
+// remote host), earlier answers, the guards (again after the lookup), the wait for a background
 // lookup, and a late "Set up ffmpeg" that finds ffmpeg already set up or meets a disposed prompt; a "missing" is
 // looked for again.
 const assert = require('assert');
 const {
-  SetupPrompt, VsCodeNotificationPort, NoticeSlot, promptText, LOCAL_KEY, REMOTE_KEY, HINT_KEY, SET_UP, NEVER, STALE_MS,
+  SetupPrompt, VsCodeNotificationPort, NoticeSlot, promptText, LOCAL_KEY, HOSTS_KEY, HINT_KEY, SET_UP, NEVER, STALE_MS,
 } = require('../../src/setup-prompt');
 const { HostContext } = require('../../src/host-context');
 const { FfmpegLocator } = require('../../src/ffmpeg-locator');
@@ -300,7 +300,7 @@ const cases = {
     assert.strictEqual(local.shown.length, 1, 'Live transcode off does not matter locally');
   },
 
-  async 'answers per machine: WSL shares the local one, each remote host has its own'() {
+  async 'answers per machine: this computer, WSL and each remote host each have their own'() {
     const store = new Map();
     let t = make({ remote: 'wsl', store });
     let { result: asking } = await opened(t);
@@ -308,25 +308,40 @@ const cases = {
     assert.match(t.logs[0], /no ffmpeg found on WSL, asking/);
     t.shown[0].answer(NEVER);
     await asking;
-    assert.strictEqual(await make({ store }).prompt.ask(), 'skipped', 'the local window shares it');
+    assert.strictEqual(await make({ remote: 'wsl', store }).prompt.ask(), 'skipped', 'WSL keeps its answer');
+    assert.strictEqual(store.get(LOCAL_KEY).choice, 'dismissed', 'kept for the setup guide, but suppresses nothing');
+    t = make({ store });
+    ({ result: asking } = await opened(t));
+    assert.strictEqual(t.shown.length, 1, 'this computer is not silenced by the WSL answer');
+    t.shown[0].answer(NEVER);
+    await asking;
+    assert.strictEqual(await make({ store }).prompt.ask(), 'skipped', 'this computer keeps its answer');
+
+    const local = new Map([[LOCAL_KEY, { at: 1, choice: 'builtin' }], [HINT_KEY, { never: true }]]);
+    t = make({ remote: 'wsl', store: local });
+    ({ result: asking } = await opened(t));
+    assert.strictEqual(t.shown.length, 1, 'WSL is not silenced by the answer on this computer');
+    t.shown[0].answer(SET_UP);
+    await asking;
+    assert.strictEqual(local.get(LOCAL_KEY).choice, 'builtin', 'nor does WSL undo it');
 
     t = make({ remote: 'ssh-remote', hostname: 'alpha', store });
     ({ result: asking } = await opened(t));
     assert.strictEqual(t.shown.length, 1, 'a remote host is not silenced by the local answer');
     t.shown[0].answer(NEVER);
     await asking;
-    assert.deepStrictEqual(Object.keys(store.get(REMOTE_KEY)), ['ssh-remote:alpha']);
+    assert.deepStrictEqual(Object.keys(store.get(HOSTS_KEY)).sort(), ['ssh-remote:alpha', 'wsl:devbox']);
     assert.strictEqual(await make({ remote: 'ssh-remote', hostname: 'alpha', store }).prompt.ask(), 'skipped');
     const beta = make({ remote: 'ssh-remote', hostname: 'beta', store });
     ({ result: asking } = await opened(beta));
     assert.strictEqual(beta.shown.length, 1, 'another host still asks');
     beta.shown[0].answer(undefined);
     await asking;
-    assert.deepStrictEqual(Object.keys(store.get(REMOTE_KEY)), ['ssh-remote:alpha'], 'a remote × stores nothing');
+    assert.deepStrictEqual(Object.keys(store.get(HOSTS_KEY)).sort(), ['ssh-remote:alpha', 'wsl:devbox'], 'a remote × stores nothing');
   },
 
   async 'remote: the host in the text, with and without a download; Set up kept per host, 20 hosts at most'() {
-    const store = new Map([[REMOTE_KEY, Object.fromEntries(Array.from({ length: 25 }, (_, i) => [`ssh-remote:h${i}`, { at: i, answer: 'later', never: i < 3 }]))]]);
+    const store = new Map([[HOSTS_KEY, Object.fromEntries(Array.from({ length: 25 }, (_, i) => [`ssh-remote:h${i}`, { at: i, answer: 'later', never: i < 3 }]))]]);
     let t = make({ remote: 'ssh-remote', store, mb: 135 });
     let { result: asking } = await opened(t);
     assert.strictEqual(t.shown[0].text, "No ffmpeg found on devbox. With it, Live transcode "
@@ -334,7 +349,7 @@ const cases = {
       + 'or one already there.');
     t.shown[0].answer(SET_UP);
     await asking;
-    const kept = store.get(REMOTE_KEY);
+    const kept = store.get(HOSTS_KEY);
     assert.deepStrictEqual({ ...kept['ssh-remote:devbox'], at: 0 }, { at: 0, answer: 'setup', never: false });
     assert.strictEqual(Object.keys(kept).length, 20);
     assert.ok(['h0', 'h1', 'h2'].every((h) => kept[`ssh-remote:${h}`]), '"Don\'t Show Again" answers are kept first');
@@ -380,23 +395,26 @@ const cases = {
     await r1asking;
     r2.shown[0].answer(SET_UP);
     await r2asking;
-    assert.strictEqual(remote.get(REMOTE_KEY)['ssh-remote:devbox'].never, true, 'remote: "Set up ffmpeg" keeps the decline for the host');
+    assert.strictEqual(remote.get(HOSTS_KEY)['ssh-remote:devbox'].never, true, 'remote: "Set up ffmpeg" keeps the decline for the host');
   },
 
   async 'earlier answers: "Don\'t Show Again" survives, also the old slow-playback hint\'s; "Not now" does not'() {
     const skip = [
       [undefined, [LOCAL_KEY, { at: 1, choice: 'builtin' }]],
       [undefined, [HINT_KEY, { never: true }]],
-      ['wsl', [HINT_KEY, { never: true }]],
-      ['ssh-remote', [REMOTE_KEY, { 'ssh-remote:devbox': { at: 1, answer: 'never', never: true } }]],
+      ['wsl', [HOSTS_KEY, { 'wsl:devbox': { at: 1, answer: 'never', never: true } }]],
+      ['ssh-remote', [HOSTS_KEY, { 'ssh-remote:devbox': { at: 1, answer: 'never', never: true } }]],
     ];
     for (const [remote, entry] of skip) assert.strictEqual(await make({ remote, store: new Map([entry]) }).prompt.ask(), 'skipped', JSON.stringify(entry));
     const ask = [
       [undefined, [LOCAL_KEY, { at: 1, choice: 'later' }]],
       [undefined, [HINT_KEY, { snoozedUntil: 9e15 }]],
       ['ssh-remote', [HINT_KEY, { never: true }]],
+      ['wsl', [HINT_KEY, { never: true }]],
+      ['wsl', [LOCAL_KEY, { at: 1, choice: 'builtin' }]],
+      [undefined, [HOSTS_KEY, { 'wsl:devbox': { at: 1, answer: 'never', never: true } }]],
       ['ssh-remote', [LOCAL_KEY, { at: 1, choice: 'builtin' }]],
-      ['ssh-remote', [REMOTE_KEY, { 'ssh-remote:devbox': { at: 1, answer: 'later', never: false } }]],
+      ['ssh-remote', [HOSTS_KEY, { 'ssh-remote:devbox': { at: 1, answer: 'later', never: false } }]],
     ];
     for (const [remote, entry] of ask) {
       const t = make({ remote, store: new Map([entry]) });
