@@ -20,7 +20,8 @@ var host_context_exports = {};
 __export(host_context_exports, {
   FOUND_KEY: () => FOUND_KEY,
   HostContext: () => HostContext,
-  MANAGED_KEY: () => MANAGED_KEY
+  MANAGED_KEY: () => MANAGED_KEY,
+  MachineStore: () => MachineStore
 });
 module.exports = __toCommonJS(host_context_exports);
 const MANAGED_KEY = "videoPreviewEnhanced.managedFfmpeg";
@@ -33,6 +34,8 @@ class HostContext {
   platform;
   arch;
   hostname;
+  /** Undefined for this computer: its keys stay as earlier versions stored them. */
+  machineId;
   constructor(facts) {
     this.remoteName = facts.remoteName || void 0;
     this.policyRemoteName = "policyRemoteName" in facts ? facts.policyRemoteName || void 0 : this.remoteName;
@@ -40,24 +43,32 @@ class HostContext {
     this.platform = facts.platform;
     this.arch = facts.arch;
     this.hostname = facts.hostname;
+    this.machineId = this.remoteName ? facts.machineId || void 0 : void 0;
     Object.freeze(this);
   }
   /** The same host: the instance can be kept (one per extension host in VS Code; tests switch remoteName). */
   describes(facts) {
     const policy = "policyRemoteName" in facts ? facts.policyRemoteName || void 0 : facts.remoteName || void 0;
-    return (facts.remoteName || void 0) === this.remoteName && policy === this.policyRemoteName && facts.platform === this.platform && facts.arch === this.arch && facts.hostname === this.hostname;
+    return (facts.remoteName || void 0) === this.remoteName && policy === this.policyRemoteName && facts.platform === this.platform && facts.arch === this.arch && facts.hostname === this.hostname && (this.remoteName ? facts.machineId || void 0 : void 0) === this.machineId;
   }
   get label() {
     if (this.kind === "local") return "this computer";
     return this.kind === "wsl" ? "WSL" : this.hostname;
   }
+  /** The hostname, plus the machine id where there is one: names this machine in per-machine caches. */
+  get machineTag() {
+    return this.machineId ? `${this.hostname}#${this.machineId}` : this.hostname;
+  }
   /** globalState is shared by the client and every remote extension host. */
   get hostKey() {
+    return `${this.remoteName || "local"}:${this.machineTag}`;
+  }
+  get legacyHostKey() {
     return `${this.remoteName || "local"}:${this.hostname}`;
   }
-  /** Exact legacy strings: records stored by earlier versions stay valid. */
   stateKey(base) {
-    return this.remoteName ? `${base}@${this.hostKey}` : base;
+    if (!this.remoteName) return { key: base, legacy: base };
+    return { key: `${base}@${this.hostKey}`, legacy: `${base}@${this.legacyHostKey}` };
   }
   get managedKey() {
     return this.stateKey(MANAGED_KEY);
@@ -66,12 +77,41 @@ class HostContext {
     return this.stateKey(FOUND_KEY);
   }
   get gpuKey() {
-    return `${GPU_KEY}@${JSON.stringify([this.remoteName || "local", this.platform, this.hostname])}`;
+    const legacy = [this.remoteName || "local", this.platform, this.hostname];
+    const key = (parts) => `${GPU_KEY}@${JSON.stringify(parts)}`;
+    return { key: key(this.machineId ? [...legacy, this.machineId] : legacy), legacy: key(legacy) };
+  }
+}
+class MachineStore {
+  constructor(store, host) {
+    this.store = store;
+    this.host = host;
+  }
+  store;
+  host;
+  get(record) {
+    const { key, legacy } = this.keyOf(record);
+    const own = this.store.get(key);
+    if (own !== void 0 || legacy === key) return own;
+    const old = this.store.get(legacy);
+    if (old !== void 0) void Promise.resolve(this.store.update(key, old)).then(void 0, () => {
+    });
+    return old;
+  }
+  /** Clearing leaves null behind (not a deletion) where a legacy key exists: it must not be copied back. */
+  set(record, value) {
+    const { key, legacy } = this.keyOf(record);
+    return this.store.update(key, value === void 0 && legacy !== key ? null : value);
+  }
+  keyOf(record) {
+    const host = this.host();
+    return record === "managed" ? host.managedKey : record === "found" ? host.foundKey : host.gpuKey;
   }
 }
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   FOUND_KEY,
   HostContext,
-  MANAGED_KEY
+  MANAGED_KEY,
+  MachineStore
 });

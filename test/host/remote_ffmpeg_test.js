@@ -13,6 +13,7 @@ const path = require('path');
 const zlib = require('zlib');
 const rf = require('../../src/remoteff');
 const { HostContext, MANAGED_KEY } = require('../../src/host-context');
+const { machineId, nodeMachineIdSources } = require('../../src/machine-id');
 const { SET_UP, HOSTS_KEY } = require('../../src/setup-prompt');
 const setup = require('../../src/setup');
 const hardware = require('../../src/hardware');
@@ -232,8 +233,11 @@ function listAll(dir) {
       else await new Promise((r) => setTimeout(r, 100));
       return { h, s, prompts, infos, lists, dialogs, terminals };
     }
-    const sshHost = new HostContext({ remoteName: 'ssh-remote', platform: process.platform, arch: process.arch, hostname: os.hostname() });
-    const { hostKey, managedKey: managed, label: name } = sshHost;
+    const sshHost = new HostContext({
+      remoteName: 'ssh-remote', platform: process.platform, arch: process.arch, hostname: os.hostname(),
+      machineId: machineId(nodeMachineIdSources()),
+    });
+    const { hostKey, managedKey: { key: managed }, label: name } = sshHost;
     const storage2 = path.join(os.tmpdir(), 'vpe_host_test_storage', 'ffmpeg-builds');
     const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 

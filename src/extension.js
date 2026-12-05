@@ -53,7 +53,8 @@ const { createAssociations } = require('./associations');
 const { createFrameLink, isLocalVideo, hlsPlanText } = require('./framelink');
 const { createDebugCommands } = require('./debug-cmd');
 const { linkSimulatorFromEnv, effectiveRemoteName } = require('./link-sim');
-const { HostContext, MANAGED_KEY } = require('./host-context');
+const { HostContext, MachineStore, MANAGED_KEY } = require('./host-context');
+const { machineId, nodeMachineIdSources } = require('./machine-id');
 const { FfmpegLocator } = require('./ffmpeg-locator');
 const { LoginShellLookup } = require('./login-shell');
 const { nodeLocatorFs } = require('./ffmpeg-places');
@@ -91,10 +92,18 @@ const FS_SCHEMES = new Set(['file', 'vscode-remote']);
 // Only the VPE_LOG env var turns these on, never a setting: a workspace could point it at any file and run commands.
 const logFile = process.env.VPE_LOG || '';
 const debugPool = (() => { try { return logFile && process.env.VPE_POOL ? JSON.parse(process.env.VPE_POOL) : undefined; } catch { return undefined; } })();
+let machineIdRead = null;
+function thisMachineId() {
+  if (!machineIdRead) machineIdRead = { id: machineId(nodeMachineIdSources()) };
+  return machineIdRead.id;
+}
+function records() {
+  return new MachineStore(globalState, host);
+}
 function host() {
   const facts = {
     remoteName: vscode.env.remoteName, policyRemoteName: effectiveRemoteName(vscode),
-    platform: process.platform, arch: process.arch, hostname: os.hostname(),
+    platform: process.platform, arch: process.arch, hostname: os.hostname(), machineId: thisMachineId(),
   };
   if (!hostContext || !hostContext.describes(facts)) hostContext = new HostContext(facts);
   return hostContext;
@@ -162,8 +171,8 @@ function createLocator(runner) {
     check: (ffmpeg, ffprobe) => ff.locateTools(ffmpeg, ffprobe, cache),
     setting: () => config().ffmpegPath,
     // Remote windows: this host's build; an older install there may still be under the shared key.
-    managed: () => [globalState.get(host().managedKey), globalState.get(MANAGED_KEY)].find((m) => m && m.ffmpeg && fs.existsSync(m.ffmpeg)) || null,
-    memory: { get: () => globalState.get(host().foundKey), set: (pair) => globalState.update(host().foundKey, pair) },
+    managed: () => [records().get('managed'), globalState.get(MANAGED_KEY)].find((m) => m && m.ffmpeg && fs.existsSync(m.ffmpeg)) || null,
+    memory: { get: () => records().get('found'), set: (pair) => records().set('found', pair) },
     loginShell: new LoginShellLookup(runner, process.env, process.platform),
     log,
   });
@@ -181,7 +190,7 @@ function machine() {
       if (!hw || hw.status === 'unknown') return;
       hwKnown = { os: hw.os, gpus: hw.gpus.map((g) => ({ vendor: g.vendor, name: g.name })), at: Date.now() };
       hwStale = false;
-      if (globalState) globalState.update(host().gpuKey, hwKnown);
+      if (globalState) records().set('gpus', hwKnown);
     }, () => {});
   }
   return hwPromise;
@@ -359,7 +368,7 @@ async function downloadManaged(build) {
     if (!next || !(await pickLocalFfmpeg('file'))) return null;
     return 'picked';
   }
-  await globalState.update(host().managedKey, { ffmpeg: res.ffmpeg, ffprobe: res.ffprobe, label: build.label });
+  await records().set('managed', { ffmpeg: res.ffmpeg, ffprobe: res.ffprobe, label: build.label });
   log(`downloaded ${build.label} to ${res.dir}`);
   return res;
 }
@@ -388,7 +397,7 @@ async function transcodeOptions(t, pr, c, remote, reprobe = true) {
   const hw = await machine().catch(() => null);
   const nvidiaDriver = hw && hw.nvidiaDriver;
   const [enc, audioEncoder] = await Promise.all([
-    transcodeProbe.encoderFor(t, ff.run, globalState, log, { nvidiaDriver }),
+    transcodeProbe.encoderFor(t, ff.run, globalState, log, { nvidiaDriver, machine: host().machineTag }),
     remote && pr.audio ? remotestream.audioEncoderFor(t) : null,
   ]);
   if (enc.driverNotice) maybeShowDriverNotice(t, enc, nvidiaDriver);
@@ -398,7 +407,7 @@ async function transcodeOptions(t, pr, c, remote, reprobe = true) {
   return {
     encoder: enc.encoder, device: enc.device, cpuEncoder: enc.cpu, audioEncoder, decodeMethod, remote,
     // Compare can exhaust simultaneous GPU sessions even when the cached open probe is valid.
-    onEncoderFail: reprobe ? () => transcodeProbe.encoderFailed(t, enc, nvidiaDriver) : undefined,
+    onEncoderFail: reprobe ? () => transcodeProbe.encoderFailed(t, enc, nvidiaDriver, host().machineTag) : undefined,
   };
 }
 
@@ -486,7 +495,7 @@ async function runSetup(opts) {
   // An emulated host (VPE_TEST_PLATFORM) has none of its files here.
   const emulated = !!(logFile && process.env.VPE_TEST_PLATFORM);
   const installCommand = setupList.installCommand(platform, emulated ? null : (f) => fs.existsSync(f));
-  const driverNotice = build ? (opts.driverNotice || transcodeProbe.knownDriverNotice(t, globalState, info.nvidiaDriver)) : null;
+  const driverNotice = build ? (opts.driverNotice || transcodeProbe.knownDriverNotice(t, globalState, info.nvidiaDriver, host().machineTag)) : null;
   const download = build ? setup.downloadItem({ build, found: t, nvidiaDriver: info.nvidiaDriver, driverNotice, host: remote ? here.label : null }) : null;
   if (opts.fromGuide && t && (!download || !download.recommended)) {
     vscode.window.showInformationMessage(`Video Preview: using ffmpeg already ${setupList.where(here)} (${toolsName(t)}).`);
@@ -518,7 +527,7 @@ async function runSetup(opts) {
     } else if (pick.id === 'pickFile' || pick.id === 'pickFolder') {
       if (!(await pickLocalFfmpeg(pick.id === 'pickFolder' ? 'folder' : 'file'))) return;
     } else if (pick.id === 'remove') {
-      await globalState.update(here.managedKey, undefined);
+      await records().set('managed', undefined);
       await fs.promises.rm(path.join(storageDir, 'ffmpeg-builds'), { recursive: true, force: true }).catch(() => {});
     }
   } catch (e) {
@@ -820,7 +829,7 @@ function activate(context) {
   const runner = ff.activateRunner();
   locator = createLocator(runner);
   context.subscriptions.push(runner, locator);
-  hwKnown = globalState.get(host().gpuKey) || null;
+  hwKnown = records().get('gpus') || null;
   // Linux without lspci / nvidia-smi on an older detection stored no GPUs: detect again rather than wait 30 days.
   hwStale = !!(hwKnown && hwKnown.os === 'linux' && !(hwKnown.gpus || []).length);
   offers = createOffers({

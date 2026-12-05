@@ -111,6 +111,7 @@ function promptText(host, mb) {
   return `No ffmpeg found ${where}. With it, 4K, HDR, HEVC, AV1 and ProRes play smoothly, on your GPU when available. Set up ffmpeg: ${download || "use "}one you have.`;
 }
 const record = (value) => value && typeof value === "object" ? value : {};
+const hostAnswer = (answers, host) => record(answers[host.hostKey] ?? answers[host.legacyHostKey]);
 const LOGGED = { setUp: "set up", never: "don't show again", closed: "closed" };
 class SetupPromptSpec {
   constructor(deps, now) {
@@ -126,7 +127,7 @@ class SetupPromptSpec {
     return !this.declined(host);
   }
   declined(host) {
-    if (host.kind !== "local") return record(record(this.deps.store.get(HOSTS_KEY))[host.hostKey])["never"] === true;
+    if (host.kind !== "local") return hostAnswer(record(this.deps.store.get(HOSTS_KEY)), host)["never"] === true;
     return record(this.deps.store.get(LOCAL_KEY))["choice"] === "builtin" || record(this.deps.store.get(HINT_KEY))["never"] === true;
   }
   render(host) {
@@ -157,7 +158,7 @@ class SetupPromptSpec {
   async recordHost(host, answer) {
     if (answer === "closed") return;
     const next = { ...record(this.deps.store.get(HOSTS_KEY)) };
-    if (answer === "setUp" && record(next[host.hostKey])["never"] === true) return;
+    if (answer === "setUp" && hostAnswer(next, host)["never"] === true) return;
     next[host.hostKey] = { at: this.now(), answer: answer === "setUp" ? "setup" : "never", never: answer === "never" };
     const rank = (key) => {
       const r = record(next[key]);

@@ -18,21 +18,33 @@ const cases = {
 
   'legacy keys: the GPU record'() {
     const local = new HostContext({ remoteName: undefined, platform: 'win32', arch: 'x64', hostname: 'workstation' });
-    assert.strictEqual(local.gpuKey, 'videoPreviewEnhanced.gpus@["local","win32","workstation"]');
-    assert.strictEqual(make('wsl').gpuKey, 'videoPreviewEnhanced.gpus@["wsl","linux","box"]');
-    assert.notStrictEqual(make('ssh-remote', { hostname: 'alpha' }).gpuKey, make('ssh-remote', { hostname: 'beta' }).gpuKey);
+    assert.strictEqual(local.gpuKey.key, 'videoPreviewEnhanced.gpus@["local","win32","workstation"]');
+    assert.strictEqual(make('wsl').gpuKey.key, 'videoPreviewEnhanced.gpus@["wsl","linux","box"]');
+    assert.notStrictEqual(make('ssh-remote', { hostname: 'alpha' }).gpuKey.key, make('ssh-remote', { hostname: 'beta' }).gpuKey.key);
+    assert.deepStrictEqual(make('wsl', { machineId: 'abc' }).gpuKey,
+      { key: 'videoPreviewEnhanced.gpus@["wsl","linux","box","abc"]', legacy: 'videoPreviewEnhanced.gpus@["wsl","linux","box"]' });
   },
 
   'legacy keys: the host, the downloaded build and the found pair'() {
     assert.strictEqual(make('ssh-remote').hostKey, 'ssh-remote:box');
     assert.strictEqual(make(undefined).hostKey, 'local:box');
     assert.strictEqual(MANAGED_KEY, 'videoPreviewEnhanced.managedFfmpeg');
-    assert.strictEqual(make(undefined).managedKey, MANAGED_KEY, 'local: the bare key');
-    assert.strictEqual(make('ssh-remote').managedKey, 'videoPreviewEnhanced.managedFfmpeg@ssh-remote:box');
-    assert.strictEqual(make('wsl').managedKey, 'videoPreviewEnhanced.managedFfmpeg@wsl:box');
-    assert.strictEqual(make(undefined).foundKey, FOUND_KEY);
-    assert.strictEqual(make('ssh-remote').foundKey, `${FOUND_KEY}@ssh-remote:box`);
-    assert.strictEqual(make('ssh-remote').stateKey('x.y'), 'x.y@ssh-remote:box');
+    assert.strictEqual(make(undefined).managedKey.key, MANAGED_KEY, 'local: the bare key');
+    assert.strictEqual(make('ssh-remote').managedKey.key, 'videoPreviewEnhanced.managedFfmpeg@ssh-remote:box');
+    assert.strictEqual(make('wsl').managedKey.key, 'videoPreviewEnhanced.managedFfmpeg@wsl:box');
+    assert.strictEqual(make(undefined).foundKey.key, FOUND_KEY);
+    assert.strictEqual(make('ssh-remote').foundKey.key, `${FOUND_KEY}@ssh-remote:box`);
+    assert.deepStrictEqual(make('ssh-remote').stateKey('x.y'), { key: 'x.y@ssh-remote:box', legacy: 'x.y@ssh-remote:box' });
+  },
+
+  'with a machine id: remote keys add it after the hostname, the legacy key is the hostname one; this computer ignores it'() {
+    const wsl = make('wsl', { machineId: 'abc' });
+    assert.deepStrictEqual([wsl.hostKey, wsl.legacyHostKey, wsl.machineTag], ['wsl:box#abc', 'wsl:box', 'box#abc']);
+    assert.deepStrictEqual(wsl.foundKey, { key: `${FOUND_KEY}@wsl:box#abc`, legacy: `${FOUND_KEY}@wsl:box` });
+    const here = make(undefined, { machineId: 'abc' });
+    assert.deepStrictEqual([here.machineId, here.hostKey, here.machineTag, here.managedKey.key], [undefined, 'local:box', 'box', MANAGED_KEY]);
+    assert.ok(!wsl.describes({ remoteName: 'wsl', platform: 'linux', arch: 'x64', hostname: 'box', machineId: 'def' }));
+    assert.ok(here.describes({ remoteName: undefined, platform: 'linux', arch: 'x64', hostname: 'box', machineId: 'def' }));
   },
 
   'the link simulator changes the policy name only, never the kind or the keys'() {
@@ -40,7 +52,7 @@ const cases = {
     assert.strictEqual(plain.policyRemoteName, 'wsl', 'defaults to the real name');
     const sim = make(undefined, { policyRemoteName: 'ssh-remote' });
     assert.deepStrictEqual([sim.kind, sim.remoteName, sim.policyRemoteName], ['local', undefined, 'ssh-remote']);
-    assert.strictEqual(sim.managedKey, MANAGED_KEY);
+    assert.strictEqual(sim.managedKey.key, MANAGED_KEY);
     assert.strictEqual(make('ssh-remote', { policyRemoteName: undefined }).policyRemoteName, undefined, 'VPE_SIMULATE_REMOTE=off');
   },
 

@@ -165,6 +165,11 @@ export function promptText(host: HostContext, mb: number | null): string {
 const record = (value: unknown): Record<string, unknown> =>
   (value && typeof value === 'object' ? value as Record<string, unknown> : {});
 
+/** An answer stored under the hostname alone (before the machine id) counts until this machine stores its own. Never
+ * copied: entries the map would have to evict. */
+const hostAnswer = (answers: Record<string, unknown>, host: HostContext): Record<string, unknown> =>
+  record(answers[host.hostKey] ?? answers[host.legacyHostKey]);
+
 const LOGGED: Readonly<Record<PromptAnswer, string>> = { setUp: 'set up', never: "don't show again", closed: 'closed' };
 
 export class SetupPromptSpec {
@@ -178,7 +183,7 @@ export class SetupPromptSpec {
   }
 
   declined(host: HostContext): boolean {
-    if (host.kind !== 'local') return record(record(this.deps.store.get(HOSTS_KEY))[host.hostKey])['never'] === true;
+    if (host.kind !== 'local') return hostAnswer(record(this.deps.store.get(HOSTS_KEY)), host)['never'] === true;
     return record(this.deps.store.get(LOCAL_KEY))['choice'] === 'builtin' || record(this.deps.store.get(HINT_KEY))['never'] === true;
   }
 
@@ -215,7 +220,7 @@ export class SetupPromptSpec {
   private async recordHost(host: HostContext, answer: PromptAnswer): Promise<void> {
     if (answer === 'closed') return;
     const next: Record<string, unknown> = { ...record(this.deps.store.get(HOSTS_KEY)) };
-    if (answer === 'setUp' && record(next[host.hostKey])['never'] === true) return;
+    if (answer === 'setUp' && hostAnswer(next, host)['never'] === true) return;
     next[host.hostKey] = { at: this.now(), answer: answer === 'setUp' ? 'setup' : 'never', never: answer === 'never' };
     const rank = (key: string): [number, number] => {
       const r = record(next[key]);

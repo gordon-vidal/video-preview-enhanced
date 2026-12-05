@@ -93,8 +93,9 @@ const ENCODER_KEY = 'remoteStreamEncoders';
 const ENCODER_CACHE_VER = 2; // bump to ignore legacy unversioned noGpu records (which defaulted to libx264)
 const ENCODER_RETRY_MS = 60000;
 
-function encoderCacheKey(tools, nvidiaDriver) {
-  return `${os.hostname()}|${tools.ffmpeg}|${tools.version || ''}${nvidiaDriver ? `|nv:${nvidiaDriver}` : ''}`;
+/** `machine`: HostContext.machineTag, so WSL distros and remotes sharing a hostname keep their own encoder. */
+function encoderCacheKey(tools, nvidiaDriver, machine = os.hostname()) {
+  return `${machine}|${tools.ffmpeg}|${tools.version || ''}${nvidiaDriver ? `|nv:${nvidiaDriver}` : ''}`;
 }
 
 /**
@@ -102,14 +103,14 @@ function encoderCacheKey(tools, nvidiaDriver) {
  * @param {Function} run
  * @param {any} store
  * @param {Function} [log]
- * @param {{ platform?: string, nvidiaDriver?: string|null }} [opts]
+ * @param {{ platform?: string, nvidiaDriver?: string|null, machine?: string }} [opts]
  */
 async function encoderFor(tools, run, store, log = () => {}, opts = {}) {
   if (process.env.VPE_RS_ENCODER) {
     const e = process.env.VPE_RS_ENCODER;
     return { encoder: e, hw: !CPU_ENCODERS.includes(e), cpu: 'libx264', driverNotice: null };
   }
-  const key = encoderCacheKey(tools, opts.nvidiaDriver);
+  const key = encoderCacheKey(tools, opts.nvidiaDriver, opts.machine);
   const cached = encoderMem.get(key);
   if (cached && cached.until > Date.now()) return cached.result;
   const saved = !cached && store && (store.get(ENCODER_KEY) || {})[key];
@@ -152,18 +153,19 @@ async function encoderFor(tools, run, store, log = () => {}, opts = {}) {
  * @param {{ ffmpeg: string, version?: string }|null} tools
  * @param {any} store
  * @param {string|null} [nvidiaDriver]
+ * @param {string} [machine]
  */
-function knownDriverNotice(tools, store, nvidiaDriver) {
+function knownDriverNotice(tools, store, nvidiaDriver, machine) {
   if (!tools) return null;
-  const key = encoderCacheKey(tools, nvidiaDriver);
+  const key = encoderCacheKey(tools, nvidiaDriver, machine);
   const mem = encoderMem.get(key);
   const rec = (mem && mem.choice) || (store && (store.get(ENCODER_KEY) || {})[key]) || null;
   return (rec && rec.driverNotice) || null;
 }
 
 /** A runtime failure can be input-specific. Reprobe on next open. */
-function encoderFailed(tools, choice, nvidiaDriver) {
-  const entry = encoderMem.get(encoderCacheKey(tools, nvidiaDriver));
+function encoderFailed(tools, choice, nvidiaDriver, machine) {
+  const entry = encoderMem.get(encoderCacheKey(tools, nvidiaDriver, machine));
   if (entry && entry.choice === choice) entry.until = 0;
 }
 

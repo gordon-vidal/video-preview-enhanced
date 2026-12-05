@@ -13,7 +13,7 @@ const native = require('../../src/native');
 const { load } = require('./mock_vscode');
 
 const clip = path.join(__dirname, '..', '..', 'media', 'probe', 'hevc_10_2160.mkv');
-const HW_KEY = new HostContext({ remoteName: undefined, platform: process.platform, arch: process.arch, hostname: os.hostname() }).gpuKey;
+const HW_KEY = new HostContext({ remoteName: undefined, platform: process.platform, arch: process.arch, hostname: os.hostname() }).gpuKey.key;
 const DAY = 24 * 3600e3;
 
 let detects = 0;
