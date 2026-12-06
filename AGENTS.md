@@ -62,8 +62,9 @@ Never run bare `node test/host/...`, layer 4 or two VS Code runs at once.
 - **Tooling & dependencies:** research what domain experts use first; prefer battle-tested libraries, off-the-shelf
   tools, and strict automated verifiers (compiler checks, real-browser component tests) over hand-rolled equivalents
   whenever they eliminate drift and let agents verify changes independently.
-- **Harness hygiene:** never edit `AGENTS.md` or skills mid-task during feature/bug work; log friction as a 1-line
-  note in `.private-context/harness-inbox.md` and consolidate periodically via the `harness-dream` skill.
+- **Harness hygiene:** never edit `AGENTS.md` or skills mid-task during feature/bug work; when corrected or blocked by
+  a harness bug, append a 1-line note to `.private-context/harness-inbox.md`. Save reusable ad-hoc probe/batch scripts
+  to `.private-context/scratch-tools/` (check there first before writing a new one) for periodic promotion via `harness-dream`.
 - **No comments, except traps:** a one-line note where a "simplification" would break (platform quirk, measured
   number, invariant) and JSDoc types in legacy JS. Decisions go in `docs/adr/`.
 - **Teardown:** anything a widget starts (listeners, timers, drags, pointer capture, open menus, animations, pending replies) must end itself when its own lifetime ends; test dispose mid-interaction with test/lib/teardown.js.

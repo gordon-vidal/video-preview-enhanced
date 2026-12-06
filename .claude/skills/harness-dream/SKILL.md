@@ -52,7 +52,7 @@ For each earned pattern, pick the lowest-cost durable fix—never dump everythin
 1. **Present proposals before editing:** list each candidate change with its evidence (transcript count, inbox note, or scratch-tool usage) and ask the maintainer to approve, tweak, or drop each item.
 2. Enforce the **100-line budget** on root `AGENTS.md`: delete stale, redundant, or code-enforced lines before adding new ones.
 3. Apply only approved changes in a fresh worktree, run `node tools/sync-skills.js`, `npm run verify:fast`, and `@skillland/validator`.
-4. Move processed lines in `.private-context/harness-inbox.md` under `## Processed (YYYY-MM-DD)` and delete rejected one-off scripts from `.private-context/scratch-tools/`.
+4. Move processed lines in `.private-context/harness-inbox.md` under `## Processed (YYYY-MM-DD)`, append a row to its `## Scorecard Trend` table, and delete rejected one-off scripts from `.private-context/scratch-tools/`.
 5. Leave the branch ready for maintainer review — never auto-merge harness changes.
 
 ## Example Output
