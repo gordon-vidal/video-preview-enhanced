@@ -1,10 +1,10 @@
 import { signal } from '@preact/signals-core';
 import { tick } from 'svelte';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import type { SubtitleBackground, SubtitleLook } from '../src/lib/session';
-import type { SubtitleControls } from '../src/lib/subtitles';
+import { SUB_SIZE_MAX, SUB_SIZE_MIN, SUB_SIZE_STEP, type SubtitleControls } from '../src/lib/subtitles';
 import ChromeHarness from './fixtures/ChromeHarness.svelte';
 import { fakeSession, type FakeOptions } from './fixtures/fakeSession';
 import { bindPlayerKeys, type KeyRouting } from './fixtures/keyRouting';
@@ -24,7 +24,8 @@ function fakeSubtitles(sizePct = 100, background: SubtitleBackground = 'outline'
     state,
     adjustSize(steps) {
       calls.push(['adjustSize', steps]);
-      state.value = { ...state.value, sizePct: Math.max(50, Math.min(250, state.value.sizePct + steps * 10)) };
+      const sizePct = Math.max(SUB_SIZE_MIN, Math.min(SUB_SIZE_MAX, state.value.sizePct + steps * SUB_SIZE_STEP));
+      state.value = { ...state.value, sizePct };
     },
     setBackground(next) {
       calls.push(['setBackground', next]);
@@ -34,9 +35,11 @@ function fakeSubtitles(sizePct = 100, background: SubtitleBackground = 'outline'
   return { controls, calls, state };
 }
 
-async function mount(options: FakeOptions, subtitles?: SubtitleControls, theme?: string, height?: 300 | 180) {
+async function mount(
+  options: FakeOptions, subtitles?: SubtitleControls, theme?: string, height?: 300 | 180, withPopover?: boolean,
+) {
   const session = fakeSession(options);
-  const screen = await render(ChromeHarness, { session, subtitles, theme, height });
+  const screen = await render(ChromeHarness, { session, subtitles, theme, height, withPopover });
   return { session, screen };
 }
 
@@ -227,22 +230,26 @@ describe('SettingsPanel commands', () => {
 });
 
 describe('ComparePanel commands', () => {
-  it('runs layout, swap, sync, spotlight, remove, add and exit through the session', async () => {
+  it('runs layout, swap, sync, spotlight, add and exit through the session', async () => {
     const { session } = await mount({ panel: 'compare', tiles: 2 });
     await page.getByRole('radio', { name: 'Spotlight' }).click();
     await page.getByRole('button', { name: /Swap/ }).click();
     await page.getByRole('switch', { name: 'Edit sync offsets' }).click();
     await page.getByRole('button', { name: 'Spotlight B' }).click();
     await expect.element(page.getByRole('button', { name: 'Spotlight B' })).toHaveAttribute('aria-pressed', 'true');
-    await page.getByRole('button', { name: 'Remove A' }).click();
     await page.getByRole('button', { name: /Add videos/ }).click();
     await expect.element(page.getByRole('button', { name: /Add videos/ })).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('button', { name: 'Exit compare' }).click();
     expect(session.commands).toEqual([
       { type: 'setLayout', layout: 'spotlight' }, { type: 'swapSides' }, { type: 'toggleSyncMode' },
-      { type: 'toggleEnlarge', clipId: 'clip-1' }, { type: 'removeClip', clipId: 'clip-0' }, { type: 'toggleCapture' },
-      { type: 'leaveCompare' },
+      { type: 'toggleEnlarge', clipId: 'clip-1' }, { type: 'toggleCapture' }, { type: 'leaveCompare' }, { type: 'closePanel' },
     ]);
+  });
+
+  it('removes a clip through the session', async () => {
+    const { session } = await mount({ panel: 'compare', tiles: 3 });
+    await page.getByRole('button', { name: 'Remove A' }).click();
+    expect(session.commands).toEqual([{ type: 'removeClip', clipId: 'clip-0' }]);
   });
 
   it('disables Split and Swap at three clips and sends nothing for them', async () => {
@@ -257,14 +264,11 @@ describe('ComparePanel commands', () => {
     expect(page.getByRole('listitem').elements()).toHaveLength(3);
   });
 
-  it('guards the tile and exit buttons with one clip', async () => {
+  it('stays hidden over a single video and closes the session panel once', async () => {
     const { session } = await mount({ panel: 'compare', tiles: 1 });
-    for (const name of ['Spotlight A', 'Remove A', 'Exit compare']) {
-      const button = page.getByRole('button', { name });
-      await expect.element(button).toBeDisabled();
-      await button.click({ force: true });
-    }
-    expect(session.commands).toEqual([]);
+    await expect.poll(() => session.chromeState.value.panel).toBeNull();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(session.commands).toEqual([{ type: 'closePanel' }]);
   });
 
   it('marks the spotlight tile', async () => {
@@ -273,5 +277,65 @@ describe('ComparePanel commands', () => {
     await expect.element(page.getByRole('button', { name: 'Spotlight C' })).toHaveAttribute('aria-pressed', 'true');
     expect(document.querySelector('[data-tile="clip-2"] [data-spotlight-mark]')).not.toBeNull();
     expect(document.querySelector('[data-tile="clip-0"] [data-spotlight-mark]')).toBeNull();
+  });
+});
+
+describe('panel review fixes', () => {
+  let keys: KeyRouting;
+  beforeEach(() => { keys = bindPlayerKeys(); });
+  afterEach(() => keys.dispose());
+
+  it('closes the Compare panel when Exit compare ends Compare', async () => {
+    const { session } = await mount({ panel: 'compare', tiles: 2 });
+    await page.getByRole('button', { name: 'Exit compare' }).click();
+    await expect.element(page.getByRole('dialog', { name: 'Compare' })).not.toBeInTheDocument();
+    expect(session.commands).toEqual([{ type: 'leaveCompare' }, { type: 'closePanel' }]);
+    expect(session.chromeState.value.panel).toBeNull();
+  });
+
+  it('closes the Compare panel when removing one of the last two clips', async () => {
+    const { session } = await mount({ panel: 'compare', tiles: 2 });
+    await page.getByRole('button', { name: 'Remove B' }).click();
+    await expect.element(page.getByRole('dialog', { name: 'Compare' })).not.toBeInTheDocument();
+    expect(session.commands).toEqual([{ type: 'removeClip', clipId: 'clip-1' }, { type: 'closePanel' }]);
+  });
+
+  it('keeps the Compare panel open while removing leaves two clips', async () => {
+    const { session } = await mount({ panel: 'compare', tiles: 3 });
+    await page.getByRole('button', { name: 'Remove C' }).click();
+    await expect.element(page.getByRole('listitem')).toHaveLength(2);
+    await expect.element(page.getByRole('dialog', { name: 'Compare' })).toBeVisible();
+    expect(session.commands).toEqual([{ type: 'removeClip', clipId: 'clip-2' }]);
+  });
+
+  it('scrolls an overflowing panel with the wheel without the stage hearing it', async () => {
+    const mounted = await mount({ panel: 'compare', tiles: 6, maxVideos: 8 });
+    const stage = vi.fn();
+    const playerEl = mounted.screen.getByTestId('player').element();
+    playerEl.addEventListener('wheel', stage);
+    const panel = page.getByRole('dialog', { name: 'Compare' });
+    const el = panel.element() as HTMLElement;
+    expect(el.scrollHeight).toBeGreaterThan(el.clientHeight);
+    await userEvent.wheel(panel, { delta: { y: 120 } });
+    await expect.poll(() => el.scrollTop).toBeGreaterThan(0);
+    expect(stage).not.toHaveBeenCalled();
+    playerEl.removeEventListener('wheel', stage);
+  });
+
+  it('one Escape closes only a popover opened over Settings, the next closes Settings', async () => {
+    const { session } = await mount({ panel: 'settings' }, undefined, undefined, undefined, true);
+    const settings = page.getByRole('dialog', { name: 'Player settings' });
+    await page.getByRole('button', { name: 'Volume' }).click();
+    const volume = page.getByRole('dialog', { name: 'Volume' });
+    await expect.element(volume).toBeVisible();
+    await userEvent.keyboard('{Escape}');
+    await expect.element(volume).not.toBeInTheDocument();
+    await expect.element(settings).toBeVisible();
+    expect(session.commands).toEqual([]);
+    expect(keys.dispatched).toEqual([]);
+    await userEvent.keyboard('{Escape}');
+    await expect.element(settings).not.toBeInTheDocument();
+    expect(session.commands).toEqual([{ type: 'closePanel' }]);
+    expect(keys.dispatched).toEqual([]);
   });
 });

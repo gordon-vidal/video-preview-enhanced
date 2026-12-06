@@ -24,16 +24,23 @@
   const layout = $derived(fromSignal(session.layout));
   const chrome = $derived(fromSignal(session.chrome));
 
-  const shown = $derived(open ?? chrome.current.panel?.id === 'compare');
   const tiles = $derived(layout.current.tiles);
   const pair = $derived(tiles.length === 2);
-  const multi = $derived(tiles.length > 1);
+  const comparing = $derived(layout.current.mode === 'compare' && tiles.length > 1);
+  const requested = $derived(open ?? chrome.current.panel?.id === 'compare');
+  const shown = $derived(requested && comparing);
+
   const adding = $derived(chrome.current.capture);
   const layouts = $derived<readonly { value: LayoutMode; label: string; disabled?: boolean }[]>([
     { value: 'split', label: 'Split', disabled: !pair },
     { value: 'grid', label: 'Grid' },
     { value: 'spotlight', label: 'Spotlight' },
   ]);
+
+  // The session keeps the panel id when Compare ends (Exit, or removing down to one clip): close it once.
+  $effect(() => {
+    if (!comparing && chrome.current.panel?.id === 'compare') session.execute({ type: 'closePanel' });
+  });
 </script>
 
 <Panel open={shown} label="Compare" class="w-[320px]" onClose={() => session.execute({ type: 'closePanel' })}>
@@ -58,12 +65,11 @@
         <span aria-hidden="true" class="w-[2ch] shrink-0 text-center font-mono text-[11px] text-dim">{tile.letter}</span>
         <span class="min-w-0 flex-1 truncate" title={tile.name}>{tile.name}</span>
         {#if tile.isSpotlight}<span data-spotlight-mark class="shrink-0 text-[11px] text-dim">Spotlight</span>{/if}
-        <IconButton label="Spotlight {tile.letter}" pressed={tile.isSpotlight} disabled={!multi}
-          onclick={() => multi && session.execute({ type: 'toggleEnlarge', clipId: tile.clipId })}>
+        <IconButton label="Spotlight {tile.letter}" pressed={tile.isSpotlight}
+          onclick={() => session.execute({ type: 'toggleEnlarge', clipId: tile.clipId })}>
           <Maximize2 size={ICON_SIZE} />
         </IconButton>
-        <IconButton label="Remove {tile.letter}" disabled={!multi}
-          onclick={() => multi && session.execute({ type: 'removeClip', clipId: tile.clipId })}>
+        <IconButton label="Remove {tile.letter}" onclick={() => session.execute({ type: 'removeClip', clipId: tile.clipId })}>
           <X size={ICON_SIZE} />
         </IconButton>
       </li>
@@ -75,6 +81,6 @@
       onclick={() => session.execute({ type: 'toggleCapture' })}>
       <Plus size={ICON_SIZE} aria-hidden="true" />Add videos
     </Button>
-    <Button disabled={!multi} onclick={() => multi && session.execute({ type: 'leaveCompare' })}>Exit compare</Button>
+    <Button onclick={() => session.execute({ type: 'leaveCompare' })}>Exit compare</Button>
   </div>
 </Panel>

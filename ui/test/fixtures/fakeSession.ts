@@ -1,7 +1,7 @@
 import { signal, type Signal } from '@preact/signals-core';
 import type { PlaybackClockSnapshot } from '../../src/lib/clock';
 import type {
-  ChromeView, ISessionController, LayoutMode, LayoutView, NoticeSpec, OnEndMode, PictureMode, SessionCommand, TransportView,
+  ChromeView, ISessionController, LayoutMode, LayoutView, NoticeSpec, OnEndMode, PictureMode, SessionCommand, TileView, TransportView,
 } from '../../src/lib/session';
 
 export interface FakeSession extends ISessionController {
@@ -112,6 +112,20 @@ export function fakeSession(
       if (command.type === 'setOnEnd') transportState.value = { ...transportState.value, onEnd: command.mode };
       if (command.type === 'setPicture') {
         layoutState.value = { ...layoutState.value, picture: { ...layoutState.value.picture, mode: command.mode } };
+      }
+      if (command.type === 'removeClip' || command.type === 'leaveCompare') {
+        const s = layoutState.value;
+        if (s.tiles.length < 2) return;
+        const keeps = command.type === 'leaveCompare'
+          ? (t: TileView) => t.clipId === (command.keepId ?? s.clockId ?? s.tiles[0]!.clipId)
+          : (t: TileView) => t.clipId !== command.clipId;
+        const left = s.tiles
+          .filter(keeps)
+          .map((t, index) => ({ ...t, index, letter: String.fromCharCode(65 + index), isSpotlight: false }));
+        layoutState.value = {
+          ...s, tiles: left, mode: left.length > 1 ? 'compare' : 'single', spotlightId: null,
+          layout: left.length !== 2 && s.layout === 'split' ? 'grid' : s.layout, canAdd: left.length < maxVideos,
+        };
       }
       if (command.type === 'toggleEnlarge') {
         const s = layoutState.value;

@@ -1,6 +1,7 @@
 <script lang="ts">
   import X from '@lucide/svelte/icons/x';
   import { ICON_SIZE } from '../lib/icons';
+  import { intoMessageStack, useOverlayHost } from '../lib/overlay';
   import type { ISessionController, NoticeSpec } from '../lib/session';
   import { fromSignal } from '../lib/signal.svelte';
   import Button from '../primitives/Button.svelte';
@@ -16,6 +17,7 @@
 
   let { session, notice, mainAction = true }: Props = $props();
 
+  const host = useOverlayHost();
   const chrome = $derived(fromSignal(session.chrome));
   const shown = $derived(notice === undefined ? (chrome.current.notices[0] ?? null) : notice);
 
@@ -29,6 +31,7 @@
   <section
     data-notice={n.id}
     aria-label="Notice"
+    {@attach intoMessageStack(host)}
     onclick={stop}
     ondblclick={stop}
     onpointerdown={stop}
@@ -37,7 +40,7 @@
     onmouseup={stop}
     onwheel={stop}
     class={[
-      'vpe-card absolute top-2 left-1/2 z-[4] box-border flex w-max max-w-[min(32em,calc(100%-16px))] -translate-x-1/2',
+      'vpe-card pointer-events-auto order-1 box-border flex max-w-full shrink-0',
       'flex-col gap-2 py-2 pr-2 pl-3 font-sans text-[12px] leading-[1.45] shadow-low [overflow-wrap:anywhere]',
     ]}
   >

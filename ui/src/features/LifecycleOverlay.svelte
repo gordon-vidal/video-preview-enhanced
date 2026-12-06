@@ -35,11 +35,12 @@
   const busy = $derived(loading ?? (transport ? transport.current.loading.length > 0 : false));
   const lines = $derived(status === undefined ? [] : typeof status === 'string' ? [status] : status);
 
-  let pressed = $state.raw<LifecycleError | null>(null);
+  const showing = $derived.by(() => (error ? Symbol('showing') : null));
+  let pressed = $state.raw<symbol | null>(null);
 
   function press(id: string): void {
-    if (pressed === error) return;
-    pressed = error;
+    if (!showing || pressed === showing) return;
+    pressed = showing;
     onAction?.(id);
   }
 
@@ -72,7 +73,7 @@
       <div class="mt-2 flex flex-wrap gap-2">
         {#if e.action}
           {@const main = e.action}
-          <Button size="sm" variant="primary" disabled={pressed === e} onclick={() => press(main.id)}>{main.label}</Button>
+          <Button size="sm" variant="primary" disabled={pressed === showing} onclick={() => press(main.id)}>{main.label}</Button>
         {/if}
         {#each e.secondary ?? [] as action (action.id)}
           <Button size="sm" onclick={() => onAction?.(action.id)}>{action.label}</Button>

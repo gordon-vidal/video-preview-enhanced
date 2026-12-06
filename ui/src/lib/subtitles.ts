@@ -1,9 +1,7 @@
 import type { ReadonlySignal } from '@preact/signals-core';
 import type { SubtitleBackground, SubtitleLook } from './session';
 
-/** SessionPrefs.subSize's range; SubtitleSettings clamps every write, these only disable the stepper ends. */
-export const SUB_SIZE_MIN = 50;
-export const SUB_SIZE_MAX = 250;
+export { SUB_SIZE_MAX, SUB_SIZE_MIN, SUB_SIZE_STEP } from '../../../media/session/subtitles/SubtitleSettings';
 
 /** The part of media/session/subtitles/SubtitleSettings.ts the ⚙ panel drives; subtitles are not a SessionCommand. */
 export interface SubtitleControls {

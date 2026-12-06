@@ -18,7 +18,7 @@
   let panel = $state<HTMLElement>();
   const keepPanelKeys = keepKeysLocal([...ARROW_KEYS, ...EDGE_KEYS, ...PAGE_KEYS, ' ', 'Enter']);
 
-  $effect(() => (open ? claimEscape(window) : undefined));
+  $effect(() => (open ? claimEscape(window, () => onClose()) : undefined));
 
   $effect(() => {
     if (!open || !panel) return;
@@ -32,13 +32,9 @@
     };
   });
 
-  // claimEscape marked the key handled in the capture phase, so the player's document hotkeys skip it.
-  function onWindowKey(event: KeyboardEvent): void {
-    if (open && event.key === 'Escape') onClose();
-  }
+  // A paused player steps frames on wheel: scrolling the panel must not reach the stage.
+  const keepWheel = (event: WheelEvent): void => event.stopPropagation();
 </script>
-
-<svelte:window onkeydown={onWindowKey} />
 
 {#if open}
   <div
@@ -47,6 +43,7 @@
     tabindex="-1"
     aria-label={label}
     onkeydown={keepPanelKeys}
+    onwheel={keepWheel}
     class={[
       'vpe-card absolute top-2 right-2 z-[7] box-border flex max-h-[calc(100%-16px)] max-w-[calc(100%-16px)] flex-col',
       'gap-2 overflow-x-hidden overflow-y-auto overscroll-contain p-3 font-sans text-[13px] outline-none',

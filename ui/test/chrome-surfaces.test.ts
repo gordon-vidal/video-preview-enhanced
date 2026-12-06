@@ -187,3 +187,56 @@ describe('LifecycleOverlay', () => {
     expect(onAction.mock.calls).toEqual([['setupFfmpeg'], ['reopen']]);
   });
 });
+
+describe('review fixes', () => {
+  let keys: KeyRouting;
+  beforeEach(() => { keys = bindPlayerKeys(); });
+  afterEach(() => keys.dispose());
+
+  const E = { message: 'This video cannot play here.', action: { id: 'setupFfmpeg', label: 'Set up ffmpeg' } };
+
+  it('re-enables the main action when the same error is shown again after it cleared', async () => {
+    const onAction = vi.fn();
+    const session = fakeSession({});
+    const screen = await render(ChromeHarness, { session, error: E, onAction });
+    const main = screen.getByRole('button', { name: 'Set up ffmpeg' });
+    await main.click();
+    await expect.element(main).toBeDisabled();
+    await screen.rerender({ error: null });
+    await screen.rerender({ error: E });
+    await expect.element(main).toBeEnabled();
+    await main.click();
+    expect(onAction.mock.calls).toEqual([['setupFfmpeg'], ['setupFfmpeg']]);
+  });
+
+  it('re-enables the main action when a new error replaces the pressed one', async () => {
+    const onAction = vi.fn();
+    const session = fakeSession({});
+    const screen = await render(ChromeHarness, { session, error: E, onAction });
+    const main = screen.getByRole('button', { name: 'Set up ffmpeg' });
+    await main.click();
+    await expect.element(main).toBeDisabled();
+    await screen.rerender({ error: { ...E } });
+    await expect.element(main).toBeEnabled();
+  });
+
+  it('dismisses the notice with Space on × without the player hearing it', async () => {
+    const { session, screen } = await mountChrome({ notices: [NOTICE] });
+    (screen.getByRole('button', { name: 'Dismiss' }).element() as HTMLElement).focus();
+    await userEvent.keyboard('{Space}');
+    expect(session.commands).toEqual([{ type: 'dismissNotice', id: 'ffmpeg' }]);
+    expect(keys.dispatched).toEqual([]);
+    expect(keys.reachedDocument).toEqual([]);
+  });
+
+  it('puts the toast under a wrapped notice with no overlap', async () => {
+    const long = { ...NOTICE, text: 'This video needs ffmpeg to play. '.repeat(6) };
+    const { screen } = await mountChrome({ notices: [long], toast: 'Loop on' });
+    const notice = screen.container.querySelector<HTMLElement>('[data-notice]')!;
+    const toast = screen.container.querySelector<HTMLElement>('[data-toast]')!;
+    expect(notice.getBoundingClientRect().height).toBeGreaterThan(60);
+    expect(toast.getBoundingClientRect().top).toBeGreaterThanOrEqual(notice.getBoundingClientRect().bottom);
+    const player = screen.getByTestId('player').element().getBoundingClientRect();
+    expect(toast.getBoundingClientRect().bottom).toBeLessThanOrEqual(player.bottom);
+  });
+});

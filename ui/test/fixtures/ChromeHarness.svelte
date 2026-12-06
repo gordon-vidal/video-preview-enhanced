@@ -7,6 +7,7 @@
   import type { ISessionController } from '../../src/lib/session';
   import type { SubtitleControls } from '../../src/lib/subtitles';
   import OverlayRoot from '../../src/primitives/OverlayRoot.svelte';
+  import Popover from '../../src/primitives/Popover.svelte';
 
   interface Props {
     session: ISessionController;
@@ -16,10 +17,12 @@
     theme?: string;
     mainAction?: boolean;
     height?: 300 | 180;
+    withPopover?: boolean;
   }
 
   let {
     session, subtitles, error = null, onAction, theme = 'vpe-theme-vscode-dark', mainAction, height = 300,
+    withPopover = false,
   }: Props = $props();
 
   const HEIGHTS = { 300: 'h-[300px]', 180: 'h-[180px]' } as const;
@@ -29,6 +32,14 @@
   <div data-testid="player" class={[theme, HEIGHTS[height], 'box-border w-[480px] bg-bg']}>
     <OverlayRoot class="box-border h-full w-full overflow-hidden">
       <button type="button" data-testid="play">Play</button>
+      {#if withPopover}
+        <div class="absolute bottom-1 left-1">
+          <Popover label="Volume">
+            {#snippet icon()}V{/snippet}
+            <div>Volume level</div>
+          </Popover>
+        </div>
+      {/if}
       <NoticeBanner {session} {mainAction} />
       <Toast {session} />
       <LifecycleOverlay {session} {error} {onAction} status="Opening clip-0.mp4" />

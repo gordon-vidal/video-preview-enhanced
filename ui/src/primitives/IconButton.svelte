@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import type { HTMLButtonAttributes } from 'svelte/elements';
+  import { keepKeysLocal } from '../lib/keys';
 
   interface Props extends Omit<HTMLButtonAttributes, 'children'> {
     label: string;
@@ -10,7 +11,9 @@
     children: Snippet;
   }
 
-  let { label, pressed, dot = false, children, class: className, type = 'button', ...rest }: Props = $props();
+  let { label, pressed, dot = false, children, class: className, type = 'button', onkeydown, ...rest }: Props = $props();
+
+  const keepActivation = keepKeysLocal([' ', 'Enter']);
 </script>
 
 <button
@@ -27,6 +30,10 @@
     className,
   ]}
   {...rest}
+  onkeydown={(event) => {
+    keepActivation(event);
+    onkeydown?.(event);
+  }}
 >
   {@render children()}
   {#if dot}
