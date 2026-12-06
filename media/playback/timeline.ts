@@ -86,12 +86,18 @@ export function measureRate(pts: readonly number[]): { fps: number; frames: numb
   const sorted = [...pts].sort((x, y) => x - y);
   const deltas = [];
   for (let i = 1; i < sorted.length; i++) {
-    const delta = (sorted[i] ?? 0) - (sorted[i - 1] ?? 0);
+    const a = sorted[i - 1];
+    const b = sorted[i];
+    if (a === undefined || b === undefined) continue;
+    const delta = b - a;
     if (delta > 1e-4) deltas.push(delta);
   }
   deltas.sort((a, b) => a - b);
-  const median = deltas[Math.floor(deltas.length / 2)] ?? 0;
-  const span = (sorted[sorted.length - 1] ?? 0) - (sorted[0] ?? 0);
+  const median = deltas[Math.floor(deltas.length / 2)];
+  const first = sorted[0];
+  const last = sorted[sorted.length - 1];
+  if (median === undefined || first === undefined || last === undefined) return undefined;
+  const span = last - first;
   if (!(median > 0 && span > 0)) return undefined;
   // Dividing by the whole span smooths rounded PTS.
   const periods = deltas.reduce((n, delta) => n + Math.max(1, Math.round(delta / median)), 0);

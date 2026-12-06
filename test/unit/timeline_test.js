@@ -45,6 +45,9 @@ assert.deepEqual(timeline.measureRate(pts), { fps: 5 / 0.167, frames: 6 });
 assert.deepEqual(pts, [0.134, 0, 0.033, 0.067, 0.067, 0.167]);
 assert.deepEqual(timeline.measureRate([0, 0.04, 0.08, 0.2]), { fps: 25, frames: 6 });
 assert.equal(timeline.measureRate([1, 1]), undefined);
+const holey = [-0.1, -0.05];
+holey.length = 3;
+assert.equal(timeline.measureRate(holey), undefined, 'a missing endpoint measures nothing');
 
 const pictures = [{ t: 0.04 }, { t: 0.16 }];
 assert.equal(timeline.landing(0.1, pictures, timing(25), { playing: false }), pictures[0]);
