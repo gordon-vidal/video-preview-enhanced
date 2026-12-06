@@ -11,7 +11,7 @@ export interface NativeWireReply {
   readonly [field: string]: unknown;
 }
 
-const isNum = (x: unknown): x is number => typeof x === 'number';
+const isNum = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
 // Not instanceof: the bytes may come from another realm (a test's vm context).
 const isBytes = (x: unknown): x is Uint8Array => Object.prototype.toString.call(x) === '[object Uint8Array]';
 

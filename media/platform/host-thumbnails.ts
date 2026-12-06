@@ -17,7 +17,7 @@ export interface ThumbRequest {
   readonly cancel?: true;
 }
 
-type WireBytes = ArrayLike<number> | ArrayBuffer | null;
+export type WireBytes = ArrayLike<number> | ArrayBuffer | null;
 
 export interface HostThumbReply {
   readonly type: 'thumb';

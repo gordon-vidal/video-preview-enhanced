@@ -1,12 +1,10 @@
 import type { ByteSource } from './byte-source';
 import type { EngineHost, EngineReport } from './engine-host';
-import type { HostThumbReply } from './host-thumbnails';
 import { releaseAll } from './release';
 import type { TimerClock } from './timer';
-import { VsCodeByteSource, type BlockReply, type WebviewChannel } from './vscode-byte-source';
-import { VsCodeNativeDecoder, type NativeWireReply } from './vscode-native-decoder';
-
-export type VsCodeHostReply = BlockReply | HostThumbReply | NativeWireReply;
+import { VsCodeByteSource, type WebviewChannel } from './vscode-byte-source';
+import { vscodeHostReplyOf } from './vscode-host-replies';
+import { VsCodeNativeDecoder } from './vscode-native-decoder';
 
 export interface VsCodeEngineHostOptions {
   readonly channel: WebviewChannel;
@@ -38,8 +36,11 @@ export class VsCodeEngineHost implements EngineHost {
 
   report(report: EngineReport): void { if (!this.disposed) this.channel.postMessage(report); }
 
-  receive(reply: VsCodeHostReply): void {
+  /** A raw host message: decoded here, so a malformed one reaches neither the bytes nor the native decoder. */
+  receive(message: unknown): void {
     if (this.disposed) return;
+    const reply = vscodeHostReplyOf(message);
+    if (!reply) return;
     switch (reply.type) {
       case 'block': for (const source of this.sources) if (source.deliver(reply)) return; break;
       case 'thumb': case 'nd': case 'ndv': case 'nda': case 'resize': this.native.receive(reply); break;
