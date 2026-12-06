@@ -35,6 +35,12 @@ try {
 
   write('src/ts/old.ts', 'export {};\n');
   assert.match(buildHost(root)[0], /^src\/old\.js is hand-written: /);
+  fs.unlinkSync(path.join(root, 'src/ts/old.ts'));
+
+  write('src/ts/notices/spec.ts', 'export const kind: string = "tip";\n');
+  assert.deepStrictEqual(buildHost(root), []);
+  assert.ok(fs.readFileSync(path.join(root, 'src/notices/spec.js'), 'utf8').startsWith(BANNER), 'a folder in src/ts gets its own');
+  assert.deepStrictEqual(buildHost(root, { check: true }), []);
   console.log('build host: ok');
 } finally {
   fs.rmSync(root, { recursive: true, force: true });
