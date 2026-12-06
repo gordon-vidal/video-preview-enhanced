@@ -1060,6 +1060,37 @@ test('capture: the VS Code platform decodes abQuery, exportGrab and exportEnd fo
   platform.dispose();
 });
 
+test('capture: a malformed abQuery still asks for the A-B export range, never throws or names a non-kind', () => {
+  const events = [];
+  const platform = new Session.VsCodePagePlatform({ port: { post() {} }, timers: { setTimeout, clearTimeout } });
+  platform.subscribe((e) => events.push(e));
+  for (const then of [{ toString: null }, 'constructor', '__proto__', 'toString', 3, null]) {
+    assert.strictEqual(platform.receive({ type: 'abQuery', then }), true);
+  }
+  assert.deepStrictEqual(events.map((e) => e.then), Array(6).fill('exportRange'));
+  platform.dispose();
+});
+
+test('capture: the VS Code platform reports an image clipboard only where the window has one', () => {
+  const timers = { setTimeout, clearTimeout };
+  const win = (extra) => ({ addEventListener() {}, removeEventListener() {}, ...extra });
+  class ClipboardItem {}
+  const full = new Session.VsCodePagePlatform({
+    port: { post() {} }, timers, win: win({ ClipboardItem, Blob, navigator: { clipboard: { write: async () => {} } } }),
+  });
+  assert.ok(full.clipboard, 'navigator.clipboard.write and ClipboardItem: a clipboard');
+  for (const [why, w] of [
+    ['no navigator.clipboard', win({ ClipboardItem, navigator: {} })],
+    ['no ClipboardItem', win({ navigator: { clipboard: { write: async () => {} } } })],
+    ['no write()', win({ ClipboardItem, navigator: { clipboard: {} } })],
+  ]) {
+    const p = new Session.VsCodePagePlatform({ port: { post() {} }, timers, win: w });
+    assert.strictEqual(p.clipboard, null, `${why}: no clipboard port, so Copy saves at once`);
+    p.dispose();
+  }
+  full.dispose();
+});
+
 test('A-B marks: captureAbMark takes each tile\'s own picture time; compareClipRanges falls back to the offsets', () => {
   const mk = (shownRel, markRel, synthetic = false) => ({ shownRel, markRel, synthetic, fps: 25 });
   const cap = Session.captureAbMark({

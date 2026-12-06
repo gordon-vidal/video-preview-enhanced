@@ -80,7 +80,6 @@ class VsCodePageFiles implements IPageFiles {
   }
 }
 
-const RANGE_OF: Readonly<Record<string, RangeRequestKind>> = { clip: 'clipRange', ffmpeg: 'ffmpegRange' };
 
 class VsCodeFolderPort implements IFolderPort {
   private readonly handoff: FolderHandoff;
@@ -149,7 +148,8 @@ export class VsCodePagePlatform implements IPagePlatform {
       ? new VsCodeFolderPort((m) => this.send(m), (offer) => this.deliverHandoff(offer))
       : null;
     this.files = new VsCodePageFiles((m) => this.send(m));
-    this.clipboard = this.capabilities.clipboard && options.win ? new BrowserImageClipboard(options.win) : null;
+    this.clipboard = this.capabilities.clipboard && options.win && BrowserImageClipboard.offeredBy(options.win)
+      ? new BrowserImageClipboard(options.win) : null;
     if (this.win) this.win.addEventListener('pagehide', this.onPageHide, { once: true });
     if (this.doc) this.doc.addEventListener('visibilitychange', this.onVisibility);
   }
@@ -235,7 +235,11 @@ export class VsCodePagePlatform implements IPagePlatform {
         }
         return true;
       }
-      case 'abQuery': this.emit({ type: 'abQuery', then: RANGE_OF[String(m['then'])] ?? 'exportRange' }); return true;
+      case 'abQuery': {
+        const then: RangeRequestKind = m['then'] === 'clip' ? 'clipRange' : m['then'] === 'ffmpeg' ? 'ffmpegRange' : 'exportRange';
+        this.emit({ type: 'abQuery', then });
+        return true;
+      }
       case 'exportEnd': return true;
       case 'railHandoff':
       case 'railHandoffCancel': return this.folder ? this.folder.receive(m) : true;

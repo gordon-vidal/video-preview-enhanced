@@ -9,8 +9,13 @@ export interface ClipboardWindow {
   readonly Blob?: BlobCtor;
 }
 
-/** Read at each copy, not at start: the browser may grant or withdraw the clipboard while the page runs. */
+/** Read again at each copy: the browser may withdraw the clipboard while the page runs. */
 export class BrowserImageClipboard implements IImageClipboard {
+  /** A window without image copy gets no port at all, so Copy saves at once (ADR 0005: capabilities up front). */
+  static offeredBy(win: ClipboardWindow): boolean {
+    return typeof win.navigator?.clipboard?.write === 'function' && typeof win.ClipboardItem === 'function';
+  }
+
   constructor(private readonly win: ClipboardWindow) {}
 
   async writePng(png: Uint8Array): Promise<void> {
