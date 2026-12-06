@@ -507,8 +507,15 @@ test('dispose gives back every listener and ends a drag', () => {
   st.s.zoomed = true;
   st.$('cv').fire('pointerdown', { button: 0, pointerId: 1, clientX: 0, clientY: 0 });
   st.$('cv').fire('pointermove', { pointerId: 1, clientX: 40, clientY: 0 });
+  const splitter = st.$('splitter');
+  splitter.fire('pointerdown', { button: 0, pointerId: 2, clientX: 0, clientY: 0 });
+  assert.ok(splitter.classList.contains('dragging') && splitter.hasPointerCapture(2));
   st.input.dispose();
   assert.ok(!st.stage.classList.contains('panning'), 'the pan ended');
+  assert.deepStrictEqual([splitter.classList.contains('dragging'), splitter.hasPointerCapture(2)], [false, false],
+    'the splitter drag ended');
+  assert.ok(st.binding.wasRecentDrag(), 'like pointercancel: the splitter still guards the next tile click');
+  assert.deepStrictEqual(st.s.ratios, [], 'nothing committed');
   assert.deepStrictEqual(Object.keys(listenerCensus(st)), [], 'stage');
   const b = barSetup();
   b.input.dispose();
@@ -520,6 +527,7 @@ test('dispose gives back every listener and ends a drag', () => {
   input.dispose();
   assert.deepStrictEqual(Object.keys(listenerCensus(k)), [], 'keys; dispose twice is fine');
 });
+
 
 const ms = Date.now() - T0;
 assert.ok(ms < 5000, `input is checked in milliseconds (${ms} ms)`);

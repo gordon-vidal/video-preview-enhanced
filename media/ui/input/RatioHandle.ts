@@ -43,6 +43,7 @@ export class RatioHandle {
       e.preventDefault();
       e.stopPropagation();
     }, { signal });
+    signal.addEventListener('abort', () => this.finish(), { once: true });
   }
 
   wasRecentDrag(at = this.now()): boolean {
@@ -59,8 +60,12 @@ export class RatioHandle {
   }
 
   private end(e: PointerEvent): void {
+    if (this.drag && (e.pointerId === undefined || e.pointerId === this.drag.id)) this.finish();
+  }
+
+  private finish(): void {
     const drag = this.drag;
-    if (!drag || (e.pointerId !== undefined && e.pointerId !== drag.id)) return;
+    if (!drag) return;
     this.drag = null;
     if (this.options.dragClass) this.el.classList.remove(this.options.dragClass);
     try { if (this.el.hasPointerCapture(drag.id)) this.el.releasePointerCapture(drag.id); } catch { /* synthetic pointer */ }
