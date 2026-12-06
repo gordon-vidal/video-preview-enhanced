@@ -182,6 +182,7 @@ export class PlayerPanels {
   private fading = false;
   private follow: (() => void) | null = null;
   private dismissedAtPress = false;
+  private disposed = false;
   private liveRate: number | null = null;
   private slider: { readonly input: HTMLInputElement; readonly drag: { stop(): void } | null; readonly unwheel: () => void } | null = null;
 
@@ -200,11 +201,8 @@ export class PlayerPanels {
     };
     const signal = options.signal;
     const life = { signal };
-    signal?.addEventListener('abort', () => {
-      if (this.peekTimer) window.clearTimeout(this.peekTimer);
-      this.peekTimer = 0;
-      this.unfollow();
-    }, { once: true });
+    if (signal?.aborted) this.disposed = true;
+    else signal?.addEventListener('abort', () => this.dispose(), { once: true });
     for (const ev of ['pointerenter', 'pointerdown', 'focusin']) {
       this.panel.addEventListener(ev, () => { if (this.peeking) this.stopPeek(); }, life);
     }
@@ -264,6 +262,7 @@ export class PlayerPanels {
   }
 
   show(v: string, from?: HTMLElement | null, focus = true): void {
+    if (this.disposed) return;
     const leavingSubs = this.page === 'subs' && (v !== this.page || (from !== undefined && from !== this.opener));
     if (from !== undefined) {
       this.opener = from;
@@ -284,6 +283,7 @@ export class PlayerPanels {
   }
 
   peek(v: string, from?: HTMLElement | null): void {
+    if (this.disposed) return;
     if (this.page === v && !this.peeking) return;
     if (this.page !== v) this.show(v, from, false);
     this.stopPeek();
@@ -327,6 +327,7 @@ export class PlayerPanels {
   }
 
   openSheet(from: Element | null = this.page ? this.opener : document.activeElement): void {
+    if (this.disposed) return;
     this.env.onShow?.();
     this.close(false);
     this.sheetOpener = from instanceof HTMLElement && from !== document.body ? from : this.buttons.cog;
@@ -344,6 +345,17 @@ export class PlayerPanels {
     this.sync();
     if (refocus) (this.sheetOpener?.isConnected ? this.sheetOpener : this.buttons.cog).focus();
     this.sheetOpener = null;
+  }
+
+  private dispose(): void {
+    if (this.disposed) return;
+    this.close(false);
+    this.closeSheet(false);
+    this.disposed = true;
+    this.stopPeek();
+    this.unfollow();
+    this.slider?.unwheel();
+    this.slider = null;
   }
 
   private popover(): boolean {
