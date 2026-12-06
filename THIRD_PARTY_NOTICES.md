@@ -122,6 +122,51 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
+## Svelte player libraries (bundled into `media/dist/vpe-ui.js` and `media/dist/vpe-ui.css`)
+
+`npm run build:svelte` builds `media/dist/vpe-ui.js` and `media/dist/vpe-ui.css` from the `ui/` package
+([ADR 0010](docs/adr/0010-svelte-ui-stack-and-verifiers.md)) and bundles the libraries below (with `@floating-ui/*`,
+listed above). They are dependencies of `ui/package.json`, whose `node_modules` is not shipped.
+
+| Package | Version | Licence | Source |
+|---|---|---|---|
+| `svelte` | 5.60.2 | MIT | https://github.com/sveltejs/svelte |
+| `bits-ui` | 2.24.0 | MIT | https://github.com/huntabyte/bits-ui |
+| `runed` | 0.35.1 | MIT | https://github.com/svecosystem/runed |
+| `svelte-toolbelt` | 0.10.7 | MIT | https://github.com/huntabyte/svelte-toolbelt |
+| `@lucide/svelte` | 1.88.0 | ISC | https://github.com/lucide-icons/lucide |
+| `tailwindcss` (generated CSS) | 4.3.5 | MIT | https://github.com/tailwindlabs/tailwindcss |
+| `tabbable` | 6.5.3 | MIT | https://github.com/focus-trap/tabbable |
+| `clsx` | 2.1.1 | MIT | https://github.com/lukeed/clsx |
+| `style-to-object` | 1.0.14 | MIT | https://github.com/remarkablemark/style-to-object |
+| `inline-style-parser` | 0.2.7 | MIT | https://github.com/remarkablemark/inline-style-parser |
+
+Copyright notices: Svelte, Copyright (c) 2016-2026 Svelte Contributors; Bits UI, Copyright (c) 2023 Hunter Johnston;
+Runed and svelte-toolbelt, Copyright (c) 2024 Hunter Johnston; Lucide, Copyright (c) 2026 Lucide Icons and
+Contributors; Tailwind CSS, Copyright (c) Tailwind Labs, Inc.; tabbable, Copyright (c) 2015 David Clark; clsx,
+Copyright (c) Luke Edwards; style-to-object, Copyright (c) 2017 Menglin "Mark" Xu; inline-style-parser, Copyright (c)
+2012 TJ Holowaychuk. The MIT packages are under the MIT licence text quoted for Floating UI above, with these copyright
+lines. Lucide is under the ISC licence below; its icons derived from the Feather project are MIT, Copyright (c)
+2013-present Cole Bemis.
+
+```
+ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+```
+
 ## What is bundled
 
 All of it is in `media/libav-vpe/`. Its details are in

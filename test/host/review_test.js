@@ -244,6 +244,9 @@ assert.strictEqual(posix.noFfmpegOnPath && posix.ui && posix.allMedia && posix.n
 assert.deepStrictEqual(posix.extraMedia, ['e1', 'e2']);
 assert.strictEqual(posix.noFfmpeg, false);
 assert.strictEqual(review.parseArgs(['--no-ffmpeg']).noFfmpeg, true);
+assert.strictEqual(review.parseArgs(['--svelte-ui']).svelteUi, true);
+assert.strictEqual(review.parseArgs(['-SvelteUi']).svelteUi, true);
+assert.strictEqual(review.parseArgs([]).svelteUi, false);
 assert.strictEqual(review.parseArgs([]).target, 'main');
 assert.strictEqual(review.parseArgs(['-h']).help, true);
 assert.throws(() => review.parseArgs(['a', 'b']), /unexpected argument/);

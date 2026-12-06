@@ -7,6 +7,7 @@ import type { VsCodeApi } from '../session/VsCodeWebviewPort';
 import type { ClipSpec, EngineAdapter } from '../unified-contracts';
 import type { IInputAdapter } from '../ui/DesktopInputAdapter';
 import type { PageViewHandle, PageViewMount } from '../ui/view-mount';
+import type { SvelteSources, SvelteUiApi } from './SvelteShell';
 
 export type { ClipSpec, EngineAdapter };
 export type Playback = typeof PlaybackModule;
@@ -91,6 +92,7 @@ export interface LegacyViewApi {
   onDecoderFrame?(frame: number, clipId?: string): void;
   onDecoderEnded?(info: EndInfo): void;
   setLoading?(clipIds: string[], now?: number): void;
+  svelteSources?(): SvelteSources;
 }
 
 export interface LegacyViewHandle extends PageViewHandle {
@@ -118,6 +120,8 @@ export interface DesktopLegacyInputs {
   playbackState(): PlaybackModule.PlayerState;
   readonly inspectWidgets: { readonly scopes: unknown; readonly inspector: unknown; readonly xray: unknown };
   readonly inputAdapter?: IInputAdapter;
+  /** Keys another view's overlays own (the Svelte player's): the hotkeys leave them alone. */
+  readonly ownsKey?: (event: KeyboardEvent) => boolean;
   /** The page session's desktop-only side; the context's session is its ISessionController side. */
   readonly plan: DesktopSessionPlan;
 }
@@ -307,6 +311,7 @@ export interface KnownWidgets {
   VpeInspect: InspectModule;
   VpePicture: unknown;
   VpeWebviewUi: { readonly PlayerPanels?: unknown };
+  VpeSvelteUi: SvelteUiApi;
   VpeCompareCompositor: CompositorApi;
   CompareGrid: unknown;
   VpePlatform: EngineHostApi;

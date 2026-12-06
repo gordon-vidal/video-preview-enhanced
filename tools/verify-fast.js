@@ -60,6 +60,7 @@ function verifyTasks(root = ROOT, { includeUiTest } = {}) {
       args: [binScript('svelte-check', 'svelte-check', uiRoot), '--tsconfig', './tsconfig.json', '--fail-on-warnings'],
       cwd: uiRoot,
     });
+    tasks.push({ name: 'build-svelte --check', args: [tool('build-svelte.js'), '--check'] });
     const runUiTest = includeUiTest !== undefined ? includeUiTest : (process.env.CI === 'true' || uiHasChanges(root));
     if (runUiTest) {
       tasks.push({

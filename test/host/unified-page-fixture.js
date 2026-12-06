@@ -89,7 +89,7 @@ function withPage(fn, {
   const fullCfg = { page, boot: 1, clips: [CLIPS[0]], ...cfg };
   const html = unifiedHtml({
     cspSource: 'vsc-src:', uri: (...p) => `vsc:/media/${p.join('/')}`, base: 'vsc:/build', loader: 'libav-vpe.js',
-    nonce: 'N', cfg: fullCfg, folder: true, entryScript: 'dist/page-entry.js',
+    nonce: 'N', cfg: fullCfg, folder: true, entryScript: 'dist/page-entry.js', svelteUi: fullCfg.ui === 'svelte',
   });
   const dom = createDom(/<body[^>]*>([^]*)<\/body>/.exec(html)[1]);
   dom.setRect(dom.doc.documentElement, { width: 1024, height: 768 });

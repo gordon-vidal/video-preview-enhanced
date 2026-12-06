@@ -104,7 +104,8 @@
    * @param {{ toast: (t: string) => void, getOnEnd: () => string, setOnEnd: (m: string) => void, onEvent: () => void,
    *   label: (m: string) => string, time: () => number, cfg?: any, signal: AbortSignal }} o
    * @returns {{ go(d: 1 | -1, auto?: boolean): void, adopt(c: any): void, setCompare(on: boolean): void,
-   *   refreshOnEnd(): void, isOpen(): boolean, open(): void, show(): void, close(): void, toggle(): void, snapshot(): unknown } | null}
+   *   refreshOnEnd(): void, isOpen(): boolean, open(): void, show(): void, close(): void, toggle(): void, snapshot(): unknown,
+   *   readonly rail: unknown } | null}
    */
   function createFolderRail(W, doc, folder, o) {
     if (!folder || !doc.getElementById('rail')) return null;
@@ -276,6 +277,7 @@
    *   container?: HTMLElement,
    *   keyTarget?: EventTarget,
    *   inputAdapter?: import('./ui/DesktopInputAdapter').IInputAdapter,
+   *   ownsKey?: (e: KeyboardEvent) => boolean,
    *   reducedMotion?: () => boolean,
    *   session: import('./session/contracts').ISessionController,
    *   plan: DesktopSessionPlan,
@@ -1950,6 +1952,7 @@
     let unlockKey = null;
     inputAdapter.bindKeyboard(keyTarget, {
       ownsKey(e) {
+        if (env.ownsKey && env.ownsKey(e)) return true;
         if (W.VpeModes?.ownsKey) return W.VpeModes.ownsKey(e);
         const target = /** @type {HTMLElement | null} */ (e.target);
         return !!target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
@@ -2466,6 +2469,7 @@
       onDecoderFrame: (/** @type {number} */ frame) => decoderFrame(frame),
       onDecoderEnded: (/** @type {{ natural?: boolean, stopped?: boolean, reason?: import('./session/contracts').EndReason }} */ o) => decoderEnded(o),
       rail,
+      svelteSources: () => ({ folder: rail ? rail.rail : null, subtitles: subsSettings }),
       controls,
       ctxMenu,
       tileMenu,

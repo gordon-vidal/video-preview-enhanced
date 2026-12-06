@@ -77,7 +77,7 @@ const rectOf = (el: Element): Rect4 => {
 /** Everything it binds, draws or captures ends with `signal`. */
 export class FolderRailView {
   private readonly el: Parts;
-  private readonly rail: FolderRail;
+  readonly rail: FolderRail;
   private readonly opts: FolderRailViewOptions;
   private readonly win: Window;
   private readonly followers = new Map<HTMLElement, () => void>();

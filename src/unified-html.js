@@ -21,6 +21,7 @@ const { folderRailHtml } = require('./folder-rail-html');
  * @property {boolean} [folder]
  * @property {string} [bodyClass]
  * @property {string} [entryScript]
+ * @property {boolean} [svelteUi]  the Svelte 5 player (ui/, ADR 0010) over the page
  * @property {string[]} [inlineCss]
  * @property {Record<string, string>} [inlineScripts]
  */
@@ -47,6 +48,19 @@ const UNIFIED_SCRIPTS = [
 
 const ENTRY_SCRIPT = 'dist/page-entry.js';
 
+const SVELTE_CSS = ['dist/vpe-ui.css', 'svelte-host.css'];
+const SVELTE_SCRIPT = 'dist/vpe-ui.js';
+
+/**
+ * The page's stylesheets and scripts, `entry` last.
+ * @param {{ svelteUi?: boolean, entry?: string }} [o]
+ */
+function unifiedAssets({ svelteUi = false, entry } = {}) {
+  const cssFiles = svelteUi ? [...UNIFIED_CSS, ...SVELTE_CSS] : UNIFIED_CSS;
+  const scripts = svelteUi ? [...UNIFIED_SCRIPTS, SVELTE_SCRIPT] : UNIFIED_SCRIPTS;
+  return { cssFiles, scriptFiles: entry ? [...scripts, entry] : scripts };
+}
+
 /** @param {unknown} v */
 const jsonForScript = (v) => String(JSON.stringify(v)).replace(/</g, '\\u003c');
 
@@ -68,11 +82,12 @@ function unifiedHtml(p) {
   const stem = `${base}/${p.loader}`.replace(/\.js$/, '');
   const early = p.sequence ? [] : [uri('decoder-worker.js'), `${base}/${p.loader}`, `${stem}.wasm.js`, `${stem}.wasm.wasm`];
   const earlyJs = early.length ? `<script nonce="${nonce}">{const controller=new AbortController(), responses={};self.vpeEarly={controller,responses};for(const u of ${jsonForScript(early)})responses[u]=fetch(u,{signal:controller.signal}).catch(()=>null);}</script>\n` : '';
-  const scriptFiles = p.entryScript ? [...UNIFIED_SCRIPTS, p.entryScript] : UNIFIED_SCRIPTS;
+  const { cssFiles, scriptFiles } = unifiedAssets({ svelteUi: !!p.svelteUi, entry: p.entryScript });
   const { styles, scripts } = assetTags({
-    uri, nonce, cssFiles: UNIFIED_CSS, scriptFiles, inlineCss: p.inlineCss, inlineScripts: p.inlineScripts,
+    uri, nonce, cssFiles, scriptFiles, inlineCss: p.inlineCss, inlineScripts: p.inlineScripts,
   });
-  const bodyClass = p.bodyClass ? ` class="${String(p.bodyClass).replace(/[^\w -]/g, '')}"` : '';
+  const classes = [p.bodyClass ? String(p.bodyClass).replace(/[^\w -]/g, '') : '', p.svelteUi ? 'vpe-svelte' : ''].filter(Boolean);
+  const bodyClass = classes.length ? ` class="${classes.join(' ')}"` : '';
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${csp};">
@@ -107,9 +122,9 @@ ${barHtml({ canCompare: p.canCompare !== false, folder: !!p.folder })}
 <div id="ctxmenu" class="ctxmenu" role="menu" aria-label="Player menu" tabindex="-1" hidden></div>
 <div id="menu" role="menu" aria-label="Video actions" hidden></div>
 <div id="live" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
-${scripts}
+${p.svelteUi ? '<div id="vpe-svelte"></div>\n' : ''}${scripts}
 </body></html>`;
 }
 // checkJs: end
 
-module.exports = { unifiedHtml, UNIFIED_CSS, UNIFIED_SCRIPTS, ENTRY_SCRIPT };
+module.exports = { unifiedHtml, unifiedAssets, UNIFIED_CSS, UNIFIED_SCRIPTS, ENTRY_SCRIPT };

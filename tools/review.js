@@ -41,6 +41,7 @@ Usage: node tools/review.js [target] [flags]      (no arguments in a terminal: i
   --ffmpeg <exe>        seed videoPreviewEnhanced.ffmpegPath with this ffmpeg (ffprobe next to it): every review uses
                         it, no setup popup or download (for example a build whose NVENC matches your GPU driver)
   --no-ffmpeg-on-path   hide ffmpeg on PATH only
+  --svelte-ui           show the Svelte 5 player (ui/, ADR 0010) instead of the legacy one (VPE_UI=svelte)
   --first-run           open the setup guide on start, as after a fresh install (needs a fresh profile: always here)
   --no-ffmpeg           no ffmpeg at all (PATH hidden and the lookup in the usual places off)
   --dry-run             print every command and path; create and launch nothing
@@ -55,7 +56,7 @@ const fail = (message) => { throw new ReviewError(message); };
 const SWITCHES = {
   dirty: 'dirty', dev: 'dev', installed: 'installed', dryrun: 'dryRun', nowait: 'noWait', keep: 'keep',
   noffmpeg: 'noFfmpeg', noffmpegonpath: 'noFfmpegOnPath', firstrun: 'firstRun', ui: 'ui', help: 'help', h: 'help',
-  stress: 'stress', stressquick: 'stressQuick', allmedia: 'allMedia', nolocal: 'noLocal',
+  stress: 'stress', stressquick: 'stressQuick', allmedia: 'allMedia', nolocal: 'noLocal', svelteui: 'svelteUi',
 };
 const VALUES = { code: 'code', media: 'media', checklist: 'checklist', link: 'link', transcode: 'transcode', ffmpeg: 'ffmpeg' };
 const MULTI_VALUES = { extramedia: 'extraMedia' };
@@ -65,6 +66,7 @@ function parseArgs(argv) {
     target: 'main', dirty: false, dev: false, installed: false, code: '', media: '', checklist: '',
     link: 'off', transcode: '', dryRun: false, noWait: false, keep: false, noFfmpeg: false, noFfmpegOnPath: false, firstRun: false,
     ui: false, help: false, stress: false, stressQuick: false, ffmpeg: '', allMedia: false, noLocal: false, extraMedia: [],
+    svelteUi: false,
   };
   let haveTarget = false;
   for (let i = 0; i < argv.length; i++) {
@@ -846,7 +848,7 @@ async function launch(o) {
   const needBuild = !o.dev && !isVsix;
   const donorRoots = [...new Set([wt, toolRoot, main].filter(Boolean).map((d) => path.normalize(d)))];
   const compileCmd = `(cd ${q(buildDir)}) npm run build`;
-  const extra = linkEnv(o.link);
+  const extra = { ...linkEnv(o.link), ...(o.svelteUi ? { VPE_UI: 'svelte' } : {}) };
   say();
   say(`Review launcher${o.dryRun ? ' (DRY RUN: nothing is created or launched)' : ''}`);
   say(`  target       : ${describe}`);
@@ -863,6 +865,7 @@ async function launch(o) {
   if (o.transcode) say(`  transcode    : ${o.transcode}  (seeded in settings.json)`);
   if (ffmpegPath) say(`  ffmpeg       : ${path.resolve(ffmpegPath)}  (videoPreviewEnhanced.ffmpegPath)`);
   if (o.firstRun) say('  first run    : the setup guide opens on start, as after a fresh install');
+  if (o.svelteUi) say('  player UI    : Svelte 5 (ui/, VPE_UI=svelte)');
   if (missing.length) {
     say(`  missing media: ${missing.join(', ')}  (made by test/media/make_media.js, test/tracks/make_media.js)`);
   }

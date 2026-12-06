@@ -22,6 +22,7 @@ import type {
 import { OpeningOverlay } from './OpeningOverlay';
 import type { ReleaseStack } from './ReleaseStack';
 import { StartupLog } from './StartupLog';
+import { SvelteShell, withoutTileReports } from './SvelteShell';
 import type { WidgetLookup } from './WidgetLookup';
 
 type Rec = { readonly [key: string]: unknown };
@@ -331,6 +332,7 @@ export class UnifiedPage implements UnifiedApp {
     const env = parts.env;
     const baseWidgets = env.widgets || {};
     const { scopesHost, pixelHost, xrayHost } = this.tools;
+    const svelte = cfg.ui === 'svelte' ? SvelteShell.open(doc, parts.widgets.get('VpeSvelteUi'), this.log) : null;
     const legacy: DesktopLegacyInputs = {
       win, stateApi: S, engine: this.engine, host: this.host, transport: this.api.transport,
       widgets: panels ? { ...baseWidgets, VpePanels: this.audioTracks.wrapPanels(panels) } : baseWidgets,
@@ -338,6 +340,7 @@ export class UnifiedPage implements UnifiedApp {
       onChange: (ws) => this.onChange(ws), onIntent: (t, commit, kind) => this.onIntent(t, commit, kind),
       playbackState: this.playback.state, plan: this.playerSession,
       inspectWidgets: { scopes: scopesHost, inspector: pixelHost, xray: xrayHost },
+      ...(svelte ? { ownsKey: svelte.ownsKey } : {}),
     };
     const scope = new MountLifetime(win || globalThis);
     // The scope goes after the view's own dispose: view, scope, then the session and the platform.
@@ -350,9 +353,15 @@ export class UnifiedPage implements UnifiedApp {
       reader: env.pixelReader || new CanvasPixelReader(doc),
     }, scope.signal);
     const handle = parts.UiApi.mountDesktop(legacy)({
-      root: doc.body, session: this.playerSession, platform: this.platform, surfaces, scope,
+      root: doc.body, session: this.playerSession, platform: svelte ? withoutTileReports(this.platform) : this.platform,
+      surfaces, scope,
     });
     this.undo.add(() => handle.dispose());
+    if (svelte) {
+      const shell = svelte.mount({ session: this.playerSession, platform: this.platform, surfaces, scope },
+        handle.api.svelteSources?.() ?? null);
+      this.undo.add(() => shell.dispose());
+    }
     return handle;
   }
 

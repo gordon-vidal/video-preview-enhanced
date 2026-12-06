@@ -1069,6 +1069,7 @@ function activate(context) {
     adoptMs: ADOPT_MS,
     link: (name) => (linkSim ? linkSim.wrapChannel(name) : null),
     debug: !!logFile, remote: !!host().remoteName,
+    svelteUi: () => process.env.VPE_UI === 'svelte',
   };
 
   createDebugCommands({

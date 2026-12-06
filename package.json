@@ -867,6 +867,7 @@
     "vscode:prepublish": "npm run build",
     "build": "node tools/build-all.js",
     "build:ui": "node tools/build-ui.js",
+    "build:svelte": "node tools/build-svelte.js",
     "build:playback": "node tools/build-playback.js",
     "typecheck:playback": "tsc -p tsconfig.playback.json",
     "typecheck:ui": "tsc -p tsconfig.ui.json",
