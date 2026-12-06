@@ -31,7 +31,7 @@ export class ToastPresenter {
   }
 
   private clearTimer(): void {
-    if (this.timer) this.scheduler.clearTimeout(this.timer);
+    if (this.timer !== null) this.scheduler.clearTimeout(this.timer);
     this.timer = null;
   }
 }

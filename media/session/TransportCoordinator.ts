@@ -166,7 +166,7 @@ export class TransportCoordinator {
     }
     const prev = this.loadingState.peek();
     if (prev.length !== shown.length || shown.some((id, i) => prev[i] !== id)) this.loadingState.value = Object.freeze(shown);
-    if (this.loadingTimer) this.scheduler.clearTimeout(this.loadingTimer);
+    if (this.loadingTimer !== null) this.scheduler.clearTimeout(this.loadingTimer);
     this.loadingTimer = nextDue === Infinity
       ? null
       : this.scheduler.setTimeout(() => { this.loadingTimer = null; this.refreshLoading(); },
@@ -174,7 +174,7 @@ export class TransportCoordinator {
   }
 
   dispose(): void {
-    if (this.loadingTimer) this.scheduler.clearTimeout(this.loadingTimer);
+    if (this.loadingTimer !== null) this.scheduler.clearTimeout(this.loadingTimer);
     this.loadingTimer = null;
     this.waitingSince.clear();
   }

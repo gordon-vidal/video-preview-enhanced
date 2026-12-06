@@ -241,6 +241,27 @@ test('the loading spinner shows only after the delay and goes when the wait ends
   assert.deepStrictEqual(s.transport.value.loading, []);
 });
 
+/** A scheduler whose handles count from 0, as any opaque TimerHandle may: 0 is a live timer, not "none". */
+function zeroBasedClock() {
+  const clock = createVirtualClock();
+  return { ...clock, setTimeout: (fn, ms) => clock.setTimeout(fn, ms) - 1, clearTimeout: (id) => clock.clearTimeout(id + 1) };
+}
+
+test('timers with handle 0: the loading timer and the toast timer are cancelled like any other', () => {
+  const clock = zeroBasedClock();
+  const host = new FakePlatformHost();
+  const s = new SessionController({ engine: new FakeMediaEngine(), host, scheduler: clock });
+  host.emit({ type: 'sessionState', clips: [clip('a')], order: ['a'], capture: false, maxVideos: 8 });
+  s.execute({ type: 'toggleLoop' });
+  clock.advance(TOAST_MS - 10);
+  s.execute({ type: 'toggleLoop' });
+  clock.advance(20);
+  assert.strictEqual(s.chrome.value.toast && s.chrome.value.toast.text, 'Loop off', "the first toast's timer does not hide the next one");
+  s.handlePlaybackEvent({ type: 'waiting', clipIds: ['a'] });
+  s.dispose();
+  assert.strictEqual(clock.pending(), 0, 'dispose cancels every timer it started');
+});
+
 // ---- A-B loop ----------------------------------------------------------------------------------------------------
 
 test('A-B: set, swap when B is before A, wrap while playing, clear', () => {
