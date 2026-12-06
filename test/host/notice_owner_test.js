@@ -169,11 +169,14 @@ test('banner buttons: host actions, Retry, the fullscreen answers; Esc and × gi
   p.key('Escape');
   assert.equal(p.banner(), null, 'Esc closes it');
   assert.equal(p.doc.activeElement, p.$('play'), 'and always gives focus to Play');
+  p.ui().dispatch('seek', 30);
   p.ui().onDecoderEnded({ natural: false, stopped: true });
-  const before = p.host.log.length;
+  p.ui().dispatch('seek', 5);
+  const at = () => [p.session.transport.peek().frame, p.session.transport.peek().playing];
+  assert.deepEqual(at(), [5, false], 'stopped, and moved away meanwhile');
   p.$('noticeAction').click();
   assert.equal(p.banner(), null, 'Retry closes it');
-  assert.ok(p.host.log.length >= before, 'and plays on from there');
+  assert.deepEqual(at(), [30, true], 'and plays on from where it stopped');
 });
 
 test('listed notices: by priority then age, replaced in place, × only when dismissible, actions to the host', (t) => {
