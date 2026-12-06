@@ -11,7 +11,7 @@
 - **Each notice is a spec:** priority, key, eligibility, text and actions, stored record, action. Priority order:
   something works worse now (NVENC driver) › setup (ffmpeg prompt) › tips (GPU test); same class: oldest first.
 - **Every blocking state ends on its own:** a toast that VS Code hides into the notification centre gives no signal,
-  so "showing" ends after a focused-window budget (measured in layer 3) and frees the slot. Eligibility is checked
+  so "showing" ends after a focused-window budget (taken from VS Code's own popup timeouts) and frees the slot. Eligibility is checked
   again before showing and when an answer arrives; × is an answer value (`closed`), and a late answer never overwrites
   a newer one.
 - **Re-asking replaces, never stacks:** the ffmpeg prompt asks on every newly opened video until answered; VS Code
