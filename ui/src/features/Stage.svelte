@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import type { ClipSurfacePort } from '../lib/clock';
   import { PointerDrag } from '../lib/drag';
@@ -66,6 +67,8 @@
     left: { grow: 'ArrowRight', shrink: 'ArrowLeft' },
     right: { grow: 'ArrowLeft', shrink: 'ArrowRight' },
   };
+  /** As media/ui/Stage.tsx: a Compare click waits this long for a double-click before it plays or pauses. */
+  const DBLCLICK_MS = 250;
   const HERO_MIN = 0.1;
   const HERO_MAX = 0.9;
   const SPLIT_STEP = 0.01;
@@ -89,14 +92,20 @@
   const heroId = $derived(
     kind === 'spotlight' ? (view.tiles.find((t) => t.isSpotlight)?.clipId ?? view.spotlightId ?? view.tiles[0]?.clipId) : null,
   );
-  const dock = $derived(DOCK[view.dock]);
+  const dockSide = $derived(view.dock);
+  const dock = $derived(DOCK[dockSide]);
   const strip = $derived(Math.max(1, shown.length - 1));
   const sideways = $derived(view.dock === 'left' || view.dock === 'right');
   const split = $derived(Math.min(1, Math.max(0, Number.isFinite(view.split) ? view.split : 0.5)));
   const splitPct = $derived(Math.round(split * 100));
   const hero = $derived(Math.min(HERO_MAX, Math.max(HERO_MIN, Number.isFinite(view.heroRatio) ? view.heroRatio : 0.7)));
   const heroPct = $derived(Math.round(hero * 100));
-  const picture = $derived(PICTURE[view.picture.mode] ?? PICTURE.fit);
+  const pictureMode = $derived(view.picture.mode);
+  const picture = $derived(PICTURE[pictureMode] ?? PICTURE.fit);
+  const count = $derived(shown.length);
+  const zoom = $derived(view.picture.zoom);
+  const rate = $derived(transport.current.rate);
+  const fastReport = $derived(chrome.current.transcode !== 'always');
 
   const stageClass = $derived.by(() => {
     switch (kind) {
@@ -201,8 +210,33 @@
     setHero(Math.round(next * 100) / 100);
   }
 
+  let clickTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function cancelClick(): void {
+    if (clickTimer !== null) clearTimeout(clickTimer);
+    clickTimer = null;
+  }
+
+  $effect(() => cancelClick);
+
   function onTileDblClick(clipId: ClipId): void {
-    if (comparing) session.execute({ type: 'toggleEnlarge', clipId });
+    cancelClick();
+    if (kind === 'grid' || kind === 'spotlight') session.execute({ type: 'toggleEnlarge', clipId });
+  }
+
+  function onTileLeave(tile: TileView): void {
+    if (tile.removeConfirm) session.execute({ type: 'setRemoveConfirm', clipId: null });
+  }
+
+  /** The picture inside the tile, as the decoder must draw it: a letterboxed clip without its bars. */
+  function pictureSize(clipId: ClipId, w: number, h: number): { w: number; h: number } {
+    const canvas = surfaces.canvasOf(clipId);
+    const cw = canvas?.width ?? 0;
+    const ch = canvas?.height ?? 0;
+    if (!cw || !ch || pictureMode === 'fill' || pictureMode === 'stretch') return { w, h };
+    if (pictureMode === 'actual') return { w: Math.min(cw, w), h: Math.min(ch, h) };
+    const scale = Math.min(w / cw, h / ch);
+    return { w: cw * scale, h: ch * scale };
   }
 
   function readTileSize(): TileSizeReport | null {
@@ -213,31 +247,26 @@
       const el = stage.querySelector<HTMLElement>(`[data-tile="${CSS.escape(tile.clipId)}"]`);
       if (!el) return [];
       const box = el.getBoundingClientRect();
-      return [{ clipId: tile.clipId, w: Math.round(box.width * dpr), h: Math.round(box.height * dpr) }];
+      const size = comparing ? { w: box.width, h: box.height } : pictureSize(tile.clipId, box.width, box.height);
+      return [{ clipId: tile.clipId, w: Math.round(size.w * dpr), h: Math.round(size.h * dpr) }];
     });
     const first = tiles[0];
     if (!first) return null;
     return {
-      w: first.w, h: first.h, n: shown.length, layout: kind, zoom: view.picture.zoom, rate: transport.current.rate,
-      actual: view.picture.mode === 'actual', ...(comparing ? { tiles } : {}),
+      w: first.w, h: first.h, n: count, layout: kind, zoom, rate, actual: pictureMode === 'actual',
+      ...(comparing ? { tiles } : {}),
     };
   }
 
   const reportTileSize: Attachment<HTMLElement> = (node) => {
     const target = platform;
     if (!target) return;
-    const report = (): void => target.reportTileSize(readTileSize, chrome.current.transcode !== 'always');
+    const report = (): void => target.reportTileSize(readTileSize, untrack(() => fastReport));
     const observer = new ResizeObserver(report);
     observer.observe(node);
     const off = $effect.root(() => {
       $effect(() => {
-        void kind;
-        void shown.length;
-        void view.picture.zoom;
-        void view.picture.mode;
-        void view.heroRatio;
-        void view.dock;
-        void transport.current.rate;
+        void [kind, count, zoom, pictureMode, hero, dockSide, rate, fastReport];
         report();
       });
     });
@@ -248,8 +277,15 @@
   };
 
   function onStageClick(): void {
+    cancelClick();
     if (chrome.current.panel) session.execute({ type: 'closePanel' });
-    else if (kind !== 'empty') session.execute({ type: 'togglePlay' });
+    else if (kind === 'single' || kind === 'split') session.execute({ type: 'togglePlay' });
+    else if (kind !== 'empty') {
+      clickTimer = setTimeout(() => {
+        clickTimer = null;
+        session.execute({ type: 'togglePlay' });
+      }, DBLCLICK_MS);
+    }
   }
 
   // A trackpad pinch arrives as a wheel with ctrlKey set: it zooms, never steps.
@@ -280,6 +316,7 @@
     <!-- Double-click is a pointer shortcut; the tile's Spotlight button does the same from the keyboard. -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div data-tile={id} data-letter={tile.letter} ondblclick={() => onTileDblClick(id)}
+      onpointerleave={() => onTileLeave(tile)}
       class={['relative min-h-0 min-w-0 overflow-hidden', tileClass(tile, i)]}>
       <div
         data-canvas-slot

@@ -1,16 +1,17 @@
 <script lang="ts">
   import Stage from '../../src/features/Stage.svelte';
   import type { ClipSurfacePort } from '../../src/lib/clock';
-  import type { ISessionController } from '../../src/lib/session';
+  import type { IPagePlatform, ISessionController } from '../../src/lib/session';
 
   interface Props {
     session: ISessionController;
     surfaces: ClipSurfacePort;
+    platform?: Pick<IPagePlatform, 'reportTileSize'>;
   }
 
-  let { session, surfaces }: Props = $props();
+  let { session, surfaces, platform }: Props = $props();
 </script>
 
-<div class="vpe-theme-vscode-dark box-border h-[270px] w-[480px]">
-  <Stage {session} {surfaces} />
+<div data-testid="stage-box" class="vpe-theme-vscode-dark box-border h-[270px] w-[480px]">
+  <Stage {session} {surfaces} {platform} />
 </div>

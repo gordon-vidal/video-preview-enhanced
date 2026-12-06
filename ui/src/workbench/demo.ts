@@ -239,13 +239,20 @@ export class DemoSession implements ISessionController {
   #keep(keeps: (tile: TileView) => boolean): void {
     const l = this.layoutState.value;
     if (l.tiles.length < 2) return;
-    const left = l.tiles.filter(keeps).map((t, index) => ({
+    const kept = l.tiles.filter(keeps);
+    const survivors = kept.length ? kept : l.tiles.slice(0, 1);
+    const has = (id: ClipId | null): id is ClipId => id !== null && survivors.some((t) => t.clipId === id);
+    const clockId = has(l.clockId) ? l.clockId : survivors[0]!.clipId;
+    const soundId = has(l.soundId) ? l.soundId : survivors[0]!.clipId;
+    const left = survivors.map((t, index) => ({
       ...t, index, letter: String.fromCharCode(65 + index), removeConfirm: false,
+      isClock: t.clipId === clockId, isSound: t.clipId === soundId,
     }));
-    const spotlightId = left.some((t) => t.clipId === l.spotlightId) ? l.spotlightId : null;
+    const spotlightId = has(l.spotlightId) ? l.spotlightId : null;
     const layout = left.length !== 2 && l.layout === 'split' ? 'grid' : l.layout === 'spotlight' && !spotlightId ? 'grid' : l.layout;
     this.#patchLayout({
-      tiles: left, mode: left.length > 1 ? 'compare' : 'single', spotlightId, layout, canAdd: left.length < MAX_VIDEOS,
+      tiles: left, mode: left.length > 1 ? 'compare' : 'single', clockId, soundId, spotlightId, layout,
+      canAdd: left.length < MAX_VIDEOS,
     });
   }
 

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
+  import './workbench.css';
   import type { Attachment } from 'svelte/attachments';
   import { MountLifetime } from '../../../media/ui/ViewShell';
   import type { LifecycleError } from '../features/LifecycleOverlay.svelte';

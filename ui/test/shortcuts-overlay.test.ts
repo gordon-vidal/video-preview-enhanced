@@ -3,15 +3,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { claimEscape } from '../src/lib/keys';
+import type { ShortcutJumps } from '../src/lib/shortcuts';
 import ShortcutsHarness from './fixtures/ShortcutsHarness.svelte';
 import { fakeSession, type FakeSession } from './fixtures/fakeSession';
 import { bindPlayerKeys, type KeyRouting } from './fixtures/keyRouting';
 
-async function mountOverlay(overlay: 'shortcuts' | null = 'shortcuts') {
-  const session = fakeSession({ overlay });
+async function mountOverlay(
+  overlay: 'shortcuts' | null = 'shortcuts', extra: { tiles?: number; mac?: boolean; jump?: ShortcutJumps } = {},
+) {
+  const session = fakeSession({ overlay, tiles: extra.tiles ?? 1, layout: 'grid' });
   const onStageClick = vi.fn();
   const onStageWheel = vi.fn();
-  const screen = await render(ShortcutsHarness, { session, onStageClick, onStageWheel });
+  const screen = await render(ShortcutsHarness, {
+    session, onStageClick, onStageWheel, ...(extra.mac === undefined ? {} : { mac: extra.mac }),
+    ...(extra.jump ? { jump: extra.jump } : {}),
+  });
   return { session, screen, onStageClick, onStageWheel };
 }
 
@@ -104,6 +110,78 @@ describe('ShortcutsOverlay', () => {
     expect(keys.reachedDocument).toEqual([]);
     await screen.getByRole('button', { name: 'Close' }).click();
     expect(session.commands).toEqual([{ type: 'closeOverlay' }]);
+  });
+
+  it('traps Tab and Shift+Tab inside the dialog', async () => {
+    const { session, screen } = await mountOverlay(null);
+    (screen.getByTestId('opener').element() as HTMLElement).focus();
+    await open(session);
+    const dialog = screen.getByRole('dialog', { name: 'Keyboard shortcuts' }).element();
+    const inside = (): boolean => dialog.contains(document.activeElement);
+    await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+    expect(inside()).toBe(true);
+    for (let i = 0; i < 4; i++) {
+      await userEvent.keyboard('{Tab}');
+      expect(inside()).toBe(true);
+      await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+      expect(inside()).toBe(true);
+    }
+    expect(keys.reachedDocument.filter((key) => key !== 'Shift')).toEqual([]);
+  });
+
+  it('keeps every player hotkey away while open, and ? closes it', async () => {
+    const { session, screen } = await mountOverlay();
+    await userEvent.keyboard('m k{Space}jl.,f');
+    expect(keys.dispatched).toEqual([]);
+    expect(keys.reachedDocument).toEqual([]);
+    expect(session.commands).toEqual([]);
+    await screen.getByRole('button', { name: 'Close' }).element().focus();
+    await userEvent.keyboard('{Enter}');
+    expect(session.commands).toEqual([{ type: 'closeOverlay' }]);
+    await open(session);
+    await userEvent.keyboard('?');
+    expect(session.commands).toEqual([{ type: 'closeOverlay' }, { type: 'closeOverlay' }]);
+    expect(keys.dispatched).toEqual([]);
+  });
+
+  it('names Cmd on macOS and Ctrl elsewhere', async () => {
+    const mac = await mountOverlay('shortcuts', { mac: true });
+    const macText = mac.screen.getByRole('dialog', { name: 'Keyboard shortcuts' }).element().textContent!;
+    expect(macText).toContain('⌘');
+    expect(macText).not.toContain('Ctrl');
+    mac.screen.unmount();
+    const pc = await mountOverlay('shortcuts', { mac: false });
+    const pcText = pc.screen.getByRole('dialog', { name: 'Keyboard shortcuts' }).element().textContent!;
+    expect(pcText).toContain('Ctrl');
+    expect(pcText).not.toContain('⌘');
+  });
+
+  it('shows the jump sizes it is given, defaulting to 5 s, 1 s and 1 frame', async () => {
+    const plain = await mountOverlay();
+    const text = () => plain.screen.getByRole('dialog', { name: 'Keyboard shortcuts' }).element().textContent!;
+    expect(text()).toContain('Back / forward 5 s');
+    expect(text()).toContain('Back / forward 1 s');
+    expect(text()).toContain('Back / forward 1 frame');
+    plain.screen.unmount();
+    const custom = await mountOverlay('shortcuts', { jump: { arrow: 10, shift: 'frame', ctrl: 30 } });
+    const customText = custom.screen.getByRole('dialog', { name: 'Keyboard shortcuts' }).element().textContent!;
+    expect(customText).toContain('Back / forward 10 s');
+    expect(customText).toContain('Back / forward 30 s');
+    expect(customText).not.toContain('Back / forward 5 s');
+  });
+
+  it('lists the Compare keys for a Compare and the single-video keys otherwise', async () => {
+    const single = await mountOverlay('shortcuts', { tiles: 1 });
+    const one = single.screen.getByRole('dialog', { name: 'Keyboard shortcuts' });
+    expect(one.element().textContent).toContain('Save the frame as PNG');
+    expect(one.element().textContent).not.toContain('Swap sides');
+    single.screen.unmount();
+    const compare = await mountOverlay('shortcuts', { tiles: 3 });
+    const many = compare.screen.getByRole('dialog', { name: 'Keyboard shortcuts' }).element().textContent!;
+    expect(many).toContain('Play / pause (all)');
+    expect(many).toContain('Swap sides (2 videos)');
+    expect(many).toContain('Copy the view');
+    expect(many).not.toContain('Save the frame as PNG');
   });
 
   it('releases its Escape claim when it unmounts while open', async () => {

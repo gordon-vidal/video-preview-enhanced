@@ -1,8 +1,8 @@
 import { tick } from 'svelte';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
-import type { SessionCommand } from '../src/lib/session';
+import type { IPagePlatform, SessionCommand, TileSizeReport } from '../src/lib/session';
 import StageHarness from './fixtures/StageHarness.svelte';
 import { fakeSession, type FakeOptions } from './fixtures/fakeSession';
 import { fakeSurfaces, type FakeSurfaces } from './fixtures/fakeSurfaces';
@@ -10,9 +10,11 @@ import { bindPlayerKeys, type KeyRouting } from './fixtures/keyRouting';
 
 const IDS = ['clip-0', 'clip-1', 'clip-2', 'clip-3'];
 
-async function mountStage(options: FakeOptions, surfaces: FakeSurfaces = fakeSurfaces(IDS)) {
+async function mountStage(
+  options: FakeOptions, surfaces: FakeSurfaces = fakeSurfaces(IDS), platform?: Pick<IPagePlatform, 'reportTileSize'>,
+) {
   const session = fakeSession(options);
-  const screen = await render(StageHarness, { session, surfaces });
+  const screen = await render(StageHarness, { session, surfaces, ...(platform ? { platform } : {}) });
   const stage = screen.container.querySelector<HTMLElement>('[data-stage]')!;
   return { session, surfaces, screen, stage };
 }
@@ -436,26 +438,85 @@ describe('Spotlight hero divider', () => {
 });
 
 describe('Compare tile double-click and remove confirmation', () => {
-  it('double-clicking a tile spotlights it and leaves play toggled an even number of times', async () => {
+  const dbl = (el: Element) => userEvent.dblClick(el);
+  const slot = (stage: HTMLElement, id: string) => stage.querySelector<HTMLElement>(`[data-tile="${id}"] [data-canvas-slot]`)!;
+
+  it('double-clicking a Grid tile only spotlights it: the clicks never play or pause', async () => {
     const { session, stage } = await mountStage({ tiles: 3, layout: 'grid' });
-    const tile = stage.querySelector<HTMLElement>('[data-tile="clip-1"] [data-canvas-slot]')!;
-    await userEvent.dblClick(tile);
-    const enlarges = session.commands.filter((c) => c.type === 'toggleEnlarge');
-    expect(enlarges).toEqual([{ type: 'toggleEnlarge', clipId: 'clip-1' }]);
-    expect(session.commands.filter((c) => c.type === 'togglePlay').length % 2).toBe(0);
+    await dbl(slot(stage, 'clip-1'));
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(session.commands).toEqual<SessionCommand[]>([{ type: 'toggleEnlarge', clipId: 'clip-1' }]);
     await tick();
     expect(stage.dataset['stage']).toBe('spotlight');
   });
 
+  it('double-clicking the Spotlight hero goes back to the grid without playing or pausing', async () => {
+    const { session, stage } = await mountStage({ tiles: 3, layout: 'grid' });
+    session.execute({ type: 'toggleEnlarge', clipId: 'clip-0' });
+    session.commands.length = 0;
+    await tick();
+    await dbl(slot(stage, 'clip-0'));
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(session.commands).toEqual<SessionCommand[]>([{ type: 'toggleEnlarge', clipId: 'clip-0' }]);
+  });
+
+  it('a single click on a Compare tile plays or pauses once, after the double-click window', async () => {
+    const { session, stage } = await mountStage({ tiles: 3, layout: 'grid' });
+    slot(stage, 'clip-1').click();
+    expect(session.commands).toEqual([]);
+    await vi.waitFor(() => expect(session.commands).toEqual<SessionCommand[]>([{ type: 'togglePlay' }]));
+  });
+
+  it('double-clicking with a panel open closes it and spotlights, never playing or pausing', async () => {
+    const { session, stage } = await mountStage({ tiles: 3, layout: 'grid', panel: 'settings' });
+    await dbl(slot(stage, 'clip-2'));
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(session.commands).toEqual<SessionCommand[]>([
+      { type: 'closePanel' }, { type: 'toggleEnlarge', clipId: 'clip-2' },
+    ]);
+  });
+
+  it('Split Wipe plays or pauses at once on each click and never spotlights on a double-click', async () => {
+    const { session, stage } = await mountStage({ tiles: 2, layout: 'split' });
+    await dbl(slot(stage, 'clip-1'));
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(session.commands).toEqual<SessionCommand[]>([{ type: 'togglePlay' }, { type: 'togglePlay' }]);
+    expect(stage.dataset['stage']).toBe('split');
+  });
+
+  it('drops a pending tile click when the stage unmounts', async () => {
+    const { session, stage, screen } = await mountStage({ tiles: 3, layout: 'grid' });
+    slot(stage, 'clip-1').click();
+    screen.unmount();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(session.commands).toEqual([]);
+  });
+
   it('does not spotlight on a double-click of a single clip, nor of the tile controls', async () => {
     const single = await mountStage({ tiles: 1 });
-    await userEvent.dblClick(single.stage.querySelector<HTMLElement>('[data-canvas-slot]')!);
+    await dbl(single.stage.querySelector<HTMLElement>('[data-canvas-slot]')!);
     expect(single.session.commands.some((c) => c.type === 'toggleEnlarge')).toBe(false);
     single.screen.unmount();
 
     const { session, stage } = await mountStage({ tiles: 3, layout: 'grid' });
-    await userEvent.dblClick(stage.querySelector<HTMLElement>('[data-tile-pill="clip-0"]')!);
+    await dbl(stage.querySelector<HTMLElement>('[data-tile-pill="clip-0"]')!);
+    await new Promise((resolve) => setTimeout(resolve, 400));
     expect(session.commands).toEqual([]);
+  });
+
+  it('disarms the confirmation when the pointer leaves the armed tile', async () => {
+    const { session, stage } = await mountStage({ tiles: 3, layout: 'grid' });
+    session.execute({ type: 'setRemoveConfirm', clipId: 'clip-1' });
+    session.commands.length = 0;
+    await tick();
+    const leave = (id: string) => stage.querySelector(`[data-tile="${id}"]`)!
+      .dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse' }));
+    leave('clip-2');
+    expect(session.commands).toEqual([]);
+    leave('clip-1');
+    expect(session.commands).toEqual<SessionCommand[]>([{ type: 'setRemoveConfirm', clipId: null }]);
+    await tick();
+    expect(stage.querySelector('[data-remove-confirm]')).toBeNull();
   });
 
   it('asks once before removing with more than two tiles, and the confirmation removes', async () => {
@@ -481,5 +542,67 @@ describe('Compare tile double-click and remove confirmation', () => {
     const { session, screen } = await mountStage({ tiles: 2, layout: 'grid' });
     await screen.getByRole('button', { name: 'Remove B from compare' }).click();
     expect(session.commands).toEqual<SessionCommand[]>([{ type: 'removeClip', clipId: 'clip-1' }]);
+  });
+});
+
+describe('Stage tile size reports', () => {
+  /** Settles like VsCodePagePlatform: every call restarts the wait, and only a quiet stage reports. */
+  function debouncedPlatform(ms = 150) {
+    const reports: TileSizeReport[] = [];
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const platform: Pick<IPagePlatform, 'reportTileSize'> = {
+      reportTileSize(read) {
+        if (timer !== null) clearTimeout(timer);
+        timer = setTimeout(() => {
+          timer = null;
+          const tile = read();
+          if (tile) reports.push(tile);
+        }, ms);
+      },
+    };
+    return { platform, reports, stop: () => { if (timer !== null) clearTimeout(timer); } };
+  }
+
+  it('settles a resize while playback keeps ticking the clock', async () => {
+    const fake = debouncedPlatform();
+    const { session, screen } = await mountStage({ tiles: 2, layout: 'grid' }, fakeSurfaces(IDS), fake.platform);
+    try {
+      await vi.waitFor(() => expect(fake.reports.length).toBeGreaterThan(0));
+      fake.reports.length = 0;
+      session.transportState.value = { ...session.transportState.value, playing: true };
+      (screen.getByTestId('stage-box').element() as HTMLElement).style.width = '400px';
+      const started = performance.now();
+      while (performance.now() - started < 700 && !fake.reports.length) {
+        const t = session.transportState.value;
+        session.transportState.value = { ...t, frame: t.frame + 1, time: t.time + 1 / 24 };
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      }
+      expect(session.transportState.value.playing).toBe(true);
+      expect(fake.reports.length).toBeGreaterThan(0);
+      expect(fake.reports.at(-1)!.tiles!.length).toBe(2);
+    } finally {
+      fake.stop();
+    }
+  });
+
+  it('reports the fitted picture of a letterboxed single clip, not the bars', async () => {
+    const calls: (() => TileSizeReport | null)[] = [];
+    const surfaces = fakeSurfaces(['clip-0']);
+    const canvas = surfaces.canvasOf('clip-0')!;
+    canvas.width = 100;
+    canvas.height = 100;
+    const { session } = await mountStage({ tiles: 1 }, surfaces, { reportTileSize: (read) => { calls.push(read); } });
+    await vi.waitFor(() => expect(calls.length).toBeGreaterThan(0));
+    const dpr = window.devicePixelRatio || 1;
+    const fit = calls.at(-1)!()!;
+    expect(fit).toMatchObject({ w: Math.round(270 * dpr), h: Math.round(270 * dpr), n: 1, actual: false });
+    expect(fit.tiles).toBeUndefined();
+
+    session.execute({ type: 'setPicture', mode: 'fill' });
+    await tick();
+    expect(calls.at(-1)!()).toMatchObject({ w: Math.round(480 * dpr), h: Math.round(270 * dpr) });
+    session.execute({ type: 'setPicture', mode: 'actual' });
+    await tick();
+    expect(calls.at(-1)!()).toMatchObject({ w: Math.round(100 * dpr), h: Math.round(100 * dpr), actual: true });
   });
 });

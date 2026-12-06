@@ -1,86 +1,28 @@
 <script lang="ts">
   import X from '@lucide/svelte/icons/x';
   import { ICON_SIZE } from '../lib/icons';
-  import { ARROW_KEYS, EDGE_KEYS, PAGE_KEYS, claimEscape, keepKeysLocal } from '../lib/keys';
+  import { claimEscape } from '../lib/keys';
   import type { ISessionController } from '../lib/session';
+  import { DEFAULT_JUMPS, isMacPlatform, shortcutGroups, type ShortcutJumps } from '../lib/shortcuts';
   import { fromSignal } from '../lib/signal.svelte';
   import IconButton from '../primitives/IconButton.svelte';
 
   interface Props {
     session: ISessionController;
+    /** Names ⌘ instead of Ctrl; detected from the browser when left out. */
+    mac?: boolean;
+    jump?: ShortcutJumps;
   }
 
-  let { session }: Props = $props();
-
-  interface Shortcut {
-    readonly keys: readonly (readonly string[])[];
-    readonly action: string;
-  }
-
-  interface Group {
-    readonly title: string;
-    readonly rows: readonly Shortcut[];
-  }
-
-  const GROUPS: readonly Group[] = [
-    {
-      title: 'Playback',
-      rows: [
-        { keys: [['Space'], ['K']], action: 'Play or pause' },
-        { keys: [['J'], ['L']], action: 'Back / forward 10 s' },
-        { keys: [['←'], ['→']], action: 'Back / forward 5 s' },
-        { keys: [['Shift', '←'], ['Shift', '→']], action: 'Back / forward 1 s' },
-        { keys: [['0'], ['9']], action: 'Jump to 0–90 %' },
-        { keys: [['Home'], ['End']], action: 'First / last frame' },
-        { keys: [['↑'], ['↓']], action: 'Volume ±5 %' },
-        { keys: [['M']], action: 'Mute' },
-        { keys: [['['], [']']], action: 'Speed −0.05 / +0.05' },
-        { keys: [['R']], action: 'Loop on or off' },
-      ],
-    },
-    {
-      title: 'Frame & A–B',
-      rows: [
-        { keys: [[','], ['.']], action: 'Previous / next frame' },
-        { keys: [['Ctrl', '←'], ['Ctrl', '→']], action: 'Back / forward one frame' },
-        { keys: [['{'], ['}']], action: 'Previous / next keyframe' },
-        { keys: [['A'], ['B']], action: 'Set the A–B start / end' },
-        { keys: [['Backspace']], action: 'Clear the A–B range' },
-        { keys: [['Ctrl', 'G']], action: 'Go to a frame or time' },
-        { keys: [['T']], action: 'Copy the timestamp' },
-        { keys: [['Shift', 'C']], action: 'Copy a link to this frame' },
-      ],
-    },
-    {
-      title: 'Compare',
-      rows: [
-        { keys: [['Shift', 'D']], action: 'Add Mode on or off' },
-        { keys: [['X']], action: 'Swap sides (2 videos)' },
-        { keys: [['-'], ['+']], action: 'Offset of the video under the pointer' },
-        { keys: [['←'], ['→']], action: 'Move the focused divider (Shift: 10 %)' },
-        { keys: [['Ctrl', 'C']], action: 'Copy the view' },
-      ],
-    },
-    {
-      title: 'View & Tools',
-      rows: [
-        { keys: [['F']], action: 'Theater fullscreen' },
-        { keys: [['Z']], action: 'Picture size: Fit, Fill, Stretch, 100 %' },
-        { keys: [['S'], ['Ctrl', 'C']], action: 'Save / copy the frame' },
-        { keys: [['I']], action: 'About this video' },
-        { keys: [['W']], action: 'Scopes' },
-        { keys: [['C']], action: 'Subtitles on or off' },
-        { keys: [['?']], action: 'Keyboard shortcuts' },
-        { keys: [['Esc']], action: 'Close' },
-      ],
-    },
-  ];
+  let { session, mac, jump = DEFAULT_JUMPS }: Props = $props();
 
   const chrome = $derived(fromSignal(session.chrome));
+  const layout = $derived(fromSignal(session.layout));
   const open = $derived(chrome.current.overlay === 'shortcuts');
+  const compare = $derived(layout.current.mode === 'compare' && layout.current.tiles.length >= 2);
+  const groups = $derived(shortcutGroups({ compare, mac: mac ?? isMacPlatform(), jump }));
 
   let card = $state<HTMLElement>();
-  const keepCardKeys = keepKeysLocal([...ARROW_KEYS, ...EDGE_KEYS, ...PAGE_KEYS, ' ', 'Enter']);
 
   const close = (): void => session.execute({ type: 'closeOverlay' });
 
@@ -99,6 +41,23 @@
   });
 
   const stop = (event: Event): void => event.stopPropagation();
+
+  /** A modal sheet: no key reaches the player's hotkeys, and Tab cycles inside (Escape is claimed above). */
+  function onCardKey(event: KeyboardEvent): void {
+    event.stopPropagation();
+    if (event.key === '?') {
+      event.preventDefault();
+      close();
+      return;
+    }
+    if (event.key !== 'Tab' || !card) return;
+    event.preventDefault();
+    const stops = [...card.querySelectorAll<HTMLElement>('button:not([disabled]), [tabindex]:not([tabindex="-1"])')];
+    if (!stops.length) return;
+    const at = stops.indexOf(document.activeElement as HTMLElement);
+    const next = event.shiftKey ? (at <= 0 ? stops.length - 1 : at - 1) : (at + 1) % stops.length;
+    stops[next]?.focus();
+  }
 
   function onBackdropClick(event: MouseEvent): void {
     event.stopPropagation();
@@ -123,7 +82,7 @@
       tabindex="-1"
       aria-label="Keyboard shortcuts"
       data-shortcuts
-      onkeydown={keepCardKeys}
+      onkeydown={onCardKey}
       class={[
         'vpe-card box-border flex max-h-full w-[560px] max-w-full flex-col gap-2 overflow-x-hidden overflow-y-auto',
         'overscroll-contain p-3 font-sans text-[13px] shadow-high outline-none',
@@ -134,11 +93,11 @@
         <IconButton label="Close" onclick={close}><X size={ICON_SIZE} /></IconButton>
       </header>
       <div class="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-x-4 gap-y-3">
-        {#each GROUPS as group (group.title)}
+        {#each groups as group (group.title)}
           <section aria-label={group.title} class="flex min-w-0 flex-col gap-1">
             <h3 class="m-0 text-[11px] font-semibold tracking-wide text-dim uppercase">{group.title}</h3>
             <dl class="m-0 flex flex-col gap-1">
-              {#each group.rows as row (row.action)}
+              {#each group.rows as row, r (r)}
                 <div class="flex min-w-0 items-center justify-between gap-3">
                   <dt class="m-0 min-w-0 truncate">{row.action}</dt>
                   <dd class="m-0 flex shrink-0 items-center gap-1 text-dim">
