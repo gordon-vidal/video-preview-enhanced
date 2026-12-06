@@ -27,6 +27,8 @@ export interface FakeOptions {
   readonly onEnd?: OnEndMode;
   readonly picture?: PictureMode;
   readonly loading?: boolean;
+  readonly layout?: LayoutMode;
+  readonly folderRail?: boolean;
 }
 
 const NO_AB: TransportView['ab'] = { a: null, b: null, isRange: false, endTarget: null };
@@ -41,6 +43,7 @@ export function fakeSession(
   {
     tiles = 1, capture = false, maxVideos = 4, audioBlocked = false, muted = false, ab = NO_AB, liveTranscode = false,
     nextInFolder = false, panel = null, notices = [], toast = null, onEnd = 'off', picture = 'fit', loading = false,
+    layout = 'split', folderRail = false,
   }: FakeOptions = {},
 ): FakeSession {
   const commands: SessionCommand[] = [];
@@ -49,7 +52,7 @@ export function fakeSession(
     rate: 1, volume: 0.8, muted, onEnd, loading: loading ? ['clip-0'] : [], ab, end: null,
   });
   const layoutState = signal<LayoutView>({
-    mode: tiles > 1 ? 'compare' : 'single', tiles: Array.from({ length: tiles }, (_, i) => tile(i)), layout: 'split',
+    mode: tiles > 1 ? 'compare' : 'single', tiles: Array.from({ length: tiles }, (_, i) => tile(i)), layout,
     clockId: 'clip-0', soundId: 'clip-0', spotlightId: null, split: 0.5, dock: 'bottom', heroRatio: 0.7, syncMode: true,
     maxVideos, canAdd: tiles < maxVideos,
     picture: { mode: picture, zoom: 1, cx: 0.5, cy: 0.5, zoomed: false },
@@ -57,10 +60,10 @@ export function fakeSession(
   const chromeState = signal<ChromeView>({
     panel: panel ? { id: panel, subpage: null } : null, overlay: null, notices,
     toast: toast === null ? null : { id: 1, text: toast, ms: 1500 },
-    rail: { available: false, open: false, width: 240, columns: 1, layout: 'list' },
+    rail: { available: folderRail, open: folderRail, width: 240, columns: 1, layout: 'list' },
     capture, fullscreen: false, transcode: 'auto',
     available: {
-      folderRail: false, nextInFolder, setupFfmpeg: false, transcode: liveTranscode, fullscreen: true, copy: true,
+      folderRail, nextInFolder, setupFfmpeg: false, transcode: liveTranscode, fullscreen: true, copy: true,
       subtitles: false, inspector: false,
     },
   });
@@ -88,7 +91,7 @@ export function fakeSession(
     transport: transportState,
     layout: layoutState,
     chrome: chromeState,
-    capabilities: { folderRail: false, nativeFfmpeg: false, liveTranscode, fullscreen: true, clipboard: true, maxVideos },
+    capabilities: { folderRail, nativeFfmpeg: false, liveTranscode, fullscreen: true, clipboard: true, maxVideos },
     execute(command) {
       commands.push(command);
       if (command.type === 'setLayout') setLayout(command.layout);
@@ -101,6 +104,7 @@ export function fakeSession(
         if (t.muted || !t.audioBlocked) transportState.value = { ...t, muted: !t.muted };
       }
       if (command.type === 'toggleSyncMode') layoutState.value = { ...layoutState.value, syncMode: !layoutState.value.syncMode };
+      if (command.type === 'setSplit') layoutState.value = { ...layoutState.value, split: command.ratio };
       if (command.type === 'toggleCapture') chromeState.value = { ...chromeState.value, capture: !chromeState.value.capture };
       const chrome = chromeState.value;
       if (command.type === 'closePanel') chromeState.value = { ...chrome, panel: null };
@@ -114,6 +118,9 @@ export function fakeSession(
           notices: chrome.notices.filter((n) => !(n.id === command.id && n.revision === command.revision)),
         };
       }
+      if (command.type === 'toggleRail') chromeState.value = { ...chrome, rail: { ...chrome.rail, open: !chrome.rail.open } };
+      if (command.type === 'setRailLayout') chromeState.value = { ...chrome, rail: { ...chrome.rail, layout: command.layout } };
+      if (command.type === 'setRailWidth') chromeState.value = { ...chrome, rail: { ...chrome.rail, width: command.width } };
       if (command.type === 'setTranscodeMode') chromeState.value = { ...chrome, transcode: command.mode };
       if (command.type === 'setOnEnd') transportState.value = { ...transportState.value, onEnd: command.mode };
       if (command.type === 'setPicture') {

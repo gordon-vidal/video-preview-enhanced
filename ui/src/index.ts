@@ -22,10 +22,18 @@ export { default as LifecycleOverlay } from './features/LifecycleOverlay.svelte'
 export type { LifecycleAction, LifecycleError } from './features/LifecycleOverlay.svelte';
 export { default as SettingsPanel } from './features/SettingsPanel.svelte';
 export { default as ComparePanel } from './features/ComparePanel.svelte';
+export { default as TileOverlay } from './features/TileOverlay.svelte';
+export { default as Stage } from './features/Stage.svelte';
+export { default as FolderRail } from './features/FolderRail.svelte';
+export { default as PlayerShell } from './features/PlayerShell.svelte';
+export { mountSvelte } from './mount';
+export type { FolderRailSource } from './lib/folder';
 export type { SubtitleControls } from './lib/subtitles';
 export { fromSignal } from './lib/signal.svelte';
 export type { SignalReader } from './lib/signal.svelte';
 export { ICON_SIZE } from './lib/icons';
 export type { OverlayHost } from './lib/overlay';
 export { EMPTY_CLOCK, formatClock, formatTimecode } from './lib/clock';
-export type { PlaybackClockSnapshot } from './lib/clock';
+export type {
+  ClipSurfacePort, PageViewContext, PageViewHandle, PageViewMount, PlaybackClockSnapshot,
+} from './lib/clock';
