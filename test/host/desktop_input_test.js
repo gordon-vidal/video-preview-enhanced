@@ -496,6 +496,14 @@ test('tile hover and right-click: the tile under the pointer, Split Wipe by the 
   assert.strictEqual(s.drag.hovered(), null, 'Split Wipe without geometry');
 });
 
+test('dispose during a seek hover hides the tip and its picture', () => {
+  const { seek, tip, s, input } = barSetup();
+  seek.fire('mousemove', { clientX: 300 });
+  assert.strictEqual(tip.hidden, false);
+  input.dispose();
+  assert.deepStrictEqual([tip.hidden, s.hides], [true, [true]], 'gone at once, as a leave with no delay');
+});
+
 test('dispose gives back every listener and ends a drag', () => {
   const s = tileSetup();
   const st = stageSetup();

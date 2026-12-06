@@ -21,7 +21,7 @@ export class SeekScrubGesture implements SeekScrubBinding {
     on(seek, 'pointerdown', (e) => this.onDown(e as PointerEvent));
     on(seek, 'input', () => { if (this.dragging) this.sink.showValue(); });
     for (const type of ['pointerup', 'pointercancel']) on(win, type, () => this.onUp());
-    signal.addEventListener('abort', () => { if (this.dragging) this.cancel(true); }, { once: true });
+    signal.addEventListener('abort', () => { if (this.dragging || this.over) this.cancel(true); }, { once: true });
   }
 
   scrubbing(): boolean {
