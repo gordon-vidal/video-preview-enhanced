@@ -265,6 +265,28 @@ export type GridStatsRows = (clip: unknown, ref: unknown) => readonly { key: str
  * The ⓘ card of one tile: the clip's facts, with its frame count, and the rows that differ from tile A marked.
  * `baseClip` / `baseFacts` null: this is tile A.
  */
+/** One value per id, built again when its key changes; keepOnly() lets go of every id no longer shown. */
+export class KeyedCache<T> {
+  private readonly hits = new Map<string, { readonly key: string; readonly value: T }>();
+
+  get(id: string, key: string, make: () => T): T {
+    const hit = this.hits.get(id);
+    if (hit && hit.key === key) return hit.value;
+    const value = make();
+    this.hits.set(id, { key, value });
+    return value;
+  }
+
+  keepOnly(ids: Iterable<string>): void {
+    const keep = new Set(ids);
+    for (const id of [...this.hits.keys()]) if (!keep.has(id)) this.hits.delete(id);
+  }
+
+  get size(): number {
+    return this.hits.size;
+  }
+}
+
 export function tileStatsCard(o: {
   clip: unknown; facts: { title: string; sub?: string; rows: readonly (readonly string[])[] };
   baseClip?: unknown; baseFacts?: { rows: readonly (readonly string[])[] } | null; gridRows: GridStatsRows;

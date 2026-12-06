@@ -9,7 +9,7 @@ export type { ComparePanelProps, CompareVideoPanelProps, CompareRowData, OffsetU
 export { TileOverlay } from './TileOverlay';
 export { GLIDE_EASE, GLIDE_MS, Stage } from './Stage';
 export type { CellSurface, CellSurfaces, StageActions, StageOptions } from './Stage';
-export { sameStage, stageView, tileStatsCard } from './stageView';
+export { KeyedCache, sameStage, stageView, tileStatsCard } from './stageView';
 export type {
   CellPicture, CellView, StageCellInput, StageClipInput, StageFacts, StageRect, StageView, TileAct, TileStatsCard, TileStatsRow,
 } from './stageView';

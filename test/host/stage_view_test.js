@@ -314,6 +314,21 @@ test('a click that only closes a menu or ends a drag does not play; the add slot
   assert.deepEqual(s.log.acts, [['addVideo']]);
 });
 
+test('the ⓘ card cache: one card per open tile, built again when its facts change, and let go when the tile is gone', () => {
+  const cache = new UI.KeyedCache();
+  let built = 0;
+  const make = (v) => () => { built++; return v; };
+  assert.equal(cache.get('A', 'a|x', make('cardA')), 'cardA');
+  assert.equal(cache.get('A', 'a|x', make('other')), 'cardA', 'the same facts: the same card');
+  assert.equal(cache.get('A', 'a|y', make('cardA2')), 'cardA2', 'new facts: a new card');
+  cache.get('B', 'a|b', make('cardB'));
+  cache.get('C', 'a|c', make('cardC'));
+  assert.equal(built, 4);
+  cache.keepOnly(['A']);
+  assert.equal(cache.size, 1, 'B closed and C removed: both let go');
+  assert.equal(cache.get('C', 'a|c', make('cardC2')), 'cardC2', 'a tile that comes back gets a fresh card');
+});
+
 test('the ⓘ card: rows from the clip facts, its × closes it and gives the focus back to the pill\'s ⓘ', (t) => {
   const factsA = { title: 'a.mp4', sub: '12 MB', rows: [['Picture', '1920×1080 · 25 fps'], ['Video', 'H.264'], ['Quality', '8-bit 4:2:0'], ['Length', '0:10']] };
   const clipA = { w: 1920, h: 1080, fps: 25, frames: 250, codec: 'h264' };

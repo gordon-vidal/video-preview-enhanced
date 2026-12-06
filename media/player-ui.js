@@ -2106,19 +2106,15 @@
       name: '', hasAudio: false, heard: false, blocked: false, isClock: false, offsetShort: '', offsetLong: '', stats: null,
     };
     /** @type {Map<string, { key: string, card: import('./ui/stageView').TileStatsCard }>} */
-    const statsCards = new Map();
+    /** @type {import('./ui/stageView').KeyedCache<import('./ui/stageView').TileStatsCard>} */
+    const statsCards = new UI.KeyedCache();
     function statsCard(/** @type {any} */ t, /** @type {string} */ id) {
       const base = t.tiles[0];
-      const key = `${base}|${facts(id).title}`;
-      const hit = statsCards.get(id);
-      if (hit && hit.key === key) return hit.card;
       const isA = base === id;
-      const card = UI.tileStatsCard({
+      return statsCards.get(id, `${base}|${facts(id).title}`, () => UI.tileStatsCard({
         clip: statsClip(id), facts: facts(id), baseClip: isA ? null : statsClip(base), baseFacts: isA ? null : facts(base),
         gridRows: Grid.tileStatsRows,
-      });
-      statsCards.set(id, { key, card });
-      return card;
+      }));
     }
 
     /** @returns {import('./ui/stageView').StageFacts} */
@@ -2140,10 +2136,10 @@
       });
       /** @type {Record<string, import('./ui/stageView').StageClipInput>} */
       const clips = {};
+      statsCards.keepOnly(ui.isMulti && Grid ? t.tiles.filter((/** @type {string} */ id) => t.statsOpen.includes(id)) : []);
       for (const id of t.tiles) {
         const shown = shownOf(t, id);
         const open = ui.isMulti && !!Grid && t.statsOpen.includes(id);
-        if (!open) statsCards.delete(id);
         if (!ui.isMulti) {
           clips[id] = { ...NO_OVERLAY, vid: vid(id), frame: shown.frame, out: shown.out };
           continue;
