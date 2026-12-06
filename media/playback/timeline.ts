@@ -111,9 +111,10 @@ export function snapRate(fps: number): number {
   return Math.abs(near - fps) / near < 0.005 ? near : Math.round(fps * 1000) / 1000;
 }
 
+/** `frames` is 0 (unknown) without a duration: one frame is a length the bar shows as known. */
 export function rateAndCount(fps: number, duration?: number | null): { fps: number; frames: number } {
   const rate = snapRate(fps);
-  return { fps: rate, frames: Math.max(1, Math.round((duration || 0) * rate)) };
+  return { fps: rate, frames: Number(duration) > 0 ? Math.max(1, Math.round(Number(duration) * rate)) : 0 };
 }
 
 type Offset = number | { unit?: string; v?: number } | null | undefined;

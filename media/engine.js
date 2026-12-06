@@ -286,7 +286,7 @@ function createEngine(env) {
         this.gl.hdrPeak = (v && v.hdrPeak) || 0;
         this.setupHdr(v);
         this.updateNativeSize();
-        if (v && v.fps) { this.fps = v.fps; this.n = Math.max(1, Math.round((info.duration || 0) * v.fps)); this.meta.fps = v.fps; this.meta.frames = this.n; this.tsSeen = new Array(40); env.onMeta(this); }
+        if (v && v.fps) { this.fps = v.fps; this.n = info.duration > 0 ? Math.max(1, Math.round(info.duration * v.fps)) : 0; this.meta.fps = v.fps; this.meta.frames = this.n; this.tsSeen = new Array(40); env.onMeta(this); }
         this.worker.postMessage({ type: 'config', video, audio });
         if (v && v.width > 0 && v.height > 0) {
           mark('nativePrepareStart');

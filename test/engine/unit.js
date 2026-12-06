@@ -107,6 +107,23 @@ test('remote playback holds through loading and seeking and never rewinds during
   assert.strictEqual(p.now(), 5);
 });
 
+test('frame count: a stream without a duration has an unknown count (0), not one frame; one frame still counts 1', async () => {
+  const counts = (p) => [p.n, p.meta.frames];
+  const rate = (meta) => { const p = player({ meta, n: 0 }); p.setFrameRate(30); return counts(p); };
+  assert.deepStrictEqual(rate({ size: 1e6 }), [0, 0], 'measured rate, no duration (Matroska without one)');
+  assert.deepStrictEqual(rate({ duration: 3 }), [90, 90]);
+  assert.deepStrictEqual(rate({ duration: 1 / 30 }), [1, 1], 'a known one-frame clip');
+  const video = { fps: 30, sourceWidth: 640, sourceHeight: 360 };
+  const native = async (duration) => {
+    const p = player({ meta: { size: 1e6 }, n: 0, cfg: { native: true }, setupHdr: noop, updateNativeSize: noop,
+      gl: { drawFrame: noop, drawYuv: noop, prepareNative: noop } });
+    await p.onStreams({ native: true, video, audio: null, ...(duration ? { duration } : {}) });
+    return counts(p);
+  };
+  assert.deepStrictEqual(await native(0), [0, 0], 'native ffmpeg, no duration (a live stream)');
+  assert.deepStrictEqual(await native(3), [90, 90]);
+});
+
 test('shown frame numbers tolerate rounded PTS without advancing for snapped rates', () => {
   const rounded = player({ startT: 0.007, shownT: 0.073, fps: 30, info: { video: { fps: 30 } } });
   assert.strictEqual(rounded.currentFrame(), 2);
