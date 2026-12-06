@@ -47,3 +47,6 @@ build/libav/dist_*/
 /test/media/.stress/
 # local-only review.cmd media/defaults (docs/REVIEW.md)
 /review.local.json
+
+# Hero GIF pipeline: footage, screenshots and frames (tools/hero-gif/hero.js)
+tools/hero-gif/.cache/

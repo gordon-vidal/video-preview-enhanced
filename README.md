@@ -9,7 +9,7 @@
 
 **The one video player for VS Code that does it all** — clean, zero-setup playback for every major format with sound, plus frame-by-frame stepping, synchronized multi-video comparison, Remote‑SSH streaming, and inspection tools tucked neatly out of the way until you need them.
 
-![Playing 4K 10-bit HEVC over Remote-SSH at 30 fps with instant seeking and frame-by-frame stepping](media/marketing/hero-remote.gif)
+![A double-click in the Explorer opens an MKV that plays with sound, then instant seek with previews, frame-exact stepping, and Start Compare on two selected files opens a Split Wipe; quick shots of scopes, Codec X-ray, subtitles and Remote-SSH](media/marketing/hero.gif)
 
 ## Simple by default. Deep when you need it.
 
@@ -33,31 +33,34 @@ Most VS Code video extensions force a trade-off: either a barebones `<video>` wr
 
 Double-click a video in a **Remote‑SSH or WSL workspace** and it plays immediately — no downloading the file first. For heavy 4K or high-bitrate footage, optional FFmpeg on the remote host runs a **low-latency live-streaming pipeline** (GPU decode → viewport-sized scale → low-latency H.264 encode over NVENC / Quick Sync / AMF / VAAPI / VideoToolbox) straight into VS Code's hardware WebCodecs decoder, adapting resolution and bitrate to your connection on the fly.
 
+![A 4K HEVC file in the Explorer of a Remote-SSH window: a double-click plays it at once without a download, the Live chip and info card show it is decoded on the server and streamed, and seeking feels local](media/marketing/remote-ssh.gif)
+
 **Instant seeks, even backward:** each video keeps a **64 MB compressed cache** (~1 minute of 1080p) of recently played footage, so scrubbing or stepping backward inside it happens locally without hitting the remote host. Paused jumps outside the cache reuse a **warm standby encoder** instead of cold-starting FFmpeg and the GPU — and **Copy Frame**, **Save PNG**, **Pixel Inspector**, and **Scopes** still pull the exact, full-resolution original frame on demand. Run **Video Preview: Open Video URL…** to play a direct link or an HLS / DASH stream.
 
 ## Compare, frame by frame
 
 Select up to **16 videos**, right-click and choose **Start Compare**, or click **Compare** in the player's bar. They play on one timeline, and every step lands on matching frames in all of them, forward or backward. Pause and scroll to step through frames, Ctrl+scroll and drag to zoom and pan all videos together, and nudge a video's offset one frame at a time to bring it in sync. Side by side, split or grid. Made for checking an encode against its source, a render against a reference, AI / vision model outputs against ground truth, or several camera angles of one take.
 
-![Comparing four encodes in a 2×2 grid, stepping frame by frame, zooming together and nudging one video into sync](media/marketing/compare-showcase.gif)
+![Four videos in a Compare grid on one timeline, one dragged into Spotlight, a Split Wipe between two, Ctrl+scroll zooming both together, and frame steps that stay in sync](media/marketing/compare.gif)
 
 ## Seek‑bar previews
 
 Hover over the seek bar to see the picture at that moment, and drag to scrub through the video live. Release and you land on the exact frame. A few seconds after a video opens, a low-priority background pass fills the bar with pictures (keyframes first, then a picture of its own for every place on the bar, on the GPU when FFmpeg is installed), pausing whenever playback needs the computer. Where no picture is ready yet, the nearest keyframe shows at once and, when the pointer rests, the exact moment if that is quick to decode. Previews never slow playback down.
 
-![Hovering along the seek bar shows a live thumbnail preview and exact frame number](media/marketing/seek-preview.gif)
-
 ## And much more
 
 - **Everyday comforts:** subtitles (SRT, WebVTT, ASS, embedded), audio track switching, 0.25× to 4× speed, A–B loops, and a folder rail with Autoplay of the next video.
 - **Go to any frame & deep links:** step frame by frame, jump to a frame or timecode, and open exact frames or synced A/B comparisons from clickable `vscode://` links in CLI agents, terminals, or Markdown notes — with an optional agent skill to teach your AI tool the link format ([agent skill & link guide](docs/agents.md)).
+
+![Subtitles on the picture, the folder rail listing the next videos, and a vscode:// link in the terminal that opened a render at frame 142](media/marketing/everyday.jpg)
+
 - **Scopes:** waveform, RGB parade, vectorscope and histogram.
 - **Pixel inspector:** zoom in and read the RGB and Y / U / V values under the cursor.
 - **Codec X‑ray:** every frame as a bar, with its type (I, P, B), size and bitrate. Click one to go there.
 - **Grab frames:** copy or save the current frame as PNG, or export a whole range.
 - **HDR10 and HLG**, upright phone videos, image sequences, and a live reload when a render rewrites the file.
 
-![RGB parade scope and Codec X-ray showing I, P and B frames and bitrate](media/marketing/pro-tools.png)
+![The luma waveform scope and the Codec X-ray strip with I, P and B frames and the bitrate](media/marketing/pro-tools.jpg)
 
 ## Under the hood
 
