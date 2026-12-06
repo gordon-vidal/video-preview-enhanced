@@ -33,6 +33,7 @@ function verifyTasks(root = ROOT) {
     ['check-syntax', [tool('check-syntax.js')]],
     ['check-personal-data', [tool('check-personal-data.js')]],
     ['check-links', [tool('check-links.js')]],
+    ['sync-skills --check', [tool('sync-skills.js'), '--check']],
   ];
   return checks.map(([name, args]) => ({ name, args }));
 }

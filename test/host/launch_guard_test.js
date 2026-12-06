@@ -1,10 +1,12 @@
 'use strict';
 const { finish } = require('../lib/finish');
 const assert = require('assert');
+const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const HOOK = path.join(__dirname, '..', '..', 'tools', 'hooks', 'block-visible-launch.js');
+const ROOT = path.join(__dirname, '..', '..');
+const HOOK = path.join(ROOT, 'tools', 'hooks', 'block-visible-launch.js');
 
 function guard(command) {
   const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ tool_input: { command } }), encoding: 'utf8' });
@@ -38,5 +40,40 @@ for (const [command, name] of [
 
 assert.strictEqual(guard('node test/engine/unit.js').status, 0, 'only test/host is guarded');
 assert.strictEqual(spawnSync(process.execPath, [HOOK], { input: 'not json' }).status, 0, 'bad input: no opinion');
+
+function guardAgy(CommandLine) {
+  const r = spawnSync(process.execPath, [HOOK], {
+    input: JSON.stringify({ toolCall: { name: 'run_command', args: { CommandLine } } }),
+    encoding: 'utf8',
+  });
+  assert.strictEqual(r.status, 0, `Antigravity hook must exit 0: ${CommandLine}`);
+  return JSON.parse(r.stdout);
+}
+
+assert.strictEqual(guardAgy('npm run verify:fast').decision, 'allow');
+assert.strictEqual(guardAgy('Select-String "a; code example" README.md').decision, 'allow');
+assert.strictEqual(guardAgy('gio info README.md').decision, 'allow');
+assert.strictEqual(guardAgy('gio open https://example.com').decision, 'deny');
+assert.strictEqual(guardAgy('echo ok & code .').decision, 'deny');
+const agyVis = guardAgy('code .');
+assert.strictEqual(agyVis.decision, 'deny');
+assert.match(agyVis.reason, /visible VS Code window or a browser/);
+const agyBare = guardAgy('node test/host/player_state_test.js');
+assert.strictEqual(agyBare.decision, 'deny');
+assert.ok(agyBare.reason.includes('node test/run.js unit --grep player_state'), agyBare.reason);
+
+// Smoke-test the configured Antigravity hook entry point from .agents/ (hooks.json runs with cwd=.agents).
+const agentsDir = path.join(ROOT, '.agents');
+const hooksCfg = JSON.parse(fs.readFileSync(path.join(agentsDir, 'hooks.json'), 'utf8'));
+const entry = hooksCfg['block-visible-launch'].PreToolUse[0];
+assert.strictEqual(entry.matcher, 'run_command');
+const cfgRun = spawnSync(entry.hooks[0].command, {
+  cwd: agentsDir,
+  shell: true,
+  input: JSON.stringify({ toolCall: { name: 'run_command', args: { CommandLine: 'code .' } } }),
+  encoding: 'utf8',
+});
+assert.strictEqual(cfgRun.status, 0, 'configured Antigravity hook exits 0');
+assert.strictEqual(JSON.parse(cfgRun.stdout).decision, 'deny');
 
 finish('launch guard: visible launches and bare host tests blocked, runner and tools allowed');

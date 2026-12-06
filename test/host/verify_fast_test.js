@@ -22,8 +22,8 @@ async function main() {
   assert.deepStrictEqual(verifyTasks(ROOT).map((task) => task.name).sort(), [
     'build-host --check', 'build-page --check', 'build-platform --check', 'build-playback --check',
     'build-session --check', 'build-ui --check', 'check-host-js', 'check-links', 'check-personal-data', 'check-syntax',
-    'dependency-cruiser', 'knip', 'typecheck', 'typecheck:host', 'typecheck:page', 'typecheck:platform',
-    'typecheck:playback', 'typecheck:session', 'typecheck:test-engine', 'typecheck:ui',
+    'dependency-cruiser', 'knip', 'sync-skills --check', 'typecheck', 'typecheck:host', 'typecheck:page',
+    'typecheck:platform', 'typecheck:playback', 'typecheck:session', 'typecheck:test-engine', 'typecheck:ui',
   ]);
 
   assert.strictEqual(defaultConcurrency(1), 2);

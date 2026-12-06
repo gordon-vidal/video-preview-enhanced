@@ -127,7 +127,7 @@ layer 3.
 3. Prove it in `test/host/player_ui_test.js`: the helper alone, then the gesture through `create()` over the
    real widgets (fire the click / key / pointer events on the fake DOM, assert the state and what FakeHost got).
    A control the fixture lacks is `null`: add it to the real markup, not to the test.
-4. Look at it in the mockup (`node tools/mockup/render.js`, `.claude/skills/ui-mockup/SKILL.md`).
+4. Look at it in the mockup (`node tools/mockup/render.js`, `.agents/skills/ui-mockup/SKILL.md`).
 5. Pick only the Layer 3 scenarios that cover the real-webview boundary of the change (usually `ui`, plus
    `compare` or `folder-rail` when those change), not the whole layer.
 

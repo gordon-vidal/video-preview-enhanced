@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Popover } from 'bits-ui';
   import type { Snippet } from 'svelte';
+  import { claimEscape, keepKeysLocal } from '../lib/keys';
   import { useOverlayHost } from '../lib/overlay';
   import IconButton from './IconButton.svelte';
 
@@ -23,10 +24,13 @@
   }: Props = $props();
 
   const host = useOverlayHost();
+  const keepOpenKeys = keepKeysLocal([' ', 'Enter']);
+
+  $effect(() => (open ? claimEscape(window) : undefined));
 </script>
 
 <Popover.Root bind:open>
-  <Popover.Trigger>
+  <Popover.Trigger onkeydown={keepOpenKeys}>
     {#snippet child({ props })}
       <IconButton {...props} {label} {dot}>{@render icon()}</IconButton>
     {/snippet}

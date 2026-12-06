@@ -1,7 +1,7 @@
 <script lang="ts">
   import { DropdownMenu } from 'bits-ui';
   import type { Snippet } from 'svelte';
-  import { ARROW_KEYS, EDGE_KEYS, PAGE_KEYS, keepKeysLocal } from '../lib/keys';
+  import { ARROW_KEYS, EDGE_KEYS, PAGE_KEYS, claimEscape, keepKeysLocal } from '../lib/keys';
   import { useOverlayHost } from '../lib/overlay';
   import IconButton from './IconButton.svelte';
 
@@ -19,6 +19,8 @@
   const host = useOverlayHost();
   const keepMenuKeys = keepKeysLocal([...ARROW_KEYS, ...EDGE_KEYS, ...PAGE_KEYS, ' ', 'Enter']);
   const keepOpenKeys = keepKeysLocal(['ArrowUp', 'ArrowDown', ' ', 'Enter']);
+
+  $effect(() => (open ? claimEscape(window) : undefined));
 </script>
 
 <DropdownMenu.Root bind:open>

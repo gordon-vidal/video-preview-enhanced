@@ -5,6 +5,7 @@
   interface Option {
     readonly value: T;
     readonly label: string;
+    readonly disabled?: boolean;
   }
 
   interface Props {
@@ -20,7 +21,7 @@
 
   function pick(next: string): void {
     const option = options.find((o) => o.value === next);
-    if (!option || option.value === value) return;
+    if (!option || option.disabled || option.value === value) return;
     value = option.value;
     onChange?.(option.value);
   }
@@ -37,11 +38,12 @@
   {#each options as option (option.value)}
     <ToggleGroup.Item
       value={option.value}
+      disabled={option.disabled}
       class={[
         'vpe-focus-ring inline-flex min-w-[30px] cursor-pointer appearance-none items-center justify-center rounded-[3px]',
         'border-0 bg-transparent px-2 py-0',
         'font-sans text-[12px] text-dim hover:bg-hover hover:text-fg',
-        'data-[state=on]:bg-hover data-[state=on]:text-fg',
+        'data-[state=on]:bg-hover data-[state=on]:text-fg disabled:cursor-default disabled:opacity-40',
       ]}
     >
       {option.label}

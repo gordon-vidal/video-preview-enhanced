@@ -1,0 +1,28 @@
+<script lang="ts">
+  import type { ReadonlySignal } from '@preact/signals-core';
+  import PlayerBar from '../../src/features/PlayerBar.svelte';
+  import OverlayRoot from '../../src/primitives/OverlayRoot.svelte';
+  import type { PlaybackClockSnapshot } from '../../src/lib/clock';
+  import type { ISessionController } from '../../src/lib/session';
+
+  interface Props {
+    session: ISessionController;
+    clock: ReadonlySignal<PlaybackClockSnapshot>;
+    width?: 480 | 720 | 1100;
+    theme?: string;
+  }
+
+  let { session, clock, width = 480, theme = 'vpe-theme-vscode-dark' }: Props = $props();
+
+  const WIDTHS = { 480: 'w-[480px]', 720: 'w-[720px]', 1100: 'w-[1100px]' } as const;
+</script>
+
+<div class="vpe-theme-web-light box-border p-[20px]">
+  <div data-testid="player" class={[theme, WIDTHS[width], 'box-border h-[300px] bg-bg']}>
+    <OverlayRoot class="box-border flex h-full w-full flex-col justify-end">
+      <PlayerBar {session} {clock} />
+    </OverlayRoot>
+    <span data-testid="focus-probe" class="bg-focus"></span>
+    <span data-testid="button-probe" class="bg-(--vpe-button-bg)"></span>
+  </div>
+</div>

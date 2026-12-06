@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Switch } from 'bits-ui';
+  import { keepKeysLocal } from '../lib/keys';
 
   interface Props {
     checked?: boolean;
@@ -12,6 +13,7 @@
   let { checked = $bindable(false), label, description, disabled = false, onChange }: Props = $props();
 
   const id = $props.id();
+  const keepToggleKeys = keepKeysLocal([' ', 'Enter']);
 </script>
 
 <!-- The whole 30px row is the hit area; aria-labelledby keeps the description out of the name. -->
@@ -21,6 +23,7 @@
     bind:checked
     {disabled}
     onCheckedChange={(next) => onChange?.(next)}
+    onkeydown={keepToggleKeys}
     aria-describedby={description ? `${id}-desc` : undefined}
     class={[
       'vpe-focus-ring relative box-border inline-flex h-[18px] w-[32px] shrink-0 cursor-pointer appearance-none items-center',

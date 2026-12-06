@@ -24,7 +24,7 @@ session. Prepare the bump on a branch / PR only.
    and `docs/performance.md` against the run; correct the claim, not the measurement.
 4. Package: `npm ci && npm run package`. Expect no warnings and a size near 4.7 MB.
    `npx --yes @vscode/vsce@4.1.1 ls --tree` must include `LICENSE`, `THIRD_PARTY_NOTICES.md` and
-   `media/libav-vpe/LICENSE-*`, and exclude tests, docs, `.claude/` and `.private-context/`.
+   `media/libav-vpe/LICENSE-*`, and exclude tests, docs, `.agents/`, `.claude/` and `.private-context/`.
 5. Scan the tracked tree and the VSIX for personal data (home paths, e-mails) before anything leaves
    the machine. CI's personal-data check should already pass.
 6. Run the `arch-audit` skill's public-surface & bloat check (README, CONTRIBUTING, notices, comparison, stale
