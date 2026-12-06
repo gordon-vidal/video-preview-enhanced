@@ -107,13 +107,13 @@
   }
 
   /**
-   * @param {any} VpeControls
+   * @param {any} text the step helpers of media/ui/playerText.ts
    * @param {any} prefs
    * @param {number} dir
    * @param {{ step: (frames: number) => void, skip: (seconds: number) => void }} go
    */
-  function stepBy(VpeControls, prefs, dir, go) {
-    const a = VpeControls.stepAmount(VpeControls.stepSizeOf(prefs));
+  function stepBy(text, prefs, dir, go) {
+    const a = text.stepAmount(text.stepSizeOf(prefs));
     if (a.n) go.step(dir * a.n); else go.skip(dir * a.s);
   }
 
@@ -384,6 +384,7 @@
     if (!env.inputAdapter && typeof W.VpeWebviewUi?.DesktopInputAdapter !== 'function') {
       throw new Error('player-ui: DesktopInputAdapter (media/dist/webview-ui.js) is required');
     }
+    const UI = W.VpeWebviewUi;
     const UI_PRIM = W.VpeUi;
     const ICONS = UI_PRIM.ICONS;
     const Tiles = W.VpePlayerUiTiles && W.CompareGrid ? W.VpePlayerUiTiles : null;
@@ -478,8 +479,8 @@
       }
       cleanups.push(() => mo.disconnect());
     }
-    const rawToast = $('toast') ? W.VpeControls.createToast($('toast'), announce, signal) : announce;
-    const flashPlay = $('playFlash') ? W.VpeControls.createPlayFlash($('playFlash'), stageEl) : () => {};
+    const rawToast = $('toast') ? UI.createToast($('toast'), announce, signal) : announce;
+    const flashPlay = $('playFlash') ? UI.createPlayFlash($('playFlash'), stageEl) : () => {};
 
     let ws = env.initial && Array.isArray(env.initial.tabs) ? env.initial : S.createWorkspaceState(env.initial || {});
     const pagePlatform = env.platform;
@@ -1235,7 +1236,7 @@
         };
       },
       act: {
-        stepSize: (/** @type {string} */ v) => { prefs.stepSize = v; drawBar(); controls.refresh(); toast(`Step buttons: ${W.VpeControls.stepName(v)}`); },
+        stepSize: (/** @type {string} */ v) => { prefs.stepSize = v; drawBar(); controls.refresh(); toast(`Step buttons: ${UI.stepName(v)}`); },
         loop: () => act.loop(),
         setPlayOnOpen: (/** @type {boolean} */ value) => {
           prefs.autoplay = value;
@@ -1248,7 +1249,7 @@
         // The panel stays as it is while the slider owns the pointer: a redraw would end the drag.
         setRate: (/** @type {number} */ r) => setRate(r, false),
         pickRate: (/** @type {number} */ r) => setRate(r),
-        stepRate: (/** @type {number} */ d) => setRate(prefs.rate + d * W.VpeControls.SPEED_STEP),
+        stepRate: (/** @type {number} */ d) => setRate(prefs.rate + d * UI.SPEED_STEP),
         setTranscode: (/** @type {string} */ m) => { prefs.transcodeMode = m; postHost({ type: 'transcodePref', mode: m }); controls.refresh(); toast(`Live transcode: ${m}`); },
         setTranscodeMaxBitrate: (/** @type {number} */ r) => { prefs.transcodeMaxBitrate = r; postHost({ type: 'transcodePref', maxBitrateMbps: r }); controls.refresh(); },
         setTranscodeResolution: (/** @type {number} */ h) => { prefs.transcodeRes = h; postHost({ type: 'transcodeResolution', clipId: tab().clockId || tab().tiles[0], height: h }); controls.refresh(); },
@@ -1336,7 +1337,7 @@
     };
 
     function setRate(/** @type {number} */ r, refresh = true) {
-      run([{ type: 'setRate', rate: W.VpeControls.clampRate(r) }], { render: { skipCells: true } });
+      run([{ type: 'setRate', rate: UI.clampRate(r) }], { render: { skipCells: true } });
       if (refresh) controls.refresh();
     }
     function setPicture(/** @type {string} */ m) {
@@ -1407,15 +1408,15 @@
       skip: (/** @type {number} */ sec) => tp.seek(tab().frame + Math.round(sec * fps())),
       skipKey: (/** @type {number} */ sec) => { act.skip(sec); toast(`${sec > 0 ? '+' : ''}${sec} s`); },
       jump: (/** @type {{ dir: number, shift?: boolean }} */ o) => jumpBy(o.shift ? JUMP.shift : JUMP.arrow, o.dir),
-      stepButton: (/** @type {number} */ dir) => stepBy(W.VpeControls, stepPrefs(), dir, { step: (n) => tp.step(n), skip: (sec) => act.skip(sec) }),
+      stepButton: (/** @type {number} */ dir) => stepBy(UI, stepPrefs(), dir, { step: (n) => tp.step(n), skip: (sec) => act.skip(sec) }),
       home: () => tp.seek(0),
       end: () => tp.seek(tab().maxFrame, { pause: true }),
       seekTenth: (/** @type {number} */ n) => {
         const pt = seekMapper.fromFraction(n / 10, seekTimeline());
         if (pt && pt.frame !== undefined) tp.seek(pt.frame);
       },
-      rateStep: (/** @type {number} */ d) => { setRate(prefs.rate + d * W.VpeControls.SPEED_STEP); toast(W.VpeControls.speedText ? W.VpeControls.speedText(prefs.rate) : `${prefs.rate}×`); },
-      rateSet: (/** @type {number} */ r) => { setRate(r); toast(W.VpeControls.speedText ? W.VpeControls.speedText(prefs.rate) : `${prefs.rate}×`); },
+      rateStep: (/** @type {number} */ d) => { setRate(prefs.rate + d * UI.SPEED_STEP); toast(UI.speedText(prefs.rate)); },
+      rateSet: (/** @type {number} */ r) => { setRate(r); toast(UI.speedText(prefs.rate)); },
       volumeStep: (/** @type {number} */ d) => { act.volume(prefs.volume + d); toast(`Volume ${Math.round(prefs.volume * 100)}%`); },
       copyTime: () => {
         if (frameExport) { frameExport.copyTimestamp(); return; }
@@ -1652,7 +1653,7 @@
       });
     }
     volDrag = RangeDrag && volEl ? RangeDrag.bind(volEl) : null;
-    if (volDrag && W.VpeControls.holdVolumeOpen) W.VpeControls.holdVolumeOpen(volEl);
+    if (volDrag) UI.holdVolumeOpen(volEl);
     cleanups.push(() => { if (seekDrag) seekDrag.stop(); if (volDrag) volDrag.stop(); });
     if (rateReset) {
       listen(rateReset, 'click', (/** @type {MouseEvent} */ e) => {
@@ -1709,9 +1710,8 @@
       },
     }) : null;
     const rateWheel = (/** @type {1 | -1} */ dir, /** @type {boolean} */ fine) => {
-      const C = W.VpeControls;
-      if (fine) setRate(prefs.rate + dir * C.SPEED_STEP);
-      else setRate(C.presetRate ? C.presetRate(prefs.rate, dir) : prefs.rate + dir * C.SPEED_STEP);
+      if (fine) setRate(prefs.rate + dir * UI.SPEED_STEP);
+      else setRate(UI.presetRate(prefs.rate, dir));
       controls.peek('speed', rateBtn);
     };
     const seekHover = inputAdapter.bindBar({ seek: seekEl, rate: rateBtn, win },
@@ -2144,7 +2144,7 @@
       /** @type {any} */
       const shared = {};
       if (p.volume !== undefined) shared.volume = p.volume;
-      if (p.rate !== undefined) shared.rate = W.VpeControls.clampRate(p.rate);
+      if (p.rate !== undefined) shared.rate = UI.clampRate(p.rate);
       inSession(() => session.handleHostEvent({ type: 'prefs', prefs: shared }), { kind: 'prefs' });
       // Order: the subtitle look redraws the bar, which reads the session rate and volume.
       if (subsSettings && (p.subSize !== undefined || p.subBg !== undefined)) {
@@ -2701,7 +2701,7 @@
       const t = tab();
       const multi = t.tiles.length > 1;
       if (rateBtn) {
-        const sp = W.VpeControls.speedText ? W.VpeControls.speedText(prefs.rate) : `${prefs.rate}×`;
+        const sp = UI.speedText(prefs.rate);
         rateBtn.textContent = sp;
         rateBtn.setAttribute('aria-label', `Speed ${sp}`);
       }
@@ -2737,14 +2737,14 @@
         }
       }
       if (volEl) volEl.value = String(prefs.muted ? 0 : prefs.volume);
-      if (prevSize && nextSize) W.VpeControls.drawStepBadges([prevSize, nextSize], W.VpeControls.stepSizeOf(stepPrefs()));
-      if (setABtn && setBBtn) W.VpeControls.drawRangeButtons(setABtn, setBBtn, ab);
-      if (abMarks && abA && abB) W.VpeControls.drawRangeMarks(abMarks, abA, abB, ab.marks(t.maxFrame / fps()));
-      if (liveChipEl && typeof W.VpeControls.remoteChipState === 'function') {
+      if (prevSize && nextSize) UI.drawStepBadges([prevSize, nextSize], UI.stepSizeOf(stepPrefs()));
+      if (setABtn && setBBtn) UI.drawRangeButtons(setABtn, setBBtn, ab);
+      if (abMarks && abA && abB) UI.drawRangeMarks(abMarks, abA, abB, ab.marks(t.maxFrame / fps()));
+      if (liveChipEl) {
         const tc = typeof /** @type {any} */ (engine).transcodeInfo === 'function'
           ? /** @type {any} */ (engine).transcodeInfo(t.clockId || t.tiles[0]) : null;
         const remote = !!(tc && tc.stream && tc.stream.linkAdaptive);
-        const st = W.VpeControls.remoteChipState({
+        const st = UI.remoteChipState({
           remote, active: !!tc, height: tc && tc.transcode && tc.transcode.h, transcode: tc && tc.transcode,
         });
         liveChipEl.hidden = !st.visible;

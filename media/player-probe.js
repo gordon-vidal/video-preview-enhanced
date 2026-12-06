@@ -71,7 +71,7 @@
     const ratePrefs = () => Number((prefsNow() || {}).rate) || 1;
     /** @param {number} r */
     const setRateTo = (r) => {
-      const Ctl = W('VpeControls');
+      const Ctl = W('VpeWebviewUi');
       const step = Ctl && Number(Ctl.SPEED_STEP) > 0 ? Number(Ctl.SPEED_STEP) : 0.25;
       if (Number(r) > 0) act('rateStep', (Number(r) - ratePrefs()) / step);
     };

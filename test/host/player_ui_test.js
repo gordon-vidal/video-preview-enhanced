@@ -142,13 +142,13 @@ const ROOT = path.join(__dirname, '..', '..');
   assert.strictEqual(added[0][0], play);
 
   // stepBy: the badge's size, else one frame / the Ctrl+arrow jump (setting stepButtons).
-  const VpeControls = require('../../media/controls');
+  const UI = require('../../media/dist/webview-ui');
   const moves = [];
   const go = { step: (n) => moves.push(['f', n]), skip: (s) => moves.push(['s', s]) };
-  PUI.stepBy(VpeControls, { stepSize: null, stepButtons: 'frame', jump: { ctrl: 10 } }, 1, go);
-  PUI.stepBy(VpeControls, { stepSize: 'frames5', stepButtons: 'frame', jump: { ctrl: 10 } }, -1, go);
-  PUI.stepBy(VpeControls, { stepSize: 5, stepButtons: 'frame', jump: { ctrl: 10 } }, 1, go);
-  PUI.stepBy(VpeControls, { stepSize: null, stepButtons: 'jump', jump: { ctrl: 10 } }, -1, go);
+  PUI.stepBy(UI, { stepSize: null, stepButtons: 'frame', jump: { ctrl: 10 } }, 1, go);
+  PUI.stepBy(UI, { stepSize: 'frames5', stepButtons: 'frame', jump: { ctrl: 10 } }, -1, go);
+  PUI.stepBy(UI, { stepSize: 5, stepButtons: 'frame', jump: { ctrl: 10 } }, 1, go);
+  PUI.stepBy(UI, { stepSize: null, stepButtons: 'jump', jump: { ctrl: 10 } }, -1, go);
   assert.deepStrictEqual(moves, [['f', 1], ['f', -5], ['s', 5], ['s', -10]]);
 
   // bindStepBadges: the badge opens the size popover and never reaches the step button.

@@ -361,7 +361,7 @@
     }
     const makeAdapter = () => EngineApi.create({
       clips: [...specs.values()], getPlayer: (/** @type {string} */ id) => players.get(id) || null, compositor,
-      pictureApi: W('VpePicture'), controlsApi: W('VpeControls'), doc,
+      pictureApi: W('VpePicture'), factsApi: W('VpeWebviewUi'), doc,
       streamInfo: (/** @type {string} */ id) => streams.get(id) || null, clock,
       grabExact: (/** @type {string} */ id, /** @type {any} */ p) => grabExact(id, p),
     });

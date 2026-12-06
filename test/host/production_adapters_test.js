@@ -128,16 +128,16 @@ function makeBridge(/** @type {{ page?: string, boot?: string }} */ env = { page
     assert.deepStrictEqual(engine.chapters('A'), [], 'a missing pass-through gives its fallback');
   }
 
-  // ---- engine: facts through VpeControls.facts when given ----
+  // ---- engine: facts through the given factsApi ----
   {
     /** @type {any} */
     let seen = null;
-    const controlsApi = { facts: (/** @type {any} */ o) => { seen = o; return { title: o.name, sub: 'sub', rows: [['Picture', `${o.width} × ${o.height}`]] }; } };
-    const { engine } = makeEngine({ controlsApi });
+    const factsApi = { facts: (/** @type {any} */ o) => { seen = o; return { title: o.name, sub: 'sub', rows: [['Picture', `${o.width} × ${o.height}`]] }; } };
+    const { engine } = makeEngine({ factsApi });
     assert.deepStrictEqual(engine.facts('B'), { title: 'b.mp4', sub: 'sub', rows: [['Picture', '1280 × 720']] });
     assert.strictEqual(seen.fps, 25);
     assert.strictEqual(seen.hasSound, true);
-    const broken = makeEngine({ controlsApi: { facts: () => { throw new Error('x'); } } }).engine;
+    const broken = makeEngine({ factsApi: { facts: () => { throw new Error('x'); } } }).engine;
     assert.ok(broken.facts('A').rows.length > 0, 'a throwing facts() falls back');
   }
 

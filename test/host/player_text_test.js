@@ -1,10 +1,10 @@
 'use strict';
-// node test/host/controls_test.js: the player's panels helpers (media/controls.js): speed clamp and
+// node test/host/player_text_test.js: the player's panel and bar helpers (media/ui/playerText.ts, barReadouts.ts, toast.ts): speed clamp and
 // step, jump-size names, the shortcuts sheet following the jump sizes, and the "About this video"
 // facts in plain words for a native ffmpeg file and a WebAssembly file.
 const { finish } = require('../lib/finish');
 const assert = require('assert');
-const C = require('../../media/controls');
+const C = require('../../media/dist/webview-ui');
 
 // A replacement cancels the old timer or fade and keeps the new duration and announcement.
 {
@@ -191,7 +191,7 @@ assert.deepStrictEqual(C.qualityRows(Q).map((r) => [r.id, r.label, r.sub, r.chec
 assert.strictEqual(C.qualityLabel(Q), 'Auto (360p)');
 assert.strictEqual(C.qualityLabel({ ...Q, pick: 0, current: 0 }), '180p');
 
-finish('controls_test: ok');
+finish('player_text_test: ok');
 
 // Buttons beside Play: tooltips say what they do with the current setting (stepButtons: frame | jump).
 {
@@ -242,7 +242,7 @@ finish('controls_test: ok');
     const info = fake(), cog = fake();
     const bar = fake([mute, seek, empty, info, cog]);
     const sheet = fake(); sheet.hidden = true;
-    const ctl = C.create({
+    const ctl = require('../../media/controls').create({
       panel, sheet, bar, buttons: { cog, info, rate: fake(), tracks: fake(), keys: fake() }, get: () => ({}), act: {},
       views: { t: { label: 'T', render: () => ({}) } },
     });

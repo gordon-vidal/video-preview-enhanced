@@ -119,7 +119,7 @@ module.exports = [
   {
     name: 'multiview-transcode',
     journey: 'Compare streams two tiles, shares their bitrate cap, and switches one tile to its original video',
-    sources: [...COMPARE, 'src/stream.js', 'src/stream-adapt.js', 'src/stream-buffer.js', 'src/transcode_policy.js', 'media/controls.js'],
+    sources: [...COMPARE, 'src/stream.js', 'src/stream-adapt.js', 'src/stream-buffer.js', 'src/transcode_policy.js', 'media/controls.js', 'media/ui/playerText.ts', 'media/dist/webview-ui.js'],
     steps: [{ case: 'multiview-transcode' }],
   },
   {

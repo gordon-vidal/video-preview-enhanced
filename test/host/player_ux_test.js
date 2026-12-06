@@ -43,7 +43,7 @@ function element(parent) {
   const attrs = () => { const a = {}; return { a, setAttribute: (k, v) => { a[k] = v; } }; };
   const btnA = attrs(), btnB = attrs();
   const ab = require('../../media/abloop').create();
-  const pressedNow = () => { Controls.drawRangeButtons(btnA, btnB, ab); return [btnA.a['aria-pressed'], btnB.a['aria-pressed']]; };
+  const pressedNow = () => { require('../../media/dist/webview-ui').drawRangeButtons(btnA, btnB, ab); return [btnA.a['aria-pressed'], btnB.a['aria-pressed']]; };
   assert.deepStrictEqual(pressedNow(), ['false', 'false']);
   ab.set('a', 1, 10);
   assert.deepStrictEqual(pressedNow(), ['true', 'false']);
@@ -56,7 +56,7 @@ function element(parent) {
   assert.ok(src.includes('[setABtn, act.setA, true]'), '[ sets A');
   assert.ok(src.includes('[setBBtn, act.setB, true]'), '] sets B');
   assert.ok(src.includes('bindAbPins(W.VpeAbLoop, { a: abA, b: abB'), 'the pins can be dragged (shared helper)');
-  assert.ok(src.includes('W.VpeControls.drawRangeButtons(setABtn, setBBtn, ab)'), 'the buttons follow the range');
+  assert.ok(src.includes('UI.drawRangeButtons(setABtn, setBBtn, ab)'), 'the buttons follow the range');
   const css = fs.readFileSync(path.join(__dirname, '../../media/player.css'), 'utf8');
   assert.match(css, /\.ab-pin \{[^}]*pointer-events: auto;[^}]*cursor: ew-resize;/, 'pins take the mouse');
   assert.match(css, /@media \(max-width: 640px\) \{\s*#row button\.rng, #row #infoBtn, #row #time #dur \{ display: none; \}/, 'range buttons hide on narrow panes');
