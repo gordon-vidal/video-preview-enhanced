@@ -2,6 +2,7 @@
 'use strict';
 // The hidden-desktop runner must stay allowed: its command's first word is `node` (test/vscode/hidden_launch.py).
 // Exit 2 + stderr = block (the message goes back to the agent); exit 0 = no opinion.
+// Also blocks a bare `node test/host/<file>`: it skips the runner's timeout and stall kill (docs/TESTING.md).
 
 const PROGRAMS = new Set([
   'code', 'code-insiders', 'codium', 'cursor', 'windsurf', 'msedge', 'chrome', 'google-chrome', 'chromium',
@@ -10,6 +11,7 @@ const PROGRAMS = new Set([
 ]);
 const OPENERS = new Set(['start', 'start-process', 'saps', 'invoke-item', 'ii']);
 const URL_OR_HTML = /(https?:\/\/|file:\/\/|\.html?\b)/i;
+const BARE_HOST_TEST = /(^|[\\/])test[\\/]host[\\/]/i;
 const WRAPPERS = new Set(['cmd', 'cmd.exe', 'powershell', 'powershell.exe', 'pwsh', 'pwsh.exe', 'sh', 'bash', 'env',
   'sudo', 'command', 'call', 'nohup', 'wsl', 'wsl.exe']);
 
@@ -31,6 +33,10 @@ function violation(command) {
     if (!w.length) continue;
     const prog = base(w[0]);
     const rest = w.slice(1).join(' ');
+    if (prog === 'node') {
+      const script = w.slice(1).find((x) => !x.startsWith('-')) || '';
+      if (BARE_HOST_TEST.test(script)) return { bareTest: script };
+    }
     if (prog === 'node' || prog === 'python' || prog === 'python3' || prog === 'py') {
       if (!/\bwebbrowser\b|\bopen\(\s*['"]https?:/i.test(rest)) continue;
       return `${prog} opening a browser`;
@@ -52,6 +58,13 @@ process.stdin.on('end', () => {
   let command = '';
   try { command = String((JSON.parse(input).tool_input || {}).command || ''); } catch { process.exit(0); }
   const hit = violation(command);
+  if (hit && hit.bareTest) {
+    const name = hit.bareTest.split(/[\\/]/).pop().replace(/(_test)?\.js$/, '');
+    process.stderr.write(
+      `Blocked (bare node ${hit.bareTest}): run host tests through the runner, which adds the timeout and stall ` +
+      `kill: node test/run.js unit --grep ${name}\n`);
+    process.exit(2);
+  }
   if (hit) {
     process.stderr.write(
       `Blocked (${hit}): agent runs must never open a visible VS Code window or a browser. ` +

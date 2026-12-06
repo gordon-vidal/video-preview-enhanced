@@ -21,6 +21,10 @@ const MACHINERY = ['test/vscode/scenarios.js', 'test/vscode/scenario_list.js', '
 const DEPENDENCIES = [
   { when: ['media/engine.js', 'media/codec-utils.js', 'media/decoder-boot.js', 'media/platform', 'media/dist/platform-core.js', 'media/packet-cache.js', 'media/gl-renderer.js', 'media/pool.js'], why: 'stepping, seeking, decoder pool, end of file', run: ['seeking', 'playback'] },
   { when: ['src/native.js', 'src/frameserver.js'], why: 'native ffmpeg transport and frame sizes', run: ['native', 'picture-size-native'] },
+  { when: ['src/ffmpeg.js', 'src/ts/process-runner.ts', 'src/process-runner.js'], why: 'running commands', run: ['native', 'clip-export'] },
+  { when: ['src/ts/ffmpeg-locator.ts', 'src/ffmpeg-locator.js', 'src/ts/ffmpeg-places.ts', 'src/ffmpeg-places.js', 'src/ts/host-context.ts', 'src/host-context.js'], why: 'finding ffmpeg', run: ['onboarding', 'remote-stream'] },
+  { when: ['src/ts/setup-prompt.ts', 'src/setup-prompt.js', 'src/ts/setup-list.ts', 'src/setup-list.js'], why: 'the "No ffmpeg found" prompt and the setup list', run: ['onboarding'] },
+  { when: ['media/session/StartTarget.ts'], why: 'the start target: links and resume', run: ['playback', 'compare', 'folder-rail'] },
   { when: ['media/picture.js', 'media/inspect.js'], why: 'drawn picture size, zoom, pan', run: ['picture-size', 'compare', 'inspect'] },
   { when: ['media/player-unified.js', 'media/player-ui-tiles.js', 'media/compare-compositor.js', 'media/compare-grid.js', 'src/unified-viewer.js', 'src/unified-session.js', 'src/unified-html.js'], why: 'compare / multi-view', run: ['compare', 'multiview'] },
   { when: ['src/remotestream.js', 'src/stream-adapt.js', 'src/stream-buffer.js'], why: 'remote stream', run: ['remote-stream'] },
