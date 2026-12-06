@@ -26,7 +26,8 @@ LGPL) and an optional user-installed native ffmpeg. Works locally, in WSL and ov
 
 ```
 npm ci                                            # Node 20+, Git LFS, ffmpeg on PATH; also in fresh worktrees
-npm run verify:fast                               # typecheck, dependency-cruiser, knip, syntax, personal data, links
+npm run build                                     # rebuild all 5 TS/UI bundles in parallel (--check to verify)
+npm run verify:fast                               # typecheck, bundle checks, dependency-cruiser, knip, syntax, hygiene, links
 node test/run.js unit engine                      # layers 1-2, what CI runs (CI=true before a merge)
 node test/run.js vscode --thin --serve --grep <re>    # layer 3 on a hidden desktop, warm profile (Windows)
 ```
@@ -45,8 +46,15 @@ Never run bare `node test/host/...`, layer 4 or two VS Code runs at once.
 - **Private stays private:** no personal data (e-mails, home paths, machine names, tokens), internal codenames or
   `.private-context/` content in tracked files, commits, PRs or issues. Plans and notes go in `.private-context/`
   (git-ignored; read its `README.md` if present); tracked `docs/` stays evergreen.
-- **Never publish:** do not change `version` in `package.json` / `package-lock.json` (merging a bump to `main`
-  publishes), push, merge, tag or publish unless the maintainer says so. Commit as the preconfigured identity.
+- **Landing work & never publish:** no PR ceremony is needed by default (only open a PR for risky/large changes
+  needing Linux CI first or when asked). Verified red→green bug fixes (reproduced failing, verified fixed with
+  `verify:fast` + tests) and tasks the maintainer approves up front may be merged straight into `main`, pushed
+  (`git push origin main`), and cleaned up (`node tools/gc-worktrees.js --apply`). Other work (features, refactors,
+  UI changes) waits for maintainer approval before merging and pushing. Never change `version` in `package.json` /
+  `package-lock.json` (merging a bump to `main` publishes), tag, force-push, or publish unless explicitly asked.
+  Commit as the preconfigured identity.
+- **Make references viewable:** always link every file, ADR, or doc you mention as a clickable path, and quote
+  short files or decisions inline when asking for sign-off.
 - **Code:** new and rewritten modules are strict TypeScript + OOP with explicit interfaces
   ([ADR 0005](docs/adr/0005-typescript-oop-and-headless-session.md)); 2 spaces, LF, about 120 columns. Short-lived
   child processes go through `ProcessRunner` (`src/ts/process-runner.ts`), never a bare `spawn`.

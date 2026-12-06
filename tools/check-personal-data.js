@@ -19,6 +19,7 @@ const PRIVATE_REFS = [
     allow: ['AGENTS.md', 'CLAUDE.md', '.gitignore', '.vscodeignore', '.github/copilot-instructions.md', '.claude/',
       'tools/check-personal-data.js'] },
   { what: 'old project name (say Video Preview Enhanced)', re: /\bFramewise\b/g, allow: ['tools/check-personal-data.js'] },
+  { what: 'internal reviewer codename', re: /\bAstra\s*(?:review|#\d|1B|low|high)\b/gi, allow: ['tools/check-personal-data.js'] },
 ];
 const allowed = (allow, f) => allow.some((a) => (a.endsWith('/') ? f.startsWith(a) : f === a));
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
