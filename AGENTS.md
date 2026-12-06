@@ -58,6 +58,9 @@ Never run bare `node test/host/...`, layer 4 or two VS Code runs at once.
 - **Code:** new and rewritten modules are strict TypeScript + OOP with explicit interfaces
   ([ADR 0005](docs/adr/0005-typescript-oop-and-headless-session.md)); 2 spaces, LF, about 120 columns. Short-lived
   child processes go through `ProcessRunner` (`src/ts/process-runner.ts`), never a bare `spawn`.
+- **Tooling & dependencies:** prefer battle-tested libraries and strict automated verifiers (compiler checks,
+  real-browser component tests) over hand-rolled equivalents whenever they eliminate drift and let agents verify
+  changes independently.
 - **No comments, except traps:** a one-line note where a "simplification" would break (platform quirk, measured
   number, invariant) and JSDoc types in legacy JS. Decisions go in `docs/adr/`.
 - **Fix root causes:** bug fixes start red (a failing test), then green; ask whether the bug is one of a class and
