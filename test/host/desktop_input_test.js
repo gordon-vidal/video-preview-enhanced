@@ -284,6 +284,25 @@ test('Spotlight splitter: only when the sink allows, dragging class, any release
   assert.ok(!n.$('splitter').classList.contains('dragging'), 'not in Spotlight: no drag');
 });
 
+test('Spotlight splitter and Split Wipe divider: losing the pointer capture ends the drag like pointercancel', () => {
+  const { $, s, binding } = stageSetup();
+  for (const [id, name] of [['splitter', 'spl'], ['divider', 'div']]) {
+    const el = $(id);
+    s.ratios.length = 0;
+    el.fire('pointerdown', { button: 0, pointerId: 6, clientX: 10, clientY: 37 });
+    el.fire('pointermove', { pointerId: 6, clientX: 50, clientY: 100 });
+    el.fire('lostpointercapture', { pointerId: 6 });
+    el.fire('pointermove', { pointerId: 6, clientX: 90, clientY: 200 });
+    assert.strictEqual(s.ratios.length, 1, `${name}: no move after the capture is lost`);
+    assert.ok(!el.classList.contains('dragging'), `${name}: no dragging class`);
+    assert.ok(binding.wasRecentDrag(), `${name}: guards the next tile click`);
+    el.fire('pointerdown', { button: 0, pointerId: 7, clientX: 10, clientY: 37 });
+    el.fire('pointermove', { pointerId: 7, clientX: 60, clientY: 120 });
+    assert.strictEqual(s.ratios.length, 2, `${name}: the next press drags again`);
+    el.fire('pointerup', { pointerId: 7 });
+  }
+});
+
 // ---- the tiles ----
 
 const W = 800, H = 600;
