@@ -1730,10 +1730,8 @@ function exactFixture({ hdr = false } = {}) {
 testAsync('Live transcode: Save Frame as PNG and Copy Frame take the exact full-resolution frame from the host', async () => {
   const fx = exactFixture();
   const written = [];
-  await withPage(async ({ doc, win, app, send, made, posted }) => {
-    win.ClipboardItem = function ClipboardItem(o) { this.o = o; };
-    win.Blob = global.Blob;
-    win.navigator = { clipboard: { write: (items) => { written.push(items[0].o['image/png']); return Promise.resolve(); } } };
+  const clipboard = { write: (items) => { written.push(items[0].o['image/png']); return Promise.resolve(); } };
+  await withPage(async ({ doc, app, send, made, posted }) => {
     send({ type: 'open' });
     const p = made[0];
     app.ui.dispatch('seek', 12);
@@ -1757,7 +1755,7 @@ testAsync('Live transcode: Save Frame as PNG and Copy Frame take the exact full-
     assert.strictEqual(written.length, 1, 'Copy Frame writes the clipboard');
     const blob = written[0];
     assert.deepStrictEqual([...new Uint8Array(await blob.arrayBuffer())], [...fx.PNG], 'with the exact PNG');
-  }, { createPlayer: fx.livePlayer, extraWidgets: fx.widgets });
+  }, { createPlayer: fx.livePlayer, extraWidgets: fx.widgets, clipboard });
 });
 
 testAsync('Live transcode: the scopes read the exact frame of the paused picture from the host', async () => {

@@ -76,11 +76,13 @@ const CLIPS = [
  * Boot the page; `fn` gets the fixture and runs inside the browser globals. `hostSink(send)` returns a function that
  * gets every page -> host message (a real host: src/unified-session.js); it exists before boot, so it sees 'ready'.
  * `engineApi` / `uiApi` replace the production adapter / controller modules. `clock` is the page's injected Clock;
- * `noRaf` boots on a window without animation frames.
+ * `noRaf` boots on a window without animation frames. `clipboard`: the window's navigator.clipboard (with ClipboardItem
+ * and Blob), there from the start as in a webview.
  */
 function withPage(fn, {
   cfg = {}, createPlayer = stubPlayer, hostSink = null, engineApi = EngineAdapter, uiApi = PUI, raf = false,
   defaultFactory = false, extraWidgets = {}, createEngine, platform = null, clock: pageClock = null, noRaf = false,
+  clipboard = null,
 } = {}) {
   const page = 7;
   const fullCfg = { page, boot: 1, clips: [CLIPS[0]], ...cfg };
@@ -94,6 +96,10 @@ function withPage(fn, {
   dom.setRect(dom.$('seek'), { width: 680, height: 4 });
   if (createEngine) Object.assign(dom.win, { createEngine, VpePlatform: platform || require('../../media/dist/platform-core') });
   dom.win.location = { origin: 'vscode-webview://test', hash: '' };
+  if (clipboard) {
+    Object.assign(dom.win, { ClipboardItem: function ClipboardItem(o) { this.o = o; }, Blob: global.Blob });
+    dom.win.navigator = { ...(dom.win.navigator || {}), clipboard };
+  }
   // raf: animation frames run only when the test says (`frames(n, now)`); `rafQueue` shows what is waiting.
   const rafQueue = [];
   let clock = 1000;
