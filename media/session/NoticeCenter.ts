@@ -75,7 +75,7 @@ export interface INoticeCenter {
   press(button: NoticeButton): void;
   maybeShowReducedRes(o: PictureNoticeInfo): boolean;
   maybeShowSlowPlayback(request: SlowNoticeRequest | string | null | undefined): boolean;
-  showClipRefusal(o?: { readonly transcoded?: boolean }): boolean;
+  showClipRefusal(o?: { readonly transcoded?: boolean } | null): boolean;
   /** Slow playback never shows during Live transcode or streaming: a waiting or shown one goes. */
   setContext(c: Partial<PlaybackNoticeContext> | null): void;
   isOpen(): boolean;
@@ -99,8 +99,27 @@ export interface INoticeCenter {
 const SLOW_VARIANTS: readonly SlowVariant[] = ['every', 'skip', 'autoEvery', 'fast', 'setupFfmpeg'];
 const LIVE_STATUS_TOAST = /^(playing (a |as )?live transcode|live transcode (started|running|active|is on)|transcoding\b|streaming\b)/;
 const squash = (s: string): string => String(s || '').toLowerCase().replace(/\s+/g, ' ').replace(/[.…!]+$/, '').trim();
+type Rec = { readonly [key: string]: unknown };
+const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
+const word = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
 const rankOfKind = (n: PageNotice): number => (n.kind ? NOTICE_PRIORITY[n.kind] ?? 0 : 0);
 const keyOf = (n: PageNotice): string => n.key || n.kind || '';
+
+/** Null without an id or a text; an unknown priority is info, a broken action is left out, × unless it says no. */
+function listedOf(v: unknown): NoticeView | null {
+  if (!isRec(v)) return null;
+  const id = word(v['id']);
+  const text = word(v['text']);
+  if (id === null || text === null) return null;
+  const p = v['priority'];
+  const priority: NoticePriority = p === 'error' || p === 'warning' ? p : 'info';
+  const actions = (Array.isArray(v['actions']) ? v['actions'] : []).flatMap((a: unknown) => {
+    const aid = isRec(a) ? word(a['id']) : null;
+    const label = isRec(a) ? word(a['label']) : null;
+    return aid !== null && label !== null ? [Object.freeze({ id: aid, label })] : [];
+  });
+  return Object.freeze({ id, priority, text, actions: Object.freeze(actions), dismissible: v['dismissible'] !== false });
+}
 
 /** A toast that repeats the open banner or the Live chip says nothing new. */
 export function shouldSuppressToast(text: string, o: { noticeText?: string; liveChipVisible?: boolean } = {}): boolean {
@@ -199,7 +218,7 @@ export class NoticeCenter implements INoticeCenter {
   }
 
   show(n: PageNotice): boolean {
-    if (this.disposed) return false;
+    if (this.disposed || !isRec(n) || typeof n.text !== 'string') return false;
     const cur = this.shown.peek();
     if (cur && keyOf(cur) !== keyOf(n)) {
       if (rankOfKind(n) < rankOfKind(cur)) { this.wait(n); return false; }
@@ -235,13 +254,14 @@ export class NoticeCenter implements INoticeCenter {
   }
 
   press(button: NoticeButton): void {
+    if (!isRec(button)) return;
     if (button.run) button.run();
     else if (button.id) this.sendAction(button.id);
     if (button.close) this.close();
   }
 
   maybeShowReducedRes(o: PictureNoticeInfo): boolean {
-    if (this.dismissals['reducedRes'] || this.reducedOffered || !(o.nativeLossy || o.transcoded)) return false;
+    if (!isRec(o) || this.dismissals['reducedRes'] || this.reducedOffered || !(o.nativeLossy || o.transcoded)) return false;
     const base = reducedResNotice(o.video || {}, o.transcoded ? (o.stream || {}) : null, o.display || null);
     this.reducedOffered = true;
     this.show({ ...base, kind: 'reducedRes', dismiss: () => this.persist('reducedRes') });
@@ -267,8 +287,8 @@ export class NoticeCenter implements INoticeCenter {
     return true;
   }
 
-  showClipRefusal(o: { readonly transcoded?: boolean } = {}): boolean {
-    return this.show({ kind: 'clipRefusal', ...clipRefusalNotice(!!o.transcoded) });
+  showClipRefusal(o?: { readonly transcoded?: boolean } | null): boolean {
+    return this.show({ kind: 'clipRefusal', ...clipRefusalNotice(!!o?.transcoded) });
   }
 
   setContext(c: Partial<PlaybackNoticeContext> | null): void {
@@ -294,15 +314,11 @@ export class NoticeCenter implements INoticeCenter {
 
   getDismissals(): NoticeDismissals { return { ...this.dismissals }; }
 
-  setDismissals(d: NoticeDismissals | null | undefined): void { this.dismissals = { ...(d ?? {}) }; }
+  setDismissals(d: NoticeDismissals | null | undefined): void { this.dismissals = isRec(d) ? { ...d } : {}; }
 
   list(input: NoticeSpec): void {
-    if (this.disposed) return;
-    const spec: NoticeView = Object.freeze({
-      id: input.id, priority: LISTED_RANK[input.priority] === undefined ? 'info' : input.priority, text: input.text,
-      actions: Object.freeze(input.actions.map((a) => Object.freeze({ id: a.id, label: a.label }))),
-      dismissible: input.dismissible,
-    });
+    const spec = listedOf(input);
+    if (this.disposed || !spec) return;
     this.listedQueue.put(spec.id, LISTED_RANK[spec.priority], spec, true);
   }
 
@@ -311,7 +327,7 @@ export class NoticeCenter implements INoticeCenter {
   }
 
   act(id: string, actionId: string): boolean {
-    if (!this.unlist(id)) return false;
+    if (word(actionId) === null || !this.unlist(id)) return false;
     this.deps.send({ type: 'noticeAction', noticeId: id, actionId });
     return true;
   }

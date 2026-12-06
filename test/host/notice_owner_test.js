@@ -318,3 +318,47 @@ test('a new mount on the same session starts with an empty banner and the saved 
   p.key('w');
   assert.equal(p.banner(), null, 'the dismissal the last mount saved holds');
 });
+
+test('malformed notices: an unknown kind or priority ranks lowest, a notice without an id or shape is dropped, nothing throws', (t) => {
+  const p = page(t);
+  const n = p.notices();
+  assert.equal(n.show(null), false);
+  assert.equal(n.show('reducedRes'), false);
+  assert.equal(n.show({ kind: 'bogus', text: 'an unknown kind' }), true);
+  assert.equal(n.show({ kind: 'slowPlayback', text: 'slow' }), true, 'any known kind outranks it');
+  n.hide();
+  assert.equal(n.showClipRefusal(null), true);
+  assert.equal(p.banner().kind, 'clipRefusal');
+  n.press(null);
+  n.press({ label: 'no id, no run' });
+  assert.equal(p.posted('action').length, 0, 'a button without an action posts nothing');
+  n.hide();
+  assert.equal(n.maybeShowReducedRes(null), false);
+  for (const m of [{ type: 'slowPlayback' }, { type: 'slowPlayback', variant: 42 }, { type: 'slowPlayback', variant: 'bogus' },
+    { type: 'fullscreenConfirm' }]) p.fromHost(m);
+  assert.equal(p.banner(), null);
+  n.setContext(undefined);
+  n.setDismissals('nonsense');
+  assert.deepEqual(n.getDismissals(), {}, 'only a record of kinds is taken');
+
+  const event = (notice) => p.session.handleHostEvent({ type: 'notice', notice });
+  event(null);
+  event('tip');
+  event({ text: 'no id', priority: 'info', actions: [], dismissible: true });
+  event({ id: '', text: 'empty id', priority: 'info', actions: [], dismissible: true });
+  event({ id: 'quiet', priority: 'info', actions: [], dismissible: true });
+  event({ id: 'bare', text: 'only an id and a text' });
+  event({ id: 'mixed', text: 'some actions are broken', priority: 'loud', actions: [null, { id: 'go' }, { id: 'ok', label: 'OK' }] });
+  p.session.receive({ type: 'notice', notice: { text: 'a wire notice without an id' } });
+  assert.deepEqual(p.session.chrome.value.notices, [
+    { id: 'bare', priority: 'info', text: 'only an id and a text', actions: [], dismissible: true },
+    { id: 'mixed', priority: 'info', text: 'some actions are broken', actions: [{ id: 'ok', label: 'OK' }], dismissible: true },
+  ], 'no id or no text: dropped; no actions: none; × unless it says otherwise');
+  p.session.execute({ type: 'noticeAction', id: 'mixed' });
+  p.session.execute({ type: 'noticeAction', id: 'mixed', actionId: 7 });
+  assert.equal(p.posted('action').length, 0, 'an action without its id posts nothing');
+  assert.deepEqual(p.listed(), ['info bare', 'info mixed'], 'and leaves the notice');
+  p.session.execute({ type: 'dismissNotice' });
+  p.session.handleHostEvent({ type: 'hideNotice' });
+  assert.deepEqual(p.listed(), ['info bare', 'info mixed']);
+});
