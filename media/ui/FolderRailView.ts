@@ -508,6 +508,10 @@ export class FolderRailView {
     delete e.hover.dataset['id'];
     e.edge.classList.remove('near');
     e.rail.classList.remove('near-seam');
+    // The next mount's first state shows the rail again; until then nothing says it is open.
+    e.rail.hidden = true;
+    e.capCount.setAttribute('aria-expanded', 'false');
+    e.capCount.classList.remove('open');
     this.near = false;
     this.nearSeam = false;
   }
