@@ -1,11 +1,11 @@
 'use strict';
-// Millisecond tests for the Compare tile views (media/player-ui-tiles.js) on the strict fake DOM (test/host/fake-dom.js):
-// FLIP glide, the tiles' right-click menu, the ⓘ details card and the move-arrow helpers (the tile drag and hover are
+// Millisecond tests for the Compare tile views (media/player-ui-tiles.js, media/ui/TileMenu.ts) on the strict fake DOM
+// (test/host/fake-dom.js): FLIP glide, the tiles' right-click menu, the ⓘ details card and the move-arrow helpers (the tile drag and hover are
 // media/ui/DesktopInputAdapter.ts: desktop_input_test.js). Nothing decodes video; every rect comes from setRect.
 const { finish } = require('../lib/finish');
 const assert = require('assert');
-globalThis.VpeUi = require('../../media/ui-primitives');
 const T = require('../../media/player-ui-tiles');
+const { TileMenu, tileMenuItems } = require('../../media/dist/webview-ui');
 const Grid = require('../../media/compare-grid');
 const { createDom } = require('./fake-dom');
 
@@ -84,8 +84,9 @@ function menuSetup() {
   const { doc, win, $, setRect } = dom;
   const menuEl = $('menu');
   const acts = [], closes = [];
-  const m = T.createTileMenu({ doc, win, menuEl, onAction: (id, ctx) => acts.push([id, ctx.tile]), onClose: (i) => closes.push(i.reason) });
-  return { dom, doc, win, $, setRect, menuEl, m, acts, closes };
+  const life = new AbortController();
+  const m = new TileMenu({ menu: menuEl, signal: life.signal, onAction: (id, ctx) => acts.push([id, ctx.tile]), onClose: (r) => closes.push(r) });
+  return { dom, doc, win, $, setRect, menuEl, m, acts, closes, life };
 }
 const ctx = (over = {}) => ({ tile: 1, letter: 'B', playing: false, isClock: true, isSound: false, offsetHint: '+0.20 s', timeHint: '0:01.500', dense: false, canAdd: true, ...over });
 const labels = (menuEl) => [...menuEl.querySelectorAll('.vpe-mi')].map((b) => b.textContent);
@@ -118,7 +119,7 @@ test('menu variants: playing, dense copy, sound, no add', () => {
   assert.ok(l.includes('B sets the clock'));
   assert.ok(l.includes('✓Sound from B'));
   assert.ok(!l.includes('Add video…'));
-  assert.strictEqual(T.tileMenuItems(ctx({ canAdd: false })).filter(Boolean).length, 11);
+  assert.strictEqual(tileMenuItems(ctx({ canAdd: false })).filter(Boolean).length, 11);
 });
 
 test('menu position is clamped 4 px inside the viewport', () => {
@@ -205,7 +206,10 @@ test('menu outside pointerdown and window blur close it', () => {
   assert.deepStrictEqual(s.closes, ['outside', 'blur']);
   s.m.close();
   assert.deepStrictEqual(s.closes, ['outside', 'blur'], 'closing a closed menu reports nothing');
-  s.m.dispose();
+  s.m.open(10, 10, ctx());
+  s.life.abort();
+  assert.ok(!s.m.isOpen(), 'the end of the mount closes it');
+  assert.strictEqual(s.menuEl.dataset.tile, undefined);
   assert.strictEqual(s.doc.listenerCount('pointerdown'), 0);
   assert.strictEqual(s.win.listenerCount('blur'), 0);
 });

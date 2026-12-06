@@ -10,8 +10,8 @@
 // The unified viewer (replaces the old player.js / compare.js pair and their host files).
 const UNIFIED_MEDIA = ['media/player-unified.js', 'media/player-ui.js', 'media/player-ui-tiles.js', 'media/player-ui-input.js', 'media/player-ui-tools.js', 'media/player-ui-lifecycle.js', 'media/player-state.js'];
 const UNIFIED_SRC = ['src/unified-viewer.js', 'src/unified-session.js', 'src/unified-html.js'];
-const PLAYER = [...UNIFIED_MEDIA, 'media/debug-probe.js', 'media/controls.js', 'media/ctxmenu.js', 'media/range-drag.js', 'media/modes.js', 'media/timefmt.js', 'media/abloop.js', 'media/autoplay.js', 'media/frame-player.js', 'media/player.css', 'src/bar.js'];
-const RAIL = ['media/folder-rail.js', 'media/folder-rail.css', 'src/folder-rail.js', 'src/folder-rail-html.js', ...UNIFIED_SRC];
+const PLAYER = [...UNIFIED_MEDIA, 'media/debug-probe.js', 'media/ui', 'media/dist/webview-ui.js', 'media/range-drag.js', 'media/modes.js', 'media/timefmt.js', 'media/abloop.js', 'media/autoplay.js', 'media/frame-player.js', 'media/player.css', 'media/dist/bar-html.js'];
+const RAIL = ['media/ui/FolderRailView.ts', 'media/ui/FolderRailList.tsx', 'media/session/FolderRail.ts', 'media/session/FolderRailWire.ts', 'media/session/FolderRailFormat.ts', 'media/folder-rail.css', 'src/folder-rail.js', 'src/folder-rail-html.js', ...UNIFIED_SRC];
 const ENGINE_CORE = [
   'media/engine.js', 'media/codec-utils.js', 'media/decoder-boot.js', 'media/platform', 'media/dist/platform-core.js', 'media/packet-cache.js', 'media/gl-renderer.js',
 ];
@@ -83,7 +83,7 @@ module.exports = [
   {
     name: 'ui',
     journey: 'The bar and panels: accessibility, keys, panels, speed, time formats, jump sizes (panel and settings), About this video, the context menu',
-    sources: [...PLAYER, 'media/ctxmenu.js', 'src/extension.js', 'media/scopes.js', 'media/inspect.js', 'package.json'],
+    sources: [...PLAYER, 'src/extension.js', 'media/scopes.js', 'media/inspect.js', 'package.json'],
     steps: [{ case: 'ui' }, { case: 'ui_jumps' }, { case: 'ui_jumps_settings' }, { case: 'ui_info' }, { case: 'ctxmenu' }],
   },
   {
@@ -95,7 +95,7 @@ module.exports = [
   {
     name: 'picture-size',
     journey: 'Picture size: Fit / Fill / Stretch / 100 % from the bar button, Z, the settings page and Ctrl+wheel; a drag pans, a click still plays; compare follows together',
-    sources: ['media/picture.js', 'media/inspect.js', ...PLAYER, ...COMPARE, 'src/bar.js', 'package.json'],
+    sources: ['media/picture.js', 'media/inspect.js', ...PLAYER, ...COMPARE, 'package.json'],
     steps: [{ case: 'picture_size' }, { case: 'picture_size_small' }],
   },
   {
@@ -119,7 +119,7 @@ module.exports = [
   {
     name: 'multiview-transcode',
     journey: 'Compare streams two tiles, shares their bitrate cap, and switches one tile to its original video',
-    sources: [...COMPARE, 'src/stream.js', 'src/stream-adapt.js', 'src/stream-buffer.js', 'src/transcode_policy.js', 'media/controls.js'],
+    sources: [...COMPARE, 'src/stream.js', 'src/stream-adapt.js', 'src/stream-buffer.js', 'src/transcode_policy.js', 'media/ui/PlayerPanels.tsx', 'media/ui/playerText.ts', 'media/dist/webview-ui.js'],
     steps: [{ case: 'multiview-transcode' }],
   },
   {
@@ -169,7 +169,7 @@ module.exports = [
   {
     name: 'seek-preview',
     journey: 'The seek-bar picture: hover, drag, release on the exact frame (WebAssembly and native)',
-    sources: ['media/thumbs.js', 'media/thumbs-worker.js', 'src/thumbhost.js', 'src/native.js', 'src/bar.js', ...PLAYER, ...ENGINE],
+    sources: ['media/thumbs.js', 'media/thumbs-worker.js', 'src/thumbhost.js', 'src/native.js', ...PLAYER, ...ENGINE],
     steps: [{ case: 'seek_preview' }, { case: 'seek_preview_native' }],
   },
   {

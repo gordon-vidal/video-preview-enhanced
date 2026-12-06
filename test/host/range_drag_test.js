@@ -1,7 +1,7 @@
 'use strict';
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
-const { bind } = require('../../media/range-drag');
+const { bind, bindSeek } = require('../../media/range-drag');
 
 function target() {
   const target = new EventTarget();
@@ -78,4 +78,38 @@ assert.equal(input.value, '1');
 input.disabled = true;
 assert.equal(send(input, 'pointerdown', 90), false);
 assert.equal(input.value, '1');
+// Abort with the mount signal: a drag in progress ends (pointer released, window listeners gone) and a later press
+// on the same input starts nothing.
+for (const make of [(i, signal) => bind(i, () => {}, () => {}, { signal }), (i, signal) => bindSeek(i, {
+  preview: () => {}, finish: () => {}, commit: () => { i.commits = (i.commits || 0) + 1; }, signal,
+})]) {
+  const w = Object.assign(target(), { Event });
+  const moves = { n: 0 };
+  const wAdd = w.addEventListener.bind(w);
+  const listening = new Set();
+  w.addEventListener = (type, fn, o) => { listening.add(`${type}`); wAdd(type, fn, o); };
+  const wRemove = w.removeEventListener.bind(w);
+  w.removeEventListener = (type, fn, capture) => { listening.delete(type); wRemove(type, fn, capture); };
+  const i = Object.assign(target(), {
+    ownerDocument: { defaultView: w }, min: '0', max: '100', step: '1', value: '0',
+    getBoundingClientRect: () => ({ left: 0, width: 100 }),
+    focus() {}, setPointerCapture(id) { this.captured = id; }, hasPointerCapture(id) { return id === this.captured; },
+    releasePointerCapture() { this.captured = null; },
+  });
+  i.addEventListener('input', () => moves.n++);
+  const life = new AbortController();
+  const d = make(i, life.signal);
+  send(i, 'pointerdown', 40, 5);
+  assert.equal(d.dragging(), true);
+  life.abort();
+  assert.equal(d.dragging(), false, 'abort ends the drag');
+  assert.equal(i.captured, null, 'the pointer is released');
+  assert.deepEqual([...listening].filter((t) => /^pointer|blur/.test(t)), [], 'no window listener is left');
+  const before = [moves.n, i.value, i.commits || 0];
+  send(i, 'pointerdown', 80, 6);
+  send(w, 'pointermove', 90, 6);
+  assert.deepEqual([moves.n, i.value, i.commits || 0], before, 'a press after the abort starts no drag');
+  i.dispatchEvent(new Event('input'));
+  assert.equal(i.commits || 0, before[2], 'and an input after the abort commits nothing');
+}
 finish('Range drag passed');

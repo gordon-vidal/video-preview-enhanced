@@ -1,6 +1,6 @@
 'use strict';
 // A small, strict DOM for the millisecond UI tests (test/host/player_ui_test.js): a real element tree parsed from
-// the production markup (src/bar.js, src/folder-rail-html.js), simple CSS selectors, closest(), and events that
+// the production markup (media/dist/bar-html.js, src/folder-rail-html.js), simple CSS selectors, closest(), and events that
 // bubble up the parent chain (stopPropagation stops them). It is strict on purpose: getElementById returns null for
 // an id the markup does not have, and an element has only the members implemented here (a widget that reaches for
 // anything else fails loudly instead of getting a silent stand-in). There is no layout: getBoundingClientRect is
@@ -221,7 +221,7 @@ class Fragment extends Node {
 }
 
 const BOOL_ATTRS = ['hidden', 'disabled', 'checked'];
-const STR_ATTRS = { id: 'id', className: 'class', title: 'title', type: 'type', role: 'role', placeholder: 'placeholder' };
+const STR_ATTRS = { id: 'id', className: 'class', title: 'title', type: 'type', role: 'role', placeholder: 'placeholder', min: 'min', max: 'max', step: 'step' };
 class Element extends Node {
   constructor(doc, tag) {
     super(doc);
@@ -249,6 +249,7 @@ class Element extends Node {
       toggle(c, force) { const on = force === undefined ? !this.contains(c) : !!force; if (on) this.add(c); else this.remove(c); return on; },
     };
   }
+  get attributes() { return [...this._attrs].map(([name, value]) => ({ name, value })); }
   getAttribute(k) { return this._attrs.has(k) ? this._attrs.get(k) : null; }
   setAttribute(k, v) { this._attrs.set(String(k).toLowerCase(), String(v)); }
   removeAttribute(k) { this._attrs.delete(k); }
@@ -311,7 +312,7 @@ function serialize(n) {
   return VOID.has(n.localName) ? `<${n.localName}${attrs}>` : `<${n.localName}${attrs}>${n.childNodes.map(serialize).join('')}</${n.localName}>`;
 }
 
-/** Parse well-formed markup (what src/bar.js and the widgets write) into nodes. */
+/** Parse well-formed markup (what the host and the widgets write) into nodes. */
 function parseHtml(doc, html) {
   const root = new Fragment(doc);
   const stack = [root];
@@ -368,6 +369,7 @@ class Window extends Target {
     this.devicePixelRatio = 1;
     this.timers = [];
     this.ResizeObserver = undefined;
+    this.Event = FakeEvent;
   }
   _parentForEvents() { return null; }
   setInterval(fn, ms) { this.timers.push({ fn, ms }); return this.timers.length; }

@@ -33,6 +33,7 @@ export class RatioHandle {
     });
     on('pointerup', (e) => this.end(e));
     on('pointercancel', (e) => this.end(e));
+    on('lostpointercapture', (e) => this.end(e));
     el.addEventListener('click', (e) => e.stopPropagation(), { signal });
     const reset = sink.reset;
     if (reset) {

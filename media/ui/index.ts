@@ -4,16 +4,24 @@ import { autoUpdate, computePosition, flip, offset, shift } from '@floating-ui/d
 
 export { h, render, signal, computed, effect, computePosition, flip, shift, offset, autoUpdate };
 export { showTopLayer, hideTopLayer, positionAtPoint, positionAnchored } from './floating';
-export { renderComparePanel, renderCompareVideoPanel } from './ComparePanels';
+export { ComparePanel, CompareVideoPanel } from './ComparePanels';
 export type { ComparePanelProps, CompareVideoPanelProps, CompareRowData, OffsetUnit } from './ComparePanels';
 export { renderTileOverlay } from './TileOverlay';
+export { FloatingMenu, MenuItem, MenuSeparator } from './FloatingMenu';
+export type { FloatingMenuOptions, MenuCloseReason, MenuEntry, MenuItemEntry, MenuOpenOptions, MenuSeparatorEntry } from './FloatingMenu';
+export { PlayerMenu, playerMenuItems } from './PlayerMenu';
+export { TileMenu, tileMenuItems } from './TileMenu';
+export type { TileMenuAction, TileMenuContext, TileMenuItem, TileMenuOptions } from './TileMenu';
+export type { PlayerMenuAction, PlayerMenuItem, PlayerMenuOptions, PlayerMenuRow, PlayerMenuSnapshot, PlayerMenuState } from './PlayerMenu';
 export type { TileOverlayProps, TileOverlayIcons } from './TileOverlay';
 export { renderFolderRailList } from './FolderRailList';
-export { renderSubtitlePanel } from './SubtitlePanel';
+export { FolderRailView, nearEdge } from './FolderRailView';
+export type { EdgeProbe, FolderRailSnapshot, FolderRailViewOptions } from './FolderRailView';
+export { SubtitlePanel } from './SubtitlePanel';
 export type { SubtitlePanelProps } from './SubtitlePanel';
 export { createSubtitleOverlay } from './SubtitleOverlay';
 export type { SubtitleOverlay, SubtitleFrame, ClientRect, BitmapPixels } from './SubtitleOverlay';
-export type { FolderRailListProps, FolderRailRow } from './FolderRailList';
+export type { FolderRailListProps } from './FolderRailList';
 
 /** Set once the bundle has run: page scripts check it before using the rest. */
 export const ready = true;
@@ -31,3 +39,28 @@ export { SeekBarMapper } from './SeekBarMapper';
 export type { SeekBarMapperOptions, SeekBarRect, SeekBarTimeline, SeekPoint } from './SeekBarMapper';
 export { MountLifetime, ShellHost } from './ViewShell';
 export type { MountScope, MountTimers, ShellContext, ShellHostOptions, ShellMount, ShellSession, ViewShell } from './ViewShell';
+export {
+  NAV, PANEL_SPEEDS, SPEEDS, SPEED_MAX, SPEED_MIN, SPEED_STEP, STEP_SIZES, TRANSCODE_HEIGHTS, clampRate, facts, keyGroups,
+  navName, presetRate, qualityLabel, qualityRows, remoteChipState, resolutionChoices, speedText, stepAmount, stepBadge,
+  stepName, stepSizeOf, stepTips,
+} from './playerText';
+export type {
+  DecoderStreamInfo, Facts, FactsInput, KeyGroup, NavSize, QualityRow, QualityState, QualityVariant, RemoteChipInput,
+  RemoteChipState, StepPrefs, StepSize, StepTips,
+} from './playerText';
+export { PlayerBar } from './PlayerBar';
+export type {
+  BarActions, BarElements, BarLayout, BarOpener, BarRangeDrag, BarThumbnails, PlayerBarOptions, RangeDragHandle,
+} from './PlayerBar';
+export { barFrame, barView, sameControls } from './barView';
+export { PinDrag } from './input/PinDrag';
+export type { PinDragSink, PinPoint, PinSide } from './input/PinDrag';
+export { PressHold } from './input/PressHold';
+export type { BarButton, BarFacts, BarFormat, BarView, CompareLayout, PictureWords, RangeMarks, TimeMode } from './barView';
+export { createPlayFlash, createToast } from './toast';
+export { PlayerPanels } from './PlayerPanels';
+export type {
+  PanelActions, PanelAudioTrack, PanelButtons, PanelKit, PanelPage, PanelState, PanelTool, PanelTranscode, PanelView, PictureNames,
+  PlayerPanelsOptions, RangeDragApi,
+} from './PlayerPanels';
+export type { Toast } from './toast';

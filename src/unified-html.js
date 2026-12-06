@@ -1,7 +1,7 @@
 // @ts-check
 'use strict';
 const { assetTags, frameSourcesOf } = require('./page-assets');
-const { barHtml, playFlashHtml, unmutePillHtml } = require('./bar');
+const { barHtml, playFlashHtml, unmutePillHtml } = require('../media/dist/bar-html');
 const { folderRailHtml } = require('./folder-rail-html');
 
 // checkJs: start
@@ -32,7 +32,7 @@ const UNIFIED_SCRIPTS = [
   'membudget.js', 'timestretch.js', 'pool.js', 'framestream.js', 'hdr.js', 'dist/platform-core.js', 'packet-cache.js',
   'dist/playback-core.js', 'thumbs.js', 'gl-renderer.js', 'codec-utils.js', 'decoder-boot.js', 'engine.js', 'picture.js', 'inspect.js',
   'scopes.js', 'exactframe.js', 'reduced-res-notice.js', 'slow-notice.js', 'xray.js', 'modes.js',
-  'range-drag.js', 'controls.js', 'ctxmenu.js', 'timefmt.js', 'abloop.js', 'autoplay.js', 'folder-rail.js',
+  'range-drag.js', 'timefmt.js', 'abloop.js', 'autoplay.js',
   'debug-probe.js', 'frame-player.js',
   // Before the UI bundle: its Signals reuse the session's runtime (tools/signals-shared.mjs).
   'dist/session-core.js',

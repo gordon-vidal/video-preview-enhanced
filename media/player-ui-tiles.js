@@ -89,87 +89,6 @@
   }
 
   /**
-   * @typedef {object} TileMenuContext
-   * @property {number} tile
-   * @property {string} letter
-   * @property {boolean} [playing]
-   * @property {boolean} [isClock]
-   * @property {boolean} [isSound]
-   * @property {string} [offsetHint]
-   * @property {string} [timeHint]
-   * @property {boolean} [dense]
-   * @property {boolean} [canAdd]
-   */
-  /** @param {TileMenuContext} c */
-  function tileMenuItems(c) {
-    const k = c.letter;
-    return [
-      { id: 'playPause', label: c.playing ? 'Pause' : 'Play', hint: 'Space' },
-      null,
-      { id: 'setClock', label: `${k} sets the clock`, checked: !!c.isClock },
-      { id: 'setSound', label: `Sound from ${k}`, checked: !!c.isSound },
-      { id: 'offset', label: `Offset of ${k}…`, hint: c.offsetHint || '' },
-      null,
-      { id: 'copyFrame', label: c.dense ? `Copy tile as shown (${k})` : `Copy frame (${k})` },
-      { id: 'copyTime', label: `Copy timestamp (${k})`, hint: c.timeHint || '' },
-      null,
-      { id: 'replace', label: `Replace ${k}…` },
-      { id: 'remove', label: `Remove ${k}` },
-      ...(c.canAdd ? [{ id: 'add', label: 'Add video…' }] : []),
-      { id: 'leave', label: 'Leave compare' },
-      null,
-      { id: 'keys', label: 'Keyboard shortcuts', hint: '?' },
-      { id: 'settings', label: 'Settings…' },
-    ];
-  }
-
-  /**
-   * @param {object} o
-   * @param {Document} o.doc
-   * @param {any} o.win
-   * @param {HTMLElement} o.menuEl
-   * @param {(id: string, ctx: TileMenuContext) => void} o.onAction
-   * @param {(info: { reason: string, target?: any }) => void} [o.onClose]
-   * @param {any} [o.ui]
-   */
-  function createTileMenu({ doc, win, menuEl, onAction, onClose, ui }) {
-    const prim = ui || /** @type {any} */ (globalThis).VpeUi;
-    const fm = prim.createFloatingMenu({
-      doc, win, menuEl, itemSelector: '.vpe-mi',
-      onClose: (/** @type {{ reason: string, target?: any }} */ info) => {
-        delete menuEl.dataset.tile;
-        onClose?.(info);
-      },
-    });
-
-    /** @param {number} x @param {number} y @param {TileMenuContext} ctx */
-    function open(x, y, ctx) {
-      menuEl.textContent = '';
-      for (const it of tileMenuItems(ctx)) {
-        if (!it) { menuEl.appendChild(prim.menuSep(doc)); continue; }
-        const b = prim.menuItem(doc, { label: it.label, key: it.hint, checked: it.checked });
-        b.dataset.action = it.id;
-        b.addEventListener('click', (e) => {
-          e.stopPropagation();
-          fm.close('action');
-          onAction(it.id, ctx);
-        });
-        menuEl.appendChild(b);
-      }
-      menuEl.setAttribute('role', 'menu');
-      menuEl.dataset.tile = String(ctx.tile);
-      fm.openAt(x, y, { focusFirst: true });
-    }
-
-    return {
-      open,
-      close: () => fm.close('api'),
-      isOpen: () => fm.isOpen(),
-      dispose: () => fm.dispose(),
-    };
-  }
-
-  /**
    * `baseClip` / `baseFacts` null: this is slot A.
    * @param {{ clip: any, facts: { rows: string[][] }, baseClip?: any, baseFacts?: { rows: string[][] } | null, grid?: GridApi }} o
    * @returns {{ label: string, value: string, diff: boolean }[]}
@@ -277,7 +196,7 @@
   };
 
   const api = {
-    GLIDE_MS, GLIDE_EASE, createGlide, tileMenuItems, createTileMenu, tileStatsCardRows, renderTileStatsCard, moveArrowHandlers,
+    GLIDE_MS, GLIDE_EASE, createGlide, tileStatsCardRows, renderTileStatsCard, moveArrowHandlers,
   };
   // checkJs: end
 

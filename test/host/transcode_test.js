@@ -14,7 +14,7 @@ const ff = require('../../src/ffmpeg');
 const { EncodedStream, stepBackStart, REMOTE_STEP_BACK_LEAD_S, STEP_BACK_LEAD_S } = require('../../src/stream');
 const { historyKeepTime, REMOTE_HISTORY_S, HISTORY_S } = require('../../src/stream-buffer');
 const { NativeDecoder } = require('../../src/native');
-const controls = require('../../media/controls');
+const controls = require('../../media/dist/webview-ui');
 const { load: loadMockVscode } = require('./mock_vscode');
 
 // ---- setup.nvidiaLineMax ----

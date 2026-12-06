@@ -6,11 +6,8 @@ const { test, after } = require('node:test');
 after(() => finish('overlay characterization: all tests ran'));
 const { createDom, Element } = require('./fake-dom');
 const { unifiedHtml } = require('../../src/unified-html');
-const ContextMenu = require('../../media/ctxmenu');
-const TileUi = require('../../media/player-ui-tiles');
-const Ui = require('../../media/ui-primitives');
-const FolderRail = require('../../media/folder-rail');
-const Controls = require('../../media/controls');
+const Session = require('../../media/dist/session-core');
+const { FolderRailView, PlayerMenu, PlayerPanels, TileMenu } = require('../../media/dist/webview-ui');
 const RangeDrag = require('../../media/range-drag');
 
 function viewer(t) {
@@ -32,6 +29,19 @@ function viewer(t) {
     }
   });
   return dom;
+}
+
+function playerMenu(t, { $ }, o) {
+  const life = new AbortController();
+  t.after(() => life.abort());
+  return new PlayerMenu({ menu: $('ctxmenu'), bar: $('bar'), stage: $('stage'), signal: life.signal, ...o });
+}
+
+function tileMenu(t, { $ }, o) {
+  const life = new AbortController();
+  t.after(() => life.abort());
+  const menu = new TileMenu({ menu: $('menu'), signal: life.signal, ...o });
+  return Object.assign(menu, { dispose: () => life.abort() });
 }
 
 function key(doc, value) {
@@ -76,9 +86,9 @@ test('player menu exposes roles, checked state, pointer focus and viewport posit
   const { doc, $ } = dom;
   const menu = $('ctxmenu');
   const state = { loop: true };
-  const player = ContextMenu.create({ menu, getState: () => state, run: assert.fail });
+  const player = playerMenu(t, dom, { getState: () => state, run: assert.fail });
   assert.equal(player.isOpen(), false);
-  checkClamping(dom, menu, player.open);
+  checkClamping(dom, menu, (x, y) => player.open(x, y));
   assert.equal(player.isOpen(), true);
   assert.equal(doc.activeElement, menu);
   assert.equal(menu.getAttribute('role'), 'menu');
@@ -96,10 +106,11 @@ test('player menu exposes roles, checked state, pointer focus and viewport posit
 });
 
 test('player menu handles keyboard navigation, activation, focus return and shortcut pass-through', (t) => {
-  const { doc, $ } = viewer(t);
+  const dom = viewer(t);
+  const { doc, $ } = dom;
   const menu = $('ctxmenu'), opener = $('play');
   const actions = [];
-  const player = ContextMenu.create({ menu, getState: () => ({}), run: (action) => actions.push(action) });
+  const player = playerMenu(t, dom, { getState: () => ({}), run: (action) => actions.push(action) });
   const open = () => {
     opener.focus();
     player.open(30, 40, true);
@@ -130,9 +141,10 @@ test('player menu handles keyboard navigation, activation, focus return and shor
 });
 
 test('player menu reports picture dismissal once and closes on bar press, blur and resize', (t) => {
-  const { win, $ } = viewer(t);
+  const dom = viewer(t);
+  const { win, $ } = dom;
   const menu = $('ctxmenu');
-  const player = ContextMenu.create({ menu, getState: () => ({}), run: assert.fail });
+  const player = playerMenu(t, dom, { getState: () => ({}), run: assert.fail });
   player.open(20, 30);
   menu.querySelector('[role="menuitem"]').fire('pointerdown');
   assert.equal(menu.hidden, false);
@@ -158,7 +170,7 @@ test('tile menu positions within the viewport and exposes both clock and sound c
   const dom = viewer(t);
   const { doc, win, $ } = dom;
   const menu = $('menu');
-  const tile = TileUi.createTileMenu({ doc, win, menuEl: menu, ui: Ui, onAction: assert.fail });
+  const tile = tileMenu(t, dom, { onAction: assert.fail });
   const ctx = { tile: 1, letter: 'B', isClock: true, isSound: false };
   assert.equal(tile.isOpen(), false);
   checkClamping(dom, menu, (x, y) => tile.open(x, y, ctx));
@@ -181,9 +193,7 @@ test('tile menu handles navigation, activation, focus return and dismissal', (t)
   const { doc, win, $ } = viewer(t);
   const menu = $('menu'), opener = $('play');
   const actions = [];
-  const tile = TileUi.createTileMenu({
-    doc, win, menuEl: menu, ui: Ui, onAction: (id, ctx) => actions.push([id, ctx.tile]),
-  });
+  const tile = tileMenu(t, { $ }, { onAction: (id, ctx) => actions.push([id, ctx.tile]) });
   const open = () => {
     opener.focus();
     tile.open(30, 40, { tile: 1, letter: 'B' });
@@ -226,7 +236,7 @@ test('disposing the tile menu closes it and releases its event subscriptions', (
   const subscriptions = [[doc, 'pointerdown'], [win, 'blur'], [menu, 'keydown'], [menu, 'click']];
   const counts = () => subscriptions.map(([target, type]) => target.listenerCount(type));
   const before = counts();
-  const tile = TileUi.createTileMenu({ doc, win, menuEl: menu, ui: Ui, onAction: assert.fail });
+  const tile = tileMenu(t, { $ }, { onAction: assert.fail });
   tile.open(30, 40, { tile: 1, letter: 'B' });
   tile.dispose();
   assert.equal(menu.hidden, true);
@@ -241,10 +251,15 @@ test('folder rail column and autoplay menus toggle, update choices and dismiss',
   const { doc, $ } = viewer(t);
   const posted = [];
   let onEnd = 'off';
-  const rail = FolderRail.create({
-    doc, post: (message) => posted.push(message), toast: assert.fail,
+  const lifetime = new AbortController();
+  t.after(() => lifetime.abort());
+  const model = new Session.FolderRail({
+    port: new Session.FolderRailWire((message) => posted.push(message)), toast: assert.fail, onEnd: () => onEnd, time: () => 0,
+  });
+  const rail = FolderRailView.mount({
+    doc, rail: model, signal: lifetime.signal,
     label: (value) => ({ off: 'Off', next: 'Play next in folder' })[value],
-    getOnEnd: () => onEnd,
+    onEnd: () => onEnd,
     setOnEnd: (value) => { onEnd = value; rail.refreshOnEnd(); },
   });
   rail.show();
@@ -311,8 +326,11 @@ function controlsViewer(t) {
   const panel = $('panel');
   const buttons = { cog: $('cog'), rate: $('rate'), stepPrev: $('prevSize'), stepNext: $('nextSize') };
   const state = { rate: 1, stepSize: 1 };
-  const controls = Controls.create({
-    panel, buttons, sheet: $('sheet'), bar: $('bar'), get: () => state,
+  const life = new AbortController();
+  t.after(() => life.abort());
+  const controls = PlayerPanels.create({
+    panel, buttons, sheet: $('sheet'), bar: $('bar'), get: () => state, signal: life.signal,
+    picture: require('../../media/picture'), rangeDrag: RangeDrag,
     act: { stepSize: (value) => { state.stepSize = value; } },
   });
   function expect(label, opener) {

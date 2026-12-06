@@ -2,7 +2,7 @@
 /* exported VpeRangeDrag */
 
 const VpeRangeDrag = {
-  bindSeek(input, { preview, finish, commit, mapPointer, mapValue }) {
+  bindSeek(input, { preview, finish, commit, mapPointer, mapValue, signal }) {
     let pending = null;
     const readValue = () => {
       const mapped = mapValue ? mapValue(input.value) : Number(input.value);
@@ -18,7 +18,7 @@ const VpeRangeDrag = {
         pending = readValue();
         preview(pending);
       }
-    }, mapPointer ? { mapPointer } : undefined);
+    }, { mapPointer, signal });
     input.addEventListener('input', () => {
       const frame = readValue();
       if (drag.dragging()) {
@@ -27,7 +27,7 @@ const VpeRangeDrag = {
       } else {
         commit(frame);
       }
-    });
+    }, { signal });
     return drag;
   },
 
@@ -76,7 +76,7 @@ const VpeRangeDrag = {
     }
 
     input.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || input.disabled || Number(input.max) <= Number(input.min)) return;
+      if (opts?.signal?.aborted || e.button !== 0 || input.disabled || Number(input.max) <= Number(input.min)) return;
       e.preventDefault();
       if (pointerId !== null) return;
       pointerId = e.pointerId;
@@ -89,7 +89,8 @@ const VpeRangeDrag = {
       input.addEventListener('lostpointercapture', finish);
       move(e);
       onStart();
-    });
+    }, { signal: opts?.signal });
+    opts?.signal?.addEventListener('abort', () => stop(), { once: true });
 
     return { dragging: () => pointerId !== null, stop };
   },

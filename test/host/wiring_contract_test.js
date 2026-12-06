@@ -2,7 +2,7 @@
 const { finish } = require('../lib/finish');
 const { transport } = require('../../media/dist/playback-core');
 // node test/run.js unit --grep wiring_contract: static wiring-completeness checks for the unified viewer.
-// Ensures interactive elements rendered by src/unified-html.js + src/bar.js and host message handlers in
+// Ensures interactive elements rendered by src/unified-html.js + media/ui/PlayerBar.tsx and host message handlers in
 // src/unified-session.js stay wired in media/, and catches leftover mockup stubs and demo data in media/player-ui.js.
 const assert = require('assert');
 const fs = require('fs');
@@ -13,17 +13,16 @@ const { createPageSession } = require('./fakes/page-session');
 const ROOT = path.join(__dirname, '..', '..');
 const MEDIA = path.join(ROOT, 'media');
 
-const mediaJs = fs.readdirSync(MEDIA)
-  .filter((f) => f.endsWith('.js'))
-  .map((f) => fs.readFileSync(path.join(MEDIA, f), 'utf8'))
-  .join('\n');
+const sourcesIn = (dir, re) => fs.readdirSync(dir).filter((f) => re.test(f))
+  .map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n');
+const mediaJs = `${sourcesIn(MEDIA, /\.js$/)}\n${sourcesIn(path.join(MEDIA, 'ui'), /\.tsx?$/)}`;
 const senderSrc = mediaJs + '\n' + fs.readdirSync(path.join(MEDIA, 'session'))
   .filter((f) => f.endsWith('.ts'))
   .map((f) => fs.readFileSync(path.join(MEDIA, 'session', f), 'utf8'))
   .join('\n');
 
 { // Every interactive control ID (<button id="...">, <input id="...">, <select id="...">) emitted by unifiedHtml()
-  // must be referenced somewhere in media/*.js (no orphaned UI controls).
+  // must be referenced somewhere in media/*.js or the views in media/ui/ (no orphaned UI controls).
   const html = unifiedHtml({
     cspSource: 'vscode-webview://x',
     uri: (p) => `https://x/${p}`,
@@ -62,7 +61,7 @@ const senderSrc = mediaJs + '\n' + fs.readdirSync(path.join(MEDIA, 'session'))
 }
 
 { // Behaviour, not source text: the ⚙ panel's Live transcode actions post to the host (a mock-up stub would only
-  // change local prefs). The real controller is mounted on the production markup with a VpeControls that records the
+  // change local prefs). The real controller is mounted on the production markup with panels that record the
   // actions it is handed, and each action is run.
   const S = require('../../media/player-state');
   const PUI = require('../../media/player-ui');
@@ -80,9 +79,9 @@ const senderSrc = mediaJs + '\n' + fs.readdirSync(path.join(MEDIA, 'session'))
   const saved = Object.fromEntries(Object.keys(GLOBALS).map((k) => [k, Object.getOwnPropertyDescriptor(global, k)]));
   Object.assign(global, GLOBALS);
   try {
-    const Controls = require('../../media/controls');
+    const { PlayerPanels } = require('../../media/dist/webview-ui');
     /** @type {any} */ let act = null;
-    const recording = { ...Controls, create: (o) => { act = o.act; return Controls.create(o); } };
+    const recording = { create: (/** @type {any} */ o) => { act = o.act; return PlayerPanels.create(o); } };
     const engine = createFakeEngine();
     const host = createFakeHost({ clips: engine.clips });
     const ui = PUI.create({ transport,
@@ -91,13 +90,14 @@ const senderSrc = mediaJs + '\n' + fs.readdirSync(path.join(MEDIA, 'session'))
       platform: createFakePlatform(),
       widgets: {
         VpeUi: require('../../media/ui-primitives'),
-        VpeControls: recording, VpeFolderRail: require('../../media/folder-rail'), VpeCtxMenu: require('../../media/ctxmenu'),
+        VpePanels: recording,
         VpeAbLoop: require('../../media/abloop'), VpeAutoplay: require('../../media/autoplay'), VpeTime: require('../../media/timefmt'),
+        VpeRangeDrag: require('../../media/range-drag'),
         VpeWebviewUi: require('../../media/dist/webview-ui'),
         VpeSession: require('../../media/dist/session-core'),
       },
     });
-    assert.ok(act, 'player-ui.js hands VpeControls its actions');
+    assert.ok(act, 'player-ui.js hands the panels their actions');
     const calls = { setTranscode: 'off', setTranscodeMaxBitrate: 8, setTranscodeResolution: 720, saveTranscodeResolution: 1080 };
     for (const [fn, arg] of Object.entries(calls)) {
       assert.strictEqual(typeof act[fn], 'function', `${fn} is a ⚙ panel action`);

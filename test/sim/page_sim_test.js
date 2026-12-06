@@ -75,11 +75,11 @@ test('timer owner: the first stack frame outside the harness, also in a checkout
     'Error',
     `    at G.setTimeout (${at('test/sim/page.js')}:226:40)`,
     `    at ${at('test/lib/virtual-clock.js')}:80:5`,
-    `    at toast (${at('media/controls.js')}:32:15)`,
+    `    at toast (${at('media/folder-rail.js')}:32:15)`,
   ].join('\n');
-  assert.strictEqual(ownerOf(stack), 'media/controls.js');
-  const spaced = 'Error\n    at toast (/home/x/My Projects/vpe/media/controls.js:32:15)\n    at /tmp/a b/c.js:1:2';
-  assert.ok(ownerOf(spaced).endsWith('My Projects/vpe/media/controls.js'), ownerOf(spaced));
+  assert.strictEqual(ownerOf(stack), 'media/folder-rail.js');
+  const spaced = 'Error\n    at toast (/home/x/My Projects/vpe/media/folder-rail.js:32:15)\n    at /tmp/a b/c.js:1:2';
+  assert.ok(ownerOf(spaced).endsWith('My Projects/vpe/media/folder-rail.js'), ownerOf(spaced));
   assert.ok(ownerOf('Error\n    at /tmp/a b/c.js:1:2').endsWith('a b/c.js'));
 });
 
@@ -1282,6 +1282,26 @@ test('dispose: the hide timer of a toast does not outlive the page', () => {
     page.dispose();
     leaks = page.leaks();
   });
+  expectOr(!leaks.timers && !leaks.frames, `left after dispose: ${JSON.stringify(leaks)}`, leaks);
+});
+
+test('dispose during a speed drag: the drag ends and the page gives back every listener', () => {
+  let left = null;
+  let leaks = null;
+  withPage('speed-drag-dispose', { clips: [A30] }, (page) => {
+    page.open().settle();
+    const $ = (id) => page.doc.getElementById(id);
+    $('rate').click();
+    const slider = $('speedSlider');
+    page.dom.setRect(slider, { left: 0, top: 400, width: 375, height: 4 });
+    slider.fire('pointerdown', { button: 0, pointerId: 9, clientX: 300, clientY: 402 });
+    assert.ok(page.ui.dragState && slider.hasPointerCapture(9), 'the drag started');
+    assert.ok(Math.abs(page.ui.getPrefs().rate - 1) > 1e-9, `the drag moved the speed: ${page.ui.getPrefs().rate}`);
+    page.dispose();
+    left = page.listenerDiff();
+    leaks = page.leaks();
+  });
+  assert.deepStrictEqual(left, [], 'dispose gives back every listener, the drag\'s too');
   expectOr(!leaks.timers && !leaks.frames, `left after dispose: ${JSON.stringify(leaks)}`, leaks);
 });
 

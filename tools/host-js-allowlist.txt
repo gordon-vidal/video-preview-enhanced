@@ -3,7 +3,6 @@
 src/agent-instructions.js
 src/associations.js
 src/avi.js
-src/bar.js
 src/burst.js
 src/clipexport.js
 src/clipmovie.js

@@ -42,3 +42,13 @@ export type { VsCodePagePlatformOptions, VisibilitySource } from './VsCodePagePl
 export type { PageState, TimerPort } from './PageStateStore';
 export type { FolderHandoffOffer, HandoffId } from './FolderHandoff';
 export { sharedPrefsOf } from './PagePrefs';
+export { FolderRail } from './FolderRail';
+export type { FolderRailConfig, FolderRailDeps, FolderRailRow, FolderRailState, FolderHoverCard } from './FolderRail';
+export { FolderRailWire, folderRailEventOf } from './FolderRailWire';
+export type {
+  FolderRailCarry, FolderRailEvent, FolderRailLayout, FolderRailPrefs, FolderMetaPatch, FolderDirection, IFolderRailPort,
+} from './FolderRailWire';
+export {
+  fmtDuration, fmtSize, fmtModified, colText, filterEntries, posText, capsuleShown, clampWidth, hoverLines,
+} from './FolderRailFormat';
+export type { FolderColumn, FolderEntry, FolderEntryKind, FolderMeta } from './FolderRailFormat';

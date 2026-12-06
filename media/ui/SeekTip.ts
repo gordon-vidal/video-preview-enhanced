@@ -51,6 +51,19 @@ export class SeekTip implements SeekScrubSink {
     if (pt) this.render(info, pt, true);
   }
 
+  /** A label of its own at the pointer, as an A–B pin drag shows. */
+  showLabel(text: string, clientX: number): void {
+    const { tip, seek } = this.o;
+    const r = seek.getBoundingClientRect();
+    tip.textContent = text;
+    tip.style.left = `${this.o.mapper.clampTipX(clientX - r.left, r.width)}px`;
+    tip.hidden = false;
+  }
+
+  hideLabel(): void {
+    this.o.tip.hidden = true;
+  }
+
   hide(immediate: boolean): void {
     this.o.tip.hidden = true;
     this.o.onHide?.(immediate);

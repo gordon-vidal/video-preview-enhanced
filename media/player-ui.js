@@ -57,18 +57,6 @@
   const nextTimeMode = (/** @type {number} */ m) => /** @type {import('./session/contracts').TimeMode} */ (((Number(m) || 0) + 1) % 3);
 
   /**
-   * @param {{ f: number, t: number, dur: number, fps: number, nFrames: number, mode: number, live?: boolean,
-   *   fmtClock: (s: number) => string, fmtTimecode: (f: number, fps: number) => string }} o
-   * @returns {{ now: string, dur: string }}
-   */
-  function timeReadout(o) {
-    if (o.live) return { now: o.fmtClock(o.t), dur: '· LIVE' };
-    if (o.mode === 1 && o.fps) return { now: o.fmtTimecode(o.f, o.fps), dur: `/ ${o.fmtTimecode(o.nFrames, o.fps)}` };
-    if (o.mode === 2) return { now: `frame ${o.f + 1}`, dur: `/ ${o.nFrames || '?'}` };
-    return { now: o.fmtClock(o.t), dur: `/ ${o.fmtClock(o.dur)}` };
-  }
-
-  /**
    * @param {number} frame
    * @param {number} fps
    * @param {number} mode
@@ -94,125 +82,40 @@
   }
 
   /**
-   * Uses the `onclick` property: a page swaps one handler later, and Node tests call onclick().
-   * @param {[any, () => void, boolean?][]} entries
-   * @param {(el: any, fn: (e?: any) => void) => void} [on]
-   */
-  function bindButtons(entries, on) {
-    for (const [el, run, stop] of entries) {
-      if (!el) continue;
-      const fn = stop ? (/** @type {any} */ e) => { if (e && e.stopPropagation) e.stopPropagation(); run(); } : () => run();
-      if (on) on(el, fn); else el.onclick = fn;
-    }
-  }
-
-  /**
-   * @param {any} VpeControls
+   * @param {any} text the step helpers of media/ui/playerText.ts
    * @param {any} prefs
    * @param {number} dir
    * @param {{ step: (frames: number) => void, skip: (seconds: number) => void }} go
    */
-  function stepBy(VpeControls, prefs, dir, go) {
-    const a = VpeControls.stepAmount(VpeControls.stepSizeOf(prefs));
+  function stepBy(text, prefs, dir, go) {
+    const a = text.stepAmount(text.stepSizeOf(prefs));
     if (a.n) go.step(dir * a.n); else go.skip(dir * a.s);
-  }
-
-  /**
-   * @param {any[]} badges
-   * @param {(badge: any) => void} open
-   * @param {(el: any, type: string, fn: (e: any) => void) => void} [listen]
-   */
-  function bindStepBadges(badges, open, listen) {
-    for (const b of badges) {
-      if (!b) continue;
-      const fn = (/** @type {any} */ e) => { e.stopPropagation(); open(b); };
-      if (listen) listen(b, 'click', fn); else b.addEventListener('click', fn);
-    }
-  }
-
-  /** @param {{ f: number, t: number }} snap @param {number} n frames @param {number} dur seconds */
-  const pinPercent = (snap, n, dur) => (n > 1 ? snap.f / (n - 1) * 100 : dur ? snap.t / dur * 100 : 0);
-
-  /**
-   * @param {any} VpeAbLoop
-   * @param {{ a: any, b: any, seek: any, tip?: any }} els
-   * @param {{ ready: () => boolean, n: () => number, fps: () => number, dur: () => number,
-   *   mapper?: import('./ui/SeekBarMapper').SeekBarMapper,
-   *   tipLabel: (snap: { f: number, t: number }) => string,
-   *   commit: (which: 'a' | 'b', snap: { f: number, t: number }) => void, end: () => void, signal?: AbortSignal }} src
-   */
-  function bindAbPins(VpeAbLoop, els, src) {
-    const mapper = src.mapper || null;
-    for (const which of /** @type {('a' | 'b')[]} */ (['a', 'b'])) {
-      const pin = els[which];
-      if (!pin) continue;
-      VpeAbLoop.bindPin(pin, which, {
-        signal: src.signal,
-        rect: () => els.seek.getBoundingClientRect(),
-        n: () => (src.ready() ? src.n() : 0),
-        fps: () => (src.ready() ? src.fps() : 0),
-        dur: () => (src.ready() ? src.dur() : 0),
-        ...(mapper ? {
-          mapPointer: (/** @type {number} */ clientX, /** @type {{ left: number, width: number }} */ rect) => {
-            if (!src.ready()) return { f: 0, t: 0, percent: 0 };
-            const pt = mapper.fromClientX(clientX, rect, { frames: src.n(), fps: src.fps(), duration: src.dur() });
-            return pt ? { f: pt.frame ?? 0, t: pt.time, percent: pt.percent } : { f: 0, t: 0, percent: 0 };
-          },
-        } : {}),
-        move(/** @type {string} */ w, /** @type {{ f: number, t: number, percent?: number }} */ snap, /** @type {number} */ clientX) {
-          if (!src.ready()) return;
-          const n = src.n();
-          const pct = typeof snap.percent === 'number' ? snap.percent : pinPercent(snap, n, src.dur());
-          pin.style.left = `${pct}%`;
-          if (!els.tip) return;
-          const r = els.seek.getBoundingClientRect();
-          els.tip.textContent = `${w.toUpperCase()} ${src.tipLabel(snap)}${n ? ` · #${snap.f + 1}` : ''}`;
-          const tipX = mapper ? mapper.clampTipX(clientX - r.left, r.width) : Math.max(30, Math.min(r.width - 30, clientX - r.left));
-          els.tip.style.left = `${tipX}px`;
-          els.tip.hidden = false;
-        },
-        commit(/** @type {'a' | 'b'} */ w, /** @type {{ f: number, t: number }} */ snap) {
-          if (src.ready()) src.commit(w, snap);
-        },
-        end: () => src.end(),
-      });
-    }
-  }
-
-  /** @param {any} btn @param {any} VpePicture @param {string} mode @param {string} [scope] */
-  function pictureButton(btn, VpePicture, mode, scope) {
-    if (!btn) return;
-    const nx = VpePicture.next(mode);
-    btn.dataset.mode = mode;
-    btn.title = `Picture size: ${VpePicture.name(mode)} (${VpePicture.WORDS[mode]})${scope ? `, ${scope}` : ''}. Click for ${VpePicture.name(nx)}  Z`;
-    btn.setAttribute('aria-label', `Picture size: ${VpePicture.name(mode)}. Next: ${VpePicture.name(nx)}`);
   }
 
   /** @param {{ title: string, sub: string, rows: string[][] }} d */
   const copyInfoText = (d) => [d.title, d.sub, ...d.rows.map(([k, v]) => `${k}: ${v}`)].join('\n');
 
   /**
-   * @param {any} VpeCtxMenu
-   * @param {{ menu: any, container?: any, getState: () => any, beforeOpen?: () => void, actions: Record<string, () => void>,
-   *   signal?: AbortSignal }} o
+   * Null without the platform's folders or the page's rail markup (a URL, an image sequence).
+   * @param {{ VpeSession?: any, VpeWebviewUi?: any }} W @param {any} doc @param {{ folderRail: boolean }} caps
+   * @param {{ post: (m: any) => void, toast: (t: string) => void, getOnEnd: () => string, setOnEnd: (m: string) => void,
+   *   label: (m: string) => string, time: () => number, cfg?: any, signal: AbortSignal }} o
+   * @returns {{ go(d: 1 | -1, auto?: boolean): void, adopt(c: any): void, onMessage(m: unknown): void, setCompare(on: boolean): void,
+   *   refreshOnEnd(): void, isOpen(): boolean, open(): void, show(): void, close(): void, toggle(): void, snapshot(): unknown } | null}
    */
-  function createContextMenu(VpeCtxMenu, o) {
-    /** @type {any} */
-    const env = { menu: o.menu, getState: o.getState, beforeOpen: o.beforeOpen, signal: o.signal,
-      run: (/** @type {string} */ a) => { if (o.actions[a]) o.actions[a](); } };
-    if (o.container) env.container = o.container;
-    return VpeCtxMenu.create(env);
+  function createFolderRail(W, doc, caps, o) {
+    if (!caps.folderRail || !doc.getElementById('rail')) return null;
+    const S = W.VpeSession, U = W.VpeWebviewUi;
+    if (typeof S?.FolderRail !== 'function' || typeof U?.FolderRailView !== 'function') {
+      throw new Error('player-ui: the Folder Rail (media/dist/session-core.js, media/dist/webview-ui.js) is required');
+    }
+    const rail = new S.FolderRail({ port: new S.FolderRailWire(o.post), toast: o.toast, onEnd: o.getOnEnd, time: o.time, config: o.cfg });
+    return U.FolderRailView.mount({ doc, rail, signal: o.signal, onEnd: o.getOnEnd, setOnEnd: o.setOnEnd, label: o.label });
   }
 
-  /** @param {any} VpeFolderRail @param {any} doc @param {any} opts */
-  function createFolderRail(VpeFolderRail, doc, opts) {
-    if (!VpeFolderRail || !doc.getElementById('rail')) return null;
-    return VpeFolderRail.create({ doc, ...opts });
-  }
-
-  /** @param {any} rail @param {(m: any) => void} post @param {number} d */
-  function goNeighbour(rail, post, d) {
-    if (rail) rail.go(d); else post({ type: 'neighbour', d });
+  /** @param {{ go(d: 1 | -1): void } | null} rail @param {{ folderRail: boolean }} caps @param {(m: any) => void} post @param {1 | -1} d */
+  function goNeighbour(rail, caps, post, d) {
+    if (rail) rail.go(d); else if (caps.folderRail) post({ type: 'neighbour', d });
   }
 
   /** @param {string} dock @param {number} px @param {number} py @param {number} w @param {number} h */
@@ -349,7 +252,7 @@
    *   engine: EngineAdapter,
    *   host: HostAdapter,
    *   transport?: typeof import('./playback/transport'),
-   *   widgets?: { VpeControls?: any, VpeFolderRail?: any, VpeCtxMenu?: any, VpeAbLoop?: any, VpeAutoplay?: any,
+   *   widgets?: { VpePanels?: any, VpeAbLoop?: any, VpeAutoplay?: any,
    *     VpeTime?: any, VpePicture?: any, VpeModes?: any, VpePlayerUiTiles?: any, VpePlayerUiInput?: any, CompareGrid?: any,
    *     VpePlayerUiTools?: any, VpePlayerUiLifecycle?: any, VpeReducedResNotice?: any, VpeSlowNotice?: any,
    *     VpeRangeDrag?: any },
@@ -383,11 +286,11 @@
     const doc = env.doc;
     const win = /** @type {any} */ (env.win || doc.defaultView || globalThis);
     const transport = /** @type {typeof import('./playback/transport')} */ (env.transport ?? win.VpePlayback?.transport);
-    const GLOBAL_WIDGETS = ['VpeUi', 'VpeControls', 'VpeFolderRail', 'VpeCtxMenu', 'VpeAbLoop', 'VpeAutoplay', 'VpeTime', 'VpePicture',
+    const GLOBAL_WIDGETS = ['VpeUi', 'VpeAbLoop', 'VpeAutoplay', 'VpeTime', 'VpePicture',
       'VpeModes', 'VpePlayerUiTiles', 'VpePlayerUiInput', 'CompareGrid', 'VpePlayerUiTools', 'VpePlayerUiLifecycle',
       'VpeReducedResNotice', 'VpeSlowNotice', 'VpeRangeDrag', 'VpeSession', 'VpeWebviewUi'];
     const W = /** @type {any} */ ({ ...Object.fromEntries(GLOBAL_WIDGETS.map((k) => [k, win[k]])), ...(env.widgets || {}) });
-    for (const k of ['VpeUi', 'VpeControls', 'VpeFolderRail', 'VpeCtxMenu', 'VpeAbLoop', 'VpeAutoplay']) {
+    for (const k of ['VpeUi', 'VpeAbLoop', 'VpeAutoplay']) {
       if (!W[k]) throw new Error(`player-ui: widget ${k} is missing`);
     }
     const session = env.session;
@@ -397,8 +300,9 @@
     if (!env.inputAdapter && typeof W.VpeWebviewUi?.DesktopInputAdapter !== 'function') {
       throw new Error('player-ui: DesktopInputAdapter (media/dist/webview-ui.js) is required');
     }
-    const UI_PRIM = W.VpeUi;
-    const ICONS = UI_PRIM.ICONS;
+    const UI = W.VpeWebviewUi;
+    const Panels = W.VpePanels || UI.PlayerPanels;
+    const ICONS = W.VpeUi.ICONS;
     const Tiles = W.VpePlayerUiTiles && W.CompareGrid ? W.VpePlayerUiTiles : null;
     const Grid = W.CompareGrid || null;
     const Input = W.VpePlayerUiInput || null;
@@ -410,34 +314,7 @@
     const stageEl = need('stage'), barEl = need('bar');
     const cellsEl = $('cells') || stageEl.appendChild(Object.assign(doc.createElement('div'), { id: 'cells' }));
     const splitterEl = $('splitter'), dividerEl = $('divider');
-    const seekEl = need('seek'), nowEl = $('now'), durEl = $('dur'), timeEl = $('time'), tipEl = $('tip');
-    const timeLetterEl = $('timeLetter')
-      || (timeEl && nowEl && nowEl.parentNode === timeEl ? timeEl.insertBefore(doc.createElement('span'), nowEl) : null);
-    if (timeLetterEl) {
-      timeLetterEl.setAttribute('id', 'timeLetter');
-      timeLetterEl.className = 'who';
-      timeLetterEl.setAttribute('aria-hidden', 'true');
-    }
-    const tracksBtn = $('tracks'), cmpBtn = need('startCompareBtn');
-    const playBtn = need('play'), prevBtn = need('prev'), nextBtn = need('next');
-    const prevSize = $('prevSize'), nextSize = $('nextSize');
-    const muteBtn = $('mute'), volEl = $('volume'), rateBtn = $('rate'), rateReset = $('rateReset');
-    const cogBtn = need('cog'), infoBtn = need('infoBtn'), picBtn = $('picBtn'), fullBtn = $('full');
-    const setABtn = $('setABtn'), setBBtn = $('setBBtn'), abMarks = $('abMarks'), abA = $('abA'), abB = $('abB');
     const tileMenuEl = $('menu') || doc.body.appendChild(Object.assign(doc.createElement('div'), { id: 'menu', hidden: true }));
-
-    const cmpGroupEl = $('cmpGroup');
-    const barButton = (/** @type {string} */ id) => {
-      let b = $(id);
-      if (!b) { b = doc.createElement('button'); b.id = id; b.hidden = true; }
-      return b;
-    };
-    const spotBtn = barButton('spotlightBtn');
-    const gridBtn = barButton('gridBtn');
-    const splitBtn = barButton('splitBtn');
-    const swapBtn = barButton('swapBtn');
-    const syncBtn = barButton('syncBtn');
-    const cmpPanelBtn = barButton('cmpBtn');
 
     /** @type {(() => void)[]} */
     const cleanups = [];
@@ -460,6 +337,50 @@
     /** @type {import('./ui/DesktopInputAdapter').IInputAdapter} */
     const inputAdapter = env.inputAdapter || new W.VpeWebviewUi.DesktopInputAdapter();
     cleanups.push(() => inputAdapter.dispose());
+    /** @type {Record<import('./ui/barView').BarButton, (button: HTMLElement) => void>} */
+    const barPress = {
+      capture: () => act.capture(), split: () => act.layout(tab().layout === 'split' ? 'grid' : 'split'),
+      spotlight: () => act.layout('spotlight'), grid: () => act.layout('grid'), swap: () => act.swap(), sync: () => act.sync(),
+      comparePanel: (b) => controls.toggle('cmp', b), play: () => act.playPause(), prev: () => act.stepButton(-1),
+      next: () => act.stepButton(1), prevSize: (b) => controls.toggle('step', b), nextSize: (b) => controls.toggle('step', b),
+      mute: () => act.mute(), time: () => act.cycleTime(), setA: () => act.setA(), setB: () => act.setB(),
+      remoteLive: (b) => controls.toggle('transcode', b), tracks: (b) => controls.toggle('subs', b), info: () => act.info(),
+      rate: (b) => controls.toggle('speed', b), rateReset: () => act.rateSet(1), settings: (b) => controls.toggle('main', b),
+      picture: () => act.cyclePicture(), fullscreen: () => act.fullscreen(),
+    };
+    const bar = W.VpeWebviewUi.PlayerBar.mount({
+      root: barEl, win, input: inputAdapter, picture: W.VpePicture,
+      rangeDrag: W.VpeRangeDrag || null,
+      format: {
+        clock: (sec) => clockText(sec),
+        timecode: (f, rate) => (W.VpeTime ? W.VpeTime.fmtTimecode(f, rate) : String(f)),
+      },
+      thumbnails: typeof engine.thumbnail === 'function' ? {
+        show: (sec, canvas, scrubbing) => /** @type {any} */ (engine).thumbnail(tab().clockId || tab().tiles[0], sec, canvas, scrubbing),
+        leave: (immediate) => { if (typeof engine.thumbnailLeave === 'function') engine.thumbnailLeave(immediate); },
+      } : null,
+      actions: {
+        press: (name, button) => barPress[name](button),
+        sibling: (dir) => (dir < 0 ? act.prevVideo() : act.nextVideo()),
+        volume: (v) => act.volume(v),
+        volumeWheel: (dir) => {
+          if (!hasAudio(tab().soundId)) return false;
+          act.volumeStep(dir * 0.05);
+          return true;
+        },
+        rateWheel: (dir, fine) => {
+          if (fine) setRate(prefs.rate + dir * UI.SPEED_STEP);
+          else setRate(UI.presetRate(prefs.rate, dir));
+          controls.peek('speed', bar.el.rate);
+        },
+        seek: (f) => act.seek(f),
+        seekPreview: () => render({ skipCells: true }),
+        seekFinish: () => render(),
+        setMark: (which, f) => act.setMarkAt(which, f),
+        markEnd: () => render(),
+      },
+    });
+    cleanups.push(() => bar.dispose());
     const PLACEHOLDERS = [['action', 'Overlay action'], ['noticeAction', 'Notice action'],
       ['noticeSettings', 'Notice settings'], ['noticeHide', 'Hide this notice']];
     const namePlaceholders = () => {
@@ -491,8 +412,8 @@
       }
       cleanups.push(() => mo.disconnect());
     }
-    const rawToast = $('toast') ? W.VpeControls.createToast($('toast'), announce, signal) : announce;
-    const flashPlay = $('playFlash') ? W.VpeControls.createPlayFlash($('playFlash'), stageEl) : () => {};
+    const rawToast = $('toast') ? UI.createToast($('toast'), announce, signal) : announce;
+    const flashPlay = $('playFlash') ? UI.createPlayFlash($('playFlash'), stageEl) : () => {};
 
     let ws = env.initial && Array.isArray(env.initial.tabs) ? env.initial : S.createWorkspaceState(env.initial || {});
     const pagePlatform = env.platform;
@@ -517,10 +438,9 @@
     /** @type {any} */ let subsSettings = null;
     /** @type {any} */ let frameExport = null;
     /** @type {any} */ let overlay = null;
-    const liveChipEl = $('remoteLiveBtn');
     /** @param {string} text @param {number} [ms] */
     const showToast = (text, ms) => {
-      if (notices && notices.shouldSuppressToast(text, { liveChipVisible: !!(liveChipEl && !liveChipEl.hidden) })) return;
+      if (notices && notices.shouldSuppressToast(text, { liveChipVisible: !bar.el.remoteLive.hidden })) return;
       rawToast(text, ms);
     };
     /** @param {string} text @param {number} [ms] */
@@ -588,8 +508,6 @@
         }),
       });
     };
-    /** @type {any} */ let seekDrag = null;
-    /** @type {any} */ let volDrag = null;
     let disposed = false;
     const tab = () => S.getTab(ws);
     const fps = () => tab().fps || 24;
@@ -961,7 +879,7 @@
       if (controls) controls.refresh();
       if (!silent) toast(`Autoplay: ${W.VpeAutoplay.label(m)}`);
     };
-    const rail = createFolderRail(W.VpeFolderRail, doc, {
+    const rail = createFolderRail(W, doc, pagePlatform.capabilities, {
       signal,
       toast,
       post: (/** @type {any} */ m) => postHost(m),
@@ -1000,83 +918,38 @@
     };
     let selId = /** @type {string | null} */ (null);
     const selected = () => { const t = tab(); return selId && t.tiles.includes(selId) ? selId : (t.clockId || t.tiles[0]); };
-    const switchRow = UI_PRIM.switchRow;
-    const segmentedRow = UI_PRIM.segmentedRow;
-    const preactPanels = () => {
-      const ui = /** @type {any} */ (globalThis).VpeWebviewUi;
-      return ui && typeof ui.renderComparePanel === 'function' ? ui : null;
-    };
-    const mountPanel = (/** @type {(c: Element, p: any) => void} */ renderFn, /** @type {any} */ props) => {
-      const host = doc.createElement('div');
-      renderFn(host, props);
-      const f = doc.createDocumentFragment();
-      while (host.firstChild) f.appendChild(host.firstChild);
-      return f;
-    };
     const cmpViews = {
       cmp: {
         label: 'Compare', button: 'cmp',
         render: (/** @type {any} */ _s, /** @type {any} */ k) => {
           const t = tab();
-          const preact = preactPanels();
-          if (preact) {
-            const multi = t.tiles.length >= 2;
-            const ui = multi ? S.deriveUi(t) : null;
-            return mountPanel(preact.renderComparePanel, {
-              rows: compareRows(S, t, engine.getClip).map((r) => {
-                const marks = [r.clock ? 'clock' : '', r.sound ? 'sound' : ''].filter(Boolean);
-                return {
-                  id: r.id, letter: r.letter, name: r.name,
-                  value: `${r.clock ? '⏱ ' : ''}${r.sound && !prefs.muted ? '🔊 ' : ''}${r.offText}`,
-                  ariaLabel: `${r.letter}: ${r.name}, offset ${r.offLong}${marks.length ? `, ${marks.map((m) => (m === 'clock' ? 'sets the clock' : 'sound on')).join(', ')}` : ''}`,
-                };
-              }),
-              addValue: t.tiles.length < t.maxVideos ? `${t.tiles.length} of ${t.maxVideos}` : null,
-              capture: t.capture,
-              multi,
-              layoutModes: t.tiles.length === 2 ? [['spotlight', 'Spotlight'], ['grid', 'Grid'], ['split', 'Split']] : [['spotlight', 'Spotlight'], ['grid', 'Equal Grid']],
-              layout: ui ? ui.effectiveLayout : '',
-              showSwap: t.tiles.length === 2,
-              syncMode: t.syncMode,
-              keepLetter: letterOf(t, t.clockId || t.tiles[0]),
-              onOpenVideo: (/** @type {string} */ id) => { selId = id; k.show('cmpVid'); },
-              onAdd: () => { k.close(false); act.pickVideo(); },
-              onCapture: () => { act.capture(); k.render(); },
-              onLayout: (/** @type {string} */ m) => { act.layout(m); k.render(); },
-              onSwap: () => { act.swap(); k.render(); },
-              onSync: () => { act.sync(); k.render(); },
-              onLeave: () => { k.close(false); act.leaveCompare(); },
-            });
-          }
-          const f = doc.createDocumentFragment();
-          f.appendChild(k.heading('Videos'));
-          for (const r of compareRows(S, t, engine.getClip)) {
-            const marks = [r.clock ? 'clock' : '', r.sound ? 'sound' : ''].filter(Boolean);
-            const b = k.btn('row cvid', r.name, () => { selId = r.id; k.show('cmpVid'); }, {
-              value: `${r.clock ? '⏱ ' : ''}${r.sound && !prefs.muted ? '🔊 ' : ''}${r.offText}`, chev: true,
-              aria: { 'aria-label': `${r.letter}: ${r.name}, offset ${r.offLong}${marks.length ? `, ${marks.map((m) => (m === 'clock' ? 'sets the clock' : 'sound on')).join(', ')}` : ''}` },
-            });
-            const ltr = k.el('span', 'ltr', r.letter);
-            ltr.setAttribute('aria-hidden', 'true');
-            b.insertBefore(ltr, b.firstChild);
-            f.appendChild(b);
-          }
-          if (t.tiles.length < t.maxVideos) {
-            f.appendChild(k.btn('row', 'Add video…', () => { k.close(false); act.pickVideo(); }, { icon: ICONS.plus, value: `${t.tiles.length} of ${t.maxVideos}` }));
-          }
-          f.appendChild(switchRow(k, 'Open new videos here', t.capture, () => { act.capture(); k.render(); }, { icon: ICONS.plus, kbd: 'Shift+D' }));
-          f.appendChild(k.el('div', 'sep'));
-          if (t.tiles.length >= 2) {
-            const ui = S.deriveUi(t);
-            const modes = t.tiles.length === 2 ? [['spotlight', 'Spotlight'], ['grid', 'Grid'], ['split', 'Split']] : [['spotlight', 'Spotlight'], ['grid', 'Equal Grid']];
-            f.appendChild(segmentedRow(k, 'Layout', modes, ui.effectiveLayout, (/** @type {string} */ m) => { act.layout(m); k.render(); }, 'Layout'));
-            if (t.tiles.length === 2) f.appendChild(k.btn('row', 'Swap sides', () => { act.swap(); k.render(); }, { icon: ICONS.swap, kbd: 'X' }));
-            f.appendChild(switchRow(k, 'Sync offsets on tiles', t.syncMode, () => { act.sync(); k.render(); }));
-            f.appendChild(k.el('div', 'sep'));
-            const keep = letterOf(t, t.clockId || t.tiles[0]);
-            f.appendChild(k.btn('row', 'Leave compare', () => { k.close(false); act.leaveCompare(); }, { icon: ICONS.leave, value: `keep ${keep}`, aria: { 'aria-label': `Leave compare, keep ${keep}` } }));
-          }
-          return f;
+          const multi = t.tiles.length >= 2;
+          const ui = multi ? S.deriveUi(t) : null;
+          return UI.h(UI.ComparePanel, {
+            rows: compareRows(S, t, engine.getClip).map((r) => {
+              const marks = [r.clock ? 'clock' : '', r.sound ? 'sound' : ''].filter(Boolean);
+              return {
+                id: r.id, letter: r.letter, name: r.name,
+                value: `${r.clock ? '⏱ ' : ''}${r.sound && !prefs.muted ? '🔊 ' : ''}${r.offText}`,
+                ariaLabel: `${r.letter}: ${r.name}, offset ${r.offLong}${marks.length ? `, ${marks.map((m) => (m === 'clock' ? 'sets the clock' : 'sound on')).join(', ')}` : ''}`,
+              };
+            }),
+            addValue: t.tiles.length < t.maxVideos ? `${t.tiles.length} of ${t.maxVideos}` : null,
+            capture: t.capture,
+            multi,
+            layoutModes: t.tiles.length === 2 ? [['spotlight', 'Spotlight'], ['grid', 'Grid'], ['split', 'Split']] : [['spotlight', 'Spotlight'], ['grid', 'Equal Grid']],
+            layout: ui ? ui.effectiveLayout : '',
+            showSwap: t.tiles.length === 2,
+            syncMode: t.syncMode,
+            keepLetter: letterOf(t, t.clockId || t.tiles[0]),
+            onOpenVideo: (/** @type {string} */ id) => { selId = id; k.show('cmpVid'); },
+            onAdd: () => { k.close(false); act.pickVideo(); },
+            onCapture: () => { act.capture(); k.render(); },
+            onLayout: (/** @type {string} */ m) => { act.layout(m); k.render(); },
+            onSwap: () => { act.swap(); k.render(); },
+            onSync: () => { act.sync(); k.render(); },
+            onLeave: () => { k.close(false); act.leaveCompare(); },
+          });
         },
       },
       cmpVid: {
@@ -1086,67 +959,30 @@
           const t = tab();
           const id = selected();
           const r = compareRows(S, t, engine.getClip).find((x) => x.id === id) || compareRows(S, t, engine.getClip)[0];
-          const preact = preactPanels();
-          if (preact) {
-            return mountPanel(preact.renderCompareVideoPanel, {
-              letter: r.letter, name: r.name, offText: r.offText, offLong: r.offLong, unit: r.offset.unit,
-              hasOffset: !!r.offset.v, clock: r.clock, sound: r.sound, hasAudio: hasAudio(r.id),
-              showSwap: t.tiles.length === 2,
-              enlargeLabel: t.layout === 'spotlight' && t.spotlightId === r.id ? 'Back to grid' : 'Enlarge tile',
-              onBack: () => k.show('cmp'),
-              onNudge: (/** @type {number} */ dir) => { act.nudge(r.id, dir); k.render(); },
-              onUnit: (/** @type {string} */ u) => { act.offsetUnit(r.id, u); k.render(); },
-              onReset: () => { act.resetOffset(r.id); k.render(); },
-              onClock: () => { act.setClock(r.id); k.render(); },
-              onSound: () => { act.setSound(r.id); k.render(); },
-              onSwap: () => { act.swap(); k.render(); },
-              onEnlarge: () => { act.enlarge(r.id); k.render(); },
-              onReplace: () => { k.close(false); act.replace(r.id); },
-              onRemove: () => { k.show('cmp'); act.removeTile(r.id); },
-            });
-          }
-          const f = doc.createDocumentFragment();
-          f.appendChild(k.head(`${r.letter} ${r.name}`, 'cmp'));
-          f.appendChild(k.heading('Offset'));
-          const top = k.el('div', 'speedTop');
-          const minus = k.btn('big', null, () => { act.nudge(r.id, -1); k.render(); }, { aria: { 'aria-label': `${r.letter} earlier` } });
-          const plus = k.btn('big', null, () => { act.nudge(r.id, 1); k.render(); }, { aria: { 'aria-label': `${r.letter} later` } });
-          minus.textContent = '−';
-          plus.textContent = '+';
-          const readout = k.el('div', 'readout off', r.offText);
-          readout.setAttribute('aria-label', `Offset of ${r.letter}: ${r.offLong}`);
-          top.append(minus, readout, plus);
-          f.appendChild(top);
-          const unitRow = k.el('div', 'row static');
-          unitRow.appendChild(k.el('span', 'grow', 'Unit'));
-          const seg = k.el('div', 'seg');
-          seg.setAttribute('role', 'group');
-          seg.setAttribute('aria-label', `Offset unit of ${r.letter}`);
-          for (const [u, label] of [['frames', 'Frames'], ['ms', 'Time ms']]) {
-            seg.appendChild(k.btn('chip', label, () => { act.offsetUnit(r.id, u); k.render(); }, { aria: { 'aria-pressed': String(r.offset.unit === u) } }));
-          }
-          unitRow.appendChild(seg);
-          f.appendChild(unitRow);
-          if (r.offset.v) f.appendChild(k.btn('link', 'Reset offset', () => { act.resetOffset(r.id); k.render(); }, { aria: { 'aria-label': `Reset the offset of ${r.letter}` } }));
-          f.appendChild(k.el('div', 'sep'));
-          f.appendChild(switchRow(k, `${r.letter} sets the clock`, r.clock, () => { act.setClock(r.id); k.render(); }));
-          if (hasAudio(r.id)) f.appendChild(switchRow(k, `Sound from ${r.letter}`, r.sound, () => { act.setSound(r.id); k.render(); }));
-          else f.appendChild(k.btn('row', `No audio track in ${r.letter}`, () => {}, { aria: { 'aria-disabled': 'true' } }));
-          f.appendChild(k.el('div', 'sep'));
-          if (t.tiles.length === 2) f.appendChild(k.btn('row', 'Swap sides', () => { act.swap(); k.render(); }, { icon: ICONS.swap, kbd: 'X' }));
-          f.appendChild(k.btn('row', t.layout === 'spotlight' && t.spotlightId === r.id ? 'Back to grid' : 'Enlarge tile', () => { act.enlarge(r.id); k.render(); }));
-          f.appendChild(k.btn('row', 'Replace video…', () => { k.close(false); act.replace(r.id); }));
-          f.appendChild(k.btn('row', 'Remove from compare', () => { k.show('cmp'); act.removeTile(r.id); }, { icon: ICONS.close }));
-          return f;
+          return UI.h(UI.CompareVideoPanel, {
+            letter: r.letter, name: r.name, offText: r.offText, offLong: r.offLong, unit: r.offset.unit,
+            hasOffset: !!r.offset.v, clock: r.clock, sound: r.sound, hasAudio: hasAudio(r.id),
+            showSwap: t.tiles.length === 2,
+            enlargeLabel: t.layout === 'spotlight' && t.spotlightId === r.id ? 'Back to grid' : 'Enlarge tile',
+            onBack: () => k.show('cmp'),
+            onNudge: (/** @type {number} */ dir) => { act.nudge(r.id, dir); k.render(); },
+            onUnit: (/** @type {string} */ u) => { act.offsetUnit(r.id, u); k.render(); },
+            onReset: () => { act.resetOffset(r.id); k.render(); },
+            onClock: () => { act.setClock(r.id); k.render(); },
+            onSound: () => { act.setSound(r.id); k.render(); },
+            onSwap: () => { act.swap(); k.render(); },
+            onEnlarge: () => { act.enlarge(r.id); k.render(); },
+            onReplace: () => { k.close(false); act.replace(r.id); },
+            onRemove: () => { k.show('cmp'); act.removeTile(r.id); },
+          });
         },
       },
       subs: {
         label: 'Subtitles',
         render: (/** @type {any} */ _s, /** @type {any} */ k) => {
-          const ui = /** @type {any} */ (W.VpeWebviewUi);
           Promise.resolve().then(() => renderSubs());
-          if (!subs || !ui || typeof ui.renderSubtitlePanel !== 'function') return doc.createDocumentFragment();
-          return mountPanel(ui.renderSubtitlePanel, {
+          if (!subs) return null;
+          return UI.h(UI.SubtitlePanel, {
             mode: k.popover() ? 'popover' : 'page',
             view: subs.state.peek(),
             onBack: () => k.show('main'),
@@ -1178,14 +1014,20 @@
         tool('Codec X-ray', 'Codec X-ray', 'Shift+X', st.xray, () => insp.toggleXray()),
       ];
     };
-    controls = W.VpeControls.create({
+    controls = Panels.create({
       signal,
+      picture: W.VpePicture,
+      rangeDrag: W.VpeRangeDrag || /** @type {any} */ (globalThis).VpeRangeDrag || null,
       panel: need('panel'),
       sheet: need('sheet'),
       bar: barEl,
       onShow: () => { if (ctxMenu) ctxMenu.close(false); if (tileMenu) tileMenu.close(); },
       onHide: () => { if (subs) subs.endPreview(); renderSubs(); },
-      buttons: { cog: cogBtn, info: infoBtn, rate: rateBtn, tracks: tracksBtn, cmp: cmpPanelBtn, stepPrev: prevSize, stepNext: nextSize, remoteLive: liveChipEl },
+      buttons: {
+        cog: bar.el.settings, info: bar.el.info, rate: bar.el.rate, tracks: bar.el.tracks, cmp: bar.el.comparePanel,
+        stepPrev: bar.el.prevSize, stepNext: bar.el.nextSize, remoteLive: bar.el.remoteLive,
+      },
+      markOpen: (el, open) => bar.setOpen(el, open),
       views: cmpViews,
       get: () => {
         const t = tab();
@@ -1207,7 +1049,7 @@
           tools: [
             ...(isUrl ? [] : [
               isMulti
-                ? { id: 'compare', label: 'Compare', note: `${t.tiles.length} videos`, on: true, keepOpen: true, run: () => controls.show('cmp', cmpPanelBtn) }
+                ? { id: 'compare', label: 'Compare', note: `${t.tiles.length} videos`, on: true, keepOpen: true, run: () => controls.show('cmp', bar.el.comparePanel) }
                 : { id: 'compare', label: t.capture ? 'Pause Compare capture' : 'Start Compare', key: 'Shift+D', on: t.capture, run: () => act.capture() },
             ]),
             ...(rail ? [{ id: 'rail', label: rail.isOpen() ? 'Close Folder Rail' : 'Open Folder Rail', on: rail.isOpen(), run: () => { rail.toggle(); render(); } }] : []),
@@ -1248,7 +1090,7 @@
         };
       },
       act: {
-        stepSize: (/** @type {string} */ v) => { prefs.stepSize = v; drawBar(); controls.refresh(); toast(`Step buttons: ${W.VpeControls.stepName(v)}`); },
+        stepSize: (/** @type {string} */ v) => { prefs.stepSize = v; drawBar(); controls.refresh(); toast(`Step buttons: ${UI.stepName(v)}`); },
         loop: () => act.loop(),
         setPlayOnOpen: (/** @type {boolean} */ value) => {
           prefs.autoplay = value;
@@ -1261,7 +1103,7 @@
         // The panel stays as it is while the slider owns the pointer: a redraw would end the drag.
         setRate: (/** @type {number} */ r) => setRate(r, false),
         pickRate: (/** @type {number} */ r) => setRate(r),
-        stepRate: (/** @type {number} */ d) => setRate(prefs.rate + d * W.VpeControls.SPEED_STEP),
+        stepRate: (/** @type {number} */ d) => setRate(prefs.rate + d * UI.SPEED_STEP),
         setTranscode: (/** @type {string} */ m) => { prefs.transcodeMode = m; postHost({ type: 'transcodePref', mode: m }); controls.refresh(); toast(`Live transcode: ${m}`); },
         setTranscodeMaxBitrate: (/** @type {number} */ r) => { prefs.transcodeMaxBitrate = r; postHost({ type: 'transcodePref', maxBitrateMbps: r }); controls.refresh(); },
         setTranscodeResolution: (/** @type {number} */ h) => { prefs.transcodeRes = h; postHost({ type: 'transcodeResolution', clipId: tab().clockId || tab().tiles[0], height: h }); controls.refresh(); },
@@ -1289,28 +1131,31 @@
       },
     });
 
-    // ctxmenu.js listens on the document itself: a second opener here would open the menu twice.
-    ctxMenu = createContextMenu(W.VpeCtxMenu, {
+    // PlayerMenu listens on the document itself: a second opener here would open the menu twice.
+    /** @type {Record<string, () => void>} */
+    const menuActions = {
+      playPause: () => act.playPause(), loop: () => act.loop(), setA: () => markAB('a', true), setB: () => markAB('b', true),
+      clearAB: () => act.clearAB(), copyFrame: () => act.copyFrame(), saveFrame: () => act.saveFrame(),
+      copyTime: () => act.copyTime(), startCompare: () => act.capture(),
+      addToCompare: () => { if (tab().capture) act.pickVideo(); else act.capture(); },
+      keys: () => controls.openSheet(bar.el.settings), cog: () => controls.show('main', bar.el.settings),
+    };
+    ctxMenu = new W.VpeWebviewUi.PlayerMenu({
       signal,
       menu: need('ctxmenu'),
-      container: env.container || doc.body,
+      bar: barEl,
+      stage: stageEl,
+      run: (/** @type {string} */ a) => menuActions[a](),
       getState: () => {
         const t = tab();
         return { ready: true, playing: t.playing, loop: onEndNow() === 'loop', abSet: ab.isSet(), file: true, compareOpen: t.tiles.length >= 2 };
       },
       beforeOpen: () => { controls.closeAll(false); if (tileMenu) tileMenu.close(); },
-      actions: {
-        playPause: () => act.playPause(), loop: () => act.loop(), setA: () => markAB('a', true), setB: () => markAB('b', true),
-        clearAB: () => act.clearAB(), copyFrame: () => act.copyFrame(), saveFrame: () => act.saveFrame(),
-        copyTime: () => act.copyTime(), startCompare: () => act.capture(),
-        addToCompare: () => { if (tab().capture) act.pickVideo(); else act.capture(); },
-        keys: () => controls.openSheet(cogBtn), cog: () => controls.show('main', cogBtn),
-      },
     });
 
     if (Tiles) {
-      tileMenu = Tiles.createTileMenu({
-        doc, win, menuEl: tileMenuEl, ui: UI_PRIM,
+      tileMenu = new W.VpeWebviewUi.TileMenu({
+        menu: tileMenuEl, signal,
         onAction: (/** @type {string} */ a, /** @type {any} */ c) => {
           const id = idOfVid.get(c.tile);
           if (!id || !tab().tiles.includes(id)) return;
@@ -1326,13 +1171,12 @@
             case 'remove': act.removeTile(id); break;
             case 'add': act.pickVideo(); break;
             case 'leave': act.leaveCompare(); break;
-            case 'keys': controls.openSheet(cogBtn); break;
-            case 'settings': controls.show('main', cogBtn); break;
+            case 'keys': controls.openSheet(bar.el.settings); break;
+            case 'settings': controls.show('main', bar.el.settings); break;
             default: break;
           }
         },
       });
-      cleanups.push(() => tileMenu.dispose());
     }
     const openTileMenu = (/** @type {string} */ id, /** @type {number} */ x, /** @type {number} */ y) => {
       const t = tab();
@@ -1347,7 +1191,7 @@
     };
 
     function setRate(/** @type {number} */ r, refresh = true) {
-      run([{ type: 'setRate', rate: W.VpeControls.clampRate(r) }], { render: { skipCells: true } });
+      run([{ type: 'setRate', rate: UI.clampRate(r) }], { render: { skipCells: true } });
       if (refresh) controls.refresh();
     }
     function setPicture(/** @type {string} */ m) {
@@ -1409,24 +1253,21 @@
         // The decoders hear it before the N synchronous tile canvas redraws.
         run([{ type: 'togglePlay' }], { render: { skipCells: true } });
         const t = tab();
-        playBtn.classList.toggle('playing', t.playing);
-        const playLabel = `${t.playing ? 'Pause' : 'Play'}${t.tiles.length >= 2 ? ' all' : ''}`;
-        playBtn.setAttribute('aria-label', playLabel);
-        playBtn.title = `${playLabel}  Space`;
+        paintBar();
         flashPlay(t.playing);
       },
       skip: (/** @type {number} */ sec) => tp.seek(tab().frame + Math.round(sec * fps())),
       skipKey: (/** @type {number} */ sec) => { act.skip(sec); toast(`${sec > 0 ? '+' : ''}${sec} s`); },
       jump: (/** @type {{ dir: number, shift?: boolean }} */ o) => jumpBy(o.shift ? JUMP.shift : JUMP.arrow, o.dir),
-      stepButton: (/** @type {number} */ dir) => stepBy(W.VpeControls, stepPrefs(), dir, { step: (n) => tp.step(n), skip: (sec) => act.skip(sec) }),
+      stepButton: (/** @type {number} */ dir) => stepBy(UI, stepPrefs(), dir, { step: (n) => tp.step(n), skip: (sec) => act.skip(sec) }),
       home: () => tp.seek(0),
       end: () => tp.seek(tab().maxFrame, { pause: true }),
       seekTenth: (/** @type {number} */ n) => {
         const pt = seekMapper.fromFraction(n / 10, seekTimeline());
         if (pt && pt.frame !== undefined) tp.seek(pt.frame);
       },
-      rateStep: (/** @type {number} */ d) => { setRate(prefs.rate + d * W.VpeControls.SPEED_STEP); toast(W.VpeControls.speedText ? W.VpeControls.speedText(prefs.rate) : `${prefs.rate}×`); },
-      rateSet: (/** @type {number} */ r) => { setRate(r); toast(W.VpeControls.speedText ? W.VpeControls.speedText(prefs.rate) : `${prefs.rate}×`); },
+      rateStep: (/** @type {number} */ d) => { setRate(prefs.rate + d * UI.SPEED_STEP); toast(UI.speedText(prefs.rate)); },
+      rateSet: (/** @type {number} */ r) => { setRate(r); toast(UI.speedText(prefs.rate)); },
       volumeStep: (/** @type {number} */ d) => { act.volume(prefs.volume + d); toast(`Volume ${Math.round(prefs.volume * 100)}%`); },
       copyTime: () => {
         if (frameExport) { frameExport.copyTimestamp(); return; }
@@ -1491,7 +1332,7 @@
       },
       scopes: () => { if (!insp) return false; insp.cycleScopes(); return true; },
       fullscreen: () => run([{ type: 'toggleFullscreen' }]),
-      info: () => controls.toggle('info', infoBtn),
+      info: () => controls.toggle('info', bar.el.info),
       keys: () => controls.toggleSheet(),
       gotoBox: () => { if (gotoBox) gotoBox.open(); else return false; return true; },
       /** Esc closes the innermost open thing; false when nothing is open, so the key goes to VS Code. */
@@ -1580,7 +1421,7 @@
         toast(`Sound from ${letterOf(tab(), id)}`);
       },
       toggleStats: (/** @type {string} */ id) => run([{ type: 'toggleTileStats', clipId: id }]),
-      openTile: (/** @type {string} */ id) => { selId = id; controls.show('cmpVid', cmpPanelBtn); },
+      openTile: (/** @type {string} */ id) => { selId = id; controls.show('cmpVid', bar.el.comparePanel); },
       replace: (/** @type {string} */ id) => run([{ type: 'pickReplacement', clipId: id }]),
       leaveCompare: () => {
         const t = tab();
@@ -1592,8 +1433,8 @@
       zoomAt: (/** @type {number} */ factor, /** @type {number} */ cx, /** @type {number} */ cy) => zoomAt(factor, cx, cy),
       resetView: () => run([{ type: 'resetPicture' }]),
       pickVideo: () => run([{ type: 'pickVideo' }]),
-      nextVideo: () => goNeighbour(rail, postHost, 1),
-      prevVideo: () => goNeighbour(rail, postHost, -1),
+      nextVideo: () => goNeighbour(rail, pagePlatform.capabilities, postHost, 1),
+      prevVideo: () => goNeighbour(rail, pagePlatform.capabilities, postHost, -1),
     };
     const openPicker = () => { if (rail) rail.open(); else act.pickVideo(); };
     /** @type {Record<string, (...a: any[]) => any>} */
@@ -1606,127 +1447,6 @@
     }
     keyTable.skip = (/** @type {number} */ sec) => act.skipKey(sec);
     keyTable.fullscreen = (/** @type {any} */ _arg, /** @type {any} */ e) => { if (!e || !e.repeat) act.fullscreen(); };
-
-    const onClick = (/** @type {any} */ el, /** @type {(e?: any) => void} */ fn) => listen(el, 'click', fn);
-    bindButtons([
-      [cmpBtn, act.capture, true], [splitBtn, () => act.layout(tab().layout === 'split' ? 'grid' : 'split'), true],
-      [spotBtn, () => act.layout('spotlight'), true], [gridBtn, () => act.layout('grid'), true], [swapBtn, act.swap, true],
-      [syncBtn, act.sync, true], [cmpPanelBtn, () => controls.toggle('cmp', cmpPanelBtn), true],
-      [playBtn, act.playPause, true], [prevBtn, () => act.stepButton(-1), true], [nextBtn, () => act.stepButton(1), true],
-      [muteBtn, act.mute, true], [timeEl, act.cycleTime, true], [setABtn, act.setA, true], [setBBtn, act.setB, true],
-      [cogBtn, () => controls.toggle('main', cogBtn), true], [infoBtn, act.info, true],
-      [rateBtn, () => controls.toggle('speed', rateBtn), true], [tracksBtn, () => controls.toggle('subs', tracksBtn), true],
-      [picBtn, act.cyclePicture, true], [fullBtn, act.fullscreen, true],
-      [liveChipEl, () => controls.toggle('transcode', liveChipEl), true],
-    ], onClick);
-    bindStepBadges([prevSize, nextSize], (b) => controls.toggle('step', b), (el, type, fn) => listen(el, type, fn));
-    listen(prevBtn, 'contextmenu', (/** @type {MouseEvent} */ e) => {
-      if (!single()) return;
-      e.preventDefault(); e.stopPropagation(); act.prevVideo();
-    });
-    listen(nextBtn, 'contextmenu', (/** @type {MouseEvent} */ e) => {
-      if (!single()) return;
-      e.preventDefault(); e.stopPropagation(); act.nextVideo();
-    });
-    if (volEl) listen(volEl, 'input', () => act.volume(Number(volEl.value)));
-    // Pointer and key values go through seekMapper so a click or drag commits the hover tip's frame.
-    const mapSeekPointer = (/** @type {number} */ clientX, /** @type {{ left: number, width: number }} */ rect) => {
-      const pt = seekMapper.fromClientX(clientX, rect, seekTimeline());
-      return pt && pt.frame !== undefined ? pt.frame : NaN;
-    };
-    const mapSeekValue = (/** @type {string | number} */ value) => {
-      const pt = seekMapper.fromValue(value, seekTimeline());
-      return pt && pt.frame !== undefined ? pt.frame : NaN;
-    };
-    const RangeDrag = W.VpeRangeDrag || null;
-    seekDrag = RangeDrag ? RangeDrag.bindSeek(seekEl, {
-      preview: (/** @type {number} */ f) => { if (!thumbCanvas) act.seek(f); else render({ skipCells: true }); },
-      finish: () => render(),
-      commit: (/** @type {number} */ f) => act.seek(f),
-      mapPointer: mapSeekPointer,
-      mapValue: mapSeekValue,
-    }) : null;
-    if (!seekDrag) {
-      // Without RangeDrag, still prevent native range thumb-geometry clicks so pointer mapping matches the hover tip.
-      listen(seekEl, 'pointerdown', (/** @type {PointerEvent} */ e) => {
-        if (e.button !== 0 || seekEl.disabled) return;
-        const frame = mapSeekPointer(e.clientX, seekEl.getBoundingClientRect());
-        if (!Number.isFinite(frame)) return;
-        e.preventDefault();
-        seekEl.focus({ preventScroll: true });
-        seekEl.value = String(frame);
-        act.seek(frame);
-      });
-      listen(seekEl, 'input', () => {
-        const frame = mapSeekValue(seekEl.value);
-        if (Number.isFinite(frame)) act.seek(frame);
-      });
-    }
-    volDrag = RangeDrag && volEl ? RangeDrag.bind(volEl) : null;
-    if (volDrag && W.VpeControls.holdVolumeOpen) W.VpeControls.holdVolumeOpen(volEl);
-    cleanups.push(() => { if (seekDrag) seekDrag.stop(); if (volDrag) volDrag.stop(); });
-    if (rateReset) {
-      listen(rateReset, 'click', (/** @type {MouseEvent} */ e) => {
-        e.stopPropagation();
-        const had = doc.activeElement === rateReset;
-        act.rateSet(1);
-        if (had && rateBtn) rateBtn.focus();
-      });
-    }
-    if (volEl && RangeDrag) {
-      cleanups.push(RangeDrag.wheelStep(volEl, (/** @type {number} */ dir) => {
-        if (!hasAudio(tab().soundId)) return false;
-        act.volumeStep(dir * 0.05);
-      }));
-    }
-    if (W.VpeAbLoop.bindPin) {
-      bindAbPins(W.VpeAbLoop, { a: abA, b: abB, seek: seekEl, tip: tipEl }, {
-        signal,
-        ready: () => true,
-        n: () => tab().maxFrame + 1,
-        fps,
-        dur: () => tab().maxFrame / fps(),
-        mapper: seekMapper,
-        tipLabel: (snap) => clockText(snap.t),
-        commit: (w, snap) => act.setMarkAt(w, snap.f),
-        end: () => { if (tipEl) tipEl.hidden = true; render(); },
-      });
-    }
-
-    /** @type {any} */
-    let thumbCanvas = null;
-    if (tipEl && typeof engine.thumbnail === 'function') {
-      thumbCanvas = doc.createElement('canvas');
-      thumbCanvas.className = 'seek-thumb';
-      thumbCanvas.hidden = true;
-      thumbCanvas.setAttribute('aria-hidden', 'true');
-      if (tipEl.parentNode) tipEl.parentNode.insertBefore(thumbCanvas, tipEl);
-      cleanups.push(() => { if (thumbCanvas.parentNode) thumbCanvas.parentNode.removeChild(thumbCanvas); });
-    }
-    const seekTip = tipEl ? new W.VpeWebviewUi.SeekTip({
-      seek: seekEl, tip: tipEl, mapper: seekMapper,
-      getInfo: () => {
-        const t = tab();
-        return { frames: t.maxFrame + 1, fps: fps(), duration: t.maxFrame / fps(), letter: t.tiles.length >= 2 ? letterOf(t, t.clockId) : undefined, formatTime: clockText };
-      },
-      onPoint: thumbCanvas ? (/** @type {number} */ sec, /** @type {boolean} */ scrubbing, /** @type {{ px: number }} */ place) => {
-        thumbCanvas.hidden = false;
-        thumbCanvas.style.left = `${place.px}px`;
-        /** @type {any} */ (engine).thumbnail(tab().clockId || tab().tiles[0], sec, thumbCanvas, scrubbing);
-      } : undefined,
-      onHide: (/** @type {boolean} */ immediate) => {
-        if (thumbCanvas) thumbCanvas.hidden = true;
-        if (typeof engine.thumbnailLeave === 'function') engine.thumbnailLeave(immediate);
-      },
-    }) : null;
-    const rateWheel = (/** @type {1 | -1} */ dir, /** @type {boolean} */ fine) => {
-      const C = W.VpeControls;
-      if (fine) setRate(prefs.rate + dir * C.SPEED_STEP);
-      else setRate(C.presetRate ? C.presetRate(prefs.rate, dir) : prefs.rate + dir * C.SPEED_STEP);
-      controls.peek('speed', rateBtn);
-    };
-    const seekHover = inputAdapter.bindBar({ seek: seekEl, rate: rateBtn, win },
-      { scrub: seekTip || { showAt() {}, showValue() {}, hide() {} }, rateWheel });
 
     /** @type {{ x: number, y: number, w: number, h: number } | null} */
     let lastSplitPic = null;
@@ -1787,7 +1507,7 @@
         if (prev !== null && t.removeConfirmId && idOfVid.get(prev) === t.removeConfirmId) act.disarmRemove();
       },
       openMenu: (/** @type {number} */ tile, /** @type {number} */ x, /** @type {number} */ y) => {
-        // One video: ctxmenu.js's own document listener opens the player menu.
+        // One video: PlayerMenu's own document listener opens the player menu.
         if (!tileMenu || tab().tiles.length < 2) return false;
         const id = idOfVid.get(tile);
         if (!id) return false;
@@ -1887,7 +1607,7 @@
       onAutoPause: () => tp.setPlaying(false),
       onAutoResume: () => tp.setPlaying(true),
       onHideCleanup: () => {
-        if (seekHover) seekHover.cancel(true);
+        if (bar.scrub) bar.scrub.cancel(true);
         if (tileDrag) tileDrag.cancel();
         if (wheelPan) wheelPan.cancel();
       },
@@ -1989,7 +1709,7 @@
             get activeElement() { return doc.activeElement; },
             addEventListener() {}, removeEventListener() {},
           },
-          win, noticeEl, playBtnEl: playBtn,
+          win, noticeEl, playBtnEl: bar.el.play,
           reducedResHelper: W.VpeReducedResNotice || undefined, slowHelper: W.VpeSlowNotice || undefined,
           onAction: (/** @type {string} */ id, /** @type {any} */ detail) => postHost({ type: 'action', id, ...(detail || {}) }),
           onDismiss: () => persist(),
@@ -2004,7 +1724,7 @@
         callout = Tools.createCalloutController({
           doc, el: calloutEl, onAnnounce: announce,
           place: (/** @type {any} */ el) => {
-            const r = cmpBtn.getBoundingClientRect ? cmpBtn.getBoundingClientRect() : null;
+            const r = bar.el.capture.getBoundingClientRect();
             if (r && r.width) {
               el.style.left = `${Math.max(8, r.right - el.offsetWidth)}px`;
               el.style.top = `${Math.max(8, r.top - el.offsetHeight - 8)}px`;
@@ -2012,7 +1732,7 @@
             const e = engine();
             if (!e) return undefined;
             e.showTopLayer(el);
-            const stop = e.positionAnchored(cmpBtn, el, { placement: 'top-end', offset: 8 });
+            const stop = e.positionAnchored(bar.el.capture, el, { placement: 'top-end', offset: 8 });
             return () => { stop(); e.hideTopLayer(el); };
           },
         });
@@ -2085,7 +1805,7 @@
     }
     function subsToggle() {
       if (subs.state.peek().ccVisible) { subs.toggle(); return; }
-      if (controls.view() === 'subs') controls.close(true); else controls.show('subs', cogBtn);
+      if (controls.view() === 'subs') controls.close(true); else controls.show('subs', bar.el.settings);
     }
     /** @param {{ top: number, height: number }} pic */
     function subsLift(pic) {
@@ -2155,7 +1875,7 @@
       /** @type {any} */
       const shared = {};
       if (p.volume !== undefined) shared.volume = p.volume;
-      if (p.rate !== undefined) shared.rate = W.VpeControls.clampRate(p.rate);
+      if (p.rate !== undefined) shared.rate = UI.clampRate(p.rate);
       inSession(() => session.handleHostEvent({ type: 'prefs', prefs: shared }), { kind: 'prefs' });
       // Order: the subtitle look redraws the bar, which reads the session rate and volume.
       if (subsSettings && (p.subSize !== undefined || p.subBg !== undefined)) {
@@ -2708,64 +2428,35 @@
       }
     }
 
-    function drawBar() {
+    /** @type {any} */
+    let barUi = null;
+    /** @returns {import('./ui/barView').BarFacts} */
+    function barFacts() {
       const t = tab();
+      const ui = barUi || (barUi = S.deriveUi(t, stageSize()));
       const multi = t.tiles.length > 1;
-      if (rateBtn) {
-        const sp = W.VpeControls.speedText ? W.VpeControls.speedText(prefs.rate) : `${prefs.rate}×`;
-        rateBtn.textContent = sp;
-        rateBtn.setAttribute('aria-label', `Speed ${sp}`);
-      }
-      if (rateReset) rateReset.hidden = Math.abs(prefs.rate - 1) < 1e-6;
-      if (picBtn && W.VpePicture) pictureButton(picBtn, W.VpePicture, t.picMode, multi ? 'all videos' : '');
-      else if (picBtn) picBtn.dataset.mode = t.picMode;
-      if (tracksBtn) {
-        const cc = subs ? subs.state.peek() : null;
-        tracksBtn.hidden = multi || !cc || !cc.ccVisible;
-        const label = cc && cc.ccVisible ? (cc.ccOn ? `Subtitles on: ${cc.ccLabel}` : 'Subtitles off') : 'Subtitles';
-        tracksBtn.classList.toggle('on', !!(cc && cc.ccOn));
-        tracksBtn.setAttribute('aria-label', label);
-        tracksBtn.title = `${label}  C`;
-      }
-      const blocked = soundBlocked();
-      if (unmutePill) unmutePill.hidden = !(t.playing && blocked);
-      if (muteBtn) {
-        const noAudio = !hasAudio(t.soundId);
-        muteBtn.disabled = noAudio;
-        if (volEl) volEl.disabled = noAudio;
-        if (muteBtn.parentElement) muteBtn.parentElement.classList.toggle('no-audio', noAudio);
-        if (noAudio) {
-          muteBtn.classList.toggle('muted', true);
-          muteBtn.removeAttribute('aria-pressed');
-          muteBtn.setAttribute('aria-label', 'No audio track');
-          muteBtn.title = 'No audio track';
-        } else {
-          muteBtn.classList.toggle('muted', prefs.muted || blocked);
-          muteBtn.setAttribute('aria-pressed', String(prefs.muted || blocked));
-          const from = multi ? ` (sound from ${letterOf(t, t.soundId)})` : '';
-          muteBtn.setAttribute('aria-label', blocked ? 'Click to unmute' : `${prefs.muted ? 'Unmute' : 'Mute'}${from}`);
-          muteBtn.title = blocked ? 'Click to unmute' : `${prefs.muted ? 'Unmute' : 'Mute'}${from}  M`;
-        }
-      }
-      if (volEl) volEl.value = String(prefs.muted ? 0 : prefs.volume);
-      if (prevSize && nextSize) W.VpeControls.drawStepBadges([prevSize, nextSize], W.VpeControls.stepSizeOf(stepPrefs()));
-      if (setABtn && setBBtn) W.VpeControls.drawRangeButtons(setABtn, setBBtn, ab);
-      if (abMarks && abA && abB) W.VpeControls.drawRangeMarks(abMarks, abA, abB, ab.marks(t.maxFrame / fps()));
-      if (liveChipEl && typeof W.VpeControls.remoteChipState === 'function') {
-        const tc = typeof /** @type {any} */ (engine).transcodeInfo === 'function'
-          ? /** @type {any} */ (engine).transcodeInfo(t.clockId || t.tiles[0]) : null;
-        const remote = !!(tc && tc.stream && tc.stream.linkAdaptive);
-        const st = W.VpeControls.remoteChipState({
-          remote, active: !!tc, height: tc && tc.transcode && tc.transcode.h, transcode: tc && tc.transcode,
-        });
-        liveChipEl.hidden = !st.visible;
-        if (st.visible) {
-          liveChipEl.textContent = st.text;
-          liveChipEl.title = st.title;
-          liveChipEl.setAttribute('aria-label', st.ariaLabel);
-          liveChipEl.classList.toggle('adapting', !!st.adapting);
-        }
-      }
+      const cc = subs ? subs.state.peek() : null;
+      const tc = typeof /** @type {any} */ (engine).transcodeInfo === 'function'
+        ? /** @type {any} */ (engine).transcodeInfo(t.clockId || t.tiles[0]) : null;
+      return {
+        playing: t.playing, tiles: t.tiles.length,
+        clockLetter: multi ? letterOf(t, t.clockId) : undefined, soundLetter: multi ? letterOf(t, t.soundId) : undefined,
+        frame: t.frame, maxFrame: t.maxFrame, fps: fps(), timeMode: prefs.timeMode,
+        live: !multi && !!(/** @type {any} */ (engine.getClip(t.tiles[0]) || {}).live),
+        rate: prefs.rate, picMode: t.picMode,
+        subs: cc ? { visible: !!cc.ccVisible, on: !!cc.ccOn, label: cc.ccLabel } : null,
+        hasAudio: hasAudio(t.soundId), muted: prefs.muted, audioBlocked: soundBlocked(), volume: prefs.volume,
+        stepSize: UI.stepSizeOf(stepPrefs()), range: { a: ab.a !== null, b: ab.b !== null }, marks: ab.marks(t.maxFrame / fps()),
+        remote: tc ? { remote: !!(tc.stream && tc.stream.linkAdaptive), active: true, height: tc.transcode && tc.transcode.h, transcode: tc.transcode } : null,
+        layout: ui.effectiveLayout, showSplit: ui.showSplitBtn, showSync: ui.showSyncBtn, syncMode: t.syncMode,
+        capture: t.capture, captureTitle: ui.captureTitle, captureLabel: ui.captureLabel,
+      };
+    }
+    const paintBar = () => bar.update(barFacts());
+
+    function drawBar() {
+      paintBar();
+      if (unmutePill) unmutePill.hidden = !(tab().playing && soundBlocked());
       pagePlatform.publishPrefs(playbackPrefsNow());
       checkTileSize();
     }
@@ -2773,7 +2464,7 @@
     function syncCapsule(/** @type {boolean} */ isMulti) {
       const folderCap = $('folderCap');
       if (folderCap && isMulti) folderCap.hidden = true;
-      if (rail && typeof rail.setCompare === 'function') rail.setCompare(isMulti);
+      if (rail) rail.setCompare(isMulti);
     }
 
     function drawSplitter(/** @type {any} */ t, /** @type {any} */ ui) {
@@ -2799,7 +2490,6 @@
       splitterEl.setAttribute('aria-valuetext', `Spotlight ${pct}%`);
     }
 
-    let lastCmpBtnKey = '';
     let capCalloutSeen = false;
     function syncCaptureCallout(/** @type {boolean} */ want) {
       if (!callout) return;
@@ -2858,56 +2548,8 @@
       }
       syncCaptureCallout(ui.showCaptureBanner);
 
-      const layoutBtn = (/** @type {any} */ b, /** @type {boolean} */ show, /** @type {boolean} */ on) => {
-        b.hidden = !show;
-        b.classList.toggle('active', on);
-        b.setAttribute('aria-pressed', String(on));
-      };
-      layoutBtn(spotBtn, ui.isMulti, ui.effectiveLayout === 'spotlight');
-      layoutBtn(gridBtn, ui.isMulti, ui.effectiveLayout === 'grid');
-      layoutBtn(splitBtn, ui.showSplitBtn, ui.effectiveLayout === 'split');
-      swapBtn.hidden = ui.n !== 2;
-      cmpPanelBtn.hidden = !ui.isMulti;
-      if (cmpGroupEl) cmpGroupEl.hidden = !ui.isMulti;
-      layoutBtn(syncBtn, ui.showSyncBtn, t.syncMode);
-      cmpBtn.classList.toggle('cap-on', t.capture);
-      cmpBtn.title = ui.captureTitle;
-      cmpBtn.setAttribute('aria-pressed', String(t.capture));
-      const cmpKey = `${t.capture ? 1 : 0}|${ui.captureLabel}`;
-      if (cmpKey !== lastCmpBtnKey) {
-        lastCmpBtnKey = cmpKey;
-        cmpBtn.innerHTML = t.capture
-          ? `<span class="cap-pulse"></span><span>${esc(ui.captureLabel)}</span>`
-          : `${ICONS.compare}<span>${esc(ui.captureLabel)}</span>`;
-      }
-
-      const isLive = !ui.isMulti && !!(/** @type {any} */ (engine.getClip(t.tiles[0]) || {}).live);
-      seekEl.disabled = isLive;
-      seekEl.max = String(t.maxFrame);
-      const dragging = !!(seekDrag && seekDrag.dragging());
-      if (!dragging) seekEl.value = String(t.frame);
-      const at = dragging ? Math.max(0, Math.min(t.maxFrame, Number(seekEl.value) || 0)) : t.frame;
-      const rd = timeReadout({
-        f: at, t: at / fps(), dur: t.maxFrame / fps(), fps: fps(), nFrames: t.maxFrame + 1, mode: prefs.timeMode,
-        live: isLive,
-        fmtClock: clockText, fmtTimecode: W.VpeTime ? W.VpeTime.fmtTimecode : (/** @type {number} */ f) => String(f),
-      });
-      if (nowEl) nowEl.textContent = rd.now;
-      if (durEl) durEl.textContent = rd.dur;
-      const letter = ui.isMulti ? letterOf(t, t.clockId) : undefined;
-      // Empty (not hidden) with one video: the button's text is then the time alone.
-      if (timeLetterEl) timeLetterEl.textContent = letter ? `${letter} ` : '';
-      const aria = W.VpeWebviewUi.formatSeekAria({ letter, timeText: clockText(at / fps()), durText: clockText(t.maxFrame / fps()), frame: at });
-      seekEl.setAttribute('aria-valuetext', aria);
-      if (timeEl) {
-        const pos = `${letter ? `${letter} ` : ''}${clockText(at / fps())}, frame ${at + 1}`;
-        timeEl.setAttribute('aria-label', `Position ${pos}. Click to change the format.`);
-      }
+      barUi = ui;
       namePlaceholders();
-      playBtn.classList.toggle('playing', t.playing);
-      const playLabel = `${t.playing ? 'Pause' : 'Play'}${ui.isMulti ? ' all' : ''}`;
-      playBtn.setAttribute('aria-label', playLabel);
-      playBtn.title = `${playLabel}  Space`;
       drawBar();
 
       syncCapsule(ui.isMulti);
@@ -3034,29 +2676,7 @@
     }
 
     function sessionVideo(/** @type {any} */ msg) {
-      const before = tab();
-      // The page never shows no video (S.removeTile): the session would be left empty.
-      if (msg.type === 'removeVideo' && before.tiles.length <= 1) return;
-      let changed = false;
-      inSession(() => {
-        session.receive(msg);
-        const now = session.layout.peek().tiles.map((/** @type {any} */ x) => x.clipId);
-        changed = before.tiles.join(',') !== now.join(',');
-        if (msg.type === 'openVideo' && msg.replace && before.tiles.length === 1 && !before.capture && changed) {
-          session.execute({ type: 'pause' });
-          session.execute({ type: 'seekFrame', frame: 0 });
-        }
-        if (msg.type === 'replaceTile' && changed && msg.autoPlay === true) {
-          session.execute({ type: 'seekFrame', frame: 0 });
-          session.execute({ type: 'play' });
-        }
-      });
-      const after = tab();
-      if (msg.type === 'replaceTile' && changed) {
-        toast(`Replaced with ${msg.label || clipName(msg.newId)}`);
-      } else if (msg.type === 'removeVideo' && changed) {
-        toast(after.tiles.length === 1 ? 'Back to single video' : 'Removed from Compare');
-      }
+      inSession(() => { session.receive(msg); });
     }
 
     pageReady = true;
@@ -3067,7 +2687,6 @@
     /** @type {Set<string>} */
     let loadingShown = new Set();
     onLoadingChange = () => { if (!disposed) showLoading(new Set(session.transport.peek().loading)); };
-    const seekRowEl = seekEl && seekEl.parentElement;
     /**
      * Called every animation frame while a decoder is busy, and once with none when they all settle.
      * @param {string[]} ids @param {number} [now]
@@ -3087,7 +2706,7 @@
         entry.cell.classList.toggle('loading', on);
         if (on) entry.cell.setAttribute('aria-busy', 'true'); else entry.cell.removeAttribute('aria-busy');
       }
-      if (seekRowEl) seekRowEl.classList.toggle('seeking', shown.size > 0);
+      bar.setSeeking(shown.size > 0);
     }
 
     function disposeAll() {
@@ -3124,7 +2743,7 @@
       },
       getPrefs: () => ({ ...prefs, onEnd: onEndNow(), picMode: tab().picMode, loop: onEndNow() === 'loop', abSet: ab.isSet(),
         abRange: ab.isSet() ? { a: ab.a, b: ab.b } : null }),
-      dragState: () => ({ seek: !!(seekDrag && seekDrag.dragging()), volume: !!(volDrag && volDrag.dragging()) }),
+      dragState: () => bar.dragState(),
       syncClockMeta: () => {
         const before = ws;
         syncClock(null);
@@ -3143,7 +2762,7 @@
       tileMenu,
       ab,
       parts: {
-        glide, tileDrag, seekHover, wheelPan, vis, gotoBox,
+        glide, tileDrag, seekHover: bar.scrub, wheelPan, vis, gotoBox,
         notices, insp, subs, frameExport, overlay, platform: pagePlatform,
         subsView: { render: () => renderSubs() },
       },
@@ -3208,8 +2827,8 @@
   }
 
   const api = {
-    HOST_COMMANDS, PICTURE_MODES, TIME_MODE_NAMES, pickVideoMessage, defaultPrefs, nextTimeMode, timeReadout,
-    formatTime, bindButtons, stepBy, bindStepBadges, pinPercent, bindAbPins, pictureButton, copyInfoText, createContextMenu,
+    HOST_COMMANDS, PICTURE_MODES, TIME_MODE_NAMES, pickVideoMessage, defaultPrefs, nextTimeMode,
+    formatTime, stepBy, copyInfoText,
     createFolderRail, goNeighbour, spotlightRatioAt, spotlightKeyRatio, splitKeyRatio, splitRatioAt,
     applyHostMessage, compareRows, create, desktopShell, mountDesktop, routeHostMessage,
   };

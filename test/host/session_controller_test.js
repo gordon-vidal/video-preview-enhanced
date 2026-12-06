@@ -443,6 +443,43 @@ test('host: Autoplay next replaces the clock tile and plays on', () => {
   assert.strictEqual(s.transport.value.frame, 0);
 });
 
+test('host: a video opened to replace the single one starts paused at its first frame', () => {
+  const { s, host, run } = setup({ clips: [clip('a', { frames: 300 })] });
+  run({ type: 'seekFrame', frame: 120 }, { type: 'play' });
+  host.emit({ type: 'openVideo', clip: clip('b'), compare: false });
+  assert.deepStrictEqual([s.transport.value.clockId, s.transport.value.playing, s.transport.value.frame], ['b', false, 0]);
+  run({ type: 'play' });
+  host.emit({ type: 'openVideo', clip: clip('b'), compare: false });
+  assert.strictEqual(s.transport.value.playing, true, 'the same video again changes nothing');
+  run({ type: 'toggleCapture' });
+  host.emit({ type: 'openVideo', clip: clip('c'), compare: false });
+  assert.deepStrictEqual(s.layout.value.tiles.map((t) => t.clipId), ['b', 'c'], 'in Add mode it joins');
+  assert.strictEqual(s.transport.value.playing, true);
+});
+
+test('host: an Autoplay replacement of any tile starts it from the first frame, playing, and says so', () => {
+  const { s, host, run } = setup({ clips: [clip('a'), clip('b')] });
+  run({ type: 'seekFrame', frame: 40 });
+  host.emit({ type: 'replaceTile', oldId: 'b', clip: clip('next'), autoPlay: true, reload: false });
+  assert.deepStrictEqual([s.transport.value.clockId, s.transport.value.playing, s.transport.value.frame], ['a', true, 0]);
+  assert.strictEqual(s.chrome.value.toast.text, 'Replaced with next.mp4');
+  run({ type: 'pause' });
+  host.emit({ type: 'replaceTile', oldId: 'gone', clip: clip('x'), autoPlay: true, reload: false });
+  assert.deepStrictEqual([s.transport.value.playing, s.chrome.value.toast.text], [false, 'Replaced with next.mp4'], 'an unknown tile changes nothing');
+});
+
+test('host: removeVideo says what is left, and never removes the last video', () => {
+  const { s, host } = setup({ clips: [clip('a'), clip('b'), clip('c')] });
+  host.emit({ type: 'removeVideo', clipId: 'c' });
+  assert.strictEqual(s.chrome.value.toast.text, 'Removed from Compare');
+  host.emit({ type: 'removeVideo', clipId: 'b' });
+  assert.strictEqual(s.chrome.value.toast.text, 'Back to single video');
+  s.execute({ type: 'dismissToast' });
+  host.emit({ type: 'removeVideo', clipId: 'a' });
+  assert.deepStrictEqual(s.layout.value.tiles.map((t) => t.clipId), ['a'], 'the page never shows no video');
+  assert.strictEqual(s.chrome.value.toast, null);
+});
+
 test('host: decoder reload preserves position and playback intent', () => {
   const host = new Session.VsCodeHostAdapter({ port: { post() {} } });
   const engine = new FakeMediaEngine();
@@ -1050,7 +1087,8 @@ test('loading: a tile removed before or after the delay never shows or keeps a s
   clock.advance(LOADING_DELAY_MS);
   host.emit({ type: 'replaceTile', oldId: 'a', clip: clip('a'), autoPlay: false });
   assert.deepStrictEqual(s.transport.value.loading, [], 'a reload ends the old wait');
-  assert.strictEqual(clock.pending(), 0);
+  s.execute({ type: 'dismissToast' });
+  assert.strictEqual(clock.pending(), 0, 'no spinner timer left');
 });
 
 test('snapshots and retained inputs cannot change session state', () => {
@@ -1149,6 +1187,8 @@ test('the bundle exposes the session facade, VS Code adapters and subtitle APIs'
     'HERO_DEFAULT', 'HERO_MAX', 'HERO_MIN', 'LOADING_DELAY_MS', 'MAX_VIDEOS_LIMIT', 'PageMediaEngineAdapter', 'PageSession',
     'RATE_MAX', 'RATE_MIN', 'RATE_PRESETS', 'SessionController', 'RESUME_AUTOPLAY_WAIT_MS', 'StartTarget', 'TOAST_MS', 'VSCODE_DESKTOP', 'VsCodeHostAdapter',
     'VsCodePagePlatform', 'VsCodeWebviewPort', 'decideEnd', 'pageAudioOf', 'pageSchedulerOf', 'sharedPrefsOf',
+    'FolderRail', 'FolderRailWire', 'folderRailEventOf', 'fmtDuration', 'fmtSize', 'fmtModified', 'colText', 'filterEntries',
+    'posText', 'capsuleShown', 'clampWidth', 'hoverLines',
     'SubtitleSession', 'SubtitleSettings', 'TrackCatalog', 'CueIndex', 'BitmapCueIndex', 'bitmapRgba', 'bitmapBox',
     'parse', 'parseSrt', 'parseVtt', 'parseAss', 'parseTime', 'decode', 'detectFormat', 'embeddedCue', 'cueText',
     'languageName', 'matchesUiLanguage', 'streamLabel', 'channelLabel', 'subtitleSizeOf', 'subtitleBackgroundOf',

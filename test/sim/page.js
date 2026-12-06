@@ -11,20 +11,18 @@ const PUI = require('../../media/player-ui');
 const EngineAdapter = require('../../media/player-engine-adapter');
 const U = require('../../media/player-unified');
 const { unifiedHtml } = require('../../src/unified-html');
-const { createDom, Element: FakeElement, Node: FakeNode, listenerCensus } = require('../host/fake-dom');
+const { createDom, Element: FakeElement, Node: FakeNode, FakeEvent, listenerCensus } = require('../host/fake-dom');
 const { createVirtualClock, mulberry32 } = require('../lib/virtual-clock');
 const { createFakeDecoderFactory } = require('./fake-decoder');
 
 const WIDGETS = {
   VpeUi: require('../../media/ui-primitives'),
-  VpeControls: require('../../media/controls'),
-  VpeFolderRail: require('../../media/folder-rail'),
-  VpeCtxMenu: require('../../media/ctxmenu'),
   VpeAbLoop: require('../../media/abloop'),
   VpeAutoplay: require('../../media/autoplay'),
   VpeTime: require('../../media/timefmt'),
   VpePicture: require('../../media/picture'),
   VpeModes: require('../../media/modes'),
+  VpeRangeDrag: require('../../media/range-drag'),
   VpePlayerUiTiles: require('../../media/player-ui-tiles'),
   VpePlayerUiInput: require('../../media/player-ui-input'),
   CompareGrid: require('../../media/compare-grid'),
@@ -44,7 +42,7 @@ const OUT = path.join(__dirname, '..', 'out');
  * decoder's model per clip; `seed`: the PRNG (latency jitter, vsync jitter, adversary).
  * @param {{ clips: any[], tiles?: string[], cfg?: any, model?: (clip: any) => any, seed?: number,
  *   vsync?: { vsyncMs?: number, jitterMs?: number, dropRate?: number }, prefs?: any, realFrames?: boolean,
- *   bootEnv?: (env: any) => any, hash?: string, state?: any }} o `bootEnv`: changes what each boot gets (a spy, a failure);
+ *   bootEnv?: (env: any) => any, hash?: string, state?: any, folder?: boolean }} o `bootEnv`: changes what each boot gets (a spy, a failure);
  *   `hash`: the page URL's fragment; `state`: the webview state it boots with.
  */
 function createPage(o) {
@@ -68,7 +66,7 @@ function createPage(o) {
   const cfg = { page: 7, boot: 1, clips: o.clips, ...(o.tiles ? { tiles: o.tiles } : {}), ...(o.cfg || {}) };
   const html = unifiedHtml({
     cspSource: 'vsc-src:', uri: (...p) => `vsc:/media/${p.join('/')}`, base: 'vsc:/build', loader: 'libav-vpe.js',
-    nonce: 'N', cfg, folder: true, entryScript: 'player-unified.js',
+    nonce: 'N', cfg, folder: o.folder !== false, entryScript: 'player-unified.js',
   });
   const dom = createDom(/<body[^>]*>([^]*)<\/body>/.exec(html)[1]);
   dom.setRect(dom.doc.documentElement, { width: 1024, height: 768 });
@@ -79,6 +77,7 @@ function createPage(o) {
   const intervals = new Map();
   const perf = { now: () => clock.now() };
   Object.assign(win, {
+    Event: FakeEvent,
     requestAnimationFrame: (fn) => clock.requestFrame(fn),
     cancelAnimationFrame: (id) => clock.cancelFrame(id),
     setTimeout: (fn, ms) => clock.setTimeout(fn, ms),
@@ -95,7 +94,7 @@ function createPage(o) {
   const posted = [];
   let state = o.state;
   const vscode = { postMessage: (m) => posted.push(m), getState: () => state, setState: (s) => { state = s; } };
-  /** Timers set through the bare global setTimeout (widgets such as media/controls.js toasts). */
+  /** Timers set through the bare global setTimeout (widgets such as the media/ui/toast.ts toasts). */
   const globalTimers = new Map();
   /** Every listener before the page boots: what its dispose must give back. */
   const baseline = listenerCensus(dom);

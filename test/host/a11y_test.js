@@ -84,11 +84,11 @@ for (const [w, css] of ladder) {
 }
 assert.match(ladder[5][1], /\.stepw \{ display: none; \}/, 'below 250 px the step buttons go');
 assert.match(ladder[4][1], /\.vol-wrap \{ display: none; \}/, 'below 320 px Mute and volume go (M and the arrow keys remain)');
-// The folder rail and its openers: named, and the Autoplay menu's choices are radios (media/folder-rail.js keeps the
+// The folder rail and its openers: named, and the Autoplay menu's choices are radios (media/ui/FolderRailView.ts keeps the
 // fold-out tab in the Tab order while the capsule is hidden, so the keyboard can still open the rail below 720 px).
 {
   const { folderRailHtml } = require('../../src/folder-rail-html');
-  const { barHtml } = require('../../src/bar');
+  const { barHtml } = require('../../media/dist/bar-html');
   const rail = folderRailHtml();
   assert.match(rail, /<button id="railOpenTab"[^>]*aria-label="Open folder rail"/);
   assert.match(rail, /<aside id="rail"[^>]*aria-label="Folder"/);
@@ -109,12 +109,12 @@ assert.match(playerStyles, /#notice, #toast[^{]*\{[^}]*background: var\(--vpe-su
 
 // Dense styling uses the same buttons and focus reveal as the regular tiles.
 const cmpScript = fs.readFileSync(path.join(__dirname, '../../media/player-ui.js'), 'utf8');
-const tileScript = fs.readFileSync(path.join(__dirname, '../../media/player-ui-tiles.js'), 'utf8');
 const cmpStyles = fs.readFileSync(path.join(__dirname, '../../media/compare.css'), 'utf8');
 assert.match(cmpScript, /aria-label="\$\{k\} earlier"/);
 assert.match(cmpScript, /aria-label="\$\{k\} later"/);
 assert.match(cmpScript, /aria-label="Offset of \$\{k\}: \$\{off\.long\}"/);
-assert.match(tileScript, /c\.dense \? `Copy tile as shown \(\$\{k\}\)`/, 'the large grid labels copies of rendered tiles');
+assert.ok(require('../../media/dist/webview-ui').tileMenuItems({ tile: 0, letter: 'E', dense: true })
+  .some((i) => i && i.label === 'Copy tile as shown (E)'), 'the large grid labels copies of rendered tiles');
 assert.match(cmpStyles, /\.cell:focus-within \.ov \{ opacity: 1; \}/);
 assert.match(cmpStyles, /#cells\.dense \.pill:focus-visible \{ outline-color: var\(--vpe-focus\); \}/);
 
@@ -154,7 +154,7 @@ assert.match(cmpStyles, /#cells\.dense \.pill:focus-visible \{ outline-color: va
   assert.match(html, /<input id="seek" type="range"[^>]*aria-label="Position"/);
   assert.match(html, /<input id="volume" class="range" type="range"[^>]*aria-label="Volume"/);
   assert.match(html, /<button id="time"[^>]*aria-label="Position"/);
-  assert.ok(html.indexOf('controls.js') > 0 && html.indexOf('controls.js') < html.indexOf('player-ui.js"'), 'controls.js loads before player-ui.js');
+  assert.ok(html.indexOf('dist/webview-ui.js') > 0 && html.indexOf('dist/webview-ui.js') < html.indexOf('player-ui.js"'), 'the panels (dist/webview-ui.js) load before player-ui.js');
   assert.ok(html.indexOf('modes.js') > 0 && html.indexOf('modes.js') < html.indexOf('player-ui.js"'), 'modes.js (ownsKey) loads before player-ui.js');
   assert.match(html, /<canvas id="canvas"[^>]*role="img" aria-label="Video"/);
   h.dispose();

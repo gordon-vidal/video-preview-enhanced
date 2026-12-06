@@ -4,8 +4,8 @@ const { finish } = require('../lib/finish');
 const { transport } = require('../../media/dist/playback-core');
 // Millisecond tests for the webview UI controller (media/player-ui.js): its pure helpers (keys, bar buttons, step
 // buttons, A–B pins, time readout, Picture size, context menu, Folder Rail, Spotlight splitter / Split Wipe divider),
-// the FakeHost protocol (tools/mockup/fake-host.js), and create() end to end over the REAL widgets (controls.js,
-// folder-rail.js, ctxmenu.js, abloop.js, autoplay.js, picture.js, modes.js) on a strict fake DOM parsed from the real
+// the FakeHost protocol (tools/mockup/fake-host.js), and create() end to end over the REAL widgets (media/ui panels,
+// the Folder Rail of the UI bundle, ui/PlayerMenu.ts, abloop.js, autoplay.js, picture.js, modes.js) on a strict fake DOM parsed from the real
 // markup (test/host/fake-dom.js: unknown ids are null, closest() and parent-chain bubbling are real; no layout). The
 // last section checks the UI / state / engine boundary. Nothing decodes video. docs/TESTING.md "UI and gesture tests
 // without video" explains the split.
@@ -94,124 +94,44 @@ const ROOT = path.join(__dirname, '..', '..');
   assert.deepStrictEqual(PUI.pickVideoMessage('unified', { exclude: ['clip-0', 'clip-1'] }), { type: 'pickVideo', exclude: ['clip-0', 'clip-1'] });
 }
 
-// ---- 2. Time readout, time formats, picture button, copy details ----
+// ---- 2. Time formats, copy details ----
 {
   assert.strictEqual(PUI.formatTime(48, 24, 0), '0:02.00');
   assert.strictEqual(PUI.formatTime(48, 24, 2), 'frame 49', 'frame numbers count from 1, as on the bar');
   assert.strictEqual(PUI.formatTime(48, 24, 1, (f, r) => `tc${f}@${r}`), 'tc48@24');
   assert.strictEqual(PUI.formatTime(1500, 24, 0), '1:02.50');
-  const base = { f: 48, t: 2, dur: 10, fps: 24, nFrames: 240, fmtClock: (s) => `c${s}`, fmtTimecode: (f, r) => `tc${f}@${r}` };
-  assert.deepStrictEqual(PUI.timeReadout({ ...base, mode: 0 }), { now: 'c2', dur: '/ c10' });
-  assert.deepStrictEqual(PUI.timeReadout({ ...base, mode: 1 }), { now: 'tc48@24', dur: '/ tc240@24' });
-  assert.deepStrictEqual(PUI.timeReadout({ ...base, mode: 1, fps: 0 }), { now: 'c2', dur: '/ c10' }, 'no timecode without a frame rate');
-  assert.deepStrictEqual(PUI.timeReadout({ ...base, mode: 2 }), { now: 'frame 49', dur: '/ 240' });
-  assert.deepStrictEqual(PUI.timeReadout({ ...base, mode: 2, nFrames: 0 }), { now: 'frame 49', dur: '/ ?' });
-  assert.deepStrictEqual(PUI.timeReadout({ ...base, mode: 1, live: true }), { now: 'c2', dur: '· LIVE' }, 'a live stream has no end');
   assert.deepStrictEqual([0, 1, 2].map(PUI.nextTimeMode), [1, 2, 0]);
   assert.deepStrictEqual(PUI.TIME_MODE_NAMES, ['Time', 'Timecode', 'Frame number']);
-
-  const VpePicture = require('../../media/picture');
-  const btn = { dataset: {}, title: '', attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } };
-  PUI.pictureButton(btn, VpePicture, 'fit');
-  assert.strictEqual(btn.dataset.mode, 'fit');
-  assert.match(btn.title, /^Picture size: Fit \([^)]+\)\. Click for Fill {2}Z$/);
-  assert.strictEqual(btn.attrs['aria-label'], 'Picture size: Fit. Next: Fill');
-  PUI.pictureButton(btn, VpePicture, 'actual', 'all videos');
-  assert.match(btn.title, /^Picture size: 100% \([^)]+\), all videos\. Click for Fit {2}Z$/, 'Compare names its scope');
-  assert.doesNotThrow(() => PUI.pictureButton(null, VpePicture, 'fit'));
 
   assert.strictEqual(PUI.copyInfoText({ title: 'a.mp4', sub: 'H.264', rows: [['Size', '1920×1080'], ['FPS', '24']] }), 'a.mp4\nH.264\nSize: 1920×1080\nFPS: 24');
 }
 
-// ---- 2b. Bar buttons, step buttons, A–B pins, menu, rail, Compare gestures: the shared helpers ----
+// ---- 2b. Step buttons, menu, rail, Compare gestures: the shared helpers ----
 {
-  // bindButtons: the onclick property (production) or a listener (create), with the stop flag per entry.
-  const mk = () => ({ onclick: null, on: [] });
-  const play = mk(), cog = mk();
-  const ran = [];
-  PUI.bindButtons([[play, () => ran.push('play')], [cog, () => ran.push('cog'), true], [null, () => ran.push('none')]]);
-  let stopped = 0;
-  play.onclick({ stopPropagation: () => stopped++ });
-  cog.onclick({ stopPropagation: () => stopped++ });
-  cog.onclick();
-  assert.deepStrictEqual(ran, ['play', 'cog', 'cog']);
-  assert.strictEqual(stopped, 1, 'only entries with stop keep the click from the stage');
-  const added = [];
-  PUI.bindButtons([[play, () => ran.push('x'), true]], (el, fn) => added.push([el, fn]));
-  assert.strictEqual(added.length, 1);
-  assert.strictEqual(added[0][0], play);
-
   // stepBy: the badge's size, else one frame / the Ctrl+arrow jump (setting stepButtons).
-  const VpeControls = require('../../media/controls');
+  const UI = require('../../media/dist/webview-ui');
   const moves = [];
   const go = { step: (n) => moves.push(['f', n]), skip: (s) => moves.push(['s', s]) };
-  PUI.stepBy(VpeControls, { stepSize: null, stepButtons: 'frame', jump: { ctrl: 10 } }, 1, go);
-  PUI.stepBy(VpeControls, { stepSize: 'frames5', stepButtons: 'frame', jump: { ctrl: 10 } }, -1, go);
-  PUI.stepBy(VpeControls, { stepSize: 5, stepButtons: 'frame', jump: { ctrl: 10 } }, 1, go);
-  PUI.stepBy(VpeControls, { stepSize: null, stepButtons: 'jump', jump: { ctrl: 10 } }, -1, go);
+  PUI.stepBy(UI, { stepSize: null, stepButtons: 'frame', jump: { ctrl: 10 } }, 1, go);
+  PUI.stepBy(UI, { stepSize: 'frames5', stepButtons: 'frame', jump: { ctrl: 10 } }, -1, go);
+  PUI.stepBy(UI, { stepSize: 5, stepButtons: 'frame', jump: { ctrl: 10 } }, 1, go);
+  PUI.stepBy(UI, { stepSize: null, stepButtons: 'jump', jump: { ctrl: 10 } }, -1, go);
   assert.deepStrictEqual(moves, [['f', 1], ['f', -5], ['s', 5], ['s', -10]]);
 
-  // bindStepBadges: the badge opens the size popover and never reaches the step button.
-  const badge = { l: {}, addEventListener(t, fn) { this.l[t] = fn; } };
-  const opened = [];
-  PUI.bindStepBadges([badge, null], (b) => opened.push(b));
-  let badgeStopped = false;
-  badge.l.click({ stopPropagation: () => { badgeStopped = true; } });
-  assert.deepStrictEqual([opened[0] === badge, badgeStopped], [true, true]);
-
-  // bindAbPins over a fake VpeAbLoop: the pin follows the snapped frame, the tip says where, commit only when ready.
-  const bound = {};
-  const fakeAb = { bindPin: (pin, which, cfg) => { bound[which] = { pin, cfg }; } };
-  const pinA = { style: {} }, pinB = { style: {} };
-  const tip = { style: {}, hidden: true, textContent: '' };
-  const seek = { getBoundingClientRect: () => ({ left: 100, width: 400 }) };
-  let ready = false;
-  const commits = [];
-  PUI.bindAbPins(fakeAb, { a: pinA, b: pinB, seek, tip }, {
-    ready: () => ready, n: () => 101, fps: () => 25, dur: () => 4, tipLabel: (s) => `t${s.t}`,
-    commit: (w, s) => commits.push([w, s.f]), end: () => commits.push('end'),
-  });
-  assert.deepStrictEqual(Object.keys(bound), ['a', 'b']);
-  assert.strictEqual(bound.a.cfg.n(), 0, 'no video yet: no frames');
-  bound.a.cfg.move('a', { f: 50, t: 2 }, 300);
-  assert.strictEqual(pinA.style.left, undefined, 'no move before the video is ready');
-  bound.a.cfg.commit('a', { f: 50, t: 2 });
-  assert.deepStrictEqual(commits, []);
-  ready = true;
-  bound.b.cfg.move('b', { f: 50, t: 2 }, 300);
-  assert.strictEqual(pinB.style.left, '50%');
-  assert.deepStrictEqual([tip.textContent, tip.style.left, tip.hidden], ['B t2 · #51', '200px', false]);
-  bound.b.cfg.move('b', { f: 0, t: 0 }, 0);
-  assert.strictEqual(tip.style.left, '30px', 'the tip stays on the bar');
-  bound.b.cfg.commit('b', { f: 50, t: 2 });
-  bound.b.cfg.end();
-  assert.deepStrictEqual(commits, [['b', 50], 'end']);
-  assert.strictEqual(PUI.pinPercent({ f: 0, t: 1 }, 1, 4), 25, 'one frame: by time');
-  assert.strictEqual(PUI.pinPercent({ f: 0, t: 1 }, 0, 0), 0);
-
-  // createContextMenu: menu items run the page's named actions; unknown items do nothing.
-  let menuEnv = null;
-  const fakeMenu = { create: (env) => { menuEnv = env; return { env }; } };
   const hits = [];
-  PUI.createContextMenu(fakeMenu, { menu: 'm', getState: () => ({}), actions: { copyTime: () => hits.push('t') } });
-  menuEnv.run('copyTime');
-  menuEnv.run('nope');
-  assert.deepStrictEqual(hits, ['t']);
-  assert.ok(!('container' in menuEnv), 'no container unless the page gives one (ctxmenu.js defaults to body)');
 
-  // createFolderRail: null without #rail or the script (URLs, image sequences), else the real rail's options.
-  let railOpts = null;
-  const fakeRail = { create: (o) => { railOpts = o; return { go: (d) => hits.push(`go${d}`) }; } };
+  // createFolderRail: null without the platform's folders or the #rail markup (URLs, image sequences); it needs both bundles.
   const docWith = (has) => ({ getElementById: (id) => (has && id === 'rail' ? {} : null) });
-  assert.strictEqual(PUI.createFolderRail(fakeRail, docWith(false), {}), null);
-  assert.strictEqual(PUI.createFolderRail(null, docWith(true), {}), null);
-  const doc = docWith(true);
-  const rail = PUI.createFolderRail(fakeRail, doc, { compare: true });
-  assert.deepStrictEqual([railOpts.doc, railOpts.compare], [doc, true]);
+  const bundles = { VpeSession: Session, VpeWebviewUi: require('../../media/dist/webview-ui') };
+  assert.strictEqual(PUI.createFolderRail(bundles, docWith(false), { folderRail: true }, {}), null);
+  assert.strictEqual(PUI.createFolderRail(bundles, docWith(true), { folderRail: false }, {}), null, 'a host without folders: no rail');
+  assert.throws(() => PUI.createFolderRail({}, docWith(true), { folderRail: true }, {}), /Folder Rail/);
   const posted = [];
-  PUI.goNeighbour(rail, (m) => posted.push(m), 1);
-  PUI.goNeighbour(null, (m) => posted.push(m), -1);
-  assert.deepStrictEqual([hits.pop(), posted], ['go1', [{ type: 'neighbour', d: -1 }]], 'the rail when there is one, else the host');
+  const rail = { go: (d) => hits.push(`go${d}`) };
+  PUI.goNeighbour(rail, { folderRail: true }, (m) => posted.push(m), 1);
+  PUI.goNeighbour(null, { folderRail: true }, (m) => posted.push(m), -1);
+  PUI.goNeighbour(null, { folderRail: false }, (m) => posted.push(m), 1);
+  assert.deepStrictEqual([hits.pop(), posted], ['go1', [{ type: 'neighbour', d: -1 }]], 'the rail when there is one, else the host if it has folders');
 
   // Spotlight splitter and Split Wipe divider: pointer and keys, by dock.
   assert.strictEqual(PUI.spotlightRatioAt('top', 0, 100, 400, 400), 0.25);
@@ -367,8 +287,7 @@ const ROOT = path.join(__dirname, '..', '..');
   assert.throws(() => PUI.create(/** @type {any} */ ({
     doc: {}, stateApi: S, engine: createFakeEngine(), host: { post() {} },
     widgets: {
-      VpeUi: require('../../media/ui-primitives'), VpeControls: require('../../media/controls'),
-      VpeFolderRail: require('../../media/folder-rail'), VpeCtxMenu: require('../../media/ctxmenu'),
+      VpeUi: require('../../media/ui-primitives'),
       VpeAbLoop: require('../../media/abloop'), VpeAutoplay: require('../../media/autoplay'),
     },
   })), /env\.session/);
@@ -410,15 +329,21 @@ const createUi = (env) => {
     onHostMessage: (m) => PUI.routeHostMessage(m, { platform, session, view }),
   });
 };
+/** A right-click menu item, picked the way a click on it does. */
+const menuPick = (ui, $, id) => {
+  ui.ctxMenu.open(0, 0, true);
+  const item = $('ctxmenu').querySelector(`[data-id="${id}"]`);
+  assert.ok(item, `the menu has ${id}`);
+  item.click();
+};
+
 const realWidgets = () => ({
   VpeUi: require('../../media/ui-primitives'),
-  VpeControls: require('../../media/controls'),
-  VpeFolderRail: require('../../media/folder-rail'),
-  VpeCtxMenu: require('../../media/ctxmenu'),
   VpeAbLoop: require('../../media/abloop'),
   VpeAutoplay: require('../../media/autoplay'),
   VpeTime: require('../../media/timefmt'),
   VpePicture: require('../../media/picture'),
+  VpeRangeDrag: require('../../media/range-drag'),
   VpeModes: require('../../media/modes'),
   VpePlayerUiTiles: require('../../media/player-ui-tiles'),
   VpePlayerUiInput: require('../../media/player-ui-input'),
@@ -445,7 +370,7 @@ const withGlobals = (dom, fn) => {
 {
   const dom = fixtureDom();
   assert.strictEqual(dom.$('no-such-control'), null, 'unknown ids are null (no auto-created elements)');
-  assert.ok(dom.$('splitBtn') && dom.$('cmpGroup'), 'src/bar.js declares the Compare capsule and its buttons');
+  assert.ok(dom.$('splitBtn') && dom.$('cmpGroup'), 'the bar declares the Compare capsule and its buttons');
   for (const id of ['bar', 'seek', 'play', 'prev', 'next', 'cog', 'infoBtn', 'startCompareBtn', 'rail', 'folderCap', 'railFilter']) {
     assert.ok(dom.$(id), `#${id} is in the production markup`);
   }
@@ -495,10 +420,6 @@ const withGlobals = (dom, fn) => {
   const dom = fixtureDom();
   withGlobals(dom, () => {
     const widgets = realWidgets();
-    // Capture the env the controller hands the real ctxmenu.js, to run its items as a click on them would.
-    let menuEnv = null;
-    const realMenu = widgets.VpeCtxMenu;
-    widgets.VpeCtxMenu = { ...realMenu, create: (env) => { menuEnv = env; return realMenu.create(env); } };
     const engine = createFakeEngine();
     const drawn = [];
     const spyEngine = { ...engine, draw: (cv, id, frame, opts) => drawn.push({ id, frame, split: opts && opts.splitClipRatio, splitX: opts && opts.splitClipX }) };
@@ -627,7 +548,7 @@ const withGlobals = (dom, fn) => {
     assert.ok(host.log.some((m) => m.type === 'saveFrame'), 'S asks the host to save the frame');
     assert.strictEqual(key('q').defaultPrevented, false, 'unknown keys are left alone');
 
-    // A–B pins: the real abloop.js drag over the shared bindAbPins (the same path as both pages).
+    // A–B pins: the bar's pin drag (media/ui/input/PinDrag.ts), the same path as both pages.
     $('abA').fire('pointerdown', { clientX: 340, pointerId: 1, button: 0 });
     assert.strictEqual($('abA').style.left, '50%', 'the pin follows the pointer to the nearest frame');
     assert.match($('tip').textContent, /^A 0:05\.000 · #121$/, 'the tip names the end, the time and the frame');
@@ -636,15 +557,18 @@ const withGlobals = (dom, fn) => {
     assert.strictEqual($('tip').hidden, true, 'the tip goes away');
     key('Backspace');
 
-    // Right-click menu items run the same actions as the keys (the env ctxmenu.js gets).
-    assert.deepStrictEqual([menuEnv.getState().ready, menuEnv.getState().compareOpen], [true, false]);
-    menuEnv.run('setA');
+    // Right-click menu items run the same actions as the keys.
+    ui.ctxMenu.open(0, 0, true);
+    assert.deepStrictEqual(['setA', 'startCompare', 'addToCompare'].map((id) => ui.ctxMenu.snapshot().items.some((i) => i.id === id)),
+      [true, true, false], 'ready, one video: the range items and Start Compare');
+    ui.ctxMenu.close();
+    menuPick(ui, $, 'setA');
     assert.ok(ui.ab.isSet(), 'menu: Set Range Start');
-    menuEnv.run('clearAB');
+    menuPick(ui, $, 'clearAB');
     assert.strictEqual(ui.ab.isSet(), false, 'menu: Clear A–B Range');
-    menuEnv.run('copyTime');
+    menuPick(ui, $, 'copyTime');
     assert.strictEqual(host.log.filter((m) => m.type === 'copyText').length, copies + 2, 'menu: Copy Timestamp');
-    menuEnv.run('cog');
+    menuPick(ui, $, 'playerSettings');
     assert.strictEqual(ui.controls.view(), 'main', 'menu: Settings… opens ⚙');
     key('Escape');
     $('cells').fire('contextmenu', { clientX: 20, clientY: 20 });
@@ -690,7 +614,9 @@ const withGlobals = (dom, fn) => {
     assert.strictEqual($('folderCap').hidden, true, 'the folder capsule hides in Compare');
     const tilesMsg = host.log.filter((m) => m.type === 'tiles').pop();
     assert.deepStrictEqual(tilesMsg.tiles, ['clip-2', 'clip-0']);
-    assert.strictEqual(menuEnv.getState().compareOpen, true, 'the menu offers Add to Compare now');
+    ui.ctxMenu.open(0, 0, true);
+    assert.ok(ui.ctxMenu.snapshot().items.some((i) => i.id === 'addToCompare'), 'the menu offers Add to Compare now');
+    ui.ctxMenu.close();
 
     // Cell DOM reuse: playback ticks redraw the same .cell nodes, so a click or double-click mid-playback lands.
     const cellsEl = $('cells');
@@ -1078,17 +1004,9 @@ const withGlobals = (dom, fn) => {
     const dom = fixtureDom();
     return withGlobals(dom, () => {
       const widgets = realWidgets();
-      let menuEnv = null;
       let menuOpens = 0;
-      const realMenu = widgets.VpeCtxMenu;
-      widgets.VpeCtxMenu = {
-        ...realMenu,
-        create: (env) => {
-          const before = env.beforeOpen;
-          menuEnv = { ...env, beforeOpen: () => { menuOpens++; if (before) before(); } };
-          return realMenu.create(menuEnv);
-        },
-      };
+      const UI = widgets.VpeWebviewUi;
+      widgets.VpeWebviewUi = { ...UI, PlayerMenu: class extends UI.PlayerMenu { open(...a) { menuOpens++; return super.open(...a); } } };
       // The fake DOM has no 2D context: drawing (and the thumbnail drawn into its canvas) is recorded, not painted.
       const base = createFakeEngine();
       const thumbs = [];
@@ -1100,7 +1018,7 @@ const withGlobals = (dom, fn) => {
       const tab = () => S.getTab(ui.getState());
       const cellOf = (id) => dom.$('cells').querySelector(`.cell[data-clip="${id}"]`);
       const key = (k, mods = {}) => dom.doc.body.fire('keydown', { key: k, ...mods });
-      const t = { dom, ui, host, engine, tab, cellOf, key, $: dom.$, menuEnv: () => menuEnv, menuOpens: () => menuOpens };
+      const t = { dom, ui, host, engine, tab, cellOf, key, $: dom.$, menuOpens: () => menuOpens };
       try { return fn(t); } finally { ui.dispose(); }
     });
   };
@@ -1131,7 +1049,7 @@ const withGlobals = (dom, fn) => {
     assert.strictEqual(stage, null);
   }
 
-  // Duplicate right-click fix: one video opens the player menu exactly once (ctxmenu.js's own listener).
+  // Duplicate right-click fix: one video opens the player menu exactly once (PlayerMenu's own listener).
   mount({ tiles: ['clip-0'] }, ({ $, ui, menuOpens }) => {
     $('cells').querySelector('canvas').fire('contextmenu', { clientX: 30, clientY: 30, button: 2 });
     assert.strictEqual(ui.ctxMenu.isOpen(), true, 'right-click opens the player menu');
@@ -1209,11 +1127,7 @@ const withGlobals = (dom, fn) => {
     dom.win.Event = dom.FakeEvent;
     const RangeDrag = require('../../media/range-drag');
     withGlobals(dom, () => {
-      global.VpeRangeDrag = RangeDrag; // controls.js's speed slider uses the page global
       const widgets = { ...realWidgets(), VpeRangeDrag: RangeDrag };
-      let menuEnv = null;
-      const realMenu = widgets.VpeCtxMenu;
-      widgets.VpeCtxMenu = { ...realMenu, create: (env) => { menuEnv = env; return realMenu.create(env); } };
       const engine = { ...createFakeEngine(), draw() {} };
       const host = createFakeHost({ clips: engine.clips });
       const told = [];
@@ -1273,12 +1187,12 @@ const withGlobals = (dom, fn) => {
 
         // The menu's Set Range Start / End always set; the A key toggles.
         ui.dispatch('seek', 12);
-        menuEnv.run('setA');
-        menuEnv.run('setA');
+        menuPick(ui, $, 'setA');
+        menuPick(ui, $, 'setA');
         assert.strictEqual(ui.ab.a, 0.5, 'Set Range Start twice keeps it set');
         ui.dispatch('seek', 36);
-        menuEnv.run('setB');
-        menuEnv.run('setB');
+        menuPick(ui, $, 'setB');
+        menuPick(ui, $, 'setB');
         assert.deepStrictEqual([ui.ab.a, ui.ab.b], [0.5, 1.5], 'Set Range End twice keeps it set');
         ui.dispatch('clearAB');
         ui.dispatch('setA');
@@ -1404,14 +1318,14 @@ const withGlobals = (dom, fn) => {
   });
 
   // Add to Compare never switches a running capture off.
-  mount({ tiles: ['clip-0', 'clip-1'], capture: true }, ({ ui, tab, host, menuEnv }) => {
+  mount({ tiles: ['clip-0', 'clip-1'], capture: true }, ({ ui, tab, host, $ }) => {
     const picks = host.log.filter((m) => m.type === 'pickVideo').length;
-    menuEnv().run('addToCompare');
+    menuPick(ui, $, 'addToCompare');
     assert.strictEqual(tab().capture, true, 'capture stays on');
     assert.strictEqual(host.log.filter((m) => m.type === 'pickVideo').length, picks + 1, 'it picks the next video instead');
     assert.deepStrictEqual(tab().tiles, ['clip-0', 'clip-1', 'clip-2'], 'which joins the view');
     ui.setState(S.toggleCapture(ui.getState()).state);
-    menuEnv().run('addToCompare');
+    menuPick(ui, $, 'addToCompare');
     assert.strictEqual(tab().capture, true, 'with capture off, Add to Compare turns it on');
   });
 
@@ -1844,7 +1758,7 @@ for (const key of Object.keys(SCENARIOS)) {
   assert.ok(html.includes('data-src="tools/mockup/fake-host.js"'), `${key}: inlines the FakeHost`);
   assert.ok(html.includes('VpePlayerUi.mountDesktop('), `${key}: mounts the shared controller through the page's mount`);
   const harness = html.slice(html.lastIndexOf('<script>'));
-  for (const glue of ['VpeControls.create(', 'VpeFolderRail.create(', 'VpeCtxMenu.create(', 'S.togglePlay(', 'engine.draw(']) {
+  for (const glue of ['PlayerPanels.create(', 'new PlayerPanels(', 'FolderRailView.mount(', 'new PlayerMenu(', 'PlayerMenu({', 'S.togglePlay(', 'engine.draw(']) {
     assert.ok(!harness.includes(glue), `${key}: harness has no duplicated wiring (${glue})`);
   }
 }
@@ -1890,7 +1804,7 @@ for (const key of Object.keys(SCENARIOS)) {
     ? uiFiles(`${dir}/${e.name}`) : /\.(?:jsx?|tsx?)$/.test(e.name) ? [`${dir}/${e.name}`] : []));
   const viewFiles = [
     ...fs.readdirSync(path.join(ROOT, 'media')).filter((f) => /^player-ui(?:-[\w-]+)?\.js$/.test(f)),
-    'controls.js', 'folder-rail.js', 'ctxmenu.js', 'ui-primitives.js', ...uiFiles('ui'),
+    'ui-primitives.js', ...uiFiles('ui'),
   ];
   for (const f of ['player-ui.js', 'player-ui-lifecycle.js', 'ui/ViewShell.ts', 'ui/DesktopInputAdapter.ts']) {
     assert.ok(viewFiles.includes(f), `the check reads media/${f}`);

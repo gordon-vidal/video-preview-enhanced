@@ -1,10 +1,10 @@
 'use strict';
-// node test/host/controls_test.js: the player's panels helpers (media/controls.js): speed clamp and
+// node test/host/player_text_test.js: the player's panel and bar helpers (media/ui/playerText.ts, toast.ts): speed clamp and
 // step, jump-size names, the shortcuts sheet following the jump sizes, and the "About this video"
 // facts in plain words for a native ffmpeg file and a WebAssembly file.
 const { finish } = require('../lib/finish');
 const assert = require('assert');
-const C = require('../../media/controls');
+const C = require('../../media/dist/webview-ui');
 
 // A replacement cancels the old timer or fade and keeps the new duration and announcement.
 {
@@ -75,26 +75,6 @@ const C = require('../../media/controls');
   assert.strictEqual(element.playing, true);
   assert.ok(animations[0].cancelled);
   assert.deepStrictEqual(animations[1].frames.opacity, [1, 1, 0]);
-}
-
-// Both pins are independent of the band, which is shown only with two endpoints.
-{
-  const band = { style: {}, classList: { toggle: (name, on) => { band[name] = on; } } };
-  const a = { style: {} }, b = { style: {} };
-  const ab = require('../../media/abloop').create();
-  const draw = () => C.drawRangeMarks(band, a, b, ab.marks(10));
-  ab.set('a', 1, 1);
-  draw();
-  assert.deepStrictEqual([band['has-range'], a.hidden, b.hidden, a.style.left], [false, false, true, '10%']);
-  ab.set('b', 10, 10);
-  draw();
-  assert.deepStrictEqual([band['has-range'], b.hidden, b.style.left, band.style.width], [true, false, '100%', '90%']);
-  ab.set('a', 1, 1);
-  draw();
-  assert.deepStrictEqual([band['has-range'], a.hidden, b.hidden], [false, true, false]);
-  ab.clear();
-  draw();
-  assert.deepStrictEqual([band.hidden, a.hidden, b.hidden], [true, true, true]);
 }
 
 // Speed: 0.25–4× in steps of 0.05 (the time stretch's range: the sound always keeps playing).
@@ -191,7 +171,7 @@ assert.deepStrictEqual(C.qualityRows(Q).map((r) => [r.id, r.label, r.sub, r.chec
 assert.strictEqual(C.qualityLabel(Q), 'Auto (360p)');
 assert.strictEqual(C.qualityLabel({ ...Q, pick: 0, current: 0 }), '180p');
 
-finish('controls_test: ok');
+finish('player_text_test: ok');
 
 // Buttons beside Play: tooltips say what they do with the current setting (stepButtons: frame | jump).
 {
@@ -203,7 +183,7 @@ finish('controls_test: ok');
   assert.match(tips('jump', 'frame').fwdLabel, /^Forward one frame/);
 }
 
-// Step size badge: the tab's pick wins over the setting; badges and amounts for each size; the default is quiet.
+// Step size: the tab's pick wins over the setting; badges and amounts for each size.
 {
   const p = (stepSize, stepButtons = 'frame', ctrl = 10) => ({ stepSize, stepButtons, jump: { arrow: 5, shift: 1, ctrl } });
   assert.deepStrictEqual(C.STEP_SIZES, ['frame', 'frames5', 1, 5, 10]);
@@ -216,54 +196,5 @@ finish('controls_test: ok');
   assert.strictEqual(C.stepTips(p('frames5')).backLabel, 'Back 5 frames');
   assert.strictEqual(C.stepTips(p(5)).fwdLabel, 'Forward 5 s');
   assert.strictEqual(C.stepTips(p('frame', 'jump')).back, 'Previous frame  ,', 'picking 1 frame overrides stepButtons: jump');
-  const badge = () => ({ dataset: {}, attrs: {}, textContent: '', title: '', setAttribute(k, v) { this.attrs[k] = v; } });
-  const [a, b] = [badge(), badge()];
-  C.drawStepBadges([a, b], 'frame');
-  assert.deepStrictEqual([a.textContent, a.dataset.default, b.attrs['aria-label']], ['1f', '1', 'Step size: 1 frame']);
-  C.drawStepBadges([a, b], 10);
-  assert.deepStrictEqual([b.textContent, b.dataset.default, a.title], ['10s', '0', 'Step size: 10 s. Click to change']);
 }
 
-// Click outside: a press on the bar, another control or the picture closes an open panel; the bar's panel
-// buttons are left to toggle their own page; a press on the picture is reported once so its click does not play / pause.
-{
-  const listeners = {};
-  const fake = (inside = []) => ({
-    hidden: false, style: {}, classList: { toggle() {} }, children: [], attributes: {}, textContent: '',
-    addEventListener() {}, setAttribute(k, v) { this.attributes[k] = v; }, appendChild() {}, querySelectorAll: () => [], querySelector: () => null,
-    getBoundingClientRect: () => ({ top: 300 }), contains(n) { return n === this || inside.includes(n); }, focus() {},
-  });
-  const saved = { document: globalThis.document, window: globalThis.window };
-  try {
-    globalThis.document = { addEventListener: (t, fn, cap) => { listeners[t] = { fn, cap }; }, activeElement: null, createDocumentFragment: () => ({ appendChild() {} }) };
-    globalThis.window = { addEventListener() {}, innerHeight: 600 };
-    const mute = {}, seek = {}, picture = {}, empty = {}, inPanel = {};
-    const panel = fake([inPanel]);
-    const info = fake(), cog = fake();
-    const bar = fake([mute, seek, empty, info, cog]);
-    const sheet = fake(); sheet.hidden = true;
-    const ctl = C.create({
-      panel, sheet, bar, buttons: { cog, info, rate: fake(), tracks: fake(), keys: fake() }, get: () => ({}), act: {},
-      views: { t: { label: 'T', render: () => ({}) } },
-    });
-    assert.ok(listeners.pointerdown && (listeners.pointerdown.cap === true || listeners.pointerdown.cap?.capture === true),
-      'capture pointerdown on the document');
-    const press = (target) => listeners.pointerdown.fn({ target });
-    const open = () => { ctl.show('t', info); assert.ok(ctl.anyOpen()); };
-
-    press(picture); assert.strictEqual(ctl.consumeDismiss(), false, 'nothing open: nothing dismissed');
-    for (const target of [mute, seek, empty]) {
-      open(); press(target);
-      assert.ok(!ctl.anyOpen(), 'a press on the bar closes the panel');
-      assert.strictEqual(ctl.consumeDismiss(), false, 'the bar control keeps working: no dismissal to swallow');
-    }
-    open(); press(picture);
-    assert.ok(!ctl.anyOpen(), 'a press on the picture closes the panel');
-    assert.strictEqual(ctl.consumeDismiss(), true, 'its click is the dismissal (no play / pause)');
-    assert.strictEqual(ctl.consumeDismiss(), false, 'reported once');
-    open(); press(inPanel); assert.ok(ctl.anyOpen(), 'a press inside the panel keeps it');
-    press(info); assert.ok(ctl.anyOpen(), 'the panel button toggles its own page (not closed twice)');
-    press(picture); press(picture);
-    assert.strictEqual(ctl.consumeDismiss(), false, 'a later press resets the flag');
-  } finally { Object.assign(globalThis, saved); if (!saved.document) delete globalThis.document; if (!saved.window) delete globalThis.window; }
-}

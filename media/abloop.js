@@ -80,52 +80,7 @@
     return s;
   }
 
-  /** Must snap like the seek bar: Math.round(x * (n - 1)). */
-  function snapPin(/** @type {number} */ x, /** @type {number} */ n, /** @type {number} */ fps, dur = 0) {
-    const c = Math.max(0, Math.min(1, Number.isFinite(x) ? x : 0));
-    if (!(n > 1) || !(fps > 0)) return { f: 0, t: c * dur };
-    const f = Math.round(c * (n - 1));
-    return { f, t: f / fps };
-  }
-
-  function bindPin(/** @type {any} */ pin, /** @type {'a'|'b'} */ which, /** @type {any} */ o) {
-    let active = false;
-    const at = (/** @type {any} */ e) => {
-      const r = o.rect();
-      if (typeof o.mapPointer === 'function') {
-        const mapped = o.mapPointer(e.clientX, r);
-        if (mapped) return mapped;
-      }
-      return snapPin(r.width > 0 ? (e.clientX - r.left) / r.width : 0, o.n(), o.fps(), o.dur());
-    };
-    const stop = (/** @type {any} */ e) => { e.stopPropagation(); };
-    const finish = (/** @type {any} */ e, commit) => {
-      if (!active) return;
-      active = false;
-      try { pin.releasePointerCapture?.(e.pointerId); } catch { /* already released */ }
-      pin.classList?.toggle('dragging', false);
-      if (commit) o.commit(which, at(e));
-      o.end();
-    };
-    const opts = { signal: o.signal };
-    pin.addEventListener('pointerdown', (/** @type {any} */ e) => {
-      if (e.button !== undefined && e.button !== 0) return;
-      stop(e); e.preventDefault();
-      active = true;
-      try { pin.setPointerCapture?.(e.pointerId); } catch { /* synthetic pointer */ }
-      pin.classList?.toggle('dragging', true);
-      o.move(which, at(e), e.clientX);
-    }, opts);
-    pin.addEventListener('pointermove', (/** @type {any} */ e) => { if (!active) return; stop(e); o.move(which, at(e), e.clientX); }, opts);
-    pin.addEventListener('pointerup', (/** @type {any} */ e) => { stop(e); finish(e, true); }, opts);
-    pin.addEventListener('pointercancel', (/** @type {any} */ e) => finish(e, false), opts);
-    pin.addEventListener('lostpointercapture', (/** @type {any} */ e) => finish(e, false), opts);
-    pin.addEventListener('keydown', (/** @type {any} */ e) => { if (active && e.key === 'Escape') { e.stopPropagation(); finish(e, false); } }, opts);
-    pin.addEventListener('click', stop, opts);
-    return { dragging: () => active };
-  }
-
-  const api = { create, snapPin, bindPin };
+  const api = { create };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.VpeAbLoop = api;
 }(typeof self !== 'undefined' ? self : this));

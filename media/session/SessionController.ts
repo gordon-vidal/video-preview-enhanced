@@ -417,14 +417,24 @@ export class SessionController implements ISessionController {
         else this.withClock('reset', () => this.compare.single(e.clip));
         return;
       case 'replaceTile': {
-        const wasClock = this.compare.clock.peek()?.id === e.oldId;
+        const before = this.compare.ids().join(',');
         this.withClock(e.reload ? 'retime' : 'reset', () => this.compare.replace(e.oldId, e.clip, e.reload));
         // A reload of the same id is a new decoder: its old wait is over.
         if (e.clip.id === e.oldId) this.clock.retainWaiting(this.compare.ids(), [e.oldId]);
-        if (wasClock && e.autoPlay) this.clock.play();
+        if (this.compare.ids().join(',') === before) return;
+        if (e.autoPlay) {
+          this.afterSeek(this.clock.seekFrame(0));
+          this.clock.play();
+        }
+        this.toast(`Replaced with ${e.clip.name}`);
         return;
       }
-      case 'removeVideo': this.withClock('retime', () => this.compare.drop(e.clipId)); return;
+      case 'removeVideo':
+        if (this.compare.count() <= 1) return;
+        if (this.withClock('retime', () => this.compare.drop(e.clipId))) {
+          this.toast(this.compare.count() === 1 ? 'Back to single video' : 'Removed from Compare');
+        }
+        return;
       case 'capture': this.ui.setCapture(e.on); return;
       case 'toast': this.toast(e.text, e.ms); return;
       case 'notice': this.ui.notices.push(e.notice); return;

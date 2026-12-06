@@ -10,7 +10,7 @@ const { transport } = require('../../media/dist/playback-core');
 const S = require('../../media/player-state');
 const PUI = require('../../media/player-ui');
 const { createDom } = require('./fake-dom');
-const { barHtml } = require('../../src/bar');
+const { barHtml } = require('../../media/dist/bar-html');
 const { folderRailHtml } = require('../../src/folder-rail-html');
 
 const ROOT = path.join(__dirname, '..', '..');
@@ -71,9 +71,6 @@ function withDomGlobals(dom, fn) {
 function realWidgets(extra = {}) {
   return {
     VpeUi: require('../../media/ui-primitives'),
-    VpeControls: require('../../media/controls'),
-    VpeFolderRail: require('../../media/folder-rail'),
-    VpeCtxMenu: require('../../media/ctxmenu'),
     VpeAbLoop: require('../../media/abloop'),
     VpeAutoplay: require('../../media/autoplay'),
     VpeTime: require('../../media/timefmt'),

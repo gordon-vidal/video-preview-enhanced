@@ -284,6 +284,25 @@ test('Spotlight splitter: only when the sink allows, dragging class, any release
   assert.ok(!n.$('splitter').classList.contains('dragging'), 'not in Spotlight: no drag');
 });
 
+test('Spotlight splitter and Split Wipe divider: losing the pointer capture ends the drag like pointercancel', () => {
+  const { $, s, binding } = stageSetup();
+  for (const [id, name] of [['splitter', 'spl'], ['divider', 'div']]) {
+    const el = $(id);
+    s.ratios.length = 0;
+    el.fire('pointerdown', { button: 0, pointerId: 6, clientX: 10, clientY: 37 });
+    el.fire('pointermove', { pointerId: 6, clientX: 50, clientY: 100 });
+    el.fire('lostpointercapture', { pointerId: 6 });
+    el.fire('pointermove', { pointerId: 6, clientX: 90, clientY: 200 });
+    assert.strictEqual(s.ratios.length, 1, `${name}: no move after the capture is lost`);
+    assert.ok(!el.classList.contains('dragging'), `${name}: no dragging class`);
+    assert.ok(binding.wasRecentDrag(), `${name}: guards the next tile click`);
+    el.fire('pointerdown', { button: 0, pointerId: 7, clientX: 10, clientY: 37 });
+    el.fire('pointermove', { pointerId: 7, clientX: 60, clientY: 120 });
+    assert.strictEqual(s.ratios.length, 2, `${name}: the next press drags again`);
+    el.fire('pointerup', { pointerId: 7 });
+  }
+});
+
 // ---- the tiles ----
 
 const W = 800, H = 600;
@@ -494,6 +513,36 @@ test('tile hover and right-click: the tile under the pointer, Split Wipe by the 
   s.st.split = null;
   pic(2).fire('pointermove', { clientX: 100 + 201 });
   assert.strictEqual(s.drag.hovered(), null, 'Split Wipe without geometry');
+});
+
+test('a bar binding also ends with the signal of the bar, while the adapter lives on', () => {
+  const dom = createDom('<div id="bar"><input id="seek" type="range" min="0" max="99"><div id="tip" hidden></div><button id="rate">1×</button></div>');
+  const { win, $, setRect } = dom;
+  setRect($('seek'), { left: 100, width: 400 });
+  const rates = [];
+  const tip = new SeekTip({ seek: $('seek'), tip: $('tip'), mapper: new SeekBarMapper(), getInfo: () => ({ frames: 100, fps: 25, duration: 4, formatTime: (t) => `${t}s` }) });
+  const input = new DesktopInputAdapter();
+  const before = listenerCensus(dom);
+  const life = new AbortController();
+  input.bindBar({ seek: $('seek'), rate: $('rate'), win, signal: life.signal }, { scrub: tip, rateWheel: (d) => rates.push(d) });
+  $('rate').fire('wheel', { deltaY: -100 });
+  life.abort();
+  $('rate').fire('wheel', { deltaY: -100 });
+  $('seek').fire('mousemove', { clientX: 300 });
+  assert.deepStrictEqual([rates, $('tip').hidden], [[1], true]);
+  assert.deepStrictEqual(diff(before, listenerCensus(dom)), [], 'every listener is given back');
+  input.bindBar({ seek: $('seek'), rate: $('rate'), win }, { scrub: tip, rateWheel: (d) => rates.push(d) });
+  $('rate').fire('wheel', { deltaY: -100 });
+  assert.deepStrictEqual(rates, [1, 1], 'the adapter binds again');
+  input.dispose();
+});
+
+test('dispose during a seek hover hides the tip and its picture', () => {
+  const { seek, tip, s, input } = barSetup();
+  seek.fire('mousemove', { clientX: 300 });
+  assert.strictEqual(tip.hidden, false);
+  input.dispose();
+  assert.deepStrictEqual([tip.hidden, s.hides], [true, [true]], 'gone at once, as a leave with no delay');
 });
 
 test('dispose gives back every listener and ends a drag', () => {
