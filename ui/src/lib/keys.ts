@@ -23,6 +23,10 @@ class EscapeStack {
     this.#target = target;
   }
 
+  get active(): boolean {
+    return this.#claims.length > 0;
+  }
+
   push(claim: EscapeClaim): () => void {
     if (!this.#claims.length) this.#target.addEventListener('keydown', this.#listener, { capture: true });
     this.#claims.push(claim);
@@ -43,6 +47,10 @@ const stacks = new WeakMap<Window, EscapeStack>();
  * Claims stack: one Escape runs only the newest claim's `onEscape`. Bits UI overlays pass none (they close
  * themselves, newest layer first), so an older claim below them stays open.
  */
+export function hasEscapeClaim(target: Window = window): boolean {
+  return stacks.get(target)?.active ?? false;
+}
+
 export function claimEscape(target: Window, onEscape?: () => void): () => void {
   let stack = stacks.get(target);
   if (!stack) {

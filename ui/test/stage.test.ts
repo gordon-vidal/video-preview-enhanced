@@ -69,7 +69,7 @@ describe('Stage canvases', () => {
     const { session, stage } = await mountStage({ tiles: 1 }, surfaces);
     expect(slotOf(stage, 'clip-0').childElementCount).toBe(0);
     const canvas = surfaces.open('clip-0');
-    session.transportState.value = { ...session.transportState.value, loading: [] };
+    session.handlePlaybackEvent({ type: 'frame', clipId: 'clip-0', frame: 1 });
     await tick();
     expect(slotOf(stage, 'clip-0').firstElementChild).toBe(canvas);
   });
@@ -87,7 +87,7 @@ describe('Stage canvases', () => {
     expect(first.isConnected).toBe(false);
     expect(slotOf(stage, 'clip-1').firstElementChild).toBe(other);
     const third = surfaces.open('clip-0');
-    session.transportState.value = { ...session.transportState.value, loading: [] };
+    session.handlePlaybackEvent({ type: 'frame', clipId: 'clip-0', frame: 4 });
     await tick();
     expect(slotOf(stage, 'clip-0').firstElementChild).toBe(third);
   });
@@ -116,7 +116,8 @@ describe('Stage canvases', () => {
       ['left', 'width', true],
       ['right', 'width', false],
     ] as const) {
-      session.layoutState.value = { ...session.layoutState.value, dock, heroRatio: 0.7 };
+      session.apply({ type: 'setDock', dock });
+      session.apply({ type: 'setHeroRatio', ratio: 0.7 });
       await tick();
       const hero = box('clip-0');
       const thumb = box('clip-1');
@@ -126,10 +127,12 @@ describe('Stage canvases', () => {
       else expect(first ? hero.left < thumb.left : hero.left > thumb.left).toBe(true);
     }
 
-    session.layoutState.value = { ...session.layoutState.value, dock: 'left', heroRatio: 0.5 };
+    session.apply({ type: 'setDock', dock: 'left' });
+    session.apply({ type: 'setHeroRatio', ratio: 0.5 });
     await tick();
     expect(box('clip-0').width / stage.getBoundingClientRect().width).toBeCloseTo(0.5, 1);
-    session.layoutState.value = { ...session.layoutState.value, dock: 'top', heroRatio: 5 };
+    session.apply({ type: 'setDock', dock: 'top' });
+    session.apply({ type: 'setHeroRatio', ratio: 5 });
     await tick();
     expect(box('clip-0').height / stage.getBoundingClientRect().height).toBeCloseTo(0.9, 1);
   });
@@ -137,7 +140,7 @@ describe('Stage canvases', () => {
   it('spans the Spotlight hero across all strip thumbnails even with 10 clips', async () => {
     const { session, stage } = await mountStage({ tiles: 10, maxVideos: 16, layout: 'grid' });
     session.execute({ type: 'toggleEnlarge', clipId: 'clip-0' });
-    session.layoutState.value = { ...session.layoutState.value, dock: 'top' };
+    session.apply({ type: 'setDock', dock: 'top' });
     await tick();
     const hero = stage.querySelector('[data-tile="clip-0"]')!.getBoundingClientRect();
     const stageBox = stage.getBoundingClientRect();
@@ -183,7 +186,7 @@ describe('Stage pointer shortcuts', () => {
 
   it('does not step on the wheel while playing', async () => {
     const { session, stage } = await mountStage({ tiles: 1 });
-    session.transportState.value = { ...session.transportState.value, playing: true };
+    session.apply({ type: 'play' });
     await tick();
     wheel(stage, 40);
     wheel(stage, -40);
@@ -286,10 +289,7 @@ describe('TileOverlay', () => {
 
   it('sends exact commands from its buttons and never lets their clicks or wheels reach the stage', async () => {
     const { session, screen } = await mountStage({ tiles: 3, layout: 'grid' });
-    session.layoutState.value = {
-      ...session.layoutState.value,
-      tiles: session.layoutState.value.tiles.map((t) => (t.clipId === 'clip-1' ? { ...t, offset: { unit: 'frames', value: -2 } } : t)),
-    };
+    session.apply({ type: 'setOffset', clipId: 'clip-1', offset: { unit: 'frames', value: -2 } });
     await tick();
     const readout = screen.getByRole('group', { name: 'Offset of B' }).getByRole('status');
     await expect.element(readout).toHaveAccessibleName('Offset of B: 2 frames earlier');
@@ -337,7 +337,8 @@ describe('Spotlight hero divider', () => {
   async function spotlight(dock: 'top' | 'bottom' | 'left' | 'right') {
     const mounted = await mountStage({ tiles: 3, layout: 'grid' });
     mounted.session.execute({ type: 'toggleEnlarge', clipId: 'clip-0' });
-    mounted.session.layoutState.value = { ...mounted.session.layoutState.value, dock, heroRatio: 0.7 };
+    mounted.session.apply({ type: 'setDock', dock });
+    mounted.session.apply({ type: 'setHeroRatio', ratio: 0.7 });
     mounted.session.commands.length = 0;
     await tick();
     const divider = mounted.screen.getByRole('separator', { name: 'Spotlight size' });
@@ -364,7 +365,7 @@ describe('Spotlight hero divider', () => {
     const s = stage.getBoundingClientRect();
     expect(box.top + box.height / 2).toBeCloseTo(s.top + s.height * 0.7, 0);
 
-    session.layoutState.value = { ...session.layoutState.value, dock: 'right' };
+    session.apply({ type: 'setDock', dock: 'right' });
     await tick();
     await expect.element(divider).toHaveAttribute('aria-orientation', 'vertical');
     const side = el.getBoundingClientRect();
@@ -430,7 +431,7 @@ describe('Spotlight hero divider', () => {
     el.focus();
     await userEvent.keyboard('{ArrowDown}{ArrowDown}');
     expect(heroRatios(session.commands)).toEqual([71, 72]);
-    session.layoutState.value = { ...session.layoutState.value, heroRatio: 0.9 };
+    session.apply({ type: 'setHeroRatio', ratio: 0.9 });
     await tick();
     await userEvent.keyboard('{Shift>}{ArrowDown}{/Shift}');
     expect(heroRatios(session.commands).at(-1)).toBe(90);
@@ -580,15 +581,15 @@ describe('Stage tile size reports', () => {
     try {
       await vi.waitFor(() => expect(fake.reports.length).toBeGreaterThan(0));
       fake.reports.length = 0;
-      session.transportState.value = { ...session.transportState.value, playing: true };
+      session.apply({ type: 'play' });
       (screen.getByTestId('stage-box').element() as HTMLElement).style.width = '400px';
       const started = performance.now();
       while (performance.now() - started < 700 && !fake.reports.length) {
-        const t = session.transportState.value;
-        session.transportState.value = { ...t, frame: t.frame + 1, time: t.time + 1 / 24 };
+        const t = session.transport.value;
+        session.handlePlaybackEvent({ type: 'frame', clipId: 'clip-0', frame: t.frame + 1 });
         await new Promise((resolve) => setTimeout(resolve, 30));
       }
-      expect(session.transportState.value.playing).toBe(true);
+      expect(session.transport.value.playing).toBe(true);
       expect(fake.reports.length).toBeGreaterThan(0);
       expect(fake.reports.at(-1)!.tiles!.length).toBe(2);
     } finally {

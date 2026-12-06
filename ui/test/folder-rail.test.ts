@@ -17,10 +17,8 @@ async function mountRail(folderRail = true, folder: FakeFolder = fakeFolder()) {
 
 describe('FolderRail gating', () => {
   it('renders nothing without the folderRail capability, even when the chrome says open', async () => {
-    const session = fakeSession({ folderRail: false });
-    session.chromeState.value = {
-      ...session.chromeState.value, rail: { ...session.chromeState.value.rail, available: true, open: true },
-    };
+    const base = fakeSession({ folderRail: true });
+    const session = { ...base, capabilities: { ...base.capabilities, folderRail: false } };
     const screen = await render(FolderRail, { session, folder: fakeFolder() });
     expect(screen.container.querySelector('[data-folder-rail]')).toBeNull();
   });
@@ -224,10 +222,8 @@ describe('FolderRail grid columns', () => {
     'chrome.rail.columns %i lays the grid out in %i columns',
     async (columns, expected) => {
       const session = fakeSession({ folderRail: true, railColumns: columns });
-      session.chromeState.value = {
-        ...session.chromeState.value,
-        rail: { ...session.chromeState.value.rail, layout: 'grid', width: 400 },
-      };
+      session.apply({ type: 'setRailLayout', layout: 'grid' });
+      session.apply({ type: 'setRailWidth', width: 400 });
       const screen = await render(FolderRail, { session, folder: fakeFolder() });
       const list = screen.getByRole('listbox', { name: 'Files' }).element() as HTMLElement;
       expect(getComputedStyle(list).gridTemplateColumns.split(' ')).toHaveLength(expected);

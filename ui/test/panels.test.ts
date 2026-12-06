@@ -56,7 +56,7 @@ describe('panels in a 480×300 player', () => {
 
   beforeEach(() => {
     keys = bindPlayerKeys((action) => {
-      if (action === 'escape' && session.chromeState.value.capture) session.execute({ type: 'toggleCapture' });
+      if (action === 'escape' && session.chrome.value.capture) session.execute({ type: 'toggleCapture' });
     });
   });
   afterEach(() => keys.dispose());
@@ -94,7 +94,7 @@ describe('panels in a 480×300 player', () => {
     expect(session.commands).toEqual([{ type: 'closePanel' }]);
     await expect.element(page.getByRole('dialog', { name })).not.toBeInTheDocument();
     expect(keys.dispatched).toEqual([]);
-    expect(session.chromeState.value.capture).toBe(true);
+    expect(session.chrome.value.capture).toBe(true);
   });
 
   it.each(PANELS)('%s gives focus back when it closes from inside', async (name, options) => {
@@ -149,7 +149,7 @@ describe('panels in a 480×300 player', () => {
     await userEvent.keyboard('{Enter}');
     expect(session.commands).toEqual([
       { type: 'setLayout', layout: 'grid' }, { type: 'toggleSyncMode' }, { type: 'swapSides' },
-      { type: 'toggleEnlarge', clipId: 'clip-1' },
+      { type: 'toggleEnlarge', clipId: 'clip-0' },
     ]);
     expect(keys.dispatched).toEqual([]);
     await userEvent.keyboard('m');
@@ -235,8 +235,8 @@ describe('ComparePanel commands', () => {
     await page.getByRole('radio', { name: 'Spotlight' }).click();
     await page.getByRole('button', { name: /Swap/ }).click();
     await page.getByRole('switch', { name: 'Edit sync offsets' }).click();
-    await page.getByRole('button', { name: 'Spotlight B' }).click();
-    await expect.element(page.getByRole('button', { name: 'Spotlight B' })).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('button', { name: 'Spotlight A' }).click();
+    await expect.element(page.getByRole('button', { name: 'Spotlight A' })).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('button', { name: /Add videos/ }).click();
     await expect.element(page.getByRole('button', { name: /Add videos/ })).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('button', { name: 'Exit compare' }).click();
@@ -265,8 +265,9 @@ describe('ComparePanel commands', () => {
   });
 
   it('stays hidden over a single video and closes the session panel once', async () => {
-    const { session } = await mount({ panel: 'compare', tiles: 1 });
-    await expect.poll(() => session.chromeState.value.panel).toBeNull();
+    const { session } = await mount({ panel: 'compare', tiles: 2 });
+    session.setTiles(1);
+    await expect.poll(() => session.chrome.value.panel).toBeNull();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(session.commands).toEqual([{ type: 'closePanel' }]);
   });
@@ -290,7 +291,7 @@ describe('panel review fixes', () => {
     await page.getByRole('button', { name: 'Exit compare' }).click();
     await expect.element(page.getByRole('dialog', { name: 'Compare' })).not.toBeInTheDocument();
     expect(session.commands).toEqual([{ type: 'leaveCompare' }, { type: 'closePanel' }]);
-    expect(session.chromeState.value.panel).toBeNull();
+    expect(session.chrome.value.panel).toBeNull();
   });
 
   it('closes the Compare panel when removing one of the last two clips', async () => {

@@ -1,6 +1,7 @@
 <script lang="ts">
   import X from '@lucide/svelte/icons/x';
   import { ICON_SIZE } from '../lib/icons';
+  import { claimModal } from '../lib/inputRouter';
   import { claimEscape } from '../lib/keys';
   import type { ISessionController } from '../lib/session';
   import { DEFAULT_JUMPS, isMacPlatform, shortcutGroups, type ShortcutJumps } from '../lib/shortcuts';
@@ -27,28 +28,14 @@
   const close = (): void => session.execute({ type: 'closeOverlay' });
 
   $effect(() => (open ? claimEscape(window, close) : undefined));
+  $effect(() => (open ? claimModal(window, { container: () => card, onClose: close, toggleKey: '?' }) : undefined));
 
   $effect(() => {
     if (!open || !card) return;
     const el = card;
     const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     el.focus({ preventScroll: true });
-    // Even if focus momentarily leaves the dialog (e.g. to body), keep player hotkeys blocked while modal is open.
-    const onWindowKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') return;
-      if (event.target instanceof Node && el.contains(event.target)) return;
-      event.stopPropagation();
-      if (event.key === '?') {
-        event.preventDefault();
-        close();
-      } else if (event.key === 'Tab') {
-        event.preventDefault();
-        el.focus({ preventScroll: true });
-      }
-    };
-    window.addEventListener('keydown', onWindowKey, { capture: true });
     return () => {
-      window.removeEventListener('keydown', onWindowKey, { capture: true });
       const now = document.activeElement;
       const lost = !now || now === document.body || el.contains(now);
       if (lost && before?.isConnected) before.focus({ preventScroll: true });

@@ -3,6 +3,7 @@
   import type { Attachment } from 'svelte/attachments';
   import type { ClipSurfacePort } from '../lib/clock';
   import { PointerDrag } from '../lib/drag';
+  import { ownsPlayerWheel } from '../lib/inputRouter';
   import { ARROW_KEYS, EDGE_KEYS, keepKeysLocal } from '../lib/keys';
   import type {
     ClipId, DockSide, IPagePlatform, ISessionController, PictureMode, TileSizeReport, TileView,
@@ -302,9 +303,9 @@
     }
   }
 
-  // A trackpad pinch arrives as a wheel with ctrlKey set: it zooms, never steps.
+  // A trackpad pinch or wheel over an overlay/panel never steps a paused stage.
   function onStageWheel(event: WheelEvent): void {
-    if (event.ctrlKey || event.metaKey) return;
+    if (ownsPlayerWheel(event)) return;
     if (kind === 'empty' || transport.current.playing || !event.deltaY) return;
     session.execute({ type: 'step', frames: event.deltaY > 0 ? 1 : -1 });
   }

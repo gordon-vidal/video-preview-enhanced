@@ -132,7 +132,7 @@ describe('mountSvelte', () => {
       await expect.element(page.getByRole('dialog', { name: 'Player settings' })).toBeVisible();
       expect(escapeIsClaimed()).toBe(true);
       expect(session.commands).toEqual([{ type: 'closePanel' }]);
-      session.chromeState.value = { ...session.chromeState.value, panel: { id: 'settings', subpage: null } };
+      session.apply({ type: 'openPanel', panel: 'settings' });
       await expect.element(page.getByRole('dialog', { name: 'Player settings' })).toBeVisible();
       expect(tracker.live().length).toBeGreaterThan(0);
 
@@ -148,8 +148,8 @@ describe('mountSvelte', () => {
       expect(platformDispose).not.toHaveBeenCalled();
 
       const before = session.commands.length;
-      session.chromeState.value = { ...session.chromeState.value, toast: { id: 9, text: 'after', ms: 1000 } };
-      session.layoutState.value = { ...session.layoutState.value, split: 0.3 };
+      session.handleHostEvent({ type: 'toast', text: 'after', ms: 1000 });
+      session.apply({ type: 'setSplit', ratio: 0.3 });
       expect(root.childNodes).toHaveLength(0);
       expect(session.commands).toHaveLength(before);
     } finally {
@@ -282,7 +282,7 @@ describe('mountSvelte', () => {
   it('forwards custom shortcut jump intervals through createSvelteMount', async () => {
     const { ctx, session } = context({ tiles: 1 });
     const handle = createSvelteMount({ jump: { arrow: 10, shift: 'frame', ctrl: 30 } })(ctx);
-    session.chromeState.value = { ...session.chromeState.value, overlay: 'shortcuts' };
+    session.apply({ type: 'toggleShortcuts' });
     await tick();
     const text = page.getByRole('dialog', { name: 'Keyboard shortcuts' }).element().textContent!;
     expect(text).toContain('Back / forward 10 s');

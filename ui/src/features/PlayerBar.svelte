@@ -12,7 +12,6 @@
   import VolumeX from '@lucide/svelte/icons/volume-x';
   import { effectiveDuration, formatClock, type PlaybackClockSnapshot } from '../lib/clock';
   import { ICON_SIZE } from '../lib/icons';
-  import { keepKeysLocal } from '../lib/keys';
   import type { ISessionController } from '../lib/session';
   import { fromSignal } from '../lib/signal.svelte';
   import IconButton from '../primitives/IconButton.svelte';
@@ -31,7 +30,6 @@
   let { session, clock }: Props = $props();
 
   const RATES = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4] as const;
-  const keepActivation = keepKeysLocal([' ', 'Enter']);
 
   const now = $derived(fromSignal(clock));
   const transport = $derived(fromSignal(session.transport));
@@ -53,15 +51,15 @@
 <div data-player-bar class="box-border flex w-full min-w-0 flex-col gap-1 px-2 py-1 font-sans text-fg">
   <SeekBar {session} {clock} />
   <div data-bar-row class="flex h-[30px] min-w-0 items-center gap-1">
-    <IconButton label={snap.playing ? 'Pause' : 'Play'} onkeydown={keepActivation}
+    <IconButton label={snap.playing ? 'Pause' : 'Play'}
       onclick={() => session.execute({ type: 'togglePlay' })}>
       {#if snap.playing}<Pause size={ICON_SIZE} />{:else}<Play size={ICON_SIZE} />{/if}
     </IconButton>
-    <IconButton label="Previous frame" onkeydown={keepActivation}
+    <IconButton label="Previous frame"
       onclick={() => session.execute({ type: 'step', frames: -1 })}>
       <StepBack size={ICON_SIZE} />
     </IconButton>
-    <IconButton label="Next frame" onkeydown={keepActivation}
+    <IconButton label="Next frame"
       onclick={() => session.execute({ type: 'step', frames: 1 })}>
       <StepForward size={ICON_SIZE} />
     </IconButton>
@@ -75,7 +73,7 @@
         {#if t.muted || unlocks || t.volume === 0}<VolumeX size={ICON_SIZE} />{:else if t.volume < 0.5}<Volume1 size={ICON_SIZE} />{:else}<Volume2 size={ICON_SIZE} />{/if}
       {/snippet}
       <div class="flex w-[180px] max-w-full items-center gap-2">
-        <IconButton label={muteLabel} pressed={t.muted} onkeydown={keepActivation}
+        <IconButton label={muteLabel} pressed={t.muted}
           onclick={() => session.execute({ type: 'toggleMute' })}>
           {#if t.muted || unlocks}<VolumeX size={ICON_SIZE} />{:else}<Volume2 size={ICON_SIZE} />{/if}
         </IconButton>
@@ -86,12 +84,12 @@
 
     {#if comparing}
       <ComparePopover {session} />
-      <IconButton label="Add videos" dot={adding} aria-pressed={adding} disabled={!layout.current.canAdd && !adding} onkeydown={keepActivation}
+      <IconButton label="Add videos" dot={adding} aria-pressed={adding} disabled={!layout.current.canAdd && !adding}
         onclick={() => session.execute({ type: 'toggleCapture' })}>
         <Plus size={ICON_SIZE} />
       </IconButton>
     {:else if canCompare}
-      <IconButton label="Compare" dot={adding} aria-pressed={adding} onkeydown={keepActivation}
+      <IconButton label="Compare" dot={adding} aria-pressed={adding}
         onclick={() => session.execute({ type: 'toggleCapture' })}>
         <Columns2 size={ICON_SIZE} />
       </IconButton>
@@ -104,7 +102,7 @@
       {/each}
     </Menu>
 
-    <IconButton label="Settings" pressed={settingsOpen} onkeydown={keepActivation}
+    <IconButton label="Settings" pressed={settingsOpen}
       onclick={() => session.execute({ type: 'togglePanel', panel: 'settings' })}>
       <Settings size={ICON_SIZE} />
     </IconButton>

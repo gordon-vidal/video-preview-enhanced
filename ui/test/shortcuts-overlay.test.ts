@@ -22,7 +22,7 @@ async function mountOverlay(
 }
 
 const open = async (session: FakeSession): Promise<void> => {
-  session.chromeState.value = { ...session.chromeState.value, overlay: 'shortcuts' };
+  if (session.chrome.value.overlay !== 'shortcuts') session.apply({ type: 'toggleShortcuts' });
   await tick();
 };
 

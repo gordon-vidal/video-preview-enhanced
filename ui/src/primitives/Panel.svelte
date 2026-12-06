@@ -31,9 +31,6 @@
       if (lost && before?.isConnected) before.focus({ preventScroll: true });
     };
   });
-
-  // A paused player steps frames on wheel: scrolling the panel must not reach the stage.
-  const keepWheel = (event: WheelEvent): void => event.stopPropagation();
 </script>
 
 {#if open}
@@ -42,8 +39,8 @@
     role="dialog"
     tabindex="-1"
     aria-label={label}
+    data-vpe-panel
     onkeydown={keepPanelKeys}
-    onwheel={keepWheel}
     class={[
       'vpe-card absolute top-2 right-2 z-[7] box-border flex max-h-[calc(100%-16px)] max-w-[calc(100%-16px)] flex-col',
       'gap-2 overflow-x-hidden overflow-y-auto overscroll-contain p-3 font-sans text-[13px] outline-none',

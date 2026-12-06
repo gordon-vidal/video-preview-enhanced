@@ -131,7 +131,7 @@ describe('PlayerBar', () => {
       await expect.element(dialog).not.toBeInTheDocument();
       await expect.element(chip).toHaveFocus();
       expect(dispatched).toEqual([]);
-      expect(session.chromeState.value.capture).toBe(true);
+      expect(session.chrome.value.capture).toBe(true);
       await expect.element(screen.getByRole('button', { name: 'Add videos' })).toHaveAttribute('aria-pressed', 'true');
     } finally {
       adapter.dispose();
@@ -186,7 +186,7 @@ describe('PlayerBar', () => {
     await split.click({ force: true });
     await swap.click({ force: true });
     expect(session.commands).toEqual([]);
-    expect(session.layoutState.value.layout).toBe('grid');
+    expect(session.layout.value.layout).toBe('grid');
   });
 
   it.each([

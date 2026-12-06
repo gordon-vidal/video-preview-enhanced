@@ -4,7 +4,6 @@
   import LogOut from '@lucide/svelte/icons/log-out';
   import PanelRight from '@lucide/svelte/icons/panel-right';
   import { ICON_SIZE } from '../lib/icons';
-  import { keepKeysLocal } from '../lib/keys';
   import type { ISessionController, LayoutMode, SessionCommand } from '../lib/session';
   import { fromSignal } from '../lib/signal.svelte';
   import Popover from '../primitives/Popover.svelte';
@@ -18,7 +17,6 @@
 
   let { session, open = $bindable(false) }: Props = $props();
 
-  const keepActivation = keepKeysLocal([' ', 'Enter']);
   const layout = $derived(fromSignal(session.layout));
   const count = $derived(layout.current.tiles.length);
   const pair = $derived(count === 2);
@@ -59,19 +57,19 @@
     />
     <div class="h-px bg-sep" role="separator"></div>
     <div class="flex flex-col">
-      <button type="button" class={rowClass} disabled={!pair} onkeydown={keepActivation}
+      <button type="button" class={rowClass} disabled={!pair}
         onclick={() => act({ type: 'swapSides' }, false)}>
         <ArrowLeftRight size={ICON_SIZE} aria-hidden="true" />
         <span class="truncate">Swap</span>
         <kbd class="font-mono text-[11px] text-dim">X</kbd>
       </button>
-      <button type="button" class={rowClass} onkeydown={keepActivation}
+      <button type="button" class={rowClass}
         onclick={() => act({ type: 'openPanel', panel: 'compare' }, true)}>
         <PanelRight size={ICON_SIZE} aria-hidden="true" />
         <span class="truncate">Compare panel</span>
         <span></span>
       </button>
-      <button type="button" class={rowClass} onkeydown={keepActivation}
+      <button type="button" class={rowClass}
         onclick={() => act({ type: 'leaveCompare' }, true)}>
         <LogOut size={ICON_SIZE} aria-hidden="true" />
         <span class="truncate">Exit compare</span>

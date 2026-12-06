@@ -33,6 +33,8 @@ export type { FolderRailSource } from './lib/folder';
 export type { SubtitleControls } from './lib/subtitles';
 export { fromSignal } from './lib/signal.svelte';
 export type { SignalReader } from './lib/signal.svelte';
+export { claimModal, ownsPlayerKey, ownsPlayerWheel } from './lib/inputRouter';
+export type { ModalClaim } from './lib/inputRouter';
 export { ICON_SIZE } from './lib/icons';
 export type { OverlayHost } from './lib/overlay';
 export { EMPTY_CLOCK, formatClock, formatTimecode } from './lib/clock';

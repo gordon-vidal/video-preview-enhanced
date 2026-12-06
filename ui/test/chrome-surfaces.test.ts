@@ -94,8 +94,9 @@ describe('NoticeBanner', () => {
     await expect.element(second).toHaveAttribute('data-variant', 'secondary');
     expect(main.element().getBoundingClientRect().height).toBe(24);
 
+    const revision = session.chrome.value.notices[0]!.revision;
     await second.click();
-    expect(session.commands).toEqual([{ type: 'noticeAction', id: 'ffmpeg', actionId: 'settings', revision: 3 }]);
+    expect(session.commands).toEqual([{ type: 'noticeAction', id: 'ffmpeg', actionId: 'settings', revision }]);
     await expect.poll(() => screen.container.querySelector('[data-notice]')).toBeNull();
   });
 
@@ -116,10 +117,11 @@ describe('NoticeBanner', () => {
     const stage = vi.fn();
     document.body.addEventListener('click', stage);
     try {
+      const revision = session.chrome.value.notices[0]!.revision;
       await screen.getByText(NOTICE.text).click();
       await screen.getByRole('button', { name: 'Set up ffmpeg' }).click();
       expect(stage).not.toHaveBeenCalled();
-      expect(session.commands).toEqual([{ type: 'noticeAction', id: 'ffmpeg', actionId: 'setup', revision: 3 }]);
+      expect(session.commands).toEqual([{ type: 'noticeAction', id: 'ffmpeg', actionId: 'setup', revision }]);
     } finally {
       document.body.removeEventListener('click', stage);
     }
@@ -136,7 +138,7 @@ describe('Toast', () => {
     expect(getComputedStyle(card).fontSize).toBe('12px');
     expect(getComputedStyle(card).boxShadow).toContain('16px');
 
-    session.chromeState.value = { ...session.chromeState.value, toast: null };
+    session.apply({ type: 'dismissToast' });
     await tick();
     expect(screen.container.querySelector('[data-toast]')).toBeNull();
   });
@@ -180,7 +182,7 @@ describe('LifecycleOverlay', () => {
     expect(loading).not.toBeNull();
     expect(loading.getAttribute('aria-label')).toBe('Opening clip-0.mp4');
     expect(getComputedStyle(loading).pointerEvents).toBe('none');
-    session.transportState.value = { ...session.transportState.value, loading: [] };
+    session.handlePlaybackEvent({ type: 'waiting', clipIds: [] });
     await tick();
     expect(screen.container.querySelector('[data-lifecycle]')).toBeNull();
   });
