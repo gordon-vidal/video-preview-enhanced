@@ -5,6 +5,7 @@
 const Module = require('module');
 const path = require('path');
 const { configuration } = require('../../package.json').contributes;
+const { timeScale } = require('../lib/time_scale');
 const defaults = new Map([configuration].flat().flatMap(({ properties }) =>
   Object.entries(properties).map(([key, spec]) => [key, spec.default])));
 
@@ -170,8 +171,9 @@ function load({ settings, env, setup, state: sharedState } = {}) {
       /** Waits until pred(posted) is true. */
       until: async (pred, ms = 5000) => {
         const t0 = Date.now();
+        const limit = ms * timeScale();
         while (!pred(posted)) {
-          if (Date.now() - t0 > ms) throw new Error('timeout');
+          if (Date.now() - t0 > limit) throw new Error(`timeout: not seen within ${limit} ms`);
           await new Promise((r) => setTimeout(r, 5));
         }
       },

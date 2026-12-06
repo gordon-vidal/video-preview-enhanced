@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-const TIME_SCALE = Number(process.env.VPE_TIME_SCALE) || (process.env.CI ? 3 : 1);
+const TIME_SCALE = require('./lib/time_scale').timeScale();
 // One entry point for the four test layers (docs/TESTING.md).
 //
 //   node test/run.js [layer...] [--changed] [--smoke] [--grep re] [--jobs N] [--verbose] [--json file]
