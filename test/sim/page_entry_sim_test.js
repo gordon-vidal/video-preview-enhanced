@@ -74,6 +74,21 @@ test('routing: a message for another page, or without a type, reaches no part', 
   });
 });
 
+test('routing: a type named like an Object key is no decoder reply', () => {
+  const got = [];
+  withPage('routes-proto', { clips: [A], bootEnv: spyRoutes(got) }, (page) => {
+    page.open().settle();
+    spyViewAndDecoder(page, got);
+    got.length = 0;
+    page.send({ type: 'constructor', clipId: 'A' });
+    page.send({ type: 'toString', clipId: 'A' });
+    page.settle();
+    assert.deepStrictEqual(got.filter(([part]) => part === 'decoder' || part === 'platform'), [
+      ['platform', 'constructor', false], ['platform', 'toString', false],
+    ], 'they go the way of any message that is not a decoder reply');
+  });
+});
+
 /** One click, one key: each user action happens once. */
 function assertOneActionEach(page, label) {
   const sent = (type) => page.posted.filter((m) => m.type === type).length;
