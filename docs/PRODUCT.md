@@ -95,9 +95,11 @@ ffmpeg installed is the best setup in general, but not strictly better everywher
   installing it there. It asks for every opened video (not when a tab reloads) until ffmpeg is set up or the user picks
   "Don't Show Again"; closing it with × or leaving it unanswered (hidden in the notification centre) keeps nothing that
   silences it: the next video shows it again, and VS Code replaces the unanswered one, so one is on screen. Never two of
-  our popups at once: tabs opening together ask once, and a video opening while another offer or the setup (its "Check
-  Again" included) is up asks nothing; one of those, or the prompt itself, left unanswered in the notification centre
-  stops holding back the others after about a minute of focused window.
+  our notifications at once (ADR 0009): tabs opening together ask once; a video opening while another notification of
+  ours or the setup (its "Check Again" included) is up waits, and asks when that ends unless ffmpeg was found meanwhile;
+  one left unanswered (VS Code hides it into the notification centre) stops holding back the others after about 24
+  seconds of focused window. When several wait, the NVENC driver notice goes first, then this prompt, then the GPU test
+  offer.
   Not in Restricted Mode, with `decoder: builtin`, or in a remote window whose Live transcode is off. "Don't Show Again"
   is per machine (2026-12-05): this computer, WSL and each remote host are asked and remember it separately (an answer
   given before WSL had its own counts for this computer only); earlier "Don't Show Again" answers are kept (also the
