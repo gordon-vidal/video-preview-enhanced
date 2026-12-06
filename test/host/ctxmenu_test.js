@@ -1,7 +1,7 @@
 'use strict';
 // node test/run.js unit --grep ctxmenu: the viewer's right-click menu is an HTML menu in the page (media/ui/PlayerMenu.ts),
 // not VS Code's native webview/context menu. Checks its items per player state, that every item is wired to an action
-// of the viewer's controller (media/player-ui.js) and a real key, that nothing of the native menu is left in
+// of the booted viewer (media/player-ui.js) and a real key, that nothing of the native menu is left in
 // package.json, and that the viewer's page (src/unified-html.js) carries it.
 const { finish } = require('../lib/finish');
 const assert = require('assert');
@@ -48,11 +48,57 @@ for (let bits = 0; bits < 32; bits++) {
   assert(l[0] !== '-' && l[l.length - 1] !== '-' && !l.some((x, i) => x === '-' && l[i - 1] === '-'), `separators in state ${bits}`);
 }
 
-// every item runs a page action, and the key it shows is a key the page handles
-const MENU_ACTIONS = page.slice(page.indexOf('const menuActions = {'), page.indexOf('ctxMenu = new W.VpeWebviewUi.PlayerMenu({'));
 const every = [READY, { ...READY, playing: true, loop: true, abSet: true }, { ...READY, compareOpen: true }]
   .flatMap((s) => Menu.items(s)).filter((i) => !('sep' in i));
-for (const i of every) assert(new RegExp(`\\b${i.action}:`).test(MENU_ACTIONS), `the page handles ${i.action}`);
+// every item runs a page action: each one is clicked on a booted viewer (a missing action throws), in every state
+// that shows it, and together they cover every item the menu can show
+{
+  const { transport } = require('../../media/dist/playback-core');
+  const VpePlayerUi = require('../../media/player-ui');
+  const { createFakeEngine } = require('../../tools/mockup/fake-engine');
+  const { createFakeHost } = require('../../tools/mockup/fake-host');
+  const { createFakePlatform } = require('../../tools/mockup/fake-platform');
+  const { createPageSession } = require('./fakes/page-session');
+  const { widgets } = require('./unified-page-fixture');
+  const { unifiedHtml: pageHtml } = require('../../src/unified-html');
+  const clicked = new Set();
+  for (const [tiles, setup] of [[['clip-0'], () => {}], [['clip-0'], (ui) => ui.dispatch('setA')], [['clip-0', 'clip-1'], () => {}]]) {
+    const markup = pageHtml({ cspSource: 'csp:', uri: (file) => 'u/' + file, base: 'b', loader: 'l.js', nonce: 'N', cfg: {}, folder: true });
+    const dom = createDom(/<body[^>]*>([^]*)<\/body>/.exec(markup)[1]);
+    const globals = {
+      document: dom.doc, window: dom.win, Element, HTMLElement: Element, innerWidth: dom.win.innerWidth, innerHeight: dom.win.innerHeight,
+      matchMedia: dom.win.matchMedia.bind(dom.win), requestAnimationFrame: () => 0, cancelAnimationFrame: () => {},
+    };
+    const saved = Object.fromEntries(Object.keys(globals).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
+    Object.assign(globalThis, globals);
+    let ui;
+    try {
+      const engine = { ...createFakeEngine(), draw() {} };
+      const host = createFakeHost({ clips: engine.clips });
+      ui = VpePlayerUi.create({
+        transport, doc: dom.doc, win: dom.win, engine, host, widgets: widgets(), stateApi: require('../../media/player-state'),
+        session: createPageSession({ host, engine, win: dom.win }), platform: createFakePlatform(), initial: { tiles, layout: 'grid' }, tickMs: 0,
+      });
+      setup(ui);
+      const menu = dom.$('ctxmenu');
+      const showMenu = () => { dom.$('stage').fire('contextmenu', { clientX: 0, clientY: 0, pointerType: '' }); return !menu.hidden; };
+      assert(showMenu(), 'the menu opens');
+      const shown = menu.querySelectorAll('[data-id]').map((b) => b.getAttribute('data-id'));
+      ui.ctxMenu.close(false);
+      for (const id of shown) {
+        showMenu();
+        menu.querySelector(`[data-id="${id}"]`).click();
+        assert(menu.hidden, `${id}: the menu closes and its action ran`);
+        ui.closeAll?.();
+        clicked.add(id);
+      }
+    } finally {
+      ui?.dispose();
+      for (const [k, d] of Object.entries(saved)) { if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; }
+    }
+  }
+  assert.deepStrictEqual([...new Set(every.map((i) => i.id))].filter((id) => !clicked.has(id)), [], 'every item was clicked on the page');
+}
 // The keys go through the shared table (DesktopInputAdapter) into the controller's actions (act).
 const { keyCommand } = require('../../media/dist/webview-ui');
 const KEY_ACTIONS = page.slice(page.indexOf('    const act = {'), page.indexOf('\n    };\n', page.indexOf('    const act = {')));
