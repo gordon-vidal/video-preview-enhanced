@@ -59,50 +59,52 @@
   ] as const;
 </script>
 
-<Panel open={shown} label="Player settings" class="w-[276px]" onClose={() => session.execute({ type: 'closePanel' })}>
-  <PanelRow label="Speed">
-    <div class="flex items-center gap-1">
-      <SegmentedControl label="Speed" value={String(transport.current.rate)} options={speedOptions}
-        onChange={(v) => session.execute({ type: 'setRate', rate: Number(v) })} />
-      {#if onToggleSpeedPin}
-        <IconButton label={speedPinned ? 'Unpin speed from bar' : 'Pin speed to bar'} pressed={speedPinned}
-          class="h-[24px] min-w-[24px] px-0 [&_svg]:size-3" onclick={onToggleSpeedPin}>
-          <Pin size={12} />
-        </IconButton>
-      {/if}
-    </div>
-  </PanelRow>
-  <PanelRow label="On end">
-    <SegmentedControl label="On end" value={transport.current.onEnd} options={onEndOptions}
-      onChange={(mode) => session.execute({ type: 'setOnEnd', mode })} />
-  </PanelRow>
-  <PanelRow label="Picture">
-    <SegmentedControl label="Picture" value={layout.current.picture.mode} options={pictureOptions}
-      onChange={(mode) => session.execute({ type: 'setPicture', mode })} />
-  </PanelRow>
-  {#if transcodes}
-    <PanelRow label="Live transcode">
-      <SegmentedControl label="Live transcode" value={chrome.current.transcode} options={transcodeOptions}
-        onChange={(mode) => session.execute({ type: 'setTranscodeMode', mode })} />
-    </PanelRow>
-  {/if}
-  {#if subtitles && look}
-    {@const size = look.current.sizePct}
-    <div class="h-px shrink-0 bg-sep" role="separator"></div>
-    <PanelRow label="Subtitle size">
-      <div role="group" aria-label="Subtitle size" class="flex items-center gap-1">
-        <IconButton label="Smaller subtitles" disabled={size <= SUB_SIZE_MIN} onclick={() => subtitles.adjustSize(-1)}>
-          <Minus size={ICON_SIZE} />
-        </IconButton>
-        <output data-subtitle-size class="min-w-[4ch] text-center font-sans text-[12px] tabular-nums">{size}%</output>
-        <IconButton label="Larger subtitles" disabled={size >= SUB_SIZE_MAX} onclick={() => subtitles.adjustSize(1)}>
-          <Plus size={ICON_SIZE} />
-        </IconButton>
+<Panel open={shown} label="Player settings" class="w-[300px]" onClose={() => session.execute({ type: 'closePanel' })}>
+  <div data-settings-rows class="flex min-w-0 flex-col gap-1">
+    <PanelRow label="Speed">
+      <div class="flex items-center gap-1">
+        <SegmentedControl label="Speed" value={String(transport.current.rate)} options={speedOptions}
+          onChange={(v) => session.execute({ type: 'setRate', rate: Number(v) })} />
+        {#if onToggleSpeedPin}
+          <IconButton label={speedPinned ? 'Unpin speed from bar' : 'Pin speed to bar'} pressed={speedPinned}
+            class="h-[24px] min-w-[24px] px-0 [&_svg]:size-3" onclick={onToggleSpeedPin}>
+            <Pin size={12} />
+          </IconButton>
+        {/if}
       </div>
     </PanelRow>
-    <PanelRow label="Subtitle background">
-      <SegmentedControl label="Subtitle background" value={look.current.background} options={backgroundOptions}
-        onChange={(background) => subtitles.setBackground(background)} />
+    <PanelRow label="On end">
+      <SegmentedControl label="On end" value={transport.current.onEnd} options={onEndOptions}
+        onChange={(mode) => session.execute({ type: 'setOnEnd', mode })} />
     </PanelRow>
-  {/if}
+    <PanelRow label="Picture">
+      <SegmentedControl label="Picture" value={layout.current.picture.mode} options={pictureOptions}
+        onChange={(mode) => session.execute({ type: 'setPicture', mode })} />
+    </PanelRow>
+    {#if transcodes}
+      <PanelRow label="Live transcode">
+        <SegmentedControl label="Live transcode" value={chrome.current.transcode} options={transcodeOptions}
+          onChange={(mode) => session.execute({ type: 'setTranscodeMode', mode })} />
+      </PanelRow>
+    {/if}
+    {#if subtitles && look}
+      {@const size = look.current.sizePct}
+      <div class="h-px shrink-0 bg-sep" role="separator"></div>
+      <PanelRow label="Subtitle size">
+        <div role="group" aria-label="Subtitle size" class="flex items-center gap-1">
+          <IconButton label="Smaller subtitles" disabled={size <= SUB_SIZE_MIN} onclick={() => subtitles.adjustSize(-1)}>
+            <Minus size={ICON_SIZE} />
+          </IconButton>
+          <output data-subtitle-size class="min-w-[4ch] text-center font-sans text-[12px] tabular-nums">{size}%</output>
+          <IconButton label="Larger subtitles" disabled={size >= SUB_SIZE_MAX} onclick={() => subtitles.adjustSize(1)}>
+            <Plus size={ICON_SIZE} />
+          </IconButton>
+        </div>
+      </PanelRow>
+      <PanelRow label="Subtitle background">
+        <SegmentedControl label="Subtitle background" value={look.current.background} options={backgroundOptions}
+          onChange={(background) => subtitles.setBackground(background)} />
+      </PanelRow>
+    {/if}
+  </div>
 </Panel>

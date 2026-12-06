@@ -66,9 +66,9 @@ describe('PlayerBar', () => {
 
   it.each(STATES)('every bar button and chip is 30px high (%s)', async (_, options) => {
     const { row } = await mount(options);
-    const buttons = [...row.querySelectorAll('button')];
+    const buttons = [...row.querySelectorAll('button:not([data-step-badge])')];
     const shared = ['Previous frame', 'Play', 'Next frame', 'Volume', 'Time display (click to cycle format)', 'Settings', 'Fullscreen'];
-    const modes = options.tiles === 2 ? ['Compare options'] : ['Compare'];
+    const modes = options.tiles === 2 ? ['Compare options', 'Edit sync offsets'] : ['Compare'];
     expect(buttons.map((b) => b.getAttribute('aria-label')).sort()).toEqual([...shared, ...modes].sort());
     for (const button of buttons) expect(button.getBoundingClientRect().height).toBe(30);
   });
@@ -156,9 +156,7 @@ describe('PlayerBar', () => {
       dispatch: (command) => { dispatched.push(command.action); return true; },
       onUnhandledEscape: () => {},
     });
-    const { session, screen } = await mount({ tiles: 1 });
-    session.apply({ type: 'setRate', rate: 1.5 });
-    await tick();
+    const { screen } = await mount({ tiles: 1 }, 720);
     try {
       await screen.getByRole('button', { name: 'Playback speed' }).click();
       await expect.element(page.getByRole('dialog', { name: 'Playback speed' })).toBeVisible();
@@ -220,16 +218,87 @@ describe('PlayerBar', () => {
     expect(screen.container.querySelector('[aria-label="Add videos"]')).toBeNull();
   });
 
-  it('offers every speed preset when non-1× and sets the picked rate', async () => {
-    const { session, screen } = await mount({ tiles: 1 });
-    expect(screen.container.querySelector('[aria-label="Playback speed"]')).toBeNull();
-    session.apply({ type: 'setRate', rate: 1.5 });
+  it('shows Speed at 1× when there is room and sheds it first when narrow', async () => {
+    const wide = await mount({ tiles: 1 }, 720);
+    await expect.element(wide.screen.getByRole('button', { name: 'Playback speed' })).toHaveTextContent('1×');
+    expect(wide.screen.container.querySelector('[aria-label="Reset speed to 1×"]')).toBeNull();
+    await wide.screen.unmount();
+
+    const narrow = await mount({ tiles: 1 }, 480);
+    expect(narrow.screen.container.querySelector('[aria-label="Playback speed"]')).toBeNull();
+    narrow.session.apply({ type: 'setRate', rate: 1.5 });
     await tick();
+    await expect.element(narrow.screen.getByRole('button', { name: 'Playback speed' })).toHaveTextContent('1.5×');
+  });
+
+  it('sheds Speed in Compare below 620px but keeps it at 1100px', async () => {
+    const tight = await mount({ tiles: 2 }, 720);
+    await expect.element(tight.screen.getByRole('button', { name: 'Playback speed' })).toBeVisible();
+    await tight.screen.unmount();
+    const roomy = await mount({ tiles: 2 }, 1100);
+    await expect.element(roomy.screen.getByRole('button', { name: 'Playback speed' })).toBeVisible();
+  });
+
+  it('offers four presets plus fine − / + steps and sets the picked rate', async () => {
+    const { session, screen } = await mount({ tiles: 1 }, 720);
     await screen.getByRole('button', { name: 'Playback speed' }).click();
     const dialog = page.getByRole('dialog', { name: 'Playback speed' });
     await expect.element(dialog).toBeVisible();
-    await dialog.getByRole('button', { name: '3×' }).click();
-    expect(session.commands).toEqual([{ type: 'setRate', rate: 3 }]);
+    const presets = [...dialog.element().querySelectorAll('button[aria-pressed]')].map((b) => b.textContent?.trim());
+    expect(presets).toEqual(['0.5×', '1×', '1.5×', '2×']);
+    await dialog.getByRole('button', { name: '1.5×' }).click();
+    await dialog.getByRole('button', { name: 'Faster' }).click();
+    await dialog.getByRole('button', { name: 'Slower' }).click();
+    await dialog.getByRole('button', { name: 'Slower' }).click();
+    expect(session.commands).toEqual([
+      { type: 'setRate', rate: 1.5 }, { type: 'setRate', rate: 1.55 }, { type: 'setRate', rate: 1.5 },
+      { type: 'setRate', rate: 1.45 },
+    ]);
+    await expect.element(screen.getByRole('button', { name: 'Reset speed to 1×' })).toBeInTheDocument();
+  });
+
+  it('disables − at 0.25× and + at 4×', async () => {
+    const { session, screen } = await mount({ tiles: 1 }, 720);
+    session.apply({ type: 'setRate', rate: 0.25 });
+    await tick();
+    await screen.getByRole('button', { name: 'Playback speed' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Playback speed' });
+    await expect.element(dialog.getByRole('button', { name: 'Slower' })).toBeDisabled();
+    session.apply({ type: 'setRate', rate: 4 });
+    await expect.element(dialog.getByRole('button', { name: 'Faster' })).toBeDisabled();
+  });
+
+  it('toggles sync-offset editing from the bar in Compare and prefixes the time with the clock letter', async () => {
+    const { session, screen } = await mount({ tiles: 2 }, 720);
+    const offsets = screen.getByRole('button', { name: 'Edit sync offsets' });
+    const before = session.layout.value.syncMode;
+    expect(offsets.element().getAttribute('aria-pressed') === 'true').toBe(before);
+    await offsets.click();
+    expect(session.commands).toEqual([{ type: 'toggleSyncMode' }]);
+    expect(session.layout.value.syncMode).toBe(!before);
+    await expect.poll(() => offsets.element().getAttribute('aria-pressed') === 'true').toBe(!before);
+    const timecode = screen.container.querySelector('[data-timecode]')!;
+    expect(timecode.textContent?.replace(/\s+/g, ' ').trim()).toBe('A 0:02.50 / 0:10.00');
+  });
+
+  it('has no sync-offset toggle or clock letter with one clip', async () => {
+    const { screen } = await mount({ tiles: 1 }, 720);
+    expect(screen.container.querySelector('[aria-label="Edit sync offsets"]')).toBeNull();
+    expect(screen.container.querySelector('[data-clock-letter]')).toBeNull();
+  });
+
+  it('cycles the Prev/Next step size from the hover badge and steps by it', async () => {
+    const { session, screen } = await mount({ tiles: 1 }, 720);
+    const badges = screen.container.querySelectorAll<HTMLButtonElement>('[data-step-badge]');
+    expect([...badges].map((b) => b.textContent?.trim())).toEqual(['1f', '1f']);
+    badges[0]!.click();
+    await tick();
+    expect([...badges].map((b) => b.textContent?.trim())).toEqual(['5f', '5f']);
+    await screen.getByRole('button', { name: 'Forward 5 frames' }).click();
+    badges[1]!.click();
+    await tick();
+    await screen.getByRole('button', { name: 'Back 1 second' }).click();
+    expect(session.commands).toEqual([{ type: 'step', frames: 5 }, { type: 'skip', seconds: -1 }]);
   });
 
   it('sets the volume and mutes from the volume popover', async () => {

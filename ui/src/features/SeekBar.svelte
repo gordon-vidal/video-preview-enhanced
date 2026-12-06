@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ReadonlySignal } from '@preact/signals-core';
+  import type { Attachment } from 'svelte/attachments';
   import { effectiveDuration, formatClock, type PlaybackClockSnapshot } from '../lib/clock';
   import { ARROW_KEYS, EDGE_KEYS, PAGE_KEYS, keepKeysLocal } from '../lib/keys';
   import type { ISessionController, SessionCommand } from '../lib/session';
@@ -9,9 +10,19 @@
     session: ISessionController;
     clock: ReadonlySignal<PlaybackClockSnapshot>;
     label?: string;
+    /** Paints the picture at `seconds` into the hover preview; false when it has none. */
+    preview?: (target: HTMLCanvasElement, seconds: number) => boolean;
   }
 
-  let { session, clock, label = 'Seek' }: Props = $props();
+  type PinEnd = 'a' | 'b';
+  interface PinDrag {
+    readonly end: PinEnd;
+    readonly pointerId: number;
+    readonly el: HTMLElement;
+    readonly seconds: number;
+  }
+
+  let { session, clock, label = 'Seek', preview }: Props = $props();
 
   const PAGE_SECONDS = 10;
   const keepSeekKeys = keepKeysLocal([...ARROW_KEYS, ...EDGE_KEYS, ...PAGE_KEYS, ' ', 'Enter']);
@@ -23,6 +34,7 @@
   let pointerId = $state<number | null>(null);
   let dragTime = $state<number | null>(null);
   let hover = $state<{ seconds: number; ratio: number; width: number } | null>(null);
+  let pinDrag = $state.raw<PinDrag | null>(null);
 
   const usable = (v: number): boolean => Number.isFinite(v) && v > 0;
   const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
@@ -39,6 +51,11 @@
   const shownFrame = $derived(dragTime === null ? clockFrame : clamp(Math.round(dragTime * fps), 0, maxFrame));
   const ab = $derived(transport.current.ab);
   const scrubbing = $derived(dragTime !== null);
+  const aTime = $derived(pinDrag?.end === 'a' ? pinDrag.seconds : (ab.a?.time ?? null));
+  const bTime = $derived(pinDrag?.end === 'b' ? pinDrag.seconds : (ab.b?.time ?? null));
+  const pins = $derived(
+    ([['a', aTime], ['b', bTime]] as const).filter((p): p is readonly [PinEnd, number] => p[1] !== null),
+  );
   const hoverFrame = $derived(hover && byFrame ? clamp(Math.round(hover.seconds * fps), 0, maxFrame) : null);
   const previewLeft = $derived.by(() => {
     if (!hover || !hover.width) return '50%';
@@ -94,8 +111,65 @@
   }
 
   function onPointerLeave(): void {
-    if (pointerId === null) hover = null;
+    if (pointerId === null && !pinDrag) hover = null;
   }
+
+  const frameSeconds = (seconds: number): number => clamp(Math.round(seconds * fps), 0, maxFrame) / fps;
+
+  function onPinDown(end: PinEnd, event: PointerEvent): void {
+    event.stopPropagation();
+    if (event.button !== 0 || pinDrag || pointerId !== null || !duration || !byFrame) return;
+    event.preventDefault();
+    const el = event.currentTarget as HTMLElement;
+    el.focus({ preventScroll: true });
+    try { el.setPointerCapture(event.pointerId); } catch { /* synthetic pointer */ }
+    pinDrag = { end, pointerId: event.pointerId, el, seconds: frameSeconds(timeAt(event.clientX)) };
+    updateHover(event.clientX);
+  }
+
+  function onPinMove(event: PointerEvent): void {
+    if (!pinDrag || event.pointerId !== pinDrag.pointerId) return;
+    event.stopPropagation();
+    pinDrag = { ...pinDrag, seconds: frameSeconds(timeAt(event.clientX)) };
+    updateHover(event.clientX);
+  }
+
+  function onPinUp(event: PointerEvent): void {
+    event.stopPropagation();
+    if (!pinDrag || event.pointerId !== pinDrag.pointerId) return;
+    const { end } = pinDrag;
+    const frame = Math.round(frameSeconds(timeAt(event.clientX)) * fps);
+    endPinDrag();
+    hover = null;
+    session.execute({ type: 'setAbMark', end, frame });
+  }
+
+  function onPinCancel(event: PointerEvent): void {
+    if (!pinDrag || event.pointerId !== pinDrag.pointerId) return;
+    event.stopPropagation();
+    endPinDrag();
+  }
+
+  function onPinKey(event: KeyboardEvent): void {
+    if (!pinDrag || event.key !== 'Escape') return;
+    event.stopPropagation();
+    event.preventDefault();
+    endPinDrag();
+  }
+
+  function endPinDrag(): void {
+    const drag = pinDrag;
+    if (!drag) return;
+    pinDrag = null;
+    try { if (drag.el.hasPointerCapture(drag.pointerId)) drag.el.releasePointerCapture(drag.pointerId); } catch { /* released */ }
+  }
+
+  $effect(() => () => endPinDrag());
+
+  const paintThumb: Attachment<HTMLCanvasElement> = (canvas) => {
+    const at = hover?.seconds;
+    if (at !== undefined && preview) canvas.toggleAttribute('data-painted', preview(canvas, at));
+  };
 
   function release(event: PointerEvent): void {
     if (event.pointerId !== pointerId) return;
@@ -156,11 +230,16 @@
     >
       {#if !scrubbing}
         <div
+          data-seek-thumb-card
           class="relative flex h-[64px] w-[114px] items-end justify-between overflow-hidden rounded-[4px] border border-bd-subtle bg-bg px-1.5 py-1"
         >
-          <span class="font-mono text-[9px] text-dim">preview</span>
+          {#if preview}
+            <canvas data-seek-thumbnail width="228" height="128" class="absolute inset-0 block size-full" {@attach paintThumb}></canvas>
+          {:else}
+            <span class="font-mono text-[9px] text-dim">preview</span>
+          {/if}
           {#if hoverFrame !== null}
-            <span class="font-mono text-[9px] text-fg tabular-nums">#{hoverFrame}</span>
+            <span class="relative ml-auto rounded-[3px] bg-bg px-0.5 font-mono text-[9px] text-fg tabular-nums opacity-85">#{hoverFrame}</span>
           {/if}
         </div>
       {/if}
@@ -171,17 +250,57 @@
   {/if}
   <svg class="pointer-events-none absolute inset-0 size-full overflow-visible" aria-hidden="true">
     <rect y="6" height="4" width="100%" rx="2" class="fill-bd-subtle" />
-    <rect data-seek-buffered y="6" height="4" width={pct(usable(snap.bufferedEnd) ? snap.bufferedEnd : 0)} rx="2" class="fill-bd-subtle" />
-    {#if duration && ab.a && ab.b && ab.b.time > ab.a.time}
-      <rect data-seek-ab y="5" height="6" x={pct(ab.a.time)} width={pct(ab.b.time - ab.a.time)} class="fill-focus opacity-50" />
+    <rect data-seek-buffered y="6" height="4" width={pct(usable(snap.bufferedEnd) ? snap.bufferedEnd : 0)} rx="2" class="fill-fg opacity-20" />
+    {#if duration && aTime !== null && bTime !== null && bTime > aTime}
+      <rect data-seek-ab y="5" height="6" x={pct(aTime)} width={pct(bTime - aTime)} class="fill-focus opacity-50" />
     {/if}
     <rect data-seek-played y="6" height="4" width={pct(shownTime)} rx="2" class="fill-fg" />
-    {#if duration && ab.a}
-      <rect data-seek-a y="2" height="12" width="2" x={pct(ab.a.time)} transform="translate(-1 0)" class="fill-focus" />
+    {#if duration && aTime !== null}
+      <rect data-seek-a y="2" height="12" width="2" x={pct(aTime)} transform="translate(-1 0)" class="fill-focus" />
     {/if}
-    {#if duration && ab.b}
-      <rect data-seek-b y="2" height="12" width="2" x={pct(ab.b.time)} transform="translate(-1 0)" class="fill-focus" />
+    {#if duration && bTime !== null}
+      <rect data-seek-b y="2" height="12" width="2" x={pct(bTime)} transform="translate(-1 0)" class="fill-focus" />
     {/if}
     <circle data-seek-thumb cx={pct(shownTime)} cy="8" r="6" class="fill-fg" />
   </svg>
+  {#if duration}
+    {#each pins as [end, seconds] (end)}
+      {@const letter = end.toUpperCase()}
+      <span
+        role="slider"
+        tabindex="-1"
+        data-seek-pin={end}
+        data-dragging={pinDrag?.end === end ? '' : undefined}
+        aria-label="{letter} mark (drag to move)"
+        aria-valuemin={0}
+        aria-valuemax={valueMax}
+        aria-valuenow={byFrame ? clamp(Math.round(seconds * fps), 0, maxFrame) : round2(seconds)}
+        aria-valuetext={formatClock(seconds)}
+        title="{letter} mark · drag to move, Esc cancels"
+        style:left={pct(seconds)}
+        onpointerdown={(e) => onPinDown(end, e)}
+        onpointermove={onPinMove}
+        onpointerup={onPinUp}
+        onpointercancel={onPinCancel}
+        onlostpointercapture={onPinCancel}
+        onkeydown={onPinKey}
+        onclick={(e) => e.stopPropagation()}
+        class={[
+          'group/pin absolute -top-[11px] z-[3] flex h-[27px] w-[14px] -translate-x-1/2 touch-none flex-col items-center outline-none',
+          byFrame ? 'cursor-ew-resize' : 'cursor-default',
+          end === 'b' && aTime !== null && Math.abs(seconds - aTime) < duration * 0.02 ? 'translate-x-[1px]' : '',
+        ]}
+      >
+        <span
+          class={[
+            'inline-flex h-[11px] min-w-[11px] items-center justify-center rounded-[3px] bg-focus px-[2px] font-sans text-[8.5px]',
+            'leading-none font-bold text-bg shadow-low transition-transform duration-100',
+            'group-hover/pin:scale-110 group-focus-visible/pin:outline group-focus-visible/pin:outline-1 group-focus-visible/pin:outline-fg',
+            pinDrag?.end === end ? 'scale-110' : '',
+          ]}
+        >{letter}</span>
+        <span class="w-[2px] flex-1 bg-focus opacity-0 group-hover/pin:opacity-100" aria-hidden="true"></span>
+      </span>
+    {/each}
+  {/if}
 </div>

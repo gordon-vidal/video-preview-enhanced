@@ -1,6 +1,7 @@
 <script lang="ts">
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import type { ClipSurfacePort } from '../lib/clock';
+  import type { ClipId } from '../lib/session';
   import type { FolderRailSource } from '../lib/folder';
   import type { IPagePlatform, ISessionController } from '../lib/session';
   import type { ShortcutJumps } from '../lib/shortcuts';
@@ -18,9 +19,14 @@
   import Stage from './Stage.svelte';
   import Toast from './Toast.svelte';
 
+  /** A surface port that can also paint any moment of a clip, for the seek preview. */
+  interface FramePreviewPort {
+    drawPreview(target: HTMLCanvasElement, clipId: ClipId, seconds: number): boolean;
+  }
+
   interface Props {
     session: ISessionController;
-    surfaces: ClipSurfacePort;
+    surfaces: ClipSurfacePort & Partial<FramePreviewPort>;
     platform?: Pick<IPagePlatform, 'reportTileSize'>;
     folder?: FolderRailSource;
     subtitles?: SubtitleControls;
@@ -38,12 +44,26 @@
   const railOpen = $derived(session.capabilities.folderRail && chrome.current.rail.available && chrome.current.rail.open);
   const canSidebar = $derived(session.capabilities.folderRail && chrome.current.rail.available);
 
+  const layout = $derived(fromSignal(session.layout));
+  const clockId = $derived(layout.current.clockId);
+
   let quickOpen = $state(false);
   let speedPinned = $state(false);
 
   function toggleSpeedPin(): void {
     speedPinned = !speedPinned;
     feedback(speedPinned ? 'Speed pinned to bar' : 'Speed unpinned');
+  }
+
+  function paintPreview(target: HTMLCanvasElement, seconds: number): boolean {
+    const id = clockId;
+    if (!id) return false;
+    if (surfaces.drawPreview) return surfaces.drawPreview(target, id, seconds);
+    const live = surfaces.canvasOf(id);
+    const ctx = target.getContext('2d');
+    if (!live || !ctx || !live.width || !live.height) return false;
+    ctx.drawImage(live, 0, 0, target.width, target.height);
+    return true;
   }
 
   function feedback(label: string, shortcut?: string): void {
@@ -93,6 +113,7 @@
         onToggleSpeedPin={toggleSpeedPin}
         onToggleSidebar={canSidebar ? () => session.execute({ type: 'toggleRail' }) : undefined}
         onFeedback={feedback}
+        preview={paintPreview}
       />
     </div>
   </div>
