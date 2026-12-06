@@ -33,8 +33,8 @@ What exists today; build new UI from these first.
 | Stage pill (`#unmutePill`) | `src/bar.js`, `media/player.css` | A lasting state with one action, bottom centre |
 | Toast (`#toast`) | `toast()` in `media/player-ui.js` | A short confirmation of what the user just did |
 | ⚙ panel (`.panel`) | `media/controls.js` | Settings pages, rows, chips, switches, steppers |
-| Menus (`#ctxmenu`, `#menu`, rail `.vpe-pop[role=menu]`) | `media/ctxmenu.js`, `media/player-ui-tiles.js`, `src/folder-rail-html.js` | Right-click, tile and rail menus |
-| Menu row (`.vpe-mi`, `.vpe-msep`) | `VpeUi.menuItem` / `menuSep`, `media/ui-primitives.js` | Every row of every menu: check column, label, shortcut |
+| Menus (`#ctxmenu`, `#menu`, rail `.vpe-pop[role=menu]`) | `media/ui/PlayerMenu.ts`, `media/player-ui-tiles.js`, `src/folder-rail-html.js` | Right-click, tile and rail menus |
+| Menu row (`.vpe-mi`, `.vpe-msep`) | `MenuItem` / `MenuSeparator` (`FloatingMenu`, `media/ui/FloatingMenu.tsx`); `VpeUi.menuItem` / `menuSep` in `media/ui-primitives.js` | Every row of every menu: check column, label, shortcut |
 | Popover (`.vpe-pop`) | `media/folder-rail.js` and others | A small menu anchored to a button |
 | Callout (`.vpe-pop.callout`) | `createCalloutController`, `media/player-ui-tools.js` | Explains a mode once, next to the control that shows it (Add mode) |
 | Button (`.vpe-btn`, `.vpe-btn-main`) | `media/player.css` | Every text button in a notice, callout, panel or the error screen |

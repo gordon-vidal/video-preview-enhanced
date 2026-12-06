@@ -1196,7 +1196,6 @@
         VpeUi: typeof VpeUi !== 'undefined' ? VpeUi : undefined,
         VpeControls: typeof VpeControls !== 'undefined' ? VpeControls : undefined,
         VpeFolderRail: typeof VpeFolderRail !== 'undefined' ? VpeFolderRail : undefined,
-        VpeCtxMenu: typeof VpeCtxMenu !== 'undefined' ? VpeCtxMenu : undefined,
         VpeAbLoop: typeof VpeAbLoop !== 'undefined' ? VpeAbLoop : undefined,
         VpeAutoplay: typeof VpeAutoplay !== 'undefined' ? VpeAutoplay : undefined,
         VpeTime: typeof VpeTime !== 'undefined' ? VpeTime : undefined,

@@ -191,19 +191,6 @@
   /** @param {{ title: string, sub: string, rows: string[][] }} d */
   const copyInfoText = (d) => [d.title, d.sub, ...d.rows.map(([k, v]) => `${k}: ${v}`)].join('\n');
 
-  /**
-   * @param {any} VpeCtxMenu
-   * @param {{ menu: any, container?: any, getState: () => any, beforeOpen?: () => void, actions: Record<string, () => void>,
-   *   signal?: AbortSignal }} o
-   */
-  function createContextMenu(VpeCtxMenu, o) {
-    /** @type {any} */
-    const env = { menu: o.menu, getState: o.getState, beforeOpen: o.beforeOpen, signal: o.signal,
-      run: (/** @type {string} */ a) => { if (o.actions[a]) o.actions[a](); } };
-    if (o.container) env.container = o.container;
-    return VpeCtxMenu.create(env);
-  }
-
   /** @param {any} VpeFolderRail @param {any} doc @param {any} opts */
   function createFolderRail(VpeFolderRail, doc, opts) {
     if (!VpeFolderRail || !doc.getElementById('rail')) return null;
@@ -349,7 +336,7 @@
    *   engine: EngineAdapter,
    *   host: HostAdapter,
    *   transport?: typeof import('./playback/transport'),
-   *   widgets?: { VpeControls?: any, VpeFolderRail?: any, VpeCtxMenu?: any, VpeAbLoop?: any, VpeAutoplay?: any,
+   *   widgets?: { VpeControls?: any, VpeFolderRail?: any, VpeAbLoop?: any, VpeAutoplay?: any,
    *     VpeTime?: any, VpePicture?: any, VpeModes?: any, VpePlayerUiTiles?: any, VpePlayerUiInput?: any, CompareGrid?: any,
    *     VpePlayerUiTools?: any, VpePlayerUiLifecycle?: any, VpeReducedResNotice?: any, VpeSlowNotice?: any,
    *     VpeRangeDrag?: any },
@@ -383,11 +370,11 @@
     const doc = env.doc;
     const win = /** @type {any} */ (env.win || doc.defaultView || globalThis);
     const transport = /** @type {typeof import('./playback/transport')} */ (env.transport ?? win.VpePlayback?.transport);
-    const GLOBAL_WIDGETS = ['VpeUi', 'VpeControls', 'VpeFolderRail', 'VpeCtxMenu', 'VpeAbLoop', 'VpeAutoplay', 'VpeTime', 'VpePicture',
+    const GLOBAL_WIDGETS = ['VpeUi', 'VpeControls', 'VpeFolderRail', 'VpeAbLoop', 'VpeAutoplay', 'VpeTime', 'VpePicture',
       'VpeModes', 'VpePlayerUiTiles', 'VpePlayerUiInput', 'CompareGrid', 'VpePlayerUiTools', 'VpePlayerUiLifecycle',
       'VpeReducedResNotice', 'VpeSlowNotice', 'VpeRangeDrag', 'VpeSession', 'VpeWebviewUi'];
     const W = /** @type {any} */ ({ ...Object.fromEntries(GLOBAL_WIDGETS.map((k) => [k, win[k]])), ...(env.widgets || {}) });
-    for (const k of ['VpeUi', 'VpeControls', 'VpeFolderRail', 'VpeCtxMenu', 'VpeAbLoop', 'VpeAutoplay']) {
+    for (const k of ['VpeUi', 'VpeControls', 'VpeFolderRail', 'VpeAbLoop', 'VpeAutoplay']) {
       if (!W[k]) throw new Error(`player-ui: widget ${k} is missing`);
     }
     const session = env.session;
@@ -1289,23 +1276,26 @@
       },
     });
 
-    // ctxmenu.js listens on the document itself: a second opener here would open the menu twice.
-    ctxMenu = createContextMenu(W.VpeCtxMenu, {
+    // PlayerMenu listens on the document itself: a second opener here would open the menu twice.
+    /** @type {Record<string, () => void>} */
+    const menuActions = {
+      playPause: () => act.playPause(), loop: () => act.loop(), setA: () => markAB('a', true), setB: () => markAB('b', true),
+      clearAB: () => act.clearAB(), copyFrame: () => act.copyFrame(), saveFrame: () => act.saveFrame(),
+      copyTime: () => act.copyTime(), startCompare: () => act.capture(),
+      addToCompare: () => { if (tab().capture) act.pickVideo(); else act.capture(); },
+      keys: () => controls.openSheet(cogBtn), cog: () => controls.show('main', cogBtn),
+    };
+    ctxMenu = new W.VpeWebviewUi.PlayerMenu({
       signal,
       menu: need('ctxmenu'),
-      container: env.container || doc.body,
+      bar: barEl,
+      stage: stageEl,
+      run: (/** @type {string} */ a) => menuActions[a](),
       getState: () => {
         const t = tab();
         return { ready: true, playing: t.playing, loop: onEndNow() === 'loop', abSet: ab.isSet(), file: true, compareOpen: t.tiles.length >= 2 };
       },
       beforeOpen: () => { controls.closeAll(false); if (tileMenu) tileMenu.close(); },
-      actions: {
-        playPause: () => act.playPause(), loop: () => act.loop(), setA: () => markAB('a', true), setB: () => markAB('b', true),
-        clearAB: () => act.clearAB(), copyFrame: () => act.copyFrame(), saveFrame: () => act.saveFrame(),
-        copyTime: () => act.copyTime(), startCompare: () => act.capture(),
-        addToCompare: () => { if (tab().capture) act.pickVideo(); else act.capture(); },
-        keys: () => controls.openSheet(cogBtn), cog: () => controls.show('main', cogBtn),
-      },
     });
 
     if (Tiles) {
@@ -1787,7 +1777,7 @@
         if (prev !== null && t.removeConfirmId && idOfVid.get(prev) === t.removeConfirmId) act.disarmRemove();
       },
       openMenu: (/** @type {number} */ tile, /** @type {number} */ x, /** @type {number} */ y) => {
-        // One video: ctxmenu.js's own document listener opens the player menu.
+        // One video: PlayerMenu's own document listener opens the player menu.
         if (!tileMenu || tab().tiles.length < 2) return false;
         const id = idOfVid.get(tile);
         if (!id) return false;
@@ -3209,7 +3199,7 @@
 
   const api = {
     HOST_COMMANDS, PICTURE_MODES, TIME_MODE_NAMES, pickVideoMessage, defaultPrefs, nextTimeMode, timeReadout,
-    formatTime, bindButtons, stepBy, bindStepBadges, pinPercent, bindAbPins, pictureButton, copyInfoText, createContextMenu,
+    formatTime, bindButtons, stepBy, bindStepBadges, pinPercent, bindAbPins, pictureButton, copyInfoText,
     createFolderRail, goNeighbour, spotlightRatioAt, spotlightKeyRatio, splitKeyRatio, splitRatioAt,
     applyHostMessage, compareRows, create, desktopShell, mountDesktop, routeHostMessage,
   };

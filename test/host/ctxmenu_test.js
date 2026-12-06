@@ -1,5 +1,5 @@
 'use strict';
-// node test/run.js unit --grep ctxmenu: the viewer's right-click menu is an HTML menu in the page (media/ctxmenu.js),
+// node test/run.js unit --grep ctxmenu: the viewer's right-click menu is an HTML menu in the page (media/ui/PlayerMenu.ts),
 // not VS Code's native webview/context menu. Checks its items per player state, that every item is wired to an action
 // of the viewer's controller (media/player-ui.js) and a real key, that nothing of the native menu is left in
 // package.json, and that the viewer's page (src/unified-html.js) carries it.
@@ -15,43 +15,9 @@ const page = read('media', 'player-ui.js'); // the viewer's UI controller: the m
 const css = read('media', 'player.css');
 const host = read('src', 'extension.js');
 
-// ---- a minimal fake document for the DOM part (set up before the module is loaded) ----
-class El {
-  constructor(tag) { this.tag = tag; this.children = []; this.attrs = {}; this.dataset = {}; this.style = {}; this.hidden = false; this.listeners = {}; this.className = ''; this._t = ''; this.isConnected = true; }
-  setAttribute(k, v) { this.attrs[k] = String(v); }
-  getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
-  appendChild(c) { c.parent = this; this.children.push(c); return c; }
-  append(...cs) { cs.forEach((c) => this.appendChild(c)); }
-  addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); }
-  contains(n) { return n === this || this.children.some((c) => c.contains(n)); }
-  focus() { doc.activeElement = this; }
-  click() { for (const f of this.listeners.click || []) f({ stopPropagation() {} }); }
-  set textContent(v) { if (v === '') this.children = []; this._t = v; }
-  get textContent() { return this._t; }
-  get offsetWidth() { return 240; }
-  get offsetHeight() { return 20 + 20 * this.children.length; }
-  get offsetLeft() { return parseFloat(this.style.left); }
-  get offsetTop() { return parseFloat(this.style.top); }
-  all(pred) { return this.children.flatMap((c) => [...(pred(c) ? [c] : []), ...c.all(pred)]); }
-  querySelectorAll(sel) {
-    if (sel === '[role^="menuitem"]') return this.all((c) => /^menuitem/.test(c.attrs.role || ''));
-    if (sel === '[role=separator]') return this.all((c) => c.attrs.role === 'separator');
-    return [];
-  }
-  querySelector(sel) { const m = /^\.(.+)$/.exec(sel); return m ? this.all((c) => c.className === m[1])[0] || null : null; }
-}
-const fire = (el, type, ev) => { for (const f of el.listeners[type] || []) f(ev); };
-const doc = new El('document');
-doc.activeElement = null;
-doc.documentElement = { clientWidth: 800, clientHeight: 500 };
-doc.createElement = (t) => new El(t);
-doc.getElementById = () => null;
-global.document = doc;
-global.window = { listeners: {}, addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); } };
-global.Element = El;
-global.innerWidth = 800;
-global.innerHeight = 500;
-const Menu = require('../../media/ctxmenu');
+const { createDom, Element } = require('./fake-dom');
+const UI = require('../../media/dist/webview-ui');
+const Menu = { items: UI.playerMenuItems };
 
 const READY = { ready: true, playing: false, loop: false, abSet: false, file: true, compareOpen: false };
 const shape = (s) => Menu.items(s).map((i) => ('sep' in i ? '-' : `${i.label}|${i.key || ''}${i.checked ? '|on' : ''}`));
@@ -83,7 +49,7 @@ for (let bits = 0; bits < 32; bits++) {
 }
 
 // every item runs a page action, and the key it shows is a key the page handles
-const MENU_ACTIONS = page.slice(page.indexOf('ctxMenu = createContextMenu(W.VpeCtxMenu, {'), page.indexOf("// ---- the tiles' right-click menu"));
+const MENU_ACTIONS = page.slice(page.indexOf('const menuActions = {'), page.indexOf('ctxMenu = new W.VpeWebviewUi.PlayerMenu({'));
 const every = [READY, { ...READY, playing: true, loop: true, abSet: true }, { ...READY, compareOpen: true }]
   .flatMap((s) => Menu.items(s)).filter((i) => !('sep' in i));
 for (const i of every) assert(new RegExp(`\\b${i.action}:`).test(MENU_ACTIONS), `the page handles ${i.action}`);
@@ -105,15 +71,14 @@ assert(!fs.existsSync(path.join(root, 'src', 'ctxmenu.js')), 'src/ctxmenu.js is 
 assert(!/require\('\.\/ctxmenu'\)|ctxCommand|ctxmenu\.register/.test(host), 'the host registers no ctx commands');
 assert(!page.includes('data-vscode-context') && !page.includes('updateMenuContext'), 'the page no longer feeds VS Code a context');
 
-// the viewer's page: the menu element, its script (nonce, between controls.js and player-ui.js), the CSS block at the end of player.css
+// the viewer's page: the menu element, the CSS block at the end of player.css
 const { unifiedHtml } = require('../../src/unified-html');
 const html = unifiedHtml({
   cspSource: 'csp:', uri: (...p) => 'u/' + p.join('/'), base: 'b', loader: 'l.js', nonce: 'N', cfg: {}, sequence: true,
   transport: 'message', debug: false, entryScript: 'player-unified.js',
 });
 assert(/<div id="ctxmenu" class="ctxmenu" role="menu"[^>]* hidden><\/div>/.test(html), 'the page has #ctxmenu');
-assert(html.indexOf('u/ctxmenu.js') > html.indexOf('u/controls.js') && html.indexOf('u/ctxmenu.js') < html.indexOf('u/player-ui.js"'), 'ctxmenu.js loads after controls.js, before player-ui.js');
-assert(html.includes('<script nonce="N" src="u/ctxmenu.js"></script>'), 'ctxmenu.js carries the CSP nonce');
+assert(!html.includes('ctxmenu.js'), 'the menu is in the UI bundle, not a script of its own');
 const block = css.slice(css.indexOf('/* ==== Right-click menu'));
 assert(block.length > 0 && !/^#(bar|volume|row)\b/m.test(block), 'the #ctxmenu CSS is its own block at the end');
 for (const t of ['--vpe-row-hover', '--vpe-sep', '--vpe-dim', '--vpe-mono']) assert(block.includes(t), `the menu uses ${t}`);
@@ -125,12 +90,22 @@ assert(/margin-left: 24px/.test(keyRule) && /var\(--vpe-mono\)/.test(keyRule) &&
 assert(/#ctxmenu\[hidden\] \{ display: none/.test(block), 'hidden really hides (display: flex would win)');
 
 // ---- the DOM part: open, clamp, keys, dismiss ----
+function menuDom() {
+  const dom = createDom('<div id="bar"><button id="play"></button></div><div id="stage"></div><input id="field" type="text"><div id="ctxmenu" hidden></div>');
+  dom.setRect(dom.doc.documentElement, { width: 800, height: 500 });
+  const saved = { document: global.document, Element: global.Element };
+  Object.assign(global, { document: dom.doc, Element });
+  const life = new AbortController();
+  return { ...dom, menu: dom.$('ctxmenu'), life, done: () => { life.abort(); Object.assign(global, saved); } };
+}
 {
-  const menu = new El('div');
-  menu.hidden = true;
+  const d = menuDom();
+  const { menu, doc, win, setRect } = d;
+  setRect(menu, { width: 240, height: 300 });
   const ran = [];
   let before = 0;
-  const m = Menu.create({ menu, getState: () => ({ ...READY, loop: true }), run: (a) => ran.push(a), beforeOpen: () => { before++; } });
+  const m = new UI.PlayerMenu({ menu, bar: d.$('bar'), stage: d.$('stage'), signal: d.life.signal,
+    getState: () => ({ ...READY, loop: true }), run: (a) => ran.push(a), beforeOpen: () => { before++; } });
   m.open(100, 120);
   assert(!menu.hidden && before === 1, 'opens and closes the other panels first');
   let snap = m.snapshot();
@@ -138,14 +113,15 @@ assert(/#ctxmenu\[hidden\] \{ display: none/.test(block), 'hidden really hides (
   assert.strictEqual(snap.seps, 4);
   assert.deepStrictEqual(snap.items.find((i) => i.id === 'loop'), { id: 'loop', role: 'menuitemcheckbox', checked: 'true', label: 'Loop', key: 'R' });
   assert.strictEqual(snap.items.find((i) => i.id === 'play').role, 'menuitem');
-  assert(menu.all((c) => c.className === 'vpe-mi-check').some((c) => c.textContent === '✓'), 'a check mark for Loop');
-  assert.deepStrictEqual([snap.left, snap.top], [100, 120]);
+  assert(menu.querySelectorAll('.vpe-mi-check').some((c) => c.textContent === '✓'), 'a check mark for Loop');
+  assert.deepStrictEqual([menu.style.left, menu.style.top], ['100px', '120px']);
   // clamped to the right and bottom edge, never negative
   m.open(790, 495);
-  snap = m.snapshot();
-  assert(snap.left + snap.width <= 800 && snap.top + snap.height <= 500 && snap.left >= 0 && snap.top >= 0, `clamped: ${snap.left},${snap.top}`);
+  assert.deepStrictEqual([menu.style.left, menu.style.top], [`${800 - 240 - 4}px`, `${500 - 300 - 4}px`], 'clamped');
+  m.open(-20, -30);
+  assert.deepStrictEqual([menu.style.left, menu.style.top], ['4px', '4px'], 'never negative');
   // keyboard: arrows wrap, Home / End, Enter runs and closes
-  const key = (k) => { const e = { key: k, prevented: false, stopped: false, preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; } }; fire(menu, 'keydown', e); return e; };
+  const key = (k) => menu.fire('keydown', { key: k });
   key('ArrowDown'); assert.strictEqual(m.snapshot().focused, 'play');
   key('ArrowDown'); assert.strictEqual(m.snapshot().focused, 'loop');
   key('ArrowUp'); key('ArrowUp'); assert.strictEqual(m.snapshot().focused, 'playerSettings', 'wraps to the last');
@@ -153,55 +129,68 @@ assert(/#ctxmenu\[hidden\] \{ display: none/.test(block), 'hidden really hides (
   key('End'); assert.strictEqual(m.snapshot().focused, 'playerSettings');
   key('Home'); key('ArrowDown');
   const e = key('Enter');
-  assert(e.prevented && e.stopped);
+  assert(e.defaultPrevented && e.propagationStopped);
   assert.deepStrictEqual(ran, ['loop']);
   assert(menu.hidden && m.snapshot() === null, 'closed after a pick');
-  // Space picks too; Escape closes without running
+  // Space picks too; Escape closes without running and gives the focus back
+  d.$('play').focus();
   m.open(10, 10, true);
   assert.strictEqual(m.snapshot().focused, 'play', 'opened from the keyboard: first item focused');
   key(' ');
   assert.deepStrictEqual(ran, ['loop', 'playPause']);
+  d.$('play').focus();
   m.open(10, 10);
+  assert.strictEqual(doc.activeElement, menu, 'opened by the pointer: the menu itself has the focus');
   key('Escape');
   assert(menu.hidden && ran.length === 2);
+  assert.strictEqual(doc.activeElement, d.$('play'), 'Escape returns the focus to the opener');
+  for (let i = 0; i < 3; i++) {
+    m.open(10, 10, true);
+    key('Escape');
+  }
+  assert(menu.hidden && doc.activeElement === d.$('play'), 'repeated open and Escape keeps the opener');
   // another key (a player key) closes it and is not swallowed
   m.open(10, 10);
   const r = key('r');
-  assert(menu.hidden && !r.stopped && !r.prevented, 'a player key closes the menu and still reaches the page');
+  assert(menu.hidden && !r.propagationStopped && !r.defaultPrevented, 'a player key closes the menu and still reaches the page');
   // click outside closes it; the picture area is told the click that follows was the dismissal
   m.open(10, 10);
-  fire(doc, 'pointerdown', { target: new El('canvas') });
+  d.$('stage').fire('pointerdown', {});
   assert(menu.hidden && m.consumeDismiss() === true && m.consumeDismiss() === false, 'outside press dismisses once');
   m.open(10, 10);
-  fire(doc, 'pointerdown', { target: menu.children[0] });
+  d.$('play').fire('pointerdown', {});
+  assert(menu.hidden && m.consumeDismiss() === false, 'a press on the bar closes it without a dismissal');
+  m.open(10, 10);
+  menu.querySelector('.vpe-mi').fire('pointerdown', {});
   assert(!menu.hidden, 'a press inside the menu keeps it');
   // window blur and resize close it
   for (const ev of ['blur', 'resize']) {
     m.open(10, 10);
-    for (const f of global.window.listeners[ev]) f();
+    win.fire(ev);
     assert(menu.hidden, `${ev} closes`);
   }
   // a click on an item runs its action
   m.open(10, 10);
-  menu.children[0].click();
+  menu.querySelector('.vpe-mi').click();
   assert.deepStrictEqual(ran.slice(-1), ['playPause']);
+  // the lifetime ends it: open menu closed, no listener left
+  m.open(10, 10);
+  d.life.abort();
+  assert(menu.hidden && menu.childNodes.length === 0, 'the end of the mount closes the menu');
+  d.$('stage').fire('contextmenu', { clientX: 5, clientY: 5 });
+  assert(menu.hidden, 'and stops listening');
+  d.done();
 }
 // the contextmenu handler: text fields keep the native menu, everything else gets this one
 {
-  const menu = new El('div');
-  menu.hidden = true;
-  Menu.create({ menu, getState: () => READY, run() {} });
-  const ev = (target) => ({ target, clientX: 30, clientY: 40, prevented: false, preventDefault() { this.prevented = true; } });
-  const plain = new El('canvas');
-  plain.closest = () => null;
-  const field = new El('input');
-  field.closest = () => field;
-  const a = ev(plain);
-  fire(doc, 'contextmenu', a);
-  assert(a.prevented && !menu.hidden, 'right-click on the player opens the menu and drops the native one');
-  menu.hidden = true;
-  const b = ev(field);
-  fire(doc, 'contextmenu', b);
-  assert(!b.prevented && menu.hidden, 'a text field keeps the native menu');
+  const d = menuDom();
+  const { menu } = d;
+  new UI.PlayerMenu({ menu, bar: d.$('bar'), stage: d.$('stage'), signal: d.life.signal, getState: () => READY, run() {} });
+  const a = d.$('stage').fire('contextmenu', { clientX: 30, clientY: 40 });
+  assert(a.defaultPrevented && !menu.hidden, 'right-click on the player opens the menu and drops the native one');
+  menu.fire('keydown', { key: 'Escape' });
+  const b = d.$('field').fire('contextmenu', { clientX: 30, clientY: 40 });
+  assert(!b.defaultPrevented && menu.hidden, 'a text field keeps the native menu');
+  d.done();
 }
 finish('context menu: ok (HTML menu, 5 groups, keys, clamp, dismiss)');

@@ -91,7 +91,7 @@ const senderSrc = mediaJs + '\n' + fs.readdirSync(path.join(MEDIA, 'session'))
       platform: createFakePlatform(),
       widgets: {
         VpeUi: require('../../media/ui-primitives'),
-        VpeControls: recording, VpeFolderRail: require('../../media/folder-rail'), VpeCtxMenu: require('../../media/ctxmenu'),
+        VpeControls: recording, VpeFolderRail: require('../../media/folder-rail'),
         VpeAbLoop: require('../../media/abloop'), VpeAutoplay: require('../../media/autoplay'), VpeTime: require('../../media/timefmt'),
         VpeWebviewUi: require('../../media/dist/webview-ui'),
         VpeSession: require('../../media/dist/session-core'),

@@ -6,7 +6,7 @@ const { test, after } = require('node:test');
 after(() => finish('overlay characterization: all tests ran'));
 const { createDom, Element } = require('./fake-dom');
 const { unifiedHtml } = require('../../src/unified-html');
-const ContextMenu = require('../../media/ctxmenu');
+const { PlayerMenu } = require('../../media/dist/webview-ui');
 const TileUi = require('../../media/player-ui-tiles');
 const Ui = require('../../media/ui-primitives');
 const FolderRail = require('../../media/folder-rail');
@@ -32,6 +32,12 @@ function viewer(t) {
     }
   });
   return dom;
+}
+
+function playerMenu(t, { $ }, o) {
+  const life = new AbortController();
+  t.after(() => life.abort());
+  return new PlayerMenu({ menu: $('ctxmenu'), bar: $('bar'), stage: $('stage'), signal: life.signal, ...o });
 }
 
 function key(doc, value) {
@@ -76,9 +82,9 @@ test('player menu exposes roles, checked state, pointer focus and viewport posit
   const { doc, $ } = dom;
   const menu = $('ctxmenu');
   const state = { loop: true };
-  const player = ContextMenu.create({ menu, getState: () => state, run: assert.fail });
+  const player = playerMenu(t, dom, { getState: () => state, run: assert.fail });
   assert.equal(player.isOpen(), false);
-  checkClamping(dom, menu, player.open);
+  checkClamping(dom, menu, (x, y) => player.open(x, y));
   assert.equal(player.isOpen(), true);
   assert.equal(doc.activeElement, menu);
   assert.equal(menu.getAttribute('role'), 'menu');
@@ -96,10 +102,11 @@ test('player menu exposes roles, checked state, pointer focus and viewport posit
 });
 
 test('player menu handles keyboard navigation, activation, focus return and shortcut pass-through', (t) => {
-  const { doc, $ } = viewer(t);
+  const dom = viewer(t);
+  const { doc, $ } = dom;
   const menu = $('ctxmenu'), opener = $('play');
   const actions = [];
-  const player = ContextMenu.create({ menu, getState: () => ({}), run: (action) => actions.push(action) });
+  const player = playerMenu(t, dom, { getState: () => ({}), run: (action) => actions.push(action) });
   const open = () => {
     opener.focus();
     player.open(30, 40, true);
@@ -130,9 +137,10 @@ test('player menu handles keyboard navigation, activation, focus return and shor
 });
 
 test('player menu reports picture dismissal once and closes on bar press, blur and resize', (t) => {
-  const { win, $ } = viewer(t);
+  const dom = viewer(t);
+  const { win, $ } = dom;
   const menu = $('ctxmenu');
-  const player = ContextMenu.create({ menu, getState: () => ({}), run: assert.fail });
+  const player = playerMenu(t, dom, { getState: () => ({}), run: assert.fail });
   player.open(20, 30);
   menu.querySelector('[role="menuitem"]').fire('pointerdown');
   assert.equal(menu.hidden, false);

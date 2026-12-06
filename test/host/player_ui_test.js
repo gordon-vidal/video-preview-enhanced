@@ -5,7 +5,7 @@ const { transport } = require('../../media/dist/playback-core');
 // Millisecond tests for the webview UI controller (media/player-ui.js): its pure helpers (keys, bar buttons, step
 // buttons, A–B pins, time readout, Picture size, context menu, Folder Rail, Spotlight splitter / Split Wipe divider),
 // the FakeHost protocol (tools/mockup/fake-host.js), and create() end to end over the REAL widgets (controls.js,
-// folder-rail.js, ctxmenu.js, abloop.js, autoplay.js, picture.js, modes.js) on a strict fake DOM parsed from the real
+// folder-rail.js, ui/PlayerMenu.ts, abloop.js, autoplay.js, picture.js, modes.js) on a strict fake DOM parsed from the real
 // markup (test/host/fake-dom.js: unknown ids are null, closest() and parent-chain bubbling are real; no layout). The
 // last section checks the UI / state / engine boundary. Nothing decodes video. docs/TESTING.md "UI and gesture tests
 // without video" explains the split.
@@ -189,15 +189,7 @@ const ROOT = path.join(__dirname, '..', '..');
   assert.strictEqual(PUI.pinPercent({ f: 0, t: 1 }, 1, 4), 25, 'one frame: by time');
   assert.strictEqual(PUI.pinPercent({ f: 0, t: 1 }, 0, 0), 0);
 
-  // createContextMenu: menu items run the page's named actions; unknown items do nothing.
-  let menuEnv = null;
-  const fakeMenu = { create: (env) => { menuEnv = env; return { env }; } };
   const hits = [];
-  PUI.createContextMenu(fakeMenu, { menu: 'm', getState: () => ({}), actions: { copyTime: () => hits.push('t') } });
-  menuEnv.run('copyTime');
-  menuEnv.run('nope');
-  assert.deepStrictEqual(hits, ['t']);
-  assert.ok(!('container' in menuEnv), 'no container unless the page gives one (ctxmenu.js defaults to body)');
 
   // createFolderRail: null without #rail or the script (URLs, image sequences), else the real rail's options.
   let railOpts = null;
@@ -368,7 +360,7 @@ const ROOT = path.join(__dirname, '..', '..');
     doc: {}, stateApi: S, engine: createFakeEngine(), host: { post() {} },
     widgets: {
       VpeUi: require('../../media/ui-primitives'), VpeControls: require('../../media/controls'),
-      VpeFolderRail: require('../../media/folder-rail'), VpeCtxMenu: require('../../media/ctxmenu'),
+      VpeFolderRail: require('../../media/folder-rail'),
       VpeAbLoop: require('../../media/abloop'), VpeAutoplay: require('../../media/autoplay'),
     },
   })), /env\.session/);
@@ -410,11 +402,18 @@ const createUi = (env) => {
     onHostMessage: (m) => PUI.routeHostMessage(m, { platform, session, view }),
   });
 };
+/** A right-click menu item, picked the way a click on it does. */
+const menuPick = (ui, $, id) => {
+  ui.ctxMenu.open(0, 0, true);
+  const item = $('ctxmenu').querySelector(`[data-id="${id}"]`);
+  assert.ok(item, `the menu has ${id}`);
+  item.click();
+};
+
 const realWidgets = () => ({
   VpeUi: require('../../media/ui-primitives'),
   VpeControls: require('../../media/controls'),
   VpeFolderRail: require('../../media/folder-rail'),
-  VpeCtxMenu: require('../../media/ctxmenu'),
   VpeAbLoop: require('../../media/abloop'),
   VpeAutoplay: require('../../media/autoplay'),
   VpeTime: require('../../media/timefmt'),
@@ -495,10 +494,6 @@ const withGlobals = (dom, fn) => {
   const dom = fixtureDom();
   withGlobals(dom, () => {
     const widgets = realWidgets();
-    // Capture the env the controller hands the real ctxmenu.js, to run its items as a click on them would.
-    let menuEnv = null;
-    const realMenu = widgets.VpeCtxMenu;
-    widgets.VpeCtxMenu = { ...realMenu, create: (env) => { menuEnv = env; return realMenu.create(env); } };
     const engine = createFakeEngine();
     const drawn = [];
     const spyEngine = { ...engine, draw: (cv, id, frame, opts) => drawn.push({ id, frame, split: opts && opts.splitClipRatio, splitX: opts && opts.splitClipX }) };
@@ -636,15 +631,18 @@ const withGlobals = (dom, fn) => {
     assert.strictEqual($('tip').hidden, true, 'the tip goes away');
     key('Backspace');
 
-    // Right-click menu items run the same actions as the keys (the env ctxmenu.js gets).
-    assert.deepStrictEqual([menuEnv.getState().ready, menuEnv.getState().compareOpen], [true, false]);
-    menuEnv.run('setA');
+    // Right-click menu items run the same actions as the keys.
+    ui.ctxMenu.open(0, 0, true);
+    assert.deepStrictEqual(['setA', 'startCompare', 'addToCompare'].map((id) => ui.ctxMenu.snapshot().items.some((i) => i.id === id)),
+      [true, true, false], 'ready, one video: the range items and Start Compare');
+    ui.ctxMenu.close();
+    menuPick(ui, $, 'setA');
     assert.ok(ui.ab.isSet(), 'menu: Set Range Start');
-    menuEnv.run('clearAB');
+    menuPick(ui, $, 'clearAB');
     assert.strictEqual(ui.ab.isSet(), false, 'menu: Clear A–B Range');
-    menuEnv.run('copyTime');
+    menuPick(ui, $, 'copyTime');
     assert.strictEqual(host.log.filter((m) => m.type === 'copyText').length, copies + 2, 'menu: Copy Timestamp');
-    menuEnv.run('cog');
+    menuPick(ui, $, 'playerSettings');
     assert.strictEqual(ui.controls.view(), 'main', 'menu: Settings… opens ⚙');
     key('Escape');
     $('cells').fire('contextmenu', { clientX: 20, clientY: 20 });
@@ -690,7 +688,9 @@ const withGlobals = (dom, fn) => {
     assert.strictEqual($('folderCap').hidden, true, 'the folder capsule hides in Compare');
     const tilesMsg = host.log.filter((m) => m.type === 'tiles').pop();
     assert.deepStrictEqual(tilesMsg.tiles, ['clip-2', 'clip-0']);
-    assert.strictEqual(menuEnv.getState().compareOpen, true, 'the menu offers Add to Compare now');
+    ui.ctxMenu.open(0, 0, true);
+    assert.ok(ui.ctxMenu.snapshot().items.some((i) => i.id === 'addToCompare'), 'the menu offers Add to Compare now');
+    ui.ctxMenu.close();
 
     // Cell DOM reuse: playback ticks redraw the same .cell nodes, so a click or double-click mid-playback lands.
     const cellsEl = $('cells');
@@ -1078,17 +1078,9 @@ const withGlobals = (dom, fn) => {
     const dom = fixtureDom();
     return withGlobals(dom, () => {
       const widgets = realWidgets();
-      let menuEnv = null;
       let menuOpens = 0;
-      const realMenu = widgets.VpeCtxMenu;
-      widgets.VpeCtxMenu = {
-        ...realMenu,
-        create: (env) => {
-          const before = env.beforeOpen;
-          menuEnv = { ...env, beforeOpen: () => { menuOpens++; if (before) before(); } };
-          return realMenu.create(menuEnv);
-        },
-      };
+      const UI = widgets.VpeWebviewUi;
+      widgets.VpeWebviewUi = { ...UI, PlayerMenu: class extends UI.PlayerMenu { open(...a) { menuOpens++; return super.open(...a); } } };
       // The fake DOM has no 2D context: drawing (and the thumbnail drawn into its canvas) is recorded, not painted.
       const base = createFakeEngine();
       const thumbs = [];
@@ -1100,7 +1092,7 @@ const withGlobals = (dom, fn) => {
       const tab = () => S.getTab(ui.getState());
       const cellOf = (id) => dom.$('cells').querySelector(`.cell[data-clip="${id}"]`);
       const key = (k, mods = {}) => dom.doc.body.fire('keydown', { key: k, ...mods });
-      const t = { dom, ui, host, engine, tab, cellOf, key, $: dom.$, menuEnv: () => menuEnv, menuOpens: () => menuOpens };
+      const t = { dom, ui, host, engine, tab, cellOf, key, $: dom.$, menuOpens: () => menuOpens };
       try { return fn(t); } finally { ui.dispose(); }
     });
   };
@@ -1131,7 +1123,7 @@ const withGlobals = (dom, fn) => {
     assert.strictEqual(stage, null);
   }
 
-  // Duplicate right-click fix: one video opens the player menu exactly once (ctxmenu.js's own listener).
+  // Duplicate right-click fix: one video opens the player menu exactly once (PlayerMenu's own listener).
   mount({ tiles: ['clip-0'] }, ({ $, ui, menuOpens }) => {
     $('cells').querySelector('canvas').fire('contextmenu', { clientX: 30, clientY: 30, button: 2 });
     assert.strictEqual(ui.ctxMenu.isOpen(), true, 'right-click opens the player menu');
@@ -1211,9 +1203,6 @@ const withGlobals = (dom, fn) => {
     withGlobals(dom, () => {
       global.VpeRangeDrag = RangeDrag; // controls.js's speed slider uses the page global
       const widgets = { ...realWidgets(), VpeRangeDrag: RangeDrag };
-      let menuEnv = null;
-      const realMenu = widgets.VpeCtxMenu;
-      widgets.VpeCtxMenu = { ...realMenu, create: (env) => { menuEnv = env; return realMenu.create(env); } };
       const engine = { ...createFakeEngine(), draw() {} };
       const host = createFakeHost({ clips: engine.clips });
       const told = [];
@@ -1273,12 +1262,12 @@ const withGlobals = (dom, fn) => {
 
         // The menu's Set Range Start / End always set; the A key toggles.
         ui.dispatch('seek', 12);
-        menuEnv.run('setA');
-        menuEnv.run('setA');
+        menuPick(ui, $, 'setA');
+        menuPick(ui, $, 'setA');
         assert.strictEqual(ui.ab.a, 0.5, 'Set Range Start twice keeps it set');
         ui.dispatch('seek', 36);
-        menuEnv.run('setB');
-        menuEnv.run('setB');
+        menuPick(ui, $, 'setB');
+        menuPick(ui, $, 'setB');
         assert.deepStrictEqual([ui.ab.a, ui.ab.b], [0.5, 1.5], 'Set Range End twice keeps it set');
         ui.dispatch('clearAB');
         ui.dispatch('setA');
@@ -1404,14 +1393,14 @@ const withGlobals = (dom, fn) => {
   });
 
   // Add to Compare never switches a running capture off.
-  mount({ tiles: ['clip-0', 'clip-1'], capture: true }, ({ ui, tab, host, menuEnv }) => {
+  mount({ tiles: ['clip-0', 'clip-1'], capture: true }, ({ ui, tab, host, $ }) => {
     const picks = host.log.filter((m) => m.type === 'pickVideo').length;
-    menuEnv().run('addToCompare');
+    menuPick(ui, $, 'addToCompare');
     assert.strictEqual(tab().capture, true, 'capture stays on');
     assert.strictEqual(host.log.filter((m) => m.type === 'pickVideo').length, picks + 1, 'it picks the next video instead');
     assert.deepStrictEqual(tab().tiles, ['clip-0', 'clip-1', 'clip-2'], 'which joins the view');
     ui.setState(S.toggleCapture(ui.getState()).state);
-    menuEnv().run('addToCompare');
+    menuPick(ui, $, 'addToCompare');
     assert.strictEqual(tab().capture, true, 'with capture off, Add to Compare turns it on');
   });
 
@@ -1844,7 +1833,7 @@ for (const key of Object.keys(SCENARIOS)) {
   assert.ok(html.includes('data-src="tools/mockup/fake-host.js"'), `${key}: inlines the FakeHost`);
   assert.ok(html.includes('VpePlayerUi.mountDesktop('), `${key}: mounts the shared controller through the page's mount`);
   const harness = html.slice(html.lastIndexOf('<script>'));
-  for (const glue of ['VpeControls.create(', 'VpeFolderRail.create(', 'VpeCtxMenu.create(', 'S.togglePlay(', 'engine.draw(']) {
+  for (const glue of ['VpeControls.create(', 'VpeFolderRail.create(', 'new PlayerMenu(', 'PlayerMenu({', 'S.togglePlay(', 'engine.draw(']) {
     assert.ok(!harness.includes(glue), `${key}: harness has no duplicated wiring (${glue})`);
   }
 }
@@ -1890,7 +1879,7 @@ for (const key of Object.keys(SCENARIOS)) {
     ? uiFiles(`${dir}/${e.name}`) : /\.(?:jsx?|tsx?)$/.test(e.name) ? [`${dir}/${e.name}`] : []));
   const viewFiles = [
     ...fs.readdirSync(path.join(ROOT, 'media')).filter((f) => /^player-ui(?:-[\w-]+)?\.js$/.test(f)),
-    'controls.js', 'folder-rail.js', 'ctxmenu.js', 'ui-primitives.js', ...uiFiles('ui'),
+    'controls.js', 'folder-rail.js', 'ui-primitives.js', ...uiFiles('ui'),
   ];
   for (const f of ['player-ui.js', 'player-ui-lifecycle.js', 'ui/ViewShell.ts', 'ui/DesktopInputAdapter.ts']) {
     assert.ok(viewFiles.includes(f), `the check reads media/${f}`);

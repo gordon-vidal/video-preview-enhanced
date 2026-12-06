@@ -126,7 +126,6 @@ function buildMockupHtml(opts = {}) {
     'media/range-drag.js',
     'media/ui-primitives.js',
     'media/controls.js',
-    'media/ctxmenu.js',
     'media/folder-rail.js',
     'media/player-ui-tiles.js',
     'media/player-ui-input.js',
@@ -442,7 +441,6 @@ ${inlinedScripts}
     widgets: {
       VpeControls: demoControls(typeof VpeControls !== 'undefined' ? VpeControls : globalThis.VpeControls),
       VpeFolderRail: typeof VpeFolderRail !== 'undefined' ? VpeFolderRail : globalThis.VpeFolderRail,
-      VpeCtxMenu: typeof VpeCtxMenu !== 'undefined' ? VpeCtxMenu : globalThis.VpeCtxMenu,
       VpeAbLoop: typeof VpeAbLoop !== 'undefined' ? VpeAbLoop : globalThis.VpeAbLoop,
       VpeAutoplay: typeof VpeAutoplay !== 'undefined' ? VpeAutoplay : globalThis.VpeAutoplay,
       VpeTime: typeof VpeTime !== 'undefined' ? VpeTime : globalThis.VpeTime,

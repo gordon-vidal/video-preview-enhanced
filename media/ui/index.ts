@@ -7,6 +7,10 @@ export { showTopLayer, hideTopLayer, positionAtPoint, positionAnchored } from '.
 export { renderComparePanel, renderCompareVideoPanel } from './ComparePanels';
 export type { ComparePanelProps, CompareVideoPanelProps, CompareRowData, OffsetUnit } from './ComparePanels';
 export { renderTileOverlay } from './TileOverlay';
+export { FloatingMenu, MenuItem, MenuSeparator } from './FloatingMenu';
+export type { FloatingMenuOptions, MenuCloseReason, MenuEntry, MenuItemEntry, MenuOpenOptions, MenuSeparatorEntry } from './FloatingMenu';
+export { PlayerMenu, playerMenuItems } from './PlayerMenu';
+export type { PlayerMenuAction, PlayerMenuItem, PlayerMenuOptions, PlayerMenuRow, PlayerMenuSnapshot, PlayerMenuState } from './PlayerMenu';
 export type { TileOverlayProps, TileOverlayIcons } from './TileOverlay';
 export { renderFolderRailList } from './FolderRailList';
 export { renderSubtitlePanel } from './SubtitlePanel';
