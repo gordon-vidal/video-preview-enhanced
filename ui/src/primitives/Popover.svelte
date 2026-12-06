@@ -41,7 +41,8 @@
       collisionBoundary={host.collisionBoundary}
       trapFocus={false}
       aria-label={label}
-      class={['vpe-card box-border z-50 max-w-[calc(100vw-16px)] p-2 font-sans text-[13px] outline-none', className]}
+      class={['vpe-card box-border z-50 overflow-auto p-2 font-sans text-[13px] outline-none',
+        'max-h-(--bits-floating-available-height) max-w-(--bits-floating-available-width)', className]}
     >
       {@render children()}
     </Popover.Content>

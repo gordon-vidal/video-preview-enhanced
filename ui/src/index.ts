@@ -1,3 +1,5 @@
+import './styles/tokens-vscode.css';
+import './styles/tokens-web.css';
 import './styles/theme.css';
 
 export { default as OverlayRoot } from './primitives/OverlayRoot.svelte';

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import EmbeddedPlayerHarness from './fixtures/EmbeddedPlayerHarness.svelte';
+import OversizedPlayerHarness from './fixtures/OversizedPlayerHarness.svelte';
 
 type Bounds = { left: number; right: number; top: number; bottom: number };
 
@@ -40,5 +41,21 @@ describe('overlays of a player embedded in a wider, differently themed page', ()
 
     const player = bounds(screen.getByTestId('player').element());
     await expect.poll(() => inside(bounds(overlay.element()), player)).toBe(true);
+  });
+
+  it.each([
+    ['a 650px popover child', 'Quality', 'dialog', 'x'],
+    ['a 24-row menu', 'More', 'menu', 'y'],
+  ] as const)('%s stays inside a 480x300 player and scrolls', async (_, label, role, axis) => {
+    const screen = await render(OversizedPlayerHarness, {});
+    await screen.getByRole('button', { name: label }).click();
+    const overlay = page.getByRole(role, { name: label });
+    await expect.element(overlay).toBeVisible();
+    const player = bounds(screen.getByTestId('player').element());
+    await expect.poll(() => inside(bounds(overlay.element()), player)).toBe(true);
+    const el = overlay.element();
+    if (axis === 'x') expect(el.scrollWidth).toBeGreaterThan(el.clientWidth);
+    else expect(el.scrollHeight).toBeGreaterThan(el.clientHeight);
+    expect(getComputedStyle(el).overflow).toBe('auto');
   });
 });

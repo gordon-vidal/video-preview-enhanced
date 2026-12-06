@@ -14,9 +14,10 @@
   const id = $props.id();
 </script>
 
-<div class="flex min-h-[30px] items-center gap-2 font-sans text-[13px] text-fg">
+<!-- The whole 30px row is the hit area; aria-labelledby keeps the description out of the name. -->
+<label class="flex min-h-[30px] cursor-pointer items-center gap-2 font-sans text-[13px] text-fg has-disabled:cursor-default">
   <Switch.Root
-    id="{id}-switch"
+    aria-labelledby="{id}-label"
     bind:checked
     {disabled}
     onCheckedChange={(next) => onChange?.(next)}
@@ -33,9 +34,9 @@
     />
   </Switch.Root>
   <div class="flex flex-col">
-    <label for="{id}-switch" class="cursor-pointer">{label}</label>
+    <span id="{id}-label">{label}</span>
     {#if description}
       <span id="{id}-desc" class="text-[12px] text-dim">{description}</span>
     {/if}
   </div>
-</div>
+</label>

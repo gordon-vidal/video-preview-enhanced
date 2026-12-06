@@ -1,5 +1,6 @@
 <script lang="ts" generics="T extends string">
   import { ToggleGroup } from 'bits-ui';
+  import { ARROW_KEYS, EDGE_KEYS, keepKeysLocal } from '../lib/keys';
 
   interface Option {
     readonly value: T;
@@ -15,6 +16,8 @@
 
   let { value = $bindable(), options, label, onChange }: Props = $props();
 
+  const keepSegmentKeys = keepKeysLocal([...ARROW_KEYS, ...EDGE_KEYS, ' ', 'Enter']);
+
   function pick(next: string): void {
     const option = options.find((o) => o.value === next);
     if (!option || option.value === value) return;
@@ -28,6 +31,7 @@
   type="single"
   bind:value={() => value, pick}
   aria-label={label}
+  onkeydown={keepSegmentKeys}
   class="box-border inline-flex h-[30px] items-stretch gap-px rounded-btn border border-bd-subtle p-px"
 >
   {#each options as option (option.value)}

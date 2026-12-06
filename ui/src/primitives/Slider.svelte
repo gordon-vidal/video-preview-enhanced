@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Slider } from 'bits-ui';
+  import { ARROW_KEYS, EDGE_KEYS, PAGE_KEYS, keepKeysLocal } from '../lib/keys';
 
   interface Props {
     value?: number;
@@ -13,11 +14,19 @@
 
   let { label, min = 0, max = 100, value = $bindable(min), step = 1, disabled = false, onChange }: Props = $props();
 
-  const SLIDER_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']);
+  const keepSliderKeys = keepKeysLocal([...ARROW_KEYS, ...EDGE_KEYS, ...PAGE_KEYS]);
 
-  // Bits UI handles these and lets them bubble; the player's document hotkeys would seek or change volume too.
-  function keepSliderKeys(event: KeyboardEvent): void {
-    if (SLIDER_KEYS.has(event.key)) event.stopPropagation();
+  // Bits UI's slider ignores PageUp/PageDown; ARIA sliders step a larger amount on them.
+  function onThumbKey(event: KeyboardEvent): void {
+    keepSliderKeys(event);
+    const dir = event.key === 'PageUp' ? 1 : event.key === 'PageDown' ? -1 : 0;
+    if (!dir || disabled) return;
+    event.preventDefault();
+    const page = Math.max(step, Math.round((max - min) / 10 / step) * step);
+    const next = Math.min(max, Math.max(min, value + dir * page));
+    if (next === value) return;
+    value = next;
+    onChange?.(next);
   }
 </script>
 
@@ -37,7 +46,7 @@
   <Slider.Thumb
     index={0}
     aria-label={label}
-    onkeydown={keepSliderKeys}
+    onkeydown={onThumbKey}
     class={[
       'block size-[12px] cursor-pointer rounded-full bg-fg shadow-low',
       'focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-focus focus-visible:outline-solid',

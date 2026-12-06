@@ -81,8 +81,21 @@ describe('Switch', () => {
     expect(css.paddingLeft).toBe('0px');
     expect(css.appearance).toBe('none');
     expect(css.borderTopWidth).toBe('1px');
-    expect(css.backgroundColor).not.toBe('rgb(239, 239, 239)');
-    expect(control.parentElement!.getBoundingClientRect().height).toBeGreaterThanOrEqual(30);
+    expect(css.backgroundColor).toBe('color(srgb 0.8 0.8 0.8 / 0.06)');
+  });
+
+  it('toggles from anywhere in its 30px row, including just above the track', async () => {
+    const onChange = vi.fn();
+    const screen = await render(Switch, { label: 'Loop', onChange });
+    const control = screen.getByRole('switch', { name: 'Loop' });
+    const row = control.element().closest('label')!;
+    expect(row.getBoundingClientRect().height).toBeGreaterThanOrEqual(30);
+    const track = control.element().getBoundingClientRect();
+    const top = row.getBoundingClientRect().top;
+    await userEvent.click(row, { position: { x: track.width / 2, y: (track.top - top) / 2 } });
+    await expect.element(control).toHaveAttribute('aria-checked', 'true');
+    expect(onChange).toHaveBeenCalledTimes(1);
+    await expect.poll(() => getComputedStyle(control.element()).backgroundColor).toBe('color(srgb 0.8 0.8 0.8 / 0.52)');
   });
 
   it('is described by its description', async () => {
