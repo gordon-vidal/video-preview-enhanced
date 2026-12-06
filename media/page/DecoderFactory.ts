@@ -26,16 +26,21 @@ export class DecoderFactory {
     this.tiles = C && typeof C.createTileRenderers === 'function' && Grid ? C.createTileRenderers({ doc, Grid }) : null;
   }
 
+  readonly createPlayer: CreatePlayer = (clip, _host, hooks) => this.make(clip, hooks);
+
   /** null without engine.js and frame-player.js (Node). */
-  static create(widgets: WidgetLookup, doc: Document | null, vscode: VsCodeApi, cfg: PageConfig): CreatePlayer | null {
+  static create(widgets: WidgetLookup, doc: Document | null, vscode: VsCodeApi, cfg: PageConfig): DecoderFactory | null {
     const createEngine = widgets.global('createEngine');
     const FP = widgets.get('VpeFramePlayer');
     const frames = FP && typeof FP.createFramePlayer === 'function' ? FP : null;
     const d = doc || widgets.global('document');
     if ((typeof createEngine !== 'function' && !frames) || !d) return null;
-    const factory = new DecoderFactory(d, vscode, cfg, typeof createEngine === 'function' ? createEngine : null, frames,
+    return new DecoderFactory(d, vscode, cfg, typeof createEngine === 'function' ? createEngine : null, frames,
       widgets.global('VpePlatform') ?? null, widgets);
-    return (clip, _host, hooks) => factory.make(clip, hooks);
+  }
+
+  sharedContexts(): number {
+    return this.tiles ? this.tiles.sharedContexts : 0;
   }
 
   private make(clip: ClipSpec, hooks: PlayerHooks): PageDecoder | null {

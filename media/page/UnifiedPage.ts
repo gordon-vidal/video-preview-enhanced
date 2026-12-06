@@ -146,7 +146,8 @@ export class UnifiedPage implements UnifiedApp {
     this.canFrame = parts.canFrame;
     // Layer-3 scenarios wait for host log lines such as "webview: first frame shown".
     this.log = env.log || ((...a: unknown[]) => host.post({ type: 'log', msg: a.map(String).join(' ') }));
-    this.createPlayer = env.createPlayer !== undefined ? env.createPlayer : DecoderFactory.create(widgets, doc, vscode, cfg);
+    const factory = env.createPlayer !== undefined ? null : DecoderFactory.create(widgets, doc, vscode, cfg);
+    this.createPlayer = env.createPlayer !== undefined ? env.createPlayer : factory && factory.createPlayer;
     const { compositor = null, sync = null } = env;
 
     undo.onStop(() => {
@@ -277,7 +278,8 @@ export class UnifiedPage implements UnifiedApp {
       sharedFrameOf: (t: TabState, id: string, frame: number) => this.sharedFrameOf(t, id, frame),
       targetOf: (t: TabState, id: string, frame?: number) => this.targetOf(t, id, frame),
       playbackState: this.playback.state, loadOrder: (tiles: readonly string[]) => this.catalog.loadOrder(tiles),
-      createPlayer: this.createPlayer, prefsNow: () => this.prefsNow(), loopPref: (pr: ViewPrefs | null) => this.loopPref(pr),
+      sharedContexts: () => (factory ? factory.sharedContexts() : 0),
+      prefsNow: () => this.prefsNow(), loopPref: (pr: ViewPrefs | null) => this.loopPref(pr),
       log, scheduleTick, loopStats: this.loopStats, tickPending: () => this.tickPending, debugRestored: this.debugRestored,
       getUi, getAdapter, isDisposed,
       ...this.tools,
@@ -309,21 +311,19 @@ export class UnifiedPage implements UnifiedApp {
 
   readonly pump = (): void => this.playback.pump();
 
-  isDisposed(): boolean {
-    return this.disposed;
-  }
+  // Bound, as the old page object's closures were: probes and the debug console call them detached.
+  readonly isDisposed = (): boolean => this.disposed;
 
-  session(): SessionSnapshot | null {
-    return this.sessionNow ? { ...this.sessionNow, ids: this.sessionNow.ids.slice() } : null;
-  }
+  readonly session = (): SessionSnapshot | null =>
+    (this.sessionNow ? { ...this.sessionNow, ids: this.sessionNow.ids.slice() } : null);
 
-  dispose(): void {
+  readonly dispose = (): void => {
     if (this.disposed) return;
     // Before the stop (reportPos no-ops after): while playing it was sent at most every 2 s.
     try { this.reportPos(true); } catch {}
     const errors = this.undo.release();
     if (errors.length) throw errors[0];
-  }
+  };
 
   private mountView(parts: PageParts, initial: WorkspaceState): LegacyViewHandle {
     const { doc, win, cfg, S } = this;

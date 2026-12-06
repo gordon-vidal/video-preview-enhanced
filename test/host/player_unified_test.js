@@ -2834,3 +2834,40 @@ test('the headless session owns Compare and the position (ADR 0005): each change
   }
   finish(`player_unified_test: ${count} ok (${Date.now() - T0} ms)`);
 })();
+
+test('debug: the Compare probe counts the shared WebGL contexts of the production decoder factory', () => {
+  const VpeCompareDebug = require('../../media/compare-debug');
+  const createEngine = () => ({
+    LibavPlayer: function FakeLibav() {
+      Object.assign(this, { shownT: null, playing: false, cfg: { native: false }, currentFrame: () => 0, dispose() {} });
+    },
+  });
+  withPage(({ send, posted }) => {
+    send({ type: 'open' });
+    send({ type: 'openVideo', clipId: 'B', compare: true, clip: CLIPS[1] });
+    send({ type: 'debug', action: 'playbackState', id: 3 });
+    const line = logsOf(posted).find((l) => l.startsWith('compare playback '));
+    assert.ok(line, 'the Compare probe answered');
+    assert.strictEqual(JSON.parse(line.slice('compare playback '.length)).contexts, 3, 'the shared contexts are counted');
+  }, {
+    cfg: { debug: true }, defaultFactory: true, createEngine, extraWidgets: { VpeCompareDebug },
+    beforeBoot: (dom) => Object.assign(dom.win, {
+      CompareGrid: require('../../media/compare-grid'),
+      VpeCompareCompositor: { createTileRenderers: () => ({ create: () => ({}), sharedContexts: 3 }) },
+    }),
+  });
+});
+
+test('the root API, like the old page object, works with its functions detached', () => {
+  withPage(({ app, send }) => {
+    send({ type: 'open' });
+    const { onHostMessage, pump, tick, isDisposed, session, dispose } = app;
+    onHostMessage({ type: 'setVisible', visible: true });
+    pump();
+    assert.strictEqual(typeof tick(0).busy, 'boolean');
+    assert.strictEqual(session(), app.session());
+    assert.strictEqual(isDisposed(), false);
+    dispose();
+    assert.strictEqual(isDisposed(), true);
+  });
+});

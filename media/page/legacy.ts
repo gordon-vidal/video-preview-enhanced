@@ -284,6 +284,8 @@ export type CreateEngine = (o: { readonly [name: string]: unknown }) => LibavEng
 
 export interface TileRenderers {
   create(renderer: unknown, canvas: HTMLCanvasElement): unknown;
+  /** WebGL contexts the tiles share (media/compare-compositor.js), for the Compare probe's count. */
+  readonly sharedContexts: number;
 }
 
 export interface CompositorApi {
