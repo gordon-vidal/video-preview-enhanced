@@ -1881,7 +1881,8 @@ for (const key of Object.keys(SCENARIOS)) {
   assert.strictEqual(typeof PUI.create, 'function');
   // The dependency rules that back this up are present with non-empty forbidden patterns.
   const depRules = require('../../.dependency-cruiser.cjs').forbidden;
-  for (const name of ['player-state-imports-nothing', 'player-state-no-core', 'player-ui-not-to-host-or-engine', 'player-ui-no-core']) {
+  for (const name of ['player-state-imports-nothing', 'player-state-no-core', 'player-ui-not-to-host-or-engine', 'player-ui-no-core',
+    'desktop-input-pure']) {
     const rule = depRules.find((r) => r.name === name);
     assert.ok(rule && rule.severity === 'error' && rule.from && rule.from.path, `.dependency-cruiser.cjs enforces ${name}`);
   }
