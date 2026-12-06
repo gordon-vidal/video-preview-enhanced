@@ -8,6 +8,7 @@ const path = require('path');
 const ff = require('../../src/ffmpeg');
 const { NativeDecoder } = require('../../src/native');
 const { RemoteStream } = require('../../src/remotestream');
+const { make } = require('../media/make_cases_media');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(ready, why, ms = 10000) {
@@ -85,6 +86,9 @@ async function remote(tools, clip, pr) {
   const clip = path.join(__dirname, '..', '..', 'media', 'probe', 'h264_8_1080.mkv');
   const pr = await ff.probe(tools, clip);
   await native(tools, clip, pr);
-  await remote(tools, clip, pr);
+  // Longer than the stream's 2 s queue: ffmpeg is still running (held back) when the tab hides.
+  const long = make('long_20s.mp4');
+  assert.ok(long, 'test/media/cases/long_20s.mp4');
+  await remote(tools, long, await ff.probe(tools, long));
   finish('native hidden: ok (native and remote stream stop while hidden, resume on the re-seek)');
 })().catch((e) => { console.error(e); process.exit(1); });
