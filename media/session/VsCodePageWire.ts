@@ -36,7 +36,7 @@ export type PageRootMessage =
     readonly capture: boolean | null; readonly maxVideos: number | null; readonly start: StartOffer;
   }
   | { readonly type: 'open'; readonly clips: readonly WireClip[] }
-  | { readonly type: 'libav'; readonly key: string | null; readonly index: number | null; readonly meta: Rec | null }
+  | { readonly type: 'libav'; readonly key: string | null; readonly index: number | null; readonly meta: Rec }
   | {
     readonly type: 'frame'; readonly key: string | null; readonly index: number; readonly data: Uint8Array;
     readonly req: number | null;
@@ -46,8 +46,8 @@ export type PageRootMessage =
 
 export type PageRootType = PageRootMessage['type'];
 
-/** src/unified-sources.js lists every variant of a master playlist; more than this is no real playlist. */
-export const MAX_STREAM_VARIANTS = 64;
+/** src/unified-session.js clipDescriptor sends these as finite numbers. */
+const CLIP_NUMBERS = ['size', 'duration', 'fps', 'frames', 'width', 'height', 'rotation'];
 const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -83,7 +83,9 @@ function clipsOf(list: unknown, id: (c: Rec) => unknown): WireClip[] {
     const clipId = text(id(c));
     if (clipId === null || seen.has(clipId)) continue;
     seen.add(clipId);
-    out.push({ clipId, label: text(own(c, 'label')), clip: plain(c, 'id') ?? {} });
+    const clip = plain(c, 'id') ?? {};
+    for (const k of CLIP_NUMBERS) if (k in clip && !finite(clip[k])) delete clip[k];
+    out.push({ clipId, label: text(own(c, 'label')), clip });
   }
   return out;
 }
@@ -112,7 +114,7 @@ function qualityOf(v: unknown): StreamQuality | null {
   if (!isRec(v)) return null;
   const list = own(v, 'variants');
   if (!Array.isArray(list)) return null;
-  const variants = list.slice(0, MAX_STREAM_VARIANTS).map(variantOf).filter((x): x is StreamVariant => x !== null);
+  const variants = list.map(variantOf).filter((x): x is StreamVariant => x !== null);
   const pick = own(v, 'pick');
   return { pick: pick === 'auto' ? 'auto' : index(pick), current: index(own(v, 'current')), variants };
 }
@@ -130,7 +132,10 @@ const DECODERS = {
     };
   },
   open: (m) => ({ type: 'open', clips: clipsOf(own(m, 'clips'), (c) => own(c, 'id')) }),
-  libav: (m) => ({ type: 'libav', key: keyOf(m), index: index(own(m, 'index')), meta: plain(own(m, 'meta')) }),
+  libav: (m) => {
+    const meta = plain(own(m, 'meta'));
+    return meta ? { type: 'libav', key: keyOf(m), index: index(own(m, 'index')), meta } : null;
+  },
   frame: (m) => {
     const at = index(own(m, 'index'));
     const data = bytesOf(own(m, 'data'));

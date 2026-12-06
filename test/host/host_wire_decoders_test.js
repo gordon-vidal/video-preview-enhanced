@@ -187,6 +187,9 @@ test('page root: sessionState keeps the host order, at most 16 clips, own keys o
   assert.deepEqual(Object.keys(junk.clips[1].clip), ['clipId'], 'no key that reaches a prototype');
   assert.equal(({}).polluted, undefined);
   assert.deepEqual(pageRootMessageOf({ type: 'sessionState' }).clips, []);
+  const odd = pageRootMessageOf({ type: 'sessionState', clips: [{ clipId: 'A', frames: { toString: 0 }, fps: '25', width: 640 }] });
+  assert.deepEqual(odd.clips[0].clip, { clipId: 'A', width: 640 }, 'a number src/ sends is a finite number or nothing');
+  assert.doesNotThrow(() => Number(odd.clips[0].clip.frames ?? 0));
   assert.deepEqual(pageRootMessageOf({ type: 'sessionState', goto: { frame: 3 }, savedPos: 1 }).start, { goto: { frame: 3 }, savedPos: 1 });
 });
 
@@ -199,8 +202,9 @@ test('page root: frame, libav, exactFrame and stream drop what their readers can
   }
   assert.equal(pageRootMessageOf({ type: 'frame', index: 0, data: data.buffer }).data.byteLength, 2, 'an ArrayBuffer reads as bytes');
   assert.equal(pageRootMessageOf({ type: 'frame', index: 0, data, req: NaN }).req, null);
-  assert.deepEqual(pageRootMessageOf({ type: 'libav', clipId: 7, key: 'K', index: -2, meta: [1] }),
-    { type: 'libav', key: 'K', index: null, meta: null });
+  assert.deepEqual(pageRootMessageOf({ type: 'libav', clipId: 7, key: 'K', index: -2, meta: {} }),
+    { type: 'libav', key: 'K', index: null, meta: {} });
+  for (const meta of [undefined, [1], 'x']) assert.equal(pageRootMessageOf({ type: 'libav', meta }), null, 'src/ always sends a meta');
   const meta = pageRootMessageOf({ type: 'libav', meta: JSON.parse('{"native":true,"__proto__":{"url":true}}') }).meta;
   assert.deepEqual([meta.native, meta.url], [true, undefined]);
   for (const reqId of [undefined, 1.5, NaN, '1', Infinity]) assert.equal(pageRootMessageOf({ type: 'exactFrame', reqId }), null);
@@ -208,7 +212,8 @@ test('page root: frame, libav, exactFrame and stream drop what their readers can
     { type: 'exactFrame', clipId: 'A', reqId: 2, png: 'x' });
   const variants = Array.from({ length: 500 }, (_, id) => ({ id, width: 1, height: 1, bandwidth: 1, codecs: 'x'.repeat(200) }));
   const q = pageRootMessageOf({ type: 'stream', clipId: 'A', quality: { pick: 'nope', current: -1, variants } }).quality;
-  assert.deepEqual([q.pick, q.current, q.variants.length, q.variants[0].codecs.length], [null, null, 64, 80]);
+  // No cap of its own on the list: the host posts every variant; codecs as the host cuts them (80).
+  assert.deepEqual([q.pick, q.current, q.variants.length, q.variants[0].codecs.length], [null, null, 500, 80]);
   assert.equal(pageRootMessageOf({ type: 'stream' }).quality, null, 'no quality: the stream has one variant again');
   for (const quality of [[], 'x', { variants: 'x' }, { variants: {} }]) assert.equal(pageRootMessageOf({ type: 'stream', quality }).quality, null);
   for (const m of NOT_RECORDS) assert.equal(pageRootMessageOf(m), null);

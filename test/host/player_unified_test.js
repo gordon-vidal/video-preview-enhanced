@@ -1053,6 +1053,13 @@ test('stream and exactFrame: the Quality variants reach pictureInfo; an exact-fr
     send({ type: 'stream', clipId: 'A', quality: { ...quality, variants: [...quality.variants, { id: -1 }, null, 'x'] } });
     assert.ok(app.engine.pictureInfo('A').streaming, 'HLS');
     assert.deepStrictEqual(app.engine.pictureInfo('A').quality, quality, 'HLS variants, the malformed ones dropped');
+    // The host posts every variant of the playlist (src/unified-sources.js postStream): the 65th, playing now, stays.
+    const many = Array.from({ length: 65 }, (_, id) => v(id, id === 64 ? 1080 : 144 + id, 1e5 * (id + 1)));
+    send({ type: 'stream', clipId: 'A', quality: { pick: 'auto', current: 64, variants: many } });
+    const rows = require('../../media/dist/webview-ui').qualityRows(app.engine.pictureInfo('A').quality);
+    assert.deepStrictEqual([rows[0].label, rows[0].sub], ['Auto', '1080p'], 'Auto names the variant playing');
+    assert.ok(rows.some((r) => r.id === 64), 'the last variant is a row to pick');
+    send({ type: 'stream', clipId: 'A', quality });
     const p = app.players.get('A');
     p.nativeLossy = true;
     p.gen = 2;
