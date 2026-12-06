@@ -1,0 +1,13 @@
+import { svelte } from '@sveltejs/vite-plugin-svelte';
+import tailwindcss from '@tailwindcss/vite';
+import { defineConfig } from 'vite';
+
+export default defineConfig({
+  plugins: [tailwindcss(), svelte()],
+  build: {
+    outDir: 'dist',
+    emptyOutDir: true,
+    lib: { entry: 'src/index.ts', formats: ['es'], fileName: 'vpe-ui' },
+    cssCodeSplit: false,
+  },
+});
