@@ -100,12 +100,11 @@ module.exports = {
     },
     {
       name: 'views-session-types-only',
-      comment: 'media/ui/ views render the session and report intents: they import session modules as types only '
-        + '(type imports vanish from this graph), so session policy is never bundled twice. release.ts is the shared '
-        + 'teardown helper.',
+      comment: 'media/ui/ views render the session and report intents: they import session modules as types only, '
+        + 'so session policy is never bundled twice. release.ts is the shared teardown helper.',
       severity: 'error',
       from: { path: '^media/ui/' },
-      to: { path: '^media/session/', pathNot: '^media/session/release\\.ts$' },
+      to: { path: '^media/session/', pathNot: '^media/session/release\\.ts$', dependencyTypesNot: ['type-only'] },
     },
     {
       name: 'desktop-input-pure',
@@ -121,7 +120,7 @@ module.exports = {
         + 'no Preact (Stage.tsx draws it). Type imports aside, it uses only the bar\'s view model helpers.',
       severity: 'error',
       from: { path: '^media/ui/stageView\\.ts$' },
-      to: { pathNot: '^media/ui/barView\\.ts$' },
+      to: { pathNot: '^media/ui/barView\\.ts$', dependencyTypesNot: ['type-only'] },
     },
     {
       name: 'host-markup-build-only',
@@ -186,6 +185,8 @@ module.exports = {
     },
   ],
   options: {
+    // Type-only imports are edges too (dependencyTypes 'type-only'): rules that allow them say so.
+    tsPreCompilationDeps: true,
     // Keep imports into installed packages visible to the rules without scanning package contents.
     doNotFollow: '(?:^media/libav-vpe/|(^|/)node_modules/)',
   },

@@ -1,6 +1,6 @@
 'use strict';
-// The layer rules in .dependency-cruiser.cjs bite: a throwaway tree with one forbidden import per rule fails exactly
-// that rule, and the allowed imports next to them pass.
+// The layer rules in .dependency-cruiser.cjs bite: a throwaway tree with one forbidden import per rule, by value and
+// by type, fails exactly that rule, and the allowed imports next to them (neutral contract types) pass.
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { test, after } = require('node:test');
@@ -33,6 +33,15 @@ const TREE = {
   'media/session/bad-view.ts': "import { Shell } from '../ui/Shell';\nexport const f = Shell;\n",
   'media/session/bad-root.ts': "import { UnifiedPage } from '../page/UnifiedPage';\nexport const g = UnifiedPage;\n",
   'media/platform/bad-root.ts': "import { UnifiedPage } from '../page/UnifiedPage';\nexport const h = UnifiedPage;\n",
+  'media/session/contracts.ts': 'export interface ISessionController { x: number }\n',
+  'media/ui/bad-root-type.ts': "import type { UnifiedPage } from '../page/UnifiedPage';\nexport type J = UnifiedPage;\n",
+  'media/ui/bad-platform-barrel-type.ts': "import type { VsCodeEngineHost } from '../platform';\n"
+    + 'export type K = VsCodeEngineHost;\n',
+  'media/ui/bad-session-impl-type.ts': "import type { VsCodePagePlatform } from '../session/VsCodePagePlatform';\n"
+    + 'export type L = VsCodePagePlatform;\n',
+  'media/session/bad-root-type.ts': "import type { UnifiedPage } from '../page/UnifiedPage';\nexport type M = UnifiedPage;\n",
+  'media/ui/good-types.ts': "import type { ISessionController } from '../session/contracts';\n"
+    + "import type { EngineHost } from '../platform/engine-host';\nexport type N = [ISessionController, EngineHost];\n",
   'media/page/good.ts': "import { VsCodePagePlatform } from '../session/VsCodePagePlatform';\n"
     + "import { VsCodeEngineHost } from '../platform';\nimport { Shell } from '../ui/Shell';\n"
     + 'export const i = [VsCodePagePlatform, VsCodeEngineHost, Shell];\n',
@@ -51,7 +60,7 @@ async function violations() {
   const cwd = process.cwd();
   process.chdir(dir);
   try {
-    const result = await cruise(['media'], { ruleSet, validate: true, doNotFollow: ruleSet.options.doNotFollow });
+    const result = await cruise(['media'], { ...ruleSet.options, ruleSet, validate: true });
     return result.output.summary.violations.map((v) => `${v.from} -> ${v.rule.name}`).sort();
   } finally {
     process.chdir(cwd);
@@ -64,13 +73,18 @@ test('each layer rule fails its own forbidden import and nothing else', async ()
     'media/platform/bad-root.ts -> cores-no-composition-root',
     'media/platform/bad-root.ts -> platform-core-pure-imports',
     'media/session/bad-root.ts -> cores-no-composition-root',
+    'media/session/bad-root-type.ts -> cores-no-composition-root',
+    'media/session/bad-root-type.ts -> session-core-pure-imports',
     'media/session/bad-root.ts -> session-core-pure-imports',
     'media/session/bad-view.ts -> session-core-pure-imports',
+    'media/ui/bad-platform-barrel-type.ts -> views-no-vscode-host-impl',
     'media/ui/bad-platform-barrel.ts -> views-no-vscode-host-impl',
     'media/ui/bad-platform-impl.ts -> views-no-vscode-host-impl',
+    'media/ui/bad-root-type.ts -> views-no-composition-root',
     'media/ui/bad-root.ts -> views-no-composition-root',
+    'media/ui/bad-session-impl-type.ts -> views-no-vscode-host-impl',
     'media/ui/bad-session-impl.ts -> views-no-vscode-host-impl',
     'media/ui/bad-session-impl.ts -> views-session-types-only',
   ];
-  assert.deepEqual(got, want);
+  assert.deepEqual(got, want.sort());
 });

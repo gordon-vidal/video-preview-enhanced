@@ -1,6 +1,6 @@
 import type { HostThumb, HostThumbAsk, HostThumbPicture } from './engine-host';
 import { systemTimerClock, type TimerClock } from './timer';
-import type { WebviewChannel } from './vscode-byte-source';
+import type { WebviewChannel } from './channel';
 
 export interface ThumbRequest {
   readonly type: 'thumb';
