@@ -123,8 +123,10 @@ Side panels (the overlay Folder Rail) share the background but are not cards.
 
 ## Menus
 
-- Every menu row is `MenuItem` (`.vpe-mi`): **28 px** high, 13 px, a 22 px check column (✓ or empty, so labels
-  align), the label, the shortcut or hint on the right (11 px mono, dim). Separators are `MenuSeparator` (`.vpe-msep`).
+- Every menu row is a `.vpe-mi` row: **28 px** high, 13 px, a 22 px check column (✓ or empty, so labels
+  align), the label, the shortcut or hint on the right (11 px mono, dim). Separators are `.vpe-msep`. The right-click
+  and tile menus render them with `MenuItem` / `MenuSeparator`; the Folder Rail's menus still write the same markup in
+  `src/folder-rail-html.js` until they move to `MenuItem` too.
 - Hover and focus show the row fill (`--vpe-row-hover`); keyboard focus adds the focus ring. No menu uses VS Code's
   blue selection colour or its own row style. Menus have 4 px above and below their rows, rows run edge to edge.
 

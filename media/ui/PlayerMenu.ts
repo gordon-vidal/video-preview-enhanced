@@ -58,9 +58,7 @@ export function playerMenuItems(s: PlayerMenuState): PlayerMenuRow[] {
 
 export interface PlayerMenuOptions {
   readonly menu: HTMLElement;
-  /** A press on the bar closes the menu without counting as a dismissal of the picture's click. */
   readonly bar: HTMLElement;
-  /** A keyboard-opened menu without a point opens at its centre. */
   readonly stage: HTMLElement;
   readonly signal: AbortSignal;
   readonly getState: () => PlayerMenuState;

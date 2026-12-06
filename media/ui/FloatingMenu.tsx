@@ -22,11 +22,9 @@ export interface FloatingMenuOptions {
   readonly menu: HTMLElement;
   readonly signal: AbortSignal;
   readonly itemSelector?: string;
-  /** Close on any key the menu does not use, and let it through, so the player's shortcuts still fire. */
   readonly passThroughKeys?: boolean;
   readonly closeOnResize?: boolean;
   readonly margin?: number;
-  /** Before the menu closes for a press outside it. */
   readonly onOutsideDown?: (e: Event) => void;
   readonly onClose?: (reason: MenuCloseReason) => void;
 }
@@ -35,7 +33,6 @@ export interface MenuOpenOptions {
   readonly focusFirst?: boolean;
 }
 
-/** One row of every menu (docs/DESIGN.md): the check column, the label and the shortcut. */
 export function MenuItem({ entry, onClick }: { entry: MenuItemEntry; onClick: (e: MouseEvent) => void }) {
   const checkable = entry.checked !== undefined;
   return (
@@ -58,7 +55,6 @@ export function MenuSeparator() {
   return <div class="vpe-msep" role="separator" />;
 }
 
-/** A menu at a point: top layer, roving focus, Escape back to the opener, closed by outside presses and blur. */
 export class FloatingMenu {
   private readonly menu: HTMLElement;
   private readonly doc: Document;

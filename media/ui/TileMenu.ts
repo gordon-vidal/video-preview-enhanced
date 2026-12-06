@@ -53,7 +53,6 @@ export interface TileMenuOptions {
   readonly onClose?: (reason: MenuCloseReason) => void;
 }
 
-/** A Compare tile's right-click menu. Unlike the player's menu it keeps other keys (a letter does not close it). */
 export class TileMenu {
   private readonly menu: FloatingMenu;
 
