@@ -184,16 +184,13 @@ test('notice priority: lower waits behind higher, higher preempts and restores t
   assert.strictEqual(n.kind(), 'reducedRes');
   assert.strictEqual($('noticeText').textContent, reducedText, 'no flash over the higher notice');
   assert.deepStrictEqual(log.announced, [reducedText], 'the queued one is not announced yet');
-  assert.deepStrictEqual(n.pendingKinds(), ['slowPlayback']);
   assert.strictEqual(n.showClipRefusal({ transcoded: true }), true);
   assert.strictEqual(n.kind(), 'clipRefusal');
-  assert.deepStrictEqual(n.pendingKinds(), ['slowPlayback', 'reducedRes']);
   assert.deepStrictEqual(log.dismissed, [], 'preemption is not a dismissal');
   assert.strictEqual(n.show({ kind: 'slowPlayback', text: 'newer slow text' }), false);
-  assert.deepStrictEqual(n.pendingKinds(), ['reducedRes', 'slowPlayback']);
   n.showClipRefusal({});
   assert.match($('noticeText').textContent, /^This ffmpeg/);
-  assert.deepStrictEqual(n.pendingKinds(), ['reducedRes', 'slowPlayback']);
+  // The waiting order shows as each visible notice is closed: the preempted higher one first, then the replaced lower one.
   $('noticeClose').click();
   assert.strictEqual(n.kind(), 'reducedRes');
   assert.strictEqual($('noticeText').textContent, reducedText);
@@ -203,31 +200,30 @@ test('notice priority: lower waits behind higher, higher preempts and restores t
   assert.strictEqual($('noticeText').textContent, 'newer slow text');
   $('noticeClose').click();
   assert.strictEqual(n.isOpen(), false);
-  assert.deepStrictEqual(n.pendingKinds(), []);
+  assert.strictEqual($('notice').hidden, true);
 });
 
 test('notice priority: equal priority replaces (old waits); a waiting notice dismissed meanwhile is dropped', () => {
-  const { n } = noticeSetup();
+  const { $, n } = noticeSetup();
+  const shown = () => (n.isOpen() ? `${n.kind()}: ${$('noticeText').textContent}` : 'closed');
   n.show({ kind: 'info', text: 'a' });
   n.show({ kind: 'info', key: 'b', text: 'b' });
-  assert.strictEqual(n.kind(), 'info');
-  assert.deepStrictEqual(n.pendingKinds(), ['info']);
+  assert.strictEqual(shown(), 'info: b');
   n.show({ kind: 'error', text: 'boom' });
   n.maybeShowReducedRes({ nativeLossy: true });
-  assert.deepStrictEqual(n.pendingKinds(), ['info', 'info', 'reducedRes']);
+  assert.strictEqual(shown(), 'error: boom');
   n.setDismissals({ reducedRes: true });
   n.closeByUser();
-  assert.strictEqual(n.kind(), 'info', 'dismissed reducedRes skipped');
+  assert.strictEqual(shown(), 'info: a', 'dismissed reducedRes skipped');
   assert.strictEqual(n.show({ kind: 'slowPlayback', text: 's' }), true, 'outranks info');
-  assert.deepStrictEqual(n.pendingKinds(), ['info', 'info']);
   n.hide('slowPlayback');
-  assert.strictEqual(n.kind(), 'info');
-  assert.deepStrictEqual(n.pendingKinds(), ['info']);
+  assert.strictEqual(shown(), 'info: b');
+  n.closeByUser();
+  assert.strictEqual(shown(), 'info: a');
+  n.show({ kind: 'info', key: 'c', text: 'c' });
   n.hide();
-  assert.strictEqual(n.isOpen(), false);
-  assert.deepStrictEqual(n.pendingKinds(), []);
+  assert.strictEqual(shown(), 'closed', 'hide() without a kind clears the queue too');
 });
-
 test('notice: slow playback never during Live transcode or streaming', () => {
   const { n } = noticeSetup();
   assert.strictEqual(n.maybeShowSlowPlayback({ variant: 'every', transcoded: true }), false);
