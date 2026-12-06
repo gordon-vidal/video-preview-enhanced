@@ -69,7 +69,8 @@ export interface PlayerBarOptions {
   readonly actions: BarActions;
   readonly format: BarFormat;
   readonly picture: PictureWords;
-  readonly rangeDrag: BarRangeDrag;
+  /** Without it the slider seeks on a press and on its own input events, with no drag of its own. */
+  readonly rangeDrag?: BarRangeDrag | null;
   readonly input: { bindBar(surface: BarSurface, sink: BarSink): SeekScrubBinding | null };
   readonly thumbnails?: BarThumbnails | null;
 }
@@ -521,6 +522,7 @@ const ELEMENT_IDS: Readonly<Record<keyof BarElements, string>> = {
 const OPENERS: readonly BarOpener[] = ['settings', 'info', 'rate', 'tracks', 'comparePanel', 'prevSize', 'nextSize', 'remoteLive'];
 
 const noop = () => {};
+const NO_DRAG: RangeDragHandle = { dragging: () => false, stop: noop };
 const NO_SLOTS: Slots = { seek: noop, time: noop };
 const UNBOUND = Object.freeze({}) as Handlers;
 
@@ -599,22 +601,41 @@ export class PlayerBar {
     const { signal } = this.lifetime;
     const { seek, volume } = this.el;
     const { actions, rangeDrag, thumbnails } = o;
-    this.seekDrag = rangeDrag.bindSeek(seek, {
-      preview: (frame) => {
-        if (!this.alive) return;
-        if (thumbnails) actions.seekPreview();
-        else actions.seek(frame);
-      },
-      finish: () => { if (this.alive) actions.seekFinish(); },
-      commit: (frame) => { if (this.alive) actions.seek(frame); },
-      mapPointer: (clientX, rect) => this.frameOf(this.mapper.fromClientX(clientX, rect, this.timeline())),
-      mapValue: (value) => this.frameOf(this.mapper.fromValue(value, this.timeline())),
-      signal,
-    });
-    this.volumeDrag = rangeDrag.bind(volume, undefined, undefined, { signal });
-    new PressHold(volume, o.win, (held) => this.set({ volumeHeld: held }), signal);
-    const unwheel = rangeDrag.wheelStep(volume, (dir) => (this.alive && actions.volumeWheel(dir) ? undefined : false));
-    signal.addEventListener('abort', unwheel, { once: true });
+    const mapPointer = (clientX: number, rect: { left: number; width: number }) =>
+      this.frameOf(this.mapper.fromClientX(clientX, rect, this.timeline()));
+    const mapValue = (value: string | number) => this.frameOf(this.mapper.fromValue(value, this.timeline()));
+    if (rangeDrag) {
+      this.seekDrag = rangeDrag.bindSeek(seek, {
+        preview: (frame) => {
+          if (!this.alive) return;
+          if (thumbnails) actions.seekPreview();
+          else actions.seek(frame);
+        },
+        finish: () => { if (this.alive) actions.seekFinish(); },
+        commit: (frame) => { if (this.alive) actions.seek(frame); },
+        mapPointer, mapValue, signal,
+      });
+      this.volumeDrag = rangeDrag.bind(volume, undefined, undefined, { signal });
+      new PressHold(volume, o.win, (held) => this.set({ volumeHeld: held }), signal);
+      const unwheel = rangeDrag.wheelStep(volume, (dir) => (this.alive && actions.volumeWheel(dir) ? undefined : false));
+      signal.addEventListener('abort', unwheel, { once: true });
+    } else {
+      this.seekDrag = this.volumeDrag = NO_DRAG;
+      seek.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 || seek.disabled) return;
+        const frame = mapPointer(e.clientX, seek.getBoundingClientRect());
+        if (!Number.isFinite(frame)) return;
+        // The native thumb would jump by its own geometry, away from the frame the hover tip names.
+        e.preventDefault();
+        seek.focus({ preventScroll: true });
+        seek.value = String(frame);
+        actions.seek(frame);
+      }, { signal });
+      seek.addEventListener('input', () => {
+        const frame = mapValue(seek.value);
+        if (Number.isFinite(frame)) actions.seek(frame);
+      }, { signal });
+    }
     const at = (clientX: number): PinPoint => {
       const pt = this.mapper.fromClientX(clientX, seek.getBoundingClientRect(), this.timeline());
       return pt ? { f: pt.frame ?? 0, t: pt.time, percent: pt.percent } : { f: 0, t: 0, percent: 0 };

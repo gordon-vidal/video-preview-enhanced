@@ -72,7 +72,6 @@ function realWidgets(extra = {}) {
   return {
     VpeUi: require('../../media/ui-primitives'),
     VpeAbLoop: require('../../media/abloop'),
-    VpeRangeDrag: require('../../media/range-drag'),
     VpeAutoplay: require('../../media/autoplay'),
     VpeTime: require('../../media/timefmt'),
     VpePicture: require('../../media/picture'),
@@ -138,11 +137,12 @@ function clickSeekBar(dom, seek, clientX, { thumbW = 16, pointerId = 1 } = {}) {
   dom.win.dispatchEvent(up);
 }
 
-function runMounted({ clips, tiles, clockId, offsets }, fn) {
+function runMounted({ clips, tiles, clockId, offsets, withRangeDrag }, fn) {
   const dom = makeDom();
   return withDomGlobals(dom, () => {
     const engine = makeEngine(clips);
     const host = { post() {}, storage: { get: () => null, set() {} } };
+    const extra = withRangeDrag ? { VpeRangeDrag: require('../../media/range-drag') } : {};
     const ui = PUI.create({
       transport,
       doc: dom.doc,
@@ -150,7 +150,7 @@ function runMounted({ clips, tiles, clockId, offsets }, fn) {
       stateApi: S,
       engine,
       host,
-      widgets: realWidgets(),
+      widgets: realWidgets(extra),
       session: createPageSession({ host, engine, win: dom.win }),
       platform: createFakePlatform(),
       initial: { tiles, ...(clockId ? { clockId } : {}), ...(offsets ? { offsets } : {}) },
@@ -170,10 +170,10 @@ function runMounted({ clips, tiles, clockId, offsets }, fn) {
 }
 
 // 2. Single 21:00 clip (23.976 fps, 30210 frames): hover tip, thumbnail, click, drag, keyboard, A-B pin.
-{
+for (const withRangeDrag of [false, true]) {
   const fps23976 = 24000 / 1001;
   const clipA = { id: 'A', name: 'long.mp4', fps: fps23976, frames: 30210, duration: 30210 / fps23976, width: 1920, height: 1080, hasAudio: true };
-  runMounted({ clips: [clipA], tiles: ['A'] }, ({ dom, ui, engine, seek, tip, now, abA }) => {
+  runMounted({ clips: [clipA], tiles: ['A'], withRangeDrag }, ({ dom, ui, engine, seek, tip, now, abA }) => {
     const tab = () => S.getTab(ui.getState());
     // Left end, reported ~6:11.329 (#8904) spot, middle, right end.
     const spots = [
@@ -191,13 +191,13 @@ function runMounted({ clips, tiles, clockId, offsets }, fn) {
       assert.ok(Math.abs(lastThumb.sec - shown.frame / fps23976) < 1e-6, `${spot.label}: thumbnail time matches tip`);
 
       clickSeekBar(dom, seek, clientX);
-      assert.strictEqual(tab().frame, shown.frame, `${spot.label}: click commits tip frame (${shown.frame}), got ${tab().frame}`);
-      assert.strictEqual(now.textContent, shown.timeText, `${spot.label}: readout matches tip time`);
-      assert.strictEqual(Number(seek.value), shown.frame, `${spot.label}: slider value matches tip frame`);
+      assert.strictEqual(tab().frame, shown.frame, `withRangeDrag=${withRangeDrag} ${spot.label}: click commits tip frame (${shown.frame}), got ${tab().frame}`);
+      assert.strictEqual(now.textContent, shown.timeText, `withRangeDrag=${withRangeDrag} ${spot.label}: readout matches tip time`);
+      assert.strictEqual(Number(seek.value), shown.frame, `withRangeDrag=${withRangeDrag} ${spot.label}: slider value matches tip frame`);
     }
 
-    // Drag and release: release commits the exact frame shown in the tip at release.
-    {
+    // Drag and release (withRangeDrag): release commits the exact frame shown in the tip at release.
+    if (withRangeDrag) {
       const startX = 100 + 0.1 * 1000;
       const endX = 100 + 0.87 * 1000;
       seek.dispatchEvent(new dom.FakeEvent('pointerdown', { button: 0, pointerId: 4, clientX: startX, clientY: 9, cancelable: true }));
@@ -211,8 +211,8 @@ function runMounted({ clips, tiles, clockId, offsets }, fn) {
     // Keyboard input on #seek stays intact and updates aria-valuetext.
     seek.value = '1234';
     seek.dispatchEvent(new dom.FakeEvent('input', { bubbles: true }));
-    assert.strictEqual(tab().frame, 1234, `keyboard input commits exact frame`);
-    assert.ok(seek.getAttribute('aria-valuetext').includes('frame 1235'), `aria-valuetext updated`);
+    assert.strictEqual(tab().frame, 1234, `withRangeDrag=${withRangeDrag}: keyboard input commits exact frame`);
+    assert.ok(seek.getAttribute('aria-valuetext').includes('frame 1235'), `withRangeDrag=${withRangeDrag}: aria-valuetext updated`);
 
     // A-B pin drag at the same clientX snaps to the exact same frame as the hover tip.
     const pinX = 100 + (8903 / 30209) * 1000;
@@ -220,12 +220,12 @@ function runMounted({ clips, tiles, clockId, offsets }, fn) {
     const tipAtPin = parseTip(tip.textContent);
     abA.dispatchEvent(new dom.FakeEvent('pointerdown', { button: 0, pointerId: 9, clientX: pinX, cancelable: true }));
     abA.dispatchEvent(new dom.FakeEvent('pointerup', { button: 0, pointerId: 9, clientX: pinX, cancelable: true }));
-    assert.strictEqual(ui.ab.af, tipAtPin.frame, `A-B pin matches tip frame`);
+    assert.strictEqual(ui.ab.af, tipAtPin.frame, `withRangeDrag=${withRangeDrag}: A-B pin matches tip frame`);
   });
 }
 
 // 3. Compare mode: clock tile A (23.976 fps, 21:00) vs tile B (60 fps, offset +15 frames).
-{
+for (const withRangeDrag of [false, true]) {
   const fpsA = 24000 / 1001;
   const clipA = { id: 'A', name: 'a.mp4', fps: fpsA, frames: 30210, duration: 30210 / fpsA, width: 1920, height: 1080, hasAudio: true };
   const clipB = { id: 'B', name: 'b.mp4', fps: 60, frames: 75600, duration: 1260, width: 1920, height: 1080, hasAudio: false };
@@ -234,14 +234,15 @@ function runMounted({ clips, tiles, clockId, offsets }, fn) {
     tiles: ['A', 'B'],
     clockId: 'A',
     offsets: { B: { unit: 'frames', v: 15 } },
+    withRangeDrag,
   }, ({ dom, ui, seek, tip, now }) => {
     const tab = () => S.getTab(ui.getState());
     const clientX = 100 + (8903 / 30209) * 1000;
     seek.fire('mousemove', { clientX, clientY: 9 });
     assert.strictEqual(tip.textContent, 'A 6:11.329 · #8904', 'Compare tip shows exact reported text');
     clickSeekBar(dom, seek, clientX);
-    assert.strictEqual(tab().frame, 8903, `Compare click lands on #8904 (frame 8903)`);
-    assert.strictEqual(now.textContent, '6:11.329', `Compare readout lands on 6:11.329`);
+    assert.strictEqual(tab().frame, 8903, `Compare withRangeDrag=${withRangeDrag}: click lands on #8904 (frame 8903)`);
+    assert.strictEqual(now.textContent, '6:11.329', `Compare withRangeDrag=${withRangeDrag}: readout lands on 6:11.329`);
   });
 
   // Compare mode with clock switched to tile B (60 fps): hover tip and click commit follow B's frame grid.
@@ -250,6 +251,7 @@ function runMounted({ clips, tiles, clockId, offsets }, fn) {
     tiles: ['A', 'B'],
     clockId: 'A',
     offsets: { A: { unit: 'frames', v: -15 } },
+    withRangeDrag,
   }, ({ dom, ui, seek, tip, now }) => {
     ui.dispatch('setClock', 'B');
     const tab = () => S.getTab(ui.getState());
@@ -261,8 +263,8 @@ function runMounted({ clips, tiles, clockId, offsets }, fn) {
       const shownB = parseTip(tip.textContent);
       assert.strictEqual(shownB.letter, 'B', 'Compare clock=B tip shows letter B');
       clickSeekBar(dom, seek, cx);
-      assert.strictEqual(tab().frame, shownB.frame, `Compare clock=B x=${x}: click commits tip frame`);
-      assert.strictEqual(now.textContent, shownB.timeText, `Compare clock=B x=${x}: readout matches tip time`);
+      assert.strictEqual(tab().frame, shownB.frame, `Compare clock=B withRangeDrag=${withRangeDrag} x=${x}: click commits tip frame`);
+      assert.strictEqual(now.textContent, shownB.timeText, `Compare clock=B withRangeDrag=${withRangeDrag} x=${x}: readout matches tip time`);
     }
   });
 }

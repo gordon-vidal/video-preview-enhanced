@@ -350,7 +350,7 @@
     };
     const bar = W.VpeWebviewUi.PlayerBar.mount({
       root: barEl, win, input: inputAdapter, picture: W.VpePicture,
-      rangeDrag: W.VpeRangeDrag || /** @type {any} */ (globalThis).VpeRangeDrag,
+      rangeDrag: W.VpeRangeDrag || null,
       format: {
         clock: (sec) => clockText(sec),
         timecode: (f, rate) => (W.VpeTime ? W.VpeTime.fmtTimecode(f, rate) : String(f)),
