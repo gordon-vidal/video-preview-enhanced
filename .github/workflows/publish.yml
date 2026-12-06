@@ -112,15 +112,14 @@ jobs:
       - name: Install
         run: npm ci
 
-      - name: Syntax check
-        run: |
-          git ls-files 'src/*.js' 'media/*.js' 'test/**/*.js' 'build/**/*.js' \
-            | xargs -n 1 node --check
+      - name: Verify static checks
+        run: npm run verify:fast
 
-      - name: Hygiene checks
+      - name: Syntax check for tests and build tools
+        shell: bash
         run: |
-          node tools/check-personal-data.js
-          node tools/check-links.js
+          git ls-files 'test/**/*.js' 'build/**/*.js' \
+            | xargs -n 1 node --check
 
       - name: Tests
         run: |

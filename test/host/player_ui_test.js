@@ -996,7 +996,7 @@ const withGlobals = (dom, fn) => {
   });
 }
 
-// ---- 7b. Phase 1 & 2A wired into create(): tiles (media/player-ui-tiles.js) and input (media/player-ui-input.js) ----
+// ---- 7b. Tiles (media/player-ui-tiles.js) and input (media/player-ui-input.js) wired into create() ----
 // Each block mounts a fresh controller on the real markup over FakeEngine + FakeHost (clip-2 has no audio track).
 {
   /** Mount create() on a fresh fixture; `fn` runs inside the browser globals the widgets read. */
@@ -1850,7 +1850,7 @@ for (const key of Object.keys(SCENARIOS)) {
     'player-engine-adapter.js']) assert.ok(checked.includes(`media/${f}`), `tsconfig.check.json checks media/${f}`);
 }
 
-// ---- 10. Phase 3 and 4 wired into create(): VpePlayerUiTools (notices, inspection, subtitles, frame export) and
+// ---- 10. Wired into create(): VpePlayerUiTools (notices, inspection, subtitles, frame export) and
 // VpePlayerUiLifecycle (prefs sync, rail handoff, overlay, lifecycle bridge), over the same fixture ----
 const toolWidgets = () => ({
   ...realWidgets(),
@@ -2357,7 +2357,7 @@ async function phase34() {
     assert.strictEqual(host.log.length, n, 'pagehide disposes the page');
   });
 
-  // Mixed frame rates (Astra #3): the bar follows the clock tile's fps and length, at the same moment, and
+  // Mixed frame rates: the bar follows the clock tile's fps and length, at the same moment, and
   // engine.shownFrame hears the clock's fps.
   {
     const clips = [{ id: 'a', name: 'a.mp4', fps: 24, frames: 48 }, { id: 'b', name: 'b.mp4', fps: 60, frames: 600 }];
@@ -2388,7 +2388,7 @@ async function phase34() {
     }, { engine });
   }
 
-  // The clock's decoder learns its real fps / length after boot (Astra #2 High #5): same clockId, new numbers.
+  // The clock's decoder learns its real fps / length after boot: same clockId, new numbers.
   {
     const meta = { id: 'a', name: 'a.mp4', fps: 24, frames: 240 };
     const base = toolEngine(createFakeEngine([meta]));
@@ -2413,7 +2413,7 @@ async function phase34() {
     }, { engine });
   }
 
-  // Compare capture is told to the host on every change (Astra #2 High #4), not kept in the page alone.
+  // Compare capture is told to the host on every change, not kept in the page alone.
   await mountTools({ tiles: ['clip-0'] }, async ({ ui, host, tab }) => {
     const caps = () => host.log.filter((m) => m.type === 'capture').map((m) => ({ on: m.on }));
     assert.deepStrictEqual(caps(), [], 'nothing posted at boot');
@@ -2434,7 +2434,7 @@ async function phase34() {
     assert.strictEqual(caps().pop().on, tab().capture, 'after leaving Compare the host has the same capture flag as the page');
   });
 
-  // Frame export through a decoder (Astra #1): engine.showFrame(id, k, { signal }) is awaited, and the bar shows the
+  // Frame export through a decoder: engine.showFrame(id, k, { signal }) is awaited, and the bar shows the
   // frame it really presented.
   {
     const asked = [];
@@ -2461,7 +2461,7 @@ async function phase34() {
     }, { engine });
   }
 
-  // Pixel inspector through the mounted controller (Astra #6): engine.pixelAt reaches the click, the value is copied.
+  // Pixel inspector through the mounted controller: engine.pixelAt reaches the click, the value is copied.
   {
     const seen = [];
     const engine = toolEngine();
@@ -2487,7 +2487,7 @@ async function phase34() {
     }, { engine: bare });
   }
 
-  // The host's toast duration (Astra low): { ms } reaches the toast's timer, clamped to 1..10000; else the default.
+  // The host's toast duration: { ms } reaches the toast's timer, clamped to 1..10000; else the default.
   await mountTools({ tiles: ['clip-0'] }, async ({ ui, $ }) => {
     const realSetTimeout = global.setTimeout;
     const durations = [];
@@ -2577,7 +2577,7 @@ async function phase34() {
     }, { env: { tickMs: 0, onIntent: (tab, _commit, kind) => evs.push({ kind, frame: tab.frame, playing: tab.playing }) } });
   }
 
-  // The session drives transport, A–B, picture and the shared prefs (ADR 0005 1B-3): one playback commit per action,
+  // The session drives transport, A–B, picture and the shared prefs (ADR 0005): one playback commit per action,
   // decoder frames never echo back as commands, the sound and the shared prefs reach the engine and the host once per
   // change, and the shared picture view (a point of the picture) is the page's pan in CSS px of the first tile.
   {
@@ -2660,7 +2660,7 @@ async function phase34() {
     }, { engine, env: { tickMs: 0, onIntent: (t, _commit, kind) => evs.push({ kind, frame: t.frame, playing: t.playing }) } });
   }
 
-  // Compare lockstep (Astra 1B-3 #1): every tile shows the same point of its own picture, even when the tiles' shapes
+  // Compare lockstep: every tile shows the same point of its own picture, even when the tiles' shapes
   // differ and the clock is not the first tile; a wheel zoom over the second tile keeps the point under the pointer.
   {
     const clips = [{ id: 'w', name: 'w.mp4', fps: 24, frames: 240, width: 1920, height: 1080 },
@@ -2704,7 +2704,7 @@ async function phase34() {
     }, { engine, env: { tickMs: 0 } });
   }
 
-  // A display-scale change alone (Astra 1B-3 #2): in Actual mode the picture's CSS size follows the DPR, so the same
+  // A display-scale change alone: in Actual mode the picture's CSS size follows the DPR, so the same
   // picture point is a different pan in px.
   {
     let dpr = 1;
@@ -2737,7 +2737,7 @@ async function phase34() {
     }, { engine, env: { tickMs: 0 } });
   }
 
-  // Tabs keep their own picture view (Astra 1B-3 #3): switching between two Fit tabs restores each one's zoom and pan.
+  // Tabs keep their own picture view: switching between two Fit tabs restores each one's zoom and pan.
   {
     const ws0 = S.createWorkspaceState({ tiles: ['clip-0'] });
     const two = { ...ws0, tabs: [...ws0.tabs, S.createTab({ id: 2, tiles: ['clip-1'] })] };
@@ -2793,7 +2793,7 @@ async function phase34() {
     }, { env: { tickMs: 0 } });
   }
 
-  // The end of the file with boundary marks (Astra 1B-3 #4): B alone on frame 0, or A alone on the last frame, loop
+  // The end of the file with boundary marks: B alone on frame 0, or A alone on the last frame, loop
   // nothing; with Loop off and Autoplay "Play next" the end pauses on the last frame and plays the next video once.
   for (const [end, at] of [['b', () => 0], ['a', (t) => t.maxFrame]]) {
     const evs = [];

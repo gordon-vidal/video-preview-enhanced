@@ -206,7 +206,7 @@ One feature: compare becomes multi-view. The difference view is dropped.
 
 ## Live transcode and Remote (2026-11-21, ADR 0002)
 
-- **Compare (Phase 2):** eligible tiles use the same stream engine at their cell size. Compare's ⚙ › Live transcode shows mode, Max bitrate and Split bitrate. The selected ⓘ tab shows the tile's encoder and pipeline and offers **Use original video**. If the GPU runs out of encoding sessions, the affected tile tries software encoding and uses its original video if encoding is unavailable.
+- **Compare:** eligible tiles use the same stream engine at their cell size. Compare's ⚙ › Live transcode shows mode, Max bitrate and Split bitrate. The selected ⓘ tab shows the tile's encoder and pipeline and offers **Use original video**. If the GPU runs out of encoding sessions, the affected tile tries software encoding and uses its original video if encoding is unavailable.
 - **Compare bitrate:** `videoPreviewEnhanced.transcodeSplitBitrate` defaults to on and splits an explicit video cap evenly among transcoded tiles, with a 250 kb/s minimum per tile. Off gives each transcoded tile the full cap. Auto uses each tile's output size and frame rate.
 - **Compare activation:** local and WSL Compare in Auto can start Live transcode for sources that need native decoding and exceed the raw-transfer threshold. Remote links use the remote eligibility policy.
 

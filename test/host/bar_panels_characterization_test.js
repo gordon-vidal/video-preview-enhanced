@@ -1,7 +1,7 @@
 'use strict';
 const { finish } = require('../lib/finish');
 const { transport } = require('../../media/dist/playback-core');
-// ADR 0004 Phase 2 contracts at the webview boundary.
+// Bar and panel contracts at the webview boundary (ADR 0004).
 const assert = require('node:assert/strict');
 const { test, after } = require('node:test');
 after(() => finish('bar panels characterization: all tests ran'));
