@@ -24,7 +24,7 @@ const PAGE_SIM_SRC = [
   'media/dist/webview-ui.js',
   'media/session', 'media/dist/session-core.js', 'test/sim', 'test/lib/virtual-clock.js', 'test/host/fake-dom.js',
 ];
-const PAGE_SIMS = new Set(['page_sim_test.js', 'walk_sim_test.js', 'session_policy_sim_test.js', 'platform_sim_test.js', 'stage_sim_test.js']);
+const PAGE_SIMS = new Set(['page_sim_test.js', 'page_entry_sim_test.js', 'walk_sim_test.js', 'session_policy_sim_test.js', 'platform_sim_test.js', 'stage_sim_test.js']);
 const HOST_ARGS = {
   // Tests that check files given on the command line: the generated case clips.
   'avi_scan_test.js': ['test/media/cases/s_mjpeg.avi', 'test/media/cases/s_xvid.avi', 'test/media/containers/h264_aac.avi'],
