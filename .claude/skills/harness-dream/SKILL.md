@@ -22,11 +22,10 @@ Periodic maintenance pass that turns observed friction into lean, general harnes
 
 1. Read `.private-context/harness-inbox.md` (unprocessed friction notes captured mid-task).
 2. Inspect `.private-context/scratch-tools/` (uncommitted ad-hoc scripts created during recent sessions).
-3. Scan recent local transcripts across all active providers (last 7–14 days, read-only):
-   - Claude Code: `~/.claude/projects/*video-preview*/*.jsonl`
-   - Codex: `~/.codex/sessions/**/*.jsonl` (filtered to this repo `cwd`)
-   - Antigravity: T3 brain `transcript.jsonl` files
-   - If installed locally, prefer `agento11y`, `ccgauge`, or `agent-traces` over ad-hoc parsing.
+3. Run the bundled 3-provider scanner across Claude Code, Codex, and Antigravity local `.jsonl` logs (use T3 Code's built-in Usage Dashboard `Ctrl+U` for token/cost/cache totals):
+   ```powershell
+   node .agents/skills/harness-dream/scripts/scan-transcripts.js --days 14 --repo video-preview-enhanced
+   ```
 4. Extract only **recurring patterns** (seen at least twice, or a clear hook/tool bug):
    - Repeated user corrections or undo requests
    - False-positive hook blocks or recurring command errors
