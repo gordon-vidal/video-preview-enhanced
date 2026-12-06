@@ -8,6 +8,7 @@ import type {
   IPlatformHost, IScheduler, ISessionController, LayoutView, PanelId, PlatformCapabilities, PlaybackEvent, PlaybackPlan,
   SessionCommand, SessionDeps, Size, TabSnapshot, TileOffset, TransportView,
 } from './contracts';
+import { checkedHostEvent } from './HostEventCheck';
 import { NoticeCenter } from './NoticeCenter';
 import { PanelAndChromeManager } from './PanelAndChromeManager';
 import { PictureTransformController } from './PictureTransformController';
@@ -189,7 +190,8 @@ export class SessionController implements ISessionController {
 
   handleHostEvent(event: HostEvent): void {
     if (this.disposed) return;
-    batch(() => this.onHost(event));
+    const checked = checkedHostEvent(event);
+    if (checked) batch(() => this.onHost(checked));
   }
 
   handlePlaybackEvent(event: PlaybackEvent): void {

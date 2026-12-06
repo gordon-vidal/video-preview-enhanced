@@ -247,6 +247,38 @@ function zeroBasedClock() {
   return { ...clock, setTimeout: (fn, ms) => clock.setTimeout(fn, ms) - 1, clearTimeout: (id) => clock.clearTimeout(id + 1) };
 }
 
+test('handleHostEvent: a malformed event changes nothing and throws nothing', () => {
+  const { s, engine, host } = setup({ clips: [clip('a'), clip('b')] });
+  const snap = () => JSON.stringify([s.layout.value, s.transport.value, s.chrome.value]);
+  const before = snap();
+  const calls = engine.calls.length;
+  const sent = host.sent.length;
+  const proto = JSON.parse('{"type":"capture","__proto__":{"on":true}}');
+  const bad = [
+    null, undefined, 7, 'toast', [], {}, { type: 'bogus' }, { type: 'constructor' }, { type: '__proto__' },
+    Object.create({ type: 'capture', on: true }), proto,
+    { type: 'openVideo' }, { type: 'openVideo', clip: {} }, { type: 'openVideo', clip: { id: '' }, compare: true },
+    { type: 'openVideo', clip: 'c', compare: true }, { type: 'openVideo', clip: { id: 'c' }, compare: 'yes' },
+    { type: 'replaceTile', oldId: 'a' }, { type: 'replaceTile', oldId: 7, clip: { id: 'c' }, autoPlay: false, reload: false },
+    { type: 'removeVideo' }, { type: 'removeVideo', clipId: {} }, { type: 'removeVideo', clipId: '' },
+    { type: 'sessionState' }, { type: 'sessionState', clips: 'x', order: 7, capture: true, maxVideos: 4 },
+    { type: 'sessionState', clips: [], order: [], capture: 'yes', maxVideos: 4 },
+    { type: 'sessionState', clips: [], order: [], capture: false, maxVideos: NaN },
+    { type: 'sessionState', clips: [], order: [], capture: false, maxVideos: 0 },
+    { type: 'toast' }, { type: 'toast', text: 7 }, { type: 'notice' }, { type: 'notice', notice: { id: 7, text: 'x' } },
+    { type: 'notice', notice: { id: 'n', text: 7 } }, { type: 'notice', notice: { id: '', text: 'x' } },
+    { type: 'hideNotice' }, { type: 'capture', on: 'yes' }, { type: 'fullscreen', active: 1 },
+    { type: 'goto', frame: NaN }, { type: 'goto', frame: -1 }, { type: 'goto', frame: 1.5 }, { type: 'goto', frame: Infinity },
+    { type: 'goto', frame: 3, clipId: 7 }, { type: 'prefs' }, { type: 'prefs', prefs: 'x' }, { type: 'prefs', prefs: [1] },
+  ];
+  for (const e of bad) assert.doesNotThrow(() => s.handleHostEvent(e), JSON.stringify(e));
+  assert.strictEqual(snap(), before, 'no state changed');
+  assert.strictEqual(engine.calls.length, calls, 'the engine heard nothing');
+  assert.strictEqual(host.sent.length, sent, 'the host heard nothing');
+  s.handleHostEvent({ type: 'removeVideo', clipId: 'b' });
+  assert.deepStrictEqual(s.layout.value.tiles.map((t) => t.clipId), ['a'], 'a well-formed event still lands');
+});
+
 test('timers with handle 0: the loading timer and the toast timer are cancelled like any other', () => {
   const clock = zeroBasedClock();
   const host = new FakePlatformHost();
