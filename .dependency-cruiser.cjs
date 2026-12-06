@@ -129,7 +129,7 @@ module.exports = {
       // The only current imports are path manipulation and the pure GPU selection helpers.
       to: { pathNot: '^(?:(?:node:)?path(?:/(?:posix|win32))?|src/hwaccel\\.js)$' },
     },
-    // The 3-way UI / State / Engine boundary (AGENTS.md "UI changes & testable 3-way separation";
+    // The 3-way UI / State / Engine boundary (AGENTS.md, Rules;
     // docs/adr/0005-typescript-oop-and-headless-session.md). test/host/player_ui_test.js "boundary contract" checks the globals.
     {
       name: 'player-state-imports-nothing',

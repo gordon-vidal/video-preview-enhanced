@@ -662,7 +662,7 @@ test('desktop capabilities with an engine lacking transcode keep the transcode a
   assert.strictEqual(s.chrome.value.available.folderRail, true);
 });
 
-// ---- Compare chrome and partial clips (ADR 0005 phase 1B-1) -------------------------------------------------------
+// ---- Compare chrome and partial clips (ADR 0005) ---------------------------------------------------------------------
 
 const ids = (s) => s.layout.value.tiles.map((t) => t.clipId);
 const statsOf = (s) => s.layout.value.tiles.filter((t) => t.statsOpen).map((t) => t.clipId);

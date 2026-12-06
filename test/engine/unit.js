@@ -1507,7 +1507,7 @@ test('VFR backward stepping lands on the exact adjacent picture in dense and spa
   assert.strictEqual(jump.back.length, 0, 'in-queue jump drops stale back cache');
 });
 
-test('Astra review: an in-flight remote copy forces a back-cache miss; rapid VFR notches count pictures; paused tick takes only its step', () => {
+test('an in-flight remote copy forces a back-cache miss; rapid VFR notches count pictures; paused tick takes only its step', () => {
   // 1. N-2 copied, N-1 still copying: the finished copy alone cannot prove adjacency.
   const p = player({
     firstShown: true, fps: 30, startT: 0, shownT: 3.0, pauseT: 3.0, shownCount: 1, keptBufs: new WeakSet(), amode: 'none',

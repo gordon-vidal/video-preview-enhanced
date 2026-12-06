@@ -19,6 +19,17 @@ metadata:
 | Working plans, research, reviews, scratch notes | `.private-context/` (git-ignored; never tracked `docs/`) |
 | What changed | `CHANGELOG.md` under **Unreleased** |
 
+## Change-triggered sync
+
+| You changed | Also check |
+|---|---|
+| `package.json` dependencies or scripts | `THIRD_PARTY_NOTICES.md`, `CONTRIBUTING.md`, `.github/dependabot.yml` |
+| `test/run.js` or `test/vscode/` | `docs/TESTING.md`, `test/vscode/scenario_map.js` (`DEPENDENCIES`, `SMOKE`) |
+| An ADR in `docs/adr/` | its `Status:` line inside the ADR only; there is no index to update |
+| Public docs or `CHANGELOG.md` | no phase tags, ADR numbers or internal codenames: describe what the user sees |
+
+Never hand-maintain lists of files, counts or ADRs in docs: link the folder or the command instead.
+
 ## Steps
 
 1. Change the detailed page in `docs/` first. README gets at most a one-line change, and only when a
@@ -31,5 +42,5 @@ metadata:
 
 ## Pitfalls
 
-- README images are relative paths under `media/screenshots/` (they load from the repo once public).
+- README images are relative paths under `media/marketing/` (they load from the repo once public).
 - Do not describe unreleased behaviour as shipped.

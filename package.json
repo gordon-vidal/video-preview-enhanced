@@ -856,6 +856,7 @@
     "test:vscode": "node test/run.js vscode",
     "test:perf": "node test/run.js perf",
     "package": "npx --yes @vscode/vsce@4.1.1 package",
+    "build": "node tools/build-all.js",
     "build:ui": "node tools/build-ui.js",
     "build:playback": "node tools/build-playback.js",
     "typecheck:playback": "tsc -p tsconfig.playback.json",
@@ -867,7 +868,8 @@
     "build:host": "node tools/build-host.js",
     "typecheck:host": "tsc -p tsconfig.host.json",
     "typecheck:test-engine": "tsc -p tsconfig.test-engine.json",
-    "verify:fast": "npm run typecheck && npm run typecheck:ui && npm run typecheck:playback && npm run typecheck:session && npm run typecheck:platform && npm run typecheck:host && npm run typecheck:test-engine && node tools/build-host.js --check && node tools/check-host-js.js && node tools/build-ui.js --check && node tools/build-playback.js --check && node tools/build-session.js --check && node tools/build-platform.js --check && dependency-cruiser --config .dependency-cruiser.cjs src media && knip && node tools/check-syntax.js && node tools/check-personal-data.js && node tools/check-links.js",
+    "verify:fast": "node tools/verify-fast.js",
+    "arch:deps": "dependency-cruiser --config .dependency-cruiser.cjs src media",
     "arch:dupes": "jscpd src media",
     "arch:check": "npm run verify:fast && npm run arch:dupes"
   },

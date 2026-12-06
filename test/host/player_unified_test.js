@@ -938,7 +938,7 @@ test('decoder showMessage / toast: on the overlay and the toast; a startup error
   }, { createPlayer: () => { throw new Error('no wasm here'); } });
 });
 
-test('Astra #3: production decoder wrapper stamps page on outbound nd messages & new/replaced tiles inherit rate and loop', () => {
+test('production decoder wrapper stamps page on outbound nd messages & new/replaced tiles inherit rate and loop', () => {
   // 1. defaultCreatePlayer stamps cfg.page and clipId on engine outbound messages (e.g. native nd open).
   const rawPosts = [];
   const win = { document: { createElement: () => ({}) } };
