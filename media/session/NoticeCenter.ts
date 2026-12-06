@@ -3,7 +3,7 @@ import type { NoticeHostCommand, NoticePriority, NoticeSpec, NoticeView } from '
 import {
   clipRefusalNotice, reducedResNotice, slowNotice, type NoticeButton, type NoticeContent, type PictureFacts, type SlowVariant,
 } from './NoticeTexts';
-import { releaseAll } from './release';
+import { Lifetime, type ILifetime } from './lifetime';
 
 export type PageNoticeKind = 'error' | 'clipRefusal' | 'reducedRes' | 'slowPlayback' | 'fullscreen' | 'info';
 
@@ -292,14 +292,12 @@ class DismissalStore {
 interface BoardRoute {
   readonly send: (command: NoticeHostCommand) => void;
   readonly dismissals: DismissalStore;
-  readonly ended: (board: PageNotices) => void;
 }
 
 class PageNotices implements IPageNotices {
   private readonly showing = signal<Showing | null>(null);
   private readonly waiting = new RankedQueue<PageNotice>();
   private readonly liveState = signal(true);
-  private done = false;
   readonly current: ReadonlySignal<ShownNotice | null>;
   readonly live: ReadonlySignal<boolean>;
   private readonly onDismiss: (kind: string, dismissals: NoticeDismissals) => void;
@@ -307,11 +305,21 @@ class PageNotices implements IPageNotices {
   private reducedOffered = false;
   private readonly slowWarned = new Set<string>();
 
-  constructor(mount: NoticeMount, private readonly route: BoardRoute) {
+  constructor(mount: NoticeMount, private readonly route: BoardRoute, private readonly lifetime: ILifetime) {
     const m: Rec = isRec(mount) ? mount : {};
     this.onDismiss = typeof m['onDismiss'] === 'function' ? (m['onDismiss'] as NoticeMount['onDismiss']) : noop;
     this.current = computed(() => this.showing.value?.view ?? null);
     this.live = computed(() => this.liveState.value);
+    // Every write lands before any observer runs: one that throws cannot leave this mount half ended.
+    lifetime.onEnd(() => batch(() => {
+      this.waiting.clear();
+      this.showing.value = null;
+      this.liveState.value = false;
+    }));
+  }
+
+  private get done(): boolean {
+    return this.lifetime.ended;
   }
 
   show(input: PageNotice): boolean {
@@ -435,15 +443,7 @@ class PageNotices implements IPageNotices {
   }
 
   dispose(): void {
-    if (this.done) return;
-    this.done = true;
-    this.route.ended(this);
-    // Every write lands before any observer runs: one that throws cannot leave this mount half ended.
-    batch(() => {
-      this.waiting.clear();
-      this.showing.value = null;
-      this.liveState.value = false;
-    });
+    this.lifetime.end();
   }
 
   private dismissed(kind: string): boolean { return this.route.dismissals.has(kind); }
@@ -480,10 +480,9 @@ let lastRevision = 0;
 export class NoticeCenter implements INoticeCenter {
   private readonly listedQueue = new RankedQueue<NoticeView>();
   private readonly store = new DismissalStore();
-  private readonly boards = new Set<PageNotices>();
+  private readonly lifetime = new Lifetime();
   readonly listed: ReadonlySignal<readonly NoticeView[]>;
   readonly dismissals: ReadonlySignal<NoticeDismissals>;
-  private disposed = false;
 
   constructor(private readonly deps: NoticeCenterDeps) {
     this.listed = computed(() => this.listedQueue.ranked());
@@ -491,18 +490,8 @@ export class NoticeCenter implements INoticeCenter {
   }
 
   open(mount: NoticeMount): IPageNotices {
-    const board = new PageNotices(mount, {
-      send: (command) => this.send(command),
-      dismissals: this.store,
-      ended: (b) => this.boards.delete(b),
-    });
-    if (this.disposed) {
-      board.dispose();
-      return board;
-    }
-    this.store.add(isRec(mount) ? mount.dismissals : null);
-    this.boards.add(board);
-    return board;
+    if (!this.disposed) this.store.add(isRec(mount) ? mount.dismissals : null);
+    return new PageNotices(mount, { send: (command) => this.send(command), dismissals: this.store }, this.lifetime.child());
   }
 
   list(input: NoticeSpec): void {
@@ -528,10 +517,12 @@ export class NoticeCenter implements INoticeCenter {
   }
 
   dispose(): void {
-    if (this.disposed) return;
-    this.disposed = true;
     // Every mount is ended before any observer runs: none can still press another mount's button.
-    batch(() => releaseAll([...this.boards].map((board) => () => board.dispose())));
+    batch(() => this.lifetime.end());
+  }
+
+  private get disposed(): boolean {
+    return this.lifetime.ended;
   }
 
   private send(command: NoticeHostCommand): void {
