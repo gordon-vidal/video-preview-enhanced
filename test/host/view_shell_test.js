@@ -19,27 +19,24 @@ function fakeTimers() {
 function fakeInput(log) {
   let disposed = 0;
   return {
-    bindKeyboard() {}, bindSeekHover: () => null, bindStageGestures: () => null,
+    bindKeyboard() {}, bindBar: () => null, bindStage: () => null, bindTiles: () => null,
     dispose() { disposed++; log.push('input'); },
     disposed: () => disposed,
   };
 }
 
 // ---- DesktopInputAdapter ----
-{ // A binding whose release throws stops none of the later ones; the first error is rethrown.
+{ // dispose() gives back every binding, also on a second call.
   const { DesktopInputAdapter } = require('../../media/dist/webview-ui');
-  const dom = createDom('<div id="k"></div>');
-  const target = dom.$('k');
-  const before = target.listenerCount('keydown');
-  const input = new DesktopInputAdapter({
-    bindSeekHover: () => ({ dispose() { throw new Error('hover release failed'); } }),
-    bindStageWheelAndPan: () => null,
-  });
-  input.bindSeekHover({});
-  input.bindKeyboard(target, { ownsKey: () => false });
-  assert.equal(target.listenerCount('keydown'), before + 1);
-  assert.throws(() => input.dispose(), /hover release failed/);
-  assert.equal(target.listenerCount('keydown'), before, 'the key listener is released too');
+  const dom = createDom('<div id="k"></div><input id="seek"><div id="stage"><div id="cells"></div></div>');
+  const before = listenerCensus(dom);
+  const input = new DesktopInputAdapter();
+  input.bindKeyboard(dom.$('k'), { ownsKey: () => false });
+  input.bindBar({ seek: dom.$('seek'), win: dom.win }, { scrub: { showAt() {}, showValue() {}, hide() {} } });
+  assert.notDeepEqual(listenerCensus(dom), before);
+  input.dispose();
+  input.dispose();
+  assert.deepEqual(listenerCensus(dom), before, 'nothing is left bound');
 }
 
 // ---- MountLifetime ----

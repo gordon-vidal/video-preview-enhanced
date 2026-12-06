@@ -3,20 +3,12 @@
 
 (() => {
   // checkJs: start
-  /** @typedef {{ x: number, y: number, w: number, h: number }} Rect */
-  /** @typedef {Rect & { tiles: number[], add?: boolean, split?: boolean }} Cell */
-  /** @typedef {{ mode: string, dock: string }} TileLayout */
   /**
    * @typedef {object} GridApi
-   * @property {(px: number, py: number, W: number, H: number) => string | null} detectEdgeDock
-   * @property {(order: number[], from: number, to: number) => number[]} moveTile
    * @property {(clip: any, ref: any) => { key: string, value: string, diff: boolean }[]} tileStatsRows
    * @property {(i: number, letter: string, icon: string) => string} statsCloseHtml
    */
 
-  const DRAG_IGNORE = '#divider, #splitter, #menu, .move, .tbtn, .mute-mini, .tile-stats-close, .sync-pill, .addcell';
-  const LIFT_PX = 6;
-  const RECENT_DRAG_MS = 300;
   const GLIDE_MS = 200;
   const GLIDE_EASE = 'cubic-bezier(0.2, 0, 0, 1)';
 
@@ -30,11 +22,6 @@
   /** @param {any} win */
   function reducedMotion(win) {
     try { return !!(win && win.matchMedia && win.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch { return false; }
-  }
-
-  /** @param {any} win @returns {() => number} */
-  function clockOf(win) {
-    return () => (win && win.performance && typeof win.performance.now === 'function' ? win.performance.now() : Date.now());
   }
 
   /**
@@ -98,189 +85,6 @@
       },
       isActive: () => active.size > 0,
       duration: ms,
-    };
-  }
-
-  /** @param {Cell[]} cells @param {number} px @param {number} py */
-  function hitCell(cells, px, py) {
-    return cells.find((c) => !c.add && !c.split && px >= c.x && px <= c.x + c.w && py >= c.y && py <= c.y + c.h) || null;
-  }
-  /** @param {Rect[]} rs @returns {Rect | null} */
-  function boundsOf(rs) {
-    if (!rs.length) return null;
-    const x = Math.min(...rs.map((r) => r.x)), y = Math.min(...rs.map((r) => r.y));
-    return { x, y, w: Math.max(...rs.map((r) => r.x + r.w)) - x, h: Math.max(...rs.map((r) => r.y + r.h)) - y };
-  }
-  const sameOrder = (/** @type {number[]} */ a, /** @type {number[]} */ b) => a.length === b.length && a.every((v, i) => v === b[i]);
-
-  /**
-   * @typedef {object} DragPreview
-   * @property {number} video
-   * @property {number[]} order
-   * @property {string} dock
-   * @property {boolean} changed
-   * @property {{ rect: Rect, label: string, sub: Rect | null } | null} skeleton
-   * @property {number} dx
-   * @property {number} dy
-   */
-  /**
-   * @param {object} o
-   * @param {HTMLElement} o.stage
-   * @param {HTMLElement} o.cellsEl
-   * @param {any} o.win
-   * @param {GridApi} [o.grid]
-   * @param {() => TileLayout} o.getLayout
-   * @param {() => number[]} o.getOrder
-   * @param {(order: number[], dock: string) => Cell[]} o.getCells
-   * @param {() => boolean} [o.isZoomed]
-   * @param {(p: DragPreview) => void} [o.onPreview]
-   * @param {(order: number[], fromIdx: number, toIdx: number) => void} [o.onCommitOrder]
-   * @param {(edge: string) => void} [o.onCommitDock]
-   * @param {(busy: boolean) => void} [o.onBusyChange]
-   * @param {() => void} [o.onCancel]
-   * @param {() => number} [o.now]
-   */
-  function bindTileDrag(o) {
-    const { stage, cellsEl, win } = o;
-    const grid = resolveGrid(o.grid);
-    const now = o.now || clockOf(win);
-    const isZoomed = o.isZoomed || (() => false);
-    /** @type {any} */
-    let drag = null;
-    let dragEnded = -Infinity;
-
-    /** @param {number} v */
-    const cellEl = (v) => /** @type {HTMLElement | null} */ (cellsEl.querySelector(`.cell[data-tile="${v}"]`));
-
-    /** @param {PointerEvent} e */
-    function onDown(e) {
-      if (e.button !== 0 || drag) return;
-      const target = /** @type {any} */ (e.target);
-      if (!target || !target.closest || target.closest(DRAG_IGNORE)) return;
-      if (isZoomed() && !target.closest('[data-zoom-drag]')) return;
-      const layout = o.getLayout();
-      const order = o.getOrder().slice();
-      if (layout.mode === 'split' || order.length < 2) return;
-      const cell = target.closest('.cell');
-      if (!cell || !cellsEl.contains(cell)) return;
-      const video = Number(cell.dataset.tile);
-      if (!Number.isInteger(video)) return;
-      const fromIdx = order.indexOf(video);
-      if (fromIdx < 0) return;
-      drag = {
-        id: e.pointerId, video, fromIdx, x: e.clientX, y: e.clientY, lifted: false,
-        mode: layout.mode, origOrder: order, previewOrder: order, origDock: layout.dock, previewDock: layout.dock,
-        isHero: layout.mode === 'spotlight' && fromIdx === 0, toIdx: fromIdx,
-      };
-    }
-
-    function lift() {
-      drag.lifted = true;
-      stage.classList.add('tile-dragging');
-      cellEl(drag.video)?.classList.add('lifted');
-      try { stage.setPointerCapture(drag.id); } catch { /* synthetic pointer */ }
-      win.addEventListener('keydown', onKey, true);
-      o.onBusyChange?.(true);
-    }
-
-    /** @param {PointerEvent} e */
-    function onMove(e) {
-      if (!drag || e.pointerId !== drag.id) return;
-      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-      if (!drag.lifted) {
-        if (Math.hypot(dx, dy) < LIFT_PX) return;
-        lift();
-      }
-      const sr = stage.getBoundingClientRect();
-      const px = e.clientX - sr.left, py = e.clientY - sr.top;
-      /** @type {DragPreview['skeleton']} */
-      let skeleton = null;
-      let order = drag.origOrder, dock = drag.origDock, toIdx = drag.fromIdx;
-      if (drag.isHero) {
-        dock = grid.detectEdgeDock(px, py, sr.width, sr.height) || drag.origDock;
-        const cells = o.getCells(drag.origOrder, dock).filter((c) => !c.add && !c.split);
-        const main = cells.find((c) => c.tiles[0] === drag.video);
-        if (main) {
-          const sub = boundsOf(cells.filter((c) => c !== main));
-          skeleton = { rect: main, label: dock === drag.origDock ? `Spotlight (${dock})` : `Dock Spotlight ${dock}`, sub };
-        }
-      } else {
-        // Hit-test the original cells so the targets stay put while the preview moves the tiles.
-        const hit = hitCell(o.getCells(drag.origOrder, drag.origDock), px, py);
-        const targetIdx = hit ? drag.origOrder.indexOf(hit.tiles[0]) : -1;
-        if (targetIdx >= 0) {
-          toIdx = targetIdx;
-          if (drag.mode === 'spotlight' && targetIdx === 0) {
-            order = drag.origOrder.slice();
-            [order[0], order[drag.fromIdx]] = [order[drag.fromIdx], order[0]];
-            skeleton = { rect: /** @type {Cell} */ (hit), label: 'Swap into Spotlight', sub: null };
-          } else {
-            order = grid.moveTile(drag.origOrder, drag.fromIdx, targetIdx);
-            const dest = o.getCells(order, drag.origDock).find((c) => !c.add && !c.split && c.tiles[0] === drag.video);
-            if (dest) skeleton = { rect: dest, label: 'Move here', sub: null };
-          }
-        }
-      }
-      const changed = !sameOrder(order, drag.previewOrder) || dock !== drag.previewDock;
-      drag.previewOrder = order;
-      drag.previewDock = dock;
-      drag.toIdx = toIdx;
-      o.onPreview?.({ video: drag.video, order, dock, changed, skeleton, dx, dy });
-    }
-
-    /** @param {boolean} commit */
-    function finish(commit) {
-      const d = drag;
-      if (!d) return;
-      drag = null; // first: releasing the capture below may fire lostpointercapture
-      if (!d.lifted) return;
-      win.removeEventListener('keydown', onKey, true);
-      stage.classList.remove('tile-dragging');
-      cellEl(d.video)?.classList.remove('lifted');
-      try { if (stage.hasPointerCapture(d.id)) stage.releasePointerCapture(d.id); } catch { /* synthetic pointer */ }
-      dragEnded = now();
-      o.onBusyChange?.(false);
-      if (commit && d.isHero && d.previewDock !== d.origDock) o.onCommitDock?.(d.previewDock);
-      else if (commit && !d.isHero && !sameOrder(d.previewOrder, d.origOrder)) o.onCommitOrder?.(d.previewOrder, d.fromIdx, d.toIdx);
-      else o.onCancel?.();
-    }
-
-    /** @param {PointerEvent} e */
-    function onUp(e) {
-      if (!drag || e.pointerId !== drag.id) return;
-      if (drag.lifted) onMove(e);
-      finish(true);
-    }
-    /** @param {PointerEvent} e */
-    function onLost(e) { if (drag && e.pointerId === drag.id) finish(false); }
-    /** @param {KeyboardEvent} e */
-    function onKey(e) {
-      if (e.key !== 'Escape' || !drag || !drag.lifted) return;
-      e.preventDefault();
-      e.stopPropagation();
-      finish(false);
-    }
-    /** @param {Event} e */
-    const onDragStart = (e) => e.preventDefault(); // no native drag ghost across tiles or pills
-
-    /** @type {[string, any][]} */
-    const listeners = [
-      ['pointerdown', onDown], ['pointermove', onMove], ['pointerup', onUp],
-      ['pointercancel', onLost], ['lostpointercapture', onLost], ['dragstart', onDragStart],
-    ];
-    for (const [type, fn] of listeners) stage.addEventListener(type, fn);
-
-    return {
-      isDragging: () => !!(drag && drag.lifted),
-      liftedVideo: () => (drag && drag.lifted ? drag.video : -1),
-      /** @param {number} [t] */
-      wasRecentDrag: (t = now()) => t - dragEnded < RECENT_DRAG_MS,
-      cancel: () => finish(false),
-      dispose() {
-        finish(false);
-        for (const [type, fn] of listeners) stage.removeEventListener(type, fn);
-        win.removeEventListener('keydown', onKey, true);
-      },
     };
   }
 
@@ -472,57 +276,8 @@
     wasFocused: (doc, el) => doc.activeElement === el,
   };
 
-  /**
-   * @typedef {object} SplitInfo
-   * @property {number[]} tiles   [left, right]
-   * @property {number} picX      stage px
-   * @property {number} picW
-   * @property {number} ratio     0-1 of the picture
-   */
-  /** @param {any} target @param {number} clientX @param {{ stageLeft?: number, split?: SplitInfo | null }} [o] */
-  function tileAt(target, clientX, o = {}) {
-    const cell = target && target.closest ? target.closest('.cell') : null;
-    const t = cell ? cell.getAttribute('data-tile') : null;
-    if (t === null || t === undefined) return null;
-    if (t !== 'split') { const n = Number(t); return Number.isInteger(n) ? n : null; }
-    const s = o.split;
-    if (!s) return null;
-    return clientX - (o.stageLeft || 0) < s.picX + s.picW * s.ratio ? s.tiles[0] : s.tiles[1];
-  }
-
-  /** @param {{ cellsEl: HTMLElement, stage?: HTMLElement, getSplit?: () => SplitInfo | null, onChange?: (next: number | null, prev: number | null) => void }} o */
-  function hoverTracker({ cellsEl, stage, getSplit, onChange }) {
-    /** @type {number | null} */
-    let hover = null;
-    /** @param {number | null} next */
-    const set = (next) => {
-      if (next === hover) return;
-      const prev = hover;
-      hover = next;
-      onChange?.(next, prev);
-    };
-    /** @param {PointerEvent} e */
-    const onMove = (e) => set(tileAt(e.target, e.clientX, {
-      stageLeft: stage ? stage.getBoundingClientRect().left : 0,
-      split: getSplit ? getSplit() : null,
-    }));
-    const onLeave = () => set(null);
-    cellsEl.addEventListener('pointermove', onMove);
-    cellsEl.addEventListener('pointerleave', onLeave);
-    return {
-      current: () => hover,
-      reset: () => { hover = null; },
-      dispose() {
-        cellsEl.removeEventListener('pointermove', onMove);
-        cellsEl.removeEventListener('pointerleave', onLeave);
-      },
-    };
-  }
-
   const api = {
-    DRAG_IGNORE, LIFT_PX, RECENT_DRAG_MS, GLIDE_MS, GLIDE_EASE,
-    createGlide, bindTileDrag, tileMenuItems, createTileMenu, tileStatsCardRows, renderTileStatsCard,
-    moveArrowHandlers, tileAt, hoverTracker,
+    GLIDE_MS, GLIDE_EASE, createGlide, tileMenuItems, createTileMenu, tileStatsCardRows, renderTileStatsCard, moveArrowHandlers,
   };
   // checkJs: end
 

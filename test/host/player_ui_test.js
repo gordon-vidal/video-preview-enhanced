@@ -232,8 +232,8 @@ const ROOT = path.join(__dirname, '..', '..');
   assert.ok(Math.abs(sk('PageUp') - 0.6) < 1e-9);
   assert.deepStrictEqual([sk('Home'), sk('End'), sk('Enter')], [0, 1, null]);
 
-  // Split Wipe end to end (bindSplitDivider, the one binding compare.js and create() use) over a letterboxed
-  // picture: stage 800 x 400 at client x = 50, picture inset x = 100, w = 600 (Fit of a 3:2 clip).
+  // Split Wipe over a letterboxed picture: stage 800 x 400 at client x = 50, picture inset x = 100, w = 600 (Fit of a
+  // 3:2 clip). The drag itself: desktop_input_test.js.
   {
     const stageRect = { left: 50, top: 0, width: 800, height: 400 };
     const pic = { x: 100, w: 600 };
@@ -246,45 +246,6 @@ const ROOT = path.join(__dirname, '..', '..');
     assert.strictEqual(PUI.splitRatioAt(300, stageRect, null), null, 'no picture: no move');
     assert.strictEqual(PUI.splitRatioAt(300, stageRect, { x: 0, w: 0 }), null);
 
-    const { createDom } = require('./fake-dom');
-    const d = createDom('<div id="stage"><div class="cell split"><div id="divider" role="slider" tabindex="0"></div></div></div>');
-    const dv = d.$('divider');
-    let split = 0.5;
-    const ends = [];
-    let stageClicks = 0;
-    d.$('stage').addEventListener('click', () => stageClicks++);
-    PUI.bindSplitDivider(dv, { stageRect: () => stageRect, pictureRect: () => pic, get: () => split, set: (r) => { split = r; }, onDragEnd: (m) => ends.push(m) });
-    dv.fire('pointerdown', { button: 2, pointerId: 7, clientX: 450 });
-    dv.fire('pointermove', { pointerId: 7, clientX: 250 });
-    assert.strictEqual(split, 0.5, 'a right-button press is not a drag');
-    const down = dv.fire('pointerdown', { button: 0, pointerId: 7, clientX: 450 });
-    assert.ok(down.defaultPrevented && down.propagationStopped, 'the press stays on the divider');
-    assert.ok(dv.hasPointerCapture(7), 'the divider captures the pointer');
-    dv.fire('pointermove', { pointerId: 7, clientX: 50 + 250 });
-    assert.strictEqual(split, 0.25, 'drag over the letterboxed picture');
-    dv.fire('pointermove', { pointerId: 7, clientX: 50 + 10 });
-    assert.strictEqual(split, 0, 'drag to 0 %');
-    dv.fire('pointermove', { pointerId: 7, clientX: 50 + 799 });
-    assert.strictEqual(split, 1, 'drag to 100 %');
-    dv.fire('pointerup', { pointerId: 7 });
-    dv.fire('pointermove', { pointerId: 7, clientX: 50 + 400 });
-    assert.strictEqual(split, 1, 'no move after the release');
-    assert.deepStrictEqual(ends, [true], 'the page learns a drag ended (Compare: the ending click must not play)');
-    dv.fire('click', { button: 0 });
-    assert.strictEqual(stageClicks, 0, 'a click on the divider does not bubble to the stage');
-    const key = (k, shiftKey = false) => dv.fire('keydown', { key: k, shiftKey });
-    key('Home');
-    assert.strictEqual(split, 0, 'Home: 0 %');
-    key('ArrowLeft');
-    assert.strictEqual(split, 0, 'no further than 0 %');
-    key('ArrowRight', true);
-    assert.ok(Math.abs(split - 0.1) < 1e-9, 'Shift+→ 10 %');
-    key('End');
-    assert.strictEqual(split, 1, 'End: 100 %');
-    key('PageUp');
-    assert.strictEqual(split, 1, 'no further than 100 %');
-    const other = key('Enter');
-    assert.strictEqual(other.defaultPrevented, false, 'other keys go on');
   }
 
 
@@ -782,7 +743,7 @@ const withGlobals = (dom, fn) => {
     assert.strictEqual($('divider').hidden, false, 'the divider shows');
     assert.ok(parseInt($('divider').style.height, 10) > 0, 'the divider spans the picture height (not 0 px)');
     assert.ok(drawn.some((d) => d.split === tab().split && typeof d.splitX === 'number'), 'tile B is drawn clipped at the divider');
-    // The divider: the shared bindSplitDivider (as media/compare.js), 0–100 %, pointer capture.
+    // The divider: 0–100 %, pointer capture.
     const sp0 = tab().split;
     $('divider').fire('keydown', { key: 'ArrowRight' });
     assert.ok(Math.abs(tab().split - (sp0 + 0.01)) < 1e-9, '→ moves the divider 1 %');
@@ -1114,18 +1075,19 @@ const withGlobals = (dom, fn) => {
     let disposed = false;
     const inputAdapter = {
       bindKeyboard() {},
-      bindSeekHover() { return null; },
-      bindStageGestures(options) { stage = options; return null; },
+      bindBar() { return null; },
+      bindStage(surface, sink) { stage = { surface, sink }; return null; },
+      bindTiles() { return null; },
       dispose() { disposed = true; stage = null; },
     };
     mount(S.createWorkspaceState({ tiles: ['clip-0'] }), ({ key, tab, $ }) => {
-      assert.strictEqual(stage.stage, $('stage'));
+      assert.strictEqual(stage.surface.stage, $('stage'));
       const frame = tab().frame;
       key('.');
       assert.strictEqual(tab().frame, frame, 'the substitute leaves the desktop shortcut unbound');
       $('stage').fire('wheel', { deltaY: 100 });
       assert.strictEqual(tab().frame, frame, 'the substitute leaves desktop wheel stepping unbound');
-      stage.onStepWheel(1, false);
+      stage.sink.stepWheel(1, false);
       assert.strictEqual(tab().frame, frame + 1, 'the substitute invokes the same player action');
     }, { inputAdapter });
     assert.strictEqual(disposed, true);
@@ -1934,29 +1896,6 @@ for (const key of Object.keys(SCENARIOS)) {
   const checked = JSON.parse(fs.readFileSync(path.join(ROOT, 'tsconfig.check.json'), 'utf8')).files;
   for (const f of ['player-ui.js', 'player-ui-tiles.js', 'player-ui-input.js', 'player-ui-tools.js', 'player-ui-lifecycle.js',
     'player-engine-adapter.js']) assert.ok(checked.includes(`media/${f}`), `tsconfig.check.json checks media/${f}`);
-  // Multi-pointer guard on bindSplitDivider: a second pointer cannot hijack or terminate an active drag.
-  {
-    const el = createDom('<div id="d" role="slider" tabindex="0"></div>').$('d');
-    let cur = 0.5;
-    let ended = 0;
-    PUI.bindSplitDivider(el, {
-      stageRect: () => ({ left: 0 }),
-      pictureRect: () => ({ x: 0, w: 100 }),
-      get: () => cur,
-      set: (r) => { cur = r; },
-      onDragEnd: () => { ended++; },
-    });
-    el.fire('pointerdown', { button: 0, pointerId: 1, clientX: 50 });
-    el.fire('pointerdown', { button: 0, pointerId: 2, clientX: 10 }); // ignored
-    el.fire('pointermove', { pointerId: 2, clientX: 10 }); // ignored
-    assert.strictEqual(cur, 0.5, 'stray pointer move ignored');
-    el.fire('pointerup', { pointerId: 2 }); // ignored
-    assert.strictEqual(ended, 0, 'stray pointer up does not end drag');
-    el.fire('pointermove', { pointerId: 1, clientX: 80 });
-    assert.strictEqual(cur, 0.8, 'initiating pointer moves divider');
-    el.fire('pointerup', { pointerId: 1 });
-    assert.strictEqual(ended, 1, 'initiating pointer ends drag');
-  }
 }
 
 // ---- 10. Phase 3 and 4 wired into create(): VpePlayerUiTools (notices, inspection, subtitles, frame export) and

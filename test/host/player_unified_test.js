@@ -2693,7 +2693,7 @@ testAsync('debug hooks in Compare: cells as shown, Swap in the report, Split as 
       dbg({ action: 'key', key: '-' });
       assert.deepStrictEqual([S.getOffset(tab(), 'A').v, S.getOffset(tab(), 'B').v], [0, 1], '− on the second tile (A)');
       dbg({ action: 'hover', tile: null });
-      assert.strictEqual(app.ui.parts.hover.current(), null, 'the pointer left the tiles');
+      assert.strictEqual(app.ui.parts.tileDrag.hovered(), null, 'the pointer left the tiles');
     }, { cfg: { debug: true }, createPlayer: reportable, extraWidgets: { VpeCompareDebug } });
   } finally {
     for (const [k, d] of Object.entries(saved)) { if (d) Object.defineProperty(global, k, d); else delete global[k]; }
