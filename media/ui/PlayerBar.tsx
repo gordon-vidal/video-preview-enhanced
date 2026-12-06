@@ -10,6 +10,7 @@ import type { BarSink, BarSurface } from './DesktopInputAdapter';
 import { PinDrag } from './input/PinDrag';
 import type { PinPoint, PinSide } from './input/PinDrag';
 import { PressHold } from './input/PressHold';
+import { setText } from './patch';
 import type { SeekScrubBinding } from './input/SeekScrubGesture';
 import { SeekBarMapper } from './SeekBarMapper';
 import { SeekTip } from './SeekTip';
@@ -128,13 +129,6 @@ interface SeekProps {
   readonly dragging: boolean;
   /** Preact 11 hands a component's `ref` to it as a prop: the leaf registers itself here. */
   readonly slot: (leaf: FrameLeaf<SeekProps> | null) => void;
-}
-
-function setText(el: HTMLElement | null, text: string): void {
-  if (!el) return;
-  const node = el.firstChild as Text | null;
-  if (!node) el.textContent = text;
-  else if (node.data !== text) node.data = text;
 }
 
 function setAttr(el: HTMLElement, name: string, value: string | null): void {
