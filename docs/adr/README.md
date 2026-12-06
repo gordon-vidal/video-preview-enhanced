@@ -12,7 +12,7 @@ Short, durable records of key product and architecture decisions.
 - [0006: Theater fullscreen mode](0006-theater-fullscreen-mode.md)
 - [0007: The player owns playback state](0007-player-owned-playback.md)
 - [0008: The engine talks to its host through EngineHost and ByteSource](0008-engine-host-and-byte-source.md)
-- [0009: One NoticeCoordinator for the host's notifications](0009-notice-coordinator.md) (draft)
+- [0009: One NoticeCoordinator for the host's notifications](0009-notice-coordinator.md)
 
 ## Rules
 

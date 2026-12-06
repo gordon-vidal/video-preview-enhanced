@@ -1,6 +1,6 @@
 # 0009: One NoticeCoordinator for the host's notifications
 
-- **Status:** Draft
+- **Status:** Signed off by maintainer (2026-12-06)
 - **Builds on:** [0005](0005-typescript-oop-and-headless-session.md)
 
 ## Decision
