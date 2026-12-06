@@ -27,7 +27,9 @@ session. Prepare the bump on a branch / PR only.
    `media/libav-vpe/LICENSE-*`, and exclude tests, docs, `.claude/` and `.private-context/`.
 5. Scan the tracked tree and the VSIX for personal data (home paths, e-mails) before anything leaves
    the machine. CI's personal-data check should already pass.
-6. Draft release notes from the CHANGELOG section (plain, user-facing). Hand the maintainer: version,
+6. Run the `arch-audit` skill's public-surface & bloat check (README, CONTRIBUTING, notices, comparison, stale
+   tools and rules) and fix what it finds before tagging.
+7. Draft release notes from the CHANGELOG section (plain, user-facing). Hand the maintainer: version,
    checklist results, the VSIX path and a reminder that merging the bump to `main` publishes.
 
 ## Pitfalls

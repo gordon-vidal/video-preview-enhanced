@@ -18,9 +18,11 @@ Four layers, each with one job. Lower layers carry the detail; real VS Code prov
   one-line reason in your report or PR, so a reviewer can see what was left out. Rerun an individual layer-3 case or result with
   `--grep "^scenario/case$"` or `--grep "^scenario/case/result$"`. `--rerun-failed` selects failures from the newest
   saved report. The runner waits for CPU load to settle before each scenario. For a fast real-editor smoke pass (~3-4 min covering every real-VS-Code
-  boundary: `seeking`, `multiview-native`, `picture-size`, `ui`), run `node test/run.js vscode --thin       # independent checks over 10 real VS Code boundaries
-node test/run.js vscode --smoke`; keep the
-  full layer-3 run for releases. `--changed` is only a hint: it selects by file name, and the core player files
+  boundary: `seeking`, `multiview-native`, `picture-size`, `ui`), run `node test/run.js vscode --smoke`; keep the
+  full layer-3 run for releases. `node test/run.js vscode --thin` runs independent checks over the ten core real
+  VS Code boundaries; add `--serve` (`--thin --serve --grep <re>`) to reuse one warm hidden VS Code profile across
+  serial thin runs from the same worktree (stop it with `--serve-stop`; run without `--serve` after editing
+  extension code, so the extension host is fresh). `--changed` is only a hint: it selects by file name, and the core player files
   are in nearly every scenario, so it usually picks the whole layer.
 - **Before a release:** everything, including layer 4 against the last release's numbers. Only a release must have
   everything working (maintainer, 2026-11-21): a side effect missed between releases is acceptable, the full run before
@@ -288,8 +290,8 @@ Measured 2026-11-20 on the i7-9700K / RTX 4070 desktop **while a game was runnin
 
 | Layer | What runs | Result | Wall time |
 |---|---|---|---|
-| 1. Unit | 65 files (`test/host`, `test/unit`, engine / inspect / subtitles / timestretch / AVI logic), 8 at a time | 65 passed | 28 s |
-| 2. Engine | 13 files: `test/engine` frame and format tests (the seeking checks of the WebAssembly path, every format of the test media), tracks, engine smoke, picture subtitles, X-ray index, pool, thumbnails | 13 passed | 74 s |
+| 1. Unit | every file in `test/host`, `test/unit` and the engine / inspect / subtitles / timestretch / AVI logic folders, 8 at a time | all passed | 28 s |
+| 2. Engine | `test/engine` frame and format tests (the seeking checks of the WebAssembly path, every format of the test media), tracks, engine smoke, picture subtitles, X-ray index, pool, thumbnails | all passed | 74 s |
 | 3. VS Code | 21 scenarios, 225 results, 3 instances at once | 223 passed; the 2 failures (sampling speed, fixed) passed when run again; 2 instances without WebGL2, both passed in a fresh one | 12.7 min (33 min of scenarios) |
 | 4. Performance | 30 benches (27 VS Code, 3 Node; 4 more with `VPE_TRANSFER_CLIPS`; `--list`) | built and tried (2 benches, not saved); no stored numbers yet | as long as it takes |
 

@@ -11,19 +11,28 @@ const checks = [
   { what: 'Windows home path', re: /[A-Za-z]:[\\/]+Users[\\/]+([^\\/\s"'`)<>*:]+)/g },
   { what: 'Unix home path', re: /(?:^|[\s"'`(=:])\/(?:home|Users)\/([^/\s"'`)<>*:]+)/g },
 ];
+// `allow`: exact tracked files (the run fails when one is no longer tracked) or folder prefixes ending in "/".
 const PRIVATE_REFS = [
   { what: 'reference to private notes (use a public doc under docs/ or drop it)', re: /docs\/(?:notes|review)\//g,
-    allow: /^(AGENTS\.md|tools\/check-personal-data\.js)$/ },
+    allow: ['AGENTS.md', 'tools/check-personal-data.js'] },
   { what: 'reference to .private-context/ outside the files that guard it', re: /\.private-context\b/g,
-    allow: /^(AGENTS\.md|CLAUDE\.md|\.gitignore|\.vscodeignore|\.github\/copilot-instructions\.md|docs\/private-context\.md|\.claude\/.*|tools\/check-personal-data\.js)$/ },
+    allow: ['AGENTS.md', 'CLAUDE.md', '.gitignore', '.vscodeignore', '.github/copilot-instructions.md', '.claude/',
+      'tools/check-personal-data.js'] },
+  { what: 'old project name (say Video Preview Enhanced)', re: /\bFramewise\b/g, allow: ['tools/check-personal-data.js'] },
 ];
+const allowed = (allow, f) => allow.some((a) => (a.endsWith('/') ? f.startsWith(a) : f === a));
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
 const EMAIL_OK = /(@users\.noreply\.github\.com|noreply@|@example\.(com|org|net)$|@localhost)/i;
 const SKIP = /\.(png|jpe?g|gif|webp|ico|mp4|mkv|mov|avi|webm|wmv|flv|mxf|mpg|ogv|vob|wasm|woff2?|ttf|vsix|zip|gz|xz|bin|sub|idx|sup|sbv)$|(^|\/)package-lock\.json$|^media\/libav-vpe\//i;
 
-const files = execFileSync('git', ['ls-files', '-z'], { cwd: root, maxBuffer: 1 << 26 })
-  .toString('utf8').split('\0').filter((f) => f && !SKIP.test(f));
+const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: root, maxBuffer: 1 << 26 })
+  .toString('utf8').split('\0').filter(Boolean);
+const files = tracked.filter((f) => !SKIP.test(f));
 const problems = [];
+const trackedSet = new Set(tracked);
+for (const { allow } of PRIVATE_REFS) {
+  for (const a of allow) if (!a.endsWith('/') && !trackedSet.has(a)) problems.push(`allowlist names an untracked file: ${a}`);
+}
 for (const f of files) {
   let text;
   try { text = fs.readFileSync(path.join(root, f), 'utf8'); } catch { continue; }
@@ -34,7 +43,7 @@ for (const f of files) {
       for (const m of line.matchAll(re)) if (!PLACEHOLDER.test(m[1])) problems.push(`${f}:${i + 1}: ${what} "${m[0].trim()}"`);
     }
     for (const { what, re, allow } of PRIVATE_REFS) {
-      if (!allow.test(f)) for (const m of line.matchAll(re)) problems.push(`${f}:${i + 1}: ${what} "${m[0]}"`);
+      if (!allowed(allow, f)) for (const m of line.matchAll(re)) problems.push(`${f}:${i + 1}: ${what} "${m[0]}"`);
     }
     for (const m of line.matchAll(EMAIL)) if (!EMAIL_OK.test(m[0])) problems.push(`${f}:${i + 1}: e-mail address "${m[0]}"`);
   });

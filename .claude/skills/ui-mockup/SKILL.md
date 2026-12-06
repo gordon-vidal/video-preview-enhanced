@@ -7,7 +7,7 @@ metadata:
 
 # Realistic UI Mockups & Millisecond State Verification
 
-Never hand-craft throwaway HTML/CSS from scratch for UI proposals. Framewise keeps **UI**, **Player State**, and **Decoder Engine** cleanly separated so mockups run on the real production styles and state transitions:
+Never hand-craft throwaway HTML/CSS from scratch for UI proposals. Video Preview Enhanced keeps **UI**, **Player State**, and **Decoder Engine** cleanly separated so mockups run on the real production styles and state transitions:
 
 1. **Pure state (`media/player-state.js`)** — zero DOM, zero VS Code, zero decoder. Owns unified tab/compare state (`tiles`, `capture`, `layout`, `spotlightId`, `split`, `offsets`, `syncMode`, `frame`) and pure `deriveUi(tab, stage)` selectors.
 2. **Real UI assets (`src/bar.js`, `media/player.css`, `media/compare.css`, `media/compare-grid.js`)** — inlined directly by the mockup harness so icons, spacing, tokens, and responsive rules never drift from production.
