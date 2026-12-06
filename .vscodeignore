@@ -40,6 +40,9 @@ media/playback/**
 media/session/**
 media/platform/**
 
+# Svelte UI workspace (ADR 0010): its own package, not shipped yet
+ui/**
+
 # Repository-only files (the README, CHANGELOG, LICENSE and THIRD_PARTY_NOTICES ship)
 .editorconfig
 CONTRIBUTING.md
