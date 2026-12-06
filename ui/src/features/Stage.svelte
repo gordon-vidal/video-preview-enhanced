@@ -3,7 +3,7 @@
   import type { ClipSurfacePort } from '../lib/clock';
   import { PointerDrag } from '../lib/drag';
   import { keepKeysLocal } from '../lib/keys';
-  import type { ClipId, ISessionController, TileView } from '../lib/session';
+  import type { ClipId, ISessionController, PictureMode, TileView } from '../lib/session';
   import { fromSignal } from '../lib/signal.svelte';
   import TileOverlay from './TileOverlay.svelte';
 
@@ -35,16 +35,38 @@
     7: 'grid-rows-7', 8: 'grid-rows-8',
   };
   const DOCK = {
-    bottom: { stage: 'grid-rows-[3fr_1fr]', hero: 'col-span-full row-start-1', strip: 'row-start-2' },
-    top: { stage: 'grid-rows-[1fr_3fr]', hero: 'col-span-full row-start-2', strip: 'row-start-1' },
-    left: { stage: 'grid-cols-[1fr_3fr]', hero: 'row-span-full col-start-2', strip: 'col-start-1' },
-    right: { stage: 'grid-cols-[3fr_1fr]', hero: 'row-span-full col-start-1', strip: 'col-start-2' },
+    bottom: {
+      stage: 'grid-rows-[minmax(0,calc(var(--vpe-hero)*100%))_minmax(0,1fr)]',
+      hero: 'col-span-full row-start-1', strip: 'row-start-2',
+    },
+    top: {
+      stage: 'grid-rows-[minmax(0,1fr)_minmax(0,calc(var(--vpe-hero)*100%))]',
+      hero: 'col-span-full row-start-2', strip: 'row-start-1',
+    },
+    left: {
+      stage: 'grid-cols-[minmax(0,1fr)_minmax(0,calc(var(--vpe-hero)*100%))]',
+      hero: 'row-span-full col-start-2', strip: 'col-start-1',
+    },
+    right: {
+      stage: 'grid-cols-[minmax(0,calc(var(--vpe-hero)*100%))_minmax(0,1fr)]',
+      hero: 'row-span-full col-start-1', strip: 'col-start-2',
+    },
   } as const;
+  const PICTURE: Readonly<Record<PictureMode, string>> = {
+    fit: '[&>canvas]:object-contain',
+    fill: '[&>canvas]:object-cover',
+    stretch: '[&>canvas]:object-fill',
+    actual: '[&>canvas]:object-none',
+  };
+  const HERO_MIN = 0.1;
+  const HERO_MAX = 0.9;
   const SPLIT_STEP = 0.01;
   const SPLIT_PAGE = 0.1;
 
   const layout = $derived(fromSignal(session.layout));
   const transport = $derived(fromSignal(session.transport));
+  const chrome = $derived(fromSignal(session.chrome));
+  const clock = $derived(fromSignal(surfaces.clock));
 
   const view = $derived(layout.current);
   const comparing = $derived(view.mode === 'compare' && view.tiles.length >= 2);
@@ -64,6 +86,8 @@
   const sideways = $derived(view.dock === 'left' || view.dock === 'right');
   const split = $derived(Math.min(1, Math.max(0, Number.isFinite(view.split) ? view.split : 0.5)));
   const splitPct = $derived(Math.round(split * 100));
+  const hero = $derived(Math.min(HERO_MAX, Math.max(HERO_MIN, Number.isFinite(view.heroRatio) ? view.heroRatio : 0.7)));
+  const picture = $derived(PICTURE[view.picture.mode] ?? PICTURE.fit);
 
   const stageClass = $derived.by(() => {
     switch (kind) {
@@ -83,18 +107,29 @@
     return [];
   }
 
-  /** Lends the decoder's canvas to the slot; until it exists, retries on every session update. */
+  /**
+   * Lends the decoder's canvas to the slot. A decoder that restarts under the same clip brings a new canvas, so every
+   * session or clock update asks again; the same element is left where it is.
+   */
   function canvasSlot(clipId: ClipId): Attachment<HTMLElement> {
     return (node) => {
-      const canvas = surfaces.canvasOf(clipId);
-      if (!canvas) {
-        void layout.current;
-        void transport.current;
-        return;
-      }
-      if (canvas.parentNode !== node) node.append(canvas);
+      let shownCanvas: HTMLCanvasElement | null = null;
+      const off = $effect.root(() => {
+        $effect(() => {
+          void layout.current;
+          void transport.current;
+          void clock.current;
+          const canvas = surfaces.canvasOf(clipId);
+          if (canvas === shownCanvas) return;
+          if (shownCanvas?.parentNode === node) shownCanvas.remove();
+          shownCanvas = canvas;
+          if (canvas && canvas.parentNode !== node) node.append(canvas);
+        });
+      });
       return () => {
-        if (canvas.parentNode === node) canvas.remove();
+        off();
+        if (shownCanvas?.parentNode === node) shownCanvas.remove();
+        shownCanvas = null;
       };
     };
   }
@@ -106,7 +141,7 @@
     if (!box?.width) return;
     setSplit((event.clientX - box.left) / box.width);
   });
-  const keepDividerKeys = keepKeysLocal(['ArrowLeft', 'ArrowRight', 'Home', 'End']);
+  const keepDividerKeys = keepKeysLocal(['ArrowLeft', 'ArrowRight', 'Home', 'End', ' ', 'Enter']);
 
   function setSplit(ratio: number): void {
     session.execute({ type: 'setSplit', ratio: Math.min(1, Math.max(0, ratio)) });
@@ -126,10 +161,13 @@
   }
 
   function onStageClick(): void {
-    if (kind !== 'empty') session.execute({ type: 'togglePlay' });
+    if (chrome.current.panel) session.execute({ type: 'closePanel' });
+    else if (kind !== 'empty') session.execute({ type: 'togglePlay' });
   }
 
+  // A trackpad pinch arrives as a wheel with ctrlKey set: it zooms, never steps.
   function onStageWheel(event: WheelEvent): void {
+    if (event.ctrlKey || event.metaKey) return;
     if (kind === 'empty' || transport.current.playing || !event.deltaY) return;
     session.execute({ type: 'step', frames: event.deltaY > 0 ? 1 : -1 });
   }
@@ -143,6 +181,7 @@
   bind:this={stageEl}
   data-stage={kind}
   style:--vpe-wipe={split}
+  style:--vpe-hero={hero}
   onclick={onStageClick}
   onwheel={onStageWheel}
   class={['relative box-border size-full min-h-0 min-w-0 overflow-hidden bg-bg select-none', stageClass]}
@@ -153,7 +192,7 @@
       <div
         data-canvas-slot
         {@attach canvasSlot(id)}
-        class="absolute inset-0 [&>canvas]:block [&>canvas]:size-full [&>canvas]:object-contain"
+        class={['absolute inset-0 [&>canvas]:block [&>canvas]:size-full', picture]}
       ></div>
       {#if comparing}
         <TileOverlay {session} {tile} syncMode={view.syncMode} side={kind === 'split' ? (i === 0 ? 'L' : 'R') : null} />
@@ -175,11 +214,7 @@
       aria-valuetext="A {splitPct}%, B {100 - splitPct}%"
       title="Drag, or ← → (Shift: 10 %), Home / End"
       data-split-divider
-      onpointerdown={wipe.down}
-      onpointermove={wipe.move}
-      onpointerup={wipe.release}
-      onpointercancel={wipe.release}
-      onlostpointercapture={wipe.release}
+      {@attach wipe.attach}
       onclick={stop}
       ondblclick={stop}
       onwheel={stop}

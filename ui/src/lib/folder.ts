@@ -3,7 +3,7 @@ import type { FolderRailState } from './session';
 
 /** What the rail lists and opens; `FolderRail` from media/session/FolderRail.ts fits as is. */
 export interface FolderRailSource {
-  readonly view: ReadonlySignal<Pick<FolderRailState, 'rows' | 'empty' | 'crumb'>>;
+  readonly view: ReadonlySignal<Pick<FolderRailState, 'rows' | 'empty' | 'crumb' | 'filter'>>;
   activate(id: string): void;
   setFilter(text: string): void;
 }

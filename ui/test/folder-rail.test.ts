@@ -1,47 +1,12 @@
-import { signal } from '@preact/signals-core';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import FolderRail from '../src/features/FolderRail.svelte';
-import type { FolderRailSource } from '../src/lib/folder';
-import type { FolderRailRow, SessionCommand } from '../src/lib/session';
+import type { SessionCommand } from '../src/lib/session';
+import { fakeFolder, type FakeFolder } from './fixtures/fakeFolder';
 import { fakeSession } from './fixtures/fakeSession';
 import { bindPlayerKeys, type KeyRouting } from './fixtures/keyRouting';
-
-const row = (id: string, name: string, extra: Partial<FolderRailRow> = {}): FolderRailRow => ({
-  id, name, kind: 'video', active: false, inCompare: false, cursor: false, col: '0:10', canCompare: false,
-  compareTitle: '', compareLabel: '', ...extra,
-});
-
-const ROWS: readonly FolderRailRow[] = [
-  row('up', '..', { kind: 'up', col: null }),
-  row('v1', 'beach.mp4', { active: true }),
-  row('v2', 'city.mkv'),
-  row('f1', 'notes.txt', { kind: 'file', col: null }),
-];
-
-interface FakeFolder extends FolderRailSource {
-  readonly opened: string[];
-  readonly filters: string[];
-}
-
-function fakeFolder(rows: readonly FolderRailRow[] = ROWS): FakeFolder {
-  const opened: string[] = [];
-  const filters: string[] = [];
-  const view = signal({ rows, empty: null as string | null, crumb: 'clips' });
-  return {
-    view,
-    opened,
-    filters,
-    activate: (id) => { opened.push(id); },
-    setFilter: (text) => {
-      filters.push(text);
-      const q = text.toLowerCase();
-      view.value = { ...view.value, rows: rows.filter((r) => r.name.toLowerCase().includes(q)) };
-    },
-  };
-}
 
 async function mountRail(folderRail = true, folder: FakeFolder = fakeFolder()) {
   const session = fakeSession({ folderRail });
@@ -129,6 +94,31 @@ describe('FolderRail keyboard', () => {
     expect(keys.dispatched).toEqual(['mute']);
   });
 
+  it('jumps with Home and End and opens with Space in the focused list, never seeking or playing', async () => {
+    const { folder, screen } = await mountRail();
+    (screen.getByRole('listbox', { name: 'Files' }).element() as HTMLElement).focus();
+    await userEvent.keyboard('{End}');
+    expect(screen.container.querySelector<HTMLElement>('[data-cursor]')!.dataset['row']).toBe('f1');
+    await userEvent.keyboard('{Home}');
+    expect(screen.container.querySelector<HTMLElement>('[data-cursor]')!.dataset['row']).toBe('up');
+    await userEvent.keyboard('{ArrowDown}{Space}');
+    expect(folder.opened).toEqual(['v1']);
+    expect(keys.dispatched).toEqual([]);
+    expect(keys.reachedDocument).toEqual([]);
+  });
+
+  it('shows a filter the folder already had, and the first Escape clears it instead of closing', async () => {
+    const { session, folder, screen } = await mountRail(true, fakeFolder(undefined, 'city'));
+    const input = screen.getByRole('combobox', { name: 'Filter files' });
+    await expect.element(input).toHaveValue('city');
+    (input.element() as HTMLElement).focus();
+    await userEvent.keyboard('{Escape}');
+    await expect.element(input).toHaveValue('');
+    expect(folder.filters).toEqual(['']);
+    expect(session.commands).toEqual([]);
+    expect(screen.getByRole('option').elements()).toHaveLength(4);
+  });
+
   it('resizes from the keyboard with the arrows kept local', async () => {
     const { session, screen } = await mountRail();
     const handle = screen.getByRole('separator', { name: 'Folder width' });
@@ -188,5 +178,26 @@ describe('FolderRail pointer', () => {
       { type: 'setRailWidth', width: 160 },
     ]);
     await expect.element(screen.getByRole('separator', { name: 'Folder width' })).toHaveAttribute('aria-valuenow', '160');
+  });
+
+  it('starts a new drag after the rail closed in the middle of one', async () => {
+    const { session, screen } = await mountRail();
+    const press = (x: number): void => {
+      const handle = screen.container.querySelector<HTMLElement>('[data-rail-resize]')!;
+      const left = screen.container.querySelector<HTMLElement>('[data-folder-rail]')!.getBoundingClientRect().left;
+      handle.dispatchEvent(new PointerEvent('pointerdown', {
+        clientX: left + x, clientY: 50, button: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true,
+        bubbles: true, cancelable: true,
+      }));
+    };
+    press(250);
+    session.execute({ type: 'toggleRail' });
+    await tick();
+    session.execute({ type: 'toggleRail' });
+    await tick();
+    press(300);
+    expect(session.commands.filter((c) => c.type === 'setRailWidth')).toEqual<SessionCommand[]>([
+      { type: 'setRailWidth', width: 250 }, { type: 'setRailWidth', width: 300 },
+    ]);
   });
 });

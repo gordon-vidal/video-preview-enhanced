@@ -72,6 +72,51 @@ describe('Stage canvases', () => {
     expect(slotOf(stage, 'clip-0').firstElementChild).toBe(canvas);
   });
 
+  it('swaps in a new canvas when the decoder restarts under the same clip', async () => {
+    const { session, surfaces, stage } = await mountStage({ tiles: 2, layout: 'grid' });
+    const first = surfaces.canvasOf('clip-0')!;
+    const other = surfaces.canvasOf('clip-1')!;
+    expect(slotOf(stage, 'clip-0').firstElementChild).toBe(first);
+    const second = surfaces.open('clip-0');
+    surfaces.clockState.value = { ...surfaces.clockState.value, frame: 3 };
+    await tick();
+    expect(slotOf(stage, 'clip-0').firstElementChild).toBe(second);
+    expect(slotOf(stage, 'clip-0').childElementCount).toBe(1);
+    expect(first.isConnected).toBe(false);
+    expect(slotOf(stage, 'clip-1').firstElementChild).toBe(other);
+    const third = surfaces.open('clip-0');
+    session.transportState.value = { ...session.transportState.value, loading: [] };
+    await tick();
+    expect(slotOf(stage, 'clip-0').firstElementChild).toBe(third);
+  });
+
+  it('sizes the canvas by the picture mode', async () => {
+    const { session, surfaces } = await mountStage({ tiles: 1 });
+    const fit = () => getComputedStyle(surfaces.canvasOf('clip-0')!).objectFit;
+    expect(fit()).toBe('contain');
+    const modes = [['fill', 'cover'], ['stretch', 'fill'], ['actual', 'none'], ['fit', 'contain']] as const;
+    for (const [mode, css] of modes) {
+      session.execute({ type: 'setPicture', mode });
+      await tick();
+      expect(fit()).toBe(css);
+    }
+  });
+
+  it('gives the Spotlight hero the session hero ratio', async () => {
+    const { session, stage } = await mountStage({ tiles: 3, layout: 'grid' });
+    session.execute({ type: 'toggleEnlarge', clipId: 'clip-0' });
+    await tick();
+    const share = () => stage.querySelector('[data-tile="clip-0"]')!.getBoundingClientRect().height
+      / stage.getBoundingClientRect().height;
+    expect(share()).toBeCloseTo(0.7, 1);
+    session.layoutState.value = { ...session.layoutState.value, heroRatio: 0.5 };
+    await tick();
+    expect(share()).toBeCloseTo(0.5, 1);
+    session.layoutState.value = { ...session.layoutState.value, heroRatio: 5 };
+    await tick();
+    expect(share()).toBeCloseTo(0.9, 1);
+  });
+
   it('gives the canvas back on unmount without touching it', async () => {
     const { surfaces, screen } = await mountStage({ tiles: 2, layout: 'grid' });
     const a = surfaces.canvasOf('clip-0')!;
@@ -84,14 +129,45 @@ describe('Stage canvases', () => {
 });
 
 describe('Stage pointer shortcuts', () => {
-  it('toggles play on a click and steps frames on the wheel while paused', async () => {
+  const wheel = (stage: HTMLElement, deltaY: number, mods: WheelEventInit = {}): void => {
+    stage.dispatchEvent(new WheelEvent('wheel', { deltaY, bubbles: true, cancelable: true, ...mods }));
+  };
+
+  it('toggles play on a click', async () => {
     const { session, stage } = await mountStage({ tiles: 1 });
     stage.click();
-    stage.dispatchEvent(new WheelEvent('wheel', { deltaY: 40, bubbles: true }));
-    stage.dispatchEvent(new WheelEvent('wheel', { deltaY: -40, bubbles: true }));
-    expect(session.commands).toEqual<SessionCommand[]>([
-      { type: 'togglePlay' }, { type: 'step', frames: 1 }, { type: 'step', frames: -1 },
-    ]);
+    expect(session.commands).toEqual<SessionCommand[]>([{ type: 'togglePlay' }]);
+  });
+
+  it('closes an open panel on a click instead of toggling play', async () => {
+    const { session, stage } = await mountStage({ tiles: 1, panel: 'settings' });
+    stage.click();
+    expect(session.commands).toEqual<SessionCommand[]>([{ type: 'closePanel' }]);
+    stage.click();
+    expect(session.commands).toEqual<SessionCommand[]>([{ type: 'closePanel' }, { type: 'togglePlay' }]);
+  });
+
+  it('steps frames on the wheel while paused', async () => {
+    const { session, stage } = await mountStage({ tiles: 1 });
+    wheel(stage, 40);
+    wheel(stage, -40);
+    expect(session.commands).toEqual<SessionCommand[]>([{ type: 'step', frames: 1 }, { type: 'step', frames: -1 }]);
+  });
+
+  it('does not step on the wheel while playing', async () => {
+    const { session, stage } = await mountStage({ tiles: 1 });
+    session.transportState.value = { ...session.transportState.value, playing: true };
+    await tick();
+    wheel(stage, 40);
+    wheel(stage, -40);
+    expect(session.commands).toEqual([]);
+  });
+
+  it('does not step on a pinch or Ctrl / Cmd + wheel while paused', async () => {
+    const { session, stage } = await mountStage({ tiles: 1 });
+    wheel(stage, 40, { ctrlKey: true });
+    wheel(stage, -40, { metaKey: true });
+    expect(session.commands).toEqual([]);
   });
 });
 
@@ -139,6 +215,31 @@ describe('Split Wipe divider', () => {
     expect(keys.reachedDocument.filter((key) => key !== 'Shift')).toEqual([]);
     await userEvent.keyboard('m');
     expect(keys.dispatched).toEqual(['mute']);
+  });
+
+  it('keeps Space and Enter on the focused divider', async () => {
+    const { session, screen } = await mountStage({ tiles: 2, layout: 'split' });
+    (screen.getByRole('separator', { name: 'Split position' }).element() as HTMLElement).focus();
+    await userEvent.keyboard('{Space}{Enter}');
+    expect(session.commands).toEqual([]);
+    expect(keys.dispatched).toEqual([]);
+    expect(keys.reachedDocument).toEqual([]);
+  });
+
+  it('starts a new drag after the divider went away in the middle of one', async () => {
+    const { session, screen, stage } = await mountStage({ tiles: 2, layout: 'split' });
+    const press = (fraction: number): void => {
+      const el = screen.container.querySelector<HTMLElement>('[data-split-divider]')!;
+      pointer(el, stage, 'pointerdown', fraction, 1);
+    };
+    press(0.25);
+    session.execute({ type: 'setLayout', layout: 'grid' });
+    await tick();
+    session.execute({ type: 'setLayout', layout: 'split' });
+    await tick();
+    press(0.3);
+    const ratios = session.commands.flatMap((c) => (c.type === 'setSplit' ? [Math.round(c.ratio * 100)] : []));
+    expect(ratios).toEqual([25, 30]);
   });
 });
 

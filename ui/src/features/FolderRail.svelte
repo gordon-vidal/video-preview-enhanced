@@ -38,15 +38,16 @@
   const grid = $derived(rail.layout === 'grid');
   const width = $derived(Math.min(RAIL_WIDTH_MAX, Math.max(RAIL_WIDTH_MIN, rail.width)));
 
-  let filter = $state('');
+  let localFilter = $state('');
+  const filter = $derived(source ? source.current.filter : localFilter);
   let cursorId = $state<string | null>(null);
   const cursor = $derived(rows.findIndex((r) => r.id === cursorId));
 
   let railEl = $state<HTMLElement>();
 
   function setFilter(text: string): void {
-    filter = text;
-    folder?.setFilter(text);
+    if (folder) folder.setFilter(text);
+    else localFilter = text;
   }
 
   function moveCursor(to: number): void {
@@ -69,6 +70,16 @@
     }
   }
 
+  /** The focused list also jumps to its ends and opens on Space, as a listbox does. */
+  function listOnlyKey(event: KeyboardEvent): boolean {
+    switch (event.key) {
+      case 'Home': moveCursor(0); return true;
+      case 'End': moveCursor(rows.length - 1); return true;
+      case ' ': if (cursor >= 0) open(rows[cursor]!.id); return true;
+      default: return false;
+    }
+  }
+
   // Every key typed in the filter is text, never a player hotkey.
   function onFilterKey(event: KeyboardEvent): void {
     event.stopPropagation();
@@ -81,10 +92,10 @@
     if (listKey(event)) event.preventDefault();
   }
 
-  const keepListKeys = keepKeysLocal(['ArrowDown', 'ArrowUp', 'Enter', ' ']);
+  const keepListKeys = keepKeysLocal(['ArrowDown', 'ArrowUp', 'Home', 'End', 'Enter', ' ']);
   function onListKey(event: KeyboardEvent): void {
     keepListKeys(event);
-    if (listKey(event)) event.preventDefault();
+    if (listKey(event) || listOnlyKey(event)) event.preventDefault();
   }
 
   const resize = new PointerDrag((event) => {
@@ -206,11 +217,7 @@
       aria-valuemax={RAIL_WIDTH_MAX}
       aria-valuenow={width}
       data-rail-resize
-      onpointerdown={resize.down}
-      onpointermove={resize.move}
-      onpointerup={resize.release}
-      onpointercancel={resize.release}
-      onlostpointercapture={resize.release}
+      {@attach resize.attach}
       onkeydown={onResizeKey}
       class="vpe-focus-ring absolute top-0 -right-[3px] bottom-0 z-[1] w-[6px] cursor-ew-resize touch-none outline-none"
     ></div>

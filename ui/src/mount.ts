@@ -1,16 +1,34 @@
 import { mount, unmount } from 'svelte';
 import PlayerShell from './features/PlayerShell.svelte';
+import type { LifecycleError } from './features/LifecycleOverlay.svelte';
 import type { PageViewContext, PageViewHandle, PageViewMount } from './lib/clock';
+import type { FolderRailSource } from './lib/folder';
+import type { SubtitleControls } from './lib/subtitles';
 
-/** Mounts the Svelte player into `ctx.root`; the session, the platform and the surfaces stay the caller's. */
-export const mountSvelte: PageViewMount = (ctx: PageViewContext): PageViewHandle => {
-  const app = mount(PlayerShell, { target: ctx.root, props: { session: ctx.session, surfaces: ctx.surfaces } });
-  let mounted = true;
-  const dispose = (): void => {
-    if (!mounted) return;
-    mounted = false;
-    void unmount(app);
+/** What the page lends the shell besides the PageViewContext: the folder's rows, subtitle look, a lifecycle error. */
+export interface SvelteMountOptions {
+  readonly folder?: FolderRailSource;
+  readonly subtitles?: SubtitleControls;
+  readonly error?: LifecycleError | null;
+  readonly onAction?: (id: string) => void;
+}
+
+/** A PageViewMount for the Svelte player; the session, the platform and the surfaces stay the caller's. */
+export function createSvelteMount(options: SvelteMountOptions = {}): PageViewMount {
+  return (ctx: PageViewContext): PageViewHandle => {
+    const app = mount(PlayerShell, {
+      target: ctx.root,
+      props: { session: ctx.session, surfaces: ctx.surfaces, ...options },
+    });
+    let mounted = true;
+    const dispose = (): void => {
+      if (!mounted) return;
+      mounted = false;
+      void unmount(app);
+    };
+    ctx.scope.onDispose(dispose);
+    return { dispose };
   };
-  ctx.scope.onDispose(dispose);
-  return { dispose };
-};
+}
+
+export const mountSvelte: PageViewMount = createSvelteMount();

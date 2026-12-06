@@ -2,12 +2,44 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { MountLifetime } from '../../media/ui/ViewShell';
 import type { PageViewContext } from '../src/lib/clock';
-import { mountSvelte } from '../src/mount';
+import { createSvelteMount, mountSvelte } from '../src/mount';
+import { fakeFolder } from './fixtures/fakeFolder';
 import { fakeSession, type FakeOptions } from './fixtures/fakeSession';
 import { fakeSurfaces } from './fixtures/fakeSurfaces';
 import type { IPagePlatform } from '../../media/session/contracts';
 
 type Listen = [target: EventTarget, type: string, listener: EventListenerOrEventListenerObject | null, capture: boolean];
+
+/** Timeouts and intervals set after it started and neither run nor cleared. */
+function trackTimers() {
+  const pending = new Set<number>();
+  const { setTimeout: set, clearTimeout: clear, setInterval: every, clearInterval: stop } = window;
+  window.setTimeout = ((handler: TimerHandler, ms?: number, ...args: unknown[]) => {
+    const id = set((...a: unknown[]) => {
+      pending.delete(id);
+      if (typeof handler === 'function') handler(...a);
+    }, ms, ...args);
+    pending.add(id);
+    return id;
+  }) as typeof window.setTimeout;
+  window.clearTimeout = ((id?: number) => {
+    if (id !== undefined) pending.delete(id);
+    clear(id);
+  }) as typeof window.clearTimeout;
+  window.setInterval = ((handler: TimerHandler, ms?: number, ...args: unknown[]) => {
+    const id = every(handler, ms, ...args);
+    pending.add(id);
+    return id;
+  }) as typeof window.setInterval;
+  window.clearInterval = ((id?: number) => {
+    if (id !== undefined) pending.delete(id);
+    stop(id);
+  }) as typeof window.clearInterval;
+  return {
+    pending: () => pending.size,
+    restore: () => Object.assign(window, { setTimeout: set, clearTimeout: clear, setInterval: every, clearInterval: stop }),
+  };
+}
 
 /** Live listeners on window, document and the mount root, added after it started. */
 function trackListeners(watched: readonly EventTarget[]) {
@@ -91,6 +123,7 @@ describe('mountSvelte', () => {
 
   it('dispose() empties the root, releases Escape and every listener, and leaves session and platform alone', async () => {
     const tracker = trackListeners([window, document, root]);
+    const timers = trackTimers();
     try {
       const { ctx, session, sessionDispose, platformDispose, surfaces } = context({ tiles: 2, layout: 'grid', panel: 'settings' });
       const handle = mountSvelte(ctx);
@@ -105,6 +138,7 @@ describe('mountSvelte', () => {
       expect(root.childNodes).toHaveLength(0);
       expect(surfaces.canvasOf('clip-0')!.isConnected).toBe(false);
       expect(tracker.live()).toEqual([]);
+      expect(timers.pending()).toBe(0);
       expect(escapeIsClaimed()).toBe(false);
       handle.dispose();
       expect(root.childNodes).toHaveLength(0);
@@ -118,6 +152,7 @@ describe('mountSvelte', () => {
       expect(session.commands).toHaveLength(before);
     } finally {
       tracker.restore();
+      timers.restore();
     }
   });
 
@@ -132,6 +167,20 @@ describe('mountSvelte', () => {
     expect(() => handle.dispose()).not.toThrow();
     expect(sessionDispose).not.toHaveBeenCalled();
     expect(platformDispose).not.toHaveBeenCalled();
+  });
+
+  it('createSvelteMount wires a folder into the rail and keeps the PageViewMount shape', async () => {
+    const folder = fakeFolder();
+    const mountWithFolder = createSvelteMount({ folder });
+    const { ctx } = context({ tiles: 1, folderRail: true });
+    const handle = mountWithFolder(ctx);
+    const city = page.getByRole('option', { name: /city\.mkv/ });
+    await expect.element(city).toBeVisible();
+    expect(page.getByRole('option').elements()).toHaveLength(4);
+    await city.click();
+    expect(folder.opened).toEqual(['v2']);
+    handle.dispose();
+    expect(root.childNodes).toHaveLength(0);
   });
 
   it('can mount again into the same root after a dispose', async () => {
