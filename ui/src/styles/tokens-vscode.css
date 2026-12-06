@@ -1,0 +1,123 @@
+/* Mirrors media/tokens-vscode.css. The preview classes re-declare the mapping because var() resolves where it is declared. */
+:root,
+.vpe-theme-vscode-dark,
+.vpe-theme-vscode-light,
+.vpe-theme-vscode-hc {
+  --vpe-fg: var(--vscode-foreground);
+  --vpe-bg: var(--vscode-editor-background);
+  --vpe-dim: var(--vscode-descriptionForeground);
+  --vpe-link: var(--vscode-textLink-foreground);
+  --vpe-focus: var(--vscode-focusBorder);
+  --vpe-contrast: var(--vscode-contrastBorder);
+  --vpe-contrast-active: var(--vscode-contrastActiveBorder);
+  --vpe-divider: var(--vscode-panel-border);
+  --vpe-shadow-color: var(--vscode-widget-shadow);
+  --vpe-font: var(--vscode-font-family);
+  --vpe-font-size: var(--vscode-font-size);
+  --vpe-mono: var(--vscode-editor-font-family, Consolas, monospace);
+
+  --vpe-hover: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.18));
+  --vpe-row-hover: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.15));
+
+  --vpe-menu-bg: var(--vscode-menu-background);
+  --vpe-menu-fg: var(--vscode-menu-foreground);
+  --vpe-menu-border: var(--vscode-menu-border);
+  --vpe-menu-sep: var(--vscode-menu-separatorBackground);
+  --vpe-widget-bg: var(--vscode-editorWidget-background);
+  --vpe-widget-border: var(--vscode-editorWidget-border);
+  --vpe-hover-widget-bg: var(--vscode-editorHoverWidget-background);
+  --vpe-hover-widget-border: var(--vscode-editorHoverWidget-border);
+  --vpe-notice-bg: var(--vscode-notifications-background);
+  --vpe-notice-fg: var(--vscode-notifications-foreground);
+
+  --vpe-button-bg: var(--vscode-button-background);
+  --vpe-button-fg: var(--vscode-button-foreground);
+  --vpe-button-hover-bg: var(--vscode-button-hoverBackground);
+  --vpe-button-border: var(--vscode-button-border);
+  --vpe-input-bg: var(--vscode-input-background);
+  --vpe-input-fg: var(--vscode-input-foreground);
+  --vpe-input-border: var(--vscode-input-border);
+  --vpe-input-error-border: var(--vscode-inputValidation-errorBorder);
+  --vpe-key-bg: var(--vscode-keybindingLabel-background);
+  --vpe-key-fg: var(--vscode-keybindingLabel-foreground);
+  --vpe-key-border: var(--vscode-keybindingLabel-border);
+  --vpe-key-bottom-border: var(--vscode-keybindingLabel-bottomBorder);
+
+  --vpe-error-bg: var(--vscode-statusBarItem-errorBackground);
+  --vpe-error-fg: var(--vscode-statusBarItem-errorForeground);
+  --vpe-warning: var(--vscode-editorWarning-foreground);
+  --vpe-chart-red: var(--vscode-charts-red);
+  --vpe-chart-green: var(--vscode-charts-green);
+  --vpe-chart-blue: var(--vscode-charts-blue);
+  --vpe-chart-yellow: var(--vscode-charts-yellow);
+}
+
+/* Preview stand-ins for tests and the workbench only: a real webview gets --vscode-* from VS Code. */
+.vpe-theme-vscode-dark {
+  --vscode-foreground: #cccccc;
+  --vscode-editor-background: #1f1f1f;
+  --vscode-descriptionForeground: #9d9d9d;
+  --vscode-textLink-foreground: #4daafc;
+  --vscode-focusBorder: #0078d4;
+  --vscode-panel-border: #2b2b2b;
+  --vscode-widget-shadow: rgba(0, 0, 0, 0.36);
+  --vscode-font-family: system-ui, sans-serif;
+  --vscode-font-size: 13px;
+  --vscode-toolbar-hoverBackground: rgba(90, 93, 94, 0.31);
+  --vscode-list-hoverBackground: #2a2d2e;
+  --vscode-menu-background: #1f1f1f;
+  --vscode-menu-foreground: #cccccc;
+  --vscode-menu-border: #454545;
+  --vscode-menu-separatorBackground: #454545;
+  --vscode-editorWidget-background: #202020;
+  --vscode-editorWidget-border: #313131;
+  --vscode-button-background: #0078d4;
+  --vscode-button-foreground: #ffffff;
+  --vscode-editorWarning-foreground: #cca700;
+}
+
+.vpe-theme-vscode-light {
+  --vscode-foreground: #3b3b3b;
+  --vscode-editor-background: #ffffff;
+  --vscode-descriptionForeground: #3b3b3b;
+  --vscode-textLink-foreground: #005fb8;
+  --vscode-focusBorder: #005fb8;
+  --vscode-panel-border: #e5e5e5;
+  --vscode-widget-shadow: rgba(0, 0, 0, 0.16);
+  --vscode-font-family: system-ui, sans-serif;
+  --vscode-font-size: 13px;
+  --vscode-toolbar-hoverBackground: rgba(184, 184, 184, 0.31);
+  --vscode-list-hoverBackground: #f2f2f2;
+  --vscode-menu-background: #ffffff;
+  --vscode-menu-foreground: #3b3b3b;
+  --vscode-menu-border: #cecece;
+  --vscode-menu-separatorBackground: #d4d4d4;
+  --vscode-editorWidget-background: #f8f8f8;
+  --vscode-editorWidget-border: #e5e5e5;
+  --vscode-button-background: #005fb8;
+  --vscode-button-foreground: #ffffff;
+  --vscode-editorWarning-foreground: #bf8803;
+}
+
+.vpe-theme-vscode-hc {
+  --vscode-foreground: #ffffff;
+  --vscode-editor-background: #000000;
+  --vscode-descriptionForeground: rgba(255, 255, 255, 0.7);
+  --vscode-textLink-foreground: #21a6ff;
+  --vscode-focusBorder: #f38518;
+  --vscode-contrastBorder: #6fc3df;
+  --vscode-contrastActiveBorder: #f38518;
+  --vscode-panel-border: #6fc3df;
+  --vscode-widget-shadow: transparent;
+  --vscode-font-family: system-ui, sans-serif;
+  --vscode-font-size: 13px;
+  --vscode-menu-background: #000000;
+  --vscode-menu-foreground: #ffffff;
+  --vscode-menu-border: #6fc3df;
+  --vscode-menu-separatorBackground: #6fc3df;
+  --vscode-editorWidget-background: #0c141f;
+  --vscode-editorWidget-border: #6fc3df;
+  --vscode-button-background: #000000;
+  --vscode-button-foreground: #ffffff;
+  --vscode-editorWarning-foreground: #fff000;
+}

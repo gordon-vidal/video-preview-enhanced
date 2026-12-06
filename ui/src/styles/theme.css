@@ -1,0 +1,70 @@
+/* No preflight: the bundle shares the page with the legacy player styles. */
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities);
+
+/* inline: utilities read --vpe-* where they apply, so a theme class on any container retints it. */
+@theme inline {
+  --color-*: initial;
+  --color-fg: var(--vpe-fg);
+  --color-bg: var(--vpe-bg);
+  --color-dim: var(--vpe-dim);
+  --color-link: var(--vpe-link);
+  --color-focus: var(--vpe-focus);
+  --color-contrast: var(--vpe-contrast);
+  --color-contrast-active: var(--vpe-contrast-active);
+  --color-divider: var(--vpe-divider);
+  --color-hover: var(--vpe-hover);
+  --color-row-hover: var(--vpe-row-hover);
+  --color-surface-float: var(--vpe-surface-float);
+  --color-panel-fg: var(--vpe-panel-fg);
+  --color-panel-border: var(--vpe-panel-border);
+  --color-fill-subtle: var(--vpe-fill-subtle);
+  --color-bd-subtle: var(--vpe-bd-subtle);
+  --color-bd-active: var(--vpe-bd-active);
+  --color-sep: var(--vpe-sep);
+  --color-warning: var(--vpe-warning);
+  --font-sans: var(--vpe-font);
+  --font-mono: var(--vpe-mono);
+  --radius-card: var(--vpe-card-radius);
+  --radius-btn: var(--vpe-btn-radius);
+  --shadow-high: var(--vpe-shadow-high);
+  --shadow-low: var(--vpe-shadow-low);
+}
+
+/* Same derived card tokens as :root in media/player.css; re-declared per theme class for the same var() reason. */
+:root,
+.vpe-theme-vscode-dark,
+.vpe-theme-vscode-light,
+.vpe-theme-vscode-hc,
+.vpe-theme-web-dark,
+.vpe-theme-web-light {
+  --vpe-fill-subtle: color-mix(in srgb, var(--vpe-fg) 6%, transparent);
+  --vpe-bd-subtle: color-mix(in srgb, var(--vpe-fg) 15%, transparent);
+  --vpe-bd-active: color-mix(in srgb, var(--vpe-fg) 52%, transparent);
+  --vpe-surface-float: color-mix(in srgb, var(--vpe-menu-bg, #1e1f23) 90%, transparent);
+  --vpe-card-blur: blur(2px);
+  --vpe-card-radius: 8px;
+  --vpe-btn-radius: 4px;
+  --vpe-shadow-low: 0 4px 16px var(--vpe-shadow-color, rgba(0, 0, 0, 0.35));
+  --vpe-shadow-high: 0 10px 30px var(--vpe-shadow-color, rgba(0, 0, 0, 0.45));
+  --vpe-panel-fg: var(--vpe-menu-fg, var(--vpe-fg));
+  --vpe-panel-border: var(--vpe-menu-border, var(--vpe-widget-border, var(--vpe-bd-subtle)));
+  --vpe-sep: var(--vpe-menu-sep, var(--vpe-divider, rgba(128, 128, 128, 0.35)));
+}
+
+@utility vpe-card {
+  background: var(--vpe-surface-float);
+  -webkit-backdrop-filter: var(--vpe-card-blur);
+  backdrop-filter: var(--vpe-card-blur);
+  border: 1px solid var(--vpe-panel-border);
+  border-radius: var(--vpe-card-radius);
+  box-shadow: var(--vpe-shadow-high);
+  color: var(--vpe-panel-fg);
+}
+
+@utility vpe-focus-ring {
+  &:focus-visible {
+    outline: 1px solid var(--vpe-focus);
+    outline-offset: -1px;
+  }
+}
