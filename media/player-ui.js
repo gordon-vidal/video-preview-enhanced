@@ -1555,6 +1555,7 @@
       commit: (/** @type {number} */ f) => act.seek(f),
       mapPointer: mapSeekPointer,
       mapValue: mapSeekValue,
+      signal,
     }) : null;
     if (!seekDrag) {
       // Without RangeDrag, still prevent native range thumb-geometry clicks so pointer mapping matches the hover tip.
@@ -1572,7 +1573,7 @@
         if (Number.isFinite(frame)) act.seek(frame);
       });
     }
-    volDrag = RangeDrag && volEl ? RangeDrag.bind(volEl) : null;
+    volDrag = RangeDrag && volEl ? RangeDrag.bind(volEl, undefined, undefined, { signal }) : null;
     if (volDrag) UI.holdVolumeOpen(volEl, signal);
     cleanups.push(() => { if (seekDrag) seekDrag.stop(); if (volDrag) volDrag.stop(); });
     if (rateReset) {
