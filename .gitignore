@@ -19,6 +19,9 @@ Thumbs.db
 worktrees/
 .worktrees/
 
+# Generated webview bundles (built by `npm run build`, `vscode:prepublish`, and `test/run.js`)
+media/dist/
+
 # Test outputs and downloads
 out/
 coverage/
