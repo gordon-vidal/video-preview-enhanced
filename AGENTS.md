@@ -80,7 +80,9 @@ Never run bare `node test/host/...`, layer 4 or two VS Code runs at once.
 
 ## Skills
 
-| Task | Skill (`.claude/skills/<name>/SKILL.md`) |
+Canonical location: `.agents/skills/<name>/SKILL.md` (mirrored to `.claude/skills/` via `node tools/sync-skills.js`, checked by `verify:fast`).
+
+| Task | Skill |
 |---|---|
 | Pick and run tests | `run-tests` |
 | A file plays badly | `reproduce-decode-bug` |
@@ -90,4 +92,5 @@ Never run bare `node test/host/...`, layer 4 or two VS Code runs at once.
 | Player or Compare UI | `ui-mockup` |
 | Explain or plan visually | `show-me` |
 | Structural health, public surface | `arch-audit` |
+| Multi-agent / cross-provider work | `orchestrate` |
 | Prepare a release (never publish) | `release-checklist` |

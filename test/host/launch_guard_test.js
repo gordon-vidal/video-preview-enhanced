@@ -39,4 +39,21 @@ for (const [command, name] of [
 assert.strictEqual(guard('node test/engine/unit.js').status, 0, 'only test/host is guarded');
 assert.strictEqual(spawnSync(process.execPath, [HOOK], { input: 'not json' }).status, 0, 'bad input: no opinion');
 
+function guardAgy(CommandLine) {
+  const r = spawnSync(process.execPath, [HOOK], {
+    input: JSON.stringify({ toolCall: { name: 'run_command', args: { CommandLine } } }),
+    encoding: 'utf8',
+  });
+  assert.strictEqual(r.status, 0, `Antigravity hook must exit 0: ${CommandLine}`);
+  return JSON.parse(r.stdout);
+}
+
+assert.strictEqual(guardAgy('npm run verify:fast').decision, 'allow');
+const agyVis = guardAgy('code .');
+assert.strictEqual(agyVis.decision, 'deny');
+assert.match(agyVis.reason, /visible VS Code window or a browser/);
+const agyBare = guardAgy('node test/host/player_state_test.js');
+assert.strictEqual(agyBare.decision, 'deny');
+assert.ok(agyBare.reason.includes('node test/run.js unit --grep player_state'), agyBare.reason);
+
 finish('launch guard: visible launches and bare host tests blocked, runner and tools allowed');

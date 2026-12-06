@@ -55,21 +55,31 @@ let input = '';
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', (c) => { input += c; });
 process.stdin.on('end', () => {
-  let command = '';
-  try { command = String((JSON.parse(input).tool_input || {}).command || ''); } catch { process.exit(0); }
+  let payload;
+  try { payload = JSON.parse(input); } catch { process.exit(0); }
+  const isAntigravity = Boolean(payload && payload.toolCall);
+  const command = isAntigravity
+    ? String((payload.toolCall.args || {}).CommandLine || (payload.toolCall.args || {}).command || '')
+    : String(((payload && payload.tool_input) || {}).command || '');
   const hit = violation(command);
+  let reason = null;
   if (hit && hit.bareTest) {
     const name = hit.bareTest.split(/[\\/]/).pop().replace(/(_test)?\.js$/, '');
-    process.stderr.write(
+    reason =
       `Blocked (bare node ${hit.bareTest}): run host tests through the runner, which adds the timeout and stall ` +
-      `kill: node test/run.js unit --grep ${name}\n`);
-    process.exit(2);
-  }
-  if (hit) {
-    process.stderr.write(
+      `kill: node test/run.js unit --grep ${name}`;
+  } else if (hit) {
+    reason =
       `Blocked (${hit}): agent runs must never open a visible VS Code window or a browser. ` +
       'Use the hidden-desktop runner (node test/vscode/run.js, node test/vscode/screenshot.js) or Node tests; ' +
-      'see AGENTS.md. If a human really wants this, they run it themselves.\n');
+      'see AGENTS.md. If a human really wants this, they run it themselves.';
+  }
+  if (isAntigravity) {
+    process.stdout.write(JSON.stringify(reason ? { decision: 'deny', reason } : { decision: 'allow' }) + '\n');
+    process.exit(0);
+  }
+  if (reason) {
+    process.stderr.write(reason + '\n');
     process.exit(2);
   }
   process.exit(0);
