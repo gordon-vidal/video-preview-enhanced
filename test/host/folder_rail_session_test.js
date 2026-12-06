@@ -252,6 +252,20 @@ test('the wire: host messages decode to events, intents encode as src/folder-rai
   assert.deepEqual(of({ type: 'rail', op: 'layout', layout: 'x' }), { type: 'layout', layout: 'dock' });
   assert.deepEqual(of({ type: 'rail', op: 'pos', index: '1', count: 4 }), { type: 'pos', index: 1, count: 4 });
 
+  const trap = JSON.parse('{"toString":0}');
+  assert.deepEqual(of({ type: 'rail', op: 'pos', index: trap, count: 5 }), { type: 'pos', index: -1, count: 5 });
+  assert.deepEqual(of({ type: 'rail', op: 'pos', index: [trap], count: trap }), { type: 'pos', index: -1, count: 0 });
+  assert.deepEqual(of({ type: 'rail', op: 'pos', index: true, count: '' }), { type: 'pos', index: -1, count: 0 });
+  assert.deepEqual(of({ type: 'rail', op: 'pos', index: '1e400', count: ' 3 ' }), { type: 'pos', index: -1, count: 3 });
+  assert.deepEqual(of({ type: 'rail', op: 'list', gen: 2, crumb: trap, entries: trap, current: trap, count: trap, members: trap }),
+    { type: 'list', gen: 2, crumb: '', entries: [], current: null, error: null, from: null, members: [], count: 0 });
+  assert.deepEqual(of({ type: 'rail', op: 'list', gen: trap, crumb: ['a'], count: [2] }),
+    { type: 'list', gen: 0, crumb: '', entries: [], current: null, error: null, from: null, members: [], count: 0 });
+  assert.deepEqual(of({ type: 'rail', op: 'members', gen: 2, ids: [], count: trap }), { type: 'members', gen: 2, ids: [], count: 0 });
+  assert.deepEqual(of({ type: 'rail', op: 'meta', gen: 2, patches: [{ id: trap }, { id: 'x', duration: trap, codec: trap }] }),
+    { type: 'meta', gen: 2, patches: [{ id: 'x' }] });
+  assert.deepEqual(of({ type: 'rail', op: 'show', open: trap }), { type: 'show', open: false });
+
   const sent = [];
   const w = new Session.FolderRailWire((m) => sent.push(m));
   const carry = { open: true, width: 200, filter: '', onEnd: 'off' };

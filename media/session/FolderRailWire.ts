@@ -51,7 +51,6 @@ export interface IFolderRailPort {
   neighbour(direction: FolderDirection, auto: boolean, carry: FolderRailCarry): void;
 }
 
-
 type Rec = { readonly [key: string]: unknown };
 type Outbound = { readonly type: string; readonly [key: string]: unknown };
 
@@ -60,6 +59,16 @@ const KINDS: readonly FolderEntryKind[] = ['up', 'dir', 'video', 'file'];
 const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 const genOf = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const textOrNull = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
+const text = (v: unknown): string => (typeof v === 'string' ? v : '');
+
+/** NaN unless a finite number or a numeric string: converting a host object runs its toString, which may throw. */
+function numOf(v: unknown): number {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : NaN;
+  if (typeof v !== 'string' || !v.trim()) return NaN;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : NaN;
+}
+const countOf = (v: unknown): number => numOf(v) || 0;
 
 function entryOf(v: unknown): FolderEntry | null {
   if (!isRec(v) || typeof v['id'] !== 'string' || typeof v['name'] !== 'string') return null;
@@ -86,20 +95,23 @@ export function folderRailEventOf(message: unknown): FolderRailEvent | null {
   switch (m['op']) {
     case 'list':
       return {
-        type: 'list', gen: genOf(m['gen']), crumb: String(m['crumb'] || ''),
+        type: 'list', gen: genOf(m['gen']), crumb: text(m['crumb']),
         entries: (Array.isArray(m['entries']) ? m['entries'] : []).map(entryOf).filter((e): e is FolderEntry => e !== null),
         current: textOrNull(m['current']), error: textOrNull(m['error']), from: textOrNull(m['from']),
-        members: strs(m['members']), count: Number(m['count']) || 0,
+        members: strs(m['members']), count: countOf(m['count']),
       };
     case 'meta':
       if (!Array.isArray(m['patches'])) return null;
       return { type: 'meta', gen: genOf(m['gen']), patches: m['patches'].map(patchOf).filter((p): p is FolderMetaPatch => p !== null) };
-    case 'pos': return { type: 'pos', index: Number(m['index']), count: Number(m['count']) };
+    case 'pos': {
+      const index = numOf(m['index']);
+      return { type: 'pos', index: Number.isNaN(index) ? -1 : index, count: countOf(m['count']) };
+    }
     case 'members':
       if (!Array.isArray(m['ids'])) return null;
-      return { type: 'members', gen: genOf(m['gen']), ids: strs(m['ids']), count: Number(m['count']) || 0 };
+      return { type: 'members', gen: genOf(m['gen']), ids: strs(m['ids']), count: countOf(m['count']) };
     case 'layout': return { type: 'layout', layout: m['layout'] === 'overlay' ? 'overlay' : 'dock' };
-    case 'show': return { type: 'show', open: !!m['open'] };
+    case 'show': return { type: 'show', open: m['open'] === true };
     default: return null;
   }
 }
