@@ -105,6 +105,7 @@ export class UnifiedPage implements UnifiedApp {
   private readonly overlay: OpeningOverlay;
   private readonly startup: StartupLog;
   private readonly feed = new PlaybackClockFeed();
+  private surfaces: ClipSurfaces | null = null;
   private readonly statsMarks = new Map<string, unknown>();
   private readonly debugRestored = new Map<string, { frame: number; playing: boolean }>();
   private readonly lastShown = new Map<string, number>();
@@ -341,7 +342,7 @@ export class UnifiedPage implements UnifiedApp {
     const scope = new MountLifetime(win || globalThis);
     // The scope goes after the view's own dispose: view, scope, then the session and the platform.
     this.undo.add(() => scope.dispose());
-    const surfaces = new ClipSurfaces({
+    const surfaces = this.surfaces = new ClipSurfaces({
       decoderOf: (id) => this.players.get(id) || null,
       canvasOf: (id) => { const p = this.players.get(id); return p?.cv || p?.canvas || null; },
       tiles: () => (this.mounted ? this.tab().tiles : []),
@@ -737,6 +738,7 @@ export class UnifiedPage implements UnifiedApp {
   private onChange(ws: WorkspaceState): void {
     if (this.disposed) return;
     const t = this.S.getTab(ws);
+    this.surfaces?.tilesChanged();
     this.doc.body.classList.toggle('compare', t.tiles.length >= 2);
     if (this.cfg.debug) this.probes.syncLumaCapture();
     this.renderSubs();

@@ -50,6 +50,11 @@ export class ClipSurfaces implements ClipSurfacePort {
     return this.deps.feed.clock;
   }
 
+  /** Called on every change of the shown tiles: a clip that left and came back between two reads is a new one. */
+  tilesChanged(): void {
+    this.generations.sync();
+  }
+
   canvasOf(clipId: ClipId): HTMLCanvasElement | null {
     return this.deps.canvasOf(clipId);
   }

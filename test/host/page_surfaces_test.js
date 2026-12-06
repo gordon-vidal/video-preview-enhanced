@@ -8,6 +8,7 @@ const { test, after } = require('node:test');
 after(() => finish('page surfaces: all tests ran'));
 const U = require('../../media/dist/page-entry');
 const PUI = require('../../media/player-ui');
+const S = require('../../media/player-state');
 const { watchTeardown } = require('../lib/teardown');
 const { withPage, stubPlayer, CLIPS } = require('./unified-page-fixture');
 
@@ -56,10 +57,13 @@ test('a clip that left and came back during the read gives null: it is a new one
   const { surfaces, state, reader } = surfacesOver(['A', 'B']);
   const read = surfaces.readPixels('A');
   state.tiles = ['B'];
-  assert.equal(await surfaces.readPixels('A'), null, 'a clip not shown reads nothing');
+  surfaces.tilesChanged();
   state.tiles = ['A', 'B'];
+  surfaces.tilesChanged();
   reader.answerAll(PIXELS);
   assert.equal(await read, null);
+  state.tiles = ['B'];
+  assert.equal(await surfaces.readPixels('A'), null, 'a clip not shown reads nothing');
 });
 
 test('a decoder restarted under the same clip during the read gives null', async () => {
@@ -110,6 +114,23 @@ function contextSpy() {
 
 /** Stub decoders with a canvas, as the real ones have. */
 const withCanvas = (clip, host, hooks) => Object.assign(stubPlayer(clip, host, hooks), { cv: { width: 2, height: 1 } });
+
+test('the page: a read of A across a tab round trip (A, B in a new tab, A) gives null', async () => {
+  const spy = contextSpy();
+  const reader = heldReader();
+  await withPage(async ({ app, send }) => {
+    send({ type: 'open' });
+    const first = S.getTab(app.ui.getState()).id;
+    const read = spy.contexts[0].surfaces.readPixels('A');
+    app.ui.setState(S.openVideo(app.ui.getState(), 'B', { forceNewTab: true }).state);
+    assert.notEqual(S.getTab(app.ui.getState()).id, first, 'B opened in a new tab');
+    app.ui.setState(S.selectTab(app.ui.getState(), first));
+    assert.deepEqual(S.getTab(app.ui.getState()).tiles, ['A'], 'back on A');
+    assert.ok(app.players.has('A'), 'A kept its decoder');
+    reader.answerAll(PIXELS);
+    assert.equal(await read, null);
+  }, { uiApi: spy.api, createPlayer: withCanvas, env: { pixelReader: reader }, cfg: { clips: [CLIPS[0], CLIPS[1]] } });
+});
 
 test('the page: a read of a tile replaced during it gives null; one of the shown tile gives its pixels', async () => {
   const spy = contextSpy();
