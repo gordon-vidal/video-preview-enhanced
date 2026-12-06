@@ -41,6 +41,8 @@
     "media/ui/input/StageGestures.ts",
     "media/ui/input/TileGestures.ts",
     "media/ui/SeekTip.ts",
+    "media/ui/playerText.ts",
+    "media/ui/barView.ts",
     "media/ui/SeekBarMapper.ts",
     "media/ui/ViewShell.ts",
     "media/session/PageSession.ts",

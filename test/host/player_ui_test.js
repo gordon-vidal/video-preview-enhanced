@@ -94,53 +94,20 @@ const ROOT = path.join(__dirname, '..', '..');
   assert.deepStrictEqual(PUI.pickVideoMessage('unified', { exclude: ['clip-0', 'clip-1'] }), { type: 'pickVideo', exclude: ['clip-0', 'clip-1'] });
 }
 
-// ---- 2. Time readout, time formats, picture button, copy details ----
+// ---- 2. Time formats, copy details ----
 {
   assert.strictEqual(PUI.formatTime(48, 24, 0), '0:02.00');
   assert.strictEqual(PUI.formatTime(48, 24, 2), 'frame 49', 'frame numbers count from 1, as on the bar');
   assert.strictEqual(PUI.formatTime(48, 24, 1, (f, r) => `tc${f}@${r}`), 'tc48@24');
   assert.strictEqual(PUI.formatTime(1500, 24, 0), '1:02.50');
-  const base = { f: 48, t: 2, dur: 10, fps: 24, nFrames: 240, fmtClock: (s) => `c${s}`, fmtTimecode: (f, r) => `tc${f}@${r}` };
-  assert.deepStrictEqual(PUI.timeReadout({ ...base, mode: 0 }), { now: 'c2', dur: '/ c10' });
-  assert.deepStrictEqual(PUI.timeReadout({ ...base, mode: 1 }), { now: 'tc48@24', dur: '/ tc240@24' });
-  assert.deepStrictEqual(PUI.timeReadout({ ...base, mode: 1, fps: 0 }), { now: 'c2', dur: '/ c10' }, 'no timecode without a frame rate');
-  assert.deepStrictEqual(PUI.timeReadout({ ...base, mode: 2 }), { now: 'frame 49', dur: '/ 240' });
-  assert.deepStrictEqual(PUI.timeReadout({ ...base, mode: 2, nFrames: 0 }), { now: 'frame 49', dur: '/ ?' });
-  assert.deepStrictEqual(PUI.timeReadout({ ...base, mode: 1, live: true }), { now: 'c2', dur: '· LIVE' }, 'a live stream has no end');
   assert.deepStrictEqual([0, 1, 2].map(PUI.nextTimeMode), [1, 2, 0]);
   assert.deepStrictEqual(PUI.TIME_MODE_NAMES, ['Time', 'Timecode', 'Frame number']);
-
-  const VpePicture = require('../../media/picture');
-  const btn = { dataset: {}, title: '', attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } };
-  PUI.pictureButton(btn, VpePicture, 'fit');
-  assert.strictEqual(btn.dataset.mode, 'fit');
-  assert.match(btn.title, /^Picture size: Fit \([^)]+\)\. Click for Fill {2}Z$/);
-  assert.strictEqual(btn.attrs['aria-label'], 'Picture size: Fit. Next: Fill');
-  PUI.pictureButton(btn, VpePicture, 'actual', 'all videos');
-  assert.match(btn.title, /^Picture size: 100% \([^)]+\), all videos\. Click for Fit {2}Z$/, 'Compare names its scope');
-  assert.doesNotThrow(() => PUI.pictureButton(null, VpePicture, 'fit'));
 
   assert.strictEqual(PUI.copyInfoText({ title: 'a.mp4', sub: 'H.264', rows: [['Size', '1920×1080'], ['FPS', '24']] }), 'a.mp4\nH.264\nSize: 1920×1080\nFPS: 24');
 }
 
-// ---- 2b. Bar buttons, step buttons, A–B pins, menu, rail, Compare gestures: the shared helpers ----
+// ---- 2b. Step buttons, menu, rail, Compare gestures: the shared helpers ----
 {
-  // bindButtons: the onclick property (production) or a listener (create), with the stop flag per entry.
-  const mk = () => ({ onclick: null, on: [] });
-  const play = mk(), cog = mk();
-  const ran = [];
-  PUI.bindButtons([[play, () => ran.push('play')], [cog, () => ran.push('cog'), true], [null, () => ran.push('none')]]);
-  let stopped = 0;
-  play.onclick({ stopPropagation: () => stopped++ });
-  cog.onclick({ stopPropagation: () => stopped++ });
-  cog.onclick();
-  assert.deepStrictEqual(ran, ['play', 'cog', 'cog']);
-  assert.strictEqual(stopped, 1, 'only entries with stop keep the click from the stage');
-  const added = [];
-  PUI.bindButtons([[play, () => ran.push('x'), true]], (el, fn) => added.push([el, fn]));
-  assert.strictEqual(added.length, 1);
-  assert.strictEqual(added[0][0], play);
-
   // stepBy: the badge's size, else one frame / the Ctrl+arrow jump (setting stepButtons).
   const UI = require('../../media/dist/webview-ui');
   const moves = [];
@@ -150,44 +117,6 @@ const ROOT = path.join(__dirname, '..', '..');
   PUI.stepBy(UI, { stepSize: 5, stepButtons: 'frame', jump: { ctrl: 10 } }, 1, go);
   PUI.stepBy(UI, { stepSize: null, stepButtons: 'jump', jump: { ctrl: 10 } }, -1, go);
   assert.deepStrictEqual(moves, [['f', 1], ['f', -5], ['s', 5], ['s', -10]]);
-
-  // bindStepBadges: the badge opens the size popover and never reaches the step button.
-  const badge = { l: {}, addEventListener(t, fn) { this.l[t] = fn; } };
-  const opened = [];
-  PUI.bindStepBadges([badge, null], (b) => opened.push(b));
-  let badgeStopped = false;
-  badge.l.click({ stopPropagation: () => { badgeStopped = true; } });
-  assert.deepStrictEqual([opened[0] === badge, badgeStopped], [true, true]);
-
-  // bindAbPins over a fake VpeAbLoop: the pin follows the snapped frame, the tip says where, commit only when ready.
-  const bound = {};
-  const fakeAb = { bindPin: (pin, which, cfg) => { bound[which] = { pin, cfg }; } };
-  const pinA = { style: {} }, pinB = { style: {} };
-  const tip = { style: {}, hidden: true, textContent: '' };
-  const seek = { getBoundingClientRect: () => ({ left: 100, width: 400 }) };
-  let ready = false;
-  const commits = [];
-  PUI.bindAbPins(fakeAb, { a: pinA, b: pinB, seek, tip }, {
-    ready: () => ready, n: () => 101, fps: () => 25, dur: () => 4, tipLabel: (s) => `t${s.t}`,
-    commit: (w, s) => commits.push([w, s.f]), end: () => commits.push('end'),
-  });
-  assert.deepStrictEqual(Object.keys(bound), ['a', 'b']);
-  assert.strictEqual(bound.a.cfg.n(), 0, 'no video yet: no frames');
-  bound.a.cfg.move('a', { f: 50, t: 2 }, 300);
-  assert.strictEqual(pinA.style.left, undefined, 'no move before the video is ready');
-  bound.a.cfg.commit('a', { f: 50, t: 2 });
-  assert.deepStrictEqual(commits, []);
-  ready = true;
-  bound.b.cfg.move('b', { f: 50, t: 2 }, 300);
-  assert.strictEqual(pinB.style.left, '50%');
-  assert.deepStrictEqual([tip.textContent, tip.style.left, tip.hidden], ['B t2 · #51', '200px', false]);
-  bound.b.cfg.move('b', { f: 0, t: 0 }, 0);
-  assert.strictEqual(tip.style.left, '30px', 'the tip stays on the bar');
-  bound.b.cfg.commit('b', { f: 50, t: 2 });
-  bound.b.cfg.end();
-  assert.deepStrictEqual(commits, [['b', 50], 'end']);
-  assert.strictEqual(PUI.pinPercent({ f: 0, t: 1 }, 1, 4), 25, 'one frame: by time');
-  assert.strictEqual(PUI.pinPercent({ f: 0, t: 1 }, 0, 0), 0);
 
   const hits = [];
 
@@ -414,6 +343,7 @@ const realWidgets = () => ({
   VpeAutoplay: require('../../media/autoplay'),
   VpeTime: require('../../media/timefmt'),
   VpePicture: require('../../media/picture'),
+  VpeRangeDrag: require('../../media/range-drag'),
   VpeModes: require('../../media/modes'),
   VpePlayerUiTiles: require('../../media/player-ui-tiles'),
   VpePlayerUiInput: require('../../media/player-ui-input'),
@@ -440,7 +370,7 @@ const withGlobals = (dom, fn) => {
 {
   const dom = fixtureDom();
   assert.strictEqual(dom.$('no-such-control'), null, 'unknown ids are null (no auto-created elements)');
-  assert.ok(dom.$('splitBtn') && dom.$('cmpGroup'), 'src/bar.js declares the Compare capsule and its buttons');
+  assert.ok(dom.$('splitBtn') && dom.$('cmpGroup'), 'the bar declares the Compare capsule and its buttons');
   for (const id of ['bar', 'seek', 'play', 'prev', 'next', 'cog', 'infoBtn', 'startCompareBtn', 'rail', 'folderCap', 'railFilter']) {
     assert.ok(dom.$(id), `#${id} is in the production markup`);
   }
@@ -618,7 +548,7 @@ const withGlobals = (dom, fn) => {
     assert.ok(host.log.some((m) => m.type === 'saveFrame'), 'S asks the host to save the frame');
     assert.strictEqual(key('q').defaultPrevented, false, 'unknown keys are left alone');
 
-    // A–B pins: the real abloop.js drag over the shared bindAbPins (the same path as both pages).
+    // A–B pins: the bar's pin drag (media/ui/input/PinDrag.ts), the same path as both pages.
     $('abA').fire('pointerdown', { clientX: 340, pointerId: 1, button: 0 });
     assert.strictEqual($('abA').style.left, '50%', 'the pin follows the pointer to the nearest frame');
     assert.match($('tip').textContent, /^A 0:05\.000 · #121$/, 'the tip names the end, the time and the frame');

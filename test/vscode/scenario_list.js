@@ -95,7 +95,7 @@ module.exports = [
   {
     name: 'picture-size',
     journey: 'Picture size: Fit / Fill / Stretch / 100 % from the bar button, Z, the settings page and Ctrl+wheel; a drag pans, a click still plays; compare follows together',
-    sources: ['media/picture.js', 'media/inspect.js', ...PLAYER, ...COMPARE, 'src/bar.js', 'package.json'],
+    sources: ['media/picture.js', 'media/inspect.js', ...PLAYER, ...COMPARE, 'package.json'],
     steps: [{ case: 'picture_size' }, { case: 'picture_size_small' }],
   },
   {
@@ -169,7 +169,7 @@ module.exports = [
   {
     name: 'seek-preview',
     journey: 'The seek-bar picture: hover, drag, release on the exact frame (WebAssembly and native)',
-    sources: ['media/thumbs.js', 'media/thumbs-worker.js', 'src/thumbhost.js', 'src/native.js', 'src/bar.js', ...PLAYER, ...ENGINE],
+    sources: ['media/thumbs.js', 'media/thumbs-worker.js', 'src/thumbhost.js', 'src/native.js', ...PLAYER, ...ENGINE],
     steps: [{ case: 'seek_preview' }, { case: 'seek_preview_native' }],
   },
   {

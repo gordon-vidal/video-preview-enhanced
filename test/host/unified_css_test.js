@@ -271,9 +271,9 @@ const anySelector = (css, test) => [...selectorsOf(css)].some(test);
   assert.deepStrictEqual(ownTokens, [], 'render.js sets no --vpe-* token');
 }
 
-{ // The narrow-pane collapse names the buttons of the #cmpGroup capsule (src/bar.js), in order, and
-  // the Compare toggle loses its words first. Every id it names is one src/bar.js really declares.
-  const bar = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'bar.js'), 'utf8');
+{ // The narrow-pane collapse names the buttons of the #cmpGroup capsule, in order, and the Compare toggle loses its
+  // words first. Every id it names is a button the host's bar markup really has in that capsule.
+  const capsule = require('../../media/dist/bar-html').barHtml().match(/<div id="cmpGroup".*?<\/div>/)[0];
   const hidden = (maxW) => rules(COMPARE).filter((r) => r.at.includes(`max-width: ${maxW}px`) && /display:\s*none/.test(r.body))
     .flatMap((r) => r.selectors.map(norm));
   // Compare's bar needs about 824 px with every button: its words, Swap and Sync go at 840 px and the range buttons,
@@ -286,7 +286,7 @@ const anySelector = (css, test) => [...selectorsOf(css)].some(test);
   for (const id of ['button.rng', '#infoBtn', '#dur']) assert.ok(at680.includes(id), `${id} goes at 680 px in Compare`);
   for (const id of ['swapBtn', 'syncBtn', 'splitBtn', 'spotlightBtn', 'gridBtn']) {
     assert.ok(all.includes(`#row #${id}`), `#${id} collapses`);
-    assert.ok(bar.includes(`cmpButton('${id}'`), `src/bar.js declares #${id}`);
+    assert.ok(capsule.includes(`<button id="${id}"`), `#cmpGroup has #${id}`);
   }
   assert.ok(hidden(840).some((s) => /#startCompareBtn > span/.test(s)), 'the Compare toggle drops its label first');
 }

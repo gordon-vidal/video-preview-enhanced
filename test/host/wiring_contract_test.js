@@ -2,7 +2,7 @@
 const { finish } = require('../lib/finish');
 const { transport } = require('../../media/dist/playback-core');
 // node test/run.js unit --grep wiring_contract: static wiring-completeness checks for the unified viewer.
-// Ensures interactive elements rendered by src/unified-html.js + src/bar.js and host message handlers in
+// Ensures interactive elements rendered by src/unified-html.js + media/ui/PlayerBar.tsx and host message handlers in
 // src/unified-session.js stay wired in media/, and catches leftover mockup stubs and demo data in media/player-ui.js.
 const assert = require('assert');
 const fs = require('fs');
@@ -92,6 +92,7 @@ const senderSrc = mediaJs + '\n' + fs.readdirSync(path.join(MEDIA, 'session'))
         VpeUi: require('../../media/ui-primitives'),
         VpePanels: recording,
         VpeAbLoop: require('../../media/abloop'), VpeAutoplay: require('../../media/autoplay'), VpeTime: require('../../media/timefmt'),
+        VpeRangeDrag: require('../../media/range-drag'),
         VpeWebviewUi: require('../../media/dist/webview-ui'),
         VpeSession: require('../../media/dist/session-core'),
       },

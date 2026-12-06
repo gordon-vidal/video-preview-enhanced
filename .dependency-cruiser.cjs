@@ -100,6 +100,14 @@ module.exports = {
       to: { pathNot: '^media/ui/input/' },
     },
     {
+      name: 'host-markup-build-only',
+      comment: 'media/ui/hostMarkup.tsx renders the bar for the host page at build time (npm run build:ui): only it may '
+        + 'use the server renderer, and nothing the webview bundles imports it.',
+      severity: 'error',
+      from: { pathNot: '^media/ui/hostMarkup\.tsx$' },
+      to: { path: '(?:^media/ui/hostMarkup\.tsx$|(^|/)node_modules/preact-render-to-string/)' },
+    },
+    {
       name: 'webview-ui-no-core',
       comment: 'Node builtins do not exist in the webview.',
       severity: 'error',

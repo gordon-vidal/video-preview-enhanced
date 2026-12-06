@@ -1,5 +1,5 @@
 'use strict';
-// node test/run.js unit --grep volume_hold: a volume drag keeps the slider unfolded (media/ui/barReadouts.ts holdVolumeOpen)
+// node test/run.js unit --grep volume_hold: a volume drag keeps the slider unfolded (media/ui/input/PressHold.ts)
 // until the release, and a dispose of the player ends it like a release.
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');

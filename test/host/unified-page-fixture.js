@@ -10,6 +10,7 @@ const { createDom, Element: FakeElement, Node: FakeNode } = require('./fake-dom'
 const widgets = () => ({
   VpeUi: require('../../media/ui-primitives'),
   VpeAbLoop: require('../../media/abloop'),
+  VpeRangeDrag: require('../../media/range-drag'),
   VpeAutoplay: require('../../media/autoplay'),
   VpeTime: require('../../media/timefmt'),
   VpePicture: require('../../media/picture'),

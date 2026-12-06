@@ -16,14 +16,24 @@ const { createFakePlatform } = require('../../tools/mockup/fake-platform');
 const { createPageSession } = require('./fakes/page-session');
 const { widgets } = require('./unified-page-fixture');
 
-/** Writes per steady frame, at most. */
-const BUDGET = { single: 74, compare: 77 };
+/** Writes per steady frame, at most (74 and 77 before the bar was a component). */
+const BUDGET = { single: 4, compare: 5 };
 
 function viewer(t, tiles) {
   const html = unifiedHtml({ cspSource: 'csp:', uri: (file) => 'u/' + file, base: 'b', loader: 'l.js', nonce: 'N', cfg: {}, folder: true });
   const dom = createDom(/<body[^>]*>([^]*)<\/body>/.exec(html)[1]);
   const { doc, win, $, setRect } = dom;
   win.Event = dom.FakeEvent;
+  // A browser finds an id at once; the fake walks the page, and slows as Preact adds its fields to the nodes it draws.
+  const walk = doc.getElementById.bind(doc);
+  const ids = new Map();
+  doc.getElementById = (id) => {
+    const hit = ids.get(id);
+    if (hit && hit.isConnected && hit.getAttribute('id') === id) return hit;
+    const el = walk(id);
+    if (el) ids.set(id, el);
+    return el;
+  };
   setRect($('stage'), { width: 680, height: 370 });
   setRect($('seek'), { left: 8, top: 640, width: 1000, height: 18 });
   const globals = {
@@ -48,7 +58,7 @@ function viewer(t, tiles) {
   const host = createFakeHost({ clips: engine.clips });
   const session = createPageSession({ host, engine, win });
   ui = VpePlayerUi.create({
-    transport, doc, win, engine, host, widgets: { ...widgets(), VpeRangeDrag: require('../../media/range-drag') },
+    transport, doc, win, engine, host, widgets: widgets(),
     stateApi: require('../../media/player-state'), session, platform: createFakePlatform(),
     initial: { tiles, layout: 'grid' }, prefs: { muted: false }, tickMs: 0,
   });

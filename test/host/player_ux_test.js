@@ -1,6 +1,5 @@
 'use strict';
-// node test/run.js unit --grep player_ux: the bar's A / B buttons and pins (media/ui/barReadouts.ts, the viewer's wiring in
-// media/player-ui.js), the scopes overlay's close button, and the ⚙ / ⓘ panels of media/ui/PlayerPanels.tsx. The viewer's
+// node test/run.js unit --grep player_ux: the bar's A / B buttons and pins (media/ui/PlayerBar.tsx on the page), the scopes overlay's close button, and the ⚙ / ⓘ panels of media/ui/PlayerPanels.tsx. The viewer's
 // gestures over the real markup (seek drag, A–B marks, notices, Escape order, click outside) are
 // test/host/player_ui_test.js and its player_ui_*_test.js modules.
 const { finish } = require('../lib/finish');
@@ -8,6 +7,7 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const Scopes = require('../../media/scopes');
+const { withPage } = require('./unified-page-fixture');
 
 const noop = () => {};
 function element(parent) {
@@ -37,32 +37,24 @@ function element(parent) {
   };
 }
 
-// The [ ] buttons and pin drags: wired in the viewer, and the pressed state follows the range.
+// The [ ] buttons set the range on the page, their pressed state follows it, and the pins take the mouse.
+withPage(({ $, app: { ui } }) => {
+  const pressed = () => [$('setABtn').getAttribute('aria-pressed'), $('setBBtn').getAttribute('aria-pressed')];
+  assert.deepStrictEqual(pressed(), ['false', 'false']);
+  ui.dispatch('seek', 10);
+  $('setABtn').click();
+  assert.deepStrictEqual(pressed(), ['true', 'false'], '[ sets A');
+  ui.dispatch('seek', 20);
+  $('setBBtn').click();
+  assert.deepStrictEqual(pressed(), ['true', 'true'], '] sets B');
+  assert.strictEqual($('abA').hidden || $('abB').hidden, false, 'both pins show');
+  // The A / B buttons show their key letters (like the seek bar's pins), not an icon.
+  assert.deepStrictEqual([$('setABtn').textContent, $('setBBtn').textContent], ['A', 'B']);
+});
 {
-  const attrs = () => { const a = {}; return { a, setAttribute: (k, v) => { a[k] = v; } }; };
-  const btnA = attrs(), btnB = attrs();
-  const ab = require('../../media/abloop').create();
-  const pressedNow = () => { require('../../media/dist/webview-ui').drawRangeButtons(btnA, btnB, ab); return [btnA.a['aria-pressed'], btnB.a['aria-pressed']]; };
-  assert.deepStrictEqual(pressedNow(), ['false', 'false']);
-  ab.set('a', 1, 10);
-  assert.deepStrictEqual(pressedNow(), ['true', 'false']);
-  ab.set('b', 2, 20);
-  assert.deepStrictEqual(pressedNow(), ['true', 'true']);
-  ab.set('a', 5, 50); // the same end again clears it
-  assert.deepStrictEqual(pressedNow(), ['false', 'true']);
-
-  const src = fs.readFileSync(path.join(__dirname, '../../media/player-ui.js'), 'utf8');
-  assert.ok(src.includes('[setABtn, act.setA, true]'), '[ sets A');
-  assert.ok(src.includes('[setBBtn, act.setB, true]'), '] sets B');
-  assert.ok(src.includes('bindAbPins(W.VpeAbLoop, { a: abA, b: abB'), 'the pins can be dragged (shared helper)');
-  assert.ok(src.includes('UI.drawRangeButtons(setABtn, setBBtn, ab)'), 'the buttons follow the range');
   const css = fs.readFileSync(path.join(__dirname, '../../media/player.css'), 'utf8');
   assert.match(css, /\.ab-pin \{[^}]*pointer-events: auto;[^}]*cursor: ew-resize;/, 'pins take the mouse');
   assert.match(css, /@media \(max-width: 640px\) \{\s*#row button\.rng, #row #infoBtn, #row #time #dur \{ display: none; \}/, 'range buttons hide on narrow panes');
-  // The A / B buttons show their key letters (like the seek bar's pins), not an icon.
-  const bar = fs.readFileSync(path.join(__dirname, '../../src/bar.js'), 'utf8');
-  assert.match(bar, /aria-keyshortcuts="A">\$\{rangeLabel\('A'\)\}<\/button>/);
-  assert.match(bar, /aria-keyshortcuts="B">\$\{rangeLabel\('B'\)\}<\/button>/);
 }
 
 {

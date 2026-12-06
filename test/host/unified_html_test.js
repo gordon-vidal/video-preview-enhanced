@@ -142,11 +142,19 @@ const srcsOf = (html, nonce = 'NONCE123') => [...html.matchAll(new RegExp(`<scri
   assert.strictEqual(srcsOf(html).length, UNIFIED_SCRIPTS.length - 1);
 }
 
-{ // The DOM: every id VpePlayerUi.create() requires (need('...') in media/player-ui.js) and the stage parts it and
-  // the tool / lifecycle controllers look up, in one parse of the rendered page (no duplicate ids).
+{ // The DOM: every id VpePlayerUi.create() requires (need('...') in media/player-ui.js), every id the bar looks up in
+  // the markup it takes over (find('...'), BUTTON_IDS and ELEMENT_IDS in media/ui/PlayerBar.tsx) and the stage parts the
+  // controllers look up, in one parse of the rendered page (no duplicate ids).
   const src = fs.readFileSync(path.join(MEDIA, 'player-ui.js'), 'utf8');
-  const required = [...new Set([...src.matchAll(/\bneed\('([\w-]+)'\)/g)].map((m) => m[1]))];
-  assert.ok(required.length >= 10 && required.includes('stage') && required.includes('bar'), 'need() ids found');
+  const bar = fs.readFileSync(path.join(MEDIA, 'ui', 'PlayerBar.tsx'), 'utf8');
+  const idMaps = ['BUTTON_IDS', 'ELEMENT_IDS'].map((name) => new RegExp(String.raw`const ${name}[^=]*= \{([^}]*)\}`).exec(bar)[1]).join(',');
+  const required = [...new Set([
+    ...[...src.matchAll(/\bneed\('([\w-]+)'\)/g)].map((m) => m[1]),
+    ...[...bar.matchAll(/\bfind(?:<\w+>)?\('([\w-]+)'\)/g)].map((m) => m[1]),
+    ...[...idMaps.matchAll(/: '([\w-]+)'/g)].map((m) => m[1]),
+  ])];
+  assert.ok(required.length >= 30 && required.includes('stage') && required.includes('bar') && required.includes('rateReset') && required.includes('volume'),
+    `need() and bar ids found: ${required.length}`);
   const expected = [
     'main', 'stage', 'canvas', 'cells', 'splitter', 'divider', 'subs', 'overlay', 'message', 'hint', 'action',
     'playFlash', 'toast', 'notice', 'noticeText', 'noticeAction', 'noticeSettings', 'noticeHide', 'noticeClose',

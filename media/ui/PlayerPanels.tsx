@@ -142,6 +142,8 @@ export interface PlayerPanelsOptions {
   readonly signal?: AbortSignal;
   readonly onShow?: () => void;
   readonly onHide?: () => void;
+  /** Draws an opener's open state; without it the panels write aria-expanded and the open class themselves. */
+  readonly markOpen?: (button: HTMLElement, open: boolean) => void;
 }
 
 const PEEK_MS = 1500;
@@ -422,8 +424,10 @@ export class PlayerPanels {
     const b = this.buttons;
     const view = this.page;
     const opener = this.opener;
+    const mark = this.env.markOpen;
     const set = (el: HTMLElement | null | undefined, on: boolean) => {
       if (!el) return;
+      if (mark) { mark(el, on); return; }
       el.setAttribute('aria-expanded', String(on));
       el.classList.toggle('open', on);
     };

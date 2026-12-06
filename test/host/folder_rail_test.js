@@ -12,7 +12,7 @@ const R = require('../../src/folder-rail');
 const RailPage = { ...require('../../media/dist/session-core'), nearEdge: require('../../media/dist/webview-ui').nearEdge };
 const Autoplay = require('../../media/autoplay');
 const { folderRailHtml } = require('../../src/folder-rail-html');
-const { barHtml } = require('../../src/bar');
+const { barHtml } = require('../../media/dist/bar-html');
 const { unifiedHtml } = require('../../src/unified-html');
 const { load, webviewConfig } = require('./mock_vscode');
 
