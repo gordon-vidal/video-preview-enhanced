@@ -84,7 +84,7 @@ const srcsOf = (html, nonce = 'NONCE123') => [...html.matchAll(new RegExp(`<scri
   for (const consumer of ['thumbs.js', 'codec-utils.js', 'engine.js', 'frame-player.js', 'player-engine-adapter.js']) {
     before('dist/playback-core.js', consumer);
   }
-  assert.ok(!UNIFIED_SCRIPTS.includes('compare-sync.js'), 'the old Compare lockstep is gone (player-unified.js holdLagging)');
+  assert.ok(!UNIFIED_SCRIPTS.includes('compare-sync.js'), 'the old Compare lockstep is gone (media/page/ holdLagging)');
   // The session's signals runtime is the one the UI bundle reuses (tools/signals-shared.mjs); both before player-ui.js.
   before('dist/session-core.js', 'dist/webview-ui.js');
   before('dist/session-core.js', 'player-ui.js');
@@ -102,13 +102,13 @@ const srcsOf = (html, nonce = 'NONCE123') => [...html.matchAll(new RegExp(`<scri
 }
 
 { // entryScript: the boot script loads last; without one the page ends with the engine adapter.
-  const html = unifiedHtml(input({ entryScript: 'player-unified.js' }));
+  const html = unifiedHtml(input({ entryScript: 'dist/page-entry.js' }));
   const srcs = srcsOf(html);
-  assert.deepStrictEqual(srcs, [...UNIFIED_SCRIPTS, 'player-unified.js']);
+  assert.deepStrictEqual(srcs, [...UNIFIED_SCRIPTS, 'dist/page-entry.js']);
   for (const name of ['player-subs.js', 'player-tool-hosts.js', 'player-probe.js']) {
-    assert.ok(srcs.indexOf(name) >= 0 && srcs.indexOf(name) < srcs.indexOf('player-unified.js'), name);
+    assert.ok(srcs.indexOf(name) >= 0 && srcs.indexOf(name) < srcs.indexOf('dist/page-entry.js'), name);
   }
-  assert.ok(!unifiedHtml(input()).includes('player-unified.js'));
+  assert.ok(!unifiedHtml(input()).includes('dist/page-entry.js'));
 }
 
 { // The decoder's files download before the scripts and styles load; image sequences have no decoder.

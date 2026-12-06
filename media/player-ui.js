@@ -2479,48 +2479,42 @@
   }
 
   /** @typedef {ReturnType<typeof create>} DesktopApi */
-  /** @typedef {Omit<Parameters<typeof create>[0], 'doc' | 'inputAdapter' | 'session'>} DesktopShellEnv */
-
-  /** @param {DesktopShellEnv} env @returns {import('./ui/ViewShell').ViewShell<DesktopApi, PageSession>} */
-  function desktopShell(env) {
-    return {
-      mount(root, context) {
-        const doc = root.ownerDocument;
-        const stage = doc.getElementById('stage');
-        if (!stage || !root.contains(stage)) throw new Error('player-ui: #stage is not under the mount root');
-        const ui = create({ ...env, doc, inputAdapter: context.input, session: context.session, signal: context.scope.signal });
-        context.scope.onDispose(() => ui.dispose());
-        return { api: ui };
-      },
-    };
-  }
+  /**
+   * What the desktop view still needs beyond the page view context; the composition root builds it.
+   * @typedef {Omit<Parameters<typeof create>[0], 'doc' | 'session' | 'platform' | 'signal'>} DesktopLegacyInputs
+   */
+  /** @typedef {import('./ui/view-mount').PageViewHandle & { readonly api: DesktopApi }} DesktopViewHandle */
 
   /**
-   * @param {Parameters<typeof create>[0]} env `session`: the composition root's, lent to every mount.
-   * @param {HTMLElement} [root]
-   * @returns {import('./ui/ViewShell').ShellHost<DesktopApi, PageSession>}
+   * The desktop view's PageViewMount: `legacy` carries what the context does not; each call mounts once.
+   * @param {DesktopLegacyInputs} legacy
+   * @returns {(ctx: import('./ui/view-mount').PageViewContext) => DesktopViewHandle}
    */
-  function mountDesktop(env, root) {
-    const win = /** @type {any} */ (env.win || env.doc.defaultView || globalThis);
-    const W = /** @type {any} */ ({ VpeWebviewUi: win.VpeWebviewUi, ...(env.widgets || {}) });
-    const UiB = W.VpeWebviewUi;
-    if (!UiB || typeof UiB.ShellHost !== 'function') throw new Error('player-ui: ShellHost (media/dist/webview-ui.js) is required');
-    if (!env.session) throw new Error('player-ui: env.session is required (the composition root builds it)');
-    const { doc, inputAdapter, session, ...shellEnv } = env;
-    const view = new UiB.ShellHost(desktopShell(shellEnv), {
-      timers: win,
-      session,
-      createInput: () => inputAdapter || new UiB.DesktopInputAdapter(),
-    });
-    view.mount(root || doc.body);
-    return view;
+  function mountDesktop(legacy) {
+    return (ctx) => {
+      const doc = ctx.root.ownerDocument;
+      const stage = doc.getElementById('stage');
+      if (!stage || !ctx.root.contains(stage)) throw new Error('player-ui: #stage is not under the mount root');
+      // create() checks for PageSession's plan (watchPlan): the context names only its ISessionController side.
+      const session = /** @type {PageSession} */ (/** @type {unknown} */ (ctx.session));
+      const ui = create({ ...legacy, doc, session, platform: ctx.platform, signal: ctx.scope.signal });
+      let mounted = true;
+      return {
+        api: ui,
+        dispose() {
+          if (!mounted) return;
+          mounted = false;
+          ui.dispose();
+        },
+      };
+    };
   }
 
   const api = {
     HOST_COMMANDS, PICTURE_MODES, TIME_MODE_NAMES, pickVideoMessage, defaultPrefs, nextTimeMode,
     formatTime, stepBy, copyInfoText,
     createFolderRail, goNeighbour, spotlightRatioAt, spotlightKeyRatio, splitKeyRatio, splitRatioAt,
-    applyHostMessage, compareRows, create, desktopShell, mountDesktop, routeHostMessage,
+    applyHostMessage, compareRows, create, mountDesktop, routeHostMessage,
   };
   // checkJs: end
 

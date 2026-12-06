@@ -228,7 +228,7 @@ module.exports = [{
     const problems = [];
     if (loops.length < 3) problems.push(`expected three clock wraps, saw ${loops.length}`);
     // Compare loops as one: every decoder runs with its own loop off and the clock's end wraps them all together (media/
-    // player-unified.js onPlayerEnded: "end of file: loop", then the controller seeks to 0 and plays on). One such end per
+    // media/page/ onEnded: "end of file: loop", then the controller seeks to 0 and plays on). One such end per
     // wrap; a decoder that wrapped on its own would show as a wrap without one.
     const ends = vs.lines.slice(from).filter((l) => /\[compare [^\]]*\] webview: end of file: loop/.test(l)).length;
     if (ends < 3 || ends < loops.length) problems.push(`the clock's end drove ${ends} shared wraps, the report saw ${loops.length}`);

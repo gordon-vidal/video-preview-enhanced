@@ -1,0 +1,76 @@
+import type { ExactRequester, PageConfig, PageDecoder } from './legacy';
+import type { WidgetLookup } from './WidgetLookup';
+
+/** HDR transfers, libav numbers and ffprobe names: PQ, HLG. */
+const HDR_TRC = new Set<unknown>([16, 18, 'smpte2084', 'arib-std-b67']);
+
+export interface ExactFramesDeps {
+  readonly widgets: WidgetLookup;
+  readonly cfg: PageConfig;
+  post(message: { type: string; [field: string]: unknown }): void;
+  toast(text: unknown, ms?: unknown): void;
+  log(line: string): void;
+  player(id: string): PageDecoder | undefined;
+  disposed(): boolean;
+}
+
+/** The host's exact pictures of shown frames (media/exactframe.js), one requester per clip. */
+export class ExactFrames {
+  private readonly requesters = new Map<string, ExactRequester>();
+  private readonly instances = new WeakMap<object, number>();
+  private nextInstance = 1;
+
+  constructor(private readonly deps: ExactFramesDeps) {}
+
+  /** Not HDR: the host refuses it (src/exact_frame.js unsupported()). */
+  usable(p: PageDecoder | null | undefined): p is PageDecoder {
+    const X = this.deps.widgets.get('VpeExact');
+    if (!X || !p || !X.available(p, this.deps.cfg)) return false;
+    const info = p.info || {};
+    return !(info.transcode && info.transcode.hdrTonemap) && !(info.video && HDR_TRC.has(info.video.colorTrc));
+  }
+
+  keyOf(p: PageDecoder): string {
+    return `${this.instanceOf(p)}|${p.gen}|${p.currentFrame?.()}|${p.shownCount || 0}`;
+  }
+
+  grab(id: string, p: PageDecoder | null | undefined, opts?: { notify?: boolean }): unknown {
+    const X = this.deps.widgets.get('VpeExact');
+    if (!X || this.deps.disposed() || !this.usable(p)) return null;
+    let ex = this.requesters.get(id);
+    if (!ex) {
+      const { deps } = this;
+      ex = X.create({
+        page: deps.cfg.page, toast: (text, ms) => deps.toast(text, ms), log: (s) => deps.log(s),
+        // clipId routes the reply back to this controller (routeDecoder).
+        post: (m) => deps.post({ ...m, clipId: id }),
+        onFail: (_k, error) => deps.toast(X.failureText(deps.player(id), error), 4500),
+      });
+      this.requesters.set(id, ex);
+    }
+    return ex.grab(this.keyOf(p), X.shownTime(p), opts);
+  }
+
+  requester(id: string): ExactRequester | undefined {
+    return this.requesters.get(id);
+  }
+
+  /** The one clip with a requester, else null. */
+  only(): string | null {
+    return this.requesters.size === 1 ? [...this.requesters.keys()][0] ?? null : null;
+  }
+
+  invalidate(id: string): void {
+    const ex = this.requesters.get(id);
+    if (!ex) return;
+    this.requesters.delete(id);
+    try { ex.invalidate(); } catch {}
+  }
+
+  // Two paused tiles, or a decoder restarted under the same id, can share gen, frame and shown count.
+  private instanceOf(p: PageDecoder): number {
+    let n = this.instances.get(p);
+    if (n === undefined) { n = this.nextInstance++; this.instances.set(p, n); }
+    return n;
+  }
+}

@@ -3,7 +3,7 @@
 const S = require('../../media/player-state');
 const PUI = require('../../media/player-ui');
 const EngineAdapter = require('../../media/player-engine-adapter');
-const U = require('../../media/player-unified');
+const U = require('../../media/dist/page-entry');
 const { unifiedHtml } = require('../../src/unified-html');
 const { createDom, Element: FakeElement, Node: FakeNode } = require('./fake-dom');
 
@@ -19,6 +19,7 @@ const widgets = () => ({
   CompareGrid: require('../../media/compare-grid'),
   VpeWebviewUi: require('../../media/dist/webview-ui'),
   VpeSession: require('../../media/dist/session-core'),
+  ...require('../lib/page-modules'),
 });
 
 /** Run fn with the browser globals the widgets read directly. */
@@ -77,17 +78,18 @@ const CLIPS = [
  * `engineApi` / `uiApi` replace the production adapter / controller modules. `clock` is the page's injected Clock;
  * `noRaf` boots on a window without animation frames. `clipboard`: the window's navigator.clipboard (with ClipboardItem
  * and Blob), there from the start as in a webview. `beforeBoot(dom)` runs on the page before the boot.
+ * `env`: more boot inputs (a `pixelReader` ...).
  */
 function withPage(fn, {
   cfg = {}, createPlayer = stubPlayer, hostSink = null, engineApi = EngineAdapter, uiApi = PUI, raf = false,
   defaultFactory = false, extraWidgets = {}, createEngine, platform = null, clock: pageClock = null, noRaf = false,
-  clipboard = null, beforeBoot = null,
+  clipboard = null, beforeBoot = null, env = {},
 } = {}) {
   const page = 7;
   const fullCfg = { page, boot: 1, clips: [CLIPS[0]], ...cfg };
   const html = unifiedHtml({
     cspSource: 'vsc-src:', uri: (...p) => `vsc:/media/${p.join('/')}`, base: 'vsc:/build', loader: 'libav-vpe.js',
-    nonce: 'N', cfg: fullCfg, folder: true, entryScript: 'player-unified.js',
+    nonce: 'N', cfg: fullCfg, folder: true, entryScript: 'dist/page-entry.js',
   });
   const dom = createDom(/<body[^>]*>([^]*)<\/body>/.exec(html)[1]);
   dom.setRect(dom.doc.documentElement, { width: 1024, height: 768 });
@@ -125,7 +127,7 @@ function withPage(fn, {
     const app = U.boot({
       doc: dom.doc, win: dom.win, vscode, ...(defaultFactory ? {} : { createPlayer: factory }),
       widgets: { ...widgets(), ...extraWidgets },
-      stateApi: S, engineApi, uiApi, ...(pageClock ? { clock: pageClock } : {}),
+      stateApi: S, engineApi, uiApi, ...(pageClock ? { clock: pageClock } : {}), ...env,
     });
     return settle(() => fn({ ...dom, app, posted, send, made, vscode, frames, rafQueue }), () => app.dispose());
   });

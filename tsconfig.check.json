@@ -46,6 +46,7 @@
     "media/ui/stageView.ts",
     "media/ui/SeekBarMapper.ts",
     "media/ui/ViewShell.ts",
+    "media/ui/view-mount.ts",
     "media/session/PageSession.ts",
     "media/session/StartTarget.ts",
     "media/session/contracts.ts",
@@ -77,8 +78,7 @@
     "media/player-engine-adapter.js",
     "media/player-subs.js",
     "media/player-tool-hosts.js",
-    "media/player-probe.js",
-    "media/player-unified.js"
+    "media/player-probe.js"
   ],
   "exclude": ["media/libav-vpe"]
 }

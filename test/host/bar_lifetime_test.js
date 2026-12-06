@@ -16,6 +16,7 @@ const { createFakeEngine } = require('../../tools/mockup/fake-engine');
 const { createFakeHost } = require('../../tools/mockup/fake-host');
 const { createFakePlatform } = require('../../tools/mockup/fake-platform');
 const { createPageSession } = require('./fakes/page-session');
+const { mountDesktopView } = require('./fakes/desktop-view');
 const { widgets } = require('./unified-page-fixture');
 const { shape } = require('./bar-shape');
 
@@ -54,7 +55,7 @@ function page(t) {
   const host = createFakeHost({ clips: engine.clips });
   const session = createPageSession({ host, engine, win });
   ends.push(() => session.dispose());
-  const view = VpePlayerUi.mountDesktop({
+  const view = mountDesktopView(VpePlayerUi, {
     transport, doc, win, stateApi: S, engine, host, widgets: { ...widgets(), VpeRangeDrag: require('../../media/range-drag') }, session, platform: createFakePlatform(),
     initial: S.createWorkspaceState({ tiles: ['clip-0'] }), prefs: { muted: false }, tickMs: 0,
   });

@@ -387,7 +387,7 @@ ${inlinedScripts}
   }
 
   // The mock-up's demo sound tracks: media/player-ui.js shows none without a decoder, so the harness wraps
-  // the panels the way media/player-unified.js wrapPanels does with the decoder's real streams.
+  // the panels the way media/player-subs.js wrapPanels does with the decoder's real streams.
   const demoTracks = { audio: 'a0' };
   const DEMO_AUDIO = [{ id: 'a0', main: 'English (AAC 2.0)' }, { id: 'a1', main: 'Director Commentary' }];
   function demoPanels(C) {
@@ -414,7 +414,7 @@ ${inlinedScripts}
 
   let lastFrame = null, waitUntil = 0, waitTiles = [], waitRaf = 0;
   let harnessReady = false; // onChange may fire inside create(), before ui$ exists
-  // The page's mount (media/ui/ViewShell.ts): the same start as media/player-unified.js, under the simulated editor.
+  // The page's mount (media/ui/view-mount.ts): the same start as media/page/, under the simulated editor.
   const Session = globalThis.VpeSession;
   const session$ = new Session.PageSession({
     host: new Session.VsCodeHostAdapter({ port: host, ready: 'page', capabilities: { maxVideos: Session.MAX_VIDEOS_LIMIT } }),
@@ -424,14 +424,18 @@ ${inlinedScripts}
     send: (m) => host.post(m),
     clipboard: Session.BrowserImageClipboard.offeredBy(window) ? new Session.BrowserImageClipboard(window) : null,
   });
+  const UiB = globalThis.VpeWebviewUi;
+  const scope$ = new UiB.MountLifetime(window);
+  const surfaces$ = {
+    canvasOf: () => null,
+    clock: UiB.signal({ time: 0, frame: 0, duration: 0, frames: 0, fps: 0, playing: false, bufferedEnd: 0 }),
+    readPixels: async () => null,
+  };
   const view$ = globalThis.VpePlayerUi.mountDesktop({
-    doc: document,
     win: window,
     stateApi: S,
     engine,
     host,
-    session: session$,
-    platform: platform$,
     widgets: {
       VpePanels: demoPanels(globalThis.VpeWebviewUi.PlayerPanels),
       VpeAbLoop: typeof VpeAbLoop !== 'undefined' ? VpeAbLoop : globalThis.VpeAbLoop,
@@ -451,15 +455,15 @@ ${inlinedScripts}
       return mode === 'reduced' || (mode === 'system' && matchMedia('(prefers-reduced-motion: reduce)').matches);
     },
     onChange: (ws, ui) => { chrome(ws, ui); simulateSeekLatency(ws); },
-  }, $('wb'));
-  const ui$ = view$.mounted.api;
+  })({ root: $('wb'), session: session$, platform: platform$, surfaces: surfaces$, scope: scope$ });
+  const ui$ = view$.api;
   engine.unlockAudio = () => ui$.onAudioBlocked('clip-0', false);
   host.connect((m) => globalThis.VpePlayerUi.routeHostMessage(m, { platform: platform$, session: session$, view: ui$ }));
   harnessReady = true;
   globalThis.__vpeMockup = { ui: ui$, view: view$, session: session$, platform: platform$, host, engine };
 
   // A paused seek or step that takes latencySel ms to show its frame, as on a slow remote link: the controller gets
-  // setLoading() every animation frame like media/player-unified.js does, so the real spinner and bar pulse show.
+  // setLoading() every animation frame like media/page/ does, so the real spinner and bar pulse show.
   // The fake engine keeps drawing each tile's previous frame until then (engine.fake.hold), as a decoder keeps its
   // last picture until the new one is decoded; when it passes, the new frame is drawn and the spinner goes.
   function simulateSeekLatency(ws) {

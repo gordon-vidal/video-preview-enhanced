@@ -19,6 +19,7 @@ const { createFakeEngine } = require('../../tools/mockup/fake-engine');
 const { createFakeHost } = require('../../tools/mockup/fake-host');
 const { createFakePlatform } = require('../../tools/mockup/fake-platform');
 const { createPageSession } = require('./fakes/page-session');
+const { mountDesktopView } = require('./fakes/desktop-view');
 const Session = require('../../media/dist/session-core');
 const { buildMockupHtml, SCENARIOS } = require('../../tools/mockup/render');
 
@@ -307,7 +308,7 @@ const fixtureDom = (html = FIXTURE) => {
   if (dom.$('seek')) dom.setRect(dom.$('seek'), { width: 680, height: 4 });
   return dom;
 };
-/** The VS Code page platform over the test's host, as media/player-unified.js builds it. */
+/** The VS Code page platform over the test's host, as media/page/ builds it. */
 const vscodePlatform = (env) => new Session.VsCodePagePlatform({
   port: { post: (m) => env.host.post(m), storage: env.storage || env.host.storage }, timers: env.win, win: env.win,
 });
@@ -826,7 +827,7 @@ const withGlobals = (dom, fn) => {
     const host = createFakeHost({ clips: engine.clips });
     const session = createPageSession({ host, engine, win: dom.win });
     const platform = createFakePlatform();
-    const view = PUI.mountDesktop({ transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets, session,
+    const view = mountDesktopView(PUI, { transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets, session,
       platform, initial: S.createWorkspaceState({ tiles: ['clip-0'] }), tickMs: 42 });
     const live = () => view.mounted.api;
     host.connect((m) => live().onHostMessage(m));
@@ -868,9 +869,9 @@ const withGlobals = (dom, fn) => {
     view.dispose();
     assert.deepStrictEqual(diff(before, listenerCensus(dom)), [], 'dispose leaves nothing');
     assert.throws(() => view.mount(dom.doc.body), /disposed/);
-    assert.throws(() => PUI.mountDesktop({ transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets }),
-      /env\.session is required/, 'the composition root lends the session');
-    assert.throws(() => PUI.mountDesktop({ transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets, session },
+    assert.throws(() => mountDesktopView(PUI, { transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets }),
+      /env\.session must be the page session/, 'the composition root lends the session');
+    assert.throws(() => mountDesktopView(PUI, { transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets, session },
       dom.$('bar')), /#stage is not under the mount root/, 'the legacy DOM must be under the mount root');
     session.dispose();
     assert.strictEqual(dom.win.timers.filter(Boolean).length, 0, 'the page disposes the session: no timer left');
@@ -879,7 +880,7 @@ const withGlobals = (dom, fn) => {
     // An injected adapter lives across mounts: each unmount ends its bindings, the next mount binds it again.
     const inputAdapter = new (require('../../media/dist/webview-ui').DesktopInputAdapter)();
     const session2 = createPageSession({ host, engine, win: dom.win });
-    const view2 = PUI.mountDesktop({ transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets,
+    const view2 = mountDesktopView(PUI, { transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets,
       session: session2, platform: createFakePlatform(), initial: S.createWorkspaceState({ tiles: ['clip-0', 'clip-1'] }),
       tickMs: 42, inputAdapter });
     const live2 = () => view2.mounted.api;
@@ -924,7 +925,7 @@ const withGlobals = (dom, fn) => {
     const engine = { ...createFakeEngine(), draw() {} };
     const host = createFakeHost({ clips: engine.clips });
     const session = createPageSession({ host, engine, win: dom.win });
-    assert.throws(() => PUI.mountDesktop({ transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets, session,
+    assert.throws(() => mountDesktopView(PUI, { transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets, session,
       platform: createFakePlatform(), initial: S.createWorkspaceState({ tiles: ['clip-0'] }), tickMs: 42 }), /#panel/);
     session.dispose();
     const after = listenerCensus(dom);
@@ -987,9 +988,9 @@ const withGlobals = (dom, fn) => {
       platform: createFakePlatform(), initial: S.createWorkspaceState({ tiles: ['clip-0'] }), tickMs: 42 };
     const adopt = session.adoptTab;
     session.adoptTab = () => { throw new Error('adoptTab failed'); };
-    assert.throws(() => PUI.mountDesktop(env), /adoptTab failed/);
+    assert.throws(() => mountDesktopView(PUI, env), /adoptTab failed/);
     session.adoptTab = adopt;
-    const again = PUI.mountDesktop(env);
+    const again = mountDesktopView(PUI, env);
     again.mounted.api.render();
     dom.$('play').click();
     assert.strictEqual(session.transport.peek().playing, true, 'the remount on the same session plays');
@@ -1821,8 +1822,9 @@ for (const key of Object.keys(SCENARIOS)) {
     assert.ok(viewFiles.includes(f), `the check reads media/${f}`);
   }
   const read = (f) => fs.readFileSync(path.join(ROOT, 'media', f), 'utf8');
-  assert.deepStrictEqual(vscodeMentions(read('player-unified.js')).sort(), ['VsCodeHostAdapter', 'VsCodePagePlatform', 'VsCodeWebviewPort'],
-    'on disk it finds those of the composition root (allowed there)');
+  const rootSrc = fs.readdirSync(path.join(ROOT, 'media', 'page')).map((f) => read(`page/${f}`)).join('\n');
+  assert.deepStrictEqual(vscodeMentions(rootSrc).sort(), ['VsCodeHostAdapter', 'VsCodePagePlatform', 'VsCodeWebviewPort'],
+    'on disk it finds those of the composition root (media/page/, allowed there)');
   for (const f of viewFiles) {
     assert.deepStrictEqual(vscodeMentions(read(f)), [], `media/${f} names no VS Code session class: the composition root builds them`);
   }

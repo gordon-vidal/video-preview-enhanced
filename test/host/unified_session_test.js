@@ -67,7 +67,7 @@ const toasts = (posts) => posts.filter((m) => m.type === 'toast').map((m) => m.t
     assert.strictEqual(panel.title, 'b.mp4');
     assert.strictEqual(s.capture, false);
     const html = s.render({ cspSource: 'c:', uri: (...p) => p.join('/'), base: 'b', loader: 'l.js', nonce: 'N', cfg: {} });
-    assert.ok(!/<body class=/.test(html) && /src="player-unified\.js"/.test(html), 'one clip: no body class; the unified boot script');
+    assert.ok(!/<body class=/.test(html) && /src="dist\/page-entry\.js"/.test(html), 'one clip: no body class; the unified boot script');
     assert.strictEqual(panel.webview.html, html);
   }
 

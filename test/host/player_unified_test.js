@@ -1,5 +1,5 @@
 'use strict';
-// node test/run.js unit --grep player_unified: the unified page's entry script (media/player-unified.js) booted on the
+// node test/run.js unit --grep player_unified: the unified page's entry script (media/page/) booted on the
 // strict fake DOM (test/host/fake-dom.js) of the real page (src/unified-html.js), with the real controller, widgets and
 // adapters, a stub vscode and a stub decoder factory. Checks: the start at one video (ready sent, no body.compare),
 // openVideo to two (a second decoder, body.compare), decoder messages to the right decoder and UI messages to the
@@ -9,7 +9,7 @@ const assert = require('assert');
 const S = require('../../media/player-state');
 const PUI = require('../../media/player-ui');
 const EngineAdapter = require('../../media/player-engine-adapter');
-const U = require('../../media/player-unified');
+const U = require('../../media/dist/page-entry');
 const { unifiedHtml } = require('../../src/unified-html');
 const { createDom } = require('./fake-dom');
 const { withPage, withGlobals, widgets, stubPlayer, CLIPS } = require('./unified-page-fixture');
@@ -176,7 +176,7 @@ test('replaceTile makes the new decoder before the controller swaps', () => {
 });
 
 test('pagehide disposes the decoders, the controller and the host adapter', () => {
-  withPage(({ win, app, send, made, posted }) => {
+  withPage(({ win, doc, app, send, made, posted }) => {
     send({ type: 'open' });
     send({ type: 'openVideo', clipId: 'B', compare: true, clip: CLIPS[1] });
     const atHide = posted.length;
@@ -187,7 +187,7 @@ test('pagehide disposes the decoders, the controller and the host adapter', () =
     assert.strictEqual(app.isDisposed(), true);
     assert.ok(made.every((p) => p.disposed), 'every decoder closed');
     assert.strictEqual(app.players.size, 0);
-    assert.strictEqual(app.view.mounted, null, 'the controller is down');
+    assert.strictEqual(doc.getElementById('cells').childNodes.length, 0, 'the controller is down: its cells are gone');
     assert.strictEqual(win.listenerCount('message'), 0, 'the host adapter stopped listening');
     send({ type: 'toast', text: 'late' });
     app.host.post({ type: 'pickVideo' });
@@ -277,10 +277,10 @@ function hookedUiApi() {
     rec,
     api: {
       ...PUI,
-      mountDesktop(env, root) {
+      mountDesktop: (env) => (ctx) => {
         rec.env = env;
-        const view = PUI.mountDesktop(env, root);
-        const ui = view.mounted.api;
+        const view = PUI.mountDesktop(env)(ctx);
+        const ui = view.api;
         const frame = ui.onDecoderFrame;
         ui.onDecoderFrame = (f, id) => { rec.calls.push(['frame', f, id]); frame(f, id); };
         ui.onDecoderEnded = (o) => rec.calls.push(['ended', o]);

@@ -8,7 +8,7 @@
 // Step: { case, only?, skip?, settings?, env?, ffmpeg?, keepState?, timeout? }
 
 // The unified viewer (replaces the old player.js / compare.js pair and their host files).
-const UNIFIED_MEDIA = ['media/player-unified.js', 'media/player-ui.js', 'media/ui/Stage.tsx', 'media/ui/stageView.ts', 'media/player-ui-input.js', 'media/player-state.js'];
+const UNIFIED_MEDIA = ['media/page', 'media/dist/page-entry.js', 'media/player-ui.js', 'media/ui/Stage.tsx', 'media/ui/stageView.ts', 'media/player-ui-input.js', 'media/player-state.js'];
 const UNIFIED_SRC = ['src/unified-viewer.js', 'src/unified-session.js', 'src/unified-html.js'];
 const PLAYER = [...UNIFIED_MEDIA, 'media/debug-probe.js', 'media/ui', 'media/dist/webview-ui.js', 'media/range-drag.js', 'media/modes.js', 'media/timefmt.js', 'media/abloop.js', 'media/autoplay.js', 'media/frame-player.js', 'media/player.css', 'media/dist/bar-html.js'];
 const RAIL = ['media/ui/FolderRailView.ts', 'media/ui/FolderRailList.tsx', 'media/session/FolderRail.ts', 'media/session/FolderRailWire.ts', 'media/session/FolderRailFormat.ts', 'media/folder-rail.css', 'src/folder-rail.js', 'src/folder-rail-html.js', ...UNIFIED_SRC];
@@ -217,7 +217,7 @@ module.exports = [
   {
     name: 'remote-stream-play-during-seek',
     journey: 'Play pressed while a paused seek is still loading (slow link, or the page packets): the bar keeps the target',
-    sources: ['media/engine.js', 'media/player-unified.js', 'media/packet-cache.js', 'src/stream.js'],
+    sources: ['media/engine.js', 'media/page', 'media/packet-cache.js', 'src/stream.js'],
     steps: [{ case: 'remote_stream_play_during_seek' }],
   },
   {

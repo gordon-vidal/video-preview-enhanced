@@ -25,6 +25,7 @@ tsconfig.ui.json
 tsconfig.playback.json
 tsconfig.session.json
 tsconfig.platform.json
+tsconfig.page.json
 tsconfig.host.json
 src/ts/**
 # Type declarations for `npm run typecheck` only: no page or host loads them
@@ -39,6 +40,7 @@ media/ui/**
 media/playback/**
 media/session/**
 media/platform/**
+media/page/**
 
 # Repository-only files (the README, CHANGELOG, LICENSE and THIRD_PARTY_NOTICES ship)
 .editorconfig

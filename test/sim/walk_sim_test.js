@@ -22,7 +22,7 @@ const check = (ok, inv, message, evidence) => { if (!ok) throw new Violation(inv
 const KNOWN_WALK = [];
 
 const clip = (id, fps, frames) => ({ id, name: `${id.toLowerCase()}.mp4`, fps, frames, width: 1280, height: 720 });
-const DEFER_MAX_MS = 8000; // media/player-unified.js: a held target goes out after this even if the seek never landed
+const DEFER_MAX_MS = 8000; // media/page/: a held target goes out after this even if the seek never landed
 
 /** The walk's world, picked by the seed: one video or Compare, timing and latency knobs. */
 const CONFIGS = {

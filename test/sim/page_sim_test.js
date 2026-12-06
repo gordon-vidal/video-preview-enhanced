@@ -960,7 +960,7 @@ test('mount: play, dispose and boot again on the same page; one action per click
     const first = page.app;
     page.reboot();
     assert.ok(first.isDisposed());
-    assert.strictEqual(first.view.mounted, null, 'the old view is unmounted');
+    assert.doesNotThrow(() => first.view.dispose(), 'the old view is down: its handle ends once');
     page.open();
     assert.deepStrictEqual(page.listenerDiff(), bound, 'the new page binds each listener once');
     const before = page.player().edge.filter((e) => e.op === 'play').length;

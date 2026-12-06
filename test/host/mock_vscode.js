@@ -158,7 +158,7 @@ function load({ settings, env, setup, state: sharedState } = {}) {
         if (m && typeof m === 'object' && m.page === undefined && hasCfg) {
           m = { page: webviewConfig(panel.webview).page, ...(m.type === 'ready' ? { boot: 'mock-document' } : {}), ...m };
         }
-        // The page's decoders tag what they send with their clip (media/player-unified.js defaultCreatePlayer).
+        // The page's decoders tag what they send with their clip (media/page/DecoderFactory.ts).
         const clips = hasCfg ? webviewConfig(panel.webview).clips || [] : [];
         if (m && typeof m === 'object' && DECODER_MESSAGES.has(m.type) && m.clipId === undefined && clips.length === 1) {
           m = { ...m, clipId: clips[0].id, key: clips[0].id };

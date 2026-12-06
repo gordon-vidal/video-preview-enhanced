@@ -121,7 +121,7 @@ assert(!page.includes('data-vscode-context') && !page.includes('updateMenuContex
 const { unifiedHtml } = require('../../src/unified-html');
 const html = unifiedHtml({
   cspSource: 'csp:', uri: (...p) => 'u/' + p.join('/'), base: 'b', loader: 'l.js', nonce: 'N', cfg: {}, sequence: true,
-  transport: 'message', debug: false, entryScript: 'player-unified.js',
+  transport: 'message', debug: false, entryScript: 'dist/page-entry.js',
 });
 assert(/<div id="ctxmenu" class="ctxmenu" role="menu"[^>]* hidden><\/div>/.test(html), 'the page has #ctxmenu');
 assert(!html.includes('ctxmenu.js'), 'the menu is in the UI bundle, not a script of its own');

@@ -8,7 +8,7 @@ const path = require('path');
 const vm = require('vm');
 
 const MEDIA = path.join(__dirname, '..', '..', 'media');
-const { deliverToDecoder } = require('../../media/player-unified');
+const { deliverToDecoder } = require('../../media/dist/page-entry');
 const MiB = 1 << 20;
 const PAGE = 7;
 const flush = () => new Promise((r) => setImmediate(r));
@@ -30,7 +30,7 @@ function loadEngine() {
   return ctx;
 }
 
-/** One engine over a fake webview channel; the host the page gives it (media/player-unified.js defaultCreatePlayer). */
+/** One engine over a fake webview channel; the host the page gives it (media/page/DecoderFactory.ts). */
 function setup(fields = {}) {
   const ctx = loadEngine();
   const posted = [];

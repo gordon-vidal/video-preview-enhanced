@@ -3,7 +3,7 @@
 
 const ProdEngine = require('../media/player-engine-adapter.js');
 const PlayerUi = require('../media/player-ui.js');
-const Unified = require('../media/player-unified.js');
+const Unified = require('../media/dist/page-entry');
 const Session = require('../src/unified-session.js');
 const FakeEngine = require('./mockup/fake-engine.js');
 const FakeHost = require('./mockup/fake-host.js');

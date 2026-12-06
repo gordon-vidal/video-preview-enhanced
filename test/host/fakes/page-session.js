@@ -1,5 +1,5 @@
 'use strict';
-// The page session a test's composition root builds, as media/player-unified.js does: the VS Code host adapter over
+// The page session a test's composition root builds, as media/page/ does: the VS Code host adapter over
 // the test's fake host port, the sound through the fake engine, the timers of the fake window.
 const Session = require('../../../media/dist/session-core');
 

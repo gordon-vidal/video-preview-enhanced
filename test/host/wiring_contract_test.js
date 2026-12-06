@@ -16,9 +16,7 @@ const MEDIA = path.join(ROOT, 'media');
 const sourcesIn = (dir, re) => fs.readdirSync(dir).filter((f) => re.test(f))
   .map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n');
 const mediaJs = `${sourcesIn(MEDIA, /\.js$/)}\n${sourcesIn(path.join(MEDIA, 'ui'), /\.tsx?$/)}`;
-const senderSrc = mediaJs + '\n' + fs.readdirSync(path.join(MEDIA, 'session'))
-  .filter((f) => f.endsWith('.ts'))
-  .map((f) => fs.readFileSync(path.join(MEDIA, 'session', f), 'utf8'))
+const senderSrc = [mediaJs, ...['session', 'platform', 'page'].map((dir) => sourcesIn(path.join(MEDIA, dir), /\.ts$/))]
   .join('\n');
 
 { // Every interactive control ID (<button id="...">, <input id="...">, <select id="...">) emitted by unifiedHtml()
@@ -33,7 +31,7 @@ const senderSrc = mediaJs + '\n' + fs.readdirSync(path.join(MEDIA, 'session'))
     canCompare: true,
     compareOpen: false,
     folder: true,
-    entryScript: 'player-unified.js',
+    entryScript: 'dist/page-entry.js',
   });
   const ids = [...html.matchAll(/<(?:button|input|select)\b[^>]*\bid="([^"]+)"/g)].map((m) => m[1]);
   assert.ok(ids.length >= 20, `expected >= 20 interactive controls, found ${ids.length}`);
@@ -41,14 +39,14 @@ const senderSrc = mediaJs + '\n' + fs.readdirSync(path.join(MEDIA, 'session'))
   assert.deepStrictEqual(missing, [], `unwired interactive HTML IDs in unifiedHtml(): ${missing.join(', ')}`);
 }
 
-{ // Every page-to-host message `case '...'` handled by src/unified-session.js must have a sender in media/*.js or media/session/*.ts.
+{ // Every page-to-host message `case '...'` handled by src/unified-session.js must have a sender in media/*.js or media/{session,platform,page}/*.ts.
   const sessionSrc = fs.readFileSync(path.join(ROOT, 'src', 'unified-session.js'), 'utf8');
   const cases = [...new Set([...sessionSrc.matchAll(/case\s+'([a-zA-Z0-9_-]+)'\s*:/g)].map((m) => m[1]))];
   assert.ok(cases.length >= 20, `expected >= 20 session message cases, found ${cases.length}`);
-  // 'readBlock' is sent dynamically by the libav worker bridge; every other case is posted literally from media/*.js or media/session/*.ts.
+  // 'readBlock' is sent dynamically by the libav worker bridge; every other case is posted literally from media/*.js or the TS cores.
   const DYNAMIC_SENDERS = new Set(['readBlock']);
   const missing = cases.filter((c) => !DYNAMIC_SENDERS.has(c) && !new RegExp(`['"]${c}['"]`).test(senderSrc));
-  assert.deepStrictEqual(missing, [], `session message cases with no sender in media/*.js or media/session/*.ts: ${missing.join(', ')}`);
+  assert.deepStrictEqual(missing, [], `session message cases with no sender in media/*.js or media/{session,platform,page}/*.ts: ${missing.join(', ')}`);
 }
 
 { // No mockup-era stubs or demo data left in media/player-ui.js: canExternal is not hardcoded false, and the mock-up's
