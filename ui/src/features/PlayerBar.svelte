@@ -10,7 +10,7 @@
   import Volume1 from '@lucide/svelte/icons/volume-1';
   import Volume2 from '@lucide/svelte/icons/volume-2';
   import VolumeX from '@lucide/svelte/icons/volume-x';
-  import { formatClock, type PlaybackClockSnapshot } from '../lib/clock';
+  import { effectiveDuration, formatClock, type PlaybackClockSnapshot } from '../lib/clock';
   import { ICON_SIZE } from '../lib/icons';
   import { keepKeysLocal } from '../lib/keys';
   import type { ISessionController } from '../lib/session';
@@ -67,7 +67,7 @@
     </IconButton>
 
     <span data-timecode class="min-w-0 flex-1 truncate px-1 font-mono text-[12px] whitespace-nowrap tabular-nums">
-      {formatClock(snap.time)} / {formatClock(snap.duration)}
+      {formatClock(snap.time)} / {formatClock(effectiveDuration(snap))}
     </span>
 
     <Popover label="Volume" side="top" align="center">

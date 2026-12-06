@@ -17,9 +17,18 @@ export const EMPTY_CLOCK: PlaybackClockSnapshot = {
   time: 0, frame: 0, duration: 0, frames: 0, fps: 0, playing: false, bufferedEnd: 0,
 };
 
+/** Duration in seconds, falling back to `frames / fps` when `duration` is missing or non-finite. */
+export function effectiveDuration(snap: PlaybackClockSnapshot): number {
+  if (Number.isFinite(snap.duration) && snap.duration > 0) return snap.duration;
+  if (Number.isFinite(snap.frames) && snap.frames > 0 && Number.isFinite(snap.fps) && snap.fps > 0) {
+    return Math.floor(snap.frames) / snap.fps;
+  }
+  return 0;
+}
+
 const pad2 = (n: number): string => String(n).padStart(2, '0');
 
-/** `m:ss.cc`, or `h:mm:ss.cc` from an hour; cut to whole centiseconds so it never shows a time not reached yet. */
+/** `m:ss.cc`, or `h:mm:ss.cc` from an hour, at centisecond precision. */
 export function formatClock(seconds: number): string {
   const cs = Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds * 100 + 1e-6) : 0;
   const h = Math.floor(cs / 360000);

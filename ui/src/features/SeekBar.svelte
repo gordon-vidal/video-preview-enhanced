@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { ReadonlySignal } from '@preact/signals-core';
-  import { formatClock, type PlaybackClockSnapshot } from '../lib/clock';
+  import { effectiveDuration, formatClock, type PlaybackClockSnapshot } from '../lib/clock';
   import { ARROW_KEYS, EDGE_KEYS, PAGE_KEYS, keepKeysLocal } from '../lib/keys';
   import type { ISessionController, SessionCommand } from '../lib/session';
   import { fromSignal } from '../lib/signal.svelte';
@@ -30,7 +30,7 @@
   const fps = $derived(usable(snap.fps) ? snap.fps : 0);
   const frames = $derived(usable(snap.frames) ? Math.floor(snap.frames) : 0);
   const byFrame = $derived(frames > 0 && fps > 0);
-  const duration = $derived(usable(snap.duration) ? snap.duration : byFrame ? frames / fps : 0);
+  const duration = $derived(effectiveDuration(snap));
   const maxFrame = $derived(Math.max(0, frames - 1));
   const clockTime = $derived(Number.isFinite(snap.time) ? clamp(snap.time, 0, duration) : 0);
   const clockFrame = $derived(Number.isFinite(snap.frame) ? clamp(Math.round(snap.frame), 0, maxFrame) : 0);
@@ -82,8 +82,8 @@
 
   function keyCommand(key: string): SessionCommand | null {
     switch (key) {
-      case 'ArrowRight': case 'ArrowUp': return byFrame ? { type: 'step', frames: 1 } : null;
-      case 'ArrowLeft': case 'ArrowDown': return byFrame ? { type: 'step', frames: -1 } : null;
+      case 'ArrowRight': case 'ArrowUp': return byFrame ? { type: 'step', frames: 1 } : { type: 'skip', seconds: 1 };
+      case 'ArrowLeft': case 'ArrowDown': return byFrame ? { type: 'step', frames: -1 } : { type: 'skip', seconds: -1 };
       case 'PageUp': return { type: 'skip', seconds: PAGE_SECONDS };
       case 'PageDown': return { type: 'skip', seconds: -PAGE_SECONDS };
       case 'Home': return byFrame ? { type: 'seekFrame', frame: 0 } : { type: 'seekTime', seconds: 0 };

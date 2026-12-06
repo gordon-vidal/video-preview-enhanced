@@ -392,6 +392,31 @@ describe('PlayerBar inside the player keyboard routing', () => {
     await expectMuteStillWorks();
   });
 
+  it('PlayerBar clock and SeekBar share effective duration when duration is Infinity', async () => {
+    const { clock, screen } = await mount({ tiles: 1 });
+    clock.value = { time: 2.5, frame: 60, duration: Number.POSITIVE_INFINITY, frames: 240, fps: 24, playing: false, bufferedEnd: 0 };
+    await tick();
+    expect(screen.container.querySelector('[data-timecode]')?.textContent?.trim()).toBe('0:02.50 / 0:10.00');
+    await expect.element(screen.getByRole('slider', { name: 'Seek' })).toHaveAttribute('aria-valuetext', '0:02.50 of 0:10.00');
+  });
+
+  it('seconds-based SeekBar steps by 1 second on arrow keys without leaking to the player', async () => {
+    const { session, clock, screen } = await mount({ tiles: 1 });
+    clock.value = { time: 2.5, frame: 0, duration: 10, frames: 0, fps: 0, playing: false, bufferedEnd: 0 };
+    await tick();
+    const seek = screen.getByRole('slider', { name: 'Seek' });
+    (seek.element() as HTMLElement).focus();
+    await expect.element(seek).toHaveFocus();
+    await userEvent.keyboard('{ArrowRight}{ArrowLeft}{ArrowUp}{ArrowDown}');
+    expect(session.commands).toEqual([
+      { type: 'skip', seconds: 1 }, { type: 'skip', seconds: -1 },
+      { type: 'skip', seconds: 1 }, { type: 'skip', seconds: -1 },
+    ]);
+    expect(dispatched).toEqual([]);
+    expect(reachedDocument).toEqual([]);
+    await expectMuteStillWorks();
+  });
+
   it('ComparePopover keeps its control keys and lets m through', async () => {
     const { session, screen } = await mount({ tiles: 2 });
     const chip = screen.getByRole('button', { name: 'Compare options' });
