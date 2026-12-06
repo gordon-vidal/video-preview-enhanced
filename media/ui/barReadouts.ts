@@ -36,10 +36,10 @@ export function drawStepBadges(badges: ReadonlyArray<HTMLElement | null | undefi
 }
 
 /** The wrapper keeps .dragging so a drag that leaves Mute + slider does not fold the slider under the pointer. */
-export function holdVolumeOpen(input: HTMLElement): void {
+export function holdVolumeOpen(input: HTMLElement, signal?: AbortSignal): void {
   const wrap = input.closest('.vol-wrap');
   const win = input.ownerDocument.defaultView;
-  if (!wrap || !win) return;
+  if (!wrap || !win || signal?.aborted) return;
   const end = () => {
     wrap.classList.remove('dragging');
     win.removeEventListener('pointerup', end, true);
@@ -50,5 +50,6 @@ export function holdVolumeOpen(input: HTMLElement): void {
     wrap.classList.add('dragging');
     win.addEventListener('pointerup', end, true);
     win.addEventListener('pointercancel', end, true);
-  });
+  }, { signal });
+  signal?.addEventListener('abort', end, { once: true });
 }

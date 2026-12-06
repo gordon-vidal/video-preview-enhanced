@@ -1573,7 +1573,7 @@
       });
     }
     volDrag = RangeDrag && volEl ? RangeDrag.bind(volEl) : null;
-    if (volDrag) UI.holdVolumeOpen(volEl);
+    if (volDrag) UI.holdVolumeOpen(volEl, signal);
     cleanups.push(() => { if (seekDrag) seekDrag.stop(); if (volDrag) volDrag.stop(); });
     if (rateReset) {
       listen(rateReset, 'click', (/** @type {MouseEvent} */ e) => {
