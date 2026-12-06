@@ -1,5 +1,5 @@
 'use strict';
-// node test/run.js unit --grep webview_ui_build: the webview UI bundle (ADR 0004 Phase 0). media/dist/webview-ui.js is
+// node test/run.js unit --grep webview_ui_build: the webview UI bundle (ADR 0004). media/dist/webview-ui.js is
 // built from media/ui/ by tools/build-ui.js, committed, and loaded by the unified page and the mockup harness. It
 // must be current, run in a bare browser-like context (no node_modules, no require) and expose VpeWebviewUi.
 const { finish } = require('../lib/finish');

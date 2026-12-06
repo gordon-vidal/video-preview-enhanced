@@ -1,5 +1,5 @@
 'use strict';
-// node test/host/player_text_test.js: the player's panel and bar helpers (media/ui/playerText.ts, barReadouts.ts, toast.ts): speed clamp and
+// node test/host/player_text_test.js: the player's panel and bar helpers (media/ui/playerText.ts, toast.ts): speed clamp and
 // step, jump-size names, the shortcuts sheet following the jump sizes, and the "About this video"
 // facts in plain words for a native ffmpeg file and a WebAssembly file.
 const { finish } = require('../lib/finish');
@@ -75,26 +75,6 @@ const C = require('../../media/dist/webview-ui');
   assert.strictEqual(element.playing, true);
   assert.ok(animations[0].cancelled);
   assert.deepStrictEqual(animations[1].frames.opacity, [1, 1, 0]);
-}
-
-// Both pins are independent of the band, which is shown only with two endpoints.
-{
-  const band = { style: {}, classList: { toggle: (name, on) => { band[name] = on; } } };
-  const a = { style: {} }, b = { style: {} };
-  const ab = require('../../media/abloop').create();
-  const draw = () => C.drawRangeMarks(band, a, b, ab.marks(10));
-  ab.set('a', 1, 1);
-  draw();
-  assert.deepStrictEqual([band['has-range'], a.hidden, b.hidden, a.style.left], [false, false, true, '10%']);
-  ab.set('b', 10, 10);
-  draw();
-  assert.deepStrictEqual([band['has-range'], b.hidden, b.style.left, band.style.width], [true, false, '100%', '90%']);
-  ab.set('a', 1, 1);
-  draw();
-  assert.deepStrictEqual([band['has-range'], a.hidden, b.hidden], [false, true, false]);
-  ab.clear();
-  draw();
-  assert.deepStrictEqual([band.hidden, a.hidden, b.hidden], [true, true, true]);
 }
 
 // Speed: 0.25–4× in steps of 0.05 (the time stretch's range: the sound always keeps playing).
@@ -203,7 +183,7 @@ finish('player_text_test: ok');
   assert.match(tips('jump', 'frame').fwdLabel, /^Forward one frame/);
 }
 
-// Step size badge: the tab's pick wins over the setting; badges and amounts for each size; the default is quiet.
+// Step size: the tab's pick wins over the setting; badges and amounts for each size.
 {
   const p = (stepSize, stepButtons = 'frame', ctrl = 10) => ({ stepSize, stepButtons, jump: { arrow: 5, shift: 1, ctrl } });
   assert.deepStrictEqual(C.STEP_SIZES, ['frame', 'frames5', 1, 5, 10]);
@@ -216,11 +196,5 @@ finish('player_text_test: ok');
   assert.strictEqual(C.stepTips(p('frames5')).backLabel, 'Back 5 frames');
   assert.strictEqual(C.stepTips(p(5)).fwdLabel, 'Forward 5 s');
   assert.strictEqual(C.stepTips(p('frame', 'jump')).back, 'Previous frame  ,', 'picking 1 frame overrides stepButtons: jump');
-  const badge = () => ({ dataset: {}, attrs: {}, textContent: '', title: '', setAttribute(k, v) { this.attrs[k] = v; } });
-  const [a, b] = [badge(), badge()];
-  C.drawStepBadges([a, b], 'frame');
-  assert.deepStrictEqual([a.textContent, a.dataset.default, b.attrs['aria-label']], ['1f', '1', 'Step size: 1 frame']);
-  C.drawStepBadges([a, b], 10);
-  assert.deepStrictEqual([b.textContent, b.dataset.default, a.title], ['10s', '0', 'Step size: 10 s. Click to change']);
 }
 

@@ -142,11 +142,29 @@ const srcsOf = (html, nonce = 'NONCE123') => [...html.matchAll(new RegExp(`<scri
   assert.strictEqual(srcsOf(html).length, UNIFIED_SCRIPTS.length - 1);
 }
 
-{ // The DOM: every id VpePlayerUi.create() requires (need('...') in media/player-ui.js) and the stage parts it and
-  // the tool / lifecycle controllers look up, in one parse of the rendered page (no duplicate ids).
+{ // The DOM: every id VpePlayerUi.create() requires (need('...') in media/player-ui.js) and the stage parts the
+  // controllers look up, in one parse of the rendered page (no duplicate ids); and the bar mounts over its markup
+  // (media/ui/PlayerBar.tsx refuses a page that lacks a node it draws).
   const src = fs.readFileSync(path.join(MEDIA, 'player-ui.js'), 'utf8');
   const required = [...new Set([...src.matchAll(/\bneed\('([\w-]+)'\)/g)].map((m) => m[1]))];
-  assert.ok(required.length >= 10 && required.includes('stage') && required.includes('bar'), 'need() ids found');
+  assert.ok(required.includes('stage') && required.includes('bar'), `need() ids found: ${required.length}`);
+  const mountBar = (dom) => {
+    const { Element, Node } = require('./fake-dom');
+    const { PlayerBar, DesktopInputAdapter } = require('../../media/dist/webview-ui');
+    const globals = { document: dom.doc, window: dom.win, Element, HTMLElement: Element, Node };
+    const saved = Object.fromEntries(Object.keys(globals).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
+    Object.assign(globalThis, globals);
+    const input = new DesktopInputAdapter();
+    try {
+      PlayerBar.mount({
+        root: dom.$('bar'), win: dom.win, input, picture: require('../../media/picture'), rangeDrag: require('../../media/range-drag'),
+        format: { clock: String, timecode: String }, actions: new Proxy({}, { get: () => () => false }),
+      }).dispose();
+    } finally {
+      input.dispose();
+      for (const [k, d] of Object.entries(saved)) { if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; }
+    }
+  };
   const expected = [
     'main', 'stage', 'canvas', 'cells', 'splitter', 'divider', 'subs', 'overlay', 'message', 'hint', 'action',
     'playFlash', 'toast', 'notice', 'noticeText', 'noticeAction', 'noticeSettings', 'noticeHide', 'noticeClose',
@@ -156,8 +174,10 @@ const srcsOf = (html, nonce = 'NONCE123') => [...html.matchAll(new RegExp(`<scri
   for (const folder of [false, true]) {
     const html = unifiedHtml(input({ folder }));
     const body = /<body[^>]*>([^]*)<\/body>/.exec(html)[1];
-    const { $ } = createDom(body);
+    const dom = createDom(body);
+    const { $ } = dom;
     for (const id of [...required, ...expected]) assert.ok($(id), `#${id} (folder: ${folder})`);
+    assert.doesNotThrow(() => mountBar(dom), `the bar mounts (folder: ${folder})`);
     assert.strictEqual(!!$('rail'), folder, 'the folder rail only for a file in a folder');
     assert.strictEqual(!!$('folderCap'), folder, 'the folder capsule only for a file in a folder');
     const ids = [...body.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);

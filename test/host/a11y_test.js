@@ -88,7 +88,7 @@ assert.match(ladder[4][1], /\.vol-wrap \{ display: none; \}/, 'below 320 px Mute
 // fold-out tab in the Tab order while the capsule is hidden, so the keyboard can still open the rail below 720 px).
 {
   const { folderRailHtml } = require('../../src/folder-rail-html');
-  const { barHtml } = require('../../src/bar');
+  const { barHtml } = require('../../media/dist/bar-html');
   const rail = folderRailHtml();
   assert.match(rail, /<button id="railOpenTab"[^>]*aria-label="Open folder rail"/);
   assert.match(rail, /<aside id="rail"[^>]*aria-label="Folder"/);

@@ -1,0 +1,42 @@
+'use strict';
+const { finish } = require('../lib/finish');
+const assert = require('assert');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const HOOK = path.join(__dirname, '..', '..', 'tools', 'hooks', 'block-visible-launch.js');
+
+function guard(command) {
+  const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ tool_input: { command } }), encoding: 'utf8' });
+  return { blocked: r.status === 2, status: r.status, message: r.stderr };
+}
+
+for (const command of [
+  'node test/run.js unit --grep launch_guard',
+  'node test/vscode/run.js',
+  'git status',
+  'npm run verify:fast',
+  'node tools/check-personal-data.js',
+]) assert.strictEqual(guard(command).status, 0, `allowed: ${command}`);
+
+for (const command of ['code .', 'start https://example.com', 'Start-Process msedge', 'cmd /c code .']) {
+  const r = guard(command);
+  assert.ok(r.blocked, `blocked: ${command}`);
+  assert.match(r.message, /visible VS Code window or a browser/);
+}
+
+for (const [command, name] of [
+  ['node test/host/player_state_test.js', 'player_state'],
+  ['cd x && node --trace-warnings .\\test\\host\\scenario_map_test.js', 'scenario_map'],
+  ['node C:/repo/test/host/fake-dom.js', 'fake-dom'],
+]) {
+  const r = guard(command);
+  assert.ok(r.blocked, `blocked bare host test: ${command}`);
+  assert.ok(r.message.includes(`node test/run.js unit --grep ${name}`), r.message);
+  assert.doesNotMatch(r.message, /visible VS Code/);
+}
+
+assert.strictEqual(guard('node test/engine/unit.js').status, 0, 'only test/host is guarded');
+assert.strictEqual(spawnSync(process.execPath, [HOOK], { input: 'not json' }).status, 0, 'bad input: no opinion');
+
+finish('launch guard: visible launches and bare host tests blocked, runner and tools allowed');

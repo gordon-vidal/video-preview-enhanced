@@ -57,18 +57,6 @@
   const nextTimeMode = (/** @type {number} */ m) => /** @type {import('./session/contracts').TimeMode} */ (((Number(m) || 0) + 1) % 3);
 
   /**
-   * @param {{ f: number, t: number, dur: number, fps: number, nFrames: number, mode: number, live?: boolean,
-   *   fmtClock: (s: number) => string, fmtTimecode: (f: number, fps: number) => string }} o
-   * @returns {{ now: string, dur: string }}
-   */
-  function timeReadout(o) {
-    if (o.live) return { now: o.fmtClock(o.t), dur: '· LIVE' };
-    if (o.mode === 1 && o.fps) return { now: o.fmtTimecode(o.f, o.fps), dur: `/ ${o.fmtTimecode(o.nFrames, o.fps)}` };
-    if (o.mode === 2) return { now: `frame ${o.f + 1}`, dur: `/ ${o.nFrames || '?'}` };
-    return { now: o.fmtClock(o.t), dur: `/ ${o.fmtClock(o.dur)}` };
-  }
-
-  /**
    * @param {number} frame
    * @param {number} fps
    * @param {number} mode
@@ -94,19 +82,6 @@
   }
 
   /**
-   * Uses the `onclick` property: a page swaps one handler later, and Node tests call onclick().
-   * @param {[any, () => void, boolean?][]} entries
-   * @param {(el: any, fn: (e?: any) => void) => void} [on]
-   */
-  function bindButtons(entries, on) {
-    for (const [el, run, stop] of entries) {
-      if (!el) continue;
-      const fn = stop ? (/** @type {any} */ e) => { if (e && e.stopPropagation) e.stopPropagation(); run(); } : () => run();
-      if (on) on(el, fn); else el.onclick = fn;
-    }
-  }
-
-  /**
    * @param {any} text the step helpers of media/ui/playerText.ts
    * @param {any} prefs
    * @param {number} dir
@@ -115,77 +90,6 @@
   function stepBy(text, prefs, dir, go) {
     const a = text.stepAmount(text.stepSizeOf(prefs));
     if (a.n) go.step(dir * a.n); else go.skip(dir * a.s);
-  }
-
-  /**
-   * @param {any[]} badges
-   * @param {(badge: any) => void} open
-   * @param {(el: any, type: string, fn: (e: any) => void) => void} [listen]
-   */
-  function bindStepBadges(badges, open, listen) {
-    for (const b of badges) {
-      if (!b) continue;
-      const fn = (/** @type {any} */ e) => { e.stopPropagation(); open(b); };
-      if (listen) listen(b, 'click', fn); else b.addEventListener('click', fn);
-    }
-  }
-
-  /** @param {{ f: number, t: number }} snap @param {number} n frames @param {number} dur seconds */
-  const pinPercent = (snap, n, dur) => (n > 1 ? snap.f / (n - 1) * 100 : dur ? snap.t / dur * 100 : 0);
-
-  /**
-   * @param {any} VpeAbLoop
-   * @param {{ a: any, b: any, seek: any, tip?: any }} els
-   * @param {{ ready: () => boolean, n: () => number, fps: () => number, dur: () => number,
-   *   mapper?: import('./ui/SeekBarMapper').SeekBarMapper,
-   *   tipLabel: (snap: { f: number, t: number }) => string,
-   *   commit: (which: 'a' | 'b', snap: { f: number, t: number }) => void, end: () => void, signal?: AbortSignal }} src
-   */
-  function bindAbPins(VpeAbLoop, els, src) {
-    const mapper = src.mapper || null;
-    for (const which of /** @type {('a' | 'b')[]} */ (['a', 'b'])) {
-      const pin = els[which];
-      if (!pin) continue;
-      VpeAbLoop.bindPin(pin, which, {
-        signal: src.signal,
-        rect: () => els.seek.getBoundingClientRect(),
-        n: () => (src.ready() ? src.n() : 0),
-        fps: () => (src.ready() ? src.fps() : 0),
-        dur: () => (src.ready() ? src.dur() : 0),
-        ...(mapper ? {
-          mapPointer: (/** @type {number} */ clientX, /** @type {{ left: number, width: number }} */ rect) => {
-            if (!src.ready()) return { f: 0, t: 0, percent: 0 };
-            const pt = mapper.fromClientX(clientX, rect, { frames: src.n(), fps: src.fps(), duration: src.dur() });
-            return pt ? { f: pt.frame ?? 0, t: pt.time, percent: pt.percent } : { f: 0, t: 0, percent: 0 };
-          },
-        } : {}),
-        move(/** @type {string} */ w, /** @type {{ f: number, t: number, percent?: number }} */ snap, /** @type {number} */ clientX) {
-          if (!src.ready()) return;
-          const n = src.n();
-          const pct = typeof snap.percent === 'number' ? snap.percent : pinPercent(snap, n, src.dur());
-          pin.style.left = `${pct}%`;
-          if (!els.tip) return;
-          const r = els.seek.getBoundingClientRect();
-          els.tip.textContent = `${w.toUpperCase()} ${src.tipLabel(snap)}${n ? ` · #${snap.f + 1}` : ''}`;
-          const tipX = mapper ? mapper.clampTipX(clientX - r.left, r.width) : Math.max(30, Math.min(r.width - 30, clientX - r.left));
-          els.tip.style.left = `${tipX}px`;
-          els.tip.hidden = false;
-        },
-        commit(/** @type {'a' | 'b'} */ w, /** @type {{ f: number, t: number }} */ snap) {
-          if (src.ready()) src.commit(w, snap);
-        },
-        end: () => src.end(),
-      });
-    }
-  }
-
-  /** @param {any} btn @param {any} VpePicture @param {string} mode @param {string} [scope] */
-  function pictureButton(btn, VpePicture, mode, scope) {
-    if (!btn) return;
-    const nx = VpePicture.next(mode);
-    btn.dataset.mode = mode;
-    btn.title = `Picture size: ${VpePicture.name(mode)} (${VpePicture.WORDS[mode]})${scope ? `, ${scope}` : ''}. Click for ${VpePicture.name(nx)}  Z`;
-    btn.setAttribute('aria-label', `Picture size: ${VpePicture.name(mode)}. Next: ${VpePicture.name(nx)}`);
   }
 
   /** @param {{ title: string, sub: string, rows: string[][] }} d */
@@ -407,34 +311,7 @@
     const stageEl = need('stage'), barEl = need('bar');
     const cellsEl = $('cells') || stageEl.appendChild(Object.assign(doc.createElement('div'), { id: 'cells' }));
     const splitterEl = $('splitter'), dividerEl = $('divider');
-    const seekEl = need('seek'), nowEl = $('now'), durEl = $('dur'), timeEl = $('time'), tipEl = $('tip');
-    const timeLetterEl = $('timeLetter')
-      || (timeEl && nowEl && nowEl.parentNode === timeEl ? timeEl.insertBefore(doc.createElement('span'), nowEl) : null);
-    if (timeLetterEl) {
-      timeLetterEl.setAttribute('id', 'timeLetter');
-      timeLetterEl.className = 'who';
-      timeLetterEl.setAttribute('aria-hidden', 'true');
-    }
-    const tracksBtn = $('tracks'), cmpBtn = need('startCompareBtn');
-    const playBtn = need('play'), prevBtn = need('prev'), nextBtn = need('next');
-    const prevSize = $('prevSize'), nextSize = $('nextSize');
-    const muteBtn = $('mute'), volEl = $('volume'), rateBtn = $('rate'), rateReset = $('rateReset');
-    const cogBtn = need('cog'), infoBtn = need('infoBtn'), picBtn = $('picBtn'), fullBtn = $('full');
-    const setABtn = $('setABtn'), setBBtn = $('setBBtn'), abMarks = $('abMarks'), abA = $('abA'), abB = $('abB');
     const tileMenuEl = $('menu') || doc.body.appendChild(Object.assign(doc.createElement('div'), { id: 'menu', hidden: true }));
-
-    const cmpGroupEl = $('cmpGroup');
-    const barButton = (/** @type {string} */ id) => {
-      let b = $(id);
-      if (!b) { b = doc.createElement('button'); b.id = id; b.hidden = true; }
-      return b;
-    };
-    const spotBtn = barButton('spotlightBtn');
-    const gridBtn = barButton('gridBtn');
-    const splitBtn = barButton('splitBtn');
-    const swapBtn = barButton('swapBtn');
-    const syncBtn = barButton('syncBtn');
-    const cmpPanelBtn = barButton('cmpBtn');
 
     /** @type {(() => void)[]} */
     const cleanups = [];
@@ -457,6 +334,50 @@
     /** @type {import('./ui/DesktopInputAdapter').IInputAdapter} */
     const inputAdapter = env.inputAdapter || new W.VpeWebviewUi.DesktopInputAdapter();
     cleanups.push(() => inputAdapter.dispose());
+    /** @type {Record<import('./ui/barView').BarButton, (button: HTMLElement) => void>} */
+    const barPress = {
+      capture: () => act.capture(), split: () => act.layout(tab().layout === 'split' ? 'grid' : 'split'),
+      spotlight: () => act.layout('spotlight'), grid: () => act.layout('grid'), swap: () => act.swap(), sync: () => act.sync(),
+      comparePanel: (b) => controls.toggle('cmp', b), play: () => act.playPause(), prev: () => act.stepButton(-1),
+      next: () => act.stepButton(1), prevSize: (b) => controls.toggle('step', b), nextSize: (b) => controls.toggle('step', b),
+      mute: () => act.mute(), time: () => act.cycleTime(), setA: () => act.setA(), setB: () => act.setB(),
+      remoteLive: (b) => controls.toggle('transcode', b), tracks: (b) => controls.toggle('subs', b), info: () => act.info(),
+      rate: (b) => controls.toggle('speed', b), rateReset: () => act.rateSet(1), settings: (b) => controls.toggle('main', b),
+      picture: () => act.cyclePicture(), fullscreen: () => act.fullscreen(),
+    };
+    const bar = W.VpeWebviewUi.PlayerBar.mount({
+      root: barEl, win, input: inputAdapter, picture: W.VpePicture,
+      rangeDrag: W.VpeRangeDrag || null,
+      format: {
+        clock: (sec) => clockText(sec),
+        timecode: (f, rate) => (W.VpeTime ? W.VpeTime.fmtTimecode(f, rate) : String(f)),
+      },
+      thumbnails: typeof engine.thumbnail === 'function' ? {
+        show: (sec, canvas, scrubbing) => /** @type {any} */ (engine).thumbnail(tab().clockId || tab().tiles[0], sec, canvas, scrubbing),
+        leave: (immediate) => { if (typeof engine.thumbnailLeave === 'function') engine.thumbnailLeave(immediate); },
+      } : null,
+      actions: {
+        press: (name, button) => barPress[name](button),
+        sibling: (dir) => (dir < 0 ? act.prevVideo() : act.nextVideo()),
+        volume: (v) => act.volume(v),
+        volumeWheel: (dir) => {
+          if (!hasAudio(tab().soundId)) return false;
+          act.volumeStep(dir * 0.05);
+          return true;
+        },
+        rateWheel: (dir, fine) => {
+          if (fine) setRate(prefs.rate + dir * UI.SPEED_STEP);
+          else setRate(UI.presetRate(prefs.rate, dir));
+          controls.peek('speed', bar.el.rate);
+        },
+        seek: (f) => act.seek(f),
+        seekPreview: () => render({ skipCells: true }),
+        seekFinish: () => render(),
+        setMark: (which, f) => act.setMarkAt(which, f),
+        markEnd: () => render(),
+      },
+    });
+    cleanups.push(() => bar.dispose());
     const listen = (/** @type {any} */ target, /** @type {string} */ type, /** @type {any} */ fn, /** @type {any} */ opts) => {
       target.addEventListener(type, fn, opts);
       cleanups.push(() => target.removeEventListener(type, fn, opts));
@@ -495,10 +416,9 @@
     /** @type {any} */ let subsSettings = null;
     /** @type {import('./ui/FrameCapture').FrameCapture | null} */ let frameExport = null;
     /** @type {{ onHostMessage(msg: any, ctx: { started?: boolean }): boolean, isShown(): boolean, hide(): void } | null} */ let overlay = null;
-    const liveChipEl = $('remoteLiveBtn');
     /** @param {string} text @param {number} [ms] */
     const showToast = (text, ms) => {
-      if (notices && notices.shouldSuppressToast(text, { liveChipVisible: !!(liveChipEl && !liveChipEl.hidden) })) return;
+      if (notices && notices.shouldSuppressToast(text, { liveChipVisible: !bar.el.remoteLive.hidden })) return;
       rawToast(text, ms);
     };
     /** @param {string} text @param {number} [ms] */
@@ -566,8 +486,6 @@
         }),
       });
     };
-    /** @type {any} */ let seekDrag = null;
-    /** @type {any} */ let volDrag = null;
     let disposed = false;
     const tab = () => S.getTab(ws);
     const fps = () => tab().fps || 24;
@@ -1083,7 +1001,11 @@
       bar: barEl,
       onShow: () => { if (ctxMenu) ctxMenu.close(false); if (tileMenu) tileMenu.close(); },
       onHide: () => { if (subs) subs.endPreview(); renderSubs(); },
-      buttons: { cog: cogBtn, info: infoBtn, rate: rateBtn, tracks: tracksBtn, cmp: cmpPanelBtn, stepPrev: prevSize, stepNext: nextSize, remoteLive: liveChipEl },
+      buttons: {
+        cog: bar.el.settings, info: bar.el.info, rate: bar.el.rate, tracks: bar.el.tracks, cmp: bar.el.comparePanel,
+        stepPrev: bar.el.prevSize, stepNext: bar.el.nextSize, remoteLive: bar.el.remoteLive,
+      },
+      markOpen: (el, open) => bar.setOpen(el, open),
       views: cmpViews,
       get: () => {
         const t = tab();
@@ -1105,7 +1027,7 @@
           tools: [
             ...(isUrl ? [] : [
               isMulti
-                ? { id: 'compare', label: 'Compare', note: `${t.tiles.length} videos`, on: true, keepOpen: true, run: () => controls.show('cmp', cmpPanelBtn) }
+                ? { id: 'compare', label: 'Compare', note: `${t.tiles.length} videos`, on: true, keepOpen: true, run: () => controls.show('cmp', bar.el.comparePanel) }
                 : { id: 'compare', label: t.capture ? 'Pause Compare capture' : 'Start Compare', key: 'Shift+D', on: t.capture, run: () => act.capture() },
             ]),
             ...(rail ? [{ id: 'rail', label: rail.isOpen() ? 'Close Folder Rail' : 'Open Folder Rail', on: rail.isOpen(), run: () => { rail.toggle(); render(); } }] : []),
@@ -1194,7 +1116,7 @@
       clearAB: () => act.clearAB(), copyFrame: () => act.copyFrame(), saveFrame: () => act.saveFrame(),
       copyTime: () => act.copyTime(), startCompare: () => act.capture(),
       addToCompare: () => { if (tab().capture) act.pickVideo(); else act.capture(); },
-      keys: () => controls.openSheet(cogBtn), cog: () => controls.show('main', cogBtn),
+      keys: () => controls.openSheet(bar.el.settings), cog: () => controls.show('main', bar.el.settings),
     };
     ctxMenu = new W.VpeWebviewUi.PlayerMenu({
       signal,
@@ -1227,8 +1149,8 @@
             case 'remove': act.removeTile(id); break;
             case 'add': act.pickVideo(); break;
             case 'leave': act.leaveCompare(); break;
-            case 'keys': controls.openSheet(cogBtn); break;
-            case 'settings': controls.show('main', cogBtn); break;
+            case 'keys': controls.openSheet(bar.el.settings); break;
+            case 'settings': controls.show('main', bar.el.settings); break;
             default: break;
           }
         },
@@ -1309,10 +1231,7 @@
         // The decoders hear it before the N synchronous tile canvas redraws.
         run([{ type: 'togglePlay' }], { render: { skipCells: true } });
         const t = tab();
-        playBtn.classList.toggle('playing', t.playing);
-        const playLabel = `${t.playing ? 'Pause' : 'Play'}${t.tiles.length >= 2 ? ' all' : ''}`;
-        playBtn.setAttribute('aria-label', playLabel);
-        playBtn.title = `${playLabel}  Space`;
+        paintBar();
         flashPlay(t.playing);
       },
       skip: (/** @type {number} */ sec) => tp.seek(tab().frame + Math.round(sec * fps())),
@@ -1388,7 +1307,7 @@
       },
       scopes: () => { if (!insp) return false; insp.cycleScopes(); return true; },
       fullscreen: () => run([{ type: 'toggleFullscreen' }]),
-      info: () => controls.toggle('info', infoBtn),
+      info: () => controls.toggle('info', bar.el.info),
       keys: () => controls.toggleSheet(),
       gotoBox: () => { if (gotoBox) gotoBox.open(); else return false; return true; },
       /** Esc closes the innermost open thing; false when nothing is open, so the key goes to VS Code. */
@@ -1477,7 +1396,7 @@
         toast(`Sound from ${letterOf(tab(), id)}`);
       },
       toggleStats: (/** @type {string} */ id) => run([{ type: 'toggleTileStats', clipId: id }]),
-      openTile: (/** @type {string} */ id) => { selId = id; controls.show('cmpVid', cmpPanelBtn); },
+      openTile: (/** @type {string} */ id) => { selId = id; controls.show('cmpVid', bar.el.comparePanel); },
       replace: (/** @type {string} */ id) => run([{ type: 'pickReplacement', clipId: id }]),
       leaveCompare: () => {
         const t = tab();
@@ -1503,127 +1422,6 @@
     }
     keyTable.skip = (/** @type {number} */ sec) => act.skipKey(sec);
     keyTable.fullscreen = (/** @type {any} */ _arg, /** @type {any} */ e) => { if (!e || !e.repeat) act.fullscreen(); };
-
-    const onClick = (/** @type {any} */ el, /** @type {(e?: any) => void} */ fn) => listen(el, 'click', fn);
-    bindButtons([
-      [cmpBtn, act.capture, true], [splitBtn, () => act.layout(tab().layout === 'split' ? 'grid' : 'split'), true],
-      [spotBtn, () => act.layout('spotlight'), true], [gridBtn, () => act.layout('grid'), true], [swapBtn, act.swap, true],
-      [syncBtn, act.sync, true], [cmpPanelBtn, () => controls.toggle('cmp', cmpPanelBtn), true],
-      [playBtn, act.playPause, true], [prevBtn, () => act.stepButton(-1), true], [nextBtn, () => act.stepButton(1), true],
-      [muteBtn, act.mute, true], [timeEl, act.cycleTime, true], [setABtn, act.setA, true], [setBBtn, act.setB, true],
-      [cogBtn, () => controls.toggle('main', cogBtn), true], [infoBtn, act.info, true],
-      [rateBtn, () => controls.toggle('speed', rateBtn), true], [tracksBtn, () => controls.toggle('subs', tracksBtn), true],
-      [picBtn, act.cyclePicture, true], [fullBtn, act.fullscreen, true],
-      [liveChipEl, () => controls.toggle('transcode', liveChipEl), true],
-    ], onClick);
-    bindStepBadges([prevSize, nextSize], (b) => controls.toggle('step', b), (el, type, fn) => listen(el, type, fn));
-    listen(prevBtn, 'contextmenu', (/** @type {MouseEvent} */ e) => {
-      if (!single()) return;
-      e.preventDefault(); e.stopPropagation(); act.prevVideo();
-    });
-    listen(nextBtn, 'contextmenu', (/** @type {MouseEvent} */ e) => {
-      if (!single()) return;
-      e.preventDefault(); e.stopPropagation(); act.nextVideo();
-    });
-    if (volEl) listen(volEl, 'input', () => act.volume(Number(volEl.value)));
-    // Pointer and key values go through seekMapper so a click or drag commits the hover tip's frame.
-    const mapSeekPointer = (/** @type {number} */ clientX, /** @type {{ left: number, width: number }} */ rect) => {
-      const pt = seekMapper.fromClientX(clientX, rect, seekTimeline());
-      return pt && pt.frame !== undefined ? pt.frame : NaN;
-    };
-    const mapSeekValue = (/** @type {string | number} */ value) => {
-      const pt = seekMapper.fromValue(value, seekTimeline());
-      return pt && pt.frame !== undefined ? pt.frame : NaN;
-    };
-    const RangeDrag = W.VpeRangeDrag || null;
-    seekDrag = RangeDrag ? RangeDrag.bindSeek(seekEl, {
-      preview: (/** @type {number} */ f) => { if (!thumbCanvas) act.seek(f); else render({ skipCells: true }); },
-      finish: () => render(),
-      commit: (/** @type {number} */ f) => act.seek(f),
-      mapPointer: mapSeekPointer,
-      mapValue: mapSeekValue,
-      signal,
-    }) : null;
-    if (!seekDrag) {
-      // Without RangeDrag, still prevent native range thumb-geometry clicks so pointer mapping matches the hover tip.
-      listen(seekEl, 'pointerdown', (/** @type {PointerEvent} */ e) => {
-        if (e.button !== 0 || seekEl.disabled) return;
-        const frame = mapSeekPointer(e.clientX, seekEl.getBoundingClientRect());
-        if (!Number.isFinite(frame)) return;
-        e.preventDefault();
-        seekEl.focus({ preventScroll: true });
-        seekEl.value = String(frame);
-        act.seek(frame);
-      });
-      listen(seekEl, 'input', () => {
-        const frame = mapSeekValue(seekEl.value);
-        if (Number.isFinite(frame)) act.seek(frame);
-      });
-    }
-    volDrag = RangeDrag && volEl ? RangeDrag.bind(volEl, undefined, undefined, { signal }) : null;
-    if (volDrag) UI.holdVolumeOpen(volEl, signal);
-    cleanups.push(() => { if (seekDrag) seekDrag.stop(); if (volDrag) volDrag.stop(); });
-    if (rateReset) {
-      listen(rateReset, 'click', (/** @type {MouseEvent} */ e) => {
-        e.stopPropagation();
-        const had = doc.activeElement === rateReset;
-        act.rateSet(1);
-        if (had && rateBtn) rateBtn.focus();
-      });
-    }
-    if (volEl && RangeDrag) {
-      cleanups.push(RangeDrag.wheelStep(volEl, (/** @type {number} */ dir) => {
-        if (!hasAudio(tab().soundId)) return false;
-        act.volumeStep(dir * 0.05);
-      }));
-    }
-    if (W.VpeAbLoop.bindPin) {
-      bindAbPins(W.VpeAbLoop, { a: abA, b: abB, seek: seekEl, tip: tipEl }, {
-        signal,
-        ready: () => true,
-        n: () => tab().maxFrame + 1,
-        fps,
-        dur: () => tab().maxFrame / fps(),
-        mapper: seekMapper,
-        tipLabel: (snap) => clockText(snap.t),
-        commit: (w, snap) => act.setMarkAt(w, snap.f),
-        end: () => { if (tipEl) tipEl.hidden = true; render(); },
-      });
-    }
-
-    /** @type {any} */
-    let thumbCanvas = null;
-    if (tipEl && typeof engine.thumbnail === 'function') {
-      thumbCanvas = doc.createElement('canvas');
-      thumbCanvas.className = 'seek-thumb';
-      thumbCanvas.hidden = true;
-      thumbCanvas.setAttribute('aria-hidden', 'true');
-      if (tipEl.parentNode) tipEl.parentNode.insertBefore(thumbCanvas, tipEl);
-      cleanups.push(() => { if (thumbCanvas.parentNode) thumbCanvas.parentNode.removeChild(thumbCanvas); });
-    }
-    const seekTip = tipEl ? new W.VpeWebviewUi.SeekTip({
-      seek: seekEl, tip: tipEl, mapper: seekMapper,
-      getInfo: () => {
-        const t = tab();
-        return { frames: t.maxFrame + 1, fps: fps(), duration: t.maxFrame / fps(), letter: t.tiles.length >= 2 ? letterOf(t, t.clockId) : undefined, formatTime: clockText };
-      },
-      onPoint: thumbCanvas ? (/** @type {number} */ sec, /** @type {boolean} */ scrubbing, /** @type {{ px: number }} */ place) => {
-        thumbCanvas.hidden = false;
-        thumbCanvas.style.left = `${place.px}px`;
-        /** @type {any} */ (engine).thumbnail(tab().clockId || tab().tiles[0], sec, thumbCanvas, scrubbing);
-      } : undefined,
-      onHide: (/** @type {boolean} */ immediate) => {
-        if (thumbCanvas) thumbCanvas.hidden = true;
-        if (typeof engine.thumbnailLeave === 'function') engine.thumbnailLeave(immediate);
-      },
-    }) : null;
-    const rateWheel = (/** @type {1 | -1} */ dir, /** @type {boolean} */ fine) => {
-      if (fine) setRate(prefs.rate + dir * UI.SPEED_STEP);
-      else setRate(UI.presetRate(prefs.rate, dir));
-      controls.peek('speed', rateBtn);
-    };
-    const seekHover = inputAdapter.bindBar({ seek: seekEl, rate: rateBtn, win },
-      { scrub: seekTip || { showAt() {}, showValue() {}, hide() {} }, rateWheel });
 
     /** @type {{ x: number, y: number, w: number, h: number } | null} */
     let lastSplitPic = null;
@@ -1784,7 +1582,7 @@
       onAutoPause: () => tp.setPlaying(false),
       onAutoResume: () => tp.setPlaying(true),
       onHideCleanup: () => {
-        if (seekHover) seekHover.cancel(true);
+        if (bar.scrub) bar.scrub.cancel(true);
         if (tileDrag) tileDrag.cancel();
         if (wheelPan) wheelPan.cancel();
       },
@@ -1883,21 +1681,21 @@
         onDismiss: () => persist(),
       });
       own(() => pageNotices.dispose());
-      noticeBanner = new UI.NoticeBanner({ el: noticeEl, notices: pageNotices, returnFocus: () => playBtn, announce, signal });
+      noticeBanner = new UI.NoticeBanner({ el: noticeEl, notices: pageNotices, returnFocus: () => bar.el.play, announce, signal });
     }
     const calloutEl = $('capCallout');
     if (calloutEl) {
       callout = new UI.Callout({
         el: calloutEl, signal, announce,
         place: (/** @type {HTMLElement} */ el) => {
-          const r = cmpBtn.getBoundingClientRect ? cmpBtn.getBoundingClientRect() : null;
+          const r = bar.el.capture.getBoundingClientRect ? bar.el.capture.getBoundingClientRect() : null;
           if (r && r.width) {
             el.style.left = `${Math.max(8, r.right - el.offsetWidth)}px`;
             el.style.top = `${Math.max(8, r.top - el.offsetHeight - 8)}px`;
           }
           if (typeof UI.positionAnchored !== 'function') return undefined;
           UI.showTopLayer(el);
-          const stop = UI.positionAnchored(cmpBtn, el, { placement: 'top-end', offset: 8 });
+          const stop = UI.positionAnchored(bar.el.capture, el, { placement: 'top-end', offset: 8 });
           return () => { stop(); UI.hideTopLayer(el); };
         },
       });
@@ -1986,7 +1784,7 @@
           ];
         },
         onInactive: () => { if (controls.view() === 'subs') controls.close(false); },
-        toggleMenu: () => { if (controls.view() === 'subs') controls.close(true); else controls.show('subs', cogBtn); },
+        toggleMenu: () => { if (controls.view() === 'subs') controls.close(true); else controls.show('subs', bar.el.settings); },
       });
       subs.setActive(single());
       subs.setClip(tab().tiles[0] || null);
@@ -2568,64 +2366,35 @@
       }
     }
 
-    function drawBar() {
+    /** @type {any} */
+    let barUi = null;
+    /** @returns {import('./ui/barView').BarFacts} */
+    function barFacts() {
       const t = tab();
+      const ui = barUi || (barUi = S.deriveUi(t, stageSize()));
       const multi = t.tiles.length > 1;
-      if (rateBtn) {
-        const sp = UI.speedText(prefs.rate);
-        rateBtn.textContent = sp;
-        rateBtn.setAttribute('aria-label', `Speed ${sp}`);
-      }
-      if (rateReset) rateReset.hidden = Math.abs(prefs.rate - 1) < 1e-6;
-      if (picBtn && W.VpePicture) pictureButton(picBtn, W.VpePicture, t.picMode, multi ? 'all videos' : '');
-      else if (picBtn) picBtn.dataset.mode = t.picMode;
-      if (tracksBtn) {
-        const cc = subs ? subs.state.peek() : null;
-        tracksBtn.hidden = multi || !cc || !cc.ccVisible;
-        const label = cc && cc.ccVisible ? (cc.ccOn ? `Subtitles on: ${cc.ccLabel}` : 'Subtitles off') : 'Subtitles';
-        tracksBtn.classList.toggle('on', !!(cc && cc.ccOn));
-        tracksBtn.setAttribute('aria-label', label);
-        tracksBtn.title = `${label}  C`;
-      }
-      const blocked = soundBlocked();
-      if (unmutePill) unmutePill.hidden = !(t.playing && blocked);
-      if (muteBtn) {
-        const noAudio = !hasAudio(t.soundId);
-        muteBtn.disabled = noAudio;
-        if (volEl) volEl.disabled = noAudio;
-        if (muteBtn.parentElement) muteBtn.parentElement.classList.toggle('no-audio', noAudio);
-        if (noAudio) {
-          muteBtn.classList.toggle('muted', true);
-          muteBtn.removeAttribute('aria-pressed');
-          muteBtn.setAttribute('aria-label', 'No audio track');
-          muteBtn.title = 'No audio track';
-        } else {
-          muteBtn.classList.toggle('muted', prefs.muted || blocked);
-          muteBtn.setAttribute('aria-pressed', String(prefs.muted || blocked));
-          const from = multi ? ` (sound from ${letterOf(t, t.soundId)})` : '';
-          muteBtn.setAttribute('aria-label', blocked ? 'Click to unmute' : `${prefs.muted ? 'Unmute' : 'Mute'}${from}`);
-          muteBtn.title = blocked ? 'Click to unmute' : `${prefs.muted ? 'Unmute' : 'Mute'}${from}  M`;
-        }
-      }
-      if (volEl) volEl.value = String(prefs.muted ? 0 : prefs.volume);
-      if (prevSize && nextSize) UI.drawStepBadges([prevSize, nextSize], UI.stepSizeOf(stepPrefs()));
-      if (setABtn && setBBtn) UI.drawRangeButtons(setABtn, setBBtn, ab);
-      if (abMarks && abA && abB) UI.drawRangeMarks(abMarks, abA, abB, ab.marks(t.maxFrame / fps()));
-      if (liveChipEl) {
-        const tc = typeof /** @type {any} */ (engine).transcodeInfo === 'function'
-          ? /** @type {any} */ (engine).transcodeInfo(t.clockId || t.tiles[0]) : null;
-        const remote = !!(tc && tc.stream && tc.stream.linkAdaptive);
-        const st = UI.remoteChipState({
-          remote, active: !!tc, height: tc && tc.transcode && tc.transcode.h, transcode: tc && tc.transcode,
-        });
-        liveChipEl.hidden = !st.visible;
-        if (st.visible) {
-          liveChipEl.textContent = st.text;
-          liveChipEl.title = st.title;
-          liveChipEl.setAttribute('aria-label', st.ariaLabel);
-          liveChipEl.classList.toggle('adapting', !!st.adapting);
-        }
-      }
+      const cc = subs ? subs.state.peek() : null;
+      const tc = typeof /** @type {any} */ (engine).transcodeInfo === 'function'
+        ? /** @type {any} */ (engine).transcodeInfo(t.clockId || t.tiles[0]) : null;
+      return {
+        playing: t.playing, tiles: t.tiles.length,
+        clockLetter: multi ? letterOf(t, t.clockId) : undefined, soundLetter: multi ? letterOf(t, t.soundId) : undefined,
+        frame: t.frame, maxFrame: t.maxFrame, fps: fps(), timeMode: prefs.timeMode,
+        live: !multi && !!(/** @type {any} */ (engine.getClip(t.tiles[0]) || {}).live),
+        rate: prefs.rate, picMode: t.picMode,
+        subs: cc ? { visible: !!cc.ccVisible, on: !!cc.ccOn, label: cc.ccLabel } : null,
+        hasAudio: hasAudio(t.soundId), muted: prefs.muted, audioBlocked: soundBlocked(), volume: prefs.volume,
+        stepSize: UI.stepSizeOf(stepPrefs()), range: { a: ab.a !== null, b: ab.b !== null }, marks: ab.marks(t.maxFrame / fps()),
+        remote: tc ? { remote: !!(tc.stream && tc.stream.linkAdaptive), active: true, height: tc.transcode && tc.transcode.h, transcode: tc.transcode } : null,
+        layout: ui.effectiveLayout, showSplit: ui.showSplitBtn, showSync: ui.showSyncBtn, syncMode: t.syncMode,
+        capture: t.capture, captureTitle: ui.captureTitle, captureLabel: ui.captureLabel,
+      };
+    }
+    const paintBar = () => bar.update(barFacts());
+
+    function drawBar() {
+      paintBar();
+      if (unmutePill) unmutePill.hidden = !(tab().playing && soundBlocked());
       pagePlatform.publishPrefs(playbackPrefsNow());
       checkTileSize();
     }
@@ -2659,7 +2428,6 @@
       splitterEl.setAttribute('aria-valuetext', `Spotlight ${pct}%`);
     }
 
-    let lastCmpBtnKey = '';
     let capCalloutSeen = false;
     function syncCaptureCallout(/** @type {boolean} */ want) {
       if (!callout) return;
@@ -2719,55 +2487,7 @@
       }
       syncCaptureCallout(ui.showCaptureBanner);
 
-      const layoutBtn = (/** @type {any} */ b, /** @type {boolean} */ show, /** @type {boolean} */ on) => {
-        b.hidden = !show;
-        b.classList.toggle('active', on);
-        b.setAttribute('aria-pressed', String(on));
-      };
-      layoutBtn(spotBtn, ui.isMulti, ui.effectiveLayout === 'spotlight');
-      layoutBtn(gridBtn, ui.isMulti, ui.effectiveLayout === 'grid');
-      layoutBtn(splitBtn, ui.showSplitBtn, ui.effectiveLayout === 'split');
-      swapBtn.hidden = ui.n !== 2;
-      cmpPanelBtn.hidden = !ui.isMulti;
-      if (cmpGroupEl) cmpGroupEl.hidden = !ui.isMulti;
-      layoutBtn(syncBtn, ui.showSyncBtn, t.syncMode);
-      cmpBtn.classList.toggle('cap-on', t.capture);
-      cmpBtn.title = ui.captureTitle;
-      cmpBtn.setAttribute('aria-pressed', String(t.capture));
-      const cmpKey = `${t.capture ? 1 : 0}|${ui.captureLabel}`;
-      if (cmpKey !== lastCmpBtnKey) {
-        lastCmpBtnKey = cmpKey;
-        cmpBtn.innerHTML = t.capture
-          ? `<span class="cap-pulse"></span><span>${esc(ui.captureLabel)}</span>`
-          : `${ICONS.compare}<span>${esc(ui.captureLabel)}</span>`;
-      }
-
-      const isLive = !ui.isMulti && !!(/** @type {any} */ (engine.getClip(t.tiles[0]) || {}).live);
-      seekEl.disabled = isLive;
-      seekEl.max = String(t.maxFrame);
-      const dragging = !!(seekDrag && seekDrag.dragging());
-      if (!dragging) seekEl.value = String(t.frame);
-      const at = dragging ? Math.max(0, Math.min(t.maxFrame, Number(seekEl.value) || 0)) : t.frame;
-      const rd = timeReadout({
-        f: at, t: at / fps(), dur: t.maxFrame / fps(), fps: fps(), nFrames: t.maxFrame + 1, mode: prefs.timeMode,
-        live: isLive,
-        fmtClock: clockText, fmtTimecode: W.VpeTime ? W.VpeTime.fmtTimecode : (/** @type {number} */ f) => String(f),
-      });
-      if (nowEl) nowEl.textContent = rd.now;
-      if (durEl) durEl.textContent = rd.dur;
-      const letter = ui.isMulti ? letterOf(t, t.clockId) : undefined;
-      // Empty (not hidden) with one video: the button's text is then the time alone.
-      if (timeLetterEl) timeLetterEl.textContent = letter ? `${letter} ` : '';
-      const aria = W.VpeWebviewUi.formatSeekAria({ letter, timeText: clockText(at / fps()), durText: clockText(t.maxFrame / fps()), frame: at });
-      seekEl.setAttribute('aria-valuetext', aria);
-      if (timeEl) {
-        const pos = `${letter ? `${letter} ` : ''}${clockText(at / fps())}, frame ${at + 1}`;
-        timeEl.setAttribute('aria-label', `Position ${pos}. Click to change the format.`);
-      }
-      playBtn.classList.toggle('playing', t.playing);
-      const playLabel = `${t.playing ? 'Pause' : 'Play'}${ui.isMulti ? ' all' : ''}`;
-      playBtn.setAttribute('aria-label', playLabel);
-      playBtn.title = `${playLabel}  Space`;
+      barUi = ui;
       drawBar();
 
       syncCapsule(ui.isMulti);
@@ -2904,7 +2624,6 @@
     /** @type {Set<string>} */
     let loadingShown = new Set();
     onLoadingChange = () => { if (!disposed) showLoading(new Set(session.transport.peek().loading)); };
-    const seekRowEl = seekEl && seekEl.parentElement;
     /**
      * Called every animation frame while a decoder is busy, and once with none when they all settle.
      * @param {string[]} ids @param {number} [now]
@@ -2924,7 +2643,7 @@
         entry.cell.classList.toggle('loading', on);
         if (on) entry.cell.setAttribute('aria-busy', 'true'); else entry.cell.removeAttribute('aria-busy');
       }
-      if (seekRowEl) seekRowEl.classList.toggle('seeking', shown.size > 0);
+      bar.setSeeking(shown.size > 0);
     }
 
     function disposeAll() {
@@ -2961,7 +2680,7 @@
       },
       getPrefs: () => ({ ...prefs, onEnd: onEndNow(), picMode: tab().picMode, loop: onEndNow() === 'loop', abSet: ab.isSet(),
         abRange: ab.isSet() ? { a: ab.a, b: ab.b } : null }),
-      dragState: () => ({ seek: !!(seekDrag && seekDrag.dragging()), volume: !!(volDrag && volDrag.dragging()) }),
+      dragState: () => bar.dragState(),
       syncClockMeta: () => {
         const before = ws;
         syncClock(null);
@@ -2980,7 +2699,7 @@
       tileMenu,
       ab,
       parts: {
-        glide, tileDrag, seekHover, wheelPan, vis, gotoBox,
+        glide, tileDrag, seekHover: bar.scrub, wheelPan, vis, gotoBox,
         notices, insp, subs, frameExport, overlay, platform: pagePlatform,
         subsView: { render: () => renderSubs() },
       },
@@ -3045,8 +2764,8 @@
   }
 
   const api = {
-    HOST_COMMANDS, PICTURE_MODES, TIME_MODE_NAMES, pickVideoMessage, defaultPrefs, nextTimeMode, timeReadout,
-    formatTime, bindButtons, stepBy, bindStepBadges, pinPercent, bindAbPins, pictureButton, copyInfoText,
+    HOST_COMMANDS, PICTURE_MODES, TIME_MODE_NAMES, pickVideoMessage, defaultPrefs, nextTimeMode,
+    formatTime, stepBy, copyInfoText,
     createFolderRail, goNeighbour, spotlightRatioAt, spotlightKeyRatio, splitKeyRatio, splitRatioAt,
     applyHostMessage, compareRows, create, desktopShell, mountDesktop, routeHostMessage,
   };

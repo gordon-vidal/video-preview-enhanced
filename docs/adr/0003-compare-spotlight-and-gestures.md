@@ -1,6 +1,6 @@
 # 0003: Compare Spotlight Layout, Grouped Bar Capsule & Direct Gestures
 
-- **Status:** Draft
+- **Status:** Accepted
 
 ## Decision
 - **Layouts:** Compare offers two primary layouts — **Spotlight** (universal 4-sided docking `top`/`bottom`/`left`/`right` with a resizable 10%–90% splitter) and **Equal Grid** — plus **Split Wipe** when 2 clips are loaded. Layout switching is explicit via the grouped Compare capsule in the bottom bar (and in the Compare panel).

@@ -1,7 +1,7 @@
 // @ts-check
 'use strict';
 const { assetTags, frameSourcesOf } = require('./page-assets');
-const { barHtml, playFlashHtml, unmutePillHtml } = require('./bar');
+const { barHtml, playFlashHtml, unmutePillHtml } = require('../media/dist/bar-html');
 const { folderRailHtml } = require('./folder-rail-html');
 
 // checkJs: start

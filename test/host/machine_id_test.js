@@ -7,7 +7,8 @@ const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { machineId } = require('../../src/machine-id');
 const { HostContext, MachineStore, FOUND_KEY } = require('../../src/host-context');
-const { SetupPrompt, LOCAL_KEY, HINT_KEY, HOSTS_KEY, NEVER, SET_UP } = require('../../src/setup-prompt');
+const { NoticeCoordinator } = require('../../src/notices/coordinator');
+const { FfmpegPrompt, LOCAL_KEY, HINT_KEY, HOSTS_KEY, NEVER, SET_UP } = require('../../src/notices/ffmpeg-prompt');
 const { FfmpegLocator } = require('../../src/ffmpeg-locator');
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -54,24 +55,25 @@ function windowOn(m, store) {
     log: (line) => logs.push(line),
   });
   const shown = [];
-  const prompt = new SetupPrompt({
-    port: {
-      focused: true, onDidChangeFocus: () => ({ dispose() {} }),
-      show: ({ actions }) => new Promise((resolve) => shown.push((label) => resolve(actions.find((a) => a.label === label)?.id))),
-    },
+  const prompt = new FfmpegPrompt({
     store: state, lookup, host: () => host,
     settings: () => ({ trusted: true, decoder: 'auto', transcode: 'auto' }),
-    othersPending: () => false, downloadMB: () => 77, setUp: async () => {}, log: (line) => logs.push(line), now: () => 5000,
+    downloadMB: () => 77, setUp: async () => {}, log: (line) => logs.push(line), now: () => 5000,
   });
+  const notices = new NoticeCoordinator({
+    focused: true, onDidChangeFocus: () => ({ dispose() {} }),
+    show: ({ actions }) => new Promise((resolve) => shown.push((label) => resolve(actions.find((a) => a.label === label)?.id))),
+  }, (line) => logs.push(line));
   /** Opens a video and gives `answer` if asked: 'skipped' (declined here), 'found', or the answer. */
   const open = async (answer) => {
     lookup.refresh();
-    const asking = prompt.ask('a.mp4');
+    const asking = notices.request(prompt.request('a.mp4')).then((o) => (o.state === 'answered' ? o.result
+      : o.state === 'expired' && o.why === 'ffmpeg found' ? 'found' : 'skipped'));
     for (let i = 0; i < 50 && !shown.length; i++) await tick();
     if (shown.length) shown.shift()(answer);
     return asking;
   };
-  const dispose = () => { prompt.dispose(); lookup.dispose(); };
+  const dispose = () => { notices.dispose(); lookup.dispose(); };
   return { host, records, lookup, open, logs, dispose };
 }
 

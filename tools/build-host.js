@@ -41,6 +41,7 @@ function buildHost(root, { check = false } = {}) {
     } else if (check && (!fs.existsSync(file) || read(file) !== text)) {
       problems.push(`${rel(file)} is out of date: run npm run build:host`);
     } else if (!check) {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, text);
     }
   }

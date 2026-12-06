@@ -30,7 +30,7 @@ What exists today; build new UI from these first.
 |---|---|---|
 | Card tokens | `:root` in `media/player.css` | The background, blur, corners and shadow of anything floating |
 | Notice (`#notice`) | `NoticeBanner`, `media/ui/NoticeBanner.tsx`; queue and texts in `media/session/PageNotices.ts`, `NoticeTexts.ts` | A decision or a lasting state: text, buttons below, × |
-| Stage pill (`#unmutePill`) | `src/bar.js`, `media/player.css` | A lasting state with one action, bottom centre |
+| Stage pill (`#unmutePill`) | `media/ui/hostMarkup.tsx`, `media/player.css` | A lasting state with one action, bottom centre |
 | Toast (`#toast`) | `toast()` in `media/player-ui.js` | A short confirmation of what the user just did |
 | ⚙ panel (`.panel`) | `PlayerPanels`, `media/ui/PlayerPanels.tsx`; rows in `media/ui/PanelPrimitives.tsx` | Settings pages, rows, chips, switches, steppers |
 | Menus (`#ctxmenu`, `#menu`, rail `.vpe-pop[role=menu]`) | `media/ui/PlayerMenu.ts`, `media/ui/TileMenu.ts`, `src/folder-rail-html.js` | Right-click, tile and rail menus |
@@ -41,8 +41,8 @@ What exists today; build new UI from these first.
 | Close (`.vpe-close`) | `media/player.css` | × of a notice or callout |
 | Overlay engine | `media/ui/floating.ts` (`showTopLayer`, `positionAnchored`, `positionAtPoint`) | Putting a menu, panel or callout above everything and next to its button |
 | Error screen (`#overlay.error`) | `LifecycleOverlay`, `media/ui/LifecycleOverlay.tsx` | A video that cannot play: a centered card, one main action |
-| Bar buttons (`#bar .ib`) | `src/bar.js` | Icon buttons in the control bar: 34 px square, transparent, hover fill; `.active` / `aria-pressed` for on. Their own block, not `.vpe-btn` |
-| Capsules (`#cmpGroup`, `#folderCap`) | `src/bar.js` | A quiet pill holding related bar buttons (Compare layouts, folder previous / next) |
+| Bar buttons (`#bar .ib`) | `media/ui/PlayerBar.tsx` | Icon buttons in the control bar: 34 px square, transparent, hover fill; `.active` / `aria-pressed` for on. Their own block, not `.vpe-btn` |
+| Capsules (`#cmpGroup`, `#folderCap`) | `media/ui/PlayerBar.tsx` | A quiet pill holding related bar buttons (Compare layouts, folder previous / next) |
 | Switch (`.panel .switch`) | `SwitchRow`, `media/ui/PanelPrimitives.tsx` | An on / off setting in the ⚙ panel |
 | Pills (`.pill`, `.sync-pill`) | `media/compare.css` | Compact labels and steppers on a tile (the stepper's round 19 px buttons are part of the pill) |
 | Tile buttons (`.tbtn`) | `media/compare.css` | Square icon buttons on a tile (Spotlight, remove, the keyboard reorder arrows) |
@@ -138,7 +138,7 @@ Side panels (the overlay Folder Rail) share the background but are not cards.
 
 ## Icons
 
-- Bar icons are inline SVG in `src/bar.js` (shared ones in `media/ui-primitives.js` `ICONS`): an **18 px** box on a
+- Bar icons are inline SVG in `media/ui/barIcons.tsx` (shared ones in `media/ui-primitives.js` `ICONS`): an **18 px** box on a
   24-unit grid, `stroke="currentColor"`, stroke width **1.6**, round caps and joins, no fill (except a mode's tint),
   `aria-hidden="true"`; the button carries the name. Smaller marks (chevrons 14 px, badges 9 px) keep the same
   stroke style. Colour comes from the button's text colour, never from the icon.

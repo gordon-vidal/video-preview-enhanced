@@ -37,6 +37,13 @@ Cross-reference the top churn, co-changed pairs, largest files, and `jscpd` clon
 - **Stale constraints:** Workarounds piling up because an older rule in `AGENTS.md` or an ADR no longer fits.
 - **Config / doc rot:** Stale file paths or obsolete rules in `AGENTS.md` or `.claude/skills/`.
 
+**Public surface & bloat check:**
+- `README.md`, `CONTRIBUTING.md`, `THIRD_PARTY_NOTICES.md` and `docs/comparison.md` still match the code, the
+  dependencies and measured runs.
+- Orphaned scripts in `tools/` (nothing in `package.json`, docs, CI or tests calls them) and superseded result
+  dumps in `test/bench/`.
+- Stale rules, paths, file lists or counts in `AGENTS.md`, `CLAUDE.md` or `.claude/skills/`.
+
 ## 3. Present a `show-me`-style 1-page Health Report
 
 Follow the **`show-me`** skill (inline HTML via `html_preview` → `html_render` in T3 Code; Mermaid + tables in markdown):

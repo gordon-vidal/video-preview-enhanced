@@ -1,7 +1,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const { barHtml, playFlashHtml, unmutePillHtml } = require('../../src/bar');
+const { barHtml, playFlashHtml, unmutePillHtml } = require('../../media/dist/bar-html');
 const { folderRailHtml } = require('../../src/folder-rail-html');
 
 const ROOT = path.join(__dirname, '..', '..');

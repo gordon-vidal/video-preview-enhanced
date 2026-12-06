@@ -10,7 +10,7 @@ const { transport } = require('../../media/dist/playback-core');
 const S = require('../../media/player-state');
 const PUI = require('../../media/player-ui');
 const { createDom } = require('./fake-dom');
-const { barHtml } = require('../../src/bar');
+const { barHtml } = require('../../media/dist/bar-html');
 const { folderRailHtml } = require('../../src/folder-rail-html');
 
 const ROOT = path.join(__dirname, '..', '..');

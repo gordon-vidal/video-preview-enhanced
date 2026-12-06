@@ -12,7 +12,7 @@ const R = require('../../src/folder-rail');
 const RailPage = { ...require('../../media/dist/session-core'), nearEdge: require('../../media/dist/webview-ui').nearEdge };
 const Autoplay = require('../../media/autoplay');
 const { folderRailHtml } = require('../../src/folder-rail-html');
-const { barHtml } = require('../../src/bar');
+const { barHtml } = require('../../media/dist/bar-html');
 const { unifiedHtml } = require('../../src/unified-html');
 const { load, webviewConfig } = require('./mock_vscode');
 
@@ -472,7 +472,7 @@ function rail(fsys, o = {}) {
     }
     assert.doesNotMatch(html, /<input[^>]*type="checkbox"/, 'no raw checkbox');
     assert.doesNotMatch(html, /\.(mp4|mkv|mov)\b/, 'no file names');
-    assert.doesNotMatch(html, /modePreview|Preview view/, 'no Preview mode in phase 1');
+    assert.doesNotMatch(html, /modePreview|Preview view/, 'no Preview mode');
     assert.match(html, /stroke-width="1.6"/);
     assert.match(barHtml({ folder: true }), /<div id="folderCap"[^>]*hidden>[\s\S]*id="capPrev"[\s\S]*id="capCount"[\s\S]*id="capNext"[\s\S]*<\/div>\s*<button id="startCompareBtn"/, 'capsule right before Compare');
     assert.doesNotMatch(barHtml({}), /folderCap/, 'not for URLs and image sequences');

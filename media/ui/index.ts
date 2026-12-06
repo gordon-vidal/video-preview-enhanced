@@ -48,8 +48,15 @@ export type {
   DecoderStreamInfo, Facts, FactsInput, KeyGroup, NavSize, QualityRow, QualityState, QualityVariant, RemoteChipInput,
   RemoteChipState, StepPrefs, StepSize, StepTips,
 } from './playerText';
-export { drawRangeButtons, drawRangeMarks, drawStepBadges, holdVolumeOpen } from './barReadouts';
-export type { RangeMarks } from './barReadouts';
+export { PlayerBar } from './PlayerBar';
+export type {
+  BarActions, BarElements, BarLayout, BarOpener, BarRangeDrag, BarThumbnails, PlayerBarOptions, RangeDragHandle,
+} from './PlayerBar';
+export { barFrame, barView, sameControls } from './barView';
+export { PinDrag } from './input/PinDrag';
+export type { PinDragSink, PinPoint, PinSide } from './input/PinDrag';
+export { PressHold } from './input/PressHold';
+export type { BarButton, BarFacts, BarFormat, BarView, CompareLayout, PictureWords, RangeMarks, TimeMode } from './barView';
 export { createPlayFlash, createToast } from './toast';
 export { PlayerPanels } from './PlayerPanels';
 export type {

@@ -100,6 +100,14 @@ module.exports = {
       to: { pathNot: '^media/ui/input/' },
     },
     {
+      name: 'host-markup-build-only',
+      comment: 'media/ui/hostMarkup.tsx renders the bar for the host page at build time (npm run build:ui): only it may '
+        + 'use the server renderer, and nothing the webview bundles imports it.',
+      severity: 'error',
+      from: { pathNot: '^media/ui/hostMarkup\.tsx$' },
+      to: { path: '(?:^media/ui/hostMarkup\.tsx$|(^|/)node_modules/preact-render-to-string/)' },
+    },
+    {
       name: 'webview-ui-no-core',
       comment: 'Node builtins do not exist in the webview.',
       severity: 'error',
@@ -121,7 +129,7 @@ module.exports = {
       // The only current imports are path manipulation and the pure GPU selection helpers.
       to: { pathNot: '^(?:(?:node:)?path(?:/(?:posix|win32))?|src/hwaccel\\.js)$' },
     },
-    // The 3-way UI / State / Engine boundary (AGENTS.md "UI changes & testable 3-way separation";
+    // The 3-way UI / State / Engine boundary (AGENTS.md, Rules;
     // docs/adr/0005-typescript-oop-and-headless-session.md). test/host/player_ui_test.js "boundary contract" checks the globals.
     {
       name: 'player-state-imports-nothing',
