@@ -121,6 +121,12 @@
   }
 
   const stop = (event: Event): void => event.stopPropagation();
+
+  let listEl = $state<HTMLElement>();
+  $effect(() => {
+    if (cursor < 0 || !listEl) return;
+    listEl.querySelector<HTMLElement>(`[id="${rowDomId(cursor)}"]`)?.scrollIntoView({ block: 'nearest' });
+  });
 </script>
 
 {#if shown}
@@ -163,6 +169,7 @@
       ]}
     />
     <div
+      bind:this={listEl}
       id={listId}
       role="listbox"
       tabindex="0"

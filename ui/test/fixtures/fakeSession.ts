@@ -53,7 +53,7 @@ export function fakeSession(
   });
   const layoutState = signal<LayoutView>({
     mode: tiles > 1 ? 'compare' : 'single', tiles: Array.from({ length: tiles }, (_, i) => tile(i)), layout,
-    clockId: 'clip-0', soundId: 'clip-0', spotlightId: null, split: 0.5, dock: 'bottom', heroRatio: 0.7, syncMode: true,
+    clockId: 'clip-0', soundId: 'clip-0', spotlightId: null, split: 0.5, dock: 'top', heroRatio: 0.7, syncMode: true,
     maxVideos, canAdd: tiles < maxVideos,
     picture: { mode: picture, zoom: 1, cx: 0.5, cy: 0.5, zoomed: false },
   });

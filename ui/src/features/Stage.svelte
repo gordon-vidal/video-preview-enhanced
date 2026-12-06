@@ -26,30 +26,22 @@
     8: 'grid-cols-3 grid-rows-3',
     9: 'grid-cols-3 grid-rows-3',
   };
-  const STRIP_COLS: Readonly<Record<number, string>> = {
-    1: 'grid-cols-1', 2: 'grid-cols-2', 3: 'grid-cols-3', 4: 'grid-cols-4', 5: 'grid-cols-5', 6: 'grid-cols-6',
-    7: 'grid-cols-7', 8: 'grid-cols-8',
-  };
-  const STRIP_ROWS: Readonly<Record<number, string>> = {
-    1: 'grid-rows-1', 2: 'grid-rows-2', 3: 'grid-rows-3', 4: 'grid-rows-4', 5: 'grid-rows-5', 6: 'grid-rows-6',
-    7: 'grid-rows-7', 8: 'grid-rows-8',
-  };
   const DOCK = {
-    bottom: {
+    top: {
       stage: 'grid-rows-[minmax(0,calc(var(--vpe-hero)*100%))_minmax(0,1fr)]',
       hero: 'col-span-full row-start-1', strip: 'row-start-2',
     },
-    top: {
+    bottom: {
       stage: 'grid-rows-[minmax(0,1fr)_minmax(0,calc(var(--vpe-hero)*100%))]',
       hero: 'col-span-full row-start-2', strip: 'row-start-1',
     },
     left: {
-      stage: 'grid-cols-[minmax(0,1fr)_minmax(0,calc(var(--vpe-hero)*100%))]',
-      hero: 'row-span-full col-start-2', strip: 'col-start-1',
-    },
-    right: {
       stage: 'grid-cols-[minmax(0,calc(var(--vpe-hero)*100%))_minmax(0,1fr)]',
       hero: 'row-span-full col-start-1', strip: 'col-start-2',
+    },
+    right: {
+      stage: 'grid-cols-[minmax(0,1fr)_minmax(0,calc(var(--vpe-hero)*100%))]',
+      hero: 'row-span-full col-start-2', strip: 'col-start-1',
     },
   } as const;
   const PICTURE: Readonly<Record<PictureMode, string>> = {
@@ -93,7 +85,8 @@
     switch (kind) {
       case 'grid': return ['grid gap-[2px]', GRID[shown.length] ?? 'grid-cols-4 auto-rows-fr'];
       case 'spotlight': return [
-        'grid gap-[2px]', dock.stage, sideways ? STRIP_ROWS[strip] ?? 'auto-rows-fr' : STRIP_COLS[strip] ?? 'auto-cols-fr',
+        'grid gap-[2px]', dock.stage,
+        sideways ? 'grid-rows-[repeat(var(--vpe-strip),minmax(0,1fr))]' : 'grid-cols-[repeat(var(--vpe-strip),minmax(0,1fr))]',
       ];
       default: return 'grid grid-cols-1 grid-rows-1';
     }
@@ -182,6 +175,7 @@
   data-stage={kind}
   style:--vpe-wipe={split}
   style:--vpe-hero={hero}
+  style:--vpe-strip={strip}
   onclick={onStageClick}
   onwheel={onStageWheel}
   class={['relative box-border size-full min-h-0 min-w-0 overflow-hidden bg-bg select-none', stageClass]}

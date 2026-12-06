@@ -102,19 +102,44 @@ describe('Stage canvases', () => {
     }
   });
 
-  it('gives the Spotlight hero the session hero ratio', async () => {
+  it('docks the Spotlight hero on the requested edge and gives it the clamped hero ratio', async () => {
     const { session, stage } = await mountStage({ tiles: 3, layout: 'grid' });
     session.execute({ type: 'toggleEnlarge', clipId: 'clip-0' });
     await tick();
-    const share = () => stage.querySelector('[data-tile="clip-0"]')!.getBoundingClientRect().height
-      / stage.getBoundingClientRect().height;
-    expect(share()).toBeCloseTo(0.7, 1);
-    session.layoutState.value = { ...session.layoutState.value, heroRatio: 0.5 };
+    const box = (id: string) => stage.querySelector(`[data-tile="${id}"]`)!.getBoundingClientRect();
+
+    for (const [dock, axis, first] of [
+      ['top', 'height', true],
+      ['bottom', 'height', false],
+      ['left', 'width', true],
+      ['right', 'width', false],
+    ] as const) {
+      session.layoutState.value = { ...session.layoutState.value, dock, heroRatio: 0.7 };
+      await tick();
+      const hero = box('clip-0');
+      const thumb = box('clip-1');
+      const total = stage.getBoundingClientRect()[axis];
+      expect(hero[axis] / total).toBeCloseTo(0.7, 1);
+      if (axis === 'height') expect(first ? hero.top < thumb.top : hero.top > thumb.top).toBe(true);
+      else expect(first ? hero.left < thumb.left : hero.left > thumb.left).toBe(true);
+    }
+
+    session.layoutState.value = { ...session.layoutState.value, dock: 'left', heroRatio: 0.5 };
     await tick();
-    expect(share()).toBeCloseTo(0.5, 1);
-    session.layoutState.value = { ...session.layoutState.value, heroRatio: 5 };
+    expect(box('clip-0').width / stage.getBoundingClientRect().width).toBeCloseTo(0.5, 1);
+    session.layoutState.value = { ...session.layoutState.value, dock: 'top', heroRatio: 5 };
     await tick();
-    expect(share()).toBeCloseTo(0.9, 1);
+    expect(box('clip-0').height / stage.getBoundingClientRect().height).toBeCloseTo(0.9, 1);
+  });
+
+  it('spans the Spotlight hero across all strip thumbnails even with 10 clips', async () => {
+    const { session, stage } = await mountStage({ tiles: 10, maxVideos: 16, layout: 'grid' });
+    session.execute({ type: 'toggleEnlarge', clipId: 'clip-0' });
+    session.layoutState.value = { ...session.layoutState.value, dock: 'top' };
+    await tick();
+    const hero = stage.querySelector('[data-tile="clip-0"]')!.getBoundingClientRect();
+    const stageBox = stage.getBoundingClientRect();
+    expect(hero.width).toBeCloseTo(stageBox.width, 0);
   });
 
   it('gives the canvas back on unmount without touching it', async () => {

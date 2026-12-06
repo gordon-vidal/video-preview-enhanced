@@ -4,7 +4,7 @@ import { userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import FolderRail from '../src/features/FolderRail.svelte';
 import type { SessionCommand } from '../src/lib/session';
-import { fakeFolder, type FakeFolder } from './fixtures/fakeFolder';
+import { fakeFolder, row, type FakeFolder } from './fixtures/fakeFolder';
 import { fakeSession } from './fixtures/fakeSession';
 import { bindPlayerKeys, type KeyRouting } from './fixtures/keyRouting';
 
@@ -133,6 +133,23 @@ describe('FolderRail keyboard', () => {
     ]);
     expect(keys.dispatched).toEqual([]);
     expect(keys.reachedDocument).toEqual([]);
+  });
+
+  it('scrolls the active row into view when End jumps to the bottom of a long list', async () => {
+    const many = Array.from({ length: 30 }, (_, i) => row(`clip-${i}`, `clip-${String(i).padStart(2, '0')}.mp4`, { active: i === 0 }));
+    const { screen } = await mountRail(true, fakeFolder(many));
+    const rail = screen.container.querySelector<HTMLElement>('[data-folder-rail]')!;
+    rail.style.height = '200px';
+    const list = screen.getByRole('listbox', { name: 'Files' });
+    const listEl = list.element() as HTMLElement;
+    expect(listEl.scrollHeight).toBeGreaterThan(listEl.clientHeight);
+    listEl.focus();
+    await userEvent.keyboard('{End}');
+    const last = screen.getByRole('option', { name: /clip-29\.mp4/ }).element() as HTMLElement;
+    const listRect = listEl.getBoundingClientRect();
+    const lastRect = last.getBoundingClientRect();
+    expect(lastRect.bottom).toBeLessThanOrEqual(listRect.bottom + 1);
+    expect(lastRect.top).toBeGreaterThanOrEqual(listRect.top - 1);
   });
 });
 
