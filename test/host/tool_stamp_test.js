@@ -2,6 +2,7 @@
 // node test/run.js unit --grep tool_stamp: src/tool-stamp.js, the stamp that keeps a checked ffmpeg's version cached until
 // the binary changes, with an injected disk: size and times of the file and its folder, and for a snap's command (a link
 // to /usr/bin/snap, which a refresh leaves alone) the snap's current revision.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -41,5 +42,5 @@ const st = (size, mtimeMs) => ({ size, mtimeMs });
     assert.match(await fileStamp(f, nodeStampFs), /^3:\d+:\d+$/);
     assert.match(await fileStamp(f), /^3:\d+:\d+$/, 'the real disk by default');
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
-  console.log('tool stamp: ok');
+  finish('tool stamp: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

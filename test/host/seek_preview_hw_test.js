@@ -8,6 +8,7 @@
 //   closed;
 // - hardware sweeps wait while playing (keyframe asks go on), a running one is cancelled when playback starts;
 //   software sweeps keep today's rule.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
@@ -233,5 +234,5 @@ const done = (s) => /^done/.test(s.stats0().pass.state);
   }
 
   assert.strictEqual(env.twice, 0, 'no bitmap closed twice');
-  console.log('seek_preview_hw: all passed');
+  finish('seek_preview_hw: all passed');
 })().catch((e) => { console.error(e); process.exit(1); });

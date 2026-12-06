@@ -1,6 +1,7 @@
 'use strict';
 // node test/run.js unit --grep debug_hook: the VPE_LOG command hook (src/debug-cmd.js) runs only allowlisted
 // commands, and its messages to the viewers always arrive as type 'debug' (review 2 #12).
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -28,7 +29,7 @@ const { load } = require('./mock_vscode');
     const m = s.posted.find((x) => x.action === 'report');
     assert.strictEqual(m.type, 'debug', 'a command line cannot pose as another message type');
     s.panel.dispose();
-    console.log('debug hook: ok');
+    finish('debug hook: ok');
   } finally {
     h.dispose();
     for (const f of [file, logFile, `${logFile}.cmd`]) try { fs.unlinkSync(f); } catch { /* not there */ }

@@ -1,5 +1,6 @@
 'use strict';
 
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -166,7 +167,7 @@ async function main() {
     const failures = regressions.filter((r) => r.status === 'rejected');
     if (failures.length) throw new AggregateError(failures.map((r) => r.reason));
     await testAcknowledgedLease();
-    console.log('VS Code lock takeover, process identity and launch gate: ok');
+    finish('VS Code lock takeover, process identity and launch gate: ok');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }

@@ -3,6 +3,7 @@
 // what each machine remembers in the globalState all windows share: the "no ffmpeg" prompt's answer, the found
 // ffmpeg and the GPU record. Each WSL distro and each remote machine is its own; this computer's records keep their
 // keys; records earlier versions stored under the hostname are taken over once, copied, never changed.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { machineId } = require('../../src/machine-id');
 const { HostContext, MachineStore, FOUND_KEY } = require('../../src/host-context');
@@ -304,5 +305,5 @@ const scenarios = {
     console.error(`machine id: ${failed.length} of ${Object.keys(scenarios).length} failed`);
     process.exit(1);
   }
-  console.log(`machine id: ${Object.keys(scenarios).length} scenarios passed`);
+  finish(`machine id: ${Object.keys(scenarios).length} scenarios passed`);
 })();

@@ -1,5 +1,6 @@
 'use strict';
 
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -594,4 +595,4 @@ function makeMockGl({ norm16 = true, compileOk = true } = {}) {
   assert.equal(state.lostCount, 2, 'loseContext option still honored if explicitly passed again');
 }
 
-console.log('gl renderer checks passed');
+finish('gl renderer checks passed');

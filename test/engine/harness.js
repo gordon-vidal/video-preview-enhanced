@@ -9,6 +9,7 @@
 //   P.close();
 //
 // Node uses WebAssembly by default. Suites can install a fake WebCodecs decoder at the browser boundary.
+const { finish } = require('../lib/finish');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -359,8 +360,8 @@ function checks(title) {
     }
   };
   const done = async () => {
-    console.log(`${passed} passed, ${failed} failed${known ? `, ${known} known issues` : ''}`);
     await shutdownWorkers(); // join the decoder threads first: exiting under a worker still tearing down has hung
+    finish(`${passed} passed, ${failed} failed${known ? `, ${known} known issues` : ''}`);
     process.exit(failed ? 1 : 0);
   };
   return { run, done };

@@ -2,6 +2,7 @@
 // node test/run.js unit --grep lifecycle_fuzz: deterministic seeded fuzzing of the viewer's host side (src/extension.js,
 // src/unified-viewer.js) and HttpFile: lifecycle, reload, stale-page cancellation, malformed envelopes, and
 // close-mid-read invariants; and the native decoders' dispose.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { EventEmitter } = require('events');
 const fs = require('fs');
@@ -407,7 +408,7 @@ async function runSuiteC(rng) {
     await runSuiteC(rng);
     assert.strictEqual(unhandled.length, 0, `Unhandled errors/rejections: ${unhandled.map((e) => e && e.stack || e).join('\n')}`);
     const elapsed = Date.now() - t0;
-    console.log(`lifecycle_fuzz_test: ok (seed=${RAW_SEED} [${seed}], ${elapsed} ms)`);
+    finish(`lifecycle_fuzz_test: ok (seed=${RAW_SEED} [${seed}], ${elapsed} ms)`);
   } catch (e) {
     console.error(`lifecycle_fuzz_test FAILED (reproduce with VPE_FUZZ_SEED=${RAW_SEED})`);
     throw e;

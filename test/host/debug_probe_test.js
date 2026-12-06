@@ -2,6 +2,7 @@
 // node test/run.js unit --grep debug_probe: Layer 1 unit tests for media/debug-probe.js
 // (installing, command dispatch, probe queries, passive 60Hz continuity telemetry sampling/reporting,
 // generation boundaries across seeks/loops, pageErrors, and idempotent teardown).
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const VpeDebugProbe = require('../../media/debug-probe');
 const { load } = require('./mock_vscode');
@@ -620,7 +621,7 @@ function createHarness(initialPlayer = null) {
   assert.equal(h.rafQueue.size, 0, 'wake() is a no-op after dispose');
   assert.equal(h.probe.telemetry().pageErrors.length, 0, 'no errors recorded after dispose');
 
-  console.log('debug_probe_test: ok');
+  finish('debug_probe_test: ok');
 }).catch((e) => {
   console.error(e);
   process.exit(1);

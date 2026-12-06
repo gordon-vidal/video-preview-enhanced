@@ -1,6 +1,7 @@
 'use strict';
 // node test/run.js unit --grep check_host_js: tools/check-host-js.js lets generated and listed host JavaScript
 // through and names new hand-written files and stale allowlist lines.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -30,7 +31,7 @@ try {
   assert.match(problems[1], /^src\/new\.js is new hand-written host JavaScript: /);
   assert.match(problems[2], /^src\/sub\/new\.mjs is new hand-written host JavaScript: /);
   assert.match(problems[3], /^src\/sub\/older\.js is no longer hand-written JavaScript: remove its line from tools\//);
-  console.log('check host js: ok');
+  finish('check host js: ok');
 } finally {
   fs.rmSync(root, { recursive: true, force: true });
 }

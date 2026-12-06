@@ -1,6 +1,7 @@
 'use strict';
 // node test/host/picture_test.js: picture size maths (media/picture.js): the rectangles of Fit, Fill, Stretch and
 // 100 %, zoom around a point, pan and zoom limits, what Z does, and the native frame size each view needs.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const P = require('../../media/picture');
 
@@ -156,4 +157,4 @@ assert.ok(!P.isZoomed({ mode: 'fit', zoom: 1.0005 }) && P.isZoomed({ mode: 'fit'
 assert.ok(!P.isZoomed({ mode: 'fill', zoom: 1 }) && !P.isZoomed({ mode: 'stretch', zoom: 1 }), 'floor = picture size');
 assert.ok(P.isZoomed({ mode: 'actual', zoom: 0.5 }) && P.isZoomed({ mode: 'actual', zoom: 2 }) && !P.isZoomed({ mode: 'actual', zoom: 1 }), 'actual: either side');
 
-console.log('picture_test: ok');
+finish('picture_test: ok');

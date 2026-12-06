@@ -5,13 +5,13 @@
 const Module = require('module');
 const path = require('path');
 const { configuration } = require('../../package.json').contributes;
+const { timeScale } = require('../lib/time_scale');
 const defaults = new Map([configuration].flat().flatMap(({ properties }) =>
   Object.entries(properties).map(([key, spec]) => [key, spec.default])));
 
-// The extension looks for ffmpeg in this machine's usual folders (src/ts/ffmpeg-places.ts): CI's `choco install ffmpeg`
-// put one there and changed the setup list. Tests that want a found ffmpeg there set these themselves after this runs.
-const emptyMachine = require('fs').mkdtempSync(path.join(require('os').tmpdir(), 'vpe-no-places-'));
-for (const key of ['ProgramData', 'ProgramFiles', 'LOCALAPPDATA', 'USERPROFILE', 'SystemDrive']) process.env[key] = emptyMachine;
+// Tests see none of the machine's usual ffmpeg folders (absolute ones too, like /usr/bin) nor a remote login shell: one
+// that wants the search deletes VPE_FFMPEG_SEARCH and sets the folders' variables itself (ffmpeg_found_test).
+process.env.VPE_FFMPEG_SEARCH = 'off';
 
 function makeVscode(settings = {}) {
   class Uri {
@@ -170,8 +170,9 @@ function load({ settings, env, setup, state: sharedState } = {}) {
       /** Waits until pred(posted) is true. */
       until: async (pred, ms = 5000) => {
         const t0 = Date.now();
+        const limit = ms * timeScale();
         while (!pred(posted)) {
-          if (Date.now() - t0 > ms) throw new Error('timeout');
+          if (Date.now() - t0 > limit) throw new Error(`timeout: not seen within ${limit} ms`);
           await new Promise((r) => setTimeout(r, 5));
         }
       },

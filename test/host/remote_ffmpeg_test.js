@@ -4,6 +4,7 @@
 // archives) and a fake Linux remote (mock vscode with remoteName, VPE_TEST_PLATFORM / VPE_TEST_ARCH): x64 and arm64
 // builds, checksum failure, unsafe archive members (../, absolute, links), only ffmpeg and ffprobe kept, and the
 // prompt's "Set up ffmpeg" list for the host ("Don't Show Again" per host, none in builtin or off windows).
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const crypto = require('crypto');
 const fs = require('fs');
@@ -330,7 +331,7 @@ function listAll(dir) {
     assert.deepStrictEqual(x.lists[0].items.map((i) => i.id), ['none', 'pickFile', 'pickFolder', 'pm', 'keep']);
     assert.strictEqual(x.lists[0].items[0].detail, `The portable download is for Linux x64 and arm64 hosts; ${name} runs Linux ia32. Install ffmpeg there or use one already there.`);
     x.s.panel.dispose(); x.h.dispose();
-    console.log('remote ffmpeg: ok');
+    finish('remote ffmpeg: ok');
   } finally {
     srv.close();
     fs.rmSync(work, { recursive: true, force: true });

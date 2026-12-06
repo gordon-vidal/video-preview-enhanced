@@ -1,6 +1,8 @@
 'use strict';
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const test = require('node:test');
+test.after(() => finish('audio output: all tests ran'));
 const { AudioOutput } = require('../../media/dist/playback-core');
 const TimeStretch = require('../../media/timestretch');
 const { createVirtualClock } = require('../lib/virtual-clock');

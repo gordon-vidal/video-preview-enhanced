@@ -1,5 +1,6 @@
 'use strict';
 
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { FullscreenController } = require('../../src/fullscreen-controller');
 
@@ -191,6 +192,7 @@ async function enter(win, answer = 'once') {
     assert.equal(f.settings.get(TABS), 'multiple');
     assert.equal(f.settings.has(SAVED), false);
   }
+  finish('fullscreen controller: ok');
 })().catch((error) => {
   console.error(error);
   process.exitCode = 1;

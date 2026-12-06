@@ -2,6 +2,7 @@
 // node test/run.js unit --grep stream_fill: Live transcode, paused (src/stream.js fill / skipHeld) without ffmpeg: a fill
 // behind the paused frame reports what it delivered, and every packet says which encode it came from, so the page's
 // packets of one encode are never continued with another encode's frames.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { EventEmitter } = require('events');
 const { PassThrough } = require('stream');
@@ -107,5 +108,5 @@ function pull(s, posted, id) {
     assert.notStrictEqual(fill[0].enc, sent[0].enc, 'another encode than the stream\'s');
     s.dispose();
   }
-  console.log('stream fill: ok');
+  finish('stream fill: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

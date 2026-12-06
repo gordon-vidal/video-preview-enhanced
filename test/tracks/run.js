@@ -6,6 +6,7 @@
 // Needs the files from test/tracks/make_media.js in that directory (made when missing). Functional
 // checks only; timings (discard, skip_frame) are in test/tracks/measure.js.
 'use strict';
+const { finish } = require('../lib/finish');
 const path = require('path');
 const fs = require('fs');
 const { Session, hashFrame } = require('./driver');
@@ -282,6 +283,6 @@ const tests = {
     console.log(name);
     try { await fn(); } catch (e) { failed++; console.log(`  FAIL ${e && e.stack || e}`); }
   }
-  console.log(failed ? `${failed} FAILED` : 'all passed');
+  finish(failed ? `${failed} FAILED` : 'all passed');
   process.exit(failed ? 1 : 0);
 })();

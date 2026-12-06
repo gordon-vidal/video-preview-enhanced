@@ -1,6 +1,7 @@
 'use strict';
 // Layer 3 bookkeeping without VS Code: why --changed picks each scenario, a case file that fails to load, and
 // the timing / retry math (test/vscode/scenario_map.js, test/vscode/timing.js).
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -159,4 +160,4 @@ assert.match(tl[1], /^ {2}1\. ui\/slow +9\.0 total +1\.0 open +8\.0 wait$/);
 assert.match(tl[2], /^ {2}2\. ui\/open +5\.0 total +3\.7 open +3\.0 wait {2}\(2 retries\)$/);
 assert.match(T.topLines([{ name: 'a', ms: 1 }])[0], /^Top 1 slowest case /);
 
-console.log('ok scenario_map_test');
+finish('ok scenario_map_test');

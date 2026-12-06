@@ -3,6 +3,7 @@
 // over a fake panel and real files in a temp folder: what a clip is prepared with, the page it renders (no file
 // path in it), file blocks by clip id, a second video joining through the registry's capture routing (1 -> 2 -> 1
 // in the same panel), duplicates, stale pages and dispose.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -17,6 +18,14 @@ const pageAssets = require('../../src/page-assets');
 
 const { Uri, fakePanel, vscode, deps, logs, cfgOf, context } = require('./unified-viewer-fixture');
 const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
+// A reload stats and reads the file on the libuv pool: a fixed number of ticks is too short on a busy machine.
+async function until(ready, why, ms = 10000) {
+  const end = Date.now() + ms;
+  while (!ready()) {
+    assert.ok(Date.now() < end, `${why} (waited ${ms} ms)`);
+    await tick();
+  }
+}
 
 (async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-unified-viewer-'));
@@ -633,9 +642,8 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
       const later = new Date(Date.now() + 60000);
       fs.utimesSync(c.fsPath, later, later);
       watched[0].onChange();
-      await settle();
+      await until(() => posts.some((m) => m.type === 'replaceTile'), 'reloaded');
       const r = posts.find((m) => m.type === 'replaceTile');
-      assert.ok(r, 'reloaded');
       assert.deepStrictEqual([r.oldId, r.reload, r.clip.size, r.clip.savedPos], [clipC.id, true, 5, { t: 1.5, d: 3 }]);
       assert.notStrictEqual(r.newId, clipC.id);
       assert.strictEqual(panel.webview.html, html, 'no new page');
@@ -843,9 +851,9 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
       fs.utimesSync(e.fsPath, later, later);
       posts.length = 0;
       watched[0].onChange();
-      await settle();
+      await until(() => posts.some((m) => m.type === 'replaceTile'), 'reloaded under a new id');
       const r = posts.find((m) => m.type === 'replaceTile');
-      assert.ok(r && r.reload, 'reloaded under a new id');
+      assert.ok(r.reload, 'reloaded under a new id');
       await handlers.message({ type: 'nd', page: 1, clipId: r.newId, m: { type: 'open' } });
       assert.deepStrictEqual([created.length, created[1].c.id, created[1].opts.resolution], [2, r.newId, 720],
         'the recreated stream starts at the resolution the user picked');
@@ -875,8 +883,7 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
       await open(handlers);
       posts.length = 0;
       watched[0].onChange();
-      await settle();
-      assert.ok(posts.some((m) => m.type === 'replaceTile' && m.reload), 'reloaded');
+      await until(() => posts.some((m) => m.type === 'replaceTile' && m.reload), 'reloaded');
       handlers.dispose();
     }
 
@@ -1032,5 +1039,5 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
     await tick(); // the file handles close
     fs.rmSync(dir, { recursive: true, force: true });
   }
-  console.log('unified_viewer_test OK');
+  finish('unified_viewer_test OK');
 })().catch((e) => { console.error(e); process.exit(1); });

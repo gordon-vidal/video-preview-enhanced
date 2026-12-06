@@ -3,6 +3,7 @@
 // chooseBuild) with https stubbed: the LGPL build of the newest release branch, no
 // NVENC-driver gating, the proxy agent passed through; and prune() keeping only
 // ffmpeg, ffprobe and their DLLs.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -98,5 +99,5 @@ const hw = (extra) => ({ os: 'win32', arch: 'x64', gpus: [], nvidiaDriver: null,
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 
   assert.strictEqual(setup.downloadSizeMB('win32', 'x64'), 77);
-  console.log('build choice: ok');
+  finish('build choice: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

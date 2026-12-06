@@ -3,6 +3,7 @@
 // The native decoder must emit frames as stored (not autorotated then squashed
 // back into the stored size); the webview rotates them like the built-in path.
 // Compares NativeDecoder's first frame with ffmpeg's plain -noautorotate decode.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { execFileSync } = require('child_process');
 const ff = require('../../src/ffmpeg');
@@ -34,5 +35,5 @@ const { rotationOf } = require('../../src/rotation');
   const mad = diff / ref.length;
   console.log(`native ${frame.w}x${frame.h}, stored ${pr.video.width}x${pr.video.height}, rotation ${rot}, mean abs diff vs unrotated decode ${mad.toFixed(3)}`);
   assert.ok(mad < 1, 'frame matches the unrotated picture');
-  console.log('native rotation: ok');
+  finish('native rotation: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -1,5 +1,6 @@
 'use strict';
 
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { EventEmitter, once } = require('events');
 const cp = require('child_process');
@@ -285,7 +286,7 @@ function linkFaults() {
       assert.ok(proc.exitCode !== null || proc.signalCode !== null, 'child still alive');
       assert.ok(proc.stdio.every((pipe) => !pipe || pipe.destroyed), 'child pipe still open');
     }
-    console.log(`chaos_test: link, stream, native, malformed media, export and churn passed (${children.length} children closed)`);
+    finish(`chaos_test: link, stream, native, malformed media, export and churn passed (${children.length} children closed)`);
   } finally {
     for (const { proc } of children) {
       if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL');

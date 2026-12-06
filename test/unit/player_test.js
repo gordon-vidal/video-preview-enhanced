@@ -1,5 +1,6 @@
 'use strict';
 
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { createPlayer, createFramePlayer } = require('../../media/dist/playback-core');
 const { createVirtualClock } = require('../lib/virtual-clock');
@@ -273,7 +274,7 @@ withPage('player-replacement-prefs', { clips: [clip('A')] }, (page) => {
   try {
     await runScenario('FramePlayer leader + Fake follower', true, false);
     await runScenario('Fake leader + FramePlayer follower', false, true);
-    console.log('player: commit ordering, restart, Compare, rest, events, FramePlayer sync, and page wiring passed');
+    finish('player: commit ordering, restart, Compare, rest, events, FramePlayer sync, and page wiring passed');
   } finally {
     globalThis.Blob = RealBlob;
     globalThis.createImageBitmap = RealCreateBitmap;

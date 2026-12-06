@@ -2,6 +2,7 @@
 // node test/run.js unit --grep decoder_port: the DecoderPort contract (test/lib/decoder_port_contract.js) on the
 // simulator's FakeDecoderPort and on the frame player (media/frame-player.js) with a stub canvas and host, both on
 // a virtual clock; the facts normalizer for decoders without portFacts().
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { runDecoderPortContract } = require('../lib/decoder_port_contract');
 const { createVirtualClock, mulberry32 } = require('../lib/virtual-clock');
@@ -280,5 +281,5 @@ async function testFramePlayerClosedBySeekedListener() {
   await testFramePlayerHiddenAudio();
   await fakeContract();
   await framePlayerContract();
-  console.log('decoder_port_test: ok');
+  finish('decoder_port_test: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

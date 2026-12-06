@@ -1,6 +1,7 @@
 'use strict';
 // node test/run.js unit --grep driver_notice: the notice shown when this ffmpeg's NVENC needs a newer NVIDIA
 // driver (maintainer decision 2026-11-27): its text, its buttons in order, and what each button does.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const dn = require('../../src/driver_notice');
 
@@ -99,5 +100,5 @@ function fakeVscode(answerLabel) {
     assert.strictEqual(calls.setup, 0);
     assert.deepStrictEqual(calls.opened, []);
   }
-  console.log('driver_notice_test: ok');
+  finish('driver_notice_test: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

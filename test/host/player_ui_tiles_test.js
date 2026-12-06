@@ -2,6 +2,7 @@
 // Millisecond tests for the Compare tile views (media/player-ui-tiles.js) on the strict fake DOM (test/host/fake-dom.js):
 // FLIP glide, the tiles' right-click menu, the ⓘ details card and the move-arrow helpers (the tile drag and hover are
 // media/ui/DesktopInputAdapter.ts: desktop_input_test.js). Nothing decodes video; every rect comes from setRect.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 globalThis.VpeUi = require('../../media/ui-primitives');
 const T = require('../../media/player-ui-tiles');
@@ -292,4 +293,4 @@ test('boundary', () => {
   assert.ok(/\/\/ @ts-check/.test(src));
 });
 
-console.log(`player_ui_tiles_test: ${count} tests ok (${Date.now() - T0} ms)`);
+finish(`player_ui_tiles_test: ${count} tests ok (${Date.now() - T0} ms)`);

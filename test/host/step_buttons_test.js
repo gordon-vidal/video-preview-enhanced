@@ -1,6 +1,7 @@
 'use strict';
 // node test/host/step_buttons_test.js: the stepButtons setting (buttons beside Play: frame step or the Ctrl+arrow jump
 // size) reaches the page in its prefs, a page choice is written only for declared values, and package.json declares it.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const path = require('path');
 const { load } = require('./mock_vscode');
@@ -44,6 +45,6 @@ const fs = require('fs');
   await r.s.send({ type: 'pref', key: 'stepButtons', value: 'frame' });
   await r.s.send({ type: 'pref', key: 'stepButtons', value: 'bogus' });
   assert.deepStrictEqual(writes, [['stepButtons', 'frame']], 'only declared values are written');
-  console.log('step buttons: ok');
+  finish('step buttons: ok');
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

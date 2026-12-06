@@ -2,6 +2,7 @@
 // The production adapters (media/player-engine-adapter.js, media/session/VsCodeWebviewPort.ts) against the same contract
 // the mockup's fakes pass (test/host/adapter_contract_test.js), plus what only the production side does: player
 // metadata, the sound routing over N players, the page / boot envelope and the webview state. No video is decoded: the players are in-memory stubs, the host is FakeHost behind a vscode bridge.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { runEngineAdapterContract, runHostAdapterContract, fakeCanvas } = require('./adapter_contract_test');
 const VpeEngineAdapter = require('../../media/player-engine-adapter.js');
@@ -620,5 +621,5 @@ function makeBridge(/** @type {{ page?: string, boot?: string }} */ env = { page
     assert.strictEqual(grabs.length, 1);
   }
 
-  console.log(`production_adapters_test: ok (${Date.now() - T0} ms)`);
+  finish(`production_adapters_test: ok (${Date.now() - T0} ms)`);
 })().catch((e) => { console.error(e); process.exitCode = 1; });

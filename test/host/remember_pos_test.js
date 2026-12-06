@@ -1,6 +1,7 @@
 'use strict';
 // node test/host/remember_pos_test.js: resume positions are stored on pause, seek and
 // close, not on every once-a-second report (review 1 #18).
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -32,7 +33,7 @@ const { load } = require('./mock_vscode');
     s.panel.dispose();
     assert.strictEqual(writes(), w1 + 1, 'written on close');
     assert.strictEqual(stored().t, 302);
-    console.log('remember pos: ok');
+    finish('remember pos: ok');
   } finally {
     fs.unlinkSync(file);
   }

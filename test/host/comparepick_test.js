@@ -1,6 +1,7 @@
 'use strict';
 // The "Add video" quick pick rows and dropped videos: row order, recent list, drop parsing, and the commands
 // that put videos side by side in a viewer (src/extension.js).
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const path = require('path');
 const { pickRows, pushRecent, droppedVideos, folderVideos, collectFolderVideos, planAddToCompare, compareTargets, RECENT_MAX } = require('../../src/comparepick');
@@ -250,4 +251,4 @@ const walks = (async () => {
     fs.rmSync(path.join(folder, 'recording'), { recursive: true, force: true });
     for (const n of ['one.mp4', ...Array.from({ length: 10 }, (_, i) => `clip${i + 1}.mp4`)]) fs.rmSync(path.join(folder, n), { force: true });
   }
-})().then(() => { console.log('comparepick: ok'); process.exit(0); }, (e) => { console.error(e); process.exit(1); });
+})().then(() => { finish('comparepick: ok'); process.exit(0); }, (e) => { console.error(e); process.exit(1); });

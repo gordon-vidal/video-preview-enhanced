@@ -1,5 +1,6 @@
 'use strict';
 
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -44,6 +45,7 @@ function generate(fail = false) {
   assert.deepEqual(statuses, [0, 0]);
   assert.deepEqual(fs.readdirSync(folder), ['h264_pq.mp4']);
   assert.equal(fs.readFileSync(final, 'utf8'), 'complete');
+  finish('hdr fixture: ok');
 })().finally(() => fs.rmSync(dir, { recursive: true, force: true })).catch((error) => {
   console.error(error);
   process.exitCode = 1;

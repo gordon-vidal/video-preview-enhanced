@@ -2,6 +2,7 @@
 // Compare with more than 4 videos (media/compare-grid.js, compare.maxVideos):
 // the grid, the per-tile memory, texture and native budgets,
 // the host's native frame sizes for 9 and 16 tiles, and that 2-4 tiles keep the budgets they had.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const path = require('path');
 const Grid = require('../../media/compare-grid');
@@ -343,4 +344,4 @@ assert.deepStrictEqual(heights(16, { w: 1920, h: 1080, cols: 4, rows: 4, actual:
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
-})().then(() => console.log('compare_grid_test: ok'), (e) => { console.error(e); process.exitCode = 1; });
+})().then(() => finish('compare_grid_test: ok'), (e) => { console.error(e); process.exitCode = 1; });

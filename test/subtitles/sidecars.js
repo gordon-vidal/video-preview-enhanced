@@ -2,6 +2,7 @@
  * Node tests for src/sidecars.js matching:  node test/subtitles/sidecars.js
  */
 'use strict';
+const { finish } = require('../lib/finish');
 const { matchSidecars, tagsOf } = require('../../src/sidecars.js');
 
 let failures = 0;
@@ -59,6 +60,6 @@ eq(matchSidecars('clip.mp4', [{ name: 'clip.mp4.srt' }, { name: 'clipper.srt' },
   eq(files.length, Math.floor(MAX_TOTAL / (12 * 1024 * 1024)), 'total byte cap');
   eq(read.length, files.length, 'skipped files are not read');
   eq(files[0].id, 'file:///d/v.srt', 'id is the file URI');
-  console.log(failures ? `\n${failures} failure(s)` : '\nall passed');
+  finish(failures ? `\n${failures} failure(s)` : '\nall passed');
   process.exit(failures ? 1 : 0);
 })();

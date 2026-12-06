@@ -3,6 +3,7 @@
 // with ffmpeg everything but 8-bit H.264/VP8 goes native (docs/PRODUCT.md); remote
 // windows, Restricted Mode, files native failed on, pixel tools; the method from probe
 // results scaled to the file's size and frame rate; the speed records; how a video is described.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const d = require('../../src/decide');
 const hw = require('../../src/hwaccel');
@@ -158,4 +159,4 @@ assert.ok(d.failedBefore(f, 'a.mkv', st));
 assert.ok(!d.failedBefore(f, 'a.mkv', { size: 11, mtimeMs: 5 }), 'the file changed: try native again');
 for (let i = 0; i < 120; i++) f = d.addFailed(f, `f${i}`, st, '', 10 + i);
 assert.strictEqual(Object.keys(f).length, 100, 'kept to 100 files');
-console.log('decide: ok');
+finish('decide: ok');

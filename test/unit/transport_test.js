@@ -1,5 +1,6 @@
 'use strict';
 
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { transport: T } = require('../../media/dist/playback-core');
 const { create } = require('../../media/abloop');
@@ -116,4 +117,4 @@ assert.equal(visibility.update(false, true), 'pause');
 visibility.forgetResume();
 assert.equal(visibility.update(true, false), null);
 
-console.log('transport: end, restart, loop, autoplay and visibility OK');
+finish('transport: end, restart, loop, autoplay and visibility OK');

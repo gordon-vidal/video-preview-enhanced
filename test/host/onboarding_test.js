@@ -6,6 +6,7 @@
 // windows, nor when ffmpeg is found (VPE_FFMPEG or PATH; skipped without one), also when set up outside the extension
 // after a miss; the setup guide's Skip declines it (in a remote window for that host); the player's own "Set up ffmpeg"
 // offer follows the same answer; WSL has its own.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const path = require('path');
 const setup = require('../../src/setup');
@@ -186,5 +187,5 @@ async function start({ answer, hang = false, remote, trusted = true, settings = 
     s.panel.dispose(); next.panel.dispose(); x.h.dispose();
   }
   await wait(10);
-  console.log(`onboarding: ok${tools ? '' : ' (ffmpeg-found part skipped)'}`);
+  finish(`onboarding: ok${tools ? '' : ' (ffmpeg-found part skipped)'}`);
 })().catch((e) => { console.error(e); process.exit(1); });

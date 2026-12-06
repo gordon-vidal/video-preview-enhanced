@@ -3,6 +3,7 @@
 // with https stubbed. Checks that a re-install never touches the build in use
 // until the new one is complete, and that failed, stalled and cancelled
 // downloads leave nothing behind.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const crypto = require('crypto');
 const fs = require('fs');
@@ -85,7 +86,7 @@ const dirs = () => (fs.existsSync(root) ? fs.readdirSync(root).sort() : []);
       assert.deepStrictEqual(dirs(), [path.basename(b.dir)], `${m}: no leftovers, build in use kept`);
       assert.ok(fs.existsSync(b.ffmpeg));
     }
-    console.log('setup install: ok');
+    finish('setup install: ok');
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
   }

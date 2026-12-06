@@ -1,4 +1,6 @@
 'use strict';
+const noVideo = require('../lib/no_video_guard').guardNoVideo();
+const { finish } = require('../lib/finish');
 // Millisecond tests for the desktop input adapter (media/ui/DesktopInputAdapter.ts, bundled in media/dist/webview-ui.js)
 // on the strict fake DOM (test/host/fake-dom.js): per surface, DOM events in and the sink's commands out. The bar: seek
 // hover and scrub (with the SeekTip view), the speed wheel. The stage: wheel step, Ctrl+wheel zoom, drag to pan, the
@@ -10,7 +12,6 @@ const PUI = require('../../media/player-ui');
 const Grid = require('../../media/compare-grid');
 const { createDom, listenerCensus } = require('./fake-dom');
 
-const T0 = Date.now();
 let count = 0;
 const test = (name, fn) => {
   try { fn(); count++; } catch (e) { e.message = `${name}: ${e.message}`; throw e; }
@@ -559,6 +560,5 @@ test('after dispose the same adapter binds again, and the next dispose ends only
   assert.deepStrictEqual([...Object.keys(listenerCensus(k)), ...Object.keys(listenerCensus(st))], []);
 });
 
-const ms = Date.now() - T0;
-assert.ok(ms < 5000, `input is checked in milliseconds (${ms} ms)`);
-console.log(`desktop_input_test: ${count} tests ok (${ms} ms, no video decoded)`);
+const ms = noVideo.assertNoVideo('input is checked without playing video');
+finish(`desktop_input_test: ${count} tests ok (${ms} ms, no video decoded)`);

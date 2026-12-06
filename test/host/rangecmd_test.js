@@ -1,5 +1,6 @@
 'use strict';
 // node test/host/rangecmd_test.js: A-B export names, checks and the ffmpeg command line.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const r = require('../../src/rangecmd');
 
@@ -404,7 +405,7 @@ assert.strictEqual(args.at(-1), 'target.mp4');
     assert.strictEqual(results.filter((x) => x === 'exists').length, 3);
     assert.strictEqual(store.get(vuri.toString()), 1);
     assert.strictEqual(maxActive, 1, 'stat+write for one URI never overlap');
-    console.log('rangecmd exclusive write: ok');
+    finish('rangecmd exclusive write: ok');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

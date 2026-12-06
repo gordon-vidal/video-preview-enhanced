@@ -3,6 +3,7 @@
 // a local CONNECT proxy: proxy choice (http.proxy, HTTPS_PROXY, NO_PROXY), the tunnel,
 // proxy login, refusal, and HTTPS through the tunnel with http.proxyStrictSSL on and
 // off (needs openssl on PATH for a throwaway certificate; that part is skipped otherwise).
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -94,7 +95,7 @@ const listen = (srv) => new Promise((r) => srv.listen(0, '127.0.0.1', () => r(sr
         tls.close();
       }
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-    console.log(`proxy: ok${haveSsl ? '' : ' (HTTPS part skipped: no openssl)'}`);
+    finish(`proxy: ok${haveSsl ? '' : ' (HTTPS part skipped: no openssl)'}`);
   } finally {
     target.close();
     prox.close();

@@ -3,6 +3,7 @@
 // the only ffmpeg is in a folder that is offered but never used by itself (Windows: Chocolatey's bin, C:\ffmpeg): the list
 // shows it as an entry; picking it asks in a modal first; Use saves it, Download instead goes to the download, closing it
 // changes nothing. Nothing there runs before it is picked.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -10,7 +11,7 @@ const path = require('path');
 const { load } = require('./mock_vscode');
 
 (async () => {
-  if (process.platform !== 'win32') { console.log('ffmpeg offered: skipped (offer-only folders are Windows only)'); return; }
+  if (process.platform !== 'win32') { finish('ffmpeg offered: skipped (offer-only folders are Windows only)'); return; }
   const ff = require('../../src/ffmpeg');
   const setup = require('../../src/setup');
   const hardware = require('../../src/hardware');
@@ -70,5 +71,5 @@ const { load } = require('./mock_vscode');
     h.dispose();
     fs.rmSync(tmp, { recursive: true, force: true });
   }
-  console.log('ffmpeg offered: ok (asked first; Use saves it, Download instead downloads, closing changes nothing)');
+  finish('ffmpeg offered: ok (asked first; Use saves it, Download instead downloads, closing changes nothing)');
 })().catch((e) => { console.error(e); process.exit(1); });

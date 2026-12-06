@@ -1,6 +1,7 @@
 'use strict';
 // Behavioral tests for seek bar pointer <-> frame mapping: the hover tip, thumbnail request, click,
 // drag/release, keyboard value, and A-B pins must all agree on the exact same frame and time.
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -271,4 +272,4 @@ for (const withRangeDrag of [false, true]) {
   });
 }
 
-console.log('seek_bar_mapping_test: ok');
+finish('seek_bar_mapping_test: ok');

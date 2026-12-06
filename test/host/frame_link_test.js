@@ -2,6 +2,7 @@
 // node test/run.js unit --grep frame_link: frame links name the remote host and only open in the window connected
 // to it (review 2 #4); a link's moment reaches the viewer it opens (or the one showing the file), compare links open
 // one viewer with all their videos.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -189,7 +190,7 @@ async function follow(h, text) {
     } finally {
       fs.unlinkSync(fileB);
     }
-    console.log('frame link: ok');
+    finish('frame link: ok');
   } finally {
     fs.unlinkSync(file);
   }

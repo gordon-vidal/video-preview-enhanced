@@ -2,6 +2,7 @@
 // node test/run.js unit --grep start_target: what the page opens on (media/session/StartTarget.ts), read through the
 // session commands it issues. The page-level cases (both owners gone, the decoder edge) are in
 // test/sim/session_policy_sim_test.js.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { StartTarget, RESUME_AUTOPLAY_WAIT_MS } = require('../../media/dist/session-core');
 
@@ -172,4 +173,4 @@ test('Autoplay waits for a link, and a short while for a resume that may still l
   assert.strictEqual(live.start.autoplayWait(0), 0);
 });
 
-console.log(`start_target_test: ${count} tests passed in ${Date.now() - T0} ms`);
+finish(`start_target_test: ${count} tests passed in ${Date.now() - T0} ms`);

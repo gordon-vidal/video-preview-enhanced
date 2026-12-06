@@ -6,6 +6,7 @@
 // remote host), earlier answers, the guards (again after the lookup), the wait for a background
 // lookup, and a late "Set up ffmpeg" that finds ffmpeg already set up or meets a disposed prompt; a "missing" is
 // looked for again.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const {
   SetupPrompt, VsCodeNotificationPort, NoticeSlot, promptText, LOCAL_KEY, HOSTS_KEY, HINT_KEY, SET_UP, NEVER, STALE_MS,
@@ -481,5 +482,5 @@ process.on('beforeExit', () => {
     try { await fn(); } catch (e) { e.message = `${name}: ${e.message}`; throw e; }
   }
   complete = true;
-  console.log(`setup prompt: ${Object.keys(cases).length} cases ok`);
+  finish(`setup prompt: ${Object.keys(cases).length} cases ok`);
 })().catch((e) => { console.error(e); process.exit(1); });

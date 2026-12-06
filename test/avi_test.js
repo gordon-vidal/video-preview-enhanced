@@ -1,5 +1,6 @@
 'use strict';
 // node test/avi_test.js <file.avi>...  (also checks the standard DHT table)
+const { finish } = require('./lib/finish');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -62,5 +63,6 @@ function splitTables(b) {
       `frames=${info.frames.length} (ffprobe ${expected}) audio=${info.audio ? `${info.audio.sampleRate}Hz/${info.audio.channels}ch pcm=${info.audio.pcm} chunks=${info.audio.chunks.length}` : 'none'} ` +
       `firstFrameSOI=${b[0] === 0xff && b[1] === 0xd8} hasDHT=${avi.hasHuffmanTables(b)} parse=${ms}ms ${ok ? 'OK' : 'FAIL'}`);
   }
+  finish(`avi: ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

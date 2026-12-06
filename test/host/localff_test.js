@@ -3,6 +3,7 @@
 // ffmpeg(.exe) picked directly, a build folder (bin/ found), a downloaded .zip
 // unpacked into storage, and the errors for a missing ffprobe, a program that isn't
 // ffmpeg, and an archive without ffmpeg. ffmpeg itself is faked (run is injected).
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -69,7 +70,7 @@ const fakeRun = async (cmd, args, ms) => {
     assert.strictEqual(fs.readdirSync(path.join(storage, 'ffmpeg-local')).length, before, 'a useless archive leaves nothing behind');
     const broken = put(path.join(work, 'broken.zip'), 'not a zip');
     await assert.rejects(localff.resolveLocal(broken, { run: fakeRun, storageDir: storage }), /could not unpack/);
-    console.log('local ffmpeg: ok');
+    finish('local ffmpeg: ok');
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
   }

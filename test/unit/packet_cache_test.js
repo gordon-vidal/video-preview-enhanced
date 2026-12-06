@@ -1,6 +1,7 @@
 'use strict';
 // media/packet-cache.js: the H.264 packets a remote Live transcode page keeps for paused seeks and steps back.
 
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { create, trimSound } = require('../../media/packet-cache');
 
@@ -266,4 +267,4 @@ test('the sound held, as joined spans (the debug state)', () => {
   assert.deepEqual(c.soundSpans(), [[1, 2], [3, 3.5]]);
 });
 
-console.log(`packet_cache: ${n} passed`);
+finish(`packet_cache: ${n} passed`);

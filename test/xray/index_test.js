@@ -10,6 +10,7 @@
 // ffprobe (on PATH): packet count, sizes, pts and key flags; --frames also decodes
 // with ffprobe and compares the parsed picture types with pict_type.
 'use strict';
+const { finish } = require('../lib/finish');
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
@@ -216,8 +217,9 @@ function probeFrames(file, stream) {
   if (opt.check) {
     const bad = out.filter((r) => r.error || r.diff || r.dtsNonMono || (r.shuffle && r.shuffle !== 'same') || !r.packets);
     for (const r of bad) console.log(`FAIL ${r.file}: ${r.error || [r.diff ? `ffprobe ${r.ffprobe}` : '', r.dtsNonMono ? `dts non-monotonic ${r.dtsNonMono}` : '', r.shuffle && r.shuffle !== 'same' ? `shuffle ${r.shuffle}` : '', !r.packets ? 'no packets' : ''].filter(Boolean).join(', ')}`);
-    console.log(`${out.length - bad.length} passed, ${bad.length} failed`);
+    finish(`${out.length - bad.length} passed, ${bad.length} failed`);
     process.exit(bad.length ? 1 : 0);
   }
+  finish(`${out.length} files`);
   process.exit(0);
 })();

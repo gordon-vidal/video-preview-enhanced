@@ -1,6 +1,7 @@
 'use strict';
 // media/playback/preview-scheduler.ts through the bundle the page loads, on a virtual clock (no real waiting), plus
 // one wiring check that media/thumbs.js keeps its timers on the injected clock.
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -251,5 +252,5 @@ const clockOf = (vc) => ({ now: vc.now, setTimer: vc.setTimeout, clearTimer: vc.
   assert.ok(!s.stats0().worker, `the worker closed after idleMs while playing (at ${vc.now()} ms)`);
   assert.equal(workers, 1, 'and stays closed');
   s.dispose();
-  console.log('preview_scheduler: all passed');
+  finish('preview_scheduler: all passed');
 })().catch((e) => { console.error(e); process.exit(1); });

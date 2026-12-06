@@ -1,4 +1,5 @@
 'use strict';
+const { finish } = require('../lib/finish');
 const { transport } = require('../../media/dist/playback-core');
 // node test/run.js unit --grep wiring_contract: static wiring-completeness checks for the unified viewer.
 // Ensures interactive elements rendered by src/unified-html.js + src/bar.js and host message handlers in
@@ -111,4 +112,4 @@ const senderSrc = mediaJs + '\n' + fs.readdirSync(path.join(MEDIA, 'session'))
   }
 }
 
-console.log('wiring_contract: ok');
+finish('wiring_contract: ok');

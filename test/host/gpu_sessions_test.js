@@ -2,6 +2,7 @@
 // node test/run.js unit --grep gpu_sessions: the host's GPU encoder session budget (src/gpu-sessions.js) and how Live
 // transcode uses it (src/stream.js): a live stream over the budget encodes on the CPU (one notice per session), fills
 // and sharp paused frames over it are skipped, and every session is given back.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { EventEmitter } = require('events');
 const { PassThrough } = require('stream');
@@ -233,5 +234,5 @@ function stream(gpu, { encoder = 'h264_nvenc', file = '/v/clip.mkv' } = {}) {
     assert.ok(/GPU Encoder Sessions/.test(note.text));
     c.s.dispose();
   }
-  console.log('gpu sessions: ok');
+  finish('gpu sessions: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

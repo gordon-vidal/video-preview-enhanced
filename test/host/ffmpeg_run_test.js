@@ -1,6 +1,7 @@
 'use strict';
 // node test/run.js unit --grep ffmpeg_run: src/ffmpeg.js run() with real misbehaving children always settles and
 // leaves no process behind.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -147,6 +148,6 @@ const cases = {
     console.error(`ffmpeg run: ${failed.length} of ${Object.keys(cases).length} failed`);
     process.exit(1);
   }
-  console.log(`ffmpeg run: ${Object.keys(cases).length} checks passed`);
+  finish(`ffmpeg run: ${Object.keys(cases).length} checks passed`);
   process.exit(0);
 })();

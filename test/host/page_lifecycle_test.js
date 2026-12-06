@@ -4,6 +4,7 @@
 // native ffmpeg once; a recreated document (VS Code can rebuild a page from the same HTML) starts its decoders over;
 // a URL tab closed while it is still connecting drops the request and posts nothing; an aborted thumbnail kills its
 // ffmpeg once.
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { EventEmitter, once } = require('node:events');
 const fs = require('node:fs');
@@ -207,7 +208,7 @@ process.on('beforeExit', () => {
     await inspectUrl();
     await killThumbnailProcess();
     complete = true;
-    console.log('page lifecycle: export, thumbnail, document and URL cancellation passed');
+    finish('page lifecycle: export, thumbnail, document and URL cancellation passed');
   } finally {
     fs.rmSync(dir, { recursive: true });
   }

@@ -1,6 +1,7 @@
 'use strict';
 // The mount seam (media/ui/ViewShell.ts): what a shell binds through its
 // scope ends at unmount, the host makes one input adapter per mount, and a failed or repeated mount leaves nothing.
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { MountLifetime, ShellHost } = require('../../media/dist/webview-ui');
 const { createDom, listenerCensus } = require('./fake-dom');
@@ -160,4 +161,4 @@ function fakeInput(log) {
   assert.equal(host.mounted, null);
 }
 
-console.log('view_shell_test: ok');
+finish('view_shell_test: ok');

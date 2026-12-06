@@ -1,6 +1,7 @@
 'use strict';
 // node test/run.js unit --grep send_frames: an image sequence in the viewer (src/unified-sources.js
 // createSequenceDecoder): every requested frame gets an answer, even when it can't be read (review 1 #18).
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -35,7 +36,7 @@ const { load } = require('./mock_vscode');
     await s.send({ type: 'frames', indices: [0, 2], req: 7 });
     assert.deepStrictEqual(s.posted.filter((m) => m.type === 'frame').map((m) => [m.index, m.req]), [[0, 7], [2, 7]]);
     panel.dispose();
-    console.log('send frames: ok');
+    finish('send frames: ok');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

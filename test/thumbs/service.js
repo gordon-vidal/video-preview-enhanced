@@ -10,6 +10,7 @@
 //
 //   node test/thumbs/service.js <video file>
 'use strict';
+const { finish } = require('../lib/finish');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -146,6 +147,7 @@ async function main() {
   fs.closeSync(fd);
   await gopChecks(check);
   if (process.env.THUMBS_LOG) console.log(logs.join('\n'));
+  finish(`thumbs service: ${ok.filter(Boolean).length} of ${ok.length} checks passed`);
   process.exit(ok.every(Boolean) ? 0 : 1);
 }
 

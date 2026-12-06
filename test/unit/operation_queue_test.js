@@ -1,5 +1,6 @@
 'use strict';
 // OperationQueue & ADR 0007 Rule 4 bounded waiting-state exits (media/playback/operation-queue.ts, player.ts).
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { OperationQueue, createPlayer } = require('../../media/dist/playback-core');
 const { createVirtualClock } = require('../lib/virtual-clock');
@@ -280,4 +281,4 @@ function controllablePort(opts = {}) {
   assert.equal(player.state().phase, 'error');
 }
 
-console.log('operation_queue: gen tracking, coalescing, masking, and all Rule 4 bounded waiting exits passed');
+finish('operation_queue: gen tracking, coalescing, masking, and all Rule 4 bounded waiting exits passed');

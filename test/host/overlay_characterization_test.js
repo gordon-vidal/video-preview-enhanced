@@ -1,7 +1,9 @@
 'use strict';
 // Phase 1 migration contracts at the webview boundary (ADR 0004).
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
-const { test } = require('node:test');
+const { test, after } = require('node:test');
+after(() => finish('overlay characterization: all tests ran'));
 const { createDom, Element } = require('./fake-dom');
 const { unifiedHtml } = require('../../src/unified-html');
 const ContextMenu = require('../../media/ctxmenu');

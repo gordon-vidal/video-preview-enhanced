@@ -1,11 +1,13 @@
 'use strict';
 // node test/run.js unit --grep floating_overlay: the overlay engine of the webview UI bundle (media/ui/floating.ts,
 // ADR 0004 phase 1), loaded as the page does (the built classic script in a bare context) over small stand-in elements.
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { test } = require('node:test');
+const { test, after } = require('node:test');
+after(() => finish('floating overlay: all tests ran'));
 
 const BUNDLE = path.join(__dirname, '..', '..', 'media', 'dist', 'webview-ui.js');
 

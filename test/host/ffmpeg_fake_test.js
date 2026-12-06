@@ -2,6 +2,7 @@
 // node test/host/ffmpeg_fake_test.js: src/ffmpeg.js (run, locateTools, probe) against a faked child_process.spawn,
 // so every ffprobe answer can be scripted: spawn that throws, a program that hangs (timeout kill), old and new
 // ffmpeg versions, GPU filter detection, ffprobe next to ffmpeg, odd or hostile ffprobe JSON.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const cp = require('child_process');
 const EventEmitter = require('events');
@@ -191,5 +192,5 @@ const FILTERS = (names) => ` T.. split              V->N       Split\n${names.ma
   await assert.rejects(ff.probe(T, 'x'), /ffprobe failed: 2/);
   await assert.rejects(probeWith('not json'), SyntaxError);
   await assert.rejects(probeWith(''), SyntaxError);
-  console.log('ffmpeg fake: ok');
+  finish('ffmpeg fake: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

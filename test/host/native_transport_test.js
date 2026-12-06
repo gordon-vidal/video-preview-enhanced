@@ -1,5 +1,6 @@
 'use strict';
 // The native recovery handshake, with a dropped HTTP reader and fake ffmpeg pipes.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { EventEmitter, once } = require('events');
 const fs = require('fs');
@@ -103,6 +104,6 @@ async function droppedStream(outstandingSeek) {
   try {
     await droppedStream(true);
     await droppedStream(false);
-    console.log('native transport recovery: ok');
+    finish('native transport recovery: ok');
   } finally { frameserver.stop(); }
 })().catch((e) => { console.error(e); process.exit(1); });

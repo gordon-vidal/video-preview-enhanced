@@ -2,6 +2,7 @@
 // node test/host/auto_default_test.js: MP4/WebM become this player's by default on first activation
 // (workbench.editorAssociations, user level), without overwriting a user's own choice, once, silently (undo: a command);
 // and a failing settings write falls back to globalState with no toast.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const path = require('path');
 const fs = require('fs');
@@ -97,6 +98,6 @@ async function start({ assoc = {}, pick, state, failKeys = [] } = {}) {
   const s2 = x.h.open(path.join(__dirname, '..', '..', 'media', 'probe', 'hevc_10_2160.mkv'));
   await s2.shown;
   assert.match(s2.panel.webview.html, /"prefs":{"jump":{"arrow":"frame","shift":1,"ctrl":"frame","wheel":"frame","wheelShift":1},"stepButtons":"frame","pictureSize":"fit"/);
-  console.log('auto_default_test: ok');
+  finish('auto_default_test: ok');
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

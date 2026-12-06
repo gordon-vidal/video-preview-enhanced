@@ -2,6 +2,7 @@
 // node test/run.js unit --grep paused_sharp: Live transcode, paused (src/stream.js): the fast first picture (a small
 // first keyframe when the link is slow) and the sharp paused frame (one visually lossless picture, sent in pieces the
 // page pulls), without ffmpeg.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { EventEmitter } = require('events');
 const { PassThrough } = require('stream');
@@ -166,5 +167,5 @@ function make({ remote = true, encoder = 'libx264', hdr = false } = {}) {
     failing.s.sharpMore({ id: 4 });
     assert.strictEqual(failing.posted.pop().error, 'bad things');
   }
-  console.log('paused sharp: ok');
+  finish('paused sharp: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

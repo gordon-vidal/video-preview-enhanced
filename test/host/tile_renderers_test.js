@@ -2,6 +2,7 @@
 // node test/run.js unit --grep tile_renderers: the WebGL renderers of a page's video tiles (media/compare-compositor.js
 // createTileRenderers). Chromium keeps 16 WebGL contexts per page and loses the oldest beyond that: at most four
 // tiles own one, every further tile shares a single one and gets its picture by a 2D copy.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { createTileRenderers } = require('../../media/compare-compositor');
 const Grid = require('../../media/compare-grid');
@@ -87,4 +88,4 @@ const few = createTileRenderers({ doc, Grid });
 const one = few.create(FakeRenderer, canvas());
 one.drawYuv({ width: 1920, height: 1080, buf: 'b' });
 assert.deepStrictEqual([one.cv.width, one.cv.height], [1920, 1080]);
-console.log('tile_renderers ok');
+finish('tile_renderers ok');

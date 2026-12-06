@@ -3,6 +3,7 @@
 // viewers (one video or several) and VS Code sessions, and broadcast live to open viewers. Mute is inherited by new tabs.
 // The page side (a video without sound dims the mute button) is test/host/player_ui_test.js and
 // player_ui_lifecycle_test.js.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -106,7 +107,7 @@ const KEY = 'videoPreviewEnhanced.playbackPrefs';
     s4.panel.dispose();
     h2.dispose();
 
-    console.log('playback prefs: ok');
+    finish('playback prefs: ok');
   } finally {
     fs.rmSync(fileA, { force: true });
     fs.rmSync(fileB, { force: true });

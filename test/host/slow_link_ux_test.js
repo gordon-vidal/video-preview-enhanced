@@ -1,4 +1,5 @@
 'use strict';
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { createLinkSimulator } = require('../../src/link-sim');
 const { createVirtualClock } = require('../lib/virtual-clock');
@@ -266,4 +267,4 @@ for (const { preset, start, serializeMs, flightMs, blackoutMs, jitterMs, minRati
   assert.deepEqual(delivered, [['surviving GOP', survivor.at]], 'disposed backlog cannot deliver later');
 }
 
-console.log('slow_link_ux ok');
+finish('slow_link_ux ok');

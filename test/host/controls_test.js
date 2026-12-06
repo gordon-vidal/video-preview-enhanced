@@ -2,6 +2,7 @@
 // node test/host/controls_test.js: the player's panels helpers (media/controls.js): speed clamp and
 // step, jump-size names, the shortcuts sheet following the jump sizes, and the "About this video"
 // facts in plain words for a native ffmpeg file and a WebAssembly file.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const C = require('../../media/controls');
 
@@ -190,7 +191,7 @@ assert.deepStrictEqual(C.qualityRows(Q).map((r) => [r.id, r.label, r.sub, r.chec
 assert.strictEqual(C.qualityLabel(Q), 'Auto (360p)');
 assert.strictEqual(C.qualityLabel({ ...Q, pick: 0, current: 0 }), '180p');
 
-console.log('controls_test: ok');
+finish('controls_test: ok');
 
 // Buttons beside Play: tooltips say what they do with the current setting (stepButtons: frame | jump).
 {

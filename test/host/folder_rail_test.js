@@ -3,6 +3,7 @@
 // helpers, src/folder-rail-html.js), Autoplay (media/autoplay.js, settings resolution) and the folder navigation of
 // src/extension.js (tab swap with a handoff intent, an already open target, Autoplay's next video), with a fake
 // file system and the mock vscode module.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -616,5 +617,5 @@ function rail(fsys, o = {}) {
     }
   }
 
-  console.log('folder rail: ok');
+  finish('folder rail: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

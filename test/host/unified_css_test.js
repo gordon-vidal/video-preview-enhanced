@@ -3,6 +3,7 @@
 // (src/unified-html.js UNIFIED_CSS) and the mock-up harness (tools/mockup/render.js) do. One video has no body.compare;
 // Compare (two or more) has. Checks: both files parse (balanced braces), the selectors the unified controller's DOM
 // needs exist, and compare.css never restyles the player's own elements unless the rule is scoped to Compare.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
@@ -626,4 +627,4 @@ const anySelector = (css, test) => [...selectorsOf(css)].some(test);
   }
 }
 
-console.log('unified_css: ok');
+finish('unified_css: ok');

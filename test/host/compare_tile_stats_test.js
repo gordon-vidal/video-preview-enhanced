@@ -1,6 +1,7 @@
 'use strict';
 // Compare's per-tile ⓘ details card (media/compare-grid.js statsCloseHtml / toggleStats, media/compare.js) and
 // why a 5-video Compare over Remote-SSH can mix Live transcode and WebCodecs tiles (src/transcode_policy.js).
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
@@ -67,4 +68,4 @@ const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
   assert.deepStrictEqual([...clips.slice(1), clips[0]].map((v) => decide('auto', v).action), ['skip', 'skip', 'skip', 'skip', 'stream']);
 }
 
-console.log('compare tile stats: ok');
+finish('compare tile stats: ok');

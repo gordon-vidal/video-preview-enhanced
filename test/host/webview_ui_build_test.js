@@ -2,6 +2,7 @@
 // node test/run.js unit --grep webview_ui_build: the webview UI bundle (ADR 0004 Phase 0). media/dist/webview-ui.js is
 // built from media/ui/ by tools/build-ui.js, committed, and loaded by the unified page and the mockup harness. It
 // must be current, run in a bare browser-like context (no node_modules, no require) and expose VpeWebviewUi.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
@@ -56,3 +57,4 @@ const BUNDLE = path.join(ROOT, 'media', 'dist', 'webview-ui.js');
   assert.ok(mock.includes('<script data-src="media/dist/webview-ui.js">'), 'the mockup inlines the bundle');
   assert.ok(mock.indexOf('media/dist/webview-ui.js') < mock.indexOf('media/ui-primitives.js'));
 }
+finish('webview ui build: ok');

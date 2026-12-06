@@ -4,6 +4,7 @@
 // frames, continuity counters, the end-of-sequence NAL before each jump) and output (frames by PES), a segment's
 // checks (frame sequence, IDR first), the idle end, the GPU session, the stream's fallback to ffmpeg per seek; with
 // ffmpeg on PATH, generated H.264 and HEVC clips with B-frames (HEVC: open GOP) land on the exact frame after every jump.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -126,6 +127,14 @@ function outFrame(pts, key) {
   return b;
 }
 const tick = () => new Promise((r) => setImmediate(r));
+// A fixed sleep loses to a fake process's setImmediate close on a busy machine: the timers phase runs first.
+async function until(ready, why, ms = 10000) {
+  const end = Date.now() + ms;
+  while (!ready()) {
+    assert.ok(Date.now() < end, `${why} (waited ${ms} ms)`);
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
 
 (async () => {
   { // Segments: frames of an older jump are dropped, the sequence is checked, the idle end, one release.
@@ -174,8 +183,8 @@ const tick = () => new Promise((r) => setImmediate(r));
     assert.strictEqual(await closed, 1);
     assert.match(s2.err.text, /came out as 2\.00/);
     // Nothing running: the process ends after its idle time, the session goes back once.
-    await new Promise((r) => setTimeout(r, 120));
-    assert.ok(dec.dead && /unused/.test(ended), ended);
+    await until(() => dec.dead && ended, 'the idle end');
+    assert.match(ended, /unused/);
     assert.strictEqual(warm.signalCode, 'SIGKILL');
     dec.dispose();
     assert.strictEqual(released, 1);
@@ -304,7 +313,7 @@ const tick = () => new Promise((r) => setImmediate(r));
     s.handle({ type: 'open', view: { w: 1920, h: 1080 } });
     const seg = s.proc;
     warmProcs[0].stdout.write(outFrame(seg.S, false)); // not an IDR
-    await new Promise((r) => setTimeout(r, 20));
+    await until(() => launched.length > 0, 'ffmpeg per seek after the failure');
     assert.ok(logs.some((l) => /kept-running decoder failed \(.*not an IDR/.test(l)), logs.join('\n'));
     assert.strictEqual(launched.length, 1);
     assert.strictEqual(launched[0].t, 0);
@@ -316,15 +325,15 @@ const tick = () => new Promise((r) => setImmediate(r));
 
   { // A stall (no picture stallMs after the target was fed, as under heavy CPU load) is temporary: this seek goes to
     // ffmpeg at once, and after a while the kept-running decoder is tried again; a tone-mapper is not blamed for it.
-    const stall = async (s, warmProcs) => {
+    const stall = async (s, warmProcs, perSeek) => {
       s.warmStallMs = 30; // the stream's test hook for the 5 s stall limit
       s.handle({ type: 'open', view: { w: 1920, h: 1080 } });
       warmProcs[0].stdin.resume();
       for (let i = 0; i <= 3; i++) warmProcs[1].stdout.write(tsPacket(0x100, { pes: { pts: W.firstS(25) + i / 25 } }));
-      await new Promise((r) => setTimeout(r, 100));
+      await until(() => perSeek.length > 0, 'ffmpeg per seek after the stall');
     };
     const { s, logs, launched, warmProcs } = make();
-    await stall(s, warmProcs);
+    await stall(s, warmProcs, launched);
     assert.ok(logs.some((l) => /no picture 30 ms/.test(l)), logs.join('\n'));
     assert.strictEqual(launched.length, 1, 'this seek: ffmpeg at once');
     assert.strictEqual(launched[0].t, 0);
@@ -344,10 +353,11 @@ const tick = () => new Promise((r) => setImmediate(r));
     });
     h.fps = 25;
     h.sizeVideo();
-    h.launch = (t) => { const p = fakeProc([]); p.t = t; p.err = { text: '' }; return p; };
+    const hLaunched = [];
+    h.launch = (t) => { const p = fakeProc([]); p.t = t; p.err = { text: '' }; hLaunched.push(p); return p; };
     const hw = [];
     h.spawnWarm = (cmd, a) => { const p = fakeProc(a); hw.push(p); return p; };
-    await stall(h, hw);
+    await stall(h, hw, hLaunched);
     assert.strictEqual(h.badTonemap.size, 0, 'the tone-mapper is not blamed for a stall');
     h.dispose();
   }
@@ -362,7 +372,7 @@ const tick = () => new Promise((r) => setImmediate(r));
     // Hold stdin backpressured (returns false, never emits 'drain') and feed only pre-roll packets (pts < S).
     warmProcs[0].stdin.write = () => false;
     warmProcs[1].stdout.write(tsPacket(0x100, { pes: { pts: W.firstS(25) - 2 / 25 } }));
-    await new Promise((r) => setTimeout(r, 100));
+    await until(() => launched.length > 0, 'ffmpeg per seek after the pre-target stall');
     assert.strictEqual(s.warm, null, 'warm process disposed on pre-target stall');
     assert.deepStrictEqual(gpu.counts(), {}, 'GPU reservation released on pre-target stall');
     assert.strictEqual(launched.length, 1, 'pending seek retried via per-seek ffmpeg');
@@ -394,7 +404,7 @@ const tick = () => new Promise((r) => setImmediate(r));
     a.s.handle({ type: 'open', view: { w: 1920, h: 1080 } });
     assert.match(a.warmProcs[0].argv.join(' '), /libplacebo=/);
     a.warmProcs[0].exit(4294967274); // Invalid argument, before any frame
-    await new Promise((r) => setTimeout(r, 20));
+    await until(() => a.logs.some((l) => /tone-mapping failed|kept-running decoder failed/.test(l)), 'the stream sees the exit');
     assert.ok(a.logs.some((l) => /libplacebo HDR tone-mapping failed/.test(l)), a.logs.join('\n'));
     assert.ok(!a.logs.some((l) => /kept-running decoder failed/.test(l)), 'the warm process is not blamed');
     assert.strictEqual(a.launched.length, 0, 'no per-seek ffmpeg with the failed tone-mapper');
@@ -473,4 +483,4 @@ const tick = () => new Promise((r) => setImmediate(r));
       } finally { dec.dispose(); }
     }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-})().then(() => console.log('warm_decoder_test ok'), (e) => { console.error(e); process.exit(1); });
+})().then(() => finish('warm_decoder_test ok'), (e) => { console.error(e); process.exit(1); });

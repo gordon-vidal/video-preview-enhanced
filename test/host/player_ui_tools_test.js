@@ -4,6 +4,7 @@
 // inspection (scopes, pixel inspector, stats, Codec X-ray, keyframe and chapter steps, Esc order, missing engine
 // hooks), subtitles (CC button, keys, delay / size, the host's tracks, cue placement) and frame export (save, copy,
 // clipboard fallback, timestamp, link, the A-B export protocol). Nothing decodes video: the engine is a stub.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const T = require('../../media/player-ui-tools');
 const reducedResNotice = require('../../media/reduced-res-notice');
@@ -914,5 +915,5 @@ test('export: a frame that never shows times out after 20 s; cancel and dispose 
   for (const [name, fn] of tests) {
     try { await fn(); count++; } catch (e) { e.message = `${name}: ${e.message}`; console.error(e); process.exit(1); }
   }
-  console.log(`player_ui_tools_test: ${count} tests ok (${Date.now() - T0} ms)`);
+  finish(`player_ui_tools_test: ${count} tests ok (${Date.now() - T0} ms)`);
 })();

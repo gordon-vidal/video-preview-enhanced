@@ -1,5 +1,6 @@
 'use strict';
 
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const { PassThrough } = require('node:stream');
@@ -112,7 +113,7 @@ async function verify() {
   oversized.dispose();
 }
 
-verify().then(() => console.log('child cleanup and wire budgets: ok')).catch((error) => {
+verify().then(() => finish('child cleanup and wire budgets: ok')).catch((error) => {
   console.error(error);
   process.exitCode = 1;
 });

@@ -152,6 +152,15 @@ clock monotonicity, A/V drift and frame ownership in Node.
 - A VS Code instance without WebGL2 is a broken instance, not a failed test: it is named and retried.
 - A page error ends a wait at once; no test waits out a timeout after an error was reported.
 - Flaky scenarios are fixed or quarantined (listed, skipped, tracked), never retried silently.
+- Host tests that load the extension (`test/host/mock_vscode.js`) see an empty machine: `VPE_FFMPEG_SEARCH=off`
+  keeps the usual ffmpeg folders (absolute ones like `/usr/bin` too) and a remote login shell out of the search. A
+  test of the search deletes it and sets the folders' variables itself (`ffmpeg_found_test.js`).
+- **Every layer 1-2 file says it finished.** Node exits 0 when its event loop empties, also while a case still
+  awaits a promise that never settles, so an exit code alone does not prove the cases ran. Each file calls
+  `finish('<summary>')` from `test/lib/finish.js` once its last case ran (a file skipped as a whole calls it in its
+  skip branch); it prints `FINISHED <summary>`. The runner fails a file that exits 0 without that line ("exited
+  without finishing", with its last output). Shared runners print it for their files (`test/engine/harness.js`
+  `checks().done()`, `test/sim/runner.js`); `node:test` files call it from a top-level `after()` hook.
 - Tests wait for the event or state they need; the deadline is a safety net sized from measured times, not a
   speed check (see "Time limits": tight enough that a hang shows in seconds to a minute, loose enough that a
   busy machine does not fail a good run).
@@ -178,7 +187,7 @@ was waited for.
   activating 45 s, first-picture and other waits as the case sets them. A page error still ends a wait at once;
   an instance without WebGL2 is retried, not failed. `VPE_BUDGET_SCALE=2` doubles every budget on a slow machine.
 - The limits are measured on the maintainer's desktop. On CI (`CI` set) every timeout, stall limit and budget is
-  multiplied by 3: GitHub's Windows runners take 2-3x as long per file (4 files at once). `VPE_TIME_SCALE=<n>`
+  multiplied by 3 (`test/lib/time_scale.js`; also the deadline of the mock vscode's `until()` in host tests): GitHub's Windows runners take 2-3x as long per file (4 files at once). `VPE_TIME_SCALE=<n>`
   sets the factor anywhere.
 - **After a layer got slower or faster on purpose**, or a new test was added: `node test/tune_timeouts.js`
   rewrites the numbers from the recorded runs (a file with no history gets 60 s / 30 s stall until then).

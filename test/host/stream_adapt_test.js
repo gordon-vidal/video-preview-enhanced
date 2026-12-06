@@ -2,6 +2,7 @@
 // node test/host/stream_adapt_test.js: the Live transcode quality ladder (src/stream-adapt.js) alone: the settle
 // window after a (re)start or seek, two bad windows to step down (skipping tiers the link cannot carry), four
 // good ones to step up, and the resets, without ffmpeg or the webview.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { LinkAdaptController, LinkSessionMemory, LINK_TIERS, LINK_SETTLE_MS } = require('../../src/stream-adapt');
 
@@ -260,4 +261,4 @@ const make = () => {
   assert.deepStrictEqual(c.state().noticed, ['quality', 'slow']);
 }
 
-console.log('stream_adapt_test: ok');
+finish('stream_adapt_test: ok');

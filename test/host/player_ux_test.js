@@ -3,6 +3,7 @@
 // media/player-ui.js), the scopes overlay's close button, and the ⚙ / ⓘ panels of media/controls.js. The viewer's
 // gestures over the real markup (seek drag, A–B marks, notices, Escape order, click outside) are
 // test/host/player_ui_test.js and its player_ui_*_test.js modules.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
@@ -170,3 +171,4 @@ function element(parent) {
     Object.assign(globalThis, originals);
   }
 }
+finish('player ux: ok');

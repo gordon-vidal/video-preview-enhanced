@@ -1,5 +1,6 @@
 'use strict';
 
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { VscodeWorkbench } = require('../../src/vscode-workbench');
 
@@ -15,3 +16,4 @@ assert.equal(adapter.activeViewer(), null, 'unrelated webview exits Theater');
 group.activeTab.input = {};
 viewer.panel.active = true;
 assert.equal(adapter.activeViewer(), null, 'text editor exits even while panel activity is stale');
+finish('vscode workbench: ok');

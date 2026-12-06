@@ -1,5 +1,6 @@
 'use strict';
 
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const {
   computeMetrics, ssim, lumaMetrics, resizeLuma, lumaOf, captureLuma, releaseLuma, createDebugMetrics,
@@ -190,7 +191,7 @@ async function main() {
   testCaptureRelease();
   await testDebugMetricsCheck();
   await testScanner();
-  console.log('compare metrics: ok');
+  finish('compare metrics: ok');
 }
 
 main().catch((error) => {

@@ -2,6 +2,7 @@
 // node test/host/mp4_synth_test.js: src/rotation.js (rotationOf) on
 // hand-built MP4 files, so no ffmpeg is needed: every rotation, 64-bit and v1 headers,
 // truncated and hostile boxes, moov position and the top-level box cap.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -116,6 +117,6 @@ const write = (buf, ext = '.mp4') => { const f = path.join(dir, `f${n++}${ext}`)
     const cut = mp4(track({ rot: 90, codec: 'hvc1' }));
     assert.strictEqual(await rotationOf(write(cut.subarray(0, cut.length - 40))), 0, 'file cut inside moov/mdat');
 
-    console.log('mp4 synth: ok');
+    finish('mp4 synth: ok');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 })().catch((e) => { console.error(e); process.exit(1); });
