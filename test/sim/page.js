@@ -44,7 +44,7 @@ const OUT = path.join(__dirname, '..', 'out');
  * decoder's model per clip; `seed`: the PRNG (latency jitter, vsync jitter, adversary).
  * @param {{ clips: any[], tiles?: string[], cfg?: any, model?: (clip: any) => any, seed?: number,
  *   vsync?: { vsyncMs?: number, jitterMs?: number, dropRate?: number }, prefs?: any, realFrames?: boolean,
- *   bootEnv?: (env: any) => any, hash?: string, state?: any }} o `bootEnv`: changes what each boot gets (a spy, a failure);
+ *   bootEnv?: (env: any) => any, hash?: string, state?: any, folder?: boolean }} o `bootEnv`: changes what each boot gets (a spy, a failure);
  *   `hash`: the page URL's fragment; `state`: the webview state it boots with.
  */
 function createPage(o) {
@@ -68,7 +68,7 @@ function createPage(o) {
   const cfg = { page: 7, boot: 1, clips: o.clips, ...(o.tiles ? { tiles: o.tiles } : {}), ...(o.cfg || {}) };
   const html = unifiedHtml({
     cspSource: 'vsc-src:', uri: (...p) => `vsc:/media/${p.join('/')}`, base: 'vsc:/build', loader: 'libav-vpe.js',
-    nonce: 'N', cfg, folder: true, entryScript: 'player-unified.js',
+    nonce: 'N', cfg, folder: o.folder !== false, entryScript: 'player-unified.js',
   });
   const dom = createDom(/<body[^>]*>([^]*)<\/body>/.exec(html)[1]);
   dom.setRect(dom.doc.documentElement, { width: 1024, height: 768 });
