@@ -324,6 +324,68 @@ function which(name) {
 const isFile = (p) => { try { return fs.statSync(p).isFile(); } catch { return false; } };
 const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
 
+function hasBuildScript(dir) {
+  const pkgPath = path.join(dir, 'package.json');
+  if (!isFile(pkgPath)) return false;
+  try {
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+    return Boolean(pkg && pkg.scripts && pkg.scripts.build);
+  } catch { return false; }
+}
+
+function sameLockfile(dirA, dirB) {
+  const a = path.join(dirA, 'package-lock.json');
+  const b = path.join(dirB, 'package-lock.json');
+  if (!isFile(a) || !isFile(b)) return false;
+  try { return fs.readFileSync(a).equals(fs.readFileSync(b)); } catch { return false; }
+}
+
+function ensurePackageDeps(pkgDir, donorDirs, { dryRun = false, env = process.env, linked = [] } = {}) {
+  const targetNm = path.join(pkgDir, 'node_modules');
+  if (isDir(targetNm)) return { mode: 'present', path: targetNm };
+  const resolvedPkg = path.resolve(pkgDir);
+  const donor = donorDirs.find((d) => d && path.resolve(d) !== resolvedPkg
+    && isDir(path.join(d, 'node_modules')) && sameLockfile(pkgDir, d));
+  if (donor) {
+    const donorNm = path.join(donor, 'node_modules');
+    cmd(`link ${q(donorNm)} -> ${q(targetNm)}`);
+    if (!dryRun) {
+      fs.symlinkSync(donorNm, targetNm, IS_WIN ? 'junction' : 'dir');
+      linked.push(targetNm);
+    }
+    return { mode: 'linked', path: targetNm, donor: donorNm };
+  }
+  cmd(`(cd ${q(pkgDir)}) npm ci --no-audit --no-fund`);
+  if (!dryRun) {
+    const r = run(IS_WIN ? 'npm.cmd' : 'npm', ['ci', '--no-audit', '--no-fund'], { cwd: pkgDir, stdio: 'inherit', env });
+    if (r.status !== 0) fail(`npm ci failed in ${pkgDir}`);
+  }
+  return { mode: 'install', path: targetNm };
+}
+
+function ensureWorktreeDeps(buildDir, donorRoots, opts = {}) {
+  const root = ensurePackageDeps(buildDir, donorRoots, opts);
+  const uiDir = path.join(buildDir, 'ui');
+  const ui = isFile(path.join(uiDir, 'package.json'))
+    ? ensurePackageDeps(uiDir, donorRoots.map((r) => path.join(r, 'ui')), opts)
+    : null;
+  return { root, ui };
+}
+
+/** Unlink junctions/symlinks before removing a temp worktree so donor node_modules are never touched. */
+function unlinkLinkedDirs(linked) {
+  for (const p of [...linked].reverse()) {
+    try {
+      fs.unlinkSync(p);
+    } catch (e) {
+      if (e && (e.code === 'EPERM' || e.code === 'EISDIR')) {
+        try { fs.rmdirSync(p); } catch {}
+      }
+    }
+  }
+  linked.length = 0;
+}
+
 function linkOrCopy(from, to) {
   try {
     fs.linkSync(from, to);
@@ -621,7 +683,7 @@ async function launch(o) {
   const ffmpegPath = o.ffmpeg || (!o.noFfmpeg && !o.noFfmpegOnPath ? localCfg.ffmpeg : '');
   const isVsix = isVsixPath(o.target);
 
-  let vsix = '', buildDir = '', sha = '', short = '', version = '', describe = '';
+  let vsix = '', buildDir = '', sha = '', short = '', version = '', describe = '', wt = '', hasBuild = false;
   if (isVsix) {
     if (!isFile(o.target)) fail(`no such .vsix: ${o.target}`);
     if (o.dev) fail('--dev needs source code (a git ref), not a .vsix');
@@ -634,7 +696,7 @@ async function launch(o) {
     sha = rev.out;
     short = git(main, 'rev-parse', '--short=7', sha).out;
     describe = `${o.target} @ ${short}`;
-    const wt = worktreeOf(main, o.target);
+    wt = worktreeOf(main, o.target);
     if (wt) {
       const dirtyCount = git(wt, 'status', '--porcelain').raw.split(/\r?\n/).filter(Boolean).length;
       if (o.dirty) {
@@ -647,9 +709,13 @@ async function launch(o) {
     if (buildDir) {
       sha = git(buildDir, 'rev-parse', 'HEAD').out;
       short = `${git(buildDir, 'rev-parse', '--short=7', 'HEAD').out}-dirty`;
-      version = JSON.parse(fs.readFileSync(path.join(buildDir, 'package.json'), 'utf8')).version;
+      const pkg = JSON.parse(fs.readFileSync(path.join(buildDir, 'package.json'), 'utf8'));
+      version = pkg.version;
+      hasBuild = Boolean(pkg.scripts && pkg.scripts.build);
     } else {
-      version = JSON.parse(git(main, 'show', `${sha}:package.json`).raw).version;
+      const pkg = JSON.parse(git(main, 'show', `${sha}:package.json`).raw);
+      version = pkg.version;
+      hasBuild = Boolean(pkg.scripts && pkg.scripts.build);
     }
   }
 
@@ -776,7 +842,10 @@ async function launch(o) {
   if (needWorktree) buildDir = src;
   if (!isVsix) vsix = path.join(work, `vpe-${short}.vsix`);
 
+  const needCompile = !isVsix && hasBuild;
   const needBuild = !o.dev && !isVsix;
+  const donorRoots = [...new Set([wt, toolRoot, main].filter(Boolean).map((d) => path.normalize(d)))];
+  const compileCmd = `(cd ${q(buildDir)}) npm run build`;
   const extra = linkEnv(o.link);
   say();
   say(`Review launcher${o.dryRun ? ' (DRY RUN: nothing is created or launched)' : ''}`);
@@ -825,6 +894,10 @@ async function launch(o) {
     if (o.noFfmpeg || o.noFfmpegOnPath) hideFfmpeg(o, env, work, true);
     if (vs.fetch) cmd(`node ${q(getCode)} ${vs.version}`);
     if (needWorktree) cmd(wtCmd);
+    if (needWorktree && needCompile) {
+      cmd(`prepare deps in ${q(buildDir)} (link node_modules/ui if lockfile matches, else npm ci)`);
+    }
+    if (needCompile) cmd(compileCmd);
     if (needBuild) cmd(buildCmd);
     cmd(`write ${q(settingsFile)}  (no welcome page, no trust prompt, no updates, telemetry off${
       o.transcode ? `, transcode ${o.transcode}` : ''}${ffmpegPath ? `, ffmpegPath ${path.resolve(ffmpegPath)}` : ''})`);
@@ -847,8 +920,10 @@ async function launch(o) {
   }
 
   let madeWorktree = false, keep = o.keep;
+  const linkedDirs = [];
   const cleanup = () => {
     if (keep) { say(`Kept: ${work}`); return; }
+    unlinkLinkedDirs(linkedDirs);
     if (madeWorktree) {
       git(main, 'worktree', 'remove', '--force', src); git(main, 'worktree', 'prune'); madeWorktree = false;
     }
@@ -887,6 +962,12 @@ async function launch(o) {
       cmd(wtCmd);
       madeWorktree = git(main, 'worktree', 'add', '--detach', src, sha).ok;
       if (!madeWorktree) fail('git worktree add failed');
+    }
+    if (needCompile) {
+      ensureWorktreeDeps(buildDir, donorRoots, { dryRun: false, env, linked: linkedDirs });
+      cmd(compileCmd);
+      const c = run(IS_WIN ? 'npm.cmd' : 'npm', ['run', 'build'], { cwd: buildDir, stdio: 'inherit', env });
+      if (c.status !== 0) fail(`npm run build failed in ${buildDir}`);
     }
     if (needBuild) {
       cmd(buildCmd);
@@ -1033,4 +1114,5 @@ module.exports = {
   LINK_SPECS, MEDIA_PLAN, parseArgs, linkEnv, createUiState, applyKey, renderUi, stateToArgs, parseKeys,
   readVsixVersion, LINKS, mergeMenuArgs, cleanEnv, makeWorkDir, stopVsCode, loadLocalConfig,
   collectAllTestMedia, buildWorkspaceJson, defaultChecklist,
+  hasBuildScript, ensurePackageDeps, ensureWorktreeDeps, unlinkLinkedDirs,
 };

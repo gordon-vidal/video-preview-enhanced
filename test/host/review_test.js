@@ -594,5 +594,63 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { retu
       await p.exited;
     }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+
+  // ---- temp worktree deps & build (--dev and VSIX both need deps + npm run build) ----
+  {
+    const devPlan = cmds(dry('HEAD', '--dev'));
+    assert(devPlan.some((x) => /npm run build/.test(x)), '--dev on a temp worktree plans npm run build');
+    const vsixPlan = cmds(dry('HEAD'));
+    assert(vsixPlan.some((x) => /npm run build/.test(x)), 'VSIX on a temp worktree plans npm run build');
+
+    assert.strictEqual(typeof review.ensureWorktreeDeps, 'function', 'exports ensureWorktreeDeps');
+    assert.strictEqual(typeof review.unlinkLinkedDirs, 'function', 'exports unlinkLinkedDirs');
+    assert.strictEqual(typeof review.hasBuildScript, 'function', 'exports hasBuildScript');
+
+    const tmpDeps = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-review-deps-'));
+    try {
+      const donor = path.join(tmpDeps, 'donor');
+      const target = path.join(tmpDeps, 'target');
+      const mismatch = path.join(tmpDeps, 'mismatch');
+      for (const d of [donor, target, mismatch]) {
+        fs.mkdirSync(path.join(d, 'ui'), { recursive: true });
+        fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({ scripts: { build: 'node build.js' } }));
+        fs.writeFileSync(path.join(d, 'ui', 'package.json'), JSON.stringify({ name: 'ui' }));
+      }
+      fs.writeFileSync(path.join(donor, 'package-lock.json'), '{"lockfileVersion":3,"packages":{"a":"1"}}');
+      fs.writeFileSync(path.join(donor, 'ui', 'package-lock.json'), '{"lockfileVersion":3,"packages":{"u":"1"}}');
+      fs.mkdirSync(path.join(donor, 'node_modules', 'pkg'), { recursive: true });
+      fs.writeFileSync(path.join(donor, 'node_modules', 'pkg', 'sentinel.txt'), 'keep');
+      fs.mkdirSync(path.join(donor, 'ui', 'node_modules', 'svelte'), { recursive: true });
+      fs.writeFileSync(path.join(donor, 'ui', 'node_modules', 'svelte', 'sentinel.txt'), 'keep-ui');
+
+      // Matching lockfiles: links both node_modules and ui/node_modules, and unlinkLinkedDirs preserves donor files.
+      fs.writeFileSync(path.join(target, 'package-lock.json'), '{"lockfileVersion":3,"packages":{"a":"1"}}');
+      fs.writeFileSync(path.join(target, 'ui', 'package-lock.json'), '{"lockfileVersion":3,"packages":{"u":"1"}}');
+      const linked = [];
+      const res = review.ensureWorktreeDeps(target, [donor], { dryRun: false, linked });
+      assert.strictEqual(res.root.mode, 'linked', 'root node_modules linked when lockfile matches');
+      assert.strictEqual(res.ui.mode, 'linked', 'ui/node_modules linked when ui lockfile matches');
+      assert.strictEqual(linked.length, 2, 'tracks both links for safe cleanup');
+      assert.strictEqual(fs.readFileSync(path.join(target, 'node_modules', 'pkg', 'sentinel.txt'), 'utf8'), 'keep');
+      assert.strictEqual(fs.readFileSync(path.join(target, 'ui', 'node_modules', 'svelte', 'sentinel.txt'), 'utf8'), 'keep-ui');
+      review.unlinkLinkedDirs(linked);
+      assert(!fs.existsSync(path.join(target, 'node_modules')), 'root link removed');
+      assert(!fs.existsSync(path.join(target, 'ui', 'node_modules')), 'ui link removed');
+      assert(fs.existsSync(path.join(donor, 'node_modules', 'pkg', 'sentinel.txt')), 'donor root untouched');
+      assert(fs.existsSync(path.join(donor, 'ui', 'node_modules', 'svelte', 'sentinel.txt')), 'donor ui untouched');
+
+      // Mismatched lockfile: does NOT link donor; falls back to npm ci (verified in dryRun).
+      fs.writeFileSync(path.join(mismatch, 'package-lock.json'), '{"lockfileVersion":3,"packages":{"a":"2"}}');
+      fs.writeFileSync(path.join(mismatch, 'ui', 'package-lock.json'), '{"lockfileVersion":3,"packages":{"u":"1"}}');
+      const res2 = review.ensureWorktreeDeps(mismatch, [donor], { dryRun: true, linked: [] });
+      assert.strictEqual(res2.root.mode, 'install', 'mismatched root lockfile plans npm ci');
+      assert.strictEqual(res2.ui.mode, 'linked', 'matching ui lockfile still links');
+      assert.strictEqual(review.hasBuildScript(target), true);
+      fs.writeFileSync(path.join(mismatch, 'package.json'), JSON.stringify({ name: 'old' }));
+      assert.strictEqual(review.hasBuildScript(mismatch), false);
+    } finally {
+      fs.rmSync(tmpDeps, { recursive: true, force: true });
+    }
+  }
   finish('review_test: ok');
 })().catch((e) => { console.error(e); process.exit(1); });
