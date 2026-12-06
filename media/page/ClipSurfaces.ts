@@ -65,8 +65,18 @@ export class ClipSurfaces implements ClipSurfacePort {
     const ticket = this.generations.ticket(clipId, [this.mountSignal]);
     if (!ticket || !decoder || !canvas || !ticket.live()) return null;
     const still = () => ticket.live() && this.deps.decoderOf(clipId) === decoder;
+    const signal = this.mountSignal;
+    let end = (): void => {};
+    const ended = new Promise<null>((resolve) => { end = () => resolve(null); });
+    signal.addEventListener('abort', end, { once: true });
     let pixels: ImageData | null = null;
-    try { pixels = await this.deps.reader.read(canvas, this.mountSignal); } catch { return null; }
+    try {
+      pixels = await Promise.race([this.deps.reader.read(canvas, signal), ended]);
+    } catch {
+      return null;
+    } finally {
+      signal.removeEventListener('abort', end);
+    }
     return still() ? pixels : null;
   }
 }

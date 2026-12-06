@@ -85,6 +85,15 @@ test('a mount that ends during the read gives null, and the reader sees the end'
   assert.equal(reader.pending.length, 0);
 });
 
+test('a mount that ends during a stalled read gives null without waiting for the reader', async () => {
+  const { surfaces, scope, reader } = surfacesOver(['A']);
+  const read = surfaces.readPixels('A');
+  scope.abort();
+  const settled = await Promise.race([read.then((v) => ({ v })), new Promise((r) => setTimeout(() => r('pending'), 50))]);
+  assert.deepEqual(settled, { v: null }, 'the read settles with null while the reader still holds it');
+  reader.answerAll(PIXELS);
+});
+
 test('no canvas, or a reader that fails, gives null', async () => {
   const { surfaces, state, reader } = surfacesOver(['A']);
   state.decoders.delete('A');
