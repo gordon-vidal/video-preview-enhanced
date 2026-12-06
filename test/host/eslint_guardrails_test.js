@@ -1,6 +1,9 @@
 'use strict';
 // Verifies eslint.config.cjs catches the intended bug classes (floating promises, non-exhaustive switches,
 // plain-object dispatcher lookups) and warns on raw timers/listeners without { signal }.
+// Under CI=true, typescript-estree infers singleRun=true and reads filePath from disk, ignoring lintText() buffers.
+process.env.TSESTREE_SINGLE_RUN = 'false';
+
 const { finish } = require('../lib/finish');
 const assert = require('node:assert');
 const path = require('node:path');

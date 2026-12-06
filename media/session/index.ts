@@ -71,3 +71,5 @@ export type {
 } from './AbClipRanges';
 export { BrowserImageClipboard } from './BrowserImageClipboard';
 export type { ClipboardWindow } from './BrowserImageClipboard';
+export { Lifetime, DROPPED } from './lifetime';
+export type { Cancel, Guarded, ILifetime, LifetimeScheduler, LifetimeSignal, ListenOptions, ListenTarget } from './lifetime';

@@ -165,6 +165,9 @@ clock monotonicity, A/V drift and frame ownership in Node.
   `checks().done()`, `test/sim/runner.js`); `node:test` files call it from a top-level `after()` hook.
 - **Dispose mid-interaction:** `watchTeardown(dom)` from `test/lib/teardown.js`, taken before the mount, asserts
   after a dispose that listeners and timers are back and no capture, drag class, open menu or `aria-expanded` is left.
+  An owner built on the shared lifetime (`media/session/lifetime.ts`) runs `runTeardownContract(make)` from the same
+  file: dispose before open, dispose mid-interaction with a reply answered after it, double dispose and remount after
+  dispose, each on a fresh page; `trackFrames(dom)` adds pending animation frames to what it counts.
 - Tests wait for the event or state they need; the deadline is a safety net sized from measured times, not a
   speed check (see "Time limits": tight enough that a hang shows in seconds to a minute, loose enough that a
   busy machine does not fail a good run).

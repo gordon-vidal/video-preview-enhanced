@@ -1,4 +1,5 @@
 import type { ISessionController } from '../session/contracts';
+import { Lifetime } from '../session/lifetime';
 import { releaseAll } from '../session/release';
 import type { IInputAdapter } from './DesktopInputAdapter';
 
@@ -46,58 +47,26 @@ export interface ShellHostOptions<Session extends ShellSession = ShellSession> {
   createInput(): IInputAdapter;
 }
 
-export class MountLifetime implements MountScope, Disposable {
-  private readonly controller = new AbortController();
-  private readonly cleanups: (() => void)[] = [];
-  private readonly timers = new Set<unknown>();
+/** The mount scope over the shared {@link Lifetime}: the same ending, ordering and late-registration rules. */
+export class MountLifetime extends Lifetime implements MountScope, Disposable {
+  constructor(clock: MountTimers) {
+    super(clock);
+  }
 
-  constructor(private readonly clock: MountTimers) {}
-
-  get signal(): AbortSignal {
-    return this.controller.signal;
+  override get signal(): AbortSignal {
+    return super.signal as AbortSignal;
   }
 
   get active(): boolean {
-    return !this.controller.signal.aborted;
-  }
-
-  listen(target: EventTarget, type: string, listener: EventListenerOrEventListenerObject,
-    options?: boolean | AddEventListenerOptions): void {
-    if (!this.active) return;
-    const base = typeof options === 'boolean' ? { capture: options } : options ?? {};
-    target.addEventListener(type, listener, { ...base, signal: this.signal });
+    return !this.ended;
   }
 
   setTimeout(callback: () => void, ms: number): () => void {
-    if (!this.active) return () => {};
-    const handle = this.clock.setTimeout(() => {
-      this.timers.delete(handle);
-      callback();
-    }, ms);
-    this.timers.add(handle);
-    return () => {
-      if (this.timers.delete(handle)) this.clock.clearTimeout(handle);
-    };
+    return this.timeout(callback, ms);
   }
 
   onDispose(cleanup: () => void): void {
-    if (this.active) this.cleanups.push(cleanup);
-    else cleanup();
-  }
-
-  /** A throwing cleanup does not stop the rest. */
-  dispose(): void {
-    if (!this.active) return;
-    const { cleanups, controller, clock, timers } = this;
-    releaseAll((function* drain() {
-      // Popped one by one: a cleanup that adds another still gets it run.
-      for (let cleanup = cleanups.pop(); cleanup; cleanup = cleanups.pop()) yield cleanup;
-      yield () => controller.abort();
-      yield () => {
-        for (const handle of timers) clock.clearTimeout(handle);
-        timers.clear();
-      };
-    }()));
+    this.onEnd(cleanup);
   }
 }
 

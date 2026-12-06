@@ -9,6 +9,7 @@ import type {
   SessionCommand, SessionDeps, Size, TabSnapshot, TileOffset, TransportView,
 } from './contracts';
 import { checkedHostEvent } from './HostEventCheck';
+import { Lifetime } from './lifetime';
 import { NoticeCenter } from './NoticeCenter';
 import { PanelAndChromeManager } from './PanelAndChromeManager';
 import { PictureTransformController } from './PictureTransformController';
@@ -41,14 +42,13 @@ export class SessionController implements ISessionController {
   private readonly picture: PictureTransformController;
   private readonly ui: PanelAndChromeManager;
   private readonly available: ChromeAvailability;
-  private readonly cleanups: (() => void)[] = [];
+  private readonly lifetime = new Lifetime();
   private readonly blockedAudio = signal<ReadonlySet<ClipId>>(new Set());
   private readonly engineClips = new Set<ClipId>();
   /** Bumped by every discontinuous seek (PlaybackPlan.seekId). */
   private readonly seekId = signal(0);
   private readonly lastEnd = signal<EndView | null>(null);
   private endSeq = 0;
-  private disposed = false;
 
   constructor(deps: SessionDeps) {
     const scheduler: IScheduler = deps.scheduler;
@@ -76,6 +76,14 @@ export class SessionController implements ISessionController {
     this.picture = new PictureTransformController(this.prefs.prefs.peek().picture, source);
     this.ui = new PanelAndChromeManager(scheduler);
     this.notices = new NoticeCenter({ send: (command) => this.send(command) });
+    // Ends newest first: the effects and the host subscription below go before the engine pauses and the parts end.
+    const { lifetime } = this;
+    lifetime.onEnd(() => this.notices.dispose());
+    lifetime.onEnd(() => this.ui.dispose());
+    lifetime.onEnd(() => this.clock.dispose());
+    lifetime.onEnd(() => this.engineClips.clear());
+    lifetime.onEnd(() => releaseAll([...this.engineClips].map((id) => () => this.engine.closeClip(id))));
+    lifetime.onEnd(() => this.engine.setPlayback({ ...this.plan(), playing: false }));
 
     this.transport = computed(() => {
       const c = this.compare.clock.value;
@@ -157,29 +165,27 @@ export class SessionController implements ISessionController {
       return `${this.compare.view.value.soundId ?? ''}|${p.volume}|${p.muted ? 1 : 0}`;
     });
 
-    this.cleanups.push(
-      effect(() => this.syncEngineClips(this.compare.view.value.tiles)),
-      effect(() => {
-        void playbackKey.value;
-        untracked(() => this.engine.setPlayback(this.plan()));
-      }),
-      effect(() => {
-        void audioKey.value;
-        untracked(() => {
-          const p = this.prefs.prefs.peek();
-          this.engine.setAudioRouting({ source: this.compare.view.peek().soundId, volume: p.volume, muted: p.muted });
-        });
-      }),
-    );
+    lifetime.onEnd(effect(() => this.syncEngineClips(this.compare.view.value.tiles)));
+    lifetime.onEnd(effect(() => {
+      void playbackKey.value;
+      untracked(() => this.engine.setPlayback(this.plan()));
+    }));
+    lifetime.onEnd(effect(() => {
+      void audioKey.value;
+      untracked(() => {
+        const p = this.prefs.prefs.peek();
+        this.engine.setAudioRouting({ source: this.compare.view.peek().soundId, volume: p.volume, muted: p.muted });
+      });
+    }));
     let lastTiles = '';
-    this.cleanups.push(effect(() => {
+    lifetime.onEnd(effect(() => {
       const s = this.compare.view.value;
       const key = JSON.stringify([s.tiles.map((c) => c.id), s.clockId]);
       if (key === lastTiles || (!lastTiles && s.tiles.length === 0)) return;
       lastTiles = key;
       this.send({ type: 'tiles', tiles: s.tiles.map((c) => c.id), current: s.clockId });
     }));
-    this.cleanups.push(deps.host.subscribe((e) => this.handleHostEvent(e)));
+    lifetime.onEnd(deps.host.subscribe((e) => this.handleHostEvent(e)));
     this.send({ type: 'ready' });
   }
 
@@ -205,17 +211,11 @@ export class SessionController implements ISessionController {
   }
 
   dispose(): void {
-    if (this.disposed) return;
-    this.disposed = true;
-    releaseAll([
-      ...this.cleanups.splice(0),
-      () => this.engine.setPlayback({ ...this.plan(), playing: false }),
-      ...[...this.engineClips].map((id) => () => this.engine.closeClip(id)),
-      () => this.engineClips.clear(),
-      () => this.clock.dispose(),
-      () => this.ui.dispose(),
-      () => this.notices.dispose(),
-    ]);
+    this.lifetime.end();
+  }
+
+  private get disposed(): boolean {
+    return this.lifetime.ended;
   }
 
   private run(cmd: SessionCommand): void {
