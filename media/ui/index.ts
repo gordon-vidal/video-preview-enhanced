@@ -6,7 +6,13 @@ export { h, render, signal, computed, effect, computePosition, flip, shift, offs
 export { showTopLayer, hideTopLayer, positionAtPoint, positionAnchored } from './floating';
 export { ComparePanel, CompareVideoPanel } from './ComparePanels';
 export type { ComparePanelProps, CompareVideoPanelProps, CompareRowData, OffsetUnit } from './ComparePanels';
-export { renderTileOverlay } from './TileOverlay';
+export { TileOverlay } from './TileOverlay';
+export { GLIDE_EASE, GLIDE_MS, Stage } from './Stage';
+export type { CellSurface, CellSurfaces, StageActions, StageOptions } from './Stage';
+export { sameStage, stageView, tileStatsCard } from './stageView';
+export type {
+  CellPicture, CellView, StageCellInput, StageClipInput, StageFacts, StageRect, StageView, TileAct, TileStatsCard, TileStatsRow,
+} from './stageView';
 export { FloatingMenu, MenuItem, MenuSeparator } from './FloatingMenu';
 export type { FloatingMenuOptions, MenuCloseReason, MenuEntry, MenuItemEntry, MenuOpenOptions, MenuSeparatorEntry } from './FloatingMenu';
 export { PlayerMenu, playerMenuItems } from './PlayerMenu';

@@ -345,7 +345,6 @@ const realWidgets = () => ({
   VpePicture: require('../../media/picture'),
   VpeRangeDrag: require('../../media/range-drag'),
   VpeModes: require('../../media/modes'),
-  VpePlayerUiTiles: require('../../media/player-ui-tiles'),
   VpePlayerUiInput: require('../../media/player-ui-input'),
   CompareGrid: require('../../media/compare-grid'),
   // The headless session (ADR 0005), as the page and the mock-up load it: Compare, capture and toasts are its.
@@ -374,7 +373,7 @@ const withGlobals = (dom, fn) => {
   for (const id of ['bar', 'seek', 'play', 'prev', 'next', 'cog', 'infoBtn', 'startCompareBtn', 'rail', 'folderCap', 'railFilter']) {
     assert.ok(dom.$(id), `#${id} is in the production markup`);
   }
-  for (const id of ['panel', 'sheet', 'ctxmenu', 'rail', 'railHover', 'railColMenu', 'railEndMenu', 'notice', 'splitter', 'divider']) {
+  for (const id of ['panel', 'sheet', 'ctxmenu', 'rail', 'railHover', 'railColMenu', 'railEndMenu', 'notice']) {
     assert.strictEqual(dom.$(id).hidden, true, `#${id} starts hidden, as in the real markup`);
   }
   assert.strictEqual(dom.$('prevSize').closest('#bar'), dom.$('bar'), 'closest() walks the real parent chain');
@@ -767,10 +766,12 @@ const withGlobals = (dom, fn) => {
     ui.onHostMessage({ type: 'toast', text: 'hello' });
     assert.strictEqual($('stage').listenerCount('contextmenu'), 1, 'the stage has one right-click listener (the tile menu)');
 
+    const divider = $('divider');
     ui.dispose();
     assert.strictEqual(timers().length, 0, 'dispose stops the clock');
     assert.strictEqual($('play').listenerCount('click'), 0, 'dispose removes the bar listeners');
-    assert.strictEqual($('divider').listenerCount('keydown'), 0, 'and the divider\'s');
+    assert.strictEqual(divider.listenerCount('keydown'), 0, 'and the divider\'s');
+    assert.strictEqual($('cells').childNodes.length, 0, 'and the stage empties #cells');
   });
 }
 
@@ -996,7 +997,7 @@ const withGlobals = (dom, fn) => {
   });
 }
 
-// ---- 7b. Phase 1 & 2A wired into create(): tiles (media/player-ui-tiles.js) and input (media/player-ui-input.js) ----
+// ---- 7b. Phase 1 & 2A wired into create(): tiles (media/ui/Stage.tsx) and input (media/player-ui-input.js) ----
 // Each block mounts a fresh controller on the real markup over FakeEngine + FakeHost (clip-2 has no audio track).
 {
   /** Mount create() on a fresh fixture; `fn` runs inside the browser globals the widgets read. */
@@ -1106,15 +1107,18 @@ const withGlobals = (dom, fn) => {
     assert.strictEqual($('time').querySelectorAll('#timeLetter').length, 1, 'one letter element');
   });
 
-  // Split Wipe: the left half (split-a, under) and the right (split-b, drawn clipped on top) are built in the order shown,
-  // so a Swap builds them again: else the new A would stay on top unclipped and hide B (layer 3 spotlight-and-split).
+  // Split Wipe: the left half (split-a, under) and the right (split-b, drawn clipped on top). A Swap keeps both canvases
+  // and puts the new B on top: else the new A would stay on top unclipped and hide B (layer 3 spotlight-and-split).
   mount({ tiles: ['clip-0', 'clip-1'], layout: 'split' }, ({ $, key, tab, cellOf }) => {
-    const roles = () => [...$('cells').children].map((c) => `${c.dataset.clip}:${c.dataset.role}`);
+    const roles = () => [...$('cells').querySelectorAll('.cell')].map((c) => `${c.dataset.clip}:${c.dataset.role}`);
+    const canvases = [cellOf('clip-0').querySelector('canvas'), cellOf('clip-1').querySelector('canvas')];
     assert.strictEqual(tab().layout, 'split');
     assert.deepStrictEqual(roles(), ['clip-0:split-a', 'clip-1:split-b']);
     key('x');
     assert.deepStrictEqual(tab().tiles, ['clip-1', 'clip-0'], 'X swaps the sides');
     assert.deepStrictEqual(roles(), ['clip-1:split-a', 'clip-0:split-b'], 'split-b (on top) is the new B');
+    assert.deepStrictEqual([cellOf('clip-0').style.zIndex, cellOf('clip-1').style.zIndex], ['1', ''], 'B is drawn above A whatever the page order');
+    assert.deepStrictEqual([cellOf('clip-0').querySelector('canvas'), cellOf('clip-1').querySelector('canvas')], canvases, 'Swap keeps both canvases');
     assert.ok(cellOf('clip-0').querySelector('.oor'), 'the "no picture" note moved with the right half');
     assert.strictEqual(cellOf('clip-1').querySelector('.oor'), null);
     assert.match(cellOf('clip-1').querySelector('.pill').textContent, /A/, 'the left pill is A');
@@ -1500,7 +1504,7 @@ const withGlobals = (dom, fn) => {
     stage.fire('pointerup', { pointerId: 5, clientX: 500, clientY: 100 });
     assert.deepStrictEqual(tab().tiles, ['clip-1', 'clip-0'], 'dropping on B moves A there');
     assert.deepStrictEqual(last(host.log, 'tileOrder').order, ['clip-1', 'clip-0'], 'the host learns the order');
-    assert.strictEqual(sk.hidden, true);
+    assert.ok(!sk.isConnected && !stage.querySelector('.skeleton'), 'the drop outline goes');
     const playing = tab().playing;
     cellOf('clip-0').querySelector('canvas').fire('click');
     assert.ok(!dom.timers.some((t) => t && t.ms === 250) && tab().playing === playing, 'the click of the drop does not play / pause');
@@ -1655,7 +1659,7 @@ const withGlobals = (dom, fn) => {
       assert.ok(stage.classList.contains('tile-dragging'), `${loss}: lifted`);
       stage.fire(loss, { pointerId: 5 });
       assert.ok(!stage.classList.contains('tile-dragging'), `${loss}: the tile is let go`);
-      assert.strictEqual(stage.querySelector('.skeleton').hidden, true, `${loss}: no drop outline`);
+      assert.strictEqual(stage.querySelector('.skeleton'), null, `${loss}: no drop outline`);
       stage.fire('pointermove', { pointerId: 5, clientX: 520, clientY: 100 });
       stage.fire('pointerup', { pointerId: 5, clientX: 520, clientY: 100 });
       assert.deepStrictEqual([tab().tiles, orders()], [['clip-0', 'clip-1'], sent], `${loss}: the order stays`);
@@ -1742,12 +1746,12 @@ const withGlobals = (dom, fn) => {
 
   // The rendered harness wires the same modules.
   const html = buildMockupHtml({ scenario: 'grid-3' });
-  for (const src of ['media/compare-grid.js', 'media/player-ui-tiles.js', 'media/player-ui-input.js']) {
+  for (const src of ['media/compare-grid.js', 'media/player-ui-input.js']) {
     assert.ok(html.indexOf(`data-src="${src}"`) >= 0 && html.indexOf(`data-src="${src}"`) < html.indexOf('data-src="media/player-ui.js"'),
       `the harness inlines ${src} before media/player-ui.js`);
   }
   const harness = html.slice(html.lastIndexOf('<script>'));
-  for (const w of ['VpePlayerUiTiles', 'VpePlayerUiInput', 'CompareGrid']) assert.ok(harness.includes(`${w}: globalThis.${w}`), `the harness passes ${w}`);
+  for (const w of ['VpePlayerUiInput', 'CompareGrid']) assert.ok(harness.includes(`${w}: globalThis.${w}`), `the harness passes ${w}`);
   assert.ok(FIXTURE.includes('id="menu"'), 'the shared markup has the tile menu');
 }
 
@@ -1761,6 +1765,8 @@ for (const key of Object.keys(SCENARIOS)) {
   for (const glue of ['PlayerPanels.create(', 'new PlayerPanels(', 'FolderRailView.mount(', 'new PlayerMenu(', 'PlayerMenu({', 'S.togglePlay(', 'engine.draw(']) {
     assert.ok(!harness.includes(glue), `${key}: harness has no duplicated wiring (${glue})`);
   }
+  // The Motion picker drives the stage's layout glide as well as the CSS: both looks can be reviewed on any machine.
+  assert.match(harness, /reducedMotion: \(\) => \{\s*const mode = \$\('motionSel'\)\.value;/, `${key}: the Motion picker reaches the stage`);
 }
 
 // ---- 9. Boundary contract: syntax-aware AST check (TypeScript parser) + .dependency-cruiser.cjs rules ----
@@ -1823,9 +1829,9 @@ for (const key of Object.keys(SCENARIOS)) {
     assert.deepStrictEqual(findForbiddenIdentifiers(src, UI_FORBIDDEN), [], `media/${f} has zero forbidden references`);
   }
 
-  // Rendered harness divider is keyboard-reachable and labelled as a slider.
+  // The harness has no handles of its own: the shared stage draws them (a focusable slider: stage_view_test.js).
   const renderedHtml = buildMockupHtml({ scenario: 'split-wipe' });
-  assert.ok(/id="divider"[^>]*role="slider"[^>]*tabindex="0"/.test(renderedHtml), 'rendered mockup divider is a focusable slider');
+  assert.ok(!/id="(divider|splitter)"/.test(renderedHtml), 'the mockup markup leaves the divider and splitter to the stage');
 
   // The DOM-free halves load in Node with no browser globals (this test requires them at the top).
   assert.strictEqual(typeof S.deriveUi, 'function');
@@ -1833,20 +1839,20 @@ for (const key of Object.keys(SCENARIOS)) {
   // The dependency rules that back this up are present with non-empty forbidden patterns.
   const depRules = require('../../.dependency-cruiser.cjs').forbidden;
   for (const name of ['player-state-imports-nothing', 'player-state-no-core', 'player-ui-not-to-host-or-engine', 'player-ui-no-core',
-    'desktop-input-pure']) {
+    'desktop-input-pure', 'stage-view-model-pure']) {
     const rule = depRules.find((r) => r.name === name);
     assert.ok(rule && rule.severity === 'error' && rule.from && rule.from.path, `.dependency-cruiser.cjs enforces ${name}`);
   }
   for (const name of ['player-ui-not-to-host-or-engine', 'player-ui-no-core']) {
     const from = new RegExp(depRules.find((r) => r.name === name).from.path);
-    for (const f of ['player-ui', 'player-ui-tiles', 'player-ui-input', 'player-ui-tools', 'player-ui-lifecycle']) {
+    for (const f of ['player-ui', 'player-ui-input', 'player-ui-tools', 'player-ui-lifecycle']) {
       assert.ok(from.test(`media/${f}.js`), `${name} covers media/${f}.js`);
     }
     assert.ok(!from.test('media/player-ui-other.js'), `${name} names its modules`);
   }
   // checkJs (tools/check-js.js) covers the controller, its modules and the production adapters.
   const checked = JSON.parse(fs.readFileSync(path.join(ROOT, 'tsconfig.check.json'), 'utf8')).files;
-  for (const f of ['player-ui.js', 'player-ui-tiles.js', 'player-ui-input.js', 'player-ui-tools.js', 'player-ui-lifecycle.js',
+  for (const f of ['player-ui.js', 'player-ui-input.js', 'player-ui-tools.js', 'player-ui-lifecycle.js',
     'player-engine-adapter.js']) assert.ok(checked.includes(`media/${f}`), `tsconfig.check.json checks media/${f}`);
 }
 

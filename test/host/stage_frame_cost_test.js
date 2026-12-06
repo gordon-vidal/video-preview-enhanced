@@ -16,8 +16,8 @@ const { createFakePlatform } = require('../../tools/mockup/fake-platform');
 const { createPageSession } = require('./fakes/page-session');
 const { widgets } = require('./unified-page-fixture');
 
-/** Writes per steady frame, at most (before Stage.tsx: single 0, grid 9, Spotlight 9, Split Wipe 6). */
-const BUDGET = { single: 0, grid: 9, spotlight: 9, split: 6 };
+/** Writes per steady frame, at most: each tile's frame number, nothing else. */
+const BUDGET = { single: 0, grid: 3, spotlight: 3, split: 2 };
 
 function viewer(t, tiles, layout) {
   const html = unifiedHtml({ cspSource: 'csp:', uri: (file) => 'u/' + file, base: 'b', loader: 'l.js', nonce: 'N', cfg: {}, folder: true });

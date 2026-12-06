@@ -15,7 +15,6 @@ const widgets = () => ({
   VpeTime: require('../../media/timefmt'),
   VpePicture: require('../../media/picture'),
   VpeModes: require('../../media/modes'),
-  VpePlayerUiTiles: require('../../media/player-ui-tiles'),
   VpePlayerUiInput: require('../../media/player-ui-input'),
   CompareGrid: require('../../media/compare-grid'),
   VpePlayerUiTools: require('../../media/player-ui-tools'),

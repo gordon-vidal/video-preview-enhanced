@@ -1,7 +1,7 @@
 'use strict';
 // node test/run.js unit --grep a11y: keyboard ownership (media/modes.js ownsKey: which keys the focused
 // control keeps from the player's shortcuts) and the accessible names, states and live region in the viewer's page
-// (src/unified-html.js, rendered by the extension with the mock vscode) and its Compare tiles (media/player-ui.js).
+// (src/unified-html.js, rendered by the extension with the mock vscode) and its Compare tiles (media/ui/TileOverlay.tsx).
 // The pages themselves are checked in a real VS Code: test/vscode/cases/ui.js.
 const { finish } = require('../lib/finish');
 const assert = require('assert');
@@ -108,11 +108,11 @@ assert.match(ladder[4][1], /\.vol-wrap \{ display: none; \}/, 'below 320 px Mute
 assert.match(playerStyles, /#notice, #toast[^{]*\{[^}]*background: var\(--vpe-surface-float\)/);
 
 // Dense styling uses the same buttons and focus reveal as the regular tiles.
-const cmpScript = fs.readFileSync(path.join(__dirname, '../../media/player-ui.js'), 'utf8');
+const cmpScript = fs.readFileSync(path.join(__dirname, '../../media/ui/TileOverlay.tsx'), 'utf8');
 const cmpStyles = fs.readFileSync(path.join(__dirname, '../../media/compare.css'), 'utf8');
-assert.match(cmpScript, /aria-label="\$\{k\} earlier"/);
-assert.match(cmpScript, /aria-label="\$\{k\} later"/);
-assert.match(cmpScript, /aria-label="Offset of \$\{k\}: \$\{off\.long\}"/);
+assert.match(cmpScript, /aria-label=\{`\$\{k\} earlier`\}/);
+assert.match(cmpScript, /aria-label=\{`\$\{k\} later`\}/);
+assert.match(cmpScript, /aria-label=\{`Offset of \$\{k\}: \$\{p\.offsetLong\}`\}/);
 assert.ok(require('../../media/dist/webview-ui').tileMenuItems({ tile: 0, letter: 'E', dense: true })
   .some((i) => i && i.label === 'Copy tile as shown (E)'), 'the large grid labels copies of rendered tiles');
 assert.match(cmpStyles, /\.cell:focus-within \.ov \{ opacity: 1; \}/);

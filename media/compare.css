@@ -25,8 +25,8 @@ body.compare #canvas { position: absolute; left: 0; top: 0; width: 100%; height:
 /* Reduced motion still turns slowly: a ring standing still reads as broken. */
 @media (prefers-reduced-motion: reduce) { .cell.loading::after { animation: vpeLoadingSpin 2.4s linear infinite; } }
 .cell:not(.add):not(.split) { touch-action: none; }
-/* :not(:only-child): a single video keeps the player's pointer (no drag to reorder). */
-body.compare .cell:not(.add):not(.split), .cell:not(.add):not(.split):not(:only-child) { cursor: grab; }
+/* A single video keeps the player's pointer (no drag to reorder). */
+body.compare .cell:not(.add):not(.split), .cell:not(.add):not(.split):not([data-role="single"]) { cursor: grab; }
 #stage.tile-dragging, #stage.tile-dragging .cell:not(.add) { cursor: grabbing; }
 #stage.pannable .cell:not(.add) { cursor: move; }
 #stage.pannable.panning, #stage.pannable.panning .cell:not(.add) { cursor: grabbing; }

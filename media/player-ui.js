@@ -253,7 +253,7 @@
    *   host: HostAdapter,
    *   transport?: typeof import('./playback/transport'),
    *   widgets?: { VpePanels?: any, VpeAbLoop?: any, VpeAutoplay?: any,
-   *     VpeTime?: any, VpePicture?: any, VpeModes?: any, VpePlayerUiTiles?: any, VpePlayerUiInput?: any, CompareGrid?: any,
+   *     VpeTime?: any, VpePicture?: any, VpeModes?: any, VpePlayerUiInput?: any, CompareGrid?: any,
    *     VpePlayerUiTools?: any, VpePlayerUiLifecycle?: any, VpeReducedResNotice?: any, VpeSlowNotice?: any,
    *     VpeRangeDrag?: any },
    *   inspectWidgets?: { scopes?: any, inspector?: any, stats?: any, xray?: any },
@@ -265,6 +265,7 @@
    *   container?: HTMLElement,
    *   keyTarget?: EventTarget,
    *   inputAdapter?: import('./ui/DesktopInputAdapter').IInputAdapter,
+   *   reducedMotion?: () => boolean,
    *   session: PageSession,
    *   signal?: AbortSignal,
    *   tickMs?: number,
@@ -287,7 +288,7 @@
     const win = /** @type {any} */ (env.win || doc.defaultView || globalThis);
     const transport = /** @type {typeof import('./playback/transport')} */ (env.transport ?? win.VpePlayback?.transport);
     const GLOBAL_WIDGETS = ['VpeUi', 'VpeAbLoop', 'VpeAutoplay', 'VpeTime', 'VpePicture',
-      'VpeModes', 'VpePlayerUiTiles', 'VpePlayerUiInput', 'CompareGrid', 'VpePlayerUiTools', 'VpePlayerUiLifecycle',
+      'VpeModes', 'VpePlayerUiInput', 'CompareGrid', 'VpePlayerUiTools', 'VpePlayerUiLifecycle',
       'VpeReducedResNotice', 'VpeSlowNotice', 'VpeRangeDrag', 'VpeSession', 'VpeWebviewUi'];
     const W = /** @type {any} */ ({ ...Object.fromEntries(GLOBAL_WIDGETS.map((k) => [k, win[k]])), ...(env.widgets || {}) });
     for (const k of ['VpeUi', 'VpeAbLoop', 'VpeAutoplay']) {
@@ -303,7 +304,6 @@
     const UI = W.VpeWebviewUi;
     const Panels = W.VpePanels || UI.PlayerPanels;
     const ICONS = W.VpeUi.ICONS;
-    const Tiles = W.VpePlayerUiTiles && W.CompareGrid ? W.VpePlayerUiTiles : null;
     const Grid = W.CompareGrid || null;
     const Input = W.VpePlayerUiInput || null;
     const Tools = W.VpePlayerUiTools || null;
@@ -313,7 +313,6 @@
 
     const stageEl = need('stage'), barEl = need('bar');
     const cellsEl = $('cells') || stageEl.appendChild(Object.assign(doc.createElement('div'), { id: 'cells' }));
-    const splitterEl = $('splitter'), dividerEl = $('divider');
     const tileMenuEl = $('menu') || doc.body.appendChild(Object.assign(doc.createElement('div'), { id: 'menu', hidden: true }));
 
     /** @type {(() => void)[]} */
@@ -381,6 +380,31 @@
       },
     });
     cleanups.push(() => bar.dispose());
+    const stage = UI.Stage.mount({
+      root: cellsEl, win, reducedMotion: env.reducedMotion,
+      surfaces: {
+        attach: (clip, canvas) => ({ draw: (frame, picture) => engine.draw(canvas, clip, frame, picture), detach: () => {} }),
+      },
+      actions: {
+        tile: (name, clip, step) => tileAct(name, clip, step),
+        dismiss: () => dismissClick(),
+        playPause: () => act.playPause(),
+        enlarge: (clip) => act.enlarge(clip),
+        addVideo: () => openPicker(),
+      },
+    });
+    cleanups.push(() => stage.dispose());
+    /** @param {import('./ui/stageView').TileAct} name @param {string} id @param {number} step */
+    function tileAct(name, id, step) {
+      if (!tab().tiles.includes(id)) return;
+      if (name === 'enlarge') act.enlarge(id);
+      else if (name === 'remove') act.removeClick(id);
+      else if (name === 'nudge') act.nudge(id, step);
+      else if (name === 'openVid') act.openTile(id);
+      else if (name === 'info') act.toggleStats(id);
+      else if (name === 'sound') act.setSound(id);
+      else if (name === 'move') act.move(id, step);
+    }
     const PLACEHOLDERS = [['action', 'Overlay action'], ['noticeAction', 'Notice action'],
       ['noticeSettings', 'Notice settings'], ['noticeHide', 'Hide this notice']];
     const namePlaceholders = () => {
@@ -551,17 +575,6 @@
       let v = vidOf.get(id);
       if (v === undefined) { v = vidOf.size; vidOf.set(id, v); idOfVid.set(v, id); }
       return v;
-    };
-
-    const glide = Tiles ? Tiles.createGlide({ doc, win }) : null;
-    if (glide) cleanups.push(() => glide.cancel());
-    const withGlide = (/** @type {() => void} */ fn, /** @type {string | null} */ skip = null) => {
-      const before = tab().layout;
-      const els = () => [...cellNodes.entries()].filter(([id]) => id !== skip).map(([, e]) => e.cell);
-      if (glide) glide.capture(els());
-      fn();
-      if (glide && before !== 'split' && tab().layout !== 'split') glide.play(els());
-      else if (glide) glide.cancel();
     };
 
     let commitNumber = 0;
@@ -1153,7 +1166,7 @@
       beforeOpen: () => { controls.closeAll(false); if (tileMenu) tileMenu.close(); },
     });
 
-    if (Tiles) {
+    if (Grid) {
       tileMenu = new W.VpeWebviewUi.TileMenu({
         menu: tileMenuEl, signal,
         onAction: (/** @type {string} */ a, /** @type {any} */ c) => {
@@ -1360,15 +1373,15 @@
         const t = tab();
         const mode = S.normalizeLayout(m);
         if (!mode || mode === t.layout) return;
-        withGlide(() => run([{ type: 'setLayout', layout: mode }]));
+        run([{ type: 'setLayout', layout: mode }]);
         const ui = S.deriveUi(tab());
         if (ui.isMulti) announce(`Layout: ${ui.layoutLabel}`);
       },
-      enlarge: (/** @type {string} */ id) => withGlide(() => run([{ type: 'toggleEnlarge', clipId: id }])),
+      enlarge: (/** @type {string} */ id) => run([{ type: 'toggleEnlarge', clipId: id }]),
       swap: () => {
         const t = tab();
         if (t.tiles.length !== 2) return false;
-        withGlide(() => run([{ type: 'swapSides' }]));
+        run([{ type: 'swapSides' }]);
         const n = tab();
         announce(`Swapped: ${clipName(n.tiles[0])} is A, ${clipName(n.tiles[1])} is B`);
         return true;
@@ -1378,7 +1391,7 @@
         const from = t.tiles.indexOf(id);
         const to = from + d;
         if (from < 0 || to < 0 || to >= t.tiles.length) return;
-        withGlide(() => run([{ type: 'moveTile', from, to }]));
+        run([{ type: 'moveTile', from, to }]);
         announce(`Moved ${clipName(id)} to ${S.TILE_KEYS[to]}`);
       },
       removeTile: (/** @type {string} */ id) => {
@@ -1448,32 +1461,18 @@
     keyTable.skip = (/** @type {number} */ sec) => act.skipKey(sec);
     keyTable.fullscreen = (/** @type {any} */ _arg, /** @type {any} */ e) => { if (!e || !e.repeat) act.fullscreen(); };
 
-    /** @type {{ x: number, y: number, w: number, h: number } | null} */
-    let lastSplitPic = null;
     /** @returns {import('./ui/input/TileGestures').SplitInfo | null} */
     const splitInfo = () => {
       const t = tab();
-      if (t.layout !== 'split' || t.tiles.length !== 2 || !lastSplitPic) return null;
-      return { tiles: [vid(t.tiles[0]), vid(t.tiles[1])], picX: lastSplitPic.x, picW: lastSplitPic.w, ratio: t.split };
+      const pic = stage.splitPicture();
+      if (t.layout !== 'split' || t.tiles.length !== 2 || !pic) return null;
+      return { tiles: [vid(t.tiles[0]), vid(t.tiles[1])], picX: pic.x, picW: pic.w, ratio: t.split };
     };
 
     /** @type {{ order: string[], dock: string, video: number, dx: number, dy: number } | null} */
     let preview = null;
-    /** @type {any} */
-    let skeletonEl = null;
-    const showSkeleton = (/** @type {any} */ sk) => {
-      if (!sk) { if (skeletonEl) skeletonEl.hidden = true; return; }
-      if (!skeletonEl) {
-        skeletonEl = doc.createElement('div');
-        skeletonEl.className = 'skeleton';
-        skeletonEl.innerHTML = '<span class="skeleton-label"></span>';
-        stageEl.appendChild(skeletonEl);
-        cleanups.push(() => { if (skeletonEl.parentNode) skeletonEl.parentNode.removeChild(skeletonEl); });
-      }
-      skeletonEl.hidden = false;
-      Object.assign(skeletonEl.style, { left: `${sk.rect.x}px`, top: `${sk.rect.y}px`, width: `${sk.rect.w}px`, height: `${sk.rect.h}px` });
-      skeletonEl.firstChild.textContent = sk.label;
-    };
+    /** @type {{ rect: { x: number, y: number, w: number, h: number }, label: string } | null} */
+    let skeleton = null;
     const dragOrder = () => {
       const t = tab();
       const ids = t.layout === 'spotlight' && t.spotlightId ? [t.spotlightId, ...t.tiles.filter((x) => x !== t.spotlightId)] : t.tiles;
@@ -1493,7 +1492,7 @@
       const r = picRect(t.tiles[0], width, height);
       return !!r && (r.w > width + 0.5 || r.h > height + 0.5);
     };
-    const tileDrag = Tiles ? inputAdapter.bindTiles({ stage: stageEl, cells: cellsEl, win }, {
+    const tileDrag = Grid ? inputAdapter.bindTiles({ stage: stageEl, cells: cellsEl, win }, {
       layout: () => ({ mode: S.deriveUi(tab()).effectiveLayout, dock: tab().dock }),
       order: dragOrder,
       cellsFor: (/** @type {readonly number[]} */ order, /** @type {string} */ dock) => S.deriveUi(tabFor([...order], dock), stageSize()).cells
@@ -1522,21 +1521,18 @@
         if (tab().removeConfirmId) act.disarmRemove();
       },
       preview: (/** @type {any} */ p) => {
-        const changed = !preview || p.changed;
         preview = { order: p.order.map((/** @type {number} */ v) => /** @type {string} */ (idOfVid.get(v))), dock: p.dock, video: p.video, dx: p.dx, dy: p.dy };
-        showSkeleton(p.skeleton);
-        if (changed) withGlide(render, preview.order.find((id) => vid(id) === p.video) || null); else render();
+        skeleton = p.skeleton ? { rect: p.skeleton.rect, label: p.skeleton.label } : null;
+        render();
       },
       commitOrder: (/** @type {number[]} */ order) => {
         preview = null;
-        showSkeleton(null);
+        skeleton = null;
         const ids = order.map((v) => /** @type {string} */ (idOfVid.get(v)));
         const t = tab();
-        withGlide(() => {
-          inSession(() => {
-            for (const [from, to] of movesTo(t.tiles, ids)) session.execute({ type: 'moveTile', from, to });
-            if (t.layout === 'spotlight' && session.layout.peek().spotlightId !== ids[0]) session.execute({ type: 'toggleEnlarge', clipId: ids[0] });
-          });
+        inSession(() => {
+          for (const [from, to] of movesTo(t.tiles, ids)) session.execute({ type: 'moveTile', from, to });
+          if (t.layout === 'spotlight' && session.layout.peek().spotlightId !== ids[0]) session.execute({ type: 'toggleEnlarge', clipId: ids[0] });
         });
         const moved = ids.find((id, i) => t.tiles[i] !== id);
         if (t.layout === 'spotlight' && t.spotlightId !== ids[0]) announce(`${clipName(ids[0])} in Spotlight`);
@@ -1544,11 +1540,11 @@
       },
       commitDock: (/** @type {string} */ edge) => {
         preview = null;
-        showSkeleton(null);
-        withGlide(() => run([{ type: 'setDock', dock: edge }]));
+        skeleton = null;
+        run([{ type: 'setDock', dock: edge }]);
         announce(`Spotlight docked ${edge}`);
       },
-      cancel: () => { preview = null; showSkeleton(null); withGlide(render); },
+      cancel: () => { preview = null; skeleton = null; render(); },
     }) : null;
 
     let panLast = { dx: 0, dy: 0 };
@@ -1559,7 +1555,7 @@
       const w = Math.max(1, r.width - S.GAP), h = Math.max(1, r.height - S.GAP);
       return spotlightRatioAt(tab().dock, ev.clientX - r.left, ev.clientY - r.top, w, h);
     };
-    const wheelPan = inputAdapter.bindStage({ stage: stageEl, splitter: splitterEl, divider: dividerEl, win }, {
+    const wheelPan = inputAdapter.bindStage({ stage: stageEl, splitter: stage.el.splitter, divider: stage.el.divider, win }, {
       isPlaying: () => tab().playing,
       isZoomed,
       isBlocked: () => !!(tileDrag && tileDrag.isDragging()),
@@ -1588,7 +1584,7 @@
       },
       divider: {
         dragTo: (/** @type {{ clientX: number }} */ at) => {
-          const r = splitRatioAt(at.clientX, stageEl.getBoundingClientRect(), lastSplitPic);
+          const r = splitRatioAt(at.clientX, stageEl.getBoundingClientRect(), stage.splitPicture());
           if (r !== null) run([{ type: 'setSplit', ratio: r }]);
         },
         key: (/** @type {KeyboardEvent} */ e) => {
@@ -2063,19 +2059,6 @@
       postHost({ type: 'compareDrop', uris });
     });
 
-    // Cells are kept per clip while the structure holds, so a click lands mid-playback and changes glide (FLIP).
-    let lastCellsKey = '';
-    /**
-     * @type {Map<string, { cell: any, cv: any, ov: any, stats: any, move: any, frEl: any, offEl: any, ovKey: string, statsKey: string }>}
-     */
-    const cellNodes = new Map();
-    /** @type {any} */
-    let addSlotNode = null;
-    let clickTimer = 0;
-    const DBLCLICK_MS = 250;
-    cleanups.push(() => { if (clickTimer) win.clearTimeout(clickTimer); cellNodes.clear(); cellsEl.textContent = ''; });
-    const NOT_A_TILE_CLICK = 'button, .tile-stats, #menu';
-
     function dismissClick() {
       // Both are read (and reset) every time: a stale "dismissed" must not swallow a later click.
       const pressed = [controls, ctxMenu].map((x) => !!(x && typeof x.consumeDismiss === 'function' && x.consumeDismiss()));
@@ -2176,256 +2159,75 @@
       return { heard: selected && !blocked, blocked };
     }
 
-    function overlayHtml(/** @type {any} */ t, /** @type {any} */ r, /** @type {any} */ ui) {
-      const id = r.clipId;
-      const v = vid(id);
-      const k = r.letter;
-      const name = esc(clipName(id));
-      const n = t.tiles.length;
-      const side = r.role === 'split-a' ? 'L' : r.role === 'split-b' ? 'R' : '';
-      const isHero = r.role === 'hero';
-      const confirming = t.removeConfirmId === id;
-      const statsOn = t.statsOpen.includes(id);
-      const audio = hasAudio(id);
-      const { heard, blocked } = tileSound(t, id);
-      const soundLabel = blocked ? 'Click to unmute' : `Sound from ${k}`;
-      const isClock = t.clockId === id;
-      const off = S.formatOffset(S.getOffset(t, id));
-      const enl = isHero ? 'Back to grid' : 'Enlarge tile';
-      let rm = '';
-      if (n > 2 && confirming) rm = `<button type="button" class="tbtn rm confirm" data-act="remove" data-rm data-i="${v}" aria-label="Confirm remove ${name} from Compare" title="Click again to remove">Remove?</button>`;
-      else rm = `<button type="button" class="tbtn rm" data-act="remove" data-rm data-i="${v}" aria-label="Remove ${k} from compare" title="${n > 2 ? 'Remove from compare' : 'Remove from compare (back to one video)'}">${ICONS.close}</button>`;
-      const top = side ? '' : `<div class="tile-top-acts"><button type="button" class="tbtn" data-act="enlarge" data-enlarge data-i="${v}" title="${enl}" aria-label="${enl} ${k}">${isHero ? ICONS.collapse : ICONS.expand}</button>${rm}</div>`;
-      const soundBtn = !audio
-        ? `<button class="mute-mini no-audio" type="button" data-act="sound" data-i="${v}" aria-label="No audio track in ${k}" aria-disabled="true" title="No audio track">${ICONS.noAudio}</button>`
-        : `<button class="mute-mini${heard ? ' on' : ''}" type="button" data-act="sound" data-i="${v}" aria-label="${heard ? `Mute ${k}` : soundLabel}" aria-pressed="${heard}" title="${heard ? 'Mute' : soundLabel}">${heard ? ICONS.sound : ICONS.muted}</button>`;
-      const pill = `<div class="tile-bottom-pill pill ${side === 'R' ? 'right' : 'left'}${isClock ? ' clock' : ''}" data-zoom-drag="1">`
-        + '<span class="zoom-grip" title="Drag here to reposition while zoomed" aria-hidden="true">⋮⋮</span>'
-        + `<button class="pill-open" type="button" data-act="openVid" data-i="${v}" title="${name}: offset, clock, sound, replace, remove" aria-label="${k}: ${name}${isClock ? ', sets the clock' : ''}. Offset, clock and sound"><span class="ltr">${k}</span><span class="nm">${name}</span><span class="fr mono"></span></button>`
-        + (side ? '' : `<button class="mute-mini${statsOn ? ' info-on' : ''}" type="button" data-act="info" data-i="${v}" aria-label="Toggle details for ${k}" aria-pressed="${statsOn}" title="Toggle clip details (mismatch highlighted)">${ICONS.info}</button>`)
-        + soundBtn
-        + '</div>';
-      const nudge = `<div class="sync-pill nudge${side === 'R' ? ' right below' : side === 'L' ? ' left below' : ''}" role="group" aria-label="Offset of ${k}">`
-        + `<button type="button" data-act="nudge" data-i="${v}" data-d="-1" aria-label="${k} earlier" title="Earlier (−)">−</button>`
-        + `<button class="offv mono" type="button" data-act="openVid" data-i="${v}" title="Offset of ${k}" aria-label="Offset of ${k}: ${off.long}">${off.short}</button>`
-        + `<button type="button" data-act="nudge" data-i="${v}" data-d="1" aria-label="${k} later" title="Later (+)">+</button>`
-        + '</div>';
-      void ui;
-      return top + pill + nudge;
-    }
-    function overlayProps(/** @type {any} */ t, /** @type {any} */ r) {
-      const id = r.clipId;
-      const audio = hasAudio(id);
-      const off = S.formatOffset(S.getOffset(t, id));
-      return {
-        vid: vid(id), letter: r.letter, name: clipName(id), tileCount: t.tiles.length,
-        side: r.role === 'split-a' ? 'L' : r.role === 'split-b' ? 'R' : '',
-        isHero: r.role === 'hero', confirming: t.removeConfirmId === id, statsOn: t.statsOpen.includes(id),
-        hasAudio: audio, ...tileSound(t, id), isClock: t.clockId === id,
-        offsetShort: off.short, offsetLong: off.long,
-        icons: {
-          close: ICONS.close, expand: ICONS.expand, collapse: ICONS.collapse, info: ICONS.info,
-          sound: ICONS.sound, muted: ICONS.muted, noAudio: ICONS.noAudio,
-        },
-      };
-    }
-    function moveHtml(/** @type {any} */ t, /** @type {string} */ id) {
-      const v = vid(id);
-      const pos = t.tiles.indexOf(id);
-      return [-1, 1].map((d) => {
-        const label = `Move ${esc(clipName(id))} ${d < 0 ? 'earlier' : 'later'}`;
-        const dis = pos + d < 0 || pos + d >= t.tiles.length ? ' disabled' : '';
-        return `<button type="button" class="tbtn" data-act="move" data-i="${v}" data-d="${d}" aria-label="${label}" title="${label}"${dis}>${d < 0 ? ICONS.up : ICONS.down}</button>`;
-      }).join('');
+    const STAGE_ICONS = {
+      close: ICONS.close, expand: ICONS.expand, collapse: ICONS.collapse, info: ICONS.info,
+      sound: ICONS.sound, muted: ICONS.muted, noAudio: ICONS.noAudio, up: ICONS.up, down: ICONS.down,
+    };
+    /** One video draws no overlay: its tile needs none of it. */
+    const NO_OVERLAY = {
+      name: '', hasAudio: false, heard: false, blocked: false, isClock: false, offsetShort: '', offsetLong: '', stats: null,
+    };
+    /** @type {Map<string, { key: string, card: import('./ui/stageView').TileStatsCard }>} */
+    const statsCards = new Map();
+    function statsCard(/** @type {any} */ t, /** @type {string} */ id) {
+      const base = t.tiles[0];
+      const key = `${base}|${facts(id).title}`;
+      const hit = statsCards.get(id);
+      if (hit && hit.key === key) return hit.card;
+      const isA = base === id;
+      const card = UI.tileStatsCard({
+        clip: statsClip(id), facts: facts(id), baseClip: isA ? null : statsClip(base), baseFacts: isA ? null : facts(base),
+        gridRows: Grid.tileStatsRows,
+      });
+      statsCards.set(id, { key, card });
+      return card;
     }
 
-    listen(cellsEl, 'click', (/** @type {any} */ e) => {
-      const b = e.target && e.target.closest ? e.target.closest('[data-act]') : null;
-      if (!b || !cellsEl.contains(b) || b.disabled) return;
-      const id = idOfVid.get(Number(b.dataset.i));
-      if (!id || !tab().tiles.includes(id)) return;
-      e.stopPropagation();
-      switch (b.dataset.act) {
-        case 'enlarge': act.enlarge(id); break;
-        case 'remove': act.removeClick(id); break;
-        case 'nudge': act.nudge(id, Number(b.dataset.d)); break;
-        case 'openVid': act.openTile(id); break;
-        case 'info': act.toggleStats(id); break;
-        case 'sound': act.setSound(id); break;
-        case 'move': {
-          const d = Number(b.dataset.d);
-          const focused = Tiles ? Tiles.moveArrowHandlers.wasFocused(doc, b) : false;
-          act.move(id, d);
-          if (focused && Tiles) Tiles.moveArrowHandlers.refocus(cellsEl, vid(id), d);
-          break;
-        }
-        default: break;
-      }
-    });
-
-    function buildCells(/** @type {any} */ ui) {
-      cellNodes.clear();
-      addSlotNode = null;
-      cellsEl.textContent = '';
-      for (const r of ui.cells) {
-        const cell = doc.createElement('div');
-        const split = r.role.startsWith('split');
-        cell.className = `cell${split ? ' split' : ''}`;
-        cell.dataset.clip = r.clipId;
-        cell.dataset.role = r.role;
-        cell.dataset.tile = split ? 'split' : String(vid(r.clipId));
-        if (r.role === 'split-b') cell.style.background = 'transparent';
-        const cv = doc.createElement('canvas');
-        cell.appendChild(cv);
-        /** @type {any} */
-        let ov = null, stats = null, move = null;
-        if (ui.isMulti) {
-          if (!split) {
-            cell.appendChild(Object.assign(doc.createElement('div'), { className: 'cell-border' }));
-            const ended = doc.createElement('div');
-            ended.className = 'ended-ov';
-            ended.innerHTML = '<span class="ended-badge">No frame (clip ended)</span>';
-            cell.appendChild(ended);
-            stats = doc.createElement('div');
-            stats.className = 'tile-stats';
-            cell.appendChild(stats);
-          } else if (r.role === 'split-b') {
-            const oor = doc.createElement('div');
-            oor.className = 'oor';
-            oor.hidden = true;
-            oor.textContent = 'One side has no picture at this moment';
-            cell.appendChild(oor);
-          }
-          ov = doc.createElement('div');
-          ov.className = 'ov';
-          cell.appendChild(ov);
-          if (!split) {
-            move = doc.createElement('div');
-            move.className = 'move';
-            cell.appendChild(move);
-          }
-        }
-        // A single click waits out the double-click (enlarge) window, so playback never stutters pause → play.
-        const enlargeable = ui.isMulti && !split;
-        cell.addEventListener('click', (/** @type {any} */ e) => {
-          if (!ui.isMulti) return;
-          if (e.target && e.target.closest && e.target.closest(NOT_A_TILE_CLICK)) return;
-          if (dismissClick()) return;
-          if (!enlargeable) { act.playPause(); return; }
-          if (clickTimer) win.clearTimeout(clickTimer);
-          clickTimer = win.setTimeout(() => { clickTimer = 0; act.playPause(); }, DBLCLICK_MS);
-        });
-        cell.addEventListener('dblclick', (/** @type {any} */ e) => {
-          if (!ui.isMulti) return;
-          if (e.target && e.target.closest && e.target.closest(NOT_A_TILE_CLICK)) return;
-          if (clickTimer) { win.clearTimeout(clickTimer); clickTimer = 0; }
-          if (enlargeable) act.enlarge(r.clipId);
-        });
-        cellsEl.appendChild(cell);
-        cellNodes.set(r.clipId, { cell, cv, ov, stats, move, frEl: null, offEl: null, ovKey: '', statsKey: '' });
-      }
-      if (ui.addSlot) {
-        const slot = doc.createElement('div');
-        slot.className = 'cell add';
-        slot.innerHTML = '<button type="button" class="addcell">+ Add video</button>';
-        slot.addEventListener('click', (/** @type {any} */ e) => {
-          if (e.target && e.target.closest && e.target.closest('button')) return;
-          if (dismissClick()) return;
-          act.playPause();
-        });
-        const b = slot.querySelector('button');
-        if (b) b.addEventListener('click', (e) => { e.stopPropagation(); openPicker(); });
-        cellsEl.appendChild(slot);
-        addSlotNode = slot;
-      }
-    }
-
-    function renderCells(/** @type {any} */ t, /** @type {any} */ ui) {
-      stageEl.classList.toggle('sync-mode', t.syncMode && ui.isMulti);
-      cellsEl.classList.toggle('dense', ui.n >= DENSE_FROM);
-      // Split Wipe's two cells differ by side (split-b is clipped, on top), so a Swap there rebuilds them.
-      const split = ui.effectiveLayout === 'split';
-      const key = `${ui.isMulti ? 1 : 0}|${split ? 1 : 0}|${ui.addSlot ? 1 : 0}|${(split ? t.tiles.slice() : t.tiles.slice().sort()).join(',')}`;
-      if (key !== lastCellsKey) { lastCellsKey = key; buildCells(ui); }
-      const lay = preview && ui.effectiveLayout !== 'split' ? S.deriveUi({ ...t, tiles: preview.order, dock: preview.dock, spotlightId: t.layout === 'spotlight' ? preview.order[0] : null }, stageSize()) : ui;
-      const baseA = t.tiles[0] ? statsClip(t.tiles[0]) : null;
-      const factsA = t.tiles[0] ? facts(t.tiles[0]) : null;
-      for (const r of lay.cells) {
-        const entry = cellNodes.get(r.clipId);
-        if (!entry) continue;
+    /** @returns {import('./ui/stageView').StageFacts} */
+    function stageFacts(/** @type {any} */ t, /** @type {any} */ ui) {
+      const size = stageSize();
+      const lay = preview && ui.effectiveLayout !== 'split'
+        ? S.deriveUi({ ...t, tiles: preview.order, dock: preview.dock, spotlightId: t.layout === 'spotlight' ? preview.order[0] : null }, size)
+        : ui;
+      const liftedId = preview ? idOfVid.get(preview.video) || null : null;
+      const pictured = typeof engine.pictureRect === 'function';
+      const cells = lay.cells.map((/** @type {any} */ r) => {
         const real = ui.cells.find((/** @type {any} */ c) => c.clipId === r.clipId) || r;
-        const lifted = preview && preview.video === vid(r.clipId);
-        const at = lifted ? real : r;
-        Object.assign(entry.cell.style, { left: `${at.x}px`, top: `${at.y}px`, width: `${at.w}px`, height: `${at.h}px` });
-        entry.cell.style.transform = lifted && preview ? `translate(${preview.dx}px, ${preview.dy}px)` : (glide && glide.isActive() ? entry.cell.style.transform : '');
-        entry.cell.style.zIndex = lifted ? '5' : '';
-        entry.cell.dataset.letter = real.letter;
-        const pic = typeof engine.pictureRect === 'function'
-          ? picRect(r.clipId, at.w, at.h)
-          : { x: 0, y: 0, w: at.w, h: at.h };
-        const inset = (/** @type {number} */ v) => `${Math.max(0, Math.round(v))}px`;
-        entry.cell.style.setProperty('--pic-l', inset(pic.x));
-        entry.cell.style.setProperty('--pic-t', inset(pic.y));
-        entry.cell.style.setProperty('--pic-r', inset(at.w - pic.x - pic.w));
-        entry.cell.style.setProperty('--pic-b', inset(at.h - pic.y - pic.h));
-        if (r.role === 'split-a') {
-          const px = Math.max(0, pic.x);
-          const py = Math.max(0, pic.y);
-          lastSplitPic = {
-            x: at.x + px,
-            y: at.y + py,
-            w: Math.max(0, Math.min(at.w, pic.x + pic.w) - px),
-            h: Math.max(0, Math.min(at.h, pic.y + pic.h) - py),
-          };
+        const at = r.clipId === liftedId ? real : r;
+        const pan = panFor(r.clipId, at.w, at.h);
+        return {
+          clip: r.clipId, role: real.role, letter: real.letter, rect: { x: at.x, y: at.y, w: at.w, h: at.h },
+          picture: pictured ? picRect(r.clipId, at.w, at.h) : null, pan: { x: pan.panX, y: pan.panY },
+        };
+      });
+      /** @type {Record<string, import('./ui/stageView').StageClipInput>} */
+      const clips = {};
+      for (const id of t.tiles) {
+        const shown = shownOf(t, id);
+        const open = ui.isMulti && !!Grid && t.statsOpen.includes(id);
+        if (!open) statsCards.delete(id);
+        if (!ui.isMulti) {
+          clips[id] = { ...NO_OVERLAY, vid: vid(id), frame: shown.frame, out: shown.out };
+          continue;
         }
-        const shown = shownOf(t, r.clipId);
-        if (entry.ov) {
-          const ovKey = [real.letter, real.role, t.tiles.length, t.removeConfirmId === r.clipId, t.statsOpen.includes(r.clipId),
-            t.soundId === r.clipId, prefs.muted, session.transport.peek().audioBlocked, t.clockId === r.clipId,
-            JSON.stringify(S.getOffset(t, r.clipId)), t.tiles.indexOf(r.clipId)].join('|');
-          if (ovKey !== entry.ovKey) {
-            entry.ovKey = ovKey;
-            const tileUi = /** @type {any} */ (globalThis).VpeWebviewUi;
-            if (tileUi && typeof tileUi.renderTileOverlay === 'function') tileUi.renderTileOverlay(entry.ov, overlayProps(t, real));
-            else entry.ov.innerHTML = overlayHtml(t, real, ui);
-            if (entry.move) entry.move.innerHTML = moveHtml(t, r.clipId);
-            entry.frEl = entry.ov.querySelector('.fr');
-            entry.offEl = entry.ov.querySelector('.offv');
-          }
-          entry.cell.classList.toggle('confirming', t.removeConfirmId === r.clipId);
-          if (entry.frEl) entry.frEl.textContent = shown.out ? '—' : `#${shown.frame}`;
-        }
-        if (entry.stats) {
-          const open = t.statsOpen.includes(r.clipId);
-          entry.cell.classList.toggle('show-stats', open);
-          const statsKey = open ? `${real.letter}|${t.tiles[0]}` : '';
-          if (statsKey !== entry.statsKey) {
-            entry.statsKey = statsKey;
-            if (open && Tiles && Grid) {
-              const isA = t.tiles[0] === r.clipId;
-              Tiles.renderTileStatsCard({
-                doc, el: entry.stats, index: vid(r.clipId), clip: statsClip(r.clipId), facts: facts(r.clipId),
-                baseClip: isA ? null : baseA, baseFacts: isA ? null : factsA, letter: real.letter, closeIcon: ICONS.close,
-                grid: Grid, onClose: () => act.toggleStats(r.clipId), focusRoot: cellsEl,
-              });
-            } else entry.stats.textContent = '';
-          }
-        }
-        if (r.role === 'split-b') {
-          const oor = entry.cell.querySelector('.oor');
-          if (oor) oor.hidden = !(shown.out || shownOf(t, t.tiles[0]).out);
-        } else if (ui.isMulti) entry.cell.classList.toggle('ended', shown.out);
-        engine.draw(entry.cv, r.clipId, shown.frame, {
-          width: at.w,
-          height: at.h,
-          splitClipRatio: r.role === 'split-b' ? t.split : null,
-          splitClipX: r.role === 'split-b' && lastSplitPic ? (lastSplitPic.x - at.x) + lastSplitPic.w * t.split : null,
-          picMode: t.picMode, zoom: t.zoom, ...panFor(r.clipId, at.w, at.h),
-        });
+        const off = S.formatOffset(S.getOffset(t, id));
+        clips[id] = {
+          vid: vid(id), name: clipName(id), hasAudio: hasAudio(id), ...tileSound(t, id), isClock: t.clockId === id,
+          offsetShort: off.short, offsetLong: off.long, frame: shown.frame, out: shown.out, stats: open ? statsCard(t, id) : null,
+        };
       }
-      if (lay.addSlot && addSlotNode) {
-        Object.assign(addSlotNode.style, { left: `${lay.addSlot.x}px`, top: `${lay.addSlot.y}px`, width: `${lay.addSlot.w}px`, height: `${lay.addSlot.h}px` });
-      }
+      const sp = ui.showSplitter ? ui.splitter : null;
+      const add = ui.addSlot ? lay.addSlot || ui.addSlot : null;
+      return {
+        size: { w: size.width, h: size.height }, multi: ui.isMulti, layout: ui.effectiveLayout, dense: ui.n >= DENSE_FROM,
+        order: t.tiles, cells, clips,
+        addSlot: add ? { x: add.x, y: add.y, w: add.w, h: add.h } : null,
+        splitter: sp ? { x: sp.x, y: sp.y, w: sp.w, h: sp.h, orientation: sp.orientation } : null,
+        heroRatio: t.heroRatio, split: t.split, removeConfirm: t.removeConfirmId || null,
+        picture: { mode: t.picMode, zoom: t.zoom },
+        lifted: liftedId && preview ? { clip: liftedId, dx: preview.dx, dy: preview.dy } : null,
+        skeleton: preview ? skeleton : null, icons: STAGE_ICONS,
+      };
     }
 
     /** @type {any} */
@@ -2467,29 +2269,6 @@
       if (rail) rail.setCompare(isMulti);
     }
 
-    function drawSplitter(/** @type {any} */ t, /** @type {any} */ ui) {
-      if (!splitterEl) return;
-      splitterEl.hidden = !ui.showSplitter || !ui.splitter;
-      if (splitterEl.hidden) return;
-      const sp = ui.splitter;
-      const horiz = sp.orientation === 'horizontal';
-      splitterEl.classList.toggle('h', horiz);
-      splitterEl.classList.toggle('v', !horiz);
-      splitterEl.setAttribute('role', 'separator');
-      splitterEl.setAttribute('tabindex', '0');
-      splitterEl.setAttribute('aria-label', 'Spotlight size');
-      // 8 px wider than the gap, so it is easy to grab (compare-grid spotlightLayout).
-      Object.assign(splitterEl.style, horiz
-        ? { left: `${sp.x}px`, top: `${sp.y - 4}px`, width: `${sp.w}px`, height: `${sp.h + 8}px` }
-        : { left: `${sp.x - 4}px`, top: `${sp.y}px`, width: `${sp.w + 8}px`, height: `${sp.h}px` });
-      const pct = Math.round(t.heroRatio * 100);
-      splitterEl.setAttribute('aria-orientation', horiz ? 'horizontal' : 'vertical');
-      splitterEl.setAttribute('aria-valuemin', '10');
-      splitterEl.setAttribute('aria-valuemax', '90');
-      splitterEl.setAttribute('aria-valuenow', String(pct));
-      splitterEl.setAttribute('aria-valuetext', `Spotlight ${pct}%`);
-    }
-
     let capCalloutSeen = false;
     function syncCaptureCallout(/** @type {boolean} */ want) {
       if (!callout) return;
@@ -2521,10 +2300,7 @@
       const { width, height } = stageSize();
       const ui = S.deriveUi(t, { width, height });
 
-      if (!opts.skipCells) {
-        lastSplitPic = null;
-        renderCells(t, ui);
-      }
+      if (!opts.skipCells) stage.update(stageFacts(t, ui));
       const c0 = ui.cells[0];
       const pic0 = c0 && typeof engine.pictureRect === 'function'
         ? picRect(c0.clipId, c0.w, c0.h)
@@ -2532,20 +2308,7 @@
       const pannable = t.zoom > 1 || t.panX !== 0 || t.panY !== 0
         || !!(c0 && pic0 && t.picMode !== 'fit' && t.picMode !== 'stretch' && (pic0.w > c0.w + 0.5 || pic0.h > c0.h + 0.5));
       stageEl.classList.toggle('pannable', pannable);
-      drawSplitter(t, ui);
-      if (dividerEl) {
-        dividerEl.hidden = !ui.showDivider;
-        if (ui.showDivider) {
-          const pic = lastSplitPic || { x: 0, y: 0, w: width, h: height };
-          dividerEl.style.left = `${Math.round(pic.x + pic.w * t.split)}px`;
-          dividerEl.style.top = `${Math.round(pic.y)}px`;
-          dividerEl.style.height = `${Math.round(pic.h)}px`;
-          dividerEl.style.bottom = 'auto';
-          const pct = Math.round(t.split * 100);
-          dividerEl.setAttribute('aria-valuenow', String(pct));
-          dividerEl.setAttribute('aria-valuetext', `A ${pct}%, B ${100 - pct}%`);
-        }
-      }
+      stageEl.classList.toggle('sync-mode', !!t.syncMode && ui.isMulti);
       syncCaptureCallout(ui.showCaptureBanner);
 
       barUi = ui;
@@ -2697,15 +2460,9 @@
     }
     /** @param {Set<string>} shown */
     function showLoading(shown) {
-      const same = shown.size === loadingShown.size && [...shown].every((id) => loadingShown.has(id));
-      // Cells are rebuilt on layout changes: re-apply when a shown tile's cell lost its class.
-      if (same && [...shown].every((id) => { const e = cellNodes.get(id); return !e || e.cell.classList.contains('loading'); })) return;
+      if (shown.size === loadingShown.size && [...shown].every((id) => loadingShown.has(id))) return;
       loadingShown = shown;
-      for (const [id, entry] of cellNodes) {
-        const on = shown.has(id);
-        entry.cell.classList.toggle('loading', on);
-        if (on) entry.cell.setAttribute('aria-busy', 'true'); else entry.cell.removeAttribute('aria-busy');
-      }
+      stage.setLoading(shown);
       bar.setSeeking(shown.size > 0);
     }
 
@@ -2762,7 +2519,7 @@
       tileMenu,
       ab,
       parts: {
-        glide, tileDrag, seekHover: bar.scrub, wheelPan, vis, gotoBox,
+        stage, tileDrag, seekHover: bar.scrub, wheelPan, vis, gotoBox,
         notices, insp, subs, frameExport, overlay, platform: pagePlatform,
         subsView: { render: () => renderSubs() },
       },

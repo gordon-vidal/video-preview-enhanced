@@ -88,8 +88,8 @@ const srcsOf = (html, nonce = 'NONCE123') => [...html.matchAll(new RegExp(`<scri
   // The session's signals runtime is the one the UI bundle reuses (tools/signals-shared.mjs); both before player-ui.js.
   before('dist/session-core.js', 'dist/webview-ui.js');
   before('dist/session-core.js', 'player-ui.js');
-  for (const dep of ['player-state.js', 'compare-grid.js']) before(dep, 'player-ui-tiles.js');
-  for (const ui of ['player-ui-tiles.js', 'player-ui-input.js', 'player-ui-tools.js', 'player-ui-lifecycle.js']) {
+  for (const dep of ['player-state.js', 'compare-grid.js']) before(dep, 'player-ui.js');
+  for (const ui of ['player-ui-input.js', 'player-ui-tools.js', 'player-ui-lifecycle.js']) {
     before(ui, 'player-ui.js');
   }
   // The widgets player-ui.js takes from the window (GLOBAL_WIDGETS) are loaded before it.
@@ -166,7 +166,7 @@ const srcsOf = (html, nonce = 'NONCE123') => [...html.matchAll(new RegExp(`<scri
     }
   };
   const expected = [
-    'main', 'stage', 'canvas', 'cells', 'splitter', 'divider', 'subs', 'overlay', 'message', 'hint', 'action',
+    'main', 'stage', 'canvas', 'cells', 'subs', 'overlay', 'message', 'hint', 'action',
     'playFlash', 'toast', 'notice', 'noticeText', 'noticeAction', 'noticeSettings', 'noticeHide', 'noticeClose',
     'bar', 'seek', 'play', 'prev', 'next', 'cog', 'infoBtn', 'startCompareBtn', 'tracks',
     'panel', 'sheet', 'ctxmenu', 'menu', 'live',
@@ -182,9 +182,9 @@ const srcsOf = (html, nonce = 'NONCE123') => [...html.matchAll(new RegExp(`<scri
     assert.strictEqual(!!$('folderCap'), folder, 'the folder capsule only for a file in a folder');
     const ids = [...body.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
     assert.deepStrictEqual(ids.filter((id, i) => ids.indexOf(id) !== i), [], 'no duplicate ids');
-    // The layout chrome waits hidden until a Spotlight / Split Wipe layout shows it.
-    assert.strictEqual($('splitter').hidden, true);
-    assert.strictEqual($('divider').hidden, true);
+    // The layout chrome (splitter, divider) is the stage's own (media/ui/Stage.tsx), drawn into #cells.
+    assert.strictEqual($('splitter'), null);
+    assert.strictEqual($('divider'), null);
     // Add mode's prompt is a #notice (media/player-ui.js syncCapturePrompt): no banner of its own.
     assert.strictEqual($('capBanner'), null, 'no separate capture banner');
   }

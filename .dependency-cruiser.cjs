@@ -100,6 +100,14 @@ module.exports = {
       to: { pathNot: '^media/ui/input/' },
     },
     {
+      name: 'stage-view-model-pure',
+      comment: 'media/ui/stageView.ts turns what the page knows into what the stage draws: plain data in and out, no DOM, '
+        + 'no Preact (Stage.tsx draws it). Type imports aside, it uses only the bar\'s view model helpers.',
+      severity: 'error',
+      from: { path: '^media/ui/stageView\\.ts$' },
+      to: { pathNot: '^media/ui/barView\\.ts$' },
+    },
+    {
       name: 'host-markup-build-only',
       comment: 'media/ui/hostMarkup.tsx renders the bar for the host page at build time (npm run build:ui): only it may '
         + 'use the server renderer, and nothing the webview bundles imports it.',
@@ -149,7 +157,7 @@ module.exports = {
       comment: 'media/player-ui.js and its tile / input / tools / lifecycle modules reach the decoders and the host only '
         + 'through the adapters.',
       severity: 'error',
-      from: { path: '^media/(?:ui-primitives|player-ui(?:-tiles|-input|-tools|-lifecycle)?)\\.js$' },
+      from: { path: '^media/(?:ui-primitives|player-ui(?:-input|-tools|-lifecycle)?)\\.js$' },
       to: {
         path: '^(?:src/|media/(?:engine|frame-player|gl-renderer|compare-compositor|decoder-[^/]*)\\.js$|media/libav-vpe/)',
       },
@@ -157,7 +165,7 @@ module.exports = {
     {
       name: 'player-ui-no-core',
       severity: 'error',
-      from: { path: '^media/(?:ui-primitives|player-ui(?:-tiles|-input|-tools|-lifecycle)?)\\.js$' },
+      from: { path: '^media/(?:ui-primitives|player-ui(?:-input|-tools|-lifecycle)?)\\.js$' },
       to: { dependencyTypes: ['core'] },
     },
   ],

@@ -2582,6 +2582,8 @@ test('debug cellGroups: cells in layout order (a lifted tile where it is dragged
   };
   // Made A, B, C, D; shown (after a reorder) C A / B D, the add cell last.
   cell('A', 340, 0); cell('B', 0, 185); cell('C', 0, 0); cell('D', 340, 185.4); cell('+', 680, 185, { cls: 'cell add' });
+  // The stage's handles share #cells: they are not tiles.
+  for (const id of ['splitter', 'divider']) dom.$('cells').appendChild(Object.assign(dom.doc.createElement('div'), { id }));
   const ids = (gs) => gs.map((g) => g.map((d) => d.dataset.clip).join('+'));
   assert.deepStrictEqual(ids(cellGroups(dom.$('cells').children)), ['C', 'A', 'B', 'D', '+']);
   // Dragging A (340, 0) over C's place: it counts there, before C (equal place: the one made first).

@@ -1,5 +1,5 @@
 'use strict';
-// Compare's per-tile ⓘ details card (media/compare-grid.js statsCloseHtml / toggleStats, media/compare.js) and
+// Compare's per-tile ⓘ details card (media/compare-grid.js toggleStats, media/compare.css) and
 // why a 5-video Compare over Remote-SSH can mix Live transcode and WebCodecs tiles (src/transcode_policy.js).
 const { finish } = require('../lib/finish');
 const assert = require('assert');
@@ -11,16 +11,6 @@ const policy = require('../../src/transcode_policy');
 const ROOT = path.resolve(__dirname, '..', '..');
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 
-// ---- the card's × ----
-{
-  const html = Grid.statsCloseHtml(3, 'B', '×');
-  assert.match(html, /^<button class="tile-stats-close" type="button"/);
-  // It reuses the pill ⓘ's action and tile, so one click handler closes the card.
-  assert.match(html, /data-act="info" data-i="3"/);
-  assert.match(html, /aria-label="Close details for B"/);
-  assert.match(html, /title="Close details"/);
-  assert.match(html, />×<\/button>$/);
-}
 {
   const ids = new Set();
   assert.strictEqual(Grid.toggleStats(ids, 2), true, 'ⓘ opens the card');
@@ -30,14 +20,8 @@ const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
   assert.deepStrictEqual([...ids], [4]);
 }
 {
-  // The viewer's tiles: the card's × comes from the shared helper; ⓘ toggles it; a press on the × starts no drag.
-  const js = read('media/player-ui.js');
-  const tiles = read('media/player-ui-tiles.js');
-  assert.match(tiles, /el\.innerHTML = grid\.statsCloseHtml\(index, letter, o\.closeIcon \|\| '×'\)/);
-  assert.match(js, /case 'info': act\.toggleStats\(id\); break;/);
+  // A press on the card's × starts no drag (its click and focus: test/host/stage_view_test.js).
   assert.match(read('media/ui/input/TileGestures.ts'), /const DRAG_IGNORE = '[^']*\.tile-stats-close[^']*'/);
-  // The pill ⓘ still reports its state.
-  assert.match(js, /data-act="info" data-i="\$\{v\}" aria-label="Toggle details for \$\{k\}" aria-pressed="\$\{statsOn\}"/);
   const css = read('media/compare.css');
   // The card ignores the pointer; its × must take clicks.
   assert.match(css, /\.tile-stats \{[^}]*pointer-events: none/);

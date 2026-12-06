@@ -115,54 +115,6 @@ for (let n = 2; n <= 16; n++) {
   assert.strictEqual(Grid.reorderSession(start, 2).commit(), start, 'a click without a move commits nothing');
 }
 
-// ---- the tiles' glide: standard easing, FLIP offsets that ease to 0, retargeting mid-flight ----
-{
-  assert.strictEqual(Grid.easeStandard(0), 0);
-  assert.strictEqual(Grid.easeStandard(1), 1);
-  assert.strictEqual(Grid.easeStandard(-1), 0);
-  assert.strictEqual(Grid.easeStandard(2), 1);
-  let prev = 0;
-  for (let p = 0.05; p < 1; p += 0.05) {
-    const y = Grid.easeStandard(p);
-    assert.ok(y >= prev && y <= 1, `monotonic at ${p}`);
-    prev = y;
-  }
-  assert.ok(Grid.easeStandard(0.5) > 0.8, 'decelerating: most of the way by half time');
-
-  const g = Grid.createGlide(180);
-  // Full rect FLIP: tile 1 was shown at (0, 0, 200, 100) and moves to (100, 20, 400, 200).
-  g.retarget(
-    { 0: { x: 100, y: 0, w: 400, h: 200 }, 1: { x: 0, y: 0, w: 200, h: 100 } },
-    { 0: { x: 0, y: 0, w: 200, h: 100 }, 1: { x: 100, y: 20, w: 400, h: 200 } },
-    1000
-  );
-  assert.deepStrictEqual(g.offset(1, 1000), { dx: -100, dy: -20, dw: -200, dh: -100 });
-  assert.deepStrictEqual(g.offset(0, 1000), { dx: 100, dy: 0, dw: 200, dh: 100 });
-  assert.ok(g.active(1090));
-  const mid = g.offset(1, 1090);
-  assert.ok(mid.dx > -100 && mid.dx < 0 && mid.dw > -200 && mid.dw < 0, 'half way in time, part of the way in rect');
-  assert.deepStrictEqual(g.offset(1, 1180), { dx: 0, dy: 0, dw: 0, dh: 0 });
-  assert.ok(!g.active(1180), 'done after the duration');
-  // Retargeting from where a tile is shown keeps its motion continuous.
-  g.retarget({ 2: { x: 0, y: 0 } }, { 2: { x: 0, y: 50 } }, 0);
-  const shown = { x: 0, y: 50 + g.offset(2, 60).dy };
-  g.retarget({ 2: shown }, { 2: { x: 0, y: 0 } }, 60);
-  assert.strictEqual(g.offset(2, 60).dy, shown.y, 'a new target starts where the tile is shown');
-  // The tile under the pointer and tiles that stay put do not glide; clear drops everything.
-  g.retarget({ 3: { x: 0, y: 0 }, 4: { x: 5, y: 5 } }, { 3: { x: 40, y: 0 }, 4: { x: 5, y: 5.2 } }, 0, 3);
-  assert.deepStrictEqual(g.offset(3, 0), { dx: 0, dy: 0, dw: 0, dh: 0 });
-  assert.deepStrictEqual(g.offset(4, 0), { dx: 0, dy: 0, dw: 0, dh: 0 });
-  g.clear();
-  assert.ok(!g.active(60));
-  // Reduced motion (duration 0, read on each retarget): tiles jump to their slots.
-  let ms = 180;
-  const r = Grid.createGlide(() => ms);
-  ms = 0;
-  r.retarget({ 0: { x: 0, y: 0, w: 100, h: 100 } }, { 0: { x: 100, y: 0, w: 300, h: 200 } }, 0);
-  assert.deepStrictEqual(r.offset(0, 0), { dx: 0, dy: 0, dw: 0, dh: 0 });
-  assert.ok(!r.active(0));
-}
-
 // ---- Spotlight layout (4-sided docking, 10%-90% ratio clamping, edge detection) & stats HUD ----
 {
   assert.strictEqual(Grid.clampHeroRatio(0.01), 0.10);
@@ -211,11 +163,7 @@ for (const n of [3, 4, 9]) {
   assert.match(conf, />Remove\?<\/button>$/);
 }
 {
-  // The viewer's tiles (media/player-ui.js): a two-click remove from 3 videos on; tile buttons stop before play / pause.
-  const src = require('fs').readFileSync(path.join(__dirname, '../../media/player-ui.js'), 'utf8');
-  assert.match(src, /if \(n > 2 && confirming\) rm = `<button type="button" class="tbtn rm confirm" data-act="remove"/, 'tile overlays use the two-click remove button');
-  assert.match(src, /case 'remove': act\.removeClick\(id\); break;/, 'a tile\'s remove goes through removeClick');
-  assert.match(src, /listen\(cellsEl, 'click', [\s\S]{0,400}e\.stopPropagation\(\);/, 'tile button clicks stop before stage play/pause');
+  // The tiles' buttons (two-click remove, no play / pause): test/host/stage_view_test.js.
   const css = require('fs').readFileSync(path.join(__dirname, '../../media/compare.css'), 'utf8');
   assert.match(css, /#stage\.sync-mode \.sync-pill/, 'sync steppers reveal in sync-mode');
   assert.match(css, /#cmpGroup\.cmp-group/, 'the declarative Compare capsule (media/ui/PlayerBar.tsx #cmpGroup) is styled');
@@ -298,7 +246,7 @@ assert.deepStrictEqual(heights(16, { w: 1920, h: 1080, cols: 4, rows: 4, actual:
   const scripts = [...html.matchAll(/<script nonce="n" src="https:\/\/webview\/([^"]+)"><\/script>/g)].map((match) => match[1]);
   for (const [dependency, entry] of [
     ['codec-utils.js', 'engine.js'], ['decoder-boot.js', 'engine.js'], ['compare-compositor.js', 'player-engine-adapter.js'],
-    ['compare-grid.js', 'player-ui-tiles.js'],
+    ['compare-grid.js', 'player-ui.js'],
   ]) {
     assert.ok(scripts.includes(dependency) && scripts.indexOf(dependency) < scripts.indexOf(entry), `${dependency} loads with a nonce before ${entry}`);
   }

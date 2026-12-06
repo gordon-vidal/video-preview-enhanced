@@ -127,6 +127,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
     currentFrame: () => frameAtOf(tm, p.shownT !== null ? p.shownT : p.now()),
     currentTime: () => p.rel(p.shownT !== null && !p.playing ? p.shownT : p.now()),
     isPlaying: () => p.playing,
+    audible: () => !hooks.getMuted(),
     endT: () => Math.max(pics.length ? pics[lastPic].t + 1 / tm.fps : tm.startT, tm.startT + tm.audioEnd),
     playbackPhase() {
       if (!p.playing) return 'paused';

@@ -22,7 +22,7 @@ const DEPENDENCIES = [
   { when: ['media/engine.js', 'media/codec-utils.js', 'media/decoder-boot.js', 'media/platform', 'media/dist/platform-core.js', 'media/packet-cache.js', 'media/gl-renderer.js', 'media/pool.js'], why: 'stepping, seeking, decoder pool, end of file', run: ['seeking', 'playback'] },
   { when: ['src/native.js', 'src/frameserver.js'], why: 'native ffmpeg transport and frame sizes', run: ['native', 'picture-size-native'] },
   { when: ['media/picture.js', 'media/inspect.js'], why: 'drawn picture size, zoom, pan', run: ['picture-size', 'compare', 'inspect'] },
-  { when: ['media/player-unified.js', 'media/player-ui-tiles.js', 'media/compare-compositor.js', 'media/compare-grid.js', 'src/unified-viewer.js', 'src/unified-session.js', 'src/unified-html.js'], why: 'compare / multi-view', run: ['compare', 'multiview'] },
+  { when: ['media/player-unified.js', 'media/ui/Stage.tsx', 'media/ui/stageView.ts', 'media/compare-compositor.js', 'media/compare-grid.js', 'src/unified-viewer.js', 'src/unified-session.js', 'src/unified-html.js'], why: 'compare / multi-view', run: ['compare', 'multiview'] },
   { when: ['src/remotestream.js', 'src/stream-adapt.js', 'src/stream-buffer.js'], why: 'remote stream', run: ['remote-stream'] },
   { when: ['src/urlsource.js'], why: 'URLs', run: ['url', 'url-native'] },
   { when: ['media/ui/PlayerPanels.tsx', 'media/ui/PanelPrimitives.tsx', 'media/range-drag.js', 'media/ui/PlayerBar.tsx', 'media/ui/barView.ts', 'media/ui/hostMarkup.tsx'], why: 'the bar, panels, keys', run: ['ui'] },

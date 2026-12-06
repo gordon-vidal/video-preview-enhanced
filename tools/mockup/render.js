@@ -75,8 +75,6 @@ function stageMarkupHtml() {
       <div id="dropHint" hidden aria-hidden="true">Drop to compare</div>
       ${playFlashHtml}
       ${unmutePillHtml}
-      <div class="splitter h" id="splitter" hidden><div class="splitter-bar"></div></div>
-      <div id="divider" role="slider" tabindex="0" aria-label="Split position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" hidden><div class="h">⇄</div></div>
       <div id="toast" hidden aria-hidden="true"></div>
       <div id="notice" hidden>
         <span id="noticeText"></span>
@@ -125,7 +123,6 @@ function buildMockupHtml(opts = {}) {
     'media/modes.js',
     'media/range-drag.js',
     'media/ui-primitives.js',
-    'media/player-ui-tiles.js',
     'media/player-ui-input.js',
     'media/reduced-res-notice.js',
     'media/slow-notice.js',
@@ -258,7 +255,7 @@ html, body {
 /* Real #main (stage + real Folder Rail side-by-side) and #bar fill the rest of .wb */
 #main { position: relative; flex: 1; min-height: 0; display: flex; overflow: hidden; }
 #stage { flex: 1; min-width: 0; min-height: 0; background: #000; position: relative; overflow: hidden; }
-/* No CSS transition on the cells: media/player-ui-tiles.js createGlide (FLIP) glides them, as in Compare. */
+/* No CSS transition on the cells: media/ui/Stage.tsx glides them, as in Compare. */
 .cell { cursor: pointer !important; }
 /* The tile canvases (#stage .cell > canvas), .cell-border and .addcell are styled by the real media/compare.css. */
 .cell.add { cursor: pointer !important; }
@@ -443,7 +440,6 @@ ${inlinedScripts}
       VpeTime: typeof VpeTime !== 'undefined' ? VpeTime : globalThis.VpeTime,
       VpePicture: globalThis.VpePicture,
       VpeModes: typeof VpeModes !== 'undefined' ? VpeModes : globalThis.VpeModes,
-      VpePlayerUiTiles: globalThis.VpePlayerUiTiles,
       VpePlayerUiInput: globalThis.VpePlayerUiInput,
       CompareGrid: globalThis.CompareGrid,
       VpePlayerUiTools: globalThis.VpePlayerUiTools,
@@ -455,6 +451,10 @@ ${inlinedScripts}
     container: $('wb'),
     // No decoder here: the page's own clock plays the fake engine (the production default, 0, waits for a decoder).
     tickMs: 42,
+    reducedMotion: () => {
+      const mode = $('motionSel').value;
+      return mode === 'reduced' || (mode === 'system' && matchMedia('(prefers-reduced-motion: reduce)').matches);
+    },
     onChange: (ws, ui) => { chrome(ws, ui); simulateSeekLatency(ws); },
   }, $('wb'));
   const ui$ = view$.mounted.api;

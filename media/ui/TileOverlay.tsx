@@ -1,5 +1,3 @@
-import { render } from 'preact';
-
 export interface TileOverlayIcons {
   close: string;
   expand: string;
@@ -151,8 +149,4 @@ export function TileOverlay(p: TileOverlayProps) {
       </div>
     </>
   );
-}
-
-export function renderTileOverlay(container: Element, props: TileOverlayProps): void {
-  render(<TileOverlay {...props} />, container);
 }

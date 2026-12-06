@@ -134,64 +134,10 @@
     return `<button class="${cls}" data-act="remove" data-i="${i}" aria-label="${label}" title="${confirming ? 'Click again to remove' : 'Remove from Compare'}">${confirming ? 'Remove?' : icon}</button>`;
   }
 
-  /** Reuses the pill's 'info' action so closing toggles the same statsIds state as the ⓘ button. */
-  function statsCloseHtml(i, letter, icon) {
-    const label = `Close details for ${letter}`;
-    return `<button class="tile-stats-close" type="button" data-act="info" data-i="${i}" aria-label="${label}" title="Close details">${icon}</button>`;
-  }
-
   function toggleStats(ids, i) {
     if (ids.has(i)) { ids.delete(i); return false; }
     ids.add(i);
     return true;
-  }
-
-  function easeStandard(p) {
-    if (!(p > 0)) return 0;
-    if (p >= 1) return 1;
-    const bez = (t, a, b) => 3 * a * t * (1 - t) ** 2 + 3 * b * t * t * (1 - t) + t ** 3;
-    let lo = 0, hi = 1, t = p;
-    for (let k = 0; k < 24; k++) {
-      t = (lo + hi) / 2;
-      if (bez(t, 0.2, 0) < p) lo = t; else hi = t;
-    }
-    return bez(t, 0, 1);
-  }
-
-  /**
-   * `duration` in ms, or a function read on each retarget; 0 = jump.
-   * @param {number | (() => number)} duration
-   */
-  function createGlide(duration = 200) {
-    /** @type {Map<number, {dx: number, dy: number, dw: number, dh: number, t0: number, ms: number}>} */
-    const moving = new Map();
-    function offset(v, now) {
-      const m = moving.get(v);
-      if (!m) return { dx: 0, dy: 0, dw: 0, dh: 0 };
-      const p = m.ms > 0 ? (now - m.t0) / m.ms : 1;
-      if (p >= 1) { moving.delete(v); return { dx: 0, dy: 0, dw: 0, dh: 0 }; }
-      const k = 1 - easeStandard(p);
-      return { dx: m.dx * k, dy: m.dy * k, dw: m.dw * k, dh: m.dh * k };
-    }
-    return {
-      offset,
-      retarget(shown, next, now, skip = -1) {
-        const ms = typeof duration === 'function' ? duration() : duration;
-        for (const key of Object.keys(next)) {
-          const v = Number(key), a = shown[key], b = next[key];
-          if (v === skip || !a || ms <= 0) { moving.delete(v); continue; }
-          const dx = a.x - b.x, dy = a.y - b.y;
-          const dw = (a.w ?? 0) - (b.w ?? 0), dh = (a.h ?? 0) - (b.h ?? 0);
-          if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && Math.abs(dw) < 0.5 && Math.abs(dh) < 0.5) moving.delete(v);
-          else moving.set(v, { dx, dy, dw, dh, t0: now, ms });
-        }
-      },
-      active(now) {
-        for (const v of [...moving.keys()]) offset(v, now);
-        return moving.size > 0;
-      },
-      clear() { moving.clear(); },
-    };
   }
 
   function spotlightLayout({ order, dock = 'top', heroRatio = SPOTLIGHT_DEFAULT, width: W, height: H, gap = GAP, pad = 0 }) {
@@ -339,8 +285,7 @@
     clampMax, clampHeroRatio, clampDock, detectEdgeDock, spotlightLayout, tileStatsRows,
     isLarge, gridFor, gridCellCount,
     tileOrder, moveTile, orderAfterRemoval, tileMemory, texturePixels, capSize, nativeCredits, nativeQueuePerTile,
-    compareVisibility, reorderSession, canRemoveTile, removeButtonHtml, statsCloseHtml, toggleStats, easeStandard,
-    createGlide,
+    compareVisibility, reorderSession, canRemoveTile, removeButtonHtml, toggleStats,
   };
   const commonJs = /** @type {{ exports?: typeof api } | undefined} */ (
     // @ts-ignore The webview has no CommonJS globals.

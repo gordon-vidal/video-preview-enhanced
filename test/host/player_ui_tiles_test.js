@@ -1,12 +1,10 @@
 'use strict';
-// Millisecond tests for the Compare tile views (media/player-ui-tiles.js, media/ui/TileMenu.ts) on the strict fake DOM
-// (test/host/fake-dom.js): FLIP glide, the tiles' right-click menu, the ⓘ details card and the move-arrow helpers (the tile drag and hover are
-// media/ui/DesktopInputAdapter.ts: desktop_input_test.js). Nothing decodes video; every rect comes from setRect.
+// Millisecond tests for the Compare tiles' right-click menu (media/ui/TileMenu.ts) on the strict fake DOM
+// (test/host/fake-dom.js). The tiles themselves are media/ui/Stage.tsx (stage_view_test.js); the tile drag and hover are
+// media/ui/DesktopInputAdapter.ts (desktop_input_test.js).
 const { finish } = require('../lib/finish');
 const assert = require('assert');
-const T = require('../../media/player-ui-tiles');
 const { TileMenu, tileMenuItems } = require('../../media/dist/webview-ui');
-const Grid = require('../../media/compare-grid');
 const { createDom } = require('./fake-dom');
 
 const T0 = Date.now();
@@ -15,69 +13,7 @@ const test = (name, fn) => {
   try { fn(); count++; } catch (e) { e.message = `${name}: ${e.message}`; throw e; }
 };
 
-// ---- 1. FLIP glide ----
-
-test('glide animates position and size, then settles', () => {
-  const { win, setRect, $ } = createDom('<div id="a"></div><div id="b"></div>');
-  win.matchMedia = () => ({ matches: false });
-  const a = $('a'), b = $('b');
-  Object.assign(a.style, { left: '0px', top: '0px', width: '400px', height: '300px' });
-  setRect(a, { left: 0, top: 0, width: 400, height: 300 });
-  setRect(b, { left: 400, top: 0, width: 400, height: 300 });
-  const g = T.createGlide({ win });
-  assert.strictEqual(g.duration(), 200);
-  g.capture([a, b]);
-  // The new layout: a moved right and shrank; b did not move.
-  setRect(a, { left: 400, top: 300, width: 200, height: 150 });
-  a.style.width = '200px'; a.style.height = '150px';
-  assert.strictEqual(g.play([a, b]), 1, 'only the cell that moved glides');
-  assert.strictEqual(a.style.transform, '', 'played to the new place');
-  assert.match(a.style.transition, /^transform 200ms cubic-bezier\(0\.2, 0, 0, 1\), width 200ms/);
-  assert.strictEqual(a.style.width, '200px', 'ends at the new size');
-  assert.strictEqual(b.style.transition, '');
-  assert.ok(g.isActive());
-  const timer = win.timers[win.timers.length - 1];
-  assert.strictEqual(timer.ms, 250);
-  timer.fn();
-  assert.strictEqual(a.style.transition, '', 'settled: no transition left behind');
-  assert.ok(!g.isActive());
-});
-
-test('glide sets the start state before the transition', () => {
-  const { win, setRect, $ } = createDom('<div id="a"></div>');
-  win.matchMedia = () => ({ matches: false });
-  const a = $('a');
-  setRect(a, { left: 10, top: 20, width: 100, height: 100 });
-  const g = T.createGlide({ win });
-  g.capture([a]);
-  setRect(a, { left: 110, top: 70, width: 100, height: 100 });
-  // Record the transform as it was at the reflow (offsetWidth read).
-  let atReflow = null;
-  Object.defineProperty(a, 'offsetWidth', { get() { atReflow = { t: a.style.transform, tr: a.style.transition }; return 100; } });
-  g.play([a]);
-  assert.deepStrictEqual(atReflow, { t: 'translate(-100px, -50px)', tr: 'none' }, 'FLIP: first jump back, then play');
-  assert.match(a.style.transition, /^transform 200ms/, 'no inline size: only the transform glides');
-  g.cancel();
-  assert.strictEqual(a.style.transform, '');
-  assert.strictEqual(a.style.transition, '');
-});
-
-test('glide with prefers-reduced-motion jumps', () => {
-  const { win, setRect, $ } = createDom('<div id="a"></div>');
-  win.matchMedia = (q) => ({ matches: q === '(prefers-reduced-motion: reduce)' });
-  const a = $('a');
-  setRect(a, { left: 0, top: 0, width: 100, height: 100 });
-  const g = T.createGlide({ win });
-  assert.strictEqual(g.duration(), 0);
-  g.capture([a]);
-  setRect(a, { left: 300, top: 0, width: 100, height: 100 });
-  assert.strictEqual(g.play([a]), 0);
-  assert.strictEqual(a.style.transform, '');
-  assert.strictEqual(a.style.transition, '');
-  assert.strictEqual(win.timers.length, 0, 'no settle timer');
-});
-
-// ---- 2. the tiles' right-click menu ----
+// ---- the tiles' right-click menu ----
 
 function menuSetup() {
   const dom = createDom('<div id="stage"><button id="opener">o</button></div><div id="menu" hidden></div>');
@@ -212,89 +148,6 @@ test('menu outside pointerdown and window blur close it', () => {
   assert.strictEqual(s.menuEl.dataset.tile, undefined);
   assert.strictEqual(s.doc.listenerCount('pointerdown'), 0);
   assert.strictEqual(s.win.listenerCount('blur'), 0);
-});
-
-// ---- 3. the ⓘ details card ----
-
-const factsA = { title: 'a.mp4', sub: '12 MB', rows: [['Picture', '1920×1080 · 25 fps'], ['Video', 'H.264'], ['Quality', '8-bit 4:2:0'], ['Length', '0:10']] };
-const clipA = { w: 1920, h: 1080, fps: 25, frames: 250, codec: 'h264' };
-
-test('card rows: Frames second, diffs against slot A', () => {
-  const factsB = { title: 'b.mkv', rows: [['Picture', '1280×720 · 25 fps'], ['Video', 'H.264'], ['Quality', '10-bit 4:2:0'], ['Length', '0:10']] };
-  const clipB = { w: 1280, h: 720, fps: 25, frames: 251, codec: 'h264' };
-  const rows = T.tileStatsCardRows({ clip: clipB, facts: factsB, baseClip: clipA, baseFacts: factsA, grid: Grid });
-  assert.deepStrictEqual(rows.map((r) => r.label), ['Picture', 'Frames', 'Video', 'Quality', 'Length']);
-  assert.deepStrictEqual(rows.map((r) => r.diff), [true, true, false, true, false]);
-  // Slot A itself never differs.
-  const self = T.tileStatsCardRows({ clip: clipA, facts: factsA, baseFacts: null, grid: Grid });
-  assert.ok(self.every((r) => !r.diff));
-  assert.strictEqual(self[1].value, '250 f');
-  // No frame count: no Frames row.
-  assert.ok(!T.tileStatsCardRows({ clip: { ...clipA, frames: 0 }, facts: factsA, grid: Grid }).some((r) => r.label === 'Frames'));
-  // A different codec marks Video.
-  const v = T.tileStatsCardRows({ clip: { ...clipA, codec: 'hevc' }, facts: factsA, baseClip: clipA, baseFacts: factsA, grid: Grid });
-  assert.deepStrictEqual(v.filter((r) => r.diff).map((r) => r.label), ['Video']);
-});
-
-test('card markup, escaping and close refocus', () => {
-  const { doc, $ } = createDom('<div id="cell"><div class="ov"></div><div class="tile-stats"></div></div>');
-  const el = $('cell').querySelector('.tile-stats');
-  const closed = [];
-  const card = T.renderTileStatsCard({
-    doc, el, index: 2, letter: 'C', grid: Grid, clip: { ...clipA, frames: 99 },
-    facts: { ...factsA, title: '<b>&.mp4' }, baseClip: clipA, baseFacts: factsA, focusRoot: $('cell'),
-    onClose: (i) => {
-      closed.push(i);
-      // The caller rebuilds the overlay: the pill's ⓘ is a new element.
-      $('cell').querySelector('.ov').innerHTML = '<button class="mute-mini" data-act="info" data-i="2">i</button>';
-    },
-  });
-  assert.strictEqual(card.el, el);
-  const close = el.querySelector('.tile-stats-close');
-  assert.strictEqual(close.getAttribute('aria-label'), 'Close details for C');
-  assert.strictEqual(close.textContent, '×');
-  assert.strictEqual(el.querySelector('.iname').textContent, '<b>&.mp4', 'the name is text, not markup');
-  assert.strictEqual(el.querySelector('.isub').textContent, '12 MB');
-  const dts = [...el.querySelectorAll('dt')].map((d) => d.textContent);
-  assert.deepStrictEqual(dts.slice(0, 2), ['Picture', 'Frames']);
-  assert.deepStrictEqual([...el.querySelectorAll('dd.diff')].map((d) => d.textContent), ['99 f']);
-  let bubbled = 0;
-  $('cell').addEventListener('click', () => bubbled++);
-  close.click();
-  assert.deepStrictEqual(closed, [2]);
-  assert.strictEqual(bubbled, 0, 'the × is not also the cell\'s info toggle');
-  assert.strictEqual(doc.activeElement, $('cell').querySelector('.mute-mini'), 'focus goes back to the pill\'s ⓘ');
-  // Without an element: a new card, no sub line.
-  const fresh = T.renderTileStatsCard({ doc, letter: 'A', grid: Grid, clip: clipA, facts: { title: 'x', rows: [] } });
-  assert.ok(fresh.el.classList.contains('tile-stats'));
-  assert.strictEqual(fresh.el.querySelector('.isub'), null);
-});
-
-// ---- 4. move arrows ----
-
-test('move arrows: target and refocus', () => {
-  const M = T.moveArrowHandlers;
-  assert.deepStrictEqual(M.target([3, 1, 2], 1, -1), { from: 1, to: 0 });
-  assert.strictEqual(M.target([3, 1, 2], 3, -1), null);
-  assert.strictEqual(M.target([3, 1, 2], 2, 1), null);
-  assert.strictEqual(M.target([3, 1, 2], 9, 1), null);
-  const { doc, $ } = createDom('<div id="r"><button data-act="move" data-i="1" data-d="-1" disabled>u</button>'
-    + '<button data-act="move" data-i="1" data-d="1">d</button><button data-act="move" data-i="2" data-d="-1">u</button></div>');
-  const later = $('r').querySelectorAll('button')[1];
-  assert.strictEqual(M.refocus($('r'), 1, 1), later);
-  assert.strictEqual(doc.activeElement, later);
-  assert.ok(M.wasFocused(doc, later));
-  assert.strictEqual(M.refocus($('r'), 1, -1), later, 'at the top: the other arrow');
-  assert.strictEqual(M.refocus($('r'), 7, -1), null);
-});
-
-// ---- 5. boundary: no VS Code, no decoder, no Node built-ins ----
-
-test('boundary', () => {
-  const src = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'media', 'player-ui-tiles.js'), 'utf8');
-  assert.ok(!/acquireVsCodeApi|require\(|\bimport\b|engine\.js|frame-player|compare-compositor|\bdocument\.|\bwindow\./.test(src),
-    'DOM only through the injected doc / win; nothing required');
-  assert.ok(/\/\/ @ts-check/.test(src));
 });
 
 finish(`player_ui_tiles_test: ${count} tests ok (${Date.now() - T0} ms)`);

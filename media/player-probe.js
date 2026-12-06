@@ -365,8 +365,9 @@
         const r = engine.pictureRect(cid, box.w, box.h, tab.picMode, tab.zoom, tab.panX, tab.panY);
         return r && r.w > 0 ? { x: box.x + r.x, y: box.y + r.y, w: r.w, h: r.h } : { ...box };
       };
+      const tileEls = () => Array.from(cellsEl.children || []).filter((/** @type {any} */ d) => d.classList && d.classList.contains('cell'));
       const groups = () => (typeof CD.cellGroups === 'function' ? CD.cellGroups(cellsEl.children)
-        : Array.from(cellsEl.children || []).map((/** @type {any} */ d) => [d]));
+        : tileEls().map((/** @type {any} */ d) => [d]));
       const cells = () => {
         const o = cellsEl.getBoundingClientRect();
         const tab = t();
@@ -421,7 +422,7 @@
             const tab = t();
             const id = tileId(i);
             const split = tab.layout === 'split' && tab.tiles.length === 2;
-            const el = Array.from(cellsEl.children || []).find((/** @type {any} */ d) => (split
+            const el = tileEls().find((/** @type {any} */ d) => (split
               ? d.classList && d.classList.contains('split') : d.dataset && d.dataset.clip === id));
             if (!el) return;
             const r = el.getBoundingClientRect();

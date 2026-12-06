@@ -23,7 +23,6 @@ const WIDGETS = {
   VpePicture: require('../../media/picture'),
   VpeModes: require('../../media/modes'),
   VpeRangeDrag: require('../../media/range-drag'),
-  VpePlayerUiTiles: require('../../media/player-ui-tiles'),
   VpePlayerUiInput: require('../../media/player-ui-input'),
   CompareGrid: require('../../media/compare-grid'),
   VpePlayerUiTools: require('../../media/player-ui-tools'),

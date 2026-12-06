@@ -39,7 +39,7 @@ const UNIFIED_SCRIPTS = [
   'dist/webview-ui.js',
   'compare-grid.js', 'compare-compositor.js', 'compare-metrics.js',
   'compare-debug.js',
-  'ui-primitives.js', 'player-state.js', 'player-ui-tiles.js', 'player-ui-input.js', 'player-ui-tools.js', 'player-ui-lifecycle.js',
+  'ui-primitives.js', 'player-state.js', 'player-ui-input.js', 'player-ui-tools.js', 'player-ui-lifecycle.js',
   'player-ui.js',
   'player-subs.js', 'player-tool-hosts.js', 'player-probe.js',
   'player-engine-adapter.js',
@@ -82,8 +82,6 @@ ${earlyJs}${styles}
 <div id="stage" class="fit">
   <canvas id="canvas" hidden role="img" aria-label="Video"></canvas>
   <div id="cells"></div>
-  <div id="splitter" class="splitter" role="separator" tabindex="0" aria-label="Spotlight split" aria-valuemin="10" aria-valuemax="90" hidden><div class="splitter-bar"></div></div>
-  <div id="divider" role="slider" tabindex="0" aria-label="Split position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" title="Drag, or ← → (Shift: 10 %), Home / End" hidden><span class="h"></span></div>
   <div id="subs" hidden></div>
   <div id="overlay"><div id="message">Opening…</div><div id="hint"></div><button id="action" class="vpe-btn vpe-btn-main" hidden></button></div>
   <div id="dropHint" hidden aria-hidden="true">Drop to compare</div>

@@ -53,11 +53,12 @@
 
   /**
    * Layout order (rows, then left to right), not DOM order: the page moves tile elements without reordering them.
+   * Only the cells: #cells also holds the Spotlight splitter, the Split Wipe divider and the drag skeleton.
    * @param {ArrayLike<any>} children
    * @returns {any[][]}
    */
   function cellGroups(children) {
-    const els = Array.from(children || []);
+    const els = Array.from(children || []).filter((d) => d.classList && d.classList.contains('cell'));
     const px = (/** @type {any} */ v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : 0; };
     const split = els.filter((d) => d.classList && d.classList.contains('split'));
     if (split.length) {

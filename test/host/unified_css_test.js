@@ -201,12 +201,14 @@ const anySelector = (css, test) => [...selectorsOf(css)].some(test);
 }
 
 { // One video in the unified page is a single .cell in #cells: it keeps the player's pointer (no grab hand), Compare's
-  // tiles still show it. Every rule that sets cursor: grab on tiles is scoped to body.compare or to a cell with siblings.
+  // tiles still show it. Every rule that sets cursor: grab on tiles is scoped to body.compare or to a cell that is not the
+  // single video (#cells also holds the stage's splitter and divider: :only-child never matches).
   const grab = rules(COMPARE).filter((r) => /(^|;)\s*cursor:\s*grab\s*(;|$)/.test(r.body))
     .flatMap((r) => r.selectors.map(norm)).filter((s) => /\.cell\b/.test(s) && !/^#stage\./.test(s));
   assert.ok(grab.length > 0, 'tiles have a grab cursor in Compare');
   for (const s of grab) {
-    assert.ok(/^body\.compare\b/.test(s) || /:not\(:only-child\)/.test(s), `grab cursor leaks to one video: ${s}`);
+    assert.ok(/^body\.compare\b/.test(s) || s.includes(':not([data-role="single"])'), `grab cursor leaks to one video: ${s}`);
+    assert.ok(!s.includes(':only-child'), `:only-child counts the stage's handles: ${s}`);
   }
   // A tile's canvas fills its cell over player.css's #stage.fit / #stage.zoom picture sizing.
   const cv = declsOf(COMPARE, '#stage .cell > canvas');
@@ -527,8 +529,8 @@ const anySelector = (css, test) => [...selectorsOf(css)].some(test);
 }
 
 { // The tiles' keyboard reorder arrows are tile buttons (.tbtn), not a look-alike with its own colours and size.
-  const ui = fs.readFileSync(path.join(MEDIA, 'player-ui.js'), 'utf8');
-  assert.match(ui, /<button type="button" class="tbtn" data-act="move"/, 'the arrows are .tbtn');
+  const ui = fs.readFileSync(path.join(MEDIA, 'ui', 'Stage.tsx'), 'utf8');
+  assert.match(ui, /<button key={m.d} type="button" class="tbtn" data-act="move"/, 'the arrows are .tbtn');
   for (const r of rules(COMPARE)) {
     if (r.selectors.some((x) => /^\.move button\b/.test(norm(x)))) {
       assert.ok(!/(^|;)\s*(background|color|border-radius|height|width)\s*:/.test(r.body), `${r.selectors.join(', ')}: no own button look`);
