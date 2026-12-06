@@ -155,7 +155,8 @@ Side panels (the overlay Folder Rail) share the background but are not cards.
   `prefers-reduced-motion: reduce` rule: off, or slower where a mark standing still would read as broken (the
   loading ring turns slowly). `unified_css_test.js` checks it.
 - Tiles moving to a new place (a layout change, a drag) glide 200 ms on `cubic-bezier(0.2, 0, 0, 1)`, by size and
-  position, never scale (`media/ui/Stage.tsx`); none with reduced motion. `stage_view_test.js` checks it.
+  position, never scale (`media/ui/Stage.tsx`); none with reduced motion, and none into or out of Split Wipe (its clip
+  is for the final layout). A Spotlight resize mid-glide ends the glide. `stage_view_test.js` checks it.
 
 ## Layering (z-index)
 

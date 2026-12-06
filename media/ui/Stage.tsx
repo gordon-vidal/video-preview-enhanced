@@ -248,6 +248,11 @@ const sameClips = (a: StageView, b: StageView) =>
   a.cells.length === b.cells.length && a.cells.every((c) => b.cells.some((d) => d.clip === c.clip));
 const moved = (a: StageView, b: StageView) =>
   b.cells.some((c) => { const was = a.cells.find((d) => d.clip === c.clip); return !!was && JSON.stringify(was.rect) !== JSON.stringify(c.rect); });
+/** The wipe clips B for its final layout at once: a glide in or out would show a gap or a stretched picture. */
+const wipeTurns = (a: StageView, b: StageView) =>
+  b.cells.some((c) => { const was = a.cells.find((d) => d.clip === c.clip); return !!was && was.split !== c.split; });
+const landed = (a: StageView, b: StageView) =>
+  a.cells.some((c) => !!c.lift && !b.cells.find((d) => d.clip === c.clip)?.lift);
 
 /** The stage: one keyed tile per clip (its canvas kept across reorders and layout changes), the Spotlight splitter, the
  * Split Wipe divider and the drag skeleton. A layout change glides the tiles to their new places. Everything it starts
@@ -311,9 +316,11 @@ export class Stage {
       return;
     }
     const resized = !!last && (last.size.w !== view.size.w || last.size.h !== view.size.h);
-    const glides = !!last && !resized && !this.reduced() && sameClips(last, view) && last.heroRatio === view.heroRatio && moved(last, view);
+    const shifted = !!last && moved(last, view);
+    const glides = !!last && !resized && !this.reduced() && sameClips(last, view) && last.heroRatio === view.heroRatio
+      && !wipeTurns(last, view) && (shifted || landed(last, view));
     const from = glides ? this.glide.measure(this.cells) : null;
-    if (resized || this.reduced()) this.glide.cancel();
+    if (!from && (resized || shifted || this.reduced())) this.glide.cancel();
     for (const c of view.cells) if (c.lift) this.glide.drop(c.clip);
     this.view = view;
     this.paint();

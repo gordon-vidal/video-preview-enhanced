@@ -24,14 +24,17 @@ const UI = context.VpeWebviewUi;
 /** The bundle runs in its own realm: compare what it returns as plain data. */
 const plain = (x) => JSON.parse(JSON.stringify(x));
 
-// No layout in the fake DOM: a box is where its inline style puts it. Every animation is recorded.
+// No layout in the fake DOM: a box is where its inline style and its translate put it, as a browser reports it.
+// Every animation is recorded.
 const px = (v) => parseFloat(v) || 0;
 const saved = { rect: Element.prototype.getBoundingClientRect, animate: Element.prototype.animate };
 let animations = [];
 Element.prototype.getBoundingClientRect = function () {
   if (this._rect) return saved.rect.call(this);
   const s = this.style;
-  return { left: px(s.left), top: px(s.top), width: px(s.width), height: px(s.height), x: px(s.left), y: px(s.top) };
+  const m = /translate\((-?[\d.]+)px, (-?[\d.]+)px\)/.exec(s.transform || '');
+  const left = px(s.left) + (m ? +m[1] : 0), top = px(s.top) + (m ? +m[2] : 0);
+  return { left, top, width: px(s.width), height: px(s.height), x: left, y: top };
 };
 Element.prototype.animate = function (keyframes, options) {
   const rec = { el: this, keyframes, options, cancelled: false };
@@ -178,7 +181,7 @@ test('a layout change glides the tiles (200 ms, the standard ease); reduced moti
   s.stage.update(facts({ layout: 'split', order: ['B', 'A'], rects: { B: SPLIT.A, A: SPLIT.B } }));
   assert.equal(animations.length, 0, 'other clips: no glide');
   s.stage.update(facts({ layout: 'grid', order: ['B', 'A'], rects: { B: GRID.A, A: GRID.B } }));
-  assert.equal(animations.length, 2, 'out of Split Wipe glides too');
+  assert.equal(animations.length, 0, 'out of Split Wipe: no glide either');
   animations = [];
   s.stage.update(facts({ order: ['B', 'A'], rects: { B: { ...GRID.A, w: 100 }, A: GRID.B }, size: { w: 500, h: 300 } }));
   assert.equal(animations.length, 0, 'a new stage size: no glide');
@@ -188,6 +191,47 @@ test('a layout change glides the tiles (200 ms, the standard ease); reduced moti
   s.motion.reduced = false;
   s.stage.update(facts({ order: ['A', 'B'], rects: { A: GRID.A, B: GRID.B }, size: { w: 500, h: 300 }, heroRatio: 0.5 }));
   assert.equal(animations.length, 0, 'the Spotlight size follows the splitter without a glide');
+});
+
+test('into and out of Split Wipe the tiles jump: the wipe clips B for the final layout, a glide would show a gap', (t) => {
+  const s = mount(t);
+  const side = { A: { x: 0, y: 0, w: 300, h: 300 }, B: { x: 300, y: 0, w: 300, h: 300 } };
+  s.stage.update(facts({ order: ['A', 'B'], rects: side }));
+  s.stage.update(facts({ order: ['A', 'B'], layout: 'split' }));
+  assert.deepEqual(animations.map((x) => x.el.getAttribute('data-clip')), [], 'into Split Wipe: B is clipped at once, so it is where its clip is drawn');
+  assert.equal(s.stage.gliding(), false);
+  s.stage.update(facts({ order: ['A', 'B'], rects: side }));
+  assert.deepEqual(animations.map((x) => x.el.getAttribute('data-clip')), [], 'out of it: no stretched picture over A');
+  s.stage.update(facts({ order: ['A', 'B'], layout: 'spotlight', rects: { A: SPOT.A, B: SPOT.B } }));
+  assert.deepEqual(animations.map((x) => x.el.getAttribute('data-clip')), ['A', 'B'], 'other layout changes still glide');
+});
+
+test('the Spotlight size changed mid-glide: the tiles follow the splitter at once, no glide toward the old size', (t) => {
+  const s = mount(t);
+  s.stage.update(facts());
+  s.stage.update(facts({ layout: 'spotlight' }));
+  const entry = animations.slice();
+  assert.equal(entry.length, 3);
+  animations = [];
+  const smaller = { A: { x: 0, y: 0, w: 600, h: 150 }, B: { x: 0, y: 152, w: 299, h: 148 }, C: { x: 301, y: 152, w: 299, h: 148 } };
+  s.stage.update(facts({ layout: 'spotlight', rects: smaller, heroRatio: 0.5 }));
+  assert.ok(entry.every((x) => x.cancelled), 'the entry glides end');
+  assert.equal(animations.length, 0, 'and the tiles stand where the splitter puts them');
+  assert.equal(s.stage.gliding(), false);
+});
+
+test('a lifted tile let go over its own place glides home from where it was shown', (t) => {
+  const s = mount(t);
+  s.stage.update(facts());
+  s.stage.update(facts({ lifted: { clip: 'A', dx: 150, dy: 4 } }));
+  animations = [];
+  s.stage.update(facts());
+  assert.deepEqual(animations.map((x) => x.el.getAttribute('data-clip')), ['A'], 'only the tile that was lifted moves');
+  assert.deepEqual(plain(animations[0].keyframes), [
+    { transform: 'translate(150px, 4px)', width: '200px', height: '300px' },
+    { transform: 'translate(0px, 0px)', width: '200px', height: '300px' },
+  ]);
+  assert.equal(s.cell('A').style.transform, '', 'the lift itself is cleared');
 });
 
 test('a drag: the lifted tile follows the pointer, the others glide around it, the outline shows and goes', (t) => {
