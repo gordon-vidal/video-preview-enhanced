@@ -30,6 +30,7 @@ function verifyTasks(root = ROOT) {
     ['build-session --check', [tool('build-session.js'), '--check']],
     ['build-platform --check', [tool('build-platform.js'), '--check']],
     ['build-page --check', [tool('build-page.js'), '--check']],
+    ['check-host-wire', [tool('check-host-wire.js')]],
     ['check-syntax', [tool('check-syntax.js')]],
     ['check-personal-data', [tool('check-personal-data.js')]],
     ['check-links', [tool('check-links.js')]],

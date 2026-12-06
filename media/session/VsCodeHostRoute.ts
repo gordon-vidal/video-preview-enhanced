@@ -10,6 +10,12 @@ export interface HostRouteTargets {
 /** The session's own messages, those no view policy wraps. */
 export const SESSION_MESSAGE_TYPES = Object.freeze(['toast', 'capture', 'fullscreen'] as const);
 
+/**
+ * What src/ posts that the route takes nowhere: ffmpegState has no reader on the page; the debug command's messages
+ * are read by media/debug-probe.js's own window listener (debug) or by none (the bench ones).
+ */
+export const IGNORED_HOST_TYPES = Object.freeze(['ffmpegState', 'debug', 'benchStart', 'bench', 'benchFs'] as const);
+
 const isSessionType = (type: string): boolean => (SESSION_MESSAGE_TYPES as readonly string[]).includes(type);
 
 /**

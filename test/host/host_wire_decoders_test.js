@@ -1,6 +1,7 @@
 'use strict';
 // node test/run.js unit --grep host_wire_decoders: the session's decoders for what src/ posts to the page (the page
-// platform's messages, the Compare tile messages, the page root's own) and the one route each composition root sends a raw message down.
+// platform's messages, the Compare tile messages, the page root's own) and the one route each composition root sends
+// a raw message down.
 // A well-formed message becomes its typed event; a malformed one (wrong types, missing fields, Object keys, non-finite
 // numbers, oversized arrays) is ignored or safely defaulted, and nothing throws.
 const { finish } = require('../lib/finish');
