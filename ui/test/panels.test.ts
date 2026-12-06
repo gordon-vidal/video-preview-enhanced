@@ -272,6 +272,22 @@ describe('ComparePanel commands', () => {
     expect(session.commands).toEqual([{ type: 'closePanel' }]);
   });
 
+  it('sets the clock and sound tile and steps sync offsets through the session', async () => {
+    const { session } = await mount({ panel: 'compare', tiles: 2 });
+    await expect.element(page.getByRole('button', { name: 'Clock A' })).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('button', { name: 'Clock B' }).click();
+    await page.getByRole('button', { name: 'Sound B' }).click();
+    await expect.element(page.getByRole('button', { name: 'Sound B' })).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('button', { name: 'Earlier B' }).click();
+    await expect.element(page.getByRole('group', { name: 'Offset B' })).toHaveTextContent('−1f');
+    await page.getByRole('switch', { name: 'Edit sync offsets' }).click();
+    await expect.element(page.getByRole('group', { name: 'Offset B' })).not.toBeInTheDocument();
+    expect(session.commands).toEqual([
+      { type: 'setClock', clipId: 'clip-1' }, { type: 'setSound', clipId: 'clip-1' },
+      { type: 'nudgeOffset', clipId: 'clip-1', direction: -1 }, { type: 'toggleSyncMode' },
+    ]);
+  });
+
   it('marks the spotlight tile', async () => {
     const { session } = await mount({ panel: 'compare', tiles: 3 });
     session.execute({ type: 'toggleEnlarge', clipId: 'clip-2' });

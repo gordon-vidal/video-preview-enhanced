@@ -239,3 +239,164 @@ describe('FolderRail grid columns', () => {
     expect(getComputedStyle(list).display).toBe('flex');
   });
 });
+
+async function mountSidebar(tiles = 1, folder: FakeFolder = fakeFolder()) {
+  const session = fakeSession({ folderRail: true, tiles });
+  const screen = await render(FolderRail, { session, folder, showTools: true });
+  return { session, folder, screen };
+}
+
+describe('FolderRail Tools tab: Compare', () => {
+  it('offers Start Compare over a single video', async () => {
+    const { session, screen } = await mountSidebar();
+    await screen.getByRole('tab', { name: 'Tools' }).click();
+    const start = screen.getByRole('button', { name: /Start Compare/ });
+    await expect.element(start).toBeVisible();
+    await expect.element(screen.getByRole('radio', { name: 'Split' })).not.toBeInTheDocument();
+    await start.click();
+    expect(session.commands).toEqual<SessionCommand[]>([{ type: 'toggleCapture' }]);
+    await expect.element(start).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('runs layout, clock, sound, spotlight, offset, swap, add and exit in Compare', async () => {
+    const { session, screen } = await mountSidebar(2);
+    await screen.getByRole('tab', { name: 'Tools' }).click();
+    const tools = screen.getByRole('tabpanel', { name: 'Tools' });
+    await expect.element(tools.getByRole('button', { name: /Start Compare/ })).not.toBeInTheDocument();
+    await tools.getByRole('radio', { name: 'Grid' }).click();
+    await tools.getByRole('button', { name: 'Clock B' }).click();
+    await expect.element(tools.getByRole('button', { name: 'Clock B' })).toHaveAttribute('aria-pressed', 'true');
+    await tools.getByRole('button', { name: 'Sound B' }).click();
+    await tools.getByRole('button', { name: 'Spotlight A' }).click();
+    await tools.getByRole('button', { name: 'Later B' }).click();
+    await expect.element(tools.getByRole('group', { name: 'Offset B' })).toHaveTextContent('+1f');
+    await tools.getByRole('button', { name: /Swap/ }).click();
+    await tools.getByRole('button', { name: /Add videos/ }).click();
+    await tools.getByRole('button', { name: 'Exit compare' }).click();
+    expect(session.commands).toEqual<SessionCommand[]>([
+      { type: 'setLayout', layout: 'grid' },
+      { type: 'setClock', clipId: 'clip-1' },
+      { type: 'setSound', clipId: 'clip-1' },
+      { type: 'toggleEnlarge', clipId: 'clip-0' },
+      { type: 'nudgeOffset', clipId: 'clip-1', direction: 1 },
+      { type: 'swapSides' },
+      { type: 'toggleCapture' },
+      { type: 'leaveCompare' },
+    ]);
+    await expect.element(tools.getByRole('button', { name: /Start Compare/ })).toBeVisible();
+  });
+
+  it('hides the offset steppers when sync editing is off and removes a tile', async () => {
+    const { session, screen } = await mountSidebar(3);
+    await screen.getByRole('tab', { name: 'Tools' }).click();
+    const tools = screen.getByRole('tabpanel', { name: 'Tools' });
+    await expect.element(tools.getByRole('group', { name: 'Offset A' })).toBeVisible();
+    await tools.getByRole('switch', { name: 'Edit sync offsets' }).click();
+    await expect.element(tools.getByRole('group', { name: 'Offset A' })).not.toBeInTheDocument();
+    await tools.getByRole('button', { name: 'Remove C' }).click();
+    expect(session.commands).toEqual<SessionCommand[]>([{ type: 'toggleSyncMode' }, { type: 'removeClip', clipId: 'clip-2' }]);
+    expect(tools.getByRole('button', { name: /Set A/ }).elements()).toHaveLength(1);
+  });
+
+  it('keeps the Folder filter and scroll position across tab switches', async () => {
+    const many = Array.from({ length: 40 }, (_, i) => row(`clip-${i}`, `clip-${String(i).padStart(2, '0')}.mp4`));
+    const { screen } = await mountSidebar(1, fakeFolder(many));
+    screen.container.querySelector<HTMLElement>('[data-folder-rail]')!.style.height = '240px';
+    const list = screen.getByRole('listbox', { name: 'Files' }).element() as HTMLElement;
+    await screen.getByRole('combobox', { name: 'Filter files' }).fill('clip');
+    list.scrollTop = 200;
+    const scrolled = list.scrollTop;
+    expect(scrolled).toBeGreaterThan(0);
+    await screen.getByRole('tab', { name: 'Tools' }).click();
+    await expect.poll(() => list.checkVisibility()).toBe(false);
+    await screen.getByRole('tab', { name: 'Folder' }).click();
+    await expect.element(screen.getByRole('combobox', { name: 'Filter files' })).toHaveValue('clip');
+    expect(list.isConnected).toBe(true);
+    expect(list.scrollTop).toBe(scrolled);
+  });
+});
+
+describe('FolderRail Folder-to-Compare', () => {
+  it('adds a video row through the folder source, and marks rows already in Compare', async () => {
+    const added: string[] = [];
+    const base = fakeFolder();
+    const folder: FakeFolder = { ...base, compare: (id) => { added.push(id); }, inCompare: new Set(['v1']) };
+    const { session, screen } = await mountRail(true, folder);
+    const add = screen.getByRole('button', { name: 'Add city.mkv to Compare' });
+    await add.click({ force: true });
+    expect(added).toEqual(['v2']);
+    expect(folder.opened).toEqual([]);
+    expect(session.commands).toEqual([]);
+    expect(screen.container.querySelector('[data-row="v1"] [data-in-compare]')).not.toBeNull();
+    expect(screen.container.querySelector('[data-row="v1"] [data-add-compare]')).toBeNull();
+    expect(screen.container.querySelector('[data-row="up"] [data-add-compare]')).toBeNull();
+    expect(screen.container.querySelector('[data-row="f1"] [data-add-compare]')).toBeNull();
+  });
+
+  it('asks the session to pick a video when the folder cannot add one, and honours row.inCompare', async () => {
+    const rows = [row('v1', 'beach.mp4', { active: true }), row('v2', 'city.mkv'), row('v3', 'dusk.mp4', { inCompare: true })];
+    const { session, screen } = await mountRail(true, fakeFolder(rows));
+    await screen.getByRole('button', { name: 'Add city.mkv to Compare' }).click({ force: true });
+    expect(session.commands).toEqual<SessionCommand[]>([{ type: 'pickVideo' }]);
+    expect(screen.container.querySelector('[data-row="v3"] [data-in-compare]')).not.toBeNull();
+    expect(screen.container.querySelector('[data-row="v3"] [data-add-compare]')).toBeNull();
+  });
+
+  it('filters out non-playable files with Playable only', async () => {
+    const { screen } = await mountRail();
+    expect(screen.getByRole('option').elements()).toHaveLength(4);
+    const toggle = screen.getByRole('button', { name: 'Playable only' });
+    await toggle.click();
+    await expect.element(toggle).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(screen.getByRole('option', { name: /notes\.txt/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('option').elements()).toHaveLength(3);
+    await toggle.click();
+    expect(screen.getByRole('option').elements()).toHaveLength(4);
+  });
+});
+
+describe('FolderRail list keys', () => {
+  let keys: KeyRouting;
+  beforeEach(() => { keys = bindPlayerKeys(); });
+  afterEach(() => keys.dispose());
+
+  it('browses up on Backspace in the focused list, keeping it local', async () => {
+    const { folder, screen } = await mountRail();
+    (screen.getByRole('listbox', { name: 'Files' }).element() as HTMLElement).focus();
+    await userEvent.keyboard('{Backspace}');
+    expect(folder.opened).toEqual(['up']);
+    expect(keys.dispatched).toEqual([]);
+    expect(keys.reachedDocument).toEqual([]);
+  });
+
+  it('pages the cursor by ten rows with PageDown and PageUp', async () => {
+    const many = Array.from({ length: 30 }, (_, i) => row(`clip-${i}`, `clip-${String(i).padStart(2, '0')}.mp4`));
+    const { screen } = await mountRail(true, fakeFolder(many));
+    (screen.getByRole('listbox', { name: 'Files' }).element() as HTMLElement).focus();
+    const at = (): string | undefined => screen.container.querySelector<HTMLElement>('[data-cursor]')?.dataset['row'];
+    await userEvent.keyboard('{PageDown}');
+    expect(at()).toBe('clip-0');
+    await userEvent.keyboard('{PageDown}{PageDown}');
+    expect(at()).toBe('clip-20');
+    await userEvent.keyboard('{PageDown}');
+    expect(at()).toBe('clip-29');
+    await userEvent.keyboard('{PageUp}');
+    expect(at()).toBe('clip-19');
+    expect(keys.dispatched).toEqual([]);
+    expect(keys.reachedDocument).toEqual([]);
+  });
+});
+
+describe('FolderRail narrow overlay', () => {
+  it('floats over a narrow parent and pushes inside a wide one', async () => {
+    const { screen } = await mountRail();
+    const rail = screen.container.querySelector<HTMLElement>('[data-folder-rail]')!;
+    screen.container.style.width = '500px';
+    await expect.poll(() => rail.hasAttribute('data-overlay')).toBe(true);
+    expect(getComputedStyle(rail).position).toBe('absolute');
+    expect(getComputedStyle(rail).zIndex).toBe('15');
+    screen.container.style.width = '900px';
+    await expect.poll(() => rail.hasAttribute('data-overlay')).toBe(false);
+    expect(getComputedStyle(rail).position).toBe('relative');
+  });
+});

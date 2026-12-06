@@ -10,17 +10,21 @@
   import Gauge from '@lucide/svelte/icons/gauge';
   import LayoutGrid from '@lucide/svelte/icons/layout-grid';
   import List from '@lucide/svelte/icons/list';
+  import Plus from '@lucide/svelte/icons/plus';
   import Play from '@lucide/svelte/icons/play';
   import Repeat from '@lucide/svelte/icons/repeat';
   import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
   import X from '@lucide/svelte/icons/x';
   import { PointerDrag } from '../lib/drag';
-  import { RAIL_WIDTH_MAX, RAIL_WIDTH_MIN, RAIL_WIDTH_STEP, type FolderRailSource } from '../lib/folder';
+  import {
+    RAIL_OVERLAY_MAX, RAIL_PAGE_ROWS, RAIL_WIDTH_MAX, RAIL_WIDTH_MIN, RAIL_WIDTH_STEP, type FolderRailSource,
+  } from '../lib/folder';
   import { ICON_SIZE } from '../lib/icons';
   import { keepKeysLocal } from '../lib/keys';
   import type { FolderRailRow, ISessionController } from '../lib/session';
   import { fromSignal } from '../lib/signal.svelte';
   import IconButton from '../primitives/IconButton.svelte';
+  import ComparePanel from './ComparePanel.svelte';
 
   export interface SidebarToolAction {
     readonly id: string;
@@ -48,6 +52,8 @@
 
   const chrome = $derived(fromSignal(session.chrome));
   const transport = $derived(fromSignal(session.transport));
+  const layoutView = $derived(fromSignal(session.layout));
+  const comparing = $derived(layoutView.current.mode === 'compare' && layoutView.current.tiles.length > 1);
   const source = $derived(folder ? fromSignal(folder.view) : null);
 
   let activeTab = $state<'tools' | 'folder'>('folder');
@@ -55,7 +61,11 @@
 
   const rail = $derived(chrome.current.rail);
   const shown = $derived(session.capabilities.folderRail && rail.available && rail.open);
-  const rows = $derived<readonly FolderRailRow[]>(source?.current.rows ?? []);
+  let playableOnly = $state(false);
+  const allRows = $derived<readonly FolderRailRow[]>(source?.current.rows ?? []);
+  const rows = $derived<readonly FolderRailRow[]>(playableOnly ? allRows.filter((r) => r.kind !== 'file') : allRows);
+  const inCompare = (row: FolderRailRow): boolean => row.inCompare || !!folder?.inCompare?.has(row.id);
+  const canAddToCompare = (row: FolderRailRow): boolean => row.kind === 'video' && !row.active && !inCompare(row);
   const empty = $derived(source ? source.current.empty : 'No folder');
   const crumb = $derived(source?.current.crumb || 'Folder');
   const grid = $derived(rail.layout === 'grid');
@@ -84,12 +94,26 @@
     folder?.activate(id);
   }
 
+  function addToCompare(row: FolderRailRow): void {
+    cursorId = row.id;
+    if (folder?.compare) folder.compare(row.id);
+    else session.execute({ type: 'pickVideo' });
+    onFeedback?.(`Added ${row.name} to Compare`);
+  }
+
+  function browseUp(): void {
+    const up = rows.find((r) => r.kind === 'up');
+    if (up) open(up.id);
+  }
+
   /** True when the key was the list's. */
   function listKey(event: KeyboardEvent): boolean {
     switch (event.key) {
       case 'ArrowDown': moveCursor(cursor < 0 ? 0 : cursor + 1); return true;
       case 'ArrowUp': moveCursor(cursor < 0 ? rows.length - 1 : cursor - 1); return true;
       case 'Enter': if (cursor >= 0) open(rows[cursor]!.id); return true;
+      case 'PageDown': moveCursor(cursor < 0 ? 0 : cursor + RAIL_PAGE_ROWS); return true;
+      case 'PageUp': moveCursor(cursor < 0 ? 0 : cursor - RAIL_PAGE_ROWS); return true;
       default: return false;
     }
   }
@@ -100,6 +124,7 @@
       case 'Home': moveCursor(0); return true;
       case 'End': moveCursor(rows.length - 1); return true;
       case ' ': if (cursor >= 0) open(rows[cursor]!.id); return true;
+      case 'Backspace': browseUp(); return true;
       default: return false;
     }
   }
@@ -116,7 +141,7 @@
     if (listKey(event)) event.preventDefault();
   }
 
-  const keepListKeys = keepKeysLocal(['ArrowDown', 'ArrowUp', 'Home', 'End', 'Enter', ' ']);
+  const keepListKeys = keepKeysLocal(['ArrowDown', 'ArrowUp', 'Home', 'End', 'Enter', ' ', 'PageUp', 'PageDown', 'Backspace']);
   function onListKey(event: KeyboardEvent): void {
     keepListKeys(event);
     if (listKey(event) || listOnlyKey(event)) event.preventDefault();
@@ -151,6 +176,17 @@
     if (cursor < 0 || !listEl) return;
     listEl.querySelector<HTMLElement>(`[id="${rowDomId(cursor)}"]`)?.scrollIntoView({ block: 'nearest' });
   });
+
+  let containerWidth = $state(Number.POSITIVE_INFINITY);
+  const overlay = $derived(containerWidth <= RAIL_OVERLAY_MAX);
+  $effect(() => {
+    const parent = railEl?.parentElement;
+    if (!parent) return;
+    containerWidth = parent.getBoundingClientRect().width;
+    const observer = new ResizeObserver(() => { containerWidth = parent.getBoundingClientRect().width; });
+    observer.observe(parent);
+    return () => observer.disconnect();
+  });
 </script>
 
 {#if shown}
@@ -159,9 +195,13 @@
     bind:this={railEl}
     aria-label="Folder"
     data-folder-rail={rail.layout}
+    data-overlay={overlay ? '' : undefined}
     style:width="{width}px"
     onwheel={stop}
-    class="relative box-border flex h-full shrink-0 flex-col gap-1 border-r border-divider bg-surface-float p-1 font-sans text-[12px] text-fg"
+    class={[
+      'box-border flex h-full shrink-0 flex-col gap-1 border-r border-divider bg-surface-float p-1 font-sans text-[12px] text-fg',
+      overlay ? 'absolute inset-y-0 left-0 z-[15] shadow-high' : 'relative',
+    ]}
   >
     <header class="flex h-[30px] min-w-0 shrink-0 items-center justify-between gap-1 border-b border-sep pb-1">
       {#if showTools}
@@ -208,8 +248,32 @@
         </IconButton>
       </div>
     </header>
-    {#if showTools && activeTab === 'tools'}
-      <div role="tabpanel" aria-label="Tools" class="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-1">
+    {#if showTools}
+      <div role="tabpanel" aria-label="Tools" hidden={activeTab !== 'tools'}
+        class={['min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-1', activeTab === 'tools' ? 'flex' : 'hidden']}>
+        <section aria-label="Compare" data-tools-compare class="flex flex-col gap-1">
+          <div class="px-1 text-[10px] font-semibold tracking-wider text-dim uppercase">Compare</div>
+          {#if comparing}
+            <ComparePanel {session} inline />
+          {:else}
+            <button
+              type="button"
+              aria-pressed={chrome.current.capture}
+              onclick={() => { session.execute({ type: 'toggleCapture' }); onFeedback?.(chrome.current.capture ? 'Stopped adding' : 'Compare mode', 'Shift+D'); }}
+              class={[
+                'vpe-focus-ring flex h-[26px] w-full cursor-pointer items-center justify-between rounded-btn border px-2 font-sans text-[11px] text-fg hover:bg-hover',
+                chrome.current.capture ? 'border-focus bg-hover' : 'border-bd-subtle bg-fill-subtle',
+              ]}
+            >
+              <span class="flex items-center gap-1.5"><Columns2 size={13} aria-hidden="true" /> Start Compare</span>
+              <kbd class="font-mono text-[10px] text-dim">Shift+D</kbd>
+            </button>
+            <p class="m-0 px-1 text-[11px] text-dim">
+              {chrome.current.capture ? 'Pick a video, or use + on a Folder row.' : 'Play videos side by side, frame-locked.'}
+            </p>
+          {/if}
+        </section>
+
         <section class="flex flex-col gap-1">
           <div class="px-1 text-[10px] font-semibold tracking-wider text-dim uppercase">A–B Range</div>
           <div class="flex items-center gap-1">
@@ -248,18 +312,7 @@
         </section>
 
         <section class="flex flex-col gap-1">
-          <div class="px-1 text-[10px] font-semibold tracking-wider text-dim uppercase">Inspect &amp; Compare</div>
-          <button
-            type="button"
-            onclick={() => { session.execute({ type: 'toggleCapture' }); onFeedback?.(chrome.current.capture ? 'Stopped adding' : 'Compare mode', 'Shift+D'); }}
-            class={[
-              'vpe-focus-ring flex h-[26px] w-full cursor-pointer items-center justify-between rounded-btn border border-transparent px-2 font-sans text-[11px] text-fg hover:bg-row-hover',
-              chrome.current.capture ? 'border-focus bg-hover' : 'bg-transparent',
-            ]}
-          >
-            <span class="flex items-center gap-1.5"><Columns2 size={13} aria-hidden="true" /> Compare videos</span>
-            <kbd class="font-mono text-[10px] text-dim">Shift+D</kbd>
-          </button>
+          <div class="px-1 text-[10px] font-semibold tracking-wider text-dim uppercase">Inspect</div>
           <button
             type="button"
             onclick={() => {
@@ -295,7 +348,13 @@
           {/each}
         </section>
       </div>
-    {:else}
+    {/if}
+    <div
+      role={showTools ? 'tabpanel' : undefined}
+      aria-label={showTools ? 'Folder' : undefined}
+      hidden={showTools && activeTab !== 'folder'}
+      class={['min-h-0 flex-1 flex-col gap-1', showTools && activeTab !== 'folder' ? 'hidden' : 'flex']}
+    >
     <div class="flex shrink-0 items-center gap-1">
       <input
         type="search"
@@ -316,6 +375,10 @@
           'px-2 font-sans text-[12px] text-(--vpe-input-fg) outline-none',
         ]}
       />
+      <IconButton label="Playable only" pressed={playableOnly} class="h-[26px] min-w-[26px] px-0"
+        onclick={() => { playableOnly = !playableOnly; }}>
+        <Film size={14} />
+      </IconButton>
       {#if showTools}
         <IconButton label={grid ? 'Show as list' : 'Show as grid'} class="h-[26px] min-w-[26px] px-0"
           onclick={() => session.execute({ type: 'setRailLayout', layout: grid ? 'list' : 'grid' })}>
@@ -352,7 +415,7 @@
           data-cursor={i === cursor ? '' : undefined}
           onclick={() => open(row.id)}
           class={[
-            'flex min-w-0 cursor-pointer items-center gap-2 rounded-btn px-2 hover:bg-row-hover data-[cursor]:bg-hover',
+            'group relative flex min-w-0 cursor-pointer items-center gap-2 rounded-btn px-2 hover:bg-row-hover data-[cursor]:bg-hover',
             grid ? 'flex-col justify-center text-center' : 'h-6',
             row.kind === 'file' && 'text-dim',
             row.active && 'font-semibold',
@@ -365,11 +428,33 @@
             {:else}<File size={ICON_SIZE} />{/if}
           </span>
           <span class="min-w-0 flex-1 truncate" title={row.kind === 'up' ? 'Parent folder' : row.name}>{row.name}</span>
+          {#if inCompare(row)}
+            <span data-in-compare title="In Compare" class="flex shrink-0 text-dim [&_svg]:size-[12px]">
+              <Columns2 size={ICON_SIZE} aria-hidden="true" /><span class="sr-only">In Compare</span>
+            </span>
+          {/if}
           {#if row.col !== null && !grid}<span class="shrink-0 font-mono text-[11px] text-dim tabular-nums">{row.col}</span>{/if}
+          {#if canAddToCompare(row)}
+            <button
+              type="button"
+              tabindex="-1"
+              data-add-compare
+              aria-label={row.compareLabel || `Add ${row.name} to Compare`}
+              title={row.compareTitle || 'Add to Compare'}
+              onclick={(event) => { event.stopPropagation(); addToCompare(row); }}
+              class={[
+                'vpe-focus-ring inline-flex size-[20px] shrink-0 cursor-pointer items-center justify-center rounded-btn border-0 bg-transparent p-0 text-dim',
+                'opacity-0 group-hover:opacity-100 group-data-[cursor]:opacity-100 hover:bg-hover hover:text-fg focus-visible:opacity-100',
+                grid && 'absolute top-0.5 right-0.5',
+              ]}
+            >
+              <Plus size={12} aria-hidden="true" />
+            </button>
+          {/if}
         </div>
       {/each}
     </div>
-    {/if}
+    </div>
     {#if showTools}
       <button
         type="button"
