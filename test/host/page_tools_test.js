@@ -834,7 +834,7 @@ test('capture: copyFrame falls back to saving when the clipboard refuses or is a
   assert.deepStrictEqual(s.log.toasts, ['Copy not allowed here; saving instead']);
   assert.strictEqual(s.posts.length, 1);
   assert.strictEqual(s.posts[0].type, 'saveFrame');
-  assert.strictEqual(s.log.pauses, 2);
+  assert.strictEqual(s.log.pauses, 1, 'the picture already taken is saved');
   const noApi = exportSetup();
   delete noApi.clipWin.navigator;
   await noApi.x.copyFrame();
@@ -867,6 +867,109 @@ test('capture: a clip replaced while its picture is taken cancels the save; the 
   assert.strictEqual(s.posts.length, 0, 'nothing saved');
   assert.strictEqual(s.log.written.length, 0, 'nothing copied');
   assert.deepStrictEqual(s.log.toasts, ['Save cancelled: the frame changed'], 'no toast after the end');
+});
+
+/** A picture whose bytes arrive when the test says: the window in which a clip can change under a capture. */
+function lateBytes(bytes) {
+  let release;
+  const arrived = new Promise((r) => { release = () => r(bytes.buffer.slice(0)); });
+  return { pic: { arrayBuffer: () => arrived }, release: () => release() };
+}
+const replaceClipA = (s) => { s.setTiles(['clipB']); s.x.syncClips(); s.setTiles(['clipA', 'clipB']); s.x.syncClips(); };
+
+test('capture ticket: a clip replaced while the bytes convert cancels the save; the export answers one error', async () => {
+  const s = exportSetup();
+  const late = lateBytes(s.png);
+  s.engine.snapshot = async () => late.pic;
+  const save = s.x.saveFrame();
+  await tick();
+  replaceClipA(s);
+  late.release();
+  assert.strictEqual(await save, false, 'never the old picture for the new clip');
+  assert.strictEqual(s.posts.length, 0);
+  assert.deepStrictEqual(s.log.toasts, ['Save cancelled: the frame changed']);
+  const late2 = lateBytes(s.png);
+  s.engine.snapshot = async () => late2.pic;
+  s.x.exportGrab(7, 3);
+  for (let i = 0; i < 5; i++) await tick();
+  replaceClipA(s);
+  late2.release();
+  await s.x.idle();
+  assert.deepStrictEqual(s.posts, [{ type: 'exportFrame', id: 7, frame: 3, error: Ui.STALE_GRAB }], 'one error, no bytes');
+});
+
+test('capture ticket: copy after the mount ends while the bytes convert writes nothing', async () => {
+  const s = exportSetup();
+  const late = lateBytes(s.png);
+  s.engine.snapshot = async () => late.pic;
+  const copy = s.x.copyFrame();
+  await tick();
+  s.life.abort();
+  late.release();
+  assert.strictEqual(await copy, false);
+  assert.strictEqual(s.log.written.length, 0, 'no clipboard write after the end');
+  assert.strictEqual(s.posts.length, 0);
+  assert.deepStrictEqual(s.log.toasts, []);
+});
+
+test('capture ticket: a clipboard refusal after the clip was replaced saves no new picture', async () => {
+  const s = exportSetup();
+  let snaps = 0;
+  s.engine.snapshot = async () => { snaps++; return s.png; };
+  let refuse;
+  s.clipWin.navigator.clipboard.write = () => new Promise((_r, j) => { refuse = () => j(new Error('NotAllowedError')); });
+  const copy = s.x.copyFrame();
+  for (let i = 0; i < 5; i++) await tick();
+  replaceClipA(s);
+  refuse();
+  assert.strictEqual(await copy, false);
+  assert.strictEqual(snaps, 1, 'no second picture');
+  assert.strictEqual(s.posts.length, 0, 'nothing saved');
+  assert.deepStrictEqual(s.log.toasts, ['Copy cancelled: the frame changed']);
+  const kept = exportSetup();
+  let keptSnaps = 0;
+  kept.engine.snapshot = async () => { keptSnaps++; return kept.png; };
+  kept.clipWin.navigator.clipboard.write = async () => { throw new Error('NotAllowedError'); };
+  assert.strictEqual(await kept.x.copyFrame(), true);
+  assert.strictEqual(keptSnaps, 1, 'the refused copy saves the picture it already has');
+  assert.deepStrictEqual(kept.posts.map((m) => [m.type, m.frame, [...m.data]]), [['saveFrame', 41, [...kept.png]]]);
+});
+
+test('capture ticket: an exact-frame save whose old player answers null after a replacement says so; after the end it is quiet', async () => {
+  const s = exportSetup();
+  s.engine.snapshot = async () => { replaceClipA(s); return null; };
+  assert.strictEqual(await s.x.saveFrame(), false);
+  assert.deepStrictEqual(s.log.toasts, ['Save cancelled: the frame changed']);
+  s.engine.snapshot = async () => { replaceClipA(s); s.life.abort(); return null; };
+  assert.strictEqual(await s.x.saveFrame(), false);
+  assert.deepStrictEqual(s.log.toasts, ['Save cancelled: the frame changed'], 'the end first: no toast');
+  assert.strictEqual(s.posts.length, 0);
+});
+
+test('capture ticket: an export grab keeps the clip it named, or the clip on screen, from when it arrived', async () => {
+  const s = exportSetup({ context: (id) => ({ clipId: id || clock, frame: 0, t: 0, fps: 25 }) });
+  let clock = 'clipA';
+  let showFirst;
+  s.engine.showFrame = (_id, k) => (k === 1 ? new Promise((r) => { showFirst = () => r(k); }) : k);
+  s.engine.snapshot = async (id) => new Uint8Array([id === 'clipB' ? 66 : 65]);
+  s.x.exportGrab(1, 1);
+  s.x.exportGrab(2, 2);
+  s.x.exportGrab(3, 2, 'clipB');
+  await tick();
+  s.setTiles(['clipB']);
+  clock = 'clipB';
+  s.x.syncClips();
+  s.setTiles(['clipA', 'clipB']);
+  s.x.syncClips();
+  s.setTiles(['clipA']);
+  s.x.syncClips();
+  s.setTiles(['clipA', 'clipB']);
+  s.x.syncClips();
+  showFirst();
+  await s.x.idle();
+  assert.deepStrictEqual(s.posts.map((m) => [m.id, m.error ?? [...m.data]]), [
+    [1, Ui.STALE_GRAB], [2, Ui.STALE_GRAB], [3, Ui.STALE_GRAB],
+  ], 'clipA was replaced and clipB removed and re-added while the grabs waited: one error each, no other clip\'s bytes');
 });
 
 test('capture: copyTimestamp and copyLink', () => {

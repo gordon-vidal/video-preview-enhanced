@@ -89,6 +89,22 @@ test('an export grab whose clip was replaced while it waited answers with an err
   });
 });
 
+test('an export grab still queued when its clip is replaced answers with an error, never the new clip\'s picture', async () => {
+  await withPage({ clips: [A, C], tiles: ['A'] }, async (page) => {
+    page.open().settle();
+    page.send({ type: 'exportGrab', id: 5, frame: 30 });
+    page.send({ type: 'exportGrab', id: 6, frame: 60 });
+    page.send({ type: 'replaceTile', oldId: 'A', newId: 'C', clip: C });
+    for (let i = 0; i < 10 && replies(page, 6).length === 0; i++) { await flush(); page.advance(500); }
+    for (const id of [5, 6]) {
+      const got = replies(page, id);
+      assert.equal(got.length, 1, `one answer for ${id}: ${JSON.stringify(got)}`);
+      assert.equal(got[0].data, undefined, `no picture of C for ${id}`);
+      assert.equal(typeof got[0].error, 'string');
+    }
+  });
+});
+
 test('an export grab that waits when the page ends sends nothing', async () => {
   await withPage({ clips: [A], tiles: ['A'] }, async (page) => {
     page.open().settle();
