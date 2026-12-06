@@ -80,11 +80,12 @@ const CLIPS = [
  * Boot the page; `fn` gets the fixture and runs inside the browser globals. `hostSink(send)` returns a function that
  * gets every page -> host message (a real host: src/unified-session.js); it exists before boot, so it sees 'ready'.
  * `engineApi` / `uiApi` replace the production adapter / controller modules. `clock` is the page's injected Clock;
- * `noRaf` boots on a window without animation frames.
+ * `noRaf` boots on a window without animation frames. `beforeBoot(dom)` runs on the page before the boot.
  */
 function withPage(fn, {
   cfg = {}, createPlayer = stubPlayer, hostSink = null, engineApi = EngineAdapter, uiApi = PUI, raf = false,
   defaultFactory = false, extraWidgets = {}, createEngine, platform = null, clock: pageClock = null, noRaf = false,
+  beforeBoot = null,
 } = {}) {
   const page = 7;
   const fullCfg = { page, boot: 1, clips: [CLIPS[0]], ...cfg };
@@ -118,6 +119,7 @@ function withPage(fn, {
     getState: () => state, setState: (s) => { state = s; },
   };
   const made = [];
+  if (beforeBoot) beforeBoot(dom);
   const factory = createPlayer && ((clip, host, hooks) => { const p = createPlayer(clip, host, hooks); made.push(p); return p; });
   return withGlobals(dom, () => {
     const app = U.boot({
