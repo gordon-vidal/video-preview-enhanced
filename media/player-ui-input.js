@@ -51,11 +51,13 @@
     let timer = 0;
     const clear = () => { if (timer) win.clearTimeout(timer); timer = 0; };
     return {
-      announce(/** @type {string} */ text) {
-        if (!liveEl || !text) return;
+      /** Cancels this announcement only, while it still waits. @param {string} text @returns {() => void} */
+      announce(text) {
+        if (!liveEl || !text) return () => {};
         liveEl.textContent = '';
         clear();
-        timer = win.setTimeout(() => { timer = 0; liveEl.textContent = text; }, delayMs);
+        const mine = timer = win.setTimeout(() => { timer = 0; liveEl.textContent = text; }, delayMs);
+        return () => { if (timer === mine) clear(); };
       },
       dispose: clear,
     };

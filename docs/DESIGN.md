@@ -29,7 +29,7 @@ What exists today; build new UI from these first.
 | Block | Where | Use for |
 |---|---|---|
 | Card tokens | `:root` in `media/player.css` | The background, blur, corners and shadow of anything floating |
-| Notice (`#notice`) | `NoticeBanner`, `media/ui/NoticeBanner.tsx`; queue and texts in `media/session/PageNotices.ts`, `NoticeTexts.ts` | A decision or a lasting state: text, buttons below, × |
+| Notice (`#notice`) | `NoticeBanner`, `media/ui/NoticeBanner.tsx`; queue and texts in `media/session/NoticeCenter.ts`, `NoticeTexts.ts` | A decision or a lasting state: text, buttons below, × |
 | Stage pill (`#unmutePill`) | `media/ui/hostMarkup.tsx`, `media/player.css` | A lasting state with one action, bottom centre |
 | Toast (`#toast`) | `toast()` in `media/player-ui.js` | A short confirmation of what the user just did |
 | ⚙ panel (`.panel`) | `PlayerPanels`, `media/ui/PlayerPanels.tsx`; rows in `media/ui/PanelPrimitives.tsx` | Settings pages, rows, chips, switches, steppers |
@@ -174,7 +174,7 @@ reports a lasting state (text on its own line, buttons below: main action filled
 again" answer, × in the corner); a **callout** explains a mode once, next to the control that shows the mode (any
 answer, × or a press outside closes it); the **error screen** is a centered card when a video cannot play; things
 outside the player are **VS Code notifications**. A **stage pill** shows a lasting state with one action at the bottom centre of the picture. Use the card tokens, pill corners and the low shadow. Wording and required
-buttons: `.claude/skills/ui-notices/SKILL.md`.
+buttons: `.agents/skills/ui-notices/SKILL.md`.
 
 ## Not codified yet
 

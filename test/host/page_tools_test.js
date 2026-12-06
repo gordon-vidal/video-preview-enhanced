@@ -1,6 +1,6 @@
 'use strict';
 // Millisecond tests for the player's tools on the strict fake DOM (test/host/fake-dom.js): the notice queue
-// (media/session/PageNotices.ts) under its banner (media/ui/NoticeBanner.tsx), the Add-mode callout
+// (media/session/NoticeCenter.ts) under its banner (media/ui/NoticeBanner.tsx), the Add-mode callout
 // (media/ui/Callout.tsx), the pixel inspector (media/ui/PixelInspector.tsx), inspection keys and state
 // (media/ui/InspectionTools.ts), frame save / copy / export through the platform's files and clipboard
 // (media/ui/FrameCapture.ts) and the A-B marks (media/session/AbClipRanges.ts). Nothing decodes video.
@@ -30,11 +30,10 @@ function noticeSetup(opts = {}, html = NOTICE_HTML) {
   const dom = createDom(html);
   const log = { actions: [], dismissed: [], announced: [], stageClicks: 0 };
   dom.$('stage')?.addEventListener('click', () => { log.stageClicks++; });
-  const n = new Session.PageNotices({
-    onAction: (id, detail) => log.actions.push(detail ? [id, detail] : id),
-    onDismiss: (kind, d) => log.dismissed.push([kind, d]),
-    ...opts,
+  const center = new Session.NoticeCenter({
+    send: (c) => log.actions.push(c.value !== undefined ? [c.actionId, { value: c.value }] : c.actionId),
   });
+  const n = center.open({ dismissals: opts.dismissals, onDismiss: (kind, d) => log.dismissed.push([kind, d]) });
   const life = new AbortController();
   const banner = new Ui.NoticeBanner({
     el: dom.$('notice'), notices: n, returnFocus: () => dom.$('play'), announce: (t) => log.announced.push(t), signal: life.signal,
@@ -77,13 +76,12 @@ test('notice: reduced resolution for Live transcode points at the transcode sett
   assert.strictEqual(log.actions.length, 1);
 });
 
-test('notice: a persisted dismissal keeps it away; setDismissals / getDismissals', () => {
+test('notice: a persisted dismissal keeps it away; markDismissed / getDismissals', () => {
   const { n } = noticeSetup({ dismissals: { reducedRes: true } });
   assert.strictEqual(n.maybeShowReducedRes({ nativeLossy: true }), false);
   assert.deepStrictEqual(n.getDismissals(), { reducedRes: true });
-  n.setDismissals({});
-  assert.strictEqual(n.maybeShowReducedRes({ nativeLossy: true }), true);
-  n.setDismissals({ slowPlayback: true });
+  assert.strictEqual(noticeSetup().n.maybeShowReducedRes({ nativeLossy: true }), true);
+  n.markDismissed('slowPlayback');
   assert.strictEqual(n.maybeShowSlowPlayback('skip'), false);
 });
 
@@ -212,7 +210,7 @@ test('notice priority: equal priority replaces (old waits); a waiting notice dis
   n.show({ kind: 'error', text: 'boom' });
   n.maybeShowReducedRes({ nativeLossy: true });
   assert.strictEqual(shown(), 'error: boom');
-  n.setDismissals({ reducedRes: true });
+  n.markDismissed('reducedRes');
   n.closeByUser();
   assert.strictEqual(shown(), 'info: a', 'dismissed reducedRes skipped');
   assert.strictEqual(n.show({ kind: 'slowPlayback', text: 's' }), true, 'outranks info');

@@ -192,7 +192,11 @@ export function wireMessageOf(command: HostCommand): WireMessage {
     case 'transcodePref': return { type: 'transcodePref', mode: command.mode satisfies TranscodeMode };
     case 'setupFfmpeg': return { type: 'action', id: 'setupFfmpeg' };
     case 'copyText': return { type: 'copyText', text: command.text };
-    case 'noticeAction': return { type: 'action', id: command.actionId, noticeId: command.noticeId };
+    case 'noticeAction': return {
+      type: 'action', id: command.actionId,
+      ...(command.noticeId !== undefined ? { noticeId: command.noticeId } : {}),
+      ...(command.value !== undefined ? { value: command.value } : {}),
+    };
     case 'position': return { type: 'pos', clipId: command.clipId, t: command.seconds, d: command.duration };
     default: { const never: never = command; throw new Error(`Unhandled ${JSON.stringify(never)}`); }
   }

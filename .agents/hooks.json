@@ -1,0 +1,16 @@
+{
+  "block-visible-launch": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ../tools/hooks/block-visible-launch.js",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

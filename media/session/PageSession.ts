@@ -3,6 +3,7 @@ import type {
   AudioRouting, ChromeView, ClipId, HostEvent, IMessageHost, IScheduler, ISessionController, LayoutView,
   PlatformCapabilities, PlaybackEvent, SessionCommand, TabSnapshot, TimerHandle, TransportView,
 } from './contracts';
+import type { INoticeCenter } from './NoticeCenter';
 import { PageMediaEngineAdapter, type PageCommitKind, type PagePlaybackIntent } from './PageMediaEngineAdapter';
 import { SessionController } from './SessionController';
 
@@ -71,6 +72,7 @@ export class PageSession implements ISessionController {
   get transport(): ReadonlySignal<TransportView> { return this.controller.transport; }
   get layout(): ReadonlySignal<LayoutView> { return this.controller.layout; }
   get chrome(): ReadonlySignal<ChromeView> { return this.controller.chrome; }
+  get notices(): INoticeCenter { return this.controller.notices; }
 
   execute(command: SessionCommand): void { this.controller.execute(command); }
   handleHostEvent(event: HostEvent): void { this.controller.handleHostEvent(event); }
