@@ -6,6 +6,8 @@
   /** @typedef {import('../../media/session/contracts').PlatformCapabilities} PlatformCapabilities */
   /** @typedef {import('../../media/session/contracts').SavedPage} SavedPage */
   /** @typedef {import('../../media/session/contracts').SharedPlaybackPrefs} SharedPlaybackPrefs */
+  /** @typedef {import('../../media/session/contracts').IPageFiles} IPageFiles */
+  /** @typedef {import('../../media/session/contracts').IImageClipboard} IImageClipboard */
 
   /** @type {PlatformCapabilities} */
   const DESKTOP = { folderRail: true, nativeFfmpeg: true, liveTranscode: true, fullscreen: true, clipboard: true, maxVideos: 8 };
@@ -13,7 +15,11 @@
   const sharedPrefsOf = () => (typeof module !== 'undefined' && module.exports
     ? require('../../media/dist/session-core') : /** @type {any} */ (globalThis).VpeSession).sharedPrefsOf;
 
-  /** @param {{ saved?: SavedPage, launch?: Partial<PageLaunch>, capabilities?: Partial<PlatformCapabilities> }} [o] */
+  /**
+   * `send`: where file and clipboard requests go as the VS Code wire writes them (the mock-up's host toasts them).
+   * @param {{ saved?: SavedPage, launch?: Partial<PageLaunch>, capabilities?: Partial<PlatformCapabilities>,
+   *   send?: (message: any) => void, clipboard?: IImageClipboard | null }} [o]
+   */
   function createFakePlatform(o = {}) {
     const capabilities = Object.freeze({ ...DESKTOP, ...(o.capabilities || {}) });
     /** @type {Set<(e: PageEvent) => void>} */
@@ -26,6 +32,21 @@
     let known = {};
     let disposed = false;
     const record = (/** @type {any} */ entry) => { if (!disposed) log.push(entry); };
+    const request = (/** @type {any} */ message) => {
+      if (disposed) return;
+      log.push(message);
+      if (o.send) o.send(message);
+    };
+    /** @type {IPageFiles} */
+    const files = {
+      saveFrame: (frame, png) => request({ type: 'saveFrame', frame, data: png }),
+      saveShownFrame: (clipId) => request(clipId === undefined ? { type: 'saveFrame' } : { type: 'saveFrame', clipId }),
+      copyShownFrame: () => request({ type: 'copyFrame' }),
+      copyText: (text) => request({ type: 'copyText', text }),
+      copyLink: (link) => request(link ? { type: 'copyLink', frame: link.frame, t: link.t } : { type: 'copyLink' }),
+      requestRange: (kind, range, ranges) => request(ranges ? { type: kind, range, ranges } : { type: kind, range }),
+      answerFrame: (answer) => request({ type: 'exportFrame', ...answer }),
+    };
 
     const state = {
       load: () => ({ ...saved }),
@@ -44,6 +65,8 @@
       capabilities,
       launch: Object.freeze({ link: null, folder: null, ...(o.launch || {}) }),
       state,
+      files,
+      clipboard: capabilities.clipboard ? o.clipboard ?? null : null,
       folder: capabilities.folderRail
         ? { clipReady: (/** @type {any} */ meta) => record({ type: 'clipReady', ...(meta ? { meta: { ...meta } } : {}) }) }
         : null,

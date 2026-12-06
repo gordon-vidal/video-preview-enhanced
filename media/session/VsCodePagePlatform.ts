@@ -1,6 +1,8 @@
+import { BrowserImageClipboard, type ClipboardWindow } from './BrowserImageClipboard';
 import type {
-  EventTargetLike, FolderCarry, FolderClipMeta, IFolderPort, IPagePlatform, OnEndMode, PageEvent, PageLaunch,
-  PlatformCapabilities, SavedPage, SharedPlaybackPrefs, StoredValue, TileSizeReport, TimerHandle,
+  ClipId, ClipRangeEntry, EventTargetLike, ExportFrameAnswer, FolderCarry, FolderClipMeta, IFolderPort, IImageClipboard,
+  IPageFiles, IPagePlatform, OnEndMode, PageEvent, PageLaunch, PlatformCapabilities, RangeRequestKind, RangeSpec, SavedPage,
+  SharedPlaybackPrefs, StoredValue, TileSizeReport, TimerHandle,
 } from './contracts';
 import { FolderHandoff, type FolderHandoffOffer } from './FolderHandoff';
 import { gotoLinkOf, openLinkOf } from './OpenLink';
@@ -15,8 +17,8 @@ export interface VisibilitySource extends EventTargetLike {
 export interface VsCodePagePlatformOptions {
   readonly port: WirePort;
   readonly timers: TimerPort;
-  /** pagehide comes from here; null: the owner disposes on its own. */
-  readonly win?: EventTargetLike | null;
+  /** pagehide and the image clipboard come from here; null: the owner disposes on its own, and copies are saved. */
+  readonly win?: (EventTargetLike & ClipboardWindow) | null;
   /** visibilitychange comes from here. */
   readonly doc?: VisibilitySource | null;
   readonly origin?: string | undefined;
@@ -51,6 +53,34 @@ class MemoryState implements PageState {
   getState(): unknown { return this.value; }
   setState(state: unknown): void { this.value = state; }
 }
+
+class VsCodePageFiles implements IPageFiles {
+  constructor(private readonly send: (message: WireMessage) => void) {}
+
+  saveFrame(frame: number, png: Uint8Array): void { this.send({ type: 'saveFrame', frame, data: png }); }
+
+  saveShownFrame(clipId?: ClipId): void { this.send(clipId === undefined ? { type: 'saveFrame' } : { type: 'saveFrame', clipId }); }
+
+  copyShownFrame(): void { this.send({ type: 'copyFrame' }); }
+
+  copyText(text: string): void { this.send({ type: 'copyText', text }); }
+
+  copyLink(link: { readonly frame: number; readonly t: number } | null): void {
+    this.send(link ? { type: 'copyLink', frame: link.frame, t: link.t } : { type: 'copyLink' });
+  }
+
+  requestRange(kind: RangeRequestKind, range: RangeSpec | null, ranges?: readonly ClipRangeEntry[]): void {
+    this.send(ranges ? { type: kind, range, ranges } : { type: kind, range });
+  }
+
+  answerFrame(answer: ExportFrameAnswer): void {
+    this.send('data' in answer
+      ? { type: 'exportFrame', id: answer.id, frame: answer.frame, data: answer.data }
+      : { type: 'exportFrame', id: answer.id, frame: answer.frame, error: answer.error });
+  }
+}
+
+const RANGE_OF: Readonly<Record<string, RangeRequestKind>> = { clip: 'clipRange', ffmpeg: 'ffmpegRange' };
 
 class VsCodeFolderPort implements IFolderPort {
   private readonly handoff: FolderHandoff;
@@ -90,6 +120,8 @@ export class VsCodePagePlatform implements IPagePlatform {
   readonly launch: PageLaunch;
   readonly state: PageStateStore;
   readonly folder: VsCodeFolderPort | null;
+  readonly files: IPageFiles;
+  readonly clipboard: IImageClipboard | null;
   private readonly port: WirePort;
   private readonly timers: TimerPort;
   private readonly win: EventTargetLike | null;
@@ -116,6 +148,8 @@ export class VsCodePagePlatform implements IPagePlatform {
     this.folder = this.capabilities.folderRail
       ? new VsCodeFolderPort((m) => this.send(m), (offer) => this.deliverHandoff(offer))
       : null;
+    this.files = new VsCodePageFiles((m) => this.send(m));
+    this.clipboard = this.capabilities.clipboard && options.win ? new BrowserImageClipboard(options.win) : null;
     if (this.win) this.win.addEventListener('pagehide', this.onPageHide, { once: true });
     if (this.doc) this.doc.addEventListener('visibilitychange', this.onVisibility);
   }
@@ -192,6 +226,17 @@ export class VsCodePagePlatform implements IPagePlatform {
         return true;
       }
       case 'pauseForTest': this.emit({ type: 'pauseForTest' }); return true;
+      case 'exportGrab': {
+        const id = m['id'];
+        const frame = m['frame'];
+        const clip = m['clipId'];
+        if (typeof id === 'number' && typeof frame === 'number' && Number.isFinite(frame)) {
+          this.emit({ type: 'exportGrab', id, frame, clipId: typeof clip === 'string' && clip ? clip : null });
+        }
+        return true;
+      }
+      case 'abQuery': this.emit({ type: 'abQuery', then: RANGE_OF[String(m['then'])] ?? 'exportRange' }); return true;
+      case 'exportEnd': return true;
       case 'railHandoff':
       case 'railHandoffCancel': return this.folder ? this.folder.receive(m) : true;
       default: return false;
