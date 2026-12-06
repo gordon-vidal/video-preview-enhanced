@@ -120,7 +120,9 @@ test('live prefs are normalised and raised; an empty message raises nothing; oth
     { type: 'livePrefs', prefs: { jump: { arrow: 10 }, stepButtons: 'frame', transcode: 'always', transcodeMaxBitrate: 0, transcodeResolution: 720 } },
     { type: 'livePrefs', prefs: { stepButtons: 'jump' } },
   ]);
-  for (const type of ['rail', 'toast', 'error', 'status', 'openVideo', 'other']) assert.strictEqual(e.platform.receive({ type }), false, type);
+  for (const type of ['toast', 'capture', 'openVideo', 'other', 'constructor', '__proto__', 'toString']) {
+    assert.strictEqual(e.platform.receive({ type }), false, type);
+  }
   assert.deepStrictEqual(e.posted, []);
 });
 
@@ -223,6 +225,67 @@ test('railHandoffCancel drops only the matching waiting handoff; a handoff witho
   e.platform.receive({ type: 'railHandoffCancel', id: 5 });
   e.platform.folder.clipReady();
   assert.deepStrictEqual([e.events, e.posted], [[], []]);
+});
+
+// ---- the view's host messages: visibility, fullscreen confirm, notice dismissals, open status and errors, subtitles ----
+
+test("the view's host messages become typed events; a malformed one is the platform's and raises nothing", () => {
+  const e = env();
+  const take = (m) => { const mine = e.platform.receive(m); const got = e.events.splice(0); return [mine, got]; };
+  assert.deepStrictEqual(take({ type: 'setVisible', visible: false, active: false }), [true, [{ type: 'visibility', visible: false, active: false }]]);
+  assert.deepStrictEqual(take({ type: 'setVisible', visible: true }), [true, [{ type: 'visibility', visible: true, active: true }]]);
+  assert.deepStrictEqual(take({ type: 'fullscreenConfirm', pending: true }), [true, [{ type: 'fullscreenConfirm', pending: true }]]);
+  assert.deepStrictEqual(take({ type: 'hideReducedResNotice' }), [true, [{ type: 'noticeDismissed', kind: 'reducedRes' }]]);
+  assert.deepStrictEqual(take({ type: 'hideSlowPlaybackNotice' }), [true, [{ type: 'noticeDismissed', kind: 'slowPlayback' }]]);
+  assert.deepStrictEqual(take({ type: 'status', text: 'Opening' }), [true, [{ type: 'openStatus', text: 'Opening' }]]);
+  assert.deepStrictEqual(take({ type: 'error', message: 'No', hint: 'h', action: 'setupFfmpeg' }),
+    [true, [{ type: 'openError', message: 'No', hint: 'h', action: { id: 'setupFfmpeg', label: null } }]]);
+  assert.deepStrictEqual(take({ type: 'error', message: 'No', action: { id: 'go', label: 'Go' } }),
+    [true, [{ type: 'openError', message: 'No', hint: '', action: { id: 'go', label: 'Go' } }]]);
+  const srt = new Uint8Array([49]);
+  assert.deepStrictEqual(take({ type: 'subs', clipId: 'a', tracks: [{ name: 'a.srt', data: srt, lang: 'en' }, { name: 1 }], select: true }), [true, [{
+    type: 'subtitleFiles', clipId: 'a', origin: 'loaded',
+    files: [{ id: undefined, name: 'a.srt', data: srt, lang: 'en', flags: [], exact: false, auto: true, title: undefined, stream: false }],
+  }]]);
+  for (const m of [
+    { type: 'setVisible' }, { type: 'setVisible', visible: 'no' }, { type: 'fullscreenConfirm' }, { type: 'fullscreenConfirm', pending: 1 },
+    { type: 'status' }, { type: 'status', text: 5 }, { type: 'error' }, { type: 'error', message: { text: 'x' } },
+    { type: 'subs' }, { type: 'subs', files: 'x' }, { type: 'subs', files: { length: 1, 0: { name: 'a', data: '' } } },
+    { type: 'exportGrab', id: NaN, frame: 1 }, { type: 'exportGrab', id: 1, frame: Infinity }, { type: 'goto', frame: 'x' },
+    { type: 'railHandoff', id: NaN }, { type: 'railHandoff', id: '' }, { type: 'rail' }, { type: 'rail', op: 'constructor' },
+  ]) assert.deepStrictEqual(take(m), [true, []], JSON.stringify(m));
+  const inherited = Object.create({ visible: false, pending: true, text: 'proto' });
+  for (const type of ['setVisible', 'fullscreenConfirm', 'status']) {
+    assert.deepStrictEqual(take(Object.assign(Object.create(inherited), { type })), [true, []], `${type}: inherited fields are not the message's`);
+  }
+  assert.deepStrictEqual(take({ type: 'abQuery', then: 'constructor' }), [true, [{ type: 'abQuery', then: 'exportRange' }]]);
+  assert.deepStrictEqual(e.posted, []);
+});
+
+test('rail: the folder port hears the listing, asks through its requests, and goes quiet on dispose', () => {
+  const e = env();
+  const heard = [];
+  const stop = e.platform.folder.subscribe((x) => heard.push(x));
+  assert.strictEqual(e.platform.receive({ type: 'rail', op: 'pos', index: 2, count: 5 }), true);
+  e.platform.receive({ type: 'rail', op: 'layout', layout: 'overlay' });
+  assert.deepStrictEqual(heard, [{ type: 'pos', index: 2, count: 5 }, { type: 'layout', layout: 'overlay' }]);
+  assert.deepStrictEqual(e.events, [], 'rail events go to the folder port only');
+  e.platform.folder.requests.browse(3, 'dir:1');
+  e.platform.folder.requests.neighbour(1, true, { open: true, width: 200, filter: '', onEnd: 'next' });
+  assert.deepStrictEqual(e.posted, [
+    { type: 'rail', op: 'browse', gen: 3, id: 'dir:1' },
+    { type: 'neighbour', d: 1, auto: true, rail: { open: true, width: 200, filter: '', onEnd: 'next' } },
+  ]);
+  stop();
+  e.platform.receive({ type: 'rail', op: 'show', open: true });
+  assert.strictEqual(heard.length, 2, 'unsubscribed');
+  const again = [];
+  e.platform.folder.subscribe((x) => again.push(x));
+  e.platform.dispose();
+  e.platform.receive({ type: 'rail', op: 'show', open: true });
+  e.platform.folder.requests.browse(1, 'x');
+  assert.deepStrictEqual([again, e.posted.length], [[], 2], 'after dispose: nothing heard, nothing posted');
+  assert.strictEqual(typeof e.platform.folder.subscribe(() => {}), 'function', 'a late subscribe is a no-op');
 });
 
 // ---- tile size, pauseForTest, hiding and pagehide ----

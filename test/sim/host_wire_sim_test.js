@@ -47,6 +47,19 @@ test('fullscreenConfirm: pending shows the theater prompt, its buttons answer th
   });
 });
 
+test('fullscreenConfirm: only a boolean pending opens or closes the prompt', () => {
+  withPage('wire-fullscreen-shape', { clips: [A] }, (page) => {
+    page.open().settle();
+    for (const pending of ['yes', 1, {}, ['x']]) page.send({ type: 'fullscreenConfirm', pending });
+    page.settle();
+    assert.strictEqual(banner(page), null, 'a truthy non-boolean opens no prompt');
+    page.send({ type: 'fullscreenConfirm', pending: true });
+    for (const pending of [0, '', null]) page.send({ type: 'fullscreenConfirm', pending });
+    page.settle();
+    assert.strictEqual(banner(page)?.kind, 'fullscreen', 'a falsy non-boolean closes nothing');
+  });
+});
+
 test('setVisible: a hidden tab pauses, visible again resumes what it paused', () => {
   withPage('wire-visible', { clips: [A] }, (page) => {
     page.open().settle();

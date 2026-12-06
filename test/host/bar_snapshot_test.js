@@ -64,8 +64,9 @@ function viewer(t, tiles, o = {}) {
   });
   host.connect((m) => VpePlayerUi.routeHostMessage(m, { platform, session, view: ui }));
   ui.render();
-  if (o.rail !== false) ui.onHostMessage({ type: 'rail', op: 'pos', index: 0, count: 4 });
-  return { ...dom, ui, host };
+  if (o.rail !== false) VpePlayerUi.routeHostMessage({ type: 'rail', op: 'pos', index: 0, count: 4 }, { platform, session, view: ui });
+  const fromHost = (m) => VpePlayerUi.routeHostMessage(m, { platform, session, view: ui });
+  return { ...dom, ui, host, fromHost };
 }
 
 function describe(el) {
@@ -162,7 +163,7 @@ function single(t, out) {
   $('panel').querySelectorAll('button').find((b) => /^Speed 1\.5×$/.test(b.getAttribute('aria-label') ?? '')).click();
   shot('single/rate-popover-1.5');
   key('Escape');
-  ui.onHostMessage(SUBS);
+  v.fromHost(SUBS);
   shot('single/subs');
   key('c');
   shot('single/subs-on');

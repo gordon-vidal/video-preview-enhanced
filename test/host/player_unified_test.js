@@ -114,12 +114,12 @@ test('decoder messages reach the right decoder; UI messages reach the controller
     assert.ok(b.calls.some((c) => c[0] === 'seek' && c[1] === 50), 'the controller seek reached the decoders');
     send({ type: 'playbackPrefs', prefs: { rate: 2 } });
     assert.strictEqual(app.ui.getPrefs().rate, 2);
-    let railMsg = null;
+    let railEvent = null;
     const rail = app.ui.rail;
-    const orig = rail.onMessage;
-    rail.onMessage = (m) => { railMsg = m; return orig.call(rail, m); };
-    send({ type: 'rail', op: 'members', members: [] });
-    assert.deepStrictEqual(railMsg, { type: 'rail', op: 'members', members: [] });
+    const orig = rail.receive;
+    rail.receive = (e) => { railEvent = e; return orig.call(rail, e); };
+    send({ type: 'rail', op: 'members', gen: 1, ids: [], count: 0 });
+    assert.deepStrictEqual(railEvent, { type: 'members', gen: 1, ids: [], count: 0 });
     assert.ok(a.calls.every((c) => c[0] !== 'toast'), 'UI messages never reach a decoder');
   });
 });

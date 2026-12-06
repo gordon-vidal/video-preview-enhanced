@@ -4,7 +4,8 @@ import type { Cue, TextCue } from './cue';
 import type { EmbeddedTextPacket } from './parse';
 import type { SubtitleBackground, SubtitleSettings } from './SubtitleSettings';
 import {
-  TrackCatalog, type FileOrigin, type StreamInfo, type SubtitleFileInput, type SubtitleTrackView, type TrackKey,
+  TrackCatalog, type FileOrigin, type HostSubtitleFiles, type StreamInfo, type SubtitleFileInput, type SubtitleTrackView,
+  type TrackKey,
 } from './TrackCatalog';
 
 const OFF = 'off';
@@ -75,18 +76,6 @@ const streamOf = (v: unknown): StreamInfo | null => {
   return {
     id, lang: s('lang'), title: s('title'), codec: s('codec'), kind: s('kind'), default: v['default'] === true,
     forced: v['forced'] === true,
-  };
-};
-
-const fileOf = (v: unknown): SubtitleFileInput | null => {
-  if (!isRec(v) || typeof v['name'] !== 'string') return null;
-  const data = v['data'];
-  if (typeof data !== 'string' && !(data instanceof Uint8Array) && !(data instanceof ArrayBuffer)) return null;
-  const s = (k: string): string | undefined => (typeof v[k] === 'string' ? (v[k] as string) : undefined);
-  return {
-    id: s('id'), name: v['name'], data, lang: s('lang'),
-    flags: Array.isArray(v['flags']) ? v['flags'].filter((x): x is string => typeof x === 'string') : [],
-    exact: v['exact'] === true, auto: v['auto'] !== false, title: s('title')?.slice(0, 80), stream: v['stream'] === true,
   };
 };
 
@@ -172,16 +161,13 @@ export class SubtitleSession {
     this.syncDecoders(false);
   }
 
-  onHostFiles(message: unknown): void {
-    if (this.disposed || !isRec(message)) return;
-    const list = Array.isArray(message['files']) ? message['files'] : Array.isArray(message['tracks']) ? message['tracks'] : [];
-    const user = message['select'] === true;
-    const origin: FileOrigin = user ? 'loaded' : message['restore'] === true ? 'restored' : 'sidecar';
-    const cat = this.catalogFor(strOrNull(message['clipId']) ?? this.clip.peek() ?? UNBOUND);
+  addFiles(input: HostSubtitleFiles): void {
+    if (this.disposed) return;
+    const { files, origin } = input;
+    const user = origin === 'loaded';
+    const cat = this.catalogFor(input.clipId ?? this.clip.peek() ?? UNBOUND);
     let pick: TrackKey | null = null;
-    for (const raw of list) {
-      const f = fileOf(raw);
-      if (!f) continue;
+    for (const f of files) {
       const r = cat.addFile(f, origin);
       if (r.ok) {
         this.feedback.log(`subtitles: ${f.name}`);

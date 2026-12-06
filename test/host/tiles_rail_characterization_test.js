@@ -57,13 +57,15 @@ function viewer(t, { count = 3, folder = false } = {}) {
   const host = { post: (msg) => messages.push(msg) };
   const tiles = engine.clips.slice(0, count).map((clip) => clip.id);
   const session = createPageSession({ host, engine, win });
+  const platform = createFakePlatform({ send: (m) => host.post(m) });
   ui = VpePlayerUi.create({ transport,
     doc, win, engine, host, widgets, stateApi: require('../../media/player-state'),
-    session, plan: session, platform: createFakePlatform(),
+    session, plan: session, platform,
     initial: { tiles, layout: 'grid', frame: 0 }, prefs: { muted: false }, tickMs: 0,
   });
   ui.render();
-  return { $, doc, ui, messages, clips: engine.clips };
+  const fromHost = (m) => VpePlayerUi.routeHostMessage(m, { platform, session, view: ui });
+  return { $, doc, ui, messages, clips: engine.clips, fromHost };
 }
 
 const aria = (el, name) => el.getAttribute(`aria-${name}`);
@@ -217,7 +219,7 @@ test('tile details show facts, highlight differences from A, and close with focu
 
 for (const folder of [false, true]) {
   test(`the spare Grid slot opens ${folder ? 'the Folder Rail' : 'the video picker'}`, (t) => {
-    const { $, ui, messages, clips } = viewer(t, { folder });
+    const { $, ui, messages, clips, fromHost } = viewer(t, { folder });
     const add = find($('cells'), '.cell.add .addcell');
     assert.equal(add.textContent, '+ Add video');
     add.click();
@@ -228,15 +230,15 @@ for (const folder of [false, true]) {
       const pick = messages.find((msg) => msg.type === 'pickVideo');
       assert.deepEqual(pick?.exclude, clips.slice(0, 3).map((clip) => clip.id));
     }
-    ui.onHostMessage({ type: 'openVideo', clipId: clips[3].id, compare: true });
+    fromHost({ type: 'openVideo', clipId: clips[3].id, compare: true });
     assert.equal($('cells').querySelector('.cell.add'), null);
     assert.ok(tile($, clips[3]));
   });
 }
 
 test('Folder Rail synchronizes the capsule and close button with its visibility', (t) => {
-  const { $, ui, messages } = viewer(t, { count: 1, folder: true });
-  ui.onHostMessage({ type: 'rail', op: 'pos', index: 0, count: 4 });
+  const { $, ui, messages, fromHost } = viewer(t, { count: 1, folder: true });
+  fromHost({ type: 'rail', op: 'pos', index: 0, count: 4 });
   const checkOpen = (open) => {
     assert.equal($('rail').hidden, !open);
     assert.equal(aria($('capCount'), 'expanded'), String(open));
@@ -253,12 +255,12 @@ test('Folder Rail synchronizes the capsule and close button with its visibility'
 });
 
 test('Folder Rail filters rows, navigates and adds to Compare, and marks current members', (t) => {
-  const { $, ui, messages, clips } = viewer(t, { count: 1, folder: true });
+  const { $, ui, messages, clips, fromHost } = viewer(t, { count: 1, folder: true });
   const [a, b, c, d] = clips;
   const gen = 7;
-  ui.onHostMessage({ type: 'rail', op: 'pos', index: 0, count: 4 });
+  fromHost({ type: 'rail', op: 'pos', index: 0, count: 4 });
   $('capCount').click();
-  ui.onHostMessage({
+  fromHost({
     type: 'rail', op: 'list', gen, crumb: 'Dailies', current: a.id,
     entries: [a, b, c, d].map(({ id, name }) => ({ id, name, kind: 'video' }))
       .concat({ id: 'notes', name: 'Notes.txt', kind: 'file' }),
@@ -296,8 +298,8 @@ test('Folder Rail filters rows, navigates and adds to Compare, and marks current
   assert.deepEqual(requests.map(({ op, id, gen }) => ({ op, id, gen })), [
     { op: 'activate', id: b.id, gen }, { op: 'compare', id: b.id, gen },
   ]);
-  ui.onHostMessage({ type: 'openVideo', clipId: b.id, compare: true });
-  ui.onHostMessage({ type: 'rail', op: 'members', gen, ids: [a.id, b.id], count: 2 });
+  fromHost({ type: 'openVideo', clipId: b.id, compare: true });
+  fromHost({ type: 'rail', op: 'members', gen, ids: [a.id, b.id], count: 2 });
   assert.equal($('railPos').textContent, '2 in Compare');
   assert.equal(row(a).classList.contains('active'), true);
   assert.equal(row(b).classList.contains('active'), false);

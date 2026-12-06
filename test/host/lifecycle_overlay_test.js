@@ -129,7 +129,7 @@ test('a remount on the same DOM starts from the page\'s overlay: shown with its 
   assert.strictEqual(e.$('message').textContent, 'Opening…');
   const life2 = new AbortController();
   const o2 = new LifecycleOverlay({ el, signal: life2.signal, onAction: () => {} });
-  assert.strictEqual(o2.onHostMessage({ type: 'status', text: 'Connecting…' }), true);
+  o2.onStatus('Connecting…');
   assert.ok(o2.isShown());
   assert.strictEqual(e.$('message').textContent, 'Connecting…', 'the host\'s status reaches the remounted overlay');
   o2.showError({ message: 'Worse' });
@@ -153,18 +153,19 @@ test('hide clears the overlay; the same text is announced again after it', () =>
   assert.ok(!o.isShown(), 'an empty status hides');
 });
 
-test('host error and status messages', () => {
+test("the host's status while opening, and its error card with a labelled or a known action", () => {
   const { e, o } = overlayEnv();
-  assert.strictEqual(o.onHostMessage({ type: 'status', text: 'Connecting…' }), true);
+  o.onStatus('Connecting…');
   assert.ok(!o.isShown(), 'a status shows only while the overlay is up');
   o.showStatus('Opening…');
-  o.onHostMessage({ type: 'status', text: 'Reading the playlist…' });
+  o.onStatus('Reading the playlist…');
   assert.strictEqual(e.$('message').textContent, 'Reading the playlist…');
-  o.onHostMessage({ type: 'status', text: 'Late' }, { started: true });
+  o.onStatus('Late', { started: true });
   assert.strictEqual(e.$('message').textContent, 'Reading the playlist…', 'not once the player started');
-  o.onHostMessage({ type: 'error', message: 'Nope', hint: 'Try again', action: 'setupFfmpeg' });
-  assert.strictEqual(e.$('action').textContent, 'Set up ffmpeg');
-  assert.strictEqual(o.onHostMessage({ type: 'other' }), false);
+  o.showError({ message: 'Nope', hint: 'Try again', action: { id: 'setupFfmpeg', label: null } });
+  assert.strictEqual(e.$('action').textContent, 'Set up ffmpeg', 'a known action without a label gets its own');
+  o.showError({ message: 'Nope', action: { id: 'unknown', label: null } });
+  assert.ok(e.$('action').hidden, 'an unknown action without a label shows no button');
 });
 
 finish(`lifecycle_overlay_test: ${count} tests passed in ${Date.now() - T0} ms`);

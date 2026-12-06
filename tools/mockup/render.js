@@ -459,7 +459,9 @@ ${inlinedScripts}
   })({ root: $('wb'), session: session$, platform: platform$, surfaces: surfaces$, scope: scope$ });
   const ui$ = view$.api;
   engine.unlockAudio = () => ui$.onAudioBlocked('clip-0', false);
-  host.connect((m) => globalThis.VpePlayerUi.routeHostMessage(m, { platform: platform$, session: session$, view: ui$ }));
+  const fromHost = (/** @type {any} */ m) =>
+    globalThis.VpePlayerUi.routeHostMessage(m, { platform: platform$, session: session$, view: ui$ });
+  host.connect(fromHost);
   harnessReady = true;
   globalThis.__vpeMockup = { ui: ui$, view: view$, session: session$, platform: platform$, host, engine };
 
@@ -510,7 +512,7 @@ ${inlinedScripts}
     const sc = SCENARIOS[key] || SCENARIOS.single;
     ui$.setState(S.createWorkspaceState(sc));
     if (key === 'subtitles') {
-      ui$.onHostMessage({
+      fromHost({
         type: 'subs',
         clipId: 'subtitle-demo',
         files: [{ id: 'demo', name: 'English.srt', lang: 'en', exact: true,
@@ -529,7 +531,7 @@ ${inlinedScripts}
     if (notices) notices.hide();
     const n = sc.notice;
     if (n && notices) {
-      if (n.host) ui$.onHostMessage(n.host);
+      if (n.host) fromHost(n.host);
       else if (n.slow) notices.show({ kind: 'slowPlayback', ...Session.slowNotice(n.slow) });
       else if (n.reducedRes) notices.show({ kind: 'reducedRes', ...Session.reducedResNotice(n.reducedRes, null, null) });
       else if (n.clipRefusal) notices.showClipRefusal(n.clipRefusal);

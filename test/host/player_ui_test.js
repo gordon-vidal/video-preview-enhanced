@@ -124,9 +124,10 @@ const ROOT = path.join(__dirname, '..', '..');
   // createFolderRail: null without the platform's folders or the #rail markup (URLs, image sequences); it needs both bundles.
   const docWith = (has) => ({ getElementById: (id) => (has && id === 'rail' ? {} : null) });
   const bundles = { VpeSession: Session, VpeWebviewUi: require('../../media/dist/webview-ui') };
-  assert.strictEqual(PUI.createFolderRail(bundles, docWith(false), { folderRail: true }, {}), null);
-  assert.strictEqual(PUI.createFolderRail(bundles, docWith(true), { folderRail: false }, {}), null, 'a host without folders: no rail');
-  assert.throws(() => PUI.createFolderRail({}, docWith(true), { folderRail: true }, {}), /Folder Rail/);
+  const folder = { requests: {}, clipReady() {}, subscribe: () => () => {} };
+  assert.strictEqual(PUI.createFolderRail(bundles, docWith(false), folder, {}), null);
+  assert.strictEqual(PUI.createFolderRail(bundles, docWith(true), null, {}), null, 'a host without folders (no folder port): no rail');
+  assert.throws(() => PUI.createFolderRail({}, docWith(true), folder, {}), /Folder Rail/);
   const posted = [];
   const rail = { go: (d) => hits.push(`go${d}`) };
   PUI.goNeighbour(rail, { folderRail: true }, (m) => posted.push(m), 1);
@@ -826,7 +827,7 @@ const withGlobals = (dom, fn) => {
     const engine = { ...createFakeEngine(), draw() {} };
     const host = createFakeHost({ clips: engine.clips });
     const session = createPageSession({ host, engine, win: dom.win });
-    const platform = createFakePlatform();
+    const platform = createFakePlatform({ send: (m) => host.post(m) });
     const view = mountDesktopView(PUI, { transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets, session,
       platform, initial: S.createWorkspaceState({ tiles: ['clip-0'] }), tickMs: 42 });
     const live = () => view.mounted.api;

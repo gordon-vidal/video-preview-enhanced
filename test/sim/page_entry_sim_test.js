@@ -55,8 +55,8 @@ test('routing: decoder replies to the decoder only; open stays in the root; the 
       ['decoder', 'block'],
       ['platform', 'goto', true],
       ['platform', 'toast', false], ['session', 'toast'],
-      ['platform', 'status', false], ['view', 'status'],
-      ['platform', 'setVisible', false], ['view', 'setVisible'],
+      ['platform', 'status', true],
+      ['platform', 'setVisible', true],
     ]);
   });
 });

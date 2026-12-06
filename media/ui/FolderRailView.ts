@@ -1,4 +1,5 @@
 import type { FolderRail, FolderRailState as RailState } from '../session/FolderRail';
+import type { FolderRailEvent } from '../session/FolderRailWire';
 import { hideTopLayer, positionAnchored, positionAtPoint, showTopLayer } from './floating';
 import { railRowDomId, renderFolderRailList, unmountFolderRailList } from './FolderRailList';
 
@@ -136,9 +137,9 @@ export class FolderRailView {
   adopt(carry: { readonly [key: string]: unknown } | null | undefined): void { this.rail.adopt(carry); }
   setCompare(on: boolean): void { this.rail.setCompare(!!on); }
 
-  onMessage(message: unknown): void {
-    const event = this.rail.receiveMessage(message);
-    if (event?.type === 'list' && !this.rail.cursor && this.rail.current) {
+  receive(event: FolderRailEvent): void {
+    this.rail.receive(event);
+    if (event.type === 'list' && !this.rail.cursor && this.rail.current) {
       this.rowEl(this.rail.current)?.scrollIntoView({ block: 'center' });
     }
   }

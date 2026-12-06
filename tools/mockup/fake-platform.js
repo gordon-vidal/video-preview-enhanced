@@ -8,12 +8,15 @@
   /** @typedef {import('../../media/session/contracts').SharedPlaybackPrefs} SharedPlaybackPrefs */
   /** @typedef {import('../../media/session/contracts').IPageFiles} IPageFiles */
   /** @typedef {import('../../media/session/contracts').IImageClipboard} IImageClipboard */
+  /** @typedef {import('../../media/session/contracts').IFolderPort} IFolderPort */
+  /** @typedef {import('../../media/session/FolderRailWire').FolderRailEvent} FolderRailEvent */
 
   /** @type {PlatformCapabilities} */
   const DESKTOP = { folderRail: true, nativeFfmpeg: true, liveTranscode: true, fullscreen: true, clipboard: true, maxVideos: 8 };
-  /** @returns {typeof import('../../media/session/PagePrefs').sharedPrefsOf} */
-  const sharedPrefsOf = () => (typeof module !== 'undefined' && module.exports
-    ? require('../../media/dist/session-core') : /** @type {any} */ (globalThis).VpeSession).sharedPrefsOf;
+  /** @returns {{ platformWireOf: typeof import('../../media/session/PlatformWire').platformWireOf,
+   *   FolderRailWire: typeof import('../../media/session/FolderRailWire').FolderRailWire }} */
+  const session = () => (typeof module !== 'undefined' && module.exports
+    ? require('../../media/dist/session-core') : /** @type {any} */ (globalThis).VpeSession);
 
   /**
    * `send`: where file and clipboard requests go as the VS Code wire writes them (the mock-up's host toasts them).
@@ -61,15 +64,28 @@
       pending: false,
     };
 
+    /** @type {Set<(e: FolderRailEvent) => void>} */
+    const railListeners = new Set();
+    /** @type {IFolderPort | null} */
+    const folder = capabilities.folderRail
+      ? {
+        requests: new (session().FolderRailWire)((m) => request(m)),
+        clipReady: (/** @type {any} */ meta) => record({ type: 'clipReady', ...(meta ? { meta: { ...meta } } : {}) }),
+        subscribe(listener) {
+          if (disposed) return () => {};
+          railListeners.add(listener);
+          return () => { railListeners.delete(listener); };
+        },
+      }
+      : null;
+
     const platform = {
       capabilities,
       launch: Object.freeze({ link: null, folder: null, ...(o.launch || {}) }),
       state,
       files,
       clipboard: capabilities.clipboard ? o.clipboard ?? null : null,
-      folder: capabilities.folderRail
-        ? { clipReady: (/** @type {any} */ meta) => record({ type: 'clipReady', ...(meta ? { meta: { ...meta } } : {}) }) }
-        : null,
+      folder,
       ready: () => record({ type: 'ready' }),
       /** @param {SharedPlaybackPrefs} prefs */
       publishPrefs(prefs) {
@@ -93,20 +109,26 @@
         return () => { listeners.delete(listener); };
       },
       /**
-       * Another tab's prefs, as the VS Code platform decodes them: the mock-up's host broadcasts them.
+       * A host message, decoded as the VS Code platform decodes it (the mock-up's host sends some); handoffs wait for
+       * no clip here, so they are dropped.
        * @param {unknown} message
        */
       receive(message) {
-        const m = /** @type {any} */ (message);
-        if (disposed || !m || m.type !== 'playbackPrefs') return false;
-        const prefs = sharedPrefsOf()(m.prefs);
-        if (!Object.keys(prefs).length) return true;
-        known = { ...known, ...prefs };
-        saved = { ...saved, ...prefs };
-        platform.fire({ type: 'sharedPrefs', prefs });
+        if (disposed) return false;
+        const result = session().platformWireOf(message);
+        if (!result.owned) return false;
+        const wire = result.wire;
+        if (wire && wire.type === 'rail') for (const l of [...railListeners]) l(wire.event);
+        else if (wire && wire.type === 'event') {
+          if (wire.event.type === 'sharedPrefs') {
+            known = { ...known, ...wire.event.prefs };
+            saved = { ...saved, ...wire.event.prefs };
+          }
+          platform.fire(wire.event);
+        }
         return true;
       },
-      dispose() { disposed = true; listeners.clear(); },
+      dispose() { disposed = true; listeners.clear(); railListeners.clear(); },
       log,
       /** @param {PageEvent} event */
       fire(event) { if (!disposed) for (const l of [...listeners]) l(event); },

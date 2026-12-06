@@ -286,6 +286,8 @@ export class UnifiedPage implements UnifiedApp {
     });
     undo.add(() => this.probes.dispose());
 
+    // Before the view mounts: the decoders hide before the view pauses, as when the root read setVisible first.
+    undo.add(platform.subscribe((e) => { if (e.type === 'visibility') this.setHidden(!e.visible); }));
     const handle = this.mountView(parts, initial);
     this.view = handle;
     this.ui = handle.api;
@@ -863,6 +865,12 @@ export class UnifiedPage implements UnifiedApp {
     void Promise.resolve().then(() => { this.subsRenderQueued = false; this.renderSubs(); });
   }
 
+  private setHidden(hidden: boolean): void {
+    if (this.disposed) return;
+    this.playback.setHidden(hidden);
+    for (const p of this.players.values()) if (p && typeof p.setHidden === 'function' && typeof p.setWant !== 'function') p.setHidden(hidden);
+  }
+
   private onPageEvent(e: PageEvent): void {
     if (e.type === 'pageHide') this.dispose();
     else if (e.type === 'goto') this.landOn(() => this.start.follow(e.link));
@@ -884,11 +892,6 @@ export class UnifiedPage implements UnifiedApp {
         this.catalog.add({ ...m, clipId: id });
         this.ensurePlayer(id);
       }
-    }
-    if (m.type === 'setVisible') {
-      const hidden = m['visible'] === false;
-      this.playback.setHidden(hidden);
-      for (const p of this.players.values()) if (p && typeof p.setHidden === 'function' && typeof p.setWant !== 'function') p.setHidden(hidden);
     }
     const ui = this.view$();
     this.uiApi.routeHostMessage(m, { platform: this.platform, session: this.playerSession, view: ui });

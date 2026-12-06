@@ -8,6 +8,13 @@ export type SubtitleSource = 'file' | 'stream' | 'embedded';
 export type SubtitleKind = 'text' | 'bitmap';
 export type FileOrigin = 'sidecar' | 'loaded' | 'restored';
 
+/** The subtitle files the host found or the user picked, for `clipId` (null: the shown clip). */
+export interface HostSubtitleFiles {
+  readonly clipId: string | null;
+  readonly files: readonly SubtitleFileInput[];
+  readonly origin: FileOrigin;
+}
+
 export interface SubtitleFileInput {
   readonly id?: string;
   readonly name: string;
@@ -19,6 +26,43 @@ export interface SubtitleFileInput {
   readonly auto?: boolean;
   readonly title?: string;
   readonly stream?: boolean;
+}
+
+type Rec = { readonly [key: string]: unknown };
+const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
+const own = (m: Rec, key: string): unknown => (Object.prototype.hasOwnProperty.call(m, key) ? m[key] : undefined);
+const tagOf = (v: unknown): string => Object.prototype.toString.call(v);
+
+function subtitleFileOf(v: unknown): SubtitleFileInput | null {
+  if (!isRec(v)) return null;
+  const name = own(v, 'name');
+  const data = own(v, 'data');
+  if (typeof name !== 'string') return null;
+  // Not instanceof: the bytes may come from another realm.
+  if (typeof data !== 'string' && tagOf(data) !== '[object Uint8Array]' && tagOf(data) !== '[object ArrayBuffer]') return null;
+  const s = (k: string): string | undefined => { const x = own(v, k); return typeof x === 'string' ? x : undefined; };
+  const flags = own(v, 'flags');
+  return {
+    id: s('id'), name, data: data as SubtitleFileInput['data'], lang: s('lang'),
+    flags: Array.isArray(flags) ? flags.filter((x): x is string => typeof x === 'string') : [],
+    exact: own(v, 'exact') === true, auto: own(v, 'auto') !== false, title: s('title')?.slice(0, 80), stream: own(v, 'stream') === true,
+  };
+}
+
+/** A `{ type: 'subs' }` host message: `files` (or `tracks`); null without a list. */
+export function hostSubtitleFilesOf(message: unknown): HostSubtitleFiles | null {
+  if (!isRec(message)) return null;
+  const files = own(message, 'files');
+  const tracks = own(message, 'tracks');
+  const list: unknown = Array.isArray(files) ? files : tracks;
+  if (!Array.isArray(list)) return null;
+  const clipId = own(message, 'clipId');
+  const origin: FileOrigin = own(message, 'select') === true ? 'loaded' : own(message, 'restore') === true ? 'restored' : 'sidecar';
+  return {
+    clipId: typeof clipId === 'string' && clipId ? clipId : null,
+    files: list.map(subtitleFileOf).filter((f): f is SubtitleFileInput => f !== null),
+    origin,
+  };
 }
 
 export interface StreamInfo {

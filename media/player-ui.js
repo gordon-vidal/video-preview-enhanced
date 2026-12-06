@@ -97,20 +97,30 @@
 
   /**
    * Null without the platform's folders or the page's rail markup (a URL, an image sequence).
-   * @param {{ VpeSession?: any, VpeWebviewUi?: any }} W @param {any} doc @param {{ folderRail: boolean }} caps
-   * @param {{ post: (m: any) => void, toast: (t: string) => void, getOnEnd: () => string, setOnEnd: (m: string) => void,
+   * The rail talks to the host through the platform's folder port: it asks through `requests` and hears the listing
+   * through `subscribe` (`onEvent` runs after each event), until `signal` aborts.
+   * @param {{ VpeSession?: any, VpeWebviewUi?: any }} W @param {any} doc
+   * @param {import('./session/contracts').IFolderPort | null} folder
+   * @param {{ toast: (t: string) => void, getOnEnd: () => string, setOnEnd: (m: string) => void, onEvent: () => void,
    *   label: (m: string) => string, time: () => number, cfg?: any, signal: AbortSignal }} o
-   * @returns {{ go(d: 1 | -1, auto?: boolean): void, adopt(c: any): void, onMessage(m: unknown): void, setCompare(on: boolean): void,
+   * @returns {{ go(d: 1 | -1, auto?: boolean): void, adopt(c: any): void, setCompare(on: boolean): void,
    *   refreshOnEnd(): void, isOpen(): boolean, open(): void, show(): void, close(): void, toggle(): void, snapshot(): unknown } | null}
    */
-  function createFolderRail(W, doc, caps, o) {
-    if (!caps.folderRail || !doc.getElementById('rail')) return null;
+  function createFolderRail(W, doc, folder, o) {
+    if (!folder || !doc.getElementById('rail')) return null;
     const S = W.VpeSession, U = W.VpeWebviewUi;
     if (typeof S?.FolderRail !== 'function' || typeof U?.FolderRailView !== 'function') {
       throw new Error('player-ui: the Folder Rail (media/dist/session-core.js, media/dist/webview-ui.js) is required');
     }
-    const rail = new S.FolderRail({ port: new S.FolderRailWire(o.post), toast: o.toast, onEnd: o.getOnEnd, time: o.time, config: o.cfg });
-    return U.FolderRailView.mount({ doc, rail, signal: o.signal, onEnd: o.getOnEnd, setOnEnd: o.setOnEnd, label: o.label });
+    const rail = new S.FolderRail({ port: folder.requests, toast: o.toast, onEnd: o.getOnEnd, time: o.time, config: o.cfg });
+    const view = U.FolderRailView.mount({ doc, rail, signal: o.signal, onEnd: o.getOnEnd, setOnEnd: o.setOnEnd, label: o.label });
+    const stop = folder.subscribe((e) => {
+      if (o.signal.aborted) return;
+      view.receive(e);
+      o.onEvent();
+    });
+    o.signal.addEventListener('abort', stop, { once: true });
+    return view;
   }
 
   /** @param {{ go(d: 1 | -1): void } | null} rail @param {{ folderRail: boolean }} caps @param {(m: any) => void} post @param {1 | -1} d */
@@ -444,7 +454,8 @@
     /** @type {{ render(): void, toggleCaptions(): void, handleKey(e: KeyboardEvent): boolean } | null} */ let subsView = null;
     /** @type {any} */ let subsSettings = null;
     /** @type {import('./ui/FrameCapture').FrameCapture | null} */ let frameExport = null;
-    /** @type {{ onHostMessage(msg: any, ctx: { started?: boolean }): boolean, isShown(): boolean, hide(): void } | null} */ let overlay = null;
+    /** @type {{ onStatus(text: string, ctx: { started?: boolean }): void, showError(e: { message: string, hint?: string, action?: any }): void,
+     *   isShown(): boolean, hide(): void } | null} */ let overlay = null;
     /** @param {string} text @param {number} [ms] */
     const showToast = (text, ms) => {
       if (notices && notices.shouldSuppressToast(text, { liveChipVisible: !bar.el.remoteLive.hidden })) return;
@@ -875,10 +886,10 @@
       if (controls) controls.refresh();
       if (!silent) toast(`Autoplay: ${W.VpeAutoplay.label(m)}`);
     };
-    const rail = createFolderRail(W, doc, pagePlatform.capabilities, {
+    const rail = createFolderRail(W, doc, pagePlatform.folder, {
       signal,
       toast,
-      post: (/** @type {any} */ m) => postHost(m),
+      onEvent: () => syncCapsule(tab().tiles.length >= 2),
       cfg: env.railCfg || { layout: 'dock', width: 200, column: 'duration', playable: true },
       getOnEnd: onEndNow,
       setOnEnd,
@@ -1862,6 +1873,15 @@
         case 'pauseForTest':
           if (tab().playing) { tp.setPlaying(false); toast('Paused while ffmpeg is tested', 3000); }
           return;
+        case 'visibility': if (vis) vis.setVisible(e.visible, e.active); return;
+        case 'fullscreenConfirm': confirmFullscreen(e.pending); return;
+        case 'noticeDismissed':
+          if (notices) { notices.markDismissed(e.kind); notices.hide(e.kind); }
+          persist();
+          return;
+        case 'openStatus': if (overlay) overlay.onStatus(e.text, { started: false }); return;
+        case 'openError': if (overlay) overlay.showError({ message: e.message, hint: e.hint, action: e.action }); return;
+        case 'subtitleFiles': if (subs) subs.addFiles(e); return;
         default: return;
       }
     }));
@@ -2321,43 +2341,34 @@
     }
     listen(win, 'resize', render);
 
+    /** @param {boolean} pending */
+    function confirmFullscreen(pending) {
+      if (disposed) return;
+      if (!pending) { notices?.hide('fullscreen'); return; }
+      const answer = (/** @type {'remember' | 'once' | 'cancel'} */ value) => {
+        postHost({ type: 'fullscreenAnswer', answer: value });
+      };
+      notices?.show({
+        kind: 'fullscreen',
+        text: "Theater hides tabs and the status bar in all VS Code windows. "
+          + "It closes this window's side bars and panel and adds a temporary entry to your settings.json. "
+          + "Press F or Esc to exit fullscreen in all windows.",
+        action: { label: 'Enter fullscreen', run: () => answer('remember'), close: true,
+          title: 'Enter fullscreen and remember this choice' },
+        settings: { label: 'Once', run: () => answer('once'), close: true,
+          title: 'Enter fullscreen this time' },
+        onClose: () => answer('cancel'),
+      });
+    }
+
     function onHostMessage(/** @type {any} */ msg) {
       if (!msg || disposed) return;
-      if (msg.type === 'rail') { if (rail) rail.onMessage(msg); syncCapsule(tab().tiles.length >= 2); return; }
-      if (msg.type === 'fullscreenConfirm') {
-        if (msg.pending) {
-          const answer = (/** @type {'remember' | 'once' | 'cancel'} */ value) => {
-            postHost({ type: 'fullscreenAnswer', answer: value });
-          };
-          notices?.show({
-            kind: 'fullscreen',
-            text: "Theater hides tabs and the status bar in all VS Code windows. "
-              + "It closes this window's side bars and panel and adds a temporary entry to your settings.json. "
-              + "Press F or Esc to exit fullscreen in all windows.",
-            action: { label: 'Enter fullscreen', run: () => answer('remember'), close: true,
-              title: 'Enter fullscreen and remember this choice' },
-            settings: { label: 'Once', run: () => answer('once'), close: true,
-              title: 'Enter fullscreen this time' },
-            onClose: () => answer('cancel'),
-          });
-        } else notices?.hide('fullscreen');
-        return;
-      }
-      if (msg.type === 'setVisible') { if (vis) vis.setVisible(msg.visible !== false, msg.active !== false); return; }
-      if (msg.type === 'hideReducedResNotice' || msg.type === 'hideSlowPlaybackNotice') {
-        const kind = msg.type === 'hideReducedResNotice' ? 'reducedRes' : 'slowPlayback';
-        if (notices) { notices.markDismissed(kind); notices.hide(kind); }
-        persist();
-        return;
-      }
       if (msg.type === 'slowPlayback') {
         // The clip may have switched to Live transcode since the last render: the context first.
         syncNoticeContext();
         if (notices) notices.maybeShowSlowPlayback(msg);
         return;
       }
-      if (overlay && overlay.onHostMessage(msg, { started: false })) return;
-      if (msg.type === 'subs') { if (subs) subs.onHostFiles(msg); return; }
       const r = applyHostMessage(S, ws, msg, engine.getClip);
       if (r.handled) {
         if (overlay && overlay.isShown()) overlay.hide();

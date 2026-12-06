@@ -42,6 +42,8 @@ export type { VsCodePagePlatformOptions, VisibilitySource } from './VsCodePagePl
 export type { PageState, TimerPort } from './PageStateStore';
 export type { FolderHandoffOffer, HandoffId } from './FolderHandoff';
 export { sharedPrefsOf } from './PagePrefs';
+export { PLATFORM_WIRE_TYPES, platformWireOf } from './PlatformWire';
+export type { PlatformWire, PlatformWireResult, PlatformWireType } from './PlatformWire';
 export { FolderRail } from './FolderRail';
 export type { FolderRailConfig, FolderRailDeps, FolderRailRow, FolderRailState, FolderHoverCard } from './FolderRail';
 export { FolderRailWire, folderRailEventOf } from './FolderRailWire';

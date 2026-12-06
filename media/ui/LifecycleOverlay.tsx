@@ -6,7 +6,7 @@ export const OVERLAY_ACTIONS: Readonly<Record<string, string>> = Object.freeze({
 export interface OverlayError {
   readonly message: string;
   readonly hint?: string;
-  readonly action?: string | { readonly id: string; readonly label?: string } | null;
+  readonly action?: string | { readonly id: string; readonly label?: string | null } | null;
 }
 
 export interface LifecycleOverlayOptions {
@@ -47,8 +47,6 @@ function OverlayView(p: { state: OverlayState; press: () => void }) {
     </>
   );
 }
-
-type HostMessage = { readonly type?: unknown; readonly [field: string]: unknown };
 
 /** The centred status line while a video opens, and the error card of one that cannot play (docs/DESIGN.md). */
 export class LifecycleOverlay {
@@ -94,23 +92,9 @@ export class LifecycleOverlay {
     this.lastAnnounced = '';
   }
 
-  /** The host's error and status messages; a status after the video started changes nothing. */
-  onHostMessage(msg: HostMessage | null | undefined, ctx: { readonly started?: boolean } = {}): boolean {
-    if (!msg) return false;
-    if (msg.type === 'error') {
-      const action = msg['action'];
-      this.showError({
-        message: String(msg['message'] ?? ''),
-        hint: typeof msg['hint'] === 'string' ? msg['hint'] : '',
-        action: typeof action === 'string' || (action && typeof action === 'object') ? action as OverlayError['action'] : null,
-      });
-      return true;
-    }
-    if (msg.type === 'status') {
-      if (!ctx.started && !this.o.el.hidden) this.showStatus(String(msg['text'] ?? ''));
-      return true;
-    }
-    return false;
+  /** The host's status while the video opens: shown only while the overlay is, and not after the video started. */
+  onStatus(text: string, ctx: { readonly started?: boolean } = {}): void {
+    if (!ctx.started && !this.o.el.hidden) this.showStatus(text);
   }
 
   private draw(state: OverlayState, error: boolean, keepHidden = false): void {

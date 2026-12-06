@@ -1,6 +1,6 @@
-import type { FolderCarry } from './contracts';
+import type { FolderCarry, HandoffId } from './contracts';
 
-export type HandoffId = number | string;
+export type { HandoffId } from './contracts';
 
 export interface FolderHandoffOffer {
   readonly id: HandoffId;

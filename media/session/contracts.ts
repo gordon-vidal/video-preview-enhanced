@@ -1,6 +1,8 @@
 // No DOM lib: platform types are declared here structurally, so a stray DOM reference is a compile error.
 import type { ReadonlySignal } from '@preact/signals-core';
+import type { FolderRailEvent, IFolderRailPort } from './FolderRailWire';
 import type { SubtitleBackground } from './subtitles/SubtitleSettings';
+import type { HostSubtitleFiles } from './subtitles/TrackCatalog';
 
 export type ClipId = string;
 
@@ -557,6 +559,17 @@ export type OpenLink =
   | { readonly kind: 'time'; readonly seconds: number; readonly mode?: string }
   | { readonly kind: 'layout'; readonly mode: string };
 
+/** The host matches a handoff's answer by it. */
+export type HandoffId = number | string;
+
+/** A host action of an open error's button; `label` null: the page names it, or shows no button. */
+export interface OpenErrorAction {
+  readonly id: string;
+  readonly label: string | null;
+}
+
+export type DismissedNoticeKind = 'reducedRes' | 'slowPlayback';
+
 export interface FolderCarry {
   readonly onEnd: OnEndMode | null;
   readonly rail: { readonly [key: string]: StoredValue } | null;
@@ -595,6 +608,18 @@ export type PageEvent =
   /** The host asks for the A-B range to export. */
   | { readonly type: 'abQuery'; readonly then: RangeRequestKind }
   | { readonly type: 'hidden' }
+  /** The host's own visibility of the panel; `active`: it has the focus. */
+  | { readonly type: 'visibility'; readonly visible: boolean; readonly active: boolean }
+  /** The host asks to confirm theater fullscreen (`pending`), or no longer does. */
+  | { readonly type: 'fullscreenConfirm'; readonly pending: boolean }
+  /** "Don't show again" was chosen for a notice kind, in this tab or another: the host stored it. */
+  | { readonly type: 'noticeDismissed'; readonly kind: DismissedNoticeKind }
+  /** While a video opens: what the host is doing. */
+  | { readonly type: 'openStatus'; readonly text: string }
+  /** The video cannot play here. */
+  | { readonly type: 'openError'; readonly message: string; readonly hint: string; readonly action: OpenErrorAction | null }
+  /** Subtitle files the host found next to the clip, restored or the user picked. */
+  | ({ readonly type: 'subtitleFiles' } & HostSubtitleFiles)
   /** The page goes away: its owner disposes now, flushing what it still has to save first. */
   | { readonly type: 'pageHide' };
 
@@ -612,8 +637,12 @@ export interface IPageStateStore {
 }
 
 export interface IFolderPort {
+  /** What the rail asks of the host. */
+  readonly requests: IFolderRailPort;
   /** A new clip shows: the rail hears its facts (when given), and a waiting handoff is delivered. */
   clipReady(meta?: FolderClipMeta): void;
+  /** The host's listing and its updates. */
+  subscribe(listener: (event: FolderRailEvent) => void): () => void;
 }
 
 export type RangeRequestKind = 'exportRange' | 'clipRange' | 'ffmpegRange';

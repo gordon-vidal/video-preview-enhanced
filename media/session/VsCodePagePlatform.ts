@@ -1,13 +1,15 @@
 import { BrowserImageClipboard, type ClipboardWindow } from './BrowserImageClipboard';
 import type {
-  ClipId, ClipRangeEntry, EventTargetLike, ExportFrameAnswer, FolderCarry, FolderClipMeta, IFolderPort, IImageClipboard,
-  IPageFiles, IPagePlatform, OnEndMode, PageEvent, PageLaunch, PlatformCapabilities, RangeRequestKind, RangeSpec, SavedPage,
+  ClipId, ClipRangeEntry, EventTargetLike, ExportFrameAnswer, FolderClipMeta, IFolderPort, IImageClipboard,
+  IPageFiles, IPagePlatform, PageEvent, PageLaunch, PlatformCapabilities, RangeRequestKind, RangeSpec, SavedPage,
   SharedPlaybackPrefs, StoredValue, TileSizeReport, TimerHandle,
 } from './contracts';
 import { FolderHandoff, type FolderHandoffOffer } from './FolderHandoff';
-import { gotoLinkOf, openLinkOf } from './OpenLink';
-import { livePrefsOf, sharedPrefsOf } from './PagePrefs';
+import { FolderRailWire, type FolderRailEvent, type IFolderRailPort } from './FolderRailWire';
+import { openLinkOf } from './OpenLink';
+import { sharedPrefsOf } from './PagePrefs';
 import { PageStateStore, type PageState, type TimerPort } from './PageStateStore';
+import { folderCarryOf, platformWireOf, type PlatformWire } from './PlatformWire';
 import { VSCODE_DESKTOP, type WireMessage, type WirePort } from './VsCodeHostAdapter';
 
 export interface VisibilitySource extends EventTargetLike {
@@ -35,18 +37,11 @@ const TILE_SLOW_MS = 300;
 
 type Rec = { readonly [key: string]: unknown };
 const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
-const ON_END: readonly OnEndMode[] = ['off', 'loop', 'next'];
 const savedOf = (prefs: SharedPlaybackPrefs): SavedPage => {
   const out: { [key: string]: StoredValue } = {};
   for (const [k, v] of Object.entries(prefs) as [string, StoredValue | undefined][]) if (v !== undefined) out[k] = v;
   return out;
 };
-
-function folderCarryOf(rail: unknown, onEnd: unknown): FolderCarry | null {
-  const end = ON_END.find((m) => m === onEnd) ?? null;
-  const carry = isRec(rail) ? (rail as { readonly [key: string]: StoredValue }) : null;
-  return carry || end ? { onEnd: end, rail: carry } : null;
-}
 
 class MemoryState implements PageState {
   private value: unknown;
@@ -82,10 +77,14 @@ class VsCodePageFiles implements IPageFiles {
 
 
 class VsCodeFolderPort implements IFolderPort {
+  readonly requests: IFolderRailPort;
   private readonly handoff: FolderHandoff;
+  private readonly listeners = new Set<(event: FolderRailEvent) => void>();
+  private disposed = false;
 
   constructor(private readonly send: (message: WireMessage) => void, deliver: (offer: FolderHandoffOffer) => void) {
     this.handoff = new FolderHandoff(deliver);
+    this.requests = new FolderRailWire((m) => this.send(m));
   }
 
   clipReady(meta?: FolderClipMeta): void {
@@ -98,19 +97,24 @@ class VsCodeFolderPort implements IFolderPort {
     this.handoff.clipReady();
   }
 
-  receive(m: Rec): boolean {
-    const id = m['id'];
-    // src/ matches the answer by this token: a handoff without one is malformed.
-    if (typeof id !== 'number' && typeof id !== 'string') return true;
-    if (m['type'] === 'railHandoff') {
-      this.handoff.offer({ id, carry: folderCarryOf(m['rail'], m['onEnd']), fromAutoNext: m['fromAutoNext'] === true });
-      return true;
-    }
-    if (m['type'] === 'railHandoffCancel') { this.handoff.cancel(id); return true; }
-    return false;
+  subscribe(listener: (event: FolderRailEvent) => void): () => void {
+    if (this.disposed) return () => undefined;
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
   }
 
-  dispose(): void { this.handoff.dispose(); }
+  receive(wire: PlatformWire): void {
+    if (this.disposed) return;
+    if (wire.type === 'rail') for (const l of [...this.listeners]) l(wire.event);
+    else if (wire.type === 'handoff') this.handoff.offer({ id: wire.id, carry: wire.carry, fromAutoNext: wire.fromAutoNext });
+    else if (wire.type === 'handoffCancel') this.handoff.cancel(wire.id);
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.listeners.clear();
+    this.handoff.dispose();
+  }
 }
 
 /** The wire format is src/unified-viewer.js's, byte for byte: test/sim/platform_sim_test.js pins it. */
@@ -202,49 +206,21 @@ export class VsCodePagePlatform implements IPagePlatform {
     return () => { this.listeners.delete(listener); };
   }
 
-  /** True for a lifecycle message, also a malformed one (dropped). */
+  /** True for the platform's message, also a malformed one (dropped). */
   receive(message: unknown): boolean {
-    if (this.disposed || !isRec(message)) return false;
-    const m = message;
-    switch (m['type']) {
-      case 'playbackPrefs': {
-        const prefs = sharedPrefsOf(m['prefs']);
-        if (!Object.keys(prefs).length) return true;
-        this.known = { ...this.known, ...prefs };
-        this.state.merge(savedOf(prefs));
-        this.emit({ type: 'sharedPrefs', prefs });
-        return true;
-      }
-      case 'prefs': {
-        const prefs = livePrefsOf(m['prefs']);
-        if (Object.keys(prefs).length) this.emit({ type: 'livePrefs', prefs });
-        return true;
-      }
-      case 'goto': {
-        const link = gotoLinkOf(m);
-        if (link) this.emit({ type: 'goto', link });
-        return true;
-      }
-      case 'pauseForTest': this.emit({ type: 'pauseForTest' }); return true;
-      case 'exportGrab': {
-        const id = m['id'];
-        const frame = m['frame'];
-        const clip = m['clipId'];
-        if (typeof id === 'number' && typeof frame === 'number' && Number.isFinite(frame)) {
-          this.emit({ type: 'exportGrab', id, frame, clipId: typeof clip === 'string' && clip ? clip : null });
-        }
-        return true;
-      }
-      case 'abQuery': {
-        const then: RangeRequestKind = m['then'] === 'clip' ? 'clipRange' : m['then'] === 'ffmpeg' ? 'ffmpegRange' : 'exportRange';
-        this.emit({ type: 'abQuery', then });
-        return true;
-      }
-      case 'exportEnd': return true;
-      case 'railHandoff':
-      case 'railHandoffCancel': return this.folder ? this.folder.receive(m) : true;
-      default: return false;
+    if (this.disposed) return false;
+    const result = platformWireOf(message);
+    if (!result.owned) return false;
+    const wire = result.wire;
+    if (!wire) return true;
+    if (wire.type !== 'event') { this.folder?.receive(wire); return true; }
+    const e = wire.event;
+    if (e.type === 'sharedPrefs') {
+      this.known = { ...this.known, ...e.prefs };
+      this.state.merge(savedOf(e.prefs));
     }
+    this.emit(e);
+    return true;
   }
 
   dispose(): void {

@@ -25,7 +25,7 @@ const widgets = {
   VpeSession: require('../../media/dist/session-core'),
 };
 
-function viewer(t, { folder = true, count = 1, platform = createFakePlatform() } = {}) {
+function viewer(t, { folder = true, count = 1, platform: given = null } = {}) {
   const html = unifiedHtml({ cspSource: 'csp:', uri: (file) => 'u/' + file, base: 'b', loader: 'l.js', nonce: 'N', cfg: {}, folder });
   const { doc, win, $, setRect } = createDom(/<body[^>]*>([^]*)<\/body>/.exec(html)[1]);
   setRect($('stage'), { width: 680, height: 370 });
@@ -52,6 +52,7 @@ function viewer(t, { folder = true, count = 1, platform = createFakePlatform() }
   const engine = { ...createFakeEngine(), draw() {} };
   const messages = [];
   const host = { post: (msg) => messages.push(msg) };
+  const platform = given || createFakePlatform({ send: (msg) => messages.push(msg) });
   const tiles = engine.clips.slice(0, count).map((clip) => clip.id);
   const session = createPageSession({ host, engine, win });
   ui = VpePlayerUi.create({
@@ -60,8 +61,9 @@ function viewer(t, { folder = true, count = 1, platform = createFakePlatform() }
     initial: { tiles, layout: 'grid', frame: 0 }, prefs: { muted: false }, tickMs: 0,
   });
   ui.render();
+  const fromHost = (m) => VpePlayerUi.routeHostMessage(m, { platform, session, view: ui });
   const sent = (op) => messages.filter((m) => m.type === 'rail' && (!op || m.op === op));
-  return { $, doc, win, ui, messages, sent, clips: engine.clips, platform };
+  return { $, doc, win, ui, fromHost, messages, sent, clips: engine.clips, platform };
 }
 
 const key = (el, k, o = {}) => el.fire('keydown', { key: k, ...o });
@@ -76,21 +78,21 @@ const cursorId = ($) => {
 /** The rail opened from the capsule, with a listing of three videos, a folder, a text file and the parent. */
 function listed(t, o) {
   const v = viewer(t, o);
-  const { $, ui, clips } = v;
-  ui.onHostMessage({ type: 'rail', op: 'pos', index: 0, count: 3 });
+  const { $, ui, fromHost, clips } = v;
+  fromHost({ type: 'rail', op: 'pos', index: 0, count: 3 });
   $('capCount').click();
   const [a, b, c] = clips;
   const entries = [
     { id: 'up:0', name: '..', kind: 'up' }, { id: 'dir:1', name: 'renders', kind: 'dir' },
     ...[a, b, c].map(({ id, name }) => ({ id, name, kind: 'video' })), { id: 'file:2', name: 'notes.txt', kind: 'file' },
   ];
-  const list = (o2 = {}) => ui.onHostMessage({ type: 'rail', op: 'list', gen: 5, crumb: 'clips / dailies', current: a.id, entries, ...o2 });
+  const list = (o2 = {}) => fromHost({ type: 'rail', op: 'list', gen: 5, crumb: 'clips / dailies', current: a.id, entries, ...o2 });
   list();
   return { ...v, a, b, c, entries, list };
 }
 
 test('a listing shows its rows, crumb and place; the empty and loading states have their text', (t) => {
-  const { $, ui, a, b, c } = listed(t);
+  const { $, ui, fromHost, a, b, c } = listed(t);
   assert.deepEqual(names($), ['..', 'renders', a.name, b.name, c.name]);
   assert.equal($('railCrumb').textContent, 'clips / dailies');
   assert.equal($('railCrumb').title, 'clips / dailies');
@@ -106,9 +108,9 @@ test('a listing shows its rows, crumb and place; the empty and loading states ha
   assert.equal(rowOf($, b.id).querySelector('.r-cmp').getAttribute('aria-label'), `Compare with ${b.name}`);
   assert.equal(rowOf($, 'dir:1').querySelector('.r-cmp').getAttribute('aria-label'), 'Compare all videos in folder renders');
   assert.equal(rowOf($, a.id).querySelector('.r-cmp'), null, 'the playing video has no Compare button');
-  ui.onHostMessage({ type: 'rail', op: 'list', gen: 6, crumb: 'x', entries: [] });
+  fromHost({ type: 'rail', op: 'list', gen: 6, crumb: 'x', entries: [] });
   assert.equal($('railList').querySelector('.r-empty').textContent, 'Empty folder');
-  ui.onHostMessage({ type: 'rail', op: 'list', gen: 7, crumb: 'x', entries: [], error: 'Cannot read this folder' });
+  fromHost({ type: 'rail', op: 'list', gen: 7, crumb: 'x', entries: [], error: 'Cannot read this folder' });
   assert.equal($('railList').querySelector('.r-empty').textContent, 'Cannot read this folder');
 });
 
@@ -215,7 +217,7 @@ test('Escape in the list closes the rail and gives focus back to the opener', (t
 });
 
 test('the cursor survives a new listing of the same folder, moves to `from`, and resets in another folder', (t) => {
-  const { $, ui, list, entries, c } = listed(t);
+  const { $, ui, fromHost, list, entries, c } = listed(t);
   const el = $('railList');
   el.focus();
   el.fire('focus', { bubbles: false });
@@ -225,18 +227,18 @@ test('the cursor survives a new listing of the same folder, moves to `from`, and
   assert.equal(cursorId($), c.id, 'same crumb: the cursor stays');
   list({ gen: 7, from: 'dir:1' });
   assert.equal(cursorId($), 'dir:1', 'from: the folder just left');
-  ui.onHostMessage({ type: 'rail', op: 'list', gen: 8, crumb: 'clips / dailies / renders', entries });
+  fromHost({ type: 'rail', op: 'list', gen: 8, crumb: 'clips / dailies / renders', entries });
   assert.equal(cursorId($), null, 'another folder starts without a cursor');
 });
 
 test('incremental updates: meta patches fill the column in place, stale ones are dropped; members mark rows', (t) => {
-  const { $, ui, sent, a, b, c } = listed(t);
+  const { $, ui, fromHost, sent, a, b, c } = listed(t);
   const row = rowOf($, b.id);
   assert.equal(row.querySelector('.r-col').textContent, '—');
-  ui.onHostMessage({ type: 'rail', op: 'meta', gen: 5, patches: [{ id: b.id, duration: 75, size: 3 * 1024 * 1024 }, { id: 'dir:1', mtime: 1 }] });
+  fromHost({ type: 'rail', op: 'meta', gen: 5, patches: [{ id: b.id, duration: 75, size: 3 * 1024 * 1024 }, { id: 'dir:1', mtime: 1 }] });
   assert.equal(rowOf($, b.id), row, 'the row is patched, not rebuilt');
   assert.equal(row.querySelector('.r-col').textContent, '1:15');
-  ui.onHostMessage({ type: 'rail', op: 'meta', gen: 4, patches: [{ id: b.id, duration: 3600 }] });
+  fromHost({ type: 'rail', op: 'meta', gen: 4, patches: [{ id: b.id, duration: 3600 }] });
   assert.equal(row.querySelector('.r-col').textContent, '1:15', 'an older generation is ignored');
   $('railColBtn').click();
   assert.equal($('railColMenu').hidden, false);
@@ -245,21 +247,21 @@ test('incremental updates: meta patches fill the column in place, stale ones are
   assert.equal($('railColBtn').textContent, 'Size ▾');
   assert.equal(rowOf($, b.id).querySelector('.r-col').textContent, '3.0 MB', 'the merged patch keeps every field');
   assert.deepEqual(sent('prefs').pop(), { type: 'rail', op: 'prefs', width: 200, column: 'size', playable: true });
-  ui.onHostMessage({ type: 'rail', op: 'members', gen: 4, ids: [c.id], count: 2 });
+  fromHost({ type: 'rail', op: 'members', gen: 4, ids: [c.id], count: 2 });
   assert.equal(rowOf($, c.id).classList.contains('in-cmp'), false, 'stale members are ignored');
-  ui.onHostMessage({ type: 'rail', op: 'members', gen: 5, ids: [c.id], count: 2 });
+  fromHost({ type: 'rail', op: 'members', gen: 5, ids: [c.id], count: 2 });
   assert.ok(rowOf($, c.id).classList.contains('in-cmp'));
   assert.equal(rowOf($, c.id).getAttribute('aria-selected'), 'true');
   assert.equal(rowOf($, a.id).getAttribute('aria-selected'), 'true', 'the playing row stays selected');
 });
 
 test('hovering a video row shows its card and tells the host; a patch refreshes the card', (t) => {
-  const { $, ui, sent, b } = listed(t);
+  const { $, ui, fromHost, sent, b } = listed(t);
   rowOf($, b.id).fire('mouseenter', { bubbles: false });
   assert.deepEqual(sent('hover').pop(), { type: 'rail', op: 'hover', gen: 5, id: b.id });
   assert.equal($('railHover').hidden, false);
   assert.equal($('railHoverName').textContent, b.name);
-  ui.onHostMessage({ type: 'rail', op: 'meta', gen: 5, patches: [{ id: b.id, duration: 61, width: 1920, height: 1080, codec: 'h264' }] });
+  fromHost({ type: 'rail', op: 'meta', gen: 5, patches: [{ id: b.id, duration: 61, width: 1920, height: 1080, codec: 'h264' }] });
   assert.match($('railHoverLine1').textContent, /^1:01 · — · —$/);
   assert.equal($('railHoverLine2').textContent, '1920×1080 · H264');
   rowOf($, b.id).fire('mouseleave', { bubbles: false });
@@ -312,7 +314,7 @@ test('the test hook reports the rail as the layer-3 cases read it', (t) => {
 });
 
 test('only a cursor move or a new set of rows scrolls the list; hover and metadata leave it where the user put it', (t) => {
-  const { $, ui, list, b, c } = listed(t);
+  const { $, ui, fromHost, list, b, c } = listed(t);
   const scrolled = [];
   const real = Element.prototype.scrollIntoView;
   Element.prototype.scrollIntoView = function scrollIntoView() { scrolled.push(this.getAttribute('data-id')); };
@@ -322,9 +324,9 @@ test('only a cursor move or a new set of rows scrolls the list; hover and metada
   key(el, 'ArrowDown');
   assert.deepEqual(scrolled.splice(0), ['up:0', 'dir:1'], 'each cursor move reveals the cursor');
   rowOf($, c.id).fire('mouseenter', { bubbles: false });
-  ui.onHostMessage({ type: 'rail', op: 'meta', gen: 5, patches: [{ id: c.id, duration: 9 }, { id: b.id, duration: 4 }] });
-  ui.onHostMessage({ type: 'rail', op: 'members', gen: 5, ids: [b.id], count: 2 });
-  ui.onHostMessage({ type: 'rail', op: 'pos', index: 1, count: 3 });
+  fromHost({ type: 'rail', op: 'meta', gen: 5, patches: [{ id: c.id, duration: 9 }, { id: b.id, duration: 4 }] });
+  fromHost({ type: 'rail', op: 'members', gen: 5, ids: [b.id], count: 2 });
+  fromHost({ type: 'rail', op: 'pos', index: 1, count: 3 });
   rowOf($, c.id).fire('mouseleave', { bubbles: false });
   assert.deepEqual(scrolled, [], 'no scroll without a cursor move');
   list({ gen: 6 });
@@ -345,10 +347,10 @@ function bareRail(t, v = viewer(t, { platform: createFakePlatform({ capabilities
     doc: v.doc, rail: model, signal: lifetime.signal, onEnd: () => 'off', setOnEnd() {}, label: (m) => m,
   });
   view.show();
-  const list = (gen) => view.onMessage({
+  const list = (gen) => view.receive(S.folderRailEventOf({
     type: 'rail', op: 'list', gen, crumb: 'c', current: 'a',
     entries: [{ id: 'a', name: 'a.mp4', kind: 'video' }, { id: 'b', name: 'b.mp4', kind: 'video' }],
-  });
+  }));
   return { ...v, posted, lifetime, model, view, list };
 }
 
@@ -395,19 +397,19 @@ test('the test hook reads columns and Compare buttons off the rendered rows', (t
 });
 
 test('a page without the rail markup (a URL) has no rail, and Shift+N still asks the host for the next file', (t) => {
-  const { $, doc, ui, messages } = viewer(t, { folder: false });
+  const { $, doc, ui, fromHost, messages } = viewer(t, { folder: false });
   assert.equal($('rail'), null);
   assert.equal(ui.rail, null);
-  ui.onHostMessage({ type: 'rail', op: 'list', gen: 1, crumb: 'x', entries: [{ id: 'v', name: 'v.mp4', kind: 'video' }] });
+  fromHost({ type: 'rail', op: 'list', gen: 1, crumb: 'x', entries: [{ id: 'v', name: 'v.mp4', kind: 'video' }] });
   doc.body.fire('keydown', { key: 'N', shiftKey: true });
   assert.deepEqual(messages.filter((m) => m.type === 'neighbour').pop(), { type: 'neighbour', d: 1 });
 });
 
 test('a host without folder support: the markup stays hidden, no rail, and no next-file requests', (t) => {
-  const { $, doc, ui, messages } = viewer(t, { platform: createFakePlatform({ capabilities: { folderRail: false } }) });
+  const { $, doc, ui, fromHost, messages } = viewer(t, { platform: createFakePlatform({ capabilities: { folderRail: false } }) });
   assert.equal(ui.rail, null);
   assert.deepEqual([$('rail').hidden, $('railEdge').hidden, $('folderCap').hidden], [true, true, true]);
-  ui.onHostMessage({ type: 'rail', op: 'pos', index: 0, count: 3 });
+  fromHost({ type: 'rail', op: 'pos', index: 0, count: 3 });
   assert.equal($('folderCap').hidden, true);
   doc.body.fire('keydown', { key: 'N', shiftKey: true });
   assert.deepEqual(messages.filter((m) => m.type === 'neighbour' || m.type === 'rail'), []);

@@ -39,7 +39,7 @@ test('sidecar scoring, parsed cues and stable selection across reload', () => {
     file('english', '<i>English</i>', { exact: true, lang: 'en' }),
     file('manual', 'Manual', { exact: true, lang: 'en', auto: false }),
   ];
-  session.onHostFiles({ files });
+  session.addFiles({ clipId: null, files, origin: 'sidecar' });
   const english = view().selectedKey;
   const cue = session.cuesAt(2)[0];
   assert.equal(cueText(cue), 'English');
@@ -55,7 +55,7 @@ test('sidecar scoring, parsed cues and stable selection across reload', () => {
   session.adjustDelay(3);
   session.toggle();
   const restored = setup(session.saved());
-  restored.session.onHostFiles({ files: files.slice().reverse() });
+  restored.session.addFiles({ clipId: null, files: files.slice().reverse(), origin: 'sidecar' });
   assert.equal(restored.view().ccOn, false);
   assert.equal(restored.view().delayMs, 150);
   restored.session.toggle();
@@ -67,7 +67,7 @@ test('sidecar scoring, parsed cues and stable selection across reload', () => {
 
 test('gap previews clear on real cues or dismissal and bitmap look is disabled', () => {
   const { session, view, shared } = setup();
-  session.onHostFiles({ files: [file('english', 'English')] });
+  session.addFiles({ clipId: null, files: [file('english', 'English')], origin: 'sidecar' });
   session.adjustDelay(1);
   assert.deepEqual(session.cuesAt(1.02), []);
   session.adjustSize(1);
@@ -100,7 +100,7 @@ test('gap previews clear on real cues or dismissal and bitmap look is disabled',
 
 test('selecting Off or a different track clears the gap preview', () => {
   const { session, view } = setup();
-  session.onHostFiles({ files: [file('english', 'English')] });
+  session.addFiles({ clipId: null, files: [file('english', 'English')], origin: 'sidecar' });
   session.onEmbeddedTracks('video-a', streams);
   const text = view().selectedKey;
   const bitmap = view().tracks.find((track) => track.kind === 'bitmap').key;
