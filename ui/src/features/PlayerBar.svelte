@@ -1,6 +1,9 @@
 <script lang="ts">
   import type { ReadonlySignal } from '@preact/signals-core';
   import Columns2 from '@lucide/svelte/icons/columns-2';
+  import Minus from '@lucide/svelte/icons/minus';
+  import Plus from '@lucide/svelte/icons/plus';
+  import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
   import Maximize from '@lucide/svelte/icons/maximize';
   import Minimize from '@lucide/svelte/icons/minimize';
   import PanelLeft from '@lucide/svelte/icons/panel-left';
@@ -33,11 +36,27 @@
     speedPinned?: boolean;
     onToggleSpeedPin?: () => void;
     onFeedback?: (label: string, shortcut?: string) => void;
+    /** Paints the picture at `seconds` into the seek preview; false when it has none. */
+    preview?: (target: HTMLCanvasElement, seconds: number) => boolean;
   }
 
-  let { session, clock, onToggleSidebar, sidebarOpen = false, speedPinned = false, onToggleSpeedPin, onFeedback }: Props = $props();
+  let {
+    session, clock, onToggleSidebar, sidebarOpen = false, speedPinned = false, onToggleSpeedPin, onFeedback, preview,
+  }: Props = $props();
 
-  const RATES = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4] as const;
+  const RATES = [0.5, 1, 1.5, 2] as const;
+  const RATE_MIN = 0.25;
+  const RATE_MAX = 4;
+  const RATE_FINE = 0.05;
+  const STEPS = [
+    { text: '1f', frames: 1, seconds: 0, name: '1 frame' },
+    { text: '5f', frames: 5, seconds: 0, name: '5 frames' },
+    { text: '1s', frames: 0, seconds: 1, name: '1 second' },
+    { text: '5s', frames: 0, seconds: 5, name: '5 seconds' },
+  ] as const;
+  // Speed is the lowest-priority bar control: it sheds below these widths unless pinned or off 1×.
+  const SPEED_MIN_WIDTH = 520;
+  const SPEED_MIN_WIDTH_COMPARE = 620;
 
   const now = $derived(fromSignal(clock));
   const transport = $derived(fromSignal(session.transport));
@@ -46,6 +65,7 @@
 
   let barWidth = $state(0);
   let timeMode = $state<0 | 1 | 2>(0);
+  let stepIndex = $state(0);
 
   const measureBar: Attachment<HTMLElement> = (el) => {
     barWidth = el.clientWidth;
@@ -68,17 +88,33 @@
   const unlocks = $derived(t.audioBlocked && !t.muted);
   const muteLabel = $derived(unlocks ? 'Enable sound' : t.muted ? 'Unmute' : 'Mute');
   const inlineVolume = $derived(barWidth >= 560);
-  const showSpeed = $derived(t.rate !== 1 || speedPinned);
+  const speedRoom = $derived(barWidth >= (comparing ? SPEED_MIN_WIDTH_COMPARE : SPEED_MIN_WIDTH));
+  const showSpeed = $derived(speedPinned || t.rate !== 1 || speedRoom);
   const rateSliderVal = $derived(Math.round(t.rate * 20));
+  const syncMode = $derived(layout.current.syncMode);
+  const clockLetter = $derived(comparing ? (layout.current.tiles.find((tile) => tile.isClock)?.letter ?? null) : null);
+  const step = $derived(STEPS[stepIndex]!);
+
+  function setRate(rate: number): void {
+    const next = Math.round(Math.min(RATE_MAX, Math.max(RATE_MIN, rate)) * 20) / 20;
+    session.execute({ type: 'setRate', rate: next });
+    onFeedback?.(`Speed ${next}×`);
+  }
 
   function onSpeedWheel(event: WheelEvent): void {
     if (!event.deltaY) return;
     event.preventDefault();
-    const step = event.shiftKey ? 0.05 : 0.25;
-    const dir = event.deltaY < 0 ? 1 : -1;
-    const next = Math.round(Math.min(4, Math.max(0.25, t.rate + dir * step)) * 20) / 20;
-    session.execute({ type: 'setRate', rate: next });
-    onFeedback?.(`Speed ${next}×`);
+    setRate(t.rate + (event.deltaY < 0 ? 1 : -1) * (event.shiftKey ? RATE_FINE : 0.25));
+  }
+
+  function stepBy(dir: 1 | -1): void {
+    if (step.frames) session.execute({ type: 'step', frames: dir * step.frames });
+    else session.execute({ type: 'skip', seconds: dir * step.seconds });
+  }
+
+  function cycleStep(): void {
+    stepIndex = (stepIndex + 1) % STEPS.length;
+    onFeedback?.(`Step ${STEPS[stepIndex]!.name}`);
   }
 
   const timeText = $derived.by(() => {
@@ -95,12 +131,30 @@
   }
 </script>
 
+{#snippet stepBadge(reveal: string)}
+  <button
+    type="button"
+    data-step-badge
+    aria-label="Step size: {step.name} (click to change)"
+    title="Step size: {step.name} · click: 1f / 5f / 1s / 5s"
+    onclick={cycleStep}
+    class={[
+      'vpe-focus-ring absolute -top-[7px] left-1/2 z-[2] inline-flex h-[13px] -translate-x-1/2 cursor-pointer items-center',
+      'rounded-full border border-sep bg-bg px-1 font-mono text-[9px] leading-none text-dim tabular-nums',
+      'transition-opacity duration-150 hover:border-bd-active hover:text-fg focus-visible:opacity-100',
+      stepIndex === 0 ? ['opacity-0', reveal] : 'opacity-100',
+    ]}
+  >
+    {step.text}
+  </button>
+{/snippet}
+
 <div
   data-player-bar
   {@attach measureBar}
   class="box-border flex w-full min-w-0 flex-col gap-1 border-t border-divider bg-(--vpe-widget-bg,var(--vpe-bg)) px-2 pt-1 pb-[5px] font-sans text-fg"
 >
-  <SeekBar {session} {clock} />
+  <SeekBar {session} {clock} {preview} />
   <div data-bar-row class="flex h-[30px] min-w-0 items-center gap-1">
     {#if onToggleSidebar}
       <IconButton label={sidebarOpen ? 'Hide sidebar' : 'Show tools & folder'} pressed={sidebarOpen}
@@ -108,20 +162,26 @@
         <PanelLeft size={ICON_SIZE} />
       </IconButton>
     {/if}
-    <IconButton label="Previous frame"
-      oncontextmenu={(e) => { e.preventDefault(); onFeedback?.('Previous video in folder', 'Shift+P'); }}
-      onclick={() => { session.execute({ type: 'step', frames: -1 }); onFeedback?.('Previous frame', ','); }}>
-      <StepBack size={ICON_SIZE} />
-    </IconButton>
+    <span class="group/prev relative inline-flex shrink-0">
+      <IconButton label={stepIndex ? `Back ${step.name}` : 'Previous frame'}
+        oncontextmenu={(e) => { e.preventDefault(); onFeedback?.('Previous video in folder', 'Shift+P'); }}
+        onclick={() => { stepBy(-1); onFeedback?.(`Back ${step.name}`, ','); }}>
+        <StepBack size={ICON_SIZE} />
+      </IconButton>
+      {@render stepBadge('group-hover/prev:opacity-100 group-focus-within/prev:opacity-100')}
+    </span>
     <IconButton label={snap.playing ? 'Pause' : 'Play'}
       onclick={() => { session.execute({ type: 'togglePlay' }); onFeedback?.(snap.playing ? 'Paused' : 'Playing', 'Space'); }}>
       {#if snap.playing}<Pause size={ICON_SIZE} />{:else}<Play size={ICON_SIZE} />{/if}
     </IconButton>
-    <IconButton label="Next frame"
-      oncontextmenu={(e) => { e.preventDefault(); onFeedback?.('Next video in folder', 'Shift+N'); }}
-      onclick={() => { session.execute({ type: 'step', frames: 1 }); onFeedback?.('Next frame', '.'); }}>
-      <StepForward size={ICON_SIZE} />
-    </IconButton>
+    <span class="group/next relative inline-flex shrink-0">
+      <IconButton label={stepIndex ? `Forward ${step.name}` : 'Next frame'}
+        oncontextmenu={(e) => { e.preventDefault(); onFeedback?.('Next video in folder', 'Shift+N'); }}
+        onclick={() => { stepBy(1); onFeedback?.(`Forward ${step.name}`, '.'); }}>
+        <StepForward size={ICON_SIZE} />
+      </IconButton>
+      {@render stepBadge('group-hover/next:opacity-100 group-focus-within/next:opacity-100')}
+    </span>
 
     {#if inlineVolume}
       <div class="group/vol flex shrink-0 items-center">
@@ -150,6 +210,13 @@
       </Popover>
     {/if}
 
+    {#if comparing}
+      <IconButton label="Edit sync offsets" pressed={syncMode}
+        onclick={() => { session.execute({ type: 'toggleSyncMode' }); onFeedback?.(syncMode ? 'Offsets locked' : 'Edit sync offsets'); }}>
+        <SlidersHorizontal size={ICON_SIZE} />
+      </IconButton>
+    {/if}
+
     <button
       type="button"
       data-timecode
@@ -158,7 +225,7 @@
       onclick={cycleTimeMode}
       class="vpe-focus-ring inline-flex h-[30px] min-w-0 shrink cursor-pointer items-center truncate rounded-btn border-0 bg-transparent px-1.5 font-mono text-[12px] whitespace-nowrap text-fg tabular-nums hover:bg-hover"
     >
-      {timeText}
+      {#if clockLetter}<span data-clock-letter class="font-semibold text-dim">{`${clockLetter} `}</span>{/if}{timeText}
     </button>
 
     <span class="min-w-0 flex-1" aria-hidden="true"></span>
@@ -185,13 +252,12 @@
                 </button>
               {/if}
             </div>
-            <Slider label="Playback speed slider" min={5} max={80} step={1} value={rateSliderVal}
-              onChange={(v) => { const rate = v / 20; session.execute({ type: 'setRate', rate }); onFeedback?.(`Speed ${rate}×`); }} />
-            <div class="grid grid-cols-5 gap-1">
+            <div class="grid grid-cols-4 gap-1">
               {#each RATES as rate (rate)}
                 <button
                   type="button"
-                  onclick={() => { session.execute({ type: 'setRate', rate }); onFeedback?.(`Speed ${rate}×`); }}
+                  aria-pressed={t.rate === rate}
+                  onclick={() => setRate(rate)}
                   class={[
                     'vpe-focus-ring h-[22px] cursor-pointer rounded-btn border font-mono text-[10.5px] tabular-nums',
                     t.rate === rate ? 'border-bd-active bg-hover font-semibold text-fg' : 'border-bd-subtle bg-fill-subtle text-fg hover:bg-hover',
@@ -200,6 +266,18 @@
                   {rate}×
                 </button>
               {/each}
+            </div>
+            <div class="flex items-center gap-1">
+              <IconButton label="Slower" class="h-[24px] min-w-[24px] px-0" disabled={t.rate <= RATE_MIN}
+                onclick={() => setRate(t.rate - RATE_FINE)}>
+                <Minus size={12} />
+              </IconButton>
+              <Slider label="Playback speed slider" min={RATE_MIN * 20} max={RATE_MAX * 20} step={1} value={rateSliderVal}
+                onChange={(v) => setRate(v / 20)} />
+              <IconButton label="Faster" class="h-[24px] min-w-[24px] px-0" disabled={t.rate >= RATE_MAX}
+                onclick={() => setRate(t.rate + RATE_FINE)}>
+                <Plus size={12} />
+              </IconButton>
             </div>
           </div>
         </Popover>
