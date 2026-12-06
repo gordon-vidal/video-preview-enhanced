@@ -317,11 +317,11 @@ export class PlayerPanels {
     if (!this.page) return;
     this.slider?.drag?.stop();
     this.liveRate = null;
-    const nav = [...this.panel.querySelectorAll('[data-nav]')];
-    const fi = nav.indexOf(document.activeElement as Element);
+    const active = document.activeElement as HTMLElement | null;
+    const fi = active ? [...this.panel.querySelectorAll('[data-nav]')].indexOf(active) : -1;
     this.draw();
     const after = [...this.panel.querySelectorAll<HTMLElement>('[data-nav]')];
-    if (fi >= 0 && after.length) after[Math.min(fi, after.length - 1)].focus();
+    if (fi >= 0 && active && !after.includes(active) && after.length) after[Math.min(fi, after.length - 1)].focus();
     this.place();
     this.sync();
   }

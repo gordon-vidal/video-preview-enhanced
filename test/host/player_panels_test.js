@@ -1,6 +1,6 @@
 'use strict';
 // node test/run.js unit --grep player_panels: the ⚙ panel, its popovers and the shortcuts sheet
-// (media/ui/PlayerPanels.tsx) over the booted page: what a dispose ends.
+// (media/ui/PlayerPanels.tsx) over the booted page: what a dispose ends, and where focus stays on a refresh.
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { test, after } = require('node:test');
@@ -59,4 +59,43 @@ test('dispose with a speed peek pending hides the panel', () => {
   assert.equal(s.$('panel').hidden, true, 'the peek is gone');
   assert.equal(s.$('rate').getAttribute('aria-expanded'), 'false');
   assert.equal(s.$('panel').getAttribute('class').includes('fading'), false);
+});
+
+test('a refresh keeps focus on the focused control when it is still there, else on its position', (t) => {
+  const { createDom, Element, Node } = require('./fake-dom');
+  const { PlayerPanels } = require('../../media/dist/webview-ui');
+  const dom = createDom('<div id="bar"><button id="cog"></button><button id="info"></button></div><div id="panel" hidden></div><div id="sheet" hidden></div>');
+  const globals = { document: dom.doc, window: dom.win, Element, HTMLElement: Element, Node };
+  const saved = Object.fromEntries(Object.keys(globals).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
+  Object.assign(globalThis, globals);
+  const life = new AbortController();
+  t.after(() => {
+    life.abort();
+    for (const [k, d] of Object.entries(saved)) { if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; }
+  });
+  const { $, doc } = dom;
+  let tc = { mode: 'auto', maxBitrateMbps: 0, active: false, resolution: 0, defaultResolution: 0, sourceHeight: 1080 };
+  const noop = () => {};
+  const panels = PlayerPanels.create({
+    panel: $('panel'), sheet: $('sheet'), bar: $('bar'), buttons: { cog: $('cog'), info: $('info') }, signal: life.signal,
+    picture: require('../../media/picture'),
+    get: () => ({ rate: 1, jump: { arrow: 5, shift: 1, ctrl: 'frame' }, tracks: { audio: [] }, facts: { title: '', sub: '', rows: [] }, transcode: tc }),
+    act: { setTranscode: noop, setTranscodeMaxBitrate: noop, setTranscodeResolution: noop, saveTranscodeResolution: noop },
+  });
+  const button = (text) => $('panel').querySelectorAll('button').find((b) => b.textContent === text);
+  panels.show('transcode', $('cog'));
+  const kept = button('5 Mb/s');
+  kept.focus();
+  tc = { ...tc, active: true, resolution: 720 };
+  panels.refresh();
+  assert.ok($('panel').querySelector('[aria-label="Resolution for this video"]'), 'the resolution controls are inserted above');
+  assert.ok(doc.activeElement === kept, `focus stays on 5 Mb/s, not ${doc.activeElement.textContent}`);
+
+  const save = button('Save 720p as default');
+  save.focus();
+  const at = $('panel').querySelectorAll('[data-nav]').indexOf(save);
+  tc = { ...tc, defaultResolution: 720 };
+  panels.refresh();
+  assert.ok(!button('Save 720p as default'), 'saved: the button is gone');
+  assert.ok(doc.activeElement === $('panel').querySelectorAll('[data-nav]')[at], 'focus goes to the control at its place');
 });
