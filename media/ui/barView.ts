@@ -120,12 +120,14 @@ export const HOST_BAR: BarView = {
   picture: { mode: 'fit', title: 'Picture size: Fit. Click for Fill  Z', label: 'Picture size: Fit. Next: Fill' },
 };
 
+const seconds = (frame: number, fps: number): number => (fps > 0 ? frame / fps : 0);
+
 function timeReadout(f: BarFacts, at: number, fmt: BarFormat): { now: string; dur: string } {
   const fps = f.fps;
-  if (f.live) return { now: fmt.clock(at / fps), dur: '· LIVE' };
+  if (f.live) return { now: fmt.clock(seconds(at, fps)), dur: '· LIVE' };
   if (f.timeMode === 1 && fps) return { now: fmt.timecode(at, fps), dur: `/ ${fmt.timecode(f.maxFrame + 1, fps)}` };
   if (f.timeMode === 2) return { now: `frame ${at + 1}`, dur: `/ ${f.maxFrame + 1 || '?'}` };
-  return { now: fmt.clock(at / fps), dur: `/ ${fmt.clock(f.maxFrame / fps)}` };
+  return { now: fmt.clock(seconds(at, fps)), dur: `/ ${fmt.clock(seconds(f.maxFrame, fps))}` };
 }
 
 const toggle = (shown: boolean, on: boolean): BarToggle => ({ hidden: !shown, active: on, pressed: on });
@@ -153,12 +155,12 @@ export function sameControls(a: BarFacts, b: BarFacts): boolean {
 export function barFrame(f: BarFacts, dragFrame: number | null, fmt: BarFormat): Pick<BarView, 'seek' | 'time'> {
   const letter = f.tiles > 1 ? f.clockLetter : undefined;
   const at = dragFrame === null ? f.frame : Math.max(0, Math.min(f.maxFrame, dragFrame || 0));
-  const clockAt = fmt.clock(at / f.fps);
+  const clockAt = fmt.clock(seconds(at, f.fps));
   const { now, dur } = timeReadout(f, at, fmt);
   return {
     seek: {
       max: f.maxFrame, frame: f.frame, disabled: f.live,
-      valueText: formatSeekAria({ letter, timeText: clockAt, durText: fmt.clock(f.maxFrame / f.fps), frame: at }),
+      valueText: formatSeekAria({ letter, timeText: clockAt, durText: fmt.clock(seconds(f.maxFrame, f.fps)), frame: at }),
     },
     time: {
       letter: letter ? `${letter} ` : '', now, dur,

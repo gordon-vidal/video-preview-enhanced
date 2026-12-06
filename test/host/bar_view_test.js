@@ -23,8 +23,9 @@ const readout = (o) => { const { now, dur } = view(o).time; return { now, dur };
 test('the time readout: clock, timecode, frame number, and a live stream with no end', () => {
   assert.deepEqual(readout({ timeMode: 0 }), { now: 'c2', dur: '/ c10' });
   assert.deepEqual(readout({ timeMode: 1 }), { now: 'tc48@24', dur: '/ tc241@24' });
-  assert.deepEqual(readout({ timeMode: 1, fps: 0 }).dur.startsWith('/ c'), true, 'no timecode without a frame rate');
+  assert.deepEqual(readout({ timeMode: 1, fps: 0 }), { now: 'c0', dur: '/ c0' }, 'no timecode, and no time, without a frame rate');
   assert.deepEqual(readout({ timeMode: 2 }), { now: 'frame 49', dur: '/ 241' });
+  assert.deepEqual(readout({ timeMode: 2, maxFrame: -1 }), { now: 'frame 49', dur: '/ ?' }, 'no frame count yet');
   assert.deepEqual(readout({ timeMode: 1, live: true }), { now: 'c2', dur: '· LIVE' });
   assert.equal(view({}).time.label, 'Position c2, frame 49. Click to change the format.');
   assert.equal(view({ live: true }).seek.disabled, true, 'a live stream cannot be seeked');
