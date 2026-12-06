@@ -2,6 +2,7 @@
 // node test/run.js unit --grep compare_panels_ui: the Preact Compare panel and per-video page (media/ui/ComparePanels.tsx,
 // built into media/dist/webview-ui.js). They must render the DOM media/controls.js pages use (classes, roles, names) and
 // call the controller's actions; the Node fake DOM stands in for the browser.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
@@ -173,4 +174,4 @@ const byLabel = (root, label) => all(root, 'button').find((b) => b.getAttribute(
   host.querySelector('button.big').fire('click');
   assert.strictEqual(reached, 0);
 }
-console.log('compare_panels_ui ok');
+finish('compare_panels_ui ok');

@@ -3,6 +3,7 @@
 // encoder cannot make its first keyframe small (NVENC and the other GPU encoders; only x264 can), the host encodes the
 // target frame once more at half the width and height and sends it before the stream's own frames; it holds a GPU
 // encoder session, is skipped over the budget, and a seek or hide stops it. Without ffmpeg (fake processes).
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { EventEmitter } = require('events');
 const { PassThrough } = require('stream');
@@ -194,5 +195,5 @@ const sizeIn = (argv) => /scale\w*=(?:w=)?(\d+):(?:h=)?(\d+)/.exec(argv.join(' '
     assert.ok(f.logs.some((l) => /no quick picture \(no NVENC\)/.test(l)));
     f.s.dispose();
   }
-  console.log('paused quick: ok');
+  finish('paused quick: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

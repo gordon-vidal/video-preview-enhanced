@@ -2,6 +2,7 @@
 // node test/run.js unit --grep settings: src/settings.js with fake vscode / globalState (no VS Code):
 // playback-pref sanitising, workspace-vs-global write target, the globalState fallback when a write fails,
 // the broadcast that skips the sender, and config() / prefsOf() resolution (transcode precedence).
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { createSettings, sanitizePlaybackPrefs, PREFS } = require('../../src/settings');
 const transcodePolicy = require('../../src/transcode_policy');
@@ -158,5 +159,5 @@ const PB = 'videoPreviewEnhanced.playbackPrefs';
   const nogs = createSettings({ vscode: {}, getState: () => undefined, log() {}, transcodePolicy, pages: [] });
   assert.strictEqual(nogs.rememberPlaybackPrefs({ volume: 0.2 }, null), undefined);
 
-  console.log('settings tests passed');
+  finish('settings tests passed');
 })().catch((e) => { console.error(e); process.exit(1); });

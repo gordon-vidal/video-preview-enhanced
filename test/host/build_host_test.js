@@ -1,6 +1,7 @@
 'use strict';
 // node test/run.js unit --grep build_host: tools/build-host.js compiles src/ts to src/, removes generated files that
 // lost their source, and leaves hand-written ones alone.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -41,7 +42,7 @@ try {
   assert.deepStrictEqual(buildHost(root), []);
   assert.ok(fs.readFileSync(path.join(root, 'src/notices/spec.js'), 'utf8').startsWith(BANNER), 'a folder in src/ts gets its own');
   assert.deepStrictEqual(buildHost(root, { check: true }), []);
-  console.log('build host: ok');
+  finish('build host: ok');
 } finally {
   fs.rmSync(root, { recursive: true, force: true });
 }

@@ -1,5 +1,6 @@
 'use strict';
 
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const slowNotice = require('../../media/slow-notice');
@@ -59,5 +60,5 @@ for (const notice of [every, skip, auto, fast, setup]) {
   assert.ok(next.posted.some((message) => message.type === 'hideSlowPlaybackNotice'));
   for (const session of [first, existing, next]) session.panel.dispose();
   h.dispose();
-  console.log('slow playback notice: ok');
+  finish('slow playback notice: ok');
 })().catch((error) => { console.error(error); process.exit(1); });

@@ -1,4 +1,5 @@
 'use strict';
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { bind } = require('../../media/range-drag');
 
@@ -77,4 +78,4 @@ assert.equal(input.value, '1');
 input.disabled = true;
 assert.equal(send(input, 'pointerdown', 90), false);
 assert.equal(input.value, '1');
-console.log('Range drag passed');
+finish('Range drag passed');

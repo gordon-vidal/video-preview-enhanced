@@ -1,5 +1,6 @@
 'use strict';
 // Verifies package.json contributes.walkthroughs, media/walkthrough/*.md files, and src/walkthrough.js.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
@@ -106,4 +107,4 @@ for (const step of wt.steps) {
   assert.ok(!/undoDefault|VS Code's (own |built-in )?preview/i.test(step.description + md), `step ${step.id} never offers VS Code's own preview`);
 }
 
-console.log('walkthrough tests passed');
+finish('walkthrough tests passed');

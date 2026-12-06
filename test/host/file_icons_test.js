@@ -2,6 +2,7 @@
 // node test/host/file_icons_test.js: the "vpe-video" file-icon language is contributed without extensions or a
 // picker name, and files.associations (user level) get "*.ext": "vpe-video" only where missing, once,
 // removed again (only ours) when videoPreviewEnhanced.overrideFileIcons is turned off; .ts/.mts never touched.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const path = require('path');
 const fs = require('fs');
@@ -98,6 +99,6 @@ const toggle = async (x, on) => {
   x = await start({ assoc: {}, failWrite: true });
   assert.strictEqual(x.errors.length, 0);
 
-  console.log('file_icons_test: ok');
+  finish('file_icons_test: ok');
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

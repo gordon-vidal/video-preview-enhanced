@@ -8,6 +8,7 @@
 // The media (test/bitmapsubs/make_media.js) is made in the media dir when missing
 // (default: <tmp>/vpe-bitmapsubs); that needs ffmpeg with libx264 (VPE_FFMPEG or PATH).
 'use strict';
+const { finish } = require('../lib/finish');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -144,6 +145,6 @@ async function worker(kind, file) {
   let files = null;
   try { files = M.make(dir); } catch (e) { console.log(`  SKIP worker tests: no media in ${dir} and could not make it (${e.message.split('\n')[0]})`); }
   if (files) for (const k of ['pgs', 'dvd', 'dvb']) await worker(k, files[k]);
-  console.log(failed ? `\nBITMAPSUBS FAIL: ${failed} failed, ${passed} passed` : `\nBITMAPSUBS OK: ${passed} checks`);
+  finish(failed ? `\nBITMAPSUBS FAIL: ${failed} failed, ${passed} passed` : `\nBITMAPSUBS OK: ${passed} checks`);
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('EXC', e && e.stack || e); process.exit(1); });

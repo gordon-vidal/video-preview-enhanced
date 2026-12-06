@@ -3,6 +3,7 @@
 // WSL and remote windows: the download for the host with the build's label and why, a host without a download, the
 // install command per package manager, an ffmpeg found where it is only offered, a setting or download that does not
 // run, and no GPU re-test in remote windows. src/setup.js downloadItem builds the download entry.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { setupList, installCommand, noRemoteDownload } = require('../../src/setup-list');
 const { HostContext } = require('../../src/host-context');
@@ -119,4 +120,4 @@ const cases = {
 for (const [name, fn] of Object.entries(cases)) {
   try { fn(); } catch (e) { e.message = `${name}: ${e.message}`; throw e; }
 }
-console.log(`setup list: ${Object.keys(cases).length} cases ok`);
+finish(`setup list: ${Object.keys(cases).length} cases ok`);

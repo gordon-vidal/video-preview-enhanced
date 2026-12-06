@@ -3,6 +3,7 @@
 // (an Explorer multi-selection) become one compare. First the rules with fake timers, then the host with a fake
 // VS Code: a burst becomes one viewer in the first video's tab and the other tabs close; one video, or videos
 // a moment apart, are untouched; a capturing viewer takes them instead; the setting turns it off.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const path = require('path');
 const { BURST_WINDOW_MS, createBurst, leftoverTabs } = require('../../src/burst');
@@ -222,4 +223,4 @@ const { make } = require('../media/make_cases_media');
     await sleep(100);
     assert.deepStrictEqual([names(q1), names(q2)], [['s_h264.mp4'], ['rotated.mp4']], 'setting off: separate tabs');
   } finally { h2.dispose(); }
-})().then(() => { console.log('burst: ok'); process.exit(0); }, (e) => { console.error(e); process.exit(1); });
+})().then(() => { finish('burst: ok'); process.exit(0); }, (e) => { console.error(e); process.exit(1); });

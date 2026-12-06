@@ -2,6 +2,7 @@
 // node test/run.js unit --grep setup_guide: the setup guide's buttons, run as commands through the mock vscode
 // (src/extension.js setupNext, chooseTranscode): Next marks the step done and opens the next step this window
 // shows, Done closes the guide, and the Live transcode list saves the pick.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { load } = require('./mock_vscode');
 const walkthrough = require('../../src/walkthrough');
@@ -127,5 +128,5 @@ const walkthrough = require('../../src/walkthrough');
   }
 
   h.dispose();
-  console.log('setup guide commands: ok');
+  finish('setup guide commands: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

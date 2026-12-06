@@ -4,6 +4,7 @@
 //    nothing; a changed binary (size or time) or another path checks again; only working tools are stored.
 //  - probe() of the same file again is served from memory (a copy); a touched or changed file probes again.
 // With ffmpeg on PATH, also the real check and a real file; prints the times (docs/performance.md).
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -126,5 +127,5 @@ async function real() {
   await fakeBinaries();
   await coldChecksRunTogether();
   const r = await real();
-  console.log(`tools cache: ok${r ? ` (tool check ${r.coldMs.toFixed(0)} ms -> ${r.warmMs.toFixed(1)} ms cached; ffprobe ${r.probeMs.toFixed(0)} ms -> ${r.hitMs.toFixed(1)} ms cached)` : ''}`);
+  finish(`tools cache: ok${r ? ` (tool check ${r.coldMs.toFixed(0)} ms -> ${r.warmMs.toFixed(1)} ms cached; ffprobe ${r.probeMs.toFixed(0)} ms -> ${r.hitMs.toFixed(1)} ms cached)` : ''}`);
 })().catch((e) => { console.error(e); process.exit(1); });

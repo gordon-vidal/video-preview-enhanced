@@ -1,6 +1,7 @@
 'use strict';
 // node test/run.js unit --grep process_runner: src/process-runner.js outcomes with real children, and the spawn
 // options, stop stages and tree-kill commands it hands to the operating system.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { EventEmitter } = require('events');
 const path = require('path');
@@ -236,5 +237,5 @@ const cases = {
     console.error(`process runner: ${failed.length} of ${Object.keys(cases).length} failed`);
     process.exit(1);
   }
-  console.log(`process runner: ${Object.keys(cases).length} checks passed`);
+  finish(`process runner: ${Object.keys(cases).length} checks passed`);
 })();

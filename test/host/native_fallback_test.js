@@ -3,6 +3,7 @@
 // mpv-style: a GPU method that produces nothing is retried in software; when software
 // fails too, onFail hands the file to the built-in decoder. Also checks that a real
 // GPU-method run produces frames. Needs ffmpeg on PATH (skipped otherwise).
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -249,7 +250,7 @@ function play(tools, file, method, probed) {
   audioWithoutPicture();
   audioRate();
   const tools = await ff.locateTools('', '');
-  if (!tools) { console.log('native fallback: skipped (no ffmpeg on PATH)'); return; }
+  if (!tools) { finish('native fallback: skipped (no ffmpeg on PATH)'); return; }
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe_nfb_'));
   try {
     // Not a video: every method fails before the first frame.
@@ -271,6 +272,6 @@ function play(tools, file, method, probed) {
     assert.strictEqual(nd.lossy(), false, '1080p 8-bit 4:2:0 shown as is');
     nd.h = 720; nd.w = 1280;
     assert.strictEqual(nd.lossy(), true, 'scaled down');
-    console.log(`native fallback: ok (${method} played the probe clip)`);
+    finish(`native fallback: ok (${method} played the probe clip)`);
   } finally { fs.rmSync(work, { recursive: true, force: true }); }
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -3,6 +3,7 @@
 // the 32 GB values are the old fixed sizes, 8 GB gets less, a busy machine sizes from what is free;
 // the player's page gets them (cfg.engine.mem), VPE_TOTALMEM (tests, VPE_LOG only) emulates a machine,
 // and native ffmpeg's lookup + ffprobe start with the session (before the page's 'ready').
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -68,7 +69,7 @@ assert.strictEqual(mb.basisGB(0), null);
     assert.ok(/native ffmpeg:/.test(logOf(h)), 'auto: ffmpeg looked up with the session');
     await s.send({ type: 'ready' });
     await s.until((p) => p.some((m) => m.type === 'sessionState'), 15000);
-    console.log('membudget: ok');
+    finish('membudget: ok');
   } finally {
     fs.rmSync(file, { force: true });
   }

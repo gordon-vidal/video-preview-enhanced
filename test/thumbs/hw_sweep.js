@@ -11,6 +11,7 @@
 //
 //   node test/thumbs/hw_sweep.js
 'use strict';
+const { finish } = require('../lib/finish');
 const fs = require('fs');
 const path = require('path');
 const { Worker: WT } = require('worker_threads');
@@ -50,7 +51,7 @@ async function main() {
   const ok = [];
   const check = (name, cond, extra = '') => { ok.push(cond); console.log(`${cond ? 'PASS' : 'FAIL'} ${name}${extra ? ` (${extra})` : ''}`); };
   const file = require('../lib/gop_clip').make();
-  if (!file) { console.log('skip: no ffmpeg for the 10 s-GOP clip'); return; }
+  if (!file) { finish('skip: no ffmpeg for the 10 s-GOP clip'); return; }
 
   // Software reference: the same worker without hw.
   let w = openWorker(file, {});
@@ -117,7 +118,7 @@ async function main() {
   } finally { await w.close(); }
 
   const failed = ok.filter((x) => !x).length;
-  console.log(failed ? `${failed} FAILED` : `all ${ok.length} passed`);
+  finish(failed ? `${failed} FAILED` : `all ${ok.length} passed`);
   process.exit(failed ? 1 : 0);
 }
 

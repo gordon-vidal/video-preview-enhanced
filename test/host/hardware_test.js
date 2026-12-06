@@ -2,6 +2,7 @@
 // node test/host/hardware_test.js: GPU detection (src/hardware.js) with a faked command runner and a
 // faked process.platform: Windows CIM JSON (one GPU, a list, garbage, virtual adapters), Linux lspci,
 // macOS system_profiler, NVIDIA driver version conversion, encoder candidates and testEncoders results.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const path = require('path');
 
@@ -311,5 +312,5 @@ const realPlatform = process.platform;
   assert.ok(argsOf('h264_qsv').includes('nv12'), 'QSV takes nv12');
   assert.ok(argsOf('h264_nvenc').includes('yuv420p'));
   assert.deepStrictEqual(await hw.testEncoders('ffmpeg-x', []), {});
-  console.log('hardware: ok');
+  finish('hardware: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -1,5 +1,6 @@
 'use strict';
 // Unit tests for the pure helpers in media/inspect.js: node test/inspect/inspect_test.js
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const I = require('../../media/inspect.js');
 
@@ -101,4 +102,4 @@ t('HDR stats label', () => {
   }
 });
 
-console.log(`inspect: ${n} groups passed`);
+finish(`inspect: ${n} groups passed`);

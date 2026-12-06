@@ -3,6 +3,7 @@
 // (src/nativepts.js, src/native.js): stamp parsing, constant-rate slots for VFR / gaps / dropped pictures,
 // the frame header's src word, and real ffmpeg runs on generated clips (non-zero start, VFR, a seek that
 // lands on the following picture). Exact A-B export then accepts marks set on those pictures.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -379,7 +380,7 @@ async function mpegPsBackStep(tools) {
   filterRefused();
   refusal();
   const tools = await ff.locateTools('', '');
-  if (!tools || spawnSync(tools.ffmpeg, ['-version'], { windowsHide: true }).status !== 0) { console.log('nativepts: ok (real ffmpeg part skipped)'); return; }
+  if (!tools || spawnSync(tools.ffmpeg, ['-version'], { windowsHide: true }).status !== 0) { finish('nativepts: ok (real ffmpeg part skipped)'); return; }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-nativepts-'));
   // The stamped fixtures need `-fps_mode` and the metadata filter (ffmpeg 5.1+); older builds only run the unstamped path.
   const help = spawnSync(tools.ffmpeg, ['-h', 'filter=metadata'], { encoding: 'utf8', windowsHide: true }).stdout || '';
@@ -393,5 +394,5 @@ async function mpegPsBackStep(tools) {
     execFileSync(tools.ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=160x96:r=25:d=2', '-c:v', 'libx264', clip], { windowsHide: true });
     await unstamped(tools, clip);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-  console.log('nativepts: ok');
+  finish('nativepts: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

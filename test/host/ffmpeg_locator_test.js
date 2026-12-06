@@ -4,6 +4,7 @@
 // remembered pair, usual folders), no search past a broken explicit choice, folders someone else could swap never used
 // by themselves, the login shell only for WSL and remote windows and never in the way of tools(), refresh, events,
 // dispose, and VPE_FFMPEG_SEARCH=off.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -466,5 +467,5 @@ const cases = {
     console.error(`ffmpeg locator: ${failed.length} of ${Object.keys(cases).length} failed`);
     process.exit(1);
   }
-  console.log(`ffmpeg locator: ${Object.keys(cases).length} checks passed`);
+  finish(`ffmpeg locator: ${Object.keys(cases).length} checks passed`);
 })();

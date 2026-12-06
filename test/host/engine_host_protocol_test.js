@@ -1,6 +1,7 @@
 'use strict';
 // node test/run.js unit --grep engine_host_protocol: the messages media/engine.js sends the VS Code extension host
 // (docs/adr/0008-engine-host-and-byte-source.md), pinned as JSON so the host seam cannot change the wire protocol to src/.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
@@ -287,5 +288,5 @@ function setup(fields = {}) {
     assert.deepStrictEqual(sources.map((x) => x.closed), [true, true], 'every byte source is closed');
   }
 
-  console.log('engine_host_protocol_test: ok');
+  finish('engine_host_protocol_test: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

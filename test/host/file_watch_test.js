@@ -1,5 +1,6 @@
 'use strict';
 
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const path = require('node:path');
@@ -40,4 +41,4 @@ for (const cause of ['absolute event', 'missing folder', 'error']) {
   assert.equal(changes, 1, 'ignore events after closing');
   assert.equal(closes, 1, 'disposal is idempotent');
 }
-console.log('file watch checks passed');
+finish('file watch checks passed');

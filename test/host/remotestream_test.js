@@ -8,6 +8,7 @@
 //    ffmpeg only a few times; nothing runs after dispose; a failing GPU encoder falls back to libx264;
 //    the GPU encoder this machine's ffmpeg has (if any) streams in sync too.
 // The clips are decoded again with the ffmpeg on PATH; VPE_RS_FFMPEG=<ffmpeg> streams with another one.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -628,8 +629,8 @@ async function withFfmpeg(tools) {
   await probeFake();
   // VPE_RS_FFMPEG: another ffmpeg for the stream (e.g. one whose GPU encoder works with this driver).
   const tools = await ff.locateTools(process.env.VPE_RS_FFMPEG || '', '');
-  if (!tools) { console.log('remotestream_test: ok (unit only; no ffmpeg on PATH)'); return; }
+  if (!tools) { finish('remotestream_test: ok (unit only; no ffmpeg on PATH)'); return; }
   const out = await withFfmpeg(tools);
   console.log(JSON.stringify(out));
-  console.log('remotestream_test: ok');
+  finish('remotestream_test: ok');
 })().catch((e) => { console.error(e); process.exitCode = 1; }).finally(() => remoteAudio.close());

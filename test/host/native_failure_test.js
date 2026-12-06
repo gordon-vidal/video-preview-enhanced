@@ -2,6 +2,7 @@
 // node test/run.js unit --grep native_failure: native ffmpeg failing on a viewer's clip (src/unified-viewer.js
 // startNative onFail, src/extension.js nativeFailed): the clip plays in the page from then on, and only a file
 // ffmpeg ran on and rejected is remembered (decide.FAILED_KEY).
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { EventEmitter } = require('events');
 const fs = require('fs');
@@ -67,5 +68,5 @@ const { load } = require('./mock_vscode');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
-  console.log('native failure cache: ok');
+  finish('native failure cache: ok');
 })().catch((e) => { console.error(e); process.exitCode = 1; });

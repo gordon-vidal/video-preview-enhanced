@@ -3,6 +3,7 @@
 // simulated link in both directions, other messages do not, the window acts like SSH, a closed panel gets no late
 // message, and with the variable unset nothing is delayed. (The rules of the link itself: link_sim_test.js, on a
 // virtual clock.)
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { load } = require('./mock_vscode');
 const { make } = require('../media/make_cases_media');
@@ -99,5 +100,5 @@ async function openCompare(clip) {
       if (v === undefined) delete process.env[k]; else process.env[k] = v;
     }
   }
-  console.log('link_sim_wiring ok');
+  finish('link_sim_wiring ok');
 })().catch((e) => { console.error(e); process.exit(1); });

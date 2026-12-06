@@ -1,5 +1,6 @@
 'use strict';
 
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { configuration } = require('../../package.json').contributes;
 const { createSettings } = require('../../src/settings');
@@ -43,4 +44,4 @@ for (const [key, value] of Object.entries(expected)) {
 }
 assert.strictEqual(resolved.nativeMaxHeight, 1080, 'automatic native height uses the postMessage cap');
 
-console.log('settings defaults contract: ok');
+finish('settings defaults contract: ok');

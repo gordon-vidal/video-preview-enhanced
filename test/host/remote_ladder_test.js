@@ -3,6 +3,7 @@
 // mocked webview link samples, without ffmpeg (review 7): sound (raw PCM) counts against the link,
 // windows where the host mostly waited for ffmpeg don't count, the windows after a (re)start don't
 // count, the lowest tier is a floor with a notice (never a fallback), and recovery needs four good windows.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { RemoteStream, LINK_TIERS, PCM_KBPS } = require('../../src/remotestream');
 
@@ -190,4 +191,4 @@ assert.ok(PCM_KBPS === 1536, `PCM ${PCM_KBPS}`);
   assert.strictEqual(fit.h, 1080);
 }
 
-console.log('remote ladder: ok');
+finish('remote ladder: ok');

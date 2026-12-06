@@ -3,6 +3,7 @@
 // values from the standards: PQ (SMPTE ST 2084), HLG (BT.2100, BT.2408 reference white), BT.2020 ->
 // BT.709 / Display P3 primaries (derived here from the chromaticities), extended-range scaling
 // (1.0 = 203 nits), the extended sRGB encode, and the output decision.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const H = require('../../media/hdr');
 
@@ -131,4 +132,4 @@ assert.deepStrictEqual(H.dolbyVision({ profile: 5, compat: 0 }), { profile: 5, c
 assert.strictEqual(H.dolbyVision({ profile: 10, compat: 0 }).supported, false);
 assert.strictEqual(H.dolbyVision(null), null);
 
-console.log('hdr_math_test: ok');
+finish('hdr_math_test: ok');

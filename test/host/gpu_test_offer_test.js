@@ -3,6 +3,7 @@
 // NoticeCoordinator on a fake port and store: when playback is slow enough, copy and buttons, answers stored, once per
 // session, untrusted / remote / GPU decoding off / a running test / a test result / no ffmpeg / "Don't Show Again",
 // re-checked before it shows, waiting behind a notice of higher priority, and what each answer does.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { NoticeCoordinator } = require('../../src/notices/coordinator');
 const offer = require('../../src/notices/gpu-test-offer');
@@ -162,5 +163,5 @@ process.on('beforeExit', () => {
     try { await fn(); } catch (e) { e.message = `${name}: ${e.message}`; throw e; }
   }
   complete = true;
-  console.log(`gpu test offer: ${Object.keys(cases).length} cases ok`);
+  finish(`gpu test offer: ${Object.keys(cases).length} cases ok`);
 })().catch((e) => { console.error(e); process.exit(1); });

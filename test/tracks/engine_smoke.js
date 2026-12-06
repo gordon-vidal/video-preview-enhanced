@@ -5,6 +5,7 @@
 //
 //   node test/tracks/engine_smoke.js [media dir] [--pool] [--log]
 'use strict';
+const { finish } = require('../lib/finish');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -196,6 +197,6 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check(!logs.some((l) => /decode: A key frame is required/.test(l)), 'never feeds WebCodecs a non-IDR key frame');
   clearInterval(tick2);
   player.dispose();
-  console.log(failed ? `${failed} FAILED` : 'all passed');
+  finish(failed ? `${failed} FAILED` : 'all passed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log(`  FAIL ${e && e.stack || e}`); process.exit(1); });

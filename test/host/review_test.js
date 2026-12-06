@@ -1,6 +1,7 @@
 'use strict';
 // node test/host/review_test.js: tools/review.js --dry-run prints the right commands and launches nothing, on every
 // platform; the interactive menu is a pure state machine; the PowerShell wrapper still works on Windows.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -593,5 +594,5 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { retu
       await p.exited;
     }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-  console.log('review_test: ok');
+  finish('review_test: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

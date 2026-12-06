@@ -6,6 +6,7 @@
 // WSL and each remote host), earlier answers, the guards (again after the lookup), the wait for a background lookup,
 // and a late "Set up ffmpeg" that finds ffmpeg already set up or meets a disposed coordinator; a "missing" is looked
 // for again.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { NoticeCoordinator, SHOWING_BUDGET_MS } = require('../../src/notices/coordinator');
 const { FfmpegPrompt, promptText, LOCAL_KEY, HOSTS_KEY, HINT_KEY, SET_UP, NEVER } = require('../../src/notices/ffmpeg-prompt');
@@ -476,5 +477,5 @@ process.on('beforeExit', () => {
     try { await fn(); } catch (e) { e.message = `${name}: ${e.message}`; throw e; }
   }
   complete = true;
-  console.log(`ffmpeg prompt: ${Object.keys(cases).length} cases ok`);
+  finish(`ffmpeg prompt: ${Object.keys(cases).length} cases ok`);
 })().catch((e) => { console.error(e); process.exit(1); });

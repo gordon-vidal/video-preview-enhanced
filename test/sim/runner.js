@@ -1,4 +1,5 @@
 'use strict';
+const { finish } = require('../lib/finish');
 // The simulator's test runner: ok / FAIL / KNOWN per test (docs/TESTING.md "Known issues (quarantined)").
 
 /**
@@ -26,7 +27,7 @@ function createRunner(suite, known = {}) {
     }
   };
   const done = () => {
-    console.log(`${suite}: ${passed} passed, ${failed} failed${knownHits ? `, ${knownHits} known issues` : ''} (${Date.now() - T0} ms)`);
+    finish(`${suite}: ${passed} passed, ${failed} failed${knownHits ? `, ${knownHits} known issues` : ''} (${Date.now() - T0} ms)`);
     process.exit(failed ? 1 : 0);
   };
   return { test, done };

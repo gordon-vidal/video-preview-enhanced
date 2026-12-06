@@ -2,6 +2,7 @@
 // node test/run.js unit --grep driver_notice: src/notices/driver-notice.js, the notice shown when this ffmpeg's NVENC
 // needs a newer NVIDIA driver (maintainer decision 2026-11-27): its text, its buttons in order, what each button
 // does, and once per ffmpeg and driver (× included), through the NoticeCoordinator on a fake port and store.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const dn = require('../../src/notices/driver-notice');
 const { NoticeCoordinator } = require('../../src/notices/coordinator');
@@ -136,5 +137,5 @@ function make({ store = memoryStore(), remote } = {}) {
     t.shown[0].answer(undefined);
     await asking;
   }
-  console.log('driver_notice_test: ok');
+  finish('driver_notice_test: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

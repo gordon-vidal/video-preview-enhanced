@@ -3,6 +3,7 @@
 // clock: one notice on screen, priority then age, eligibility checked again before showing, "showing" ends on an
 // answer or after a budget of focused window only, a parked notice still takes its answer, re-asking replaces,
 // a late answer loses to a newer one, holds (the setup list, "Check Again"), dispose, and the VS Code port.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { NoticeCoordinator, VsCodeNotificationPort, SHOWING_BUDGET_MS } = require('../../src/notices/coordinator');
 const { fakeNoticePort, settle } = require('./fakes/notice-port');
@@ -306,5 +307,5 @@ process.on('beforeExit', () => {
     try { await fn(); } catch (e) { e.message = `${name}: ${e.message}`; throw e; }
   }
   complete = true;
-  console.log(`notice coordinator: ${Object.keys(cases).length} cases ok`);
+  finish(`notice coordinator: ${Object.keys(cases).length} cases ok`);
 })().catch((e) => { console.error(e); process.exit(1); });

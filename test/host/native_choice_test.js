@@ -3,6 +3,7 @@
 // to end with the mock vscode and a real ffmpeg (on PATH, or VPE_FFMPEG): with stored probe results the file goes to
 // native ffmpeg with the probed method; WSL plays native, SSH and containers stream (remoteStream auto) or stay
 // built-in (off); "Use full resolution" (pixel tools) switches the clip to the built-in decoder. Skipped without ffmpeg.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const path = require('path');
 const ff = require('../../src/ffmpeg');
@@ -13,7 +14,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 (async () => {
   const tools = await ff.locateTools(process.env.VPE_FFMPEG || '', '');
-  if (!tools) { console.log('native choice: skipped (no ffmpeg)'); return; }
+  if (!tools) { finish('native choice: skipped (no ffmpeg)'); return; }
   const settings = { 'videoPreviewEnhanced.ffmpegPath': tools.ffmpeg };
   const record = {
     fp: 'whatever', complete: true, ffmpeg: tools.version, ffmpegPath: tools.ffmpeg, gpus: [], at: 1, maxHeight: 1440,
@@ -65,5 +66,5 @@ ${log}`);
   delete settings['videoPreviewEnhanced.transcode'];
   delete settings['videoPreviewEnhanced.remoteStream'];
   await wait(10);
-  console.log('native choice: ok');
+  finish('native choice: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

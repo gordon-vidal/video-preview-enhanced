@@ -1,5 +1,6 @@
 'use strict';
 
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const fs = require('fs/promises');
 const os = require('os');
@@ -15,7 +16,7 @@ const probe = (file, args) => JSON.parse(run(ffprobe, [...args, '-of', 'json', f
 
 (async () => {
   if (spawnSync(ffmpeg, ['-version'], { windowsHide: true }).status !== 0) {
-    console.log('clip tracks: ffmpeg unavailable, skipping generated media');
+    finish('clip tracks: ffmpeg unavailable, skipping generated media');
     return;
   }
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'vpe-clip-tracks-'));
@@ -63,4 +64,5 @@ const probe = (file, args) => JSON.parse(run(ffprobe, [...args, '-of', 'json', f
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
+  finish('clip tracks: ok');
 })().catch((e) => { console.error(e); process.exitCode = 1; });

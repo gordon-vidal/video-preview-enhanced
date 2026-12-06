@@ -4,6 +4,7 @@
 // cancel paths, the zoomed grip rule, the button ignore list, the 300 ms release guard), the tiles' right-click
 // menu, the ⓘ details card and the move-arrow / hover helpers. Nothing decodes video; there is no layout, so every
 // rect comes from setRect.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 globalThis.VpeUi = require('../../media/ui-primitives');
 const T = require('../../media/player-ui-tiles');
@@ -576,4 +577,4 @@ test('boundary', () => {
   assert.ok(/\/\/ @ts-check/.test(src));
 });
 
-console.log(`player_ui_tiles_test: ${count} tests ok (${Date.now() - T0} ms)`);
+finish(`player_ui_tiles_test: ${count} tests ok (${Date.now() - T0} ms)`);

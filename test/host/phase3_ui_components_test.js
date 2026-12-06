@@ -2,6 +2,7 @@
 // node test/run.js unit --grep phase3_ui_components: the Preact Compare tile overlay (media/ui/TileOverlay.tsx) and the
 // Folder Rail list (media/ui/FolderRailList.tsx) from the built bundle, in the Node fake DOM. They must render the DOM
 // media/player-ui.js overlayHtml() and media/folder-rail.js render() build by hand (classes, data-* hooks, names).
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
@@ -202,3 +203,4 @@ const rail = (o) => ({ empty: null, rows: [], onRow: rec('row'), onEnter: rec('e
   assert.strictEqual(all(host, '.r-row').length, 2);
   assert.strictEqual(all(host, '.r-row.cur').length, 0);
 }
+finish('ui components: ok');

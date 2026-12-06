@@ -16,6 +16,7 @@
 //   frames on a generated 1080p H.264 clip with a 10 s GOP;
 // - native background sweeps decode on the GPU (preview method order), hover pictures and runs in software; a GPU
 //   failure falls back to software at once and the method is not tried again.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
@@ -552,5 +553,5 @@ function mk(o = {}) {
     } else console.log('skip: ffmpeg missing (GPU fallback)');
   }
 
-  console.log('seek_preview_pass_test: ok');
+  finish('seek_preview_pass_test: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

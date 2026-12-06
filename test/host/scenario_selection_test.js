@@ -1,5 +1,6 @@
 'use strict';
 
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
@@ -160,4 +161,5 @@ for (const completed of [[], [{ name: 'demo' }]]) {
   const report = { tests: [], unstarted };
   assert.deepEqual(selectScenarios(scenarios, null, null, rerunTargets(report)).map((s) => s.name), unstarted);
 }
+finish('scenario selection: ok');
 })();

@@ -1,4 +1,5 @@
 'use strict';
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const path = require('path');
 const { spawnSync } = require('child_process');
@@ -24,4 +25,4 @@ for (const args of [[], ['out', 'file', 'extra'], ['--unknown'], ['out', '--unkn
 const result = spawnSync(process.execPath, [script, '--plan', 'shots'], { encoding: 'utf8', windowsHide: true });
 assert.strictEqual(result.status, 0, result.stderr);
 assert.deepStrictEqual(JSON.parse(result.stdout), plan(['shots']));
-console.log('theme screenshots: parsing, themes and launch-free CLI plan passed');
+finish('theme screenshots: parsing, themes and launch-free CLI plan passed');

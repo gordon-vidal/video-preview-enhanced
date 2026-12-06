@@ -13,6 +13,7 @@
 //   request, one per slot, and the nearest picture comes at once;
 // - the nearer keyframe on either side is shown; after a rest the exact picture is asked for (cancelled by movement,
 //   not while dragging, busy or over budget); thumbhost's exact mode decodes the right frame of a 10 s-GOP clip.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
@@ -554,5 +555,5 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
     assert.ok(Math.abs(guess({ width: 1920, height: 1080 }, { native: true }) - 1920 * 1080 * 1e-6) < 1e-9, 'native, no source size');
   }
 
-  console.log('seek_preview_test: ok');
+  finish('seek_preview_test: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

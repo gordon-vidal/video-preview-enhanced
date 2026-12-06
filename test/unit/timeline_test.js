@@ -1,5 +1,6 @@
 'use strict';
 
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { timeline } = require('../../media/dist/playback-core');
 
@@ -118,4 +119,4 @@ for (const [tileFps, clockFps] of [[25, 25], [24, 60], [60, 24], [30, 25], [25, 
   assert.ok(Math.abs(timeline.tileFrameToSec(mapped.frame, 120, { unit: 'frames', v: 10 }) - 2) < 1e-9);
 }
 
-console.log('Timeline numbering, presentation, landing, cadence and Compare mapping agree');
+finish('Timeline numbering, presentation, landing, cadence and Compare mapping agree');

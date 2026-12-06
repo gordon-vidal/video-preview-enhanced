@@ -2,6 +2,7 @@
 // node test/host/native_loop_test.js: at the end of the file, native ffmpeg (src/native.js)
 // starts the ffmpeg for a loop from the start in advance; a seek to 0 takes it (no start-up),
 // its frames are the start's again; a seek elsewhere or dispose ends it. Needs ffmpeg on PATH.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const path = require('path');
 const ff = require('../../src/ffmpeg');
@@ -9,7 +10,7 @@ const { NativeDecoder } = require('../../src/native');
 
 (async () => {
   const tools = await ff.locateTools('', '');
-  if (!tools) { console.log('native loop: skipped (no ffmpeg on PATH)'); return; }
+  if (!tools) { finish('native loop: skipped (no ffmpeg on PATH)'); return; }
   const clip = path.join(__dirname, '..', '..', 'media', 'probe', 'h264_8_1080.mkv');
   const pr = await ff.probe(tools, clip);
   const logs = [];
@@ -47,5 +48,5 @@ const { NativeDecoder } = require('../../src/native');
   await new Promise((r) => setTimeout(r, 300));
   nd.prepareLoop();
   assert.ok(!nd.standby, 'nothing after dispose');
-  console.log(`native loop: ok (${n} frames twice)`);
+  finish(`native loop: ok (${n} frames twice)`);
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -3,6 +3,7 @@
 // reaches inspection, HLS planning and range reads; an abort settles them at once with an AbortError; no
 // 'abort' listener stays on a shared signal; and ffmpeg asks for certificate checks (-tls_verify 1) on https://.
 // Local servers only (127.0.0.1); the HTTPS part also needs ffprobe/ffmpeg and openssl and is skipped without them.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const http = require('http');
 const https = require('https');
@@ -337,5 +338,5 @@ function countedSignal() {
   } else console.log('urlsource_abort_test: ffprobe/openssl not found, the HTTPS check is skipped');
 
   assert.deepStrictEqual(warnings.filter((w) => /MaxListeners/.test(w.name)), [], 'no MaxListenersExceededWarning');
-  console.log(`urlsource_abort_test: ${passed} ok`);
+  finish(`urlsource_abort_test: ${passed} ok`);
 })().catch((e) => { console.error(e); process.exit(1); });

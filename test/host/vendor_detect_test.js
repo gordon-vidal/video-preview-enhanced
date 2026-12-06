@@ -3,6 +3,7 @@
 // Windows) runs only when no stored record exists, the stored one is older than 30 days, or a method
 // guessed from it produced no picture (src/native.js onGuessFailed); otherwise the stored GPUs choose
 // ffmpeg's method with nothing started. Mock vscode, ffmpeg on PATH (or VPE_FFMPEG); skipped without.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const os = require('os');
 const path = require('path');
@@ -25,7 +26,7 @@ native.onGuessFailed = (fn) => { guessFailed = fn; realOn(fn); };
 
 (async () => {
   const tools = await ff.locateTools(process.env.VPE_FFMPEG || '', '');
-  if (!tools) { console.log('vendor detect: skipped (no ffmpeg)'); return; }
+  if (!tools) { finish('vendor detect: skipped (no ffmpeg)'); return; }
   const settings = { 'videoPreviewEnhanced.ffmpegPath': tools.ffmpeg };
   /** Opens the clip in a fresh window whose globalState holds `stored`; returns the detections it started. */
   const session = async (stored, between) => {
@@ -76,5 +77,5 @@ native.onGuessFailed = (fn) => { guessFailed = fn; realOn(fn); };
   assert.deepStrictEqual(r.stored, old, 'a failed detection replaced the stored GPUs');
   r = await session(null);
   assert.strictEqual(r.stored, undefined, 'a failed detection was stored as "no GPU"');
-  console.log('vendor detect: ok (recent record: no detection; none, 40 days old, no time, a failed guess: detected; a failed detection: not stored)');
+  finish('vendor detect: ok (recent record: no detection; none, 40 days old, no time, a failed guess: detected; a failed detection: not stored)');
 })().catch((e) => { console.error(e); process.exit(1); });

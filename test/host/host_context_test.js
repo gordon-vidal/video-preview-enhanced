@@ -1,6 +1,7 @@
 'use strict';
 // node test/run.js unit --grep host_context: src/host-context.js, where the extension host runs: its kind, the label
 // users read, and the per-host globalState keys, byte for byte as earlier versions stored them.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { HostContext, MANAGED_KEY, FOUND_KEY } = require('../../src/host-context');
 
@@ -82,5 +83,5 @@ const cases = {
     console.error(`host context: ${failed.length} of ${Object.keys(cases).length} failed`);
     process.exit(1);
   }
-  console.log(`host context: ${Object.keys(cases).length} checks passed`);
+  finish(`host context: ${Object.keys(cases).length} checks passed`);
 })();

@@ -3,6 +3,7 @@
 // (media/session/PageMediaEngineAdapter.ts) under a real SessionController. Each session change the page's playback
 // path must hear becomes one pending commit of the right kind; decoder events never come back as commands; the sound
 // reaches the page once per change; paused frames ride on the commit, not on a second decoder call.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { PageMediaEngineAdapter, PageSession, SessionController, VsCodeHostAdapter } = require('../../media/dist/session-core');
 const { createVirtualClock } = require('../lib/virtual-clock');
@@ -181,6 +182,6 @@ test("page session: a wait seen at a frame's time shows the ring from that time"
     console.error(`${failed} of ${cases.length} engine bridge cases failed`);
     process.exitCode = 1;
   } else {
-    console.log(`page_media_engine_adapter: ${cases.length} cases passed`);
+    finish(`page_media_engine_adapter: ${cases.length} cases passed`);
   }
 })();

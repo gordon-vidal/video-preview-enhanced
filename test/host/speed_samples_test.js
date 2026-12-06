@@ -2,6 +2,7 @@
 // node test/run.js unit --grep speed_samples: the extension side of the built-in speed samples (src/extension.js
 // with the mock vscode): speeds stored per class, garbage from the page ignored, and no slow-playback notification
 // on top of the "no ffmpeg" prompt (it already asks on every open; the player's status offers "Set up ffmpeg").
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const path = require('path');
 const { SET_UP } = require('../../src/notices/ffmpeg-prompt');
@@ -49,5 +50,5 @@ async function session({ remote } = {}) {
   assert.deepStrictEqual(shown, []);
   s.panel.dispose(); h.dispose();
   assert.strictEqual(h.context.globalState.get('videoPreviewEnhanced.builtinSpeed'), undefined, 'nothing stored from garbage');
-  console.log('speed samples: ok');
+  finish('speed samples: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

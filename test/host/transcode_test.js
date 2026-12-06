@@ -2,6 +2,7 @@
 // node test/host/transcode_test.js: pure unit tests for Live transcode (ADR 0002):
 // pipeline args, capped VBR, SPS profile/level parsing, hardware-first/software-last probe,
 // NVIDIA driver mismatch detection, setting migration, remote H.264 rules, and local stall policy.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { EventEmitter } = require('events');
 const path = require('path');
@@ -972,5 +973,5 @@ assert.deepStrictEqual(probe.platformEncoders('linux'), ['h264_nvenc', 'h264_vaa
     }
   }
 
-  console.log('transcode_test: ok');
+  finish('transcode_test: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -1,4 +1,6 @@
 'use strict';
+const noVideo = require('../lib/no_video_guard').guardNoVideo();
+const { finish } = require('../lib/finish');
 const { transport } = require('../../media/dist/playback-core');
 // Millisecond tests for the webview UI controller (media/player-ui.js): its pure helpers (keys, bar buttons, step
 // buttons, A–B pins, time readout, Picture size, context menu, Folder Rail, Spotlight splitter / Split Wipe divider),
@@ -20,7 +22,6 @@ const { createPageSession } = require('./fakes/page-session');
 const Session = require('../../media/dist/session-core');
 const { buildMockupHtml, SCENARIOS } = require('../../tools/mockup/render');
 
-const T0 = Date.now();
 const ROOT = path.join(__dirname, '..', '..');
 // ---- 1. keyCommand: one key table for the player, Compare and create() ----
 {
@@ -2884,7 +2885,6 @@ async function phase34() {
   }
 }
 phase34().then(() => {
-  const ms = Date.now() - T0;
-  assert.ok(ms < 5000, `the UI seam is checked in milliseconds, not by playing video (${ms} ms)`);
-  console.log(`player_ui_test: ok (${ms} ms, no video decoded)`);
+  const ms = noVideo.assertNoVideo('the UI seam is checked without playing video');
+  finish(`player_ui_test: ok (${ms} ms, no video decoded)`);
 }, (e) => { console.error(e); process.exit(1); });

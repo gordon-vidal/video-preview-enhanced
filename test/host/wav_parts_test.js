@@ -1,6 +1,7 @@
 'use strict';
 // node test/host/wav_parts_test.js <mjpeg_pcm.avi>...: the MJPEG AVI sound read in parts (src/avi.js pcmWavParts)
 // joins up to exactly readPcmAsWav's WAV (review 1 #18). The viewer plays MJPEG AVI through the built-in decoder.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const path = require('path');
 const avi = require('../../src/avi');
@@ -18,4 +19,5 @@ const avi = require('../../src/avi');
     }
     console.log(`${path.basename(f)}: ${(whole.length / 1e6).toFixed(1)} MB WAV joins up from its parts: ok`);
   }
+  finish(`wav parts: ${process.argv.length - 2} files`);
 })().catch((e) => { console.error(e); process.exit(1); });

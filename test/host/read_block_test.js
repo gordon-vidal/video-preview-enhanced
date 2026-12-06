@@ -1,5 +1,6 @@
 'use strict';
 
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { serveBlock, isValidRange, readFileBlock } = require('../../src/read-block');
 
@@ -110,7 +111,7 @@ async function invalidRequests() {
   validRanges();
   await fileBlocks();
   await invalidRequests();
-  console.log('readBlock: lifecycle, range and file-block tests passed');
+  finish('readBlock: lifecycle, range and file-block tests passed');
 })().catch((error) => {
   console.error(error);
   process.exitCode = 1;

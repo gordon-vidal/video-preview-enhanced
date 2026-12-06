@@ -2,11 +2,13 @@
 // node test/host/native_hidden_test.js: a hidden tab stops native ffmpeg (src/native.js) and the remote
 // stream (src/remotestream.js): the decoding process, the standby for a loop and the frames waiting in
 // the host go; the page's re-seek on show starts ffmpeg again and frames flow. Needs ffmpeg on PATH.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const path = require('path');
 const ff = require('../../src/ffmpeg');
 const { NativeDecoder } = require('../../src/native');
 const { RemoteStream } = require('../../src/remotestream');
+const { make } = require('../media/make_cases_media');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(ready, why, ms = 10000) {
@@ -59,7 +61,10 @@ async function remote(tools, clip, pr) {
     tools, file: clip, probed: pr, maxHeight: 180, log: (m) => logs.push(m), onFail: (e) => { throw new Error(e); },
     post: (m) => {
       if (m.type === 'seeked' && m.gen === st.gen) setImmediate(() => rs.handle({ type: 'more', gen: st.gen, limit: 1 << 20 }));
-      if (m.type === 'batch' && m.gen === st.gen) st.video += m.video.length;
+      if (m.type !== 'batch' || m.gen !== st.gen) return;
+      st.video += m.video.length;
+      // A batch can carry only sound: ask again, as the page does, until pictures come.
+      if (!m.video.length && !m.eof) setImmediate(() => rs.handle({ type: 'more', gen: st.gen, limit: 1 << 20 }));
     },
   });
   await rs.handle({ type: 'open' });
@@ -80,10 +85,13 @@ async function remote(tools, clip, pr) {
 
 (async () => {
   const tools = await ff.locateTools('', '');
-  if (!tools) { console.log('native hidden: skipped (no ffmpeg on PATH)'); return; }
+  if (!tools) { finish('native hidden: skipped (no ffmpeg on PATH)'); return; }
   const clip = path.join(__dirname, '..', '..', 'media', 'probe', 'h264_8_1080.mkv');
   const pr = await ff.probe(tools, clip);
   await native(tools, clip, pr);
-  await remote(tools, clip, pr);
-  console.log('native hidden: ok (native and remote stream stop while hidden, resume on the re-seek)');
+  // Longer than the stream's 2 s queue: ffmpeg is still running (held back) when the tab hides.
+  const long = make('long_20s.mp4');
+  assert.ok(long, 'test/media/cases/long_20s.mp4');
+  await remote(tools, long, await ff.probe(tools, long));
+  finish('native hidden: ok (native and remote stream stop while hidden, resume on the re-seek)');
 })().catch((e) => { console.error(e); process.exit(1); });

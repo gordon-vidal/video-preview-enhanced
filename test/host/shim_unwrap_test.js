@@ -2,6 +2,7 @@
 // node test/run.js unit --grep shim: Chocolatey and Scoop launchers are replaced by the real ffmpeg (src/ffmpeg.js
 // unwrapShim). They don't forward pipe:3 / pipe:4, so the native decoder got "Bad file descriptor".
 // Folders are built in a temp dir; the platform is passed in, so this runs on any OS.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -56,7 +57,7 @@ try {
   const choExe2 = path.join(root, 'ProgramData', 'Chocolatey', 'bin', 'ffmpeg.exe');
   assert.strictEqual(unwrapShim(choExe2, 'linux'), choExe2, 'not Windows');
   assert.strictEqual(unwrapShim('ffmpeg', 'win32'), 'ffmpeg', 'bare command name');
-  console.log('shim unwrap: ok');
+  finish('shim unwrap: ok');
 } finally {
   fs.rmSync(root, { recursive: true, force: true });
 }

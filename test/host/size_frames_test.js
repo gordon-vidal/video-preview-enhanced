@@ -3,6 +3,7 @@
 // vscode and a real ffmpeg on PATH or VPE_FFMPEG): on (default), a 4K file shown in a 1600x900 tile gets 1600x900
 // frames over the frame server; off, it gets the automatic cap (3840x2160 for 4K30); a number in nativeMaxHeight wins
 // either way. Skipped without ffmpeg.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const http = require('http');
 const path = require('path');
@@ -14,7 +15,7 @@ const origin = 'vscode-webview://size-frames-test';
 
 (async () => {
   const tools = await ff.locateTools(process.env.VPE_FFMPEG || '', '');
-  if (!tools) { console.log('size frames to view: skipped (no ffmpeg)'); return; }
+  if (!tools) { finish('size frames to view: skipped (no ffmpeg)'); return; }
   const record = {
     fp: 'whatever', complete: true, ffmpeg: tools.version, ffmpegPath: tools.ffmpeg, gpus: [], at: 1, maxHeight: 2160,
     results: { 'hevc/10/2160': { method: 'none', fps: 140, realtimeFactor: 4.6, sw: 140, tried: [{ method: 'none', ok: true, fps: 140 }] } },
@@ -47,5 +48,5 @@ const origin = 'vscode-webview://size-frames-test';
   assert.strictEqual(await frames({ 'videoPreviewEnhanced.sizeFramesToView': false }), '3840x2160', 'off: the automatic cap (2160p for 4K30)');
   assert.strictEqual(await frames({ 'videoPreviewEnhanced.sizeFramesToView': false, 'videoPreviewEnhanced.nativeMaxHeight': 1440 }), '2560x1440', 'off: a number wins');
   assert.strictEqual(await frames({ 'videoPreviewEnhanced.sizeFramesToView': true, 'videoPreviewEnhanced.nativeMaxHeight': 2160 }), '3840x2160', 'on: a number wins too');
-  console.log('size frames to view: ok');
+  finish('size frames to view: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

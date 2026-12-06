@@ -5,6 +5,7 @@
 // targets on a keyframe, just before and after one, between two frames, and a variable-frame-rate clip. Measured by
 // what ffmpeg reads for the stream's own command (video packets demuxed before the first frame out) and by the number
 // each frame shows in its picture.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -105,4 +106,4 @@ function numberIn(h264) {
       console.log(`seek_keyframe: ${c.name}: ${cases.length} starts on the exact frame, none decoding the GOP before its keyframe`);
     }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-})().then(() => console.log('seek_keyframe_test ok'), (e) => { console.error(e); process.exit(1); });
+})().then(() => finish('seek_keyframe_test ok'), (e) => { console.error(e); process.exit(1); });

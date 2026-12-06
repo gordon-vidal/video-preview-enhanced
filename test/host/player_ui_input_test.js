@@ -1,4 +1,6 @@
 'use strict';
+const noVideo = require('../lib/no_video_guard').guardNoVideo();
+const { finish } = require('../lib/finish');
 const { transport } = require('../../media/dist/playback-core');
 // Millisecond tests for the shared input interactions (media/player-ui-input.js) on the strict fake DOM
 // (test/host/fake-dom.js): seek hover tip, stage wheel step / Ctrl+wheel zoom / drag to pan, fullscreen idle bar,
@@ -10,7 +12,6 @@ const path = require('path');
 const I = require('../../media/player-ui-input');
 const { createDom } = require('./fake-dom');
 
-const T0 = Date.now();
 const fireTimer = (win, id) => { const t = win.timers[id - 1]; assert.ok(t, `timer ${id} is pending`); win.timers[id - 1] = null; t.fn(); };
 const pending = (win) => win.timers.filter(Boolean).length;
 
@@ -369,6 +370,5 @@ const pending = (win) => win.timers.filter(Boolean).length;
   assert.strictEqual(input.listenerCount('keydown'), 0);
 }
 
-const ms = Date.now() - T0;
-assert.ok(ms < 5000, `input interactions are checked in milliseconds (${ms} ms)`);
-console.log(`player_ui_input_test: ok (${ms} ms, no video decoded)`);
+const ms = noVideo.assertNoVideo('input interactions are checked without playing video');
+finish(`player_ui_input_test: ok (${ms} ms, no video decoded)`);

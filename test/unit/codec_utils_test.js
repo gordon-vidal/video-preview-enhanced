@@ -1,5 +1,6 @@
 'use strict';
 
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { toWebAudio, h264Config, hdrLabel, speedText, measureRate, snapRate, nv12ToI420 } =
   require('../../media/codec-utils');
@@ -53,4 +54,4 @@ const { data, layout } = nv12ToI420(src, [{ offset: 1, stride: 4 }, { offset: 14
 assert.deepStrictEqual([...data], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 20, 21, 22, 23]);
 assert.deepStrictEqual(layout, [{ offset: 0, stride: 3 }, { offset: 9, stride: 2 }, { offset: 13, stride: 2 }]);
 
-console.log('codec_utils_test: ok');
+finish('codec_utils_test: ok');

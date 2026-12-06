@@ -1,5 +1,6 @@
 'use strict';
 
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const fs = require('fs/promises');
 const os = require('os');
@@ -15,7 +16,7 @@ const hashes = (file) => run(['-i', file, '-an', '-fps_mode', 'passthrough', '-f
 
 (async () => {
   if (spawnSync(ffmpeg, ['-version'], { windowsHide: true }).status !== 0) {
-    console.log('open GOP: ffmpeg unavailable, skipping generated media');
+    finish('open GOP: ffmpeg unavailable, skipping generated media');
     return;
   }
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'vpe-clip-gop-'));
@@ -34,4 +35,5 @@ const hashes = (file) => run(['-i', file, '-an', '-fps_mode', 'passthrough', '-f
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
+  finish('open GOP: ok');
 })().catch((e) => { console.error(e); process.exitCode = 1; });

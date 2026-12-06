@@ -1,5 +1,6 @@
 // @ts-check
 'use strict';
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const VpeUi = require('../../media/ui-primitives');
 const { createDom } = require('./fake-dom');
@@ -129,4 +130,4 @@ const { createDom } = require('./fake-dom');
   assert.strictEqual(picked, 'spotlight');
 }
 
-console.log('ui_primitives: ok');
+finish('ui_primitives: ok');

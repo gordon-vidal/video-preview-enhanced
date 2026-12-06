@@ -5,6 +5,7 @@
  * (default: $TS_WAV_DIR or skip) for listening. Exit code 1 on any failure.
  */
 'use strict';
+const { finish } = require('../lib/finish');
 const fs = require('fs');
 const path = require('path');
 const TimeStretch = require('../../media/timestretch.js');
@@ -274,5 +275,5 @@ if (wavDir) {
   console.log(`wrote WAVs to ${wavDir}`);
 }
 
-console.log(failures ? `\n${failures} FAILED` : '\nall passed');
+finish(failures ? `\n${failures} FAILED` : '\nall passed');
 process.exit(failures ? 1 : 0);
