@@ -78,10 +78,6 @@ const ROW_PX = 25; // must match folder-rail.css: 24 px rows + 1 px gap
 const EMPTY_LISTING: Listing = { gen: 0, crumb: '', entries: [], current: null, error: null };
 const NO_MEMBERS: ReadonlySet<string> = new Set();
 
-/**
- * The Folder Rail's rows and rules, without a document: the listing the host sent, the filter, the cursor, Compare
- * membership, and what each intent asks of the host. The view renders `view` and reports intents.
- */
 export class FolderRail {
   private readonly port: IFolderRailPort;
   private readonly deps: FolderRailDeps;
@@ -199,7 +195,6 @@ export class FolderRail {
     return { open: this.isOpen.peek(), width: this.widthPx.peek(), filter: this.filterText.peek(), onEnd: this.deps.onEnd() };
   }
 
-  /** The rail as the previous video left it. */
   adopt(carry: { readonly [key: string]: unknown } | null | undefined): void {
     if (!carry) return;
     batch(() => {
@@ -214,7 +209,6 @@ export class FolderRail {
     this.port.neighbour(direction, auto, this.carry());
   }
 
-  /** A click, Enter or the filter's Enter on a row. */
   activate(id: string): void {
     const e = this.entryShown(id);
     if (!e) return;
@@ -225,7 +219,6 @@ export class FolderRail {
     this.port.activate(gen, id, this.carry());
   }
 
-  /** A row's Compare button. */
   compareRow(id: string): void {
     const e = this.entryShown(id);
     if (!e) return;
@@ -233,7 +226,7 @@ export class FolderRail {
     else this.port.compare(this.listing.peek().gen, id, this.deps.time());
   }
 
-  /** D on the cursor row; false when D means nothing there. */
+  /** False when D means nothing on the cursor row. */
   compareCursor(): boolean {
     const id = this.cursorId.peek();
     const e = id ? this.entryShown(id) : null;
@@ -243,7 +236,7 @@ export class FolderRail {
     return false;
   }
 
-  /** Backspace: the parent folder, filtered out or not. */
+  /** The parent folder, also when the filter hides its row. */
   browseUp(): void {
     const l = this.listing.peek();
     const up = l.entries.find((x) => x.kind === 'up');
@@ -265,7 +258,6 @@ export class FolderRail {
     this.cursorId.value = ids[Math.max(0, Math.min(ids.length - 1, i))] ?? null;
   }
 
-  /** The list got focus: the playing row, else the first. */
   focusCursor(): void {
     if (this.cursorId.peek()) return;
     const current = this.listing.peek().current;

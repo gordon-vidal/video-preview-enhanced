@@ -1,5 +1,4 @@
 import type { FolderRail, FolderRailState as RailState } from '../session/FolderRail';
-import type { FolderRailCarry } from '../session/FolderRailWire';
 import { hideTopLayer, positionAnchored, positionAtPoint, showTopLayer } from './floating';
 import { railRowDomId, renderFolderRailList, unmountFolderRailList } from './FolderRailList';
 
@@ -17,7 +16,6 @@ export interface EdgeProbe {
   readonly idle: boolean;
 }
 
-/** The pointer is in the strip at the stage's right edge where the closed rail's tab shows. */
 export function nearEdge(s: EdgeProbe): boolean {
   return !s.open && !s.buttons && !s.overScopes && !s.panning && !s.idle && s.x >= s.right - EDGE_PX && s.x <= s.right;
 }
@@ -75,10 +73,7 @@ const rectOf = (el: Element): Rect4 => {
   return [r.left, r.top, r.width, r.height];
 };
 
-/**
- * The Folder Rail on the page's markup (src/folder-rail-html.js): renders the session's FolderRail and reports what
- * the user does to it. Everything it binds ends with `signal`.
- */
+/** Everything it binds, draws or captures ends with `signal`. */
 export class FolderRailView {
   private readonly el: Parts;
   private readonly rail: FolderRail;
@@ -138,11 +133,9 @@ export class FolderRailView {
   close(): void { this.setOpen(false, { refocus: true }); }
   toggle(): void { const on = !this.rail.isOpenNow; this.setOpen(on, { focus: on }); }
   go(direction: 1 | -1, auto = false): void { this.rail.go(direction, auto); }
-  carry(): FolderRailCarry { return this.rail.carry(); }
   adopt(carry: { readonly [key: string]: unknown } | null | undefined): void { this.rail.adopt(carry); }
   setCompare(on: boolean): void { this.rail.setCompare(!!on); }
 
-  /** A `{ type: 'rail' }` host message. */
   onMessage(message: unknown): void {
     const event = this.rail.receiveMessage(message);
     if (event?.type === 'list' && !this.rail.cursor && this.rail.current) {
@@ -490,7 +483,6 @@ export class FolderRailView {
     if (seam !== this.nearSeam) { this.nearSeam = seam; e.rail.classList.toggle('near-seam', seam); }
   }
 
-  /** False when no drag was going on. */
   private endDrag(): boolean {
     const drag = this.drag;
     if (!drag) return false;
