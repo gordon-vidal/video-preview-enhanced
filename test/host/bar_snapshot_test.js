@@ -3,6 +3,7 @@
 // then the bar after each public action (clicks, keys, drags, host messages, decoder frames), single and Compare.
 // `UPDATE_SNAPSHOT=1` rewrites the stored snapshot; a change to it is a visible change and needs the maintainer's
 // approval (AGENTS.md, docs/DESIGN.md).
+const { routeHostMessage } = require('../../media/dist/session-core');
 const { finish } = require('../lib/finish');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -62,10 +63,10 @@ function viewer(t, tiles, o = {}) {
     transport, doc, win, engine, host, widgets: { ...widgets(), VpeRangeDrag: require('../../media/range-drag') }, stateApi: require('../../media/player-state'), session, plan: session, platform,
     initial: { tiles, layout: 'grid' }, prefs: { muted: false }, tickMs: 0,
   });
-  host.connect((m) => VpePlayerUi.routeHostMessage(m, { platform, session, view: ui }));
+  host.connect((m) => routeHostMessage(m, { platform, session, view: ui }));
   ui.render();
-  if (o.rail !== false) VpePlayerUi.routeHostMessage({ type: 'rail', op: 'pos', index: 0, count: 4 }, { platform, session, view: ui });
-  const fromHost = (m) => VpePlayerUi.routeHostMessage(m, { platform, session, view: ui });
+  if (o.rail !== false) routeHostMessage({ type: 'rail', op: 'pos', index: 0, count: 4 }, { platform, session, view: ui });
+  const fromHost = (m) => routeHostMessage(m, { platform, session, view: ui });
   return { ...dom, ui, host, fromHost };
 }
 

@@ -460,7 +460,7 @@ ${inlinedScripts}
   const ui$ = view$.api;
   engine.unlockAudio = () => ui$.onAudioBlocked('clip-0', false);
   const fromHost = (/** @type {any} */ m) =>
-    globalThis.VpePlayerUi.routeHostMessage(m, { platform: platform$, session: session$, view: ui$ });
+    globalThis.VpeSession.routeHostMessage(m, { platform: platform$, session: session$, view: ui$ });
   host.connect(fromHost);
   harnessReady = true;
   globalThis.__vpeMockup = { ui: ui$, view: view$, session: session$, platform: platform$, host, engine };

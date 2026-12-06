@@ -2,7 +2,6 @@ import type * as PlaybackModule from '../playback/index';
 import type { Clock } from '../playback/clock';
 import type { Decoder, TabIntent } from '../playback/index';
 import type * as SessionModule from '../session/index';
-import type { IPagePlatform } from '../session/contracts';
 import type { PageSession } from '../session/PageSession';
 import type { VsCodeApi } from '../session/VsCodeWebviewPort';
 import type { ClipSpec, EngineAdapter } from '../unified-contracts';
@@ -86,7 +85,8 @@ export interface LegacyViewApi {
   setState(next: WorkspaceState, kind?: 'presentation' | 'prefs'): void;
   getPrefs?(): ViewPrefs | null;
   onAudioBlocked(clipId: string, blocked: boolean): void;
-  onHostMessage?(message: RawMessage): void;
+  onTileMessage(message: SessionModule.TileMessage): void;
+  slowPlayback(request: SessionModule.SlowNoticeRequest): void;
   syncClockMeta?(): void;
   onDecoderFrame?(frame: number, clipId?: string): void;
   onDecoderEnded?(info: EndInfo): void;
@@ -122,12 +122,11 @@ export interface DesktopLegacyInputs {
   readonly plan: DesktopSessionPlan;
 }
 
-export type DesktopSessionPlan = Pick<PageSession, 'receive' | 'watchPlan' | 'expect' | 'take' | 'notices'>;
+export type DesktopSessionPlan = Pick<PageSession, 'handleHostEvent' | 'watchPlan' | 'expect' | 'take' | 'notices'>;
 
 /** media/player-ui.js, as the root uses it. */
 export interface LegacyUiApi {
   mountDesktop(legacy: DesktopLegacyInputs): LegacyViewMount;
-  routeHostMessage(message: RawMessage, to: { platform: IPagePlatform; session: PageSession; view: LegacyViewApi }): void;
 }
 
 /** media/player-engine-adapter.js, as the root uses it. */

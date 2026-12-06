@@ -1,3 +1,6 @@
+import type { SlowNoticeRequest } from './session/NoticeCenter';
+import type { TileMessage } from './session/contracts';
+
 // Declarations only, never loaded at runtime: modules name these types in JSDoc; `npm run typecheck` checks them.
 // PageToHostMessage: page -> src/unified-session.js. HostToPageMessage: src/unified-session.js (and its owner) -> page.
 
@@ -354,7 +357,9 @@ export interface HostAdapter {
 export interface UnifiedControllerApi {
   onAudioBlocked(clipId: string, blocked: boolean): void;
   render(): void;
-  onHostMessage(msg: HostToPageMessage | { type: string; [field: string]: any }): void;
+  /** A Compare tile message, decoded by the session's host route. */
+  onTileMessage(msg: TileMessage): void;
+  slowPlayback(request: SlowNoticeRequest): void;
   /** `clipId` is informational: the controller knows its clock tile. */
   onDecoderFrame(frame: number, clipId?: string): void;
   onDecoderEnded(info?: { natural?: boolean; stopped?: boolean }): void;

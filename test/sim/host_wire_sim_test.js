@@ -142,6 +142,21 @@ test('openVideo, replaceTile, removeVideo: Compare gains, swaps and loses tiles,
   });
 });
 
+test('tile messages: an empty or non-string id opens nothing, and only a string label is shown', () => {
+  withPage('wire-tiles-shape', { clips: [A, B] }, (page) => {
+    page.open().settle();
+    for (const clipId of ['', 7, null]) page.send({ type: 'openVideo', clipId, compare: true });
+    page.send({ type: 'replaceTile', oldId: 'A', newId: '' });
+    page.send({ type: 'removeVideo', clipId: '' });
+    page.settle();
+    assert.deepStrictEqual(page.tab().tiles, ['A'], 'no tile for a missing id');
+    page.send({ type: 'openVideo', clipId: 'B', compare: true });
+    page.send({ type: 'replaceTile', oldId: 'B', newId: 'A2', label: { toString: () => 'object label' } });
+    page.settle();
+    assert.ok(!page.toasts.some((t) => t.includes('object label')), page.toasts.join(' | '));
+  });
+});
+
 test('ffmpegState and the debug commands\' bench messages change nothing on the page', () => {
   withPage('wire-ignored', { clips: [A] }, (page) => {
     page.open().settle();

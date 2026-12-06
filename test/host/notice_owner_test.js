@@ -3,6 +3,7 @@
 // (src/unified-html.js) with the real view (media/player-ui.js), page session and banner (media/ui/NoticeBanner.tsx).
 // Read only through what the user and the host see: the banner's kind, text and buttons, the live region, the
 // messages posted to the host, the saved page state and the session's chrome signal.
+const { routeHostMessage } = require('../../media/dist/session-core');
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { test, after } = require('node:test');
@@ -66,7 +67,7 @@ function page(t, o = {}) {
   });
   ends.push(() => view.dispose());
   const ui = () => view.mounted.api;
-  const fromHost = (m) => VpePlayerUi.routeHostMessage(m, { platform: ui().parts.platform, session, view: ui() });
+  const fromHost = (m) => routeHostMessage(m, { platform: ui().parts.platform, session, view: ui() });
   host.connect(fromHost);
   ui().render();
   const banner = () => ($('notice').hidden ? null : {
@@ -104,7 +105,7 @@ test('banner: ranked by kind; a lower one waits, a higher one preempts, an equal
   assert.match(reduced, /^Playing at 1280×720/);
   assert.deepEqual(p.banner().buttons, ['Use full resolution (this tab)', 'Settings', "Don't show again"]);
   const heard = p.live();
-  p.fromHost({ type: 'slowPlayback', variant: 'every' });
+  p.ui().slowPlayback({ variant: 'every' });
   assert.equal(p.banner().text, reduced, 'slow playback ranks lower: it waits');
   assert.equal(p.live(), heard, 'and is not read out yet');
   p.notices().showClipRefusal({});
@@ -132,7 +133,7 @@ test('banner: ranked by kind; a lower one waits, a higher one preempts, an equal
 test('banner: a waiting notice whose kind is dismissed or no longer applies is dropped, the next one shows', (t) => {
   const p = page(t);
   p.key('w');
-  p.fromHost({ type: 'slowPlayback', variant: 'every' });
+  p.ui().slowPlayback({ variant: 'every' });
   p.picture.info = { nativeLossy: false, transcoded: false, streaming: false, video: null };
   p.ui().render();
   assert.equal(p.banner().kind, 'slowPlayback', 'full resolution now: the offer goes and the waiting one shows');
@@ -143,13 +144,13 @@ test('banner: a waiting notice whose kind is dismissed or no longer applies is d
   assert.equal(p.banner(), null, 'slow playback was turned off meanwhile: it never comes back');
   const q = page(t, { picture: { nativeLossy: false, transcoded: true, streaming: false, video: null } });
   q.ui().render();
-  q.fromHost({ type: 'slowPlayback', variant: 'every' });
+  q.ui().slowPlayback({ variant: 'every' });
   assert.equal(q.banner(), null, 'never during Live transcode');
 });
 
 test('banner buttons: host actions, Retry, the fullscreen answers; Esc and × give focus back to Play', (t) => {
   const p = page(t);
-  p.fromHost({ type: 'slowPlayback', variant: 'every' });
+  p.ui().slowPlayback({ variant: 'every' });
   p.$('noticeSettings').click();
   assert.deepEqual(p.posted('action').pop(), { type: 'action', id: 'whenSlowSettings' });
   assert.equal(p.banner().kind, 'slowPlayback', 'Settings keeps it open');
@@ -157,7 +158,7 @@ test('banner buttons: host actions, Retry, the fullscreen answers; Esc and × gi
   assert.deepEqual(p.posted('action').pop(), { type: 'action', id: 'whenSlow', value: 'skip' });
   assert.equal(p.banner(), null, 'the action closes it');
   assert.deepEqual(p.dismissals(), {}, 'an action is not a dismissal');
-  p.fromHost({ type: 'slowPlayback', variant: 'skip' });
+  p.ui().slowPlayback({ variant: 'skip' });
   assert.equal(p.banner(), null, 'once per page');
 
   p.fromHost({ type: 'fullscreenConfirm', pending: true });
@@ -226,7 +227,7 @@ test('session boundary: listed notices by priority then age, replaced in place, 
 test('both at once: the banner and the listed notices never touch each other', (t) => {
   const p = page(t);
   p.ui().onDecoderEnded({ natural: false, stopped: true });
-  p.fromHost({ type: 'slowPlayback', variant: 'every' });
+  p.ui().slowPlayback({ variant: 'every' });
   p.session.handlePlaybackEvent({ type: 'error', clipId: 'clip-0', message: 'Cannot decode' });
   p.session.receive({ type: 'notice', notice: { id: 'error', text: 'listed error', priority: 'error' } });
   assert.equal(p.banner().kind, 'error');
@@ -256,7 +257,7 @@ test('dismissals persist through the host: Don\'t show again, its answer, and th
   assert.deepEqual(p.dismissals(), { reducedRes: true }, 'any close of the offer is remembered');
   p.fromHost({ type: 'hideReducedResNotice' });
   assert.deepEqual(p.dismissals(), { reducedRes: true });
-  p.fromHost({ type: 'slowPlayback', variant: 'every' });
+  p.ui().slowPlayback({ variant: 'every' });
   p.$('noticeHide').click();
   assert.deepEqual(p.posted('action').pop(), { type: 'action', id: 'hideSlowPlaybackNotice' });
   assert.deepEqual(p.dismissals(), { reducedRes: true }, 'the slow hint is remembered when the host answers');
@@ -266,7 +267,7 @@ test('dismissals persist through the host: Don\'t show again, its answer, and th
   const q = page(t, { saved: { dismissals: { reducedRes: true } } });
   q.key('w');
   assert.equal(q.banner(), null, 'the saved dismissal keeps the offer away');
-  q.fromHost({ type: 'slowPlayback', variant: 'every' });
+  q.ui().slowPlayback({ variant: 'every' });
   assert.equal(q.banner().kind, 'slowPlayback', 'other kinds still show');
   q.notices().showClipRefusal({});
   close(q);
@@ -278,7 +279,7 @@ test('dismissals persist through the host: Don\'t show again, its answer, and th
 
 test('timers: the live region reads after its delay; a session toast goes after its time', (t) => {
   const p = page(t);
-  p.fromHost({ type: 'slowPlayback', variant: 'every' });
+  p.ui().slowPlayback({ variant: 'every' });
   assert.equal(p.$('live').textContent, '', 'emptied first');
   assert.match(p.live(), /every frame is shown/, 'then written');
   p.fromHost({ type: 'toast', text: 'hello' });
@@ -292,7 +293,7 @@ test('dispose with a notice shown, one waiting, a listed one and its timers pend
   const p = page(t);
   p.fromHost({ type: 'fullscreenConfirm', pending: true });
   p.key('w');
-  p.fromHost({ type: 'slowPlayback', variant: 'every' });
+  p.ui().slowPlayback({ variant: 'every' });
   p.session.receive({ type: 'notice', notice: { id: 'n', text: 'listed', priority: 'info' } });
   p.fromHost({ type: 'toast', text: 'hello' });
   assert.equal(p.banner().kind, 'reducedRes');
@@ -305,7 +306,7 @@ test('dispose with a notice shown, one waiting, a listed one and its timers pend
   assert.equal(p.$('notice').hidden, true, 'the banner closes with the view');
   assert.equal(p.$('stage').classList.contains('notice-open'), false);
   action.click();
-  old.onHostMessage({ type: 'slowPlayback', variant: 'skip' });
+  old.slowPlayback({ variant: 'skip' });
   p.session.dispose();
   p.session.receive({ type: 'notice', notice: { id: 'late', text: 'late', priority: 'info' } });
   p.session.execute({ type: 'noticeAction', id: 'n', actionId: 'go', revision: listedRev });
@@ -317,7 +318,7 @@ test('dispose with a notice shown, one waiting, a listed one and its timers pend
 test('a new mount on the same session starts with an empty banner and the saved dismissals', (t) => {
   const p = page(t);
   p.key('w');
-  p.fromHost({ type: 'slowPlayback', variant: 'every' });
+  p.ui().slowPlayback({ variant: 'every' });
   p.session.receive({ type: 'notice', notice: { id: 'n', text: 'listed', priority: 'info' } });
   p.view.unmount();
   p.view.mount(p.doc.body);
@@ -350,8 +351,8 @@ test('malformed notices: an unknown kind or priority ranks lowest, a notice with
   assert.equal(p.posted('action').length, 0, 'a button without an action posts nothing');
   n.hide();
   assert.equal(n.maybeShowReducedRes(null), false);
-  for (const m of [{ type: 'slowPlayback' }, { type: 'slowPlayback', variant: 42 }, { type: 'slowPlayback', variant: 'bogus' },
-    { type: 'fullscreenConfirm' }]) p.fromHost(m);
+  for (const r of [{}, { variant: 42 }, { variant: 'bogus' }, null, 'bogus']) p.ui().slowPlayback(r);
+  p.fromHost({ type: 'fullscreenConfirm' });
   assert.equal(p.banner(), null);
   n.setContext(undefined);
   n.markDismissed(7);
@@ -416,7 +417,7 @@ test('the session ending before the view revokes the banner: its buttons do noth
   assert.deepEqual(p.posted('fullscreenAnswer'), [], 'no answer from a revoked notice');
   p.runTimers(50);
   assert.equal(p.$('live').textContent, '', 'a closed notice is not read out');
-  p.fromHost({ type: 'slowPlayback', variant: 'every' });
+  p.ui().slowPlayback({ variant: 'every' });
   p.ui().onDecoderEnded({ natural: false, stopped: true });
   assert.equal(p.banner(), null, 'and nothing shows on it any more');
 });
@@ -424,12 +425,12 @@ test('the session ending before the view revokes the banner: its buttons do noth
 test('malformed notice parts: a size, a callback or a button of the wrong type is dropped, never thrown', (t) => {
   const p = page(t);
   const n = p.notices();
-  p.fromHost({ type: 'slowPlayback', variant: 'setupFfmpeg', mb: { toString: null } });
+  p.ui().slowPlayback({ variant: 'setupFfmpeg', mb: { toString: null } });
   assert.equal(p.banner().kind, 'slowPlayback', 'an unreadable size falls back to the usual one');
   assert.match(p.$('noticeAction').title, /about 80 MB/);
   close(p);
   const q = page(t);
-  q.fromHost({ type: 'slowPlayback', variant: 'autoEvery', offerSetup: true, mb: -3 });
+  q.ui().slowPlayback({ variant: 'autoEvery', offerSetup: true, mb: -3 });
   assert.match(q.$('noticeAction').title, /about 80 MB/);
   q.notices().hide();
   assert.equal(q.notices().maybeShowReducedRes({ nativeLossy: true, video: { width: { toString: null }, height: 9, depth: 'ten', pixFmt: 5 } }), true);
@@ -600,7 +601,7 @@ test('teardown keeps a fresh dismissal: an older view ending after a newer mount
 test('a second banner on the same #notice takes it over at once, even inside one signal batch', (t) => {
   const p = page(t);
   const Ui = require('../../media/dist/webview-ui');
-  p.fromHost({ type: 'slowPlayback', variant: 'every' });
+  p.ui().slowPlayback({ variant: 'every' });
   const life = new AbortController();
   t.after(() => life.abort());
   signals().batch(() => {
@@ -692,21 +693,21 @@ test('session boundary: a listed action whose label is only spaces is dropped', 
   assert.deepEqual(p.session.chrome.value.notices[0].actions, [{ id: 'ok', label: 'OK' }]);
 });
 
-test('page route (today): host notice and hideNotice messages reach the view, not the session\'s list', (t) => {
+test('page route: host notice and hideNotice messages reach neither the view nor the session\'s list', (t) => {
   const p = page(t);
   const seen = [];
-  const view = { onHostMessage: (m) => { seen.push(m.type); p.ui().onHostMessage(m); } };
-  const route = (m) => VpePlayerUi.routeHostMessage(m, { platform: p.ui().parts.platform, session: p.session, view });
+  const view = { onTileMessage: (m) => { seen.push(m.type); p.ui().onTileMessage(m); } };
+  const route = (m) => routeHostMessage(m, { platform: p.ui().parts.platform, session: p.session, view });
   route({ type: 'notice', notice: { id: 'n', text: 'via the page route', priority: 'info' } });
-  assert.deepEqual([seen, p.listed()], [['notice'], []], 'the view boundary gets it; the session\'s list does not');
+  assert.deepEqual([seen, p.listed()], [[], []], 'the route drops it: no view policy and no listed notice');
   p.session.receive({ type: 'notice', notice: { id: 'n', text: 'at the session boundary', priority: 'info' } });
   route({ type: 'hideNotice', id: 'n' });
-  assert.deepEqual([seen, p.listed()], [['notice', 'hideNotice'], ['info n']]);
+  assert.deepEqual([seen, p.listed()], [[], ['info n']]);
 });
 
 test('announcements as on main: a notice closed within the delay while its mount lives is still read out', (t) => {
   const p = page(t);
-  p.fromHost({ type: 'slowPlayback', variant: 'every' });
+  p.ui().slowPlayback({ variant: 'every' });
   const text = p.banner().text;
   close(p);
   assert.equal(p.banner(), null);

@@ -367,6 +367,20 @@ export type HostEvent =
   | { readonly type: 'goto'; readonly clipId?: ClipId; readonly frame: number }
   | { readonly type: 'prefs'; readonly prefs: Partial<SessionPrefs> };
 
+type TileEvent<T extends string> = Extract<HostEvent, { readonly type: T }>;
+
+/**
+ * A Compare tile message as src/unified-session.js posts it: the session's event plus what only the view reads, the
+ * host's own label (else the view names the clip) and the mock-up's open-in-place flags (src/unified-session.js never sets them).
+ */
+export type TileMessage =
+  | {
+    readonly type: 'openVideo'; readonly event: TileEvent<'openVideo'>; readonly label: string | null;
+    readonly replace: boolean; readonly forceNewTab: boolean;
+  }
+  | { readonly type: 'replaceTile'; readonly event: TileEvent<'replaceTile'>; readonly label: string | null }
+  | { readonly type: 'removeVideo'; readonly event: TileEvent<'removeVideo'> };
+
 export type PlaybackEvent =
   | { readonly type: 'audioBlocked'; readonly clipId: ClipId; readonly blocked: boolean }
   | { readonly type: 'frame'; readonly clipId: ClipId; readonly frame: number }

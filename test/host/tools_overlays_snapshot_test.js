@@ -3,6 +3,7 @@
 // overlay, the inspection keys, frame capture and export on the wire, and the captions after a seek, driven through
 // the page's public controls on the production markup. `UPDATE_SNAPSHOT=1` rewrites the stored snapshot; a change to
 // it is a visible change and needs the maintainer's approval (AGENTS.md, docs/DESIGN.md).
+const { routeHostMessage } = require('../../media/dist/session-core');
 const { finish } = require('../lib/finish');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -78,7 +79,7 @@ function viewer(t, tiles, { mockup = false, clipboard = null } = {}) {
     transport, doc, win, engine, host, widgets: widgets(), stateApi: require('../../media/player-state'), session, plan: session, platform,
     initial: { tiles, layout: 'grid' }, prefs: { muted: false }, tickMs: 0,
   });
-  const route = (m) => VpePlayerUi.routeHostMessage(m, { platform, session, view: ui });
+  const route = (m) => routeHostMessage(m, { platform, session, view: ui });
   host.connect(route);
   ui.render();
   const toasts = [];
@@ -128,7 +129,7 @@ function noticeSteps(t, out, mockup) {
     toasts: v.toasts(), wire: v.wire(),
   });
   out[`${prefix}notice/start`] = notice();
-  v.route({ type: 'slowPlayback', variant: 'every' });
+  v.ui.slowPlayback({ variant: 'every' });
   out[`${prefix}notice/slow`] = notice();
   v.route({ type: 'fullscreenConfirm', pending: true });
   out[`${prefix}notice/fullscreen-waits`] = notice();
@@ -144,7 +145,7 @@ function noticeSteps(t, out, mockup) {
   out[`${prefix}notice/escape-dismisses`] = { ...notice(), dismissals: saved() };
   $('noticeSettings').click();
   out[`${prefix}notice/fullscreen-once`] = notice();
-  v.route({ type: 'slowPlayback', variant: 'skip' });
+  v.ui.slowPlayback({ variant: 'skip' });
   out[`${prefix}notice/slow-dismissed`] = notice();
   key(doc, 'x');
   out[`${prefix}notice/reduced-res`] = notice();
@@ -158,7 +159,7 @@ function noticeSteps(t, out, mockup) {
   out[`${prefix}notice/clip-refusal-replaced`] = notice();
   $('noticeAction').click();
   out[`${prefix}notice/clip-refusal-action`] = notice();
-  v.route({ type: 'slowPlayback', variant: 'setupFfmpeg', offerSetup: true, mb: 70 });
+  v.ui.slowPlayback({ variant: 'setupFfmpeg', offerSetup: true, mb: 70 });
   out[`${prefix}notice/after-dismissal-setup`] = notice();
 }
 

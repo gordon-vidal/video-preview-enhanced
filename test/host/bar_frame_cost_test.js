@@ -2,6 +2,7 @@
 // The bar's share of a steady playback frame: how many DOM writes land in #bar per decoder frame, single and in
 // Compare. The bar is drawn on every frame; a write it does not need costs style and layout work in the webview.
 // `BAR_COST=1` prints the counts and the time per frame.
+const { routeHostMessage } = require('../../media/dist/session-core');
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { test, after } = require('node:test');
@@ -62,7 +63,7 @@ function viewer(t, tiles) {
     stateApi: require('../../media/player-state'), session, plan: session, platform: createFakePlatform(),
     initial: { tiles, layout: 'grid' }, prefs: { muted: false }, tickMs: 0,
   });
-  host.connect((m) => VpePlayerUi.routeHostMessage(m, { platform: ui.parts.platform, session, view: ui }));
+  host.connect((m) => routeHostMessage(m, { platform: ui.parts.platform, session, view: ui }));
   ui.render();
   return { ...dom, ui };
 }

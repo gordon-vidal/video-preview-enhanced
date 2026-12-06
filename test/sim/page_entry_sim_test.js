@@ -33,8 +33,8 @@ const spyRoutes = (got) => (env) => ({
 /** The view's side of the route, and the decoder's: both noted in `got`. */
 function spyViewAndDecoder(page, got) {
   const ui = page.app.ui;
-  const toView = ui.onHostMessage;
-  ui.onHostMessage = (m) => { got.push(['view', m.type]); return toView.call(ui, m); };
+  const toView = ui.onTileMessage;
+  ui.onTileMessage = (m) => { got.push(['view', m.type]); return toView.call(ui, m); };
   page.player('A').engineHost = { receive: (m) => got.push(['decoder', m.type]), dispose() {} };
 }
 

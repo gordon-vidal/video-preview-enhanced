@@ -1,4 +1,5 @@
 'use strict';
+const { routeHostMessage } = require('../../media/dist/session-core');
 const { finish } = require('../lib/finish');
 const { transport } = require('../../media/dist/playback-core');
 // Compare tile and rail contracts at the webview boundary (ADR 0004).
@@ -64,7 +65,7 @@ function viewer(t, { count = 3, folder = false } = {}) {
     initial: { tiles, layout: 'grid', frame: 0 }, prefs: { muted: false }, tickMs: 0,
   });
   ui.render();
-  const fromHost = (m) => VpePlayerUi.routeHostMessage(m, { platform, session, view: ui });
+  const fromHost = (m) => routeHostMessage(m, { platform, session, view: ui });
   return { $, doc, ui, messages, clips: engine.clips, fromHost };
 }
 

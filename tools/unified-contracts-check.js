@@ -61,8 +61,6 @@ const hostPosts = /** @type {Parameters<typeof session.post>[0]} */ (value);
 const descriptor = /** @type {ReturnType<typeof Session.clipDescriptor>} */ (value);
 /** @type {(m: HostToPageMessage) => void} */
 const pageReads = /** @type {import('../media/page/UnifiedPage').UnifiedApp} */ (value).onHostMessage;
-/** @type {(m: HostToPageMessage) => void} */
-const controllerReads = controller.onHostMessage;
 /** @type {PageToHostType} */
 const hostCommand = /** @type {typeof PlayerUi.HOST_COMMANDS[number]} */ (value);
 /** @type {HostToPageType} */
@@ -78,5 +76,5 @@ const engineEndReason = /** @type {import('../media/session/contracts').EndReaso
 module.exports = {
   prodEngine, fakeEngine, prodHost, fakeHost, prodPlatform, fakePlatform, platforms, controller, engines, hosts, onIntent,
   hostReads,
-  hostPosts, descriptor, pageReads, controllerReads, hostCommand, decoderType, tileSize, sessionEndReason, engineEndReason,
+  hostPosts, descriptor, pageReads, hostCommand, decoderType, tileSize, sessionEndReason, engineEndReason,
 };

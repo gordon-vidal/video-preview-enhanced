@@ -2,6 +2,7 @@
 // The exact markup, focus, placement and opener state of every ⚙ panel page, popover, the shortcuts sheet and both
 // right-click menus, driven through the page's public controls. `UPDATE_SNAPSHOT=1` rewrites the stored snapshot; a
 // change to it is a visible change and needs the maintainer's approval (AGENTS.md, docs/DESIGN.md).
+const { routeHostMessage } = require('../../media/dist/session-core');
 const { finish } = require('../lib/finish');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -57,10 +58,10 @@ function viewer(t, tiles) {
     transport, doc, win, engine, host, widgets: widgets(), stateApi: require('../../media/player-state'), session, plan: session, platform,
     initial: { tiles, layout: 'grid' }, prefs: { muted: false }, tickMs: 0,
   });
-  host.connect((m) => VpePlayerUi.routeHostMessage(m, { platform, session, view: ui }));
+  host.connect((m) => routeHostMessage(m, { platform, session, view: ui }));
   ui.render();
-  VpePlayerUi.routeHostMessage({ type: 'rail', op: 'pos', index: 0, count: 4 }, { platform, session, view: ui });
-  VpePlayerUi.routeHostMessage({ type: 'subs', files: [{ name: 'English.srt', lang: 'en', data: '1\n00:00:01,000 --> 00:00:03,000\nHello\n' }] }, { platform, session, view: ui });
+  routeHostMessage({ type: 'rail', op: 'pos', index: 0, count: 4 }, { platform, session, view: ui });
+  routeHostMessage({ type: 'subs', files: [{ name: 'English.srt', lang: 'en', data: '1\n00:00:01,000 --> 00:00:03,000\nHello\n' }] }, { platform, session, view: ui });
   return { ...dom, ui };
 }
 

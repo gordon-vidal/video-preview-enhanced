@@ -202,39 +202,41 @@
   }
 
   /**
+   * The pure half of a Compare tile message: the next workspace and the toast that says so.
    * @param {any} S
    * @param {any} ws
-   * @param {any} msg
+   * @param {import('./session/contracts').TileMessage} msg
    * @param {(id: string) => ClipMeta} getClip
-   * @returns {{ state: any, toast: string, handled: boolean }}
+   * @returns {{ state: any, toast: string }}
    */
-  function applyHostMessage(S, ws, msg, getClip) {
-    if (msg && msg.type === 'removeVideo' && typeof msg.clipId === 'string') {
-      const r = S.removeTile(ws, msg.clipId);
-      return { state: r.state, toast: r.state === ws ? '' : (r.toast || 'Removed from Compare'), handled: true };
+  function applyTileMessage(S, ws, msg, getClip) {
+    const nameOf = (/** @type {string} */ id) => msg.type !== 'removeVideo' && msg.label
+      || (getClip(id) || { name: id }).name;
+    if (msg.type === 'removeVideo') {
+      const r = S.removeTile(ws, msg.event.clipId);
+      return { state: r.state, toast: r.state === ws ? '' : (r.toast || 'Removed from Compare') };
     }
-    if (msg && msg.type === 'replaceTile' && typeof msg.oldId === 'string' && typeof msg.newId === 'string') {
-      let next = S.replaceTile(ws, msg.oldId, msg.newId);
-      if (msg.autoPlay === true && next !== ws) {
+    if (msg.type === 'replaceTile') {
+      const { oldId, clip, autoPlay } = msg.event;
+      let next = S.replaceTile(ws, oldId, clip.id);
+      if (autoPlay && next !== ws) {
         next = S.seekFrame(next, 0);
         if (!S.getTab(next).playing) next = S.togglePlay(next);
       }
-      const label = msg.label || (getClip(msg.newId) || { name: msg.newId }).name;
-      return { state: next, toast: next === ws ? '' : `Replaced with ${label}`, handled: true };
+      return { state: next, toast: next === ws ? '' : `Replaced with ${nameOf(clip.id)}` };
     }
-    if (!msg || msg.type !== 'openVideo' || typeof msg.clipId !== 'string') return { state: ws, toast: '', handled: false };
-    const label = msg.label || (getClip(msg.clipId) || { name: msg.clipId }).name;
+    const { clip, compare } = msg.event;
     if (msg.replace) {
       const tab = S.getTab(ws);
-      if (tab.tiles.length === 1 && !tab.capture) return { state: S.replaceVideo(ws, msg.clipId), toast: '', handled: true };
+      if (tab.tiles.length === 1 && !tab.capture) return { state: S.replaceVideo(ws, clip.id), toast: '' };
     }
     let state = ws;
     const wasCapture = S.getTab(state).capture;
-    if (msg.compare && !wasCapture) state = S.toggleCapture(state).state;
-    const res = S.openVideo(state, msg.clipId, { label, forceNewTab: !!msg.forceNewTab });
+    if (compare && !wasCapture) state = S.toggleCapture(state).state;
+    const res = S.openVideo(state, clip.id, { label: nameOf(clip.id), forceNewTab: msg.forceNewTab });
     let next = res.state;
-    if (msg.compare && !wasCapture && S.getTab(next).capture) next = S.toggleCapture(next).state;
-    return { state: next, toast: res.toast, handled: true };
+    if (compare && !wasCapture && S.getTab(next).capture) next = S.toggleCapture(next).state;
+    return { state: next, toast: res.toast };
   }
 
   /** @param {any} S @param {any} tab @param {(id: string) => ClipMeta} getClip */
@@ -2361,33 +2363,34 @@
       });
     }
 
-    function onHostMessage(/** @type {any} */ msg) {
-      if (!msg || disposed) return;
-      if (msg.type === 'slowPlayback') {
-        // The clip may have switched to Live transcode since the last render: the context first.
-        syncNoticeContext();
-        if (notices) notices.maybeShowSlowPlayback(msg);
+    /**
+     * A Compare tile message, decoded by the session's host route; the session hears its event after the view's
+     * policy (a toast, a tab switch) has run.
+     * @param {import('./session/contracts').TileMessage} msg
+     */
+    function onTileMessage(msg) {
+      if (disposed) return;
+      const r = applyTileMessage(S, ws, msg, engine.getClip);
+      if (overlay && overlay.isShown()) overlay.hide();
+      if (S.getTab(r.state).id !== tab().id) {
+        // The session takes the incoming tab before the toast lets it copy its view into that tab.
+        const prev = tab();
+        ws = r.state;
+        syncClock(prev);
+        seedSession();
+        render();
+        if (r.toast) toast(r.toast);
         return;
       }
-      const r = applyHostMessage(S, ws, msg, engine.getClip);
-      if (r.handled) {
-        if (overlay && overlay.isShown()) overlay.hide();
-        if (S.getTab(r.state).id !== tab().id) {
-          // The session takes the incoming tab before the toast lets it copy its view into that tab.
-          const prev = tab();
-          ws = r.state;
-          syncClock(prev);
-          seedSession();
-          render();
-          if (r.toast) toast(r.toast);
-          return;
-        }
-        sessionVideo(msg);
-      }
+      inSession(() => { plan.handleHostEvent(msg.event); });
     }
 
-    function sessionVideo(/** @type {any} */ msg) {
-      inSession(() => { plan.receive(msg); });
+    /** The page's decoders fell behind: the slow-playback notice, once, unless the clip transcodes now. */
+    function slowPlayback(/** @type {import('./session/NoticeCenter').SlowNoticeRequest} */ request) {
+      if (disposed) return;
+      // The clip may have switched to Live transcode since the last render: the context first.
+      syncNoticeContext();
+      if (notices) notices.maybeShowSlowPlayback(request);
     }
 
     pageReady = true;
@@ -2423,7 +2426,8 @@
 
     const controller = {
       render,
-      onHostMessage,
+      onTileMessage,
+      slowPlayback,
       dispatch: (/** @type {string} */ name, /** @type {any[]} */ ...args) => {
         if (!dispatchTable[name]) throw new Error(`player-ui: unknown action ${name}`);
         return dispatchTable[name](...args);
@@ -2477,31 +2481,15 @@
     return /** @satisfies {UnifiedControllerApi} */ (controller);
   }
 
-  const SESSION_MESSAGES = new Set(['toast', 'capture', 'fullscreen']);
-
-  /**
-   * Each composition root's one route for a raw host message: the platform first, then the session's own messages
-   * (those no view policy wraps), then the view.
-   * @param {any} msg
-   * @param {{ platform: Pick<import('./session/contracts').IPagePlatform, 'receive'>,
-   *   session: Pick<DesktopSessionPlan, 'receive'>, view: { onHostMessage: (m: any) => void } }} to
-   */
-  function routeHostMessage(msg, to) {
-    if (!msg || typeof msg.type !== 'string') return;
-    if (to.platform.receive(msg)) return;
-    if (SESSION_MESSAGES.has(msg.type)) { to.session.receive(msg); return; }
-    to.view.onHostMessage(msg);
-  }
-
   /** @typedef {ReturnType<typeof create>} DesktopApi */
   /**
    * What the desktop view still needs beyond the page view context; the composition root builds it.
    * @typedef {Omit<Parameters<typeof create>[0], 'doc' | 'session' | 'platform' | 'signal'>} DesktopLegacyInputs
    */
   /**
-   * The page session's desktop-only side, beside the context's ISessionController: raw session messages, the
-   * playback plan the view lands and the notices each mount opens.
-   * @typedef {Pick<PageSession, 'receive' | 'watchPlan' | 'expect' | 'take' | 'notices'>} DesktopSessionPlan
+   * The page session's desktop-only side, beside the context's ISessionController: the tile events the view hands on,
+   * the playback plan the view lands and the notices each mount opens.
+   * @typedef {Pick<PageSession, 'handleHostEvent' | 'watchPlan' | 'expect' | 'take' | 'notices'>} DesktopSessionPlan
    */
   /** @typedef {import('./ui/view-mount').PageViewHandle & { readonly api: DesktopApi }} DesktopViewHandle */
 
@@ -2532,7 +2520,7 @@
     HOST_COMMANDS, PICTURE_MODES, TIME_MODE_NAMES, pickVideoMessage, defaultPrefs, nextTimeMode,
     formatTime, stepBy, copyInfoText,
     createFolderRail, goNeighbour, spotlightRatioAt, spotlightKeyRatio, splitKeyRatio, splitRatioAt,
-    applyHostMessage, compareRows, create, mountDesktop, routeHostMessage,
+    applyTileMessage, compareRows, create, mountDesktop,
   };
   // checkJs: end
 

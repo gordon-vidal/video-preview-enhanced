@@ -1,6 +1,7 @@
 'use strict';
 // The Folder Rail at the page boundary, on the real markup: rows, filter, cursor, keys, focus, hover, incremental
 // updates, the carry across videos and what the host hears.
+const { routeHostMessage } = require('../../media/dist/session-core');
 const { finish } = require('../lib/finish');
 const { transport } = require('../../media/dist/playback-core');
 const assert = require('node:assert/strict');
@@ -61,7 +62,7 @@ function viewer(t, { folder = true, count = 1, platform: given = null } = {}) {
     initial: { tiles, layout: 'grid', frame: 0 }, prefs: { muted: false }, tickMs: 0,
   });
   ui.render();
-  const fromHost = (m) => VpePlayerUi.routeHostMessage(m, { platform, session, view: ui });
+  const fromHost = (m) => routeHostMessage(m, { platform, session, view: ui });
   const sent = (op) => messages.filter((m) => m.type === 'rail' && (!op || m.op === op));
   return { $, doc, win, ui, fromHost, messages, sent, clips: engine.clips, platform };
 }

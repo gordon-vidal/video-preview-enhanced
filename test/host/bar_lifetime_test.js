@@ -2,6 +2,7 @@
 // Whatever the bar starts ends with the player: a dispose or unmount in the middle of a seek, volume or A–B pin drag,
 // a hover or an open popover leaves no drag, pointer capture, peek, open state or listener behind, and a new mount on
 // the same page works as the first one did.
+const { routeHostMessage } = require('../../media/dist/session-core');
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { test, after } = require('node:test');
@@ -63,7 +64,7 @@ function page(t, o = {}) {
   });
   ends.push(() => view.dispose());
   const ui = () => view.mounted.api;
-  host.connect((m) => VpePlayerUi.routeHostMessage(m, { platform: ui().parts.platform, session: plain ? plain.plan : session, view: ui() }));
+  host.connect((m) => routeHostMessage(m, { platform: ui().parts.platform, session: plain ? plain.plan : session, view: ui() }));
   ui().render();
   const remount = () => {
     view.mount(doc.body);

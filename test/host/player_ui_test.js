@@ -1,4 +1,5 @@
 'use strict';
+const { routeHostMessage } = require('../../media/dist/session-core');
 const noVideo = require('../lib/no_video_guard').guardNoVideo();
 const { finish } = require('../lib/finish');
 const { transport } = require('../../media/dist/playback-core');
@@ -174,24 +175,21 @@ const ROOT = path.join(__dirname, '..', '..');
 
 }
 
-// ---- 3. applyHostMessage: the pure half of host -> page ----
+// ---- 3. applyTileMessage: the pure half of a Compare tile message ----
 {
   const getClip = (id) => ({ id, name: `${id}.mp4` });
   let ws = S.createWorkspaceState({ tiles: ['clip-0'] });
-  let r = PUI.applyHostMessage(S, ws, { type: 'nope' }, getClip);
-  assert.strictEqual(r.handled, false);
-  assert.strictEqual(r.state, ws);
-
-  r = PUI.applyHostMessage(S, ws, { type: 'openVideo', clipId: 'clip-1', replace: true }, getClip);
+  assert.strictEqual(Session.tileMessageOf({ type: 'nope' }), null);
+  let r = PUI.applyTileMessage(S, ws, Session.tileMessageOf({ type: 'openVideo', clipId: 'clip-1', replace: true }), getClip);
   assert.deepStrictEqual(S.getTab(r.state).tiles, ['clip-1'], 'replace swaps the single video in place');
 
-  r = PUI.applyHostMessage(S, ws, { type: 'openVideo', clipId: 'clip-2', compare: true }, getClip);
+  r = PUI.applyTileMessage(S, ws, Session.tileMessageOf({ type: 'openVideo', clipId: 'clip-2', compare: true }), getClip);
   assert.deepStrictEqual(S.getTab(r.state).tiles, ['clip-0', 'clip-2'], 'compare joins without turning capture on');
   assert.strictEqual(S.getTab(r.state).capture, false);
   assert.ok(r.toast.includes('clip-2.mp4'));
 
   ws = S.toggleCapture(r.state).state;
-  r = PUI.applyHostMessage(S, ws, { type: 'openVideo', clipId: 'clip-3', replace: true }, getClip);
+  r = PUI.applyTileMessage(S, ws, Session.tileMessageOf({ type: 'openVideo', clipId: 'clip-3', replace: true }), getClip);
   assert.deepStrictEqual(S.getTab(r.state).tiles, ['clip-0', 'clip-2', 'clip-3'], 'replace in Compare falls back to open (capture joins)');
 }
 
@@ -216,22 +214,22 @@ const ROOT = path.join(__dirname, '..', '..');
 
   // replaceTile: the host's answer to 'replaceVideo' keeps the slot (pure half).
   const getClip = (id) => ({ id, name: `${id}.mp4` });
-  const rt = PUI.applyHostMessage(S, multi, { type: 'replaceTile', oldId: 'clip-1', newId: 'clip-3' }, getClip);
-  assert.deepStrictEqual([S.getTab(rt.state).tiles, rt.toast, rt.handled], [['clip-4', 'clip-3'], 'Replaced with clip-3.mp4', true]);
-  const rtBad = PUI.applyHostMessage(S, multi, { type: 'replaceTile', oldId: 'nope', newId: 'clip-3' }, getClip);
+  const rt = PUI.applyTileMessage(S, multi, Session.tileMessageOf({ type: 'replaceTile', oldId: 'clip-1', newId: 'clip-3' }), getClip);
+  assert.deepStrictEqual([S.getTab(rt.state).tiles, rt.toast], [['clip-4', 'clip-3'], 'Replaced with clip-3.mp4']);
+  const rtBad = PUI.applyTileMessage(S, multi, Session.tileMessageOf({ type: 'replaceTile', oldId: 'nope', newId: 'clip-3' }), getClip);
   assert.deepStrictEqual([rtBad.state, rtBad.toast], [multi, ''], 'an unknown tile is left alone');
 
   // Autoplay "Play next in folder": the one before paused on its last frame (decoderEnded); the host's replaceTile
   // with autoPlay plays the next one from frame 0. A manual Next (no autoPlay) keeps it paused where it was.
   const ended = S.createWorkspaceState({ tiles: ['clip-0'], frame: 90 });
   assert.strictEqual(S.getTab(ended).playing, false, 'paused on the last frame');
-  const auto = PUI.applyHostMessage(S, ended, { type: 'replaceTile', oldId: 'clip-0', newId: 'clip-1', autoPlay: true }, getClip);
+  const auto = PUI.applyTileMessage(S, ended, Session.tileMessageOf({ type: 'replaceTile', oldId: 'clip-0', newId: 'clip-1', autoPlay: true }), getClip);
   assert.deepStrictEqual([S.getTab(auto.state).tiles, S.getTab(auto.state).frame, S.getTab(auto.state).playing],
     [['clip-1'], 0, true], 'natural end: the next video plays from its start');
-  const manual = PUI.applyHostMessage(S, ended, { type: 'replaceTile', oldId: 'clip-0', newId: 'clip-1' }, getClip);
+  const manual = PUI.applyTileMessage(S, ended, Session.tileMessageOf({ type: 'replaceTile', oldId: 'clip-0', newId: 'clip-1' }), getClip);
   assert.deepStrictEqual([S.getTab(manual.state).tiles, S.getTab(manual.state).playing], [['clip-1'], false],
     'manual Next: no forced play');
-  const unknown = PUI.applyHostMessage(S, ended, { type: 'replaceTile', oldId: 'nope', newId: 'clip-1', autoPlay: true }, getClip);
+  const unknown = PUI.applyTileMessage(S, ended, Session.tileMessageOf({ type: 'replaceTile', oldId: 'nope', newId: 'clip-1', autoPlay: true }), getClip);
   assert.strictEqual(unknown.state, ended, 'autoPlay for a tile not shown changes nothing');
 }
 
@@ -324,12 +322,12 @@ const createUi = (env) => {
   let ui;
   try { ui = PUI.create({ ...env, session, plan: session, platform }); } catch (e) { session.dispose(); platform.dispose(); throw e; }
   const end = ui.dispose;
-  const view = { onHostMessage: ui.onHostMessage };
+  const view = { onTileMessage: ui.onTileMessage };
   const dispose = () => { end(); session.dispose(); platform.dispose(); };
   platform.subscribe((e) => { if (e.type === 'pageHide') dispose(); });
   return Object.assign(ui, {
     session, platform, dispose,
-    onHostMessage: (m) => PUI.routeHostMessage(m, { platform, session, view }),
+    onHostMessage: (m) => routeHostMessage(m, { platform, session, view }),
   });
 };
 /** A right-click menu item, picked the way a click on it does. */
@@ -831,7 +829,7 @@ const withGlobals = (dom, fn) => {
     const view = mountDesktopView(PUI, { transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets, session,
       platform, initial: S.createWorkspaceState({ tiles: ['clip-0'] }), tickMs: 42 });
     const live = () => view.mounted.api;
-    host.connect((m) => live().onHostMessage(m));
+    host.connect((m) => routeHostMessage(m, { platform, session, view: live() }));
     live().render();
     assert.deepStrictEqual(diff(mounted, listenerCensus(dom)), [], 'the mount binds what create() does, once');
     assert.ok(!('session' in view.mounted) && !('session' in live()), 'the view hands out no session: the page owns it');
@@ -884,11 +882,12 @@ const withGlobals = (dom, fn) => {
     // An injected adapter lives across mounts: each unmount ends its bindings, the next mount binds it again.
     const inputAdapter = new (require('../../media/dist/webview-ui').DesktopInputAdapter)();
     const session2 = createPageSession({ host, engine, win: dom.win });
+    const platform2 = createFakePlatform();
     const view2 = mountDesktopView(PUI, { transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets,
-      session: session2, platform: createFakePlatform(), initial: S.createWorkspaceState({ tiles: ['clip-0', 'clip-1'] }),
+      session: session2, platform: platform2, initial: S.createWorkspaceState({ tiles: ['clip-0', 'clip-1'] }),
       tickMs: 42, inputAdapter });
     const live2 = () => view2.mounted.api;
-    host.connect((m) => live2().onHostMessage(m));
+    host.connect((m) => routeHostMessage(m, { platform: platform2, session: session2, view: live2() }));
     live2().render();
     const orders2 = () => host.log.filter((m) => m.type === 'tileOrder').length;
     const sentOrders = orders2();
@@ -938,23 +937,29 @@ const withGlobals = (dom, fn) => {
   });
 }
 
-// ---- 7a4. A raw host message goes to the platform first, then to the session (its own kinds), then to the view ----
+// ---- 7a4. A raw host message goes to the platform first, then to the session (its own kinds), then the view hears
+// the Compare tile messages, decoded ----
 {
   const got = [];
   const to = (platformTakes) => ({
     platform: { receive: (m) => { got.push(['platform', m.type]); return platformTakes; } },
     session: { receive: (m) => { got.push(['session', m.type]); return null; } },
-    view: { onHostMessage: (m) => got.push(['view', m.type]) },
+    view: { onTileMessage: (m) => got.push(['view', m.type, m.event.type]) },
   });
-  PUI.routeHostMessage({ type: 'goto', frame: 3 }, to(true));
-  for (const type of ['toast', 'capture', 'fullscreen', 'openVideo', 'rail']) PUI.routeHostMessage({ type }, to(false));
-  PUI.routeHostMessage(null, to(false));
-  PUI.routeHostMessage({ text: 'no type' }, to(false));
+  routeHostMessage({ type: 'goto', frame: 3 }, to(true));
+  for (const type of ['toast', 'capture', 'fullscreen']) routeHostMessage({ type }, to(false));
+  routeHostMessage({ type: 'openVideo', clipId: 'x' }, to(false));
+  routeHostMessage({ type: 'removeVideo', clipId: 'x' }, to(true));
+  for (const m of [{ type: 'openVideo' }, { type: 'removeVideo', clipId: 7 }, { type: 'rail' }]) routeHostMessage(m, to(false));
+  for (const m of [null, 'openVideo', ['openVideo'], { text: 'no type' }, { type: 7 }, Object.create({ type: 'toast' })]) {
+    routeHostMessage(m, to(false));
+  }
   assert.deepStrictEqual(got, [
     ['platform', 'goto'],
     ['platform', 'toast'], ['session', 'toast'], ['platform', 'capture'], ['session', 'capture'],
-    ['platform', 'fullscreen'], ['session', 'fullscreen'], ['platform', 'openVideo'], ['view', 'openVideo'],
-    ['platform', 'rail'], ['view', 'rail'],
+    ['platform', 'fullscreen'], ['session', 'fullscreen'], ['platform', 'openVideo'], ['view', 'openVideo', 'openVideo'],
+    ['platform', 'removeVideo'],
+    ['platform', 'openVideo'], ['platform', 'removeVideo'], ['platform', 'rail'],
   ]);
 }
 
@@ -1938,7 +1943,7 @@ async function phase34() {
     assert.deepStrictEqual(host.log.filter((m) => m.type === 'action').pop(), { type: 'action', id: 'fullRes' }, 'its action goes to the host');
     n.hide();
     assert.strictEqual(n.getDismissals().reducedRes, true, 'any close is remembered');
-    ui.onHostMessage({ type: 'slowPlayback', variant: 'every' });
+    ui.slowPlayback({ variant: 'every' });
     assert.strictEqual(n.kind(), 'slowPlayback');
     assert.match($('noticeText').textContent, /every frame is shown/);
     $('noticeAction').focus();
@@ -1954,7 +1959,7 @@ async function phase34() {
   });
   await mountTools({ tiles: ['clip-0'] }, async ({ ui, $ }) => {
     const n = ui.parts.notices;
-    ui.onHostMessage({ type: 'slowPlayback', variant: 'setupFfmpeg', offerSetup: true });
+    ui.slowPlayback({ variant: 'setupFfmpeg', offerSetup: true });
     assert.strictEqual(n.kind(), 'slowPlayback');
     ui.onHostMessage({ type: 'hideSlowPlaybackNotice' });
     assert.deepStrictEqual([$('notice').hidden, n.getDismissals().slowPlayback], [true, true], 'turned off in Settings: closed and remembered');
@@ -2006,7 +2011,7 @@ async function phase34() {
 
   // Buttons come from one shared style (docs/DESIGN.md): the notice's, the ⚙ panel's and the error screen's.
   await mountTools({ tiles: ['clip-0'] }, async ({ ui, $ }) => {
-    ui.onHostMessage({ type: 'slowPlayback', variant: 'every' });
+    ui.slowPlayback({ variant: 'every' });
     assert.ok($('noticeAction').classList.contains('vpe-btn') && $('noticeAction').classList.contains('vpe-btn-main'));
     for (const id of ['noticeSettings', 'noticeHide']) {
       assert.ok($(id).classList.contains('vpe-btn') && !$(id).classList.contains('vpe-btn-main'), `#${id}: a plain shared button`);
@@ -2019,7 +2024,7 @@ async function phase34() {
   // Story C: a toast that repeats the open banner is dropped; Live transcode / streaming keeps the slow hint away.
   await mountTools({ tiles: ['clip-0'] }, async ({ ui, $ }) => {
     const n = ui.parts.notices;
-    ui.onHostMessage({ type: 'slowPlayback', variant: 'every' });
+    ui.slowPlayback({ variant: 'every' });
     assert.strictEqual(n.kind(), 'slowPlayback');
     ui.onHostMessage({ type: 'toast', text: 'hello' });
     assert.strictEqual($('toast').textContent, 'hello', 'an unrelated toast shows beside the banner');
@@ -2042,7 +2047,7 @@ async function phase34() {
     const n = ui.parts.notices;
     key('w');
     assert.strictEqual(n.kind(), 'reducedRes');
-    ui.onHostMessage({ type: 'slowPlayback', variant: 'every' });
+    ui.slowPlayback({ variant: 'every' });
     assert.deepStrictEqual([n.kind(), n.pendingKinds()], ['reducedRes', ['slowPlayback']], 'slow advice waits behind it');
     ui.render();
     assert.strictEqual(n.kind(), 'reducedRes', 'still a reduced picture: the offer stays');
@@ -2055,7 +2060,7 @@ async function phase34() {
   liveEngine.pictureInfo = (id) => ({ clipId: id, nativeLossy: false, transcoded: true, streaming: false, video: null });
   await mountTools({ tiles: ['clip-0'] }, async ({ ui, host, $ }) => {
     const n = ui.parts.notices;
-    ui.onHostMessage({ type: 'slowPlayback', variant: 'every' });
+    ui.slowPlayback({ variant: 'every' });
     assert.deepStrictEqual([n.isOpen(), $('notice').hidden], [false, true],
       'pictureInfo says Live transcode: the local slow-playback notice stays away');
     // About offers to leave Live transcode for the original video (the adapter's pictureInfo says `transcoded`).

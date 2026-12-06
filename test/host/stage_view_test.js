@@ -3,6 +3,7 @@
 // kept across reorders and layout changes, the frame readouts patched on each frame without a render, the layout glide
 // (and none under reduced motion), the tiles' clicks, the ⓘ card, the move arrows, the handles, and a lifetime that ends
 // everything it started. The page's wiring of it (media/player-ui.js) is the last block, over the mock-up fakes.
+const { routeHostMessage } = require('../../media/dist/session-core');
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -482,7 +483,7 @@ function viewer(t, tiles) {
     transport, doc, win, engine, host, widgets: widgets(), stateApi: require('../../media/player-state'), session, plan: session,
     platform: createFakePlatform(), initial: { tiles, layout: 'grid' }, prefs: { muted: false }, tickMs: 0, reducedMotion: () => false,
   });
-  host.connect((m) => VpePlayerUi.routeHostMessage(m, { platform: ui.parts.platform, session, view: ui }));
+  host.connect((m) => routeHostMessage(m, { platform: ui.parts.platform, session, view: ui }));
   ui.render();
   return { ...page, ui, draws, before, session };
 }

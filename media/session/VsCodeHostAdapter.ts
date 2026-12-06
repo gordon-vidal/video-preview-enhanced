@@ -1,6 +1,6 @@
 import type {
   ClipId, ClipInput, Direction, HostCommand, HostEvent, IMessageHost, IStateStorage, NoticeSpec, PlatformCapabilities,
-  SessionPrefs, StoredValue, TranscodeMode,
+  SessionPrefs, StoredValue, TileMessage, TranscodeMode,
 } from './contracts';
 
 export type WireMessage = { readonly type: string; readonly [field: string]: unknown };
@@ -173,6 +173,22 @@ export function hostEventOf(message: unknown): HostEvent | null {
       const prefs = prefsOf(m);
       return prefs ? { type: 'prefs', prefs } : null;
     }
+    default: return null;
+  }
+}
+
+export const TILE_MESSAGE_TYPES = Object.freeze(['openVideo', 'replaceTile', 'removeVideo'] as const);
+
+export function tileMessageOf(message: unknown): TileMessage | null {
+  const event = hostEventOf(message);
+  if (!event || !isRec(message)) return null;
+  const label = str(message['label']);
+  switch (event.type) {
+    case 'openVideo': return {
+      type: 'openVideo', event, label, replace: message['replace'] === true, forceNewTab: message['forceNewTab'] === true,
+    };
+    case 'replaceTile': return { type: 'replaceTile', event, label };
+    case 'removeVideo': return { type: 'removeVideo', event };
     default: return null;
   }
 }

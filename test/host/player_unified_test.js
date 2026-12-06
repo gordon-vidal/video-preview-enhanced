@@ -2748,7 +2748,7 @@ test('session: a video opened in a new tab of the page is that tab alone; the Co
     // Two videos, Capture off: a plain open makes a new tab of the page (the mock-up's tab strip).
     if (S.getTab(ui.getState()).capture) ui.dispatch('capture');
     assert.strictEqual(S.getTab(ui.getState()).capture, false);
-    ui.onHostMessage({ type: 'openVideo', clipId: 'C', label: 'c.mp4' });
+    app.onHostMessage({ type: 'openVideo', clipId: 'C', label: 'c.mp4' });
     const ws = ui.getState();
     assert.notStrictEqual(S.getTab(ws).id, first, 'a new tab is active');
     assert.deepStrictEqual(S.getTab(ws).tiles, ['C'], 'the new tab shows C alone');
@@ -2763,7 +2763,7 @@ test('session: a video opened in a new tab of the page is that tab alone; the Co
 test('session: removeVideo of the only video changes nothing (the page never shows no video)', () => {
   withPage(({ app, posted }) => {
     const tiles = posted.filter((m) => m.type === 'tiles').length;
-    app.ui.onHostMessage({ type: 'removeVideo', clipId: 'A' });
+    app.onHostMessage({ type: 'removeVideo', clipId: 'A' });
     assert.deepStrictEqual(S.getTab(app.ui.getState()).tiles, ['A']);
     assert.deepStrictEqual(app.playerSession.layout.value.tiles.map((t) => t.clipId), ['A']);
     assert.strictEqual(posted.filter((m) => m.type === 'tiles').length, tiles, 'no tiles report');

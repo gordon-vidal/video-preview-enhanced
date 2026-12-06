@@ -1,4 +1,5 @@
 'use strict';
+const { routeHostMessage } = require('../../media/dist/session-core');
 const { finish } = require('../lib/finish');
 const { transport } = require('../../media/dist/playback-core');
 // Bar and panel contracts at the webview boundary (ADR 0004).
@@ -62,12 +63,13 @@ function viewer(t, tiles = ['clip-0']) {
     initial: { tiles, layout: 'grid' }, prefs: { muted: false }, tickMs: 0,
   });
   const view = ui;
-  host.connect((m) => VpePlayerUi.routeHostMessage(m, { platform, session, view }));
+  host.connect((m) => routeHostMessage(m, { platform, session, view }));
   ui.render();
-  VpePlayerUi.routeHostMessage({ type: 'rail', op: 'pos', index: 0, count: 4 }, { platform, session, view: ui });
-  VpePlayerUi.routeHostMessage({ type: 'subs', files: [{ name: 'English.srt', lang: 'en', data: '1\n00:00:01,000 --> 00:00:03,000\nHello\n' }] }, { platform, session, view: ui });
+  routeHostMessage({ type: 'rail', op: 'pos', index: 0, count: 4 }, { platform, session, view: ui });
+  routeHostMessage({ type: 'subs', files: [{ name: 'English.srt', lang: 'en', data: '1\n00:00:01,000 --> 00:00:03,000\nHello\n' }] }, { platform, session, view: ui });
   const panel = $('panel');
-  return { $, ui, panel, sources: engine.clips, click: (id) => $(id).click() };
+  const fromHost = (m) => routeHostMessage(m, { platform, session, view: ui });
+  return { $, ui, fromHost, panel, sources: engine.clips, click: (id) => $(id).click() };
 }
 
 const aria = (el, name) => el.getAttribute('aria-' + name);
@@ -349,14 +351,14 @@ test('per-video Compare panel nudges offsets, changes units, clock and sound, an
 });
 
 test('Info identifies one video and adds selectable letter tabs in Compare', (t) => {
-  const { $, ui, click, panel, sources } = viewer(t);
+  const { $, ui, fromHost, click, panel, sources } = viewer(t);
   click('infoBtn');
   showPanel(panel, 'About this video');
   assert.equal(aria($('infoBtn'), 'expanded'), 'true');
   assert.equal(panel.querySelector('[role="tablist"]'), null);
   assert.ok(panel.textContent.includes(sources[0].name));
   click('infoBtn');
-  for (const clipId of ['clip-1', 'clip-2']) ui.onHostMessage({ type: 'openVideo', clipId, compare: true });
+  for (const clipId of ['clip-1', 'clip-2']) fromHost({ type: 'openVideo', clipId, compare: true });
   click('infoBtn');
   showPanel(panel, 'About these videos');
   const tabs = () => panel.querySelector('[role="tablist"]').querySelectorAll('[role="tab"]');

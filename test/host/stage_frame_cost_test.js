@@ -2,6 +2,7 @@
 // The stage's share of a steady playback frame: how many DOM writes land in #stage (tiles, splitter, divider) per
 // decoder frame, and how many pictures it draws, single and in each Compare layout. The stage is drawn on every frame;
 // a write it does not need costs style and layout work in the webview. `STAGE_COST=1` prints the counts and the time.
+const { routeHostMessage } = require('../../media/dist/session-core');
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { test, after } = require('node:test');
@@ -62,7 +63,7 @@ function viewer(t, tiles, layout) {
     stateApi: require('../../media/player-state'), session, plan: session, platform: createFakePlatform(),
     initial: { tiles, layout }, prefs: { muted: false }, tickMs: 0,
   });
-  host.connect((m) => VpePlayerUi.routeHostMessage(m, { platform: ui.parts.platform, session, view: ui }));
+  host.connect((m) => routeHostMessage(m, { platform: ui.parts.platform, session, view: ui }));
   ui.render();
   return { ...dom, ui, draws };
 }

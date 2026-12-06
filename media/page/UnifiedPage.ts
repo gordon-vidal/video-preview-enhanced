@@ -98,7 +98,7 @@ export class UnifiedPage implements UnifiedApp {
   private readonly createPlayer: CreatePlayer | null;
   private readonly api: Playback;
   private readonly engineApi: EngineAdapterApi;
-  private readonly uiApi: LegacyUiApi;
+  private readonly sessionApi: Session;
   private readonly canFrame: boolean;
   private readonly catalog: ClipCatalog;
   private readonly exact: ExactFrames;
@@ -132,7 +132,7 @@ export class UnifiedPage implements UnifiedApp {
   private sessionNow: SessionSnapshot | null = null;
 
   constructor(parts: PageParts, private readonly undo: ReleaseStack) {
-    const { env, win, doc, vscode, cfg, S, EngineApi, UiApi, widgets, Session, clock, host, platform } = parts;
+    const { env, win, doc, vscode, cfg, S, EngineApi, widgets, Session, clock, host, platform } = parts;
     this.S = S;
     this.cfg = cfg;
     this.doc = doc;
@@ -142,7 +142,7 @@ export class UnifiedPage implements UnifiedApp {
     this.platform = platform;
     this.api = parts.playbackApi;
     this.engineApi = EngineApi;
-    this.uiApi = UiApi;
+    this.sessionApi = Session;
     this.canFrame = parts.canFrame;
     // Layer-3 scenarios wait for host log lines such as "webview: first frame shown".
     this.log = env.log || ((...a: unknown[]) => host.post({ type: 'log', msg: a.map(String).join(' ') }));
@@ -223,9 +223,7 @@ export class UnifiedPage implements UnifiedApp {
       else {
         const fresh = behind.some((id) => !this.behindNotified.has(id));
         for (const id of behind) this.behindNotified.add(id);
-        if (fresh && typeof this.mounted?.onHostMessage === 'function') {
-          this.mounted.onHostMessage({ type: 'slowPlayback', variant: 'setupFfmpeg' });
-        }
+        if (fresh) this.mounted?.slowPlayback({ variant: 'setupFfmpeg' });
       }
     });
 
@@ -885,16 +883,15 @@ export class UnifiedPage implements UnifiedApp {
     if (LIFECYCLE_TYPES.includes(m.type)) { this.onLifecycle(m); return; }
     if (m.type === 'open') { this.onOpen(m); return; }
     if (m.type === SESSION_STATE) { this.onSessionState(m); return; }
-    if (m.type === 'openVideo' || m.type === 'replaceTile') {
-      const id = m.type === 'replaceTile' ? m['newId'] : m['clipId'];
-      if (typeof id === 'string') {
-        if (!(m.type === 'replaceTile' && this.catalog.replaceJoined(m['oldId'], id))) this.catalog.join(id);
-        this.catalog.add({ ...m, clipId: id });
-        this.ensurePlayer(id);
-      }
+    const tile = this.sessionApi.tileMessageOf(m);
+    if (tile && tile.type !== 'removeVideo') {
+      const id = tile.event.clip.id;
+      if (!(tile.type === 'replaceTile' && this.catalog.replaceJoined(tile.event.oldId, id))) this.catalog.join(id);
+      this.catalog.add({ ...m, clipId: id });
+      this.ensurePlayer(id);
     }
     const ui = this.view$();
-    this.uiApi.routeHostMessage(m, { platform: this.platform, session: this.playerSession, view: ui });
+    this.sessionApi.routeHostMessage(m, { platform: this.platform, session: this.playerSession, view: ui });
     // A message the controller declined (a duplicate, a full view) must leave no decoder behind.
     this.syncPlayers(ui.getState());
   };
