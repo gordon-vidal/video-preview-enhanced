@@ -1,5 +1,6 @@
 import type { PageTag, VsCodeApi } from '../session/VsCodeWebviewPort';
 import { readCfg } from './clipSpecs';
+import { releaseUnclaimedEarlyFetch } from './EarlyFetch';
 import type { BootEnv, EngineAdapterApi, LegacyUiApi, Playback, StateApi } from './legacy';
 import { ReleaseStack } from './ReleaseStack';
 import { UnifiedPage, type PageParts, type UnifiedApp } from './UnifiedPage';
@@ -44,6 +45,7 @@ const tagOf = (v: unknown): PageTag | undefined => (typeof v === 'string' || typ
 function openPage(env: BootEnv, undo: ReleaseStack): PageParts {
   const G = globalThis as unknown as BrowserGlobals;
   const win = env.win || G.window || null;
+  undo.add(releaseUnclaimedEarlyFetch(win));
   const doc = env.doc || (win && win.document);
   if (!doc) throw new Error('VpeUnified.boot: a document is required');
   const vscode = env.vscode || (typeof G.acquireVsCodeApi === 'function' ? G.acquireVsCodeApi() : null);

@@ -2871,3 +2871,40 @@ test('the root API, like the old page object, works with its functions detached'
     assert.strictEqual(isDisposed(), true);
   });
 });
+
+/** The head's early decoder fetch (src/unified-html.js), four responses under one controller. */
+function earlyFetch(win) {
+  const controller = new AbortController();
+  const responses = Object.fromEntries(['w.js', 'l.js', 'l.wasm.js', 'l.wasm.wasm'].map((u) => [u, Promise.resolve(null)]));
+  win.vpeEarly = { controller, responses };
+  return controller;
+}
+
+test('dispose before open: the unclaimed early fetches are aborted and let go', () => {
+  let controller = null;
+  let win = null;
+  withPage(({ app, win: w }) => {
+    win = w;
+    app.dispose();
+  }, { beforeBoot: (dom) => { controller = earlyFetch(dom.win); } });
+  assert.strictEqual(controller.signal.aborted, true, 'all four fetches are aborted');
+  assert.strictEqual(win.vpeEarly, undefined, 'and the window holds no response');
+});
+
+test('dispose after a decoder claimed the early fetches leaves them to that decoder', () => {
+  let controller = null;
+  let claimed = null;
+  const claiming = (clip, host, hooks) => {
+    const w = globalThis.window;
+    claimed = w.vpeEarly;
+    delete w.vpeEarly;
+    return stubPlayer(clip, host, hooks);
+  };
+  withPage(({ app, send }) => {
+    send({ type: 'open' });
+    assert.ok(claimed, 'the decoder took them');
+    app.dispose();
+  }, { createPlayer: claiming, beforeBoot: (dom) => { controller = earlyFetch(dom.win); } });
+  assert.strictEqual(claimed.controller, controller);
+  assert.strictEqual(controller.signal.aborted, false, 'the page does not abort what a decoder owns');
+});
