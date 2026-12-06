@@ -1,6 +1,6 @@
 'use strict';
-// node test/host/folder_rail_test.js: the folder rail (src/folder-rail.js host controller, media/folder-rail.js
-// helpers, src/folder-rail-html.js), Autoplay (media/autoplay.js, settings resolution) and the folder navigation of
+// node test/host/folder_rail_test.js: the folder rail (src/folder-rail.js host controller, the session's rail
+// formatting (media/session/FolderRailFormat.ts), src/folder-rail-html.js), Autoplay (media/autoplay.js, settings resolution) and the folder navigation of
 // src/extension.js (tab swap with a handoff intent, an already open target, Autoplay's next video), with a fake
 // file system and the mock vscode module.
 const { finish } = require('../lib/finish');
@@ -9,7 +9,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const R = require('../../src/folder-rail');
-const RailPage = require('../../media/folder-rail');
+const RailPage = { ...require('../../media/dist/session-core'), nearEdge: require('../../media/dist/webview-ui').nearEdge };
 const Autoplay = require('../../media/autoplay');
 const { folderRailHtml } = require('../../src/folder-rail-html');
 const { barHtml } = require('../../src/bar');
@@ -403,7 +403,7 @@ function rail(fsys, o = {}) {
     assert.strictEqual(R.sanitizeRailCarry({ onEnd: 'rm -rf' }).onEnd, undefined);
   }
 
-  // ---- page helpers (media/folder-rail.js) ----
+  // ---- page helpers (media/session/FolderRailFormat.ts, media/ui/FolderRailView.ts nearEdge) ----
   {
     assert.strictEqual(RailPage.fmtDuration(75.2), '1:15');
     assert.strictEqual(RailPage.fmtDuration(3725), '1:02:05');
@@ -480,7 +480,7 @@ function rail(fsys, o = {}) {
     const page = unifiedHtml(input(true));
     assert.match(page, /<div id="main">\s*<div id="stage"/, 'the stage sits in #main');
     assert.match(page, /<aside id="rail"/);
-    assert.ok(page.indexOf('autoplay.js') < page.indexOf('player-ui.js') && page.indexOf('folder-rail.js') < page.indexOf('player-ui.js'));
+    assert.ok(page.indexOf('autoplay.js') < page.indexOf('player-ui.js') && page.indexOf('dist/webview-ui.js') < page.indexOf('player-ui.js'));
     assert.doesNotMatch(unifiedHtml(input(false)), /<aside id="rail"/, 'no rail for URLs and sequences');
   }
 

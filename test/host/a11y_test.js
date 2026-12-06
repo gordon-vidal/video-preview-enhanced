@@ -84,7 +84,7 @@ for (const [w, css] of ladder) {
 }
 assert.match(ladder[5][1], /\.stepw \{ display: none; \}/, 'below 250 px the step buttons go');
 assert.match(ladder[4][1], /\.vol-wrap \{ display: none; \}/, 'below 320 px Mute and volume go (M and the arrow keys remain)');
-// The folder rail and its openers: named, and the Autoplay menu's choices are radios (media/folder-rail.js keeps the
+// The folder rail and its openers: named, and the Autoplay menu's choices are radios (media/ui/FolderRailView.ts keeps the
 // fold-out tab in the Tab order while the capsule is hidden, so the keyboard can still open the rail below 720 px).
 {
   const { folderRailHtml } = require('../../src/folder-rail-html');

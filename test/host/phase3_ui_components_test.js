@@ -1,7 +1,7 @@
 'use strict';
 // node test/run.js unit --grep phase3_ui_components: the Preact Compare tile overlay (media/ui/TileOverlay.tsx) and the
 // Folder Rail list (media/ui/FolderRailList.tsx) from the built bundle, in the Node fake DOM. They must render the DOM
-// media/player-ui.js overlayHtml() and media/folder-rail.js render() build by hand (classes, data-* hooks, names).
+// media/player-ui.js overlayHtml() builds by hand, and the rail's rows as before (classes, data-* hooks, names).
 const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
@@ -132,10 +132,10 @@ const base = {
 }
 
 const row = (o) => ({
-  id: 'e1', domId: 'rail-e1', name: 'clip.mp4', isUp: false, active: false, inCompare: false, dim: false,
-  iconHtml: '<svg data-ico="video"></svg>', colText: null, canCompare: false,
-  compareTitle: 'Compare with the playing video', compareLabel: 'Compare with clip.mp4', cmpIconHtml: '<svg data-ico="cmp"></svg>', ...o,
+  id: 'e1', name: 'clip.mp4', kind: 'video', active: false, inCompare: false, cursor: false, col: null, canCompare: false,
+  compareTitle: 'Compare with the playing video', compareLabel: 'Compare with clip.mp4', ...o,
 });
+const icon = (el) => one(el, '.r-ico svg');
 const calls = [];
 const rec = (n) => (...a) => calls.push([n, ...a]);
 const rail = (o) => ({ empty: null, rows: [], onRow: rec('row'), onEnter: rec('enter'), onLeave: rec('leave'), onCompare: rec('cmp'), ...o });
@@ -154,12 +154,12 @@ const rail = (o) => ({ empty: null, rows: [], onRow: rec('row'), onEnter: rec('e
   const host = mount();
   UI.renderFolderRailList(host, rail({
     rows: [
-      row({ id: 'up', domId: 'rail-up', name: '..', isUp: true, iconHtml: '<svg data-ico="up"></svg>' }),
-      row({ id: 'a.1', domId: 'rail-a-1', name: 'playing.mp4', active: true, colText: '0:10' }),
-      row({ id: 'b', domId: 'rail-b', name: 'in.mp4', inCompare: true, colText: '0:20' }),
-      row({ id: 'c', domId: 'rail-c', name: 'notes.txt', dim: true, iconHtml: '<svg data-ico="file"></svg>' }),
+      row({ id: 'up', name: '..', kind: 'up' }),
+      row({ id: 'a.1', name: 'playing.mp4', active: true, col: '0:10' }),
+      row({ id: 'b', name: 'in.mp4', inCompare: true, col: '0:20', cursor: true }),
+      row({ id: 'c', name: 'notes.txt', kind: 'file' }),
       row({
-        id: 'd', domId: 'rail-d', name: 'dir', canCompare: true, colText: '3',
+        id: 'd', name: 'dir', kind: 'dir', canCompare: true, col: '3',
         compareTitle: 'Compare all videos in folder', compareLabel: 'Compare all videos in folder dir',
       }),
     ],
@@ -176,7 +176,9 @@ const rail = (o) => ({ empty: null, rows: [], onRow: rec('row'), onEnter: rec('e
   assert.strictEqual(rows[1].getAttribute('data-id'), 'a.1');
   assert.strictEqual(text(one(rows[1], '.r-col')), '0:10');
   assert.strictEqual(one(rows[1], '.r-name').getAttribute('title'), 'playing.mp4');
-  assert.strictEqual(rows[2].className, 'r-row in-cmp');
+  assert.strictEqual(icon(rows[1]).getAttribute('fill'), 'currentColor', 'the playing video has the play icon');
+  assert.strictEqual(icon(rows[0]).getAttribute('width'), '13');
+  assert.strictEqual(rows[2].className, 'r-row in-cmp cur');
   assert.strictEqual(rows[2].getAttribute('aria-selected'), 'true');
   assert.strictEqual(rows[2].getAttribute('title'), 'In Compare — click to remove');
   assert.strictEqual(rows[3].className, 'r-row dim');
@@ -185,7 +187,7 @@ const rail = (o) => ({ empty: null, rows: [], onRow: rec('row'), onEnter: rec('e
   const b = one(rows[4], 'button.r-cmp');
   assert.strictEqual(b.getAttribute('aria-label'), 'Compare all videos in folder dir');
   assert.strictEqual(b.getAttribute('tabindex'), '-1');
-  assert.ok(one(b, 'svg[data-ico="cmp"]'));
+  assert.strictEqual(one(b, 'svg').getAttribute('width'), '11');
   assert.strictEqual(all(rows[1], 'button.r-cmp').length, 0);
 
   calls.length = 0;
@@ -195,12 +197,14 @@ const rail = (o) => ({ empty: null, rows: [], onRow: rec('row'), onEnter: rec('e
   assert.deepStrictEqual(calls.pop(), ['row', 'b']);
 }
 
-{ // Re-rendering starts clean even when the rail marked a row itself.
+{ // Re-rendering patches the rows it keeps: the cursor and membership come from the props.
   const host = mount();
-  UI.renderFolderRailList(host, rail({ rows: [row({})] }));
-  one(host, '.r-row').classList.add('cur');
-  UI.renderFolderRailList(host, rail({ rows: [row({}), row({ id: 'e2', domId: 'rail-e2' })] }));
+  UI.renderFolderRailList(host, rail({ rows: [row({ cursor: true })] }));
+  const first = one(host, '.r-row');
+  UI.renderFolderRailList(host, rail({ rows: [row({ inCompare: true }), row({ id: 'e2' })] }));
   assert.strictEqual(all(host, '.r-row').length, 2);
-  assert.strictEqual(all(host, '.r-row.cur').length, 0);
+  assert.strictEqual(one(host, '.r-row'), first, 'the same element');
+  assert.strictEqual(first.className, 'r-row in-cmp');
+  assert.strictEqual(all(host, '.r-row')[1].id, 'rail-e2');
 }
 finish('ui components: ok');

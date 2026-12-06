@@ -15,11 +15,13 @@ export type { TileMenuAction, TileMenuContext, TileMenuItem, TileMenuOptions } f
 export type { PlayerMenuAction, PlayerMenuItem, PlayerMenuOptions, PlayerMenuRow, PlayerMenuSnapshot, PlayerMenuState } from './PlayerMenu';
 export type { TileOverlayProps, TileOverlayIcons } from './TileOverlay';
 export { renderFolderRailList } from './FolderRailList';
+export { FolderRailView, nearEdge } from './FolderRailView';
+export type { EdgeProbe, FolderRailSnapshot, FolderRailViewOptions } from './FolderRailView';
 export { SubtitlePanel } from './SubtitlePanel';
 export type { SubtitlePanelProps } from './SubtitlePanel';
 export { createSubtitleOverlay } from './SubtitleOverlay';
 export type { SubtitleOverlay, SubtitleFrame, ClientRect, BitmapPixels } from './SubtitleOverlay';
-export type { FolderRailListProps, FolderRailRow } from './FolderRailList';
+export type { FolderRailListProps } from './FolderRailList';
 
 /** Set once the bundle has run: page scripts check it before using the rest. */
 export const ready = true;

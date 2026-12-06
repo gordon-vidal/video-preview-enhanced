@@ -125,7 +125,6 @@ function buildMockupHtml(opts = {}) {
     'media/modes.js',
     'media/range-drag.js',
     'media/ui-primitives.js',
-    'media/folder-rail.js',
     'media/player-ui-tiles.js',
     'media/player-ui-input.js',
     'media/reduced-res-notice.js',
@@ -439,7 +438,6 @@ ${inlinedScripts}
     platform: platform$,
     widgets: {
       VpePanels: demoPanels(globalThis.VpeWebviewUi.PlayerPanels),
-      VpeFolderRail: typeof VpeFolderRail !== 'undefined' ? VpeFolderRail : globalThis.VpeFolderRail,
       VpeAbLoop: typeof VpeAbLoop !== 'undefined' ? VpeAbLoop : globalThis.VpeAbLoop,
       VpeAutoplay: typeof VpeAutoplay !== 'undefined' ? VpeAutoplay : globalThis.VpeAutoplay,
       VpeTime: typeof VpeTime !== 'undefined' ? VpeTime : globalThis.VpeTime,

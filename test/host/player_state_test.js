@@ -190,7 +190,6 @@ const { SCENARIOS, buildMockupHtml } = require('../../tools/mockup/render');
     assert.ok(html.includes('VpePlayerState'), `${key}: inlines real media/player-state.js`);
     assert.ok(html.includes('CompareGrid'), `${key}: inlines real media/compare-grid.js`);
     assert.ok(html.includes('PlayerPanels'), `${key}: inlines the real panels (media/dist/webview-ui.js)`);
-    assert.ok(html.includes('VpeFolderRail'), `${key}: inlines real media/folder-rail.js`);
     assert.ok(html.includes('id="rail"'), `${key}: includes real Folder Rail markup`);
     assert.ok(html.includes('id="panel"'), `${key}: includes real Controls panel markup`);
     assert.ok(html.includes('id="ctxmenu"'), `${key}: includes real Context Menu markup`);
