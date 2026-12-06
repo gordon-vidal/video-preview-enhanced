@@ -163,6 +163,8 @@ clock monotonicity, A/V drift and frame ownership in Node.
   skip branch); it prints `FINISHED <summary>`. The runner fails a file that exits 0 without that line ("exited
   without finishing", with its last output). Shared runners print it for their files (`test/engine/harness.js`
   `checks().done()`, `test/sim/runner.js`); `node:test` files call it from a top-level `after()` hook.
+- **Dispose mid-interaction:** `watchTeardown(dom)` from `test/lib/teardown.js`, taken before the mount, asserts
+  after a dispose that listeners and timers are back and no capture, drag class, open menu or `aria-expanded` is left.
 - Tests wait for the event or state they need; the deadline is a safety net sized from measured times, not a
   speed check (see "Time limits": tight enough that a hang shows in seconds to a minute, loose enough that a
   busy machine does not fail a good run).

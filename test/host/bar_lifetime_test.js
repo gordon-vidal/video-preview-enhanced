@@ -7,7 +7,8 @@ const assert = require('node:assert/strict');
 const { test, after } = require('node:test');
 after(() => finish('bar lifetime: all tests ran'));
 const { transport } = require('../../media/dist/playback-core');
-const { createDom, Element, Node, listenerCensus } = require('./fake-dom');
+const { createDom, Element, Node } = require('./fake-dom');
+const { watchTeardown } = require('../lib/teardown');
 const { unifiedHtml } = require('../../src/unified-html');
 const S = require('../../media/player-state');
 const VpePlayerUi = require('../../media/player-ui');
@@ -48,7 +49,7 @@ function page(t) {
     }
   });
   Object.assign(globalThis, globals);
-  const before = listenerCensus(dom);
+  const watch = watchTeardown(dom);
   const engine = { ...createFakeEngine(), draw() {}, thumbnail() {} };
   const host = createFakeHost({ clips: engine.clips });
   const session = createPageSession({ host, engine, win });
@@ -61,16 +62,12 @@ function page(t) {
   const ui = () => view.mounted.api;
   host.connect((m) => VpePlayerUi.routeHostMessage(m, { platform: ui().parts.platform, session, view: ui() }));
   ui().render();
-  const leftover = () => {
-    const now = listenerCensus(dom);
-    return Object.keys({ ...before, ...now }).filter((k) => (now[k] || 0) !== (before[k] || 0)).map((k) => `${k}: ${now[k] || 0}`);
-  };
   const remount = () => {
     view.mount(doc.body);
     setRect($('seek'), SEEK);
     ui().render();
   };
-  return { ...dom, view, ui, host, session, leftover, remount };
+  return { ...dom, view, ui, host, session, watch, remount };
 }
 
 const captured = (el) => el._captures.size > 0;
@@ -83,7 +80,7 @@ test('an unmount mid seek drag ends the drag: no capture, no window listener, no
   assert.ok(captured(seek) && p.ui().dragState().seek, `dragging ${seek.max} ${captured(seek)}`);
   p.view.unmount();
   assert.ok(!captured(seek), 'the capture is released');
-  assert.deepEqual(p.leftover(), [], 'every listener is given back');
+  p.watch.assertClean('every listener is given back');
   const sent = p.host.log.length;
   p.win.fire('pointermove', { clientX: xAt(0.8), pointerId: 1 });
   p.win.fire('pointerup', { clientX: xAt(0.8), pointerId: 1 });
@@ -101,7 +98,7 @@ test('an unmount mid volume drag folds the slider and releases the pointer', (t)
   p.view.unmount();
   assert.ok(!wrap.classList.contains('dragging'), 'the slider folds');
   assert.ok(!captured(volume), 'the capture is released');
-  assert.deepEqual(p.leftover(), []);
+  p.watch.assertClean();
 });
 
 function setRectOf(p, el) { p.setRect(el, { left: 0, top: 650, width: 60, height: 12 }); }
@@ -119,7 +116,9 @@ test('an unmount mid A–B pin drag drops the pin and hides the tip without sett
   assert.ok(!captured(pin), 'the capture is released');
   assert.ok(tip.hidden, 'the tip goes');
   assert.deepEqual(p.session.transport.peek().ab.a.frame, 24, 'A stays where it was');
-  assert.deepEqual(p.leftover(), []);
+  assert.deepEqual(p.watch.leftovers(), ['window: 1 pending timers, was 0'], 'only the session\'s "A set" toast runs on');
+  p.session.dispose();
+  p.watch.assertClean('the session ends its toast');
 });
 
 test('an unmount during a seek hover hides the tip and its picture', (t) => {
@@ -131,7 +130,7 @@ test('an unmount during a seek hover hides the tip and its picture', (t) => {
   p.view.unmount();
   assert.ok(tip.hidden, 'the tip goes');
   assert.ok(thumb.hidden || !thumb.isConnected, 'and its picture');
-  assert.deepEqual(p.leftover(), []);
+  p.watch.assertClean();
 });
 
 test('an unmount with a bar popover open closes it', (t) => {
@@ -140,7 +139,7 @@ test('an unmount with a bar popover open closes it', (t) => {
   assert.equal(p.$('panel').hidden, false);
   p.view.unmount();
   assert.equal(p.$('panel').hidden, true, 'the popover closes');
-  assert.deepEqual(p.leftover(), []);
+  p.watch.assertClean();
 });
 
 test('a new mount on the same page after an unmount mid-drag draws and drives the bar as the first did', (t) => {
@@ -163,5 +162,5 @@ test('a new mount on the same page after an unmount mid-drag draws and drives th
   first.$('nextSize').click();
   assert.equal(first.$('panel').hidden, true);
   first.view.dispose();
-  assert.deepEqual(first.leftover(), [], 'dispose leaves nothing');
+  first.watch.assertClean('dispose leaves nothing');
 });
