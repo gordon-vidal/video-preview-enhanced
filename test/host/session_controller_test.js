@@ -587,7 +587,7 @@ test('notices: by priority then age, × only when dismissible, actions go to the
   assert.deepStrictEqual(s.chrome.value.notices.map((x) => x.id), ['slow', 'tip', 'tip2']);
   run({ type: 'dismissNotice', id: 'slow' });
   assert.strictEqual(s.chrome.value.notices[0].id, 'slow', 'not dismissible');
-  run({ type: 'noticeAction', id: 'slow', actionId: 'go' });
+  run({ type: 'noticeAction', id: 'slow', actionId: 'go', revision: s.chrome.value.notices[0].revision });
   assert.deepStrictEqual(host.sentOf('noticeAction').pop(), { type: 'noticeAction', noticeId: 'slow', actionId: 'go' });
   run({ type: 'dismissNotice', id: 'tip' });
   host.emit({ type: 'hideNotice', id: 'tip2' });
@@ -1193,7 +1193,7 @@ test('the bundle exposes the session facade, VS Code adapters and subtitle APIs'
     'parse', 'parseSrt', 'parseVtt', 'parseAss', 'parseTime', 'decode', 'detectFormat', 'embeddedCue', 'cueText',
     'languageName', 'matchesUiLanguage', 'streamLabel', 'channelLabel', 'subtitleSizeOf', 'subtitleBackgroundOf',
     'SUB_DELAY_STEP_MS', 'SUB_SIZE_DEFAULT', 'SUB_SIZE_MAX', 'SUB_SIZE_MIN', 'SUB_SIZE_STEP',
-    'PageNotices', 'NOTICE_PRIORITY', 'shouldSuppressToast', 'slowNotice', 'reducedResNotice', 'clipRefusalNotice',
+    'NoticeCenter', 'NOTICE_PRIORITY', 'shouldSuppressToast', 'slowNotice', 'reducedResNotice', 'clipRefusalNotice',
     'captureAbMark', 'compareClipRanges', 'BrowserImageClipboard',
   ].sort());
   assert.ok(Object.isFrozen(Session.RATE_PRESETS));

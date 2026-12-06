@@ -436,7 +436,7 @@
     const prefs = { ...defaultPrefs(), ...(env.prefs || {}), ...W.VpeSession.sharedPrefsOf(saved) };
     if (env.prefs?.subSize !== undefined) prefs.subSize = env.prefs.subSize;
     if (env.prefs?.subBg !== undefined) prefs.subBg = env.prefs.subBg;
-    /** @type {import('./session/PageNotices').PageNotices | null} */ let notices = null;
+    /** @type {import('./session/NoticeCenter').IPageNotices | null} */ let notices = null;
     /** @type {{ handleEscape(): boolean } | null} */ let noticeBanner = null;
     /** @type {{ show(spec: any): void, close(): void } | null} */ let callout = null;
     /** @type {import('./ui/InspectionTools').InspectionTools | null} */ let insp = null;
@@ -1676,13 +1676,12 @@
     cleanups.push(() => { for (const x of stageEls.splice(0)) if (x.parentNode) x.parentNode.removeChild(x); });
     const noticeEl = $('notice');
     if (noticeEl) {
-      const pageNotices = notices = new W.VpeSession.PageNotices({
-        dismissals: saved.dismissals,
-        onAction: (/** @type {string} */ id, /** @type {any} */ detail) => postHost({ type: 'action', id, ...(detail || {}) }),
-        onDismiss: () => persist(),
-      });
+      const pageNotices = notices = session.notices.open({ dismissals: saved.dismissals, onDismiss: () => persist() });
       own(() => pageNotices.dispose());
-      noticeBanner = new UI.NoticeBanner({ el: noticeEl, notices: pageNotices, returnFocus: () => bar.el.play, announce, signal });
+      noticeBanner = new UI.NoticeBanner({
+        el: noticeEl, notices: pageNotices, returnFocus: () => bar.el.play, signal,
+        announce: (/** @type {string} */ t) => (live ? live.announce(t) : announce(t)),
+      });
     }
     const calloutEl = $('capCallout');
     if (calloutEl) {
@@ -2347,7 +2346,7 @@
       if (msg.type === 'setVisible') { if (vis) vis.setVisible(msg.visible !== false, msg.active !== false); return; }
       if (msg.type === 'hideReducedResNotice' || msg.type === 'hideSlowPlaybackNotice') {
         const kind = msg.type === 'hideReducedResNotice' ? 'reducedRes' : 'slowPlayback';
-        if (notices) { notices.setDismissals({ ...notices.getDismissals(), [kind]: true }); notices.hide(kind); }
+        if (notices) { notices.markDismissed(kind); notices.hide(kind); }
         persist();
         return;
       }

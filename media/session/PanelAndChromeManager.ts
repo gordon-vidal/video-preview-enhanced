@@ -1,56 +1,7 @@
 import { signal, type ReadonlySignal } from '@preact/signals-core';
-import type {
-  IScheduler, NoticePriority, NoticeSpec, NoticeView, OverlayId, PanelId, TimerHandle, ToastView,
-} from './contracts';
+import type { IScheduler, OverlayId, PanelId, TimerHandle, ToastView } from './contracts';
 
 export const TOAST_MS = 1500;
-const RANK: Readonly<Record<NoticePriority, number>> = { error: 0, warning: 1, info: 2 };
-
-interface QueuedNotice {
-  readonly spec: NoticeSpec;
-  readonly seq: number;
-}
-
-export class NoticeQueue {
-  private readonly items = signal<readonly QueuedNotice[]>([]);
-  private seq = 0;
-
-  ordered(): NoticeView[] {
-    return [...this.items.value]
-      .sort((x, y) => RANK[x.spec.priority] - RANK[y.spec.priority] || x.seq - y.seq)
-      .map((q) => q.spec);
-  }
-
-  /** Keep the frozen copy: the sender's object can change afterwards. */
-  push(input: NoticeSpec): void {
-    const spec: NoticeSpec = Object.freeze({
-      id: input.id, priority: RANK[input.priority] === undefined ? 'info' : input.priority, text: input.text,
-      actions: Object.freeze(input.actions.map((a) => Object.freeze({ id: a.id, label: a.label }))),
-      dismissible: input.dismissible,
-    });
-    const list = this.items.peek();
-    const old = list.find((q) => q.spec.id === spec.id);
-    const entry = { spec, seq: old ? old.seq : this.seq++ };
-    this.items.value = old ? list.map((q) => (q === old ? entry : q)) : [...list, entry];
-  }
-
-  dismiss(id: string): boolean {
-    const q = this.items.peek().find((n) => n.spec.id === id);
-    return !!q && q.spec.dismissible && this.remove(id);
-  }
-
-  has(id: string): boolean {
-    return this.items.peek().some((q) => q.spec.id === id);
-  }
-
-  remove(id: string): boolean {
-    const list = this.items.peek();
-    const next = list.filter((q) => q.spec.id !== id);
-    if (next.length === list.length) return false;
-    this.items.value = next;
-    return true;
-  }
-}
 
 export class ToastPresenter {
   private readonly current = signal<ToastView | null>(null);
@@ -91,7 +42,6 @@ interface PanelState {
 }
 
 export class PanelAndChromeManager {
-  readonly notices = new NoticeQueue();
   readonly toasts: ToastPresenter;
   private readonly panelState = signal<PanelState | null>(null);
   private readonly overlayState = signal<OverlayId | null>(null);

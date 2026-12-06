@@ -8,6 +8,7 @@ import type {
   IPlatformHost, IScheduler, ISessionController, LayoutView, PanelId, PlatformCapabilities, PlaybackEvent, PlaybackPlan,
   SessionCommand, SessionDeps, Size, TabSnapshot, TileOffset, TransportView,
 } from './contracts';
+import { NoticeCenter } from './NoticeCenter';
 import { PanelAndChromeManager } from './PanelAndChromeManager';
 import { PictureTransformController } from './PictureTransformController';
 import { PreferencesStore } from './PreferencesStore';
@@ -28,6 +29,7 @@ export class SessionController implements ISessionController {
   readonly transport: ReadonlySignal<TransportView>;
   readonly layout: ReadonlySignal<LayoutView>;
   readonly chrome: ReadonlySignal<ChromeView>;
+  readonly notices: NoticeCenter;
 
   private readonly engine: IMediaEngine;
   private readonly host: IPlatformHost;
@@ -72,6 +74,7 @@ export class SessionController implements ISessionController {
     });
     this.picture = new PictureTransformController(this.prefs.prefs.peek().picture, source);
     this.ui = new PanelAndChromeManager(scheduler);
+    this.notices = new NoticeCenter({ send: (command) => this.send(command) });
 
     this.transport = computed(() => {
       const c = this.compare.clock.value;
@@ -125,7 +128,7 @@ export class SessionController implements ISessionController {
       return deepFreeze({
         panel: this.ui.panel.value,
         overlay: this.ui.overlay.value,
-        notices: this.ui.notices.ordered(),
+        notices: this.notices.listed.value,
         toast: this.ui.toasts.toast.value,
         rail: {
           available: caps.folderRail, open: caps.folderRail && this.ui.railOpen.value,
@@ -209,6 +212,7 @@ export class SessionController implements ISessionController {
       () => this.engineClips.clear(),
       () => this.clock.dispose(),
       () => this.ui.dispose(),
+      () => this.notices.dispose(),
     ]);
   }
 
@@ -298,10 +302,8 @@ export class SessionController implements ISessionController {
       case 'toggleShortcuts': this.ui.toggleShortcuts(); return;
       case 'closeOverlay': this.ui.closeOverlay(); return;
       case 'escape': this.ui.escape(); return;
-      case 'dismissNotice': this.ui.notices.dismiss(cmd.id); return;
-      case 'noticeAction':
-        if (this.ui.notices.remove(cmd.id)) this.send({ type: 'noticeAction', noticeId: cmd.id, actionId: cmd.actionId });
-        return;
+      case 'dismissNotice': this.notices.dismiss(cmd.id); return;
+      case 'noticeAction': this.notices.act(cmd.id, cmd.actionId, cmd.revision); return;
       case 'showToast': this.toast(cmd.text, cmd.ms); return;
       case 'dismissToast': this.ui.toasts.dismiss(); return;
       case 'toggleRail': if (this.available.folderRail) this.ui.setRailOpen(!this.ui.railOpen.peek()); return;
@@ -437,8 +439,8 @@ export class SessionController implements ISessionController {
         return;
       case 'capture': this.ui.setCapture(e.on); return;
       case 'toast': this.toast(e.text, e.ms); return;
-      case 'notice': this.ui.notices.push(e.notice); return;
-      case 'hideNotice': this.ui.notices.remove(e.id); return;
+      case 'notice': this.notices.list(e.notice); return;
+      case 'hideNotice': this.notices.unlist(e.id); return;
       case 'fullscreen': this.ui.setFullscreen(e.active); return;
       case 'goto':
         if (e.clipId !== undefined) this.withClock('retime', () => this.compare.setClock(e.clipId ?? ''));
@@ -491,7 +493,7 @@ export class SessionController implements ISessionController {
       }
       case 'error':
         if (this.compare.has(e.clipId)) {
-          this.ui.notices.push({ id: `error:${e.clipId}`, priority: 'error', text: e.message, actions: [], dismissible: true });
+          this.notices.list({ id: `error:${e.clipId}`, priority: 'error', text: e.message, actions: [], dismissible: true });
         }
         return;
       default: unreachable(e);

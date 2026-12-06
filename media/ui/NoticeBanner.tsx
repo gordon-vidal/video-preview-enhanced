@@ -1,12 +1,12 @@
 import { effect, type ReadonlySignal } from '@preact/signals';
-import type { NoticeButton } from '../session/NoticeTexts';
-import type { PageNotice } from '../session/PageNotices';
+import type { ShownButton, ShownNotice } from '../session/NoticeCenter';
 import { PageIsland } from './PageIsland';
 
-/** What the banner needs of media/session/PageNotices.ts. */
+/** What the banner needs of a mount's notices (media/session/NoticeCenter.ts). */
 export interface NoticeSource {
-  readonly current: ReadonlySignal<PageNotice | null>;
-  press(button: NoticeButton): void;
+  readonly current: ReadonlySignal<ShownNotice | null>;
+  readonly live: ReadonlySignal<boolean>;
+  press(button: ShownButton): void;
   closeByUser(): boolean;
 }
 
@@ -16,7 +16,8 @@ export interface NoticeBannerOptions {
   readonly notices: NoticeSource;
   /** Where focus goes when the banner closes with focus inside it, or by Esc. */
   readonly returnFocus: () => HTMLElement | null;
-  readonly announce: (text: string) => void;
+  /** May give back a cancel for this one announcement. */
+  readonly announce: (text: string) => (() => void) | void;
   readonly signal: AbortSignal;
 }
 
@@ -25,7 +26,10 @@ export const CARD_SWALLOW = ['click', 'dblclick', 'pointerdown', 'pointerup', 'm
 /** player.css moves #toast clear of the banner by this class and the --notice-bottom edge. */
 export const NOTICE_OPEN_CLASS = 'notice-open';
 
-function NoticeButtonView(p: { id: string; cls: string; name: string; button: NoticeButton | null | undefined; press: (b: NoticeButton) => void }) {
+// One banner per element: a new one takes it over at once, ahead of any effect still due for the old one.
+const holders = new WeakMap<HTMLElement, NoticeBanner>();
+
+function NoticeButtonView(p: { id: string; cls: string; name: string; button: ShownButton | null; press: (b: ShownButton) => void }) {
   const b = p.button;
   return (
     <button
@@ -34,7 +38,7 @@ function NoticeButtonView(p: { id: string; cls: string; name: string; button: No
       class={p.cls}
       hidden={!b}
       title={b?.title ?? ''}
-      aria-label={b?.label ? undefined : p.name}
+      aria-label={b ? undefined : p.name}
       onClick={b ? () => p.press(b) : undefined}
     >
       {b?.label ?? ''}
@@ -42,7 +46,7 @@ function NoticeButtonView(p: { id: string; cls: string; name: string; button: No
   );
 }
 
-function NoticeView(p: { notice: PageNotice; press: (b: NoticeButton) => void; dismiss: () => void }) {
+function NoticeView(p: { notice: ShownNotice; press: (b: ShownButton) => void; dismiss: () => void }) {
   const n = p.notice;
   return (
     <>
@@ -55,32 +59,42 @@ function NoticeView(p: { notice: PageNotice; press: (b: NoticeButton) => void; d
   );
 }
 
-/** The in-player notice banner (docs/DESIGN.md "Notice"): it shows what PageNotices puts first. */
+/** The in-player notice banner (docs/DESIGN.md "Notice"): it shows what its mount's notices put first and ends with them. */
 export class NoticeBanner {
   private readonly island: PageIsland;
   private readonly stage: HTMLElement | null;
+  private readonly life = new AbortController();
+  private ended = false;
   private resize: ResizeObserver | null = null;
   private refocus = false;
-  private shown: PageNotice | null = null;
+  private shown: ShownNotice | null = null;
+  private readonly unsays = new Set<() => void>();
   private stop: (() => void) | null = null;
 
   constructor(private readonly o: NoticeBannerOptions) {
     this.island = new PageIsland(o.el);
     this.stage = o.el.parentElement;
-    if (o.signal.aborted) return;
-    for (const type of CARD_SWALLOW) o.el.addEventListener(type, (e) => e.stopPropagation(), { signal: o.signal });
-    this.stop = effect(() => this.update(o.notices.current.value));
-    o.signal.addEventListener('abort', () => this.end(), { once: true });
+    if (o.signal.aborted || !o.notices.live.peek()) { this.end(); return; }
+    // Ending a holder runs outside code, which may mount yet another banner here: end each one found.
+    for (let h = holders.get(o.el); h && h !== this; h = holders.get(o.el)) h.end();
+    holders.set(o.el, this);
+    o.signal.addEventListener('abort', () => this.end(), { once: true, signal: this.life.signal });
+    for (const type of CARD_SWALLOW) o.el.addEventListener(type, (e) => e.stopPropagation(), { signal: this.life.signal });
+    const stop = effect(() => {
+      if (o.notices.live.value) this.update(o.notices.current.value);
+      else this.end();
+    });
+    if (this.ended) stop();
+    else this.stop = stop;
   }
 
-  /** × and Esc: focus goes back to Play even when it was elsewhere. */
   handleEscape(): boolean {
-    if (this.o.signal.aborted || !this.shown) return false;
+    if (this.life.signal.aborted || !this.shown) return false;
     this.refocus = true;
     try { return this.o.notices.closeByUser(); } finally { this.refocus = false; }
   }
 
-  private update(n: PageNotice | null): void {
+  private update(n: ShownNotice | null): void {
     const prev = this.shown;
     this.shown = n;
     if (!n) {
@@ -90,10 +104,14 @@ export class NoticeBanner {
       if (back) this.o.returnFocus()?.focus();
       return;
     }
-    this.island.render(<NoticeView notice={n} press={(b) => this.live() && this.o.notices.press(b)} dismiss={() => this.live() && this.o.notices.closeByUser()} />);
-    this.o.announce(n.text);
+    this.island.render(<NoticeView notice={n} press={(b) => this.active() && this.o.notices.press(b)} dismiss={() => this.active() && this.o.notices.closeByUser()} />);
     this.o.el.dataset['kind'] = n.kind || '';
     this.setOpen(true);
+    // As on main, a notice closed or replaced while the mount lives is still read out; only the end cancels it.
+    const said = this.o.announce(n.text);
+    if (typeof said !== 'function') return;
+    if (this.ended) said();
+    else this.unsays.add(said);
   }
 
   private setOpen(open: boolean): void {
@@ -122,14 +140,23 @@ export class NoticeBanner {
     if (typeof h === 'number' && h > 0) this.stage.style.setProperty('--notice-bottom', `${(el.offsetTop || 0) + h}px`);
   }
 
-  /** A detached button (after the mount's end) still fires: it does nothing. */
-  private live(): boolean { return !this.o.signal.aborted; }
+  /** A detached button (after the banner's end) still fires: it does nothing. */
+  private active(): boolean { return !this.life.signal.aborted; }
 
   private end(): void {
-    this.stop?.();
+    if (this.ended) return;
+    this.ended = true;
+    this.life.abort();
+    const stop = this.stop;
     this.stop = null;
+    const unsays = [...this.unsays];
+    this.unsays.clear();
+    // The element goes back before any outside code runs: a cancel may mount the next banner on it.
     if (this.shown) this.setOpen(false);
     this.shown = null;
     this.island.dispose();
+    if (holders.get(this.o.el) === this) holders.delete(this.o.el);
+    stop?.();
+    for (const unsay of unsays) unsay();
   }
 }
