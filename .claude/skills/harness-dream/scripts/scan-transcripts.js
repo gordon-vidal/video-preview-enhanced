@@ -1,15 +1,52 @@
 #!/usr/bin/env node
 'use strict';
 // Read-only 3-provider transcript scanner (Claude Code, Codex, Antigravity) for harness-dream.
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const INLINE_SCRIPT_RE = /\b(node\s+(-e|-\s*<<)|python3?\s+(-c|-\s*<<|-))/i;
+const INLINE_SCRIPT_RE = /\b(?:node(?:\.exe)?\s+(?:-e\b|--eval\b|-(?:\s|$|<<))|python3?(?:\.exe)?\s+(?:-c\b|-(?:\s|$|<<)))/i;
 const SKILL_PATH_RE = /skills[\\/]([a-z0-9-]+)[\\/]SKILL\.md/i;
+const HOOK_BLOCK_RE = /block-visible-launch|Blocked \(/i;
 
 function safeJson(line) {
   try { return JSON.parse(line); } catch { return null; }
+}
+
+function extractText(val) {
+  if (typeof val === 'string') return val;
+  if (Array.isArray(val)) {
+    return val.map((item) => (item && typeof item.text === 'string' ? item.text : '')).join('\n');
+  }
+  return '';
+}
+
+function readFirstLine(filePath) {
+  let fd;
+  try {
+    fd = fs.openSync(filePath, 'r');
+    const buf = Buffer.alloc(4096);
+    const n = fs.readSync(fd, buf, 0, buf.length, 0);
+    const chunk = buf.toString('utf8', 0, n);
+    const nl = chunk.indexOf('\n');
+    return nl === -1 ? chunk : chunk.slice(0, nl);
+  } catch {
+    return '';
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+
+function defaultRepoName() {
+  try {
+    const common = execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+    if (common) return path.basename(path.dirname(common));
+  } catch {}
+  return path.basename(process.cwd());
 }
 
 function walkJsonl(dir, maxDepth, matchFn) {
@@ -74,9 +111,10 @@ function parseClaude(filePath, repoRe) {
     } else if (d.type === 'user' && Array.isArray(content)) {
       for (const b of content) {
         if (!b || b.type !== 'tool_result' || !b.is_error) continue;
+        const txt = typeof b.content === 'string' ? b.content : extractText(b.content);
+        if (/The user doesn't want to proceed|user rejected/i.test(txt)) continue;
         s.toolErrors++;
-        const txt = typeof b.content === 'string' ? b.content : JSON.stringify(b.content || '');
-        if (/PreToolUse|block-visible-launch|Blocked \(/i.test(txt)) s.hookBlocks++;
+        if (HOOK_BLOCK_RE.test(txt)) s.hookBlocks++;
       }
     }
   }
@@ -85,7 +123,14 @@ function parseClaude(filePath, repoRe) {
 
 function parseCodex(filePath, repoRe) {
   const s = emptySession('codex', path.basename(filePath, '.jsonl').slice(-12));
+  const first = safeJson(readFirstLine(filePath));
+  if (first && first.type === 'session_meta' && first.payload && first.payload.cwd) {
+    if (!repoRe.test(String(first.payload.cwd))) return s;
+    s.matchedRepo = true;
+  }
   const lines = fs.readFileSync(filePath, 'utf8').split(/\r?\n/);
+  let hasCommandEvents = false;
+  let fallbackCalls = 0;
   for (const line of lines) {
     if (!line) continue;
     const d = safeJson(line);
@@ -94,8 +139,18 @@ function parseCodex(filePath, repoRe) {
       s.matchedRepo = true;
     }
     const p = d.payload || d;
-    if (p.type === 'function_call' || p.type === 'custom_tool_call') {
+    if (d.type === 'event_msg' && p.type === 'item_completed' && p.item && p.item.type === 'CommandExecution') {
+      hasCommandEvents = true;
       s.toolCalls++;
+      const cmd = Array.isArray(p.item.command) ? p.item.command.join(' ') : String(p.item.command || '');
+      const sm = cmd.match(SKILL_PATH_RE);
+      if (sm) s.skills.add(sm[1]);
+      if (INLINE_SCRIPT_RE.test(cmd)) s.inlineScripts++;
+      if (p.item.exit_code != null && p.item.exit_code !== 0) s.toolErrors++;
+      continue;
+    }
+    if (p.type === 'function_call' || p.type === 'custom_tool_call') {
+      fallbackCalls++;
       const raw = String(p.arguments || p.input || '');
       const sm = raw.match(SKILL_PATH_RE);
       if (sm) s.skills.add(sm[1]);
@@ -103,11 +158,14 @@ function parseCodex(filePath, repoRe) {
         s.inlineScripts++;
       }
     } else if (p.type === 'function_call_output' || p.type === 'custom_tool_call_output') {
-      const out = String(p.output || '');
-      if (/Exit code: [1-9]|Process exited with code [1-9]|"exit_code":[1-9]/i.test(out)) s.toolErrors++;
-      if (/block-visible-launch|Blocked \(/i.test(out)) s.hookBlocks++;
+      const out = extractText(p.output);
+      if (HOOK_BLOCK_RE.test(out)) s.hookBlocks++;
+      if (!hasCommandEvents && /Exit code: [1-9]|Process exited with code [1-9]|"exit_code":[1-9]/i.test(out)) {
+        s.toolErrors++;
+      }
     }
   }
+  if (!hasCommandEvents) s.toolCalls = fallbackCalls;
   return s;
 }
 
@@ -122,16 +180,21 @@ function parseAntigravity(filePath, repoRe) {
     if (!s.matchedRepo && typeof d.content === 'string' && repoRe.test(d.content)) s.matchedRepo = true;
     if (d.type === 'PLANNER_RESPONSE' && Array.isArray(d.tool_calls)) {
       for (const tc of d.tool_calls) {
+        if (!tc) continue;
         s.toolCalls++;
-        const raw = JSON.stringify(tc || {});
+        const raw = JSON.stringify(tc);
         if (!s.matchedRepo && repoRe.test(raw)) s.matchedRepo = true;
         const sm = raw.match(SKILL_PATH_RE);
         if (sm) s.skills.add(sm[1]);
-        if (INLINE_SCRIPT_RE.test(raw)) s.inlineScripts++;
+        const name = String(tc.name || tc.tool_name || '');
+        const cmd = String((tc.args && (tc.args.CommandLine || tc.args.command)) || '');
+        if ((name === 'run_command' || name === '') && INLINE_SCRIPT_RE.test(cmd || raw)) {
+          if (name === 'run_command') s.inlineScripts++;
+        }
       }
     } else if (d.type === 'GENERIC' && typeof d.content === 'string') {
       if (/Command exited with code [1-9]|Encountered error in tool execution/i.test(d.content)) s.toolErrors++;
-      if (/block-visible-launch|Blocked \(/i.test(d.content)) s.hookBlocks++;
+      if (HOOK_BLOCK_RE.test(d.content)) s.hookBlocks++;
     }
   }
   return s;
@@ -193,25 +256,26 @@ function summarize(sessions) {
   return { totalSessions: sessions.length, providers, skills, heaviest };
 }
 
-function scan({ home = os.homedir(), repo = path.basename(process.cwd()), days = 14, limit = 40 } = {}) {
+function scan({ home = os.homedir(), repo = defaultRepoName(), days = 14, limit = 40 } = {}) {
   const cutoff = Date.now() - days * 86400 * 1000;
-  const repoRe = new RegExp(repo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+  const escaped = repo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // Claude project folder names encode path separators as '-', whereas Codex/Antigravity use real paths.
+  const claudeRepoRe = new RegExp(`(?:^|-)${escaped}(?:$|-)`, 'i');
+  const pathRepoRe = new RegExp(`(?:^|[\\\\/\\s"'])${escaped}(?:$|[\\\\/\\s"'])`, 'i');
   const sessions = [];
 
   const claudeDir = path.join(home, '.claude', 'projects');
-  const claudeFiles = walkJsonl(claudeDir, 2, (fp) => repoRe.test(path.basename(path.dirname(fp))))
+  const claudeFiles = walkJsonl(claudeDir, 2, (fp) => claudeRepoRe.test(path.basename(path.dirname(fp))))
     .filter((f) => f.mtime >= cutoff)
     .slice(0, limit);
-  for (const f of claudeFiles) sessions.push(parseClaude(f.path, repoRe));
+  for (const f of claudeFiles) sessions.push(parseClaude(f.path, claudeRepoRe));
 
   const codexDir = path.join(home, '.codex', 'sessions');
-  const codexFiles = walkJsonl(codexDir, 5, () => true)
-    .filter((f) => f.mtime >= cutoff)
-    .slice(0, limit * 2);
+  const codexFiles = walkJsonl(codexDir, 5, () => true).filter((f) => f.mtime >= cutoff);
   let codexKept = 0;
   for (const f of codexFiles) {
     if (codexKept >= limit) break;
-    const s = parseCodex(f.path, repoRe);
+    const s = parseCodex(f.path, pathRepoRe);
     if (s.matchedRepo) {
       sessions.push(s);
       codexKept++;
@@ -220,12 +284,11 @@ function scan({ home = os.homedir(), repo = path.basename(process.cwd()), days =
 
   const agyDir = path.join(home, '.t3', 'userdata', 'providers', 'antigravity');
   const agyFiles = walkJsonl(agyDir, 6, (fp, name) => name === 'transcript.jsonl' && fp.includes('brain'))
-    .filter((f) => f.mtime >= cutoff)
-    .slice(0, limit * 2);
+    .filter((f) => f.mtime >= cutoff);
   let agyKept = 0;
   for (const f of agyFiles) {
     if (agyKept >= limit) break;
-    const s = parseAntigravity(f.path, repoRe);
+    const s = parseAntigravity(f.path, pathRepoRe);
     if (s.matchedRepo) {
       sessions.push(s);
       agyKept++;
@@ -236,7 +299,10 @@ function scan({ home = os.homedir(), repo = path.basename(process.cwd()), days =
 }
 
 function formatText(report, opts) {
-  const lines = [`Harness Transcript Scan (repo=${opts.repo}, last ${opts.days}d, total=${report.totalSessions} sessions)`, ''];
+  const lines = [
+    `Harness Transcript Scan (repo=${opts.repo}, last ${opts.days}d, up to ${opts.limit}/provider, total=${report.totalSessions})`,
+    '',
+  ];
   lines.push('Provider     | Sessions | Med tools | Max tools | >100 tools | Err % | Hook blocks | Inline scripts');
   lines.push('-------------|----------|-----------|-----------|------------|-------|-------------|---------------');
   for (const [name, p] of Object.entries(report.providers)) {
@@ -258,21 +324,35 @@ function formatText(report, opts) {
 }
 
 function parseArgs(argv) {
-  const opts = { repo: path.basename(process.cwd()), days: 14, limit: 40, json: false };
+  const opts = { repo: defaultRepoName(), days: 14, limit: 40, json: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--json') opts.json = true;
     else if (a === '--repo' && argv[i + 1]) opts.repo = argv[++i];
-    else if (a === '--days' && argv[i + 1]) opts.days = Number(argv[++i]) || 14;
-    else if (a === '--limit' && argv[i + 1]) opts.limit = Number(argv[++i]) || 40;
+    else if (a === '--days' && argv[i + 1]) {
+      const n = Number(argv[++i]);
+      if (!Number.isFinite(n) || n <= 0) throw new Error(`Invalid --days value: ${argv[i]}`);
+      opts.days = n;
+    } else if (a === '--limit' && argv[i + 1]) {
+      const n = Number(argv[++i]);
+      if (!Number.isFinite(n) || n <= 0) throw new Error(`Invalid --limit value: ${argv[i]}`);
+      opts.limit = n;
+    } else {
+      throw new Error(`Unknown argument: ${a}. Usage: scan-transcripts.js [--days N] [--limit N] [--repo NAME] [--json]`);
+    }
   }
   return opts;
 }
 
 if (require.main === module) {
-  const opts = parseArgs(process.argv.slice(2));
-  const report = scan(opts);
-  process.stdout.write(opts.json ? JSON.stringify(report, null, 2) + '\n' : formatText(report, opts));
+  try {
+    const opts = parseArgs(process.argv.slice(2));
+    const report = scan(opts);
+    process.stdout.write(opts.json ? JSON.stringify(report, null, 2) + '\n' : formatText(report, opts));
+  } catch (err) {
+    process.stderr.write(`${err.message}\n`);
+    process.exit(1);
+  }
 }
 
-module.exports = { formatText, parseAntigravity, parseClaude, parseCodex, scan, summarize };
+module.exports = { formatText, parseAntigravity, parseClaude, parseCodex, parseArgs, scan, summarize };

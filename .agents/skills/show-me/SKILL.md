@@ -25,7 +25,7 @@ Keep labels consistent across sessions so diagrams are immediately comparable:
 ```text
 Extension Host (src/)
    ↕  typed postMessage (media/unified-contracts.d.ts)
-Webview Page & UI (ui/ Svelte 5, media/player-ui.js, CSS)
+Webview Page & UI (ui/ Svelte 5, media/player-ui.js, media/ui/PlayerBar.tsx, CSS)
    ↕  pure state & selectors (media/player-state.js)
 Adapters (EngineAdapter / HostAdapter)
    ↕

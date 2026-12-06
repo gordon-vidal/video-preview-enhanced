@@ -31,6 +31,16 @@ for (const command of [
   'Start-Process msedge',
   'cmd /c code .',
   "python3 - <<'EOF'\nimport webbrowser\nwebbrowser.open('https://example.com')\nEOF",
+  "bash <<'EOF'\ncode .\nEOF",
+  "sh <<EOF\nstart https://example.com\nEOF",
+  "cat <<EOF > f\nx\nEOF\ncode .",
+  "cat <<-EOF\n\topen x\n\tEOF\ncode .",
+  "python3 - <<'EOF'\r\nopen('a.js')\r\nEOF\r\ncode .",
+  'cat <<< hello\ncode .',
+  'echo "<<EOF"\ncode .',
+  '# <<EOF\ncode .',
+  'echo $((1<<FOO))\ncode .',
+  'cat <<A <<B\nx\nA\ny\nB\ncode .',
 ]) {
   const r = guard(command);
   assert.ok(r.blocked, `blocked: ${command}`);
@@ -39,6 +49,8 @@ for (const command of [
 
 for (const [command, name] of [
   ['node test/host/player_state_test.js', 'player_state'],
+  ['node test/host/player_state_test.js --check', 'player_state'],
+  ['node test/host/player_state_test.js -c', 'player_state'],
   ['cd x && node --trace-warnings .\\test\\host\\scenario_map_test.js', 'scenario_map'],
   ['node C:/repo/test/host/fake-dom.js', 'fake-dom'],
 ]) {

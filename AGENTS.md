@@ -17,7 +17,7 @@ LGPL) and an optional user-installed native ffmpeg. Works locally, in WSL and ov
 | `src/` | Extension host (Node, CommonJS); strict-TS sources in `src/ts/` compile to `src/<name>.js` (`npm run build:host`) |
 | `media/` | Webview viewer: `player-ui.js` UI controller, `player-state.js` pure state, `engine.js` |
 | `media/page/`, `media/session/`, `media/platform/`, `media/ui/` | Strict-TS page root (composition), session core, engine host seam, UI components (bundled to `media/dist/`) |
-| `ui/` | Svelte 5 UI package (ADR 0010) |
+| `ui/` | Svelte 5 UI package ([ADR 0010](docs/adr/0010-svelte-ui-stack-and-verifiers.md)) |
 | `media/libav-vpe/` | Prebuilt WebAssembly decoder (do not hand-edit; rebuilt from `build/libav/`) |
 | `test/` | Layers 1-2 (`host/`, `engine/`, `sim/` ...), layer 3 real VS Code (`vscode/`), clips in `media/` (Git LFS) |
 | `docs/` | User docs, `PRODUCT.md`, `DESIGN.md`, `TESTING.md`, `RELEASING.md`, `REVIEW.md`, `adr/` |
@@ -63,8 +63,9 @@ Never run bare `node test/host/...`, layer 4 or two VS Code runs at once.
   tools, and strict automated verifiers (compiler checks, real-browser component tests) over hand-rolled equivalents
   whenever they eliminate drift and let agents verify changes independently.
 - **Harness hygiene:** never edit `AGENTS.md` or skills mid-task during feature/bug work; when corrected or blocked by
-  a harness bug, append a 1-line note to `.private-context/harness-inbox.md`. Save reusable ad-hoc probe/batch scripts
-  to `.private-context/scratch-tools/` (check there first before writing a new one) for periodic promotion via `harness-dream`.
+  a harness bug, append a 1-line note to the root checkout's `.private-context/harness-inbox.md` (find root via
+  `git rev-parse --path-format=absolute --git-common-dir` parent). Save reusable ad-hoc probe/batch scripts to its
+  `.private-context/scratch-tools/` (check there first) for periodic promotion via `harness-dream`.
 - **No comments, except traps:** a one-line note where a "simplification" would break (platform quirk, measured
   number, invariant) and JSDoc types in legacy JS. Decisions go in `docs/adr/`.
 - **Teardown:** anything a widget starts (listeners, timers, drags, pointer capture, open menus, animations, pending replies) must end itself when its own lifetime ends; test dispose mid-interaction with test/lib/teardown.js.

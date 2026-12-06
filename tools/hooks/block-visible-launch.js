@@ -14,6 +14,7 @@ const URL_OR_HTML = /(https?:\/\/|file:\/\/|\.html?\b)/i;
 const BARE_HOST_TEST = /(^|[\\/])test[\\/]host[\\/]/i;
 const WRAPPERS = new Set(['cmd', 'cmd.exe', 'powershell', 'powershell.exe', 'pwsh', 'pwsh.exe', 'sh', 'bash', 'env',
   'sudo', 'command', 'call', 'nohup', 'wsl', 'wsl.exe']);
+const SHELL_WRAPPERS = new Set(['cmd', 'cmd.exe', 'powershell', 'powershell.exe', 'pwsh', 'pwsh.exe', 'sh', 'bash']);
 
 function words(segment) {
   return (segment.match(/"[^"]*"|'[^']*'|\S+/g) || []).map((w) => w.replace(/^["'`&(]+|["')`]+$/g, ''));
@@ -25,24 +26,28 @@ function base(word) {
 }
 
 function splitSegments(command) {
+  const norm = command.replace(/\r\n/g, '\n');
   const segments = [];
   let cur = '';
   let quote = null;
-  let heredocEnd = null;
-  for (let i = 0; i < command.length; i++) {
-    const ch = command[i];
-    if (heredocEnd !== null) {
-      const nl = command.indexOf('\n', i);
-      const line = nl === -1 ? command.slice(i) : command.slice(i, nl);
-      cur += '\n' + line;
-      if (line.trim() === heredocEnd) heredocEnd = null;
-      if (nl === -1) break;
-      i = nl;
+  let inComment = false;
+  let arithDepth = 0;
+  /** @type {{ end: string, stripTabs: boolean }[]} */
+  const pendingHeredocs = [];
+
+  for (let i = 0; i < norm.length; i++) {
+    const ch = norm[i];
+    if (inComment) {
+      if (ch === '\n') {
+        inComment = false;
+        segments.push({ text: cur, heredocBody: '' });
+        cur = '';
+      }
       continue;
     }
     if (quote) {
-      if (ch === '\\' && quote === '"' && i + 1 < command.length) {
-        cur += ch + command[++i];
+      if (ch === '\\' && quote === '"' && i + 1 < norm.length) {
+        cur += ch + norm[++i];
       } else {
         if (ch === quote) quote = null;
         cur += ch;
@@ -54,45 +59,95 @@ function splitSegments(command) {
       cur += ch;
       continue;
     }
-    if (ch === '\n') {
-      // Keep heredoc body attached to its originating command so script lines are not parsed as shell commands.
-      const hm = cur.match(/<<-?\s*['"]?([A-Za-z_]\w*)['"]?/);
-      if (hm) {
-        heredocEnd = hm[1];
+    if (ch === '#' && (cur === '' || /\s$/.test(cur))) {
+      inComment = true;
+      continue;
+    }
+    if (ch === '$' && norm.slice(i, i + 3) === '$((') {
+      arithDepth++;
+      cur += '$((';
+      i += 2;
+      continue;
+    }
+    if (arithDepth > 0 && ch === ')' && norm[i + 1] === ')') {
+      arithDepth--;
+      cur += '))';
+      i++;
+      continue;
+    }
+    // Detect unquoted heredocs (<< or <<-), never <<< here-strings or arithmetic shifts.
+    if (arithDepth === 0 && ch === '<' && norm[i + 1] === '<' && norm[i + 2] !== '<' && norm[i - 1] !== '<') {
+      const m = norm.slice(i).match(/^<<(-?)[ \t]*(?:'([^'\n]+)'|"([^"\n]+)"|\\?([A-Za-z_]\w*))/);
+      if (m) {
+        const end = m[2] || m[3] || m[4];
+        pendingHeredocs.push({ end, stripTabs: m[1] === '-' });
+        cur += m[0];
+        i += m[0].length - 1;
         continue;
       }
-      segments.push(cur);
+    }
+    if (ch === '\n') {
+      if (pendingHeredocs.length) {
+        const bodies = [];
+        let pos = i + 1;
+        for (const hd of pendingHeredocs) {
+          while (pos <= norm.length) {
+            const nl = norm.indexOf('\n', pos);
+            const line = nl === -1 ? norm.slice(pos) : norm.slice(pos, nl);
+            pos = nl === -1 ? norm.length + 1 : nl + 1;
+            const checkLine = hd.stripTabs ? line.replace(/^\t+/, '') : line;
+            if (checkLine === hd.end) break;
+            bodies.push(line);
+          }
+        }
+        pendingHeredocs.length = 0;
+        // Close the segment after the heredoc ends so subsequent lines are parsed independently.
+        segments.push({ text: cur, heredocBody: bodies.join('\n') });
+        cur = '';
+        i = pos - 1;
+        continue;
+      }
+      segments.push({ text: cur, heredocBody: '' });
       cur = '';
       continue;
     }
     if (ch === ';' || ch === '|' || ch === '&') {
-      if ((ch === '&' && command[i + 1] === '&') || (ch === '|' && command[i + 1] === '|')) i++;
-      segments.push(cur);
+      if ((ch === '&' && norm[i + 1] === '&') || (ch === '|' && norm[i + 1] === '|')) i++;
+      segments.push({ text: cur, heredocBody: '' });
       cur = '';
       continue;
     }
     cur += ch;
   }
-  if (cur) segments.push(cur);
+  if (cur) segments.push({ text: cur, heredocBody: '' });
   return segments;
 }
 
 function violation(command) {
   const segments = splitSegments(command);
-  for (const seg of segments) {
-    let w = words(seg).filter((x) => x && !/^[A-Za-z_]\w*=/.test(x));
+  for (const { text, heredocBody } of segments) {
+    let w = words(text).filter((x) => x && !/^[A-Za-z_]\w*=/.test(x));
+    const firstShell = w.length ? base(w[0]) : '';
+    if (heredocBody && SHELL_WRAPPERS.has(firstShell)) {
+      const inner = violation(heredocBody);
+      if (inner) return inner;
+    }
     while (w.length && (WRAPPERS.has(w[0].toLowerCase()) || /^[-/][A-Za-z]+$/.test(w[0]))) w = w.slice(1);
     if (w.length === 1 && /\s/.test(w[0])) w = words(w[0]);
     if (!w.length) continue;
     const prog = base(w[0]);
     const rest = w.slice(1).join(' ');
     if (prog === 'node') {
-      const isSyntaxCheck = w.slice(1).some((x) => x === '--check' || x === '-c');
-      const script = w.slice(1).find((x) => !x.startsWith('-')) || '';
+      const args = w.slice(1);
+      const scriptIdx = args.findIndex((x) => !x.startsWith('-'));
+      const preFlags = scriptIdx === -1 ? args : args.slice(0, scriptIdx);
+      const script = scriptIdx === -1 ? '' : args[scriptIdx];
+      const isSyntaxCheck = preFlags.some((x) => x === '--check' || x === '-c');
       if (!isSyntaxCheck && BARE_HOST_TEST.test(script)) return { bareTest: script };
     }
     if (prog === 'node' || prog === 'python' || prog === 'python3' || prog === 'py') {
-      if (!/\bwebbrowser\b|\bopen\(\s*['"]https?:/i.test(rest)) continue;
+      const scriptText = `${rest}\n${heredocBody}`;
+      if (!/\bwebbrowser\b|\bopen\(\s*['"]https?:/i.test(scriptText)) continue;
       return `${prog} opening a browser`;
     }
     if (prog === 'git' || prog === 'npm' || prog === 'npx') continue;
