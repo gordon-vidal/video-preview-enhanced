@@ -15,13 +15,33 @@ function guard(command) {
 
 for (const command of [
   'node test/run.js unit --grep launch_guard',
+  'node --check test/host/player_state_test.js',
+  'node -c test/host/player_state_test.js',
+  "python3 - <<'EOF'\nopen('media/player-ui.js')\nstart = 1\ncode = 2\nEOF",
+  "git commit -F - <<'EOF'\nNotices: open panel\nstart clean\nEOF",
   'node test/vscode/run.js',
   'git status',
   'npm run verify:fast',
   'node tools/check-personal-data.js',
 ]) assert.strictEqual(guard(command).status, 0, `allowed: ${command}`);
 
-for (const command of ['code .', 'start https://example.com', 'Start-Process msedge', 'cmd /c code .']) {
+for (const command of [
+  'code .',
+  'start https://example.com',
+  'Start-Process msedge',
+  'cmd /c code .',
+  "python3 - <<'EOF'\nimport webbrowser\nwebbrowser.open('https://example.com')\nEOF",
+  "bash <<'EOF'\ncode .\nEOF",
+  "sh <<EOF\nstart https://example.com\nEOF",
+  "cat <<EOF > f\nx\nEOF\ncode .",
+  "cat <<-EOF\n\topen x\n\tEOF\ncode .",
+  "python3 - <<'EOF'\r\nopen('a.js')\r\nEOF\r\ncode .",
+  'cat <<< hello\ncode .',
+  'echo "<<EOF"\ncode .',
+  '# <<EOF\ncode .',
+  'echo $((1<<FOO))\ncode .',
+  'cat <<A <<B\nx\nA\ny\nB\ncode .',
+]) {
   const r = guard(command);
   assert.ok(r.blocked, `blocked: ${command}`);
   assert.match(r.message, /visible VS Code window or a browser/);
@@ -29,6 +49,8 @@ for (const command of ['code .', 'start https://example.com', 'Start-Process mse
 
 for (const [command, name] of [
   ['node test/host/player_state_test.js', 'player_state'],
+  ['node test/host/player_state_test.js --check', 'player_state'],
+  ['node test/host/player_state_test.js -c', 'player_state'],
   ['cd x && node --trace-warnings .\\test\\host\\scenario_map_test.js', 'scenario_map'],
   ['node C:/repo/test/host/fake-dom.js', 'fake-dom'],
 ]) {
