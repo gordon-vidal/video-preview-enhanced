@@ -337,6 +337,55 @@ test('only a cursor move or a new set of rows scrolls the list; hover and metada
   assert.deepEqual(scrolled.splice(0), ['dir:1'], 'so does a filter that keeps it');
 });
 
+/** A rail of its own on a page that has the markup but mounts none, with the lifetime the test controls. */
+function bareRail(t, v = viewer(t, { platform: createFakePlatform({ capabilities: { folderRail: false } }) })) {
+  const S = widgets.VpeSession;
+  const posted = [];
+  const lifetime = new AbortController();
+  t.after(() => lifetime.abort());
+  const model = new S.FolderRail({ port: new S.FolderRailWire((m) => posted.push(m)), toast: assert.fail, onEnd: () => 'off', time: () => 0 });
+  const view = widgets.VpeWebviewUi.FolderRailView.mount({
+    doc: v.doc, rail: model, signal: lifetime.signal, onEnd: () => 'off', setOnEnd() {}, label: (m) => m,
+  });
+  view.show();
+  const list = (gen) => view.onMessage({
+    type: 'rail', op: 'list', gen, crumb: 'c', current: 'a',
+    entries: [{ id: 'a', name: 'a.mp4', kind: 'video' }, { id: 'b', name: 'b.mp4', kind: 'video' }],
+  });
+  return { ...v, posted, lifetime, model, view, list };
+}
+
+test('an aborted mount leaves no live rows, no open menu and no captured pointer; a new mount takes over', (t) => {
+  const v = bareRail(t);
+  const { $, posted, lifetime, list } = v;
+  list(5);
+  const row = rowOf($, 'b');
+  $('railResizer').fire('pointerdown', { button: 0, pointerId: 7, clientX: 100 });
+  assert.ok($('railResizer').hasPointerCapture(7));
+  $('railColBtn').click();
+  assert.equal($('railColMenu').hidden, false);
+  lifetime.abort();
+  assert.equal($('railColMenu').hidden, true, 'the open menu closes');
+  assert.equal($('railColBtn').getAttribute('aria-expanded'), 'false');
+  assert.equal($('railResizer').hasPointerCapture(7), false, 'the drag lets go of its pointer');
+  assert.equal($('rail').classList.contains('resizing'), false);
+  assert.deepEqual($('railList').querySelectorAll('.r-row'), [], 'the rows are unmounted');
+  const n = posted.length;
+  row.click();
+  row.querySelector('.r-cmp').click();
+  row.fire('mouseenter', { bubbles: false });
+  v.model.receive({ type: 'list', gen: 6, crumb: 'c', entries: [], current: null, error: null, from: null, members: [], count: 0 });
+  assert.equal(posted.length, n, 'a row kept from before the abort asks the host nothing');
+  assert.deepEqual($('railList').querySelectorAll('.r-row'), [], 'and the old model no longer draws');
+
+  const next = bareRail(t, v);
+  assert.deepEqual($('railList').querySelectorAll('.r-row'), [], 'the new mount starts blank before its listing');
+  next.list(9);
+  rowOf($, 'b').click();
+  assert.deepEqual(next.posted.filter((m) => m.op === 'activate').map((m) => m.gen), [9]);
+  assert.equal(posted.length, n);
+});
+
 test('a page without the rail markup (a URL) has no rail, and Shift+N still asks the host for the next file', (t) => {
   const { $, doc, ui, messages } = viewer(t, { folder: false });
   assert.equal($('rail'), null);

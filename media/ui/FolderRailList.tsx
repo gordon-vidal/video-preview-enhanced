@@ -75,3 +75,7 @@ export function FolderRailList(p: FolderRailListProps) {
 export function renderFolderRailList(container: Element, props: FolderRailListProps): void {
   render(<FolderRailList {...props} />, container);
 }
+
+export function unmountFolderRailList(container: Element): void {
+  render(null, container);
+}

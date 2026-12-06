@@ -1,7 +1,7 @@
 import type { FolderRail, FolderRailState as RailState } from '../session/FolderRail';
 import type { FolderRailCarry } from '../session/FolderRailWire';
 import { hideTopLayer, positionAnchored, positionAtPoint, showTopLayer } from './floating';
-import { railRowDomId, renderFolderRailList } from './FolderRailList';
+import { railRowDomId, renderFolderRailList, unmountFolderRailList } from './FolderRailList';
 
 const EDGE_PX = 48;
 const SEAM_PX = 36;
@@ -88,7 +88,7 @@ export class FolderRailView {
   private state: RailState;
   private near = false;
   private nearSeam = false;
-  private drag: { readonly x: number; readonly w: number } | null = null;
+  private drag: { readonly x: number; readonly w: number; readonly pointer: number } | null = null;
   private visTimer: number | null = null;
   private rowsLive = false;
   private readonly mountKey: string;
@@ -238,16 +238,21 @@ export class FolderRailView {
     e.crumb.title = v.crumb;
     renderFolderRailList(e.list, {
       empty: v.empty, rows: v.rows,
-      onRow: (id) => { this.rail.setCursor(id); this.rail.activate(id); },
-      onEnter: (id) => this.rail.hoverEnter(id),
-      onLeave: () => this.rail.hoverLeave(),
-      onCompare: (id) => this.rail.compareRow(id),
+      onRow: this.live((id) => { this.rail.setCursor(id); this.rail.activate(id); }),
+      onEnter: this.live((id) => this.rail.hoverEnter(id)),
+      onLeave: this.live(() => this.rail.hoverLeave()),
+      onCompare: this.live((id) => this.rail.compareRow(id)),
     });
     const cur = v.cursor ? this.rowEl(v.cursor) : null;
     if (cur) {
       e.list.setAttribute('aria-activedescendant', cur.id);
       if (reveal) cur.scrollIntoView({ block: 'nearest' });
     } else e.list.removeAttribute('aria-activedescendant');
+  }
+
+  // Preact leaves its listeners on a row it unmounted, and a caller may still hold that row.
+  private live(fn: (id: string) => void): (id: string) => void {
+    return (id) => { if (!this.opts.signal.aborted) fn(id); };
   }
 
   private applyHover(v: RailState): void {
@@ -357,7 +362,7 @@ export class FolderRailView {
       if (ev.button !== 0) return;
       ev.preventDefault();
       ev.stopPropagation();
-      this.drag = { x: ev.clientX, w: this.state.width };
+      this.drag = { x: ev.clientX, w: this.state.width, pointer: ev.pointerId };
       try { e.resizer.setPointerCapture(ev.pointerId); } catch { /* synthetic */ }
       e.rail.classList.add('resizing');
     });
@@ -478,18 +483,30 @@ export class FolderRailView {
 
   /** False when no drag was going on. */
   private endDrag(): boolean {
-    if (!this.drag) return false;
+    const drag = this.drag;
+    if (!drag) return false;
     this.drag = null;
     this.el.rail.classList.remove('resizing');
+    try {
+      if (this.el.resizer.hasPointerCapture(drag.pointer)) this.el.resizer.releasePointerCapture(drag.pointer);
+    } catch { /* the pointer is gone */ }
     return true;
   }
 
   private teardown(stop: () => void): void {
+    const e = this.el;
     stop();
     if (this.visTimer !== null) this.win.clearTimeout(this.visTimer);
     this.visTimer = null;
     this.endDrag();
-    for (const cleanup of this.followers.values()) cleanup();
-    this.followers.clear();
+    this.closeMenus();
+    unmountFolderRailList(e.list);
+    e.list.removeAttribute('aria-activedescendant');
+    e.hover.hidden = true;
+    delete e.hover.dataset['id'];
+    e.edge.classList.remove('near');
+    e.rail.classList.remove('near-seam');
+    this.near = false;
+    this.nearSeam = false;
   }
 }
