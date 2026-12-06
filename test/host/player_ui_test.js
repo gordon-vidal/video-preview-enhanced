@@ -1926,6 +1926,19 @@ async function mountTools(initial, fn, extra = {}) {
 const tick = () => new Promise((r) => setImmediate(r));
 
 async function phase34() {
+  // An engine without its own facts: About counts the clip's frames from the tab, not the slider's extent.
+  for (const frames of [240, 1]) {
+    const base = createFakeEngine();
+    const clips = base.clips.map((c) => (c.id === 'clip-0' ? { ...c, frames } : c));
+    const plain = { ...toolEngine(base), clips, facts: undefined, getClip: (id) => clips.find((c) => c.id === id) || null };
+    await mountTools({ tiles: ['clip-0'] }, async ({ ui, tab, $ }) => {
+      ui.syncClockMeta();
+      assert.strictEqual(tab().maxFrame, frames - 1, 'the slider ends on the last frame');
+      ui.controls.show('info', $('infoBtn'));
+      const row = [...$('panel').querySelectorAll('tr, .row, div')].map((e) => e.textContent).find((t) => /^Duration/.test(t));
+      assert.match(row || $('panel').textContent, new RegExp(`\(${frames} frames\)`), `About: ${frames} frames`);
+    }, { engine: plain });
+  }
   assert.ok(FIXTURE.includes('id="subs"') && FIXTURE.includes('id="overlay"') && FIXTURE.includes('id="notice"'),
     'the shared stage has the cue layer, the overlay and the notice banner');
   assert.ok(/<div id="overlay" hidden>/.test(FIXTURE), 'the mockup overlay starts hidden');
@@ -2383,7 +2396,7 @@ async function phase34() {
     const base = toolEngine(createFakeEngine(clips));
     const calls = [];
     const engine = { ...base, shownFrame: (id, f, off, clockFps) => { calls.push([id, f, clockFps]); return base.shownFrame(id, f, off); } };
-    const initial = S.syncClockMeta(S.createWorkspaceState({ tiles: ['a', 'b'], frame: 24 }), { fps: 24, maxFrame: 47 });
+    const initial = S.syncClockMeta(S.createWorkspaceState({ tiles: ['a', 'b'], frame: 24 }), { fps: 24, frames: 48 });
     await mountTools(initial, async ({ ui, tab, $ }) => {
       assert.ok(calls.length && calls.every((c) => c[2] === 24), 'shownFrame gets the clock fps (A: 24)');
       ui.dispatch('setClock', 'b');
@@ -2412,7 +2425,7 @@ async function phase34() {
     const meta = { id: 'a', name: 'a.mp4', fps: 24, frames: 240 };
     const base = toolEngine(createFakeEngine([meta]));
     const engine = { ...base, getClip: (id) => (id === 'a' ? { ...base.getClip('a'), fps: meta.fps, frames: meta.frames } : base.getClip(id)) };
-    const initial = S.syncClockMeta(S.createWorkspaceState({ tiles: ['a'], frame: 48 }), { fps: 24, maxFrame: 239 });
+    const initial = S.syncClockMeta(S.createWorkspaceState({ tiles: ['a'], frame: 48 }), { fps: 24, frames: 240 });
     await mountTools(initial, async ({ ui, tab, $ }) => {
       assert.deepStrictEqual([tab().clockId, tab().fps, tab().maxFrame], ['a', 24, 239], 'boots with the guessed numbers');
       assert.strictEqual(typeof ui.syncClockMeta, 'function', 'the controller exposes syncClockMeta');

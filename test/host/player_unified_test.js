@@ -2091,7 +2091,7 @@ test('a sound-only file whose length was counted at another rate plays and loops
     frames(2);
     const p = made[0];
     // As seen in VS Code: the timeline kept the fallback length (240 frames), the clip learnt 121.
-    app.ui.setState(S.syncClockMeta(app.ui.getState(), { fps: 24, maxFrame: 239 }));
+    app.ui.setState(S.syncClockMeta(app.ui.getState(), { fps: 24, frames: 240 }));
     assert.strictEqual(app.engine.getClip('A').frames, 121);
     app.ui.dispatch('loop');
     app.ui.dispatch('playPause');

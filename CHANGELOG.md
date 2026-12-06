@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **One-frame clips:** a video with a single frame now shows `/ 1` in the frame-number readout (it showed `/ 2`), and stepping, seeking or End stay on that frame.
 - **Compare:** changing the layout (grid, Spotlight, enlarging a video, Swap, or a link that names a layout) now glides the videos to their new places, as a tile drag already did, and a tile let go over its own place glides back to it (no glide with reduced motion; Split Wipe still switches at once). A focused tile button keeps the focus when the tiles reorder and when Sync offsets is turned on.
 - **A–B frame export:** frames come from the video the export started with, also when another Compare tile becomes the clock meanwhile; if that video is replaced or closed during the export, it stops with an error instead of saving frames of another video.
 - **Save and Copy Frame:** replacing the video while a frame is being saved or copied cancels it with "Save cancelled: the frame changed" instead of saving the old video's picture or silently doing nothing; when the clipboard refuses a copy, the picture already taken is saved instead of a new one.

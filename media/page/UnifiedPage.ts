@@ -234,7 +234,7 @@ export class UnifiedPage implements UnifiedApp {
     const ws0 = S.createWorkspaceState({ tiles: tileIds.length ? tileIds : [first.id], capture: tileIds.length >= 2, frame: 0 });
     const meta0 = this.adapter.getClip(tileIds[0] || first.id);
     const initial: WorkspaceState = meta0
-      ? { ...ws0, tabs: ws0.tabs.map((t) => ({ ...t, fps: meta0.fps, maxFrame: Math.max(1, meta0.frames - 1) })) }
+      ? S.syncClockMeta(ws0, { fps: meta0.fps, frames: meta0.frames })
       : ws0;
 
     const getUi = () => this.mounted;
@@ -603,7 +603,7 @@ export class UnifiedPage implements UnifiedApp {
     else if (this.clockIdOf(t) === id) {
       const c = this.engine.getClip(id);
       if (c) {
-        const next = this.S.syncClockMeta(ui.getState(), { fps: c.fps, maxFrame: Math.max(1, c.frames - 1) });
+        const next = this.S.syncClockMeta(ui.getState(), { fps: c.fps, frames: c.frames });
         if (next !== ui.getState()) ui.setState(next);
       }
     }

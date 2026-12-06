@@ -8,6 +8,7 @@ const ROOT = path.join(__dirname, '..', '..');
 
 const SCENARIOS = {
   subtitles: { label: 'Subtitles', tiles: ['subtitle-demo'] },
+  'one-frame': { tiles: ['one-frame'], frame: 0, timeMode: 2, label: 'A one-frame clip (frame readout)' },
   single: { tiles: ['clip-0'], capture: false, layout: 'grid', railOpen: false, label: 'Single video (1×1)' },
   'autoplay-muted': { tiles: ['clip-0'], frame: 0, audioBlocked: true, label: 'Autoplay: Click to unmute' },
   'autoplay-muted-compare': {
@@ -326,7 +327,8 @@ ${inlinedScripts}
 (() => {
   const S = globalThis.VpePlayerState;
   const { SAMPLE_CLIPS, createFakeEngine } = globalThis.VpeFakeEngine;
-  const engine = createFakeEngine([...SAMPLE_CLIPS, { ...SAMPLE_CLIPS[0], id: 'subtitle-demo', name: 'Subtitle demo.mp4' }]);
+  const engine = createFakeEngine([...SAMPLE_CLIPS, { ...SAMPLE_CLIPS[0], id: 'subtitle-demo', name: 'Subtitle demo.mp4' },
+    { ...SAMPLE_CLIPS[0], id: 'one-frame', name: 'Still.png', frames: 1 }]);
   const host = globalThis.VpeFakeHost.createFakeHost({ clips: engine.clips });
   const SCENARIOS = ${JSON.stringify(SCENARIOS)};
   const INITIAL_KEY = ${JSON.stringify(scenarioKey)};
@@ -511,6 +513,9 @@ ${inlinedScripts}
   function loadScenario(key) {
     const sc = SCENARIOS[key] || SCENARIOS.single;
     ui$.setState(S.createWorkspaceState(sc));
+    // The clip's own length, as the page takes it once a decoder knows it.
+    ui$.syncClockMeta();
+    if (sc.timeMode !== undefined) fromHost({ type: 'playbackPrefs', prefs: { timeMode: sc.timeMode } });
     if (key === 'subtitles') {
       fromHost({
         type: 'subs',

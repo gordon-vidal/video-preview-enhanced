@@ -50,7 +50,7 @@
    * @property {boolean} syncMode
    * @property {boolean} playing
    * @property {number} frame
-   * @property {number} maxFrame
+   * @property {number} maxFrame the seek slider's extent: the clip's frames - 1 (0 for one frame)
    * @property {number} fps
    * @property {boolean} muted
    * @property {number} maxVideos
@@ -257,7 +257,7 @@
       syncMode: !!init.syncMode,
       playing: !!init.playing,
       frame: Math.max(0, Math.floor(init.frame ?? 48)),
-      maxFrame: Math.max(1, Math.floor(init.maxFrame ?? 240)),
+      maxFrame: Number(init.maxFrame) >= 0 ? Math.floor(Number(init.maxFrame)) : 240,
       fps: Math.max(1, Number(init.fps) || 24),
       muted: init.muted !== undefined ? !!init.muted : true,
       maxVideos,
@@ -479,8 +479,9 @@
 
   /**
    * `tab.frame` counts clock-video frames, so it is carried over by time. No change returns `ws` itself.
+   * `frames` is the clock clip's known length; 0 or absent (unknown) keeps the tab's extent.
    * @param {WorkspaceState} ws
-   * @param {{ fps?: number, maxFrame?: number, frame?: number }} meta
+   * @param {{ fps?: number, frames?: number, frame?: number }} meta
    * @param {number} [tabId]
    * @returns {WorkspaceState}
    */
@@ -488,7 +489,7 @@
     const target = getTab(ws, tabId);
     const m = meta || {};
     const fps = Number(m.fps) > 0 ? Number(m.fps) : target.fps;
-    const maxFrame = Number(m.maxFrame) >= 1 ? Math.floor(Number(m.maxFrame)) : target.maxFrame;
+    const maxFrame = Number(m.frames) >= 1 ? Math.floor(Number(m.frames)) - 1 : target.maxFrame;
     const raw = m.frame !== undefined && Number.isFinite(m.frame)
       ? Number(m.frame)
       : (target.frame / target.fps) * fps;

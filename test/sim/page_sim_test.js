@@ -1319,4 +1319,47 @@ test('dispose during a speed drag: the drag ends and the page gives back every l
   expectOr(!leaks.timers && !leaks.frames, `left after dispose: ${JSON.stringify(leaks)}`, leaks);
 });
 
+// ---- the clip's length on the bar ----
+
+/** The bar's length facts: the slider's extent, the frame readout, the frame it rests on. */
+const lengthOf = (page) => {
+  const seek = page.dom.$('seek');
+  return { max: seek.getAttribute('max'), dur: page.dom.$('dur').textContent, frame: page.tab().frame, shown: page.bar().frame };
+};
+
+/** The readout in frame numbers, as the user picks it: clock, timecode, frame. */
+const frameReadout = (page) => { page.act('cycleTime'); page.act('cycleTime'); page.settle(); return page; };
+
+test('a one-frame clip has one frame: the readout says 1, and no step, seek or End passes frame 0', () => {
+  withPage('one-frame', { clips: [clip('A', 30, 1)] }, (page) => {
+    page.open().settle();
+    frameReadout(page);
+    assert.deepStrictEqual(lengthOf(page), { max: '0', dur: '/ 1', frame: 0, shown: 0 }, 'opened');
+    for (const [name, ...args] of [['nextFrame'], ['seek', 5], ['end'], ['skip', 1], ['seekTenth', 9]]) {
+      page.act(name, ...args);
+      page.settle();
+      assert.deepStrictEqual(lengthOf(page), { max: '0', dur: '/ 1', frame: 0, shown: 0 }, name);
+    }
+  });
+});
+
+test('the length on the bar: a two-frame clip has two, an unknown length keeps the bar usable', () => {
+  withPage('two-frames', { clips: [clip('A', 30, 2)] }, (page) => {
+    page.open().settle();
+    frameReadout(page);
+    page.act('end');
+    page.settle();
+    assert.deepStrictEqual(lengthOf(page), { max: '1', dur: '/ 2', frame: 1, shown: 1 });
+  });
+  withPage('unknown-length', { clips: [clip('A', 30, 0)] }, (page) => {
+    page.open().settle();
+    frameReadout(page);
+    const known = lengthOf(page);
+    assert.ok(Number(known.max) >= 1, `an unknown length is not taken for one frame: ${JSON.stringify(known)}`);
+    page.act('seek', 1);
+    page.settle();
+    assert.strictEqual(page.tab().frame, 1, 'a seek past frame 0 still lands');
+  });
+});
+
 done();

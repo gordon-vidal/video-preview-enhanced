@@ -200,7 +200,7 @@ export class PlaybackCore {
     const tab = this.tab;
     if (!tab || id !== this.clockIdOf(tab) || this.failedTile(id) || this.waitingTile(id) || !Number.isFinite(frame)) return;
     if (tab.tiles.length >= 2 && this.options.targetOf(tab, id) === null) return;
-    const max = tab.maxFrame > 0 ? tab.maxFrame : Infinity;
+    const max = Number(tab.maxFrame) >= 0 ? Number(tab.maxFrame) : Infinity;
     const f = Math.max(0, Math.min(max, this.options.sharedFrameOf(tab, id, Math.round(frame))));
     if (f !== tab.frame) this.emit('intent', { id, frame: f });
   };
@@ -617,7 +617,7 @@ export class PlaybackCore {
     const outside = t.tiles.length >= 2 && !!t.playing && !!c && this.options.targetOf(t, cid) === null && playingOf(c) !== true;
     const fps = Number(t.fps) || 0;
     const r = this.syncCore.pace({ active: outside, frame: t.frame, fps, rate: this.options.rateNow(), now });
-    const max = Number(t.maxFrame) > 0 ? Number(t.maxFrame) : Infinity;
+    const max = Number(t.maxFrame) >= 0 ? Number(t.maxFrame) : Infinity;
     this.paced = r && { frame: Math.max(0, Math.min(max, r.frame)), from: t.frame, max };
     this.syncCore.begin(this.paced ? { clockRel: this.paced.frame / fps, clockOffset: 0, virtual: true } : this.sampleClock());
   }

@@ -49,7 +49,7 @@
       const t = tabNow();
       const fps = Number(t.fps) || Number((clockPlayer() || {}).fps) || 30;
       const own = timeline.frameAt(Number(sec) || 0, { fps }, { rounding: 'plain' });
-      const max = Number(t.maxFrame) > 0 ? Number(t.maxFrame) : Infinity;
+      const max = Number(t.maxFrame) >= 0 ? Number(t.maxFrame) : Infinity;
       return Math.max(0, Math.min(max, t.tiles.length >= 2 ? sharedFrameOf(t, clockIdOf(t), own) : own));
     };
     const clockPlayer = () => (getUi() ? players.get(clockIdOf(tabNow())) || null : null);

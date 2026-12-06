@@ -587,12 +587,12 @@
       const t = tab();
       if (!t.clockId) return;
       const c = /** @type {any} */ (engine.getClip(t.clockId) || {});
-      /** @type {{ fps?: number, maxFrame?: number }} */
+      /** @type {{ fps?: number, frames?: number }} */
       const meta = {};
       if (Number(c.fps) > 0) meta.fps = Number(c.fps);
-      if (Number(c.frames) > 1) meta.maxFrame = Math.floor(Number(c.frames)) - 1;
+      if (Number(c.frames) >= 1) meta.frames = Math.floor(Number(c.frames));
       if (prev && prev.id === t.id && prev.clockId === t.clockId) return;
-      const stale = (meta.fps !== undefined && meta.fps !== t.fps) || (meta.maxFrame !== undefined && meta.maxFrame !== t.maxFrame);
+      const stale = (meta.fps !== undefined && meta.fps !== t.fps) || (meta.frames !== undefined && meta.frames !== t.maxFrame + 1);
       if (!prev && !stale) return;
       ws = S.syncClockMeta(ws, meta);
     };
@@ -915,7 +915,7 @@
         sub: [c.codec, `${c.fps || 24} fps`].filter(Boolean).join(' · '),
         rows: [
           ['Video', [c.codec, `${c.fps || 24} fps`].filter(Boolean).join(', ')],
-          ['Duration', `${fmt(t.maxFrame)} (${t.maxFrame} frames)`],
+          ['Duration', `${fmt(t.maxFrame)} (${t.maxFrame + 1} frames)`],
           ['View', t.tiles.length > 1 ? `Compare (${t.tiles.length} videos)` : 'Single video'],
         ],
       };

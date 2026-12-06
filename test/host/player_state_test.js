@@ -159,7 +159,7 @@ const { SCENARIOS, buildMockupHtml } = require('../../tools/mockup/render');
 
 // ---- 6. syncClockMeta: mixed frame rates carry the moment across clock changes ----
 {
-  const meta = { a: { fps: 24, maxFrame: 47 }, b: { fps: 60, maxFrame: 599 } };
+  const meta = { a: { fps: 24, frames: 48 }, b: { fps: 60, frames: 600 } };
   let ws = S.createWorkspaceState({ tiles: ['a', 'b'], frame: 24 });
   ws = S.syncClockMeta(ws, meta.a);
   assert.deepStrictEqual([S.getTab(ws).fps, S.getTab(ws).maxFrame, S.getTab(ws).frame], [24, 47, 24]);
@@ -168,9 +168,9 @@ const { SCENARIOS, buildMockupHtml } = require('../../tools/mockup/render');
   assert.deepStrictEqual([S.getTab(ws).fps, S.getTab(ws).maxFrame, S.getTab(ws).frame], [60, 599, 60], '1 s is frame 60 at 60 fps');
   ws = S.syncClockMeta(S.seekFrame(ws, 300), meta.a);
   assert.strictEqual(S.getTab(ws).frame, 47, 'clamps past A end');
-  ws = S.syncClockMeta(ws, { fps: 30, maxFrame: 99, frame: 7 });
+  ws = S.syncClockMeta(ws, { fps: 30, frames: 100, frame: 7 });
   assert.strictEqual(S.getTab(ws).frame, 7, 'an explicit frame wins');
-  ws = S.syncClockMeta(ws, { fps: -1, maxFrame: NaN });
+  ws = S.syncClockMeta(ws, { fps: -1, frames: NaN });
   assert.deepStrictEqual([S.getTab(ws).fps, S.getTab(ws).maxFrame], [30, 99], 'invalid fields keep the tab own');
 }
 

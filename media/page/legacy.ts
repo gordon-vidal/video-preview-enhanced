@@ -40,7 +40,7 @@ export interface StateApi {
   removeTile(ws: WorkspaceState, id: string): { state: WorkspaceState };
   moveTile(ws: WorkspaceState, from: number, to: number): WorkspaceState;
   getOffset?(tab: TabState, id: string): TileOffset;
-  syncClockMeta(ws: WorkspaceState, o: { fps: number; maxFrame: number }): WorkspaceState;
+  syncClockMeta(ws: WorkspaceState, o: { fps: number; frames: number }): WorkspaceState;
   togglePlay(ws: WorkspaceState): WorkspaceState;
   seekFrame(ws: WorkspaceState, frame: number): WorkspaceState;
 }

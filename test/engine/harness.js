@@ -236,7 +236,7 @@ async function open(file, o = {}) {
         const wrap = globalThis.VpePlayback.transport.abWrap(P.ab, frame / P.fps, p.isPlaying());
         if (wrap !== null) {
           lastFrame = S.getTab(S.syncClockMeta(stepState, {
-            maxFrame: P.n - 1,
+            frames: P.n,
             frame: Math.round(wrap * P.fps),
           })).frame;
           p.seekFrame(lastFrame);
@@ -256,7 +256,7 @@ async function open(file, o = {}) {
     send(planner.seek(k, view(), { now: true }));
   };
   P.step = (d) => {
-    stepState = S.syncClockMeta(stepState, { maxFrame: P.n - 1, frame: timelineTarget ?? p.currentFrame() });
+    stepState = S.syncClockMeta(stepState, { frames: P.n, frame: timelineTarget ?? p.currentFrame() });
     const frame = S.getTab(stepState).frame;
     stepState = S.stepFrame(stepState, d);
     const target = S.getTab(stepState).frame;
