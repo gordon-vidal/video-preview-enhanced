@@ -1,0 +1,165 @@
+import { signal } from '@preact/signals-core';
+import { tick } from 'svelte';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { userEvent } from 'vitest/browser';
+import { render } from 'vitest-browser-svelte';
+import { DesktopInputAdapter } from '../../media/ui/DesktopInputAdapter';
+import type { PlaybackClockSnapshot } from '../src/lib/clock';
+import { clockAt, fakeSession, type FakeOptions } from './fixtures/fakeSession';
+import SeekBarHarness from './fixtures/SeekBarHarness.svelte';
+
+async function mount(snapshot: PlaybackClockSnapshot = clockAt(2.5), options: FakeOptions = {}) {
+  const session = fakeSession(options);
+  const clock = signal(snapshot);
+  const screen = await render(SeekBarHarness, { session, clock });
+  const seek = screen.getByRole('slider', { name: 'Seek' }).element() as HTMLElement;
+  const box = seek.getBoundingClientRect();
+  const pointer = (type: string, fraction: number, pointerId = 1): void => {
+    seek.dispatchEvent(new PointerEvent(type, {
+      clientX: box.left + box.width * fraction, clientY: box.top + box.height / 2,
+      button: 0, pointerId, pointerType: 'mouse', isPrimary: pointerId === 1, bubbles: true, cancelable: true,
+    }));
+  };
+  return { session, clock, screen, seek, pointer };
+}
+
+const seconds = (command: unknown): number =>
+  command && typeof command === 'object' && 'seconds' in command ? Number(command.seconds) : Number.NaN;
+
+describe('SeekBar bounds', () => {
+  it('previews the frame the session will land on (rounded, like TransportCoordinator)', async () => {
+    const { session, seek, pointer } = await mount();
+    pointer('pointerdown', 0.503);
+    await tick();
+    const asked = seconds(session.commands.at(-1));
+    expect(Number(seek.getAttribute('aria-valuenow'))).toBe(Math.round(asked * 24));
+  });
+
+  it('falls back to a seconds range when the frame count is unknown', async () => {
+    const { session, seek, pointer } = await mount(clockAt(2.5, { frames: 0, frame: 0 }));
+    expect(seek.getAttribute('aria-disabled')).toBeNull();
+    expect(seek.getAttribute('aria-valuemax')).toBe('10');
+    expect(seek.getAttribute('aria-valuenow')).toBe('2.5');
+    pointer('pointerdown', 0.5);
+    expect(seconds(session.commands.at(-1))).toBeCloseTo(5, 3);
+  });
+
+  it.each([
+    ['NaN', Number.NaN],
+    ['Infinity', Number.POSITIVE_INFINITY],
+    ['0', 0],
+  ])('cannot be sought when duration and frames are %s', async (_, value) => {
+    const { session, seek, pointer } = await mount(clockAt(Number.NaN, { duration: value, frames: value, frame: Number.NaN }));
+    expect(seek.getAttribute('aria-disabled')).toBe('true');
+    expect(seek.getAttribute('aria-valuenow')).toBe('0');
+    expect(seek.getAttribute('aria-valuemax')).toBe('0');
+    expect(seek.getAttribute('aria-valuetext')).toBe('0:00.00 of 0:00.00');
+    pointer('pointerdown', 0.5);
+    seek.focus();
+    await userEvent.keyboard('{ArrowRight}{End}');
+    expect(session.commands).toEqual([]);
+  });
+
+  it('derives the duration from frames and fps when the duration is not finite', async () => {
+    const { session, pointer } = await mount(clockAt(1, { duration: Number.POSITIVE_INFINITY }));
+    pointer('pointerdown', 0.5);
+    expect(seconds(session.commands.at(-1))).toBeCloseTo(5, 3);
+  });
+});
+
+describe('SeekBar pointers', () => {
+  it('ignores a second pointer while the first one scrubs', async () => {
+    const { session, seek, pointer } = await mount();
+    pointer('pointerdown', 0.5, 1);
+    pointer('pointerdown', 0.9, 2);
+    pointer('pointermove', 0.9, 2);
+    pointer('pointerup', 0.9, 2);
+    pointer('pointercancel', 0.9, 2);
+    pointer('lostpointercapture', 0.9, 2);
+    await tick();
+    expect(seek.hasAttribute('data-scrubbing')).toBe(true);
+    expect(session.commands.filter((c) => c.type === 'seekTime')).toHaveLength(1);
+    expect(seek.getAttribute('aria-valuenow')).toBe('120');
+    pointer('pointerup', 0.5, 1);
+    await tick();
+    expect(seek.hasAttribute('data-scrubbing')).toBe(false);
+  });
+
+  it('clamps an off-track move and ends the scrub on an off-track release', async () => {
+    const { session, seek, pointer } = await mount();
+    pointer('pointerdown', 0.5);
+    pointer('pointermove', 1.5);
+    expect(seconds(session.commands.at(-1))).toBeCloseTo(10, 3);
+    pointer('pointerup', 1.5);
+    await tick();
+    expect(seek.hasAttribute('data-scrubbing')).toBe(false);
+    expect(seek.getAttribute('aria-valuenow')).toBe('60');
+  });
+});
+
+describe('SeekBar A–B marks', () => {
+  const mark = (time: number) => ({ frame: Math.round(time * 24), time });
+  const xOf = (el: Element | null): string | null => el?.getAttribute('x') ?? null;
+
+  it('draws an A-only pin', async () => {
+    const { screen } = await mount(clockAt(2.5), { ab: { a: mark(2.5), b: null, isRange: false, endTarget: null } });
+    expect(xOf(screen.container.querySelector('[data-seek-a]'))).toBe('25%');
+    expect(screen.container.querySelector('[data-seek-b]')).toBeNull();
+    expect(screen.container.querySelector('[data-seek-ab]')).toBeNull();
+  });
+
+  it('draws a B-only pin', async () => {
+    const { screen } = await mount(clockAt(2.5), { ab: { a: null, b: mark(7.5), isRange: false, endTarget: null } });
+    expect(screen.container.querySelector('[data-seek-a]')).toBeNull();
+    expect(xOf(screen.container.querySelector('[data-seek-b]'))).toBe('75%');
+  });
+
+  it('draws both pins on the same spot when A equals B', async () => {
+    const { screen } = await mount(clockAt(2.5), { ab: { a: mark(5), b: mark(5), isRange: false, endTarget: null } });
+    expect(xOf(screen.container.querySelector('[data-seek-a]'))).toBe('50%');
+    expect(xOf(screen.container.querySelector('[data-seek-b]'))).toBe('50%');
+  });
+
+  it('shades the range between A and B', async () => {
+    const { screen } = await mount(clockAt(2.5), { ab: { a: mark(2.5), b: mark(5), isRange: true, endTarget: null } });
+    const range = screen.container.querySelector('[data-seek-ab]');
+    expect([range?.getAttribute('x'), range?.getAttribute('width')]).toEqual(['25%', '25%']);
+  });
+});
+
+describe('SeekBar keyboard inside the player', () => {
+  let adapter: DesktopInputAdapter;
+  let dispatched: string[];
+  let reachedDocument: string[];
+  const onDocumentKey = (event: KeyboardEvent): void => { reachedDocument.push(event.key); };
+
+  beforeEach(() => {
+    dispatched = [];
+    reachedDocument = [];
+    document.addEventListener('keydown', onDocumentKey);
+    adapter = new DesktopInputAdapter();
+    adapter.bindKeyboard(document, {
+      ownsKey: () => false,
+      handleToolKey: () => false,
+      dispatch: (command) => {
+        dispatched.push(command.action);
+        return true;
+      },
+      onUnhandledEscape: () => {},
+    });
+  });
+
+  afterEach(() => {
+    adapter.dispose();
+    document.removeEventListener('keydown', onDocumentKey);
+  });
+
+  it('keeps Space and Enter on the focused slider', async () => {
+    const { session, seek } = await mount();
+    seek.focus();
+    await userEvent.keyboard('{Space}{Enter}');
+    expect(dispatched).toEqual([]);
+    expect(reachedDocument).toEqual([]);
+    expect(session.commands).toEqual([]);
+  });
+});

@@ -30,7 +30,7 @@
 
   let { session, clock }: Props = $props();
 
-  const RATES = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2] as const;
+  const RATES = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4] as const;
   const keepActivation = keepKeysLocal([' ', 'Enter']);
 
   const now = $derived(fromSignal(clock));
@@ -46,6 +46,8 @@
   const settingsOpen = $derived(chrome.current.panel?.id === 'settings');
   const volumePct = $derived(Math.round(t.volume * 100));
   const rateText = $derived(`${t.rate}×`);
+  const unlocks = $derived(t.audioBlocked && !t.muted);
+  const muteLabel = $derived(unlocks ? 'Enable sound' : t.muted ? 'Unmute' : 'Mute');
 </script>
 
 <div data-player-bar class="box-border flex w-full min-w-0 flex-col gap-1 px-2 py-1 font-sans text-fg">
@@ -70,12 +72,12 @@
 
     <Popover label="Volume" side="top" align="center">
       {#snippet icon()}
-        {#if t.muted || t.volume === 0}<VolumeX size={ICON_SIZE} />{:else if t.volume < 0.5}<Volume1 size={ICON_SIZE} />{:else}<Volume2 size={ICON_SIZE} />{/if}
+        {#if t.muted || unlocks || t.volume === 0}<VolumeX size={ICON_SIZE} />{:else if t.volume < 0.5}<Volume1 size={ICON_SIZE} />{:else}<Volume2 size={ICON_SIZE} />{/if}
       {/snippet}
       <div class="flex w-[180px] max-w-full items-center gap-2">
-        <IconButton label={t.muted ? 'Unmute' : 'Mute'} pressed={t.muted} onkeydown={keepActivation}
+        <IconButton label={muteLabel} pressed={t.muted} onkeydown={keepActivation}
           onclick={() => session.execute({ type: 'toggleMute' })}>
-          {#if t.muted}<VolumeX size={ICON_SIZE} />{:else}<Volume2 size={ICON_SIZE} />{/if}
+          {#if t.muted || unlocks}<VolumeX size={ICON_SIZE} />{:else}<Volume2 size={ICON_SIZE} />{/if}
         </IconButton>
         <Slider label="Volume level" min={0} max={100} step={1} value={volumePct}
           onChange={(v) => session.execute({ type: 'setVolume', volume: v / 100 })} />
@@ -84,12 +86,12 @@
 
     {#if comparing}
       <ComparePopover {session} />
-      <IconButton label="Add videos" dot={adding} disabled={!layout.current.canAdd && !adding} onkeydown={keepActivation}
+      <IconButton label="Add videos" dot={adding} aria-pressed={adding} disabled={!layout.current.canAdd && !adding} onkeydown={keepActivation}
         onclick={() => session.execute({ type: 'toggleCapture' })}>
         <Plus size={ICON_SIZE} />
       </IconButton>
     {:else if canCompare}
-      <IconButton label="Compare" dot={adding} onkeydown={keepActivation}
+      <IconButton label="Compare" dot={adding} aria-pressed={adding} onkeydown={keepActivation}
         onclick={() => session.execute({ type: 'toggleCapture' })}>
         <Columns2 size={ICON_SIZE} />
       </IconButton>

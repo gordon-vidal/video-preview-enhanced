@@ -19,7 +19,7 @@ export const EMPTY_CLOCK: PlaybackClockSnapshot = {
 
 const pad2 = (n: number): string => String(n).padStart(2, '0');
 
-/** `m:ss.cc`, or `h:mm:ss.cc` from an hour, like the bar's Time mode. Truncates, never rounds up a second. */
+/** `m:ss.cc`, or `h:mm:ss.cc` from an hour; cut to whole centiseconds so it never shows a time not reached yet. */
 export function formatClock(seconds: number): string {
   const cs = Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds * 100 + 1e-6) : 0;
   const h = Math.floor(cs / 360000);
@@ -31,8 +31,8 @@ export function formatClock(seconds: number): string {
 
 /** Non-drop-frame `hh:mm:ss:ff` at the rounded frame rate, like media/timefmt.js. */
 export function formatTimecode(frame: number, fps: number): string {
-  const rate = Math.max(1, Math.round(fps || 30));
-  const f = Math.max(0, Math.floor(frame));
+  const rate = Number.isFinite(fps) && fps > 0 ? Math.max(1, Math.round(fps)) : 30;
+  const f = Number.isFinite(frame) && frame > 0 ? Math.floor(frame) : 0;
   const secs = Math.floor(f / rate);
   return `${pad2(Math.floor(secs / 3600))}:${pad2(Math.floor(secs / 60) % 60)}:${pad2(secs % 60)}:${pad2(f % rate)}`;
 }

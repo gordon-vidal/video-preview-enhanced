@@ -2,7 +2,7 @@
   import type { ReadonlySignal } from '@preact/signals-core';
   import { formatClock, type PlaybackClockSnapshot } from '../lib/clock';
   import { ARROW_KEYS, EDGE_KEYS, PAGE_KEYS, keepKeysLocal } from '../lib/keys';
-  import type { ISessionController } from '../lib/session';
+  import type { ISessionController, SessionCommand } from '../lib/session';
   import { fromSignal } from '../lib/signal.svelte';
 
   interface Props {
@@ -14,25 +14,35 @@
   let { session, clock, label = 'Seek' }: Props = $props();
 
   const PAGE_SECONDS = 10;
-  const keepSeekKeys = keepKeysLocal([...ARROW_KEYS, ...EDGE_KEYS, ...PAGE_KEYS]);
+  const keepSeekKeys = keepKeysLocal([...ARROW_KEYS, ...EDGE_KEYS, ...PAGE_KEYS, ' ', 'Enter']);
 
   const now = $derived(fromSignal(clock));
   const transport = $derived(fromSignal(session.transport));
 
   let track = $state<HTMLElement>();
+  let pointerId = $state<number | null>(null);
   let dragTime = $state<number | null>(null);
 
-  const snap = $derived(now.current);
-  const duration = $derived(snap.duration > 0 ? snap.duration : 0);
-  const maxFrame = $derived(Math.max(0, snap.frames - 1));
-  const shownTime = $derived(dragTime ?? snap.time);
-  const shownFrame = $derived(dragTime === null ? snap.frame : frameAt(dragTime));
-  const ab = $derived(transport.current.ab);
-
+  const usable = (v: number): boolean => Number.isFinite(v) && v > 0;
   const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 
-  function frameAt(seconds: number): number {
-    return snap.fps > 0 ? clamp(Math.floor(seconds * snap.fps + 1e-6), 0, maxFrame) : 0;
+  const snap = $derived(now.current);
+  const fps = $derived(usable(snap.fps) ? snap.fps : 0);
+  const frames = $derived(usable(snap.frames) ? Math.floor(snap.frames) : 0);
+  const byFrame = $derived(frames > 0 && fps > 0);
+  const duration = $derived(usable(snap.duration) ? snap.duration : byFrame ? frames / fps : 0);
+  const maxFrame = $derived(Math.max(0, frames - 1));
+  const clockTime = $derived(Number.isFinite(snap.time) ? clamp(snap.time, 0, duration) : 0);
+  const clockFrame = $derived(Number.isFinite(snap.frame) ? clamp(Math.round(snap.frame), 0, maxFrame) : 0);
+  const shownTime = $derived(dragTime ?? clockTime);
+  const shownFrame = $derived(dragTime === null ? clockFrame : clamp(Math.round(dragTime * fps), 0, maxFrame));
+  const ab = $derived(transport.current.ab);
+
+  const valueMax = $derived(byFrame ? maxFrame : round2(duration));
+  const valueNow = $derived(byFrame ? shownFrame : round2(shownTime));
+
+  function round2(v: number): number {
+    return Math.round(v * 100) / 100;
   }
 
   function pct(seconds: number): string {
@@ -52,34 +62,42 @@
   }
 
   function onPointerDown(event: PointerEvent): void {
-    if (event.button !== 0 || !duration || !track) return;
+    if (event.button !== 0 || pointerId !== null || !duration || !track) return;
     event.preventDefault();
+    pointerId = event.pointerId;
     track.focus({ preventScroll: true });
     track.setPointerCapture(event.pointerId);
     scrub(event);
   }
 
   function onPointerMove(event: PointerEvent): void {
-    if (dragTime !== null) scrub(event);
+    if (event.pointerId === pointerId) scrub(event);
   }
 
-  function release(): void {
+  function release(event: PointerEvent): void {
+    if (event.pointerId !== pointerId) return;
+    pointerId = null;
     dragTime = null;
+  }
+
+  function keyCommand(key: string): SessionCommand | null {
+    switch (key) {
+      case 'ArrowRight': case 'ArrowUp': return byFrame ? { type: 'step', frames: 1 } : null;
+      case 'ArrowLeft': case 'ArrowDown': return byFrame ? { type: 'step', frames: -1 } : null;
+      case 'PageUp': return { type: 'skip', seconds: PAGE_SECONDS };
+      case 'PageDown': return { type: 'skip', seconds: -PAGE_SECONDS };
+      case 'Home': return byFrame ? { type: 'seekFrame', frame: 0 } : { type: 'seekTime', seconds: 0 };
+      case 'End': return byFrame ? { type: 'seekFrame', frame: maxFrame } : { type: 'seekTime', seconds: duration };
+      default: return null;
+    }
   }
 
   function onKeyDown(event: KeyboardEvent): void {
     keepSeekKeys(event);
-    if (!duration) return;
-    switch (event.key) {
-      case 'ArrowRight': case 'ArrowUp': session.execute({ type: 'step', frames: 1 }); break;
-      case 'ArrowLeft': case 'ArrowDown': session.execute({ type: 'step', frames: -1 }); break;
-      case 'PageUp': session.execute({ type: 'skip', seconds: PAGE_SECONDS }); break;
-      case 'PageDown': session.execute({ type: 'skip', seconds: -PAGE_SECONDS }); break;
-      case 'Home': session.execute({ type: 'seekFrame', frame: 0 }); break;
-      case 'End': session.execute({ type: 'seekFrame', frame: maxFrame }); break;
-      default: return;
-    }
+    const command = duration ? keyCommand(event.key) : null;
+    if (!command) return;
     event.preventDefault();
+    session.execute(command);
   }
 </script>
 
@@ -89,8 +107,8 @@
   tabindex="0"
   aria-label={label}
   aria-valuemin={0}
-  aria-valuemax={maxFrame}
-  aria-valuenow={shownFrame}
+  aria-valuemax={valueMax}
+  aria-valuenow={valueNow}
   aria-valuetext="{formatClock(shownTime)} of {formatClock(duration)}"
   aria-disabled={duration ? undefined : 'true'}
   data-scrubbing={dragTime === null ? undefined : ''}
@@ -100,15 +118,24 @@
   onpointercancel={release}
   onlostpointercapture={release}
   onkeydown={onKeyDown}
-  class="vpe-focus-ring relative box-border h-[16px] w-full shrink-0 cursor-pointer touch-none rounded-btn select-none"
+  class={[
+    'vpe-focus-ring relative box-border h-[16px] w-full shrink-0 touch-none rounded-btn select-none',
+    duration ? 'cursor-pointer' : 'cursor-default opacity-40',
+  ]}
 >
   <svg class="pointer-events-none absolute inset-0 size-full overflow-visible" aria-hidden="true">
     <rect y="6" height="4" width="100%" rx="2" class="fill-bd-subtle" />
-    <rect data-seek-buffered y="6" height="4" width={pct(snap.bufferedEnd)} rx="2" class="fill-bd-subtle" />
-    {#if ab.a && ab.b}
-      <rect data-seek-ab y="5" height="6" x={pct(ab.a.time)} width={pct(Math.max(0, ab.b.time - ab.a.time))} class="fill-focus opacity-50" />
+    <rect data-seek-buffered y="6" height="4" width={pct(usable(snap.bufferedEnd) ? snap.bufferedEnd : 0)} rx="2" class="fill-bd-subtle" />
+    {#if duration && ab.a && ab.b && ab.b.time > ab.a.time}
+      <rect data-seek-ab y="5" height="6" x={pct(ab.a.time)} width={pct(ab.b.time - ab.a.time)} class="fill-focus opacity-50" />
     {/if}
     <rect data-seek-played y="6" height="4" width={pct(shownTime)} rx="2" class="fill-fg" />
+    {#if duration && ab.a}
+      <rect data-seek-a y="2" height="12" width="2" x={pct(ab.a.time)} transform="translate(-1 0)" class="fill-focus" />
+    {/if}
+    {#if duration && ab.b}
+      <rect data-seek-b y="2" height="12" width="2" x={pct(ab.b.time)} transform="translate(-1 0)" class="fill-focus" />
+    {/if}
     <circle data-seek-thumb cx={pct(shownTime)} cy="8" r="6" class="fill-fg" />
   </svg>
 </div>

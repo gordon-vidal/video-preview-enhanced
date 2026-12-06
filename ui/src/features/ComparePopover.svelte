@@ -18,15 +18,15 @@
 
   let { session, open = $bindable(false) }: Props = $props();
 
-  const LAYOUTS: readonly { value: LayoutMode; label: string }[] = [
-    { value: 'split', label: 'Split' },
-    { value: 'grid', label: 'Grid' },
-    { value: 'spotlight', label: 'Spotlight' },
-  ];
-
   const keepActivation = keepKeysLocal([' ', 'Enter']);
   const layout = $derived(fromSignal(session.layout));
   const count = $derived(layout.current.tiles.length);
+  const pair = $derived(count === 2);
+  const layouts = $derived<readonly { value: LayoutMode; label: string; disabled?: boolean }[]>([
+    { value: 'split', label: 'Split', disabled: !pair },
+    { value: 'grid', label: 'Grid' },
+    { value: 'spotlight', label: 'Spotlight' },
+  ]);
 
   function act(command: SessionCommand, close: boolean): void {
     session.execute(command);
@@ -49,17 +49,17 @@
     <SegmentedControl
       label="Compare layout"
       value={layout.current.layout}
-      options={LAYOUTS}
+      options={layouts}
       onChange={(next) => session.execute({ type: 'setLayout', layout: next })}
     />
     <Switch
-      label="Sync playback"
+      label="Edit sync offsets"
       checked={layout.current.syncMode}
       onChange={() => session.execute({ type: 'toggleSyncMode' })}
     />
     <div class="h-px bg-sep" role="separator"></div>
     <div class="flex flex-col">
-      <button type="button" class={rowClass} disabled={count < 2} onkeydown={keepActivation}
+      <button type="button" class={rowClass} disabled={!pair} onkeydown={keepActivation}
         onclick={() => act({ type: 'swapSides' }, false)}>
         <ArrowLeftRight size={ICON_SIZE} aria-hidden="true" />
         <span class="truncate">Swap</span>

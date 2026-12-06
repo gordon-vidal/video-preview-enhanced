@@ -32,13 +32,26 @@ async function mount(options: FakeOptions, width: 480 | 720 | 1100 = 480, theme?
 }
 
 describe('clock formatting', () => {
-  it('formats the Time readout and the timecode like the player', () => {
+  it('formatClock shows m:ss.cc (h:mm:ss.cc from an hour), cut to whole centiseconds, never rounded up', () => {
     expect(formatClock(0)).toBe('0:00.00');
+    expect(formatClock(9.999)).toBe('0:09.99');
     expect(formatClock(62.599)).toBe('1:02.59');
     expect(formatClock(3725.5)).toBe('1:02:05.50');
     expect(formatClock(Number.NaN)).toBe('0:00.00');
     expect(formatTimecode(0, 25)).toBe('00:00:00:00');
     expect(formatTimecode(3 * 3600 * 30 + 61 * 30 + 7, 29.97)).toBe('03:01:01:07');
+  });
+
+  it.each([
+    [Number.NaN, 24, '00:00:00:00'],
+    [Number.POSITIVE_INFINITY, 24, '00:00:00:00'],
+    [-5, 24, '00:00:00:00'],
+    [100, Number.POSITIVE_INFINITY, '00:00:03:10'],
+    [100, Number.NaN, '00:00:03:10'],
+    [100, -24, '00:00:03:10'],
+    [100, 0, '00:00:03:10'],
+  ])('formatTimecode(%s, %s) falls back to frame 0 and 30 fps for unusable numbers', (frame, fps, text) => {
+    expect(formatTimecode(frame, fps)).toBe(text);
   });
 });
 
@@ -85,7 +98,7 @@ describe('PlayerBar', () => {
     expect(session.commands).toContainEqual({ type: 'setLayout', layout: 'grid' });
     await expect.element(page.getByRole('radio', { name: 'Grid' })).toHaveAttribute('aria-checked', 'true');
 
-    await page.getByRole('switch', { name: 'Sync playback' }).click();
+    await page.getByRole('switch', { name: 'Edit sync offsets' }).click();
     await page.getByRole('button', { name: /Swap/ }).click();
     expect(session.commands).toContainEqual({ type: 'toggleSyncMode' });
     expect(session.commands).toContainEqual({ type: 'swapSides' });
@@ -93,6 +106,87 @@ describe('PlayerBar', () => {
     await userEvent.keyboard('{Escape}');
     await expect.element(dialog).not.toBeInTheDocument();
     await expect.element(chip).toHaveFocus();
+  });
+
+  it('closes the popover on Escape without the player hearing it, so Adding stays on', async () => {
+    const adapter = new DesktopInputAdapter();
+    const dispatched: string[] = [];
+    adapter.bindKeyboard(document, {
+      ownsKey: () => false,
+      handleToolKey: () => false,
+      dispatch: (command) => {
+        dispatched.push(command.action);
+        if (command.action === 'escape') session.execute({ type: 'toggleCapture' });
+        return true;
+      },
+      onUnhandledEscape: () => {},
+    });
+    const { session, screen } = await mount({ tiles: 2, capture: true });
+    try {
+      const chip = screen.getByRole('button', { name: 'Compare options' });
+      await chip.click();
+      const dialog = page.getByRole('dialog', { name: 'Compare options' });
+      await expect.element(dialog).toBeVisible();
+      await userEvent.keyboard('{Escape}');
+      await expect.element(dialog).not.toBeInTheDocument();
+      await expect.element(chip).toHaveFocus();
+      expect(dispatched).toEqual([]);
+      expect(session.chromeState.value.capture).toBe(true);
+      await expect.element(screen.getByRole('button', { name: 'Add videos' })).toHaveAttribute('aria-pressed', 'true');
+    } finally {
+      adapter.dispose();
+    }
+  });
+
+  it('stops claiming Escape once a popover unmounts while open', async () => {
+    const { screen } = await mount({ tiles: 2 });
+    await screen.getByRole('button', { name: 'Compare options' }).click();
+    await expect.element(page.getByRole('dialog', { name: 'Compare options' })).toBeVisible();
+    await screen.unmount();
+    const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    document.body.dispatchEvent(escape);
+    expect(escape.defaultPrevented).toBe(false);
+  });
+
+  it('closes the speed menu on Escape without the player hearing it', async () => {
+    const adapter = new DesktopInputAdapter();
+    const dispatched: string[] = [];
+    adapter.bindKeyboard(document, {
+      ownsKey: () => false,
+      handleToolKey: () => false,
+      dispatch: (command) => { dispatched.push(command.action); return true; },
+      onUnhandledEscape: () => {},
+    });
+    const { screen } = await mount({ tiles: 1 });
+    try {
+      await screen.getByRole('button', { name: 'Playback speed' }).click();
+      await expect.element(page.getByRole('menu')).toBeVisible();
+      await userEvent.keyboard('{Escape}');
+      await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
+      expect(dispatched).toEqual([]);
+    } finally {
+      adapter.dispose();
+    }
+  });
+
+  it('allows Split and Swap only with exactly two clips, also when a third arrives while open', async () => {
+    const { session, screen } = await mount({ tiles: 2 });
+    const chip = screen.getByRole('button', { name: 'Compare options' });
+    await chip.click();
+    const split = page.getByRole('radio', { name: 'Split' });
+    const swap = page.getByRole('button', { name: /Swap/ });
+    await expect.element(split).toBeEnabled();
+    await expect.element(swap).toBeEnabled();
+
+    session.setTiles(3);
+    await expect.element(chip).toHaveTextContent('3');
+    await expect.element(split).toBeDisabled();
+    await expect.element(swap).toBeDisabled();
+    await expect.element(page.getByRole('radio', { name: 'Grid' })).toHaveAttribute('aria-checked', 'true');
+    await split.click({ force: true });
+    await swap.click({ force: true });
+    expect(session.commands).toEqual([]);
+    expect(session.layoutState.value.layout).toBe('grid');
   });
 
   it.each([
@@ -120,10 +214,64 @@ describe('PlayerBar', () => {
     const fill = getComputedStyle(add.element()).backgroundColor;
     expect(fill).toBe('rgba(0, 0, 0, 0)');
     expect(fill).not.toBe(blue);
+    await expect.element(add).toHaveAttribute('aria-pressed', 'true');
 
     await add.click();
     expect(session.commands).toContainEqual({ type: 'toggleCapture' });
     await expect.poll(() => add.element().querySelector('[data-dot]')).toBeNull();
+    await expect.element(add).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('marks the single-clip Compare button pressed while Adding', async () => {
+    const { screen } = await mount({ tiles: 1, capture: true });
+    const compare = screen.getByRole('button', { name: 'Compare', exact: true });
+    await expect.element(compare).toHaveAttribute('aria-pressed', 'true');
+    expect(compare.element().querySelector('[data-dot]')).not.toBeNull();
+  });
+
+  it('has no Compare control when the platform plays one video', async () => {
+    const { screen } = await mount({ tiles: 1, maxVideos: 1 });
+    expect(screen.container.querySelector('[aria-label^="Compare"]')).toBeNull();
+    expect(screen.container.querySelector('[aria-label="Add videos"]')).toBeNull();
+  });
+
+  it('offers every speed preset and sets the picked rate', async () => {
+    const { session, screen } = await mount({ tiles: 1 });
+    await screen.getByRole('button', { name: 'Playback speed' }).click();
+    const rows = page.getByRole('menuitemcheckbox');
+    await expect.element(rows.first()).toBeVisible();
+    const labels = rows.elements().map((el) => el.textContent?.trim());
+    expect(labels).toEqual(['0.25×', '0.5×', '0.75×', '1×', '1.25×', '1.5×', '2×', '3×', '4×']);
+    await page.getByRole('menuitemcheckbox', { name: '3×' }).click();
+    expect(session.commands).toEqual([{ type: 'setRate', rate: 3 }]);
+  });
+
+  it('sets the volume and mutes from the volume popover', async () => {
+    const { session, screen } = await mount({ tiles: 1 });
+    await screen.getByRole('button', { name: 'Volume' }).click();
+    const level = page.getByRole('slider', { name: 'Volume level' });
+    await expect.element(level).toHaveAttribute('aria-valuenow', '80');
+    (level.element() as HTMLElement).focus();
+    await userEvent.keyboard('{ArrowRight}');
+    expect(session.commands.at(-1)).toEqual({ type: 'setVolume', volume: 0.81 });
+    await page.getByRole('button', { name: 'Mute' }).click();
+    expect(session.commands.at(-1)).toEqual({ type: 'toggleMute' });
+    await expect.element(page.getByRole('button', { name: 'Unmute' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('names the volume action Enable sound while the browser blocks audio', async () => {
+    const { session, screen } = await mount({ tiles: 1, audioBlocked: true });
+    await screen.getByRole('button', { name: 'Volume' }).click();
+    const enable = page.getByRole('button', { name: 'Enable sound' });
+    await expect.element(enable).toBeVisible();
+    await enable.click();
+    expect(session.commands).toEqual([{ type: 'toggleMute' }]);
+  });
+
+  it('toggles the settings panel', async () => {
+    const { session, screen } = await mount({ tiles: 1 });
+    await screen.getByRole('button', { name: 'Settings' }).click();
+    expect(session.commands).toEqual([{ type: 'togglePanel', panel: 'settings' }]);
   });
 
   it('offers a single Compare button with one clip', async () => {
@@ -254,7 +402,7 @@ describe('PlayerBar inside the player keyboard routing', () => {
     (split.element() as HTMLElement).focus();
     await userEvent.keyboard('{ArrowRight}{Space}');
     await expect.element(page.getByRole('radio', { name: 'Grid' })).toHaveAttribute('aria-checked', 'true');
-    (page.getByRole('switch', { name: 'Sync playback' }).element() as HTMLElement).focus();
+    (page.getByRole('switch', { name: 'Edit sync offsets' }).element() as HTMLElement).focus();
     await userEvent.keyboard('{Space}');
     (page.getByRole('button', { name: /Swap/ }).element() as HTMLElement).focus();
     await userEvent.keyboard('{Enter}');
