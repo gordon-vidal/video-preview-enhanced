@@ -314,6 +314,29 @@ test('the test hook reports the rail as the layer-3 cases read it', (t) => {
     { id: b.id, name: b.name, kind: 'video', col: '—', active: false, inCompare: false, cmp: 'Compare with the playing video' });
 });
 
+test('only a cursor move or a new set of rows scrolls the list; hover and metadata leave it where the user put it', (t) => {
+  const { $, ui, list, b, c } = listed(t);
+  const scrolled = [];
+  const real = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = function scrollIntoView() { scrolled.push(this.getAttribute('data-id')); };
+  t.after(() => { Element.prototype.scrollIntoView = real; });
+  const el = $('railList');
+  key(el, 'ArrowDown');
+  key(el, 'ArrowDown');
+  assert.deepEqual(scrolled.splice(0), ['up:0', 'dir:1'], 'each cursor move reveals the cursor');
+  rowOf($, c.id).fire('mouseenter', { bubbles: false });
+  ui.onHostMessage({ type: 'rail', op: 'meta', gen: 5, patches: [{ id: c.id, duration: 9 }, { id: b.id, duration: 4 }] });
+  ui.onHostMessage({ type: 'rail', op: 'members', gen: 5, ids: [b.id], count: 2 });
+  ui.onHostMessage({ type: 'rail', op: 'pos', index: 1, count: 3 });
+  rowOf($, c.id).fire('mouseleave', { bubbles: false });
+  assert.deepEqual(scrolled, [], 'no scroll without a cursor move');
+  list({ gen: 6 });
+  assert.deepEqual(scrolled.splice(0), ['dir:1'], 'a new listing of the folder reveals the kept cursor');
+  $('railFilter').value = 'r';
+  $('railFilter').fire('input');
+  assert.deepEqual(scrolled.splice(0), ['dir:1'], 'so does a filter that keeps it');
+});
+
 test('a page without the rail markup (a URL) has no rail, and Shift+N still asks the host for the next file', (t) => {
   const { $, doc, ui, messages } = viewer(t, { folder: false });
   assert.equal($('rail'), null);

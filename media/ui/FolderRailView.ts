@@ -220,17 +220,18 @@ export class FolderRailView {
     e.capCount.setAttribute('aria-label', v.capsule.label);
     e.pos.textContent = v.footer;
     const key = this.rowsKey(v);
-    if (key !== this.lastKey) {
+    const newRows = key !== this.lastKey;
+    if (newRows) {
       this.lastKey = key;
       this.rowsLive = this.rowsLive || key !== this.mountKey;
       this.scheduleVisible();
     }
-    if (this.rowsLive) this.renderRows(v, prev);
+    if (this.rowsLive) this.renderRows(v, newRows || v.cursor !== prev.cursor);
     this.applyHover(v);
     this.updateOpener();
   }
 
-  private renderRows(v: RailState, prev: RailState): void {
+  private renderRows(v: RailState, reveal: boolean): void {
     const e = this.el;
     e.colBtn.textContent = `${v.columnLabel} ▾`;
     e.crumb.textContent = v.crumb;
@@ -245,7 +246,7 @@ export class FolderRailView {
     const cur = v.cursor ? this.rowEl(v.cursor) : null;
     if (cur) {
       e.list.setAttribute('aria-activedescendant', cur.id);
-      if (v.cursor !== prev.cursor || v.rows !== prev.rows) cur.scrollIntoView({ block: 'nearest' });
+      if (reveal) cur.scrollIntoView({ block: 'nearest' });
     } else e.list.removeAttribute('aria-activedescendant');
   }
 
