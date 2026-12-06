@@ -16,78 +16,7 @@ const { createDom } = require('./fake-dom');
   }
 }
 
-// 2. Pure viewport clamping
-{
-  assert.deepStrictEqual(VpeUi.clampToViewport(100, 80, 200, 150, 800, 600), { left: 100, top: 80 });
-  assert.deepStrictEqual(VpeUi.clampToViewport(750, 580, 200, 150, 800, 600), { left: 596, top: 446 });
-  assert.deepStrictEqual(VpeUi.clampToViewport(-10, -5, 200, 150, 800, 600), { left: 4, top: 4 });
-  assert.deepStrictEqual(VpeUi.clampToViewport(790, 590, 200, 150, 800, 600, 8), { left: 592, top: 442 });
-}
-
-// 3. Shared floating menu: open, clamp, keyboard nav, Esc focus restore, outside dismiss, dispose
-{
-  const dom = createDom('<button id="opener">Open</button><div id="menu" role="menu" hidden></div><div id="outside"></div>');
-  const { doc, win, setRect } = dom;
-  const opener = doc.getElementById('opener');
-  const menuEl = doc.getElementById('menu');
-  const outside = doc.getElementById('outside');
-  win.innerWidth = 400;
-  win.innerHeight = 300;
-  setRect(menuEl, { left: 0, top: 0, width: 180, height: 120 });
-
-  const reasons = [];
-  const fm = VpeUi.createFloatingMenu({
-    doc, win, menuEl, itemSelector: '.mi',
-    onClose: (info) => reasons.push(info.reason),
-  });
-
-  const populate = () => {
-    menuEl.textContent = '';
-    for (const id of ['a', 'b', 'c']) {
-      const b = doc.createElement('button');
-      b.className = 'mi';
-      b.setAttribute('role', 'menuitem');
-      b.dataset.id = id;
-      menuEl.appendChild(b);
-    }
-  };
-
-  opener.focus();
-  populate();
-  fm.openAt(350, 260);
-  assert.strictEqual(fm.isOpen(), true);
-  assert.strictEqual(menuEl.style.left, '216px', 'clamped horizontally');
-  assert.strictEqual(menuEl.style.top, '176px', 'clamped vertically');
-  assert.strictEqual(doc.activeElement.dataset.id, 'a', 'first item focused');
-
-  const key = (k) => menuEl.dispatchEvent({ type: 'keydown', key: k, preventDefault() {}, stopPropagation() {} });
-  key('ArrowDown');
-  assert.strictEqual(doc.activeElement.dataset.id, 'b');
-  key('End');
-  assert.strictEqual(doc.activeElement.dataset.id, 'c');
-  key('ArrowDown');
-  assert.strictEqual(doc.activeElement.dataset.id, 'a', 'wraps around');
-  key('ArrowUp');
-  assert.strictEqual(doc.activeElement.dataset.id, 'c', 'wraps backwards');
-  key('Home');
-  assert.strictEqual(doc.activeElement.dataset.id, 'a');
-
-  key('Escape');
-  assert.strictEqual(fm.isOpen(), false);
-  assert.strictEqual(doc.activeElement, opener, 'Escape restores focus to opener');
-  assert.deepStrictEqual(reasons, ['escape']);
-
-  // Outside pointerdown closes
-  populate();
-  fm.openAt(20, 20);
-  doc.dispatchEvent({ type: 'pointerdown', target: outside });
-  assert.strictEqual(fm.isOpen(), false);
-  assert.deepStrictEqual(reasons, ['escape', 'outside']);
-
-  fm.dispose();
-}
-
-// 4. Shared panel row builders (switchRow, segmentedRow)
+// 2. Shared panel row builders (switchRow, segmentedRow)
 {
   const dom = createDom('<div></div>');
   const { doc } = dom;

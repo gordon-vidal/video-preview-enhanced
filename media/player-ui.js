@@ -1299,8 +1299,8 @@
     });
 
     if (Tiles) {
-      tileMenu = Tiles.createTileMenu({
-        doc, win, menuEl: tileMenuEl, ui: UI_PRIM,
+      tileMenu = new W.VpeWebviewUi.TileMenu({
+        menu: tileMenuEl, signal,
         onAction: (/** @type {string} */ a, /** @type {any} */ c) => {
           const id = idOfVid.get(c.tile);
           if (!id || !tab().tiles.includes(id)) return;
@@ -1322,7 +1322,6 @@
           }
         },
       });
-      cleanups.push(() => tileMenu.dispose());
     }
     const openTileMenu = (/** @type {string} */ id, /** @type {number} */ x, /** @type {number} */ y) => {
       const t = tab();

@@ -109,12 +109,12 @@ assert.match(playerStyles, /#notice, #toast[^{]*\{[^}]*background: var\(--vpe-su
 
 // Dense styling uses the same buttons and focus reveal as the regular tiles.
 const cmpScript = fs.readFileSync(path.join(__dirname, '../../media/player-ui.js'), 'utf8');
-const tileScript = fs.readFileSync(path.join(__dirname, '../../media/player-ui-tiles.js'), 'utf8');
 const cmpStyles = fs.readFileSync(path.join(__dirname, '../../media/compare.css'), 'utf8');
 assert.match(cmpScript, /aria-label="\$\{k\} earlier"/);
 assert.match(cmpScript, /aria-label="\$\{k\} later"/);
 assert.match(cmpScript, /aria-label="Offset of \$\{k\}: \$\{off\.long\}"/);
-assert.match(tileScript, /c\.dense \? `Copy tile as shown \(\$\{k\}\)`/, 'the large grid labels copies of rendered tiles');
+assert.ok(require('../../media/dist/webview-ui').tileMenuItems({ tile: 0, letter: 'E', dense: true })
+  .some((i) => i && i.label === 'Copy tile as shown (E)'), 'the large grid labels copies of rendered tiles');
 assert.match(cmpStyles, /\.cell:focus-within \.ov \{ opacity: 1; \}/);
 assert.match(cmpStyles, /#cells\.dense \.pill:focus-visible \{ outline-color: var\(--vpe-focus\); \}/);
 

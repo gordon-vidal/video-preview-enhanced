@@ -553,8 +553,8 @@ const anySelector = (css, test) => [...selectorsOf(css)].some(test);
 }
 
 { // One menu row (docs/DESIGN.md, Menus): the right-click menu, the tile menu and the rail's menus are built from
-  // MenuItem (media/ui/FloatingMenu.tsx) or VpeUi.menuItem (media/ui-primitives.js), styled by the .vpe-mi rules only: 13 px, a check column, the shortcut
-  // on the right, the row fill on hover and focus, the focus ring on keyboard focus.
+  // MenuItem (media/ui/FloatingMenu.tsx) and styled by the .vpe-mi rules only: 13 px, a check column, the shortcut on
+  // the right, the row fill on hover and focus, the focus ring on keyboard focus.
   const RAIL = read('folder-rail.css');
   const row = merged(PLAYER, '.vpe-mi');
   assert.strictEqual(row.display, 'flex');
@@ -569,11 +569,10 @@ const anySelector = (css, test) => [...selectorsOf(css)].some(test);
     }
   }
   assert.deepStrictEqual(old, [], `menu rows styled outside .vpe-mi:\n${old.join('\n')}`);
-  for (const f of ['player-ui-tiles.js']) {
-    assert.match(fs.readFileSync(path.join(MEDIA, f), 'utf8'), /\.menuItem\(/, `${f} builds its rows with VpeUi.menuItem`);
-  }
   assert.match(fs.readFileSync(path.join(MEDIA, 'ui', 'FloatingMenu.tsx'), 'utf8'), /class="vpe-mi"/, 'MenuItem is a .vpe-mi row');
-  assert.match(fs.readFileSync(path.join(MEDIA, 'ui', 'PlayerMenu.ts'), 'utf8'), /new FloatingMenu\(/, 'the right-click menu is a FloatingMenu');
+  for (const f of ['PlayerMenu.ts', 'TileMenu.ts']) {
+    assert.match(fs.readFileSync(path.join(MEDIA, 'ui', f), 'utf8'), /new FloatingMenu\(/, `${f} is a FloatingMenu`);
+  }
 }
 
 { // Type scale (docs/DESIGN.md, Type): 11 / 12 / 13 px. Outside it only: 9-10 px inside a badge or letter mark (and a

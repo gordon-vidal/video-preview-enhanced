@@ -10,6 +10,8 @@ export { renderTileOverlay } from './TileOverlay';
 export { FloatingMenu, MenuItem, MenuSeparator } from './FloatingMenu';
 export type { FloatingMenuOptions, MenuCloseReason, MenuEntry, MenuItemEntry, MenuOpenOptions, MenuSeparatorEntry } from './FloatingMenu';
 export { PlayerMenu, playerMenuItems } from './PlayerMenu';
+export { TileMenu, tileMenuItems } from './TileMenu';
+export type { TileMenuAction, TileMenuContext, TileMenuItem, TileMenuOptions } from './TileMenu';
 export type { PlayerMenuAction, PlayerMenuItem, PlayerMenuOptions, PlayerMenuRow, PlayerMenuSnapshot, PlayerMenuState } from './PlayerMenu';
 export type { TileOverlayProps, TileOverlayIcons } from './TileOverlay';
 export { renderFolderRailList } from './FolderRailList';

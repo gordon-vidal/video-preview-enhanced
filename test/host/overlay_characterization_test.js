@@ -6,9 +6,7 @@ const { test, after } = require('node:test');
 after(() => finish('overlay characterization: all tests ran'));
 const { createDom, Element } = require('./fake-dom');
 const { unifiedHtml } = require('../../src/unified-html');
-const { PlayerMenu } = require('../../media/dist/webview-ui');
-const TileUi = require('../../media/player-ui-tiles');
-const Ui = require('../../media/ui-primitives');
+const { PlayerMenu, TileMenu } = require('../../media/dist/webview-ui');
 const FolderRail = require('../../media/folder-rail');
 const Controls = require('../../media/controls');
 const RangeDrag = require('../../media/range-drag');
@@ -38,6 +36,13 @@ function playerMenu(t, { $ }, o) {
   const life = new AbortController();
   t.after(() => life.abort());
   return new PlayerMenu({ menu: $('ctxmenu'), bar: $('bar'), stage: $('stage'), signal: life.signal, ...o });
+}
+
+function tileMenu(t, { $ }, o) {
+  const life = new AbortController();
+  t.after(() => life.abort());
+  const menu = new TileMenu({ menu: $('menu'), signal: life.signal, ...o });
+  return Object.assign(menu, { dispose: () => life.abort() });
 }
 
 function key(doc, value) {
@@ -166,7 +171,7 @@ test('tile menu positions within the viewport and exposes both clock and sound c
   const dom = viewer(t);
   const { doc, win, $ } = dom;
   const menu = $('menu');
-  const tile = TileUi.createTileMenu({ doc, win, menuEl: menu, ui: Ui, onAction: assert.fail });
+  const tile = tileMenu(t, dom, { onAction: assert.fail });
   const ctx = { tile: 1, letter: 'B', isClock: true, isSound: false };
   assert.equal(tile.isOpen(), false);
   checkClamping(dom, menu, (x, y) => tile.open(x, y, ctx));
@@ -189,9 +194,7 @@ test('tile menu handles navigation, activation, focus return and dismissal', (t)
   const { doc, win, $ } = viewer(t);
   const menu = $('menu'), opener = $('play');
   const actions = [];
-  const tile = TileUi.createTileMenu({
-    doc, win, menuEl: menu, ui: Ui, onAction: (id, ctx) => actions.push([id, ctx.tile]),
-  });
+  const tile = tileMenu(t, { $ }, { onAction: (id, ctx) => actions.push([id, ctx.tile]) });
   const open = () => {
     opener.focus();
     tile.open(30, 40, { tile: 1, letter: 'B' });
@@ -234,7 +237,7 @@ test('disposing the tile menu closes it and releases its event subscriptions', (
   const subscriptions = [[doc, 'pointerdown'], [win, 'blur'], [menu, 'keydown'], [menu, 'click']];
   const counts = () => subscriptions.map(([target, type]) => target.listenerCount(type));
   const before = counts();
-  const tile = TileUi.createTileMenu({ doc, win, menuEl: menu, ui: Ui, onAction: assert.fail });
+  const tile = tileMenu(t, { $ }, { onAction: assert.fail });
   tile.open(30, 40, { tile: 1, letter: 'B' });
   tile.dispose();
   assert.equal(menu.hidden, true);

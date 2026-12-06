@@ -33,8 +33,8 @@ What exists today; build new UI from these first.
 | Stage pill (`#unmutePill`) | `src/bar.js`, `media/player.css` | A lasting state with one action, bottom centre |
 | Toast (`#toast`) | `toast()` in `media/player-ui.js` | A short confirmation of what the user just did |
 | ⚙ panel (`.panel`) | `media/controls.js` | Settings pages, rows, chips, switches, steppers |
-| Menus (`#ctxmenu`, `#menu`, rail `.vpe-pop[role=menu]`) | `media/ui/PlayerMenu.ts`, `media/player-ui-tiles.js`, `src/folder-rail-html.js` | Right-click, tile and rail menus |
-| Menu row (`.vpe-mi`, `.vpe-msep`) | `MenuItem` / `MenuSeparator` (`FloatingMenu`, `media/ui/FloatingMenu.tsx`); `VpeUi.menuItem` / `menuSep` in `media/ui-primitives.js` | Every row of every menu: check column, label, shortcut |
+| Menus (`#ctxmenu`, `#menu`, rail `.vpe-pop[role=menu]`) | `media/ui/PlayerMenu.ts`, `media/ui/TileMenu.ts`, `src/folder-rail-html.js` | Right-click, tile and rail menus |
+| Menu row (`.vpe-mi`, `.vpe-msep`) | `MenuItem` / `MenuSeparator`, `media/ui/FloatingMenu.tsx` | Every row of every menu: check column, label, shortcut |
 | Popover (`.vpe-pop`) | `media/folder-rail.js` and others | A small menu anchored to a button |
 | Callout (`.vpe-pop.callout`) | `createCalloutController`, `media/player-ui-tools.js` | Explains a mode once, next to the control that shows it (Add mode) |
 | Button (`.vpe-btn`, `.vpe-btn-main`) | `media/player.css` | Every text button in a notice, callout, panel or the error screen |
@@ -123,8 +123,8 @@ Side panels (the overlay Folder Rail) share the background but are not cards.
 
 ## Menus
 
-- Every menu row is `VpeUi.menuItem` (`.vpe-mi`): **28 px** high, 13 px, a 22 px check column (✓ or empty, so labels
-  align), the label, the shortcut or hint on the right (11 px mono, dim). Separators are `menuSep` (`.vpe-msep`).
+- Every menu row is `MenuItem` (`.vpe-mi`): **28 px** high, 13 px, a 22 px check column (✓ or empty, so labels
+  align), the label, the shortcut or hint on the right (11 px mono, dim). Separators are `MenuSeparator` (`.vpe-msep`).
 - Hover and focus show the row fill (`--vpe-row-hover`); keyboard focus adds the focus ring. No menu uses VS Code's
   blue selection colour or its own row style. Menus have 4 px above and below their rows, rows run edge to edge.
 
