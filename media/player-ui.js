@@ -265,7 +265,8 @@
    *   keyTarget?: EventTarget,
    *   inputAdapter?: import('./ui/DesktopInputAdapter').IInputAdapter,
    *   reducedMotion?: () => boolean,
-   *   session: PageSession,
+   *   session: import('./session/contracts').ISessionController,
+   *   plan: DesktopSessionPlan,
    *   signal?: AbortSignal,
    *   tickMs?: number,
    *   onChange?: (ws: any, ui: any) => void,
@@ -294,8 +295,12 @@
       if (!W[k]) throw new Error(`player-ui: widget ${k} is missing`);
     }
     const session = env.session;
-    if (!session || typeof session.watchPlan !== 'function' || typeof session.adoptTab !== 'function') {
-      throw new Error('player-ui: env.session must be the page session (VpeSession.PageSession)');
+    if (!session || typeof session.execute !== 'function' || typeof session.adoptTab !== 'function') {
+      throw new Error('player-ui: env.session must be a session controller (ISessionController)');
+    }
+    const plan = env.plan;
+    if (!plan || typeof plan.watchPlan !== 'function' || typeof plan.take !== 'function') {
+      throw new Error("player-ui: env.plan must be the page session's plan (receive, watchPlan, expect, take)");
     }
     if (!env.inputAdapter && typeof W.VpeWebviewUi?.DesktopInputAdapter !== 'function') {
       throw new Error('player-ui: DesktopInputAdapter (media/dist/webview-ui.js) is required');
@@ -750,7 +755,7 @@
       } finally {
         sessionDepth--;
       }
-      const intent = session.take();
+      const intent = plan.take();
       const kind = intent ? intent.kind : o.kind || (compared ? 'change' : ws !== before ? 'presentation' : undefined);
       if (!kind && !mirrored && !compared) return;
       render({ ...(o.render || {}), kind: /** @type {any} */ (kind) });
@@ -760,7 +765,7 @@
       sessionDepth++;
       try {
         feedClock();
-        if (o.as) session.expect(/** @type {any} */ (o.as));
+        if (o.as) plan.expect(/** @type {any} */ (o.as));
         fn();
         if (sessionDepth === 1) feedTiles();
       } finally {
@@ -826,9 +831,9 @@
       } finally {
         sessionDepth--;
       }
-      session.take();
+      plan.take();
     }
-    own(session.watchPlan(() => { if (!sessionDepth && !seeding && !disposed) landSession(); }));
+    own(plan.watchPlan(() => { if (!sessionDepth && !seeding && !disposed) landSession(); }));
     const landLater = () => { if (!sessionDepth) landSession(); };
     const fullscreenChrome = new W.VpeWebviewUi.FullscreenChrome(doc, win,
       () => run([{ type: 'toggleFullscreen' }]));
@@ -2282,7 +2287,7 @@
         });
         const end = session.transport.peek().end;
         // A seek even onto the frame it is at: the decoder restarts.
-        session.expect(end && (end.action === 'range' || end.action === 'loop') ? 'restart' : 'presentation');
+        plan.expect(end && (end.action === 'range' || end.action === 'loop') ? 'restart' : 'presentation');
       });
       const end = session.transport.peek().end;
       if (!end || end === before) return 'none';
@@ -2372,13 +2377,13 @@
     }
 
     function sessionVideo(/** @type {any} */ msg) {
-      inSession(() => { session.receive(msg); });
+      inSession(() => { plan.receive(msg); });
     }
 
     pageReady = true;
     sessionDepth++;
     try { adoptCompare(); mirrorSession(); } finally { sessionDepth--; }
-    session.take();
+    plan.take();
 
     /** @type {Set<string>} */
     let loadingShown = new Set();
@@ -2469,7 +2474,7 @@
    * (those no view policy wraps), then the view.
    * @param {any} msg
    * @param {{ platform: Pick<import('./session/contracts').IPagePlatform, 'receive'>,
-   *   session: Pick<PageSession, 'receive'>, view: { onHostMessage: (m: any) => void } }} to
+   *   session: Pick<DesktopSessionPlan, 'receive'>, view: { onHostMessage: (m: any) => void } }} to
    */
   function routeHostMessage(msg, to) {
     if (!msg || typeof msg.type !== 'string') return;
@@ -2483,6 +2488,11 @@
    * What the desktop view still needs beyond the page view context; the composition root builds it.
    * @typedef {Omit<Parameters<typeof create>[0], 'doc' | 'session' | 'platform' | 'signal'>} DesktopLegacyInputs
    */
+  /**
+   * The page session's desktop-only side, beside the context's ISessionController: raw session messages and the
+   * playback plan the view lands.
+   * @typedef {Pick<PageSession, 'receive' | 'watchPlan' | 'expect' | 'take'>} DesktopSessionPlan
+   */
   /** @typedef {import('./ui/view-mount').PageViewHandle & { readonly api: DesktopApi }} DesktopViewHandle */
 
   /**
@@ -2495,9 +2505,7 @@
       const doc = ctx.root.ownerDocument;
       const stage = doc.getElementById('stage');
       if (!stage || !ctx.root.contains(stage)) throw new Error('player-ui: #stage is not under the mount root');
-      // create() checks for PageSession's plan (watchPlan): the context names only its ISessionController side.
-      const session = /** @type {PageSession} */ (/** @type {unknown} */ (ctx.session));
-      const ui = create({ ...legacy, doc, session, platform: ctx.platform, signal: ctx.scope.signal });
+      const ui = create({ ...legacy, doc, session: ctx.session, platform: ctx.platform, signal: ctx.scope.signal });
       let mounted = true;
       return {
         api: ui,

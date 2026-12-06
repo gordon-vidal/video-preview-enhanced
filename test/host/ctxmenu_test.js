@@ -75,9 +75,10 @@ const every = [READY, { ...READY, playing: true, loop: true, abSet: true }, { ..
     try {
       const engine = { ...createFakeEngine(), draw() {} };
       const host = createFakeHost({ clips: engine.clips });
+      const session = createPageSession({ host, engine, win: dom.win });
       ui = VpePlayerUi.create({
         transport, doc: dom.doc, win: dom.win, engine, host, widgets: widgets(), stateApi: require('../../media/player-state'),
-        session: createPageSession({ host, engine, win: dom.win }), platform: createFakePlatform(), initial: { tiles, layout: 'grid' }, tickMs: 0,
+        session, plan: session, platform: createFakePlatform(), initial: { tiles, layout: 'grid' }, tickMs: 0,
       });
       setup(ui);
       const menu = dom.$('ctxmenu');

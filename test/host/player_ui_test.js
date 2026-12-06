@@ -19,7 +19,7 @@ const { createFakeEngine } = require('../../tools/mockup/fake-engine');
 const { createFakeHost } = require('../../tools/mockup/fake-host');
 const { createFakePlatform } = require('../../tools/mockup/fake-platform');
 const { createPageSession } = require('./fakes/page-session');
-const { mountDesktopView } = require('./fakes/desktop-view');
+const { mountDesktopView, noSurfaces } = require('./fakes/desktop-view');
 const Session = require('../../media/dist/session-core');
 const { buildMockupHtml, SCENARIOS } = require('../../tools/mockup/render');
 
@@ -321,7 +321,7 @@ const createUi = (env) => {
   const platform = env.platform === 'vscode' ? vscodePlatform(env)
     : env.platform || createFakePlatform({ send: (m) => env.host.post(m) });
   let ui;
-  try { ui = PUI.create({ ...env, session, platform }); } catch (e) { session.dispose(); platform.dispose(); throw e; }
+  try { ui = PUI.create({ ...env, session, plan: session, platform }); } catch (e) { session.dispose(); platform.dispose(); throw e; }
   const end = ui.dispose;
   const view = { onHostMessage: ui.onHostMessage };
   const dispose = () => { end(); session.dispose(); platform.dispose(); };
@@ -870,7 +870,10 @@ const withGlobals = (dom, fn) => {
     assert.deepStrictEqual(diff(before, listenerCensus(dom)), [], 'dispose leaves nothing');
     assert.throws(() => view.mount(dom.doc.body), /disposed/);
     assert.throws(() => mountDesktopView(PUI, { transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets }),
-      /env\.session must be the page session/, 'the composition root lends the session');
+      /env\.session must be a session controller/, 'the composition root lends the session');
+    assert.throws(() => PUI.mountDesktop({ transport, win: dom.win, stateApi: S, engine, host, widgets })({
+      root: dom.doc.body, session, platform: createFakePlatform(), surfaces: noSurfaces(), scope: new AbortController(),
+    }), /env\.plan must be the page session's plan/, 'the desktop view needs the plan beside the context');
     assert.throws(() => mountDesktopView(PUI, { transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets, session },
       dom.$('bar')), /#stage is not under the mount root/, 'the legacy DOM must be under the mount root');
     session.dispose();

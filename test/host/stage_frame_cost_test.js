@@ -59,7 +59,7 @@ function viewer(t, tiles, layout) {
   const session = createPageSession({ host, engine, win });
   ui = VpePlayerUi.create({
     transport, doc, win, engine, host, widgets: widgets(),
-    stateApi: require('../../media/player-state'), session, platform: createFakePlatform(),
+    stateApi: require('../../media/player-state'), session, plan: session, platform: createFakePlatform(),
     initial: { tiles, layout }, prefs: { muted: false }, tickMs: 0,
   });
   host.connect((m) => VpePlayerUi.routeHostMessage(m, { platform: ui.parts.platform, session, view: ui }));

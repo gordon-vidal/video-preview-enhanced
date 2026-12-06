@@ -143,6 +143,7 @@ function runMounted({ clips, tiles, clockId, offsets, withRangeDrag }, fn) {
     const engine = makeEngine(clips);
     const host = { post() {}, storage: { get: () => null, set() {} } };
     const extra = withRangeDrag ? { VpeRangeDrag: require('../../media/range-drag') } : {};
+    const session = createPageSession({ host, engine, win: dom.win });
     const ui = PUI.create({
       transport,
       doc: dom.doc,
@@ -151,7 +152,7 @@ function runMounted({ clips, tiles, clockId, offsets, withRangeDrag }, fn) {
       engine,
       host,
       widgets: realWidgets(extra),
-      session: createPageSession({ host, engine, win: dom.win }),
+      session, plan: session,
       platform: createFakePlatform(),
       initial: { tiles, ...(clockId ? { clockId } : {}), ...(offsets ? { offsets } : {}) },
       tickMs: 0,

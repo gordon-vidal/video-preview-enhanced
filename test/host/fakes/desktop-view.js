@@ -10,14 +10,15 @@ const noSurfaces = () => ({ canvasOf: () => null, clock: signal(STILL), readPixe
 
 /**
  * @param {{ mountDesktop: Function }} PUI media/player-ui.js
- * @param {any} env create()'s inputs plus `doc`, `session` and `platform` (and `surfaces`, `inputAdapter`)
+ * @param {any} env create()'s inputs plus `doc`, `session` and `platform` (and `surfaces`, `inputAdapter`); `plan`
+ *   defaults to the session (a PageSession is its own plan)
  * @param {any} [root] default: the body
  */
 function mountDesktopView(PUI, env, root) {
-  const { doc, session, platform, inputAdapter, surfaces = noSurfaces(), ...legacy } = env;
+  const { doc, session, platform, inputAdapter, surfaces = noSurfaces(), plan = session, ...legacy } = env;
   const view = new ShellHost({
     mount(at, context) {
-      const handle = PUI.mountDesktop({ ...legacy, inputAdapter: context.input })({
+      const handle = PUI.mountDesktop({ ...legacy, plan, inputAdapter: context.input })({
         root: at, session: context.session, platform, surfaces, scope: context.scope,
       });
       context.scope.onDispose(() => handle.dispose());

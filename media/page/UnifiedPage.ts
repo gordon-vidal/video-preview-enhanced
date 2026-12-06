@@ -336,7 +336,7 @@ export class UnifiedPage implements UnifiedApp {
       widgets: panels ? { ...baseWidgets, VpePanels: this.audioTracks.wrapPanels(panels) } : baseWidgets,
       initial, prefs: cfg.prefs, railCfg: cfg.rail || cfg.railCfg, page: cfg.page, tickMs: 0,
       onChange: (ws) => this.onChange(ws), onIntent: (t, commit, kind) => this.onIntent(t, commit, kind),
-      playbackState: this.playback.state,
+      playbackState: this.playback.state, plan: this.playerSession,
       inspectWidgets: { scopes: scopesHost, inspector: pixelHost, xray: xrayHost },
     };
     const scope = new MountLifetime(win || globalThis);

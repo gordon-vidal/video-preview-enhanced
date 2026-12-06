@@ -118,7 +118,11 @@ export interface DesktopLegacyInputs {
   playbackState(): PlaybackModule.PlayerState;
   readonly inspectWidgets: { readonly scopes: unknown; readonly inspector: unknown; readonly xray: unknown };
   readonly inputAdapter?: IInputAdapter;
+  /** The page session's desktop-only side; the context's session is its ISessionController side. */
+  readonly plan: DesktopSessionPlan;
 }
+
+export type DesktopSessionPlan = Pick<PageSession, 'receive' | 'watchPlan' | 'expect' | 'take'>;
 
 /** media/player-ui.js, as the root uses it. */
 export interface LegacyUiApi {

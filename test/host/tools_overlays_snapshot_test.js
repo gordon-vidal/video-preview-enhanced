@@ -75,7 +75,7 @@ function viewer(t, tiles, { mockup = false, clipboard = null } = {}) {
     ? createFakePlatform({ send: (m) => host.post(m), clipboard: Session.BrowserImageClipboard.offeredBy(win) ? new Session.BrowserImageClipboard(win) : null })
     : new Session.VsCodePagePlatform({ port: { post: (m) => host.post(m) }, timers: win, win });
   ui = VpePlayerUi.create({
-    transport, doc, win, engine, host, widgets: widgets(), stateApi: require('../../media/player-state'), session, platform,
+    transport, doc, win, engine, host, widgets: widgets(), stateApi: require('../../media/player-state'), session, plan: session, platform,
     initial: { tiles, layout: 'grid' }, prefs: { muted: false }, tickMs: 0,
   });
   const route = (m) => VpePlayerUi.routeHostMessage(m, { platform, session, view: ui });

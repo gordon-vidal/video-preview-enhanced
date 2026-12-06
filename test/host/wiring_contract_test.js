@@ -82,9 +82,10 @@ const senderSrc = [mediaJs, ...['session', 'platform', 'page'].map((dir) => sour
     const recording = { create: (/** @type {any} */ o) => { act = o.act; return PlayerPanels.create(o); } };
     const engine = createFakeEngine();
     const host = createFakeHost({ clips: engine.clips });
+    const session = createPageSession({ host, engine, win: dom.win });
     const ui = PUI.create({ transport,
       doc: dom.doc, win: dom.win, stateApi: S, engine: { ...engine, draw() {} }, host, tickMs: 0,
-      session: createPageSession({ host, engine, win: dom.win }),
+      session, plan: session,
       platform: createFakePlatform(),
       widgets: {
         VpeUi: require('../../media/ui-primitives'),

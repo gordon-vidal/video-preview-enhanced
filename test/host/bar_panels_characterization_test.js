@@ -58,7 +58,7 @@ function viewer(t, tiles = ['clip-0']) {
   const session = createPageSession({ host, engine, win });
   const platform = createFakePlatform();
   ui = VpePlayerUi.create({ transport,
-    doc, win, engine, host, widgets, stateApi: require('../../media/player-state'), session, platform,
+    doc, win, engine, host, widgets, stateApi: require('../../media/player-state'), session, plan: session, platform,
     initial: { tiles, layout: 'grid' }, prefs: { muted: false }, tickMs: 0,
   });
   const view = ui;

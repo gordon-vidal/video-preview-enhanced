@@ -433,6 +433,7 @@ ${inlinedScripts}
   };
   const view$ = globalThis.VpePlayerUi.mountDesktop({
     win: window,
+    plan: session$,
     stateApi: S,
     engine,
     host,

@@ -12,4 +12,26 @@ function createPageSession({ host, engine, win }) {
   });
 }
 
-module.exports = { createPageSession };
+/**
+ * A plain SessionController (an ISessionController that is no PageSession) and, apart from it, the plan a desktop view
+ * still needs: the session a view context may hold, with the desktop-only operations on the legacy inputs.
+ * @param {{ host: any, engine: any, win?: any }} o
+ */
+function createPlainSession({ host, engine, win }) {
+  const adapter = new Session.VsCodeHostAdapter({ port: host, ready: 'page', capabilities: { maxVideos: Session.MAX_VIDEOS_LIMIT } });
+  const audio = Session.pageAudioOf(engine);
+  let listener = null;
+  const media = new Session.PageMediaEngineAdapter({
+    unlockAudio: () => audio.unlockAudio(), setAudioRouting: (r) => audio.setAudioRouting(r), planChanged: () => listener?.(),
+  });
+  const session = new Session.SessionController({ engine: media, host: adapter, scheduler: Session.pageSchedulerOf(win || globalThis) });
+  const plan = {
+    receive: (m) => adapter.receive(m),
+    watchPlan: (l) => { listener = l; return () => { if (listener === l) listener = null; }; },
+    expect: (kind) => media.expect(kind),
+    take: () => media.take(),
+  };
+  return { session, plan, dispose: () => { session.dispose(); adapter.dispose(); } };
+}
+
+module.exports = { createPageSession, createPlainSession };
