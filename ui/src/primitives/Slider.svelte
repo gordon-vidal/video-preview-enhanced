@@ -14,7 +14,7 @@
 
   let { label, min = 0, max = 100, value = $bindable(min), step = 1, disabled = false, onChange }: Props = $props();
 
-  const keepSliderKeys = keepKeysLocal([...ARROW_KEYS, ...EDGE_KEYS, ...PAGE_KEYS]);
+  const keepSliderKeys = keepKeysLocal([...ARROW_KEYS, ...EDGE_KEYS, ...PAGE_KEYS, ' ', 'Enter']);
 
   // Bits UI's slider ignores PageUp/PageDown; ARIA sliders step a larger amount on them.
   function onThumbKey(event: KeyboardEvent): void {
@@ -23,7 +23,10 @@
     if (!dir || disabled) return;
     event.preventDefault();
     const page = Math.max(step, Math.round((max - min) / 10 / step) * step);
-    const next = Math.min(max, Math.max(min, value + dir * page));
+    const raw = Math.min(max, Math.max(min, value + dir * page));
+    const maxStep = min + Math.floor((max - min) / step) * step;
+    const decimals = (String(step).split('.')[1] ?? '').length;
+    const next = Number(Math.min(maxStep, Math.max(min, min + Math.round((raw - min) / step) * step)).toFixed(decimals));
     if (next === value) return;
     value = next;
     onChange?.(next);

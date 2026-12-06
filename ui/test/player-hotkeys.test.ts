@@ -53,18 +53,33 @@ describe('controls inside the player keyboard routing', () => {
       await userEvent.keyboard(key);
       await expect.element(thumb).toHaveAttribute('aria-valuenow', value);
     }
+    await userEvent.keyboard('{Space}{Enter}');
     expect(dispatched).toEqual([]);
     expect(reachedDocument).toEqual([]);
     await expectUnrelatedHotkeyStillWorks();
   });
 
-  it('Menu keeps its navigation keys and lets other hotkeys through', async () => {
+  it('Slider PageUp at the highest valid step emits no change', async () => {
+    const onChange = vi.fn();
+    const screen = await render(Slider, { label: 'Step', min: 0, max: 10, step: 3, value: 9, onChange });
+    const thumb = screen.getByRole('slider', { name: 'Step' });
+    await userEvent.tab();
+    await expect.element(thumb).toHaveFocus();
+    await userEvent.keyboard('{PageUp}');
+    await expect.element(thumb).toHaveAttribute('aria-valuenow', '9');
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('Menu keeps its trigger and navigation keys and lets other hotkeys through', async () => {
     const screen = await render(MenuHarness, { onPick: vi.fn() });
-    await screen.getByRole('button', { name: 'More' }).click();
+    const trigger = screen.getByRole('button', { name: 'More' });
+    await userEvent.tab();
+    await expect.element(trigger).toHaveFocus();
+    reachedDocument.length = 0;
+    await userEvent.keyboard('{Space}');
     await expect.element(page.getByRole('menu')).toBeVisible();
     const copy = page.getByRole('menuitem', { name: /Copy frame/ });
     const loop = page.getByRole('menuitemcheckbox', { name: /Loop/ });
-    await userEvent.keyboard('{ArrowDown}');
     await expect.element(copy).toHaveFocus();
     await userEvent.keyboard('{ArrowDown}');
     await expect.element(loop).toHaveFocus();
@@ -74,6 +89,7 @@ describe('controls inside the player keyboard routing', () => {
     await expect.element(loop).toHaveFocus();
     await userEvent.keyboard('{Home}');
     await expect.element(copy).toHaveFocus();
+    await userEvent.keyboard('{PageDown}{PageUp}');
     expect(dispatched).toEqual([]);
     expect(reachedDocument).toEqual([]);
     await expectUnrelatedHotkeyStillWorks();
