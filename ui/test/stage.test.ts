@@ -197,11 +197,15 @@ describe('Stage pointer shortcuts', () => {
     ]);
   });
 
-  it('does not step on a pinch or Ctrl / Cmd + wheel while paused', async () => {
+  it('zooms on a pinch or Ctrl / Cmd + wheel instead of stepping while paused', async () => {
     const { session, stage } = await mountStage({ tiles: 1 });
     wheel(stage, 40, { ctrlKey: true });
     wheel(stage, -40, { metaKey: true });
-    expect(session.commands).toEqual([]);
+    expect(session.commands.filter((c) => c.type === 'step')).toEqual([]);
+    const zooms = session.commands.flatMap((c) => (c.type === 'zoomBy' ? [c.factor] : []));
+    expect(zooms).toHaveLength(2);
+    expect(zooms[0]).toBeLessThan(1);
+    expect(zooms[1]).toBeGreaterThan(1);
   });
 });
 
@@ -283,9 +287,10 @@ describe('TileOverlay', () => {
     const pill = stage.querySelector<HTMLElement>('[data-tile-pill="clip-0"]')!;
     expect(pill.textContent).toContain('A');
     expect(pill.textContent).toContain('clip-0.mp4');
-    await expect.element(screen.getByRole('img', { name: 'A sets the clock' })).toBeInTheDocument();
-    await expect.element(screen.getByRole('img', { name: 'Sound from A' })).toBeInTheDocument();
-    expect(stage.querySelector('[data-tile-pill="clip-1"] [role="img"]')).toBeNull();
+    await expect.element(screen.getByRole('button', { name: 'A sets the clock', pressed: true })).toBeInTheDocument();
+    await expect.element(screen.getByRole('button', { name: 'Mute A', pressed: true })).toBeInTheDocument();
+    await expect.element(screen.getByRole('button', { name: 'Set B as the clock', pressed: false })).toBeInTheDocument();
+    await expect.element(screen.getByRole('button', { name: 'Sound from B', pressed: false })).toBeInTheDocument();
     const card = getComputedStyle(pill.querySelector('.vpe-card')!);
     expect(card.fontSize).toBe('11px');
     expect(card.boxShadow).not.toBe('none');
@@ -620,5 +625,201 @@ describe('Stage tile size reports', () => {
     session.execute({ type: 'setPicture', mode: 'actual' });
     await tick();
     expect(calls.at(-1)!()).toMatchObject({ w: Math.round(100 * dpr), h: Math.round(100 * dpr), actual: true });
+  });
+});
+
+describe('Compare tile pill controls', () => {
+  it('moves the sound to a tile, then mutes and unmutes it from the same button', async () => {
+    const { session, screen } = await mountStage({ tiles: 3, layout: 'grid' });
+    await screen.getByRole('button', { name: 'Sound from B' }).click();
+    await tick();
+    await screen.getByRole('button', { name: 'Mute B', pressed: true }).click();
+    await tick();
+    await screen.getByRole('button', { name: 'Unmute B', pressed: false }).click();
+    await screen.getByRole('button', { name: 'Set C as the clock' }).click();
+    await tick();
+    await screen.getByRole('button', { name: 'C sets the clock', pressed: true }).click();
+    expect(session.commands).toEqual<SessionCommand[]>([
+      { type: 'setSound', clipId: 'clip-1' },
+      { type: 'toggleMute' },
+      { type: 'toggleMute' },
+      { type: 'setClock', clipId: 'clip-2' },
+    ]);
+  });
+
+  it('shows each tile its own frame, moved by its offset', async () => {
+    const { session, stage } = await mountStage({ tiles: 2, layout: 'grid' });
+    session.apply({ type: 'seekFrame', frame: 48 });
+    session.apply({ type: 'setOffset', clipId: 'clip-1', offset: { unit: 'frames', value: 3 } });
+    await tick();
+    const frame = (id: string) => stage.querySelector(`[data-tile-pill="${id}"] [data-tile-frame]`)?.textContent;
+    expect(frame('clip-0')).toBe('48');
+    expect(frame('clip-1')).toBe('51');
+  });
+
+  it('keeps the Spotlight and Remove buttons a compact 20 px with 12 px icons', async () => {
+    const { screen } = await mountStage({ tiles: 3, layout: 'grid' });
+    for (const name of ['Spotlight A', 'Remove A from compare']) {
+      const button = screen.getByRole('button', { name }).element();
+      expect(button.getBoundingClientRect().height).toBe(20);
+      expect(button.getBoundingClientRect().width).toBe(20);
+      expect(button.querySelector('svg')?.getBoundingClientRect().width).toBe(12);
+    }
+    const sound = screen.getByRole('button', { name: 'Mute A' }).element();
+    expect(sound.getBoundingClientRect().height).toBeLessThanOrEqual(16);
+  });
+});
+
+describe('Compare tile drag', () => {
+  const centre = (el: Element) => {
+    const box = el.getBoundingClientRect();
+    return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  };
+  const fire = (el: Element, type: string, x: number, y: number, pointerId = 1): void => {
+    el.dispatchEvent(new PointerEvent(type, {
+      clientX: x, clientY: y, button: 0, pointerId, pointerType: 'mouse', isPrimary: true, bubbles: true, cancelable: true,
+    }));
+  };
+  const tile = (stage: HTMLElement, id: string) => stage.querySelector<HTMLElement>(`[data-tile="${id}"]`)!;
+  const slot = (stage: HTMLElement, id: string) => tile(stage, id).querySelector<HTMLElement>('[data-canvas-slot]')!;
+
+  it('moves a Grid tile onto another, highlighting the drop target, and never plays or pauses', async () => {
+    const { session, stage } = await mountStage({ tiles: 3, layout: 'grid' });
+    const from = centre(tile(stage, 'clip-0'));
+    const to = centre(tile(stage, 'clip-2'));
+    fire(slot(stage, 'clip-0'), 'pointerdown', from.x, from.y);
+    fire(stage, 'pointermove', from.x + 2, from.y + 2);
+    await tick();
+    expect(stage.querySelector('[data-drop-highlight]')).toBeNull();
+    fire(stage, 'pointermove', to.x, to.y);
+    await tick();
+    expect(tile(stage, 'clip-2').hasAttribute('data-drop-target')).toBe(true);
+    expect(stage.querySelectorAll('[data-drop-highlight]')).toHaveLength(1);
+    expect(getComputedStyle(stage.querySelector('[data-drop-highlight]')!).borderTopWidth).toBe('2px');
+    fire(stage, 'pointerup', to.x, to.y);
+    stage.click();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(session.commands).toEqual<SessionCommand[]>([{ type: 'moveTile', from: 0, to: 2 }]);
+    await tick();
+    expect(stage.querySelector('[data-drop-highlight]')).toBeNull();
+  });
+
+  it('drops the drag on Escape and when the stage unmounts mid-drag', async () => {
+    const { session, stage, screen } = await mountStage({ tiles: 3, layout: 'grid' });
+    const from = centre(tile(stage, 'clip-0'));
+    const to = centre(tile(stage, 'clip-1'));
+    fire(slot(stage, 'clip-0'), 'pointerdown', from.x, from.y);
+    fire(stage, 'pointermove', to.x, to.y);
+    await userEvent.keyboard('{Escape}');
+    fire(stage, 'pointerup', to.x, to.y);
+    expect(session.commands).toEqual([]);
+
+    fire(slot(stage, 'clip-0'), 'pointerdown', from.x, from.y);
+    fire(stage, 'pointermove', to.x, to.y);
+    screen.unmount();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(session.commands).toEqual([]);
+  });
+
+  it('swaps a strip tile into the Spotlight and docks the hero at the edge it is dragged to', async () => {
+    const { session, stage } = await mountStage({ tiles: 3, layout: 'grid' });
+    session.apply({ type: 'toggleEnlarge', clipId: 'clip-0' });
+    await tick();
+    const thumb = centre(tile(stage, 'clip-1'));
+    const hero = centre(tile(stage, 'clip-0'));
+    fire(slot(stage, 'clip-1'), 'pointerdown', thumb.x, thumb.y);
+    fire(stage, 'pointermove', hero.x, hero.y);
+    fire(stage, 'pointerup', hero.x, hero.y);
+    expect(session.commands).toEqual<SessionCommand[]>([{ type: 'toggleEnlarge', clipId: 'clip-1' }]);
+    await tick();
+
+    const box = stage.getBoundingClientRect();
+    const heroNow = centre(tile(stage, 'clip-1'));
+    fire(slot(stage, 'clip-1'), 'pointerdown', heroNow.x, heroNow.y);
+    fire(stage, 'pointermove', box.left + box.width / 2, box.bottom - 4);
+    await tick();
+    expect(stage.querySelector('[data-dock-preview]')?.getAttribute('data-dock-preview')).toBe('bottom');
+    fire(stage, 'pointerup', box.left + box.width / 2, box.bottom - 4);
+    expect(session.commands.at(-1)).toEqual<SessionCommand>({ type: 'setDock', dock: 'bottom' });
+  });
+});
+
+describe('Compare spare cell', () => {
+  it('offers Add video in an empty Grid slot only', async () => {
+    const { session, screen, stage } = await mountStage({ tiles: 3, layout: 'grid' });
+    const add = screen.getByRole('button', { name: 'Add video to compare' });
+    await add.click();
+    expect(session.commands).toEqual<SessionCommand[]>([{ type: 'pickVideo' }]);
+    session.setTiles(4);
+    await tick();
+    expect(stage.querySelector('[data-add-cell]')).toBeNull();
+    session.setTiles(2);
+    await tick();
+    expect(stage.querySelector('[data-add-cell]')).toBeNull();
+  });
+});
+
+describe('Lockstep zoom and pan', () => {
+  it('zooms on Ctrl + wheel, draws every tile through the same transform and pans while zoomed', async () => {
+    const { session, stage } = await mountStage({ tiles: 2, layout: 'grid' });
+    const b = stage.querySelector<HTMLElement>('[data-tile="clip-1"] [data-canvas-slot]')!;
+    const box = b.getBoundingClientRect();
+    const at = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    b.dispatchEvent(new WheelEvent('wheel', { deltaY: -300, ctrlKey: true, clientX: at.x, clientY: at.y, bubbles: true, cancelable: true }));
+    await tick();
+    expect(session.commands.map((c) => c.type)).toEqual(['setViewport', 'zoomBy']);
+    expect(session.commands.filter((c) => c.type === 'step')).toEqual([]);
+    expect(session.layout.peek().picture.zoomed).toBe(true);
+    const slots = [...stage.querySelectorAll<HTMLElement>('[data-canvas-slot]')];
+    expect(slots[0]!.style.transform).toMatch(/^scale\(/);
+    expect(slots[0]!.style.transform).toBe(slots[1]!.style.transform);
+
+    session.commands.length = 0;
+    const fire = (el: Element, type: string, x: number, y: number) => el.dispatchEvent(new PointerEvent(type, {
+      clientX: x, clientY: y, button: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true, bubbles: true, cancelable: true,
+    }));
+    fire(b, 'pointerdown', at.x, at.y);
+    fire(stage, 'pointermove', at.x + 10, at.y);
+    fire(stage, 'pointermove', at.x + 20, at.y + 5);
+    fire(stage, 'pointerup', at.x + 20, at.y + 5);
+    stage.click();
+    const pans = session.commands.filter((c) => c.type === 'panBy');
+    expect(pans).toEqual<SessionCommand[]>([{ type: 'panBy', dx: 10, dy: 0 }, { type: 'panBy', dx: 10, dy: 5 }]);
+    expect(session.commands.filter((c) => c.type === 'togglePlay' || c.type === 'moveTile')).toEqual([]);
+  });
+});
+
+describe('Stage context menus', () => {
+  it('opens a tile menu on a Compare tile with exact commands', async () => {
+    const { session, screen, stage } = await mountStage({ tiles: 3, layout: 'grid' });
+    const b = stage.querySelector('[data-tile="clip-1"] [data-canvas-slot]')!;
+    await userEvent.click(b, { button: 'right' });
+    const menu = screen.getByRole('menu', { name: 'Tile B menu' });
+    await expect.element(menu).toBeInTheDocument();
+    await expect.element(menu.getByRole('menuitemcheckbox', { name: 'B sets the clock' })).toHaveAttribute('aria-checked', 'false');
+    for (const name of ['Spotlight B', 'Edit sync offsets…', 'Remove B', 'Exit compare']) {
+      await expect.element(menu.getByRole('menuitem', { name })).toBeInTheDocument();
+    }
+    await menu.getByRole('menuitemcheckbox', { name: 'Sound from B' }).click();
+    expect(session.commands).toEqual<SessionCommand[]>([{ type: 'setSound', clipId: 'clip-1' }]);
+    expect(screen.getByRole('menu').query()).toBeNull();
+  });
+
+  it('keeps the player menu on a single video, with R for Loop', async () => {
+    const { screen, stage } = await mountStage({ tiles: 1 });
+    await userEvent.click(stage, { button: 'right' });
+    const menu = screen.getByRole('menu', { name: 'Player context menu' });
+    await expect.element(menu).toBeInTheDocument();
+    const loop = [...menu.element().querySelectorAll('[role="menuitem"]')].find((el) => el.textContent?.includes('Loop'));
+    expect(loop?.querySelector('kbd')?.textContent).toBe('R');
+  });
+
+  it('gives the Split Wipe divider a round grab handle', async () => {
+    const { stage } = await mountStage({ tiles: 2, layout: 'split' });
+    const knob = stage.querySelector<HTMLElement>('[data-split-divider] [data-split-knob]')!;
+    const box = knob.getBoundingClientRect();
+    expect(box.width).toBeGreaterThanOrEqual(20);
+    expect(box.height).toBe(box.width);
+    expect(getComputedStyle(knob).borderTopLeftRadius).not.toBe('0px');
   });
 });

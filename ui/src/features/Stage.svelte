@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ChevronsLeftRight from '@lucide/svelte/icons/chevrons-left-right';
+  import Plus from '@lucide/svelte/icons/plus';
   import { untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import type { ClipSurfacePort } from '../lib/clock';
@@ -21,6 +23,9 @@
   let { session, surfaces, platform }: Props = $props();
 
   type Kind = 'empty' | 'single' | 'grid' | 'spotlight' | 'split';
+
+  /** Cells per Grid layout, so a spare cell can offer "Add video". */
+  const GRID_SLOTS: Readonly<Record<number, number>> = { 2: 2, 3: 4, 4: 4, 5: 6, 6: 6, 7: 9, 8: 9, 9: 9 };
 
   const GRID: Readonly<Record<number, string>> = {
     2: 'grid-cols-2 grid-rows-1',
@@ -74,6 +79,12 @@
   const HERO_MAX = 0.9;
   const SPLIT_STEP = 0.01;
   const SPLIT_PAGE = 0.1;
+  const LIFT_PX = 6;
+  const PAN_PX = 4;
+  /** Fraction of the stage from an edge where a dragged Spotlight hero docks. */
+  const EDGE_DOCK = 0.18;
+  const ZOOM_MAX = 64;
+  const NOT_A_DRAG = 'button, input, select, textarea, a, [role="separator"], [role="menu"], [data-tile-actions], [data-tile-pill]';
 
   const layout = $derived(fromSignal(session.layout));
   const transport = $derived(fromSignal(session.transport));
@@ -107,6 +118,34 @@
   const zoom = $derived(view.picture.zoom);
   const rate = $derived(transport.current.rate);
   const fastReport = $derived(chrome.current.transcode !== 'always');
+  const spare = $derived(
+    kind === 'grid' && view.canAdd && shown.length < view.maxVideos && (GRID_SLOTS[shown.length] ?? 0) > shown.length,
+  );
+  const zoomed = $derived(view.picture.zoomed);
+  const pictureTransform = $derived(
+    zoomed
+      ? `scale(${zoom}) translate(${(0.5 - view.picture.cx) * 100}%, ${(0.5 - view.picture.cy) * 100}%)`
+      : undefined,
+  );
+  const muted = $derived(transport.current.muted);
+
+  /** The frame each tile shows: the clock's time moved by the tile's offset against the clock tile's. */
+  function offsetSeconds(tile: TileView | undefined, fps: number): number {
+    if (!tile) return 0;
+    const v = Number.isFinite(tile.offset.value) ? tile.offset.value : 0;
+    if (tile.offset.unit === 'ms') return v / 1000;
+    return fps > 0 ? v / fps : 0;
+  }
+
+  function tileFrame(tile: TileView): number | null {
+    const snap = clock.current;
+    const live = snap.playing && snap.fps > 0;
+    const fps = live ? snap.fps : transport.current.fps;
+    if (!(fps > 0)) return null;
+    const time = live ? snap.time : transport.current.time;
+    const base = offsetSeconds(view.tiles.find((t) => t.isClock), fps);
+    return Math.max(0, Math.round((time + offsetSeconds(tile, fps) - base) * fps));
+  }
 
   const stageClass = $derived.by(() => {
     switch (kind) {
@@ -293,6 +332,7 @@
 
   function onStageClick(event: MouseEvent): void {
     cancelClick();
+    if (swallowClick) { swallowClick = false; return; }
     if (ctxMenu) { ctxMenu = null; return; }
     if (chrome.current.panel) session.execute({ type: 'closePanel' });
     else if (kind === 'single' || kind === 'split') session.execute({ type: 'togglePlay' });
@@ -306,6 +346,12 @@
 
   // Paused wheel steps 1 frame; playing wheel adjusts volume with quiet feedback.
   function onStageWheel(event: WheelEvent): void {
+    if (tileDrag?.lifted) { event.preventDefault(); return; }
+    if (kind !== 'empty' && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      zoomAt(event);
+      return;
+    }
     if (ownsPlayerWheel(event)) return;
     if (kind === 'empty' || !event.deltaY) return;
     event.preventDefault();
@@ -319,23 +365,232 @@
     session.execute({ type: 'step', frames: dir });
   }
 
-  let ctxMenu = $state<{ x: number; y: number } | null>(null);
+  let ctxMenu = $state<{ x: number; y: number; clipId: ClipId | null } | null>(null);
+  const ctxTile = $derived(ctxMenu?.clipId ? (view.tiles.find((t) => t.clipId === ctxMenu?.clipId) ?? null) : null);
 
   function onStageContextMenu(event: MouseEvent): void {
     if (kind === 'empty' || !stageEl) return;
     event.preventDefault();
+    const clipId = comparing ? tileAt(event.clientX, event.clientY, event.target) : null;
     const box = stageEl.getBoundingClientRect();
+    const height = clipId ? 300 : 196;
     const x = Math.min(Math.max(8, event.clientX - box.left), Math.max(8, box.width - 188));
-    const y = Math.min(Math.max(8, event.clientY - box.top), Math.max(8, box.height - 196));
-    ctxMenu = { x, y };
+    const y = Math.min(Math.max(8, event.clientY - box.top), Math.max(8, box.height - height));
+    ctxMenu = { x, y, clipId };
   }
 
   function runCtx(fn: () => void): void {
-    ctxMenu = null;
     fn();
+    ctxMenu = null;
   }
 
   const stop = (event: Event): void => event.stopPropagation();
+
+  const tileEl = (clipId: ClipId): HTMLElement | null =>
+    stageEl?.querySelector<HTMLElement>(`[data-tile="${CSS.escape(clipId)}"]`) ?? null;
+
+  /** The tile under the point: Split Wipe stacks both tiles, so the divider decides. */
+  function tileAt(clientX: number, clientY: number, target: EventTarget | null = null): ClipId | null {
+    if (!stageEl) return null;
+    if (kind === 'split') {
+      const box = stageEl.getBoundingClientRect();
+      const pick = clientX - box.left < box.width * split ? shown[0] : shown[1];
+      return pick?.clipId ?? null;
+    }
+    const own = target instanceof Element ? target.closest<HTMLElement>('[data-tile]') : null;
+    if (own && stageEl.contains(own)) return own.dataset['tile'] ?? null;
+    for (const tile of shown) {
+      const box = tileEl(tile.clipId)?.getBoundingClientRect();
+      if (box && clientX >= box.left && clientX <= box.right && clientY >= box.top && clientY <= box.bottom) return tile.clipId;
+    }
+    return null;
+  }
+
+  /** Tells the session the tile's size, so lockstep zoom and pan use the picture under the pointer. */
+  function measure(clipId: ClipId): DOMRect | null {
+    const box = tileEl(clipId)?.getBoundingClientRect();
+    if (!box?.width || !box.height) return null;
+    const canvas = surfaces.canvasOf(clipId);
+    const own = clipId !== view.clockId && canvas && canvas.width > 0 && canvas.height > 0;
+    session.execute({
+      type: 'setViewport', size: { w: box.width, h: box.height }, dpr: window.devicePixelRatio || 1,
+      ...(own ? { source: { w: canvas.width, h: canvas.height } } : {}),
+    });
+    return box;
+  }
+
+  function zoomAt(event: WheelEvent): void {
+    const clipId = tileAt(event.clientX, event.clientY, event.target) ?? shown[0]?.clipId;
+    if (!clipId) return;
+    const box = measure(clipId);
+    const raw = Math.exp(-Math.max(-300, Math.min(300, Number(event.deltaY) || 0)) * 0.002);
+    const factor = Math.min(raw, ZOOM_MAX / (zoom || 1));
+    session.execute({
+      type: 'zoomBy', factor, ...(box ? { at: { x: event.clientX - box.left, y: event.clientY - box.top } } : {}),
+    });
+  }
+
+  interface TileDrag {
+    readonly pointerId: number;
+    readonly clipId: ClipId;
+    readonly from: number;
+    readonly hero: boolean;
+    readonly x: number;
+    readonly y: number;
+    lifted: boolean;
+    target: ClipId | null;
+    dock: DockSide | null;
+  }
+  interface Pan {
+    readonly pointerId: number;
+    readonly clipId: ClipId;
+    readonly x: number;
+    readonly y: number;
+    lastX: number;
+    lastY: number;
+    moved: boolean;
+  }
+
+  let tileDrag = $state<TileDrag | null>(null);
+  let pan: Pan | null = null;
+  let swallowClick = false;
+  const lifted = $derived(tileDrag?.lifted ? tileDrag.clipId : null);
+  const dropTarget = $derived(tileDrag?.lifted ? tileDrag.target : null);
+  const dropDock = $derived(tileDrag?.lifted ? tileDrag.dock : null);
+
+  function edgeDock(clientX: number, clientY: number): DockSide | null {
+    const box = stageEl?.getBoundingClientRect();
+    if (!box?.width || !box.height) return null;
+    const fx = (clientX - box.left) / box.width;
+    const fy = (clientY - box.top) / box.height;
+    const near = [
+      ['top', fy], ['bottom', 1 - fy], ['left', fx], ['right', 1 - fx],
+    ] as const;
+    const best = near.reduce((a, b) => (b[1] < a[1] ? b : a));
+    return best[1] <= EDGE_DOCK ? best[0] : null;
+  }
+
+  /**
+   * Drag a Grid or strip tile onto another to move it there, a strip tile onto the hero to swap it into the Spotlight,
+   * or the hero to an edge to dock it; while zoomed the same press pans every tile in lockstep. Everything it starts
+   * (pointer capture, the Escape listener) ends with the stage.
+   */
+  const stageGestures: Attachment<HTMLElement> = (node) => {
+    const lifetime = new AbortController();
+    const opts = { signal: lifetime.signal };
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return;
+      if (tileDrag?.lifted || pan?.moved) {
+        event.preventDefault();
+        event.stopPropagation();
+        end(false);
+      }
+    };
+    const release = (pointerId: number): void => {
+      if (node.hasPointerCapture?.(pointerId)) node.releasePointerCapture(pointerId);
+    };
+    const end = (commit: boolean): void => {
+      const drag = tileDrag;
+      const panned = pan;
+      tileDrag = null;
+      pan = null;
+      window.removeEventListener('keydown', onKey, true);
+      if (panned) {
+        release(panned.pointerId);
+        if (panned.moved) swallowClick = true;
+      }
+      if (!drag) return;
+      release(drag.pointerId);
+      if (!drag.lifted) return;
+      swallowClick = true;
+      if (!commit) return;
+      if (drag.hero) {
+        if (drag.dock && drag.dock !== view.dock) session.execute({ type: 'setDock', dock: drag.dock });
+        return;
+      }
+      if (!drag.target || drag.target === drag.clipId) return;
+      const target = view.tiles.find((t) => t.clipId === drag.target);
+      if (!target) return;
+      if (kind === 'spotlight' && target.clipId === heroId) session.execute({ type: 'toggleEnlarge', clipId: drag.clipId });
+      else session.execute({ type: 'moveTile', from: drag.from, to: view.tiles.indexOf(target) });
+    };
+    const down = (event: PointerEvent): void => {
+      if (event.button !== 0 || tileDrag || pan) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target || target.closest(NOT_A_DRAG)) return;
+      const cell = target.closest<HTMLElement>('[data-tile]');
+      const clipId = cell?.dataset['tile'];
+      if (!clipId || !node.contains(cell)) return;
+      swallowClick = false;
+      if (zoomed) {
+        pan = { pointerId: event.pointerId, clipId, x: event.clientX, y: event.clientY, lastX: event.clientX, lastY: event.clientY, moved: false };
+        return;
+      }
+      if (kind !== 'grid' && kind !== 'spotlight') return;
+      const from = view.tiles.findIndex((t) => t.clipId === clipId);
+      if (from < 0) return;
+      tileDrag = {
+        pointerId: event.pointerId, clipId, from, hero: kind === 'spotlight' && clipId === heroId,
+        x: event.clientX, y: event.clientY, lifted: false, target: null, dock: null,
+      };
+    };
+    const move = (event: PointerEvent): void => {
+      const p = pan;
+      if (p && event.pointerId === p.pointerId) {
+        if (!p.moved) {
+          if (Math.hypot(event.clientX - p.x, event.clientY - p.y) < PAN_PX) return;
+          p.moved = true;
+          try { node.setPointerCapture(event.pointerId); } catch { /* synthetic pointer */ }
+          window.addEventListener('keydown', onKey, { capture: true, signal: lifetime.signal });
+        }
+        const dx = event.clientX - p.lastX;
+        const dy = event.clientY - p.lastY;
+        p.lastX = event.clientX;
+        p.lastY = event.clientY;
+        measure(p.clipId);
+        session.execute({ type: 'panBy', dx, dy });
+        return;
+      }
+      const d = tileDrag;
+      if (!d || event.pointerId !== d.pointerId) return;
+      if (!d.lifted) {
+        if (Math.hypot(event.clientX - d.x, event.clientY - d.y) < LIFT_PX) return;
+        d.lifted = true;
+        cancelClick();
+        try { node.setPointerCapture(event.pointerId); } catch { /* synthetic pointer */ }
+        window.addEventListener('keydown', onKey, { capture: true, signal: lifetime.signal });
+      }
+      if (d.hero) d.dock = edgeDock(event.clientX, event.clientY);
+      else {
+        const over = tileAt(event.clientX, event.clientY);
+        d.target = over && over !== d.clipId ? over : null;
+      }
+    };
+    const up = (event: PointerEvent): void => {
+      if (tileDrag?.pointerId === event.pointerId) {
+        move(event);
+        end(true);
+      } else if (pan?.pointerId === event.pointerId) end(true);
+    };
+    const cancel = (event: PointerEvent): void => {
+      if (tileDrag?.pointerId === event.pointerId || pan?.pointerId === event.pointerId) end(false);
+    };
+    node.addEventListener('pointerdown', down, opts);
+    node.addEventListener('pointermove', move, opts);
+    node.addEventListener('pointerup', up, opts);
+    node.addEventListener('pointercancel', cancel, opts);
+    node.addEventListener('lostpointercapture', cancel, opts);
+    node.addEventListener('dragstart', (event) => event.preventDefault(), opts);
+    return () => {
+      end(false);
+      lifetime.abort();
+    };
+  };
+
+  function addVideo(event: MouseEvent): void {
+    event.stopPropagation();
+    session.execute({ type: 'pickVideo' });
+  }
 </script>
 
 <!-- Click and wheel are pointer shortcuts; the keyboard has Space and , / . for the same. -->
@@ -346,7 +601,10 @@
   style:--vpe-wipe={split}
   style:--vpe-hero={hero}
   style:--vpe-strip={strip}
+  data-zoomed={zoomed ? '' : undefined}
+  data-dragging={lifted ? '' : undefined}
   {@attach reportTileSize}
+  {@attach stageGestures}
   onclick={onStageClick}
   oncontextmenu={onStageContextMenu}
   onwheel={onStageWheel}
@@ -358,17 +616,52 @@
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div data-tile={id} data-letter={tile.letter} ondblclick={() => onTileDblClick(id)}
       onpointerleave={() => onTileLeave(tile)}
-      class={['group/tile relative min-h-0 min-w-0 overflow-hidden', tileClass(tile, i)]}>
+      data-lifted={lifted === id ? '' : undefined}
+      data-drop-target={dropTarget === id ? '' : undefined}
+      class={[
+        'group/tile relative min-h-0 min-w-0 overflow-hidden',
+        comparing && kind !== 'split' && (zoomed ? 'cursor-grab' : 'cursor-pointer'),
+        lifted === id && 'opacity-60',
+        tileClass(tile, i),
+      ]}>
       <div
         data-canvas-slot
         {@attach canvasSlot(id)}
-        class={['absolute inset-0 [&>canvas]:block [&>canvas]:size-full', picture]}
+        style:transform={pictureTransform}
+        class={['absolute inset-0 origin-center [&>canvas]:block [&>canvas]:size-full', picture]}
       ></div>
+      {#if dropTarget === id}
+        <div data-drop-highlight aria-hidden="true"
+          class="pointer-events-none absolute inset-0 z-[4] border-2 border-focus bg-fill-subtle"></div>
+      {/if}
       {#if comparing}
-        <TileOverlay {session} {tile} count={shown.length} syncMode={view.syncMode} side={kind === 'split' ? (i === 0 ? 'L' : 'R') : null} />
+        <TileOverlay {session} {tile} count={shown.length} syncMode={view.syncMode} {muted} frame={tileFrame(tile)}
+          side={kind === 'split' ? (i === 0 ? 'L' : 'R') : null} />
       {/if}
     </div>
   {/each}
+
+  {#if spare}
+    <button type="button" data-add-cell aria-label="Add video to compare" title="Add video to compare"
+      onclick={addVideo} ondblclick={stop}
+      class={[
+        'vpe-focus-ring flex min-h-0 min-w-0 cursor-pointer flex-col items-center justify-center gap-1 border border-dashed',
+        'border-bd-subtle bg-transparent font-sans text-[12px] text-dim hover:border-bd-active hover:bg-fill-subtle hover:text-fg',
+      ]}>
+      <Plus size={18} /><span>Add video</span>
+    </button>
+  {/if}
+
+  {#if dropDock}
+    <div data-dock-preview={dropDock} aria-hidden="true"
+      class={[
+        'pointer-events-none absolute z-[5] border-2 border-focus bg-fill-subtle',
+        dropDock === 'top' && 'inset-x-0 top-0 h-[calc(var(--vpe-hero)*100%)]',
+        dropDock === 'bottom' && 'inset-x-0 bottom-0 h-[calc(var(--vpe-hero)*100%)]',
+        dropDock === 'left' && 'inset-y-0 left-0 w-[calc(var(--vpe-hero)*100%)]',
+        dropDock === 'right' && 'inset-y-0 right-0 w-[calc(var(--vpe-hero)*100%)]',
+      ]}></div>
+  {/if}
 
   {#if kind === 'split'}
     <!-- A focusable separator is a widget (WAI-ARIA window splitter); Svelte's a11y table does not know that. -->
@@ -395,6 +688,10 @@
       ]}
     >
       <span aria-hidden="true" class="h-full w-px bg-fg shadow-low"></span>
+      <span aria-hidden="true" data-split-knob
+        class="vpe-card absolute top-1/2 left-1/2 flex size-[24px] -translate-1/2 items-center justify-center rounded-full text-fg shadow-low [&_svg]:size-3.5">
+        <ChevronsLeftRight size={14} />
+      </span>
     </div>
   {/if}
 
@@ -432,39 +729,50 @@
     <div
       role="menu"
       tabindex="-1"
-      aria-label="Player context menu"
+      aria-label={ctxTile ? `Tile ${ctxTile.letter} menu` : 'Player context menu'}
+      data-tile-menu={ctxTile?.clipId}
       style:left="{ctxMenu.x}px"
       style:top="{ctxMenu.y}px"
       onclick={stop}
       onpointerdown={stop}
+      oncontextmenu={stop}
       class="vpe-card absolute z-[20] flex w-[180px] flex-col py-1 font-sans text-[12px]"
     >
-      <button type="button" role="menuitem" onclick={() => runCtx(() => session.execute({ type: 'togglePlay' }))}
-        class="flex h-[26px] cursor-pointer items-center justify-between border-0 bg-transparent px-3 text-left text-fg hover:bg-row-hover">
-        <span>{transport.current.playing ? 'Pause' : 'Play'}</span><kbd class="font-mono text-[10px] text-dim">Space</kbd>
-      </button>
-      <button type="button" role="menuitem" onclick={() => runCtx(() => session.execute({ type: 'setOnEnd', mode: transport.current.onEnd === 'loop' ? 'off' : 'loop' }))}
-        class="flex h-[26px] cursor-pointer items-center justify-between border-0 bg-transparent px-3 text-left text-fg hover:bg-row-hover">
-        <span>{transport.current.onEnd === 'loop' ? 'Loop: On' : 'Loop playback'}</span><kbd class="font-mono text-[10px] text-dim">L</kbd>
-      </button>
-      <div class="my-1 h-px bg-sep" role="separator"></div>
-      <button type="button" role="menuitem" onclick={() => runCtx(() => session.execute({ type: 'setAbMark', end: 'a' }))}
-        class="flex h-[26px] cursor-pointer items-center justify-between border-0 bg-transparent px-3 text-left text-fg hover:bg-row-hover">
-        <span>Set A mark</span><kbd class="font-mono text-[10px] text-dim">A</kbd>
-      </button>
-      <button type="button" role="menuitem" onclick={() => runCtx(() => session.execute({ type: 'setAbMark', end: 'b' }))}
-        class="flex h-[26px] cursor-pointer items-center justify-between border-0 bg-transparent px-3 text-left text-fg hover:bg-row-hover">
-        <span>Set B mark</span><kbd class="font-mono text-[10px] text-dim">B</kbd>
-      </button>
-      <div class="my-1 h-px bg-sep" role="separator"></div>
-      <button type="button" role="menuitem" onclick={() => runCtx(() => session.execute({ type: 'togglePanel', panel: 'settings' }))}
-        class="flex h-[26px] cursor-pointer items-center justify-between border-0 bg-transparent px-3 text-left text-fg hover:bg-row-hover">
-        <span>Player settings</span>
-      </button>
-      <button type="button" role="menuitem" onclick={() => runCtx(() => session.execute({ type: 'toggleShortcuts' }))}
-        class="flex h-[26px] cursor-pointer items-center justify-between border-0 bg-transparent px-3 text-left text-fg hover:bg-row-hover">
-        <span>Keyboard shortcuts</span><kbd class="font-mono text-[10px] text-dim">?</kbd>
-      </button>
+      {#snippet item(label: string, run: () => void, key = '', checked: boolean | null = null)}
+        <button type="button" role={checked === null ? 'menuitem' : 'menuitemcheckbox'}
+          aria-checked={checked === null ? undefined : checked}
+          onclick={() => runCtx(run)}
+          class="flex h-[26px] cursor-pointer items-center justify-between gap-2 border-0 bg-transparent px-3 text-left text-fg hover:bg-row-hover">
+          <span class="truncate">{checked ? '✓ ' : ''}{label}</span>{#if key}<kbd class="font-mono text-[10px] text-dim">{key}</kbd>{/if}
+        </button>
+      {/snippet}
+      {#snippet sep()}<div class="my-1 h-px bg-sep" role="separator"></div>{/snippet}
+      {@render item(transport.current.playing ? 'Pause' : 'Play', () => session.execute({ type: 'togglePlay' }), 'Space')}
+      {#if ctxTile}
+        {@const t = ctxTile}
+        {@render sep()}
+        {@render item(`${t.letter} sets the clock`, () => session.execute({ type: 'setClock', clipId: t.clipId }), '', t.isClock)}
+        {@render item(`Sound from ${t.letter}`, () => session.execute({ type: 'setSound', clipId: t.clipId }), '', t.isSound)}
+        {#if kind !== 'split'}
+          {@render item(t.isSpotlight ? 'Back to grid' : `Spotlight ${t.letter}`, () => session.execute({ type: 'toggleEnlarge', clipId: t.clipId }))}
+        {/if}
+        {@render item('Edit sync offsets…', () => session.execute({ type: 'openPanel', panel: 'sync' }))}
+        {@render sep()}
+        {@render item(`Remove ${t.letter}`, () => session.execute({ type: 'removeClip', clipId: t.clipId }))}
+        {#if view.canAdd}
+          {@render item('Add video…', () => session.execute({ type: 'pickVideo' }))}
+        {/if}
+        {@render item('Exit compare', () => session.execute({ type: 'leaveCompare', keepId: t.clipId }))}
+      {:else}
+        {@render item(transport.current.onEnd === 'loop' ? 'Loop: On' : 'Loop playback',
+          () => session.execute({ type: 'setOnEnd', mode: transport.current.onEnd === 'loop' ? 'off' : 'loop' }), 'R')}
+        {@render sep()}
+        {@render item('Set A mark', () => session.execute({ type: 'setAbMark', end: 'a' }), 'A')}
+        {@render item('Set B mark', () => session.execute({ type: 'setAbMark', end: 'b' }), 'B')}
+      {/if}
+      {@render sep()}
+      {@render item('Player settings', () => session.execute({ type: 'togglePanel', panel: 'settings' }))}
+      {@render item('Keyboard shortcuts', () => session.execute({ type: 'toggleShortcuts' }), '?')}
     </div>
   {/if}
 </div>
