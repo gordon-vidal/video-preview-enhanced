@@ -174,7 +174,7 @@ reports a lasting state (text on its own line, buttons below: main action filled
 again" answer, × in the corner); a **callout** explains a mode once, next to the control that shows the mode (any
 answer, × or a press outside closes it); the **error screen** is a centered card when a video cannot play; things
 outside the player are **VS Code notifications**. A **stage pill** shows a lasting state with one action at the bottom centre of the picture. Use the card tokens, pill corners and the low shadow. Wording and required
-buttons: `.claude/skills/ui-notices/SKILL.md`.
+buttons: `.agents/skills/ui-notices/SKILL.md`.
 
 ## Not codified yet
 

@@ -7,7 +7,7 @@
 const PROGRAMS = new Set([
   'code', 'code-insiders', 'codium', 'cursor', 'windsurf', 'msedge', 'chrome', 'google-chrome', 'chromium',
   'chromium-browser', 'firefox', 'brave', 'brave-browser', 'opera', 'vivaldi', 'iexplore', 'explorer',
-  'xdg-open', 'sensible-browser', 'x-www-browser', 'gio', 'open', 'wslview', 'review',
+  'xdg-open', 'sensible-browser', 'x-www-browser', 'open', 'wslview', 'review',
 ]);
 const OPENERS = new Set(['start', 'start-process', 'saps', 'invoke-item', 'ii']);
 const URL_OR_HTML = /(https?:\/\/|file:\/\/|\.html?\b)/i;
@@ -24,8 +24,40 @@ function base(word) {
   return name.replace(/\.(exe|cmd|bat|ps1)$/, '');
 }
 
+function splitSegments(command) {
+  const segments = [];
+  let cur = '';
+  let quote = null;
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i];
+    if (quote) {
+      if (ch === '\\' && quote === '"' && i + 1 < command.length) {
+        cur += ch + command[++i];
+      } else {
+        if (ch === quote) quote = null;
+        cur += ch;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      cur += ch;
+      continue;
+    }
+    if (ch === ';' || ch === '\n' || ch === '|' || ch === '&') {
+      if ((ch === '&' && command[i + 1] === '&') || (ch === '|' && command[i + 1] === '|')) i++;
+      segments.push(cur);
+      cur = '';
+      continue;
+    }
+    cur += ch;
+  }
+  if (cur) segments.push(cur);
+  return segments;
+}
+
 function violation(command) {
-  const segments = command.split(/&&|\|\||[;|\n]/);
+  const segments = splitSegments(command);
   for (const seg of segments) {
     let w = words(seg).filter((x) => x && !/^[A-Za-z_]\w*=/.test(x));
     while (w.length && (WRAPPERS.has(w[0].toLowerCase()) || /^[-/][A-Za-z]+$/.test(w[0]))) w = w.slice(1);
@@ -42,6 +74,7 @@ function violation(command) {
       return `${prog} opening a browser`;
     }
     if (prog === 'git' || prog === 'npm' || prog === 'npx') continue;
+    if (prog === 'gio' && (w[1] === 'open' || w[1] === 'launch')) return `gio ${w[1]}`;
     if (PROGRAMS.has(prog)) return prog;
     if (OPENERS.has(prog) && (URL_OR_HTML.test(rest) || PROGRAMS.has(base(w[1] || '')))) return prog + ' ' + rest.slice(0, 60);
   }
@@ -55,21 +88,31 @@ let input = '';
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', (c) => { input += c; });
 process.stdin.on('end', () => {
-  let command = '';
-  try { command = String((JSON.parse(input).tool_input || {}).command || ''); } catch { process.exit(0); }
+  let payload;
+  try { payload = JSON.parse(input); } catch { process.exit(0); }
+  const isAntigravity = Boolean(payload && payload.toolCall);
+  const command = isAntigravity
+    ? String((payload.toolCall.args || {}).CommandLine || (payload.toolCall.args || {}).command || '')
+    : String(((payload && payload.tool_input) || {}).command || '');
   const hit = violation(command);
+  let reason = null;
   if (hit && hit.bareTest) {
     const name = hit.bareTest.split(/[\\/]/).pop().replace(/(_test)?\.js$/, '');
-    process.stderr.write(
+    reason =
       `Blocked (bare node ${hit.bareTest}): run host tests through the runner, which adds the timeout and stall ` +
-      `kill: node test/run.js unit --grep ${name}\n`);
-    process.exit(2);
-  }
-  if (hit) {
-    process.stderr.write(
+      `kill: node test/run.js unit --grep ${name}`;
+  } else if (hit) {
+    reason =
       `Blocked (${hit}): agent runs must never open a visible VS Code window or a browser. ` +
       'Use the hidden-desktop runner (node test/vscode/run.js, node test/vscode/screenshot.js) or Node tests; ' +
-      'see AGENTS.md. If a human really wants this, they run it themselves.\n');
+      'see AGENTS.md. If a human really wants this, they run it themselves.';
+  }
+  if (isAntigravity) {
+    process.stdout.write(JSON.stringify(reason ? { decision: 'deny', reason } : { decision: 'allow' }) + '\n');
+    process.exit(0);
+  }
+  if (reason) {
+    process.stderr.write(reason + '\n');
     process.exit(2);
   }
   process.exit(0);
