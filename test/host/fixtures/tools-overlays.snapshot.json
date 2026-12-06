@@ -1,0 +1,956 @@
+{
+ "notice/start": {
+  "hidden": true,
+  "class": null,
+  "focus": "body",
+  "html": "",
+  "kind": null,
+  "open": false,
+  "toasts": [],
+  "wire": []
+ },
+ "notice/slow": {
+  "hidden": false,
+  "class": null,
+  "focus": "body",
+  "html": "<div data-kind=\"slowPlayback\" id=\"notice\"><span id=\"noticeText\">Playing slower than normal so every frame is shown. You can skip frames to keep real-time speed instead.</span><button aria-label=\"Notice action\" class=\"vpe-btn vpe-btn-main\" id=\"noticeAction\" title=\"Skip frames to keep real-time speed; saved as your default in Settings\">Skip frames (all videos)</button><button aria-label=\"Notice settings\" class=\"vpe-btn noticeSecondary\" id=\"noticeSettings\" title=\"\">Settings</button><button aria-label=\"Hide this notice\" class=\"vpe-btn noticeSecondary\" id=\"noticeHide\" title=\"\">Don't show again</button><button aria-label=\"Dismiss\" class=\"vpe-close\" id=\"noticeClose\" title=\"Dismiss\">×</button></div>",
+  "kind": "slowPlayback",
+  "open": true,
+  "toasts": [],
+  "wire": []
+ },
+ "notice/fullscreen-waits": {
+  "hidden": false,
+  "class": null,
+  "focus": "body",
+  "html": "<div data-kind=\"slowPlayback\" id=\"notice\"><span id=\"noticeText\">Playing slower than normal so every frame is shown. You can skip frames to keep real-time speed instead.</span><button aria-label=\"Notice action\" class=\"vpe-btn vpe-btn-main\" id=\"noticeAction\" title=\"Skip frames to keep real-time speed; saved as your default in Settings\">Skip frames (all videos)</button><button aria-label=\"Notice settings\" class=\"vpe-btn noticeSecondary\" id=\"noticeSettings\" title=\"\">Settings</button><button aria-label=\"Hide this notice\" class=\"vpe-btn noticeSecondary\" id=\"noticeHide\" title=\"\">Don't show again</button><button aria-label=\"Dismiss\" class=\"vpe-close\" id=\"noticeClose\" title=\"Dismiss\">×</button></div>",
+  "kind": "slowPlayback",
+  "open": true,
+  "toasts": [],
+  "wire": []
+ },
+ "notice/stopped-preempts": {
+  "hidden": false,
+  "class": null,
+  "focus": "body",
+  "html": "<div data-kind=\"error\" id=\"notice\"><span id=\"noticeText\">Playback stopped at 0:02: the video could not be played past this point. The file may be damaged or incomplete.</span><button class=\"vpe-btn vpe-btn-main\" id=\"noticeAction\" title=\"Try again to play from 0:02\">Retry</button><button class=\"vpe-btn noticeSecondary\" hidden=\"\" id=\"noticeSettings\" title=\"\">Settings</button><button class=\"vpe-btn noticeSecondary\" hidden=\"\" id=\"noticeHide\" title=\"\">Don't show again</button><button aria-label=\"Dismiss\" class=\"vpe-close\" id=\"noticeClose\" title=\"Dismiss\">×</button></div>",
+  "kind": "error",
+  "open": true,
+  "toasts": [],
+  "wire": []
+ },
+ "notice/toast-suppressed": {
+  "hidden": false,
+  "class": null,
+  "focus": "body",
+  "html": "<div data-kind=\"error\" id=\"notice\"><span id=\"noticeText\">Playback stopped at 0:02: the video could not be played past this point. The file may be damaged or incomplete.</span><button class=\"vpe-btn vpe-btn-main\" id=\"noticeAction\" title=\"Try again to play from 0:02\">Retry</button><button class=\"vpe-btn noticeSecondary\" hidden=\"\" id=\"noticeSettings\" title=\"\">Settings</button><button class=\"vpe-btn noticeSecondary\" hidden=\"\" id=\"noticeHide\" title=\"\">Don't show again</button><button aria-label=\"Dismiss\" class=\"vpe-close\" id=\"noticeClose\" title=\"Dismiss\">×</button></div>",
+  "kind": "error",
+  "open": true,
+  "toasts": [
+   "the video could not be played past this point"
+  ],
+  "wire": []
+ },
+ "notice/close-shows-next": {
+  "hidden": false,
+  "class": null,
+  "focus": "body",
+  "html": "<div data-kind=\"slowPlayback\" id=\"notice\"><span id=\"noticeText\">Playing slower than normal so every frame is shown. You can skip frames to keep real-time speed instead.</span><button class=\"vpe-btn vpe-btn-main\" id=\"noticeAction\" title=\"Skip frames to keep real-time speed; saved as your default in Settings\">Skip frames (all videos)</button><button class=\"vpe-btn noticeSecondary\" id=\"noticeSettings\" title=\"\">Settings</button><button class=\"vpe-btn noticeSecondary\" id=\"noticeHide\" title=\"\">Don't show again</button><button aria-label=\"Dismiss\" class=\"vpe-close\" id=\"noticeClose\" title=\"Dismiss\">×</button></div>",
+  "kind": "slowPlayback",
+  "open": true,
+  "toasts": [],
+  "wire": []
+ },
+ "notice/escape-dismisses": {
+  "hidden": false,
+  "class": null,
+  "focus": "#play",
+  "html": "<div data-kind=\"fullscreen\" id=\"notice\"><span id=\"noticeText\">Theater hides tabs and the status bar in all VS Code windows. It closes this window's side bars and panel and adds a temporary entry to your settings.json. Press F or Esc to exit fullscreen in all windows.</span><button class=\"vpe-btn vpe-btn-main\" id=\"noticeAction\" title=\"Enter fullscreen and remember this choice\">Enter fullscreen</button><button class=\"vpe-btn noticeSecondary\" id=\"noticeSettings\" title=\"Enter fullscreen this time\">Once</button><button class=\"vpe-btn noticeSecondary\" hidden=\"\" id=\"noticeHide\" title=\"\">Don't show again</button><button aria-label=\"Dismiss\" class=\"vpe-close\" id=\"noticeClose\" title=\"Dismiss\">×</button></div>",
+  "kind": "fullscreen",
+  "open": true,
+  "toasts": [],
+  "wire": [],
+  "dismissals": {
+   "slowPlayback": true
+  }
+ },
+ "notice/fullscreen-once": {
+  "hidden": true,
+  "class": null,
+  "focus": "#play",
+  "html": "",
+  "kind": "fullscreen",
+  "open": false,
+  "toasts": [],
+  "wire": [
+   {
+    "type": "fullscreenAnswer",
+    "answer": "once"
+   }
+  ]
+ },
+ "notice/slow-dismissed": {
+  "hidden": true,
+  "class": null,
+  "focus": "#play",
+  "html": "",
+  "kind": "fullscreen",
+  "open": false,
+  "toasts": [],
+  "wire": []
+ },
+ "notice/reduced-res": {
+  "hidden": false,
+  "class": null,
+  "focus": "#play",
+  "html": "<div data-kind=\"reducedRes\" id=\"notice\"><span id=\"noticeText\">Playing at 1280×720 (8-bit) for smooth playback. Pixel readings and saved frames use this reduced picture instead of the original 3840×2160 (10-bit) file.</span><button class=\"vpe-btn vpe-btn-main\" id=\"noticeAction\" title=\"Reload this tab at full resolution (playback may be slower)\">Use full resolution (this tab)</button><button class=\"vpe-btn noticeSecondary\" id=\"noticeSettings\" title=\"\">Settings</button><button class=\"vpe-btn noticeSecondary\" id=\"noticeHide\" title=\"\">Don't show again</button><button aria-label=\"Dismiss\" class=\"vpe-close\" id=\"noticeClose\" title=\"Dismiss\">×</button></div>",
+  "kind": "reducedRes",
+  "open": true,
+  "toasts": [
+   "Pixel inspector: click copies the value (X again: no loupe)"
+  ],
+  "wire": []
+ },
+ "notice/reduced-res-hide": {
+  "hidden": true,
+  "class": null,
+  "focus": "#play",
+  "html": "",
+  "kind": "reducedRes",
+  "open": false,
+  "toasts": [],
+  "wire": [
+   {
+    "type": "action",
+    "id": "hideReducedResNotice"
+   }
+  ],
+  "dismissals": {
+   "slowPlayback": true,
+   "reducedRes": true
+  }
+ },
+ "notice/clip-refusal": {
+  "hidden": false,
+  "class": null,
+  "focus": "#play",
+  "html": "<div data-kind=\"clipRefusal\" id=\"notice\"><span id=\"noticeText\">This ffmpeg cannot report the picture's own times, so A and B cannot be used for an exact clip. Switch to the built-in decoder and set A and B again.</span><button class=\"vpe-btn vpe-btn-main\" id=\"noticeAction\" title=\"\">Switch to built-in decoder</button><button class=\"vpe-btn noticeSecondary\" hidden=\"\" id=\"noticeSettings\" title=\"\">Settings</button><button class=\"vpe-btn noticeSecondary\" hidden=\"\" id=\"noticeHide\" title=\"\">Don't show again</button><button aria-label=\"Dismiss\" class=\"vpe-close\" id=\"noticeClose\" title=\"Dismiss\">×</button></div>",
+  "kind": "clipRefusal",
+  "open": true,
+  "toasts": [
+   "Pixel inspector without loupe",
+   "Pixel inspector off"
+  ],
+  "wire": []
+ },
+ "notice/clip-refusal-replaced": {
+  "hidden": false,
+  "class": null,
+  "focus": "#play",
+  "html": "<div data-kind=\"clipRefusal\" id=\"notice\"><span id=\"noticeText\">Live transcode re-times the picture, so A and B cannot be used for an exact clip. Switch to the original video and set A and B again.</span><button class=\"vpe-btn vpe-btn-main\" id=\"noticeAction\" title=\"\">Use original video</button><button class=\"vpe-btn noticeSecondary\" hidden=\"\" id=\"noticeSettings\" title=\"\">Settings</button><button class=\"vpe-btn noticeSecondary\" hidden=\"\" id=\"noticeHide\" title=\"\">Don't show again</button><button aria-label=\"Dismiss\" class=\"vpe-close\" id=\"noticeClose\" title=\"Dismiss\">×</button></div>",
+  "kind": "clipRefusal",
+  "open": true,
+  "toasts": [],
+  "wire": []
+ },
+ "notice/clip-refusal-action": {
+  "hidden": true,
+  "class": null,
+  "focus": "#play",
+  "html": "",
+  "kind": "clipRefusal",
+  "open": false,
+  "toasts": [],
+  "wire": [
+   {
+    "type": "action",
+    "id": "fullRes"
+   }
+  ]
+ },
+ "notice/after-dismissal-setup": {
+  "hidden": true,
+  "class": null,
+  "focus": "#play",
+  "html": "",
+  "kind": "clipRefusal",
+  "open": false,
+  "toasts": [],
+  "wire": []
+ },
+ "callout/start": {
+  "hidden": true,
+  "class": "vpe-pop callout",
+  "focus": "body",
+  "html": "",
+  "toasts": [],
+  "wire": []
+ },
+ "callout/add-mode": {
+  "hidden": false,
+  "class": "vpe-pop callout",
+  "focus": "body",
+  "html": "<div aria-labelledby=\"capCalloutTitle\" class=\"vpe-pop callout\" id=\"capCallout\" role=\"dialog\"><div class=\"callout-title\" id=\"capCalloutTitle\">Adding videos</div><div class=\"callout-text\">Open a video from the Explorer to add it, or browse this folder.</div><div class=\"callout-actions\"><button class=\"vpe-btn vpe-btn-main\" title=\"Show the videos of this folder beside the picture\" type=\"button\">Browse folder</button><button class=\"vpe-btn\" title=\"Stop adding videos to Compare (Esc)\" type=\"button\">Stop adding</button></div><button aria-label=\"Close\" class=\"vpe-close callout-close\" title=\"Close\" type=\"button\">×</button></div>",
+  "toasts": [],
+  "wire": [
+   {
+    "type": "capture",
+    "on": true
+   }
+  ]
+ },
+ "callout/add-mode-off": {
+  "hidden": true,
+  "class": "vpe-pop callout",
+  "focus": "body",
+  "html": "",
+  "toasts": [
+   "Paused — new videos open in their own tab"
+  ],
+  "wire": [
+   {
+    "type": "capture",
+    "on": false
+   }
+  ]
+ },
+ "callout/add-mode-again": {
+  "hidden": false,
+  "class": "vpe-pop callout",
+  "focus": "body",
+  "html": "<div aria-labelledby=\"capCalloutTitle\" class=\"vpe-pop callout\" id=\"capCallout\" role=\"dialog\"><div class=\"callout-title\" id=\"capCalloutTitle\">Adding videos</div><div class=\"callout-text\">Open a video from the Explorer to add it, or browse this folder.</div><div class=\"callout-actions\"><button class=\"vpe-btn vpe-btn-main\" title=\"Show the videos of this folder beside the picture\" type=\"button\">Browse folder</button><button class=\"vpe-btn\" title=\"Stop adding videos to Compare (Esc)\" type=\"button\">Stop adding</button></div><button aria-label=\"Close\" class=\"vpe-close callout-close\" title=\"Close\" type=\"button\">×</button></div>",
+  "toasts": [],
+  "wire": [
+   {
+    "type": "capture",
+    "on": true
+   }
+  ]
+ },
+ "callout/stop-adding": {
+  "hidden": true,
+  "class": "vpe-pop callout",
+  "focus": "body",
+  "html": "",
+  "toasts": [
+   "Paused — new videos open in their own tab"
+  ],
+  "wire": [
+   {
+    "type": "capture",
+    "on": false
+   }
+  ]
+ },
+ "overlay/start": {
+  "hidden": false,
+  "class": null,
+  "focus": "body",
+  "html": "<div id=\"overlay\"><div id=\"message\">Opening…</div><div id=\"hint\"></div><button aria-label=\"Overlay action\" class=\"vpe-btn vpe-btn-main\" hidden=\"\" id=\"action\"></button></div>",
+  "live": "",
+  "wire": []
+ },
+ "overlay/status": {
+  "hidden": false,
+  "class": "",
+  "focus": "body",
+  "html": "<div class=\"\" id=\"overlay\"><div id=\"message\">Opening a.mp4…</div><div id=\"hint\"></div><button aria-label=\"Overlay action\" class=\"vpe-btn vpe-btn-main\" hidden=\"\" id=\"action\"></button></div>",
+  "live": "",
+  "wire": []
+ },
+ "overlay/error": {
+  "hidden": false,
+  "class": "error",
+  "focus": "body",
+  "html": "<div class=\"error\" id=\"overlay\"><div id=\"message\">This video cannot be played.</div><div id=\"hint\">Optional ffmpeg can play it.</div><button aria-label=\"Overlay action\" class=\"vpe-btn vpe-btn-main\" id=\"action\">Set up ffmpeg</button></div>",
+  "live": "",
+  "wire": []
+ },
+ "overlay/action": {
+  "hidden": false,
+  "class": "error",
+  "focus": "body",
+  "html": "<div class=\"error\" id=\"overlay\"><div id=\"message\">This video cannot be played.</div><div id=\"hint\">Optional ffmpeg can play it.</div><button aria-label=\"Overlay action\" class=\"vpe-btn vpe-btn-main\" disabled=\"\" id=\"action\">Downloading…</button></div>",
+  "live": "",
+  "wire": [
+   {
+    "type": "action",
+    "id": "setupFfmpeg"
+   }
+  ]
+ },
+ "overlay/action-twice": {
+  "hidden": false,
+  "class": "error",
+  "focus": "body",
+  "html": "<div class=\"error\" id=\"overlay\"><div id=\"message\">This video cannot be played.</div><div id=\"hint\">Optional ffmpeg can play it.</div><button aria-label=\"Overlay action\" class=\"vpe-btn vpe-btn-main\" disabled=\"\" id=\"action\">Downloading…</button></div>",
+  "live": "",
+  "wire": []
+ },
+ "overlay/status-over-error": {
+  "hidden": false,
+  "class": "",
+  "focus": "body",
+  "html": "<div class=\"\" id=\"overlay\"><div id=\"message\">Downloading ffmpeg…</div><div id=\"hint\"></div><button aria-label=\"Overlay action\" class=\"vpe-btn vpe-btn-main\" disabled=\"\" hidden=\"\" id=\"action\">Downloading…</button></div>",
+  "live": "",
+  "wire": []
+ },
+ "overlay/error-custom-action": {
+  "hidden": false,
+  "class": "error",
+  "focus": "body",
+  "html": "<div class=\"error\" id=\"overlay\"><div id=\"message\">Still no luck.</div><div id=\"hint\"></div><button aria-label=\"Overlay action\" class=\"vpe-btn vpe-btn-main\" id=\"action\">Open Settings</button></div>",
+  "live": "",
+  "wire": []
+ },
+ "overlay/error-no-action": {
+  "hidden": false,
+  "class": "error",
+  "focus": "body",
+  "html": "<div class=\"error\" id=\"overlay\"><div id=\"message\">Plain error</div><div id=\"hint\"></div><button aria-label=\"Overlay action\" class=\"vpe-btn vpe-btn-main\" hidden=\"\" id=\"action\">Open Settings</button></div>",
+  "live": "",
+  "wire": []
+ },
+ "inspect/scopes-cycle": {
+  "toasts": [
+   "Luma waveform",
+   "RGB parade",
+   "Vectorscope",
+   "Histogram",
+   "Scopes off"
+  ],
+  "wire": [],
+  "frame": 48,
+  "stats": {
+   "hidden": true,
+   "class": "stats",
+   "focus": "body",
+   "html": ""
+  },
+  "notice": "Playing at 1280×720 (8-bit) for smooth playback. Pixel readings and saved frames use this reduced picture instead of the original 3840×2160 (10-bit) file."
+ },
+ "inspect/inspector-cycle": {
+  "toasts": [
+   "Pixel inspector: click copies the value (X again: no loupe)",
+   "Pixel inspector without loupe",
+   "Pixel inspector off"
+  ],
+  "wire": [],
+  "frame": 48,
+  "stats": {
+   "hidden": true,
+   "class": "stats",
+   "focus": "body",
+   "html": ""
+  },
+  "notice": "Playing at 1280×720 (8-bit) for smooth playback. Pixel readings and saved frames use this reduced picture instead of the original 3840×2160 (10-bit) file."
+ },
+ "inspect/stats-on": {
+  "toasts": [],
+  "wire": [],
+  "frame": 48,
+  "stats": {
+   "hidden": false,
+   "class": "stats",
+   "focus": "body",
+   "html": "<pre class=\"stats\" id=\"stats\">stats clip-0</pre>"
+  },
+  "notice": "Playing at 1280×720 (8-bit) for smooth playback. Pixel readings and saved frames use this reduced picture instead of the original 3840×2160 (10-bit) file."
+ },
+ "inspect/stats-off": {
+  "toasts": [],
+  "wire": [],
+  "frame": 48,
+  "stats": {
+   "hidden": true,
+   "class": "stats",
+   "focus": "body",
+   "html": ""
+  },
+  "notice": "Playing at 1280×720 (8-bit) for smooth playback. Pixel readings and saved frames use this reduced picture instead of the original 3840×2160 (10-bit) file."
+ },
+ "inspect/xray-on": {
+  "toasts": [
+   "Codec X-ray on (Shift+X)"
+  ],
+  "wire": [],
+  "frame": 48,
+  "stats": {
+   "hidden": true,
+   "class": "stats",
+   "focus": "body",
+   "html": ""
+  },
+  "notice": "Playing at 1280×720 (8-bit) for smooth playback. Pixel readings and saved frames use this reduced picture instead of the original 3840×2160 (10-bit) file."
+ },
+ "inspect/next-keyframe": {
+  "toasts": [],
+  "wire": [],
+  "frame": 48,
+  "stats": {
+   "hidden": true,
+   "class": "stats",
+   "focus": "body",
+   "html": ""
+  },
+  "notice": "Playing at 1280×720 (8-bit) for smooth playback. Pixel readings and saved frames use this reduced picture instead of the original 3840×2160 (10-bit) file."
+ },
+ "inspect/no-later-keyframe": {
+  "toasts": [
+   "No later keyframe"
+  ],
+  "wire": [],
+  "frame": 96,
+  "stats": {
+   "hidden": true,
+   "class": "stats",
+   "focus": "body",
+   "html": ""
+  },
+  "notice": "Playing at 1280×720 (8-bit) for smooth playback. Pixel readings and saved frames use this reduced picture instead of the original 3840×2160 (10-bit) file."
+ },
+ "inspect/previous-keyframe": {
+  "toasts": [],
+  "wire": [],
+  "frame": 48,
+  "stats": {
+   "hidden": true,
+   "class": "stats",
+   "focus": "body",
+   "html": ""
+  },
+  "notice": "Playing at 1280×720 (8-bit) for smooth playback. Pixel readings and saved frames use this reduced picture instead of the original 3840×2160 (10-bit) file."
+ },
+ "inspect/next-chapter": {
+  "toasts": [
+   "Chapter 2: Middle"
+  ],
+  "wire": [],
+  "frame": 120,
+  "stats": {
+   "hidden": true,
+   "class": "stats",
+   "focus": "body",
+   "html": ""
+  },
+  "notice": "Playing at 1280×720 (8-bit) for smooth playback. Pixel readings and saved frames use this reduced picture instead of the original 3840×2160 (10-bit) file."
+ },
+ "inspect/last-chapter": {
+  "toasts": [
+   "Last chapter"
+  ],
+  "wire": [],
+  "frame": 120,
+  "stats": {
+   "hidden": true,
+   "class": "stats",
+   "focus": "body",
+   "html": ""
+  },
+  "notice": "Playing at 1280×720 (8-bit) for smooth playback. Pixel readings and saved frames use this reduced picture instead of the original 3840×2160 (10-bit) file."
+ },
+ "inspect/chapter-back-to-start": {
+  "toasts": [
+   "Chapter 1: Intro",
+   "Start"
+  ],
+  "wire": [],
+  "frame": 0,
+  "stats": {
+   "hidden": true,
+   "class": "stats",
+   "focus": "body",
+   "html": ""
+  },
+  "notice": "Playing at 1280×720 (8-bit) for smooth playback. Pixel readings and saved frames use this reduced picture instead of the original 3840×2160 (10-bit) file."
+ },
+ "inspect/before-escape": {
+  "toasts": [
+   "Luma waveform",
+   "Pixel inspector: click copies the value (X again: no loupe)"
+  ],
+  "wire": [],
+  "frame": 0,
+  "stats": {
+   "hidden": true,
+   "class": "stats",
+   "focus": "body",
+   "html": ""
+  },
+  "notice": "Playing at 1280×720 (8-bit) for smooth playback. Pixel readings and saved frames use this reduced picture instead of the original 3840×2160 (10-bit) file."
+ },
+ "inspect/escape-order": {
+  "toasts": [
+   "Pixel inspector off",
+   "Scopes off",
+   "Codec X-ray off"
+  ],
+  "wire": [],
+  "frame": 0,
+  "stats": {
+   "hidden": true,
+   "class": "stats",
+   "focus": "#play",
+   "html": ""
+  },
+  "notice": null
+ },
+ "inspect/modifiers-ignored": {
+  "toasts": [],
+  "wire": [],
+  "frame": 0,
+  "stats": {
+   "hidden": true,
+   "class": "stats",
+   "focus": "#play",
+   "html": ""
+  },
+  "notice": null
+ },
+ "capture/timestamp": {
+  "toasts": [
+   "Copied to the clipboard (mock)",
+   "Timestamp copied"
+  ],
+  "wire": [
+   {
+    "type": "copyText",
+    "text": "0:02.000"
+   }
+  ]
+ },
+ "capture/link": {
+  "toasts": [
+   "Frame link copied (mock)"
+  ],
+  "wire": [
+   {
+    "type": "copyLink",
+    "frame": 49,
+    "t": 2.0208
+   }
+  ]
+ },
+ "capture/save": {
+  "toasts": [
+   "Save frame as PNG… (mock)"
+  ],
+  "wire": [
+   {
+    "type": "saveFrame",
+    "frame": 48,
+    "data": "<45 bytes>"
+   }
+  ]
+ },
+ "capture/copy-without-clipboard": {
+  "toasts": [
+   "Copy not allowed here; saving instead",
+   "Save frame as PNG… (mock)"
+  ],
+  "wire": [
+   {
+    "type": "saveFrame",
+    "frame": 48,
+    "data": "<45 bytes>"
+   }
+  ]
+ },
+ "capture/copy": {
+  "toasts": [
+   "Frame copied"
+  ],
+  "wire": [],
+  "written": [
+   [
+    [
+     "image/png"
+    ]
+   ]
+  ]
+ },
+ "capture/ab-query-no-range": {
+  "toasts": [],
+  "wire": [
+   {
+    "type": "exportRange",
+    "range": null
+   }
+  ]
+ },
+ "capture/ab-query": {
+  "toasts": [],
+  "wire": [
+   {
+    "type": "ffmpegRange",
+    "range": {
+     "fa": 24,
+     "fb": 48,
+     "fps": 24,
+     "n": 241,
+     "a": 1,
+     "b": 2
+    }
+   },
+   {
+    "type": "clipRange",
+    "range": {
+     "a": 1,
+     "b": 2,
+     "early": 0
+    }
+   },
+   {
+    "type": "exportRange",
+    "range": {
+     "fa": 24,
+     "fb": 48,
+     "fps": 24,
+     "n": 241,
+     "a": 1,
+     "b": 2
+    }
+   }
+  ]
+ },
+ "capture/export-grab": {
+  "toasts": [],
+  "wire": [
+   {
+    "type": "exportFrame",
+    "id": 7,
+    "frame": 30,
+    "data": "<45 bytes>"
+   }
+  ]
+ },
+ "capture/export-end": {
+  "toasts": [],
+  "wire": []
+ },
+ "captions/loaded": {
+  "hidden": false,
+  "class": null,
+  "focus": "body",
+  "html": "<div data-bg=\"outline\" id=\"subs\"><div class=\"subs-region top\"></div><div class=\"subs-region middle\"></div><div class=\"subs-region bottom\"><div class=\"subs-cue h1\" dir=\"auto\"><span class=\"subs-text\"><span>Hello </span><span>there</span></span></div></div><div class=\"subs-abs\"></div></div>",
+  "toasts": []
+ },
+ "captions/seek-into-cue": {
+  "hidden": false,
+  "class": null,
+  "focus": "body",
+  "html": "<div data-bg=\"outline\" id=\"subs\"><div class=\"subs-region top\"></div><div class=\"subs-region middle\"></div><div class=\"subs-region bottom\"><div class=\"subs-cue h1\" dir=\"auto\"><span class=\"subs-text\"><span>Hello </span><span>there</span></span></div></div><div class=\"subs-abs\"></div></div>",
+  "toasts": []
+ },
+ "captions/seek-between": {
+  "hidden": true,
+  "class": null,
+  "focus": "body",
+  "html": "",
+  "toasts": []
+ },
+ "captions/seek-second-cue": {
+  "hidden": false,
+  "class": null,
+  "focus": "body",
+  "html": "<div data-bg=\"outline\" id=\"subs\"><div class=\"subs-region top\"></div><div class=\"subs-region middle\"></div><div class=\"subs-region bottom\"><div class=\"subs-cue h1\" dir=\"auto\"><span class=\"subs-text\"><span>Second line</span></span></div></div><div class=\"subs-abs\"></div></div>",
+  "toasts": []
+ },
+ "captions/c-off": {
+  "hidden": true,
+  "class": null,
+  "focus": "body",
+  "html": "",
+  "toasts": [
+   "Subtitles off"
+  ]
+ },
+ "captions/c-on": {
+  "hidden": false,
+  "class": null,
+  "focus": "body",
+  "html": "<div data-bg=\"outline\" id=\"subs\"><div class=\"subs-region top\"></div><div class=\"subs-region middle\"></div><div class=\"subs-region bottom\"><div class=\"subs-cue h1\" dir=\"auto\"><span class=\"subs-text\"><span>Second line</span></span></div></div><div class=\"subs-abs\"></div></div>",
+  "toasts": [
+   "Subtitles: English · English.srt"
+  ]
+ },
+ "captions/delay": {
+  "hidden": false,
+  "class": null,
+  "focus": "body",
+  "html": "<div data-bg=\"outline\" id=\"subs\"><div class=\"subs-region top\"></div><div class=\"subs-region middle\"></div><div class=\"subs-region bottom\"><div class=\"subs-cue h1\" dir=\"auto\"><span class=\"subs-text\"><span>Second line</span></span></div></div><div class=\"subs-abs\"></div></div>",
+  "toasts": [
+   "Subtitle delay +50 ms",
+   "Subtitle delay 0 ms",
+   "Subtitle delay -50 ms"
+  ]
+ },
+ "captions/seek-back": {
+  "hidden": false,
+  "class": null,
+  "focus": "body",
+  "html": "<div data-bg=\"outline\" id=\"subs\"><div class=\"subs-region top\"></div><div class=\"subs-region middle\"></div><div class=\"subs-region bottom\"><div class=\"subs-cue h1\" dir=\"auto\"><span class=\"subs-text\"><span>Hello </span><span>there</span></span></div></div><div class=\"subs-abs\"></div></div>",
+  "toasts": []
+ },
+ "captions/next-track": {
+  "hidden": true,
+  "class": null,
+  "focus": "body",
+  "html": "",
+  "toasts": [
+   "Subtitles off"
+  ]
+ },
+ "mockup/notice/start": {
+  "hidden": true,
+  "class": null,
+  "focus": "body",
+  "html": "",
+  "kind": null,
+  "open": false,
+  "toasts": [],
+  "wire": []
+ },
+ "mockup/notice/slow": {
+  "hidden": false,
+  "class": null,
+  "focus": "body",
+  "html": "<div data-kind=\"slowPlayback\" id=\"notice\"><span id=\"noticeText\">Playing slower than normal so every frame is shown. You can skip frames to keep real-time speed instead.</span><button aria-label=\"Notice action\" class=\"vpe-btn vpe-btn-main\" id=\"noticeAction\" title=\"Skip frames to keep real-time speed; saved as your default in Settings\" type=\"button\">Skip frames (all videos)</button><button aria-label=\"Notice settings\" class=\"vpe-btn noticeSecondary\" id=\"noticeSettings\" title=\"\" type=\"button\">Settings</button><button aria-label=\"Hide this notice\" class=\"vpe-btn noticeSecondary\" id=\"noticeHide\" title=\"\" type=\"button\">Don't show again</button><button aria-label=\"Dismiss\" class=\"vpe-close\" id=\"noticeClose\" title=\"Dismiss\" type=\"button\">×</button></div>",
+  "kind": "slowPlayback",
+  "open": true,
+  "toasts": [],
+  "wire": []
+ },
+ "mockup/notice/fullscreen-waits": {
+  "hidden": false,
+  "class": null,
+  "focus": "body",
+  "html": "<div data-kind=\"slowPlayback\" id=\"notice\"><span id=\"noticeText\">Playing slower than normal so every frame is shown. You can skip frames to keep real-time speed instead.</span><button aria-label=\"Notice action\" class=\"vpe-btn vpe-btn-main\" id=\"noticeAction\" title=\"Skip frames to keep real-time speed; saved as your default in Settings\" type=\"button\">Skip frames (all videos)</button><button aria-label=\"Notice settings\" class=\"vpe-btn noticeSecondary\" id=\"noticeSettings\" title=\"\" type=\"button\">Settings</button><button aria-label=\"Hide this notice\" class=\"vpe-btn noticeSecondary\" id=\"noticeHide\" title=\"\" type=\"button\">Don't show again</button><button aria-label=\"Dismiss\" class=\"vpe-close\" id=\"noticeClose\" title=\"Dismiss\" type=\"button\">×</button></div>",
+  "kind": "slowPlayback",
+  "open": true,
+  "toasts": [],
+  "wire": []
+ },
+ "mockup/notice/stopped-preempts": {
+  "hidden": false,
+  "class": null,
+  "focus": "body",
+  "html": "<div data-kind=\"error\" id=\"notice\"><span id=\"noticeText\">Playback stopped at 0:02: the video could not be played past this point. The file may be damaged or incomplete.</span><button class=\"vpe-btn vpe-btn-main\" id=\"noticeAction\" title=\"Try again to play from 0:02\" type=\"button\">Retry</button><button class=\"vpe-btn noticeSecondary\" hidden=\"\" id=\"noticeSettings\" title=\"\" type=\"button\">Settings</button><button class=\"vpe-btn noticeSecondary\" hidden=\"\" id=\"noticeHide\" title=\"\" type=\"button\">Don't show again</button><button aria-label=\"Dismiss\" class=\"vpe-close\" id=\"noticeClose\" title=\"Dismiss\" type=\"button\">×</button></div>",
+  "kind": "error",
+  "open": true,
+  "toasts": [],
+  "wire": []
+ },
+ "mockup/notice/toast-suppressed": {
+  "hidden": false,
+  "class": null,
+  "focus": "body",
+  "html": "<div data-kind=\"error\" id=\"notice\"><span id=\"noticeText\">Playback stopped at 0:02: the video could not be played past this point. The file may be damaged or incomplete.</span><button class=\"vpe-btn vpe-btn-main\" id=\"noticeAction\" title=\"Try again to play from 0:02\" type=\"button\">Retry</button><button class=\"vpe-btn noticeSecondary\" hidden=\"\" id=\"noticeSettings\" title=\"\" type=\"button\">Settings</button><button class=\"vpe-btn noticeSecondary\" hidden=\"\" id=\"noticeHide\" title=\"\" type=\"button\">Don't show again</button><button aria-label=\"Dismiss\" class=\"vpe-close\" id=\"noticeClose\" title=\"Dismiss\" type=\"button\">×</button></div>",
+  "kind": "error",
+  "open": true,
+  "toasts": [
+   "the video could not be played past this point"
+  ],
+  "wire": []
+ },
+ "mockup/notice/close-shows-next": {
+  "hidden": false,
+  "class": null,
+  "focus": "body",
+  "html": "<div data-kind=\"slowPlayback\" id=\"notice\"><span id=\"noticeText\">Playing slower than normal so every frame is shown. You can skip frames to keep real-time speed instead.</span><button class=\"vpe-btn vpe-btn-main\" id=\"noticeAction\" title=\"Skip frames to keep real-time speed; saved as your default in Settings\" type=\"button\">Skip frames (all videos)</button><button class=\"vpe-btn noticeSecondary\" id=\"noticeSettings\" title=\"\" type=\"button\">Settings</button><button class=\"vpe-btn noticeSecondary\" id=\"noticeHide\" title=\"\" type=\"button\">Don't show again</button><button aria-label=\"Dismiss\" class=\"vpe-close\" id=\"noticeClose\" title=\"Dismiss\" type=\"button\">×</button></div>",
+  "kind": "slowPlayback",
+  "open": true,
+  "toasts": [],
+  "wire": []
+ },
+ "mockup/notice/escape-dismisses": {
+  "hidden": false,
+  "class": null,
+  "focus": "#play",
+  "html": "<div data-kind=\"fullscreen\" id=\"notice\"><span id=\"noticeText\">Theater hides tabs and the status bar in all VS Code windows. It closes this window's side bars and panel and adds a temporary entry to your settings.json. Press F or Esc to exit fullscreen in all windows.</span><button class=\"vpe-btn vpe-btn-main\" id=\"noticeAction\" title=\"Enter fullscreen and remember this choice\" type=\"button\">Enter fullscreen</button><button class=\"vpe-btn noticeSecondary\" id=\"noticeSettings\" title=\"Enter fullscreen this time\" type=\"button\">Once</button><button class=\"vpe-btn noticeSecondary\" hidden=\"\" id=\"noticeHide\" title=\"\" type=\"button\">Don't show again</button><button aria-label=\"Dismiss\" class=\"vpe-close\" id=\"noticeClose\" title=\"Dismiss\" type=\"button\">×</button></div>",
+  "kind": "fullscreen",
+  "open": true,
+  "toasts": [],
+  "wire": [],
+  "dismissals": {
+   "slowPlayback": true
+  }
+ },
+ "mockup/notice/fullscreen-once": {
+  "hidden": true,
+  "class": null,
+  "focus": "#play",
+  "html": "",
+  "kind": "fullscreen",
+  "open": false,
+  "toasts": [],
+  "wire": [
+   {
+    "type": "fullscreenAnswer",
+    "answer": "once"
+   }
+  ]
+ },
+ "mockup/notice/slow-dismissed": {
+  "hidden": true,
+  "class": null,
+  "focus": "#play",
+  "html": "",
+  "kind": "fullscreen",
+  "open": false,
+  "toasts": [],
+  "wire": []
+ },
+ "mockup/notice/reduced-res": {
+  "hidden": false,
+  "class": null,
+  "focus": "#play",
+  "html": "<div data-kind=\"reducedRes\" id=\"notice\"><span id=\"noticeText\">Playing at 1280×720 (8-bit) for smooth playback. Pixel readings and saved frames use this reduced picture instead of the original 3840×2160 (10-bit) file.</span><button class=\"vpe-btn vpe-btn-main\" id=\"noticeAction\" title=\"Reload this tab at full resolution (playback may be slower)\" type=\"button\">Use full resolution (this tab)</button><button class=\"vpe-btn noticeSecondary\" id=\"noticeSettings\" title=\"\" type=\"button\">Settings</button><button class=\"vpe-btn noticeSecondary\" id=\"noticeHide\" title=\"\" type=\"button\">Don't show again</button><button aria-label=\"Dismiss\" class=\"vpe-close\" id=\"noticeClose\" title=\"Dismiss\" type=\"button\">×</button></div>",
+  "kind": "reducedRes",
+  "open": true,
+  "toasts": [
+   "Pixel inspector: click copies the value (X again: no loupe)"
+  ],
+  "wire": []
+ },
+ "mockup/notice/reduced-res-hide": {
+  "hidden": true,
+  "class": null,
+  "focus": "#play",
+  "html": "",
+  "kind": "reducedRes",
+  "open": false,
+  "toasts": [],
+  "wire": [
+   {
+    "type": "action",
+    "id": "hideReducedResNotice"
+   }
+  ],
+  "dismissals": {
+   "slowPlayback": true,
+   "reducedRes": true
+  }
+ },
+ "mockup/notice/clip-refusal": {
+  "hidden": false,
+  "class": null,
+  "focus": "#play",
+  "html": "<div data-kind=\"clipRefusal\" id=\"notice\"><span id=\"noticeText\">This ffmpeg cannot report the picture's own times, so A and B cannot be used for an exact clip. Switch to the built-in decoder and set A and B again.</span><button class=\"vpe-btn vpe-btn-main\" id=\"noticeAction\" title=\"\" type=\"button\">Switch to built-in decoder</button><button class=\"vpe-btn noticeSecondary\" hidden=\"\" id=\"noticeSettings\" title=\"\" type=\"button\">Settings</button><button class=\"vpe-btn noticeSecondary\" hidden=\"\" id=\"noticeHide\" title=\"\" type=\"button\">Don't show again</button><button aria-label=\"Dismiss\" class=\"vpe-close\" id=\"noticeClose\" title=\"Dismiss\" type=\"button\">×</button></div>",
+  "kind": "clipRefusal",
+  "open": true,
+  "toasts": [
+   "Pixel inspector without loupe",
+   "Pixel inspector off"
+  ],
+  "wire": []
+ },
+ "mockup/notice/clip-refusal-replaced": {
+  "hidden": false,
+  "class": null,
+  "focus": "#play",
+  "html": "<div data-kind=\"clipRefusal\" id=\"notice\"><span id=\"noticeText\">Live transcode re-times the picture, so A and B cannot be used for an exact clip. Switch to the original video and set A and B again.</span><button class=\"vpe-btn vpe-btn-main\" id=\"noticeAction\" title=\"\" type=\"button\">Use original video</button><button class=\"vpe-btn noticeSecondary\" hidden=\"\" id=\"noticeSettings\" title=\"\" type=\"button\">Settings</button><button class=\"vpe-btn noticeSecondary\" hidden=\"\" id=\"noticeHide\" title=\"\" type=\"button\">Don't show again</button><button aria-label=\"Dismiss\" class=\"vpe-close\" id=\"noticeClose\" title=\"Dismiss\" type=\"button\">×</button></div>",
+  "kind": "clipRefusal",
+  "open": true,
+  "toasts": [],
+  "wire": []
+ },
+ "mockup/notice/clip-refusal-action": {
+  "hidden": true,
+  "class": null,
+  "focus": "#play",
+  "html": "",
+  "kind": "clipRefusal",
+  "open": false,
+  "toasts": [],
+  "wire": [
+   {
+    "type": "action",
+    "id": "fullRes"
+   }
+  ]
+ },
+ "mockup/notice/after-dismissal-setup": {
+  "hidden": true,
+  "class": null,
+  "focus": "#play",
+  "html": "",
+  "kind": "clipRefusal",
+  "open": false,
+  "toasts": [],
+  "wire": []
+ },
+ "mockup/captions/loaded": {
+  "hidden": false,
+  "class": null,
+  "focus": "body",
+  "html": "<div data-bg=\"outline\" id=\"subs\"><div class=\"subs-region top\"></div><div class=\"subs-region middle\"></div><div class=\"subs-region bottom\"><div class=\"subs-cue h1\" dir=\"auto\"><span class=\"subs-text\"><span>Hello </span><span>there</span></span></div></div><div class=\"subs-abs\"></div></div>",
+  "toasts": []
+ },
+ "mockup/captions/seek-into-cue": {
+  "hidden": false,
+  "class": null,
+  "focus": "body",
+  "html": "<div data-bg=\"outline\" id=\"subs\"><div class=\"subs-region top\"></div><div class=\"subs-region middle\"></div><div class=\"subs-region bottom\"><div class=\"subs-cue h1\" dir=\"auto\"><span class=\"subs-text\"><span>Hello </span><span>there</span></span></div></div><div class=\"subs-abs\"></div></div>",
+  "toasts": []
+ },
+ "mockup/captions/seek-between": {
+  "hidden": true,
+  "class": null,
+  "focus": "body",
+  "html": "",
+  "toasts": []
+ },
+ "mockup/captions/seek-second-cue": {
+  "hidden": false,
+  "class": null,
+  "focus": "body",
+  "html": "<div data-bg=\"outline\" id=\"subs\"><div class=\"subs-region top\"></div><div class=\"subs-region middle\"></div><div class=\"subs-region bottom\"><div class=\"subs-cue h1\" dir=\"auto\"><span class=\"subs-text\"><span>Second line</span></span></div></div><div class=\"subs-abs\"></div></div>",
+  "toasts": []
+ },
+ "mockup/captions/c-off": {
+  "hidden": true,
+  "class": null,
+  "focus": "body",
+  "html": "",
+  "toasts": [
+   "Subtitles off"
+  ]
+ },
+ "mockup/captions/c-on": {
+  "hidden": false,
+  "class": null,
+  "focus": "body",
+  "html": "<div data-bg=\"outline\" id=\"subs\"><div class=\"subs-region top\"></div><div class=\"subs-region middle\"></div><div class=\"subs-region bottom\"><div class=\"subs-cue h1\" dir=\"auto\"><span class=\"subs-text\"><span>Second line</span></span></div></div><div class=\"subs-abs\"></div></div>",
+  "toasts": [
+   "Subtitles: English · English.srt"
+  ]
+ },
+ "mockup/captions/delay": {
+  "hidden": false,
+  "class": null,
+  "focus": "body",
+  "html": "<div data-bg=\"outline\" id=\"subs\"><div class=\"subs-region top\"></div><div class=\"subs-region middle\"></div><div class=\"subs-region bottom\"><div class=\"subs-cue h1\" dir=\"auto\"><span class=\"subs-text\"><span>Second line</span></span></div></div><div class=\"subs-abs\"></div></div>",
+  "toasts": [
+   "Subtitle delay +50 ms",
+   "Subtitle delay 0 ms",
+   "Subtitle delay -50 ms"
+  ]
+ },
+ "mockup/captions/seek-back": {
+  "hidden": false,
+  "class": null,
+  "focus": "body",
+  "html": "<div data-bg=\"outline\" id=\"subs\"><div class=\"subs-region top\"></div><div class=\"subs-region middle\"></div><div class=\"subs-region bottom\"><div class=\"subs-cue h1\" dir=\"auto\"><span class=\"subs-text\"><span>Hello </span><span>there</span></span></div></div><div class=\"subs-abs\"></div></div>",
+  "toasts": []
+ },
+ "mockup/captions/next-track": {
+  "hidden": true,
+  "class": null,
+  "focus": "body",
+  "html": "",
+  "toasts": [
+   "Subtitles off"
+  ]
+ }
+}

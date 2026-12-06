@@ -1,0 +1,102 @@
+'use strict';
+// Late answers on today's page: a keyframe index or an export grab that answers after its clip was replaced or the
+// page ended must change nothing and send nothing for the wrong picture.
+const assert = require('node:assert/strict');
+const { test, after } = require('node:test');
+const { finish } = require('../lib/finish');
+const { createPage } = require('./page');
+
+after(() => finish('tools async sim: all tests ran'));
+
+const clip = (id, fps, frames) => ({ id, name: `${id.toLowerCase()}.mp4`, fps, frames, width: 1280, height: 720 });
+const A = clip('A', 30, 300);
+const B = clip('B', 30, 300);
+const C = clip('C', 30, 300);
+const PNG = [137, 80, 78, 71, 13, 10, 26, 10];
+
+/** Keyframes every 2 s for each clip, as media/xray.js reports them, and a PNG whose last byte names the clip. */
+const tools = (env) => ({
+  ...env,
+  createPlayer: (spec, host, hooks) => {
+    const p = env.createPlayer(spec, host, hooks);
+    p.onWorkerRead = () => {};
+    p.snapshot = () => Uint8Array.from([...PNG, spec.id.charCodeAt(0)]);
+    return p;
+  },
+  widgets: {
+    ...env.widgets,
+    createXray: (o) => ({
+      isShown: () => false, toggle() {}, chapterTicks() {},
+      _state: () => ({ n: 4, key: [1, 1, 1, 1], pts: [0, 2, 4, 6], p: o.getPlayer(), base: 0 }),
+    }),
+  },
+});
+
+const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
+const press = (page, key, init = {}) => page.doc.body.fire('keydown', { key, bubbles: true, cancelable: true, ...init });
+const seeksTo = (p, frame) => p.edge.filter((e) => (e.op === 'seekFrame' || e.op === 'seekTime') && e.frame === frame).length;
+const replies = (page, id) => page.posted.filter((m) => m.type === 'exportFrame' && m.id === id);
+
+async function withPage(o, fn) {
+  const page = createPage({ ...o, bootEnv: tools });
+  try { await fn(page); } finally { page.dispose(); }
+}
+
+test('a keyframe index that answers after its clip was replaced seeks nothing; the new clip asks for its own', async () => {
+  await withPage({ clips: [A, C], tiles: ['A'] }, async (page) => {
+    page.open().settle();
+    press(page, '}');
+    page.send({ type: 'replaceTile', oldId: 'A', newId: 'C', clip: C });
+    await flush();
+    page.runUntil(() => !!page.player('C') && page.player('C').firstShown, 2000, 'C opens');
+    page.settle();
+    const c = page.player('C');
+    assert.equal(seeksTo(c, 60), 0, 'no seek from the old clip\'s index');
+    assert.notEqual(page.tab().frame, 60);
+    press(page, '}');
+    await flush();
+    page.settle();
+    assert.equal(page.tab().frame, 60, 'the new clip steps to its own next keyframe');
+  });
+});
+
+test('a keyframe index that answers after the page ended seeks nothing', async () => {
+  await withPage({ clips: [A], tiles: ['A'] }, async (page) => {
+    page.open().settle();
+    press(page, '}');
+    page.reboot();
+    await flush();
+    page.open().settle();
+    assert.equal(page.tab().frame, 0);
+    assert.equal(seeksTo(page.player('A'), 60), 0);
+  });
+});
+
+test('an export grab whose clip was replaced while it waited answers with an error, never a picture', async () => {
+  await withPage({ clips: [A, C], tiles: ['A'] }, async (page) => {
+    page.open().settle();
+    page.send({ type: 'exportGrab', id: 1, frame: 30 });
+    await flush();
+    page.send({ type: 'replaceTile', oldId: 'A', newId: 'C', clip: C });
+    page.advance(3000);
+    await flush();
+    page.advance(3000);
+    await flush();
+    const got = replies(page, 1);
+    assert.equal(got.length, 1, `one answer: ${JSON.stringify(got)}`);
+    assert.equal(got[0].data, undefined, 'no picture');
+    assert.equal(typeof got[0].error, 'string');
+  });
+});
+
+test('an export grab that waits when the page ends sends nothing', async () => {
+  await withPage({ clips: [A], tiles: ['A'] }, async (page) => {
+    page.open().settle();
+    page.send({ type: 'exportGrab', id: 2, frame: 30 });
+    await flush();
+    page.reboot();
+    page.advance(3000);
+    await flush();
+    assert.deepEqual(replies(page, 2), []);
+  });
+});
