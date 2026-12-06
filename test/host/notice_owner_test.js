@@ -365,3 +365,125 @@ test('malformed notices: an unknown kind or priority ranks lowest, a notice with
   p.session.handleHostEvent({ type: 'hideNotice' });
   assert.deepEqual(p.listed(), ['info bare', 'info mixed']);
 });
+
+test('a mount\'s notices end with it: a handle kept from the old mount never touches the new mount\'s banner', (t) => {
+  const p = page(t);
+  const old = p.notices();
+  p.view.unmount();
+  p.view.mount(p.doc.body);
+  p.ui().render();
+  p.key('w');
+  assert.equal(p.banner().kind, 'reducedRes');
+  assert.equal(old.closeByUser(), false, 'the old handle closes nothing');
+  old.close();
+  old.hide();
+  old.press({ label: 'Use full resolution', id: 'fullRes', close: true });
+  assert.equal(old.show({ kind: 'error', text: 'from the old mount' }), false);
+  assert.equal(old.showClipRefusal({}), false);
+  old.setDismissals({ reducedRes: true });
+  assert.equal(p.banner().kind, 'reducedRes', 'the new banner stays');
+  assert.deepEqual(p.dismissals(), {}, 'nothing is saved');
+  assert.deepEqual(p.posted('action'), [], 'nothing is posted');
+  assert.equal(old.isOpen(), false);
+});
+
+test('a stale release or a newer attach ends only its own lease, even for the same mount options', () => {
+  const sent = [];
+  const center = new Session.NoticeCenter({ send: (c) => sent.push(c) });
+  const mount = { onDismiss: () => {} };
+  const a = center.attach(mount);
+  const b = center.attach(mount);
+  assert.equal(a.live, false, 'the newer attach ends the older lease');
+  assert.equal(b.showClipRefusal({}), true);
+  a.release();
+  assert.equal(b.kind(), 'clipRefusal', 'the stale release leaves the newer banner');
+  assert.equal(a.showClipRefusal({}), false);
+  a.press({ label: 'Go', id: 'fullRes' });
+  assert.deepEqual(sent, []);
+  b.release();
+  assert.deepEqual([b.live, b.isOpen(), b.show({ text: 'late' })], [false, false, false]);
+  const c = center.attach(mount);
+  center.dispose();
+  assert.deepEqual([c.live, c.show({ text: 'late' }), center.attach(mount).live], [false, false, false], 'the owner\'s end ends its lease');
+});
+
+test('the session ending before the view revokes the banner: its buttons do nothing, its announcement is withdrawn', (t) => {
+  const p = page(t);
+  p.fromHost({ type: 'fullscreenConfirm', pending: true });
+  const main = p.$('noticeAction');
+  const x = p.$('noticeClose');
+  p.session.dispose();
+  assert.equal(p.banner(), null, 'the banner closes with the session');
+  main.click();
+  x.click();
+  p.key('Escape');
+  assert.deepEqual(p.posted('fullscreenAnswer'), [], 'no answer from a revoked notice');
+  p.runTimers(50);
+  assert.equal(p.$('live').textContent, '', 'a closed notice is not read out');
+  p.fromHost({ type: 'slowPlayback', variant: 'every' });
+  p.ui().onDecoderEnded({ natural: false, stopped: true });
+  assert.equal(p.banner(), null, 'and nothing shows on it any more');
+});
+
+test('malformed notice parts: a size, a callback or a button of the wrong type is dropped, never thrown', (t) => {
+  const p = page(t);
+  const n = p.notices();
+  p.fromHost({ type: 'slowPlayback', variant: 'setupFfmpeg', mb: { toString: null } });
+  assert.equal(p.banner().kind, 'slowPlayback', 'an unreadable size falls back to the usual one');
+  assert.match(p.$('noticeAction').title, /about 80 MB/);
+  close(p);
+  const q = page(t);
+  q.fromHost({ type: 'slowPlayback', variant: 'autoEvery', offerSetup: true, mb: -3 });
+  assert.match(q.$('noticeAction').title, /about 80 MB/);
+  q.notices().hide();
+  assert.equal(q.notices().maybeShowReducedRes({ nativeLossy: true, video: { width: { toString: null }, height: 9, depth: 'ten', pixFmt: 5 } }), true);
+  assert.match(q.banner().text, /^Playing a reduced picture \(8-bit\) for smooth playback/, 'facts of the wrong type are left out');
+  assert.equal(n.show({ text: 'broken', onClose: true, dismiss: 'no', action: 'yes', settings: { label: 7 }, hide: null }), true);
+  assert.deepEqual(p.banner().buttons, []);
+  close(p);
+  assert.equal(p.banner(), null, '× closes it');
+  n.show({ text: 'odd buttons', action: { label: 'Go', run: 'nope', id: 5, close: true } });
+  p.$('noticeAction').click();
+  assert.equal(p.banner(), null, 'a button with nothing to run still closes as it asks');
+  assert.deepEqual(p.posted('action'), []);
+  n.show({ text: 'throws', onClose() { throw new Error('boom'); } });
+  n.showClipRefusal({});
+  n.show({ kind: 'error', key: 'x', text: 'throws', onClose() { throw new Error('boom'); } });
+  assert.throws(() => n.closeByUser(), /boom/);
+  assert.equal(p.banner().kind, 'clipRefusal', 'a throwing callback still closes its notice; the next one shows');
+});
+
+test('listed notices: a late action of a replaced notice is ignored; nothing changes after the session ends', (t) => {
+  const p = page(t);
+  const list = (id, text, action) => p.session.receive({ type: 'notice', notice: { id, text, actions: [{ id: action, label: action }] } });
+  list('n', 'first', 'first');
+  list('n', 'second', 'second');
+  p.session.execute({ type: 'noticeAction', id: 'n', actionId: 'first' });
+  assert.deepEqual(p.session.chrome.value.notices.map((x) => x.text), ['second'], 'the replacement stays');
+  assert.deepEqual(p.posted('action'), [], 'and the old action is not posted');
+  p.session.execute({ type: 'noticeAction', id: 'n', actionId: 'second' });
+  assert.deepEqual(p.posted('action'), [{ type: 'action', id: 'second', noticeId: 'n' }]);
+  list('m', 'kept', 'go');
+  const owner = p.session.notices;
+  p.session.dispose();
+  assert.equal(owner.act('m', 'go'), false);
+  assert.equal(owner.dismiss('m'), false);
+  assert.equal(owner.unlist('m'), false);
+  owner.list({ id: 'late', text: 'late', priority: 'info', actions: [], dismissible: true });
+  assert.deepEqual(owner.listed.value.map((x) => x.id), ['m'], 'the list is left as it was');
+  assert.equal(p.posted('action').length, 1);
+});
+
+test('kinds named like object members rank as unknown kinds and are never taken as dismissed', (t) => {
+  const p = page(t);
+  const n = p.notices();
+  for (const kind of ['constructor', '__proto__', 'toString', 'hasOwnProperty']) {
+    n.show({ kind: 'error', text: 'an error' });
+    assert.equal(n.show({ kind, text: kind }), false, `${kind} waits behind an error`);
+    assert.equal(p.banner().kind, 'error');
+    close(p);
+    assert.equal(p.banner() && p.banner().text, kind, `${kind} shows next: it is not dismissed`);
+    close(p);
+  }
+  assert.deepEqual(p.dismissals(), {});
+});

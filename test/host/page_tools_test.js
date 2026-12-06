@@ -30,10 +30,10 @@ function noticeSetup(opts = {}, html = NOTICE_HTML) {
   const dom = createDom(html);
   const log = { actions: [], dismissed: [], announced: [], stageClicks: 0 };
   dom.$('stage')?.addEventListener('click', () => { log.stageClicks++; });
-  const n = new Session.NoticeCenter({
+  const center = new Session.NoticeCenter({
     send: (c) => log.actions.push(c.value !== undefined ? [c.actionId, { value: c.value }] : c.actionId),
   });
-  n.attach({ dismissals: opts.dismissals, onDismiss: (kind, d) => log.dismissed.push([kind, d]) });
+  const n = center.attach({ dismissals: opts.dismissals, onDismiss: (kind, d) => log.dismissed.push([kind, d]) });
   const life = new AbortController();
   const banner = new Ui.NoticeBanner({
     el: dom.$('notice'), notices: n, returnFocus: () => dom.$('play'), announce: (t) => log.announced.push(t), signal: life.signal,

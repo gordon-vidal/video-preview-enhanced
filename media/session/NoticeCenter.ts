@@ -53,16 +53,11 @@ export interface NoticeMount {
   readonly onDismiss: (kind: string, dismissals: NoticeDismissals) => void;
 }
 
-export interface NoticeCenterDeps {
-  /** A notice button's host action. */
-  readonly send: (command: NoticeHostCommand) => void;
-}
-
-/** The tab's notices: the one banner on screen, ranked by kind, and the notices listed by id in the session's chrome. */
-export interface INoticeCenter {
+/** One mount's banner: the one notice on screen, ranked by kind. Once ended, every call does nothing. */
+export interface INoticeLease {
   readonly current: ReadonlySignal<PageNotice | null>;
-  /** One mount at a time; its end closes the banner without a dismissal and forgets what it offered. */
-  attach(mount: NoticeMount): () => void;
+  /** False once released, replaced by a newer mount's lease, or its owner is disposed. */
+  readonly live: boolean;
   /** False when it waits behind a higher one. */
   show(n: PageNotice): boolean;
   /** Without a kind: all of them, waiting ones too. */
@@ -84,15 +79,28 @@ export interface INoticeCenter {
   shouldSuppressToast(text: string, o?: { readonly liveChipVisible?: boolean }): boolean;
   getDismissals(): NoticeDismissals;
   setDismissals(d: NoticeDismissals | null | undefined): void;
+  /** The banner closes without a dismissal. */
+  release(): void;
+}
 
+export interface NoticeCenterDeps {
+  /** A notice button's host action. */
+  readonly send: (command: NoticeHostCommand) => void;
+}
+
+/** The tab's notices: each mount's banner and the notices listed by id in the session's chrome. */
+export interface INoticeCenter {
+  /** A new banner for this mount; the previous mount's lease ends. */
+  attach(mount: NoticeMount): INoticeLease;
   /** By priority, then oldest; a replaced one keeps its age. */
   readonly listed: ReadonlySignal<readonly NoticeView[]>;
   list(spec: NoticeSpec): void;
   /** Only a dismissible one. */
   dismiss(id: string): boolean;
-  /** Takes it away and sends its action to the host. */
+  /** Only an action the listed notice offers now: it goes, and the action goes to the host. */
   act(id: string, actionId: string): boolean;
   unlist(id: string): boolean;
+  /** Ends the current lease; the listed notices stay as they were. */
   dispose(): void;
 }
 
@@ -101,9 +109,53 @@ const LIVE_STATUS_TOAST = /^(playing (a |as )?live transcode|live transcode (sta
 const squash = (s: string): string => String(s || '').toLowerCase().replace(/\s+/g, ' ').replace(/[.…!]+$/, '').trim();
 type Rec = { readonly [key: string]: unknown };
 const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
+const own = (r: object, key: string): boolean => Object.prototype.hasOwnProperty.call(r, key);
 const word = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
-const rankOfKind = (n: PageNotice): number => (n.kind ? NOTICE_PRIORITY[n.kind] ?? 0 : 0);
+const positive = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : undefined);
+const callback = (v: unknown): (() => void) | undefined => (typeof v === 'function' ? (v as () => void) : undefined);
+const rankOfKind = (n: PageNotice): number => (n.kind !== undefined && own(NOTICE_PRIORITY, n.kind) ? NOTICE_PRIORITY[n.kind] ?? 0 : 0);
 const keyOf = (n: PageNotice): string => n.key || n.kind || '';
+
+function buttonOf(v: unknown): NoticeButton | null {
+  if (!isRec(v) || typeof v['label'] !== 'string') return null;
+  const id = word(v['id']);
+  const run = callback(v['run']);
+  return {
+    label: v['label'],
+    ...(id !== null ? { id } : {}),
+    ...(typeof v['title'] === 'string' ? { title: v['title'] } : {}),
+    ...(v['close'] === true ? { close: true } : {}),
+    ...(run ? { run } : {}),
+  };
+}
+
+/** Null without a text; a part of the wrong type is left out. */
+function noticeOf(v: unknown): PageNotice | null {
+  if (!isRec(v) || typeof v['text'] !== 'string') return null;
+  const dismiss = callback(v['dismiss']);
+  const onClose = callback(v['onClose']);
+  return {
+    text: v['text'],
+    ...(typeof v['kind'] === 'string' ? { kind: v['kind'] } : {}),
+    ...(typeof v['key'] === 'string' ? { key: v['key'] } : {}),
+    action: buttonOf(v['action']),
+    settings: buttonOf(v['settings']),
+    hide: buttonOf(v['hide']),
+    ...(dismiss ? { dismiss } : {}),
+    ...(onClose ? { onClose } : {}),
+  };
+}
+
+function factsOf(v: unknown): PictureFacts | null {
+  if (!isRec(v)) return null;
+  const out: { -readonly [K in keyof PictureFacts]: PictureFacts[K] } = {};
+  for (const k of ['width', 'height', 'sourceWidth', 'sourceHeight', 'depth'] as const) {
+    const n = positive(v[k]);
+    if (n !== undefined) out[k] = n;
+  }
+  if (typeof v['pixFmt'] === 'string') out.pixFmt = v['pixFmt'];
+  return out;
+}
 
 /** Null without an id or a text; an unknown priority is info, a broken action is left out, × unless it says no. */
 function listedOf(v: unknown): NoticeView | null {
@@ -119,6 +171,10 @@ function listedOf(v: unknown): NoticeView | null {
     return aid !== null && label !== null ? [Object.freeze({ id: aid, label })] : [];
   });
   return Object.freeze({ id, priority, text, actions: Object.freeze(actions), dismissible: v['dismissible'] !== false });
+}
+
+function dismissalsOf(v: unknown): NoticeDismissals {
+  return isRec(v) ? Object.fromEntries(Object.entries(v).filter(([, on]) => !!on).map(([k]) => [k, true])) : {};
 }
 
 /** A toast that repeats the open banner or the Live chip says nothing new. */
@@ -191,34 +247,29 @@ class RankedQueue<T> {
 
 const NO_CONTEXT: PlaybackNoticeContext = Object.freeze({ transcoded: false, streaming: false });
 
-export class NoticeCenter implements INoticeCenter {
+class NoticeLease implements INoticeLease {
   private readonly shown = signal<PageNotice | null>(null);
   private readonly waiting = new RankedQueue<PageNotice>();
-  private readonly listedQueue = new RankedQueue<NoticeView>();
-  readonly listed: ReadonlySignal<readonly NoticeView[]>;
-  private dismissals: NoticeDismissals = {};
+  private dismissals: NoticeDismissals;
   private context: PlaybackNoticeContext = NO_CONTEXT;
   private reducedOffered = false;
   private readonly slowWarned = new Set<string>();
-  private mount: NoticeMount | null = null;
-  private disposed = false;
+  private ended = false;
 
-  constructor(private readonly deps: NoticeCenterDeps) {
-    this.listed = computed(() => this.listedQueue.ranked());
+  constructor(
+    private readonly mount: NoticeMount,
+    private readonly send: (command: NoticeHostCommand) => void,
+    private readonly onEnd: (lease: NoticeLease) => void,
+  ) {
+    this.dismissals = dismissalsOf(isRec(mount) ? mount.dismissals : null);
   }
 
   get current(): ReadonlySignal<PageNotice | null> { return this.shown; }
+  get live(): boolean { return !this.ended; }
 
-  attach(mount: NoticeMount): () => void {
-    if (this.disposed) return () => undefined;
-    this.endMount();
-    this.mount = mount;
-    this.setDismissals(mount.dismissals);
-    return () => { if (this.mount === mount) this.endMount(); };
-  }
-
-  show(n: PageNotice): boolean {
-    if (this.disposed || !isRec(n) || typeof n.text !== 'string') return false;
+  show(input: PageNotice): boolean {
+    const n = noticeOf(input);
+    if (this.ended || !n) return false;
     const cur = this.shown.peek();
     if (cur && keyOf(cur) !== keyOf(n)) {
       if (rankOfKind(n) < rankOfKind(cur)) { this.wait(n); return false; }
@@ -230,6 +281,7 @@ export class NoticeCenter implements INoticeCenter {
   }
 
   hide(kind?: string): void {
+    if (this.ended) return;
     if (kind) this.waiting.removeWhere((p) => p.kind === kind);
     else this.waiting.clear();
     const cur = this.shown.peek();
@@ -238,45 +290,53 @@ export class NoticeCenter implements INoticeCenter {
 
   close(): void {
     const n = this.shown.peek();
-    if (!n) return;
+    if (this.ended || !n) return;
     this.shown.value = null;
-    n.dismiss?.();
-    const next = this.takeNext();
-    if (next) this.shown.value = next;
+    try {
+      n.dismiss?.();
+    } finally {
+      const next = this.ended ? null : this.takeNext();
+      if (next) this.shown.value = next;
+    }
   }
 
   closeByUser(): boolean {
     const n = this.shown.peek();
-    if (!n) return false;
-    n.onClose?.();
-    this.close();
+    if (this.ended || !n) return false;
+    try { n.onClose?.(); } finally { if (this.shown.peek() === n) this.close(); }
     return true;
   }
 
-  press(button: NoticeButton): void {
-    if (!isRec(button)) return;
-    if (button.run) button.run();
-    else if (button.id) this.sendAction(button.id);
-    if (button.close) this.close();
+  press(input: NoticeButton): void {
+    const button = buttonOf(input);
+    if (this.ended || !button) return;
+    try {
+      if (button.run) button.run();
+      else if (button.id) this.sendAction(button.id);
+    } finally {
+      if (button.close) this.close();
+    }
   }
 
   maybeShowReducedRes(o: PictureNoticeInfo): boolean {
-    if (!isRec(o) || this.dismissals['reducedRes'] || this.reducedOffered || !(o.nativeLossy || o.transcoded)) return false;
-    const base = reducedResNotice(o.video || {}, o.transcoded ? (o.stream || {}) : null, o.display || null);
+    if (this.ended || !isRec(o) || this.dismissed('reducedRes') || this.reducedOffered || !(o.nativeLossy || o.transcoded)) {
+      return false;
+    }
+    const base = reducedResNotice(factsOf(o.video) || {}, o.transcoded ? (factsOf(o.stream) || {}) : null, factsOf(o.display));
     this.reducedOffered = true;
     this.show({ ...base, kind: 'reducedRes', dismiss: () => this.persist('reducedRes') });
     return true;
   }
 
   maybeShowSlowPlayback(request: SlowNoticeRequest | string | null | undefined): boolean {
-    const o: Partial<SlowNoticeRequest> = typeof request === 'string' ? { variant: request } : request || {};
+    const o: Partial<SlowNoticeRequest> = typeof request === 'string' ? { variant: request } : isRec(request) ? request : {};
     const variant = SLOW_VARIANTS.find((v) => v === o.variant);
-    if (!variant || this.dismissals['slowPlayback']) return false;
+    if (this.ended || !variant || this.dismissed('slowPlayback')) return false;
     if (o.transcoded || o.streaming || this.context.transcoded || this.context.streaming) return false;
     const warned = variant === 'setupFfmpeg' ? 'setupFfmpeg' : 'slow';
     if (this.slowWarned.has(warned)) return false;
+    const n = slowNotice(variant, !!o.offerSetup, positive(o.mb));
     this.slowWarned.add(warned);
-    const n = slowNotice(variant, !!o.offerSetup, o.mb);
     const value = n.whenSlow;
     this.show({
       ...n,
@@ -288,11 +348,12 @@ export class NoticeCenter implements INoticeCenter {
   }
 
   showClipRefusal(o?: { readonly transcoded?: boolean } | null): boolean {
-    return this.show({ kind: 'clipRefusal', ...clipRefusalNotice(!!o?.transcoded) });
+    return this.show({ kind: 'clipRefusal', ...clipRefusalNotice(isRec(o) && !!o.transcoded) });
   }
 
   setContext(c: Partial<PlaybackNoticeContext> | null): void {
-    this.context = { transcoded: !!c?.transcoded, streaming: !!c?.streaming };
+    if (this.ended) return;
+    this.context = { transcoded: isRec(c) && !!c.transcoded, streaming: isRec(c) && !!c.streaming };
     if (!this.context.transcoded && !this.context.streaming) return;
     this.waiting.removeWhere((p) => p.kind === 'slowPlayback');
     if (this.shown.peek()?.kind === 'slowPlayback') this.close();
@@ -314,48 +375,23 @@ export class NoticeCenter implements INoticeCenter {
 
   getDismissals(): NoticeDismissals { return { ...this.dismissals }; }
 
-  setDismissals(d: NoticeDismissals | null | undefined): void { this.dismissals = isRec(d) ? { ...d } : {}; }
-
-  list(input: NoticeSpec): void {
-    const spec = listedOf(input);
-    if (this.disposed || !spec) return;
-    this.listedQueue.put(spec.id, LISTED_RANK[spec.priority], spec, true);
+  setDismissals(d: NoticeDismissals | null | undefined): void {
+    if (!this.ended) this.dismissals = dismissalsOf(d);
   }
 
-  dismiss(id: string): boolean {
-    return !!this.listedQueue.peek(id)?.dismissible && this.unlist(id);
-  }
-
-  act(id: string, actionId: string): boolean {
-    if (word(actionId) === null || !this.unlist(id)) return false;
-    this.deps.send({ type: 'noticeAction', noticeId: id, actionId });
-    return true;
-  }
-
-  unlist(id: string): boolean {
-    return this.listedQueue.removeWhere((_, key) => key === id);
-  }
-
-  /** The shown notice ends without its dismiss: the tab is going. */
-  dispose(): void {
-    if (this.disposed) return;
-    this.disposed = true;
-    this.mount = null;
+  release(): void {
+    if (this.ended) return;
+    this.ended = true;
     this.waiting.clear();
     this.shown.value = null;
+    this.onEnd(this);
   }
 
-  private endMount(): void {
-    this.mount = null;
-    this.waiting.clear();
-    this.shown.value = null;
-    this.context = NO_CONTEXT;
-    this.reducedOffered = false;
-    this.slowWarned.clear();
-  }
+  private dismissed(kind: string): boolean { return own(this.dismissals, kind); }
 
   private sendAction(actionId: string, value?: string): void {
-    if (!this.disposed) this.deps.send(value === undefined ? { type: 'noticeAction', actionId } : { type: 'noticeAction', actionId, value });
+    if (this.ended) return;
+    this.send(value === undefined ? { type: 'noticeAction', actionId } : { type: 'noticeAction', actionId, value });
   }
 
   private wait(n: PageNotice): void {
@@ -363,7 +399,7 @@ export class NoticeCenter implements INoticeCenter {
   }
 
   private stale(n: PageNotice): boolean {
-    if (n.kind && this.dismissals[n.kind]) return true;
+    if (n.kind && this.dismissed(n.kind)) return true;
     return n.kind === 'slowPlayback' && (this.context.transcoded || this.context.streaming);
   }
 
@@ -373,8 +409,60 @@ export class NoticeCenter implements INoticeCenter {
   }
 
   private persist(kind: string): void {
-    if (this.dismissals[kind]) return;
+    if (this.ended || this.dismissed(kind)) return;
     this.dismissals = { ...this.dismissals, [kind]: true };
-    this.mount?.onDismiss(kind, { ...this.dismissals });
+    this.mount.onDismiss(kind, { ...this.dismissals });
+  }
+}
+
+export class NoticeCenter implements INoticeCenter {
+  private readonly listedQueue = new RankedQueue<NoticeView>();
+  readonly listed: ReadonlySignal<readonly NoticeView[]>;
+  private lease: NoticeLease | null = null;
+  private disposed = false;
+
+  constructor(private readonly deps: NoticeCenterDeps) {
+    this.listed = computed(() => this.listedQueue.ranked());
+  }
+
+  attach(mount: NoticeMount): INoticeLease {
+    this.lease?.release();
+    const lease = new NoticeLease(mount, (command) => this.send(command), (ended) => {
+      if (this.lease === ended) this.lease = null;
+    });
+    if (this.disposed) lease.release();
+    else this.lease = lease;
+    return lease;
+  }
+
+  list(input: NoticeSpec): void {
+    const spec = listedOf(input);
+    if (this.disposed || !spec) return;
+    this.listedQueue.put(spec.id, LISTED_RANK[spec.priority], spec, true);
+  }
+
+  dismiss(id: string): boolean {
+    return !this.disposed && !!this.listedQueue.peek(id)?.dismissible && this.unlist(id);
+  }
+
+  act(id: string, actionId: string): boolean {
+    const offered = this.listedQueue.peek(id)?.actions.some((a) => a.id === actionId);
+    if (this.disposed || !offered || !this.unlist(id)) return false;
+    this.send({ type: 'noticeAction', noticeId: id, actionId });
+    return true;
+  }
+
+  unlist(id: string): boolean {
+    return !this.disposed && this.listedQueue.removeWhere((_, key) => key === id);
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.lease?.release();
+  }
+
+  private send(command: NoticeHostCommand): void {
+    if (!this.disposed) this.deps.send(command);
   }
 }

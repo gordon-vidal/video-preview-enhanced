@@ -17,6 +17,8 @@ export interface NoticeBannerOptions {
   /** Where focus goes when the banner closes with focus inside it, or by Esc. */
   readonly returnFocus: () => HTMLElement | null;
   readonly announce: (text: string) => void;
+  /** A closed notice whose announcement is still waiting is not read out. */
+  readonly withdraw?: (text: string) => void;
   readonly signal: AbortSignal;
 }
 
@@ -86,6 +88,7 @@ export class NoticeBanner {
     if (!n) {
       if (!prev) return;
       const back = this.refocus || this.o.el.contains(this.o.el.ownerDocument.activeElement);
+      this.o.withdraw?.(prev.text);
       this.setOpen(false);
       if (back) this.o.returnFocus()?.focus();
       return;
