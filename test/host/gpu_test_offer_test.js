@@ -141,15 +141,40 @@ const cases = {
     assert.deepStrictEqual(await closing, { state: 'expired', why: 'tab closed' });
   },
 
-  async 'a late "Run test" while a test runs starts no second one'() {
+  async 'a late "Run test" while a test runs, or after one left a result, starts no second one; the answer is stored'() {
+    for (const [what, change, why] of [
+      ['a running test', (env) => { env.running = true; }, 'the test runs'],
+      ['"Re-test ffmpeg" meanwhile', (env) => { env.probeRecord = true; }, 'tested already'],
+    ]) {
+      const t = make();
+      const asking = t.ask(sess, sample);
+      await settle();
+      change(t.env);
+      t.shown[0].answer('Run test');
+      assert.strictEqual((await asking).result, null, what);
+      assert.strictEqual(t.calls.tests.length, 0, what);
+      assert.deepStrictEqual(t.store.map.get(offer.OFFER_KEY), { shownAt: 5, answer: 'Run test' }, what);
+      assert.ok(t.logs.some((l) => l.includes(`run after it stopped applying (${why})`)), `${what}: ${t.logs.join('\n')}`);
+    }
+  },
+
+  async 'the tab closing or a "Don\'t Show Again" in another window after it showed does not cancel a "Run test"'() {
     const t = make();
-    const asking = t.ask(sess, sample);
+    let live = true;
+    const asking = t.ask(sess, sample, () => live);
     await settle();
-    t.env.running = true;
+    live = false;
     t.shown[0].answer('Run test');
-    assert.strictEqual((await asking).result, null);
-    assert.strictEqual(t.calls.tests.length, 0);
-    assert.match(t.logs.at(-1), /the test runs already/);
+    assert.strictEqual((await asking).result, 'rec');
+    assert.strictEqual(t.calls.tests.length, 1);
+
+    const u = make();
+    const declined = u.ask(sess, sample);
+    await settle();
+    await u.store.update(offer.OFFER_KEY, { never: true });
+    u.shown[0].answer('Run test');
+    assert.strictEqual((await declined).result, 'rec');
+    assert.deepStrictEqual(u.store.map.get(offer.OFFER_KEY), { never: true, shownAt: 5, answer: 'Run test' });
   },
 };
 

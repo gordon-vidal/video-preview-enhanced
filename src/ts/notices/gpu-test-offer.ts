@@ -68,33 +68,37 @@ export class GpuTestOffer<Tools> {
 
   request(session: SlowSession, sample: SpeedSample, alive: () => boolean = () => true): Notice<OfferActionId> {
     let tools: Tools | null = null;
+    let shown = false;
     return {
       name: `[${session.name}] GPU test offer`, kind: 'gpuTest', key: 'gpuTest', priority: 'tip', reask: 'once',
-      eligible: () => (alive() ? this.eligible(session, sample) : 'tab closed'),
+      eligible: () => {
+        if (!shown) {
+          if (!alive()) return 'tab closed';
+          if (this.declined()) return 'declined';
+          if (this.shownThisSession) return 'offered this session';
+          if (!isSlowEnough(session.slowRun, sample.ratio)) return 'not slow enough';
+        }
+        return this.applies(tools);
+      },
       prepare: async () => {
         tools = await this.deps.settledTools();
-        if (!tools) return 'no ffmpeg';
-        return this.deps.hasProbeRecord(tools) ? 'tested already' : true;
+        return tools ? true : 'no ffmpeg';
       },
       render: () => this.render(),
       shown: () => {
+        shown = true;
         this.shownThisSession = true;
         const decoder = sample.native ? 'native ffmpeg' : 'built-in decoder';
         this.deps.log(`[${session.name}] ${decoder} at ${sample.ratio.toFixed(2)}x (sample ${session.slowRun}), no GPU test yet: offering it`);
       },
-      answered: async (answer) => {
+      answered: async (answer, { stillApplies }) => {
         await this.deps.store.update(OFFER_KEY, recordAnswer(this.deps.store.get(OFFER_KEY), answer, this.now()));
         this.deps.log(`GPU test offer: ${answer === 'closed' ? 'dismissed' : LABELS[answer]}`);
         if (answer === 'settings') {
           this.deps.openSettings('videoPreviewEnhanced.gpuDecoding');
           return null;
         }
-        if (answer !== 'run' || !tools) return null;
-        if (this.deps.probeRunning()) {
-          this.deps.log('GPU test offer: the test runs already');
-          return null;
-        }
-        return this.deps.runTest(tools, session);
+        return answer === 'run' && stillApplies && tools ? this.deps.runTest(tools, session) : null;
       },
     };
   }
@@ -103,15 +107,19 @@ export class GpuTestOffer<Tools> {
     this.shownThisSession = false;
   }
 
-  private eligible(session: SlowSession, sample: SpeedSample): Verdict {
+  private declined(): boolean {
     const offer = this.deps.store.get(OFFER_KEY);
-    if (offer && typeof offer === 'object' && (offer as OfferRecord).never) return 'declined';
-    if (this.shownThisSession) return 'offered this session';
+    return !!offer && typeof offer === 'object' && (offer as OfferRecord).never === true;
+  }
+
+  /** What still holds once it is shown; the trigger (this tab, slow enough, once per session, a decline) only decides
+   * showing. */
+  private applies(tools: Tools | null): Verdict {
     if (this.deps.host().policyRemoteName) return 'remote window';
     if (!this.deps.trusted()) return 'Restricted Mode';
     if (!this.deps.gpuDecoding()) return 'GPU decoding off';
     if (this.deps.probeRunning()) return 'the test runs';
-    return isSlowEnough(session.slowRun, sample.ratio) ? true : 'not slow enough';
+    return tools && this.deps.hasProbeRecord(tools) ? 'tested already' : true;
   }
 
   private render(): RenderedNotice<OfferActionId> {

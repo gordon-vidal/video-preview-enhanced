@@ -22,6 +22,7 @@ __export(coordinator_exports, {
   NoticeCoordinator: () => NoticeCoordinator,
   SHOWING_BUDGET_MS: () => SHOWING_BUDGET_MS,
   VsCodeNotificationPort: () => VsCodeNotificationPort,
+  awaitToast: () => awaitToast,
   realTimers: () => realTimers
 });
 module.exports = __toCommonJS(coordinator_exports);
@@ -76,6 +77,9 @@ class FocusClock {
     this.subscription.dispose();
   }
 }
+function awaitToast(hold, toast) {
+  return hold ? hold.whileToast(toast) : Promise.resolve(toast);
+}
 class Entry {
   constructor(notice, order) {
     this.notice = notice;
@@ -107,20 +111,34 @@ class Entry {
   }
 }
 class Hold {
-  constructor(label, budgeted, release) {
+  constructor(label, unbounded, owner) {
     this.label = label;
-    this.budgeted = budgeted;
-    this.release = release;
+    this.unbounded = unbounded;
+    this.owner = owner;
   }
   label;
-  budgeted;
-  release;
+  unbounded;
+  owner;
   shownAt = 0;
   released = false;
+  toasts = 0;
+  get budgeted() {
+    return !this.unbounded || this.toasts > 0;
+  }
+  async whileToast(toast) {
+    this.toasts++;
+    this.owner.restart(this);
+    try {
+      return await toast;
+    } finally {
+      this.toasts--;
+      this.owner.restart(this);
+    }
+  }
   dispose() {
     if (this.released) return;
     this.released = true;
-    this.release(this);
+    this.owner.release(this);
   }
 }
 const emptyCounts = () => ({ requested: 0, decided: 0, shown: 0 });
@@ -137,6 +155,20 @@ class NoticeCoordinator {
   queue = [];
   current = null;
   holds = /* @__PURE__ */ new Set();
+  bridges = /* @__PURE__ */ new Set();
+  holdOwner = {
+    release: (hold) => {
+      this.holds.delete(hold);
+      this.bridges.delete(hold);
+      this.pump();
+    },
+    restart: (hold) => {
+      if (hold.released || this.disposed) return;
+      hold.shownAt = this.clock.elapsed();
+      this.holds.add(hold);
+      this.pump();
+    }
+  };
   outstanding = /* @__PURE__ */ new Set();
   newestShown = /* @__PURE__ */ new Map();
   newestAnswered = /* @__PURE__ */ new Map();
@@ -151,7 +183,14 @@ class NoticeCoordinator {
   request(notice) {
     const entry = new Entry(notice, ++this.orders);
     this.count(notice.kind).requested++;
-    const why = this.disposed ? "disposed" : this.queue.some((e) => e.notice.key === notice.key) ? "already queued" : this.blockedAsRepeat(notice) ?? this.verdict(notice.eligible());
+    let why;
+    try {
+      why = this.disposed ? "disposed" : this.queue.some((e) => e.notice.key === notice.key) ? "already queued" : this.blockedAsRepeat(notice) ?? this.verdict(notice.eligible());
+    } catch (e) {
+      this.count(notice.kind).decided++;
+      entry.fail(e);
+      return entry.outcome;
+    }
     if (why) {
       this.decide(entry, { state: "dropped", why });
       return entry.outcome;
@@ -162,14 +201,8 @@ class NoticeCoordinator {
   }
   /** Something of ours the user is in (the setup list), or a reply that may park (its "Check Again"). */
   hold(label, opts) {
-    const hold = new Hold(label, opts.budgeted, (h) => {
-      this.holds.delete(h);
-      this.pump();
-    });
-    hold.shownAt = this.clock.elapsed();
-    if (this.disposed) hold.released = true;
-    else this.holds.add(hold);
-    this.arm();
+    const hold = this.take(label, opts.budgeted);
+    for (const bridge of [...this.bridges]) bridge.dispose();
     return hold;
   }
   get busy() {
@@ -196,7 +229,16 @@ class NoticeCoordinator {
     this.outstanding.clear();
     this.current = null;
     this.holds.clear();
+    this.bridges.clear();
     this.clock.dispose();
+  }
+  take(label, budgeted) {
+    const hold = new Hold(label, !budgeted, this.holdOwner);
+    hold.shownAt = this.clock.elapsed();
+    if (this.disposed) hold.released = true;
+    else this.holds.add(hold);
+    this.arm();
+    return hold;
   }
   count(kind) {
     let c = this.counts.get(kind);
@@ -343,12 +385,25 @@ class NoticeCoordinator {
       return;
     }
     this.newestAnswered.set(notice.key, entry.ticket);
+    let why;
+    try {
+      why = this.verdict(notice.eligible());
+    } catch (e) {
+      this.free(entry);
+      entry.fail(e);
+      return;
+    }
+    if (why) this.log(`${notice.name}: ${answer} after it stopped applying (${why}): stored, not acted on`);
+    const bridge = this.take(`${notice.kind} answer`, true);
+    this.bridges.add(bridge);
     this.free(entry);
     try {
-      const result = await notice.answered(answer, () => !this.disposed);
+      const result = await notice.answered(answer, { stillApplies: !why, alive: () => !this.disposed });
       entry.settle(this.disposed ? { state: "disposed" } : { state: "answered", answer, result });
     } catch (e) {
       entry.fail(e);
+    } finally {
+      bridge.dispose();
     }
   }
 }
@@ -358,5 +413,6 @@ class NoticeCoordinator {
   NoticeCoordinator,
   SHOWING_BUDGET_MS,
   VsCodeNotificationPort,
+  awaitToast,
   realTimers
 });

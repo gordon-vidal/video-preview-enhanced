@@ -24,6 +24,12 @@ export type NoticeAnswer<Id extends string> = Id | 'closed';
 
 export type Verdict = true | string;
 
+export interface AnswerContext {
+  /** `eligible()` asked again when the answer arrived: false means store the answer but do not act on it. */
+  readonly stillApplies: boolean;
+  alive(): boolean;
+}
+
 export interface Notice<Id extends string = string> {
   readonly name: string;
   readonly kind: string;
@@ -38,8 +44,8 @@ export interface Notice<Id extends string = string> {
   prepare?(): Promise<Verdict>;
   render(): RenderedNotice<Id>;
   shown(): void;
-  /** The newest answer for its key: store it, then act; the action checks again whether it still applies. */
-  answered(answer: NoticeAnswer<Id>, alive: () => boolean): Promise<unknown>;
+  /** The newest answer for its key: store it, then act only while it still applies. */
+  answered(answer: NoticeAnswer<Id>, context: AnswerContext): Promise<unknown>;
 }
 
 export type NoticeOutcome =
@@ -128,6 +134,12 @@ export class FocusClock implements Disposable {
 
 export interface NoticeHold extends Disposable {
   readonly label: string;
+  /** A toast the user may hide into the notification centre: while it is up, the hold ends after the budget. */
+  whileToast<T>(toast: PromiseLike<T>): Promise<T>;
+}
+
+export function awaitToast<T>(hold: NoticeHold | null, toast: PromiseLike<T>): Promise<T> {
+  return hold ? hold.whileToast(toast) : Promise.resolve(toast);
 }
 
 export interface KindCounts {
@@ -173,16 +185,37 @@ class Entry {
   }
 }
 
+interface HoldOwner {
+  release(hold: Hold): void;
+  restart(hold: Hold): void;
+}
+
 class Hold implements NoticeHold {
   shownAt = 0;
   released = false;
+  private toasts = 0;
 
-  constructor(readonly label: string, readonly budgeted: boolean, private readonly release: (hold: Hold) => void) {}
+  constructor(readonly label: string, private readonly unbounded: boolean, private readonly owner: HoldOwner) {}
+
+  get budgeted(): boolean {
+    return !this.unbounded || this.toasts > 0;
+  }
+
+  async whileToast<T>(toast: PromiseLike<T>): Promise<T> {
+    this.toasts++;
+    this.owner.restart(this);
+    try {
+      return await toast;
+    } finally {
+      this.toasts--;
+      this.owner.restart(this);
+    }
+  }
 
   dispose(): void {
     if (this.released) return;
     this.released = true;
-    this.release(this);
+    this.owner.release(this);
   }
 }
 
@@ -193,6 +226,20 @@ export class NoticeCoordinator implements Disposable {
   private readonly queue: Entry[] = [];
   private current: Entry | null = null;
   private readonly holds = new Set<Hold>();
+  private readonly bridges = new Set<Hold>();
+  private readonly holdOwner: HoldOwner = {
+    release: (hold) => {
+      this.holds.delete(hold);
+      this.bridges.delete(hold);
+      this.pump();
+    },
+    restart: (hold) => {
+      if (hold.released || this.disposed) return;
+      hold.shownAt = this.clock.elapsed();
+      this.holds.add(hold);
+      this.pump();
+    },
+  };
   private readonly outstanding = new Set<Entry>();
   private readonly newestShown = new Map<string, number>();
   private readonly newestAnswered = new Map<string, number>();
@@ -216,9 +263,16 @@ export class NoticeCoordinator implements Disposable {
   request(notice: Notice): Promise<NoticeOutcome> {
     const entry = new Entry(notice, ++this.orders);
     this.count(notice.kind).requested++;
-    const why = this.disposed ? 'disposed'
-      : this.queue.some((e) => e.notice.key === notice.key) ? 'already queued'
-        : this.blockedAsRepeat(notice) ?? this.verdict(notice.eligible());
+    let why: string | null;
+    try {
+      why = this.disposed ? 'disposed'
+        : this.queue.some((e) => e.notice.key === notice.key) ? 'already queued'
+          : this.blockedAsRepeat(notice) ?? this.verdict(notice.eligible());
+    } catch (e) {
+      this.count(notice.kind).decided++;
+      entry.fail(e);
+      return entry.outcome;
+    }
     if (why) {
       this.decide(entry, { state: 'dropped', why });
       return entry.outcome;
@@ -230,14 +284,8 @@ export class NoticeCoordinator implements Disposable {
 
   /** Something of ours the user is in (the setup list), or a reply that may park (its "Check Again"). */
   hold(label: string, opts: { budgeted: boolean }): NoticeHold {
-    const hold = new Hold(label, opts.budgeted, (h) => {
-      this.holds.delete(h);
-      this.pump();
-    });
-    hold.shownAt = this.clock.elapsed();
-    if (this.disposed) hold.released = true;
-    else this.holds.add(hold);
-    this.arm();
+    const hold = this.take(label, opts.budgeted);
+    for (const bridge of [...this.bridges]) bridge.dispose();
     return hold;
   }
 
@@ -268,7 +316,17 @@ export class NoticeCoordinator implements Disposable {
     this.outstanding.clear();
     this.current = null;
     this.holds.clear();
+    this.bridges.clear();
     this.clock.dispose();
+  }
+
+  private take(label: string, budgeted: boolean): Hold {
+    const hold = new Hold(label, !budgeted, this.holdOwner);
+    hold.shownAt = this.clock.elapsed();
+    if (this.disposed) hold.released = true;
+    else this.holds.add(hold);
+    this.arm();
+    return hold;
   }
 
   private count(kind: string): { requested: number; decided: number; shown: number } {
@@ -431,12 +489,25 @@ export class NoticeCoordinator implements Disposable {
       return;
     }
     this.newestAnswered.set(notice.key, entry.ticket);
+    let why: string | null;
+    try {
+      why = this.verdict(notice.eligible());
+    } catch (e) {
+      this.free(entry);
+      entry.fail(e);
+      return;
+    }
+    if (why) this.log(`${notice.name}: ${answer} after it stopped applying (${why}): stored, not acted on`);
+    const bridge = this.take(`${notice.kind} answer`, true);
+    this.bridges.add(bridge);
     this.free(entry);
     try {
-      const result = await notice.answered(answer, () => !this.disposed);
+      const result = await notice.answered(answer, { stillApplies: !why, alive: () => !this.disposed });
       entry.settle(this.disposed ? { state: 'disposed' } : { state: 'answered', answer, result });
     } catch (e) {
       entry.fail(e);
+    } finally {
+      bridge.dispose();
     }
   }
 }

@@ -365,6 +365,17 @@ const cases = {
     await asking;
   },
 
+  async 'a parked "Set up ffmpeg" after the built-in decoder was chosen is stored and runs no setup'() {
+    const t = make();
+    const { result: asking } = await opened(t);
+    t.settings.decoder = 'builtin';
+    t.shown[0].answer(SET_UP);
+    assert.strictEqual(await asking, 'skipped');
+    assert.strictEqual(t.calls.setUp, 0);
+    assert.strictEqual(t.store.get(LOCAL_KEY).choice, 'ffmpeg');
+    assert.ok(t.logs.some((l) => l.includes('setUp after it stopped applying (built-in decoder chosen)')), t.logs.join('\n'));
+  },
+
   async 'a later answer never undoes a stored decline: two prompts, one store'() {
     const store = new Map();
     const a = make({ store });

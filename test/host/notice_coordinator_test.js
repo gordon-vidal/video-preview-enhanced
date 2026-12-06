@@ -5,7 +5,7 @@
 // a late answer loses to a newer one, holds (the setup list, "Check Again"), dispose, and the VS Code port.
 const { finish } = require('../lib/finish');
 const assert = require('assert');
-const { NoticeCoordinator, VsCodeNotificationPort, SHOWING_BUDGET_MS } = require('../../src/notices/coordinator');
+const { NoticeCoordinator, VsCodeNotificationPort, SHOWING_BUDGET_MS, awaitToast } = require('../../src/notices/coordinator');
 const { fakeNoticePort, settle } = require('./fakes/notice-port');
 
 function make() {
@@ -19,11 +19,15 @@ function make() {
 function notice(kind, over = {}) {
   const n = {
     name: `[t] ${kind}`, kind, key: kind, priority: 'tip', reask: 'once',
-    ok: true, answers: [], shownCount: 0,
+    ok: true, answers: [], applied: [], shownCount: 0,
     eligible: () => n.ok,
     render: () => ({ severity: 'info', text: `${kind} text`, actions: [{ id: 'yes', label: 'Yes' }] }),
     shown: () => { n.shownCount++; },
-    answered: async (answer, alive) => { n.answers.push(answer); return alive() ? `did ${answer}` : 'not alive'; },
+    answered: async (answer, context) => {
+      n.answers.push(answer);
+      n.applied.push(context.stillApplies);
+      return context.alive() ? `did ${answer}` : 'not alive';
+    },
     ...over,
   };
   return n;
@@ -240,6 +244,137 @@ const cases = {
     await next;
   },
 
+  async 'checked again when the answer arrives: stored either way, the action is told it no longer applies'() {
+    const t = make();
+    const n = notice('offer');
+    const asking = t.coordinator.request(n);
+    await settle();
+    n.ok = 'tested already';
+    t.shown[0].answer('Yes');
+    assert.deepStrictEqual(await asking, { state: 'answered', answer: 'yes', result: 'did yes' });
+    assert.deepStrictEqual([n.answers, n.applied], [['yes'], [false]], 'answered once, told it no longer applies');
+    assert.match(t.logs.at(-1), /\[t\] offer: yes after it stopped applying \(tested already\)/);
+    const m = notice('fresh');
+    const again = t.coordinator.request(m);
+    await settle();
+    t.shown[1].answer('Yes');
+    await again;
+    assert.deepStrictEqual(m.applied, [true]);
+    const throwing = notice('throwing');
+    const failing = t.coordinator.request(throwing);
+    await settle();
+    throwing.eligible = () => { throw new Error('state gone'); };
+    t.shown[2].answer('Yes');
+    await assert.rejects(failing, /state gone/);
+    assert.strictEqual(t.coordinator.busy, false);
+  },
+
+  async 'a throwing eligible() when requested rejects that request, never the caller'() {
+    const t = make();
+    let outcome;
+    assert.doesNotThrow(() => {
+      outcome = t.coordinator.request(notice('broken', { eligible: () => { throw new Error('no state'); } }));
+    });
+    await assert.rejects(outcome, /no state/);
+    assert.deepStrictEqual(t.coordinator.snapshot().kinds.broken, { requested: 1, decided: 1, shown: 0 });
+    const next = t.coordinator.request(notice('next'));
+    await settle();
+    assert.strictEqual(t.shown.length, 1);
+    t.shown[0].answer('Yes');
+    await next;
+  },
+
+  async 'while an answer acts, nothing else shows until it ends or the action takes its own hold'() {
+    const t = make();
+    let tookHold;
+    let release;
+    const setup = notice('setup', {
+      priority: 'problem',
+      answered: async () => {
+        await new Promise((resolve) => { tookHold = resolve; });
+        const own = t.coordinator.hold('ffmpeg setup', { budgeted: false });
+        await new Promise((resolve) => { release = resolve; });
+        own.dispose();
+        return 'set up';
+      },
+    });
+    const asking = t.coordinator.request(setup);
+    const tip = t.coordinator.request(notice('tip'));
+    await settle();
+    t.shown[0].answer('Yes');
+    await settle();
+    assert.deepStrictEqual(t.shown.map((s) => s.text), ['setup text'], 'the tip waits while the answer is on its way');
+    tookHold();
+    await settle();
+    assert.strictEqual(t.coordinator.snapshot().showing, 'ffmpeg setup', 'the action\'s own hold takes over');
+    release();
+    await asking;
+    await settle();
+    assert.deepStrictEqual(t.shown.map((s) => s.text), ['setup text', 'tip text']);
+    t.shown[1].answer('Yes');
+    await tip;
+
+    const u = make();
+    const quick = u.coordinator.request(notice('quick'));
+    const after = u.coordinator.request(notice('after'));
+    await settle();
+    u.shown[0].answer('Yes');
+    await quick;
+    await settle();
+    assert.strictEqual(u.shown.length, 2, 'an answer that takes no hold frees the slot when it returns');
+    u.shown[1].answer('Yes');
+    await after;
+
+    const v = make();
+    let stuck;
+    v.coordinator.request(notice('slow', { answered: () => new Promise((resolve) => { stuck = resolve; }) }));
+    v.coordinator.request(notice('waiting'));
+    await settle();
+    v.shown[0].answer('Yes');
+    await settle();
+    assert.strictEqual(v.shown.length, 1);
+    await v.advance(SHOWING_BUDGET_MS);
+    assert.strictEqual(v.shown.length, 2, 'an action that never ends holds back only for the budget');
+    stuck();
+  },
+
+  async 'awaitToast: around a toast that may park, an unbounded hold counts the budget, then holds again'() {
+    const t = make();
+    const hold = t.coordinator.hold('ffmpeg setup', { budgeted: false });
+    t.coordinator.request(notice('a'));
+    let answerToast;
+    const toast = new Promise((resolve) => { answerToast = resolve; });
+    const waiting = awaitToast(hold, toast);
+    await t.advance(SHOWING_BUDGET_MS - 1000);
+    assert.strictEqual(t.shown.length, 0, 'the toast may still be on screen');
+    await t.advance(1000);
+    assert.strictEqual(t.shown.length, 1, 'parked in the notification centre: the next notice may show');
+    t.shown[0].answer('Yes');
+    await settle();
+    answerToast('Choose Another…');
+    assert.strictEqual(await waiting, 'Choose Another…');
+    t.coordinator.request(notice('b'));
+    await t.advance(10 * SHOWING_BUDGET_MS);
+    assert.strictEqual(t.shown.length, 1, 'back in our flow (a file dialog): unbounded again');
+    assert.strictEqual(t.coordinator.snapshot().showing, 'ffmpeg setup');
+    hold.dispose();
+    await settle();
+    assert.strictEqual(t.shown.length, 2);
+    t.shown[1].answer('Yes');
+    await settle();
+
+    const u = make();
+    const h = u.coordinator.hold('ffmpeg setup', { budgeted: false });
+    await assert.rejects(awaitToast(h, Promise.reject(new Error('toast failed'))), /toast failed/);
+    u.coordinator.request(notice('c'));
+    await u.advance(10 * SHOWING_BUDGET_MS);
+    assert.strictEqual(u.shown.length, 0, 'a failed toast restores the hold too');
+    h.dispose();
+    await settle();
+    assert.strictEqual(u.shown.length, 1);
+    assert.strictEqual(await awaitToast(null, Promise.resolve('x')), 'x', 'no coordinator: just the toast');
+  },
+
   async 'dispose: queued and shown notices settle as disposed; later answers store and do nothing'() {
     const t = make();
     const shownNotice = notice('shown');
@@ -261,7 +396,7 @@ const cases = {
     const t = make();
     let release;
     const n = notice('slow', {
-      answered: async (answer, alive) => { await new Promise((resolve) => { release = resolve; }); return alive(); },
+      answered: async (answer, context) => { await new Promise((resolve) => { release = resolve; }); return context.alive(); },
     });
     const outcome = t.coordinator.request(n);
     await settle();

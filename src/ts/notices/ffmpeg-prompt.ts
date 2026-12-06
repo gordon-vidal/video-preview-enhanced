@@ -1,6 +1,6 @@
 import type { CheckedTools, LocatorState } from '../ffmpeg-locator';
 import type { HostContext } from '../host-context';
-import type { Notice, NoticeAnswer, RenderedNotice, Verdict } from './coordinator';
+import type { Notice, NoticeAnswer, RenderedNotice } from './coordinator';
 
 export const LOCAL_KEY = 'videoPreviewEnhanced.onboarding';
 export const HOSTS_KEY = 'videoPreviewEnhanced.remoteFfmpegOffer';
@@ -77,20 +77,24 @@ export class FfmpegPrompt {
   request(subject = ''): Notice<PromptActionId> {
     const host = this.deps.host();
     const name = `${subject ? `[${subject}] ` : ''}ffmpeg prompt`;
+    let shown = false;
     return {
       name, kind: 'ffmpeg', key: `ffmpeg@${host.hostKey}`, priority: 'setup', reask: 'replace',
-      eligible: () => this.eligible(host),
+      eligible: () => this.eligible(host) ?? (!shown && this.declined(host) ? 'declined' : true),
       prepare: async () => {
         if (!(await this.installed())) return true;
         await this.found(host);
         return 'ffmpeg found';
       },
       render: () => this.render(host),
-      shown: () => this.deps.log(`${name}: no ffmpeg found on ${host.label}, asking to set it up`),
-      answered: async (answer, alive) => {
+      shown: () => {
+        shown = true;
+        this.deps.log(`${name}: no ffmpeg found on ${host.label}, asking to set it up`);
+      },
+      answered: async (answer, { stillApplies, alive }) => {
         await this.record(host, answer);
         this.deps.log(`ffmpeg prompt: ${LOGGED[answer]}`);
-        return this.act(answer, alive);
+        return stillApplies ? this.act(answer, alive) : 'skipped';
       },
     };
   }
@@ -104,12 +108,13 @@ export class FfmpegPrompt {
     return this.record(host, 'never');
   }
 
-  private eligible(host: HostContext): Verdict {
+  /** A decline only stops asking: "Set up ffmpeg" chosen in another window still runs. */
+  private eligible(host: HostContext): string | null {
     const s = this.deps.settings();
     if (!s.trusted) return 'Restricted Mode';
     if (s.decoder === 'builtin') return 'built-in decoder chosen';
     if (host.kind === 'remote' && s.transcode === 'off') return 'Live transcode off';
-    return this.declined(host) ? 'declined' : true;
+    return null;
   }
 
   private render(host: HostContext): RenderedNotice<PromptActionId> {
