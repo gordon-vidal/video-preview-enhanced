@@ -1,5 +1,7 @@
 import { mount, unmount } from 'svelte';
 import PlayerShell from './features/PlayerShell.svelte';
+import type { SidebarToolAction } from './features/FolderRail.svelte';
+import type { QuickActionItem } from './features/QuickActions.svelte';
 import type { LifecycleError } from './features/LifecycleOverlay.svelte';
 import type { PageViewContext, PageViewHandle, PageViewMount } from './lib/clock';
 import type { FolderRailSource } from './lib/folder';
@@ -14,6 +16,8 @@ export interface SvelteMountOptions {
   readonly onAction?: (id: string) => void;
   readonly mac?: boolean;
   readonly jump?: ShortcutJumps;
+  readonly extraQuickActions?: readonly QuickActionItem[];
+  readonly extraTools?: readonly SidebarToolAction[];
 }
 
 /** A PageViewMount for the Svelte player; the session, the platform and the surfaces stay the caller's. */

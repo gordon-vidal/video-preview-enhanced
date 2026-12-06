@@ -23,7 +23,7 @@
 
   let { session, tile, count = 2, syncMode, side = null }: Props = $props();
 
-  const MINI = 'size-[19px] min-w-0 rounded-full p-0 [&_svg]:size-3';
+  const MINI = 'size-[17px] min-w-0 rounded-full p-0 [&_svg]:size-2.5';
   const keepActivation = keepKeysLocal([' ', 'Enter']);
   const stop = (event: Event): void => event.stopPropagation();
 
@@ -49,20 +49,25 @@
     onmousedown={stop}
     onmouseup={stop}
     onwheel={stop}
-    class="vpe-card absolute top-1 right-1 z-[3] flex items-center gap-[2px] rounded-full p-[2px] shadow-low"
+    class={[
+      'vpe-card absolute top-1 right-1 z-[3] flex items-center gap-[1px] rounded-full p-[2px] shadow-low transition-opacity duration-150',
+      confirming
+        ? 'opacity-100'
+        : 'opacity-20 group-focus-within/tile:opacity-100 group-hover/tile:opacity-100',
+    ]}
   >
     <IconButton label={tile.isSpotlight ? `Back to grid ${k}` : `Spotlight ${k}`} pressed={tile.isSpotlight}
-      class="h-6 min-w-6 rounded-full px-1" onkeydown={keepActivation}
+      class="h-[20px] min-w-[20px] rounded-full px-0.5 [&_svg]:size-3" onkeydown={keepActivation}
       onclick={() => session.execute({ type: 'toggleEnlarge', clipId: tile.clipId })}>
-      {#if tile.isSpotlight}<Minimize2 size={ICON_SIZE} />{:else}<Maximize2 size={ICON_SIZE} />{/if}
+      {#if tile.isSpotlight}<Minimize2 size={12} />{:else}<Maximize2 size={12} />{/if}
     </IconButton>
     <IconButton
       label={confirming ? `Confirm remove ${tile.name} from Compare` : `Remove ${k} from compare`}
       title={confirming ? 'Click again to remove' : count > 2 ? 'Remove from compare' : 'Remove from compare (back to one video)'}
       data-remove-confirm={confirming ? '' : undefined}
-      class={['h-6 min-w-6 rounded-full px-1', confirming && 'border-warning px-2 text-[11px] text-warning']}
+      class={['h-[20px] min-w-[20px] rounded-full px-0.5 [&_svg]:size-3', confirming && 'border-warning px-1.5 text-[10px] text-warning']}
       onkeydown={keepActivation} onclick={onRemove}>
-      {#if confirming}<span>Remove?</span>{:else}<X size={ICON_SIZE} />{/if}
+      {#if confirming}<span>Remove?</span>{:else}<X size={12} />{/if}
     </IconButton>
   </div>
 {/if}
@@ -84,7 +89,7 @@
 >
   {#if syncMode}
     <div role="group" aria-label="Offset of {k}" data-tile-offset
-      class="vpe-card flex h-[23px] items-center gap-[2px] rounded-full px-[2px] font-sans text-[11px] shadow-low">
+      class="vpe-card flex h-[20px] items-center gap-[2px] rounded-full px-[2px] font-sans text-[11px] shadow-low">
       <IconButton label="{k} earlier" class={MINI} onkeydown={keepActivation}
         onclick={() => session.execute({ type: 'nudgeOffset', clipId: tile.clipId, direction: -1 })}>
         <span aria-hidden="true">&minus;</span>
@@ -100,14 +105,14 @@
       </IconButton>
     </div>
   {/if}
-  <div class="vpe-card flex h-[23px] max-w-full min-w-0 items-center gap-1 rounded-full px-2 font-sans text-[11px] shadow-low">
-    <span aria-hidden="true" class="shrink-0 text-[10px] font-semibold">{k}</span>
+  <div class="vpe-card flex h-[20px] max-w-full min-w-0 items-center gap-1 rounded-full px-1.5 font-sans text-[11px] shadow-low">
+    <span aria-hidden="true" class="shrink-0 text-[9.5px] font-semibold">{k}</span>
     <span class="min-w-0 truncate" title={tile.name}>{tile.name}</span>
     {#if tile.isClock}
-      <span role="img" aria-label="{k} sets the clock" title="Sets the clock" class="flex shrink-0 [&_svg]:size-3"><Clock size={ICON_SIZE} /></span>
+      <span role="img" aria-label="{k} sets the clock" title="Sets the clock" class="flex shrink-0 [&_svg]:size-2.5"><Clock size={10} /></span>
     {/if}
     {#if tile.isSound}
-      <span role="img" aria-label="Sound from {k}" title="Sound from {k}" class="flex shrink-0 [&_svg]:size-3"><Volume2 size={ICON_SIZE} /></span>
+      <span role="img" aria-label="Sound from {k}" title="Sound from {k}" class="flex shrink-0 [&_svg]:size-2.5"><Volume2 size={10} /></span>
     {/if}
   </div>
 </div>

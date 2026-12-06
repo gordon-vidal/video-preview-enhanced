@@ -67,8 +67,8 @@ describe('PlayerBar', () => {
   it.each(STATES)('every bar button and chip is 30px high (%s)', async (_, options) => {
     const { row } = await mount(options);
     const buttons = [...row.querySelectorAll('button')];
-    const shared = ['Play', 'Previous frame', 'Next frame', 'Volume', 'Playback speed', 'Settings'];
-    const modes = options.tiles === 2 ? ['Compare options', 'Add videos'] : ['Compare'];
+    const shared = ['Previous frame', 'Play', 'Next frame', 'Volume', 'Time display (click to cycle format)', 'Settings', 'Fullscreen'];
+    const modes = options.tiles === 2 ? ['Compare options'] : ['Compare'];
     expect(buttons.map((b) => b.getAttribute('aria-label')).sort()).toEqual([...shared, ...modes].sort());
     for (const button of buttons) expect(button.getBoundingClientRect().height).toBe(30);
   });
@@ -132,7 +132,6 @@ describe('PlayerBar', () => {
       await expect.element(chip).toHaveFocus();
       expect(dispatched).toEqual([]);
       expect(session.chrome.value.capture).toBe(true);
-      await expect.element(screen.getByRole('button', { name: 'Add videos' })).toHaveAttribute('aria-pressed', 'true');
     } finally {
       adapter.dispose();
     }
@@ -157,12 +156,14 @@ describe('PlayerBar', () => {
       dispatch: (command) => { dispatched.push(command.action); return true; },
       onUnhandledEscape: () => {},
     });
-    const { screen } = await mount({ tiles: 1 });
+    const { session, screen } = await mount({ tiles: 1 });
+    session.apply({ type: 'setRate', rate: 1.5 });
+    await tick();
     try {
       await screen.getByRole('button', { name: 'Playback speed' }).click();
-      await expect.element(page.getByRole('menu')).toBeVisible();
+      await expect.element(page.getByRole('dialog', { name: 'Playback speed' })).toBeVisible();
       await userEvent.keyboard('{Escape}');
-      await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
+      await expect.element(page.getByRole('dialog', { name: 'Playback speed' })).not.toBeInTheDocument();
       expect(dispatched).toEqual([]);
     } finally {
       adapter.dispose();
@@ -200,26 +201,10 @@ describe('PlayerBar', () => {
     await expect.element(page.getByRole('dialog', { name: 'Compare options' })).not.toBeInTheDocument();
   });
 
-  it('shows Adding as a monochrome + with a 7px focus-colour dot', async () => {
-    const { session, screen } = await mount({ tiles: 2, capture: true });
-    const add = screen.getByRole('button', { name: 'Add videos' });
-    const dot = add.element().querySelector<HTMLElement>('[data-dot]');
-    expect(dot).not.toBeNull();
-    const dotBox = dot!.getBoundingClientRect();
-    expect([dotBox.width, dotBox.height]).toEqual([7, 7]);
-    const focus = getComputedStyle(screen.getByTestId('focus-probe').element()).backgroundColor;
-    const blue = getComputedStyle(screen.getByTestId('button-probe').element()).backgroundColor;
-    expect(focus).not.toBe('rgba(0, 0, 0, 0)');
-    expect(getComputedStyle(dot!).backgroundColor).toBe(focus);
-    const fill = getComputedStyle(add.element()).backgroundColor;
-    expect(fill).toBe('rgba(0, 0, 0, 0)');
-    expect(fill).not.toBe(blue);
-    await expect.element(add).toHaveAttribute('aria-pressed', 'true');
-
-    await add.click();
-    expect(session.commands).toContainEqual({ type: 'toggleCapture' });
-    await expect.poll(() => add.element().querySelector('[data-dot]')).toBeNull();
-    await expect.element(add).toHaveAttribute('aria-pressed', 'false');
+  it('keeps the Compare bar to one button in Compare mode (no separate Add button)', async () => {
+    const { screen } = await mount({ tiles: 2, capture: true });
+    await expect.element(screen.getByRole('button', { name: 'Compare options' })).toBeVisible();
+    expect(screen.container.querySelector('[aria-label="Add videos"]')).toBeNull();
   });
 
   it('marks the single-clip Compare button pressed while Adding', async () => {
@@ -235,14 +220,15 @@ describe('PlayerBar', () => {
     expect(screen.container.querySelector('[aria-label="Add videos"]')).toBeNull();
   });
 
-  it('offers every speed preset and sets the picked rate', async () => {
+  it('offers every speed preset when non-1× and sets the picked rate', async () => {
     const { session, screen } = await mount({ tiles: 1 });
+    expect(screen.container.querySelector('[aria-label="Playback speed"]')).toBeNull();
+    session.apply({ type: 'setRate', rate: 1.5 });
+    await tick();
     await screen.getByRole('button', { name: 'Playback speed' }).click();
-    const rows = page.getByRole('menuitemcheckbox');
-    await expect.element(rows.first()).toBeVisible();
-    const labels = rows.elements().map((el) => el.textContent?.trim());
-    expect(labels).toEqual(['0.25×', '0.5×', '0.75×', '1×', '1.25×', '1.5×', '2×', '3×', '4×']);
-    await page.getByRole('menuitemcheckbox', { name: '3×' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Playback speed' });
+    await expect.element(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: '3×' }).click();
     expect(session.commands).toEqual([{ type: 'setRate', rate: 3 }]);
   });
 

@@ -170,6 +170,15 @@ export class DemoSession implements ISessionController {
       case 'setRailLayout': this.#patchChrome({ rail: { ...c.rail, layout: command.layout } }); return;
       case 'toggleCapture': this.#patchChrome({ capture: !c.capture }); return;
       case 'toggleFullscreen': this.#patchChrome({ fullscreen: !c.fullscreen }); return;
+      case 'setAbMark': {
+        const mark = { frame: t.frame, time: t.time };
+        const a = command.end === 'a' ? mark : t.ab.a;
+        const b = command.end === 'b' ? mark : t.ab.b;
+        const isRange = !!(a && b && b.time > a.time);
+        this.#patchTransport({ ab: { a, b, isRange, endTarget: isRange && b ? b.frame : null } });
+        return;
+      }
+      case 'clearAb': this.#patchTransport({ ab: NO_AB }); return;
       case 'setTranscodeMode': this.#patchChrome({ transcode: command.mode }); return;
       case 'escape':
         if (c.overlay) this.#patchChrome({ overlay: null });

@@ -22,6 +22,7 @@
   let track = $state<HTMLElement>();
   let pointerId = $state<number | null>(null);
   let dragTime = $state<number | null>(null);
+  let hover = $state<{ seconds: number; ratio: number; width: number } | null>(null);
 
   const usable = (v: number): boolean => Number.isFinite(v) && v > 0;
   const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
@@ -37,6 +38,14 @@
   const shownTime = $derived(dragTime ?? clockTime);
   const shownFrame = $derived(dragTime === null ? clockFrame : clamp(Math.round(dragTime * fps), 0, maxFrame));
   const ab = $derived(transport.current.ab);
+  const scrubbing = $derived(dragTime !== null);
+  const hoverFrame = $derived(hover && byFrame ? clamp(Math.round(hover.seconds * fps), 0, maxFrame) : null);
+  const previewLeft = $derived.by(() => {
+    if (!hover || !hover.width) return '50%';
+    const half = scrubbing ? 42 : 66;
+    const px = clamp(hover.ratio * hover.width, half, Math.max(half, hover.width - half));
+    return `${px}px`;
+  });
 
   const valueMax = $derived(byFrame ? maxFrame : round2(duration));
   const valueNow = $derived(byFrame ? shownFrame : round2(shownTime));
@@ -55,9 +64,18 @@
     return box.width ? clamp((clientX - box.left) / box.width, 0, 1) * duration : 0;
   }
 
+  function updateHover(clientX: number): void {
+    if (!track || !duration) { hover = null; return; }
+    const box = track.getBoundingClientRect();
+    if (!box.width) { hover = null; return; }
+    const ratio = clamp((clientX - box.left) / box.width, 0, 1);
+    hover = { seconds: ratio * duration, ratio, width: box.width };
+  }
+
   function scrub(event: PointerEvent): void {
     const seconds = timeAt(event.clientX);
     dragTime = seconds;
+    updateHover(event.clientX);
     session.execute({ type: 'seekTime', seconds });
   }
 
@@ -72,6 +90,11 @@
 
   function onPointerMove(event: PointerEvent): void {
     if (event.pointerId === pointerId) scrub(event);
+    else if (pointerId === null && event.pointerType !== 'touch') updateHover(event.clientX);
+  }
+
+  function onPointerLeave(): void {
+    if (pointerId === null) hover = null;
   }
 
   function release(event: PointerEvent): void {
@@ -114,6 +137,7 @@
   data-scrubbing={dragTime === null ? undefined : ''}
   onpointerdown={onPointerDown}
   onpointermove={onPointerMove}
+  onpointerleave={onPointerLeave}
   onpointerup={release}
   onpointercancel={release}
   onlostpointercapture={release}
@@ -123,6 +147,28 @@
     duration ? 'cursor-pointer' : 'cursor-default opacity-40',
   ]}
 >
+  {#if hover && duration}
+    <div
+      data-seek-preview
+      aria-hidden="true"
+      style:left={previewLeft}
+      class="vpe-card pointer-events-none absolute bottom-[22px] z-[10] flex -translate-x-1/2 flex-col items-center gap-1 p-1 shadow-low"
+    >
+      {#if !scrubbing}
+        <div
+          class="relative flex h-[64px] w-[114px] items-end justify-between overflow-hidden rounded-[4px] border border-bd-subtle bg-bg px-1.5 py-1"
+        >
+          <span class="font-mono text-[9px] text-dim">preview</span>
+          {#if hoverFrame !== null}
+            <span class="font-mono text-[9px] text-fg tabular-nums">#{hoverFrame}</span>
+          {/if}
+        </div>
+      {/if}
+      <span class="px-1 font-mono text-[11px] whitespace-nowrap text-fg tabular-nums">
+        {formatClock(hover.seconds)}{hoverFrame !== null ? ` · f${hoverFrame}` : ''}
+      </span>
+    </div>
+  {/if}
   <svg class="pointer-events-none absolute inset-0 size-full overflow-visible" aria-hidden="true">
     <rect y="6" height="4" width="100%" rx="2" class="fill-bd-subtle" />
     <rect data-seek-buffered y="6" height="4" width={pct(usable(snap.bufferedEnd) ? snap.bufferedEnd : 0)} rx="2" class="fill-bd-subtle" />

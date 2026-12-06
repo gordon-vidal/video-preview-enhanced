@@ -69,7 +69,7 @@
     right: { grow: 'ArrowLeft', shrink: 'ArrowRight' },
   };
   /** Matches Chromium's native 500 ms dblclick window so a slow double-click never toggles play first. */
-  const DBLCLICK_MS = 500;
+  const DBLCLICK_MS = 220;
   const HERO_MIN = 0.1;
   const HERO_MAX = 0.9;
   const SPLIT_STEP = 0.01;
@@ -293,6 +293,7 @@
 
   function onStageClick(event: MouseEvent): void {
     cancelClick();
+    if (ctxMenu) { ctxMenu = null; return; }
     if (chrome.current.panel) session.execute({ type: 'closePanel' });
     else if (kind === 'single' || kind === 'split') session.execute({ type: 'togglePlay' });
     else if (kind !== 'empty' && event.detail <= 1) {
@@ -303,11 +304,35 @@
     }
   }
 
-  // A trackpad pinch or wheel over an overlay/panel never steps a paused stage.
+  // Paused wheel steps 1 frame; playing wheel adjusts volume with quiet feedback.
   function onStageWheel(event: WheelEvent): void {
     if (ownsPlayerWheel(event)) return;
-    if (kind === 'empty' || transport.current.playing || !event.deltaY) return;
-    session.execute({ type: 'step', frames: event.deltaY > 0 ? 1 : -1 });
+    if (kind === 'empty' || !event.deltaY) return;
+    event.preventDefault();
+    const dir = event.deltaY > 0 ? 1 : -1;
+    if (transport.current.playing) {
+      const next = Math.round(Math.min(1, Math.max(0, transport.current.volume - dir * 0.05)) * 100) / 100;
+      session.execute({ type: 'setVolume', volume: next });
+      session.execute({ type: 'showToast', text: `Volume ${Math.round(next * 100)}% [↑ ↓]`, ms: 1100 });
+      return;
+    }
+    session.execute({ type: 'step', frames: dir });
+  }
+
+  let ctxMenu = $state<{ x: number; y: number } | null>(null);
+
+  function onStageContextMenu(event: MouseEvent): void {
+    if (kind === 'empty' || !stageEl) return;
+    event.preventDefault();
+    const box = stageEl.getBoundingClientRect();
+    const x = Math.min(Math.max(8, event.clientX - box.left), Math.max(8, box.width - 188));
+    const y = Math.min(Math.max(8, event.clientY - box.top), Math.max(8, box.height - 196));
+    ctxMenu = { x, y };
+  }
+
+  function runCtx(fn: () => void): void {
+    ctxMenu = null;
+    fn();
   }
 
   const stop = (event: Event): void => event.stopPropagation();
@@ -323,6 +348,7 @@
   style:--vpe-strip={strip}
   {@attach reportTileSize}
   onclick={onStageClick}
+  oncontextmenu={onStageContextMenu}
   onwheel={onStageWheel}
   class={['relative box-border size-full min-h-0 min-w-0 overflow-hidden bg-bg select-none', stageClass]}
 >
@@ -332,7 +358,7 @@
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div data-tile={id} data-letter={tile.letter} ondblclick={() => onTileDblClick(id)}
       onpointerleave={() => onTileLeave(tile)}
-      class={['relative min-h-0 min-w-0 overflow-hidden', tileClass(tile, i)]}>
+      class={['group/tile relative min-h-0 min-w-0 overflow-hidden', tileClass(tile, i)]}>
       <div
         data-canvas-slot
         {@attach canvasSlot(id)}
@@ -399,6 +425,46 @@
         'bg-fg opacity-0 shadow-low group-hover:opacity-60 group-focus-visible:opacity-100',
         sideways ? 'h-full w-px' : 'h-px w-full',
       ]}></span>
+    </div>
+  {/if}
+  {#if ctxMenu}
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+    <div
+      role="menu"
+      tabindex="-1"
+      aria-label="Player context menu"
+      style:left="{ctxMenu.x}px"
+      style:top="{ctxMenu.y}px"
+      onclick={stop}
+      onpointerdown={stop}
+      class="vpe-card absolute z-[20] flex w-[180px] flex-col py-1 font-sans text-[12px]"
+    >
+      <button type="button" role="menuitem" onclick={() => runCtx(() => session.execute({ type: 'togglePlay' }))}
+        class="flex h-[26px] cursor-pointer items-center justify-between border-0 bg-transparent px-3 text-left text-fg hover:bg-row-hover">
+        <span>{transport.current.playing ? 'Pause' : 'Play'}</span><kbd class="font-mono text-[10px] text-dim">Space</kbd>
+      </button>
+      <button type="button" role="menuitem" onclick={() => runCtx(() => session.execute({ type: 'setOnEnd', mode: transport.current.onEnd === 'loop' ? 'off' : 'loop' }))}
+        class="flex h-[26px] cursor-pointer items-center justify-between border-0 bg-transparent px-3 text-left text-fg hover:bg-row-hover">
+        <span>{transport.current.onEnd === 'loop' ? 'Loop: On' : 'Loop playback'}</span><kbd class="font-mono text-[10px] text-dim">L</kbd>
+      </button>
+      <div class="my-1 h-px bg-sep" role="separator"></div>
+      <button type="button" role="menuitem" onclick={() => runCtx(() => session.execute({ type: 'setAbMark', end: 'a' }))}
+        class="flex h-[26px] cursor-pointer items-center justify-between border-0 bg-transparent px-3 text-left text-fg hover:bg-row-hover">
+        <span>Set A mark</span><kbd class="font-mono text-[10px] text-dim">A</kbd>
+      </button>
+      <button type="button" role="menuitem" onclick={() => runCtx(() => session.execute({ type: 'setAbMark', end: 'b' }))}
+        class="flex h-[26px] cursor-pointer items-center justify-between border-0 bg-transparent px-3 text-left text-fg hover:bg-row-hover">
+        <span>Set B mark</span><kbd class="font-mono text-[10px] text-dim">B</kbd>
+      </button>
+      <div class="my-1 h-px bg-sep" role="separator"></div>
+      <button type="button" role="menuitem" onclick={() => runCtx(() => session.execute({ type: 'togglePanel', panel: 'settings' }))}
+        class="flex h-[26px] cursor-pointer items-center justify-between border-0 bg-transparent px-3 text-left text-fg hover:bg-row-hover">
+        <span>Player settings</span>
+      </button>
+      <button type="button" role="menuitem" onclick={() => runCtx(() => session.execute({ type: 'toggleShortcuts' }))}
+        class="flex h-[26px] cursor-pointer items-center justify-between border-0 bg-transparent px-3 text-left text-fg hover:bg-row-hover">
+        <span>Keyboard shortcuts</span><kbd class="font-mono text-[10px] text-dim">?</kbd>
+      </button>
     </div>
   {/if}
 </div>

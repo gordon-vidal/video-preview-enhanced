@@ -184,13 +184,17 @@ describe('Stage pointer shortcuts', () => {
     expect(session.commands).toEqual<SessionCommand[]>([{ type: 'step', frames: 1 }, { type: 'step', frames: -1 }]);
   });
 
-  it('does not step on the wheel while playing', async () => {
+  it('adjusts volume on the wheel while playing instead of stepping', async () => {
     const { session, stage } = await mountStage({ tiles: 1 });
     session.apply({ type: 'play' });
     await tick();
     wheel(stage, 40);
     wheel(stage, -40);
-    expect(session.commands).toEqual([]);
+    expect(session.commands.filter((c) => c.type === 'step')).toEqual([]);
+    expect(session.commands.filter((c) => c.type === 'setVolume')).toEqual([
+      { type: 'setVolume', volume: 0.75 },
+      { type: 'setVolume', volume: 0.8 },
+    ]);
   });
 
   it('does not step on a pinch or Ctrl / Cmd + wheel while paused', async () => {
@@ -451,14 +455,14 @@ describe('Compare tile double-click and remove confirmation', () => {
     expect(stage.dataset['stage']).toBe('spotlight');
   });
 
-  it('a slower 330 ms Grid double-click still only spotlights without toggling play', async () => {
+  it('a 160 ms Grid double-click still only spotlights without toggling play', async () => {
     const { session, stage } = await mountStage({ tiles: 3, layout: 'grid' });
     const target = slot(stage, 'clip-1');
     target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
-    await new Promise((resolve) => setTimeout(resolve, 330));
+    await new Promise((resolve) => setTimeout(resolve, 160));
     target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 2 }));
     target.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, detail: 2 }));
-    await new Promise((resolve) => setTimeout(resolve, 550));
+    await new Promise((resolve) => setTimeout(resolve, 260));
     expect(session.commands).toEqual<SessionCommand[]>([{ type: 'toggleEnlarge', clipId: 'clip-1' }]);
   });
 
