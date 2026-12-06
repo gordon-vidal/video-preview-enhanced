@@ -1,3 +1,4 @@
+import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { MountLifetime } from '../../media/ui/ViewShell';
@@ -243,5 +244,49 @@ describe('mountSvelte', () => {
     expect(root.querySelectorAll('[data-player-bar]')).toHaveLength(1);
     handle.dispose();
     expect(root.childNodes).toHaveLength(0);
+  });
+
+  it('reports fresh tile sizes on Spotlight hero switch and canvas aspect-ratio change', async () => {
+    const { ctx, session, surfaces, reportTileSize } = context({ tiles: 3, layout: 'grid' });
+    const handle = mountSvelte(ctx);
+    session.execute({ type: 'toggleEnlarge', clipId: 'clip-0' });
+    await tick();
+    const before = reportTileSize.mock.lastCall![0]()!;
+    const bBefore = before.tiles!.find((t) => t.clipId === 'clip-1')!.h;
+
+    reportTileSize.mockClear();
+    session.execute({ type: 'toggleEnlarge', clipId: 'clip-1' });
+    await tick();
+    expect(reportTileSize).toHaveBeenCalled();
+    const bAfter = reportTileSize.mock.lastCall![0]()!.tiles!.find((t) => t.clipId === 'clip-1')!.h;
+    expect(bAfter).toBeGreaterThan(bBefore);
+
+    session.setTiles(1);
+    await tick();
+    const c = surfaces.canvasOf('clip-0')!;
+    c.width = 160;
+    c.height = 90;
+    await expect.poll(() => {
+      const r = reportTileSize.mock.lastCall![0]()!;
+      return r.w > r.h;
+    }).toBe(true);
+    reportTileSize.mockClear();
+    c.width = 90;
+    c.height = 160;
+    await expect.poll(() => reportTileSize.mock.calls.length).toBeGreaterThan(0);
+    const portrait = reportTileSize.mock.lastCall![0]()!;
+    expect(portrait.h).toBeGreaterThan(portrait.w);
+    handle.dispose();
+  });
+
+  it('forwards custom shortcut jump intervals through createSvelteMount', async () => {
+    const { ctx, session } = context({ tiles: 1 });
+    const handle = createSvelteMount({ jump: { arrow: 10, shift: 'frame', ctrl: 30 } })(ctx);
+    session.chromeState.value = { ...session.chromeState.value, overlay: 'shortcuts' };
+    await tick();
+    const text = page.getByRole('dialog', { name: 'Keyboard shortcuts' }).element().textContent!;
+    expect(text).toContain('Back / forward 10 s');
+    expect(text).toContain('Back / forward 30 s');
+    handle.dispose();
   });
 });

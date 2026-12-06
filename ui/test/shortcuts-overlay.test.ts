@@ -144,6 +144,16 @@ describe('ShortcutsOverlay', () => {
     expect(keys.dispatched).toEqual([]);
   });
 
+  it('sits above the message stack and still blocks player hotkeys if focus moves to body', async () => {
+    const { screen } = await mountOverlay();
+    const backdrop = screen.container.querySelector<HTMLElement>('[data-shortcuts-backdrop]')!;
+    const stack = screen.container.querySelector<HTMLElement>('[data-vpe-message-stack]')!;
+    expect(Number(getComputedStyle(backdrop).zIndex)).toBeGreaterThan(Number(getComputedStyle(stack).zIndex));
+    (document.activeElement as HTMLElement | null)?.blur();
+    await userEvent.keyboard('m');
+    expect(keys.dispatched).toEqual([]);
+  });
+
   it('names Cmd on macOS and Ctrl elsewhere', async () => {
     const mac = await mountOverlay('shortcuts', { mac: true });
     const macText = mac.screen.getByRole('dialog', { name: 'Keyboard shortcuts' }).element().textContent!;

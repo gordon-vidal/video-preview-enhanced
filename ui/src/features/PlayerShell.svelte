@@ -2,6 +2,7 @@
   import type { ClipSurfacePort } from '../lib/clock';
   import type { FolderRailSource } from '../lib/folder';
   import type { IPagePlatform, ISessionController } from '../lib/session';
+  import type { ShortcutJumps } from '../lib/shortcuts';
   import type { SubtitleControls } from '../lib/subtitles';
   import OverlayRoot from '../primitives/OverlayRoot.svelte';
   import ComparePanel from './ComparePanel.svelte';
@@ -22,9 +23,11 @@
     subtitles?: SubtitleControls;
     error?: LifecycleError | null;
     onAction?: (id: string) => void;
+    mac?: boolean;
+    jump?: ShortcutJumps;
   }
 
-  let { session, surfaces, platform, folder, subtitles, error = null, onAction }: Props = $props();
+  let { session, surfaces, platform, folder, subtitles, error = null, onAction, mac, jump }: Props = $props();
 </script>
 
 <OverlayRoot class="box-border flex size-full min-h-0 min-w-0 bg-bg font-sans text-fg">
@@ -40,7 +43,7 @@
       <PlayerBar {session} clock={surfaces.clock} />
     </div>
   </div>
-  <ShortcutsOverlay {session} />
+  <ShortcutsOverlay {session} {mac} {jump} />
   <NoticeBanner {session} />
   <Toast {session} />
 </OverlayRoot>

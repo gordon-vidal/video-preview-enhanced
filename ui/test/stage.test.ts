@@ -444,10 +444,21 @@ describe('Compare tile double-click and remove confirmation', () => {
   it('double-clicking a Grid tile only spotlights it: the clicks never play or pause', async () => {
     const { session, stage } = await mountStage({ tiles: 3, layout: 'grid' });
     await dbl(slot(stage, 'clip-1'));
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    await new Promise((resolve) => setTimeout(resolve, 550));
     expect(session.commands).toEqual<SessionCommand[]>([{ type: 'toggleEnlarge', clipId: 'clip-1' }]);
     await tick();
     expect(stage.dataset['stage']).toBe('spotlight');
+  });
+
+  it('a slower 330 ms Grid double-click still only spotlights without toggling play', async () => {
+    const { session, stage } = await mountStage({ tiles: 3, layout: 'grid' });
+    const target = slot(stage, 'clip-1');
+    target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+    await new Promise((resolve) => setTimeout(resolve, 330));
+    target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 2 }));
+    target.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, detail: 2 }));
+    await new Promise((resolve) => setTimeout(resolve, 550));
+    expect(session.commands).toEqual<SessionCommand[]>([{ type: 'toggleEnlarge', clipId: 'clip-1' }]);
   });
 
   it('double-clicking the Spotlight hero goes back to the grid without playing or pausing', async () => {

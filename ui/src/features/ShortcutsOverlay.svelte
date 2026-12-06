@@ -33,7 +33,22 @@
     const el = card;
     const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     el.focus({ preventScroll: true });
+    // Even if focus momentarily leaves the dialog (e.g. to body), keep player hotkeys blocked while modal is open.
+    const onWindowKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') return;
+      if (event.target instanceof Node && el.contains(event.target)) return;
+      event.stopPropagation();
+      if (event.key === '?') {
+        event.preventDefault();
+        close();
+      } else if (event.key === 'Tab') {
+        event.preventDefault();
+        el.focus({ preventScroll: true });
+      }
+    };
+    window.addEventListener('keydown', onWindowKey, { capture: true });
     return () => {
+      window.removeEventListener('keydown', onWindowKey, { capture: true });
       const now = document.activeElement;
       const lost = !now || now === document.body || el.contains(now);
       if (lost && before?.isConnected) before.focus({ preventScroll: true });
@@ -74,7 +89,7 @@
     ondblclick={stop}
     onpointerdown={stop}
     onwheel={stop}
-    class="absolute inset-0 z-[11] box-border flex items-center justify-center bg-[color-mix(in_srgb,var(--vpe-bg)_55%,transparent)] p-2"
+    class="absolute inset-0 z-[13] box-border flex items-center justify-center bg-[color-mix(in_srgb,var(--vpe-bg)_55%,transparent)] p-2"
   >
     <div
       bind:this={card}

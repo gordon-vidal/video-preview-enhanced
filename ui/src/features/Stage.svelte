@@ -67,8 +67,8 @@
     left: { grow: 'ArrowRight', shrink: 'ArrowLeft' },
     right: { grow: 'ArrowLeft', shrink: 'ArrowRight' },
   };
-  /** As media/ui/Stage.tsx: a Compare click waits this long for a double-click before it plays or pauses. */
-  const DBLCLICK_MS = 250;
+  /** Matches Chromium's native 500 ms dblclick window so a slow double-click never toggles play first. */
+  const DBLCLICK_MS = 500;
   const HERO_MIN = 0.1;
   const HERO_MAX = 0.9;
   const SPLIT_STEP = 0.01;
@@ -126,6 +126,8 @@
     return [];
   }
 
+  let canvasVersion = $state(0);
+
   /**
    * Lends the decoder's canvas to the slot. A decoder that restarts under the same clip brings a new canvas, so every
    * session or clock update asks again; the same element is left where it is.
@@ -133,6 +135,14 @@
   function canvasSlot(clipId: ClipId): Attachment<HTMLElement> {
     return (node) => {
       let shownCanvas: HTMLCanvasElement | null = null;
+      let sizeObserver: MutationObserver | null = null;
+      const watchCanvas = (canvas: HTMLCanvasElement | null): void => {
+        sizeObserver?.disconnect();
+        sizeObserver = null;
+        if (!canvas) return;
+        sizeObserver = new MutationObserver(() => { canvasVersion += 1; });
+        sizeObserver.observe(canvas, { attributes: true, attributeFilter: ['width', 'height'] });
+      };
       const off = $effect.root(() => {
         $effect(() => {
           void layout.current;
@@ -142,11 +152,15 @@
           if (canvas === shownCanvas) return;
           if (shownCanvas?.parentNode === node) shownCanvas.remove();
           shownCanvas = canvas;
+          watchCanvas(canvas);
           if (canvas && canvas.parentNode !== node) node.append(canvas);
+          canvasVersion += 1;
         });
       });
       return () => {
         off();
+        sizeObserver?.disconnect();
+        sizeObserver = null;
         if (shownCanvas?.parentNode === node) shownCanvas.remove();
         shownCanvas = null;
       };
@@ -266,7 +280,7 @@
     observer.observe(node);
     const off = $effect.root(() => {
       $effect(() => {
-        void [kind, count, zoom, pictureMode, hero, dockSide, rate, fastReport];
+        void [kind, count, heroId, canvasVersion, zoom, pictureMode, hero, dockSide, rate, fastReport];
         report();
       });
     });
@@ -276,11 +290,11 @@
     };
   };
 
-  function onStageClick(): void {
+  function onStageClick(event: MouseEvent): void {
     cancelClick();
     if (chrome.current.panel) session.execute({ type: 'closePanel' });
     else if (kind === 'single' || kind === 'split') session.execute({ type: 'togglePlay' });
-    else if (kind !== 'empty') {
+    else if (kind !== 'empty' && event.detail <= 1) {
       clickTimer = setTimeout(() => {
         clickTimer = null;
         session.execute({ type: 'togglePlay' });
