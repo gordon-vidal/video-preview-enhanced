@@ -40,8 +40,8 @@ Never run bare `node test/host/...`, layer 4 or two VS Code runs at once.
 
 - **Worktrees:** work in your own fresh worktree, branch `fix/<topic>` or `feat/<topic>` from `main`; never edit
   feature code in the root checkout or reuse another task's worktree. Clean up merged work with `node tools/gc-worktrees.js --apply`.
-- **No visible launches:** never open a visible VS Code or browser (`tools/hooks/block-visible-launch.js` enforces
-  it); layer 3 runs only through `test/vscode/`. Hand changes to humans with a runnable `review.cmd` / `review.sh`
+- **No visible launches:** never open a visible VS Code or browser (`tools/hooks/block-visible-launch.js` provides a
+  best-effort guard in Claude Code and Antigravity); layer 3 runs only through `test/vscode/`. Hand changes to humans with a runnable `review.cmd` / `review.sh`
   command for the exact branch (`--dirty`, scenario flags: [docs/REVIEW.md](docs/REVIEW.md)).
 - **Private stays private:** no personal data (e-mails, home paths, machine names, tokens), internal codenames or
   `.private-context/` content in tracked files, commits, PRs or issues. Plans and notes go in `.private-context/`

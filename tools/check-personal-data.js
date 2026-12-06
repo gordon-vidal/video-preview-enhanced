@@ -16,7 +16,7 @@ const PRIVATE_REFS = [
   { what: 'reference to private notes (use a public doc under docs/ or drop it)', re: /docs\/(?:notes|review)\//g,
     allow: ['AGENTS.md', 'tools/check-personal-data.js'] },
   { what: 'reference to .private-context/ outside the files that guard it', re: /\.private-context\b/g,
-    allow: ['AGENTS.md', 'CLAUDE.md', '.gitignore', '.vscodeignore', '.github/copilot-instructions.md', '.agents/', '.claude/',
+    allow: ['AGENTS.md', 'CLAUDE.md', '.gitignore', '.vscodeignore', '.github/copilot-instructions.md', '.agents/skills/', '.claude/skills/',
       'tools/check-personal-data.js'] },
   { what: 'old project name (say Video Preview Enhanced)', re: /\bFramewise\b/g, allow: ['tools/check-personal-data.js'] },
   { what: 'internal reviewer codename', re: /\bAstra\s*(?:review|#\d|1B|low|high)\b/gi, allow: ['tools/check-personal-data.js'] },
