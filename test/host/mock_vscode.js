@@ -8,6 +8,11 @@ const { configuration } = require('../../package.json').contributes;
 const defaults = new Map([configuration].flat().flatMap(({ properties }) =>
   Object.entries(properties).map(([key, spec]) => [key, spec.default])));
 
+// The extension looks for ffmpeg in this machine's usual folders (src/ts/ffmpeg-places.ts): CI's `choco install ffmpeg`
+// put one there and changed the setup list. Tests that want a found ffmpeg there set these themselves after this runs.
+const emptyMachine = require('fs').mkdtempSync(path.join(require('os').tmpdir(), 'vpe-no-places-'));
+for (const key of ['ProgramData', 'ProgramFiles', 'LOCALAPPDATA', 'USERPROFILE', 'SystemDrive']) process.env[key] = emptyMachine;
+
 function makeVscode(settings = {}) {
   class Uri {
     constructor(scheme, fsPath) {
