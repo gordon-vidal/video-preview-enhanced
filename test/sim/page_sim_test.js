@@ -75,11 +75,11 @@ test('timer owner: the first stack frame outside the harness, also in a checkout
     'Error',
     `    at G.setTimeout (${at('test/sim/page.js')}:226:40)`,
     `    at ${at('test/lib/virtual-clock.js')}:80:5`,
-    `    at toast (${at('media/controls.js')}:32:15)`,
+    `    at toast (${at('media/folder-rail.js')}:32:15)`,
   ].join('\n');
-  assert.strictEqual(ownerOf(stack), 'media/controls.js');
-  const spaced = 'Error\n    at toast (/home/x/My Projects/vpe/media/controls.js:32:15)\n    at /tmp/a b/c.js:1:2';
-  assert.ok(ownerOf(spaced).endsWith('My Projects/vpe/media/controls.js'), ownerOf(spaced));
+  assert.strictEqual(ownerOf(stack), 'media/folder-rail.js');
+  const spaced = 'Error\n    at toast (/home/x/My Projects/vpe/media/folder-rail.js:32:15)\n    at /tmp/a b/c.js:1:2';
+  assert.ok(ownerOf(spaced).endsWith('My Projects/vpe/media/folder-rail.js'), ownerOf(spaced));
   assert.ok(ownerOf('Error\n    at /tmp/a b/c.js:1:2').endsWith('a b/c.js'));
 });
 

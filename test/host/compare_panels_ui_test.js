@@ -1,7 +1,7 @@
 'use strict';
 // node test/run.js unit --grep compare_panels_ui: the Preact Compare panel and per-video page (media/ui/ComparePanels.tsx,
-// built into media/dist/webview-ui.js). They must render the DOM media/controls.js pages use (classes, roles, names) and
-// call the controller's actions; the Node fake DOM stands in for the browser.
+// built into media/dist/webview-ui.js). They must render the panel DOM of media/ui/PanelPrimitives.tsx (classes, roles, names)
+// and call the controller's actions; the Node fake DOM stands in for the browser.
 const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
@@ -17,12 +17,12 @@ const context = vm.createContext({
 });
 vm.runInContext(fs.readFileSync(BUNDLE, 'utf8'), context, { filename: 'webview-ui.js' });
 const UI = context.VpeWebviewUi;
-assert.strictEqual(typeof UI.renderComparePanel, 'function');
-assert.strictEqual(typeof UI.renderCompareVideoPanel, 'function');
+assert.strictEqual(typeof UI.ComparePanel, 'function');
+assert.strictEqual(typeof UI.CompareVideoPanel, 'function');
 
-const mount = (fn, props) => {
+const mount = (component, props) => {
   const host = dom.doc.createElement('div');
-  fn(host, props);
+  UI.render(UI.h(component, props), host);
   return host;
 };
 const all = (root, sel) => root.querySelectorAll(sel);
@@ -43,7 +43,7 @@ const byLabel = (root, label) => all(root, 'button').find((b) => b.getAttribute(
     onOpenVideo: rec('open'), onAdd: rec('add'), onCapture: rec('capture'), onLayout: rec('layout'),
     onSwap: rec('swap'), onSync: rec('sync'), onLeave: rec('leave'),
   };
-  const host = mount(UI.renderComparePanel, props);
+  const host = mount(UI.ComparePanel, props);
   assert.strictEqual(text(all(host, '.phead')[0]), 'Videos');
   assert.strictEqual(all(host, '.phead')[0].getAttribute('aria-hidden'), 'true');
   const rows = all(host, 'button.row.cvid');
@@ -94,7 +94,7 @@ const byLabel = (root, label) => all(root, 'button').find((b) => b.getAttribute(
   assert.strictEqual(all(host, '.sep').length, 2);
 
   // Rendering into the same container again updates it: one video leaves no Add, no layout rows, no Swap.
-  UI.renderComparePanel(host, { ...props, rows: [props.rows[0]], addValue: null, multi: false, showSwap: false });
+  UI.render(UI.h(UI.ComparePanel, { ...props, rows: [props.rows[0]], addValue: null, multi: false, showSwap: false }), host);
   assert.strictEqual(all(host, 'button.row.cvid').length, 1);
   assert.ok(!byLabel(host, 'Add video…') && !byLabel(host, 'Swap sides') && !byLabel(host, 'Leave compare, keep A'));
   assert.strictEqual(all(host, '.row.static').length, 0, 'no layout row with one video');
@@ -109,7 +109,7 @@ const byLabel = (root, label) => all(root, 'button').find((b) => b.getAttribute(
     onBack: rec('back'), onNudge: rec('nudge'), onUnit: rec('unit'), onReset: rec('reset'), onClock: rec('clock'),
     onSound: rec('sound'), onSwap: rec('swap'), onEnlarge: rec('enlarge'), onReplace: rec('replace'), onRemove: rec('remove'),
   };
-  const host = mount(UI.renderCompareVideoPanel, props);
+  const host = mount(UI.CompareVideoPanel, props);
   const head = host.querySelector('button.row.head');
   assert.strictEqual(head.getAttribute('aria-label'), 'Back from B two.mp4');
   assert.strictEqual(text(head.querySelector('.grow')), 'B two.mp4');
@@ -154,7 +154,7 @@ const byLabel = (root, label) => all(root, 'button').find((b) => b.getAttribute(
   }
 
   // No offset: no Reset; no audio track: a disabled row instead of the sound switch; no Swap with three videos.
-  const bare = mount(UI.renderCompareVideoPanel, { ...props, hasOffset: false, hasAudio: false, showSwap: false, enlargeLabel: 'Back to grid' });
+  const bare = mount(UI.CompareVideoPanel, { ...props, hasOffset: false, hasAudio: false, showSwap: false, enlargeLabel: 'Back to grid' });
   assert.strictEqual(bare.querySelector('button.link'), null);
   const none = byLabel(bare, 'No audio track in B');
   assert.strictEqual(none.getAttribute('aria-disabled'), 'true');
@@ -163,9 +163,9 @@ const byLabel = (root, label) => all(root, 'button').find((b) => b.getAttribute(
   assert.ok(byLabel(bare, 'Back to grid'));
 }
 
-{ // A click on a panel row never reaches the page behind the panel (controls.js btn()).
+{ // A click on a panel row never reaches the page behind the panel (PanelRow).
   let reached = 0;
-  const host = mount(UI.renderCompareVideoPanel, {
+  const host = mount(UI.CompareVideoPanel, {
     letter: 'A', name: 'x', offText: '0f', offLong: 'in step', unit: 'ms', hasOffset: false, clock: true, sound: false, hasAudio: true,
     showSwap: false, enlargeLabel: 'Enlarge tile', onBack() {}, onNudge() {}, onUnit() {}, onReset() {}, onClock() {}, onSound() {},
     onSwap() {}, onEnlarge() {}, onReplace() {}, onRemove() {},

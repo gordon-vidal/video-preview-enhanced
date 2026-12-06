@@ -903,7 +903,7 @@
     const { exactHost, pixelHost, xrayHost, scopesHost, chaptersOf, pictureClientRect } = tools;
     for (const toolHost of [scopesHost, pixelHost, xrayHost]) undo.add(() => toolHost.dispose());
     const audioTracks = pageModules.subs.create({ S, win, players, syncApi, toast, log, getUi, getAdapter });
-    const { soundIdNow, wrapControls } = audioTracks;
+    const { soundIdNow, wrapPanels } = audioTracks;
 
     const subsSession = () => /** @type {any} */ (ui && ui.parts ? ui.parts.subs : null);
     /** @param {any} p */
@@ -970,7 +970,8 @@
       ...tools,
     });
     undo.add(() => probes.dispose());
-    const uiWidgets = W('VpeControls') ? { ...widgets, VpeControls: wrapControls(W('VpeControls')) } : widgets;
+    const panels = W('VpeWebviewUi')?.PlayerPanels;
+    const uiWidgets = panels ? { ...widgets, VpePanels: wrapPanels(panels) } : widgets;
     const view = UiApi.mountDesktop({
       doc, win, stateApi: S, engine, host, transport, widgets: uiWidgets, initial,
       prefs: cfg.prefs, railCfg: cfg.rail || cfg.railCfg, platform, page: cfg.page,
@@ -1028,7 +1029,7 @@
           else streams.delete(id);
           if (ui) {
             ui.render();
-            audioTracks.refreshControls();
+            audioTracks.refreshPanels();
           }
         }
         if (m.type === 'exactFrame' && !(p && typeof p.onExactFrame === 'function')) {
@@ -1194,7 +1195,6 @@
       // Classic <script> top-level `const` widgets live in the global lexical scope, not on `window`.
       const browserWidgets = {
         VpeUi: typeof VpeUi !== 'undefined' ? VpeUi : undefined,
-        VpeControls: typeof VpeControls !== 'undefined' ? VpeControls : undefined,
         VpeFolderRail: typeof VpeFolderRail !== 'undefined' ? VpeFolderRail : undefined,
         VpeAbLoop: typeof VpeAbLoop !== 'undefined' ? VpeAbLoop : undefined,
         VpeAutoplay: typeof VpeAutoplay !== 'undefined' ? VpeAutoplay : undefined,

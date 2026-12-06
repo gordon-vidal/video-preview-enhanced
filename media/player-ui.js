@@ -336,7 +336,7 @@
    *   engine: EngineAdapter,
    *   host: HostAdapter,
    *   transport?: typeof import('./playback/transport'),
-   *   widgets?: { VpeControls?: any, VpeFolderRail?: any, VpeAbLoop?: any, VpeAutoplay?: any,
+   *   widgets?: { VpePanels?: any, VpeFolderRail?: any, VpeAbLoop?: any, VpeAutoplay?: any,
    *     VpeTime?: any, VpePicture?: any, VpeModes?: any, VpePlayerUiTiles?: any, VpePlayerUiInput?: any, CompareGrid?: any,
    *     VpePlayerUiTools?: any, VpePlayerUiLifecycle?: any, VpeReducedResNotice?: any, VpeSlowNotice?: any,
    *     VpeRangeDrag?: any },
@@ -370,11 +370,11 @@
     const doc = env.doc;
     const win = /** @type {any} */ (env.win || doc.defaultView || globalThis);
     const transport = /** @type {typeof import('./playback/transport')} */ (env.transport ?? win.VpePlayback?.transport);
-    const GLOBAL_WIDGETS = ['VpeUi', 'VpeControls', 'VpeFolderRail', 'VpeAbLoop', 'VpeAutoplay', 'VpeTime', 'VpePicture',
+    const GLOBAL_WIDGETS = ['VpeUi', 'VpeFolderRail', 'VpeAbLoop', 'VpeAutoplay', 'VpeTime', 'VpePicture',
       'VpeModes', 'VpePlayerUiTiles', 'VpePlayerUiInput', 'CompareGrid', 'VpePlayerUiTools', 'VpePlayerUiLifecycle',
       'VpeReducedResNotice', 'VpeSlowNotice', 'VpeRangeDrag', 'VpeSession', 'VpeWebviewUi'];
     const W = /** @type {any} */ ({ ...Object.fromEntries(GLOBAL_WIDGETS.map((k) => [k, win[k]])), ...(env.widgets || {}) });
-    for (const k of ['VpeUi', 'VpeControls', 'VpeFolderRail', 'VpeAbLoop', 'VpeAutoplay']) {
+    for (const k of ['VpeUi', 'VpeFolderRail', 'VpeAbLoop', 'VpeAutoplay']) {
       if (!W[k]) throw new Error(`player-ui: widget ${k} is missing`);
     }
     const session = env.session;
@@ -385,8 +385,8 @@
       throw new Error('player-ui: DesktopInputAdapter (media/dist/webview-ui.js) is required');
     }
     const UI = W.VpeWebviewUi;
-    const UI_PRIM = W.VpeUi;
-    const ICONS = UI_PRIM.ICONS;
+    const Panels = W.VpePanels || UI.PlayerPanels;
+    const ICONS = W.VpeUi.ICONS;
     const Tiles = W.VpePlayerUiTiles && W.CompareGrid ? W.VpePlayerUiTiles : null;
     const Grid = W.CompareGrid || null;
     const Input = W.VpePlayerUiInput || null;
@@ -988,83 +988,38 @@
     };
     let selId = /** @type {string | null} */ (null);
     const selected = () => { const t = tab(); return selId && t.tiles.includes(selId) ? selId : (t.clockId || t.tiles[0]); };
-    const switchRow = UI_PRIM.switchRow;
-    const segmentedRow = UI_PRIM.segmentedRow;
-    const preactPanels = () => {
-      const ui = /** @type {any} */ (globalThis).VpeWebviewUi;
-      return ui && typeof ui.renderComparePanel === 'function' ? ui : null;
-    };
-    const mountPanel = (/** @type {(c: Element, p: any) => void} */ renderFn, /** @type {any} */ props) => {
-      const host = doc.createElement('div');
-      renderFn(host, props);
-      const f = doc.createDocumentFragment();
-      while (host.firstChild) f.appendChild(host.firstChild);
-      return f;
-    };
     const cmpViews = {
       cmp: {
         label: 'Compare', button: 'cmp',
         render: (/** @type {any} */ _s, /** @type {any} */ k) => {
           const t = tab();
-          const preact = preactPanels();
-          if (preact) {
-            const multi = t.tiles.length >= 2;
-            const ui = multi ? S.deriveUi(t) : null;
-            return mountPanel(preact.renderComparePanel, {
-              rows: compareRows(S, t, engine.getClip).map((r) => {
-                const marks = [r.clock ? 'clock' : '', r.sound ? 'sound' : ''].filter(Boolean);
-                return {
-                  id: r.id, letter: r.letter, name: r.name,
-                  value: `${r.clock ? '⏱ ' : ''}${r.sound && !prefs.muted ? '🔊 ' : ''}${r.offText}`,
-                  ariaLabel: `${r.letter}: ${r.name}, offset ${r.offLong}${marks.length ? `, ${marks.map((m) => (m === 'clock' ? 'sets the clock' : 'sound on')).join(', ')}` : ''}`,
-                };
-              }),
-              addValue: t.tiles.length < t.maxVideos ? `${t.tiles.length} of ${t.maxVideos}` : null,
-              capture: t.capture,
-              multi,
-              layoutModes: t.tiles.length === 2 ? [['spotlight', 'Spotlight'], ['grid', 'Grid'], ['split', 'Split']] : [['spotlight', 'Spotlight'], ['grid', 'Equal Grid']],
-              layout: ui ? ui.effectiveLayout : '',
-              showSwap: t.tiles.length === 2,
-              syncMode: t.syncMode,
-              keepLetter: letterOf(t, t.clockId || t.tiles[0]),
-              onOpenVideo: (/** @type {string} */ id) => { selId = id; k.show('cmpVid'); },
-              onAdd: () => { k.close(false); act.pickVideo(); },
-              onCapture: () => { act.capture(); k.render(); },
-              onLayout: (/** @type {string} */ m) => { act.layout(m); k.render(); },
-              onSwap: () => { act.swap(); k.render(); },
-              onSync: () => { act.sync(); k.render(); },
-              onLeave: () => { k.close(false); act.leaveCompare(); },
-            });
-          }
-          const f = doc.createDocumentFragment();
-          f.appendChild(k.heading('Videos'));
-          for (const r of compareRows(S, t, engine.getClip)) {
-            const marks = [r.clock ? 'clock' : '', r.sound ? 'sound' : ''].filter(Boolean);
-            const b = k.btn('row cvid', r.name, () => { selId = r.id; k.show('cmpVid'); }, {
-              value: `${r.clock ? '⏱ ' : ''}${r.sound && !prefs.muted ? '🔊 ' : ''}${r.offText}`, chev: true,
-              aria: { 'aria-label': `${r.letter}: ${r.name}, offset ${r.offLong}${marks.length ? `, ${marks.map((m) => (m === 'clock' ? 'sets the clock' : 'sound on')).join(', ')}` : ''}` },
-            });
-            const ltr = k.el('span', 'ltr', r.letter);
-            ltr.setAttribute('aria-hidden', 'true');
-            b.insertBefore(ltr, b.firstChild);
-            f.appendChild(b);
-          }
-          if (t.tiles.length < t.maxVideos) {
-            f.appendChild(k.btn('row', 'Add video…', () => { k.close(false); act.pickVideo(); }, { icon: ICONS.plus, value: `${t.tiles.length} of ${t.maxVideos}` }));
-          }
-          f.appendChild(switchRow(k, 'Open new videos here', t.capture, () => { act.capture(); k.render(); }, { icon: ICONS.plus, kbd: 'Shift+D' }));
-          f.appendChild(k.el('div', 'sep'));
-          if (t.tiles.length >= 2) {
-            const ui = S.deriveUi(t);
-            const modes = t.tiles.length === 2 ? [['spotlight', 'Spotlight'], ['grid', 'Grid'], ['split', 'Split']] : [['spotlight', 'Spotlight'], ['grid', 'Equal Grid']];
-            f.appendChild(segmentedRow(k, 'Layout', modes, ui.effectiveLayout, (/** @type {string} */ m) => { act.layout(m); k.render(); }, 'Layout'));
-            if (t.tiles.length === 2) f.appendChild(k.btn('row', 'Swap sides', () => { act.swap(); k.render(); }, { icon: ICONS.swap, kbd: 'X' }));
-            f.appendChild(switchRow(k, 'Sync offsets on tiles', t.syncMode, () => { act.sync(); k.render(); }));
-            f.appendChild(k.el('div', 'sep'));
-            const keep = letterOf(t, t.clockId || t.tiles[0]);
-            f.appendChild(k.btn('row', 'Leave compare', () => { k.close(false); act.leaveCompare(); }, { icon: ICONS.leave, value: `keep ${keep}`, aria: { 'aria-label': `Leave compare, keep ${keep}` } }));
-          }
-          return f;
+          const multi = t.tiles.length >= 2;
+          const ui = multi ? S.deriveUi(t) : null;
+          return UI.h(UI.ComparePanel, {
+            rows: compareRows(S, t, engine.getClip).map((r) => {
+              const marks = [r.clock ? 'clock' : '', r.sound ? 'sound' : ''].filter(Boolean);
+              return {
+                id: r.id, letter: r.letter, name: r.name,
+                value: `${r.clock ? '⏱ ' : ''}${r.sound && !prefs.muted ? '🔊 ' : ''}${r.offText}`,
+                ariaLabel: `${r.letter}: ${r.name}, offset ${r.offLong}${marks.length ? `, ${marks.map((m) => (m === 'clock' ? 'sets the clock' : 'sound on')).join(', ')}` : ''}`,
+              };
+            }),
+            addValue: t.tiles.length < t.maxVideos ? `${t.tiles.length} of ${t.maxVideos}` : null,
+            capture: t.capture,
+            multi,
+            layoutModes: t.tiles.length === 2 ? [['spotlight', 'Spotlight'], ['grid', 'Grid'], ['split', 'Split']] : [['spotlight', 'Spotlight'], ['grid', 'Equal Grid']],
+            layout: ui ? ui.effectiveLayout : '',
+            showSwap: t.tiles.length === 2,
+            syncMode: t.syncMode,
+            keepLetter: letterOf(t, t.clockId || t.tiles[0]),
+            onOpenVideo: (/** @type {string} */ id) => { selId = id; k.show('cmpVid'); },
+            onAdd: () => { k.close(false); act.pickVideo(); },
+            onCapture: () => { act.capture(); k.render(); },
+            onLayout: (/** @type {string} */ m) => { act.layout(m); k.render(); },
+            onSwap: () => { act.swap(); k.render(); },
+            onSync: () => { act.sync(); k.render(); },
+            onLeave: () => { k.close(false); act.leaveCompare(); },
+          });
         },
       },
       cmpVid: {
@@ -1074,67 +1029,30 @@
           const t = tab();
           const id = selected();
           const r = compareRows(S, t, engine.getClip).find((x) => x.id === id) || compareRows(S, t, engine.getClip)[0];
-          const preact = preactPanels();
-          if (preact) {
-            return mountPanel(preact.renderCompareVideoPanel, {
-              letter: r.letter, name: r.name, offText: r.offText, offLong: r.offLong, unit: r.offset.unit,
-              hasOffset: !!r.offset.v, clock: r.clock, sound: r.sound, hasAudio: hasAudio(r.id),
-              showSwap: t.tiles.length === 2,
-              enlargeLabel: t.layout === 'spotlight' && t.spotlightId === r.id ? 'Back to grid' : 'Enlarge tile',
-              onBack: () => k.show('cmp'),
-              onNudge: (/** @type {number} */ dir) => { act.nudge(r.id, dir); k.render(); },
-              onUnit: (/** @type {string} */ u) => { act.offsetUnit(r.id, u); k.render(); },
-              onReset: () => { act.resetOffset(r.id); k.render(); },
-              onClock: () => { act.setClock(r.id); k.render(); },
-              onSound: () => { act.setSound(r.id); k.render(); },
-              onSwap: () => { act.swap(); k.render(); },
-              onEnlarge: () => { act.enlarge(r.id); k.render(); },
-              onReplace: () => { k.close(false); act.replace(r.id); },
-              onRemove: () => { k.show('cmp'); act.removeTile(r.id); },
-            });
-          }
-          const f = doc.createDocumentFragment();
-          f.appendChild(k.head(`${r.letter} ${r.name}`, 'cmp'));
-          f.appendChild(k.heading('Offset'));
-          const top = k.el('div', 'speedTop');
-          const minus = k.btn('big', null, () => { act.nudge(r.id, -1); k.render(); }, { aria: { 'aria-label': `${r.letter} earlier` } });
-          const plus = k.btn('big', null, () => { act.nudge(r.id, 1); k.render(); }, { aria: { 'aria-label': `${r.letter} later` } });
-          minus.textContent = '−';
-          plus.textContent = '+';
-          const readout = k.el('div', 'readout off', r.offText);
-          readout.setAttribute('aria-label', `Offset of ${r.letter}: ${r.offLong}`);
-          top.append(minus, readout, plus);
-          f.appendChild(top);
-          const unitRow = k.el('div', 'row static');
-          unitRow.appendChild(k.el('span', 'grow', 'Unit'));
-          const seg = k.el('div', 'seg');
-          seg.setAttribute('role', 'group');
-          seg.setAttribute('aria-label', `Offset unit of ${r.letter}`);
-          for (const [u, label] of [['frames', 'Frames'], ['ms', 'Time ms']]) {
-            seg.appendChild(k.btn('chip', label, () => { act.offsetUnit(r.id, u); k.render(); }, { aria: { 'aria-pressed': String(r.offset.unit === u) } }));
-          }
-          unitRow.appendChild(seg);
-          f.appendChild(unitRow);
-          if (r.offset.v) f.appendChild(k.btn('link', 'Reset offset', () => { act.resetOffset(r.id); k.render(); }, { aria: { 'aria-label': `Reset the offset of ${r.letter}` } }));
-          f.appendChild(k.el('div', 'sep'));
-          f.appendChild(switchRow(k, `${r.letter} sets the clock`, r.clock, () => { act.setClock(r.id); k.render(); }));
-          if (hasAudio(r.id)) f.appendChild(switchRow(k, `Sound from ${r.letter}`, r.sound, () => { act.setSound(r.id); k.render(); }));
-          else f.appendChild(k.btn('row', `No audio track in ${r.letter}`, () => {}, { aria: { 'aria-disabled': 'true' } }));
-          f.appendChild(k.el('div', 'sep'));
-          if (t.tiles.length === 2) f.appendChild(k.btn('row', 'Swap sides', () => { act.swap(); k.render(); }, { icon: ICONS.swap, kbd: 'X' }));
-          f.appendChild(k.btn('row', t.layout === 'spotlight' && t.spotlightId === r.id ? 'Back to grid' : 'Enlarge tile', () => { act.enlarge(r.id); k.render(); }));
-          f.appendChild(k.btn('row', 'Replace video…', () => { k.close(false); act.replace(r.id); }));
-          f.appendChild(k.btn('row', 'Remove from compare', () => { k.show('cmp'); act.removeTile(r.id); }, { icon: ICONS.close }));
-          return f;
+          return UI.h(UI.CompareVideoPanel, {
+            letter: r.letter, name: r.name, offText: r.offText, offLong: r.offLong, unit: r.offset.unit,
+            hasOffset: !!r.offset.v, clock: r.clock, sound: r.sound, hasAudio: hasAudio(r.id),
+            showSwap: t.tiles.length === 2,
+            enlargeLabel: t.layout === 'spotlight' && t.spotlightId === r.id ? 'Back to grid' : 'Enlarge tile',
+            onBack: () => k.show('cmp'),
+            onNudge: (/** @type {number} */ dir) => { act.nudge(r.id, dir); k.render(); },
+            onUnit: (/** @type {string} */ u) => { act.offsetUnit(r.id, u); k.render(); },
+            onReset: () => { act.resetOffset(r.id); k.render(); },
+            onClock: () => { act.setClock(r.id); k.render(); },
+            onSound: () => { act.setSound(r.id); k.render(); },
+            onSwap: () => { act.swap(); k.render(); },
+            onEnlarge: () => { act.enlarge(r.id); k.render(); },
+            onReplace: () => { k.close(false); act.replace(r.id); },
+            onRemove: () => { k.show('cmp'); act.removeTile(r.id); },
+          });
         },
       },
       subs: {
         label: 'Subtitles',
         render: (/** @type {any} */ _s, /** @type {any} */ k) => {
-          const ui = /** @type {any} */ (W.VpeWebviewUi);
           Promise.resolve().then(() => renderSubs());
-          if (!subs || !ui || typeof ui.renderSubtitlePanel !== 'function') return doc.createDocumentFragment();
-          return mountPanel(ui.renderSubtitlePanel, {
+          if (!subs) return null;
+          return UI.h(UI.SubtitlePanel, {
             mode: k.popover() ? 'popover' : 'page',
             view: subs.state.peek(),
             onBack: () => k.show('main'),
@@ -1166,8 +1084,10 @@
         tool('Codec X-ray', 'Codec X-ray', 'Shift+X', st.xray, () => insp.toggleXray()),
       ];
     };
-    controls = W.VpeControls.create({
+    controls = Panels.create({
       signal,
+      picture: W.VpePicture,
+      rangeDrag: W.VpeRangeDrag || /** @type {any} */ (globalThis).VpeRangeDrag || null,
       panel: need('panel'),
       sheet: need('sheet'),
       bar: barEl,

@@ -71,7 +71,6 @@ function withDomGlobals(dom, fn) {
 function realWidgets(extra = {}) {
   return {
     VpeUi: require('../../media/ui-primitives'),
-    VpeControls: require('../../media/controls'),
     VpeFolderRail: require('../../media/folder-rail'),
     VpeAbLoop: require('../../media/abloop'),
     VpeAutoplay: require('../../media/autoplay'),

@@ -154,7 +154,7 @@ assert.match(cmpStyles, /#cells\.dense \.pill:focus-visible \{ outline-color: va
   assert.match(html, /<input id="seek" type="range"[^>]*aria-label="Position"/);
   assert.match(html, /<input id="volume" class="range" type="range"[^>]*aria-label="Volume"/);
   assert.match(html, /<button id="time"[^>]*aria-label="Position"/);
-  assert.ok(html.indexOf('controls.js') > 0 && html.indexOf('controls.js') < html.indexOf('player-ui.js"'), 'controls.js loads before player-ui.js');
+  assert.ok(html.indexOf('dist/webview-ui.js') > 0 && html.indexOf('dist/webview-ui.js') < html.indexOf('player-ui.js"'), 'the panels (dist/webview-ui.js) load before player-ui.js');
   assert.ok(html.indexOf('modes.js') > 0 && html.indexOf('modes.js') < html.indexOf('player-ui.js"'), 'modes.js (ownsKey) loads before player-ui.js');
   assert.match(html, /<canvas id="canvas"[^>]*role="img" aria-label="Video"/);
   h.dispose();

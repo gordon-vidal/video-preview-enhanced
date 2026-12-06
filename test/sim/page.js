@@ -17,7 +17,6 @@ const { createFakeDecoderFactory } = require('./fake-decoder');
 
 const WIDGETS = {
   VpeUi: require('../../media/ui-primitives'),
-  VpeControls: require('../../media/controls'),
   VpeFolderRail: require('../../media/folder-rail'),
   VpeAbLoop: require('../../media/abloop'),
   VpeAutoplay: require('../../media/autoplay'),
@@ -94,7 +93,7 @@ function createPage(o) {
   const posted = [];
   let state = o.state;
   const vscode = { postMessage: (m) => posted.push(m), getState: () => state, setState: (s) => { state = s; } };
-  /** Timers set through the bare global setTimeout (widgets such as media/controls.js toasts). */
+  /** Timers set through the bare global setTimeout (widgets such as the media/ui/toast.ts toasts). */
   const globalTimers = new Map();
   /** Every listener before the page boots: what its dispose must give back. */
   const baseline = listenerCensus(dom);

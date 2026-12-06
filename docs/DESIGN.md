@@ -32,7 +32,7 @@ What exists today; build new UI from these first.
 | Notice (`#notice`) | `createNoticeController`, `media/player-ui-tools.js` | A decision or a lasting state: text, buttons below, × |
 | Stage pill (`#unmutePill`) | `src/bar.js`, `media/player.css` | A lasting state with one action, bottom centre |
 | Toast (`#toast`) | `toast()` in `media/player-ui.js` | A short confirmation of what the user just did |
-| ⚙ panel (`.panel`) | `media/controls.js` | Settings pages, rows, chips, switches, steppers |
+| ⚙ panel (`.panel`) | `PlayerPanels`, `media/ui/PlayerPanels.tsx`; rows in `media/ui/PanelPrimitives.tsx` | Settings pages, rows, chips, switches, steppers |
 | Menus (`#ctxmenu`, `#menu`, rail `.vpe-pop[role=menu]`) | `media/ui/PlayerMenu.ts`, `media/ui/TileMenu.ts`, `src/folder-rail-html.js` | Right-click, tile and rail menus |
 | Menu row (`.vpe-mi`, `.vpe-msep`) | `MenuItem` / `MenuSeparator`, `media/ui/FloatingMenu.tsx` | Every row of every menu: check column, label, shortcut |
 | Popover (`.vpe-pop`) | `media/folder-rail.js` and others | A small menu anchored to a button |
@@ -43,7 +43,7 @@ What exists today; build new UI from these first.
 | Error screen (`#overlay.error`) | `createOverlayController`, `media/player-ui-lifecycle.js` | A video that cannot play: a centered card, one main action |
 | Bar buttons (`#bar .ib`) | `src/bar.js` | Icon buttons in the control bar: 34 px square, transparent, hover fill; `.active` / `aria-pressed` for on. Their own block, not `.vpe-btn` |
 | Capsules (`#cmpGroup`, `#folderCap`) | `src/bar.js` | A quiet pill holding related bar buttons (Compare layouts, folder previous / next) |
-| Switch (`.panel .switch`) | `media/controls.js` | An on / off setting in the ⚙ panel |
+| Switch (`.panel .switch`) | `SwitchRow`, `media/ui/PanelPrimitives.tsx` | An on / off setting in the ⚙ panel |
 | Pills (`.pill`, `.sync-pill`) | `media/compare.css` | Compact labels and steppers on a tile (the stepper's round 19 px buttons are part of the pill) |
 | Tile buttons (`.tbtn`) | `media/compare.css` | Square icon buttons on a tile (Spotlight, remove, the keyboard reorder arrows) |
 

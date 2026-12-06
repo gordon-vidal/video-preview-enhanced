@@ -23,8 +23,6 @@
     expand: svg('<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>', 13, 2),
     collapse: svg('<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M10 14l-7 7"/>', 13, 2),
     close: svg('<path d="M6 6l12 12M18 6L6 18"/>', 12, 2.1),
-    plus: svg('<path d="M12 5v14M5 12h14"/>'),
-    leave: svg('<path d="M10 17l-5-5 5-5M5 12h11a4 4 0 0 1 4 4v3"/>'),
     info: svg('<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.6v.2"/>', 13, 2),
     sound: svg('<path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/>', 13, 1.9),
     muted: svg('<path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/>', 13, 1.9),
@@ -33,33 +31,7 @@
     down: svg('<path d="M6 10l6 6 6-6"/>', 14, 2),
   };
 
-  /**
-   * @param {any} k @param {string} label @param {boolean} on @param {() => void} run @param {any} [extra]
-   */
-  function switchRow(k, label, on, run, extra = {}) {
-    const b = k.btn('row', label, run, { ...extra, aria: { role: 'switch', 'aria-checked': String(on), ...(extra.aria || {}) } });
-    b.appendChild(k.sw(on));
-    return b;
-  }
-
-  /**
-   * @param {any} k @param {string} label @param {[string, string][]} options
-   * @param {string} current @param {(value: string) => void} onPick @param {string} [ariaLabel]
-   */
-  function segmentedRow(k, label, options, current, onPick, ariaLabel = label) {
-    const row = k.el('div', 'row static');
-    row.appendChild(k.el('span', 'grow', label));
-    const seg = k.el('div', 'seg');
-    seg.setAttribute('role', 'group');
-    seg.setAttribute('aria-label', ariaLabel);
-    for (const [value, text] of options) {
-      seg.appendChild(k.btn('chip', text, () => onPick(value), { aria: { 'aria-pressed': String(current === value) } }));
-    }
-    row.appendChild(seg);
-    return row;
-  }
-
-  const api = { svg, ICONS, switchRow, segmentedRow };
+  const api = { svg, ICONS };
   // checkJs: end
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

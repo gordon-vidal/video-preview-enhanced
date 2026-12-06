@@ -4,7 +4,7 @@ import { autoUpdate, computePosition, flip, offset, shift } from '@floating-ui/d
 
 export { h, render, signal, computed, effect, computePosition, flip, shift, offset, autoUpdate };
 export { showTopLayer, hideTopLayer, positionAtPoint, positionAnchored } from './floating';
-export { renderComparePanel, renderCompareVideoPanel } from './ComparePanels';
+export { ComparePanel, CompareVideoPanel } from './ComparePanels';
 export type { ComparePanelProps, CompareVideoPanelProps, CompareRowData, OffsetUnit } from './ComparePanels';
 export { renderTileOverlay } from './TileOverlay';
 export { FloatingMenu, MenuItem, MenuSeparator } from './FloatingMenu';
@@ -15,7 +15,7 @@ export type { TileMenuAction, TileMenuContext, TileMenuItem, TileMenuOptions } f
 export type { PlayerMenuAction, PlayerMenuItem, PlayerMenuOptions, PlayerMenuRow, PlayerMenuSnapshot, PlayerMenuState } from './PlayerMenu';
 export type { TileOverlayProps, TileOverlayIcons } from './TileOverlay';
 export { renderFolderRailList } from './FolderRailList';
-export { renderSubtitlePanel } from './SubtitlePanel';
+export { SubtitlePanel } from './SubtitlePanel';
 export type { SubtitlePanelProps } from './SubtitlePanel';
 export { createSubtitleOverlay } from './SubtitleOverlay';
 export type { SubtitleOverlay, SubtitleFrame, ClientRect, BitmapPixels } from './SubtitleOverlay';
@@ -49,4 +49,9 @@ export type {
 export { drawRangeButtons, drawRangeMarks, drawStepBadges, holdVolumeOpen } from './barReadouts';
 export type { RangeMarks } from './barReadouts';
 export { createPlayFlash, createToast } from './toast';
+export { PlayerPanels } from './PlayerPanels';
+export type {
+  PanelActions, PanelAudioTrack, PanelButtons, PanelKit, PanelPage, PanelState, PanelTool, PanelTranscode, PanelView, PictureNames,
+  PlayerPanelsOptions, RangeDragApi,
+} from './PlayerPanels';
 export type { Toast } from './toast';

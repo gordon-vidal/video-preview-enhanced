@@ -6,9 +6,8 @@ const { test, after } = require('node:test');
 after(() => finish('overlay characterization: all tests ran'));
 const { createDom, Element } = require('./fake-dom');
 const { unifiedHtml } = require('../../src/unified-html');
-const { PlayerMenu, TileMenu } = require('../../media/dist/webview-ui');
+const { PlayerMenu, PlayerPanels, TileMenu } = require('../../media/dist/webview-ui');
 const FolderRail = require('../../media/folder-rail');
-const Controls = require('../../media/controls');
 const RangeDrag = require('../../media/range-drag');
 
 function viewer(t) {
@@ -322,8 +321,11 @@ function controlsViewer(t) {
   const panel = $('panel');
   const buttons = { cog: $('cog'), rate: $('rate'), stepPrev: $('prevSize'), stepNext: $('nextSize') };
   const state = { rate: 1, stepSize: 1 };
-  const controls = Controls.create({
-    panel, buttons, sheet: $('sheet'), bar: $('bar'), get: () => state,
+  const life = new AbortController();
+  t.after(() => life.abort());
+  const controls = PlayerPanels.create({
+    panel, buttons, sheet: $('sheet'), bar: $('bar'), get: () => state, signal: life.signal,
+    picture: require('../../media/picture'), rangeDrag: RangeDrag,
     act: { stepSize: (value) => { state.stepSize = value; } },
   });
   function expect(label, opener) {

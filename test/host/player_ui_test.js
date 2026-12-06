@@ -4,7 +4,7 @@ const { finish } = require('../lib/finish');
 const { transport } = require('../../media/dist/playback-core');
 // Millisecond tests for the webview UI controller (media/player-ui.js): its pure helpers (keys, bar buttons, step
 // buttons, A–B pins, time readout, Picture size, context menu, Folder Rail, Spotlight splitter / Split Wipe divider),
-// the FakeHost protocol (tools/mockup/fake-host.js), and create() end to end over the REAL widgets (controls.js,
+// the FakeHost protocol (tools/mockup/fake-host.js), and create() end to end over the REAL widgets (media/ui panels,
 // folder-rail.js, ui/PlayerMenu.ts, abloop.js, autoplay.js, picture.js, modes.js) on a strict fake DOM parsed from the real
 // markup (test/host/fake-dom.js: unknown ids are null, closest() and parent-chain bubbling are real; no layout). The
 // last section checks the UI / state / engine boundary. Nothing decodes video. docs/TESTING.md "UI and gesture tests
@@ -359,7 +359,7 @@ const ROOT = path.join(__dirname, '..', '..');
   assert.throws(() => PUI.create(/** @type {any} */ ({
     doc: {}, stateApi: S, engine: createFakeEngine(), host: { post() {} },
     widgets: {
-      VpeUi: require('../../media/ui-primitives'), VpeControls: require('../../media/controls'),
+      VpeUi: require('../../media/ui-primitives'),
       VpeFolderRail: require('../../media/folder-rail'),
       VpeAbLoop: require('../../media/abloop'), VpeAutoplay: require('../../media/autoplay'),
     },
@@ -412,7 +412,6 @@ const menuPick = (ui, $, id) => {
 
 const realWidgets = () => ({
   VpeUi: require('../../media/ui-primitives'),
-  VpeControls: require('../../media/controls'),
   VpeFolderRail: require('../../media/folder-rail'),
   VpeAbLoop: require('../../media/abloop'),
   VpeAutoplay: require('../../media/autoplay'),
@@ -1201,7 +1200,6 @@ const withGlobals = (dom, fn) => {
     dom.win.Event = dom.FakeEvent;
     const RangeDrag = require('../../media/range-drag');
     withGlobals(dom, () => {
-      global.VpeRangeDrag = RangeDrag; // controls.js's speed slider uses the page global
       const widgets = { ...realWidgets(), VpeRangeDrag: RangeDrag };
       const engine = { ...createFakeEngine(), draw() {} };
       const host = createFakeHost({ clips: engine.clips });
@@ -1833,7 +1831,7 @@ for (const key of Object.keys(SCENARIOS)) {
   assert.ok(html.includes('data-src="tools/mockup/fake-host.js"'), `${key}: inlines the FakeHost`);
   assert.ok(html.includes('VpePlayerUi.mountDesktop('), `${key}: mounts the shared controller through the page's mount`);
   const harness = html.slice(html.lastIndexOf('<script>'));
-  for (const glue of ['VpeControls.create(', 'VpeFolderRail.create(', 'new PlayerMenu(', 'PlayerMenu({', 'S.togglePlay(', 'engine.draw(']) {
+  for (const glue of ['PlayerPanels.create(', 'new PlayerPanels(', 'VpeFolderRail.create(', 'new PlayerMenu(', 'PlayerMenu({', 'S.togglePlay(', 'engine.draw(']) {
     assert.ok(!harness.includes(glue), `${key}: harness has no duplicated wiring (${glue})`);
   }
 }
@@ -1879,7 +1877,7 @@ for (const key of Object.keys(SCENARIOS)) {
     ? uiFiles(`${dir}/${e.name}`) : /\.(?:jsx?|tsx?)$/.test(e.name) ? [`${dir}/${e.name}`] : []));
   const viewFiles = [
     ...fs.readdirSync(path.join(ROOT, 'media')).filter((f) => /^player-ui(?:-[\w-]+)?\.js$/.test(f)),
-    'controls.js', 'folder-rail.js', 'ui-primitives.js', ...uiFiles('ui'),
+    'folder-rail.js', 'ui-primitives.js', ...uiFiles('ui'),
   ];
   for (const f of ['player-ui.js', 'player-ui-lifecycle.js', 'ui/ViewShell.ts', 'ui/DesktopInputAdapter.ts']) {
     assert.ok(viewFiles.includes(f), `the check reads media/${f}`);
