@@ -10,7 +10,7 @@ export interface OverlayError {
 }
 
 export interface LifecycleOverlayOptions {
-  /** #overlay: renders inside it from the first status or error on, and gives its markup back at the end. */
+  /** #overlay: renders inside it from the first status or error on, and gives its markup and state back at the end. */
   readonly el: HTMLElement;
   readonly signal: AbortSignal;
   /** The host action of the error's button. */
@@ -58,7 +58,13 @@ export class LifecycleOverlay {
 
   constructor(private readonly o: LifecycleOverlayOptions) {
     this.island = new PageIsland(o.el);
-    o.signal.addEventListener('abort', () => this.island.dispose(), { once: true });
+    const { hidden } = o.el;
+    const error = o.el.classList.contains('error');
+    o.signal.addEventListener('abort', () => {
+      this.island.dispose();
+      o.el.hidden = hidden;
+      o.el.classList.toggle('error', error);
+    }, { once: true });
   }
 
   isShown(): boolean { return !this.o.el.hidden; }

@@ -117,6 +117,26 @@ test('the end of the mount gives the markup back and a pending action click chan
   assert.strictEqual(again.e.$('message').textContent, 'Remounted', 'a remount on the same markup renders again');
 });
 
+test('a remount on the same DOM starts from the page\'s overlay: shown with its opening text, and it takes the host\'s status', () => {
+  const PAGE = '<div id="overlay"><div id="message">Opening…</div><div id="hint"></div><button id="action" hidden></button></div>';
+  const { e, o, life } = overlayEnv({ markup: PAGE });
+  o.showError({ message: 'Bad', action: 'setupFfmpeg' });
+  o.hide();
+  life.abort();
+  const el = e.$('overlay');
+  assert.strictEqual(el.hidden, false, 'shown again, as the page markup was');
+  assert.ok(!el.classList.contains('error'), 'no error card');
+  assert.strictEqual(e.$('message').textContent, 'Opening…');
+  const life2 = new AbortController();
+  const o2 = new LifecycleOverlay({ el, signal: life2.signal, onAction: () => {} });
+  assert.strictEqual(o2.onHostMessage({ type: 'status', text: 'Connecting…' }), true);
+  assert.ok(o2.isShown());
+  assert.strictEqual(e.$('message').textContent, 'Connecting…', 'the host\'s status reaches the remounted overlay');
+  o2.showError({ message: 'Worse' });
+  life2.abort();
+  assert.ok(!el.classList.contains('error') && !el.hidden, 'given back as the page had it, again');
+});
+
 test('hide clears the overlay; the same text is announced again after it', () => {
   const { e, o, said } = overlayEnv();
   o.showError({ message: 'Bad', hint: 'h', action: 'setupFfmpeg' });

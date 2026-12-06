@@ -980,6 +980,20 @@ test('mount: play, dispose and boot again on the same page; one action per click
   });
 });
 
+test('mount: after a reboot the overlay shows the host\'s status again', () => {
+  withPage('remount-overlay', { clips: [clip('A', 30, 300)] }, (page) => {
+    page.open().settle();
+    const overlay = page.dom.$('overlay');
+    assert.strictEqual(overlay.hidden, true, 'the video plays: no overlay');
+    page.reboot();
+    assert.strictEqual(overlay.hidden, false, 'the next page starts from the page markup');
+    page.send({ type: 'status', text: 'Connecting…' });
+    assert.strictEqual(overlay.hidden, false);
+    assert.strictEqual(page.dom.$('message').textContent, 'Connecting…', 'the host\'s status shows');
+    page.dispose();
+  });
+});
+
 // ---- timing models: paused steps land on the named picture and the bar says it ----
 
 const TIMINGS = {
