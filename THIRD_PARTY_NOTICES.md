@@ -2,18 +2,24 @@
 
 Video Preview Enhanced is MIT-licensed (see `LICENSE`). It bundles third-party code in two
 places: a decode-only WebAssembly build of FFmpeg made with libav.js (LGPL, in `media/libav-vpe/`,
-see [What is bundled](#what-is-bundled)), and MIT-licensed webview UI libraries compiled into
+see [What is bundled](#what-is-bundled)), and MIT-licensed JavaScript libraries compiled into
 `media/dist/` (listed next). It also ships a few third-party pictures, clips and icons, credited
 further down. Everything else in the package is this project's own code under the MIT licence;
 `node_modules` is not shipped.
 
-## Webview UI libraries (bundled into `media/dist/webview-ui.js` and `media/dist/session-core.js`)
+## JavaScript libraries (bundled into `media/dist/`)
 
-`media/dist/webview-ui.js` is built by `npm run build:ui` from `media/ui/` and bundles the following
-MIT-licensed libraries (including their bundled transitive dependencies); `media/dist/session-core.js`
-(`npm run build:session`, from `media/session/`) bundles `@preact/signals-core` only. They are declared as
-`devDependencies` in `package.json` so `node_modules` is not shipped in the VSIX; their full
-upstream copyright notices and MIT licence texts are included below.
+`npm run build` compiles the following MIT-licensed libraries (including their bundled transitive
+dependencies) into the generated bundles in `media/dist/`:
+
+- `media/dist/webview-ui.js` (`npm run build:ui`, from `media/ui/`): Preact, Preact Signals and Floating UI.
+- `media/dist/session-core.js` and `media/dist/page-entry.js`: `@preact/signals-core`.
+- `media/dist/session-core.js`, `media/dist/platform-core.js` and `media/dist/wire-core.js` (`npm run build:session`
+  and `npm run build:platform`, from `media/session/`, `media/platform/` and `media/wire/`): `valibot`, which checks
+  the messages between the extension and its webviews.
+
+They are declared as `devDependencies` in `package.json` so `node_modules` is not shipped in the VSIX;
+their full upstream copyright notices and MIT licence texts are included below.
 
 | Package | Version | Licence | Source |
 |---|---|---|---|
@@ -23,6 +29,7 @@ upstream copyright notices and MIT licence texts are included below.
 | `@floating-ui/dom` | 1.8.0 | MIT | https://github.com/floating-ui/floating-ui |
 | `@floating-ui/core` | 1.8.0 | MIT | https://github.com/floating-ui/floating-ui |
 | `@floating-ui/utils` | 0.2.12 | MIT | https://github.com/floating-ui/floating-ui |
+| `valibot` | 1.5.0 | MIT | https://github.com/open-circle/valibot |
 
 ### Preact (`preact`)
 
@@ -99,6 +106,20 @@ FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
 COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+### Valibot (`valibot`)
+
+```
+MIT License
+
+Copyright (c) Fabian Hiller
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
 ## What is bundled
@@ -244,7 +265,7 @@ SOFTWARE.
 
 The extension has no runtime npm dependencies and ships no `node_modules`. Development and the UI
 build (`npm run build:ui`, `npm run verify:fast`) use `devDependencies` declared in `package.json`
-(`esbuild`, `typescript`, static-analysis tools, and the bundled webview UI libraries listed above).
+(`esbuild`, `typescript`, static-analysis tools, and the bundled JavaScript libraries listed above).
 The tests need ffmpeg on PATH for reference frames, and the real-VS-Code tests (`test/vscode/`)
 download a portable VS Code; neither is shipped. CI and publishing use `@vscode/vsce` and `ovsx`
 through `npx`, not as dependencies.

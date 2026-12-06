@@ -268,7 +268,7 @@ async function runLayerScript(script, args, lock) {
   return child.exitCode === 0;
 }
 
-const REQUIRED_DIST = ['bar-html.js', 'page-entry.js', 'platform-core.js', 'playback-core.js', 'session-core.js', 'webview-ui.js'];
+const REQUIRED_DIST = ['bar-html.js', 'page-entry.js', 'platform-core.js', 'playback-core.js', 'session-core.js', 'webview-ui.js', 'wire-core.js'];
 
 /** Builds untracked media/dist/ bundles on demand so fresh checkouts can run tests right after npm ci. */
 function ensureBuilt() {
