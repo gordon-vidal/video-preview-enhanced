@@ -386,6 +386,17 @@ test('an aborted mount leaves no live rows, no open menu and no captured pointer
   assert.equal(posted.length, n);
 });
 
+test('the test hook reads columns and Compare buttons off the rendered rows', (t) => {
+  const { $, ui, b, c } = listed(t);
+  rowOf($, b.id).querySelector('.r-col').remove();
+  rowOf($, c.id).querySelector('.r-cmp').remove();
+  const rows = ui.rail.snapshot().rows;
+  assert.equal(rows.find((r) => r.id === b.id).col, '', 'a missing cell reads empty');
+  assert.equal(rows.find((r) => r.id === c.id).cmp, '', 'a missing button reads empty');
+  rowOf($, b.id).remove();
+  assert.equal(ui.rail.snapshot().rows.some((r) => r.id === b.id), false, 'a missing row is not reported');
+});
+
 test('a page without the rail markup (a URL) has no rail, and Shift+N still asks the host for the next file', (t) => {
   const { $, doc, ui, messages } = viewer(t, { folder: false });
   assert.equal($('rail'), null);

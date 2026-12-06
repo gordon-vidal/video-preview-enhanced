@@ -163,16 +163,25 @@ export class FolderRailView {
       crumb: v.crumb, gen: v.gen,
       railRect: v.open ? rectOf(e.rail) : null,
       stageRect: rectOf(e.stage),
-      rows: this.rowsLive ? v.rows.map((r) => ({
-        id: r.id, name: r.name, kind: r.kind, col: r.col ?? '', active: r.active, inCompare: r.inCompare,
-        cmp: r.canCompare ? r.compareTitle : '',
-      })) : [],
+      rows: this.rowsLive ? this.renderedRows(v) : [],
       openTabIndex: e.openTab.tabIndex, capVisible: this.capVisible(), openTabRect: rectOf(e.openTab),
       cap: { hidden: e.cap.hidden, text: e.capCount.textContent ?? '' }, pos: e.pos.textContent ?? '', edgeNear: this.near,
       edgeHidden: e.edge.hidden, autoplay: e.endVal.textContent ?? '',
       hover: e.hover.hidden ? null : { name: e.hoverName.textContent ?? '', l1: e.hoverL1.textContent ?? '', l2: e.hoverL2.textContent ?? '' },
       menus: { column: !e.colMenu.hidden, autoplay: !e.endMenu.hidden },
     };
+  }
+
+  private renderedRows(v: RailState): FolderRailSnapshot['rows'] {
+    const byId = new Map(v.rows.map((r) => [r.id, r]));
+    return Array.from(this.el.list.querySelectorAll<HTMLElement>('.r-row')).flatMap((el) => {
+      const r = byId.get(el.getAttribute('data-id') ?? '');
+      if (!r) return [];
+      const name = el.querySelector('.r-name')?.textContent ?? '';
+      const col = el.querySelector('.r-col')?.textContent ?? '';
+      const cmp = el.querySelector<HTMLElement>('.r-cmp')?.title ?? '';
+      return [{ id: r.id, name, kind: r.kind, col, active: r.active, inCompare: r.inCompare, cmp }];
+    });
   }
 
   private setOpen(on: boolean, { focus = false, refocus = false }: { focus?: boolean; refocus?: boolean }): void {
