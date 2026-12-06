@@ -23,7 +23,8 @@ __export(coordinator_exports, {
   SHOWING_BUDGET_MS: () => SHOWING_BUDGET_MS,
   VsCodeNotificationPort: () => VsCodeNotificationPort,
   awaitToast: () => awaitToast,
-  realTimers: () => realTimers
+  realTimers: () => realTimers,
+  scaledTimers: () => scaledTimers
 });
 module.exports = __toCommonJS(coordinator_exports);
 const SHOWING_BUDGET_MS = 24e3;
@@ -35,6 +36,10 @@ const realTimers = {
     return { dispose: () => clearTimeout(handle) };
   }
 };
+function scaledTimers(speed) {
+  if (!(speed > 0) || speed === 1) return realTimers;
+  return { now: () => Date.now() * speed, after: (ms, run) => realTimers.after(ms / speed, run) };
+}
 class VsCodeNotificationPort {
   constructor(window) {
     this.window = window;
@@ -414,5 +419,6 @@ class NoticeCoordinator {
   SHOWING_BUDGET_MS,
   VsCodeNotificationPort,
   awaitToast,
-  realTimers
+  realTimers,
+  scaledTimers
 });

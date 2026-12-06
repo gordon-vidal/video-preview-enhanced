@@ -79,6 +79,11 @@ export const realTimers: NoticeTimers = {
   },
 };
 
+export function scaledTimers(speed: number): NoticeTimers {
+  if (!(speed > 0) || speed === 1) return realTimers;
+  return { now: () => Date.now() * speed, after: (ms, run) => realTimers.after(ms / speed, run) };
+}
+
 interface VsCodeWindow {
   showInformationMessage(text: string, ...items: string[]): PromiseLike<string | undefined>;
   showWarningMessage(text: string, ...items: string[]): PromiseLike<string | undefined>;
