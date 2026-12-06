@@ -524,6 +524,29 @@ const noop = () => {};
 const NO_SLOTS: Slots = { seek: noop, time: noop };
 const UNBOUND = Object.freeze({}) as Handlers;
 
+const hostNodesOf = new Map<string, ReadonlyMap<string, string>>();
+/** Every element with an id in the host's markup for this layout, and its tag: HostBar drawn off the page. */
+function hostNodes(doc: Document, layout: BarLayout): ReadonlyMap<string, string> {
+  const key = `${layout.canCompare}/${layout.folder}`;
+  let nodes = hostNodesOf.get(key);
+  if (!nodes) {
+    const box = doc.createElement('div');
+    render(<HostBar layout={layout} />, box);
+    const found = new Map<string, string>();
+    const walk = (el: Element) => {
+      for (const child of Array.from(el.children)) {
+        if (child.id) found.set(child.id, child.localName);
+        walk(child);
+      }
+    };
+    walk(box);
+    render(null, box);
+    nodes = found;
+    hostNodesOf.set(key, nodes);
+  }
+  return nodes;
+}
+
 // Read once per page: the variant is the host's, whatever an earlier mount left drawn.
 const layouts = new WeakMap<HTMLElement, BarLayout>();
 function layoutOf(root: HTMLElement): BarLayout {
@@ -568,7 +591,9 @@ export class PlayerBar {
     this.on = this.handlers();
     const find = <T extends HTMLElement = HTMLElement>(id: string) => this.find(id) as T;
     // Before the first paint: a page whose markup is not the bar's is refused, not repaired.
-    for (const id of Object.values(ELEMENT_IDS)) find(id);
+    for (const [id, tag] of hostNodes(o.root.ownerDocument, this.layout)) {
+      if (o.root.querySelector(`#${id}`)?.localName !== tag) throw new Error(`PlayerBar: #${id} is missing`);
+    }
     this.paint();
     this.el = Object.fromEntries(Object.entries(ELEMENT_IDS).map(([k, id]) => [k, find(id)])) as unknown as BarElements;
     const { signal } = this.lifetime;

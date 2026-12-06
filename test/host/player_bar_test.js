@@ -88,3 +88,34 @@ test('a dispose while a decoder is busy stops the seek row saying so', (t) => {
   bar.dispose();
   assert.equal(p.$('seekRow').classList.contains('seeking'), false);
 });
+
+test('a page whose bar markup lacks a node the bar draws is refused before anything changes', (t) => {
+  const { shape } = require('./bar-shape');
+  const cases = [
+    ['id="mute"', 'id="wrong"'], ['id="abA"', 'id="abX"'], ['id="tip"', 'id="tap"'],
+    ['<span id="dur">/ 0:00.000</span>', '<b id="dur">/ 0:00.000</b>'],
+  ];
+  for (const [from, to] of cases) {
+    const html = barHtml().replace(from, to);
+    assert.notEqual(html, barHtml(), from);
+    const p = page(t, html);
+    const before = shape(p.$('bar'));
+    const missing = /id="(\w+)"/.exec(from)[1];
+    assert.throws(() => p.mount(), new RegExp(`#${missing} is missing`), `${from} -> ${to}`);
+    assert.equal(shape(p.$('bar')), before, 'the markup is left as it was');
+  }
+});
+
+test('every variant of the host markup mounts and gives every listener back on dispose', (t) => {
+  const { listenerCensus } = require('./fake-dom');
+  for (const canCompare of [true, false]) {
+    for (const folder of [true, false]) {
+      const p = page(t, barHtml({ canCompare, folder }));
+      const before = listenerCensus(p);
+      const bar = p.mount();
+      bar.update(facts());
+      bar.dispose();
+      assert.deepEqual(listenerCensus(p), before, `compare ${canCompare}, folder ${folder}`);
+    }
+  }
+});
