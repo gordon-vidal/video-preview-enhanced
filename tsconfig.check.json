@@ -35,6 +35,7 @@
     "media/autoplay.js",
     "media/ui/DesktopInputAdapter.ts",
     "media/ui/input/clock.ts",
+    "media/ui/input/linkedSignal.ts",
     "media/ui/input/RateWheel.ts",
     "media/ui/input/RatioHandle.ts",
     "media/ui/input/SeekScrubGesture.ts",

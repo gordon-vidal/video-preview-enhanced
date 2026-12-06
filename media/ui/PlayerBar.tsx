@@ -626,7 +626,7 @@ export class PlayerBar {
         thumbnails?.leave(immediate);
       },
     });
-    this.scrub = o.input.bindBar({ seek, rate: this.el.rate, win: o.win },
+    this.scrub = o.input.bindBar({ seek, rate: this.el.rate, win: o.win, signal },
       { scrub: this.tip, rateWheel: (dir, fine) => actions.rateWheel(dir, fine) });
   }
 
@@ -643,11 +643,15 @@ export class PlayerBar {
       this.timeLeaf.patch({ time: frame.time, on: this.on, slot: this.slots.time });
       return;
     }
+    this.view = this.viewOf(facts, drag);
+    this.paint();
+  }
+
+  private viewOf(facts: BarFacts, drag: number | null): BarView {
     const view = barView(facts, drag, this.o.format, this.o.picture);
     // A hidden chip keeps the words it last showed, as the host's chip did.
     if (!view.chip.hidden) this.lastChip = view.chip;
-    this.view = view.chip.hidden ? { ...view, chip: { ...this.lastChip, hidden: true } } : view;
-    this.paint();
+    return view.chip.hidden ? { ...view, chip: { ...this.lastChip, hidden: true } } : view;
   }
 
   /** The panels' word on which opener's popover is open. */

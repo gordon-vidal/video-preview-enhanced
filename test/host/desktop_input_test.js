@@ -515,6 +515,28 @@ test('tile hover and right-click: the tile under the pointer, Split Wipe by the 
   assert.strictEqual(s.drag.hovered(), null, 'Split Wipe without geometry');
 });
 
+test('a bar binding also ends with the signal of the bar, while the adapter lives on', () => {
+  const dom = createDom('<div id="bar"><input id="seek" type="range" min="0" max="99"><div id="tip" hidden></div><button id="rate">1×</button></div>');
+  const { win, $, setRect } = dom;
+  setRect($('seek'), { left: 100, width: 400 });
+  const rates = [];
+  const tip = new SeekTip({ seek: $('seek'), tip: $('tip'), mapper: new SeekBarMapper(), getInfo: () => ({ frames: 100, fps: 25, duration: 4, formatTime: (t) => `${t}s` }) });
+  const input = new DesktopInputAdapter();
+  const before = listenerCensus(dom);
+  const life = new AbortController();
+  input.bindBar({ seek: $('seek'), rate: $('rate'), win, signal: life.signal }, { scrub: tip, rateWheel: (d) => rates.push(d) });
+  $('rate').fire('wheel', { deltaY: -100 });
+  life.abort();
+  $('rate').fire('wheel', { deltaY: -100 });
+  $('seek').fire('mousemove', { clientX: 300 });
+  assert.deepStrictEqual([rates, $('tip').hidden], [[1], true]);
+  assert.deepStrictEqual(diff(before, listenerCensus(dom)), [], 'every listener is given back');
+  input.bindBar({ seek: $('seek'), rate: $('rate'), win }, { scrub: tip, rateWheel: (d) => rates.push(d) });
+  $('rate').fire('wheel', { deltaY: -100 });
+  assert.deepStrictEqual(rates, [1, 1], 'the adapter binds again');
+  input.dispose();
+});
+
 test('dispose during a seek hover hides the tip and its picture', () => {
   const { seek, tip, s, input } = barSetup();
   seek.fire('mousemove', { clientX: 300 });

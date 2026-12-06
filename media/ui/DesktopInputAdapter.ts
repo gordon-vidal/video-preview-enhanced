@@ -4,6 +4,7 @@ import { RatioHandle, type RatioHandleSink } from './input/RatioHandle';
 import { SeekScrubGesture, type SeekScrubBinding, type SeekScrubSink } from './input/SeekScrubGesture';
 import { StageGestures, type StageGestureBinding, type StageGestureSink } from './input/StageGestures';
 import { TileGestures, type TileGestureBinding, type TileGestureSink } from './input/TileGestures';
+import { linkedSignal } from './input/linkedSignal';
 
 type KeyStroke = Pick<KeyboardEvent, 'key'> &
   Partial<Pick<KeyboardEvent, 'shiftKey' | 'ctrlKey' | 'metaKey' | 'altKey'>>;
@@ -79,6 +80,8 @@ export interface BarSurface {
   readonly rate?: HTMLElement | null;
   /** Gets the release of a scrub that ends off the bar. */
   readonly win: EventTarget;
+  /** The bar's own lifetime: the binding also ends with it, before the adapter is disposed. */
+  readonly signal?: AbortSignal;
 }
 
 export interface BarSink {
@@ -133,7 +136,7 @@ export class DesktopInputAdapter implements IInputAdapter {
   }
 
   bindBar(surface: BarSurface, sink: BarSink): SeekScrubBinding {
-    const signal = this.lifetime.signal;
+    const signal = surface.signal ? linkedSignal(this.lifetime.signal, surface.signal) : this.lifetime.signal;
     if (surface.rate && sink.rateWheel) new RateWheel(surface.rate, sink.rateWheel, signal);
     return new SeekScrubGesture(surface.seek, surface.win, sink.scrub, signal);
   }
