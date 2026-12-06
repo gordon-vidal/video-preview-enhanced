@@ -90,6 +90,7 @@ test('on an ended lifetime: a cleanup runs at once, and nothing is bound, schedu
   assert.equal(await life.guard(Promise.resolve(7)), DROPPED);
   assert.equal(await life.guard(Promise.reject(new Error('late'))), DROPPED, 'a late failure is dropped too');
   assert.equal(life.child().ended, true);
+  assert.equal(life.signal.aborted, true, 'a signal first asked for after the end is aborted');
 });
 
 test('a handle of 0 is cancelled: by its cancel, and by the end', () => {

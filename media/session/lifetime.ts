@@ -96,7 +96,8 @@ class Entry {
 
 /** One owner's lifetime over AbortController: everything registered here ends with it, newest first. */
 export class Lifetime implements ILifetime {
-  private readonly controller = new platform.AbortController();
+  // Made on first use: the session bundle runs in a realm without AbortController (session_controller_test bundles).
+  private controller: AbortControllerLike | null = null;
   private readonly entries = new Set<Entry>();
   private isEnded = false;
 
@@ -112,6 +113,10 @@ export class Lifetime implements ILifetime {
   }
 
   get signal(): LifetimeSignal {
+    if (!this.controller) {
+      this.controller = new platform.AbortController();
+      if (this.isEnded) this.controller.abort();
+    }
     return this.controller.signal;
   }
 
@@ -209,7 +214,8 @@ export class Lifetime implements ILifetime {
     const attempt = (step: () => void): void => {
       try { step(); } catch (error) { errors.push(error); }
     };
-    attempt(() => this.controller.abort());
+    const { controller } = this;
+    if (controller) attempt(() => controller.abort());
     // Nothing registers once ended (it runs at once), and an entry a cleanup cancelled is skipped.
     for (const entry of [...this.entries].reverse()) attempt(() => entry.run());
     if (errors.length === 1) throw errors[0];
