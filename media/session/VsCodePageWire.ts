@@ -83,7 +83,7 @@ function clipsOf(list: unknown, id: (c: Rec) => unknown): WireClip[] {
     const clipId = text(id(c));
     if (clipId === null || seen.has(clipId)) continue;
     seen.add(clipId);
-    const clip = plain(c, 'id') ?? {};
+    const clip: { [key: string]: unknown } = { ...plain(c, 'id') };
     for (const k of CLIP_NUMBERS) if (k in clip && !finite(clip[k])) delete clip[k];
     out.push({ clipId, label: text(own(c, 'label')), clip });
   }

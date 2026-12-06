@@ -183,14 +183,12 @@ export function tileMessageOf(message: unknown): TileMessage | null {
   const event = hostEventOf(message);
   if (!event || !isRec(message)) return null;
   const label = str(message['label']);
-  switch (event.type) {
-    case 'openVideo': return {
-      type: 'openVideo', event, label, replace: message['replace'] === true, forceNewTab: message['forceNewTab'] === true,
-    };
-    case 'replaceTile': return { type: 'replaceTile', event, label };
-    case 'removeVideo': return { type: 'removeVideo', event };
-    default: return null;
+  if (event.type === 'openVideo') {
+    return { type: 'openVideo', event, label, replace: message['replace'] === true, forceNewTab: message['forceNewTab'] === true };
   }
+  if (event.type === 'replaceTile') return { type: 'replaceTile', event, label };
+  if (event.type === 'removeVideo') return { type: 'removeVideo', event };
+  return null;
 }
 
 export function wireMessageOf(command: HostCommand): WireMessage {
