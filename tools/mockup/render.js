@@ -424,7 +424,8 @@ ${inlinedScripts}
     audio: Session.pageAudioOf(engine), scheduler: Session.pageSchedulerOf(window),
   });
   const platform$ = globalThis.VpeFakePlatform.createFakePlatform({
-    send: (m) => host.post(m), clipboard: new Session.BrowserImageClipboard(window),
+    send: (m) => host.post(m),
+    clipboard: Session.BrowserImageClipboard.offeredBy(window) ? new Session.BrowserImageClipboard(window) : null,
   });
   const view$ = globalThis.VpePlayerUi.mountDesktop({
     doc: document,

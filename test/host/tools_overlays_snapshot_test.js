@@ -17,18 +17,26 @@ const { stageMarkupHtml } = require('../../tools/mockup/render');
 const VpePlayerUi = require('../../media/player-ui');
 const { createFakeEngine } = require('../../tools/mockup/fake-engine');
 const { createFakeHost } = require('../../tools/mockup/fake-host');
+const { createFakePlatform } = require('../../tools/mockup/fake-platform');
 const { createPageSession } = require('./fakes/page-session');
 const { widgets } = require('./unified-page-fixture');
 
 const SNAPSHOT = path.join(__dirname, 'fixtures', 'tools-overlays.snapshot.json');
 
-/** `mockup`: the mock-up harness's own stage markup (tools/mockup/render.js) instead of the production page's. */
-function viewer(t, tiles, { mockup = false } = {}) {
+/**
+ * `mockup`: the mock-up harness's own stage markup and fake platform (tools/mockup/render.js) instead of the production
+ * page's. `clipboard`: the window's navigator.clipboard, present from the start as in a webview.
+ */
+function viewer(t, tiles, { mockup = false, clipboard = null } = {}) {
   const html = unifiedHtml({
     cspSource: 'csp:', uri: (file) => 'u/' + file, base: 'b', loader: 'l.js', nonce: 'N', cfg: {}, folder: true,
   });
   const dom = createDom(mockup ? stageMarkupHtml() : /<body[^>]*>([^]*)<\/body>/.exec(html)[1]);
   const { doc, win, $, setRect } = dom;
+  if (clipboard) {
+    win.ClipboardItem = class { constructor(items) { this.types = Object.keys(items); } };
+    win.navigator = { ...(win.navigator || {}), clipboard };
+  }
   setRect(doc.documentElement, { width: 1024, height: 768 });
   setRect($('stage'), { width: 680, height: 370 });
   setRect($('bar'), { left: 0, top: 640, width: 1024, height: 48 });
@@ -63,7 +71,9 @@ function viewer(t, tiles, { mockup = false } = {}) {
   };
   const host = createFakeHost({ clips: engine.clips });
   session = createPageSession({ host, engine, win });
-  platform = new Session.VsCodePagePlatform({ port: { post: (m) => host.post(m) }, timers: win, win });
+  platform = mockup
+    ? createFakePlatform({ send: (m) => host.post(m), clipboard: Session.BrowserImageClipboard.offeredBy(win) ? new Session.BrowserImageClipboard(win) : null })
+    : new Session.VsCodePagePlatform({ port: { post: (m) => host.post(m) }, timers: win, win });
   ui = VpePlayerUi.create({
     transport, doc, win, engine, host, widgets: widgets(), stateApi: require('../../media/player-state'), session, platform,
     initial: { tiles, layout: 'grid' }, prefs: { muted: false }, tickMs: 0,
@@ -269,8 +279,16 @@ async function record(t) {
     out['inspect/modifiers-ignored'] = tools();
   }
   {
-    const v = viewer(t, ['clip-0']);
-    const { doc, win } = v;
+    const written = [];
+    let allowed = false;
+    const clipboard = {
+      write: async (items) => {
+        if (!allowed) throw new Error('NotAllowedError');
+        written.push(items.map((i) => i.types));
+      },
+    };
+    const v = viewer(t, ['clip-0'], { clipboard });
+    const { doc } = v;
     const cap = () => ({ toasts: v.toasts(), wire: v.wire() });
     v.ui.dispatch('seek', 48);
     key(doc, 't');
@@ -282,10 +300,8 @@ async function record(t) {
     out['capture/save'] = cap();
     key(doc, 'c', { ctrlKey: true });
     await flush();
-    out['capture/copy-without-clipboard'] = cap();
-    const written = [];
-    win.ClipboardItem = class { constructor(items) { this.types = Object.keys(items); } };
-    win.navigator = { ...(win.navigator || {}), clipboard: { write: async (items) => { written.push(items.map((i) => i.types)); } } };
+    out['capture/copy-refused'] = cap();
+    allowed = true;
     key(doc, 'c', { ctrlKey: true });
     await flush();
     out['capture/copy'] = { ...cap(), written };

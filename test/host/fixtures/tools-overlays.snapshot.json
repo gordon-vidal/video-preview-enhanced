@@ -543,7 +543,7 @@
    }
   ]
  },
- "capture/copy-without-clipboard": {
+ "capture/copy-refused": {
   "toasts": [
    "Copy not allowed here; saving instead",
    "Save frame as PNG… (mock)"
