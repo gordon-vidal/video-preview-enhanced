@@ -35,10 +35,26 @@ module.exports = {
     {
       name: 'views-no-vscode-host-impl',
       comment: 'media/ui/ views must run on any shell: no VS Code host implementations (session VsCode*.ts, platform '
-        + 'vscode-*.ts). Views get the host through the session and platform interfaces.',
+        + 'vscode-*.ts, or the platform barrel that exports them). Views get the host through the session and platform '
+        + 'interfaces.',
       severity: 'error',
       from: { path: '^media/ui/' },
-      to: { path: '^media/(?:session/VsCode[^/]*|platform/vscode-[^/]*)\\.ts$' },
+      to: { path: '^media/(?:session/VsCode[^/]*|platform/(?:vscode-[^/]*|index))\\.ts$' },
+    },
+    {
+      name: 'views-no-composition-root',
+      comment: 'media/page/ is the composition root: it builds the port, platform and session and mounts the view '
+        + 'through media/ui/view-mount.ts. Views get all of it through PageViewContext, never by importing the root.',
+      severity: 'error',
+      from: { path: '^media/ui/' },
+      to: { path: '^media/page/' },
+    },
+    {
+      name: 'cores-no-composition-root',
+      comment: 'The session, platform and playback cores do not know the page that wires them.',
+      severity: 'error',
+      from: { path: '^media/(?:session|platform|playback)/' },
+      to: { path: '^media/page/' },
     },
     {
       name: 'platform-generic-no-vscode-impl',
