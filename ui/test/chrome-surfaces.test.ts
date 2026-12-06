@@ -1,0 +1,189 @@
+import { tick } from 'svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
+import { render } from 'vitest-browser-svelte';
+import Toast from '../src/features/Toast.svelte';
+import ButtonHarness from './fixtures/ButtonHarness.svelte';
+import ChromeHarness from './fixtures/ChromeHarness.svelte';
+import { fakeSession, type FakeOptions } from './fixtures/fakeSession';
+import { bindPlayerKeys, type KeyRouting } from './fixtures/keyRouting';
+
+const NOTICE = {
+  id: 'ffmpeg', priority: 'warning' as const, text: 'This video needs ffmpeg to play.',
+  actions: [{ id: 'setup', label: 'Set up ffmpeg' }, { id: 'settings', label: 'Settings' }], dismissible: true,
+};
+
+async function mountChrome(options: FakeOptions, extra: Record<string, unknown> = {}) {
+  const session = fakeSession(options);
+  const screen = await render(ChromeHarness, { session, ...extra });
+  return { session, screen };
+}
+
+describe('Button', () => {
+  let keys: KeyRouting;
+  beforeEach(() => { keys = bindPlayerKeys(); });
+  afterEach(() => keys.dispose());
+
+  it('is 24px on the picture and 28px in panels, with 4px corners and 12px text', async () => {
+    const screen = await render(ButtonHarness, {});
+    const height = (name: string) => screen.getByRole('button', { name }).element().getBoundingClientRect().height;
+    expect(height('Set up ffmpeg')).toBe(24);
+    expect(height('Later')).toBe(24);
+    expect(height('Exit compare')).toBe(28);
+    const style = getComputedStyle(screen.getByRole('button', { name: 'Later' }).element());
+    expect(style.borderTopLeftRadius).toBe('4px');
+    expect(style.fontSize).toBe('12px');
+  });
+
+  it('fills only the primary button with the VS Code button colour', async () => {
+    const screen = await render(ButtonHarness, {});
+    const blue = getComputedStyle(screen.getByTestId('button-probe').element()).backgroundColor;
+    const blueFg = getComputedStyle(screen.getByTestId('button-fg-probe').element()).backgroundColor;
+    const main = getComputedStyle(screen.getByRole('button', { name: 'Set up ffmpeg' }).element());
+    const later = getComputedStyle(screen.getByRole('button', { name: 'Later' }).element());
+    expect(main.backgroundColor).toBe(blue);
+    expect(main.color).toBe(blueFg);
+    expect(later.backgroundColor).not.toBe(blue);
+    expect(later.backgroundColor).toBe('rgba(0, 0, 0, 0)');
+    expect(later.borderTopWidth).toBe('1px');
+  });
+
+  it('shows a 1px focus-colour ring on keyboard focus', async () => {
+    const screen = await render(ButtonHarness, {});
+    await userEvent.tab();
+    const main = screen.getByRole('button', { name: 'Set up ffmpeg' });
+    await expect.element(main).toHaveFocus();
+    const style = getComputedStyle(main.element());
+    expect(style.outlineStyle).toBe('solid');
+    expect(style.outlineWidth).toBe('1px');
+  });
+
+  it('keeps Space and Enter local: they press the button and never reach the player', async () => {
+    const onPress = vi.fn();
+    const screen = await render(ButtonHarness, { onPress });
+    (screen.getByRole('button', { name: 'Later' }).element() as HTMLElement).focus();
+    await userEvent.keyboard('{Enter}{Space}');
+    expect(onPress.mock.calls).toEqual([['later'], ['later']]);
+    expect(keys.dispatched).toEqual([]);
+    expect(keys.reachedDocument).toEqual([]);
+    await userEvent.keyboard('m');
+    expect(keys.dispatched).toEqual(['mute']);
+  });
+});
+
+describe('NoticeBanner', () => {
+  it('renders nothing without a notice', async () => {
+    const { screen } = await mountChrome({});
+    expect(screen.container.querySelector('[data-notice]')).toBeNull();
+  });
+
+  it('shows the text, a filled main action, outlined others and × that dismisses', async () => {
+    const { session, screen } = await mountChrome({ notices: [NOTICE] });
+    const card = screen.container.querySelector<HTMLElement>('[data-notice="ffmpeg"]')!;
+    await expect.element(screen.getByText(NOTICE.text)).toBeVisible();
+    const style = getComputedStyle(card);
+    expect(style.fontSize).toBe('12px');
+    expect(style.lineHeight).toBe(`${12 * 1.45}px`);
+    expect(style.boxShadow).toContain('16px');
+    expect(card.querySelector('svg:not(button svg)')).toBeNull();
+    const main = screen.getByRole('button', { name: 'Set up ffmpeg' });
+    const second = screen.getByRole('button', { name: 'Settings' });
+    await expect.element(main).toHaveAttribute('data-variant', 'primary');
+    await expect.element(second).toHaveAttribute('data-variant', 'secondary');
+    expect(main.element().getBoundingClientRect().height).toBe(24);
+
+    await second.click();
+    expect(session.commands).toEqual([{ type: 'noticeAction', id: 'ffmpeg', actionId: 'settings' }]);
+    await expect.poll(() => screen.container.querySelector('[data-notice]')).toBeNull();
+  });
+
+  it('dismisses through the session with ×', async () => {
+    const { session, screen } = await mountChrome({ notices: [NOTICE] });
+    await screen.getByRole('button', { name: 'Dismiss' }).click();
+    expect(session.commands).toEqual([{ type: 'dismissNotice', id: 'ffmpeg' }]);
+  });
+
+  it('has no × when the notice is not dismissible, and no filled button without a main action', async () => {
+    const { screen } = await mountChrome({ notices: [{ ...NOTICE, dismissible: false }] }, { mainAction: false });
+    expect(screen.container.querySelector('[aria-label="Dismiss"]')).toBeNull();
+    await expect.element(screen.getByRole('button', { name: 'Set up ffmpeg' })).toHaveAttribute('data-variant', 'secondary');
+  });
+
+  it('keeps clicks on the card from reaching the stage while its buttons still work', async () => {
+    const { session, screen } = await mountChrome({ notices: [NOTICE] });
+    const stage = vi.fn();
+    document.body.addEventListener('click', stage);
+    try {
+      await screen.getByText(NOTICE.text).click();
+      await screen.getByRole('button', { name: 'Set up ffmpeg' }).click();
+      expect(stage).not.toHaveBeenCalled();
+      expect(session.commands).toEqual([{ type: 'noticeAction', id: 'ffmpeg', actionId: 'setup' }]);
+    } finally {
+      document.body.removeEventListener('click', stage);
+    }
+  });
+});
+
+describe('Toast', () => {
+  it('is a polite status card that ignores the pointer', async () => {
+    const { screen, session } = await mountChrome({ toast: 'Loop on' });
+    const status = screen.getByRole('status').filter({ hasText: 'Loop on' });
+    await expect.element(status).toHaveAttribute('aria-live', 'polite');
+    const card = status.element().querySelector<HTMLElement>('[data-toast]')!;
+    expect(getComputedStyle(status.element()).pointerEvents).toBe('none');
+    expect(getComputedStyle(card).fontSize).toBe('12px');
+    expect(getComputedStyle(card).boxShadow).toContain('16px');
+
+    session.chromeState.value = { ...session.chromeState.value, toast: null };
+    await tick();
+    expect(screen.container.querySelector('[data-toast]')).toBeNull();
+  });
+
+  it('takes its text as a prop without a session', async () => {
+    const screen = await render(Toast, { text: 'Copied' });
+    await expect.element(screen.getByRole('status')).toHaveTextContent('Copied');
+    await screen.rerender({ text: null });
+    expect(screen.container.querySelector('[data-toast]')).toBeNull();
+  });
+});
+
+describe('LifecycleOverlay', () => {
+  it('shows a quiet loading ring with the status line while the session loads', async () => {
+    const { screen, session } = await mountChrome({ loading: true });
+    const loading = screen.container.querySelector<HTMLElement>('[data-lifecycle="loading"]')!;
+    expect(loading).not.toBeNull();
+    expect(loading.getAttribute('aria-label')).toBe('Opening clip-0.mp4');
+    expect(getComputedStyle(loading).pointerEvents).toBe('none');
+    session.transportState.value = { ...session.transportState.value, loading: [] };
+    await tick();
+    expect(screen.container.querySelector('[data-lifecycle]')).toBeNull();
+  });
+
+  it('replaces loading with a centred error card and one main action', async () => {
+    const onAction = vi.fn();
+    const error = {
+      message: 'This video cannot play here.', detail: 'HEVC needs ffmpeg.',
+      action: { id: 'setupFfmpeg', label: 'Set up ffmpeg' }, secondary: [{ id: 'reopen', label: 'Open with…' }],
+    };
+    const { screen } = await mountChrome({ loading: true }, { error, onAction });
+    expect(screen.container.querySelector('[data-lifecycle="loading"]')).toBeNull();
+    const card = screen.getByRole('alert');
+    const text = card.element().textContent ?? '';
+    expect(text).toContain('This video cannot play here.');
+    expect(text).toContain('HEVC needs ffmpeg.');
+    expect(getComputedStyle(card.element()).boxShadow).toContain('30px');
+    const player = screen.getByTestId('player').element().getBoundingClientRect();
+    const box = card.element().getBoundingClientRect();
+    expect(Math.abs((box.left + box.right) / 2 - (player.left + player.right) / 2)).toBeLessThan(1);
+    expect(Math.abs((box.top + box.bottom) / 2 - (player.top + player.bottom) / 2)).toBeLessThan(1);
+
+    const main = screen.getByRole('button', { name: 'Set up ffmpeg' });
+    await expect.element(main).toHaveAttribute('data-variant', 'primary');
+    await expect.element(screen.getByRole('button', { name: 'Open with…' })).toHaveAttribute('data-variant', 'secondary');
+    await main.click();
+    await expect.element(main).toBeDisabled();
+    await main.click({ force: true });
+    await screen.getByRole('button', { name: 'Open with…' }).click();
+    expect(onAction.mock.calls).toEqual([['setupFfmpeg'], ['reopen']]);
+  });
+});

@@ -1,6 +1,8 @@
 import { signal, type Signal } from '@preact/signals-core';
 import type { PlaybackClockSnapshot } from '../../src/lib/clock';
-import type { ChromeView, ISessionController, LayoutMode, LayoutView, SessionCommand, TransportView } from '../../src/lib/session';
+import type {
+  ChromeView, ISessionController, LayoutMode, LayoutView, NoticeSpec, OnEndMode, PictureMode, SessionCommand, TransportView,
+} from '../../src/lib/session';
 
 export interface FakeSession extends ISessionController {
   readonly commands: SessionCommand[];
@@ -17,6 +19,14 @@ export interface FakeOptions {
   readonly audioBlocked?: boolean;
   readonly muted?: boolean;
   readonly ab?: TransportView['ab'];
+  readonly liveTranscode?: boolean;
+  readonly nextInFolder?: boolean;
+  readonly panel?: 'settings' | 'compare' | null;
+  readonly notices?: readonly NoticeSpec[];
+  readonly toast?: string | null;
+  readonly onEnd?: OnEndMode;
+  readonly picture?: PictureMode;
+  readonly loading?: boolean;
 }
 
 const NO_AB: TransportView['ab'] = { a: null, b: null, isRange: false, endTarget: null };
@@ -28,25 +38,29 @@ const tile = (index: number) => ({
 });
 
 export function fakeSession(
-  { tiles = 1, capture = false, maxVideos = 4, audioBlocked = false, muted = false, ab = NO_AB }: FakeOptions = {},
+  {
+    tiles = 1, capture = false, maxVideos = 4, audioBlocked = false, muted = false, ab = NO_AB, liveTranscode = false,
+    nextInFolder = false, panel = null, notices = [], toast = null, onEnd = 'off', picture = 'fit', loading = false,
+  }: FakeOptions = {},
 ): FakeSession {
   const commands: SessionCommand[] = [];
   const transportState = signal<TransportView>({
     audioBlocked, clockId: 'clip-0', playing: false, frame: 0, maxFrame: 239, fps: 24, time: 0, duration: 10,
-    rate: 1, volume: 0.8, muted, onEnd: 'off', loading: [], ab, end: null,
+    rate: 1, volume: 0.8, muted, onEnd, loading: loading ? ['clip-0'] : [], ab, end: null,
   });
   const layoutState = signal<LayoutView>({
     mode: tiles > 1 ? 'compare' : 'single', tiles: Array.from({ length: tiles }, (_, i) => tile(i)), layout: 'split',
     clockId: 'clip-0', soundId: 'clip-0', spotlightId: null, split: 0.5, dock: 'bottom', heroRatio: 0.7, syncMode: true,
     maxVideos, canAdd: tiles < maxVideos,
-    picture: { mode: 'fit', zoom: 1, cx: 0.5, cy: 0.5, zoomed: false },
+    picture: { mode: picture, zoom: 1, cx: 0.5, cy: 0.5, zoomed: false },
   });
   const chromeState = signal<ChromeView>({
-    panel: null, overlay: null, notices: [], toast: null,
+    panel: panel ? { id: panel, subpage: null } : null, overlay: null, notices,
+    toast: toast === null ? null : { id: 1, text: toast, ms: 1500 },
     rail: { available: false, open: false, width: 240, columns: 1, layout: 'list' },
     capture, fullscreen: false, transcode: 'auto',
     available: {
-      folderRail: false, nextInFolder: false, setupFfmpeg: false, transcode: false, fullscreen: true, copy: true,
+      folderRail: false, nextInFolder, setupFfmpeg: false, transcode: liveTranscode, fullscreen: true, copy: true,
       subtitles: false, inspector: false,
     },
   });
@@ -74,7 +88,7 @@ export function fakeSession(
     transport: transportState,
     layout: layoutState,
     chrome: chromeState,
-    capabilities: { folderRail: false, nativeFfmpeg: false, liveTranscode: false, fullscreen: true, clipboard: true, maxVideos },
+    capabilities: { folderRail: false, nativeFfmpeg: false, liveTranscode, fullscreen: true, clipboard: true, maxVideos },
     execute(command) {
       commands.push(command);
       if (command.type === 'setLayout') setLayout(command.layout);
@@ -88,6 +102,25 @@ export function fakeSession(
       }
       if (command.type === 'toggleSyncMode') layoutState.value = { ...layoutState.value, syncMode: !layoutState.value.syncMode };
       if (command.type === 'toggleCapture') chromeState.value = { ...chromeState.value, capture: !chromeState.value.capture };
+      const chrome = chromeState.value;
+      if (command.type === 'closePanel') chromeState.value = { ...chrome, panel: null };
+      if (command.type === 'openPanel') chromeState.value = { ...chrome, panel: { id: command.panel, subpage: null } };
+      if (command.type === 'dismissNotice' || command.type === 'noticeAction') {
+        chromeState.value = { ...chrome, notices: chrome.notices.filter((n) => n.id !== command.id) };
+      }
+      if (command.type === 'setTranscodeMode') chromeState.value = { ...chrome, transcode: command.mode };
+      if (command.type === 'setOnEnd') transportState.value = { ...transportState.value, onEnd: command.mode };
+      if (command.type === 'setPicture') {
+        layoutState.value = { ...layoutState.value, picture: { ...layoutState.value.picture, mode: command.mode } };
+      }
+      if (command.type === 'toggleEnlarge') {
+        const s = layoutState.value;
+        const off = s.spotlightId === command.clipId;
+        layoutState.value = {
+          ...s, layout: off ? 'grid' : 'spotlight', spotlightId: off ? null : command.clipId,
+          tiles: s.tiles.map((t) => ({ ...t, isSpotlight: !off && t.clipId === command.clipId })),
+        };
+      }
     },
     handleHostEvent() {},
     handlePlaybackEvent() {},
