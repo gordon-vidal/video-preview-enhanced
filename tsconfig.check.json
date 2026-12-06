@@ -32,7 +32,6 @@
     "src/debug-cmd.js",
     "src/folder-rail.js",
     "src/folder-rail-html.js",
-    "media/folder-rail.js",
     "media/autoplay.js",
     "media/ui/DesktopInputAdapter.ts",
     "media/ui/input/clock.ts",

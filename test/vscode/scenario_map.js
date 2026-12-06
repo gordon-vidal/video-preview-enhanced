@@ -27,7 +27,7 @@ const DEPENDENCIES = [
   { when: ['src/urlsource.js'], why: 'URLs', run: ['url', 'url-native'] },
   { when: ['media/controls.js', 'media/range-drag.js', 'src/bar.js'], why: 'the bar, panels, keys', run: ['ui'] },
   { when: ['media/session/subtitles', 'media/ui/SubtitleOverlay.ts', 'media/ui/SubtitlePanel.tsx'], why: 'subtitles, tracks', run: ['subtitles'] },
-  { when: ['src/folder-rail.js', 'media/folder-rail.js', 'media/autoplay.js'], why: 'folder rail, Autoplay, tab swap', run: ['folder-rail', 'ui', 'compare'] },
+  { when: ['src/folder-rail.js', 'media/ui/FolderRailView.ts', 'media/ui/FolderRailList.tsx', 'media/session/FolderRail.ts', 'media/session/FolderRailWire.ts', 'media/session/FolderRailFormat.ts', 'media/autoplay.js'], why: 'folder rail, Autoplay, tab swap', run: ['folder-rail', 'ui', 'compare'] },
   { when: ['media/player-ui.js', 'media/player-ui-input.js', 'media/ui/DesktopInputAdapter.ts', 'media/ui/input', 'media/ui/SeekTip.ts', 'media/player-ui-tools.js', 'media/player-ui-lifecycle.js', 'media/player-state.js'], why: 'the shared UI seam (keys, bar, A-B pins, rail, Compare gestures)', run: ['ui', 'compare', 'folder-rail'] },
   { when: ['media/session/VsCodePagePlatform.ts', 'media/session/VsCodeWebviewPort.ts', 'media/session/PageStateStore.ts', 'media/session/FolderHandoff.ts', 'media/session/OpenLink.ts', 'media/session/PagePrefs.ts'], why: 'the page lifecycle: ready, saved state, folder rail handoff, frame links', run: ['folder-rail', 'restore', 'remote-stream'] },
 ];

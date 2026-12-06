@@ -18,7 +18,6 @@ const { createFakeDecoderFactory } = require('./fake-decoder');
 const WIDGETS = {
   VpeUi: require('../../media/ui-primitives'),
   VpeControls: require('../../media/controls'),
-  VpeFolderRail: require('../../media/folder-rail'),
   VpeCtxMenu: require('../../media/ctxmenu'),
   VpeAbLoop: require('../../media/abloop'),
   VpeAutoplay: require('../../media/autoplay'),

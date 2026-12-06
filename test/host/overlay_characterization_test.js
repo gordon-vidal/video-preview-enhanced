@@ -9,7 +9,8 @@ const { unifiedHtml } = require('../../src/unified-html');
 const ContextMenu = require('../../media/ctxmenu');
 const TileUi = require('../../media/player-ui-tiles');
 const Ui = require('../../media/ui-primitives');
-const FolderRail = require('../../media/folder-rail');
+const Session = require('../../media/dist/session-core');
+const { FolderRailView } = require('../../media/dist/webview-ui');
 const Controls = require('../../media/controls');
 const RangeDrag = require('../../media/range-drag');
 
@@ -241,10 +242,15 @@ test('folder rail column and autoplay menus toggle, update choices and dismiss',
   const { doc, $ } = viewer(t);
   const posted = [];
   let onEnd = 'off';
-  const rail = FolderRail.create({
-    doc, post: (message) => posted.push(message), toast: assert.fail,
+  const lifetime = new AbortController();
+  t.after(() => lifetime.abort());
+  const model = new Session.FolderRail({
+    port: new Session.FolderRailWire((message) => posted.push(message)), toast: assert.fail, onEnd: () => onEnd, time: () => 0,
+  });
+  const rail = FolderRailView.mount({
+    doc, rail: model, signal: lifetime.signal,
     label: (value) => ({ off: 'Off', next: 'Play next in folder' })[value],
-    getOnEnd: () => onEnd,
+    onEnd: () => onEnd,
     setOnEnd: (value) => { onEnd = value; rail.refreshOnEnd(); },
   });
   rail.show();

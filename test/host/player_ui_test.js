@@ -5,7 +5,7 @@ const { transport } = require('../../media/dist/playback-core');
 // Millisecond tests for the webview UI controller (media/player-ui.js): its pure helpers (keys, bar buttons, step
 // buttons, A–B pins, time readout, Picture size, context menu, Folder Rail, Spotlight splitter / Split Wipe divider),
 // the FakeHost protocol (tools/mockup/fake-host.js), and create() end to end over the REAL widgets (controls.js,
-// folder-rail.js, ctxmenu.js, abloop.js, autoplay.js, picture.js, modes.js) on a strict fake DOM parsed from the real
+// the Folder Rail of the UI bundle, ctxmenu.js, abloop.js, autoplay.js, picture.js, modes.js) on a strict fake DOM parsed from the real
 // markup (test/host/fake-dom.js: unknown ids are null, closest() and parent-chain bubbling are real; no layout). The
 // last section checks the UI / state / engine boundary. Nothing decodes video. docs/TESTING.md "UI and gesture tests
 // without video" explains the split.
@@ -199,19 +199,18 @@ const ROOT = path.join(__dirname, '..', '..');
   assert.deepStrictEqual(hits, ['t']);
   assert.ok(!('container' in menuEnv), 'no container unless the page gives one (ctxmenu.js defaults to body)');
 
-  // createFolderRail: null without #rail or the script (URLs, image sequences), else the real rail's options.
-  let railOpts = null;
-  const fakeRail = { create: (o) => { railOpts = o; return { go: (d) => hits.push(`go${d}`) }; } };
+  // createFolderRail: null without the platform's folders or the #rail markup (URLs, image sequences); it needs both bundles.
   const docWith = (has) => ({ getElementById: (id) => (has && id === 'rail' ? {} : null) });
-  assert.strictEqual(PUI.createFolderRail(fakeRail, docWith(false), {}), null);
-  assert.strictEqual(PUI.createFolderRail(null, docWith(true), {}), null);
-  const doc = docWith(true);
-  const rail = PUI.createFolderRail(fakeRail, doc, { compare: true });
-  assert.deepStrictEqual([railOpts.doc, railOpts.compare], [doc, true]);
+  const bundles = { VpeSession: Session, VpeWebviewUi: require('../../media/dist/webview-ui') };
+  assert.strictEqual(PUI.createFolderRail(bundles, docWith(false), { folderRail: true }, {}), null);
+  assert.strictEqual(PUI.createFolderRail(bundles, docWith(true), { folderRail: false }, {}), null, 'a host without folders: no rail');
+  assert.throws(() => PUI.createFolderRail({}, docWith(true), { folderRail: true }, {}), /Folder Rail/);
   const posted = [];
-  PUI.goNeighbour(rail, (m) => posted.push(m), 1);
-  PUI.goNeighbour(null, (m) => posted.push(m), -1);
-  assert.deepStrictEqual([hits.pop(), posted], ['go1', [{ type: 'neighbour', d: -1 }]], 'the rail when there is one, else the host');
+  const rail = { go: (d) => hits.push(`go${d}`) };
+  PUI.goNeighbour(rail, { folderRail: true }, (m) => posted.push(m), 1);
+  PUI.goNeighbour(null, { folderRail: true }, (m) => posted.push(m), -1);
+  PUI.goNeighbour(null, { folderRail: false }, (m) => posted.push(m), 1);
+  assert.deepStrictEqual([hits.pop(), posted], ['go1', [{ type: 'neighbour', d: -1 }]], 'the rail when there is one, else the host if it has folders');
 
   // Spotlight splitter and Split Wipe divider: pointer and keys, by dock.
   assert.strictEqual(PUI.spotlightRatioAt('top', 0, 100, 400, 400), 0.25);
@@ -368,7 +367,7 @@ const ROOT = path.join(__dirname, '..', '..');
     doc: {}, stateApi: S, engine: createFakeEngine(), host: { post() {} },
     widgets: {
       VpeUi: require('../../media/ui-primitives'), VpeControls: require('../../media/controls'),
-      VpeFolderRail: require('../../media/folder-rail'), VpeCtxMenu: require('../../media/ctxmenu'),
+      VpeCtxMenu: require('../../media/ctxmenu'),
       VpeAbLoop: require('../../media/abloop'), VpeAutoplay: require('../../media/autoplay'),
     },
   })), /env\.session/);
@@ -413,7 +412,6 @@ const createUi = (env) => {
 const realWidgets = () => ({
   VpeUi: require('../../media/ui-primitives'),
   VpeControls: require('../../media/controls'),
-  VpeFolderRail: require('../../media/folder-rail'),
   VpeCtxMenu: require('../../media/ctxmenu'),
   VpeAbLoop: require('../../media/abloop'),
   VpeAutoplay: require('../../media/autoplay'),
@@ -1844,7 +1842,7 @@ for (const key of Object.keys(SCENARIOS)) {
   assert.ok(html.includes('data-src="tools/mockup/fake-host.js"'), `${key}: inlines the FakeHost`);
   assert.ok(html.includes('VpePlayerUi.mountDesktop('), `${key}: mounts the shared controller through the page's mount`);
   const harness = html.slice(html.lastIndexOf('<script>'));
-  for (const glue of ['VpeControls.create(', 'VpeFolderRail.create(', 'VpeCtxMenu.create(', 'S.togglePlay(', 'engine.draw(']) {
+  for (const glue of ['VpeControls.create(', 'FolderRailView.mount(', 'VpeCtxMenu.create(', 'S.togglePlay(', 'engine.draw(']) {
     assert.ok(!harness.includes(glue), `${key}: harness has no duplicated wiring (${glue})`);
   }
 }
@@ -1890,7 +1888,7 @@ for (const key of Object.keys(SCENARIOS)) {
     ? uiFiles(`${dir}/${e.name}`) : /\.(?:jsx?|tsx?)$/.test(e.name) ? [`${dir}/${e.name}`] : []));
   const viewFiles = [
     ...fs.readdirSync(path.join(ROOT, 'media')).filter((f) => /^player-ui(?:-[\w-]+)?\.js$/.test(f)),
-    'controls.js', 'folder-rail.js', 'ctxmenu.js', 'ui-primitives.js', ...uiFiles('ui'),
+    'controls.js', 'ctxmenu.js', 'ui-primitives.js', ...uiFiles('ui'),
   ];
   for (const f of ['player-ui.js', 'player-ui-lifecycle.js', 'ui/ViewShell.ts', 'ui/DesktopInputAdapter.ts']) {
     assert.ok(viewFiles.includes(f), `the check reads media/${f}`);

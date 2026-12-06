@@ -35,7 +35,7 @@ What exists today; build new UI from these first.
 | ⚙ panel (`.panel`) | `media/controls.js` | Settings pages, rows, chips, switches, steppers |
 | Menus (`#ctxmenu`, `#menu`, rail `.vpe-pop[role=menu]`) | `media/ctxmenu.js`, `media/player-ui-tiles.js`, `src/folder-rail-html.js` | Right-click, tile and rail menus |
 | Menu row (`.vpe-mi`, `.vpe-msep`) | `VpeUi.menuItem` / `menuSep`, `media/ui-primitives.js` | Every row of every menu: check column, label, shortcut |
-| Popover (`.vpe-pop`) | `media/folder-rail.js` and others | A small menu anchored to a button |
+| Popover (`.vpe-pop`) | `media/ui/FolderRailView.ts` and others | A small menu anchored to a button |
 | Callout (`.vpe-pop.callout`) | `createCalloutController`, `media/player-ui-tools.js` | Explains a mode once, next to the control that shows it (Add mode) |
 | Button (`.vpe-btn`, `.vpe-btn-main`) | `media/player.css` | Every text button in a notice, callout, panel or the error screen |
 | Close (`.vpe-close`) | `media/player.css` | × of a notice or callout |

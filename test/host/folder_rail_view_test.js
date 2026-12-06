@@ -16,7 +16,6 @@ const { createPageSession } = require('./fakes/page-session');
 const widgets = {
   VpeUi: require('../../media/ui-primitives'),
   VpeControls: require('../../media/controls'),
-  VpeFolderRail: require('../../media/folder-rail'),
   VpeCtxMenu: require('../../media/ctxmenu'),
   VpeAbLoop: require('../../media/abloop'),
   VpeAutoplay: require('../../media/autoplay'),
@@ -322,4 +321,14 @@ test('a page without the rail markup (a URL) has no rail, and Shift+N still asks
   ui.onHostMessage({ type: 'rail', op: 'list', gen: 1, crumb: 'x', entries: [{ id: 'v', name: 'v.mp4', kind: 'video' }] });
   doc.body.fire('keydown', { key: 'N', shiftKey: true });
   assert.deepEqual(messages.filter((m) => m.type === 'neighbour').pop(), { type: 'neighbour', d: 1 });
+});
+
+test('a host without folder support: the markup stays hidden, no rail, and no next-file requests', (t) => {
+  const { $, doc, ui, messages } = viewer(t, { platform: createFakePlatform({ capabilities: { folderRail: false } }) });
+  assert.equal(ui.rail, null);
+  assert.deepEqual([$('rail').hidden, $('railEdge').hidden, $('folderCap').hidden], [true, true, true]);
+  ui.onHostMessage({ type: 'rail', op: 'pos', index: 0, count: 3 });
+  assert.equal($('folderCap').hidden, true);
+  doc.body.fire('keydown', { key: 'N', shiftKey: true });
+  assert.deepEqual(messages.filter((m) => m.type === 'neighbour' || m.type === 'rail'), []);
 });

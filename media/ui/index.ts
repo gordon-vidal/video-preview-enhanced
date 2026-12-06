@@ -9,11 +9,13 @@ export type { ComparePanelProps, CompareVideoPanelProps, CompareRowData, OffsetU
 export { renderTileOverlay } from './TileOverlay';
 export type { TileOverlayProps, TileOverlayIcons } from './TileOverlay';
 export { renderFolderRailList } from './FolderRailList';
+export { FolderRailView, nearEdge } from './FolderRailView';
+export type { EdgeProbe, FolderRailSnapshot, FolderRailViewOptions } from './FolderRailView';
 export { renderSubtitlePanel } from './SubtitlePanel';
 export type { SubtitlePanelProps } from './SubtitlePanel';
 export { createSubtitleOverlay } from './SubtitleOverlay';
 export type { SubtitleOverlay, SubtitleFrame, ClientRect, BitmapPixels } from './SubtitleOverlay';
-export type { FolderRailListProps, FolderRailRow } from './FolderRailList';
+export type { FolderRailListProps } from './FolderRailList';
 
 /** Set once the bundle has run: page scripts check it before using the rest. */
 export const ready = true;

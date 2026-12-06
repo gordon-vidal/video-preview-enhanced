@@ -13,17 +13,16 @@ const { createPageSession } = require('./fakes/page-session');
 const ROOT = path.join(__dirname, '..', '..');
 const MEDIA = path.join(ROOT, 'media');
 
-const mediaJs = fs.readdirSync(MEDIA)
-  .filter((f) => f.endsWith('.js'))
-  .map((f) => fs.readFileSync(path.join(MEDIA, f), 'utf8'))
-  .join('\n');
+const sourcesIn = (dir, re) => fs.readdirSync(dir).filter((f) => re.test(f))
+  .map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n');
+const mediaJs = `${sourcesIn(MEDIA, /\.js$/)}\n${sourcesIn(path.join(MEDIA, 'ui'), /\.tsx?$/)}`;
 const senderSrc = mediaJs + '\n' + fs.readdirSync(path.join(MEDIA, 'session'))
   .filter((f) => f.endsWith('.ts'))
   .map((f) => fs.readFileSync(path.join(MEDIA, 'session', f), 'utf8'))
   .join('\n');
 
 { // Every interactive control ID (<button id="...">, <input id="...">, <select id="...">) emitted by unifiedHtml()
-  // must be referenced somewhere in media/*.js (no orphaned UI controls).
+  // must be referenced somewhere in media/*.js or the views in media/ui/ (no orphaned UI controls).
   const html = unifiedHtml({
     cspSource: 'vscode-webview://x',
     uri: (p) => `https://x/${p}`,
@@ -91,7 +90,7 @@ const senderSrc = mediaJs + '\n' + fs.readdirSync(path.join(MEDIA, 'session'))
       platform: createFakePlatform(),
       widgets: {
         VpeUi: require('../../media/ui-primitives'),
-        VpeControls: recording, VpeFolderRail: require('../../media/folder-rail'), VpeCtxMenu: require('../../media/ctxmenu'),
+        VpeControls: recording, VpeCtxMenu: require('../../media/ctxmenu'),
         VpeAbLoop: require('../../media/abloop'), VpeAutoplay: require('../../media/autoplay'), VpeTime: require('../../media/timefmt'),
         VpeWebviewUi: require('../../media/dist/webview-ui'),
         VpeSession: require('../../media/dist/session-core'),

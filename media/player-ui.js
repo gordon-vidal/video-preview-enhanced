@@ -204,15 +204,27 @@
     return VpeCtxMenu.create(env);
   }
 
-  /** @param {any} VpeFolderRail @param {any} doc @param {any} opts */
-  function createFolderRail(VpeFolderRail, doc, opts) {
-    if (!VpeFolderRail || !doc.getElementById('rail')) return null;
-    return VpeFolderRail.create({ doc, ...opts });
+  /**
+   * Null without the platform's folders or the page's rail markup (a URL, an image sequence).
+   * @param {{ VpeSession?: any, VpeWebviewUi?: any }} W @param {any} doc @param {{ folderRail: boolean }} caps
+   * @param {{ post: (m: any) => void, toast: (t: string) => void, getOnEnd: () => string, setOnEnd: (m: string) => void,
+   *   label: (m: string) => string, time: () => number, cfg?: any, signal: AbortSignal }} o
+   * @returns {{ go(d: 1 | -1, auto?: boolean): void, adopt(c: any): void, onMessage(m: unknown): void, setCompare(on: boolean): void,
+   *   refreshOnEnd(): void, isOpen(): boolean, open(): void, show(): void, close(): void, toggle(): void, snapshot(): unknown } | null}
+   */
+  function createFolderRail(W, doc, caps, o) {
+    if (!caps.folderRail || !doc.getElementById('rail')) return null;
+    const S = W.VpeSession, U = W.VpeWebviewUi;
+    if (typeof S?.FolderRail !== 'function' || typeof U?.FolderRailView !== 'function') {
+      throw new Error('player-ui: the Folder Rail (media/dist/session-core.js, media/dist/webview-ui.js) is required');
+    }
+    const rail = new S.FolderRail({ port: new S.FolderRailWire(o.post), toast: o.toast, onEnd: o.getOnEnd, time: o.time, config: o.cfg });
+    return U.FolderRailView.mount({ doc, rail, signal: o.signal, onEnd: o.getOnEnd, setOnEnd: o.setOnEnd, label: o.label });
   }
 
-  /** @param {any} rail @param {(m: any) => void} post @param {number} d */
-  function goNeighbour(rail, post, d) {
-    if (rail) rail.go(d); else post({ type: 'neighbour', d });
+  /** @param {{ go(d: 1 | -1): void } | null} rail @param {{ folderRail: boolean }} caps @param {(m: any) => void} post @param {1 | -1} d */
+  function goNeighbour(rail, caps, post, d) {
+    if (rail) rail.go(d); else if (caps.folderRail) post({ type: 'neighbour', d });
   }
 
   /** @param {string} dock @param {number} px @param {number} py @param {number} w @param {number} h */
@@ -349,7 +361,7 @@
    *   engine: EngineAdapter,
    *   host: HostAdapter,
    *   transport?: typeof import('./playback/transport'),
-   *   widgets?: { VpeControls?: any, VpeFolderRail?: any, VpeCtxMenu?: any, VpeAbLoop?: any, VpeAutoplay?: any,
+   *   widgets?: { VpeControls?: any, VpeCtxMenu?: any, VpeAbLoop?: any, VpeAutoplay?: any,
    *     VpeTime?: any, VpePicture?: any, VpeModes?: any, VpePlayerUiTiles?: any, VpePlayerUiInput?: any, CompareGrid?: any,
    *     VpePlayerUiTools?: any, VpePlayerUiLifecycle?: any, VpeReducedResNotice?: any, VpeSlowNotice?: any,
    *     VpeRangeDrag?: any },
@@ -383,11 +395,11 @@
     const doc = env.doc;
     const win = /** @type {any} */ (env.win || doc.defaultView || globalThis);
     const transport = /** @type {typeof import('./playback/transport')} */ (env.transport ?? win.VpePlayback?.transport);
-    const GLOBAL_WIDGETS = ['VpeUi', 'VpeControls', 'VpeFolderRail', 'VpeCtxMenu', 'VpeAbLoop', 'VpeAutoplay', 'VpeTime', 'VpePicture',
+    const GLOBAL_WIDGETS = ['VpeUi', 'VpeControls', 'VpeCtxMenu', 'VpeAbLoop', 'VpeAutoplay', 'VpeTime', 'VpePicture',
       'VpeModes', 'VpePlayerUiTiles', 'VpePlayerUiInput', 'CompareGrid', 'VpePlayerUiTools', 'VpePlayerUiLifecycle',
       'VpeReducedResNotice', 'VpeSlowNotice', 'VpeRangeDrag', 'VpeSession', 'VpeWebviewUi'];
     const W = /** @type {any} */ ({ ...Object.fromEntries(GLOBAL_WIDGETS.map((k) => [k, win[k]])), ...(env.widgets || {}) });
-    for (const k of ['VpeUi', 'VpeControls', 'VpeFolderRail', 'VpeCtxMenu', 'VpeAbLoop', 'VpeAutoplay']) {
+    for (const k of ['VpeUi', 'VpeControls', 'VpeCtxMenu', 'VpeAbLoop', 'VpeAutoplay']) {
       if (!W[k]) throw new Error(`player-ui: widget ${k} is missing`);
     }
     const session = env.session;
@@ -961,7 +973,7 @@
       if (controls) controls.refresh();
       if (!silent) toast(`Autoplay: ${W.VpeAutoplay.label(m)}`);
     };
-    const rail = createFolderRail(W.VpeFolderRail, doc, {
+    const rail = createFolderRail(W, doc, pagePlatform.capabilities, {
       signal,
       toast,
       post: (/** @type {any} */ m) => postHost(m),
@@ -1592,8 +1604,8 @@
       zoomAt: (/** @type {number} */ factor, /** @type {number} */ cx, /** @type {number} */ cy) => zoomAt(factor, cx, cy),
       resetView: () => run([{ type: 'resetPicture' }]),
       pickVideo: () => run([{ type: 'pickVideo' }]),
-      nextVideo: () => goNeighbour(rail, postHost, 1),
-      prevVideo: () => goNeighbour(rail, postHost, -1),
+      nextVideo: () => goNeighbour(rail, pagePlatform.capabilities, postHost, 1),
+      prevVideo: () => goNeighbour(rail, pagePlatform.capabilities, postHost, -1),
     };
     const openPicker = () => { if (rail) rail.open(); else act.pickVideo(); };
     /** @type {Record<string, (...a: any[]) => any>} */
@@ -2773,7 +2785,7 @@
     function syncCapsule(/** @type {boolean} */ isMulti) {
       const folderCap = $('folderCap');
       if (folderCap && isMulti) folderCap.hidden = true;
-      if (rail && typeof rail.setCompare === 'function') rail.setCompare(isMulti);
+      if (rail) rail.setCompare(isMulti);
     }
 
     function drawSplitter(/** @type {any} */ t, /** @type {any} */ ui) {
