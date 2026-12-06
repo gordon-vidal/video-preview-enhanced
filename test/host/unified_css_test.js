@@ -112,14 +112,14 @@ const anySelector = (css, test) => [...selectorsOf(css)].some(test);
   assert.ok(rules(PLAYER).length > 100 && rules(COMPARE).length > 50, 'both files parse into rules');
 }
 
-{ // The selectors the unified controller's DOM needs (media/player-ui.js, player-ui-lifecycle.js, src/unified-html.js).
+{ // The selectors the unified controller's DOM needs (media/player-ui.js, media/ui/, src/unified-html.js).
   const has = (css, re, what) => assert.ok(anySelector(css, (s) => re.test(s)), `${what} is styled`);
   // player.css: one video and the shared overlay, thumbnail, notice and subtitles.
   has(PLAYER, /(^|[\s>])canvas\.seek-thumb$/, 'canvas.seek-thumb');
   has(PLAYER, /\.seek-thumb\[hidden\]$/, '.seek-thumb[hidden]');
   has(PLAYER, /#overlay \.overlay-line$/, '#overlay .overlay-line');
   has(PLAYER, /^#overlay\.error$/, '#overlay.error');
-  has(PLAYER, /#overlay \.overlay-action$/, '#overlay .overlay-action');
+  has(PLAYER, /^#action$/, '#action');
   // Its hover and disabled looks are the shared button's (docs/DESIGN.md): .vpe-btn-main:hover, .vpe-btn:disabled.
   has(PLAYER, /^\.vpe-btn-main:hover$/, '.vpe-btn-main:hover');
   has(PLAYER, /^\.vpe-btn:disabled$/, '.vpe-btn:disabled');
@@ -140,9 +140,8 @@ const anySelector = (css, test) => [...selectorsOf(css)].some(test);
   has(COMPARE, /^\.cell-border$/, '.cell-border');
 }
 
-{ // The dynamically created overlay button looks exactly like #action (same rule, same declarations).
-  assert.deepStrictEqual(declsOf(PLAYER, '#overlay .overlay-action'), declsOf(PLAYER, '#action'));
-  const a = declsOf(PLAYER, '#overlay .overlay-action');
+{ // The overlay's button (#action, media/ui/LifecycleOverlay.tsx).
+  const a = declsOf(PLAYER, '#action');
   assert.strictEqual(a['pointer-events'], 'auto', 'the button takes clicks inside the click-through overlay');
 }
 

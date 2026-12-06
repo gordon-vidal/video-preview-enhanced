@@ -162,12 +162,12 @@
       const exactCtx = exactHost.ctxOf;
       const ensure = () => {
         if (inst || isDisposed()) return inst;
-        const Tools = W('VpePlayerUiTools');
+        const Ui = W('VpeWebviewUi');
         const stage = doc.getElementById('stage');
-        if (!Tools || typeof Tools.createPixelInspector !== 'function' || !stage) return null;
-        const n = Number(Tools.LOUPE_PX) || 15;
-        inst = Tools.createPixelInspector({
-          doc, win, stageEl: stage,
+        if (!Ui || typeof Ui.PixelInspector !== 'function' || !stage) return null;
+        const n = Number(Ui.LOUPE_PX) || 15;
+        inst = new Ui.PixelInspector({
+          stageEl: stage,
           getTarget: () => {
             const p = clockPlayerNow();
             const cv = p && (p.cv || p.canvas);
@@ -281,7 +281,11 @@
         tick: () => { if (xr && typeof xr.chapterTicks === 'function') { try { xr.chapterTicks(); } catch {} } },
         state,
         forget: (/** @type {string} */ id) => { keyLists.delete(id); },
-        dispose: () => { if (xr && xr.isShown()) { try { xr.toggle(false); } catch {} } },
+        dispose: () => {
+          try { if (xr && typeof xr.dispose === 'function') xr.dispose(); } catch {}
+          xr = null;
+          keyLists.clear();
+        },
       };
     })();
     /** @param {string} id */

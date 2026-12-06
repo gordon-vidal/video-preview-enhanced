@@ -1,8 +1,7 @@
 'use strict';
 // node test/run.js unit --grep playback_prefs: volume, rate, timeMode and stepSize persist in globalState across
 // viewers (one video or several) and VS Code sessions, and broadcast live to open viewers. Mute is inherited by new tabs.
-// The page side (a video without sound dims the mute button) is test/host/player_ui_test.js and
-// player_ui_lifecycle_test.js.
+// The page side (a video without sound dims the mute button) is test/host/player_ui_test.js.
 const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');

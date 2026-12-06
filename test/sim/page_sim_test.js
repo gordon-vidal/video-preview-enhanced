@@ -737,7 +737,7 @@ test('end matrix: data that ends early stops (notice, no Loop, no Autoplay); Ret
     assert.ok(p.edge.some((e) => e.ev === 'stopped'));
     assert.strictEqual(page.tab().frame, 44, 'stays on the last picture');
     assert.strictEqual(page.doc.getElementById('notice').hidden, false);
-    page.doc.getElementById('noticeAction').onclick();
+    page.doc.getElementById('noticeAction').click();
     assert.strictEqual(playsOf(p), plays + 1, 'Retry plays again');
     assert.strictEqual(seeksOf(p).pop().frame, 44, 'from where it stopped');
   });
@@ -977,6 +977,20 @@ test('mount: play, dispose and boot again on the same page; one action per click
     page.dispose();
     assert.deepStrictEqual(page.listenerDiff(), [], 'dispose gives back every listener of the page');
     assert.deepStrictEqual({ timers: page.clock.pending(), frames: page.clock.pendingFrames() }, { timers: 0, frames: 0 });
+  });
+});
+
+test('mount: after a reboot the overlay shows the host\'s status again', () => {
+  withPage('remount-overlay', { clips: [clip('A', 30, 300)] }, (page) => {
+    page.open().settle();
+    const overlay = page.dom.$('overlay');
+    assert.strictEqual(overlay.hidden, true, 'the video plays: no overlay');
+    page.reboot();
+    assert.strictEqual(overlay.hidden, false, 'the next page starts from the page markup');
+    page.send({ type: 'status', text: 'Connecting…' });
+    assert.strictEqual(overlay.hidden, false);
+    assert.strictEqual(page.dom.$('message').textContent, 'Connecting…', 'the host\'s status shows');
+    page.dispose();
   });
 });
 

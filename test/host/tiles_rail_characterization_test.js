@@ -18,7 +18,6 @@ const widgets = {
   VpeAutoplay: require('../../media/autoplay'),
   VpeTime: require('../../media/timefmt'),
   VpePicture: require('../../media/picture'),
-  VpePlayerUiTools: require('../../media/player-ui-tools'),
   VpePlayerUiInput: require('../../media/player-ui-input'),
   VpePlayerUiTiles: require('../../media/player-ui-tiles'),
   CompareGrid: require('../../media/compare-grid'),

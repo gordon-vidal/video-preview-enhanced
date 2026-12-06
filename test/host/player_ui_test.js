@@ -317,7 +317,8 @@ const vscodePlatform = (env) => new Session.VsCodePagePlatform({
  */
 const createUi = (env) => {
   const session = createPageSession({ host: env.host, engine: env.engine, win: env.win });
-  const platform = env.platform === 'vscode' ? vscodePlatform(env) : env.platform || createFakePlatform();
+  const platform = env.platform === 'vscode' ? vscodePlatform(env)
+    : env.platform || createFakePlatform({ send: (m) => env.host.post(m) });
   let ui;
   try { ui = PUI.create({ ...env, session, platform }); } catch (e) { session.dispose(); platform.dispose(); throw e; }
   const end = ui.dispose;
@@ -544,8 +545,11 @@ const withGlobals = (dom, fn) => {
     const copies = host.log.filter((m) => m.type === 'copyText').length;
     key('t');
     assert.strictEqual(host.log.filter((m) => m.type === 'copyText').length, copies + 1, 'T copies the time');
+    const captured = [];
+    const capture = ui.parts.frameExport;
+    for (const k of ['saveFrame', 'copyFrame']) { const run = capture[k].bind(capture); capture[k] = (...a) => { captured.push(k); return run(...a); }; }
     key('s');
-    assert.ok(host.log.some((m) => m.type === 'saveFrame'), 'S asks the host to save the frame');
+    assert.deepStrictEqual(captured, ['saveFrame'], 'S saves the frame');
     assert.strictEqual(key('q').defaultPrevented, false, 'unknown keys are left alone');
 
     // A–B pins: the bar's pin drag (media/ui/input/PinDrag.ts), the same path as both pages.
@@ -779,8 +783,7 @@ const withGlobals = (dom, fn) => {
 {
   const dom = fixtureDom();
   withGlobals(dom, () => {
-    const widgets = { ...realWidgets(), VpePlayerUiTools: require('../../media/player-ui-tools'),
-      VpePlayerUiLifecycle: require('../../media/player-ui-lifecycle') };
+    const widgets = realWidgets();
     const before = listenerCensus(dom);
     const open = () => {
       const engine = { ...createFakeEngine(), draw() {} };
@@ -913,8 +916,7 @@ const withGlobals = (dom, fn) => {
 {
   const dom = fixtureDom();
   withGlobals(dom, () => {
-    const widgets = { ...realWidgets(), VpePlayerUiTools: require('../../media/player-ui-tools'),
-      VpePlayerUiLifecycle: require('../../media/player-ui-lifecycle') };
+    const widgets = realWidgets();
     const before = listenerCensus(dom);
     const panel = dom.$('panel');
     panel.parentNode.removeChild(panel);
@@ -1587,9 +1589,12 @@ const withGlobals = (dom, fn) => {
     assert.strictEqual(tab().frame, f1 + 1, 'Ctrl+→ one frame');
     key('ArrowLeft', { ctrlKey: true });
     assert.strictEqual(tab().frame, f1);
-    const copies = host.log.filter((m) => m.type === 'copyFrame').length;
+    const captured = [];
+    const capture = ui.parts.frameExport;
+    const copy = capture.copyFrame.bind(capture);
+    capture.copyFrame = (...a) => { captured.push('copyFrame'); return copy(...a); };
     key('c', { ctrlKey: true });
-    assert.strictEqual(host.log.filter((m) => m.type === 'copyFrame').length, copies + 1, 'Ctrl+C copies the frame');
+    assert.deepStrictEqual(captured, ['copyFrame'], 'Ctrl+C copies the frame');
     key('g', { ctrlKey: true });
     const box = $('goto');
     assert.strictEqual(box.hidden, false, 'Ctrl+G opens the go-to box');
@@ -1806,7 +1811,7 @@ for (const key of Object.keys(SCENARIOS)) {
     ...fs.readdirSync(path.join(ROOT, 'media')).filter((f) => /^player-ui(?:-[\w-]+)?\.js$/.test(f)),
     'ui-primitives.js', ...uiFiles('ui'),
   ];
-  for (const f of ['player-ui.js', 'player-ui-lifecycle.js', 'ui/ViewShell.ts', 'ui/DesktopInputAdapter.ts']) {
+  for (const f of ['player-ui.js', 'ui/LifecycleOverlay.tsx', 'ui/FrameCapture.ts', 'ui/ViewShell.ts', 'ui/DesktopInputAdapter.ts']) {
     assert.ok(viewFiles.includes(f), `the check reads media/${f}`);
   }
   const read = (f) => fs.readFileSync(path.join(ROOT, 'media', f), 'utf8');
@@ -1818,9 +1823,14 @@ for (const key of Object.keys(SCENARIOS)) {
 
   const stateSrc = fs.readFileSync(path.join(ROOT, 'media/player-state.js'), 'utf8');
   assert.deepStrictEqual(findForbiddenIdentifiers(stateSrc, STATE_FORBIDDEN), [], 'media/player-state.js has zero forbidden references');
-  for (const f of ['player-ui.js', 'player-ui-tools.js', 'player-ui-lifecycle.js']) {
+  for (const f of ['player-ui.js']) {
     const src = fs.readFileSync(path.join(ROOT, 'media', f), 'utf8');
     assert.deepStrictEqual(findForbiddenIdentifiers(src, UI_FORBIDDEN), [], `media/${f} has zero forbidden references`);
+  }
+  // Files and the image clipboard are the platform's (IPagePlatform.files / .clipboard): the tools never reach the browser's.
+  const PORT_FORBIDDEN = new Set([...UI_FORBIDDEN, 'navigator', 'ClipboardItem', 'Blob']);
+  for (const f of ['ui/FrameCapture.ts', 'ui/InspectionTools.ts', 'ui/SubtitleView.ts']) {
+    assert.deepStrictEqual(findForbiddenIdentifiers(read(f), PORT_FORBIDDEN), [], `media/${f} goes through the platform's ports`);
   }
 
   // Rendered harness divider is keyboard-reachable and labelled as a slider.
@@ -1839,26 +1849,19 @@ for (const key of Object.keys(SCENARIOS)) {
   }
   for (const name of ['player-ui-not-to-host-or-engine', 'player-ui-no-core']) {
     const from = new RegExp(depRules.find((r) => r.name === name).from.path);
-    for (const f of ['player-ui', 'player-ui-tiles', 'player-ui-input', 'player-ui-tools', 'player-ui-lifecycle']) {
+    for (const f of ['player-ui', 'player-ui-tiles', 'player-ui-input']) {
       assert.ok(from.test(`media/${f}.js`), `${name} covers media/${f}.js`);
     }
     assert.ok(!from.test('media/player-ui-other.js'), `${name} names its modules`);
   }
   // checkJs (tools/check-js.js) covers the controller, its modules and the production adapters.
   const checked = JSON.parse(fs.readFileSync(path.join(ROOT, 'tsconfig.check.json'), 'utf8')).files;
-  for (const f of ['player-ui.js', 'player-ui-tiles.js', 'player-ui-input.js', 'player-ui-tools.js', 'player-ui-lifecycle.js',
+  for (const f of ['player-ui.js', 'player-ui-tiles.js', 'player-ui-input.js',
     'player-engine-adapter.js']) assert.ok(checked.includes(`media/${f}`), `tsconfig.check.json checks media/${f}`);
 }
 
-// ---- 10. Wired into create(): VpePlayerUiTools (notices, inspection, subtitles, frame export) and
-// VpePlayerUiLifecycle (prefs sync, rail handoff, overlay, lifecycle bridge), over the same fixture ----
-const toolWidgets = () => ({
-  ...realWidgets(),
-  VpePlayerUiTools: require('../../media/player-ui-tools'),
-  VpePlayerUiLifecycle: require('../../media/player-ui-lifecycle'),
-  VpeReducedResNotice: require('../../media/reduced-res-notice'),
-  VpeSlowNotice: require('../../media/slow-notice'),
-});
+// ---- 10. The tools wired into create(): notices, inspection, subtitles, frame export and the overlay, over the same fixture ----
+const toolWidgets = () => realWidgets();
 /** The fake engine plus the optional tool methods a decoder adapter may have (none decodes anything). */
 const toolEngine = (base = createFakeEngine()) => ({
   ...base,
@@ -1917,7 +1920,7 @@ async function phase34() {
     assert.ok(ui.parts.platform && ui.parts.overlay, 'and the lifecycle ones');
     key('w');
     assert.strictEqual($('notice').hidden, false, 'W first offers the full-resolution picture (exactTool)');
-    assert.match($('noticeText').textContent, /^Playing at 1280×720 \(8-bit\)/, 'media/reduced-res-notice.js words it');
+    assert.match($('noticeText').textContent, /^Playing at 1280×720 \(8-bit\)/, 'media/session/NoticeTexts.ts words it');
     assert.strictEqual(n.kind(), 'reducedRes');
     $('noticeAction').fire('click');
     assert.deepStrictEqual(host.log.filter((m) => m.type === 'action').pop(), { type: 'action', id: 'fullRes' }, 'its action goes to the host');
@@ -1995,7 +1998,7 @@ async function phase34() {
       assert.ok($(id).classList.contains('vpe-btn') && !$(id).classList.contains('vpe-btn-main'), `#${id}: a plain shared button`);
     }
     ui.onHostMessage({ type: 'error', message: 'Boom', action: { id: 'setupFfmpeg', label: 'Set up ffmpeg' } });
-    const act = $('overlay').querySelector('.overlay-action') || $('action');
+    const act = $('action');
     assert.ok(act.classList.contains('vpe-btn') && act.classList.contains('vpe-btn-main'), 'the error screen action');
   });
 
@@ -2512,7 +2515,7 @@ async function phase34() {
     ui.controls.show('subs');
     assert.ok(!/English \(SRT\)/.test($('panel').textContent), 'no demo subtitle track');
     assert.strictEqual($('panel').querySelectorAll('[role=radio]').length, 0, 'no subtitle choices without tracks');
-  }, { env: { tickMs: undefined, widgets: { ...toolWidgets(), VpePlayerUiTools: undefined } } });
+  }, { env: { tickMs: undefined } });
 
   // A decoder clock (tickMs: 0): user actions and decoder notifications commit distinct intent kinds.
   {
@@ -2872,15 +2875,11 @@ async function phase34() {
     assert.ok(!body.contains('maxi'));
   });
 
-  // The rendered harness inlines the tool and lifecycle modules and hands them to create().
+  // The rendered harness inlines the bundles that hold the tools (notices, overlay, inspection, capture) before create().
   const html = buildMockupHtml({ scenario: 'single' });
-  for (const src of ['media/reduced-res-notice.js', 'media/slow-notice.js', 'media/player-ui-tools.js', 'media/player-ui-lifecycle.js']) {
+  for (const src of ['media/dist/session-core.js', 'media/dist/webview-ui.js']) {
     assert.ok(html.indexOf(`data-src="${src}"`) >= 0 && html.indexOf(`data-src="${src}"`) < html.indexOf('data-src="media/player-ui.js"'),
       `the harness inlines ${src} before media/player-ui.js`);
-  }
-  const harness = html.slice(html.lastIndexOf('<script>'));
-  for (const w of ['VpePlayerUiTools', 'VpePlayerUiLifecycle', 'VpeReducedResNotice', 'VpeSlowNotice']) {
-    assert.ok(harness.includes(`${w}: globalThis.${w}`), `the harness passes ${w}`);
   }
 }
 phase34().then(() => {

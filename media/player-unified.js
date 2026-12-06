@@ -348,8 +348,18 @@
       }
       return ex.grab(exactKeyOf(p), X.shownTime(p), opts);
     }
+    /** @type {WeakMap<object, number>} */
+    const instances = new WeakMap();
+    let nextInstance = 1;
+    // Two paused tiles, or a decoder restarted under the same id, can share gen, frame and shown count.
     /** @param {any} p */
-    const exactKeyOf = (p) => `${p.gen}|${p.currentFrame()}|${p.shownCount || 0}`;
+    const instanceOf = (p) => {
+      let n = instances.get(p);
+      if (n === undefined) { n = nextInstance++; instances.set(p, n); }
+      return n;
+    };
+    /** @param {any} p */
+    const exactKeyOf = (p) => `${instanceOf(p)}|${p.gen}|${p.currentFrame()}|${p.shownCount || 0}`;
     /** HDR transfers, libav numbers and ffprobe names: PQ, HLG. */
     const HDR_TRC = new Set([16, 18, 'smpte2084', 'arib-std-b67']);
     /** Not HDR: the host refuses it (src/exact_frame.js unsupported()). @param {any} p */
@@ -413,7 +423,7 @@
       has: (_t, k) => k === 'statsText' || (typeof k === 'string' && Object.prototype.hasOwnProperty.call(pageEngine, k)) || k in adapter,
     });
     /**
-     * media/player-ui-tools.js reads these once, so each must always exist (null / [] while nothing applies).
+     * The view's tools read these once, so each must always exist (null / [] while nothing applies).
      * @type {Record<string, (...a: any[]) => any>}
      */
     const pageEngine = {
@@ -1201,8 +1211,6 @@
         VpePicture: typeof VpePicture !== 'undefined' ? VpePicture : undefined,
         VpeModes: typeof VpeModes !== 'undefined' ? VpeModes : undefined,
         VpeRangeDrag: typeof VpeRangeDrag !== 'undefined' ? VpeRangeDrag : undefined,
-        VpeReducedResNotice: typeof VpeReducedResNotice !== 'undefined' ? VpeReducedResNotice : undefined,
-        VpeSlowNotice: typeof VpeSlowNotice !== 'undefined' ? VpeSlowNotice : undefined,
         VpeScopes: typeof VpeScopes !== 'undefined' ? VpeScopes : undefined,
         VpeInspect: typeof VpeInspect !== 'undefined' ? VpeInspect : undefined,
         createXray: typeof createXray !== 'undefined' ? createXray : undefined,
@@ -1214,8 +1222,6 @@
         CompareGrid: typeof CompareGrid !== 'undefined' ? CompareGrid : undefined,
         VpePlayerUiTiles: typeof VpePlayerUiTiles !== 'undefined' ? VpePlayerUiTiles : undefined,
         VpePlayerUiInput: typeof VpePlayerUiInput !== 'undefined' ? VpePlayerUiInput : undefined,
-        VpePlayerUiTools: typeof VpePlayerUiTools !== 'undefined' ? VpePlayerUiTools : undefined,
-        VpePlayerUiLifecycle: typeof VpePlayerUiLifecycle !== 'undefined' ? VpePlayerUiLifecycle : undefined,
       };
       try { root.vpeUnified = boot({ widgets: browserWidgets }); }
       catch (err) {
