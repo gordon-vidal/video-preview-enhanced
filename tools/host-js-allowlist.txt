@@ -12,7 +12,6 @@ src/clipsource.js
 src/comparepick.js
 src/debug-cmd.js
 src/decide.js
-src/driver_notice.js
 src/exact_frame.js
 src/exclusivewrite.js
 src/extension.js
@@ -29,7 +28,6 @@ src/link-sim.js
 src/localff.js
 src/native.js
 src/nativepts.js
-src/offers.js
 src/open-video.js
 src/page-assets.js
 src/probe.js

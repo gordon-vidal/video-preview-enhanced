@@ -919,7 +919,7 @@ test('decode speed samples: sustained slow, real time, native marked; seeks and 
   p.seekTarget = null;
   got = run(p, 3600, 3600 + 1400 + 3000, () => true);
   assert.strictEqual(got.length, 0, 'no sample before warm-up + a full window after the seek');
-  // Native ffmpeg behind: samples too, marked native (the GPU test offer, src/extension.js maybeOfferProbe).
+  // Native ffmpeg behind: samples too, marked native (the GPU test offer, src/notices/gpu-test-offer.js).
   p = player({ info: { video }, playing: true, decodeRate: 12, cfg: { native: true } });
   got = run(p, 1000, 9000, () => true);
   assert.ok(got.length >= 2 && got.every((s) => s.native === true && s.realtime === false && s.ratio === 0.4), JSON.stringify(got));

@@ -14,7 +14,7 @@ const zlib = require('zlib');
 const rf = require('../../src/remoteff');
 const { HostContext, MANAGED_KEY } = require('../../src/host-context');
 const { machineId, nodeMachineIdSources } = require('../../src/machine-id');
-const { SET_UP, HOSTS_KEY } = require('../../src/setup-prompt');
+const { SET_UP, HOSTS_KEY } = require('../../src/notices/ffmpeg-prompt');
 const setup = require('../../src/setup');
 const hardware = require('../../src/hardware');
 

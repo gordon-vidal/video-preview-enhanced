@@ -18,7 +18,6 @@
     "src/open-video.js",
     "src/urlsource.js",
     "src/settings.js",
-    "src/offers.js",
     "src/link-sim.js",
     "src/page-assets.js",
     "src/unified-html.js",

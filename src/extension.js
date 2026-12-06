@@ -18,7 +18,6 @@ const { ExactFrameGrabber } = require('./exact_frame');
 const frameserver = require('./frameserver');
 const remotestream = lazy(() => require('./remotestream'));
 const transcodePolicy = lazy(() => require('./transcode_policy'));
-const driverNoticeUi = lazy(() => require('./driver_notice'));
 const transcodeProbe = lazy(() => require('./transcode_probe'));
 const transcodeArgs = lazy(() => require('./transcode_args'));
 const probe = lazy(() => require('./probe'));
@@ -46,8 +45,10 @@ const { syntheticRefusal, compareClipJobs } = require('./clipsource');
 const membudget = require('../media/membudget.js');
 const urlsource = lazy(() => require('./urlsource'));
 const { createSettings, PREFS } = require('./settings');
-const { createOffers } = require('./offers');
-const { SetupPrompt, VsCodeNotificationPort, NoticeSlot, LOCAL_KEY: PROMPT_LOCAL_KEY } = require('./setup-prompt');
+const { NoticeCoordinator, VsCodeNotificationPort } = require('./notices/coordinator');
+const { FfmpegPrompt, LOCAL_KEY: PROMPT_LOCAL_KEY } = require('./notices/ffmpeg-prompt');
+const { GpuTestOffer } = require('./notices/gpu-test-offer');
+const { DriverNotice, DRIVER_PAGE } = require('./notices/driver-notice');
 const setupList = lazy(() => require('./setup-list'));
 const { createAssociations } = require('./associations');
 const { createFrameLink, isLocalVideo, hlsPlanText } = require('./framelink');
@@ -81,10 +82,10 @@ let extensionDir = '';
 let agentInstructionsPanel = null;
 let hwPromise = null;
 let probeRun = null;
-let offers = null;
-let setupPrompt = null;
-let setupDepth = 0;
-let setupToast = null;
+let notices = null;
+let ffmpegPrompt = null;
+let gpuTestOffer = null;
+let driverNotice = null;
 let speedsMem = null;
 let speedsTimer = null;
 const POSITIONS_KEY = 'videoPreviewEnhanced.positions';
@@ -373,24 +374,10 @@ async function downloadManaged(build) {
   return res;
 }
 
-const DRIVER_NOTICE_KEY = 'videoPreviewEnhanced.nvencDriverNotice';
-
 function maybeShowDriverNotice(t, enc, nvidiaDriver) {
-  const notice = enc.driverNotice;
-  if (!notice || !globalState) return;
-  const key = `${t.ffmpeg}|${t.version || ''}|${nvidiaDriver || ''}`;
-  const seen = globalState.get(DRIVER_NOTICE_KEY) || {};
-  if (seen[key]) return;
-  if (offers && offers.popupPending()) return;
-  // Recorded before it shows: every answer, closing included, means "not again for this ffmpeg + driver".
-  seen[key] = Date.now();
-  globalState.update(DRIVER_NOTICE_KEY, seen).then(undefined, () => {});
-  const here = host();
-  const model = driverNoticeUi.driverNotice({
-    notice, installedDriver: nvidiaDriver, host: here.kind === 'remote' ? here.label : null, otherGpuEncoder: !!enc.hw,
-  });
-  log(`[live transcode] ${model.text}${notice.requiredApi && notice.foundApi ? ` (NVENC API ${notice.requiredApi} vs ${notice.foundApi})` : ''}`);
-  driverNoticeUi.showDriverNotice(vscode, model, { setupFfmpeg: () => setupFfmpeg({ driverNotice: notice }) }).catch((e) => log(`driver notice: ${e.stack || e}`));
+  if (!enc.driverNotice || !notices) return;
+  notices.request(driverNotice.request(t, enc.driverNotice, nvidiaDriver, !!enc.hw))
+    .catch((e) => log(`driver notice: ${e && e.stack || e}`));
 }
 
 async function transcodeOptions(t, pr, c, remote, reprobe = true) {
@@ -458,14 +445,10 @@ async function useOffered(place, build) {
 
 const toolsName = (t) => t.version.replace(/ Copyright.*/, '');
 
-function setupBusy() {
-  return setupDepth > 0 || !!(setupToast && setupToast.busy);
-}
-
 /** @param {{ driverNotice?: any, fromGuide?: boolean }} [opts] */
 async function setupFfmpeg(opts = {}) {
-  setupDepth++;
-  try { return await runSetup(opts); } finally { setupDepth--; }
+  const hold = notices ? notices.hold('ffmpeg setup', { budgeted: false }) : null;
+  try { return await runSetup(opts); } finally { if (hold) hold.dispose(); }
 }
 
 /** @param {{ driverNotice?: any, fromGuide?: boolean }} opts */
@@ -540,11 +523,11 @@ async function runSetup(opts) {
 
 /** Not awaited: the user installs in a terminal first, and the toast may park in the notification centre. */
 function checkAgainLater(text) {
-  const claim = setupToast.claim();
+  const hold = notices.hold('Check Again', { budgeted: true });
   vscode.window.showInformationMessage(text, 'Check Again').then((again) => {
-    claim.release();
+    hold.dispose();
     return again ? finishSetup() : undefined;
-  }, () => claim.release());
+  }, () => hold.dispose());
 }
 
 async function finishSetup() {
@@ -788,7 +771,7 @@ function maybeOpenSetupGuide() {
 
 async function setupNext(context, id, { skipped = true } = {}) {
   if (typeof id !== 'string' || !/^[\w-]{1,40}$/.test(id)) return;
-  if ((id === 'ffmpeg' || id === 'remote') && skipped) await setupPrompt.declineHere();
+  if ((id === 'ffmpeg' || id === 'remote') && skipped) await ffmpegPrompt.decline();
   await vscode.commands.executeCommand('setContext', walkthrough.doneKey(id), true);
   const steps = context.extension.packageJSON.contributes.walkthroughs[0].steps;
   const next = walkthrough.nextStep(steps, id, host().remoteName);
@@ -832,30 +815,35 @@ function activate(context) {
   hwKnown = records().get('gpus') || null;
   // Linux without lspci / nvidia-smi on an older detection stored no GPUs: detect again rather than wait 30 days.
   hwStale = !!(hwKnown && hwKnown.os === 'linux' && !(hwKnown.gpus || []).length);
-  offers = createOffers({
-    vscode, globalState, log, decide, settledTools, config,
-    probeRecordFor, probeRunning: () => !!probeRun, machine, runProbeUi,
-    openSettings: (id) => vscode.commands.executeCommand('workbench.action.openSettings', id),
-    host, otherPending: () => !!(setupPrompt && setupPrompt.pending) || setupBusy(),
-    sessions: { [Symbol.iterator]: () => [...unifiedViewers].map((v) => ({
-      native: v.session.clips.some((c) => v.decoderKind(c.id) === 'native'), disposed: v.disposed, post: (m) => v.post(m),
-    }))[Symbol.iterator]() },
+  notices = new NoticeCoordinator(new VsCodeNotificationPort(vscode.window), log);
+  context.subscriptions.push(notices);
+  gpuTestOffer = new GpuTestOffer({
+    store: globalState, host, log, settledTools, probeRunning: () => !!probeRun,
+    trusted: () => !!vscode.workspace.isTrusted, gpuDecoding: () => config().gpuDecoding !== false,
+    hasProbeRecord: (t) => !!probeRecordFor(t),
+    openSettings: (id) => { vscode.commands.executeCommand('workbench.action.openSettings', id); },
+    runTest: async (t, session) => {
+      for (const v of unifiedViewers) {
+        if (!v.disposed && v.session.clips.some((c) => v.decoderKind(c.id) === 'native')) v.post({ type: 'pauseForTest' });
+      }
+      return runProbeUi(t, await machine(), { userAsked: true, reload: session });
+    },
   });
-  const notices = new VsCodeNotificationPort(vscode.window);
-  setupToast = new NoticeSlot(notices, Date.now);
-  context.subscriptions.push(setupToast);
-  setupPrompt = new SetupPrompt({
-    port: notices, store: globalState, host,
+  driverNotice = new DriverNotice({
+    store: globalState, host, log,
+    setupFfmpeg: (notice) => setupFfmpeg({ driverNotice: notice }),
+    openDriverPage: () => vscode.env.openExternal(vscode.Uri.parse(DRIVER_PAGE)),
+  });
+  ffmpegPrompt = new FfmpegPrompt({
+    store: globalState, host,
     lookup: {
       get state() { return locator.state; },
       refresh: () => { locator.refresh(); settledTools().then((t) => { if (t) reloadViewers('ffmpeg found'); }, () => {}); },
       settled: settledTools, tools,
     },
     settings: () => { const c = config(); return { trusted: !!vscode.workspace.isTrusted, decoder: c.decoder, transcode: c.transcode }; },
-    othersPending: () => offers.probeOfferPending() || setupBusy(),
     downloadMB, setUp: () => setupFfmpeg(), log,
   });
-  context.subscriptions.push(setupPrompt);
   onGuessFailed(() => { hwStale = true; hwPromise = null; });
   storageDir = context.globalStorageUri.fsPath;
   extensionDir = context.extensionUri.fsPath;
@@ -1065,7 +1053,7 @@ function activate(context) {
     fullscreen: (viewer) => fullscreen.toggle(viewer),
     fullscreenAnswer: (viewer, answer) => fullscreen.confirm(viewer, answer),
     onReady: (viewer) => fullscreen.sync(viewer),
-    onOpened: (viewer) => { setupPrompt.ask(viewer.session.title).catch((e) => log(`ffmpeg prompt failed: ${e && e.stack || e}`)); },
+    onOpened: (viewer) => { notices.request(ffmpegPrompt.request(viewer.session.title)).catch((e) => log(`ffmpeg prompt failed: ${e && e.stack || e}`)); },
     adoptMs: ADOPT_MS,
     link: (name) => (linkSim ? linkSim.wrapChannel(name) : null),
     debug: !!logFile, remote: !!host().remoteName,
@@ -1073,8 +1061,10 @@ function activate(context) {
 
   createDebugCommands({
     vscode, fs, log, logFile, viewers: unifiedViewers, frameserver, remotestream, setPickHook, openUrl,
-    popupShown: () => setupPrompt?.shown ?? 0, onboardingDecisions: () => setupPrompt?.decisions ?? 0,
-    onboardingPending: () => setupPrompt?.pending ?? false, resetOffers: () => { offers?.reset(); setupPrompt?.resetSession(); },
+    popupShown: () => notices?.snapshot().kinds.ffmpeg?.shown ?? 0,
+    onboardingDecisions: () => notices?.snapshot().kinds.ffmpeg?.decided ?? 0,
+    onboardingPending: () => notices?.snapshot().showing === 'ffmpeg',
+    resetOffers: () => { notices?.resetSession(); gpuTestOffer?.resetSession(); },
     resetLinkSimulator, linkStats: () => linkSim?.stats() ?? null, openLink: (uri) => openLink(context, uri),
     resetTools: () => locator.refresh(),
     setCompareFiles: (files) => { testCompareFiles = files; },
@@ -1191,7 +1181,7 @@ async function setTranscodePref(m) {
 async function ffmpegState() {
   const t = vscode.workspace.isTrusted ? await tools() : null;
   const here = host();
-  const offer = !t && here.kind !== 'remote' && !!vscode.workspace.isTrusted && !setupPrompt.declinedHere();
+  const offer = !t && here.kind !== 'remote' && !!vscode.workspace.isTrusted && !ffmpegPrompt.declined();
   return { installed: !!t, offer, mb: downloadMB(here) };
 }
 
@@ -1597,13 +1587,18 @@ function onSpeed(m, viewer) {
     if (!sample.realtime && was === 0) log(`[${name}] native ffmpeg below real time: ${sample.ratio.toFixed(2)}x (${decide.describe(sample)}, ${method})`);
     // A transfer bottleneck (the host keeps up, the page does not) is no reason for a GPU decode test.
     const hostKeepsUp = nd && typeof nd.hostKeepsUp === 'function' ? nd.hostKeepsUp() : false;
-    if (!sample.realtime && !hostKeepsUp) offers.maybeOfferProbe(st, sample).catch((e) => log(`GPU test offer failed: ${e && e.message || e}`));
+    if (!sample.realtime && !hostKeepsUp) offerGpuTest(viewer, st, sample);
     return;
   }
   recordSpeed(sample);
   if (!sample.realtime && was === 0) log(`[${name}] built-in decoder below real time: ${sample.ratio.toFixed(2)}x (${decide.describe(sample)})`);
   if (sample.realtime && was > 0) log(`[${name}] built-in decoder back to real time`);
-  if (!sample.realtime) offers.maybeOfferProbe(st, sample).catch((e) => log(`GPU test offer failed: ${e && e.message || e}`));
+  if (!sample.realtime) offerGpuTest(viewer, st, sample);
+}
+
+function offerGpuTest(viewer, st, sample) {
+  notices.request(gpuTestOffer.request(st, sample, () => !viewer.disposed))
+    .catch((e) => log(`GPU test offer failed: ${e && e.message || e}`));
 }
 
 function prepDeps(compare = false) {

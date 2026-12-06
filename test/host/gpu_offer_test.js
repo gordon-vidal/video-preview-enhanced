@@ -1,33 +1,20 @@
 'use strict';
-// node test/host/gpu_offer_test.js: the GPU test offer (src/extension.js maybeOfferProbe, decide.shouldOfferProbe)
-// with the mock vscode and a real ffmpeg (on PATH, or VPE_FFMPEG). The test never runs by itself:
+// node test/run.js unit --grep gpu_offer: the GPU test offer in the extension (src/notices/gpu-test-offer.js through
+// src/extension.js) with the mock vscode and a real ffmpeg (on PATH, or VPE_FFMPEG). The test never runs by itself:
 // playback below real time with ffmpeg installed (the built-in decoder, or native ffmpeg) and no GPU test
 // record brings one notification per session; "Run test" runs the probe (withProgress), "Don't Show Again"
-// is kept; nothing with a fitting record, in remote or untrusted windows, or while another popup is up.
+// is kept; nothing with a fitting record, or in remote or untrusted windows.
 // Skipped without ffmpeg.
 const assert = require('assert');
 const path = require('path');
 const ff = require('../../src/ffmpeg');
-const decide = require('../../src/decide');
+const { OFFER_TEXT, OFFER_KEY } = require('../../src/notices/gpu-test-offer');
 const { load } = require('./mock_vscode');
 
 const clip = path.join(__dirname, '..', '..', 'media', 'probe', 'hevc_10_2160.mkv');
 const slow = { type: 'decodeSpeed', codec: 'hevc', depth: 10, width: 3840, height: 2160, fps: 30, vmode: 'soft', realtime: false, ratio: 0.7 };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const isOffer = (a) => a[0] === decide.PROBE_OFFER_TEXT;
-
-// The rule itself.
-{
-  const base = { toolsInstalled: true, trusted: true, slowRun: 2, ratio: 0.7 };
-  assert.strictEqual(decide.shouldOfferProbe(base), true);
-  assert.strictEqual(decide.shouldOfferProbe({ ...base, slowRun: 1 }), false, 'one mild slow sample is a blip');
-  assert.strictEqual(decide.shouldOfferProbe({ ...base, slowRun: 1, ratio: 0.2 }), true, 'one hopeless sample is enough');
-  for (const [k, v] of [['shownThisSession', true], ['toolsInstalled', false], ['probeRecord', true], ['gpu', false], ['remote', 'wsl'], ['trusted', false], ['pending', true], ['running', true], ['offer', { never: true }]]) {
-    assert.strictEqual(decide.shouldOfferProbe({ ...base, [k]: v }), false, k);
-  }
-  assert.deepStrictEqual(decide.afterProbeOffer(undefined, decide.PROBE_OFFER_NEVER, 5), { shownAt: 5, answer: "Don't Show Again", never: true });
-  assert.strictEqual(decide.afterProbeOffer(undefined, undefined, 5).never, undefined, 'dismissed: asked again next session');
-}
+const isOffer = (a) => a[0] === OFFER_TEXT;
 
 (async () => {
   const tools = await ff.locateTools(process.env.VPE_FFMPEG || '', '');
@@ -70,7 +57,7 @@ const isOffer = (a) => a[0] === decide.PROBE_OFFER_TEXT;
   await s2.send(slow); await s2.send(slow);
   await wait(150);
   assert.strictEqual(x.offers().length, 1, 'once per session');
-  assert.strictEqual(x.h.context.globalState.get(decide.PROBE_OFFER_KEY).never, undefined);
+  assert.strictEqual(x.h.context.globalState.get(OFFER_KEY).never, undefined);
   x.s.panel.dispose(); s2.panel.dispose(); x.h.dispose();
 
   // "Run test": the probe runs (with its progress notification).
@@ -102,7 +89,7 @@ const isOffer = (a) => a[0] === decide.PROBE_OFFER_TEXT;
   await x.s.send(slow); await x.s.send(slow);
   await until(() => x.offers().length);
   await wait(50);
-  assert.strictEqual(state.get(decide.PROBE_OFFER_KEY).never, true);
+  assert.strictEqual(state.get(OFFER_KEY).never, true);
   assert.strictEqual(x.probes.length, 0);
   x.s.panel.dispose(); x.h.dispose();
   x = await session({ answer: 'Run test', state });

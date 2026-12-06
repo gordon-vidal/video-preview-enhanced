@@ -1,5 +1,5 @@
 'use strict';
-// node test/run.js unit --grep onboarding: the "no ffmpeg" prompt in the extension (src/setup-prompt.js through
+// node test/run.js unit --grep onboarding: the "no ffmpeg" prompt in the extension (src/notices/ffmpeg-prompt.js through
 // src/extension.js, with the mock vscode): asked whenever a video opens while no ffmpeg is found, with "Set up ffmpeg"
 // (runs the setup list) and "Don't Show Again" (final); closing it asks again on the next open, and so does each video
 // opening while it is unanswered; the next video in a folder (a new tab) asks; SSH windows ask about the host; never in untrusted
@@ -10,7 +10,7 @@ const assert = require('assert');
 const path = require('path');
 const setup = require('../../src/setup');
 const ff = require('../../src/ffmpeg');
-const ffprompt = require('../../src/setup-prompt');
+const ffprompt = require('../../src/notices/ffmpeg-prompt');
 const { load } = require('./mock_vscode');
 
 const clip = path.join(__dirname, '..', '..', 'media', 'probe', 'hevc_10_2160.mkv');
