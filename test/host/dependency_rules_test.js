@@ -40,6 +40,9 @@ const TREE = {
   'media/ui/bad-session-impl-type.ts': "import type { VsCodePagePlatform } from '../session/VsCodePagePlatform';\n"
     + 'export type L = VsCodePagePlatform;\n',
   'media/session/bad-root-type.ts': "import type { UnifiedPage } from '../page/UnifiedPage';\nexport type M = UnifiedPage;\n",
+  'media/session/index.ts': "export { VsCodePagePlatform } from './VsCodePagePlatform';\n",
+  'media/ui/bad-session-barrel-type.ts': "import type { VsCodePagePlatform } from '../session';\n"
+    + 'export type O = VsCodePagePlatform;\n',
   'media/ui/good-types.ts': "import type { ISessionController } from '../session/contracts';\n"
     + "import type { EngineHost } from '../platform/engine-host';\nexport type N = [ISessionController, EngineHost];\n",
   'media/page/good.ts': "import { VsCodePagePlatform } from '../session/VsCodePagePlatform';\n"
@@ -82,6 +85,7 @@ test('each layer rule fails its own forbidden import and nothing else', async ()
     'media/ui/bad-platform-impl.ts -> views-no-vscode-host-impl',
     'media/ui/bad-root-type.ts -> views-no-composition-root',
     'media/ui/bad-root.ts -> views-no-composition-root',
+    'media/ui/bad-session-barrel-type.ts -> views-no-vscode-host-impl',
     'media/ui/bad-session-impl-type.ts -> views-no-vscode-host-impl',
     'media/ui/bad-session-impl.ts -> views-no-vscode-host-impl',
     'media/ui/bad-session-impl.ts -> views-session-types-only',
