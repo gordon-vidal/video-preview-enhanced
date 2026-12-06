@@ -3,6 +3,7 @@
 // control keeps from the player's shortcuts) and the accessible names, states and live region in the viewer's page
 // (src/unified-html.js, rendered by the extension with the mock vscode) and its Compare tiles (media/player-ui.js).
 // The pages themselves are checked in a real VS Code: test/vscode/cases/ui.js.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
@@ -157,6 +158,6 @@ assert.match(cmpStyles, /#cells\.dense \.pill:focus-visible \{ outline-color: va
   assert.ok(html.indexOf('modes.js') > 0 && html.indexOf('modes.js') < html.indexOf('player-ui.js"'), 'modes.js (ownsKey) loads before player-ui.js');
   assert.match(html, /<canvas id="canvas"[^>]*role="img" aria-label="Video"/);
   h.dispose();
-  console.log('a11y_test: ok');
+  finish('a11y_test: ok');
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

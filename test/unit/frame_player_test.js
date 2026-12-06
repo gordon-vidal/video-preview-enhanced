@@ -1,6 +1,7 @@
 'use strict';
 // node test/unit/frame_player_test.js: the MJPEG / image sequence player (media/frame-player.js) in Node, with a
 // stubbed canvas, createImageBitmap and Audio: the read-ahead window, eviction, frameAt, seeking, disposal.
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { createFramePlayer } = require('../../media/frame-player');
 
@@ -286,5 +287,5 @@ async function testWavAutoplayUnlock({ restart = false } = {}) {
   await testTickShowsFrameAndEnds();
   await testDecodeFailureAndDispose();
   testWavAndDispose();
-  console.log('ok  frame player');
+  finish('ok  frame player');
 })().catch((e) => { console.error(e); process.exit(1); });

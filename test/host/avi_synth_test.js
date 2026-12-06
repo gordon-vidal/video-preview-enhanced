@@ -2,6 +2,7 @@
 // node test/host/avi_synth_test.js: src/avi.js on hand-built AVI files (no ffmpeg, no sample files):
 // MJPEG with PCM sound, drop frames, OpenDML (RIFF AVIX), rec lists, odd chunk sizes, a crashed recorder's
 // truncated file, non-MJPEG movi skipped, hostile sizes, the JPEG Huffman table fix, and the WAV readers.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -184,6 +185,6 @@ const write = (buf) => { const f = path.join(dir, `a${n++}.avi`); fs.writeFileSy
     assert.ok(avi.hasHuffmanTables(Buffer.from([0xff, 0xd8, 0x12, 0x34, 0x56, 0x78])), 'malformed: leave it to the decoder');
     assert.ok(avi.hasHuffmanTables(Buffer.from([0xff, 0xd8, 0xff, 0xc4, 0x00, 0x04, 0, 0])));
     assert.ok(avi.hasHuffmanTables(Buffer.from([0xff, 0xd8])), 'nothing to scan');
-    console.log('avi synth: ok');
+    finish('avi synth: ok');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 })().catch((e) => { console.error(e); process.exit(1); });

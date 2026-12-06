@@ -1,8 +1,10 @@
 'use strict';
+const { finish } = require('../lib/finish');
 const { transport } = require('../../media/dist/playback-core');
 // ADR 0004 Phase 2 contracts at the webview boundary.
 const assert = require('node:assert/strict');
-const { test } = require('node:test');
+const { test, after } = require('node:test');
+after(() => finish('bar panels characterization: all tests ran'));
 const { createDom, Element, Node } = require('./fake-dom');
 const { unifiedHtml } = require('../../src/unified-html');
 const VpePlayerUi = require('../../media/player-ui');

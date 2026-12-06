@@ -3,6 +3,7 @@
 // (test/host/fake-dom.js). The VS Code lifecycle (prefs, saved state, frame link parsing, folder rail handoff,
 // ready, tileSize, pagehide) is media/session/VsCodePagePlatform.ts: test/host/page_platform_test.js; the start target
 // media/session/StartTarget.ts: test/host/start_target_test.js.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const L = require('../../media/player-ui-lifecycle');
 const { createDom } = require('./fake-dom');
@@ -139,4 +140,4 @@ test('the browser global and CommonJS export are the same API', () => {
   }
 });
 
-console.log(`player_ui_lifecycle_test: ${count} tests passed in ${Date.now() - T0} ms`);
+finish(`player_ui_lifecycle_test: ${count} tests passed in ${Date.now() - T0} ms`);

@@ -2,6 +2,7 @@
 // node test/run.js unit --grep reload_open: a file rewritten on disk (render or capture loops) reloads its clip once,
 // in place, after the writes settle (review 1 #18): one 'replaceTile' with the new size under a new clip id, the same
 // page, and a touch that changes nothing (same date) does not reload.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -29,7 +30,7 @@ const { load } = require('./mock_vscode');
     assert.notStrictEqual(reloads[0].newId, first, 'a new clip id: the page starts a new decoder');
     assert.strictEqual(s.panel.webview.html, html0, 'the same page');
     s.panel.dispose();
-    console.log('reload on change: ok');
+    finish('reload on change: ok');
   } finally {
     fs.unlinkSync(file);
   }

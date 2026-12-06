@@ -2,6 +2,7 @@
 // node test/host/sidecars_test.js: subtitle sidecar matching (tagsOf, matchSidecars) and
 // findSidecars against a fake vscode.workspace.fs: folder layouts, size limits, unreadable
 // files, odd names.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { tagsOf, matchSidecars, findSidecars, MAX_BYTES, MAX_TOTAL } = require('../../src/sidecars');
 
@@ -107,5 +108,5 @@ function fake(tree, { sizes = {}, failRead = new Set() } = {}) {
   for (let i = 0; i < 60; i++) many.push([`v.${i}.srt`, FILE]);
   vs = fake({ '/v': many });
   assert.strictEqual((await findSidecars(vs, vs.uri('/v/v.mp4'), log)).length, 40);
-  console.log('sidecars: ok');
+  finish('sidecars: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

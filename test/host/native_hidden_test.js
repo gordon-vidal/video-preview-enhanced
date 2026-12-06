@@ -2,6 +2,7 @@
 // node test/host/native_hidden_test.js: a hidden tab stops native ffmpeg (src/native.js) and the remote
 // stream (src/remotestream.js): the decoding process, the standby for a loop and the frames waiting in
 // the host go; the page's re-seek on show starts ffmpeg again and frames flow. Needs ffmpeg on PATH.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const path = require('path');
 const ff = require('../../src/ffmpeg');
@@ -80,10 +81,10 @@ async function remote(tools, clip, pr) {
 
 (async () => {
   const tools = await ff.locateTools('', '');
-  if (!tools) { console.log('native hidden: skipped (no ffmpeg on PATH)'); return; }
+  if (!tools) { finish('native hidden: skipped (no ffmpeg on PATH)'); return; }
   const clip = path.join(__dirname, '..', '..', 'media', 'probe', 'h264_8_1080.mkv');
   const pr = await ff.probe(tools, clip);
   await native(tools, clip, pr);
   await remote(tools, clip, pr);
-  console.log('native hidden: ok (native and remote stream stop while hidden, resume on the re-seek)');
+  finish('native hidden: ok (native and remote stream stop while hidden, resume on the re-seek)');
 })().catch((e) => { console.error(e); process.exit(1); });

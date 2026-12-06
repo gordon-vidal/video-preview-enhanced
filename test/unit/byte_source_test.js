@@ -1,6 +1,7 @@
 'use strict';
 // node test/run.js unit --grep byte_source: media/platform's ByteSource implementations against the shared contract
 // (test/lib/byte_source_contract.js), plus what only the VS Code one does: its messages, shared requests, errors.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { BlobByteSource, VsCodeByteSource } = require('../../media/dist/platform-core');
 const { runByteSourceContract } = require('../lib/byte_source_contract');
@@ -62,5 +63,5 @@ function vscodeSource(bytes, page = 3) {
     await assert.rejects(empty, { name: 'ByteSourceError', message: 'no data' });
   }
 
-  console.log('byte source checks passed');
+  finish('byte source checks passed');
 })().catch((e) => { console.error(e); process.exit(1); });

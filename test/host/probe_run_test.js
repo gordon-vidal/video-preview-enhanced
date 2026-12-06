@@ -3,6 +3,7 @@
 // ffSpawn (spawn failure, abort, time limit, extra pipes), ffRun (frame tags on stderr, check frames
 // on pipe 3, a failing decoder, short segments, a slow segment), ffReference, plus the small helpers
 // (segmentOf, segmentSpeed, decodedPerInput, loopList quoting, clipBpp, table) at their edges.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -236,5 +237,5 @@ const clip = (frames) => ({ res: '1080', frames, depth: 8 });
   assert.strictEqual(a, probe.fingerprint(tools, { gpus: [{ name: 'B', driver: '2' }, { name: 'A', driver: '1' }] }));
   assert.notStrictEqual(a, probe.fingerprint(tools, { gpus: [{ name: 'A', driver: '1' }, { name: 'B', driver: '2' }] }, false));
   assert.ok(/^[0-9a-f]{16}$/.test(probe.fingerprint({}, {})));
-  console.log('probe run: ok');
+  finish('probe run: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

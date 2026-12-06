@@ -1,5 +1,6 @@
 'use strict';
 
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { withHost, idr, inter, gop, arg } = require('./host');
 const { tsPacket } = require('../lib/ts-packet');
@@ -308,5 +309,5 @@ async function slowLinkWithOpus() {
   await resizeAndHide(false);
   await resizeAndHide(true);
   await slowLinkWithOpus();
-  console.log('host simulator: 6 journeys passed');
+  finish('host simulator: 6 journeys passed');
 })().catch((error) => { console.error(error); process.exitCode = 1; });

@@ -1,6 +1,7 @@
 'use strict';
 // node test/run.js unit --grep framelink_unit: src/framelink.js and src/associations.js with fakes, no VS Code
 // (the extension-level behaviour is covered by frame_link_test.js, auto_default_test.js and file_icons_test.js).
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { createFrameLink, sameFile, hlsPlanText } = require('../../src/framelink');
 const { createAssociations, DEFAULT_PATTERNS } = require('../../src/associations');
@@ -84,5 +85,5 @@ assert.match(local.probeSummary({ results: { 'h264/8/1080': { fps: 90, method: '
   assert.strictEqual(st.get('videoPreviewEnhanced.autoDefault').added.length, 4);
   await a.undoDefault({ silent: true });
   assert.deepStrictEqual(st.get('videoPreviewEnhanced.autoDefault').added, []);
-  console.log('framelink_unit_test: ok');
+  finish('framelink_unit_test: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

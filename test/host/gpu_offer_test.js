@@ -5,6 +5,7 @@
 // record brings one notification per session; "Run test" runs the probe (withProgress), "Don't Show Again"
 // is kept; nothing with a fitting record, in remote or untrusted windows, or while another popup is up.
 // Skipped without ffmpeg.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const path = require('path');
 const ff = require('../../src/ffmpeg');
@@ -31,7 +32,7 @@ const isOffer = (a) => a[0] === decide.PROBE_OFFER_TEXT;
 
 (async () => {
   const tools = await ff.locateTools(process.env.VPE_FFMPEG || '', '');
-  if (!tools) { console.log('gpu offer: skipped (no ffmpeg)'); return; }
+  if (!tools) { finish('gpu offer: skipped (no ffmpeg)'); return; }
   const record = { fp: 'x', complete: true, ffmpeg: tools.version, ffmpegPath: tools.ffmpeg, gpus: [], at: 1, maxHeight: 1440, results: {} };
 
   async function session({ answer, remote, trusted = true, decoder = 'builtin', state, before } = {}) {
@@ -124,5 +125,5 @@ const isOffer = (a) => a[0] === decide.PROBE_OFFER_TEXT;
   assert.match(logOf(x.h), /native ffmpeg below real time: 0\.70x/);
   x.s.panel.dispose(); x.h.dispose();
 
-  console.log('gpu offer: ok');
+  finish('gpu offer: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

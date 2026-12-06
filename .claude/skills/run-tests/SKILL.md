@@ -61,6 +61,10 @@ Source of truth: `docs/TESTING.md#test-design-and-red-green-refactor`.
 
 ## Pitfalls
 
+- A new layer 1-2 test file ends with `finish('<summary>')` from `test/lib/finish.js` after its last case (and in
+  a whole-file skip branch); without that `FINISHED` line the runner reports "exited without finishing" even on
+  exit 0 (docs/TESTING.md, Rules).
+
 - `avi_scan_test.js` is skipped by the runner (needs input files); that is expected.
 - Layer 4 numbers are only comparable through `test/benchq.js`; never run it alongside layer 3.
 - New scenario: add `test/vscode/cases/<name>.js` (shape in `test/vscode/README.md`); keep it

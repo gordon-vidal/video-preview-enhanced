@@ -2,6 +2,7 @@
 // node test/host/stream_buffer_test.js: the live transcode stream's packet and sound memory
 // (src/stream-buffer.js) without ffmpeg: AUD splitting over chunk boundaries, keyframe-aligned trimming,
 // and seeking from memory (hit and miss).
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { SeekHistoryBuffer, AUDIO_RATE } = require('../../src/stream-buffer');
 
@@ -332,3 +333,4 @@ for (const t of [testSplitAcrossChunks, testPacketTimes, testSplitMpegTs, testBy
   t();
   console.log(`ok  ${t.name}`);
 }
+finish('stream buffer: ok');

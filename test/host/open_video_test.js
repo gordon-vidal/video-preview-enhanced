@@ -1,5 +1,6 @@
 'use strict';
 
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { load } = require('./mock_vscode');
 const { contributes } = require('../../package.json');
@@ -126,5 +127,5 @@ const { videoPickerOptions, VIDEO_EXT } = require('../../src/open-video');
   await run('openVideoFile');
   expectCalls();
   assert.match(errors.pop(), /could not open the video file: picker unavailable/);
-  console.log('local video commands: filters, selection, routing, cancellation and errors passed');
+  finish('local video commands: filters, selection, routing, cancellation and errors passed');
 })().catch((error) => { console.error(error); process.exitCode = 1; });

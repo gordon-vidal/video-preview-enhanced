@@ -2,6 +2,7 @@
 // node test/run.js unit --grep session_controller: the headless session (media/session/, ADR 0005) driven only
 // through ISessionController (execute, handleHostEvent, handlePlaybackEvent). Assertions read its public signals,
 // the HostCommands it sends and the IMediaEngine calls it makes.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
@@ -1234,5 +1235,5 @@ if (failed) {
   console.error(`${failed} of ${cases.length} session cases failed`);
   process.exitCode = 1;
 } else {
-  console.log(`session_controller: ${cases.length} cases passed`);
+  finish(`session_controller: ${cases.length} cases passed`);
 }

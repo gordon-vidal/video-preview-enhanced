@@ -1,5 +1,6 @@
 'use strict';
 
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { bindSeek } = require('../../media/range-drag');
 
@@ -57,4 +58,4 @@ events.length = 0;
 emit(input, 'pointerdown', 70);
 emit(win, 'pointercancel', 90);
 assert.deepEqual(events, [['preview', 70], ['finish']], 'pointer cancellation retains the committed picture');
-console.log('scrub_drag_test: ok');
+finish('scrub_drag_test: ok');

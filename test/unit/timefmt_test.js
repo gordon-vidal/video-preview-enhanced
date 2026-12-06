@@ -1,5 +1,6 @@
 'use strict';
 // media/timefmt.js: the player's time, timecode, size and frame-counter labels.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const T = require('../../media/timefmt');
 
@@ -38,4 +39,4 @@ test('fmtSize and the frame counter', () => {
   assert.strictEqual(T.frameText(0, 0), '#1/?');
 });
 
-console.log(`${n} passed`);
+finish(`${n} passed`);

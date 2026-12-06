@@ -2,6 +2,7 @@
 // node test/run.js unit --grep link_sim: the SSH / flaky-link simulator (src/link-sim.js) on a virtual clock (no real
 // waiting): presets and specs, message sizes, RTT, FIFO byte budget, jitter, blackouts, Compare tiles sharing one
 // link, dispose, the env hooks, and the Live transcode ladder (src/stream-adapt.js) reacting to a slow link.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const {
   LINK_PRESETS, parseLinkSpec, estimateMessageBytes, createLinkSimulator, linkSimulatorFromEnv, effectiveRemoteName,
@@ -496,4 +497,4 @@ function playThrough(spec, seconds) {
   assert.strictEqual(blip.tier, 0);
 }
 
-console.log('link_sim ok');
+finish('link_sim ok');

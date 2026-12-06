@@ -12,6 +12,7 @@
 // --soft-all decodes H.264/VP8 in software too (the engine sends those to WebCodecs).
 // POOL_LOG=1 prints the pool's log lines.
 'use strict';
+const { finish } = require('../lib/finish');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -329,8 +330,9 @@ function compare(a, b) {
   if (opt.check) {
     const bad = out.filter((r) => r.error || r.check !== 'ok' || (opt.seek && (r.seekAccurate !== 'ok')));
     for (const r of bad) console.log(`FAIL ${r.file}: ${r.error ? r.error.split('\n')[0] : `frames ${r.check}${opt.seek ? `, seeks ${r.seekAccurate}` : ''}`}`);
-    console.log(`${out.length - bad.length} passed, ${bad.length} failed`);
+    finish(`${out.length - bad.length} passed, ${bad.length} failed`);
     process.exit(bad.length ? 1 : 0);
   }
+  finish(`${out.length} files`);
   process.exit(0);
 })();

@@ -2,6 +2,7 @@
 // node test/run.js unit --grep vscode_host_adapter: the session's VS Code host (media/session/VsCodeHostAdapter.ts)
 // through IPlatformHost: HostCommands out as the wire messages src/unified-session.js reads, the host's wire
 // messages in as HostEvents, the webview's saved state as storage. Also: a SessionController over it.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { VsCodeHostAdapter, VSCODE_DESKTOP, PageMediaEngineAdapter, SessionController } = require('../../media/dist/session-core');
 const { createVirtualClock } = require('../lib/virtual-clock');
@@ -195,5 +196,5 @@ if (failed) {
   console.error(`${failed} of ${cases.length} adapter cases failed`);
   process.exitCode = 1;
 } else {
-  console.log(`vscode_host_adapter: ${cases.length} cases passed`);
+  finish(`vscode_host_adapter: ${cases.length} cases passed`);
 }

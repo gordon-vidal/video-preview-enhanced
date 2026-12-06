@@ -4,6 +4,7 @@
 //
 //   node test/host/run_all.js
 'use strict';
+const { finish } = require('../lib/finish');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -1979,6 +1980,6 @@ test('DecoderPort: a throwing listener neither stops the others nor the end of p
   for (const [name, fn] of tests) {
     try { await fn(); console.log(`ok   ${name}`); } catch (e) { failed++; console.log(`FAIL ${name}\n     ${e && e.stack || e}`); }
   }
-  console.log(failed ? `${failed} of ${tests.length} failed` : `all ${tests.length} passed`);
+  finish(failed ? `${failed} of ${tests.length} failed` : `all ${tests.length} passed`);
   process.exitCode = failed ? 1 : 0;
 })();

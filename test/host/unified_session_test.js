@@ -3,6 +3,7 @@
 // without VS Code: 1 -> 2 -> 3 -> 1 in one panel, tab titles, the duplicate and full toasts, Replace video,
 // Leave compare, tile order, message routing by clip id, and the registry that routes newly opened videos into a
 // capturing session.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { createUnifiedSession, createUnifiedRegistry, titleOf, clipDescriptor } = require('../../src/unified-session');
 
@@ -523,5 +524,5 @@ const toasts = (posts) => posts.filter((m) => m.type === 'toast').map((m) => m.t
     assert.strictEqual(toasts(posts)[0], 'later');
   }
 
-  console.log('unified_session_test: ok');
+  finish('unified_session_test: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

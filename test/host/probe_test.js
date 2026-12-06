@@ -4,6 +4,7 @@
 // skipped where they can't decode, silent software fallback and wrong pictures
 // detected, the method choice, and stored results invalidated by a new ffmpeg,
 // GPU driver or the GPU switch.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const hw = require('../../src/hwaccel');
 const probe = require('../../src/probe');
@@ -208,5 +209,5 @@ const fakeRef = (calls) => async (files) => { calls.push({ method: 'reference', 
   assert.strictEqual(probe.stored(state, probe.fingerprint(tools, machine, false)), null, 'GPU decoding switched off: test again');
   await probe.save(state, partial);
   assert.strictEqual(probe.stored(state, partial.fp), null, 'an incomplete (cancelled) run is never used');
-  console.log('probe: ok');
+  finish('probe: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

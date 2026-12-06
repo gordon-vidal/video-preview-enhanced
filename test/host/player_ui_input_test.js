@@ -1,4 +1,5 @@
 'use strict';
+const { finish } = require('../lib/finish');
 const { transport } = require('../../media/dist/playback-core');
 // Millisecond tests for the shared input interactions (media/player-ui-input.js) on the strict fake DOM
 // (test/host/fake-dom.js): seek hover tip, stage wheel step / Ctrl+wheel zoom / drag to pan, fullscreen idle bar,
@@ -371,4 +372,4 @@ const pending = (win) => win.timers.filter(Boolean).length;
 
 const ms = Date.now() - T0;
 assert.ok(ms < 5000, `input interactions are checked in milliseconds (${ms} ms)`);
-console.log(`player_ui_input_test: ok (${ms} ms, no video decoded)`);
+finish(`player_ui_input_test: ok (${ms} ms, no video decoded)`);

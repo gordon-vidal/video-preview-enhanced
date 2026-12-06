@@ -1,4 +1,5 @@
 'use strict';
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -72,4 +73,4 @@ const grouped = selectScenarios(list, /^(webcodecs\/step-exact|vscode-platform\/
 assert.deepEqual(grouped.flatMap((s) => s.steps.map((c) => c.caseId)),
   ['vscode-platform/restore-tabs', 'webcodecs/step-exact']);
 
-console.log('thin layer-3 rules: ok');
+finish('thin layer-3 rules: ok');

@@ -2,6 +2,7 @@
 // node test/host/gc_worktrees_test.js: tools/gc-worktrees.js. Pure decisions first, then real temporary git repos
 // covering merged / unmerged / dirty / detached / submodule worktrees, tag-vs-branch ambiguity, --base HEAD from
 // linked worktrees, primary-HEAD / upstream branch -d refusals, revalidation on concurrent changes, and dry-run/--apply.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -317,4 +318,4 @@ pure();
 real();
 edgeCases();
 activeBisect();
-console.log('gc-worktrees ok');
+finish('gc-worktrees ok');

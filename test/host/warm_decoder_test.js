@@ -4,6 +4,7 @@
 // frames, continuity counters, the end-of-sequence NAL before each jump) and output (frames by PES), a segment's
 // checks (frame sequence, IDR first), the idle end, the GPU session, the stream's fallback to ffmpeg per seek; with
 // ffmpeg on PATH, generated H.264 and HEVC clips with B-frames (HEVC: open GOP) land on the exact frame after every jump.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -473,4 +474,4 @@ const tick = () => new Promise((r) => setImmediate(r));
       } finally { dec.dispose(); }
     }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-})().then(() => console.log('warm_decoder_test ok'), (e) => { console.error(e); process.exit(1); });
+})().then(() => finish('warm_decoder_test ok'), (e) => { console.error(e); process.exit(1); });

@@ -1,5 +1,6 @@
 'use strict';
 // Closing an HttpFile must settle every pending read at once (no waiter kept), also without range support.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const http = require('http');
 const { HttpFile } = require('../../src/urlsource');
@@ -41,5 +42,5 @@ const within = (p, ms, what) => Promise.race([p, new Promise((_, rej) => setTime
     for (const s of sockets) s.destroy();
     server.close();
   }
-  console.log('urlsource_close_test: ok');
+  finish('urlsource_close_test: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

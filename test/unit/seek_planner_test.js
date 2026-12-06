@@ -1,5 +1,6 @@
 'use strict';
 // media/playback/seek-planner.ts and clock.ts through the bundle the page and the engine load.
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { seekPlanner: SP, clock: C } = require('../../media/dist/playback-core');
 
@@ -219,4 +220,4 @@ const paused = (pending) => ({ pending, playing: false });
   assert.ok(Math.abs(C.createSystemClock().now() - performance.now()) < 50);
 }
 
-console.log('seek planner: one slot, notches, held takeover, play during a seek, no-op landing, stale gen, gaps, VFR, intents, clock');
+finish('seek planner: one slot, notches, held takeover, play during a seek, no-op landing, stale gen, gaps, VFR, intents, clock');

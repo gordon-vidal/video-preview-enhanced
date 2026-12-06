@@ -1,4 +1,5 @@
 'use strict';
+const { finish } = require('../lib/finish');
 const { transport } = require('../../media/dist/playback-core');
 // Millisecond tests for the webview UI controller (media/player-ui.js): its pure helpers (keys, bar buttons, step
 // buttons, A–B pins, time readout, Picture size, context menu, Folder Rail, Spotlight splitter / Split Wipe divider),
@@ -2886,5 +2887,5 @@ async function phase34() {
 phase34().then(() => {
   const ms = Date.now() - T0;
   assert.ok(ms < 5000, `the UI seam is checked in milliseconds, not by playing video (${ms} ms)`);
-  console.log(`player_ui_test: ok (${ms} ms, no video decoded)`);
+  finish(`player_ui_test: ok (${ms} ms, no video decoded)`);
 }, (e) => { console.error(e); process.exit(1); });

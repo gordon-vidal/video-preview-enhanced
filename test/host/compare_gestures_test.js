@@ -5,6 +5,7 @@
 // the page, takes videos opened in another editor and ends on an editor switch (not while a captured video's tab
 // shows); Explorer "Add to Compare" prefers an open Compare; the menus' context keys follow what the active viewer
 // shows; a URL viewer takes no dropped video.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -287,4 +288,4 @@ function slowProbe(delays) {
   } finally {
     h.dispose();
   }
-})().then(() => { console.log('compare_gestures: ok'); process.exit(0); }, (e) => { console.error(e); process.exit(1); });
+})().then(() => { finish('compare_gestures: ok'); process.exit(0); }, (e) => { console.error(e); process.exit(1); });

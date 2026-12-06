@@ -8,6 +8,7 @@
 //     refuse manifests (security review 2026-11-19 #1)
 //   - the extension: the command takes no URL from its arguments or the page, a URL panel reads its
 //     blocks over HTTP, DASH without ffmpeg says so, HLS with ffmpeg goes native.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -104,7 +105,7 @@ async function rejects(p, re, what) {
     assert.ok(us.dashLive('<MPD type="dynamic">') && !us.dashLive('<MPD type="static">'));
   });
 
-  if (!hasFfmpeg) { console.log(`url stream: ${passed} checks ok; server tests skipped (no ffmpeg on PATH)`); return; }
+  if (!hasFfmpeg) { finish(`url stream: ${passed} checks ok; server tests skipped (no ffmpeg on PATH)`); return; }
   assert.ok(urlserver.makeStreams(STREAMS), 'streams made with ffmpeg');
   // A playlist with byte ranges into one file, an encrypted one, and one that points at a local file.
   const segs = fs.readdirSync(path.join(STREAMS, 'hls_ts')).filter((n) => /^seg\d+\.ts$/.test(n)).sort();
@@ -479,5 +480,5 @@ async function rejects(p, re, what) {
   } finally {
     await srv.close();
   }
-  console.log(`url stream: ${passed} checks ok`);
+  finish(`url stream: ${passed} checks ok`);
 })().catch((e) => { console.error(e); process.exit(1); });

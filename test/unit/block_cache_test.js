@@ -3,6 +3,7 @@
 // requests, eviction near the readers, the no-reply retry, the error cooldown and dispose. The VS Code source makes
 // the host's requests visible (readBlock messages); the last case reads a Blob as a web build would.
 
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { BlockCache, VsCodeByteSource, BlobByteSource } = require('../../media/dist/platform-core');
 
@@ -179,5 +180,5 @@ function setup(options = {}) {
     cache.dispose();
   }
 
-  console.log('block cache checks passed');
+  finish('block cache checks passed');
 })().catch((e) => { console.error(e); process.exit(1); });

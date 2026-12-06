@@ -1,5 +1,6 @@
 'use strict';
 
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const fs = require('fs/promises');
 const os = require('os');
@@ -28,4 +29,5 @@ const ffprobe = ffmpeg === 'ffmpeg' ? 'ffprobe' : path.join(path.dirname(ffmpeg)
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
+  finish('clip native: ok');
 })().catch((e) => { console.error(e); process.exitCode = 1; });

@@ -1,5 +1,6 @@
 'use strict';
 // node test/run.js unit --grep remote_uri: URI schemes the viewer opens (review 1 #17).
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -43,7 +44,7 @@ const { load } = require('./mock_vscode');
     await s.until((p) => p.some((m) => m.type === 'replaceTile' && m.reload), 4000).catch(() => {});
     assert.ok(s.posted.some((m) => m.type === 'replaceTile' && m.reload), 'vscode-remote: reloads on change');
     s.panel.dispose();
-    console.log('remote/uri: ok');
+    finish('remote/uri: ok');
   } finally {
     fs.unlinkSync(file);
   }

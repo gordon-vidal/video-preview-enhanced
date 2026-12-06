@@ -1,6 +1,7 @@
 'use strict';
 // node test/host/benchq_test.js: test/benchq.js passes arguments with quotes, spaces and
 // cmd.exe metacharacters through unchanged, unpinned and pinned (mask = all cores), hidden.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -31,4 +32,4 @@ assert.deepStrictEqual(lm.spread([10, 12, 11]), { n: 3, median: 11, best: 12, wo
 assert.strictEqual(lm.verdict(10), 'quiet');
 assert.strictEqual(lm.verdict(30), 'noisy');
 assert.strictEqual(lm.verdict(60), 'very noisy');
-console.log('benchq_test: ok');
+finish('benchq_test: ok');

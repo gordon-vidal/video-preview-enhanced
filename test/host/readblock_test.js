@@ -1,6 +1,7 @@
 'use strict';
 // node test/run.js unit --grep readblock: the viewer's file blocks (src/unified-viewer.js readBlock): concurrent
 // readBlock calls share one handle, short reads are trimmed, and a failed read still answers (empty block).
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -48,7 +49,7 @@ const { load, webviewConfig } = require('./mock_vscode');
     assert.strictEqual(ans.length, 1, 'answered after error');
     assert.strictEqual(ans[0].data.length, 0);
     bad.panel.dispose();
-    console.log('readblock: ok');
+    finish('readblock: ok');
   } finally {
     fs.promises.open = origOpen;
     fs.unlinkSync(file);

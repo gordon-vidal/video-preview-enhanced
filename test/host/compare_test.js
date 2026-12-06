@@ -5,6 +5,7 @@
 // ffmpeg never started) are built hidden for a hidden panel, share the bitrate cap across the tiles shown, play
 // Direct Stream (-c:v copy) while the tile shows the source size and re-encode when it shrinks; a failed stream gives
 // way to the built-in decoder and is not heard any more; closing the window disposes every tile.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { EventEmitter } = require('events');
 const fs = require('fs');
@@ -171,4 +172,4 @@ function fakeProc() {
     os.freemem = freemem;
     fs.rmSync(dir, { recursive: true, force: true });
   }
-})().then(() => { console.log('compare: ok'); process.exit(0); }, (e) => { console.error(e); process.exit(1); });
+})().then(() => { finish('compare: ok'); process.exit(0); }, (e) => { console.error(e); process.exit(1); });

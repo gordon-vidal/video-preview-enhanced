@@ -3,6 +3,7 @@
 // downloadItem). It is marked recommended when no ffmpeg is found, and when the ffmpeg found cannot use GPU encoding
 // (NVENC) with this NVIDIA driver while the download is the build line that matches the driver (src/driver_notice.js
 // "Set up matching ffmpeg" opens this list).
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const setup = require('../../src/setup');
 
@@ -77,4 +78,4 @@ for (const [why, o] of [
   assert.strictEqual(tp.knownDriverNotice(null, store, '581.15'), null, 'no ffmpeg');
 }
 
-console.log('setup recommend: ok');
+finish('setup recommend: ok');

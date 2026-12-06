@@ -4,6 +4,7 @@
 // yuv420p10le (2 bytes per sample, 'streams' says depth 10) at 1/sqrt(2) of the height cap, with
 // the same samples ffmpeg itself gives; without hdr, and for SDR video, frames stay 8-bit as before.
 // Real ffmpeg (PATH or VPE_FFMPEG); skipped without it.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -41,7 +42,7 @@ async function play(tools, file, open, maxHeight) {
 
 (async () => {
   const tools = await ff.locateTools(process.env.VPE_FFMPEG || '', '');
-  if (!tools) { console.log('native hdr: skipped (no ffmpeg)'); return; }
+  if (!tools) { finish('native hdr: skipped (no ffmpeg)'); return; }
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe_nhdr_'));
   const make = (name, tags) => {
     const f = path.join(work, name);
@@ -90,5 +91,5 @@ async function play(tools, file, open, maxHeight) {
   } else console.log('native hdr: Dolby Vision probe skipped (no test/media/cases/hdr; run test/media/make_cases_media.js)');
   await wait(500); // the killed ffmpegs let go of the files
   try { fs.rmSync(work, { recursive: true, force: true }); } catch { /* still held: the temp folder keeps it */ }
-  console.log('native hdr: ok');
+  finish('native hdr: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

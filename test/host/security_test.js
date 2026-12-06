@@ -1,5 +1,6 @@
 'use strict';
 // node test/host/security_test.js: security fixes (manifests, moov walk, A-B range, shell quoting).
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -54,5 +55,5 @@ const { rotationOf, MAX_TOP_BOXES } = require('../../src/rotation');
   assert.strictEqual(r.quote('a\u2019; calc; \u2018b', 'win32', 'powershell.exe'), "'a\u2019\u2019; calc; \u2018\u2018b'");
   assert.strictEqual(r.quote("it's \\ x", 'linux', '/usr/bin/fish'), "'it\\'s \\\\ x'");
   assert.strictEqual(r.quote("it's", 'linux', '/usr/bin/pwsh'), "'it''s'");
-  console.log('security fixes: manifests refused, moov walk capped, A-B range and shell quoting checked');
+  finish('security fixes: manifests refused, moov walk capped, A-B range and shell quoting checked');
 })().catch((e) => { console.error(e); process.exit(1); });

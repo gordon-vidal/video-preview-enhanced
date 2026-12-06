@@ -152,6 +152,12 @@ clock monotonicity, A/V drift and frame ownership in Node.
 - A VS Code instance without WebGL2 is a broken instance, not a failed test: it is named and retried.
 - A page error ends a wait at once; no test waits out a timeout after an error was reported.
 - Flaky scenarios are fixed or quarantined (listed, skipped, tracked), never retried silently.
+- **Every layer 1-2 file says it finished.** Node exits 0 when its event loop empties, also while a case still
+  awaits a promise that never settles, so an exit code alone does not prove the cases ran. Each file calls
+  `finish('<summary>')` from `test/lib/finish.js` once its last case ran (a file skipped as a whole calls it in its
+  skip branch); it prints `FINISHED <summary>`. The runner fails a file that exits 0 without that line ("exited
+  without finishing", with its last output). Shared runners print it for their files (`test/engine/harness.js`
+  `checks().done()`, `test/sim/runner.js`); `node:test` files call it from a top-level `after()` hook.
 - Tests wait for the event or state they need; the deadline is a safety net sized from measured times, not a
   speed check (see "Time limits": tight enough that a hang shows in seconds to a minute, loose enough that a
   busy machine does not fail a good run).

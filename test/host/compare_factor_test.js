@@ -2,6 +2,7 @@
 // node test/run.js unit --grep compare_factor: a comparing viewer's native frame sizes follow the picture size (Fill,
 // Stretch, 100 %, zoom; src/unified-viewer.js nativeHeightFor): the page's `factor` scales the tile, so a larger picture
 // gets larger frames, a plain Fit leaves them as they were, and the frames never exceed the file or the decision's cap.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { nativeHeightFor } = require('../../src/unified-viewer');
 
@@ -35,4 +36,4 @@ assert.strictEqual(nativeHeightFor(clip(90), { w: 960, h: 540 }, true), 304);
 // No probe: the decision's cap.
 assert.strictEqual(nativeHeightFor({ rotation: 0, decision: { maxHeight: 720 } }, { w: 100, h: 100 }, true), 720);
 
-console.log('compare_factor_test: ok');
+finish('compare_factor_test: ok');

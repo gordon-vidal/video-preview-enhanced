@@ -3,6 +3,7 @@
 // skipped without) that is not on PATH but where it is usually installed (Windows: winget's Links folder; elsewhere
 // ~/.local/bin, or /usr/bin itself): a video opens with it, the log names the folder and the pair is remembered; a
 // remembered pair in a folder no search reaches is used first in the next window; VPE_FFMPEG_SEARCH=off turns it off.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -44,11 +45,11 @@ async function session(state) {
   const tools = await ff.locateTools(process.env.VPE_FFMPEG || '', '');
   if (!tools || !path.isAbsolute(tools.ffmpeg)) {
     const real = tools && await ff.whichFile(tools.ffmpeg);
-    if (!real) { console.log('ffmpeg found: skipped (no ffmpeg)'); return; }
+    if (!real) { finish('ffmpeg found: skipped (no ffmpeg)'); return; }
     tools.ffmpeg = real;
   }
   const realDir = path.dirname(tools.ffmpeg);
-  if (!fs.existsSync(path.join(realDir, exe('ffprobe')))) { console.log('ffmpeg found: skipped (no ffprobe beside ffmpeg)'); return; }
+  if (!fs.existsSync(path.join(realDir, exe('ffprobe')))) { finish('ffmpeg found: skipped (no ffprobe beside ffmpeg)'); return; }
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-found-'));
   const saved = { PATH: process.env.PATH, LOCALAPPDATA: process.env.LOCALAPPDATA, HOME: process.env.HOME, VPE_FFMPEG_SEARCH: process.env.VPE_FFMPEG_SEARCH };
   const restore = () => { for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } };
@@ -98,5 +99,5 @@ async function session(state) {
     if (win) for (const j of [path.join(tmp, 'Microsoft', 'WinGet', 'Links'), path.join(tmp, 'custom')]) { try { fs.unlinkSync(j); } catch {} }
     fs.rmSync(tmp, { recursive: true, force: true });
   }
-  console.log('ffmpeg found: ok (usual folder used, logged and remembered; a remembered pair outside them used first; VPE_FFMPEG_SEARCH=off)');
+  finish('ffmpeg found: ok (usual folder used, logged and remembered; a remembered pair outside them used first; VPE_FFMPEG_SEARCH=off)');
 })().catch((e) => { console.error(e); process.exit(1); });

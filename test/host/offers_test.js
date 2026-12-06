@@ -2,6 +2,7 @@
 // node test/run.js unit --grep offers: src/offers.js, the GPU test offer, with fake vscode / globalState / actions (no
 // VS Code): copy and buttons, answers stored, once per session, one popup at a time (also while the ffmpeg prompt or
 // the setup list is up), untrusted / remote gating, dismissal and "Don't Show Again".
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const decide = require('../../src/decide');
 const { createOffers } = require('../../src/offers');
@@ -112,5 +113,5 @@ const sample = { ratio: 0.4, native: false };
   assert.strictEqual(t.shown.length, 1, 'once the prompt is gone');
   t.offers.reset();
 
-  console.log('offers tests passed');
+  finish('offers tests passed');
 })().catch((e) => { console.error(e); process.exit(1); });

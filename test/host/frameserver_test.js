@@ -3,6 +3,7 @@
 // native frames to the webview: records over a streaming HTTP response and over a WebSocket,
 // 403 for a wrong token or a foreign origin, onLost when the reader goes away. Plus
 // NativeDecoder's automatic fallback to postMessage when the webview never connects.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { once } = require('events');
 const disk = require('fs');
@@ -169,5 +170,5 @@ async function interruptedBenchmarks() {
   assert.strictEqual(await new NativeDecoder({ tools: {}, file: 'x', post() {}, postRaw() {}, log() {} }).openChannel(), null);
 
   await interruptedBenchmarks();
-  console.log('frameserver: ok');
+  finish('frameserver: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

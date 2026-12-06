@@ -4,6 +4,7 @@
 // adapters, a stub vscode and a stub decoder factory. Checks: the start at one video (ready sent, no body.compare),
 // openVideo to two (a second decoder, body.compare), decoder messages to the right decoder and UI messages to the
 // controller, back to one (the removed decoder closed) and pagehide (decoders, controller and host adapter disposed).
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const S = require('../../media/player-state');
 const PUI = require('../../media/player-ui');
@@ -2792,5 +2793,5 @@ test('the headless session owns Compare and the position (ADR 0005): each change
   for (const [name, fn] of asyncTests) {
     try { await fn(); count++; } catch (e) { e.message = `${name}: ${e.message}`; console.error(e); process.exit(1); }
   }
-  console.log(`player_unified_test: ${count} ok (${Date.now() - T0} ms)`);
+  finish(`player_unified_test: ${count} ok (${Date.now() - T0} ms)`);
 })();

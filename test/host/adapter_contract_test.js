@@ -8,6 +8,7 @@
 //   await runHostAdapterContract('real host', () => makeHost());
 //
 // Run directly (node test/run.js unit --grep adapter_contract), it checks both fakes. No video is decoded.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 
 /** A 2D canvas good enough for draw(): every context call is accepted, sizes are kept, calls are counted. */
@@ -388,6 +389,6 @@ if (require.main === module) {
     await runHostAdapterContract('FakeHost',() => createFakeHost({ clips: createFakeEngine().clips }));
     // A host with no subfolder and few clips still passes (the contract does not lean on the fake's tree).
     await runHostAdapterContract('FakeHost (flat)', () => createFakeHost({ clips: createFakeEngine().clips, subfolder: 0 }));
-    console.log(`adapter_contract_test: ok (${Date.now() - T0} ms)`);
+    finish(`adapter_contract_test: ok (${Date.now() - T0} ms)`);
   })().catch((e) => { console.error(e); process.exitCode = 1; });
 }

@@ -2,6 +2,7 @@
 // Millisecond unit tests for the remaining pure layout/workspace helpers in media/player-state.js
 // (deriveUi geometry, formatOffset, syncClockMeta, multi-tab workspace) and the reusable mockup harness
 // (tools/mockup/render.js + tools/mockup/fake-engine.js).
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
@@ -203,4 +204,4 @@ const { SCENARIOS, buildMockupHtml } = require('../../tools/mockup/render');
   }
 }
 
-console.log('player_state_test: all assertions passed');
+finish('player_state_test: all assertions passed');

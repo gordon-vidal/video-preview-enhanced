@@ -3,6 +3,7 @@
 // not VS Code's native webview/context menu. Checks its items per player state, that every item is wired to an action
 // of the viewer's controller (media/player-ui.js) and a real key, that nothing of the native menu is left in
 // package.json, and that the viewer's page (src/unified-html.js) carries it.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
@@ -203,4 +204,4 @@ assert(/#ctxmenu\[hidden\] \{ display: none/.test(block), 'hidden really hides (
   fire(doc, 'contextmenu', b);
   assert(!b.prevented && menu.hidden, 'a text field keeps the native menu');
 }
-console.log('context menu: ok (HTML menu, 5 groups, keys, clamp, dismiss)');
+finish('context menu: ok (HTML menu, 5 groups, keys, clamp, dismiss)');

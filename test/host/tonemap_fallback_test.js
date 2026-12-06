@@ -3,6 +3,7 @@
 // (src/stream.js watchVideo, Step 0a). A hardware tone-mapper that fails before any frame is dropped for every stream
 // with that ffmpeg; one that has given frames in this stream is not blamed for a later failure (NVENC out of sessions,
 // a driver hiccup, a read error), so it is not banned for every HDR video. Without ffmpeg (fake processes).
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { EventEmitter } = require('events');
 const { PassThrough } = require('stream');
@@ -73,5 +74,5 @@ function make(tools) {
     a.s.dispose();
     b.s.dispose();
   }
-  console.log('tonemap fallback: ok');
+  finish('tonemap fallback: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

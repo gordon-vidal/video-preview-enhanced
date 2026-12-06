@@ -2,6 +2,7 @@
 // node test/run.js unit --grep unified_html: the unified webview page (src/unified-html.js) without VS Code: the CSP
 // (connect-src loopback ports per transport), the nonce on every script, the script load order the globals need,
 // every script on disk, the escaping of the config and of inlined assets, and the DOM media/player-ui.js mounts on.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
@@ -177,4 +178,4 @@ const srcsOf = (html, nonce = 'NONCE123') => [...html.matchAll(new RegExp(`<scri
   assert.match(unifiedHtml(input({ bodyClass: 'a"><script>' })), /<body class="ascript">/);
 }
 
-console.log('unified_html_test: ok');
+finish('unified_html_test: ok');

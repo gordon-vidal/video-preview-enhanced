@@ -2,6 +2,7 @@
 // node test/run.js unit --grep page_platform: the page's VS Code platform (media/session/VsCodePagePlatform.ts and
 // its parts, bundled in media/dist/session-core.js) through its public interface: what it posts to src/, what it saves
 // in the webview state and which typed events it raises. Timers are the fake window's list: nothing runs until fired.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { VsCodePagePlatform, sharedPrefsOf, VSCODE_DESKTOP } = require('../../media/dist/session-core');
 const { createDom } = require('./fake-dom');
@@ -283,4 +284,4 @@ test('prefs validators keep the wire ranges', () => {
   assert.deepStrictEqual(e.events, [], 'nothing valid, nothing raised');
 });
 
-console.log(`page_platform_test: ${count} tests passed in ${Date.now() - T0} ms`);
+finish(`page_platform_test: ${count} tests passed in ${Date.now() - T0} ms`);

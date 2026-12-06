@@ -1,5 +1,6 @@
 'use strict';
 
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { DECODER_TYPES } = require('../../media/player-unified');
 const { createUnifiedSession } = require('../../src/unified-session');
@@ -140,5 +141,5 @@ async function encodedContract() {
   await encodedContract();
   await engineContract();
   await viewerContract();
-  console.log('decoder protocol: page routing, encoded stream and native messages passed');
+  finish('decoder protocol: page routing, encoded stream and native messages passed');
 })().catch((error) => { console.error(error); process.exitCode = 1; });

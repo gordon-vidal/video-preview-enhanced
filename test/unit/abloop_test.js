@@ -1,5 +1,6 @@
 'use strict';
 // media/abloop.js: the A-B loop of the player (keys A / B, context menu, settings panel, export range).
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const AB = require('../../media/abloop');
 const T = require('../../media/timefmt');
@@ -189,4 +190,4 @@ test('bindPin: cancel, Escape and other buttons commit nothing; moves without a 
   assert.ok(pin.fire('click').stopped, 'a click on the pin does not toggle playback');
 });
 
-console.log(`${n} passed`);
+finish(`${n} passed`);

@@ -21,7 +21,8 @@ const TIME_SCALE = Number(process.env.VPE_TIME_SCALE) || (process.env.CI ? 3 : 1
 //   --jobs N     parallel processes for layers 1-2 (default: logical CPUs)
 //
 // Layers 1-2 run every file in its own process (killed with its children after its timeout) and
-// print one line per file, the output of the failed ones, and one summary. Layer 3 and 4 get the
+// print one line per file, the output of the failed ones, and one summary. A file passes only when it exits 0
+// and printed its FINISHED line (test/lib/finish.js). Layer 3 and 4 get the
 // remaining arguments (see their files). Layers 3 and 4 share a VS Code lock across worktrees.
 // A layer-4 run also holds the benchmark lock (test/benchq.js); layers 2 and 3 wait for it.
 const fs = require('fs');
@@ -30,6 +31,7 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 const { spawn, spawnSync } = require('child_process');
 const { acquireVscodeLock } = require('./lib/vscode_lock');
+const { FINISHED_LINE } = require('./lib/finish');
 
 const ROOT = path.resolve(__dirname, '..');
 const argv = process.argv.slice(2);
@@ -142,7 +144,8 @@ function runFile(entry) {
     const stop = (k, r) => { if (kind) return; kind = k; reason = r; killChild(child); };
     const timer = setTimeout(() => stop('timeout', `TIMEOUT after ${timeout / 1000} s (limit ${timeout / 1000} s); last output: ${lastLine()}`), timeout);
     const watch = setInterval(() => { if (Date.now() - lastAt > stall) stop('stalled', `STALLED: no output for ${Math.round((Date.now() - lastAt) / 1000)} s (limit ${stall / 1000} s) after: ${lastLine()}`); }, 1000);
-    const done = (code, why) => {
+    const done = (exitCode, why) => {
+      let code = exitCode;
       clearTimeout(timer);
       clearInterval(watch);
       if (!running.delete(child)) return;
@@ -151,9 +154,14 @@ function runFile(entry) {
         catch (e) { code = 1; out += `\nTemporary directory cleanup failed: ${e.message}\n`; }
       }
       const ms = Date.now() - t0;
+      // Node exits 0 when the event loop empties, also with a case still awaiting a promise that never settles.
+      if (!kind && code === 0 && !FINISHED_LINE.test(out)) {
+        code = 1;
+        why = `exited without finishing (exit 0, no "FINISHED" line); last output: ${lastLine()}`;
+      }
       const skipped = !kind && code === 0 && /^SKIP(PED)?\b/m.test(out) && !/^(ok|PASS)\b/m.test(out) ? (/^SKIP(?:PED)?:?\s*(.*)$/m.exec(out) || [])[1] : null;
       gapMs = Math.max(gapMs, Date.now() - lastAt);
-      resolve({ file: entry.file, ok: !kind && code === 0, code, ms, out, kind, gapMs: kind ? undefined : gapMs, why: kind ? reason : why, skipped });
+      resolve({ file: entry.file, ok: !kind && code === 0, code: exitCode, ms, out, kind, gapMs: kind ? undefined : gapMs, why: kind ? reason : why, skipped });
     };
     child.on('error', (e) => done(1, e.message));
     child.on('close', (code, signal) => done(code === null ? 1 : code, signal ? `signal ${signal}` : code ? `exit ${code}` : ''));

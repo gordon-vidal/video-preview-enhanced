@@ -4,6 +4,7 @@
 // frame and audio chunk lists (compare digests before and after a change to the
 // scanner). Fails when a scan reads more than a sane share of the file: the
 // headers plus about one small read per movi chunk.
+const { finish } = require('../lib/finish');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -44,4 +45,5 @@ const avi = require(process.env.AVI_MODULE || '../../src/avi');
       `reads=${reads} bytes=${(bytes / 1e6).toFixed(2)} MB ${ms.toFixed(1)} ms digest=${digest}`);
   }
   if (failed) process.exit(1);
+  finish(`avi scan: ${process.argv.length - 2} files`);
 })().catch((e) => { console.error(e); process.exit(1); });

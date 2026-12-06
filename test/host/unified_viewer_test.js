@@ -3,6 +3,7 @@
 // over a fake panel and real files in a temp folder: what a clip is prepared with, the page it renders (no file
 // path in it), file blocks by clip id, a second video joining through the registry's capture routing (1 -> 2 -> 1
 // in the same panel), duplicates, stale pages and dispose.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -1032,5 +1033,5 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
     await tick(); // the file handles close
     fs.rmSync(dir, { recursive: true, force: true });
   }
-  console.log('unified_viewer_test OK');
+  finish('unified_viewer_test OK');
 })().catch((e) => { console.error(e); process.exit(1); });

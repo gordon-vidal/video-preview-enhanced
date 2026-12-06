@@ -1,5 +1,6 @@
 'use strict';
 
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { barHtml } = require('../../src/bar');
@@ -53,5 +54,5 @@ const clip = path.join(__dirname, '..', '..', 'media', 'probe', 'hevc_10_2160.mk
     await h.ext.deactivate();
     h.dispose();
   }
-  console.log('player polish: ok');
+  finish('player polish: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -1,7 +1,9 @@
 'use strict';
 
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
-const { test } = require('node:test');
+const { test, after } = require('node:test');
+after(() => finish('subtitle session: all tests ran'));
 const { SubtitleSession, SubtitleSettings, cueText } = require('../../media/dist/session-core');
 
 const file = (id, text, options = {}) => ({

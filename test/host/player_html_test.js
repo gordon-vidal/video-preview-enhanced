@@ -3,6 +3,7 @@
 // (src/unified-html.js) without VS Code: frame sources per transport, the nonce on inlined assets and the escaping of
 // closing tags, the disk cache of inlined assets, the early decoder downloads and the config (goto, saved position)
 // the page reads. The CSP and the script order are in test/host/unified_html_test.js.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -94,4 +95,4 @@ const csp = (html) => /Content-Security-Policy" content="([^"]*);"/.exec(html)[1
   }
 }
 
-console.log('player_html_test: ok');
+finish('player_html_test: ok');

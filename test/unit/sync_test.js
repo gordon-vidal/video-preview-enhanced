@@ -1,5 +1,6 @@
 'use strict';
 // media/playback/sync.ts through the bundle the page loads.
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { sync: Y, timeline: TL } = require('../../media/dist/playback-core');
 const { createVirtualClock } = require('../lib/virtual-clock');
@@ -214,4 +215,4 @@ assert.equal(Y.clockPosition({ startT: null, shownT: null, seekTarget: null }, (
   assert.equal(d.late({ shownSec: 1.0, dueSec: null }), false, 'outside its clip');
 }
 
-console.log('sync: follower time, lockstep, roles, sound, pacer, join, drift');
+finish('sync: follower time, lockstep, roles, sound, pacer, join, drift');

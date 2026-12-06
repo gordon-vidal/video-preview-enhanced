@@ -5,6 +5,7 @@
  * embedded cues, and the overlap-safe cue index. Exit code 1 on any failure.
  */
 'use strict';
+const { finish } = require('../lib/finish');
 const fs = require('fs');
 const path = require('path');
 const S = require('../../media/dist/session-core.js');
@@ -131,5 +132,5 @@ for (const [label, src] of [['LF', fx('overlap.srt')], ['CRLF', fx('overlap.srt'
   check(same, 'index: matches brute force on 2000 random cues');
 }
 
-console.log(failures ? `\n${failures} failure(s)` : '\nall passed');
+finish(failures ? `\n${failures} failure(s)` : '\nall passed');
 process.exit(failures ? 1 : 0);

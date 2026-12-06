@@ -4,6 +4,7 @@
 // reads nothing, a bad range answers an empty block (never a read at position -1), a request overtaken by a reload
 // of its clip neither reads nor posts, and null or primitive envelopes are ignored. The legacy tile keys of
 // src/comparepick.js fileOfKey still map to files only when they name one.
+const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -123,5 +124,5 @@ const { fileOfKey } = require('../../src/comparepick');
     h.dispose();
     fs.rmSync(dir, { recursive: true, force: true });
   }
-  console.log('compare readBlock: clip id, range, reload and envelope tests passed');
+  finish('compare readBlock: clip id, range, reload and envelope tests passed');
 })().catch((e) => { console.error(e); process.exitCode = 1; });

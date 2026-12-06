@@ -2,6 +2,7 @@
 // Exact frames during reduced-quality playback: src/exact_frame.js (host: ffmpeg arguments, one
 // cancellable run, stale-page check) and media/exactframe.js (page: one request at a time, cache per frame).
 // A real ffmpeg is used for the picture itself when it is on PATH (the test skips that part otherwise).
+const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
@@ -343,5 +344,5 @@ async function page() {
   await runs();
   await real();
   await page();
-  console.log('exact_frame_test: ok');
+  finish('exact_frame_test: ok');
 })().catch((e) => { console.error(e); process.exit(1); });
