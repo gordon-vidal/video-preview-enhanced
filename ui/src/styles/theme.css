@@ -1,6 +1,7 @@
 /* No preflight: the bundle shares the page with the legacy player styles. */
 @import 'tailwindcss/theme.css' layer(theme);
 @import 'tailwindcss/utilities.css' layer(utilities);
+@source not "../workbench";
 
 /* inline: utilities read --vpe-* where they apply, so a theme class on any container retints it. */
 @theme inline {

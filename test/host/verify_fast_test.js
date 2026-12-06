@@ -19,12 +19,14 @@ const fakeRun = (failing, log = []) => async (task) => {
 };
 
 async function main() {
-  assert.deepStrictEqual(verifyTasks(ROOT).map((task) => task.name).sort(), [
+  assert.deepStrictEqual(verifyTasks(ROOT, { includeUiTest: false }).map((task) => task.name).sort(), [
     'build-host --check', 'build-page --check', 'build-platform --check', 'build-playback --check',
     'build-session --check', 'build-ui --check', 'check-host-js', 'check-host-wire', 'check-links', 'check-personal-data',
-    'check-syntax', 'dependency-cruiser', 'knip', 'sync-skills --check', 'typecheck', 'typecheck:host', 'typecheck:page',
+    'check-syntax', 'dependency-cruiser', 'eslint', 'knip', 'sync-skills --check', 'typecheck', 'typecheck:host', 'typecheck:page',
     'typecheck:platform', 'typecheck:playback', 'typecheck:session', 'typecheck:test-engine', 'typecheck:ui',
+    'ui:check',
   ]);
+  assert.ok(verifyTasks(ROOT, { includeUiTest: true }).some((task) => task.name === 'ui:test'));
 
   assert.strictEqual(defaultConcurrency(1), 2);
   assert.strictEqual(defaultConcurrency(4), 4);
@@ -66,12 +68,14 @@ async function main() {
 
   const log = [];
   let out = '';
-  const exit = await verifyFast({ root: ROOT, run: fakeRun(['knip', 'check-syntax'], log), write: (t) => { out += t; } });
+  const exit = await verifyFast({
+    root: ROOT, includeUiTest: false, run: fakeRun(['knip', 'check-syntax'], log), write: (t) => { out += t; },
+  });
   assert.strictEqual(exit, 1);
-  assert.strictEqual(log.length, verifyTasks(ROOT).length, 'a failure does not stop the other checks');
+  assert.strictEqual(log.length, verifyTasks(ROOT, { includeUiTest: false }).length, 'a failure does not stop the other checks');
   assert.match(out, /knip broke/);
   assert.match(out, /check-syntax broke/);
-  assert.strictEqual(await verifyFast({ root: ROOT, run: fakeRun([]), write: () => {} }), 0);
+  assert.strictEqual(await verifyFast({ root: ROOT, includeUiTest: false, run: fakeRun([]), write: () => {} }), 0);
 
   const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-verify-fast-'));
   try {

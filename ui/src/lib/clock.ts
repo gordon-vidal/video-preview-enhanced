@@ -1,17 +1,8 @@
-/**
- * What the bar shows of the clock clip. The page publishes it on playback events and display frames, never on a
- * timer of its own.
- */
-export interface PlaybackClockSnapshot {
-  readonly time: number;
-  readonly frame: number;
-  readonly duration: number;
-  readonly frames: number;
-  readonly fps: number;
-  readonly playing: boolean;
-  /** Seconds buffered from the start; 0 when unknown. */
-  readonly bufferedEnd: number;
-}
+import type { PlaybackClockSnapshot } from '../../../media/ui/view-mount';
+
+export type {
+  ClipSurfacePort, PageViewContext, PageViewHandle, PageViewMount, PlaybackClockSnapshot,
+} from '../../../media/ui/view-mount';
 
 export const EMPTY_CLOCK: PlaybackClockSnapshot = {
   time: 0, frame: 0, duration: 0, frames: 0, fps: 0, playing: false, bufferedEnd: 0,

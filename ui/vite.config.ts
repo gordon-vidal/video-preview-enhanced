@@ -4,6 +4,10 @@ import { defineConfig } from 'vite';
 
 export default defineConfig({
   plugins: [tailwindcss(), svelte()],
+  // media/session imports signals too: one copy, resolved from ui/, so its signals are the ones the views subscribe to.
+  resolve: { dedupe: ['@preact/signals-core'] },
+  // `npm run dev` serves index.html (the workbench); the library build below ignores it.
+  server: { fs: { allow: ['.', '../media/ui', '../media/session'] } },
   build: {
     outDir: 'dist',
     emptyOutDir: true,

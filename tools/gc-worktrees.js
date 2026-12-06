@@ -20,9 +20,10 @@ const { spawnSync } = require('node:child_process');
  * @typedef {{kind: string, label: string, error: string}} InspectionError
  * @typedef {{path: string, branch: string|null, head: string, action: 'remove'|'skip', reason: string}} PlannedWorktree
  * @typedef {{name: string, commit: string, action: 'remove'|'skip', reason: string}} PlannedBranch
+ * @typedef {{path: string, action: 'remove'|'skip', reason: string}} PlannedOrphan
  * @typedef {{primary: string, base: string, baseCommit: string, worktrees: PlannedWorktree[],
- *   branches: PlannedBranch[], errors: InspectionError[]}} Plan
- * @typedef {{kind: 'worktree'|'branch', label: string, ok: boolean, error?: string}} ApplyResult
+ *   branches: PlannedBranch[], orphans: PlannedOrphan[], errors: InspectionError[]}} Plan
+ * @typedef {{kind: 'worktree'|'branch'|'orphan', label: string, ok: boolean, error?: string}} ApplyResult
  */
 
 /**
@@ -461,7 +462,37 @@ function plan({ cwd, base, baseExplicit = base !== 'main' }) {
     plannedBranches.push({ name, commit, ...d });
   }
 
-  return { primary, base: baseInfo.ref, baseCommit: baseInfo.commit, worktrees: plannedWorktrees, branches: plannedBranches, errors };
+  /** @type {PlannedOrphan[]} */
+  const orphans = [];
+  const claudeWtDir = path.join(primary, '.claude', 'worktrees');
+  if (fs.existsSync(claudeWtDir)) {
+    const regPaths = new Set(worktrees.map((w) => norm(w.path)));
+    for (const entry of fs.readdirSync(claudeWtDir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const full = path.join(claudeWtDir, entry.name);
+      if (regPaths.has(norm(full))) continue;
+      if (isInside(cwd, full)) {
+        orphans.push({ path: full, action: 'skip', reason: 'active directory' });
+      } else if (fs.existsSync(path.join(full, '.git'))) {
+        orphans.push({ path: full, action: 'skip', reason: 'unregistered .claude/worktrees dir still has .git' });
+      } else if (!isEmptyTree(full)) {
+        orphans.push({ path: full, action: 'skip', reason: 'unregistered .claude/worktrees dir has files' });
+      } else {
+        orphans.push({ path: full, action: 'remove', reason: 'unregistered empty .claude/worktrees dir' });
+      }
+    }
+  }
+
+  return { primary, base: baseInfo.ref, baseCommit: baseInfo.commit, worktrees: plannedWorktrees, branches: plannedBranches, orphans, errors };
+}
+
+/** @param {string} dir @returns {boolean} */
+function isEmptyTree(dir) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) return false;
+    if (!isEmptyTree(path.join(dir, entry.name))) return false;
+  }
+  return true;
 }
 
 /**
@@ -519,6 +550,19 @@ function apply(p) {
       results.push({ kind: 'branch', label: b.name, ok: false, error: msg });
     }
   }
+  for (const o of p.orphans || []) {
+    if (o.action !== 'remove') continue;
+    try {
+      if (fs.existsSync(path.join(o.path, '.git')) || !isEmptyTree(o.path)) {
+        throw new Error('directory is no longer empty');
+      }
+      fs.rmSync(o.path, { recursive: true, force: false });
+      results.push({ kind: 'orphan', label: o.path, ok: true });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      results.push({ kind: 'orphan', label: o.path, ok: false, error: msg });
+    }
+  }
   return results;
 }
 
@@ -534,6 +578,9 @@ function format(p, results) {
   }
   for (const b of p.branches) {
     lines.push(`branch   ${b.action === 'remove' ? 'DELETE' : 'skip  '} ${b.name}: ${b.reason}`);
+  }
+  for (const o of p.orphans || []) {
+    lines.push(`orphan   ${o.action === 'remove' ? 'REMOVE' : 'skip  '} ${o.path}: ${o.reason}`);
   }
   for (const err of p.errors) lines.push(`ERROR    ${err.kind} ${err.label}: ${err.error}`);
   for (const r of results || []) lines.push(`${r.ok ? 'done  ' : 'FAILED'} ${r.kind} ${r.label}${r.ok ? '' : `: ${r.error}`}`);

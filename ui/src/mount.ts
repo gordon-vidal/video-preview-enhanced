@@ -1,0 +1,37 @@
+import { mount, unmount } from 'svelte';
+import PlayerShell from './features/PlayerShell.svelte';
+import type { LifecycleError } from './features/LifecycleOverlay.svelte';
+import type { PageViewContext, PageViewHandle, PageViewMount } from './lib/clock';
+import type { FolderRailSource } from './lib/folder';
+import type { ShortcutJumps } from './lib/shortcuts';
+import type { SubtitleControls } from './lib/subtitles';
+
+/** What the page lends the shell besides the PageViewContext: the folder's rows, subtitle look, a lifecycle error. */
+export interface SvelteMountOptions {
+  readonly folder?: FolderRailSource;
+  readonly subtitles?: SubtitleControls;
+  readonly error?: LifecycleError | null;
+  readonly onAction?: (id: string) => void;
+  readonly mac?: boolean;
+  readonly jump?: ShortcutJumps;
+}
+
+/** A PageViewMount for the Svelte player; the session, the platform and the surfaces stay the caller's. */
+export function createSvelteMount(options: SvelteMountOptions = {}): PageViewMount {
+  return (ctx: PageViewContext): PageViewHandle => {
+    const app = mount(PlayerShell, {
+      target: ctx.root,
+      props: { session: ctx.session, surfaces: ctx.surfaces, platform: ctx.platform, ...options },
+    });
+    let mounted = true;
+    const dispose = (): void => {
+      if (!mounted) return;
+      mounted = false;
+      void unmount(app);
+    };
+    ctx.scope.onDispose(dispose);
+    return { dispose };
+  };
+}
+
+export const mountSvelte: PageViewMount = createSvelteMount();

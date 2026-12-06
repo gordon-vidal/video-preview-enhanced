@@ -7,7 +7,7 @@ const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..');
 
-/** @typedef {{ name: string, args: string[] }} Task */
+/** @typedef {{ name: string, args: string[], cwd?: string }} Task */
 /** @typedef {{ name: string, ok: boolean, ms: number, output: string }} TaskResult */
 /** @typedef {(task: Task) => Promise<TaskResult>} TaskRunner */
 
@@ -38,7 +38,7 @@ function runNode(task, cwd = ROOT) {
       settled = true;
       resolve({ name: task.name, ok, ms: Date.now() - start, output: Buffer.concat(chunks).toString('utf8') });
     };
-    const child = spawn(process.execPath, task.args, { cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, task.args, { cwd: task.cwd || cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     child.stdout.on('data', (chunk) => chunks.push(chunk));
     child.stderr.on('data', (chunk) => chunks.push(chunk));
     child.on('error', (err) => {

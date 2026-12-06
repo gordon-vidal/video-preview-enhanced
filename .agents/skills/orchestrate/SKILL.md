@@ -1,6 +1,6 @@
 ---
 name: orchestrate
-description: Coordinate multi-agent, cross-provider work in T3 Code using isolated worktrees, a coordinator-owned tracking board, and independent cross-provider reviews. Use for multi-slice features, refactors spanning >2 layers, or whenever parallel implementation and review across different models beats a single linear session.
+description: Coordinate multi-agent, cross-provider work in T3 Code using isolated worktrees, a coordinator-owned tracking board, and independent cross-provider reviews. Use for multi-slice features, refactors spanning more than 2 layers, or whenever parallel implementation and review across different models beats a single linear session.
 metadata:
   internal: true
 ---
