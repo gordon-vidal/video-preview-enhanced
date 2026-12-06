@@ -2,7 +2,7 @@ import { effect, type ReadonlySignal } from '@preact/signals';
 import type { ShownButton, ShownNotice } from '../session/NoticeCenter';
 import { PageIsland } from './PageIsland';
 
-/** What the banner needs of a lease of media/session/NoticeCenter.ts. */
+/** What the banner needs of a mount's notices (media/session/NoticeCenter.ts). */
 export interface NoticeSource {
   readonly current: ReadonlySignal<ShownNotice | null>;
   readonly live: ReadonlySignal<boolean>;
@@ -25,6 +25,9 @@ export interface NoticeBannerOptions {
 export const CARD_SWALLOW = ['click', 'dblclick', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'wheel'] as const;
 /** player.css moves #toast clear of the banner by this class and the --notice-bottom edge. */
 export const NOTICE_OPEN_CLASS = 'notice-open';
+
+// One banner per element: a new one takes it over at once, ahead of any effect still due for the old one.
+const holders = new WeakMap<HTMLElement, NoticeBanner>();
 
 function NoticeButtonView(p: { id: string; cls: string; name: string; button: ShownButton | null; press: (b: ShownButton) => void }) {
   const b = p.button;
@@ -56,7 +59,7 @@ function NoticeView(p: { notice: ShownNotice; press: (b: ShownButton) => void; d
   );
 }
 
-/** The in-player notice banner (docs/DESIGN.md "Notice"): it shows what its lease puts first and ends with the lease. */
+/** The in-player notice banner (docs/DESIGN.md "Notice"): it shows what its mount's notices put first and ends with them. */
 export class NoticeBanner {
   private readonly island: PageIsland;
   private readonly stage: HTMLElement | null;
@@ -69,16 +72,19 @@ export class NoticeBanner {
   private stop: (() => void) | null = null;
 
   constructor(private readonly o: NoticeBannerOptions) {
+    holders.get(o.el)?.end();
+    holders.set(o.el, this);
     this.island = new PageIsland(o.el);
     this.stage = o.el.parentElement;
     if (o.signal.aborted || !o.notices.live.peek()) { this.end(); return; }
     o.signal.addEventListener('abort', () => this.end(), { once: true, signal: this.life.signal });
     for (const type of CARD_SWALLOW) o.el.addEventListener(type, (e) => e.stopPropagation(), { signal: this.life.signal });
-    this.stop = effect(() => {
-      // The lease ends before its notice clears: let go of #notice then, ahead of the next mount's banner.
+    const stop = effect(() => {
       if (o.notices.live.value) this.update(o.notices.current.value);
       else this.end();
     });
+    if (this.ended) stop();
+    else this.stop = stop;
   }
 
   handleEscape(): boolean {
@@ -100,10 +106,13 @@ export class NoticeBanner {
       return;
     }
     this.island.render(<NoticeView notice={n} press={(b) => this.active() && this.o.notices.press(b)} dismiss={() => this.active() && this.o.notices.closeByUser()} />);
-    const unsay = this.o.announce(n.text);
-    this.unsay = typeof unsay === 'function' ? unsay : null;
     this.o.el.dataset['kind'] = n.kind || '';
     this.setOpen(true);
+    // Announcing may end this banner (the page can abort the mount): its cancel then runs at once.
+    const said = this.o.announce(n.text);
+    const unsay = typeof said === 'function' ? said : null;
+    if (this.ended) unsay?.();
+    else this.unsay = unsay;
   }
 
   private setOpen(open: boolean): void {
@@ -146,5 +155,6 @@ export class NoticeBanner {
     if (this.shown) this.setOpen(false);
     this.shown = null;
     this.island.dispose();
+    if (holders.get(this.o.el) === this) holders.delete(this.o.el);
   }
 }

@@ -1,8 +1,9 @@
-import { computed, signal, type ReadonlySignal } from '@preact/signals-core';
+import { batch, computed, signal, type ReadonlySignal } from '@preact/signals-core';
 import type { NoticeHostCommand, NoticePriority, NoticeSpec, NoticeView } from './contracts';
 import {
   clipRefusalNotice, reducedResNotice, slowNotice, type NoticeButton, type NoticeContent, type PictureFacts, type SlowVariant,
 } from './NoticeTexts';
+import { releaseAll } from './release';
 
 export type PageNoticeKind = 'error' | 'clipRefusal' | 'reducedRes' | 'slowPlayback' | 'fullscreen' | 'info';
 
@@ -64,8 +65,10 @@ export interface NoticeMount {
   readonly onDismiss: (kind: string, dismissals: NoticeDismissals) => void;
 }
 
-export interface INoticeLease {
+/** One mount's banner, opened by the session's NoticeCenter and owned by that mount alone. */
+export interface IPageNotices {
   readonly current: ReadonlySignal<ShownNotice | null>;
+  /** Never true again once the mount or the session ended it. */
   readonly live: ReadonlySignal<boolean>;
   show(n: PageNotice): boolean;
   hide(kind?: string): void;
@@ -81,9 +84,10 @@ export interface INoticeLease {
   kind(): string | null;
   pendingKinds(): string[];
   shouldSuppressToast(text: string, o?: { readonly liveChipVisible?: boolean }): boolean;
+  /** The session's choices: still readable after the end. */
   getDismissals(): NoticeDismissals;
-  setDismissals(d: NoticeDismissals | null | undefined): void;
-  release(): void;
+  markDismissed(kind: string): void;
+  dispose(): void;
 }
 
 export interface NoticeCenterDeps {
@@ -91,7 +95,8 @@ export interface NoticeCenterDeps {
 }
 
 export interface INoticeCenter {
-  attach(mount: NoticeMount): INoticeLease;
+  open(mount: NoticeMount): IPageNotices;
+  readonly dismissals: ReadonlySignal<NoticeDismissals>;
   readonly listed: ReadonlySignal<readonly NoticeView[]>;
   list(spec: NoticeSpec): void;
   dismiss(id: string): boolean;
@@ -165,7 +170,7 @@ function listedOf(v: unknown): Omit<NoticeView, 'revision'> | null {
   const actions = (Array.isArray(v['actions']) ? v['actions'] : []).flatMap((a: unknown) => {
     const aid = isRec(a) ? word(a['id']) : null;
     const label = isRec(a) ? word(a['label']) : null;
-    return aid !== null && label !== null ? [Object.freeze({ id: aid, label })] : [];
+    return aid !== null && label !== null && label.trim() ? [Object.freeze({ id: aid, label })] : [];
   });
   return { id, priority, text, actions: Object.freeze(actions), dismissible: v['dismissible'] !== false };
 }
@@ -268,33 +273,51 @@ class Showing {
 
 const NO_CONTEXT: PlaybackNoticeContext = Object.freeze({ transcoded: false, streaming: false });
 
-class NoticeLease implements INoticeLease {
+/** Kinds only ever join: no mount's snapshot, however old, can take one back. */
+class DismissalStore {
+  private readonly state = signal<NoticeDismissals>(Object.freeze({}));
+  readonly value: ReadonlySignal<NoticeDismissals> = computed(() => this.state.value);
+
+  has(kind: string): boolean { return own(this.state.peek(), kind); }
+
+  add(input: unknown): void {
+    const cur = this.state.peek();
+    const fresh = Object.keys(dismissalsOf(input)).filter((k) => !own(cur, k));
+    if (fresh.length) this.state.value = Object.freeze({ ...cur, ...Object.fromEntries(fresh.map((k) => [k, true])) });
+  }
+
+  copy(): NoticeDismissals { return { ...this.state.peek() }; }
+}
+
+interface BoardRoute {
+  readonly send: (command: NoticeHostCommand) => void;
+  readonly dismissals: DismissalStore;
+  readonly ended: (board: PageNotices) => void;
+}
+
+class PageNotices implements IPageNotices {
   private readonly showing = signal<Showing | null>(null);
   private readonly waiting = new RankedQueue<PageNotice>();
   private readonly liveState = signal(true);
+  private done = false;
   readonly current: ReadonlySignal<ShownNotice | null>;
+  readonly live: ReadonlySignal<boolean>;
   private readonly onDismiss: (kind: string, dismissals: NoticeDismissals) => void;
-  private dismissals: NoticeDismissals;
   private context: PlaybackNoticeContext = NO_CONTEXT;
   private reducedOffered = false;
   private readonly slowWarned = new Set<string>();
 
-  constructor(
-    mount: NoticeMount,
-    private readonly send: (command: NoticeHostCommand) => void,
-    private readonly onEnd: (lease: NoticeLease) => void,
-  ) {
+  constructor(mount: NoticeMount, private readonly route: BoardRoute) {
     const m: Rec = isRec(mount) ? mount : {};
     this.onDismiss = typeof m['onDismiss'] === 'function' ? (m['onDismiss'] as NoticeMount['onDismiss']) : noop;
-    this.dismissals = dismissalsOf(m['dismissals']);
+    route.dismissals.add(m['dismissals']);
     this.current = computed(() => this.showing.value?.view ?? null);
+    this.live = computed(() => this.liveState.value);
   }
-
-  get live(): ReadonlySignal<boolean> { return this.liveState; }
 
   show(input: PageNotice): boolean {
     const n = noticeOf(input);
-    if (this.ended || !n) return false;
+    if (this.done || !n) return false;
     const cur = this.showing.peek()?.notice;
     if (cur && keyOf(cur) !== keyOf(n)) {
       if (rankOfKind(n) < rankOfKind(cur)) { this.wait(n); return false; }
@@ -306,7 +329,7 @@ class NoticeLease implements INoticeLease {
   }
 
   hide(kind?: string): void {
-    if (this.ended) return;
+    if (this.done) return;
     if (kind) this.waiting.removeWhere((p) => p.kind === kind);
     else this.waiting.clear();
     const cur = this.showing.peek();
@@ -315,19 +338,22 @@ class NoticeLease implements INoticeLease {
 
   close(): void {
     const s = this.showing.peek();
-    if (this.ended || !s) return;
+    if (this.done || !s) return;
     this.showing.value = null;
     try {
       s.notice.dismiss?.();
     } finally {
-      const next = this.ended ? null : this.takeNext();
-      if (next) this.showing.value = new Showing(next);
+      // The callback may have shown a notice of its own or ended the mount: the waiting ones stay then.
+      if (!this.done && !this.showing.peek()) {
+        const next = this.takeNext();
+        if (next) this.showing.value = new Showing(next);
+      }
     }
   }
 
   closeByUser(): boolean {
     const s = this.showing.peek();
-    if (this.ended || !s) return false;
+    if (this.done || !s) return false;
     // onClose may answer the host, which can close this notice at once: then the next one must stay.
     try { s.notice.onClose?.(); } finally { if (this.showing.peek() === s) this.close(); }
     return true;
@@ -336,7 +362,7 @@ class NoticeLease implements INoticeLease {
   press(shown: ShownButton): void {
     const s = this.showing.peek();
     const button = s?.button(shown);
-    if (this.ended || !s || !button) return;
+    if (this.done || !s || !button) return;
     try {
       if (button.run) button.run();
       else if (button.id) this.sendAction(button.id);
@@ -346,7 +372,7 @@ class NoticeLease implements INoticeLease {
   }
 
   maybeShowReducedRes(o: PictureNoticeInfo): boolean {
-    if (this.ended || !isRec(o) || this.dismissed('reducedRes') || this.reducedOffered || !(o.nativeLossy || o.transcoded)) {
+    if (this.done || !isRec(o) || this.dismissed('reducedRes') || this.reducedOffered || !(o.nativeLossy || o.transcoded)) {
       return false;
     }
     const base = reducedResNotice(factsOf(o.video) || {}, o.transcoded ? (factsOf(o.stream) || {}) : null, factsOf(o.display));
@@ -358,7 +384,7 @@ class NoticeLease implements INoticeLease {
   maybeShowSlowPlayback(request: SlowNoticeRequest | string | null | undefined): boolean {
     const o: Partial<SlowNoticeRequest> = typeof request === 'string' ? { variant: request } : isRec(request) ? request : {};
     const variant = SLOW_VARIANTS.find((v) => v === o.variant);
-    if (this.ended || !variant || this.dismissed('slowPlayback')) return false;
+    if (this.done || !variant || this.dismissed('slowPlayback')) return false;
     if (o.transcoded || o.streaming || this.context.transcoded || this.context.streaming) return false;
     const warned = variant === 'setupFfmpeg' ? 'setupFfmpeg' : 'slow';
     if (this.slowWarned.has(warned)) return false;
@@ -379,7 +405,7 @@ class NoticeLease implements INoticeLease {
   }
 
   setContext(c: Partial<PlaybackNoticeContext> | null): void {
-    if (this.ended) return;
+    if (this.done) return;
     this.context = { transcoded: isRec(c) && !!c.transcoded, streaming: isRec(c) && !!c.streaming };
     if (!this.context.transcoded && !this.context.streaming) return;
     this.waiting.removeWhere((p) => p.kind === 'slowPlayback');
@@ -400,27 +426,29 @@ class NoticeLease implements INoticeLease {
     return shouldSuppressToast(text, { ...o, ...(s ? { noticeText: s.notice.text } : {}) });
   }
 
-  getDismissals(): NoticeDismissals { return { ...this.dismissals }; }
+  getDismissals(): NoticeDismissals { return this.route.dismissals.copy(); }
 
-  setDismissals(d: NoticeDismissals | null | undefined): void {
-    if (!this.ended) this.dismissals = dismissalsOf(d);
+  markDismissed(kind: string): void {
+    if (!this.done && word(kind) !== null) this.route.dismissals.add({ [kind]: true });
   }
 
-  release(): void {
-    if (this.ended) return;
-    this.liveState.value = false;
-    this.waiting.clear();
-    this.showing.value = null;
-    this.onEnd(this);
+  dispose(): void {
+    if (this.done) return;
+    this.done = true;
+    this.route.ended(this);
+    // Every write lands before any observer runs: one that throws cannot leave this mount half ended.
+    batch(() => {
+      this.waiting.clear();
+      this.showing.value = null;
+      this.liveState.value = false;
+    });
   }
 
-  private get ended(): boolean { return !this.liveState.peek(); }
-
-  private dismissed(kind: string): boolean { return own(this.dismissals, kind); }
+  private dismissed(kind: string): boolean { return this.route.dismissals.has(kind); }
 
   private sendAction(actionId: string, value?: string): void {
-    if (this.ended) return;
-    this.send(value === undefined ? { type: 'noticeAction', actionId } : { type: 'noticeAction', actionId, value });
+    if (this.done) return;
+    this.route.send(value === undefined ? { type: 'noticeAction', actionId } : { type: 'noticeAction', actionId, value });
   }
 
   private wait(n: PageNotice): void {
@@ -438,42 +466,43 @@ class NoticeLease implements INoticeLease {
   }
 
   private persist(kind: string): void {
-    if (this.ended || this.dismissed(kind)) return;
-    this.dismissals = { ...this.dismissals, [kind]: true };
-    this.onDismiss(kind, { ...this.dismissals });
+    if (this.done || this.dismissed(kind)) return;
+    this.route.dismissals.add({ [kind]: true });
+    this.onDismiss(kind, this.getDismissals());
   }
 }
 
+// Shared by every center in the realm: a command kept from an earlier session never names a later one's notice.
+let lastRevision = 0;
+
 export class NoticeCenter implements INoticeCenter {
   private readonly listedQueue = new RankedQueue<NoticeView>();
+  private readonly store = new DismissalStore();
+  private readonly boards = new Set<PageNotices>();
   readonly listed: ReadonlySignal<readonly NoticeView[]>;
-  private lease: NoticeLease | null = null;
-  private revision = 0;
+  readonly dismissals: ReadonlySignal<NoticeDismissals>;
   private disposed = false;
 
   constructor(private readonly deps: NoticeCenterDeps) {
     this.listed = computed(() => this.listedQueue.ranked());
+    this.dismissals = this.store.value;
   }
 
-  attach(mount: NoticeMount): INoticeLease {
-    const lease = new NoticeLease(mount, (command) => this.send(command), (ended) => {
-      if (this.lease === ended) this.lease = null;
+  open(mount: NoticeMount): IPageNotices {
+    const board = new PageNotices(mount, {
+      send: (command) => this.send(command),
+      dismissals: this.store,
+      ended: (b) => this.boards.delete(b),
     });
-    if (this.disposed) {
-      lease.release();
-      return lease;
-    }
-    // Installed before the old one ends: whoever hears that end and attaches again replaces this one.
-    const previous = this.lease;
-    this.lease = lease;
-    previous?.release();
-    return lease;
+    if (this.disposed) board.dispose();
+    else this.boards.add(board);
+    return board;
   }
 
   list(input: NoticeSpec): void {
     const spec = listedOf(input);
     if (this.disposed || !spec) return;
-    this.listedQueue.put(spec.id, LISTED_RANK[spec.priority], Object.freeze({ ...spec, revision: ++this.revision }), true);
+    this.listedQueue.put(spec.id, LISTED_RANK[spec.priority], Object.freeze({ ...spec, revision: ++lastRevision }), true);
   }
 
   dismiss(id: string): boolean {
@@ -495,7 +524,7 @@ export class NoticeCenter implements INoticeCenter {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.lease?.release();
+    releaseAll([...this.boards].map((board) => () => board.dispose()));
   }
 
   private send(command: NoticeHostCommand): void {

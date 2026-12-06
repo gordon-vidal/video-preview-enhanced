@@ -1945,7 +1945,9 @@ async function phase34() {
     assert.strictEqual($('notice').hidden, true, 'the second Esc closes the banner');
     assert.strictEqual(dom.doc.activeElement, $('play'), 'and the focus goes back to Play');
     assert.strictEqual(n.getDismissals().slowPlayback, true, 'Esc counts as a close');
-    n.setDismissals({});
+  });
+  await mountTools({ tiles: ['clip-0'] }, async ({ ui, $ }) => {
+    const n = ui.parts.notices;
     ui.onHostMessage({ type: 'slowPlayback', variant: 'setupFfmpeg', offerSetup: true });
     assert.strictEqual(n.kind(), 'slowPlayback');
     ui.onHostMessage({ type: 'hideSlowPlaybackNotice' });
@@ -2032,7 +2034,6 @@ async function phase34() {
     video: { width: 1280, height: 720, sourceWidth: 3840, sourceHeight: 2160 } });
   await mountTools({ tiles: ['clip-0'] }, async ({ ui, key }) => {
     const n = ui.parts.notices;
-    n.setDismissals({});
     key('w');
     assert.strictEqual(n.kind(), 'reducedRes');
     ui.onHostMessage({ type: 'slowPlayback', variant: 'every' });
@@ -2048,7 +2049,6 @@ async function phase34() {
   liveEngine.pictureInfo = (id) => ({ clipId: id, nativeLossy: false, transcoded: true, streaming: false, video: null });
   await mountTools({ tiles: ['clip-0'] }, async ({ ui, host, $ }) => {
     const n = ui.parts.notices;
-    n.setDismissals({});
     ui.onHostMessage({ type: 'slowPlayback', variant: 'every' });
     assert.deepStrictEqual([n.isOpen(), $('notice').hidden], [false, true],
       'pictureInfo says Live transcode: the local slow-playback notice stays away');
@@ -2067,7 +2067,6 @@ async function phase34() {
   exactEngine.exactFrames = (id, tool) => id === 'clip-0' && tool === 'inspector';
   await mountTools({ tiles: ['clip-0'] }, async ({ ui, key }) => {
     const n = ui.parts.notices;
-    n.setDismissals({});
     key('x');
     assert.strictEqual(n.kind(), null, 'X: exact frames from the host, no reduced-picture offer');
     key('w');
@@ -2077,7 +2076,7 @@ async function phase34() {
   // Inspection: W, X (one video), Shift+I, Shift+X, { }, PageUp / PageDown, a click with the inspector on, ⚙ › Inspection, Esc order.
   await mountTools({ tiles: ['clip-0'] }, async ({ ui, host, tab, key, $, dom }) => {
     const insp = ui.parts.insp;
-    ui.parts.notices.setDismissals({ reducedRes: true });
+    ui.parts.notices.markDismissed('reducedRes');
     assert.strictEqual(key('w').defaultPrevented, true);
     assert.strictEqual(insp.getState().scopes, 'waveform', 'W: the luma waveform');
     assert.strictEqual($('toast').textContent, 'Luma waveform');
@@ -2194,7 +2193,7 @@ async function phase34() {
 
   // Frame export: T, Shift+C, S, Ctrl+C without a clipboard, the A–B items, abQuery, exportGrab.
   await mountTools({ tiles: ['clip-0'] }, async ({ ui, host, tab, key, last, count, $ }) => {
-    ui.parts.notices.setDismissals({ reducedRes: true });
+    ui.parts.notices.markDismissed('reducedRes');
     ui.dispatch('seek', 48);
     key('t');
     assert.strictEqual(last('copyText').text, '0:02.000', 'T copies m:ss.mmm');
@@ -2300,7 +2299,7 @@ async function phase34() {
   // A–B clip marks in Compare: each end takes the pictures on screen (engine.markOf), and the clip export sends one
   // range per tile; the tile size carries each tile's cell.
   await mountTools({ tiles: ['clip-0', 'clip-1'] }, async ({ ui, engine, host, tab, key, last, run }) => {
-    ui.parts.notices.setDismissals({ reducedRes: true });
+    ui.parts.notices.markDismissed('reducedRes');
     const fpsOf = (id) => engine.getClip(id).fps;
     // clip-0 (the clock) holds a picture 10 ms before its slot (variable frame rate); clip-1 shows its slot.
     engine.markOf = (id) => {
@@ -2454,7 +2453,7 @@ async function phase34() {
       return new Promise((r) => { present = r; });
     };
     await mountTools({ tiles: ['clip-0'] }, async ({ ui, tab, last }) => {
-      ui.parts.notices.setDismissals({ reducedRes: true });
+      ui.parts.notices.markDismissed('reducedRes');
       ui.dispatch('playPause');
       ui.onHostMessage({ type: 'exportGrab', id: 9, frame: 30 });
       await tick(); await tick();
@@ -2476,7 +2475,7 @@ async function phase34() {
     const engine = toolEngine();
     engine.pixelAt = (id, x, y) => { seen.push([id, x, y]); return { text: 'rgb(12,34,56)' }; };
     await mountTools({ tiles: ['clip-0'] }, async ({ ui, key, last, $, dom }) => {
-      ui.parts.notices.setDismissals({ reducedRes: true });
+      ui.parts.notices.markDismissed('reducedRes');
       key('x');
       dom.$('cells').querySelector('canvas').fire('click', { clientX: 340, clientY: 185 });
       assert.strictEqual(seen.length, 1, 'engine.pixelAt runs once');
@@ -2488,7 +2487,7 @@ async function phase34() {
     const bare = toolEngine();
     delete bare.pixelAt;
     await mountTools({ tiles: ['clip-0'] }, async ({ ui, key, $, dom, count }) => {
-      ui.parts.notices.setDismissals({ reducedRes: true });
+      ui.parts.notices.markDismissed('reducedRes');
       key('x');
       dom.$('cells').querySelector('canvas').fire('click', { clientX: 340, clientY: 185 });
       assert.strictEqual($('toast').textContent, 'Pixel values are not available for this video', 'no pixelAt: it says so');
@@ -2529,7 +2528,7 @@ async function phase34() {
     const take = () => evs.splice(0);
     await mountTools({ tiles: ['clip-0'] }, async ({ ui, tab, key, host, dom, $ }) => {
       assert.ok(!dom.timers.some((x) => x && x.ms === 42), 'no page clock with tickMs: 0');
-      ui.parts.notices.setDismissals({ reducedRes: true });
+      ui.parts.notices.markDismissed('reducedRes');
       take();
       ui.dispatch('playPause');
       assert.deepStrictEqual(take(), [{ kind: 'play', frame: 48, playing: true }], 'Play is told');

@@ -431,7 +431,7 @@
     const prefs = { ...defaultPrefs(), ...(env.prefs || {}), ...W.VpeSession.sharedPrefsOf(saved) };
     if (env.prefs?.subSize !== undefined) prefs.subSize = env.prefs.subSize;
     if (env.prefs?.subBg !== undefined) prefs.subBg = env.prefs.subBg;
-    /** @type {import('./session/NoticeCenter').INoticeLease | null} */ let notices = null;
+    /** @type {import('./session/NoticeCenter').IPageNotices | null} */ let notices = null;
     /** @type {{ handleEscape(): boolean } | null} */ let noticeBanner = null;
     /** @type {{ show(spec: any): void, close(): void } | null} */ let callout = null;
     /** @type {import('./ui/InspectionTools').InspectionTools | null} */ let insp = null;
@@ -1649,8 +1649,7 @@
       const t = tab();
       return {
         ...pagePlatform.state.load(), ...playbackPrefsNow(), clipId: clockOf(t), time: t.frame / fps(),
-        // An ended lease no longer knows the stored choices: the newer mount's stay as they are.
-        ...(!notices ? { dismissals: saved.dismissals || {} } : notices.live.peek() ? { dismissals: notices.getDismissals() } : {}),
+        dismissals: notices ? notices.getDismissals() : saved.dismissals || {},
         subs: subs ? subs.saved() : saved.subs,
       };
     };
@@ -1672,8 +1671,8 @@
     cleanups.push(() => { for (const x of stageEls.splice(0)) if (x.parentNode) x.parentNode.removeChild(x); });
     const noticeEl = $('notice');
     if (noticeEl) {
-      const pageNotices = notices = session.notices.attach({ dismissals: saved.dismissals, onDismiss: () => persist() });
-      own(() => pageNotices.release());
+      const pageNotices = notices = session.notices.open({ dismissals: saved.dismissals, onDismiss: () => persist() });
+      own(() => pageNotices.dispose());
       noticeBanner = new UI.NoticeBanner({
         el: noticeEl, notices: pageNotices, returnFocus: () => bar.el.play, signal,
         announce: (/** @type {string} */ t) => (live ? live.announce(t) : announce(t)),
@@ -2341,9 +2340,8 @@
       }
       if (msg.type === 'setVisible') { if (vis) vis.setVisible(msg.visible !== false, msg.active !== false); return; }
       if (msg.type === 'hideReducedResNotice' || msg.type === 'hideSlowPlaybackNotice') {
-        if (notices && !notices.live.peek()) return;
         const kind = msg.type === 'hideReducedResNotice' ? 'reducedRes' : 'slowPlayback';
-        if (notices) { notices.setDismissals({ ...notices.getDismissals(), [kind]: true }); notices.hide(kind); }
+        if (notices) { notices.markDismissed(kind); notices.hide(kind); }
         persist();
         return;
       }

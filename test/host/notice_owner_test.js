@@ -50,6 +50,13 @@ function page(t, o = {}) {
   const engine = { ...createFakeEngine(), draw() {}, thumbnail() {}, pictureInfo: () => picture.info };
   const host = createFakeHost({ clips: engine.clips });
   const platform = createFakePlatform({ saved: o.saved || {} });
+  if (o.realStore) {
+    let stored = { ...(o.saved || {}) };
+    platform.state = new Session.VsCodePagePlatform({
+      port: { post() {}, storage: { getState: () => stored, setState: (next) => { stored = next; } } },
+      timers: { setTimeout: (fn, ms) => win.setTimeout(fn, ms), clearTimeout: (h) => win.clearTimeout(h) },
+    }).state;
+  }
   const session = createPageSession({ host, engine, win });
   ends.push(() => session.dispose());
   const view = VpePlayerUi.mountDesktop({
@@ -85,6 +92,8 @@ function page(t, o = {}) {
 }
 
 const close = (p) => p.$('noticeClose').click();
+const signals = () => globalThis[Symbol.for('vpe.preact-signals-core@1')];
+const end = (notices) => notices.dispose();
 
 test('banner: ranked by kind; a lower one waits, a higher one preempts, an equal one replaces; × shows the best waiting', (t) => {
   const p = page(t);
@@ -286,6 +295,7 @@ test('dispose with a notice shown, one waiting, a listed one and its timers pend
   p.session.receive({ type: 'notice', notice: { id: 'n', text: 'listed', priority: 'info' } });
   p.fromHost({ type: 'toast', text: 'hello' });
   assert.equal(p.banner().kind, 'reducedRes');
+  const listedRev = p.rev('n');
   const before = p.host.log.length;
   const saved = p.platform.state.load();
   const action = p.$('noticeAction');
@@ -297,7 +307,7 @@ test('dispose with a notice shown, one waiting, a listed one and its timers pend
   old.onHostMessage({ type: 'slowPlayback', variant: 'skip' });
   p.session.dispose();
   p.session.receive({ type: 'notice', notice: { id: 'late', text: 'late', priority: 'info' } });
-  p.session.execute({ type: 'noticeAction', id: 'n', actionId: 'go', revision: 1 });
+  p.session.execute({ type: 'noticeAction', id: 'n', actionId: 'go', revision: listedRev });
   assert.equal(p.host.log.length, before, 'no answer, action or save is posted on the way out');
   assert.deepEqual(p.platform.state.load(), saved, 'the end is not a dismissal');
   p.watch.assertClean('no listener or timer of the banner or the session is left');
@@ -343,8 +353,9 @@ test('malformed notices: an unknown kind or priority ranks lowest, a notice with
     { type: 'fullscreenConfirm' }]) p.fromHost(m);
   assert.equal(p.banner(), null);
   n.setContext(undefined);
-  n.setDismissals('nonsense');
-  assert.deepEqual(n.getDismissals(), {}, 'only a record of kinds is taken');
+  n.markDismissed(7);
+  n.markDismissed('');
+  assert.deepEqual(n.getDismissals(), {}, 'only a kind is taken');
 
   const event = (notice) => p.session.handleHostEvent({ type: 'notice', notice });
   event(null);
@@ -355,9 +366,11 @@ test('malformed notices: an unknown kind or priority ranks lowest, a notice with
   event({ id: 'bare', text: 'only an id and a text' });
   event({ id: 'mixed', text: 'some actions are broken', priority: 'loud', actions: [null, { id: 'go' }, { id: 'ok', label: 'OK' }] });
   p.session.receive({ type: 'notice', notice: { text: 'a wire notice without an id' } });
-  assert.deepEqual(p.session.chrome.value.notices, [
-    { id: 'bare', priority: 'info', text: 'only an id and a text', actions: [], dismissible: true, revision: 1 },
-    { id: 'mixed', priority: 'info', text: 'some actions are broken', actions: [{ id: 'ok', label: 'OK' }], dismissible: true, revision: 2 },
+  const [bare, mixed] = p.session.chrome.value.notices;
+  assert.ok(mixed.revision > bare.revision, 'each listing gets a newer revision');
+  assert.deepEqual(p.session.chrome.value.notices.map(({ revision, ...n }) => n), [
+    { id: 'bare', priority: 'info', text: 'only an id and a text', actions: [], dismissible: true },
+    { id: 'mixed', priority: 'info', text: 'some actions are broken', actions: [{ id: 'ok', label: 'OK' }], dismissible: true },
   ], 'no id or no text: dropped; no actions: none; × unless it says otherwise');
   p.session.execute({ type: 'noticeAction', id: 'mixed' });
   p.session.execute({ type: 'noticeAction', id: 'mixed', actionId: 7 });
@@ -382,31 +395,11 @@ test('a mount\'s notices end with it: a handle kept from the old mount never tou
   old.press({ label: 'Use full resolution', id: 'fullRes', close: true });
   assert.equal(old.show({ kind: 'error', text: 'from the old mount' }), false);
   assert.equal(old.showClipRefusal({}), false);
-  old.setDismissals({ reducedRes: true });
+  old.markDismissed('reducedRes');
   assert.equal(p.banner().kind, 'reducedRes', 'the new banner stays');
   assert.deepEqual(p.dismissals(), {}, 'nothing is saved');
   assert.deepEqual(p.posted('action'), [], 'nothing is posted');
   assert.equal(old.isOpen(), false);
-});
-
-test('a stale release or a newer attach ends only its own lease, even for the same mount options', () => {
-  const sent = [];
-  const center = new Session.NoticeCenter({ send: (c) => sent.push(c) });
-  const mount = { onDismiss: () => {} };
-  const a = center.attach(mount);
-  const b = center.attach(mount);
-  assert.equal(a.live.peek(), false, 'the newer attach ends the older lease');
-  assert.equal(b.showClipRefusal({}), true);
-  a.release();
-  assert.equal(b.kind(), 'clipRefusal', 'the stale release leaves the newer banner');
-  assert.equal(a.showClipRefusal({}), false);
-  a.press({ label: 'Go', id: 'fullRes' });
-  assert.deepEqual(sent, []);
-  b.release();
-  assert.deepEqual([b.live.peek(), b.isOpen(), b.show({ text: 'late' })], [false, false, false]);
-  const c = center.attach(mount);
-  center.dispose();
-  assert.deepEqual([c.live.peek(), c.show({ text: 'late' }), center.attach(mount).live.peek()], [false, false, false], 'the owner\'s end ends its lease');
 });
 
 test('the session ending before the view revokes the banner: its buttons do nothing, its announcement is withdrawn', (t) => {
@@ -490,19 +483,6 @@ test('kinds named like object members rank as unknown kinds and are never taken 
   assert.deepEqual(p.dismissals(), {});
 });
 
-test('an ended lease writes no dismissals: a newer lease\'s saved choice survives the old view\'s late reply and final save', (t) => {
-  const p = page(t);
-  const save = (kind, d) => p.platform.state.saveNow({ ...p.platform.state.load(), dismissals: d });
-  const newer = p.session.notices.attach({ dismissals: {}, onDismiss: save });
-  newer.maybeShowReducedRes(LOSSY);
-  newer.closeByUser();
-  assert.deepEqual(p.dismissals(), { reducedRes: true });
-  p.fromHost({ type: 'hideSlowPlaybackNotice' });
-  assert.deepEqual(p.dismissals(), { reducedRes: true }, 'a late reply to the old view saves nothing');
-  p.view.unmount();
-  assert.deepEqual(p.dismissals(), { reducedRes: true }, 'nor does its final save');
-});
-
 test('session boundary: a late action of a replaced notice with the same action id is ignored', (t) => {
   const p = page(t);
   const list = (text) => p.session.receive({ type: 'notice', notice: { id: 'decoder', text, actions: [{ id: 'retry', label: 'Retry' }] } });
@@ -534,24 +514,7 @@ test('announcements: closing the banner cancels only its own; a replacement canc
   assert.equal(q.$('live').textContent, '', 'the replaced prompt is not read out');
 });
 
-test('a second lease and banner on the same #notice: the first banner lets go when its lease ends', (t) => {
-  const p = page(t);
-  const Ui = require('../../media/dist/webview-ui');
-  p.fromHost({ type: 'slowPlayback', variant: 'every' });
-  const second = p.session.notices.attach({ onDismiss() {} });
-  const life = new AbortController();
-  t.after(() => life.abort());
-  new Ui.NoticeBanner({ el: p.$('notice'), notices: second, returnFocus: () => p.$('play'), announce: () => {}, signal: life.signal });
-  second.show({ kind: 'info', text: 'Second' });
-  assert.equal(p.banner().text, 'Second');
-  p.view.unmount();
-  assert.deepEqual(p.banner(), { kind: 'info', text: 'Second', buttons: [] }, 'the old view\'s end leaves the new banner');
-  life.abort();
-  assert.equal(p.$('notice').hidden, true);
-  assert.equal(p.$('noticeText').textContent, '', 'and the page markup is back');
-});
-
-test('the shown notice is inert data: a kept button runs nothing once its lease ended', (t) => {
+test('the shown notice is inert data: a kept button runs nothing once its mount ended', (t) => {
   const p = page(t);
   p.fromHost({ type: 'fullscreenConfirm', pending: true });
   const shown = p.notices().current.peek();
@@ -576,17 +539,163 @@ test('malformed buttons and mounts: a blank label is no button, a mount without 
   const p = page(t);
   p.notices().show({ text: 'blank', action: { label: '', id: 'setupFfmpeg' }, settings: { label: '  ', id: 'x' } });
   assert.deepEqual(p.banner().buttons, []);
-  const lease = p.session.notices.attach({ onDismiss: true, dismissals: 'no' });
-  assert.equal(lease.maybeShowReducedRes(LOSSY), true);
-  assert.doesNotThrow(() => lease.closeByUser());
-  assert.deepEqual(lease.getDismissals(), { reducedRes: true });
+  const own = p.session.notices.open({ onDismiss: true, dismissals: 'no' });
+  assert.equal(own.maybeShowReducedRes(LOSSY), true);
+  assert.doesNotThrow(() => own.closeByUser());
+  assert.deepEqual(own.getDismissals(), { reducedRes: true });
+});
+
+
+test('each mount\'s notices are its own: opening another or ending one leaves the other; the session\'s end ends all', () => {
+  const sent = [];
+  const center = new Session.NoticeCenter({ send: (c) => sent.push(c) });
+  const mount = { onDismiss: () => {} };
+  const a = center.open(mount);
+  const b = center.open(mount);
+  assert.equal(a.live.peek(), true, 'a newer mount does not end an older one');
+  assert.equal(b.showClipRefusal({}), true);
+  assert.equal(a.kind(), null, 'nor share its banner');
+  end(a);
+  end(a);
+  assert.equal(b.kind(), 'clipRefusal', 'ending one leaves the other');
+  assert.equal(a.showClipRefusal({}), false);
+  a.press({ label: 'Go', id: 'fullRes' });
+  assert.deepEqual(sent, []);
+  const c = center.open(mount);
+  center.dispose();
+  assert.deepEqual([b.live.peek(), c.live.peek(), c.show({ text: 'late' }), center.open(mount).live.peek()], [false, false, false, false]);
+});
+
+test('teardown keeps a fresh dismissal: the session ending before the view, inside the save delay', (t) => {
+  const p = page(t, { realStore: true });
+  p.key('w');
+  close(p);
+  assert.equal(p.platform.state.pending, true, 'the dismissal waits for the save delay');
+  assert.deepEqual(p.dismissals(), {});
+  p.session.dispose();
+  p.view.dispose();
+  assert.deepEqual(p.dismissals(), { reducedRes: true }, 'the final save keeps it');
+  assert.equal(p.platform.state.pending, false);
+});
+
+test('teardown keeps a fresh dismissal: an older view ending after a newer mount\'s dismissal waits', (t) => {
+  const p = page(t, { realStore: true });
+  const newer = p.session.notices.open({
+    dismissals: {}, onDismiss: (kind, d) => p.platform.state.saveSoon({ ...p.platform.state.load(), dismissals: d }),
+  });
+  newer.maybeShowReducedRes(LOSSY);
+  newer.closeByUser();
+  assert.equal(p.platform.state.pending, true);
+  p.fromHost({ type: 'hideSlowPlaybackNotice' });
+  p.view.unmount();
+  assert.deepEqual(p.dismissals(), { reducedRes: true, slowPlayback: true }, 'the old view\'s final save carries the newer choice');
+  p.runTimers(300);
+  assert.deepEqual(p.dismissals(), { reducedRes: true, slowPlayback: true });
+  end(newer);
+});
+
+test('a second banner on the same #notice takes it over at once, even inside one signal batch', (t) => {
+  const p = page(t);
+  const Ui = require('../../media/dist/webview-ui');
+  p.fromHost({ type: 'slowPlayback', variant: 'every' });
+  const life = new AbortController();
+  t.after(() => life.abort());
+  signals().batch(() => {
+    const second = p.session.notices.open({ onDismiss() {} });
+    second.show({ kind: 'info', text: 'Second' });
+    new Ui.NoticeBanner({ el: p.$('notice'), notices: second, returnFocus: () => p.$('play'), announce: () => {}, signal: life.signal });
+  });
+  assert.deepEqual(p.banner(), { kind: 'info', text: 'Second', buttons: [] }, 'the old banner never writes over it');
+  p.view.unmount();
+  assert.deepEqual(p.banner(), { kind: 'info', text: 'Second', buttons: [] }, 'nor does the old view\'s end');
+  life.abort();
+  assert.equal(p.$('notice').hidden, true);
+  assert.equal(p.$('noticeText').textContent, '', 'and the page markup is back');
+});
+
+test('a mount aborted by its first announcement leaves no banner, announcement or effect behind', (t) => {
+  const p = page(t);
+  const Ui = require('../../media/dist/webview-ui');
+  const el = p.doc.createElement('div');
+  el.hidden = true;
+  p.$('stage').appendChild(el);
+  const own = p.session.notices.open({ onDismiss() {} });
+  t.after(() => end(own));
+  own.show({ kind: 'info', text: 'first' });
+  const life = new AbortController();
+  let cancelled = 0;
+  let said = 0;
+  new Ui.NoticeBanner({
+    el, notices: own, returnFocus: () => null, signal: life.signal,
+    announce: () => { said++; life.abort(); return () => { cancelled++; }; },
+  });
+  assert.equal(el.hidden, true, 'the banner is closed');
+  assert.equal(cancelled, 1, 'its announcement is cancelled');
+  own.show({ kind: 'info', key: 'next', text: 'next' });
+  assert.deepEqual([el.hidden, said], [true, 1], 'and nothing follows the notices any more');
+});
+
+test('an ended mount stays ended: its live state cannot be set back, and an observer that throws cannot stop the end', (t) => {
+  const p = page(t);
+  const n = p.notices();
+  p.session.dispose();
+  try { n.live.value = true; } catch { /* read-only */ }
+  assert.equal(n.live.peek(), false);
+  assert.equal(n.maybeShowReducedRes(LOSSY), false);
+  const shown = n.current.peek();
+  if (shown && shown.action) n.press(shown.action);
+  assert.deepEqual(p.posted('action'), [], 'no fullRes from a revived mount');
+
+  const center = new Session.NoticeCenter({ send() {} });
+  const b = center.open({ onDismiss() {} });
+  b.show({ kind: 'error', text: 'shown' });
+  b.show({ kind: 'info', text: 'waiting' });
+  const stop = signals().effect(() => { if (!b.live.value) throw new Error('observer'); });
+  t.after(stop);
+  assert.throws(() => end(b), /observer/);
+  assert.deepEqual([b.isOpen(), b.pendingKinds(), b.show({ text: 'late' })], [false, [], false], 'the end happened all the same');
+  assert.doesNotThrow(() => end(b), 'a second end is a no-op');
+  assert.doesNotThrow(() => center.dispose(), 'and the owner no longer holds it');
+});
+
+test('closing a notice whose callback shows another keeps the new one; the waiting one stays waiting', (t) => {
+  const p = page(t);
+  const n = p.notices();
+  n.show({ kind: 'info', key: 'tip', text: 'a tip' });
+  n.show({ kind: 'error', text: 'error 1', dismiss: () => n.show({ kind: 'error', key: 'e2', text: 'error 2' }) });
+  close(p);
+  assert.equal(p.banner().text, 'error 2');
+  close(p);
+  assert.equal(p.banner().text, 'a tip');
+});
+
+test('session boundary: a revision from another session\'s list never acts on this one\'s', () => {
+  const sent = [];
+  const first = new Session.NoticeCenter({ send: (c) => sent.push(c) });
+  first.list({ id: 'n', text: 'first', actions: [{ id: 'go', label: 'Go' }] });
+  const kept = first.listed.value[0].revision;
+  first.dispose();
+  const second = new Session.NoticeCenter({ send: (c) => sent.push(c) });
+  second.list({ id: 'n', text: 'second', actions: [{ id: 'go', label: 'Go' }] });
+  assert.equal(second.act('n', 'go', kept), false);
+  assert.deepEqual([second.listed.value.map((x) => x.text), sent], [['second'], []]);
+  second.dispose();
+});
+
+test('session boundary: a listed action whose label is only spaces is dropped', (t) => {
+  const p = page(t);
+  p.session.receive({ type: 'notice', notice: { id: 'w', text: 'blank action', actions: [{ id: 'go', label: '   ' }, { id: 'ok', label: 'OK' }] } });
+  assert.deepEqual(p.session.chrome.value.notices[0].actions, [{ id: 'ok', label: 'OK' }]);
 });
 
 test('page route (today): host notice and hideNotice messages reach the view, not the session\'s list', (t) => {
   const p = page(t);
-  p.fromHost({ type: 'notice', notice: { id: 'n', text: 'via the page route', priority: 'info' } });
-  assert.deepEqual(p.listed(), []);
+  const seen = [];
+  const view = { onHostMessage: (m) => { seen.push(m.type); p.ui().onHostMessage(m); } };
+  const route = (m) => VpePlayerUi.routeHostMessage(m, { platform: p.ui().parts.platform, session: p.session, view });
+  route({ type: 'notice', notice: { id: 'n', text: 'via the page route', priority: 'info' } });
+  assert.deepEqual([seen, p.listed()], [['notice'], []], 'the view boundary gets it; the session\'s list does not');
   p.session.receive({ type: 'notice', notice: { id: 'n', text: 'at the session boundary', priority: 'info' } });
-  p.fromHost({ type: 'hideNotice', id: 'n' });
-  assert.deepEqual(p.listed(), ['info n']);
+  route({ type: 'hideNotice', id: 'n' });
+  assert.deepEqual([seen, p.listed()], [['notice', 'hideNotice'], ['info n']]);
 });
