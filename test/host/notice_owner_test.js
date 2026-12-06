@@ -460,8 +460,10 @@ test('session boundary: a late action of a replaced notice is ignored; nothing c
   assert.deepEqual(p.posted('action'), [{ type: 'action', id: 'second', noticeId: 'n' }]);
   list('m', 'kept', 'go');
   const owner = p.session.notices;
+  const kept = p.rev('m');
+  assert.ok(kept > 0);
   p.session.dispose();
-  assert.equal(owner.act('m', 'go'), false);
+  assert.equal(owner.act('m', 'go', kept), false, 'not even with the revision it was shown with');
   assert.equal(owner.dismiss('m'), false);
   assert.equal(owner.unlist('m'), false);
   owner.list({ id: 'late', text: 'late', priority: 'info', actions: [], dismissible: true });
@@ -601,6 +603,7 @@ test('a second banner on the same #notice takes it over at once, even inside one
   const life = new AbortController();
   t.after(() => life.abort());
   signals().batch(() => {
+    p.notices().show({ kind: 'error', text: 'Old' });
     const second = p.session.notices.open({ onDismiss() {} });
     second.show({ kind: 'info', text: 'Second' });
     new Ui.NoticeBanner({ el: p.$('notice'), notices: second, returnFocus: () => p.$('play'), announce: () => {}, signal: life.signal });
@@ -698,4 +701,95 @@ test('page route (today): host notice and hideNotice messages reach the view, no
   p.session.receive({ type: 'notice', notice: { id: 'n', text: 'at the session boundary', priority: 'info' } });
   route({ type: 'hideNotice', id: 'n' });
   assert.deepEqual([seen, p.listed()], [['notice', 'hideNotice'], ['info n']]);
+});
+
+test('announcements as on main: a notice closed within the delay while its mount lives is still read out', (t) => {
+  const p = page(t);
+  p.fromHost({ type: 'slowPlayback', variant: 'every' });
+  const text = p.banner().text;
+  close(p);
+  assert.equal(p.banner(), null);
+  assert.equal(p.live(), text);
+});
+
+test("a banner's end lets go of #notice before it cancels its announcement: a banner mounted from that cancel stays", (t) => {
+  const p = page(t);
+  const Ui = require('../../media/dist/webview-ui');
+  const el = p.$('notice');
+  const a = p.session.notices.open({ onDismiss() {} });
+  const b = p.session.notices.open({ onDismiss() {} });
+  t.after(() => { end(a); end(b); });
+  const lifeA = new AbortController();
+  const lifeB = new AbortController();
+  t.after(() => lifeB.abort());
+  const mountB = signals().signal(false);
+  const stop = signals().effect(() => {
+    if (!mountB.value) return;
+    new Ui.NoticeBanner({ el, notices: b, returnFocus: () => null, announce: () => {}, signal: lifeB.signal });
+  });
+  t.after(stop);
+  b.show({ kind: 'info', text: 'B' });
+  a.show({ kind: 'info', text: 'A' });
+  new Ui.NoticeBanner({
+    el, notices: a, returnFocus: () => null, signal: lifeA.signal,
+    announce: () => () => { mountB.value = true; },
+  });
+  assert.equal(p.banner().text, 'A');
+  lifeA.abort();
+  assert.deepEqual(p.banner(), { kind: 'info', text: 'B', buttons: [] });
+});
+
+test('a banner whose mount already ended takes nothing over', (t) => {
+  const p = page(t);
+  const Ui = require('../../media/dist/webview-ui');
+  p.key('w');
+  const shown = p.banner();
+  const dead = new AbortController();
+  dead.abort();
+  new Ui.NoticeBanner({ el: p.$('notice'), notices: p.notices(), returnFocus: () => null, announce: () => {}, signal: dead.signal });
+  const ended = p.session.notices.open({ onDismiss() {} });
+  end(ended);
+  new Ui.NoticeBanner({ el: p.$('notice'), notices: ended, returnFocus: () => null, announce: () => {}, signal: new AbortController().signal });
+  assert.deepEqual(p.banner(), shown);
+  close(p);
+  assert.equal(p.banner(), null, "the view's banner still answers its notices");
+});
+
+test('a dismissal is recorded before anyone sees the banner close, even one who ends the session and view then', (t) => {
+  const p = page(t, { realStore: true });
+  const n = p.notices();
+  p.key('w');
+  let armed = true;
+  const stop = signals().effect(() => {
+    if (n.current.value !== null || !armed) return;
+    armed = false;
+    p.session.dispose();
+    p.view.dispose();
+  });
+  t.after(stop);
+  close(p);
+  assert.equal(armed, false);
+  assert.deepEqual(p.dismissals(), { reducedRes: true });
+});
+
+test("the session's end ends every mount before any observer runs; opening after it changes nothing", () => {
+  const center = new Session.NoticeCenter({ send() {} });
+  const a = center.open({ onDismiss() {} });
+  const b = center.open({ onDismiss() {} });
+  let ran = 0;
+  b.show({ text: 'B', action: { label: 'Go', run: () => { ran++; } } });
+  const kept = b.current.peek().action;
+  const stop = signals().effect(() => { if (!a.live.value) b.press(kept); });
+  center.dispose();
+  stop();
+  assert.equal(ran, 0, "B was already ended when A's end was seen");
+  center.open({ onDismiss() {}, dismissals: { reducedRes: true } });
+  assert.deepEqual(center.dismissals.value, {});
+});
+
+test('malformed toast text is never thrown on', (t) => {
+  const p = page(t);
+  assert.equal(Session.shouldSuppressToast({ toString: null }), true);
+  assert.equal(p.notices().shouldSuppressToast({ toString: null }), true);
+  assert.equal(Session.shouldSuppressToast('hello', { noticeText: { toString: null } }), false);
 });

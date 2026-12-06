@@ -68,15 +68,16 @@ export class NoticeBanner {
   private resize: ResizeObserver | null = null;
   private refocus = false;
   private shown: ShownNotice | null = null;
-  private unsay: (() => void) | null = null;
+  private readonly unsays = new Set<() => void>();
   private stop: (() => void) | null = null;
 
   constructor(private readonly o: NoticeBannerOptions) {
-    holders.get(o.el)?.end();
-    holders.set(o.el, this);
     this.island = new PageIsland(o.el);
     this.stage = o.el.parentElement;
     if (o.signal.aborted || !o.notices.live.peek()) { this.end(); return; }
+    // Ending a holder runs outside code, which may mount yet another banner here: end each one found.
+    for (let h = holders.get(o.el); h && h !== this; h = holders.get(o.el)) h.end();
+    holders.set(o.el, this);
     o.signal.addEventListener('abort', () => this.end(), { once: true, signal: this.life.signal });
     for (const type of CARD_SWALLOW) o.el.addEventListener(type, (e) => e.stopPropagation(), { signal: this.life.signal });
     const stop = effect(() => {
@@ -96,8 +97,6 @@ export class NoticeBanner {
   private update(n: ShownNotice | null): void {
     const prev = this.shown;
     this.shown = n;
-    this.unsay?.();
-    this.unsay = null;
     if (!n) {
       if (!prev) return;
       const back = this.refocus || this.o.el.contains(this.o.el.ownerDocument.activeElement);
@@ -108,11 +107,11 @@ export class NoticeBanner {
     this.island.render(<NoticeView notice={n} press={(b) => this.active() && this.o.notices.press(b)} dismiss={() => this.active() && this.o.notices.closeByUser()} />);
     this.o.el.dataset['kind'] = n.kind || '';
     this.setOpen(true);
-    // Announcing may end this banner (the page can abort the mount): its cancel then runs at once.
+    // As on main, a notice closed or replaced while the mount lives is still read out; only the end cancels it.
     const said = this.o.announce(n.text);
-    const unsay = typeof said === 'function' ? said : null;
-    if (this.ended) unsay?.();
-    else this.unsay = unsay;
+    if (typeof said !== 'function') return;
+    if (this.ended) said();
+    else this.unsays.add(said);
   }
 
   private setOpen(open: boolean): void {
@@ -148,13 +147,16 @@ export class NoticeBanner {
     if (this.ended) return;
     this.ended = true;
     this.life.abort();
-    this.stop?.();
+    const stop = this.stop;
     this.stop = null;
-    this.unsay?.();
-    this.unsay = null;
+    const unsays = [...this.unsays];
+    this.unsays.clear();
+    // The element goes back before any outside code runs: a cancel may mount the next banner on it.
     if (this.shown) this.setOpen(false);
     this.shown = null;
     this.island.dispose();
     if (holders.get(this.o.el) === this) holders.delete(this.o.el);
+    stop?.();
+    for (const unsay of unsays) unsay();
   }
 }

@@ -108,7 +108,7 @@ export interface INoticeCenter {
 
 const SLOW_VARIANTS: readonly SlowVariant[] = ['every', 'skip', 'autoEvery', 'fast', 'setupFfmpeg'];
 const LIVE_STATUS_TOAST = /^(playing (a |as )?live transcode|live transcode (started|running|active|is on)|transcoding\b|streaming\b)/;
-const squash = (s: string): string => String(s || '').toLowerCase().replace(/\s+/g, ' ').replace(/[.…!]+$/, '').trim();
+const squash = (s: unknown): string => (typeof s === 'string' ? s : '').toLowerCase().replace(/\s+/g, ' ').replace(/[.…!]+$/, '').trim();
 type Rec = { readonly [key: string]: unknown };
 const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
 // Kinds and dismissal keys come from callers: `constructor` or `__proto__` must not hit Object.prototype.
@@ -183,8 +183,8 @@ function dismissalsOf(v: unknown): NoticeDismissals {
 export function shouldSuppressToast(text: string, o: { noticeText?: string; liveChipVisible?: boolean } = {}): boolean {
   const t = squash(text);
   if (!t) return true;
-  if (o.liveChipVisible && LIVE_STATUS_TOAST.test(t)) return true;
-  if (o.noticeText) {
+  if (isRec(o) && o.liveChipVisible && LIVE_STATUS_TOAST.test(t)) return true;
+  if (isRec(o) && o.noticeText) {
     const n = squash(o.noticeText);
     if (t === n || (t.length >= 12 && n.includes(t))) return true;
   }
@@ -310,7 +310,6 @@ class PageNotices implements IPageNotices {
   constructor(mount: NoticeMount, private readonly route: BoardRoute) {
     const m: Rec = isRec(mount) ? mount : {};
     this.onDismiss = typeof m['onDismiss'] === 'function' ? (m['onDismiss'] as NoticeMount['onDismiss']) : noop;
-    route.dismissals.add(m['dismissals']);
     this.current = computed(() => this.showing.value?.view ?? null);
     this.live = computed(() => this.liveState.value);
   }
@@ -339,16 +338,19 @@ class PageNotices implements IPageNotices {
   close(): void {
     const s = this.showing.peek();
     if (this.done || !s) return;
-    this.showing.value = null;
-    try {
-      s.notice.dismiss?.();
-    } finally {
-      // The callback may have shown a notice of its own or ended the mount: the waiting ones stay then.
-      if (!this.done && !this.showing.peek()) {
-        const next = this.takeNext();
-        if (next) this.showing.value = new Showing(next);
+    // Observers see the close only after its dismissal is recorded: one may end the session on it.
+    batch(() => {
+      this.showing.value = null;
+      try {
+        s.notice.dismiss?.();
+      } finally {
+        // The callback may have shown a notice of its own or ended the mount: the waiting ones stay then.
+        if (!this.done && !this.showing.peek()) {
+          const next = this.takeNext();
+          if (next) this.showing.value = new Showing(next);
+        }
       }
-    }
+    });
   }
 
   closeByUser(): boolean {
@@ -494,8 +496,12 @@ export class NoticeCenter implements INoticeCenter {
       dismissals: this.store,
       ended: (b) => this.boards.delete(b),
     });
-    if (this.disposed) board.dispose();
-    else this.boards.add(board);
+    if (this.disposed) {
+      board.dispose();
+      return board;
+    }
+    this.store.add(isRec(mount) ? mount.dismissals : null);
+    this.boards.add(board);
     return board;
   }
 
@@ -524,7 +530,8 @@ export class NoticeCenter implements INoticeCenter {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    releaseAll([...this.boards].map((board) => () => board.dispose()));
+    // Every mount is ended before any observer runs: none can still press another mount's button.
+    batch(() => releaseAll([...this.boards].map((board) => () => board.dispose())));
   }
 
   private send(command: NoticeHostCommand): void {
