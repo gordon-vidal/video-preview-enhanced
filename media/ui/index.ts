@@ -19,6 +19,13 @@ export type { FolderRailListProps, FolderRailRow } from './FolderRailList';
 export const ready = true;
 
 export { DesktopInputAdapter, keyCommand } from './DesktopInputAdapter';
+export type { BarSink, BarSurface, DesktopInputOptions, IInputAdapter, StageBinding, StageSink, StageSurface, TileSurface } from './DesktopInputAdapter';
+export type { RatioHandleSink } from './input/RatioHandle';
+export type { SeekScrubBinding, SeekScrubSink } from './input/SeekScrubGesture';
+export type { StageGestureSink } from './input/StageGestures';
+export type { SplitInfo, TileCell, TileDragPreview, TileGestureBinding, TileGestureSink, TileRect } from './input/TileGestures';
+export { SeekTip, formatSeekAria } from './SeekTip';
+export type { SeekTipInfo, SeekTipOptions } from './SeekTip';
 export { FullscreenChrome } from './FullscreenChrome';
 export { SeekBarMapper } from './SeekBarMapper';
 export type { SeekBarMapperOptions, SeekBarRect, SeekBarTimeline, SeekPoint } from './SeekBarMapper';

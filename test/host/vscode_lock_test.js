@@ -155,8 +155,7 @@ async function testCorruptWarm(lock) {
 async function main() {
   if (process.platform !== 'win32' || spawnSync('python', ['-V'], { windowsHide: true }).status !== 0) {
     console.log('SKIP requires Windows and Python 3');
-    finish('VS Code lock: skipped');
-    process.exitCode = 0;
+    finish('VS Code lock: skipped (requires Windows and Python 3)');
     return;
   }
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-lock-test-'));

@@ -35,7 +35,7 @@ const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
   const tiles = read('media/player-ui-tiles.js');
   assert.match(tiles, /el\.innerHTML = grid\.statsCloseHtml\(index, letter, o\.closeIcon \|\| '×'\)/);
   assert.match(js, /case 'info': act\.toggleStats\(id\); break;/);
-  assert.match(tiles, /const DRAG_IGNORE = '[^']*\.tile-stats-close[^']*'/);
+  assert.match(read('media/ui/input/TileGestures.ts'), /const DRAG_IGNORE = '[^']*\.tile-stats-close[^']*'/);
   // The pill ⓘ still reports its state.
   assert.match(js, /data-act="info" data-i="\$\{v\}" aria-label="Toggle details for \$\{k\}" aria-pressed="\$\{statsOn\}"/);
   const css = read('media/compare.css');

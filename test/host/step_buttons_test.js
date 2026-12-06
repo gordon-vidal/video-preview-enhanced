@@ -20,8 +20,8 @@ assert.strictEqual(props['videoPreviewEnhanced.jump.wheel'].default, 'frame');
 assert.deepStrictEqual(props['videoPreviewEnhanced.jump.wheelShift'].enum, jumpEnum);
 assert.strictEqual(props['videoPreviewEnhanced.jump.wheelShift'].default, 1);
 const fs = require('fs');
-{ // The viewer's wheel handling (media/player-ui-input.js) and the jump it takes (media/player-ui.js).
-  const input = fs.readFileSync(path.join(__dirname, '..', '..', 'media', 'player-ui-input.js'), 'utf8');
+{ // The viewer's wheel handling (media/ui/input/StageGestures.ts) and the jump it takes (media/player-ui.js).
+  const input = fs.readFileSync(path.join(__dirname, '..', '..', 'media', 'ui', 'input', 'StageGestures.ts'), 'utf8');
   const ui = fs.readFileSync(path.join(__dirname, '..', '..', 'media', 'player-ui.js'), 'utf8');
   assert.ok(input.includes('e.deltaY || (e.shiftKey ? e.deltaX : 0)'), 'Shift+wheel falls back to deltaX (Windows)');
   assert.ok(ui.includes('jumpBy(shift ? JUMP.wheelShift : JUMP.wheel, dir)'), 'wheel sizes come from prefs');

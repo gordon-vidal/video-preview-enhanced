@@ -83,6 +83,14 @@ module.exports = {
       },
     },
     {
+      name: 'desktop-input-pure',
+      comment: 'media/ui/input/ turns DOM events into sink calls (ADR 0005 item 4): no views, session, signals or host; '
+        + 'only its own modules.',
+      severity: 'error',
+      from: { path: '^media/ui/input/' },
+      to: { pathNot: '^media/ui/input/' },
+    },
+    {
       name: 'webview-ui-no-core',
       comment: 'Node builtins do not exist in the webview.',
       severity: 'error',

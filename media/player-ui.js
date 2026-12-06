@@ -42,9 +42,6 @@
     };
   }
 
-  // Touchpad scroll px per speed preset step (a mouse notch is 100-120).
-  const WHEEL_NOTCH = 50;
-
   /**
    * @param {'player' | 'compare' | 'unified'} surface
    * @param {{ t?: number, exclude?: string[] }} [ctx]
@@ -269,49 +266,6 @@
     return Math.max(0, Math.min(1, (clientX - stageRect.left - pic.x) / pic.w));
   }
 
-  /**
-   * @param {any} el
-   * @param {{ stageRect: () => { left: number }, pictureRect: () => ({ x: number, w: number } | null),
-   *   get: () => number, set: (ratio: number) => void, onDragEnd?: (moved: boolean) => void,
-   *   listen?: (el: any, type: string, fn: (e: any) => void) => void }} o
-   */
-  function bindSplitDivider(el, o) {
-    if (!el) return;
-    const on = o.listen || ((/** @type {any} */ t, /** @type {string} */ type, /** @type {(e: any) => void} */ fn) => t.addEventListener(type, fn));
-    /** @type {{ id: number, moved: boolean } | null} */
-    let drag = null;
-    const at = (/** @type {any} */ e) => { const r = splitRatioAt(e.clientX, o.stageRect(), o.pictureRect()); if (r !== null) o.set(r); };
-    on(el, 'pointerdown', (/** @type {any} */ e) => {
-      if (e.button !== 0 || drag) return;
-      e.preventDefault();
-      e.stopPropagation();
-      drag = { id: e.pointerId, moved: false };
-      try { el.setPointerCapture(e.pointerId); } catch { /* synthetic pointer (test hook) */ }
-    });
-    on(el, 'pointermove', (/** @type {any} */ e) => {
-      if (!drag || e.pointerId !== drag.id) return;
-      drag.moved = true;
-      at(e);
-    });
-    const end = (/** @type {any} */ e) => {
-      if (!drag || (e && e.pointerId !== undefined && e.pointerId !== drag.id)) return;
-      const moved = drag.moved;
-      drag = null;
-      if (o.onDragEnd) o.onDragEnd(moved);
-    };
-    on(el, 'pointerup', end);
-    on(el, 'pointercancel', end);
-    on(el, 'click', (/** @type {any} */ e) => e.stopPropagation());
-    on(el, 'keydown', (/** @type {any} */ e) => {
-      const next = splitKeyRatio(e, o.get());
-      if (next === null) return;
-      o.set(Math.max(0, Math.min(1, next)));
-      e.preventDefault();
-      e.stopPropagation();
-    });
-  }
-
-  /** @param {any} stateApi @param {any} tab */
   /** @param {string[]} from @param {string[]} to @returns {[number, number][]} */
   function movesTo(from, to) {
     const same = (/** @type {string[]} */ a) => a.length === to.length && a.every((id, i) => id === to[i]);
@@ -385,8 +339,6 @@
   const esc = (/** @type {string} */ s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] || c);
   /** Must match compare-grid.js LARGE. */
   const DENSE_FROM = 5;
-  /** Must match player-ui-tiles.js RECENT_DRAG_MS. */
-  const DRAG_CLICK_MS = 300;
   const ZOOM_STEP = 1.25;
 
   /**
@@ -506,7 +458,7 @@
     if (env.signal?.aborted) lifetime.abort();
     else env.signal?.addEventListener('abort', endWithMount, { once: true });
     /** @type {import('./ui/DesktopInputAdapter').IInputAdapter} */
-    const inputAdapter = env.inputAdapter || new W.VpeWebviewUi.DesktopInputAdapter(Input);
+    const inputAdapter = env.inputAdapter || new W.VpeWebviewUi.DesktopInputAdapter();
     cleanups.push(() => inputAdapter.dispose());
     const PLACEHOLDERS = [['action', 'Overlay action'], ['noticeAction', 'Notice action'],
       ['noticeSettings', 'Notice settings'], ['noticeHide', 'Hide this notice']];
@@ -1382,11 +1334,6 @@
       });
       cleanups.push(() => tileMenu.dispose());
     }
-    const tileIdAt = (/** @type {any} */ e) => {
-      if (!Tiles) return null;
-      const v = Tiles.tileAt(e.target, e.clientX, { stageLeft: stageEl.getBoundingClientRect().left, split: splitInfo() });
-      return v === null ? null : (idOfVid.get(v) || null);
-    };
     const openTileMenu = (/** @type {string} */ id, /** @type {number} */ x, /** @type {number} */ y) => {
       const t = tab();
       const off = S.getOffset(t, id);
@@ -1398,14 +1345,6 @@
         canAdd: t.tiles.length < t.maxVideos,
       });
     };
-    listen(stageEl, 'contextmenu', (/** @type {MouseEvent} */ e) => {
-      if (!tileMenu || tab().tiles.length < 2) return; // one video: ctxmenu.js's own document listener opens it
-      const id = tileIdAt(e);
-      if (!id) return;
-      e.preventDefault();
-      e.stopPropagation(); // the document's player menu stays shut
-      openTileMenu(id, e.clientX, e.clientY);
-    });
 
     function setRate(/** @type {number} */ r, refresh = true) {
       run([{ type: 'setRate', rate: W.VpeControls.clampRate(r) }], { render: { skipCells: true } });
@@ -1460,7 +1399,7 @@
     }
     const jumpBy = (/** @type {number | string} */ v, /** @type {number} */ dir) => (v === 'frame' ? tp.step(dir) : act.skip(dir * Number(v)));
     const nudgeTarget = () => {
-      const h = hover ? hover.current() : null;
+      const h = tileDrag ? tileDrag.hovered() : null;
       const id = h !== null && h !== undefined ? idOfVid.get(h) : null;
       return id && tab().tiles.includes(id) ? id : selected();
     };
@@ -1726,24 +1665,6 @@
     volDrag = RangeDrag && volEl ? RangeDrag.bind(volEl) : null;
     if (volDrag && W.VpeControls.holdVolumeOpen) W.VpeControls.holdVolumeOpen(volEl);
     cleanups.push(() => { if (seekDrag) seekDrag.stop(); if (volDrag) volDrag.stop(); });
-    // Chromium turns Shift+wheel into a horizontal scroll, hence deltaX.
-    if (rateBtn) {
-      let wheelAcc = 0;
-      listen(rateBtn, 'wheel', (/** @type {WheelEvent} */ e) => {
-        const d = e.deltaY || e.deltaX;
-        if (!d) return;
-        e.preventDefault();
-        const C = W.VpeControls;
-        if (e.shiftKey) setRate(prefs.rate + (d < 0 ? 1 : -1) * C.SPEED_STEP);
-        else {
-          wheelAcc = Math.sign(wheelAcc) === Math.sign(d) ? wheelAcc + d : d;
-          if (Math.abs(wheelAcc) < WHEEL_NOTCH && e.deltaMode === 0) return;
-          wheelAcc = 0;
-          setRate(C.presetRate ? C.presetRate(prefs.rate, d < 0 ? 1 : -1) : prefs.rate + (d < 0 ? 1 : -1) * C.SPEED_STEP);
-        }
-        controls.peek('speed', rateBtn);
-      }, { passive: false });
-    }
     if (rateReset) {
       listen(rateReset, 'click', (/** @type {MouseEvent} */ e) => {
         e.stopPropagation();
@@ -1774,7 +1695,7 @@
 
     /** @type {any} */
     let thumbCanvas = null;
-    if (Input && tipEl && typeof engine.thumbnail === 'function') {
+    if (tipEl && typeof engine.thumbnail === 'function') {
       thumbCanvas = doc.createElement('canvas');
       thumbCanvas.className = 'seek-thumb';
       thumbCanvas.hidden = true;
@@ -1782,87 +1703,39 @@
       if (tipEl.parentNode) tipEl.parentNode.insertBefore(thumbCanvas, tipEl);
       cleanups.push(() => { if (thumbCanvas.parentNode) thumbCanvas.parentNode.removeChild(thumbCanvas); });
     }
-    const seekHover = tipEl ? inputAdapter.bindSeekHover({
-      seekEl, tipEl, thumbCanvas, win, mapper: seekMapper,
+    const seekTip = tipEl ? new W.VpeWebviewUi.SeekTip({
+      seek: seekEl, tip: tipEl, mapper: seekMapper,
       getInfo: () => {
         const t = tab();
         return { frames: t.maxFrame + 1, fps: fps(), duration: t.maxFrame / fps(), letter: t.tiles.length >= 2 ? letterOf(t, t.clockId) : undefined, formatTime: clockText };
       },
-      onThumbnail: thumbCanvas ? (/** @type {number} */ sec, /** @type {any} */ cv, /** @type {boolean} */ scrubbing, /** @type {{ px: number }} */ place) => {
-        cv.hidden = false;
-        cv.style.left = `${place.px}px`;
-        /** @type {any} */ (engine).thumbnail(tab().clockId || tab().tiles[0], sec, cv, scrubbing);
+      onPoint: thumbCanvas ? (/** @type {number} */ sec, /** @type {boolean} */ scrubbing, /** @type {{ px: number }} */ place) => {
+        thumbCanvas.hidden = false;
+        thumbCanvas.style.left = `${place.px}px`;
+        /** @type {any} */ (engine).thumbnail(tab().clockId || tab().tiles[0], sec, thumbCanvas, scrubbing);
       } : undefined,
-      onThumbnailLeave: (/** @type {boolean} */ immediate) => {
+      onHide: (/** @type {boolean} */ immediate) => {
         if (thumbCanvas) thumbCanvas.hidden = true;
         if (typeof engine.thumbnailLeave === 'function') engine.thumbnailLeave(immediate);
       },
     }) : null;
+    const rateWheel = (/** @type {1 | -1} */ dir, /** @type {boolean} */ fine) => {
+      const C = W.VpeControls;
+      if (fine) setRate(prefs.rate + dir * C.SPEED_STEP);
+      else setRate(C.presetRate ? C.presetRate(prefs.rate, dir) : prefs.rate + dir * C.SPEED_STEP);
+      controls.peek('speed', rateBtn);
+    };
+    const seekHover = inputAdapter.bindBar({ seek: seekEl, rate: rateBtn, win },
+      { scrub: seekTip || { showAt() {}, showValue() {}, hide() {} }, rateWheel });
 
-    let splitterEndedAt = -Infinity;
-    if (splitterEl) {
-      /** @type {{ id: number } | null} */
-      let sDrag = null;
-      const ratioFrom = (/** @type {any} */ ev) => {
-        const r = stageEl.getBoundingClientRect();
-        const w = Math.max(1, r.width - S.GAP), h = Math.max(1, r.height - S.GAP);
-        return spotlightRatioAt(tab().dock, ev.clientX - r.left, ev.clientY - r.top, w, h);
-      };
-      listen(splitterEl, 'pointerdown', (/** @type {any} */ e) => {
-        if (e.button !== 0 || sDrag || tab().layout !== 'spotlight') return;
-        e.preventDefault();
-        e.stopPropagation();
-        sDrag = { id: e.pointerId };
-        splitterEl.classList.add('dragging');
-        try { splitterEl.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
-      });
-      listen(splitterEl, 'pointermove', (/** @type {any} */ e) => {
-        if (!sDrag || e.pointerId !== sDrag.id) return;
-        act.heroRatio(ratioFrom(e));
-      });
-      const endS = (/** @type {any} */ e) => {
-        if (!sDrag || (e && e.pointerId !== undefined && e.pointerId !== sDrag.id)) return;
-        const id = sDrag.id;
-        sDrag = null;
-        splitterEl.classList.remove('dragging');
-        try { if (splitterEl.hasPointerCapture(id)) splitterEl.releasePointerCapture(id); } catch { /* synthetic pointer */ }
-        splitterEndedAt = Date.now();
-      };
-      listen(splitterEl, 'pointerup', endS);
-      listen(splitterEl, 'pointercancel', endS);
-      listen(splitterEl, 'click', (/** @type {any} */ e) => e.stopPropagation());
-      listen(splitterEl, 'dblclick', (/** @type {any} */ e) => { e.stopPropagation(); act.heroRatio(S.HERO_DEFAULT); });
-      listen(splitterEl, 'keydown', (/** @type {KeyboardEvent} */ e) => {
-        const next = spotlightKeyRatio(e, tab().dock, tab().heroRatio, 0.1, 0.9);
-        if (next === null) return;
-        e.preventDefault(); e.stopPropagation();
-        act.heroRatio(next);
-      });
-    }
     /** @type {{ x: number, y: number, w: number, h: number } | null} */
     let lastSplitPic = null;
-    bindSplitDivider(dividerEl, {
-      stageRect: () => stageEl.getBoundingClientRect(),
-      pictureRect: () => lastSplitPic,
-      get: () => tab().split,
-      set: (r) => run([{ type: 'setSplit', ratio: r }]),
-      onDragEnd: (moved) => { if (moved) splitterEndedAt = Date.now(); },
-      listen: (el, type, fn) => listen(el, type, fn),
-    });
+    /** @returns {import('./ui/input/TileGestures').SplitInfo | null} */
     const splitInfo = () => {
       const t = tab();
       if (t.layout !== 'split' || t.tiles.length !== 2 || !lastSplitPic) return null;
       return { tiles: [vid(t.tiles[0]), vid(t.tiles[1])], picX: lastSplitPic.x, picW: lastSplitPic.w, ratio: t.split };
     };
-
-    const hover = Tiles ? Tiles.hoverTracker({
-      cellsEl, stage: stageEl, getSplit: splitInfo,
-      onChange: (/** @type {number | null} */ _next, /** @type {number | null} */ prev) => {
-        const t = tab();
-        if (prev !== null && t.removeConfirmId && idOfVid.get(prev) === t.removeConfirmId) act.disarmRemove();
-      },
-    }) : null;
-    if (hover) cleanups.push(() => hover.dispose());
 
     /** @type {{ order: string[], dock: string, video: number, dx: number, dy: number } | null} */
     let preview = null;
@@ -1892,34 +1765,49 @@
       return { ...t, tiles: ids, dock, spotlightId: t.layout === 'spotlight' ? ids[0] : null };
     };
     const stageSize = () => ({ width: stageEl.clientWidth || 680, height: stageEl.clientHeight || 370 });
-    const tileDrag = Tiles ? Tiles.bindTileDrag({
-      stage: stageEl, cellsEl, win, grid: Grid,
-      getLayout: () => ({ mode: S.deriveUi(tab()).effectiveLayout, dock: tab().dock }),
-      getOrder: dragOrder,
-      getCells: (/** @type {number[]} */ order, /** @type {string} */ dock) => S.deriveUi(tabFor(order, dock), stageSize()).cells
+    const isZoomed = () => {
+      const t = tab();
+      if (t.zoom !== 1 || t.panX !== 0 || t.panY !== 0) return true;
+      if (t.picMode === 'fit' || t.picMode === 'stretch' || typeof engine.pictureRect !== 'function') return false;
+      const { width, height } = stageSize();
+      const r = picRect(t.tiles[0], width, height);
+      return !!r && (r.w > width + 0.5 || r.h > height + 0.5);
+    };
+    const tileDrag = Tiles ? inputAdapter.bindTiles({ stage: stageEl, cells: cellsEl, win }, {
+      layout: () => ({ mode: S.deriveUi(tab()).effectiveLayout, dock: tab().dock }),
+      order: dragOrder,
+      cellsFor: (/** @type {readonly number[]} */ order, /** @type {string} */ dock) => S.deriveUi(tabFor([...order], dock), stageSize()).cells
         .map((/** @type {any} */ c) => ({ x: c.x, y: c.y, w: c.w, h: c.h, tiles: [vid(c.clipId)] })),
-      isZoomed: () => {
+      isZoomed,
+      detectEdgeDock: (/** @type {number} */ px, /** @type {number} */ py, /** @type {number} */ w, /** @type {number} */ h) => Grid.detectEdgeDock(px, py, w, h),
+      moveTile: (/** @type {readonly number[]} */ order, /** @type {number} */ from, /** @type {number} */ to) => Grid.moveTile([...order], from, to),
+      split: splitInfo,
+      hoverChange: (/** @type {number | null} */ _next, /** @type {number | null} */ prev) => {
         const t = tab();
-        if (t.zoom !== 1 || t.panX !== 0 || t.panY !== 0) return true;
-        if (t.picMode === 'fit' || t.picMode === 'stretch' || typeof engine.pictureRect !== 'function') return false;
-        const { width, height } = stageSize();
-        const r = picRect(t.tiles[0], width, height);
-        return !!r && (r.w > width + 0.5 || r.h > height + 0.5);
+        if (prev !== null && t.removeConfirmId && idOfVid.get(prev) === t.removeConfirmId) act.disarmRemove();
       },
-      onBusyChange: (/** @type {boolean} */ busy) => {
+      openMenu: (/** @type {number} */ tile, /** @type {number} */ x, /** @type {number} */ y) => {
+        // One video: ctxmenu.js's own document listener opens the player menu.
+        if (!tileMenu || tab().tiles.length < 2) return false;
+        const id = idOfVid.get(tile);
+        if (!id) return false;
+        openTileMenu(id, x, y);
+        return true;
+      },
+      busy: (/** @type {boolean} */ busy) => {
         if (!busy) return;
         controls.closeAll(false);
         ctxMenu.close(false);
         if (tileMenu) tileMenu.close();
         if (tab().removeConfirmId) act.disarmRemove();
       },
-      onPreview: (/** @type {any} */ p) => {
+      preview: (/** @type {any} */ p) => {
         const changed = !preview || p.changed;
         preview = { order: p.order.map((/** @type {number} */ v) => /** @type {string} */ (idOfVid.get(v))), dock: p.dock, video: p.video, dx: p.dx, dy: p.dy };
         showSkeleton(p.skeleton);
         if (changed) withGlide(render, preview.order.find((id) => vid(id) === p.video) || null); else render();
       },
-      onCommitOrder: (/** @type {number[]} */ order) => {
+      commitOrder: (/** @type {number[]} */ order) => {
         preview = null;
         showSkeleton(null);
         const ids = order.map((v) => /** @type {string} */ (idOfVid.get(v)));
@@ -1934,47 +1822,64 @@
         if (t.layout === 'spotlight' && t.spotlightId !== ids[0]) announce(`${clipName(ids[0])} in Spotlight`);
         else if (moved) announce(`Moved ${clipName(moved)} to ${letterOf(tab(), moved)}`);
       },
-      onCommitDock: (/** @type {string} */ edge) => {
+      commitDock: (/** @type {string} */ edge) => {
         preview = null;
         showSkeleton(null);
         withGlide(() => run([{ type: 'setDock', dock: edge }]));
         announce(`Spotlight docked ${edge}`);
       },
-      onCancel: () => { preview = null; showSkeleton(null); withGlide(render); },
+      cancel: () => { preview = null; showSkeleton(null); withGlide(render); },
     }) : null;
-    if (tileDrag) cleanups.push(() => tileDrag.dispose());
 
     let panLast = { dx: 0, dy: 0 };
     /** @type {any} */
     let panArea = null;
-    const wheelPan = inputAdapter.bindStageGestures({
-      stage: stageEl, win,
+    const ratioFrom = (/** @type {{ clientX: number, clientY: number }} */ ev) => {
+      const r = stageEl.getBoundingClientRect();
+      const w = Math.max(1, r.width - S.GAP), h = Math.max(1, r.height - S.GAP);
+      return spotlightRatioAt(tab().dock, ev.clientX - r.left, ev.clientY - r.top, w, h);
+    };
+    const wheelPan = inputAdapter.bindStage({ stage: stageEl, splitter: splitterEl, divider: dividerEl, win }, {
       isPlaying: () => tab().playing,
-      isZoomed: () => {
-        const t = tab();
-        if (t.zoom !== 1 || t.panX !== 0 || t.panY !== 0) return true;
-        if (t.picMode === 'fit' || t.picMode === 'stretch' || typeof engine.pictureRect !== 'function') return false;
-        const { width, height } = stageSize();
-        const r = picRect(t.tiles[0], width, height);
-        return !!r && (r.w > width + 0.5 || r.h > height + 0.5);
-      },
+      isZoomed,
       isBlocked: () => !!(tileDrag && tileDrag.isDragging()),
-      getZoom: () => tab().zoom,
-      onStepWheel: (/** @type {number} */ dir, /** @type {boolean} */ shift) => jumpBy(shift ? JUMP.wheelShift : JUMP.wheel, dir),
-      onZoomWheel: (/** @type {number} */ factor, /** @type {number} */ cx, /** @type {number} */ cy) => zoomAt(factor, cx, cy),
-      onPanStart: (/** @type {{ clientX: number, clientY: number }} */ e) => {
+      stepWheel: (/** @type {number} */ dir, /** @type {boolean} */ shift) => jumpBy(shift ? JUMP.wheelShift : JUMP.wheel, dir),
+      zoomWheel: (/** @type {number} */ factor, /** @type {number} */ cx, /** @type {number} */ cy) => zoomAt(factor, cx, cy),
+      panStart: (/** @type {{ clientX: number, clientY: number }} */ e) => {
         panLast = { dx: 0, dy: 0 };
         panArea = areaAt(e.clientX, e.clientY) || pictureArea();
         return true;
       },
-      onPanMove: (/** @type {number} */ dx, /** @type {number} */ dy) => {
+      panMove: (/** @type {number} */ dx, /** @type {number} */ dy) => {
         const ddx = dx - panLast.dx, ddy = dy - panLast.dy;
         panLast = { dx, dy };
         run([...(panArea ? [measureAt(panArea)] : []), { type: 'panBy', dx: ddx, dy: ddy }]);
       },
+      splitter: {
+        canStart: () => tab().layout === 'spotlight',
+        dragTo: (/** @type {{ clientX: number, clientY: number }} */ at) => act.heroRatio(ratioFrom(at)),
+        key: (/** @type {KeyboardEvent} */ e) => {
+          const next = spotlightKeyRatio(e, tab().dock, tab().heroRatio, 0.1, 0.9);
+          if (next === null) return false;
+          act.heroRatio(next);
+          return true;
+        },
+        reset: () => act.heroRatio(S.HERO_DEFAULT),
+      },
+      divider: {
+        dragTo: (/** @type {{ clientX: number }} */ at) => {
+          const r = splitRatioAt(at.clientX, stageEl.getBoundingClientRect(), lastSplitPic);
+          if (r !== null) run([{ type: 'setSplit', ratio: r }]);
+        },
+        key: (/** @type {KeyboardEvent} */ e) => {
+          const next = splitKeyRatio(e, tab().split);
+          if (next === null) return false;
+          run([{ type: 'setSplit', ratio: Math.max(0, Math.min(1, next)) }]);
+          return true;
+        },
+      },
     });
-    const consumeDragClick = () => (tileDrag && tileDrag.wasRecentDrag())
-      || (wheelPan && wheelPan.wasRecentPan()) || Date.now() - splitterEndedAt < DRAG_CLICK_MS;
+    const consumeDragClick = () => (tileDrag && tileDrag.wasRecentDrag()) || (wheelPan && wheelPan.wasRecentDrag());
 
     const vis = Input ? Input.createVisibilityController({
       doc, win, playback: transport.createVisibilityPlayback(!doc.hidden),
@@ -2992,9 +2897,7 @@
       const letter = ui.isMulti ? letterOf(t, t.clockId) : undefined;
       // Empty (not hidden) with one video: the button's text is then the time alone.
       if (timeLetterEl) timeLetterEl.textContent = letter ? `${letter} ` : '';
-      const aria = Input
-        ? Input.formatSeekAria({ letter, timeText: clockText(at / fps()), durText: clockText(t.maxFrame / fps()), frame: at })
-        : `${letter ? `${letter} ` : ''}${clockText(at / fps())} of ${clockText(t.maxFrame / fps())}, frame ${at + 1}`;
+      const aria = W.VpeWebviewUi.formatSeekAria({ letter, timeText: clockText(at / fps()), durText: clockText(t.maxFrame / fps()), frame: at });
       seekEl.setAttribute('aria-valuetext', aria);
       if (timeEl) {
         const pos = `${letter ? `${letter} ` : ''}${clockText(at / fps())}, frame ${at + 1}`;
@@ -3240,7 +3143,7 @@
       tileMenu,
       ab,
       parts: {
-        glide, tileDrag, hover, seekHover, wheelPan, vis, gotoBox,
+        glide, tileDrag, seekHover, wheelPan, vis, gotoBox,
         notices, insp, subs, frameExport, overlay, platform: pagePlatform,
         subsView: { render: () => renderSubs() },
       },
@@ -3290,7 +3193,7 @@
    */
   function mountDesktop(env, root) {
     const win = /** @type {any} */ (env.win || env.doc.defaultView || globalThis);
-    const W = /** @type {any} */ ({ VpeWebviewUi: win.VpeWebviewUi, VpePlayerUiInput: win.VpePlayerUiInput, ...(env.widgets || {}) });
+    const W = /** @type {any} */ ({ VpeWebviewUi: win.VpeWebviewUi, ...(env.widgets || {}) });
     const UiB = W.VpeWebviewUi;
     if (!UiB || typeof UiB.ShellHost !== 'function') throw new Error('player-ui: ShellHost (media/dist/webview-ui.js) is required');
     if (!env.session) throw new Error('player-ui: env.session is required (the composition root builds it)');
@@ -3298,7 +3201,7 @@
     const view = new UiB.ShellHost(desktopShell(shellEnv), {
       timers: win,
       session,
-      createInput: () => inputAdapter || new UiB.DesktopInputAdapter(W.VpePlayerUiInput || null),
+      createInput: () => inputAdapter || new UiB.DesktopInputAdapter(),
     });
     view.mount(root || doc.body);
     return view;
@@ -3308,7 +3211,7 @@
     HOST_COMMANDS, PICTURE_MODES, TIME_MODE_NAMES, pickVideoMessage, defaultPrefs, nextTimeMode, timeReadout,
     formatTime, bindButtons, stepBy, bindStepBadges, pinPercent, bindAbPins, pictureButton, copyInfoText, createContextMenu,
     createFolderRail, goNeighbour, spotlightRatioAt, spotlightKeyRatio, splitKeyRatio, splitRatioAt,
-    bindSplitDivider, applyHostMessage, compareRows, create, desktopShell, mountDesktop, routeHostMessage,
+    applyHostMessage, compareRows, create, desktopShell, mountDesktop, routeHostMessage,
   };
   // checkJs: end
 

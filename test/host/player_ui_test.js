@@ -233,8 +233,8 @@ const ROOT = path.join(__dirname, '..', '..');
   assert.ok(Math.abs(sk('PageUp') - 0.6) < 1e-9);
   assert.deepStrictEqual([sk('Home'), sk('End'), sk('Enter')], [0, 1, null]);
 
-  // Split Wipe end to end (bindSplitDivider, the one binding compare.js and create() use) over a letterboxed
-  // picture: stage 800 x 400 at client x = 50, picture inset x = 100, w = 600 (Fit of a 3:2 clip).
+  // Split Wipe over a letterboxed picture: stage 800 x 400 at client x = 50, picture inset x = 100, w = 600 (Fit of a
+  // 3:2 clip). The drag itself: desktop_input_test.js.
   {
     const stageRect = { left: 50, top: 0, width: 800, height: 400 };
     const pic = { x: 100, w: 600 };
@@ -247,45 +247,6 @@ const ROOT = path.join(__dirname, '..', '..');
     assert.strictEqual(PUI.splitRatioAt(300, stageRect, null), null, 'no picture: no move');
     assert.strictEqual(PUI.splitRatioAt(300, stageRect, { x: 0, w: 0 }), null);
 
-    const { createDom } = require('./fake-dom');
-    const d = createDom('<div id="stage"><div class="cell split"><div id="divider" role="slider" tabindex="0"></div></div></div>');
-    const dv = d.$('divider');
-    let split = 0.5;
-    const ends = [];
-    let stageClicks = 0;
-    d.$('stage').addEventListener('click', () => stageClicks++);
-    PUI.bindSplitDivider(dv, { stageRect: () => stageRect, pictureRect: () => pic, get: () => split, set: (r) => { split = r; }, onDragEnd: (m) => ends.push(m) });
-    dv.fire('pointerdown', { button: 2, pointerId: 7, clientX: 450 });
-    dv.fire('pointermove', { pointerId: 7, clientX: 250 });
-    assert.strictEqual(split, 0.5, 'a right-button press is not a drag');
-    const down = dv.fire('pointerdown', { button: 0, pointerId: 7, clientX: 450 });
-    assert.ok(down.defaultPrevented && down.propagationStopped, 'the press stays on the divider');
-    assert.ok(dv.hasPointerCapture(7), 'the divider captures the pointer');
-    dv.fire('pointermove', { pointerId: 7, clientX: 50 + 250 });
-    assert.strictEqual(split, 0.25, 'drag over the letterboxed picture');
-    dv.fire('pointermove', { pointerId: 7, clientX: 50 + 10 });
-    assert.strictEqual(split, 0, 'drag to 0 %');
-    dv.fire('pointermove', { pointerId: 7, clientX: 50 + 799 });
-    assert.strictEqual(split, 1, 'drag to 100 %');
-    dv.fire('pointerup', { pointerId: 7 });
-    dv.fire('pointermove', { pointerId: 7, clientX: 50 + 400 });
-    assert.strictEqual(split, 1, 'no move after the release');
-    assert.deepStrictEqual(ends, [true], 'the page learns a drag ended (Compare: the ending click must not play)');
-    dv.fire('click', { button: 0 });
-    assert.strictEqual(stageClicks, 0, 'a click on the divider does not bubble to the stage');
-    const key = (k, shiftKey = false) => dv.fire('keydown', { key: k, shiftKey });
-    key('Home');
-    assert.strictEqual(split, 0, 'Home: 0 %');
-    key('ArrowLeft');
-    assert.strictEqual(split, 0, 'no further than 0 %');
-    key('ArrowRight', true);
-    assert.ok(Math.abs(split - 0.1) < 1e-9, 'Shift+→ 10 %');
-    key('End');
-    assert.strictEqual(split, 1, 'End: 100 %');
-    key('PageUp');
-    assert.strictEqual(split, 1, 'no further than 100 %');
-    const other = key('Enter');
-    assert.strictEqual(other.defaultPrevented, false, 'other keys go on');
   }
 
 
@@ -783,7 +744,7 @@ const withGlobals = (dom, fn) => {
     assert.strictEqual($('divider').hidden, false, 'the divider shows');
     assert.ok(parseInt($('divider').style.height, 10) > 0, 'the divider spans the picture height (not 0 px)');
     assert.ok(drawn.some((d) => d.split === tab().split && typeof d.splitX === 'number'), 'tile B is drawn clipped at the divider');
-    // The divider: the shared bindSplitDivider (as media/compare.js), 0–100 %, pointer capture.
+    // The divider: 0–100 %, pointer capture.
     const sp0 = tab().split;
     $('divider').fire('keydown', { key: 'ArrowRight' });
     assert.ok(Math.abs(tab().split - (sp0 + 0.01)) < 1e-9, '→ moves the divider 1 %');
@@ -963,6 +924,12 @@ const withGlobals = (dom, fn) => {
     assert.strictEqual(session.transport.peek().playing, true, 'one click plays after a remount');
     dom.doc.body.fire('keydown', { key: 'k' });
     assert.strictEqual(session.transport.peek().playing, false, 'one key press pauses');
+    const frameNow = () => S.getTab(live().getState()).frame;
+    const f2 = frameNow();
+    dom.$('stage').fire('wheel', { deltaY: 100 });
+    assert.strictEqual(frameNow(), f2 + 1, 'one wheel tick steps one frame after a remount');
+    dom.doc.body.fire('keydown', { key: '.' });
+    assert.strictEqual(frameNow(), f2 + 2, 'one . steps one frame after a remount');
     const n2 = host.log.filter((m) => m.type === 'neighbour').length;
     dom.$('capPrev').click();
     assert.strictEqual(host.log.filter((m) => m.type === 'neighbour').length, n2 + 1, 'one ‹ click, one neighbour');
@@ -978,6 +945,41 @@ const withGlobals = (dom, fn) => {
     session.dispose();
     assert.strictEqual(dom.win.timers.filter(Boolean).length, 0, 'the page disposes the session: no timer left');
     assert.deepStrictEqual(diff(before, listenerCensus(dom)), [], 'a refused mount binds nothing');
+
+    // An injected adapter lives across mounts: each unmount ends its bindings, the next mount binds it again.
+    const inputAdapter = new (require('../../media/dist/webview-ui').DesktopInputAdapter)();
+    const session2 = createPageSession({ host, engine, win: dom.win });
+    const view2 = PUI.mountDesktop({ transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets,
+      session: session2, platform: createFakePlatform(), initial: S.createWorkspaceState({ tiles: ['clip-0', 'clip-1'] }),
+      tickMs: 42, inputAdapter });
+    const live2 = () => view2.mounted.api;
+    host.connect((m) => live2().onHostMessage(m));
+    live2().render();
+    const orders2 = () => host.log.filter((m) => m.type === 'tileOrder').length;
+    const sentOrders = orders2();
+    dom.$('cells').querySelector('.cell[data-clip="clip-0"]').querySelector('canvas')
+      .fire('pointerdown', { button: 0, pointerId: 6, clientX: 100, clientY: 100 });
+    dom.$('stage').fire('pointermove', { pointerId: 6, clientX: 500, clientY: 100 });
+    assert.ok(dom.$('stage').classList.contains('tile-dragging'), 'lifted');
+    assert.doesNotThrow(() => view2.unmount(), 'unmount mid-drag');
+    assert.ok(!dom.$('stage').classList.contains('tile-dragging') && !dom.$('stage').hasPointerCapture(6), 'the drag ended');
+    assert.strictEqual(orders2(), sentOrders, 'an unmount cancels the drag: no order sent');
+    view2.mount(dom.doc.body);
+    live2().render();
+    const tab2 = () => S.getTab(live2().getState());
+    const f3 = tab2().frame;
+    dom.doc.body.fire('keydown', { key: '.' });
+    assert.strictEqual(tab2().frame, f3 + 1, 'injected adapter: one . steps one frame after a remount');
+    dom.$('stage').fire('wheel', { deltaY: 100 });
+    assert.strictEqual(tab2().frame, f3 + 2, 'injected adapter: one wheel tick steps one frame after a remount');
+    const canvas0 = dom.$('cells').querySelector('.cell[data-clip="clip-0"]').querySelector('canvas');
+    canvas0.fire('pointerdown', { button: 0, pointerId: 7, clientX: 100, clientY: 100 });
+    dom.$('stage').fire('pointermove', { pointerId: 7, clientX: 500, clientY: 100 });
+    dom.$('stage').fire('pointerup', { pointerId: 7, clientX: 500, clientY: 100 });
+    assert.deepStrictEqual(tab2().tiles, ['clip-1', 'clip-0'], 'injected adapter: a tile drag works after a remount');
+    view2.dispose();
+    session2.dispose();
+    assert.deepStrictEqual(diff(before, listenerCensus(dom)), [], 'the injected adapter leaves nothing either');
   });
 }
 
@@ -1109,18 +1111,20 @@ const withGlobals = (dom, fn) => {
     let disposed = false;
     const inputAdapter = {
       bindKeyboard() {},
-      bindSeekHover() { return null; },
-      bindStageGestures(options) { stage = options; return null; },
+      bindBar() { return null; },
+      bindStage(surface, sink) { stage = { surface, sink }; return null; },
+      bindTiles() { return null; },
       dispose() { disposed = true; stage = null; },
     };
-    mount(S.createWorkspaceState({ tiles: ['clip-0'] }), ({ key, tab, $ }) => {
-      assert.strictEqual(stage.stage, $('stage'));
+    mount(S.createWorkspaceState({ tiles: ['clip-0'] }), ({ key, tab, $, cellOf }) => {
+      assert.strictEqual(stage.surface.stage, $('stage'));
+      assert.doesNotThrow(() => cellOf('clip-0').querySelector('canvas').fire('click'), 'no stage binding: a tile click still works');
       const frame = tab().frame;
       key('.');
       assert.strictEqual(tab().frame, frame, 'the substitute leaves the desktop shortcut unbound');
       $('stage').fire('wheel', { deltaY: 100 });
       assert.strictEqual(tab().frame, frame, 'the substitute leaves desktop wheel stepping unbound');
-      stage.onStepWheel(1, false);
+      stage.sink.stepWheel(1, false);
       assert.strictEqual(tab().frame, frame + 1, 'the substitute invokes the same player action');
     }, { inputAdapter });
     assert.strictEqual(disposed, true);
@@ -1686,6 +1690,109 @@ const withGlobals = (dom, fn) => {
     assert.deepStrictEqual([box.hidden, tab().frame], [true, 9], 'frame 10 (as the counter shows it) is index 9');
     assert.strictEqual(key('Escape').defaultPrevented, false, 'nothing open: Esc goes on to VS Code');
   });
+  // Input routing: each DOM event reaches its command once; keys typed in the go-to field never reach the player.
+  {
+    const intents = [];
+    mount({ tiles: ['clip-0'] }, ({ $, tab, key, dom }) => {
+      const stage = $('stage');
+      const once = (what, fn) => {
+        const n = intents.length, f = tab().frame;
+        fn();
+        assert.strictEqual(intents.length, n + 1, `${what}: one commit`);
+        return tab().frame - f;
+      };
+      assert.strictEqual(once('a wheel tick', () => stage.fire('wheel', { deltaY: 100 })), 1, 'a wheel tick steps one frame');
+      assert.strictEqual(once('Shift+wheel', () => stage.fire('wheel', { deltaY: 100, shiftKey: true })), 24);
+      assert.strictEqual(once('.', () => key('.')), 1, '. steps one frame');
+      assert.strictEqual(once(',', () => key(',')), -1);
+      assert.strictEqual(once('Ctrl+→', () => key('ArrowRight', { ctrlKey: true })), 1);
+      const playing = tab().playing;
+      once('k', () => key('k'));
+      assert.strictEqual(tab().playing, !playing, 'k toggles playback once');
+      key('k');
+
+      key('g', { ctrlKey: true });
+      const input = $('goto').querySelector('input');
+      const f = tab().frame;
+      for (const k of ['k', ' ', '.', ',', 'ArrowRight', '5', 'm', 'Home']) {
+        const e = input.fire('keydown', { key: k });
+        assert.ok(e.propagationStopped, `${k} typed in the go-to field stays there`);
+      }
+      assert.deepStrictEqual([tab().frame, tab().playing, $('goto').hidden], [f, playing, false], 'the player ignored every key');
+      const n = intents.length;
+      input.value = '#20';
+      input.fire('keydown', { key: 'Enter' });
+      assert.deepStrictEqual([tab().frame, intents.length - n], [19, 1], 'Enter seeks once');
+      key('g', { ctrlKey: true });
+      const esc = input.fire('keydown', { key: 'Escape' });
+      assert.deepStrictEqual([$('goto').hidden, esc.propagationStopped, tab().frame], [true, true, 19], 'Esc in the field only closes it');
+      void dom;
+    }, { onIntent: (_t, _n, kind) => intents.push(kind) });
+  }
+
+  // Pointer loss (pointercancel, lost capture) cancels every drag: nothing commits after it.
+  for (const loss of ['pointercancel', 'lostpointercapture']) {
+    mount({ tiles: ['clip-0', 'clip-1'] }, ({ $, tab, cellOf, host }) => {
+      const stage = $('stage');
+      const orders = () => host.log.filter((m) => m.type === 'tileOrder').length;
+      const sent = orders();
+      cellOf('clip-0').querySelector('canvas').fire('pointerdown', { button: 0, pointerId: 5, clientX: 100, clientY: 100 });
+      stage.fire('pointermove', { pointerId: 5, clientX: 500, clientY: 100 });
+      assert.ok(stage.classList.contains('tile-dragging'), `${loss}: lifted`);
+      stage.fire(loss, { pointerId: 5 });
+      assert.ok(!stage.classList.contains('tile-dragging'), `${loss}: the tile is let go`);
+      assert.strictEqual(stage.querySelector('.skeleton').hidden, true, `${loss}: no drop outline`);
+      stage.fire('pointermove', { pointerId: 5, clientX: 520, clientY: 100 });
+      stage.fire('pointerup', { pointerId: 5, clientX: 520, clientY: 100 });
+      assert.deepStrictEqual([tab().tiles, orders()], [['clip-0', 'clip-1'], sent], `${loss}: the order stays`);
+      cellOf('clip-0').querySelector('canvas').fire('pointerdown', { button: 0, pointerId: 6, clientX: 100, clientY: 100 });
+      stage.fire('pointermove', { pointerId: 6, clientX: 500, clientY: 100 });
+      stage.fire('pointerup', { pointerId: 6, clientX: 500, clientY: 100 });
+      assert.deepStrictEqual(tab().tiles, ['clip-1', 'clip-0'], `${loss}: the next drag works`);
+    });
+    mount({ tiles: ['clip-0'] }, ({ $, tab, cellOf }) => {
+      const stage = $('stage');
+      stage.fire('wheel', { deltaY: -100, ctrlKey: true, clientX: 340, clientY: 185 });
+      const cv = cellOf('clip-0').querySelector('canvas');
+      cv.fire('pointerdown', { button: 0, pointerId: 2, clientX: 100, clientY: 100 });
+      stage.fire('pointermove', { pointerId: 2, clientX: 130, clientY: 100 });
+      assert.ok(stage.classList.contains('panning'), `${loss}: panning`);
+      stage.fire(loss, { pointerId: 2 });
+      assert.ok(!stage.classList.contains('panning'), `${loss}: the pan ends`);
+      const pan = [tab().panX, tab().panY];
+      stage.fire('pointermove', { pointerId: 2, clientX: 200, clientY: 100 });
+      assert.deepStrictEqual([tab().panX, tab().panY], pan, `${loss}: no pan after it`);
+    });
+  }
+  mount({ tiles: ['clip-0', 'clip-1', 'clip-2'], layout: 'spotlight', spotlightId: 'clip-0' }, ({ $, tab }) => {
+    const spl = $('splitter');
+    spl.fire('pointerdown', { button: 0, pointerId: 4, clientX: 0, clientY: 37 });
+    spl.fire('pointermove', { pointerId: 4, clientX: 0, clientY: 0.3 * (STAGE.height - S.GAP) });
+    assert.ok(spl.classList.contains('dragging'));
+    spl.fire('pointercancel', { pointerId: 4 });
+    assert.ok(!spl.classList.contains('dragging'), 'pointercancel ends the splitter drag');
+    const r = tab().heroRatio;
+    spl.fire('pointermove', { pointerId: 4, clientX: 0, clientY: 0.6 * (STAGE.height - S.GAP) });
+    assert.strictEqual(tab().heroRatio, r, 'and nothing moves after it');
+  });
+  mount({ tiles: ['clip-0', 'clip-1'], layout: 'split' }, ({ $, tab }) => {
+    const dv = $('divider');
+    dv.fire('pointerdown', { button: 0, pointerId: 3, clientX: 0 });
+    dv.fire('pointermove', { pointerId: 3, clientX: 170, clientY: 10 });
+    const r = tab().split;
+    dv.fire('pointercancel', { pointerId: 3 });
+    dv.fire('pointermove', { pointerId: 3, clientX: 500, clientY: 10 });
+    assert.strictEqual(tab().split, r, 'pointercancel ends the divider drag');
+  });
+  mount({ tiles: ['clip-0'] }, ({ $, dom }) => {
+    const seek = $('seek');
+    seek.fire('pointerdown', { button: 0, clientX: 340 });
+    seek.fire('pointerleave');
+    assert.strictEqual($('tip').hidden, false, 'scrubbing off the bar keeps the tip');
+    dom.win.fire('pointercancel');
+    assert.strictEqual($('tip').hidden, true, 'pointercancel off the bar ends the scrub and hides it');
+  });
+
   // − / + in Compare nudge the hovered tile.
   mount({ tiles: ['clip-0', 'clip-1'] }, ({ tab, cellOf, key }) => {
     cellOf('clip-1').querySelector('canvas').fire('pointermove', { clientX: 500, clientY: 100 });
@@ -1811,7 +1918,8 @@ for (const key of Object.keys(SCENARIOS)) {
   assert.strictEqual(typeof PUI.create, 'function');
   // The dependency rules that back this up are present with non-empty forbidden patterns.
   const depRules = require('../../.dependency-cruiser.cjs').forbidden;
-  for (const name of ['player-state-imports-nothing', 'player-state-no-core', 'player-ui-not-to-host-or-engine', 'player-ui-no-core']) {
+  for (const name of ['player-state-imports-nothing', 'player-state-no-core', 'player-ui-not-to-host-or-engine', 'player-ui-no-core',
+    'desktop-input-pure']) {
     const rule = depRules.find((r) => r.name === name);
     assert.ok(rule && rule.severity === 'error' && rule.from && rule.from.path, `.dependency-cruiser.cjs enforces ${name}`);
   }
@@ -1826,29 +1934,6 @@ for (const key of Object.keys(SCENARIOS)) {
   const checked = JSON.parse(fs.readFileSync(path.join(ROOT, 'tsconfig.check.json'), 'utf8')).files;
   for (const f of ['player-ui.js', 'player-ui-tiles.js', 'player-ui-input.js', 'player-ui-tools.js', 'player-ui-lifecycle.js',
     'player-engine-adapter.js']) assert.ok(checked.includes(`media/${f}`), `tsconfig.check.json checks media/${f}`);
-  // Multi-pointer guard on bindSplitDivider: a second pointer cannot hijack or terminate an active drag.
-  {
-    const el = createDom('<div id="d" role="slider" tabindex="0"></div>').$('d');
-    let cur = 0.5;
-    let ended = 0;
-    PUI.bindSplitDivider(el, {
-      stageRect: () => ({ left: 0 }),
-      pictureRect: () => ({ x: 0, w: 100 }),
-      get: () => cur,
-      set: (r) => { cur = r; },
-      onDragEnd: () => { ended++; },
-    });
-    el.fire('pointerdown', { button: 0, pointerId: 1, clientX: 50 });
-    el.fire('pointerdown', { button: 0, pointerId: 2, clientX: 10 }); // ignored
-    el.fire('pointermove', { pointerId: 2, clientX: 10 }); // ignored
-    assert.strictEqual(cur, 0.5, 'stray pointer move ignored');
-    el.fire('pointerup', { pointerId: 2 }); // ignored
-    assert.strictEqual(ended, 0, 'stray pointer up does not end drag');
-    el.fire('pointermove', { pointerId: 1, clientX: 80 });
-    assert.strictEqual(cur, 0.8, 'initiating pointer moves divider');
-    el.fire('pointerup', { pointerId: 1 });
-    assert.strictEqual(ended, 1, 'initiating pointer ends drag');
-  }
 }
 
 // ---- 10. Phase 3 and 4 wired into create(): VpePlayerUiTools (notices, inspection, subtitles, frame export) and
