@@ -152,6 +152,9 @@ clock monotonicity, A/V drift and frame ownership in Node.
 - A VS Code instance without WebGL2 is a broken instance, not a failed test: it is named and retried.
 - A page error ends a wait at once; no test waits out a timeout after an error was reported.
 - Flaky scenarios are fixed or quarantined (listed, skipped, tracked), never retried silently.
+- Host tests that load the extension (`test/host/mock_vscode.js`) see an empty machine: `VPE_FFMPEG_SEARCH=off`
+  keeps the usual ffmpeg folders (absolute ones like `/usr/bin` too) and a remote login shell out of the search. A
+  test of the search deletes it and sets the folders' variables itself (`ffmpeg_found_test.js`).
 - **Every layer 1-2 file says it finished.** Node exits 0 when its event loop empties, also while a case still
   awaits a promise that never settles, so an exit code alone does not prove the cases ran. Each file calls
   `finish('<summary>')` from `test/lib/finish.js` once its last case ran (a file skipped as a whole calls it in its

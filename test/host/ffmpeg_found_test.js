@@ -3,6 +3,7 @@
 // skipped without) that is not on PATH but where it is usually installed (Windows: winget's Links folder; elsewhere
 // ~/.local/bin, or /usr/bin itself): a video opens with it, the log names the folder and the pair is remembered; a
 // remembered pair in a folder no search reaches is used first in the next window; VPE_FFMPEG_SEARCH=off turns it off.
+// Until a test turns the search on, the mock vscode keeps the machine's usual folders out of it.
 const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
@@ -67,6 +68,8 @@ async function session(state) {
       process.env.HOME = tmp;
     }
     process.env.PATH = pathWithout(realDir);
+    let r = await session(new Map());
+    assert.deepStrictEqual(r.lines, ['native ffmpeg: not found (optional)'], 'a test sees no usual folder until it opts in');
     delete process.env.VPE_FFMPEG_SEARCH;
     const state = new Map();
     // Linux: /usr/bin and the like are usual folders themselves, ahead of ~/.local/bin.
@@ -74,7 +77,7 @@ async function session(state) {
     const expected = places.find((p) => p.auto && fs.existsSync(p.ffmpeg) && fs.existsSync(p.ffprobe));
     usual = expected.dir;
 
-    let r = await session(state);
+    r = await session(state);
     assert.ok(r.lines.some((l) => l.includes(`[found: ${usual}]`)), r.lines.join('\n'));
     assert.match(r.decoder, /decoder: native ffmpeg \(/, 'the found ffmpeg plays the video');
     assert.deepStrictEqual(state.get(FOUND_KEY), { ffmpeg: expected.ffmpeg, ffprobe: expected.ffprobe }, 'remembered');
