@@ -63,6 +63,7 @@ Never run bare `node test/host/...`, layer 4 or two VS Code runs at once.
   changes independently.
 - **No comments, except traps:** a one-line note where a "simplification" would break (platform quirk, measured
   number, invariant) and JSDoc types in legacy JS. Decisions go in `docs/adr/`.
+- **Teardown:** anything a widget starts (listeners, timers, drags, pointer capture, open menus, animations, pending replies) must end itself when its own lifetime ends; test dispose mid-interaction with test/lib/teardown.js.
 - **Fix root causes:** bug fixes start red (a failing test), then green; ask whether the bug is one of a class and
   fix small systemic causes in the same change. Every fix report says what the root cause was.
 - **Anti-drift:** never hand-maintain lists of files, counts or ADRs in docs; link the folder or command. Stale
