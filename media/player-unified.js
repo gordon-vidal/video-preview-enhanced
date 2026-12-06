@@ -348,8 +348,18 @@
       }
       return ex.grab(exactKeyOf(p), X.shownTime(p), opts);
     }
+    /** @type {WeakMap<object, number>} */
+    const instances = new WeakMap();
+    let nextInstance = 1;
+    // Two paused tiles, or a decoder restarted under the same id, can share gen, frame and shown count.
     /** @param {any} p */
-    const exactKeyOf = (p) => `${p.gen}|${p.currentFrame()}|${p.shownCount || 0}`;
+    const instanceOf = (p) => {
+      let n = instances.get(p);
+      if (n === undefined) { n = nextInstance++; instances.set(p, n); }
+      return n;
+    };
+    /** @param {any} p */
+    const exactKeyOf = (p) => `${instanceOf(p)}|${p.gen}|${p.currentFrame()}|${p.shownCount || 0}`;
     /** HDR transfers, libav numbers and ffprobe names: PQ, HLG. */
     const HDR_TRC = new Set([16, 18, 'smpte2084', 'arib-std-b67']);
     /** Not HDR: the host refuses it (src/exact_frame.js unsupported()). @param {any} p */
