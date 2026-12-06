@@ -14,10 +14,11 @@ interface EarlyFetchHost {
  */
 export function releaseUnclaimedEarlyFetch(win: object | null): () => void {
   const host = win as EarlyFetchHost | null;
-  const early = host ? host.vpeEarly : undefined;
+  // Only the controller: holding the entry would keep claimed responses reachable until dispose.
+  const controller = host?.vpeEarly?.controller;
   return () => {
-    if (!host || !early || host.vpeEarly !== early) return;
+    if (!host || !controller || host.vpeEarly?.controller !== controller) return;
     delete host.vpeEarly;
-    early.controller.abort();
+    controller.abort();
   };
 }

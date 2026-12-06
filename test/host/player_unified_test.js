@@ -2909,6 +2909,25 @@ test('dispose after a decoder claimed the early fetches leaves them to that deco
   assert.strictEqual(controller.signal.aborted, false, 'the page does not abort what a decoder owns');
 });
 
+testAsync('the page does not keep claimed early responses reachable until it is disposed', async () => {
+  require('v8').setFlagsFromString('--expose-gc');
+  const gc = require('vm').runInNewContext('gc');
+  let weak = null;
+  const claiming = (clip, host, hooks) => {
+    const w = globalThis.window;
+    if (w.vpeEarly) weak = new WeakRef(w.vpeEarly.responses);
+    delete w.vpeEarly;
+    return stubPlayer(clip, host, hooks);
+  };
+  await withPage(async ({ app, send }) => {
+    send({ type: 'open' });
+    assert.ok(weak, 'the decoder took them');
+    for (let i = 0; i < 3; i++) { await new Promise((r) => setImmediate(r)); gc(); }
+    assert.strictEqual(weak.deref(), undefined, 'the decoder dropped them, so nothing holds them');
+    assert.strictEqual(app.isDisposed(), false);
+  }, { createPlayer: claiming, beforeBoot: (dom) => { earlyFetch(dom.win); } });
+});
+
 testAsync('exact frames: a late reply to a removed clip never answers the same clip reopened (request ids live as long as the page)', async () => {
   const VpeExact = require('../../media/exactframe');
   const saved = Object.getOwnPropertyDescriptor(globalThis, 'createImageBitmap');
