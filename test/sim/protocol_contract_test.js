@@ -2,7 +2,7 @@
 
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
-const { DECODER_TYPES } = require('../../media/player-unified');
+const { DECODER_TYPES } = require('../../media/dist/page-entry');
 const { createUnifiedSession } = require('../../src/unified-session');
 const { serveBlock } = require('../../src/read-block');
 const { withPage, CLIPS } = require('../host/unified-page-fixture');

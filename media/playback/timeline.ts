@@ -72,7 +72,7 @@ export function dueIndex(queue: readonly Picture[], mediaNow: number, pres: Pres
   // Nominal lead can pass the next picture in a dense VFR run during a paused step.
   const due = mediaNow + (opts.exactStep ? Math.min(early, 1e-3) : early);
   const threshold = Math.min(due, opts.limit ?? Infinity);
-  const newest = !opts.everyFrame || queue[queue.length - 1]?.t > due;
+  const newest = !opts.everyFrame || (queue[queue.length - 1]?.t ?? -Infinity) > due;
   let index = -1;
   for (const picture of queue) {
     if (!(picture.t <= threshold) || picture.spilling) break;
@@ -86,12 +86,18 @@ export function measureRate(pts: readonly number[]): { fps: number; frames: numb
   const sorted = [...pts].sort((x, y) => x - y);
   const deltas = [];
   for (let i = 1; i < sorted.length; i++) {
-    const delta = sorted[i] - sorted[i - 1];
+    const a = sorted[i - 1];
+    const b = sorted[i];
+    if (a === undefined || b === undefined) continue;
+    const delta = b - a;
     if (delta > 1e-4) deltas.push(delta);
   }
   deltas.sort((a, b) => a - b);
   const median = deltas[Math.floor(deltas.length / 2)];
-  const span = sorted[sorted.length - 1] - sorted[0];
+  const first = sorted[0];
+  const last = sorted[sorted.length - 1];
+  if (median === undefined || first === undefined || last === undefined) return undefined;
+  const span = last - first;
   if (!(median > 0 && span > 0)) return undefined;
   // Dividing by the whole span smooths rounded PTS.
   const periods = deltas.reduce((n, delta) => n + Math.max(1, Math.round(delta / median)), 0);
@@ -99,8 +105,9 @@ export function measureRate(pts: readonly number[]): { fps: number; frames: numb
 }
 
 export function snapRate(fps: number): number {
-  const common = [24000 / 1001, 24, 25, 30000 / 1001, 30, 48, 50, 60000 / 1001, 60, 120];
-  const near = common.reduce((best, c) => (Math.abs(c - fps) < Math.abs(best - fps) ? c : best), common[0]);
+  const first = 24000 / 1001;
+  const common = [first, 24, 25, 30000 / 1001, 30, 48, 50, 60000 / 1001, 60, 120];
+  const near = common.reduce((best, c) => (Math.abs(c - fps) < Math.abs(best - fps) ? c : best), first);
   return Math.abs(near - fps) / near < 0.005 ? near : Math.round(fps * 1000) / 1000;
 }
 

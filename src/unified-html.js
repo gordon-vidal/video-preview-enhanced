@@ -45,6 +45,8 @@ const UNIFIED_SCRIPTS = [
   'player-engine-adapter.js',
 ];
 
+const ENTRY_SCRIPT = 'dist/page-entry.js';
+
 /** @param {unknown} v */
 const jsonForScript = (v) => String(JSON.stringify(v)).replace(/</g, '\\u003c');
 
@@ -110,4 +112,4 @@ ${scripts}
 }
 // checkJs: end
 
-module.exports = { unifiedHtml, UNIFIED_CSS, UNIFIED_SCRIPTS };
+module.exports = { unifiedHtml, UNIFIED_CSS, UNIFIED_SCRIPTS, ENTRY_SCRIPT };

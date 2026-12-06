@@ -110,8 +110,10 @@ async function until(ready, why, ms = 10000) {
 
       // The page: the unified shell with the boot script last, and a config that names the clip by id only.
       const html = panel.webview.html;
-      assert.ok(html.includes(ENTRY_SCRIPT), 'the boot script is loaded');
-      assert.ok(html.indexOf('player-ui.js') < html.indexOf(ENTRY_SCRIPT), 'after the controller');
+      // The fixture's asWebviewUri keeps the file name only (test/host/unified-viewer-fixture.js).
+      const entry = `/${path.basename(ENTRY_SCRIPT)}"`;
+      assert.ok(html.includes(entry), 'the boot script is loaded');
+      assert.ok(html.indexOf('/player-ui.js"') < html.indexOf(entry), 'after the controller');
       for (const where of [dir, dir.replace(/\\/g, '/'), JSON.stringify(dir).slice(1, -1)]) {
         assert.ok(!html.includes(where), 'the page never learns where the file is');
       }

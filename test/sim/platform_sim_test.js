@@ -203,7 +203,11 @@ const spyDisposes = (order, o = {}) => (env) => {
     vscode: { ...env.vscode, postMessage: (m) => { if (m.type === 'pos') order.push('pos'); env.vscode.postMessage(m); } },
     uiApi: {
       ...PUI,
-      mountDesktop: (e, root) => { if (o.mountFails && o.mountFails()) throw new Error('mount failed'); return spy(PUI.mountDesktop(e, root), 'view'); },
+      mountDesktop: (e) => (ctx) => {
+        ctx.scope.onDispose(() => order.push('scope'));
+        if (o.mountFails && o.mountFails()) throw new Error('mount failed');
+        return spy(PUI.mountDesktop(e)(ctx), 'view');
+      },
     },
     widgets: {
       ...env.widgets,
@@ -220,7 +224,7 @@ const spyDisposes = (order, o = {}) => (env) => {
   };
 };
 
-test('dispose: the final position, then the view, the session, the platform and the port', () => {
+test('dispose: the final position, then the view, its scope, the session, the platform and the port', () => {
   const order = [];
   withPage('dispose-order', { clips: [A], bootEnv: spyDisposes(order) }, (page) => {
     page.open().settle();
@@ -228,7 +232,7 @@ test('dispose: the final position, then the view, the session, the platform and 
     page.settle();
     order.length = 0;
     page.dom.win.fire('pagehide');
-    assert.deepStrictEqual(order, ['pos', 'view', 'session', 'platform', 'port']);
+    assert.deepStrictEqual(order, ['pos', 'view', 'scope', 'session', 'platform', 'port']);
     assert.deepStrictEqual(page.listenerDiff(), []);
   });
 });
@@ -242,7 +246,7 @@ test('a boot that throws: the session it made is disposed, and the platform and 
     order.length = 0;
     assert.throws(() => page.reboot(), /mount failed/);
     assert.deepStrictEqual(order.filter((x) => x !== 'pos'),
-      ['view', 'session', 'platform', 'port', 'platform', 'session', 'platform', 'port'],
+      ['view', 'scope', 'session', 'platform', 'port', 'platform', 'scope', 'session', 'platform', 'port'],
       'the old page, then the platform of the failed boot (a page that never started saves nothing), then the rest newest first');
     assert.strictEqual(sessions[1].receive({ type: 'toast', text: 'late' }), null, 'the session of the failed boot is disposed');
     assert.deepStrictEqual(page.listenerDiff(), [], 'no pagehide, visibilitychange or message listener is left');

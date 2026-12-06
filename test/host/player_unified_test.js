@@ -1,5 +1,5 @@
 'use strict';
-// node test/run.js unit --grep player_unified: the unified page's entry script (media/player-unified.js) booted on the
+// node test/run.js unit --grep player_unified: the unified page's entry script (media/page/) booted on the
 // strict fake DOM (test/host/fake-dom.js) of the real page (src/unified-html.js), with the real controller, widgets and
 // adapters, a stub vscode and a stub decoder factory. Checks: the start at one video (ready sent, no body.compare),
 // openVideo to two (a second decoder, body.compare), decoder messages to the right decoder and UI messages to the
@@ -9,7 +9,7 @@ const assert = require('assert');
 const S = require('../../media/player-state');
 const PUI = require('../../media/player-ui');
 const EngineAdapter = require('../../media/player-engine-adapter');
-const U = require('../../media/player-unified');
+const U = require('../../media/dist/page-entry');
 const { unifiedHtml } = require('../../src/unified-html');
 const { createDom } = require('./fake-dom');
 const { withPage, withGlobals, widgets, stubPlayer, CLIPS } = require('./unified-page-fixture');
@@ -176,7 +176,7 @@ test('replaceTile makes the new decoder before the controller swaps', () => {
 });
 
 test('pagehide disposes the decoders, the controller and the host adapter', () => {
-  withPage(({ win, app, send, made, posted }) => {
+  withPage(({ win, doc, app, send, made, posted }) => {
     send({ type: 'open' });
     send({ type: 'openVideo', clipId: 'B', compare: true, clip: CLIPS[1] });
     const atHide = posted.length;
@@ -187,7 +187,7 @@ test('pagehide disposes the decoders, the controller and the host adapter', () =
     assert.strictEqual(app.isDisposed(), true);
     assert.ok(made.every((p) => p.disposed), 'every decoder closed');
     assert.strictEqual(app.players.size, 0);
-    assert.strictEqual(app.view.mounted, null, 'the controller is down');
+    assert.strictEqual(doc.getElementById('cells').childNodes.length, 0, 'the controller is down: its cells are gone');
     assert.strictEqual(win.listenerCount('message'), 0, 'the host adapter stopped listening');
     send({ type: 'toast', text: 'late' });
     app.host.post({ type: 'pickVideo' });
@@ -277,10 +277,10 @@ function hookedUiApi() {
     rec,
     api: {
       ...PUI,
-      mountDesktop(env, root) {
+      mountDesktop: (env) => (ctx) => {
         rec.env = env;
-        const view = PUI.mountDesktop(env, root);
-        const ui = view.mounted.api;
+        const view = PUI.mountDesktop(env)(ctx);
+        const ui = view.api;
         const frame = ui.onDecoderFrame;
         ui.onDecoderFrame = (f, id) => { rec.calls.push(['frame', f, id]); frame(f, id); };
         ui.onDecoderEnded = (o) => rec.calls.push(['ended', o]);
@@ -2834,3 +2834,154 @@ test('the headless session owns Compare and the position (ADR 0005): each change
   }
   finish(`player_unified_test: ${count} ok (${Date.now() - T0} ms)`);
 })();
+
+test('debug: the Compare probe counts the shared WebGL contexts of the production decoder factory', () => {
+  const VpeCompareDebug = require('../../media/compare-debug');
+  const createEngine = () => ({
+    LibavPlayer: function FakeLibav() {
+      Object.assign(this, { shownT: null, playing: false, cfg: { native: false }, currentFrame: () => 0, dispose() {} });
+    },
+  });
+  withPage(({ send, posted }) => {
+    send({ type: 'open' });
+    send({ type: 'openVideo', clipId: 'B', compare: true, clip: CLIPS[1] });
+    send({ type: 'debug', action: 'playbackState', id: 3 });
+    const line = logsOf(posted).find((l) => l.startsWith('compare playback '));
+    assert.ok(line, 'the Compare probe answered');
+    assert.strictEqual(JSON.parse(line.slice('compare playback '.length)).contexts, 3, 'the shared contexts are counted');
+  }, {
+    cfg: { debug: true }, defaultFactory: true, createEngine, extraWidgets: { VpeCompareDebug },
+    beforeBoot: (dom) => Object.assign(dom.win, {
+      CompareGrid: require('../../media/compare-grid'),
+      VpeCompareCompositor: { createTileRenderers: () => ({ create: () => ({}), sharedContexts: 3 }) },
+    }),
+  });
+});
+
+test('the root API, like the old page object, works with its functions detached', () => {
+  withPage(({ app, send }) => {
+    send({ type: 'open' });
+    const { onHostMessage, pump, tick, isDisposed, session, dispose } = app;
+    onHostMessage({ type: 'setVisible', visible: true });
+    pump();
+    assert.strictEqual(typeof tick(0).busy, 'boolean');
+    assert.strictEqual(session(), app.session());
+    assert.strictEqual(isDisposed(), false);
+    dispose();
+    assert.strictEqual(isDisposed(), true);
+  });
+});
+
+/** The head's early decoder fetch (src/unified-html.js), four responses under one controller. */
+function earlyFetch(win) {
+  const controller = new AbortController();
+  const responses = Object.fromEntries(['w.js', 'l.js', 'l.wasm.js', 'l.wasm.wasm'].map((u) => [u, Promise.resolve(null)]));
+  win.vpeEarly = { controller, responses };
+  return controller;
+}
+
+for (const [name, handle] of [['zero', 0], ['opaque', { timer: true }]]) {
+  test(`dispose cancels a waiting animation frame whose handle is ${name}`, () => {
+    const cancelled = [];
+    let asked = 0;
+    const ownFrames = (dom) => Object.assign(dom.win, {
+      requestAnimationFrame: () => { asked++; return handle; },
+      cancelAnimationFrame: (id) => { cancelled.push(id); },
+    });
+    withPage(({ app, send }) => {
+      send({ type: 'open' });
+      assert.ok(asked > 0, 'the page waits for a frame');
+      app.dispose();
+    }, { beforeBoot: ownFrames });
+    assert.deepEqual(cancelled, [handle], 'that frame is cancelled with its own handle');
+  });
+}
+
+test('dispose before open: the unclaimed early fetches are aborted and let go', () => {
+  let controller = null;
+  let win = null;
+  withPage(({ app, win: w }) => {
+    win = w;
+    app.dispose();
+  }, { beforeBoot: (dom) => { controller = earlyFetch(dom.win); } });
+  assert.strictEqual(controller.signal.aborted, true, 'all four fetches are aborted');
+  assert.strictEqual(win.vpeEarly, undefined, 'and the window holds no response');
+});
+
+test('dispose after a decoder claimed the early fetches leaves them to that decoder', () => {
+  let controller = null;
+  let claimed = null;
+  const claiming = (clip, host, hooks) => {
+    const w = globalThis.window;
+    claimed = w.vpeEarly;
+    delete w.vpeEarly;
+    return stubPlayer(clip, host, hooks);
+  };
+  withPage(({ app, send }) => {
+    send({ type: 'open' });
+    assert.ok(claimed, 'the decoder took them');
+    app.dispose();
+  }, { createPlayer: claiming, beforeBoot: (dom) => { controller = earlyFetch(dom.win); } });
+  assert.strictEqual(claimed.controller, controller);
+  assert.strictEqual(controller.signal.aborted, false, 'the page does not abort what a decoder owns');
+});
+
+testAsync('the page does not keep claimed early responses reachable until it is disposed', async () => {
+  require('v8').setFlagsFromString('--expose-gc');
+  const gc = require('vm').runInNewContext('gc');
+  let weak = null;
+  const claiming = (clip, host, hooks) => {
+    const w = globalThis.window;
+    if (w.vpeEarly) weak = new WeakRef(w.vpeEarly.responses);
+    delete w.vpeEarly;
+    return stubPlayer(clip, host, hooks);
+  };
+  await withPage(async ({ app, send }) => {
+    send({ type: 'open' });
+    assert.ok(weak, 'the decoder took them');
+    for (let i = 0; i < 3; i++) { await new Promise((r) => setImmediate(r)); gc(); }
+    assert.strictEqual(weak.deref(), undefined, 'the decoder dropped them, so nothing holds them');
+    assert.strictEqual(app.isDisposed(), false);
+  }, { createPlayer: claiming, beforeBoot: (dom) => { earlyFetch(dom.win); } });
+});
+
+testAsync('exact frames: a late reply to a removed clip never answers the same clip reopened (request ids live as long as the page)', async () => {
+  const VpeExact = require('../../media/exactframe');
+  const saved = Object.getOwnPropertyDescriptor(globalThis, 'createImageBitmap');
+  globalThis.createImageBitmap = async (blob) => ({ width: 1, height: 1, from: blob });
+  const OLD = new Uint8Array([1]);
+  const NEW = new Uint8Array([2]);
+  const lossy = (at) => (clip, host, hooks) => {
+    const p = Object.assign(stubPlayer(clip, host, hooks), { nativeLossy: true, gen: 1, currentTime: () => at(clip.id) });
+    delete p.onExactFrame;
+    return p;
+  };
+  const times = { A: 0, B: 1 };
+  try {
+    await withPage(async ({ app, send, posted }) => {
+      send({ type: 'open' });
+      const asked = () => posted.filter((m) => m.type === 'grabExactFrame' && m.clipId === 'B');
+      const first = app.engine.exactFrame('B');
+      const old = asked().at(-1);
+      assert.strictEqual(old.t, 1);
+      app.ui.dispatch('removeTile', 'B');
+      assert.strictEqual(await first, null, 'the removed clip\'s request ends');
+      send({ type: 'openVideo', clipId: 'B', compare: true, clip: CLIPS[1] });
+      times.B = 2;
+      const second = app.engine.exactFrame('B');
+      const fresh = asked().at(-1);
+      assert.ok(fresh !== old && fresh.t === 2, 'the reopened clip asks for its own frame');
+      let answered = null;
+      second.then((r) => { answered = r; });
+      send({ type: 'exactFrame', clipId: 'B', reqId: old.reqId, t: 1, png: OLD, w: 1, h: 1 });
+      for (let i = 0; i < 3; i++) await new Promise((r) => setImmediate(r));
+      assert.strictEqual(answered, null, 'the old reply answers nothing');
+      send({ type: 'exactFrame', clipId: 'B', reqId: fresh.reqId, t: 2, png: NEW, w: 1, h: 1 });
+      const r = await second;
+      assert.ok(r && r.png === NEW, 'the new reply answers the new request');
+      assert.notStrictEqual(fresh.reqId, old.reqId, 'each request has an id of its own on the page');
+    }, { createPlayer: lossy((id) => times[id]), extraWidgets: { VpeExact }, cfg: { clips: CLIPS.slice(0, 2), tiles: ['A', 'B'] } });
+  } finally {
+    if (saved) Object.defineProperty(globalThis, 'createImageBitmap', saved); else delete globalThis.createImageBitmap;
+  }
+});

@@ -35,10 +35,26 @@ module.exports = {
     {
       name: 'views-no-vscode-host-impl',
       comment: 'media/ui/ views must run on any shell: no VS Code host implementations (session VsCode*.ts, platform '
-        + 'vscode-*.ts). Views get the host through the session and platform interfaces.',
+        + 'vscode-*.ts, or the session and platform barrels that export them), not even as types. Views get the host '
+        + 'through the session and platform interfaces.',
       severity: 'error',
       from: { path: '^media/ui/' },
-      to: { path: '^media/(?:session/VsCode[^/]*|platform/vscode-[^/]*)\\.ts$' },
+      to: { path: '^media/(?:session/(?:VsCode[^/]*|index)|platform/(?:vscode-[^/]*|index))\\.ts$' },
+    },
+    {
+      name: 'views-no-composition-root',
+      comment: 'media/page/ is the composition root: it builds the port, platform and session and mounts the view '
+        + 'through media/ui/view-mount.ts. Views get all of it through PageViewContext, never by importing the root.',
+      severity: 'error',
+      from: { path: '^media/ui/' },
+      to: { path: '^media/page/' },
+    },
+    {
+      name: 'cores-no-composition-root',
+      comment: 'The session, platform and playback cores do not know the page that wires them.',
+      severity: 'error',
+      from: { path: '^media/(?:session|platform|playback)/' },
+      to: { path: '^media/page/' },
     },
     {
       name: 'platform-generic-no-vscode-impl',
@@ -84,12 +100,11 @@ module.exports = {
     },
     {
       name: 'views-session-types-only',
-      comment: 'media/ui/ views render the session and report intents: they import session modules as types only '
-        + '(type imports vanish from this graph), so session policy is never bundled twice. release.ts is the shared '
-        + 'teardown helper.',
+      comment: 'media/ui/ views render the session and report intents: they import session modules as types only, '
+        + 'so session policy is never bundled twice. release.ts is the shared teardown helper.',
       severity: 'error',
       from: { path: '^media/ui/' },
-      to: { path: '^media/session/', pathNot: '^media/session/release\\.ts$' },
+      to: { path: '^media/session/', pathNot: '^media/session/release\\.ts$', dependencyTypesNot: ['type-only'] },
     },
     {
       name: 'desktop-input-pure',
@@ -105,7 +120,7 @@ module.exports = {
         + 'no Preact (Stage.tsx draws it). Type imports aside, it uses only the bar\'s view model helpers.',
       severity: 'error',
       from: { path: '^media/ui/stageView\\.ts$' },
-      to: { pathNot: '^media/ui/barView\\.ts$' },
+      to: { pathNot: '^media/ui/barView\\.ts$', dependencyTypesNot: ['type-only'] },
     },
     {
       name: 'host-markup-build-only',
@@ -170,6 +185,8 @@ module.exports = {
     },
   ],
   options: {
+    // Type-only imports are edges too (dependencyTypes 'type-only'): rules that allow them say so.
+    tsPreCompilationDeps: true,
     // Keep imports into installed packages visible to the rules without scanning package contents.
     doNotFollow: '(?:^media/libav-vpe/|(^|/)node_modules/)',
   },

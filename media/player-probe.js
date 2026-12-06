@@ -7,7 +7,7 @@
   function create(env) {
     const {
       S, W, win, doc, cfg, host, engine, players, specs, streams, timeline, playerSession,
-      clockIdOf, sharedFrameOf, targetOf, playbackState, loadOrder, createPlayer, prefsNow, loopPref,
+      clockIdOf, sharedFrameOf, targetOf, playbackState, loadOrder, sharedContexts, prefsNow, loopPref,
       log, scheduleTick, loopStats, tickPending, debugRestored, getUi, getAdapter, isDisposed,
       exactHost, scopesHost, pictureClientRect, visibleCellCanvas, realCanvas, elOf,
     } = env;
@@ -411,10 +411,7 @@
             tiles: debugApi.tiles, clock: clockPlayer(), cells: cells(), hover: null, syncMode: !!t().syncMode,
             statsIds: new Set(t().statsOpen.map(indexOf)),
           }),
-          contextCount: () => {
-            const tr = createPlayer && /** @type {any} */ (createPlayer).tileRenderers;
-            return tr ? tr.sharedContexts : 0;
-          },
+          contextCount: () => sharedContexts(),
           setHover: (/** @type {number | null} */ i) => {
             const Ev = win && (win.PointerEvent || win.MouseEvent);
             if (!Ev) return;

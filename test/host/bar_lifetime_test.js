@@ -15,14 +15,16 @@ const VpePlayerUi = require('../../media/player-ui');
 const { createFakeEngine } = require('../../tools/mockup/fake-engine');
 const { createFakeHost } = require('../../tools/mockup/fake-host');
 const { createFakePlatform } = require('../../tools/mockup/fake-platform');
-const { createPageSession } = require('./fakes/page-session');
+const { createPageSession, createPlainSession } = require('./fakes/page-session');
+const { mountDesktopView } = require('./fakes/desktop-view');
 const { widgets } = require('./unified-page-fixture');
 const { shape } = require('./bar-shape');
 
 const SEEK = { left: 8, top: 640, width: 1000, height: 18 };
 const xAt = (frac) => SEEK.left + frac * SEEK.width;
 
-function page(t) {
+/** @param {{ plain?: boolean }} [o] `plain`: the context's session is a plain SessionController, not a PageSession */
+function page(t, o = {}) {
   const html = unifiedHtml({ cspSource: 'csp:', uri: (file) => 'u/' + file, base: 'b', loader: 'l.js', nonce: 'N', cfg: {}, folder: true });
   const dom = createDom(/<body[^>]*>([^]*)<\/body>/.exec(html)[1]);
   const { doc, win, $, setRect } = dom;
@@ -52,15 +54,16 @@ function page(t) {
   const watch = watchTeardown(dom);
   const engine = { ...createFakeEngine(), draw() {}, thumbnail() {} };
   const host = createFakeHost({ clips: engine.clips });
-  const session = createPageSession({ host, engine, win });
-  ends.push(() => session.dispose());
-  const view = VpePlayerUi.mountDesktop({
-    transport, doc, win, stateApi: S, engine, host, widgets: { ...widgets(), VpeRangeDrag: require('../../media/range-drag') }, session, platform: createFakePlatform(),
+  const plain = o.plain ? createPlainSession({ host, engine, win }) : null;
+  const session = plain ? plain.session : createPageSession({ host, engine, win });
+  ends.push(() => (plain || session).dispose());
+  const view = mountDesktopView(VpePlayerUi, {
+    ...(plain ? { plan: plain.plan } : {}), transport, doc, win, stateApi: S, engine, host, widgets: { ...widgets(), VpeRangeDrag: require('../../media/range-drag') }, session, platform: createFakePlatform(),
     initial: S.createWorkspaceState({ tiles: ['clip-0'] }), prefs: { muted: false }, tickMs: 0,
   });
   ends.push(() => view.dispose());
   const ui = () => view.mounted.api;
-  host.connect((m) => VpePlayerUi.routeHostMessage(m, { platform: ui().parts.platform, session, view: ui() }));
+  host.connect((m) => VpePlayerUi.routeHostMessage(m, { platform: ui().parts.platform, session: plain ? plain.plan : session, view: ui() }));
   ui().render();
   const remount = () => {
     view.mount(doc.body);
@@ -163,4 +166,16 @@ test('a new mount on the same page after an unmount mid-drag draws and drives th
   assert.equal(first.$('panel').hidden, true);
   first.view.dispose();
   first.watch.assertClean('dispose leaves nothing');
+});
+
+test('a view mounts over any ISessionController: a plain SessionController plays, seeks and ends clean', (t) => {
+  const p = page(t, { plain: true });
+  p.$('play').click();
+  assert.equal(p.session.transport.peek().playing, true, 'one click plays');
+  p.$('play').click();
+  p.$('seek').fire('pointerdown', { clientX: xAt(0.5), pointerId: 4, button: 0 });
+  p.win.fire('pointerup', { clientX: xAt(0.5), pointerId: 4 });
+  assert.equal(p.session.transport.peek().frame, 120, 'a seek drag lands');
+  p.view.dispose();
+  p.watch.assertClean('dispose leaves nothing');
 });

@@ -1,8 +1,7 @@
 import { ByteSourceError, checkRange, ReadAbortedError, type ByteSource } from './byte-source';
+import type { WebviewChannel } from './channel';
 
-export interface WebviewChannel {
-  postMessage(message: unknown): void;
-}
+export type { WebviewChannel };
 
 export interface ReadBlockRequest {
   readonly type: 'readBlock';

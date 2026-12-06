@@ -865,6 +865,8 @@
     "typecheck:session": "tsc -p tsconfig.session.json",
     "build:platform": "node tools/build-platform.js",
     "typecheck:platform": "tsc -p tsconfig.platform.json",
+    "build:page": "node tools/build-page.js",
+    "typecheck:page": "tsc -p tsconfig.page.json",
     "build:host": "node tools/build-host.js",
     "typecheck:host": "tsc -p tsconfig.host.json",
     "typecheck:test-engine": "tsc -p tsconfig.test-engine.json",

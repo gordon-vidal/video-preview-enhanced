@@ -75,9 +75,10 @@ const every = [READY, { ...READY, playing: true, loop: true, abSet: true }, { ..
     try {
       const engine = { ...createFakeEngine(), draw() {} };
       const host = createFakeHost({ clips: engine.clips });
+      const session = createPageSession({ host, engine, win: dom.win });
       ui = VpePlayerUi.create({
         transport, doc: dom.doc, win: dom.win, engine, host, widgets: widgets(), stateApi: require('../../media/player-state'),
-        session: createPageSession({ host, engine, win: dom.win }), platform: createFakePlatform(), initial: { tiles, layout: 'grid' }, tickMs: 0,
+        session, plan: session, platform: createFakePlatform(), initial: { tiles, layout: 'grid' }, tickMs: 0,
       });
       setup(ui);
       const menu = dom.$('ctxmenu');
@@ -121,7 +122,7 @@ assert(!page.includes('data-vscode-context') && !page.includes('updateMenuContex
 const { unifiedHtml } = require('../../src/unified-html');
 const html = unifiedHtml({
   cspSource: 'csp:', uri: (...p) => 'u/' + p.join('/'), base: 'b', loader: 'l.js', nonce: 'N', cfg: {}, sequence: true,
-  transport: 'message', debug: false, entryScript: 'player-unified.js',
+  transport: 'message', debug: false, entryScript: 'dist/page-entry.js',
 });
 assert(/<div id="ctxmenu" class="ctxmenu" role="menu"[^>]* hidden><\/div>/.test(html), 'the page has #ctxmenu');
 assert(!html.includes('ctxmenu.js'), 'the menu is in the UI bundle, not a script of its own');

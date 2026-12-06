@@ -53,9 +53,10 @@ function viewer(t, { folder = true, count = 1, platform = createFakePlatform() }
   const messages = [];
   const host = { post: (msg) => messages.push(msg) };
   const tiles = engine.clips.slice(0, count).map((clip) => clip.id);
+  const session = createPageSession({ host, engine, win });
   ui = VpePlayerUi.create({
     transport, doc, win, engine, host, widgets, stateApi: require('../../media/player-state'),
-    session: createPageSession({ host, engine, win }), platform,
+    session, plan: session, platform,
     initial: { tiles, layout: 'grid', frame: 0 }, prefs: { muted: false }, tickMs: 0,
   });
   ui.render();

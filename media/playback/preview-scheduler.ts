@@ -80,10 +80,11 @@ export interface KeyIndex {
 
 export function createKeyIndex(startT: number): KeyIndex {
   const list: Key[] = [];
+  const tAt = (i: number) => list[i]?.t ?? Infinity;
   const gop = (time: number) => {
     let lo = 0;
     let hi = list.length;
-    while (lo < hi) { const mid = (lo + hi) >> 1; if (list[mid].t <= time) lo = mid + 1; else hi = mid; }
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (tAt(mid) <= time) lo = mid + 1; else hi = mid; }
     const k = list[lo - 1];
     if (!k || k.next === undefined || (k.next !== null && k.next <= time)) return null;
     return { kp: k.t, kn: k.next };
@@ -94,7 +95,7 @@ export function createKeyIndex(startT: number): KeyIndex {
       if (!Number.isFinite(t)) return;
       let lo = 0;
       let hi = list.length;
-      while (lo < hi) { const mid = (lo + hi) >> 1; if (list[mid].t < t) lo = mid + 1; else hi = mid; }
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (tAt(mid) < t) lo = mid + 1; else hi = mid; }
       let k = list[lo];
       if (!k || k.t !== t) { k = { t, next: undefined }; list.splice(lo, 0, k); }
       if (next === null || (typeof next === 'number' && Number.isFinite(next) && next > t)) k.next = next;
@@ -216,7 +217,7 @@ export function passNext(c: PassCursor, need: (slot: number) => boolean): number
   if (c.retry !== null && !c.tried.has(c.retry) && need(c.retry)) return c.retry;
   for (; c.at < c.order.length; c.at++) {
     const s = c.order[c.at];
-    if (!c.tried.has(s) && need(s)) return s;
+    if (s !== undefined && !c.tried.has(s) && need(s)) return s;
   }
   return null;
 }
@@ -226,7 +227,8 @@ export function runsPay(keys: readonly Key[], X: number): boolean {
   for (const k of keys) if (typeof k.next === 'number') gaps.push(k.next - k.t);
   if (gaps.length < 3) return false;
   gaps.sort((a, b) => a - b);
-  return X / gaps[gaps.length >> 1] <= RUN_KEYS_PER_SLOT;
+  const median = gaps[gaps.length >> 1];
+  return median !== undefined && X / median <= RUN_KEYS_PER_SLOT;
 }
 
 export function runFrom(slot: number, tried: Set<number>, need: (slot: number) => boolean): number {

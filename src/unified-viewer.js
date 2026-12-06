@@ -4,7 +4,7 @@ const nodeFs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { createUnifiedSession, clipDescriptor, sourceKindOf } = require('./unified-session');
-const { UNIFIED_CSS, UNIFIED_SCRIPTS } = require('./unified-html');
+const { UNIFIED_CSS, UNIFIED_SCRIPTS, ENTRY_SCRIPT } = require('./unified-html');
 const { inlineAssetsFor } = require('./page-assets');
 const { serveBlock, readFileBlock } = require('./read-block');
 const { NativeDecoder } = require('./native');
@@ -17,7 +17,6 @@ const folderRail = require('./folder-rail');
 // checkJs: start
 const MAX_BLOCK = 8 * 1024 * 1024;
 // Loaded after UNIFIED_SCRIPTS.
-const ENTRY_SCRIPT = 'player-unified.js';
 /** Schemes whose fsPath is the real file for this (workspace) extension host: local, WSL, Remote-SSH. */
 const FS_SCHEMES = new Set(['file', 'vscode-remote']);
 const ORIGIN = /^vscode-webview:\/\/[a-z0-9-]+$/;

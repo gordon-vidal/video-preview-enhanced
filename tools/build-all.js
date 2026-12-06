@@ -3,7 +3,7 @@
 const path = require('node:path');
 const { report, runAll } = require('./parallel-run');
 
-const BUILDS = ['host', 'ui', 'playback', 'session', 'platform'];
+const BUILDS = ['host', 'ui', 'playback', 'session', 'platform', 'page'];
 
 /** @param {boolean} check @returns {import('./parallel-run').Task[]} */
 function buildTasks(check) {

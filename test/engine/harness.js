@@ -220,7 +220,7 @@ async function open(file, o = {}) {
   let timelineTarget = null;
   let lastFrame = p.currentFrame();
 
-  // The page's seeks (media/player-unified.js seekTo / sendDeferred) through the production planner.
+  // The page's seeks (media/page/ seekTo / sendDeferred) through the production planner.
   const planner = globalThis.VpePlayback.seekPlanner.createSeekPlanner({ clock: globalThis.VpePlayback.clock.createSystemClock() });
   const view = () => ({ pending: seekPending(), playing: p.isPlaying(), presented: !seekPending() && (!p.shownStale || p.vmode === 'none') });
   const send = (s) => { if (s) p.seekFrame(s.target, false, s.land); };

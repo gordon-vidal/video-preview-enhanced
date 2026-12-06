@@ -80,4 +80,4 @@ shared-clock preroll/join, and bounded exits for every waiting state (`opening`,
 `predictTimeline` in `timeline.ts`. `DecoderPort` has no optional timing/sync methods (`FramePlayer` included).
 Lockstep still holds the group briefly (0.12–0.5 s) for a joined follower, never for a joining or behind one.
 Lateness is half a second, with no GOP term, because the core does not know the GOP. Remaining for P3:
-retire legacy fallback paths for partial test stubs and migrate `player-unified.js` opening-settings calls.
+retire legacy fallback paths for partial test stubs and migrate the page root's (`media/page/`) opening-settings calls.

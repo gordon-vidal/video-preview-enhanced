@@ -63,7 +63,7 @@ function landingOf(tm, t, land = 0) {
 }
 
 /**
- * A factory for media/player-unified.js's createPlayer: (clip, host, hooks) => player.
+ * A factory for the page root's createPlayer (media/page/): (clip, host, hooks) => player.
  * @param {{ clock: any, rng: () => number, model?: (clip: any) => any, onEvent?: (e: any) => void }} o
  */
 function createFakeDecoderFactory(o) {

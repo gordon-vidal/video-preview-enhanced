@@ -21,7 +21,7 @@ runJobs('engine frames: edges, end of file, A-B loop, rounded times', [
     await P.expectFrame(1, 'step +1');
     await J.endKey(P, 9);
   }, { waitRate: false }],
-  // The single viewer steps with paused frame seeks to the bar's frame ± 1 (media/player-unified.js seekTo, the step's
+  // The single viewer steps with paused frame seeks to the bar's frame ± 1 (media/page/ seekTo, the step's
   // direction as `land`) and the bar takes the decoder's frame: every actual picture, forward and back, over gaps of
   // 1-4 frames and a rate that drops from 60 to 15 fps.
   ...['gapped_30fps.mkv', 'gapped_wide_30fps.mkv', 'fmt/h264_vfr.mkv'].map((clip) => [`gap-steps/${clip}`, clip, async (P) => {

@@ -479,7 +479,7 @@ function viewer(t, tiles) {
   const host = createFakeHost({ clips: engine.clips });
   const session = createPageSession({ host, engine, win });
   const ui = VpePlayerUi.create({
-    transport, doc, win, engine, host, widgets: widgets(), stateApi: require('../../media/player-state'), session,
+    transport, doc, win, engine, host, widgets: widgets(), stateApi: require('../../media/player-state'), session, plan: session,
     platform: createFakePlatform(), initial: { tiles, layout: 'grid' }, prefs: { muted: false }, tickMs: 0, reducedMotion: () => false,
   });
   host.connect((m) => VpePlayerUi.routeHostMessage(m, { platform: ui.parts.platform, session, view: ui }));

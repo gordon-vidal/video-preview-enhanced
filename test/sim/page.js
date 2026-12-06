@@ -1,5 +1,5 @@
 'use strict';
-// The page simulator (docs/adr/0007-player-owned-playback.md): today's media/player-unified.js, media/player-ui.js and
+// The page simulator (docs/adr/0007-player-owned-playback.md): today's media/page/, media/player-ui.js and
 // media/player-state.js on the strict fake DOM, over the virtual clock (animation frames, timers, Date.now and
 // performance.now) and FakeDecoderPort. Tests read only the boundary that survives the playback-core move: intent
 // (player-state commits, UI actions), realised state (the tab, the rendered bar and loading marks) and the decoder
@@ -9,7 +9,7 @@ const path = require('path');
 const S = require('../../media/player-state');
 const PUI = require('../../media/player-ui');
 const EngineAdapter = require('../../media/player-engine-adapter');
-const U = require('../../media/player-unified');
+const U = require('../../media/dist/page-entry');
 const { unifiedHtml } = require('../../src/unified-html');
 const { createDom, Element: FakeElement, Node: FakeNode, FakeEvent, listenerCensus } = require('../host/fake-dom');
 const { createVirtualClock, mulberry32 } = require('../lib/virtual-clock');
@@ -27,6 +27,7 @@ const WIDGETS = {
   CompareGrid: require('../../media/compare-grid'),
   VpeWebviewUi: require('../../media/dist/webview-ui'),
   VpeSession: require('../../media/dist/session-core'),
+  ...require('../lib/page-modules'),
 };
 const EPOCH = Date.UTC(2026, 10, 28);
 const TRACE_MAX = Number(process.env.VPE_SIM_TRACE) || 200; // events kept for a failure's dump
@@ -61,7 +62,7 @@ function createPage(o) {
   const cfg = { page: 7, boot: 1, clips: o.clips, ...(o.tiles ? { tiles: o.tiles } : {}), ...(o.cfg || {}) };
   const html = unifiedHtml({
     cspSource: 'vsc-src:', uri: (...p) => `vsc:/media/${p.join('/')}`, base: 'vsc:/build', loader: 'libav-vpe.js',
-    nonce: 'N', cfg, folder: o.folder !== false, entryScript: 'player-unified.js',
+    nonce: 'N', cfg, folder: o.folder !== false, entryScript: 'dist/page-entry.js',
   });
   const dom = createDom(/<body[^>]*>([^]*)<\/body>/.exec(html)[1]);
   dom.setRect(dom.doc.documentElement, { width: 1024, height: 768 });

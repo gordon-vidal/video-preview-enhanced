@@ -1,5 +1,5 @@
 'use strict';
-// The Folder Rail over the production composition root (media/player-unified.js, the VS Code page platform and wire):
+// The Folder Rail over the production composition root (media/page/, the VS Code page platform and wire):
 // filter, cursor, carry across videos, incremental updates, and no rail on a URL page.
 const assert = require('assert');
 const { withPage } = require('./page');

@@ -15,8 +15,8 @@ LGPL) and an optional user-installed native ffmpeg. Works locally, in WSL and ov
 | Path | What |
 |---|---|
 | `src/` | Extension host (Node, CommonJS); strict-TS sources in `src/ts/` compile to `src/<name>.js` (`npm run build:host`) |
-| `media/` | Webview viewer: `player-unified.js` composition root, `player-ui.js` UI controller, `player-state.js` pure state, `engine.js` |
-| `media/session/`, `media/platform/`, `media/ui/` | Strict-TS session core, engine host seam, UI components (bundled to `media/dist/`) |
+| `media/` | Webview viewer: `player-ui.js` UI controller, `player-state.js` pure state, `engine.js` |
+| `media/page/`, `media/session/`, `media/platform/`, `media/ui/` | Strict-TS page root (composition), session core, engine host seam, UI components (bundled to `media/dist/`) |
 | `media/libav-vpe/` | Prebuilt WebAssembly decoder (do not hand-edit; rebuilt from `build/libav/`) |
 | `test/` | Layers 1-2 (`host/`, `engine/`, `sim/` ...), layer 3 real VS Code (`vscode/`), clips in `media/` (Git LFS) |
 | `docs/` | User docs, `PRODUCT.md`, `DESIGN.md`, `TESTING.md`, `RELEASING.md`, `REVIEW.md`, `adr/` |

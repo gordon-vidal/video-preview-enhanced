@@ -1,0 +1,104 @@
+import type { VsCodeApi } from '../session/VsCodeWebviewPort';
+import { isSequence } from './clipSpecs';
+import type {
+  ClipSpec, CreateEngine, CreatePlayer, EngineHostApi, FramePlayerApi, PageConfig, PageDecoder, PlayerHooks, TileRenderers,
+} from './legacy';
+import type { WidgetLookup } from './WidgetLookup';
+
+type Rec = { readonly [key: string]: unknown };
+const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null;
+
+/** The production decoders: media/engine.js for a file or stream, media/frame-player.js for an image sequence. */
+export class DecoderFactory {
+  private readonly tiles: TileRenderers | null;
+
+  private constructor(
+    private readonly doc: Document,
+    private readonly vscode: VsCodeApi,
+    private readonly cfg: PageConfig,
+    private readonly createEngine: CreateEngine | null,
+    private readonly frames: FramePlayerApi | null,
+    private readonly platform: EngineHostApi | null,
+    widgets: WidgetLookup,
+  ) {
+    const C = widgets.global('VpeCompareCompositor');
+    const Grid = widgets.global('CompareGrid');
+    this.tiles = C && typeof C.createTileRenderers === 'function' && Grid ? C.createTileRenderers({ doc, Grid }) : null;
+  }
+
+  readonly createPlayer: CreatePlayer = (clip, _host, hooks) => this.make(clip, hooks);
+
+  /** null without engine.js and frame-player.js (Node). */
+  static create(widgets: WidgetLookup, doc: Document | null, vscode: VsCodeApi, cfg: PageConfig): DecoderFactory | null {
+    const createEngine = widgets.global('createEngine');
+    const FP = widgets.get('VpeFramePlayer');
+    const frames = FP && typeof FP.createFramePlayer === 'function' ? FP : null;
+    const d = doc || widgets.global('document');
+    if ((typeof createEngine !== 'function' && !frames) || !d) return null;
+    return new DecoderFactory(d, vscode, cfg, typeof createEngine === 'function' ? createEngine : null, frames,
+      widgets.global('VpePlatform') ?? null, widgets);
+  }
+
+  sharedContexts(): number {
+    return this.tiles ? this.tiles.sharedContexts : 0;
+  }
+
+  private make(clip: ClipSpec, hooks: PlayerHooks): PageDecoder | null {
+    const { cfg } = this;
+    const cv = this.doc.createElement('canvas');
+    const envTag = {
+      ...(cfg.page !== undefined ? { page: cfg.page } : {}),
+      ...(cfg.boot !== undefined ? { boot: cfg.boot } : {}),
+      key: clip.id, clipId: clip.id,
+    };
+    // Decoder traffic bypasses the controller: straight to the host, tagged with the clip.
+    const tagged: VsCodeApi = {
+      postMessage: (m: unknown) => this.vscode.postMessage({ ...(isRec(m) ? m : {}), ...envTag }),
+      getState: () => ({}), setState() {},
+    };
+    if (this.frames && isSequence(clip, cfg)) return this.framePlayer(clip, cv, tagged, hooks);
+    if (!this.createEngine || !this.platform) return null;
+    const engineHost = new this.platform.VsCodeEngineHost({ channel: tagged, page: cfg.page, log: hooks.log });
+    const tiles = this.tiles;
+    const eng = this.createEngine({
+      page: cfg.page, debug: !!cfg.debug, canvas: cv, clock: hooks.clock, host: engineHost,
+      log: hooks.log,
+      showMessage: (msg: unknown, hint: unknown) => hooks.showMessage(msg, hint),
+      toast: (text: unknown, ms: unknown) => hooks.toast(text, ms),
+      getState: () => ({}), setMuteUi: (blocked: boolean) => hooks.onAudioBlocked(blocked),
+      onReady: () => hooks.onReady(), onMeta: () => hooks.onMeta(), wake: () => hooks.wake(),
+      onEnded: (_p: unknown, info: Parameters<PlayerHooks['onEnded']>[0]) => hooks.onEnded(info),
+      onTracks: (pl: PageDecoder) => { if (typeof hooks.onTracks === 'function') hooks.onTracks(pl); },
+      isClock: () => (typeof hooks.isClock === 'function' ? hooks.isClock() : true),
+      ...(tiles ? { createRenderer: (R: unknown) => tiles.create(R, cv) } : {}),
+    });
+    const meta = isRec(clip['meta']) ? clip['meta']
+      : { size: clip.size || 0, duration: clip.duration || 0, label: clip.name || '', native: !!clip['native'] };
+    const p = new eng.LibavPlayer(meta, { ...(cfg.engine || {}), rotation: Number(clip['rotation']) || 0 });
+    p.engineHost = engineHost;
+    p.cv = cv;
+    p.key = clip.id;
+    return p;
+  }
+
+  private framePlayer(clip: ClipSpec, cv: HTMLCanvasElement, tagged: VsCodeApi, hooks: PlayerHooks): PageDecoder | null {
+    const fps = Number(clip.fps) || 0;
+    const frames = Number(clip.frames) || 0;
+    const meta = clip['frameMeta'] || (fps > 0 && frames > 0
+      ? { frames, fps, ...(clip.width ? { width: clip.width, height: clip.height } : {}) } : null);
+    if (!meta || !this.frames) return null;
+    const FramePlayer = this.frames.createFramePlayer({
+      canvas: cv, vscode: tagged, log: hooks.log, clock: hooks.clock,
+      showMessage: (text: unknown) => hooks.showMessage(text),
+      onAudioBlocked: hooks.onAudioBlocked,
+      getRate: () => hooks.getRate(), getLoop: () => hooks.getLoop(),
+      getMuted: () => hooks.getMuted(), getVolume: () => hooks.getVolume(),
+      onEnded: (_p: unknown, info: Parameters<PlayerHooks['onEnded']>[0]) => hooks.onEnded(info),
+    });
+    const fp = new FramePlayer(meta, clip['wav']);
+    fp.cv = cv;
+    fp.key = clip.id;
+    fp.cfg = { native: false };
+    return fp;
+  }
+}

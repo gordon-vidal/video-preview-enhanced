@@ -229,12 +229,14 @@ export class TileGestures implements TileGestureBinding {
     } else {
       // Hit-test the original cells so the targets stay put while the preview moves the tiles.
       const hit = hitCell(this.sink.cellsFor(drag.origOrder, drag.origDock), px, py);
-      const targetIdx = hit ? drag.origOrder.indexOf(hit.tiles[0]) : -1;
+      const target = hit ? hit.tiles[0] : undefined;
+      const targetIdx = target !== undefined ? drag.origOrder.indexOf(target) : -1;
       if (hit && targetIdx >= 0) {
         toIdx = targetIdx;
         if (drag.mode === 'spotlight' && targetIdx === 0) {
           order = drag.origOrder.slice();
-          [order[0], order[drag.fromIdx]] = [order[drag.fromIdx], order[0]];
+          const [hero, from] = [order[0], order[drag.fromIdx]];
+          if (hero !== undefined && from !== undefined) [order[0], order[drag.fromIdx]] = [from, hero];
           skeleton = { rect: hit, label: 'Swap into Spotlight', sub: null };
         } else {
           order = this.sink.moveTile(drag.origOrder, drag.fromIdx, targetIdx);

@@ -15,10 +15,9 @@ const signalsSharedPlugin = {
   },
 };
 
-/** @param {{ name: string, globalName: string }} o */
-async function buildCore({ name, globalName }) {
+/** @param {{ name: string, globalName: string, rel?: string }} o `rel`: the bundle (default media/dist/<name>-core.js). */
+async function buildCore({ name, globalName, rel = `media/dist/${name}-core.js` }) {
   const root = path.join(__dirname, '..');
-  const rel = `media/dist/${name}-core.js`;
   const out = path.join(root, rel);
   const result = await esbuild.build({
     absWorkingDir: root,
@@ -48,7 +47,7 @@ async function buildCore({ name, globalName }) {
   console.log(`Wrote ${rel} (${text.length} bytes)`);
 }
 
-/** @param {{ name: string, globalName: string }} o */
+/** @param {{ name: string, globalName: string, rel?: string }} o */
 function runBuildCore(o) {
   buildCore(o).catch((err) => {
     console.error(err.message);

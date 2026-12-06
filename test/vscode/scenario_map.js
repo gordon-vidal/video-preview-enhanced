@@ -26,7 +26,7 @@ const DEPENDENCIES = [
   { when: ['src/ts/setup-prompt.ts', 'src/setup-prompt.js', 'src/ts/setup-list.ts', 'src/setup-list.js'], why: 'the "No ffmpeg found" prompt and the setup list', run: ['onboarding'] },
   { when: ['media/session/StartTarget.ts'], why: 'the start target: links and resume', run: ['playback', 'compare', 'folder-rail'] },
   { when: ['media/picture.js', 'media/inspect.js'], why: 'drawn picture size, zoom, pan', run: ['picture-size', 'compare', 'inspect'] },
-  { when: ['media/player-unified.js', 'media/ui/Stage.tsx', 'media/ui/stageView.ts', 'media/compare-compositor.js', 'media/compare-grid.js', 'src/unified-viewer.js', 'src/unified-session.js', 'src/unified-html.js'], why: 'compare / multi-view', run: ['compare', 'multiview'] },
+  { when: ['media/page', 'media/dist/page-entry.js', 'media/ui/Stage.tsx', 'media/ui/stageView.ts', 'media/compare-compositor.js', 'media/compare-grid.js', 'src/unified-viewer.js', 'src/unified-session.js', 'src/unified-html.js'], why: 'compare / multi-view', run: ['compare', 'multiview'] },
   { when: ['src/remotestream.js', 'src/stream-adapt.js', 'src/stream-buffer.js'], why: 'remote stream', run: ['remote-stream'] },
   { when: ['src/urlsource.js'], why: 'URLs', run: ['url', 'url-native'] },
   { when: ['media/ui/PlayerPanels.tsx', 'media/ui/PanelPrimitives.tsx', 'media/range-drag.js', 'media/ui/PlayerBar.tsx', 'media/ui/barView.ts', 'media/ui/hostMarkup.tsx'], why: 'the bar, panels, keys', run: ['ui'] },

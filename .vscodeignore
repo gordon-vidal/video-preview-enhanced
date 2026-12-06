@@ -26,6 +26,7 @@ tsconfig.ui.json
 tsconfig.playback.json
 tsconfig.session.json
 tsconfig.platform.json
+tsconfig.page.json
 tsconfig.host.json
 src/ts/**
 # Type declarations for `npm run typecheck` only: no page or host loads them
@@ -40,6 +41,7 @@ media/ui/**
 media/playback/**
 media/session/**
 media/platform/**
+media/page/**
 
 # Svelte UI workspace (ADR 0010): its own package, not shipped yet
 ui/**

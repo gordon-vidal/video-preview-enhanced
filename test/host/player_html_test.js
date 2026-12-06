@@ -16,7 +16,7 @@ const { unifiedHtml, UNIFIED_SCRIPTS } = require('../../src/unified-html');
 const uri = (...p) => `vsc:/media/${p.join('/')}`;
 const input = (more = {}) => ({
   cspSource: 'vsc-src:', uri, base: 'vsc:/build', loader: 'libav-vpe.js', nonce: 'NONCE123', cfg: { page: 1 },
-  sequence: false, framePort: 0, transport: 'message', debug: false, entryScript: 'player-unified.js', ...more,
+  sequence: false, framePort: 0, transport: 'message', debug: false, entryScript: 'dist/page-entry.js', ...more,
 });
 const csp = (html) => /Content-Security-Policy" content="([^"]*);"/.exec(html)[1];
 
@@ -38,7 +38,7 @@ const csp = (html) => /Content-Security-Policy" content="([^"]*);"/.exec(html)[1
   const html = unifiedHtml(input());
   assert.ok(csp(html).includes("style-src 'nonce-NONCE123' vsc-src:"));
   const srcs = [...html.matchAll(/<script nonce="NONCE123" src="vsc:\/media\/([^"]+)"><\/script>/g)].map((m) => m[1]);
-  assert.deepStrictEqual(srcs, [...UNIFIED_SCRIPTS, 'player-unified.js']);
+  assert.deepStrictEqual(srcs, [...UNIFIED_SCRIPTS, 'dist/page-entry.js']);
   assert.ok(srcs.indexOf('player-state.js') >= 0 && srcs.indexOf('player-state.js') < srcs.indexOf('player-ui.js'),
     'the pure state loads before the controller that reads it');
 }

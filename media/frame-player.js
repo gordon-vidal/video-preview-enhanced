@@ -8,7 +8,7 @@
     VpeFramePlayer?: Pick<typeof import('./playback/index'), 'createFramePlayer'>
   }} */ (globalThis);
   const { createFramePlayer } = typeof module === 'object' && module.exports
-    ? require('./dist/playback-core')
+    ? /** @type {typeof import('./playback/index')} */ (require('./dist/playback-core'))
     : globals.VpePlayback;
   const api = { createFramePlayer };
   if (typeof module === 'object' && module.exports) module.exports = api;

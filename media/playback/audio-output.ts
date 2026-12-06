@@ -169,7 +169,7 @@ export class AudioOutput implements TimeSource {
     const anchor = this.anchor;
     if (!backend || !anchor || !this.running()) return;
     const chunks = this.host.chunks();
-    while (chunks.length && chunks[0].t + chunks[0].dur < now - 0.5) chunks.shift();
+    for (let c = chunks[0]; c && c.t + c.dur < now - 0.5; c = chunks[0]) chunks.shift();
     if (anchor.rate !== 1) {
       const stretch = this.host.stretch();
       if (stretch) this.scheduleStretched(backend, anchor, chunks, stretch, endOfInput);

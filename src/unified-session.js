@@ -1,7 +1,7 @@
 // @ts-check
 'use strict';
 // Pure: no vscode, no fs; every effect is an injected callback.
-const { unifiedHtml } = require('./unified-html');
+const { unifiedHtml, ENTRY_SCRIPT } = require('./unified-html');
 
 // checkJs: start
 /**
@@ -576,7 +576,7 @@ function createUnifiedSession(deps) {
   function render(htmlInput) {
     const input = htmlInput || (deps.renderHtml ? deps.renderHtml(session) : null);
     if (!input) throw new Error('unified session: render needs the page input');
-    const html = unifiedHtml({ ...input, entryScript: 'player-unified.js', bodyClass: clips.length >= 2 ? 'compare' : '' });
+    const html = unifiedHtml({ ...input, entryScript: ENTRY_SCRIPT, bodyClass: clips.length >= 2 ? 'compare' : '' });
     if (panel && panel.webview && !disposed) {
       ready = false;
       panel.webview.html = html;
