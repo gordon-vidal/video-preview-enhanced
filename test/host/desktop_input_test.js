@@ -531,6 +531,33 @@ test('dispose gives back every listener and ends a drag', () => {
   assert.deepStrictEqual(Object.keys(listenerCensus(k)), [], 'keys; dispose twice is fine');
 });
 
+test('after dispose the same adapter binds again, and the next dispose ends only the new bindings', () => {
+  const k = createDom('<div id="k"></div>');
+  const sent = [];
+  const routing = {
+    ownsKey: () => false, handleToolKey: () => false, onUnhandledEscape: () => {},
+    dispatch: (cmd) => !!sent.push(cmd.action),
+  };
+  const input = new DesktopInputAdapter();
+  input.bindKeyboard(k.$('k'), routing);
+  input.dispose();
+  k.$('k').fire('keydown', { key: ',' });
+  assert.deepStrictEqual(sent, [], 'disposed: deaf');
+  input.bindKeyboard(k.$('k'), routing);
+  k.$('k').fire('keydown', { key: '.' });
+  assert.deepStrictEqual(sent, ['nextFrame'], 'bound again');
+  const st = stageSetup();
+  st.input.dispose();
+  st.input.bindStage({ stage: st.stage, win: st.win }, {
+    isPlaying: () => false, isZoomed: () => false, isBlocked: () => false,
+    stepWheel: (d) => sent.push(`step ${d}`), zoomWheel: () => {}, panStart: () => true, panMove: () => {},
+  });
+  st.$('cv').fire('wheel', { deltaY: 100 });
+  assert.deepStrictEqual(sent, ['nextFrame', 'step 1'], 'the stage too');
+  input.dispose();
+  st.input.dispose();
+  assert.deepStrictEqual([...Object.keys(listenerCensus(k)), ...Object.keys(listenerCensus(st))], []);
+});
 
 const ms = Date.now() - T0;
 assert.ok(ms < 5000, `input is checked in milliseconds (${ms} ms)`);

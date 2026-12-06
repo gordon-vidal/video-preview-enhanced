@@ -122,9 +122,10 @@ export interface DesktopInputOptions {
   readonly now?: Clock;
 }
 
-/** Desktop keys, pointer and wheel: DOM events in, commands to the sinks out. Every listener ends with dispose(). */
+/** Desktop keys, pointer and wheel: DOM events in, commands to the sinks out. dispose() ends every binding so far; the
+ * adapter can bind again for the next mount. */
 export class DesktopInputAdapter implements IInputAdapter {
-  private readonly lifetime = new AbortController();
+  private lifetime = new AbortController();
   private readonly now: Clock;
 
   constructor(options: DesktopInputOptions = {}) {
@@ -163,7 +164,9 @@ export class DesktopInputAdapter implements IInputAdapter {
   }
 
   dispose(): void {
-    this.lifetime.abort();
+    const ended = this.lifetime;
+    this.lifetime = new AbortController();
+    ended.abort();
   }
 
   private handleKey(event: KeyboardEvent, routing: KeyboardRouting): void {

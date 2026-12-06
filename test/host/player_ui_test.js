@@ -944,6 +944,41 @@ const withGlobals = (dom, fn) => {
     session.dispose();
     assert.strictEqual(dom.win.timers.filter(Boolean).length, 0, 'the page disposes the session: no timer left');
     assert.deepStrictEqual(diff(before, listenerCensus(dom)), [], 'a refused mount binds nothing');
+
+    // An injected adapter lives across mounts: each unmount ends its bindings, the next mount binds it again.
+    const inputAdapter = new (require('../../media/dist/webview-ui').DesktopInputAdapter)();
+    const session2 = createPageSession({ host, engine, win: dom.win });
+    const view2 = PUI.mountDesktop({ transport, doc: dom.doc, win: dom.win, stateApi: S, engine, host, widgets,
+      session: session2, platform: createFakePlatform(), initial: S.createWorkspaceState({ tiles: ['clip-0', 'clip-1'] }),
+      tickMs: 42, inputAdapter });
+    const live2 = () => view2.mounted.api;
+    host.connect((m) => live2().onHostMessage(m));
+    live2().render();
+    const orders2 = () => host.log.filter((m) => m.type === 'tileOrder').length;
+    const sentOrders = orders2();
+    dom.$('cells').querySelector('.cell[data-clip="clip-0"]').querySelector('canvas')
+      .fire('pointerdown', { button: 0, pointerId: 6, clientX: 100, clientY: 100 });
+    dom.$('stage').fire('pointermove', { pointerId: 6, clientX: 500, clientY: 100 });
+    assert.ok(dom.$('stage').classList.contains('tile-dragging'), 'lifted');
+    assert.doesNotThrow(() => view2.unmount(), 'unmount mid-drag');
+    assert.ok(!dom.$('stage').classList.contains('tile-dragging') && !dom.$('stage').hasPointerCapture(6), 'the drag ended');
+    assert.strictEqual(orders2(), sentOrders, 'an unmount cancels the drag: no order sent');
+    view2.mount(dom.doc.body);
+    live2().render();
+    const tab2 = () => S.getTab(live2().getState());
+    const f3 = tab2().frame;
+    dom.doc.body.fire('keydown', { key: '.' });
+    assert.strictEqual(tab2().frame, f3 + 1, 'injected adapter: one . steps one frame after a remount');
+    dom.$('stage').fire('wheel', { deltaY: 100 });
+    assert.strictEqual(tab2().frame, f3 + 2, 'injected adapter: one wheel tick steps one frame after a remount');
+    const canvas0 = dom.$('cells').querySelector('.cell[data-clip="clip-0"]').querySelector('canvas');
+    canvas0.fire('pointerdown', { button: 0, pointerId: 7, clientX: 100, clientY: 100 });
+    dom.$('stage').fire('pointermove', { pointerId: 7, clientX: 500, clientY: 100 });
+    dom.$('stage').fire('pointerup', { pointerId: 7, clientX: 500, clientY: 100 });
+    assert.deepStrictEqual(tab2().tiles, ['clip-1', 'clip-0'], 'injected adapter: a tile drag works after a remount');
+    view2.dispose();
+    session2.dispose();
+    assert.deepStrictEqual(diff(before, listenerCensus(dom)), [], 'the injected adapter leaves nothing either');
   });
 }
 
