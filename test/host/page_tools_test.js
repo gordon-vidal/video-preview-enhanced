@@ -1,14 +1,14 @@
 'use strict';
-// Millisecond tests for the player's tool controllers (media/player-ui-tools.js) on the strict fake DOM
-// (test/host/fake-dom.js): the #notice banner (reduced resolution, slow playback, A-B clip refusal, dismissals, Esc),
-// inspection (scopes, pixel inspector, stats, Codec X-ray, keyframe and chapter steps, Esc order, missing engine
-// hooks), subtitles (CC button, keys, delay / size, the host's tracks, cue placement) and frame export (save, copy,
-// clipboard fallback, timestamp, link, the A-B export protocol). Nothing decodes video: the engine is a stub.
+// Millisecond tests for the player's tools on the strict fake DOM (test/host/fake-dom.js): the notice queue
+// (media/session/PageNotices.ts) under its banner (media/ui/NoticeBanner.tsx), the Add-mode callout
+// (media/ui/Callout.tsx), the pixel inspector (media/ui/PixelInspector.tsx), inspection keys and state
+// (media/ui/InspectionTools.ts), frame save / copy / export through the platform's files and clipboard
+// (media/ui/FrameCapture.ts) and the A-B marks (media/session/AbClipRanges.ts). Nothing decodes video.
 const { finish } = require('../lib/finish');
 const assert = require('assert');
-const T = require('../../media/player-ui-tools');
-const reducedResNotice = require('../../media/reduced-res-notice');
-const slowNotice = require('../../media/slow-notice');
+const Session = require('../../media/dist/session-core');
+const Ui = require('../../media/dist/webview-ui');
+const { createFakePlatform } = require('../../tools/mockup/fake-platform');
 const { createDom } = require('./fake-dom');
 
 const T0 = Date.now();
@@ -17,7 +17,7 @@ const tests = [];
 const test = (name, fn) => tests.push([name, fn]);
 const tick = () => new Promise((r) => setImmediate(r));
 
-const NOTICE_HTML = `<div id="stage"><canvas id="cv"></canvas><div id="subs" hidden></div>
+const NOTICE_HTML = `<div id="stage"><canvas id="cv"></canvas>
   <div id="notice" hidden>
     <span id="noticeText"></span>
     <button id="noticeAction"></button>
@@ -26,19 +26,20 @@ const NOTICE_HTML = `<div id="stage"><canvas id="cv"></canvas><div id="subs" hid
     <button id="noticeClose" title="Dismiss" aria-label="Dismiss">×</button>
   </div></div><button id="play">Play</button>`;
 
-function noticeSetup(opts = {}) {
-  const dom = createDom(NOTICE_HTML);
+function noticeSetup(opts = {}, html = NOTICE_HTML) {
+  const dom = createDom(html);
   const log = { actions: [], dismissed: [], announced: [], stageClicks: 0 };
-  dom.$('stage').addEventListener('click', () => { log.stageClicks++; });
-  const n = T.createNoticeController({
-    doc: dom.doc, win: dom.win, noticeEl: dom.$('notice'), playBtnEl: dom.$('play'),
-    reducedResHelper: reducedResNotice, slowHelper: slowNotice,
+  dom.$('stage')?.addEventListener('click', () => { log.stageClicks++; });
+  const n = new Session.PageNotices({
     onAction: (id, detail) => log.actions.push(detail ? [id, detail] : id),
     onDismiss: (kind, d) => log.dismissed.push([kind, d]),
-    onAnnounce: (t) => log.announced.push(t),
     ...opts,
   });
-  return { ...dom, n, log };
+  const life = new AbortController();
+  const banner = new Ui.NoticeBanner({
+    el: dom.$('notice'), notices: n, returnFocus: () => dom.$('play'), announce: (t) => log.announced.push(t), signal: life.signal,
+  });
+  return { ...dom, n, banner, life, log };
 }
 
 // ---- 1. notice banner ----
@@ -53,6 +54,7 @@ test('notice: reduced resolution shows once, with its buttons', () => {
   assert.match($('noticeText').textContent, /^Playing at 1280×720 \(8-bit\).*original 3840×2160 \(10-bit\) file\.$/);
   assert.deepStrictEqual(log.announced, [$('noticeText').textContent]);
   assert.strictEqual($('noticeAction').textContent, 'Use full resolution (this tab)');
+  assert.strictEqual($('noticeAction').getAttribute('aria-label'), null, 'a labelled button needs no placeholder name');
   assert.strictEqual($('noticeSettings').hidden, false);
   assert.strictEqual($('noticeHide').textContent, "Don't show again");
   $('noticeSettings').click();
@@ -68,10 +70,11 @@ test('notice: reduced resolution shows once, with its buttons', () => {
 });
 
 test('notice: reduced resolution for Live transcode points at the transcode settings', () => {
-  const { $, n } = noticeSetup();
+  const { $, n, log } = noticeSetup();
   n.maybeShowReducedRes({ transcoded: true, stream: { sourceWidth: 1920, sourceHeight: 1080 }, display: { width: 960, height: 540 } });
   assert.match($('noticeText').textContent, /Live transcode \(960×540\)/);
   $('noticeSettings').click();
+  assert.strictEqual(log.actions.length, 1);
 });
 
 test('notice: a persisted dismissal keeps it away; setDismissals / getDismissals', () => {
@@ -85,7 +88,7 @@ test('notice: a persisted dismissal keeps it away; setDismissals / getDismissals
 });
 
 test('notice: Esc closes, returns focus to Play and persists; the banner click does not reach the stage', () => {
-  const { $, doc, n, log } = noticeSetup();
+  const { $, doc, n, banner, log } = noticeSetup();
   n.maybeShowReducedRes({ nativeLossy: true });
   $('noticeAction').focus();
   const click = $('noticeText').fire('click');
@@ -93,13 +96,11 @@ test('notice: Esc closes, returns focus to Play and persists; the banner click d
   $('notice').fire('pointerdown');
   assert.strictEqual(log.stageClicks, 0, 'the stage never saw it');
   doc.body.focus();
-  const esc = doc.body.fire('keydown', { key: 'Escape' });
-  assert.strictEqual(esc.defaultPrevented, true);
+  assert.strictEqual(banner.handleEscape(), true);
   assert.strictEqual($('notice').hidden, true);
   assert.strictEqual(doc.activeElement, $('play'), 'Esc always returns focus to Play');
   assert.deepStrictEqual(log.dismissed.map((d) => d[0]), ['reducedRes']);
-  const again = doc.body.fire('keydown', { key: 'Escape' });
-  assert.strictEqual(again.defaultPrevented, false, 'closed: Esc is not taken');
+  assert.strictEqual(banner.handleEscape(), false, 'closed: Esc is not taken');
 });
 
 test('notice: × returns focus to Play only when the focus was inside', () => {
@@ -129,7 +130,6 @@ test('notice: slow playback once per kind, whenSlow action, × persists, Don\'t 
   assert.match($('noticeAction').title, /about 75 MB/);
   $('noticeAction').click();
   assert.deepStrictEqual(log.actions.slice(-1), ['setupFfmpeg']);
-  // A fresh page: the × remembers.
   const s = noticeSetup();
   s.n.maybeShowSlowPlayback('fast');
   assert.strictEqual(s.$('noticeAction').hidden, true, 'fast: no action');
@@ -147,7 +147,7 @@ test('notice: slow playback once per kind, whenSlow action, × persists, Don\'t 
 
 test('notice: clip refusal variants offer fullRes', () => {
   const { $, n, log } = noticeSetup();
-  n.showClipRefusal({ syntheticTimes: true });
+  n.showClipRefusal();
   assert.match($('noticeText').textContent, /^This ffmpeg cannot report/);
   assert.strictEqual($('noticeAction').textContent, 'Switch to built-in decoder');
   assert.strictEqual($('noticeSettings').hidden, true);
@@ -159,48 +159,41 @@ test('notice: clip refusal variants offer fullRes', () => {
   assert.strictEqual(n.isOpen(), false);
 });
 
-test('notice: hide(kind), handleEscape, dispose; missing children are created', () => {
+test('notice: hide(kind) and closeByUser; an empty #notice gets its children', () => {
   const { n } = noticeSetup();
   n.showClipRefusal({});
   n.hide('reducedRes');
   assert.strictEqual(n.isOpen(), true, 'another kind: stays');
   n.hide('clipRefusal');
   assert.strictEqual(n.isOpen(), false);
-  assert.strictEqual(n.handleEscape(), false);
+  assert.strictEqual(n.closeByUser(), false);
   n.showClipRefusal({});
-  assert.strictEqual(n.handleEscape(), true);
-  n.dispose();
-  const dom = createDom('<div id="notice" hidden></div><button id="play"></button>');
-  const bare = T.createNoticeController({ doc: dom.doc, noticeEl: dom.$('notice'), playBtnEl: dom.$('play') });
-  bare.maybeShowReducedRes({ nativeLossy: true });
-  assert.ok(dom.$('noticeText').textContent.length > 0, 'fallback text without the helper');
-  assert.strictEqual(dom.$('noticeClose').getAttribute('aria-label'), 'Dismiss');
+  assert.strictEqual(n.closeByUser(), true);
+  const bare = noticeSetup({}, '<div id="stage"><div id="notice" hidden></div></div><button id="play"></button>');
+  bare.n.maybeShowReducedRes({ nativeLossy: true });
+  assert.ok(bare.$('noticeText').textContent.length > 0);
+  assert.strictEqual(bare.$('noticeClose').getAttribute('aria-label'), 'Dismiss');
 });
 
 test('notice priority: lower waits behind higher, higher preempts and restores the lower on close', () => {
   const { $, n, log } = noticeSetup();
-  assert.deepStrictEqual(T.NOTICE_PRIORITY, { error: 3, clipRefusal: 3, reducedRes: 2, slowPlayback: 1, info: 0 });
+  assert.deepStrictEqual(Session.NOTICE_PRIORITY, { error: 3, clipRefusal: 3, reducedRes: 2, slowPlayback: 1, info: 0 });
   assert.strictEqual(n.maybeShowReducedRes({ nativeLossy: true }), true);
   const reducedText = $('noticeText').textContent;
-  // Lower (slowPlayback) while reducedRes shows: queued, the banner text never changes.
   assert.strictEqual(n.maybeShowSlowPlayback('every'), true, 'offered');
   assert.strictEqual(n.kind(), 'reducedRes');
   assert.strictEqual($('noticeText').textContent, reducedText, 'no flash over the higher notice');
   assert.deepStrictEqual(log.announced, [reducedText], 'the queued one is not announced yet');
   assert.deepStrictEqual(n.pendingKinds(), ['slowPlayback']);
-  // Higher (clipRefusal) preempts: reducedRes waits, its dismissal is NOT persisted.
   assert.strictEqual(n.showClipRefusal({ transcoded: true }), true);
   assert.strictEqual(n.kind(), 'clipRefusal');
   assert.deepStrictEqual(n.pendingKinds(), ['slowPlayback', 'reducedRes']);
   assert.deepStrictEqual(log.dismissed, [], 'preemption is not a dismissal');
-  // A duplicate of a waiting kind replaces it in place of piling up.
   assert.strictEqual(n.show({ kind: 'slowPlayback', text: 'newer slow text' }), false);
   assert.deepStrictEqual(n.pendingKinds(), ['reducedRes', 'slowPlayback']);
-  // The same kind as the banner updates it (no queue entry).
   n.showClipRefusal({});
   assert.match($('noticeText').textContent, /^This ffmpeg/);
   assert.deepStrictEqual(n.pendingKinds(), ['reducedRes', 'slowPlayback']);
-  // Close: highest waiting first (reducedRes), then the slow one.
   $('noticeClose').click();
   assert.strictEqual(n.kind(), 'reducedRes');
   assert.strictEqual($('noticeText').textContent, reducedText);
@@ -223,9 +216,8 @@ test('notice priority: equal priority replaces (old waits); a waiting notice dis
   n.maybeShowReducedRes({ nativeLossy: true });
   assert.deepStrictEqual(n.pendingKinds(), ['info', 'info', 'reducedRes']);
   n.setDismissals({ reducedRes: true });
-  n.handleEscape();
+  n.closeByUser();
   assert.strictEqual(n.kind(), 'info', 'dismissed reducedRes skipped');
-  // hide(kind) withdraws it from the banner and the queue; hide() clears everything.
   assert.strictEqual(n.show({ kind: 'slowPlayback', text: 's' }), true, 'outranks info');
   assert.deepStrictEqual(n.pendingKinds(), ['info', 'info']);
   n.hide('slowPlayback');
@@ -241,9 +233,7 @@ test('notice: slow playback never during Live transcode or streaming', () => {
   assert.strictEqual(n.maybeShowSlowPlayback({ variant: 'every', transcoded: true }), false);
   assert.strictEqual(n.maybeShowSlowPlayback({ variant: 'setupFfmpeg', streaming: true }), false);
   assert.strictEqual(n.isOpen(), false);
-  // Suppressed calls do not use up the once-per-kind budget.
-  assert.strictEqual(n.maybeShowSlowPlayback('every'), true);
-  // Switching to Live transcode drops a shown or waiting slow notice.
+  assert.strictEqual(n.maybeShowSlowPlayback('every'), true, 'suppressed calls do not use up the once-per-kind budget');
   n.setContext({ transcoded: true });
   assert.strictEqual(n.isOpen(), false);
   assert.strictEqual(n.maybeShowSlowPlayback('setupFfmpeg'), false, 'context blocks it');
@@ -260,7 +250,7 @@ test('notice: slow playback never during Live transcode or streaming', () => {
 test('notice: notice-open on the stage while the banner shows, with its measured bottom edge', () => {
   const { $, n } = noticeSetup();
   const stage = $('stage');
-  assert.strictEqual(T.NOTICE_OPEN_CLASS, 'notice-open');
+  assert.strictEqual(Ui.NOTICE_OPEN_CLASS, 'notice-open');
   assert.strictEqual(stage.classList.contains('notice-open'), false);
   Object.defineProperty($('notice'), 'offsetHeight', { value: 50, configurable: true });
   Object.defineProperty($('notice'), 'offsetTop', { value: 8, configurable: true });
@@ -273,16 +263,32 @@ test('notice: notice-open on the stage while the banner shows, with its measured
   n.hide('reducedRes');
   assert.strictEqual(stage.classList.contains('notice-open'), false);
   assert.strictEqual(stage.style.getPropertyValue('--notice-bottom'), '');
-  // An explicit stageEl wins over the parent.
-  const dom = createDom('<div id="a"><div id="notice" hidden></div></div><div id="b"></div>');
-  const c = T.createNoticeController({ doc: dom.doc, noticeEl: dom.$('notice'), stageEl: dom.$('b') });
-  c.show({ kind: 'info', text: 'x' });
-  assert.strictEqual(dom.$('b').classList.contains('notice-open'), true);
-  assert.strictEqual(dom.$('a').classList.contains('notice-open'), false);
+});
+
+test('notice: the mount ends with the banner open: markup back, detached buttons inert, a remount renders again', () => {
+  const s = noticeSetup();
+  s.n.showClipRefusal({});
+  const action = s.$('noticeAction');
+  s.$('noticeAction').focus();
+  s.life.abort();
+  assert.strictEqual(s.$('notice').hidden, true);
+  assert.strictEqual(s.$('stage').classList.contains('notice-open'), false);
+  assert.strictEqual(s.$('noticeText').textContent, '', 'the page markup is back');
+  action.click();
+  assert.deepStrictEqual(s.log.actions, [], 'a detached button posts nothing');
+  assert.strictEqual(s.banner.handleEscape(), false);
+  s.n.showClipRefusal({ transcoded: true });
+  assert.strictEqual(s.$('notice').hidden, true, 'the ended banner shows nothing');
+  const life = new AbortController();
+  const again = new Ui.NoticeBanner({ el: s.$('notice'), notices: s.n, returnFocus: () => s.$('play'), announce: () => {}, signal: life.signal });
+  assert.strictEqual(s.$('notice').hidden, false, 'a remount on the same markup shows the current notice');
+  assert.match(s.$('noticeText').textContent, /Live transcode/);
+  assert.strictEqual(again.handleEscape(), true);
+  life.abort();
 });
 
 test('shouldSuppressToast: duplicates of the banner or the Live chip, never user confirmations', () => {
-  const s = T.shouldSuppressToast;
+  const s = Session.shouldSuppressToast;
   assert.strictEqual(s(''), true, 'empty');
   assert.strictEqual(s('   '), true);
   assert.strictEqual(s('Frame copied'), false);
@@ -291,12 +297,11 @@ test('shouldSuppressToast: duplicates of the banner or the Live chip, never user
   assert.strictEqual(s('Transcoding…', { liveChipVisible: false }), false, 'no chip: the toast is the only signal');
   assert.strictEqual(s('Live transcode: auto', { liveChipVisible: true }), false, 'confirms a user choice');
   const noticeText = 'Skipping frames to keep real-time speed with audio. You can show every frame instead.';
-  assert.strictEqual(s('Skipping frames to keep real-time speed with audio.', { noticeOpen: true, noticeText }), true);
-  assert.strictEqual(s('skipping  frames to keep real-time speed WITH audio', { noticeOpen: true, noticeText }), true);
-  assert.strictEqual(s('Skipping frames to keep real-time speed with audio.', { noticeOpen: false, noticeText }), false);
-  assert.strictEqual(s('frames', { noticeOpen: true, noticeText }), false, 'a short word is not a duplicate');
-  assert.strictEqual(s('Volume 80%', { noticeOpen: true, noticeText }), false);
-  // The controller's bound form fills in its own state.
+  assert.strictEqual(s('Skipping frames to keep real-time speed with audio.', { noticeText }), true);
+  assert.strictEqual(s('skipping  frames to keep real-time speed WITH audio', { noticeText }), true);
+  assert.strictEqual(s('Skipping frames to keep real-time speed with audio.', {}), false, 'no banner');
+  assert.strictEqual(s('frames', { noticeText }), false, 'a short word is not a duplicate');
+  assert.strictEqual(s('Volume 80%', { noticeText }), false);
   const { n } = noticeSetup();
   assert.strictEqual(n.shouldSuppressToast('Use original video and set A and B again'), false, 'closed');
   n.show({ kind: 'info', text: 'Pixel values are not available for this video' });
@@ -304,50 +309,93 @@ test('shouldSuppressToast: duplicates of the banner or the Live chip, never user
   assert.strictEqual(n.shouldSuppressToast('Transcoding', { liveChipVisible: true }), true);
 });
 
-// ---- 2. inspection ----
-
-function inspectSetup(engine, opts = {}) {
-  const dom = createDom('<div id="stage"><pre id="stats" class="stats" hidden></pre></div>');
-  const log = { toasts: [], seeks: [], before: [], posts: [], scopes: [], insp: [], xray: [] };
-  let t = 5;
-  const c = T.createInspectionController({
-    doc: dom.doc, win: dom.win, engine,
-    host: { postMessage: (m) => log.posts.push(m) },
-    widgets: {
-      scopes: { setMode: (m) => log.scopes.push(m) },
-      inspector: { setMode: (m) => log.insp.push(m) },
-      stats: dom.$('stats'),
-      xray: { show: (p) => log.xray.push(['show', p.length]), hide: () => log.xray.push(['hide']) },
-    },
-    getActiveClip: () => 'clipA',
-    getFrame: () => ({ frame: Math.round(t * 25), t }),
-    onToast: (s) => log.toasts.push(s),
-    onSeek: (x) => { log.seeks.push(x); t = x; },
-    onBeforeInspect: (k) => log.before.push(k),
-    ...opts,
-  });
-  return { ...dom, c, log, setT: (x) => { t = x; } };
-}
-const fullEngine = () => ({
-  statsCalls: 0,
-  statsText(id) { this.statsCalls++; return `stats for ${id} #${this.statsCalls}`; },
-  packetIndex: (id) => Promise.resolve([
-    { t: 0, key: true }, { t: 0.04 }, { t: 2, key: true }, { t: 2.04 }, { t: 4, key: true }, { t: 8, key: true },
-  ].map((p) => ({ ...p, id }))),
-  chapters: () => [{ start: 0, title: 'Intro' }, { start: 3, title: 'Middle' }, { start: 10, title: '' }],
-  pixelAt: (id, x, y) => ({ text: `${id} ${x},${y} rgb(1, 2, 3)` }),
+test('notice texts: the slow playback variants and their buttons', () => {
+  const every = Session.slowNotice('every');
+  const skip = Session.slowNotice('skip');
+  const auto = Session.slowNotice('autoEvery', true, 90);
+  const fast = Session.slowNotice('fast');
+  const setup = Session.slowNotice('setupFfmpeg');
+  assert.strictEqual(every.text, 'Playing slower than normal so every frame is shown. You can skip frames to keep real-time speed instead.');
+  assert.strictEqual(every.whenSlow, 'skip');
+  assert.strictEqual(every.action.label, 'Skip frames (all videos)');
+  assert.strictEqual(every.action.title, 'Skip frames to keep real-time speed; saved as your default in Settings');
+  assert.strictEqual(skip.text, 'Skipping frames to keep real-time speed with audio. You can show every frame instead, at slower playback.');
+  assert.strictEqual(skip.whenSlow, 'every');
+  assert.strictEqual(skip.action.label, 'Show every frame (all videos)');
+  assert.strictEqual(skip.action.title, 'Slow playback to show every frame; saved as your default in Settings');
+  assert.match(auto.text, /playback is slower to show every frame.*GPU/);
+  assert.strictEqual(auto.action.id, 'setupFfmpeg');
+  assert.match(auto.action.title, /all videos \(about 90 MB\)/);
+  assert.strictEqual(Session.slowNotice('autoEvery').action, null);
+  assert.doesNotMatch(Session.slowNotice('autoEvery').text, /ffmpeg/);
+  assert.match(fast.text, /Fast preview.*while playing.*Paused and stepped frames stay exact/);
+  assert.match(setup.text, /ffmpeg.*GPU.*more smoothly/);
+  assert.strictEqual(setup.action.label, 'Set up ffmpeg');
+  for (const notice of [every, skip, auto, fast, setup]) {
+    assert.deepStrictEqual(notice.settings, { label: 'Settings', id: notice === fast ? 'fastPreviewSettings' : 'whenSlowSettings' });
+    assert.deepStrictEqual(notice.hide, { label: "Don't show again", id: 'hideSlowPlaybackNotice', close: true });
+  }
 });
 
-// ---- 2b. the pixel inspector widget (#pxread, loupe, #pxgrid) ----
+// ---- 1b. the Add-mode callout ----
+
+test('callout: shows next to its control, a button runs, outside pointerdown and the mount end close it', () => {
+  const dom = createDom('<div id="stage"></div><div id="capCallout" class="vpe-pop callout" hidden></div><button id="out"></button>');
+  const said = [];
+  const runs = [];
+  const closed = [];
+  const placed = [];
+  const life = new AbortController();
+  const c = new Ui.Callout({
+    el: dom.$('capCallout'), signal: life.signal, announce: (t) => said.push(t),
+    place: (el) => { placed.push(el.id); return () => placed.push('unplace'); },
+  });
+  c.show({
+    title: 'Adding videos', text: 'Open a video.', onClose: () => closed.push('closed'),
+    action: { label: 'Choose video…', title: 'Pick a video to add', run: () => runs.push('pick'), close: true },
+    secondary: { label: 'Stop adding', run: () => runs.push('stop') },
+  });
+  const el = dom.$('capCallout');
+  assert.strictEqual(c.isOpen(), true);
+  assert.strictEqual(el.getAttribute('aria-labelledby'), 'capCalloutTitle');
+  assert.strictEqual(dom.$('capCalloutTitle').textContent, 'Adding videos');
+  assert.deepStrictEqual(said, ['Adding videos. Open a video.']);
+  assert.deepStrictEqual(placed, ['capCallout']);
+  const [main, second] = el.querySelectorAll('.callout-actions button');
+  second.click();
+  assert.deepStrictEqual(runs, ['stop']);
+  assert.strictEqual(c.isOpen(), true, 'no close: true, stays');
+  main.click();
+  assert.deepStrictEqual(runs, ['stop', 'pick']);
+  assert.strictEqual(c.isOpen(), false);
+  assert.deepStrictEqual(closed, ['closed']);
+  assert.deepStrictEqual(placed, ['capCallout', 'unplace']);
+  c.show({ title: 'T', text: 'x' });
+  el.querySelector('.callout-title').fire('pointerdown');
+  assert.strictEqual(c.isOpen(), true, 'inside: stays');
+  dom.$('out').fire('pointerdown');
+  assert.strictEqual(c.isOpen(), false, 'outside: closes');
+  c.show({ title: 'T', text: 'x', action: { label: 'Go', run: () => runs.push('late') } });
+  const go = el.querySelector('.callout-actions button');
+  life.abort();
+  assert.strictEqual(el.hidden, true, 'the mount end closes it');
+  go.click();
+  assert.deepStrictEqual(runs, ['stop', 'pick'], 'a detached button does nothing');
+  c.show({ title: 'T', text: 'x' });
+  assert.strictEqual(el.hidden, true, 'nothing shows after the end');
+});
+
+// ---- 2. the pixel inspector widget (#pxread, loupe, #pxgrid) ----
 
 /** A 320×180 picture shown at `scale` CSS px per pixel from (40, 20) in a 680×370 stage at (0, 0). */
 function pixelSetup({ scale = 1, read = null, gridAllowed = () => true } = {}) {
   const dom = createDom('<div id="stage"><canvas id="cv"></canvas></div>');
+  dom.win.requestAnimationFrame = (fn) => { fn(); return 1; };
   dom.setRect(dom.$('stage'), { width: 680, height: 370 });
   const reads = [];
   const target = { rect: { left: 40, top: 20, width: 320 * scale, height: 180 * scale }, width: 320, height: 180 };
-  const px = T.createPixelInspector({
-    doc: dom.doc, win: {}, stageEl: dom.$('stage'), getTarget: () => target,
+  const px = new Ui.PixelInspector({
+    stageEl: dom.$('stage'), getTarget: () => target,
     read: read || ((x, y) => { reads.push([x, y]); return { rgb: [1, 2, 255], yuv: { y: 30, u: 240, v: 110, depth: 8 } }; }),
     gridAllowed,
   });
@@ -366,8 +414,7 @@ test('pixel inspector: off until X; the read-out names the pixel under the point
   assert.strictEqual($('pxread').hidden, false);
   const text = px.getState().text;
   assert.match(text, /^x 10 {2}y 5\nRGB 1 2 255 {2}#0102FF\nYUV 30 240 110 {2}8-bit$/);
-  // The layer-3 scenario's pattern (test/vscode/cases/inspect.js).
-  assert.match(text, /x (\d+)\s+y (\d+)[\s\S]*?RGB (\d+) (\d+) (\d+)[\s\S]*?YUV (\d+) (\d+) (\d+)/);
+  assert.match(text, /x (\d+)\s+y (\d+)[\s\S]*?RGB (\d+) (\d+) (\d+)[\s\S]*?YUV (\d+) (\d+) (\d+)/, 'the layer-3 pattern');
   assert.strictEqual($('stage').classList.contains('inspecting'), true);
   move(40 + 640 - 1, 20 + 360 - 1);
   assert.deepStrictEqual(reads.pop(), [319, 179], 'the last pixel');
@@ -386,8 +433,8 @@ test('pixel inspector: off until X; the read-out names the pixel under the point
 });
 
 test('pixel inspector: a block gives the centre pixel; WebCodecs YUV arrives later; no pixel hides', async () => {
-  const block = new Uint8ClampedArray(T.LOUPE_PX * T.LOUPE_PX * 4);
-  const c = ((T.LOUPE_PX >> 1) * T.LOUPE_PX + (T.LOUPE_PX >> 1)) * 4;
+  const block = new Uint8ClampedArray(Ui.LOUPE_PX * Ui.LOUPE_PX * 4);
+  const c = ((Ui.LOUPE_PX >> 1) * Ui.LOUPE_PX + (Ui.LOUPE_PX >> 1)) * 4;
   block.set([200, 100, 50, 255], c);
   let yuv = null;
   let answer = () => ({ block, rot: 90, yuv });
@@ -405,6 +452,26 @@ test('pixel inspector: a block gives the centre pixel; WebCodecs YUV arrives lat
   answer = () => { throw new Error('lost context'); };
   move(40 + 8, 20 + 6);
   assert.strictEqual($('pxread').hidden, true, 'a failing read is no read-out');
+});
+
+test('pixel inspector: a YUV answer after dispose changes nothing; pointer moves after it read nothing', async () => {
+  let resolve;
+  const reads = [];
+  const { $, stage, px, move } = (() => {
+    const s = pixelSetup({ read: (x, y) => { reads.push([x, y]); return { rgb: [1, 2, 3], yuv: new Promise((r) => { resolve = r; }) }; } });
+    return { ...s, stage: s.$('stage') };
+  })();
+  px.setMode('loupe');
+  move(50, 30);
+  const readout = $('pxread');
+  px.dispose();
+  resolve({ y: 9, u: 9, v: 9, depth: 8 });
+  await tick();
+  assert.doesNotMatch(readout.textContent, /YUV/, 'the late answer is dropped');
+  const n = reads.length;
+  move(60, 30);
+  assert.strictEqual(reads.length, n, 'no listener left');
+  assert.strictEqual(stage.classList.contains('inspecting'), false);
 });
 
 test('pixel inspector: the pixel grid from 800 % over the visible picture, not in Compare; dispose removes it', () => {
@@ -427,64 +494,103 @@ test('pixel inspector: the pixel grid from 800 % over the visible picture, not i
   assert.strictEqual($('pxread'), null);
 });
 
+// ---- 3. inspection ----
+
+const NONE = { statsText: null, packetIndex: null, chapters: null, pixelAt: null };
+function inspectSetup(engine, opts = {}) {
+  const dom = createDom('<div id="stage"><pre id="stats" class="stats" hidden></pre></div>');
+  const log = { toasts: [], seeks: [], before: [], copied: [], scopes: [], insp: [], xray: [] };
+  let t = 5;
+  const life = new AbortController();
+  const c = new Ui.InspectionTools({
+    engine: { ...NONE, ...engine },
+    widgets: {
+      scopes: { setMode: (m) => log.scopes.push(m) },
+      inspector: { setMode: (m) => log.insp.push(m) },
+      xray: { show: (p) => log.xray.push(['show', p.length]), hide: () => log.xray.push(['hide']) },
+    },
+    statsEl: dom.$('stats'),
+    signal: life.signal,
+    activeClip: () => 'clipA',
+    time: () => t,
+    toast: (s) => log.toasts.push(s),
+    seek: (x) => { log.seeks.push(x); t = x; },
+    copyText: (text) => log.copied.push(text),
+    beforeInspect: (k) => log.before.push(k),
+    isSingle: () => true,
+    ...opts,
+  });
+  const key = (k, init = {}) => c.handleKey({ key: k, target: init.target || dom.doc.body, getModifierState: () => false, ...init });
+  return { ...dom, c, log, life, key, setT: (x) => { t = x; } };
+}
+const fullEngine = () => ({
+  statsCalls: 0,
+  statsText(id) { this.statsCalls++; return `stats for ${id} #${this.statsCalls}`; },
+  packetIndex: (id) => Promise.resolve([
+    { t: 0, key: true }, { t: 0.04 }, { t: 2, key: true }, { t: 2.04 }, { t: 4, key: true }, { t: 8, key: true },
+  ].map((p) => ({ ...p, id }))),
+  chapters: () => [{ start: 0, title: 'Intro' }, { start: 3, title: 'Middle' }, { start: 10, title: '' }],
+  pixelAt: (id, x, y) => ({ text: `${id} ${x},${y} rgb(1, 2, 3)` }),
+});
+const withThis = (e) => ({ ...e, statsText: e.statsText.bind(e) });
+
 test('inspection: W cycles the four scopes, then off', () => {
-  const { doc, c, log } = inspectSetup(fullEngine());
-  for (let i = 0; i < 5; i++) doc.body.fire('keydown', { key: 'w' });
+  const { c, log, key } = inspectSetup(fullEngine());
+  for (let i = 0; i < 5; i++) assert.strictEqual(key('w'), true);
   assert.deepStrictEqual(log.scopes, ['waveform', 'parade', 'vector', 'histogram', null]);
   assert.deepStrictEqual(log.toasts, ['Luma waveform', 'RGB parade', 'Vectorscope', 'Histogram', 'Scopes off']);
   assert.deepStrictEqual(log.before, ['scopes', 'scopes', 'scopes', 'scopes', 'scopes']);
   assert.strictEqual(c.getState().scopes, null);
-  const e = doc.body.fire('keydown', { key: 'W', shiftKey: true });
-  assert.strictEqual(e.defaultPrevented, false, 'Shift+W is not a scope key');
+  assert.strictEqual(key('W', { shiftKey: true }), false, 'Shift+W is not a scope key');
 });
 
 test('inspection: X cycles loupe, readout, off; a click copies the pixel; X is not the inspector in compare', () => {
-  const { doc, c, log } = inspectSetup(fullEngine());
+  const { c, log, key } = inspectSetup(fullEngine());
   assert.strictEqual(c.pickAt(1, 2), false, 'off: the click is not taken');
-  doc.body.fire('keydown', { key: 'x' });
+  key('x');
   assert.strictEqual(c.getState().inspector, 'loupe');
   assert.strictEqual(c.pickAt(10, 20), true);
-  assert.deepStrictEqual(log.posts, [{ type: 'copyText', text: 'clipA 10,20 rgb(1, 2, 3)' }]);
-  doc.body.fire('keydown', { key: 'X' });
+  assert.deepStrictEqual(log.copied, ['clipA 10,20 rgb(1, 2, 3)'], 'copied through the platform');
+  key('X');
   assert.strictEqual(c.getState().inspector, 'readout');
-  doc.body.fire('keydown', { key: 'x' });
+  key('x');
   assert.deepStrictEqual(log.insp, ['loupe', 'readout', null]);
   assert.deepStrictEqual(log.toasts, ['Pixel inspector: click copies the value (X again: no loupe)', 'Pixel value copied',
     'Pixel inspector without loupe', 'Pixel inspector off']);
   const compare = inspectSetup(fullEngine(), { isSingle: () => false });
-  const e = compare.doc.body.fire('keydown', { key: 'x' });
-  assert.strictEqual(e.defaultPrevented, false);
+  assert.strictEqual(compare.key('x'), false);
   assert.strictEqual(compare.c.getState().inspector, null);
 });
 
-test('inspection: Shift+I stats refresh every 250 ms and stop on toggle and dispose', () => {
-  const engine = fullEngine();
-  const { doc, $, c, timers } = inspectSetup(engine);
-  doc.body.fire('keydown', { key: 'I', shiftKey: true });
+test('inspection: Shift+I stats refresh every 250 ms on the page timers and stop on toggle and the mount end', () => {
+  const engine = withThis(fullEngine());
+  const { $, c, timers, key, life } = inspectSetup(engine);
+  key('I', { shiftKey: true });
   assert.strictEqual($('stats').hidden, false);
   assert.strictEqual($('stats').textContent, 'stats for clipA #1', 'drawn at once');
   const live = timers.filter(Boolean);
   assert.strictEqual(live.length, 1);
-  assert.strictEqual(live[0].ms, T.STATS_MS);
+  assert.strictEqual(live[0].ms, Ui.STATS_MS);
   live[0].fn();
   assert.strictEqual($('stats').textContent, 'stats for clipA #2');
-  doc.body.fire('keydown', { key: 'I', shiftKey: true });
+  key('I', { shiftKey: true });
   assert.strictEqual($('stats').hidden, true);
   assert.strictEqual(timers.filter(Boolean).length, 0, 'timer cleared');
   c.toggleStats(true);
   assert.strictEqual(timers.filter(Boolean).length, 1);
-  engine.statsText = () => { throw new Error('gone'); };
   c.refresh();
-  assert.strictEqual($('stats').textContent, 'stats: gone');
-  c.dispose();
-  assert.strictEqual(timers.filter(Boolean).length, 0, 'dispose clears the timer');
-  const after = doc.body.fire('keydown', { key: 'w' });
-  assert.strictEqual(after.defaultPrevented, false, 'dispose removes the key listener');
+  life.abort();
+  assert.strictEqual(timers.filter(Boolean).length, 0, 'the mount end clears the timer');
+  assert.strictEqual(key('w'), false, 'ended: no keys');
+  const failing = inspectSetup({ statsText: () => { throw new Error('gone'); } });
+  failing.c.toggleStats(true);
+  assert.strictEqual(failing.$('stats').textContent, 'stats: gone');
+  failing.life.abort();
 });
 
 test('inspection: Shift+X X-ray, { } keyframes, PageUp / PageDown chapters', async () => {
-  const { doc, c, log, setT } = inspectSetup(fullEngine());
-  doc.body.fire('keydown', { key: 'X', shiftKey: true });
+  const { doc, c, log, setT, key } = inspectSetup(fullEngine());
+  key('X', { shiftKey: true });
   await tick();
   assert.strictEqual(c.getState().xray, true);
   assert.deepStrictEqual(log.xray, [['show', 6]]);
@@ -492,7 +598,7 @@ test('inspection: Shift+X X-ray, { } keyframes, PageUp / PageDown chapters', asy
   setT(2.5);
   await c.stepKey(1);
   assert.deepStrictEqual(log.seeks, [4]);
-  doc.body.fire('keydown', { key: '{' });
+  key('{');
   await tick(); await tick();
   assert.deepStrictEqual(log.seeks, [4, 2]);
   setT(8);
@@ -501,13 +607,12 @@ test('inspection: Shift+X X-ray, { } keyframes, PageUp / PageDown chapters', asy
   setT(0);
   await c.stepKey(-1);
   assert.strictEqual(log.toasts.at(-1), 'No earlier keyframe');
-  // Chapters: forward from 0.5 → Middle; back from 3.5 (near its start) → Intro; back from 0.5 → Start.
   setT(0.5);
-  doc.body.fire('keydown', { key: 'PageDown' });
+  key('PageDown');
   assert.strictEqual(log.seeks.at(-1), 3);
   assert.strictEqual(log.toasts.at(-1), 'Chapter 2: Middle');
   setT(3.5);
-  doc.body.fire('keydown', { key: 'PageUp' });
+  key('PageUp');
   assert.strictEqual(log.seeks.at(-1), 0);
   assert.strictEqual(log.toasts.at(-1), 'Chapter 1: Intro');
   setT(5);
@@ -518,29 +623,26 @@ test('inspection: Shift+X X-ray, { } keyframes, PageUp / PageDown chapters', asy
   setT(0.5);
   c.stepChapter(-1);
   assert.strictEqual(log.toasts.at(-1), 'Start');
-  doc.body.fire('keydown', { key: 'X', shiftKey: true });
+  key('X', { shiftKey: true });
   assert.deepStrictEqual(log.xray.at(-1), ['hide']);
   assert.strictEqual(log.toasts.at(-1), 'Codec X-ray off');
-  // Ctrl / Meta / typing are not tool keys.
-  assert.strictEqual(doc.body.fire('keydown', { key: '}', ctrlKey: true }).defaultPrevented, false);
+  assert.strictEqual(key('}', { ctrlKey: true }), false, 'Ctrl is not a tool key');
   const input = doc.createElement('input');
   doc.body.appendChild(input);
-  assert.strictEqual(input.fire('keydown', { key: 'w' }).defaultPrevented, false);
-  // AltGr types { } on many layouts: still the keyframe key.
-  const altGr = doc.body.fire('keydown', { key: '}', ctrlKey: true, altKey: true, getModifierState: (k) => k === 'AltGraph' });
-  assert.strictEqual(altGr.defaultPrevented, true);
+  assert.strictEqual(key('w', { target: input }), false, 'typing is not a tool key');
+  assert.strictEqual(key('}', { ctrlKey: true, altKey: true, getModifierState: (k) => k === 'AltGraph' }), true,
+    'AltGr types { } on many layouts: still the keyframe key');
 });
 
 test('inspection: Esc closes inspector, then scopes, then X-ray', async () => {
-  const { doc, c } = inspectSetup(fullEngine());
+  const { c, key } = inspectSetup(fullEngine());
   c.cycleScopes();
   c.cycleInspector();
   await c.toggleXray(true);
   c.toggleStats(true);
   assert.strictEqual(c.handleEscape(), true);
   assert.deepStrictEqual(c.getState(), { scopes: 'waveform', inspector: null, stats: true, xray: true });
-  const e = doc.body.fire('keydown', { key: 'Escape' });
-  assert.strictEqual(e.defaultPrevented, true);
+  assert.strictEqual(key('Escape'), true);
   assert.deepStrictEqual(c.getState(), { scopes: null, inspector: null, stats: true, xray: true });
   assert.strictEqual(c.handleEscape(), true);
   assert.deepStrictEqual(c.getState(), { scopes: null, inspector: null, stats: true, xray: false });
@@ -548,19 +650,18 @@ test('inspection: Esc closes inspector, then scopes, then X-ray', async () => {
   assert.strictEqual(c.isAnyOpen(), true);
   c.toggleStats(false);
   assert.strictEqual(c.isAnyOpen(), false);
-  c.dispose();
 });
 
 test('inspection: an engine without the optional hooks says so and never throws', async () => {
-  const { doc, $, c, log, timers } = inspectSetup({}, { widgets: {} });
-  doc.body.fire('keydown', { key: 'I', shiftKey: true });
+  const { $, c, log, timers, key } = inspectSetup({}, { widgets: {} });
+  key('I', { shiftKey: true });
   assert.strictEqual(c.getState().stats, false);
   assert.strictEqual(timers.filter(Boolean).length, 0);
-  doc.body.fire('keydown', { key: 'X', shiftKey: true });
+  key('X', { shiftKey: true });
   assert.strictEqual(c.getState().xray, false);
   await c.stepKey(1);
   c.stepChapter(-1);
-  c.cycleScopes(); // no scopes widget: the state still cycles
+  c.cycleScopes();
   c.cycleInspector();
   c.pickAt(1, 1);
   assert.deepStrictEqual(log.toasts, [
@@ -573,16 +674,10 @@ test('inspection: an engine without the optional hooks says so and never throws'
     'Pixel values are not available for this video',
   ]);
   assert.strictEqual($('stats').hidden, true, 'the given element is untouched');
-  assert.ok(doc.querySelector('pre.stats'), 'a stats element exists');
-  // A packet index that fails: no keyframe index; null engine: no crash.
   const bad = inspectSetup({ packetIndex: () => Promise.reject(new Error('x')), chapters: () => { throw new Error('y'); } });
   await bad.c.stepKey(1);
   bad.c.stepChapter(1);
   assert.deepStrictEqual(bad.log.toasts, ['No keyframe index for this file', 'No chapters in this file']);
-  const none = inspectSetup(null);
-  none.c.toggleStats(true);
-  await none.c.toggleXray(true);
-  assert.strictEqual(none.c.isAnyOpen(), false);
 });
 
 test('inspection: refresh with a new clip reads the packet index again', async () => {
@@ -599,19 +694,17 @@ test('inspection: refresh with a new clip reads the packet index again', async (
 });
 
 test('inspection: a late packet index for the previous clip neither replaces nor seeks the new one', async () => {
-  /** One deferred packetIndex answer per call, resolved by the test in any order. */
   const pending = [];
   const engine = { packetIndex: (id) => new Promise((resolve, reject) => pending.push({ id, resolve, reject })) };
   let active = 'clipA';
-  const { c, log } = inspectSetup(engine, { getActiveClip: () => active });
-  const stepA = c.stepKey(1); // t = 5: asks clip A for its index
+  const { c, log, life } = inspectSetup(engine, { activeClip: () => active });
+  const stepA = c.stepKey(1);
   await tick();
   active = 'clipB';
   c.refresh({ clipChanged: true });
   const stepB = c.stepKey(1);
   await tick();
   assert.deepStrictEqual(pending.map((p) => p.id), ['clipA', 'clipB'], 'each clip asks for its own index');
-  // B answers first, then A, late.
   pending[1].resolve([{ t: 7, key: true }]);
   await stepB;
   assert.deepStrictEqual(log.seeks, [7], 'B steps to its next keyframe');
@@ -619,26 +712,23 @@ test('inspection: a late packet index for the previous clip neither replaces nor
   await stepA;
   assert.deepStrictEqual(log.seeks, [7], 'A\'s late answer does not seek B');
   assert.deepStrictEqual(log.toasts.filter((x) => /keyframe/i.test(x)), [], 'nor toasts about it');
-  // B's index stays cached: the next step uses it without asking again.
   await c.stepKey(-1);
   assert.deepStrictEqual([pending.length, log.seeks], [2, [7]], 'B\'s index is kept (no earlier keyframe than 7: no seek)');
   assert.ok(log.toasts.includes('No earlier keyframe'));
 
-  // A late failure after a clip change is dropped too; a request still out when the page goes answers nobody.
   active = 'clipC';
   c.refresh({ clipChanged: true });
   const stepC = c.stepKey(1);
   await tick();
-  c.dispose();
+  life.abort();
   pending[2].resolve([{ t: 8, key: true }]);
   await stepC;
-  assert.deepStrictEqual(log.seeks, [7], 'disposed: no seek');
+  assert.deepStrictEqual(log.seeks, [7], 'the mount ended: no seek');
 
-  // Compare can switch the active tile without a refresh: the cached index of another clip is not used.
   const pend2 = [];
   const eng2 = { packetIndex: (id) => new Promise((resolve) => pend2.push({ id, resolve })) };
   let act2 = 'clipA';
-  const s2 = inspectSetup(eng2, { getActiveClip: () => act2 });
+  const s2 = inspectSetup(eng2, { activeClip: () => act2 });
   const a1 = s2.c.stepKey(1);
   await tick();
   pend2[0].resolve([{ t: 6, key: true }]);
@@ -650,7 +740,6 @@ test('inspection: a late packet index for the previous clip neither replaces nor
   pend2[1].resolve([{ t: 9, key: true }]);
   await b1;
   assert.deepStrictEqual(s2.log.seeks, [6, 9]);
-  // A request that went stale by a tile switch (same generation) lets go: back on that tile, it asks again.
   act2 = 'clipC';
   const c1 = s2.c.stepKey(1);
   await tick();
@@ -664,140 +753,185 @@ test('inspection: a late packet index for the previous clip neither replaces nor
   pend2[3].resolve([{ t: 30, key: true }]);
   await c2;
   assert.deepStrictEqual(s2.log.seeks.slice(-1), [30]);
-  s2.c.dispose();
+  s2.life.abort();
 });
 
-// ---- 4. frame export ----
+// ---- 4. frame capture through the platform's files and clipboard ----
 
 function exportSetup(opts = {}) {
   const dom = createDom('<div id="stage"></div>');
-  const log = { posts: [], toasts: [], pauses: 0, before: [], written: [], refused: [] };
-  const ctx = { clipId: 'clipA', frame: 41, t: 1.64, fps: 25, page: 'p1' };
+  const log = { toasts: [], pauses: 0, before: [], written: [], refused: [] };
+  const ctx = { clipId: 'clipA', frame: 41, t: 1.64, fps: 25 };
   const png = new Uint8Array([137, 80, 78, 71]);
   const engine = {
     snapshot: async () => new Blob([png], { type: 'image/png' }),
     showFrame: async (_id, k) => { ctx.frame = k; return k; },
   };
   class ClipboardItem { constructor(items) { this.items = items; } }
-  dom.win.ClipboardItem = ClipboardItem;
-  dom.win.navigator = { clipboard: { write: async (items) => { log.written.push(items); } } };
+  const clipWin = { ClipboardItem, navigator: { clipboard: { write: async (items) => { log.written.push(items); } } } };
+  const platform = createFakePlatform({ clipboard: new Session.BrowserImageClipboard(clipWin) });
   const range = { exportRange: { a: 1, b: 5 }, clipRange: { a: 0.1, b: 2 }, ffmpegRange: null };
-  const x = T.createFrameExportController({
-    win: dom.win, engine, host: { postMessage: (m) => log.posts.push(m) },
-    getContext: () => ({ ...ctx }),
-    onToast: (s) => log.toasts.push(s), onPause: () => { log.pauses++; }, onBeforeSnapshot: (w) => log.before.push(w),
-    getRange: (k) => range[k], onRefuse: (r) => log.refused.push(r),
+  let tiles = ['clipA', 'clipB'];
+  const life = new AbortController();
+  const x = new Ui.FrameCapture({
+    engine, files: platform.files, clipboard: platform.clipboard, events: platform, signal: life.signal, timers: dom.win,
+    context: () => ({ ...ctx }),
+    tiles: () => tiles,
+    toast: (s) => log.toasts.push(s), pause: () => { log.pauses++; }, beforeSnapshot: (w) => log.before.push(w),
+    range: (k) => range[k], refuse: (r) => log.refused.push(r),
     ...opts,
   });
-  return { ...dom, x, log, ctx, engine, png, range };
+  return {
+    ...dom, x, log, ctx, engine, png, range, platform, life, clipWin, posts: platform.log,
+    setTiles: (t) => { tiles = t; },
+  };
 }
 
-test('export: saveFrame pauses and posts the frame taken before the await', async () => {
-  const { x, log, ctx, engine, png } = exportSetup();
+test('capture: saveFrame pauses and saves the frame taken before the await', async () => {
+  const { x, log, ctx, engine, png, posts } = exportSetup();
   engine.snapshot = async () => { const b = new Blob([png]); ctx.frame = 41; return b; };
   assert.strictEqual(await x.saveFrame(), true);
   assert.strictEqual(log.pauses, 1);
   assert.deepStrictEqual(log.before, ['save']);
-  assert.strictEqual(log.posts.length, 1);
-  const m = log.posts[0];
+  assert.strictEqual(posts.length, 1);
+  const m = posts[0];
   assert.strictEqual(m.type, 'saveFrame');
   assert.strictEqual(m.frame, 41);
-  assert.strictEqual(m.page, 'p1');
   assert.deepStrictEqual([...m.data], [...png]);
-  // The frame changed while the snapshot was taken: cancelled.
   engine.snapshot = async () => { ctx.frame = 42; return png; };
   assert.strictEqual(await x.saveFrame(), false);
   assert.strictEqual(log.toasts.at(-1), 'Save cancelled: the frame changed');
-  // No picture, no snapshot hook.
   engine.snapshot = async () => null;
   assert.strictEqual(await x.saveFrame(), false);
-  delete engine.snapshot;
-  assert.strictEqual(await x.saveFrame(), false);
-  assert.strictEqual(log.toasts.at(-1), 'Frames cannot be saved from this video');
-  assert.strictEqual(log.posts.length, 1);
+  const none = exportSetup({ engine: { snapshot: null, showFrame: null } });
+  assert.strictEqual(await none.x.saveFrame(), false);
+  assert.strictEqual(none.log.toasts.at(-1), 'Frames cannot be saved from this video');
+  assert.strictEqual(posts.length, 1);
 });
 
-test('export: copyFrame writes a PNG ClipboardItem; View / transcoded wording', async () => {
+test('capture: copyFrame writes a PNG ClipboardItem; View / transcoded wording', async () => {
   const s = exportSetup();
   assert.strictEqual(await s.x.copyFrame(), true);
   assert.strictEqual(s.log.written.length, 1);
   const item = s.log.written[0][0];
   assert.ok(item.items['image/png'] instanceof Blob);
+  assert.strictEqual(item.items['image/png'].type, 'image/png');
   assert.strictEqual(s.log.toasts.at(-1), 'Frame copied');
-  assert.strictEqual(s.log.posts.length, 0, 'nothing for the host');
-  const v = exportSetup({ getContext: () => ({ clipId: 0, frame: 1, t: 0, compare: true }) });
+  assert.strictEqual(s.posts.length, 0, 'nothing for the host');
+  const v = exportSetup({ context: () => ({ clipId: 'clipA', frame: 1, t: 0, compare: true }) });
   await v.x.copyFrame();
   assert.strictEqual(v.log.toasts.at(-1), 'View copied');
-  const tr = exportSetup({ getContext: () => ({ clipId: 0, frame: 1, t: 0, transcoded: true }) });
-  tr.engine.snapshot = async () => tr.png; // raw bytes are wrapped in a Blob
+  const tr = exportSetup({ context: () => ({ clipId: 'clipA', frame: 1, t: 0, transcoded: true }) });
+  tr.engine.snapshot = async () => tr.png;
   await tr.x.copyFrame();
   assert.strictEqual(tr.log.toasts.at(-1), 'Frame copied with transcoded pixels. For the original, see About.');
 });
 
-test('export: copyFrame falls back to saving when the clipboard refuses; cancels when the frame changes', async () => {
+test('capture: copyFrame falls back to saving when the clipboard refuses or is absent; cancels when the frame changes', async () => {
   const s = exportSetup();
-  s.win.navigator.clipboard.write = async () => { throw new Error('NotAllowedError'); };
+  s.clipWin.navigator.clipboard.write = async () => { throw new Error('NotAllowedError'); };
   assert.strictEqual(await s.x.copyFrame(), true);
   assert.deepStrictEqual(s.log.toasts, ['Copy not allowed here; saving instead']);
-  assert.strictEqual(s.log.posts.length, 1);
-  assert.strictEqual(s.log.posts[0].type, 'saveFrame');
+  assert.strictEqual(s.posts.length, 1);
+  assert.strictEqual(s.posts[0].type, 'saveFrame');
   assert.strictEqual(s.log.pauses, 2);
-  const noClip = exportSetup();
-  delete noClip.win.navigator;
-  await noClip.x.copyFrame();
-  assert.strictEqual(noClip.log.posts[0].type, 'saveFrame', 'no clipboard API: saved');
+  const noApi = exportSetup();
+  delete noApi.clipWin.navigator;
+  await noApi.x.copyFrame();
+  assert.strictEqual(noApi.posts[0].type, 'saveFrame', 'the browser took the clipboard away: saved');
+  const noPort = exportSetup({ clipboard: null });
+  await noPort.x.copyFrame();
+  assert.strictEqual(noPort.posts[0].type, 'saveFrame', 'a platform without a clipboard: saved');
   const moved = exportSetup();
   moved.engine.snapshot = async () => { moved.ctx.frame = 99; return moved.png; };
   assert.strictEqual(await moved.x.copyFrame(), false);
   assert.deepStrictEqual(moved.log.toasts, ['Copy cancelled: the frame changed']);
   assert.strictEqual(moved.log.written.length, 0);
-  assert.strictEqual(moved.log.posts.length, 0);
+  assert.strictEqual(moved.posts.length, 0);
 });
 
-test('export: copyTimestamp and copyLink', () => {
-  const { x, log, ctx } = exportSetup();
+test('capture: a clip replaced while its picture is taken cancels the save; the mount end drops it quietly', async () => {
+  const s = exportSetup();
+  // The page renders each tab change (player-ui.js render → syncClips): clipA leaves and a new clipA comes back.
+  s.engine.snapshot = async () => { s.setTiles(['clipB']); s.x.syncClips(); s.setTiles(['clipA', 'clipB']); return s.png; };
+  assert.strictEqual(await s.x.saveFrame(), false, 'another video under the same id');
+  assert.deepStrictEqual(s.log.toasts, ['Save cancelled: the frame changed']);
+  assert.strictEqual(s.posts.length, 0);
+  let release;
+  s.engine.snapshot = () => new Promise((r) => { release = r; });
+  const pending = s.x.copyFrame();
+  await tick();
+  s.life.abort();
+  release(s.png);
+  assert.strictEqual(await pending, false);
+  assert.strictEqual(s.posts.length, 0, 'nothing saved');
+  assert.strictEqual(s.log.written.length, 0, 'nothing copied');
+  assert.deepStrictEqual(s.log.toasts, ['Save cancelled: the frame changed'], 'no toast after the end');
+});
+
+test('capture: copyTimestamp and copyLink', () => {
+  const { x, log, ctx, posts } = exportSetup();
   ctx.t = 75.5;
   x.copyTimestamp();
-  assert.deepStrictEqual(log.posts.at(-1), { type: 'copyText', text: '1:15.500' });
+  assert.deepStrictEqual(posts.at(-1), { type: 'copyText', text: '1:15.500' });
   assert.strictEqual(log.toasts.at(-1), 'Timestamp copied');
-  assert.strictEqual(T.fmtStamp(0.0004), '0:00.000');
-  assert.strictEqual(T.fmtStamp(3723.0456), '1:02:03.046');
+  assert.strictEqual(Ui.fmtStamp(0.0004), '0:00.000');
+  assert.strictEqual(Ui.fmtStamp(3723.0456), '1:02:03.046');
   x.copyLink();
-  assert.deepStrictEqual(log.posts.at(-1), { type: 'copyLink', frame: 42, t: 1.66, page: 'p1' });
-  const noFps = exportSetup({ getContext: () => ({ frame: 3, t: 0.123456 }) });
+  assert.deepStrictEqual(posts.at(-1), { type: 'copyLink', frame: 42, t: 1.66 });
+  const noFps = exportSetup({ context: () => ({ clipId: 'clipA', frame: 3, t: 0.123456 }) });
   noFps.x.copyLink();
-  assert.deepStrictEqual(noFps.log.posts[0], { type: 'copyLink', frame: 4, t: 0.1235 });
-  const none = exportSetup({ getContext: () => null });
+  assert.deepStrictEqual(noFps.posts[0], { type: 'copyLink', frame: 4, t: 0.1235 });
+  const none = exportSetup({ context: () => null });
   assert.strictEqual(none.x.copyTimestamp(), false);
   assert.strictEqual(none.x.copyLink(), false);
 });
 
-test('export: exportAb kinds, empty range, refused clip, abQuery', () => {
-  const { x, log, range } = exportSetup();
+test('capture: exportAb kinds, empty range, refused clip, the host\'s abQuery', () => {
+  const { x, log, range, platform, posts } = exportSetup();
   assert.strictEqual(x.exportAb('exportRange'), true);
-  assert.deepStrictEqual(log.posts.at(-1), { type: 'exportRange', range: { a: 1, b: 5 }, page: 'p1' });
+  assert.deepStrictEqual(posts.at(-1), { type: 'exportRange', range: { a: 1, b: 5 } });
   assert.strictEqual(x.exportAb('ffmpegRange'), false);
   assert.strictEqual(log.toasts.at(-1), 'Set an A–B range first (A, B)');
   range.clipRange = { a: 0, b: 1, native: true };
   assert.strictEqual(x.exportAb('clipRange'), false);
   assert.deepStrictEqual(log.refused, [range.clipRange]);
-  // The host asks: an empty range still goes back so the host can prompt.
-  assert.strictEqual(x.onHostMessage({ type: 'abQuery', then: 'ffmpeg' }), true);
-  assert.deepStrictEqual(log.posts.at(-1), { type: 'ffmpegRange', range: null, page: 'p1' });
+  platform.fire({ type: 'abQuery', then: 'ffmpegRange' });
+  assert.deepStrictEqual(posts.at(-1), { type: 'ffmpegRange', range: null }, 'the host asked: an empty range still goes back');
   range.clipRange = { a: 0, b: 1 };
-  x.onHostMessage({ type: 'abQuery', then: 'clip' });
-  assert.strictEqual(log.posts.at(-1).type, 'clipRange');
-  x.onHostMessage({ type: 'abQuery' });
-  assert.strictEqual(log.posts.at(-1).type, 'exportRange');
-  assert.strictEqual(x.onHostMessage({ type: 'exportEnd' }), true);
-  assert.strictEqual(x.onHostMessage({ type: 'nope' }), false);
+  platform.fire({ type: 'abQuery', then: 'clipRange' });
+  assert.strictEqual(posts.at(-1).type, 'clipRange');
+});
+
+test('capture: the VS Code platform decodes abQuery, exportGrab and exportEnd for it', () => {
+  const sent = [];
+  const events = [];
+  const platform = new Session.VsCodePagePlatform({ port: { post: (m) => sent.push(m) }, timers: { setTimeout, clearTimeout } });
+  platform.subscribe((e) => events.push(e));
+  assert.strictEqual(platform.receive({ type: 'abQuery', then: 'clip' }), true);
+  assert.strictEqual(platform.receive({ type: 'abQuery', then: 'ffmpeg' }), true);
+  assert.strictEqual(platform.receive({ type: 'abQuery' }), true);
+  assert.strictEqual(platform.receive({ type: 'exportGrab', id: 3, frame: 7 }), true);
+  assert.strictEqual(platform.receive({ type: 'exportGrab', id: 4, frame: 8, clipId: 'b' }), true);
+  assert.strictEqual(platform.receive({ type: 'exportGrab', id: 'x', frame: 8 }), true, 'a malformed grab is taken and dropped');
+  assert.strictEqual(platform.receive({ type: 'exportEnd' }), true);
+  assert.deepStrictEqual(events, [
+    { type: 'abQuery', then: 'clipRange' }, { type: 'abQuery', then: 'ffmpegRange' }, { type: 'abQuery', then: 'exportRange' },
+    { type: 'exportGrab', id: 3, frame: 7, clipId: null }, { type: 'exportGrab', id: 4, frame: 8, clipId: 'b' },
+  ]);
+  platform.files.answerFrame({ id: 3, frame: 7, error: 'x' });
+  platform.files.copyLink(null);
+  platform.files.saveShownFrame('b');
+  assert.deepStrictEqual(sent, [
+    { type: 'exportFrame', id: 3, frame: 7, error: 'x' }, { type: 'copyLink' }, { type: 'saveFrame', clipId: 'b' },
+  ]);
+  assert.strictEqual(platform.clipboard, null, 'no window: no clipboard');
+  platform.dispose();
 });
 
 test('A-B marks: captureAbMark takes each tile\'s own picture time; compareClipRanges falls back to the offsets', () => {
-  // The clock A (offset 0) holds its 0.96 s picture at the 1.00 s slot of a variable-rate file; B (+2 frames at 25 fps)
-  // shows 1.08 s; C is still seeking (2 frames away).
   const mk = (shownRel, markRel, synthetic = false) => ({ shownRel, markRel, synthetic, fps: 25 });
-  const cap = T.captureAbMark({
+  const cap = Session.captureAbMark({
     clockId: 'A',
     tiles: [
       { clipId: 'A', offset: 0, fps: 25, mark: mk(1.0, 0.96) },
@@ -810,12 +944,10 @@ test('A-B marks: captureAbMark takes each tile\'s own picture time; compareClipR
   assert.strictEqual(cap.pts, 0.96, 'the clock\'s own picture time is the mark');
   assert.strictEqual(cap.synthetic, false);
   assert.deepStrictEqual(cap.tiles, { A: { rel: 0.96, synthetic: false }, B: { rel: 1.08, synthetic: false }, C: null, D: null });
-  assert.strictEqual(T.captureAbMark({ clockId: 'A', tiles: [{ clipId: 'A', offset: 0, fps: 25, mark: null }] }), null);
-  // A clock offset moves the mark onto the shared timeline.
-  const off = T.captureAbMark({ clockId: 'B', tiles: [{ clipId: 'B', offset: 0.5, fps: 25, mark: mk(2, 2, true) }] });
+  assert.strictEqual(Session.captureAbMark({ clockId: 'A', tiles: [{ clipId: 'A', offset: 0, fps: 25, mark: null }] }), null);
+  const off = Session.captureAbMark({ clockId: 'B', tiles: [{ clipId: 'B', offset: 0.5, fps: 25, mark: mk(2, 2, true) }] });
   assert.deepStrictEqual([off.t, off.pts, off.synthetic], [1.5, 1.5, true]);
-
-  const ranges = T.compareClipRanges({
+  const ranges = Session.compareClipRanges({
     a: 1.6, b: 2.76, clockId: 'A',
     tiles: [
       { clipId: 'A', offset: 0, fps: 25, atA: { rel: 1.6, synthetic: false }, atB: { rel: 2.76, synthetic: false } },
@@ -828,92 +960,114 @@ test('A-B marks: captureAbMark takes each tile\'s own picture time; compareClipR
     { clipId: 'B', range: { a: 1.6 + 0.08, b: 2.76 + 0.08, early: 0.02 } },
     { clipId: 'C', range: { a: 1.6, b: 2.76, early: 0.02, native: true } },
   ]);
-  const syn = T.compareClipRanges({ a: 0, b: 1, synthetic: true, clockId: 'A', tiles: [{ clipId: 'A', offset: 0, fps: 25 }] });
+  const syn = Session.compareClipRanges({ a: 0, b: 1, synthetic: true, clockId: 'A', tiles: [{ clipId: 'A', offset: 0, fps: 25 }] });
   assert.deepStrictEqual(syn, [{ clipId: 'A', range: { a: 0, b: 1, early: 0, native: true } }]);
 });
 
-test('export: Compare posts one clip range per tile (no page-side refusal: the host weighs every tile)', () => {
+test('capture: Compare sends one clip range per tile (no page-side refusal: the host weighs every tile)', () => {
   const ranges = [{ clipId: 'clipB', range: { a: 0.08, b: 1.08, early: 0.02, native: true } }, { clipId: 'clipA', range: { a: 0, b: 1, early: 0 } }];
   let give = ranges;
-  const { x, log, ctx } = exportSetup({ getClipRanges: () => give });
+  const { x, log, ctx, posts } = exportSetup({ clipRanges: () => give });
   assert.strictEqual(x.exportAb('clipRange'), true);
-  const m = log.posts.at(-1);
+  const m = posts.at(-1);
   assert.strictEqual(m.type, 'clipRange');
   assert.deepStrictEqual(m.ranges, ranges);
   assert.deepStrictEqual(m.range, ranges.find((r) => r.clipId === ctx.clipId).range, 'range: the clock tile\'s');
   assert.deepStrictEqual(log.refused, [], 'one synthetic tile does not refuse the export');
-  // One video (null): the single range as before.
   give = null;
   assert.strictEqual(x.exportAb('clipRange'), true);
-  assert.deepStrictEqual(log.posts.at(-1), { type: 'clipRange', range: { a: 0.1, b: 2 }, page: 'p1' });
+  assert.deepStrictEqual(posts.at(-1), { type: 'clipRange', range: { a: 0.1, b: 2 } });
   assert.strictEqual(x.exportAb('exportRange'), true, 'the frame export never reads the clip ranges');
-  assert.strictEqual(log.posts.at(-1).ranges, undefined);
+  assert.strictEqual(posts.at(-1).ranges, undefined);
 });
 
-test('export: exportGrab shows each frame in order and posts exportFrame; errors are posted', async () => {
-  const { x, log, engine, png } = exportSetup();
+test('capture: exportGrab shows each frame in order and answers exportFrame; errors are answered', async () => {
+  const { x, log, engine, png, platform, posts } = exportSetup();
   const order = [];
-  engine.showFrame = async (_id, k) => { order.push(k); return k === 7 ? 8 : k; }; // VFR: lands on a neighbour
-  x.onHostMessage({ type: 'exportGrab', page: 'p1', id: 'r1', frame: 3 });
-  x.onHostMessage({ type: 'exportGrab', page: 'p1', id: 'r1', frame: 7 });
-  x.onHostMessage({ type: 'exportGrab', page: 'other', id: 'r1', frame: 9 });
+  engine.showFrame = async (_id, k) => { order.push(k); return k === 7 ? 8 : k; };
+  platform.fire({ type: 'exportGrab', id: 1, frame: 3, clipId: null });
+  platform.fire({ type: 'exportGrab', id: 1, frame: 7, clipId: null });
   await x.idle();
-  assert.deepStrictEqual(order, [3, 7], 'another page: ignored');
-  assert.deepStrictEqual(log.posts.map((m) => [m.type, m.id, m.frame, m.page]), [['exportFrame', 'r1', 3, 'p1'], ['exportFrame', 'r1', 8, 'p1']]);
-  assert.deepStrictEqual([...log.posts[0].data], [...png]);
+  assert.deepStrictEqual(order, [3, 7]);
+  assert.deepStrictEqual(posts.map((m) => [m.type, m.id, m.frame]), [['exportFrame', 1, 3], ['exportFrame', 1, 8]]);
+  assert.deepStrictEqual([...posts[0].data], [...png]);
   assert.ok(log.pauses >= 2);
   assert.deepStrictEqual(log.before, ['export', 'export']);
   engine.showFrame = async () => null;
-  x.exportGrab('r2', 4);
+  x.exportGrab(2, 4);
   await x.idle();
-  assert.deepStrictEqual(log.posts.at(-1), { type: 'exportFrame', id: 'r2', frame: 4, error: 'frame 5 did not show', page: 'p1' });
+  assert.deepStrictEqual(posts.at(-1), { type: 'exportFrame', id: 2, frame: 4, error: 'frame 5 did not show' });
   engine.showFrame = async (_id, k) => k;
   engine.snapshot = async () => null;
-  x.exportGrab('r3', 1);
+  x.exportGrab(3, 1);
   await x.idle();
-  assert.strictEqual(log.posts.at(-1).error, 'no picture');
-  delete engine.showFrame;
-  x.exportGrab('r4', 1);
-  await x.idle();
-  assert.strictEqual(log.posts.at(-1).error, 'cannot show frames');
+  assert.strictEqual(posts.at(-1).error, 'no picture');
+  const noShow = exportSetup({ engine: { snapshot: engine.snapshot, showFrame: null } });
+  noShow.x.exportGrab(4, 1);
+  await noShow.x.idle();
+  assert.strictEqual(noShow.posts.at(-1).error, 'cannot show frames');
 });
 
-test('export: a frame that never shows times out after 20 s; cancel and dispose abort quietly', async () => {
-  const { x, log, engine, timers } = exportSetup();
-  engine.showFrame = () => new Promise(() => {}); // never settles
-  x.exportGrab('r1', 5);
+test('capture: a grab names its clip; a clip the tab no longer shows, or one replaced meanwhile, answers an error', async () => {
+  const { x, engine, posts, setTiles, ctx } = exportSetup({
+    context: (id) => ({ ...ctxOf(id) }),
+  });
+  function ctxOf(id) { return { clipId: id || 'clipA', frame: 0, t: 0, fps: 25 }; }
+  const shown = [];
+  engine.showFrame = async (id, k) => { shown.push(id); return k; };
+  engine.snapshot = async (id) => new Uint8Array([id === 'clipB' ? 66 : 65]);
+  x.exportGrab(1, 2, 'clipB');
+  await x.idle();
+  assert.deepStrictEqual(shown, ['clipB'], 'the named tile is shown, not the clock tile');
+  assert.deepStrictEqual([...posts.at(-1).data], [66]);
+  x.exportGrab(2, 2, 'clipZ');
+  await x.idle();
+  assert.deepStrictEqual(posts.at(-1), { type: 'exportFrame', id: 2, frame: 2, error: Ui.STALE_GRAB }, 'not in the tab: no other clip\'s picture');
+  engine.showFrame = async (id, k) => { setTiles(['clipA', 'clipC']); return k; };
+  x.exportGrab(3, 2, 'clipB');
+  await x.idle();
+  assert.deepStrictEqual(posts.at(-1), { type: 'exportFrame', id: 3, frame: 2, error: Ui.STALE_GRAB }, 'replaced while it showed');
+  assert.strictEqual(ctx.clipId, 'clipA');
+});
+
+test('capture: a frame that never shows times out after 20 s; cancel and the mount end abort quietly', async () => {
+  const { x, engine, timers, platform, posts, life } = exportSetup();
+  engine.showFrame = () => new Promise(() => {});
+  x.exportGrab(1, 5);
   await tick();
-  const timeout = timers.filter(Boolean).find((t) => t.ms === T.EXPORT_FRAME_TIMEOUT_MS);
-  assert.ok(timeout, '20 s timer armed');
+  const timeout = timers.filter(Boolean).find((t) => t.ms === Ui.EXPORT_FRAME_TIMEOUT_MS);
+  assert.ok(timeout, '20 s timer armed on the page timers');
   timeout.fn();
   await x.idle();
-  assert.deepStrictEqual(log.posts, [{ type: 'exportFrame', id: 'r1', frame: 5, error: 'frame 6 did not show', page: 'p1' }]);
-  // Cancel while waiting: nothing is posted, and later grabs still work.
+  assert.deepStrictEqual(posts, [{ type: 'exportFrame', id: 1, frame: 5, error: 'frame 6 did not show' }]);
   let seen = null;
   engine.showFrame = (_id, _k, { signal }) => { seen = signal; return new Promise(() => {}); };
-  x.exportGrab('r2', 6);
+  x.exportGrab(2, 6);
   await tick();
   x.cancelExport();
   await x.idle();
   assert.strictEqual(seen.aborted, true, 'the engine saw the abort');
-  assert.strictEqual(log.posts.length, 1);
+  assert.strictEqual(posts.length, 1);
   engine.showFrame = async (_id, k) => k;
-  x.exportGrab('r3', 2);
+  x.exportGrab(3, 2);
   await x.idle();
-  assert.strictEqual(log.posts.at(-1).id, 'r3');
-  // Dispose mid-wait: aborted, nothing posted, further messages ignored.
+  assert.strictEqual(posts.at(-1).id, 3);
   engine.showFrame = () => new Promise(() => {});
-  x.exportGrab('r4', 3);
+  x.exportGrab(4, 3);
   await tick();
-  x.dispose();
+  life.abort();
   await x.idle();
-  assert.strictEqual(log.posts.length, 2);
-  assert.strictEqual(x.onHostMessage({ type: 'exportGrab', id: 'r5', frame: 1 }), false);
+  assert.strictEqual(posts.length, 2, 'the mount end answers nothing');
+  assert.strictEqual(timers.filter(Boolean).filter((t) => t.ms === Ui.EXPORT_FRAME_TIMEOUT_MS).length, 0, 'no timer left');
+  platform.fire({ type: 'exportGrab', id: 5, frame: 1, clipId: null });
+  platform.fire({ type: 'abQuery', then: 'exportRange' });
+  await x.idle();
+  assert.strictEqual(posts.length, 2, 'the host\'s questions after the end reach nobody');
 });
 
 (async () => {
   for (const [name, fn] of tests) {
     try { await fn(); count++; } catch (e) { e.message = `${name}: ${e.message}`; console.error(e); process.exit(1); }
   }
-  finish(`player_ui_tools_test: ${count} tests ok (${Date.now() - T0} ms)`);
+  finish(`page_tools_test: ${count} tests ok (${Date.now() - T0} ms)`);
 })();

@@ -17,10 +17,6 @@ const widgets = () => ({
   VpePlayerUiTiles: require('../../media/player-ui-tiles'),
   VpePlayerUiInput: require('../../media/player-ui-input'),
   CompareGrid: require('../../media/compare-grid'),
-  VpePlayerUiTools: require('../../media/player-ui-tools'),
-  VpePlayerUiLifecycle: require('../../media/player-ui-lifecycle'),
-  VpeReducedResNotice: require('../../media/reduced-res-notice'),
-  VpeSlowNotice: require('../../media/slow-notice'),
   VpeWebviewUi: require('../../media/dist/webview-ui'),
   VpeSession: require('../../media/dist/session-core'),
 });

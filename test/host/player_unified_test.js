@@ -851,7 +851,7 @@ test('decoding stopped before the end: no Loop, Autoplay or jump to the end; a n
     const retry = doc.getElementById('noticeAction');
     assert.strictEqual(retry.hidden, false);
     assert.strictEqual(retry.textContent, 'Retry');
-    retry.onclick();
+    retry.click();
     assert.deepStrictEqual(seeksOf(p).slice(-1), [120], 'Retry: back to where it stopped');
     assert.strictEqual(plays(), before + 1, 'and playing from there');
     assert.strictEqual(notice.hidden, true, 'the notice closes');

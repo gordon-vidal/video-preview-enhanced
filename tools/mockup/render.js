@@ -71,7 +71,7 @@ function stageMarkupHtml() {
     <div id="stage" class="fit">
       <div id="cells"></div>
       <div id="subs" hidden></div>
-      <div id="overlay" hidden><div id="message"></div><div id="hint"></div><button id="action" class="vpe-btn vpe-btn-main" type="button" hidden></button></div>
+      <div id="overlay" hidden><div id="message"></div><div id="hint"></div><button id="action" class="vpe-btn vpe-btn-main" aria-label="Overlay action" type="button" hidden></button></div>
       <div id="dropHint" hidden aria-hidden="true">Drop to compare</div>
       ${playFlashHtml}
       ${unmutePillHtml}
@@ -80,9 +80,9 @@ function stageMarkupHtml() {
       <div id="toast" hidden aria-hidden="true"></div>
       <div id="notice" hidden>
         <span id="noticeText"></span>
-        <button id="noticeAction" class="vpe-btn vpe-btn-main" type="button"></button>
-        <button id="noticeSettings" class="vpe-btn noticeSecondary" type="button" hidden></button>
-        <button id="noticeHide" class="vpe-btn noticeSecondary" type="button" hidden></button>
+        <button id="noticeAction" class="vpe-btn vpe-btn-main" aria-label="Notice action" type="button"></button>
+        <button id="noticeSettings" class="vpe-btn noticeSecondary" aria-label="Notice settings" type="button" hidden></button>
+        <button id="noticeHide" class="vpe-btn noticeSecondary" aria-label="Hide this notice" type="button" hidden></button>
         <button id="noticeClose" class="vpe-close" type="button" title="Dismiss" aria-label="Dismiss">×</button>
       </div>
       <div id="capCallout" class="vpe-pop callout" role="dialog" hidden></div>
@@ -127,10 +127,6 @@ function buildMockupHtml(opts = {}) {
     'media/ui-primitives.js',
     'media/player-ui-tiles.js',
     'media/player-ui-input.js',
-    'media/reduced-res-notice.js',
-    'media/slow-notice.js',
-    'media/player-ui-tools.js',
-    'media/player-ui-lifecycle.js',
     'media/player-ui.js',
     'tools/mockup/fake-engine.js',
     'tools/mockup/fake-host.js',
@@ -427,7 +423,9 @@ ${inlinedScripts}
     host: new Session.VsCodeHostAdapter({ port: host, ready: 'page', capabilities: { maxVideos: Session.MAX_VIDEOS_LIMIT } }),
     audio: Session.pageAudioOf(engine), scheduler: Session.pageSchedulerOf(window),
   });
-  const platform$ = globalThis.VpeFakePlatform.createFakePlatform();
+  const platform$ = globalThis.VpeFakePlatform.createFakePlatform({
+    send: (m) => host.post(m), clipboard: new Session.BrowserImageClipboard(window),
+  });
   const view$ = globalThis.VpePlayerUi.mountDesktop({
     doc: document,
     win: window,
@@ -446,10 +444,6 @@ ${inlinedScripts}
       VpePlayerUiTiles: globalThis.VpePlayerUiTiles,
       VpePlayerUiInput: globalThis.VpePlayerUiInput,
       CompareGrid: globalThis.CompareGrid,
-      VpePlayerUiTools: globalThis.VpePlayerUiTools,
-      VpePlayerUiLifecycle: globalThis.VpePlayerUiLifecycle,
-      VpeReducedResNotice: globalThis.VpeReducedResNotice,
-      VpeSlowNotice: globalThis.VpeSlowNotice,
     },
     initial: SCENARIOS[INITIAL_KEY],
     container: $('wb'),
@@ -530,8 +524,8 @@ ${inlinedScripts}
     const n = sc.notice;
     if (n && notices) {
       if (n.host) ui$.onHostMessage(n.host);
-      else if (n.slow) notices.show({ kind: 'slowPlayback', ...globalThis.VpeSlowNotice(n.slow) });
-      else if (n.reducedRes) notices.show({ kind: 'reducedRes', ...globalThis.VpeReducedResNotice(n.reducedRes) });
+      else if (n.slow) notices.show({ kind: 'slowPlayback', ...Session.slowNotice(n.slow) });
+      else if (n.reducedRes) notices.show({ kind: 'reducedRes', ...Session.reducedResNotice(n.reducedRes, null, null) });
       else if (n.clipRefusal) notices.showClipRefusal(n.clipRefusal);
       else if (n.decoderStopped) {
         // Stopped at that share of the clip, as the decoder clock reports it.

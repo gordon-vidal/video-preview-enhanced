@@ -1,11 +1,11 @@
 'use strict';
-// Millisecond tests for the player's centre overlay (media/player-ui-lifecycle.js) on the strict fake DOM
+// Millisecond tests for the player's centre overlay (media/ui/LifecycleOverlay.tsx) on the strict fake DOM
 // (test/host/fake-dom.js). The VS Code lifecycle (prefs, saved state, frame link parsing, folder rail handoff,
 // ready, tileSize, pagehide) is media/session/VsCodePagePlatform.ts: test/host/page_platform_test.js; the start target
 // media/session/StartTarget.ts: test/host/start_target_test.js.
 const { finish } = require('../lib/finish');
 const assert = require('assert');
-const L = require('../../media/player-ui-lifecycle');
+const { LifecycleOverlay } = require('../../media/dist/webview-ui');
 const { createDom } = require('./fake-dom');
 
 const T0 = Date.now();
@@ -17,22 +17,20 @@ const test = (name, fn) => {
 function env(html = '') {
   const dom = createDom(html);
   const posted = [];
-  const host = { postMessage: (m) => posted.push(m) };
-  return { ...dom, host, posted };
+  return { ...dom, posted };
 }
 
 // ---- overlay ----
 
 const OVERLAY = '<div id="overlay" hidden><div id="message"></div><div id="hint"></div><button id="action" hidden></button></div><div id="stage"></div>';
-function overlayEnv({ withAction = true } = {}) {
-  const e = env(OVERLAY);
-  if (!withAction) e.$('action').remove();
+function overlayEnv({ markup = OVERLAY } = {}) {
+  const e = env(markup);
   const said = [];
-  const o = L.createOverlayController({
-    doc: e.doc, overlayEl: e.$('overlay'), messageEl: e.$('message'), hintEl: e.$('hint'),
-    actionEl: withAction ? e.$('action') : undefined, host: e.host, onAnnounce: (t) => said.push(t),
+  const life = new AbortController();
+  const o = new LifecycleOverlay({
+    el: e.$('overlay'), signal: life.signal, onAction: (id) => e.posted.push({ type: 'action', id }), announce: (t) => said.push(t),
   });
-  return { e, o, said };
+  return { e, o, said, life };
 }
 
 test('a single status line shows and is announced once', () => {
@@ -90,18 +88,33 @@ test('an action object with its own label; an unknown action id shows no button'
   assert.ok(e.$('action').hidden);
 });
 
-test('without an action element the overlay makes its own button', () => {
-  const { e, o } = overlayEnv({ withAction: false });
+test('an empty #overlay gets its message, hint and button; a later error re-enables the button', () => {
+  const { e, o } = overlayEnv({ markup: '<div id="overlay" hidden></div><div id="stage"></div>' });
   o.showError({ message: 'x', action: 'setupFfmpeg' });
-  const btn = e.$('overlay').querySelector('button.overlay-action');
-  assert.ok(btn);
+  const btn = e.$('action');
+  assert.strictEqual(e.$('message').textContent, 'x');
   assert.strictEqual(btn.textContent, 'Set up ffmpeg');
   btn.click();
   assert.deepStrictEqual(e.posted, [{ type: 'action', id: 'setupFfmpeg' }]);
-  // A later error re-enables it with its label.
   o.showError({ message: 'y', action: 'setupFfmpeg' });
-  assert.ok(!btn.disabled);
-  assert.strictEqual(btn.textContent, 'Set up ffmpeg');
+  assert.ok(!e.$('action').disabled);
+  assert.strictEqual(e.$('action').textContent, 'Set up ffmpeg');
+});
+
+test('the end of the mount gives the markup back and a pending action click changes nothing', () => {
+  const { e, o, life } = overlayEnv();
+  o.showError({ message: 'Bad', action: 'setupFfmpeg' });
+  const btn = e.$('action');
+  life.abort();
+  assert.strictEqual(e.$('message').textContent, '', 'the page markup is back');
+  assert.ok(e.$('action').hidden);
+  btn.click();
+  o.showStatus('After');
+  assert.deepStrictEqual(e.posted, [], 'nothing posts after the end');
+  assert.strictEqual(e.$('message').textContent, '', 'nothing renders after the end');
+  const again = overlayEnv({ markup: e.doc.body.innerHTML });
+  again.o.showStatus('Remounted');
+  assert.strictEqual(again.e.$('message').textContent, 'Remounted', 'a remount on the same markup renders again');
 });
 
 test('hide clears the overlay; the same text is announced again after it', () => {
@@ -134,10 +147,4 @@ test('host error and status messages', () => {
   assert.strictEqual(o.onHostMessage({ type: 'other' }), false);
 });
 
-test('the browser global and CommonJS export are the same API', () => {
-  for (const k of ['createOverlayController']) {
-    assert.strictEqual(typeof L[k], 'function', k);
-  }
-});
-
-finish(`player_ui_lifecycle_test: ${count} tests passed in ${Date.now() - T0} ms`);
+finish(`lifecycle_overlay_test: ${count} tests passed in ${Date.now() - T0} ms`);

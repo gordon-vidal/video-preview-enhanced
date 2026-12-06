@@ -124,7 +124,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, [tabindex]:focu
 #dropHint { position: absolute; inset: 12px; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--vpe-focus); border-radius: 8px; background: rgba(0, 0, 0, 0.55); color: #fff; font-size: 1.3em; pointer-events: none; z-index: 5; }
 #dropHint[hidden] { display: none; }
 #hint { opacity: 0.8; max-width: 46em; }
-#action, #overlay .overlay-action { pointer-events: auto; margin-top: 8px; }
+#action { pointer-events: auto; margin-top: 8px; }
 
 #toast {
   --toast-top: 12px;

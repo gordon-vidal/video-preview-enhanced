@@ -138,10 +138,10 @@ module.exports = {
     },
     {
       name: 'player-ui-not-to-host-or-engine',
-      comment: 'media/player-ui.js and its tile / input / tools / lifecycle modules reach the decoders and the host only '
+      comment: 'media/player-ui.js and its tile / input modules reach the decoders and the host only '
         + 'through the adapters.',
       severity: 'error',
-      from: { path: '^media/(?:ui-primitives|player-ui(?:-tiles|-input|-tools|-lifecycle)?)\\.js$' },
+      from: { path: '^media/(?:ui-primitives|player-ui(?:-tiles|-input)?)\\.js$' },
       to: {
         path: '^(?:src/|media/(?:engine|frame-player|gl-renderer|compare-compositor|decoder-[^/]*)\\.js$|media/libav-vpe/)',
       },
@@ -149,7 +149,7 @@ module.exports = {
     {
       name: 'player-ui-no-core',
       severity: 'error',
-      from: { path: '^media/(?:ui-primitives|player-ui(?:-tiles|-input|-tools|-lifecycle)?)\\.js$' },
+      from: { path: '^media/(?:ui-primitives|player-ui(?:-tiles|-input)?)\\.js$' },
       to: { dependencyTypes: ['core'] },
     },
   ],

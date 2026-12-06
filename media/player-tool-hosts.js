@@ -162,12 +162,12 @@
       const exactCtx = exactHost.ctxOf;
       const ensure = () => {
         if (inst || isDisposed()) return inst;
-        const Tools = W('VpePlayerUiTools');
+        const Ui = W('VpeWebviewUi');
         const stage = doc.getElementById('stage');
-        if (!Tools || typeof Tools.createPixelInspector !== 'function' || !stage) return null;
-        const n = Number(Tools.LOUPE_PX) || 15;
-        inst = Tools.createPixelInspector({
-          doc, win, stageEl: stage,
+        if (!Ui || typeof Ui.PixelInspector !== 'function' || !stage) return null;
+        const n = Number(Ui.LOUPE_PX) || 15;
+        inst = new Ui.PixelInspector({
+          stageEl: stage,
           getTarget: () => {
             const p = clockPlayerNow();
             const cv = p && (p.cv || p.canvas);

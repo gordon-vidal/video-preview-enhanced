@@ -413,7 +413,7 @@
       has: (_t, k) => k === 'statsText' || (typeof k === 'string' && Object.prototype.hasOwnProperty.call(pageEngine, k)) || k in adapter,
     });
     /**
-     * media/player-ui-tools.js reads these once, so each must always exist (null / [] while nothing applies).
+     * The view's tools read these once, so each must always exist (null / [] while nothing applies).
      * @type {Record<string, (...a: any[]) => any>}
      */
     const pageEngine = {
@@ -1201,8 +1201,6 @@
         VpePicture: typeof VpePicture !== 'undefined' ? VpePicture : undefined,
         VpeModes: typeof VpeModes !== 'undefined' ? VpeModes : undefined,
         VpeRangeDrag: typeof VpeRangeDrag !== 'undefined' ? VpeRangeDrag : undefined,
-        VpeReducedResNotice: typeof VpeReducedResNotice !== 'undefined' ? VpeReducedResNotice : undefined,
-        VpeSlowNotice: typeof VpeSlowNotice !== 'undefined' ? VpeSlowNotice : undefined,
         VpeScopes: typeof VpeScopes !== 'undefined' ? VpeScopes : undefined,
         VpeInspect: typeof VpeInspect !== 'undefined' ? VpeInspect : undefined,
         createXray: typeof createXray !== 'undefined' ? createXray : undefined,
@@ -1214,8 +1212,6 @@
         CompareGrid: typeof CompareGrid !== 'undefined' ? CompareGrid : undefined,
         VpePlayerUiTiles: typeof VpePlayerUiTiles !== 'undefined' ? VpePlayerUiTiles : undefined,
         VpePlayerUiInput: typeof VpePlayerUiInput !== 'undefined' ? VpePlayerUiInput : undefined,
-        VpePlayerUiTools: typeof VpePlayerUiTools !== 'undefined' ? VpePlayerUiTools : undefined,
-        VpePlayerUiLifecycle: typeof VpePlayerUiLifecycle !== 'undefined' ? VpePlayerUiLifecycle : undefined,
       };
       try { root.vpeUnified = boot({ widgets: browserWidgets }); }
       catch (err) {

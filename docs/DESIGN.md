@@ -29,18 +29,18 @@ What exists today; build new UI from these first.
 | Block | Where | Use for |
 |---|---|---|
 | Card tokens | `:root` in `media/player.css` | The background, blur, corners and shadow of anything floating |
-| Notice (`#notice`) | `createNoticeController`, `media/player-ui-tools.js` | A decision or a lasting state: text, buttons below, × |
+| Notice (`#notice`) | `NoticeBanner`, `media/ui/NoticeBanner.tsx`; queue and texts in `media/session/PageNotices.ts`, `NoticeTexts.ts` | A decision or a lasting state: text, buttons below, × |
 | Stage pill (`#unmutePill`) | `src/bar.js`, `media/player.css` | A lasting state with one action, bottom centre |
 | Toast (`#toast`) | `toast()` in `media/player-ui.js` | A short confirmation of what the user just did |
 | ⚙ panel (`.panel`) | `PlayerPanels`, `media/ui/PlayerPanels.tsx`; rows in `media/ui/PanelPrimitives.tsx` | Settings pages, rows, chips, switches, steppers |
 | Menus (`#ctxmenu`, `#menu`, rail `.vpe-pop[role=menu]`) | `media/ui/PlayerMenu.ts`, `media/ui/TileMenu.ts`, `src/folder-rail-html.js` | Right-click, tile and rail menus |
 | Menu row (`.vpe-mi`, `.vpe-msep`) | `MenuItem` / `MenuSeparator`, `media/ui/FloatingMenu.tsx` | Every row of every menu: check column, label, shortcut |
 | Popover (`.vpe-pop`) | `media/ui/FolderRailView.ts` and others | A small menu anchored to a button |
-| Callout (`.vpe-pop.callout`) | `createCalloutController`, `media/player-ui-tools.js` | Explains a mode once, next to the control that shows it (Add mode) |
+| Callout (`.vpe-pop.callout`) | `Callout`, `media/ui/Callout.tsx` | Explains a mode once, next to the control that shows it (Add mode) |
 | Button (`.vpe-btn`, `.vpe-btn-main`) | `media/player.css` | Every text button in a notice, callout, panel or the error screen |
 | Close (`.vpe-close`) | `media/player.css` | × of a notice or callout |
 | Overlay engine | `media/ui/floating.ts` (`showTopLayer`, `positionAnchored`, `positionAtPoint`) | Putting a menu, panel or callout above everything and next to its button |
-| Error screen (`#overlay.error`) | `createOverlayController`, `media/player-ui-lifecycle.js` | A video that cannot play: a centered card, one main action |
+| Error screen (`#overlay.error`) | `LifecycleOverlay`, `media/ui/LifecycleOverlay.tsx` | A video that cannot play: a centered card, one main action |
 | Bar buttons (`#bar .ib`) | `src/bar.js` | Icon buttons in the control bar: 34 px square, transparent, hover fill; `.active` / `aria-pressed` for on. Their own block, not `.vpe-btn` |
 | Capsules (`#cmpGroup`, `#folderCap`) | `src/bar.js` | A quiet pill holding related bar buttons (Compare layouts, folder previous / next) |
 | Switch (`.panel .switch`) | `SwitchRow`, `media/ui/PanelPrimitives.tsx` | An on / off setting in the ⚙ panel |

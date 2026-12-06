@@ -4,7 +4,7 @@ const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { barHtml } = require('../../src/bar');
-const reducedResNotice = require('../../media/reduced-res-notice');
+const { reducedResNotice } = require('../../media/dist/session-core');
 const { load } = require('./mock_vscode');
 
 const clip = path.join(__dirname, '..', '..', 'media', 'probe', 'hevc_10_2160.mkv');

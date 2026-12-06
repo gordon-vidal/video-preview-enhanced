@@ -737,7 +737,7 @@ test('end matrix: data that ends early stops (notice, no Loop, no Autoplay); Ret
     assert.ok(p.edge.some((e) => e.ev === 'stopped'));
     assert.strictEqual(page.tab().frame, 44, 'stays on the last picture');
     assert.strictEqual(page.doc.getElementById('notice').hidden, false);
-    page.doc.getElementById('noticeAction').onclick();
+    page.doc.getElementById('noticeAction').click();
     assert.strictEqual(playsOf(p), plays + 1, 'Retry plays again');
     assert.strictEqual(seeksOf(p).pop().frame, 44, 'from where it stopped');
   });

@@ -100,3 +100,26 @@ test('an export grab that waits when the page ends sends nothing', async () => {
     assert.deepEqual(replies(page, 2), []);
   });
 });
+
+test('an export grab names its clip: in Compare it grabs that tile, not the clock tile', async () => {
+  await withPage({ clips: [A, B], tiles: ['A', 'B'] }, async (page) => {
+    page.open().settle();
+    page.send({ type: 'exportGrab', id: 3, frame: 30, clipId: 'B' });
+    for (let i = 0; i < 10 && !replies(page, 3).length; i++) { await flush(); page.advance(200); }
+    const [got] = replies(page, 3);
+    assert.ok(got && got.data, `a picture: ${JSON.stringify(got)}`);
+    assert.equal(got.data[got.data.length - 1], 'B'.charCodeAt(0), 'from B');
+  });
+});
+
+test('an export grab for a clip the page no longer shows answers with an error', async () => {
+  await withPage({ clips: [A, B], tiles: ['A'] }, async (page) => {
+    page.open().settle();
+    page.send({ type: 'exportGrab', id: 4, frame: 30, clipId: 'B' });
+    for (let i = 0; i < 10 && !replies(page, 4).length; i++) { await flush(); page.advance(200); }
+    const [got] = replies(page, 4);
+    assert.ok(got, 'an answer');
+    assert.equal(got.data, undefined, 'no picture of another clip');
+    assert.equal(typeof got.error, 'string');
+  });
+});

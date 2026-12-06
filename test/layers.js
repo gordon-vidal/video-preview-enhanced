@@ -20,7 +20,7 @@ const simTests = fs.existsSync(simDir) ? fs.readdirSync(simDir).filter((f) => f.
 const PLAYBACK_SRC = ['media/playback', 'media/dist/playback-core.js'];
 const PAGE_SIM_SRC = [
   ...PLAYBACK_SRC, 'media/player-unified.js', 'media/player-subs.js', 'media/player-tool-hosts.js', 'media/player-probe.js',
-  'media/player-ui.js', 'media/player-ui-lifecycle.js', 'media/player-state.js', 'media/player-engine-adapter.js', 'media/ui',
+  'media/player-ui.js', 'media/player-state.js', 'media/player-engine-adapter.js', 'media/ui',
   'media/dist/webview-ui.js',
   'media/session', 'media/dist/session-core.js', 'test/sim', 'test/lib/virtual-clock.js', 'test/host/fake-dom.js',
 ];
