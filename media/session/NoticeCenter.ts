@@ -338,19 +338,19 @@ class PageNotices implements IPageNotices {
   close(): void {
     const s = this.showing.peek();
     if (this.done || !s) return;
-    // Observers see the close only after its dismissal is recorded: one may end the session on it.
-    batch(() => {
-      this.showing.value = null;
-      try {
+    try {
+      // Observers see the empty slot (the banner returns focus on it) only once the dismissal is recorded.
+      batch(() => {
+        this.showing.value = null;
         s.notice.dismiss?.();
-      } finally {
-        // The callback may have shown a notice of its own or ended the mount: the waiting ones stay then.
-        if (!this.done && !this.showing.peek()) {
-          const next = this.takeNext();
-          if (next) this.showing.value = new Showing(next);
-        }
+      });
+    } finally {
+      // The callback may have shown a notice of its own or ended the mount: the waiting ones stay then.
+      if (!this.done && !this.showing.peek()) {
+        const next = this.takeNext();
+        if (next) this.showing.value = new Showing(next);
       }
-    });
+    }
   }
 
   closeByUser(): boolean {
