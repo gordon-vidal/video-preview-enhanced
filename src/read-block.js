@@ -1,6 +1,9 @@
 'use strict';
 
-/** @import { ReadBlockRequest, BlockReply } from '../tools/read-block-contract.js' */
+/** @import { HostToPage } from '../media/wire/hostToPage' */
+/** @import { PageToHost } from '../media/wire/pageToHost' */
+/** @typedef {Required<Pick<PageToHost<'readBlock'>, 'type' | 'page' | 'pos' | 'len'>>} ReadBlockRequest */
+/** @typedef {HostToPage<'block'>} BlockReply */
 
 // checkJs: start
 // A negative start reaches fs as "read at the current position" (-1); a fraction or NaN throws a RangeError.

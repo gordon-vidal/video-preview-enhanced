@@ -2,6 +2,7 @@
 'use strict';
 // Pure: no vscode, no fs; every effect is an injected callback.
 const { unifiedHtml, ENTRY_SCRIPT } = require('./unified-html');
+const { readPageToHost } = require('../media/dist/wire-core');
 
 // checkJs: start
 /**
@@ -12,8 +13,8 @@ const { unifiedHtml, ENTRY_SCRIPT } = require('./unified-html');
  * @property {string} label
  * @property {string} [fsPath]
  * @property {unknown} [meta]
- * @typedef {import('../media/unified-contracts').PageToHostMessage} PageToHostMessage
- * @typedef {import('../media/unified-contracts').HostToPageMessage} HostToPageMessage
+ * @typedef {import('../media/wire/pageToHost').PageToHostRead} PageToHostRead
+ * @typedef {import('../media/wire/hostToPage').HostToPage} HostToPageMessage
  * @typedef {import('../media/unified-contracts').ClipDescriptor} ClipDescriptor
  * @typedef {import('../media/unified-contracts').TileSizePayload} TileSize
  * @typedef {{ type: string, [k: string]: any }} PageMessage
@@ -350,7 +351,7 @@ function createUnifiedSession(deps) {
     if (size) tileSizes.set(c.id, size);
     if (pos) positions.set(c.id, pos);
     changed();
-    post(/** @type {any} */ ({ type: 'replaceTile', oldId: clipId, newId: c.id, label: c.label, clip: clipDescriptor(c), reload: true }));
+    post({ type: 'replaceTile', oldId: clipId, newId: c.id, label: c.label, clip: clipDescriptor(c), reload: true });
     return c.id;
   }
 
@@ -372,7 +373,7 @@ function createUnifiedSession(deps) {
     positions.delete(id);
     if (clips.length < 2) setCapture(false);
     changed();
-    post(/** @type {any} */ ({ type: 'removeVideo', clipId: id }));
+    post({ type: 'removeVideo', clipId: id });
     return true;
   }
 
@@ -394,7 +395,7 @@ function createUnifiedSession(deps) {
   function setCapture(on, { fromPage = false } = {}) {
     if (capture === !!on) return;
     capture = !!on;
-    if (!fromPage && ready) post(/** @type {any} */ ({ type: 'capture', on: capture }));
+    if (!fromPage && ready) post({ type: 'capture', on: capture });
     emit('capture');
   }
 
@@ -421,28 +422,27 @@ function createUnifiedSession(deps) {
     changed();
   }
 
-  /** @param {PageToHostMessage} msg */
+  /** A page message, read by its type's schema: one the host does not read, or a malformed one, goes nowhere. */
+  /** @param {unknown} msg */
   async function onMessage(msg) {
-    const m = /** @type {PageMessage} */ (msg);
-    if (disposed || !m || typeof m !== 'object' || typeof m.type !== 'string') return undefined;
+    const read = /** @type {PageToHostRead | null} */ (disposed ? null : readPageToHost(msg));
+    if (!read) return undefined;
+    const m = /** @type {PageMessage} */ (read);
     switch (m.type) {
       case 'ready': {
         ready = true;
         const first = ordered()[0];
-        /** @type {Record<string, any>} */
-        const state = {
+        // A frame link, the saved position and the rail carried over a reload: for the first page only.
+        const t = openTarget;
+        openTarget = null;
+        send({
           type: 'sessionState', clips: ordered().map(clipDescriptor),
           order: [...order], capture, maxVideos, sourceKind: first ? sourceKindOf(first) : 'file',
-        };
-        // A frame link, the saved position and the rail carried over a reload: for the first page only.
-        if (openTarget) {
-          if (openTarget.goto) state.goto = openTarget.goto;
-          if (openTarget.savedPos) state.savedPos = openTarget.savedPos;
-          if (openTarget.railCarry) state.railCarry = openTarget.railCarry;
-          if (openTarget.fromAutoNext) state.fromAutoNext = true;
-          openTarget = null;
-        }
-        send(/** @type {any} */ (state));
+          ...(t && t.goto ? { goto: t.goto } : {}),
+          ...(t && t.savedPos ? { savedPos: t.savedPos } : {}),
+          ...(t && t.railCarry ? { railCarry: t.railCarry } : {}),
+          ...(t && t.fromAutoNext ? { fromAutoNext: true } : {}),
+        });
         const q = queued;
         queued = [];
         for (const x of q) send(x);
@@ -625,7 +625,7 @@ function createUnifiedSession(deps) {
     goto(target, clipId) {
       const g = cleanGoto(target);
       if (disposed || !g) return false;
-      post(/** @type {any} */ (clipId && isId(clipId) && clipOf(clipId) ? { type: 'goto', ...g, clipId } : { type: 'goto', ...g }));
+      post(clipId && isId(clipId) && clipOf(clipId) ? { type: 'goto', ...g, clipId } : { type: 'goto', ...g });
       return true;
     },
     /** @param {boolean} on */

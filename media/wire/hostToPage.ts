@@ -1,6 +1,6 @@
 import * as v from 'valibot';
 import {
-  bool, bytes, drop, finite, index, list, looseRecord, opaque, openRecord, orDefault, read, record, safeInt, slots,
+  bool, bytes, drop, finite, index, list, looseRecord, need, opaque, openRecord, orDefault, read, record, safeInt, slots,
   str, typeOf, u8, wireBytes, items, type Wire,
 } from './schema';
 
@@ -48,7 +48,7 @@ const variant = record({
   codecs: orDefault(v.pipe(str, v.transform((s) => s.slice(0, MAX_CODECS_CHARS))), ''),
 });
 
-const prefsMessage = <T extends string>(type: T) => looseRecord({ type: lit(type), prefs: drop(openRecord()) });
+const prefsMessage = <T extends string>(type: T) => looseRecord({ type: lit(type), prefs: need(openRecord()) });
 const nothing = <T extends string>(type: T) => record({ type: lit(type) });
 const numeric = drop(v.union([v.number(), str]));
 const nullableNumber = drop(v.nullable(v.number()));
@@ -65,19 +65,19 @@ const railPatch = record({
  */
 export const HOST_TO_PAGE = {
   // The engine host's replies (media/platform/vscode-host-replies.ts).
-  block: record({ type: lit('block'), page: drop(finite), pos: drop(finite), data: drop(u8), error: drop(str) }),
+  block: record({ type: lit('block'), ...tag, page: need(finite), pos: need(finite), data: need(u8), error: drop(str) }),
   thumb: record({
-    type: lit('thumb'), ...tag, page: drop(finite), id: drop(finite), rel: drop(finite), w: drop(finite), h: drop(finite),
+    type: lit('thumb'), ...tag, page: drop(finite), id: need(finite), rel: drop(finite), w: drop(finite), h: drop(finite),
     cpu: drop(finite), fmt: drop(str), gpu: drop(str), data: drop(wireBytes), next: drop(picture),
     more: drop(slots(picture, MAX_THUMB_PICTURES)), end: drop(v.literal(true)), kn: drop(v.null()),
   }),
-  nd: looseRecord({ type: lit('nd'), ...tag, m: drop(looseRecord({ type: str })) }),
+  nd: looseRecord({ type: lit('nd'), ...tag, m: need(looseRecord({ type: str })) }),
   ndv: looseRecord({
-    type: lit('ndv'), gen: drop(finite), t: drop(finite), src: drop(finite), w: drop(finite), h: drop(finite),
-    ys: drop(finite), data: drop(u8),
+    type: lit('ndv'), gen: need(finite), t: need(finite), src: drop(finite), w: need(finite), h: need(finite),
+    ys: need(finite), data: need(u8),
   }),
   nda: looseRecord({
-    type: lit('nda'), gen: drop(finite), t: drop(finite), rate: drop(finite), n: drop(finite), data: drop(u8),
+    type: lit('nda'), gen: need(finite), t: need(finite), rate: drop(finite), n: need(finite), data: need(u8),
   }),
   resize: looseRecord({ type: lit('resize'), ...tag, tiles: drop(v.array(v.union([str, v.number()]))) }),
 
@@ -86,26 +86,26 @@ export const HOST_TO_PAGE = {
   prefs: prefsMessage('prefs'),
   goto: record({ type: lit('goto'), clipId: drop(str), frame: drop(finite), t: drop(finite), mode: drop(str) }),
   pauseForTest: nothing('pauseForTest'),
-  exportGrab: record({ type: lit('exportGrab'), id: drop(finite), frame: drop(finite), clipId: drop(str) }),
+  exportGrab: record({ type: lit('exportGrab'), id: need(finite), frame: need(finite), clipId: drop(str) }),
   abQuery: record({ type: lit('abQuery'), then: drop(str) }),
   exportEnd: nothing('exportEnd'),
   railHandoff: record({
-    type: lit('railHandoff'), id: drop(v.union([finite, str])), rail: drop(openRecord()), onEnd: drop(str),
+    type: lit('railHandoff'), id: need(v.union([finite, str])), rail: drop(openRecord()), onEnd: drop(str),
     fromAutoNext: drop(bool),
   }),
-  railHandoffCancel: record({ type: lit('railHandoffCancel'), id: drop(v.union([finite, str])) }),
+  railHandoffCancel: record({ type: lit('railHandoffCancel'), id: need(v.union([finite, str])) }),
   rail: record({
-    type: lit('rail'), op: drop(str), gen: drop(finite), crumb: drop(str), entries: drop(list(railEntry)),
+    type: lit('rail'), op: need(str), gen: drop(finite), crumb: drop(str), root: drop(bool), entries: drop(list(railEntry)),
     current: drop(v.nullable(str)), error: drop(v.nullable(str)), from: drop(v.nullable(str)), members: drop(list(str)),
     count: numeric, patches: drop(list(railPatch)), index: numeric, ids: drop(list(str)), layout: drop(str), open: drop(bool),
   }),
-  fullscreenConfirm: record({ type: lit('fullscreenConfirm'), pending: drop(bool) }),
-  setVisible: record({ type: lit('setVisible'), visible: drop(bool), active: drop(bool) }),
+  fullscreenConfirm: record({ type: lit('fullscreenConfirm'), pending: need(bool) }),
+  setVisible: record({ type: lit('setVisible'), visible: need(bool), active: drop(bool) }),
   hideReducedResNotice: nothing('hideReducedResNotice'),
   hideSlowPlaybackNotice: nothing('hideSlowPlaybackNotice'),
-  status: record({ type: lit('status'), text: drop(str) }),
+  status: record({ type: lit('status'), text: need(str) }),
   error: record({
-    type: lit('error'), message: drop(str), hint: drop(str),
+    type: lit('error'), message: need(str), hint: drop(str),
     action: drop(v.union([str, record({ id: drop(str), label: drop(str) })])),
   }),
   subs: record({
@@ -114,43 +114,43 @@ export const HOST_TO_PAGE = {
   }),
 
   // The session's own (media/session/VsCodeHostRoute.ts).
-  toast: record({ type: lit('toast'), text: drop(str), ms: drop(finite) }),
-  capture: record({ type: lit('capture'), on: drop(bool) }),
-  fullscreen: record({ type: lit('fullscreen'), active: drop(bool) }),
+  toast: record({ type: lit('toast'), text: need(str), ms: drop(finite) }),
+  capture: record({ type: lit('capture'), on: need(bool) }),
+  fullscreen: record({ type: lit('fullscreen'), active: need(bool) }),
 
   // Compare tiles (media/session/VsCodeHostAdapter.ts tileMessageOf).
   openVideo: record({
-    type: lit('openVideo'), clipId: drop(str), label: drop(str), clip: drop(clip), compare: drop(bool),
+    type: lit('openVideo'), clipId: need(str), label: drop(str), clip: drop(clip), compare: drop(bool),
     replace: drop(bool), forceNewTab: drop(bool),
   }),
   replaceTile: record({
-    type: lit('replaceTile'), oldId: drop(str), newId: drop(str), label: drop(str), clip: drop(clip),
+    type: lit('replaceTile'), oldId: need(str), newId: need(str), label: drop(str), clip: drop(clip),
     reload: drop(bool), autoPlay: drop(bool),
   }),
-  removeVideo: record({ type: lit('removeVideo'), clipId: drop(str) }),
+  removeVideo: record({ type: lit('removeVideo'), clipId: need(str) }),
 
   // The page root's (media/session/VsCodePageWire.ts).
   sessionState: record({
-    type: lit('sessionState'), clips: drop(list(clip, MAX_WIRE_CLIPS)), order: drop(list(str, MAX_WIRE_CLIPS)),
-    capture: drop(bool), maxVideos: drop(finite), sourceKind: drop(str),
+    type: lit('sessionState'), clips: need(list(clip, MAX_WIRE_CLIPS)), order: need(list(str, MAX_WIRE_CLIPS)),
+    capture: need(bool), maxVideos: need(finite), sourceKind: drop(str),
     goto: drop(opaque<GotoTarget>()), savedPos: drop(opaque<{ readonly t: number; readonly d: number }>()),
     railCarry: drop(opaque<unknown>()), fromAutoNext: drop(bool),
   }),
-  open: record({ type: lit('open'), clips: drop(list(clip, MAX_WIRE_CLIPS)) }),
-  libav: record({ type: lit('libav'), ...tag, index: drop(index), meta: drop(openRecord()) }),
-  frame: record({ type: lit('frame'), ...tag, index: drop(index), data: drop(bytes), req: drop(index) }),
-  exactFrame: looseRecord({ type: lit('exactFrame'), ...tag, reqId: drop(safeInt), t: drop(finite) }),
+  open: record({ type: lit('open'), clips: need(list(clip, MAX_WIRE_CLIPS)) }),
+  libav: record({ type: lit('libav'), ...tag, index: drop(index), meta: need(openRecord()) }),
+  frame: record({ type: lit('frame'), ...tag, index: need(index), data: need(bytes), req: drop(index) }),
+  exactFrame: looseRecord({ type: lit('exactFrame'), ...tag, reqId: need(safeInt), t: drop(finite) }),
   stream: record({
     type: lit('stream'), ...tag,
     quality: drop(record({ pick: drop(v.union([v.literal('auto'), index])), current: drop(index), variants: list(variant) })),
   }),
 
   // Read by no page part: ffmpegState by none, debug by media/debug-probe.js's own window listener.
-  ffmpegState: record({ type: lit('ffmpegState'), installed: drop(bool), offer: drop(bool), mb: drop(finite) }),
+  ffmpegState: record({ type: lit('ffmpegState'), installed: need(bool), offer: need(bool), mb: drop(finite) }),
   debug: looseRecord({ type: lit('debug'), action: drop(str) }),
-  benchStart: record({ type: lit('benchStart'), count: drop(finite), size: drop(finite) }),
-  bench: record({ type: lit('bench'), i: drop(finite), data: drop(u8) }),
-  benchFs: record({ type: lit('benchFs'), mode: drop(str), url: drop(str), count: drop(finite), size: drop(finite) }),
+  benchStart: record({ type: lit('benchStart'), count: need(finite), size: need(finite) }),
+  bench: record({ type: lit('bench'), i: need(finite), data: need(u8) }),
+  benchFs: record({ type: lit('benchFs'), mode: need(str), url: drop(str), count: need(finite), size: need(finite) }),
 } as const;
 
 type Schemas = typeof HOST_TO_PAGE;
@@ -165,6 +165,8 @@ export const HOST_TO_PAGE_TYPES = Object.freeze(Object.keys(HOST_TO_PAGE) as Hos
 /** The notices src/ hides by posting their id as the type (src/extension.js NOTICE_KEYS, src/unified-viewer.js NOTICES). */
 export const HIDE_NOTICE_TYPES = Object.freeze(['hideReducedResNotice', 'hideSlowPlaybackNotice'] as const satisfies
   readonly HostToPageType[]);
+
+export type HideNoticeType = (typeof HIDE_NOTICE_TYPES)[number];
 
 export const isHostToPageType = (type: unknown): type is HostToPageType =>
   typeof type === 'string' && Object.prototype.hasOwnProperty.call(HOST_TO_PAGE, type);

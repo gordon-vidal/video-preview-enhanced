@@ -1,8 +1,9 @@
 'use strict';
 // verify:fast: the host -> page wire, both ways. Every message type src/ posts to the page has exactly one decoder
-// (or is listed as ignored), every decoder has a message src/ posts, and both match HostToPageType in
-// media/unified-contracts.d.ts. src/ is read with the TypeScript parser and checker: a post call's argument resolves
-// to the object literals it can be; one that only forwards a message (a parameter, a spread of one) is skipped.
+// (or is listed as ignored), every decoder has a message src/ posts, and both match the schemas (HostToPageType) in
+// media/wire/hostToPage.ts. src/ is read with the TypeScript parser and checker: a post call's argument resolves
+// to the object literals it can be; one that only forwards a message (a parameter, a spread of one) is skipped. A post
+// whose type is a notice id takes its types from the host's notice table, which must name the schemas' hide types.
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -14,13 +15,15 @@ const POST_CALLEES = new Set(['post', 'postRaw', 'postAny', 'postMessage']);
 const FILE_CALLEES = { 'src/unified-session.js': ['send'] };
 /** Inner native-decoder messages: the session wraps each as `{ type: 'nd', m }` (postNativeReply). */
 const ND_CHANNEL = { 'src/native.js': 'this.post', 'src/stream.js': 'this.post' };
-/** Post sites whose type is computed: the types each can be, and why. */
+/**
+ * Post sites whose type is computed, and why. Their types are the notice table's: the keys of a `const <table> = { ... }`
+ * in the file, or the schemas' own list when the file has `const <table> = HIDE_NOTICE_TYPES`.
+ */
 const DYNAMIC = [
-  { file: 'src/extension.js', arg: '{ type: id }', count: 1, types: ['hideReducedResNotice', 'hideSlowPlaybackNotice'],
-    why: 'hideNotice(id) only for an id in NOTICE_KEYS' },
-  { file: 'src/unified-viewer.js', arg: '{ type: id }', count: 2, types: ['hideReducedResNotice', 'hideSlowPlaybackNotice'],
-    why: 'only for an id in NOTICES' },
+  { file: 'src/extension.js', arg: '{ type: id }', count: 1, table: 'NOTICE_KEYS', why: 'hideNotice(id) only for an id in NOTICE_KEYS' },
+  { file: 'src/unified-viewer.js', arg: '{ type: id }', count: 2, table: 'NOTICES', why: 'only for an id in NOTICES' },
 ];
+const SCHEMA_NOTICES = 'HIDE_NOTICE_TYPES';
 /** Decoded types src/ does not post, and the file that does (checked to still post it). */
 const NOT_FROM_SRC = { open: { file: 'test/sim/page.js', why: 'the simulated host boots its page with it' } };
 
@@ -79,10 +82,32 @@ function typesOf(arg, checker, depth = 0) {
 }
 
 /**
- * @param {{ file: string, text: string }[]} sources repo-relative paths
- * @returns {{ posted: Map<string, Site[]>, unresolved: string[], dynamicSeen: Map<string, number>, ndSeen: Set<string> }}
+ * A top-level `const <name> = ...` notice table: the keys of its object literal, `schema` for the schemas' own list,
+ * null for anything else.
+ * @returns {string[] | 'schema' | null}
  */
-function scanPosts(sources) {
+function tableKeys(sf, name) {
+  for (const st of sf.statements) {
+    if (!ts.isVariableStatement(st)) continue;
+    for (const d of st.declarationList.declarations) {
+      if (!ts.isIdentifier(d.name) || d.name.text !== name || !d.initializer) continue;
+      const init = unwrap(d.initializer);
+      if (ts.isIdentifier(init) && init.text === SCHEMA_NOTICES) return 'schema';
+      if (!ts.isObjectLiteralExpression(init)) return null;
+      return init.properties.filter((p) => p.name && (ts.isIdentifier(p.name) || ts.isStringLiteralLike(p.name)))
+        .map((p) => p.name.text);
+    }
+  }
+  return null;
+}
+
+/**
+ * @param {{ file: string, text: string }[]} sources repo-relative paths
+ * @param {readonly string[]} hideTypes the schemas' hide-notice types
+ * @returns {{ posted: Map<string, Site[]>, unresolved: string[], dynamicSeen: Map<string, number>, ndSeen: Set<string>,
+ *   dynamicProblems: string[] }}
+ */
+function scanPosts(sources, hideTypes = []) {
   const byName = new Map(sources.map((s) => [path.posix.normalize(s.file), s.text]));
   const options = { allowJs: true, checkJs: false, noEmit: true, noResolve: true, target: ts.ScriptTarget.ES2022 };
   const host = ts.createCompilerHost(options);
@@ -100,6 +125,20 @@ function scanPosts(sources) {
   const unresolved = [];
   const dynamicSeen = new Map();
   const ndSeen = new Set();
+  const dynamicProblems = [];
+  /** @param {typeof DYNAMIC[number]} d @param {ts.SourceFile} sf */
+  const dynamicTypes = (d, sf) => {
+    const keys = tableKeys(sf, d.table);
+    if (keys === 'schema') return [...hideTypes];
+    if (!keys) {
+      dynamicProblems.push(`${d.file} has no notice table ${d.table} (an object literal or ${SCHEMA_NOTICES}) for ${d.arg}`);
+      return [];
+    }
+    for (const t of hideTypes) if (!keys.includes(t)) dynamicProblems.push(`${d.file} ${d.table} lacks '${t}', a hide-notice type in the schemas`);
+    for (const k of keys) if (!hideTypes.includes(k)) dynamicProblems.push(`${d.file} ${d.table} has '${k}', which no hide-notice schema names`);
+    return keys;
+  };
+  const dynamicTypesOf = new Map();
   for (const file of byName.keys()) {
     const sf = program.getSourceFile(file);
     if (!sf) continue;
@@ -120,7 +159,8 @@ function scanPosts(sources) {
       if (dyn) {
         const key = `${file} ${argText}`;
         dynamicSeen.set(key, (dynamicSeen.get(key) || 0) + 1);
-        for (const t of dyn.types) add(t, file, line);
+        if (!dynamicTypesOf.has(key)) dynamicTypesOf.set(key, dynamicTypes(dyn, sf));
+        for (const t of dynamicTypesOf.get(key)) add(t, file, line);
         return;
       }
       const types = typesOf(call.arguments[0], checker);
@@ -134,23 +174,13 @@ function scanPosts(sources) {
     };
     visit(sf);
   }
-  return { posted, unresolved, dynamicSeen, ndSeen };
+  return { posted, unresolved, dynamicSeen, ndSeen, dynamicProblems };
 }
 
-/** The string literal members of a type alias in a declaration file. */
-function unionMembers(file, text, alias) {
-  const options = { noEmit: true, noResolve: true, target: ts.ScriptTarget.ES2022, types: [] };
-  const host = ts.createCompilerHost(options);
-  const getSourceFile = host.getSourceFile.bind(host);
-  host.getSourceFile = (name, lang) => (name === file ? ts.createSourceFile(name, text, lang, true) : getSourceFile(name, lang));
-  const program = ts.createProgram([file], options, host);
-  const checker = program.getTypeChecker();
-  const sf = program.getSourceFile(file);
-  const decl = sf && sf.statements.find((s) => ts.isTypeAliasDeclaration(s) && s.name.text === alias);
-  if (!decl) throw new Error(`check-host-wire: no type ${alias} in ${file}`);
-  const type = checker.getTypeAtLocation(decl.name);
-  const parts = type.isUnion() ? type.types : [type];
-  return parts.filter((t) => t.isStringLiteral()).map((t) => t.value);
+/** The schemas' own lists, from the bundle src/ loads (media/wire/, built by build:session). */
+function wireSchemas(root = ROOT) {
+  const Wire = require(path.join(root, 'media/dist/wire-core'));
+  return { contract: [...Wire.HOST_TO_PAGE_TYPES], hideTypes: [...Wire.HIDE_NOTICE_TYPES] };
 }
 
 /** The decoders' own lists, from the bundles the page loads. */
@@ -174,18 +204,20 @@ function srcSources(root = ROOT) {
 
 /**
  * @param {{ sources?: { file: string, text: string }[], owners?: Record<string, string[]>, contract?: string[],
- *   readFile?: (file: string) => string | null }} [o] fixtures replace the repository's parts
+ *   hideTypes?: string[], readFile?: (file: string) => string | null }} [o] fixtures replace the repository's parts:
+ *   `contract` the schemas' types, `hideTypes` their hide-notice types
  * @returns {{ problems: string[], posted: Map<string, Site[]>, owners: Record<string, string[]> }}
  */
 function checkHostWire(o = {}) {
   const sources = o.sources || srcSources();
   const owners = o.owners || decoderOwners();
   const readFile = o.readFile || ((f) => { try { return fs.readFileSync(path.join(ROOT, f), 'utf8'); } catch { return null; } });
-  const dts = 'media/unified-contracts.d.ts';
-  const contract = o.contract || unionMembers(dts, readFile(dts) || '', 'HostToPageType');
-  const { posted, unresolved, dynamicSeen, ndSeen } = scanPosts(sources);
+  const schemas = o.contract && o.hideTypes ? null : wireSchemas();
+  const contract = o.contract || schemas.contract;
+  const hideTypes = o.hideTypes || schemas.hideTypes;
+  const { posted, unresolved, dynamicSeen, ndSeen, dynamicProblems } = scanPosts(sources, hideTypes);
   const files = new Set(sources.map((s) => s.file));
-  const problems = [];
+  const problems = [...dynamicProblems];
   for (const u of unresolved) problems.push(`a post whose message type cannot be told: ${u} (list it in DYNAMIC with its types)`);
   for (const d of DYNAMIC) {
     if (!files.has(d.file)) continue;
@@ -235,4 +267,4 @@ if (require.main === module) {
   console.log(`check-host-wire: ${posted.size} message types, each posted by src/ and decoded once`);
 }
 
-module.exports = { checkHostWire, scanPosts, decoderOwners, DYNAMIC, NOT_FROM_SRC };
+module.exports = { checkHostWire, scanPosts, decoderOwners, wireSchemas, DYNAMIC, NOT_FROM_SRC };

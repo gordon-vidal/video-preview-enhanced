@@ -13,6 +13,7 @@ const { compareCapsKbps, compareTileSize, resolutionOf } = require('./transcode_
 const { FRAME_SERVER_BPS, TRANSPORT_BPS } = require('./decide');
 const Grid = require('../media/compare-grid');
 const folderRail = require('./folder-rail');
+const { HIDE_NOTICE_TYPES } = require('../media/dist/wire-core');
 
 // checkJs: start
 const MAX_BLOCK = 8 * 1024 * 1024;
@@ -31,10 +32,15 @@ const SETTING_ACTIONS = /** @type {Record<string, string>} */ ({
   whenSlowSettings: '@id:videoPreviewEnhanced.whenSlow',
   fastPreviewSettings: '@id:videoPreviewEnhanced.fastPreviewWhenBehind',
 });
-const NOTICES = new Set(['hideSlowPlaybackNotice', 'hideReducedResNotice']);
+/** @type {readonly HideNoticeType[]} */
+const NOTICES = HIDE_NOTICE_TYPES;
+/** @param {unknown} id @returns {id is HideNoticeType} */
+const isNotice = (id) => NOTICES.some((type) => type === id);
 
 /**
  * @typedef {import('./unified-session').UnifiedSession} UnifiedSession
+ * @typedef {import('../media/wire/hostToPage').HostToPage} HostToPageMessage
+ * @typedef {import('../media/wire/hostToPage').HideNoticeType} HideNoticeType
  * @typedef {import('./unified-session').SavedPos} SavedPos
  * @typedef {{ scheme: string, fsPath: string, authority?: string, path?: string, with(change: any): any, toString(): string }} UriLike
  * @typedef {object} ViewerClip
@@ -315,8 +321,8 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
   const fitTiles = () => (deps.fitTiles ? deps.fitTiles() !== false : true);
   /** @param {string} id @returns {ViewerClip | null} */
   const clipOf = (id) => /** @type {any} */ (session.clipOf(id));
-  /** @param {Record<string, any>} m */
-  const postAny = (m) => session.post(/** @type {any} */ (m));
+  /** @param {HostToPageMessage} m */
+  const postAny = (m) => session.post(m);
   /** @param {string} text @param {number} [ms] */
   const toast = (text, ms) => postAny(ms ? { type: 'toast', text, ms } : { type: 'toast', text });
   const fileClipOf = () => (isFileClip(clip) ? clip : null);
@@ -844,7 +850,7 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
       return (m.value === 'every' || m.value === 'skip') && deps.setSetting ? deps.setSetting('whenSlow', m.value) : undefined;
     }
     if (SETTING_ACTIONS[id]) return vscode.commands.executeCommand('workbench.action.openSettings', SETTING_ACTIONS[id]);
-    if (NOTICES.has(id)) {
+    if (isNotice(id)) {
       if (deps.hideNotice) return deps.hideNotice(id);
       postAny({ type: id });
       return undefined;
@@ -1121,7 +1127,7 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
   function onPageReady() {
     subsSent.clear();
     for (const c of session.clips) sendSubs(/** @type {any} */ (c)).catch((e) => log(`subtitles: ${errText(e)}`));
-    if (deps.hiddenNotices) for (const id of deps.hiddenNotices() || []) if (NOTICES.has(id)) postAny({ type: id });
+    if (deps.hiddenNotices) for (const id of deps.hiddenNotices() || []) if (isNotice(id)) postAny({ type: id });
     if (deps.ffmpegState) {
       const at = page;
       Promise.resolve(deps.ffmpegState()).then((st) => {

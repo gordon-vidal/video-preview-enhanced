@@ -9,7 +9,8 @@ const MAX_BLOCK = 8 * 1024 * 1024;
 const errText = (e) => (e && e.message) || String(e);
 
 /**
- * @typedef {{ post(m: any): void, postRaw(m: any): void, log(m: string): void, onFail(err: any): void,
+ * @typedef {import('../media/wire/hostToPage').HostToPage} HostToPageMessage
+ * @typedef {{ post(m: any): void, postRaw(m: HostToPageMessage): void, log(m: string): void, onFail(err: any): void,
  *   hidden?: boolean, origin?: string | null, transport?: string }} SourceIo
  */
 

@@ -10,6 +10,7 @@ const { VIDEO_EXT } = require('./open-video');
  * @typedef {{ size?: number, mtime?: number, duration?: number, width?: number, height?: number, codec?: string, items?: number }} Meta
  * @typedef {{ name: string, isDirectory(): boolean, isFile(): boolean, isSymbolicLink(): boolean }} Dirent
  * @typedef {{ size: number, mtimeMs: number, isDirectory(): boolean, isFile(): boolean }} Stat
+ * @typedef {import('../media/wire/hostToPage').HostToPage<'rail'>} RailMessage
  * @typedef {{ readdir(dir: string, o: { withFileTypes: true }): Promise<Dirent[]>, stat(p: string): Promise<Stat> }} FsLike
  * @typedef {{ open: boolean, width?: number, filter: string, onEnd?: 'off'|'next'|'loop' }} RailCarry
  * @typedef {{ rail: RailCarry, fromAutoNext: boolean, browse: string | null }} HandoffIntent
@@ -203,7 +204,7 @@ async function neighbourOf(fs, file, d, pathMod = nodePath) {
  * @param {object} deps
  * @param {{ readdir(dir: string, o: { withFileTypes: true }): Promise<Dirent[]>, stat(p: string): Promise<Stat> }} deps.fs
  * @param {(file: string, signal: AbortSignal) => Promise<Meta | null>} [deps.probe]
- * @param {(msg: any) => void} deps.post
+ * @param {(msg: RailMessage) => void} deps.post
  * @param {any} [deps.path]
  * @param {ReturnType<typeof createMetaCache>} [deps.cache]
  * @param {string} [deps.authority]
@@ -285,6 +286,7 @@ function createFolderRail(deps) {
       if (stale(w)) return null;
       listing = false;
       log(`folder rail: cannot read ${d}: ${e && /** @type {any} */ (e).code || e}`);
+      /** @type {RailMessage} */
       const msg = { type: 'rail', op: 'list', gen: g, crumb: crumbOf(d), entries: [], error: 'This folder cannot be read' };
       post(msg);
       return msg;
@@ -314,6 +316,7 @@ function createFolderRail(deps) {
     const current = list.find((e) => e.kind === 'video' && same(e.path, playing));
     const members = memberIds(list, same);
     const from = prev ? list.find((e) => e.kind === 'dir' && same(e.path, prev)) : undefined;
+    /** @type {RailMessage} */
     const msg = {
       type: 'rail', op: 'list', gen: g, crumb: crumbOf(d), root: !(parent && parent !== d),
       entries: list.map((e) => ({ id: e.id, name: e.name, kind: e.kind })),

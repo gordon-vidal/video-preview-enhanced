@@ -10,7 +10,6 @@ export type Wire<In, Out = In> = v.GenericSchema<In, Out>;
 type Entries = v.ObjectEntries;
 type InOf<E extends Entries> = v.InferInput<v.ObjectSchema<E, undefined>>;
 type OutOf<E extends Entries> = v.InferOutput<v.ObjectSchema<E, undefined>>;
-type LooseIn<E extends Entries> = v.InferInput<v.LooseObjectSchema<E, undefined>>;
 type LooseOut<E extends Entries> = v.InferOutput<v.LooseObjectSchema<E, undefined>>;
 /** A field a reader may go without: absent, or dropped when malformed. */
 export type Dropped<In, Out> = v.OptionalSchema<Wire<In, Out>, undefined>;
@@ -50,10 +49,13 @@ export function record<const E extends Entries>(entries: E): Wire<InOf<E>, OutOf
     unknown as Wire<InOf<E>, OutOf<E>>;
 }
 
-/** These fields read like record's; any other own, safe key rides along. */
-export function looseRecord<const E extends Entries>(entries: E): Wire<LooseIn<E>, LooseOut<E>> {
+/**
+ * These fields read like record's; any other own, safe key rides along to the reader. A sender's fresh literal still
+ * names only these: a new field gets its schema first.
+ */
+export function looseRecord<const E extends Entries>(entries: E): Wire<InOf<E>, LooseOut<E>> {
   return v.pipe(ownRecord(), v.looseObject(entries) as Wire<Rec>, v.transform(withoutUndefined(Object.keys(entries)))) as
-    unknown as Wire<LooseIn<E>, LooseOut<E>>;
+    unknown as Wire<InOf<E>, LooseOut<E>>;
 }
 
 /** Any record, as a copy of its own, safe keys; its values are its reader's to check. */
@@ -64,6 +66,11 @@ export function openRecord<T extends Rec = Rec>(): Wire<T, Rec> {
 /** An optional field: absent or malformed, its reader gets none. */
 export function drop<In, Out>(schema: Wire<In, Out>): Dropped<In, Out> {
   return v.optional(v.fallback(schema, undefined as never));
+}
+
+/** A field every sender posts; malformed, its reader still gets none. */
+export function need<In, Out>(schema: Wire<In, Out>): Wire<In, Out | undefined> {
+  return drop(schema) as unknown as Wire<In, Out | undefined>;
 }
 
 /** An optional field: absent or malformed, its reader gets `value`. */

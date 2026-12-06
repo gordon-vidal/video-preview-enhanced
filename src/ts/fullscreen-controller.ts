@@ -1,3 +1,4 @@
+import type { HostToPage } from '../../media/wire/hostToPage';
 import type { Disposable } from './disposable';
 
 const OVERRIDES = {
@@ -17,10 +18,7 @@ const SETTINGS = Object.keys(OVERRIDES) as Setting[];
 export const SAVED = 'videoPreviewEnhanced.fullscreen.saved';
 const REMEMBER = 'theater.confirmed';
 
-type FullscreenEvent =
-  | { type: 'fullscreen'; active: boolean }
-  | { type: 'fullscreenConfirm'; pending: boolean }
-  | { type: 'toast'; text: string; ms: number };
+type FullscreenEvent = HostToPage<'fullscreen' | 'fullscreenConfirm' | 'toast'>;
 
 export interface FullscreenViewer {
   post(event: FullscreenEvent): void;

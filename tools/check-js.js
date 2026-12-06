@@ -27,7 +27,7 @@ function checkedLines(file) {
   return lines;
 }
 
-const WHOLE_FILES = new Set(['read-block-contract.js', 'unified-contracts-check.js'].map((name) => path.join(__dirname, name)));
+const WHOLE_FILES = new Set(['unified-contracts-check.js'].map((name) => path.join(__dirname, name)));
 const isWhole = (file) => file.isDeclarationFile || WHOLE_FILES.has(path.resolve(file.fileName));
 
 /** @param {string} name @returns {{ program: import('typescript').Program, errors: readonly import('typescript').Diagnostic[] } | null} */

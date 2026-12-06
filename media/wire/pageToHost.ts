@@ -1,10 +1,14 @@
 import * as v from 'valibot';
-import { bool, drop, finite, items, looseRecord, opaque, openRecord, read, str, typeOf, type Wire } from './schema';
+import {
+  bool, drop, finite, index, items, list, looseRecord, opaque, openRecord, read, str, typeOf, type Rec, type Wire,
+} from './schema';
 
 const lit = <T extends string>(type: T) => v.literal(type);
 /** What the page's adapter adds to every message: the page it answers for and its boot. */
 const envelope = { page: drop(finite), boot: drop(str) };
 const tag = { clipId: drop(str), key: drop(str) };
+/** Typed for the page; the host sanitizes the value itself (src/settings.js, tileSizeOf, onSpeed ...). */
+const sanitized = <T>() => drop(opaque<T>());
 const message = <T extends string, const E extends v.ObjectEntries>(type: T, entries: E) =>
   looseRecord({ type: lit(type), ...envelope, ...entries });
 const tagged = <T extends string>(type: T) => message(type, tag);
@@ -12,35 +16,46 @@ const tagged = <T extends string>(type: T) => message(type, tag);
 /** A Compare tile reference in a tile list: its id, or older pages' `{ clipId }` / `{ id }`. */
 type TileRef = string | { readonly clipId?: string; readonly id?: string };
 
-const tileSize = looseRecord({
-  w: drop(finite), h: drop(finite), n: drop(finite), cols: drop(finite), rows: drop(finite), layout: drop(str),
-  zoom: drop(finite), rate: drop(finite), factor: drop(finite), aspect: drop(finite), actual: drop(bool),
-  tiles: drop(items<{ readonly clipId: string; readonly w: number; readonly h: number }>()),
-});
+interface TileSize {
+  readonly w: number;
+  readonly h: number;
+  readonly n?: number;
+  readonly cols?: number;
+  readonly rows?: number;
+  readonly layout?: string;
+  readonly zoom?: number;
+  readonly rate?: number;
+  readonly factor?: number;
+  readonly aspect?: number;
+  readonly actual?: boolean;
+  readonly tiles?: readonly { readonly clipId: string; readonly w: number; readonly h: number }[];
+}
+const tileSize = sanitized<TileSize>();
 const tileList = drop(items<TileRef>());
 const ids = drop(items<string>());
 const prefs = {
-  prefs: drop(openRecord()), volume: drop(finite), rate: drop(finite), timeMode: drop(v.union([v.number(), str])),
-  stepSize: drop(v.nullable(str)), muted: drop(bool),
+  prefs: sanitized<Rec>(), volume: sanitized<number>(), rate: sanitized<number>(), timeMode: sanitized<number | string>(),
+  stepSize: sanitized<string | number | null>(), muted: sanitized<boolean>(), subSize: sanitized<number>(),
+  subBg: sanitized<string>(),
 };
-const range = { ...tag, range: drop(openRecord()) };
+const range = { ...tag, range: sanitized<Rec | null>() };
 
 /**
  * Every message the page posts that src/unified-session.js (or src/extension.js onPageMessage) reads. Each field is
  * read from the message's own keys and dropped when malformed; other own, safe keys ride along to the handler.
  */
 export const PAGE_TO_HOST = {
-  ready: message('ready', { tile: drop(tileSize), origin: drop(str), view: drop(looseRecord({ w: finite, h: finite })) }),
+  ready: message('ready', { tile: tileSize, origin: drop(str), view: sanitized<{ readonly w: number; readonly h: number }>() }),
   tiles: message('tiles', { tabId: drop(str), tiles: tileList, order: tileList, clips: tileList, current: drop(v.nullable(str)), capture: drop(bool) }),
   tileOrder: message('tileOrder', { order: ids, current: drop(v.nullable(str)) }),
-  tileSize: message('tileSize', { ...tag, tile: drop(tileSize), w: drop(finite), h: drop(finite) }),
+  tileSize: message('tileSize', { ...tag, tile: tileSize, w: sanitized<number>(), h: sanitized<number>() }),
   capture: message('capture', { on: drop(bool), capture: drop(bool) }),
   pickVideo: message('pickVideo', { exclude: ids, t: drop(finite) }),
   comparePick: message('comparePick', { exclude: ids, t: drop(finite) }),
   replaceVideo: message('replaceVideo', { oldId: drop(str), clipId: drop(str), exclude: ids }),
   leaveCompare: message('leaveCompare', { keepId: drop(str), clipId: drop(str), t: drop(finite) }),
   playbackPrefs: message('playbackPrefs', prefs),
-  copyText: message('copyText', { text: drop(str) }),
+  copyText: message('copyText', { text: sanitized<string>() }),
   copyFrame: tagged('copyFrame'),
   copyLink: message('copyLink', { ...tag, frame: drop(finite), t: drop(finite), id: drop(finite) }),
   saveFrame: message('saveFrame', { ...tag, frame: drop(finite), data: drop(opaque<unknown>()) }),
@@ -60,7 +75,7 @@ export const PAGE_TO_HOST = {
   fullscreenAnswer: message('fullscreenAnswer', { answer: drop(v.picklist(['remember', 'once', 'cancel'])) }),
   action: message('action', { id: drop(str), noticeId: drop(str) }),
   whenSlow: message('whenSlow', { value: drop(str) }),
-  transcodePref: message('transcodePref', { mode: drop(str), maxBitrateMbps: drop(finite) }),
+  transcodePref: message('transcodePref', { mode: drop(str), maxBitrateMbps: sanitized<number>() }),
   transcodeResolution: message('transcodeResolution', { ...tag, height: drop(finite), pick: drop(bool) }),
   originalTile: tagged('originalTile'),
   quality: message('quality', { ...tag, pick: drop(v.union([v.literal('auto'), finite])) }),
@@ -68,16 +83,17 @@ export const PAGE_TO_HOST = {
   rail: message('rail', { op: drop(str) }),
   neighbour: message('neighbour', { d: drop(finite), auto: drop(bool), rail: drop(openRecord()) }),
   readBlock: message('readBlock', { ...tag, pos: drop(finite), len: drop(finite) }),
-  frames: message('frames', { ...tag, indices: drop(items<number>()), req: drop(finite) }),
+  frames: message('frames', { ...tag, indices: drop(list(index)), req: drop(finite) }),
   thumb: message('thumb', { ...tag, id: drop(finite), cancel: drop(bool) }),
   nd: message('nd', { ...tag, m: drop(looseRecord({ type: str })) }),
   log: message('log', { ...tag, msg: drop(str) }),
 
   // src/extension.js onPageMessage.
-  wcFailed: message('wcFailed', { codec: drop(str), reason: drop(str) }),
+  wcFailed: message('wcFailed', { codec: drop(str), reason: sanitized<string>() }),
   decodeSpeed: message('decodeSpeed', {
-    clipId: drop(str), codec: drop(str), depth: drop(finite), width: drop(finite), height: drop(finite), fps: drop(finite),
-    ratio: drop(finite), realtime: drop(bool), native: drop(bool), remoteStream: drop(bool),
+    clipId: drop(str), codec: sanitized<string>(), depth: sanitized<number>(), width: sanitized<number>(),
+    height: sanitized<number>(), fps: sanitized<number>(), ratio: sanitized<number>(), realtime: sanitized<boolean>(),
+    native: sanitized<boolean>(), remoteStream: sanitized<boolean>(),
   }),
   pref: message('pref', { key: drop(str), value: drop(v.union([str, finite, bool])) }),
   compareDrop: message('compareDrop', { uris: ids }),

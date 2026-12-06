@@ -1,8 +1,9 @@
 import type { SlowNoticeRequest } from './session/NoticeCenter';
 import type { TileMessage } from './session/contracts';
+import type { HostToPage, HostToPageType } from './wire/hostToPage';
+import type { PageToHost, PageToHostType } from './wire/pageToHost';
 
 // Declarations only, never loaded at runtime: modules name these types in JSDoc; `npm run typecheck` checks them.
-// PageToHostMessage: page -> src/unified-session.js. HostToPageMessage: src/unified-session.js (and its owner) -> page.
 
 export interface ClipSpec {
   id: string;
@@ -181,11 +182,6 @@ export interface TranscodeInfo {
 
 export type ExactFrameResult = { img: any; w: number; h: number; png?: any } | { error: string };
 
-export interface RailPayload {
-  op?: string;
-  [field: string]: any;
-}
-
 export interface TileSizePayload {
   w: number;
   h: number;
@@ -202,145 +198,11 @@ export interface TileSizePayload {
   tiles?: Array<{ clipId: string; w: number; h: number }>;
 }
 
-export interface PlaybackPrefs {
-  volume?: number;
-  rate?: number;
-  timeMode?: number | string;
-  stepSize?: string | null;
-  muted?: boolean;
-}
-
-export interface RangePayload {
-  [field: string]: any;
-}
-
-/** `page` / `boot` (the adapter's envelope) ride on every message. */
-export type PageToHostMessage = PageEnvelope & (
-  | { type: 'ready'; tile?: TileSizePayload; origin?: string; view?: { w: number; h: number } }
-  | { type: 'tiles'; tabId?: string; tiles: string[]; current?: string | null; capture?: boolean }
-  | { type: 'tileOrder'; order: string[]; current?: string | null }
-  | { type: 'tileSize'; tile?: TileSizePayload; clipId?: string; w?: number; h?: number }
-  | { type: 'capture'; on: boolean }
-  | { type: 'pickVideo'; exclude?: string[]; t?: number }
-  | { type: 'comparePick'; t?: number; exclude?: string[] }
-  | { type: 'replaceVideo'; oldId?: string; clipId?: string; exclude?: string[] }
-  | { type: 'leaveCompare'; keepId?: string; clipId?: string; t?: number }
-  | ({ type: 'playbackPrefs'; prefs?: PlaybackPrefs } & PlaybackPrefs)
-  | { type: 'copyText'; text: string }
-  | { type: 'copyFrame'; clipId?: string; [field: string]: any }
-  // A frame link to the clock's frame (1-based `frame`); without `frame` the host links the page's position.
-  | { type: 'copyLink'; clipId?: string; key?: string; frame?: number; t?: number; id?: number }
-  | { type: 'saveFrame'; frame?: number; data?: any; clipId?: string }
-  // One frame of an A-B export (the answer to 'exportGrab'): its PNG, or why there is none.
-  | {
-    type: 'exportFrame'; clipId?: string; key?: string; id?: number; frame?: number; data?: any; error?: string;
-    [field: string]: any;
-  }
-  | {
-    type: 'exportRange' | 'clipRange' | 'ffmpegRange'; clipId?: string; key?: string; range?: RangePayload;
-    [field: string]: any;
-  }
-  | { type: 'abQuery'; [field: string]: any }
-  // The exact picture of a shown frame from the host's ffmpeg (answered by 'exactFrame' with the same reqId).
-  | { type: 'grabExactFrame'; clipId?: string; key?: string; reqId?: number; t?: number; frame?: number }
-  // The clip's position (`t` seconds, `d` its duration), kept for a reload in place.
-  | { type: 'pos'; clipId?: string; key?: string; t: number; d?: number }
-  | { type: 'loadSubs'; clipId?: string; key?: string }
-  | { type: 'openSettings' | 'openUrl' | 'external'; clipId?: string; key?: string }
-  | { type: 'fullscreen' }
-  | { type: 'fullscreenAnswer'; answer: 'remember' | 'once' | 'cancel' }
-  | { type: 'action'; id: string; [field: string]: any }
-  // The slow-playback notice's choice ('every' frame or 'skip'), saved as the whenSlow setting.
-  | { type: 'whenSlow'; value?: string }
-  | { type: 'transcodePref'; mode?: string; maxBitrateMbps?: number }
-  | { type: 'transcodeResolution'; clipId?: string; key?: string; height?: number; pick?: boolean }
-  | { type: 'originalTile'; clipId?: string; key?: string }
-  | { type: 'quality'; clipId?: string; key?: string; pick?: any }
-  | { type: 'goto'; [field: string]: any }
-  | { type: 'railAdopted'; id: number; ok: boolean }
-  | ({ type: 'rail' } & RailPayload)
-  | { type: 'neighbour'; d: number; auto?: boolean; rail?: any }
-  | { type: 'readBlock'; clipId: string; key?: string; pos: number; len: number }
-  // A frame player's pictures; each 'frame' reply carries the request's req back.
-  | { type: 'frames'; clipId?: string; key?: string; indices: number[]; req?: number }
-  | { type: 'thumb'; clipId: string; key?: string; id?: number; cancel?: boolean; [field: string]: any }
-  | { type: 'nd'; clipId?: string; key?: string; m: any }
-  | { type: 'log'; msg: string; clipId?: string; key?: string }
-);
-
-export interface PageEnvelope {
-  page?: number;
-  boot?: string;
-}
-
-/**
- * `reload`: the same file with another decoder (the page restarts the tile in place). `autoPlay`: play the new video
- * from frame 0; absent (a manual Next), play/pause stays as it was.
- */
-export interface ReplaceTileMsg {
-  type: 'replaceTile'; oldId: string; newId: string; label?: string; clip?: ClipDescriptor; reload?: boolean;
-  autoPlay?: boolean;
-}
-
-export type HostToPageMessage = PageEnvelope & (
-  | { type: 'fullscreen'; active: boolean }
-  | { type: 'fullscreenConfirm'; pending: boolean }
-  | {
-    type: 'sessionState'; clips: ClipDescriptor[]; order: string[]; capture: boolean; maxVideos: number;
-    /** What the first clip plays from: 'file', 'url' or 'sequence'. */
-    sourceKind?: string;
-    /** For the first page only: a frame link, the saved position and the rail carried over a reload. */
-    goto?: GotoTarget;
-    savedPos?: { t: number; d: number };
-    railCarry?: any;
-  }
-  | { type: 'open'; clips?: ClipSpec[] }
-  | {
-    type: 'openVideo'; clipId: string; label?: string; clip?: ClipDescriptor;
-    compare?: boolean; replace?: boolean; forceNewTab?: boolean;
-  }
-  | ReplaceTileMsg
-  | { type: 'removeVideo'; clipId: string }
-  | { type: 'capture'; on: boolean }
-  | { type: 'toast'; text: string; ms?: number }
-  | { type: 'setVisible'; visible: boolean; active?: boolean }
-  | { type: 'playbackPrefs'; prefs: PlaybackPrefs }
-  | { type: 'prefs'; prefs: Record<string, any> }
-  // A frame link opened on this panel: the page seeks there, paused (`clipId`: the tile it names).
-  | ({ type: 'goto'; clipId?: string } & GotoTarget)
-  | { type: 'subs'; clipId?: string; key?: string; tracks: any[]; files?: any[]; select?: any; restore?: boolean }
-  // `mb`: ffmpeg's download size.
-  | { type: 'ffmpegState'; installed: boolean; offer: boolean; mb?: number }
-  | { type: 'abQuery' | 'exportGrab' | 'exportEnd'; [field: string]: any }
-  | { type: 'hideReducedResNotice' | 'hideSlowPlaybackNotice' }
-  | { type: 'railHandoff'; id: number; rail: any; onEnd?: string; fromAutoNext?: boolean }
-  | { type: 'railHandoffCancel'; id: number }
-  | { type: 'status'; text: string }
-  | { type: 'error'; message: string; hint?: string; action?: any }
-  | { type: 'pauseForTest' }
-  | ({ type: 'rail' } & RailPayload)
-  | { type: 'block'; clipId?: string; key?: string; pos: number; data: Uint8Array; error?: string }
-  | { type: 'nd'; clipId?: string; key?: string; m: any }
-  | { type: 'ndv' | 'nda' | 'thumb' | 'exactFrame' | 'stream'; clipId?: string; key?: string; [field: string]: any }
-  | { type: 'resize'; clipId?: string; key?: string; tiles?: Array<number | string> }
-  | { type: 'frame'; clipId?: string; key?: string; index: number; data: any; req?: number }
-  | { type: 'libav'; clipId?: string; key?: string; meta?: any }
-  // The debug command (src/debug-cmd.js): read by media/debug-probe.js's own listener; the bench ones by no page part.
-  | { type: 'debug'; action?: string; [field: string]: any }
-  | { type: 'benchStart'; count: number; size: number }
-  | { type: 'bench'; i: number; data: Uint8Array }
-  | { type: 'benchFs'; mode: string; url?: string; count: number; size: number }
-);
-
-/** Where a frame link points: a frame (0-based) or a time in seconds; `mode` how it was written. */
-export interface GotoTarget {
-  mode?: string;
-  frame?: number;
-  t?: number;
-}
-
-export type PageToHostType = PageToHostMessage['type'];
-export type HostToPageType = HostToPageMessage['type'];
+/** As the page posts it (src/unified-session.js onMessage reads it with the media/wire/pageToHost.ts schemas). */
+export type PageToHostMessage = PageToHost;
+/** As src/ posts it; each page reader reads it with the media/wire/hostToPage.ts schemas. */
+export type HostToPageMessage = HostToPage;
+export type { HostToPageType, PageToHostType };
 
 export interface HostStorage {
   getState(): any;
