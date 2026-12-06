@@ -61,7 +61,10 @@ async function remote(tools, clip, pr) {
     tools, file: clip, probed: pr, maxHeight: 180, log: (m) => logs.push(m), onFail: (e) => { throw new Error(e); },
     post: (m) => {
       if (m.type === 'seeked' && m.gen === st.gen) setImmediate(() => rs.handle({ type: 'more', gen: st.gen, limit: 1 << 20 }));
-      if (m.type === 'batch' && m.gen === st.gen) st.video += m.video.length;
+      if (m.type !== 'batch' || m.gen !== st.gen) return;
+      st.video += m.video.length;
+      // A batch can carry only sound: ask again, as the page does, until pictures come.
+      if (!m.video.length && !m.eof) setImmediate(() => rs.handle({ type: 'more', gen: st.gen, limit: 1 << 20 }));
     },
   });
   await rs.handle({ type: 'open' });
