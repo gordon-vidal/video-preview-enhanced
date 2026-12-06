@@ -1,9 +1,9 @@
 import { effect, type ReadonlySignal } from '@preact/signals';
 import type { NoticeButton } from '../session/NoticeTexts';
-import type { PageNotice } from '../session/PageNotices';
+import type { PageNotice } from '../session/NoticeCenter';
 import { PageIsland } from './PageIsland';
 
-/** What the banner needs of media/session/PageNotices.ts. */
+/** What the banner needs of media/session/NoticeCenter.ts. */
 export interface NoticeSource {
   readonly current: ReadonlySignal<PageNotice | null>;
   press(button: NoticeButton): void;
@@ -55,7 +55,7 @@ function NoticeView(p: { notice: PageNotice; press: (b: NoticeButton) => void; d
   );
 }
 
-/** The in-player notice banner (docs/DESIGN.md "Notice"): it shows what PageNotices puts first. */
+/** The in-player notice banner (docs/DESIGN.md "Notice"): it shows what NoticeCenter puts first. */
 export class NoticeBanner {
   private readonly island: PageIsland;
   private readonly stage: HTMLElement | null;

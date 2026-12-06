@@ -340,8 +340,11 @@ export type HostCommand =
   | { readonly type: 'transcodePref'; readonly mode: TranscodeMode }
   | { readonly type: 'setupFfmpeg' }
   | { readonly type: 'copyText'; readonly text: string }
-  | { readonly type: 'noticeAction'; readonly noticeId: string; readonly actionId: string }
+  /** A notice button: a listed notice names its id, the banner's when-slow choice its value. */
+  | { readonly type: 'noticeAction'; readonly actionId: string; readonly noticeId?: string; readonly value?: string }
   | { readonly type: 'position'; readonly clipId: ClipId; readonly seconds: number; readonly duration: number };
+
+export type NoticeHostCommand = Extract<HostCommand, { readonly type: 'noticeAction' }>;
 
 export type HostEvent =
   | {

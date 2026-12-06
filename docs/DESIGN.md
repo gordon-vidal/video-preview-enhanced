@@ -29,7 +29,7 @@ What exists today; build new UI from these first.
 | Block | Where | Use for |
 |---|---|---|
 | Card tokens | `:root` in `media/player.css` | The background, blur, corners and shadow of anything floating |
-| Notice (`#notice`) | `NoticeBanner`, `media/ui/NoticeBanner.tsx`; queue and texts in `media/session/PageNotices.ts`, `NoticeTexts.ts` | A decision or a lasting state: text, buttons below, × |
+| Notice (`#notice`) | `NoticeBanner`, `media/ui/NoticeBanner.tsx`; queue and texts in `media/session/NoticeCenter.ts`, `NoticeTexts.ts` | A decision or a lasting state: text, buttons below, × |
 | Stage pill (`#unmutePill`) | `media/ui/hostMarkup.tsx`, `media/player.css` | A lasting state with one action, bottom centre |
 | Toast (`#toast`) | `toast()` in `media/player-ui.js` | A short confirmation of what the user just did |
 | ⚙ panel (`.panel`) | `PlayerPanels`, `media/ui/PlayerPanels.tsx`; rows in `media/ui/PanelPrimitives.tsx` | Settings pages, rows, chips, switches, steppers |

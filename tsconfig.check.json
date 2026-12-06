@@ -50,7 +50,7 @@
     "media/session/StartTarget.ts",
     "media/session/contracts.ts",
     "media/session/NoticeTexts.ts",
-    "media/session/PageNotices.ts",
+    "media/session/NoticeCenter.ts",
     "media/ui/InspectionTools.ts",
     "media/ui/FrameCapture.ts",
     "media/playback/index.ts",

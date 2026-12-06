@@ -431,7 +431,7 @@
     const prefs = { ...defaultPrefs(), ...(env.prefs || {}), ...W.VpeSession.sharedPrefsOf(saved) };
     if (env.prefs?.subSize !== undefined) prefs.subSize = env.prefs.subSize;
     if (env.prefs?.subBg !== undefined) prefs.subBg = env.prefs.subBg;
-    /** @type {import('./session/PageNotices').PageNotices | null} */ let notices = null;
+    /** @type {import('./session/NoticeCenter').INoticeCenter | null} */ let notices = null;
     /** @type {{ handleEscape(): boolean } | null} */ let noticeBanner = null;
     /** @type {{ show(spec: any): void, close(): void } | null} */ let callout = null;
     /** @type {import('./ui/InspectionTools').InspectionTools | null} */ let insp = null;
@@ -1671,12 +1671,9 @@
     cleanups.push(() => { for (const x of stageEls.splice(0)) if (x.parentNode) x.parentNode.removeChild(x); });
     const noticeEl = $('notice');
     if (noticeEl) {
-      const pageNotices = notices = new W.VpeSession.PageNotices({
-        dismissals: saved.dismissals,
-        onAction: (/** @type {string} */ id, /** @type {any} */ detail) => postHost({ type: 'action', id, ...(detail || {}) }),
-        onDismiss: () => persist(),
-      });
-      own(() => pageNotices.dispose());
+      const pageNotices = notices = session.notices;
+      const detach = pageNotices.attach({ dismissals: saved.dismissals, onDismiss: () => persist() });
+      own(() => { detach(); notices = null; });
       noticeBanner = new UI.NoticeBanner({ el: noticeEl, notices: pageNotices, returnFocus: () => bar.el.play, announce, signal });
     }
     const calloutEl = $('capCallout');
