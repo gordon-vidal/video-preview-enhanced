@@ -18,7 +18,7 @@ export function createSvelteMount(options: SvelteMountOptions = {}): PageViewMou
   return (ctx: PageViewContext): PageViewHandle => {
     const app = mount(PlayerShell, {
       target: ctx.root,
-      props: { session: ctx.session, surfaces: ctx.surfaces, ...options },
+      props: { session: ctx.session, surfaces: ctx.surfaces, platform: ctx.platform, ...options },
     });
     let mounted = true;
     const dispose = (): void => {

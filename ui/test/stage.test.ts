@@ -302,11 +302,13 @@ describe('TileOverlay', () => {
     await press('Reset offset of B');
     await press('Spotlight B');
     await press('Remove C from compare');
+    await press('Confirm remove clip-2.mp4 from Compare');
     expect(session.commands).toEqual<SessionCommand[]>([
       { type: 'nudgeOffset', clipId: 'clip-1', direction: -1 },
       { type: 'nudgeOffset', clipId: 'clip-1', direction: 1 },
       { type: 'resetOffset', clipId: 'clip-1' },
       { type: 'toggleEnlarge', clipId: 'clip-1' },
+      { type: 'setRemoveConfirm', clipId: 'clip-2' },
       { type: 'removeClip', clipId: 'clip-2' },
     ]);
   });
@@ -322,5 +324,162 @@ describe('TileOverlay', () => {
     expect(stage.querySelectorAll('[data-tile-actions]')).toHaveLength(0);
     expect(stage.querySelectorAll('[data-tile-pill]')).toHaveLength(2);
     expect(screen.getByRole('button', { name: 'Spotlight A' }).query()).toBeNull();
+  });
+});
+
+describe('Spotlight hero divider', () => {
+  let keys: KeyRouting;
+  beforeEach(() => { keys = bindPlayerKeys(); });
+  afterEach(() => keys.dispose());
+
+  async function spotlight(dock: 'top' | 'bottom' | 'left' | 'right') {
+    const mounted = await mountStage({ tiles: 3, layout: 'grid' });
+    mounted.session.execute({ type: 'toggleEnlarge', clipId: 'clip-0' });
+    mounted.session.layoutState.value = { ...mounted.session.layoutState.value, dock, heroRatio: 0.7 };
+    mounted.session.commands.length = 0;
+    await tick();
+    const divider = mounted.screen.getByRole('separator', { name: 'Spotlight size' });
+    return { ...mounted, divider, el: divider.element() as HTMLElement };
+  }
+
+  const at = (el: HTMLElement, stage: HTMLElement, type: string, fx: number, fy: number, pointerId = 1): void => {
+    const box = stage.getBoundingClientRect();
+    el.dispatchEvent(new PointerEvent(type, {
+      clientX: box.left + box.width * fx, clientY: box.top + box.height * fy,
+      button: 0, pointerId, pointerType: 'mouse', isPrimary: pointerId === 1, bubbles: true, cancelable: true,
+    }));
+  };
+  const heroRatios = (commands: readonly SessionCommand[]): number[] =>
+    commands.flatMap((c) => (c.type === 'setHeroRatio' ? [Math.round(c.ratio * 100)] : []));
+
+  it('appears only in Spotlight and sits on the hero edge with its orientation and value', async () => {
+    const { session, stage, divider, el } = await spotlight('top');
+    await expect.element(divider).toHaveAttribute('aria-orientation', 'horizontal');
+    await expect.element(divider).toHaveAttribute('aria-valuenow', '70');
+    await expect.element(divider).toHaveAttribute('aria-valuemin', '10');
+    await expect.element(divider).toHaveAttribute('aria-valuemax', '90');
+    const box = el.getBoundingClientRect();
+    const s = stage.getBoundingClientRect();
+    expect(box.top + box.height / 2).toBeCloseTo(s.top + s.height * 0.7, 0);
+
+    session.layoutState.value = { ...session.layoutState.value, dock: 'right' };
+    await tick();
+    await expect.element(divider).toHaveAttribute('aria-orientation', 'vertical');
+    const side = el.getBoundingClientRect();
+    expect(side.left + side.width / 2).toBeCloseTo(s.left + s.width * 0.3, 0);
+
+    session.execute({ type: 'toggleEnlarge', clipId: 'clip-0' });
+    await tick();
+    expect(stage.querySelector('[data-hero-divider]')).toBeNull();
+  });
+
+  it.each([
+    ['top', [0.5, 0.4], [0.5, 0.6], [40, 60]],
+    ['bottom', [0.5, 0.4], [0.5, 0.25], [60, 75]],
+    ['left', [0.3, 0.5], [0.55, 0.5], [30, 55]],
+    ['right', [0.3, 0.5], [0.95, 0.5], [70, 10]],
+  ] as const)('drags on the %s dock with only the pointer that started it', async (dock, start, end, expected) => {
+    const { session, stage, el } = await spotlight(dock);
+    at(el, stage, 'pointerdown', start[0], start[1], 1);
+    at(el, stage, 'pointerdown', 0.5, 0.5, 2);
+    at(el, stage, 'pointermove', 0.5, 0.5, 2);
+    at(el, stage, 'pointermove', end[0], end[1], 1);
+    at(el, stage, 'pointerup', end[0], end[1], 1);
+    at(el, stage, 'pointermove', 0.5, 0.5, 1);
+    el.click();
+    el.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    expect(heroRatios(session.commands)).toEqual(expected);
+    expect(session.commands.every((c) => c.type === 'setHeroRatio')).toBe(true);
+  });
+
+  it('starts a fresh drag after the divider unmounted in the middle of one', async () => {
+    const { session, stage, el, screen } = await spotlight('top');
+    at(el, stage, 'pointerdown', 0.5, 0.4, 1);
+    session.execute({ type: 'toggleEnlarge', clipId: 'clip-0' });
+    await tick();
+    session.execute({ type: 'toggleEnlarge', clipId: 'clip-0' });
+    await tick();
+    const again = screen.container.querySelector<HTMLElement>('[data-hero-divider]')!;
+    expect(again).not.toBe(el);
+    at(again, stage, 'pointerdown', 0.5, 0.5, 1);
+    expect(heroRatios(session.commands)).toEqual([40, 50]);
+  });
+
+  it.each([
+    ['top', '{ArrowDown}{ArrowUp}{ArrowUp}{Shift>}{ArrowDown}{/Shift}{End}{Home}', [71, 70, 69, 79, 90, 10]],
+    ['left', '{ArrowRight}{ArrowLeft}{ArrowLeft}{Shift>}{ArrowRight}{/Shift}{End}{Home}', [71, 70, 69, 79, 90, 10]],
+    ['bottom', '{ArrowUp}{ArrowDown}', [71, 70]],
+    ['right', '{ArrowLeft}{ArrowRight}', [71, 70]],
+  ] as const)('moves on the %s dock from the keyboard and keeps the keys from the player', async (dock, typed, expected) => {
+    const { session, el } = await spotlight(dock);
+    el.focus();
+    await userEvent.keyboard(typed);
+    await userEvent.keyboard('{Space}{Enter}');
+    expect(heroRatios(session.commands)).toEqual(expected);
+    expect(session.commands.every((c) => c.type === 'setHeroRatio')).toBe(true);
+    expect(keys.dispatched).toEqual([]);
+    expect(keys.reachedDocument.filter((key) => key !== 'Shift')).toEqual([]);
+    await userEvent.keyboard('m');
+    expect(keys.dispatched).toEqual(['mute']);
+  });
+
+  it('steps from the session ratio and clamps to 10–90 %', async () => {
+    const { session, el } = await spotlight('top');
+    el.focus();
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}');
+    expect(heroRatios(session.commands)).toEqual([71, 72]);
+    session.layoutState.value = { ...session.layoutState.value, heroRatio: 0.9 };
+    await tick();
+    await userEvent.keyboard('{Shift>}{ArrowDown}{/Shift}');
+    expect(heroRatios(session.commands).at(-1)).toBe(90);
+  });
+});
+
+describe('Compare tile double-click and remove confirmation', () => {
+  it('double-clicking a tile spotlights it and leaves play toggled an even number of times', async () => {
+    const { session, stage } = await mountStage({ tiles: 3, layout: 'grid' });
+    const tile = stage.querySelector<HTMLElement>('[data-tile="clip-1"] [data-canvas-slot]')!;
+    await userEvent.dblClick(tile);
+    const enlarges = session.commands.filter((c) => c.type === 'toggleEnlarge');
+    expect(enlarges).toEqual([{ type: 'toggleEnlarge', clipId: 'clip-1' }]);
+    expect(session.commands.filter((c) => c.type === 'togglePlay').length % 2).toBe(0);
+    await tick();
+    expect(stage.dataset['stage']).toBe('spotlight');
+  });
+
+  it('does not spotlight on a double-click of a single clip, nor of the tile controls', async () => {
+    const single = await mountStage({ tiles: 1 });
+    await userEvent.dblClick(single.stage.querySelector<HTMLElement>('[data-canvas-slot]')!);
+    expect(single.session.commands.some((c) => c.type === 'toggleEnlarge')).toBe(false);
+    single.screen.unmount();
+
+    const { session, stage } = await mountStage({ tiles: 3, layout: 'grid' });
+    await userEvent.dblClick(stage.querySelector<HTMLElement>('[data-tile-pill="clip-0"]')!);
+    expect(session.commands).toEqual([]);
+  });
+
+  it('asks once before removing with more than two tiles, and the confirmation removes', async () => {
+    const { session, screen } = await mountStage({ tiles: 3, layout: 'grid' });
+    await screen.getByRole('button', { name: 'Remove B from compare' }).click();
+    expect(session.commands).toEqual<SessionCommand[]>([{ type: 'setRemoveConfirm', clipId: 'clip-1' }]);
+    const confirm = screen.getByRole('button', { name: 'Confirm remove clip-1.mp4 from Compare' });
+    await expect.element(confirm).toBeVisible();
+    await expect.element(confirm).toHaveTextContent('Remove?');
+    await expect.element(confirm).toHaveAttribute('title', 'Click again to remove');
+    expect(screen.getByRole('button', { name: 'Remove A from compare' }).query()).not.toBeNull();
+    await confirm.click();
+    expect(session.commands.at(-1)).toEqual({ type: 'removeClip', clipId: 'clip-1' });
+  });
+
+  it('shows the confirmation whenever the session arms it, and removes at once with two tiles', async () => {
+    const armed = await mountStage({ tiles: 3, layout: 'grid' });
+    armed.session.execute({ type: 'setRemoveConfirm', clipId: 'clip-2' });
+    await tick();
+    await expect.element(armed.screen.getByRole('button', { name: 'Confirm remove clip-2.mp4 from Compare' })).toBeVisible();
+    armed.screen.unmount();
+
+    const { session, screen } = await mountStage({ tiles: 2, layout: 'grid' });
+    await screen.getByRole('button', { name: 'Remove B from compare' }).click();
+    expect(session.commands).toEqual<SessionCommand[]>([{ type: 'removeClip', clipId: 'clip-1' }]);
   });
 });

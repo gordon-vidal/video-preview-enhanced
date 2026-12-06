@@ -89,14 +89,15 @@ describe('mountSvelte', () => {
     const session = fakeSession(options);
     const sessionDispose = vi.spyOn(session, 'dispose');
     const platformDispose = vi.fn();
-    const platform = { dispose: platformDispose } as unknown as IPagePlatform;
+    const reportTileSize = vi.fn<IPagePlatform['reportTileSize']>();
+    const platform = { dispose: platformDispose, reportTileSize } as unknown as IPagePlatform;
     const surfaces = fakeSurfaces(['clip-0', 'clip-1']);
     const scope = new MountLifetime({
       setTimeout: (callback, ms) => window.setTimeout(callback, ms),
       clearTimeout: (handle) => window.clearTimeout(handle as number),
     });
     const ctx: PageViewContext = { root, session, platform, surfaces, scope };
-    return { ctx, session, sessionDispose, platformDispose, surfaces, scope };
+    return { ctx, session, sessionDispose, platformDispose, reportTileSize, surfaces, scope };
   }
 
   const escapeIsClaimed = (): boolean => {
@@ -181,6 +182,56 @@ describe('mountSvelte', () => {
     expect(folder.opened).toEqual(['v2']);
     handle.dispose();
     expect(root.childNodes).toHaveLength(0);
+  });
+
+  it('reports tile sizes to the platform on resize, and stops observing on dispose()', async () => {
+    const observers: { disconnected: boolean }[] = [];
+    const Native = window.ResizeObserver;
+    window.ResizeObserver = class extends Native {
+      readonly #record = { disconnected: false };
+      constructor(callback: ResizeObserverCallback) {
+        super(callback);
+        observers.push(this.#record);
+      }
+      override disconnect(): void {
+        this.#record.disconnected = true;
+        super.disconnect();
+      }
+    };
+    try {
+      const { ctx, reportTileSize } = context({ tiles: 2, layout: 'grid' });
+      const handle = mountSvelte(ctx);
+      await vi.waitFor(() => expect(reportTileSize).toHaveBeenCalled());
+      const [read, fast] = reportTileSize.mock.lastCall!;
+      expect(fast).toBe(true);
+      const dpr = window.devicePixelRatio || 1;
+      const tile = root.querySelector('[data-tile="clip-0"]')!.getBoundingClientRect();
+      expect(read()).toEqual({
+        w: Math.round(tile.width * dpr), h: Math.round(tile.height * dpr), n: 2, layout: 'grid', zoom: 1, rate: 1,
+        actual: false,
+        tiles: [
+          { clipId: 'clip-0', w: Math.round(tile.width * dpr), h: Math.round(tile.height * dpr) },
+          expect.objectContaining({ clipId: 'clip-1' }),
+        ],
+      });
+
+      reportTileSize.mockClear();
+      root.style.width = '500px';
+      await vi.waitFor(() => expect(reportTileSize).toHaveBeenCalled());
+      const narrower = reportTileSize.mock.lastCall![0]();
+      expect(narrower!.w).toBeLessThan(Math.round(tile.width * dpr));
+
+      expect(observers.length).toBeGreaterThan(0);
+      handle.dispose();
+      expect(observers.every((o) => o.disconnected)).toBe(true);
+      reportTileSize.mockClear();
+      root.style.width = '400px';
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      expect(reportTileSize).not.toHaveBeenCalled();
+    } finally {
+      window.ResizeObserver = Native;
+      root.style.width = '';
+    }
   });
 
   it('can mount again into the same root after a dispose', async () => {

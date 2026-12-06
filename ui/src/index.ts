@@ -25,6 +25,7 @@ export { default as ComparePanel } from './features/ComparePanel.svelte';
 export { default as TileOverlay } from './features/TileOverlay.svelte';
 export { default as Stage } from './features/Stage.svelte';
 export { default as FolderRail } from './features/FolderRail.svelte';
+export { default as ShortcutsOverlay } from './features/ShortcutsOverlay.svelte';
 export { default as PlayerShell } from './features/PlayerShell.svelte';
 export { createSvelteMount, mountSvelte } from './mount';
 export type { SvelteMountOptions } from './mount';

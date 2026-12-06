@@ -36,6 +36,7 @@
   const empty = $derived(source ? source.current.empty : 'No folder');
   const crumb = $derived(source?.current.crumb || 'Folder');
   const grid = $derived(rail.layout === 'grid');
+  const columns = $derived(Math.min(4, Math.max(1, Math.round(Number.isFinite(rail.columns) ? rail.columns : 2))));
   const width = $derived(Math.min(RAIL_WIDTH_MAX, Math.max(RAIL_WIDTH_MIN, rail.width)));
 
   let localFilter = $state('');
@@ -175,10 +176,11 @@
       tabindex="0"
       aria-label="Files"
       aria-activedescendant={cursor >= 0 ? rowDomId(cursor) : undefined}
+      style:--vpe-rail-cols={columns}
       onkeydown={onListKey}
       class={[
         'vpe-focus-ring min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-btn outline-none',
-        grid ? 'grid auto-rows-[56px] grid-cols-2 content-start gap-1' : 'flex flex-col gap-px',
+        grid ? 'grid auto-rows-[56px] grid-cols-[repeat(var(--vpe-rail-cols),minmax(0,1fr))] content-start gap-1' : 'flex flex-col gap-px',
       ]}
     >
       {#if empty !== null && !rows.length}

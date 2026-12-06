@@ -14,12 +14,14 @@
   interface Props {
     session: ISessionController;
     tile: TileView;
+    /** Tiles on the stage: with more than two, Remove asks once before it removes. */
+    count?: number;
     syncMode: boolean;
     /** Split Wipe puts A's pill on the left and B's on the right, with no tile actions. */
     side?: 'L' | 'R' | null;
   }
 
-  let { session, tile, syncMode, side = null }: Props = $props();
+  let { session, tile, count = 2, syncMode, side = null }: Props = $props();
 
   const MINI = 'size-[19px] min-w-0 rounded-full p-0 [&_svg]:size-3';
   const keepActivation = keepKeysLocal([' ', 'Enter']);
@@ -28,6 +30,12 @@
   const k = $derived(tile.letter);
   const offsetText = $derived(formatOffset(tile.offset));
   const right = $derived(side === 'R');
+  const confirming = $derived(count > 2 && tile.removeConfirm);
+
+  function onRemove(): void {
+    if (count > 2 && !tile.removeConfirm) session.execute({ type: 'setRemoveConfirm', clipId: tile.clipId });
+    else session.execute({ type: 'removeClip', clipId: tile.clipId });
+  }
 </script>
 
 {#if side === null}
@@ -48,9 +56,13 @@
       onclick={() => session.execute({ type: 'toggleEnlarge', clipId: tile.clipId })}>
       {#if tile.isSpotlight}<Minimize2 size={ICON_SIZE} />{:else}<Maximize2 size={ICON_SIZE} />{/if}
     </IconButton>
-    <IconButton label="Remove {k} from compare" class="h-6 min-w-6 rounded-full px-1" onkeydown={keepActivation}
-      onclick={() => session.execute({ type: 'removeClip', clipId: tile.clipId })}>
-      <X size={ICON_SIZE} />
+    <IconButton
+      label={confirming ? `Confirm remove ${tile.name} from Compare` : `Remove ${k} from compare`}
+      title={confirming ? 'Click again to remove' : count > 2 ? 'Remove from compare' : 'Remove from compare (back to one video)'}
+      data-remove-confirm={confirming ? '' : undefined}
+      class={['h-6 min-w-6 rounded-full px-1', confirming && 'border-warning px-2 text-[11px] text-warning']}
+      onkeydown={keepActivation} onclick={onRemove}>
+      {#if confirming}<span>Remove?</span>{:else}<X size={ICON_SIZE} />{/if}
     </IconButton>
   </div>
 {/if}

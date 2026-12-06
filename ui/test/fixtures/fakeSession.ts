@@ -29,6 +29,8 @@ export interface FakeOptions {
   readonly loading?: boolean;
   readonly layout?: LayoutMode;
   readonly folderRail?: boolean;
+  readonly overlay?: 'shortcuts' | null;
+  readonly railColumns?: number;
 }
 
 const NO_AB: TransportView['ab'] = { a: null, b: null, isRange: false, endTarget: null };
@@ -43,7 +45,7 @@ export function fakeSession(
   {
     tiles = 1, capture = false, maxVideos = 4, audioBlocked = false, muted = false, ab = NO_AB, liveTranscode = false,
     nextInFolder = false, panel = null, notices = [], toast = null, onEnd = 'off', picture = 'fit', loading = false,
-    layout = 'split', folderRail = false,
+    layout = 'split', folderRail = false, overlay = null, railColumns = 1,
   }: FakeOptions = {},
 ): FakeSession {
   const commands: SessionCommand[] = [];
@@ -58,9 +60,9 @@ export function fakeSession(
     picture: { mode: picture, zoom: 1, cx: 0.5, cy: 0.5, zoomed: false },
   });
   const chromeState = signal<ChromeView>({
-    panel: panel ? { id: panel, subpage: null } : null, overlay: null, notices,
+    panel: panel ? { id: panel, subpage: null } : null, overlay, notices,
     toast: toast === null ? null : { id: 1, text: toast, ms: 1500 },
-    rail: { available: folderRail, open: folderRail, width: 240, columns: 1, layout: 'list' },
+    rail: { available: folderRail, open: folderRail, width: 240, columns: railColumns, layout: 'list' },
     capture, fullscreen: false, transcode: 'auto',
     available: {
       folderRail, nextInFolder, setupFfmpeg: false, transcode: liveTranscode, fullscreen: true, copy: true,
@@ -116,6 +118,19 @@ export function fakeSession(
         chromeState.value = {
           ...chrome,
           notices: chrome.notices.filter((n) => !(n.id === command.id && n.revision === command.revision)),
+        };
+      }
+      if (command.type === 'closeOverlay') chromeState.value = { ...chrome, overlay: null };
+      if (command.type === 'toggleShortcuts') {
+        chromeState.value = { ...chrome, overlay: chrome.overlay ? null : 'shortcuts' };
+      }
+      if (command.type === 'setHeroRatio') {
+        layoutState.value = { ...layoutState.value, heroRatio: Math.min(0.9, Math.max(0.1, command.ratio)) };
+      }
+      if (command.type === 'setRemoveConfirm') {
+        layoutState.value = {
+          ...layoutState.value,
+          tiles: layoutState.value.tiles.map((t) => ({ ...t, removeConfirm: t.clipId === command.clipId })),
         };
       }
       if (command.type === 'toggleRail') chromeState.value = { ...chrome, rail: { ...chrome.rail, open: !chrome.rail.open } };

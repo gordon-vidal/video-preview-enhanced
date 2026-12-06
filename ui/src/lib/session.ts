@@ -1,6 +1,8 @@
 export type {
   ChromeView,
   ClipId,
+  DockSide,
+  IPagePlatform,
   ISessionController,
   LayoutMode,
   LayoutView,
@@ -13,6 +15,7 @@ export type {
   RailLayout,
   SessionCommand,
   TileOffset,
+  TileSizeReport,
   TileView,
   TranscodeMode,
   TransportView,

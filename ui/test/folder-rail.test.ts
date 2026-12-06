@@ -218,3 +218,28 @@ describe('FolderRail pointer', () => {
     ]);
   });
 });
+
+describe('FolderRail grid columns', () => {
+  it.each([[1, 1], [2, 2], [3, 3], [4, 4], [0, 1], [9, 4]])(
+    'chrome.rail.columns %i lays the grid out in %i columns',
+    async (columns, expected) => {
+      const session = fakeSession({ folderRail: true, railColumns: columns });
+      session.chromeState.value = {
+        ...session.chromeState.value,
+        rail: { ...session.chromeState.value.rail, layout: 'grid', width: 400 },
+      };
+      const screen = await render(FolderRail, { session, folder: fakeFolder() });
+      const list = screen.getByRole('listbox', { name: 'Files' }).element() as HTMLElement;
+      expect(getComputedStyle(list).gridTemplateColumns.split(' ')).toHaveLength(expected);
+      const tops = [...list.querySelectorAll<HTMLElement>('[role="option"]')].map((o) => Math.round(o.getBoundingClientRect().top));
+      expect(tops.filter((t) => t === tops[0])).toHaveLength(Math.min(expected, tops.length));
+    },
+  );
+
+  it('keeps the list a single column outside grid layout', async () => {
+    const session = fakeSession({ folderRail: true, railColumns: 3 });
+    const screen = await render(FolderRail, { session, folder: fakeFolder() });
+    const list = screen.getByRole('listbox', { name: 'Files' }).element() as HTMLElement;
+    expect(getComputedStyle(list).display).toBe('flex');
+  });
+});
