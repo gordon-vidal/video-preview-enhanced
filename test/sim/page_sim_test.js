@@ -881,6 +881,45 @@ test('wheel-step burst: ten notches 30 ms apart count at once, decode one at a t
   });
 });
 
+test('input once: a wheel notch and a key press each send one seek, also after the page boots again', () => {
+  withPage('input-once', { clips: [clip('A', 30, 300)] }, (page) => {
+    page.open().settle();
+    page.act('seek', 100);
+    page.settle();
+    for (const round of ['first boot', 'reboot']) {
+      const p = page.player();
+      const f = page.tab().frame;
+      const n = seeksOf(p).length;
+      page.wheel(100);
+      page.settle();
+      assert.deepStrictEqual([page.tab().frame, seeksOf(p).length - n], [f + 1, 1], `${round}: one notch, one seek`);
+      page.doc.body.fire('keydown', { key: '.' });
+      page.settle();
+      assert.deepStrictEqual([page.tab().frame, seeksOf(p).length - n], [f + 2, 2], `${round}: one key, one seek`);
+      if (round === 'first boot') page.reboot().open().settle();
+    }
+  });
+});
+
+test('pointer loss: a tile drag that loses its pointer commits no order and tells the host nothing', () => {
+  withPage('pointer-loss', { clips: [clip('A', 30, 90), clip('B', 30, 90)], tiles: ['A', 'B'] }, (page) => {
+    page.open().settle();
+    const stage = page.dom.$('stage');
+    const canvasOf = (id) => page.dom.$('cells').querySelector(`.cell[data-clip="${id}"] canvas`);
+    const orders = () => page.posted.filter((m) => m.type === 'tileOrder').length;
+    for (const loss of ['pointercancel', 'lostpointercapture']) {
+      const sent = orders();
+      canvasOf('A').fire('pointerdown', { button: 0, pointerId: 3, clientX: 100, clientY: 100 });
+      stage.fire('pointermove', { pointerId: 3, clientX: 500, clientY: 100 });
+      assert.ok(stage.classList.contains('tile-dragging'), `${loss}: lifted`);
+      stage.fire(loss, { pointerId: 3 });
+      stage.fire('pointerup', { pointerId: 3, clientX: 500, clientY: 100 });
+      page.settle();
+      assert.deepStrictEqual([page.tab().tiles, orders()], [['A', 'B'], sent], `${loss}: nothing moved`);
+    }
+  });
+});
+
 test('paused rest: settled, the page asks for no animation frame; the read-ahead keeps it awake until done', () => {
   withPage('rest', { clips: [clip('A', 30, 300)], model: () => ({ aheadMs: 600 }) }, (page) => {
     page.open().settle();
