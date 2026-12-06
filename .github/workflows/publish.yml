@@ -110,7 +110,13 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
 
       - name: Install
-        run: npm ci
+        run: |
+          npm ci
+          npm --prefix ui ci
+          npx --prefix ui playwright install chromium
+
+      - name: Build bundles
+        run: npm run build
 
       - name: Verify static checks
         run: npm run verify:fast

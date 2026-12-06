@@ -32,16 +32,18 @@ src/ts/**
 # Type declarations for `npm run typecheck` only: no page or host loads them
 media/**/*.d.ts
 .dependency-cruiser.cjs
+eslint.config.cjs
 .jscpd.json
 knip.json
 *.vsix
 
-# Webview UI sources: only the bundle media/dist/webview-ui.js ships (built by tools/build-ui.js)
+# Webview UI sources: only the generated bundles in media/dist/ ship (built by npm run build)
 media/ui/**
 media/playback/**
 media/session/**
 media/platform/**
 media/page/**
+!media/dist/**
 
 # Svelte UI workspace (ADR 0010): its own package, not shipped yet
 ui/**

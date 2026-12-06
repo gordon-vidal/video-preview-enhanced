@@ -1,18 +1,34 @@
 'use strict';
 
+const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const { binScript, report, runAll } = require('./parallel-run');
 
 const ROOT = path.join(__dirname, '..');
 
-/** @param {string} root @returns {import('./parallel-run').Task[]} */
-function verifyTasks(root = ROOT) {
+/** @param {string} root @returns {boolean} */
+function uiHasChanges(root) {
+  const git = (args) => spawnSync('git', args, { cwd: root, encoding: 'utf8', windowsHide: true });
+  const wt = git(['status', '--porcelain', '--', 'ui']);
+  if (wt.status === 0 && wt.stdout.trim()) return true;
+  const diff = git(['diff', '--name-only', 'main...HEAD', '--', 'ui']);
+  return diff.status === 0 && Boolean(diff.stdout.trim());
+}
+
+/**
+ * @param {string} [root]
+ * @param {{ includeUiTest?: boolean }} [options]
+ * @returns {import('./parallel-run').Task[]}
+ */
+function verifyTasks(root = ROOT, { includeUiTest } = {}) {
   const tsc = binScript('typescript', 'tsc', root);
   const tool = (name) => path.join('tools', name);
-  /** @type {[string, string[]][]} */
-  const checks = [
+  /** @type {import('./parallel-run').Task[]} */
+  const tasks = [
     ['knip', [binScript('knip', 'knip', root)]],
+    ['eslint', [binScript('eslint', 'eslint', root), '--quiet',
+      'src/ts', 'media/page', 'media/platform', 'media/playback', 'media/session', 'media/ui']],
     ['typecheck', [tool('check-js.js')]],
     ['typecheck:ui', [tsc, '-p', 'tsconfig.ui.json']],
     ['typecheck:playback', [tsc, '-p', 'tsconfig.playback.json']],
@@ -34,30 +50,52 @@ function verifyTasks(root = ROOT) {
     ['check-personal-data', [tool('check-personal-data.js')]],
     ['check-links', [tool('check-links.js')]],
     ['sync-skills --check', [tool('sync-skills.js'), '--check']],
-  ];
-  return checks.map(([name, args]) => ({ name, args }));
+  ].map(([name, args]) => ({ name, args }));
+
+  const uiRoot = path.join(root, 'ui');
+  if (fs.existsSync(path.join(uiRoot, 'package.json'))) {
+    tasks.push({
+      name: 'ui:check',
+      args: [binScript('svelte-check', 'svelte-check', uiRoot), '--tsconfig', './tsconfig.json', '--fail-on-warnings'],
+      cwd: uiRoot,
+    });
+    const runUiTest = includeUiTest !== undefined ? includeUiTest : (process.env.CI === 'true' || uiHasChanges(root));
+    if (runUiTest) {
+      tasks.push({
+        name: 'ui:test',
+        args: [binScript('vitest', 'vitest', uiRoot), 'run'],
+        cwd: uiRoot,
+      });
+    }
+  }
+  return tasks;
 }
 
 /** @param {string} root @returns {string | null} */
 function missingDeps(root) {
   const needed = ['node_modules', path.join('node_modules', '@types', 'node')];
+  if (fs.existsSync(path.join(root, 'ui', 'package.json'))) needed.push(path.join('ui', 'node_modules'));
   const missing = needed.filter((dir) => !fs.existsSync(path.join(root, dir)));
-  return missing.length ? `Missing dependencies — run npm ci first. (not found: ${missing.join(', ')})` : null;
+  if (!missing.length) return null;
+  const cmd = missing.some((d) => d.startsWith(`ui${path.sep}`)) ? 'npm ci && npm --prefix ui ci' : 'npm ci';
+  return `Missing dependencies — run ${cmd} first. (not found: ${missing.join(', ')})`;
 }
 
 /**
  * @param {{ root?: string, run?: import('./parallel-run').TaskRunner, concurrency?: number,
- *   write?: (text: string) => void }} [options]
+ *   write?: (text: string) => void, includeUiTest?: boolean }} [options]
  * @returns {Promise<number>} exit code
  */
-async function verifyFast({ root = ROOT, run, concurrency, write = (text) => process.stdout.write(text) } = {}) {
+async function verifyFast({
+  root = ROOT, run, concurrency, write = (text) => process.stdout.write(text), includeUiTest,
+} = {}) {
   const problem = missingDeps(root);
   if (problem) {
     write(`${problem}\n`);
     return 1;
   }
   const start = Date.now();
-  const results = await runAll(verifyTasks(root), { run, concurrency });
+  const results = await runAll(verifyTasks(root, { includeUiTest }), { run, concurrency });
   return report('verify:fast', results, Date.now() - start, write);
 }
 
@@ -67,4 +105,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { missingDeps, verifyFast, verifyTasks };
+module.exports = { missingDeps, uiHasChanges, verifyFast, verifyTasks };

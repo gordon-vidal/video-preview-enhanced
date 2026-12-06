@@ -268,6 +268,17 @@ async function runLayerScript(script, args, lock) {
   return child.exitCode === 0;
 }
 
+const REQUIRED_DIST = ['bar-html.js', 'page-entry.js', 'platform-core.js', 'playback-core.js', 'session-core.js', 'webview-ui.js'];
+
+/** Builds untracked media/dist/ bundles on demand so fresh checkouts can run tests right after npm ci. */
+function ensureBuilt() {
+  const missing = REQUIRED_DIST.some((name) => !fs.existsSync(path.join(ROOT, 'media', 'dist', name)));
+  if (!missing) return;
+  console.log('media/dist/ missing — running node tools/build-all.js');
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'tools', 'build-all.js')], { cwd: ROOT, stdio: 'inherit', windowsHide: true });
+  if (r.status !== 0) process.exit(r.status || 1);
+}
+
 // ---- main ---------------------------------------------------------------------------------
 
 async function main() {
@@ -288,6 +299,7 @@ async function main() {
   const wantChanged = flag('--changed') || (flag('--explain') && !flag('--smoke'));
   const changed = wantChanged ? changedFiles() : null;
   if (wantChanged) console.log(changed ? `changed against ${process.env.VPE_BASE || 'main'}: ${changed.length} files` : 'git could not list the changed files: whole layers');
+  if (!flag('--list') && !flag('--explain')) ensureBuilt();
   const { unit, engine } = require('./layers');
   const out = { started: new Date().toISOString(), host: os.hostname(), cpus: os.cpus().length, argv, layers: [] };
   const t0 = Date.now();

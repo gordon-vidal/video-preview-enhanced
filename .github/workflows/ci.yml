@@ -83,7 +83,13 @@ jobs:
           ffmpeg -hide_banner -version | Select-Object -First 1
 
       - name: Install
-        run: npm ci
+        run: |
+          npm ci
+          npm --prefix ui ci
+          npx --prefix ui playwright install chromium
+
+      - name: Build bundles
+        run: npm run build
 
       - name: Verify static checks
         run: npm run verify:fast
@@ -140,6 +146,9 @@ jobs:
 
       - name: Install
         run: npm ci
+
+      - name: Build bundles
+        run: npm run build
 
       - name: vsce package (dry run, nothing is published)
         shell: bash
