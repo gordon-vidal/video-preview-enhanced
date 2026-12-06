@@ -57,3 +57,17 @@ export type {
   PlayerPanelsOptions, RangeDragApi,
 } from './PlayerPanels';
 export type { Toast } from './toast';
+export { NoticeBanner, NOTICE_OPEN_CLASS } from './NoticeBanner';
+export type { NoticeBannerOptions, NoticeSource } from './NoticeBanner';
+export { Callout } from './Callout';
+export type { CalloutOptions, CalloutSpec } from './Callout';
+export { LifecycleOverlay, OVERLAY_ACTIONS } from './LifecycleOverlay';
+export type { LifecycleOverlayOptions, OverlayError } from './LifecycleOverlay';
+export { PixelInspector, LOUPE_PX, GRID_AT } from './PixelInspector';
+export type { PixelInspectorOptions, PixelInspectorState, PixelRead, PixelTarget, Yuv } from './PixelInspector';
+export { InspectionTools, INSPECTOR_MODES, SCOPE_MODES, SCOPE_NAMES, STATS_MS } from './InspectionTools';
+export type { InspectionEngine, InspectionState, InspectionToolsOptions, InspectionWidgets } from './InspectionTools';
+export { ClipGenerations, EXPORT_FRAME_TIMEOUT_MS, FrameCapture, STALE_GRAB, fmtStamp } from './FrameCapture';
+export type { CaptureEngine, FrameCaptureOptions, FrameContext } from './FrameCapture';
+export { SubtitleView } from './SubtitleView';
+export type { SubtitleEngine, SubtitleLayer, SubtitleShot, SubtitleSource, SubtitleViewOptions } from './SubtitleView';
