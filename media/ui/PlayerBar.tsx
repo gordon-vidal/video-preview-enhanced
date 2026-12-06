@@ -679,7 +679,8 @@ export class PlayerBar {
     const pinHeld = this.state.pin !== null;
     this.lifetime.abort();
     if (pinHeld) this.tip.hideLabel();
-    this.state = { ...IDLE, seeking: this.state.seeking };
+    this.state = IDLE;
+    if (this.facts) this.view = this.viewOf(this.facts, null);
     this.paint();
   }
 

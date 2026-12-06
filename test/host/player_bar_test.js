@@ -63,3 +63,28 @@ test('a disposed bar hears no rate wheel and shows no seek tip while the input a
   assert.deepEqual(p.of('rateWheel'), [['rateWheel', 1, false]], 'a new mount on the same adapter: one step per notch');
   second.dispose();
 });
+
+test('a dispose mid thumbnail seek leaves the slider, the readout and the spoken value on the same frame', (t) => {
+  const p = page(t);
+  const bar = p.mount();
+  bar.update(facts());
+  const seek = p.$('seek');
+  seek.fire('pointerdown', { button: 0, pointerId: 1, clientX: 700 });
+  seek.fire('pointermove', { pointerId: 1, clientX: 707 });
+  bar.update(facts());
+  assert.equal(p.$('now').textContent, 'frame 71', 'the readout follows the drag');
+  bar.dispose();
+  assert.equal(seek.value, '10');
+  assert.equal(p.$('now').textContent, 'frame 11');
+  assert.match(seek.getAttribute('aria-valuetext'), /frame 11$/);
+});
+
+test('a dispose while a decoder is busy stops the seek row saying so', (t) => {
+  const p = page(t);
+  const bar = p.mount();
+  bar.update(facts());
+  bar.setSeeking(true);
+  assert.ok(p.$('seekRow').classList.contains('seeking'));
+  bar.dispose();
+  assert.equal(p.$('seekRow').classList.contains('seeking'), false);
+});
