@@ -662,7 +662,7 @@ test('desktop capabilities with an engine lacking transcode keep the transcode a
   assert.strictEqual(s.chrome.value.available.folderRail, true);
 });
 
-// ---- Compare chrome and partial clips (ADR 0005 phase 1B-1) -------------------------------------------------------
+// ---- Compare chrome and partial clips (ADR 0005) ---------------------------------------------------------------------
 
 const ids = (s) => s.layout.value.tiles.map((t) => t.clipId);
 const statsOf = (s) => s.layout.value.tiles.filter((t) => t.statsOpen).map((t) => t.clipId);
@@ -1193,6 +1193,8 @@ test('the bundle exposes the session facade, VS Code adapters and subtitle APIs'
     'parse', 'parseSrt', 'parseVtt', 'parseAss', 'parseTime', 'decode', 'detectFormat', 'embeddedCue', 'cueText',
     'languageName', 'matchesUiLanguage', 'streamLabel', 'channelLabel', 'subtitleSizeOf', 'subtitleBackgroundOf',
     'SUB_DELAY_STEP_MS', 'SUB_SIZE_DEFAULT', 'SUB_SIZE_MAX', 'SUB_SIZE_MIN', 'SUB_SIZE_STEP',
+    'PageNotices', 'NOTICE_PRIORITY', 'shouldSuppressToast', 'slowNotice', 'reducedResNotice', 'clipRefusalNotice',
+    'captureAbMark', 'compareClipRanges', 'BrowserImageClipboard',
   ].sort());
   assert.ok(Object.isFrozen(Session.RATE_PRESETS));
   assert.ok(Object.isFrozen(Session.VSCODE_DESKTOP));

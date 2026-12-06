@@ -5,7 +5,7 @@
 // a driver hiccup, a read error), so it is not banned for every HDR video. Without ffmpeg (fake processes).
 const { finish } = require('../lib/finish');
 const assert = require('assert');
-const { EventEmitter } = require('events');
+const { EventEmitter, once } = require('events');
 const { PassThrough } = require('stream');
 const { EncodedStream } = require('../../src/stream');
 const { createGpuSessions } = require('../../src/gpu-sessions');
@@ -23,7 +23,13 @@ const PQ = {
   video: { index: 0, codec: 'hevc', pixFmt: 'yuv420p10le', width: 1920, height: 1080, fps: 25, colorTransfer: 'smpte2084', colorPrimaries: 'bt2020' },
 };
 const idr = Buffer.from([0, 0, 1, 9, 0xf0, 0, 0, 1, 0x67, 0x11, 0, 0, 1, 0x68, 0x11, 0, 0, 1, 0x65, 0x11]);
-const tick = () => new Promise((r) => setTimeout(r, 10));
+// Not a fixed sleep: on a busy runner the timer ran before the close (setImmediate). The stream's listener runs first.
+async function exits(p, code) {
+  const closed = once(p, 'close');
+  p.exit(code);
+  await closed;
+  await new Promise((r) => setImmediate(r));
+}
 
 function make(tools) {
   const logs = [];
@@ -46,8 +52,7 @@ function make(tools) {
     assert.strictEqual(a.launched[0].tonemap, 'libplacebo');
     a.launched[0].stdout.write(idr); // a frame: the tone-mapper works
     a.launched[0].err.text = 'OpenEncodeSessionEx failed: out of memory (10)';
-    a.launched[0].exit(1);
-    await tick();
+    await exits(a.launched[0], 1);
     assert.ok(!a.logs.some((l) => /libplacebo HDR tone-mapping failed/.test(l)), a.logs.join('\n'));
     assert.ok(a.launched.length >= 2, `the stream restarts: ${a.logs.join('\n')}`);
     // The encoder is the suspect (src/stream.js Step 2), not the tone-mapper: no next tone-mapping path on the GPU.
@@ -64,8 +69,7 @@ function make(tools) {
     const a = make(tools);
     a.s.handle({ type: 'open', view: { w: 1920, h: 1080 } });
     a.launched[0].err.text = 'Vulkan: no device';
-    a.launched[0].exit(1);
-    await tick();
+    await exits(a.launched[0], 1);
     assert.ok(a.logs.some((l) => /libplacebo HDR tone-mapping failed/.test(l)), a.logs.join('\n'));
     assert.strictEqual(a.launched.at(-1).tonemap, 'opencl', 'the next tone-mapping path');
     const b = make(tools);

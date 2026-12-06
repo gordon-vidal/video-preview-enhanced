@@ -13,7 +13,7 @@ const BASE_ORDER = [
   'membudget.js', 'timestretch.js', 'pool.js', 'framestream.js', 'hdr.js', 'dist/platform-core.js', 'packet-cache.js',
   'dist/playback-core.js', 'thumbs.js', 'gl-renderer.js', 'codec-utils.js', 'decoder-boot.js', 'engine.js', 'picture.js',
   'inspect.js', 'scopes.js', 'exactframe.js',
-  'reduced-res-notice.js', 'slow-notice.js', 'xray.js', 'modes.js', 'range-drag.js',
+  'xray.js', 'modes.js', 'range-drag.js',
   'timefmt.js', 'abloop.js', 'autoplay.js', 'debug-probe.js', 'frame-player.js',
 ];
 const { createDom } = require('./fake-dom');
@@ -89,7 +89,7 @@ const srcsOf = (html, nonce = 'NONCE123') => [...html.matchAll(new RegExp(`<scri
   before('dist/session-core.js', 'dist/webview-ui.js');
   before('dist/session-core.js', 'player-ui.js');
   for (const dep of ['player-state.js', 'compare-grid.js']) before(dep, 'player-ui.js');
-  for (const ui of ['player-ui-input.js', 'player-ui-tools.js', 'player-ui-lifecycle.js']) {
+  for (const ui of ['player-ui-input.js']) {
     before(ui, 'player-ui.js');
   }
   // The widgets player-ui.js takes from the window (GLOBAL_WIDGETS) are loaded before it.

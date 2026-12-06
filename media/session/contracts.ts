@@ -585,6 +585,10 @@ export type PageEvent =
   /** Delivered once the clip is ready; the host hears back after every listener ran. */
   | { readonly type: 'folderHandoff'; readonly carry: FolderCarry | null; readonly fromAutoNext: boolean }
   | { readonly type: 'pauseForTest' }
+  /** The host exports frame `frame` (0-based) of `clipId` (null: the shown clip) and waits for answerFrame. */
+  | { readonly type: 'exportGrab'; readonly id: number; readonly frame: number; readonly clipId: ClipId | null }
+  /** The host asks for the A-B range to export. */
+  | { readonly type: 'abQuery'; readonly then: RangeRequestKind }
   | { readonly type: 'hidden' }
   /** The page goes away: its owner disposes now, flushing what it still has to save first. */
   | { readonly type: 'pageHide' };
@@ -607,12 +611,51 @@ export interface IFolderPort {
   clipReady(meta?: FolderClipMeta): void;
 }
 
+export type RangeRequestKind = 'exportRange' | 'clipRange' | 'ffmpegRange';
+
+/** An A-B range as the host's exporters read it: frames (`fa`, `fb`, `fps`, `n`) or times (`a`, `b`, `early`, `native`). */
+export type RangeSpec = { readonly [key: string]: number | boolean };
+
+export interface ClipRangeEntry {
+  readonly clipId: ClipId;
+  readonly range: RangeSpec;
+}
+
+/** `frame` is the one really shown (0-based): the host names its file from it. */
+export type ExportFrameAnswer =
+  | { readonly id: number; readonly frame: number; readonly data: Uint8Array }
+  | { readonly id: number; readonly frame: number; readonly error: string };
+
+/** The host's files and clipboard (ADR 0005 item 6): saved frames, copied text and links, A-B exports. */
+export interface IPageFiles {
+  /** The host saves this PNG of `frame` (0-based). */
+  saveFrame(frame: number, png: Uint8Array): void;
+  /** The host saves the shown frame itself: a page with no picture of its own. */
+  saveShownFrame(clipId?: ClipId): void;
+  /** The host copies the shown frame itself: a page with no image clipboard of its own. */
+  copyShownFrame(): void;
+  copyText(text: string): void;
+  /** `frame` counts from 1, as frame links do; null: the host links the shown frame. */
+  copyLink(link: { readonly frame: number; readonly t: number } | null): void;
+  /** `ranges`: one per Compare tile. A null range lets the host ask for one. */
+  requestRange(kind: RangeRequestKind, range: RangeSpec | null, ranges?: readonly ClipRangeEntry[]): void;
+  answerFrame(answer: ExportFrameAnswer): void;
+}
+
+/** The page's own image clipboard; it rejects when the browser refuses. */
+export interface IImageClipboard {
+  writePng(png: Uint8Array): Promise<void>;
+}
+
 export interface IPagePlatform {
   readonly capabilities: Readonly<PlatformCapabilities>;
   readonly launch: PageLaunch;
   readonly state: IPageStateStore;
   /** null without capabilities.folderRail. */
   readonly folder: IFolderPort | null;
+  readonly files: IPageFiles;
+  /** null without capabilities.clipboard: copies are saved instead. */
+  readonly clipboard: IImageClipboard | null;
   ready(): void;
   /** False when nothing changed: nothing is sent, which also stops the echo of applied sharedPrefs. */
   publishPrefs(prefs: SharedPlaybackPrefs): boolean;

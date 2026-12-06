@@ -137,7 +137,7 @@ module.exports = {
       // The only current imports are path manipulation and the pure GPU selection helpers.
       to: { pathNot: '^(?:(?:node:)?path(?:/(?:posix|win32))?|src/hwaccel\\.js)$' },
     },
-    // The 3-way UI / State / Engine boundary (AGENTS.md "UI changes & testable 3-way separation";
+    // The 3-way UI / State / Engine boundary (AGENTS.md, Rules;
     // docs/adr/0005-typescript-oop-and-headless-session.md). test/host/player_ui_test.js "boundary contract" checks the globals.
     {
       name: 'player-state-imports-nothing',
@@ -154,10 +154,10 @@ module.exports = {
     },
     {
       name: 'player-ui-not-to-host-or-engine',
-      comment: 'media/player-ui.js and its tile / input / tools / lifecycle modules reach the decoders and the host only '
+      comment: 'media/player-ui.js and its tile / input modules reach the decoders and the host only '
         + 'through the adapters.',
       severity: 'error',
-      from: { path: '^media/(?:ui-primitives|player-ui(?:-input|-tools|-lifecycle)?)\\.js$' },
+      from: { path: '^media/(?:ui-primitives|player-ui(?:-input)?)\\.js$' },
       to: {
         path: '^(?:src/|media/(?:engine|frame-player|gl-renderer|compare-compositor|decoder-[^/]*)\\.js$|media/libav-vpe/)',
       },
@@ -165,7 +165,7 @@ module.exports = {
     {
       name: 'player-ui-no-core',
       severity: 'error',
-      from: { path: '^media/(?:ui-primitives|player-ui(?:-input|-tools|-lifecycle)?)\\.js$' },
+      from: { path: '^media/(?:ui-primitives|player-ui(?:-input)?)\\.js$' },
       to: { dependencyTypes: ['core'] },
     },
   ],

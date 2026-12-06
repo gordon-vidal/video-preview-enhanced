@@ -5,7 +5,7 @@
 const { finish } = require('../lib/finish');
 const assert = require('assert');
 const path = require('path');
-const { SET_UP } = require('../../src/setup-prompt');
+const { SET_UP } = require('../../src/notices/ffmpeg-prompt');
 const { load } = require('./mock_vscode');
 
 const clip = path.join(__dirname, '..', '..', 'media', 'probe', 'hevc_10_2160.mkv');

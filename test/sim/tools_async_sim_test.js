@@ -1,0 +1,179 @@
+'use strict';
+// Late answers on today's page: a keyframe index or an export grab that answers after its clip was replaced or the
+// page ended must change nothing and send nothing for the wrong picture.
+const assert = require('node:assert/strict');
+const { test, after } = require('node:test');
+const { finish } = require('../lib/finish');
+const { createPage } = require('./page');
+
+after(() => finish('tools async sim: all tests ran'));
+
+const clip = (id, fps, frames) => ({ id, name: `${id.toLowerCase()}.mp4`, fps, frames, width: 1280, height: 720 });
+const A = clip('A', 30, 300);
+const B = clip('B', 30, 300);
+const C = clip('C', 30, 300);
+const PNG = [137, 80, 78, 71, 13, 10, 26, 10];
+
+/** Keyframes every 2 s for each clip, as media/xray.js reports them, and a PNG whose last byte names the clip. */
+const tools = (env) => ({
+  ...env,
+  createPlayer: (spec, host, hooks) => {
+    const p = env.createPlayer(spec, host, hooks);
+    p.onWorkerRead = () => {};
+    p.snapshot = () => Uint8Array.from([...PNG, spec.id.charCodeAt(0)]);
+    return p;
+  },
+  widgets: {
+    ...env.widgets,
+    createXray: (o) => ({
+      isShown: () => false, toggle() {}, chapterTicks() {},
+      _state: () => ({ n: 4, key: [1, 1, 1, 1], pts: [0, 2, 4, 6], p: o.getPlayer(), base: 0 }),
+    }),
+  },
+});
+
+const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
+const press = (page, key, init = {}) => page.doc.body.fire('keydown', { key, bubbles: true, cancelable: true, ...init });
+const seeksTo = (p, frame) => p.edge.filter((e) => (e.op === 'seekFrame' || e.op === 'seekTime') && e.frame === frame).length;
+const replies = (page, id) => page.posted.filter((m) => m.type === 'exportFrame' && m.id === id);
+
+async function withPage(o, fn) {
+  const page = createPage({ ...o, bootEnv: tools });
+  try { await fn(page); } finally { page.dispose(); }
+}
+
+test('a keyframe index that answers after its clip was replaced seeks nothing; the new clip asks for its own', async () => {
+  await withPage({ clips: [A, C], tiles: ['A'] }, async (page) => {
+    page.open().settle();
+    press(page, '}');
+    page.send({ type: 'replaceTile', oldId: 'A', newId: 'C', clip: C });
+    await flush();
+    page.runUntil(() => !!page.player('C') && page.player('C').firstShown, 2000, 'C opens');
+    page.settle();
+    const c = page.player('C');
+    assert.equal(seeksTo(c, 60), 0, 'no seek from the old clip\'s index');
+    assert.notEqual(page.tab().frame, 60);
+    press(page, '}');
+    await flush();
+    page.settle();
+    assert.equal(page.tab().frame, 60, 'the new clip steps to its own next keyframe');
+  });
+});
+
+test('a keyframe index that answers after the page ended seeks nothing', async () => {
+  await withPage({ clips: [A], tiles: ['A'] }, async (page) => {
+    page.open().settle();
+    press(page, '}');
+    page.reboot();
+    await flush();
+    page.open().settle();
+    assert.equal(page.tab().frame, 0);
+    assert.equal(seeksTo(page.player('A'), 60), 0);
+  });
+});
+
+test('an export grab whose clip was replaced while it waited answers with an error, never a picture', async () => {
+  await withPage({ clips: [A, C], tiles: ['A'] }, async (page) => {
+    page.open().settle();
+    page.send({ type: 'exportGrab', id: 1, frame: 30 });
+    await flush();
+    page.send({ type: 'replaceTile', oldId: 'A', newId: 'C', clip: C });
+    page.advance(3000);
+    await flush();
+    page.advance(3000);
+    await flush();
+    const got = replies(page, 1);
+    assert.equal(got.length, 1, `one answer: ${JSON.stringify(got)}`);
+    assert.equal(got[0].data, undefined, 'no picture');
+    assert.equal(typeof got[0].error, 'string');
+  });
+});
+
+test('an export grab still queued when its clip is replaced answers with an error, never the new clip\'s picture', async () => {
+  await withPage({ clips: [A, C], tiles: ['A'] }, async (page) => {
+    page.open().settle();
+    page.send({ type: 'exportGrab', id: 5, frame: 30 });
+    page.send({ type: 'exportGrab', id: 6, frame: 60 });
+    page.send({ type: 'replaceTile', oldId: 'A', newId: 'C', clip: C });
+    for (let i = 0; i < 10 && replies(page, 6).length === 0; i++) { await flush(); page.advance(500); }
+    for (const id of [5, 6]) {
+      const got = replies(page, id);
+      assert.equal(got.length, 1, `one answer for ${id}: ${JSON.stringify(got)}`);
+      assert.equal(got[0].data, undefined, `no picture of C for ${id}`);
+      assert.equal(typeof got[0].error, 'string');
+    }
+  });
+});
+
+test('an export grab that waits when the page ends sends nothing', async () => {
+  await withPage({ clips: [A], tiles: ['A'] }, async (page) => {
+    page.open().settle();
+    page.send({ type: 'exportGrab', id: 2, frame: 30 });
+    await flush();
+    page.reboot();
+    page.advance(3000);
+    await flush();
+    assert.deepEqual(replies(page, 2), []);
+  });
+});
+
+test('an export grab names its clip: in Compare it grabs that tile, not the clock tile', async () => {
+  await withPage({ clips: [A, B], tiles: ['A', 'B'] }, async (page) => {
+    page.open().settle();
+    page.send({ type: 'exportGrab', id: 3, frame: 30, clipId: 'B' });
+    for (let i = 0; i < 10 && !replies(page, 3).length; i++) { await flush(); page.advance(200); }
+    const [got] = replies(page, 3);
+    assert.ok(got && got.data, `a picture: ${JSON.stringify(got)}`);
+    assert.equal(got.data[got.data.length - 1], 'B'.charCodeAt(0), 'from B');
+  });
+});
+
+test('an export grab for a clip the page no longer shows answers with an error', async () => {
+  await withPage({ clips: [A, B], tiles: ['A'] }, async (page) => {
+    page.open().settle();
+    page.send({ type: 'exportGrab', id: 4, frame: 30, clipId: 'B' });
+    for (let i = 0; i < 10 && !replies(page, 4).length; i++) { await flush(); page.advance(200); }
+    const [got] = replies(page, 4);
+    assert.ok(got, 'an answer');
+    assert.equal(got.data, undefined, 'no picture of another clip');
+    assert.equal(typeof got.error, 'string');
+  });
+});
+
+/** media/xray.js itself on this page's document; its worker never starts (no decoder files in Node). */
+function realXray(page) {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '../../media/xray.js'), 'utf8');
+  const globals = {
+    document: page.doc, window: page.dom.win, getComputedStyle: (el) => page.dom.win.getComputedStyle(el),
+    MutationObserver: class { observe() {} disconnect() {} }, requestAnimationFrame: () => 0, performance: { now: () => 0 },
+    VpeModes: undefined,
+  };
+  // eslint-disable-next-line no-new-func
+  return new Function(...Object.keys(globals), `${src}\nreturn createXray;`)(...Object.values(globals));
+}
+
+test('X-ray: each mount gives back its strip and its seek-bar listener', async () => {
+  let page = null;
+  const bootEnv = (env) => {
+    const t = tools(env);
+    return { ...t, widgets: { ...t.widgets, createXray: (o) => realXray(page)(o) } };
+  };
+  page = createPage({ clips: [A], tiles: ['A'], bootEnv });
+  try {
+    const seekMoves = () => page.dom.$('seek')._listeners.get('mousemove')?.length ?? 0;
+    page.open().settle();
+    const before = seekMoves();
+    for (let mount = 0; mount < 3; mount++) {
+      if (mount) page.reboot().open().settle();
+      press(page, 'X', { shiftKey: true });
+      await flush();
+      assert.equal(page.doc.querySelectorAll('#xray').length, 1, `mount ${mount + 1}: one strip`);
+      assert.equal(page.doc.querySelectorAll('#xrayChapters').length, 1, `mount ${mount + 1}: one chapter row`);
+      assert.equal(seekMoves(), before + 1, `mount ${mount + 1}: one seek-bar listener of its own`);
+    }
+    page.dispose();
+    assert.equal(page.doc.querySelectorAll('#xray, #xrayChapters').length, 0, 'the end removes the strip');
+    assert.equal(seekMoves(), 0, 'and its listener');
+    assert.ok(!page.doc.body.classList.contains('xray'));
+  } finally { page.dispose(); }
+});

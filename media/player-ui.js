@@ -254,7 +254,6 @@
    *   transport?: typeof import('./playback/transport'),
    *   widgets?: { VpePanels?: any, VpeAbLoop?: any, VpeAutoplay?: any,
    *     VpeTime?: any, VpePicture?: any, VpeModes?: any, VpePlayerUiInput?: any, CompareGrid?: any,
-   *     VpePlayerUiTools?: any, VpePlayerUiLifecycle?: any, VpeReducedResNotice?: any, VpeSlowNotice?: any,
    *     VpeRangeDrag?: any },
    *   inspectWidgets?: { scopes?: any, inspector?: any, stats?: any, xray?: any },
    *   platform: import('./session/contracts').IPagePlatform,
@@ -288,8 +287,8 @@
     const win = /** @type {any} */ (env.win || doc.defaultView || globalThis);
     const transport = /** @type {typeof import('./playback/transport')} */ (env.transport ?? win.VpePlayback?.transport);
     const GLOBAL_WIDGETS = ['VpeUi', 'VpeAbLoop', 'VpeAutoplay', 'VpeTime', 'VpePicture',
-      'VpeModes', 'VpePlayerUiInput', 'CompareGrid', 'VpePlayerUiTools', 'VpePlayerUiLifecycle',
-      'VpeReducedResNotice', 'VpeSlowNotice', 'VpeRangeDrag', 'VpeSession', 'VpeWebviewUi'];
+      'VpeModes', 'VpePlayerUiInput', 'CompareGrid',
+      'VpeRangeDrag', 'VpeSession', 'VpeWebviewUi'];
     const W = /** @type {any} */ ({ ...Object.fromEntries(GLOBAL_WIDGETS.map((k) => [k, win[k]])), ...(env.widgets || {}) });
     for (const k of ['VpeUi', 'VpeAbLoop', 'VpeAutoplay']) {
       if (!W[k]) throw new Error(`player-ui: widget ${k} is missing`);
@@ -306,8 +305,6 @@
     const ICONS = W.VpeUi.ICONS;
     const Grid = W.CompareGrid || null;
     const Input = W.VpePlayerUiInput || null;
-    const Tools = W.VpePlayerUiTools || null;
-    const Life = W.VpePlayerUiLifecycle || null;
     const $ = (/** @type {string} */ id) => /** @type {any} */ (doc.getElementById(id));
     const need = (/** @type {string} */ id) => { const x = $(id); if (!x) throw new Error(`player-ui: #${id} is missing`); return x; };
 
@@ -405,17 +402,6 @@
       else if (name === 'sound') act.setSound(id);
       else if (name === 'move') act.move(id, step);
     }
-    const PLACEHOLDERS = [['action', 'Overlay action'], ['noticeAction', 'Notice action'],
-      ['noticeSettings', 'Notice settings'], ['noticeHide', 'Hide this notice']];
-    const namePlaceholders = () => {
-      for (const [id, name] of PLACEHOLDERS) {
-        const b = $(id);
-        if (!b) continue;
-        const text = String(b.textContent || '').trim();
-        if (!text) { if (b.getAttribute('aria-label') !== name) b.setAttribute('aria-label', name); }
-        else if (b.getAttribute('aria-label') === name) b.removeAttribute('aria-label');
-      }
-    };
     const listen = (/** @type {any} */ target, /** @type {string} */ type, /** @type {any} */ fn, /** @type {any} */ opts) => {
       target.addEventListener(type, fn, opts);
       cleanups.push(() => target.removeEventListener(type, fn, opts));
@@ -427,15 +413,6 @@
     const live = Input && liveEl ? Input.createLiveAnnouncer({ liveEl, win }) : null;
     if (live) cleanups.push(live.dispose);
     const announce = (/** @type {string} */ t) => { if (live) live.announce(t); else if (liveEl) liveEl.textContent = t; };
-    namePlaceholders();
-    if (typeof win.MutationObserver === 'function') {
-      const mo = new win.MutationObserver(() => namePlaceholders());
-      for (const [id] of PLACEHOLDERS) {
-        const b = $(id);
-        if (b) mo.observe(b, { childList: true, characterData: true, subtree: true });
-      }
-      cleanups.push(() => mo.disconnect());
-    }
     const rawToast = $('toast') ? UI.createToast($('toast'), announce, signal) : announce;
     const flashPlay = $('playFlash') ? UI.createPlayFlash($('playFlash'), stageEl) : () => {};
 
@@ -454,14 +431,15 @@
     const prefs = { ...defaultPrefs(), ...(env.prefs || {}), ...W.VpeSession.sharedPrefsOf(saved) };
     if (env.prefs?.subSize !== undefined) prefs.subSize = env.prefs.subSize;
     if (env.prefs?.subBg !== undefined) prefs.subBg = env.prefs.subBg;
-    /** @type {any} */ let notices = null;
-    /** @type {any} */ let callout = null;
-    /** @type {any} */ let insp = null;
+    /** @type {import('./session/PageNotices').PageNotices | null} */ let notices = null;
+    /** @type {{ handleEscape(): boolean } | null} */ let noticeBanner = null;
+    /** @type {{ show(spec: any): void, close(): void } | null} */ let callout = null;
+    /** @type {import('./ui/InspectionTools').InspectionTools | null} */ let insp = null;
     /** @type {any} */ let subs = null;
-    /** @type {any} */ let subsOverlay = null;
+    /** @type {{ render(): void, toggleCaptions(): void, handleKey(e: KeyboardEvent): boolean } | null} */ let subsView = null;
     /** @type {any} */ let subsSettings = null;
-    /** @type {any} */ let frameExport = null;
-    /** @type {any} */ let overlay = null;
+    /** @type {import('./ui/FrameCapture').FrameCapture | null} */ let frameExport = null;
+    /** @type {{ onHostMessage(msg: any, ctx: { started?: boolean }): boolean, isShown(): boolean, hide(): void } | null} */ let overlay = null;
     /** @param {string} text @param {number} [ms] */
     const showToast = (text, ms) => {
       if (notices && notices.shouldSuppressToast(text, { liveChipVisible: !bar.el.remoteLive.hidden })) return;
@@ -503,10 +481,10 @@
     const clockOf = (t) => (t.clockId && t.tiles.includes(t.clockId) ? t.clockId : t.tiles[0]);
     /** @param {any} t */
     const captureMark = (t) => {
-      if (!Tools || typeof Tools.captureAbMark !== 'function' || typeof engine.markOf !== 'function') return null;
+      if (typeof engine.markOf !== 'function') return null;
       const clockId = clockOf(t);
       if (!clockId) return null;
-      return Tools.captureAbMark({
+      return W.VpeSession.captureAbMark({
         clockId,
         tiles: t.tiles.map((/** @type {string} */ id) => ({
           clipId: id, offset: offsetSecOf(t, id), fps: clipFps(id), mark: /** @type {any} */ (engine).markOf(id),
@@ -516,12 +494,12 @@
     const clipRangesNow = () => {
       const t = tab();
       const span = ab.presentationRange();
-      if (t.tiles.length < 2 || !span || !Tools || typeof Tools.compareClipRanges !== 'function') return null;
+      if (t.tiles.length < 2 || !span) return null;
       const atA = abTileMarks.get(/** @type {number} */ (ab.aPts)) || {};
       const atB = abTileMarks.get(/** @type {number} */ (ab.bPts)) || {};
       const lo = /** @type {number} */ (ab.aPts) <= /** @type {number} */ (ab.bPts);
       const clockId = clockOf(t);
-      return Tools.compareClipRanges({
+      return W.VpeSession.compareClipRanges({
         a: span.a, b: span.b, synthetic: !!span.native, clockId,
         tiles: t.tiles.map((/** @type {string} */ id) => {
           const m = typeof (/** @type {any} */ (engine)).markOf === 'function' ? /** @type {any} */ (engine).markOf(id) : null;
@@ -1178,7 +1156,7 @@
             case 'setSound': act.setSound(id); break;
             case 'offset': act.openTile(id); break;
             // The host has no image clipboard: the page copies the tile's PNG itself.
-            case 'copyFrame': if (frameExport && hasSnapshot) void frameExport.copyFrame(id); else postHost({ type: 'saveFrame', clipId: id }); break;
+            case 'copyFrame': if (frameExport && hasSnapshot) void frameExport.copyFrame(id); else pagePlatform.files.saveShownFrame(id); break;
             case 'copyTime': act.copyTileTime(id); break;
             case 'replace': act.replace(id); break;
             case 'remove': act.removeTile(id); break;
@@ -1282,18 +1260,15 @@
       rateStep: (/** @type {number} */ d) => { setRate(prefs.rate + d * UI.SPEED_STEP); toast(UI.speedText(prefs.rate)); },
       rateSet: (/** @type {number} */ r) => { setRate(r); toast(UI.speedText(prefs.rate)); },
       volumeStep: (/** @type {number} */ d) => { act.volume(prefs.volume + d); toast(`Volume ${Math.round(prefs.volume * 100)}%`); },
-      copyTime: () => {
-        if (frameExport) { frameExport.copyTimestamp(); return; }
-        const text = fmt(tab().frame); postHost({ type: 'copyText', text }); toast(`Copied ${text}`);
-      },
-      copyLink: () => { if (frameExport) frameExport.copyLink(); else postHost({ type: 'copyLink' }); },
+      copyTime: () => { frameExport?.copyTimestamp(); },
+      copyLink: () => { frameExport?.copyLink(); },
       copyTileTime: (/** @type {string} */ id) => {
         const t = tab();
         const text = `${letterOf(t, id)} ${fmt(shownOf(t, id).frame)}`;
-        postHost({ type: 'copyText', text });
+        pagePlatform.files.copyText(text);
         toast(`Copied ${text}`);
       },
-      saveFrame: () => { if (frameExport && hasSnapshot && single()) void frameExport.saveFrame(); else postHost({ type: 'saveFrame' }); },
+      saveFrame: () => { if (frameExport && hasSnapshot && single()) void frameExport.saveFrame(); else pagePlatform.files.saveShownFrame(); },
       prevFrame: () => tp.step(-1),
       nextFrame: () => tp.step(1),
       seek: (/** @type {number} */ f) => tp.seek(f),
@@ -1336,7 +1311,7 @@
       copyFrame: () => {
         // The host has no image clipboard: the page copies the PNG itself.
         if (frameExport && hasSnapshot && single()) { void frameExport.copyFrame(); return; }
-        postHost({ type: 'copyFrame' }); toast(tab().tiles.length > 1 ? 'View copied' : 'Frame copied');
+        pagePlatform.files.copyShownFrame(); toast(tab().tiles.length > 1 ? 'View copied' : 'Frame copied');
       },
       cc: () => {
         if (!subs || !single()) return false;
@@ -1356,7 +1331,7 @@
         if (tileMenu && tileMenu.isOpen()) { tileMenu.close(); return true; }
         if (controls.anyOpen()) { controls.closeAll(true); return true; }
         if (ctxMenu.isOpen()) { ctxMenu.close(true); return true; }
-        if (notices && notices.handleEscape()) return true;
+        if (noticeBanner && noticeBanner.handleEscape()) return true;
         if (insp && insp.handleEscape()) { controls.refresh(); return true; }
         if (t.syncMode) { act.sync(); return true; }
         if (t.layout === 'spotlight' && t.spotlightId) { act.enlarge(t.spotlightId); return true; }
@@ -1628,7 +1603,6 @@
       cleanups.push(() => gotoBox.dispose());
     }
 
-    const hostPort = { postMessage: (/** @type {any} */ m) => postHost(m) };
     const hasSnapshot = typeof engine.snapshot === 'function';
     const engineFn = (/** @type {string} */ name) => {
       const e = /** @type {any} */ (engine);
@@ -1695,77 +1669,73 @@
       return x;
     };
     cleanups.push(() => { for (const x of stageEls.splice(0)) if (x.parentNode) x.parentNode.removeChild(x); });
-    if (Tools) {
-      const noticeEl = $('notice');
-      if (noticeEl) {
-        notices = Tools.createNoticeController({
-          // create() routes Esc itself (the banner after the panels): no key listener here.
-          doc: {
-            createElement: (/** @type {string} */ t) => doc.createElement(t),
-            get activeElement() { return doc.activeElement; },
-            addEventListener() {}, removeEventListener() {},
-          },
-          win, noticeEl, playBtnEl: bar.el.play,
-          reducedResHelper: W.VpeReducedResNotice || undefined, slowHelper: W.VpeSlowNotice || undefined,
-          onAction: (/** @type {string} */ id, /** @type {any} */ detail) => postHost({ type: 'action', id, ...(detail || {}) }),
-          onDismiss: () => persist(),
-          onAnnounce: announce,
-          dismissals: saved.dismissals,
-        });
-        cleanups.push(() => notices.dispose());
-      }
-      const calloutEl = $('capCallout');
-      if (calloutEl && Tools.createCalloutController) {
-        const engine = () => /** @type {any} */ (W.VpeWebviewUi && W.VpeWebviewUi.positionAnchored ? W.VpeWebviewUi : null);
-        callout = Tools.createCalloutController({
-          doc, el: calloutEl, onAnnounce: announce,
-          place: (/** @type {any} */ el) => {
-            const r = bar.el.capture.getBoundingClientRect();
-            if (r && r.width) {
-              el.style.left = `${Math.max(8, r.right - el.offsetWidth)}px`;
-              el.style.top = `${Math.max(8, r.top - el.offsetHeight - 8)}px`;
-            }
-            const e = engine();
-            if (!e) return undefined;
-            e.showTopLayer(el);
-            const stop = e.positionAnchored(bar.el.capture, el, { placement: 'top-end', offset: 8 });
-            return () => { stop(); e.hideTopLayer(el); };
-          },
-        });
-        cleanups.push(() => callout.dispose());
-      }
-      const iw = env.inspectWidgets || {};
-      insp = Tools.createInspectionController({
-        doc, win, engine: toolEngine, host: hostPort,
-        widgets: { ...iw, stats: iw.stats || $('stats') || ownEl('pre', 'stats') },
-        getActiveClip: () => (single() ? tab().tiles[0] : nudgeTarget()),
-        getFrame: () => ({ frame: tab().frame, t: tab().frame / fps() }),
-        onToast: toast,
-        onSeek: (/** @type {number} */ sec) => tp.seek(Math.round(sec * fps())),
-        onBeforeInspect: exactTool,
-        isSingle: single,
-        listen: false, // The page's key handler routes the tool keys (Esc has an order).
+    const noticeEl = $('notice');
+    if (noticeEl) {
+      const pageNotices = notices = new W.VpeSession.PageNotices({
+        dismissals: saved.dismissals,
+        onAction: (/** @type {string} */ id, /** @type {any} */ detail) => postHost({ type: 'action', id, ...(detail || {}) }),
+        onDismiss: () => persist(),
       });
-      cleanups.push(() => insp.dispose());
-      frameExport = Tools.createFrameExportController({
-        win, engine: toolEngine, host: hostPort,
-        getContext: (/** @type {any} */ clipId) => {
-          const t = tab();
-          const id = clipId !== undefined && t.tiles.includes(clipId) ? clipId : (t.clockId || t.tiles[0]);
-          if (!id) return null;
-          const f = shownOf(t, id).frame;
-          const r = clipFps(id);
-          return { clipId: id, frame: f, t: f / r, fps: r, compare: t.tiles.length > 1, page: env.page };
-        },
-        onToast: toast,
-        onPause: () => tp.setPlaying(false),
-        onBeforeSnapshot: exactTool,
-        getRange: (/** @type {string} */ kind) => (kind === 'clipRange' ? ab.presentationRange() : ab.exportRange(fps(), tab().maxFrame + 1)),
-        getClipRanges: clipRangesNow,
-        onRefuse: () => { if (notices) notices.showClipRefusal({ syntheticTimes: true }); },
-      });
-      cleanups.push(() => frameExport.dispose());
+      own(() => pageNotices.dispose());
+      noticeBanner = new UI.NoticeBanner({ el: noticeEl, notices: pageNotices, returnFocus: () => bar.el.play, announce, signal });
     }
+    const calloutEl = $('capCallout');
+    if (calloutEl) {
+      callout = new UI.Callout({
+        el: calloutEl, signal, announce,
+        place: (/** @type {HTMLElement} */ el) => {
+          const r = bar.el.capture.getBoundingClientRect ? bar.el.capture.getBoundingClientRect() : null;
+          if (r && r.width) {
+            el.style.left = `${Math.max(8, r.right - el.offsetWidth)}px`;
+            el.style.top = `${Math.max(8, r.top - el.offsetHeight - 8)}px`;
+          }
+          if (typeof UI.positionAnchored !== 'function') return undefined;
+          UI.showTopLayer(el);
+          const stop = UI.positionAnchored(bar.el.capture, el, { placement: 'top-end', offset: 8 });
+          return () => { stop(); UI.hideTopLayer(el); };
+        },
+      });
+    }
+    const iw = env.inspectWidgets || {};
+    insp = new UI.InspectionTools({
+      engine: {
+        statsText: toolEngine.statsText || null, packetIndex: toolEngine.packetIndex || null,
+        chapters: toolEngine.chapters || null, pixelAt: toolEngine.pixelAt || null,
+      },
+      widgets: iw,
+      statsEl: iw.stats || $('stats') || ownEl('pre', 'stats'),
+      signal,
+      activeClip: () => (single() ? tab().tiles[0] : nudgeTarget()) ?? null,
+      time: () => tab().frame / fps(),
+      toast,
+      seek: (/** @type {number} */ sec) => tp.seek(Math.round(sec * fps())),
+      copyText: (/** @type {string} */ text) => pagePlatform.files.copyText(text),
+      beforeInspect: exactTool,
+      isSingle: single,
+    });
+    frameExport = new UI.FrameCapture({
+      engine: { snapshot: toolEngine.snapshot || null, showFrame: toolEngine.showFrame },
+      files: pagePlatform.files,
+      clipboard: pagePlatform.clipboard,
+      events: pagePlatform,
+      signal,
+      timers: win,
+      context: (/** @type {string | undefined} */ clipId) => {
+        const t = tab();
+        const id = clipId !== undefined && t.tiles.includes(clipId) ? clipId : (t.clockId || t.tiles[0]);
+        if (!id) return null;
+        const f = shownOf(t, id).frame;
+        const r = clipFps(id);
+        return { clipId: id, frame: f, t: f / r, fps: r, compare: t.tiles.length > 1 };
+      },
+      tiles: () => tab().tiles,
+      toast,
+      pause: () => tp.setPlaying(false),
+      beforeSnapshot: exactTool,
+      range: (/** @type {string} */ kind) => (kind === 'clipRange' ? ab.presentationRange() : ab.exportRange(fps(), tab().maxFrame + 1)),
+      clipRanges: clipRangesNow,
+      refuse: () => { notices?.showClipRefusal(); },
+    });
     {
       const Sess = W.VpeSession;
       const subsEl = $('subs');
@@ -1782,11 +1752,36 @@
         feedback: { toast: (/** @type {string} */ t) => toast(t), log: () => {} },
       });
       own(() => subs.dispose());
-      const UiB = /** @type {any} */ (W.VpeWebviewUi);
-      if (subsEl && UiB && typeof UiB.createSubtitleOverlay === 'function') {
-        subsOverlay = UiB.createSubtitleOverlay(subsEl, { rgba: Sess.bitmapRgba, box: Sess.bitmapBox });
-        cleanups.push(() => subsOverlay.dispose());
-      }
+      const layer = subsEl ? UI.createSubtitleOverlay(subsEl, { rgba: Sess.bitmapRgba, box: Sess.bitmapBox }) : null;
+      if (layer) cleanups.push(() => layer.dispose());
+      subsView = new UI.SubtitleView({
+        subs, layer, signal,
+        engine: { subtitleFrame: engineFn('subtitleFrame') || null, subtitlePicture: engineFn('subtitlePicture') || null },
+        shot: () => {
+          const t = tab();
+          return t.tiles.length === 1 ? { clipId: t.tiles[0], seconds: t.frame / fps() } : null;
+        },
+        picture: (/** @type {string} */ id) => {
+          const sr = stageEl.getBoundingClientRect();
+          const { width, height } = stageSize();
+          const r = typeof engine.pictureRect === 'function' ? picRect(id, width, height) : { x: 0, y: 0, w: width, h: height };
+          return r && r.w > 0 && r.h > 0 ? { left: sr.left + r.x, top: sr.top + r.y, width: r.w, height: r.h } : null;
+        },
+        stage: () => stageEl.getBoundingClientRect(),
+        covers: () => {
+          const panelEl = $('panel');
+          return [
+            { rect: !doc.body.classList.contains('idle') && barEl.getBoundingClientRect ? barEl.getBoundingClientRect() : null, gap: 0 },
+            {
+              rect: controls && controls.view() === 'subs' && panelEl && panelEl.classList.contains('popover') && !panelEl.hidden
+                && panelEl.getBoundingClientRect ? panelEl.getBoundingClientRect() : null,
+              gap: 8,
+            },
+          ];
+        },
+        onInactive: () => { if (controls.view() === 'subs') controls.close(false); },
+        toggleMenu: () => { if (controls.view() === 'subs') controls.close(true); else controls.show('subs', bar.el.settings); },
+      });
       subs.setActive(single());
       subs.setClip(tab().tiles[0] || null);
       let firstState = true;
@@ -1799,55 +1794,8 @@
         persist();
       }));
     }
-    function subsToggle() {
-      if (subs.state.peek().ccVisible) { subs.toggle(); return; }
-      if (controls.view() === 'subs') controls.close(true); else controls.show('subs', bar.el.settings);
-    }
-    /** @param {{ top: number, height: number }} pic */
-    function subsLift(pic) {
-      const bottom = pic.top + pic.height;
-      let lift = 0;
-      const over = (/** @type {any} */ r, /** @type {number} */ gap) => {
-        if (r && r.height > 0 && r.top < bottom && r.bottom > pic.top) lift = Math.max(lift, bottom - r.top + gap);
-      };
-      if (!doc.body.classList.contains('idle') && barEl.getBoundingClientRect) over(barEl.getBoundingClientRect(), 0);
-      const panelEl = $('panel');
-      if (controls && controls.view() === 'subs' && panelEl && panelEl.classList.contains('popover') && !panelEl.hidden && panelEl.getBoundingClientRect) {
-        over(panelEl.getBoundingClientRect(), 8);
-      }
-      return lift;
-    }
-    function renderSubs() {
-      if (!subs || disposed) return;
-      const t = tab();
-      if (t.tiles.length !== 1) {
-        subs.setActive(false);
-        if (controls.view() === 'subs') controls.close(false);
-        subsOverlay?.hide();
-        return;
-      }
-      const id = t.tiles[0];
-      subs.setClip(id);
-      subs.setActive(true);
-      if (!subsOverlay) return;
-      const st = subs.state.peek();
-      if (st.selectedKey === null) { subsOverlay.hide(); return; }
-      const f = st.isBitmap && typeof engine.subtitleFrame === 'function' ? engine.subtitleFrame(id) : null;
-      const bitmapClock = f && Number.isFinite(f.seconds);
-      const cues = subs.cuesAt(bitmapClock ? f.seconds : t.frame / fps(), f?.gen);
-      if (!cues.length) { subsOverlay.hide(); return; }
-      const sr = stageEl.getBoundingClientRect();
-      let picture = typeof engine.subtitlePicture === 'function' ? engine.subtitlePicture() : null;
-      if (!picture) {
-        const { width, height } = stageSize();
-        const r = typeof engine.pictureRect === 'function' ? picRect(id, width, height) : { x: 0, y: 0, w: width, h: height };
-        picture = r && r.w > 0 && r.h > 0 ? { left: sr.left + r.x, top: sr.top + r.y, width: r.w, height: r.h } : null;
-      }
-      const visible = sr.width > 0 && sr.height > 0 ? { left: sr.left, top: sr.top, width: sr.width, height: sr.height } : null;
-      subsOverlay.render({
-        cues, picture, visible, liftPx: picture ? subsLift(picture) : 0, sizePct: st.sizePct, background: st.background,
-      });
-    }
+    function subsToggle() { subsView?.toggleCaptions(); }
+    function renderSubs() { if (!disposed) subsView?.render(); }
     const pickPixel = (/** @type {any} */ e, /** @type {string} */ id) => {
       const t = tab();
       const sr = stageEl.getBoundingClientRect();
@@ -1916,13 +1864,11 @@
     pagePlatform.seedPrefs(playbackPrefsNow());
     flushPage = () => { pagePlatform.state.saveNow(snapshotState()); };
     if (rail && pagePlatform.launch.folder) adoptFolder(pagePlatform.launch.folder, false);
-    if (Life) {
-      const overlayEl = $('overlay'), messageEl = $('message'), hintEl = $('hint');
-      if (overlayEl && messageEl && hintEl) {
-        overlay = Life.createOverlayController({
-          doc, overlayEl, messageEl, hintEl, actionEl: $('action') || undefined, host: hostPort, onAnnounce: announce,
-        });
-      }
+    const overlayEl = $('overlay');
+    if (overlayEl) {
+      overlay = new UI.LifecycleOverlay({
+        el: overlayEl, signal, announce, onAction: (/** @type {string} */ id) => postHost({ type: 'action', id }),
+      });
     }
     let lastTileSizeKey = /** @type {string | null} */ (null);
     const tileNow = () => {
@@ -1963,11 +1909,6 @@
     };
 
     const INSPECT_KEYS = new Set(['w', 'W', 'x', 'X', 'I', '{', '}', 'PageUp', 'PageDown']);
-    /** @type {Record<string, () => void>} */
-    const SUB_KEYS = {
-      v: () => subs.next(), V: () => subs.toggle(), g: () => subs.adjustDelay(-1), G: () => subs.adjustDelay(-1),
-      h: () => subs.adjustDelay(1), H: () => subs.adjustDelay(1),
-    };
     const toolKey = (/** @type {any} */ e) => {
       if (e.metaKey || e.ctrlKey || e.altKey) {
         // AltGr types { } on many layouts: the inspection controller accepts it.
@@ -1975,10 +1916,7 @@
       }
       if (e.shiftKey && (e.key === 'C' || e.key === 'c') && !e.ctrlKey && !e.altKey) { act.copyLink(); return true; }
       if (insp && INSPECT_KEYS.has(e.key) && insp.handleKey(e)) { controls.refresh(); return true; }
-      if (subs && single() && (e.key === 'c' || e.key === 'C') && !e.shiftKey) { subsToggle(); return true; }
-      const subKey = subs && single() && Object.prototype.hasOwnProperty.call(SUB_KEYS, e.key) ? SUB_KEYS[e.key] : undefined;
-      if (subKey) { subKey(); return true; }
-      return false;
+      return !!subsView && subsView.handleKey(e);
     };
 
     const keyTarget = env.keyTarget || doc;
@@ -2294,6 +2232,7 @@
       // A new stage size moves the shared picture view: the session measures it before the cells are drawn.
       syncViewport();
       notifyIntent(opts.kind);
+      frameExport?.syncClips();
       realised = env.playbackState?.();
       syncNoticeContext();
       const t = tab();
@@ -2312,7 +2251,6 @@
       syncCaptureCallout(ui.showCaptureBanner);
 
       barUi = ui;
-      namePlaceholders();
       drawBar();
 
       syncCapsule(ui.isMulti);
@@ -2420,7 +2358,6 @@
       }
       if (overlay && overlay.onHostMessage(msg, { started: false })) return;
       if (msg.type === 'subs') { if (subs) subs.onHostFiles(msg); return; }
-      if (frameExport && frameExport.onHostMessage(msg)) return;
       const r = applyHostMessage(S, ws, msg, engine.getClip);
       if (r.handled) {
         if (overlay && overlay.isShown()) overlay.hide();

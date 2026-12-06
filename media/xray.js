@@ -5,6 +5,8 @@
 // eslint-disable-next-line no-unused-vars
 function createXray(env) {
   const { cfg, ui, getPlayer, fmtTime, toast, log } = env;
+  const life = new AbortController();
+  const bound = { signal: life.signal };
   const T_NAMES = ['?', 'I', 'P', 'B'];
   const T_LONG = ['unknown type', 'I (intra)', 'P (predicted)', 'B (bi-predicted)'];
   const SEG_MAX = 768;
@@ -38,7 +40,8 @@ function createXray(env) {
       dim: v('--vpe-widget-bg', '#252526'),
     };
   }
-  new MutationObserver(() => { colors = null; dirtyBase = true; }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  const themeWatch = new MutationObserver(() => { colors = null; dirtyBase = true; });
+  themeWatch.observe(document.body, { attributes: true, attributeFilter: ['class'] });
 
   let shown = false;
   let st = null;
@@ -656,7 +659,7 @@ function createXray(env) {
     let c = null;
     for (const x of ch) if (x.start <= t + 1e-3) c = x;
     if (c) ui.tip.append(` · ${c.title || `Chapter ${ch.indexOf(c) + 1}`}`);
-  });
+  }, bound);
 
   function toggle(on) {
     const p = player();
@@ -682,8 +685,20 @@ function createXray(env) {
       default: handled = false;
     }
     if (handled) e.preventDefault();
-  });
+  }, bound);
 
   const chapterTicks = () => { if (player()) renderChapters(); };
-  return { toggle, stepKey, stepChapter, chapterTicks, isShown: () => shown, _state: () => st };
+  /** The strip, its chapter row, its listeners and its worker go: a remount makes its own. */
+  function dispose() {
+    if (life.signal.aborted) return;
+    life.abort();
+    themeWatch.disconnect();
+    shown = false;
+    stop();
+    st = null;
+    box.remove();
+    ticks.remove();
+    document.body.classList.remove('xray');
+  }
+  return { toggle, stepKey, stepChapter, chapterTicks, dispose, isShown: () => shown, _state: () => st };
 }

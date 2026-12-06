@@ -1,8 +1,8 @@
 'use strict';
 // node test/run.js unit --grep setup_recommend: the download entry of the ffmpeg setup list (src/setup.js
 // downloadItem). It is marked recommended when no ffmpeg is found, and when the ffmpeg found cannot use GPU encoding
-// (NVENC) with this NVIDIA driver while the download is the build line that matches the driver (src/driver_notice.js
-// "Set up matching ffmpeg" opens this list).
+// (NVENC) with this NVIDIA driver while the download is the build line that matches the driver (the NVENC driver
+// notice's "Set up matching ffmpeg", src/notices/driver-notice.js, opens this list).
 const { finish } = require('../lib/finish');
 const assert = require('assert');
 const setup = require('../../src/setup');

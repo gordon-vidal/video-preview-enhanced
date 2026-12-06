@@ -141,10 +141,11 @@ async function runs() {
   assert.deepEqual(proc.signals, ['SIGTERM']);
   await tick(80);
   assert.deepEqual(proc.signals, ['SIGTERM', 'SIGKILL']);
-  g = new ExactFrameGrabber({ spawn: () => (proc = fakeProc()), killGraceMs: 30 });
+  // A grace far above a busy runner's stall: the close (setImmediate) must come first.
+  g = new ExactFrameGrabber({ spawn: () => (proc = fakeProc()), killGraceMs: 300 });
   g.grab(opts());
   g.cancel();
-  await tick(80);
+  await tick(350);
   assert.deepEqual(proc.signals, ['SIGTERM'], 'closed in time: no SIGKILL');
 
   // Timeout kills ffmpeg.

@@ -8,7 +8,7 @@
 // Step: { case, only?, skip?, settings?, env?, ffmpeg?, keepState?, timeout? }
 
 // The unified viewer (replaces the old player.js / compare.js pair and their host files).
-const UNIFIED_MEDIA = ['media/player-unified.js', 'media/player-ui.js', 'media/ui/Stage.tsx', 'media/ui/stageView.ts', 'media/player-ui-input.js', 'media/player-ui-tools.js', 'media/player-ui-lifecycle.js', 'media/player-state.js'];
+const UNIFIED_MEDIA = ['media/player-unified.js', 'media/player-ui.js', 'media/ui/Stage.tsx', 'media/ui/stageView.ts', 'media/player-ui-input.js', 'media/player-state.js'];
 const UNIFIED_SRC = ['src/unified-viewer.js', 'src/unified-session.js', 'src/unified-html.js'];
 const PLAYER = [...UNIFIED_MEDIA, 'media/debug-probe.js', 'media/ui', 'media/dist/webview-ui.js', 'media/range-drag.js', 'media/modes.js', 'media/timefmt.js', 'media/abloop.js', 'media/autoplay.js', 'media/frame-player.js', 'media/player.css', 'media/dist/bar-html.js'];
 const RAIL = ['media/ui/FolderRailView.ts', 'media/ui/FolderRailList.tsx', 'media/session/FolderRail.ts', 'media/session/FolderRailWire.ts', 'media/session/FolderRailFormat.ts', 'media/folder-rail.css', 'src/folder-rail.js', 'src/folder-rail-html.js', ...UNIFIED_SRC];
@@ -187,7 +187,7 @@ module.exports = [
   {
     name: 'onboarding',
     journey: 'The "No ffmpeg found" prompt on every opened video, one at a time (none with ffmpeg, also outside PATH), the decoder rule',
-    sources: ['src/extension.js', 'src/decide.js', 'src/setup.js', 'src/ts/setup-prompt.ts', 'src/ts/ffmpeg-locator.ts', 'src/ts/ffmpeg-places.ts'],
+    sources: ['src/extension.js', 'src/decide.js', 'src/setup.js', 'src/ts/notices/coordinator.ts', 'src/ts/notices/ffmpeg-prompt.ts', 'src/ts/ffmpeg-locator.ts', 'src/ts/ffmpeg-places.ts'],
     steps: [{ case: 'onboarding-ffmpeg' }, { case: 'onboarding' }, { case: 'onboarding-found' }],
   },
   {

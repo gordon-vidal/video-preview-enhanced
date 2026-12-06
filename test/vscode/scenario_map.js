@@ -21,6 +21,10 @@ const MACHINERY = ['test/vscode/scenarios.js', 'test/vscode/scenario_list.js', '
 const DEPENDENCIES = [
   { when: ['media/engine.js', 'media/codec-utils.js', 'media/decoder-boot.js', 'media/platform', 'media/dist/platform-core.js', 'media/packet-cache.js', 'media/gl-renderer.js', 'media/pool.js'], why: 'stepping, seeking, decoder pool, end of file', run: ['seeking', 'playback'] },
   { when: ['src/native.js', 'src/frameserver.js'], why: 'native ffmpeg transport and frame sizes', run: ['native', 'picture-size-native'] },
+  { when: ['src/ffmpeg.js', 'src/ts/process-runner.ts', 'src/process-runner.js'], why: 'running commands', run: ['native', 'clip-export'] },
+  { when: ['src/ts/ffmpeg-locator.ts', 'src/ffmpeg-locator.js', 'src/ts/ffmpeg-places.ts', 'src/ffmpeg-places.js', 'src/ts/host-context.ts', 'src/host-context.js'], why: 'finding ffmpeg', run: ['onboarding', 'remote-stream'] },
+  { when: ['src/ts/setup-prompt.ts', 'src/setup-prompt.js', 'src/ts/setup-list.ts', 'src/setup-list.js'], why: 'the "No ffmpeg found" prompt and the setup list', run: ['onboarding'] },
+  { when: ['media/session/StartTarget.ts'], why: 'the start target: links and resume', run: ['playback', 'compare', 'folder-rail'] },
   { when: ['media/picture.js', 'media/inspect.js'], why: 'drawn picture size, zoom, pan', run: ['picture-size', 'compare', 'inspect'] },
   { when: ['media/player-unified.js', 'media/ui/Stage.tsx', 'media/ui/stageView.ts', 'media/compare-compositor.js', 'media/compare-grid.js', 'src/unified-viewer.js', 'src/unified-session.js', 'src/unified-html.js'], why: 'compare / multi-view', run: ['compare', 'multiview'] },
   { when: ['src/remotestream.js', 'src/stream-adapt.js', 'src/stream-buffer.js'], why: 'remote stream', run: ['remote-stream'] },
@@ -28,7 +32,7 @@ const DEPENDENCIES = [
   { when: ['media/ui/PlayerPanels.tsx', 'media/ui/PanelPrimitives.tsx', 'media/range-drag.js', 'media/ui/PlayerBar.tsx', 'media/ui/barView.ts', 'media/ui/hostMarkup.tsx'], why: 'the bar, panels, keys', run: ['ui'] },
   { when: ['media/session/subtitles', 'media/ui/SubtitleOverlay.ts', 'media/ui/SubtitlePanel.tsx'], why: 'subtitles, tracks', run: ['subtitles'] },
   { when: ['src/folder-rail.js', 'media/ui/FolderRailView.ts', 'media/ui/FolderRailList.tsx', 'media/session/FolderRail.ts', 'media/session/FolderRailWire.ts', 'media/session/FolderRailFormat.ts', 'media/autoplay.js'], why: 'folder rail, Autoplay, tab swap', run: ['folder-rail', 'ui', 'compare'] },
-  { when: ['media/player-ui.js', 'media/player-ui-input.js', 'media/ui/DesktopInputAdapter.ts', 'media/ui/input', 'media/ui/SeekTip.ts', 'media/player-ui-tools.js', 'media/player-ui-lifecycle.js', 'media/player-state.js'], why: 'the shared UI seam (keys, bar, A-B pins, rail, Compare gestures)', run: ['ui', 'compare', 'folder-rail'] },
+  { when: ['media/player-ui.js', 'media/player-ui-input.js', 'media/ui/DesktopInputAdapter.ts', 'media/ui/input', 'media/ui/SeekTip.ts', 'media/ui/InspectionTools.ts', 'media/ui/FrameCapture.ts', 'media/ui/SubtitleView.ts', 'media/player-state.js'], why: 'the shared UI seam (keys, bar, A-B pins, rail, Compare gestures)', run: ['ui', 'compare', 'folder-rail'] },
   { when: ['media/session/VsCodePagePlatform.ts', 'media/session/VsCodeWebviewPort.ts', 'media/session/PageStateStore.ts', 'media/session/FolderHandoff.ts', 'media/session/OpenLink.ts', 'media/session/PagePrefs.ts'], why: 'the page lifecycle: ready, saved state, folder rail handoff, frame links', run: ['folder-rail', 'restore', 'remote-stream'] },
 ];
 

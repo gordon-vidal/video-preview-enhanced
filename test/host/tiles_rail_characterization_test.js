@@ -1,7 +1,7 @@
 'use strict';
 const { finish } = require('../lib/finish');
 const { transport } = require('../../media/dist/playback-core');
-// ADR 0004 Phase 3 contracts at the webview boundary.
+// Compare tile and rail contracts at the webview boundary (ADR 0004).
 const assert = require('node:assert/strict');
 const { test, after } = require('node:test');
 after(() => finish('tiles rail characterization: all tests ran'));
@@ -18,7 +18,6 @@ const widgets = {
   VpeAutoplay: require('../../media/autoplay'),
   VpeTime: require('../../media/timefmt'),
   VpePicture: require('../../media/picture'),
-  VpePlayerUiTools: require('../../media/player-ui-tools'),
   VpePlayerUiInput: require('../../media/player-ui-input'),
   CompareGrid: require('../../media/compare-grid'),
   VpeWebviewUi: require('../../media/dist/webview-ui'),

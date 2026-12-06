@@ -1,9 +1,11 @@
 # Third-party notices
 
-Video Preview Enhanced is MIT-licensed (see `LICENSE`). It bundles one third-party
-component: a decode-only WebAssembly build of FFmpeg, made with libav.js. Everything
-else in the package (`src/`, `media/*.js`, `media/*.css`) is this project's own code
-under the MIT licence, with no runtime npm dependencies.
+Video Preview Enhanced is MIT-licensed (see `LICENSE`). It bundles third-party code in two
+places: a decode-only WebAssembly build of FFmpeg made with libav.js (LGPL, in `media/libav-vpe/`,
+see [What is bundled](#what-is-bundled)), and MIT-licensed webview UI libraries compiled into
+`media/dist/` (listed next). It also ships a few third-party pictures, clips and icons, credited
+further down. Everything else in the package is this project's own code under the MIT licence;
+`node_modules` is not shipped.
 
 ## Webview UI libraries (bundled into `media/dist/webview-ui.js` and `media/dist/session-core.js`)
 

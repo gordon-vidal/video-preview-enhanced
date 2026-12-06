@@ -95,9 +95,11 @@ ffmpeg installed is the best setup in general, but not strictly better everywher
   installing it there. It asks for every opened video (not when a tab reloads) until ffmpeg is set up or the user picks
   "Don't Show Again"; closing it with × or leaving it unanswered (hidden in the notification centre) keeps nothing that
   silences it: the next video shows it again, and VS Code replaces the unanswered one, so one is on screen. Never two of
-  our popups at once: tabs opening together ask once, and a video opening while another offer or the setup (its "Check
-  Again" included) is up asks nothing; one of those, or the prompt itself, left unanswered in the notification centre
-  stops holding back the others after about a minute of focused window.
+  our notifications at once (ADR 0009): tabs opening together ask once; a video opening while another notification of
+  ours or the setup (its "Check Again" included) is up waits, and asks when that ends unless ffmpeg was found meanwhile;
+  one left unanswered (VS Code hides it into the notification centre) stops holding back the others after about 24
+  seconds of focused window. When several wait, the NVENC driver notice goes first, then this prompt, then the GPU test
+  offer.
   Not in Restricted Mode, with `decoder: builtin`, or in a remote window whose Live transcode is off. "Don't Show Again"
   is per machine (2026-12-05): this computer, WSL and each remote host are asked and remember it separately (an answer
   given before WSL had its own counts for this computer only); earlier "Don't Show Again" answers are kept (also the
@@ -207,7 +209,7 @@ One feature: compare becomes multi-view. The difference view is dropped.
 
 ## Live transcode and Remote (2026-11-21, ADR 0002)
 
-- **Compare (Phase 2):** eligible tiles use the same stream engine at their cell size. Compare's ⚙ › Live transcode shows mode, Max bitrate and Split bitrate. The selected ⓘ tab shows the tile's encoder and pipeline and offers **Use original video**. If the GPU runs out of encoding sessions, the affected tile tries software encoding and uses its original video if encoding is unavailable.
+- **Compare:** eligible tiles use the same stream engine at their cell size. Compare's ⚙ › Live transcode shows mode, Max bitrate and Split bitrate. The selected ⓘ tab shows the tile's encoder and pipeline and offers **Use original video**. If the GPU runs out of encoding sessions, the affected tile tries software encoding and uses its original video if encoding is unavailable.
 - **Compare bitrate:** `videoPreviewEnhanced.transcodeSplitBitrate` defaults to on and splits an explicit video cap evenly among transcoded tiles, with a 250 kb/s minimum per tile. Off gives each transcoded tile the full cap. Auto uses each tile's output size and frame rate.
 - **Compare activation:** local and WSL Compare in Auto can start Live transcode for sources that need native decoding and exceed the raw-transfer threshold. Remote links use the remote eligibility policy.
 

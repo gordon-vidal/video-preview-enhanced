@@ -263,7 +263,7 @@ const toasts = (posts) => posts.filter((m) => m.type === 'toast').map((m) => m.t
     assert.strictEqual(s.capture, true);
   }
 
-  { // tileSize as media/player-ui-lifecycle.js posts it ({ tile }), and top-level with a clip id.
+  { // tileSize as the page platform posts it ({ tile }), and top-level with a clip id.
     const sizes = [];
     const { s } = make({ onTileSize: (size, c) => { sizes.push([size, c && c.id]); } });
     assert.strictEqual(s.lastTileSize, null);

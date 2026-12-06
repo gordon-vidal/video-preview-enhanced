@@ -851,7 +851,7 @@ test('decoding stopped before the end: no Loop, Autoplay or jump to the end; a n
     const retry = doc.getElementById('noticeAction');
     assert.strictEqual(retry.hidden, false);
     assert.strictEqual(retry.textContent, 'Retry');
-    retry.onclick();
+    retry.click();
     assert.deepStrictEqual(seeksOf(p).slice(-1), [120], 'Retry: back to where it stopped');
     assert.strictEqual(plays(), before + 1, 'and playing from there');
     assert.strictEqual(notice.hidden, true, 'the notice closes');
@@ -938,7 +938,7 @@ test('decoder showMessage / toast: on the overlay and the toast; a startup error
   }, { createPlayer: () => { throw new Error('no wasm here'); } });
 });
 
-test('Astra #3: production decoder wrapper stamps page on outbound nd messages & new/replaced tiles inherit rate and loop', () => {
+test('production decoder wrapper stamps page on outbound nd messages & new/replaced tiles inherit rate and loop', () => {
   // 1. defaultCreatePlayer stamps cfg.page and clipId on engine outbound messages (e.g. native nd open).
   const rawPosts = [];
   const win = { document: { createElement: () => ({}) } };
@@ -1090,7 +1090,7 @@ test('stream and exactFrame: the Quality variants reach pictureInfo; an exact-fr
     app.engine.exactFrame('A');
     const req = posted.find((m) => m.type === 'grabExactFrame');
     assert.ok(req && req.clipId === 'A' && req.page === 7 && req.t === 1.5, `exact request ${JSON.stringify(req)}`);
-    assert.deepStrictEqual(posts, ['2|0|0']);
+    assert.deepStrictEqual(posts, ['1|2|0|0']);
     send({ type: 'exactFrame', clipId: 'A', reqId: 1, png: 'x' });
     assert.ok(replies.length === 1 && replies[0].page === 7 && replies[0].png === 'x', 'the reply, with the page id');
   }, { createPlayer: noExact, extraWidgets: { VpeExact } });
@@ -1682,7 +1682,7 @@ testAsync('pixel inspector under Live transcode: paused, it reads the exact full
     doc.body.fire('keydown', { key: 'x' });
     doc.getElementById('stage').fire('pointermove', { clientX: 100.5, clientY: 50.5, pointerType: 'mouse' });
     frames(10); // the frame settles (150 ms), then the page asks once, quietly (no "Fetching exact frame…" toast)
-    assert.deepStrictEqual(grabs, [['1|12|0', 12 / 25, false]]);
+    assert.deepStrictEqual(grabs, [['1|1|12|0', 12 / 25, false]]);
     await new Promise((r) => setTimeout(r, 0));
     frames(2);
     assert.match(doc.getElementById('pxread').textContent, /^x 201 {2}y 101\nRGB 9 9 9/,
@@ -1730,10 +1730,8 @@ function exactFixture({ hdr = false } = {}) {
 testAsync('Live transcode: Save Frame as PNG and Copy Frame take the exact full-resolution frame from the host', async () => {
   const fx = exactFixture();
   const written = [];
-  await withPage(async ({ doc, win, app, send, made, posted }) => {
-    win.ClipboardItem = function ClipboardItem(o) { this.o = o; };
-    win.Blob = global.Blob;
-    win.navigator = { clipboard: { write: (items) => { written.push(items[0].o['image/png']); return Promise.resolve(); } } };
+  const clipboard = { write: (items) => { written.push(items[0].o['image/png']); return Promise.resolve(); } };
+  await withPage(async ({ doc, app, send, made, posted }) => {
     send({ type: 'open' });
     const p = made[0];
     app.ui.dispatch('seek', 12);
@@ -1749,7 +1747,7 @@ testAsync('Live transcode: Save Frame as PNG and Copy Frame take the exact full-
     assert.ok(save, 'S saves a frame');
     assert.strictEqual(save.frame, 12);
     assert.deepStrictEqual([...save.data], [...fx.PNG], 'the exact PNG, not the transcoded picture');
-    assert.deepStrictEqual(fx.grabs.map((g) => g[0]), ['1|12|0'], 'asked for the shown frame');
+    assert.deepStrictEqual(fx.grabs.map((g) => g[0]), ['1|1|12|0'], 'asked for the shown frame');
     assert.strictEqual(doc.getElementById('notice').hidden !== false || !/reduced|full resolution/i.test(doc.getElementById('notice').textContent), true,
       'no "Use full resolution" offer: the still is exact already');
     app.ui.dispatch('copyFrame');
@@ -1757,7 +1755,7 @@ testAsync('Live transcode: Save Frame as PNG and Copy Frame take the exact full-
     assert.strictEqual(written.length, 1, 'Copy Frame writes the clipboard');
     const blob = written[0];
     assert.deepStrictEqual([...new Uint8Array(await blob.arrayBuffer())], [...fx.PNG], 'with the exact PNG');
-  }, { createPlayer: fx.livePlayer, extraWidgets: fx.widgets });
+  }, { createPlayer: fx.livePlayer, extraWidgets: fx.widgets, clipboard });
 });
 
 testAsync('Live transcode: the scopes read the exact frame of the paused picture from the host', async () => {
@@ -1772,7 +1770,7 @@ testAsync('Live transcode: the scopes read the exact frame of the paused picture
     const env = fx.scopeEnvs[0];
     assert.strictEqual(env.getExact(), null, 'nothing exact yet');
     frames(10); // the paused frame settles (150 ms), then the page asks once, quietly
-    assert.deepStrictEqual(fx.grabs, [['1|12|0', 12 / 25, false]]);
+    assert.deepStrictEqual(fx.grabs, [['1|1|12|0', 12 / 25, false]]);
     await microtasks();
     frames(2);
     const ex = env.getExact();
@@ -1780,8 +1778,47 @@ testAsync('Live transcode: the scopes read the exact frame of the paused picture
     p.frame = 13; // a step: the exact picture of frame 13 is another one
     assert.strictEqual(env.getExact(), null, 'not for another frame');
     frames(10);
-    assert.deepStrictEqual(fx.grabs.map((g) => g[0]), ['1|12|0', '1|13|0'], 'asked again for the new frame');
+    assert.deepStrictEqual(fx.grabs.map((g) => g[0]), ['1|1|12|0', '1|1|13|0'], 'asked again for the new frame');
   }, { createPlayer: fx.livePlayer, raf: true, extraWidgets: fx.widgets });
+});
+
+testAsync('exact frames belong to one decoder: another paused tile or a restarted decoder with equal counters asks again; reordering keeps them', async () => {
+  const fx = exactFixture();
+  await withPage(async ({ app, send, made, frames }) => {
+    send({ type: 'open' });
+    const [pa, pb] = made;
+    pa.frame = 12;
+    pb.frame = 12;
+    app.ui.render();
+    app.ui.dispatch('scopes');
+    // The scopes follow the clock tile's canvas: the newest panel is the one on screen.
+    const exactNow = () => fx.scopeEnvs.at(-1).getExact();
+    frames(10);
+    await microtasks();
+    frames(2);
+    assert.ok(exactNow(), 'A\'s exact picture');
+    assert.strictEqual(fx.grabs.length, 1);
+    app.ui.dispatch('setClock', 'B');
+    frames(1);
+    assert.strictEqual(exactNow(), null, 'B shows its own picture, not A\'s with the same gen, frame and count');
+    frames(10);
+    assert.strictEqual(fx.grabs.length, 2, 'B asks for its own exact picture');
+    await microtasks();
+    frames(2);
+    assert.ok(exactNow(), 'B\'s exact picture');
+    app.ui.dispatch('swap');
+    frames(10);
+    assert.ok(exactNow(), 'reordering the same decoders keeps the picture');
+    assert.strictEqual(fx.grabs.length, 2, 'and asks nothing');
+    send({ type: 'libav', clipId: 'B', meta: { size: 1, duration: 10, native: true, label: 'b.mp4' } });
+    const pb2 = app.players.get('B');
+    assert.ok(pb2 && pb2 !== pb, 'B restarted under the same id');
+    pb2.frame = 12;
+    app.ui.render();
+    assert.strictEqual(exactNow(), null, 'the restarted decoder does not inherit the old picture');
+    frames(10);
+    assert.strictEqual(fx.grabs.length, 3, 'it asks again');
+  }, { createPlayer: fx.livePlayer, raf: true, extraWidgets: fx.widgets, cfg: { clips: CLIPS.slice(0, 2), tiles: ['A', 'B'] } });
 });
 
 testAsync('Live transcode of HDR: no exact frames (tone-mapped), the stills and scopes read the shown picture', async () => {

@@ -31,7 +31,7 @@ const UNIFIED_CSS = ['tokens-vscode.css', 'player.css', 'compare.css', 'folder-r
 const UNIFIED_SCRIPTS = [
   'membudget.js', 'timestretch.js', 'pool.js', 'framestream.js', 'hdr.js', 'dist/platform-core.js', 'packet-cache.js',
   'dist/playback-core.js', 'thumbs.js', 'gl-renderer.js', 'codec-utils.js', 'decoder-boot.js', 'engine.js', 'picture.js', 'inspect.js',
-  'scopes.js', 'exactframe.js', 'reduced-res-notice.js', 'slow-notice.js', 'xray.js', 'modes.js',
+  'scopes.js', 'exactframe.js', 'xray.js', 'modes.js',
   'range-drag.js', 'timefmt.js', 'abloop.js', 'autoplay.js',
   'debug-probe.js', 'frame-player.js',
   // Before the UI bundle: its Signals reuse the session's runtime (tools/signals-shared.mjs).
@@ -39,7 +39,7 @@ const UNIFIED_SCRIPTS = [
   'dist/webview-ui.js',
   'compare-grid.js', 'compare-compositor.js', 'compare-metrics.js',
   'compare-debug.js',
-  'ui-primitives.js', 'player-state.js', 'player-ui-input.js', 'player-ui-tools.js', 'player-ui-lifecycle.js',
+  'ui-primitives.js', 'player-state.js', 'player-ui-input.js',
   'player-ui.js',
   'player-subs.js', 'player-tool-hosts.js', 'player-probe.js',
   'player-engine-adapter.js',
@@ -83,16 +83,16 @@ ${earlyJs}${styles}
   <canvas id="canvas" hidden role="img" aria-label="Video"></canvas>
   <div id="cells"></div>
   <div id="subs" hidden></div>
-  <div id="overlay"><div id="message">Opening…</div><div id="hint"></div><button id="action" class="vpe-btn vpe-btn-main" hidden></button></div>
+  <div id="overlay"><div id="message">Opening…</div><div id="hint"></div><button id="action" class="vpe-btn vpe-btn-main" aria-label="Overlay action" hidden></button></div>
   <div id="dropHint" hidden aria-hidden="true">Drop to compare</div>
   ${playFlashHtml}
   ${unmutePillHtml}
   <div id="toast" hidden aria-hidden="true"></div>
   <div id="notice" hidden>
     <span id="noticeText"></span>
-    <button id="noticeAction" class="vpe-btn vpe-btn-main"></button>
-    <button id="noticeSettings" class="vpe-btn noticeSecondary" hidden></button>
-    <button id="noticeHide" class="vpe-btn noticeSecondary" hidden></button>
+    <button id="noticeAction" class="vpe-btn vpe-btn-main" aria-label="Notice action"></button>
+    <button id="noticeSettings" class="vpe-btn noticeSecondary" aria-label="Notice settings" hidden></button>
+    <button id="noticeHide" class="vpe-btn noticeSecondary" aria-label="Hide this notice" hidden></button>
     <button id="noticeClose" class="vpe-close" title="Dismiss" aria-label="Dismiss">×</button>
   </div>
   <div id="capCallout" class="vpe-pop callout" role="dialog" hidden></div>
