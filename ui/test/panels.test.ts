@@ -338,4 +338,25 @@ describe('panel review fixes', () => {
     expect(session.commands).toEqual([{ type: 'closePanel' }]);
     expect(keys.dispatched).toEqual([]);
   });
+
+  it('one Escape closes only Settings when opened over an already-open popover, the next closes the popover', async () => {
+    const { session } = await mount({ panel: null }, undefined, undefined, undefined, true);
+    await page.getByRole('button', { name: 'Volume' }).click();
+    const volume = page.getByRole('dialog', { name: 'Volume' });
+    await expect.element(volume).toBeVisible();
+    session.execute({ type: 'openPanel', panel: 'settings' });
+    const settings = page.getByRole('dialog', { name: 'Player settings' });
+    await expect.element(settings).toBeVisible();
+    session.commands.length = 0;
+
+    await userEvent.keyboard('{Escape}');
+    await expect.element(settings).not.toBeInTheDocument();
+    await expect.element(volume).toBeVisible();
+    expect(session.commands).toEqual([{ type: 'closePanel' }]);
+    expect(keys.dispatched).toEqual([]);
+
+    await userEvent.keyboard('{Escape}');
+    await expect.element(volume).not.toBeInTheDocument();
+    expect(keys.dispatched).toEqual([]);
+  });
 });

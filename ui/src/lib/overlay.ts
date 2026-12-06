@@ -22,12 +22,28 @@ export function useOverlayHost(): OverlayHost {
   return hasOverlayHost() ? getOverlayHost() : STANDALONE;
 }
 
-/** Moves the element into the host's message stack; reads the host in the attachment so it follows a late bind. */
+const FALLBACK_STACK_CLASS =
+  'pointer-events-none fixed top-2 left-1/2 z-[12] box-border flex max-h-[calc(100%-16px)] w-max max-w-[min(32em,calc(100%-16px))] -translate-x-1/2 flex-col items-center gap-2 overflow-hidden';
+
+function fallbackStackFor(doc: Document): HTMLElement {
+  const existing = doc.body.querySelector<HTMLElement>(':scope > [data-vpe-message-stack="fallback"]');
+  if (existing) return existing;
+  const el = doc.createElement('div');
+  el.setAttribute('data-vpe-message-stack', 'fallback');
+  el.className = FALLBACK_STACK_CLASS;
+  doc.body.append(el);
+  return el;
+}
+
+/** Moves the element into the host's message stack (or a shared body fallback); reads the host in the attachment. */
 export function intoMessageStack(host: OverlayHost): Attachment<HTMLElement> {
   return (node) => {
-    const stack = host.messageStack;
-    if (!stack) return;
+    const fallback = !host.messageStack;
+    const stack = host.messageStack ?? fallbackStackFor(node.ownerDocument);
     stack.append(node);
-    return () => node.remove();
+    return () => {
+      node.remove();
+      if (fallback && !stack.childElementCount) stack.remove();
+    };
   };
 }

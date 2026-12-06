@@ -1,7 +1,7 @@
 import { signal, type Signal } from '@preact/signals-core';
 import type { PlaybackClockSnapshot } from '../../src/lib/clock';
 import type {
-  ChromeView, ISessionController, LayoutMode, LayoutView, NoticeSpec, OnEndMode, PictureMode, SessionCommand, TileView, TransportView,
+  ChromeView, ISessionController, LayoutMode, LayoutView, NoticeView, OnEndMode, PictureMode, SessionCommand, TileView, TransportView,
 } from '../../src/lib/session';
 
 export interface FakeSession extends ISessionController {
@@ -22,7 +22,7 @@ export interface FakeOptions {
   readonly liveTranscode?: boolean;
   readonly nextInFolder?: boolean;
   readonly panel?: 'settings' | 'compare' | null;
-  readonly notices?: readonly NoticeSpec[];
+  readonly notices?: readonly NoticeView[];
   readonly toast?: string | null;
   readonly onEnd?: OnEndMode;
   readonly picture?: PictureMode;
@@ -105,8 +105,14 @@ export function fakeSession(
       const chrome = chromeState.value;
       if (command.type === 'closePanel') chromeState.value = { ...chrome, panel: null };
       if (command.type === 'openPanel') chromeState.value = { ...chrome, panel: { id: command.panel, subpage: null } };
-      if (command.type === 'dismissNotice' || command.type === 'noticeAction') {
+      if (command.type === 'dismissNotice') {
         chromeState.value = { ...chrome, notices: chrome.notices.filter((n) => n.id !== command.id) };
+      }
+      if (command.type === 'noticeAction') {
+        chromeState.value = {
+          ...chrome,
+          notices: chrome.notices.filter((n) => !(n.id === command.id && n.revision === command.revision)),
+        };
       }
       if (command.type === 'setTranscodeMode') chromeState.value = { ...chrome, transcode: command.mode };
       if (command.type === 'setOnEnd') transportState.value = { ...transportState.value, onEnd: command.mode };

@@ -2,6 +2,7 @@ import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
+import NoticeBanner from '../src/features/NoticeBanner.svelte';
 import Toast from '../src/features/Toast.svelte';
 import ButtonHarness from './fixtures/ButtonHarness.svelte';
 import ChromeHarness from './fixtures/ChromeHarness.svelte';
@@ -11,6 +12,7 @@ import { bindPlayerKeys, type KeyRouting } from './fixtures/keyRouting';
 const NOTICE = {
   id: 'ffmpeg', priority: 'warning' as const, text: 'This video needs ffmpeg to play.',
   actions: [{ id: 'setup', label: 'Set up ffmpeg' }, { id: 'settings', label: 'Settings' }], dismissible: true,
+  revision: 3,
 };
 
 async function mountChrome(options: FakeOptions, extra: Record<string, unknown> = {}) {
@@ -93,7 +95,7 @@ describe('NoticeBanner', () => {
     expect(main.element().getBoundingClientRect().height).toBe(24);
 
     await second.click();
-    expect(session.commands).toEqual([{ type: 'noticeAction', id: 'ffmpeg', actionId: 'settings' }]);
+    expect(session.commands).toEqual([{ type: 'noticeAction', id: 'ffmpeg', actionId: 'settings', revision: 3 }]);
     await expect.poll(() => screen.container.querySelector('[data-notice]')).toBeNull();
   });
 
@@ -117,7 +119,7 @@ describe('NoticeBanner', () => {
       await screen.getByText(NOTICE.text).click();
       await screen.getByRole('button', { name: 'Set up ffmpeg' }).click();
       expect(stage).not.toHaveBeenCalled();
-      expect(session.commands).toEqual([{ type: 'noticeAction', id: 'ffmpeg', actionId: 'setup' }]);
+      expect(session.commands).toEqual([{ type: 'noticeAction', id: 'ffmpeg', actionId: 'setup', revision: 3 }]);
     } finally {
       document.body.removeEventListener('click', stage);
     }
@@ -143,8 +145,32 @@ describe('Toast', () => {
     const screen = await render(Toast, { text: 'Copied' });
     await expect.element(screen.getByRole('status')).toHaveTextContent('Copied');
     await screen.rerender({ text: null });
-    expect(screen.container.querySelector('[data-toast]')).toBeNull();
+    expect(document.querySelector('[data-toast]')).toBeNull();
   });
+
+  it.each(['notice-first', 'toast-first'] as const)(
+    'stacks standalone notice above toast at z 12 without OverlayRoot (%s)',
+    async (order) => {
+      const wrapped = {
+        ...NOTICE,
+        text: 'This is a long wrapped notice explaining why a decoder fallback is active across multiple lines of text.',
+      };
+      const session = fakeSession({ notices: [wrapped], toast: 'Loop on' });
+      if (order === 'notice-first') {
+        await render(NoticeBanner, { session });
+        await render(Toast, { session });
+      } else {
+        await render(Toast, { session });
+        await render(NoticeBanner, { session });
+      }
+      const stack = document.querySelector<HTMLElement>('[data-vpe-message-stack="fallback"]')!;
+      expect(stack).not.toBeNull();
+      expect(getComputedStyle(stack).zIndex).toBe('12');
+      const noticeRect = document.querySelector<HTMLElement>('[data-notice]')!.getBoundingClientRect();
+      const toastRect = document.querySelector<HTMLElement>('[data-toast]')!.getBoundingClientRect();
+      expect(toastRect.top).toBeGreaterThanOrEqual(noticeRect.bottom);
+    },
+  );
 });
 
 describe('LifecycleOverlay', () => {

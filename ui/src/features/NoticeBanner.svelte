@@ -2,7 +2,7 @@
   import X from '@lucide/svelte/icons/x';
   import { ICON_SIZE } from '../lib/icons';
   import { intoMessageStack, useOverlayHost } from '../lib/overlay';
-  import type { ISessionController, NoticeSpec } from '../lib/session';
+  import type { ISessionController, NoticeView } from '../lib/session';
   import { fromSignal } from '../lib/signal.svelte';
   import Button from '../primitives/Button.svelte';
   import IconButton from '../primitives/IconButton.svelte';
@@ -10,7 +10,7 @@
   interface Props {
     session: ISessionController;
     /** Shows this notice instead of the session's first one; null shows none. */
-    notice?: NoticeSpec | null;
+    notice?: NoticeView | null;
     /** false: no filled button, when no action is the main one. */
     mainAction?: boolean;
   }
@@ -56,7 +56,7 @@
       <div class="flex flex-wrap gap-2">
         {#each n.actions as action, i (action.id)}
           <Button size="sm" variant={mainAction && i === 0 ? 'primary' : 'secondary'}
-            onclick={() => session.execute({ type: 'noticeAction', id: n.id, actionId: action.id })}>
+            onclick={() => session.execute({ type: 'noticeAction', id: n.id, actionId: action.id, revision: n.revision })}>
             {action.label}
           </Button>
         {/each}

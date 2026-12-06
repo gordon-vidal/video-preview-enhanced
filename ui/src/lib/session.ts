@@ -5,6 +5,7 @@ export type {
   LayoutView,
   NoticeAction,
   NoticeSpec,
+  NoticeView,
   OnEndMode,
   PictureMode,
   PlatformCapabilities,

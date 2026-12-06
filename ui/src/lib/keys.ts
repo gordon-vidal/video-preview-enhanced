@@ -12,7 +12,11 @@ class EscapeStack {
   readonly #listener = (event: KeyboardEvent): void => {
     if (event.key !== 'Escape') return;
     event.preventDefault();
-    this.#claims.at(-1)?.onEscape?.();
+    const top = this.#claims.at(-1);
+    if (top?.onEscape) {
+      event.stopImmediatePropagation();
+      top.onEscape();
+    }
   };
 
   constructor(target: Window) {
