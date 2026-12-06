@@ -14,7 +14,7 @@
   const id = $props.id();
 </script>
 
-<div class="flex items-start gap-2 font-sans text-[13px] text-fg">
+<div class="flex min-h-[30px] items-center gap-2 font-sans text-[13px] text-fg">
   <Switch.Root
     id="{id}-switch"
     bind:checked
@@ -22,7 +22,8 @@
     onCheckedChange={(next) => onChange?.(next)}
     aria-describedby={description ? `${id}-desc` : undefined}
     class={[
-      'vpe-focus-ring relative mt-px inline-flex h-[18px] w-[32px] shrink-0 cursor-pointer items-center rounded-[9px]',
+      'vpe-focus-ring relative box-border inline-flex h-[18px] w-[32px] shrink-0 cursor-pointer appearance-none items-center',
+      'rounded-[9px] p-0',
       'border border-bd-subtle bg-fill-subtle transition-colors data-[state=checked]:bg-bd-active',
       'disabled:cursor-default disabled:opacity-40',
     ]}

@@ -34,7 +34,8 @@
     <ToggleGroup.Item
       value={option.value}
       class={[
-        'vpe-focus-ring inline-flex min-w-[30px] cursor-pointer items-center justify-center rounded-[3px] px-2',
+        'vpe-focus-ring inline-flex min-w-[30px] cursor-pointer appearance-none items-center justify-center rounded-[3px]',
+        'border-0 bg-transparent px-2 py-0',
         'font-sans text-[12px] text-dim hover:bg-hover hover:text-fg',
         'data-[state=on]:bg-hover data-[state=on]:text-fg',
       ]}

@@ -38,6 +38,15 @@ describe('SegmentedControl', () => {
     await expect.element(screen.getByRole('radio', { name: '1:1' })).toHaveAttribute('aria-checked', 'true');
   });
 
+  it('draws inactive segments without the native button face', async () => {
+    const screen = await render(SegmentedControl, { value: 'fit', options, label: 'Zoom' });
+    const css = getComputedStyle(screen.getByRole('radio', { name: 'Fill' }).element());
+    expect(css.backgroundColor).toBe('rgba(0, 0, 0, 0)');
+    expect(css.borderTopWidth).toBe('0px');
+    expect(css.paddingTop).toBe('0px');
+    expect(css.appearance).toBe('none');
+  });
+
   it('keeps every segment at the same height', async () => {
     const screen = await render(SegmentedControl, { value: 'fit', options, label: 'Zoom' });
     const group = screen.getByRole('group', { name: 'Zoom' }).element();
@@ -62,6 +71,18 @@ describe('Switch', () => {
     await userEvent.keyboard(' ');
     await expect.element(control).toHaveAttribute('aria-checked', 'true');
     expect(onChange).toHaveBeenCalledTimes(3);
+  });
+
+  it('draws the switch from tokens, not the native button face, in a 30px hit row', async () => {
+    const screen = await render(Switch, { label: 'Loop' });
+    const control = screen.getByRole('switch', { name: 'Loop' }).element();
+    const css = getComputedStyle(control);
+    expect(css.paddingTop).toBe('0px');
+    expect(css.paddingLeft).toBe('0px');
+    expect(css.appearance).toBe('none');
+    expect(css.borderTopWidth).toBe('1px');
+    expect(css.backgroundColor).not.toBe('rgb(239, 239, 239)');
+    expect(control.parentElement!.getBoundingClientRect().height).toBeGreaterThanOrEqual(30);
   });
 
   it('is described by its description', async () => {
@@ -92,6 +113,13 @@ describe('Slider', () => {
     await userEvent.keyboard('{Home}');
     await expect.element(thumb).toHaveAttribute('aria-valuenow', '0');
     expect(onChange).toHaveBeenLastCalledWith(0);
+  });
+
+  it('starts at min when no value is given', async () => {
+    const screen = await render(Slider, { label: 'Volume', min: 10, max: 20 });
+    const thumb = screen.getByRole('slider', { name: 'Volume' });
+    await expect.element(thumb).toHaveAttribute('aria-valuemin', '10');
+    await expect.element(thumb).toHaveAttribute('aria-valuenow', '10');
   });
 
   it('shows a focus ring 2px away from the thumb', async () => {

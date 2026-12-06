@@ -11,7 +11,7 @@ describe('Menu', () => {
     await trigger.click();
     await expect.element(page.getByRole('menu')).toBeVisible();
     await userEvent.keyboard('{ArrowDown}');
-    await expect.element(page.getByRole('menuitem', { name: /Copy frame/ })).toHaveAttribute('data-highlighted');
+    await expect.element(page.getByRole('menuitem', { name: /Copy frame/ })).toHaveFocus();
     await userEvent.keyboard('{Enter}');
     expect(onPick).toHaveBeenCalledWith('copy');
     await expect.element(page.getByRole('menu')).not.toBeInTheDocument();

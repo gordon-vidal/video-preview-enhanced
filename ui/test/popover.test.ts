@@ -38,11 +38,10 @@ describe('Popover', () => {
     await screen.getByRole('button', { name: 'Quality' }).click();
     const dialog = page.getByRole('dialog', { name: 'Quality' });
     await expect.element(dialog).toBeVisible();
-    await expect.poll(() => dialog.element().getBoundingClientRect().right).toBeLessThanOrEqual(480);
-    const rect = dialog.element().getBoundingClientRect();
-    expect(rect.left).toBeGreaterThanOrEqual(0);
-    expect(rect.top).toBeGreaterThanOrEqual(0);
-    expect(rect.bottom).toBeLessThanOrEqual(400);
+    await expect.poll(() => {
+      const { left, right, top, bottom } = dialog.element().getBoundingClientRect();
+      return left >= 0 && right <= 480 && top >= 0 && bottom <= 400;
+    }).toBe(true);
   });
 
   it('uses the card tokens', async () => {

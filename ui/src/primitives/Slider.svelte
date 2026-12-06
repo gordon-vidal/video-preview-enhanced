@@ -11,7 +11,14 @@
     onChange?: (value: number) => void;
   }
 
-  let { value = $bindable(0), label, min = 0, max = 100, step = 1, disabled = false, onChange }: Props = $props();
+  let { label, min = 0, max = 100, value = $bindable(min), step = 1, disabled = false, onChange }: Props = $props();
+
+  const SLIDER_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']);
+
+  // Bits UI handles these and lets them bubble; the player's document hotkeys would seek or change volume too.
+  function keepSliderKeys(event: KeyboardEvent): void {
+    if (SLIDER_KEYS.has(event.key)) event.stopPropagation();
+  }
 </script>
 
 <Slider.Root
@@ -30,6 +37,7 @@
   <Slider.Thumb
     index={0}
     aria-label={label}
+    onkeydown={keepSliderKeys}
     class={[
       'block size-[12px] cursor-pointer rounded-full bg-fg shadow-low',
       'focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-focus focus-visible:outline-solid',

@@ -232,8 +232,9 @@ exports against namespace and lazy consumers before removing them.
   and a 60 s check budget (scaled like the other layer-3 budgets). Use `--grep '^scenario/check$'` for one
   check and `--release` with `--thin` to include file-icon checks.
 - **Layer 4** (`test/perf/run.js`): benches of `test/perf/benches.js`, compared with `test/perf/results/`.
-- **Svelte UI workspace** (`ui/`, [ADR 0010](adr/0010-svelte-ui-stack-and-verifiers.md)): its own package; run
-  `npm ci` there first. `npm run check` (svelte-check: types, runes only, compiler a11y, warnings fail),
+- **Svelte UI workspace** (`ui/`, [ADR 0010](adr/0010-svelte-ui-stack-and-verifiers.md)): its own package. It needs
+  Node 22.12+ (Vitest 5; the rest of the repo runs on Node 20). On a fresh machine run `npm ci` and then
+  `npx playwright install chromium` inside `ui/` (headless Chromium only, no visible browser). `npm run check` (svelte-check: types, runes only, compiler a11y, warnings fail),
   `npm test` (Vitest Browser Mode in headless Chromium: geometry, keyboard, focus return, theme tokens, and no
   colour literals in `src/**/*.svelte`) and `npm run build`. Not in CI or `verify:fast` yet.
 - Run layers 3 and 4 through `test/run.js`. They share `vpe-vscode-lock` in the system temp directory
