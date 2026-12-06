@@ -2,7 +2,7 @@
 'use strict';
 (function (root) {
   const { timeline, clock: clockApi } = typeof module === 'object' && module.exports
-    ? require('./dist/playback-core')
+    ? /** @type {typeof import('./playback/index')} */ (require('./dist/playback-core'))
     : /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
   // checkJs: start
   /**

@@ -3,7 +3,6 @@
 
 const ProdEngine = require('../media/player-engine-adapter.js');
 const PlayerUi = require('../media/player-ui.js');
-const Unified = require('../media/dist/page-entry');
 const Session = require('../src/unified-session.js');
 const FakeEngine = require('./mockup/fake-engine.js');
 const FakeHost = require('./mockup/fake-host.js');
@@ -61,13 +60,13 @@ const hostPosts = /** @type {Parameters<typeof session.post>[0]} */ (value);
 /** @type {ClipDescriptor} */
 const descriptor = /** @type {ReturnType<typeof Session.clipDescriptor>} */ (value);
 /** @type {(m: HostToPageMessage) => void} */
-const pageReads = /** @type {ReturnType<typeof Unified.boot>} */ (value).onHostMessage;
+const pageReads = /** @type {import('../media/page/UnifiedPage').UnifiedApp} */ (value).onHostMessage;
 /** @type {(m: HostToPageMessage) => void} */
 const controllerReads = controller.onHostMessage;
 /** @type {PageToHostType} */
 const hostCommand = /** @type {typeof PlayerUi.HOST_COMMANDS[number]} */ (value);
 /** @type {HostToPageType} */
-const decoderType = /** @type {typeof Unified.DECODER_TYPES[number]} */ (value);
+const decoderType = /** @type {import('../media/page/decoderRoutes').DecoderType} */ (value);
 /** @type {TileSizePayload | null} */
 const tileSize = session.lastTileSize;
 

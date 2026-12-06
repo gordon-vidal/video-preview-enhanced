@@ -1,3 +1,4 @@
+import type { HostToPageType } from '../unified-contracts';
 import type { PageDecoder, RawMessage } from './legacy';
 
 type DecoderRoute = (p: PageDecoder, m: RawMessage) => void;
@@ -14,11 +15,10 @@ const DECODER_ROUTES = {
   thumb: toEngineHost,
   exactFrame: (p, m) => { if (typeof p.onExactFrame === 'function') p.onExactFrame(m); },
   stream: (p, m) => { if (typeof p.onStream === 'function') p.onStream(m); },
-} satisfies Record<string, DecoderRoute>;
+} satisfies Partial<Record<HostToPageType, DecoderRoute>>;
 
 export type DecoderType = keyof typeof DECODER_ROUTES;
 
-/** Each must be a HostToPageMessage type (tools/unified-contracts-check.js). */
 export const DECODER_TYPES = Object.keys(DECODER_ROUTES) as DecoderType[];
 
 export const isDecoderType = (type: string): type is DecoderType => Object.prototype.hasOwnProperty.call(DECODER_ROUTES, type);

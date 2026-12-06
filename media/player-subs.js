@@ -2,7 +2,8 @@
 'use strict';
 
 (function (root) {
-  const Sess = typeof module === 'object' && module.exports ? require('./dist/session-core') : root.VpeSession;
+  const Sess = typeof module === 'object' && module.exports
+    ? /** @type {typeof import('./session/index')} */ (require('./dist/session-core')) : root.VpeSession;
 
   // checkJs: start
   /** @param {any} env */
