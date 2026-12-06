@@ -19,6 +19,7 @@ export class ExactFrames {
   private readonly requesters = new Map<string, ExactRequester>();
   private readonly instances = new WeakMap<object, number>();
   private nextInstance = 1;
+  private nextRequest = 0;
 
   constructor(private readonly deps: ExactFramesDeps) {}
 
@@ -44,6 +45,7 @@ export class ExactFrames {
         page: deps.cfg.page, toast: (text, ms) => deps.toast(text, ms), log: (s) => deps.log(s),
         // clipId routes the reply back to this controller (routeDecoder).
         post: (m) => deps.post({ ...m, clipId: id }),
+        nextId: () => ++this.nextRequest,
         onFail: (_k, error) => deps.toast(X.failureText(deps.player(id), error), 4500),
       });
       this.requesters.set(id, ex);

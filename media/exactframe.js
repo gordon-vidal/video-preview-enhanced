@@ -23,7 +23,10 @@
    * @param {{
    *   page: number, post: (m: any) => void, toast?: (t: string, ms?: number) => void, log?: (m: string) => void,
    *   onFail?: (key: string, error: string) => void, decode?: (png: Uint8Array) => Promise<any>, setTimeout?: Function, clearTimeout?: Function,
+   *   nextId?: () => number,
    * }} o
+   * `nextId`: the page's request ids. A requester made again for a clip that left and came back must not reuse an id
+   * an old reply can still carry.
    */
   function create(o) {
     const toast = o.toast || (() => {});
@@ -58,7 +61,7 @@
       if (cache && cache.key === key) return Promise.resolve(cache);
       if (pending && pending.key === key) return new Promise((resolve) => { const prev = pending.resolve; pending.resolve = (r) => { prev(r); resolve(r); }; });
       finish(null);
-      const id = ++reqId;
+      const id = o.nextId ? o.nextId() : ++reqId;
       return new Promise((resolve) => {
         const timer = st(() => { if (pending && pending.id === id) fail(key, 'no answer from the extension host'); }, GIVE_UP_MS);
         const slow = notify ? st(() => toast('Fetching exact frame…', 2000), SLOW_MS) : null;

@@ -225,7 +225,7 @@ export interface ExactRequester {
 export interface ExactModule {
   create(o: {
     page: unknown; toast(text: unknown, ms?: unknown): void; log(s: string): void; post(m: { type: string }): void;
-    onFail(key: unknown, error: unknown): void;
+    onFail(key: unknown, error: unknown): void; nextId(): number;
   }): ExactRequester;
   failureText(p: PageDecoder | undefined, error: unknown): string;
   shownTime(p: PageDecoder): unknown;

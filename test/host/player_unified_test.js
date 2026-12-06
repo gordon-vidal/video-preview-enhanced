@@ -2908,3 +2908,44 @@ test('dispose after a decoder claimed the early fetches leaves them to that deco
   assert.strictEqual(claimed.controller, controller);
   assert.strictEqual(controller.signal.aborted, false, 'the page does not abort what a decoder owns');
 });
+
+testAsync('exact frames: a late reply to a removed clip never answers the same clip reopened (request ids live as long as the page)', async () => {
+  const VpeExact = require('../../media/exactframe');
+  const saved = Object.getOwnPropertyDescriptor(globalThis, 'createImageBitmap');
+  globalThis.createImageBitmap = async (blob) => ({ width: 1, height: 1, from: blob });
+  const OLD = new Uint8Array([1]);
+  const NEW = new Uint8Array([2]);
+  const lossy = (at) => (clip, host, hooks) => {
+    const p = Object.assign(stubPlayer(clip, host, hooks), { nativeLossy: true, gen: 1, currentTime: () => at(clip.id) });
+    delete p.onExactFrame;
+    return p;
+  };
+  const times = { A: 0, B: 1 };
+  try {
+    await withPage(async ({ app, send, posted }) => {
+      send({ type: 'open' });
+      const asked = () => posted.filter((m) => m.type === 'grabExactFrame' && m.clipId === 'B');
+      const first = app.engine.exactFrame('B');
+      const old = asked().at(-1);
+      assert.strictEqual(old.t, 1);
+      app.ui.dispatch('removeTile', 'B');
+      assert.strictEqual(await first, null, 'the removed clip\'s request ends');
+      send({ type: 'openVideo', clipId: 'B', compare: true, clip: CLIPS[1] });
+      times.B = 2;
+      const second = app.engine.exactFrame('B');
+      const fresh = asked().at(-1);
+      assert.ok(fresh !== old && fresh.t === 2, 'the reopened clip asks for its own frame');
+      let answered = null;
+      second.then((r) => { answered = r; });
+      send({ type: 'exactFrame', clipId: 'B', reqId: old.reqId, t: 1, png: OLD, w: 1, h: 1 });
+      for (let i = 0; i < 3; i++) await new Promise((r) => setImmediate(r));
+      assert.strictEqual(answered, null, 'the old reply answers nothing');
+      send({ type: 'exactFrame', clipId: 'B', reqId: fresh.reqId, t: 2, png: NEW, w: 1, h: 1 });
+      const r = await second;
+      assert.ok(r && r.png === NEW, 'the new reply answers the new request');
+      assert.notStrictEqual(fresh.reqId, old.reqId, 'each request has an id of its own on the page');
+    }, { createPlayer: lossy((id) => times[id]), extraWidgets: { VpeExact }, cfg: { clips: CLIPS.slice(0, 2), tiles: ['A', 'B'] } });
+  } finally {
+    if (saved) Object.defineProperty(globalThis, 'createImageBitmap', saved); else delete globalThis.createImageBitmap;
+  }
+});
