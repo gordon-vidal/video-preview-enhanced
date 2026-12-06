@@ -756,6 +756,34 @@ test('inspection: a late packet index for the previous clip neither replaces nor
   s2.life.abort();
 });
 
+test('inspection: a cached packet index seeks and shows nothing after the mount ends or the clip changes', async () => {
+  let active = 'clipA';
+  const s = inspectSetup(fullEngine(), { activeClip: () => active });
+  await s.c.stepKey(1);
+  assert.deepStrictEqual(s.log.seeks, [8], 'the index is cached');
+  s.setT(0);
+  const step = s.c.stepKey(1);
+  s.life.abort();
+  await step;
+  assert.deepStrictEqual(s.log.seeks, [8], 'aborted in the same task: no seek from the cached index');
+
+  const b = inspectSetup(fullEngine(), { activeClip: () => active });
+  await b.c.stepKey(1);
+  b.setT(0);
+  const stepB = b.c.stepKey(1);
+  active = 'clipB';
+  b.c.refresh({ clipChanged: true });
+  await stepB;
+  assert.deepStrictEqual(b.log.seeks, [8], 'the clip changed before the continuation: no seek');
+  const xr = inspectSetup(fullEngine());
+  await xr.c.toggleXray(true);
+  void xr.c.toggleXray(false);
+  const later = xr.c.toggleXray(true);
+  xr.life.abort();
+  await later;
+  assert.deepStrictEqual(xr.log.xray.filter(([op]) => op === 'show').length, 1, 'no X-ray shown after the end');
+});
+
 // ---- 4. frame capture through the platform's files and clipboard ----
 
 function exportSetup(opts = {}) {

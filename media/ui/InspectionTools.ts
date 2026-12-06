@@ -1,4 +1,5 @@
 import type { ClipId } from '../session/contracts';
+import { CaptureTicket } from './CaptureTicket';
 
 export const SCOPE_MODES = ['waveform', 'parade', 'vector', 'histogram'] as const;
 export const SCOPE_NAMES: Readonly<Record<(typeof SCOPE_MODES)[number], string>> = {
@@ -130,16 +131,20 @@ export class InspectionTools {
     this.xrayOn = want;
     this.o.toast(want ? 'Codec X-ray on (Shift+X)' : 'Codec X-ray off');
     if (!want) { this.o.widgets?.xray?.hide(); return Promise.resolve(); }
-    return this.loadPackets().then((list) => {
-      if (list === undefined) return;
+    const loaded = this.loadPackets();
+    const ticket = this.ticket();
+    return loaded.then((list) => {
+      if (list === undefined || !this.still(ticket)) return;
       if (this.xrayOn) this.o.widgets?.xray?.show(list || []);
     });
   }
 
   stepKey(dir: number): Promise<void> {
     if (!this.o.engine.packetIndex) { this.o.toast('Keyframe steps need the built-in decoder engine'); return Promise.resolve(); }
-    return this.loadPackets().then((list) => {
-      if (list === undefined) return;
+    const loaded = this.loadPackets();
+    const ticket = this.ticket();
+    return loaded.then((list) => {
+      if (list === undefined || !this.still(ticket)) return;
       const keys = (list || []).filter((p) => p && p.key).map((p) => Number(p.t)).filter(Number.isFinite).sort((a, b) => a - b);
       if (!keys.length) { this.o.toast('No keyframe index for this file'); return; }
       const cur = this.o.time();
@@ -241,6 +246,16 @@ export class InspectionTools {
   private timers(): Pick<Window, 'setInterval' | 'clearInterval'> {
     return this.o.statsEl.ownerDocument.defaultView ?? globalThis;
   }
+
+  /** Taken after loadPackets(), which may have moved to another clip: a cache hit answers in the same task. */
+  private ticket(): CaptureTicket | null {
+    const clip = this.o.activeClip();
+    if (clip === null) return null;
+    const generation = this.generation;
+    return new CaptureTicket(clip, [this.o.signal], () => this.generation === generation && this.o.activeClip() === clip);
+  }
+
+  private still(ticket: CaptureTicket | null): boolean { return ticket ? ticket.live() : !this.o.signal.aborted; }
 
   private dropPackets(): void {
     this.generation++;
