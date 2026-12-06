@@ -880,7 +880,7 @@
     "typecheck:host": "tsc -p tsconfig.host.json",
     "typecheck:test-engine": "tsc -p tsconfig.test-engine.json",
     "verify:fast": "node tools/verify-fast.js",
-    "lint:ts": "eslint src/ts media/page media/platform media/playback media/session media/ui",
+    "lint:ts": "eslint src/ts media/page media/platform media/playback media/session media/ui media/wire",
     "arch:deps": "dependency-cruiser --config .dependency-cruiser.cjs src media",
     "arch:dupes": "jscpd src media",
     "arch:check": "npm run verify:fast && npm run arch:dupes"
@@ -901,6 +901,7 @@
     "preact": "^11.2.0",
     "preact-render-to-string": "^6.8.3",
     "typescript": "5.9.3",
-    "typescript-eslint": "^8.74.0"
+    "typescript-eslint": "^8.74.0",
+    "valibot": "^1.5.0"
   }
 }

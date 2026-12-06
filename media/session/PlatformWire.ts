@@ -1,3 +1,5 @@
+import { decoderFor, type HostToPageRead } from '../wire/hostToPage';
+import { hasKey, isRec, typeOf } from '../wire/schema';
 import type {
   FolderCarry, HandoffId, OnEndMode, OpenErrorAction, PageEvent, RangeRequestKind, StoredValue,
 } from './contracts';
@@ -16,12 +18,6 @@ export type PlatformWire =
 /** `wire` null: the platform's message, malformed or with nothing to do; it goes nowhere else. */
 export type PlatformWireResult = { readonly owned: false } | { readonly owned: true; readonly wire: PlatformWire | null };
 
-type Rec = { readonly [key: string]: unknown };
-type Decoder = (m: Rec) => PlatformWire | null;
-
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
-const own = (m: Rec, key: string): unknown => (Object.prototype.hasOwnProperty.call(m, key) ? m[key] : undefined);
-const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const ON_END: readonly OnEndMode[] = ['off', 'loop', 'next'];
 const event = (e: PageEvent): PlatformWire => ({ type: 'event', event: e });
 const NOT_OWNED: PlatformWireResult = Object.freeze({ owned: false });
@@ -33,96 +29,74 @@ export function folderCarryOf(rail: unknown, onEnd: unknown): FolderCarry | null
 }
 
 /** src/ matches the answer by this token: a finite number or a non-empty string. */
-function handoffIdOf(v: unknown): HandoffId | null {
-  return finite(v) || (typeof v === 'string' && v !== '') ? v : null;
-}
+const handoffIdOf = (id: number | string | undefined): HandoffId | null => (id === undefined || id === '' ? null : id);
 
-function actionOf(v: unknown): OpenErrorAction | null {
-  if (typeof v === 'string') return v ? { id: v, label: null } : null;
-  if (!isRec(v)) return null;
-  const id = own(v, 'id');
-  const label = own(v, 'label');
-  return typeof id === 'string' && id ? { id, label: typeof label === 'string' && label ? label : null } : null;
+function actionOf(action: HostToPageRead<'error'>['action']): OpenErrorAction | null {
+  if (typeof action === 'string') return action ? { id: action, label: null } : null;
+  return action?.id ? { id: action.id, label: action.label || null } : null;
 }
 
 const RANGE_THEN: { readonly [then: string]: RangeRequestKind } = { clip: 'clipRange', ffmpeg: 'ffmpegRange' };
 
 const DECODERS = {
-  playbackPrefs: (m) => {
-    const prefs = sharedPrefsOf(own(m, 'prefs'));
+  playbackPrefs: decoderFor('playbackPrefs', (m) => {
+    const prefs = sharedPrefsOf(m.prefs);
     return Object.keys(prefs).length ? event({ type: 'sharedPrefs', prefs }) : null;
-  },
-  prefs: (m) => {
-    const prefs = livePrefsOf(own(m, 'prefs'));
+  }),
+  prefs: decoderFor('prefs', (m) => {
+    const prefs = livePrefsOf(m.prefs);
     return Object.keys(prefs).length ? event({ type: 'livePrefs', prefs }) : null;
-  },
-  goto: (m) => {
+  }),
+  goto: decoderFor('goto', (m) => {
     const link = gotoLinkOf(m);
     return link ? event({ type: 'goto', link }) : null;
-  },
-  pauseForTest: () => event({ type: 'pauseForTest' }),
-  exportGrab: (m) => {
-    const id = own(m, 'id');
-    const frame = own(m, 'frame');
-    const clip = own(m, 'clipId');
-    if (!finite(id) || !finite(frame)) return null;
-    return event({ type: 'exportGrab', id, frame, clipId: typeof clip === 'string' && clip ? clip : null });
-  },
-  abQuery: (m) => {
-    const then = own(m, 'then');
-    return event({ type: 'abQuery', then: (typeof then === 'string' && Object.prototype.hasOwnProperty.call(RANGE_THEN, then) && RANGE_THEN[then]) || 'exportRange' });
-  },
-  exportEnd: () => null,
-  railHandoff: (m) => {
-    const id = handoffIdOf(own(m, 'id'));
+  }),
+  pauseForTest: decoderFor('pauseForTest', () => event({ type: 'pauseForTest' })),
+  exportGrab: decoderFor('exportGrab', (m) => {
+    if (m.id === undefined || m.frame === undefined) return null;
+    return event({ type: 'exportGrab', id: m.id, frame: m.frame, clipId: m.clipId || null });
+  }),
+  abQuery: decoderFor('abQuery', (m) =>
+    event({ type: 'abQuery', then: (hasKey(RANGE_THEN, m.then) && RANGE_THEN[m.then]) || 'exportRange' })),
+  exportEnd: decoderFor('exportEnd', () => null),
+  railHandoff: decoderFor('railHandoff', (m) => {
+    const id = handoffIdOf(m.id);
     if (id === null) return null;
-    return { type: 'handoff', id, carry: folderCarryOf(own(m, 'rail'), own(m, 'onEnd')), fromAutoNext: own(m, 'fromAutoNext') === true };
-  },
-  railHandoffCancel: (m) => {
-    const id = handoffIdOf(own(m, 'id'));
+    return { type: 'handoff', id, carry: folderCarryOf(m.rail, m.onEnd), fromAutoNext: m.fromAutoNext === true };
+  }),
+  railHandoffCancel: decoderFor('railHandoffCancel', (m) => {
+    const id = handoffIdOf(m.id);
     return id === null ? null : { type: 'handoffCancel', id };
-  },
-  rail: (m) => {
+  }),
+  rail: (m: unknown): PlatformWire | null => {
     const e = folderRailEventOf(m);
     return e ? { type: 'rail', event: e } : null;
   },
-  fullscreenConfirm: (m) => {
-    const pending = own(m, 'pending');
-    return typeof pending === 'boolean' ? event({ type: 'fullscreenConfirm', pending }) : null;
-  },
-  setVisible: (m) => {
-    const visible = own(m, 'visible');
-    if (typeof visible !== 'boolean') return null;
-    return event({ type: 'visibility', visible, active: own(m, 'active') !== false });
-  },
-  hideReducedResNotice: () => event({ type: 'noticeDismissed', kind: 'reducedRes' }),
-  hideSlowPlaybackNotice: () => event({ type: 'noticeDismissed', kind: 'slowPlayback' }),
-  status: (m) => {
-    const text = own(m, 'text');
-    return typeof text === 'string' ? event({ type: 'openStatus', text }) : null;
-  },
-  error: (m) => {
-    const message = own(m, 'message');
-    const hint = own(m, 'hint');
-    if (typeof message !== 'string') return null;
-    return event({ type: 'openError', message, hint: typeof hint === 'string' ? hint : '', action: actionOf(own(m, 'action')) });
-  },
-  subs: (m) => {
+  fullscreenConfirm: decoderFor('fullscreenConfirm', (m) =>
+    (m.pending === undefined ? null : event({ type: 'fullscreenConfirm', pending: m.pending }))),
+  setVisible: decoderFor('setVisible', (m) =>
+    (m.visible === undefined ? null : event({ type: 'visibility', visible: m.visible, active: m.active !== false }))),
+  hideReducedResNotice: decoderFor('hideReducedResNotice', () => event({ type: 'noticeDismissed', kind: 'reducedRes' })),
+  hideSlowPlaybackNotice: decoderFor('hideSlowPlaybackNotice', () => event({ type: 'noticeDismissed', kind: 'slowPlayback' })),
+  status: decoderFor('status', (m) => (m.text === undefined ? null : event({ type: 'openStatus', text: m.text }))),
+  error: decoderFor('error', (m) => {
+    if (m.message === undefined) return null;
+    return event({ type: 'openError', message: m.message, hint: m.hint ?? '', action: actionOf(m.action) });
+  }),
+  subs: decoderFor('subs', (m) => {
     const files = hostSubtitleFilesOf(m);
     return files ? event({ type: 'subtitleFiles', ...files }) : null;
-  },
-} satisfies Record<string, Decoder>;
+  }),
+} satisfies Record<string, (m: unknown) => PlatformWire | null>;
 
 export type PlatformWireType = keyof typeof DECODERS;
 
 export const PLATFORM_WIRE_TYPES = Object.freeze(Object.keys(DECODERS) as PlatformWireType[]);
 
-export const isPlatformWireType = (type: unknown): type is PlatformWireType =>
-  typeof type === 'string' && Object.prototype.hasOwnProperty.call(DECODERS, type);
+export const isPlatformWireType = (type: unknown): type is PlatformWireType => hasKey(DECODERS, type);
 
 /** A raw host message, as the page platform takes it: never throws. */
 export function platformWireOf(message: unknown): PlatformWireResult {
-  if (!isRec(message)) return NOT_OWNED;
-  const type = own(message, 'type');
+  const type = typeOf(message);
   return isPlatformWireType(type) ? { owned: true, wire: DECODERS[type](message) } : NOT_OWNED;
 }

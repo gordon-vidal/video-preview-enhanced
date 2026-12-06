@@ -1,7 +1,10 @@
+import { decoderFor, type HostToPageRead, type WireClipRecord } from '../wire/hostToPage';
+import { hasKey, isRec, typeOf, type Rec } from '../wire/schema';
 import type {
-  ClipId, ClipInput, Direction, HostCommand, HostEvent, IMessageHost, IStateStorage, NoticeSpec, PlatformCapabilities,
-  SessionPrefs, StoredValue, TileMessage, TranscodeMode,
+  ClipInput, Direction, HostCommand, HostEvent, IMessageHost, IStateStorage, PlatformCapabilities, SessionPrefs,
+  StoredValue, TileMessage, TranscodeMode,
 } from './contracts';
+import { checkedHostEvent } from './HostEventCheck';
 
 export type WireMessage = { readonly type: string; readonly [field: string]: unknown };
 
@@ -26,11 +29,7 @@ export const VSCODE_DESKTOP: Readonly<PlatformCapabilities> = Object.freeze({
   folderRail: true, nativeFfmpeg: true, liveTranscode: true, fullscreen: true, clipboard: true, maxVideos: 8,
 });
 
-type Rec = { readonly [key: string]: unknown };
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
-const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
-const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined);
-const ids = (v: unknown): ClipId[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+type TileEvent<T extends HostEvent['type']> = Extract<HostEvent, { readonly type: T }>;
 
 const toStored = (v: unknown): StoredValue | undefined => {
   if (v === null || typeof v === 'string' || typeof v === 'boolean') return v;
@@ -71,18 +70,21 @@ export class WebviewStateStorage implements IStateStorage {
   }
 }
 
-function clipOf(id: unknown, label: unknown, descriptor: unknown): ClipInput | null {
-  const d: Rec = isRec(descriptor) ? descriptor : {};
-  const clipId = str(id) ?? str(d['clipId']) ?? str(d['id']);
+const text = (s: string | undefined): string | null => s || null;
+const count = (n: number | undefined): number | undefined => (n !== undefined && n >= 0 ? n : undefined);
+
+function clipOf(id: string | undefined, label: string | undefined, d: WireClipRecord = {}): ClipInput | null {
+  const clipId = text(id) ?? text(d.clipId) ?? text(d.id);
   if (clipId === null) return null;
-  const name = str(label) ?? str(d['label']) ?? str(d['name']) ?? clipId;
-  const out: { -readonly [K in keyof ClipInput]: ClipInput[K] } = { id: clipId, name };
+  const out: { -readonly [K in keyof ClipInput]: ClipInput[K] } = {
+    id: clipId, name: text(label) ?? text(d.label) ?? text(d.name) ?? clipId,
+  };
   for (const k of ['fps', 'frames', 'duration', 'width', 'height'] as const) {
-    const n = num(d[k]);
+    const n = count(d[k]);
     if (n !== undefined) out[k] = n;
   }
-  if (typeof d['hasAudio'] === 'boolean') out.hasAudio = d['hasAudio'];
-  const codec = str(d['codec']);
+  if (d.hasAudio !== undefined) out.hasAudio = d.hasAudio;
+  const codec = text(d.codec);
   if (codec !== null) out.codec = codec;
   return out;
 }
@@ -93,102 +95,97 @@ const PREF_NAMES: readonly (readonly [wire: string, pref: keyof SessionPrefs])[]
   ['railColumns', 'railColumns'], ['railLayout', 'railLayout'], ['subSize', 'subSize'], ['subBg', 'subBg'],
 ];
 
-function prefsOf(m: Rec): Partial<SessionPrefs> | null {
-  const src = isRec(m['prefs']) ? m['prefs'] : m;
+function prefsOf(m: HostToPageRead<'prefs' | 'playbackPrefs'>): HostEvent | null {
+  const src: Rec = m.prefs ?? m;
   const out: Record<string, unknown> = {};
   for (const [wire, pref] of PREF_NAMES) if (src[wire] !== undefined && out[pref] === undefined) out[pref] = src[wire];
-  return Object.keys(out).length ? (out as Partial<SessionPrefs>) : null;
+  return Object.keys(out).length ? { type: 'prefs', prefs: out as Partial<SessionPrefs> } : null;
 }
 
-function noticeOf(v: unknown): NoticeSpec | null {
-  if (!isRec(v)) return null;
-  const id = str(v['id']);
-  const text = str(v['text']);
-  if (id === null || text === null) return null;
-  const priority = v['priority'] === 'error' || v['priority'] === 'warning' ? v['priority'] : 'info';
-  const actions = Array.isArray(v['actions'])
-    ? v['actions'].filter(isRec).flatMap((a) => {
-      const aid = str(a['id']);
-      const label = str(a['label']);
-      return aid !== null && label !== null ? [{ id: aid, label }] : [];
-    })
-    : [];
-  return { id, priority, text, actions, dismissible: v['dismissible'] !== false };
+const openVideo = (m: HostToPageRead<'openVideo'>): TileEvent<'openVideo'> | null => {
+  const clip = clipOf(m.clipId, m.label, m.clip);
+  return clip ? { type: 'openVideo', clip, compare: m.compare === true } : null;
+};
+
+const replaceTile = (m: HostToPageRead<'replaceTile'>): TileEvent<'replaceTile'> | null => {
+  const oldId = text(m.oldId);
+  const clip = clipOf(m.newId, m.label, m.clip);
+  if (oldId === null || !clip) return null;
+  return { type: 'replaceTile', oldId, clip, autoPlay: m.autoPlay === true, reload: m.reload === true };
+};
+
+const removeVideo = (m: HostToPageRead<'removeVideo'>): TileEvent<'removeVideo'> | null => {
+  const clipId = text(m.clipId);
+  return clipId !== null ? { type: 'removeVideo', clipId } : null;
+};
+
+/** The session's own notices, posted by no host yet: the session contract's check, with a text and labels. */
+function noticeEvent(message: unknown): HostEvent | null {
+  const e = checkedHostEvent(message);
+  if (e?.type === 'hideNotice') return e;
+  if (e?.type !== 'notice' || !e.notice.text) return null;
+  return { type: 'notice', notice: { ...e.notice, actions: e.notice.actions.filter((a) => a.label) } };
 }
+
+const HOST_EVENTS = {
+  sessionState: decoderFor('sessionState', (m): HostEvent => {
+    const clips = (m.clips ?? []).map((c) => clipOf(c.clipId, c.label, c)).filter((c): c is ClipInput => c !== null);
+    const max = count(m.maxVideos);
+    return {
+      type: 'sessionState', clips, order: m.order ?? [], capture: m.capture === true,
+      maxVideos: max !== undefined && Number.isInteger(max) ? max : VSCODE_DESKTOP.maxVideos,
+    };
+  }),
+  openVideo: decoderFor('openVideo', openVideo),
+  replaceTile: decoderFor('replaceTile', replaceTile),
+  removeVideo: decoderFor('removeVideo', removeVideo),
+  capture: decoderFor('capture', (m): HostEvent | null => (m.on === undefined ? null : { type: 'capture', on: m.on })),
+  toast: decoderFor('toast', (m): HostEvent | null => {
+    if (!m.text) return null;
+    const ms = count(m.ms);
+    return ms !== undefined && ms > 0 ? { type: 'toast', text: m.text, ms } : { type: 'toast', text: m.text };
+  }),
+  notice: noticeEvent,
+  hideNotice: noticeEvent,
+  fullscreen: decoderFor('fullscreen', (m): HostEvent => ({ type: 'fullscreen', active: m.active === true })),
+  goto: decoderFor('goto', (m): HostEvent | null => {
+    // A frame link counts from 1.
+    const link = count(m.frame);
+    if (link === undefined || !Number.isInteger(link) || link < 1) return null;
+    const clipId = text(m.clipId);
+    return clipId !== null ? { type: 'goto', clipId, frame: link - 1 } : { type: 'goto', frame: link - 1 };
+  }),
+  prefs: decoderFor('prefs', prefsOf),
+  playbackPrefs: decoderFor('playbackPrefs', prefsOf),
+} satisfies { readonly [type: string]: (message: unknown) => HostEvent | null };
 
 export function hostEventOf(message: unknown): HostEvent | null {
-  if (!isRec(message) || typeof message['type'] !== 'string') return null;
-  const m = message;
-  switch (m['type']) {
-    case 'sessionState': {
-      const clips = (Array.isArray(m['clips']) ? m['clips'] : [])
-        .map((c) => (isRec(c) ? clipOf(c['clipId'] ?? c['id'], c['label'], c) : clipOf(c, null, null)))
-        .filter((c): c is ClipInput => c !== null);
-      const max = num(m['maxVideos']);
-      return {
-        type: 'sessionState', clips, order: ids(m['order']), capture: m['capture'] === true,
-        maxVideos: max !== undefined && Number.isInteger(max) ? max : VSCODE_DESKTOP.maxVideos,
-      };
-    }
-    case 'openVideo': {
-      const clip = clipOf(m['clipId'], m['label'], m['clip']);
-      return clip ? { type: 'openVideo', clip, compare: m['compare'] === true } : null;
-    }
-    case 'replaceTile': {
-      const oldId = str(m['oldId']);
-      const clip = clipOf(m['newId'], m['label'], m['clip']);
-      if (oldId === null || !clip) return null;
-      return { type: 'replaceTile', oldId, clip, autoPlay: m['autoPlay'] === true, reload: m['reload'] === true };
-    }
-    case 'removeVideo': {
-      const clipId = str(m['clipId']);
-      return clipId !== null ? { type: 'removeVideo', clipId } : null;
-    }
-    case 'capture': return typeof m['on'] === 'boolean' ? { type: 'capture', on: m['on'] } : null;
-    case 'toast': {
-      const text = str(m['text']);
-      if (text === null) return null;
-      const ms = num(m['ms']);
-      return ms !== undefined && ms > 0 ? { type: 'toast', text, ms } : { type: 'toast', text };
-    }
-    case 'notice': {
-      const notice = noticeOf(m['notice']);
-      return notice ? { type: 'notice', notice } : null;
-    }
-    case 'hideNotice': {
-      const id = str(m['id']);
-      return id !== null ? { type: 'hideNotice', id } : null;
-    }
-    case 'fullscreen': return { type: 'fullscreen', active: m['active'] === true };
-    case 'goto': {
-      // A frame link counts from 1.
-      const link = num(m['frame']);
-      if (link === undefined || !Number.isInteger(link) || link < 1) return null;
-      const frame = link - 1;
-      const clipId = str(m['clipId']);
-      return clipId !== null ? { type: 'goto', clipId, frame } : { type: 'goto', frame };
-    }
-    case 'prefs':
-    case 'playbackPrefs': {
-      const prefs = prefsOf(m);
-      return prefs ? { type: 'prefs', prefs } : null;
-    }
-    default: return null;
-  }
+  const type = typeOf(message);
+  return hasKey(HOST_EVENTS, type) ? HOST_EVENTS[type](message) : null;
 }
 
-export const TILE_MESSAGE_TYPES = Object.freeze(['openVideo', 'replaceTile', 'removeVideo'] as const);
+const TILE_MESSAGES = {
+  openVideo: decoderFor('openVideo', (m): TileMessage | null => {
+    const event = openVideo(m);
+    return event && {
+      type: 'openVideo', event, label: text(m.label), replace: m.replace === true, forceNewTab: m.forceNewTab === true,
+    };
+  }),
+  replaceTile: decoderFor('replaceTile', (m): TileMessage | null => {
+    const event = replaceTile(m);
+    return event && { type: 'replaceTile', event, label: text(m.label) };
+  }),
+  removeVideo: decoderFor('removeVideo', (m): TileMessage | null => {
+    const event = removeVideo(m);
+    return event && { type: 'removeVideo', event };
+  }),
+} satisfies { readonly [T in TileMessage['type']]: (message: unknown) => TileMessage | null };
+
+export const TILE_MESSAGE_TYPES = Object.freeze(Object.keys(TILE_MESSAGES) as TileMessage['type'][]);
 
 export function tileMessageOf(message: unknown): TileMessage | null {
-  const event = hostEventOf(message);
-  if (!event || !isRec(message)) return null;
-  const label = str(message['label']);
-  if (event.type === 'openVideo') {
-    return { type: 'openVideo', event, label, replace: message['replace'] === true, forceNewTab: message['forceNewTab'] === true };
-  }
-  if (event.type === 'replaceTile') return { type: 'replaceTile', event, label };
-  if (event.type === 'removeVideo') return { type: 'removeVideo', event };
-  return null;
+  const type = typeOf(message);
+  return hasKey(TILE_MESSAGES, type) ? TILE_MESSAGES[type](message) : null;
 }
 
 export function wireMessageOf(command: HostCommand): WireMessage {

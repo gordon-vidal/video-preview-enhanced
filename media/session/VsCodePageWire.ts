@@ -1,7 +1,6 @@
-import { MAX_VIDEOS_LIMIT } from './CompareCoordinator';
+import { decoderFor, type WireClipRecord } from '../wire/hostToPage';
+import { hasKey, typeOf, type Rec } from '../wire/schema';
 import type { StartOffer } from './StartTarget';
-
-type Rec = { readonly [key: string]: unknown };
 
 export interface WireClip {
   readonly clipId: string;
@@ -45,119 +44,67 @@ export type PageRootMessage =
   | { readonly type: 'stream'; readonly key: string | null; readonly quality: StreamQuality | null };
 
 export type PageRootType = PageRootMessage['type'];
+type PageRootOf<T extends PageRootType> = Extract<PageRootMessage, { readonly type: T }>;
 
-/** src/unified-session.js clipDescriptor sends these as finite numbers. */
-const CLIP_NUMBERS = ['size', 'duration', 'fps', 'frames', 'width', 'height', 'rotation'];
-const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const text = (s: string | undefined): string | null => s || null;
+const keyOf = (m: { readonly clipId?: string; readonly key?: string }): string | null => text(m.clipId) ?? text(m.key);
 
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
-const own = (m: Rec, key: string): unknown => (Object.prototype.hasOwnProperty.call(m, key) ? m[key] : undefined);
-const text = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
-const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
-const index = (v: unknown): number | null => (Number.isSafeInteger(v) && (v as number) >= 0 ? v as number : null);
-const keyOf = (m: Rec): string | null => text(own(m, 'clipId')) ?? text(own(m, 'key'));
-
-/** A copy with own, safe keys only: nothing inherited and no key that reaches a prototype. */
-function plain(v: unknown, skip?: string): Rec | null {
-  if (!isRec(v)) return null;
-  const out: { [key: string]: unknown } = {};
-  for (const k of Object.keys(v)) if (k !== skip && !UNSAFE_KEYS.has(k)) out[k] = v[k];
-  return out;
-}
-
-function bytesOf(v: unknown): Uint8Array | null {
-  if (v instanceof Uint8Array) return v;
-  if (v instanceof ArrayBuffer) return new Uint8Array(v);
-  const tag = Object.prototype.toString.call(v);
-  if (tag === '[object Uint8Array]') return v as Uint8Array;
-  if (tag === '[object ArrayBuffer]') return new Uint8Array(v as ArrayBuffer);
-  return null;
-}
-
-function clipsOf(list: unknown, id: (c: Rec) => unknown): WireClip[] {
-  if (!Array.isArray(list)) return [];
+function clipsOf(list: readonly WireClipRecord[] | undefined, idOf: (c: WireClipRecord) => string | null): WireClip[] {
   const out: WireClip[] = [];
   const seen = new Set<string>();
-  for (const c of list.slice(0, MAX_VIDEOS_LIMIT)) {
-    if (!isRec(c)) continue;
-    const clipId = text(id(c));
+  for (const c of list ?? []) {
+    const clipId = idOf(c);
     if (clipId === null || seen.has(clipId)) continue;
     seen.add(clipId);
-    const clip: { [key: string]: unknown } = { ...plain(c, 'id') };
-    for (const k of CLIP_NUMBERS) if (k in clip && !finite(clip[k])) delete clip[k];
-    out.push({ clipId, label: text(own(c, 'label')), clip });
+    const { id: _id, ...clip } = c;
+    out.push({ clipId, label: text(c.label), clip });
   }
   return out;
 }
 
 /** The host's order first, then any clip it left out; never an id the clips do not name. */
-function idsOf(clips: readonly WireClip[], order: unknown): string[] {
+function idsOf(clips: readonly WireClip[], order: readonly string[] | undefined): string[] {
   const known = new Set(clips.map((c) => c.clipId));
   const ids: string[] = [];
-  for (const id of Array.isArray(order) ? order.slice(0, MAX_VIDEOS_LIMIT) : []) {
-    if (typeof id === 'string' && known.has(id) && !ids.includes(id)) ids.push(id);
-  }
+  for (const id of order ?? []) if (known.has(id) && !ids.includes(id)) ids.push(id);
   for (const id of known) if (!ids.includes(id)) ids.push(id);
   return ids;
 }
 
-function variantOf(v: unknown): StreamVariant | null {
-  if (!isRec(v)) return null;
-  const id = index(own(v, 'id'));
-  const [width, height, bandwidth] = ['width', 'height', 'bandwidth'].map((k) => own(v, k));
-  if (id === null || !finite(width) || !finite(height) || !finite(bandwidth)) return null;
-  const codecs = own(v, 'codecs');
-  return { id, width, height, bandwidth, codecs: typeof codecs === 'string' ? codecs.slice(0, 80) : '' };
-}
-
-function qualityOf(v: unknown): StreamQuality | null {
-  if (!isRec(v)) return null;
-  const list = own(v, 'variants');
-  if (!Array.isArray(list)) return null;
-  const variants = list.map(variantOf).filter((x): x is StreamVariant => x !== null);
-  const pick = own(v, 'pick');
-  return { pick: pick === 'auto' ? 'auto' : index(pick), current: index(own(v, 'current')), variants };
-}
-
 const DECODERS = {
-  sessionState: (m) => {
-    const clips = clipsOf(own(m, 'clips'), (c) => text(own(c, 'clipId')) ?? own(c, 'id'));
-    const max = own(m, 'maxVideos');
-    const capture = own(m, 'capture');
+  sessionState: decoderFor('sessionState', (m): PageRootOf<'sessionState'> => {
+    const clips = clipsOf(m.clips, (c) => text(c.clipId) ?? text(c.id));
+    const max = m.maxVideos;
     return {
-      type: 'sessionState', clips, ids: idsOf(clips, own(m, 'order')),
-      capture: typeof capture === 'boolean' ? capture : null,
+      type: 'sessionState', clips, ids: idsOf(clips, m.order), capture: m.capture ?? null,
       maxVideos: Number.isSafeInteger(max) && (max as number) >= 1 ? max as number : null,
-      start: { goto: own(m, 'goto'), savedPos: own(m, 'savedPos') },
+      start: { goto: m.goto, savedPos: m.savedPos },
     };
-  },
-  open: (m) => ({ type: 'open', clips: clipsOf(own(m, 'clips'), (c) => own(c, 'id')) }),
-  libav: (m) => {
-    const meta = plain(own(m, 'meta'));
-    return meta ? { type: 'libav', key: keyOf(m), index: index(own(m, 'index')), meta } : null;
-  },
-  frame: (m) => {
-    const at = index(own(m, 'index'));
-    const data = bytesOf(own(m, 'data'));
-    if (at === null || data === null) return null;
-    return { type: 'frame', key: keyOf(m), index: at, data, req: index(own(m, 'req')) };
-  },
-  exactFrame: (m) => {
-    if (!Number.isSafeInteger(own(m, 'reqId'))) return null;
-    const reply = plain(m);
-    return reply ? { type: 'exactFrame', key: keyOf(m), reply } : null;
-  },
-  stream: (m) => ({ type: 'stream', key: keyOf(m), quality: qualityOf(own(m, 'quality')) }),
-} satisfies { readonly [T in PageRootType]: (m: Rec) => Extract<PageRootMessage, { readonly type: T }> | null };
+  }),
+  open: decoderFor('open', (m): PageRootOf<'open'> => ({ type: 'open', clips: clipsOf(m.clips, (c) => text(c.id)) })),
+  libav: decoderFor('libav', (m): PageRootOf<'libav'> | null =>
+    (m.meta ? { type: 'libav', key: keyOf(m), index: m.index ?? null, meta: m.meta } : null)),
+  frame: decoderFor('frame', (m): PageRootOf<'frame'> | null => {
+    if (m.index === undefined || m.data === undefined) return null;
+    return { type: 'frame', key: keyOf(m), index: m.index, data: m.data, req: m.req ?? null };
+  }),
+  exactFrame: decoderFor('exactFrame', (m): PageRootOf<'exactFrame'> | null =>
+    (m.reqId === undefined ? null : { type: 'exactFrame', key: keyOf(m), reply: m })),
+  stream: decoderFor('stream', (m): PageRootOf<'stream'> => {
+    const q = m.quality;
+    return {
+      type: 'stream', key: keyOf(m),
+      quality: q ? { pick: q.pick ?? null, current: q.current ?? null, variants: q.variants } : null,
+    };
+  }),
+} satisfies { readonly [T in PageRootType]: (m: unknown) => PageRootOf<T> | null };
 
 export const PAGE_ROOT_TYPES = Object.freeze(Object.keys(DECODERS) as PageRootType[]);
 
-export const isPageRootType = (type: unknown): type is PageRootType =>
-  typeof type === 'string' && Object.prototype.hasOwnProperty.call(DECODERS, type);
+export const isPageRootType = (type: unknown): type is PageRootType => hasKey(DECODERS, type);
 
 /** A raw host message the page root reads, decoded; null for any other or a malformed one. Never throws. */
 export function pageRootMessageOf(message: unknown): PageRootMessage | null {
-  if (!isRec(message)) return null;
-  const type = own(message, 'type');
+  const type = typeOf(message);
   return isPageRootType(type) ? DECODERS[type](message) : null;
 }

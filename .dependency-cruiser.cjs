@@ -10,18 +10,27 @@ module.exports = {
     },
     {
       name: 'session-core-pure-imports',
-      comment: 'media/session/ is the headless session (ADR 0005): only its own modules and the signals core; no host, '
-        + 'UI, decoder, worker or engine code.',
+      comment: 'media/session/ is the headless session (ADR 0005): only its own modules, the wire schemas, the signals '
+        + 'core and valibot; no host, UI, decoder, worker or engine code.',
       severity: 'error',
       from: { path: '^media/session/' },
-      to: { pathNot: '^(?:media/session/|node_modules/@preact/signals-core/)' },
+      to: { pathNot: '^(?:media/(?:session|wire)/|node_modules/(?:@preact/signals-core|valibot)/)' },
     },
     {
       name: 'platform-core-pure-imports',
-      comment: 'media/platform/ is the host seam of the engine (ADR 0008, proposed): only its own modules.',
+      comment: 'media/platform/ is the host seam of the engine (ADR 0008, proposed): only its own modules and the wire '
+        + 'schemas.',
       severity: 'error',
       from: { path: '^media/platform/' },
-      to: { pathNot: '^media/platform/' },
+      to: { pathNot: '^media/(?:platform|wire)/' },
+    },
+    {
+      name: 'wire-schemas-pure-imports',
+      comment: 'media/wire/ is the extension <-> webview wire, one schema per message (valibot): both sides and the wire '
+        + 'check read it, so it imports only its own modules and valibot.',
+      severity: 'error',
+      from: { path: '^media/wire/' },
+      to: { pathNot: '^(?:media/wire/|node_modules/valibot/)' },
     },
     {
       name: 'session-core-host-impl-isolated',

@@ -52,6 +52,7 @@ module.exports = [
       'media/platform/**/*.ts',
       'media/playback/**/*.ts',
       'media/session/**/*.ts',
+      'media/wire/**/*.ts',
       'media/ui/**/*.ts',
       'media/ui/**/*.tsx',
     ],

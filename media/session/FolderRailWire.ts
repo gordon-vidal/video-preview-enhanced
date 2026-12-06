@@ -1,3 +1,4 @@
+import { decoderFor, type HostToPageRead } from '../wire/hostToPage';
 import type { FolderColumn, FolderEntry, FolderEntryKind, FolderMeta } from './FolderRailFormat';
 
 export type FolderRailLayout = 'dock' | 'overlay';
@@ -53,68 +54,49 @@ export interface IFolderRailPort {
 
 type Rec = { readonly [key: string]: unknown };
 type Outbound = { readonly type: string; readonly [key: string]: unknown };
+type RailMessage = HostToPageRead<'rail'>;
 
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
 const KINDS: readonly FolderEntryKind[] = ['up', 'dir', 'video', 'file'];
-const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
-const genOf = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
-const textOrNull = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
-const text = (v: unknown): string => (typeof v === 'string' ? v : '');
+const orNull = (v: string | null | undefined): string | null => v || null;
 
 /** NaN unless a finite number or a numeric string: converting a host object runs its toString, which may throw. */
-function numOf(v: unknown): number {
+function numOf(v: number | string | undefined): number {
   if (typeof v === 'number') return Number.isFinite(v) ? v : NaN;
   if (typeof v !== 'string' || !v.trim()) return NaN;
   const n = Number(v);
   return Number.isFinite(n) ? n : NaN;
 }
-const countOf = (v: unknown): number => numOf(v) || 0;
+const countOf = (v: number | string | undefined): number => numOf(v) || 0;
 
-function entryOf(v: unknown): FolderEntry | null {
-  if (!isRec(v) || typeof v['id'] !== 'string' || typeof v['name'] !== 'string') return null;
-  const kind = KINDS.find((k) => k === v['kind']);
-  return kind ? { id: v['id'], name: v['name'], kind } : null;
+function entriesOf(m: RailMessage): FolderEntry[] {
+  return (m.entries ?? []).flatMap((e) => {
+    const kind = KINDS.find((k) => k === e.kind);
+    return kind ? [{ id: e.id, name: e.name, kind }] : [];
+  });
 }
 
-function patchOf(v: unknown): FolderMetaPatch | null {
-  if (!isRec(v) || typeof v['id'] !== 'string') return null;
-  const out: { -readonly [K in keyof FolderMetaPatch]: FolderMetaPatch[K] } = { id: v['id'] };
-  for (const k of ['duration', 'size', 'mtime', 'width', 'height'] as const) {
-    const x = v[k];
-    if (typeof x === 'number' || x === null) out[k] = x;
-  }
-  const codec = v['codec'];
-  if (typeof codec === 'string' || codec === null) out.codec = codec;
-  return out;
-}
-
-/** A `{ type: 'rail' }` host message (src/folder-rail.js), as the rail's event; null for anything else. */
-export function folderRailEventOf(message: unknown): FolderRailEvent | null {
-  if (!isRec(message) || message['type'] !== 'rail') return null;
-  const m = message;
-  switch (m['op']) {
+function eventOf(m: RailMessage): FolderRailEvent | null {
+  const gen = m.gen ?? 0;
+  switch (m.op ?? '') {
     case 'list':
       return {
-        type: 'list', gen: genOf(m['gen']), crumb: text(m['crumb']),
-        entries: (Array.isArray(m['entries']) ? m['entries'] : []).map(entryOf).filter((e): e is FolderEntry => e !== null),
-        current: textOrNull(m['current']), error: textOrNull(m['error']), from: textOrNull(m['from']),
-        members: strs(m['members']), count: countOf(m['count']),
+        type: 'list', gen, crumb: m.crumb ?? '', entries: entriesOf(m), current: orNull(m.current),
+        error: orNull(m.error), from: orNull(m.from), members: m.members ?? [], count: countOf(m.count),
       };
-    case 'meta':
-      if (!Array.isArray(m['patches'])) return null;
-      return { type: 'meta', gen: genOf(m['gen']), patches: m['patches'].map(patchOf).filter((p): p is FolderMetaPatch => p !== null) };
+    case 'meta': return m.patches ? { type: 'meta', gen, patches: m.patches } : null;
     case 'pos': {
-      const index = numOf(m['index']);
-      return { type: 'pos', index: Number.isNaN(index) ? -1 : index, count: countOf(m['count']) };
+      const at = numOf(m.index);
+      return { type: 'pos', index: Number.isNaN(at) ? -1 : at, count: countOf(m.count) };
     }
-    case 'members':
-      if (!Array.isArray(m['ids'])) return null;
-      return { type: 'members', gen: genOf(m['gen']), ids: strs(m['ids']), count: countOf(m['count']) };
-    case 'layout': return { type: 'layout', layout: m['layout'] === 'overlay' ? 'overlay' : 'dock' };
-    case 'show': return { type: 'show', open: m['open'] === true };
+    case 'members': return m.ids ? { type: 'members', gen, ids: m.ids, count: countOf(m.count) } : null;
+    case 'layout': return { type: 'layout', layout: m.layout === 'overlay' ? 'overlay' : 'dock' };
+    case 'show': return { type: 'show', open: m.open === true };
     default: return null;
   }
 }
+
+/** A `{ type: 'rail' }` host message (src/folder-rail.js), as the rail's event; null for anything else. */
+export const folderRailEventOf: (message: unknown) => FolderRailEvent | null = decoderFor('rail', eventOf);
 
 /** The rail's requests as src/folder-rail.js and src/unified-viewer.js read them. */
 export class FolderRailWire implements IFolderRailPort {
