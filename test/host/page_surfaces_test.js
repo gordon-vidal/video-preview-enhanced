@@ -212,3 +212,13 @@ test('the page: the clock moves with play and frames, and rests with no frame as
     assert.equal(surfaces.clock.peek().fps, 25);
   }, { uiApi: spy.api, raf: true });
 });
+
+test('the page: the clock of a one-frame clip has one frame, and shows frame 0', () => {
+  const spy = contextSpy();
+  const one = { id: 'A', name: 'one.png', fps: 25, frames: 1, width: 320, height: 180 };
+  withPage(({ send }) => {
+    send({ type: 'open' });
+    const c = spy.contexts[0].surfaces.clock.peek();
+    assert.deepEqual({ frames: c.frames, frame: c.frame, duration: c.duration }, { frames: 1, frame: 0, duration: 1 / 25 });
+  }, { uiApi: spy.api, cfg: { clips: [one] } });
+});

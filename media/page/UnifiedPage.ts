@@ -757,29 +757,39 @@ export class UnifiedPage implements UnifiedApp {
     const cid = this.clockIdOf(t);
     const c = cid ? this.adapter.getClip(cid) : null;
     const fps = Number(t.fps) > 0 ? Number(t.fps) : 0;
-    const frames = Math.max(0, Number(t.maxFrame) + 1) || 0;
+    // The tab's maxFrame is the slider's extent, at least 1: a one-frame clip would show a frame it does not have.
+    const known = cid ? this.knownLength(cid).frames : 0;
+    const frames = known || Math.max(0, Number(t.maxFrame) + 1) || 0;
+    const frame = frames > 0 ? Math.min(t.frame, frames - 1) : t.frame;
     const ranges = cid && typeof this.adapter.bufferedRanges === 'function' ? this.adapter.bufferedRanges(cid) : [];
     const last: unknown = Array.isArray(ranges) && ranges.length ? ranges[ranges.length - 1] : null;
     const bufferedEnd = Array.isArray(last) && Number.isFinite(Number(last[1])) ? Number(last[1]) : 0;
     const snapshot: PlaybackClockSnapshot = {
-      time: fps > 0 ? t.frame / fps : 0, frame: t.frame, duration: (c && c.duration) || (fps > 0 ? frames / fps : 0),
+      time: fps > 0 ? frame / fps : 0, frame, duration: (c && c.duration) || (fps > 0 ? frames / fps : 0),
       frames, fps, playing: !!t.playing, bufferedEnd,
     };
     this.feed.update(snapshot);
   }
 
-  // Not engine.getClip: it fills an unknown length with a made-up one (240 frames) that a resume would land in.
   private startClock() {
     if (this.disposed || !this.mounted) return null;
     const cid = this.clockIdOf(this.tab());
     if (!cid) return null;
+    const { fps, frames, duration } = this.knownLength(cid);
+    const live = this.catalog.specs.get(cid)?.['live'];
+    return { clipId: cid, fps, frames, ...(duration ? { duration } : {}), ...(live ? { live: true } : {}) };
+  }
+
+  /** A clip's length as far as it is known (0 when not): its spec, else its decoder. */
+  // Not engine.getClip: it fills an unknown length with a made-up one (240 frames) that a resume would land in.
+  private knownLength(cid: string): { fps: number; frames: number; duration: number } {
     const spec: ClipSpec = this.catalog.specs.get(cid) || { id: cid };
     const p = this.players.get(cid);
     const pos = (v: unknown) => (Number(v) > 0 ? Number(v) : 0);
     const fps = pos(spec.fps) || pos(p && p.fps);
     const duration = pos(spec.duration);
     const frames = pos(spec.frames) || pos(p && p.n) || (duration && fps ? Math.round(duration * fps) : 0);
-    return { clipId: cid, fps, frames, ...(duration ? { duration } : {}), ...(spec['live'] ? { live: true } : {}) };
+    return { fps, frames, duration };
   }
 
   /**
