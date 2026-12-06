@@ -39,7 +39,7 @@ node test/run.js vscode --smoke`; keep the
 | The viewer's host and Compare commands (`src/unified-viewer.js`, `src/unified-session.js`, `src/unified-sources.js`, `src/extension.js`) | `compare`, `multiview`, `ui` |
 | Remote stream (`src/remotestream.js`) | `remote-stream` |
 | URLs (`src/urlsource.js`) | `url`, `url-native` |
-| The bar, panels, keys (`media/controls.js`, `src/bar.js`) | `ui` |
+| The bar, panels, keys (`media/ui/PlayerPanels.tsx`, `src/bar.js`) | `ui` |
 | The UI controller and state (`media/player-ui.js` and its modules, `media/player-state.js`, `media/player-unified.js`) | `ui`, `compare`, `folder-rail` |
 | Subtitles, tracks | `subtitles` |
 | Folder rail, the bar's capsule, Autoplay, folder navigation (`src/folder-rail.js`, `media/session/FolderRail*.ts`, `media/ui/FolderRail*.ts(x)`, `media/autoplay.js`) | `folder-rail`, `ui`, `compare` |

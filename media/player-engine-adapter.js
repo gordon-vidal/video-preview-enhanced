@@ -12,7 +12,7 @@
    * @typedef {import('./unified-contracts').PictureRect} Rect
    * @typedef {import('./unified-contracts').OffsetSpec} Offset
    * @typedef {{ clips: ClipSpec[], getPlayer: (id: string) => any, compositor?: any, pictureApi?: any,
-   *   controlsApi?: any, doc?: any, showFrameTimeoutMs?: number, streamInfo?: (id: string) => any,
+   *   factsApi?: { facts: (o: any) => { title: string, sub: string, rows: string[][] } }, doc?: any, showFrameTimeoutMs?: number, streamInfo?: (id: string) => any,
    *   grabExact?: (id: string, player: any) => any, clock?: any }} EngineAdapterOptions
    */
 
@@ -144,7 +144,7 @@
     // Changed in place by registerClip / unregisterClip, so `engine.clips` stays live.
     const specs = opts.clips.filter((c) => c && typeof c.id === 'string');
     const byId = new Map(specs.map((c) => [c.id, c]));
-    const { compositor, pictureApi, controlsApi } = opts;
+    const { compositor, pictureApi, factsApi } = opts;
     const doc = opts.doc || /** @type {any} */ (globalThis).document || null;
     const clock = opts.clock || clockApi.createSystemClock();
     const showFrameTimeoutMs = Number(opts.showFrameTimeoutMs) > 0 ? Number(opts.showFrameTimeoutMs) : SHOW_FRAME_TIMEOUT_MS;
@@ -204,7 +204,7 @@
       const c = clipOrFirst(id);
       if (!c) return { title: String(id), sub: '', rows: [['Video', 'not open']] };
       const p = playerOf(c.id);
-      if (controlsApi && typeof controlsApi.facts === 'function') {
+      if (factsApi && typeof factsApi.facts === 'function') {
         try {
           const info = (p && p.info) || {};
           let tracks = null;
@@ -213,7 +213,7 @@
           const q = streamOf(c.id);
           const curVar = q && Array.isArray(q.variants) ? q.variants.find((/** @type {any} */ v) => v.id === q.current) || null : null;
           const stream = cAny.sourceKind === 'url' ? { host: cAny.host || '', live: !!cAny.live, variant: curVar } : null;
-          const f = controlsApi.facts({
+          const f = factsApi.facts({
             name: c.name, size: c.size, duration: c.duration, width: c.width, height: c.height, fps: c.fps, info,
             vmode: p && p.vmode, amode: p && p.amode, native: !!(p && p.cfg && p.cfg.native),
             remoteStream: !!(p && p.remoteStream), hasSound: c.hasAudio, stream,

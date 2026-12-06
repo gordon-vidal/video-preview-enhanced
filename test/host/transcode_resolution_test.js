@@ -1,12 +1,12 @@
 'use strict';
 // node test/run.js unit --grep transcode_resolution: a Live transcode resolution fixed for one video (⚙ › Live
-// transcode › Resolution, src/stream.js setResolution), its bar chip and panel choices (media/controls.js) and the
+// transcode › Resolution, src/stream.js setResolution), its bar chip and panel choices (media/ui/playerText.ts) and the
 // default for new tabs (videoPreviewEnhanced.transcodeResolution, src/settings.js), without ffmpeg or VS Code.
 const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { EncodedStream } = require('../../src/stream');
 const { resolutionOf, RESOLUTIONS } = require('../../src/transcode_policy');
-const controls = require('../../media/controls');
+const controls = require('../../media/dist/webview-ui');
 const pkg = require('../../package.json');
 
 function make({ resolution = 0, height = 2160 } = {}) {

@@ -11,19 +11,18 @@ const PUI = require('../../media/player-ui');
 const EngineAdapter = require('../../media/player-engine-adapter');
 const U = require('../../media/player-unified');
 const { unifiedHtml } = require('../../src/unified-html');
-const { createDom, Element: FakeElement, Node: FakeNode, listenerCensus } = require('../host/fake-dom');
+const { createDom, Element: FakeElement, Node: FakeNode, FakeEvent, listenerCensus } = require('../host/fake-dom');
 const { createVirtualClock, mulberry32 } = require('../lib/virtual-clock');
 const { createFakeDecoderFactory } = require('./fake-decoder');
 
 const WIDGETS = {
   VpeUi: require('../../media/ui-primitives'),
-  VpeControls: require('../../media/controls'),
-  VpeCtxMenu: require('../../media/ctxmenu'),
   VpeAbLoop: require('../../media/abloop'),
   VpeAutoplay: require('../../media/autoplay'),
   VpeTime: require('../../media/timefmt'),
   VpePicture: require('../../media/picture'),
   VpeModes: require('../../media/modes'),
+  VpeRangeDrag: require('../../media/range-drag'),
   VpePlayerUiTiles: require('../../media/player-ui-tiles'),
   VpePlayerUiInput: require('../../media/player-ui-input'),
   CompareGrid: require('../../media/compare-grid'),
@@ -78,6 +77,7 @@ function createPage(o) {
   const intervals = new Map();
   const perf = { now: () => clock.now() };
   Object.assign(win, {
+    Event: FakeEvent,
     requestAnimationFrame: (fn) => clock.requestFrame(fn),
     cancelAnimationFrame: (id) => clock.cancelFrame(id),
     setTimeout: (fn, ms) => clock.setTimeout(fn, ms),
@@ -94,7 +94,7 @@ function createPage(o) {
   const posted = [];
   let state = o.state;
   const vscode = { postMessage: (m) => posted.push(m), getState: () => state, setState: (s) => { state = s; } };
-  /** Timers set through the bare global setTimeout (widgets such as media/controls.js toasts). */
+  /** Timers set through the bare global setTimeout (widgets such as the media/ui/toast.ts toasts). */
   const globalTimers = new Map();
   /** Every listener before the page boots: what its dispose must give back. */
   const baseline = listenerCensus(dom);

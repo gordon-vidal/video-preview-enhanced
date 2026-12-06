@@ -8,13 +8,13 @@ const fs = require('fs');
 const path = require('path');
 const { unifiedHtml, UNIFIED_CSS, UNIFIED_SCRIPTS } = require('../../src/unified-html');
 // The decoder and media utilities in the order their globals need (the single player's page had this order before
-// the unified page replaced it; engine.js reads the four modules before it, controls.js the panels' helpers).
+// the unified page replaced it; engine.js reads the four modules before it).
 const BASE_ORDER = [
   'membudget.js', 'timestretch.js', 'pool.js', 'framestream.js', 'hdr.js', 'dist/platform-core.js', 'packet-cache.js',
   'dist/playback-core.js', 'thumbs.js', 'gl-renderer.js', 'codec-utils.js', 'decoder-boot.js', 'engine.js', 'picture.js',
   'inspect.js', 'scopes.js', 'exactframe.js',
-  'reduced-res-notice.js', 'slow-notice.js', 'xray.js', 'modes.js', 'range-drag.js', 'controls.js',
-  'ctxmenu.js', 'timefmt.js', 'abloop.js', 'autoplay.js', 'debug-probe.js', 'frame-player.js',
+  'reduced-res-notice.js', 'slow-notice.js', 'xray.js', 'modes.js', 'range-drag.js',
+  'timefmt.js', 'abloop.js', 'autoplay.js', 'debug-probe.js', 'frame-player.js',
 ];
 const { createDom } = require('./fake-dom');
 
@@ -93,7 +93,7 @@ const srcsOf = (html, nonce = 'NONCE123') => [...html.matchAll(new RegExp(`<scri
     before(ui, 'player-ui.js');
   }
   // The widgets player-ui.js takes from the window (GLOBAL_WIDGETS) are loaded before it.
-  for (const w of ['controls.js', 'ctxmenu.js', 'abloop.js', 'autoplay.js', 'timefmt.js', 'picture.js',
+  for (const w of ['abloop.js', 'autoplay.js', 'timefmt.js', 'picture.js',
     'modes.js']) before(w, 'player-ui.js');
   before('player-ui.js', 'player-engine-adapter.js');
   for (const core of ['engine.js', 'frame-player.js', 'compare-compositor.js']) before(core, 'player-engine-adapter.js');

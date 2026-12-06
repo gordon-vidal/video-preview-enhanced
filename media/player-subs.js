@@ -24,8 +24,8 @@
     };
 
     /** @type {any} */
-    let controlsInst = null;
-    const refreshControls = () => { if (controlsInst && typeof controlsInst.refresh === 'function') controlsInst.refresh(); };
+    let panelsInst = null;
+    const refreshPanels = () => { if (panelsInst && typeof panelsInst.refresh === 'function') panelsInst.refresh(); };
 
     /** @param {string} id @param {any} pl */
     function onPlayerTracks(id, pl) {
@@ -35,7 +35,7 @@
         && typeof pl.selectAudio === 'function') {
         try { Promise.resolve(pl.selectAudio(want)).catch(trackErr('selectAudio')); } catch (err) { trackErr('selectAudio')(err); }
       }
-      refreshControls();
+      refreshPanels();
     }
 
     function soundIdNow() {
@@ -73,27 +73,27 @@
       };
       let switching;
       try { switching = Promise.resolve(p.selectAudio(list[i].id)); } catch (err) { switching = Promise.reject(err); }
-      switching.then(() => { toast(`Audio: ${name}`); refreshControls(); }, failed);
+      switching.then(() => { toast(`Audio: ${name}`); refreshPanels(); }, failed);
       return true;
     }
     /** @param {any} C */
-    function wrapControls(C) {
+    function wrapPanels(C) {
       if (!C || typeof C.create !== 'function') return C;
       return {
         ...C,
         create: (/** @type {any} */ o) => {
           const act = o && o.act ? o.act : {};
-          controlsInst = C.create({
+          panelsInst = C.create({
             ...o,
             get: () => audioView(o.get()),
             act: { ...act, selectAudio: (/** @type {any} */ id) => { if (!pickAudio(id) && typeof act.selectAudio === 'function') act.selectAudio(id); } },
           });
-          return controlsInst;
+          return panelsInst;
         },
       };
     }
 
-    return { soundIdNow, refreshControls, onPlayerTracks, wrapControls };
+    return { soundIdNow, refreshPanels, onPlayerTracks, wrapPanels };
   }
 
   // checkJs: end

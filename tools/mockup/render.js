@@ -125,8 +125,6 @@ function buildMockupHtml(opts = {}) {
     'media/modes.js',
     'media/range-drag.js',
     'media/ui-primitives.js',
-    'media/controls.js',
-    'media/ctxmenu.js',
     'media/player-ui-tiles.js',
     'media/player-ui-input.js',
     'media/reduced-res-notice.js',
@@ -396,10 +394,10 @@ ${inlinedScripts}
   }
 
   // The mock-up's demo sound tracks: media/player-ui.js shows none without a decoder, so the harness wraps
-  // VpeControls the way media/player-unified.js wrapControls does with the decoder's real streams.
+  // the panels the way media/player-unified.js wrapPanels does with the decoder's real streams.
   const demoTracks = { audio: 'a0' };
   const DEMO_AUDIO = [{ id: 'a0', main: 'English (AAC 2.0)' }, { id: 'a1', main: 'Director Commentary' }];
-  function demoControls(C) {
+  function demoPanels(C) {
     if (!C || typeof C.create !== 'function') return C;
     return Object.assign({}, C, {
       create(o) {
@@ -439,8 +437,7 @@ ${inlinedScripts}
     session: session$,
     platform: platform$,
     widgets: {
-      VpeControls: demoControls(typeof VpeControls !== 'undefined' ? VpeControls : globalThis.VpeControls),
-      VpeCtxMenu: typeof VpeCtxMenu !== 'undefined' ? VpeCtxMenu : globalThis.VpeCtxMenu,
+      VpePanels: demoPanels(globalThis.VpeWebviewUi.PlayerPanels),
       VpeAbLoop: typeof VpeAbLoop !== 'undefined' ? VpeAbLoop : globalThis.VpeAbLoop,
       VpeAutoplay: typeof VpeAutoplay !== 'undefined' ? VpeAutoplay : globalThis.VpeAutoplay,
       VpeTime: typeof VpeTime !== 'undefined' ? VpeTime : globalThis.VpeTime,

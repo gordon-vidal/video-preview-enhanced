@@ -1,4 +1,3 @@
-import { render } from 'preact';
 import { PanelBackHead, PanelHeading, PanelRow, PanelSep, SegmentedRow, SwitchRow } from './PanelPrimitives';
 
 export interface CompareRowData {
@@ -141,12 +140,4 @@ export function CompareVideoPanel(p: CompareVideoPanelProps) {
       <PanelRow cls="row" label="Remove from compare" icon="close" onClick={p.onRemove} />
     </>
   );
-}
-
-export function renderComparePanel(container: Element, props: ComparePanelProps): void {
-  render(<ComparePanel {...props} />, container);
-}
-
-export function renderCompareVideoPanel(container: Element, props: CompareVideoPanelProps): void {
-  render(<CompareVideoPanel {...props} />, container);
 }

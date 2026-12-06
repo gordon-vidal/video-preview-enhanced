@@ -37,7 +37,6 @@ export interface PointOptions {
   padding?: number;
 }
 
-/** Must match VpeUi.clampToViewport: a surface's position before Floating UI answers, and in a fake DOM. */
 function clampPoint(x: number, y: number, w: number, h: number, vw: number, vh: number, margin: number) {
   return {
     left: Math.max(margin, Math.min(x, vw - w - margin)),

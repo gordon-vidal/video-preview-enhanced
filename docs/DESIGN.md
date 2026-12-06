@@ -32,9 +32,9 @@ What exists today; build new UI from these first.
 | Notice (`#notice`) | `createNoticeController`, `media/player-ui-tools.js` | A decision or a lasting state: text, buttons below, × |
 | Stage pill (`#unmutePill`) | `src/bar.js`, `media/player.css` | A lasting state with one action, bottom centre |
 | Toast (`#toast`) | `toast()` in `media/player-ui.js` | A short confirmation of what the user just did |
-| ⚙ panel (`.panel`) | `media/controls.js` | Settings pages, rows, chips, switches, steppers |
-| Menus (`#ctxmenu`, `#menu`, rail `.vpe-pop[role=menu]`) | `media/ctxmenu.js`, `media/player-ui-tiles.js`, `src/folder-rail-html.js` | Right-click, tile and rail menus |
-| Menu row (`.vpe-mi`, `.vpe-msep`) | `VpeUi.menuItem` / `menuSep`, `media/ui-primitives.js` | Every row of every menu: check column, label, shortcut |
+| ⚙ panel (`.panel`) | `PlayerPanels`, `media/ui/PlayerPanels.tsx`; rows in `media/ui/PanelPrimitives.tsx` | Settings pages, rows, chips, switches, steppers |
+| Menus (`#ctxmenu`, `#menu`, rail `.vpe-pop[role=menu]`) | `media/ui/PlayerMenu.ts`, `media/ui/TileMenu.ts`, `src/folder-rail-html.js` | Right-click, tile and rail menus |
+| Menu row (`.vpe-mi`, `.vpe-msep`) | `MenuItem` / `MenuSeparator`, `media/ui/FloatingMenu.tsx` | Every row of every menu: check column, label, shortcut |
 | Popover (`.vpe-pop`) | `media/ui/FolderRailView.ts` and others | A small menu anchored to a button |
 | Callout (`.vpe-pop.callout`) | `createCalloutController`, `media/player-ui-tools.js` | Explains a mode once, next to the control that shows it (Add mode) |
 | Button (`.vpe-btn`, `.vpe-btn-main`) | `media/player.css` | Every text button in a notice, callout, panel or the error screen |
@@ -43,7 +43,7 @@ What exists today; build new UI from these first.
 | Error screen (`#overlay.error`) | `createOverlayController`, `media/player-ui-lifecycle.js` | A video that cannot play: a centered card, one main action |
 | Bar buttons (`#bar .ib`) | `src/bar.js` | Icon buttons in the control bar: 34 px square, transparent, hover fill; `.active` / `aria-pressed` for on. Their own block, not `.vpe-btn` |
 | Capsules (`#cmpGroup`, `#folderCap`) | `src/bar.js` | A quiet pill holding related bar buttons (Compare layouts, folder previous / next) |
-| Switch (`.panel .switch`) | `media/controls.js` | An on / off setting in the ⚙ panel |
+| Switch (`.panel .switch`) | `SwitchRow`, `media/ui/PanelPrimitives.tsx` | An on / off setting in the ⚙ panel |
 | Pills (`.pill`, `.sync-pill`) | `media/compare.css` | Compact labels and steppers on a tile (the stepper's round 19 px buttons are part of the pill) |
 | Tile buttons (`.tbtn`) | `media/compare.css` | Square icon buttons on a tile (Spotlight, remove, the keyboard reorder arrows) |
 
@@ -123,8 +123,11 @@ Side panels (the overlay Folder Rail) share the background but are not cards.
 
 ## Menus
 
-- Every menu row is `VpeUi.menuItem` (`.vpe-mi`): **28 px** high, 13 px, a 22 px check column (✓ or empty, so labels
-  align), the label, the shortcut or hint on the right (11 px mono, dim). Separators are `menuSep` (`.vpe-msep`).
+- Every menu row is a `.vpe-mi` row: **28 px** high, 13 px, a 22 px check column (✓ or empty, so labels
+  align), the label, the shortcut or hint on the right (11 px mono, dim). Separators are `.vpe-msep`. The right-click
+  and tile menus render them with `MenuItem` / `MenuSeparator`; the Folder Rail's Column and Autoplay menus still write
+  the same markup in `src/folder-rail-html.js` (radio rows, `menuitemradio`, which `MenuItem` does not draw) and
+  `media/ui/FolderRailView.ts` opens them, until they move to `MenuItem` too.
 - Hover and focus show the row fill (`--vpe-row-hover`); keyboard focus adds the focus ring. No menu uses VS Code's
   blue selection colour or its own row style. Menus have 4 px above and below their rows, rows run edge to edge.
 

@@ -61,7 +61,7 @@ const senderSrc = mediaJs + '\n' + fs.readdirSync(path.join(MEDIA, 'session'))
 }
 
 { // Behaviour, not source text: the ⚙ panel's Live transcode actions post to the host (a mock-up stub would only
-  // change local prefs). The real controller is mounted on the production markup with a VpeControls that records the
+  // change local prefs). The real controller is mounted on the production markup with panels that record the
   // actions it is handed, and each action is run.
   const S = require('../../media/player-state');
   const PUI = require('../../media/player-ui');
@@ -79,9 +79,9 @@ const senderSrc = mediaJs + '\n' + fs.readdirSync(path.join(MEDIA, 'session'))
   const saved = Object.fromEntries(Object.keys(GLOBALS).map((k) => [k, Object.getOwnPropertyDescriptor(global, k)]));
   Object.assign(global, GLOBALS);
   try {
-    const Controls = require('../../media/controls');
+    const { PlayerPanels } = require('../../media/dist/webview-ui');
     /** @type {any} */ let act = null;
-    const recording = { ...Controls, create: (o) => { act = o.act; return Controls.create(o); } };
+    const recording = { create: (/** @type {any} */ o) => { act = o.act; return PlayerPanels.create(o); } };
     const engine = createFakeEngine();
     const host = createFakeHost({ clips: engine.clips });
     const ui = PUI.create({ transport,
@@ -90,13 +90,13 @@ const senderSrc = mediaJs + '\n' + fs.readdirSync(path.join(MEDIA, 'session'))
       platform: createFakePlatform(),
       widgets: {
         VpeUi: require('../../media/ui-primitives'),
-        VpeControls: recording, VpeCtxMenu: require('../../media/ctxmenu'),
+        VpePanels: recording,
         VpeAbLoop: require('../../media/abloop'), VpeAutoplay: require('../../media/autoplay'), VpeTime: require('../../media/timefmt'),
         VpeWebviewUi: require('../../media/dist/webview-ui'),
         VpeSession: require('../../media/dist/session-core'),
       },
     });
-    assert.ok(act, 'player-ui.js hands VpeControls its actions');
+    assert.ok(act, 'player-ui.js hands the panels their actions');
     const calls = { setTranscode: 'off', setTranscodeMaxBitrate: 8, setTranscodeResolution: 720, saveTranscodeResolution: 1080 };
     for (const [fn, arg] of Object.entries(calls)) {
       assert.strictEqual(typeof act[fn], 'function', `${fn} is a ⚙ panel action`);

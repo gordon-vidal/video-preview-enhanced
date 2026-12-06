@@ -11,7 +11,7 @@ Never hand-craft throwaway HTML/CSS from scratch for UI proposals. Framewise kee
 
 1. **Pure state (`media/player-state.js`)** — zero DOM, zero VS Code, zero decoder. Owns unified tab/compare state (`tiles`, `capture`, `layout`, `spotlightId`, `split`, `offsets`, `syncMode`, `frame`) and pure `deriveUi(tab, stage)` selectors.
 2. **Real UI assets (`src/bar.js`, `media/player.css`, `media/compare.css`, `media/compare-grid.js`)** — inlined directly by the mockup harness so icons, spacing, tokens, and responsive rules never drift from production.
-3. **Shared UI controller (`media/player-ui.js`)** — wires the real `#bar`, `VpeControls`, the Folder Rail (`media/ui/FolderRailView.ts`), `VpeCtxMenu`, stage cells and keys to the state through an `EngineAdapter` and a `HostAdapter`.
+3. **Shared UI controller (`media/player-ui.js`)** — wires the real `#bar`, the ⚙ panels (`PlayerPanels`, `media/ui/`), the Folder Rail (`media/ui/FolderRailView.ts`), the right-click `PlayerMenu` (`media/ui/`), stage cells and keys to the state through an `EngineAdapter` and a `HostAdapter`.
 4. **Fake engine + fake host (`tools/mockup/fake-engine.js`, `tools/mockup/fake-host.js`)** — deterministic 2D `<canvas>` frames instead of the decoders, and the folder-rail / neighbour / Compare host protocol over a fake folder tree.
 5. **Harness (`tools/mockup/render.js`)** — generates a self-contained interactive HTML file that mounts `media/player-ui.js` and draws only the simulated VS Code chrome (Explorer strip, tab bar, scenario selector).
 

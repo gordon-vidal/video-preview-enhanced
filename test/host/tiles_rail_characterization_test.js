@@ -14,8 +14,6 @@ const { createPageSession } = require('./fakes/page-session');
 
 const widgets = {
   VpeUi: require('../../media/ui-primitives'),
-  VpeControls: require('../../media/controls'),
-  VpeCtxMenu: require('../../media/ctxmenu'),
   VpeAbLoop: require('../../media/abloop'),
   VpeAutoplay: require('../../media/autoplay'),
   VpeTime: require('../../media/timefmt'),

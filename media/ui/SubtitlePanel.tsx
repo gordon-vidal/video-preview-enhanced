@@ -1,4 +1,3 @@
-import { render } from 'preact';
 import type { SubtitleBackground } from '../session/subtitles/SubtitleSettings';
 import type { SubtitleViewModel } from '../session/subtitles/SubtitleSession';
 import { PanelBackHead, PanelRow, PanelSep, RadioGroup, SegmentedRow, StepperRow } from './PanelPrimitives';
@@ -68,8 +67,4 @@ export function SubtitlePanel(p: SubtitlePanelProps) {
       />
     </>
   );
-}
-
-export function renderSubtitlePanel(container: Element, props: SubtitlePanelProps): void {
-  render(<SubtitlePanel {...props} />, container);
 }

@@ -107,13 +107,13 @@
   }
 
   /**
-   * @param {any} VpeControls
+   * @param {any} text the step helpers of media/ui/playerText.ts
    * @param {any} prefs
    * @param {number} dir
    * @param {{ step: (frames: number) => void, skip: (seconds: number) => void }} go
    */
-  function stepBy(VpeControls, prefs, dir, go) {
-    const a = VpeControls.stepAmount(VpeControls.stepSizeOf(prefs));
+  function stepBy(text, prefs, dir, go) {
+    const a = text.stepAmount(text.stepSizeOf(prefs));
     if (a.n) go.step(dir * a.n); else go.skip(dir * a.s);
   }
 
@@ -190,19 +190,6 @@
 
   /** @param {{ title: string, sub: string, rows: string[][] }} d */
   const copyInfoText = (d) => [d.title, d.sub, ...d.rows.map(([k, v]) => `${k}: ${v}`)].join('\n');
-
-  /**
-   * @param {any} VpeCtxMenu
-   * @param {{ menu: any, container?: any, getState: () => any, beforeOpen?: () => void, actions: Record<string, () => void>,
-   *   signal?: AbortSignal }} o
-   */
-  function createContextMenu(VpeCtxMenu, o) {
-    /** @type {any} */
-    const env = { menu: o.menu, getState: o.getState, beforeOpen: o.beforeOpen, signal: o.signal,
-      run: (/** @type {string} */ a) => { if (o.actions[a]) o.actions[a](); } };
-    if (o.container) env.container = o.container;
-    return VpeCtxMenu.create(env);
-  }
 
   /**
    * Null without the platform's folders or the page's rail markup (a URL, an image sequence).
@@ -361,7 +348,7 @@
    *   engine: EngineAdapter,
    *   host: HostAdapter,
    *   transport?: typeof import('./playback/transport'),
-   *   widgets?: { VpeControls?: any, VpeCtxMenu?: any, VpeAbLoop?: any, VpeAutoplay?: any,
+   *   widgets?: { VpePanels?: any, VpeAbLoop?: any, VpeAutoplay?: any,
    *     VpeTime?: any, VpePicture?: any, VpeModes?: any, VpePlayerUiTiles?: any, VpePlayerUiInput?: any, CompareGrid?: any,
    *     VpePlayerUiTools?: any, VpePlayerUiLifecycle?: any, VpeReducedResNotice?: any, VpeSlowNotice?: any,
    *     VpeRangeDrag?: any },
@@ -395,11 +382,11 @@
     const doc = env.doc;
     const win = /** @type {any} */ (env.win || doc.defaultView || globalThis);
     const transport = /** @type {typeof import('./playback/transport')} */ (env.transport ?? win.VpePlayback?.transport);
-    const GLOBAL_WIDGETS = ['VpeUi', 'VpeControls', 'VpeCtxMenu', 'VpeAbLoop', 'VpeAutoplay', 'VpeTime', 'VpePicture',
+    const GLOBAL_WIDGETS = ['VpeUi', 'VpeAbLoop', 'VpeAutoplay', 'VpeTime', 'VpePicture',
       'VpeModes', 'VpePlayerUiTiles', 'VpePlayerUiInput', 'CompareGrid', 'VpePlayerUiTools', 'VpePlayerUiLifecycle',
       'VpeReducedResNotice', 'VpeSlowNotice', 'VpeRangeDrag', 'VpeSession', 'VpeWebviewUi'];
     const W = /** @type {any} */ ({ ...Object.fromEntries(GLOBAL_WIDGETS.map((k) => [k, win[k]])), ...(env.widgets || {}) });
-    for (const k of ['VpeUi', 'VpeControls', 'VpeCtxMenu', 'VpeAbLoop', 'VpeAutoplay']) {
+    for (const k of ['VpeUi', 'VpeAbLoop', 'VpeAutoplay']) {
       if (!W[k]) throw new Error(`player-ui: widget ${k} is missing`);
     }
     const session = env.session;
@@ -409,8 +396,9 @@
     if (!env.inputAdapter && typeof W.VpeWebviewUi?.DesktopInputAdapter !== 'function') {
       throw new Error('player-ui: DesktopInputAdapter (media/dist/webview-ui.js) is required');
     }
-    const UI_PRIM = W.VpeUi;
-    const ICONS = UI_PRIM.ICONS;
+    const UI = W.VpeWebviewUi;
+    const Panels = W.VpePanels || UI.PlayerPanels;
+    const ICONS = W.VpeUi.ICONS;
     const Tiles = W.VpePlayerUiTiles && W.CompareGrid ? W.VpePlayerUiTiles : null;
     const Grid = W.CompareGrid || null;
     const Input = W.VpePlayerUiInput || null;
@@ -503,8 +491,8 @@
       }
       cleanups.push(() => mo.disconnect());
     }
-    const rawToast = $('toast') ? W.VpeControls.createToast($('toast'), announce, signal) : announce;
-    const flashPlay = $('playFlash') ? W.VpeControls.createPlayFlash($('playFlash'), stageEl) : () => {};
+    const rawToast = $('toast') ? UI.createToast($('toast'), announce, signal) : announce;
+    const flashPlay = $('playFlash') ? UI.createPlayFlash($('playFlash'), stageEl) : () => {};
 
     let ws = env.initial && Array.isArray(env.initial.tabs) ? env.initial : S.createWorkspaceState(env.initial || {});
     const pagePlatform = env.platform;
@@ -1012,83 +1000,38 @@
     };
     let selId = /** @type {string | null} */ (null);
     const selected = () => { const t = tab(); return selId && t.tiles.includes(selId) ? selId : (t.clockId || t.tiles[0]); };
-    const switchRow = UI_PRIM.switchRow;
-    const segmentedRow = UI_PRIM.segmentedRow;
-    const preactPanels = () => {
-      const ui = /** @type {any} */ (globalThis).VpeWebviewUi;
-      return ui && typeof ui.renderComparePanel === 'function' ? ui : null;
-    };
-    const mountPanel = (/** @type {(c: Element, p: any) => void} */ renderFn, /** @type {any} */ props) => {
-      const host = doc.createElement('div');
-      renderFn(host, props);
-      const f = doc.createDocumentFragment();
-      while (host.firstChild) f.appendChild(host.firstChild);
-      return f;
-    };
     const cmpViews = {
       cmp: {
         label: 'Compare', button: 'cmp',
         render: (/** @type {any} */ _s, /** @type {any} */ k) => {
           const t = tab();
-          const preact = preactPanels();
-          if (preact) {
-            const multi = t.tiles.length >= 2;
-            const ui = multi ? S.deriveUi(t) : null;
-            return mountPanel(preact.renderComparePanel, {
-              rows: compareRows(S, t, engine.getClip).map((r) => {
-                const marks = [r.clock ? 'clock' : '', r.sound ? 'sound' : ''].filter(Boolean);
-                return {
-                  id: r.id, letter: r.letter, name: r.name,
-                  value: `${r.clock ? '⏱ ' : ''}${r.sound && !prefs.muted ? '🔊 ' : ''}${r.offText}`,
-                  ariaLabel: `${r.letter}: ${r.name}, offset ${r.offLong}${marks.length ? `, ${marks.map((m) => (m === 'clock' ? 'sets the clock' : 'sound on')).join(', ')}` : ''}`,
-                };
-              }),
-              addValue: t.tiles.length < t.maxVideos ? `${t.tiles.length} of ${t.maxVideos}` : null,
-              capture: t.capture,
-              multi,
-              layoutModes: t.tiles.length === 2 ? [['spotlight', 'Spotlight'], ['grid', 'Grid'], ['split', 'Split']] : [['spotlight', 'Spotlight'], ['grid', 'Equal Grid']],
-              layout: ui ? ui.effectiveLayout : '',
-              showSwap: t.tiles.length === 2,
-              syncMode: t.syncMode,
-              keepLetter: letterOf(t, t.clockId || t.tiles[0]),
-              onOpenVideo: (/** @type {string} */ id) => { selId = id; k.show('cmpVid'); },
-              onAdd: () => { k.close(false); act.pickVideo(); },
-              onCapture: () => { act.capture(); k.render(); },
-              onLayout: (/** @type {string} */ m) => { act.layout(m); k.render(); },
-              onSwap: () => { act.swap(); k.render(); },
-              onSync: () => { act.sync(); k.render(); },
-              onLeave: () => { k.close(false); act.leaveCompare(); },
-            });
-          }
-          const f = doc.createDocumentFragment();
-          f.appendChild(k.heading('Videos'));
-          for (const r of compareRows(S, t, engine.getClip)) {
-            const marks = [r.clock ? 'clock' : '', r.sound ? 'sound' : ''].filter(Boolean);
-            const b = k.btn('row cvid', r.name, () => { selId = r.id; k.show('cmpVid'); }, {
-              value: `${r.clock ? '⏱ ' : ''}${r.sound && !prefs.muted ? '🔊 ' : ''}${r.offText}`, chev: true,
-              aria: { 'aria-label': `${r.letter}: ${r.name}, offset ${r.offLong}${marks.length ? `, ${marks.map((m) => (m === 'clock' ? 'sets the clock' : 'sound on')).join(', ')}` : ''}` },
-            });
-            const ltr = k.el('span', 'ltr', r.letter);
-            ltr.setAttribute('aria-hidden', 'true');
-            b.insertBefore(ltr, b.firstChild);
-            f.appendChild(b);
-          }
-          if (t.tiles.length < t.maxVideos) {
-            f.appendChild(k.btn('row', 'Add video…', () => { k.close(false); act.pickVideo(); }, { icon: ICONS.plus, value: `${t.tiles.length} of ${t.maxVideos}` }));
-          }
-          f.appendChild(switchRow(k, 'Open new videos here', t.capture, () => { act.capture(); k.render(); }, { icon: ICONS.plus, kbd: 'Shift+D' }));
-          f.appendChild(k.el('div', 'sep'));
-          if (t.tiles.length >= 2) {
-            const ui = S.deriveUi(t);
-            const modes = t.tiles.length === 2 ? [['spotlight', 'Spotlight'], ['grid', 'Grid'], ['split', 'Split']] : [['spotlight', 'Spotlight'], ['grid', 'Equal Grid']];
-            f.appendChild(segmentedRow(k, 'Layout', modes, ui.effectiveLayout, (/** @type {string} */ m) => { act.layout(m); k.render(); }, 'Layout'));
-            if (t.tiles.length === 2) f.appendChild(k.btn('row', 'Swap sides', () => { act.swap(); k.render(); }, { icon: ICONS.swap, kbd: 'X' }));
-            f.appendChild(switchRow(k, 'Sync offsets on tiles', t.syncMode, () => { act.sync(); k.render(); }));
-            f.appendChild(k.el('div', 'sep'));
-            const keep = letterOf(t, t.clockId || t.tiles[0]);
-            f.appendChild(k.btn('row', 'Leave compare', () => { k.close(false); act.leaveCompare(); }, { icon: ICONS.leave, value: `keep ${keep}`, aria: { 'aria-label': `Leave compare, keep ${keep}` } }));
-          }
-          return f;
+          const multi = t.tiles.length >= 2;
+          const ui = multi ? S.deriveUi(t) : null;
+          return UI.h(UI.ComparePanel, {
+            rows: compareRows(S, t, engine.getClip).map((r) => {
+              const marks = [r.clock ? 'clock' : '', r.sound ? 'sound' : ''].filter(Boolean);
+              return {
+                id: r.id, letter: r.letter, name: r.name,
+                value: `${r.clock ? '⏱ ' : ''}${r.sound && !prefs.muted ? '🔊 ' : ''}${r.offText}`,
+                ariaLabel: `${r.letter}: ${r.name}, offset ${r.offLong}${marks.length ? `, ${marks.map((m) => (m === 'clock' ? 'sets the clock' : 'sound on')).join(', ')}` : ''}`,
+              };
+            }),
+            addValue: t.tiles.length < t.maxVideos ? `${t.tiles.length} of ${t.maxVideos}` : null,
+            capture: t.capture,
+            multi,
+            layoutModes: t.tiles.length === 2 ? [['spotlight', 'Spotlight'], ['grid', 'Grid'], ['split', 'Split']] : [['spotlight', 'Spotlight'], ['grid', 'Equal Grid']],
+            layout: ui ? ui.effectiveLayout : '',
+            showSwap: t.tiles.length === 2,
+            syncMode: t.syncMode,
+            keepLetter: letterOf(t, t.clockId || t.tiles[0]),
+            onOpenVideo: (/** @type {string} */ id) => { selId = id; k.show('cmpVid'); },
+            onAdd: () => { k.close(false); act.pickVideo(); },
+            onCapture: () => { act.capture(); k.render(); },
+            onLayout: (/** @type {string} */ m) => { act.layout(m); k.render(); },
+            onSwap: () => { act.swap(); k.render(); },
+            onSync: () => { act.sync(); k.render(); },
+            onLeave: () => { k.close(false); act.leaveCompare(); },
+          });
         },
       },
       cmpVid: {
@@ -1098,67 +1041,30 @@
           const t = tab();
           const id = selected();
           const r = compareRows(S, t, engine.getClip).find((x) => x.id === id) || compareRows(S, t, engine.getClip)[0];
-          const preact = preactPanels();
-          if (preact) {
-            return mountPanel(preact.renderCompareVideoPanel, {
-              letter: r.letter, name: r.name, offText: r.offText, offLong: r.offLong, unit: r.offset.unit,
-              hasOffset: !!r.offset.v, clock: r.clock, sound: r.sound, hasAudio: hasAudio(r.id),
-              showSwap: t.tiles.length === 2,
-              enlargeLabel: t.layout === 'spotlight' && t.spotlightId === r.id ? 'Back to grid' : 'Enlarge tile',
-              onBack: () => k.show('cmp'),
-              onNudge: (/** @type {number} */ dir) => { act.nudge(r.id, dir); k.render(); },
-              onUnit: (/** @type {string} */ u) => { act.offsetUnit(r.id, u); k.render(); },
-              onReset: () => { act.resetOffset(r.id); k.render(); },
-              onClock: () => { act.setClock(r.id); k.render(); },
-              onSound: () => { act.setSound(r.id); k.render(); },
-              onSwap: () => { act.swap(); k.render(); },
-              onEnlarge: () => { act.enlarge(r.id); k.render(); },
-              onReplace: () => { k.close(false); act.replace(r.id); },
-              onRemove: () => { k.show('cmp'); act.removeTile(r.id); },
-            });
-          }
-          const f = doc.createDocumentFragment();
-          f.appendChild(k.head(`${r.letter} ${r.name}`, 'cmp'));
-          f.appendChild(k.heading('Offset'));
-          const top = k.el('div', 'speedTop');
-          const minus = k.btn('big', null, () => { act.nudge(r.id, -1); k.render(); }, { aria: { 'aria-label': `${r.letter} earlier` } });
-          const plus = k.btn('big', null, () => { act.nudge(r.id, 1); k.render(); }, { aria: { 'aria-label': `${r.letter} later` } });
-          minus.textContent = '−';
-          plus.textContent = '+';
-          const readout = k.el('div', 'readout off', r.offText);
-          readout.setAttribute('aria-label', `Offset of ${r.letter}: ${r.offLong}`);
-          top.append(minus, readout, plus);
-          f.appendChild(top);
-          const unitRow = k.el('div', 'row static');
-          unitRow.appendChild(k.el('span', 'grow', 'Unit'));
-          const seg = k.el('div', 'seg');
-          seg.setAttribute('role', 'group');
-          seg.setAttribute('aria-label', `Offset unit of ${r.letter}`);
-          for (const [u, label] of [['frames', 'Frames'], ['ms', 'Time ms']]) {
-            seg.appendChild(k.btn('chip', label, () => { act.offsetUnit(r.id, u); k.render(); }, { aria: { 'aria-pressed': String(r.offset.unit === u) } }));
-          }
-          unitRow.appendChild(seg);
-          f.appendChild(unitRow);
-          if (r.offset.v) f.appendChild(k.btn('link', 'Reset offset', () => { act.resetOffset(r.id); k.render(); }, { aria: { 'aria-label': `Reset the offset of ${r.letter}` } }));
-          f.appendChild(k.el('div', 'sep'));
-          f.appendChild(switchRow(k, `${r.letter} sets the clock`, r.clock, () => { act.setClock(r.id); k.render(); }));
-          if (hasAudio(r.id)) f.appendChild(switchRow(k, `Sound from ${r.letter}`, r.sound, () => { act.setSound(r.id); k.render(); }));
-          else f.appendChild(k.btn('row', `No audio track in ${r.letter}`, () => {}, { aria: { 'aria-disabled': 'true' } }));
-          f.appendChild(k.el('div', 'sep'));
-          if (t.tiles.length === 2) f.appendChild(k.btn('row', 'Swap sides', () => { act.swap(); k.render(); }, { icon: ICONS.swap, kbd: 'X' }));
-          f.appendChild(k.btn('row', t.layout === 'spotlight' && t.spotlightId === r.id ? 'Back to grid' : 'Enlarge tile', () => { act.enlarge(r.id); k.render(); }));
-          f.appendChild(k.btn('row', 'Replace video…', () => { k.close(false); act.replace(r.id); }));
-          f.appendChild(k.btn('row', 'Remove from compare', () => { k.show('cmp'); act.removeTile(r.id); }, { icon: ICONS.close }));
-          return f;
+          return UI.h(UI.CompareVideoPanel, {
+            letter: r.letter, name: r.name, offText: r.offText, offLong: r.offLong, unit: r.offset.unit,
+            hasOffset: !!r.offset.v, clock: r.clock, sound: r.sound, hasAudio: hasAudio(r.id),
+            showSwap: t.tiles.length === 2,
+            enlargeLabel: t.layout === 'spotlight' && t.spotlightId === r.id ? 'Back to grid' : 'Enlarge tile',
+            onBack: () => k.show('cmp'),
+            onNudge: (/** @type {number} */ dir) => { act.nudge(r.id, dir); k.render(); },
+            onUnit: (/** @type {string} */ u) => { act.offsetUnit(r.id, u); k.render(); },
+            onReset: () => { act.resetOffset(r.id); k.render(); },
+            onClock: () => { act.setClock(r.id); k.render(); },
+            onSound: () => { act.setSound(r.id); k.render(); },
+            onSwap: () => { act.swap(); k.render(); },
+            onEnlarge: () => { act.enlarge(r.id); k.render(); },
+            onReplace: () => { k.close(false); act.replace(r.id); },
+            onRemove: () => { k.show('cmp'); act.removeTile(r.id); },
+          });
         },
       },
       subs: {
         label: 'Subtitles',
         render: (/** @type {any} */ _s, /** @type {any} */ k) => {
-          const ui = /** @type {any} */ (W.VpeWebviewUi);
           Promise.resolve().then(() => renderSubs());
-          if (!subs || !ui || typeof ui.renderSubtitlePanel !== 'function') return doc.createDocumentFragment();
-          return mountPanel(ui.renderSubtitlePanel, {
+          if (!subs) return null;
+          return UI.h(UI.SubtitlePanel, {
             mode: k.popover() ? 'popover' : 'page',
             view: subs.state.peek(),
             onBack: () => k.show('main'),
@@ -1190,8 +1096,10 @@
         tool('Codec X-ray', 'Codec X-ray', 'Shift+X', st.xray, () => insp.toggleXray()),
       ];
     };
-    controls = W.VpeControls.create({
+    controls = Panels.create({
       signal,
+      picture: W.VpePicture,
+      rangeDrag: W.VpeRangeDrag || /** @type {any} */ (globalThis).VpeRangeDrag || null,
       panel: need('panel'),
       sheet: need('sheet'),
       bar: barEl,
@@ -1260,7 +1168,7 @@
         };
       },
       act: {
-        stepSize: (/** @type {string} */ v) => { prefs.stepSize = v; drawBar(); controls.refresh(); toast(`Step buttons: ${W.VpeControls.stepName(v)}`); },
+        stepSize: (/** @type {string} */ v) => { prefs.stepSize = v; drawBar(); controls.refresh(); toast(`Step buttons: ${UI.stepName(v)}`); },
         loop: () => act.loop(),
         setPlayOnOpen: (/** @type {boolean} */ value) => {
           prefs.autoplay = value;
@@ -1273,7 +1181,7 @@
         // The panel stays as it is while the slider owns the pointer: a redraw would end the drag.
         setRate: (/** @type {number} */ r) => setRate(r, false),
         pickRate: (/** @type {number} */ r) => setRate(r),
-        stepRate: (/** @type {number} */ d) => setRate(prefs.rate + d * W.VpeControls.SPEED_STEP),
+        stepRate: (/** @type {number} */ d) => setRate(prefs.rate + d * UI.SPEED_STEP),
         setTranscode: (/** @type {string} */ m) => { prefs.transcodeMode = m; postHost({ type: 'transcodePref', mode: m }); controls.refresh(); toast(`Live transcode: ${m}`); },
         setTranscodeMaxBitrate: (/** @type {number} */ r) => { prefs.transcodeMaxBitrate = r; postHost({ type: 'transcodePref', maxBitrateMbps: r }); controls.refresh(); },
         setTranscodeResolution: (/** @type {number} */ h) => { prefs.transcodeRes = h; postHost({ type: 'transcodeResolution', clipId: tab().clockId || tab().tiles[0], height: h }); controls.refresh(); },
@@ -1301,28 +1209,31 @@
       },
     });
 
-    // ctxmenu.js listens on the document itself: a second opener here would open the menu twice.
-    ctxMenu = createContextMenu(W.VpeCtxMenu, {
+    // PlayerMenu listens on the document itself: a second opener here would open the menu twice.
+    /** @type {Record<string, () => void>} */
+    const menuActions = {
+      playPause: () => act.playPause(), loop: () => act.loop(), setA: () => markAB('a', true), setB: () => markAB('b', true),
+      clearAB: () => act.clearAB(), copyFrame: () => act.copyFrame(), saveFrame: () => act.saveFrame(),
+      copyTime: () => act.copyTime(), startCompare: () => act.capture(),
+      addToCompare: () => { if (tab().capture) act.pickVideo(); else act.capture(); },
+      keys: () => controls.openSheet(cogBtn), cog: () => controls.show('main', cogBtn),
+    };
+    ctxMenu = new W.VpeWebviewUi.PlayerMenu({
       signal,
       menu: need('ctxmenu'),
-      container: env.container || doc.body,
+      bar: barEl,
+      stage: stageEl,
+      run: (/** @type {string} */ a) => menuActions[a](),
       getState: () => {
         const t = tab();
         return { ready: true, playing: t.playing, loop: onEndNow() === 'loop', abSet: ab.isSet(), file: true, compareOpen: t.tiles.length >= 2 };
       },
       beforeOpen: () => { controls.closeAll(false); if (tileMenu) tileMenu.close(); },
-      actions: {
-        playPause: () => act.playPause(), loop: () => act.loop(), setA: () => markAB('a', true), setB: () => markAB('b', true),
-        clearAB: () => act.clearAB(), copyFrame: () => act.copyFrame(), saveFrame: () => act.saveFrame(),
-        copyTime: () => act.copyTime(), startCompare: () => act.capture(),
-        addToCompare: () => { if (tab().capture) act.pickVideo(); else act.capture(); },
-        keys: () => controls.openSheet(cogBtn), cog: () => controls.show('main', cogBtn),
-      },
     });
 
     if (Tiles) {
-      tileMenu = Tiles.createTileMenu({
-        doc, win, menuEl: tileMenuEl, ui: UI_PRIM,
+      tileMenu = new W.VpeWebviewUi.TileMenu({
+        menu: tileMenuEl, signal,
         onAction: (/** @type {string} */ a, /** @type {any} */ c) => {
           const id = idOfVid.get(c.tile);
           if (!id || !tab().tiles.includes(id)) return;
@@ -1344,7 +1255,6 @@
           }
         },
       });
-      cleanups.push(() => tileMenu.dispose());
     }
     const openTileMenu = (/** @type {string} */ id, /** @type {number} */ x, /** @type {number} */ y) => {
       const t = tab();
@@ -1359,7 +1269,7 @@
     };
 
     function setRate(/** @type {number} */ r, refresh = true) {
-      run([{ type: 'setRate', rate: W.VpeControls.clampRate(r) }], { render: { skipCells: true } });
+      run([{ type: 'setRate', rate: UI.clampRate(r) }], { render: { skipCells: true } });
       if (refresh) controls.refresh();
     }
     function setPicture(/** @type {string} */ m) {
@@ -1430,15 +1340,15 @@
       skip: (/** @type {number} */ sec) => tp.seek(tab().frame + Math.round(sec * fps())),
       skipKey: (/** @type {number} */ sec) => { act.skip(sec); toast(`${sec > 0 ? '+' : ''}${sec} s`); },
       jump: (/** @type {{ dir: number, shift?: boolean }} */ o) => jumpBy(o.shift ? JUMP.shift : JUMP.arrow, o.dir),
-      stepButton: (/** @type {number} */ dir) => stepBy(W.VpeControls, stepPrefs(), dir, { step: (n) => tp.step(n), skip: (sec) => act.skip(sec) }),
+      stepButton: (/** @type {number} */ dir) => stepBy(UI, stepPrefs(), dir, { step: (n) => tp.step(n), skip: (sec) => act.skip(sec) }),
       home: () => tp.seek(0),
       end: () => tp.seek(tab().maxFrame, { pause: true }),
       seekTenth: (/** @type {number} */ n) => {
         const pt = seekMapper.fromFraction(n / 10, seekTimeline());
         if (pt && pt.frame !== undefined) tp.seek(pt.frame);
       },
-      rateStep: (/** @type {number} */ d) => { setRate(prefs.rate + d * W.VpeControls.SPEED_STEP); toast(W.VpeControls.speedText ? W.VpeControls.speedText(prefs.rate) : `${prefs.rate}×`); },
-      rateSet: (/** @type {number} */ r) => { setRate(r); toast(W.VpeControls.speedText ? W.VpeControls.speedText(prefs.rate) : `${prefs.rate}×`); },
+      rateStep: (/** @type {number} */ d) => { setRate(prefs.rate + d * UI.SPEED_STEP); toast(UI.speedText(prefs.rate)); },
+      rateSet: (/** @type {number} */ r) => { setRate(r); toast(UI.speedText(prefs.rate)); },
       volumeStep: (/** @type {number} */ d) => { act.volume(prefs.volume + d); toast(`Volume ${Math.round(prefs.volume * 100)}%`); },
       copyTime: () => {
         if (frameExport) { frameExport.copyTimestamp(); return; }
@@ -1657,6 +1567,7 @@
       commit: (/** @type {number} */ f) => act.seek(f),
       mapPointer: mapSeekPointer,
       mapValue: mapSeekValue,
+      signal,
     }) : null;
     if (!seekDrag) {
       // Without RangeDrag, still prevent native range thumb-geometry clicks so pointer mapping matches the hover tip.
@@ -1674,8 +1585,8 @@
         if (Number.isFinite(frame)) act.seek(frame);
       });
     }
-    volDrag = RangeDrag && volEl ? RangeDrag.bind(volEl) : null;
-    if (volDrag && W.VpeControls.holdVolumeOpen) W.VpeControls.holdVolumeOpen(volEl);
+    volDrag = RangeDrag && volEl ? RangeDrag.bind(volEl, undefined, undefined, { signal }) : null;
+    if (volDrag) UI.holdVolumeOpen(volEl, signal);
     cleanups.push(() => { if (seekDrag) seekDrag.stop(); if (volDrag) volDrag.stop(); });
     if (rateReset) {
       listen(rateReset, 'click', (/** @type {MouseEvent} */ e) => {
@@ -1732,9 +1643,8 @@
       },
     }) : null;
     const rateWheel = (/** @type {1 | -1} */ dir, /** @type {boolean} */ fine) => {
-      const C = W.VpeControls;
-      if (fine) setRate(prefs.rate + dir * C.SPEED_STEP);
-      else setRate(C.presetRate ? C.presetRate(prefs.rate, dir) : prefs.rate + dir * C.SPEED_STEP);
+      if (fine) setRate(prefs.rate + dir * UI.SPEED_STEP);
+      else setRate(UI.presetRate(prefs.rate, dir));
       controls.peek('speed', rateBtn);
     };
     const seekHover = inputAdapter.bindBar({ seek: seekEl, rate: rateBtn, win },
@@ -1799,7 +1709,7 @@
         if (prev !== null && t.removeConfirmId && idOfVid.get(prev) === t.removeConfirmId) act.disarmRemove();
       },
       openMenu: (/** @type {number} */ tile, /** @type {number} */ x, /** @type {number} */ y) => {
-        // One video: ctxmenu.js's own document listener opens the player menu.
+        // One video: PlayerMenu's own document listener opens the player menu.
         if (!tileMenu || tab().tiles.length < 2) return false;
         const id = idOfVid.get(tile);
         if (!id) return false;
@@ -2167,7 +2077,7 @@
       /** @type {any} */
       const shared = {};
       if (p.volume !== undefined) shared.volume = p.volume;
-      if (p.rate !== undefined) shared.rate = W.VpeControls.clampRate(p.rate);
+      if (p.rate !== undefined) shared.rate = UI.clampRate(p.rate);
       inSession(() => session.handleHostEvent({ type: 'prefs', prefs: shared }), { kind: 'prefs' });
       // Order: the subtitle look redraws the bar, which reads the session rate and volume.
       if (subsSettings && (p.subSize !== undefined || p.subBg !== undefined)) {
@@ -2724,7 +2634,7 @@
       const t = tab();
       const multi = t.tiles.length > 1;
       if (rateBtn) {
-        const sp = W.VpeControls.speedText ? W.VpeControls.speedText(prefs.rate) : `${prefs.rate}×`;
+        const sp = UI.speedText(prefs.rate);
         rateBtn.textContent = sp;
         rateBtn.setAttribute('aria-label', `Speed ${sp}`);
       }
@@ -2760,14 +2670,14 @@
         }
       }
       if (volEl) volEl.value = String(prefs.muted ? 0 : prefs.volume);
-      if (prevSize && nextSize) W.VpeControls.drawStepBadges([prevSize, nextSize], W.VpeControls.stepSizeOf(stepPrefs()));
-      if (setABtn && setBBtn) W.VpeControls.drawRangeButtons(setABtn, setBBtn, ab);
-      if (abMarks && abA && abB) W.VpeControls.drawRangeMarks(abMarks, abA, abB, ab.marks(t.maxFrame / fps()));
-      if (liveChipEl && typeof W.VpeControls.remoteChipState === 'function') {
+      if (prevSize && nextSize) UI.drawStepBadges([prevSize, nextSize], UI.stepSizeOf(stepPrefs()));
+      if (setABtn && setBBtn) UI.drawRangeButtons(setABtn, setBBtn, ab);
+      if (abMarks && abA && abB) UI.drawRangeMarks(abMarks, abA, abB, ab.marks(t.maxFrame / fps()));
+      if (liveChipEl) {
         const tc = typeof /** @type {any} */ (engine).transcodeInfo === 'function'
           ? /** @type {any} */ (engine).transcodeInfo(t.clockId || t.tiles[0]) : null;
         const remote = !!(tc && tc.stream && tc.stream.linkAdaptive);
-        const st = W.VpeControls.remoteChipState({
+        const st = UI.remoteChipState({
           remote, active: !!tc, height: tc && tc.transcode && tc.transcode.h, transcode: tc && tc.transcode,
         });
         liveChipEl.hidden = !st.visible;
@@ -3199,7 +3109,7 @@
 
   const api = {
     HOST_COMMANDS, PICTURE_MODES, TIME_MODE_NAMES, pickVideoMessage, defaultPrefs, nextTimeMode, timeReadout,
-    formatTime, bindButtons, stepBy, bindStepBadges, pinPercent, bindAbPins, pictureButton, copyInfoText, createContextMenu,
+    formatTime, bindButtons, stepBy, bindStepBadges, pinPercent, bindAbPins, pictureButton, copyInfoText,
     createFolderRail, goNeighbour, spotlightRatioAt, spotlightKeyRatio, splitKeyRatio, splitRatioAt,
     applyHostMessage, compareRows, create, desktopShell, mountDesktop, routeHostMessage,
   };

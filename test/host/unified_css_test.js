@@ -552,9 +552,9 @@ const anySelector = (css, test) => [...selectorsOf(css)].some(test);
   assert.deepStrictEqual(missing, [], `moves without a reduced-motion off switch:\n${missing.join('\n')}`);
 }
 
-{ // One menu row (docs/DESIGN.md, Menus): the right-click menu, the tile menu and the rail's menus are built from
-  // VpeUi.menuItem (media/ui-primitives.js) and styled by the .vpe-mi rules only: 13 px, a check column, the shortcut
-  // on the right, the row fill on hover and focus, the focus ring on keyboard focus.
+{ // One menu row (docs/DESIGN.md, Menus): the right-click menu, the tile menu and the rail's menus are styled
+  // by the .vpe-mi rules only (ctxmenu_test and player_ui_tiles_test read the rows the real menus render): 13 px, a check column, the shortcut on
+  // the right, the row fill on hover and focus, the focus ring on keyboard focus.
   const RAIL = read('folder-rail.css');
   const row = merged(PLAYER, '.vpe-mi');
   assert.strictEqual(row.display, 'flex');
@@ -569,9 +569,6 @@ const anySelector = (css, test) => [...selectorsOf(css)].some(test);
     }
   }
   assert.deepStrictEqual(old, [], `menu rows styled outside .vpe-mi:\n${old.join('\n')}`);
-  for (const f of ['ctxmenu.js', 'player-ui-tiles.js']) {
-    assert.match(fs.readFileSync(path.join(MEDIA, f), 'utf8'), /\.menuItem\(/, `${f} builds its rows with VpeUi.menuItem`);
-  }
 }
 
 { // Type scale (docs/DESIGN.md, Type): 11 / 12 / 13 px. Outside it only: 9-10 px inside a badge or letter mark (and a
