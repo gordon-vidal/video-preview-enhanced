@@ -28,8 +28,18 @@ function splitSegments(command) {
   const segments = [];
   let cur = '';
   let quote = null;
+  let heredocEnd = null;
   for (let i = 0; i < command.length; i++) {
     const ch = command[i];
+    if (heredocEnd !== null) {
+      const nl = command.indexOf('\n', i);
+      const line = nl === -1 ? command.slice(i) : command.slice(i, nl);
+      cur += '\n' + line;
+      if (line.trim() === heredocEnd) heredocEnd = null;
+      if (nl === -1) break;
+      i = nl;
+      continue;
+    }
     if (quote) {
       if (ch === '\\' && quote === '"' && i + 1 < command.length) {
         cur += ch + command[++i];
@@ -44,7 +54,18 @@ function splitSegments(command) {
       cur += ch;
       continue;
     }
-    if (ch === ';' || ch === '\n' || ch === '|' || ch === '&') {
+    if (ch === '\n') {
+      // Keep heredoc body attached to its originating command so script lines are not parsed as shell commands.
+      const hm = cur.match(/<<-?\s*['"]?([A-Za-z_]\w*)['"]?/);
+      if (hm) {
+        heredocEnd = hm[1];
+        continue;
+      }
+      segments.push(cur);
+      cur = '';
+      continue;
+    }
+    if (ch === ';' || ch === '|' || ch === '&') {
       if ((ch === '&' && command[i + 1] === '&') || (ch === '|' && command[i + 1] === '|')) i++;
       segments.push(cur);
       cur = '';
@@ -66,8 +87,9 @@ function violation(command) {
     const prog = base(w[0]);
     const rest = w.slice(1).join(' ');
     if (prog === 'node') {
+      const isSyntaxCheck = w.slice(1).some((x) => x === '--check' || x === '-c');
       const script = w.slice(1).find((x) => !x.startsWith('-')) || '';
-      if (BARE_HOST_TEST.test(script)) return { bareTest: script };
+      if (!isSyntaxCheck && BARE_HOST_TEST.test(script)) return { bareTest: script };
     }
     if (prog === 'node' || prog === 'python' || prog === 'python3' || prog === 'py') {
       if (!/\bwebbrowser\b|\bopen\(\s*['"]https?:/i.test(rest)) continue;

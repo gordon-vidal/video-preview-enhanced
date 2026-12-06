@@ -1,6 +1,6 @@
 ---
 name: show-me
-description: Explain architectures, data flows, state transitions, or proposed changes visually using concise diagrams and focused HTML artifacts instead of walls of text. Use when explaining how a subsystem works, before implementing changes touching >2 files or a new UI surface, or when the user asks to visualize something.
+description: Explain architectures, data flows, state transitions, or proposed changes visually using concise diagrams and focused HTML artifacts instead of walls of text. Use when explaining how a subsystem works, before implementing changes touching more than 2 files or a new UI surface, or when the user asks to visualize something.
 metadata:
   internal: true
 ---
@@ -25,7 +25,7 @@ Keep labels consistent across sessions so diagrams are immediately comparable:
 ```text
 Extension Host (src/)
    ↕  typed postMessage (media/unified-contracts.d.ts)
-Webview Page & UI (media/player-ui.js, media/ui/PlayerBar.tsx, CSS)
+Webview Page & UI (ui/ Svelte 5, media/player-ui.js, CSS)
    ↕  pure state & selectors (media/player-state.js)
 Adapters (EngineAdapter / HostAdapter)
    ↕

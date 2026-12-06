@@ -17,6 +17,7 @@ LGPL) and an optional user-installed native ffmpeg. Works locally, in WSL and ov
 | `src/` | Extension host (Node, CommonJS); strict-TS sources in `src/ts/` compile to `src/<name>.js` (`npm run build:host`) |
 | `media/` | Webview viewer: `player-ui.js` UI controller, `player-state.js` pure state, `engine.js` |
 | `media/page/`, `media/session/`, `media/platform/`, `media/ui/` | Strict-TS page root (composition), session core, engine host seam, UI components (bundled to `media/dist/`) |
+| `ui/` | Svelte 5 UI package (ADR 0010) |
 | `media/libav-vpe/` | Prebuilt WebAssembly decoder (do not hand-edit; rebuilt from `build/libav/`) |
 | `test/` | Layers 1-2 (`host/`, `engine/`, `sim/` ...), layer 3 real VS Code (`vscode/`), clips in `media/` (Git LFS) |
 | `docs/` | User docs, `PRODUCT.md`, `DESIGN.md`, `TESTING.md`, `RELEASING.md`, `REVIEW.md`, `adr/` |
@@ -56,11 +57,13 @@ Never run bare `node test/host/...`, layer 4 or two VS Code runs at once.
 - **Make references viewable:** always link every file, ADR, or doc you mention as a clickable path, and quote
   short files or decisions inline when asking for sign-off.
 - **Code:** new and rewritten modules are strict TypeScript + OOP with explicit interfaces
-  ([ADR 0005](docs/adr/0005-typescript-oop-and-headless-session.md)); 2 spaces, LF, about 120 columns. Short-lived
+  ([ADR 0005](docs/adr/0005-typescript-oop-and-headless-session.md)); formatting follows `.editorconfig`. Short-lived
   child processes go through `ProcessRunner` (`src/ts/process-runner.ts`), never a bare `spawn`.
-- **Tooling & dependencies:** prefer battle-tested libraries and strict automated verifiers (compiler checks,
-  real-browser component tests) over hand-rolled equivalents whenever they eliminate drift and let agents verify
-  changes independently.
+- **Tooling & dependencies:** research what domain experts use first; prefer battle-tested libraries, off-the-shelf
+  tools, and strict automated verifiers (compiler checks, real-browser component tests) over hand-rolled equivalents
+  whenever they eliminate drift and let agents verify changes independently.
+- **Harness hygiene:** never edit `AGENTS.md` or skills mid-task during feature/bug work; log friction as a 1-line
+  note in `.private-context/harness-inbox.md` and consolidate periodically via the `harness-dream` skill.
 - **No comments, except traps:** a one-line note where a "simplification" would break (platform quirk, measured
   number, invariant) and JSDoc types in legacy JS. Decisions go in `docs/adr/`.
 - **Teardown:** anything a widget starts (listeners, timers, drags, pointer capture, open menus, animations, pending replies) must end itself when its own lifetime ends; test dispose mid-interaction with test/lib/teardown.js.
@@ -80,17 +83,4 @@ Never run bare `node test/host/...`, layer 4 or two VS Code runs at once.
 
 ## Skills
 
-Canonical location: `.agents/skills/<name>/SKILL.md` (mirrored to `.claude/skills/` via `node tools/sync-skills.js`, checked by `verify:fast`).
-
-| Task | Skill |
-|---|---|
-| Pick and run tests | `run-tests` |
-| A file plays badly | `reproduce-decode-bug` |
-| New container or codec | `add-format` |
-| Docs, README, numbers | `update-docs` |
-| Notices, banners, dialogs | `ui-notices` |
-| Player or Compare UI | `ui-mockup` |
-| Explain or plan visually | `show-me` |
-| Structural health, public surface | `arch-audit` |
-| Multi-agent / cross-provider work | `orchestrate` |
-| Prepare a release (never publish) | `release-checklist` |
+Canonical location: `.agents/skills/<name>/SKILL.md` (mirrored to `.claude/skills/` via `node tools/sync-skills.js`, checked by `verify:fast`). Skill triggers are read directly from each skill's frontmatter.
