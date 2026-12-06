@@ -83,6 +83,15 @@ module.exports = {
       },
     },
     {
+      name: 'views-session-types-only',
+      comment: 'media/ui/ views render the session and report intents: they import session modules as types only '
+        + '(type imports vanish from this graph), so session policy is never bundled twice. release.ts is the shared '
+        + 'teardown helper.',
+      severity: 'error',
+      from: { path: '^media/ui/' },
+      to: { path: '^media/session/', pathNot: '^media/session/release\\.ts$' },
+    },
+    {
       name: 'desktop-input-pure',
       comment: 'media/ui/input/ turns DOM events into sink calls (ADR 0005 item 4): no views, session, signals or host; '
         + 'only its own modules.',
