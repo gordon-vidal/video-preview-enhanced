@@ -77,9 +77,10 @@ function page(t, o = {}) {
   const dismissals = () => platform.state.load().dismissals || {};
   const key = (k, mods = {}) => doc.body.fire('keydown', { key: k, ...mods });
   const listed = () => session.chrome.value.notices.map((n) => `${n.priority} ${n.id}`);
+  const rev = (id) => session.chrome.value.notices.find((n) => n.id === id)?.revision;
   return {
     ...dom, view, ui, host, session, platform, picture, watch, fromHost, banner, live, posted, dismissals, key,
-    listed, runTimers, notices: () => ui().parts.notices,
+    listed, rev, runTimers, notices: () => ui().parts.notices,
   };
 }
 
@@ -179,7 +180,7 @@ test('banner buttons: host actions, Retry, the fullscreen answers; Esc and × gi
   assert.deepEqual(at(), [30, true], 'and plays on from where it stopped');
 });
 
-test('listed notices: by priority then age, replaced in place, × only when dismissible, actions to the host', (t) => {
+test('session boundary: listed notices by priority then age, replaced in place, × only when dismissible, actions to the host', (t) => {
   const p = page(t);
   const n = (id, priority, extra = {}) => ({ type: 'notice', notice: { id, priority, text: id, actions: [{ id: 'go', label: 'Go' }], ...extra } });
   p.session.receive(n('tip', 'info'));
@@ -193,9 +194,10 @@ test('listed notices: by priority then age, replaced in place, × only when dism
   assert.deepEqual(p.listed(), ['warning slow', 'info tip', 'info tip2', 'info odd'], 'a replaced one keeps its age');
   p.session.execute({ type: 'dismissNotice', id: 'slow' });
   assert.deepEqual(p.listed()[0], 'warning slow', 'not dismissible');
-  p.session.execute({ type: 'noticeAction', id: 'slow', actionId: 'go' });
+  const slow = p.rev('slow');
+  p.session.execute({ type: 'noticeAction', id: 'slow', actionId: 'go', revision: slow });
   assert.deepEqual(p.posted('action').pop(), { type: 'action', id: 'go', noticeId: 'slow' });
-  p.session.execute({ type: 'noticeAction', id: 'slow', actionId: 'go' });
+  p.session.execute({ type: 'noticeAction', id: 'slow', actionId: 'go', revision: slow });
   assert.equal(p.posted('action').length, 1, 'gone: a second press posts nothing');
   p.session.execute({ type: 'dismissNotice', id: 'tip' });
   p.session.receive({ type: 'hideNotice', id: 'odd' });
@@ -295,7 +297,7 @@ test('dispose with a notice shown, one waiting, a listed one and its timers pend
   old.onHostMessage({ type: 'slowPlayback', variant: 'skip' });
   p.session.dispose();
   p.session.receive({ type: 'notice', notice: { id: 'late', text: 'late', priority: 'info' } });
-  p.session.execute({ type: 'noticeAction', id: 'n', actionId: 'go' });
+  p.session.execute({ type: 'noticeAction', id: 'n', actionId: 'go', revision: 1 });
   assert.equal(p.host.log.length, before, 'no answer, action or save is posted on the way out');
   assert.deepEqual(p.platform.state.load(), saved, 'the end is not a dismissal');
   p.watch.assertClean('no listener or timer of the banner or the session is left');
@@ -354,8 +356,8 @@ test('malformed notices: an unknown kind or priority ranks lowest, a notice with
   event({ id: 'mixed', text: 'some actions are broken', priority: 'loud', actions: [null, { id: 'go' }, { id: 'ok', label: 'OK' }] });
   p.session.receive({ type: 'notice', notice: { text: 'a wire notice without an id' } });
   assert.deepEqual(p.session.chrome.value.notices, [
-    { id: 'bare', priority: 'info', text: 'only an id and a text', actions: [], dismissible: true },
-    { id: 'mixed', priority: 'info', text: 'some actions are broken', actions: [{ id: 'ok', label: 'OK' }], dismissible: true },
+    { id: 'bare', priority: 'info', text: 'only an id and a text', actions: [], dismissible: true, revision: 1 },
+    { id: 'mixed', priority: 'info', text: 'some actions are broken', actions: [{ id: 'ok', label: 'OK' }], dismissible: true, revision: 2 },
   ], 'no id or no text: dropped; no actions: none; × unless it says otherwise');
   p.session.execute({ type: 'noticeAction', id: 'mixed' });
   p.session.execute({ type: 'noticeAction', id: 'mixed', actionId: 7 });
@@ -393,7 +395,7 @@ test('a stale release or a newer attach ends only its own lease, even for the sa
   const mount = { onDismiss: () => {} };
   const a = center.attach(mount);
   const b = center.attach(mount);
-  assert.equal(a.live, false, 'the newer attach ends the older lease');
+  assert.equal(a.live.peek(), false, 'the newer attach ends the older lease');
   assert.equal(b.showClipRefusal({}), true);
   a.release();
   assert.equal(b.kind(), 'clipRefusal', 'the stale release leaves the newer banner');
@@ -401,10 +403,10 @@ test('a stale release or a newer attach ends only its own lease, even for the sa
   a.press({ label: 'Go', id: 'fullRes' });
   assert.deepEqual(sent, []);
   b.release();
-  assert.deepEqual([b.live, b.isOpen(), b.show({ text: 'late' })], [false, false, false]);
+  assert.deepEqual([b.live.peek(), b.isOpen(), b.show({ text: 'late' })], [false, false, false]);
   const c = center.attach(mount);
   center.dispose();
-  assert.deepEqual([c.live, c.show({ text: 'late' }), center.attach(mount).live], [false, false, false], 'the owner\'s end ends its lease');
+  assert.deepEqual([c.live.peek(), c.show({ text: 'late' }), center.attach(mount).live.peek()], [false, false, false], 'the owner\'s end ends its lease');
 });
 
 test('the session ending before the view revokes the banner: its buttons do nothing, its announcement is withdrawn', (t) => {
@@ -453,15 +455,15 @@ test('malformed notice parts: a size, a callback or a button of the wrong type i
   assert.equal(p.banner().kind, 'clipRefusal', 'a throwing callback still closes its notice; the next one shows');
 });
 
-test('listed notices: a late action of a replaced notice is ignored; nothing changes after the session ends', (t) => {
+test('session boundary: a late action of a replaced notice is ignored; nothing changes after the session ends', (t) => {
   const p = page(t);
   const list = (id, text, action) => p.session.receive({ type: 'notice', notice: { id, text, actions: [{ id: action, label: action }] } });
   list('n', 'first', 'first');
   list('n', 'second', 'second');
-  p.session.execute({ type: 'noticeAction', id: 'n', actionId: 'first' });
+  p.session.execute({ type: 'noticeAction', id: 'n', actionId: 'first', revision: p.rev('n') });
   assert.deepEqual(p.session.chrome.value.notices.map((x) => x.text), ['second'], 'the replacement stays');
   assert.deepEqual(p.posted('action'), [], 'and the old action is not posted');
-  p.session.execute({ type: 'noticeAction', id: 'n', actionId: 'second' });
+  p.session.execute({ type: 'noticeAction', id: 'n', actionId: 'second', revision: p.rev('n') });
   assert.deepEqual(p.posted('action'), [{ type: 'action', id: 'second', noticeId: 'n' }]);
   list('m', 'kept', 'go');
   const owner = p.session.notices;
@@ -486,4 +488,105 @@ test('kinds named like object members rank as unknown kinds and are never taken 
     close(p);
   }
   assert.deepEqual(p.dismissals(), {});
+});
+
+test('an ended lease writes no dismissals: a newer lease\'s saved choice survives the old view\'s late reply and final save', (t) => {
+  const p = page(t);
+  const save = (kind, d) => p.platform.state.saveNow({ ...p.platform.state.load(), dismissals: d });
+  const newer = p.session.notices.attach({ dismissals: {}, onDismiss: save });
+  newer.maybeShowReducedRes(LOSSY);
+  newer.closeByUser();
+  assert.deepEqual(p.dismissals(), { reducedRes: true });
+  p.fromHost({ type: 'hideSlowPlaybackNotice' });
+  assert.deepEqual(p.dismissals(), { reducedRes: true }, 'a late reply to the old view saves nothing');
+  p.view.unmount();
+  assert.deepEqual(p.dismissals(), { reducedRes: true }, 'nor does its final save');
+});
+
+test('session boundary: a late action of a replaced notice with the same action id is ignored', (t) => {
+  const p = page(t);
+  const list = (text) => p.session.receive({ type: 'notice', notice: { id: 'decoder', text, actions: [{ id: 'retry', label: 'Retry' }] } });
+  list('Retry A');
+  const shownA = p.session.chrome.value.notices[0];
+  list('Retry B');
+  p.session.execute({ type: 'noticeAction', id: 'decoder', actionId: 'retry', revision: shownA.revision });
+  assert.deepEqual(p.session.chrome.value.notices.map((x) => x.text), ['Retry B'], 'the replacement stays');
+  assert.deepEqual(p.posted('action'), []);
+  p.session.execute({ type: 'noticeAction', id: 'decoder', actionId: 'retry' });
+  assert.deepEqual(p.posted('action'), [], 'an action without the revision it was shown with is ignored');
+  p.session.execute({ type: 'noticeAction', id: 'decoder', actionId: 'retry', revision: p.session.chrome.value.notices[0].revision });
+  assert.deepEqual(p.posted('action'), [{ type: 'action', id: 'retry', noticeId: 'decoder' }]);
+  assert.deepEqual(p.listed(), []);
+});
+
+test('announcements: closing the banner cancels only its own; a replacement cancels the one it replaced', (t) => {
+  const p = page(t);
+  p.notices().show({ kind: 'error', text: 'Cannot decode' });
+  p.fromHost({ type: 'error', message: 'Cannot decode' });
+  p.notices().hide();
+  p.runTimers(50);
+  assert.equal(p.$('live').textContent, 'Cannot decode', 'the error screen still says it');
+  const q = page(t);
+  q.fromHost({ type: 'fullscreenConfirm', pending: true });
+  q.notices().show({ kind: 'fullscreen', text: '' });
+  q.session.dispose();
+  q.runTimers(50);
+  assert.equal(q.$('live').textContent, '', 'the replaced prompt is not read out');
+});
+
+test('a second lease and banner on the same #notice: the first banner lets go when its lease ends', (t) => {
+  const p = page(t);
+  const Ui = require('../../media/dist/webview-ui');
+  p.fromHost({ type: 'slowPlayback', variant: 'every' });
+  const second = p.session.notices.attach({ onDismiss() {} });
+  const life = new AbortController();
+  t.after(() => life.abort());
+  new Ui.NoticeBanner({ el: p.$('notice'), notices: second, returnFocus: () => p.$('play'), announce: () => {}, signal: life.signal });
+  second.show({ kind: 'info', text: 'Second' });
+  assert.equal(p.banner().text, 'Second');
+  p.view.unmount();
+  assert.deepEqual(p.banner(), { kind: 'info', text: 'Second', buttons: [] }, 'the old view\'s end leaves the new banner');
+  life.abort();
+  assert.equal(p.$('notice').hidden, true);
+  assert.equal(p.$('noticeText').textContent, '', 'and the page markup is back');
+});
+
+test('the shown notice is inert data: a kept button runs nothing once its lease ended', (t) => {
+  const p = page(t);
+  p.fromHost({ type: 'fullscreenConfirm', pending: true });
+  const shown = p.notices().current.peek();
+  p.session.dispose();
+  assert.equal(typeof shown.action.run, 'undefined');
+  assert.equal(typeof shown.onClose, 'undefined');
+  p.notices().press(shown.action);
+  assert.deepEqual(p.posted('fullscreenAnswer'), []);
+});
+
+test('a closing button closes only its own notice, even when its action answers at once', (t) => {
+  const p = page(t);
+  p.notices().show({ kind: 'info', key: 'tip', text: 'a tip' });
+  p.fromHost({ type: 'fullscreenConfirm', pending: true });
+  assert.equal(p.banner().kind, 'fullscreen');
+  p.$('noticeSettings').click();
+  assert.deepEqual(p.posted('fullscreenAnswer'), [{ type: 'fullscreenAnswer', answer: 'once' }]);
+  assert.equal(p.banner() && p.banner().text, 'a tip', 'the host closed the prompt at once; the tip behind it stays');
+});
+
+test('malformed buttons and mounts: a blank label is no button, a mount without onDismiss saves nothing', (t) => {
+  const p = page(t);
+  p.notices().show({ text: 'blank', action: { label: '', id: 'setupFfmpeg' }, settings: { label: '  ', id: 'x' } });
+  assert.deepEqual(p.banner().buttons, []);
+  const lease = p.session.notices.attach({ onDismiss: true, dismissals: 'no' });
+  assert.equal(lease.maybeShowReducedRes(LOSSY), true);
+  assert.doesNotThrow(() => lease.closeByUser());
+  assert.deepEqual(lease.getDismissals(), { reducedRes: true });
+});
+
+test('page route (today): host notice and hideNotice messages reach the view, not the session\'s list', (t) => {
+  const p = page(t);
+  p.fromHost({ type: 'notice', notice: { id: 'n', text: 'via the page route', priority: 'info' } });
+  assert.deepEqual(p.listed(), []);
+  p.session.receive({ type: 'notice', notice: { id: 'n', text: 'at the session boundary', priority: 'info' } });
+  p.fromHost({ type: 'hideNotice', id: 'n' });
+  assert.deepEqual(p.listed(), ['info n']);
 });

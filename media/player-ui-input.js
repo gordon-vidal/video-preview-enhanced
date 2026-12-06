@@ -49,18 +49,16 @@
    */
   function createLiveAnnouncer({ liveEl, win, delayMs = 50 }) {
     let timer = 0;
-    let waiting = '';
-    const clear = () => { if (timer) win.clearTimeout(timer); timer = 0; waiting = ''; };
+    const clear = () => { if (timer) win.clearTimeout(timer); timer = 0; };
     return {
-      announce(/** @type {string} */ text) {
-        if (!liveEl || !text) return;
+      /** Cancels this announcement only, while it still waits. @param {string} text @returns {() => void} */
+      announce(text) {
+        if (!liveEl || !text) return () => {};
         liveEl.textContent = '';
         clear();
-        waiting = text;
-        timer = win.setTimeout(() => { timer = 0; waiting = ''; liveEl.textContent = text; }, delayMs);
+        const mine = timer = win.setTimeout(() => { timer = 0; liveEl.textContent = text; }, delayMs);
+        return () => { if (timer === mine) clear(); };
       },
-      /** The text is no longer true: not read out when it still waits. @param {string} text */
-      withdraw(text) { if (timer && waiting === text) clear(); },
       dispose: clear,
     };
   }

@@ -202,7 +202,10 @@ export interface LayoutView {
   readonly picture: PictureView;
 }
 
-export interface NoticeView extends NoticeSpec {}
+export interface NoticeView extends NoticeSpec {
+  /** Bumped by every replacement: an action names the one it was shown with. */
+  readonly revision: number;
+}
 
 export interface ToastView {
   readonly id: number;
@@ -308,7 +311,7 @@ export type ChromeCommand =
   | { readonly type: 'toggleShortcuts' }
   | { readonly type: 'closeOverlay' }
   | { readonly type: 'dismissNotice'; readonly id: string }
-  | { readonly type: 'noticeAction'; readonly id: string; readonly actionId: string }
+  | { readonly type: 'noticeAction'; readonly id: string; readonly actionId: string; readonly revision: number }
   | { readonly type: 'showToast'; readonly text: string; readonly ms?: number }
   | { readonly type: 'dismissToast' }
   | { readonly type: 'toggleRail' }
@@ -340,7 +343,6 @@ export type HostCommand =
   | { readonly type: 'transcodePref'; readonly mode: TranscodeMode }
   | { readonly type: 'setupFfmpeg' }
   | { readonly type: 'copyText'; readonly text: string }
-  /** A notice button: a listed notice names its id, the banner's when-slow choice its value. */
   | { readonly type: 'noticeAction'; readonly actionId: string; readonly noticeId?: string; readonly value?: string }
   | { readonly type: 'position'; readonly clipId: ClipId; readonly seconds: number; readonly duration: number };
 

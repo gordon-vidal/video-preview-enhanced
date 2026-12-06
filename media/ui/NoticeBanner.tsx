@@ -1,12 +1,12 @@
 import { effect, type ReadonlySignal } from '@preact/signals';
-import type { NoticeButton } from '../session/NoticeTexts';
-import type { PageNotice } from '../session/NoticeCenter';
+import type { ShownButton, ShownNotice } from '../session/NoticeCenter';
 import { PageIsland } from './PageIsland';
 
-/** What the banner needs of media/session/NoticeCenter.ts. */
+/** What the banner needs of a lease of media/session/NoticeCenter.ts. */
 export interface NoticeSource {
-  readonly current: ReadonlySignal<PageNotice | null>;
-  press(button: NoticeButton): void;
+  readonly current: ReadonlySignal<ShownNotice | null>;
+  readonly live: ReadonlySignal<boolean>;
+  press(button: ShownButton): void;
   closeByUser(): boolean;
 }
 
@@ -16,9 +16,8 @@ export interface NoticeBannerOptions {
   readonly notices: NoticeSource;
   /** Where focus goes when the banner closes with focus inside it, or by Esc. */
   readonly returnFocus: () => HTMLElement | null;
-  readonly announce: (text: string) => void;
-  /** A closed notice whose announcement is still waiting is not read out. */
-  readonly withdraw?: (text: string) => void;
+  /** May give back a cancel for this one announcement. */
+  readonly announce: (text: string) => (() => void) | void;
   readonly signal: AbortSignal;
 }
 
@@ -27,7 +26,7 @@ export const CARD_SWALLOW = ['click', 'dblclick', 'pointerdown', 'pointerup', 'm
 /** player.css moves #toast clear of the banner by this class and the --notice-bottom edge. */
 export const NOTICE_OPEN_CLASS = 'notice-open';
 
-function NoticeButtonView(p: { id: string; cls: string; name: string; button: NoticeButton | null | undefined; press: (b: NoticeButton) => void }) {
+function NoticeButtonView(p: { id: string; cls: string; name: string; button: ShownButton | null; press: (b: ShownButton) => void }) {
   const b = p.button;
   return (
     <button
@@ -36,7 +35,7 @@ function NoticeButtonView(p: { id: string; cls: string; name: string; button: No
       class={p.cls}
       hidden={!b}
       title={b?.title ?? ''}
-      aria-label={b?.label ? undefined : p.name}
+      aria-label={b ? undefined : p.name}
       onClick={b ? () => p.press(b) : undefined}
     >
       {b?.label ?? ''}
@@ -44,7 +43,7 @@ function NoticeButtonView(p: { id: string; cls: string; name: string; button: No
   );
 }
 
-function NoticeView(p: { notice: PageNotice; press: (b: NoticeButton) => void; dismiss: () => void }) {
+function NoticeView(p: { notice: ShownNotice; press: (b: ShownButton) => void; dismiss: () => void }) {
   const n = p.notice;
   return (
     <>
@@ -57,44 +56,52 @@ function NoticeView(p: { notice: PageNotice; press: (b: NoticeButton) => void; d
   );
 }
 
-/** The in-player notice banner (docs/DESIGN.md "Notice"): it shows what NoticeCenter puts first. */
+/** The in-player notice banner (docs/DESIGN.md "Notice"): it shows what its lease puts first and ends with the lease. */
 export class NoticeBanner {
   private readonly island: PageIsland;
   private readonly stage: HTMLElement | null;
+  private readonly life = new AbortController();
+  private ended = false;
   private resize: ResizeObserver | null = null;
   private refocus = false;
-  private shown: PageNotice | null = null;
+  private shown: ShownNotice | null = null;
+  private unsay: (() => void) | null = null;
   private stop: (() => void) | null = null;
 
   constructor(private readonly o: NoticeBannerOptions) {
     this.island = new PageIsland(o.el);
     this.stage = o.el.parentElement;
-    if (o.signal.aborted) return;
-    for (const type of CARD_SWALLOW) o.el.addEventListener(type, (e) => e.stopPropagation(), { signal: o.signal });
-    this.stop = effect(() => this.update(o.notices.current.value));
-    o.signal.addEventListener('abort', () => this.end(), { once: true });
+    if (o.signal.aborted || !o.notices.live.peek()) { this.end(); return; }
+    o.signal.addEventListener('abort', () => this.end(), { once: true, signal: this.life.signal });
+    for (const type of CARD_SWALLOW) o.el.addEventListener(type, (e) => e.stopPropagation(), { signal: this.life.signal });
+    this.stop = effect(() => {
+      // The lease ends before its notice clears: let go of #notice then, ahead of the next mount's banner.
+      if (o.notices.live.value) this.update(o.notices.current.value);
+      else this.end();
+    });
   }
 
-  /** × and Esc: focus goes back to Play even when it was elsewhere. */
   handleEscape(): boolean {
-    if (this.o.signal.aborted || !this.shown) return false;
+    if (this.life.signal.aborted || !this.shown) return false;
     this.refocus = true;
     try { return this.o.notices.closeByUser(); } finally { this.refocus = false; }
   }
 
-  private update(n: PageNotice | null): void {
+  private update(n: ShownNotice | null): void {
     const prev = this.shown;
     this.shown = n;
+    this.unsay?.();
+    this.unsay = null;
     if (!n) {
       if (!prev) return;
       const back = this.refocus || this.o.el.contains(this.o.el.ownerDocument.activeElement);
-      this.o.withdraw?.(prev.text);
       this.setOpen(false);
       if (back) this.o.returnFocus()?.focus();
       return;
     }
-    this.island.render(<NoticeView notice={n} press={(b) => this.live() && this.o.notices.press(b)} dismiss={() => this.live() && this.o.notices.closeByUser()} />);
-    this.o.announce(n.text);
+    this.island.render(<NoticeView notice={n} press={(b) => this.active() && this.o.notices.press(b)} dismiss={() => this.active() && this.o.notices.closeByUser()} />);
+    const unsay = this.o.announce(n.text);
+    this.unsay = typeof unsay === 'function' ? unsay : null;
     this.o.el.dataset['kind'] = n.kind || '';
     this.setOpen(true);
   }
@@ -125,12 +132,17 @@ export class NoticeBanner {
     if (typeof h === 'number' && h > 0) this.stage.style.setProperty('--notice-bottom', `${(el.offsetTop || 0) + h}px`);
   }
 
-  /** A detached button (after the mount's end) still fires: it does nothing. */
-  private live(): boolean { return !this.o.signal.aborted; }
+  /** A detached button (after the banner's end) still fires: it does nothing. */
+  private active(): boolean { return !this.life.signal.aborted; }
 
   private end(): void {
+    if (this.ended) return;
+    this.ended = true;
+    this.life.abort();
     this.stop?.();
     this.stop = null;
+    this.unsay?.();
+    this.unsay = null;
     if (this.shown) this.setOpen(false);
     this.shown = null;
     this.island.dispose();

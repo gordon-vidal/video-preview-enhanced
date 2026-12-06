@@ -303,7 +303,7 @@ export class SessionController implements ISessionController {
       case 'closeOverlay': this.ui.closeOverlay(); return;
       case 'escape': this.ui.escape(); return;
       case 'dismissNotice': this.notices.dismiss(cmd.id); return;
-      case 'noticeAction': this.notices.act(cmd.id, cmd.actionId); return;
+      case 'noticeAction': this.notices.act(cmd.id, cmd.actionId, cmd.revision); return;
       case 'showToast': this.toast(cmd.text, cmd.ms); return;
       case 'dismissToast': this.ui.toasts.dismiss(); return;
       case 'toggleRail': if (this.available.folderRail) this.ui.setRailOpen(!this.ui.railOpen.peek()); return;

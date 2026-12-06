@@ -55,7 +55,7 @@ export type { FolderColumn, FolderEntry, FolderEntryKind, FolderMeta } from './F
 export { NoticeCenter, NOTICE_PRIORITY, shouldSuppressToast } from './NoticeCenter';
 export type {
   INoticeCenter, INoticeLease, NoticeCenterDeps, NoticeDismissals, NoticeMount, PageNotice, PageNoticeKind,
-  PictureNoticeInfo, PlaybackNoticeContext, SlowNoticeRequest,
+  PictureNoticeInfo, PlaybackNoticeContext, ShownButton, ShownNotice, SlowNoticeRequest,
 } from './NoticeCenter';
 export { clipRefusalNotice, reducedResNotice, slowNotice } from './NoticeTexts';
 export type { NoticeButton, NoticeContent, PictureFacts, SlowNoticeContent, SlowVariant } from './NoticeTexts';

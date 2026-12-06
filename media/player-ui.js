@@ -1649,7 +1649,8 @@
       const t = tab();
       return {
         ...pagePlatform.state.load(), ...playbackPrefsNow(), clipId: clockOf(t), time: t.frame / fps(),
-        dismissals: notices ? notices.getDismissals() : saved.dismissals || {},
+        // An ended lease no longer knows the stored choices: the newer mount's stay as they are.
+        ...(!notices ? { dismissals: saved.dismissals || {} } : notices.live.peek() ? { dismissals: notices.getDismissals() } : {}),
         subs: subs ? subs.saved() : saved.subs,
       };
     };
@@ -1674,8 +1675,8 @@
       const pageNotices = notices = session.notices.attach({ dismissals: saved.dismissals, onDismiss: () => persist() });
       own(() => pageNotices.release());
       noticeBanner = new UI.NoticeBanner({
-        el: noticeEl, notices: pageNotices, returnFocus: () => bar.el.play, announce, signal,
-        withdraw: (/** @type {string} */ t) => { if (live) live.withdraw(t); },
+        el: noticeEl, notices: pageNotices, returnFocus: () => bar.el.play, signal,
+        announce: (/** @type {string} */ t) => (live ? live.announce(t) : announce(t)),
       });
     }
     const calloutEl = $('capCallout');
@@ -2340,6 +2341,7 @@
       }
       if (msg.type === 'setVisible') { if (vis) vis.setVisible(msg.visible !== false, msg.active !== false); return; }
       if (msg.type === 'hideReducedResNotice' || msg.type === 'hideSlowPlaybackNotice') {
+        if (notices && !notices.live.peek()) return;
         const kind = msg.type === 'hideReducedResNotice' ? 'reducedRes' : 'slowPlayback';
         if (notices) { notices.setDismissals({ ...notices.getDismissals(), [kind]: true }); notices.hide(kind); }
         persist();
