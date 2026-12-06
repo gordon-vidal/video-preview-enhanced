@@ -67,18 +67,20 @@ const notice = { requiredApi: '13.1', foundApi: '13.0', minDriver: '610.00' };
 // ---- what each choice does, and once per ffmpeg and driver ----
 function make({ store = memoryStore(), remote } = {}) {
   const fake = fakeNoticePort();
+  const current = { tools: { ffmpeg: '/x/ffmpeg', ffprobe: '/x/ffprobe', version: '8.1' } };
   const calls = { setup: [], opened: 0 };
   const logs = [];
   const spec = new dn.DriverNotice({
     store, log: (line) => logs.push(line), now: () => 7,
     host: () => new HostContext({ remoteName: remote, platform: 'linux', arch: 'x64', hostname: 'gpu-box' }),
     setupFfmpeg: async (facts) => { calls.setup.push(facts); },
+    currentTools: () => current.tools,
     openDriverPage: async () => { calls.opened++; },
   });
   const coordinator = new NoticeCoordinator(fake.port, (line) => logs.push(line), fake.clock);
   const tools = { ffmpeg: '/x/ffmpeg', version: '8.1' };
   const ask = (driver = '581.15', facts = notice) => coordinator.request(spec.request(tools, facts, driver, false));
-  return { ...fake, coordinator, ask, store, calls, logs };
+  return { ...fake, coordinator, ask, store, calls, logs, current };
 }
 
 (async () => {
@@ -136,6 +138,47 @@ function make({ store = memoryStore(), remote } = {}) {
     assert.ok(t.shown[0].text.startsWith('GPU video encoding (NVENC) isn\'t available on gpu-box:'), 'remote: names the host');
     t.shown[0].answer(undefined);
     await asking;
+  }
+  {
+    // Queued behind the setup list, which downloaded a matching build: the notice about the old ffmpeg expires.
+    for (const [what, next] of [
+      ['another ffmpeg', { ffmpeg: '/managed/ffmpeg', ffprobe: '/managed/ffprobe', version: '8.1' }],
+      ['another version at the same path', { ffmpeg: '/x/ffmpeg', ffprobe: '/x/ffprobe', version: '8.2' }],
+      ['no ffmpeg any more', null],
+    ]) {
+      const t = make();
+      const hold = t.coordinator.hold('ffmpeg setup', { budgeted: false });
+      const asking = t.ask();
+      await settle();
+      t.current.tools = next;
+      hold.dispose();
+      assert.deepStrictEqual(await asking, { state: 'expired', why: 'ffmpeg changed' }, what);
+      assert.strictEqual(t.shown.length, 0, what);
+      assert.strictEqual(t.store.map.get(dn.DRIVER_NOTICE_KEY), undefined, `${what}: nothing stored`);
+    }
+    const searching = make();
+    const hold = searching.coordinator.hold('ffmpeg setup', { budgeted: false });
+    const asking = searching.ask();
+    searching.current.tools = undefined;
+    hold.dispose();
+    await settle();
+    assert.strictEqual(searching.shown.length, 1, 'still looking: no reason to drop it');
+    searching.shown[0].answer(undefined);
+    await asking;
+  }
+  {
+    // Answered from the notification centre after ffmpeg changed: stored when shown, no setup for the old ffmpeg.
+    for (const label of ['Set up matching ffmpeg', 'Update NVIDIA driver']) {
+      const t = make();
+      const asking = t.ask();
+      await settle();
+      t.current.tools = { ffmpeg: '/managed/ffmpeg', ffprobe: '/managed/ffprobe', version: '8.1' };
+      t.shown[0].answer(label);
+      assert.strictEqual((await asking).state, 'answered');
+      assert.deepStrictEqual([t.calls.setup.length, t.calls.opened], [0, 0], label);
+      assert.ok(t.logs.some((l) => l.includes('after it stopped applying (ffmpeg changed)')), label);
+      assert.deepStrictEqual(Object.keys(t.store.map.get(dn.DRIVER_NOTICE_KEY)), ['/x/ffmpeg|8.1|581.15']);
+    }
   }
   finish('driver_notice_test: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

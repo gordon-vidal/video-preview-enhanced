@@ -56,6 +56,8 @@ export interface DriverTools {
 export interface DriverNoticeDeps {
   readonly store: AnswerStore;
   host(): HostContext;
+  /** The ffmpeg in use now: null when there is none, undefined while still looking. */
+  currentTools(): DriverTools | null | undefined;
   setupFfmpeg(notice: NvencDriverFacts): Promise<unknown>;
   openDriverPage(): PromiseLike<unknown>;
   log(line: string): void;
@@ -77,17 +79,25 @@ export class DriverNotice {
     const model = driverNotice({
       notice: facts, installedDriver: nvidiaDriver, host: here.kind === 'remote' ? here.label : null, otherGpuEncoder,
     });
+    let shown = false;
     return {
       name: 'NVENC driver notice', kind: 'nvencDriver', key: `nvencDriver:${seenKey}`, priority: 'problem', reask: 'once',
-      eligible: () => (this.seen()[seenKey] ? 'shown for this ffmpeg and driver' : true),
+      eligible: () => {
+        if (!shown && this.seen()[seenKey]) return 'shown for this ffmpeg and driver';
+        const now = this.deps.currentTools();
+        if (now === undefined) return true;
+        return now && now.ffmpeg === tools.ffmpeg && (now.version || '') === (tools.version || '') ? true : 'ffmpeg changed';
+      },
       render: () => model,
       shown: () => {
+        shown = true;
         void Promise.resolve(this.deps.store.update(DRIVER_NOTICE_KEY, { ...this.seen(), [seenKey]: this.now() }))
           .then(undefined, () => {});
         const api = facts.requiredApi && facts.foundApi ? ` (NVENC API ${facts.requiredApi} vs ${facts.foundApi})` : '';
         this.deps.log(`[live transcode] ${model.text}${api}`);
       },
-      answered: async (answer) => {
+      answered: async (answer, { stillApplies }) => {
+        if (!stillApplies) return answer === 'closed' ? null : answer;
         if (answer === 'setup') await this.deps.setupFfmpeg(facts);
         else if (answer === 'driver') await this.deps.openDriverPage();
         return answer === 'closed' ? null : answer;

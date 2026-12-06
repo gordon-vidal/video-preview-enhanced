@@ -831,6 +831,10 @@ function activate(context) {
   });
   driverNotice = new DriverNotice({
     store: globalState, host, log,
+    currentTools: () => {
+      const s = locator.state;
+      return s.kind === 'found' ? s.tools : s.kind === 'missing' ? null : undefined;
+    },
     setupFfmpeg: (notice) => setupFfmpeg({ driverNotice: notice }),
     openDriverPage: () => vscode.env.openExternal(vscode.Uri.parse(DRIVER_PAGE)),
   });

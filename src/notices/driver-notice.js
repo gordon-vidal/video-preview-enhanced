@@ -63,21 +63,29 @@ class DriverNotice {
       host: here.kind === "remote" ? here.label : null,
       otherGpuEncoder
     });
+    let shown = false;
     return {
       name: "NVENC driver notice",
       kind: "nvencDriver",
       key: `nvencDriver:${seenKey}`,
       priority: "problem",
       reask: "once",
-      eligible: () => this.seen()[seenKey] ? "shown for this ffmpeg and driver" : true,
+      eligible: () => {
+        if (!shown && this.seen()[seenKey]) return "shown for this ffmpeg and driver";
+        const now = this.deps.currentTools();
+        if (now === void 0) return true;
+        return now && now.ffmpeg === tools.ffmpeg && (now.version || "") === (tools.version || "") ? true : "ffmpeg changed";
+      },
       render: () => model,
       shown: () => {
+        shown = true;
         void Promise.resolve(this.deps.store.update(DRIVER_NOTICE_KEY, { ...this.seen(), [seenKey]: this.now() })).then(void 0, () => {
         });
         const api = facts.requiredApi && facts.foundApi ? ` (NVENC API ${facts.requiredApi} vs ${facts.foundApi})` : "";
         this.deps.log(`[live transcode] ${model.text}${api}`);
       },
-      answered: async (answer) => {
+      answered: async (answer, { stillApplies }) => {
+        if (!stillApplies) return answer === "closed" ? null : answer;
         if (answer === "setup") await this.deps.setupFfmpeg(facts);
         else if (answer === "driver") await this.deps.openDriverPage();
         return answer === "closed" ? null : answer;
