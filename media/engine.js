@@ -1,4 +1,4 @@
-/* global VpeCodecUtils, VpeDecoderBoot, ThumbService, FrameStream, VpeHdr, VpePlatform, VpeGlRenderer, VpePacketCache */
+/* global VpeCodecUtils, VpeDecoderBoot, ThumbService, FrameStream, VpeHdr, VpePlatform, VpeGlRenderer, VpeEngine */
 // @ts-check
 'use strict';
 
@@ -30,6 +30,8 @@ function createEngine(env) {
     };
   };
   const { bootDecoder, preload, takePreload, dropPreload } = VpeDecoderBoot.create(env);
+  // The transcode is encoded with -bf 0; Direct Stream (lossy false) copies the source's B-frames.
+  const packetOrder = (transcode) => (transcode && transcode.lossy === true ? 'monotonic' : 'unknown');
   const FILL_SPAN_S = 2;
   const FILL_AHEAD_S = 1.5;
   const FILL_CHECK_MS = 250;
@@ -214,6 +216,7 @@ function createEngine(env) {
           if (this.info && m.transcode) {
             this.info.transcode = m.transcode;
             if (m.transcode.lossy !== undefined) this.nativeLossy = !!m.transcode.lossy;
+            if (this.packetCache && m.transcode.lossy !== undefined) this.packetCache.setOrder(packetOrder(m.transcode));
             env.onMeta(this);
           }
           break;
@@ -329,8 +332,8 @@ function createEngine(env) {
         this.meta.label = `${s.sourceCodec} ${s.sourcePixFmt} ${s.sourceWidth}×${s.sourceHeight} · streamed from the remote host as H.264, decoded by WebCodecs`;
         this.nativeLossy = !(info.transcode && info.transcode.lossy === false);
         this.remoteStream = true;
-        if (typeof VpePacketCache !== 'undefined' && !(this.cfg.packetCacheMB === 0)) {
-          this.packetCache = VpePacketCache.create({ cap: (this.cfg.packetCacheMB || 64) * 1e6 });
+        if (typeof VpeEngine !== 'undefined' && !(this.cfg.packetCacheMB === 0)) {
+          this.packetCache = new VpeEngine.PacketCache({ cap: (this.cfg.packetCacheMB || 64) * 1e6, order: packetOrder(info.transcode) });
         }
         if (this.playing) this.worker.postMessage({ type: 'playback', playing: true });
       }
@@ -729,7 +732,7 @@ function createEngine(env) {
           } catch (e) { log(`audio decode: ${e.message}`); }
         } else if (it.kind === 's16') {
           if (this.audioKeepUntil !== undefined && it.t < this.audioKeepUntil - 1e-4) {
-            const cut = typeof VpePacketCache !== 'undefined' ? VpePacketCache.trimSound(it, this.audioKeepUntil) : null;
+            const cut = typeof VpeEngine !== 'undefined' ? VpeEngine.trimSound(it, this.audioKeepUntil) : null;
             if (!cut) continue;
             it = cut;
           }
@@ -1862,18 +1865,17 @@ function createEngine(env) {
     seekFromPackets(t) {
       const cache = this.packetCache;
       if (!cache || this.vmode !== 'webcodecs' || !this.vdec || this.vdec.state !== 'configured') return false;
-      const hit = cache.find(t);
-      if (!hit) return false;
+      const plan = cache.find(t);
+      if (!plan) return false;
       const gen = this.gen;
-      const ahead = cache.after(hit.keyT, hit.frameT);
       this.localGen = gen;
       this.requesting = false;
-      this.seekTarget = this.pauseT = hit.frameT;
-      this.anchor(hit.frameT);
-      const packets = hit.packets.concat(ahead).map((p) => ({ kind: 'packet', ...p }));
+      this.seekTarget = this.pauseT = plan.frameT;
+      this.anchor(plan.frameT);
+      const packets = plan.prefix.concat(plan.continuation).map((p) => ({ kind: 'packet', ...p }));
       const bytes = packets.reduce((n, p) => n + p.data.byteLength, 0);
-      log(`seek to ${this.rel(hit.frameT).toFixed(3)} s from the page's packets: ${hit.packets.length} to the target + ${ahead.length} after, `
-        + `${(bytes / 1024).toFixed(0)} KiB, keyframe ${this.rel(hit.keyT).toFixed(3)} s, nothing sent over the link`);
+      log(`seek to ${this.rel(plan.frameT).toFixed(3)} s from the page's packets: ${plan.prefix.length} to the target + ${plan.continuation.length} after, `
+        + `${(bytes / 1024).toFixed(0)} KiB, keyframe ${this.rel(plan.keyT).toFixed(3)} s, nothing sent over the link`);
       queueMicrotask(() => {
         if (this.disposed || this.gen !== gen) return;
         this.onBatch({ gen, video: packets, audio: [], local: true });
@@ -2141,10 +2143,10 @@ function createEngine(env) {
     packetsHeld(t) {
       const cache = this.packetCache;
       if (!cache || this.vmode !== 'webcodecs') return null;
-      const hit = cache.find(t);
-      if (!hit) return null;
-      const packets = hit.packets.concat(cache.after(hit.keyT, hit.frameT));
-      return { keyT: hit.keyT, lastT: packets[packets.length - 1].t, enc: hit.enc, packets: packets.map((p) => ({ kind: 'packet', ...p })) };
+      const plan = cache.find(t);
+      if (!plan) return null;
+      const packets = plan.prefix.concat(plan.continuation);
+      return { keyT: plan.keyT, lastT: packets[packets.length - 1].t, enc: plan.enc, packets: packets.map((p) => ({ kind: 'packet', ...p })) };
     }
 
     takeHeld(m) {

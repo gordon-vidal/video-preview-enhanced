@@ -30,7 +30,7 @@ const UNIFIED_CSS = ['tokens-vscode.css', 'player.css', 'compare.css', 'folder-r
 
 // Load order matters: each script reads globals the ones before it define.
 const UNIFIED_SCRIPTS = [
-  'membudget.js', 'timestretch.js', 'pool.js', 'framestream.js', 'hdr.js', 'dist/platform-core.js', 'packet-cache.js',
+  'membudget.js', 'timestretch.js', 'pool.js', 'framestream.js', 'hdr.js', 'dist/platform-core.js', 'dist/engine-core.js',
   'dist/playback-core.js', 'thumbs.js', 'gl-renderer.js', 'codec-utils.js', 'decoder-boot.js', 'engine.js', 'picture.js', 'inspect.js',
   'scopes.js', 'exactframe.js', 'xray.js', 'modes.js',
   'range-drag.js', 'timefmt.js', 'abloop.js', 'autoplay.js',

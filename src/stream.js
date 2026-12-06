@@ -36,7 +36,7 @@ const PAUSED_GOP_S = 0.5;
 const MAX_FILLS = 2;
 const FILL_PIECE_BYTES = 96 * 1024;
 let fillsRunning = 0;
-// Same frame times from two encodes have different reference pictures (skipHeld, media/packet-cache.js).
+// Same frame times from two encodes have different reference pictures (skipHeld, media/engine/packet-cache.ts).
 let encodeSeq = 0;
 const SHARP_PIECE_BYTES = 96 * 1024;
 const FAST_FIRST_SHARE = 0.25;

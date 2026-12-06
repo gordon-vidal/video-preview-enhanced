@@ -49,6 +49,7 @@ module.exports = [
     files: [
       'src/ts/**/*.ts',
       'media/page/**/*.ts',
+      'media/engine/**/*.ts',
       'media/platform/**/*.ts',
       'media/playback/**/*.ts',
       'media/session/**/*.ts',
@@ -62,6 +63,7 @@ module.exports = [
         project: [
           './tsconfig.host.json',
           './tsconfig.page.json',
+          './tsconfig.engine.json',
           './tsconfig.platform.json',
           './tsconfig.playback.json',
           './tsconfig.session.json',

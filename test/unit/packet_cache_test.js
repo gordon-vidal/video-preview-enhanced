@@ -1,9 +1,17 @@
 'use strict';
-// media/packet-cache.js: the H.264 packets a remote Live transcode page keeps for paused seeks and steps back.
+// media/engine/packet-cache.ts: the H.264 packets a remote Live transcode page keeps for paused seeks and steps back.
+// find() answers with one ReplayPlan: prefix (to the picture landed on) + continuation, from one GOP copy.
 
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
-const { create, trimSound } = require('../../media/packet-cache');
+const { PacketCache, trimSound } = require('../../media/dist/engine-core');
+
+/** The Live transcode (-bf 0): what arrived of an open GOP are its frames so far. */
+const create = (o = {}) => new PacketCache({ order: 'monotonic', ...o });
+/** Direct Stream (the source's own packets, B-frames possible). */
+const direct = (o = {}) => new PacketCache({ order: 'unknown', ...o });
+const frames = (ps) => ps.map((p) => Math.round(p.t * FPS));
+const all = (plan) => [...plan.prefix, ...plan.continuation];
 
 const FPS = 15;
 const at = (i) => i / FPS;
@@ -26,9 +34,9 @@ test('a step back into a received GOP is served from the packets, from its keyfr
   assert.ok(hit);
   assert.equal(hit.keyT, at(30));
   assert.equal(hit.frameT, at(49));
-  assert.equal(hit.packets.length, 20); // 30..49
-  assert.equal(hit.packets[0].key, true);
-  assert.deepEqual(c.after(hit.keyT, hit.frameT).map((p) => Math.round(p.t * FPS)), [50, 51, 52, 53, 54, 55, 56, 57, 58, 59]);
+  assert.equal(hit.prefix.length, 20); // 30..49
+  assert.equal(hit.prefix[0].key, true);
+  assert.deepEqual(frames(hit.continuation), [50, 51, 52, 53, 54, 55, 56, 57, 58, 59]);
 });
 
 test("a step back from a GOP's keyframe lands on the previous GOP's last frame", () => {
@@ -48,7 +56,7 @@ test('an exact frame time lands on that frame', () => {
   const c = create();
   read(c, 1, 0, 60);
   assert.equal(c.find(at(12)).frameT, at(12));
-  assert.equal(c.find(at(0)).packets.length, 1);
+  assert.equal(c.find(at(0)).prefix.length, 1);
 });
 
 test('nothing past the last packet received: the host is asked (no guessing at frames not seen)', () => {
@@ -99,8 +107,8 @@ test('a read of a held GOP cut off part way keeps the whole older copy for the f
   assert.ok(hit, 'a frame past the cut-off read is still held');
   assert.equal(hit.keyT, at(30));
   assert.equal(hit.frameT, at(40));
-  assert.equal(c.after(hit.keyT, hit.frameT).length, 19); // 41..59, from the same copy
-  assert.equal(c.find(at(32)).packets.length, 3);
+  assert.equal(hit.continuation.length, 19); // 41..59, from the same copy
+  assert.equal(c.find(at(32)).prefix.length, 3);
   // Once the new copy reaches as far, it replaces the old one.
   read(c, 3, 30, 60);
   assert.equal(c.stats().gops, 2);
@@ -137,7 +145,7 @@ test('packets without a time end the run (no PTS: frame times would be guesses)'
 });
 
 test('B-frames (decode order is not frame order, a Direct Stream copy): the GOP is not kept, the host is asked', () => {
-  const c = create();
+  const c = direct();
   // I0 P3 B1 B2 P6 B4 B5: frame 2 needs P3 too, "the packets up to frame 2" would show frame 0.
   for (const i of [0, 3, 1, 2, 6, 4, 5]) c.add(1, { t: at(i), key: i === 0, idr: i === 0, data: new Uint8Array(10) });
   assert.equal(c.find(at(2)), null);
@@ -170,7 +178,7 @@ test('a fill closed at the start of the next packets covers the step back into i
   const hit = c.find(at(30) - 0.5 / FPS);
   assert.equal(hit.frameT, at(29));
   assert.equal(hit.keyT, at(24));
-  assert.equal(hit.packets.length, 6, 'a short GOP: six frames to decode');
+  assert.equal(hit.prefix.length, 6, 'a short GOP: six frames to decode');
   c.close(2, at(99)); // a read already closed: nothing changes
   assert.equal(c.find(at(31)).keyT, at(30));
 });
@@ -187,6 +195,95 @@ test('a fill and the read-ahead arriving in turns each keep their own GOP', () =
   assert.equal(c.find(at(39)).keyT, at(30), 'the read-ahead GOP grew through the fill packets');
   assert.equal(c.find(at(29) + 0.01).keyT, at(25), 'the fill GOP too');
   assert.equal(c.find(at(30) - 0.5 / FPS).frameT, at(29));
+});
+
+// ---- the replay plan: one atomic answer, never a picture that cannot be shown ---------------------------------------
+const pkt = (i, o = {}) => ({ t: at(i), key: i === 0, idr: i === 0, data: new Uint8Array(10), ...o });
+
+test('a GOP whose packets up to the target are all discarded decoder input is a miss, not frame -Infinity', () => {
+  const c = create();
+  c.add(1, pkt(0, { discard: true }));
+  c.add(1, pkt(1, { discard: true }));
+  c.add(1, pkt(2));
+  assert.equal(c.find(at(1)), null, 'nothing presentable at or before frame 1: the host is asked');
+  const hit = c.find(at(2));
+  assert.equal(hit.frameT, at(2), 'the first picture that can be shown');
+  assert.deepEqual(frames(hit.prefix), [0, 1, 2], 'the discarded packets still decode first');
+  assert.equal(c.stats().misses, 1);
+});
+
+test('a discarded packet after the landing picture is in the continuation only: no packet is submitted twice', () => {
+  const c = create();
+  for (const i of [0, 1]) c.add(1, pkt(i));
+  c.add(1, pkt(2, { discard: true }));
+  for (const i of [3, 4]) c.add(1, pkt(i));
+  const hit = c.find(at(2));
+  assert.equal(hit.frameT, at(1), 'lands on the last picture, not the discarded packet');
+  assert.deepEqual(frames(hit.prefix), [0, 1]);
+  assert.deepEqual(frames(hit.continuation), [2, 3, 4]);
+  assert.equal(new Set(all(hit)).size, all(hit).length, 'each packet once');
+  assert.equal(all(hit).length, 5, 'and every packet of the GOP');
+});
+
+test('Direct Stream: an open GOP is no hit before it is whole (I0 P3 arrived, B1 B2 not yet)', () => {
+  const c = direct();
+  c.add(1, pkt(0));
+  c.add(1, pkt(3));
+  assert.equal(c.find(at(2)), null, 'frame 2 may still come: the host is asked');
+  assert.equal(c.find(at(0)), null, 'not even the keyframe: the GOP is not known to be in order yet');
+  c.add(1, pkt(1));
+  assert.equal(c.stats().gops, 0, 'B1 out of order: the GOP is not kept');
+});
+
+test('Direct Stream: a GOP in order is a hit once sealed (the next IDR or a whole read)', () => {
+  const c = direct();
+  for (let i = 0; i < 10; i++) c.add(1, pkt(i));
+  assert.equal(c.find(at(5)), null, 'open: not yet');
+  c.add(1, { ...pkt(10), key: true, idr: true });
+  const hit = c.find(at(5));
+  assert.ok(hit, 'sealed by the next IDR');
+  assert.equal(hit.frameT, at(5));
+  assert.equal(c.find(at(10)), null, 'the new GOP is open again');
+  c.close(1, at(12));
+  assert.equal(c.find(at(11)).frameT, at(10), 'a read closed whole seals its last GOP');
+  const d = direct();
+  for (let i = 0; i < 10; i++) d.add(1, pkt(i));
+  d.close(1, -Infinity);
+  assert.equal(d.find(at(5)), null, 'a read cut short seals nothing');
+});
+
+test('the order applies from the next GOP on: each GOP keeps what its producer promised', () => {
+  const c = direct();
+  for (let i = 0; i < 5; i++) c.add(1, pkt(i));
+  c.setOrder('monotonic');
+  for (let i = 5; i < 10; i++) c.add(2, { ...pkt(i), key: i === 5, idr: i === 5 });
+  assert.equal(c.find(at(3)), null, 'the Direct Stream GOP is still open');
+  assert.equal(c.find(at(7)).frameT, at(7), 'the transcode GOP is a hit');
+});
+
+test('overlapping copies of one GOP from two encodes: a plan is all one encode, and an older copy stands in when '
+  + 'the newer one ends before the target', () => {
+  const c = create();
+  for (let i = 0; i < 30; i++) c.add(1, pkt(i, { enc: 3 }));
+  for (let i = 0; i < 6; i++) c.add(2, pkt(i, { enc: 8 })); // a re-encode of the same GOP, cut off after frame 5
+  const early = c.find(at(3));
+  assert.equal(early.enc, 8, 'the newer copy reaches the target');
+  assert.ok(all(early).every((p) => p.enc === 8), 'prefix and continuation of that encode only');
+  assert.equal(early.continuation.length, 2, '4, 5: the newer copy stops there');
+  const late = c.find(at(20));
+  assert.equal(late.enc, 3, 'past the newer copy: the older one');
+  assert.ok(all(late).every((p) => p.enc === 3));
+  assert.equal(all(late).length, 30);
+});
+
+test('a GOP whose encode changes part way stops at the change: the other encode never continues it', () => {
+  const c = create();
+  for (let i = 0; i < 5; i++) c.add(1, pkt(i, { enc: 3 }));
+  c.add(1, pkt(5, { enc: 4 }));
+  c.add(1, pkt(6, { enc: 3 }));
+  const hit = c.find(at(4));
+  assert.deepEqual(frames(all(hit)), [0, 1, 2, 3, 4]);
+  assert.equal(c.find(at(6)), null);
 });
 
 

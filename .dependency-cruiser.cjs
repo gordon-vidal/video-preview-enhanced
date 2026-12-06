@@ -25,6 +25,13 @@ module.exports = {
       to: { pathNot: '^media/(?:platform|wire)/' },
     },
     {
+      name: 'engine-core-pure-imports',
+      comment: 'media/engine/ is the DOM-free media engine core: only its own modules and the shared teardown helper.',
+      severity: 'error',
+      from: { path: '^media/engine/' },
+      to: { pathNot: '^media/(?:engine/|session/lifetime\.ts$)' },
+    },
+    {
       name: 'wire-schemas-pure-imports',
       comment: 'media/wire/ is the extension <-> webview wire, one schema per message (valibot): both sides and the wire '
         + 'check read it, so it imports only its own modules and valibot.',
@@ -60,9 +67,9 @@ module.exports = {
     },
     {
       name: 'cores-no-composition-root',
-      comment: 'The session, platform and playback cores do not know the page that wires them.',
+      comment: 'The session, platform, playback and engine cores do not know the page that wires them.',
       severity: 'error',
-      from: { path: '^media/(?:session|platform|playback)/' },
+      from: { path: '^media/(?:session|platform|playback|engine)/' },
       to: { path: '^media/page/' },
     },
     {

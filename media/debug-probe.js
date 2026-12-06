@@ -711,8 +711,10 @@
       if (!player) return;
       if (m.action === 'remoteStreamRate' && player.remoteStream) player.debugRemoteRate = m.bytesPerSecond;
       if (m.action === 'packetCache' && player.remoteStream) {
-        const PC = /** @type {any} */ (globalThis).VpePacketCache;
-        if (m.mb !== undefined) player.packetCache = m.mb > 0 && PC ? PC.create({ cap: m.mb * 1e6 }) : null;
+        const E = /** @type {any} */ (globalThis).VpeEngine;
+        const tc = player.info && player.info.transcode;
+        const order = tc && tc.lossy === true ? 'monotonic' : 'unknown';
+        if (m.mb !== undefined) player.packetCache = m.mb > 0 && E ? new E.PacketCache({ cap: m.mb * 1e6, order }) : null;
         // Only whether the held sound is used: it is kept either way.
         if (m.sound !== undefined) player.soundCacheOff = !m.sound;
       }

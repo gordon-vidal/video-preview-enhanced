@@ -136,7 +136,7 @@ module.exports = [{
     return [{ name: 'tile-streams-and-original', ok: !problems.length, problems }];
   },
 }, {
-  // Live transcode in Compare: each tile's engine keeps the packets it received (media/packet-cache.js). A paused seek
+  // Live transcode in Compare: each tile's engine keeps the packets it received (media/engine/packet-cache.ts). A paused seek
   // back into what played comes from them in every tile, frame-exact and in step, with no seek sent to the host.
   name: 'multiview-transcode-packets',
   ffmpeg: true,

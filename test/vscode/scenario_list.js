@@ -13,7 +13,7 @@ const UNIFIED_SRC = ['src/unified-viewer.js', 'src/unified-session.js', 'src/uni
 const PLAYER = [...UNIFIED_MEDIA, 'media/debug-probe.js', 'media/ui', 'media/dist/webview-ui.js', 'media/range-drag.js', 'media/modes.js', 'media/timefmt.js', 'media/abloop.js', 'media/autoplay.js', 'media/frame-player.js', 'media/player.css', 'media/dist/bar-html.js'];
 const RAIL = ['media/ui/FolderRailView.ts', 'media/ui/FolderRailList.tsx', 'media/session/FolderRail.ts', 'media/session/FolderRailWire.ts', 'media/session/FolderRailFormat.ts', 'media/folder-rail.css', 'src/folder-rail.js', 'src/folder-rail-html.js', ...UNIFIED_SRC];
 const ENGINE_CORE = [
-  'media/engine.js', 'media/codec-utils.js', 'media/decoder-boot.js', 'media/platform', 'media/dist/platform-core.js', 'media/packet-cache.js', 'media/gl-renderer.js',
+  'media/engine.js', 'media/codec-utils.js', 'media/decoder-boot.js', 'media/platform', 'media/dist/platform-core.js', 'media/engine', 'media/dist/engine-core.js', 'media/gl-renderer.js',
 ];
 const ENGINE = [...ENGINE_CORE, 'media/decoder-worker.js', 'media/pool.js', 'media/libav-vpe', 'media/membudget.js', 'media/timestretch.js', 'media/framestream.js', 'media/hdr.js'];
 const HOST = ['src/extension.js', ...UNIFIED_SRC, 'src/decide.js', 'src/avi.js', 'src/rotation.js'];
@@ -125,7 +125,7 @@ module.exports = [
   {
     name: 'multiview-transcode-packets',
     journey: 'Compare on Live transcode: a paused seek and steps back into what played come from the packets each tile kept',
-    sources: [...COMPARE, 'media/packet-cache.js', 'src/stream.js', 'src/warm-decoder.js'],
+    sources: [...COMPARE, 'media/engine', 'media/dist/engine-core.js', 'src/stream.js', 'src/warm-decoder.js'],
     steps: [{ case: 'multiview-transcode-packets' }],
   },
   {
@@ -211,13 +211,13 @@ module.exports = [
   {
     name: 'remote-stream-packets',
     journey: 'Remote windows on a slow link: a paused jump shows a small first picture, then the frame sharp; a paused seek back to a place already seen, and steps back, decode from the packets the page kept; paused jumps to new places come from the host kept-running decoder, frame-exact',
-    sources: ['media/packet-cache.js', 'src/stream.js', 'src/transcode_args.js', 'src/gpu-sessions.js', 'src/warm-decoder.js', ...ENGINE_CORE, 'media/debug-probe.js'],
+    sources: ['media/engine', 'media/dist/engine-core.js', 'src/stream.js', 'src/transcode_args.js', 'src/gpu-sessions.js', 'src/warm-decoder.js', ...ENGINE_CORE, 'media/debug-probe.js'],
     steps: [{ case: 'remote_stream_packets' }],
   },
   {
     name: 'remote-stream-play-during-seek',
     journey: 'Play pressed while a paused seek is still loading (slow link, or the page packets): the bar keeps the target',
-    sources: ['media/engine.js', 'media/page', 'media/packet-cache.js', 'src/stream.js'],
+    sources: ['media/engine.js', 'media/page', 'media/engine', 'media/dist/engine-core.js', 'src/stream.js'],
     steps: [{ case: 'remote_stream_play_during_seek' }],
   },
   {

@@ -325,7 +325,7 @@ module.exports = [{
     return out;
   },
 }, {
-  // The page keeps the H.264 packets it received (media/packet-cache.js): on a slow link, a paused seek back to a
+  // The page keeps the H.264 packets it received (media/engine/packet-cache.ts): on a slow link, a paused seek back to a
   // place already seen and a step back across a keyframe decode from them, frame-exact, sending nothing over the link.
   // The same seeks with the cache off go to the host for comparison (times reported, not asserted).
   name: 'remote_stream_packets',
@@ -491,7 +491,7 @@ module.exports = [{
       }
     });
     // Play after a paused seek served from the page's packets: the page keeps the sound it received too
-    // (media/packet-cache.js addSound), so play starts with the picture and sound it holds while the host sends what
+    // (media/engine/packet-cache.ts addSound), so play starts with the picture and sound it holds while the host sends what
     // follows them (media/engine.js takeHeld, src/stream.js skipHeld). Page times from play to the picture moving and to
     // the sound playing, and where that sound starts; before = the held sound not used (test hook). Asserted: every
     // seek served from the page, the held sound offered and skipped by the host, sound from the play position.

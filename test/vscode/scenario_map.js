@@ -19,7 +19,7 @@ const MACHINERY = ['test/vscode/scenarios.js', 'test/vscode/scenario_list.js', '
 // The "Known dependencies" table of docs/TESTING.md: [what changed (files or folders), why, scenarios to also run].
 // A test (test/host/scenario_map_test.js) checks every scenario named here exists and the doc still names it.
 const DEPENDENCIES = [
-  { when: ['media/engine.js', 'media/codec-utils.js', 'media/decoder-boot.js', 'media/platform', 'media/dist/platform-core.js', 'media/packet-cache.js', 'media/gl-renderer.js', 'media/pool.js'], why: 'stepping, seeking, decoder pool, end of file', run: ['seeking', 'playback'] },
+  { when: ['media/engine.js', 'media/codec-utils.js', 'media/decoder-boot.js', 'media/platform', 'media/dist/platform-core.js', 'media/engine', 'media/dist/engine-core.js', 'media/gl-renderer.js', 'media/pool.js'], why: 'stepping, seeking, decoder pool, end of file', run: ['seeking', 'playback'] },
   { when: ['src/native.js', 'src/frameserver.js'], why: 'native ffmpeg transport and frame sizes', run: ['native', 'picture-size-native'] },
   { when: ['src/ffmpeg.js', 'src/ts/process-runner.ts', 'src/process-runner.js'], why: 'running commands', run: ['native', 'clip-export'] },
   { when: ['src/ts/ffmpeg-locator.ts', 'src/ffmpeg-locator.js', 'src/ts/ffmpeg-places.ts', 'src/ffmpeg-places.js', 'src/ts/host-context.ts', 'src/host-context.js'], why: 'finding ffmpeg', run: ['onboarding', 'remote-stream'] },

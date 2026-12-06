@@ -1862,7 +1862,7 @@ test('a paused seek whose first frame is just after an exact target shows that f
 });
 
 test('remote Live transcode: a fill that stops short is held only as far as its packets reach', () => {
-  const cache = require('../../media/packet-cache').create();
+  const cache = new (require('../../media/dist/engine-core').PacketCache)({ order: 'monotonic' });
   const fps = 30;
   const pk = (i) => ({ t: i / fps, key: i % 15 === 0, idr: i % 15 === 0, data: new Uint8Array(10) });
   for (const done of [{ error: 'ffmpeg exit 1' }, {}]) {
@@ -1876,7 +1876,7 @@ test('remote Live transcode: a fill that stops short is held only as far as its 
 });
 
 test('remote Live transcode: a play seek offers the held GOP with the encode it came from', () => {
-  const cache = require('../../media/packet-cache').create();
+  const cache = new (require('../../media/dist/engine-core').PacketCache)({ order: 'monotonic' });
   for (let i = 0; i < 20; i++) cache.add(5, { t: 2 + i / 30, key: i === 0, idr: i === 0, data: new Uint8Array(10), enc: 7 });
   const p = player({ remoteStream: true, vmode: 'webcodecs', amode: 'none', packetCache: cache, playing: true, soundCacheOff: true });
   P.seekAbs.call(p, 2.2, true);

@@ -33,6 +33,10 @@ const TREE = {
   'media/session/bad-view.ts': "import { Shell } from '../ui/Shell';\nexport const f = Shell;\n",
   'media/session/bad-root.ts': "import { UnifiedPage } from '../page/UnifiedPage';\nexport const g = UnifiedPage;\n",
   'media/platform/bad-root.ts': "import { UnifiedPage } from '../page/UnifiedPage';\nexport const h = UnifiedPage;\n",
+  'media/engine/bad-platform.ts': "import { NONE } from '../platform/engine-host';\nexport const p = NONE;\n",
+  'media/engine/bad-core.ts': "import { readFileSync } from 'fs';\nexport const q = readFileSync;\n",
+  'media/engine/good.ts': "import type { Cancel } from '../session/lifetime';\nexport type R = Cancel;\n",
+  'media/session/lifetime.ts': 'export type Cancel = () => void;\n',
   'media/session/contracts.ts': 'export interface ISessionController { x: number }\n',
   'media/ui/bad-root-type.ts': "import type { UnifiedPage } from '../page/UnifiedPage';\nexport type J = UnifiedPage;\n",
   'media/ui/bad-platform-barrel-type.ts': "import type { VsCodeEngineHost } from '../platform';\n"
@@ -73,6 +77,9 @@ async function violations() {
 test('each layer rule fails its own forbidden import and nothing else', async () => {
   const got = await violations();
   const want = [
+    'media/engine/bad-core.ts -> engine-core-pure-imports',
+    'media/engine/bad-core.ts -> no-media-node-builtins',
+    'media/engine/bad-platform.ts -> engine-core-pure-imports',
     'media/platform/bad-root.ts -> cores-no-composition-root',
     'media/platform/bad-root.ts -> platform-core-pure-imports',
     'media/session/bad-root.ts -> cores-no-composition-root',

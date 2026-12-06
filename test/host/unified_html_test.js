@@ -10,7 +10,7 @@ const { unifiedHtml, UNIFIED_CSS, UNIFIED_SCRIPTS } = require('../../src/unified
 // The decoder and media utilities in the order their globals need (the single player's page had this order before
 // the unified page replaced it; engine.js reads the four modules before it).
 const BASE_ORDER = [
-  'membudget.js', 'timestretch.js', 'pool.js', 'framestream.js', 'hdr.js', 'dist/platform-core.js', 'packet-cache.js',
+  'membudget.js', 'timestretch.js', 'pool.js', 'framestream.js', 'hdr.js', 'dist/platform-core.js', 'dist/engine-core.js',
   'dist/playback-core.js', 'thumbs.js', 'gl-renderer.js', 'codec-utils.js', 'decoder-boot.js', 'engine.js', 'picture.js',
   'inspect.js', 'scopes.js', 'exactframe.js',
   'xray.js', 'modes.js', 'range-drag.js',

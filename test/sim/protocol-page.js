@@ -13,7 +13,7 @@ async function engineContract() {
   const drawn = [];
   const env = {
     performance: { timeOrigin: 0, now: clock.now },
-    setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, AbortController,
+    setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, AbortController, queueMicrotask,
     VideoDecoder: class {
       constructor({ output }) { this.output = output; }
       configure() { this.state = 'configured'; }
@@ -26,7 +26,7 @@ async function engineContract() {
   };
   env.self = env;
   vm.createContext(env);
-  for (const file of ['dist/platform-core.js', 'gl-renderer.js', 'dist/playback-core.js', 'codec-utils.js', 'decoder-boot.js', 'packet-cache.js', 'engine.js']) {
+  for (const file of ['dist/platform-core.js', 'gl-renderer.js', 'dist/playback-core.js', 'codec-utils.js', 'decoder-boot.js', 'dist/engine-core.js', 'engine.js']) {
     const filename = path.join(__dirname, '..', '..', 'media', file);
     vm.runInContext(fs.readFileSync(filename, 'utf8'), env, { filename });
   }
@@ -72,7 +72,7 @@ async function engineContract() {
     complete();
     assert.equal(drawn.length, 1, 'the current quick picture can draw');
 
-    Object.assign(player, { shownT: 4, seekTarget: null, packetCache: env.VpePacketCache.create() });
+    Object.assign(player, { shownT: 4, seekTarget: null, packetCache: new env.VpeEngine.PacketCache({ order: 'monotonic' }) });
     player.scheduleFill();
     player.scheduleSharp();
     clock.advance(250);
@@ -100,6 +100,40 @@ async function engineContract() {
     reply({ type: 'sharpFrame', id: 3, t: 4, data: bytes, done: true });
     complete();
     assert.equal(drawn.length, 2, 'the current sharp picture can draw');
+
+    // The page's packets (one GOP from 4 s, encode 2) replay a paused seek; a play seek offers them to the host.
+    const cache = new env.VpeEngine.PacketCache({ order: 'monotonic' });
+    const at = (i) => 4 + i / 25;
+    for (let i = 0; i < 10; i++) cache.add('read', { t: at(i), key: i === 0, idr: i === 0, data: Uint8Array.of(i), enc: 2 });
+    Object.assign(player, { packetCache: cache, playing: false });
+    player.makeVideoDecoder();
+    const decoded = () => chunks.splice(0).map(({ chunk }) => Math.round(chunk.timestamp / 2e6 * 25) - 100);
+    const seeks = asks('seek').length;
+    player.seekAbs(at(3) + 0.01);
+    assert.equal(asks('seek').length, seeks, 'a held frame is replayed on the page: nothing is asked of the host');
+    assert.equal(player.seekTarget, at(3), 'lands on the held picture at or before the target');
+    await Promise.resolve();
+    assert.deepEqual(decoded(), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], 'prefix then continuation, each packet once');
+
+    player.seekAbs(9);
+    assert.deepEqual(structuredClone(asks('seek').at(-1).m), { type: 'seek', gen: player.gen, t: 9, playing: false, warm: true, quick: true },
+      'nothing held there: the host seeks');
+    await Promise.resolve();
+    assert.deepEqual(decoded(), []);
+
+    player.playing = true;
+    player.seekAbs(at(2), true);
+    assert.deepEqual(structuredClone(asks('seek').at(-1).m.have), { keyT: at(0), lastT: at(9), enc: 2 }, 'a play seek offers the held GOP');
+    reply({ type: 'seeked', gen: player.gen, t: at(2), have: true });
+    assert.deepEqual(decoded(), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], 'accepted: the page decodes what it holds');
+    assert.equal(player.pendingHave, null);
+
+    player.seekAbs(at(2), true);
+    assert.ok(asks('seek').at(-1).m.have);
+    reply({ type: 'seeked', gen: player.gen, t: at(2) });
+    assert.deepEqual(decoded(), [], 'refused (another encode at the host): the host sends it all');
+    assert.equal(player.pendingHave, null);
+    player.playing = false;
   }, {
     cfg: { clips: [{ ...CLIPS[0], size: 6, native: true }] },
     defaultFactory: true,
