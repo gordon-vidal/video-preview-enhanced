@@ -54,6 +54,8 @@ function pageContract() {
         block: ['block', reply.pos, reply.data, undefined],
         nd: ['nd', inner],
         thumb: ['thumb', { ...wire, page: 7 }],
+        // Decoded on the way: the clip it names and the Quality menu's fields.
+        stream: ['stream', { type: 'stream', clipId: 'B', quality: { pick: null, current: null, variants: [] } }],
       }[reply.type] || [reply.type, wire];
       assert.deepEqual(calls, [expected]);
       assert.equal(a.calls.filter(([type]) => type === reply.type).length, 0);

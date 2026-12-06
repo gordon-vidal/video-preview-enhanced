@@ -1,6 +1,6 @@
 'use strict';
 // node test/run.js unit --grep host_wire_decoders: the session's decoders for what src/ posts to the page (the page
-// platform's messages, the Compare tile messages) and the one route each composition root sends a raw message down.
+// platform's messages, the Compare tile messages, the page root's own) and the one route each composition root sends a raw message down.
 // A well-formed message becomes its typed event; a malformed one (wrong types, missing fields, Object keys, non-finite
 // numbers, oversized arrays) is ignored or safely defaulted, and nothing throws.
 const { finish } = require('../lib/finish');
@@ -8,6 +8,7 @@ const assert = require('node:assert/strict');
 const { test, after } = require('node:test');
 const {
   PLATFORM_WIRE_TYPES, platformWireOf, TILE_MESSAGE_TYPES, tileMessageOf, SESSION_MESSAGE_TYPES, routeHostMessage,
+  PAGE_ROOT_TYPES, pageRootMessageOf,
 } = require('../../media/dist/session-core');
 
 after(() => finish('host wire decoders: all tests ran'));
@@ -169,4 +170,47 @@ test('route: the platform, then the session\'s own types, then the view hears ti
     ['platform', 'status'], ['platform', 'toast'], ['session', 'toast'], ['platform', 'removeVideo'], ['view', 'removeVideo'],
     ['platform', 'removeVideo'], ...PROTO.map((type) => ['platform', type]),
   ]);
+});
+
+test('page root: sessionState keeps the host order, at most 16 clips, own keys only', () => {
+  assert.deepEqual([...PAGE_ROOT_TYPES].sort(), ['exactFrame', 'frame', 'libav', 'open', 'sessionState', 'stream']);
+  const clips = Array.from({ length: 40 }, (_, i) => ({ clipId: `c${i}`, label: `c${i}.mp4`, fps: 25 }));
+  const s = pageRootMessageOf({ type: 'sessionState', clips, order: ['c3', 'zz', 'c3', 7, 'c1'], capture: 'yes', maxVideos: 4.5 });
+  assert.equal(s.clips.length, 16, 'no more clips than the page has tile keys');
+  assert.deepEqual(s.ids.slice(0, 3), ['c3', 'c1', 'c0']);
+  assert.deepEqual([s.capture, s.maxVideos], [null, null]);
+  assert.deepEqual(s.clips[0], { clipId: 'c0', label: 'c0.mp4', clip: { clipId: 'c0', label: 'c0.mp4', fps: 25 } });
+  const junk = pageRootMessageOf({ type: 'sessionState', clips: [null, 'A', { clipId: '' }, { id: 7 }, { clipId: 'A' }, { clipId: 'A' },
+    JSON.parse('{"clipId":"B","__proto__":{"polluted":1},"constructor":{"x":1}}')], order: 'A', maxVideos: Infinity });
+  assert.deepEqual(junk.clips.map((c) => c.clipId), ['A', 'B'], 'no id, no clip; a repeated id once');
+  assert.deepEqual(Object.keys(junk.clips[1].clip), ['clipId'], 'no key that reaches a prototype');
+  assert.equal(({}).polluted, undefined);
+  assert.deepEqual(pageRootMessageOf({ type: 'sessionState' }).clips, []);
+  assert.deepEqual(pageRootMessageOf({ type: 'sessionState', goto: { frame: 3 }, savedPos: 1 }).start, { goto: { frame: 3 }, savedPos: 1 });
+});
+
+test('page root: frame, libav, exactFrame and stream drop what their readers cannot use', () => {
+  const data = new Uint8Array([1, 2]);
+  assert.deepEqual(pageRootMessageOf({ type: 'frame', key: 'S', index: 3, data, req: 9 }), { type: 'frame', key: 'S', index: 3, data, req: 9 });
+  for (const bad of [{ index: -1, data }, { index: 1.5, data }, { index: Infinity, data }, { index: '3', data }, { index: 3 },
+    { index: 3, data: 'jpeg' }, { index: 3, data: [1, 2] }, { index: 3, data: { length: 1e9 } }]) {
+    assert.equal(pageRootMessageOf({ type: 'frame', ...bad }), null, JSON.stringify(bad));
+  }
+  assert.equal(pageRootMessageOf({ type: 'frame', index: 0, data: data.buffer }).data.byteLength, 2, 'an ArrayBuffer reads as bytes');
+  assert.equal(pageRootMessageOf({ type: 'frame', index: 0, data, req: NaN }).req, null);
+  assert.deepEqual(pageRootMessageOf({ type: 'libav', clipId: 7, key: 'K', index: -2, meta: [1] }),
+    { type: 'libav', key: 'K', index: null, meta: null });
+  const meta = pageRootMessageOf({ type: 'libav', meta: JSON.parse('{"native":true,"__proto__":{"url":true}}') }).meta;
+  assert.deepEqual([meta.native, meta.url], [true, undefined]);
+  for (const reqId of [undefined, 1.5, NaN, '1', Infinity]) assert.equal(pageRootMessageOf({ type: 'exactFrame', reqId }), null);
+  assert.deepEqual(pageRootMessageOf({ type: 'exactFrame', clipId: 'A', reqId: 2, png: 'x' }).reply,
+    { type: 'exactFrame', clipId: 'A', reqId: 2, png: 'x' });
+  const variants = Array.from({ length: 500 }, (_, id) => ({ id, width: 1, height: 1, bandwidth: 1, codecs: 'x'.repeat(200) }));
+  const q = pageRootMessageOf({ type: 'stream', clipId: 'A', quality: { pick: 'nope', current: -1, variants } }).quality;
+  assert.deepEqual([q.pick, q.current, q.variants.length, q.variants[0].codecs.length], [null, null, 64, 80]);
+  assert.equal(pageRootMessageOf({ type: 'stream' }).quality, null, 'no quality: the stream has one variant again');
+  for (const quality of [[], 'x', { variants: 'x' }, { variants: {} }]) assert.equal(pageRootMessageOf({ type: 'stream', quality }).quality, null);
+  for (const m of NOT_RECORDS) assert.equal(pageRootMessageOf(m), null);
+  for (const type of PROTO) assert.equal(pageRootMessageOf({ type }), null);
+  assert.equal(pageRootMessageOf(Object.create({ type: 'open' })), null);
 });

@@ -1,6 +1,7 @@
 import type { Clock, TimerId } from '../playback/clock';
 import type { CommitKind, Player, TabIntent } from '../playback/index';
 import type { PageEvent } from '../session/contracts';
+import type { PageRootMessage, WireClip } from '../session/VsCodePageWire';
 import type { PageSession } from '../session/PageSession';
 import type { StartLanding, StartTarget } from '../session/StartTarget';
 import type { VsCodePagePlatform } from '../session/VsCodePagePlatform';
@@ -9,9 +10,9 @@ import { MountLifetime } from '../ui/ViewShell';
 import type { PlaybackClockSnapshot } from '../ui/view-mount';
 import { ClipCatalog } from './ClipCatalog';
 import { CanvasPixelReader, ClipSurfaces, PlaybackClockFeed, type PixelReader } from './ClipSurfaces';
-import { applySessionState, descriptorOf, numbersOf, sessionIds } from './clipSpecs';
+import { applySessionState, descriptorOf } from './clipSpecs';
 import { DecoderFactory } from './DecoderFactory';
-import { deliverToDecoder, isDecoderType, keyOf, LIFECYCLE_TYPES } from './decoderRoutes';
+import { deliverToDecoder, isDecoderType, keyOf } from './decoderRoutes';
 import { ExactFrames } from './ExactFrames';
 import type {
   AudioTracks, BootEnv, ClipSpec, CreatePlayer, DesktopLegacyInputs, EndInfo, EngineAdapterApi, LegacyUiApi, LegacyViewApi,
@@ -72,7 +73,6 @@ export interface UnifiedApp {
 }
 
 const EXACT_TOOLS = new Set(['inspector', 'scopes', 'save', 'copy']);
-const SESSION_STATE = 'sessionState';
 
 /**
  * The page's composition root (ADR 0005, item 6): makes the decoders, the playback core, the session and the view over
@@ -879,10 +879,12 @@ export class UnifiedPage implements UnifiedApp {
   readonly onHostMessage = (msg: unknown): void => {
     if (this.disposed || !isRec(msg) || typeof msg['type'] !== 'string') return;
     const m = msg as RawMessage;
+    if (this.sessionApi.isPageRootType(m.type)) {
+      const root = this.sessionApi.pageRootMessageOf(m);
+      if (root) this.onRootMessage(root);
+      return;
+    }
     if (isDecoderType(m.type)) { this.routeDecoder(m); return; }
-    if (LIFECYCLE_TYPES.includes(m.type)) { this.onLifecycle(m); return; }
-    if (m.type === 'open') { this.onOpen(m); return; }
-    if (m.type === SESSION_STATE) { this.onSessionState(m); return; }
     const tile = this.sessionApi.tileMessageOf(m);
     if (tile && tile.type !== 'removeVideo') {
       const id = tile.event.clip.id;
@@ -895,6 +897,21 @@ export class UnifiedPage implements UnifiedApp {
     // A message the controller declined (a duplicate, a full view) must leave no decoder behind.
     this.syncPlayers(ui.getState());
   };
+
+  private onRootMessage(r: PageRootMessage): void {
+    switch (r.type) {
+      case 'sessionState': this.onSessionState(r); return;
+      case 'open': this.onOpen(r.clips); return;
+      case 'libav': this.onLibav(r); return;
+      case 'frame': this.onFrame(r); return;
+      // The tile's own decoder reads these as they came, checked: the reply's own keys, the variants the decoder kept.
+      case 'exactFrame': this.routeDecoder({ ...r.reply, type: 'exactFrame' }); return;
+      case 'stream': this.routeDecoder({
+        type: 'stream', ...(r.key !== null ? { clipId: r.key } : {}), ...(r.quality ? { quality: r.quality } : {}),
+      }); return;
+      default: { const never: never = r; return never; }
+    }
+  }
 
   private routeDecoder(m: RawMessage): void {
     const key = keyOf(m);
@@ -927,12 +944,10 @@ export class UnifiedPage implements UnifiedApp {
     }
   }
 
-  private lifecycleClip(m: RawMessage): string | null {
-    const key = keyOf(m);
+  private lifecycleClip(key: string | null, index: number | null): string | null {
     if (key !== null) return this.catalog.specs.has(key) || this.players.has(key) ? key : null;
     const tiles = this.mounted ? this.tab().tiles : [...this.catalog.specs.keys()];
-    const index = m['index'];
-    if (typeof index === 'number') {
+    if (index !== null) {
       const id = tiles[index];
       if (typeof id === 'string') return id;
     }
@@ -947,81 +962,45 @@ export class UnifiedPage implements UnifiedApp {
     return p;
   }
 
-  private onLifecycle(m: RawMessage): void {
-    const id = this.lifecycleClip(m);
-    if (id === null) { this.log(`${m.type}: no clip for it`); return; }
-    const { catalog } = this;
-    switch (m.type) {
-      case 'wavPart': { // MJPEG AVI sound arrives in parts before 'frames'
-        const w = catalog.openWith.get(id) || {};
-        const parts: unknown[] = Array.isArray(w['wavParts']) ? w['wavParts'] : [];
-        catalog.openWith.set(id, { ...w, wavParts: [...parts, m['data']] });
-        return;
-      }
-      case 'frames': {
-        const w = catalog.openWith.get(id) || {};
-        const wav = m['wav'] || w['wavParts'] || null;
-        catalog.openWith.set(id, { frameMeta: m['meta'], ...(wav ? { wav } : {}) });
-        catalog.add({ clipId: id, clip: { kind: 'sequence', ...numbersOf(m['meta']) } });
-        this.restartPlayer(id);
-        return;
-      }
-      case 'frame': {
-        const p = this.players.get(id);
-        if (p && typeof p.onFrame === 'function') p.onFrame(m['index'], m['data'], m['req']);
-        this.scheduleTick();
-        return;
-      }
-      case 'libav': {
-        const meta = isRec(m['meta']) ? m['meta'] : null;
-        catalog.openWith.set(id, meta ? { meta } : {});
-        const spec = catalog.specs.get(id);
-        if (spec && meta) {
-          const patch: ClipSpec = { ...spec };
-          if (typeof meta['native'] === 'boolean') patch['native'] = meta['native'];
-          if (meta['live'] !== undefined) patch['live'] = !!meta['live'];
-          if (meta['url']) { patch['sourceKind'] = 'url'; patch['kind'] = 'url'; }
-          if (typeof meta['host'] === 'string' && meta['host']) patch['host'] = meta['host'];
-          catalog.update(id, patch);
-        }
-        this.restartPlayer(id);
-        return;
-      }
-      case 'originalTile': {
-        const spec = catalog.specs.get(id);
-        if (!spec) return;
-        catalog.openWith.delete(id);
-        catalog.streams.delete(id);
-        catalog.update(id, { ...spec, native: false, transcoded: false });
-        this.restartPlayer(id);
-        const notice = m['notice'];
-        if (notice) this.toast(this.manyTiles() ? `${spec.name || id}: ${notice}` : String(notice));
-        if (this.mounted) this.mounted.render();
-        return;
-      }
-      default: break;
-    }
+  private onFrame(r: Extract<PageRootMessage, { type: 'frame' }>): void {
+    const id = this.lifecycleClip(r.key, null);
+    if (id === null) { this.log('frame: no clip for it'); return; }
+    const p = this.players.get(id);
+    if (p && typeof p.onFrame === 'function') p.onFrame(r.index, r.data, r.req ?? undefined);
+    this.scheduleTick();
   }
 
-  private onOpen(m: Rec): void {
-    const clips = m['clips'];
-    if (Array.isArray(clips)) {
-      for (const c of clips as unknown[]) if (isRec(c) && typeof c['id'] === 'string') this.catalog.add({ clipId: c['id'], clip: c });
+  private onLibav(r: Extract<PageRootMessage, { type: 'libav' }>): void {
+    const id = this.lifecycleClip(r.key, r.index);
+    if (id === null) { this.log('libav: no clip for it'); return; }
+    const { catalog } = this;
+    const meta = r.meta;
+    catalog.openWith.set(id, meta ? { meta } : {});
+    const spec = catalog.specs.get(id);
+    if (spec && meta) {
+      const patch: ClipSpec = { ...spec };
+      if (typeof meta['native'] === 'boolean') patch['native'] = meta['native'];
+      if (meta['live'] !== undefined) patch['live'] = !!meta['live'];
+      if (meta['url']) { patch['sourceKind'] = 'url'; patch['kind'] = 'url'; }
+      if (typeof meta['host'] === 'string' && meta['host']) patch['host'] = meta['host'];
+      catalog.update(id, patch);
     }
+    this.restartPlayer(id);
+  }
+
+  private onOpen(clips: readonly WireClip[]): void {
+    for (const c of clips) this.catalog.add({ clipId: c.clipId, clip: c.clip });
     this.opened = true;
     this.syncPlayers(this.view$().getState());
     if (typeof this.createPlayer !== 'function' || [...this.players.values()].some((p) => this.isReady(p))) this.overlay.markReady();
     this.playback.reset();
   }
 
-  private onSessionState(m: RawMessage): void {
-    const ids = sessionIds(m);
-    for (const c of Array.isArray(m['clips']) ? m['clips'] as unknown[] : []) {
-      const id = isRec(c) ? c['clipId'] || c['id'] : null;
-      if (typeof id === 'string' && isRec(c)) this.catalog.add({ clipId: id, label: c['label'], clip: descriptorOf(c) });
-    }
-    const maxVideos = Number.isInteger(m['maxVideos']) ? m['maxVideos'] as number : undefined;
-    const capture = typeof m['capture'] === 'boolean' ? m['capture'] : undefined;
+  private onSessionState(m: Extract<PageRootMessage, { type: 'sessionState' }>): void {
+    const ids = [...m.ids];
+    for (const c of m.clips) this.catalog.add({ clipId: c.clipId, label: c.label ?? undefined, clip: descriptorOf(c.clip) });
+    const maxVideos = m.maxVideos ?? undefined;
+    const capture = m.capture ?? undefined;
     this.sessionNow = { ids, capture: !!capture, maxVideos: maxVideos === undefined ? null : maxVideos };
     const ui = this.view$();
     const ws = ui.getState();
@@ -1029,7 +1008,7 @@ export class UnifiedPage implements UnifiedApp {
     // setState before onOpen: no decoder starts for a clip the session dropped.
     this.opened = true;
     if (next !== ws) ui.setState(next);
-    this.start.offer({ goto: m['goto'], savedPos: m['savedPos'] } as Parameters<StartTarget['offer']>[0]);
-    this.onOpen({});
+    this.start.offer(m.start);
+    this.onOpen([]);
   }
 }

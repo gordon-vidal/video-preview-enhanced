@@ -224,60 +224,7 @@ function testWavAndDispose() {
   assert.equal(urls.length, 0, 'the object URL is released');
 }
 
-async function testWavAutoplayUnlock({ restart = false } = {}) {
-  const { createPage } = require('../sim/page');
-  const savedAudio = globalThis.Audio;
-  let attempts = 0;
-  globalThis.Audio = class {
-    constructor(src) { this.src = src; this.duration = 3; this.currentTime = 0; this.paused = true; }
-    async play() {
-      attempts++;
-      if (attempts === 1) throw new DOMException('gesture required', 'NotAllowedError');
-      this.paused = false;
-    }
-    pause() { this.paused = true; }
-    removeAttribute() {}
-    load() {}
-  };
-  const page = createPage({ realFrames: true, clips: [{ id: 'A', name: 'Sequence', kind: 'sequence', ...meta(72) }],
-    cfg: { prefs: { autoplay: true, muted: false } } });
-  try {
-    page.send({ type: 'open' });
-    page.send({ type: 'frames', clipId: 'A', meta: meta(72), wav: new Uint8Array(4) });
-    globalThis.createImageBitmap = async () => ({ width: 640, height: 360, close() {} });
-    page.send({ type: 'frame', clipId: 'A', index: 0, data: new Uint8Array(1) });
-    await tick();
-    page.advance(32);
-    await tick();
-    assert.equal(attempts, 1);
-    page.advance(100);
-    await tick();
-    assert.equal(attempts, 1, 'playback ticks wait for a gesture before retrying');
-    const pill = page.dom.$('unmutePill');
-    const mute = page.dom.$('mute');
-    assert.equal(pill.hidden, false, 'a refused WAV autoplay surfaces the stage pill');
-    assert.equal(mute.getAttribute('aria-label'), 'Click to unmute');
-    if (restart) {
-      page.act('playPause');
-      assert.equal(page.tab().playing, false);
-    }
-    const target = restart ? page.dom.$('play') : page.dom.$('cells').querySelector('canvas');
-    target.fire('pointerdown', { pointerType: 'mouse', button: 0 });
-    target.fire('click', { detail: 1, button: 0 });
-    assert.equal(attempts, 2, 'retry inside the gesture');
-    assert.equal(pill.hidden, false, 'audio has yet to confirm playback');
-    await tick();
-    assert.equal(pill.hidden, true);
-    assert.equal(page.tab().playing, true);
-  } finally {
-    page.dispose();
-    globalThis.Audio = savedAudio;
-  }
-}
-
 (async () => {
-  await testWavAutoplayUnlock();
-  await testWavAutoplayUnlock({ restart: true });
   testReadAheadWindow();
   testWindowScalesWithRate();
   testEndOfClipAndLoop();

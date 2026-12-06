@@ -303,7 +303,7 @@ export type HostToPageMessage = PageEnvelope & (
   | { type: 'removeVideo'; clipId: string }
   | { type: 'capture'; on: boolean }
   | { type: 'toast'; text: string; ms?: number }
-  | { type: 'setVisible' | 'visible'; visible: boolean; active?: boolean }
+  | { type: 'setVisible'; visible: boolean; active?: boolean }
   | { type: 'playbackPrefs'; prefs: PlaybackPrefs }
   | { type: 'prefs'; prefs: Record<string, any> }
   // A frame link opened on this panel: the page seeks there, paused (`clipId`: the tile it names).
@@ -313,7 +313,6 @@ export type HostToPageMessage = PageEnvelope & (
   | { type: 'ffmpegState'; installed: boolean; offer: boolean; mb?: number }
   | { type: 'abQuery' | 'exportGrab' | 'exportEnd'; [field: string]: any }
   | { type: 'hideReducedResNotice' | 'hideSlowPlaybackNotice' }
-  | { type: 'slowPlayback'; variant: string; offerSetup?: boolean; mb?: number }
   | { type: 'railHandoff'; id: number; rail: any; onEnd?: string; fromAutoNext?: boolean }
   | { type: 'railHandoffCancel'; id: number }
   | { type: 'status'; text: string }
@@ -324,11 +323,13 @@ export type HostToPageMessage = PageEnvelope & (
   | { type: 'nd'; clipId?: string; key?: string; m: any }
   | { type: 'ndv' | 'nda' | 'thumb' | 'exactFrame' | 'stream'; clipId?: string; key?: string; [field: string]: any }
   | { type: 'resize'; clipId?: string; key?: string; tiles?: Array<number | string> }
-  | { type: 'frames'; clipId?: string; key?: string; meta: any; wav?: any }
   | { type: 'frame'; clipId?: string; key?: string; index: number; data: any; req?: number }
-  | { type: 'wavPart'; clipId?: string; key?: string; data: any }
   | { type: 'libav'; clipId?: string; key?: string; meta?: any }
-  | { type: 'originalTile'; clipId?: string; key?: string; notice?: string }
+  // The debug command (src/debug-cmd.js): read by media/debug-probe.js's own listener; the bench ones by no page part.
+  | { type: 'debug'; action?: string; [field: string]: any }
+  | { type: 'benchStart'; count: number; size: number }
+  | { type: 'bench'; i: number; data: Uint8Array }
+  | { type: 'benchFs'; mode: string; url?: string; count: number; size: number }
 );
 
 /** Where a frame link points: a frame (0-based) or a time in seconds; `mode` how it was written. */

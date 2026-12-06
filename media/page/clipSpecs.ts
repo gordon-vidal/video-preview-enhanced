@@ -24,13 +24,6 @@ export function descriptorOf(m: unknown): Record<string, unknown> {
   return out;
 }
 
-export function numbersOf(meta: unknown): Record<string, number> {
-  const out: Record<string, number> = {};
-  if (!isRec(meta)) return out;
-  for (const k of ['fps', 'frames', 'width', 'height', 'duration']) if (Number(meta[k]) > 0) out[k] = Number(meta[k]);
-  return out;
-}
-
 export function readCfg(doc: Pick<Document, 'getElementById'> | null | undefined): PageConfig {
   const el = doc && typeof doc.getElementById === 'function' ? doc.getElementById('cfg') : null;
   if (!el) return {};
@@ -42,17 +35,6 @@ export function readCfg(doc: Pick<Document, 'getElementById'> | null | undefined
 
 export const isSequence = (clip: ClipSpec | null | undefined, cfg: PageConfig | null | undefined): boolean =>
   !!(clip && (clip['frameMeta'] || clip['kind'] === 'sequence')) || !!(cfg && cfg.sequence);
-
-export function sessionIds(m: unknown): string[] {
-  const ids: string[] = [];
-  const list = isRec(m) && Array.isArray(m['clips']) ? m['clips'] as unknown[] : [];
-  const known = new Set(list.map((c) => (isRec(c) ? c['clipId'] || c['id'] : c))
-    .filter((id): id is string => typeof id === 'string'));
-  const order = isRec(m) && Array.isArray(m['order']) ? m['order'] as unknown[] : [];
-  for (const id of order) if (typeof id === 'string' && known.has(id) && !ids.includes(id)) ids.push(id);
-  for (const id of known) if (!ids.includes(id)) ids.push(id);
-  return ids;
-}
 
 /** Returns `ws` itself when nothing changes, so a page that booted with the host's clips changes nothing. */
 export function applySessionState(S: StateApi, ws: WorkspaceState, ids: readonly string[],

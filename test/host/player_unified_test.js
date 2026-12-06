@@ -92,7 +92,7 @@ test('decoder messages reach the right decoder; UI messages reach the controller
     send({ type: 'ndv', clipId: 'B', w: 1 });
     send({ type: 'nda', clipId: 'A' });
     send({ type: 'thumb', clipId: 'B' });
-    send({ type: 'exactFrame', clipId: 'A' });
+    send({ type: 'exactFrame', clipId: 'A', reqId: 1 });
     send({ type: 'stream', clipId: 'B', quality: {} });
     send({ type: 'block', pos: 9, data: 'nobody' }); // untagged with two videos: nobody's
     send({ type: 'block', clipId: 'Z', pos: 9, data: 'unknown' });
@@ -208,9 +208,10 @@ test('without a decoder factory the page still boots (no engine.js in Node)', ()
 
 const seeksOf = (p) => p.calls.filter((c) => c[0] === 'seek').map((c) => c[1]);
 
-test('sessionIds and applySessionState: the tab shows the session\'s clips in its order, no-op when it does already', () => {
-  assert.deepStrictEqual(U.sessionIds({ clips: [{ clipId: 'A' }, { clipId: 'B' }, { clipId: 'C' }], order: ['B', 'Z', 'A', 'B'] }), ['B', 'A', 'C']);
-  assert.deepStrictEqual(U.sessionIds({}), []);
+test('sessionState ids and applySessionState: the tab shows the session\'s clips in its order, no-op when it does already', () => {
+  const idsOf = (m) => require('../../media/dist/session-core').pageRootMessageOf({ type: 'sessionState', ...m }).ids;
+  assert.deepStrictEqual(idsOf({ clips: [{ clipId: 'A' }, { clipId: 'B' }, { clipId: 'C' }], order: ['B', 'Z', 'A', 'B'] }), ['B', 'A', 'C']);
+  assert.deepStrictEqual(idsOf({}), []);
   const ws = S.createWorkspaceState({ tiles: ['A'], capture: false, frame: 0 });
   assert.strictEqual(U.applySessionState(S, ws, ['A'], { capture: false }), ws, 'same clips: same state object');
   assert.strictEqual(U.applySessionState(S, ws, [], {}), ws);
@@ -1009,48 +1010,14 @@ test('a sequence clip gets a FramePlayer: its picture requests go out tagged, it
     assert.ok(req && req.clipId === 'S' && req.page === 7 && req.indices[0] === 0, `tagged picture request ${JSON.stringify(req)}`);
     const got = [];
     p.onFrame = (i, data) => got.push([i, data]);
-    send({ type: 'frame', clipId: 'S', index: 3, data: 'jpeg' });
-    send({ type: 'frame', index: 4, data: 'jpeg' }); // untagged, one clip: still this one
-    assert.deepStrictEqual(got, [[3, 'jpeg'], [4, 'jpeg']]);
+    const jpeg = new Uint8Array([0xff, 0xd8]);
+    send({ type: 'frame', clipId: 'S', index: 3, data: jpeg });
+    send({ type: 'frame', index: 4, data: jpeg }); // untagged, one clip: still this one
+    for (const bad of [{ index: -1, data: jpeg }, { index: 1.5, data: jpeg }, { index: NaN, data: jpeg }, { index: 5, data: 'jpeg' },
+      { index: 5, data: { length: 1e9 } }, { index: 5 }]) send({ type: 'frame', clipId: 'S', ...bad });
+    assert.deepStrictEqual(got, [[3, jpeg], [4, jpeg]], 'a malformed picture reaches no frame player');
     assert.strictEqual(app.engine.getClip('S').frames, 30);
   }, { cfg: { clips: [SEQ] }, defaultFactory: true, extraWidgets: { VpeFramePlayer: FramePlayerApi } });
-
-  // A clip the host plays as pictures ('frames', MJPEG AVI): the frame player starts with the host's meta.
-  withPage(({ app, send }) => {
-    send({ type: 'open' });
-    assert.strictEqual(app.players.size, 0, 'no engine.js in Node and not a sequence: no decoder');
-    send({ type: 'frames', clipId: 'A', meta: { frames: 5, fps: 10, width: 32, height: 18 } });
-    const p = app.players.get('A');
-    assert.ok(p && p.n === 5 && p.meta.width === 32, 'the frame player has the host\'s meta');
-    assert.strictEqual(app.engine.getClip('A').frames, 5, 'the clip learns the frame count');
-    // A second 'frames' (reopened) replaces the decoder; the old one is closed.
-    send({ type: 'frames', clipId: 'A', meta: { frames: 6, fps: 10 } });
-    assert.ok(p.disposed && app.players.get('A') !== p && app.players.get('A').n === 6, 'restarted with the new meta');
-  }, { defaultFactory: true, extraWidgets: { VpeFramePlayer: FramePlayerApi } });
-});
-
-test('originalTile: the transcoded decoder closes, the clip restarts on the built-in decoder, the notice shows', () => {
-  const LIVE = { ...CLIPS[0], native: true, transcoded: true };
-  withPage(({ app, send, made, doc }) => {
-    send({ type: 'open' });
-    assert.strictEqual(app.engine.pictureInfo('A').transcoded, true, 'Live transcode before');
-    app.ui.dispatch('seek', 40);
-    const old = made[0];
-    send({ type: 'originalTile', clipId: 'A', notice: 'Playing the original video.' });
-    assert.ok(old.disposed, 'the transcoded decoder is closed');
-    const now = app.players.get('A');
-    assert.ok(now && now !== old && now === made[1], 'a new decoder for A');
-    assert.ok(now.clip.native === false && now.clip.transcoded === false, `built-in: ${JSON.stringify(now.clip)}`);
-    assert.deepStrictEqual(app.engine.pictureInfo('A').transcoded, false, 'pictureInfo follows');
-    assert.ok(now.calls.some((c) => c[0] === 'seek' && c[1] === 40), 'the new decoder is sought to the clip\'s place');
-    assert.ok(doc.getElementById('toast').textContent.includes('Playing the original video.'), 'the notice is toasted');
-    // Compare's host names the tile by index (its slots).
-    send({ type: 'openVideo', clipId: 'B', compare: true, clip: { ...CLIPS[1], native: true, transcoded: true } });
-    const b = app.players.get('B');
-    send({ type: 'originalTile', index: 1, notice: 'Original.' });
-    assert.ok(b.disposed && app.players.get('B').clip.transcoded === false, 'by index');
-    assert.ok(doc.getElementById('toast').textContent.includes('b.mp4: Original.'), 'with 2 videos the toast names the clip');
-  }, { cfg: { clips: [LIVE] } });
 });
 
 test('libav: the host\'s meta restarts the clip\'s built-in decoder with it', () => {
@@ -1081,9 +1048,11 @@ test('stream and exactFrame: the Quality variants reach pictureInfo; an exact-fr
   const noExact = (clip, host, hooks) => { const p = stubPlayer(clip, host, hooks); delete p.onExactFrame; return p; };
   withPage(({ app, send, posted }) => {
     send({ type: 'open' });
-    const quality = { variants: [{ height: 360 }, { height: 720 }] };
-    send({ type: 'stream', clipId: 'A', quality });
-    assert.ok(app.engine.pictureInfo('A').streaming && app.engine.pictureInfo('A').quality === quality, 'HLS variants');
+    const v = (id, height, bandwidth) => ({ id, width: height * 16 / 9, height, bandwidth, codecs: 'avc1.64001f' });
+    const quality = { pick: 'auto', current: 1, variants: [v(0, 360, 8e5), v(1, 720, 2e6)] };
+    send({ type: 'stream', clipId: 'A', quality: { ...quality, variants: [...quality.variants, { id: -1 }, null, 'x'] } });
+    assert.ok(app.engine.pictureInfo('A').streaming, 'HLS');
+    assert.deepStrictEqual(app.engine.pictureInfo('A').quality, quality, 'HLS variants, the malformed ones dropped');
     const p = app.players.get('A');
     p.nativeLossy = true;
     p.gen = 2;

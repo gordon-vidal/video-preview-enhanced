@@ -7,6 +7,8 @@ export { RATE_MIN, RATE_MAX } from './PreferencesStore';
 export { VsCodeHostAdapter, VSCODE_DESKTOP, TILE_MESSAGE_TYPES, tileMessageOf } from './VsCodeHostAdapter';
 export type { WireMessage, WirePort, WebviewState, VsCodeHostOptions } from './VsCodeHostAdapter';
 export { routeHostMessage, SESSION_MESSAGE_TYPES } from './VsCodeHostRoute';
+export { PAGE_ROOT_TYPES, isPageRootType, pageRootMessageOf } from './VsCodePageWire';
+export type { PageRootMessage, PageRootType, StreamQuality, StreamVariant, WireClip } from './VsCodePageWire';
 export type { HostRouteTargets } from './VsCodeHostRoute';
 export { PageMediaEngineAdapter } from './PageMediaEngineAdapter';
 export type { PageCommitKind, PagePlaybackIntent, PageEngineSink } from './PageMediaEngineAdapter';

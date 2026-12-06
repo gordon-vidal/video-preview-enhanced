@@ -27,8 +27,5 @@ export function deliverToDecoder(p: PageDecoder, m: RawMessage): void {
   if (isDecoderType(m.type)) DECODER_ROUTES[m.type](p, m);
 }
 
-/** Not in DECODER_TYPES: unified-contracts.d.ts does not list them (tools/unified-contracts-check.js). */
-export const LIFECYCLE_TYPES: readonly string[] = ['frames', 'frame', 'wavPart', 'libav', 'originalTile'];
-
 export const keyOf = (m: RawMessage): string | null =>
   (typeof m['clipId'] === 'string' ? m['clipId'] : typeof m['key'] === 'string' ? m['key'] : null);
