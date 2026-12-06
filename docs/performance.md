@@ -20,9 +20,9 @@ Measured on 2026-11-19 in VS Code 1.147.0 on Windows 10 with an Intel i7-9700K (
 
 The native rows use 16–20 s clips so the measurement windows stay within the first pass. The WebCodecs and WebAssembly rows use short clips that loop during measurement. The 1080p AV1 loop check verified that playback reused all 48 decoded frames. Source rates of 29.97 fps are labelled 30 fps.
 
-On 2026-11-30, the two-second 4K H.264 loop measured 30 fps on 0.13.3 and 15 to 15.5 fps on 0.14.0 in
-the same benchmark. A longer clip made by concatenating the same source sustained about 30 fps on both
-versions over a five-second measurement within the clip.
+On 2026-11-30 a two-second 4K H.264 loop measured 15 to 15.5 fps, while a longer clip made by concatenating the
+same source sustained about 30 fps over a five-second measurement within the clip. Short loops can understate
+sustained playback.
 
 CPU for native 4K HEVC 10-bit (30 fps) in a fresh install, measured 2026-11-20 on the same machine with all VS Code processes and ffmpeg counted: 3.7 cores before (`-hwaccel auto`, 3840×2160 frames), 1.0 core now (CUDA with GPU 8-bit conversion, frames at the player's 1080p picture), at 30 fps both times.
 

@@ -1,5 +1,5 @@
 'use strict';
-// Phase 1 migration contracts at the webview boundary (ADR 0004).
+// Overlay contracts at the webview boundary (ADR 0004).
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { test, after } = require('node:test');

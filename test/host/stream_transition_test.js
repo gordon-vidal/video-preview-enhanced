@@ -144,7 +144,7 @@ for (const failure of ['exit', 'throw', 'late', 'missing headers']) {
   s.dispose();
 }
 
-{ // Astra review: if the old encoder reaches EOF with frames queued past spliceT before the replacement is ready, keep overlap pending and splice when it arrives.
+{ // If the old encoder reaches EOF with frames queued past spliceT before the replacement is ready, keep overlap pending and splice when it arrives.
   const { s, children, old } = overlapStream();
   s.setView({ w: 1920, h: 1080 }, true);
   const replacement = children[1];
@@ -254,7 +254,7 @@ for (const [action, cancel] of Object.entries(cancelBy)) {
   hidden.s.setView({ w: 1920, h: 1080 }, true);
   assert.strictEqual(hidden.restarts(), 0, 'a hidden tab never starts ffmpeg');
 
-  // Astra review: growth -> hide -> in-flight refresh seek with a prior spawn must NOT respawn ffmpeg while hidden.
+  // Growth -> hide -> in-flight refresh seek with a prior spawn must NOT respawn ffmpeg while hidden.
   const hiddenSeek = make();
   let hiddenSpawns = 0;
   hiddenSeek.s.spawnNow = () => { hiddenSpawns++; hiddenSeek.s.hidden = false; };
