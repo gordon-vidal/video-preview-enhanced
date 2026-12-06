@@ -1,4 +1,4 @@
-import type { Clock } from '../playback/clock';
+import type { Clock, TimerId } from '../playback/clock';
 import type { CommitKind, Player, TabIntent } from '../playback/index';
 import type { PageEvent } from '../session/contracts';
 import type { PageSession } from '../session/PageSession';
@@ -120,7 +120,7 @@ export class UnifiedPage implements UnifiedApp {
   private disposed = false;
   private opened = false;
   private tickPending = false;
-  private raf = 0;
+  private raf: TimerId | null = null;
   private painted = false;
   private tickTime = 0;
   private pendingAutoPlay = false;
@@ -152,8 +152,8 @@ export class UnifiedPage implements UnifiedApp {
 
     undo.onStop(() => {
       this.disposed = true;
-      if (this.raf) clock.cancelFrame(this.raf);
-      this.raf = 0;
+      if (this.raf !== null) clock.cancelFrame(this.raf);
+      this.raf = null;
       this.tickPending = false;
     });
     undo.add(() => { for (const x of [sync, compositor]) if (x && typeof x.dispose === 'function') x.dispose(); });
@@ -703,7 +703,7 @@ export class UnifiedPage implements UnifiedApp {
   };
 
   private readonly frame = (now: number): void => {
-    this.raf = 0;
+    this.raf = null;
     if (this.disposed || !this.mounted) { this.tickPending = false; return; }
     // A wake from inside the tick asks for nothing more: the check below decides.
     let working: boolean;
@@ -718,7 +718,7 @@ export class UnifiedPage implements UnifiedApp {
   private scheduleTick(): void {
     if (this.tickPending || this.disposed || !this.canFrame) return;
     this.tickPending = true;
-    this.raf = Number(this.clock.requestFrame(this.frame)) || 0;
+    this.raf = this.clock.requestFrame(this.frame);
   }
 
   private targetOf(t: TabIntent, id: string, frame = t.frame): number | null {

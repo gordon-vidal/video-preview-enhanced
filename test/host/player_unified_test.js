@@ -2880,6 +2880,23 @@ function earlyFetch(win) {
   return controller;
 }
 
+for (const [name, handle] of [['zero', 0], ['opaque', { timer: true }]]) {
+  test(`dispose cancels a waiting animation frame whose handle is ${name}`, () => {
+    const cancelled = [];
+    let asked = 0;
+    const ownFrames = (dom) => Object.assign(dom.win, {
+      requestAnimationFrame: () => { asked++; return handle; },
+      cancelAnimationFrame: (id) => { cancelled.push(id); },
+    });
+    withPage(({ app, send }) => {
+      send({ type: 'open' });
+      assert.ok(asked > 0, 'the page waits for a frame');
+      app.dispose();
+    }, { beforeBoot: ownFrames });
+    assert.deepEqual(cancelled, [handle], 'that frame is cancelled with its own handle');
+  });
+}
+
 test('dispose before open: the unclaimed early fetches are aborted and let go', () => {
   let controller = null;
   let win = null;
