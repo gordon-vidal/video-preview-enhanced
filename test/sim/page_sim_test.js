@@ -1285,4 +1285,24 @@ test('dispose: the hide timer of a toast does not outlive the page', () => {
   expectOr(!leaks.timers && !leaks.frames, `left after dispose: ${JSON.stringify(leaks)}`, leaks);
 });
 
+test('dispose during a speed drag: the drag ends and the page gives back every listener', () => {
+  let left = null;
+  let leaks = null;
+  withPage('speed-drag-dispose', { clips: [A30] }, (page) => {
+    page.open().settle();
+    const $ = (id) => page.doc.getElementById(id);
+    $('rate').click();
+    const slider = $('speedSlider');
+    page.dom.setRect(slider, { left: 0, top: 400, width: 375, height: 4 });
+    slider.fire('pointerdown', { button: 0, pointerId: 9, clientX: 300, clientY: 402 });
+    assert.ok(page.ui.dragState && slider.hasPointerCapture(9), 'the drag started');
+    assert.ok(Math.abs(page.ui.getPrefs().rate - 1) > 1e-9, `the drag moved the speed: ${page.ui.getPrefs().rate}`);
+    page.dispose();
+    left = page.listenerDiff();
+    leaks = page.leaks();
+  });
+  assert.deepStrictEqual(left, [], 'dispose gives back every listener, the drag\'s too');
+  expectOr(!leaks.timers && !leaks.frames, `left after dispose: ${JSON.stringify(leaks)}`, leaks);
+});
+
 done();
