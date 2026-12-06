@@ -281,7 +281,11 @@
         tick: () => { if (xr && typeof xr.chapterTicks === 'function') { try { xr.chapterTicks(); } catch {} } },
         state,
         forget: (/** @type {string} */ id) => { keyLists.delete(id); },
-        dispose: () => { if (xr && xr.isShown()) { try { xr.toggle(false); } catch {} } },
+        dispose: () => {
+          try { if (xr && typeof xr.dispose === 'function') xr.dispose(); } catch {}
+          xr = null;
+          keyLists.clear();
+        },
       };
     })();
     /** @param {string} id */

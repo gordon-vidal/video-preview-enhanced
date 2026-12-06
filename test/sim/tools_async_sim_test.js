@@ -139,3 +139,41 @@ test('an export grab for a clip the page no longer shows answers with an error',
     assert.equal(typeof got.error, 'string');
   });
 });
+
+/** media/xray.js itself on this page's document; its worker never starts (no decoder files in Node). */
+function realXray(page) {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '../../media/xray.js'), 'utf8');
+  const globals = {
+    document: page.doc, window: page.dom.win, getComputedStyle: (el) => page.dom.win.getComputedStyle(el),
+    MutationObserver: class { observe() {} disconnect() {} }, requestAnimationFrame: () => 0, performance: { now: () => 0 },
+    VpeModes: undefined,
+  };
+  // eslint-disable-next-line no-new-func
+  return new Function(...Object.keys(globals), `${src}\nreturn createXray;`)(...Object.values(globals));
+}
+
+test('X-ray: each mount gives back its strip and its seek-bar listener', async () => {
+  let page = null;
+  const bootEnv = (env) => {
+    const t = tools(env);
+    return { ...t, widgets: { ...t.widgets, createXray: (o) => realXray(page)(o) } };
+  };
+  page = createPage({ clips: [A], tiles: ['A'], bootEnv });
+  try {
+    const seekMoves = () => page.dom.$('seek')._listeners.get('mousemove')?.length ?? 0;
+    page.open().settle();
+    const before = seekMoves();
+    for (let mount = 0; mount < 3; mount++) {
+      if (mount) page.reboot().open().settle();
+      press(page, 'X', { shiftKey: true });
+      await flush();
+      assert.equal(page.doc.querySelectorAll('#xray').length, 1, `mount ${mount + 1}: one strip`);
+      assert.equal(page.doc.querySelectorAll('#xrayChapters').length, 1, `mount ${mount + 1}: one chapter row`);
+      assert.equal(seekMoves(), before + 1, `mount ${mount + 1}: one seek-bar listener of its own`);
+    }
+    page.dispose();
+    assert.equal(page.doc.querySelectorAll('#xray, #xrayChapters').length, 0, 'the end removes the strip');
+    assert.equal(seekMoves(), 0, 'and its listener');
+    assert.ok(!page.doc.body.classList.contains('xray'));
+  } finally { page.dispose(); }
+});
