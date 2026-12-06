@@ -9,8 +9,8 @@ Video Preview Enhanced is a VS Code extension that plays video in the editor (MP
 WebM, WMV, MXF ...) with frame-exact stepping, compare views, scopes and inspection tools. Three
 decoders, picked per file: VS Code's WebCodecs (H.264/VP8), a built-in FFmpeg-as-WebAssembly
 (libav.js, LGPL) and an optional native ffmpeg the user installs. Node extension host (src/)
-plus a webview viewer (`media/`, with `media/ui/` bundled into `media/dist/webview-ui.js` via
-`npm run build:ui`, ADR 0004). Works locally, in WSL and over Remote-SSH.
+plus a webview viewer (`media/`, with `media/ui/` bundled into `media/dist/webview-ui.js`, and the bar's host-rendered
+first paint into `media/dist/bar-html.js`, via `npm run build:ui`, ADR 0004). Works locally, in WSL and over Remote-SSH.
 
 ### Known VS Code platform limits (do not re-propose)
 
@@ -133,7 +133,7 @@ before releases or in performance work.
   guide's building blocks first; a new message is a toast or a notice. `test/host/unified_css_test.js` fails on a card
   that sets its own values; change the token instead. The guide grows: when you find a drift it does not cover, settle
   it with the maintainer and add the rule (and a check where possible).
-- **UI changes & 3-way separation**: keep **UI shell** (`src/bar.js`, `media/player.css`,
+- **UI changes & 3-way separation**: keep **UI shell** (`media/ui/PlayerBar.tsx`, `media/player.css`,
   `media/compare.css`), **pure state** (`media/player-state.js`), and **decoder/host engine**
   cleanly separated (see [docs/TESTING.md](docs/TESTING.md)). Do not restyle or rearrange the
   player on your own. Always contribute UI/UX work to the reusable mockup harness
