@@ -518,7 +518,10 @@ test('dispose gives back every listener and ends a drag', () => {
   assert.deepStrictEqual(st.s.ratios, [], 'nothing committed');
   assert.deepStrictEqual(Object.keys(listenerCensus(st)), [], 'stage');
   const b = barSetup();
+  b.seek.fire('pointerdown', { button: 0, clientX: 300 });
+  assert.strictEqual(b.tip.hidden, false);
   b.input.dispose();
+  assert.deepStrictEqual([b.bar.scrubbing(), b.tip.hidden, b.s.hides.at(-1)], [false, true, true], 'the scrub ended at once');
   assert.deepStrictEqual(Object.keys(listenerCensus(b)), [], 'bar');
   const k = createDom('<div id="k"></div>');
   const input = new DesktopInputAdapter();
