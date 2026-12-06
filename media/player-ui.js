@@ -3034,29 +3034,7 @@
     }
 
     function sessionVideo(/** @type {any} */ msg) {
-      const before = tab();
-      // The page never shows no video (S.removeTile): the session would be left empty.
-      if (msg.type === 'removeVideo' && before.tiles.length <= 1) return;
-      let changed = false;
-      inSession(() => {
-        session.receive(msg);
-        const now = session.layout.peek().tiles.map((/** @type {any} */ x) => x.clipId);
-        changed = before.tiles.join(',') !== now.join(',');
-        if (msg.type === 'openVideo' && msg.replace && before.tiles.length === 1 && !before.capture && changed) {
-          session.execute({ type: 'pause' });
-          session.execute({ type: 'seekFrame', frame: 0 });
-        }
-        if (msg.type === 'replaceTile' && changed && msg.autoPlay === true) {
-          session.execute({ type: 'seekFrame', frame: 0 });
-          session.execute({ type: 'play' });
-        }
-      });
-      const after = tab();
-      if (msg.type === 'replaceTile' && changed) {
-        toast(`Replaced with ${msg.label || clipName(msg.newId)}`);
-      } else if (msg.type === 'removeVideo' && changed) {
-        toast(after.tiles.length === 1 ? 'Back to single video' : 'Removed from Compare');
-      }
+      inSession(() => { session.receive(msg); });
     }
 
     pageReady = true;
