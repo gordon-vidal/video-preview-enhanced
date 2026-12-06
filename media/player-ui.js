@@ -42,8 +42,6 @@
     };
   }
 
-  // Touchpad scroll px per speed preset step (a mouse notch is 100-120).
-
   /**
    * @param {'player' | 'compare' | 'unified'} surface
    * @param {{ t?: number, exclude?: string[] }} [ctx]
@@ -1881,7 +1879,7 @@
         },
       },
     });
-    const consumeDragClick = () => (tileDrag && tileDrag.wasRecentDrag()) || wheelPan.wasRecentDrag();
+    const consumeDragClick = () => (tileDrag && tileDrag.wasRecentDrag()) || (wheelPan && wheelPan.wasRecentDrag());
 
     const vis = Input ? Input.createVisibilityController({
       doc, win, playback: transport.createVisibilityPlayback(!doc.hidden),

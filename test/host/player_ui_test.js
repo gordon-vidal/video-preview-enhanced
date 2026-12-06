@@ -1115,8 +1115,9 @@ const withGlobals = (dom, fn) => {
       bindTiles() { return null; },
       dispose() { disposed = true; stage = null; },
     };
-    mount(S.createWorkspaceState({ tiles: ['clip-0'] }), ({ key, tab, $ }) => {
+    mount(S.createWorkspaceState({ tiles: ['clip-0'] }), ({ key, tab, $, cellOf }) => {
       assert.strictEqual(stage.surface.stage, $('stage'));
+      assert.doesNotThrow(() => cellOf('clip-0').querySelector('canvas').fire('click'), 'no stage binding: a tile click still works');
       const frame = tab().frame;
       key('.');
       assert.strictEqual(tab().frame, frame, 'the substitute leaves the desktop shortcut unbound');
