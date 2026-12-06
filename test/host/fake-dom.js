@@ -221,7 +221,7 @@ class Fragment extends Node {
 }
 
 const BOOL_ATTRS = ['hidden', 'disabled', 'checked'];
-const STR_ATTRS = { id: 'id', className: 'class', title: 'title', type: 'type', role: 'role', placeholder: 'placeholder' };
+const STR_ATTRS = { id: 'id', className: 'class', title: 'title', type: 'type', role: 'role', placeholder: 'placeholder', min: 'min', max: 'max', step: 'step' };
 class Element extends Node {
   constructor(doc, tag) {
     super(doc);
