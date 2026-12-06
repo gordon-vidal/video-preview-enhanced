@@ -159,6 +159,7 @@ One feature: compare becomes multi-view. The difference view is dropped.
   compact hover controls. A spare cell can add another video while below the limit.
 - **Tile order** can be changed with the bar's **Reorder** button and a drag (the tile follows the pointer and
   the others glide into place), or with the arrows on each tile. The clock, sound and offsets follow their videos. Free tile placement is deferred.
+  A layout change (grid, Spotlight, Split Wipe, enlarge, Swap) glides the tiles the same way.
 - **A–B loop and clips:** A and B mark the shared timeline. Native ffmpeg copies one clip per eligible tile
   with its offset applied. Compare asks before skipping tiles, and reports any frame rounding that affects sync.
   The single player can save one clip. MP4/MOV clips use presentation edits to show A through B inclusive.

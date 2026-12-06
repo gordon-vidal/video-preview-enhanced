@@ -154,6 +154,8 @@ Side panels (the overlay Folder Rail) share the background but are not cards.
 - Short and quiet: hover and fade transitions 120–260 ms, ease-out. Every `transition` and `animation` has a
   `prefers-reduced-motion: reduce` rule: off, or slower where a mark standing still would read as broken (the
   loading ring turns slowly). `unified_css_test.js` checks it.
+- Tiles moving to a new place (a layout change, a drag) glide 200 ms on `cubic-bezier(0.2, 0, 0, 1)`, by size and
+  position, never scale (`media/ui/Stage.tsx`); none with reduced motion. `stage_view_test.js` checks it.
 
 ## Layering (z-index)
 
