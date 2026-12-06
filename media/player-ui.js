@@ -1676,7 +1676,7 @@
     cleanups.push(() => { for (const x of stageEls.splice(0)) if (x.parentNode) x.parentNode.removeChild(x); });
     const noticeEl = $('notice');
     if (noticeEl) {
-      const pageNotices = notices = session.notices.open({ dismissals: saved.dismissals, onDismiss: () => persist() });
+      const pageNotices = notices = plan.notices.open({ dismissals: saved.dismissals, onDismiss: () => persist() });
       own(() => pageNotices.dispose());
       noticeBanner = new UI.NoticeBanner({
         el: noticeEl, notices: pageNotices, returnFocus: () => bar.el.play, signal,
@@ -2488,9 +2488,9 @@
    * @typedef {Omit<Parameters<typeof create>[0], 'doc' | 'session' | 'platform' | 'signal'>} DesktopLegacyInputs
    */
   /**
-   * The page session's desktop-only side, beside the context's ISessionController: raw session messages and the
-   * playback plan the view lands.
-   * @typedef {Pick<PageSession, 'receive' | 'watchPlan' | 'expect' | 'take'>} DesktopSessionPlan
+   * The page session's desktop-only side, beside the context's ISessionController: raw session messages, the
+   * playback plan the view lands and the notices each mount opens.
+   * @typedef {Pick<PageSession, 'receive' | 'watchPlan' | 'expect' | 'take' | 'notices'>} DesktopSessionPlan
    */
   /** @typedef {import('./ui/view-mount').PageViewHandle & { readonly api: DesktopApi }} DesktopViewHandle */
 

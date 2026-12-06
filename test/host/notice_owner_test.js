@@ -18,6 +18,7 @@ const { createFakeEngine } = require('../../tools/mockup/fake-engine');
 const { createFakeHost } = require('../../tools/mockup/fake-host');
 const { createFakePlatform } = require('../../tools/mockup/fake-platform');
 const { createPageSession } = require('./fakes/page-session');
+const { mountDesktopView } = require('./fakes/desktop-view');
 const { widgets } = require('./unified-page-fixture');
 
 const LOSSY = { nativeLossy: true, video: { width: 1280, height: 720, sourceWidth: 3840, sourceHeight: 2160 } };
@@ -59,7 +60,7 @@ function page(t, o = {}) {
   }
   const session = createPageSession({ host, engine, win });
   ends.push(() => session.dispose());
-  const view = VpePlayerUi.mountDesktop({
+  const view = mountDesktopView(VpePlayerUi, {
     transport, doc, win, stateApi: S, engine, host, widgets: widgets(), session, platform,
     initial: S.createWorkspaceState({ tiles: ['clip-0'] }), prefs: { muted: false }, tickMs: 0,
   });

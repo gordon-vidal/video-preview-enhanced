@@ -122,7 +122,7 @@ export interface DesktopLegacyInputs {
   readonly plan: DesktopSessionPlan;
 }
 
-export type DesktopSessionPlan = Pick<PageSession, 'receive' | 'watchPlan' | 'expect' | 'take'>;
+export type DesktopSessionPlan = Pick<PageSession, 'receive' | 'watchPlan' | 'expect' | 'take' | 'notices'>;
 
 /** media/player-ui.js, as the root uses it. */
 export interface LegacyUiApi {

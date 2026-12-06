@@ -30,6 +30,7 @@ function createPlainSession({ host, engine, win }) {
     watchPlan: (l) => { listener = l; return () => { if (listener === l) listener = null; }; },
     expect: (kind) => media.expect(kind),
     take: () => media.take(),
+    notices: session.notices,
   };
   return { session, plan, dispose: () => { session.dispose(); adapter.dispose(); } };
 }
