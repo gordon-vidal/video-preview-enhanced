@@ -197,7 +197,8 @@ class Player {
     return s;
   }
 
-  seek(t) { this.act({ action: 'seek', t }); }
+  /** force: decode from the file even when the frame is in memory (exercises the decode path, not the cache). */
+  seek(t, { force = false } = {}) { this.act({ action: 'seek', t, ...(force ? { force: true } : {}) }); }
   step(d) { this.act({ action: 'step', d }); }
   play() { this.act({ action: 'play' }); }
   pause() { this.act({ action: 'pause' }); }

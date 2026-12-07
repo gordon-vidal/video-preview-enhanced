@@ -167,7 +167,8 @@ module.exports = [{
         await P.waitState((s) => !s.playing, { what: 'paused' });
         await P.checkTelemetry(ok, 'open-gop/h264 continuity');
         const from = vs.mark();
-        P.seek(45.5 / first.fps);
+        // Forced: the clip is all in RAM, and the seek must reach the decoder at the open-GOP keyframe.
+        P.seek(45.5 / first.fps, { force: true });
         await vs.waitLog(/\[s_h264_opengop\.mkv\] webview: open-GOP H\.264: no IDR/, { from, timeout: 10000 });
         // Wait for the worker to finish switching to software decode before polling for the painted frame.
         const after = await P.waitState((s) => s.vmode === 'soft', { timeout: 15000, what: 'software fallback' });

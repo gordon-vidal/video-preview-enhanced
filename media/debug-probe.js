@@ -730,7 +730,12 @@
       if (m.action === 'warmDecoder' && player.remoteStream) player.warmHook = m.on === undefined ? undefined : !!m.on;
       if (m.action === 'sharpThumb') log(`sharpThumb ${JSON.stringify({ id: m.id, ...(player.sharpThumb || { error: 'no sharp frame yet' }) })}`);
       // Seek / play through the page's controller when it has one, so every decoder follows.
-      if (m.action === 'seek') { if (deps.seek) deps.seek(Number(m.t) || 0); else player.seekTime(m.t); wake(); }
+      if (m.action === 'seek') {
+        if (deps.seek) deps.seek(Number(m.t) || 0); else player.seekTime(m.t);
+        // force: past every frame in memory to the decoder (a short clip is all in RAM after the first read).
+        if (m.force) player.seekTime(Number(m.t) || 0, false, true);
+        wake();
+      }
       if (m.action === 'step') step(m.d);
       if (m.action === 'pause') { if (deps.pause) deps.pause(); else player.pause(); }
       if (m.action === 'stageSize') { stage.style.flex = m.h ? 'none' : ''; stage.style.width = m.w ? `${m.w}px` : ''; stage.style.height = m.h ? `${m.h}px` : ''; }

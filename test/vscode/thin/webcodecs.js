@@ -52,7 +52,9 @@ module.exports = [
     await P.waitState((s) => s.frame >= 60, { what: 'past the open-GOP seek target' });
     P.pause();
     await P.waitState((s) => !s.playing, { what: 'paused before backward seek' });
-    P.seek(45.5 / first.fps);
+    // The whole 4 s clip is in RAM (one read at open, spilled to YUV): force the seek to the decoder, whose
+    // keyframe at 30 is a non-IDR I-frame.
+    P.seek(45.5 / first.fps, { force: true });
     await P.waitState((s) => s.vmode === 'soft' && s.frame === 45, { what: 'software fallback lands on frame 45' });
   }),
   check('damaged-picture', generated('damaged_h264.mkv'), async (P) => {

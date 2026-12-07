@@ -11,7 +11,7 @@ const { memFor, pictureArea, startupTimeline, mark } = VpeDecoderBoot;
 
 // eslint-disable-next-line no-unused-vars
 function createEngine(env) {
-  const { EpochTracker, FrameStore, FrameStream, PlayingTail, RendererVideoSink, frameBytes, resolveFrameBudget } = VpeEngine;
+  const { DecodePipeline, EpochTracker, FrameStore, FrameStream, PlayingTail, RendererVideoSink, frameBytes, resolveFrameBudget } = VpeEngine;
   // The host belongs to whoever made it: a player closes only what it opened.
   const { host, canvas, log, showMessage, getState, setMuteUi, toast } = env;
   /** @type {any} */
@@ -78,8 +78,6 @@ function createEngine(env) {
   const PAUSED_AHEAD_S = 1.0;
   const REMOTE_AHEAD_S = 3.25;
   const FOLLOW_HOLD_MS = 120;
-  const REBUFFER_S = 0.4;
-  const REBUFFER_MAX_MS = 2500;
   // Each wheel notch was a seek (a new ffmpeg process with native decoding).
   const STEP_SEEK_MS = 80;
   // Remote: every seek resends the target's GOP over the link, slower than STEP_SEEK_MS at a few Mbit/s.
@@ -101,8 +99,6 @@ function createEngine(env) {
       this.startT = null;
       this.queue = [];
       this.audio = [];
-      this.requesting = false;
-      this.eof = false;
       this.playing = false;
       this.pauseT = 0;
       this.shownT = null;
@@ -243,7 +239,7 @@ function createEngine(env) {
               this.anchor(m.t);
             }
             // Order matters: takeHeld feeds held packets in unasked, then pump sends the one next request.
-            this.requesting = false;
+            this.pipeline().answered();
             this.skipping = false;
             if (this.pendingHave) this.takeHeld(m);
             this.pump();
@@ -264,7 +260,7 @@ function createEngine(env) {
           log(`worker ${m.where} error: ${m.message}`);
           if (m.where === 'open') showMessage('This file could not be opened.', 'It may be damaged or incomplete (for example a recording that was cut off before it finished), or not a video file.');
           else if (m.where === 'init') showMessage('The decoder could not be loaded.', m.message);
-          this.requesting = false;
+          this.pipeline().answered();
           if (m.where === 'rereadVideo') this.onVideoReread({ gen: this.gen, rewound: false });
           break;
       }
@@ -364,9 +360,15 @@ function createEngine(env) {
     }
 
     onConfigured(m) {
-      if (this.reconfigure) { this.reconfigure = false; this.vmode = m.video; this.seekAbs(this.shownT !== null ? this.shownT : this.pauseT); return; }
+      if (this.pipeline().configured()) {
+        this.vmode = m.video;
+        this.noteRendition();
+        this.seekAbs(this.shownT !== null ? this.shownT : this.pauseT);
+        return;
+      }
       this.vmode = m.video;
       this.amode = m.audio;
+      this.noteRendition();
       if (m.videoError) log(m.videoError);
       if (m.audioError) log(m.audioError);
       if (this.vmode === 'none' && this.amode === 'none') {
@@ -410,7 +412,7 @@ function createEngine(env) {
           this.wcInfo = { ...(this.wcInfo || {}), failed: `${this.vErrors} decode errors` };
           this.vdec = null;
           this.vmode = 'soft';
-          this.reconfigure = true;
+          this.pipeline().reconfigure();
           this.worker.postMessage({ type: 'config', video: 'soft', audio: this.amode, deep: !!this.gl.norm16 });
         },
       });
@@ -428,29 +430,22 @@ function createEngine(env) {
       if (this.noPts || !Number.isFinite(from) || this.cfg.native) return;
       this.keyAfter = from;
       this.vRereadTo = this.readVT;
-      this.vReread = this.gen; // blocks pump and EOF until 'videoReread'
-      this.worker.postMessage({ type: 'rereadVideo', gen: this.gen, t: from });
+      const gen = this.pipeline().beginReread(); // blocks pump and EOF until 'videoReread'
+      this.worker.postMessage({ type: 'rereadVideo', gen, t: from });
     }
 
     onVideoReread(m) {
-      if (m.gen !== this.gen || this.vReread !== this.gen) return;
-      this.vReread = undefined;
-      const held = this.eofHeld === this.gen;
-      this.eofHeld = undefined;
-      if (m.rewound) {
-        this.eof = false;
-        this.rewinds = (this.rewinds || 0) + 1;
-      } else {
+      const outcome = this.pipeline().rereadDone(m.gen, !!m.rewound);
+      if (outcome === 'stale') return;
+      if (outcome !== 'rewound') {
         log('the picture could not be read again after the decoder error; continuing at the next keyframe read');
-        if (held) { this.finishEof(); return; }
+        if (outcome === 'eof') { this.finishEof(); return; }
       }
       this.pump();
     }
 
     openGopToSoft() {
-      if (this.toSoft) return;
-      this.toSoft = true;
-      this.requesting = true; // wait for videoMode before asking the worker for more
+      if (!this.pipeline().switchToSoftware()) return; // no reads until videoMode
       log('open-GOP H.264: no IDR to start WebCodecs at; decoding the picture in software');
       this.wcInfo = { ...(this.wcInfo || {}), failed: 'open GOP, no IDR' };
       try { this.vdec.close(); } catch {}
@@ -459,12 +454,14 @@ function createEngine(env) {
     }
 
     onVideoMode(m) {
-      if (m.video !== 'soft') {
-        this.requesting = false;
+      const pipe = this.pipeline();
+      if (pipe.recovery.kind !== 'switching') return;
+      if (!pipe.videoMode(m.video === 'soft', String(m.error || ''))) {
         log(`software video failed: ${m.error || ''}`);
         return;
       }
       this.vmode = 'soft';
+      this.noteRendition();
       const t = this.seekTarget !== null ? this.seekTarget : this.shownT !== null && !this.playing ? this.shownT : this.now();
       this.seekAbs(t);
     }
@@ -535,7 +532,7 @@ function createEngine(env) {
         this.amode = r.audio;
         this.aconf = null;
         if (r.audioError) log(r.audioError);
-        if (r.rewound) { this.eof = false; this.catchUp = true; this.rewinds = (this.rewinds || 0) + 1; this.readVT = undefined; }
+        if (r.rewound) { this.pipeline().rewound(); this.catchUp = true; this.readVT = undefined; }
         this.pump();
       }).catch((e) => { if (!e || !e.disposed) throw e; });
     }
@@ -643,7 +640,7 @@ function createEngine(env) {
             m.video = [{ ...packet, data: this.remoteFragment }];
             this.remoteFragment = null;
           } else {
-            this.requesting = false;
+            this.pipeline().answered();
             this.pump();
             return;
           }
@@ -705,7 +702,7 @@ function createEngine(env) {
       wake();
       if (m.gen !== this.gen) return;
       // Only the producer's batch answers the request in flight; the page's own packets (m.local) answer none.
-      if (!m.local) this.requesting = false;
+      if (!m.local) this.pipeline().answered();
       if (this.catchUp) {
         const items = this.amode !== 'none' ? m.audio.filter((it) => it.aid === undefined || it.aid === this.audioId) : m.video;
         const hi = items.reduce((x, it) => (it.t !== null && it.t > x ? it.t : x), -Infinity);
@@ -717,7 +714,7 @@ function createEngine(env) {
         if (keep && it.kind === 'packet') keep.add(m.gen, it);
         if (it.kind === 'packet') {
           if (!this.vdec || this.vdec.state !== 'configured') continue;
-          if (this.vReread === this.gen) continue;
+          if (this.pipeline().rereading) continue;
           if (this.needKey && this.keyAfter !== undefined && it.t !== null && !(it.t > this.keyAfter + 5e-4)) continue;
           // WebCodecs needs an IDR after configure/flush: open-GOP I-frames are no entry, IDRs can be minutes apart.
           if (this.needKey && it.key && it.idr === false) {
@@ -781,16 +778,10 @@ function createEngine(env) {
     }
 
     finishEof() {
-      const g = this.gen;
-      const rw = this.rewinds || 0;
-      const flushes = [this.vdec, this.adec].filter((d) => d && d.state === 'configured').map((d) => d.flush().catch(() => {}));
-      this.requesting = true;
-      Promise.all(flushes).then(() => {
-        if (g !== this.gen) return;
-        this.requesting = false;
-        if (rw !== (this.rewinds || 0)) { this.pump(); return; }
-        if (this.vReread === this.gen) { this.eofHeld = this.gen; return; }
-        this.eof = true;
+      const flushes = [this.vdec, this.adec].filter((d) => d && d.state === 'configured').map((d) => d.flush());
+      this.pipeline().whenFlushed(flushes, (outcome) => {
+        if (outcome === 'rewound') this.pump();
+        if (outcome !== 'eof') return;
         if (!this.fps && this.tsSeen.length >= 3 && this.tsSeen.length < 24) this.measureRate();
         if (this.seekTarget !== null) {
           this.insertHold();
@@ -819,7 +810,7 @@ function createEngine(env) {
       st.bytes += m.data.byteLength;
       if (m.gen !== this.gen) return;
       if (!this.firstShown) mark('nativeFrameReceived');
-      this.requesting = false;
+      this.pipeline().answered();
       const k = this.nativeColour && this.nativeColour.depth > 8 ? 2 : 1;
       const half = (m.w / 2) * k;
       this.addFrame({
@@ -880,6 +871,7 @@ function createEngine(env) {
       this.closeFrameStream();
       Object.assign(this.info.video, { width, height });
       this.updateNativeSize();
+      this.noteRendition();
       env.onMeta(this);
       this.refreshNativeFrame(true);
     }
@@ -888,6 +880,7 @@ function createEngine(env) {
       if (this.packetCache) this.packetCache.clear();
       this.tail?.clear();
       this.frames?.invalidate('params');
+      this.noteRendition();
       const start = this.startT || 0;
       const end = this.meta.duration ? start + this.meta.duration - 0.5 / (this.fps || 30) : Infinity;
       const playhead = this.startT === null ? this.pauseT : this.now();
@@ -903,7 +896,7 @@ function createEngine(env) {
 
     onNativeAudio(m) {
       if (m.gen !== this.gen) return;
-      this.requesting = false;
+      this.pipeline().answered();
       // Interleaved stereo f32 from the host.
       const raw = m.data.byteOffset % 4 ? m.data.slice() : m.data;
       const f = new Float32Array(raw.buffer, raw.byteOffset, m.n * 2);
@@ -944,11 +937,8 @@ function createEngine(env) {
         if (!this.playing) this.pauseT = fr.t;
         else if (this.seekTarget === null) { this.pauseT = fr.t; this.stopAudio(); this.anchor(fr.t); }
         if (this.pendingCues) { const p = this.pendingCues; this.pendingCues = null; for (const c of p) if (c.track === this.subId) this.emitCue(c); }
-        if (this.pendingSeek !== undefined) {
-          const t = this.pendingSeek;
-          this.pendingSeek = undefined;
-          clock.setTimer(() => this.seekTime(t), 0);
-        }
+        const deferred = this.pipeline().takeDeferredSeek();
+        if (deferred !== undefined) clock.setTimer(() => this.seekTime(deferred), 0);
       }
       this.lastT = fr.t;
       if (this.seekTarget !== null) {
@@ -1123,9 +1113,8 @@ function createEngine(env) {
     }
 
     pump() {
-      if (this.scrubHeldT !== undefined || this.requesting || this.eof || !this.worker || this.vmode === undefined) return;
+      if (this.scrubHeldT !== undefined || !this.pipeline().canRead || !this.worker || this.vmode === undefined) return;
       if (this.epochs().marked('local')) return;
-      if (this.vReread === this.gen) return;
       if (this.transportErrors?.stopped(this.gen)) return;
       const now = this.now();
       // A paused remote stream must leave room in the host's 20 s seek-history window for steps back.
@@ -1145,7 +1134,7 @@ function createEngine(env) {
       const aInDecoder = this.amode === 'webcodecs' && this.aSubmitT !== undefined ? this.aSubmitT - Math.max(aEnd, now) : 0;
       const needA = this.amode !== 'none' && this.wantsAudio !== false && aEnd - now < 1.5 * Math.max(1, this.rate) && !aStalled && aInDecoder < 2 * Math.max(1, this.rate);
       if ((this.catchUp && !this.hidden) || ((needV || needA || this.seekTarget !== null) && bytes < this.budget())) {
-        this.requesting = true;
+        this.pipeline().request();
         // Measured: one packet per batch until the first picture cut 1080p HEVC's first frame from ~220 to ~135 ms.
         const limit = this.vmode === 'soft' ? (this.firstShown && !this.cfg.largeGrid ? 96 * 1024 : 1) : !this.playing && this.firstShown ? 64 * 1024 : 384 * 1024;
         if (this.remoteStream) this.remoteReadAt = performance.now();
@@ -1310,6 +1299,34 @@ function createEngine(env) {
     get gen() { return this.epochs().presentation; }
 
     set gen(gen) { this.epochs().presentation = gen; }
+
+    pipeline() {
+      return this.decodePipeline || (this.decodePipeline = new DecodePipeline(this.epochs()));
+    }
+
+    get disposed() { return this.pipeline().disposed; }
+
+    set disposed(on) { if (on) this.pipeline().dispose(); }
+
+    // Read views of the pipeline (DecoderPort facts, debug probe); the setters restore a state, as `gen` does.
+    get requesting() { return this.pipeline().requesting; }
+
+    set requesting(on) { if (on) this.pipeline().restoreRead('requesting'); else this.pipeline().answered(); }
+
+    get eof() { return this.pipeline().eof; }
+
+    set eof(on) { if (on) this.pipeline().restoreRead('eof'); else if (this.pipeline().eof) this.pipeline().restoreRead('idle'); }
+
+    get waitPic() { return this.pipeline().waitingForPicture; }
+
+    get vReread() { return this.pipeline().rereading ? this.gen : undefined; }
+
+    noteRendition() {
+      if (this.vmode === undefined || this.disposed) return;
+      const v = (this.info && this.info.video) || {};
+      const route = this.remoteStream ? 'remote' : this.cfg?.native ? 'native' : this.vmode === 'webcodecs' ? 'webcodecs' : 'wasm';
+      this.pipeline().setRendition({ width: v.width || this.meta?.width || 0, height: v.height || this.meta?.height || 0, lossy: !!this.nativeLossy, route });
+    }
 
     ports() {
       return this.portEvents || (this.portEvents = decoderPort.createPortEvents({
@@ -1505,7 +1522,7 @@ function createEngine(env) {
       if (clockFn) {
         this.loopCache = null;
         this.catchUpPolicy.clearBehind();
-        this.waitPic = false;
+        this.pipeline().releasePicture();
       }
       if (this.playing) this.holdAt(clockFn ? clockFn() : time);
     }
@@ -1565,13 +1582,13 @@ function createEngine(env) {
 
     remotePictureLimit() { return this.shownT + Math.max(0.15, 1 / (this.fps || 30)); }
 
-    /** A dry remote stream refilling: false once REBUFFER_S is queued, at the end, when the queue is full, or late. */
     rebuffering() {
-      if (this.eof || this.remoteVideoEnd || performance.now() - (this.waitPicSince ?? 0) >= REBUFFER_MAX_MS) return false;
       const q = this.queue;
-      if (!q.length) return true;
-      if (q[q.length - 1].t + 1 / (this.fps || 30) - q[0].t >= REBUFFER_S) return false;
-      return this.queuedBytes() + this.keptBytes() < this.budget();
+      return this.pipeline().rebuffering({
+        nowMs: performance.now(), videoEnd: !!this.remoteVideoEnd,
+        queuedS: q.length ? q[q.length - 1].t + 1 / (this.fps || 30) - q[0].t : null,
+        room: this.queuedBytes() + this.keptBytes() < this.budget(),
+      });
     }
 
     // Clock handoffs keep queued sound; seeks and rate changes stop it explicitly.
@@ -1637,19 +1654,21 @@ function createEngine(env) {
       // Hold the clock at the next frame instead of running past a frozen picture and snapping back; once dry, a
       // remote stream holds until REBUFFER_S is queued (resuming on the first frame back bounced and crackled).
       const remoteDry = this.remoteStream && !this.queue.length && !this.eof && now >= this.remotePictureLimit();
-      const remoteStarved = remoteDry || (this.remoteStream && !!this.waitPic && this.rebuffering());
+      const pipe = this.pipeline();
+      const remoteStarved = remoteDry || (this.remoteStream && pipe.waitingForPicture && this.rebuffering());
       const localStarved = !this.remoteStream && !this.audioMaster() && (this.whenSlow === 'every' || this.autoEvery)
-        && !this.queue.length && !this.eof && now > this.shownT + (this.waitPic ? 1 / (this.fps || 30) : 0.25);
+        && !this.queue.length && !this.eof && now > this.shownT + (pipe.waitingForPicture ? 1 / (this.fps || 30) : 0.25);
       if (!this.followerClock && this.playing && this.vmode !== 'none'
         && this.seekTarget === null && this.shownT !== null && !this.hidden && (remoteStarved || localStarved)) {
-        if (remoteDry) this.waitPicT = now;
-        if (!this.waitPic) { this.waitPic = true; this.waitPicSince = performance.now(); if (!this.slowWarned) log(`waiting for the picture at ${this.rel(this.shownT).toFixed(2)} s (${remoteStarved ? 'remote stream buffering' : 'no sound drives the clock'})`); }
+        if (pipe.holdForPicture(performance.now(), remoteDry ? now : undefined) && !this.slowWarned) {
+          log(`waiting for the picture at ${this.rel(this.shownT).toFixed(2)} s (${remoteStarved ? 'remote stream buffering' : 'no sound drives the clock'})`);
+        }
         if (remoteStarved) this.stopAudio();
         else this.catchUpPolicy.markBehind(performance.now());
         this.reanchorCount = (this.reanchorCount || 0) + 1;
-        this.anchor(remoteStarved ? (remoteDry ? now : this.waitPicT ?? now) : this.shownT + 1 / (this.fps || 30));
+        this.anchor(remoteStarved ? (remoteDry ? now : pipe.heldAt ?? now) : this.shownT + 1 / (this.fps || 30));
         now = this.now();
-      } else if (this.queue.length) this.waitPic = false;
+      } else if (this.queue.length) pipe.releasePicture();
       const firstPending = this.playbackPhase() === 'loading';
       if (firstPending && this.seekTarget === null && this.queue.length && !this.queue[0].spilling && this.queue[0].t > now) {
         this.pauseT = this.queue[0].t;
@@ -1657,7 +1676,7 @@ function createEngine(env) {
         now = this.pauseT;
       }
       const leaderHeld = this.followerClock && this.amode !== 'none' ? this.followLeader(now) : false;
-      if (this.audioMayRun() && !(this.remoteStream && this.waitPic) && !leaderHeld) this.scheduleAudio(now);
+      if (this.audioMayRun() && !(this.remoteStream && pipe.waitingForPicture) && !leaderHeld) this.scheduleAudio(now);
       while (this.audio.length && this.audio[0].t + this.audio[0].dur < now - 0.5 && !this.audio[0].src) this.audio.shift();
       let show = null;
       const st = this.stepTo;
@@ -1795,7 +1814,7 @@ function createEngine(env) {
     decodeError(m) {
       this.transportErrors ??= transport.createErrorTracker();
       const { action, count } = this.transportErrors.record(this.gen, this.readVT);
-      this.requesting = false;
+      this.pipeline().answered();
       if (action === 'ignore') return true;
       this.ports().emit('error', { gen: this.gen, where: String(m.where), message: String(m.message), fatal: action === 'stop',
         ...(Number.isFinite(this.readVT) ? { spot: this.readVT } : {}) });
@@ -1879,7 +1898,7 @@ function createEngine(env) {
       if (!this.playing) return;
       this.pauseT = this.now();
       this.playing = false;
-      this.waitPic = false;
+      this.pipeline().releasePicture();
       this.catchUpPolicy.reset();
       if (this.remoteStream) this.worker.postMessage({ type: 'playback', playing: false });
       this.stopAudio();
@@ -1931,7 +1950,7 @@ function createEngine(env) {
       this.remoteWindow = null;
       this.remoteFragment = null;
       this.remoteVideoEnd = false;
-      this.waitPic = false;
+      this.pipeline().releasePicture();
       if (t === (this.startT || 0)) this.beginLoopCache();
       this.resetRate();
       this.readVT = undefined;
@@ -1943,8 +1962,7 @@ function createEngine(env) {
       this.stopAudio();
       this.audio = [];
       this.audioKeepUntil = undefined;
-      this.eof = false;
-      this.requesting = true;
+      this.pipeline().restart();
       // No picture (vmode none): nothing would clear a seek target.
       Object.assign(this, seekPlanner.seekStart(t, { picture: this.vmode !== 'none' }));
       this.seekStartMs = clock.now();
@@ -1979,7 +1997,7 @@ function createEngine(env) {
       if (!plan) return false;
       const epoch = this.epochs().request;
       this.epochs().mark('local');
-      this.requesting = false;
+      this.pipeline().answered();
       this.seekTarget = this.pauseT = plan.frameT;
       this.anchor(plan.frameT);
       const packets = plan.prefix.concat(plan.continuation).map((p) => ({ kind: 'packet', ...p }));
@@ -2306,8 +2324,7 @@ function createEngine(env) {
       for (const f of this.queue) this.release(f);
       this.queue = [];
       this.releaseHold();
-      this.eof = false;
-      this.requesting = true;
+      this.pipeline().restart();
       this.seekTarget = null;
       this.seekBefore = null;
       this.shownStale = true;
@@ -2659,7 +2676,7 @@ function createEngine(env) {
       if (at(this.lastShown)) return this.lastShown.prevT;
       return undefined;
     }
-    deferSeek(t) { if (this.startT === null) this.pendingSeek = t; else this.seekTime(t); }
+    deferSeek(t) { if (this.startT === null) this.pipeline().deferSeek(t); else this.seekTime(t); }
     setRate(r) {
       if (r === this.rate) return;
       const now = this.now();
@@ -2763,7 +2780,7 @@ function createEngine(env) {
         if (r.audioError) { log(r.audioError); toast(`No sound: ${tr.codec} is not in the built-in decoder`); }
         if (this.amode === 'webcodecs') this.makeAudioDecoder();
         this.ensureAudio();
-        if (r.rewound) { this.eof = false; this.catchUp = true; this.rewinds = (this.rewinds || 0) + 1; this.readVT = undefined; }
+        if (r.rewound) { this.pipeline().rewound(); this.catchUp = true; this.readVT = undefined; }
         log(`audio track ${id} (${tr.codec}${tr.lang ? ` ${tr.lang}` : ''}): ${this.amode}${r.rewound ? '' : ', not rewound'}`);
         this.pump();
         onTracks(this);
@@ -2788,7 +2805,7 @@ function createEngine(env) {
         let r;
         try { r = await reply; } catch (e) { this.subId = prev; throw e; }
         if (this.disposed) throw this.disposedError();
-        if (r.rewound) { this.eof = false; this.catchUp = true; this.rewinds = (this.rewinds || 0) + 1; this.readVT = undefined; }
+        if (r.rewound) { this.pipeline().rewound(); this.catchUp = true; this.readVT = undefined; }
         if (r.error) { log(r.error); toast(`Subtitles: ${tr ? tr.codec : ''} is not in the built-in decoder`); }
         if (tr) log(`subtitle track ${want} (${tr.codec}, ${tr.kind})${r.rewound ? '' : ', not rewound'}`);
         this.pump();
@@ -3006,12 +3023,11 @@ function createEngine(env) {
 
     dispose() {
       if (this.disposed) return;
-      this.disposed = true;
+      // Ends the EpochTracker (fill and sharp timers, the request) and every pipeline state; the presentation moves on,
+      // so late decoder outputs, flushes and worker messages drop.
+      this.pipeline().dispose();
       this.wantPort?.dispose();
       this.ports().clear();
-      // Ends the fill and sharp timers and the request; the presentation moves on, so late decoder outputs and worker
-      // messages drop.
-      this.epochs().dispose();
       this.sharp = null;
       if (this.sharpDec) { try { this.sharpDec.close(); } catch {} this.sharpDec = null; }
       this.remoteFragment = null;

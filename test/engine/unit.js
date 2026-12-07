@@ -327,6 +327,39 @@ test('#8d WebCodecs: eof waits for the decoder flush', async () => {
   assert.ok(p.eof);
 });
 
+test('DecodePipeline: a late answer during the end flush does not read past the end', async () => {
+  let done;
+  const vdec = { state: 'configured', decodeQueueSize: 0, flush: () => new Promise((r) => { done = r; }) };
+  const p = player({ vmode: 'webcodecs', vdec });
+  P.onBatch.call(p, { gen: 0, eof: true, video: [], audio: [] });
+  p.worker.msgs.length = 0;
+  await p.onWorker({ type: 'seeked', gen: 0 });
+  assert.ok(p.requesting && !p.worker.msgs.some((m) => m.type === 'more'), 'a read went out while the decoders flushed');
+  done();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.ok(p.eof && !p.requesting);
+});
+
+test('DecodePipeline: WebCodecs giving up is a rendition change, and its configured reply seeks again', () => {
+  const seeks = [];
+  const p = player({ vmode: 'webcodecs', info: { video: { width: 320, height: 180 } }, shownT: 2, seekAbs: (t) => seeks.push(t) });
+  p.noteRendition();
+  assert.strictEqual(JSON.stringify(p.pipeline().rendition), '{"width":320,"height":180,"lossy":false,"route":"webcodecs"}');
+  assert.ok(p.pipeline().reconfigure());
+  p.onConfigured({ video: 'soft', audio: 'soft' });
+  assert.deepStrictEqual(seeks, [2]);
+  assert.strictEqual(p.vmode, 'soft');
+  assert.strictEqual(p.pipeline().rendition.route, 'wasm');
+  assert.strictEqual(p.pipeline().recovery.kind, 'software');
+});
+
+test('DecodePipeline: an unasked videoMode reply neither switches the decoder nor seeks', () => {
+  const p = player({ vmode: 'webcodecs', shownT: 1 });
+  p.onVideoMode({ video: 'soft' });
+  assert.strictEqual(p.vmode, 'webcodecs');
+  assert.strictEqual(p.worker.msgs.length, 0);
+});
+
 test('open-GOP fallback preserves the seek target when the key arrives with EOF', async () => {
   const target = 9.5;
   const p = player({ vmode: 'webcodecs', needKey: true, shownT: 1, seekTarget: target, pauseT: target,
@@ -347,7 +380,7 @@ test('a track switch that rewinds during the end flush reads on (no eof)', async
   const p = player({ vmode: 'webcodecs', vdec });
   P.onBatch.call(p, { gen: 0, eof: true, video: [], audio: [] });
   // selectSub's reply (rewound) arrives while the decoder flushes.
-  p.eof = false; p.catchUp = true; p.rewinds = 1;
+  p.pipeline().rewound(); p.catchUp = true;
   p.worker.msgs.length = 0;
   done();
   await new Promise((r) => setTimeout(r, 0));
@@ -2385,7 +2418,7 @@ test('epoch: late replies to a superseded seek are dropped and their VideoFrames
     assert.ok(p.requesting, 'nor answers the request in flight');
     await p.onWorker({ type: 'seeked', gen });
     assert.ok(p.requesting && !p.worker.msgs.length, 'a late seeked neither settles the seek nor asks for more');
-    p.vReread = gen + 1;
+    p.pipeline().beginReread();
     await p.onWorker({ type: 'videoReread', gen, rewound: true });
     assert.strictEqual(p.vReread, gen + 1, 'a late videoReread leaves the current re-read waiting');
     p.fill = { id: 2, gen: 'fill:2', from: 0, to: 1, t0: 0, n: 0, lastT: -Infinity };

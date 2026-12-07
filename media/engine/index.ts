@@ -26,3 +26,8 @@ export type {
 } from './video-sink';
 export { EpochTracker, TimerSlot } from './epoch';
 export type { DecoderToken, EpochTrackerOptions, RequestEpoch } from './epoch';
+export { DecodePipeline, REBUFFER_MAX_MS, REBUFFER_S } from './decode-pipeline';
+export type {
+  DecodePipelineOptions, FlushOutcome, FlushToken, LiveState, PipelineState, ReadState, RebufferInput, RebufferState,
+  RecoveryState, RereadOutcome, RereadState, Rendition, RenditionRoute, RestoredRead, SoftwareCause,
+} from './decode-pipeline';
