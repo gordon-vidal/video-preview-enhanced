@@ -472,7 +472,7 @@ finish('stream transition tests passed');
   // With the sound the page holds from the seek on (audioUntil): the sound goes on from there, or from as far as the
   // history has it (the page cuts the rest), never back.
   const sound = (have, { aNext = 96000, aEnd = 240000, hasAudio = true } = {}) => {
-    const s = { vAll, vNext: 50, log: () => {}, buf: { hasAudio }, base: 0, aNext, aEnd };
+    const s = { vAll, vNext: 50, log: () => {}, buf: { hasAudio }, audioOn: hasAudio, base: 0, aNext, aEnd };
     return { ok: EncodedStream.prototype.skipHeld.call(s, have), vNext: s.vNext, aNext: s.aNext };
   };
   assert.deepStrictEqual(sound({ keyT: 2, lastT: 71 / fps, audioUntil: 3.5 }), { ok: true, vNext: 72, aNext: 168000 });

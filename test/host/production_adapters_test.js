@@ -155,6 +155,24 @@ function makeBridge(/** @type {{ page?: string, boot?: string }} */ env = { page
     assert.deepStrictEqual(engine.sound(), { soundSource: null, volume: 0.2, muted: false });
   }
 
+  // ---- engine: only the sound tile asks its decoder for sound (Live transcode streams none to the others) ----
+  {
+    const { engine, players } = makeEngine();
+    const wants = () => ['A', 'B', 'C'].map((id) => players[id].wants);
+    for (const id of ['A', 'B', 'C']) players[id].setWantsAudio = (/** @type {boolean} */ on) => { players[id].wants = on; };
+    engine.setVolume(0.5, false);
+    assert.deepStrictEqual(wants(), [true, true, true], 'no sound tile chosen yet: every tile keeps its sound');
+    engine.setSoundSource('B');
+    assert.deepStrictEqual(wants(), [false, true, false]);
+    engine.setSoundSource(null);
+    engine.setVolume(0.5, true);
+    assert.deepStrictEqual(wants(), [false, true, false], 'muted: B keeps its sound coming for an instant unmute');
+    engine.setSoundSource('A');
+    assert.deepStrictEqual(wants(), [true, false, false], 'the sound moves to A');
+    engine.unregisterClip('A');
+    assert.deepStrictEqual([players.B.wants, players.C.wants], [true, true], 'the sound tile closed: the others keep theirs');
+  }
+
   // ---- engine: draw goes to the compositor, then the player's draw ----
   {
     /** @type {any[]} */

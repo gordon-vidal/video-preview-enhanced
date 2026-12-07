@@ -528,17 +528,23 @@
     let soundSource = null;
     let volume = 1;
     let muted = false;
+    /** @type {string | null} the last tile heard: a mute (no source) keeps its sound coming for an instant unmute */
+    let soundTile = null;
     function applySound() {
       for (const s of specs) {
         const p = playerOf(s.id);
         if (!p || typeof p.setVolume !== 'function') continue;
         const heard = s.id === soundSource;
         try { p.setVolume(volume, heard ? muted : true); } catch {}
+        if (typeof p.setWantsAudio === 'function') {
+          try { p.setWantsAudio(specs.length < 2 || soundTile === null || s.id === soundTile); } catch {}
+        }
       }
     }
     /** @param {string | null} clipId */
     function setSoundSource(clipId) {
       soundSource = typeof clipId === 'string' && byId.has(clipId) ? clipId : null;
+      if (soundSource !== null) soundTile = soundSource;
       applySound();
     }
     /** @param {number} v 0..1 @param {boolean} m */
@@ -573,6 +579,10 @@
       const i = specs.indexOf(spec);
       if (i >= 0) specs.splice(i, 1);
       if (soundSource === clipId) soundSource = null;
+      if (soundTile === clipId || specs.length === 1) {
+        if (soundTile === clipId) soundTile = null;
+        applySound();
+      }
       return true;
     }
 

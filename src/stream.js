@@ -186,8 +186,12 @@ class EncodedStream {
     this.lastSeekAt = -Infinity;
     this.deferredSince = null;
     this.startTimer = null;
+    /** Compare: only the sound tile streams sound; the page says so (never buf.hasAudio: audioFailed's off switch). */
+    this.wantsAudio = true;
     this.reset(0);
   }
+
+  get audioOn() { return this.buf.hasAudio && this.wantsAudio; }
 
   get tier() { return this.link.tier; }
   set tier(v) { this.link.tier = v; }
@@ -343,6 +347,7 @@ class EncodedStream {
     switch (m.type) {
       case 'open':
         if (m.hidden) this.setHidden(true);
+        if (m.wantsAudio === false) this.setWantsAudio(false);
         this.setView(m.view);
         return this.open();
       case 'view': return this.setView(m, !!m.playing);
@@ -356,6 +361,7 @@ class EncodedStream {
           if (held) this.answer();
         }
         return undefined;
+      case 'wantsAudio': return this.setWantsAudio(m.on !== false, Number(m.t));
       case 'remoteAudioFailed':
         if (!this.audioEncoder) return;
         this.audioFallback(m.message);
@@ -552,7 +558,7 @@ class EncodedStream {
     this.restored = false;
     this.mixedHistoryFrom = null;
     this.videoEnded = false;
-    this.audioEnded = !this.buf.hasAudio;
+    this.audioEnded = !this.audioOn;
     this.audioPaused = false;
     this.waiting = null;
     this.videoFragment = null;
@@ -578,8 +584,31 @@ class EncodedStream {
     this.stopProcess(proc);
     this.audioPaused = false;
     this.buf.resetAudio(this.aNext);
+    this.audioEnded = !this.wantsAudio;
+    if (!this.hidden && this.wantsAudio) this.spawnAudio(this.base + this.aNext / AUDIO_RATE, true);
+  }
+
+  /** @param {boolean} on @param {number} [t] the page's playhead: sound starts there */
+  setWantsAudio(on, t) {
+    if (on === this.wantsAudio) return;
+    this.wantsAudio = on;
+    this.buf.wantsAudio = on;
+    if (!this.buf.hasAudio || this.disposed || this.failed) return;
+    if (!on) {
+      const proc = this.audioProc;
+      this.audioProc = null;
+      this.stopProcess(proc);
+      this.audioPaused = false;
+      this.audioEnded = true;
+      this.answer();
+      return;
+    }
     this.audioEnded = false;
-    if (!this.hidden) this.spawnAudio(this.base + this.aNext / AUDIO_RATE, true);
+    this.audioPaused = false;
+    if (!this.fps || !this.spawns || this.hidden) return; // the next start spawns it with the picture
+    if (t !== undefined && Number.isFinite(t)) this.aNext = Math.max(0, Math.round((t - this.base) * AUDIO_RATE));
+    this.buf.resetAudio(this.aNext);
+    this.spawnAudio(this.base + this.aNext / AUDIO_RATE, true);
   }
 
   audioFailed(why) {
@@ -606,7 +635,7 @@ class EncodedStream {
     this.admitted = false;
     if (!this.spawnVideo()) return;
     this.buf.setConfiguration(this.cacheConfiguration());
-    if (this.buf.hasAudio) this.spawnAudio(this.base);
+    if (this.audioOn) this.spawnAudio(this.base);
   }
 
   spawnAudio(t, exact = false) {
@@ -1044,7 +1073,7 @@ class EncodedStream {
   adapt(m) {
     if (!this.allowLinkAdapt || this.lockHeight) return;
     if (m.gen !== this.gen || (!this.proc && this.vNext === this.vAll.length)) return;
-    const pcm = this.buf.hasAudio ? (this.audioEncoder ? OPUS_KBPS : PCM_KBPS) : 0;
+    const pcm = this.audioOn ? (this.audioEncoder ? OPUS_KBPS : PCM_KBPS) : 0;
     const timestamp = Date.now();
     const samples = this.link.bwSamples;
     const d = this.link.onSample(m, timestamp, pcm);
@@ -1180,7 +1209,7 @@ class EncodedStream {
     this.videoFragment = null;
     const videoUntil = m.videoUntil ?? Infinity;
     // Even at the top tier, picture must not outrun the half second of Opus we can send per reply.
-    const frameLimit = this.buf.hasAudio && (this.tier || this.audioEncoder) ? Math.max(1, Math.floor(this.fps / 2)) : Infinity;
+    const frameLimit = this.audioOn && (this.tier || this.audioEncoder) ? Math.max(1, Math.floor(this.fps / 2)) : Infinity;
     let end = this.vNext + (lastPiece ? 1 : 0);
     let bytes = lastPiece ? lastPiece.video[0].data.byteLength : 0;
     while (!lastPiece && end < this.vAll.length && this.vAll[end].t < boundary && end - this.vNext < frameLimit
@@ -1195,7 +1224,7 @@ class EncodedStream {
     const tail = this.videoEnded && this.vNext === this.vAll.length;
     const aCap = tail ? this.aNext + Math.max(1, Math.floor(Math.min(limit, MAX_AUDIO_BATCH) / 4))
       : Math.round((vT + AUDIO_LEAD_S - this.base) * AUDIO_RATE);
-    const aHi = Math.min(this.aEnd, aCap, this.audioEncoder ? this.aNext + AUDIO_RATE / 2 : Infinity,
+    const aHi = !this.audioOn ? this.aNext : Math.min(this.aEnd, aCap, this.audioEncoder ? this.aNext + AUDIO_RATE / 2 : Infinity,
       this.tier ? this.aNext + Math.floor(MAX_AUDIO_BATCH / 4) : Infinity);
     const canSendAudioTail = this.audioEnded || (this.restored && !this.audioProc);
     if (end === this.vNext && (aHi - this.aNext < 1
@@ -1302,7 +1331,7 @@ class EncodedStream {
     for (let i = k + 1; i < j; i++) if (this.vAll[i].enc !== have.enc) return false;
     this.vNext = j;
     let sound = '';
-    if (Number.isFinite(have.audioUntil) && this.buf.hasAudio) {
+    if (Number.isFinite(have.audioUntil) && this.audioOn) {
       const s = Math.round((have.audioUntil - this.base) * AUDIO_RATE);
       const to = Math.min(s, this.aEnd);
       if (to > this.aNext) { this.aNext = to; sound = ` and sound to ${(this.base + to / AUDIO_RATE).toFixed(3)} s`; }
@@ -1676,7 +1705,7 @@ class EncodedStream {
       this.deferredSince = null;
       this.restored = true;
       this.videoEnded = region.videoEnded;
-      this.audioEnded = !this.buf.hasAudio || region.audioEnded;
+      this.audioEnded = !this.audioOn || region.audioEnded;
       this.audioPaused = false;
       at = region.at;
     }

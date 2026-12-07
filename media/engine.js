@@ -76,6 +76,7 @@ function createEngine(env) {
   const TAIL_GPU_FRAMES = 3;
   const PAUSED_AHEAD_S = 1.0;
   const REMOTE_AHEAD_S = 3.25;
+  const FOLLOW_HOLD_MS = 120;
   // Each wheel notch was a seek (a new ffmpeg process with native decoding).
   const STEP_SEEK_MS = 80;
   // Remote: every seek resends the target's GOP over the link, slower than STEP_SEEK_MS at a few Mbit/s.
@@ -157,7 +158,8 @@ function createEngine(env) {
         const hdr = await this.hdrStart();
         if (this.disposed) return;
         const view = pictureArea();
-        this.worker.postMessage({ type: 'open', ...(hdr && hdr.on ? { hdr: true } : {}), ...(view ? { view } : {}) });
+        this.worker.postMessage({ type: 'open', ...(hdr && hdr.on ? { hdr: true } : {}), ...(view ? { view } : {}),
+          ...(this.wantsAudio === false ? { wantsAudio: false } : {}) });
         return;
       }
       try {
@@ -1125,7 +1127,7 @@ function createEngine(env) {
       const aStalled = this.vmode !== 'none' && this.readVT !== undefined && this.readVT > Math.max(aEnd, now) + 3;
       // Edge's AAC decoder releases sound at about real time: at 2x 500+ packets queued while the sound ran dry.
       const aInDecoder = this.amode === 'webcodecs' && this.aSubmitT !== undefined ? this.aSubmitT - Math.max(aEnd, now) : 0;
-      const needA = this.amode !== 'none' && aEnd - now < 1.5 * Math.max(1, this.rate) && !aStalled && aInDecoder < 2 * Math.max(1, this.rate);
+      const needA = this.amode !== 'none' && this.wantsAudio !== false && aEnd - now < 1.5 * Math.max(1, this.rate) && !aStalled && aInDecoder < 2 * Math.max(1, this.rate);
       if ((this.catchUp && !this.hidden) || ((needV || needA || this.seekTarget !== null) && bytes < this.budget())) {
         this.requesting = true;
         // Measured: one packet per batch until the first picture cut 1080p HEVC's first frame from ~220 to ~135 ms.
@@ -1474,12 +1476,29 @@ function createEngine(env) {
       if (clockFn === this.followerClock) return;
       const time = this.playing ? this.now() : this.pauseT;
       this.followerClock = clockFn;
+      this.follow = null;
       if (clockFn) {
         this.loopCache = null;
         this.catchUpPolicy.clearBehind();
         this.waitPic = false;
       }
       if (this.playing) this.holdAt(clockFn ? clockFn() : time);
+    }
+
+    // A follower's sound runs on its own anchor, not its leader's time: when the leader's clock stands still (a
+    // rebuffer hold) the sound would run on and stay ahead after it. Held over FOLLOW_HOLD_MS (an AudioContext clock
+    // can read the same for a few frames), it stops; when the leader goes on it starts again from there.
+    /** @param {number} now @returns {boolean} held */
+    followLeader(now) {
+      const at = performance.now();
+      const f = this.follow;
+      if (!this.playing || !f || now > f.t + 1e-6 || now < f.t - 0.5) {
+        if (f && f.held && this.playing) this.anchor(now, 'source');
+        this.follow = this.playing ? { t: now, since: at, held: false } : null;
+        return false;
+      }
+      if (!f.held && at - f.since >= FOLLOW_HOLD_MS) { f.held = true; this.holdAt(now); }
+      return f.held;
     }
 
     /** @param {number} mediaTime */
@@ -1601,7 +1620,8 @@ function createEngine(env) {
         this.anchor(this.pauseT);
         now = this.pauseT;
       }
-      if (this.audioMayRun() && !(this.remoteStream && this.waitPic)) this.scheduleAudio(now);
+      const leaderHeld = this.followerClock && this.amode !== 'none' ? this.followLeader(now) : false;
+      if (this.audioMayRun() && !(this.remoteStream && this.waitPic) && !leaderHeld) this.scheduleAudio(now);
       while (this.audio.length && this.audio[0].t + this.audio[0].dur < now - 0.5 && !this.audio[0].src) this.audio.shift();
       let show = null;
       const st = this.stepTo;
@@ -2600,6 +2620,16 @@ function createEngine(env) {
     set loop(l) { this.setLoop(l); }
     setLoop(l) { this.loopEnabled = l; if (!l) this.loopCache = null; }
     setVolume(volume, muted) { this.audioOutput.setVolume(volume, muted); }
+    // Compare: a Live transcode tile that is not the sound tile asks its host for no sound (src/stream.js wantsAudio).
+    setWantsAudio(on) {
+      on = !!on;
+      if ((this.wantsAudio !== false) === on) return;
+      this.wantsAudio = on;
+      if (!this.cfg.native || !this.worker) return;
+      const t = this.now();
+      this.worker.postMessage({ type: 'wantsAudio', on, ...(Number.isFinite(t) ? { t } : {}) });
+      if (on) this.pump();
+    }
     snapshotSource() { return canvas; }
     bufferedRanges() {
       if (!this.queue.length || this.startT === null) return [];

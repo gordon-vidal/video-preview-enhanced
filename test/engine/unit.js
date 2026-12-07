@@ -2100,6 +2100,58 @@ test('DecoderPort: a throwing listener neither stops the others nor the end of p
   assert.deepStrictEqual(later, [], 'nothing is delivered after close()');
 });
 
+test('Compare: a tile that is not the sound tile pulls no sound and tells its Live transcode host; the sound tile does', () => {
+  const p = player({ remoteStream: true, cfg: { native: true }, vmode: 'webcodecs', amode: 'opus', playing: true, startT: 0,
+    queue: Array.from({ length: 60 }, (_, i) => frame(i / 30)), now: () => 0.5, budget: () => 1e9 });
+  const mores = () => p.worker.msgs.filter((m) => m.type === 'more').length;
+  p.pump();
+  assert.strictEqual(mores(), 1, 'the sound tile asks for more: its sound runs out');
+  p.requesting = false;
+  p.setWantsAudio(false);
+  assert.strictEqual(JSON.stringify(p.worker.msgs.filter((m) => m.type === 'wantsAudio').pop()), '{"type":"wantsAudio","on":false,"t":0.5}');
+  p.pump();
+  assert.strictEqual(mores(), 1, 'a muted tile with picture enough does not pull for sound');
+  p.setWantsAudio(false);
+  assert.strictEqual(p.worker.msgs.filter((m) => m.type === 'wantsAudio').length, 1, 'no change, no message');
+  p.setWantsAudio(true);
+  assert.strictEqual(JSON.stringify(p.worker.msgs.filter((m) => m.type === 'wantsAudio').pop()), '{"type":"wantsAudio","on":true,"t":0.5}');
+  assert.strictEqual(mores(), 2, 'the new sound tile pulls its sound at once');
+});
+
+test('Compare: a follower sound tile stops its sound while the clock tile holds, and resumes in step with it', () => {
+  ctx.perfNow = 0;
+  const started = [];
+  const ac = Object.assign(fakeAc(), {
+    createBufferSource() {
+      const src = { buffer: null, onended: null, connect() {}, start(when, offset = 0) { this.started = { when, offset }; started.push(this); }, stop() { this.stopped = true; } };
+      return src;
+    },
+    createGain: () => ({ gain: { value: 1 }, connect() {} }),
+  });
+  let leader = 1;
+  const p = player({ ac, gain: { gain: { value: 1 }, connect() {} }, amode: 'soft', vmode: 'webcodecs', playing: true, startT: 0,
+    shownT: 1, pauseT: 1, firstShown: true, followerClock: () => leader, queue: [] });
+  for (let i = 0; i < 6; i++) P.addAudio.call(p, i, 48000, [new Float32Array(48000)]);
+  p.anchor(1, 'play');
+  const at = (ms, t) => { ctx.perfNow = ms; leader = t; ac.currentTime = ms / 1000; p.tick(); };
+  at(0, 1);
+  at(16, 1.016);
+  assert.ok(p.sources.size > 0, 'the follower plays its sound');
+  const playingSrc = [...p.sources];
+  // The clock tile holds (rebuffering): its time stands still for well over the hold threshold.
+  for (let ms = 32; ms <= 600; ms += 16) at(ms, 1.03);
+  assert.ok(playingSrc.every((s) => s.stopped), 'the sound that ran on stops');
+  assert.strictEqual(p.sources.size, 0, 'nothing plays while the clock tile holds');
+  // The clock tile goes on: the follower's sound starts again where the picture is, not ahead by the hold.
+  at(616, 1.046);
+  at(632, 1.062);
+  const chunk = p.audio.find((c) => c.t === 1);
+  const src = chunk && chunk.src;
+  assert.ok(src && p.sources.has(src), 'sound again');
+  const heard = chunk.t + src.started.offset + ac.currentTime - src.started.when;
+  assert.ok(Math.abs(heard - 1.062) < 0.02, `sound at ${heard.toFixed(3)} s, picture at 1.062 s`);
+});
+
 (async () => {
   // A pending promise alone doesn't keep Node alive. Require the suite to finish.
   process.exitCode = 1;

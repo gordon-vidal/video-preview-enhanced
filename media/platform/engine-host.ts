@@ -25,7 +25,8 @@ export interface DecodeSpeedSample {
 }
 
 export type NativeCommand =
-  | { readonly type: 'open'; readonly hdr?: true; readonly view?: PictureArea }
+  | { readonly type: 'open'; readonly hdr?: true; readonly view?: PictureArea; readonly wantsAudio?: false }
+  | { readonly type: 'wantsAudio'; readonly on: boolean; readonly t?: number }
   | { readonly type: 'config'; readonly video: string; readonly audio: string; readonly deep?: boolean }
   | { readonly type: 'seek'; readonly gen: number; readonly t: number; readonly [field: string]: unknown }
   | { readonly type: 'more'; readonly gen: number; readonly limit: number; readonly videoUntil?: number }

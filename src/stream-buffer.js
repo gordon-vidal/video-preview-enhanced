@@ -19,7 +19,7 @@ const MAX_REGIONS = 4;
 /**
  * @typedef {{ kind: 'packet', t: number, key: boolean, idr: boolean, data: Uint8Array, enc: number }} VideoPacket
  * @typedef {{ base: number, vBase: number, frameIndex: number, vAll: VideoPacket[], aStore: any[],
- *   aEnd: number, head: Uint8Array | undefined, videoEnded: boolean, audioEnded: boolean, bytes: number }} Region
+ *   aEnd: number, head: Uint8Array | undefined, videoEnded: boolean, audioEnded: boolean, bytes: number, audio: boolean }} Region
  */
 
 /**
@@ -40,6 +40,7 @@ class SeekHistoryBuffer {
     this.remote = remote;
     this.fps = fps;
     this.hasAudio = hasAudio;
+    this.wantsAudio = true;
     this.audioEncoder = audioEncoder;
     this.cacheBytes = cacheBytes;
     /** @type {Region[]} */
@@ -99,14 +100,15 @@ class SeekHistoryBuffer {
   }
 
   archive(videoEnded, audioEnded) {
+    const audio = this.hasAudio && this.wantsAudio;
     if (!this.configuration || !this.vAll.some((p) => p.key)
-      || (this.hasAudio && !this.aStore.length)) return;
+      || (audio && !this.aStore.length)) return;
     const head = this.ogg?.head;
     const bytes = this.vAll.reduce((n, p) => n + p.data.byteLength, head?.byteLength ?? 0)
       + this.aStore.reduce((n, p) => n + p.b.byteLength, 0);
     if (bytes > this.cacheBytes) return;
     const { base, vBase, frameIndex, vAll, aStore, aEnd } = this;
-    this.regions.push({ base, vBase, frameIndex, vAll, aStore, aEnd, head, videoEnded, audioEnded, bytes });
+    this.regions.push({ base, vBase, frameIndex, vAll, aStore, aEnd, head, videoEnded, audioEnded, bytes, audio });
     this.regionBytes += bytes;
     while (this.regions.length > MAX_REGIONS || this.regionBytes > this.cacheBytes) {
       this.regionBytes -= this.regions.shift().bytes;
@@ -120,7 +122,8 @@ class SeekHistoryBuffer {
       const { base, vBase, frameIndex, vAll, aStore, aEnd, head } = region;
       const k = this.seekIndex(vAll, t, false, true);
       const sample = Math.round((t - base) * AUDIO_RATE);
-      if (k < 0 || (this.hasAudio && (sample < 0 || sample < aStore[0].s || sample >= aEnd))) continue;
+      // A region kept while the tile was muted has no sound to play from.
+      if (k < 0 || (this.hasAudio && this.wantsAudio && (!region.audio || sample < 0 || sample < aStore[0].s || sample >= aEnd))) continue;
       this.regions.splice(i, 1);
       this.regionBytes -= region.bytes;
       this.archive(videoEnded, audioEnded);
@@ -316,7 +319,7 @@ class SeekHistoryBuffer {
     if (k < 0) return null;
     const s = Math.max(0, Math.round((t - this.base) * AUDIO_RATE));
     const have = this.aStore.length ? this.aStore[0].s : this.aEnd;
-    if (this.hasAudio && (s < have || (detached && (t < this.base || s >= this.aEnd)))) return null;
+    if (this.hasAudio && this.wantsAudio && (s < have || (detached && (t < this.base || s >= this.aEnd)))) return null;
     this.vNext = k;
     this.aNext = s;
     return this.vAll[k].t;
