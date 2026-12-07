@@ -170,7 +170,7 @@ function createSettings({ vscode, getState, log, transcodePolicy, pages }) {
       transcodeMaxBitrate: Math.max(0, Number(settingOr(c, 'transcodeMaxBitrate', 0)) || 0),
       transcodeSplitBitrate: settingOr(c, 'transcodeSplitBitrate', true),
       liveTranscodeCacheMB: cacheMB(settingOr(c, 'liveTranscodeCacheMB', 64)),
-      frameCacheMB: frameCacheMBOf(settingOr(c, 'frameCacheMB', 'auto'), os.totalmem()),
+      frameCacheMB: frameCacheMBOf(settingOr(c, 'frameCacheMB', 0), os.totalmem()),
       gpuEncoderSessions: Math.min(64, gpuSessionsLimit(settingOr(c, 'gpuEncoderSessions', 8))),
       transcodeResolution: transcodePolicy.resolutionOf(settingOr(c, 'transcodeResolution', 0)),
       hdrOutput: c.get('hdrOutput', 'auto') === 'off' ? 'off' : 'auto',
