@@ -61,6 +61,8 @@
         saved = { ...snapshot };
         return true;
       },
+      /** @param {SavedPage} fields */
+      merge(fields) { if (!disposed) saved = { ...saved, ...fields }; },
       pending: false,
     };
 

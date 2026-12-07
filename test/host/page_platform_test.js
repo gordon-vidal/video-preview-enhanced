@@ -347,4 +347,14 @@ test('prefs validators keep the wire ranges', () => {
   assert.deepStrictEqual(e.events, [], 'nothing valid, nothing raised');
 });
 
+test('a waiting save keeps the Svelte player\'s own field (ui) written meanwhile', () => {
+  const e = env();
+  e.platform.state.saveSoon({ t: 1 });
+  e.platform.state.merge({ ui: { barMode: 'float' } });
+  e.flush();
+  assert.deepStrictEqual(e.getState(), { t: 1, ui: { barMode: 'float' } });
+  e.platform.state.saveNow({ t: 2 });
+  assert.deepStrictEqual(e.getState(), { t: 2, ui: { barMode: 'float' } });
+});
+
 finish(`page_platform_test: ${count} tests passed in ${Date.now() - T0} ms`);

@@ -1,5 +1,6 @@
 <script lang="ts">
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
+  import ChevronUp from '@lucide/svelte/icons/chevron-up';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Columns2 from '@lucide/svelte/icons/columns-2';
   import CornerLeftUp from '@lucide/svelte/icons/corner-left-up';
@@ -33,6 +34,7 @@
   import { fromSignal } from '../lib/signal.svelte';
   import EdgeRibbon from '../primitives/EdgeRibbon.svelte';
   import IconButton from '../primitives/IconButton.svelte';
+  import SegmentedControl from '../primitives/SegmentedControl.svelte';
 
   export interface SidebarToolAction {
     readonly id: string;
@@ -56,11 +58,15 @@
     side?: RailSide;
     /** dock pushes the stage aside, float draws over it; too narrow a stage floats anyway. */
     dock?: RailDock;
+    /** Previous (-1) or next (1) video in the folder; without it the Folder tab has no such buttons. */
+    onNeighbour?: (direction: 1 | -1) => void;
+    /** False greys the previous / next buttons out (a URL stream, no folder). */
+    canNeighbour?: boolean;
   }
 
   let {
     session, folder, showTools = false, extraTools = [], onFeedback, openSection = null, side = $bindable('right'),
-    dock: dockMode = $bindable('dock'),
+    dock: dockMode = $bindable('dock'), onNeighbour, canNeighbour = true,
   }: Props = $props();
 
   const uid = $props.id();
@@ -90,6 +96,20 @@
     `${layoutView.current.tiles.length} · ${layoutView.current.layout === 'split' ? 'Split' : layoutView.current.layout === 'spotlight' ? 'Spotlight' : 'Grid'}`,
   );
   const comparePair = $derived(layoutView.current.tiles.length === 2);
+  const offsetUnitOptions = [
+    { value: 'frames' as const, label: 'Frames' },
+    { value: 'ms' as const, label: 'ms' },
+  ];
+  /** The clock tile's unit stands for all: the toggle sets every tile at once, as the offsets are read against one another. */
+  const offsetUnit = $derived(
+    (layoutView.current.tiles.find((t) => t.isClock) ?? layoutView.current.tiles[0])?.offset.unit ?? 'frames',
+  );
+
+  function setOffsetUnit(unit: 'frames' | 'ms'): void {
+    for (const tile of layoutView.current.tiles) {
+      if (tile.offset.unit !== unit) session.execute({ type: 'setOffsetUnit', clipId: tile.clipId, unit });
+    }
+  }
 
   const rail = $derived(chrome.current.rail);
   const shown = $derived(session.capabilities.folderRail && rail.available && rail.open);
@@ -474,6 +494,10 @@
                     <kbd class="font-mono text-[11px] text-dim">X</kbd>
                   </button>
                 {/if}
+                <div class="flex h-[26px] items-center justify-between gap-2 px-2 font-sans text-[12px] text-fg">
+                  <span>Offset unit</span>
+                  <SegmentedControl label="Offset unit" value={offsetUnit} options={offsetUnitOptions} onChange={setOffsetUnit} />
+                </div>
                 <button
                   type="button"
                   role="switch"
@@ -605,25 +629,35 @@
       class={['min-h-0 flex-1 flex-col gap-1', showTools && activeTab !== 'folder' ? 'hidden' : 'flex']}
     >
     <div class="flex shrink-0 flex-col gap-1">
-      <input
-        type="search"
-        role="combobox"
-        aria-label="Filter files"
-        aria-controls={listId}
-        aria-expanded="true"
-        aria-autocomplete="list"
-        aria-activedescendant={cursor >= 0 ? rowDomId(cursor) : undefined}
-        placeholder="Filter"
-        spellcheck="false"
-        autocomplete="off"
-        value={filter}
-        oninput={(event) => setFilter(event.currentTarget.value)}
-        onkeydown={onFilterKey}
-        class={[
-          'vpe-focus-ring box-border h-[26px] w-full rounded-btn border border-(--vpe-input-border) bg-(--vpe-input-bg)',
-          'px-2 font-sans text-[12px] text-(--vpe-input-fg) outline-none',
-        ]}
-      />
+      <div class="flex min-w-0 items-center gap-0.5">
+        <input
+          type="search"
+          role="combobox"
+          aria-label="Filter files"
+          aria-controls={listId}
+          aria-expanded="true"
+          aria-autocomplete="list"
+          aria-activedescendant={cursor >= 0 ? rowDomId(cursor) : undefined}
+          placeholder="Filter"
+          spellcheck="false"
+          autocomplete="off"
+          value={filter}
+          oninput={(event) => setFilter(event.currentTarget.value)}
+          onkeydown={onFilterKey}
+          class={[
+            'vpe-focus-ring box-border h-[26px] min-w-0 flex-1 rounded-btn border border-(--vpe-input-border) bg-(--vpe-input-bg)',
+            'px-2 font-sans text-[12px] text-(--vpe-input-fg) outline-none',
+          ]}
+        />
+        {#if onNeighbour}
+          <IconButton size="sm" label="Previous video in folder" disabled={!canNeighbour} onclick={() => onNeighbour(-1)}>
+            <ChevronUp size={14} />
+          </IconButton>
+          <IconButton size="sm" label="Next video in folder" disabled={!canNeighbour} onclick={() => onNeighbour(1)}>
+            <ChevronDown size={14} />
+          </IconButton>
+        {/if}
+      </div>
       <label class="flex cursor-pointer items-center gap-1.5 px-1 py-0.5 text-[12px] text-dim select-none hover:text-fg">
         <input
           type="checkbox"

@@ -2,6 +2,7 @@
   import Check from '@lucide/svelte/icons/check';
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import ExternalLink from '@lucide/svelte/icons/external-link';
   import Minus from '@lucide/svelte/icons/minus';
   import Plus from '@lucide/svelte/icons/plus';
   import { ICON_SIZE } from '../lib/icons';
@@ -29,9 +30,11 @@
     openPage?: { page: 'main' | 'resolution'; seq: number } | null;
     barMode?: 'dock' | 'float';
     onBarMode?: (mode: 'dock' | 'float') => void;
+    /** Opens the extension's own settings in VS Code; without it the footer row is left out. */
+    onExtensionSettings?: () => void;
   }
 
-  let { session, open, subtitles, transcode, openPage = null, barMode = 'dock', onBarMode }: Props = $props();
+  let { session, open, subtitles, transcode, openPage = null, barMode = 'dock', onBarMode, onExtensionSettings }: Props = $props();
 
   const transport = $derived(fromSignal(session.transport));
   const layout = $derived(fromSignal(session.layout));
@@ -255,6 +258,18 @@
           <SegmentedControl label="Subtitle background" value={look.current.background} options={backgroundOptions}
             onChange={(background) => subtitles.setBackground(background)} />
         </PanelRow>
+      {/if}
+      {#if onExtensionSettings}
+        <div class="my-0.5 h-px shrink-0 bg-sep" role="separator"></div>
+        <button
+          type="button"
+          data-extension-settings
+          onclick={() => { session.execute({ type: 'closePanel' }); onExtensionSettings(); }}
+          class="vpe-focus-ring flex h-[28px] w-full cursor-pointer items-center justify-between rounded-btn border-0 bg-transparent px-2 text-left font-sans text-[12px] text-dim hover:bg-row-hover hover:text-fg"
+        >
+          <span>Extension settings…</span>
+          <ExternalLink size={12} aria-hidden="true" />
+        </button>
       {/if}
     </div>
   {/if}

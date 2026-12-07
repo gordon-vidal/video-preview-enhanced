@@ -18,6 +18,8 @@ export interface FolderRailSource {
   compareRow?(id: string): void;
   /** Test/workbench shorthand: adds a video row to Compare; without either, asks session to pick a video. */
   compare?(id: string): void;
+  /** The previous (-1) or next (1) video of the folder; the sidebar's state goes with the switch. */
+  go?(direction: 1 | -1): void;
   /** Rows already in Compare (Set in tests), or production FolderRail's boolean inCompare signal. */
   readonly inCompare?: ReadonlySet<string> | unknown;
 }

@@ -12,6 +12,9 @@ const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !
 
 const SAVE_DEBOUNCE_MS = 300;
 
+/** The saved field the Svelte player keeps its own choices in (ui/src/lib/prefs.ts). */
+export const UI_FIELD = 'ui';
+
 /** The page's saved snapshot, written at most every 300 ms; a closing page (throwing state) has nothing to keep. */
 export class PageStateStore implements IPageStateStore {
   private lastSaved = '';
@@ -52,9 +55,14 @@ export class PageStateStore implements IPageStateStore {
     const s = snapshot ?? this.waiting;
     this.waiting = undefined;
     if (this.disposed || s === undefined) return false;
-    // The session (WebviewStateStorage) may have written its own field since the snapshot was taken.
-    const session: StoredValue | undefined = this.load()[this.sessionField];
-    const next = session !== undefined ? { ...s, [this.sessionField]: session } : s;
+    // The session (WebviewStateStorage) and the Svelte player's choices (UI_FIELD) may have written their own fields since the snapshot was taken.
+    const saved = this.load();
+    const keep: { [key: string]: StoredValue } = {};
+    for (const field of [this.sessionField, UI_FIELD]) {
+      const v: StoredValue | undefined = saved[field];
+      if (v !== undefined) keep[field] = v;
+    }
+    const next = { ...s, ...keep };
     if (JSON.stringify(next) === this.lastSaved) return false;
     this.write(next);
     return true;

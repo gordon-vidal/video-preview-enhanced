@@ -264,3 +264,16 @@ export class ToolListPort {
   get state(): ReadonlySignal<readonly HostToolAction[]> { return this.polled.state; }
   refresh(): void { this.polled.refresh(); }
 }
+
+/** What the legacy view does for the Svelte player beyond the session: frame copy and save, the host's own settings. */
+export interface HostActions {
+  /** The frame on screen (the view of every tile while comparing) to the clipboard. */
+  copyFrame(): void;
+  /** The frame on screen as a PNG file. */
+  saveFrame(): void;
+  copyTimestamp(): void;
+  copyTileFrame(clipId: string): void;
+  copyTileTime(clipId: string): void;
+  /** Opens the extension's settings in VS Code; absent where there are none. */
+  openExtensionSettings?(): void;
+}

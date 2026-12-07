@@ -647,6 +647,8 @@ export interface IPageStateStore {
   saveSoon(snapshot: SavedPage): void;
   /** Without a snapshot: the waiting one, if any. Unchanged state is not written again. */
   saveNow(snapshot?: SavedPage): boolean;
+  /** Adds fields to what is saved, without touching a waiting snapshot. */
+  merge(fields: SavedPage): void;
   readonly pending: boolean;
 }
 

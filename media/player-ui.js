@@ -461,7 +461,8 @@
     /** The Svelte player's ports (svelteSources()); null while the legacy view is the one shown. */
     /** @type {{ transcode: import('./session/HostPorts').TranscodePort, tracks: import('./session/HostPorts').TrackPort,
      *   tools: import('./session/HostPorts').ToolListPort,
-     *   quick: import('./session/HostPorts').QuickActionListPort } | null} */ let ports = null;
+     *   quick: import('./session/HostPorts').QuickActionListPort,
+     *   actions: import('./session/HostPorts').HostActions } | null} */ let ports = null;
     const refreshPorts = () => { if (ports && !disposed) { ports.transcode.refresh(); ports.tracks.refresh(); ports.tools.refresh(); ports.quick.refresh(); } };
     /** @type {{ onStatus(text: string, ctx: { started?: boolean }): void, showError(e: { message: string, hint?: string, action?: any }): void,
      *   isShown(): boolean, hide(): void } | null} */ let overlay = null;
@@ -1171,8 +1172,11 @@
       addToCompare: () => { if (tab().capture) act.pickVideo(); else act.capture(); },
       keys: () => controls.openSheet(bar.el.settings), cog: () => controls.show('main', bar.el.settings),
     };
+    /** The Svelte player draws the menus and sheet: the legacy ones stay shut, as they are hidden and would steal Esc. */
+    const svelteUi = () => typeof env.ownsKey === 'function';
     ctxMenu = new W.VpeWebviewUi.PlayerMenu({
       signal,
+      suppressed: svelteUi,
       menu: need('ctxmenu'),
       bar: barEl,
       stage: stageEl,
@@ -1361,7 +1365,10 @@
       scopes: () => { if (!insp) return false; insp.cycleScopes(); return true; },
       fullscreen: () => run([{ type: 'toggleFullscreen' }]),
       info: () => controls.toggle('info', bar.el.info),
-      keys: () => controls.toggleSheet(),
+      keys: () => {
+        if (svelteUi()) { run([{ type: 'toggleShortcuts' }]); return; }
+        controls.toggleSheet();
+      },
       gotoBox: () => { if (gotoBox) gotoBox.open(); else return false; return true; },
       /** Esc closes the innermost open thing; false when nothing is open, so the key goes to VS Code. */
       escape: () => {
@@ -2506,9 +2513,22 @@
         ] : []),
           ];
         });
-        ports = { transcode, tracks, tools, quick };
+        /** @type {import('./session/HostPorts').HostActions} */
+        const actions = {
+          copyFrame: () => act.copyFrame(),
+          saveFrame: () => act.saveFrame(),
+          copyTimestamp: () => act.copyTime(),
+          // The host has no image clipboard: the page copies the tile's PNG itself.
+          copyTileFrame: (id) => { if (frameExport && hasSnapshot) void frameExport.copyFrame(id); else pagePlatform.files.saveShownFrame(id); },
+          copyTileTime: (id) => act.copyTileTime(id),
+          openExtensionSettings: () => postHost({ type: 'openSettings' }),
+        };
+        ports = { transcode, tracks, tools, quick, actions };
       }
-      return { tracks: ports.tracks, transcode: ports.transcode, extraTools: ports.tools.state, extraQuickActions: ports.quick.state };
+      return {
+        tracks: ports.tracks, transcode: ports.transcode, extraTools: ports.tools.state, extraQuickActions: ports.quick.state,
+        actions: ports.actions, jump: { arrow: JUMP.arrow, shift: JUMP.shift, ctrl: JUMP.ctrl },
+      };
     }
 
     const controller = {

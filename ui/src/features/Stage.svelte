@@ -1,11 +1,13 @@
 <script lang="ts">
   import ChevronsLeftRight from '@lucide/svelte/icons/chevrons-left-right';
+  import Volume2 from '@lucide/svelte/icons/volume-2';
   import Plus from '@lucide/svelte/icons/plus';
   import { flip } from 'svelte/animate';
   import { untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import type { ClipSurfacePort } from '../lib/clock';
   import { PointerDrag } from '../lib/drag';
+  import type { HostActions } from '../lib/host';
   import { ownsPlayerWheel } from '../lib/inputRouter';
   import { ARROW_KEYS, EDGE_KEYS, keepKeysLocal } from '../lib/keys';
   import type {
@@ -21,9 +23,11 @@
     platform?: Pick<IPagePlatform, 'reportTileSize'>;
     /** True when the pointer has been idle over the player; fades tile chrome away. */
     idle?: boolean;
+    /** The page's frame copy and save; without them the menus leave those rows out. */
+    actions?: HostActions;
   }
 
-  let { session, surfaces, platform, idle = false }: Props = $props();
+  let { session, surfaces, platform, idle = false, actions }: Props = $props();
 
   type Kind = 'empty' | 'single' | 'grid' | 'spotlight' | 'split';
 
@@ -368,12 +372,54 @@
     session.execute({ type: 'step', frames: dir });
   }
 
+  const soundBlocked = $derived(transport.current.audioBlocked && !transport.current.muted);
+
+  const DROP_TYPES = ['text/uri-list', 'application/vnd.code.uri-list', 'resourceurls'];
+  let dragDepth = 0;
+  let dropping = $state(false);
+
+  function carriesVideo(event: DragEvent): boolean {
+    const types = event.dataTransfer?.types;
+    return Boolean(types) && DROP_TYPES.some((t) => Array.from(types!).includes(t));
+  }
+
+  function endDrop(): void {
+    dragDepth = 0;
+    dropping = false;
+  }
+
+  const dropHint: Attachment<HTMLElement> = (node) => {
+    const lifetime = new AbortController();
+    const opts = { signal: lifetime.signal };
+    node.addEventListener('dragenter', (event) => {
+      if (!carriesVideo(event)) return;
+      dragDepth += 1;
+      dropping = true;
+    }, opts);
+    node.addEventListener('dragover', (event) => {
+      if (carriesVideo(event)) dropping = true;
+    }, opts);
+    node.addEventListener('dragleave', () => {
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (!dragDepth) dropping = false;
+    }, opts);
+    // A drop elsewhere, or a drag cancelled, never reaches the stage.
+    window.addEventListener('drop', endDrop, { capture: true, signal: lifetime.signal });
+    window.addEventListener('dragend', endDrop, { capture: true, signal: lifetime.signal });
+    return () => {
+      lifetime.abort();
+      endDrop();
+    };
+  };
+
   let ctxMenu = $state<{ x: number; y: number; clipId: ClipId | null } | null>(null);
   const ctxTile = $derived(ctxMenu?.clipId ? (view.tiles.find((t) => t.clipId === ctxMenu?.clipId) ?? null) : null);
 
   function onStageContextMenu(event: MouseEvent): void {
     if (kind === 'empty' || !stageEl) return;
     event.preventDefault();
+    // The page's hidden legacy menu listens on the document and must not open under this one.
+    event.stopPropagation();
     const clipId = comparing ? tileAt(event.clientX, event.clientY, event.target) : null;
     const box = stageEl.getBoundingClientRect();
     ctxMenu = { x: Math.max(8, event.clientX - box.left), y: Math.max(8, event.clientY - box.top), clipId };
@@ -698,9 +744,11 @@
   style:--vpe-hero={hero}
   style:--vpe-strip={strip}
   data-zoomed={zoomed ? '' : undefined}
+  data-dropping={dropping ? '' : undefined}
   data-dragging={lifted ? '' : undefined}
   {@attach reportTileSize}
   {@attach stageGestures}
+  {@attach dropHint}
   onclick={onStageClick}
   oncontextmenu={onStageContextMenu}
   onwheel={onStageWheel}
@@ -877,6 +925,31 @@
       ]}></span>
     </div>
   {/if}
+  {#if soundBlocked && kind !== 'empty'}
+    <button
+      type="button"
+      data-unmute-pill
+      aria-label="Click to unmute"
+      onclick={(event) => { event.stopPropagation(); session.execute({ type: 'unlockAudio' }); }}
+      ondblclick={stop}
+      onpointerdown={stop}
+      class={[
+        'vpe-card vpe-focus-ring absolute top-2 left-1/2 z-tile-chrome inline-flex h-[26px] -translate-x-1/2 cursor-pointer items-center gap-1.5',
+        'px-2.5 font-sans text-[12px] text-fg shadow-low hover:bg-hover',
+      ]}
+    >
+      <Volume2 size={13} aria-hidden="true" />Click to unmute
+    </button>
+  {/if}
+  {#if dropping}
+    <div
+      data-drop-hint
+      aria-hidden="true"
+      class="pointer-events-none absolute inset-1 z-drop-target flex items-center justify-center rounded-btn border-2 border-dashed border-focus bg-fill-subtle"
+    >
+      <span class="rounded-btn bg-surface-float px-2 py-0.5 font-sans text-[11px] font-medium text-fg">Drop to compare</span>
+    </div>
+  {/if}
   {#if ctxMenu}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
     <div
@@ -890,7 +963,7 @@
       onclick={stop}
       onpointerdown={stop}
       oncontextmenu={stop}
-      class="vpe-card absolute z-context-menu flex w-[184px] flex-col py-1 font-sans text-[12px]"
+      class="vpe-card absolute z-context-menu flex w-[200px] flex-col py-1 font-sans text-[12px]"
     >
       {#snippet item(label: string, run: () => void, key = '', checked: boolean | null = null)}
         <button type="button" role={checked === null ? 'menuitem' : 'menuitemcheckbox'}
@@ -915,7 +988,13 @@
           {@render item(t.isSpotlight ? 'Back to grid' : `Spotlight ${t.letter}`, () => session.execute({ type: 'toggleEnlarge', clipId: t.clipId }))}
         {/if}
         {@render item('Edit sync offsets', () => session.execute({ type: 'toggleSyncMode' }), '', view.syncMode)}
+        {#if actions}
+          {@render sep()}
+          {@render item('Copy tile frame', () => actions.copyTileFrame(t.clipId))}
+          {@render item('Copy tile time', () => actions.copyTileTime(t.clipId))}
+        {/if}
         {@render sep()}
+        {@render item('Replace video…', () => session.execute({ type: 'pickReplacement', clipId: t.clipId }))}
         {@render item(`Remove ${t.letter}`, () => session.execute({ type: 'removeClip', clipId: t.clipId }))}
         {#if view.canAdd}
           {@render item('Add video…', () => session.execute({ type: 'pickVideo' }))}
@@ -925,6 +1004,12 @@
         {@render item(transport.current.onEnd === 'loop' ? 'Loop: On' : 'Loop playback',
           () => session.execute({ type: 'setOnEnd', mode: transport.current.onEnd === 'loop' ? 'off' : 'loop' }), 'R')}
         {@render sep()}
+        {#if actions}
+          {@render item('Copy frame', () => actions.copyFrame(), 'Ctrl+C')}
+          {@render item('Save frame as PNG…', () => actions.saveFrame(), 'S')}
+          {@render item('Copy timestamp', () => actions.copyTimestamp(), 'T')}
+          {@render sep()}
+        {/if}
         {@render item('Set A mark', () => session.execute({ type: 'setAbMark', end: 'a' }), 'A')}
         {@render item('Set B mark', () => session.execute({ type: 'setAbMark', end: 'b' }), 'B')}
         {#if transport.current.ab.a || transport.current.ab.b}

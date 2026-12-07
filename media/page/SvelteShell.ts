@@ -1,9 +1,10 @@
 import { effect, untracked, type ReadonlySignal } from '@preact/signals-core';
 import type { FolderRail } from '../session/FolderRail';
-import type { HostQuickAction, HostToolAction, TrackControls, TranscodeControls } from '../session/HostPorts';
+import type { HostActions, HostQuickAction, HostToolAction, TrackControls, TranscodeControls } from '../session/HostPorts';
 import type { IPageNotices } from '../session/NoticeCenter';
 import type { SubtitleSettings } from '../session/subtitles/SubtitleSettings';
 import type { VsCodePagePlatform } from '../session/VsCodePagePlatform';
+import type { NavSize } from '../ui/playerText';
 import type { PageViewContext, PageViewHandle, PageViewMount } from '../ui/view-mount';
 
 /** What the Svelte player reads besides the view context; the legacy view still owns both. */
@@ -17,6 +18,16 @@ export interface SvelteSources {
   /** The sidebar's Inspect rows: a signal, as their `active` flags follow the keys too. */
   readonly extraTools?: ReadonlySignal<readonly HostToolAction[]> | null;
   readonly extraQuickActions?: ReadonlySignal<readonly HostQuickAction[]> | null;
+  /** The legacy view's frame copy and save, and the extension settings. */
+  readonly actions?: HostActions | null;
+  /** The user's seek sizes of ← →, Shift and Ctrl (settings `jump`). */
+  readonly jump?: SeekJumps | null;
+}
+
+export interface SeekJumps {
+  readonly arrow: NavSize;
+  readonly shift: NavSize;
+  readonly ctrl: NavSize;
 }
 
 export interface SvelteMountOptions {
@@ -27,6 +38,8 @@ export interface SvelteMountOptions {
   readonly transcode?: TranscodeControls;
   readonly extraTools?: ReadonlySignal<readonly HostToolAction[]>;
   readonly extraQuickActions?: ReadonlySignal<readonly HostQuickAction[]>;
+  readonly actions?: HostActions;
+  readonly jump?: SeekJumps;
 }
 
 /** media/dist/vpe-ui.js (ui/, ADR 0010), as the root uses it. */
@@ -69,6 +82,8 @@ export class SvelteShell {
       ...(sources?.transcode ? { transcode: sources.transcode } : {}),
       ...(sources?.extraTools ? { extraTools: sources.extraTools } : {}),
       ...(sources?.extraQuickActions ? { extraQuickActions: sources.extraQuickActions } : {}),
+      ...(sources?.actions ? { actions: sources.actions } : {}),
+      ...(sources?.jump ? { jump: sources.jump } : {}),
     };
     // The session opens the sidebar; the rail asks the host for its listing only once it hears so.
     const stopRail = folder

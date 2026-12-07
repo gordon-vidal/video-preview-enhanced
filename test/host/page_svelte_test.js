@@ -302,3 +302,63 @@ test('the seek preview asks the clock clip\'s decoder for its thumbnail and drop
     assert.equal(painted, false, 'a picture decoded after the preview closed never lands');
   }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api }, createPlayer: thumbPlayer });
 });
+
+test('the ? key opens the Svelte shortcuts overlay, not the hidden legacy sheet', () => {
+  const svelte = fakeSvelteUi([]);
+  withPage(({ app, doc, $, send }) => {
+    send({ type: 'open' });
+    const overlay = () => app.playerSession.chrome.peek().overlay;
+    assert.equal(overlay(), null);
+    doc.fire('keydown', { key: '?', bubbles: true, cancelable: true });
+    assert.equal(overlay(), 'shortcuts');
+    assert.equal($('sheet').hidden, true, 'the legacy sheet stays shut');
+    doc.fire('keydown', { key: '?', bubbles: true, cancelable: true });
+    assert.equal(overlay(), null, 'the key toggles');
+  }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api } });
+});
+
+test('the legacy right-click menu never opens under the Svelte player, and does not steal Escape', () => {
+  const svelte = fakeSvelteUi([]);
+  withPage(({ app, doc, $, send }) => {
+    send({ type: 'open' });
+    const ctx = $('ctxmenu');
+    $('stage').fire('contextmenu', { clientX: 30, clientY: 40 });
+    assert.equal(ctx.hidden, true);
+    assert.equal(app.ui.ctxMenu.isOpen(), false);
+    doc.fire('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    assert.equal(ctx.hidden, true);
+  }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api } });
+});
+
+test('the legacy right-click menu still opens without the Svelte player', () => {
+  withPage(({ $, send }) => {
+    send({ type: 'open' });
+    $('stage').fire('contextmenu', { clientX: 30, clientY: 40 });
+    assert.equal($('ctxmenu').hidden, false);
+  });
+});
+
+test('the Svelte player gets the subtitle look, the seek jumps and the frame actions the legacy view owns', () => {
+  const svelte = fakeSvelteUi([]);
+  withPage(({ send, posted }) => {
+    send({ type: 'open' });
+    const { options } = svelte.mounts[0];
+    assert.equal(typeof options.subtitles.setBackground, 'function');
+    assert.deepEqual(options.jump, { arrow: 5, shift: 1, ctrl: 'frame' });
+    const { actions } = options;
+    for (const name of ['copyFrame', 'saveFrame', 'copyTimestamp', 'copyTileFrame', 'copyTileTime', 'openExtensionSettings']) {
+      assert.equal(typeof actions[name], 'function', name);
+    }
+    const before = posted.length;
+    actions.openExtensionSettings();
+    assert.equal(posted.slice(before).filter((m) => m.type === 'openSettings').length, 1);
+  }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api } });
+});
+
+test('user jump settings reach the Svelte player', () => {
+  const svelte = fakeSvelteUi([]);
+  withPage(({ send }) => {
+    send({ type: 'open' });
+    assert.deepEqual(svelte.mounts[0].options.jump, { arrow: 10, shift: 'frame', ctrl: 30 });
+  }, { cfg: { ...svelteCfg, prefs: { jump: { arrow: 10, shift: 'frame', ctrl: 30 } } }, extraWidgets: { VpeSvelteUi: svelte.api } });
+});

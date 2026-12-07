@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { ReadonlySignal } from '@preact/signals-core';
   import AudioLines from '@lucide/svelte/icons/audio-lines';
+  import Captions from '@lucide/svelte/icons/captions';
   import Check from '@lucide/svelte/icons/check';
   import Columns2 from '@lucide/svelte/icons/columns-2';
   import Minus from '@lucide/svelte/icons/minus';
@@ -39,6 +40,8 @@
     /** Quiet active-transcode indicator label (e.g. "1080p"); null hides it. */
     transcodeLabel?: string | null;
     onOpenTranscode?: () => void;
+    /** Right-click on a step button: the previous (-1) or next (1) video in the folder; absent when there is none. */
+    onNeighbour?: (direction: 1 | -1) => void;
     /** Audio & subtitle track controls (shows bar pickers when tracks exist). */
     tracks?: TrackControls;
     onFeedback?: (label: string, shortcut?: string) => void;
@@ -51,7 +54,7 @@
   }
 
   let {
-    session, clock, onToggleSidebar, sidebarOpen = false, onOpenTool, transcodeLabel = null, onOpenTranscode, tracks, onFeedback, floating = false, preview,
+    session, clock, onToggleSidebar, sidebarOpen = false, onOpenTool, transcodeLabel = null, onOpenTranscode, onNeighbour, tracks, onFeedback, floating = false, preview,
     leavePreview,
   }: Props = $props();
 
@@ -203,6 +206,14 @@
     else session.execute({ type: 'skip', seconds: dir * step.seconds });
   }
 
+  function neighbour(direction: 1 | -1): void {
+    const word = direction === 1 ? 'Next' : 'Previous';
+    const key = direction === 1 ? 'Shift+N' : 'Shift+P';
+    if (!onNeighbour) { onFeedback?.(`No ${word.toLowerCase()} video in this folder`); return; }
+    onNeighbour(direction);
+    onFeedback?.(`${word} video in folder`, key);
+  }
+
   function cycleStep(): void {
     stepIndex = (stepIndex + 1) % STEPS.length;
     onFeedback?.(`Step ${STEPS[stepIndex]!.name}`);
@@ -259,7 +270,7 @@
     {/if}
     <span class="group/prev relative inline-flex shrink-0">
       <IconButton label={stepIndex ? `Back ${step.name}` : 'Previous frame'}
-        oncontextmenu={(e) => { e.preventDefault(); onFeedback?.('Previous video in folder', 'Shift+P'); }}
+        oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); neighbour(-1); }}
         onclick={() => { stepBy(-1); onFeedback?.(`Back ${step.name}`, ','); }}>
         <StepBack size={ICON_SIZE} />
       </IconButton>
@@ -271,7 +282,7 @@
     </IconButton>
     <span class="group/next relative inline-flex shrink-0">
       <IconButton label={stepIndex ? `Forward ${step.name}` : 'Next frame'}
-        oncontextmenu={(e) => { e.preventDefault(); onFeedback?.('Next video in folder', 'Shift+N'); }}
+        oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); neighbour(1); }}
         onclick={() => { stepBy(1); onFeedback?.(`Forward ${step.name}`, '.'); }}>
         <StepForward size={ICON_SIZE} />
       </IconButton>
@@ -400,9 +411,8 @@
         {#snippet icon()}
           <span data-cc-trigger data-active={activeSubId !== null ? '' : undefined}
             class={['inline-flex items-center gap-1', activeSubId !== null ? 'text-fg' : 'text-dim']}>
-            <span data-cc-badge aria-hidden="true"
-              class="box-border inline-flex h-[13px] items-center rounded-[3px] border-[1.5px] border-current px-[2px] font-sans text-[8.5px] leading-none font-bold tracking-[0.02em]">CC</span>
-            {#if activeSub?.short}<span data-track-tag class="font-mono text-[10.5px] leading-none uppercase">{activeSub.short}</span>{/if}
+            <Captions size={ICON_SIZE} aria-hidden="true" />
+            {#if activeSubId !== null && activeSub?.short}<span data-track-tag class="font-mono text-[10.5px] leading-none uppercase">{activeSub.short}</span>{/if}
           </span>
         {/snippet}
         <div class="flex w-[210px] flex-col gap-0.5 font-sans text-[12px]">

@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import type { ClipSurfacePort } from '../lib/clock';
-  import type { FolderRailSource, RailSide } from '../lib/folder';
+  import type { FolderRailSource, RailDock, RailSide } from '../lib/folder';
+  import type { HostActions, UiPrefsStore, UiPrefValues } from '../lib/host';
   import type { PageNoticeSource } from '../lib/notices';
   import type { IPagePlatform, ISessionController } from '../lib/session';
   import type { ShortcutJumps } from '../lib/shortcuts';
@@ -34,11 +36,15 @@
     onAction?: (id: string) => void;
     mac?: boolean;
     jump?: ShortcutJumps;
+    /** The page's frame copy and save, and the extension settings; without them those rows stay out. */
+    actions?: HostActions;
+    /** Keeps the bar mode and the sidebar's side and dock across a reload; without it they start at their defaults. */
+    prefs?: UiPrefsStore;
     extraQuickActions?: readonly QuickActionItem[];
     extraTools?: readonly SidebarToolAction[];
   }
 
-  let { session, surfaces, platform, folder, notices, subtitles, tracks, transcode, error = null, onAction, mac, jump, extraQuickActions, extraTools }: Props = $props();
+  let { session, surfaces, platform, folder, notices, subtitles, tracks, transcode, error = null, onAction, mac, jump, actions, prefs, extraQuickActions, extraTools }: Props = $props();
 
   const chrome = $derived(fromSignal(session.chrome));
   const railOpen = $derived(session.capabilities.folderRail && chrome.current.rail.available && chrome.current.rail.open);
@@ -49,12 +55,22 @@
   const clockId = $derived(layout.current.clockId);
 
   let quickOpen = $state(false);
-  let barMode = $state<'dock' | 'float'>('dock');
+  const saved = (): Partial<UiPrefValues> => prefs?.read() ?? {};
+  const start = saved();
+  let barMode = $state<'dock' | 'float'>(start.barMode ?? 'dock');
   const barFloating = $derived(barMode === 'float' || chrome.current.fullscreen);
   let pointerActive = $state(false);
   let nearEdge = $state(false);
   // Right by default: VS Code's own side bar (the Explorer) is usually on the left.
-  let railSide = $state<RailSide>('right');
+  let railSide = $state<RailSide>(start.railSide ?? 'right');
+  let railDock = $state<RailDock>(start.railDock ?? 'dock');
+  let written: UiPrefValues = { barMode: start.barMode ?? 'dock', railSide: start.railSide ?? 'right', railDock: start.railDock ?? 'dock' };
+  $effect(() => {
+    const next: UiPrefValues = { barMode, railSide, railDock };
+    if (next.barMode === written.barMode && next.railSide === written.railSide && next.railDock === written.railDock) return;
+    written = next;
+    untrack(() => prefs?.write(next));
+  });
   let wakeSeq = $state(0);
   const tcState = $derived(transcode ? fromSignal(transcode.state) : null);
   const transcodeLabel = $derived(
@@ -118,6 +134,15 @@
   );
   const leavePreview = $derived(surfaces.leavePreview ? (immediate: boolean): void => surfaces.leavePreview?.(immediate) : undefined);
 
+  const canNeighbour = $derived(chrome.current.available.nextInFolder);
+
+  /** Previous or next video in the folder: the folder's own `go` keeps the sidebar's state across the switch. */
+  function goNeighbour(direction: 1 | -1): void {
+    if (!canNeighbour) return;
+    if (folder?.go) folder.go(direction);
+    else session.execute({ type: 'nextInFolder', direction });
+  }
+
   function feedback(label: string, shortcut?: string): void {
     session.execute({ type: 'showToast', text: shortcut ? `${label} [${shortcut}]` : label, ms: 1200 });
   }
@@ -141,9 +166,10 @@
   <div data-player-shell onpointermove={onShellPointerMove} onpointerdown={wakeBar} onpointerleave={onShellPointerLeave} class="relative flex size-full min-h-0 min-w-0 flex-col">
     <div class="relative flex min-h-0 min-w-0 flex-1">
       <FolderRail {session} {folder} showTools={true} {extraTools} {openSection} onFeedback={feedback}
-        bind:side={railSide} />
+        onNeighbour={goNeighbour} {canNeighbour}
+        bind:side={railSide} bind:dock={railDock} />
       <main aria-label="Video" class="relative min-h-0 min-w-0 flex-1">
-        <Stage {session} {surfaces} {platform} idle={stageIdle} />
+        <Stage {session} {surfaces} {platform} {actions} idle={stageIdle} />
         {#if canSidebar && !railOpen}
           <EdgeRibbon
             direction="open"
@@ -156,7 +182,8 @@
           />
         {/if}
         <LifecycleOverlay {session} {error} {onAction} />
-        <SettingsPanel {session} {subtitles} {transcode} openPage={settingsPage} {barMode} onBarMode={(m) => { barMode = m; }} />
+        <SettingsPanel {session} {subtitles} {transcode} openPage={settingsPage} {barMode} onBarMode={(m) => { barMode = m; }}
+          onExtensionSettings={actions?.openExtensionSettings ? () => actions.openExtensionSettings?.() : undefined} />
         <ComparePanel {session} />
         <QuickActions open={quickOpen} {session} extraActions={extraQuickActions} onClose={() => { quickOpen = false; }} />
       </main>
@@ -178,6 +205,7 @@
         floating={barFloating}
         onToggleSidebar={canSidebar ? () => session.execute({ type: 'toggleRail' }) : undefined}
         onOpenTool={canSidebar ? openTool : undefined}
+        onNeighbour={canNeighbour ? goNeighbour : undefined}
         {transcodeLabel}
         onOpenTranscode={transcode ? openTranscodeSettings : undefined}
         {tracks}

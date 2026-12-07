@@ -1,6 +1,8 @@
 import type { ReadonlySignal } from '@preact/signals-core';
 import { mount, unmount } from 'svelte';
 import type { HostQuickAction, HostToolAction } from '../../media/session/HostPorts';
+import type { HostActions, UiPrefsStore } from './lib/host';
+import { pageStatePrefs } from './lib/prefs';
 import PlayerShell from './features/PlayerShell.svelte';
 import type { SidebarToolAction } from './features/FolderRail.svelte';
 import type { QuickActionItem } from './features/QuickActions.svelte';
@@ -26,6 +28,10 @@ export interface SvelteMountOptions {
   readonly onAction?: (id: string) => void;
   readonly mac?: boolean;
   readonly jump?: ShortcutJumps;
+  /** The frame copy and save, and the extension settings: the page's, which the session has no command for. */
+  readonly actions?: HostActions;
+  /** Where the bar mode and the sidebar's side and dock are kept; the page's saved state when left out. */
+  readonly prefs?: UiPrefsStore;
   /** A signal when the rows change while mounted (A–B export follows the clip kind and the tile count). */
   readonly extraQuickActions?: readonly QuickActionItem[] | ReadonlySignal<readonly QuickActionItem[]>;
   /** A signal when the rows' `active` flags change while mounted (the page's inspection tools). */
@@ -43,7 +49,9 @@ const isSignal = <T>(v: T | ReadonlySignal<T>): v is ReadonlySignal<T> =>
 export function createSvelteMount(options: SvelteMountOptions = {}): PageViewMount {
   return (ctx: PageViewContext): PageViewHandle => {
     const { extraTools, extraQuickActions, ...rest } = options;
-    const props = { session: ctx.session, surfaces: ctx.surfaces, platform: ctx.platform, ...rest };
+    const state = ctx.platform?.state;
+    const prefs = rest.prefs ?? (state && typeof state.merge === 'function' ? pageStatePrefs(state) : undefined);
+    const props = { session: ctx.session, surfaces: ctx.surfaces, platform: ctx.platform, ...rest, ...(prefs ? { prefs } : {}) };
     if (extraTools !== undefined) {
       const tools = isSignal(extraTools) ? fromSignal(extraTools) : { current: extraTools };
       // A getter, not a copy: the shell re-reads it, so a signal's change reaches the open sidebar.

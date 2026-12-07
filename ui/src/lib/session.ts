@@ -13,6 +13,7 @@ export type {
   PictureMode,
   PlatformCapabilities,
   RailLayout,
+  SavedPage,
   SessionCommand,
   TileOffset,
   TileSizeReport,

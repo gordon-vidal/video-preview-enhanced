@@ -25,16 +25,34 @@
       };
     }
     function clockPlayerNow() { return getUi() ? players.get(clockIdOf(S.getTab(getUi().getState()))) || null : null; }
+    /** The Svelte player moves each decoder canvas out of #cells into its own tile: the clock's, else the first. */
+    function svelteTile() {
+      const root = doc.getElementById('vpe-svelte');
+      if (!root || typeof root.querySelectorAll !== 'function') return null;
+      const ui = getUi();
+      const clockId = ui ? clockIdOf(S.getTab(ui.getState())) : null;
+      const tiles = Array.from(root.querySelectorAll('[data-tile]'));
+      return tiles.find((el) => /** @type {any} */ (el).dataset.tile === clockId) || tiles[0] || null;
+    }
     function visibleCellCanvas() {
       const cellsEl = doc.getElementById('cells');
-      return (cellsEl && typeof cellsEl.querySelector === 'function' && cellsEl.querySelector('.cell canvas')) || null;
+      const legacy = (cellsEl && typeof cellsEl.querySelector === 'function' && cellsEl.querySelector('.cell canvas')) || null;
+      if (legacy) return legacy;
+      const tile = svelteTile();
+      return (tile && tile.querySelector('canvas')) || null;
+    }
+    /** The box the picture is laid out in: a Svelte tile, not its canvas (a zoom scales that one); a legacy canvas is its own. */
+    function layoutBoxOf(/** @type {any} */ canvas) {
+      const tile = canvas && typeof canvas.closest === 'function' ? canvas.closest('#vpe-svelte [data-tile]') : null;
+      return tile || canvas;
     }
     /** @returns {{ left: number, top: number, width: number, height: number } | null} */
     function pictureClientRect() {
       const adapter = getAdapter();
       if (!getUi()) return null;
       const cellCv = visibleCellCanvas();
-      const base = cellCv && typeof cellCv.getBoundingClientRect === 'function' ? cellCv.getBoundingClientRect() : null;
+      const box = layoutBoxOf(cellCv);
+      const base = box && typeof box.getBoundingClientRect === 'function' ? box.getBoundingClientRect() : null;
       if (!base || !(base.width > 0 && base.height > 0) || typeof adapter.pictureRect !== 'function') return null;
       const t = S.getTab(getUi().getState());
       const r = adapter.pictureRect(clockIdOf(t), base.width, base.height, t.picMode, t.zoom, t.panX, t.panY);

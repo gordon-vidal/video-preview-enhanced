@@ -64,6 +64,8 @@ export interface PlayerMenuOptions {
   readonly getState: () => PlayerMenuState;
   readonly run: (action: PlayerMenuAction) => void;
   readonly beforeOpen?: () => void;
+  /** True while another view (the Svelte player) draws its own menus: this one then never opens by a right-click. */
+  readonly suppressed?: () => boolean;
 }
 
 export interface PlayerMenuSnapshot {
@@ -142,6 +144,7 @@ export class PlayerMenu {
   }
 
   private onContextMenu(e: PointerEvent): void {
+    if (this.options.suppressed?.()) return;
     const t = e.target as Element | null;
     if (t && typeof t.closest === 'function' && t.closest(TEXT_FIELD)) return;
     e.preventDefault();

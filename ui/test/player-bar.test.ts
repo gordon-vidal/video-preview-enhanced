@@ -548,15 +548,13 @@ describe('PlayerBar audio and subtitle buttons', () => {
     expect(button.getBoundingClientRect().height).toBe(30);
   });
 
-  it('shows a bordered CC badge with the active subtitle language, and no tag when off or unnamed', async () => {
+  it('shows the Captions icon with the active subtitle language, and no tag when off or unnamed', async () => {
     const { screen, tracks } = await mountWith({ tiles: 1 });
     const button = screen.getByRole('button', { name: 'Subtitles' }).element();
-    const badge = button.querySelector<HTMLElement>('[data-cc-badge]')!;
-    expect(badge.textContent).toBe('CC');
-    expect(button.querySelector('svg.lucide-captions')).toBeNull();
-    expect(getComputedStyle(badge).borderTopStyle).toBe('solid');
-    expect(parseFloat(getComputedStyle(badge).borderTopWidth)).toBeGreaterThanOrEqual(1);
+    expect(button.querySelector('svg.lucide-captions')).not.toBeNull();
+    expect(button.querySelector('[data-cc-badge]')).toBeNull();
     expect(button.querySelector('[data-track-tag]')?.textContent).toBe('EN');
+    expect(getComputedStyle(button.querySelector('[data-track-tag]')!).textTransform).toBe('uppercase');
     const trigger = button.querySelector<HTMLElement>('[data-cc-trigger]')!;
     const on = getComputedStyle(trigger).color;
     tracks.controls.selectSubtitle('ja');
