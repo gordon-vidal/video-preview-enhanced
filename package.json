@@ -2,7 +2,7 @@
   "name": "video-preview-enhanced",
   "displayName": "Video Preview Enhanced",
   "description": "The all-in-one VS Code video player: clean everyday playback for MP4, MKV, MOV, AVI, WebM, HEVC & AV1 with sound, plus frame-by-frame stepping, synced side-by-side compare & Remote-SSH.",
-  "version": "0.14.1",
+  "version": "0.14.2",
   "publisher": "gordon-vidal",
   "license": "MIT",
   "repository": {
