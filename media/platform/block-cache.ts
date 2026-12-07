@@ -11,12 +11,20 @@ export interface ReaderBlock {
   readonly rid: ReaderId;
 }
 
+/**
+ * Where the bytes come from. 'local': a file on this machine's disk. 'net': a URL the extension host fetches over a
+ * local window (each block is a request, so blocks are large). 'remote': across a remote window's link (Remote-SSH),
+ * where every block shares one pipe with all other page messages.
+ */
+export type BlockLink = 'local' | 'net' | 'remote';
+
 export interface BlockCacheOptions {
   /** Owned: disposed with the cache. */
   readonly source: ByteSource;
   readonly budget: number;
-  /** 4 MiB blocks, four ahead: remote reads cost a round trip. */
-  readonly largeBlocks: boolean;
+  readonly link: BlockLink;
+  /** Tiles reading over the same link (a Compare grid); 1 when absent. */
+  readonly sharers?: () => number;
   send(rid: ReaderId, message: ReaderBlock, transfer?: ArrayBuffer[]): void;
   log(message: string): void;
   readonly clock?: TimerClock;
@@ -31,6 +39,18 @@ interface InFlight {
 const RETRY_TICK_MS = 5000;
 const NO_REPLY_MS = 15000;
 const ERROR_COOLDOWN_MS = 1000;
+// A block is one message: on a 2.5 Mb/s SSH link 4 MiB held every other message for 13 s, so remote blocks stay small.
+const REMOTE_BLOCK = 256 << 10;
+const REMOTE_AHEAD = 3;
+const REMOTE_SHARED_AHEAD = 1;
+
+interface Geometry { readonly blockSize: number; readonly readAhead: number }
+
+const GEOMETRY: { readonly [K in BlockLink]: Geometry } = {
+  local: { blockSize: 1 << 20, readAhead: 1 },
+  net: { blockSize: 4 << 20, readAhead: 4 },
+  remote: { blockSize: REMOTE_BLOCK, readAhead: REMOTE_AHEAD },
+};
 
 export class BlockCache {
   private readonly source: ByteSource;
@@ -38,8 +58,9 @@ export class BlockCache {
   private readonly send: BlockCacheOptions['send'];
   private readonly log: BlockCacheOptions['log'];
   private readonly clock: TimerClock;
+  private readonly link: BlockLink;
+  private readonly sharers: () => number;
   private readonly blockSize: number;
-  private readonly readAhead: number;
   private readonly floor: number;
   private readonly blocks = new Map<number, Uint8Array>();
   private readonly inflight = new Map<number, InFlight>();
@@ -56,9 +77,16 @@ export class BlockCache {
     this.send = o.send;
     this.log = o.log;
     this.clock = o.clock ?? systemTimerClock;
-    this.blockSize = o.largeBlocks ? 4 << 20 : 1 << 20;
-    this.readAhead = o.largeBlocks ? 4 : 1;
-    this.floor = this.readAhead + 2;
+    this.link = o.link;
+    this.sharers = o.sharers ?? (() => 1);
+    this.blockSize = GEOMETRY[o.link].blockSize;
+    this.floor = GEOMETRY[o.link].readAhead + 2;
+  }
+
+  /** Blocks asked for past the one being read; a shared remote link gets fewer per tile. */
+  private get readAhead(): number {
+    if (this.link === 'remote' && this.sharers() > 1) return REMOTE_SHARED_AHEAD;
+    return GEOMETRY[this.link].readAhead;
   }
 
   read(pos: number, len: number, rid: ReaderId): void {
@@ -155,7 +183,10 @@ export class BlockCache {
       // Transferring the cached buffer would detach it for all other readers.
       const data = block.slice(pos - bpos);
       this.send(rid, { type: 'block', pos, data, rid }, [data.buffer]);
-      if (rid !== 'thumbs') for (let k = 1; k <= this.readAhead; k++) this.requestBlock(bpos + k * this.blockSize);
+      if (rid !== 'thumbs') {
+        const ahead = this.readAhead;
+        for (let k = 1; k <= ahead; k++) this.requestBlock(bpos + k * this.blockSize);
+      }
     }
     this.stopTimerIfIdle();
   }

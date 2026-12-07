@@ -1045,8 +1045,9 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
     onPost: (m) => {
       if (disposed) return;
       const msg = { ...m, page };
-      if (link && m.type === 'nd') {
-        // Over the simulated link; a page that was replaced or a panel that closed meanwhile never gets it.
+      if (link) {
+        // Every message shares the simulated pipe, as on SSH (block replies included); a page that was replaced or a
+        // panel that closed meanwhile never gets it.
         const at = page;
         link.sendDown(msg, () => { if (!disposed && at === page) webview.postMessage(msg); });
         return;
@@ -1168,7 +1169,7 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
     return done;
   }
   webview.onDidReceiveMessage((/** @type {any} */ m) => {
-    if (link && m && m.type === 'nd') { link.sendUp(m, () => { receive(m); }); return undefined; }
+    if (link && m) { link.sendUp(m, () => { receive(m); }); return undefined; }
     return receive(m);
   });
 

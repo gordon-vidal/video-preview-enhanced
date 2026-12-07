@@ -546,6 +546,10 @@ export class UnifiedPage implements UnifiedApp {
         const t = this.mounted ? this.tab() : null;
         return !t || t.tiles.length < 2 || this.clockIdOf(t) === id || this.spotlightIdOf(t) === id;
       },
+      tileCount: () => {
+        const t = this.mounted ? this.tab() : null;
+        return t ? Math.max(1, t.tiles.length) : 1;
+      },
     };
     try {
       // openWith is kept, not taken once: a reopened or restarted clip opens with the host's meta again.

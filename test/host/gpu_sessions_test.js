@@ -318,12 +318,12 @@ function fakeProc() {
   return proc;
 }
 
-function stream(gpu, { encoder = 'h264_nvenc', file = '/v/clip.mkv' } = {}) {
+function stream(gpu, { encoder = 'h264_nvenc', file = '/v/clip.mkv', allowSoftwareFallback = true } = {}) {
   const posted = [];
   const logs = [];
   const s = new EncodedStream({
     tools: { ffmpeg: 'ffmpeg' }, file, post: (m) => posted.push(m), log: (l) => logs.push(l), remote: true, maxHeight: 1080,
-    encoder, cpuEncoder: 'libx264', decodeMethod: 'cuda', gpuSessions: gpu, warm: false,
+    encoder, cpuEncoder: 'libx264', decodeMethod: 'cuda', gpuSessions: gpu, warm: false, allowSoftwareFallback,
     probed: { duration: 60, video: { index: 0, codec: 'hevc', pixFmt: 'yuv420p10le', width: 1920, height: 1080, fps: 25 }, audio: null },
   });
   s.fps = 25;
@@ -369,7 +369,7 @@ function stream(gpu, { encoder = 'h264_nvenc', file = '/v/clip.mkv' } = {}) {
     assert.strictEqual(gpu.used, 0);
   }
   { // Fills and sharp frames take a session of their own while they run; over the budget (less one kept free for a
-    // stream) they are skipped.
+    // stream) a fill is skipped and a sharp frame is encoded on the CPU, its session-free decode included.
     const gpu = createGpuSessions(3);
     const a = stream(gpu);
     a.s.holdGpu();
@@ -377,7 +377,18 @@ function stream(gpu, { encoder = 'h264_nvenc', file = '/v/clip.mkv' } = {}) {
     assert.strictEqual(a.jobs.length, 1);
     assert.deepStrictEqual(gpu.counts(), { stream: 1, fill: 1 });
     a.s.sharp({ id: 7, t: 10 });
-    assert.deepStrictEqual(a.posted.pop(), { type: 'sharpFrame', id: 7, done: true, error: 'busy' }, 'no session left: the soft picture stays');
+    assert.strictEqual(a.jobs.length, 2, 'no session left: the sharp frame on the CPU');
+    const cpuArgv = a.jobs[1].argv.join(' ');
+    assert.ok(cpuArgv.includes('libx264') && !cpuArgv.includes('nvenc') && !cpuArgv.includes('cuda'), cpuArgv);
+    assert.deepStrictEqual(gpu.counts(), { stream: 1, fill: 1 }, 'and no session taken');
+    assert.deepStrictEqual([a.s.encoder, a.s.decodeMethod], ['h264_nvenc', 'cuda'], 'the live stream keeps its encoder');
+    a.s.stopSharp();
+    await tick();
+    const strict = stream(gpu, { allowSoftwareFallback: false });
+    strict.s.sharp({ id: 9, t: 10 });
+    assert.deepStrictEqual(strict.posted.pop(), { type: 'sharpFrame', id: 9, done: true, error: 'busy' },
+      'no CPU fallback allowed: the soft picture stays');
+    strict.s.dispose();
     a.s.stopFill();
     await tick();
     assert.deepStrictEqual(gpu.counts(), { stream: 1 }, 'the killed fill gave its session back');
@@ -586,8 +597,8 @@ function stream(gpu, { encoder = 'h264_nvenc', file = '/v/clip.mkv' } = {}) {
     const b = live(gpu, { clock: true });
     a.s.handle({ type: 'open', view: { w: 960, h: 540 } });
     a.s.proc.gpuToken.spawned();
-    a.s.sharp({ id: 1, t: 3 }); // over the headroom of a budget of 1
-    assert.strictEqual(a.posted.pop().error, 'busy');
+    a.s.sharp({ id: 1, t: 3 }); // over the headroom of a budget of 1: on the CPU, no session
+    assert.ok(a.jobs.at(-1).argv.includes('libx264'));
     assert.strictEqual(gpu.used, 1);
     // b asks; nothing paused to preempt: the CPU at once.
     b.s.handle({ type: 'open', view: { w: 960, h: 540 } });

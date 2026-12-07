@@ -79,10 +79,10 @@ function setup(fields = {}) {
       'only the next block ahead: no second request for the one in flight');
   }
 
-  { // Bytes over a remote link: 4 MiB blocks, four ahead.
+  { // Bytes over a remote link: 256 KiB blocks, three ahead (a block holds every other message on the link).
     const { player, posted } = setup({ cfg: { remote: true } });
     player.onWorkerRead(0, 1, 0);
-    assert.deepStrictEqual(posted, [0, 4, 8, 12, 16].map((m) => ({ type: 'readBlock', page: PAGE, pos: m * MiB, len: 4 * MiB })));
+    assert.deepStrictEqual(posted, [0, 1, 2, 3].map((k) => ({ type: 'readBlock', page: PAGE, pos: k * MiB / 4, len: MiB / 4 })));
     player.dropBlockReader(0);
   }
 

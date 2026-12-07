@@ -1,7 +1,7 @@
 export { BlobByteSource, ByteSourceError, ReadAbortedError } from './byte-source';
 export type { BlobLike, ByteSource } from './byte-source';
 export { BlockCache } from './block-cache';
-export type { BlockCacheOptions, ReaderBlock, ReaderId } from './block-cache';
+export type { BlockCacheOptions, BlockLink, ReaderBlock, ReaderId } from './block-cache';
 export type {
   DecodeSpeedSample, EngineHost, EngineReport, HostThumb, HostThumbAsk, NativeAudioChunk, NativeCommand,
   NativeDecoderHost, NativeMessage, NativeReply, NativeVideoFrame,

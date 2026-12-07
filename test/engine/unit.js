@@ -696,11 +696,12 @@ test('a paused step forward takes the next decoded picture only when the shown o
 });
 
 /** A player with a host of its own (the page makes one per decoder), and what that host was sent. */
-function ownHostPlayer(extra) {
+function ownHostPlayer(extra, env) {
   const sent = [];
   const host = new ctx.VpePlatform.VsCodeEngineHost({ channel: { postMessage: (m) => sent.push(m) }, page: undefined });
   const { LibavPlayer: L } = ctx.createEngine({
     host, canvas: {}, log: noop, showMessage: noop, getState: noop, setMuteUi: noop, toast: noop, onMeta: noop, onReady: noop,
+    ...env,
   });
   return { p: player(extra, L.prototype), sent, host };
 }
@@ -713,6 +714,20 @@ test('#18 a block the host fails to read does not hang the reader', async () => 
   await tick0();
   const fail = p.worker.msgs.find((m) => m.type === 'block');
   assert.ok(fail && fail.data.byteLength === 0 && fail.pos === 100, 'reader still waiting after a read error');
+});
+
+test('direct reads over a remote link take small blocks, one ahead per tile in a Compare grid', () => {
+  const lens = (cfg, tiles) => {
+    const { p, sent } = ownHostPlayer({ cfg, meta: { duration: 10, size: 64 << 20 } }, tiles ? { tileCount: () => tiles } : {});
+    p.onWorkerRead(0, 1 << 20);
+    p.blockCache.dispose();
+    return sent.map((m) => m.len);
+  };
+  const K = 1024;
+  assert.deepStrictEqual(lens({ remote: true }), [256 * K, 256 * K, 256 * K, 256 * K], 'one remote tile');
+  assert.deepStrictEqual(lens({ remote: true }, 8), [256 * K, 256 * K], 'eight tiles share the link');
+  assert.deepStrictEqual(lens({ net: true }), Array(5).fill(4 << 20), 'a URL in a local window');
+  assert.deepStrictEqual(lens({}, 8), [1 << 20, 1 << 20], 'a local file');
 });
 
 test('#18 keys before the decoder is ready do not throw', () => {
@@ -2037,6 +2052,57 @@ test('remote Live transcode: an old sharp-frame result neither cancels nor stand
     ctx.VideoDecoder = oldDecoder;
     ctx.EncodedVideoChunk = oldChunk;
   }
+});
+
+/** A stub WebCodecs decoder in the engine's context for fn; returns the decoders made. */
+function withStubDecoder(fn) {
+  const oldDecoder = ctx.VideoDecoder;
+  const oldChunk = ctx.EncodedVideoChunk;
+  const decoders = [];
+  ctx.VideoDecoder = class {
+    constructor({ output }) { this.output = output; this.state = 'unconfigured'; this.chunks = []; decoders.push(this); }
+    configure(c) { this.config = c; this.state = 'configured'; }
+    decode(c) { this.chunks.push(c); }
+    flush() { return Promise.resolve(); }
+    close() { this.state = 'closed'; }
+  };
+  ctx.EncodedVideoChunk = class { constructor(o) { Object.assign(this, o); } };
+  try { fn(decoders); } finally {
+    ctx.VideoDecoder = oldDecoder;
+    ctx.EncodedVideoChunk = oldChunk;
+  }
+}
+
+test('remote Live transcode: pausing on a lossy playing frame asks for its sharp still', () => {
+  withStubDecoder(() => {
+    const p = player({ remoteStream: true, nativeLossy: true, vmode: 'webcodecs', vconf: {}, playing: true, shownT: 2, shownCount: 5,
+      pendingStep: () => false });
+    P.pause.call(p);
+    assert.ok(p.sharpTimer, 'Space during degraded playback sharpens the paused frame without a new picture');
+    P.cancelSharp.call(p);
+    const local = player({ vmode: 'webcodecs', vconf: {}, playing: true, shownT: 2 });
+    P.pause.call(local);
+    assert.ok(!local.sharpTimer, 'a local decode is already exact');
+  });
+});
+
+test('remote Live transcode: the sharp decoder takes the level of a still larger than the playing size', () => {
+  withStubDecoder((decoders) => {
+    const p = player({ remoteStream: true, nativeLossy: true, vmode: 'webcodecs', shownT: 2, shownCount: 1, pendingStep: () => false,
+      vconf: { codec: 'avc1.640028', codedWidth: 640, codedHeight: 360 } });
+    const sharpAt = (w, h, level) => {
+      P.requestSharp.call(p, { t: 2, shown: 1, gen: 0 });
+      P.onSharpFrame.call(p, { id: p.sharp.id, t: 2, w, h, level, data: new Uint8Array(4), done: true });
+    };
+    sharpAt(3840, 2160, 51); // 480p playing, a 4K still
+    assert.deepStrictEqual([decoders.length, decoders[0].config.codec, decoders[0].config.codedWidth, decoders[0].config.codedHeight],
+      [1, 'avc1.640033', 3840, 2160]);
+    sharpAt(1920, 1080, 40);
+    assert.strictEqual(decoders.length, 1, 'a smaller still reuses it');
+    sharpAt(7680, 4320, 61);
+    assert.deepStrictEqual([decoders.length, decoders[0].state, decoders[1].config.codec], [2, 'closed', 'avc1.64003d'], 'a larger one replaces it');
+    assert.strictEqual(p.vconf.codec, 'avc1.640028', 'the playing decoder config is untouched');
+  });
 });
 
 test('DecoderPort: a picture size sent now replaces one waiting for the next seek', () => {

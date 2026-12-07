@@ -482,15 +482,24 @@ class EncodedStream {
     if (grow && !queued && !this.hidden) this.post({ type: 'refresh' });
   }
 
-  sizeVideo() {
+  /** @param {boolean} linkLimited @returns {{ w: number, h: number }} */
+  fitSize(linkLimited) {
     const v = this.pr.video;
-    const h = this.lockHeight ? Math.min(v.height, this.lockHeight)
-      : Math.min(v.height, this.maxHeight, this.viewCap(), LINK_TIERS[this.tier]?.height ?? Infinity);
-    const height = h - (h % 2);
-    if (height !== this.h && this.standby) this.takeStandby(NaN);
-    this.h = height;
-    const w = Math.round((v.width * this.h) / v.height);
-    this.w = w - (w % 2);
+    const tierCap = linkLimited ? LINK_TIERS[this.tier]?.height ?? Infinity : Infinity;
+    const fit = this.lockHeight ? Math.min(v.height, this.lockHeight) : Math.min(v.height, this.maxHeight, this.viewCap(), tierCap);
+    const h = fit - (fit % 2);
+    const w = Math.round((v.width * h) / v.height);
+    return { w: w - (w % 2), h };
+  }
+
+  /** A paused sharp frame's size: the tile's (view, zoom, source), never cut by the link tier of the playing size. */
+  inspectSize() { return this.fitSize(false); }
+
+  sizeVideo() {
+    const { w, h } = this.fitSize(true);
+    if (h !== this.h && this.standby) this.takeStandby(NaN);
+    this.h = h;
+    this.w = w;
     this.resizePending = false;
     this.growQueued = false;
   }
@@ -498,9 +507,10 @@ class EncodedStream {
   /**
    * @param {number} t
    * @param {boolean} audio
-   * @param {{ exactAudio?: boolean, sharp?: boolean, firstKeyBits?: number, warm?: boolean, quick?: boolean }} [opts]
+   * @param {{ exactAudio?: boolean, sharp?: boolean, firstKeyBits?: number, warm?: boolean, quick?: boolean,
+   *   size?: { w: number, h: number } }} [opts]
    */
-  args(t, audio, { exactAudio = false, sharp = false, firstKeyBits = 0, warm = false, quick = false } = {}) {
+  args(t, audio, { exactAudio = false, sharp = false, firstKeyBits = 0, warm = false, quick = false, size = undefined } = {}) {
     const v = this.pr.video;
     if (!audio && !warm && this.useDirectStream()) {
       this.pipelineMode = 'direct-stream';
@@ -513,8 +523,8 @@ class EncodedStream {
       decodeMethod: this.decodeMethod,
       gpuFilters: this.tools && this.tools.gpuFilters ? this.tools.gpuFilters : null,
       video: v,
-      w: quick ? quickSize(this.w) : this.w,
-      h: quick ? quickSize(this.h) : this.h,
+      w: quick ? quickSize(this.w) : size ? size.w : this.w,
+      h: quick ? quickSize(this.h) : size ? size.h : this.h,
       fps: this.fps,
       maxKbps: cap,
       gopS: this.playing && !warm ? PLAY_GOP_S : PAUSED_GOP_S,
@@ -1426,15 +1436,23 @@ class EncodedStream {
     let proc = null;
     let preempted = false;
     const token = gpu ? this.gpu.acquireShort('sharp', { preempt: () => { preempted = true; this.stopProcess(proc); } }) : null;
-    if (gpu && !token) return no('busy');
+    // Every session held (7-8 paused Compare tiles): one picture encodes on the CPU in well under a second.
+    const onCpu = gpu && !token && !!this.cpuEncoder && this.allowSoftwareFallback;
+    if (gpu && !token && !onCpu) return no('busy');
+    if (onCpu) this.log(`remote stream: sharp frame with ${this.cpuEncoder}: every GPU encoder session is in use`);
     // args() records the pipeline on this stream: the sharp frame must not change what the live stream reports.
-    const keep = [this.pipelineMode, this.tonemapKind, this.gpuDecode];
+    const keep = [this.pipelineMode, this.tonemapKind, this.gpuDecode, this.encoder, this.decodeMethod, this.device];
+    const size = this.inspectSize();
     let argv;
-    try { argv = this.args(t, false, { sharp: true }); } catch (e) { this.gpu.release(token); return no(String(e && e.message || e)); }
-    finally { [this.pipelineMode, this.tonemapKind, this.gpuDecode] = keep; }
+    try {
+      if (onCpu) [this.encoder, this.decodeMethod, this.device] = [/** @type {string} */ (this.cpuEncoder), 'none', undefined];
+      argv = this.args(t, false, { sharp: true, size });
+    } catch (e) { this.gpu.release(token); return no(String(e && e.message || e)); }
+    finally { [this.pipelineMode, this.tonemapKind, this.gpuDecode, this.encoder, this.decodeMethod, this.device] = keep; }
     argv.splice(argv.length - 1, 0, '-frames:v', '1');
     try { proc = this.spawnJob(argv); } catch (e) { this.gpu.release(token); return no(String(e && e.message || e)); }
-    const s = { id, t, proc, chunks: [], data: null, sent: 0, waiting: true, ended: false, failed: '', t0: Date.now(), token };
+    const s = { id, t, proc, chunks: [], data: null, sent: 0, waiting: true, ended: false, failed: '', t0: Date.now(), token,
+      w: size.w, h: size.h, level: defaultCodecLevel(size.w, size.h, fps) };
     this.sharping = s;
     let err = '';
     proc.on('error', (e) => { err += String(e); });
@@ -1470,7 +1488,7 @@ class EncodedStream {
     s.sent = end;
     const done = s.sent >= total;
     if (done) this.sharping = null;
-    this.post({ type: 'sharpFrame', id: s.id, t: s.t, data, offset: s.sent - data.length, total, done });
+    this.post({ type: 'sharpFrame', id: s.id, t: s.t, w: s.w, h: s.h, level: s.level, data, offset: s.sent - data.length, total, done });
   }
 
   stopSharp() {

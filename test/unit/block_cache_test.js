@@ -1,6 +1,7 @@
 'use strict';
-// node test/run.js unit --grep block_cache: media/platform/block-cache.ts over a ByteSource: block geometry, shared
-// requests, eviction near the readers, the no-reply retry, the error cooldown and dispose. The VS Code source makes
+// node test/run.js unit --grep block_cache: media/platform/block-cache.ts over a ByteSource: block geometry per link
+// (local disk, network URL, remote window), shared requests, eviction near the readers, the no-reply retry, the
+// error cooldown and dispose. The VS Code source makes
 // the host's requests visible (readBlock messages); the last case reads a Blob as a web build would.
 
 const { finish } = require('../lib/finish');
@@ -28,7 +29,7 @@ function setup(options = {}) {
   };
   const source = new VsCodeByteSource({ postMessage: (m) => requests.push(m) }, 7, options.size ?? 20 * MiB);
   const cache = new BlockCache({
-    source, budget: 64 * MiB, largeBlocks: false, clock,
+    source, budget: 64 * MiB, link: 'local', clock,
     send: (rid, message, transfer) => replies.push(structuredClone(message, { transfer })),
     log: (message) => logs.push(message),
     ...options,
@@ -89,7 +90,7 @@ function setup(options = {}) {
   }
 
   { // No answer: asked once more after 15 s, then the readers get an empty reply.
-    const { cache, requests, replies, logs, timers, advance } = setup({ largeBlocks: true });
+    const { cache, requests, replies, logs, timers, advance } = setup({ link: 'net' });
     cache.read(1, 1, 'thumbs');
     cache.read(0, 1, 'side');
     assert.deepEqual(requests.map((r) => [r.pos, r.len]), [0, 4, 8, 12, 16].map((i) => [i * MiB, 4 * MiB]));
@@ -155,7 +156,7 @@ function setup(options = {}) {
     const bytes = Uint8Array.from({ length: MiB + 10 }, (_, i) => i & 255);
     const replies = [];
     const cache = new BlockCache({
-      source: new BlobByteSource(new Blob([bytes])), budget: 64 * MiB, largeBlocks: false, log() {},
+      source: new BlobByteSource(new Blob([bytes])), budget: 64 * MiB, link: 'local', log() {},
       send: (rid, message) => replies.push(message),
     });
     cache.read(MiB + 2, 4, 0);
@@ -171,13 +172,69 @@ function setup(options = {}) {
     const replies = [];
     const logs = [];
     const source = { size: 4 * MiB, read: () => Promise.reject(new ReadAbortedError()), dispose() {} };
-    const cache = new BlockCache({ source, budget: 64 * MiB, largeBlocks: false, log: (m) => logs.push(m),
+    const cache = new BlockCache({ source, budget: 64 * MiB, link: 'local', log: (m) => logs.push(m),
       send: (rid, message) => replies.push(message) });
     cache.read(0, 4, 0);
     await flush();
     assert.deepEqual(replies.map((r) => [r.rid, r.pos, r.data.length]), [[0, 0, 0]]);
     assert.match(logs.join(' '), /block 0: read aborted/);
     cache.dispose();
+  }
+
+  { // A remote window: small blocks, a few ahead, so one tile never queues megabytes in front of every other message.
+    const { cache, requests } = setup({ link: 'remote' });
+    cache.read(5, 1, 0);
+    assert.deepEqual(requests.map((r) => [r.pos, r.len]), [0, 1, 2, 3].map((i) => [i * 256 * 1024, 256 * 1024]));
+    cache.dispose();
+  }
+
+  { // Eight Compare tiles on one slow SSH link: each reads one block ahead, 4 MiB in flight in all (it was 160 MiB:
+    // 8 x 5 x 4 MiB, over eight minutes at 2.5 Mb/s before any other message could pass).
+    let inFlight = 0;
+    for (let tile = 0; tile < 8; tile++) {
+      const { cache, requests } = setup({ link: 'remote', sharers: () => 8 });
+      cache.read(0, 1, 0);
+      inFlight += requests.reduce((n, r) => n + r.len, 0);
+      cache.dispose();
+    }
+    assert.equal(inFlight, 4 * MiB);
+  }
+
+  { // The grid grows while a tile plays: the next read-ahead is cut, the blocks already asked for stay asked.
+    let tiles = 1;
+    const block = new Uint8Array(256 * 1024);
+    const { cache, requests, replies, receive } = setup({ link: 'remote', sharers: () => tiles });
+    cache.read(0, 1, 0);
+    assert.equal(requests.length, 4);
+    tiles = 8;
+    for (const pos of [0, 1, 2, 3].map((i) => i * 256 * 1024)) await receive(pos, block);
+    assert.equal(replies.length, 1);
+    cache.read(3 * 256 * 1024, 1, 0);
+    assert.deepEqual(requests.slice(4).map((r) => r.pos), [4 * 256 * 1024], 'one ahead with eight tiles');
+    cache.dispose();
+  }
+
+  { // A local file keeps its 1 MiB blocks; a network URL in a local window its 4 MiB ones.
+    for (const [link, len, count] of [['local', MiB, 2], ['net', 4 * MiB, 5]]) {
+      const { cache, requests } = setup({ link, sharers: () => 8 });
+      cache.read(0, 1, 0);
+      assert.deepEqual([requests.length, requests[0].len], [count, len], link);
+      cache.dispose();
+    }
+  }
+
+  { // Disposed mid-read: in-flight reads are cancelled, the waiting reader gets its empty reply, no timer is left and
+    // a late block changes nothing.
+    const { cache, requests, replies, timers, advance, receive } = setup({ link: 'remote' });
+    cache.read(10, 1, 0);
+    assert.equal(timers.size, 1);
+    cache.dispose();
+    assert.deepEqual(replies.map((r) => [r.rid, r.pos, r.data.length]), [[0, 10, 0]]);
+    assert.equal(timers.size, 0);
+    await receive(0, new Uint8Array(256 * 1024));
+    advance(60000);
+    assert.equal(replies.length, 1);
+    assert.equal(requests.length, 4);
   }
 
   finish('block cache checks passed');
