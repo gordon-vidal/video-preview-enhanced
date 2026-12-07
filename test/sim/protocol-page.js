@@ -56,9 +56,9 @@ async function engineContract() {
     Object.assign(player, { remoteStream: true, nativeLossy: true, vmode: 'webcodecs', amode: 'none',
       vconf: { codec: 'avc1.64001f' }, fps: 25, quickHook: true });
     player.seekAbs(2);
-    ask('seek', { type: 'seek', gen: 1, t: 2, playing: false, clock: true, warm: true, quick: true });
+    ask('seek', { type: 'seek', gen: 1, t: 2, playing: false, clock: true, priority: true, warm: true, quick: true });
     player.seekAbs(4);
-    ask('seek', { type: 'seek', gen: 2, t: 4, playing: false, clock: true, warm: true, quick: true });
+    ask('seek', { type: 'seek', gen: 2, t: 4, playing: false, clock: true, priority: true, warm: true, quick: true });
     reply({ type: 'seeked', gen: 2, t: 4 });
     ask('more', { type: 'more', gen: 2, limit: 384 * 1024, videoUntil: 14 });
     reply({ type: 'quickFrame', gen: 1, t: 4, w: 640, h: 360, data: bytes });
@@ -116,7 +116,7 @@ async function engineContract() {
     assert.deepEqual(decoded(), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], 'prefix then continuation, each packet once');
 
     player.seekAbs(9);
-    assert.deepEqual(structuredClone(asks('seek').at(-1).m), { type: 'seek', gen: player.gen, t: 9, playing: false, clock: true, warm: true, quick: true },
+    assert.deepEqual(structuredClone(asks('seek').at(-1).m), { type: 'seek', gen: player.gen, t: 9, playing: false, clock: true, priority: true, warm: true, quick: true },
       'nothing held there: the host seeks');
     await Promise.resolve();
     assert.deepEqual(decoded(), []);

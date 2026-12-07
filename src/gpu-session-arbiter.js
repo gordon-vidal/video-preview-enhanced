@@ -59,7 +59,7 @@ class Token {
   hold;
   released = false;
   preempted = false;
-  spawning = true;
+  spawning = false;
   get rank() {
     return RANK[this.kind];
   }
@@ -69,6 +69,11 @@ class Token {
   spawned() {
     if (!this.spawning || this.released) return;
     this.spawning = false;
+    this.owner.pump();
+  }
+  ending() {
+    if (this.released || this.preempted) return;
+    this.preempted = true;
     this.owner.pump();
   }
   preemptible() {
@@ -196,11 +201,17 @@ class GpuSessionArbiter {
     this.max = limitOf(n);
     this.pump();
   }
+  /** Whether acquire(kind) would give a session now. */
+  canAcquire(kind) {
+    if (!isForeground(kind) && this.waiters.some((w) => w.stage === "session")) return false;
+    return this.held.size < this.max;
+  }
   /** A session now or null, never waiting or preempting. A foreground stream's launch outside a seek uses it. */
   acquire(kind, hold = {}) {
-    if (!isForeground(kind) && this.waiters.length) return null;
-    if (this.held.size >= this.max) return null;
-    return this.take(kind, hold);
+    if (!this.canAcquire(kind)) return null;
+    const t = this.take(kind, hold);
+    t.spawning = isForeground(kind);
+    return t;
   }
   /** As acquire(), leaving the last free session to a live stream. */
   acquireShort(kind, hold = {}) {
@@ -224,7 +235,6 @@ class GpuSessionArbiter {
     }
     if (this.held.size < this.max && !this.waiters.some((x) => x.stage === "session" && x.rank <= w.rank)) {
       w.token = this.take(kind, options);
-      w.token.spawning = false;
       this.enqueue(w);
       return w;
     }
@@ -268,7 +278,6 @@ class GpuSessionArbiter {
         while (sessions2.length && this.held.size < this.max) {
           const w = sessions2.shift();
           w.token = this.take(w.kind, w.options);
-          w.token.spawning = false;
           this.arm(w);
         }
         let reclaiming = this.count((t) => t.preempted);

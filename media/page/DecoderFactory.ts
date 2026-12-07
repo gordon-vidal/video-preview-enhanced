@@ -70,6 +70,7 @@ export class DecoderFactory {
       onEnded: (_p: unknown, info: Parameters<PlayerHooks['onEnded']>[0]) => hooks.onEnded(info),
       onTracks: (pl: PageDecoder) => { if (typeof hooks.onTracks === 'function') hooks.onTracks(pl); },
       isClock: () => (typeof hooks.isClock === 'function' ? hooks.isClock() : true),
+      isPriority: () => (typeof hooks.isPriority === 'function' ? hooks.isPriority() : true),
       ...(tiles ? { createRenderer: (R: unknown) => tiles.create(R, cv) } : {}),
     });
     const meta = isRec(clip['meta']) ? clip['meta']

@@ -65,6 +65,7 @@ function createEngine(env) {
   const SETUP_NOTICE_RATIO = 0.5;
   const onTracks = env.onTracks || (() => {});
   const isClock = env.isClock || (() => true);
+  const isPriority = env.isPriority || isClock;
   const onEnded = env.onEnded || (() => {});
   const wake = env.wake || (() => {});
 
@@ -1903,7 +1904,7 @@ function createEngine(env) {
       if (this.nextView) this.postView(this.nextView);
       this.worker.postMessage({ type: 'seek', gen: this.gen, t,
         ...(have ? { have: { keyT: have.keyT, lastT: have.lastT, enc: have.enc, ...(have.audioUntil !== undefined ? { audioUntil: have.audioUntil } : {}) } } : {}),
-        ...(this.remoteStream ? { playing: this.playing, clock: !!isClock(), warm: this.warmHook !== undefined ? this.warmHook : !!isClock() } : {}),
+        ...(this.remoteStream ? { playing: this.playing, clock: !!isClock(), priority: !!isPriority(), warm: this.warmHook !== undefined ? this.warmHook : !!isClock() } : {}),
         ...(this.remoteStream && this.fastFirstHook !== undefined ? { fastFirst: this.fastFirstHook } : {}),
         ...(this.remoteStream && this.quickHook !== undefined ? { quick: this.quickHook } : {}),
         ...(recoverTransport ? { recoverTransport: true } : {}) });

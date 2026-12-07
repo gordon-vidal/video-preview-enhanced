@@ -542,6 +542,10 @@ export class UnifiedPage implements UnifiedApp {
         const t = this.mounted ? this.tab() : null;
         return !t || t.tiles.length < 2 || this.clockIdOf(t) === id;
       },
+      isPriority: () => {
+        const t = this.mounted ? this.tab() : null;
+        return !t || t.tiles.length < 2 || this.clockIdOf(t) === id || this.spotlightIdOf(t) === id;
+      },
     };
     try {
       // openWith is kept, not taken once: a reopened or restarted clip opens with the host's meta again.
@@ -892,14 +896,19 @@ export class UnifiedPage implements UnifiedApp {
     if (hidden) this.syncBudgets();
   }
 
+  /** The enlarged tile in Spotlight, else null. */
+  private spotlightIdOf(t: TabState): string | null {
+    if (t.layout !== 'spotlight' || t.tiles.length < 2) return null;
+    return t.spotlightId && t.tiles.includes(t.spotlightId) ? t.spotlightId : t.tiles[0] ?? null;
+  }
+
   /** Each decoder's share of the page's frame memory, by role: on tile, Spotlight, clock, visibility or setting changes. */
   private syncBudgets(): void {
     if (this.disposed || !this.mounted) return;
     const t = this.tab();
     const clock = this.clockIdOf(t);
     const shown = new Set(t.tiles);
-    const spot = t.layout === 'spotlight' && t.tiles.length >= 2
-      ? (t.spotlightId && shown.has(t.spotlightId) ? t.spotlightId : t.tiles[0]) : null;
+    const spot = this.spotlightIdOf(t);
     const tiles: BudgetTile[] = [...this.players.keys()].map((id) => ({
       id,
       role: this.pageHidden ? 'hidden' : !shown.has(id) ? 'offscreen' : id === clock ? 'clock' : id === spot ? 'spotlight' : 'secondary',

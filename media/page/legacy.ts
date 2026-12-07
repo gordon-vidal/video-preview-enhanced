@@ -213,6 +213,8 @@ export interface PlayerHooks {
   getVolume(): number;
   onTracks(player: PageDecoder): void;
   isClock(): boolean;
+  /** The clock tile or the enlarged Spotlight tile: its Live transcode starts go first for a GPU encoder session. */
+  isPriority(): boolean;
 }
 
 export type CreatePlayer = (clip: ClipSpec, host: PagePort, hooks: PlayerHooks) => PageDecoder | null;

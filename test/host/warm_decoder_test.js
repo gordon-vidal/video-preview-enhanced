@@ -375,11 +375,13 @@ async function until(ready, why, ms = 10000) {
     warmProcs[1].stdout.write(tsPacket(0x100, { pes: { pts: W.firstS(25) - 2 / 25 } }));
     await until(() => launched.length > 0, 'ffmpeg per seek after the pre-target stall');
     assert.strictEqual(s.warm, null, 'warm process disposed on pre-target stall');
-    await until(() => gpu.used === 0, 'GPU reservation released on pre-target stall, once its processes exited');
+    await until(() => !gpu.counts().warm, 'GPU reservation released on pre-target stall, once its processes exited');
+    assert.deepStrictEqual(gpu.counts(), { 'stream-priority': 1 }, 'the restart was admitted: the per-seek ffmpeg holds the stream\'s session');
     assert.strictEqual(launched.length, 1, 'pending seek retried via per-seek ffmpeg');
     assert.strictEqual(launched[0].t, 0);
     assert.ok(logs.some((l) => /kept-running decoder stalled/.test(l)), logs.join('\n'));
     s.dispose();
+    assert.strictEqual(gpu.used, 0, 'dispose gives it back');
   }
 
   { // HDR: a hardware tone-mapper that never gave a frame fails the warm process (libplacebo without a Vulkan device, seen

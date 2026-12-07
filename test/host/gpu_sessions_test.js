@@ -275,6 +275,37 @@ const stateOf = (ticket) => (ticket.result ? (ticket.result.state === 'granted' 
   assert.strictEqual(clock.pending(), 0);
 }
 
+{ // Paused jobs and an idle kept-running decoder are not encoder starts: they never hold a start slot, so the clock
+  // tile's start goes at once with sessions free.
+  const clock = fakeClock();
+  const g = new GpuSessionArbiter({ limit: 8, clock });
+  const book = ledger(g);
+  const warm = g.acquire('warm', { preempt: () => {} });
+  const fill = g.acquire('fill', { preempt: () => {} });
+  const sharp = g.acquireShort('sharp', { preempt: () => {} });
+  const quick = g.acquireShort('quick', { preempt: () => {} });
+  assert.strictEqual(g.spawning, 0, 'no start slot held by a paused job');
+  const t = g.request('stream-priority');
+  assert.strictEqual(stateOf(t), 'granted', 'granted at once');
+  assert.strictEqual(t.result.waitedMs, 0);
+  for (const x of [warm, fill, sharp, quick, t.result.token]) x.release();
+  book.check('paused jobs hold no start slot');
+  assert.strictEqual(clock.pending(), 0);
+}
+{ // A stream waiting only for a start slot (not a session) does not keep the free sessions from a kept-running decoder.
+  const clock = fakeClock();
+  const g = new GpuSessionArbiter({ limit: 8, clock });
+  const book = ledger(g);
+  const asks = [1, 2, 3, 4].map(() => g.request('stream'));
+  assert.deepStrictEqual(asks.map(stateOf), ['granted', 'granted', 'granted', 'waiting'], '3 starts at once, the 4th waits for a slot');
+  assert.strictEqual(g.used, 4);
+  const warm = g.acquire('warm', { preempt: () => {} });
+  assert.ok(warm, 'a kept-running decoder gets one of the 4 free sessions');
+  clock.advance(1000);
+  for (const x of [...asks.map((a) => a.result.token), warm]) x.release();
+  book.check('spawn-stage waiter');
+}
+
 // ---- Live transcode's use of it (fake processes) ---------------------------------------------------------------
 function fakeProc() {
   const proc = new EventEmitter();
@@ -603,6 +634,127 @@ function stream(gpu, { encoder = 'h264_nvenc', file = '/v/clip.mkv' } = {}) {
     await tick(); await tick();
     book.check('dispose mid-wait');
     book2.check('seek mid-wait');
+    assert.strictEqual(clock.pending(), 0);
+  }
+  { // The enlarged Spotlight tile, not the clock, says so with its seek: its starts go first too.
+    const gpu = createGpuSessions(8);
+    const a = live(gpu, { clock: false });
+    a.s.handle({ type: 'open', view: { w: 960, h: 540 } });
+    assert.strictEqual(a.s.gpuPriority, 'stream');
+    a.quiet(); a.s.seek({ gen: 1, t: 5, playing: true, clock: false, priority: true });
+    assert.strictEqual(a.s.gpuPriority, 'stream-priority');
+    a.quiet(); a.s.seek({ gen: 2, t: 6, playing: true, clock: false, priority: false });
+    assert.strictEqual(a.s.gpuPriority, 'stream', 'back to a plain tile');
+    a.s.dispose();
+    await tick(); await tick();
+    assert.strictEqual(gpu.used, 0);
+  }
+  /** Holds every session: streams of other tiles plus paused jobs (fill, quick, sharp) that exit a tick after a stop. */
+  function saturate(gpu, streams, kinds = []) {
+    const held = [];
+    for (let i = 0; i < streams; i++) { const t = gpu.acquire('stream'); t.spawned(); held.push({ token: t, stopped: 0 }); }
+    for (const kind of kinds) {
+      const j = { stopped: 0, token: null };
+      j.token = gpu.acquire(kind, { preempt: () => { j.stopped++; setImmediate(() => j.token.release()); } });
+      assert.ok(j.token, `${kind} got a session`);
+      held.push(j);
+    }
+    assert.strictEqual(gpu.used, gpu.limit, 'every session held');
+    return { held, release: () => { for (const j of held) j.token.release(); } };
+  }
+  { // The clock tile pauses with no session of its own and every one held by other tiles' streams and paused jobs: its
+    // kept-running decoder cannot start, so the start asks for admission, stops a paused job and stays on the GPU.
+    const gpu = createGpuSessions(8);
+    const book = ledger(gpu);
+    const others = saturate(gpu, 5, ['sharp', 'quick', 'fill']);
+    const a = live(gpu, { probed: WARM_PROBED, clock: true });
+    a.s.handle({ type: 'open', view: { w: 960, h: 540 } });
+    assert.strictEqual(a.launched.length, 0, 'the start waits for the stopped job');
+    assert.strictEqual(others.held.at(-1).stopped, 1, 'the fill is stopped for it');
+    await tick(); await tick();
+    assert.strictEqual(a.launched.length, 1);
+    assert.strictEqual(a.launched[0].encoder, 'h264_nvenc', 'the paused start on the GPU');
+    assert.ok(!a.posted.some((m) => m.type === 'remoteNotice'), 'no notice');
+    a.s.dispose();
+    others.release();
+    await tick(); await tick();
+    book.check('clock tile paused at saturation');
+  }
+  // The kept-running decoder stalls or fails with every session held: its session is free only once its processes have
+  // exited, so the restart waits for that (bounded) instead of encoding on the CPU.
+  for (const how of ['warmStalled', 'warmFailed', 'tonemap']) {
+    const gpu = createGpuSessions(8);
+    const book = ledger(gpu);
+    const a = live(gpu, { probed: WARM_PROBED, clock: true });
+    a.s.handle({ type: 'open', view: { w: 960, h: 540 } });
+    assert.ok(a.s.warm && a.s.proc && a.s.proc.warm, `${how}: the kept-running decoder serves`);
+    assert.deepStrictEqual(gpu.counts(), { warm: 1 });
+    const others = saturate(gpu, 6, ['fill']);
+    const n = a.launched.length;
+    if (how === 'tonemap') {
+      a.s.disposeWarm('tone-mapping failed'); // as watchVideo's tone-mapping retry does
+      a.s.restartVideo(a.s.vBase, true);
+    } else a.s[how]('test');
+    await tick(); await tick(); await tick();
+    assert.strictEqual(a.launched.length, n + 1, `${how}: one start`);
+    assert.strictEqual(a.launched.at(-1).encoder, 'h264_nvenc', `${how}: the restart on the GPU, not the CPU`);
+    assert.ok(!a.posted.some((m) => m.type === 'remoteNotice'), `${how}: no notice`);
+    assert.strictEqual(others.held.at(-1).stopped, 0, `${how}: the exiting decoder's session is waited for, no other tile's fill stopped`);
+    a.s.dispose();
+    others.release();
+    await tick(); await tick();
+    book.check(how);
+  }
+  { // A seek replaces a start that waits after a paused job was stopped for it, then the stream hides and is shown, then
+    // is disposed mid-wait: no session or timer is left and no stale seek starts a process.
+    const clock = fakeClock();
+    const gpu = new GpuSessionArbiter({ limit: 2, clock });
+    const book = ledger(gpu);
+    const base = gpu.acquire('stream');
+    base.spawned();
+    let stops = 0;
+    const stubborn = gpu.acquire('fill', { preempt: () => { stops++; } }); // exits only when told below
+    const a = live(gpu, { clock: true });
+    a.s.handle({ type: 'open', view: { w: 960, h: 540 } });
+    assert.strictEqual(stops, 1, 'the fill is stopped for it');
+    assert.strictEqual(gpu.waiting, 1);
+    a.quiet(); a.s.seek({ gen: 2, t: 9, playing: false });
+    a.quiet(); a.s.seek({ gen: 3, t: 14, playing: false });
+    assert.strictEqual(gpu.waiting, 1, 'only the newest seek waits');
+    assert.strictEqual(stops, 1, 'no second job stopped for the replaced seeks');
+    stubborn.release();
+    await tick();
+    assert.deepStrictEqual(a.launched.map((p) => p.t), [14], 'one start, at the newest seek');
+    a.launched[0].gpuToken.spawned();
+    // Hidden while a start waits: the wait is dropped and nothing starts.
+    const stubborn2 = gpu.acquire('fill', { preempt: () => { stops++; } });
+    assert.strictEqual(stubborn2, null, 'all held');
+    a.s.setHidden(true);
+    await tick();
+    assert.strictEqual(gpu.used, 1, 'hidden: its session back, the baseline left');
+    const fill2 = gpu.acquire('fill', { preempt: () => { stops++; } });
+    a.s.setHidden(false);
+    a.quiet(); a.s.seek({ gen: 4, t: 20, playing: false });
+    assert.strictEqual(gpu.waiting, 1, 'shown and seeking: it asks again');
+    a.s.setHidden(true);
+    assert.strictEqual(gpu.waiting, 0, 'hidden mid-wait: dropped');
+    assert.strictEqual(clock.pending(), 0, 'and its timer');
+    fill2.release();
+    await tick();
+    assert.strictEqual(a.launched.length, 1, 'no stale start after hiding');
+    assert.strictEqual(gpu.used, 1, 'the baseline');
+    const fill3 = gpu.acquire('fill', { preempt: () => { stops++; } });
+    a.s.setHidden(false);
+    a.quiet(); a.s.seek({ gen: 5, t: 30, playing: false });
+    assert.strictEqual(gpu.waiting, 1);
+    a.s.dispose();
+    assert.strictEqual(gpu.waiting, 0, 'disposed mid-wait: dropped');
+    fill3.release();
+    await tick(); await tick();
+    assert.strictEqual(a.launched.length, 1, 'no stale start after dispose');
+    assert.strictEqual(gpu.used, 1, 'the baseline');
+    base.release();
+    book.check('supersede, hide, dispose mid-wait');
     assert.strictEqual(clock.pending(), 0);
   }
   finish('gpu sessions: ok');

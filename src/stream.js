@@ -131,6 +131,8 @@ class EncodedStream {
     /** @type {{ waitMs: number, preempted: number, outcome: string } | null} */
     this.gpuAdmission = null;
     this.clockTile = clock !== undefined ? !!clock : warm !== false;
+    /** @type {boolean | null} the clock or the enlarged Spotlight tile (the page says so with each seek); null: clockTile */
+    this.priorityTile = null;
     /** @type {{ encoder: string, decodeMethod: string, device: any } | null} */
     this.gpuFallback = null;
     this.warmWanted = warm !== false;
@@ -718,7 +720,7 @@ class EncodedStream {
     if (token && !this.gpuProcs.has(token)) this.gpu.release(token); // else when its last process exits
   }
 
-  get gpuPriority() { return this.clockTile ? 'stream-priority' : 'stream'; }
+  get gpuPriority() { return (this.priorityTile ?? this.clockTile) ? 'stream-priority' : 'stream'; }
 
   /** @param {any} proc @param {any} token */
   trackGpu(proc, token) {
@@ -737,16 +739,17 @@ class EncodedStream {
 
   /**
    * A seek's encoder start asks the arbiter first: a session (the clock tile ahead of the others, a paused job stopped
-   * for it when all are held) and a spawn slot. True while it waits; the answer starts it (or the CPU encoder).
+   * for it when all are held) and a spawn slot. True while it waits; the answer calls `then` (default: spawnNow).
+   * @param {() => void} [then]
    */
-  waitForGpu() {
+  waitForGpu(then = () => { this.admitted = true; this.spawnNow(); }) {
     if (this.admission) return true;
     this.gpuAdmission = null;
     const gpuWanted = isGpuEncoder(this.encoder) || (!!this.gpuFallback && isGpuEncoder(this.gpuFallback.encoder));
     if (!gpuWanted || this.useDirectStream()) return false;
     const sb = this.standby;
     if (sb && sb.t === this.vBase) return false;
-    if (!this.playing && this.warmWanted && !this.warmRefusal()) return false; // the kept-running decoder has its own
+    if (!this.playing && this.warmWanted && !this.warmRefusal() && this.warmHasSession()) return false;
     const ticket = this.gpu.request(this.gpuPriority, { token: this.gpuToken });
     if (ticket.result) { this.admit(ticket.result); return false; }
     this.admission = ticket;
@@ -754,10 +757,14 @@ class EncodedStream {
       if (this.admission !== ticket) return;
       this.admission = null;
       this.admit(a);
-      this.admitted = true;
-      this.spawnNow();
+      then();
     });
     return true;
+  }
+
+  /** The kept-running decoder serves this start on a session of its own, or on the stream's. */
+  warmHasSession() {
+    return !!(this.warm && this.warm.usable) || !isGpuEncoder(this.encoder) || !!this.gpuToken || this.gpu.canAcquire('warm');
   }
 
   /** @param {any} a */
@@ -812,7 +819,7 @@ class EncodedStream {
         if (proc.gpuToken) proc.gpuToken.spawned();
         const adm = this.gpuAdmission;
         if (adm && proc.admission === adm) {
-          this.log(`live transcode seek timeline: role=${this.clockTile ? 'clock' : 'tile'} priority=${this.gpuPriority} admission=${adm.outcome} `
+          this.log(`live transcode seek timeline: role=${this.clockTile ? 'clock' : this.priorityTile ? 'spotlight' : 'tile'} priority=${this.gpuPriority} admission=${adm.outcome} `
             + `wait=${adm.waitMs}ms preempted=${adm.preempted} encoder=${this.videoEncoder} first-keyframe=${Date.now() - t0}ms`);
         }
         this.link.noteFirstOutput(Date.now());
@@ -846,7 +853,7 @@ class EncodedStream {
           this.log(`live transcode: ${this.tonemapKind} HDR tone-mapping failed in the kept-running decoder (${why}); trying the next tone-mapping path`);
           this.badTonemap.add(/** @type {string} */ (this.tonemapKind));
           this.disposeWarm('tone-mapping failed');
-          this.restartVideo();
+          this.restartVideo(this.nextVideoTime(), true);
           return;
         }
         this.warmFailed(why);
@@ -1012,7 +1019,8 @@ class EncodedStream {
     this.restartVideo();
   }
 
-  restartVideo(next = this.nextVideoTime()) {
+  /** @param {number} [next] @param {boolean} [admit] asks the arbiter first, as a seek does (a session may be exiting) */
+  restartVideo(next = this.nextVideoTime(), admit = false) {
     this.cancelOverlap();
     this.takeStandby(NaN);
     const proc = this.proc;
@@ -1029,6 +1037,7 @@ class EncodedStream {
     this.videoEnded = false;
     this.buf.setConfiguration('');
     this.mixedHistoryFrom = this.vBase;
+    if (admit && this.waitForGpu(() => this.spawnVideo())) return;
     this.spawnVideo();
   }
 
@@ -1239,6 +1248,7 @@ class EncodedStream {
     if (m.quick !== undefined) this.quickHook = m.quick === null ? undefined : !!m.quick;
     if (m.warm !== undefined) this.setWarmWanted(!!m.warm);
     if (m.clock !== undefined) this.clockTile = !!m.clock;
+    if (m.priority !== undefined) this.priorityTile = !!m.priority;
     this.videoFragment = null;
     const interruptedOverlap = !!this.overlap;
     this.cancelOverlap();
@@ -1584,7 +1594,11 @@ class EncodedStream {
           p.once('close', () => { alive--; done(); });
           return p;
         },
-        release: () => { ended = true; done(); },
+        release: () => {
+          ended = true;
+          if (token && alive) token.ending();
+          done();
+        },
         onEnd: (why) => {
           if (this.warm === w) this.warm = null;
           this.log(`live transcode: kept-running decoder ended (${why})`);
@@ -1626,7 +1640,7 @@ class EncodedStream {
     this.log(`live transcode: kept-running decoder failed (${why}); ffmpeg starts per seek for this video`);
     this.warmOff = 'failed';
     this.disposeWarm('failed');
-    this.restartVideo();
+    this.restartVideo(this.nextVideoTime(), true);
   }
 
   /** @param {string} why */
@@ -1636,7 +1650,7 @@ class EncodedStream {
     this.warmRetryAt = Date.now() + ms;
     this.log(`live transcode: kept-running decoder stalled (${why}); ffmpeg starts per seek, the kept-running decoder again in ${Math.round(ms / 1000)} s`);
     this.disposeWarm('stalled');
-    this.restartVideo();
+    this.restartVideo(this.nextVideoTime(), true);
   }
 
   tonemapUnproven() {

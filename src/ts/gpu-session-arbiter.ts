@@ -39,6 +39,8 @@ export interface GpuToken {
   release(): void;
   /** Its encoder produced output: its start no longer counts against the spawn cap. Idempotent. */
   spawned(): void;
+  /** Its process is stopping on its own: a waiting stream counts on this session instead of stopping another job. */
+  ending(): void;
 }
 
 export interface HoldOptions {
@@ -88,7 +90,7 @@ export interface ArbiterOptions {
 class Token implements GpuToken {
   released = false;
   preempted = false;
-  spawning = true;
+  spawning = false;
 
   constructor(
     private readonly owner: GpuSessionArbiter,
@@ -104,6 +106,12 @@ class Token implements GpuToken {
   spawned(): void {
     if (!this.spawning || this.released) return;
     this.spawning = false;
+    this.owner.pump();
+  }
+
+  ending(): void {
+    if (this.released || this.preempted) return;
+    this.preempted = true;
     this.owner.pump();
   }
 
@@ -226,11 +234,18 @@ export class GpuSessionArbiter {
     this.pump();
   }
 
+  /** Whether acquire(kind) would give a session now. */
+  canAcquire(kind: GpuPriority): boolean {
+    if (!isForeground(kind) && this.waiters.some((w) => w.stage === 'session')) return false; // a stream waiting for a session goes first
+    return this.held.size < this.max;
+  }
+
   /** A session now or null, never waiting or preempting. A foreground stream's launch outside a seek uses it. */
   acquire(kind: GpuPriority, hold: HoldOptions = {}): GpuToken | null {
-    if (!isForeground(kind) && this.waiters.length) return null; // a waiting stream goes first
-    if (this.held.size >= this.max) return null;
-    return this.take(kind, hold);
+    if (!this.canAcquire(kind)) return null;
+    const t = this.take(kind, hold);
+    t.spawning = isForeground(kind); // only an encoder start counts against the spawn cap, not a paused job
+    return t;
   }
 
   /** As acquire(), leaving the last free session to a live stream. */
@@ -256,7 +271,6 @@ export class GpuSessionArbiter {
     }
     if (this.held.size < this.max && !this.waiters.some((x) => x.stage === 'session' && x.rank <= w.rank)) {
       w.token = this.take(kind, options);
-      w.token.spawning = false;
       this.enqueue(w);
       return w;
     }
@@ -300,7 +314,6 @@ export class GpuSessionArbiter {
         while (sessions.length && this.held.size < this.max) {
           const w = sessions.shift() as Waiter;
           w.token = this.take(w.kind, w.options);
-          w.token.spawning = false;
           this.arm(w);
         }
         let reclaiming = this.count((t) => t.preempted);

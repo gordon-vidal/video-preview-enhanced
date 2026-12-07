@@ -309,6 +309,21 @@ test('registerClip / unregisterClip: the adapter learns and forgets clips in pla
   }, { engineApi: eng });
 });
 
+test('the clock tile and the enlarged Spotlight tile ask for priority GPU encoder sessions, other tiles do not', () => {
+  withPage(({ app, send, made }) => {
+    send({ type: 'open' });
+    send({ type: 'openVideo', clipId: 'B', compare: true, clip: CLIPS[1] });
+    const roles = () => made.map((p) => [p.hooks.isClock(), p.hooks.isPriority()]);
+    assert.deepStrictEqual(roles(), [[true, true], [false, false]], 'Compare: the clock tile only');
+    app.ui.dispatch('layout', 'spotlight');
+    app.ui.dispatch('setClock', 'B');
+    assert.strictEqual(S.getTab(app.ui.getState()).spotlightId, 'A', 'A stays enlarged, B is the clock');
+    assert.deepStrictEqual(roles(), [[false, true], [true, true]], 'Spotlight: the enlarged tile too');
+    app.ui.dispatch('layout', 'grid');
+    assert.deepStrictEqual(roles(), [[false, false], [true, true]], 'back in the grid: the clock tile only');
+  });
+});
+
 test('clock frames and ends reach the controller, and user commands reach the decoders once', () => {
   const h = hookedUiApi();
   withPage(({ app, send, made }) => {
