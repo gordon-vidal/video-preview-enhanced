@@ -315,6 +315,7 @@ test('the clock tile and the enlarged Spotlight tile ask for priority GPU encode
     send({ type: 'openVideo', clipId: 'B', compare: true, clip: CLIPS[1] });
     const roles = () => made.map((p) => [p.hooks.isClock(), p.hooks.isPriority()]);
     assert.deepStrictEqual(roles(), [[true, true], [false, false]], 'Compare: the clock tile only');
+    assert.deepStrictEqual(made.map((p) => p.hooks.tileCount()), [2, 2], 'both tiles share the link');
     app.ui.dispatch('layout', 'spotlight');
     app.ui.dispatch('setClock', 'B');
     assert.strictEqual(S.getTab(app.ui.getState()).spotlightId, 'A', 'A stays enlarged, B is the clock');

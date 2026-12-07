@@ -215,6 +215,8 @@ export interface PlayerHooks {
   isClock(): boolean;
   /** The clock tile or the enlarged Spotlight tile: its Live transcode starts go first for a GPU encoder session. */
   isPriority(): boolean;
+  /** Tiles in this tab (1 outside Compare): they share one remote link. */
+  tileCount(): number;
 }
 
 export type CreatePlayer = (clip: ClipSpec, host: PagePort, hooks: PlayerHooks) => PageDecoder | null;

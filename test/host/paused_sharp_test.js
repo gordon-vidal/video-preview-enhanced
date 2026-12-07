@@ -123,6 +123,7 @@ function make({ remote = true, encoder = 'libx264', hdr = false } = {}) {
     const pieces = [posted.pop()];
     assert.strictEqual(pieces[0].type, 'sharpFrame');
     assert.strictEqual(pieces[0].t, 10);
+    assert.deepStrictEqual([pieces[0].w, pieces[0].h, pieces[0].level], [1920, 1080, 40], 'its size and H.264 level for the page decoder');
     assert.strictEqual(pieces[0].data.length, 96 * 1024);
     assert.strictEqual(pieces[0].data.buffer.byteLength, 96 * 1024, 'each piece in its own ArrayBuffer (the webview gets the whole buffer)');
     assert.strictEqual(pieces[0].done, false);
@@ -166,6 +167,23 @@ function make({ remote = true, encoder = 'libx264', hdr = false } = {}) {
     failing.jobs[0].emit('close', 1, null);
     failing.s.sharpMore({ id: 4 });
     assert.strictEqual(failing.posted.pop().error, 'bad things');
+  }
+  { // Paused during 360p playback on a slow link: the sharp frame is the tile's own size (view, zoom, source), never the
+    // link tier's, and the playing size stays as it was.
+    const { s, jobs } = make();
+    s.tier = 4;
+    s.sizeVideo();
+    assert.deepStrictEqual([s.w, s.h], [640, 360], 'playing at the 360p tier');
+    s.sharp({ id: 5, t: 4 });
+    const vf = jobs[0].argv[jobs[0].argv.indexOf('-vf') + 1];
+    assert.ok(/1920.1080/.test(vf) && !/640.360/.test(vf), vf);
+    assert.deepStrictEqual([s.w, s.h], [640, 360]);
+    // A fixed resolution (the user's) and the tile's own size still bound it.
+    s.stopSharp();
+    s.maxHeight = 720;
+    s.sharp({ id: 6, t: 4 });
+    assert.ok(/1280.720/.test(jobs[1].argv[jobs[1].argv.indexOf('-vf') + 1]), 'the tile size');
+    s.dispose();
   }
   finish('paused sharp: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

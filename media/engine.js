@@ -66,6 +66,7 @@ function createEngine(env) {
   const onTracks = env.onTracks || (() => {});
   const isClock = env.isClock || (() => true);
   const isPriority = env.isPriority || isClock;
+  const tileCount = env.tileCount || (() => 1);
   const onEnded = env.onEnded || (() => {});
   const wake = env.wake || (() => {});
 
@@ -187,7 +188,7 @@ function createEngine(env) {
     blockReader() {
       return this.blockCache ??= new VpePlatform.BlockCache({
         source: host.openBytes(this.meta.size), budget: this.mem.blocks,
-        largeBlocks: !!((this.cfg.remote || this.cfg.net) && !this.cfg.largeGrid),
+        link: this.cfg.net ? 'net' : this.cfg.remote ? 'remote' : 'local', sharers: tileCount,
         send: (rid, message, transfer) => this.sendBlock(rid, message, transfer),
         log,
       });
@@ -1892,6 +1893,8 @@ function createEngine(env) {
         return;
       }
       this.spill();
+      // No new picture comes after a plain pause: the frame on screen is the lossy playing one until a sharp still.
+      if (this.remoteStream) this.scheduleSharp();
     }
 
     beginScrub() {
@@ -2106,7 +2109,7 @@ function createEngine(env) {
         for (const x of r.pieces) { data.set(x, at); at += x.byteLength; }
         r.pieces = [];
         r.arrivedMs = performance.now();
-        const dec = this.sharpDecoder();
+        const dec = this.sharpDecoder(m);
         if (!dec) { this.sharp = null; st.failed++; return; }
         try {
           dec.decode(new EncodedVideoChunk({ type: 'key', timestamp: Math.round(r.t * 1e6), data }));
@@ -2185,11 +2188,22 @@ function createEngine(env) {
     }
 
     // Own decoder: an IDR fed to the main decoder would break the references of the P-frames after it.
-    sharpDecoder() {
+    // A sharp still is the tile's size, not the playing one's (480p playing, a 4K still): its level can be higher.
+    /** @param {{ w?: number, h?: number, level?: number }} [still] */
+    sharpDecoder(still) {
       const d = this.sharpDec;
-      if (d && d.state === 'configured') return d;
+      const level = still && still.level > 0 ? still.level : 0;
+      if (d && d.state === 'configured' && level <= (this.sharpLevel || 0)) return d;
+      if (d) { try { d.close(); } catch {} this.sharpDec = null; }
       // Outputs answer requests in decode order (one IDR each); an older result must not stand in for a newer one.
       this.sideJobs = [];
+      const conf = { ...this.vconf };
+      const avc = /^avc1\.([0-9a-f]{4})([0-9a-f]{2})$/i.exec(String(conf.codec || ''));
+      const own = avc ? parseInt(avc[2], 16) : 0;
+      if (avc && level > own) {
+        conf.codec = `avc1.${avc[1]}${level.toString(16).padStart(2, '0')}`;
+        if (still.w > 0 && still.h > 0) { conf.codedWidth = still.w; conf.codedHeight = still.h; }
+      }
       try {
         const dec = new VideoDecoder({
           output: (vf) => {
@@ -2198,8 +2212,9 @@ function createEngine(env) {
           },
           error: (e) => { log(`sharp frame decoder: ${e && e.message || e}`); if (this.sharpDec === dec) this.sharpDec = null; },
         });
-        dec.configure(this.vconf);
+        dec.configure(conf);
         this.sharpDec = dec;
+        this.sharpLevel = Math.max(level, own);
         return dec;
       } catch (e) {
         log(`sharp frame decoder unavailable: ${e && e.message || e}`);
