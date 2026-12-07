@@ -15,9 +15,23 @@ export interface RequestEpoch {
   readonly current: boolean;
 }
 
+export type DecoderKind = 'video' | 'audio';
+export type EpochMark = 'local' | 'landing';
+export type SideChannel = 'fill' | 'sharp';
+
+const DECODER_KINDS: ReadonlySet<string> = new Set<DecoderKind>(['video', 'audio']);
+const EPOCH_MARKS: ReadonlySet<string> = new Set<EpochMark>(['local', 'landing']);
+const SIDE_CHANNELS: ReadonlySet<string> = new Set<SideChannel>(['fill', 'sharp']);
+const NOOP: Cancel = () => {};
+
+function assertKey<T extends string>(allowed: ReadonlySet<string>, kind: string, value: T): T {
+  if (!allowed.has(value)) throw new RangeError(`Unknown ${kind} key: ${String(value)}`);
+  return value;
+}
+
 /** One decoder instance: retired when a newer one of its kind is made or the presentation moves on. */
 export interface DecoderToken {
-  readonly kind: string;
+  readonly kind: DecoderKind;
   readonly id: number;
   readonly gen: number;
 }
@@ -40,11 +54,14 @@ export class TimerSlot {
 
   start(callback: () => void, ms: number): void {
     this.stop();
-    const cancel = this.owner.timeout(() => {
+    let cancel: Cancel = NOOP;
+    let fired = false;
+    cancel = this.owner.timeout(() => {
+      fired = true;
       if (this.cancel === cancel) this.cancel = null;
       callback();
     }, ms);
-    if (!this.owner.ended) this.cancel = cancel;
+    if (!fired && !this.owner.ended) this.cancel = cancel;
   }
 
   stop(): void {
@@ -69,8 +86,8 @@ const schedulerOf = (clock: TimerClock): LifetimeScheduler => ({
 });
 
 /**
- * The player's three identities (ADR 0011): the presentation gen (what is shown; DecoderPort and Compare followers
- * see it), the backend request epoch (what the worker is asked; late replies and timers of an older one drop), and
+ * The player's three identities: the presentation gen (what is shown; DecoderPort and Compare followers see it),
+ * the backend request epoch (what the worker is asked; late replies and timers of an older one drop), and
  * the decoder instance (an in-place WebCodecs recovery retires the old decoder's callbacks without a seek).
  */
 export class EpochTracker {
@@ -78,11 +95,11 @@ export class EpochTracker {
   private gen = 0;
   private requestSeq = 0;
   private active: Request;
-  private readonly decoders = new Map<string, number>();
+  private readonly decoders = new Map<DecoderKind, number>();
   private decoderSeq = 0;
-  private readonly marks = new Map<string, number>();
-  private readonly sequences = new Map<string, number>();
-  private readonly slots = new Map<string, TimerSlot>();
+  private readonly marks = new Map<EpochMark, number>();
+  private readonly sequences = new Map<SideChannel, number>();
+  private readonly slots = new Map<SideChannel, TimerSlot>();
 
   constructor(options: EpochTrackerOptions = {}) {
     this.root = new Lifetime(options.scheduler ?? (options.clock ? schedulerOf(options.clock) : undefined));
@@ -93,9 +110,12 @@ export class EpochTracker {
     return this.gen;
   }
 
-  /** Restores a gen (a player rebuilt from state); requests and decoders of another gen stop being current. */
+  /** Restores a gen (a player rebuilt from state); re-stamps the active request and retires older decoders. */
   set presentation(gen: number) {
     this.gen = gen;
+    const previous = this.active;
+    this.active = new Request(this.requestSeq, this.gen, this.root.child(), this);
+    previous.lifetime.end();
   }
 
   get disposed(): boolean {
@@ -123,7 +143,8 @@ export class EpochTracker {
     return this.active;
   }
 
-  nextDecoder(kind: string): DecoderToken {
+  nextDecoder(kind: DecoderKind): DecoderToken {
+    assertKey(DECODER_KINDS, 'decoder', kind);
     const id = ++this.decoderSeq;
     this.decoders.set(kind, id);
     return { kind, id, gen: this.gen };
@@ -135,27 +156,32 @@ export class EpochTracker {
   }
 
   /** Tags the current presentation; the tag lapses with the next one. */
-  mark(name: string): void {
+  mark(name: EpochMark): void {
+    assertKey(EPOCH_MARKS, 'mark', name);
     this.marks.set(name, this.gen);
   }
 
-  marked(name: string): boolean {
+  marked(name: EpochMark): boolean {
+    assertKey(EPOCH_MARKS, 'mark', name);
     return this.marks.get(name) === this.gen;
   }
 
-  unmark(name: string): void {
+  unmark(name: EpochMark): void {
+    assertKey(EPOCH_MARKS, 'mark', name);
     this.marks.delete(name);
   }
 
   /** The next id of a side channel's requests (fill, sharp): replies carry it, so an older one is told apart. */
-  sequence(name: string): number {
+  sequence(name: SideChannel): number {
+    assertKey(SIDE_CHANNELS, 'sequence', name);
     const id = (this.sequences.get(name) ?? 0) + 1;
     this.sequences.set(name, id);
     return id;
   }
 
   /** A named timer that lives until dispose. */
-  timer(name: string): TimerSlot {
+  timer(name: SideChannel): TimerSlot {
+    assertKey(SIDE_CHANNELS, 'timer', name);
     let slot = this.slots.get(name);
     if (!slot) this.slots.set(name, slot = new TimerSlot(this.root));
     return slot;

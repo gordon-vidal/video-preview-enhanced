@@ -1,5 +1,5 @@
 'use strict';
-// media/engine/epoch.ts: the player's presentation gen, backend request epoch and decoder instance kept apart (ADR 0011).
+// media/engine/epoch.ts: the player's presentation gen, backend request epoch and decoder instance kept apart.
 
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
@@ -96,6 +96,38 @@ async function test(name, fn) { await fn(); n++; console.log(`ok - ${name}`); }
     assert.equal(clock.pending.size, 0, 'nothing starts after dispose');
     assert.ok(!e.timer('fill').pending);
     assert.deepEqual(fired, []);
+  });
+
+  await test('unknown keys throw at runtime (guards untyped engine.js typos)', () => {
+    const e = new EpochTracker({ clock: fakeClock() });
+    assert.throws(() => e.nextDecoder('subtitle'), RangeError);
+    assert.throws(() => e.mark('Local'), RangeError);
+    assert.throws(() => e.marked('Local'), RangeError);
+    assert.throws(() => e.unmark('Local'), RangeError);
+    assert.throws(() => e.sequence('fil'), RangeError);
+    assert.throws(() => e.timer('fil'), RangeError);
+  });
+
+  await test('TimerSlot.start tolerates a scheduler that fires synchronously', () => {
+    const syncClock = {
+      setTimer: (fn) => { fn(); return 1; },
+      clearTimer: () => {},
+    };
+    const e = new EpochTracker({ clock: syncClock });
+    let ran = 0;
+    const slot = e.timer('sharp');
+    slot.start(() => { ran++; }, 0);
+    assert.equal(ran, 1);
+    assert.ok(!slot.pending);
+  });
+
+  await test('setting presentation re-stamps the active request so request.current stays true', () => {
+    const e = new EpochTracker({ clock: fakeClock() });
+    const oldReq = e.request;
+    e.presentation = 5;
+    assert.equal(e.presentation, 5);
+    assert.ok(oldReq.lifetime.ended && !oldReq.current);
+    assert.ok(e.request.current && e.request.gen === 5);
   });
 
   finish(`${n} epoch tests passed`);

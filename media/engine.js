@@ -2920,6 +2920,7 @@ function createEngine(env) {
 
     dispose() {
       if (this.disposed) return;
+      this.disposed = true;
       this.wantPort?.dispose();
       this.ports().clear();
       // Ends the fill and sharp timers and the request; the presentation moves on, so late decoder outputs and worker
@@ -2927,7 +2928,6 @@ function createEngine(env) {
       this.epochs().dispose();
       this.sharp = null;
       if (this.sharpDec) { try { this.sharpDec.close(); } catch {} this.sharpDec = null; }
-      this.disposed = true;
       this.remoteFragment = null;
       this.loopCache = null;
       if (this.hdrOutput && this.hdrOutput.out) { this.hdrOutput.out.dispose(); this.gl.twin = null; }
