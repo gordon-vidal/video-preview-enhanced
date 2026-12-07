@@ -413,6 +413,7 @@ function createEngine(env) {
       this.vdec.ondequeue = () => wake();
       this.vdec.configure(this.vconf);
       this.needKey = true;
+      this.decodeRun = null; // a new decoder may resume past pictures the old one never output
     }
 
     // The failed decoder took all its queued packets (in a short file, to the end): re-read from the failure.
@@ -866,6 +867,7 @@ function createEngine(env) {
 
     refreshNativeFrame(recoverTransport = false, rel) {
       if (this.packetCache) this.packetCache.clear();
+      this.frames?.invalidate('params');
       const start = this.startT || 0;
       const end = this.meta.duration ? start + this.meta.duration - 0.5 / (this.fps || 30) : Infinity;
       const playhead = this.startT === null ? this.pauseT : this.now();
@@ -1281,8 +1283,7 @@ function createEngine(env) {
       const frame = 'frame' in target ? target.frame : this.frameAt(target.pts);
       const at = (t) => typeof t === 'number' && this.frameAt(t) === frame;
       const mid = (this.startT || 0) + this.frameSeekTime(frame);
-      const span = 1 / this.frameNumberRate();
-      const kept = !!this.frames && this.frames.timesIn(mid - span, mid + span).some(at);
+      const kept = !!this.frames && this.shownT !== null && at(this.frames.reachBack(this.prevOf(this.shownT, null), mid));
       if (at(this.shownT) || this.queue.some((f) => at(f.t)) || kept) return { cost: 'cached', ms: 0 };
       if (this.packetsHeld((this.startT || 0) + this.frameSeekTime(frame))) return { cost: 'packets' };
       return { cost: this.cfg.native && !this.remoteStream ? 'restart' : 'decode' };

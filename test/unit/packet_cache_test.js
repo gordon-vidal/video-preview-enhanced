@@ -288,6 +288,46 @@ test('a GOP whose encode changes part way stops at the change: the other encode 
 
 
 // ---- sound (play after a seek served from the packets) ------------------------------------------------------------
+test('Direct Stream: an IDR of another encode never seals the open GOP (I0 P3 of A, then IDR4 of B: B1 B2 never came)', () => {
+  const c = direct();
+  c.add(1, pkt(0, { enc: 1 }));
+  c.add(1, pkt(3, { enc: 1 }));
+  c.add(1, pkt(4, { key: true, idr: true, enc: 2 }));
+  assert.equal(c.find(at(2)), null, 'frames 1 and 2 of encode A may be missing');
+  assert.equal(c.find(at(3)), null);
+});
+
+/** Every GOP object the cache can still reach (its list, the runs, and each GOP's older copies). */
+function reachableGops(cache) {
+  const seen = new Set();
+  const visit = (g) => {
+    if (!g || seen.has(g)) return;
+    seen.add(g);
+    for (const x of g.older || []) visit(x);
+  };
+  for (const g of cache.gops) visit(g);
+  for (const g of cache.runs.values()) visit(g);
+  return seen;
+}
+
+for (const [name, make] of [['Direct Stream', direct], ['Live', create]]) {
+  test(`${name}: 100 interrupted reads of one GOP under a tiny budget keep no chain of dropped copies`, () => {
+    const c = make({ cap: 10 });
+    for (let gen = 1; gen <= 100; gen++) {
+      c.add(gen, pkt(0, { key: true, idr: true, data: new Uint8Array(4) }));
+      c.add(gen, pkt(1, { data: new Uint8Array(4) }));
+      c.add(gen, pkt(2, { data: new Uint8Array(4) }));
+    }
+    const held = new Set(c.gops);
+    const reach = reachableGops(c);
+    const stray = [...reach].filter((g) => !held.has(g));
+    assert.equal(stray.length, 0, `${stray.length} dropped GOP copies still reachable`);
+    assert.ok(reach.size <= 4, `${reach.size} GOP copies reachable (at most one per open read)`);
+    const bytes = [...held].reduce((x, g) => x + g.bytes, 0);
+    assert.equal(c.stats().bytes, bytes, 'the bytes counted are the bytes held');
+  });
+}
+
 const RATE = 48000;
 /** Opus as src/stream-buffer.js takeAudio sends it: 20 ms packets with 80 ms of preroll, skip and samples. */
 const opus = (t, sec) => ({ kind: 'opus', t, sampleRate: RATE, head: new Uint8Array(19), skip: 3840,

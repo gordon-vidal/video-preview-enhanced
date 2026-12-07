@@ -1543,6 +1543,62 @@ test('canServe says cached for a picture kept for steps back, and asks for a dec
   assert.notStrictEqual(p.canServe({ frame: 20 }).cost, 'cached');
 });
 
+test('canServe says cached only for a kept picture the steps back reach without a seek', () => {
+  const jump = player({ firstShown: true, fps: 30, startT: 0, meta: { duration: 10 }, shownT: 0, pauseT: 0, shownCount: 1, amode: 'none' });
+  jump.shownFrame = yuvFrame(0);
+  P.seekTime.call(jump, 1 / 30, false, true);
+  for (let i = 1; i <= 4; i++) P.addFrame.call(jump, yuvFrame(i / 30));
+  shown(jump);
+  P.seekTime.call(jump, 4 / 30);
+  shown(jump);
+  if (!jump.frames.has(0)) jump.frames.put(yuvFrame(0)); // kept from before the seek, in no run of this one
+  assert.ok(jump.frames.has(0));
+  assert.strictEqual(jump.canServe({ frame: 2 }).cost, 'cached', 'frame 2 is linked back from 4');
+  const said = jump.canServe({ frame: 0 }).cost;
+  const n0 = seeksOf(jump).length;
+  P.seekFrame.call(jump, 0);
+  assert.strictEqual(seeksOf(jump).length, n0 + 1, 'frame 0 is not linked to this run: the host seeks');
+  assert.notStrictEqual(said, 'cached', 'canServe advertised a cache hit the seek did not get');
+});
+
+test('a native refresh (new output size) drops the kept pictures: a step back never shows the old resolution', () => {
+  const p = player({ firstShown: true, fps: 30, startT: 0, meta: { duration: 10 }, amode: 'none' });
+  for (let i = 0; i <= 3; i++) P.addFrame.call(p, yuvFrame(i / 30));
+  shown(p);
+  for (let i = 1; i <= 3; i++) { P.stepFrame.call(p, 1); shown(p); }
+  assert.ok(p.frames.has(2 / 30), 'frame 2 kept before the resize');
+  p.seekAbs = noop;
+  P.refreshNativeFrame.call(p, false);
+  assert.ok(!p.frames.has(2 / 30) && !p.frames.has(1 / 30), 'pictures of the old size still kept after the refresh');
+  assert.notStrictEqual(p.canServe({ frame: 2 }).cost, 'cached');
+});
+
+test('a decoder recovery starts a new run: the keyframe after it links to nothing decoded before the failure', () => {
+  const p = player({ firstShown: true, fps: 30, startT: 0, meta: { duration: 10 }, amode: 'none', vmode: 'webcodecs',
+    vconf: {}, cfg: {} });
+  for (let i = 0; i <= 74; i++) P.addFrame.call(p, yuvFrame(i / 30));
+  const Real = ctx.VideoDecoder;
+  ctx.VideoDecoder = class { configure() {} close() {} };
+  try {
+    p.vOutT = 74 / 30;
+    P.resumeAfterVideoError.call(p);
+  } finally {
+    ctx.VideoDecoder = Real;
+  }
+  const k = yuvFrame(90 / 30);
+  P.addFrame.call(p, k);
+  assert.strictEqual(k.prevT, undefined, `the keyframe after the failure claims ${k.prevT * 30} as its predecessor`);
+  // 74 kept, 90 on screen: a step back from 90 must seek (75..89 were never decoded), not jump to 74 from memory.
+  p.queue.length = 0;
+  p.frameStore().put({ ...yuvFrame(74 / 30), prevT: 73 / 30 });
+  p.queue.push(k);
+  shown(p);
+  ctx.perfNow += 1000;
+  const n0 = seeksOf(p).length;
+  P.stepFrame.call(p, -1);
+  assert.strictEqual(seeksOf(p).length, n0 + 1, 'the step back from the recovered keyframe seeks');
+});
+
 test('rapid VFR notches count pictures; paused tick takes only its step', () => {
   // 2. Two rapid notches before the first decode lands: N-2 in a 60 fps section of a 30 fps-nominal stream.
   const m = player({ firstShown: true, fps: 30, startT: 0, meta: { duration: 10 }, shownT: 3.0, pauseT: 3.0, shownCount: 1,

@@ -16,7 +16,7 @@ function ledger() {
   const frame = (t, o = {}) => {
     made++;
     const vf = {
-      t, timestamp: t * 1e6, codedWidth: 4, codedHeight: 4, displayWidth: 4, displayHeight: 4, closed: false,
+      t, timestamp: t * 1e6, codedWidth: o.w ?? 4, codedHeight: o.h ?? 4, displayWidth: o.w ?? 4, displayHeight: o.h ?? 4, closed: false,
       get format() { return this.closed ? null : (o.format ?? 'I420'); },
       clone() { if (this.closed) throw new Error('clone of a closed frame'); return frame(t, o); },
       close() { if (this.closed) twice.push(t); this.closed = true; open.delete(this); },
@@ -170,6 +170,7 @@ async function test(name, fn) { await fn(); n++; console.log(`ok - ${name}`); }
       assert.ok(Number.isFinite(st.bytes) && st.bytes >= 0, `op ${op}: bytes ${st.bytes}`);
       assert.ok(st.bytes <= st.budgetBytes, `op ${op}: ${st.bytes} over ${st.budgetBytes}`);
       assert.ok(st.gpu + st.copying <= 6, `op ${op}: ${st.gpu + st.copying} VideoFrames held`);
+      assert.ok(s.frames.open.size <= 6, `op ${op}: ${s.frames.open.size} VideoFrames live`);
       assert.ok(st.copiesInFlight <= 3, `op ${op}: ${st.copiesInFlight} copies`);
       assert.equal(sum(), st.bytes, `op ${op}: stats().bytes is the sum of the kept pictures`);
       assert.deepEqual(s.frames.twice, [], `op ${op}: double close`);
@@ -209,7 +210,7 @@ async function test(name, fn) { await fn(); n++; console.log(`ok - ${name}`); }
     assert.equal(s.store.back(14 / 30, 3), null);
     s.store.put(s.ram(13)); // a later run proves 12 -> 13
     assert.deepEqual(times(s.store.back(14 / 30, 5)), [10, 11, 12, 13, 14]);
-    assert.deepEqual(s.store.timesIn(11 / 30, 13 / 30).map((t) => Math.round(t * 30)), [11, 12, 13]);
+    assert.equal(Math.round(s.store.reachBack(13 / 30, 11 / 30) * 30), 11);
   });
 
   await test('a direction flip keeps both sides and reverses the eviction priority without flushing', () => {
@@ -270,6 +271,66 @@ async function test(name, fn) { await fn(); n++; console.log(`ok - ${name}`); }
     assert.ok(copied.yuv && s.store.ownsBuffer(copied.yuv.data.buffer), 'a finished copy is owned too');
     s.store.dispose();
     assert.ok(!s.store.ownsBuffer(copied.yuv.data.buffer));
+  });
+
+  await test('VideoFrames still copying after a clear count against the GPU cap (live handles, not store counters)', async () => {
+    const s = make({ maxGpuFrames: 6 });
+    s.store.setPlayhead(0, 1);
+    for (let i = 0; i < 3; i++) s.store.put(s.gpu(i, i === 0));
+    s.timers.run();
+    assert.equal(s.copies.pending.length, 3, 'three copies in flight');
+    s.store.clear();
+    assert.equal(s.frames.open.size, 3, 'their frames stay live for copyTo');
+    for (let i = 10; i < 16; i++) {
+      s.store.put(s.gpu(i, i === 10));
+      s.timers.run();
+      assert.ok(s.frames.open.size <= 6, `${s.frames.open.size} VideoFrames live at put ${i} (cap 6)`);
+    }
+    await s.finishCopies();
+    assert.ok(s.frames.open.size <= 6);
+    s.store.dispose();
+    await s.finishCopies();
+    assert.equal(s.frames.open.size, 0);
+    assert.deepEqual(s.frames.twice, []);
+  });
+
+  await test('a GPU picture replaced by its memory copy stays within the byte budget', () => {
+    const s = make({ budgetBytes: 8 });
+    s.store.put({ t: 0, vf: s.frames.frame(0, { w: 2, h: 2 }) });
+    assert.equal(s.store.stats().bytes, 6);
+    s.store.put({ t: 0, yuv: { width: 4, height: 8, data: new Uint8Array(48) } });
+    const st = s.store.stats();
+    assert.ok(st.bytes <= 8, `${st.bytes} bytes kept under a budget of 8`);
+  });
+
+  await test('a picture decoded again at another size replaces the kept one (never the old resolution)', async () => {
+    const s = make();
+    s.store.put(s.ram(1, true));
+    s.store.put(s.ram(2));
+    const big = { width: 8, height: 8, data: new Uint8Array(96).fill(7) };
+    s.store.put({ t: 2 / 30, prevT: 1 / 30, yuv: big });
+    const got = s.store.get(2 / 30);
+    assert.equal(got.yuv.width, 8, `kept ${got.yuv.width}x${got.yuv.height}, not the new 8x8`);
+    s.store.put({ t: 1 / 30, vf: s.frames.frame(1 / 30, { w: 8, h: 8 }) });
+    const g1 = s.store.get(1 / 30);
+    assert.equal(g1.vf?.displayWidth ?? g1.yuv?.width, 8, 'a VideoFrame at the new size replaces old memory planes too');
+    closeAll([g1]);
+    s.store.dispose();
+    await s.finishCopies();
+  });
+
+  await test('reachBack: a kept picture only counts when the linked chain from the one shown reaches it', () => {
+    const s = make();
+    for (let i = 0; i <= 3; i++) s.store.put(s.ram(i, i === 0));
+    s.store.put({ t: 10 / 30, yuv: s.ram(10).yuv }); // a new run after a seek: no predecessor
+    s.store.put(s.ram(11));
+    assert.equal(Math.round(s.store.reachBack(11 / 30, 10 / 30) * 30), 10);
+    assert.equal(s.store.reachBack(11 / 30, 2 / 30), null, '2 is kept but not linked to 11');
+    assert.equal(Math.round(s.store.reachBack(3 / 30, 1 / 30) * 30), 1);
+    s.store.setBudget(24 * 5);
+    s.store.setPlayhead(0, -1);
+    s.store.put(s.ram(5, true));
+    assert.ok(!s.store.has(11 / 30) || s.store.reachBack(11 / 30, 1 / 30) === null);
   });
 
   await test('teardown contract: dispose mid-copy, a late copy result, double dispose, remount', async () => {

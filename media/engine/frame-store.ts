@@ -64,15 +64,20 @@ export class FrameStore<F extends StoredFrame = StoredFrame> {
       closeQuietly(vf);
       return false;
     }
-    const at = this.search(fr.t);
+    let at = this.search(fr.t);
     const old = this.entries[at];
     if (old && Math.abs(old.t - fr.t) <= SAME_T) {
-      if (old.prevT === undefined && fr.prevT !== undefined && fr.prevT < old.t) old.prevT = fr.prevT;
-      if (!vf && old.tier === 'gpu') {
+      if (sizeOf(old.vf, old.frame) !== sizeOf(vf, fr)) {
+        this.remove(old);
+        at = this.search(fr.t);
+      } else {
+        if (old.prevT === undefined && fr.prevT !== undefined && fr.prevT < old.t) old.prevT = fr.prevT;
+        if (vf || old.tier !== 'gpu') { closeQuietly(vf); return true; }
         this.closeHandle(old);
         this.setBacking(old, { ...fr, vf: null }, 'ram');
-      } else closeQuietly(vf);
-      return true;
+        this.enforce();
+        return this.entries.includes(old);
+      }
     }
     const e: Entry<F> = {
       t: fr.t, prevT: fr.prevT !== undefined && fr.prevT < fr.t ? fr.prevT : undefined, tier: vf ? 'gpu' : 'ram',
@@ -100,11 +105,10 @@ export class FrameStore<F extends StoredFrame = StoredFrame> {
 
   has(t: number): boolean { return this.find(t) !== null; }
 
-  /** The times of the kept pictures in [from, to]. */
-  timesIn(from: number, to: number): number[] {
-    const out: number[] = [];
-    for (let i = this.search(from); i < this.entries.length && this.entries[i]!.t <= to; i++) out.push(this.entries[i]!.t);
-    return out;
+  /** The time the linked steps back from predecessor `prevT` land on at or before `t`; null if the chain breaks first. */
+  reachBack(prevT: number | undefined, t: number): number | null {
+    const run = this.walk(prevT, (e) => e.t <= t + SAME_T);
+    return run && run.length && run[0]!.t <= t + SAME_T ? run[0]!.t : null;
   }
 
   /** The proven predecessor of the picture kept at `t`. */
@@ -259,10 +263,12 @@ export class FrameStore<F extends StoredFrame = StoredFrame> {
   private enforce(): void {
     const { maxGpuFrames, budgetBytes } = this.policy;
     for (;;) {
+      // Pictures evicted while copying keep their VideoFrame until copyTo settles: they count too.
       let handles = 0;
       for (const e of this.entries) if (e.vf) handles++;
+      for (const e of this.copying) if (e.dead && e.vf) handles++;
       if (handles <= maxGpuFrames) break;
-      const e = this.worst((x) => x.tier === 'gpu') ?? this.worst((x) => x.tier === 'copying');
+      const e = this.worst((x) => x.tier === 'gpu');
       if (!e) break;
       this.evict(e);
     }
@@ -351,6 +357,12 @@ export class FrameStore<F extends StoredFrame = StoredFrame> {
     }
     if (this.entries.some((x) => x.tier === 'gpu')) this.scheduleDrain();
   }
+}
+
+function sizeOf(vf: FrameLike | null | undefined, fr: StoredFrame): string {
+  if (vf) return `${vf.displayWidth || vf.codedWidth}x${vf.displayHeight || vf.codedHeight}`;
+  const y = fr.yuv;
+  return y && y.width !== undefined && y.height !== undefined ? `${y.width}x${y.height}` : '?';
 }
 
 function closeQuietly(vf: FrameLike | null): void {

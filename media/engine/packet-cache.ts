@@ -184,13 +184,15 @@ export class PacketCache {
     const data = p.data;
     if (typeof t !== 'number' || !Number.isFinite(t) || !data) { this.stopRun(run, cur); return; }
     if (p.key && p.idr !== false) {
-      if (cur) { cur.endT = t; this.seal(cur); }
+      // Another encode's IDR says nothing about whether this GOP's frames all came: it is cut short, not sealed.
+      if (cur) { if (p.enc === cur.enc) { cur.endT = t; this.seal(cur); } else this.endRun(cur); }
       const params = paramSets(data);
       const older: Gop[] = [];
       for (const g of this.gops.slice()) {
         if (params && g.params && g.params !== params) this.drop(g);
         // Keep the older copy until the new read reaches as far: the next seek often cuts that read off part way.
-        else if (Math.abs(g.keyT - t) < 1e-4) older.push(g);
+        // An unsealed Direct Stream copy no longer appended to can never serve: it goes, rather than chain on.
+        else if (Math.abs(g.keyT - t) < 1e-4) { if (g.covered || this.appending(g)) older.push(g); else this.drop(g); }
       }
       cur = new Gop(t, ++this.clock, params, older, p.enc, this.order);
       this.gops.push(cur);
@@ -347,6 +349,8 @@ export class PacketCache {
     if (i < 0) return;
     this.gops.splice(i, 1);
     this.bytes -= g.bytes;
+    g.older = [];
+    for (const x of this.gops) if (x.older.includes(g)) x.older = x.older.filter((y) => y !== g);
     for (const [k, r] of this.runs) if (r === g) this.runs.set(k, null);
   }
 
