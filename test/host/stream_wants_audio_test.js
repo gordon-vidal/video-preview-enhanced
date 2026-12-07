@@ -120,4 +120,22 @@ const sound = (launches) => launches.filter((p) => p.audio);
   assert.ok(launches.slice(before).some((p) => p.audio), 'the seek back restarts with sound');
 }
 
+{ // Becoming the sound tile during a deferred start spawns only one sound ffmpeg (no orphaned process).
+  const { s, launches } = make();
+  s.handle({ type: 'open', wantsAudio: false, view: { w: 960, h: 540 } });
+  // Immediate seek inside the throttle window defers spawn via startTimer (proc is null).
+  s.seek({ gen: 1, t: 10 });
+  assert.ok(s.startTimer && !s.proc, 'seek start is deferred');
+  const before = sound(launches).length;
+  s.handle({ type: 'wantsAudio', on: true, t: 10 });
+  assert.strictEqual(sound(launches).length, before, 'does not spawn a second audio process before spawnNow');
+  s.spawnNow();
+  assert.strictEqual(sound(launches).length, before + 1, 'exactly one audio process starts with the deferred spawn');
+  // Calling spawnAudio again stops the prior audioProc instead of leaking it.
+  const first = s.audioProc;
+  s.spawnAudio(10.5, true);
+  assert.deepStrictEqual(first.kills, ['SIGKILL'], 'previous audioProc is killed on respawn');
+  s.dispose();
+}
+
 finish();

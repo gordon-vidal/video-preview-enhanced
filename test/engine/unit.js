@@ -2117,6 +2117,25 @@ test('Compare: a tile that is not the sound tile pulls no sound and tells its Li
   p.setWantsAudio(true);
   assert.strictEqual(JSON.stringify(p.worker.msgs.filter((m) => m.type === 'wantsAudio').pop()), '{"type":"wantsAudio","on":true,"t":0.5}');
   assert.strictEqual(mores(), 2, 'the new sound tile pulls its sound at once');
+
+  // Quick A/B toggle while contiguous audio is already queued asks the host from the end of that queue (no overlap).
+  const q = player({ remoteStream: true, cfg: { native: true }, vmode: 'webcodecs', amode: 'soft', playing: true, startT: 0,
+    now: () => 1.3, audio: [{ t: 1, dur: 1 }, { t: 2, dur: 1 }], pump: noop });
+  q.setWantsAudio(false);
+  q.setWantsAudio(true);
+  assert.strictEqual(JSON.stringify(q.worker.msgs.filter((m) => m.type === 'wantsAudio').pop()), '{"type":"wantsAudio","on":true,"t":3}');
+});
+
+test('Compare: follower sound stays running across a short back-seek or < 0.5 s A-B loop', () => {
+  ctx.perfNow = 0;
+  const p = player({ playing: true, fps: 30, holdAt: () => { p.heldCount = (p.heldCount || 0) + 1; } });
+  p.heldCount = 0;
+  // Advance to 2.0 s, then wrap back 0.3 s (1.7 s) and keep playing forward.
+  for (let i = 0; i < 20; i++) { ctx.perfNow += 16; assert.strictEqual(P.followLeader.call(p, 1.7 + i * 0.016), false); }
+  for (let loop = 0; loop < 3; loop++) {
+    for (let i = 0; i < 18; i++) { ctx.perfNow += 16; assert.strictEqual(P.followLeader.call(p, 1.7 + i * 0.016), false); }
+  }
+  assert.strictEqual(p.heldCount, 0, 'short backward wraps never trip the standstill hold');
 });
 
 test('Compare: a follower sound tile stops its sound while the clock tile holds, and resumes in step with it', () => {

@@ -1212,6 +1212,7 @@ function createEngine(env) {
       }
       // A new generation: Compare's followers resync on it (the worker is idle at EOF).
       this.gen++;
+      this.follow = null;
       this.shownStale = true;
       this.queue = cache.video.slice();
       this.stopAudio();
@@ -1508,7 +1509,7 @@ function createEngine(env) {
     followLeader(now) {
       const at = performance.now();
       const f = this.follow;
-      if (!this.playing || !f || now > f.t + 1e-6 || now < f.t - 0.5) {
+      if (!this.playing || !f || now > f.t + 1e-6 || now < f.t - 0.02) {
         if (f && f.held && this.playing) this.anchor(now, 'source');
         this.follow = this.playing ? { t: now, since: at, held: false } : null;
         return false;
@@ -1915,6 +1916,7 @@ function createEngine(env) {
       if (!this.fast) this.fastUsed = false;
       this.nonRefUsed = !!this.nonRef;
       this.gen++;
+      this.follow = null;
       this.loopCache = null;
       this.remoteWindow = null;
       this.remoteFragment = null;
@@ -2275,6 +2277,7 @@ function createEngine(env) {
       this.skipping = true;
       this.cancelSharp();
       this.gen++;
+      this.follow = null;
       this.loopCache = null;
       this.resetRate();
       this.readVT = undefined;
@@ -2655,7 +2658,16 @@ function createEngine(env) {
       if ((this.wantsAudio !== false) === on) return;
       this.wantsAudio = on;
       if (!this.cfg.native || !this.worker) return;
-      const t = this.now();
+      let t = this.now();
+      if (on && Number.isFinite(t) && this.audio?.length) {
+        let end = t;
+        for (const c of this.audio) {
+          if (c.t + c.dur <= end) continue;
+          if (c.t > end + 0.05) break;
+          end = c.t + c.dur;
+        }
+        t = end;
+      }
       this.worker.postMessage({ type: 'wantsAudio', on, ...(Number.isFinite(t) ? { t } : {}) });
       if (on) this.pump();
     }

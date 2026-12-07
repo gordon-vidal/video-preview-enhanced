@@ -605,7 +605,7 @@ class EncodedStream {
     }
     this.audioEnded = false;
     this.audioPaused = false;
-    if (!this.fps || !this.spawns || this.hidden) return; // the next start spawns it with the picture
+    if (!this.fps || !this.spawns || this.hidden || (!this.proc && (this.startTimer || this.admission))) return; // the next start spawns it with the picture
     if (t !== undefined && Number.isFinite(t)) this.aNext = Math.max(0, Math.round((t - this.base) * AUDIO_RATE));
     this.buf.resetAudio(this.aNext);
     this.spawnAudio(this.base + this.aNext / AUDIO_RATE, true);
@@ -639,6 +639,11 @@ class EncodedStream {
   }
 
   spawnAudio(t, exact = false) {
+    if (this.audioProc) {
+      const old = this.audioProc;
+      this.audioProc = null;
+      this.stopProcess(old);
+    }
     let proc;
     try { proc = this.launch(t, true, { exactAudio: exact }); }
     catch (e) { this.audioFailed(e.message); return; }
