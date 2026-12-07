@@ -359,7 +359,7 @@ export class UnifiedPage implements UnifiedApp {
     this.undo.add(() => handle.dispose());
     if (svelte) {
       const shell = svelte.mount({ session: this.playerSession, platform: this.platform, surfaces, scope },
-        handle.api.svelteSources?.() ?? null);
+        handle.api.svelteSources?.({ audio: this.audioTracks }) ?? null);
       this.undo.add(() => shell.dispose());
     }
     return handle;

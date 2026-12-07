@@ -7,6 +7,7 @@ import type { VsCodeApi } from '../session/VsCodeWebviewPort';
 import type { ClipSpec, EngineAdapter } from '../unified-contracts';
 import type { IInputAdapter } from '../ui/DesktopInputAdapter';
 import type { PageViewHandle, PageViewMount } from '../ui/view-mount';
+import type { AudioTrackSource } from '../session/HostPorts';
 import type { SvelteSources, SvelteUiApi } from './SvelteShell';
 
 export type { ClipSpec, EngineAdapter };
@@ -92,7 +93,7 @@ export interface LegacyViewApi {
   onDecoderFrame?(frame: number, clipId?: string): void;
   onDecoderEnded?(info: EndInfo): void;
   setLoading?(clipIds: string[], now?: number): void;
-  svelteSources?(): SvelteSources;
+  svelteSources?(lend?: { readonly audio?: AudioTrackSource | null }): SvelteSources;
 }
 
 export interface LegacyViewHandle extends PageViewHandle {
@@ -254,7 +255,7 @@ export interface ToolHosts {
   readonly [member: string]: unknown;
 }
 
-export interface AudioTracks {
+export interface AudioTracks extends AudioTrackSource {
   soundIdNow(): string | null;
   wrapPanels(panels: unknown): unknown;
   onPlayerTracks(id: string, player: PageDecoder): void;

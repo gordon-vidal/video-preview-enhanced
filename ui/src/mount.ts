@@ -1,4 +1,6 @@
+import type { ReadonlySignal } from '@preact/signals-core';
 import { mount, unmount } from 'svelte';
+import type { HostQuickAction, HostToolAction } from '../../media/session/HostPorts';
 import PlayerShell from './features/PlayerShell.svelte';
 import type { SidebarToolAction } from './features/FolderRail.svelte';
 import type { QuickActionItem } from './features/QuickActions.svelte';
@@ -9,6 +11,7 @@ import type { ShortcutJumps } from './lib/shortcuts';
 import type { SubtitleControls } from './lib/subtitles';
 import type { TrackControls } from './lib/tracks';
 import type { TranscodeControls } from './lib/transcode';
+import { fromSignal } from './lib/signal.svelte';
 
 /** What the page lends the shell besides the PageViewContext: the folder's rows, subtitle look, a lifecycle error. */
 export interface SvelteMountOptions {
@@ -21,16 +24,28 @@ export interface SvelteMountOptions {
   readonly mac?: boolean;
   readonly jump?: ShortcutJumps;
   readonly extraQuickActions?: readonly QuickActionItem[];
-  readonly extraTools?: readonly SidebarToolAction[];
+  /** A signal when the rows' `active` flags change while mounted (the page's inspection tools). */
+  readonly extraTools?: readonly SidebarToolAction[] | ReadonlySignal<readonly SidebarToolAction[]>;
 }
+
+/** The page's rows (media/session/HostPorts.ts) must stay assignable to the shell's: this fails the check if they drift. */
+const hostRowsFit = (tool: HostToolAction, quick: HostQuickAction): [SidebarToolAction, QuickActionItem] => [tool, quick];
+void hostRowsFit;
+
+const isSignal = <T>(v: T | ReadonlySignal<T>): v is ReadonlySignal<T> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v) && typeof (v as { subscribe?: unknown }).subscribe === 'function';
 
 /** A PageViewMount for the Svelte player; the session, the platform and the surfaces stay the caller's. */
 export function createSvelteMount(options: SvelteMountOptions = {}): PageViewMount {
   return (ctx: PageViewContext): PageViewHandle => {
-    const app = mount(PlayerShell, {
-      target: ctx.root,
-      props: { session: ctx.session, surfaces: ctx.surfaces, platform: ctx.platform, ...options },
-    });
+    const { extraTools, ...rest } = options;
+    const props = { session: ctx.session, surfaces: ctx.surfaces, platform: ctx.platform, ...rest };
+    if (extraTools !== undefined) {
+      const tools = isSignal(extraTools) ? fromSignal(extraTools) : { current: extraTools };
+      // A getter, not a copy: the shell re-reads it, so a signal's change reaches the open sidebar.
+      Object.defineProperty(props, 'extraTools', { enumerable: true, get: () => tools.current });
+    }
+    const app = mount(PlayerShell, { target: ctx.root, props });
     let mounted = true;
     const dispose = (): void => {
       if (!mounted) return;

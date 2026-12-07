@@ -9,7 +9,7 @@ after(() => finish('page svelte: all tests ran'));
 const PUI = require('../../media/player-ui');
 const S = require('../../media/player-state');
 const { watchTeardown } = require('../lib/teardown');
-const { withPage } = require('./unified-page-fixture');
+const { withPage, stubPlayer } = require('./unified-page-fixture');
 
 /** A VpeSvelteUi that records its mounts and disposals; it owns the keys in `owned`. */
 function fakeSvelteUi(events) {
@@ -116,4 +116,93 @@ test('without ui: svelte nothing of it is there', () => {
     assert.equal($('vpe-svelte'), null);
     assert.equal(svelte.mounts.length, 0);
   }, { extraWidgets: { VpeSvelteUi: svelte.api } });
+});
+
+/** A stub decoder with media/engine.js's track API: two sound streams and one text subtitle stream. */
+function trackPlayer(clip, host, hooks) {
+  const p = stubPlayer(clip, host, hooks);
+  Object.assign(p, {
+    info: { tracks: true }, audioId: 1, subId: null,
+    audioTracks: [
+      { id: 1, codec: 'aac', lang: 'eng', title: 'English stereo', channels: 2, default: true },
+      { id: 2, codec: 'ac3', lang: 'jpn', channels: 6 },
+    ],
+    subTracks: [{ id: 4, codec: 'subrip', lang: 'eng', default: true, kind: 'text' }],
+    tracks() { return { audio: p.audioTracks, sub: p.subTracks, audioId: p.audioId, subId: p.subId }; },
+    selectSub(id) { p.subId = id; hooks.onTracks(p); return Promise.resolve(p.tracks()); },
+    selectAudio(id) { p.audioId = id; hooks.onTracks(p); return Promise.resolve(p.tracks()); },
+  });
+  return p;
+}
+const flush = () => new Promise((r) => setImmediate(r));
+/** The page's messages of `type`, without the page envelope. */
+const sentOf = (posted, type) => posted.filter((m) => m.type === type).map(({ page: _p, boot: _b, ...m }) => m);
+
+test('track controls: the sound tile\'s audio with language badges, the subtitle session\'s rows, delay and file pick', async () => {
+  const svelte = fakeSvelteUi([]);
+  await withPage(async ({ send, made, posted }) => {
+    send({ type: 'open' });
+    const p = made[0];
+    p.hooks.onTracks(p);
+    const { tracks } = svelte.mounts[0].options;
+    const st = () => tracks.state.value;
+    assert.deepEqual(st().audio.map((a) => [a.id, a.short]), [['1', 'EN'], ['2', 'JA']]);
+    assert.equal(st().activeAudioId, '1');
+    tracks.selectAudio('2');
+    await flush();
+    assert.equal(p.audioId, 2);
+    assert.equal(st().activeAudioId, '2', 'the switch reached the Svelte state');
+    assert.ok(st().subtitles.length >= 1, 'the embedded subtitle stream is listed');
+    tracks.adjustSubtitleDelay(0.25);
+    assert.equal(st().subtitleDelaySec, 0.25);
+    tracks.resetSubtitleDelay();
+    assert.equal(st().subtitleDelaySec, 0);
+    tracks.loadSubtitleFile();
+    assert.deepEqual(sentOf(posted, 'loadSubs'), [{ type: 'loadSubs', clipId: 'A' }]);
+  }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api }, createPlayer: trackPlayer });
+});
+
+test('transcode controls post the legacy view\'s host messages and follow host prefs', () => {
+  const svelte = fakeSvelteUi([]);
+  withPage(({ send, posted }) => {
+    send({ type: 'open' });
+    const { transcode } = svelte.mounts[0].options;
+    assert.equal(transcode.state.value.active, false);
+    assert.equal(transcode.state.value.sourceHeight, 720);
+    const sent = (type) => sentOf(posted, type);
+    transcode.setResolution(1080);
+    assert.deepEqual(sent('transcodeResolution'), [{ type: 'transcodeResolution', clipId: 'A', height: 1080 }]);
+    assert.equal(transcode.state.value.resolution, 1080);
+    transcode.setMaxBitrate(12);
+    assert.deepEqual(sent('transcodePref').at(-1), { type: 'transcodePref', maxBitrateMbps: 12 });
+    assert.equal(transcode.state.value.maxBitrateMbps, 12);
+    transcode.saveDefaultResolution(720);
+    assert.deepEqual(sent('transcodePref').at(-1), { type: 'transcodePref', resolution: 720 });
+    transcode.useOriginal();
+    assert.deepEqual(sent('originalTile'), [{ type: 'originalTile', clipId: 'A' }]);
+    send({ type: 'prefs', prefs: { transcodeMaxBitrate: 30 } });
+    assert.equal(transcode.state.value.maxBitrateMbps, 30, 'a host pref change reaches the Svelte state');
+  }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api } });
+});
+
+test('Inspect rows follow the inspection keys; Quick Actions run the view\'s frame actions', () => {
+  const svelte = fakeSvelteUi([]);
+  withPage(({ doc, send, posted }) => {
+    send({ type: 'open' });
+    const { extraTools, extraQuickActions } = svelte.mounts[0].options;
+    const active = () => Object.fromEntries(extraTools.value.map((t) => [t.id, !!t.active]));
+    assert.deepEqual(active(), { scopes: false, 'pixel-inspector': false, stats: false, xray: false });
+    doc.fire('keydown', { key: 'w', bubbles: true, cancelable: true });
+    assert.equal(active().scopes, true, 'W turned the scopes on: the row shows it');
+    doc.fire('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    assert.equal(active().scopes, false);
+    extraTools.value.find((t) => t.id === 'scopes').run();
+    assert.equal(active().scopes, true, 'the row itself');
+    const ids = extraQuickActions.map((a) => a.id);
+    for (const id of ['copy-frame', 'save-frame', 'copy-time', 'copy-link', 'export-frames-ab', 'export-clip-ab', 'ffmpeg-ab']) {
+      assert.ok(ids.includes(id), id);
+    }
+    extraQuickActions.find((a) => a.id === 'copy-link').run();
+    assert.equal(posted.filter((m) => m.type === 'copyLink').length, 1);
+  }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api } });
 });

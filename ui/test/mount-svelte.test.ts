@@ -1,3 +1,4 @@
+import { signal } from '@preact/signals-core';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
@@ -276,6 +277,23 @@ describe('mountSvelte', () => {
     await expect.poll(() => reportTileSize.mock.calls.length).toBeGreaterThan(0);
     const portrait = reportTileSize.mock.lastCall![0]()!;
     expect(portrait.h).toBeGreaterThan(portrait.w);
+    handle.dispose();
+  });
+
+  it('keeps signal-backed Inspect rows live: a tool turned on elsewhere shows on the open sidebar', async () => {
+    const run = vi.fn();
+    const tools = signal([{ id: 'scopes', label: 'Scopes', shortcut: 'W', active: false, run }]);
+    const { ctx } = context({ tiles: 1, folderRail: true });
+    const handle = createSvelteMount({ folder: fakeFolder(), extraTools: tools })(ctx);
+    await page.getByRole('tab', { name: 'Tools' }).click();
+    const row = page.getByRole('tabpanel', { name: 'Tools' }).getByRole('button', { name: /^Scopes/ });
+    await expect.element(row).toBeVisible();
+    expect(row.element().className).not.toContain('border-bd-active');
+    tools.value = [{ ...tools.value[0]!, active: true }];
+    await tick();
+    expect(row.element().className).toContain('border-bd-active');
+    await row.click();
+    expect(run).toHaveBeenCalledOnce();
     handle.dispose();
   });
 

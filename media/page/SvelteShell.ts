@@ -1,4 +1,6 @@
+import type { ReadonlySignal } from '@preact/signals-core';
 import type { FolderRail } from '../session/FolderRail';
+import type { HostQuickAction, HostToolAction, TrackControls, TranscodeControls } from '../session/HostPorts';
 import type { SubtitleSettings } from '../session/subtitles/SubtitleSettings';
 import type { VsCodePagePlatform } from '../session/VsCodePagePlatform';
 import type { PageViewContext, PageViewHandle, PageViewMount } from '../ui/view-mount';
@@ -7,11 +9,20 @@ import type { PageViewContext, PageViewHandle, PageViewMount } from '../ui/view-
 export interface SvelteSources {
   readonly folder: FolderRail | null;
   readonly subtitles: SubtitleSettings | null;
+  readonly tracks?: TrackControls | null;
+  readonly transcode?: TranscodeControls | null;
+  /** The sidebar's Inspect rows: a signal, as their `active` flags follow the keys too. */
+  readonly extraTools?: ReadonlySignal<readonly HostToolAction[]> | null;
+  readonly extraQuickActions?: readonly HostQuickAction[] | null;
 }
 
 export interface SvelteMountOptions {
   readonly folder?: FolderRail;
   readonly subtitles?: SubtitleSettings;
+  readonly tracks?: TrackControls;
+  readonly transcode?: TranscodeControls;
+  readonly extraTools?: ReadonlySignal<readonly HostToolAction[]>;
+  readonly extraQuickActions?: readonly HostQuickAction[];
 }
 
 /** media/dist/vpe-ui.js (ui/, ADR 0010), as the root uses it. */
@@ -48,6 +59,10 @@ export class SvelteShell {
     const options: SvelteMountOptions = {
       ...(sources?.folder ? { folder: sources.folder } : {}),
       ...(sources?.subtitles ? { subtitles: sources.subtitles } : {}),
+      ...(sources?.tracks ? { tracks: sources.tracks } : {}),
+      ...(sources?.transcode ? { transcode: sources.transcode } : {}),
+      ...(sources?.extraTools ? { extraTools: sources.extraTools } : {}),
+      ...(sources?.extraQuickActions ? { extraQuickActions: sources.extraQuickActions } : {}),
     };
     return this.api.createSvelteMount(options)({ ...ctx, root: this.root });
   }

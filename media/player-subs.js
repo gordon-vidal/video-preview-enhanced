@@ -26,7 +26,14 @@
 
     /** @type {any} */
     let panelsInst = null;
-    const refreshPanels = () => { if (panelsInst && typeof panelsInst.refresh === 'function') panelsInst.refresh(); };
+    /** @type {Set<() => void>} */
+    const audioListeners = new Set();
+    const refreshPanels = () => {
+      if (panelsInst && typeof panelsInst.refresh === 'function') panelsInst.refresh();
+      for (const fn of [...audioListeners]) fn();
+    };
+    /** @param {() => void} fn */
+    const onAudioChange = (fn) => { audioListeners.add(fn); return () => { audioListeners.delete(fn); }; };
 
     /** @param {string} id @param {any} pl */
     function onPlayerTracks(id, pl) {
@@ -56,6 +63,20 @@
       })) : [];
       const cur = Math.max(0, list.findIndex((/** @type {any} */ a) => a.id === tr.audioId));
       return { ...s, tracks: { ...s.tracks, audio }, audioLabel: list.length ? trackLabel(list[cur], cur).main : 'Default' };
+    }
+    /** The sound tile's audio tracks for the Svelte player: empty unless there is a choice. */
+    function audioTracks() {
+      const sid = soundIdNow();
+      const tr = tracksOf(sid ? players.get(sid) || null : null);
+      const list = tr && Array.isArray(tr.audio) && tr.audio.length > 1 ? tr.audio : [];
+      return {
+        list: list.map((/** @type {any} */ a, /** @type {number} */ i) => {
+          const l = trackLabel(a, i);
+          const short = Sess.languageBadge(a.lang);
+          return { id: String(a.id), label: l.main, ...(short ? { short } : {}), ...(l.sub ? { detail: l.sub } : {}) };
+        }),
+        activeId: list.length && tr.audioId !== undefined && tr.audioId !== null ? String(tr.audioId) : null,
+      };
     }
     /** @param {any} id */
     function pickAudio(id) {
@@ -94,7 +115,7 @@
       };
     }
 
-    return { soundIdNow, refreshPanels, onPlayerTracks, wrapPanels };
+    return { soundIdNow, refreshPanels, onPlayerTracks, wrapPanels, pickAudio, audioTracks, onAudioChange };
   }
 
   // checkJs: end

@@ -47,6 +47,8 @@ export interface InspectionToolsOptions {
   /** Before a tool opens: the reduced-picture notice may explain what it reads. */
   readonly beforeInspect?: (tool: 'scopes' | 'inspector') => void;
   readonly isSingle: () => boolean;
+  /** After a tool turned on or off, whichever key, menu or row did it. */
+  readonly onChange?: () => void;
 }
 
 export interface InspectionState {
@@ -120,6 +122,7 @@ export class InspectionTools {
       this.drawStats();
       this.statsTimer = this.timers().setInterval(() => this.drawStats(), STATS_MS);
     }
+    this.o.onChange?.();
   }
 
   toggleXray(on?: boolean): Promise<void> {
@@ -129,6 +132,7 @@ export class InspectionTools {
       return Promise.resolve();
     }
     this.xrayOn = want;
+    this.o.onChange?.();
     this.o.toast(want ? 'Codec X-ray on (Shift+X)' : 'Codec X-ray off');
     if (!want) { this.o.widgets?.xray?.hide(); return Promise.resolve(); }
     const loaded = this.loadPackets();
@@ -220,13 +224,17 @@ export class InspectionTools {
   }
 
   private setScope(m: number): void {
+    const changed = m !== this.scope;
     this.scope = m;
     this.o.widgets?.scopes?.setMode(SCOPE_MODES[m] ?? null);
+    if (changed) this.o.onChange?.();
   }
 
   private setInspector(m: number): void {
+    const changed = m !== this.inspector;
     this.inspector = m;
     this.o.widgets?.inspector?.setMode(INSPECTOR_MODES[m] ?? null);
+    if (changed) this.o.onChange?.();
   }
 
   private drawStats(): void {
