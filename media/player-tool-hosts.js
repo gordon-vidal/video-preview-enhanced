@@ -170,6 +170,8 @@
     const pixelHost = (() => {
       /** @type {any} */
       let inst = null;
+      /** The Svelte player's own pixel overlay: it says when it inspects and hears when the exact frame lands. @type {{ active(): boolean, changed(): void } | null} */
+      let external = null;
       const ensure = () => {
         if (inst || isDisposed()) return inst;
         const Ui = W('VpeWebviewUi');
@@ -188,10 +190,13 @@
         return inst;
       };
       return {
-        inspecting: () => !!(inst && (inst.getState() || {}).mode),
+        inspecting: () => !!(inst && (inst.getState() || {}).mode) || !!(external && external.active()),
+        /** @param {{ active(): boolean, changed(): void }} o */
+        useExternal: (o) => { external = o; },
         /** @param {string | null} m */
-        setMode: (m) => { const i = m ? ensure() : inst; if (i) i.setMode(m); },
+        setMode: (m) => { const i = m ? ensure() : inst; if (i) i.setMode(m); if (external && m) scheduleTick(); },
         refresh: () => {
+          if (external) { try { external.changed(); } catch {} }
           if (!inst && getUi()) {
             const t = S.getTab(getUi().getState());
             if (!(t.zoom > 1 || (t.picMode && t.picMode !== 'fit'))) return;

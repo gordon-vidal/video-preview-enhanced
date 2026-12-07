@@ -26,7 +26,7 @@ const STATES: readonly [string, FakeOptions][] = [
   ['2-up Compare while Adding', { tiles: 2, capture: true }],
 ];
 
-async function mount(options: FakeOptions, width: 320 | 480 | 720 | 1100 = 480, theme?: string) {
+async function mount(options: FakeOptions, width: 320 | 360 | 480 | 720 | 1100 = 480, theme?: string) {
   const session = fakeSession(options);
   const clock = signal(clockAt(2.5));
   const screen = await render(PlayerBarHarness, { session, clock, width, theme });
@@ -86,6 +86,41 @@ describe('PlayerBar', () => {
       for (const button of row.querySelectorAll('button')) expect(inside(bounds(button), player)).toBe(true);
     },
   );
+
+  it.each([[1, 'wide letters (a wider Linux monospace)'], [1.35, 'much wider letters']] as const)(
+    'the time display never clips at 360px with %s: %s', async (spacing, _name) => {
+      const style = document.createElement('style');
+      style.textContent = `[data-timecode] { letter-spacing: ${spacing === 1 ? 0.12 : 0.3}em; }`;
+      document.head.append(style);
+      try {
+        for (const [, options] of STATES) {
+          const { screen, row } = await mount(options, 360);
+          const time = row.querySelector<HTMLElement>('[data-timecode]')!;
+          const player = bounds(screen.getByTestId('player').element());
+          await expect.poll(() => time.scrollWidth <= time.clientWidth).toBe(true);
+          expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
+          expect(inside(bounds(time), player)).toBe(true);
+          for (const button of row.querySelectorAll('button')) expect(inside(bounds(button), player)).toBe(true);
+          await screen.unmount();
+        }
+      } finally { style.remove(); }
+    },
+  );
+
+  it('hands the time display mode to the page when it keeps it, and shows the one the page holds', async () => {
+    const session = fakeSession({ tiles: 1 });
+    const mode = signal<0 | 1 | 2>(2);
+    const sets: number[] = [];
+    const screen = await render(PlayerBarHarness, {
+      session, clock: signal(clockAt(2.5)), width: 720,
+      timeDisplay: { state: mode, set: (m: 0 | 1 | 2) => { sets.push(m); mode.value = m; } },
+    });
+    const time = screen.getByRole('button', { name: 'Time display (click to cycle format)' });
+    await expect.poll(() => time.element().textContent?.trim().startsWith('f')).toBe(true);
+    await time.click();
+    expect(sets).toEqual([0]);
+    await expect.poll(() => time.element().textContent?.includes(formatClock(2.5))).toBe(true);
+  });
 
   it('opens the Compare popover inside a 480px player, switches layout and closes on Escape', async () => {
     const { session, screen } = await mount({ tiles: 2, capture: true });

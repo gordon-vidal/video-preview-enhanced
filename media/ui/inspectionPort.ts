@@ -23,6 +23,8 @@ export interface XrayHandle {
 /** media/page/InspectionSurface.ts: the legacy tools' switches plus the page's pictures, scopes and X-ray strip. */
 export interface InspectionPort extends InspectionControls {
   readonly chapters: ReadonlySignal<readonly ChapterMark[]>;
+  /** Changes when a paused exact frame lands (Live transcode): the pixel overlay reads its pixels again. */
+  readonly exactFrames?: ReadonlySignal<number>;
   /** Scopes over `source` (a clip canvas from ClipSurfacePort.canvasOf) drawn into `view`; null when unavailable. */
   createScopes(view: HTMLCanvasElement, source: HTMLCanvasElement): ScopesHandle | null;
   /** The strip is X-ray's while the handle lives; dispose() ends its worker too. */

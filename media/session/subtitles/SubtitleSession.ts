@@ -4,7 +4,7 @@ import type { Cue, TextCue } from './cue';
 import type { EmbeddedTextPacket } from './parse';
 import type { SubtitleBackground, SubtitleSettings } from './SubtitleSettings';
 import {
-  TrackCatalog, type FileOrigin, type HostSubtitleFiles, type StreamInfo, type SubtitleFileInput, type SubtitleTrackView,
+  TrackCatalog, type HostSubtitleFiles, type StreamInfo, type SubtitleTrackView,
   type TrackKey,
 } from './TrackCatalog';
 

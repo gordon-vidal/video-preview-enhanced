@@ -9,7 +9,7 @@ import type { VsCodeApi } from '../session/VsCodeWebviewPort';
 import { MountLifetime } from '../ui/ViewShell';
 import type { PlaybackClockSnapshot } from '../ui/view-mount';
 import { ClipCatalog } from './ClipCatalog';
-import { CanvasPixelReader, ClipSurfaces, PlaybackClockFeed, type PixelReader, type PreviewPainter } from './ClipSurfaces';
+import { CanvasPixelReader, ClipSurfaces, PlaybackClockFeed, type PreviewPainter } from './ClipSurfaces';
 import { applySessionState, descriptorOf } from './clipSpecs';
 import { DecoderFactory } from './DecoderFactory';
 import { deliverToDecoder, isDecoderType, keyOf } from './decoderRoutes';

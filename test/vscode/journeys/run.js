@@ -64,7 +64,7 @@ async function keepFailure(vs, ui, name) {
 async function runUi(ui, journeys, code, ff) {
   const { Driver } = require('./driver');
   const lib = require('../lib');
-  const env = { ...H.noFfmpegEnv(), ...(ui === 'svelte' ? { VPE_UI: 'svelte' } : {}) };
+  const env = { ...H.noFfmpegEnv(), ...(ui === 'legacy' ? { VPE_UI: 'legacy' } : {}) };
   const vs = new H.HiddenCode({ code, tag: 'vpe4', trustedInput: true, env, settings: DEFAULT_SETTINGS });
   const results = [];
   const t0 = Date.now();

@@ -113,6 +113,7 @@ export class SveltePageView implements LegacyViewApi {
   private readonly cleanups: (() => void)[] = [];
   private readonly errorOverlay: ErrorOverlay;
   private readonly autoplay: ReturnType<typeof signal<boolean>>;
+  private readonly timeMode: ReturnType<typeof signal<0 | 1 | 2>>;
   private goto: { open(): void; close(): void; isOpen(): boolean; dispose(): void } | null = null;
   private hoveredTile: string | null = null;
   private ports: LegacyViewPorts | null = null;
@@ -135,9 +136,11 @@ export class SveltePageView implements LegacyViewApi {
       transcodeRes: num(init['transcodeRes'], 0),
     };
     this.autoplay = signal(this.prefs.autoplay);
+    this.timeMode = signal(this.prefs.timeMode === 1 || this.prefs.timeMode === 2 ? this.prefs.timeMode : 0);
     this.errorOverlay = new ErrorOverlay();
     this.applyJumps(init['jump']);
-    const onEnd = typeof init['onEnd'] === 'string' ? init['onEnd'] : 'off';
+    const keptOnEnd = saved['onEnd'];
+    const onEnd = keptOnEnd === 'off' || keptOnEnd === 'loop' || keptOnEnd === 'next' ? keptOnEnd : typeof init['onEnd'] === 'string' ? init['onEnd'] : 'off';
 
     this.notices = session.notices.open({ dismissals: saved['dismissals'] as never, onDismiss: () => this.persist() });
     this.cleanups.push(() => this.notices.dispose());
@@ -351,6 +354,7 @@ export class SveltePageView implements LegacyViewApi {
     return {
       folder: this.rail, notices: this.notices, subtitles: this.subsSettings, ...this.ports.sources(), jump,
       error: this.errorOverlay.error, onAction: (id) => this.post({ type: 'action', id }), autoplay,
+      timeDisplay: { state: this.timeMode as ReadonlySignal<0 | 1 | 2>, set: (mode: 0 | 1 | 2) => this.setTimeMode(mode) },
     };
   }
 
@@ -368,6 +372,13 @@ export class SveltePageView implements LegacyViewApi {
   // ---- the view's own work ----
 
   private tab() { return this.bridge.tab(); }
+
+  private setTimeMode(mode: 0 | 1 | 2): void {
+    this.prefs.timeMode = mode;
+    this.timeMode.value = mode;
+    this.d.platform.publishPrefs(this.playbackPrefs());
+    this.persist();
+  }
 
   private setAutoplay(on: boolean): void {
     this.prefs.autoplay = on;
@@ -505,7 +516,7 @@ export class SveltePageView implements LegacyViewApi {
     const t = this.tab();
     return {
       ...this.d.platform.state.load(), ...this.playbackPrefs(), clipId: this.bridge.clockOf(t), time: t.frame / this.bridge.fps(),
-      dismissals: this.notices.getDismissals(), subs: this.subs.saved(),
+      dismissals: this.notices.getDismissals(), subs: this.subs.saved(), onEnd: this.d.session.transport.peek().onEnd,
     };
   }
 
@@ -619,7 +630,7 @@ export class SveltePageView implements LegacyViewApi {
     switch (e.type) {
       case 'sharedPrefs': {
         const p = e.prefs;
-        if (p.timeMode !== undefined) this.prefs.timeMode = p.timeMode;
+        if (p.timeMode !== undefined) { this.prefs.timeMode = p.timeMode; this.timeMode.value = p.timeMode; }
         if (p.stepSize !== undefined) this.prefs.stepSize = p.stepSize;
         if (p.subSize !== undefined) this.prefs.subSize = p.subSize;
         if (p.subBg !== undefined) this.prefs.subBg = p.subBg;

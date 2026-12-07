@@ -22,6 +22,7 @@
   import { ICON_SIZE } from '../lib/icons';
   import type { ISessionController, SubtitleBackground } from '../lib/session';
   import { fromSignal } from '../lib/signal.svelte';
+  import type { TimeDisplayControls } from '../lib/host';
   import type { InspectionPort } from '../lib/inspect';
   import { SUB_SIZE_MAX, SUB_SIZE_MIN, type SubtitleControls } from '../lib/subtitles';
   import type { TrackControls } from '../lib/tracks';
@@ -50,6 +51,8 @@
     tracks?: TrackControls;
     /** Subtitle size and background, shared by all videos: the Subtitles menu shows them under Delay. */
     subtitles?: SubtitleControls;
+    /** The page keeps the time display mode (so "Copy tile time" matches it); without it the bar keeps its own. */
+    timeDisplay?: TimeDisplayControls;
     onFeedback?: (label: string, shortcut?: string) => void;
     /** Floating overlay style (translucent card lifted above the bottom of the stage). */
     floating?: boolean;
@@ -60,7 +63,7 @@
   }
 
   let {
-    session, clock, onOpenTool, qualityLabel = null, onOpenQuality, onNeighbour, tracks, subtitles, onFeedback, floating = false,
+    session, clock, onOpenTool, qualityLabel = null, onOpenQuality, onNeighbour, tracks, subtitles, timeDisplay, onFeedback, floating = false,
     preview, leavePreview, inspection,
   }: Props = $props();
 
@@ -70,6 +73,7 @@
   const RATE_MAX = 4;
   const RATE_FINE = 0.05;
   const INLINE_VOL_SLIDER_PX = 80;
+  const TIME_PAD_PX = 12;
   const STEPS = [
     { text: '1f', frames: 1, seconds: 0, name: '1 frame' },
     { text: '5f', frames: 5, seconds: 0, name: '5 frames' },
@@ -102,7 +106,9 @@
   // Last measured widths of optional controls so shedding never oscillates when hidden.
   let speedW = $state(44);
   let fullW = $state(34);
-  let timeMode = $state<0 | 1 | 2>(0);
+  let ownTimeMode = $state<0 | 1 | 2>(0);
+  const lentTimeMode = $derived(timeDisplay ? fromSignal(timeDisplay.state) : null);
+  const timeMode = $derived(lentTimeMode ? lentTimeMode.current : ownTimeMode);
   let stepIndex = $state(0);
 
   function measureRow(el: HTMLElement): void {
@@ -115,9 +121,10 @@
       if (child.dataset['spacer'] !== undefined) continue;
       const opt = child.dataset['opt'];
       const volSlider = child.querySelector<HTMLElement>('[data-vol-slider]');
-      const w = child.dataset['timecode'] !== undefined
-        ? Math.max(child.offsetWidth, child.scrollWidth)
-        : child.offsetWidth - (volSlider?.offsetWidth ?? 0);
+      const isTime = child.dataset['timecode'] !== undefined;
+      let w = isTime ? Math.max(child.offsetWidth, child.scrollWidth) : child.offsetWidth - (volSlider?.offsetWidth ?? 0);
+      // The compact readout is narrower: count the full one (monospace, so width follows the text) so the row never flips back and forth.
+      if (isTime && compactTime && timeShort.length > 0) w = TIME_PAD_PX + (w - TIME_PAD_PX) * (timeFull.length / timeShort.length);
       if (opt === 'speed') { if (w > 0) speedW = w + gap; continue; }
       if (opt === 'full') { if (w > 0) fullW = w + gap; continue; }
       core += w;
@@ -242,17 +249,22 @@
     onFeedback?.(`Step ${STEPS[stepIndex]!.name}`);
   }
 
-  const timeText = $derived.by(() => {
+  const timeFull = $derived.by(() => {
     const dur = effectiveDuration(snap);
     if (timeMode === 1) return `${formatTimecode(snap.frame, snap.fps)} / ${formatTimecode(Math.max(0, snap.frames - 1), snap.fps)}`;
     if (timeMode === 2) return `f${Math.round(snap.frame)} / ${Math.max(0, Math.round(snap.frames))}`;
     return `${formatClock(snap.time)} / ${formatClock(dur)}`;
   });
+  const timeShort = $derived(timeFull.split(' / ')[0] ?? timeFull);
+  // Last resort of the priority shed: when even the core controls do not fit (wide fonts, 360 px), the readout drops the duration instead of clipping.
+  const compactTime = $derived(rowWidth > 0 && coreWidth > rowWidth);
+  const timeText = $derived(compactTime ? timeShort : timeFull);
 
   function cycleTimeMode(): void {
-    timeMode = ((timeMode + 1) % 3) as 0 | 1 | 2;
+    const next = ((timeMode + 1) % 3) as 0 | 1 | 2;
+    if (timeDisplay) timeDisplay.set(next); else ownTimeMode = next;
     const names = ['Time', 'Timecode', 'Frames'] as const;
-    onFeedback?.(`Readout: ${names[timeMode]}`);
+    onFeedback?.(`Readout: ${names[next]}`);
   }
 </script>
 
@@ -344,7 +356,7 @@
       aria-label="Time display (click to cycle format)"
       title="Click: time / timecode / frames"
       onclick={cycleTimeMode}
-      class="vpe-focus-ring inline-flex h-[30px] min-w-0 shrink cursor-pointer items-center gap-1.5 truncate rounded-btn border-0 bg-transparent px-1.5 font-mono text-[12px] whitespace-nowrap text-fg tabular-nums hover:bg-hover"
+      class="vpe-focus-ring inline-flex h-[30px] shrink-0 cursor-pointer items-center gap-1.5 truncate rounded-btn border-0 bg-transparent px-1.5 font-mono text-[12px] whitespace-nowrap text-fg tabular-nums hover:bg-hover"
     >
       {#if clockLetter}<span data-clock-letter class="font-semibold text-dim">{`${clockLetter} `}</span>{/if}<span>{timeText}</span>
     </button>

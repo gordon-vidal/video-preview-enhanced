@@ -14,6 +14,9 @@ export interface InspectionToolHosts {
     useExternal(): void;
     adopt(parts: XrayParts, onChapters?: (list: readonly ChapterMark[]) => void): () => void;
   };
+  readonly pixelHost: {
+    useExternal(o: { active(): boolean; changed(): void }): void;
+  };
   pixelRead(x: number, y: number): PixelRead | null;
   pixelSize(): { readonly width: number; readonly height: number } | null;
 }
@@ -33,15 +36,23 @@ export interface InspectionSurfaceOptions {
  */
 export class InspectionSurface implements InspectionPort {
   private readonly marks = signal<readonly ChapterMark[]>([]);
+  private readonly exactCount = signal(0);
 
   constructor(private readonly o: InspectionSurfaceOptions) {
     o.tools.scopesHost.useExternal();
     o.tools.xrayHost.useExternal();
+    // Paused, the page fetches the exact frame (the path Scopes use) while the pixel inspector is on: the host asks here, and the overlay re-reads when it lands.
+    o.tools.pixelHost.useExternal({
+      active: () => this.o.controls.state.peek().inspector !== null && !this.o.controls.state.peek().multi,
+      changed: () => { this.exactCount.value += 1; },
+    });
   }
 
   get state(): ReadonlySignal<InspectionView> { return this.o.controls.state; }
   get statsText(): ReadonlySignal<string> { return this.o.controls.statsText; }
   get chapters(): ReadonlySignal<readonly ChapterMark[]> { return this.marks; }
+  /** Counts the exact frames that landed: the pixel overlay reads again when it changes. */
+  get exactFrames(): ReadonlySignal<number> { return this.exactCount; }
 
   setScopes(mode: ScopeMode | null): void { this.o.controls.setScopes(mode); }
   setInspector(mode: InspectorMode | null): void { this.o.controls.setInspector(mode); }

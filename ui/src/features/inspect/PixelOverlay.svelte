@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
+  import { fromSignal } from '../../lib/signal.svelte';
   import {
     LOUPE_PX, LOUPE_SCALE, besidePointer, drawLoupe, gridLayout, pixelUnder, readout, yuvLine,
     type GridLayout, type InspectionPort, type InspectorMode,
@@ -103,6 +104,12 @@
   $effect(() => {
     void layoutKey;
     layoutGrid();
+  });
+
+  const exactNow = $derived(inspection.exactFrames ? fromSignal(inspection.exactFrames) : null);
+  $effect(() => {
+    void exactNow?.current;
+    untrack(() => { if (mouse) pick(); });
   });
 
   const scratch: { tile: HTMLCanvasElement | null } = { tile: null };

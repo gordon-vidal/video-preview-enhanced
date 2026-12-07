@@ -62,6 +62,27 @@ module.exports.tests = [
     },
   },
   {
+    name: 'On end: Loop survives a webview reload',
+    clip: CLIP,
+    async run(t) {
+      const { page } = t;
+      await t.button('Settings').click();
+      const dialog = page.getByRole('dialog', { name: 'Player settings' });
+      await dialog.getByRole('radio', { name: 'Loop' }).click();
+      await t.waitFor(() => {
+        const s = t.panel.state;
+        return s && s.onEnd === 'loop';
+      }, { message: "onEnd: 'loop' kept in the webview state" });
+      const readies = t.sent().filter((x) => x === 'ready').length;
+      await page.reload();
+      await t.waitFor(() => t.sent().filter((x) => x === 'ready').length > readies, { message: 'the reloaded page saying ready' });
+      await t.opened();
+      await t.button('Settings').click();
+      const again = page.getByRole('dialog', { name: 'Player settings' });
+      await t.waitFor(async () => (await again.getByRole('radio', { name: 'Loop' }).getAttribute('aria-checked')) === 'true', { message: 'Loop still checked after the reload' });
+    },
+  },
+  {
     name: 'the position survives a webview reload through getState and setState',
     clip: CLIP,
     async run(t) {

@@ -35,6 +35,7 @@ export interface SvelteSources {
   /** The error card's buttons, by action id. */
   readonly onAction?: ((id: string) => void) | null;
   readonly autoplay?: SvelteAutoplay | null;
+  readonly timeDisplay?: SvelteTimeDisplay | null;
 }
 
 /** ui/src/features/LifecycleOverlay.svelte's error card, as the page fills it. */
@@ -42,6 +43,12 @@ export interface SvelteLifecycleError {
   readonly message: string;
   readonly detail?: string;
   readonly action?: { readonly id: string; readonly label: string } | null;
+}
+
+/** The bar's time display mode (ui/src/lib/host.ts TimeDisplayControls). */
+export interface SvelteTimeDisplay {
+  readonly state: ReadonlySignal<0 | 1 | 2>;
+  set(mode: 0 | 1 | 2): void;
 }
 
 /** "Play when opened" (ui/src/lib/host.ts AutoplayControls). */
@@ -73,6 +80,7 @@ export interface SvelteMountOptions {
   readonly error?: ReadonlySignal<SvelteLifecycleError | null>;
   readonly onAction?: (id: string) => void;
   readonly autoplay?: SvelteAutoplay;
+  readonly timeDisplay?: SvelteTimeDisplay;
 }
 
 /** media/dist/vpe-ui.js (ui/, ADR 0010), as the root uses it. */
@@ -136,6 +144,7 @@ export class SvelteShell {
       ...(sources?.error ? { error: sources.error } : {}),
       ...(sources?.onAction ? { onAction: sources.onAction } : {}),
       ...(sources?.autoplay ? { autoplay: sources.autoplay } : {}),
+      ...(sources?.timeDisplay ? { timeDisplay: sources.timeDisplay } : {}),
     };
     // The session opens the sidebar; the rail asks the host for its listing only once it hears so.
     // Both ways: the host's `show` and a folder handoff open the rail, and the sidebar with it.

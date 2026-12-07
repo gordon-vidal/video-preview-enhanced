@@ -14,7 +14,7 @@ const VIEW_TYPE = 'videoPreviewEnhanced.player';
 const uiHold = { ui: null, count: 0, saved: undefined };
 function holdUi(ui) {
   if (uiHold.count && uiHold.ui !== ui) throw new Error(`twin: a ${uiHold.ui} server is running; ${ui} needs its own phase`);
-  if (!uiHold.count) { uiHold.saved = process.env.VPE_UI; uiHold.ui = ui; process.env.VPE_UI = ui; }
+  if (!uiHold.count) { uiHold.saved = process.env.VPE_UI; uiHold.ui = ui; if (ui === 'legacy') process.env.VPE_UI = 'legacy'; else delete process.env.VPE_UI; }
   uiHold.count++;
 }
 function releaseUi() {

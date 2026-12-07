@@ -13,6 +13,12 @@ export interface UiPrefsStore {
   write(patch: Partial<UiPrefValues>): void;
 }
 
+/** The bar's time display (time / timecode / frame number): the page keeps it, so "Copy tile time" copies what the bar shows. */
+export interface TimeDisplayControls {
+  readonly state: ReadonlySignal<0 | 1 | 2>;
+  set(mode: 0 | 1 | 2): void;
+}
+
 /** "Play when opened": the extension's `autoplay` setting, which the session has no command for; the page lends it. */
 export interface AutoplayControls {
   readonly state: ReadonlySignal<boolean>;

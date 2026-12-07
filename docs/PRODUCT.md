@@ -125,8 +125,7 @@ ffmpeg installed is the best setup in general, but not strictly better everywher
 
 - **One player, no modes.** The separate advanced layout is dropped; `advancedMode` is deprecated and ignored.
 - **Bar:** previous frame, play/pause, next frame, mute (new tabs inherit the last mute choice, with sound on by default; dimmed and disabled when the video has no audio track), volume (folded behind mute until hovered), time (click: time / timecode / frame number),
-  then CC (only when the video has a subtitle track, 2026-11-22), the folder capsule `‹ 2/5 ›` (a file in a folder of 2+
-  videos; it also shows the folder rail), **Compare** (video files), ⓘ (about this video),
+  then CC (only when the video has a subtitle track, 2026-11-22), **Compare** (video files), ⓘ (about this video),
   speed, ⚙, picture size, fullscreen. No status pill: only real problems show (a notice, once).
 - **CC popover** lists subtitle tracks and provides size, background and delay. Bottom text cues lift above the open
   popover. Size and background are shared across videos and disabled for picture subtitles. Delay resets when changing

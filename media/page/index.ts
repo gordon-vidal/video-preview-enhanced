@@ -8,6 +8,8 @@ export { ClipSurfaces, PlaybackClockFeed, STOPPED_CLOCK } from './ClipSurfaces';
 export type { ClipSurfacesDeps, PixelReader } from './ClipSurfaces';
 export type { BootEnv, DesktopLegacyInputs, LegacyViewMount } from './legacy';
 export type { UnifiedApp } from './UnifiedPage';
+export { InspectionSurface } from './InspectionSurface';
+export type { InspectionToolHosts } from './InspectionSurface';
 export { TileBudgets, frameCacheSettingOf } from './TileBudgets';
 export type { BudgetTarget, BudgetTile, FrameCacheSetting } from './TileBudgets';
 

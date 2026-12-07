@@ -250,7 +250,7 @@ export interface ToolHost {
 /** media/player-tool-hosts.js create(): its members are also handed to the probe. */
 export interface ToolHosts {
   readonly exactHost: ToolHost & { tick(now: number): void; waiting(): boolean };
-  readonly pixelHost: ToolHost & { refresh(): void };
+  readonly pixelHost: ToolHost & { refresh(): void; useExternal(o: { active(): boolean; changed(): void }): void };
   readonly xrayHost: ToolHost & { tick(): void; packetIndex(id: string): unknown };
   readonly scopesHost: ToolHost & { tick(now: number): void; active(): boolean };
   chaptersOf(id: string): unknown;

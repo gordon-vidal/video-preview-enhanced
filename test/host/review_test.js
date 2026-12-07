@@ -247,6 +247,8 @@ assert.strictEqual(review.parseArgs(['--no-ffmpeg']).noFfmpeg, true);
 assert.strictEqual(review.parseArgs(['--svelte-ui']).svelteUi, true);
 assert.strictEqual(review.parseArgs(['-SvelteUi']).svelteUi, true);
 assert.strictEqual(review.parseArgs([]).svelteUi, false);
+assert.strictEqual(review.parseArgs([]).legacyUi, false);
+assert.strictEqual(review.parseArgs(['--legacy-ui']).legacyUi, true);
 assert.strictEqual(review.parseArgs([]).target, 'main');
 assert.strictEqual(review.parseArgs(['-h']).help, true);
 assert.throws(() => review.parseArgs(['a', 'b']), /unexpected argument/);

@@ -1,5 +1,5 @@
 'use strict';
-// The Svelte 5 player over the page (VPE_UI=svelte, media/page/SvelteShell.ts): it mounts in the real webview, shows
+// The Svelte 5 player over the page (the default, media/page/SvelteShell.ts): it mounts in the real webview, shows
 // the decoder's picture, and its bar drives playback through the session.
 const assert = require('node:assert/strict');
 const { check, generated } = require('../thin-actions');
@@ -17,5 +17,5 @@ module.exports = [
     await P.waitState((s) => s.playing && s.t > before.t + 0.15, { what: 'Play in the Svelte bar plays' });
     assert.ok((await P.ask('click', { sel: `${BAR} button[aria-label="Pause"]` })).found, 'Play turned into Pause');
     await P.waitState((s) => !s.playing, { what: 'Pause in the Svelte bar pauses' });
-  }, { env: { VPE_UI: 'svelte' } }),
+  }, {}),
 ];
