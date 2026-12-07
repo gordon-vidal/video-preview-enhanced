@@ -443,9 +443,10 @@ export function demoTracks(session: DemoSession, log: (line: string) => void): T
     ],
     activeAudioId: 0,
     subtitles: [
-      { id: 'en', label: 'English', detail: 'ASS' },
-      { id: 'en-sdh', label: 'English (SDH)', detail: 'SRT' },
-      { id: 'de', label: 'Deutsch', detail: 'SRT' },
+      { id: 'en', label: 'English', short: 'EN', detail: 'ASS' },
+      { id: 'en-sdh', label: 'English (SDH)', short: 'EN', detail: 'SRT' },
+      { id: 'de', label: 'Deutsch', short: 'DE', detail: 'SRT' },
+      { id: 'ja', label: 'Japanese', short: 'JA', detail: 'ASS' },
     ],
     activeSubtitleId: 'en',
     subtitleDelaySec: 0,

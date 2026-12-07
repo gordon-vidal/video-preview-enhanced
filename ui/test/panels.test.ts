@@ -5,6 +5,7 @@ import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import type { SubtitleBackground, SubtitleLook } from '../src/lib/session';
 import { SUB_SIZE_MAX, SUB_SIZE_MIN, SUB_SIZE_STEP, type SubtitleControls } from '../src/lib/subtitles';
+import type { TranscodeControls, TranscodeStatus } from '../src/lib/transcode';
 import ChromeHarness from './fixtures/ChromeHarness.svelte';
 import { fakeSession, type FakeOptions } from './fixtures/fakeSession';
 import { bindPlayerKeys, type KeyRouting } from './fixtures/keyRouting';
@@ -35,11 +36,28 @@ function fakeSubtitles(sizePct = 100, background: SubtitleBackground = 'outline'
   return { controls, calls, state };
 }
 
+function fakeTranscode(extra: Partial<TranscodeStatus> = {}) {
+  const state = signal<TranscodeStatus>({
+    active: true, height: 1080, resolution: 0, defaultResolution: 0, sourceHeight: 2160, maxBitrateMbps: 0,
+    pipeline: 'NVENC H.264 · 1080p · 8.2 Mb/s', ...extra,
+  });
+  const calls: unknown[][] = [];
+  const controls: TranscodeControls = {
+    state,
+    setResolution(height) { calls.push(['setResolution', height]); state.value = { ...state.value, resolution: height }; },
+    saveDefaultResolution(height) { calls.push(['saveDefaultResolution', height]); state.value = { ...state.value, defaultResolution: height }; },
+    setMaxBitrate(mbps) { calls.push(['setMaxBitrate', mbps]); state.value = { ...state.value, maxBitrateMbps: mbps }; },
+    useOriginal() { calls.push(['useOriginal']); },
+  };
+  return { controls, calls, state };
+}
+
 async function mount(
   options: FakeOptions, subtitles?: SubtitleControls, theme?: string, height?: 300 | 180, withPopover?: boolean,
+  transcode?: TranscodeControls,
 ) {
   const session = fakeSession(options);
-  const screen = await render(ChromeHarness, { session, subtitles, theme, height, withPopover });
+  const screen = await render(ChromeHarness, { session, subtitles, theme, height, withPopover, transcode });
   return { session, screen };
 }
 
@@ -226,6 +244,83 @@ describe('SettingsPanel commands', () => {
     expect(getComputedStyle(panel).color).toBe(fg);
     expect(getComputedStyle(panel).borderTopLeftRadius).toBe('8px');
     expect(getComputedStyle(panel).boxShadow).toContain('30px');
+  });
+});
+
+describe('SettingsPanel live transcode', () => {
+  const rowOf = (el: Element): HTMLElement => el.closest<HTMLElement>(`.${CSS.escape('min-h-[30px]')}`)!;
+  const labelOf = (row: HTMLElement): HTMLElement => row.firstElementChild as HTMLElement;
+
+  it('lays Resolution, Max bitrate and the active stream out in the same rows as Speed and Picture', async () => {
+    const { controls } = fakeTranscode();
+    await mount({ panel: 'settings', liveTranscode: true }, undefined, undefined, 300, false, controls);
+    const speedGroup = page.getByRole('group', { name: 'Speed' }).element();
+    const speedRow = rowOf(speedGroup);
+    const resButton = page.getByRole('button', { name: /^Resolution:/ }).element();
+    const bitrateGroup = page.getByRole('group', { name: 'Max bitrate' }).element();
+    const active = document.querySelector<HTMLElement>('[data-transcode-active]')!;
+    for (const row of [rowOf(resButton), rowOf(bitrateGroup), active]) {
+      expect(row.getBoundingClientRect().height).toBeGreaterThanOrEqual(30);
+    }
+    for (const row of [rowOf(resButton), rowOf(bitrateGroup)]) {
+      const label = getComputedStyle(labelOf(row));
+      const reference = getComputedStyle(labelOf(speedRow));
+      expect([label.color, label.fontSize, label.fontWeight, label.fontFamily])
+        .toEqual([reference.color, reference.fontSize, reference.fontWeight, reference.fontFamily]);
+    }
+    const seg = getComputedStyle(speedGroup);
+    for (const control of [resButton, bitrateGroup]) {
+      const style = getComputedStyle(control);
+      expect(control.getBoundingClientRect().height).toBe(speedGroup.getBoundingClientRect().height);
+      expect([style.borderTopColor, style.borderRadius, style.fontSize]).toEqual([seg.borderTopColor, seg.borderRadius, seg.fontSize]);
+    }
+    const useOriginal = page.getByRole('button', { name: 'Use original' }).element();
+    expect(useOriginal.getBoundingClientRect().height).toBe(28);
+    expect(active.textContent).toContain('NVENC H.264');
+  });
+
+  it('keeps Auto, the slider, the free number and Use original working', async () => {
+    const { controls, calls } = fakeTranscode();
+    await mount({ panel: 'settings', liveTranscode: true }, undefined, undefined, 300, false, controls);
+    const auto = page.getByRole('button', { name: 'Auto', exact: true });
+    await expect.element(auto).toHaveAttribute('aria-pressed', 'true');
+    await auto.click();
+    await expect.element(auto).toHaveAttribute('aria-pressed', 'false');
+    const input = page.getByRole('spinbutton', { name: 'Max bitrate value' });
+    await input.fill('80');
+    await page.getByRole('slider', { name: 'Max bitrate Mb/s' }).element().focus();
+    await userEvent.keyboard('{Home}');
+    await page.getByRole('button', { name: 'Use original' }).click();
+    expect(calls).toEqual([['setMaxBitrate', 12], ['setMaxBitrate', 80], ['setMaxBitrate', 1], ['useOriginal']]);
+  });
+
+  it('rewrites the bitrate input to the value it committed, so no stale text stays', async () => {
+    const { controls, calls } = fakeTranscode();
+    await mount({ panel: 'settings', liveTranscode: true }, undefined, undefined, 300, false, controls);
+    const input = page.getByRole('spinbutton', { name: 'Max bitrate value' });
+    const el = input.element() as HTMLInputElement;
+    await input.fill('-5');
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    await tick();
+    expect(el.value).toBe('');
+    await input.fill('12.6');
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    await tick();
+    expect(el.value).toBe('13');
+    expect(calls.filter((c) => c[0] === 'setMaxBitrate').map((c) => c[1])).toEqual([0, 13]);
+  });
+
+  it('drills into Resolution and saves a Global default when that scope is picked', async () => {
+    const { controls, calls } = fakeTranscode({ sourceHeight: 1080 });
+    await mount({ panel: 'settings', liveTranscode: true }, undefined, undefined, 300, false, controls);
+    await page.getByRole('button', { name: 'Resolution: Auto (1080p)' }).click();
+    const radios = page.getByRole('radiogroup', { name: 'Transcode resolution' }).getByRole('radio');
+    expect(radios.elements().map((r) => r.textContent?.trim())).toEqual(['Auto', '1080p', '720p', '480p', '360p', '240p', '144p']);
+    for (const r of radios.elements()) expect(r.getBoundingClientRect().height).toBe(28);
+    await page.getByRole('radio', { name: 'Global' }).click();
+    await page.getByRole('radio', { name: '720p' }).click();
+    expect(calls).toEqual([['setResolution', 720], ['saveDefaultResolution', 720]]);
+    await expect.element(page.getByRole('button', { name: /^Resolution: 720p/ })).toBeVisible();
   });
 });
 

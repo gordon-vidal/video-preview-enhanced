@@ -1,6 +1,5 @@
 <script lang="ts">
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
-  import ChevronLeft from '@lucide/svelte/icons/chevron-left';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Columns2 from '@lucide/svelte/icons/columns-2';
   import CornerLeftUp from '@lucide/svelte/icons/corner-left-up';
@@ -27,6 +26,7 @@
   import { keepKeysLocal } from '../lib/keys';
   import type { FolderRailRow, ISessionController } from '../lib/session';
   import { fromSignal } from '../lib/signal.svelte';
+  import EdgeRibbon from '../primitives/EdgeRibbon.svelte';
   import IconButton from '../primitives/IconButton.svelte';
 
   export interface SidebarToolAction {
@@ -615,15 +615,7 @@
     </div>
     </div>
     {#if showTools}
-      <button
-        type="button"
-        aria-label="Collapse sidebar"
-        title="Collapse sidebar"
-        onclick={() => session.execute({ type: 'toggleRail' })}
-        class="vpe-card vpe-focus-ring absolute top-1/2 -right-[24px] z-[8] flex h-[128px] w-[24px] -translate-y-1/2 cursor-pointer items-center justify-center rounded-l-none rounded-r-card border-l-0 p-0 text-dim opacity-65 shadow-low transition-opacity duration-150 hover:border-bd-active hover:text-fg hover:opacity-100"
-      >
-        <ChevronLeft size={16} aria-hidden="true" />
-      </button>
+      <EdgeRibbon direction="close" label="Collapse sidebar" onclick={() => session.execute({ type: 'toggleRail' })} class="left-full z-[8]" />
     {/if}
     <!-- A focusable separator is a widget (WAI-ARIA window splitter); Svelte's a11y table does not know that. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->

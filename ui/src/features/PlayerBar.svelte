@@ -1,9 +1,8 @@
 <script lang="ts">
   import type { ReadonlySignal } from '@preact/signals-core';
-  import Captions from '@lucide/svelte/icons/captions';
+  import AudioLines from '@lucide/svelte/icons/audio-lines';
   import Check from '@lucide/svelte/icons/check';
   import Columns2 from '@lucide/svelte/icons/columns-2';
-  import Languages from '@lucide/svelte/icons/languages';
   import Minus from '@lucide/svelte/icons/minus';
   import Plus from '@lucide/svelte/icons/plus';
   import Maximize from '@lucide/svelte/icons/maximize';
@@ -54,6 +53,7 @@
   }: Props = $props();
 
   const RATES = [0.5, 1, 1.5, 2] as const;
+  const PICTURE_NAMES = { fit: 'Fit', fill: 'Fill', stretch: 'Stretch', actual: '100%' } as const;
   const RATE_MIN = 0.25;
   const RATE_MAX = 4;
   const RATE_FINE = 0.05;
@@ -74,6 +74,7 @@
   const subTracks = $derived(trackView?.current.subtitles ?? []);
   const activeAudio = $derived(audioTracks.find((a) => a.id === trackView?.current.activeAudioId) ?? null);
   const activeSubId = $derived(trackView?.current.activeSubtitleId ?? null);
+  const activeSub = $derived(activeSubId === null ? null : (subTracks.find((s) => s.id === activeSubId) ?? null));
   const subDelay = $derived(trackView?.current.subtitleDelaySec ?? 0);
 
   let rowWidth = $state(0);
@@ -110,7 +111,26 @@
     if (typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() => measureRow(el));
     ro.observe(el);
-    return () => ro.disconnect();
+    // Controls change width without the row resizing (track tags, chips); re-measuring a frame later avoids a ResizeObserver loop.
+    let frame = 0;
+    const later = (): void => {
+      if (!frame) frame = requestAnimationFrame(() => { frame = 0; measureRow(el); });
+    };
+    const kids = new ResizeObserver(later);
+    const watch = (): void => { for (const child of el.children) kids.observe(child); };
+    const mo = new MutationObserver((records) => {
+      for (const r of records) for (const n of r.removedNodes) if (n instanceof Element) kids.unobserve(n);
+      watch();
+      later();
+    });
+    watch();
+    mo.observe(el, { childList: true });
+    return () => {
+      ro.disconnect();
+      kids.disconnect();
+      mo.disconnect();
+      cancelAnimationFrame(frame);
+    };
   };
 
   const snap = $derived(now.current);
@@ -133,6 +153,20 @@
   const rateSliderVal = $derived(Math.round(t.rate * 20));
   const clockLetter = $derived(comparing ? (layout.current.tiles.find((tile) => tile.isClock)?.letter ?? null) : null);
   const step = $derived(STEPS[stepIndex]!);
+  const picture = $derived(layout.current.picture);
+  const pictureChip = $derived(
+    picture.zoomed ? `${Math.round(picture.zoom * 100)}%` : picture.mode === 'fit' ? null : PICTURE_NAMES[picture.mode],
+  );
+
+  function resetPicture(): void {
+    if (picture.zoomed) {
+      session.execute({ type: 'resetPicture' });
+      onFeedback?.(picture.mode === 'fit' ? 'Zoom reset · Fit' : `Zoom reset · ${PICTURE_NAMES[picture.mode]}`);
+      return;
+    }
+    session.execute({ type: 'setPicture', mode: 'fit' });
+    onFeedback?.('Picture: Fit');
+  }
 
   // Priority-ordered dynamic overflow from actual measured row width (no hardcoded pixel breakpoints).
   const fit = $derived.by(() => {
@@ -315,12 +349,25 @@
       <ComparePopover {session} />
     {/if}
 
+    {#if pictureChip}
+      <button
+        type="button"
+        data-picture-chip
+        aria-label={picture.zoomed ? `Zoom ${pictureChip} (click to reset zoom)` : `Picture ${pictureChip} (click to return to Fit)`}
+        title={picture.zoomed ? 'Zoomed — click to reset zoom' : 'Click to return to Fit'}
+        onclick={resetPicture}
+        class="vpe-focus-ring inline-flex h-[30px] shrink-0 cursor-pointer items-center rounded-btn border border-transparent bg-transparent px-1.5 font-mono text-[11px] text-dim tabular-nums hover:bg-hover hover:text-fg"
+      >
+        {pictureChip}
+      </button>
+    {/if}
+
     {#if tracks && audioTracks.length > 1}
       <Popover label="Audio track" side="top" align="end">
         {#snippet icon()}
-          <span class="inline-flex items-center gap-1">
-            <Languages size={14} aria-hidden="true" />
-            {#if activeAudio?.short}<span class="font-mono text-[10.5px] uppercase">{activeAudio.short}</span>{/if}
+          <span data-audio-trigger class="inline-flex items-center gap-1">
+            <AudioLines size={ICON_SIZE} aria-hidden="true" />
+            {#if activeAudio?.short}<span data-track-tag class="font-mono text-[10.5px] leading-none uppercase">{activeAudio.short}</span>{/if}
           </span>
         {/snippet}
         <div class="flex w-[200px] flex-col gap-0.5 font-sans text-[12px]">
@@ -348,8 +395,11 @@
     {#if tracks && subTracks.length > 0 && !comparing}
       <Popover label="Subtitles" side="top" align="end">
         {#snippet icon()}
-          <span class={['inline-flex items-center', activeSubId !== null ? 'text-fg' : 'text-dim']}>
-            <Captions size={15} aria-hidden="true" />
+          <span data-cc-trigger data-active={activeSubId !== null ? '' : undefined}
+            class={['inline-flex items-center gap-1', activeSubId !== null ? 'text-fg' : 'text-dim']}>
+            <span data-cc-badge aria-hidden="true"
+              class="box-border inline-flex h-[13px] items-center rounded-[3px] border-[1.5px] border-current px-[2px] font-sans text-[8.5px] leading-none font-bold tracking-[0.02em]">CC</span>
+            {#if activeSub?.short}<span data-track-tag class="font-mono text-[10.5px] leading-none uppercase">{activeSub.short}</span>{/if}
           </span>
         {/snippet}
         <div class="flex w-[210px] flex-col gap-0.5 font-sans text-[12px]">

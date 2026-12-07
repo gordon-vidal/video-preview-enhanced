@@ -1,5 +1,4 @@
 <script lang="ts">
-  import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import type { ClipSurfacePort } from '../lib/clock';
   import type { ClipId } from '../lib/session';
   import type { FolderRailSource } from '../lib/folder';
@@ -9,6 +8,7 @@
   import type { SubtitleControls } from '../lib/subtitles';
   import type { TrackControls } from '../lib/tracks';
   import type { TranscodeControls } from '../lib/transcode';
+  import EdgeRibbon from '../primitives/EdgeRibbon.svelte';
   import OverlayRoot from '../primitives/OverlayRoot.svelte';
   import ComparePanel from './ComparePanel.svelte';
   import FolderRail, { type SidebarToolAction } from './FolderRail.svelte';
@@ -75,7 +75,7 @@
     pointerActive = true;
     wakeSeq += 1;
     const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    nearLeftEdge = event.clientX - box.left < 96;
+    nearLeftEdge = event.clientX - box.left < Math.max(180, box.width * 0.25);
   }
 
   function onShellPointerLeave(): void {
@@ -144,22 +144,14 @@
       <main aria-label="Video" class="relative min-h-0 min-w-0 flex-1">
         <Stage {session} {surfaces} {platform} idle={stageIdle} />
         {#if canSidebar && !railOpen}
-          <button
-            type="button"
-            aria-label="Open tools and folder sidebar"
+          <EdgeRibbon
+            direction="open"
+            label="Open tools and folder sidebar"
             title="Tools & Folder"
+            state={stageIdle ? 'hidden' : nearLeftEdge ? 'near' : 'dim'}
             onclick={() => session.execute({ type: 'toggleRail' })}
-            class={[
-              'vpe-card vpe-focus-ring absolute top-1/2 left-0 z-[6] flex h-[128px] w-[24px] -translate-y-1/2 cursor-pointer items-center justify-center rounded-l-none rounded-r-card border-l-0 p-0 shadow-low transition-[opacity,border-color,color] duration-200 focus-visible:opacity-100',
-              stageIdle
-                ? 'pointer-events-none opacity-0'
-                : nearLeftEdge
-                  ? 'border-bd-active text-fg opacity-100'
-                  : 'text-dim opacity-25 hover:border-bd-active hover:text-fg hover:opacity-100',
-            ]}
-          >
-            <ChevronRight size={16} aria-hidden="true" />
-          </button>
+            class="left-0 z-[6]"
+          />
         {/if}
         <LifecycleOverlay {session} {error} {onAction} />
         <SettingsPanel {session} {subtitles} {transcode} openPage={settingsPage} {barMode} onBarMode={(m) => { barMode = m; }} />

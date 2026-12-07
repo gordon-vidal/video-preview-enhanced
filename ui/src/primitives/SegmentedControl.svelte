@@ -1,6 +1,7 @@
 <script lang="ts" generics="T extends string">
   import { ToggleGroup } from 'bits-ui';
   import { ARROW_KEYS, EDGE_KEYS, keepKeysLocal } from '../lib/keys';
+  import { SEGMENT_BOX, SEGMENT_ITEM } from './segment';
 
   interface Option {
     readonly value: T;
@@ -33,16 +34,15 @@
   bind:value={() => value, pick}
   aria-label={label}
   onkeydown={keepSegmentKeys}
-  class="box-border inline-flex h-[30px] items-stretch gap-px rounded-btn border border-bd-subtle p-px"
+  class={[SEGMENT_BOX, 'items-stretch gap-px p-px']}
 >
   {#each options as option (option.value)}
     <ToggleGroup.Item
       value={option.value}
       disabled={option.disabled}
       class={[
-        'vpe-focus-ring inline-flex min-w-[30px] cursor-pointer appearance-none items-center justify-center rounded-[3px]',
-        'border-0 bg-transparent px-2 py-0',
-        'font-sans text-[12px] text-dim hover:bg-hover hover:text-fg',
+        SEGMENT_ITEM,
+        'bg-transparent text-dim hover:bg-hover hover:text-fg',
         'data-[state=on]:bg-hover data-[state=on]:text-fg disabled:cursor-default disabled:opacity-40',
       ]}
     >

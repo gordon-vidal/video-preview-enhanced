@@ -5,6 +5,7 @@ import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { DesktopInputAdapter } from '../../media/ui/DesktopInputAdapter';
 import { formatClock, formatTimecode } from '../src/lib/clock';
+import type { TrackControls, TracksState } from '../src/lib/tracks';
 import { clockAt, fakeSession, type FakeOptions } from './fixtures/fakeSession';
 import PlayerBarHarness from './fixtures/PlayerBarHarness.svelte';
 
@@ -488,5 +489,184 @@ describe('PlayerBar inside the player keyboard routing', () => {
     expect(dispatched).toEqual([]);
     expect(reachedDocument).toEqual([]);
     await expectMuteStillWorks();
+  });
+});
+
+function fakeTracks(extra: Partial<TracksState> = {}) {
+  const state = signal<TracksState>({
+    audio: [
+      { id: 0, label: 'Japanese', short: 'JA', detail: 'FLAC 2.0' },
+      { id: 1, label: 'English', short: 'EN', detail: 'AAC 5.1' },
+    ],
+    activeAudioId: 0,
+    subtitles: [
+      { id: 'en', label: 'English', short: 'EN' },
+      { id: 'ja', label: 'Japanese', short: 'JA' },
+      { id: 'x', label: 'Commentary' },
+    ],
+    activeSubtitleId: 'en',
+    subtitleDelaySec: 0,
+    ...extra,
+  });
+  const controls: TrackControls = {
+    state,
+    selectAudio(id) { state.value = { ...state.value, activeAudioId: id }; },
+    selectSubtitle(id) { state.value = { ...state.value, activeSubtitleId: id }; },
+    adjustSubtitleDelay() {},
+  };
+  return { controls, state };
+}
+
+async function mountWith(options: FakeOptions, width: 480 | 720 | 1100 = 720, extra: Partial<TracksState> = {}) {
+  const session = fakeSession(options);
+  const clock = signal(clockAt(2.5));
+  const tracks = fakeTracks(extra);
+  const feedback: string[] = [];
+  const screen = await render(PlayerBarHarness, {
+    session, clock, width, tracks: tracks.controls, onFeedback: (label: string) => { feedback.push(label); },
+  });
+  const row = screen.container.querySelector<HTMLElement>('[data-bar-row]')!;
+  return { session, screen, row, tracks, feedback };
+}
+
+const nextFrame = (): Promise<void> => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+
+describe('PlayerBar audio and subtitle buttons', () => {
+  beforeEach(async () => { await page.viewport(1200, 600); });
+  afterEach(async () => { await page.viewport(1024, 768); });
+
+  it('shows the AudioLines waveform with the active language tag', async () => {
+    const { screen, tracks } = await mountWith({ tiles: 1 });
+    const button = screen.getByRole('button', { name: 'Audio track' }).element();
+    expect(button.querySelector('svg.lucide-audio-lines')).not.toBeNull();
+    expect(button.querySelector('svg.lucide-languages')).toBeNull();
+    expect(button.querySelector('[data-track-tag]')?.textContent).toBe('JA');
+    expect(getComputedStyle(button.querySelector('[data-track-tag]')!).textTransform).toBe('uppercase');
+    tracks.controls.selectAudio(1);
+    await tick();
+    expect(button.querySelector('[data-track-tag]')?.textContent).toBe('EN');
+    expect(button.getBoundingClientRect().height).toBe(30);
+  });
+
+  it('shows a bordered CC badge with the active subtitle language, and no tag when off or unnamed', async () => {
+    const { screen, tracks } = await mountWith({ tiles: 1 });
+    const button = screen.getByRole('button', { name: 'Subtitles' }).element();
+    const badge = button.querySelector<HTMLElement>('[data-cc-badge]')!;
+    expect(badge.textContent).toBe('CC');
+    expect(button.querySelector('svg.lucide-captions')).toBeNull();
+    expect(getComputedStyle(badge).borderTopStyle).toBe('solid');
+    expect(parseFloat(getComputedStyle(badge).borderTopWidth)).toBeGreaterThanOrEqual(1);
+    expect(button.querySelector('[data-track-tag]')?.textContent).toBe('EN');
+    const trigger = button.querySelector<HTMLElement>('[data-cc-trigger]')!;
+    const on = getComputedStyle(trigger).color;
+    tracks.controls.selectSubtitle('ja');
+    await tick();
+    expect(button.querySelector('[data-track-tag]')?.textContent).toBe('JA');
+    tracks.controls.selectSubtitle('x');
+    await tick();
+    expect(button.querySelector('[data-track-tag]')).toBeNull();
+    tracks.controls.selectSubtitle(null);
+    await tick();
+    expect(button.querySelector('[data-track-tag]')).toBeNull();
+    expect(getComputedStyle(trigger).color).not.toBe(on);
+    expect(button.getBoundingClientRect().height).toBe(30);
+  });
+
+  it('re-measures when a tag or chip appears, so the row sheds Fullscreen instead of overflowing, and settles', async () => {
+    const { session, screen, row, tracks } = await mountWith({ tiles: 1 }, 480, { activeSubtitleId: null });
+    const bar = screen.container.querySelector<HTMLElement>('[data-player-bar]')!.getBoundingClientRect();
+    const fits = () => [...row.children].every((c) => c.getBoundingClientRect().right <= bar.right + 0.5);
+    await nextFrame();
+    await nextFrame();
+    expect(fits()).toBe(true);
+    expect(row.querySelector('[data-opt="full"]')).not.toBeNull();
+    (window as any).__m = [];
+    tracks.controls.selectSubtitle('en');
+    session.apply({ type: 'setPictureView', view: { mode: 'fit', zoom: 2.5, cx: 0.5, cy: 0.5 } });
+    await tick();
+    await nextFrame();
+    await nextFrame();
+    expect((window as any).__m).toEqual([]);
+    expect(row.querySelector('[data-opt="full"]')).toBeNull();
+    expect(fits()).toBe(true);
+    const shape = () => [...row.children].map((c) => (c as HTMLElement).dataset['opt'] ?? c.getAttribute('aria-label') ?? c.tagName).join(',');
+    const seen = new Set<string>();
+    for (let i = 0; i < 6; i++) {
+      await nextFrame();
+      seen.add(shape());
+    }
+    expect(seen.size).toBe(1);
+  });
+});
+
+describe('PlayerBar re-measure on removal', () => {
+  beforeEach(async () => { await page.viewport(1200, 600); });
+  afterEach(async () => { await page.viewport(1024, 768); });
+
+  it('restores a shed control when a chip or tag disappears from a saturated row', async () => {
+    const { session, screen, row, tracks } = await mountWith({ tiles: 1 }, 480, { activeSubtitleId: null });
+    await nextFrame();
+    await nextFrame();
+    expect(row.querySelector('[data-opt="full"]')).not.toBeNull();
+    tracks.controls.selectSubtitle('en');
+    session.apply({ type: 'setPictureView', view: { mode: 'fit', zoom: 2.5, cx: 0.5, cy: 0.5 } });
+    await tick();
+    await nextFrame();
+    await nextFrame();
+    expect(row.querySelector('[data-opt="full"]')).toBeNull();
+    tracks.controls.selectSubtitle(null);
+    session.apply({ type: 'setPictureView', view: { mode: 'fit', zoom: 1, cx: 0.5, cy: 0.5 } });
+    await tick();
+    for (let i = 0; i < 4; i++) await nextFrame();
+    expect(row.querySelector('[data-opt="full"]')).not.toBeNull();
+    screen.unmount();
+  });
+});
+
+describe('PlayerBar picture chip', () => {
+  beforeEach(async () => { await page.viewport(1200, 600); });
+  afterEach(async () => { await page.viewport(1024, 768); });
+
+  const chip = (row: HTMLElement) => row.querySelector<HTMLButtonElement>('[data-picture-chip]');
+
+  it('stays away in Fit at 100%', async () => {
+    const { row } = await mountWith({ tiles: 1 });
+    expect(chip(row)).toBeNull();
+  });
+
+  it('names a non-Fit picture mode and returns to Fit on click with feedback', async () => {
+    const { session, row, feedback } = await mountWith({ tiles: 1, picture: 'fill' });
+    expect(chip(row)?.textContent?.trim()).toBe('Fill');
+    expect(chip(row)!.getBoundingClientRect().height).toBe(30);
+    chip(row)!.click();
+    expect(session.commands).toEqual([{ type: 'setPicture', mode: 'fit' }]);
+    expect(feedback).toEqual(['Picture: Fit']);
+    await tick();
+    expect(chip(row)).toBeNull();
+  });
+
+  it('shows the zoom level, resets the zoom first and then the mode', async () => {
+    const { session, row, feedback } = await mountWith({ tiles: 1, picture: 'stretch' });
+    session.apply({ type: 'setPictureView', view: { mode: 'stretch', zoom: 2.5, cx: 0.5, cy: 0.5 } });
+    await tick();
+    expect(chip(row)?.textContent?.trim()).toBe('250%');
+    expect(chip(row)!.getAttribute('aria-label')).toBe('Zoom 250% (click to reset zoom)');
+    chip(row)!.click();
+    await tick();
+    expect(session.layout.peek().picture).toMatchObject({ mode: 'stretch', zoom: 1, zoomed: false });
+    expect(chip(row)?.textContent?.trim()).toBe('Stretch');
+    chip(row)!.click();
+    await tick();
+    expect(session.commands).toEqual([{ type: 'resetPicture' }, { type: 'setPicture', mode: 'fit' }]);
+    expect(feedback).toEqual(['Zoom reset · Stretch', 'Picture: Fit']);
+    expect(chip(row)).toBeNull();
+  });
+
+  it('calls Actual 100% and a zoomed Fit by its percentage', async () => {
+    const { session, row } = await mountWith({ tiles: 1, picture: 'actual' });
+    expect(chip(row)?.textContent?.trim()).toBe('100%');
+    session.apply({ type: 'setPictureView', view: { mode: 'fit', zoom: 5, cx: 0.5, cy: 0.5 } });
+    await tick();
+    expect(chip(row)?.textContent?.trim()).toBe('500%');
   });
 });

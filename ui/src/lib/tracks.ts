@@ -12,6 +12,8 @@ export interface AudioTrackItem {
 export interface SubtitleTrackItem {
   readonly id: string | number;
   readonly label: string;
+  /** Short badge for the bar (e.g. "EN", "JA"). */
+  readonly short?: string;
   readonly detail?: string;
 }
 

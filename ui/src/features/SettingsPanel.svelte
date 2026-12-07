@@ -9,10 +9,12 @@
   import { fromSignal } from '../lib/signal.svelte';
   import { SUB_SIZE_MAX, SUB_SIZE_MIN, type SubtitleControls } from '../lib/subtitles';
   import { TRANSCODE_RESOLUTIONS, TRANSCODE_SLIDER_MAX, TRANSCODE_SLIDER_MIN, type TranscodeControls } from '../lib/transcode';
+  import Button from '../primitives/Button.svelte';
   import IconButton from '../primitives/IconButton.svelte';
   import Panel from '../primitives/Panel.svelte';
   import PanelRow from '../primitives/PanelRow.svelte';
   import SegmentedControl from '../primitives/SegmentedControl.svelte';
+  import { SEGMENT_BOX, SEGMENT_ITEM } from '../primitives/segment';
   import Slider from '../primitives/Slider.svelte';
 
   interface Props {
@@ -100,6 +102,14 @@
     { value: 'dock', label: 'Dock' },
     { value: 'float', label: 'Float' },
   ];
+  const DEFAULT_BITRATE_MBPS = 12;
+
+  function commitBitrate(input: HTMLInputElement): void {
+    const raw = Number(input.value);
+    const mbps = !raw || !Number.isFinite(raw) || raw < TRANSCODE_SLIDER_MIN ? 0 : Math.round(raw);
+    input.value = mbps === 0 ? '' : String(mbps);
+    transcode?.setMaxBitrate(mbps);
+  }
   const scopeOptions: readonly { value: 'video' | 'global'; label: string }[] = [
     { value: 'video', label: 'This video' },
     { value: 'global', label: 'Global' },
@@ -114,7 +124,7 @@
       <button
         type="button"
         onclick={() => { page = 'main'; }}
-        class="vpe-focus-ring flex h-[26px] w-full cursor-pointer items-center gap-1 rounded-btn border border-transparent bg-transparent px-1 font-sans text-[12px] font-medium text-fg hover:bg-row-hover"
+        class="vpe-focus-ring flex h-[28px] w-full cursor-pointer items-center gap-1 rounded-btn border-0 bg-transparent px-1 font-sans text-[12px] font-medium text-fg hover:bg-row-hover"
       >
         <ChevronLeft size={14} aria-hidden="true" />
         <span>Resolution</span>
@@ -132,8 +142,8 @@
             aria-checked={active}
             onclick={() => pickResolution(opt.value)}
             class={[
-              'vpe-focus-ring flex h-[26px] w-full cursor-pointer items-center justify-between rounded-btn border border-transparent px-2 font-sans text-[12px] text-fg hover:bg-row-hover',
-              active ? 'bg-hover font-medium' : 'bg-transparent',
+              'vpe-focus-ring flex h-[28px] w-full cursor-pointer items-center justify-between rounded-btn border-0 px-2 font-sans text-[12px] tabular-nums hover:bg-row-hover hover:text-fg',
+              active ? 'bg-hover text-fg' : 'bg-transparent text-dim',
             ]}
           >
             <span>{opt.label}</span>
@@ -169,71 +179,60 @@
         </PanelRow>
         {#if transcode && tc && chrome.current.transcode !== 'off'}
           {@const st = tc.current}
-          <button
-            type="button"
-            onclick={() => { page = 'resolution'; }}
-            class="vpe-focus-ring flex h-[28px] w-full cursor-pointer items-center justify-between rounded-btn border border-transparent bg-transparent px-1 font-sans text-[12px] text-fg hover:bg-row-hover"
-          >
-            <span class="text-dim">Resolution</span>
-            <span class="flex items-center gap-1 font-mono text-[11px] text-fg">
-              <span>{formatRes(st.resolution, st.active ? st.height : undefined)}</span>
+          {@const auto = st.maxBitrateMbps === 0}
+          <PanelRow label="Resolution">
+            <button
+              type="button"
+              data-transcode-resolution
+              aria-label="Resolution: {formatRes(st.resolution, st.active ? st.height : undefined)}"
+              onclick={() => { page = 'resolution'; }}
+              class={[SEGMENT_BOX, 'vpe-focus-ring cursor-pointer items-center gap-1 bg-transparent px-2 text-fg hover:bg-hover']}
+            >
+              <span class="tabular-nums">{formatRes(st.resolution, st.active ? st.height : undefined)}</span>
               <ChevronRight size={13} class="text-dim" aria-hidden="true" />
-            </span>
-          </button>
-          <div class="flex flex-col gap-1 px-1 py-0.5">
-            <div class="flex items-center justify-between text-[11px]">
-              <span class="text-dim">Max bitrate</span>
-              <span class="font-mono text-[10px] text-dim">Global</span>
-            </div>
-            <div class="flex items-center gap-1.5">
-              <button
-                type="button"
-                aria-pressed={st.maxBitrateMbps === 0}
-                onclick={() => transcode.setMaxBitrate(st.maxBitrateMbps === 0 ? 12 : 0)}
-                class={[
-                  'vpe-focus-ring h-[24px] shrink-0 cursor-pointer rounded-btn border px-2 font-sans text-[11px]',
-                  st.maxBitrateMbps === 0 ? 'border-focus bg-hover font-medium text-fg' : 'border-bd-subtle bg-fill-subtle text-dim hover:bg-hover hover:text-fg',
-                ]}
-              >
-                Auto
-              </button>
+            </button>
+          </PanelRow>
+          <div data-transcode-bitrate class="flex min-w-0 shrink-0 flex-col">
+            <PanelRow label="Max bitrate">
+              <div role="group" aria-label="Max bitrate" title="Applies to all videos" class={[SEGMENT_BOX, 'items-center gap-px bg-transparent p-px']}>
+                <button
+                  type="button"
+                  aria-pressed={auto}
+                  onclick={() => transcode.setMaxBitrate(auto ? DEFAULT_BITRATE_MBPS : 0)}
+                  class={[SEGMENT_ITEM, 'h-full', auto ? 'bg-hover text-fg' : 'bg-transparent text-dim hover:bg-hover hover:text-fg']}
+                >
+                  Auto
+                </button>
+                <label class="inline-flex items-center gap-1 rounded-[3px] pr-2 pl-1 text-dim focus-within:text-fg">
+                  <input
+                    type="number"
+                    aria-label="Max bitrate value"
+                    min={TRANSCODE_SLIDER_MIN}
+                    step={1}
+                    value={st.maxBitrateMbps || ''}
+                    placeholder="–"
+                    onchange={(e) => commitBitrate(e.currentTarget)}
+                    class="vpe-focus-ring h-full w-[4ch] appearance-none rounded-[3px] border-0 bg-transparent p-0 text-right font-sans text-[12px] text-fg tabular-nums outline-none [appearance:textfield] placeholder:text-dim [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                  />
+                  <span>Mb/s</span>
+                </label>
+              </div>
+            </PanelRow>
+            <div class={['flex h-[20px] items-center', auto && 'opacity-60']}>
               <Slider
                 label="Max bitrate Mb/s"
                 min={TRANSCODE_SLIDER_MIN}
                 max={TRANSCODE_SLIDER_MAX}
                 step={1}
-                value={Math.min(TRANSCODE_SLIDER_MAX, st.maxBitrateMbps || 12)}
+                value={Math.min(TRANSCODE_SLIDER_MAX, st.maxBitrateMbps || DEFAULT_BITRATE_MBPS)}
                 onChange={(v) => transcode.setMaxBitrate(v)}
               />
-              <div class="flex shrink-0 items-center gap-0.5">
-                <input
-                  type="number"
-                  aria-label="Max bitrate value"
-                  min={TRANSCODE_SLIDER_MIN}
-                  step={1}
-                  value={st.maxBitrateMbps || ''}
-                  placeholder="Auto"
-                  onchange={(e) => {
-                    const raw = Number(e.currentTarget.value);
-                    if (!raw || !Number.isFinite(raw) || raw < TRANSCODE_SLIDER_MIN) transcode.setMaxBitrate(0);
-                    else transcode.setMaxBitrate(Math.round(raw));
-                  }}
-                  class="vpe-focus-ring h-[24px] w-[46px] rounded-btn border border-(--vpe-input-border) bg-(--vpe-input-bg) px-1 text-right font-mono text-[11px] text-(--vpe-input-fg) tabular-nums outline-none"
-                />
-                <span class="font-mono text-[10px] text-dim">Mb/s</span>
-              </div>
             </div>
           </div>
           {#if st.active}
-            <div class="mt-0.5 flex items-center justify-between gap-2 rounded-btn border border-bd-subtle bg-fill-subtle px-2 py-1.5 text-[11px]">
-              <span class="min-w-0 truncate font-mono text-dim" title={st.pipeline}>{st.pipeline || 'Transcoding active'}</span>
-              <button
-                type="button"
-                onclick={() => transcode.useOriginal()}
-                class="vpe-focus-ring shrink-0 cursor-pointer rounded-btn border border-bd-subtle bg-transparent px-2 py-0.5 font-sans text-[11px] text-fg hover:bg-hover"
-              >
-                Use original
-              </button>
+            <div data-transcode-active class="flex min-h-[30px] min-w-0 shrink-0 items-center justify-between gap-3">
+              <span class="min-w-0 truncate text-dim" title={st.pipeline}>{st.pipeline || 'Transcoding active'}</span>
+              <Button onclick={() => transcode.useOriginal()}>Use original</Button>
             </div>
           {/if}
         {/if}

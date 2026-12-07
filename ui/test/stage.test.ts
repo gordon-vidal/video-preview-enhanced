@@ -661,7 +661,7 @@ describe('Compare tile drag', () => {
   };
   const fire = (el: Element, type: string, x: number, y: number, pointerId = 1): void => {
     el.dispatchEvent(new PointerEvent(type, {
-      clientX: x, clientY: y, button: 0, pointerId, pointerType: 'mouse', isPrimary: true, bubbles: true, cancelable: true,
+      clientX: x, clientY: y, button: 0, buttons: type === 'pointerup' ? 0 : 1, pointerId, pointerType: 'mouse', isPrimary: true, bubbles: true, cancelable: true,
     }));
   };
   const tile = (stage: HTMLElement, id: string) => stage.querySelector<HTMLElement>(`[data-tile="${id}"]`)!;
@@ -763,7 +763,7 @@ describe('Lockstep zoom and pan', () => {
 
     session.commands.length = 0;
     const fire = (el: Element, type: string, x: number, y: number) => el.dispatchEvent(new PointerEvent(type, {
-      clientX: x, clientY: y, button: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true, bubbles: true, cancelable: true,
+      clientX: x, clientY: y, button: 0, buttons: type === 'pointerup' ? 0 : 1, pointerId: 1, pointerType: 'mouse', isPrimary: true, bubbles: true, cancelable: true,
     }));
     fire(b, 'pointerdown', at.x, at.y);
     fire(stage, 'pointermove', at.x + 10, at.y);
@@ -773,6 +773,81 @@ describe('Lockstep zoom and pan', () => {
     const pans = session.commands.filter((c) => c.type === 'panBy');
     expect(pans).toEqual<SessionCommand[]>([{ type: 'panBy', dx: 10, dy: 0 }, { type: 'panBy', dx: 10, dy: 5 }]);
     expect(session.commands.filter((c) => c.type === 'togglePlay' || c.type === 'moveTile')).toEqual([]);
+  });
+});
+
+describe('Zoom cursor parity', () => {
+  const fire = (el: Element, type: string, x: number, y: number) => el.dispatchEvent(new PointerEvent(type, {
+    clientX: x, clientY: y, button: 0, buttons: type === 'pointerup' ? 0 : 1, pointerId: 7, pointerType: 'mouse', isPrimary: true, bubbles: true, cancelable: true,
+  }));
+  const cursorOf = (stage: HTMLElement, clipId: string): string =>
+    getComputedStyle(stage.querySelector<HTMLElement>(`[data-tile="${clipId}"]`)!).cursor;
+
+  it.each([
+    ['a single video', { tiles: 1 }],
+    ['Split Wipe', { tiles: 2, layout: 'split' }],
+    ['Grid', { tiles: 2, layout: 'grid' }],
+    ['Spotlight', { tiles: 3, layout: 'spotlight' }],
+  ] as const)('shows grab while zoomed and grabbing while panning in %s', async (_, options) => {
+    const { session, stage } = await mountStage(options);
+    const idle = cursorOf(stage, 'clip-0');
+    expect(idle).not.toBe('grab');
+    const slot = slotOf(stage, 'clip-0');
+    const box = slot.getBoundingClientRect();
+    const at = { x: box.left + box.width / 4, y: box.top + box.height / 2 };
+    slot.dispatchEvent(new WheelEvent('wheel', { deltaY: -300, ctrlKey: true, clientX: at.x, clientY: at.y, bubbles: true, cancelable: true }));
+    await tick();
+    expect(session.layout.peek().picture.zoomed).toBe(true);
+    expect(stage.dataset['zoomed']).toBe('');
+    expect(cursorOf(stage, 'clip-0')).toBe('grab');
+    fire(slot, 'pointerdown', at.x, at.y);
+    await tick();
+    expect(cursorOf(stage, 'clip-0')).toBe('grabbing');
+    fire(stage, 'pointermove', at.x + 12, at.y);
+    await tick();
+    expect(cursorOf(stage, 'clip-0')).toBe('grabbing');
+    expect(session.commands.filter((c) => c.type === 'panBy')).toEqual<SessionCommand[]>([{ type: 'panBy', dx: 12, dy: 0 }]);
+    fire(stage, 'pointerup', at.x + 12, at.y);
+    await tick();
+    expect(cursorOf(stage, 'clip-0')).toBe('grab');
+    session.execute({ type: 'resetPicture' });
+    await tick();
+    expect(cursorOf(stage, 'clip-0')).toBe(idle);
+  });
+
+  it('drops the grabbing cursor when the button is already up on the next move, even before the pan threshold', async () => {
+    const { session, stage } = await mountStage({ tiles: 1 });
+    const slot = slotOf(stage, 'clip-0');
+    const box = slot.getBoundingClientRect();
+    const at = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    slot.dispatchEvent(new WheelEvent('wheel', { deltaY: -300, ctrlKey: true, clientX: at.x, clientY: at.y, bubbles: true, cancelable: true }));
+    await tick();
+    fire(slot, 'pointerdown', at.x, at.y);
+    await tick();
+    expect(cursorOf(stage, 'clip-0')).toBe('grabbing');
+    stage.dispatchEvent(new PointerEvent('pointermove', {
+      clientX: at.x + 1, clientY: at.y, buttons: 0, pointerId: 7, pointerType: 'mouse', isPrimary: true, bubbles: true,
+    }));
+    await tick();
+    expect(cursorOf(stage, 'clip-0')).toBe('grab');
+    expect(session.commands.filter((c) => c.type === 'panBy')).toEqual([]);
+  });
+
+  it('drops the grabbing cursor on Escape mid-pan', async () => {
+    const { session, stage } = await mountStage({ tiles: 1 });
+    const slot = slotOf(stage, 'clip-0');
+    const box = slot.getBoundingClientRect();
+    const at = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    slot.dispatchEvent(new WheelEvent('wheel', { deltaY: -300, metaKey: true, clientX: at.x, clientY: at.y, bubbles: true, cancelable: true }));
+    await tick();
+    expect(session.layout.peek().picture.zoomed).toBe(true);
+    fire(slot, 'pointerdown', at.x, at.y);
+    fire(stage, 'pointermove', at.x + 12, at.y);
+    await tick();
+    expect(cursorOf(stage, 'clip-0')).toBe('grabbing');
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await tick();
+    expect(cursorOf(stage, 'clip-0')).toBe('grab');
   });
 });
 

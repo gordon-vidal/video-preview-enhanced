@@ -479,6 +479,7 @@
 
   let tileDrag = $state<TileDrag | null>(null);
   let pan: Pan | null = null;
+  let panning = $state(false);
   let swallowClick = false;
   const lifted = $derived(tileDrag?.lifted ? tileDrag.clipId : null);
   const dropTarget = $derived(tileDrag?.lifted ? tileDrag.target : null);
@@ -562,6 +563,7 @@
       const panned = pan;
       tileDrag = null;
       pan = null;
+      panning = false;
       window.removeEventListener('keydown', onKey, true);
       if (panned) {
         release(panned.pointerId);
@@ -600,6 +602,7 @@
       swallowClick = false;
       if (zoomed) {
         pan = { pointerId: event.pointerId, clipId, x: event.clientX, y: event.clientY, lastX: event.clientX, lastY: event.clientY, moved: false };
+        panning = true;
         return;
       }
       if (kind !== 'grid' && kind !== 'spotlight') return;
@@ -615,6 +618,10 @@
       };
     };
     const move = (event: PointerEvent): void => {
+      if (event.type === 'pointermove' && event.buttons === 0 && (pan || tileDrag)) {
+        end(false);
+        return;
+      }
       const p = pan;
       if (p && event.pointerId === p.pointerId) {
         if (!p.moved) {
@@ -716,7 +723,7 @@
       class={[
         'group/tile relative min-h-0 min-w-0',
         isHeld ? 'overflow-visible' : 'overflow-hidden',
-        comparing && kind !== 'split' && (lifted ? 'cursor-grabbing' : zoomed ? 'cursor-grab' : 'cursor-pointer'),
+        lifted || panning ? 'cursor-grabbing' : zoomed ? 'cursor-grab' : comparing && kind !== 'split' && 'cursor-pointer',
         tileClass(tile, i),
       ]}>
       {#if isHeld && !(kind === 'spotlight' && dropTarget === heroId)}
