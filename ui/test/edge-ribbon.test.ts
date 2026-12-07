@@ -93,24 +93,23 @@ describe('Sidebar edge ribbon', () => {
     expect(open.getAttribute('aria-label')).toBe('Open tools and folder sidebar');
   });
 
-  it('opens the sidebar and the collapse ribbon sits at the exact same height and centre', async () => {
-    const { session, shell, ribbon } = await mountShell();
+  it('opens the sidebar, hides the protruding ribbon so nothing overlaps the stage, and closes via the enlarged header button', async () => {
+    const { session, shell, ribbon, screen } = await mountShell();
     const box = shell.getBoundingClientRect();
     move(shell, box.right - 20, box.top + 200);
     await tick();
-    const closed = ribbon('open')!.getBoundingClientRect();
     ribbon('open')!.click();
     expect(session.commands).toEqual([{ type: 'toggleRail' }]);
     await tick();
     expect(ribbon('open')).toBeNull();
-    const collapse = ribbon('close')!;
-    const rail = document.querySelector<HTMLElement>('[data-folder-rail]')!.getBoundingClientRect();
-    const opened = collapse.getBoundingClientRect();
-    expect(opened.top).toBeCloseTo(closed.top, 0);
-    expect(opened.height).toBeCloseTo(closed.height, 0);
-    expect(Math.abs(opened.right - rail.left)).toBeLessThanOrEqual(1);
-    expect(collapse.dataset['ribbonSide']).toBe('right');
-    collapse.click();
+    expect(ribbon('close')).toBeNull();
+    const closeBtn = screen.container.querySelector<HTMLElement>('[data-folder-rail] button[aria-label="Close folder"]')!;
+    const closeBox = closeBtn.getBoundingClientRect();
+    expect(closeBox.width).toBeGreaterThanOrEqual(28);
+    expect(closeBox.height).toBeGreaterThanOrEqual(28);
+    const closeIcon = closeBtn.querySelector('svg')!.getBoundingClientRect();
+    expect(closeIcon.width).toBeCloseTo(18, 0);
+    closeBtn.click();
     expect(session.commands).toEqual([{ type: 'toggleRail' }, { type: 'toggleRail' }]);
   });
 
@@ -126,16 +125,15 @@ describe('Sidebar edge ribbon', () => {
     expect(rail().hasAttribute('data-overlay')).toBe(false);
     expect(rail().getBoundingClientRect().left).toBeCloseTo(main.getBoundingClientRect().right, 0);
     expect(getComputedStyle(rail()).borderLeftWidth).toBe('1px');
+    expect(ribbon('close')).toBeNull();
 
     await screen.getByRole('button', { name: 'Move sidebar to the left' }).click();
     await tick();
     expect(rail().dataset['railSide']).toBe('left');
     expect(rail().getBoundingClientRect().right).toBeCloseTo(main.getBoundingClientRect().left, 0);
     expect(getComputedStyle(rail()).borderRightWidth).toBe('1px');
-    const collapse = ribbon('close')!;
-    expect(collapse.dataset['ribbonSide']).toBe('left');
-    expect(Math.abs(collapse.getBoundingClientRect().left - rail().getBoundingClientRect().right)).toBeLessThanOrEqual(1);
-    collapse.click();
+    expect(ribbon('close')).toBeNull();
+    await screen.getByRole('button', { name: 'Close folder' }).click();
     await tick();
 
     const open = ribbon('open')!;

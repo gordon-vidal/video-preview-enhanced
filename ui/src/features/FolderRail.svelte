@@ -34,7 +34,6 @@
   import { keepKeysLocal } from '../lib/keys';
   import type { FolderRailRow, ISessionController } from '../lib/session';
   import { fromSignal } from '../lib/signal.svelte';
-  import EdgeRibbon from '../primitives/EdgeRibbon.svelte';
   import IconButton from '../primitives/IconButton.svelte';
   import SegmentedControl from '../primitives/SegmentedControl.svelte';
   import InspectSection from './inspect/InspectSection.svelte';
@@ -381,7 +380,7 @@
       overlay ? ['absolute inset-y-0 z-rail shadow-high', side === 'right' ? 'right-0' : 'left-0'] : 'relative',
     ]}
   >
-    <header class="flex h-[30px] min-w-0 shrink-0 items-center justify-between gap-1 border-b border-sep pb-1">
+    <header class="flex h-[32px] min-w-0 shrink-0 items-center justify-between gap-1 border-b border-sep pb-1">
       {#if showTools}
         <div role="tablist" aria-label="Sidebar sections" class="flex min-w-0 items-center gap-1">
           <button
@@ -440,8 +439,14 @@
             {#if grid}<List size={14} />{:else}<LayoutGrid size={14} />{/if}
           </IconButton>
         {/if}
-        <IconButton size="sm" label="Close folder" onclick={() => session.execute({ type: 'toggleRail' })}>
-          <X size={14} />
+        <IconButton
+          size="md"
+          label="Close folder"
+          title="Close sidebar"
+          class="h-[28px] min-w-[28px] bg-hover/35 px-1 text-fg hover:bg-hover [&_svg]:size-[18px]"
+          onclick={() => session.execute({ type: 'toggleRail' })}
+        >
+          <X size={18} strokeWidth={2.25} />
         </IconButton>
       </div>
     </header>
@@ -793,10 +798,6 @@
       {/each}
     </div>
     </div>
-    {#if showTools}
-      <EdgeRibbon direction="close" {side} label="Collapse sidebar" onclick={() => session.execute({ type: 'toggleRail' })}
-        class={[side === 'right' ? 'right-full' : 'left-full', 'z-rail-tab'].join(' ')} />
-    {/if}
     <!-- A focusable separator is a widget (WAI-ARIA window splitter); Svelte's a11y table does not know that. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
     <div
