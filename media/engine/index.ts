@@ -12,3 +12,12 @@ export type {
   FrameLike, FrameStorePolicy, FrameStoreStats, FrameTier, InvalidateReason, SpillCopyFn, StoredFrame, TimerClock,
   TimerId, YuvBacking,
 } from './types';
+export { FRAME_HEADER, FRAME_MAGIC, FrameStream, openFrameStream, parseFrameHead } from './frame-stream';
+export type {
+  AbortControllerLike, AbortSignalLike, ByobReaderLike, ByobReadResult, FetchLike, FrameRecordHead, FrameStreamHandle,
+  FrameStreamOptions, ResponseLike, WebSocketLike,
+} from './frame-stream';
+export { NullVideoSink, PresentedEmitter, RendererVideoSink } from './video-sink';
+export type {
+  PictureQuality, PresentationMeta, PresentationReceipt, PresentedListener, RendererLike, VideoSink, YuvFrame,
+} from './video-sink';

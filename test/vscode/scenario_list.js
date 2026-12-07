@@ -15,7 +15,7 @@ const RAIL = ['media/ui/FolderRailView.ts', 'media/ui/FolderRailList.tsx', 'medi
 const ENGINE_CORE = [
   'media/engine.js', 'media/codec-utils.js', 'media/decoder-boot.js', 'media/platform', 'media/dist/platform-core.js', 'media/engine', 'media/dist/engine-core.js', 'media/gl-renderer.js',
 ];
-const ENGINE = [...ENGINE_CORE, 'media/decoder-worker.js', 'media/pool.js', 'media/libav-vpe', 'media/membudget.js', 'media/timestretch.js', 'media/framestream.js', 'media/hdr.js'];
+const ENGINE = [...ENGINE_CORE, 'media/decoder-worker.js', 'media/pool.js', 'media/libav-vpe', 'media/membudget.js', 'media/timestretch.js', 'media/hdr.js'];
 const HOST = ['src/extension.js', ...UNIFIED_SRC, 'src/decide.js', 'src/avi.js', 'src/rotation.js'];
 const NATIVE = ['src/native.js', 'src/nativepts.js', 'src/frameserver.js', 'src/ffmpeg.js', 'src/process-runner.js', 'src/probe.js', 'src/hwaccel.js', 'src/hardware.js', 'src/localff.js', 'src/thumbhost.js'];
 const COMPARE = [
@@ -149,7 +149,7 @@ module.exports = [
   {
     name: 'native',
     journey: 'With ffmpeg: native decoding plays, frames sized to the picture and grown on resize / zoom, the message fallback, About this video',
-    sources: [...NATIVE, 'src/decide.js', 'src/extension.js', 'media/framestream.js', ...ENGINE_CORE, ...UNIFIED_MEDIA, 'media/frame-player.js'],
+    sources: [...NATIVE, 'src/decide.js', 'src/extension.js', ...ENGINE_CORE, ...UNIFIED_MEDIA, 'media/frame-player.js'],
     steps: [
       { case: 'open-native' }, { case: 'native-transfer' }, { case: 'native-transfer-resize' }, { case: 'native-transfer-fallback' }, { case: 'ui_info_native' },
     ],

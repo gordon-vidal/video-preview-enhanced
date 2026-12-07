@@ -118,7 +118,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /**
  * Opens `file` in a fresh LibavPlayer. Resolves when the first frame is on the (stub) canvas.
- * o: { ffmpeg, pool = true, loop = false, timeout = 30000, waitRate = true, log, virtualClock = false, onRead }
+ * o: { ffmpeg, pool = true, loop = false, timeout = 30000, waitRate = true, log, virtualClock = false, onRead, videoSink }
  * virtualClock: after the open, performance.now(), the AudioContext clock and player.tick() follow P.clock only
  * (P.clock.advance(ms)), so playback runs on deterministic time instead of the wall clock (continuity_fuzz.js).
  */
@@ -162,7 +162,8 @@ async function open(file, o = {}) {
     onTracks: () => {},
     onEnded: (p, info) => { if (P.onEnded) P.onEnded(info); },
   });
-  P.player = new engine.LibavPlayer({ size }, { workerUrl: 'decoder-worker.js', loader: 'libav.js', variant: 'vpe', whenSlow: 'every', mem: o.mem });
+  P.player = new engine.LibavPlayer({ size }, { workerUrl: 'decoder-worker.js', loader: 'libav.js', variant: 'vpe', whenSlow: 'every', mem: o.mem },
+    o.videoSink ? { videoSink: o.videoSink } : undefined);
   P.player.setLoop && P.player.setLoop(!!o.loop);
   if ('loop' in P.player) P.player.loop = !!o.loop;
   const tick = setInterval(() => {
@@ -196,7 +197,8 @@ async function open(file, o = {}) {
     if (!(await P.until(() => ready, 'open', timeout))) {
       throw new Error(`${P.name}: not ready in ${timeout / 1000} s`);
     }
-    if (!(await P.until(() => p.shownT !== null && P.shown, 'first frame', timeout))) {
+    // An injected sink gets the pictures instead of the (stub) canvas.
+    if (!(await P.until(() => p.shownT !== null && (P.shown || o.videoSink), 'first frame', timeout))) {
       throw new Error(`${P.name}: no first frame`);
     }
     // Files whose container states no rate get it from the first 24-40 timestamps (engine.js trackTs).

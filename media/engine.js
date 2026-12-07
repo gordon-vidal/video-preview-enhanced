@@ -1,4 +1,4 @@
-/* global VpeCodecUtils, VpeDecoderBoot, ThumbService, FrameStream, VpeHdr, VpePlatform, VpeGlRenderer, VpeEngine */
+/* global VpeCodecUtils, VpeDecoderBoot, ThumbService, VpeHdr, VpePlatform, VpeGlRenderer, VpeEngine */
 // @ts-check
 'use strict';
 
@@ -11,7 +11,7 @@ const { memFor, pictureArea, startupTimeline, mark } = VpeDecoderBoot;
 
 // eslint-disable-next-line no-unused-vars
 function createEngine(env) {
-  const { FrameStore, frameBytes, resolveFrameBudget } = VpeEngine;
+  const { FrameStore, FrameStream, RendererVideoSink, frameBytes, resolveFrameBudget } = VpeEngine;
   // The host belongs to whoever made it: a player closes only what it opened.
   const { host, canvas, log, showMessage, getState, setMuteUi, toast } = env;
   /** @type {any} */
@@ -80,7 +80,8 @@ function createEngine(env) {
   const REMOTE_STEP_MAX_MS = 1000;
   const wcFailed = new Set();
   class LibavPlayer {
-    constructor(meta, cfg) {
+    /** @param {any} meta @param {any} cfg @param {{ videoSink?: any }} [opts] videoSink: where pictures go instead of the canvas. */
+    constructor(meta, cfg, opts = {}) {
       this.meta = meta;
       this.cfg = cfg;
       if (cfg.videoOnly) this.slowWarned = true;
@@ -116,6 +117,11 @@ function createEngine(env) {
       this.gl.onUploaded = (buf) => {
         if (this.worker && buf.byteLength && !this.loopCache?.buffers.has(buf) && !this.holdsBuffer(buf)) this.worker.postMessage({ type: 'recycle', bufs: [buf] }, [buf]);
       };
+      this.rotation = [90, 180, 270].includes(cfg.rotation) ? cfg.rotation : 0;
+      // An injected sink gets every picture instead of the renderer, so the renderer hands no planes back to recycle.
+      this.sinkInjected = !!opts.videoSink;
+      this.sink = opts.videoSink || null;
+      if (this.sinkInjected) this.sink.setRotation?.(this.rotation);
       this.ac = null;
       this.gain = null;
       this.rate = 1;
@@ -282,7 +288,7 @@ function createEngine(env) {
         this.nativeColour = v ? { space: taggedMatrix(v.colorSpace) || matrixBySize(v.sourceWidth, v.sourceHeight), trc: v.colorTrc, prim: v.colorPrimaries } : {};
         // HDR: 10-bit samples in 16-bit words.
         if (v && v.depth > 8) this.nativeColour.depth = v.depth;
-        this.gl.hdrPeak = (v && v.hdrPeak) || 0;
+        this.setHdrPeak((v && v.hdrPeak) || 0);
         this.setupHdr(v);
         this.updateNativeSize();
         if (v && v.fps) { this.fps = v.fps; this.n = info.duration > 0 ? Math.max(1, Math.round(info.duration * v.fps)) : 0; this.meta.fps = v.fps; this.meta.frames = this.n; this.tsSeen = new Array(40); env.onMeta(this); }
@@ -300,7 +306,7 @@ function createEngine(env) {
         if (v.codec === 'h264') conf = h264Config(v);
         else if (v.codec === 'vp8') conf = { codec: 'vp8', codedWidth: v.width, codedHeight: v.height };
         // WebCodecs frames in WebGL stay PQ/HLG in BT.2020, not tone-mapped (Edge 2026-11): HDR goes to software.
-        this.gl.hdrPeak = v.hdrPeak || 0;
+        this.setHdrPeak(v.hdrPeak || 0);
         this.wcInfo = conf ? { codec: conf.codec } : null;
         if (conf && (v.colorTrc === 16 || v.colorTrc === 18)) { this.wcInfo.skipped = 'HDR, exact tone mapping'; conf = null; log('HDR video: decoded in software for tone mapping'); }
         this.setupHdr(v);
@@ -1638,9 +1644,8 @@ function createEngine(env) {
           gen: this.gen, quality: 'full', width: show.vf ? show.vf.displayWidth : show.yuv.width,
           height: show.vf ? show.vf.displayHeight : show.yuv.height };
         if (show.vf) {
-          this.gl.drawFrame(show.vf);
-          show.vf.close();
-        } else this.gl.drawYuv(show.yuv);
+          try { this.present(show.vf, null, picture); } finally { show.vf.close(); }
+        } else this.present(null, show.yuv, picture);
         this.captureThumb(show.t);
         this.shownT = show.t;
         this.shownStale = false;
@@ -2076,9 +2081,10 @@ function createEngine(env) {
       try {
         // The renderer sizes its canvas by the frame's display size, which is the stream's.
         big = r.w > 0 && r.h > 0 ? new VideoFrame(vf, { displayWidth: r.w, displayHeight: r.h }) : null;
-        this.gl.drawFrame(big || vf);
-        this.ports().emit('picture', { pts: r.t, frame: this.frameAt(r.t), gen: this.gen, quality: 'quick',
-          width: r.w || vf.displayWidth, height: r.h || vf.displayHeight });
+        const picture = { pts: r.t, frame: this.frameAt(r.t), gen: this.gen, quality: 'quick',
+          width: r.w || vf.displayWidth, height: r.h || vf.displayHeight };
+        this.present(big || vf, null, picture);
+        this.ports().emit('picture', picture);
       } catch (e) {
         st.failed++;
         log(`quick picture: draw failed (${e && e.message || e})`);
@@ -2133,10 +2139,11 @@ function createEngine(env) {
       try {
         // Tests tell the thumbnail and the stats apart by req and gen.
         if (this.cfg.debug || env.debug) this.sharpThumb = { ...sharpThumb(vf, r.t), req: r.id, gen: r.gen };
-        this.gl.drawFrame(vf);
+        const picture = { pts: r.t, frame: this.frameAt(r.t), gen: this.gen, quality: 'sharp', replaces: r.t,
+          width: vf.displayWidth, height: vf.displayHeight };
+        this.present(vf, null, picture);
         this.captureThumb(r.t);
-        this.ports().emit('picture', { pts: r.t, frame: this.frameAt(r.t), gen: this.gen, quality: 'sharp', replaces: r.t,
-          width: vf.displayWidth, height: vf.displayHeight });
+        this.ports().emit('picture', picture);
       } finally { vf.close(); }
       const now = performance.now();
       const st = this.sharpStats;
@@ -2376,6 +2383,29 @@ function createEngine(env) {
       fr.prevT = linked ? run.t : undefined;
       if (!run || run.gen !== this.gen || run.t < fr.t) this.decodeRun = { gen: this.gen, t: fr.t };
       else this.decodeRun = null;
+    }
+
+    /** Puts one picture on the sink; the caller still owns (and closes) a VideoFrame. */
+    present(vf, yuv, picture) {
+      const meta = { pts: picture.pts, srcPts: Number.isFinite(picture.srcPts) ? picture.srcPts : null,
+        frame: Number.isFinite(picture.frame) ? picture.frame : null, width: picture.width, height: picture.height,
+        rotation: this.rotation || 0, quality: picture.quality };
+      const sink = this.videoSink();
+      return vf ? sink.presentVideoFrame(vf, meta) : sink.presentYuv(yuv, meta);
+    }
+
+    /** The injected sink, or one drawing through this.gl (made on first use). */
+    videoSink() {
+      if (!this.sink) this.sink = new RendererVideoSink(this.gl, (e) => log(`picture listener failed: ${e && e.message || e}`));
+      return this.sink;
+    }
+
+    /** Every picture put on screen, as a receipt: scopes, the inspector and annotations each subscribe. */
+    onPresented(listener) { return this.videoSink().onPresented(listener); }
+
+    setHdrPeak(nits) {
+      this.gl.hdrPeak = nits;
+      if (this.sinkInjected) this.sink.setHdrPeak?.(nits);
     }
 
     // The renderer hands back the previous upload's planes: a picture kept for steps back, or queued again, still needs them.
@@ -2838,6 +2868,7 @@ function createEngine(env) {
       this.queue = [];
       this.releaseHold();
       for (const d of [this.vdec, this.adec]) if (d && d.state !== 'closed') { try { d.close(); } catch {} }
+      this.sink?.dispose();
       this.gl?.dispose?.();
       this.revokeBlobs();
     }

@@ -20,13 +20,13 @@ async function droppedStream(outstandingSeek) {
   const children = [];
   const messages = [];
   const raw = [];
-  const ctx = { performance, FrameStream: { open(opts) { callbacks = opts; return { close: noop }; } } };
+  const ctx = { performance };
   ctx.VpePlatform = require('../../media/dist/platform-core');
   ctx.VpeGlRenderer = require('../../media/gl-renderer');
   ctx.VpePlayback = require('../../media/dist/playback-core');
   ctx.VpeCodecUtils = require('../../media/codec-utils');
   ctx.VpeDecoderBoot = require('../../media/decoder-boot');
-  ctx.VpeEngine = require('../../media/dist/engine-core');
+  ctx.VpeEngine = { ...require('../../media/dist/engine-core'), FrameStream: { open(opts) { callbacks = opts; return { close: noop }; } } };
   const engine = vm.runInNewContext(`${fs.readFileSync(path.join(__dirname, '../../media/engine.js'), 'utf8')}\ncreateEngine`, ctx);
   const player = Object.assign(Object.create(engine({ log: noop, onMeta: noop }).LibavPlayer.prototype), {
     info: { video: { ...probed.video, sourceWidth: 3840, sourceHeight: 2160 } },
