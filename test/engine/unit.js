@@ -89,7 +89,7 @@ test('remote playback holds through loading and seeking and never rewinds during
   }
   assert.ok(p.waitPic, 'the blackout reached the starvation path');
   assert.ok(previous <= p.shownT + 0.15 + 1e-6, 'playhead stayed near the frozen picture');
-  p.addFrame(frame(1.133));
+  for (let i = 4; i <= 20; i++) p.addFrame(frame(1 + i / 30));
   p.tick();
   assert.ok(p.shownT > 1 && p.now() >= previous, 'picture and clock resume together');
 
@@ -2150,6 +2150,51 @@ test('Compare: a follower sound tile stops its sound while the clock tile holds,
   assert.ok(src && p.sources.has(src), 'sound again');
   const heard = chunk.t + src.started.offset + ac.currentTime - src.started.when;
   assert.ok(Math.abs(heard - 1.062) < 0.02, `sound at ${heard.toFixed(3)} s, picture at 1.062 s`);
+});
+
+test('remote rebuffer: the hold lasts until a watermark of picture is queued; the end, a full queue or a time limit end it', () => {
+  const starved = (extra = {}) => {
+    ctx.perfNow = 0;
+    const p = player({ remoteStream: true, amode: 'none', pump: noop, sampleRemoteLink: noop, ...extra });
+    p.play();
+    for (let i = 0; i <= 30; i++) { p.addFrame(frame(i / 30)); ctx.perfNow = i * 1000 / 30; p.tick(); }
+    for (ctx.perfNow = 1100; ctx.perfNow <= 1600; ctx.perfNow += 10) p.tick();
+    assert.ok(p.waitPic, 'the stream ran dry');
+    return p;
+  };
+  const step = (p, ms = 10) => { ctx.perfNow += ms; p.tick(); };
+
+  const p = starved();
+  const held = p.now();
+  for (let i = 1; i <= 8; i++) { p.addFrame(frame(1 + i / 30)); step(p); }
+  assert.ok(p.waitPic, 'the first frames back do not end the hold (no bounce)');
+  assert.strictEqual(p.now(), held, 'the clock stays while it holds');
+  for (let i = 9; i <= 20; i++) p.addFrame(frame(1 + i / 30));
+  step(p);
+  assert.ok(!p.waitPic, 'a watermark of queued picture ends the hold');
+  step(p, 100);
+  assert.ok(p.now() > held, 'and the clock runs again');
+
+  const e = starved();
+  e.addFrame(frame(1 + 5 / 30));
+  e.eof = true;
+  step(e);
+  assert.ok(!e.waitPic, 'the end of the file: plays what there is');
+  const v = starved();
+  v.addFrame(frame(1 + 5 / 30));
+  v.remoteVideoEnd = true;
+  step(v);
+  assert.ok(!v.waitPic, 'the end of the picture: plays what there is');
+
+  const f = starved({ frameBudget: 3 });
+  for (let i = 5; i <= 8; i++) f.addFrame(frame(1 + i / 30));
+  step(f);
+  assert.ok(!f.waitPic, 'a queue that cannot hold the watermark does not wait for it');
+
+  const t = starved();
+  t.addFrame(frame(1 + 6 / 30));
+  for (let ms = 0; ms < 5000 && t.waitPic; ms += 50) step(t, 50);
+  assert.ok(!t.waitPic, 'a hold never lasts forever');
 });
 
 (async () => {

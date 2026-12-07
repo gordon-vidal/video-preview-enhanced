@@ -77,6 +77,8 @@ function createEngine(env) {
   const PAUSED_AHEAD_S = 1.0;
   const REMOTE_AHEAD_S = 3.25;
   const FOLLOW_HOLD_MS = 120;
+  const REBUFFER_S = 0.4;
+  const REBUFFER_MAX_MS = 2500;
   // Each wheel notch was a seek (a new ffmpeg process with native decoding).
   const STEP_SEEK_MS = 80;
   // Remote: every seek resends the target's GOP over the link, slower than STEP_SEEK_MS at a few Mbit/s.
@@ -1554,6 +1556,15 @@ function createEngine(env) {
 
     remotePictureLimit() { return this.shownT + Math.max(0.15, 1 / (this.fps || 30)); }
 
+    /** A dry remote stream refilling: false once REBUFFER_S is queued, at the end, when the queue is full, or late. */
+    rebuffering() {
+      if (this.eof || this.remoteVideoEnd || performance.now() - (this.waitPicSince ?? 0) >= REBUFFER_MAX_MS) return false;
+      const q = this.queue;
+      if (!q.length) return true;
+      if (q[q.length - 1].t + 1 / (this.fps || 30) - q[0].t >= REBUFFER_S) return false;
+      return this.queuedBytes() + this.keptBytes() < this.budget();
+    }
+
     // Clock handoffs keep queued sound; seeks and rate changes stop it explicitly.
     anchor(t, why = 'seek') { this.mediaClock.anchor(t, why, this.rate); }
 
@@ -1614,18 +1625,20 @@ function createEngine(env) {
           this.finishPlayback(at, reason, !!this.eof, why);
         }
       }
-      // Hold the clock at the next frame instead of running past a frozen picture and snapping back.
-      const remoteStarved = this.remoteStream && !this.queue.length && !this.eof
-        && now >= this.remotePictureLimit();
+      // Hold the clock at the next frame instead of running past a frozen picture and snapping back; once dry, a
+      // remote stream holds until REBUFFER_S is queued (resuming on the first frame back bounced and crackled).
+      const remoteDry = this.remoteStream && !this.queue.length && !this.eof && now >= this.remotePictureLimit();
+      const remoteStarved = remoteDry || (this.remoteStream && !!this.waitPic && this.rebuffering());
       const localStarved = !this.remoteStream && !this.audioMaster() && (this.whenSlow === 'every' || this.autoEvery)
         && !this.queue.length && !this.eof && now > this.shownT + (this.waitPic ? 1 / (this.fps || 30) : 0.25);
       if (!this.followerClock && this.playing && this.vmode !== 'none'
         && this.seekTarget === null && this.shownT !== null && !this.hidden && (remoteStarved || localStarved)) {
-        if (!this.waitPic) { this.waitPic = true; if (!this.slowWarned) log(`waiting for the picture at ${this.rel(this.shownT).toFixed(2)} s (${remoteStarved ? 'remote stream buffering' : 'no sound drives the clock'})`); }
+        if (remoteDry) this.waitPicT = now;
+        if (!this.waitPic) { this.waitPic = true; this.waitPicSince = performance.now(); if (!this.slowWarned) log(`waiting for the picture at ${this.rel(this.shownT).toFixed(2)} s (${remoteStarved ? 'remote stream buffering' : 'no sound drives the clock'})`); }
         if (remoteStarved) this.stopAudio();
         else this.catchUpPolicy.markBehind(performance.now());
         this.reanchorCount = (this.reanchorCount || 0) + 1;
-        this.anchor(remoteStarved ? now : this.shownT + 1 / (this.fps || 30));
+        this.anchor(remoteStarved ? (remoteDry ? now : this.waitPicT ?? now) : this.shownT + 1 / (this.fps || 30));
         now = this.now();
       } else if (this.queue.length) this.waitPic = false;
       const firstPending = this.playbackPhase() === 'loading';
@@ -1857,6 +1870,7 @@ function createEngine(env) {
       if (!this.playing) return;
       this.pauseT = this.now();
       this.playing = false;
+      this.waitPic = false;
       this.catchUpPolicy.reset();
       if (this.remoteStream) this.worker.postMessage({ type: 'playback', playing: false });
       this.stopAudio();
@@ -1905,6 +1919,7 @@ function createEngine(env) {
       this.remoteWindow = null;
       this.remoteFragment = null;
       this.remoteVideoEnd = false;
+      this.waitPic = false;
       if (t === (this.startT || 0)) this.beginLoopCache();
       this.resetRate();
       this.readVT = undefined;

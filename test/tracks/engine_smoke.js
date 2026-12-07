@@ -27,7 +27,7 @@ const t0 = performance.now();
 class FakeAudioContext {
   constructor() { this.state = 'running'; this.destination = {}; }
   get currentTime() { return (performance.now() - t0) / 1000; }
-  createGain() { return { gain: { value: 1 }, connect() {} }; }
+  createGain() { return { gain: { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {} }, connect() {}, disconnect() {} }; }
   createBuffer(ch, n, sr) {
     const planes = Array.from({ length: ch }, () => new Float32Array(n));
     return { numberOfChannels: ch, length: n, sampleRate: sr, duration: n / sr, copyToChannel: (p, c) => planes[c].set(p), getChannelData: (c) => planes[c] };
