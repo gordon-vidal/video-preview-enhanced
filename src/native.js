@@ -70,6 +70,7 @@ class NativeDecoder {
     this.credits = 0;
     this.early = null;
     this.lossAt = -Infinity;
+    this.lead = null;
   }
 
   // Spawn and first decode (300-450 ms for 4K) overlap the page load; nothing reaches the webview before attach().
@@ -310,10 +311,11 @@ class NativeDecoder {
     const seekAt = retry ? retry.seekAt : (t > 0 && this.seekBackoff > 0 ? Math.max(0, t - this.seekBackoff) : t);
     // A back lead's pictures fill the page's step-back memory; its sound starts at the target, as without one.
     const lead = this.lead && this.lead.start === t ? this.lead : null;
-    this.audioFrom = Math.max(seekAt < t ? t : -Infinity, this.lead ? this.lead.target : -Infinity);
+    this.audioFrom = Math.max(seekAt < t ? t : -Infinity, lead ? lead.target : -Infinity);
     const v = this.pr.video;
     const a = this.pr.audio;
     const proc = (seekAt === t ? this.takeStandby(t) : null) || this.launch(t, seekAt);
+    proc.lead = lead;
     proc.backoff = retry ? retry.backoff : (seekAt < t ? this.seekBackoff : 0);
     proc.overshotSrc = retry ? retry.overshotSrc : NaN;
     proc.awaitingTarget = !!(proc.stamped && t > 0 && Number.isFinite(this.stampOrigin));
@@ -412,7 +414,9 @@ class NativeDecoder {
         this.noStamps = true;
         noStampTools.add(this.tools);
         this.takeStandby(NaN);
-        this.startAt(t, this.credits);
+        const restartAt = proc.lead ? proc.lead.target : t;
+        this.lead = null;
+        this.startAt(restartAt, this.credits);
         return;
       }
       if (failed && !this.gotOutput) {
@@ -536,14 +540,28 @@ class NativeDecoder {
     this.takeStandby(NaN);
     this.log(`native: ${proc.raw.length} pictures without timestamps; continuing without source times`);
     this.endStampWait(proc);
+    if (proc.lead && this.frameIndex < proc.lead.slots) {
+      const target = proc.lead.target;
+      this.lead = null;
+      this.startAt(target, this.credits);
+    }
   }
 
   pair(proc, flush = false) {
+    if (proc !== this.proc) return;
     while (proc.raw.length && (proc.stampQ.length || flush || proc.untrusted)) {
       const parts = proc.raw.shift();
       const stamp = proc.stampQ.shift();
       // The count printed with each stamp must follow the pictures; else this run's stamps are not trusted.
-      if (stamp && stamp.n !== proc.placed) proc.untrusted = true;
+      if (stamp && stamp.n !== proc.placed) {
+        proc.untrusted = true;
+        if (proc.lead && this.frameIndex < proc.lead.slots) {
+          const target = proc.lead.target;
+          this.lead = null;
+          this.startAt(target, this.credits);
+          return;
+        }
+      }
       proc.placed++;
       const seconds = stamp && !proc.untrusted ? stamps.stampSeconds(stamp, proc.timeBase) : NaN;
       // A declared start_time can disagree with the first picture (AVI with B-frames).
@@ -733,7 +751,10 @@ class NativeDecoder {
     const fps = this.fps || 30;
     const idx = Math.max(0, Math.floor(m.t * fps + 1e-6));
     // back: n (a paused step back, media/engine/back-lead.ts): decode from n frames before, for the page's memory.
-    const start = backLead.leadStart(idx, backLead.backFrames(m.back), fps);
+    // Only when source timestamps are active and anchored; unstamped runs count pictures and would shift VFR targets.
+    const v = this.pr && this.pr.video;
+    const canLead = !!(v && stamps.parseTimeBase(v.timeBase) && !(this.tools && this.tools.legacy) && !this.noStamps && (!this.tools || !noStampTools.has(this.tools)) && Number.isFinite(this.stampOrigin));
+    const start = backLead.leadStart(idx, canLead ? backLead.backFrames(m.back) : 0, fps);
     this.lead = start.index < idx ? { start: start.t, target: idx / fps, slots: idx - start.index } : null;
     this.startAt(start.t);
     this.post({ type: 'seeked', gen: m.gen });

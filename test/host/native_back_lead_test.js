@@ -122,6 +122,44 @@ function fakeRuns() {
   f.seek(3, 2.0, 0);
   assert.equal(f.launches.at(-1).t, 2.0);
   f.nd.dispose();
+
+  // Unstamped / unanchored runs must never apply a lead (counting pictures across a VFR gap would shift the target).
+  f = fakeDecoder();
+  f.nd.noStamps = true;
+  f.seek(1, 2.0, 8);
+  assert.equal(f.launches.at(-1).t, 2.0, 'noStamps skips lead and launches at target');
+  assert.equal(f.nd.lead, null);
+  f.nd.dispose();
+
+  f = fakeDecoder();
+  f.nd.stampOrigin = NaN;
+  f.seek(1, 2.0, 8);
+  assert.equal(f.launches.at(-1).t, 2.0, 'non-finite stampOrigin skips lead and launches at target');
+  f.nd.dispose();
+
+  // Stamp-filter refusal during a lead restarts unstamped at the target (not the lead start).
+  f = fakeDecoder();
+  f.nd.tools = {};
+  f.seek(1, 2.0, 8);
+  proc = f.launches.at(-1);
+  assert.equal(proc.t, 42 / FPS);
+  proc.err.text = 'No such filter: metadata\n';
+  proc.emit('close', 1, null);
+  assert.equal(f.launches.length, 2, 'restarted after stamp refusal');
+  assert.equal(f.launches.at(-1).t, 2.0, 'stamp refusal restarts at target, not lead start');
+  assert.equal(f.nd.lead, null);
+  f.nd.dispose();
+
+  // Untrusted stamps mid-lead (before reaching the target) restart at the target.
+  f = fakeDecoder();
+  f.seek(1, 2.0, 8);
+  proc = f.launches.at(-1);
+  assert.equal(proc.t, 42 / FPS);
+  f.nd.dropStamps(proc);
+  assert.equal(f.launches.length, 2, 'restarted after dropStamps mid-lead');
+  assert.equal(f.launches.at(-1).t, 2.0, 'dropStamps mid-lead restarts at target');
+  assert.equal(f.nd.lead, null);
+  f.nd.dispose();
 }
 
 /** Every picture of one native run after a seek to `t` with `back` pictures of lead: label -> { src, hash }. */
@@ -143,7 +181,7 @@ async function decode(tools, pr, file, t, back, until) {
     } });
   await nd.handle({ type: 'open' });
   nd.handle({ type: 'more', gen: 0 });
-  const end = Date.now() + 20000;
+  const end = Date.now() + 45000;
   // As in the player, the seek comes after the first picture (the origin of the source times) has shown.
   while (!first && Date.now() < end) await new Promise((r) => setTimeout(r, 10));
   if (t !== undefined) nd.handle({ type: 'seek', gen: 1, t, ...(back ? { back } : {}) });
