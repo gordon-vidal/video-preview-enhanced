@@ -584,12 +584,26 @@ function createEngine(env) {
           planes.forEach((plane, channel) => buffer.copyToChannel(plane, channel));
           return buffer;
         },
-        start: (buffer, when, offset, ended) => {
+        start: (buffer, when, offset, ended, fadeIn = 0) => {
           const source = ac.createBufferSource();
           source.buffer = buffer;
-          source.connect(gain);
+          // Its own gain: a ramp on the volume node would race setGain's direct writes (and could stick at 0).
+          const fader = ac.createGain();
+          source.connect(fader);
+          fader.connect(gain);
+          if (fadeIn > 0) {
+            fader.gain.setValueAtTime(0, when);
+            fader.gain.linearRampToValueAtTime(1, when + fadeIn);
+          }
           source.start(when, offset);
-          source.onended = ended;
+          source.onended = () => { try { fader.disconnect(); } catch {} ended(); };
+          source.fadeOut = (seconds) => {
+            const at = ac.currentTime;
+            fader.gain.cancelScheduledValues(at);
+            fader.gain.setValueAtTime(fader.gain.value, at);
+            fader.gain.linearRampToValueAtTime(0, at + seconds);
+            source.stop(at + seconds);
+          };
           return source;
         },
       });

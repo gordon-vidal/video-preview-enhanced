@@ -51,8 +51,9 @@ function player(extra, prototype = P) {
   if (p.ac) p.attachAudio();
   return p;
 }
+const fakeGain = () => ({ gain: { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {} }, connect() {}, disconnect() {} });
 const fakeAc = () => ({
-  currentTime: 0, state: 'running', close: async () => {}, suspend: async () => {},
+  currentTime: 0, state: 'running', close: async () => {}, suspend: async () => {}, createGain: fakeGain,
   createBuffer: (ch, n, sr) => ({ numberOfChannels: ch, length: n, sampleRate: sr, duration: n / sr, data: [], copyToChannel() {}, getChannelData: () => new Float32Array(n) }),
 });
 const frame = (t) => ({ t, yuv: {}, bytes: 1 });
@@ -2126,7 +2127,6 @@ test('Compare: a follower sound tile stops its sound while the clock tile holds,
       const src = { buffer: null, onended: null, connect() {}, start(when, offset = 0) { this.started = { when, offset }; started.push(this); }, stop() { this.stopped = true; } };
       return src;
     },
-    createGain: () => ({ gain: { value: 1 }, connect() {} }),
   });
   let leader = 1;
   const p = player({ ac, gain: { gain: { value: 1 }, connect() {} }, amode: 'soft', vmode: 'webcodecs', playing: true, startT: 0,

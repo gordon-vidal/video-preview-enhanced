@@ -279,3 +279,72 @@ test('short stretch segments respect the audio scheduling lookahead', () => {
   output.schedule(3, true);
   assert.deepEqual(starts.map((source) => source.when), [0, 1, 2]);
 });
+
+test('de-click fades: per source, only at a discontinuity and on stop, never on dispose', () => {
+  const clock = createVirtualClock();
+  let state = 'running';
+  let currentTime = 0;
+  const gains = [];
+  const starts = [];
+  const buffer = (dur) => ({ numberOfChannels: 1, duration: dur, sampleRate: 100, getChannelData: () => new Float32Array(dur * 100) });
+  const chunks = [0, 1, 2, 3].map((t) => ({ t, dur: 1, buf: buffer(1) }));
+  const output = new AudioOutput({ ...clock, setTimer: clock.setTimeout, clearTimer: clock.clearTimeout }, {
+    playing: () => true, hidden: () => false, enabled: () => true, chunks: () => chunks,
+    onRunning() {}, onAutoplayMute() {}, beforeWakeEnds: () => () => {}, stretch: () => undefined,
+  });
+  output.attach({
+    get state() { return state; },
+    get currentTime() { return currentTime; },
+    suspend: async () => {}, resume: async () => {}, close: async () => {},
+    setGain: (v) => gains.push(v),
+    makeBuffer: () => buffer(1),
+    start(buf, when, offset, ended, fadeIn = 0) {
+      const source = { when, offset, ended, fadeIn, stopped: false, fades: [],
+        stop() { this.stopped = true; }, fadeOut(s) { this.fades.push(s); } };
+      starts.push(source);
+      return source;
+    },
+  });
+  const anchor = (mediaT) => { output.updateLive(mediaT); output.onAnchor({ mediaT, at: clock.now(), rate: 1 }); };
+  anchor(0);
+  output.schedule(0);
+  assert.deepEqual(starts.map((s) => s.fadeIn > 0), [true, false], 'the first start fades in; the next chunk, back to back, does not');
+  assert.ok(starts[0].fadeIn >= 0.004 && starts[0].fadeIn <= 0.01, 'a few milliseconds');
+  currentTime = 1.05;
+  output.schedule(1.05);
+  assert.deepEqual(starts.map((s) => s.fadeIn > 0), [true, false, false], 'contiguous chunks: no dips');
+
+  // A seek (stop + new anchor) mid-chunk: the playing sources fade out, the new start (offset > 0) fades in.
+  const before = starts.length;
+  currentTime = 1.5;
+  anchor(2.5);
+  assert.ok(starts.slice(0, before).every((s) => s.fades.length === 1 && !s.stopped), 'faded out, stopped by the ramp');
+  assert.deepEqual(gains.slice(-1), [1], 'the volume node is never ramped');
+  output.schedule(2.5);
+  const resumed = starts[before];
+  assert.ok(resumed.offset > 0 && resumed.fadeIn > 0, 'a start inside a chunk fades in');
+  assert.equal(starts[before + 1].fadeIn, 0);
+
+  // Not running (suspended): no fades either way.
+  state = 'suspended';
+  const n = starts.length;
+  output.stop();
+  assert.ok(starts.slice(before).every((s) => s.stopped && s.fades.length === 0), 'stopped at once when not running');
+  state = 'running';
+  anchor(3);
+  state = 'suspended';
+  output.updateLive(3);
+  assert.equal(starts.length, n, 'nothing scheduled while suspended');
+
+  // dispose() mid-fade: the fading sources stop at once, without errors.
+  state = 'running';
+  anchor(0.2);
+  output.schedule(0.2);
+  const live = starts.slice(n);
+  output.stop();
+  assert.ok(live.every((s) => s.fades.length === 1 && !s.stopped), 'fading out');
+  assert.doesNotThrow(() => output.dispose());
+  assert.ok(live.every((s) => s.stopped), 'dispose ends a fade at once');
+  live[0].ended();
+  assert.doesNotThrow(() => output.stop());
+});

@@ -5,6 +5,9 @@ import type { Clock, TimeSource, TimerId } from './clock';
 const REST_MS = 3000;
 const WAKE_MAX_MS = 400;
 const DRY_MS = 500;
+// Long enough to hide the step of a cut waveform, short enough not to be heard as a fade.
+const FADE_S = 0.006;
+const CONTIGUOUS_S = 0.002;
 
 interface PcmBuffer {
   readonly sampleRate: number;
@@ -15,6 +18,8 @@ interface PcmBuffer {
 
 interface Source {
   stop(): void;
+  /** Ramps this source alone (never the volume node) to silence over `seconds` from now, then stops it. */
+  fadeOut?(seconds: number): void;
 }
 
 export interface AudioBackend {
@@ -25,7 +30,8 @@ export interface AudioBackend {
   close(): Promise<void>;
   setGain(value: number): void;
   makeBuffer(planes: Float32Array[], rate: number): PcmBuffer;
-  start(buf: PcmBuffer, when: number, offset: number, ended: () => void): Source;
+  /** `fadeIn` > 0: this source alone ramps up from silence over that many seconds from `when`. */
+  start(buf: PcmBuffer, when: number, offset: number, ended: () => void, fadeIn?: number): Source;
 }
 
 interface AudioChunk {
@@ -79,6 +85,9 @@ export interface AudioAnchor {
 
 export class AudioOutput implements TimeSource {
   readonly sources = new Set<Source>();
+  private readonly fading = new Set<Source>();
+  /** Where the last started source ends (AudioContext time): a start there continues it without a fade. */
+  private nextWhen: number | null = null;
   private backend: AudioBackend | null = null;
   private disposed = false;
   private unlocked = false;
@@ -158,9 +167,23 @@ export class AudioOutput implements TimeSource {
     this.stretchCursor = mediaT;
   }
 
-  stop(): void {
-    for (const source of this.sources) { try { source.stop(); } catch { } }
+  stop(): void { this.stopSources(this.backend?.state === 'running' && !this.disposed); }
+
+  private stopSources(fade: boolean): void {
+    for (const source of this.sources) {
+      try {
+        if (fade && source.fadeOut) {
+          source.fadeOut(FADE_S);
+          this.fading.add(source);
+        } else source.stop();
+      } catch { }
+    }
     this.sources.clear();
+    this.nextWhen = null;
+    if (!fade) {
+      for (const source of this.fading) { try { source.stop(); } catch { } }
+      this.fading.clear();
+    }
     for (const chunk of this.host.chunks()) chunk.src = null;
   }
 
@@ -185,9 +208,14 @@ export class AudioOutput implements TimeSource {
 
   private start(backend: AudioBackend, buf: PcmBuffer, when: number, duration: number): Source {
     const now = backend.currentTime;
-    const source = backend.start(buf, Math.max(now, when), Math.min(duration, Math.max(0, now - when)),
-      () => this.sources.delete(source));
+    const at = Math.max(now, when);
+    const offset = Math.min(duration, Math.max(0, now - when));
+    const next = this.nextWhen;
+    const cut = offset > 0 || next === null || Math.abs(at - next) > CONTIGUOUS_S;
+    const fadeIn = cut && backend.state === 'running' ? FADE_S : 0;
+    const source = backend.start(buf, at, offset, () => { this.sources.delete(source); this.fading.delete(source); }, fadeIn);
     this.sources.add(source);
+    this.nextWhen = at + duration - offset;
     return source;
   }
 
@@ -353,7 +381,7 @@ export class AudioOutput implements TimeSource {
     this.disposed = true;
     this.cancelRest();
     this.cancelWake();
-    this.stop();
+    this.stopSources(false);
     const backend = this.backend;
     this.backend = null;
     void backend?.close().catch(() => {});
