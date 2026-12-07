@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "default": "auto",
+  "humanGate": {
+    "paths": [
+      "policy/autonomy.json",
+      "tools/land.js",
+      "test/journeys/**",
+      "test/contracts/**"
+    ],
+    "packageJsonFields": ["version", "dependencies", "devDependencies", "peerDependencies", "optionalDependencies", "overrides"],
+    "contentRules": [
+      {
+        "id": "feature-flag-default-flip",
+        "path": "src/extension.js",
+        "changedLinePattern": "VPE_UI",
+        "reason": "the VPE_UI default is a product decision"
+      },
+      {
+        "id": "legacy-deletion",
+        "paths": ["media/player-ui.js", "media/ui/*.tsx"],
+        "minDeletedLines": 500,
+        "reason": "deleting the legacy UI is a one-way door"
+      }
+    ]
+  },
+  "protectedTests": ["test/journeys/**", "test/contracts/**"],
+  "autoVisual": ["ui/src/**", "media/*.css"]
+}
