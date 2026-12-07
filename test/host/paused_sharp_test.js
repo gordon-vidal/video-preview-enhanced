@@ -8,7 +8,7 @@ const { EventEmitter } = require('events');
 const { PassThrough } = require('stream');
 const { EncodedStream, FAST_FIRST_SHARE } = require('../../src/stream');
 const { encoderArgs, GPU_ENCODERS } = require('../../src/transcode_args');
-const { createGpuSessions } = require('../../src/gpu-sessions');
+const { createGpuSessions } = require('../../src/gpu-session-arbiter');
 
 { // Encoder arguments: the small first keyframe only where it is honoured (x264), the sharp picture for every encoder.
   const x = encoderArgs('libx264', 25, 8000, 0.5, { firstKeyBits: 400000 });

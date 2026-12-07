@@ -14,7 +14,7 @@ const { PassThrough } = require('stream');
 const { spawn, spawnSync } = require('child_process');
 const W = require('../../src/warm-decoder');
 const { EncodedStream } = require('../../src/stream');
-const { createGpuSessions } = require('../../src/gpu-sessions');
+const { createGpuSessions } = require('../../src/gpu-session-arbiter');
 
 const PROBED = (over = {}) => ({
   duration: 60, audio: null, formatName: 'mov,mp4,m4a,3gp,3g2,mj2',
@@ -304,7 +304,8 @@ async function until(ready, why, ms = 10000) {
     assert.strictEqual(b.launched.length, 1);
     a.s.handle({ type: 'hidden', on: true });
     assert.strictEqual(a.s.warm, null, 'hidden: the warm process stops');
-    assert.deepStrictEqual(gpu.counts(), {});
+    assert.deepStrictEqual(gpu.counts(), { warm: 1 }, 'its session goes back only when its processes have exited');
+    await until(() => gpu.used === 0, 'the warm session back once its processes exited');
     a.s.dispose();
     b.s.dispose();
   }
@@ -374,7 +375,7 @@ async function until(ready, why, ms = 10000) {
     warmProcs[1].stdout.write(tsPacket(0x100, { pes: { pts: W.firstS(25) - 2 / 25 } }));
     await until(() => launched.length > 0, 'ffmpeg per seek after the pre-target stall');
     assert.strictEqual(s.warm, null, 'warm process disposed on pre-target stall');
-    assert.deepStrictEqual(gpu.counts(), {}, 'GPU reservation released on pre-target stall');
+    await until(() => gpu.used === 0, 'GPU reservation released on pre-target stall, once its processes exited');
     assert.strictEqual(launched.length, 1, 'pending seek retried via per-seek ffmpeg');
     assert.strictEqual(launched[0].t, 0);
     assert.ok(logs.some((l) => /kept-running decoder stalled/.test(l)), logs.join('\n'));

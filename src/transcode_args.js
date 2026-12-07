@@ -3,6 +3,12 @@
 const { isHdr } = require('./transcode_policy');
 
 const CPU_ENCODERS = ['libx264', 'libopenh264'];
+
+/** @param {string | null | undefined} enc */
+function isGpuEncoder(enc) {
+  return !!enc && enc !== 'copy' && !CPU_ENCODERS.includes(enc);
+}
+
 const GPU_ENCODERS = ['h264_nvenc', 'h264_qsv', 'h264_amf', 'h264_mf', 'h264_videotoolbox', 'h264_vaapi'];
 
 // firstKeyBits: only libx264 honours it (NVENC ignores it, measured). SPS/PPS must not change: the page keeps both.
@@ -386,6 +392,7 @@ function pipelineLabel(o) {
 
 module.exports = {
   CPU_ENCODERS,
+  isGpuEncoder,
   GPU_ENCODERS,
   ENCODER_NAMES,
   encoderArgs,

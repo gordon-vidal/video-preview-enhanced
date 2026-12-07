@@ -11,12 +11,13 @@ const {
   defaultCodecLevel,
   pipelineLabel,
   toneMapSupport,
+  isGpuEncoder,
 } = require('./transcode_args');
 const { encoderCacheKey } = require('./transcode_probe');
 const { effectiveMaxKbps, isHdr, canDirectStreamVideo, resolutionOf } = require('./transcode_policy');
 const { LinkAdaptController, LINK_TIERS, LINK_SETTLE_MS } = require('./stream-adapt');
 const { SeekHistoryBuffer, AUDIO_RATE, MAX_QUEUED_AUDIO } = require('./stream-buffer');
-const { sessions: hostGpuSessions, isGpuEncoder } = require('./gpu-sessions');
+const { sessions: hostGpuSessions } = require('./gpu-session-arbiter');
 const { WarmDecoder, warmSourceRefusal, warmSelect, warmKeyArgs, WARM_INPUT, WARM_OUTPUT, WARM_ENCODERS } = require('./warm-decoder');
 
 const MAX_QUEUED_SECONDS = 2;
@@ -115,13 +116,21 @@ class EncodedStream {
     cpuEncoder: cpu, decodeMethod = 'none', onEncoderFail, audioEncoder = null,
     fitView = true, maxKbps = 0, maxBitrateMbps = 0, allowLinkAdapt = true, remote = true,
     allowSoftwareFallback = true, hidden = false, allowOverlap = true, rotation = 0, resolution = 0,
-    initialLink = undefined, onLinkUpdate = undefined, gpuSessions = hostGpuSessions, warm = true,
+    initialLink = undefined, onLinkUpdate = undefined, gpuSessions = hostGpuSessions, warm = true, clock = undefined,
   }) {
     this.buf = new SeekHistoryBuffer({ hasAudio: !!(probed && probed.audio), audioEncoder, remote: !!remote });
     this.tools = tools;
     this.file = file;
     this.gpu = gpuSessions;
     this.gpuToken = null;
+    /** @type {Map<any, Set<any>>} a session goes back when the last process that encoded with it has exited */
+    this.gpuProcs = new Map();
+    /** @type {any} a seek's encoder start waiting for its GPU session (GpuSessionArbiter.request) */
+    this.admission = null;
+    this.admitted = false;
+    /** @type {{ waitMs: number, preempted: number, outcome: string } | null} */
+    this.gpuAdmission = null;
+    this.clockTile = clock !== undefined ? !!clock : warm !== false;
     /** @type {{ encoder: string, decodeMethod: string, device: any } | null} */
     this.gpuFallback = null;
     this.warmWanted = warm !== false;
@@ -378,9 +387,10 @@ class EncodedStream {
     }
     this.hiddenRefresh = !!this.growQueued;
     this.growQueued = false;
-    const had = !!this.proc || !!this.audioProc || !!this.standby || !!this.startTimer;
+    const had = !!this.proc || !!this.audioProc || !!this.standby || !!this.startTimer || !!this.admission;
     clearTimeout(this.startTimer);
     this.startTimer = null;
+    this.cancelAdmission();
     this.deferredSince = null;
     this.takeStandby(NaN);
     this.buf.invalidateRegions();
@@ -590,6 +600,8 @@ class EncodedStream {
     this.startTimer = null;
     this.deferredSince = null;
     if (this.resizePending) this.sizeVideo();
+    if (!this.admitted && this.waitForGpu()) return;
+    this.admitted = false;
     if (!this.spawnVideo()) return;
     this.buf.setConfiguration(this.cacheConfiguration());
     if (this.buf.hasAudio) this.spawnAudio(this.base);
@@ -672,11 +684,7 @@ class EncodedStream {
 
   holdGpu() {
     if (this.gpuToken || !isGpuEncoder(this.encoder) || this.pipelineMode === 'direct-stream' || this.useDirectStream()) return;
-    this.gpuToken = this.gpu.acquire('stream');
-    if (!this.gpuToken && this.warm && !(this.proc && this.proc.warm)) {
-      this.disposeWarm('its GPU encoder session goes to the stream');
-      this.gpuToken = this.gpu.acquire('stream');
-    }
+    this.gpuToken = this.gpu.acquire(this.gpuPriority);
     if (this.gpuToken || !this.cpuEncoder || !this.allowSoftwareFallback) return; // no CPU encoder: try the GPU anyway
     const enc = this.encoder;
     const name = String(this.file || '').split(/[\\/]/).pop();
@@ -695,7 +703,7 @@ class EncodedStream {
 
   regainGpu() {
     const f = this.gpuFallback;
-    if (!f || this.gpu.used >= this.gpu.limit) return;
+    if (!f || (!this.gpuToken && this.gpu.used >= this.gpu.limit)) return;
     this.gpuFallback = null;
     this.encoder = f.encoder;
     this.decodeMethod = f.decodeMethod;
@@ -705,8 +713,67 @@ class EncodedStream {
   }
 
   releaseGpu() {
-    this.gpu.release(this.gpuToken);
+    const token = this.gpuToken;
     this.gpuToken = null;
+    if (token && !this.gpuProcs.has(token)) this.gpu.release(token); // else when its last process exits
+  }
+
+  get gpuPriority() { return this.clockTile ? 'stream-priority' : 'stream'; }
+
+  /** @param {any} proc @param {any} token */
+  trackGpu(proc, token) {
+    let procs = this.gpuProcs.get(token);
+    if (!procs) this.gpuProcs.set(token, procs = new Set());
+    procs.add(proc);
+    proc.gpuToken = token;
+    proc.once('close', () => {
+      procs.delete(proc);
+      token.spawned();
+      if (procs.size) return;
+      this.gpuProcs.delete(token);
+      if (token !== this.gpuToken) this.gpu.release(token);
+    });
+  }
+
+  /**
+   * A seek's encoder start asks the arbiter first: a session (the clock tile ahead of the others, a paused job stopped
+   * for it when all are held) and a spawn slot. True while it waits; the answer starts it (or the CPU encoder).
+   */
+  waitForGpu() {
+    if (this.admission) return true;
+    this.gpuAdmission = null;
+    const gpuWanted = isGpuEncoder(this.encoder) || (!!this.gpuFallback && isGpuEncoder(this.gpuFallback.encoder));
+    if (!gpuWanted || this.useDirectStream()) return false;
+    const sb = this.standby;
+    if (sb && sb.t === this.vBase) return false;
+    if (!this.playing && this.warmWanted && !this.warmRefusal()) return false; // the kept-running decoder has its own
+    const ticket = this.gpu.request(this.gpuPriority, { token: this.gpuToken });
+    if (ticket.result) { this.admit(ticket.result); return false; }
+    this.admission = ticket;
+    ticket.onSettle((/** @type {any} */ a) => {
+      if (this.admission !== ticket) return;
+      this.admission = null;
+      this.admit(a);
+      this.admitted = true;
+      this.spawnNow();
+    });
+    return true;
+  }
+
+  /** @param {any} a */
+  admit(a) {
+    this.gpuAdmission = { waitMs: Math.round(a.waitedMs), preempted: a.preempted, outcome: a.state === 'granted' ? 'granted' : a.reason };
+    if (a.state !== 'granted') return; // launch() then encodes on the CPU unless a session is free by then
+    if (this.gpuToken !== a.token) this.gpu.release(this.gpuToken);
+    this.gpuToken = a.token;
+    this.regainGpu();
+  }
+
+  cancelAdmission() {
+    const ticket = this.admission;
+    this.admission = null;
+    this.admitted = false;
+    if (ticket) ticket.cancel();
   }
 
   watchVideo(proc, overlap = null) {
@@ -742,6 +809,12 @@ class EncodedStream {
       if (proc.warm) this.warmStalls = 0;
       if (!this.gotOutput) {
         this.log(`live transcode: first bytes ${Date.now() - t0} ms after start${proc.adopted ? ' (prepared at the end)' : ''}${proc.warm ? ' (kept-running decoder)' : ''}`);
+        if (proc.gpuToken) proc.gpuToken.spawned();
+        const adm = this.gpuAdmission;
+        if (adm && proc.admission === adm) {
+          this.log(`live transcode seek timeline: role=${this.clockTile ? 'clock' : 'tile'} priority=${this.gpuPriority} admission=${adm.outcome} `
+            + `wait=${adm.waitMs}ms preempted=${adm.preempted} encoder=${this.videoEncoder} first-keyframe=${Date.now() - t0}ms`);
+        }
         this.link.noteFirstOutput(Date.now());
         if (this.spawns > 1) this.post({ type: 'transcodeInfo', transcode: this.transcodeInfo() });
       }
@@ -841,6 +914,7 @@ class EncodedStream {
     this.failed = true;
     clearTimeout(this.startTimer);
     this.startTimer = null;
+    this.cancelAdmission();
     this.kill();
     this.takeStandby(NaN);
     this.waiting = null;
@@ -999,9 +1073,13 @@ class EncodedStream {
   launch(t, audio = false, opts = undefined) {
     if (!audio) this.holdGpu();
     const argv = this.args(t, audio, opts);
-    const proc = lowerPriority(spawn(this.tools.ffmpeg, argv, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }));
+    const proc = this.spawnEncoder(argv);
     proc.t = t;
     proc.directStream = !audio && this.pipelineMode === 'direct-stream';
+    if (!audio && this.gpuToken && isGpuEncoder(this.encoder) && !proc.directStream) {
+      this.trackGpu(proc, this.gpuToken);
+      proc.admission = this.gpuAdmission;
+    }
     proc.err = { text: '' };
     proc.on('error', (e) => { proc.err.text += String(e); });
     if (!proc.stdout || !proc.stderr) throw new Error('ffmpeg could not open its output pipes');
@@ -1156,9 +1234,11 @@ class EncodedStream {
     this.stopFill();
     this.stopSharp();
     this.stopQuick();
+    this.cancelAdmission();
     if (m.fastFirst !== undefined) this.fastFirstHook = !!m.fastFirst;
     if (m.quick !== undefined) this.quickHook = m.quick === null ? undefined : !!m.quick;
     if (m.warm !== undefined) this.setWarmWanted(!!m.warm);
+    if (m.clock !== undefined) this.clockTile = !!m.clock;
     this.videoFragment = null;
     const interruptedOverlap = !!this.overlap;
     this.cancelOverlap();
@@ -1233,7 +1313,11 @@ class EncodedStream {
     // A copy of the source's own GOPs (B-frames, sparse keyframes) is not kept by the page: nothing to gain.
     if (this.pipelineMode === 'direct-stream' || this.useDirectStream()) return no('direct stream');
     if (fillsRunning >= MAX_FILLS) return no('busy');
-    const token = isGpuEncoder(this.encoder) ? this.gpu.acquireShort('fill') : null;
+    /** @type {any} */
+    let proc = null;
+    let preempted = false;
+    const token = isGpuEncoder(this.encoder)
+      ? this.gpu.acquireShort('fill', { preempt: () => { preempted = true; this.stopProcess(proc); } }) : null;
     if (isGpuEncoder(this.encoder) && !token) return no('busy');
     // args() records the pipeline it builds on this stream: the fill must not change what the live stream reports.
     const keep = [this.pipelineMode, this.tonemapKind, this.gpuDecode, this.playing];
@@ -1242,7 +1326,6 @@ class EncodedStream {
     catch (e) { this.gpu.release(token); return no(String(e && e.message || e)); }
     finally { [this.pipelineMode, this.tonemapKind, this.gpuDecode, this.playing] = keep; }
     argv.splice(argv.length - 1, 0, '-frames:v', String(frames));
-    let proc;
     try {
       proc = this.spawnJob(argv);
     } catch (e) { this.gpu.release(token); return no(String(e && e.message || e)); }
@@ -1267,7 +1350,7 @@ class EncodedStream {
       buf.split(code === 0);
       f.ended = true;
       // Part way is a failure too: the page holds only what arrived (media/engine.js onFillBatch), never the range asked.
-      if (code !== 0) f.failed = err.trim().split(/\r?\n/).pop() || `ffmpeg exit ${code}`;
+      if (code !== 0) f.failed = preempted ? 'busy' : err.trim().split(/\r?\n/).pop() || `ffmpeg exit ${code}`;
       else if (buf.vAll.length < frames) f.failed = `only ${buf.vAll.length} of ${frames} frames`;
       if (this.filling === f && f.waiting) this.fillMore({ id });
     });
@@ -1310,6 +1393,11 @@ class EncodedStream {
   }
 
   /** @param {string[]} argv */
+  spawnEncoder(argv) {
+    return lowerPriority(spawn(this.tools.ffmpeg, argv, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }));
+  }
+
+  /** @param {string[]} argv */
   spawnJob(argv) {
     return lowerPriority(spawn(this.tools.ffmpeg, argv, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }));
   }
@@ -1324,7 +1412,10 @@ class EncodedStream {
     if (this.pipelineMode === 'direct-stream' || this.useDirectStream()) return no('direct stream');
     const t = Math.max(0, Math.floor(Number(m.t) * fps + 1e-6)) / fps;
     const gpu = isGpuEncoder(this.encoder);
-    const token = gpu ? this.gpu.acquireShort('sharp') : null;
+    /** @type {any} */
+    let proc = null;
+    let preempted = false;
+    const token = gpu ? this.gpu.acquireShort('sharp', { preempt: () => { preempted = true; this.stopProcess(proc); } }) : null;
     if (gpu && !token) return no('busy');
     // args() records the pipeline on this stream: the sharp frame must not change what the live stream reports.
     const keep = [this.pipelineMode, this.tonemapKind, this.gpuDecode];
@@ -1332,7 +1423,6 @@ class EncodedStream {
     try { argv = this.args(t, false, { sharp: true }); } catch (e) { this.gpu.release(token); return no(String(e && e.message || e)); }
     finally { [this.pipelineMode, this.tonemapKind, this.gpuDecode] = keep; }
     argv.splice(argv.length - 1, 0, '-frames:v', '1');
-    let proc;
     try { proc = this.spawnJob(argv); } catch (e) { this.gpu.release(token); return no(String(e && e.message || e)); }
     const s = { id, t, proc, chunks: [], data: null, sent: 0, waiting: true, ended: false, failed: '', t0: Date.now(), token };
     this.sharping = s;
@@ -1345,7 +1435,7 @@ class EncodedStream {
       s.ended = true;
       s.data = Buffer.concat(s.chunks);
       s.chunks = [];
-      if (code !== 0 || !s.data.length) s.failed = err.trim().split(/\r?\n/).pop() || `ffmpeg exit ${code}`;
+      if (code !== 0 || !s.data.length) s.failed = preempted ? 'busy' : err.trim().split(/\r?\n/).pop() || `ffmpeg exit ${code}`;
       if (this.sharping !== s) return;
       if (!s.failed) this.log(`remote stream: sharp frame at ${t.toFixed(3)} s, ${(s.data.length / 1024).toFixed(0)} KiB in ${Date.now() - s.t0} ms`);
       if (s.waiting) this.sharpMore({ id });
@@ -1385,7 +1475,9 @@ class EncodedStream {
     this.stopQuick();
     if (!this.remote || !this.w || !this.h) return;
     const gpu = isGpuEncoder(this.encoder);
-    const token = gpu ? this.gpu.acquireShort('quick') : null;
+    /** @type {any} */
+    let proc = null;
+    const token = gpu ? this.gpu.acquireShort('quick', { preempt: () => this.stopProcess(proc) }) : null;
     if (gpu && !token) { this.log('remote stream: no quick picture: every GPU encoder session is in use'); return; }
     // args() records the pipeline on this stream: the quick picture must not change what the live stream reports.
     const keep = [this.pipelineMode, this.tonemapKind, this.gpuDecode];
@@ -1393,7 +1485,6 @@ class EncodedStream {
     try { argv = this.args(t, false, { quick: true }); } catch { this.gpu.release(token); return; }
     finally { [this.pipelineMode, this.tonemapKind, this.gpuDecode] = keep; }
     argv.splice(argv.length - 1, 0, '-frames:v', '1');
-    let proc;
     try { proc = this.spawnJob(argv); } catch { this.gpu.release(token); return; }
     const { ms } = this.fullKeyOnLink();
     const forced = this.quickHook === true || this.fastFirstHook === true; // tests: whatever the estimate says
@@ -1452,11 +1543,11 @@ class EncodedStream {
     const argv = this.args(0, false, { warm: true });
     const key = argv.join('\u0001');
     if (this.warm && (this.warm.key !== key || !this.warm.usable)) this.disposeWarm();
-    this.releaseGpu();
+    // The stream's own session stays until the warm one serves: with all held, it is what keeps this start on the GPU.
     for (let tries = 0; tries < 2; tries++) {
       if (!this.warm && !this.startWarm(argv, key)) return null;
       const seg = this.warm.segment(t);
-      if (seg) return seg;
+      if (seg) { this.releaseGpu(); return seg; }
       this.disposeWarm('its clock is used up');
     }
     return null;
@@ -1465,26 +1556,43 @@ class EncodedStream {
   /** @param {string[]} argv @param {string} key @returns {boolean} */
   startWarm(argv, key) {
     const gpu = isGpuEncoder(this.encoder);
-    const token = gpu ? this.gpu.acquire('warm') : null;
+    /** @type {any} */
+    let w = null;
+    // Its session goes back when the decoder has ended and every process it started has exited.
+    let alive = 0;
+    let ended = false;
+    const done = () => { if (ended && !alive) this.gpu.release(token); };
+    const token = gpu ? this.gpu.acquire('warm', {
+      preempt: () => {
+        if (this.warm === w) this.disposeWarm('its GPU encoder session goes to a higher-priority stream');
+        else if (w) w.dispose('preempted');
+      },
+      canPreempt: () => !(this.warm === w && this.proc && this.proc.warm && this.proc.exitCode === null && !this.proc.signalCode),
+    }) : null;
     if (gpu && !token) {
       this.log(`live transcode: no GPU encoder session free for a kept-running decoder (${JSON.stringify(this.gpu.counts())}); ffmpeg starts per seek`);
       return false;
     }
     const v = this.pr.video;
-    /** @type {any} */
-    let w = null;
     try {
       w = new WarmDecoder({
         ffmpeg: this.tools.ffmpeg, argv, key, file: this.file, streamIndex: v.index, fps: this.fps, fileStart: v.fileStart,
-        duration: this.pr.duration, codec: v.codec, spawn: (cmd, a) => this.spawnWarm(cmd, a), stallMs: this.warmStallMs,
-        release: () => this.gpu.release(token),
+        duration: this.pr.duration, codec: v.codec, stallMs: this.warmStallMs,
+        spawn: (cmd, a) => {
+          const p = this.spawnWarm(cmd, a);
+          alive++;
+          p.once('close', () => { alive--; done(); });
+          return p;
+        },
+        release: () => { ended = true; done(); },
         onEnd: (why) => {
           if (this.warm === w) this.warm = null;
           this.log(`live transcode: kept-running decoder ended (${why})`);
         },
       });
     } catch (e) {
-      this.gpu.release(token);
+      ended = true;
+      done();
       this.log(`live transcode: kept-running decoder unavailable (${e && /** @type {any} */ (e).message || e})`);
       return false;
     }
@@ -1550,6 +1658,7 @@ class EncodedStream {
       this.takeStandby(NaN);
       clearTimeout(this.startTimer);
       this.startTimer = null;
+      this.cancelAdmission();
       this.deferredSince = null;
       this.restored = true;
       this.videoEnded = region.videoEnded;
@@ -1608,6 +1717,7 @@ class EncodedStream {
     this.videoFragment = null;
     clearTimeout(this.startTimer);
     this.startTimer = null;
+    this.cancelAdmission();
     this.kill();
     this.takeStandby(NaN);
     this.releaseGpu();

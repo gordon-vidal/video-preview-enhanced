@@ -1174,7 +1174,7 @@ async function nativeFailed(c, error, rejectedMedia) {
 function createStream(c, o) {
   const d = o.decision;
   // The GPU encoder session budget is host-wide: the setting applies to streams started from now on.
-  require('./gpu-sessions').sessions.setLimit(config().gpuEncoderSessions);
+  require('./gpu-session-arbiter').sessions.setLimit(config().gpuEncoderSessions);
   const stream = new remotestream.EncodedStream({
     ...d.stream, tools: d.tools, file: c.fsPath, probed: d.probed, hidden: o.hidden, rotation: o.rotation || 0,
     allowOverlap: false, maxHeight: o.maxHeight, maxKbps: o.maxKbps, fitView: !!o.fitView, allowLinkAdapt: !!d.stream.remote, warm: o.warm !== false,

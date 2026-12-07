@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Step back right after pausing, from memory:** the last pictures played are kept while playing (a fifth of the frame memory), so Play → Pause → step back shows the previous frames at once instead of decoding them again (with WebCodecs, the last three). Compare shares the frame memory between its videos, the Spotlight and the clock video getting the largest shares, and a new setting, `videoPreviewEnhanced.frameCacheMB` (`0` = Auto, or MB), sets how much a player window keeps. See [settings](docs/commands-and-settings.md).
+- **Compare with many Live transcode videos keeps them on the GPU encoder:** when every GPU encoder session is in use, a video starting its encoder now stops a paused background job (a fill, a quick or sharp paused picture, or an idle kept-running decoder) and waits up to 0.3 s for its session instead of encoding on the processor at once. The clock video goes first, and at most three encoders start at the same time so a paused seek across many tiles is no longer held up by the slowest one.
 
 ## 0.14.2 (2026-12-07)
 

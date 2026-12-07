@@ -20,7 +20,6 @@ src/folder-rail-html.js
 src/folder-rail.js
 src/framelink.js
 src/frameserver.js
-src/gpu-sessions.js
 src/hardware.js
 src/hwaccel.js
 src/link-sim.js

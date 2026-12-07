@@ -5,7 +5,7 @@ const cp = require('node:child_process');
 const { EventEmitter } = require('node:events');
 const { PassThrough } = require('node:stream');
 const { createLinkSimulator } = require('../../src/link-sim');
-const { createGpuSessions } = require('../../src/gpu-sessions');
+const { createGpuSessions } = require('../../src/gpu-session-arbiter');
 const { createVirtualClock } = require('../lib/virtual-clock');
 
 let spawnScript;

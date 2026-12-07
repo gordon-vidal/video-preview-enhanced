@@ -2,7 +2,7 @@
 
 const os = require('node:os');
 const { resolveOnEnd, LAYOUTS } = require('./folder-rail');
-const { limitOf: gpuSessionsLimit } = require('./gpu-sessions');
+const { limitOf: gpuSessionsLimit } = require('./gpu-session-arbiter');
 
 // Must match the values package.json declares.
 const JUMPS = ['frame', 1, 5, 10, 30];

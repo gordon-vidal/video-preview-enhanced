@@ -8,7 +8,7 @@ const assert = require('assert');
 const { EventEmitter } = require('events');
 const { PassThrough } = require('stream');
 const { EncodedStream } = require('../../src/stream');
-const { createGpuSessions } = require('../../src/gpu-sessions');
+const { createGpuSessions } = require('../../src/gpu-session-arbiter');
 
 function fakeProc() {
   const proc = new EventEmitter();
