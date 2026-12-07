@@ -13,7 +13,7 @@ export interface SvelteSources {
   readonly transcode?: TranscodeControls | null;
   /** The sidebar's Inspect rows: a signal, as their `active` flags follow the keys too. */
   readonly extraTools?: ReadonlySignal<readonly HostToolAction[]> | null;
-  readonly extraQuickActions?: readonly HostQuickAction[] | null;
+  readonly extraQuickActions?: ReadonlySignal<readonly HostQuickAction[]> | null;
 }
 
 export interface SvelteMountOptions {
@@ -22,7 +22,7 @@ export interface SvelteMountOptions {
   readonly tracks?: TrackControls;
   readonly transcode?: TranscodeControls;
   readonly extraTools?: ReadonlySignal<readonly HostToolAction[]>;
-  readonly extraQuickActions?: readonly HostQuickAction[];
+  readonly extraQuickActions?: ReadonlySignal<readonly HostQuickAction[]>;
 }
 
 /** media/dist/vpe-ui.js (ui/, ADR 0010), as the root uses it. */

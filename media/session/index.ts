@@ -39,7 +39,7 @@ export type { Cue, TextCue, BitmapCue, BitmapRect, StyledRun, CueLine, CuePositi
 export { parse, parseSrt, parseVtt, parseAss, parseTime, decode, detectFormat, embeddedCue } from './subtitles/parse';
 export type { ParsedSubtitles, SubtitleFormat, EmbeddedTextPacket } from './subtitles/parse';
 export { languageName, languageBadge, matchesUiLanguage, channelLabel } from './subtitles/language';
-export { PolledValue, TranscodePort, TrackPort, ToolListPort } from './HostPorts';
+export { PolledValue, TranscodePort, TrackPort, ToolListPort, QuickActionListPort } from './HostPorts';
 export type {
   AudioTrackItem, AudioTrackSource, HostQuickAction, HostToolAction, SubtitleTrackItem, SubtitleTrackSource, TrackControls,
   TrackPortDeps, TracksState, TranscodeControls, TranscodeSource, TranscodeStatus,

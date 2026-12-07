@@ -163,7 +163,7 @@
 
   function tileClass(tile: TileView, index: number): (string | false)[] {
     if (kind === 'split') {
-      return ['col-start-1 row-start-1', index === 1 && 'z-[1] [clip-path:inset(0_0_0_calc(var(--vpe-wipe)*100%))]'];
+      return ['col-start-1 row-start-1', index === 1 && 'z-stage-layer [clip-path:inset(0_0_0_calc(var(--vpe-wipe)*100%))]'];
     }
     if (kind === 'spotlight') return [tile.clipId === heroId ? dock.hero : dock.strip];
     return [];
@@ -732,7 +732,7 @@
           data-drop-skeleton
           aria-hidden="true"
           class={[
-            'pointer-events-none absolute inset-1 z-[4] flex items-center justify-center rounded-btn border-2 border-dashed bg-fill-subtle',
+            'pointer-events-none absolute inset-1 z-drop-target flex items-center justify-center rounded-btn border-2 border-dashed bg-fill-subtle',
             tileDrag?.hero ? 'border-bd-subtle' : 'border-focus',
           ]}
         >
@@ -749,7 +749,7 @@
         style:height={isHeld && tileDrag ? `${tileDrag.originH}px` : undefined}
         class={[
           isHeld
-            ? 'pointer-events-none fixed z-[40] scale-[0.94] overflow-hidden rounded-btn bg-bg shadow-high ring-2 ring-focus transition-[transform,box-shadow] duration-100'
+            ? 'pointer-events-none fixed z-drag-ghost scale-[0.94] overflow-hidden rounded-btn bg-bg shadow-high ring-2 ring-focus transition-[transform,box-shadow] duration-100'
             : 'absolute inset-0 overflow-hidden',
         ]}
       >
@@ -767,7 +767,7 @@
       </div>
       {#if isSwapTarget}
         <div data-drop-highlight aria-hidden="true"
-          class="pointer-events-none absolute inset-1 z-[4] flex items-center justify-center rounded-btn border-2 border-dashed border-focus bg-fill-subtle">
+          class="pointer-events-none absolute inset-1 z-drop-target flex items-center justify-center rounded-btn border-2 border-dashed border-focus bg-fill-subtle">
           <span class="rounded-btn bg-surface-float px-2 py-0.5 font-sans text-[11px] font-medium text-fg">Swap into Spotlight</span>
         </div>
       {/if}
@@ -794,7 +794,7 @@
       style:width="calc({dockBoxes.strip.w}% - 8px)"
       style:height="calc({dockBoxes.strip.h}% - 8px)"
       class={[
-        'pointer-events-none absolute z-[24] rounded-btn border border-dashed border-bd-subtle bg-bg/40 transition-[left,top,width,height,opacity] duration-200 ease-out',
+        'pointer-events-none absolute z-reflow-ghost rounded-btn border border-dashed border-bd-subtle bg-bg/40 transition-[left,top,width,height,opacity] duration-200 ease-out',
         dropDock ? 'opacity-100' : 'opacity-0',
       ]}
     ></div>
@@ -806,7 +806,7 @@
       style:width="calc({dockBoxes.hero.w}% - 8px)"
       style:height="calc({dockBoxes.hero.h}% - 8px)"
       class={[
-        'pointer-events-none absolute z-[25] flex items-center justify-center rounded-btn border-2 border-dashed border-focus bg-fill-subtle transition-[left,top,width,height,opacity] duration-200 ease-out',
+        'pointer-events-none absolute z-reflow-target flex items-center justify-center rounded-btn border-2 border-dashed border-focus bg-fill-subtle transition-[left,top,width,height,opacity] duration-200 ease-out',
         dropDock ? 'opacity-100' : 'opacity-0',
       ]}
     >
@@ -836,7 +836,7 @@
       onwheel={stop}
       onkeydown={onDividerKey}
       class={[
-        'vpe-focus-ring absolute top-0 bottom-0 left-[calc(var(--vpe-wipe)*100%)] z-[2] flex w-[13px] -translate-x-1/2',
+        'vpe-focus-ring absolute top-0 bottom-0 left-[calc(var(--vpe-wipe)*100%)] z-divider flex w-[13px] -translate-x-1/2',
         'cursor-ew-resize touch-none justify-center outline-none',
       ]}
     >
@@ -867,7 +867,7 @@
       onwheel={stop}
       onkeydown={onHeroKey}
       class={[
-        'group vpe-focus-ring absolute z-[2] flex touch-none items-center justify-center outline-none',
+        'group vpe-focus-ring absolute z-divider flex touch-none items-center justify-center outline-none',
         HERO_DIVIDER[view.dock],
       ]}
     >
@@ -890,7 +890,7 @@
       onclick={stop}
       onpointerdown={stop}
       oncontextmenu={stop}
-      class="vpe-card absolute z-[20] flex w-[184px] flex-col py-1 font-sans text-[12px]"
+      class="vpe-card absolute z-context-menu flex w-[184px] flex-col py-1 font-sans text-[12px]"
     >
       {#snippet item(label: string, run: () => void, key = '', checked: boolean | null = null)}
         <button type="button" role={checked === null ? 'menuitem' : 'menuitemcheckbox'}

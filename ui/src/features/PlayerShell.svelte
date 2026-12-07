@@ -150,7 +150,7 @@
             title="Tools & Folder"
             state={stageIdle ? 'hidden' : nearLeftEdge ? 'near' : 'dim'}
             onclick={() => session.execute({ type: 'toggleRail' })}
-            class="left-0 z-[6]"
+            class="left-0 z-rail-tab"
           />
         {/if}
         <LifecycleOverlay {session} {error} {onAction} />
@@ -164,7 +164,7 @@
       data-bar-mode={barFloating ? 'float' : 'dock'}
       class={[
         barFloating
-          ? 'pointer-events-auto absolute inset-x-2 bottom-2 z-[12] transition-opacity duration-200'
+          ? 'pointer-events-auto absolute inset-x-2 bottom-2 z-messages transition-opacity duration-200'
           : 'relative shrink-0',
         barHidden && 'pointer-events-none opacity-0 focus-within:pointer-events-auto focus-within:opacity-100',
       ]}

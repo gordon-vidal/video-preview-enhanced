@@ -44,6 +44,7 @@
   --z-index-rail: var(--vpe-z-rail);
   --z-index-context-menu: var(--vpe-z-context-menu);
   --z-index-reflow-ghost: var(--vpe-z-reflow-ghost);
+  --z-index-reflow-target: var(--vpe-z-reflow-target);
   --z-index-palette: var(--vpe-z-palette);
   --z-index-drag-ghost: var(--vpe-z-drag-ghost);
 }
@@ -83,7 +84,8 @@
   --vpe-z-rail: 15; /* the Folder Rail drawn over the stage */
   --vpe-z-context-menu: 20; /* a right-click menu */
   --vpe-z-reflow-ghost: 24; /* the outline of where a dragged tile settles */
-  --vpe-z-palette: 25; /* the quick-actions palette; also the seek bar's own menu */
+  --vpe-z-reflow-target: 25; /* the highlight where a dragged tile will settle */
+  --vpe-z-palette: 26; /* the quick-actions palette; also the seek bar's own menu */
   --vpe-z-drag-ghost: 40; /* the tile held under the pointer */
 }
 

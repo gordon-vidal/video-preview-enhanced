@@ -6,7 +6,7 @@ const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { test, after } = require('node:test');
 after(() => finish('host ports: all tests ran'));
-const { PolledValue, TranscodePort, TrackPort, ToolListPort, SubtitleSession, SubtitleSettings, SUB_DELAY_STEP_MS, languageBadge } =
+const { PolledValue, TranscodePort, TrackPort, ToolListPort, QuickActionListPort, SubtitleSession, SubtitleSettings, SUB_DELAY_STEP_MS, languageBadge } =
   require('../../media/dist/session-core');
 
 const subtitleSession = () => new SubtitleSession({
@@ -86,6 +86,7 @@ test('track controls: audio and subtitles in one state, a subtitle session made 
   const rows = port.state.value.subtitles;
   assert.equal(rows.length, 1);
   assert.equal(rows[0].label, 'English');
+  assert.equal(rows[0].short, 'EN', 'the CC badge: the track language, short');
   port.selectSubtitle(rows[0].id);
   assert.equal(port.state.value.activeSubtitleId, rows[0].id);
   port.selectSubtitle(null);
@@ -141,4 +142,18 @@ test('language badges: ISO 639-2 and region tags become the two-letter code', ()
   assert.equal(languageBadge('en-US'), 'EN');
   assert.equal(languageBadge('und'), '');
   assert.equal(languageBadge(null), '');
+});
+
+test('quick action rows are re-read on refresh and publish only a change', () => {
+  let single = true;
+  const port = new QuickActionListPort(() => [
+    { id: 'copy-frame', group: 'Frame', label: 'Copy frame', run: () => {} },
+    ...(single ? [{ id: 'export-clip-ab', group: 'A–B range', label: 'Export A–B clip…', run: () => {} }] : []),
+  ]);
+  const first = port.state.value;
+  port.refresh();
+  assert.equal(port.state.value, first, 'same rows (new closures): no publish');
+  single = false;
+  port.refresh();
+  assert.deepEqual(port.state.value.map((a) => a.id), ['copy-frame']);
 });

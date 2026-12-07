@@ -225,7 +225,7 @@
     <div
       data-rail-backdrop
       onclick={(e) => { e.stopPropagation(); session.execute({ type: 'toggleRail' }); }}
-      class="absolute inset-0 z-[14] bg-transparent"
+      class="absolute inset-0 z-rail-scrim bg-transparent"
     ></div>
   {/if}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -238,7 +238,7 @@
     onwheel={stop}
     class={[
       'box-border flex h-full shrink-0 flex-col gap-1 border-r border-divider bg-surface-float p-1 font-sans text-[12px] text-fg',
-      overlay ? 'absolute inset-y-0 left-0 z-[15] shadow-high' : 'relative',
+      overlay ? 'absolute inset-y-0 left-0 z-rail shadow-high' : 'relative',
     ]}
   >
     <header class="flex h-[30px] min-w-0 shrink-0 items-center justify-between gap-1 border-b border-sep pb-1">
@@ -615,7 +615,7 @@
     </div>
     </div>
     {#if showTools}
-      <EdgeRibbon direction="close" label="Collapse sidebar" onclick={() => session.execute({ type: 'toggleRail' })} class="left-full z-[8]" />
+      <EdgeRibbon direction="close" label="Collapse sidebar" onclick={() => session.execute({ type: 'toggleRail' })} class="left-full z-rail-tab" />
     {/if}
     <!-- A focusable separator is a widget (WAI-ARIA window splitter); Svelte's a11y table does not know that. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
@@ -630,7 +630,7 @@
       data-rail-resize
       {@attach resize.attach}
       onkeydown={onResizeKey}
-      class="vpe-focus-ring absolute top-0 -right-[3px] bottom-0 z-[1] w-[6px] cursor-ew-resize touch-none outline-none"
+      class="vpe-focus-ring absolute top-0 -right-[3px] bottom-0 z-divider w-[6px] cursor-ew-resize touch-none outline-none"
     ></div>
   </aside>
 {/if}

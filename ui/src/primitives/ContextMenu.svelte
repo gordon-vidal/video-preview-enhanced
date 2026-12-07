@@ -26,6 +26,7 @@
 
   /** The stage's own context menu must not open under this one. */
   function onContextMenu(event: MouseEvent): void {
+    if (disabled) return;
     event.stopPropagation();
     onOpenAt?.(event);
   }

@@ -39,8 +39,8 @@
     if (open) giveFocusBack = restoreFocus();
   });
 
-  $effect(() => (open ? claimEscape(window, onClose) : undefined));
-  $effect(() => (open ? claimModal(window, { container: () => card ?? undefined, onClose, toggleKey }) : undefined));
+  $effect(() => (open ? claimEscape(window, () => onClose()) : undefined));
+  $effect(() => (open ? claimModal(window, { container: () => card ?? undefined, onClose: () => onClose(), toggleKey }) : undefined));
 
   const OVERLAY_SHIELD = POINTER_SHIELD.filter((type) => type !== 'click');
 

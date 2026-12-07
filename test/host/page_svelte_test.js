@@ -173,11 +173,14 @@ test('transcode controls post the legacy view\'s host messages and follow host p
     transcode.setResolution(1080);
     assert.deepEqual(sent('transcodeResolution'), [{ type: 'transcodeResolution', clipId: 'A', height: 1080 }]);
     assert.equal(transcode.state.value.resolution, 1080);
+    assert.equal(transcode.state.value.defaultResolution, 0, 'a per-video pick leaves the saved global default alone');
     transcode.setMaxBitrate(12);
     assert.deepEqual(sent('transcodePref').at(-1), { type: 'transcodePref', maxBitrateMbps: 12 });
     assert.equal(transcode.state.value.maxBitrateMbps, 12);
     transcode.saveDefaultResolution(720);
     assert.deepEqual(sent('transcodePref').at(-1), { type: 'transcodePref', resolution: 720 });
+    assert.equal(transcode.state.value.defaultResolution, 720, 'saving writes the global default');
+    assert.equal(transcode.state.value.resolution, 1080, 'and the picked height stays');
     transcode.useOriginal();
     assert.deepEqual(sent('originalTile'), [{ type: 'originalTile', clipId: 'A' }]);
     send({ type: 'prefs', prefs: { transcodeMaxBitrate: 30 } });
@@ -198,11 +201,11 @@ test('Inspect rows follow the inspection keys; Quick Actions run the view\'s fra
     assert.equal(active().scopes, false);
     extraTools.value.find((t) => t.id === 'scopes').run();
     assert.equal(active().scopes, true, 'the row itself');
-    const ids = extraQuickActions.map((a) => a.id);
+    const ids = extraQuickActions.value.map((a) => a.id);
     for (const id of ['copy-frame', 'save-frame', 'copy-time', 'copy-link', 'export-frames-ab', 'export-clip-ab', 'ffmpeg-ab']) {
       assert.ok(ids.includes(id), id);
     }
-    extraQuickActions.find((a) => a.id === 'copy-link').run();
+    extraQuickActions.value.find((a) => a.id === 'copy-link').run();
     assert.equal(posted.filter((m) => m.type === 'copyLink').length, 1);
   }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api } });
 });

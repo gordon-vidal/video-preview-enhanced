@@ -460,8 +460,9 @@
     /** @type {import('./ui/FrameCapture').FrameCapture | null} */ let frameExport = null;
     /** The Svelte player's ports (svelteSources()); null while the legacy view is the one shown. */
     /** @type {{ transcode: import('./session/HostPorts').TranscodePort, tracks: import('./session/HostPorts').TrackPort,
-     *   tools: import('./session/HostPorts').ToolListPort } | null} */ let ports = null;
-    const refreshPorts = () => { if (ports && !disposed) { ports.transcode.refresh(); ports.tracks.refresh(); ports.tools.refresh(); } };
+     *   tools: import('./session/HostPorts').ToolListPort,
+     *   quick: import('./session/HostPorts').QuickActionListPort } | null} */ let ports = null;
+    const refreshPorts = () => { if (ports && !disposed) { ports.transcode.refresh(); ports.tracks.refresh(); ports.tools.refresh(); ports.quick.refresh(); } };
     /** @type {{ onStatus(text: string, ctx: { started?: boolean }): void, showError(e: { message: string, hint?: string, action?: any }): void,
      *   isShown(): boolean, hide(): void } | null} */ let overlay = null;
     /** @param {string} text @param {number} [ms] */
@@ -1035,19 +1036,22 @@
       return typeof /** @type {any} */ (engine).transcodeInfo === 'function'
         ? /** @type {any} */ (engine).transcodeInfo(t.clockId || t.tiles[0]) : null;
     };
+    /** The height picked under "This video"; kept apart from `prefs.transcodeRes`, the saved global default. */
+    let pickedRes = { clipId: '', height: 0 };
+    const transcodeClipId = () => tab().clockId || tab().tiles[0] || '';
     const transcodeView = () => {
       const tc = transcodeInfoNow();
       const c0 = /** @type {any} */ (engine.getClip(tab().tiles[0]) || {});
       return {
         mode: prefs.transcodeMode, maxBitrateMbps: prefs.transcodeMaxBitrate, active: !!tc,
-        resolution: (tc && tc.transcode && Number(tc.transcode.locked)) || prefs.transcodeRes || 0,
+        resolution: (tc && tc.transcode && Number(tc.transcode.locked)) || (pickedRes.clipId === transcodeClipId() ? pickedRes.height : 0) || prefs.transcodeRes || 0,
         defaultResolution: prefs.transcodeRes || 0,
         sourceHeight: (tc && tc.stream && Number(tc.stream.sourceHeight)) || (c0 && Number(c0.height)) || 2160,
       };
     };
     const transcodeAct = {
       setMaxBitrate: (/** @type {number} */ r) => { prefs.transcodeMaxBitrate = r; postHost({ type: 'transcodePref', maxBitrateMbps: r }); controls.refresh(); refreshPorts(); },
-      setResolution: (/** @type {number} */ h) => { prefs.transcodeRes = h; postHost({ type: 'transcodeResolution', clipId: tab().clockId || tab().tiles[0], height: h }); controls.refresh(); refreshPorts(); },
+      setResolution: (/** @type {number} */ h) => { pickedRes = { clipId: transcodeClipId(), height: h }; postHost({ type: 'transcodeResolution', clipId: transcodeClipId(), height: h }); controls.refresh(); refreshPorts(); },
       saveResolution: (/** @type {number} */ h) => { prefs.transcodeRes = h; postHost({ type: 'transcodePref', resolution: h }); controls.refresh(); refreshPorts(); toast('Saved default resolution'); },
       useOriginal: (/** @type {string | undefined} */ id) => { if (id) postHost({ type: 'originalTile', clipId: id }); },
     };
@@ -2484,12 +2488,11 @@
         const tools = new Sess.ToolListPort(() => (insp ? inspectTools(tab().tiles.length >= 2) : []).map((x) => ({
           id: x.id, label: x.title, shortcut: x.key, active: !!x.on, run: x.run,
         })));
-        ports = { transcode, tracks, tools };
-      }
-      const c0 = /** @type {any} */ (engine.getClip(tab().tiles[0]) || {});
-      const isUrl = tab().tiles.length < 2 && (c0.sourceKind === 'url' || c0.kind === 'url');
-      /** @type {import('./session/HostPorts').HostQuickAction[]} */
-      const quick = [
+        const quick = new Sess.QuickActionListPort(() => {
+          const c0 = /** @type {any} */ (engine.getClip(tab().tiles[0]) || {});
+          const isUrl = tab().tiles.length < 2 && (c0.sourceKind === 'url' || c0.kind === 'url');
+          /** @type {import('./session/HostPorts').HostQuickAction[]} */
+          return [
         { id: 'copy-frame', group: 'Frame', label: 'Copy frame', run: () => act.copyFrame() },
         { id: 'save-frame', group: 'Frame', label: 'Save frame as PNG…', shortcut: 'S', run: () => act.saveFrame() },
         { id: 'copy-time', group: 'Frame', label: 'Copy timestamp', shortcut: 'T', run: () => act.copyTime() },
@@ -2501,8 +2504,11 @@
             { id: 'ffmpeg-ab', group: 'A–B range', label: 'Copy ffmpeg command for A–B', run: () => { void frameExport?.exportAb('ffmpegRange'); } },
           ]),
         ] : []),
-      ];
-      return { tracks: ports.tracks, transcode: ports.transcode, extraTools: ports.tools.state, extraQuickActions: quick };
+          ];
+        });
+        ports = { transcode, tracks, tools, quick };
+      }
+      return { tracks: ports.tracks, transcode: ports.transcode, extraTools: ports.tools.state, extraQuickActions: ports.quick.state };
     }
 
     const controller = {

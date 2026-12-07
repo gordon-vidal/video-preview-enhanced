@@ -11,7 +11,7 @@
     direction: 'open' | 'close';
     state?: RibbonState;
     onclick: () => void;
-    /** Horizontal placement and stacking only (e.g. left-0 z-[6]); the ribbon owns its height and vertical centre. */
+    /** Horizontal placement and stacking only (e.g. left-0 z-rail-tab); the ribbon owns its height and vertical centre. */
     class?: string;
   }
 

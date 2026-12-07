@@ -142,7 +142,7 @@ export interface AudioTrackSource {
 /** media/session/subtitles/SubtitleSession.ts, as the track controls use it. */
 export interface SubtitleTrackSource {
   readonly state: ReadonlySignal<{
-    readonly tracks: readonly Pick<SubtitleTrackView, 'key' | 'main' | 'detail'>[];
+    readonly tracks: readonly Pick<SubtitleTrackView, 'key' | 'main' | 'detail' | 'short'>[];
     readonly selectedKey: TrackKey | null;
     readonly delayMs: number;
   }>;
@@ -228,7 +228,7 @@ export class TrackPort implements TrackControls {
     return {
       audio: audio.list,
       activeAudioId: audio.activeId,
-      subtitles: (subs?.tracks ?? []).map((t) => ({ id: t.key, label: t.main, ...(t.detail ? { detail: t.detail } : {}) })),
+      subtitles: (subs?.tracks ?? []).map((t) => ({ id: t.key, label: t.main, ...(t.short ? { short: t.short } : {}), ...(t.detail ? { detail: t.detail } : {}) })),
       activeSubtitleId: subs?.selectedKey ?? null,
       subtitleDelaySec: (subs?.delayMs ?? 0) / 1000,
     };
@@ -237,6 +237,21 @@ export class TrackPort implements TrackControls {
 
 const sameTool = (a: HostToolAction, b: HostToolAction): boolean =>
   a.id === b.id && a.label === b.label && a.shortcut === b.shortcut && !!a.active === !!b.active;
+
+const sameQuick = (a: HostQuickAction, b: HostQuickAction): boolean =>
+  a.id === b.id && a.label === b.label && a.group === b.group && a.shortcut === b.shortcut;
+
+/** The Quick Actions' view-dependent rows (A–B export: only for a file, only for a single clip); re-read after each refresh. */
+export class QuickActionListPort {
+  private readonly polled: PolledValue<readonly HostQuickAction[]>;
+
+  constructor(read: () => readonly HostQuickAction[]) {
+    this.polled = new PolledValue(read, (a, b) => sameList(a, b, sameQuick));
+  }
+
+  get state(): ReadonlySignal<readonly HostQuickAction[]> { return this.polled.state; }
+  refresh(): void { this.polled.refresh(); }
+}
 
 /** The sidebar's Inspect rows; their `active` flags follow the view's inspection tools after each refresh. */
 export class ToolListPort {

@@ -227,7 +227,7 @@
     title="Step size: {step.name} · click: 1f / 5f / 1s / 5s"
     onclick={cycleStep}
     class={[
-      'vpe-focus-ring absolute -top-[7px] left-1/2 z-[2] inline-flex h-[13px] -translate-x-1/2 cursor-pointer items-center',
+      'vpe-focus-ring absolute -top-[7px] left-1/2 z-divider inline-flex h-[13px] -translate-x-1/2 cursor-pointer items-center',
       'rounded-full border border-sep bg-bg px-1 font-mono text-[9px] leading-none text-dim tabular-nums',
       'transition-opacity duration-150 hover:border-bd-active hover:text-fg focus-visible:opacity-100',
       stepIndex === 0 ? ['opacity-0', reveal] : 'opacity-100',
@@ -502,7 +502,7 @@
             aria-label="Reset speed to 1×"
             title="Reset speed to 1×"
             onclick={() => { session.execute({ type: 'setRate', rate: 1 }); onFeedback?.('Speed 1×'); }}
-            class="vpe-focus-ring absolute -top-[6px] left-1/2 z-[2] inline-flex h-[13px] -translate-x-1/2 cursor-pointer items-center justify-center rounded-full border border-sep bg-bg px-1 text-dim hover:border-bd-active hover:text-fg"
+            class="vpe-focus-ring absolute -top-[6px] left-1/2 z-divider inline-flex h-[13px] -translate-x-1/2 cursor-pointer items-center justify-center rounded-full border border-sep bg-bg px-1 text-dim hover:border-bd-active hover:text-fg"
           >
             <RotateCcw size={9} aria-hidden="true" />
           </button>

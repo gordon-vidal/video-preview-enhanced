@@ -23,7 +23,8 @@ export interface SvelteMountOptions {
   readonly onAction?: (id: string) => void;
   readonly mac?: boolean;
   readonly jump?: ShortcutJumps;
-  readonly extraQuickActions?: readonly QuickActionItem[];
+  /** A signal when the rows change while mounted (A–B export follows the clip kind and the tile count). */
+  readonly extraQuickActions?: readonly QuickActionItem[] | ReadonlySignal<readonly QuickActionItem[]>;
   /** A signal when the rows' `active` flags change while mounted (the page's inspection tools). */
   readonly extraTools?: readonly SidebarToolAction[] | ReadonlySignal<readonly SidebarToolAction[]>;
 }
@@ -38,12 +39,16 @@ const isSignal = <T>(v: T | ReadonlySignal<T>): v is ReadonlySignal<T> =>
 /** A PageViewMount for the Svelte player; the session, the platform and the surfaces stay the caller's. */
 export function createSvelteMount(options: SvelteMountOptions = {}): PageViewMount {
   return (ctx: PageViewContext): PageViewHandle => {
-    const { extraTools, ...rest } = options;
+    const { extraTools, extraQuickActions, ...rest } = options;
     const props = { session: ctx.session, surfaces: ctx.surfaces, platform: ctx.platform, ...rest };
     if (extraTools !== undefined) {
       const tools = isSignal(extraTools) ? fromSignal(extraTools) : { current: extraTools };
       // A getter, not a copy: the shell re-reads it, so a signal's change reaches the open sidebar.
       Object.defineProperty(props, 'extraTools', { enumerable: true, get: () => tools.current });
+    }
+    if (extraQuickActions !== undefined) {
+      const quick = isSignal(extraQuickActions) ? fromSignal(extraQuickActions) : { current: extraQuickActions };
+      Object.defineProperty(props, 'extraQuickActions', { enumerable: true, get: () => quick.current });
     }
     const app = mount(PlayerShell, { target: ctx.root, props });
     let mounted = true;

@@ -325,7 +325,7 @@
           onkeydown={onPinKey}
           onclick={(e) => e.stopPropagation()}
           class={[
-            'group/pin absolute -top-[11px] z-[3] flex h-[27px] w-[14px] -translate-x-1/2 touch-none flex-col items-center outline-none',
+            'group/pin absolute -top-[11px] z-tile-chrome flex h-[27px] w-[14px] -translate-x-1/2 touch-none flex-col items-center outline-none',
             byFrame ? 'cursor-ew-resize' : 'cursor-default',
             end === 'b' && aTime !== null && Math.abs(seconds - aTime) < duration * 0.02 ? 'translate-x-[1px]' : '',
           ]}
