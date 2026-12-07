@@ -1,5 +1,6 @@
 <script lang="ts">
   import X from '@lucide/svelte/icons/x';
+  import { POINTER_SHIELD, stopEvents } from '../lib/attach';
   import { ICON_SIZE } from '../lib/icons';
   import { intoMessageStack, useOverlayHost } from '../lib/overlay';
   import type { ISessionController, NoticeView } from '../lib/session';
@@ -20,25 +21,15 @@
   const host = useOverlayHost();
   const chrome = $derived(fromSignal(session.chrome));
   const shown = $derived(notice === undefined ? (chrome.current.notices[0] ?? null) : notice);
-
-  const stop = (event: Event): void => event.stopPropagation();
 </script>
 
 {#if shown}
   {@const n = shown}
-  <!-- Delegated handlers, not native ones: the card's own buttons still get the event, the stage under it does not. -->
-  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
   <section
     data-notice={n.id}
     aria-label="Notice"
     {@attach intoMessageStack(host)}
-    onclick={stop}
-    ondblclick={stop}
-    onpointerdown={stop}
-    onpointerup={stop}
-    onmousedown={stop}
-    onmouseup={stop}
-    onwheel={stop}
+    {@attach stopEvents(...POINTER_SHIELD)}
     class={[
       'vpe-card pointer-events-auto order-1 box-border flex max-w-full shrink-0',
       'flex-col gap-2 py-2 pr-2 pl-3 font-sans text-[12px] leading-[1.45] shadow-low [overflow-wrap:anywhere]',

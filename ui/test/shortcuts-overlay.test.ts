@@ -2,7 +2,8 @@ import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
-import { claimEscape } from '../src/lib/keys';
+import { hasModalClaim } from '../src/lib/inputRouter';
+import { claimEscape, hasEscapeClaim } from '../src/lib/keys';
 import type { ShortcutJumps } from '../src/lib/shortcuts';
 import ShortcutsHarness from './fixtures/ShortcutsHarness.svelte';
 import { fakeSession, type FakeSession } from './fixtures/fakeSession';
@@ -142,6 +143,42 @@ describe('ShortcutsOverlay', () => {
     await userEvent.keyboard('?');
     expect(session.commands).toEqual([{ type: 'closeOverlay' }, { type: 'closeOverlay' }]);
     expect(keys.dispatched).toEqual([]);
+  });
+
+  it('closes on ? from inside the card and from a body focus, and returns focus to the opener', async () => {
+    const { session, screen } = await mountOverlay(null);
+    const opener = screen.getByTestId('opener').element() as HTMLElement;
+    opener.focus();
+    await open(session);
+    expect(document.activeElement).toBe(screen.getByRole('dialog', { name: 'Keyboard shortcuts' }).element());
+    await userEvent.keyboard('?');
+    expect(session.commands).toEqual([{ type: 'closeOverlay' }]);
+    expect(keys.dispatched).toEqual([]);
+    session.apply({ type: 'closeOverlay' });
+    await tick();
+    await expect.element(screen.getByRole('dialog', { name: 'Keyboard shortcuts' })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(opener);
+    await open(session);
+    (document.activeElement as HTMLElement | null)?.blur();
+    await userEvent.keyboard('?');
+    expect(session.commands).toEqual([{ type: 'closeOverlay' }, { type: 'closeOverlay' }]);
+    expect(keys.dispatched).toEqual([]);
+  });
+
+  it('releases the Escape and modal claims on close and on unmount', async () => {
+    const { session, screen } = await mountOverlay(null);
+    expect(hasEscapeClaim()).toBe(false);
+    await open(session);
+    expect(hasEscapeClaim()).toBe(true);
+    expect(hasModalClaim()).toBe(true);
+    session.apply({ type: 'closeOverlay' });
+    await tick();
+    expect(hasEscapeClaim()).toBe(false);
+    expect(hasModalClaim()).toBe(false);
+    await open(session);
+    screen.unmount();
+    expect(hasEscapeClaim()).toBe(false);
+    expect(hasModalClaim()).toBe(false);
   });
 
   it('sits above the message stack and still blocks player hotkeys if focus moves to body', async () => {

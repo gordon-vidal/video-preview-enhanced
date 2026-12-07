@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import themeCss from '../src/styles/theme.css?raw';
 import { render } from 'vitest-browser-svelte';
 import ThemeProbe from './fixtures/ThemeProbe.svelte';
 
@@ -38,5 +39,29 @@ describe('theme tokens', () => {
     expect(getComputedStyle(card).color).toBe('rgb(204, 204, 204)');
     await screen.rerender({ theme: 'vpe-theme-web-light' });
     expect(getComputedStyle(card).color).toBe('rgb(31, 31, 35)');
+  });
+});
+
+describe('z-index tokens', () => {
+  const layers = [
+    'stage-layer', 'divider', 'tile-chrome', 'drop-target', 'lifecycle', 'rail-tab', 'panel', 'seek-preview',
+    'messages', 'modal', 'rail-scrim', 'rail', 'context-menu', 'reflow-ghost', 'palette', 'drag-ghost',
+  ];
+  const zOf = (layer: string): number =>
+    Number(getComputedStyle(document.documentElement).getPropertyValue(`--vpe-z-${layer}`));
+
+  it('defines every layer once, bottom to top', () => {
+    const values = layers.map(zOf);
+    expect(values.every(Number.isInteger)).toBe(true);
+    expect(values).toEqual([...values].sort((a, b) => a - b));
+    expect(new Set(values).size).toBe(values.length);
+  });
+
+  it('keeps the theme and the utilities in step with the tokens', () => {
+    const declared = [...themeCss.matchAll(/^\s*--vpe-z-([a-z-]+):/gm)].map((m) => m[1]);
+    expect(declared).toEqual(layers);
+    for (const layer of layers) {
+      expect(themeCss).toContain(`--z-index-${layer}: var(--vpe-z-${layer});`);
+    }
   });
 });

@@ -41,7 +41,7 @@
     data-vpe-panel
     onkeydown={keepPanelKeys}
     class={[
-      'vpe-card absolute right-2 bottom-2 z-[7] box-border flex max-h-[calc(100%-16px)] max-w-[calc(100%-16px)] flex-col',
+      'vpe-card absolute right-2 bottom-2 z-panel box-border flex max-h-[calc(100%-16px)] max-w-[calc(100%-16px)] flex-col',
       'gap-1.5 overflow-x-hidden overflow-y-auto overscroll-contain p-2.5 font-sans text-[12px] outline-none',
       className,
     ]}
