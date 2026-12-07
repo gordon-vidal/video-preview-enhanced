@@ -16,10 +16,12 @@ const denseVfr = {
 
 function checkBudget(P) {
   const p = P.player;
-  const bytes = p.queue.reduce((sum, frame) => sum + frame.bytes, 0);
-  assert.ok(p.backBytes <= p.backBudget(), `back cache exceeded its budget: ${p.backBytes}`);
+  const bytes = p.queuedBytes();
+  const kept = p.frames ? p.frames.stats() : { bytes: 0, budgetBytes: 0 };
+  assert.ok(Number.isFinite(bytes) && Number.isFinite(kept.bytes), `frame sizes are numbers: ${bytes}, ${kept.bytes}`);
+  assert.ok(kept.bytes <= kept.budgetBytes, `kept pictures exceeded their budget: ${kept.bytes} of ${kept.budgetBytes}`);
   // An in-flight WASM decode batch can push a queue over the read-ahead threshold.
-  assert.ok(bytes + p.backBytes <= 2 * p.budget(), `frame buffers exceeded the batch allowance: ${bytes + p.backBytes}`);
+  assert.ok(bytes + kept.bytes <= 2 * p.budget(), `frame buffers exceeded the batch allowance: ${bytes + kept.bytes}`);
 }
 
 async function expectPicture(P, refs, index, action, adjacency = false) {

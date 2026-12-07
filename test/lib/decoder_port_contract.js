@@ -120,7 +120,6 @@ async function runDecoderPortContract(label, makePort) {
       && Number.isFinite(pic.pts), at(`picture descriptor ${JSON.stringify(pic)}`));
     await seekTo(k + 1, 'step forward', false, 1);
     await seekTo(k, 'step back', false, -1);
-    assert.ok(events.seeked.length > 0, at('seeked events'));
 
     // ---- canServe: the shown picture is at hand, any frame has a cost ----
     assert.strictEqual(port.canServe({ frame: k }).cost, 'cached', at('canServe(shown frame)'));
@@ -143,6 +142,8 @@ async function runDecoderPortContract(label, makePort) {
       await land(target, `shown again (seek in flight: ${inFlight})`);
       assert.ok(events.picture.length > count, at(`shown again: a fresh picture, not the one from before the hide (seek in flight: ${inFlight})`));
     }
+    // The steps above may all come from memory; a show after a hide decodes afresh.
+    assert.ok(events.seeked.length > 0, at('seeked events'));
 
     // ---- play and pause ----
     port.setLoop(false);

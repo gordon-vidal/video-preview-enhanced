@@ -26,6 +26,7 @@ async function droppedStream(outstandingSeek) {
   ctx.VpePlayback = require('../../media/dist/playback-core');
   ctx.VpeCodecUtils = require('../../media/codec-utils');
   ctx.VpeDecoderBoot = require('../../media/decoder-boot');
+  ctx.VpeEngine = require('../../media/dist/engine-core');
   const engine = vm.runInNewContext(`${fs.readFileSync(path.join(__dirname, '../../media/engine.js'), 'utf8')}\ncreateEngine`, ctx);
   const player = Object.assign(Object.create(engine({ log: noop, onMeta: noop }).LibavPlayer.prototype), {
     info: { video: { ...probed.video, sourceWidth: 3840, sourceHeight: 2160 } },

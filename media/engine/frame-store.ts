@@ -1,0 +1,359 @@
+import { frameBytes } from './frame-bytes';
+import type {
+  FrameLike, FrameStorePolicy, FrameStoreStats, FrameTier, InvalidateReason, SpillCopyFn, StoredFrame, TimerClock,
+  TimerId, YuvBacking,
+} from './types';
+
+const SAME_T = 1e-4;
+
+export const DEFAULT_FRAME_STORE_POLICY: FrameStorePolicy = {
+  maxGpuFrames: 6, copyConcurrency: 3, budgetBytes: Infinity, trailWeight: 2,
+};
+
+export interface FrameStoreOptions {
+  readonly clock: TimerClock;
+  readonly copy: SpillCopyFn;
+  readonly policy?: Partial<FrameStorePolicy>;
+}
+
+interface Entry<F extends StoredFrame> {
+  readonly t: number;
+  prevT: number | undefined;
+  tier: FrameTier;
+  /** The picture without its VideoFrame: handed out as copies. */
+  frame: F;
+  /** The store's own VideoFrame (gpu, copying): closed exactly once, by close(). */
+  vf: FrameLike | null;
+  buffer: ArrayBufferLike | null;
+  bytes: number;
+  /** Out of the store while its copy runs: closed when the copy settles. */
+  dead: boolean;
+}
+
+/**
+ * Decoded pictures kept for steps back (and frames passed), in time order. put() always takes ownership: every
+ * VideoFrame it receives is closed exactly once, whether evicted, copied to memory, failed, invalidated or disposed.
+ * Reads are copies: memory pictures share their planes, VideoFrames are clones the reader closes.
+ */
+export class FrameStore<F extends StoredFrame = StoredFrame> {
+  private readonly entries: Entry<F>[] = [];
+  private readonly copying = new Set<Entry<F>>();
+  private readonly buffers = new Map<ArrayBufferLike, number>();
+  private readonly clock: TimerClock;
+  private readonly copyFrame: SpillCopyFn;
+  private policy: FrameStorePolicy;
+  private playhead = 0;
+  private dir = 1;
+  private bytes = 0;
+  private drainTimer: TimerId | null = null;
+  private disposed = false;
+  private evicted = 0;
+  private copyFailures = 0;
+  private invalidations = 0;
+
+  constructor(o: FrameStoreOptions) {
+    this.clock = o.clock;
+    this.copyFrame = o.copy;
+    this.policy = { ...DEFAULT_FRAME_STORE_POLICY, ...o.policy };
+  }
+
+  /** Takes ownership of `fr` (and its VideoFrame). False when it was not kept (and is closed). */
+  put(fr: F): boolean {
+    const vf = fr.vf ?? null;
+    if (this.disposed || !Number.isFinite(fr.t) || (!vf && !fr.yuv)) {
+      closeQuietly(vf);
+      return false;
+    }
+    const at = this.search(fr.t);
+    const old = this.entries[at];
+    if (old && Math.abs(old.t - fr.t) <= SAME_T) {
+      if (old.prevT === undefined && fr.prevT !== undefined && fr.prevT < old.t) old.prevT = fr.prevT;
+      if (!vf && old.tier === 'gpu') {
+        this.closeHandle(old);
+        this.setBacking(old, { ...fr, vf: null }, 'ram');
+      } else closeQuietly(vf);
+      return true;
+    }
+    const e: Entry<F> = {
+      t: fr.t, prevT: fr.prevT !== undefined && fr.prevT < fr.t ? fr.prevT : undefined, tier: vf ? 'gpu' : 'ram',
+      frame: { ...fr, vf: null }, vf, buffer: null, bytes: 0, dead: false,
+    };
+    this.entries.splice(at, 0, e);
+    this.setBacking(e, e.frame, e.tier);
+    this.enforce();
+    const kept = this.entries.includes(e);
+    if (kept && e.tier === 'gpu') this.scheduleDrain();
+    return kept;
+  }
+
+  /** Moves the eviction focus; nothing is flushed. `dir` -1: stepping back. */
+  setPlayhead(t: number, dir: number): void {
+    if (!Number.isFinite(t)) return;
+    this.playhead = t;
+    this.dir = dir < 0 ? -1 : 1;
+  }
+
+  setBudget(bytes: number): void {
+    this.policy = { ...this.policy, budgetBytes: Math.max(0, Number.isFinite(bytes) ? bytes : Infinity) };
+    this.enforce();
+  }
+
+  has(t: number): boolean { return this.find(t) !== null; }
+
+  /** The times of the kept pictures in [from, to]. */
+  timesIn(from: number, to: number): number[] {
+    const out: number[] = [];
+    for (let i = this.search(from); i < this.entries.length && this.entries[i]!.t <= to; i++) out.push(this.entries[i]!.t);
+    return out;
+  }
+
+  /** The proven predecessor of the picture kept at `t`. */
+  prevOf(t: number): number | undefined { return this.find(t)?.prevT; }
+
+  /** A copy of the picture at `t`, or null. */
+  get(t: number): F | null {
+    const e = this.find(t);
+    return e ? this.checkout([e])?.[0] ?? null : null;
+  }
+
+  /** The `steps` linked pictures before a picture whose predecessor is `prevT`, oldest first; null unless all are kept. */
+  back(prevT: number | undefined, steps: number): F[] | null {
+    if (!(steps >= 1)) return null;
+    const run = this.walk(prevT, (_e, n) => n >= steps);
+    return run && run.length === steps ? this.checkout(run) : null;
+  }
+
+  /** The linked pictures back from predecessor `prevT` to the one at or before `t`, oldest first; null if the chain breaks. */
+  backTo(prevT: number | undefined, t: number): F[] | null {
+    const run = this.walk(prevT, (e) => e.t <= t + SAME_T);
+    return run && run.length && run[0]!.t <= t + SAME_T ? this.checkout(run) : null;
+  }
+
+  /** True while a kept memory picture uses `buf`: the renderer must not hand it back to the decoder. */
+  ownsBuffer(buf: ArrayBufferLike | null | undefined): boolean { return !!buf && this.buffers.has(buf); }
+
+  /** The time span of kept pictures, or null. */
+  span(): { from: number; to: number } | null {
+    const first = this.entries[0];
+    const last = this.entries[this.entries.length - 1];
+    return first && last ? { from: first.t, to: last.t } : null;
+  }
+
+  stats(): FrameStoreStats {
+    let gpu = 0;
+    let copying = 0;
+    for (const e of this.entries) {
+      if (e.tier === 'gpu') gpu++;
+      else if (e.tier === 'copying') copying++;
+    }
+    return {
+      frames: this.entries.length, bytes: this.bytes, gpu, copying, ram: this.entries.length - gpu - copying,
+      copiesInFlight: this.copying.size, budgetBytes: this.policy.budgetBytes, evicted: this.evicted,
+      copyFailures: this.copyFailures, invalidations: this.invalidations,
+    };
+  }
+
+  /** Drops every picture (copies in flight close when they settle). */
+  clear(): void {
+    for (const e of this.entries.splice(0)) this.release(e);
+    this.bytes = 0;
+    this.cancelDrain();
+  }
+
+  invalidate(_reason: InvalidateReason): void {
+    this.invalidations++;
+    this.clear();
+  }
+
+  /** Closes every VideoFrame now; copies that settle later are discarded. */
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.clear();
+    for (const e of this.copying) this.closeHandle(e);
+    this.copying.clear();
+  }
+
+  private find(t: number): Entry<F> | null {
+    const i = this.search(t - SAME_T);
+    const e = this.entries[i];
+    return e && Math.abs(e.t - t) <= SAME_T ? e : null;
+  }
+
+  /** The first index whose time is >= t. */
+  private search(t: number): number {
+    let lo = 0;
+    let hi = this.entries.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (this.entries[mid]!.t < t) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  }
+
+  private walk(prevT: number | undefined, done: (e: Entry<F>, n: number) => boolean): Entry<F>[] | null {
+    const run: Entry<F>[] = [];
+    let t = prevT;
+    while (t !== undefined) {
+      const e = this.find(t);
+      if (!e) return null;
+      run.unshift(e);
+      if (done(e, run.length)) return run;
+      t = e.prevT;
+    }
+    return null;
+  }
+
+  private checkout(run: Entry<F>[]): F[] | null {
+    const out: F[] = [];
+    for (const e of run) {
+      if (!e.vf) { out.push({ ...e.frame, prevT: e.prevT }); continue; }
+      try {
+        out.push({ ...e.frame, prevT: e.prevT, vf: e.vf.clone() });
+      } catch {
+        for (const f of out) closeQuietly(f.vf ?? null);
+        return null;
+      }
+    }
+    return out;
+  }
+
+  private setBacking(e: Entry<F>, frame: F, tier: FrameTier): void {
+    this.untrackBuffer(e);
+    this.bytes -= e.bytes;
+    e.frame = frame;
+    e.tier = tier;
+    e.bytes = frameBytes(e.vf ? { ...frame, vf: e.vf } : frame);
+    this.bytes += e.bytes;
+    const buf = tier === 'ram' ? frame.yuv?.data?.buffer ?? null : null;
+    e.buffer = buf;
+    if (buf) this.buffers.set(buf, (this.buffers.get(buf) ?? 0) + 1);
+  }
+
+  private untrackBuffer(e: Entry<F>): void {
+    const buf = e.buffer;
+    if (!buf) return;
+    const n = (this.buffers.get(buf) ?? 1) - 1;
+    if (n > 0) this.buffers.set(buf, n);
+    else this.buffers.delete(buf);
+    e.buffer = null;
+  }
+
+  private cost(e: Entry<F>): number {
+    const d = e.t - this.playhead;
+    return Math.abs(d) * (d * this.dir >= 0 ? 1 : this.policy.trailWeight);
+  }
+
+  private worst(pick: (e: Entry<F>) => boolean): Entry<F> | null {
+    let worst: Entry<F> | null = null;
+    let cost = -1;
+    for (const e of this.entries) {
+      if (!pick(e)) continue;
+      const c = this.cost(e);
+      if (c > cost) { worst = e; cost = c; }
+    }
+    return worst;
+  }
+
+  private enforce(): void {
+    const { maxGpuFrames, budgetBytes } = this.policy;
+    for (;;) {
+      let handles = 0;
+      for (const e of this.entries) if (e.vf) handles++;
+      if (handles <= maxGpuFrames) break;
+      const e = this.worst((x) => x.tier === 'gpu') ?? this.worst((x) => x.tier === 'copying');
+      if (!e) break;
+      this.evict(e);
+    }
+    while (this.entries.length && this.bytes > budgetBytes) {
+      const e = this.worst(() => true);
+      if (!e) break;
+      this.evict(e);
+    }
+  }
+
+  private evict(e: Entry<F>): void {
+    this.evicted++;
+    this.remove(e);
+  }
+
+  private remove(e: Entry<F>): void {
+    const i = this.entries.indexOf(e);
+    if (i >= 0) this.entries.splice(i, 1);
+    this.release(e);
+  }
+
+  private release(e: Entry<F>): void {
+    this.untrackBuffer(e);
+    this.bytes -= e.bytes;
+    e.bytes = 0;
+    if (e.tier === 'copying' && this.copying.has(e)) e.dead = true;
+    else this.closeHandle(e);
+  }
+
+  private closeHandle(e: Entry<F>): void {
+    const vf = e.vf;
+    e.vf = null;
+    closeQuietly(vf);
+  }
+
+  private scheduleDrain(): void {
+    if (this.drainTimer !== null || this.disposed) return;
+    this.drainTimer = this.clock.setTimer(() => { this.drainTimer = null; this.drain(); }, 0);
+  }
+
+  private cancelDrain(): void {
+    if (this.drainTimer === null) return;
+    this.clock.clearTimer(this.drainTimer);
+    this.drainTimer = null;
+  }
+
+  private drain(): void {
+    while (!this.disposed && this.copying.size < this.policy.copyConcurrency) {
+      let next: Entry<F> | null = null;
+      for (const e of this.entries) if (e.tier === 'gpu' && (!next || this.cost(e) < this.cost(next))) next = e;
+      if (!next) return;
+      this.startCopy(next);
+    }
+  }
+
+  private startCopy(e: Entry<F>): void {
+    const vf = e.vf;
+    let job: Promise<YuvBacking> | null = null;
+    try {
+      job = vf ? this.copyFrame(vf) : null;
+    } catch {
+      job = null;
+    }
+    if (!job) {
+      this.copyFailures++;
+      this.remove(e);
+      return;
+    }
+    e.tier = 'copying';
+    this.copying.add(e);
+    job.then((yuv) => this.settle(e, yuv), () => this.settle(e, null));
+  }
+
+  private settle(e: Entry<F>, yuv: YuvBacking | null): void {
+    if (!this.copying.delete(e)) return;
+    if (e.dead) {
+      this.closeHandle(e);
+    } else if (!yuv) {
+      this.copyFailures++;
+      e.tier = 'gpu';
+      this.remove(e);
+    } else {
+      this.closeHandle(e);
+      this.setBacking(e, { ...e.frame, vf: null, yuv }, 'ram');
+      this.enforce();
+    }
+    if (this.entries.some((x) => x.tier === 'gpu')) this.scheduleDrain();
+  }
+}
+
+function closeQuietly(vf: FrameLike | null): void {
+  if (!vf) return;
+  try { vf.close(); } catch { /* already closed */ }
+}

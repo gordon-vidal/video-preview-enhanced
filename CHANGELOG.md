@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Steps back with WebCodecs decoding are served from memory:** the frames decoded on the way to a seek target, and those a forward step or a seek inside the read-ahead passes, are now kept for steps back with the browser's own decoder too (they were with the WebAssembly and ffmpeg decoders only), so a step back no longer decodes its GOP again. A step back while those frames are still being copied off the GPU shows its frame at once instead of waiting. Fixes reading ahead stopping after a step back from a GPU frame.
 - **Live transcode steps back and seeks from the packets the page holds:** with Direct Stream, a GOP whose B-frames have not all arrived is no longer replayed (the host is asked instead of showing a wrong frame), a seek into decode-only packets asks the host instead of failing, and no packet is decoded twice.
 - **One-frame clips:** a video with a single frame now shows `/ 1` in the frame-number readout (it showed `/ 2`), and stepping, seeking or End stay on that frame.
 - **Compare:** changing the layout (grid, Spotlight, enlarging a video, Swap, or a link that names a layout) now glides the videos to their new places, as a tile drag already did, and a tile let go over its own place glides back to it (no glide with reduced motion; Split Wipe still switches at once). A focused tile button keeps the focus when the tiles reorder and when Sync offsets is turned on.

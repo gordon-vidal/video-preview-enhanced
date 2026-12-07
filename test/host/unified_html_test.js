@@ -80,7 +80,7 @@ const srcsOf = (html, nonce = 'NONCE123') => [...html.matchAll(new RegExp(`<scri
   const before = (a, b) => assert.ok(at(a) < at(b), `${a} before ${b}`);
   // The decoder and media base keeps its order, first.
   assert.deepStrictEqual(UNIFIED_SCRIPTS.slice(0, BASE_ORDER.length), BASE_ORDER, 'the base order is kept, first');
-  for (const dep of ['dist/platform-core.js', 'gl-renderer.js', 'codec-utils.js', 'decoder-boot.js']) before(dep, 'engine.js');
+  for (const dep of ['dist/platform-core.js', 'dist/engine-core.js', 'gl-renderer.js', 'codec-utils.js', 'decoder-boot.js']) before(dep, 'engine.js');
   for (const consumer of ['thumbs.js', 'codec-utils.js', 'engine.js', 'frame-player.js', 'player-engine-adapter.js']) {
     before('dist/playback-core.js', consumer);
   }

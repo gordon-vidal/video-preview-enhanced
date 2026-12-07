@@ -78,6 +78,7 @@ globalThis.VpeGlRenderer = require('../../media/gl-renderer');
 globalThis.VpePlayback = require('../../media/dist/playback-core');
 globalThis.VpeCodecUtils = require('../../media/codec-utils');
 globalThis.VpeDecoderBoot = require('../../media/decoder-boot');
+globalThis.VpeEngine = require('../../media/dist/engine-core');
 const src = fs.readFileSync(path.join(MEDIA, 'engine.js'), 'utf8');
 vm.runInThisContext(`${src}\nglobalThis.createEngine = createEngine;`, { filename: path.join(MEDIA, 'engine.js') });
 

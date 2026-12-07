@@ -539,6 +539,7 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
     ectx.VpePlayback = require('../../media/dist/playback-core');
     ectx.VpeCodecUtils = require('../../media/codec-utils');
     ectx.VpeDecoderBoot = require('../../media/decoder-boot');
+    ectx.VpeEngine = require('../../media/dist/engine-core');
     const engine = vm.runInNewContext(`${fs.readFileSync(path.join(root, 'media', 'engine.js'), 'utf8')}\ncreateEngine`, ectx);
     const proto = engine({ log: () => {}, onMeta: () => {} }).LibavPlayer.prototype;
     const guess = (video, cfg) => {

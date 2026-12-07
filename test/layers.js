@@ -227,6 +227,7 @@ const unit = [
   { file: 'test/unit/block_cache_test.js', sources: ['media/platform', 'media/dist/platform-core.js'] },
   { file: 'test/unit/byte_source_test.js', sources: ['media/platform', 'media/dist/platform-core.js', 'test/lib/byte_source_contract.js'] },
   { file: 'test/unit/packet_cache_test.js', sources: ['media/engine', 'media/dist/engine-core.js'] },
+  { file: 'test/unit/frame_store_test.js', sources: ['media/engine', 'media/dist/engine-core.js', 'test/lib/teardown.js', 'test/host/fake-dom.js'] },
   { file: 'test/unit/codec_utils_test.js', sources: ['media/codec-utils.js', 'media/engine.js'] },
   { file: 'test/unit/compare_metrics_test.js', sources: ['media/compare-metrics.js', 'media/compare-compositor.js', 'media/page', 'media/player-ui.js', 'media/player-state.js'] },
   { file: 'test/unit/decoder_port_test.js', sources: [...PLAYBACK_SRC, 'media/frame-player.js', 'test/sim/fake-decoder.js', 'test/lib/decoder_port_contract.js'] },

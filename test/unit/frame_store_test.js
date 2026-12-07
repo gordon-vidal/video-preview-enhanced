@@ -1,0 +1,307 @@
+'use strict';
+// media/engine/frame-store.ts: the decoded pictures kept for steps back. Ownership (every VideoFrame closed exactly
+// once), tiers (gpu -> copying -> ram), proven adjacency, direction-aware eviction, the GPU cap and teardown.
+
+const { finish } = require('../lib/finish');
+const assert = require('node:assert/strict');
+const { createDom } = require('../host/fake-dom');
+const { runTeardownContract } = require('../lib/teardown');
+const { FrameStore, frameBytes, resolveFrameBudget } = require('../../media/dist/engine-core');
+
+/** VideoFrames whose closes are counted: `open` is what is still live, `twice` what closed more than once. */
+function ledger() {
+  const open = new Set();
+  const twice = [];
+  let made = 0;
+  const frame = (t, o = {}) => {
+    made++;
+    const vf = {
+      t, timestamp: t * 1e6, codedWidth: 4, codedHeight: 4, displayWidth: 4, displayHeight: 4, closed: false,
+      get format() { return this.closed ? null : (o.format ?? 'I420'); },
+      clone() { if (this.closed) throw new Error('clone of a closed frame'); return frame(t, o); },
+      close() { if (this.closed) twice.push(t); this.closed = true; open.delete(this); },
+    };
+    open.add(vf);
+    return vf;
+  };
+  return { frame, open, twice, made: () => made };
+}
+
+/** Copies the test settles one by one: `pending` in start order. */
+function copier() {
+  const pending = [];
+  const copy = (vf) => {
+    if (vf.format !== 'I420') return null;
+    return new Promise((resolve, reject) => pending.push({
+      vf, ok: () => resolve({ width: 4, height: 4, data: new Uint8Array(24).fill(vf.t % 251) }), fail: () => reject(new Error('copy failed')),
+    }));
+  };
+  return { copy, pending };
+}
+
+/** The fake window's timers as the store's clock; run() fires the due ones (all of them: none is delayed). */
+function windowClock(dom = createDom('')) {
+  const clock = { setTimer: (fn, ms) => dom.win.setTimeout(fn, ms), clearTimer: (id) => dom.win.clearTimeout(id) };
+  const run = () => {
+    let n = 0;
+    for (let i = 0; i < dom.win.timers.length; i++) {
+      const t = dom.win.timers[i];
+      if (!t) continue;
+      dom.win.timers[i] = null;
+      t.fn();
+      n++;
+    }
+    return n;
+  };
+  const pending = () => dom.win.timers.filter(Boolean).length;
+  return { dom, clock, run, pending };
+}
+
+const settle = () => new Promise((r) => setImmediate(r));
+
+function make(policy = {}) {
+  const frames = ledger();
+  const copies = copier();
+  const timers = windowClock();
+  const store = new FrameStore({ clock: timers.clock, copy: copies.copy, policy });
+  /** A picture at frame index i of a 30 fps run, linked to i - 1 unless `first`. */
+  const gpu = (i, first = false) => ({ t: i / 30, prevT: first ? undefined : (i - 1) / 30, vf: frames.frame(i / 30) });
+  const ram = (i, first = false) => ({ t: i / 30, prevT: first ? undefined : (i - 1) / 30,
+    yuv: { width: 4, height: 4, data: new Uint8Array(24).fill(i) } });
+  const finishCopies = async (fail = () => false) => {
+    for (;;) {
+      timers.run();
+      const c = copies.pending.shift();
+      if (!c) return;
+      if (fail(c.vf.t)) c.fail(); else c.ok();
+      await settle();
+    }
+  };
+  return { store, frames, copies, timers, gpu, ram, finishCopies };
+}
+
+const times = (fs) => (fs ? fs.map((f) => Math.round(f.t * 30)) : null);
+const closeAll = (fs) => { for (const f of fs || []) if (f.vf) f.vf.close(); };
+
+let n = 0;
+async function test(name, fn) { await fn(); n++; console.log(`ok - ${name}`); }
+
+(async () => {
+  await test('frameBytes is a finite positive integer for every frame shape', () => {
+    const vf = { codedWidth: 1920, codedHeight: 1088, displayWidth: 1920, displayHeight: 1080 };
+    assert.equal(frameBytes({ t: 0, vf }), 1920 * 1080 * 1.5);
+    assert.equal(frameBytes({ t: 0, vf: { codedWidth: 64, codedHeight: 64 } }), 64 * 64 * 1.5, 'no display size: coded');
+    assert.equal(frameBytes({ t: 0, yuv: { data: new Uint8Array(100) } }), 100);
+    assert.equal(frameBytes({ t: 0, yuv: { width: 10, height: 10 } }), 150);
+    assert.equal(frameBytes({ t: 0, yuv: {}, bytes: 7 }), 7);
+    for (const odd of [{ t: 0 }, { t: 0, bytes: NaN }, { t: 0, vf: {} }, { t: 0, yuv: { data: {} } }, null, undefined]) {
+      const b = frameBytes(odd);
+      assert.ok(Number.isInteger(b) && b > 0, `${JSON.stringify(odd)}: ${b}`);
+    }
+  });
+
+  await test('resolveFrameBudget splits by direction and state, and honours the cap', () => {
+    const local = resolveFrameBudget({ frames: 1000, paused: true });
+    assert.deepEqual(local, { total: 1000, behind: 500, ahead: 500 });
+    assert.equal(resolveFrameBudget({ frames: 1000, paused: true, remote: true }).behind, 650);
+    assert.equal(resolveFrameBudget({ frames: 1000, paused: true, dir: -1 }).behind, 750, 'stepping back keeps more behind');
+    assert.equal(resolveFrameBudget({ frames: 1000, paused: false }).behind, 0, 'playing keeps nothing behind');
+    assert.equal(resolveFrameBudget({ frames: 1000, paused: true, hidden: true }).total, 0);
+    assert.equal(resolveFrameBudget({ frames: 1e9, paused: true, overrideMB: 2 }).behind, 2e6);
+    assert.equal(resolveFrameBudget({ frames: 1e9, paused: true, overrideMB: 0 }).behind, 0);
+    assert.equal(resolveFrameBudget({ frames: NaN, paused: true }).total, 0);
+  });
+
+  await test('every VideoFrame closes exactly once: put, evict, copy done, copy failed, invalidate, dispose', async () => {
+    const s = make({ maxGpuFrames: 4 });
+    s.store.setPlayhead(10 / 30, -1);
+    for (let i = 0; i < 10; i++) s.store.put(s.gpu(i, i === 0));
+    assert.ok(s.frames.open.size <= 4, `${s.frames.open.size} frames held over the cap`);
+    await s.finishCopies((t) => Math.round(t * 30) === 8);
+    assert.equal(s.frames.open.size, 0, 'copied or failed: all closed');
+    assert.equal(s.store.stats().copyFailures, 1);
+    assert.equal(s.store.stats().ram, 3, 'the failed copy is gone');
+    for (let i = 20; i < 24; i++) s.store.put(s.gpu(i));
+    s.timers.run();
+    assert.equal(s.copies.pending.length, 3, 'copies start up to the concurrency');
+    s.store.invalidate('decoder');
+    assert.equal(s.frames.open.size, 3, 'waiting closed at once; copying wait for their copy');
+    await s.finishCopies();
+    assert.equal(s.frames.open.size, 0);
+    for (let i = 30; i < 33; i++) s.store.put(s.gpu(i));
+    s.timers.run();
+    s.store.dispose();
+    assert.equal(s.frames.open.size, 0, 'dispose closes copying frames too');
+    await s.finishCopies();
+    assert.ok(!s.store.put(s.gpu(40)), 'a put after dispose is refused');
+    assert.equal(s.frames.open.size, 0, '... and its frame closed');
+    assert.deepEqual(s.frames.twice, [], 'no frame closed twice');
+  });
+
+  await test('seeded fuzz: bytes add up, stay finite and within budget, the GPU cap holds, no double close', async () => {
+    let seed = 20261207;
+    const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+    const s = make({ maxGpuFrames: 6, copyConcurrency: 3, budgetBytes: 24 * 40 });
+    const sum = () => {
+      let total = 0;
+      const span = s.store.span();
+      if (!span) return 0;
+      for (let i = Math.round(span.from * 30); i <= Math.round(span.to * 30); i++) {
+        const f = s.store.get(i / 30);
+        if (f) { total += frameBytes(f); closeAll([f]); }
+      }
+      return total;
+    };
+    for (let op = 0; op < 400; op++) {
+      const r = rnd();
+      const i = Math.floor(rnd() * 200);
+      if (r < 0.35) s.store.put(s.gpu(i, rnd() < 0.1));
+      else if (r < 0.5) s.store.put(s.ram(i, rnd() < 0.1));
+      else if (r < 0.6) s.timers.run();
+      else if (r < 0.75 && s.copies.pending.length) {
+        const c = s.copies.pending.splice(Math.floor(rnd() * s.copies.pending.length), 1)[0];
+        if (rnd() < 0.2) c.fail(); else c.ok();
+        await settle();
+      } else if (r < 0.85) s.store.setPlayhead(i / 30, rnd() < 0.5 ? -1 : 1);
+      else if (r < 0.9) closeAll(s.store.back((i - 1) / 30, 1 + Math.floor(rnd() * 5)));
+      else if (r < 0.93) s.store.setBudget(24 * (5 + Math.floor(rnd() * 60)));
+      else if (r < 0.95) s.store.invalidate('params');
+      const st = s.store.stats();
+      assert.ok(Number.isFinite(st.bytes) && st.bytes >= 0, `op ${op}: bytes ${st.bytes}`);
+      assert.ok(st.bytes <= st.budgetBytes, `op ${op}: ${st.bytes} over ${st.budgetBytes}`);
+      assert.ok(st.gpu + st.copying <= 6, `op ${op}: ${st.gpu + st.copying} VideoFrames held`);
+      assert.ok(st.copiesInFlight <= 3, `op ${op}: ${st.copiesInFlight} copies`);
+      assert.equal(sum(), st.bytes, `op ${op}: stats().bytes is the sum of the kept pictures`);
+      assert.deepEqual(s.frames.twice, [], `op ${op}: double close`);
+    }
+    s.store.dispose();
+    await s.finishCopies();
+    assert.equal(s.frames.open.size, 0, 'nothing live after dispose');
+  });
+
+  await test('a copying picture is readable at once; a failed copy splits the run', async () => {
+    const s = make();
+    for (let i = 0; i < 4; i++) s.store.put(s.gpu(i, i === 0));
+    s.timers.run();
+    assert.equal(s.store.stats().copying, 3);
+    const now = s.store.back(3 / 30, 2);
+    assert.deepEqual(times(now), [2, 3], 'served while copying: no wait');
+    assert.ok(now.every((f) => f.vf && f.vf.format === 'I420'), 'as clones the reader owns');
+    closeAll(now);
+    await s.finishCopies((t) => Math.round(t * 30) === 1);
+    assert.deepEqual(times(s.store.back(3 / 30, 2)), [2, 3], 'after the copies: from memory');
+    assert.equal(s.store.back(3 / 30, 3), null, 'frame 1 failed: no chain across it');
+    assert.equal(s.store.backTo(3 / 30, 0), null);
+    assert.equal(s.store.back(0, 1)?.[0].t, 0, 'frame 0 still kept on its own');
+  });
+
+  await test('VFR and decode gaps are never bridged: pictures link only through their proven predecessor', () => {
+    const s = make();
+    s.store.put(s.ram(10, true));
+    s.store.put(s.ram(11));
+    s.store.put({ t: 13 / 30, yuv: s.ram(13).yuv }); // a new run: no predecessor
+    s.store.put(s.ram(14));
+    assert.deepEqual(times(s.store.back(14 / 30, 2)), [13, 14]);
+    assert.equal(s.store.back(14 / 30, 3), null, '13 starts a run: nothing before it');
+    assert.equal(s.store.back(12 / 30, 1), null, '12 was never decoded');
+    s.store.put(s.ram(12)); // decoded later in a run 11 -> 12: still no link 12 -> 13 claimed
+    assert.deepEqual(times(s.store.backTo(12 / 30, 10 / 30)), [10, 11, 12]);
+    assert.equal(s.store.back(14 / 30, 3), null);
+    s.store.put(s.ram(13)); // a later run proves 12 -> 13
+    assert.deepEqual(times(s.store.back(14 / 30, 5)), [10, 11, 12, 13, 14]);
+    assert.deepEqual(s.store.timesIn(11 / 30, 13 / 30).map((t) => Math.round(t * 30)), [11, 12, 13]);
+  });
+
+  await test('a direction flip keeps both sides and reverses the eviction priority without flushing', () => {
+    const s = make({ budgetBytes: 24 * 6 });
+    s.store.setPlayhead(10 / 30, 1);
+    for (let i = 7; i <= 13; i++) if (i !== 10) s.store.put(s.ram(i));
+    assert.equal(s.store.stats().frames, 6, 'both sides kept within the budget');
+    s.store.put(s.ram(14));
+    assert.ok(s.store.has(14 / 30) && !s.store.has(7 / 30), 'forward: the far side behind goes first');
+    s.store.setPlayhead(10 / 30, -1);
+    assert.equal(s.store.stats().frames, 6, 'a flip flushes nothing');
+    s.store.put(s.ram(6));
+    assert.ok(s.store.has(6 / 30) && !s.store.has(14 / 30), 'backward: the far side ahead goes first');
+    assert.ok(s.store.has(8 / 30) && s.store.has(13 / 30), 'both sides still kept');
+  });
+
+  await test('far seeks age old pictures out by utility instead of wiping them', () => {
+    const s = make({ budgetBytes: 24 * 4 });
+    s.store.setPlayhead(1, -1);
+    for (let i = 27; i <= 30; i++) s.store.put(s.ram(i));
+    s.store.setPlayhead(5, -1);
+    assert.equal(s.store.stats().frames, 4, 'still there after the seek');
+    s.store.put(s.ram(149));
+    s.store.put(s.ram(150));
+    assert.deepEqual([27, 28, 29, 30, 149, 150].filter((i) => s.store.has(i / 30)), [29, 30, 149, 150]);
+  });
+
+  await test('the GPU cap holds under a burst of puts; the newest by utility stay', async () => {
+    const s = make({ maxGpuFrames: 6 });
+    s.store.setPlayhead(60 / 30, -1);
+    for (let i = 0; i < 60; i++) {
+      s.store.put(s.gpu(i, i === 0));
+      assert.ok(s.frames.open.size <= 6, `${s.frames.open.size} VideoFrames held at put ${i}`);
+    }
+    assert.equal(s.store.stats().evicted, 54);
+    await s.finishCopies();
+    assert.deepEqual(times(s.store.back(59 / 30, 6)), [54, 55, 56, 57, 58, 59]);
+    assert.equal(s.frames.open.size, 0);
+  });
+
+  await test('ownsBuffer while a memory picture is kept, not after eviction or dispose', async () => {
+    const s = make({ budgetBytes: 24 * 2 });
+    const a = s.ram(1, true);
+    const buf = a.yuv.data.buffer;
+    s.store.put(a);
+    assert.ok(s.store.ownsBuffer(buf));
+    assert.ok(!s.store.ownsBuffer(new ArrayBuffer(8)));
+    const read = s.store.get(1 / 30);
+    assert.equal(read.yuv.data.buffer, buf, 'a read shares the planes');
+    s.store.setPlayhead(10 / 30, -1);
+    s.store.put(s.ram(9));
+    s.store.put(s.ram(10));
+    assert.ok(!s.store.has(1 / 30) && !s.store.ownsBuffer(buf), 'evicted: the buffer may go back to the decoder');
+    s.store.setBudget(24 * 4);
+    s.store.put(s.gpu(11));
+    await s.finishCopies();
+    const copied = s.store.get(11 / 30);
+    assert.ok(copied.yuv && s.store.ownsBuffer(copied.yuv.data.buffer), 'a finished copy is owned too');
+    s.store.dispose();
+    assert.ok(!s.store.ownsBuffer(copied.yuv.data.buffer));
+  });
+
+  await test('teardown contract: dispose mid-copy, a late copy result, double dispose, remount', async () => {
+    let s;
+    const ran = await runTeardownContract(() => {
+      const timers = windowClock();
+      const frames = ledger();
+      const copies = copier();
+      return {
+        dom: timers.dom,
+        mount: () => (s = new FrameStore({ clock: timers.clock, copy: copies.copy })),
+        open: (store) => { for (let i = 0; i < 5; i++) store.put({ t: i / 30, prevT: i ? (i - 1) / 30 : undefined, vf: frames.frame(i / 30) }); },
+        interact: () => {
+          timers.run(); // three copies in flight, two waiting
+          assert.equal(copies.pending.length, 3);
+          return async () => { for (const c of copies.pending.splice(0)) c.ok(); await settle(); };
+        },
+        effects: (store) => ({ stats: store.stats(), open: frames.open.size }),
+        dispose: (store) => store.dispose(),
+        works: (store) => {
+          store.put({ t: 1, yuv: { data: new Uint8Array(4) } });
+          assert.ok(store.has(1), 'a remounted store keeps pictures');
+        },
+        extra: () => [
+          ...(frames.open.size ? [`${frames.open.size} VideoFrames left open`] : []),
+          ...(frames.twice.length ? [`closed twice: ${frames.twice}`] : []),
+        ],
+      };
+    });
+    assert.equal(ran.length, 4);
+    assert.ok(s);
+  });
+
+  finish(`${n} frame store tests passed`);
+})().catch((e) => { console.error(e); process.exit(1); });

@@ -17,7 +17,7 @@ ctx.globalThis = ctx;
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(media, 'dist/platform-core.js'), 'utf8'), ctx);
 vm.runInContext(fs.readFileSync(path.join(media, 'gl-renderer.js'), 'utf8'), ctx);
-for (const file of ['dist/playback-core.js', 'codec-utils.js', 'decoder-boot.js']) {
+for (const file of ['dist/playback-core.js', 'dist/engine-core.js', 'codec-utils.js', 'decoder-boot.js']) {
   vm.runInContext(fs.readFileSync(path.join(media, file), 'utf8'), ctx, { filename: file });
 }
 vm.runInContext(`${fs.readFileSync(path.join(media, 'engine.js'), 'utf8')}\n;globalThis.createEngine = createEngine;`, ctx);
@@ -293,18 +293,17 @@ test('Play retries a failed seek with a new worker request', () => {
     'Play sends the failed target to a fresh decoder generation');
 });
 
-for (const [cache, target, queue, back] of [
-  ['forward queue', 2, [frame(2), frame(3)], []],
-  ['backward cache', 0.5, [frame(1), frame(2), frame(3)], [frame(0.5)]],
+for (const [cache, target, decoded] of [
+  ['forward queue', 2, [2, 3]],
+  ['backward cache', 0.5, [0.5, 1, 2, 3]],
 ]) {
   test(`Play follows a seek from the ${cache} after playback stopped`, () => {
-    const p = player({ shownT: 1, loop: false, keptBufs: new WeakSet(), back: [], amode: 'none' });
+    const p = player({ shownT: 1, loop: false, amode: 'none' });
     playingAt(p, 12);
     p.tick();
     assert.ok(!p.playing, 'the engine stopped after exceeding the declared duration without EOF');
-    p.queue = queue.slice();
-    p.back = back.slice();
-    p.backBytes = back.length;
+    for (const t of decoded) p.addFrame(frame(t));
+    if (decoded[0] < 1) p.seekTime(1); // the picture before 1 s is passed, not dropped
     const requests = () => p.worker.msgs.filter((m) => m.type === 'seek').length;
     const before = requests();
     p.seekTime(target);
@@ -972,7 +971,7 @@ const seeksOf = (p) => p.worker.msgs.filter((m) => m.type === 'seek');
 const shown = (p) => { const fr = p.queue.shift(); p.shownT = fr.t; p.shownFrame = fr; p.shownCount = (p.shownCount || 0) + 1; return fr; };
 
 test('steps back while a step is decoding add up to one target, in few seeks', () => {
-  const p = player({ firstShown: true, shownT: 60 / 30, shownCount: 1, pauseT: 2, keptBufs: new WeakSet() });
+  const p = player({ firstShown: true, shownT: 60 / 30, shownCount: 1, pauseT: 2 });
   P.stepFrame.call(p, -1);
   assert.strictEqual(seeksOf(p).length, 1, 'the first notch seeks at once');
   assert.ok(Math.abs(seeksOf(p)[0].t - 59.5 / 30) < 1e-6, `first target ${seeksOf(p)[0].t * 30}`);
@@ -1023,13 +1022,12 @@ test('a paused live step uses retained pictures and rejects a step that needs a 
 });
 
 test('steps back are served from the frames decoded on the way to the target', () => {
-  const p = player({ firstShown: true, shownT: 61 / 30, shownCount: 1, pauseT: 61 / 30, keptBufs: new WeakSet(), amode: 'none' });
+  const p = player({ firstShown: true, shownT: 61 / 30, shownCount: 1, pauseT: 61 / 30, amode: 'none' });
   P.stepFrame.call(p, -1); // to frame 60 ... decoded from the keyframe at 50
   const n0 = seeksOf(p).length;
   for (let k = 50; k <= 62; k++) P.addFrame.call(p, yuvFrame(k / 30));
   assert.strictEqual(p.seekTarget, null, 'landed');
   assert.ok(Math.abs(p.queue[0].t - 60 / 30) < 1e-6, `landed on ${p.queue[0].t * 30}`);
-  assert.strictEqual(p.back.map((x) => Math.round(x.t * 30)).join(), '50,51,52,53,54,55,56,57,58,59', 'frames before the target kept');
   shown(p);
   for (let k = 59; k >= 55; k--) {
     P.stepFrame.call(p, -1);
@@ -1055,9 +1053,13 @@ test('steps back are served from the frames decoded on the way to the target', (
   P.stepFrame.call(p, -1);
   P.stepFrame.call(p, -1);
   assert.ok(Math.abs(p.queue[0].t - 55 / 30) < 1e-6, `two quick notches from 57: ${p.queue[0].t * 30}`);
-  // Playing drops them.
+  // Playing drops them: back on pause, a step back from the shown frame decodes again.
+  shown(p);
   P.play.call(p);
-  assert.strictEqual(p.back.length, 0, 'play drops the kept frames');
+  P.pause.call(p);
+  const n1 = seeksOf(p).length;
+  P.stepFrame.call(p, -1);
+  assert.strictEqual(seeksOf(p).length, n1 + 1, 'play drops the kept frames');
 });
 
 test('invisible: settled() lets the page rest only when nothing is under way', () => {
@@ -1377,11 +1379,11 @@ test('dispose settles pending track waits, cancels queued track ops, guards audi
     audioId: 0,
     subId: null,
     info: { tracks: { audio: [{ id: 0, codec: 'aac' }, { id: 1, codec: 'opus' }], sub: [{ id: 2, codec: 'subrip', kind: 'text' }] } },
-    back: [{ yuv: new Uint8Array(16), bytes: 16 }],
-    backBytes: 16,
     lastShown: { vf: { close() { vfClosed++; } }, yuv: new Uint8Array(16) },
     worker: { msgs: [], postMessage(m) { this.msgs.push(m); }, terminate() { terminated++; } },
   });
+  const keptClosed = [];
+  P.keepBack.call(p, gpuFrame(0.5, [], keptClosed)); // a picture kept for steps back, its copy never finishing
   const subP = P.selectSub.call(p, 2);
   const audioP = P.selectAudio.call(p, 1);
   await tick0();
@@ -1397,8 +1399,8 @@ test('dispose settles pending track waits, cancels queued track ops, guards audi
   assert.strictEqual(p.worker.msgs.length, 1, 'queued selectAudio must not post after dispose');
   assert.strictEqual(terminated, 1);
   assert.strictEqual(p.waits.length, 0);
-  assert.strictEqual(p.back.length, 0);
-  assert.strictEqual(p.backBytes, 0);
+  await tick0();
+  assert.deepStrictEqual(keptClosed, [0.5], 'the kept VideoFrame is closed once');
   assert.strictEqual(vfClosed, 1);
   assert.strictEqual(p.lastShown, null);
 
@@ -1435,22 +1437,33 @@ test('stepBack from a GPU VideoFrame preserves frame N so step-back then step-fo
       close() { closed++; },
     };
   }
-  const p = player({
-    playing: false, fps: 30, startT: 0, meta: { duration: 10 },
-    shownT: tCur, pauseT: tCur, seekTarget: null, keptBufs: new Set(),
-    back: [{ t: tPrev, yuv: { data: new Uint8Array(16) }, bytes: 16 }],
-    backBytes: 16,
-    queue: [{ t: tNext, vf: makeVf('N+1') }],
-  });
-  P.noteShown.call(p, { t: tCur, vf: makeVf('N') });
+  const p = player({ playing: false, fps: 30, startT: 0, meta: { duration: 10 }, firstShown: true, shownCount: 1,
+    noSpill: true, amode: 'none', pauseT: tPrev });
+  // One decode run: N-1 in memory, N and N+1 on the GPU.
+  P.addFrame.call(p, { t: tPrev, yuv: { data: new Uint8Array(16) }, bytes: 16 });
+  P.addFrame.call(p, { t: tCur, vf: makeVf('N') });
+  P.addFrame.call(p, { t: tNext, vf: makeVf('N+1') });
+  P.tick.call(p);
+  assert.ok(Math.abs(p.shownT - tPrev) < 1e-6, `starts on N-1, got ${p.shownT}`);
+  P.stepFrame.call(p, 1);
+  P.tick.call(p);
+  assert.ok(Math.abs(p.shownT - tCur) < 1e-6, `then N, got ${p.shownT}`);
   assert.strictEqual(p.shownFrame, null, 'GPU frame clears shownFrame');
   assert.ok(p.lastShown && p.lastShown.vf, 'lastShown holds GPU clone');
 
-  // Step back: N -> N-1 (served from spilled back cache; N cloned into forward queue).
+  // Step back: N -> N-1 (served from memory; N cloned into forward queue).
+  const seeks = seeksOf(p).length;
   P.stepFrame.call(p, -1);
   P.tick.call(p);
+  assert.strictEqual(seeksOf(p).length, seeks, 'no seek');
   assert.ok(Math.abs(p.shownT - tPrev) < 1e-6, `expected N-1 (${tPrev}), got ${p.shownT}`);
   assert.ok(p.queue.some((x) => Math.abs(x.t - tCur) < 1e-6), 'frame N restored into forward queue');
+  assert.ok(p.queuedBytes() > 0 && Number.isFinite(p.queuedBytes()), 'the restored frame has a size (no NaN)');
+  p.requesting = false; // the last read answered
+  const reads = p.worker.msgs.filter((m) => m.type === 'more').length;
+  P.pump.call(p);
+  assert.strictEqual(p.worker.msgs.filter((m) => m.type === 'more').length, reads + 1, 'pump() reads on after the step back');
+  p.requesting = false;
 
   // Step forward: N-1 -> N (must NOT skip to N+1).
   P.stepFrame.call(p, 1);
@@ -1458,27 +1471,18 @@ test('stepBack from a GPU VideoFrame preserves frame N so step-back then step-fo
   assert.ok(Math.abs(p.shownT - tCur) < 1e-6, `expected N (${tCur}), got ${p.shownT}`);
   assert.strictEqual(p.lastShown.vf.id, 'N', 'displayed frame N, not N+1');
   assert.ok(closed >= 1, 'released VideoFrame clones are closed');
-
-  // When N cannot be restored (no shownFrame and no lastShown.vf), stepBack returns null so stepFrame seeks.
-  const q = player({
-    playing: false, fps: 30, startT: 0, meta: { duration: 10 },
-    shownT: tCur, pauseT: tCur, seekTarget: null, shownFrame: null, lastShown: null,
-    back: [{ t: tPrev, yuv: { data: new Uint8Array(16) }, bytes: 16 }],
-    backBytes: 16,
-    queue: [{ t: tNext, vf: makeVf('N+1') }],
-  });
-  assert.strictEqual(P.stepBack.call(q, 1, tCur), null, 'falls back to seek when N cannot be restored');
-  assert.strictEqual(q.back.length, 1, 'back cache untouched on fallback');
 });
 
 test('VFR backward stepping lands on the exact adjacent picture in dense and sparse cadences', () => {
+  /** Decodes `ts` as one run, shows the first and steps forward through the rest (each passed picture is kept). */
+  const through = (p, ts) => {
+    for (const t of ts) P.addFrame.call(p, yuvFrame(t));
+    shown(p);
+    for (let i = 1; i < ts.length; i++) { P.stepFrame.call(p, 1); shown(p); }
+  };
   // Dense 60 fps section inside a 30 fps-nominal VFR stream (cache hit).
-  const dense = player({
-    firstShown: true, fps: 30, startT: 0, meta: { duration: 10 },
-    shownT: 2 + 5 / 60, pauseT: 2 + 5 / 60, shownCount: 1, keptBufs: new WeakSet(), amode: 'none',
-  });
-  dense.shownFrame = yuvFrame(2 + 5 / 60);
-  for (let i = 0; i < 5; i++) P.keepBack.call(dense, yuvFrame(2 + i / 60));
+  const dense = player({ firstShown: true, fps: 30, startT: 0, meta: { duration: 10 }, pauseT: 2, amode: 'none' });
+  through(dense, [0, 1, 2, 3, 4, 5].map((i) => 2 + i / 60));
   const seeks0 = seeksOf(dense).length;
   P.stepFrame.call(dense, -1);
   assert.strictEqual(seeksOf(dense).length, seeks0, 'dense VFR step back uses cache');
@@ -1488,64 +1492,61 @@ test('VFR backward stepping lands on the exact adjacent picture in dense and spa
   assert.strictEqual(seeksOf(dense).length, seeks0, 'rapid dense VFR step back uses cache');
   assert.ok(Math.abs(dense.queue[0].t - (2 + 3 / 60)) < 1e-6, `landed on ${dense.queue[0].t}, expected ${2 + 3 / 60}`);
 
-  // Sparse 15 fps section inside a 30 fps-nominal VFR stream (66.7 ms > 1.5/30): cache stays intact.
-  const sparse = player({
-    firstShown: true, fps: 30, startT: 0, meta: { duration: 10 },
-    shownT: 3 / 15, pauseT: 3 / 15, shownCount: 1, keptBufs: new WeakSet(), amode: 'none',
-  });
-  sparse.shownFrame = yuvFrame(3 / 15);
-  for (let i = 0; i < 3; i++) P.keepBack.call(sparse, yuvFrame(i / 15));
-  assert.strictEqual(sparse.back.length, 3, 'sparse VFR frames are not dropped from back cache');
+  // Sparse 15 fps section inside a 30 fps-nominal VFR stream (66.7 ms > 1.5/30): the kept pictures still link.
+  const sparse = player({ firstShown: true, fps: 30, startT: 0, meta: { duration: 10 }, amode: 'none' });
+  through(sparse, [0, 1, 2, 3].map((i) => i / 15));
   P.stepFrame.call(sparse, -1);
   assert.strictEqual(seeksOf(sparse).length, 0, 'sparse VFR step back uses cache');
   assert.ok(Math.abs(sparse.queue[0].t - 2 / 15) < 1e-6, `landed on ${sparse.queue[0].t}, expected ${2 / 15}`);
 
   // Cache-miss seek in dense 60 fps VFR (e.g. stepping back from a keyframe): lands on N-1, not N-2.
-  const miss = player({
-    firstShown: true, fps: 30, startT: 0, meta: { duration: 10 },
-    shownT: 3.0, pauseT: 3.0, shownCount: 1, keptBufs: new WeakSet(), amode: 'none',
-  });
+  const miss = player({ firstShown: true, fps: 30, startT: 0, meta: { duration: 10 }, shownT: 3.0, pauseT: 3.0, shownCount: 1, amode: 'none' });
   P.stepFrame.call(miss, -1);
   assert.strictEqual(seeksOf(miss).length, 1, 'cache miss triggers seek');
   for (let i = 55; i <= 60; i++) P.addFrame.call(miss, yuvFrame(2 + i / 60));
   assert.strictEqual(miss.seekTarget, null, 'seek landed');
   assert.ok(Math.abs(miss.queue[0].t - (2 + 59 / 60)) < 1e-6, `landed on ${miss.queue[0].t}, expected ${2 + 59 / 60}`);
   assert.ok(Math.abs(miss.pauseT - (2 + 59 / 60)) < 1e-6, 'pauseT matches exact previous picture');
-  assert.strictEqual(miss.back.length, 4, 'prior pictures kept in back cache');
+  shown(miss);
+  ctx.perfNow += 1000;
+  P.stepFrame.call(miss, -1);
+  assert.strictEqual(seeksOf(miss).length, 1, 'the pictures decoded on the way are kept: the next step back is from memory');
+  assert.ok(Math.abs(miss.queue[0].t - (2 + 58 / 60)) < 1e-6, `then ${miss.queue[0].t}`);
 
-  // Forward in-queue seekTime drops stale back frames so a later step back does not jump to an old run.
-  const jump = player({
-    firstShown: true, fps: 30, startT: 0, meta: { duration: 10 },
-    shownT: 1 / 30, pauseT: 1 / 30, shownCount: 1, keptBufs: new WeakSet(), amode: 'none',
-    back: [yuvFrame(0)], backBytes: 8,
-    queue: [yuvFrame(2 / 30), yuvFrame(3 / 30), yuvFrame(4 / 30)],
-  });
+  // Forward in-queue seekTime keeps the pictures it passes; a picture of another run is never bridged to.
+  const jump = player({ firstShown: true, fps: 30, startT: 0, meta: { duration: 10 }, shownT: 0, pauseT: 0, shownCount: 1, amode: 'none' });
+  jump.shownFrame = yuvFrame(0);
+  P.seekTime.call(jump, 1 / 30, false, true);
+  for (let i = 1; i <= 4; i++) P.addFrame.call(jump, yuvFrame(i / 30));
+  shown(jump);
   P.seekTime.call(jump, 4 / 30);
-  assert.strictEqual(jump.back.length, 0, 'in-queue jump drops stale back cache');
+  shown(jump);
+  const n0 = seeksOf(jump).length;
+  for (let k = 3; k >= 1; k--) {
+    ctx.perfNow += 1000;
+    P.stepFrame.call(jump, -1);
+    assert.strictEqual(seeksOf(jump).length, n0, `in-queue jump kept frame ${k}`);
+    assert.ok(Math.abs(jump.queue[0].t - k / 30) < 1e-6, `frame ${k}: ${jump.queue[0].t * 30}`);
+    shown(jump);
+  }
+  ctx.perfNow += 1000;
+  P.stepFrame.call(jump, -1);
+  assert.strictEqual(seeksOf(jump).length, n0 + 1, 'frame 0 was shown before the seek, not decoded in this run: seek');
 });
 
-test('an in-flight remote copy forces a back-cache miss; rapid VFR notches count pictures; paused tick takes only its step', () => {
-  // 1. N-2 copied, N-1 still copying: the finished copy alone cannot prove adjacency.
-  const p = player({
-    firstShown: true, fps: 30, startT: 0, shownT: 3.0, pauseT: 3.0, shownCount: 1, keptBufs: new WeakSet(), amode: 'none',
-    shownFrame: yuvFrame(3.0), back: [yuvFrame(2 + 53 / 60)], backBytes: 8, backSpilling: 1,
-  });
-  P.stepFrame.call(p, -1);
-  assert.strictEqual(p.queue.length, 0, 'no stale N-2 shown while N-1 is copying');
-  assert.strictEqual(seeksOf(p).length, 0, 'the step waits for the copy');
-  P.runBackRetry.call(p, p.backRetry); // BACK_WAIT_MS passed, the copy still busy
-  assert.strictEqual(p.queue.length, 0, 'no stale N-2 shown');
-  assert.strictEqual(seeksOf(p).length, 1, 'treated as a cache miss: seeks instead');
-  p.backSpilling = 0;
-  const q = player({
-    firstShown: true, fps: 30, startT: 0, shownT: 3.0, pauseT: 3.0, shownCount: 1, keptBufs: new WeakSet(), amode: 'none',
-    shownFrame: yuvFrame(3.0), back: [yuvFrame(2 + 58 / 60)], backBytes: 8,
-  });
-  assert.notStrictEqual(P.stepBack.call(q, 1, 3.0), null, 'with no copy pending the cache hits');
+test('canServe says cached for a picture kept for steps back, and asks for a decode otherwise', () => {
+  const p = player({ firstShown: true, fps: 30, startT: 0, amode: 'none' });
+  for (let i = 0; i <= 3; i++) P.addFrame.call(p, yuvFrame(i / 30));
+  shown(p);
+  for (let i = 1; i <= 3; i++) { P.stepFrame.call(p, 1); shown(p); }
+  assert.strictEqual(p.canServe({ frame: 1 }).cost, 'cached', 'frame 1 was passed and kept');
+  assert.notStrictEqual(p.canServe({ frame: 20 }).cost, 'cached');
+});
 
+test('rapid VFR notches count pictures; paused tick takes only its step', () => {
   // 2. Two rapid notches before the first decode lands: N-2 in a 60 fps section of a 30 fps-nominal stream.
   const m = player({ firstShown: true, fps: 30, startT: 0, meta: { duration: 10 }, shownT: 3.0, pauseT: 3.0, shownCount: 1,
-    keptBufs: new WeakSet(), amode: 'none' });
+    amode: 'none' });
   P.stepFrame.call(m, -1);
   ctx.perfNow += 1; // inside STEP_SEEK_MS: the second notch waits and takes the target over
   P.stepFrame.call(m, -1);
@@ -1603,17 +1604,27 @@ test('opening: the clock holds until the first picture, then runs from there (no
 });
 
 /** A WebCodecs frame stub whose copyTo() finishes when the test says so (copies.shift()()). */
-function gpuFrame(t, copies, closed) {
-  const vf = {
+/** A GPU picture whose copy finishes when the test calls copies.shift()(); clones close into `clones`. */
+function gpuFrame(t, copies, closed, clones = []) {
+  const make = (into) => ({
     format: 'I420', codedWidth: 4, codedHeight: 4, displayWidth: 4, displayHeight: 4, visibleRect: { width: 4, height: 4 },
     colorSpace: {}, allocationSize: () => 24,
     copyTo: () => new Promise((res) => copies.push(() => res([{ offset: 0, stride: 4 }, { offset: 16, stride: 2 }, { offset: 20, stride: 2 }]))),
-    close() { if (this.format !== null) closed.push(t); this.format = null; },
-  };
-  return { t, vf, bytes: 0 };
+    clone() { assert.notStrictEqual(this.format, null, 'clone of a closed frame'); return make(clones); },
+    close() { assert.notStrictEqual(this.format, null, `frame ${t} closed twice`); into.push(t); this.format = null; },
+  });
+  return { t, vf: make(closed), bytes: 0 };
 }
 const settle = () => new Promise((r) => setImmediate(r));
-async function finishCopies(copies) { while (copies.length) { copies.shift()(); await settle(); } }
+/** Finishes copies one by one, also those the store starts after earlier ones (on its timer). */
+async function finishCopies(copies) {
+  for (;;) {
+    await tick0();
+    if (!copies.length) return;
+    copies.shift()();
+    await settle();
+  }
+}
 
 test('decoder burst, seek, hide and dispose close every created VideoFrame', async () => {
   const copies = [];
@@ -1684,13 +1695,15 @@ test('remote batch reassembles one large access unit across reads and drops stal
 test('remote Live transcode reads further ahead within the existing frame budget', () => {
   const p = player({
     remoteStream: true, info: { remoteStream: { linkAdaptive: true } },
-    vmode: 'webcodecs', amode: 'none', playing: true, now: () => 0,
+    vmode: 'webcodecs', amode: 'none', now: () => 0,
     queue: Array.from({ length: 60 }, (_, i) => ({ t: (i + 1) / 30, bytes: 1000 })),
-    frameBudget: 62000, backBytes: 2000,
+    frameBudget: 62000,
   });
+  for (const t of [-2 / 30, -1 / 30]) P.keepBack.call(p, { t, yuv: { data: new Uint8Array(1000) } });
+  p.playing = true;
   p.pump();
   assert.strictEqual(p.worker.msgs.length, 0, 'frames kept for stepping count against the budget');
-  p.backBytes = 0;
+  p.endSteps();
   p.pump();
   assert.strictEqual(p.worker.msgs.at(-1).type, 'more', 'keeps reading at two seconds buffered');
   p.frameBudget = 120000;
@@ -1708,67 +1721,78 @@ test('remote Live transcode: a quick picture of another frame than the seek targ
   assert.strictEqual(P.quickStill.call(p, { gen: 1, t: 4 }), false, 'an older seek');
 });
 
-test('remote Live transcode: a whole GOP decoded faster than it copies is kept for steps back, no frame leaks', async () => {
+test('remote Live transcode: a GOP decoded faster than it copies holds few VideoFrames, keeps the newest, leaks none', async () => {
   const copies = [];
   const closed = [];
-  const p = player({ remoteStream: true, vmode: 'webcodecs', seekTarget: 3, pump: noop, keptBufs: new WeakSet() });
+  const p = player({ remoteStream: true, vmode: 'webcodecs', seekTarget: 3, pump: noop });
   const gop = Array.from({ length: 60 }, (_, i) => gpuFrame(1 + i / 30, copies, closed));
   for (const fr of gop) P.keepBack.call(p, fr);
+  await tick0();
   assert.ok(copies.length <= 3, `${copies.length} copies at once`);
-  assert.strictEqual(p.backSpilling, 60, 'every frame is waiting or copying: none dropped');
+  assert.ok(60 - closed.length <= 6, `${60 - closed.length} VideoFrames held (decoders stall when all are held)`);
   await finishCopies(copies);
-  assert.strictEqual(p.back.length, 60, `kept ${p.back.length} of 60 (the 5th frame used to drop the run)`);
-  assert.strictEqual(p.backSpilling, 0);
-  assert.strictEqual(closed.length, 60, 'each GPU frame closed once copied');
-  for (let i = 1; i < 60; i++) assert.ok(p.back[i].t > p.back[i - 1].t, 'in time order');
+  assert.strictEqual(closed.length, 60, 'each GPU frame closed once: copied or evicted');
+  assert.strictEqual(p.keptBytes(), 6 * 24, 'the newest six are kept in memory');
 
-  // Another seek (or play, hide, dispose) while frames wait or copy: all of them are closed, none kept.
+  // Another seek's invalidation (or play, hide, dispose) while frames wait or copy: all closed, none kept.
   const closed2 = [];
   const q = player({ remoteStream: true, vmode: 'webcodecs', seekTarget: 3, pump: noop });
-  for (let i = 0; i < 20; i++) P.keepBack.call(q, gpuFrame(1 + i / 30, copies, closed2));
+  for (let i = 0; i < 6; i++) P.keepBack.call(q, gpuFrame(1 + i / 30, copies, closed2));
+  await tick0();
+  assert.strictEqual(copies.length, 3);
   P.endSteps.call(q);
-  assert.strictEqual(closed2.length, 17, 'waiting frames closed at once');
+  assert.strictEqual(closed2.length, 3, 'waiting frames closed at once');
   await finishCopies(copies);
-  assert.strictEqual(closed2.length, 20, 'frames that were copying closed when done');
-  assert.strictEqual(q.back.length, 0, 'nothing of the old run kept');
-  assert.strictEqual(q.backSpilling, 0);
+  assert.strictEqual(closed2.length, 6, 'frames that were copying closed when done');
+  assert.strictEqual(q.keptBytes(), 0, 'nothing of the old run kept');
 
-  // Over the budget: the oldest go, so what stays is contiguous up to the newest.
+  // Over the budget: the farthest from the target go.
   const closed3 = [];
-  const b = player({ remoteStream: true, vmode: 'webcodecs', seekTarget: 3, pump: noop, frameBudget: 24 * 10 / 0.65 });
-  for (let i = 0; i < 30; i++) P.keepBack.call(b, gpuFrame(1 + i / 30, copies, closed3));
+  const b = player({ remoteStream: true, vmode: 'webcodecs', seekTarget: 3, pump: noop, frameBudget: 24 * 3 / 0.65 });
+  P.lookAt.call(b, 3, -1);
+  for (let i = 0; i < 6; i++) P.keepBack.call(b, gpuFrame(1 + i / 30, copies, closed3));
+  await tick0();
   await finishCopies(copies);
-  assert.ok(b.back.length >= 8 && b.back.length <= 10, `kept ${b.back.length}`);
-  assert.strictEqual(b.back[b.back.length - 1].t, 1 + 29 / 30, 'the newest kept');
-  for (let i = 1; i < b.back.length; i++) assert.ok(Math.abs(b.back[i].t - b.back[i - 1].t - 1 / 30) < 1e-6, 'no gap');
-  assert.strictEqual(closed3.length, 30, 'frames over the budget closed too');
+  assert.ok(b.keptBytes() <= 24 * 3, `kept ${b.keptBytes()} bytes`);
+  assert.strictEqual(closed3.length, 6, 'frames over the budget closed too');
 });
 
-test('remote Live transcode: a step back while the GOP is still copying waits for it instead of seeking', async () => {
+test('a step back while the pictures before it still copy is served at once, without a seek or a wait', async () => {
   const copies = [];
   const closed = [];
-  const p = player({ remoteStream: true, vmode: 'webcodecs', seekTarget: 2, pump: noop, keptBufs: new WeakSet(),
-    firstShown: true, shownCount: 1 });
-  for (let i = 0; i < 30; i++) P.keepBack.call(p, gpuFrame(1 + i / 30, copies, closed));
-  // The seek landed on 2 s while the copies run on.
-  p.seekTarget = null;
-  p.shownT = p.pauseT = 2;
-  p.shownFrame = yuvFrame(2);
-  copies.shift()(); await settle(); // one copy done: this.back is not empty, the rest still busy
+  const clones = [];
+  const p = player({ remoteStream: true, vmode: 'webcodecs', amode: 'none', pump: noop, firstShown: true, shownCount: 1,
+    shownT: 3, pauseT: 3 });
+  P.stepFrame.call(p, -1); // a seek to the previous picture: the decoder runs from the keyframe at 1 s
+  const target = p.seekTarget;
+  assert.ok(target !== null);
+  for (let i = 0; i <= 60; i++) P.addFrame.call(p, gpuFrame(1 + i / 30, copies, closed, clones));
+  assert.strictEqual(p.seekTarget, null, 'landed');
+  const land = p.queue[0];
+  await tick0();
+  assert.ok(copies.length > 0 && copies.length <= 3, `${copies.length} copies under way`);
+  // Shown: the draw path closes its frame.
+  p.queue.shift();
+  P.noteShown.call(p, land);
+  p.shownT = land.t;
+  p.shownCount++;
+  land.vf.close();
+  ctx.perfNow += 1000;
   P.stepFrame.call(p, -1);
   P.stepFrame.call(p, -1);
-  assert.strictEqual(seeksOf(p).length, 0, 'no seek while the copies run');
-  assert.ok(p.backRetry && p.backRetry.d === -2, 'the notches wait together');
+  assert.strictEqual(seeksOf(p).length, 1, 'no second seek while the copies run');
+  assert.ok(Math.abs(p.pauseT - (land.t - 2 / 30)) < 1e-6, `two pictures back at once: ${p.pauseT}`);
+  for (const fr of p.queue.splice(0)) P.release.call(p, fr); // the draw path closes what it was handed
   await finishCopies(copies);
-  assert.strictEqual(p.backRetry, null);
-  assert.strictEqual(seeksOf(p).length, 0, 'served from memory');
-  assert.ok(Math.abs(p.pauseT - (1 + 28 / 30)) < 1e-6, `two pictures back: ${p.pauseT}`);
+  P.dispose.call(p);
+  assert.strictEqual(new Set(closed).size, closed.length, 'each decoded frame closed once');
+  assert.strictEqual(closed.length, 61, 'every decoded frame closed');
 });
 
 test('remote Live transcode: quick step notches during a seek coalesce into one seek once they rest', () => {
   const notches = (extra) => {
     ctx.perfNow = 10000;
-    const p = player({ firstShown: true, shownT: 4, shownCount: 1, pauseT: 4, keptBufs: new WeakSet(), ...extra });
+    const p = player({ firstShown: true, shownT: 4, shownCount: 1, pauseT: 4, ...extra });
     P.stepFrame.call(p, -1);
     for (let i = 0; i < 9; i++) { ctx.perfNow += 90; P.stepFrame.call(p, -1); } // notches 90 ms apart (> STEP_SEEK_MS)
     return p;
