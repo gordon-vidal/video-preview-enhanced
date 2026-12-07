@@ -1,7 +1,7 @@
 'use strict';
 // The Svelte player over the page (#cfg ui: 'svelte', media/page/SvelteShell.ts): it mounts into #vpe-svelte over the
 // same session and surfaces as the legacy view, its overlays own the keys they claim, only it reports tile sizes, and it
-// ends before the legacy view. Without its bundle the page shows the legacy view again.
+// ends before the legacy view. Without its bundle the page shows the legacy view again outside test mode, and fails loudly in it (cfg.debug, VPE_LOG).
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { test, after } = require('node:test');
@@ -102,7 +102,7 @@ test('dispose ends the Svelte player before the legacy view and leaves the page 
   watch.assertClean('the page is as it was before the boot');
 });
 
-test('without the Svelte bundle the page shows the legacy view and says why', () => {
+test('outside test mode, without the Svelte bundle the page shows the legacy view and says why', () => {
   withPage(({ doc, $, posted }) => {
     assert.equal(doc.body.classList.contains('vpe-svelte'), false, 'the legacy view is no longer hidden');
     assert.equal($('vpe-svelte'), null);
@@ -116,4 +116,22 @@ test('without ui: svelte nothing of it is there', () => {
     assert.equal($('vpe-svelte'), null);
     assert.equal(svelte.mounts.length, 0);
   }, { extraWidgets: { VpeSvelteUi: svelte.api } });
+});
+
+test('in test mode a missing Svelte bundle fails the boot instead of showing the legacy view', () => {
+  assert.throws(
+    () => withPage(() => {}, { cfg: { ...svelteCfg, debug: true }, beforeBoot: (dom) => dom.doc.body.classList.add('vpe-svelte') }),
+    /svelte ui: media\/dist\/vpe-ui\.js is missing \(test mode/,
+  );
+});
+
+test('in test mode a missing #vpe-svelte root fails the boot too', () => {
+  const svelte = fakeSvelteUi([]);
+  assert.throws(
+    () => withPage(() => {}, {
+      cfg: { ...svelteCfg, debug: true }, extraWidgets: { VpeSvelteUi: svelte.api },
+      beforeBoot: (dom) => { dom.doc.getElementById('vpe-svelte')?.remove(); },
+    }),
+    /#vpe-svelte is missing \(test mode/,
+  );
 });

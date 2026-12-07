@@ -310,6 +310,10 @@ async function main() {
     failedNames = rerunTargets(previous);
   }
   let todo = selectScenarios(list, grep, sub, failedNames);
+  if (grep && !todo.length) {
+    console.error(`layer vscode: --grep ${grep.source} matches no scenario or case; refusing to report success for zero checks`);
+    return 1;
+  }
   const wantSmoke = flag('--smoke');
   const changedArg = opt('--changed-files');
   if (wantSmoke || changedArg) {
@@ -322,17 +326,26 @@ async function main() {
       for (const n of sp.names) keep.add(n);
     }
     if (changedArg) {
-      const pick = map.scenariosFor(JSON.parse(changedArg));
+      const changedList = JSON.parse(changedArg);
+      const pick = map.scenariosFor(changedList);
       for (const l of map.explain(pick, list)) console.log(l); // advisory: why each scenario is in
       if (pick.unsure.length) wholeLayer = true;
       else for (const n of pick.names) keep.add(n);
     }
     if (!wholeLayer) todo = todo.filter((s) => keep.has(s.name));
-    if (!todo.length) { console.log('layer vscode: no scenario covers the changed files'); return 0; }
+    if (!todo.length) {
+      const code = !wantSmoke && changedArg && JSON.parse(changedArg).some((f) => /^(src|media|ui)\//.test(f));
+      if (code) {
+        console.error('layer vscode: code under src/, media/ or ui/ changed but no scenario covers it; refusing to report success (map it in test/vscode/scenario_map.js)');
+        return 1;
+      }
+      console.log('layer vscode: no scenario covers the changed files');
+      return 0;
+    }
     if (flag('--explain')) return 0;
   }
   if (flag('--list')) { for (const s of todo) console.log(`${s.name.padEnd(22)} ${s.steps.map((x) => x.case).join(', ')}`); return 0; }
-  if (!todo.length) { console.log('layer vscode: no checks selected'); return 0; }
+  if (!todo.length) { console.error('layer vscode: no checks selected'); return 1; }
   if (process.platform !== 'win32') { console.error('layer 3 runs on Windows only (hidden desktops)'); return 2; }
   const code = H.findCode();
   const ff = H.findFfmpeg();
@@ -397,6 +410,7 @@ ${T.summaryLine(out, Date.now() - t0)}`);
   console.log(`\nlayer vscode: ${all.length - failed.length} passed, ${failed.length} failed${hung.length ? ` (${hung.length} TIMEOUT)` : ''} of ${all.length} in ${out.length} scenarios, ${res.seconds} s wall, ${parallel} at a time${res.noWebGl.length ? `; instances without WebGL2: ${res.noWebGl.join(', ')}` : ''}; ${file}`);
   if (nightly) printReport([res, ...history]);
   if (refusal) console.error(refusal);
+  if (grep && !all.length && !refusal) { console.error(`layer vscode: --grep ${grep.source} ran no check; refusing to report success for zero checks`); return 1; }
   return failed.length || refusal ? 1 : 0;
 }
 

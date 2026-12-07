@@ -1,30 +1,31 @@
 #!/usr/bin/env node
 'use strict';
 const TIME_SCALE = require('./lib/time_scale').timeScale();
-// One entry point for the four test layers (docs/TESTING.md).
+// One entry point for the five test layers (docs/TESTING.md).
 //
 //   node test/run.js [layer...] [--changed] [--smoke] [--grep re] [--jobs N] [--verbose] [--json file]
 //
 //   unit   | 1   pure logic in Node (test/layers.js), all files in parallel
 //   engine | 2   the WebAssembly decoders in Node: frame-exact seeking, every format (test/layers.js)
-//   vscode | 3   user scenarios in real VS Code on hidden desktops (test/vscode/scenarios.js)
-//   perf   | 4   start-up, CPU, memory and frame rates against the stored numbers (test/perf/run.js)
-//   (none)       layers 1-3
+//   twin   | 3   the page against the headless twin (test/twin/run.js; exits 1 while that runner is missing)
+//   vscode | 4   user scenarios in real VS Code on hidden desktops (test/vscode/scenarios.js)
+//   perf   | 5   start-up, CPU, memory and frame rates against the stored numbers (test/perf/run.js)
+//   (none)       unit, engine, twin (when test/twin/run.js exists) and vscode
 //
 //   --changed    only what covers the files changed against main (committed or not): layers 1-2 by
-//                the sources each test names, layer 3 by test/vscode/scenario_map.js; a changed file
-//                no map knows runs the whole layer
+//                the sources each test names, layer 4 by test/vscode/scenario_map.js; a changed file
+//                no map knows (ui/ included) runs the whole layer
 //   --smoke      fast-merge layer-3 preset (~3-4 min: representative scenarios covering every real-VS-Code
 //                boundary, defined in test/vscode/scenario_map.js); combines with --changed or --explain
 //   --explain    like --changed (or --smoke), for layer 3 only prints which scenarios were picked and why, and runs nothing
-//   --grep re    match test files, or layer-3 scenario, case and result names
-//   --jobs N     parallel processes for layers 1-2 (default: logical CPUs)
+//   --grep re    match test files, or layer-4 scenario, case and result names; matching nothing exits 1
+//   --jobs N     parallel processes for layers 1-2 (default: min(4, logical CPUs): more starves real-ffmpeg tests)
 //
 // Layers 1-2 run every file in its own process (killed with its children after its timeout) and
 // print one line per file, the output of the failed ones, and one summary. A file passes only when it exits 0
-// and printed its FINISHED line (test/lib/finish.js). Layer 3 and 4 get the
-// remaining arguments (see their files). Layers 3 and 4 share a VS Code lock across worktrees.
-// A layer-4 run also holds the benchmark lock (test/benchq.js); layers 2 and 3 wait for it.
+// and printed its FINISHED line (test/lib/finish.js). Layers 3-5 get the
+// remaining arguments (see their files). Layers 4 and 5 share a VS Code lock across worktrees.
+// A layer-5 run also holds the benchmark lock (test/benchq.js); layers 2 and 4 wait for it.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -37,7 +38,8 @@ const ROOT = path.resolve(__dirname, '..');
 const argv = process.argv.slice(2);
 const flag = (n) => argv.includes(n);
 const opt = (n, d) => { const i = argv.indexOf(n); return i >= 0 && i + 1 < argv.length ? argv[i + 1] : d; };
-const ALIAS = { 1: 'unit', 2: 'engine', 3: 'vscode', 4: 'perf', unit: 'unit', engine: 'engine', vscode: 'vscode', perf: 'perf' };
+const ALIAS = { 1: 'unit', 2: 'engine', 3: 'twin', 4: 'vscode', 5: 'perf', unit: 'unit', engine: 'engine', twin: 'twin', vscode: 'vscode', perf: 'perf' };
+const TWIN_RUNNER = path.join(__dirname, 'twin', 'run.js');
 
 if (flag('--help') || flag('-h')) {
   console.log(fs.readFileSync(__filename, 'utf8').split('\n').filter((l) => l.startsWith('//')).map((l) => l.slice(3)).join('\n'));
@@ -74,13 +76,13 @@ function sourcesOf(entry) {
 const under = (file, src) => file === src || file.startsWith(`${src.replace(/\/$/, '')}/`);
 
 /**
- * Which entries cover the changed files. A changed file under src/, media/ or test/ that no test of
+ * Which entries cover the changed files. A changed file under src/, media/, ui/ or test/ that no test of
  * layers 1-2 names (`others`: the other layer's entries) selects the whole layer.
  */
 function pickChanged(entries, changed, others = []) {
   const all = [...entries, ...others];
   const named = (f, list) => list.some((e) => e.file === f || sourcesOf(e).some((s) => under(f, s)));
-  const relevant = changed.filter((f) => /^(src|media|test)\//.test(f) || f === 'package.json');
+  const relevant = changed.filter((f) => /^(src|media|ui|test)\//.test(f) || f === 'package.json');
   const picked = new Set();
   let unsure = [];
   for (const f of relevant) {
@@ -268,15 +270,33 @@ async function runLayerScript(script, args, lock) {
   return child.exitCode === 0;
 }
 
-const REQUIRED_DIST = ['bar-html.js', 'engine-core.js', 'page-entry.js', 'platform-core.js', 'playback-core.js', 'session-core.js', 'webview-ui.js', 'wire-core.js'];
+const REQUIRED_DIST = ['bar-html.js', 'engine-core.js', 'page-entry.js', 'platform-core.js', 'playback-core.js', 'session-core.js', 'vpe-ui.js', 'webview-ui.js', 'wire-core.js'];
 
-/** Builds untracked media/dist/ bundles on demand so fresh checkouts can run tests right after npm ci. */
+/** Rebuilds media/dist/ when a bundle is missing or older than its sources (build-all --check), so tests never run stale bundles. */
 function ensureBuilt() {
-  const missing = REQUIRED_DIST.some((name) => !fs.existsSync(path.join(ROOT, 'media', 'dist', name)));
-  if (!missing) return;
-  console.log('media/dist/ missing — running node tools/build-all.js');
-  const r = spawnSync(process.execPath, [path.join(ROOT, 'tools', 'build-all.js')], { cwd: ROOT, stdio: 'inherit', windowsHide: true });
-  if (r.status !== 0) process.exit(r.status || 1);
+  const missing = REQUIRED_DIST.filter((name) => !fs.existsSync(path.join(ROOT, 'media', 'dist', name)));
+  const buildAll = path.join(ROOT, 'tools', 'build-all.js');
+  const spawnBuild = (args) => spawnSync(process.execPath, [buildAll, ...args], { cwd: ROOT, stdio: 'pipe', encoding: 'utf8', windowsHide: true });
+  let why = missing.length ? `media/dist/ missing ${missing.join(', ')}` : '';
+  if (!why) {
+    const check = spawnBuild(['--check']);
+    if (check.status !== 0) why = 'media/dist/ is stale';
+  }
+  if (!why) return;
+  console.log(`${why} — running node tools/build-all.js`);
+  const r = spawnSync(process.execPath, [buildAll], { cwd: ROOT, stdio: 'inherit', windowsHide: true });
+  if (r.status !== 0) {
+    console.error('node tools/build-all.js failed: refusing to test missing or stale bundles');
+    process.exit(r.status || 1);
+  }
+}
+
+/** { commit, branch, dirty } of the checkout under test, for flake reports; nulls when git can't tell. */
+function gitMeta() {
+  const git = (...a) => spawnSync('git', a, { cwd: ROOT, encoding: 'utf8', windowsHide: true });
+  const one = (r) => (r.status === 0 ? r.stdout.trim() : null);
+  const status = git('status', '--porcelain');
+  return { commit: one(git('rev-parse', 'HEAD')), branch: one(git('rev-parse', '--abbrev-ref', 'HEAD')), dirty: status.status === 0 ? status.stdout.trim().length > 0 : null };
 }
 
 // ---- main ---------------------------------------------------------------------------------
@@ -293,9 +313,9 @@ async function main() {
     else if (valueOpts.has(a)) i++;
     else if (!['--changed', '--verbose', '--smoke'].includes(a)) rest.push(a);
   }
-  if (!layers.length) layers.push(...(flag('--explain') ? ['vscode'] : ['unit', 'engine', 'vscode']));
+  if (!layers.length) layers.push(...(flag('--explain') ? ['vscode'] : ['unit', 'engine', ...(fs.existsSync(TWIN_RUNNER) ? ['twin'] : []), 'vscode']));
   const grep = opt('--grep') ? new RegExp(opt('--grep')) : null;
-  const jobs = Math.max(1, Number(opt('--jobs', os.cpus().length)));
+  const jobs = Math.max(1, Number(opt('--jobs', Math.min(4, os.cpus().length))));
   const wantChanged = flag('--changed') || (flag('--explain') && !flag('--smoke'));
   const changed = wantChanged ? changedFiles() : null;
   if (wantChanged) console.log(changed ? `changed against ${process.env.VPE_BASE || 'main'}: ${changed.length} files` : 'git could not list the changed files: whole layers');
@@ -304,6 +324,11 @@ async function main() {
   const out = { started: new Date().toISOString(), host: os.hostname(), cpus: os.cpus().length, argv, layers: [] };
   const t0 = Date.now();
   let ok = true;
+  const meta = gitMeta();
+  if (grep && layers.every((l) => l === 'unit' || l === 'engine')) {
+    const matched = layers.reduce((n, l) => n + (l === 'unit' ? unit : engine).filter((e) => grep.test(e.file)).length, 0);
+    if (!matched) { console.error(`--grep ${grep.source} matches no test file in layer${layers.length > 1 ? 's' : ''} ${layers.join(', ')}; refusing to report success for zero tests`); return 1; }
+  }
   for (const layer of layers) {
     if (layer === 'unit' || layer === 'engine') {
       let entries = layer === 'unit' ? unit : engine;
@@ -319,18 +344,24 @@ async function main() {
       const r = await nodeLayer(layer, entries, { jobs, verbose: flag('--verbose') });
       fs.mkdirSync(path.join(__dirname, 'out'), { recursive: true });
       const file = path.join(__dirname, 'out', `${layer}-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
-      fs.writeFileSync(file, JSON.stringify({ ...r, started: out.started, host: out.host, cpus: out.cpus }, null, 1));
+      fs.writeFileSync(file, JSON.stringify({ ...r, started: out.started, host: out.host, cpus: out.cpus, git: meta }, null, 1));
       out.layers.push({ layer, ok: r.ok, wallMs: r.wallMs, file });
       ok = ok && r.ok;
     } else {
-      const script = layer === 'vscode' ? path.join(__dirname, 'vscode', 'scenarios.js') : path.join(__dirname, 'perf', 'run.js');
+      if (layer === 'twin' && !fs.existsSync(TWIN_RUNNER)) {
+        if (flag('--list')) { console.log('layer twin: test/twin/run.js does not exist yet'); continue; }
+        console.error('layer twin: test/twin/run.js does not exist yet; refusing to report success for a layer that cannot run');
+        ok = false;
+        continue;
+      }
+      const script = layer === 'twin' ? TWIN_RUNNER : layer === 'vscode' ? path.join(__dirname, 'vscode', 'scenarios.js') : path.join(__dirname, 'perf', 'run.js');
       const a = [...rest];
       if (grep) a.push('--grep', grep.source);
       if (flag('--smoke') && layer === 'vscode') a.push('--smoke');
       if (changed && layer === 'vscode') a.push('--changed-files', JSON.stringify(changed));
       const ts = Date.now();
       const listing = flag('--list') || (layer === 'vscode' && flag('--explain') && (changed || flag('--smoke')));
-      const lock = listing ? null : await acquireVscodeLock(layer);
+      const lock = listing || layer === 'twin' ? null : await acquireVscodeLock(layer);
       let lok;
       try {
         if (lock?.warm) {

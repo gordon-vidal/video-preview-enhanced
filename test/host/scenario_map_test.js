@@ -34,6 +34,11 @@ r = pick(['test/vscode/cases/a.js']);
 assert.deepStrictEqual([...r.names].sort(), ['alpha', 'beta']);
 assert.strictEqual(r.reasons.get('beta')[0], 'runs changed case file test/vscode/cases/a.js');
 
+// ui/ (the Svelte package) maps to the UI scenarios with the real rules: never an empty pick, never the whole layer.
+const uiPick = map.scenariosFor(['ui/src/Foo.svelte'], { list: [{ name: 'ui', sources: [], steps: [] }, { name: 'compare', sources: [], steps: [] }, { name: 'folder-rail', sources: [], steps: [] }], cases });
+assert.deepStrictEqual([...uiPick.names].sort(), ['compare', 'folder-rail', 'ui']);
+assert.strictEqual(uiPick.unsure.length, 0);
+
 // Unknown src file, machinery, and an unmapped case file: unsure (whole layer); docs are ignored.
 assert.deepStrictEqual(pick(['src/unknown.js']).unsure, ['src/unknown.js']);
 assert.deepStrictEqual(pick(['test/vscode/scenarios.js']).unsure, ['test/vscode/scenarios.js']);

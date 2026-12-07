@@ -575,6 +575,10 @@
         case 'dom': {
           const target = m.target === 'document' ? doc : m.target ? byId(m.target) : doc.elementFromPoint(m.x, m.y);
           if (!target) { log(`dom ${JSON.stringify({ id: m.id, error: `no element at ${m.x},${m.y}` })}`); break; }
+          if (m.ev === 'click' && target !== doc && !m.allowHidden) {
+            const block = notActionable(/** @type {any} */ (target));
+            if (block) { log(`dom ${JSON.stringify({ id: m.id, found: false, reason: block })}`); break; }
+          }
           const init = { bubbles: true, cancelable: true, clientX: m.x, clientY: m.y, button: m.button || 0, ctrlKey: !!m.ctrl, shiftKey: !!m.shift, deltaY: m.deltaY || 0, pointerId: 1, isPrimary: true };
           const Ctor = /^wheel/.test(m.ev) ? WheelEvent : /^pointer/.test(m.ev) ? PointerEvent : MouseEvent;
           target.dispatchEvent(new Ctor(m.ev, init));
@@ -687,12 +691,31 @@
         }
         case 'click': {
           const e = Array.from(doc.querySelectorAll(m.sel)).find((/** @type {any} */ x) => !m.text || (x.textContent || '').includes(m.text));
-          log(`click ${JSON.stringify({ id: m.id, found: !!e, disabled: !!(e && e.disabled) })}`);
-          if (e) e.click();
+          const block = e && !m.allowHidden ? notActionable(e) : null;
+          log(`click ${JSON.stringify(block ? { id: m.id, found: false, reason: block, sel: m.sel } : { id: m.id, found: !!e, disabled: !!(e && e.disabled) })}`);
+          if (e && !block) e.click();
           break;
         }
         }
       } catch (e) { log(`${m.action} ${JSON.stringify({ id: m.id, error: String(e && e.stack || e) })}`); }
+    }
+
+    /**
+     * Why a user could not click `el` ('hidden' | 'occluded'), or null when they could: styled visible, non-empty box,
+     * and the point at its centre hits it or a descendant.
+     * @param {any} el
+     * @returns {'hidden' | 'occluded' | null}
+     */
+    function notActionable(el) {
+      const cs = getComputedStyleFn(el);
+      if (cs.visibility === 'hidden' || cs.display === 'none' || cs.opacity === '0') return 'hidden';
+      const r = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+      if (r && (r.width <= 0 || r.height <= 0)) return 'hidden';
+      if (r && typeof doc.elementFromPoint === 'function') {
+        const hit = doc.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        if (hit && hit !== el && !(typeof el.contains === 'function' && el.contains(hit))) return 'occluded';
+      }
+      return null;
     }
 
     /** @param {() => void} fn @param {number} ms */

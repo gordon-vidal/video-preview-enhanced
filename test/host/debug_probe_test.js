@@ -411,9 +411,36 @@ function createHarness(initialPlayer = null) {
   assert.equal(h.el('stage').style.width, '800px');
   assert.equal(h.el('stage').style.height, '600px');
 
-  const clickRes = h.askProbe('click', { sel: '#play' });
+  const play = h.el('play');
+  const style = { display: 'block', visibility: 'visible', opacity: '1' };
+  const realStyle = h.win.getComputedStyle;
+  const realPoint = h.doc.elementFromPoint;
+  h.win.getComputedStyle = () => style;
+  h.doc.elementFromPoint = () => play;
+  const box = { left: 10, top: 10, width: 20, height: 20 };
+  play.getBoundingClientRect = () => ({ ...box, right: box.left + box.width, bottom: box.top + box.height });
+  const click = (extra = {}) => h.askProbe('click', { sel: '#play', ...extra });
+  const empty = { ...box };
+  box.width = 0;
+  assert.deepEqual([click().found, click().reason, play.clicked], [false, 'hidden', undefined], 'an empty box is not clickable');
+  box.width = empty.width;
+  for (const [k, v, why] of [['display', 'none', 'display: none'], ['visibility', 'hidden', 'visibility: hidden'], ['opacity', '0', 'opacity: 0']]) {
+    const was = style[k];
+    style[k] = v;
+    assert.equal(click().reason, 'hidden', why);
+    style[k] = was;
+  }
+  h.doc.elementFromPoint = () => h.el('canvas');
+  assert.equal(click().reason, 'occluded', 'another element is on top of its centre');
+  assert.equal(play.clicked, undefined, 'nothing was clicked so far');
+  assert.equal(click({ allowHidden: true }).found, true, 'allowHidden clicks anyway');
+  assert.equal(play.clicked, 1);
+  h.doc.elementFromPoint = () => play;
+  const clickRes = click();
   assert.equal(clickRes.found, true);
-  assert.equal(h.el('play').clicked, 1);
+  assert.equal(play.clicked, 2);
+  h.win.getComputedStyle = realStyle;
+  h.doc.elementFromPoint = realPoint;
 
   const a11yRes = h.askProbe('a11y');
   assert.equal(a11yRes.muted, true);

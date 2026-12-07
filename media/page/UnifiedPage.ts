@@ -339,7 +339,7 @@ export class UnifiedPage implements UnifiedApp {
     const env = parts.env;
     const baseWidgets = env.widgets || {};
     const { scopesHost, pixelHost, xrayHost } = this.tools;
-    const svelte = cfg.ui === 'svelte' ? SvelteShell.open(doc, parts.widgets.get('VpeSvelteUi'), this.log) : null;
+    const svelte = cfg.ui === 'svelte' ? SvelteShell.open(doc, parts.widgets.get('VpeSvelteUi'), this.log, { failOnMissing: !!cfg.debug }) : null;
     const legacy: DesktopLegacyInputs = {
       win, stateApi: S, engine: this.engine, host: this.host, transport: this.api.transport,
       widgets: panels ? { ...baseWidgets, VpePanels: this.audioTracks.wrapPanels(panels) } : baseWidgets,
