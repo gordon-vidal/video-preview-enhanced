@@ -344,9 +344,9 @@
       aria-label="Time display (click to cycle format)"
       title="Click: time / timecode / frames"
       onclick={cycleTimeMode}
-      class="vpe-focus-ring inline-flex h-[30px] min-w-0 shrink cursor-pointer items-center truncate rounded-btn border-0 bg-transparent px-1.5 font-mono text-[12px] whitespace-nowrap text-fg tabular-nums hover:bg-hover"
+      class="vpe-focus-ring inline-flex h-[30px] min-w-0 shrink cursor-pointer items-center gap-1.5 truncate rounded-btn border-0 bg-transparent px-1.5 font-mono text-[12px] whitespace-nowrap text-fg tabular-nums hover:bg-hover"
     >
-      {#if clockLetter}<span data-clock-letter class="font-semibold text-dim">{`${clockLetter} `}</span>{/if}{timeText}
+      {#if clockLetter}<span data-clock-letter class="font-semibold text-dim">{`${clockLetter} `}</span>{/if}<span>{timeText}</span>
     </button>
 
     <span data-spacer class="min-w-0 flex-1" aria-hidden="true"></span>

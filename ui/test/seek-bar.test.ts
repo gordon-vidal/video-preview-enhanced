@@ -316,12 +316,16 @@ describe('SeekBar keyboard inside the player', () => {
     document.removeEventListener('keydown', onDocumentKey);
   });
 
-  it('keeps Space and Enter on the focused slider', async () => {
+  it('keeps Space and Enter on the focused slider but lets Shift+Arrow and Ctrl+Arrow reach global hotkeys', async () => {
     const { session, seek } = await mount();
     seek.focus();
     await userEvent.keyboard('{Space}{Enter}');
     expect(dispatched).toEqual([]);
     expect(reachedDocument).toEqual([]);
+    expect(session.commands).toEqual([]);
+
+    await userEvent.keyboard('{Shift>}{ArrowRight}{/Shift}');
+    expect(dispatched).toContain('jump');
     expect(session.commands).toEqual([]);
   });
 });
@@ -335,17 +339,17 @@ describe('SeekBar context menu', () => {
     await seek.click({ button: 'right', position: { x: width * fraction, y: 8 }, force: true });
   };
 
-  it('opens on a right-click and sets A and B at the current playback time', async () => {
+  it('opens on a right-click, shows the current timestamp, and sets A and B at the current playback time', async () => {
     const { session } = await mount();
     await rightClick(0.5);
     const menu = page.getByRole('menu', { name: 'Seek bar menu' });
     await expect.element(menu).toBeVisible();
-    await expect.element(menu.getByRole('menuitem', { name: 'Set A mark' })).toBeVisible();
-    await menu.getByRole('menuitem', { name: 'Set A mark' }).click();
+    await expect.element(menu.getByRole('menuitem', { name: 'Set A mark (0:02.50)' })).toBeVisible();
+    await menu.getByRole('menuitem', { name: 'Set A mark (0:02.50)' }).click();
     expect(session.commands).toEqual([{ type: 'setAbMark', end: 'a' }]);
     await expect.element(menu).not.toBeInTheDocument();
     await rightClick(0.25);
-    await page.getByRole('menuitem', { name: 'Set B mark' }).click();
+    await page.getByRole('menuitem', { name: 'Set B mark (0:02.50)' }).click();
     expect(session.commands.at(-1)).toEqual({ type: 'setAbMark', end: 'b' });
   });
 
@@ -369,7 +373,7 @@ describe('SeekBar context menu', () => {
       await expect.element(page.getByRole('menu', { name: 'Seek bar menu' })).toBeVisible();
       expect(screen.container.querySelector('[data-seek-preview]')).toBeNull();
       await userEvent.keyboard('{ArrowDown}');
-      await expect.element(page.getByRole('menuitem', { name: 'Set A mark' })).toHaveFocus();
+      await expect.element(page.getByRole('menuitem', { name: 'Set A mark (0:02.50)' })).toHaveFocus();
       await userEvent.keyboard('{Escape}');
       await expect.element(page.getByRole('menu', { name: 'Seek bar menu' })).not.toBeInTheDocument();
       expect(keys.dispatched).toEqual([]);

@@ -229,6 +229,8 @@
   }
 
   function onKeyDown(event: KeyboardEvent): void {
+    // Modified arrow keys (Shift+Arrow jump, Ctrl+Arrow big jump) belong to global player hotkeys.
+    if (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
     keepSeekKeys(event);
     const command = duration ? keyCommand(event.key) : null;
     if (!command) return;
@@ -240,8 +242,9 @@
 <ContextMenu label="Seek bar menu" bind:open={menuOpen} disabled={!duration} {onOpenAt}>
   {#snippet menu()}
     {#if seekMenu}
-      <MenuRow label="Set A mark" onSelect={() => session.execute({ type: 'setAbMark', end: 'a' })} />
-      <MenuRow label="Set B mark" onSelect={() => session.execute({ type: 'setAbMark', end: 'b' })} />
+      {@const atLabel = formatClock(shownTime)}
+      <MenuRow label={`Set A mark (${atLabel})`} onSelect={() => session.execute({ type: 'setAbMark', end: 'a' })} />
+      <MenuRow label={`Set B mark (${atLabel})`} onSelect={() => session.execute({ type: 'setAbMark', end: 'b' })} />
       {#if ab.a || ab.b}
         <div class="my-1 h-px bg-sep" role="separator"></div>
         <MenuRow label="Clear A–B range" onSelect={() => session.execute({ type: 'clearAb' })} />

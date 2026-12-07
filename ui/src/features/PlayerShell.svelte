@@ -243,7 +243,7 @@
         barFloating
           ? 'pointer-events-auto absolute inset-x-2 bottom-2 z-messages transition-opacity duration-200'
           : 'relative shrink-0',
-        barHidden && 'pointer-events-none opacity-0 focus-within:pointer-events-auto focus-within:opacity-100',
+        barHidden && 'pointer-events-none opacity-0 has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100',
       ]}
     >
       <PlayerBar
