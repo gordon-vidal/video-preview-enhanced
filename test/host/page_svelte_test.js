@@ -390,6 +390,15 @@ test('the host showing the folder rail opens the session sidebar too, and closin
   }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api } });
 });
 
+test('a folder rail carried open across navigation opens the session sidebar instead of being closed by it', () => {
+  const svelte = fakeSvelteUi([]);
+  withPage(({ app, send }) => {
+    send({ type: 'open' });
+    const { folder } = svelte.mounts[0].options;
+    assert.deepEqual([folder.view.value.open, app.playerSession.chrome.value.rail.open], [true, true]);
+  }, { cfg: { ...svelteCfg, railCarry: { open: true, width: 260, onEnd: 'next' } }, extraWidgets: { VpeSvelteUi: svelte.api } });
+});
+
 test('the rail stops following the session as the Svelte mount ends, while the session still lives', () => {
   const seen = [];
   const api = {

@@ -48,6 +48,10 @@ player.on('intent', ({ frame }) => commitIntent(tab(frame, intent.playing, inten
 commitIntent(tab(6));
 player.addTile({ id: 'A' }, decoder('A'));
 assert.strictEqual(player.tick(clock.now()).busy, true);
+player.setHidden(true);
+assert.strictEqual(player.tick(clock.now()).busy, false, 'a hidden page never asks for ticks');
+player.setHidden(false);
+assert.strictEqual(player.tick(clock.now()).busy, true);
 advance(1500);
 assert.strictEqual(player.tick(clock.now()).busy, false);
 assert.strictEqual(player.state().settled, true);

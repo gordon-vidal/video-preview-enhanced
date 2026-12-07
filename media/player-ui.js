@@ -1371,7 +1371,7 @@
       },
       scopes: () => { if (!insp) return false; insp.cycleScopes(); return true; },
       fullscreen: () => run([{ type: 'toggleFullscreen' }]),
-      info: () => controls.toggle('info', bar.el.info),
+      info: () => { if (svelteUi()) return false; return controls.toggle('info', bar.el.info); },
       keys: () => {
         if (svelteUi()) { run([{ type: 'toggleShortcuts' }]); return; }
         controls.toggleSheet();

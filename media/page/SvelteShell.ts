@@ -126,9 +126,18 @@ export class SvelteShell {
 }
 
 function syncRailOpen(session: PageViewContext['session'], folder: FolderRail): () => void {
+  let seeded = false;
   const toRail = effect(() => {
-    const open = session.chrome.value.rail.open;
-    untracked(() => folder.setOpen(open));
+    const { open, available } = session.chrome.value.rail;
+    untracked(() => {
+      if (!seeded) {
+        if (!available) return;
+        seeded = true;
+        // A rail carried open across folder navigation must open the session, not be closed by it.
+        if (folder.isOpenNow && !open) { session.execute({ type: 'toggleRail' }); return; }
+      }
+      folder.setOpen(open);
+    });
   });
   const toSession = effect(() => {
     const open = folder.openState.value;

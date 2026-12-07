@@ -175,7 +175,7 @@
     if (!mediaInfo || !canSidebar) return;
     const win = window;
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key !== 'i' || event.defaultPrevented || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.key.toLowerCase() !== 'i' || event.defaultPrevented || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
       if (ownsPlayerKey(event, win)) return;
       event.preventDefault();
       event.stopPropagation();

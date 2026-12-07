@@ -312,7 +312,7 @@
         <rect data-seek-ab y="5" height="6" x={pct(aTime)} width={pct(bTime - aTime)} class="fill-focus opacity-50" />
       {/if}
       <rect data-seek-played y="6" height="4" width={pct(shownTime)} rx="2" class="fill-fg" />
-      {#each ticks as c (c.start)}
+      {#each ticks as c, i (i)}
         <rect data-seek-chapter-tick y="4" height="8" width="2" x={pct(c.start)} transform="translate(-1 0)" class="fill-dim" />
       {/each}
       {#if duration && aTime !== null}
