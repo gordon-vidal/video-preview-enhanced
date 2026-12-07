@@ -23,6 +23,26 @@ for (const command of [
   'git status',
   'npm run verify:fast',
   'node tools/check-personal-data.js',
+  // heredoc bodies, commit messages and quoted/escaped arguments are text, not commands
+  "git commit -m \"$(cat <<'EOF'\nfix: open the review panel\ncode review\nchrome explorer\nEOF\n)\"",
+  "cat > notes.md <<'EOF'\nopen the door\nreview.cmd code chrome explorer\nEOF",
+  "cat <<END-MSG\nopen x\nEND-MSG",
+  'git commit -m "review: open the code explorer in chrome"',
+  "git commit -m 'it'\\''s a review; open code'",
+  'git commit -m "a" -m "Start-Process msedge x.html"',
+  'git log --grep="open" --format=%s | grep -E "review|code"',
+  'grep -rn "open\\|review" src',
+  'grep -rn open\\|review src',
+  'rg "code|chrome|explorer" docs',
+  "sed -n '/open/p;/review/p' README.md",
+  "node -e \"console.log('open review; code chrome')\"",
+  "node -e \"console.log('Start-Process code x.html')\"",
+  'echo "review; code ." | wc -l',
+  'echo ok; echo "open https://example.com"',
+  'command -v code',
+  'git commit -m @\'\nit\'s a review\nopen the code\n\'@',
+  'git commit \\\n  -m "open review"',
+  'Set-Content notes.md @"\nStart-Process code x.html\n"@',
 ]) assert.strictEqual(guard(command).status, 0, `allowed: ${command}`);
 
 for (const command of [
@@ -41,6 +61,16 @@ for (const command of [
   '# <<EOF\ncode .',
   'echo $((1<<FOO))\ncode .',
   'cat <<A <<B\nx\nA\ny\nB\ncode .',
+  'git commit -m "review: x"; code .',
+  'git commit -m "x" && review.cmd main',
+  "cat <<'EOF'\nopen x\nEOF\nexplorer .",
+  'git log | open',
+  'grep -rn open src; chrome https://example.com',
+  "git commit -m @'\nnote\n'@\ncode .",
+  'Start-Process code',
+  'Start-Process -FilePath "code.exe"',
+  'Get-ChildItem | ForEach-Object { Start-Process $_.FullName x.html }',
+  'powershell -Command "Start-Process msedge"',
 ]) {
   const r = guard(command);
   assert.ok(r.blocked, `blocked: ${command}`);

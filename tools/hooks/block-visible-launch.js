@@ -14,6 +14,11 @@ const URL_OR_HTML = /(https?:\/\/|file:\/\/|\.html?\b)/i;
 const BARE_HOST_TEST = /(^|[\\/])test[\\/]host[\\/]/i;
 const WRAPPERS = new Set(['cmd', 'cmd.exe', 'powershell', 'powershell.exe', 'pwsh', 'pwsh.exe', 'sh', 'bash', 'env',
   'sudo', 'command', 'call', 'nohup', 'wsl', 'wsl.exe']);
+// Programs whose arguments are text, never a command to run (a Start-Process in a commit message is no launch).
+const TEXT_PROGRAMS = new Set(['git', 'npm', 'npx', 'grep', 'egrep', 'fgrep', 'rg', 'sed', 'awk', 'echo', 'printf', 'cat',
+  'select-string', 'findstr', 'node', 'python', 'python3', 'py', 'write-output', 'write-host', 'set-content',
+  'add-content', 'out-file', 'tee']);
+const FALLBACK_LAUNCH = /\b(Start-Process|saps|Invoke-Item)\b[^\n]*(https?:\/\/|\.html?\b|\b(code|msedge|chrome|firefox)(\.exe)?\b)/i;
 const SHELL_WRAPPERS = new Set(['cmd', 'cmd.exe', 'powershell', 'powershell.exe', 'pwsh', 'pwsh.exe', 'sh', 'bash']);
 
 function words(segment) {
@@ -54,6 +59,19 @@ function splitSegments(command) {
       }
       continue;
     }
+    if (ch === '\\' && i + 1 < norm.length) {
+      const nx = norm[i + 1];
+      if (nx === '\n') { cur += ' '; i++; continue; }
+      if (/[|;&"'#$ \t<>()]/.test(nx)) { cur += ch + nx; i++; continue; }
+    }
+    if (ch === '@' && (norm[i + 1] === "'" || norm[i + 1] === '"') && norm[i + 2] === '\n') {
+      // PowerShell here-string: text up to a closing quote+@ at the start of a line.
+      const close = norm.indexOf('\n' + norm[i + 1] + '@', i + 3);
+      const stop = close === -1 ? norm.length : close + 3;
+      cur += norm.slice(i, stop);
+      i = stop - 1;
+      continue;
+    }
     if (ch === '"' || ch === "'") {
       quote = ch;
       cur += ch;
@@ -77,7 +95,7 @@ function splitSegments(command) {
     }
     // Detect unquoted heredocs (<< or <<-), never <<< here-strings or arithmetic shifts.
     if (arithDepth === 0 && ch === '<' && norm[i + 1] === '<' && norm[i + 2] !== '<' && norm[i - 1] !== '<') {
-      const m = norm.slice(i).match(/^<<(-?)[ \t]*(?:'([^'\n]+)'|"([^"\n]+)"|\\?([A-Za-z_]\w*))/);
+      const m = norm.slice(i).match(/^<<(-?)[ \t]*(?:'([^'\n]+)'|"([^"\n]+)"|\\?([A-Za-z_][\w.-]*))/);
       if (m) {
         const end = m[2] || m[3] || m[4];
         pendingHeredocs.push({ end, stripTabs: m[1] === '-' });
@@ -132,6 +150,7 @@ function violation(command) {
       const inner = violation(heredocBody);
       if (inner) return inner;
     }
+    if (w.length && w[0].toLowerCase() === 'command' && /^-[vV]$/.test(w[1] || '')) continue;
     while (w.length && (WRAPPERS.has(w[0].toLowerCase()) || /^[-/][A-Za-z]+$/.test(w[0]))) w = w.slice(1);
     if (w.length === 1 && /\s/.test(w[0])) w = words(w[0]);
     if (!w.length) continue;
@@ -150,13 +169,11 @@ function violation(command) {
       if (!/\bwebbrowser\b|\bopen\(\s*['"]https?:/i.test(scriptText)) continue;
       return `${prog} opening a browser`;
     }
-    if (prog === 'git' || prog === 'npm' || prog === 'npx') continue;
+    if (TEXT_PROGRAMS.has(prog)) continue;
     if (prog === 'gio' && (w[1] === 'open' || w[1] === 'launch')) return `gio ${w[1]}`;
     if (PROGRAMS.has(prog)) return prog;
     if (OPENERS.has(prog) && (URL_OR_HTML.test(rest) || PROGRAMS.has(base(w[1] || '')))) return prog + ' ' + rest.slice(0, 60);
-  }
-  if (/\b(Start-Process|saps|Invoke-Item)\b[^\n]*(https?:\/\/|\.html?\b|\b(code|msedge|chrome|firefox)(\.exe)?\b)/i.test(command)) {
-    return 'Start-Process / Invoke-Item on a URL, HTML file or browser';
+    if (FALLBACK_LAUNCH.test(text)) return 'Start-Process / Invoke-Item on a URL, HTML file or browser';
   }
   return null;
 }
@@ -181,7 +198,7 @@ process.stdin.on('end', () => {
   } else if (hit) {
     reason =
       `Blocked (${hit}): agent runs must never open a visible VS Code window or a browser. ` +
-      'Use the hidden-desktop runner (node test/vscode/run.js, node test/vscode/screenshot.js) or Node tests; ' +
+      'Use the hidden-desktop runner (node test/run.js vscode, node test/vscode/screenshot.js) or Node tests; ' +
       'see AGENTS.md. If a human really wants this, they run it themselves.';
   }
   if (isAntigravity) {

@@ -45,6 +45,8 @@ Usage: node tools/review.js [target] [flags]      (no arguments in a terminal: i
   --first-run           open the setup guide on start, as after a fresh install (needs a fresh profile: always here)
   --no-ffmpeg           no ffmpeg at all (PATH hidden and the lookup in the usual places off)
   --dry-run             print every command and path; create and launch nothing
+  --check               build the target (a branch checked out in a worktree) and verify its player bundle (vpe-ui.js with
+                        --svelte-ui); report 'player UI: Svelte 5' or 'Classic'; never launches VS Code. With --dry-run: no build
   --no-wait             return once VS Code started; nothing is cleaned up
   --keep                keep the temp profile, worktree and folder
   --ui                  open the interactive menu       -h, --help   this text
@@ -56,7 +58,7 @@ const fail = (message) => { throw new ReviewError(message); };
 const SWITCHES = {
   dirty: 'dirty', dev: 'dev', installed: 'installed', dryrun: 'dryRun', nowait: 'noWait', keep: 'keep',
   noffmpeg: 'noFfmpeg', noffmpegonpath: 'noFfmpegOnPath', firstrun: 'firstRun', ui: 'ui', help: 'help', h: 'help',
-  stress: 'stress', stressquick: 'stressQuick', allmedia: 'allMedia', nolocal: 'noLocal', svelteui: 'svelteUi',
+  stress: 'stress', stressquick: 'stressQuick', allmedia: 'allMedia', nolocal: 'noLocal', svelteui: 'svelteUi', check: 'check',
 };
 const VALUES = { code: 'code', media: 'media', checklist: 'checklist', link: 'link', transcode: 'transcode', ffmpeg: 'ffmpeg' };
 const MULTI_VALUES = { extramedia: 'extraMedia' };
@@ -66,7 +68,7 @@ function parseArgs(argv) {
     target: 'main', dirty: false, dev: false, installed: false, code: '', media: '', checklist: '',
     link: 'off', transcode: '', dryRun: false, noWait: false, keep: false, noFfmpeg: false, noFfmpegOnPath: false, firstRun: false,
     ui: false, help: false, stress: false, stressQuick: false, ffmpeg: '', allMedia: false, noLocal: false, extraMedia: [],
-    svelteUi: false,
+    svelteUi: false, check: false,
   };
   let haveTarget = false;
   for (let i = 0; i < argv.length; i++) {
@@ -1087,9 +1089,27 @@ function mergeMenuArgs(original, picked) {
   return o;
 }
 
+/** --check: the build and the bundle the player would load, without a VS Code launch. */
+function checkBuild(o, { main = findMain(path.resolve(__dirname, '..')), build = true } = {}) {
+  if (isVsixPath(o.target)) fail('--check needs a git ref checked out in a worktree, not a .vsix');
+  const dir = worktreeOf(main, o.target);
+  if (!dir) fail(`--check: no worktree has '${o.target}' checked out (nothing is created); check it out first`);
+  const lines = [`check: ${o.target} @ ${dir}`];
+  if (build && !o.dryRun) {
+    const r = spawnSync('npm run build', { cwd: dir, shell: true, stdio: 'inherit', windowsHide: true });
+    if (r.status !== 0) fail(`npm run build failed in ${dir} (exit ${r.status})`);
+  } else lines.push('check: build skipped (--dry-run)');
+  const bundle = path.join(dir, 'media', 'dist', 'vpe-ui.js');
+  const hasBundle = isFile(bundle);
+  if (o.svelteUi && !hasBundle) fail(`--svelte-ui: ${bundle} is missing (npm --prefix ui ci; npm run build)`);
+  lines.push(`player UI: ${o.svelteUi ? 'Svelte 5' : 'Classic'}${o.svelteUi ? ' (media/dist/vpe-ui.js present)' : ''}`);
+  return { dir, ui: o.svelteUi ? 'svelte' : 'classic', hasBundle, lines };
+}
+
 async function cli(argv) {
   let o = parseArgs(argv);
   if (o.help) { say(USAGE); return; }
+  if (o.check) { for (const l of checkBuild(o).lines) say(l); return; }
   const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
   if (o.ui || (argv.length === 0 && interactive)) {
     if (!interactive) fail('--ui needs an interactive terminal');
@@ -1116,6 +1136,6 @@ if (require.main === module) {
 module.exports = {
   LINK_SPECS, MEDIA_PLAN, parseArgs, linkEnv, createUiState, applyKey, renderUi, stateToArgs, parseKeys,
   readVsixVersion, LINKS, mergeMenuArgs, cleanEnv, makeWorkDir, stopVsCode, loadLocalConfig,
-  collectAllTestMedia, buildWorkspaceJson, defaultChecklist,
+  collectAllTestMedia, buildWorkspaceJson, defaultChecklist, checkBuild,
   hasBuildScript, ensurePackageDeps, ensureWorktreeDeps, unlinkLinkedDirs,
 };
