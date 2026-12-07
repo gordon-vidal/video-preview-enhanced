@@ -23,7 +23,7 @@ export function useOverlayHost(): OverlayHost {
 }
 
 const FALLBACK_STACK_CLASS =
-  'pointer-events-none fixed top-2 left-1/2 z-[12] box-border flex max-h-[calc(100%-16px)] w-max max-w-[min(32em,calc(100%-16px))] -translate-x-1/2 flex-col items-center gap-2 overflow-hidden';
+  'pointer-events-none fixed top-2 left-1/2 z-messages box-border flex max-h-[calc(100%-16px)] w-max max-w-[min(32em,calc(100%-16px))] -translate-x-1/2 flex-col items-center gap-2 overflow-hidden';
 
 function fallbackStackFor(doc: Document): HTMLElement {
   const existing = doc.body.querySelector<HTMLElement>(':scope > [data-vpe-message-stack="fallback"]');

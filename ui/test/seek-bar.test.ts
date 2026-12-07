@@ -1,13 +1,14 @@
 import { signal } from '@preact/signals-core';
 import { tick } from 'svelte';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { DesktopInputAdapter } from '../../media/ui/DesktopInputAdapter';
 import type { PlaybackClockSnapshot } from '../src/lib/clock';
 import { clockAt, fakeSession, type FakeOptions } from './fixtures/fakeSession';
 import SeekBarHarness from './fixtures/SeekBarHarness.svelte';
 import SeekBar from '../src/features/SeekBar.svelte';
+import { bindPlayerKeys } from './fixtures/keyRouting';
 
 async function mount(snapshot: PlaybackClockSnapshot = clockAt(2.5), options: FakeOptions = {}) {
   const session = fakeSession(options);
@@ -269,5 +270,76 @@ describe('SeekBar keyboard inside the player', () => {
     expect(dispatched).toEqual([]);
     expect(reachedDocument).toEqual([]);
     expect(session.commands).toEqual([]);
+  });
+});
+
+describe('SeekBar context menu', () => {
+  const mark = (time: number) => ({ frame: Math.round(time * 24), time });
+  const rightClick = async (fraction = 0.5): Promise<void> => {
+    await expect.poll(() => getComputedStyle(document.body).pointerEvents).not.toBe('none');
+    const seek = page.getByRole('slider', { name: 'Seek' });
+    const width = seek.element().getBoundingClientRect().width;
+    await seek.click({ button: 'right', position: { x: width * fraction, y: 8 }, force: true });
+  };
+
+  it('opens on a right-click and sets A and B at the frame under the pointer', async () => {
+    const { session } = await mount();
+    await rightClick(0.5);
+    const menu = page.getByRole('menu', { name: 'Seek bar menu' });
+    await expect.element(menu).toBeVisible();
+    await expect.element(menu.getByRole('menuitem', { name: /Set A here.*0:05\.00/ })).toBeVisible();
+    await menu.getByRole('menuitem', { name: /Set A here/ }).click();
+    expect(session.commands).toEqual([{ type: 'setAbMark', end: 'a', frame: 120 }]);
+    await expect.element(menu).not.toBeInTheDocument();
+    await rightClick(0.25);
+    await page.getByRole('menuitem', { name: /Set B here/ }).click();
+    expect(session.commands.at(-1)).toEqual({ type: 'setAbMark', end: 'b', frame: 60 });
+  });
+
+  it('offers Clear only while a mark exists', async () => {
+    const { session } = await mount();
+    await rightClick();
+    await expect.element(page.getByRole('menuitem', { name: 'Clear A–B range' })).not.toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    session.apply({ type: 'setAbMark', end: 'a', frame: 48 });
+    await tick();
+    await rightClick();
+    await page.getByRole('menuitem', { name: 'Clear A–B range' }).click();
+    expect(session.commands).toEqual([{ type: 'clearAb' }]);
+  });
+
+  it('hides the hover preview while open, closes on Escape without the player hearing it', async () => {
+    const keys = bindPlayerKeys();
+    try {
+      const { screen } = await mount(clockAt(2.5), { ab: { a: mark(2), b: null, isRange: false, endTarget: null } });
+      await rightClick();
+      await expect.element(page.getByRole('menu', { name: 'Seek bar menu' })).toBeVisible();
+      expect(screen.container.querySelector('[data-seek-preview]')).toBeNull();
+      await userEvent.keyboard('{ArrowDown}');
+      await expect.element(page.getByRole('menuitem', { name: /Set A here/ })).toHaveFocus();
+      await userEvent.keyboard('{Escape}');
+      await expect.element(page.getByRole('menu', { name: 'Seek bar menu' })).not.toBeInTheDocument();
+      expect(keys.dispatched).toEqual([]);
+    } finally {
+      keys.dispose();
+    }
+  });
+
+  it('does nothing without a duration', async () => {
+    await mount(clockAt(Number.NaN, { duration: 0, frames: 0, frame: Number.NaN }));
+    await rightClick();
+    await expect.element(page.getByRole('menu', { name: 'Seek bar menu' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the right-click from the stage underneath', async () => {
+    await mount();
+    const outside = vi.fn();
+    document.body.addEventListener('contextmenu', outside);
+    try {
+      await rightClick();
+      expect(outside).not.toHaveBeenCalled();
+    } finally {
+      document.body.removeEventListener('contextmenu', outside);
+    }
   });
 });

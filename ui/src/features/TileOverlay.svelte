@@ -6,6 +6,7 @@
   import Volume2 from '@lucide/svelte/icons/volume-2';
   import VolumeX from '@lucide/svelte/icons/volume-x';
   import X from '@lucide/svelte/icons/x';
+  import { POINTER_SHIELD, stopEvents } from '../lib/attach';
   import { ICON_SIZE } from '../lib/icons';
   import { keepKeysLocal } from '../lib/keys';
   import { describeOffset, formatOffset } from '../lib/offset';
@@ -38,7 +39,6 @@
     'bg-transparent p-0 text-fg hover:bg-hover aria-pressed:bg-hover [&_svg]:size-2.5',
   ].join(' ');
   const keepActivation = keepKeysLocal([' ', 'Enter']);
-  const stop = (event: Event): void => event.stopPropagation();
 
   const k = $derived(tile.letter);
   const offsetText = $derived(formatOffset(tile.offset));
@@ -68,19 +68,11 @@
 </script>
 
 {#if side === null}
-  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div
     data-tile-actions
-    onclick={stop}
-    ondblclick={stop}
-    onpointerdown={stop}
-    onpointerup={stop}
-    onmousedown={stop}
-    onmouseup={stop}
-    onwheel={stop}
-    oncontextmenu={stop}
+    {@attach stopEvents(...POINTER_SHIELD, 'contextmenu')}
     class={[
-      'vpe-card absolute top-1 right-1 z-[3] flex items-center gap-[1px] rounded-full p-[2px] shadow-low transition-opacity duration-200',
+      'vpe-card absolute top-1 right-1 z-tile-chrome flex items-center gap-[1px] rounded-full p-[2px] shadow-low transition-opacity duration-200',
       chromeOpacity,
     ]}
   >
@@ -99,18 +91,11 @@
   </div>
 {/if}
 
-<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div
   data-tile-pill={tile.clipId}
-  onclick={stop}
-  ondblclick={stop}
-  onpointerdown={stop}
-  onpointerup={stop}
-  onmousedown={stop}
-  onmouseup={stop}
-  onwheel={stop}
+  {@attach stopEvents(...POINTER_SHIELD)}
   class={[
-    'absolute top-1 z-[3] flex max-w-[calc(100%-64px)] flex-col gap-1 transition-opacity duration-200',
+    'absolute top-1 z-tile-chrome flex max-w-[calc(100%-64px)] flex-col gap-1 transition-opacity duration-200',
     right ? 'right-1 items-end' : 'left-1 items-start',
     chromeOpacity,
   ]}
