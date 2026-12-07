@@ -1111,6 +1111,56 @@ test('steps back are served from the frames decoded on the way to the target', (
   assert.strictEqual(seeksOf(p).length, n1, 'play keeps the kept frames');
 });
 
+test('native ffmpeg: 30 paused steps back ask for a lead before each miss, need few seeks and land on every frame', () => {
+  const fps = 30;
+  const from = 300;
+  const p = player({ cfg: { native: true }, firstShown: true, shownT: from / fps, shownCount: 1, pauseT: from / fps, amode: 'none' });
+  const first = ctx.VpeEngine.DEFAULT_BACK_LEAD_POLICY.first;
+  let answered = 0;
+  // The host (src/native.js): a seek with `back: n` decodes from n frames before its target, labelled (start + i) / fps.
+  const host = () => {
+    const seeks = seeksOf(p);
+    for (; answered < seeks.length; answered++) {
+      const m = seeks[answered];
+      const idx = Math.floor(m.t * fps + 1e-6);
+      const start = Math.max(0, idx - (m.back || 0));
+      for (let k = start; k <= idx + 2; k++) P.addFrame.call(p, yuvFrame(k / fps));
+    }
+  };
+  for (let k = from - 1; k >= from - 30; k--) {
+    ctx.perfNow += 1000;
+    P.stepFrame.call(p, -1);
+    host();
+    assert.strictEqual(p.seekTarget, null, `landed on ${k}`);
+    assert.ok(Math.abs(p.queue[0].t - k / fps) < 1e-9, `frame ${k} next, not ${p.queue[0].t * fps}`);
+    shown(p);
+  }
+  const seeks = seeksOf(p);
+  assert.ok(seeks.length <= Math.ceil(30 / first), `${seeks.length} seeks for 30 steps back (lead ${seeks.map((m) => m.back)})`);
+  assert.strictEqual(seeks[0].back, first, 'a small lead on the first miss');
+  assert.ok(seeks.every((m, i) => !i || m.back === 2 * seeks[i - 1].back), `doubling: ${seeks.map((m) => m.back)}`);
+
+  // No lead on a forward seek, a playing seek or a scrub, and the next miss starts small again.
+  const plain = () => seeksOf(p).pop().back;
+  p.seekAbs(p.shownT + 1);
+  assert.strictEqual(plain(), undefined, 'forward seek');
+  p.seekTarget = null;
+  p.seekAbs(p.shownT - 2 / fps, true);
+  assert.strictEqual(plain(), undefined, 'playing seek');
+  p.playing = false;
+  p.seekTarget = null;
+  p.scrubHeldT = p.shownT;
+  p.seekAbs(p.shownT - 2 / fps);
+  assert.strictEqual(plain(), undefined, 'scrub');
+  p.scrubHeldT = undefined;
+  p.seekTarget = null;
+  p.seekAbs(p.shownT - 1.5 / fps);
+  assert.strictEqual(plain(), first, 'a new streak');
+  const built = player({ shownT: 1, shownCount: 1, pauseT: 1 });
+  built.seekAbs(1 - 1.5 / fps);
+  assert.strictEqual(seeksOf(built).pop().back, undefined, 'the built-in decoder takes no lead');
+});
+
 test('invisible: settled() lets the page rest only when nothing is under way', () => {
   const p = player({ firstShown: true, shownT: 0, pauseT: 0 });
   p.queue.push(frame(0.5));

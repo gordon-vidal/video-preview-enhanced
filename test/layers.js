@@ -227,6 +227,7 @@ const unit = [
   { file: 'test/unit/block_cache_test.js', sources: ['media/platform', 'media/dist/platform-core.js'] },
   { file: 'test/unit/byte_source_test.js', sources: ['media/platform', 'media/dist/platform-core.js', 'test/lib/byte_source_contract.js'] },
   { file: 'test/unit/packet_cache_test.js', sources: ['media/engine', 'media/dist/engine-core.js'] },
+  { file: 'test/unit/back_lead_test.js', sources: ['media/engine', 'media/dist/engine-core.js', 'src/ts/back-lead.ts', 'src/back-lead.js', 'src/nativepts.js'] },
   { file: 'test/unit/epoch_test.js', sources: ['media/engine', 'media/session/lifetime.ts', 'media/dist/engine-core.js'] },
   { file: 'test/unit/decode_pipeline_test.js', sources: ['media/engine', 'media/session/lifetime.ts', 'media/dist/engine-core.js', 'test/lib/teardown.js', 'test/host/fake-dom.js'] },
   { file: 'test/unit/frame_store_test.js', sources: ['media/engine', 'media/dist/engine-core.js', 'test/lib/teardown.js', 'test/host/fake-dom.js'] },

@@ -6,6 +6,7 @@ const ff = require('./ffmpeg');
 const hw = require('./hwaccel');
 const frameserver = require('./frameserver');
 const stamps = require('./nativepts');
+const backLead = require('./back-lead');
 const Grid = require('../media/compare-grid');
 
 const MAX_QUEUED_FRAMES = 12; // on a 32 GB machine; less on smaller ones (opts.maxQueued)
@@ -307,7 +308,9 @@ class NativeDecoder {
     this.eofSent = false;
     this.gotOutput = false;
     const seekAt = retry ? retry.seekAt : (t > 0 && this.seekBackoff > 0 ? Math.max(0, t - this.seekBackoff) : t);
-    this.audioFrom = seekAt < t ? t : -Infinity;
+    // A back lead's pictures fill the page's step-back memory; its sound starts at the target, as without one.
+    const lead = this.lead && this.lead.start === t ? this.lead : null;
+    this.audioFrom = Math.max(seekAt < t ? t : -Infinity, this.lead ? this.lead.target : -Infinity);
     const v = this.pr.video;
     const a = this.pr.audio;
     const proc = (seekAt === t ? this.takeStandby(t) : null) || this.launch(t, seekAt);
@@ -353,7 +356,7 @@ class NativeDecoder {
       proc.raw = [];
       proc.stampQ = [];
       proc.placed = 0;
-      proc.resampler = new stamps.Resampler(this.fps);
+      proc.resampler = lead ? new backLead.LeadResampler(this.fps, lead.slots, lead.target) : new stamps.Resampler(this.fps);
       const parser = new stamps.StampParser();
       proc.stdio[stamps.STAMP_FD].setEncoding('utf8');
       proc.stdio[stamps.STAMP_FD].on('data', (d) => {
@@ -398,7 +401,7 @@ class NativeDecoder {
           this.log(`native ffmpeg stopped at ${reached.toFixed(3)} s, before the end of the file; decoding again from ${resume.toFixed(3)} s`);
           this.takeStandby(NaN);
           this.startAt(resume, this.credits);
-          this.audioFrom = sentTo;
+          this.audioFrom = Math.max(sentTo, this.audioFrom);
           return;
         }
         this.log(`native ffmpeg stopped again at ${reached.toFixed(3)} s`);
@@ -567,10 +570,11 @@ class NativeDecoder {
           this.seekBackoff = Math.max(this.seekBackoff || 0, proc.backoff);
         }
       }
-      const slot = proc.resampler.place(seconds);
+      const slot = proc.resampler.place(seconds, src);
       if (!slot) continue;
       if (slot.hold && proc.last) this.frames.push({ ...proc.last, left: slot.hold });
-      const entry = { parts, src, left: 1 };
+      // A run's first picture after empty lead slots fills them itself: labels count pictures sent.
+      const entry = { parts, src, left: 1 + (slot.hold && !proc.last ? slot.hold : 0) };
       proc.last = entry;
       this.frames.push(entry);
     }
@@ -637,7 +641,7 @@ class NativeDecoder {
       const entry = this.frames[0];
       if (--entry.left <= 0) this.frames.shift();
       const f = entry.parts;
-      const t = this.base + this.frameIndex / this.fps;
+      const t = backLead.slotTime(this.base, this.frameIndex, this.fps);
       this.frameIndex++;
       this.credits--;
       if (this.st) this.st.sent++;
@@ -728,7 +732,10 @@ class NativeDecoder {
     // Start exactly on a frame: ffmpeg drops frames before -ss, and output frame i is base + i/fps.
     const fps = this.fps || 30;
     const idx = Math.max(0, Math.floor(m.t * fps + 1e-6));
-    this.startAt(idx / fps);
+    // back: n (a paused step back, media/engine/back-lead.ts): decode from n frames before, for the page's memory.
+    const start = backLead.leadStart(idx, backLead.backFrames(m.back), fps);
+    this.lead = start.index < idx ? { start: start.t, target: idx / fps, slots: idx - start.index } : null;
+    this.startAt(start.t);
     this.post({ type: 'seeked', gen: m.gen });
   }
 

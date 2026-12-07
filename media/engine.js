@@ -11,7 +11,7 @@ const { memFor, pictureArea, startupTimeline, mark } = VpeDecoderBoot;
 
 // eslint-disable-next-line no-unused-vars
 function createEngine(env) {
-  const { DecodePipeline, EpochTracker, FollowerHoldTracker, FrameStore, FrameStream, PlayingTail, RendererVideoSink, contiguousAudioEnd, frameBytes, resolveFrameBudget } = VpeEngine;
+  const { BackLeadPlanner, DecodePipeline, EpochTracker, FollowerHoldTracker, FrameStore, FrameStream, PlayingTail, RendererVideoSink, contiguousAudioEnd, frameBytes, resolveFrameBudget } = VpeEngine;
   // The host belongs to whoever made it: a player closes only what it opened.
   const { host, canvas, log, showMessage, getState, setMuteUi, toast } = env;
   /** @type {any} */
@@ -1873,6 +1873,7 @@ function createEngine(env) {
       this.cancelSharp();
       this.audioOutput.play();
       this.playing = true;
+      this.backLeads?.reset();
       if (this.remoteStream) this.worker.postMessage({ type: 'playback', playing: true });
       this.playStart = { t0: performance.now(), from: this.shownT ?? this.pauseT, sound: this.amode !== 'none' && !!this.ac };
       this.clearStepGoal();
@@ -1916,6 +1917,7 @@ function createEngine(env) {
     beginScrub() {
       if (this.scrubHeldT !== undefined) return;
       this.scrubHeldT = this.shownT ?? this.now();
+      this.backLeads?.reset();
       this.stopAudio();
     }
 
@@ -1978,12 +1980,23 @@ function createEngine(env) {
       this.pendingHave = have ? { gen: this.gen, packets: have.packets, sound: sound ? sound.items : [], audioUntil: sound ? sound.end : undefined } : null;
       if (this.fill) this.fill = null;
       if (this.nextView) this.postView(this.nextView);
-      this.worker.postMessage({ type: 'seek', gen: this.gen, t,
+      const back = this.backLead(t, wasPlaying, recoverTransport);
+      this.worker.postMessage({ type: 'seek', gen: this.gen, t, ...(back ? { back } : {}),
         ...(have ? { have: { keyT: have.keyT, lastT: have.lastT, enc: have.enc, ...(have.audioUntil !== undefined ? { audioUntil: have.audioUntil } : {}) } } : {}),
         ...(this.remoteStream ? { playing: this.playing, clock: !!isClock(), priority: !!isPriority(), warm: this.warmHook !== undefined ? this.warmHook : !!isClock() } : {}),
         ...(this.remoteStream && this.fastFirstHook !== undefined ? { fastFirst: this.fastFirstHook } : {}),
         ...(this.remoteStream && this.quickHook !== undefined ? { quick: this.quickHook } : {}),
         ...(recoverTransport ? { recoverTransport: true } : {}) });
+    }
+
+    /** Native ffmpeg decodes this many pictures before a paused step back's target, for the steps after it. */
+    backLead(t, playing, recoverTransport) {
+      const planner = this.backLeads ??= new BackLeadPlanner();
+      const eligible = !!this.cfg?.native && !this.remoteStream && !playing && !recoverTransport && !this.hidden
+        && this.scrubHeldT === undefined && !this.cfg?.noStepBack && this.vmode !== 'none';
+      const kept = this.shownFrame ?? this.lastShown;
+      return planner.plan({ target: t, shown: this.shownT, fps: this.fps || 30, eligible,
+        budgetBytes: eligible ? this.frameStore().stats().budgetBytes : 0, frameBytes: frameBytes(kept) });
     }
 
     // The flush is needed: a hardware decoder can hold its last frames until more input comes, and none will.

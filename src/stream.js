@@ -18,6 +18,7 @@ const { effectiveMaxKbps, isHdr, canDirectStreamVideo, resolutionOf } = require(
 const { LinkAdaptController, LINK_TIERS, LINK_SETTLE_MS } = require('./stream-adapt');
 const { SeekHistoryBuffer, AUDIO_RATE, MAX_QUEUED_AUDIO } = require('./stream-buffer');
 const { sessions: hostGpuSessions } = require('./gpu-session-arbiter');
+const { leadStart } = require('./back-lead');
 const { WarmDecoder, warmSourceRefusal, warmSelect, warmKeyArgs, WARM_INPUT, WARM_OUTPUT, WARM_ENCODERS } = require('./warm-decoder');
 
 const MAX_QUEUED_SECONDS = 2;
@@ -83,8 +84,7 @@ function stepBackStart(t, { from, base, hasPackets, fps, remote = false }) {
   const near = (x) => t < x && x - t <= STEP_BACK_SPAN_S;
   if (!(hasPackets && t < from && (near(from) || near(base)))) return t;
   const lead = remote ? REMOTE_STEP_BACK_LEAD_S : STEP_BACK_LEAD_S;
-  const idx = Math.max(0, Math.floor(t * fps + 1e-6));
-  return Math.max(0, idx - Math.round(fps * lead)) / fps;
+  return leadStart(Math.floor(t * fps + 1e-6), Math.round(fps * lead), fps).t;
 }
 
 /** @param {number} x */
