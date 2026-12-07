@@ -44,9 +44,8 @@ const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
   // The same low-bitrate clips do qualify when they are heavy for the link or the cell.
   assert.strictEqual(decide('auto', h264(1080, 13)).action, 'stream', 'over 12 Mb/s');
   assert.strictEqual(decide('auto', h264(1080, 7)).action, 'stream', 'over 6 Mb/s and shown 1.3x smaller');
-  // Over a remote link Always still means "files that qualify" (package.json enumDescriptions), unlike a local
-  // Compare where Always streams every tile: pinned here so a change is a deliberate policy decision.
-  assert.deepStrictEqual(clips.map((v) => decide('always', v).action), ['stream', 'skip', 'skip', 'skip', 'skip']);
+  // Always streams every tile, over a remote link as locally (maintainer decision: Always overrides the link budget).
+  assert.deepStrictEqual(clips.map((v) => decide('always', v).action), ['stream', 'stream', 'stream', 'stream', 'stream']);
   assert.strictEqual(policy.shouldTranscodeOnOpen({ mode: 'always', video: clips[1], compare: true }).action, 'stream');
   // The decision does not depend on the tile's position: the HEVC clip in tile 4 is the one that streams.
   assert.deepStrictEqual([...clips.slice(1), clips[0]].map((v) => decide('auto', v).action), ['skip', 'skip', 'skip', 'skip', 'stream']);

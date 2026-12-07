@@ -372,12 +372,12 @@ const toasts = (posts) => posts.filter((m) => m.type === 'toast').map((m) => m.t
     await s.onMessage({ type: 'quality', pick: 'auto' });
     await s.onMessage({ type: 'railAdopted', id: 2, ok: true });
     // The first argument: a clip (its id), an export kind or action id (a string), or the message (its mode / id).
-    const first = (a) => (typeof a === 'string' ? a : a.label ? a.id : a.mode || a.id);
+    const first = (a) => (a === null ? null : typeof a === 'string' ? a : a.label ? a.id : a.mode || a.id);
     assert.deepStrictEqual(calls.map((c) => [c[0], first(c[1])]), [
       ['loadSubs', 'b.mp4'], ['copyLink', 'a.mp4'],
       ['exportAb', 'exportRange'], ['exportAb', 'clipRange'], ['exportAb', 'ffmpegRange'], ['exportAb', 'exportFrame'],
       ['exact', 'b.mp4'], ['pos', 'b.mp4'], ['action', 'fullRes'], ['action', 'whenSlow'], ['transcodePref', 'off'],
-      ['transcodeResolution', 'a.mp4'], ['originalTile', 'b.mp4'], ['quality', 'a.mp4'], ['railAdopted', 2],
+      ['transcodeResolution', null], ['originalTile', 'b.mp4'], ['quality', 'a.mp4'], ['railAdopted', 2],
     ]);
     assert.strictEqual(calls.find((c) => c[0] === 'exportAb')[2].id, 'b.mp4', 'the range names its clip');
     assert.deepStrictEqual(calls.find((c) => c[0] === 'pos')[2], { t: 12.5, d: 60 });

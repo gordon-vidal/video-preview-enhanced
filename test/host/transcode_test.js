@@ -169,8 +169,22 @@ assert.deepStrictEqual(probe.platformEncoders('linux'), ['h264_nvenc', 'h264_vaa
   // No blocking ask step: a qualifying remote video streams at once; off never does.
   assert.strictEqual(policy.shouldTranscodeOnOpen({ mode: 'auto', remote: 'ssh-remote', video: h264High }).action, 'stream');
   assert.strictEqual(policy.shouldTranscodeOnOpen({ mode: 'off', remote: 'ssh-remote', video: h264High }).action, 'skip');
-  // Locally, 8-bit H.264 always stays direct on WebCodecs.
-  assert.strictEqual(policy.shouldTranscodeOnOpen({ mode: 'always', remote: undefined, video: h264High }).action, 'skip');
+  // Locally in auto, 8-bit H.264 and VP8 stay direct on WebCodecs.
+  assert.strictEqual(policy.shouldTranscodeOnOpen({ mode: 'auto', remote: undefined, video: h264High }).action, 'skip');
+  // Always means always, remote and local: it wins over the remote link budget and the local WebCodecs skip.
+  {
+    const vp8 = { codec: 'vp8', pixFmt: 'yuv420p', width: 1280, height: 720, fps: 30, bitRate: 2e6 };
+    for (const remote of ['ssh-remote', undefined, 'wsl']) {
+      for (const video of [h264Low, h264High, vp8]) {
+        for (const compare of [false, true]) {
+          assert.strictEqual(policy.shouldTranscodeOnOpen({ mode: 'always', remote, video, compare }).action, 'stream',
+            `always streams ${video.codec} ${video.bitRate} (remote ${remote}, compare ${compare})`);
+        }
+      }
+    }
+    assert.strictEqual(policy.remoteQualifies(h264Low, {}), false, 'h264Low is within the remote link budget');
+    assert.strictEqual(policy.shouldTranscodeOnOpen({ mode: 'auto', remote: undefined, video: vp8 }).action, 'skip');
+  }
   // HDR -> SDR tone-mapping (research note Rank 2): remote links and `always` stream it when ffmpeg can tone-map;
   // a local or WSL window in auto keeps HDR on the exact native/WebGPU path.
   {

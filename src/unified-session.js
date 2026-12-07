@@ -519,7 +519,8 @@ function createUnifiedSession(deps) {
       case 'action': return typeof m.id === 'string' && deps.onAction ? deps.onAction(m.id, m, session) : undefined;
       case 'whenSlow': return deps.onAction ? deps.onAction('whenSlow', m, session) : undefined;
       case 'transcodePref': return deps.onTranscodePref ? deps.onTranscodePref(m, session) : undefined;
-      case 'transcodeResolution': return deps.onTranscodeResolution ? deps.onTranscodeResolution(clipFor(m), m, session) : undefined;
+      // No clipId: every tile (Compare's Resolution applies to all of them).
+      case 'transcodeResolution': return deps.onTranscodeResolution ? deps.onTranscodeResolution(m.clipId === undefined || m.clipId === null ? null : clipFor(m), m, session) : undefined;
       case 'originalTile': {
         const c = clipFor(m);
         return c && deps.onOriginalTile ? deps.onOriginalTile(c, m, session) : undefined;

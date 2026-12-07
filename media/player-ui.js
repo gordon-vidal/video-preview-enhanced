@@ -563,6 +563,12 @@
     const clipName = (/** @type {string} */ id) => (engine.getClip(id) || { name: id }).name;
     const letterOf = (/** @type {any} */ t, /** @type {string} */ id) => S.TILE_KEYS[Math.max(0, t.tiles.indexOf(id))];
     const hasAudio = (/** @type {string | null} */ id) => !id || typeof engine.hasAudio !== 'function' || !!engine.hasAudio(id);
+    /** The clock tile's Live transcode, else any Compare tile's (the clock tile may play the original). @param {any} t @returns {any} */
+    const liveTranscode = (t) => {
+      const e = /** @type {any} */ (engine);
+      if (typeof e.transcodeInfo !== 'function') return null;
+      return e.transcodeInfo(t.clockId || t.tiles[0]) || (t.tiles.length > 1 ? e.transcodeInfo() : null);
+    };
     const clipFps = (/** @type {string} */ id) => (engine.getClip(id) || {}).fps || fps();
 
     /** @type {Map<string, number>} */
@@ -1089,8 +1095,7 @@
           canExternal: !isUrl && (!c0.kind || c0.kind === 'file'),
           canUseOriginal: !!(typeof engine.pictureInfo === 'function' && (engine.pictureInfo(t.tiles[sel]) || {}).transcoded),
           transcode: (() => {
-            const tc = typeof /** @type {any} */ (engine).transcodeInfo === 'function'
-              ? /** @type {any} */ (engine).transcodeInfo(t.clockId || t.tiles[0]) : null;
+            const tc = liveTranscode(t);
             return {
               mode: prefs.transcodeMode, maxBitrateMbps: prefs.transcodeMaxBitrate, active: !!tc,
               resolution: (tc && tc.transcode && Number(tc.transcode.locked)) || prefs.transcodeRes || 0,
@@ -1117,7 +1122,7 @@
         stepRate: (/** @type {number} */ d) => setRate(prefs.rate + d * UI.SPEED_STEP),
         setTranscode: (/** @type {string} */ m) => { prefs.transcodeMode = m; postHost({ type: 'transcodePref', mode: m }); controls.refresh(); toast(`Live transcode: ${m}`); },
         setTranscodeMaxBitrate: (/** @type {number} */ r) => { prefs.transcodeMaxBitrate = r; postHost({ type: 'transcodePref', maxBitrateMbps: r }); controls.refresh(); },
-        setTranscodeResolution: (/** @type {number} */ h) => { prefs.transcodeRes = h; postHost({ type: 'transcodeResolution', clipId: tab().clockId || tab().tiles[0], height: h }); controls.refresh(); },
+        setTranscodeResolution: (/** @type {number} */ h) => { prefs.transcodeRes = h; const t = tab(); postHost({ type: 'transcodeResolution', ...(t.tiles.length > 1 ? {} : { clipId: t.tiles[0] }), height: h }); controls.refresh(); },
         saveTranscodeResolution: (/** @type {number} */ h) => { prefs.transcodeRes = h; postHost({ type: 'transcodePref', resolution: h }); controls.refresh(); toast('Saved default resolution'); },
         setPicture: (/** @type {string} */ m) => setPicture(m),
         zoomPicture: (/** @type {number} */ d) => {
@@ -2201,8 +2206,7 @@
       const ui = barUi || (barUi = S.deriveUi(t, stageSize()));
       const multi = t.tiles.length > 1;
       const cc = subs ? subs.state.peek() : null;
-      const tc = typeof /** @type {any} */ (engine).transcodeInfo === 'function'
-        ? /** @type {any} */ (engine).transcodeInfo(t.clockId || t.tiles[0]) : null;
+      const tc = liveTranscode(t);
       return {
         playing: t.playing, tiles: t.tiles.length,
         clockLetter: multi ? letterOf(t, t.clockId) : undefined, soundLetter: multi ? letterOf(t, t.soundId) : undefined,

@@ -618,6 +618,31 @@ async function until(ready, why, ms = 10000) {
       handlers.dispose();
     }
 
+    { // Toggling Always live reloads a local WebCodecs-playable H.264 (skipped in auto) into Live transcode.
+      const policy = require('../../src/transcode_policy');
+      const { panel, posts, handlers } = fakePanel();
+      const h264 = { codec: 'h264', pixFmt: 'yuv420p', width: 1920, height: 1080, fps: 30, bitRate: 4e6 };
+      let mode = 'auto';
+      const nativeFor = async () => (policy.shouldTranscodeOnOpen({ mode, remote: undefined, video: h264 }).action === 'stream'
+        ? { ...nativeDecision, probed: { video: h264, duration: 10 }, stream: { encoder: 'libx264' } } : null);
+      const clipA = await prepareClip(a, { nativeFor, streams: true });
+      assert.strictEqual(clipA.transcode, false, 'auto plays it directly on WebCodecs');
+      const created = [];
+      const viewer = createUnifiedViewer({ vscode, context, panel, clip: clipA, registry: null, deps: deps({
+        nativeFor, createStream: (c, opts) => { const s = fakeDecoder(); created.push({ c, opts, s }); return s; },
+      }) });
+      viewer.show();
+      await open(handlers);
+      posts.length = 0;
+      mode = 'always';
+      await handlers.message({ type: 'transcodePref', page: 1, mode: 'always' });
+      const back = posts.pop();
+      assert.deepStrictEqual([back && back.type, back && back.oldId, back && back.clip.native], ['replaceTile', clipA.id, true]);
+      await handlers.message({ type: 'nd', page: 1, clipId: back.newId, m: { type: 'open' } });
+      assert.strictEqual(created.length, 1, 'the reloaded clip streams');
+      handlers.dispose();
+    }
+
     { // File changed on disk: the clip is prepared again and reloads in its tile (new id, same webview, same place).
       const { panel, posts, handlers } = fakePanel();
       const c = write('c.mp4', [1, 2, 3]);

@@ -2084,6 +2084,24 @@ async function phase34() {
     assert.deepStrictEqual(host.log.filter((m) => m.type === 'originalTile').map((m) => m.clipId), ['clip-0'],
       'and asks the host to play that clip with the built-in decoder');
   }, { engine: liveEngine });
+  // Compare where only tile B (not the clock tile) is Live transcoding: the Live chip and the per-video resolution
+  // still show, and the resolution goes to every tile (no clipId), not to the clock tile that does not transcode.
+  const cmpLive = toolEngine();
+  cmpLive.transcodeInfo = (id) => (id === undefined || id === 'clip-1'
+    ? { clipId: 'clip-1', lossy: true, transcode: { h: 720, locked: 0 }, stream: { sourceHeight: 2160, linkAdaptive: true } } : null);
+  await mountTools({ tiles: ['clip-0', 'clip-1'] }, async ({ ui, tab, host, $ }) => {
+    assert.strictEqual(tab().clockId || tab().tiles[0], 'clip-0', 'the clock tile is A');
+    ui.render();
+    assert.strictEqual($('remoteLiveBtn').hidden, false, 'a Live transcoding Compare tile shows the Live chip');
+    ui.controls.show('transcode');
+    const group = $('panel').querySelector('[aria-label="Resolution for this video"]');
+    assert.ok(group, 'the resolution choices show for the Compare tile that transcodes');
+    const chip = [...group.querySelectorAll('[role="radio"]')].find((b) => b.textContent.trim() === '720p');
+    assert.ok(chip, 'a 720p choice');
+    chip.click();
+    const sent = host.log.filter((m) => m.type === 'transcodeResolution').pop();
+    assert.ok(sent && sent.height === 720 && !('clipId' in sent && sent.clipId !== undefined), 'Compare: resolution for every tile');
+  }, { engine: cmpLive });
   // A tool the page fetches exact frames for (engine.exactFrames) keeps Live transcode and offers no "Use full
   // resolution"; one it does not (here: the scopes, as for an HDR stream, which has no exact frames) still offers it.
   const exactEngine = toolEngine();

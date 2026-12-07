@@ -165,6 +165,9 @@ function shouldTranscodeOnOpen(o) {
   }
   if (forced) return { action: 'stream', reason: 'enabled for this session' };
   if (mode === 'off') return { action: 'skip', reason: 'transcode off' };
+  if (mode === 'always') {
+    return { action: 'stream', reason: isRemoteLink ? `remote window (${remote}), transcode always` : `transcode always${compare ? ' in Compare' : ''}` };
+  }
 
   if (isRemoteLink) {
     if (!remoteQualifies(video, { maxBitrateMbps, viewHeight })) {
@@ -173,12 +176,8 @@ function shouldTranscodeOnOpen(o) {
     return { action: 'stream', reason: `remote window (${remote}), transcode ${mode}` };
   }
 
-  if (compare && mode === 'always') return { action: 'stream', reason: 'transcode always in Compare' };
   // Local or WSL window: 8-bit H.264 and VP8 play directly on WebCodecs at zero cost.
   if (webcodecsPlays(video)) return { action: 'skip', reason: 'WebCodecs plays this directly locally' };
-  if (mode === 'always') {
-    return { action: 'stream', reason: 'transcode always' };
-  }
   if (compare && mode === 'auto' && exceedsRawTransfer(video)) {
     return { action: 'stream', reason: 'Compare tile exceeds the raw frame transfer threshold' };
   }
