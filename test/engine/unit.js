@@ -2100,6 +2100,160 @@ test('DecoderPort: a throwing listener neither stops the others nor the end of p
   assert.deepStrictEqual(later, [], 'nothing is delivered after close()');
 });
 
+/** Timers on the engine's global, held until run(): what is still pending after a dispose leaked. */
+function fakeTimers() {
+  const saved = { setTimeout: ctx.setTimeout, clearTimeout: ctx.clearTimeout };
+  const pending = new Map();
+  let next = 1;
+  ctx.setTimeout = (fn) => { const id = next++; pending.set(id, fn); return id; };
+  ctx.clearTimeout = (id) => { pending.delete(id); };
+  return {
+    pending,
+    run() { const due = [...pending.values()]; pending.clear(); for (const fn of due) fn(); },
+    restore() { Object.assign(ctx, saved); },
+  };
+}
+
+/** A WebCodecs VideoDecoder stand-in that keeps its callbacks, so a test can fire late outputs and errors. */
+function fakeVideoDecoders() {
+  const saved = ctx.VideoDecoder;
+  const made = [];
+  ctx.VideoDecoder = class {
+    constructor(cb) { this.cb = cb; this.state = 'unconfigured'; this.decodeQueueSize = 0; made.push(this); }
+    configure() { this.state = 'configured'; }
+    decode() {}
+    flush() { return Promise.resolve(); }
+    close() { this.state = 'closed'; }
+  };
+  return { made, restore() { ctx.VideoDecoder = saved; } };
+}
+const videoFrame = (t) => ({ timestamp: Math.round(t * 2e6), closed: false, close() { this.closed = true; } });
+
+test('epoch: restartLoop bumps the presentation gen for followers without restarting the idle worker or the loop cache', () => {
+  const p = player({ eof: true, playing: true, shownT: 9.9, pauseT: 0, amode: 'none' });
+  const cache = { video: [frame(0.1), frame(0)], audio: [{ t: 0, dur: 0.5, src: 'played' }], ready: false };
+  p.loopCache = cache;
+  const request = p.epochs?.().request;
+  const gen = p.gen;
+  for (let wrap = 1; wrap <= 2; wrap++) {
+    p.queue = [];
+    p.restartLoop(10.02, 10);
+    assert.strictEqual(p.gen, gen + wrap, 'a new presentation generation each wrap (Compare followers resync on it)');
+    assert.deepStrictEqual(p.worker.msgs, [], 'the worker idle at EOF is not asked to seek');
+    assert.strictEqual(p.loopCache, cache, 'the loop cache survives the wrap');
+    assert.deepStrictEqual(p.queue.map((f) => f.t), [0, 0.1], 'the cached pictures replay in order');
+    assert.deepStrictEqual(p.audio.map((a) => [a.t, a.src]), [[0, null]], 'the cached sound replays from the start');
+    if (request !== undefined) assert.strictEqual(p.epochs().request, request, 'the worker request epoch outlives the wrap');
+  }
+  p.onBatch({ gen, eof: false, video: [{ kind: 'yuv', t: 5, data: new Uint8Array(1) }], audio: [] });
+  assert.strictEqual(p.queue.length, 2, 'a late batch from before the wrap is dropped');
+});
+
+test('epoch: a decoder replaced in place (WebCodecs recovery) keeps the gen and retires the old decoder\'s callbacks', () => {
+  const decs = fakeVideoDecoders();
+  try {
+    const added = [];
+    const p = player({ vmode: 'webcodecs', vconf: {}, noSpill: true, addFrame: (fr) => added.push(fr), gl: { norm16: null } });
+    P.makeVideoDecoder.call(p);
+    const old = decs.made[0];
+    p.decodeRun = { gen: p.gen, t: 1 };
+    p.needKey = false;
+    const gen = p.gen;
+    P.makeVideoDecoder.call(p, true);
+    assert.strictEqual(p.gen, gen, 'no new presentation generation');
+    assert.strictEqual(p.vdec, decs.made[1]);
+    assert.strictEqual(p.decodeRun, null, 'the adjacency chain restarts with the new decoder');
+    assert.ok(p.needKey, 'the new decoder starts at a keyframe');
+    const late = videoFrame(1);
+    old.cb.output(late);
+    assert.ok(late.closed, 'a late picture of the old decoder is closed');
+    assert.deepStrictEqual(added, [], 'and not shown');
+    old.cb.error(new Error('late'));
+    assert.strictEqual(p.vErrors, undefined, 'a late error of the old decoder does not count');
+    assert.strictEqual(decs.made.length, 2, 'nor makes another decoder');
+    const fresh = videoFrame(1);
+    decs.made[1].cb.output(fresh);
+    assert.ok(!fresh.closed && added.length === 1, 'the new decoder\'s pictures are taken');
+  } finally { decs.restore(); }
+});
+
+test('epoch: late replies to a superseded seek are dropped and their VideoFrames closed', async () => {
+  const decs = fakeVideoDecoders();
+  try {
+    const added = [];
+    const fills = [];
+    const p = player({
+      vmode: 'webcodecs', vconf: {}, noSpill: true, addFrame: (fr) => added.push(fr), gl: { norm16: null, drawFrame: noop, drawYuv: noop },
+      packetCache: { add: (g, it) => fills.push(it), close: noop, find: () => null }, remoteStream: false,
+    });
+    P.makeVideoDecoder.call(p);
+    const old = decs.made[0];
+    const gen = p.gen;
+    p.seekAbs(2);
+    assert.strictEqual(p.gen, gen + 1);
+    assert.strictEqual(old.state, 'closed', 'the superseded decoder is closed');
+    const late = videoFrame(1);
+    old.cb.output(late);
+    assert.ok(late.closed && !added.length, 'its late picture is closed, not shown');
+    p.worker.msgs.length = 0;
+    const queued = p.queue.length;
+    await p.onWorker({ type: 'batch', gen, eof: true, video: [{ kind: 'yuv', t: 1, data: new Uint8Array(1) }], audio: [] });
+    assert.strictEqual(p.queue.length, queued, 'a late batch adds nothing');
+    assert.strictEqual(p.eof, false, 'nor ends the file');
+    assert.ok(p.requesting, 'nor answers the request in flight');
+    await p.onWorker({ type: 'seeked', gen });
+    assert.ok(p.requesting && !p.worker.msgs.length, 'a late seeked neither settles the seek nor asks for more');
+    p.vReread = gen + 1;
+    await p.onWorker({ type: 'videoReread', gen, rewound: true });
+    assert.strictEqual(p.vReread, gen + 1, 'a late videoReread leaves the current re-read waiting');
+    p.fill = { id: 2, gen: 'fill:2', from: 0, to: 1, t0: 0, n: 0, lastT: -Infinity };
+    await p.onWorker({ type: 'fillBatch', id: 1, video: [{ t: 0.5 }], done: true });
+    assert.ok(p.fill && !fills.length, 'a late fill batch is not kept');
+    p.sharp = { id: 4, t: 2, pieces: [], bytes: 0 };
+    p.onSharpFrame({ id: 3, t: 2, data: new Uint8Array(4), done: true });
+    assert.strictEqual(p.sharp.id, 4, 'a late sharp frame leaves the current request alone');
+    assert.ok(!p.worker.msgs.length, 'and asks for nothing');
+    p.remoteStream = true;
+    await p.onWorker({ type: 'quickFrame', gen, t: 2, w: 4, h: 2, data: new Uint8Array(4) });
+    assert.strictEqual(p.quickStats, undefined, 'a late quick picture is not even counted');
+    const r = { gen, t: 2, w: 4, h: 2, bytes: 4 };
+    p.quick = r;
+    p.quickStats = { got: 1, shown: 0, dropped: 0, failed: 0 };
+    const quickVf = videoFrame(1);
+    P.showQuick.call(p, quickVf, r);
+    assert.ok(quickVf.closed && p.quickStats.dropped === 1 && p.quickStats.shown === 0, 'a quick picture decoded for an older gen is closed');
+  } finally { decs.restore(); }
+});
+
+test('epoch: dispose mid-flight cancels pending fill and sharp timers, local seeks and worker waits', async () => {
+  const timers = fakeTimers();
+  const decs = fakeVideoDecoders();
+  try {
+    const batches = [];
+    const p = player({
+      remoteStream: true, nativeLossy: true, vmode: 'webcodecs', vconf: {}, shownT: 3, shownCount: 1, pendingStep: () => false,
+      onBatch: (m) => batches.push(m),
+      packetCache: { add: noop, close: noop, find: () => ({ frameT: 1, keyT: 1, prefix: [{ t: 1, key: true, data: new Uint8Array(2) }], continuation: [] }) },
+    });
+    p.scheduleFill();
+    p.scheduleFill();
+    assert.strictEqual(timers.pending.size, 1, 'a fill check already due is not pushed back');
+    p.scheduleSharp();
+    assert.strictEqual(timers.pending.size, 2, 'the sharp-frame wait');
+    p.scheduleSharp();
+    assert.strictEqual(timers.pending.size, 2, 'a new sharp wait replaces the old one');
+    P.makeVideoDecoder.call(p);
+    assert.ok(P.seekFromPackets.call(p, 1), 'a paused seek served from the page\'s packets');
+    const wait = p.waitWorker('audioSelected', 'selectAudio');
+    P.dispose.call(p);
+    assert.strictEqual(timers.pending.size, 0, 'no timer outlives dispose');
+    await assert.rejects(wait, (e) => e && e.disposed === true, 'the worker wait is rejected');
+    await tick0();
+    assert.deepStrictEqual(batches, [], 'the queued local seek never feeds the disposed player');
+    assert.deepStrictEqual(p.worker.msgs.filter((m) => m.type === 'fill' || m.type === 'sharp'), [], 'nothing asked after dispose');
+  } finally { timers.restore(); decs.restore(); }
+});
+
 (async () => {
   // A pending promise alone doesn't keep Node alive. Require the suite to finish.
   process.exitCode = 1;

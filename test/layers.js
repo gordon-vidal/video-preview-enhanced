@@ -227,6 +227,7 @@ const unit = [
   { file: 'test/unit/block_cache_test.js', sources: ['media/platform', 'media/dist/platform-core.js'] },
   { file: 'test/unit/byte_source_test.js', sources: ['media/platform', 'media/dist/platform-core.js', 'test/lib/byte_source_contract.js'] },
   { file: 'test/unit/packet_cache_test.js', sources: ['media/engine', 'media/dist/engine-core.js'] },
+  { file: 'test/unit/epoch_test.js', sources: ['media/engine', 'media/session/lifetime.ts', 'media/dist/engine-core.js'] },
   { file: 'test/unit/frame_store_test.js', sources: ['media/engine', 'media/dist/engine-core.js', 'test/lib/teardown.js', 'test/host/fake-dom.js'] },
   { file: 'test/unit/frame_stream_test.js', sources: ['media/engine', 'media/dist/engine-core.js', 'src/frameserver.js', 'src/nativepts.js', 'test/lib/teardown.js', 'test/host/fake-dom.js'] },
   { file: 'test/unit/memory_policy_test.js', sources: ['media/engine', 'media/dist/engine-core.js', 'media/page', 'media/dist/page-entry.js'] },

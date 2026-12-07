@@ -24,3 +24,5 @@ export { NullVideoSink, PresentedEmitter, RendererVideoSink } from './video-sink
 export type {
   PictureQuality, PresentationMeta, PresentationReceipt, PresentedListener, RendererLike, VideoSink, YuvFrame,
 } from './video-sink';
+export { EpochTracker, TimerSlot } from './epoch';
+export type { DecoderToken, EpochTrackerOptions, RequestEpoch } from './epoch';
