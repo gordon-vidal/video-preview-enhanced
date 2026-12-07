@@ -93,10 +93,14 @@ module.exports.tests = [
       await page.getByRole('menuitemcheckbox', { name: '2×' }).click();
       await t.waitFor(async () => /2×/.test(await t.button('Playback speed').innerText()), { message: 'the bar showing 2×' });
       await t.button('Play').click();
-      const start = Date.now();
-      await t.waitFor(async () => (await t.clock()).now >= 2, { timeout: 6000, message: 'the clock passing 2 s' });
-      const wall = (Date.now() - start) / 1000;
-      t.assert(wall < 1.8, `2 s of video took ${wall.toFixed(2)} s of wall time at 2×`);
+      await t.waitFor(async () => (await t.clock()).now > 0.3, { timeout: 8000, message: 'playback started' });
+      const c0 = (await t.clock()).now;
+      const w0 = Date.now();
+      await t.waitFor(async () => (await t.clock()).now >= c0 + 2, { timeout: 8000, message: 'the clock advancing 2 s' });
+      const c1 = (await t.clock()).now;
+      const wallSeconds = (Date.now() - w0) / 1000;
+      const rate = (c1 - c0) / wallSeconds;
+      t.assert(rate > 1.4, `2× playback advanced ${rate.toFixed(2)} s of video per wall second`);
       await t.button('Pause').click();
     },
   },

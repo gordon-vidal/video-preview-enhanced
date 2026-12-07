@@ -120,7 +120,9 @@ function check() {
   if (!rows.length) errors.push('parity-ledger.json has no rows');
   const product = fs.readFileSync(PRODUCT, 'utf8');
   const headings = [...product.matchAll(/^##+\s+(.+)$/gm)].map((m) => m[1].trim());
-  const testIds = new Set(loadTests().map((t) => t.id));
+  const allTests = loadTests();
+  const testIds = new Set(allTests.map((t) => t.id));
+  const svelteIds = new Set(allTests.filter((t) => t.ui.includes('svelte')).map((t) => t.id));
   const ids = new Set();
   const claimed = new Map();
 
@@ -138,6 +140,7 @@ function check() {
     if (!(r.twinSpec === null || typeof r.twinSpec === 'string')) errors.push(`${at}: twinSpec must be a string or null`);
     if (r.status === 'passing' && !r.twinSpec) errors.push(`${at}: a passing row names its twinSpec`);
     if (r.twinSpec && !testIds.has(r.twinSpec)) errors.push(`${at}: twinSpec "${r.twinSpec}" is no test in test/twin/specs/`);
+    else if (r.status === 'passing' && r.twinSpec && !svelteIds.has(r.twinSpec)) errors.push(`${at}: twinSpec "${r.twinSpec}" does not run against the Svelte UI`);
     if (r.engineCapability !== undefined && !CAPABILITIES.has(r.engineCapability)) errors.push(`${at}: engineCapability must be one of ${[...CAPABILITIES].join(', ')}`);
     if (r.svelteLabels !== undefined && !(Array.isArray(r.svelteLabels) && r.svelteLabels.every((x) => typeof x === 'string' && x))) {
       errors.push(`${at}: svelteLabels must be a list of control names`);

@@ -221,8 +221,11 @@ One feature: compare becomes multi-view. The difference view is dropped.
 
 ## Testing
 
-- **Only real VS Code counts** (`test/vscode/run.js`, a hidden desktop and a fresh profile).
-  The Edge/Chromium harness is not evidence for anything.
+- **Five layers** ([docs/TESTING.md](TESTING.md)):
+  - **Layer 1 (`unit`) and 2 (`engine`):** pure logic, contracts and the WASM decoders against `ffmpeg` (`node test/run.js unit engine`).
+  - **Layer 3 (`twin`):** the Webview Digital Twin (`node test/run.js twin`): the real production webview HTML, CSP, Svelte UI and `PageSession` with the real Node extension host (`src/extension.js`, `ffmpeg`, WASM) in headless Chromium. Fast, parallel, runs in CI; verifies UI wiring, layout and host round-trips.
+  - **Layer 4 (`vscode`):** real VS Code on a hidden desktop with a fresh profile (`node test/run.js vscode`): the final proof for extension activation, the custom editor lifecycle, Electron WebCodecs, webview CSP/URI, GPU/WebGL2 and end-to-end default-UI journeys.
+  - **Layer 5 (`perf`):** benchmarks against stored numbers (`node test/run.js perf`).
 
 ## Releases
 

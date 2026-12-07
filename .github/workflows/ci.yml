@@ -104,6 +104,9 @@ jobs:
       - name: Layers 1-2 (unit and engine)
         run: node test/run.js unit engine
 
+      - name: Layer 3 (webview twin)
+        run: node test/run.js twin
+
   # Secret scan of the full history with the gitleaks CLI at a pinned version and SHA-256 (from the
   # release's checksums file). Not gitleaks-action: it needs a licence key for organisation repos.
   gitleaks:

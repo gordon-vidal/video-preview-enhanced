@@ -330,7 +330,11 @@ class TwinServer {
       if (panel) panel.receive(JSON.parse(Buffer.concat(chunks).toString('utf8')), Number(u.searchParams.get('v')));
       return;
     }
-    if (p.startsWith('/ext/')) return this.file(req, res, path.resolve(ROOT, p.slice(5)), ROOT);
+    if (p.startsWith('/ext/')) {
+      const abs = path.resolve(ROOT, p.slice(5));
+      if (!this.inLocalRoots(abs)) { res.writeHead(403).end(); return; }
+      return this.file(req, res, abs, ROOT);
+    }
     if (p.startsWith('/local/')) {
       const abs = path.resolve(p.slice(7));
       if (!this.allowed.has(abs)) { res.writeHead(403).end(); return; }
@@ -339,8 +343,22 @@ class TwinServer {
     res.writeHead(404).end();
   }
 
+  inLocalRoots(abs) {
+    for (const panel of this.panels.values()) {
+      const roots = (panel.vscodePanel.webview.options && panel.vscodePanel.webview.options.localResourceRoots) || [];
+      for (const r of roots) {
+        const rel = path.relative(r.fsPath, abs);
+        if (!rel.startsWith('..') && !path.isAbsolute(rel)) return true;
+      }
+    }
+    return false;
+  }
+
   async file(req, res, abs, under) {
-    if (under && path.relative(under, abs).startsWith('..')) { res.writeHead(403).end(); return; }
+    if (under) {
+      const rel = path.relative(under, abs);
+      if (rel.startsWith('..') || path.isAbsolute(rel)) { res.writeHead(403).end(); return; }
+    }
     let st;
     try { st = await fs.promises.stat(abs); } catch { st = null; }
     if (!st || !st.isFile()) { res.writeHead(404).end(); return; }
