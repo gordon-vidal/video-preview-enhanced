@@ -210,6 +210,110 @@ test('Inspect rows follow the inspection keys; Quick Actions run the view\'s fra
   }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api } });
 });
 
+test('native inspection: the mount gets the page inspection surface; keys, switches and the stats sink reach its state', () => {
+  const svelte = fakeSvelteUi([]);
+  withPage(({ doc, send }) => {
+    send({ type: 'open' });
+    const { inspection } = svelte.mounts[0].options;
+    assert.ok(inspection, 'the Svelte player gets an InspectionPort');
+    for (const fn of ['createScopes', 'createXray', 'picture', 'probe', 'gridAllowed']) assert.equal(typeof inspection[fn], 'function', fn);
+    assert.equal(inspection.state.value.scopes, null);
+    doc.fire('keydown', { key: 'w', bubbles: true, cancelable: true });
+    assert.equal(inspection.state.value.scopes, 'waveform', 'W reaches the Svelte state');
+    inspection.setScopes('vector');
+    assert.equal(inspection.state.value.scopes, 'vector');
+    inspection.setScopes(null);
+    assert.equal(inspection.state.value.scopes, null);
+    assert.equal(inspection.state.value.multi, false);
+    assert.equal(inspection.gridAllowed(), true);
+    assert.equal(inspection.pickAt(1, 1), false, 'no copy while the inspector is off');
+    inspection.setInspector('readout');
+    assert.equal(inspection.state.value.inspector, 'readout');
+    inspection.setInspector(null);
+    assert.equal(inspection.chapters.value.length, 0);
+  }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api } });
+});
+
+test('native inspection: only the scopes and X-ray of the Svelte overlays draw, headless and without their own keys', () => {
+  const svelte = fakeSvelteUi([]);
+  const scopes = { made: [], modes: [], ticks: 0, disposed: 0 };
+  const VpeScopes = {
+    create: (env) => {
+      scopes.made.push(env);
+      return {
+        setMode: (m) => scopes.modes.push(m), tick: () => { scopes.ticks++; }, dispose: () => { scopes.disposed++; },
+        mode: () => scopes.modes.at(-1) ?? null, analysis: () => null, perf: () => null,
+      };
+    },
+  };
+  const xray = { made: [], disposed: 0 };
+  const createXray = (env) => {
+    let shown = false;
+    xray.made.push(env);
+    return { isShown: () => shown, toggle: (on) => { shown = on ?? !shown; }, dispose: () => { xray.disposed++; }, _state: () => null };
+  };
+  withPage(({ doc, send }) => {
+    send({ type: 'open' });
+    const { inspection } = svelte.mounts[0].options;
+    doc.fire('keydown', { key: 'w', bubbles: true, cancelable: true });
+    assert.equal(inspection.state.value.scopes, 'waveform');
+    assert.equal(scopes.made.length, 0, 'the hidden legacy view builds no scopes panel of its own');
+    const view = doc.createElement('canvas');
+    const source = doc.createElement('canvas');
+    const handle = inspection.createScopes(view, source);
+    assert.equal(scopes.made.length, 1);
+    const env = scopes.made[0];
+    assert.equal(env.panel, null, 'headless: no panel, title or close button');
+    assert.equal(env.view, view);
+    assert.equal(env.canvas, source);
+    assert.deepEqual(scopes.modes, ['waveform'], 'the adopted scopes start in the wanted mode');
+    inspection.setScopes('histogram');
+    assert.equal(scopes.modes.at(-1), 'histogram');
+    handle.tick(16);
+    assert.equal(scopes.ticks, 1);
+    handle.dispose();
+    assert.equal(scopes.disposed, 1);
+
+    const parts = { canvas: doc.createElement('canvas'), legend: doc.createElement('div'), tip: doc.createElement('div'), hoverTarget: doc.createElement('div') };
+    const strip = inspection.createXray(parts);
+    assert.equal(xray.made.length, 1);
+    assert.equal(xray.made[0].parts, parts, 'X-ray draws into the strip the Svelte bar lends');
+    assert.equal(xray.made[0].keys, false, 'the controller routes Shift+X: xray.js hears no keys');
+    assert.equal(xray.made[0].ui, undefined, 'no seek row of the legacy view');
+    xray.made[0].onChapters([{ start: 2, title: 'Two' }]);
+    assert.deepEqual(inspection.chapters.value, [{ start: 2, title: 'Two' }]);
+    strip.dispose();
+    strip.dispose();
+    assert.equal(xray.disposed, 1, 'dispose ends the strip once');
+    assert.deepEqual(inspection.chapters.value, []);
+    xray.made[0].onChapters([{ start: 3 }]);
+    assert.deepEqual(inspection.chapters.value, [], 'a late answer from a released strip is dropped');
+  }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api, VpeScopes, createXray } });
+});
+
+test('Media info, Quality and Source ports read the open file and post the host messages', () => {
+  const svelte = fakeSvelteUi([]);
+  withPage(({ send, posted }) => {
+    send({ type: 'open' });
+    const { mediaInfo, quality, sourceActions } = svelte.mounts[0].options;
+    assert.ok(mediaInfo && quality && sourceActions);
+    const info = mediaInfo.state.value;
+    assert.equal(typeof info.facts.title, 'string');
+    assert.ok(Array.isArray(info.facts.rows));
+    assert.equal(info.tabs, null, 'one video: no A/B tabs');
+    assert.equal(info.transcoded, false);
+    mediaInfo.copy();
+    assert.equal(sentOf(posted, 'copyText').length, 1, 'Copy posts the facts as text');
+    assert.equal(quality.state.value, null, 'a file has no stream variants');
+    sourceActions.openUrl();
+    sourceActions.openExternal();
+    assert.equal(sentOf(posted, 'openUrl').length, 1);
+    assert.equal(sentOf(posted, 'external').length, 1);
+    quality.pick(2);
+    assert.deepEqual(sentOf(posted, 'quality').at(-1), { type: 'quality', clipId: sentOf(posted, 'quality').at(-1).clipId, pick: 2 });
+  }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api } });
+});
+
 test('theater fullscreen: the host\'s confirm shows in the Svelte banner, its buttons answer the host, and it closes', () => {
   const svelte = fakeSvelteUi([]);
   withPage(({ send, posted }) => {

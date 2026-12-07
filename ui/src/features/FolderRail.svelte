@@ -29,12 +29,18 @@
     type FolderRailSource, type RailDock, type RailSide,
   } from '../lib/folder';
   import { ICON_SIZE } from '../lib/icons';
+  import type { InspectionPort, MediaInfoControls, SourceActions } from '../lib/inspect';
   import { keepKeysLocal } from '../lib/keys';
   import type { FolderRailRow, ISessionController } from '../lib/session';
   import { fromSignal } from '../lib/signal.svelte';
   import EdgeRibbon from '../primitives/EdgeRibbon.svelte';
   import IconButton from '../primitives/IconButton.svelte';
   import SegmentedControl from '../primitives/SegmentedControl.svelte';
+  import InspectSection from './inspect/InspectSection.svelte';
+  import MediaInfoCard from './inspect/MediaInfoCard.svelte';
+  import SourceSection from './inspect/SourceSection.svelte';
+
+  export type SidebarTool = 'compare' | 'ab' | 'info';
 
   export interface SidebarToolAction {
     readonly id: string;
@@ -52,8 +58,12 @@
     showTools?: boolean;
     extraTools?: readonly SidebarToolAction[];
     onFeedback?: (label: string, shortcut?: string) => void;
-    /** Programmatically focuses a tab / tool section (used by Active Tool Chips on the bar). */
-    openSection?: { tab: 'tools' | 'folder'; tool?: 'compare' | 'ab'; seq: number } | null;
+    /** Programmatically focuses a tab / tool section (used by Active Tool Chips on the bar, and I for Media Info). */
+    openSection?: { tab: 'tools' | 'folder'; tool?: SidebarTool; seq: number } | null;
+    /** The native Inspect switches; without them the Tools tab lists `extraTools` as rows. */
+    inspection?: InspectionPort;
+    mediaInfo?: MediaInfoControls;
+    sourceActions?: SourceActions;
     /** The player edge the sidebar sits on; the shell reads it for the edge ribbon. */
     side?: RailSide;
     /** dock pushes the stage aside, float draws over it; too narrow a stage floats anyway. */
@@ -66,7 +76,7 @@
 
   let {
     session, folder, showTools = false, extraTools = [], onFeedback, openSection = null, side = $bindable('right'),
-    dock: dockMode = $bindable('dock'), onNeighbour, canNeighbour = true,
+    dock: dockMode = $bindable('dock'), onNeighbour, canNeighbour = true, inspection, mediaInfo, sourceActions,
   }: Props = $props();
 
   const uid = $props.id();
@@ -82,6 +92,7 @@
   let activeTab = $state<'tools' | 'folder'>('folder');
   let compareExpanded = $state(false);
   let abExpanded = $state(false);
+  let infoExpanded = $state(false);
   $effect(() => {
     if (!openSection) return;
     void openSection.seq;
@@ -89,6 +100,7 @@
     if (openSection.tool) {
       compareExpanded = openSection.tool === 'compare';
       abExpanded = openSection.tool === 'ab';
+      if (openSection.tool === 'info') infoExpanded = true;
     }
   });
   const ab = $derived(transport.current.ab);
@@ -408,6 +420,9 @@
     {#if showTools}
       <div role="tabpanel" aria-label="Tools" hidden={activeTab !== 'tools'}
         class={['min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-1', activeTab === 'tools' ? 'flex' : 'hidden']}>
+        {#if mediaInfo}
+          <MediaInfoCard info={mediaInfo} bind:expanded={infoExpanded} />
+        {/if}
         <section aria-label="Compare" data-tools-compare class="flex flex-col gap-0.5">
           <div class="px-1.5 py-0.5 text-[11px] font-semibold tracking-wider text-dim uppercase">Playback</div>
           {#if comparing}
@@ -597,7 +612,9 @@
           {/if}
         </section>
 
-        {#if extraTools.length}
+        {#if inspection}
+          <InspectSection {inspection} />
+        {:else if extraTools.length}
           <section class="flex flex-col gap-0.5">
             <div class="px-1.5 py-0.5 text-[11px] font-semibold tracking-wider text-dim uppercase">Inspect</div>
             {#each extraTools as tool (tool.id)}
@@ -619,6 +636,9 @@
               </button>
             {/each}
           </section>
+        {/if}
+        {#if sourceActions}
+          <SourceSection source={sourceActions} />
         {/if}
       </div>
     {/if}

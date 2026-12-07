@@ -65,65 +65,17 @@
       return T && typeof T.fmtClock === 'function' ? T.fmtClock(t) : `${(Number(t) || 0).toFixed(2)} s`;
     };
 
-    function readBlock(/** @type {any} */ p, /** @type {any} */ cv, /** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ n) {
-      const h = n >> 1;
-      const gl = p.gl && p.gl.gl;
-      if (gl && typeof gl.readPixels === 'function') {
-        const out = new Uint8ClampedArray(n * n * 4);
-        const x0 = Math.max(0, x - h);
-        const x1 = Math.min(cv.width, x + h + 1);
-        const y0 = Math.max(0, y - h);
-        const y1 = Math.min(cv.height, y + h + 1);
-        if (x1 <= x0 || y1 <= y0) return out;
-        const w = x1 - x0;
-        const hh = y1 - y0;
-        const buf = new Uint8Array(w * hh * 4);
-        const prev = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
-        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
-        // GL rows start at the bottom.
-        gl.readPixels(x0, cv.height - y1, w, hh, gl.RGBA, gl.UNSIGNED_BYTE, buf);
-        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, prev);
-        for (let r = 0; r < hh; r++) {
-          const src = (hh - 1 - r) * w * 4;
-          out.set(buf.subarray(src, src + w * 4), ((y0 + r - (y - h)) * n + (x0 - (x - h))) * 4);
-        }
-        return out;
-      }
-      if (p.ctx && typeof p.ctx.getImageData === 'function') return p.ctx.getImageData(x - h, y - h, n, n).data;
-      const src = typeof p.snapshotSource === 'function' ? p.snapshotSource() : cv;
-      if (!src || typeof doc.createElement !== 'function') return null;
-      const scratch = doc.createElement('canvas');
-      scratch.width = n;
-      scratch.height = n;
-      const ctx = typeof scratch.getContext === 'function' ? scratch.getContext('2d') : null;
-      if (!ctx || typeof ctx.getImageData !== 'function') return null;
-      ctx.drawImage(src, x - h, y - h, n, n, 0, 0, n, n);
-      return ctx.getImageData(0, 0, n, n).data;
+    /** media/ui/PixelProbe.ts, as the webview UI bundle publishes it. */
+    const probeApi = () => /** @type {any} */ (W('VpeWebviewUi'));
+    /** @param {any} p @param {any} cv @param {number} x @param {number} y @param {number} n */
+    function readBlock(p, cv, x, y, n) {
+      const P = probeApi();
+      return P && typeof P.readBlock === 'function' ? P.readBlock(p, cv, x, y, n, doc) : null;
     }
-    /**
-     * WebCodecs frames answer through copyTo (a promise), CPU frames at once.
-     * @param {any} p @param {any} cv @param {number} x @param {number} y @param {number} rot
-     */
+    /** @param {any} p @param {any} cv @param {number} x @param {number} y @param {number} rot */
     function yuvOf(p, cv, x, y, rot) {
-      const I = W('VpeInspect');
-      const shown = p.lastShown;
-      if (!I || !shown || typeof I.displayToSource !== 'function') return null;
-      try {
-        if (shown.yuv && typeof I.yuvAt === 'function') {
-          const [sx, sy] = I.displayToSource(x, y, cv.width, cv.height, rot, shown.yuv.width, shown.yuv.height);
-          return I.yuvAt(shown.yuv, sx, sy) || null;
-        }
-        const vf = shown.vf;
-        if (!vf || typeof I.vfSample !== 'function' || !vf.format || /^(RGBA|BGRA|RGBX|BGRX)$/.test(vf.format)) return null;
-        const vr = vf.visibleRect || { x: 0, y: 0, width: vf.codedWidth, height: vf.codedHeight };
-        const [sx, sy] = I.displayToSource(x, y, cv.width, cv.height, rot, vr.width, vr.height);
-        const ax = vr.x + (sx & ~1);
-        const ay = vr.y + (sy & ~1);
-        const rect = { x: ax, y: ay, width: Math.min(2, vf.codedWidth - ax), height: Math.min(2, vf.codedHeight - ay) };
-        const buf = new Uint8Array(vf.allocationSize({ rect }));
-        return Promise.resolve(vf.copyTo(buf, { rect }))
-          .then((layouts) => I.vfSample(vf.format, buf, layouts, vr.x + sx - ax, vr.y + sy - ay) || null, () => null);
-      } catch { return null; }
+      const P = probeApi();
+      return P && typeof P.yuvOf === 'function' ? P.yuvOf(W('VpeInspect'), p, cv, x, y, rot) : null;
     }
     const exactHost = (() => {
       /** @type {any} */
@@ -173,46 +125,55 @@
         waiting: () => !!wanting(),
       };
     })();
+    /**
+     * The clock tile's pixels around (x, y): the exact frame's when one is held, else the decoder's own.
+     * @param {number} x @param {number} y
+     */
+    function pixelRead(x, y) {
+      const Ui = W('VpeWebviewUi');
+      const n = (Ui && Number(Ui.LOUPE_PX)) || 15;
+      const p = clockPlayerNow();
+      const cv = p && (p.cv || p.canvas);
+      if (!p || !cv) return null;
+      const ex = exactHost.of(p);
+      if (ex) {
+        try { return { block: exactHost.ctxOf(ex).getImageData(x - (n >> 1), y - (n >> 1), n, n).data, rgb: null, rot: 0, yuv: null }; } catch {}
+      }
+      let block = null;
+      try { block = readBlock(p, cv, x, y, n); } catch { block = null; }
+      /** @type {number[] | null} */
+      let rgb = null;
+      if (!block) {
+        const px = /** @type {any} */ (getAdapter()).pixelAt(clockIdOf(S.getTab(getUi().getState())), x, y);
+        if (px && Number.isFinite(px.r)) rgb = [px.r, px.g, px.b];
+      }
+      const rot = p.gl ? Number(p.gl.rot) || 0 : 0;
+      return { block, rgb, rot, yuv: yuvOf(p, cv, x, y, rot) };
+    }
+    /** The exact frame's size when one is held for the clock tile, else its canvas size. */
+    function pixelSize() {
+      const p = clockPlayerNow();
+      const cv = p && (p.cv || p.canvas);
+      const ex = exactHost.of(p);
+      if (ex) return { width: ex.w, height: ex.h };
+      return cv && cv.width > 0 && cv.height > 0 ? { width: cv.width, height: cv.height } : null;
+    }
     const pixelHost = (() => {
       /** @type {any} */
       let inst = null;
-      const exactOf = exactHost.of;
-      const exactCtx = exactHost.ctxOf;
       const ensure = () => {
         if (inst || isDisposed()) return inst;
         const Ui = W('VpeWebviewUi');
         const stage = doc.getElementById('stage');
         if (!Ui || typeof Ui.PixelInspector !== 'function' || !stage) return null;
-        const n = Number(Ui.LOUPE_PX) || 15;
         inst = new Ui.PixelInspector({
           stageEl: stage,
           getTarget: () => {
-            const p = clockPlayerNow();
-            const cv = p && (p.cv || p.canvas);
             const rect = pictureClientRect();
-            const ex = exactOf(p);
-            if (rect && ex) return { rect, width: ex.w, height: ex.h };
-            return rect && cv && cv.width > 0 && cv.height > 0 ? { rect, width: cv.width, height: cv.height } : null;
+            const size = pixelSize();
+            return rect && size ? { rect, ...size } : null;
           },
-          read: (/** @type {number} */ x, /** @type {number} */ y) => {
-            const p = clockPlayerNow();
-            const cv = p && (p.cv || p.canvas);
-            if (!p || !cv) return null;
-            const ex = exactOf(p);
-            if (ex) {
-              try { return { block: exactCtx(ex).getImageData(x - (n >> 1), y - (n >> 1), n, n).data, rgb: null, rot: 0, yuv: null }; } catch {}
-            }
-            let block = null;
-            try { block = readBlock(p, cv, x, y, n); } catch { block = null; }
-            /** @type {number[] | null} */
-            let rgb = null;
-            if (!block) {
-              const px = /** @type {any} */ (getAdapter()).pixelAt(clockIdOf(S.getTab(getUi().getState())), x, y);
-              if (px && Number.isFinite(px.r)) rgb = [px.r, px.g, px.b];
-            }
-            const rot = p.gl ? Number(p.gl.rot) || 0 : 0;
-            return { block, rgb, rot, yuv: yuvOf(p, cv, x, y, rot) };
-          },
+          read: pixelRead,
           gridAllowed: () => !!getUi() && S.getTab(getUi().getState()).tiles.length === 1,
         });
         return inst;
@@ -234,37 +195,29 @@
       };
     })();
 
-    /**
-     * media/xray.js listens for its own keys, which the controller already routes here: they would run twice.
-     * @param {() => any} fn
-     */
-    function withoutKeydown(fn) {
-      const d = G.document;
-      if (!d || typeof d.addEventListener !== 'function') return fn();
-      const own = Object.prototype.hasOwnProperty.call(d, 'addEventListener');
-      const orig = d.addEventListener;
-      d.addEventListener = function (/** @type {string} */ type, /** @type {any[]} */ ...rest) {
-        return type === 'keydown' ? undefined : orig.call(this, type, ...rest);
-      };
-      try { return fn(); } finally { if (own) d.addEventListener = orig; else delete d.addEventListener; }
-    }
+    const xrayToast = (/** @type {any} */ text, /** @type {any} */ ms) => {
+      // The controller toasts on / off itself.
+      if (!/^Codec X-ray (on|off)\b/.test(String(text))) toast(text, ms);
+    };
     const xrayHost = (() => {
       /** @type {any} */
       let xr = null;
+      /** The Svelte player lends the strip: no strip of our own then, only the one it adopts. */
+      let external = false;
+      let want = false;
       /** The controller keeps the first answer: each list grows in place. @type {Map<string, any[]>} */
       const keyLists = new Map();
       const make = () => {
-        if (xr || isDisposed()) return xr;
+        if (xr || isDisposed() || external) return xr;
         const create = W('createXray');
         const seek = elOf('seek');
         if (typeof create !== 'function' || !seek || !seek.parentElement) return null;
         try {
-          xr = withoutKeydown(() => create({
+          // The controller routes Shift+X, { } and the chapter keys here: xray.js must not hear them again.
+          xr = create({
             cfg, ui: { seek, tip: elOf('tip'), rate: elOf('rate') }, getPlayer: () => clockPlayerNow(), fmtTime: fmtClock,
-            // The controller toasts on / off itself.
-            toast: (/** @type {any} */ text, /** @type {any} */ ms) => { if (!/^Codec X-ray (on|off)\b/.test(String(text))) toast(text, ms); },
-            log: (/** @type {any} */ s) => log(s),
-          }));
+            toast: xrayToast, log: (/** @type {any} */ s) => log(s), keys: false,
+          });
         } catch (err) {
           log(`xray: ${err && /** @type {any} */ (err).message || err}`);
           xr = null;
@@ -272,13 +225,41 @@
         return xr;
       };
       const state = () => { try { return xr && typeof xr._state === 'function' ? xr._state() : null; } catch { return null; } };
+      const drop = () => {
+        try { if (xr && typeof xr.dispose === 'function') xr.dispose(); } catch {}
+        xr = null;
+      };
       return {
-        show: () => { const x = make(); if (x && !x.isShown()) x.toggle(true); },
-        hide: () => { if (xr && xr.isShown()) xr.toggle(false); },
+        show: () => { want = true; const x = make(); if (x && !x.isShown()) x.toggle(true); },
+        hide: () => { want = false; if (xr && xr.isShown()) xr.toggle(false); },
+        /** From here on only adopted strips draw; a strip already made goes. */
+        useExternal: () => { if (!external) { external = true; drop(); } },
+        /**
+         * `parts` (canvas, legend, tip, hoverTarget) become the strip; returns its release, which ends it.
+         * @param {any} parts @param {(list: any[]) => void} [onChapters]
+         */
+        adopt: (parts, onChapters) => {
+          const create = W('createXray');
+          if (typeof create !== 'function' || isDisposed()) return () => {};
+          drop();
+          let mine = null;
+          try {
+            mine = xr = create({
+              cfg, parts, keys: false, getPlayer: () => clockPlayerNow(), fmtTime: fmtClock, toast: xrayToast,
+              log: (/** @type {any} */ s) => log(s), ...(onChapters ? { onChapters } : {}),
+            });
+          } catch (err) {
+            log(`xray: ${err && /** @type {any} */ (err).message || err}`);
+            xr = null;
+            return () => {};
+          }
+          if (want && !mine.isShown()) mine.toggle(true);
+          return () => { if (xr === mine) drop(); else { try { mine.dispose(); } catch {} } };
+        },
         /** @param {string} id */
         packetIndex: (id) => {
           const p = players.get(id);
-          if (!p || typeof p.onWorkerRead !== 'function' || !make()) return null;
+          if (!p || typeof p.onWorkerRead !== 'function' || (!external && !make())) return null;
           let list = keyLists.get(id);
           if (!list) {
             /** @type {any[]} */
@@ -300,8 +281,8 @@
         state,
         forget: (/** @type {string} */ id) => { keyLists.delete(id); },
         dispose: () => {
-          try { if (xr && typeof xr.dispose === 'function') xr.dispose(); } catch {}
-          xr = null;
+          drop();
+          want = false;
           keyLists.clear();
         },
       };
@@ -332,6 +313,10 @@
       let instCanvas = null;
       /** @type {string | null} */
       let want = null;
+      /** The Svelte player draws the scopes into its own card and ticks them: only its instance counts then. */
+      let external = false;
+      /** @type {any} */
+      let adopted = null;
       const drop = () => {
         if (!inst) return;
         try { inst.setMode(null); } catch {}
@@ -341,6 +326,7 @@
         instCanvas = null;
       };
       const ensure = () => {
+        if (external) return adopted;
         const VS = W('VpeScopes');
         const cv = realCanvas();
         const stage = doc && typeof doc.getElementById === 'function' ? doc.getElementById('stage') : null;
@@ -362,17 +348,20 @@
         return inst;
       };
       /** @param {string} fn @param {any} dflt */
-      const read = (fn, dflt) => { try { return inst && typeof inst[fn] === 'function' ? inst[fn]() : dflt; } catch { return dflt; } };
+      const read = (fn, dflt) => {
+        const sc = external ? adopted : inst;
+        try { return sc && typeof sc[fn] === 'function' ? sc[fn]() : dflt; } catch { return dflt; }
+      };
       return {
         /** @param {string | null} name */
         setMode: (name) => {
           want = name || null;
-          const sc = want ? ensure() : inst;
+          const sc = want ? ensure() : external ? adopted : inst;
           if (sc) sc.setMode(want);
           scheduleTick();
         },
         tick: (/** @type {number} */ now) => {
-          if (!want) return;
+          if (!want || external) return;
           const sc = ensure();
           if (sc && typeof sc.tick === 'function') { try { sc.tick(now); } catch (err) { log(`scopes tick: ${err && /** @type {any} */ (err).message || err}`); } }
         },
@@ -380,11 +369,48 @@
         mode: () => (want ? read('mode', null) : null),
         analysis: () => read('analysis', null),
         perf: () => read('perf', null),
-        dispose: () => { want = null; drop(); },
+        useExternal: () => { if (!external) { external = true; drop(); } },
+        /**
+         * Scopes over `source` drawn into `view`, in the wanted mode; null without media/scopes.js.
+         * @param {HTMLCanvasElement} view @param {HTMLCanvasElement} source
+         */
+        adopt: (view, source) => {
+          const VS = W('VpeScopes');
+          if (!VS || typeof VS.create !== 'function' || isDisposed()) return null;
+          const playerOf = () => {
+            const p = clockPlayerNow();
+            return p && (p.cv || p.canvas) === source ? p : null;
+          };
+          /** @type {any} */
+          let sc = null;
+          try {
+            sc = VS.create({
+              canvas: source, view, panel: null, getPlayer: playerOf, getExact: () => exactHost.of(playerOf()), log,
+            });
+          } catch (err) {
+            log(`scopes: ${err && /** @type {any} */ (err).message || err}`);
+            return null;
+          }
+          adopted = sc;
+          if (want) sc.setMode(want);
+          const mine = sc;
+          return {
+            /** @param {number} now */
+            tick: (now) => { if (adopted === mine && want) { try { mine.tick(now); } catch (err) { log(`scopes tick: ${err && /** @type {any} */ (err).message || err}`); } } },
+            dispose: () => {
+              if (adopted === mine) adopted = null;
+              try { mine.dispose(); } catch {}
+            },
+          };
+        },
+        dispose: () => { want = null; drop(); if (adopted) { try { adopted.dispose(); } catch {} adopted = null; } },
       };
     })();
 
-    return { elOf, visibleCellCanvas, pictureClientRect, exactHost, pixelHost, xrayHost, chaptersOf, realCanvas, scopesHost };
+    return {
+      elOf, visibleCellCanvas, pictureClientRect, exactHost, pixelHost, xrayHost, chaptersOf, realCanvas, scopesHost,
+      pixelRead, pixelSize, clockPlayer: clockPlayerNow,
+    };
   }
 
   // checkJs: end

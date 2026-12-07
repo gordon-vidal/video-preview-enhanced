@@ -39,10 +39,14 @@ export type { Cue, TextCue, BitmapCue, BitmapRect, StyledRun, CueLine, CuePositi
 export { parse, parseSrt, parseVtt, parseAss, parseTime, decode, detectFormat, embeddedCue } from './subtitles/parse';
 export type { ParsedSubtitles, SubtitleFormat, EmbeddedTextPacket } from './subtitles/parse';
 export { languageName, languageBadge, matchesUiLanguage, channelLabel } from './subtitles/language';
-export { PolledValue, TranscodePort, TrackPort, ToolListPort, QuickActionListPort } from './HostPorts';
+export {
+  InspectionStatePort, MediaInfoPort, PolledValue, QualityPort, QuickActionListPort, SourcePort, ToolListPort, TrackPort, TranscodePort,
+} from './HostPorts';
 export type {
   AudioTrackItem, AudioTrackSource, HostQuickAction, HostToolAction, SubtitleTrackItem, SubtitleTrackSource, TrackControls,
-  TrackPortDeps, TracksState, TranscodeControls, TranscodeSource, TranscodeStatus,
+  TrackPortDeps, TracksState, TranscodeControls, TranscodeSource, TranscodeStatus, ChapterMark, InspectionControls,
+  InspectionToolsSource, InspectionView, InspectorMode, MediaFacts, MediaInfoControls, MediaInfoSource, MediaInfoState, QualityControls,
+  QualitySource, ScopeMode, SourceActions, StreamQualityView, StreamVariantView,
 } from './HostPorts';
 export { VsCodeWebviewPort } from './VsCodeWebviewPort';
 export type { VsCodeApi, VsCodeWebviewPortOptions, PageTag } from './VsCodeWebviewPort';

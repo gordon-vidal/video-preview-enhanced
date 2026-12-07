@@ -37,6 +37,7 @@
   --z-index-lifecycle: var(--vpe-z-lifecycle);
   --z-index-rail-tab: var(--vpe-z-rail-tab);
   --z-index-panel: var(--vpe-z-panel);
+  --z-index-inspect: var(--vpe-z-inspect);
   --z-index-seek-preview: var(--vpe-z-seek-preview);
   --z-index-messages: var(--vpe-z-messages);
   --z-index-modal: var(--vpe-z-modal);
@@ -77,6 +78,7 @@
   --vpe-z-lifecycle: 5; /* the loading / error card */
   --vpe-z-rail-tab: 6; /* the Folder Rail's edge tab while the rail is closed */
   --vpe-z-panel: 7; /* a docked panel: Settings, Compare */
+  --vpe-z-inspect: 8; /* the scopes and stats cards, the pixel read-out */
   --vpe-z-seek-preview: 10; /* the hover thumbnail above the seek bar */
   --vpe-z-messages: 12; /* the floating bar and the notice / toast stack */
   --vpe-z-modal: 13; /* a modal sheet with its dimmer */

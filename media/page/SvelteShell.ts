@@ -1,6 +1,10 @@
 import { effect, untracked, type ReadonlySignal } from '@preact/signals-core';
 import type { FolderRail } from '../session/FolderRail';
-import type { HostActions, HostQuickAction, HostToolAction, TrackControls, TranscodeControls } from '../session/HostPorts';
+import type {
+  HostActions, HostQuickAction, HostToolAction, InspectionControls, MediaInfoControls, QualityControls, SourceActions, TrackControls,
+  TranscodeControls,
+} from '../session/HostPorts';
+import type { InspectionPort } from '../ui/inspectionPort';
 import type { IPageNotices } from '../session/NoticeCenter';
 import type { SubtitleSettings } from '../session/subtitles/SubtitleSettings';
 import type { VsCodePagePlatform } from '../session/VsCodePagePlatform';
@@ -22,6 +26,11 @@ export interface SvelteSources {
   readonly actions?: HostActions | null;
   /** The user's seek sizes of ← →, Shift and Ctrl (settings `jump`). */
   readonly jump?: SeekJumps | null;
+  /** The legacy InspectionTools' switches; the page adds its scopes, X-ray strip and pixel reads (InspectionSurface). */
+  readonly inspection?: InspectionControls | null;
+  readonly mediaInfo?: MediaInfoControls | null;
+  readonly quality?: QualityControls | null;
+  readonly sourceActions?: SourceActions | null;
 }
 
 export interface SeekJumps {
@@ -40,6 +49,10 @@ export interface SvelteMountOptions {
   readonly extraQuickActions?: ReadonlySignal<readonly HostQuickAction[]>;
   readonly actions?: HostActions;
   readonly jump?: SeekJumps;
+  readonly inspection?: InspectionPort;
+  readonly mediaInfo?: MediaInfoControls;
+  readonly quality?: QualityControls;
+  readonly sourceActions?: SourceActions;
 }
 
 /** media/dist/vpe-ui.js (ui/, ADR 0010), as the root uses it. */
@@ -72,7 +85,8 @@ export class SvelteShell {
   readonly ownsKey = (event: KeyboardEvent): boolean =>
     this.api.ownsPlayerKey(event, this.root.ownerDocument.defaultView ?? undefined);
 
-  mount(ctx: Omit<PageViewContext, 'root'>, sources: SvelteSources | null): PageViewHandle {
+  /** `inspection`: the page's InspectionSurface over `sources.inspection`. */
+  mount(ctx: Omit<PageViewContext, 'root'>, sources: SvelteSources | null, inspection: InspectionPort | null = null): PageViewHandle {
     const folder = sources?.folder ?? null;
     const options: SvelteMountOptions = {
       ...(folder ? { folder } : {}),
@@ -84,6 +98,10 @@ export class SvelteShell {
       ...(sources?.extraQuickActions ? { extraQuickActions: sources.extraQuickActions } : {}),
       ...(sources?.actions ? { actions: sources.actions } : {}),
       ...(sources?.jump ? { jump: sources.jump } : {}),
+      ...(inspection ? { inspection } : {}),
+      ...(sources?.mediaInfo ? { mediaInfo: sources.mediaInfo } : {}),
+      ...(sources?.quality ? { quality: sources.quality } : {}),
+      ...(sources?.sourceActions ? { sourceActions: sources.sourceActions } : {}),
     };
     // The session opens the sidebar; the rail asks the host for its listing only once it hears so.
     const stopRail = folder
