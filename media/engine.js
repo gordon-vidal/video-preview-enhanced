@@ -11,7 +11,7 @@ const { memFor, pictureArea, startupTimeline, mark } = VpeDecoderBoot;
 
 // eslint-disable-next-line no-unused-vars
 function createEngine(env) {
-  const { FrameStore, FrameStream, PlayingTail, RendererVideoSink, frameBytes, resolveFrameBudget } = VpeEngine;
+  const { EpochTracker, FrameStore, FrameStream, PlayingTail, RendererVideoSink, frameBytes, resolveFrameBudget } = VpeEngine;
   // The host belongs to whoever made it: a player closes only what it opened.
   const { host, canvas, log, showMessage, getState, setMuteUi, toast } = env;
   /** @type {any} */
@@ -97,7 +97,6 @@ function createEngine(env) {
       this.frameBudget = undefined;
       this.fps = 0;
       this.n = 0;
-      this.gen = 0;
       this.startT = null;
       this.queue = [];
       this.audio = [];
@@ -385,12 +384,12 @@ function createEngine(env) {
     }
 
     makeVideoDecoder(resume = false) {
-      const g = this.gen;
+      const token = this.epochs().nextDecoder('video');
       if (!resume) { this.vOutT = undefined; this.vKeyT = undefined; this.keyAfter = undefined; this.vRereadTo = undefined; }
       this.vdec = new VideoDecoder({
         output: (vf) => {
           wake();
-          if (g !== this.gen || vf.timestamp % 2 !== 0) { vf.close(); return; }
+          if (!this.epochs().decoderLive(token) || vf.timestamp % 2 !== 0) { vf.close(); return; }
           let t = vf.timestamp / 2e6;
           if (this.noPts) t = (this.ptsBase || 0) + this.outCount / (this.fps || 30);
           this.outCount++;
@@ -402,7 +401,7 @@ function createEngine(env) {
         },
         error: (e) => {
           log(`VideoDecoder error: ${e.message}`);
-          if (g !== this.gen || this.vmode !== 'webcodecs') return;
+          if (!this.epochs().decoderLive(token) || this.vmode !== 'webcodecs') return;
           this.loopCache = null;
           this.vErrors = (this.vErrors || 0) + 1;
           if (this.vErrors < 3) { this.resumeAfterVideoError(); return; }
@@ -470,13 +469,13 @@ function createEngine(env) {
     }
 
     makeAudioDecoder() {
-      const g = this.gen;
+      const token = this.epochs().nextDecoder('audio');
       this.aSubmitT = undefined;
       this.aLagFrom = null;
       this.adec = new AudioDecoder({
         output: (ad) => {
           wake();
-          if (g !== this.gen) { ad.close(); return; }
+          if (!this.epochs().decoderLive(token)) { ad.close(); return; }
           const planes = [];
           for (let c = 0; c < ad.numberOfChannels; c++) {
             const p = new Float32Array(ad.numberOfFrames);
@@ -662,7 +661,7 @@ function createEngine(env) {
           this.worker.postMessage({ type: 'remoteAudioFailed', message: e.message });
         }
       };
-      if (this.debugRemoteRate > 0) setTimeout(receive, bytes * 1000 / this.debugRemoteRate);
+      if (this.debugRemoteRate > 0) this.epochs().timeout(receive, bytes * 1000 / this.debugRemoteRate);
       else receive();
     }
 
@@ -984,7 +983,7 @@ function createEngine(env) {
         }
         this.seekTarget = null;
         // Landed when its picture is drawn (tick), not when decoded: a frame never shown is no landing.
-        if (this.seekStartMs !== undefined) this.landingGen = this.gen;
+        if (this.seekStartMs !== undefined) this.epochs().mark('landing');
         if (!this.playing) this.scheduleFill();
         if (this.playing) { this.stopAudio(); this.anchor(this.pauseT); }
       }
@@ -1124,7 +1123,7 @@ function createEngine(env) {
 
     pump() {
       if (this.scrubHeldT !== undefined || this.requesting || this.eof || !this.worker || this.vmode === undefined) return;
-      if (this.localGen === this.gen) return;
+      if (this.epochs().marked('local')) return;
       if (this.vReread === this.gen) return;
       if (this.transportErrors?.stopped(this.gen)) return;
       const now = this.now();
@@ -1210,8 +1209,8 @@ function createEngine(env) {
         cache.ready = true;
         log(`loop: replaying ${cache.video.length} cached frames`);
       }
-      // A new generation: Compare's followers resync on it (the worker is idle at EOF).
-      this.gen++;
+      // A new presentation, not a new request: Compare's followers resync on it (the worker is idle at EOF).
+      this.epochs().nextPresentation();
       this.follow = null;
       this.shownStale = true;
       this.queue = cache.video.slice();
@@ -1302,6 +1301,14 @@ function createEngine(env) {
     }
 
     onPort(event, cb) { return this.ports().on(event, cb); }
+
+    epochs() {
+      return this.epochTracker || (this.epochTracker = new EpochTracker());
+    }
+
+    get gen() { return this.epochs().presentation; }
+
+    set gen(gen) { this.epochs().presentation = gen; }
 
     ports() {
       return this.portEvents || (this.portEvents = decoderPort.createPortEvents({
@@ -1585,10 +1592,10 @@ function createEngine(env) {
       const ps = this.playStart;
       if (!ps || ps.pictureMs === undefined) return;
       if (ps.sound && (ps.soundReadyMs === undefined || (ps.soundMs === undefined && this.ac.state === 'running')) && !ps.late) {
-        if (!ps.timer) ps.timer = setTimeout(() => { if (this.playStart === ps) { ps.late = true; this.notePlayStart(); } }, 3000);
+        if (!ps.timer) ps.timer = this.epochs().timeout(() => { if (this.playStart === ps) { ps.late = true; this.notePlayStart(); } }, 3000);
         return;
       }
-      clearTimeout(ps.timer);
+      ps.timer?.();
       this.playStart = null;
       this.playStats = { from: ps.from, pictureMs: ps.pictureMs, soundReadyMs: ps.soundReadyMs, soundMs: ps.soundMs, soundFromS: ps.soundFromS };
       const ready = ps.soundReadyMs !== undefined ? `, sound ready after ${ps.soundReadyMs} ms` : ps.sound ? ', no sound from the start' : '';
@@ -1714,8 +1721,8 @@ function createEngine(env) {
         this.shownStale = false;
         this.shownCount = (this.shownCount || 0) + 1;
         this.ports().emit('picture', picture);
-        if (this.landingGen === this.gen && this.seekTarget === null) {
-          this.landingGen = undefined;
+        if (this.epochs().marked('landing') && this.seekTarget === null) {
+          this.epochs().unmark('landing');
           this.lastSeekMs = clock.now() - this.seekStartMs;
           log(`seek landed in ${Math.round(this.lastSeekMs)} ms (gen ${this.gen})`);
           this.ports().emit('seeked', { gen: this.gen, pts: show.t, frame: picture.frame });
@@ -1854,7 +1861,7 @@ function createEngine(env) {
       this.clearStepGoal();
       this.syncBackBudget();
       // No producer for a page-served read: seek the host, from the pending target (the shown frame predates it).
-      if (this.localGen === this.gen) { this.seekAbs(this.seekTarget ?? this.shownT ?? this.pauseT, true); return; }
+      if (this.epochs().marked('local')) { this.seekAbs(this.seekTarget ?? this.shownT ?? this.pauseT, true); return; }
       const end = this.endState?.gen === this.gen ? this.endState : undefined;
       const restart = transport.playFrom({
         atEnd: this.eof && !this.queue.length && this.pauseT >= this.endT() - 1e-6,
@@ -1915,7 +1922,7 @@ function createEngine(env) {
       if (!wasPlaying) this.setFast(false);
       if (!this.fast) this.fastUsed = false;
       this.nonRefUsed = !!this.nonRef;
-      this.gen++;
+      this.epochs().beginRequest();
       this.follow = null;
       this.loopCache = null;
       this.remoteWindow = null;
@@ -1967,8 +1974,8 @@ function createEngine(env) {
       if (!cache || this.vmode !== 'webcodecs' || !this.vdec || this.vdec.state !== 'configured') return false;
       const plan = cache.find(t);
       if (!plan) return false;
-      const gen = this.gen;
-      this.localGen = gen;
+      const epoch = this.epochs().request;
+      this.epochs().mark('local');
       this.requesting = false;
       this.seekTarget = this.pauseT = plan.frameT;
       this.anchor(plan.frameT);
@@ -1977,8 +1984,8 @@ function createEngine(env) {
       log(`seek to ${this.rel(plan.frameT).toFixed(3)} s from the page's packets: ${plan.prefix.length} to the target + ${plan.continuation.length} after, `
         + `${(bytes / 1024).toFixed(0)} KiB, keyframe ${this.rel(plan.keyT).toFixed(3)} s, nothing sent over the link`);
       queueMicrotask(() => {
-        if (this.disposed || this.gen !== gen) return;
-        this.onBatch({ gen, video: packets, audio: [], local: true });
+        if (!epoch.current) return;
+        this.onBatch({ gen: epoch.gen, video: packets, audio: [], local: true });
         const dec = this.vdec;
         if (dec && dec.state === 'configured') dec.flush().catch(() => {});
       });
@@ -1987,8 +1994,9 @@ function createEngine(env) {
 
     // A check already due is not pushed back: a run of steps keeps the fill ahead of it.
     scheduleFill() {
-      if (!this.remoteStream || !this.packetCache || this.fillTimer) return;
-      this.fillTimer = setTimeout(() => { this.fillTimer = 0; this.fillBehind(); }, FILL_CHECK_MS);
+      const check = this.epochs().timer('fill');
+      if (!this.remoteStream || !this.packetCache || check.pending) return;
+      check.start(() => this.fillBehind(), FILL_CHECK_MS);
     }
 
     fillBehind() {
@@ -2008,7 +2016,7 @@ function createEngine(env) {
       }
       const from = Math.max(start, to - FILL_SPAN_S);
       if (to - from < f / 2) return;
-      const id = (this.fillSeq = (this.fillSeq || 0) + 1);
+      const id = this.epochs().sequence('fill');
       this.fill = { id, gen: `fill:${id}`, from, to, t0: performance.now(), n: 0, lastT: -Infinity };
       log(`fill behind the paused frame: ${this.rel(from).toFixed(3)}-${this.rel(to).toFixed(3)} s asked from the host`);
       this.worker.postMessage({ type: 'fill', id, from, to });
@@ -2042,8 +2050,7 @@ function createEngine(env) {
     }
 
     cancelFill() {
-      clearTimeout(this.fillTimer);
-      this.fillTimer = 0;
+      this.epochs().timer('fill').stop();
       if (!this.fill) return;
       this.fill = null;
       this.worker.postMessage({ type: 'fillStop' });
@@ -2053,7 +2060,7 @@ function createEngine(env) {
       this.cancelSharp();
       if (!this.sharpWanted()) return;
       const r = { t: this.shownT, shown: this.shownCount || 0, gen: this.gen };
-      this.sharpTimer = setTimeout(() => { this.sharpTimer = 0; this.requestSharp(r); }, SHARP_WAIT_MS);
+      this.epochs().timer('sharp').start(() => this.requestSharp(r), SHARP_WAIT_MS);
     }
 
     sharpWanted() {
@@ -2068,7 +2075,7 @@ function createEngine(env) {
 
     requestSharp(r) {
       if (!this.sharpStill(r)) return;
-      r.id = (this.sharpSeq = (this.sharpSeq || 0) + 1);
+      r.id = this.epochs().sequence('sharp');
       r.t0 = performance.now();
       r.pieces = [];
       r.bytes = 0;
@@ -2111,7 +2118,7 @@ function createEngine(env) {
           log(`sharp frame: decode failed (${e && e.message || e})`);
         }
       };
-      if (this.debugRemoteRate > 0) setTimeout(receive, m.data.byteLength * 1000 / this.debugRemoteRate);
+      if (this.debugRemoteRate > 0) this.epochs().timeout(receive, m.data.byteLength * 1000 / this.debugRemoteRate);
       else receive();
     }
 
@@ -2136,7 +2143,7 @@ function createEngine(env) {
           log(`quick picture: decode failed (${e && e.message || e})`);
         }
       };
-      if (this.debugRemoteRate > 0) setTimeout(receive, m.data.byteLength * 1000 / this.debugRemoteRate);
+      if (this.debugRemoteRate > 0) this.epochs().timeout(receive, m.data.byteLength * 1000 / this.debugRemoteRate);
       else receive();
     }
 
@@ -2234,8 +2241,7 @@ function createEngine(env) {
     }
 
     cancelSharp() {
-      if (this.sharpTimer) clearTimeout(this.sharpTimer);
-      this.sharpTimer = 0;
+      this.epochs().timer('sharp').stop();
       const r = this.sharp;
       if (!r) return;
       this.sharp = null;
@@ -2260,11 +2266,12 @@ function createEngine(env) {
         + `${held.sound.length ? ` and sound to ${this.rel(held.audioUntil).toFixed(3)} s` : ''}, the host sends what follows`);
       // Opus decodes first and the host's next batches wait for it (soundGate); re-sent sound is cut at audioKeepUntil.
       const opus = held.sound.filter((it) => it.kind === 'opus');
-      const keep = () => { if (held.sound.length && this.gen === m.gen) this.audioKeepUntil = held.audioUntil; };
+      const epoch = this.epochs().request;
+      const keep = () => { if (held.sound.length && epoch.current) this.audioKeepUntil = held.audioUntil; };
       this.onBatch({ gen: m.gen, video: held.packets, audio: held.sound.filter((it) => it.kind !== 'opus'), local: true });
       if (!opus.length) { keep(); return; }
       const gate = this.decodeRemoteAudio(opus).then((audio) => {
-        if (this.disposed || this.gen !== m.gen) return;
+        if (!epoch.current) return;
         this.onBatch({ gen: m.gen, video: [], audio, local: true });
         keep();
       }, (e) => log(`held sound decode failed: ${e && e.message || e}`)).finally(() => { if (this.soundGate === gate) this.soundGate = null; });
@@ -2276,7 +2283,7 @@ function createEngine(env) {
       if (t > end - 0.5) { this.catchUpPolicy.nothingToSkip(); return; }
       this.skipping = true;
       this.cancelSharp();
-      this.gen++;
+      this.epochs().beginRequest();
       this.follow = null;
       this.loopCache = null;
       this.resetRate();
@@ -2984,13 +2991,14 @@ function createEngine(env) {
 
     dispose() {
       if (this.disposed) return;
+      this.disposed = true;
       this.wantPort?.dispose();
       this.ports().clear();
-      clearTimeout(this.fillTimer);
-      if (this.sharpTimer) clearTimeout(this.sharpTimer);
+      // Ends the fill and sharp timers and the request; the presentation moves on, so late decoder outputs and worker
+      // messages drop.
+      this.epochs().dispose();
       this.sharp = null;
       if (this.sharpDec) { try { this.sharpDec.close(); } catch {} this.sharpDec = null; }
-      this.disposed = true;
       this.remoteFragment = null;
       this.loopCache = null;
       if (this.hdrOutput && this.hdrOutput.out) { this.hdrOutput.out.dispose(); this.gl.twin = null; }
@@ -3000,7 +3008,6 @@ function createEngine(env) {
         for (const pending of this.remoteAudioPending.values()) pending.resolve([]);
         this.remoteAudioPending.clear();
       }
-      this.gen++; // drops late decoder outputs and worker messages
       this.blockCache?.dispose();
       this.clearStepGoal();
       this.tail?.dispose();
