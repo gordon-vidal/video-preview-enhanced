@@ -7,11 +7,15 @@ import type { PageViewContext, PageViewHandle, PageViewMount } from './lib/clock
 import type { FolderRailSource } from './lib/folder';
 import type { ShortcutJumps } from './lib/shortcuts';
 import type { SubtitleControls } from './lib/subtitles';
+import type { TrackControls } from './lib/tracks';
+import type { TranscodeControls } from './lib/transcode';
 
 /** What the page lends the shell besides the PageViewContext: the folder's rows, subtitle look, a lifecycle error. */
 export interface SvelteMountOptions {
   readonly folder?: FolderRailSource;
   readonly subtitles?: SubtitleControls;
+  readonly tracks?: TrackControls;
+  readonly transcode?: TranscodeControls;
   readonly error?: LifecycleError | null;
   readonly onAction?: (id: string) => void;
   readonly mac?: boolean;

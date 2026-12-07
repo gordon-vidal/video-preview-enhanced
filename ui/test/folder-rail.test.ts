@@ -255,47 +255,37 @@ describe('FolderRail Tools tab: Compare', () => {
     await expect.element(screen.getByRole('radio', { name: 'Split' })).not.toBeInTheDocument();
     await start.click();
     expect(session.commands).toEqual<SessionCommand[]>([{ type: 'toggleCapture' }]);
-    await expect.element(start).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(screen.getByRole('button', { name: /Adding to Compare/ })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('runs layout, clock, sound, spotlight, offset, swap, add and exit in Compare', async () => {
+  it('runs layout, sync, swap, add and exit from the compact Tools Compare drawer', async () => {
     const { session, screen } = await mountSidebar(2);
     await screen.getByRole('tab', { name: 'Tools' }).click();
     const tools = screen.getByRole('tabpanel', { name: 'Tools' });
     await expect.element(tools.getByRole('button', { name: /Start Compare/ })).not.toBeInTheDocument();
+    await tools.getByRole('button', { name: /Compare/ }).click();
     await tools.getByRole('radio', { name: 'Grid' }).click();
-    await tools.getByRole('button', { name: 'Clock B' }).click();
-    await expect.element(tools.getByRole('button', { name: 'Clock B' })).toHaveAttribute('aria-pressed', 'true');
-    await tools.getByRole('button', { name: 'Sound B' }).click();
-    await tools.getByRole('button', { name: 'Spotlight A' }).click();
-    await tools.getByRole('button', { name: 'Later B' }).click();
-    await expect.element(tools.getByRole('group', { name: 'Offset B' })).toHaveTextContent('+1f');
+    await tools.getByRole('switch', { name: 'Edit sync offsets' }).click();
     await tools.getByRole('button', { name: /Swap/ }).click();
     await tools.getByRole('button', { name: /Add videos/ }).click();
     await tools.getByRole('button', { name: 'Exit compare' }).click();
     expect(session.commands).toEqual<SessionCommand[]>([
       { type: 'setLayout', layout: 'grid' },
-      { type: 'setClock', clipId: 'clip-1' },
-      { type: 'setSound', clipId: 'clip-1' },
-      { type: 'toggleEnlarge', clipId: 'clip-0' },
-      { type: 'nudgeOffset', clipId: 'clip-1', direction: 1 },
+      { type: 'toggleSyncMode' },
       { type: 'swapSides' },
       { type: 'toggleCapture' },
       { type: 'leaveCompare' },
     ]);
-    await expect.element(tools.getByRole('button', { name: /Start Compare/ })).toBeVisible();
+    await expect.element(tools.getByRole('button', { name: /Adding to Compare/ })).toBeVisible();
   });
 
-  it('hides the offset steppers when sync editing is off and removes a tile', async () => {
-    const { session, screen } = await mountSidebar(3);
+  it('expands A–B Range cleanly inside Tools', async () => {
+    const { screen } = await mountSidebar(3);
     await screen.getByRole('tab', { name: 'Tools' }).click();
     const tools = screen.getByRole('tabpanel', { name: 'Tools' });
-    await expect.element(tools.getByRole('group', { name: 'Offset A' })).toBeVisible();
-    await tools.getByRole('switch', { name: 'Edit sync offsets' }).click();
-    await expect.element(tools.getByRole('group', { name: 'Offset A' })).not.toBeInTheDocument();
-    await tools.getByRole('button', { name: 'Remove C' }).click();
-    expect(session.commands).toEqual<SessionCommand[]>([{ type: 'toggleSyncMode' }, { type: 'removeClip', clipId: 'clip-2' }]);
+    await tools.getByRole('button', { name: /A–B Loop/ }).click();
     expect(tools.getByRole('button', { name: /Set A/ }).elements()).toHaveLength(1);
+    expect(tools.getByRole('button', { name: /Set B/ }).elements()).toHaveLength(1);
   });
 
   it('keeps the Folder filter and scroll position across tab switches', async () => {
@@ -342,12 +332,12 @@ describe('FolderRail Folder-to-Compare', () => {
     expect(screen.container.querySelector('[data-row="v3"] [data-add-compare]')).toBeNull();
   });
 
-  it('filters out non-playable files with Playable only', async () => {
+  it('filters out non-playable files with Playable videos only checkbox', async () => {
     const { screen } = await mountRail();
     expect(screen.getByRole('option').elements()).toHaveLength(4);
-    const toggle = screen.getByRole('button', { name: 'Playable only' });
+    const toggle = screen.getByRole('checkbox', { name: 'Playable videos only' });
     await toggle.click();
-    await expect.element(toggle).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(toggle).toBeChecked();
     await expect.element(screen.getByRole('option', { name: /notes\.txt/ })).not.toBeInTheDocument();
     expect(screen.getByRole('option').elements()).toHaveLength(3);
     await toggle.click();
@@ -388,15 +378,31 @@ describe('FolderRail list keys', () => {
 });
 
 describe('FolderRail narrow overlay', () => {
-  it('floats over a narrow parent and pushes inside a wide one', async () => {
-    const { screen } = await mountRail();
+  it('floats by default, can dock inside a wide parent, and auto-floats again when narrow', async () => {
+    const { screen } = await mountSidebar();
     const rail = screen.container.querySelector<HTMLElement>('[data-folder-rail]')!;
-    screen.container.style.width = '500px';
+    screen.container.style.width = '900px';
     await expect.poll(() => rail.hasAttribute('data-overlay')).toBe(true);
     expect(getComputedStyle(rail).position).toBe('absolute');
     expect(getComputedStyle(rail).zIndex).toBe('15');
-    screen.container.style.width = '900px';
+    await screen.getByRole('button', { name: 'Dock sidebar' }).click();
     await expect.poll(() => rail.hasAttribute('data-overlay')).toBe(false);
     expect(getComputedStyle(rail).position).toBe('relative');
+    screen.container.style.width = '500px';
+    await expect.poll(() => rail.hasAttribute('data-overlay')).toBe(true);
+    expect(getComputedStyle(rail).position).toBe('absolute');
+  });
+
+  it('lets the user toggle between Float (overlay) and Dock (push) when wide', async () => {
+    const { screen } = await mountSidebar();
+    const rail = screen.container.querySelector<HTMLElement>('[data-folder-rail]')!;
+    screen.container.style.width = '900px';
+    await expect.poll(() => rail.hasAttribute('data-overlay')).toBe(true);
+    await screen.getByRole('button', { name: 'Dock sidebar' }).click();
+    await expect.poll(() => rail.hasAttribute('data-overlay')).toBe(false);
+    expect(getComputedStyle(rail).position).toBe('relative');
+    await screen.getByRole('button', { name: 'Float sidebar over video' }).click();
+    await expect.poll(() => rail.hasAttribute('data-overlay')).toBe(true);
+    expect(getComputedStyle(rail).position).toBe('absolute');
   });
 });

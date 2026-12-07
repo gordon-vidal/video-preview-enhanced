@@ -8,13 +8,13 @@
   interface Props {
     session: ISessionController;
     clock: ReadonlySignal<PlaybackClockSnapshot>;
-    width?: 480 | 720 | 1100;
+    width?: 320 | 480 | 720 | 1100;
     theme?: string;
   }
 
   let { session, clock, width = 480, theme = 'vpe-theme-vscode-dark' }: Props = $props();
 
-  const WIDTHS = { 480: 'w-[480px]', 720: 'w-[720px]', 1100: 'w-[1100px]' } as const;
+  const WIDTHS = { 320: 'w-[320px]', 480: 'w-[480px]', 720: 'w-[720px]', 1100: 'w-[1100px]' } as const;
 </script>
 
 <div class="vpe-theme-web-light box-border p-[20px]">

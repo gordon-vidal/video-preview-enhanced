@@ -1,5 +1,7 @@
 <script lang="ts">
+  import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Columns2 from '@lucide/svelte/icons/columns-2';
   import CornerLeftUp from '@lucide/svelte/icons/corner-left-up';
   import Activity from '@lucide/svelte/icons/activity';
@@ -10,21 +12,22 @@
   import Gauge from '@lucide/svelte/icons/gauge';
   import LayoutGrid from '@lucide/svelte/icons/layout-grid';
   import List from '@lucide/svelte/icons/list';
+  import PanelTop from '@lucide/svelte/icons/panel-top';
   import Plus from '@lucide/svelte/icons/plus';
+  import PanelLeftClose from '@lucide/svelte/icons/panel-left-close';
+  import PanelLeftOpen from '@lucide/svelte/icons/panel-left-open';
   import Play from '@lucide/svelte/icons/play';
-  import Repeat from '@lucide/svelte/icons/repeat';
   import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
   import X from '@lucide/svelte/icons/x';
   import { PointerDrag } from '../lib/drag';
   import {
-    RAIL_OVERLAY_MAX, RAIL_PAGE_ROWS, RAIL_WIDTH_MAX, RAIL_WIDTH_MIN, RAIL_WIDTH_STEP, type FolderRailSource,
+    RAIL_MIN_STAGE_WIDTH, RAIL_PAGE_ROWS, RAIL_WIDTH_MAX, RAIL_WIDTH_MIN, RAIL_WIDTH_STEP, type FolderRailSource,
   } from '../lib/folder';
   import { ICON_SIZE } from '../lib/icons';
   import { keepKeysLocal } from '../lib/keys';
   import type { FolderRailRow, ISessionController } from '../lib/session';
   import { fromSignal } from '../lib/signal.svelte';
   import IconButton from '../primitives/IconButton.svelte';
-  import ComparePanel from './ComparePanel.svelte';
 
   export interface SidebarToolAction {
     readonly id: string;
@@ -42,9 +45,11 @@
     showTools?: boolean;
     extraTools?: readonly SidebarToolAction[];
     onFeedback?: (label: string, shortcut?: string) => void;
+    /** Programmatically focuses a tab / tool section (used by Active Tool Chips on the bar). */
+    openSection?: { tab: 'tools' | 'folder'; tool?: 'compare' | 'ab'; seq: number } | null;
   }
 
-  let { session, folder, showTools = false, extraTools = [], onFeedback }: Props = $props();
+  let { session, folder, showTools = false, extraTools = [], onFeedback, openSection = null }: Props = $props();
 
   const uid = $props.id();
   const listId = `${uid}-list`;
@@ -57,15 +62,32 @@
   const source = $derived(folder ? fromSignal(folder.view) : null);
 
   let activeTab = $state<'tools' | 'folder'>('folder');
+  let compareExpanded = $state(false);
+  let abExpanded = $state(false);
+  $effect(() => {
+    if (!openSection) return;
+    void openSection.seq;
+    activeTab = openSection.tab;
+    if (openSection.tool) {
+      compareExpanded = openSection.tool === 'compare';
+      abExpanded = openSection.tool === 'ab';
+    }
+  });
   const ab = $derived(transport.current.ab);
+  const compareSummary = $derived(
+    `${layoutView.current.tiles.length} · ${layoutView.current.layout === 'split' ? 'Split' : layoutView.current.layout === 'spotlight' ? 'Spotlight' : 'Grid'}`,
+  );
+  const comparePair = $derived(layoutView.current.tiles.length === 2);
 
   const rail = $derived(chrome.current.rail);
   const shown = $derived(session.capabilities.folderRail && rail.available && rail.open);
   let playableOnly = $state(false);
   const allRows = $derived<readonly FolderRailRow[]>(source?.current.rows ?? []);
   const rows = $derived<readonly FolderRailRow[]>(playableOnly ? allRows.filter((r) => r.kind !== 'file') : allRows);
-  const inCompare = (row: FolderRailRow): boolean => row.inCompare || !!folder?.inCompare?.has(row.id);
-  const canAddToCompare = (row: FolderRailRow): boolean => row.kind === 'video' && !row.active && !inCompare(row);
+  const inCompare = (row: FolderRailRow): boolean =>
+    row.inCompare || (folder?.inCompare instanceof Set && folder.inCompare.has(row.id));
+  const canAddToCompare = (row: FolderRailRow): boolean =>
+    !row.active && !inCompare(row) && (row.canCompare === true || row.kind === 'video');
   const empty = $derived(source ? source.current.empty : 'No folder');
   const crumb = $derived(source?.current.crumb || 'Folder');
   const grid = $derived(rail.layout === 'grid');
@@ -96,9 +118,15 @@
 
   function addToCompare(row: FolderRailRow): void {
     cursorId = row.id;
-    if (folder?.compare) folder.compare(row.id);
-    else session.execute({ type: 'pickVideo' });
-    onFeedback?.(`Added ${row.name} to Compare`);
+    if (folder?.compareRow) {
+      folder.compareRow(row.id);
+      onFeedback?.(`Added ${row.name} to Compare`);
+    } else if (folder?.compare) {
+      folder.compare(row.id);
+      onFeedback?.(`Added ${row.name} to Compare`);
+    } else {
+      session.execute({ type: 'pickVideo' });
+    }
   }
 
   function browseUp(): void {
@@ -177,8 +205,10 @@
     listEl.querySelector<HTMLElement>(`[id="${rowDomId(cursor)}"]`)?.scrollIntoView({ block: 'nearest' });
   });
 
+  let dockMode = $state<'dock' | 'float'>('float');
   let containerWidth = $state(Number.POSITIVE_INFINITY);
-  const overlay = $derived(containerWidth <= RAIL_OVERLAY_MAX);
+  const mustFloat = $derived(containerWidth - width < RAIL_MIN_STAGE_WIDTH);
+  const overlay = $derived(dockMode === 'float' || mustFloat);
   $effect(() => {
     const parent = railEl?.parentElement;
     if (!parent) return;
@@ -190,6 +220,14 @@
 </script>
 
 {#if shown}
+  {#if overlay}
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+    <div
+      data-rail-backdrop
+      onclick={(e) => { e.stopPropagation(); session.execute({ type: 'toggleRail' }); }}
+      class="absolute inset-0 z-[14] bg-transparent"
+    ></div>
+  {/if}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <aside
     bind:this={railEl}
@@ -212,11 +250,11 @@
             aria-selected={activeTab === 'tools'}
             onclick={() => { activeTab = 'tools'; }}
             class={[
-              'vpe-focus-ring inline-flex h-[24px] shrink-0 cursor-pointer items-center gap-1 rounded-btn border-0 px-2 font-sans text-[11px] whitespace-nowrap',
+              'vpe-focus-ring inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-1.5 rounded-btn border-0 px-2 font-sans text-[12px] whitespace-nowrap',
               activeTab === 'tools' ? 'bg-hover font-medium text-fg' : 'bg-transparent text-dim hover:bg-row-hover hover:text-fg',
             ]}
           >
-            <SlidersHorizontal size={12} aria-hidden="true" />
+            <SlidersHorizontal size={13} aria-hidden="true" />
             <span>Tools</span>
           </button>
           <button
@@ -225,11 +263,11 @@
             aria-selected={activeTab === 'folder'}
             onclick={() => { activeTab = 'folder'; }}
             class={[
-              'vpe-focus-ring inline-flex h-[24px] shrink-0 cursor-pointer items-center gap-1 rounded-btn border-0 px-2 font-sans text-[11px] whitespace-nowrap',
+              'vpe-focus-ring inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-1.5 rounded-btn border-0 px-2 font-sans text-[12px] whitespace-nowrap',
               activeTab === 'folder' ? 'bg-hover font-medium text-fg' : 'bg-transparent text-dim hover:bg-row-hover hover:text-fg',
             ]}
           >
-            <Folder size={12} aria-hidden="true" />
+            <Folder size={13} aria-hidden="true" />
             <span>Folder</span>
           </button>
         </div>
@@ -237,116 +275,238 @@
         <span class="min-w-0 flex-1 truncate px-1" title={crumb}>{crumb}</span>
       {/if}
       <div class="flex shrink-0 items-center gap-0.5">
-        {#if !showTools}
-          <IconButton label={grid ? 'Show as list' : 'Show as grid'} class="h-[24px] min-w-[24px] px-0"
+        {#if showTools}
+          <IconButton
+            size="sm"
+            label={dockMode === 'float' ? 'Dock sidebar' : 'Float sidebar over video'}
+            title={mustFloat ? 'Floating automatically (narrow pane)' : dockMode === 'float' ? 'Dock sidebar beside video' : 'Float sidebar over video'}
+            pressed={dockMode === 'float'}
+            onclick={() => { dockMode = dockMode === 'dock' ? 'float' : 'dock'; }}
+          >
+            {#if dockMode === 'float'}<PanelLeftClose size={13} />{:else}<PanelLeftOpen size={13} />{/if}
+          </IconButton>
+        {:else}
+          <IconButton size="sm" label={grid ? 'Show as list' : 'Show as grid'}
             onclick={() => session.execute({ type: 'setRailLayout', layout: grid ? 'list' : 'grid' })}>
             {#if grid}<List size={14} />{:else}<LayoutGrid size={14} />{/if}
           </IconButton>
         {/if}
-        <IconButton label="Close folder" class="h-[24px] min-w-[24px] px-0" onclick={() => session.execute({ type: 'toggleRail' })}>
+        <IconButton size="sm" label="Close folder" onclick={() => session.execute({ type: 'toggleRail' })}>
           <X size={14} />
         </IconButton>
       </div>
     </header>
     {#if showTools}
       <div role="tabpanel" aria-label="Tools" hidden={activeTab !== 'tools'}
-        class={['min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-1', activeTab === 'tools' ? 'flex' : 'hidden']}>
-        <section aria-label="Compare" data-tools-compare class="flex flex-col gap-1">
-          <div class="px-1 text-[10px] font-semibold tracking-wider text-dim uppercase">Compare</div>
+        class={['min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-1', activeTab === 'tools' ? 'flex' : 'hidden']}>
+        <section aria-label="Compare" data-tools-compare class="flex flex-col gap-0.5">
+          <div class="px-1.5 py-0.5 text-[11px] font-semibold tracking-wider text-dim uppercase">Playback</div>
           {#if comparing}
-            <ComparePanel {session} inline />
+            <button
+              type="button"
+              aria-expanded={compareExpanded}
+              onclick={() => { compareExpanded = !compareExpanded; }}
+              class={[
+                'vpe-focus-ring flex h-[28px] w-full cursor-pointer items-center justify-between rounded-btn border border-transparent px-2 font-sans text-[12px] text-fg hover:bg-row-hover',
+                compareExpanded ? 'bg-hover' : 'bg-transparent',
+              ]}
+            >
+              <span class="flex items-center gap-1.5">
+                <Columns2 size={14} aria-hidden="true" />
+                <span>Compare</span>
+                {#if chrome.current.capture}
+                  <span data-adding-dot aria-hidden="true" class="inline-block size-1.5 rounded-full bg-focus"></span>
+                {/if}
+              </span>
+              <span class="flex items-center gap-1 text-[11px] text-dim">
+                <span class="rounded-btn bg-fill-subtle px-1.5 py-0.5 font-mono text-[11px] text-fg">{compareSummary}</span>
+                {#if compareExpanded}<ChevronDown size={13} aria-hidden="true" />{:else}<ChevronRight size={13} aria-hidden="true" />{/if}
+              </span>
+            </button>
+            {#if compareExpanded}
+              <div class="mt-0.5 ml-2 flex flex-col gap-1 border-l border-sep pl-2">
+                <div role="radiogroup" aria-label="Compare layout" class="grid grid-cols-3 gap-1 py-0.5">
+                  {#each [
+                    { value: 'split' as const, label: 'Split', disabled: !comparePair },
+                    { value: 'grid' as const, label: 'Grid', disabled: false },
+                    { value: 'spotlight' as const, label: 'Spotlight', disabled: false },
+                  ] as opt (opt.value)}
+                    {@const active = layoutView.current.layout === opt.value}
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      disabled={opt.disabled}
+                      onclick={() => session.execute({ type: 'setLayout', layout: opt.value })}
+                      class={[
+                        'vpe-focus-ring flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-btn border py-1.5 font-sans text-[11px] transition-colors disabled:cursor-default disabled:opacity-35',
+                        active
+                          ? 'border-focus bg-hover font-medium text-fg'
+                          : 'border-transparent bg-transparent text-dim hover:bg-row-hover hover:text-fg',
+                      ]}
+                    >
+                      {#if opt.value === 'split'}<Columns2 size={15} aria-hidden="true" />
+                      {:else if opt.value === 'grid'}<LayoutGrid size={15} aria-hidden="true" />
+                      {:else}<PanelTop size={15} aria-hidden="true" />{/if}
+                      <span>{opt.label}</span>
+                    </button>
+                  {/each}
+                </div>
+                {#if layoutView.current.canAdd && layoutView.current.tiles.length < layoutView.current.maxVideos}
+                  <button
+                    type="button"
+                    aria-pressed={chrome.current.capture}
+                    onclick={() => {
+                      const turningOn = !chrome.current.capture;
+                      session.execute({ type: 'toggleCapture' });
+                      onFeedback?.(turningOn ? 'Add mode on — click videos in Explorer or Folder to add' : 'Stopped adding videos', turningOn ? 'Esc' : undefined);
+                    }}
+                    class={[
+                      'vpe-focus-ring flex h-[26px] w-full cursor-pointer items-center justify-between rounded-btn border border-transparent px-2 font-sans text-[12px] text-fg hover:bg-row-hover',
+                      chrome.current.capture ? 'bg-hover' : 'bg-transparent',
+                    ]}
+                  >
+                    <span class="flex items-center gap-1.5">
+                      {#if chrome.current.capture}
+                        <span data-adding-dot aria-hidden="true" class="inline-block size-1.5 rounded-full bg-focus"></span>
+                      {/if}
+                      <span>{chrome.current.capture ? 'Adding videos…' : 'Add videos'}</span>
+                    </span>
+                    <kbd class="font-mono text-[11px] text-dim">{chrome.current.capture ? 'Esc' : 'Shift+D'}</kbd>
+                  </button>
+                {/if}
+                {#if comparePair}
+                  <button
+                    type="button"
+                    onclick={() => session.execute({ type: 'swapSides' })}
+                    class="vpe-focus-ring flex h-[26px] w-full cursor-pointer items-center justify-between rounded-btn border border-transparent bg-transparent px-2 font-sans text-[12px] text-fg hover:bg-row-hover"
+                  >
+                    <span>Swap sides</span>
+                    <kbd class="font-mono text-[11px] text-dim">X</kbd>
+                  </button>
+                {/if}
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={layoutView.current.syncMode}
+                  onclick={() => session.execute({ type: 'toggleSyncMode' })}
+                  class={[
+                    'vpe-focus-ring flex h-[26px] w-full cursor-pointer items-center justify-between rounded-btn border border-transparent px-2 font-sans text-[12px] text-fg hover:bg-row-hover',
+                    layoutView.current.syncMode ? 'bg-hover' : 'bg-transparent',
+                  ]}
+                >
+                  <span>Edit sync offsets</span>
+                  <span aria-hidden="true" class="font-mono text-[11px] text-dim">{layoutView.current.syncMode ? 'On' : 'Off'}</span>
+                </button>
+                <button
+                  type="button"
+                  onclick={() => session.execute({ type: 'leaveCompare' })}
+                  class="vpe-focus-ring flex h-[26px] w-full cursor-pointer items-center justify-between rounded-btn border border-transparent bg-transparent px-2 font-sans text-[12px] text-dim hover:bg-row-hover hover:text-fg"
+                >
+                  <span>Exit compare</span>
+                </button>
+              </div>
+            {/if}
           {:else}
             <button
               type="button"
               aria-pressed={chrome.current.capture}
-              onclick={() => { session.execute({ type: 'toggleCapture' }); onFeedback?.(chrome.current.capture ? 'Stopped adding' : 'Compare mode', 'Shift+D'); }}
+              onclick={() => {
+                const turningOn = !chrome.current.capture;
+                session.execute({ type: 'toggleCapture' });
+                onFeedback?.(turningOn ? 'Add mode on — click videos in Explorer or Folder to add' : 'Stopped adding videos', turningOn ? 'Esc' : 'Shift+D');
+              }}
               class={[
-                'vpe-focus-ring flex h-[26px] w-full cursor-pointer items-center justify-between rounded-btn border px-2 font-sans text-[11px] text-fg hover:bg-hover',
-                chrome.current.capture ? 'border-focus bg-hover' : 'border-bd-subtle bg-fill-subtle',
-              ]}
-            >
-              <span class="flex items-center gap-1.5"><Columns2 size={13} aria-hidden="true" /> Start Compare</span>
-              <kbd class="font-mono text-[10px] text-dim">Shift+D</kbd>
-            </button>
-            <p class="m-0 px-1 text-[11px] text-dim">
-              {chrome.current.capture ? 'Pick a video, or use + on a Folder row.' : 'Play videos side by side, frame-locked.'}
-            </p>
-          {/if}
-        </section>
-
-        <section class="flex flex-col gap-1">
-          <div class="px-1 text-[10px] font-semibold tracking-wider text-dim uppercase">A–B Range</div>
-          <div class="flex items-center gap-1">
-            <button
-              type="button"
-              onclick={() => { session.execute({ type: 'setAbMark', end: 'a' }); onFeedback?.('Set A mark', 'A'); }}
-              class={[
-                'vpe-focus-ring flex h-[26px] flex-1 cursor-pointer items-center justify-between rounded-btn border px-2 font-sans text-[11px] text-fg hover:bg-hover',
-                ab.a ? 'border-focus bg-hover' : 'border-bd-subtle bg-fill-subtle',
-              ]}
-            >
-              <span>Set A</span>
-              <kbd class="font-mono text-[10px] text-dim">A</kbd>
-            </button>
-            <button
-              type="button"
-              onclick={() => { session.execute({ type: 'setAbMark', end: 'b' }); onFeedback?.('Set B mark', 'B'); }}
-              class={[
-                'vpe-focus-ring flex h-[26px] flex-1 cursor-pointer items-center justify-between rounded-btn border px-2 font-sans text-[11px] text-fg hover:bg-hover',
-                ab.b ? 'border-focus bg-hover' : 'border-bd-subtle bg-fill-subtle',
-              ]}
-            >
-              <span>Set B</span>
-              <kbd class="font-mono text-[10px] text-dim">B</kbd>
-            </button>
-          </div>
-          {#if ab.a || ab.b}
-            <button
-              type="button"
-              onclick={() => { session.execute({ type: 'clearAb' }); onFeedback?.('Cleared A–B range'); }}
-              class="vpe-focus-ring flex h-[24px] w-full cursor-pointer items-center justify-center rounded-btn border border-bd-subtle bg-transparent font-sans text-[11px] text-dim hover:bg-hover hover:text-fg"
-            >
-              Clear A–B range
-            </button>
-          {/if}
-        </section>
-
-        <section class="flex flex-col gap-1">
-          <div class="px-1 text-[10px] font-semibold tracking-wider text-dim uppercase">Inspect</div>
-          <button
-            type="button"
-            onclick={() => {
-              const next = transport.current.onEnd === 'loop' ? 'off' : 'loop';
-              session.execute({ type: 'setOnEnd', mode: next });
-              onFeedback?.(next === 'loop' ? 'Loop on' : 'Loop off', 'L');
-            }}
-            class={[
-              'vpe-focus-ring flex h-[26px] w-full cursor-pointer items-center justify-between rounded-btn border border-transparent px-2 font-sans text-[11px] text-fg hover:bg-row-hover',
-              transport.current.onEnd === 'loop' ? 'bg-hover' : 'bg-transparent',
-            ]}
-          >
-            <span class="flex items-center gap-1.5"><Repeat size={13} aria-hidden="true" /> Loop playback</span>
-            <kbd class="font-mono text-[10px] text-dim">L</kbd>
-          </button>
-          {#each extraTools as tool (tool.id)}
-            <button
-              type="button"
-              onclick={tool.run}
-              class={[
-                'vpe-focus-ring flex h-[26px] w-full cursor-pointer items-center justify-between rounded-btn border border-transparent px-2 font-sans text-[11px] text-fg hover:bg-row-hover',
-                tool.active ? 'border-bd-active bg-hover' : 'bg-transparent',
+                'vpe-focus-ring flex h-[28px] w-full cursor-pointer items-center justify-between rounded-btn border border-transparent px-2 font-sans text-[12px] text-fg hover:bg-row-hover',
+                chrome.current.capture ? 'bg-hover' : 'bg-transparent',
               ]}
             >
               <span class="flex items-center gap-1.5">
-                {#if tool.id.includes('scope')}<Activity size={13} aria-hidden="true" />
-                {:else if tool.id.includes('pixel')}<Crosshair size={13} aria-hidden="true" />
-                {:else}<Gauge size={13} aria-hidden="true" />{/if}
-                {tool.label}
+                <Columns2 size={14} aria-hidden="true" />
+                <span>{chrome.current.capture ? 'Adding to Compare…' : 'Start Compare'}</span>
+                {#if chrome.current.capture}
+                  <span data-adding-dot aria-hidden="true" class="inline-block size-1.5 rounded-full bg-focus"></span>
+                {/if}
               </span>
-              {#if tool.shortcut}<kbd class="font-mono text-[10px] text-dim">{tool.shortcut}</kbd>{/if}
+              <kbd class="font-mono text-[11px] text-dim">{chrome.current.capture ? 'Esc' : 'Shift+D'}</kbd>
             </button>
-          {/each}
+          {/if}
+
+          <button
+            type="button"
+            aria-expanded={abExpanded}
+            onclick={() => { abExpanded = !abExpanded; }}
+            class={[
+              'vpe-focus-ring flex h-[28px] w-full cursor-pointer items-center justify-between rounded-btn border border-transparent px-2 font-sans text-[12px] text-fg hover:bg-row-hover',
+              abExpanded || ab.a || ab.b ? 'bg-hover' : 'bg-transparent',
+            ]}
+          >
+            <span class="flex items-center gap-1.5"><SlidersHorizontal size={14} aria-hidden="true" /> A–B Loop</span>
+            <span class="flex items-center gap-1 font-mono text-[11px] text-dim">
+              <span>{ab.a && ab.b ? 'Looping' : ab.a ? 'A·' : ab.b ? '·B' : 'A / B'}</span>
+              {#if abExpanded}<ChevronDown size={13} aria-hidden="true" />{:else}<ChevronRight size={13} aria-hidden="true" />{/if}
+            </span>
+          </button>
+          {#if abExpanded}
+            <div class="ml-2 flex flex-col gap-0.5 border-l border-sep pl-2">
+              <button
+                type="button"
+                onclick={() => { session.execute({ type: 'setAbMark', end: 'a' }); onFeedback?.('Set A mark', 'A'); }}
+                class={[
+                  'vpe-focus-ring flex h-[26px] w-full cursor-pointer items-center justify-between rounded-btn border border-transparent px-2 font-sans text-[12px] text-fg hover:bg-row-hover',
+                  ab.a ? 'bg-hover' : 'bg-transparent',
+                ]}
+              >
+                <span>Set A mark</span>
+                <kbd class="font-mono text-[11px] text-dim">A</kbd>
+              </button>
+              <button
+                type="button"
+                onclick={() => { session.execute({ type: 'setAbMark', end: 'b' }); onFeedback?.('Set B mark', 'B'); }}
+                class={[
+                  'vpe-focus-ring flex h-[26px] w-full cursor-pointer items-center justify-between rounded-btn border border-transparent px-2 font-sans text-[12px] text-fg hover:bg-row-hover',
+                  ab.b ? 'bg-hover' : 'bg-transparent',
+                ]}
+              >
+                <span>Set B mark</span>
+                <kbd class="font-mono text-[11px] text-dim">B</kbd>
+              </button>
+              {#if ab.a || ab.b}
+                <button
+                  type="button"
+                  onclick={() => { session.execute({ type: 'clearAb' }); onFeedback?.('Cleared A–B range'); }}
+                  class="vpe-focus-ring flex h-[26px] w-full cursor-pointer items-center justify-between rounded-btn border border-transparent bg-transparent px-2 font-sans text-[12px] text-dim hover:bg-row-hover hover:text-fg"
+                >
+                  <span>Clear A–B range</span>
+                </button>
+              {/if}
+            </div>
+          {/if}
         </section>
+
+        {#if extraTools.length}
+          <section class="flex flex-col gap-0.5">
+            <div class="px-1.5 py-0.5 text-[11px] font-semibold tracking-wider text-dim uppercase">Inspect</div>
+            {#each extraTools as tool (tool.id)}
+              <button
+                type="button"
+                onclick={tool.run}
+                class={[
+                  'vpe-focus-ring flex h-[28px] w-full cursor-pointer items-center justify-between rounded-btn border border-transparent px-2 font-sans text-[12px] text-fg hover:bg-row-hover',
+                  tool.active ? 'border-bd-active bg-hover' : 'bg-transparent',
+                ]}
+              >
+                <span class="flex items-center gap-1.5">
+                  {#if tool.id.includes('scope')}<Activity size={14} aria-hidden="true" />
+                  {:else if tool.id.includes('pixel')}<Crosshair size={14} aria-hidden="true" />
+                  {:else}<Gauge size={14} aria-hidden="true" />{/if}
+                  {tool.label}
+                </span>
+                {#if tool.shortcut}<kbd class="font-mono text-[11px] text-dim">{tool.shortcut}</kbd>{/if}
+              </button>
+            {/each}
+          </section>
+        {/if}
       </div>
     {/if}
     <div
@@ -355,7 +515,7 @@
       hidden={showTools && activeTab !== 'folder'}
       class={['min-h-0 flex-1 flex-col gap-1', showTools && activeTab !== 'folder' ? 'hidden' : 'flex']}
     >
-    <div class="flex shrink-0 items-center gap-1">
+    <div class="flex shrink-0 flex-col gap-1">
       <input
         type="search"
         role="combobox"
@@ -371,20 +531,19 @@
         oninput={(event) => setFilter(event.currentTarget.value)}
         onkeydown={onFilterKey}
         class={[
-          'vpe-focus-ring box-border h-[26px] min-w-0 flex-1 rounded-btn border border-(--vpe-input-border) bg-(--vpe-input-bg)',
+          'vpe-focus-ring box-border h-[26px] w-full rounded-btn border border-(--vpe-input-border) bg-(--vpe-input-bg)',
           'px-2 font-sans text-[12px] text-(--vpe-input-fg) outline-none',
         ]}
       />
-      <IconButton label="Playable only" pressed={playableOnly} class="h-[26px] min-w-[26px] px-0"
-        onclick={() => { playableOnly = !playableOnly; }}>
-        <Film size={14} />
-      </IconButton>
-      {#if showTools}
-        <IconButton label={grid ? 'Show as list' : 'Show as grid'} class="h-[26px] min-w-[26px] px-0"
-          onclick={() => session.execute({ type: 'setRailLayout', layout: grid ? 'list' : 'grid' })}>
-          {#if grid}<List size={14} />{:else}<LayoutGrid size={14} />{/if}
-        </IconButton>
-      {/if}
+      <label class="flex cursor-pointer items-center gap-1.5 px-1 py-0.5 text-[12px] text-dim select-none hover:text-fg">
+        <input
+          type="checkbox"
+          checked={playableOnly}
+          onchange={(e) => { playableOnly = e.currentTarget.checked; }}
+          class="vpe-focus-ring m-0 size-3.5 cursor-pointer accent-(--vpe-focus)"
+        />
+        <span>Playable videos only</span>
+      </label>
     </div>
     <div
       bind:this={listEl}
@@ -461,9 +620,9 @@
         aria-label="Collapse sidebar"
         title="Collapse sidebar"
         onclick={() => session.execute({ type: 'toggleRail' })}
-        class="vpe-card vpe-focus-ring absolute top-1/2 -right-[20px] z-[8] flex h-[84px] w-[20px] -translate-y-1/2 cursor-pointer items-center justify-center rounded-l-none rounded-r-card border-l-0 p-0 text-dim opacity-65 shadow-low transition-opacity duration-150 hover:border-bd-active hover:text-fg hover:opacity-100"
+        class="vpe-card vpe-focus-ring absolute top-1/2 -right-[24px] z-[8] flex h-[128px] w-[24px] -translate-y-1/2 cursor-pointer items-center justify-center rounded-l-none rounded-r-card border-l-0 p-0 text-dim opacity-65 shadow-low transition-opacity duration-150 hover:border-bd-active hover:text-fg hover:opacity-100"
       >
-        <ChevronLeft size={14} aria-hidden="true" />
+        <ChevronLeft size={16} aria-hidden="true" />
       </button>
     {/if}
     <!-- A focusable separator is a widget (WAI-ARIA window splitter); Svelte's a11y table does not know that. -->

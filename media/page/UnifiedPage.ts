@@ -463,8 +463,15 @@ export class UnifiedPage implements UnifiedApp {
     return !!pr && (pr.onEnd !== undefined ? pr.onEnd === 'loop' : !!pr.loop);
   }
 
+  private sessionAbRange(): { a: number | null; b: number | null } | null {
+    const ab = this.playerSession?.transport.peek().ab;
+    if (!ab || (!ab.a && !ab.b)) return null;
+    return { a: ab.a?.time ?? null, b: ab.b?.time ?? null };
+  }
+
   private effectiveLoop(t: TabIntent | null): boolean {
-    return this.api.transport.decoderLoop(t?.tiles?.length ?? 1, this.loopPref(this.prefsNow()) && !this.prefsNow()?.abSet);
+    const abSet = Boolean(this.sessionAbRange() || this.prefsNow()?.abSet);
+    return this.api.transport.decoderLoop(t?.tiles?.length ?? 1, this.loopPref(this.prefsNow()) && !abSet);
   }
 
   private loopRangeOf(t: TabIntent | null) {
@@ -472,9 +479,10 @@ export class UnifiedPage implements UnifiedApp {
     const pr = this.prefsNow();
     const fps = Number(t?.fps) > 0 ? Number(t?.fps) : 30;
     const dur = t && t.maxFrame > 0 ? t.maxFrame / fps : 0;
-    if (pr?.abRange) {
-      const start = pr.abRange.a ?? 0;
-      const end = pr.abRange.b ?? dur;
+    const abRange = this.sessionAbRange() ?? pr?.abRange;
+    if (abRange) {
+      const start = abRange.a ?? 0;
+      const end = abRange.b ?? dur;
       if (end > start) return { start: timeline.timelineSec(start), end: timeline.timelineSec(end) };
     }
     if (this.loopPref(pr) && dur > 0) return { start: timeline.timelineSec(0), end: timeline.timelineSec(dur) };

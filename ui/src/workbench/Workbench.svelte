@@ -7,10 +7,10 @@
   import { createSvelteMount } from '../mount';
   import Button from '../primitives/Button.svelte';
   import SegmentedControl from '../primitives/SegmentedControl.svelte';
-  import { DemoSession, DemoSurfaces, demoFolder, demoPlatform, demoSubtitles, type ScenarioId } from './demo';
+  import { DemoSession, DemoSurfaces, demoFolder, demoPlatform, demoSubtitles, demoTracks, demoTranscode, type ScenarioId } from './demo';
 
   type Theme = 'vscode-dark' | 'vscode-light' | 'vscode-hc' | 'web-dark' | 'web-light';
-  type Width = '480' | '700' | '1100';
+  type Width = '480' | '700' | '1100' | 'full';
 
   const embedded = typeof document !== 'undefined' && document.body?.dataset?.['embed'] === '1';
 
@@ -29,11 +29,12 @@
       ];
   const WIDTHS: readonly { value: Width; label: string }[] = embedded
     ? [{ value: '480', label: '480px' }, { value: '700', label: '700px' }]
-    : [{ value: '480', label: '480px' }, { value: '700', label: '720px' }, { value: '1100', label: '1100px' }];
+    : [{ value: '480', label: '480px' }, { value: '700', label: '720px' }, { value: '1100', label: '1100px' }, { value: 'full', label: 'Full' }];
   const FRAME: Readonly<Record<Width, string>> = {
     480: 'w-[480px] h-[300px]',
     700: 'w-[700px] h-[400px]',
     1100: 'w-[1100px] h-[620px]',
+    full: 'w-full h-[760px]',
   };
   const SCENARIOS: readonly { id: ScenarioId; label: string }[] = [
     { id: 'single', label: 'Single clip' },
@@ -43,6 +44,8 @@
     { id: 'adding', label: 'Adding' },
     { id: 'rail', label: 'FolderRail' },
     { id: 'settings', label: 'Settings' },
+    { id: 'transcoding', label: 'Transcoding' },
+    { id: 'tracks', label: 'Tracks & Subs' },
     { id: 'compare', label: 'Compare' },
     { id: 'shortcuts', label: 'Shortcuts' },
     { id: 'messages', label: 'Notice' },
@@ -56,7 +59,7 @@
   };
 
   let theme = $state<Theme>('vscode-dark');
-  let width = $state<Width>('700');
+  let width = $state<Width>(embedded ? '700' : '1100');
   let error = $state<LifecycleError | null>(null);
   let log = $state<readonly string[]>([]);
   let scopesMode = $state<'off' | 'float' | 'dock'>('off');
@@ -70,10 +73,14 @@
   const platform = demoPlatform(write);
   const folder = demoFolder(write);
   const subtitles = demoSubtitles();
+  const tracks = demoTracks(session, write);
+  const transcode = demoTranscode(session, write);
 
   function run(id: ScenarioId): void {
     error = id === 'error' ? ERROR : null;
-    session.scenario(id);
+    transcode.setActive(id === 'transcoding');
+    tracks.setMulti(id === 'tracks');
+    session.scenario(id === 'transcoding' || id === 'tracks' ? 'single' : id);
   }
 
   const SCOPES_OPTS = [
@@ -100,7 +107,7 @@
       clearTimeout: (handle) => window.clearTimeout(handle as number),
     });
     const handle = createSvelteMount({
-      folder, subtitles, error, extraQuickActions, extraTools, onAction: (id) => write(`action ${id}`),
+      folder, subtitles, tracks, transcode, error, extraQuickActions, extraTools, onAction: (id) => write(`action ${id}`),
     })({
       root, session, platform, surfaces, scope,
     });

@@ -45,7 +45,7 @@
       run: () => session.execute({ type: 'step', frames: 1 }),
     },
     {
-      id: 'loop', group: 'Playback', shortcut: 'L',
+      id: 'loop', group: 'Playback', shortcut: 'R',
       label: transport.current.onEnd === 'loop' ? 'Turn loop off' : 'Loop playback',
       run: () => session.execute({ type: 'setOnEnd', mode: transport.current.onEnd === 'loop' ? 'off' : 'loop' }),
     },

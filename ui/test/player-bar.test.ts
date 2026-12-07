@@ -23,7 +23,7 @@ const STATES: readonly [string, FakeOptions][] = [
   ['2-up Compare while Adding', { tiles: 2, capture: true }],
 ];
 
-async function mount(options: FakeOptions, width: 480 | 720 | 1100 = 480, theme?: string) {
+async function mount(options: FakeOptions, width: 320 | 480 | 720 | 1100 = 480, theme?: string) {
   const session = fakeSession(options);
   const clock = signal(clockAt(2.5));
   const screen = await render(PlayerBarHarness, { session, clock, width, theme });
@@ -67,8 +67,8 @@ describe('PlayerBar', () => {
   it.each(STATES)('every bar button and chip is 30px high (%s)', async (_, options) => {
     const { row } = await mount(options);
     const buttons = [...row.querySelectorAll('button:not([data-step-badge])')];
-    const shared = ['Previous frame', 'Play', 'Next frame', 'Volume', 'Time display (click to cycle format)', 'Settings', 'Fullscreen'];
-    const modes = options.tiles === 2 ? ['Compare options', 'Edit sync offsets'] : ['Compare'];
+    const shared = ['Previous frame', 'Play', 'Next frame', 'Time display (click to cycle format)', 'Playback speed', 'Settings', 'Fullscreen'];
+    const modes = options.tiles === 2 ? ['Volume', 'Compare options'] : ['Mute'];
     expect(buttons.map((b) => b.getAttribute('aria-label')).sort()).toEqual([...shared, ...modes].sort());
     for (const button of buttons) expect(button.getBoundingClientRect().height).toBe(30);
   });
@@ -205,11 +205,12 @@ describe('PlayerBar', () => {
     expect(screen.container.querySelector('[aria-label="Add videos"]')).toBeNull();
   });
 
-  it('marks the single-clip Compare button pressed while Adding', async () => {
-    const { screen } = await mount({ tiles: 1, capture: true });
-    const compare = screen.getByRole('button', { name: 'Compare', exact: true });
-    await expect.element(compare).toHaveAttribute('aria-pressed', 'true');
-    expect(compare.element().querySelector('[data-dot]')).not.toBeNull();
+  it('hides Compare on the bar for a single clip and shows a single contextual Compare chip when comparing', async () => {
+    const single = await mount({ tiles: 1, capture: true });
+    expect(single.screen.container.querySelector('[aria-label^="Compare"]')).toBeNull();
+    await single.screen.unmount();
+    const compare = await mount({ tiles: 2, capture: true });
+    await expect.element(compare.screen.getByRole('button', { name: 'Compare options' })).toBeVisible();
   });
 
   it('has no Compare control when the platform plays one video', async () => {
@@ -218,21 +219,24 @@ describe('PlayerBar', () => {
     expect(screen.container.querySelector('[aria-label="Add videos"]')).toBeNull();
   });
 
-  it('shows Speed at 1× when there is room and sheds it first when narrow', async () => {
-    const wide = await mount({ tiles: 1 }, 720);
+  it('shows Speed at 1× when there is room (including 480px) and sheds it first when the bar is truly tight', async () => {
+    const wide = await mount({ tiles: 1 }, 480);
     await expect.element(wide.screen.getByRole('button', { name: 'Playback speed' })).toHaveTextContent('1×');
     expect(wide.screen.container.querySelector('[aria-label="Reset speed to 1×"]')).toBeNull();
     await wide.screen.unmount();
 
-    const narrow = await mount({ tiles: 1 }, 480);
-    expect(narrow.screen.container.querySelector('[aria-label="Playback speed"]')).toBeNull();
+    const narrow = await mount({ tiles: 1 }, 320);
+    await expect.poll(() => narrow.screen.container.querySelector('[aria-label="Playback speed"]')).toBeNull();
     narrow.session.apply({ type: 'setRate', rate: 1.5 });
     await tick();
     await expect.element(narrow.screen.getByRole('button', { name: 'Playback speed' })).toHaveTextContent('1.5×');
   });
 
-  it('sheds Speed in Compare below 620px but keeps it at 1100px', async () => {
-    const tight = await mount({ tiles: 2 }, 720);
+  it('sheds Speed in Compare when truly tight (320px) and keeps it when there is room (480px, 720px, 1100px)', async () => {
+    const cramped = await mount({ tiles: 2 }, 320);
+    await expect.poll(() => cramped.screen.container.querySelector('[aria-label="Playback speed"]')).toBeNull();
+    await cramped.screen.unmount();
+    const tight = await mount({ tiles: 2 }, 480);
     await expect.element(tight.screen.getByRole('button', { name: 'Playback speed' })).toBeVisible();
     await tight.screen.unmount();
     const roomy = await mount({ tiles: 2 }, 1100);
@@ -268,22 +272,15 @@ describe('PlayerBar', () => {
     await expect.element(dialog.getByRole('button', { name: 'Faster' })).toBeDisabled();
   });
 
-  it('toggles sync-offset editing from the bar in Compare and prefixes the time with the clock letter', async () => {
-    const { session, screen } = await mount({ tiles: 2 }, 720);
-    const offsets = screen.getByRole('button', { name: 'Edit sync offsets' });
-    const before = session.layout.value.syncMode;
-    expect(offsets.element().getAttribute('aria-pressed') === 'true').toBe(before);
-    await offsets.click();
-    expect(session.commands).toEqual([{ type: 'toggleSyncMode' }]);
-    expect(session.layout.value.syncMode).toBe(!before);
-    await expect.poll(() => offsets.element().getAttribute('aria-pressed') === 'true').toBe(!before);
+  it('prefixes the time with the clock letter in Compare without adding a standalone sync button to the bar', async () => {
+    const { screen } = await mount({ tiles: 2 }, 720);
+    expect(screen.container.querySelector('[aria-label="Edit sync offsets"]')).toBeNull();
     const timecode = screen.container.querySelector('[data-timecode]')!;
     expect(timecode.textContent?.replace(/\s+/g, ' ').trim()).toBe('A 0:02.50 / 0:10.00');
   });
 
-  it('has no sync-offset toggle or clock letter with one clip', async () => {
+  it('has no clock letter with one clip', async () => {
     const { screen } = await mount({ tiles: 1 }, 720);
-    expect(screen.container.querySelector('[aria-label="Edit sync offsets"]')).toBeNull();
     expect(screen.container.querySelector('[data-clock-letter]')).toBeNull();
   });
 
@@ -301,8 +298,8 @@ describe('PlayerBar', () => {
     expect(session.commands).toEqual([{ type: 'step', frames: 5 }, { type: 'skip', seconds: -1 }]);
   });
 
-  it('sets the volume and mutes from the volume popover', async () => {
-    const { session, screen } = await mount({ tiles: 1 });
+  it('sets the volume and mutes from the volume popover when narrow', async () => {
+    const { session, screen } = await mount({ tiles: 1 }, 320);
     await screen.getByRole('button', { name: 'Volume' }).click();
     const level = page.getByRole('slider', { name: 'Volume level' });
     await expect.element(level).toHaveAttribute('aria-valuenow', '80');
@@ -315,7 +312,7 @@ describe('PlayerBar', () => {
   });
 
   it('names the volume action Enable sound while the browser blocks audio', async () => {
-    const { session, screen } = await mount({ tiles: 1, audioBlocked: true });
+    const { session, screen } = await mount({ tiles: 1, audioBlocked: true }, 320);
     await screen.getByRole('button', { name: 'Volume' }).click();
     const enable = page.getByRole('button', { name: 'Enable sound' });
     await expect.element(enable).toBeVisible();
@@ -329,10 +326,9 @@ describe('PlayerBar', () => {
     expect(session.commands).toEqual([{ type: 'togglePanel', panel: 'settings' }]);
   });
 
-  it('offers a single Compare button with one clip', async () => {
+  it('keeps Compare off the bar for a single clip', async () => {
     const { screen } = await mount({ tiles: 1 });
-    await expect.element(screen.getByRole('button', { name: 'Compare', exact: true })).toBeVisible();
-    expect(screen.container.querySelector('[aria-label="Compare options"]')).toBeNull();
+    expect(screen.container.querySelector('[aria-label^="Compare"]')).toBeNull();
     expect(screen.container.querySelector('[aria-label="Add videos"]')).toBeNull();
   });
 

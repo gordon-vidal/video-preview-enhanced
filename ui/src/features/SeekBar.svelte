@@ -31,10 +31,36 @@
   const transport = $derived(fromSignal(session.transport));
 
   let track = $state<HTMLElement>();
+  let previewEl = $state<HTMLElement>();
   let pointerId = $state<number | null>(null);
   let dragTime = $state<number | null>(null);
   let hover = $state<{ seconds: number; ratio: number; width: number } | null>(null);
   let pinDrag = $state.raw<PinDrag | null>(null);
+  let seekMenu = $state<{ x: number; seconds: number; frame: number } | null>(null);
+
+  function onContextMenu(event: MouseEvent): void {
+    if (!duration || !track) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const box = track.getBoundingClientRect();
+    const ratio = box.width ? clamp((event.clientX - box.left) / box.width, 0, 1) : 0;
+    const seconds = ratio * duration;
+    const frame = byFrame ? clamp(Math.round(seconds * fps), 0, maxFrame) : Math.round(seconds * 30);
+    const x = clamp(event.clientX - box.left, 76, Math.max(76, box.width - 76));
+    seekMenu = { x, seconds, frame };
+  }
+
+  $effect(() => {
+    if (!seekMenu) return;
+    const close = (): void => { seekMenu = null; };
+    const onKey = (e: KeyboardEvent): void => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
+    window.addEventListener('pointerdown', close);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('pointerdown', close);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  });
 
   const usable = (v: number): boolean => Number.isFinite(v) && v > 0;
   const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
@@ -57,9 +83,19 @@
     ([['a', aTime], ['b', bTime]] as const).filter((p): p is readonly [PinEnd, number] => p[1] !== null),
   );
   const hoverFrame = $derived(hover && byFrame ? clamp(Math.round(hover.seconds * fps), 0, maxFrame) : null);
+  let previewWidth = $state(0);
+  $effect(() => {
+    const el = previewEl;
+    if (!el) { previewWidth = 0; return; }
+    previewWidth = el.offsetWidth;
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => { previewWidth = el.offsetWidth; });
+    ro.observe(el);
+    return () => ro.disconnect();
+  });
   const previewLeft = $derived.by(() => {
     if (!hover || !hover.width) return '50%';
-    const half = scrubbing ? 42 : 66;
+    const half = previewWidth ? previewWidth / 2 : 0;
     const px = clamp(hover.ratio * hover.width, half, Math.max(half, hover.width - half));
     return `${px}px`;
   });
@@ -215,14 +251,60 @@
   onpointerup={release}
   onpointercancel={release}
   onlostpointercapture={release}
+  oncontextmenu={onContextMenu}
   onkeydown={onKeyDown}
   class={[
     'vpe-focus-ring relative box-border h-[16px] w-full shrink-0 touch-none rounded-btn select-none',
     duration ? 'cursor-pointer' : 'cursor-default opacity-40',
   ]}
 >
-  {#if hover && duration}
+  {#if seekMenu}
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
     <div
+      role="menu"
+      tabindex="-1"
+      aria-label="Seek bar menu"
+      data-seek-menu
+      style:left="{seekMenu.x}px"
+      onpointerdown={(e) => e.stopPropagation()}
+      onclick={(e) => e.stopPropagation()}
+      oncontextmenu={(e) => e.stopPropagation()}
+      class="vpe-card absolute bottom-[22px] z-[25] flex w-[176px] -translate-x-1/2 flex-col py-1 font-sans text-[12px] shadow-high"
+    >
+      <button
+        type="button"
+        role="menuitem"
+        onclick={() => { session.execute({ type: 'setAbMark', end: 'a', frame: seekMenu!.frame }); seekMenu = null; }}
+        class="flex h-[26px] cursor-pointer items-center justify-between gap-2 border-0 bg-transparent px-2.5 text-left text-fg hover:bg-row-hover"
+      >
+        <span>Set A here</span>
+        <span class="font-mono text-[11px] text-dim tabular-nums">{formatClock(seekMenu.seconds)}</span>
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        onclick={() => { session.execute({ type: 'setAbMark', end: 'b', frame: seekMenu!.frame }); seekMenu = null; }}
+        class="flex h-[26px] cursor-pointer items-center justify-between gap-2 border-0 bg-transparent px-2.5 text-left text-fg hover:bg-row-hover"
+      >
+        <span>Set B here</span>
+        <span class="font-mono text-[11px] text-dim tabular-nums">{formatClock(seekMenu.seconds)}</span>
+      </button>
+      {#if ab.a || ab.b}
+        <div class="my-1 h-px bg-sep" role="separator"></div>
+        <button
+          type="button"
+          role="menuitem"
+          onclick={() => { session.execute({ type: 'clearAb' }); seekMenu = null; }}
+          class="flex h-[26px] cursor-pointer items-center justify-between gap-2 border-0 bg-transparent px-2.5 text-left text-dim hover:bg-row-hover hover:text-fg"
+        >
+          <span>Clear A–B range</span>
+        </button>
+      {/if}
+    </div>
+  {/if}
+  {#if hover && duration && !seekMenu}
+    <div
+      bind:this={previewEl}
       data-seek-preview
       aria-hidden="true"
       style:left={previewLeft}

@@ -282,14 +282,14 @@ describe('Split Wipe divider', () => {
 });
 
 describe('TileOverlay', () => {
-  it('labels each tile with its letter, name, clock and sound', async () => {
+  it('labels each tile with its letter, name, primary indicator and sound', async () => {
     const { screen, stage } = await mountStage({ tiles: 3, layout: 'grid' });
     const pill = stage.querySelector<HTMLElement>('[data-tile-pill="clip-0"]')!;
     expect(pill.textContent).toContain('A');
     expect(pill.textContent).toContain('clip-0.mp4');
-    await expect.element(screen.getByRole('button', { name: 'A sets the clock', pressed: true })).toBeInTheDocument();
+    expect(pill.querySelector('[data-tile-primary]')).not.toBeNull();
     await expect.element(screen.getByRole('button', { name: 'Mute A', pressed: true })).toBeInTheDocument();
-    await expect.element(screen.getByRole('button', { name: 'Set B as the clock', pressed: false })).toBeInTheDocument();
+    await expect.element(screen.getByRole('button', { name: 'Make B primary' })).toBeInTheDocument();
     await expect.element(screen.getByRole('button', { name: 'Sound from B', pressed: false })).toBeInTheDocument();
     const card = getComputedStyle(pill.querySelector('.vpe-card')!);
     expect(card.fontSize).toBe('11px');
@@ -313,13 +313,11 @@ describe('TileOverlay', () => {
     await press('Reset offset of B');
     await press('Spotlight B');
     await press('Remove C from compare');
-    await press('Confirm remove clip-2.mp4 from Compare');
     expect(session.commands).toEqual<SessionCommand[]>([
       { type: 'nudgeOffset', clipId: 'clip-1', direction: -1 },
       { type: 'nudgeOffset', clipId: 'clip-1', direction: 1 },
       { type: 'resetOffset', clipId: 'clip-1' },
       { type: 'toggleEnlarge', clipId: 'clip-1' },
-      { type: 'setRemoveConfirm', clipId: 'clip-2' },
       { type: 'removeClip', clipId: 'clip-2' },
     ]);
   });
@@ -540,29 +538,15 @@ describe('Compare tile double-click and remove confirmation', () => {
     expect(stage.querySelector('[data-remove-confirm]')).toBeNull();
   });
 
-  it('asks once before removing with more than two tiles, and the confirmation removes', async () => {
-    const { session, screen } = await mountStage({ tiles: 3, layout: 'grid' });
-    await screen.getByRole('button', { name: 'Remove B from compare' }).click();
-    expect(session.commands).toEqual<SessionCommand[]>([{ type: 'setRemoveConfirm', clipId: 'clip-1' }]);
-    const confirm = screen.getByRole('button', { name: 'Confirm remove clip-1.mp4 from Compare' });
-    await expect.element(confirm).toBeVisible();
-    await expect.element(confirm).toHaveTextContent('Remove?');
-    await expect.element(confirm).toHaveAttribute('title', 'Click again to remove');
-    expect(screen.getByRole('button', { name: 'Remove A from compare' }).query()).not.toBeNull();
-    await confirm.click();
-    expect(session.commands.at(-1)).toEqual({ type: 'removeClip', clipId: 'clip-1' });
-  });
+  it('removes a tile on one click without asking for confirmation', async () => {
+    const three = await mountStage({ tiles: 3, layout: 'grid' });
+    await three.screen.getByRole('button', { name: 'Remove B from compare' }).click();
+    expect(three.session.commands).toEqual<SessionCommand[]>([{ type: 'removeClip', clipId: 'clip-1' }]);
+    three.screen.unmount();
 
-  it('shows the confirmation whenever the session arms it, and removes at once with two tiles', async () => {
-    const armed = await mountStage({ tiles: 3, layout: 'grid' });
-    armed.session.execute({ type: 'setRemoveConfirm', clipId: 'clip-2' });
-    await tick();
-    await expect.element(armed.screen.getByRole('button', { name: 'Confirm remove clip-2.mp4 from Compare' })).toBeVisible();
-    armed.screen.unmount();
-
-    const { session, screen } = await mountStage({ tiles: 2, layout: 'grid' });
-    await screen.getByRole('button', { name: 'Remove B from compare' }).click();
-    expect(session.commands).toEqual<SessionCommand[]>([{ type: 'removeClip', clipId: 'clip-1' }]);
+    const two = await mountStage({ tiles: 2, layout: 'grid' });
+    await two.screen.getByRole('button', { name: 'Remove B from compare' }).click();
+    expect(two.session.commands).toEqual<SessionCommand[]>([{ type: 'removeClip', clipId: 'clip-1' }]);
   });
 });
 
@@ -636,13 +620,13 @@ describe('Compare tile pill controls', () => {
     await screen.getByRole('button', { name: 'Mute B', pressed: true }).click();
     await tick();
     await screen.getByRole('button', { name: 'Unmute B', pressed: false }).click();
-    await screen.getByRole('button', { name: 'Set C as the clock' }).click();
+    await screen.getByRole('button', { name: 'Make C primary' }).click();
     await tick();
-    await screen.getByRole('button', { name: 'C sets the clock', pressed: true }).click();
     expect(session.commands).toEqual<SessionCommand[]>([
       { type: 'setSound', clipId: 'clip-1' },
       { type: 'toggleMute' },
       { type: 'toggleMute' },
+      { type: 'moveTile', from: 2, to: 0 },
       { type: 'setClock', clipId: 'clip-2' },
     ]);
   });
@@ -699,7 +683,10 @@ describe('Compare tile drag', () => {
     fire(stage, 'pointerup', to.x, to.y);
     stage.click();
     await new Promise((resolve) => setTimeout(resolve, 300));
-    expect(session.commands).toEqual<SessionCommand[]>([{ type: 'moveTile', from: 0, to: 2 }]);
+    expect(session.commands).toEqual<SessionCommand[]>([
+      { type: 'moveTile', from: 0, to: 2 },
+      { type: 'setClock', clipId: 'clip-1' },
+    ]);
     await tick();
     expect(stage.querySelector('[data-drop-highlight]')).toBeNull();
   });
@@ -796,8 +783,9 @@ describe('Stage context menus', () => {
     await userEvent.click(b, { button: 'right' });
     const menu = screen.getByRole('menu', { name: 'Tile B menu' });
     await expect.element(menu).toBeInTheDocument();
-    await expect.element(menu.getByRole('menuitemcheckbox', { name: 'B sets the clock' })).toHaveAttribute('aria-checked', 'false');
-    for (const name of ['Spotlight B', 'Edit sync offsets…', 'Remove B', 'Exit compare']) {
+    await expect.element(menu.getByRole('menuitemcheckbox', { name: 'Make B primary' })).toHaveAttribute('aria-checked', 'false');
+    await expect.element(menu.getByRole('menuitemcheckbox', { name: /Edit sync offsets/ })).toBeInTheDocument();
+    for (const name of ['Spotlight B', 'Remove B', 'Exit compare']) {
       await expect.element(menu.getByRole('menuitem', { name })).toBeInTheDocument();
     }
     await menu.getByRole('menuitemcheckbox', { name: 'Sound from B' }).click();

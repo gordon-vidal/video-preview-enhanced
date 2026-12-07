@@ -6,9 +6,11 @@ import type {
   PlatformCapabilities, SessionCommand, SubtitleBackground, SubtitleLook, TileSizeReport, TileView, TransportView,
 } from '../lib/session';
 import type { SubtitleControls } from '../lib/subtitles';
+import type { TrackControls, TracksState } from '../lib/tracks';
+import type { TranscodeControls, TranscodeStatus } from '../lib/transcode';
 
 export type ScenarioId =
-  | 'single' | 'split' | 'grid' | 'spotlight' | 'adding' | 'rail' | 'settings' | 'compare' | 'shortcuts' | 'messages'
+  | 'single' | 'split' | 'grid' | 'spotlight' | 'adding' | 'rail' | 'settings' | 'transcoding' | 'tracks' | 'compare' | 'shortcuts' | 'messages'
   | 'error';
 
 const FPS = 24;
@@ -429,5 +431,93 @@ export function demoSubtitles(): SubtitleControls {
     state,
     adjustSize: (steps) => { state.value = { ...state.value, sizePct: clamp(state.value.sizePct + steps * 10, 50, 250) }; },
     setBackground: (background: SubtitleBackground) => { state.value = { ...state.value, background }; },
+  };
+}
+
+export function demoTracks(session: DemoSession, log: (line: string) => void): TrackControls & { setMulti(on: boolean): void } {
+  const MULTI: TracksState = {
+    audio: [
+      { id: 0, label: 'Japanese', short: 'JA', detail: 'FLAC 2.0' },
+      { id: 1, label: 'English', short: 'EN', detail: 'AAC 5.1' },
+      { id: 2, label: 'Deutsch', short: 'DE', detail: 'Opus 2.0' },
+    ],
+    activeAudioId: 0,
+    subtitles: [
+      { id: 'en', label: 'English', detail: 'ASS' },
+      { id: 'en-sdh', label: 'English (SDH)', detail: 'SRT' },
+      { id: 'de', label: 'Deutsch', detail: 'SRT' },
+    ],
+    activeSubtitleId: 'en',
+    subtitleDelaySec: 0,
+  };
+  const SINGLE: TracksState = { audio: [], activeAudioId: null, subtitles: [], activeSubtitleId: null, subtitleDelaySec: 0 };
+  const state = signal<TracksState>(SINGLE);
+  return {
+    state,
+    setMulti(on) { state.value = on ? MULTI : SINGLE; },
+    selectAudio(id) {
+      state.value = { ...state.value, activeAudioId: id };
+      log(`tracks.selectAudio ${id}`);
+    },
+    selectSubtitle(id) {
+      state.value = { ...state.value, activeSubtitleId: id };
+      log(`tracks.selectSubtitle ${String(id)}`);
+    },
+    adjustSubtitleDelay(deltaSec) {
+      const next = Math.round((state.value.subtitleDelaySec + deltaSec) * 10) / 10;
+      state.value = { ...state.value, subtitleDelaySec: next };
+      log(`tracks.delay ${next}s`);
+    },
+    loadSubtitleFile() {
+      session.execute({ type: 'showToast', text: 'Open subtitle file picker…', ms: 1200 });
+      log('tracks.loadSubtitleFile');
+    },
+  };
+}
+
+export function demoTranscode(session: DemoSession, log: (line: string) => void): TranscodeControls & { setActive(on: boolean): void } {
+  const state = signal<TranscodeStatus>({
+    active: false,
+    height: 1080,
+    resolution: 0,
+    defaultResolution: 0,
+    sourceHeight: 2160,
+    maxBitrateMbps: 0,
+    pipeline: 'NVENC H.264 · 1080p · 8.2 Mb/s',
+  });
+  return {
+    state,
+    setActive(active) {
+      state.value = { ...state.value, active };
+    },
+    setResolution(height) {
+      const shown = height || 1080;
+      state.value = {
+        ...state.value,
+        resolution: height,
+        height: shown,
+        pipeline: `NVENC H.264 · ${shown}p · ${state.value.maxBitrateMbps ? `${state.value.maxBitrateMbps}.0` : '8.2'} Mb/s`,
+      };
+      log(`transcode.setResolution ${height}`);
+    },
+    saveDefaultResolution(height) {
+      state.value = { ...state.value, defaultResolution: height };
+      session.execute({ type: 'showToast', text: 'Saved default transcode resolution', ms: 1400 });
+      log(`transcode.saveDefaultResolution ${height}`);
+    },
+    setMaxBitrate(mbps) {
+      state.value = {
+        ...state.value,
+        maxBitrateMbps: mbps,
+        pipeline: `NVENC H.264 · ${state.value.height}p · ${mbps ? `${mbps}.0` : '8.2'} Mb/s`,
+      };
+      log(`transcode.setMaxBitrate ${mbps}`);
+    },
+    useOriginal() {
+      state.value = { ...state.value, active: false };
+      session.execute({ type: 'setTranscodeMode', mode: 'off' });
+      session.execute({ type: 'showToast', text: 'Switched to original video', ms: 1400 });
+      log('transcode.useOriginal');
+    },
   };
 }

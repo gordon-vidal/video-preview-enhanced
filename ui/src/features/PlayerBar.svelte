@@ -1,14 +1,15 @@
 <script lang="ts">
   import type { ReadonlySignal } from '@preact/signals-core';
+  import Captions from '@lucide/svelte/icons/captions';
+  import Check from '@lucide/svelte/icons/check';
   import Columns2 from '@lucide/svelte/icons/columns-2';
+  import Languages from '@lucide/svelte/icons/languages';
   import Minus from '@lucide/svelte/icons/minus';
   import Plus from '@lucide/svelte/icons/plus';
-  import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
   import Maximize from '@lucide/svelte/icons/maximize';
   import Minimize from '@lucide/svelte/icons/minimize';
   import PanelLeft from '@lucide/svelte/icons/panel-left';
   import Pause from '@lucide/svelte/icons/pause';
-  import Pin from '@lucide/svelte/icons/pin';
   import Play from '@lucide/svelte/icons/play';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import Settings from '@lucide/svelte/icons/settings';
@@ -22,6 +23,7 @@
   import { ICON_SIZE } from '../lib/icons';
   import type { ISessionController } from '../lib/session';
   import { fromSignal } from '../lib/signal.svelte';
+  import type { TrackControls } from '../lib/tracks';
   import IconButton from '../primitives/IconButton.svelte';
   import Popover from '../primitives/Popover.svelte';
   import Slider from '../primitives/Slider.svelte';
@@ -33,44 +35,80 @@
     clock: ReadonlySignal<PlaybackClockSnapshot>;
     onToggleSidebar?: () => void;
     sidebarOpen?: boolean;
-    speedPinned?: boolean;
-    onToggleSpeedPin?: () => void;
+    /** Universal active-tool shortcut: opens the Left Sidebar directly to that tool's section. */
+    onOpenTool?: (tool: 'compare' | 'ab') => void;
+    /** Quiet active-transcode indicator label (e.g. "1080p"); null hides it. */
+    transcodeLabel?: string | null;
+    onOpenTranscode?: () => void;
+    /** Audio & subtitle track controls (shows bar pickers when tracks exist). */
+    tracks?: TrackControls;
     onFeedback?: (label: string, shortcut?: string) => void;
+    /** Floating overlay style (translucent card lifted above the bottom of the stage). */
+    floating?: boolean;
     /** Paints the picture at `seconds` into the seek preview; false when it has none. */
     preview?: (target: HTMLCanvasElement, seconds: number) => boolean;
   }
 
   let {
-    session, clock, onToggleSidebar, sidebarOpen = false, speedPinned = false, onToggleSpeedPin, onFeedback, preview,
+    session, clock, onToggleSidebar, sidebarOpen = false, onOpenTool, transcodeLabel = null, onOpenTranscode, tracks, onFeedback, floating = false, preview,
   }: Props = $props();
 
   const RATES = [0.5, 1, 1.5, 2] as const;
   const RATE_MIN = 0.25;
   const RATE_MAX = 4;
   const RATE_FINE = 0.05;
+  const INLINE_VOL_SLIDER_PX = 80;
   const STEPS = [
     { text: '1f', frames: 1, seconds: 0, name: '1 frame' },
     { text: '5f', frames: 5, seconds: 0, name: '5 frames' },
     { text: '1s', frames: 0, seconds: 1, name: '1 second' },
     { text: '5s', frames: 0, seconds: 5, name: '5 seconds' },
   ] as const;
-  // Speed is the lowest-priority bar control: it sheds below these widths unless pinned or off 1×.
-  const SPEED_MIN_WIDTH = 520;
-  const SPEED_MIN_WIDTH_COMPARE = 620;
 
   const now = $derived(fromSignal(clock));
   const transport = $derived(fromSignal(session.transport));
   const layout = $derived(fromSignal(session.layout));
   const chrome = $derived(fromSignal(session.chrome));
+  const trackView = $derived(tracks ? fromSignal(tracks.state) : null);
+  const audioTracks = $derived(trackView?.current.audio ?? []);
+  const subTracks = $derived(trackView?.current.subtitles ?? []);
+  const activeAudio = $derived(audioTracks.find((a) => a.id === trackView?.current.activeAudioId) ?? null);
+  const activeSubId = $derived(trackView?.current.activeSubtitleId ?? null);
+  const subDelay = $derived(trackView?.current.subtitleDelaySec ?? 0);
 
-  let barWidth = $state(0);
+  let rowWidth = $state(0);
+  let coreWidth = $state(0);
+  // Last measured widths of optional controls so shedding never oscillates when hidden.
+  let speedW = $state(44);
+  let fullW = $state(34);
   let timeMode = $state<0 | 1 | 2>(0);
   let stepIndex = $state(0);
 
-  const measureBar: Attachment<HTMLElement> = (el) => {
-    barWidth = el.clientWidth;
+  function measureRow(el: HTMLElement): void {
+    rowWidth = el.clientWidth;
+    const gap = Number.parseFloat(getComputedStyle(el).columnGap) || 4;
+    let core = 0;
+    let coreCount = 0;
+    for (const child of el.children) {
+      if (!(child instanceof HTMLElement)) continue;
+      if (child.dataset['spacer'] !== undefined) continue;
+      const opt = child.dataset['opt'];
+      const volSlider = child.querySelector<HTMLElement>('[data-vol-slider]');
+      const w = child.dataset['timecode'] !== undefined
+        ? Math.max(child.offsetWidth, child.scrollWidth)
+        : child.offsetWidth - (volSlider?.offsetWidth ?? 0);
+      if (opt === 'speed') { if (w > 0) speedW = w + gap; continue; }
+      if (opt === 'full') { if (w > 0) fullW = w + gap; continue; }
+      core += w;
+      coreCount++;
+    }
+    coreWidth = core + Math.max(0, coreCount) * gap;
+  }
+
+  const observeRow: Attachment<HTMLElement> = (el) => {
+    measureRow(el);
     if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => { barWidth = el.clientWidth; });
+    const ro = new ResizeObserver(() => measureRow(el));
     ro.observe(el);
     return () => ro.disconnect();
   };
@@ -78,8 +116,13 @@
   const snap = $derived(now.current);
   const t = $derived(transport.current);
   const comparing = $derived(layout.current.mode === 'compare');
-  const canCompare = $derived(session.capabilities.maxVideos > 1);
   const adding = $derived(chrome.current.capture);
+  const abActive = $derived(Boolean(t.ab.a || t.ab.b));
+  const compareChipLabel = $derived(
+    comparing
+      ? `${layout.current.tiles.length} · ${layout.current.layout === 'split' ? 'Split' : layout.current.layout === 'spotlight' ? 'Spotlight' : 'Grid'}`
+      : 'Adding',
+  );
   const settingsOpen = $derived(chrome.current.panel?.id === 'settings');
   const fullscreen = $derived(chrome.current.fullscreen);
   const canFullscreen = $derived(session.capabilities.fullscreen);
@@ -87,13 +130,24 @@
   const rateText = $derived(`${t.rate}×`);
   const unlocks = $derived(t.audioBlocked && !t.muted);
   const muteLabel = $derived(unlocks ? 'Enable sound' : t.muted ? 'Unmute' : 'Mute');
-  const inlineVolume = $derived(barWidth >= 560);
-  const speedRoom = $derived(barWidth >= (comparing ? SPEED_MIN_WIDTH_COMPARE : SPEED_MIN_WIDTH));
-  const showSpeed = $derived(speedPinned || t.rate !== 1 || speedRoom);
   const rateSliderVal = $derived(Math.round(t.rate * 20));
-  const syncMode = $derived(layout.current.syncMode);
   const clockLetter = $derived(comparing ? (layout.current.tiles.find((tile) => tile.isClock)?.letter ?? null) : null);
   const step = $derived(STEPS[stepIndex]!);
+
+  // Priority-ordered dynamic overflow from actual measured row width (no hardcoded pixel breakpoints).
+  const fit = $derived.by(() => {
+    if (!rowWidth) return { full: canFullscreen, speed: true, inlineVol: false };
+    let used = coreWidth;
+    const full = canFullscreen && used + fullW <= rowWidth;
+    if (full) used += fullW;
+    const speed = t.rate !== 1 || used + speedW <= rowWidth;
+    if (speed) used += speedW;
+    const inlineVol = rowWidth - used >= INLINE_VOL_SLIDER_PX;
+    return { full, speed, inlineVol };
+  });
+  const inlineVolume = $derived(fit.inlineVol);
+  const showSpeed = $derived(fit.speed);
+  const showFullscreen = $derived(fit.full);
 
   function setRate(rate: number): void {
     const next = Math.round(Math.min(RATE_MAX, Math.max(RATE_MIN, rate)) * 20) / 20;
@@ -151,11 +205,15 @@
 
 <div
   data-player-bar
-  {@attach measureBar}
-  class="box-border flex w-full min-w-0 flex-col gap-1 border-t border-divider bg-(--vpe-widget-bg,var(--vpe-bg)) px-2 pt-1 pb-[5px] font-sans text-fg"
+  class={[
+    'box-border flex w-full min-w-0 flex-col gap-1 px-2 pt-1 pb-[5px] font-sans text-fg',
+    floating
+      ? 'rounded-card border border-bd-subtle bg-surface-float/85 shadow-high backdrop-blur-md'
+      : 'border-t border-divider bg-(--vpe-widget-bg,var(--vpe-bg))',
+  ]}
 >
   <SeekBar {session} {clock} {preview} />
-  <div data-bar-row class="flex h-[30px] min-w-0 items-center gap-1">
+  <div data-bar-row {@attach observeRow} class="flex h-[30px] min-w-0 items-center gap-1">
     {#if onToggleSidebar}
       <IconButton label={sidebarOpen ? 'Hide sidebar' : 'Show tools & folder'} pressed={sidebarOpen}
         onclick={onToggleSidebar}>
@@ -189,7 +247,7 @@
           onclick={() => { session.execute({ type: 'toggleMute' }); onFeedback?.(t.muted ? 'Unmuted' : 'Muted', 'M'); }}>
           {#if t.muted || unlocks || t.volume === 0}<VolumeX size={ICON_SIZE} />{:else if t.volume < 0.5}<Volume1 size={ICON_SIZE} />{:else}<Volume2 size={ICON_SIZE} />{/if}
         </IconButton>
-        <div class="flex w-0 items-center overflow-hidden opacity-0 transition-[width,opacity] duration-150 group-focus-within/vol:w-[76px] group-focus-within/vol:pr-1 group-focus-within/vol:opacity-100 group-hover/vol:w-[76px] group-hover/vol:pr-1 group-hover/vol:opacity-100">
+        <div data-vol-slider class="flex w-0 items-center overflow-hidden opacity-0 transition-[width,opacity] duration-150 group-focus-within/vol:w-[76px] group-focus-within/vol:pr-1 group-focus-within/vol:opacity-100 group-hover/vol:w-[76px] group-hover/vol:pr-1 group-hover/vol:opacity-100">
           <Slider label="Volume level" min={0} max={100} step={1} value={volumePct}
             onChange={(v) => { session.execute({ type: 'setVolume', volume: v / 100 }); onFeedback?.(`Volume ${v}%`, '↑ ↓'); }} />
         </div>
@@ -210,13 +268,6 @@
       </Popover>
     {/if}
 
-    {#if comparing}
-      <IconButton label="Edit sync offsets" pressed={syncMode}
-        onclick={() => { session.execute({ type: 'toggleSyncMode' }); onFeedback?.(syncMode ? 'Offsets locked' : 'Edit sync offsets'); }}>
-        <SlidersHorizontal size={ICON_SIZE} />
-      </IconButton>
-    {/if}
-
     <button
       type="button"
       data-timecode
@@ -228,29 +279,143 @@
       {#if clockLetter}<span data-clock-letter class="font-semibold text-dim">{`${clockLetter} `}</span>{/if}{timeText}
     </button>
 
-    <span class="min-w-0 flex-1" aria-hidden="true"></span>
+    <span data-spacer class="min-w-0 flex-1" aria-hidden="true"></span>
+
+    {#if onOpenTool && abActive}
+      <button
+        type="button"
+        data-active-tool="ab"
+        aria-label="A–B Range options"
+        title="Open A–B Loop in Tools"
+        onclick={() => onOpenTool('ab')}
+        class="vpe-focus-ring inline-flex h-[30px] shrink-0 cursor-pointer items-center gap-1 rounded-btn border border-bd-subtle bg-fill-subtle px-2 font-mono text-[11px] text-fg hover:bg-hover"
+      >
+        <span>{t.ab.a && t.ab.b ? 'A–B' : t.ab.a ? 'A·' : '·B'}</span>
+      </button>
+    {/if}
+
+    {#if onOpenTool}
+      {#if comparing || adding}
+        <button
+          type="button"
+          data-active-tool="compare"
+          aria-label="Compare options"
+          title={adding ? 'Add mode active — click to open Compare in Tools' : 'Open Compare in Tools'}
+          onclick={() => onOpenTool('compare')}
+          class="vpe-focus-ring relative inline-flex h-[30px] shrink-0 cursor-pointer items-center gap-1.5 rounded-btn border border-bd-subtle bg-fill-subtle px-2 font-sans text-[11px] text-fg hover:bg-hover"
+        >
+          <Columns2 size={13} aria-hidden="true" />
+          <span class="font-mono text-[11px] tabular-nums">{compareChipLabel}</span>
+          {#if adding}
+            <span data-dot aria-hidden="true" class="inline-block size-1.5 rounded-full bg-focus"></span>
+          {/if}
+        </button>
+      {/if}
+    {:else if comparing}
+      <ComparePopover {session} />
+    {/if}
+
+    {#if tracks && audioTracks.length > 1}
+      <Popover label="Audio track" side="top" align="end">
+        {#snippet icon()}
+          <span class="inline-flex items-center gap-1">
+            <Languages size={14} aria-hidden="true" />
+            {#if activeAudio?.short}<span class="font-mono text-[10.5px] uppercase">{activeAudio.short}</span>{/if}
+          </span>
+        {/snippet}
+        <div class="flex w-[200px] flex-col gap-0.5 font-sans text-[12px]">
+          <div class="px-2 py-1 text-[11px] font-semibold tracking-wider text-dim uppercase">Audio track</div>
+          {#each audioTracks as track (track.id)}
+            {@const active = track.id === trackView?.current.activeAudioId}
+            <button
+              type="button"
+              role="radio"
+              aria-checked={active}
+              onclick={() => { tracks.selectAudio(track.id); onFeedback?.(`Audio: ${track.label}`); }}
+              class={[
+                'vpe-focus-ring flex h-[28px] w-full cursor-pointer items-center justify-between gap-2 rounded-btn border border-transparent px-2 text-left text-fg hover:bg-row-hover',
+                active ? 'bg-hover font-medium' : 'bg-transparent',
+              ]}
+            >
+              <span class="min-w-0 truncate">{track.label}{#if track.detail}<span class="ml-1 text-[11px] text-dim">{track.detail}</span>{/if}</span>
+              {#if active}<Check size={13} class="shrink-0 text-fg" aria-hidden="true" />{/if}
+            </button>
+          {/each}
+        </div>
+      </Popover>
+    {/if}
+
+    {#if tracks && subTracks.length > 0 && !comparing}
+      <Popover label="Subtitles" side="top" align="end">
+        {#snippet icon()}
+          <span class={['inline-flex items-center', activeSubId !== null ? 'text-fg' : 'text-dim']}>
+            <Captions size={15} aria-hidden="true" />
+          </span>
+        {/snippet}
+        <div class="flex w-[210px] flex-col gap-0.5 font-sans text-[12px]">
+          <div class="px-2 py-1 text-[11px] font-semibold tracking-wider text-dim uppercase">Subtitles</div>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={activeSubId === null}
+            onclick={() => { tracks.selectSubtitle(null); onFeedback?.('Subtitles off'); }}
+            class={[
+              'vpe-focus-ring flex h-[26px] w-full cursor-pointer items-center justify-between rounded-btn border border-transparent px-2 text-left text-fg hover:bg-row-hover',
+              activeSubId === null ? 'bg-hover font-medium' : 'bg-transparent',
+            ]}
+          >
+            <span>Off</span>
+            {#if activeSubId === null}<Check size={13} class="shrink-0 text-fg" aria-hidden="true" />{/if}
+          </button>
+          {#each subTracks as track (track.id)}
+            {@const active = track.id === activeSubId}
+            <button
+              type="button"
+              role="radio"
+              aria-checked={active}
+              onclick={() => { tracks.selectSubtitle(track.id); onFeedback?.(`Subtitles: ${track.label}`); }}
+              class={[
+                'vpe-focus-ring flex h-[26px] w-full cursor-pointer items-center justify-between gap-2 rounded-btn border border-transparent px-2 text-left text-fg hover:bg-row-hover',
+                active ? 'bg-hover font-medium' : 'bg-transparent',
+              ]}
+            >
+              <span class="min-w-0 truncate">{track.label}{#if track.detail}<span class="ml-1 text-[11px] text-dim">{track.detail}</span>{/if}</span>
+              {#if active}<Check size={13} class="shrink-0 text-fg" aria-hidden="true" />{/if}
+            </button>
+          {/each}
+          <div class="my-1 h-px bg-sep" role="separator"></div>
+          <div class="flex h-[26px] items-center justify-between px-2 text-[11px]">
+            <span class="text-dim">Delay</span>
+            <div class="flex items-center gap-1">
+              <IconButton size="xs" label="Earlier subtitles" onclick={() => tracks.adjustSubtitleDelay(-0.1)}>
+                <Minus size={11} />
+              </IconButton>
+              <span class="min-w-[4.5ch] text-center font-mono text-[11px] tabular-nums">{subDelay >= 0 ? `+${subDelay.toFixed(1)}` : subDelay.toFixed(1)}s</span>
+              <IconButton size="xs" label="Later subtitles" onclick={() => tracks.adjustSubtitleDelay(0.1)}>
+                <Plus size={11} />
+              </IconButton>
+            </div>
+          </div>
+          {#if tracks.loadSubtitleFile}
+            <button
+              type="button"
+              onclick={() => tracks.loadSubtitleFile?.()}
+              class="vpe-focus-ring flex h-[26px] w-full cursor-pointer items-center rounded-btn border border-transparent bg-transparent px-2 text-left text-[11px] text-dim hover:bg-row-hover hover:text-fg"
+            >
+              Load subtitle file…
+            </button>
+          {/if}
+        </div>
+      </Popover>
+    {/if}
 
     {#if showSpeed}
-      <span class="relative inline-flex shrink-0 items-center" onwheel={onSpeedWheel}>
+      <span data-opt="speed" class="relative inline-flex shrink-0 items-center" onwheel={onSpeedWheel}>
         <Popover label="Playback speed" side="top" align="end">
           {#snippet icon()}<span class="font-mono text-[11px] tabular-nums">{rateText}</span>{/snippet}
-          <div class="flex w-[216px] flex-col gap-2 font-sans text-[11px]">
+          <div class="flex w-[216px] flex-col gap-2 font-sans text-[12px]">
             <div class="flex items-center justify-between">
               <span class="font-medium text-fg">Speed · <span class="font-mono tabular-nums">{rateText}</span></span>
-              {#if onToggleSpeedPin}
-                <button
-                  type="button"
-                  aria-pressed={speedPinned}
-                  onclick={onToggleSpeedPin}
-                  class={[
-                    'vpe-focus-ring inline-flex h-[20px] cursor-pointer items-center gap-1 rounded-btn border px-1.5 font-sans text-[10px]',
-                    speedPinned ? 'border-focus bg-hover text-fg' : 'border-bd-subtle bg-transparent text-dim hover:bg-hover hover:text-fg',
-                  ]}
-                >
-                  <Pin size={10} aria-hidden="true" />
-                  <span>{speedPinned ? 'Pinned' : 'Pin to bar'}</span>
-                </button>
-              {/if}
             </div>
             <div class="grid grid-cols-4 gap-1">
               {#each RATES as rate (rate)}
@@ -259,7 +424,7 @@
                   aria-pressed={t.rate === rate}
                   onclick={() => setRate(rate)}
                   class={[
-                    'vpe-focus-ring h-[22px] cursor-pointer rounded-btn border font-mono text-[10.5px] tabular-nums',
+                    'vpe-focus-ring h-[24px] cursor-pointer rounded-btn border font-mono text-[11px] tabular-nums',
                     t.rate === rate ? 'border-bd-active bg-hover font-semibold text-fg' : 'border-bd-subtle bg-fill-subtle text-fg hover:bg-hover',
                   ]}
                 >
@@ -295,13 +460,17 @@
       </span>
     {/if}
 
-    {#if comparing}
-      <ComparePopover {session} />
-    {:else if canCompare}
-      <IconButton label="Compare" dot={adding} aria-pressed={adding}
-        onclick={() => { session.execute({ type: 'toggleCapture' }); onFeedback?.(adding ? 'Stopped adding' : 'Compare mode', 'Shift+D'); }}>
-        <Columns2 size={ICON_SIZE} />
-      </IconButton>
+    {#if transcodeLabel && onOpenTranscode}
+      <button
+        type="button"
+        data-transcode-chip
+        aria-label="Live transcode ({transcodeLabel})"
+        title="Live transcode active — click to adjust quality"
+        onclick={onOpenTranscode}
+        class="vpe-focus-ring inline-flex h-[30px] shrink-0 cursor-pointer items-center rounded-btn border border-transparent bg-transparent px-1.5 font-mono text-[11px] text-dim tabular-nums hover:bg-hover hover:text-fg"
+      >
+        {transcodeLabel}
+      </button>
     {/if}
 
     <IconButton label="Settings" pressed={settingsOpen}
@@ -309,11 +478,13 @@
       <Settings size={ICON_SIZE} />
     </IconButton>
 
-    {#if canFullscreen}
-      <IconButton label={fullscreen ? 'Exit fullscreen' : 'Fullscreen'} pressed={fullscreen}
-        onclick={() => { session.execute({ type: 'toggleFullscreen' }); onFeedback?.(fullscreen ? 'Exited fullscreen' : 'Fullscreen', 'F'); }}>
-        {#if fullscreen}<Minimize size={ICON_SIZE} />{:else}<Maximize size={ICON_SIZE} />{/if}
-      </IconButton>
+    {#if showFullscreen}
+      <span data-opt="full" class="inline-flex shrink-0">
+        <IconButton label={fullscreen ? 'Exit fullscreen' : 'Fullscreen'} pressed={fullscreen}
+          onclick={() => { session.execute({ type: 'toggleFullscreen' }); onFeedback?.(fullscreen ? 'Exited fullscreen' : 'Fullscreen', 'F'); }}>
+          {#if fullscreen}<Minimize size={ICON_SIZE} />{:else}<Maximize size={ICON_SIZE} />{/if}
+        </IconButton>
+      </span>
     {/if}
   </div>
 </div>
