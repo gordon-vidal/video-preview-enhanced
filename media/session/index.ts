@@ -11,7 +11,7 @@ export { PAGE_ROOT_TYPES, isPageRootType, pageRootMessageOf } from './VsCodePage
 export type { PageRootMessage, PageRootType, StreamQuality, StreamVariant, WireClip } from './VsCodePageWire';
 export type { HostRouteTargets } from './VsCodeHostRoute';
 export { PageMediaEngineAdapter } from './PageMediaEngineAdapter';
-export type { PageCommitKind, PagePlaybackIntent, PageEngineSink } from './PageMediaEngineAdapter';
+export type { PageCommitKind, PagePlaybackIntent, PageEngineSink, PageTranscodeSource } from './PageMediaEngineAdapter';
 export { PageSession, pageAudioOf, pageSchedulerOf } from './PageSession';
 export { decideEnd } from './EndPolicy';
 export { StartTarget, RESUME_AUTOPLAY_WAIT_MS } from './StartTarget';

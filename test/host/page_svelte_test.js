@@ -188,6 +188,22 @@ test('transcode controls post the legacy view\'s host messages and follow host p
   }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api } });
 });
 
+test('Live transcode is available on the VS Code page: the mode reaches the host', () => {
+  const svelte = fakeSvelteUi([]);
+  withPage(({ app, send, posted }) => {
+    send({ type: 'open' });
+    const session = app.playerSession;
+    assert.equal(session.capabilities.liveTranscode, true);
+    assert.equal(session.chrome.value.available.transcode, true, 'the ⚙ panel shows its Live transcode rows');
+    session.execute({ type: 'setTranscodeMode', mode: 'always' });
+    assert.deepEqual(sentOf(posted, 'transcodePref').at(-1), { type: 'transcodePref', mode: 'always' });
+    assert.equal(session.chrome.value.transcode, 'always');
+    session.execute({ type: 'setTranscodeMode', mode: 'off' });
+    assert.deepEqual(sentOf(posted, 'transcodePref').at(-1), { type: 'transcodePref', mode: 'off' });
+    assert.equal(session.chrome.value.transcode, 'off');
+  }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api } });
+});
+
 test('Inspect rows follow the inspection keys; Quick Actions run the view\'s frame actions', () => {
   const svelte = fakeSvelteUi([]);
   withPage(({ doc, send, posted }) => {

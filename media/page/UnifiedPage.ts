@@ -263,6 +263,17 @@ export class UnifiedPage implements UnifiedApp {
     this.playerSession = new Session.PageSession({
       host: new Session.VsCodeHostAdapter({ port: host, ready: 'page', capabilities: { maxVideos: Session.MAX_VIDEOS_LIMIT } }),
       audio: Session.pageAudioOf(this.engine), scheduler: Session.pageSchedulerOf(win || G),
+      transcode: {
+        status: (clipId: string) => {
+          const read = this.engine['transcodeInfo'];
+          const info = typeof read === 'function'
+            ? read(clipId) as { lossy?: boolean; transcode?: { h?: unknown } | null } | null : null;
+          if (!info) return null;
+          const height = Number(info.transcode?.h) || null;
+          return { active: true, lossy: !!info.lossy, height };
+        },
+        setResolution: (clipId: string, height: number) => host.post({ type: 'transcodeResolution', clipId, height }),
+      },
     });
     undo.add(() => this.playerSession.dispose());
     const savedPage = platform.state.load();
