@@ -18,6 +18,13 @@ export interface ClipSurfacePort {
   readonly clock: ReadonlySignal<PlaybackClockSnapshot>;
   /** null when the clip changed or the mount ended during the read. */
   readPixels(clipId: ClipId): Promise<ImageData | null>;
+  /**
+   * Paints the clip's picture at `seconds` into the seek preview, now or once it is decoded; false when there is
+   * none to wait for. A later call or leavePreview() drops a paint still due.
+   */
+  drawPreview?(target: HTMLCanvasElement, clipId: ClipId, seconds: number): boolean;
+  /** The seek preview closed; `immediate`: also stop what the decoder fetches for it. */
+  leavePreview?(immediate: boolean): void;
 }
 
 /** What the composition root lends a view: no host messages, no webview API, no window globals. */

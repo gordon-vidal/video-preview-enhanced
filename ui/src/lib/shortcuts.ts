@@ -26,6 +26,28 @@ export interface ShortcutOptions {
   readonly jump?: ShortcutJumps;
 }
 
+/**
+ * The key a bar toast, a tooltip or the sheet names for an action. Chords join with `+`, so a label never holds
+ * the `+` key itself. One map keeps the three from drifting.
+ */
+export const SHORTCUT_LABELS = {
+  playPause: 'Space',
+  stepBack: ',',
+  stepForward: '.',
+  loop: 'R',
+  mute: 'M',
+  fullscreen: 'F',
+  swapSides: 'X',
+  compare: 'Shift+D',
+  previousVideo: 'Shift+P',
+  nextVideo: 'Shift+N',
+  shortcuts: '?',
+} as const;
+
+export type ShortcutAction = keyof typeof SHORTCUT_LABELS;
+
+const chord = (action: ShortcutAction): readonly string[] => SHORTCUT_LABELS[action].split('+');
+
 export const DEFAULT_JUMPS: ShortcutJumps = { arrow: 5, shift: 1, ctrl: 'frame' };
 
 export const isMacPlatform = (): boolean =>
@@ -40,7 +62,7 @@ export function shortcutGroups({ compare, mac, jump = DEFAULT_JUMPS }: ShortcutO
     {
       title: 'Playback',
       rows: [
-        row(`Play / pause${all}`, ['Space'], ['K']),
+        row(`Play / pause${all}`, chord('playPause'), ['K']),
         row('Back / forward 10 s', ['J'], ['L']),
         row(`Back / forward ${navName(jump.arrow)}`, ['←'], ['→']),
         row(`Back / forward ${navName(jump.shift)}`, ['Shift', '←'], ['Shift', '→']),
@@ -49,14 +71,14 @@ export function shortcutGroups({ compare, mac, jump = DEFAULT_JUMPS }: ShortcutO
         ...(compare ? [] : [row('Jump to 0–90 %', ['0'], ['9'])]),
         row(`Speed −/+ ${SPEED_STEP}`, ['Shift', '<'], ['Shift', '>']),
         row('Volume ±5 %', ['↑'], ['↓']),
-        row('Mute', ['M']),
-        row('Loop', ['R']),
+        row('Mute', chord('mute')),
+        row('Loop', chord('loop')),
       ],
     },
     {
       title: 'Frame & A–B',
       rows: [
-        row(compare ? 'Previous / next frame (all videos)' : 'Previous / next frame', [','], ['.']),
+        row(compare ? 'Previous / next frame (all videos)' : 'Previous / next frame', chord('stepBack'), chord('stepForward')),
         ...(compare ? [] : [row('Previous / next keyframe', ['{'], ['}'])]),
         row('A–B range start / end', ['A'], ['B']),
         ...(compare ? [] : [
@@ -71,16 +93,16 @@ export function shortcutGroups({ compare, mac, jump = DEFAULT_JUMPS }: ShortcutO
       rows: compare
         ? [
           row('Nudge the video under the pointer', ['−'], ['+']),
-          row('Swap sides (2 videos)', ['X']),
-          row('Add videos by clicking them in the Explorer', ['Shift', 'D']),
+          row('Swap sides (2 videos)', chord('swapSides')),
+          row('Add videos by clicking them in the Explorer', chord('compare')),
           row('Copy the view', [mod, 'C']),
         ]
-        : [row('Compare with the next video clicked in the Explorer', ['Shift', 'D'])],
+        : [row('Compare with the next video clicked in the Explorer', chord('compare'))],
     },
     {
       title: 'View & Tools',
       rows: [
-        row('Fullscreen', ['F']),
+        row('Fullscreen', chord('fullscreen')),
         row(compare ? 'Picture size (all videos)' : 'Picture size: Fit, Fill, Stretch, 100 %', ['Z']),
         ...(compare ? [] : [
           row('Save the frame as PNG', ['S']),
@@ -89,7 +111,7 @@ export function shortcutGroups({ compare, mac, jump = DEFAULT_JUMPS }: ShortcutO
           row('Scopes', ['W']),
         ]),
         row(compare ? 'About these videos' : 'About this video', ['I']),
-        row('This list', ['?']),
+        row('This list', chord('shortcuts')),
         row('Close', ['Esc']),
       ],
     },

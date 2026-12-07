@@ -9,6 +9,7 @@
 - **Live transcode Always means always:** with `videoPreviewEnhanced.transcode` set to `always`, 8-bit H.264 and VP8 videos are now transcoded too, locally and over a remote link (they played the original before, so Always did nothing for them). Switching to Always while they are open reloads them transcoded.
 - **Compare with Live transcode:** the Live chip and ⚙ › Live transcode › Resolution show whenever any video in Compare is transcoded, not only when the clock video is, and a resolution picked there applies to every transcoded video. Only the video you hear streams sound; the others no longer spend the link and the processor on sound nobody hears, and choosing another video to hear starts its sound where the picture is.
 - **Smoother sound and rebuffering:** sound starting mid-chunk, after a seek or a pause fades in and out over a few milliseconds instead of clicking, and a Live transcode stream that runs dry now waits until about 0.4 s of picture is back (at most 2.5 s) instead of starting on the first frame and stalling again. In Compare, the heard video's sound now pauses with the clock video while it waits for its picture, and stays in step afterwards.
+- **Loading ring:** the spinning ring after a seek or step now always goes away once the picture shows; it could keep spinning on a paused video until the next click or key.
 
 ## 0.14.2 (2026-12-07)
 

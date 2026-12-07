@@ -30,6 +30,12 @@ export function languageName(code: string | null | undefined, uiLocale: string):
   }
 }
 
+/** The bar's badge for a track language: "EN" for eng / en / en-US; empty when unknown. */
+export function languageBadge(code: string | null | undefined): string {
+  if (!code || code === 'und') return '';
+  return (short(code).split(/[-_]/)[0] ?? '').toUpperCase();
+}
+
 export function matchesUiLanguage(code: string | null | undefined, uiLocale: string): boolean {
   if (!code) return false;
   return short(code).slice(0, 2) === (uiLocale || 'en').slice(0, 2).toLowerCase();

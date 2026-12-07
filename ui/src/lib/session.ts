@@ -13,6 +13,7 @@ export type {
   PictureMode,
   PlatformCapabilities,
   RailLayout,
+  SavedPage,
   SessionCommand,
   TileOffset,
   TileSizeReport,
@@ -20,5 +21,6 @@ export type {
   TranscodeMode,
   TransportView,
 } from '../../../media/session/contracts';
-export type { FolderRailRow, FolderRailState } from '../../../media/session/FolderRail';
+export type { FolderHoverCard, FolderRailRow, FolderRailState } from '../../../media/session/FolderRail';
+export type { ShownButton, ShownNotice } from '../../../media/session/NoticeCenter';
 export type { SubtitleBackground, SubtitleLook } from '../../../media/session/subtitles/SubtitleSettings';

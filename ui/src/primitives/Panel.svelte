@@ -1,7 +1,6 @@
 <script lang="ts">
   import X from '@lucide/svelte/icons/x';
   import type { Snippet } from 'svelte';
-  import { ICON_SIZE } from '../lib/icons';
   import { ARROW_KEYS, EDGE_KEYS, PAGE_KEYS, claimEscape, keepKeysLocal } from '../lib/keys';
   import IconButton from './IconButton.svelte';
 
@@ -42,14 +41,14 @@
     data-vpe-panel
     onkeydown={keepPanelKeys}
     class={[
-      'vpe-card absolute top-2 right-2 z-[7] box-border flex max-h-[calc(100%-16px)] max-w-[calc(100%-16px)] flex-col',
-      'gap-2 overflow-x-hidden overflow-y-auto overscroll-contain p-3 font-sans text-[13px] outline-none',
+      'vpe-card absolute right-2 bottom-2 z-panel box-border flex max-h-[calc(100%-16px)] max-w-[calc(100%-16px)] flex-col',
+      'gap-1.5 overflow-x-hidden overflow-y-auto overscroll-contain p-2.5 font-sans text-[12px] outline-none',
       className,
     ]}
   >
-    <header class="flex min-w-0 shrink-0 items-center justify-between gap-2">
-      <h2 class="m-0 truncate text-[14px] font-normal">{label}</h2>
-      <IconButton label="Close" onclick={onClose}><X size={ICON_SIZE} /></IconButton>
+    <header class="flex min-w-0 shrink-0 items-center justify-between gap-2 border-b border-sep pb-1">
+      <h2 class="m-0 truncate text-[13px] font-medium">{label}</h2>
+      <IconButton label="Close" class="h-[24px] min-w-[24px] px-0" onclick={onClose}><X size={14} /></IconButton>
     </header>
     {@render children()}
   </div>

@@ -1,6 +1,6 @@
 import { BitmapCueIndex, type BitmapPacket } from './BitmapCueIndex';
 import { CueIndex } from './CueIndex';
-import { channelLabel, languageName, matchesUiLanguage } from './language';
+import { channelLabel, languageBadge, languageName, matchesUiLanguage } from './language';
 import { embeddedCue, parse, type EmbeddedTextPacket } from './parse';
 
 export type TrackKey = string;
@@ -85,6 +85,8 @@ export interface SubtitleTrackView extends TrackLabel {
   readonly key: TrackKey;
   readonly kind: SubtitleKind;
   readonly source: SubtitleSource;
+  /** The bar's language badge ("EN"); absent when the language is unknown. */
+  readonly short?: string;
 }
 
 export type AddFileResult = { readonly ok: true; readonly key: TrackKey } | { readonly ok: false; readonly reason: 'unreadable' | 'empty' };
@@ -127,6 +129,11 @@ function fileLabel(f: SubtitleFileInput, uiLocale: string): TrackLabel {
   const main = lang || (f.exact ? 'Subtitles' : '');
   return main ? { main: tagged(main), detail: f.name } : { main: f.name, detail: '' };
 }
+
+const badge = (lang: string | undefined): { short?: string } => {
+  const short = languageBadge(lang);
+  return short ? { short } : {};
+};
 
 const isBitmapStream = (t: StreamInfo): boolean => t.kind === 'bitmap';
 
@@ -187,10 +194,10 @@ export class TrackCatalog {
     return [
       ...this.streams.map((t, i): SubtitleTrackView => ({
         key: this.streamKey(t.id), ...subtitleStreamLabel(t, i, this.uiLocale),
-        kind: isBitmapStream(t) ? 'bitmap' : 'text', source: 'embedded',
+        kind: isBitmapStream(t) ? 'bitmap' : 'text', source: 'embedded', ...badge(t.lang),
       })),
       ...[...this.files.values()].map((f): SubtitleTrackView => ({
-        key: f.key, ...fileLabel(f.input, this.uiLocale), kind: 'text', source: f.input.stream ? 'stream' : 'file',
+        key: f.key, ...fileLabel(f.input, this.uiLocale), kind: 'text', source: f.input.stream ? 'stream' : 'file', ...badge(f.input.lang),
       })),
     ];
   }

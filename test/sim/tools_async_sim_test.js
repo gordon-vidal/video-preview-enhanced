@@ -177,3 +177,25 @@ test('X-ray: each mount gives back its strip and its seek-bar listener', async (
     assert.ok(!page.doc.body.classList.contains('xray'));
   } finally { page.dispose(); }
 });
+
+test('X-ray in parts: it draws into the lent strip, adds nothing to the page and hears no keys', async () => {
+  const page = createPage({ clips: [A], tiles: ['A'], bootEnv: tools });
+  try {
+    page.open().settle();
+    const strip = page.doc.createElement('div');
+    const parts = { canvas: page.doc.createElement('canvas'), legend: page.doc.createElement('div'), tip: page.doc.createElement('div'), hoverTarget: strip };
+    const keysBefore = page.doc._listeners?.get('keydown')?.length ?? 0;
+    const chapters = [];
+    const xr = realXray(page)({
+      parts, keys: false, getPlayer: () => null, fmtTime: String, toast: () => {}, log: () => {}, onChapters: (l) => chapters.push(l),
+    });
+    xr.toggle(true);
+    await flush();
+    assert.equal(page.doc.querySelectorAll('#xray, #xrayChapters').length, 0, 'no strip or chapter row of its own');
+    assert.ok(!page.doc.body.classList.contains('xray'), 'no body class: the Svelte bar lays the strip out');
+    assert.equal(page.doc._listeners?.get('keydown')?.length ?? 0, keysBefore, 'no keydown listener');
+    assert.ok((strip._listeners.get('mousemove')?.length ?? 0) + (strip._listeners.get('pointermove')?.length ?? 0) > 0, 'it hovers the lent strip');
+    xr.dispose();
+    assert.equal((strip._listeners.get('mousemove')?.length ?? 0) + (strip._listeners.get('pointermove')?.length ?? 0), 0, 'dispose ends its listeners');
+  } finally { page.dispose(); }
+});

@@ -1,3 +1,4 @@
+import { signal } from '@preact/signals-core';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
@@ -125,6 +126,57 @@ describe('NoticeBanner', () => {
     } finally {
       document.body.removeEventListener('click', stage);
     }
+  });
+});
+
+describe('NoticeBanner page notices', () => {
+  const FULLSCREEN = {
+    kind: 'fullscreen',
+    text: 'Theater hides tabs and the status bar in all VS Code windows.',
+    action: { label: 'Enter fullscreen', title: 'Enter fullscreen and remember this choice' },
+    settings: { label: 'Once', title: 'Enter fullscreen this time' },
+    hide: null,
+  };
+
+  function pageSource(initial: typeof FULLSCREEN | null) {
+    const current = signal<typeof FULLSCREEN | null>(initial);
+    const pressed: string[] = [];
+    let closed = 0;
+    return {
+      current,
+      pressed,
+      closes: () => closed,
+      press: (b: { label: string }) => { pressed.push(b.label); current.value = null; },
+      closeByUser: () => { closed += 1; current.value = null; return true; },
+    };
+  }
+
+  it('shows the page notice above the session one: main action filled, Once outlined, titles kept', async () => {
+    const page = pageSource(FULLSCREEN);
+    const session = fakeSession({ notices: [NOTICE] });
+    const screen = await render(NoticeBanner, { session, page });
+    const cards = [...screen.container.ownerDocument.querySelectorAll<HTMLElement>('[data-notice]')];
+    expect(cards.map((c) => c.dataset['notice'])).toEqual(['page:fullscreen', 'ffmpeg']);
+    const main = screen.getByRole('button', { name: 'Enter fullscreen' });
+    await expect.element(main).toHaveAttribute('data-variant', 'primary');
+    await expect.element(main).toHaveAttribute('title', 'Enter fullscreen and remember this choice');
+    await expect.element(screen.getByRole('button', { name: 'Once' })).toHaveAttribute('data-variant', 'secondary');
+    await screen.getByRole('button', { name: 'Once' }).click();
+    expect(page.pressed).toEqual(['Once']);
+    await expect.poll(() => document.querySelector('[data-notice="page:fullscreen"]')).toBeNull();
+    expect(session.commands).toEqual([]);
+  });
+
+  it('closes the page notice with ×, its own answer, and follows the source as it changes', async () => {
+    const page = pageSource(null);
+    const session = fakeSession({});
+    const screen = await render(NoticeBanner, { session, page });
+    expect(document.querySelector('[data-notice]')).toBeNull();
+    page.current.value = FULLSCREEN;
+    await tick();
+    await screen.getByRole('button', { name: 'Dismiss' }).click();
+    expect(page.closes()).toBe(1);
+    await expect.poll(() => document.querySelector('[data-notice]')).toBeNull();
   });
 });
 

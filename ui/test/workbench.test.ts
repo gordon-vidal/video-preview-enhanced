@@ -50,12 +50,11 @@ describe('Workbench', () => {
     const stage = () => screen.container.querySelector<HTMLElement>('[data-stage]')!;
     await screen.getByRole('navigation', { name: 'Scenarios' }).getByRole('button', { name: '3-up Grid', exact: true }).click();
     await screen.getByRole('button', { name: 'Remove A from compare' }).click();
-    await screen.getByRole('button', { name: /^Confirm remove .* from Compare$/ }).click();
     await expect.poll(() => stage().querySelectorAll('[data-tile]').length).toBe(2);
-    expect(stage().querySelectorAll('[role="img"][aria-label="A sets the clock"]')).toHaveLength(1);
-    expect(stage().querySelectorAll('[role="img"][aria-label="Sound from A"]')).toHaveLength(1);
+    expect(stage().querySelectorAll('[data-tile-primary]')).toHaveLength(1);
+    expect(stage().querySelectorAll('button[aria-label="Mute A"][aria-pressed="true"]')).toHaveLength(1);
     await screen.getByRole('button', { name: 'Compare options' }).click();
-    await page.getByRole('button', { name: 'Exit compare' }).click();
+    await screen.getByRole('button', { name: 'Exit compare' }).click();
     await expect.poll(() => stage().dataset['stage']).toBe('single');
     expect(stage().querySelectorAll('[data-tile]')).toHaveLength(1);
     screen.unmount();

@@ -117,6 +117,29 @@ test('clips: the session opens and closes what it shows', () => {
   assert.deepStrictEqual(engine.clips(), []);
 });
 
+test('live transcode: the session offers it on a desktop host and the engine reads the page\'s streams', () => {
+  const posted = [];
+  const engine = new PageMediaEngineAdapter({
+    setAudioRouting: () => {}, planChanged: () => {},
+    transcode: {
+      status: (id) => (id === 'a' ? { active: true, lossy: true, height: 1080 } : null),
+      setResolution: (id, height) => posted.push([id, height]),
+    },
+  });
+  const host = new FakePlatformHost();
+  const s = new SessionController({ engine, host, scheduler: createVirtualClock() });
+  assert.strictEqual(s.chrome.value.available.transcode, true);
+  s.execute({ type: 'setTranscodeMode', mode: 'always' });
+  assert.deepStrictEqual(host.sentOf('transcodePref').pop(), { type: 'transcodePref', mode: 'always' });
+  assert.deepStrictEqual(engine.transcode.status('a'), { active: true, lossy: true, height: 1080 });
+  assert.strictEqual(engine.transcode.status('b'), null);
+  engine.transcode.setResolution('a', 720);
+  assert.deepStrictEqual(posted, [['a', 720]]);
+  const bare = new PageMediaEngineAdapter({ setAudioRouting: () => {}, planChanged: () => {} });
+  assert.strictEqual(bare.transcode.status('a'), null, 'without a source no clip plays a stream');
+  s.dispose();
+});
+
 // ---- PageSession: built by the composition root, lent to one view at a time ----
 
 function pageSession() {

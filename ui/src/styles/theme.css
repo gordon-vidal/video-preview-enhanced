@@ -30,6 +30,24 @@
   --radius-btn: var(--vpe-btn-radius);
   --shadow-high: var(--vpe-shadow-high);
   --shadow-low: var(--vpe-shadow-low);
+  --z-index-stage-layer: var(--vpe-z-stage-layer);
+  --z-index-divider: var(--vpe-z-divider);
+  --z-index-tile-chrome: var(--vpe-z-tile-chrome);
+  --z-index-drop-target: var(--vpe-z-drop-target);
+  --z-index-lifecycle: var(--vpe-z-lifecycle);
+  --z-index-rail-tab: var(--vpe-z-rail-tab);
+  --z-index-panel: var(--vpe-z-panel);
+  --z-index-inspect: var(--vpe-z-inspect);
+  --z-index-seek-preview: var(--vpe-z-seek-preview);
+  --z-index-messages: var(--vpe-z-messages);
+  --z-index-modal: var(--vpe-z-modal);
+  --z-index-rail-scrim: var(--vpe-z-rail-scrim);
+  --z-index-rail: var(--vpe-z-rail);
+  --z-index-context-menu: var(--vpe-z-context-menu);
+  --z-index-reflow-ghost: var(--vpe-z-reflow-ghost);
+  --z-index-reflow-target: var(--vpe-z-reflow-target);
+  --z-index-palette: var(--vpe-z-palette);
+  --z-index-drag-ghost: var(--vpe-z-drag-ghost);
 }
 
 /* Same derived card tokens as :root in media/player.css; re-declared per theme class for the same var() reason. */
@@ -51,6 +69,26 @@
   --vpe-panel-fg: var(--vpe-menu-fg, var(--vpe-fg));
   --vpe-panel-border: var(--vpe-menu-border, var(--vpe-widget-border, var(--vpe-bd-subtle)));
   --vpe-sep: var(--vpe-menu-sep, var(--vpe-divider, rgba(128, 128, 128, 0.35)));
+
+  /* Stacking inside one player, bottom to top; each token holds the number its layer had, so a move is value-neutral. */
+  --vpe-z-stage-layer: 1; /* a Split Wipe's B picture over A */
+  --vpe-z-divider: 2; /* the wipe handle, the bar's own raised controls */
+  --vpe-z-tile-chrome: 3; /* a tile's pill, actions and an A–B pin */
+  --vpe-z-drop-target: 4; /* the highlight a dragged tile lands on */
+  --vpe-z-lifecycle: 5; /* the loading / error card */
+  --vpe-z-rail-tab: 6; /* the Folder Rail's edge tab while the rail is closed */
+  --vpe-z-panel: 7; /* a docked panel: Settings, Compare */
+  --vpe-z-inspect: 8; /* the scopes and stats cards, the pixel read-out */
+  --vpe-z-seek-preview: 10; /* the hover thumbnail above the seek bar */
+  --vpe-z-messages: 12; /* the floating bar and the notice / toast stack */
+  --vpe-z-modal: 13; /* a modal sheet with its dimmer */
+  --vpe-z-rail-scrim: 14; /* the click-away layer behind an overlay rail */
+  --vpe-z-rail: 15; /* the Folder Rail drawn over the stage */
+  --vpe-z-context-menu: 20; /* a right-click menu */
+  --vpe-z-reflow-ghost: 24; /* the outline of where a dragged tile settles */
+  --vpe-z-reflow-target: 25; /* the highlight where a dragged tile will settle */
+  --vpe-z-palette: 26; /* the quick-actions palette; also the seek bar's own menu */
+  --vpe-z-drag-ghost: 40; /* the tile held under the pointer */
 }
 
 @utility vpe-card {

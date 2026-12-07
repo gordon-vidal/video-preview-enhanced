@@ -5,6 +5,9 @@ import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { DesktopInputAdapter } from '../../media/ui/DesktopInputAdapter';
 import { formatClock, formatTimecode } from '../src/lib/clock';
+import type { SubtitleBackground, SubtitleLook } from '../src/lib/session';
+import { SUB_SIZE_MAX, SUB_SIZE_MIN, SUB_SIZE_STEP, type SubtitleControls } from '../src/lib/subtitles';
+import type { TrackControls, TracksState } from '../src/lib/tracks';
 import { clockAt, fakeSession, type FakeOptions } from './fixtures/fakeSession';
 import PlayerBarHarness from './fixtures/PlayerBarHarness.svelte';
 
@@ -23,7 +26,7 @@ const STATES: readonly [string, FakeOptions][] = [
   ['2-up Compare while Adding', { tiles: 2, capture: true }],
 ];
 
-async function mount(options: FakeOptions, width: 480 | 720 | 1100 = 480, theme?: string) {
+async function mount(options: FakeOptions, width: 320 | 480 | 720 | 1100 = 480, theme?: string) {
   const session = fakeSession(options);
   const clock = signal(clockAt(2.5));
   const screen = await render(PlayerBarHarness, { session, clock, width, theme });
@@ -66,9 +69,9 @@ describe('PlayerBar', () => {
 
   it.each(STATES)('every bar button and chip is 30px high (%s)', async (_, options) => {
     const { row } = await mount(options);
-    const buttons = [...row.querySelectorAll('button')];
-    const shared = ['Play', 'Previous frame', 'Next frame', 'Volume', 'Playback speed', 'Settings'];
-    const modes = options.tiles === 2 ? ['Compare options', 'Add videos'] : ['Compare'];
+    const buttons = [...row.querySelectorAll('button:not([data-step-badge])')];
+    const shared = ['Previous frame', 'Play', 'Next frame', 'Time display (click to cycle format)', 'Playback speed', 'Settings', 'Fullscreen'];
+    const modes = options.tiles === 2 ? ['Volume', 'Compare options'] : ['Mute'];
     expect(buttons.map((b) => b.getAttribute('aria-label')).sort()).toEqual([...shared, ...modes].sort());
     for (const button of buttons) expect(button.getBoundingClientRect().height).toBe(30);
   });
@@ -132,7 +135,6 @@ describe('PlayerBar', () => {
       await expect.element(chip).toHaveFocus();
       expect(dispatched).toEqual([]);
       expect(session.chrome.value.capture).toBe(true);
-      await expect.element(screen.getByRole('button', { name: 'Add videos' })).toHaveAttribute('aria-pressed', 'true');
     } finally {
       adapter.dispose();
     }
@@ -157,12 +159,12 @@ describe('PlayerBar', () => {
       dispatch: (command) => { dispatched.push(command.action); return true; },
       onUnhandledEscape: () => {},
     });
-    const { screen } = await mount({ tiles: 1 });
+    const { screen } = await mount({ tiles: 1 }, 720);
     try {
       await screen.getByRole('button', { name: 'Playback speed' }).click();
-      await expect.element(page.getByRole('menu')).toBeVisible();
+      await expect.element(page.getByRole('dialog', { name: 'Playback speed' })).toBeVisible();
       await userEvent.keyboard('{Escape}');
-      await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
+      await expect.element(page.getByRole('dialog', { name: 'Playback speed' })).not.toBeInTheDocument();
       expect(dispatched).toEqual([]);
     } finally {
       adapter.dispose();
@@ -200,33 +202,18 @@ describe('PlayerBar', () => {
     await expect.element(page.getByRole('dialog', { name: 'Compare options' })).not.toBeInTheDocument();
   });
 
-  it('shows Adding as a monochrome + with a 7px focus-colour dot', async () => {
-    const { session, screen } = await mount({ tiles: 2, capture: true });
-    const add = screen.getByRole('button', { name: 'Add videos' });
-    const dot = add.element().querySelector<HTMLElement>('[data-dot]');
-    expect(dot).not.toBeNull();
-    const dotBox = dot!.getBoundingClientRect();
-    expect([dotBox.width, dotBox.height]).toEqual([7, 7]);
-    const focus = getComputedStyle(screen.getByTestId('focus-probe').element()).backgroundColor;
-    const blue = getComputedStyle(screen.getByTestId('button-probe').element()).backgroundColor;
-    expect(focus).not.toBe('rgba(0, 0, 0, 0)');
-    expect(getComputedStyle(dot!).backgroundColor).toBe(focus);
-    const fill = getComputedStyle(add.element()).backgroundColor;
-    expect(fill).toBe('rgba(0, 0, 0, 0)');
-    expect(fill).not.toBe(blue);
-    await expect.element(add).toHaveAttribute('aria-pressed', 'true');
-
-    await add.click();
-    expect(session.commands).toContainEqual({ type: 'toggleCapture' });
-    await expect.poll(() => add.element().querySelector('[data-dot]')).toBeNull();
-    await expect.element(add).toHaveAttribute('aria-pressed', 'false');
+  it('keeps the Compare bar to one button in Compare mode (no separate Add button)', async () => {
+    const { screen } = await mount({ tiles: 2, capture: true });
+    await expect.element(screen.getByRole('button', { name: 'Compare options' })).toBeVisible();
+    expect(screen.container.querySelector('[aria-label="Add videos"]')).toBeNull();
   });
 
-  it('marks the single-clip Compare button pressed while Adding', async () => {
-    const { screen } = await mount({ tiles: 1, capture: true });
-    const compare = screen.getByRole('button', { name: 'Compare', exact: true });
-    await expect.element(compare).toHaveAttribute('aria-pressed', 'true');
-    expect(compare.element().querySelector('[data-dot]')).not.toBeNull();
+  it('hides Compare on the bar for a single clip and shows a single contextual Compare chip when comparing', async () => {
+    const single = await mount({ tiles: 1, capture: true });
+    expect(single.screen.container.querySelector('[aria-label^="Compare"]')).toBeNull();
+    await single.screen.unmount();
+    const compare = await mount({ tiles: 2, capture: true });
+    await expect.element(compare.screen.getByRole('button', { name: 'Compare options' })).toBeVisible();
   });
 
   it('has no Compare control when the platform plays one video', async () => {
@@ -235,19 +222,109 @@ describe('PlayerBar', () => {
     expect(screen.container.querySelector('[aria-label="Add videos"]')).toBeNull();
   });
 
-  it('offers every speed preset and sets the picked rate', async () => {
-    const { session, screen } = await mount({ tiles: 1 });
-    await screen.getByRole('button', { name: 'Playback speed' }).click();
-    const rows = page.getByRole('menuitemcheckbox');
-    await expect.element(rows.first()).toBeVisible();
-    const labels = rows.elements().map((el) => el.textContent?.trim());
-    expect(labels).toEqual(['0.25×', '0.5×', '0.75×', '1×', '1.25×', '1.5×', '2×', '3×', '4×']);
-    await page.getByRole('menuitemcheckbox', { name: '3×' }).click();
-    expect(session.commands).toEqual([{ type: 'setRate', rate: 3 }]);
+  it('shows Speed at 1× when there is room (including 480px) and sheds it first when the bar is truly tight', async () => {
+    const wide = await mount({ tiles: 1 }, 480);
+    await expect.element(wide.screen.getByRole('button', { name: 'Playback speed' })).toHaveTextContent('1×');
+    expect(wide.screen.container.querySelector('[aria-label="Reset speed to 1×"]')).toBeNull();
+    await wide.screen.unmount();
+
+    const narrow = await mount({ tiles: 1 }, 320);
+    await expect.poll(() => narrow.screen.container.querySelector('[aria-label="Playback speed"]')).toBeNull();
+    narrow.session.apply({ type: 'setRate', rate: 1.5 });
+    await tick();
+    await expect.element(narrow.screen.getByRole('button', { name: 'Playback speed' })).toHaveTextContent('1.5×');
   });
 
-  it('sets the volume and mutes from the volume popover', async () => {
-    const { session, screen } = await mount({ tiles: 1 });
+  it('sheds Speed in Compare when truly tight (320px) and keeps it when there is room (480px, 720px, 1100px)', async () => {
+    const cramped = await mount({ tiles: 2 }, 320);
+    await expect.poll(() => cramped.screen.container.querySelector('[aria-label="Playback speed"]')).toBeNull();
+    await cramped.screen.unmount();
+    const tight = await mount({ tiles: 2 }, 480);
+    await expect.element(tight.screen.getByRole('button', { name: 'Playback speed' })).toBeVisible();
+    await tight.screen.unmount();
+    const roomy = await mount({ tiles: 2 }, 1100);
+    await expect.element(roomy.screen.getByRole('button', { name: 'Playback speed' })).toBeVisible();
+  });
+
+  it('offers four presets plus fine − / + steps and sets the picked rate', async () => {
+    const { session, screen } = await mount({ tiles: 1 }, 720);
+    await screen.getByRole('button', { name: 'Playback speed' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Playback speed' });
+    await expect.element(dialog).toBeVisible();
+    const presets = [...dialog.element().querySelectorAll('button[aria-pressed]')].map((b) => b.textContent?.trim());
+    expect(presets).toEqual(['0.5×', '1×', '1.5×', '2×']);
+    await dialog.getByRole('button', { name: '1.5×' }).click();
+    await dialog.getByRole('button', { name: 'Faster' }).click();
+    await dialog.getByRole('button', { name: 'Slower' }).click();
+    await dialog.getByRole('button', { name: 'Slower' }).click();
+    expect(session.commands).toEqual([
+      { type: 'setRate', rate: 1.5 }, { type: 'setRate', rate: 1.55 }, { type: 'setRate', rate: 1.5 },
+      { type: 'setRate', rate: 1.45 },
+    ]);
+    await expect.element(screen.getByRole('button', { name: 'Reset speed to 1×' })).toBeInTheDocument();
+  });
+
+  it('disables − at 0.25× and + at 4×', async () => {
+    const { session, screen } = await mount({ tiles: 1 }, 720);
+    session.apply({ type: 'setRate', rate: 0.25 });
+    await tick();
+    await screen.getByRole('button', { name: 'Playback speed' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Playback speed' });
+    await expect.element(dialog.getByRole('button', { name: 'Slower' })).toBeDisabled();
+    session.apply({ type: 'setRate', rate: 4 });
+    await expect.element(dialog.getByRole('button', { name: 'Faster' })).toBeDisabled();
+  });
+
+  it('prefixes the time with the clock letter in Compare without adding a standalone sync button to the bar', async () => {
+    const { screen } = await mount({ tiles: 2 }, 720);
+    expect(screen.container.querySelector('[aria-label="Edit sync offsets"]')).toBeNull();
+    const timecode = screen.container.querySelector('[data-timecode]')!;
+    expect(timecode.textContent?.replace(/\s+/g, ' ').trim()).toBe('A 0:02.50 / 0:10.00');
+  });
+
+  it('has no clock letter with one clip', async () => {
+    const { screen } = await mount({ tiles: 1 }, 720);
+    expect(screen.container.querySelector('[data-clock-letter]')).toBeNull();
+  });
+
+  it('cycles the Prev/Next step size from the hover badge and steps by it', async () => {
+    const { session, screen } = await mount({ tiles: 1 }, 720);
+    const badges = screen.container.querySelectorAll<HTMLButtonElement>('[data-step-badge]');
+    expect([...badges].map((b) => b.textContent?.trim())).toEqual(['1f', '1f']);
+    badges[0]!.click();
+    await tick();
+    expect([...badges].map((b) => b.textContent?.trim())).toEqual(['5f', '5f']);
+    await screen.getByRole('button', { name: 'Forward 5 frames' }).click();
+    badges[1]!.click();
+    await tick();
+    await screen.getByRole('button', { name: 'Back 1 second' }).click();
+    expect(session.commands).toEqual([{ type: 'step', frames: 5 }, { type: 'skip', seconds: -1 }]);
+  });
+
+  it('keeps the inline volume slider visible and has no bar sidebar toggle', async () => {
+    const { screen, row } = await mount({ tiles: 1 }, 1100);
+    const slider = row.querySelector<HTMLElement>('[data-vol-slider]')!;
+    expect(getComputedStyle(slider).opacity).toBe('1');
+    expect(slider.getBoundingClientRect().width).toBe(72);
+    expect(screen.container.querySelector('[aria-label="Show tools & folder"], [aria-label="Hide sidebar"]')).toBeNull();
+  });
+
+  it('changes the volume by 5% per wheel notch over the volume control', async () => {
+    const { session, row } = await mount({ tiles: 1 }, 1100);
+    const vol = row.querySelector<HTMLElement>('[data-vol-slider]')!.parentElement!;
+    const wheel = (deltaY: number) => {
+      const event = new WheelEvent('wheel', { deltaY, bubbles: true, cancelable: true });
+      vol.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(wheel(-100)).toBe(true);
+    expect(session.commands.at(-1)).toEqual({ type: 'setVolume', volume: 0.85 });
+    expect(wheel(100)).toBe(true);
+    expect(session.commands.at(-1)).toEqual({ type: 'setVolume', volume: 0.8 });
+  });
+
+  it('sets the volume and mutes from the volume popover when narrow', async () => {
+    const { session, screen } = await mount({ tiles: 1 }, 320);
     await screen.getByRole('button', { name: 'Volume' }).click();
     const level = page.getByRole('slider', { name: 'Volume level' });
     await expect.element(level).toHaveAttribute('aria-valuenow', '80');
@@ -260,7 +337,7 @@ describe('PlayerBar', () => {
   });
 
   it('names the volume action Enable sound while the browser blocks audio', async () => {
-    const { session, screen } = await mount({ tiles: 1, audioBlocked: true });
+    const { session, screen } = await mount({ tiles: 1, audioBlocked: true }, 320);
     await screen.getByRole('button', { name: 'Volume' }).click();
     const enable = page.getByRole('button', { name: 'Enable sound' });
     await expect.element(enable).toBeVisible();
@@ -274,10 +351,9 @@ describe('PlayerBar', () => {
     expect(session.commands).toEqual([{ type: 'togglePanel', panel: 'settings' }]);
   });
 
-  it('offers a single Compare button with one clip', async () => {
+  it('keeps Compare off the bar for a single clip', async () => {
     const { screen } = await mount({ tiles: 1 });
-    await expect.element(screen.getByRole('button', { name: 'Compare', exact: true })).toBeVisible();
-    expect(screen.container.querySelector('[aria-label="Compare options"]')).toBeNull();
+    expect(screen.container.querySelector('[aria-label^="Compare"]')).toBeNull();
     expect(screen.container.querySelector('[aria-label="Add videos"]')).toBeNull();
   });
 
@@ -437,5 +513,238 @@ describe('PlayerBar inside the player keyboard routing', () => {
     expect(dispatched).toEqual([]);
     expect(reachedDocument).toEqual([]);
     await expectMuteStillWorks();
+  });
+});
+
+function fakeTracks(extra: Partial<TracksState> = {}) {
+  const state = signal<TracksState>({
+    audio: [
+      { id: 0, label: 'Japanese', short: 'JA', detail: 'FLAC 2.0' },
+      { id: 1, label: 'English', short: 'EN', detail: 'AAC 5.1' },
+    ],
+    activeAudioId: 0,
+    subtitles: [
+      { id: 'en', label: 'English', short: 'EN' },
+      { id: 'ja', label: 'Japanese', short: 'JA' },
+      { id: 'x', label: 'Commentary' },
+    ],
+    activeSubtitleId: 'en',
+    subtitleDelaySec: 0,
+    ...extra,
+  });
+  const controls: TrackControls = {
+    state,
+    selectAudio(id) { state.value = { ...state.value, activeAudioId: id }; },
+    selectSubtitle(id) { state.value = { ...state.value, activeSubtitleId: id }; },
+    adjustSubtitleDelay() {},
+  };
+  return { controls, state };
+}
+
+function fakeSubtitles(sizePct = 100, background: SubtitleBackground = 'outline') {
+  const state = signal<SubtitleLook>({ sizePct, background });
+  const calls: unknown[][] = [];
+  const controls: SubtitleControls = {
+    state,
+    adjustSize(steps) {
+      calls.push(['adjustSize', steps]);
+      const sizePct = Math.max(SUB_SIZE_MIN, Math.min(SUB_SIZE_MAX, state.value.sizePct + steps * SUB_SIZE_STEP));
+      state.value = { ...state.value, sizePct };
+    },
+    setBackground(next) {
+      calls.push(['setBackground', next]);
+      state.value = { ...state.value, background: next };
+    },
+  };
+  return { controls, calls, state };
+}
+
+async function mountWith(
+  options: FakeOptions, width: 480 | 720 | 1100 = 720, extra: Partial<TracksState> = {}, subtitles?: SubtitleControls,
+) {
+  const session = fakeSession(options);
+  const clock = signal(clockAt(2.5));
+  const tracks = fakeTracks(extra);
+  const feedback: string[] = [];
+  const screen = await render(PlayerBarHarness, {
+    session, clock, width, tracks: tracks.controls, subtitles, onFeedback: (label: string) => { feedback.push(label); },
+  });
+  const row = screen.container.querySelector<HTMLElement>('[data-bar-row]')!;
+  return { session, screen, row, tracks, feedback };
+}
+
+const nextFrame = (): Promise<void> => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+
+describe('PlayerBar audio and subtitle buttons', () => {
+  beforeEach(async () => { await page.viewport(1200, 600); });
+  afterEach(async () => { await page.viewport(1024, 768); });
+
+  it('shows the AudioLines waveform with the active language tag', async () => {
+    const { screen, tracks } = await mountWith({ tiles: 1 });
+    const button = screen.getByRole('button', { name: 'Audio track' }).element();
+    expect(button.querySelector('svg.lucide-audio-lines')).not.toBeNull();
+    expect(button.querySelector('svg.lucide-languages')).toBeNull();
+    expect(button.querySelector('[data-track-tag]')?.textContent).toBe('JA');
+    expect(getComputedStyle(button.querySelector('[data-track-tag]')!).textTransform).toBe('uppercase');
+    tracks.controls.selectAudio(1);
+    await tick();
+    expect(button.querySelector('[data-track-tag]')?.textContent).toBe('EN');
+    expect(button.getBoundingClientRect().height).toBe(30);
+  });
+
+  it('shows the Captions icon with the active subtitle language, and no tag when off or unnamed', async () => {
+    const { screen, tracks } = await mountWith({ tiles: 1 });
+    const button = screen.getByRole('button', { name: 'Subtitles' }).element();
+    expect(button.querySelector('svg.lucide-captions')).not.toBeNull();
+    expect(button.querySelector('[data-cc-badge]')).toBeNull();
+    expect(button.querySelector('[data-track-tag]')?.textContent).toBe('EN');
+    expect(getComputedStyle(button.querySelector('[data-track-tag]')!).textTransform).toBe('uppercase');
+    const trigger = button.querySelector<HTMLElement>('[data-cc-trigger]')!;
+    const on = getComputedStyle(trigger).color;
+    tracks.controls.selectSubtitle('ja');
+    await tick();
+    expect(button.querySelector('[data-track-tag]')?.textContent).toBe('JA');
+    tracks.controls.selectSubtitle('x');
+    await tick();
+    expect(button.querySelector('[data-track-tag]')).toBeNull();
+    tracks.controls.selectSubtitle(null);
+    await tick();
+    expect(button.querySelector('[data-track-tag]')).toBeNull();
+    expect(getComputedStyle(trigger).color).not.toBe(on);
+    expect(button.getBoundingClientRect().height).toBe(30);
+  });
+
+  it('steps the subtitle size between 50% and 250% and picks the background in the Subtitles menu, under Delay', async () => {
+    const subs = fakeSubtitles(60, 'outline');
+    await mountWith({ tiles: 1 }, 720, {}, subs.controls);
+    await page.getByRole('button', { name: 'Subtitles' }).click();
+    const menu = page.getByRole('dialog', { name: 'Subtitles' });
+    await expect.element(menu).toBeVisible();
+    const smaller = menu.getByRole('button', { name: 'Smaller subtitles' });
+    const larger = menu.getByRole('button', { name: 'Larger subtitles' });
+    const readout = () => menu.element().querySelector('[data-subtitle-size]')?.textContent;
+    const delay = menu.getByRole('button', { name: 'Later subtitles' }).element();
+    expect(delay.compareDocumentPosition(smaller.element()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(readout()).toBe('60%');
+    await smaller.click();
+    expect(readout()).toBe('50%');
+    await expect.element(smaller).toBeDisabled();
+    await larger.click();
+    expect(readout()).toBe('60%');
+    await menu.getByRole('radio', { name: 'Box' }).click();
+    expect(subs.calls).toEqual([['adjustSize', -1], ['adjustSize', 1], ['setBackground', 'box']]);
+    subs.state.value = { sizePct: 250, background: 'box' };
+    await tick();
+    await expect.element(larger).toBeDisabled();
+    const box = menu.element().getBoundingClientRect();
+    for (const el of menu.element().querySelectorAll('button, output')) {
+      expect(el.getBoundingClientRect().right).toBeLessThanOrEqual(box.right + 0.5);
+    }
+  });
+
+  it('has no subtitle look rows without subtitle controls', async () => {
+    await mountWith({ tiles: 1 });
+    await page.getByRole('button', { name: 'Subtitles' }).click();
+    await expect.element(page.getByRole('dialog', { name: 'Subtitles' })).toBeVisible();
+    expect(document.querySelector('[data-subtitle-size]')).toBeNull();
+    expect(page.getByRole('group', { name: 'Subtitle background' }).query()).toBeNull();
+  });
+
+  it('re-measures when a tag or chip appears, so the row sheds Fullscreen instead of overflowing, and settles', async () => {
+    const { session, screen, row, tracks } = await mountWith({ tiles: 1 }, 480, { activeSubtitleId: null });
+    const bar = screen.container.querySelector<HTMLElement>('[data-player-bar]')!.getBoundingClientRect();
+    const fits = () => [...row.children].every((c) => c.getBoundingClientRect().right <= bar.right + 0.5);
+    await nextFrame();
+    await nextFrame();
+    expect(fits()).toBe(true);
+    expect(row.querySelector('[data-opt="full"]')).not.toBeNull();
+    (window as any).__m = [];
+    tracks.controls.selectSubtitle('en');
+    session.apply({ type: 'setPictureView', view: { mode: 'fit', zoom: 2.5, cx: 0.5, cy: 0.5 } });
+    await tick();
+    await nextFrame();
+    await nextFrame();
+    expect((window as any).__m).toEqual([]);
+    expect(row.querySelector('[data-opt="full"]')).toBeNull();
+    expect(fits()).toBe(true);
+    const shape = () => [...row.children].map((c) => (c as HTMLElement).dataset['opt'] ?? c.getAttribute('aria-label') ?? c.tagName).join(',');
+    const seen = new Set<string>();
+    for (let i = 0; i < 6; i++) {
+      await nextFrame();
+      seen.add(shape());
+    }
+    expect(seen.size).toBe(1);
+  });
+});
+
+describe('PlayerBar re-measure on removal', () => {
+  beforeEach(async () => { await page.viewport(1200, 600); });
+  afterEach(async () => { await page.viewport(1024, 768); });
+
+  it('restores a shed control when a chip or tag disappears from a saturated row', async () => {
+    const { session, screen, row, tracks } = await mountWith({ tiles: 1 }, 480, { activeSubtitleId: null });
+    await nextFrame();
+    await nextFrame();
+    expect(row.querySelector('[data-opt="full"]')).not.toBeNull();
+    tracks.controls.selectSubtitle('en');
+    session.apply({ type: 'setPictureView', view: { mode: 'fit', zoom: 2.5, cx: 0.5, cy: 0.5 } });
+    await tick();
+    await nextFrame();
+    await nextFrame();
+    expect(row.querySelector('[data-opt="full"]')).toBeNull();
+    tracks.controls.selectSubtitle(null);
+    session.apply({ type: 'setPictureView', view: { mode: 'fit', zoom: 1, cx: 0.5, cy: 0.5 } });
+    await tick();
+    for (let i = 0; i < 4; i++) await nextFrame();
+    expect(row.querySelector('[data-opt="full"]')).not.toBeNull();
+    screen.unmount();
+  });
+});
+
+describe('PlayerBar picture chip', () => {
+  beforeEach(async () => { await page.viewport(1200, 600); });
+  afterEach(async () => { await page.viewport(1024, 768); });
+
+  const chip = (row: HTMLElement) => row.querySelector<HTMLButtonElement>('[data-picture-chip]');
+
+  it('stays away in Fit at 100%', async () => {
+    const { row } = await mountWith({ tiles: 1 });
+    expect(chip(row)).toBeNull();
+  });
+
+  it('names a non-Fit picture mode and returns to Fit on click with feedback', async () => {
+    const { session, row, feedback } = await mountWith({ tiles: 1, picture: 'fill' });
+    expect(chip(row)?.textContent?.trim()).toBe('Fill');
+    expect(chip(row)!.getBoundingClientRect().height).toBe(30);
+    chip(row)!.click();
+    expect(session.commands).toEqual([{ type: 'setPicture', mode: 'fit' }]);
+    expect(feedback).toEqual(['Picture: Fit']);
+    await tick();
+    expect(chip(row)).toBeNull();
+  });
+
+  it('shows the zoom level, resets the zoom first and then the mode', async () => {
+    const { session, row, feedback } = await mountWith({ tiles: 1, picture: 'stretch' });
+    session.apply({ type: 'setPictureView', view: { mode: 'stretch', zoom: 2.5, cx: 0.5, cy: 0.5 } });
+    await tick();
+    expect(chip(row)?.textContent?.trim()).toBe('250%');
+    expect(chip(row)!.getAttribute('aria-label')).toBe('Zoom 250% (click to reset zoom)');
+    chip(row)!.click();
+    await tick();
+    expect(session.layout.peek().picture).toMatchObject({ mode: 'stretch', zoom: 1, zoomed: false });
+    expect(chip(row)?.textContent?.trim()).toBe('Stretch');
+    chip(row)!.click();
+    await tick();
+    expect(session.commands).toEqual([{ type: 'resetPicture' }, { type: 'setPicture', mode: 'fit' }]);
+    expect(feedback).toEqual(['Zoom reset · Stretch', 'Picture: Fit']);
+    expect(chip(row)).toBeNull();
+  });
+
+  it('calls Actual 100% and a zoomed Fit by its percentage', async () => {
+    const { session, row } = await mountWith({ tiles: 1, picture: 'actual' });
+    expect(chip(row)?.textContent?.trim()).toBe('100%');
+    session.apply({ type: 'setPictureView', view: { mode: 'fit', zoom: 5, cx: 0.5, cy: 0.5 } });
+    await tick();
+    expect(chip(row)?.textContent?.trim()).toBe('500%');
   });
 });

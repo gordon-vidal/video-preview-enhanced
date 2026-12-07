@@ -29,6 +29,13 @@ export class PlaybackClockFeed {
   }
 }
 
+/** The engine's seek thumbnails (media/player-engine-adapter.js thumbnail / thumbnailLeave). */
+export interface PreviewPainter {
+  /** False when the engine has no thumbnails. */
+  show(clipId: ClipId, seconds: number, target: HTMLCanvasElement): boolean;
+  leave(immediate: boolean): void;
+}
+
 export interface ClipSurfacesDeps {
   /** The decoder that shows the clip now, as an identity: a restart under the same clip id is a new one. */
   decoderOf(clipId: ClipId): object | null;
@@ -36,6 +43,7 @@ export interface ClipSurfacesDeps {
   tiles(): readonly ClipId[];
   readonly feed: PlaybackClockFeed;
   readonly reader: PixelReader;
+  readonly preview?: PreviewPainter | null;
 }
 
 /** One mount's surfaces: its reads end with its scope. */
@@ -57,6 +65,16 @@ export class ClipSurfaces implements ClipSurfacePort {
 
   canvasOf(clipId: ClipId): HTMLCanvasElement | null {
     return this.deps.canvasOf(clipId);
+  }
+
+  drawPreview(target: HTMLCanvasElement, clipId: ClipId, seconds: number): boolean {
+    const painter = this.deps.preview;
+    if (!painter || this.mountSignal.aborted || !Number.isFinite(seconds) || !this.deps.tiles().includes(clipId)) return false;
+    return painter.show(clipId, Math.max(0, seconds), target);
+  }
+
+  leavePreview(immediate: boolean): void {
+    if (!this.mountSignal.aborted) this.deps.preview?.leave(immediate);
   }
 
   async readPixels(clipId: ClipId): Promise<ImageData | null> {

@@ -193,6 +193,16 @@ export interface Facts {
   readonly rows: Array<[string, string]>;
 }
 
+/** What a decoder without its own facts (engine.facts) still tells: codec, rate, length and the view. */
+export function basicFacts(c: { readonly name: string; readonly codec?: string; readonly fps?: number }, maxFrame: number, tiles: number,
+  fmt: (frame: number) => string): Facts {
+  const video = [c.codec, `${c.fps || 24} fps`].filter(Boolean);
+  return {
+    title: c.name, sub: video.join(' · '),
+    rows: [['Video', video.join(', ')], ['Duration', `${fmt(maxFrame)} (${maxFrame + 1} frames)`], ['View', tiles > 1 ? `Compare (${tiles} videos)` : 'Single video']],
+  };
+}
+
 export function facts(o: FactsInput): Facts {
   const info: DecoderStreamInfo = o.info || {};
   const v = info.video || null;

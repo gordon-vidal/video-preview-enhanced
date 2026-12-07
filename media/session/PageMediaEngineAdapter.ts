@@ -1,6 +1,6 @@
 import type {
   AudioRouting, ClipId, ClipInfo, IFrameInspector, IMediaEngine, ISubtitleProvider, IThumbnailProvider,
-  ITranscodeController, PlaybackPlan, RenderSurface, TileRenderSpec,
+  ITranscodeController, PlaybackPlan, RenderSurface, TileRenderSpec, TranscodeStatus,
 } from './contracts';
 
 export type PageCommitKind = 'change' | 'presentation' | 'play' | 'restart' | 'prefs';
@@ -10,10 +10,18 @@ export interface PagePlaybackIntent {
   readonly plan: PlaybackPlan;
 }
 
+/** The host transcodes, the page's decoders play its stream; without a source no clip reports one. */
+export interface PageTranscodeSource {
+  /** The clip's Live transcode stream, or null while it plays its own pixels. */
+  status(clipId: ClipId): TranscodeStatus | null;
+  setResolution(clipId: ClipId, height: number): void;
+}
+
 export interface PageEngineSink {
   unlockAudio(): void;
   setAudioRouting(routing: AudioRouting): void;
   planChanged(): void;
+  readonly transcode?: PageTranscodeSource;
 }
 
 const RANK: Readonly<Record<PageCommitKind, number>> = { presentation: 0, prefs: 1, change: 2, play: 3, restart: 4 };
@@ -39,14 +47,20 @@ export class PageMediaEngineAdapter implements IMediaEngine {
   readonly thumbnails: IThumbnailProvider | null = null;
   readonly inspector: IFrameInspector | null = null;
   readonly subtitles: ISubtitleProvider | null = null;
-  readonly transcode: ITranscodeController | null = null;
+  /** Never null: whether Live transcode exists is the host's capability (`liveTranscode`), not the page engine's. */
+  readonly transcode: ITranscodeController;
   private readonly open = new Map<ClipId, ClipInfo>();
   private last: PlaybackPlan | null = null;
   private pending: PageCommitKind | null = null;
   private override: PageCommitKind | null = null;
   private audioKey = '';
 
-  constructor(private readonly sink: PageEngineSink) {}
+  constructor(private readonly sink: PageEngineSink) {
+    this.transcode = {
+      status: (clipId) => sink.transcode?.status(clipId) ?? null,
+      setResolution: (clipId, height) => sink.transcode?.setResolution(clipId, height),
+    };
+  }
 
   unlockAudio(): void { this.sink.unlockAudio(); }
 

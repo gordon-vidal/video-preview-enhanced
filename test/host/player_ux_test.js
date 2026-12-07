@@ -82,6 +82,32 @@ withPage(({ $, app: { ui } }) => {
     Object.assign(globalThis, originals);
   }
 }
+// Headless scopes (the Svelte card lends its canvas): no panel, title or close button, and no document listener.
+{
+  const originals = { document: globalThis.document, window: globalThis.window };
+  try {
+    const made = [];
+    const docListeners = {};
+    globalThis.document = {
+      createElement: () => { const e = element(); made.push(e); return e; }, createDocumentFragment: () => element(),
+      addEventListener: (t, fn) => { docListeners[t] = fn; },
+    };
+    globalThis.window = { innerHeight: 400, addEventListener: noop };
+    const view = element();
+    const scopes = Scopes.create({ canvas: element(), view, panel: null, getPlayer: () => null, log: noop });
+    scopes.setMode('vector');
+    assert.strictEqual(scopes.mode(), 'vector');
+    scopes.setMode(null);
+    assert.strictEqual(scopes.mode(), null);
+    assert.ok(made.every((e) => e.attributes?.['aria-label'] !== 'Close scopes'), 'no close button of its own');
+    assert.ok(!made.includes(view), 'it draws into the lent canvas');
+    assert.deepStrictEqual(Object.keys(docListeners), []);
+    scopes.dispose();
+    scopes.dispose();
+  } finally {
+    Object.assign(globalThis, originals);
+  }
+}
 // The ⚙ / ⓘ panels (media/ui/PlayerPanels.tsx) over the fake DOM.
 {
   const { PlayerPanels } = require('../../media/dist/webview-ui');

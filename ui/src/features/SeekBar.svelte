@@ -1,17 +1,34 @@
 <script lang="ts">
   import type { ReadonlySignal } from '@preact/signals-core';
+  import type { Attachment } from 'svelte/attachments';
   import { effectiveDuration, formatClock, type PlaybackClockSnapshot } from '../lib/clock';
   import { ARROW_KEYS, EDGE_KEYS, PAGE_KEYS, keepKeysLocal } from '../lib/keys';
   import type { ISessionController, SessionCommand } from '../lib/session';
   import { fromSignal } from '../lib/signal.svelte';
+  import ContextMenu from '../primitives/ContextMenu.svelte';
+  import MenuRow from '../primitives/MenuRow.svelte';
 
   interface Props {
     session: ISessionController;
     clock: ReadonlySignal<PlaybackClockSnapshot>;
     label?: string;
+    /** Paints the picture at `seconds` into the hover preview; false when it has none. */
+    preview?: (target: HTMLCanvasElement, seconds: number) => boolean;
+    /** The preview closed (pointer out, a scrub, a menu, unmount): a paint still due must not land. */
+    leavePreview?: (immediate: boolean) => void;
+    /** Chapter starts (seconds) to tick on the track, with their titles in the hover preview; Codec X-ray shows them. */
+    chapters?: readonly { readonly start: number; readonly title?: string }[];
   }
 
-  let { session, clock, label = 'Seek' }: Props = $props();
+  type PinEnd = 'a' | 'b';
+  interface PinDrag {
+    readonly end: PinEnd;
+    readonly pointerId: number;
+    readonly el: HTMLElement;
+    readonly seconds: number;
+  }
+
+  let { session, clock, label = 'Seek', preview, leavePreview, chapters = [] }: Props = $props();
 
   const PAGE_SECONDS = 10;
   const keepSeekKeys = keepKeysLocal([...ARROW_KEYS, ...EDGE_KEYS, ...PAGE_KEYS, ' ', 'Enter']);
@@ -20,8 +37,22 @@
   const transport = $derived(fromSignal(session.transport));
 
   let track = $state<HTMLElement>();
+  let previewEl = $state<HTMLElement>();
   let pointerId = $state<number | null>(null);
   let dragTime = $state<number | null>(null);
+  let hover = $state<{ seconds: number; ratio: number; width: number } | null>(null);
+  let pinDrag = $state.raw<PinDrag | null>(null);
+  let menuOpen = $state(false);
+  let seekMenu = $state<{ seconds: number; frame: number } | null>(null);
+
+  function onOpenAt(event: MouseEvent): void {
+    if (!track || !duration) return;
+    const box = track.getBoundingClientRect();
+    const ratio = box.width ? clamp((event.clientX - box.left) / box.width, 0, 1) : 0;
+    const seconds = ratio * duration;
+    const frame = byFrame ? clamp(Math.round(seconds * fps), 0, maxFrame) : Math.round(seconds * 30);
+    seekMenu = { seconds, frame };
+  }
 
   const usable = (v: number): boolean => Number.isFinite(v) && v > 0;
   const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
@@ -37,6 +68,36 @@
   const shownTime = $derived(dragTime ?? clockTime);
   const shownFrame = $derived(dragTime === null ? clockFrame : clamp(Math.round(dragTime * fps), 0, maxFrame));
   const ab = $derived(transport.current.ab);
+  const scrubbing = $derived(dragTime !== null);
+  const aTime = $derived(pinDrag?.end === 'a' ? pinDrag.seconds : (ab.a?.time ?? null));
+  const bTime = $derived(pinDrag?.end === 'b' ? pinDrag.seconds : (ab.b?.time ?? null));
+  const pins = $derived(
+    ([['a', aTime], ['b', bTime]] as const).filter((p): p is readonly [PinEnd, number] => p[1] !== null),
+  );
+  const hoverFrame = $derived(hover && byFrame ? clamp(Math.round(hover.seconds * fps), 0, maxFrame) : null);
+  const ticks = $derived(duration ? chapters.filter((c) => c.start / duration > 0.001 && c.start < duration) : []);
+  const hoverChapter = $derived.by(() => {
+    if (!hover || !chapters.length) return null;
+    let at: number | null = null;
+    for (let i = 0; i < chapters.length; i++) if (chapters[i]!.start <= hover.seconds + 1e-3) at = i;
+    return at === null ? null : chapters[at]!.title || `Chapter ${at + 1}`;
+  });
+  let previewWidth = $state(0);
+  $effect(() => {
+    const el = previewEl;
+    if (!el) { previewWidth = 0; return; }
+    previewWidth = el.offsetWidth;
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => { previewWidth = el.offsetWidth; });
+    ro.observe(el);
+    return () => ro.disconnect();
+  });
+  const previewLeft = $derived.by(() => {
+    if (!hover || !hover.width) return '50%';
+    const half = previewWidth ? previewWidth / 2 : 0;
+    const px = clamp(hover.ratio * hover.width, half, Math.max(half, hover.width - half));
+    return `${px}px`;
+  });
 
   const valueMax = $derived(byFrame ? maxFrame : round2(duration));
   const valueNow = $derived(byFrame ? shownFrame : round2(shownTime));
@@ -55,9 +116,18 @@
     return box.width ? clamp((clientX - box.left) / box.width, 0, 1) * duration : 0;
   }
 
+  function updateHover(clientX: number): void {
+    if (!track || !duration) { hover = null; return; }
+    const box = track.getBoundingClientRect();
+    if (!box.width) { hover = null; return; }
+    const ratio = clamp((clientX - box.left) / box.width, 0, 1);
+    hover = { seconds: ratio * duration, ratio, width: box.width };
+  }
+
   function scrub(event: PointerEvent): void {
     const seconds = timeAt(event.clientX);
     dragTime = seconds;
+    updateHover(event.clientX);
     session.execute({ type: 'seekTime', seconds });
   }
 
@@ -72,7 +142,73 @@
 
   function onPointerMove(event: PointerEvent): void {
     if (event.pointerId === pointerId) scrub(event);
+    else if (pointerId === null && event.pointerType !== 'touch') updateHover(event.clientX);
   }
+
+  function onPointerLeave(): void {
+    if (pointerId === null && !pinDrag) hover = null;
+  }
+
+  const frameSeconds = (seconds: number): number => clamp(Math.round(seconds * fps), 0, maxFrame) / fps;
+
+  function onPinDown(end: PinEnd, event: PointerEvent): void {
+    event.stopPropagation();
+    if (event.button !== 0 || pinDrag || pointerId !== null || !duration || !byFrame) return;
+    event.preventDefault();
+    const el = event.currentTarget as HTMLElement;
+    el.focus({ preventScroll: true });
+    try { el.setPointerCapture(event.pointerId); } catch { /* synthetic pointer */ }
+    pinDrag = { end, pointerId: event.pointerId, el, seconds: frameSeconds(timeAt(event.clientX)) };
+    updateHover(event.clientX);
+  }
+
+  function onPinMove(event: PointerEvent): void {
+    if (!pinDrag || event.pointerId !== pinDrag.pointerId) return;
+    event.stopPropagation();
+    pinDrag = { ...pinDrag, seconds: frameSeconds(timeAt(event.clientX)) };
+    updateHover(event.clientX);
+  }
+
+  function onPinUp(event: PointerEvent): void {
+    event.stopPropagation();
+    if (!pinDrag || event.pointerId !== pinDrag.pointerId) return;
+    const { end } = pinDrag;
+    const frame = Math.round(frameSeconds(timeAt(event.clientX)) * fps);
+    endPinDrag();
+    hover = null;
+    session.execute({ type: 'setAbMark', end, frame });
+  }
+
+  function onPinCancel(event: PointerEvent): void {
+    if (!pinDrag || event.pointerId !== pinDrag.pointerId) return;
+    event.stopPropagation();
+    endPinDrag();
+  }
+
+  function onPinKey(event: KeyboardEvent): void {
+    if (!pinDrag || event.key !== 'Escape') return;
+    event.stopPropagation();
+    event.preventDefault();
+    endPinDrag();
+  }
+
+  function endPinDrag(): void {
+    const drag = pinDrag;
+    if (!drag) return;
+    pinDrag = null;
+    try { if (drag.el.hasPointerCapture(drag.pointerId)) drag.el.releasePointerCapture(drag.pointerId); } catch { /* released */ }
+  }
+
+  $effect(() => () => endPinDrag());
+
+  // Re-runs on every hover move; the engine may paint later, into the same canvas.
+  const paintThumb: Attachment<HTMLCanvasElement> = (canvas) => {
+    const at = hover?.seconds;
+    if (at !== undefined && preview) canvas.toggleAttribute('data-painted', preview(canvas, at));
+  };
+
+  // Reads nothing reactive: it ends only with the canvas, never between two hover moves.
+  const leaveThumb: Attachment<HTMLCanvasElement> = () => () => leavePreview?.(false);
 
   function release(event: PointerEvent): void {
     if (event.pointerId !== pointerId) return;
@@ -93,6 +229,8 @@
   }
 
   function onKeyDown(event: KeyboardEvent): void {
+    // Modified arrow keys (Shift+Arrow jump, Ctrl+Arrow big jump) belong to global player hotkeys.
+    if (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
     keepSeekKeys(event);
     const command = duration ? keyCommand(event.key) : null;
     if (!command) return;
@@ -101,41 +239,129 @@
   }
 </script>
 
-<div
-  bind:this={track}
-  role="slider"
-  tabindex="0"
-  aria-label={label}
-  aria-valuemin={0}
-  aria-valuemax={valueMax}
-  aria-valuenow={valueNow}
-  aria-valuetext="{formatClock(shownTime)} of {formatClock(duration)}"
-  aria-disabled={duration ? undefined : 'true'}
-  data-scrubbing={dragTime === null ? undefined : ''}
-  onpointerdown={onPointerDown}
-  onpointermove={onPointerMove}
-  onpointerup={release}
-  onpointercancel={release}
-  onlostpointercapture={release}
-  onkeydown={onKeyDown}
-  class={[
-    'vpe-focus-ring relative box-border h-[16px] w-full shrink-0 touch-none rounded-btn select-none',
-    duration ? 'cursor-pointer' : 'cursor-default opacity-40',
-  ]}
->
-  <svg class="pointer-events-none absolute inset-0 size-full overflow-visible" aria-hidden="true">
-    <rect y="6" height="4" width="100%" rx="2" class="fill-bd-subtle" />
-    <rect data-seek-buffered y="6" height="4" width={pct(usable(snap.bufferedEnd) ? snap.bufferedEnd : 0)} rx="2" class="fill-bd-subtle" />
-    {#if duration && ab.a && ab.b && ab.b.time > ab.a.time}
-      <rect data-seek-ab y="5" height="6" x={pct(ab.a.time)} width={pct(ab.b.time - ab.a.time)} class="fill-focus opacity-50" />
+<ContextMenu label="Seek bar menu" bind:open={menuOpen} disabled={!duration} {onOpenAt}>
+  {#snippet menu()}
+    {#if seekMenu}
+      {@const atLabel = formatClock(shownTime)}
+      <MenuRow label={`Set A mark (${atLabel})`} onSelect={() => session.execute({ type: 'setAbMark', end: 'a' })} />
+      <MenuRow label={`Set B mark (${atLabel})`} onSelect={() => session.execute({ type: 'setAbMark', end: 'b' })} />
+      {#if ab.a || ab.b}
+        <div class="my-1 h-px bg-sep" role="separator"></div>
+        <MenuRow label="Clear A–B range" onSelect={() => session.execute({ type: 'clearAb' })} />
+      {/if}
     {/if}
-    <rect data-seek-played y="6" height="4" width={pct(shownTime)} rx="2" class="fill-fg" />
-    {#if duration && ab.a}
-      <rect data-seek-a y="2" height="12" width="2" x={pct(ab.a.time)} transform="translate(-1 0)" class="fill-focus" />
+  {/snippet}
+  <div
+    bind:this={track}
+    role="slider"
+    tabindex="0"
+    aria-label={label}
+    aria-valuemin={0}
+    aria-valuemax={valueMax}
+    aria-valuenow={valueNow}
+    aria-valuetext="{formatClock(shownTime)} of {formatClock(duration)}"
+    aria-disabled={duration ? undefined : 'true'}
+    data-scrubbing={dragTime === null ? undefined : ''}
+    onpointerdown={onPointerDown}
+    onpointermove={onPointerMove}
+    onpointerleave={onPointerLeave}
+    onpointerup={release}
+    onpointercancel={release}
+    onlostpointercapture={release}
+    onkeydown={onKeyDown}
+    class={[
+      'vpe-focus-ring relative box-border h-[16px] w-full shrink-0 touch-none rounded-btn select-none',
+      duration ? 'cursor-pointer' : 'cursor-default opacity-40',
+    ]}
+  >
+    {#if hover && duration && !menuOpen}
+      <div
+        bind:this={previewEl}
+        data-seek-preview
+        aria-hidden="true"
+        style:left={previewLeft}
+        class="vpe-card pointer-events-none absolute bottom-[22px] z-seek-preview flex -translate-x-1/2 flex-col items-center gap-1 p-1 shadow-low"
+      >
+        {#if !scrubbing}
+          <div
+            data-seek-thumb-card
+            class="relative flex h-[64px] w-[114px] items-end justify-between overflow-hidden rounded-[4px] border border-bd-subtle bg-bg px-1.5 py-1"
+          >
+            {#if preview}
+              <canvas data-seek-thumbnail width="228" height="128" class="absolute inset-0 block size-full! object-contain" {@attach paintThumb} {@attach leaveThumb}></canvas>
+            {:else}
+              <span class="font-mono text-[9px] text-dim">preview</span>
+            {/if}
+            {#if hoverFrame !== null}
+              <span class="relative ml-auto rounded-[3px] bg-bg px-0.5 font-mono text-[9px] text-fg tabular-nums opacity-85">#{hoverFrame}</span>
+            {/if}
+          </div>
+        {/if}
+        <span class="px-1 font-mono text-[11px] whitespace-nowrap text-fg tabular-nums">
+          {formatClock(hover.seconds)}{hoverFrame !== null ? ` · f${hoverFrame}` : ''}
+        </span>
+        {#if hoverChapter}
+          <span data-seek-chapter class="max-w-[220px] truncate px-1 font-sans text-[11px] text-dim">{hoverChapter}</span>
+        {/if}
+      </div>
     {/if}
-    {#if duration && ab.b}
-      <rect data-seek-b y="2" height="12" width="2" x={pct(ab.b.time)} transform="translate(-1 0)" class="fill-focus" />
+    <svg class="pointer-events-none absolute inset-0 size-full overflow-visible" aria-hidden="true">
+      <rect y="6" height="4" width="100%" rx="2" class="fill-bd-subtle" />
+      <rect data-seek-buffered y="6" height="4" width={pct(usable(snap.bufferedEnd) ? snap.bufferedEnd : 0)} rx="2" class="fill-fg opacity-20" />
+      {#if duration && aTime !== null && bTime !== null && bTime > aTime}
+        <rect data-seek-ab y="5" height="6" x={pct(aTime)} width={pct(bTime - aTime)} class="fill-focus opacity-50" />
+      {/if}
+      <rect data-seek-played y="6" height="4" width={pct(shownTime)} rx="2" class="fill-fg" />
+      {#each ticks as c, i (i)}
+        <rect data-seek-chapter-tick y="4" height="8" width="2" x={pct(c.start)} transform="translate(-1 0)" class="fill-dim" />
+      {/each}
+      {#if duration && aTime !== null}
+        <rect data-seek-a y="2" height="12" width="2" x={pct(aTime)} transform="translate(-1 0)" class="fill-focus" />
+      {/if}
+      {#if duration && bTime !== null}
+        <rect data-seek-b y="2" height="12" width="2" x={pct(bTime)} transform="translate(-1 0)" class="fill-focus" />
+      {/if}
+      <circle data-seek-thumb cx={pct(shownTime)} cy="8" r="6" class="fill-fg" />
+    </svg>
+    {#if duration}
+      {#each pins as [end, seconds] (end)}
+        {@const letter = end.toUpperCase()}
+        <span
+          role="slider"
+          tabindex="-1"
+          data-seek-pin={end}
+          data-dragging={pinDrag?.end === end ? '' : undefined}
+          aria-label="{letter} mark (drag to move)"
+          aria-valuemin={0}
+          aria-valuemax={valueMax}
+          aria-valuenow={byFrame ? clamp(Math.round(seconds * fps), 0, maxFrame) : round2(seconds)}
+          aria-valuetext={formatClock(seconds)}
+          title="{letter} mark · drag to move, Esc cancels"
+          style:left={pct(seconds)}
+          onpointerdown={(e) => onPinDown(end, e)}
+          onpointermove={onPinMove}
+          onpointerup={onPinUp}
+          onpointercancel={onPinCancel}
+          onlostpointercapture={onPinCancel}
+          onkeydown={onPinKey}
+          onclick={(e) => e.stopPropagation()}
+          class={[
+            'group/pin absolute -top-[11px] z-tile-chrome flex h-[27px] w-[14px] -translate-x-1/2 touch-none flex-col items-center outline-none',
+            byFrame ? 'cursor-ew-resize' : 'cursor-default',
+            end === 'b' && aTime !== null && Math.abs(seconds - aTime) < duration * 0.02 ? 'translate-x-[1px]' : '',
+          ]}
+        >
+          <span
+            class={[
+              'inline-flex h-[11px] min-w-[11px] items-center justify-center rounded-[3px] bg-focus px-[2px] font-sans text-[8.5px]',
+              'leading-none font-bold text-bg shadow-low transition-transform duration-100',
+              'group-hover/pin:scale-110 group-focus-visible/pin:outline group-focus-visible/pin:outline-1 group-focus-visible/pin:outline-fg',
+              pinDrag?.end === end ? 'scale-110' : '',
+            ]}
+          >{letter}</span>
+          <span class="w-[2px] flex-1 bg-focus opacity-0 group-hover/pin:opacity-100" aria-hidden="true"></span>
+        </span>
+      {/each}
     {/if}
-    <circle data-seek-thumb cx={pct(shownTime)} cy="8" r="6" class="fill-fg" />
-  </svg>
-</div>
+  </div>
+</ContextMenu>

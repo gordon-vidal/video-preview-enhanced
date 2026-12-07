@@ -14,6 +14,7 @@
 </script>
 
 <script lang="ts">
+  import { POINTER_SHIELD, stopEvents } from '../lib/attach';
   import type { ISessionController } from '../lib/session';
   import { fromSignal } from '../lib/signal.svelte';
   import Button from '../primitives/Button.svelte';
@@ -43,26 +44,16 @@
     pressed = showing;
     onAction?.(id);
   }
-
-  const stop = (event: Event): void => event.stopPropagation();
 </script>
 
 {#if error}
   {@const e = error}
-  <!-- Delegated handlers, not native ones: the card's own buttons still get the event, the stage under it does not. -->
-  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
   <div
     role="alert"
     data-lifecycle="error"
-    onclick={stop}
-    ondblclick={stop}
-    onpointerdown={stop}
-    onpointerup={stop}
-    onmousedown={stop}
-    onmouseup={stop}
-    onwheel={stop}
+    {@attach stopEvents(...POINTER_SHIELD)}
     class={[
-      'vpe-card absolute inset-0 z-[5] m-auto box-border flex h-max max-h-[calc(100%-16px)] w-[min(420px,calc(100%-32px))]',
+      'vpe-card absolute inset-0 z-lifecycle m-auto box-border flex h-max max-h-[calc(100%-16px)] w-[min(420px,calc(100%-32px))]',
       'flex-col items-start gap-1 overflow-auto px-4 py-3 text-left font-sans text-[12px] leading-[1.45] shadow-high',
       '[overflow-wrap:anywhere]',
     ]}

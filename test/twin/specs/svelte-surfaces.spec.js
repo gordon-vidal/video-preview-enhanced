@@ -1,0 +1,567 @@
+'use strict';
+// The Svelte player's own surfaces over the real host: menus, the sidebar's Tools and Folder, tracks, Live transcode.
+const path = require('path');
+
+const CLIP = 'test/media/cases/long_20s.mp4'; // 20 s, 320x180, 30 fps, H.264 + AAC
+const TRACKS = 'test/media/cases/tracks_multi.mkv'; // H.264, audio eng / ger / jpn, subtitles eng (SRT) / ger (ASS)
+const FOLDER_CLIP = 'test/media/cases/neigh/n1.mp4'; // n1..n3: a folder of three
+
+/** Wakes the stage chrome (a pointer move over the video), as a user reaching for it does. */
+async function wake(t) {
+  const box = await t.page.locator('main[aria-label="Video"]').boundingBox();
+  await t.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await t.page.mouse.move(box.x + box.width * 0.9, box.y + box.height / 2);
+}
+
+/** Opens the Tools & Folder sidebar from the stage's right-click menu. */
+async function openSidebar(t) {
+  await t.page.locator('main[aria-label="Video"]').click({ button: 'right' });
+  await t.page.getByRole('menu', { name: 'Player context menu' }).getByRole('menuitem', { name: 'Show Tools & Folder' }).click();
+  const rail = t.page.locator('aside[data-folder-rail]');
+  await t.waitFor(() => rail.isVisible(), { message: 'the sidebar opening' });
+  return rail;
+}
+
+const hostGot = (t, pred) => t.panel.received.some((m) => m && pred(m));
+
+module.exports.tests = [
+  {
+    name: 'the stage right-click menu lists the player actions and runs them',
+    clip: CLIP,
+    async run(t) {
+      const { page } = t;
+      await page.locator('main[aria-label="Video"]').click({ button: 'right' });
+      const menu = page.getByRole('menu', { name: 'Player context menu' });
+      await t.waitFor(() => menu.isVisible(), { message: 'the context menu' });
+      // A row's accessible name ends with its key ("Play Space").
+      for (const name of ['Play', 'Loop playback', 'Copy frame', 'Save frame as PNG…', 'Copy timestamp', 'Set A mark', 'Set B mark', 'Player settings', 'Keyboard shortcuts']) {
+        const row = menu.getByRole('menuitem', { name: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?: |$)`) });
+        t.assert(await row.count() === 1, `the context menu has no "${name}"`);
+      }
+      await menu.getByRole('menuitem', { name: /^Loop playback/ }).click();
+      await t.waitFor(async () => !(await menu.isVisible()), { message: 'the menu closing after a pick' });
+      await t.waitFor(() => {
+        const prefs = t.panel.state && t.panel.state.session && t.panel.state.session['vpe.session.prefs'];
+        return prefs && prefs.onEnd === 'loop';
+      }, { message: "onEnd: 'loop' in the webview state" });
+      await page.locator('main[aria-label="Video"]').click({ button: 'right' });
+      t.assert(await menu.getByRole('menuitem', { name: /^Loop: On/ }).count() === 1, 'the menu does not show Loop: On');
+      await page.locator('main[aria-label="Video"]').click({ position: { x: 5, y: 5 } });
+      await t.waitFor(async () => !(await menu.isVisible()), { message: 'a click outside closing the menu' });
+    },
+  },
+  {
+    name: 'Copy timestamp from the right-click menu reaches the host clipboard',
+    clip: CLIP,
+    async run(t) {
+      await t.button('Next frame').click();
+      await t.waitFor(async () => (await t.clock()).now > 0, { message: 'a step forward' });
+      await t.page.locator('main[aria-label="Video"]').click({ button: 'right' });
+      await t.page.getByRole('menuitem', { name: 'Copy timestamp' }).click();
+      const { vscode } = t.server.ext;
+      const text = await t.waitFor(() => {
+        const m = t.panel.received.find((x) => x && (x.type === 'copyText' || x.type === 'copyTime'));
+        return m ? (m.text || m.type) : (vscode.env && vscode.env.clipboard && vscode.env.clipboard._text) || null;
+      }, { message: 'a copied timestamp' });
+      t.assert(text, `copied ${JSON.stringify(text)}`);
+    },
+  },
+  {
+    name: 'A and B marks from the seek bar menu make an A–B range and Clear removes it',
+    clip: CLIP,
+    async run(t) {
+      const { page } = t;
+      const seek = page.getByRole('slider', { name: 'Seek' });
+      const box = await seek.boundingBox();
+      await seek.click({ position: { x: box.width * 0.25, y: box.height / 2 } });
+      await t.waitFor(async () => (await t.clock()).now > 3, { message: 'a seek to about 5 s' });
+      await seek.click({ button: 'right', position: { x: box.width * 0.25, y: box.height / 2 } });
+      await page.getByRole('menuitem', { name: /^Set A mark \(/ }).click();
+      await seek.click({ position: { x: box.width * 0.75, y: box.height / 2 } });
+      await t.waitFor(async () => (await t.clock()).now > 12, { message: 'a seek to about 15 s' });
+      await seek.click({ button: 'right', position: { x: box.width * 0.75, y: box.height / 2 } });
+      await page.getByRole('menuitem', { name: /^Set B mark \(/ }).click();
+      const chip = t.button('A–B Range options');
+      await t.waitFor(async () => (await chip.count()) === 1 && /A–B/.test(await chip.innerText()), { message: 'the A–B chip in the bar' });
+      t.assert(await page.getByRole('slider', { name: 'A mark (drag to move)' }).count() === 1, 'no A mark handle on the seek bar');
+      t.assert(await page.getByRole('slider', { name: 'B mark (drag to move)' }).count() === 1, 'no B mark handle on the seek bar');
+      await seek.click({ button: 'right', position: { x: box.width * 0.5, y: box.height / 2 } });
+      await page.getByRole('menuitem', { name: 'Clear A–B range' }).click();
+      await t.waitFor(async () => (await chip.count()) === 0, { message: 'the A–B chip going away' });
+    },
+  },
+  {
+    name: 'an A–B range loops playback between its marks',
+    clip: CLIP,
+    timeout: 30000,
+    async run(t) {
+      const { page } = t;
+      const seek = page.getByRole('slider', { name: 'Seek' });
+      const box = await seek.boundingBox();
+      await seek.click({ position: { x: box.width * 0.2, y: box.height / 2 } });
+      await t.waitFor(async () => (await t.clock()).now > 3, { message: 'a seek to about 4 s' });
+      const a = (await t.clock()).now;
+      await page.keyboard.press('a');
+      await seek.click({ position: { x: box.width * 0.3, y: box.height / 2 } });
+      await t.waitFor(async () => (await t.clock()).now > a + 1, { message: 'a seek to about 6 s' });
+      const b = (await t.clock()).now;
+      await page.keyboard.press('b');
+      await t.waitFor(async () => (await t.button('A–B Range options').count()) === 1, { message: 'the A–B chip' });
+      await t.button('Play').click();
+      // Plays past B? It must wrap back to A instead: see a time below B after having been near it.
+      let sawNearB = false;
+      await t.waitFor(async () => {
+        const now = (await t.clock()).now;
+        if (now > b - 0.6) sawNearB = true;
+        t.assert(now < b + 0.5, `playback ran past B (${b.toFixed(2)} s) to ${now.toFixed(2)} s`);
+        return sawNearB && now < a + 0.8 ? now : null;
+      }, { timeout: 12000, interval: 40, message: `playback wrapping from B (${b.toFixed(2)} s) back to A (${a.toFixed(2)} s)` });
+      await t.button('Pause').click();
+    },
+  },
+  {
+    name: 'the time display cycles time, timecode and frame number',
+    clip: CLIP,
+    async run(t) {
+      const display = t.button('Time display (click to cycle format)');
+      const texts = [await display.innerText()];
+      for (let i = 0; i < 3; i++) {
+        await display.click();
+        await t.waitFor(async () => (await display.innerText()) !== texts[texts.length - 1], { message: `format ${i + 1}` });
+        texts.push(await display.innerText());
+      }
+      t.assert(/^\d+:\d\d\.\d+/.test(texts[0].trim()), `time: ${texts[0]}`);
+      t.assert(/\d\d:\d\d:\d\d[:;]\d\d/.test(texts[1]), `timecode: ${texts[1]}`);
+      t.assert(/^f0 \/ 600$/.test(texts[2].trim()), `frame number: ${texts[2]}`);
+      t.assert(texts[3] === texts[0], `a third click returns to time: ${texts[3]} vs ${texts[0]}`);
+    },
+  },
+  {
+    name: 'the step size badge changes what Next frame steps',
+    clip: CLIP,
+    async run(t) {
+      const badge = t.page.locator('[data-step-badge]').first();
+      await badge.click({ force: true });
+      const label = await badge.getAttribute('aria-label');
+      t.assert(/5 frames/.test(label), `step size after one click: ${label}`);
+      await t.page.getByRole('button', { name: 'Forward 5 frames' }).click();
+      await t.waitFor(async () => (await t.clock()).now > 0, { message: 'a step forward' });
+      t.near((await t.clock()).now, 5 / 30, 0.011, 'five frames forward');
+    },
+  },
+  {
+    name: 'Fullscreen asks the host, which asks to confirm theater mode; Enter fullscreen starts it',
+    clip: CLIP,
+    async run(t) {
+      const { page } = t;
+      await t.button('Fullscreen').click();
+      await t.waitFor(() => hostGot(t, (m) => m.type === 'fullscreen'), { message: 'a fullscreen request at the host' });
+      await t.waitFor(() => t.panel.posted.some((m) => m.type === 'fullscreenConfirm' && m.pending === true), { message: "the host's fullscreenConfirm" });
+      const enter = page.getByRole('button', { name: 'Enter fullscreen', exact: true });
+      await t.waitFor(() => enter.isVisible(), { message: 'the theater confirmation notice' });
+      await enter.click();
+      await t.waitFor(() => hostGot(t, (m) => m.type === 'fullscreenAnswer' && m.answer === 'remember'), { message: 'the answer at the host' });
+      await t.waitFor(async () => !(await enter.isVisible()), { message: 'the notice closing' });
+      // The host saves the workbench settings it is about to change (src/ts/fullscreen-controller.ts). The twin's mock
+      // configuration does not keep updates, so the host stops there: the Exit fullscreen state is not reachable here.
+      const { vscode } = t.server.ext;
+      await t.waitFor(() => vscode._updates.some(([key, value]) => key === 'videoPreviewEnhanced.fullscreen.saved' && value),
+        { message: 'the host saving the settings theater mode overrides' });
+    },
+  },
+  {
+    name: 'the keyboard shortcuts overlay opens with ? and closes',
+    clip: CLIP,
+    async run(t) {
+      const { page } = t;
+      await page.locator('main[aria-label="Video"]').click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Keyboard shortcuts' }).click();
+      const dialog = page.getByRole('dialog', { name: /shortcuts/i });
+      await t.waitFor(() => dialog.isVisible(), { message: 'the shortcuts overlay' });
+      t.assert(/Space/.test(await dialog.innerText()), 'the overlay lists no Space key');
+      await dialog.getByRole('button', { name: 'Close' }).click();
+      await t.waitFor(async () => !(await dialog.isVisible()), { message: 'the overlay closing' });
+    },
+  },
+  {
+    name: 'Quick Actions opens with / and runs a host action',
+    clip: CLIP,
+    async run(t) {
+      const { page } = t;
+      await page.locator('main[aria-label="Video"]').click();
+      await page.keyboard.press('/');
+      const search = page.getByRole('combobox', { name: 'Search player actions' }).or(page.getByRole('textbox', { name: 'Search player actions' }));
+      await t.waitFor(() => search.isVisible(), { message: 'the Quick Actions search' });
+      await search.fill('copy link');
+      await page.keyboard.press('Enter');
+      await t.waitFor(() => hostGot(t, (m) => m.type === 'copyLink'), { message: 'copyLink at the host' });
+    },
+  },
+  {
+    name: 'Media info in the sidebar shows the probed facts of the clip',
+    clip: CLIP,
+    async run(t) {
+      const { page } = t;
+      await page.locator('main[aria-label="Video"]').click();
+      await page.keyboard.press('i');
+      const info = page.locator('section[aria-label="Media info"]');
+      await t.waitFor(() => info.isVisible(), { message: 'the Media info card' });
+      await t.waitFor(async () => /H\.?264|avc/i.test(await info.innerText()), { message: 'the video codec in Media info' });
+      const text = await info.innerText();
+      t.assert(/long_20s\.mp4/.test(text), `Media info title: ${text}`);
+      t.assert(/320\s*[×x]\s*180/.test(text), `Media info has no 320×180: ${text}`);
+      t.assert(/H\.?264|avc/i.test(text), `Media info has no codec: ${text}`);
+    },
+  },
+  {
+    name: 'Scopes from the sidebar Inspect section draw over the picture',
+    clip: CLIP,
+    async run(t) {
+      const { page } = t;
+      const rail = await openSidebar(t);
+      await rail.getByRole('tab', { name: 'Tools' }).click();
+      const scopes = rail.getByRole('switch', { name: 'Scopes' });
+      await scopes.click();
+      await t.waitFor(async () => (await scopes.getAttribute('aria-checked')) === 'true', { message: 'the Scopes switch on' });
+      const card = page.locator('[aria-label="Scopes"]').filter({ has: page.locator('canvas') });
+      await t.waitFor(async () => (await card.count()) > 0 && card.first().isVisible(), { message: 'a scopes card with a canvas on the stage' });
+      await scopes.click();
+      await t.waitFor(async () => (await card.count()) === 0 || !(await card.first().isVisible()), { message: 'the scopes going away' });
+    },
+  },
+  {
+    name: 'Stats from the sidebar shows the decoder stats',
+    clip: CLIP,
+    async run(t) {
+      const { page } = t;
+      const rail = await openSidebar(t);
+      await rail.getByRole('tab', { name: 'Tools' }).click();
+      await rail.getByRole('switch', { name: 'Stats' }).click();
+      const stats = page.locator('[aria-label="Stats"]').filter({ hasNotText: /^$/ });
+      await t.waitFor(async () => (await stats.count()) > 0 && /\d/.test(await stats.first().innerText()), { message: 'the stats card with numbers' });
+    },
+  },
+  {
+    name: 'the folder sidebar lists the folder and Next video in folder opens the neighbour',
+    clip: FOLDER_CLIP,
+    async run(t) {
+      const { page } = t;
+      await t.waitFor(() => t.panel.posted.some((m) => m.type === 'rail'), { message: 'the rail listing' });
+      const rail = await openSidebar(t);
+      await rail.getByRole('tab', { name: 'Folder' }).click();
+      const files = rail.getByRole('listbox', { name: 'Files' }).or(rail.locator('[aria-label="Files"]'));
+      await t.waitFor(async () => /n1\.mp4[\s\S]*n2\.mp4[\s\S]*n3\.mp4/.test(await files.innerText()), { message: 'n1, n2 and n3 in the list' });
+      await rail.getByRole('button', { name: 'Next video in folder' }).click();
+      const { vscode } = t.server.ext;
+      const opened = await t.waitFor(() => (vscode.executed || []).find((c) => c[0] === 'vscode.openWith'), { message: 'vscode.openWith' });
+      t.assert(path.basename(opened[1].fsPath) === 'n2.mp4', `opened ${opened[1].fsPath}`);
+      await rail.getByRole('button', { name: 'Close folder' }).click();
+      await t.waitFor(async () => !(await rail.isVisible()), { message: 'the sidebar closing' });
+      void page;
+    },
+  },
+  {
+    name: 'Add to Compare from the folder sidebar opens a two-video Compare and Exit compare leaves it',
+    clip: FOLDER_CLIP,
+    timeout: 30000,
+    async run(t) {
+      const { page } = t;
+      await t.waitFor(() => t.panel.posted.some((m) => m.type === 'rail'), { message: 'the rail listing' });
+      const rail = await openSidebar(t);
+      await rail.getByRole('tab', { name: 'Folder' }).click();
+      await rail.getByRole('button', { name: 'Compare with n2.mp4', exact: true }).click();
+      const chip = t.button('Compare options');
+      await t.waitFor(async () => (await chip.count()) === 1, { timeout: 10000, message: 'the Compare chip in the bar' });
+      await t.waitFor(async () => (await t.clock()).dur > 0, { message: 'the Compare clock' });
+      await page.locator('main[aria-label="Video"]').click({ button: 'right', position: { x: 60, y: 60 } });
+      const menu = page.getByRole('menu', { name: /^Tile [A-Z] menu$/ });
+      await t.waitFor(() => menu.isVisible(), { message: 'a tile menu' });
+      await menu.getByRole('menuitem', { name: 'Exit compare' }).click();
+      await t.waitFor(async () => (await chip.count()) === 0, { timeout: 10000, message: 'leaving Compare' });
+    },
+  },
+  {
+    name: 'Audio track and Subtitles popovers list the streams and switch them',
+    clip: TRACKS,
+    timeout: 30000,
+    async run(t) {
+      const { page } = t;
+      await t.button('Audio track').click();
+      const radios = page.getByRole('radio');
+      await t.waitFor(async () => /Japanese/i.test((await radios.allInnerTexts()).join('|')), { message: 'three audio streams' });
+      const german = page.getByRole('radio', { name: /German/i });
+      await german.click();
+      await t.waitFor(async () => (await german.getAttribute('aria-checked')) === 'true', { message: 'German checked' });
+      await t.waitFor(async () => /DE/i.test(await t.button('Audio track').innerText()), { message: 'DE on the bar' });
+      await page.keyboard.press('Escape');
+      await t.button('Subtitles').click();
+      const english = page.getByRole('radio', { name: /English/i });
+      await t.waitFor(async () => (await english.count()) === 1, { message: 'the English subtitle stream' });
+      await english.click();
+      await t.waitFor(async () => (await english.getAttribute('aria-checked')) === 'true', { message: 'English subtitles checked' });
+      await t.waitFor(async () => /EN/i.test(await t.button('Subtitles').innerText()), { message: 'EN on the CC button' });
+      const later = page.getByRole('button', { name: 'Later subtitles' });
+      await later.click();
+      await t.waitFor(async () => /\+\s?0?\.1|\+100/.test(await later.locator('xpath=..').innerText()), { message: 'a subtitle delay of +0.1 s' });
+    },
+  },
+  {
+    name: 'Load subtitle file asks the host for a file',
+    clip: TRACKS,
+    async run(t) {
+      await t.button('Subtitles').click();
+      await t.page.getByRole('button', { name: 'Load subtitle file…' }).click();
+      await t.waitFor(() => hostGot(t, (m) => m.type === 'loadSubs'), { message: 'loadSubs at the host' });
+    },
+  },
+  {
+    name: 'Live transcode settings reach the host: mode and max bitrate',
+    clip: CLIP,
+    async run(t) {
+      const { page } = t;
+      await t.button('Settings').click();
+      const dialog = page.getByRole('dialog', { name: 'Player settings' });
+      await t.waitFor(() => dialog.isVisible(), { message: 'the settings dialog' });
+      const live = dialog.getByRole('radiogroup', { name: 'Live transcode' }).or(dialog.getByRole('group', { name: 'Live transcode' }));
+      await live.getByRole('radio', { name: /Always/ }).click();
+      await t.waitFor(() => hostGot(t, (m) => m.type === 'transcodePref' && m.mode === 'always'), { message: "transcodePref { mode: 'always' } at the host" });
+      const value = dialog.getByRole('spinbutton', { name: 'Max bitrate value' });
+      await t.waitFor(() => value.isVisible(), { message: 'the Max bitrate row' });
+      await value.fill('12');
+      await value.press('Enter');
+      await t.waitFor(() => hostGot(t, (m) => m.type === 'transcodePref' && m.maxBitrateMbps === 12), { message: 'transcodePref { maxBitrateMbps: 12 } at the host' });
+      const auto = dialog.getByRole('button', { name: 'Auto', exact: true });
+      await auto.click();
+      await t.waitFor(() => hostGot(t, (m) => m.type === 'transcodePref' && m.maxBitrateMbps === 0), { message: 'transcodePref { maxBitrateMbps: 0 } (Auto) at the host' });
+      await live.getByRole('radio', { name: /Off/ }).click();
+      await t.waitFor(() => hostGot(t, (m) => m.type === 'transcodePref' && m.mode === 'off'), { message: "transcodePref { mode: 'off' } at the host" });
+    },
+  },
+  {
+    name: 'Save frame from the right-click menu sends a PNG of the frame to the host',
+    clip: CLIP,
+    async run(t) {
+      await t.page.locator('main[aria-label="Video"]').click({ button: 'right' });
+      await t.page.getByRole('menuitem', { name: /^Save frame as PNG…/ }).click();
+      const m = await t.waitFor(() => t.panel.received.find((x) => x && x.type === 'saveFrame'), { message: 'saveFrame at the host' });
+      const png = m.data;
+      t.assert(png && png.length > 1000, `saveFrame carries ${png ? png.length : 0} bytes`);
+      t.assert(png[0] === 0x89 && png[1] === 0x50 && png[2] === 0x4e && png[3] === 0x47, 'saveFrame data is no PNG');
+    },
+  },
+  {
+    name: 'Copy frame from the right-click menu puts a PNG on the clipboard',
+    clip: CLIP,
+    async run(t) {
+      const { page } = t;
+      await t.context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin });
+      await page.locator('main[aria-label="Video"]').click({ button: 'right' });
+      await page.getByRole('menuitem', { name: /^Copy frame/ }).click();
+      const types = await t.waitFor(() => page.evaluate(async () => {
+        try { const items = await navigator.clipboard.read(); return items.flatMap((i) => i.types).join(',') || null; } catch { return null; }
+      }), { message: 'an image on the clipboard' });
+      t.assert(/image\/png/.test(types), `clipboard holds ${types}`);
+    },
+  },
+  {
+    name: 'the pixel inspector reads the pixel under the pointer',
+    clip: CLIP,
+    async run(t) {
+      const { page } = t;
+      const rail = await openSidebar(t);
+      await rail.getByRole('tab', { name: 'Tools' }).click();
+      const sw = rail.getByRole('switch', { name: 'Pixel inspector' });
+      await sw.click();
+      await t.waitFor(async () => (await sw.getAttribute('aria-checked')) === 'true', { message: 'the Pixel inspector switch on' });
+      const box = await page.locator('main[aria-label="Video"]').boundingBox();
+      await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.4);
+      await page.mouse.move(box.x + box.width * 0.35, box.y + box.height * 0.45);
+      const readout = page.locator('[data-pixel-readout]');
+      await t.waitFor(async () => (await readout.count()) > 0 && /\d/.test(await readout.first().innerText()), { message: 'a pixel readout with values' });
+    },
+  },
+  {
+    name: 'Codec X-ray shows the frame-size strip above the seek bar',
+    clip: CLIP,
+    async run(t) {
+      const { page } = t;
+      const rail = await openSidebar(t);
+      await rail.getByRole('tab', { name: 'Tools' }).click();
+      const sw = rail.getByRole('switch', { name: 'Codec X-ray' });
+      await t.waitFor(async () => !(await sw.isDisabled()), { message: 'Codec X-ray available' });
+      await sw.click();
+      const strip = page.getByLabel(/^Codec X-ray: frame sizes/);
+      await t.waitFor(() => strip.isVisible(), { message: 'the X-ray strip' });
+    },
+  },
+  {
+    name: 'subtitle size and background follow the CC popover',
+    clip: TRACKS,
+    async run(t) {
+      const { page } = t;
+      await t.button('Subtitles').click();
+      const size = page.locator('[data-subtitle-size]');
+      await t.waitFor(() => size.isVisible(), { message: 'the subtitle size readout' });
+      const before = await size.innerText();
+      await page.getByRole('button', { name: 'Larger subtitles' }).click();
+      await t.waitFor(async () => (await size.innerText()) !== before, { message: 'the size changing' });
+      t.assert(parseInt(await size.innerText(), 10) > parseInt(before, 10), `size ${before} -> ${await size.innerText()}`);
+      const bg = page.getByRole('group', { name: 'Subtitle background' });
+      const radios = bg.getByRole('radio');
+      const n = await radios.count();
+      t.assert(n >= 2, `subtitle background has ${n} choices`);
+      const other = radios.nth(n - 1);
+      await other.click();
+      await t.waitFor(async () => (await other.getAttribute('data-state')) === 'on', { message: 'a new subtitle background' });
+    },
+  },
+  {
+    name: 'Picture size from Settings switches to Fill and the bar chip returns to Fit',
+    clip: CLIP,
+    async run(t) {
+      const { page } = t;
+      await t.button('Settings').click();
+      const dialog = page.getByRole('dialog', { name: 'Player settings' });
+      const fill = dialog.getByRole('group', { name: 'Picture' }).getByRole('radio', { name: 'Fill' });
+      await fill.click();
+      await t.waitFor(async () => (await fill.getAttribute('data-state')) === 'on', { message: 'Fill chosen' });
+      await dialog.getByRole('button', { name: 'Close' }).click();
+      const chip = page.locator('[data-picture-chip]');
+      await t.waitFor(async () => (await chip.count()) === 1, { message: 'the picture chip in the bar' });
+      await chip.click();
+      await t.waitFor(async () => (await chip.count()) === 0, { message: 'the chip going away at Fit' });
+    },
+  },
+  {
+    name: 'Compare tile menu: Spotlight, sync offsets and Remove',
+    clip: FOLDER_CLIP,
+    timeout: 30000,
+    async run(t) {
+      const { page } = t;
+      await t.waitFor(() => t.panel.posted.some((m) => m.type === 'rail'), { message: 'the rail listing' });
+      const rail = await openSidebar(t);
+      await rail.getByRole('tab', { name: 'Folder' }).click();
+      await rail.getByRole('button', { name: 'Compare with n2.mp4', exact: true }).click();
+      await t.waitFor(async () => (await t.button('Compare options').count()) === 1, { timeout: 10000, message: 'Compare' });
+      await rail.getByRole('button', { name: 'Close folder' }).click();
+      const stage = page.locator('main[aria-label="Video"]');
+      const box = await stage.boundingBox();
+      const tileMenu = async (x) => {
+        await stage.click({ button: 'right', position: { x, y: box.height / 2 } });
+        const menu = page.getByRole('menu', { name: /^Tile [A-Z] menu$/ });
+        await t.waitFor(() => menu.isVisible(), { message: 'a tile menu' });
+        return menu;
+      };
+      let menu = await tileMenu(box.width * 0.25);
+      await menu.getByRole('menuitem', { name: /^Spotlight A$/ }).click();
+      await t.waitFor(async () => (await page.getByRole('button', { name: 'Back to grid A' }).count()) > 0, { message: 'A in the Spotlight' });
+      menu = await tileMenu(box.width * 0.25);
+      await menu.getByRole('menuitemcheckbox', { name: /Edit sync offsets/ }).click();
+      const later = page.getByRole('button', { name: 'B later' });
+      await t.waitFor(async () => (await later.count()) > 0, { message: 'the offset controls of B' });
+      await later.first().click();
+      await t.waitFor(async () => !/^\s*0/.test(await page.getByLabel(/^Offset of B: /).first().innerText()), { message: 'a nonzero offset of B' });
+      await page.getByRole('button', { name: 'Reset offset of B' }).first().click();
+      await t.waitFor(async () => (await page.getByRole('button', { name: 'Reset offset of B' }).first().isDisabled()), { message: 'the offset reset' });
+      menu = await tileMenu(box.width * 0.25);
+      await menu.getByRole('menuitem', { name: /^Remove [AB]$/ }).click();
+      await t.waitFor(async () => (await t.button('Compare options').count()) === 0, { timeout: 10000, message: 'one video left' });
+    },
+  },
+  {
+    name: 'Export frames A–B from Quick Actions asks the host for the range export',
+    clip: CLIP,
+    async run(t) {
+      const { page } = t;
+      const seek = page.getByRole('slider', { name: 'Seek' });
+      const box = await seek.boundingBox();
+      await seek.click({ position: { x: box.width * 0.2, y: box.height / 2 } });
+      await page.keyboard.press('a');
+      await seek.click({ position: { x: box.width * 0.4, y: box.height / 2 } });
+      await page.keyboard.press('b');
+      await t.waitFor(async () => (await t.button('A–B Range options').count()) === 1, { message: 'the A–B chip' });
+      await page.locator('main[aria-label="Video"]').click({ position: { x: 5, y: 5 } });
+      await page.keyboard.press('/');
+      const search = page.getByRole('combobox', { name: 'Search player actions' }).or(page.getByRole('textbox', { name: 'Search player actions' }));
+      await search.fill('Export frames');
+      await page.keyboard.press('Enter');
+      const m = await t.waitFor(() => t.panel.received.find((x) => x && x.type === 'exportRange'), { message: 'exportRange at the host' });
+      t.assert(m.range && m.range.b > m.range.a, `exportRange range ${JSON.stringify(m.range)}`);
+    },
+  },
+  {
+    name: 'Live transcode Always streams a transcode and the Quality page sets its resolution',
+    clip: CLIP,
+    timeout: 40000,
+    settings: { 'videoPreviewEnhanced.transcode': 'always' },
+    async run(t) {
+      const { page } = t;
+      const chip = page.locator('[data-quality-chip]');
+      await t.waitFor(async () => (await chip.count()) === 1, { timeout: 20000, message: 'the Quality chip of a Live transcode' });
+      const stream = t.panel.posted.find((m) => m.type === 'nd' && m.m && m.m.type === 'streams' && m.m.info && m.m.info.transcode);
+      t.assert(stream, 'the host streamed no Live transcode (no nd streams message with transcode info)');
+      t.assert(/180p/.test(await chip.innerText()), `the Quality chip reads ${await chip.innerText()}`);
+      await chip.click();
+      const radios = page.getByRole('radiogroup', { name: 'Transcode resolution' });
+      await t.waitFor(() => radios.isVisible(), { message: 'the transcode resolution choices' });
+      const r = radios.getByRole('radio', { name: /^144|^180|^240|^360/ }).first();
+      await r.click();
+      await t.waitFor(() => t.panel.received.some((m) => m && m.type === 'transcodeResolution' && m.height > 0), { message: 'transcodeResolution at the host' });
+    },
+  },
+  {
+    name: 'Use original in Settings leaves the Live transcode for this video',
+    clip: CLIP,
+    timeout: 40000,
+    settings: { 'videoPreviewEnhanced.transcode': 'always' },
+    async run(t) {
+      const { page } = t;
+      await t.waitFor(async () => (await page.locator('[data-quality-chip]').count()) === 1, { timeout: 20000, message: 'a Live transcode' });
+      await t.button('Settings').click();
+      const dialog = page.getByRole('dialog', { name: 'Player settings' });
+      await dialog.getByRole('button', { name: 'Use original', exact: true }).click();
+      await t.waitFor(() => hostGot(t, (m) => m.type === 'originalTile' && m.clipId), { message: 'originalTile at the host' });
+    },
+  },
+  {
+    name: 'the theater notice Dismiss closes it and tells the host no',
+    clip: CLIP,
+    async run(t) {
+      const { page } = t;
+      await t.button('Fullscreen').click();
+      const notice = page.getByRole('region', { name: 'Notice' }).or(page.locator('[aria-label="Notice"]'));
+      await t.waitFor(async () => /Theater/.test(await notice.first().innerText().catch(() => '')), { message: 'the theater notice' });
+      await notice.first().getByRole('button', { name: 'Dismiss' }).click();
+      await t.waitFor(() => hostGot(t, (m) => m.type === 'fullscreenAnswer' && m.answer === 'cancel'), { message: "fullscreenAnswer 'cancel' at the host" });
+      await t.waitFor(async () => (await notice.count()) === 0 || !(await notice.first().isVisible()), { message: 'the notice closing' });
+    },
+  },
+  {
+    name: 'the sidebar moves to the left and floats over the video',
+    clip: CLIP,
+    async run(t) {
+      const rail = await openSidebar(t);
+      t.assert((await rail.getAttribute('data-rail-side')) === 'right', 'the sidebar does not start on the right');
+      await rail.getByRole('button', { name: 'Move sidebar to the left' }).click();
+      await t.waitFor(async () => (await rail.getAttribute('data-rail-side')) === 'left', { message: 'the sidebar on the left' });
+      await rail.getByRole('button', { name: 'Float sidebar over video' }).click();
+      await t.waitFor(async () => (await rail.getAttribute('data-overlay')) !== null, { message: 'the sidebar floating' });
+      await rail.getByRole('button', { name: 'Dock sidebar' }).click();
+      await t.waitFor(async () => (await rail.getAttribute('data-overlay')) === null, { message: 'the sidebar docked again' });
+      await rail.getByRole('button', { name: 'Move sidebar to the right' }).click();
+      await t.waitFor(async () => (await rail.getAttribute('data-rail-side')) === 'right', { message: 'the sidebar back on the right' });
+    },
+  },
+  {
+    name: 'Extension settings in Settings opens the VS Code settings',
+    clip: CLIP,
+    async run(t) {
+      const { page } = t;
+      await t.button('Settings').click();
+      await page.getByRole('dialog', { name: 'Player settings' }).getByRole('button', { name: 'Extension settings…' }).click();
+      await t.waitFor(() => hostGot(t, (m) => m.type === 'openSettings'), { message: 'openSettings at the host' });
+      const { vscode } = t.server.ext;
+      await t.waitFor(() => (vscode.executed || []).some((c) => c[0] === 'workbench.action.openSettings'), { message: 'VS Code opening its settings' });
+    },
+  },
+];

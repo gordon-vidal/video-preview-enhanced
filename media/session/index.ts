@@ -11,7 +11,7 @@ export { PAGE_ROOT_TYPES, isPageRootType, pageRootMessageOf } from './VsCodePage
 export type { PageRootMessage, PageRootType, StreamQuality, StreamVariant, WireClip } from './VsCodePageWire';
 export type { HostRouteTargets } from './VsCodeHostRoute';
 export { PageMediaEngineAdapter } from './PageMediaEngineAdapter';
-export type { PageCommitKind, PagePlaybackIntent, PageEngineSink } from './PageMediaEngineAdapter';
+export type { PageCommitKind, PagePlaybackIntent, PageEngineSink, PageTranscodeSource } from './PageMediaEngineAdapter';
 export { PageSession, pageAudioOf, pageSchedulerOf } from './PageSession';
 export { decideEnd } from './EndPolicy';
 export { StartTarget, RESUME_AUTOPLAY_WAIT_MS } from './StartTarget';
@@ -38,7 +38,16 @@ export { cueText } from './subtitles/cue';
 export type { Cue, TextCue, BitmapCue, BitmapRect, StyledRun, CueLine, CuePosition } from './subtitles/cue';
 export { parse, parseSrt, parseVtt, parseAss, parseTime, decode, detectFormat, embeddedCue } from './subtitles/parse';
 export type { ParsedSubtitles, SubtitleFormat, EmbeddedTextPacket } from './subtitles/parse';
-export { languageName, matchesUiLanguage, channelLabel } from './subtitles/language';
+export { languageName, languageBadge, matchesUiLanguage, channelLabel } from './subtitles/language';
+export {
+  InspectionStatePort, MediaInfoPort, PolledValue, QualityPort, QuickActionListPort, SourcePort, ToolListPort, TrackPort, TranscodePort,
+} from './HostPorts';
+export type {
+  AudioTrackItem, AudioTrackSource, HostQuickAction, HostToolAction, SubtitleTrackItem, SubtitleTrackSource, TrackControls,
+  TrackPortDeps, TracksState, TranscodeControls, TranscodeSource, TranscodeStatus, ChapterMark, InspectionControls,
+  InspectionToolsSource, InspectionView, InspectorMode, MediaFacts, MediaInfoControls, MediaInfoSource, MediaInfoState, QualityControls,
+  QualitySource, ScopeMode, SourceActions, StreamQualityView, StreamVariantView,
+} from './HostPorts';
 export { VsCodeWebviewPort } from './VsCodeWebviewPort';
 export type { VsCodeApi, VsCodeWebviewPortOptions, PageTag } from './VsCodeWebviewPort';
 export { VsCodePagePlatform } from './VsCodePagePlatform';
@@ -73,3 +82,8 @@ export { BrowserImageClipboard } from './BrowserImageClipboard';
 export type { ClipboardWindow } from './BrowserImageClipboard';
 export { Lifetime, DROPPED } from './lifetime';
 export type { Cancel, Guarded, ILifetime, LifetimeScheduler, LifetimeSignal, ListenOptions, ListenTarget } from './lifetime';
+export { LegacyTranscode, LegacyViewPorts, inspectToolRows } from './LegacyViewPorts';
+export type {
+  InspectToolRow, LegacyFrameExport, LegacyInspectionTools, LegacyPortSources, LegacyTranscodeDeps, LegacyTranscodePrefs, LegacyTranscodeView, LegacyViewAccess,
+  LiveTranscodeInfo,
+} from './LegacyViewPorts';

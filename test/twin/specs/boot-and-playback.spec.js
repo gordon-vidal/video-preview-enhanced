@@ -5,6 +5,12 @@ const FRAME = 1 / 30;
 
 const settle = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** A wide bar shows Mute and the level inline; a narrow one keeps them in the Volume popover. */
+async function openVolume(t) {
+  if (await t.button('Volume').count()) await t.button('Volume').click();
+}
+
+module.exports.openVolume = openVolume;
 module.exports.tests = [
   {
     name: 'mounts the Svelte player over a real decoded picture',
@@ -72,7 +78,7 @@ module.exports.tests = [
     clip: CLIP,
     async run(t) {
       const { page } = t;
-      await t.button('Volume').click();
+      await openVolume(t);
       const mute = page.getByRole('button', { name: /^(Mute|Enable sound)$/ });
       await mute.click();
       await t.waitFor(async () => (await page.getByRole('button', { name: 'Unmute', exact: true }).count()) === 1, { message: 'the Unmute button' });
@@ -90,7 +96,7 @@ module.exports.tests = [
     async run(t) {
       const { page } = t;
       await t.button('Playback speed').click();
-      await page.getByRole('menuitemcheckbox', { name: '2×' }).click();
+      await page.getByRole('button', { name: '2×', exact: true }).click();
       await t.waitFor(async () => /2×/.test(await t.button('Playback speed').innerText()), { message: 'the bar showing 2×' });
       await t.button('Play').click();
       await t.waitFor(async () => (await t.clock()).now > 0.3, { timeout: 8000, message: 'playback started' });
