@@ -319,7 +319,7 @@ async function main() {
       const r = await nodeLayer(layer, entries, { jobs, verbose: flag('--verbose') });
       fs.mkdirSync(path.join(__dirname, 'out'), { recursive: true });
       const file = path.join(__dirname, 'out', `${layer}-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
-      fs.writeFileSync(file, JSON.stringify({ ...r, started: out.started, host: out.host, cpus: out.cpus }, null, 1));
+      fs.writeFileSync(file, JSON.stringify({ ...r, started: out.started, host: out.host, cpus: out.cpus, ...require('../tools/flake-report').gitInfo() }, null, 1));
       out.layers.push({ layer, ok: r.ok, wallMs: r.wallMs, file });
       ok = ok && r.ok;
     } else {

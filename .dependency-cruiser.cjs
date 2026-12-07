@@ -80,6 +80,19 @@ module.exports = {
       to: { dependencyTypes: ['core'] },
     },
     {
+      name: 'strict-ts-tests-public-entry-points',
+      comment: 'Strict-TS tests (ui/test, test/engine) reach another subsystem (media/*, src/) only through its public '
+        + 'entry point (media/<subsystem>/index.ts), so a refactor inside a subsystem does not break tests that never '
+        + 'meant to pin it. from.pathNot is the legacy baseline: value imports that predate this rule; shrink it, never '
+        + 'add to it. New tests import the barrel.',
+      severity: 'error',
+      from: {
+        path: '^(?:ui/test|test/engine)/.*\\.tsx?$',
+        pathNot: '^ui/test/(?:mount-svelte\\.test|player-bar\\.test|player-hotkeys\\.test|seek-bar\\.test|fixtures/(?:fakeSession|keyRouting))\\.ts$',
+      },
+      to: { path: '^(?:media|src)/', pathNot: '^media/(?:ui|session|wire|platform|page|playback)/index\\.ts$' },
+    },
+    {
       name: 'no-circular',
       severity: 'error',
       from: { path: '^(src|media)/' },

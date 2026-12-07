@@ -85,7 +85,7 @@ Four layers, each with one job. Lower layers carry the detail; real VS Code prov
 The webview UI is split three ways (AGENTS.md, Rules): **pure state** (`media/player-state.js`), the **shared UI
 seam** (`media/player-ui.js`), and the **engine and host** behind adapters (production: the decoders and
 `vscode.postMessage`; tests and the mockup: `tools/mockup/fake-engine.js` and `tools/mockup/fake-host.js`). CI
-holds the boundary: `.dependency-cruiser.cjs` (`npm run verify:fast`) forbids `player-state.js` any import and
+holds the boundary: `.dependency-cruiser.cjs` (`npm run verify:fast`; it also cruises `ui/test` and `test/engine`, whose tests import other subsystems only through their `index.ts`) forbids `player-state.js` any import and
 `player-ui.js` any import of `src/`, Node built-ins or the decoder modules (`engine.js`, `frame-player.js`,
 `gl-renderer.js`, `compare-compositor.js`, `decoder-*`, `libav-vpe/`), and `test/host/player_ui_test.js`
 ("Boundary contract") fails if either file names a DOM, VS Code or decoder global it must not use.

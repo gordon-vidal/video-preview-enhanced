@@ -38,7 +38,7 @@ function verifyTasks(root = ROOT, { includeUiTest } = {}) {
     ['typecheck:host', [tsc, '-p', 'tsconfig.host.json']],
     ['typecheck:test-engine', [tsc, '-p', 'tsconfig.test-engine.json']],
     ['dependency-cruiser', [binScript('dependency-cruiser', 'dependency-cruiser', root),
-      '--config', '.dependency-cruiser.cjs', 'src', 'media']],
+      '--config', '.dependency-cruiser.cjs', 'src', 'media', 'ui/test', 'test/engine']],
     ['build-host --check', [tool('build-host.js'), '--check']],
     ['check-host-js', [tool('check-host-js.js')]],
     ['build-ui --check', [tool('build-ui.js'), '--check']],
