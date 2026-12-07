@@ -55,7 +55,6 @@ function openPage(env: BootEnv, undo: ReleaseStack): PageParts {
   const S = need('VpePlayerState', env.stateApi || G.VpePlayerState);
   const EngineApi = need('VpeEngineAdapter', env.engineApi || G.VpeEngineAdapter);
   const Session = need('VpeSession', widgets.get('VpeSession'));
-  const UiApi = need('VpePlayerUi', env.uiApi || G.VpePlayerUi);
   const playbackApi = widgets.require('VpePlayback');
   // The clock reads the window's timers on every call: the simulator swaps them after the page loads.
   const clock = env.clock || playbackApi.clock.createSystemClock(win as ClockHost);
@@ -70,6 +69,7 @@ function openPage(env: BootEnv, undo: ReleaseStack): PageParts {
   });
   undo.add(() => platform.dispose());
   return {
-    env, win, doc, vscode, cfg, S, EngineApi, UiApi, widgets, Session, playbackApi, clock, canFrame, host, platform,
+    env, win, doc, vscode, cfg, S, EngineApi, uiApi: () => need('VpePlayerUi', env.uiApi || G.VpePlayerUi), widgets, Session,
+    playbackApi, clock, canFrame, host, platform,
   };
 }

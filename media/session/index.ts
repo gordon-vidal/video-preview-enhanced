@@ -11,7 +11,7 @@ export { PAGE_ROOT_TYPES, isPageRootType, pageRootMessageOf } from './VsCodePage
 export type { PageRootMessage, PageRootType, StreamQuality, StreamVariant, WireClip } from './VsCodePageWire';
 export type { HostRouteTargets } from './VsCodeHostRoute';
 export { PageMediaEngineAdapter } from './PageMediaEngineAdapter';
-export type { PageCommitKind, PagePlaybackIntent, PageEngineSink, PageTranscodeSource } from './PageMediaEngineAdapter';
+export type { PageCommitKind, PagePlaybackIntent, PageEngineCapabilities, PageEngineSink, PageTranscodeSource } from './PageMediaEngineAdapter';
 export { PageSession, pageAudioOf, pageSchedulerOf } from './PageSession';
 export { decideEnd } from './EndPolicy';
 export { StartTarget, RESUME_AUTOPLAY_WAIT_MS } from './StartTarget';
@@ -87,3 +87,5 @@ export type {
   InspectToolRow, LegacyFrameExport, LegacyInspectionTools, LegacyPortSources, LegacyTranscodeDeps, LegacyTranscodePrefs, LegacyTranscodeView, LegacyViewAccess,
   LiveTranscodeInfo,
 } from './LegacyViewPorts';
+export { applyTileMessage, movesTo } from './TileMessagePolicy';
+export type { TileStateApi } from './TileMessagePolicy';

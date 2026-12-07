@@ -180,16 +180,16 @@ const ROOT = path.join(__dirname, '..', '..');
   const getClip = (id) => ({ id, name: `${id}.mp4` });
   let ws = S.createWorkspaceState({ tiles: ['clip-0'] });
   assert.strictEqual(Session.tileMessageOf({ type: 'nope' }), null);
-  let r = PUI.applyTileMessage(S, ws, Session.tileMessageOf({ type: 'openVideo', clipId: 'clip-1', replace: true }), getClip);
+  let r = Session.applyTileMessage(S, ws, Session.tileMessageOf({ type: 'openVideo', clipId: 'clip-1', replace: true }), getClip);
   assert.deepStrictEqual(S.getTab(r.state).tiles, ['clip-1'], 'replace swaps the single video in place');
 
-  r = PUI.applyTileMessage(S, ws, Session.tileMessageOf({ type: 'openVideo', clipId: 'clip-2', compare: true }), getClip);
+  r = Session.applyTileMessage(S, ws, Session.tileMessageOf({ type: 'openVideo', clipId: 'clip-2', compare: true }), getClip);
   assert.deepStrictEqual(S.getTab(r.state).tiles, ['clip-0', 'clip-2'], 'compare joins without turning capture on');
   assert.strictEqual(S.getTab(r.state).capture, false);
   assert.ok(r.toast.includes('clip-2.mp4'));
 
   ws = S.toggleCapture(r.state).state;
-  r = PUI.applyTileMessage(S, ws, Session.tileMessageOf({ type: 'openVideo', clipId: 'clip-3', replace: true }), getClip);
+  r = Session.applyTileMessage(S, ws, Session.tileMessageOf({ type: 'openVideo', clipId: 'clip-3', replace: true }), getClip);
   assert.deepStrictEqual(S.getTab(r.state).tiles, ['clip-0', 'clip-2', 'clip-3'], 'replace in Compare falls back to open (capture joins)');
 }
 
@@ -214,22 +214,22 @@ const ROOT = path.join(__dirname, '..', '..');
 
   // replaceTile: the host's answer to 'replaceVideo' keeps the slot (pure half).
   const getClip = (id) => ({ id, name: `${id}.mp4` });
-  const rt = PUI.applyTileMessage(S, multi, Session.tileMessageOf({ type: 'replaceTile', oldId: 'clip-1', newId: 'clip-3' }), getClip);
+  const rt = Session.applyTileMessage(S, multi, Session.tileMessageOf({ type: 'replaceTile', oldId: 'clip-1', newId: 'clip-3' }), getClip);
   assert.deepStrictEqual([S.getTab(rt.state).tiles, rt.toast], [['clip-4', 'clip-3'], 'Replaced with clip-3.mp4']);
-  const rtBad = PUI.applyTileMessage(S, multi, Session.tileMessageOf({ type: 'replaceTile', oldId: 'nope', newId: 'clip-3' }), getClip);
+  const rtBad = Session.applyTileMessage(S, multi, Session.tileMessageOf({ type: 'replaceTile', oldId: 'nope', newId: 'clip-3' }), getClip);
   assert.deepStrictEqual([rtBad.state, rtBad.toast], [multi, ''], 'an unknown tile is left alone');
 
   // Autoplay "Play next in folder": the one before paused on its last frame (decoderEnded); the host's replaceTile
   // with autoPlay plays the next one from frame 0. A manual Next (no autoPlay) keeps it paused where it was.
   const ended = S.createWorkspaceState({ tiles: ['clip-0'], frame: 90 });
   assert.strictEqual(S.getTab(ended).playing, false, 'paused on the last frame');
-  const auto = PUI.applyTileMessage(S, ended, Session.tileMessageOf({ type: 'replaceTile', oldId: 'clip-0', newId: 'clip-1', autoPlay: true }), getClip);
+  const auto = Session.applyTileMessage(S, ended, Session.tileMessageOf({ type: 'replaceTile', oldId: 'clip-0', newId: 'clip-1', autoPlay: true }), getClip);
   assert.deepStrictEqual([S.getTab(auto.state).tiles, S.getTab(auto.state).frame, S.getTab(auto.state).playing],
     [['clip-1'], 0, true], 'natural end: the next video plays from its start');
-  const manual = PUI.applyTileMessage(S, ended, Session.tileMessageOf({ type: 'replaceTile', oldId: 'clip-0', newId: 'clip-1' }), getClip);
+  const manual = Session.applyTileMessage(S, ended, Session.tileMessageOf({ type: 'replaceTile', oldId: 'clip-0', newId: 'clip-1' }), getClip);
   assert.deepStrictEqual([S.getTab(manual.state).tiles, S.getTab(manual.state).playing], [['clip-1'], false],
     'manual Next: no forced play');
-  const unknown = PUI.applyTileMessage(S, ended, Session.tileMessageOf({ type: 'replaceTile', oldId: 'nope', newId: 'clip-1', autoPlay: true }), getClip);
+  const unknown = Session.applyTileMessage(S, ended, Session.tileMessageOf({ type: 'replaceTile', oldId: 'nope', newId: 'clip-1', autoPlay: true }), getClip);
   assert.strictEqual(unknown.state, ended, 'autoPlay for a tile not shown changes nothing');
 }
 

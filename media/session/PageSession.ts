@@ -5,7 +5,7 @@ import type {
 } from './contracts';
 import type { INoticeCenter } from './NoticeCenter';
 import {
-  PageMediaEngineAdapter, type PageCommitKind, type PagePlaybackIntent, type PageTranscodeSource,
+  PageMediaEngineAdapter, type PageCommitKind, type PageEngineCapabilities, type PagePlaybackIntent,
 } from './PageMediaEngineAdapter';
 import { SessionController } from './SessionController';
 
@@ -50,8 +50,8 @@ export interface PageSessionDeps {
   readonly host: IMessageHost;
   readonly audio: PageAudioSink;
   readonly scheduler: IScheduler;
-  /** The clips' Live transcode streams; the mode itself goes to the host as `transcodePref`. */
-  readonly transcode?: PageTranscodeSource;
+  /** The page's decoders behind the engine's capabilities; Live transcode's mode itself goes to the host as `transcodePref`. */
+  readonly capabilities?: PageEngineCapabilities;
 }
 
 /** The session of a page whose playback path takes commits: built by the page's composition root, lent to its view. */
@@ -68,7 +68,7 @@ export class PageSession implements ISessionController {
       unlockAudio: () => deps.audio.unlockAudio(),
       setAudioRouting: (routing) => deps.audio.setAudioRouting(routing),
       planChanged: () => this.planListener?.(),
-      ...(deps.transcode ? { transcode: deps.transcode } : {}),
+      ...deps.capabilities,
     });
     this.controller = new SessionController({ engine: this.engine, host: deps.host, scheduler: deps.scheduler });
   }

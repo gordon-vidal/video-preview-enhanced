@@ -221,6 +221,36 @@ class TwinPanel {
   }
 }
 
+/**
+ * Settings the extension writes stay written, as in VS Code: a later get or inspect reads them and change listeners
+ * hear of them, so a flow that saves and restores settings (theater fullscreen) runs end to end.
+ * @param {any} vscode
+ * @param {Record<string, unknown>} settings
+ */
+function persistConfiguration(vscode, settings) {
+  const listeners = new Set();
+  const base = vscode.workspace.getConfiguration;
+  vscode.workspace.getConfiguration = (sec) => {
+    const cfg = base(sec);
+    const full = (k) => (sec ? `${sec}.${k}` : k);
+    return {
+      ...cfg,
+      update: async (k, v, target) => {
+        await cfg.update(k, v, target);
+        const key = full(k);
+        if (v === undefined || v === null) delete settings[key];
+        else settings[key] = v;
+        const event = { affectsConfiguration: (s) => key === s || key.startsWith(`${s}.`) || s.startsWith(`${key}.`) };
+        for (const l of [...listeners]) l(event);
+      },
+    };
+  };
+  vscode.workspace.onDidChangeConfiguration = (l) => {
+    listeners.add(l);
+    return { dispose() { listeners.delete(l); } };
+  };
+}
+
 class TwinServer {
   /**
    * @param {{ settings?: Record<string, unknown>, ui?: 'svelte' | 'legacy' }} [o]  one UI per server (process-wide VPE_UI)
@@ -262,6 +292,7 @@ class TwinServer {
           settings: this.settings,
           setup: (vscode) => {
             vscode.window.createOutputChannel = () => ({ appendLine(l) { lines.push(String(l)); }, append(l) { lines.push(String(l)); }, show() {}, dispose() {} });
+            persistConfiguration(vscode, this.settings);
           },
         });
         resolve();

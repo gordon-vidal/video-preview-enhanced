@@ -17,11 +17,18 @@ export interface PageTranscodeSource {
   setResolution(clipId: ClipId, height: number): void;
 }
 
-export interface PageEngineSink {
+/** The page's decoders behind the engine's optional capabilities; one left out stays null. */
+export interface PageEngineCapabilities {
+  readonly transcode?: PageTranscodeSource;
+  readonly thumbnails?: IThumbnailProvider;
+  readonly inspector?: IFrameInspector;
+  readonly subtitles?: ISubtitleProvider;
+}
+
+export interface PageEngineSink extends PageEngineCapabilities {
   unlockAudio(): void;
   setAudioRouting(routing: AudioRouting): void;
   planChanged(): void;
-  readonly transcode?: PageTranscodeSource;
 }
 
 const RANK: Readonly<Record<PageCommitKind, number>> = { presentation: 0, prefs: 1, change: 2, play: 3, restart: 4 };
@@ -44,9 +51,9 @@ function kindOf(prev: PlaybackPlan, next: PlaybackPlan): PageCommitKind | null {
 }
 
 export class PageMediaEngineAdapter implements IMediaEngine {
-  readonly thumbnails: IThumbnailProvider | null = null;
-  readonly inspector: IFrameInspector | null = null;
-  readonly subtitles: ISubtitleProvider | null = null;
+  readonly thumbnails: IThumbnailProvider | null;
+  readonly inspector: IFrameInspector | null;
+  readonly subtitles: ISubtitleProvider | null;
   /** Never null: whether Live transcode exists is the host's capability (`liveTranscode`), not the page engine's. */
   readonly transcode: ITranscodeController;
   private readonly open = new Map<ClipId, ClipInfo>();
@@ -60,6 +67,9 @@ export class PageMediaEngineAdapter implements IMediaEngine {
       status: (clipId) => sink.transcode?.status(clipId) ?? null,
       setResolution: (clipId, height) => sink.transcode?.setResolution(clipId, height),
     };
+    this.thumbnails = sink.thumbnails ?? null;
+    this.inspector = sink.inspector ?? null;
+    this.subtitles = sink.subtitles ?? null;
   }
 
   unlockAudio(): void { this.sink.unlockAudio(); }
