@@ -55,6 +55,8 @@ export interface WorkspaceBridgeDeps {
   onIntent(tab: TabIntent, commit: number, kind: CommitKind): void;
   /** After every landing: the page's own work (the old view's render). */
   rendered(): void;
+  /** The clock tile's size in CSS px, which the picture is laid out in; null before it shows. */
+  viewport(): { readonly w: number; readonly h: number } | null;
   toast(text: string): void;
   /** What decideEnd needs of the page: hidden, and whether a folder plays next. */
   endFacts(clipId: string): { readonly hidden: boolean; readonly inFolder: boolean };
@@ -361,7 +363,9 @@ export class WorkspaceBridge {
     const { S, session } = this.d;
     const T = session.transport.peek();
     const P = session.layout.peek().picture;
-    const key = JSON.stringify([T.clockId, T.playing, T.frame, T.rate, T.volume, T.muted, T.audioBlocked, T.onEnd, T.ab, P]);
+    const vp = this.d.viewport();
+    const key = JSON.stringify([T.clockId, T.playing, T.frame, T.rate, T.volume, T.muted, T.audioBlocked, T.onEnd, T.ab, P,
+      vp ? [Math.round(vp.w), Math.round(vp.h)] : null]);
     if (key === this.mirroredKey) return false;
     this.mirroredKey = key;
     if (T.clockId !== null) {
@@ -369,9 +373,29 @@ export class WorkspaceBridge {
       if (this.tab().frame !== T.frame) this.ws = S.seekFrame(this.ws, T.frame);
     }
     if (this.tab().picMode !== P.mode) this.ws = S.setPicMode(this.ws, P.mode);
-    if (this.tab().zoom !== P.zoom) this.ws = S.setZoom(this.ws, P.zoom, 0, 0);
+    const pan = this.panOf(P, vp);
+    if (this.tab().zoom !== P.zoom || this.tab().panX !== pan.x || this.tab().panY !== pan.y) this.ws = S.setZoom(this.ws, P.zoom, pan.x, pan.y);
     this.mirrorAb(T.ab);
     return true;
+  }
+
+  /** The session pans by the picture's centre (0..1); the tab, and the bitmap subtitles drawn from it, by px from the middle. */
+  private panOf(P: { mode: string; zoom: number; cx: number; cy: number }, vp: { w: number; h: number } | null): { x: number; y: number } {
+    const id = this.clockOf();
+    const rectOf = this.d.engine['pictureRect'];
+    if (!id || !vp || !(vp.w > 0 && vp.h > 0) || typeof rectOf !== 'function') return { x: 0, y: 0 };
+    const r = rectOf(id, vp.w, vp.h, P.mode, P.zoom, 0, 0) as { w: number; h: number } | null;
+    if (!r || !(r.w > 0 && r.h > 0)) return { x: 0, y: 0 };
+    return { x: (0.5 - P.cx) * r.w, y: (0.5 - P.cy) * r.h };
+  }
+
+  /** The tile resized: the same centre is a different px offset. */
+  syncPan(): boolean {
+    if (this.disposed || this.seeding || !this.pageReady) return false;
+    const before = this.ws;
+    this.mirroredKey = '';
+    this.mirror();
+    return this.ws !== before;
   }
 
   private adoptCompare(): boolean {

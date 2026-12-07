@@ -30,6 +30,24 @@ export interface SvelteSources {
   readonly mediaInfo?: MediaInfoControls | null;
   readonly quality?: QualityControls | null;
   readonly sourceActions?: SourceActions | null;
+  /** The open error: a signal, as the host may report it after the mount. */
+  readonly error?: ReadonlySignal<SvelteLifecycleError | null> | null;
+  /** The error card's buttons, by action id. */
+  readonly onAction?: ((id: string) => void) | null;
+  readonly autoplay?: SvelteAutoplay | null;
+}
+
+/** ui/src/features/LifecycleOverlay.svelte's error card, as the page fills it. */
+export interface SvelteLifecycleError {
+  readonly message: string;
+  readonly detail?: string;
+  readonly action?: { readonly id: string; readonly label: string } | null;
+}
+
+/** "Play when opened" (ui/src/lib/host.ts AutoplayControls). */
+export interface SvelteAutoplay {
+  readonly state: ReadonlySignal<boolean>;
+  set(on: boolean): void;
 }
 
 export interface SeekJumps {
@@ -52,6 +70,9 @@ export interface SvelteMountOptions {
   readonly mediaInfo?: MediaInfoControls;
   readonly quality?: QualityControls;
   readonly sourceActions?: SourceActions;
+  readonly error?: ReadonlySignal<SvelteLifecycleError | null>;
+  readonly onAction?: (id: string) => void;
+  readonly autoplay?: SvelteAutoplay;
 }
 
 /** media/dist/vpe-ui.js (ui/, ADR 0010), as the root uses it. */
@@ -112,6 +133,9 @@ export class SvelteShell {
       ...(sources?.mediaInfo ? { mediaInfo: sources.mediaInfo } : {}),
       ...(sources?.quality ? { quality: sources.quality } : {}),
       ...(sources?.sourceActions ? { sourceActions: sources.sourceActions } : {}),
+      ...(sources?.error ? { error: sources.error } : {}),
+      ...(sources?.onAction ? { onAction: sources.onAction } : {}),
+      ...(sources?.autoplay ? { autoplay: sources.autoplay } : {}),
     };
     // The session opens the sidebar; the rail asks the host for its listing only once it hears so.
     // Both ways: the host's `show` and a folder handoff open the rail, and the sidebar with it.

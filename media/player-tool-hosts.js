@@ -10,9 +10,18 @@
       getUi, getAdapter, isDisposed, scheduleTick, grabExact, exactKeyOf, exactUsable,
     } = env;
 
+    /** The Svelte player's own element for a legacy id the probes read: the stage region the picture and the seek bar sit in. */
+    function svelteElOf(/** @type {string} */ id) {
+      const root = doc.getElementById('vpe-svelte');
+      if (!root || typeof root.querySelector !== 'function') return null;
+      if (id === 'stage') return root.querySelector('main[aria-label="Video"]');
+      if (id === 'seek') return root.querySelector('[role="slider"][aria-label="Seek"]');
+      return null;
+    }
+
     /** @param {string} id */
     function elOf(id) {
-      const e = doc.getElementById(id);
+      const e = doc.getElementById(id) || svelteElOf(id);
       if (e) return e;
       const none = () => null;
       return {

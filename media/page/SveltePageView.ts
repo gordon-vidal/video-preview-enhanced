@@ -1,3 +1,4 @@
+import { effect, signal, type ReadonlySignal } from '@preact/signals-core';
 import type { CommitKind, TabIntent } from '../playback/index';
 import type { PageEvent, SharedPlaybackPrefs, TileMessage } from '../session/contracts';
 import type { FolderRail } from '../session/FolderRail';
@@ -16,9 +17,9 @@ import type { createSubtitleOverlay } from '../ui/SubtitleOverlay';
 import type { SubtitleView } from '../ui/SubtitleView';
 import type {
   AbLoop, EndInfo, LegacyViewApi, OverlayPart, PageConfig, PageEngine, PagePort, Playback, Session, SubtitleParts, ViewParts,
-  VisibilityApi, WorkspaceState,
+  TimeApi, VisibilityApi, WorkspaceState,
 } from './legacy';
-import type { SeekJumps, SvelteSources } from './SvelteShell';
+import type { SeekJumps, SvelteLifecycleError, SvelteSources } from './SvelteShell';
 import { WorkspaceBridge, type WorkspaceStateApi } from './WorkspaceBridge';
 
 /** media/dist/webview-ui.js (media/ui/index.ts), as the standalone view uses it. */
@@ -50,6 +51,7 @@ export interface SveltePageViewDeps {
   readonly ui: WebviewUiApi;
   readonly ab: AbLoop;
   readonly visibility: VisibilityApi | null;
+  readonly time: TimeApi | null;
   readonly initial: WorkspaceState;
   readonly audio: AudioTrackSource | null;
   readonly inspectWidgets: { readonly scopes: unknown; readonly inspector: unknown; readonly xray: unknown };
@@ -68,25 +70,21 @@ const PICTURE_MODES = ['fit', 'fill', 'stretch', 'actual'] as const;
 const ZOOM_STEP = 1.25;
 const copyInfoText = (d: MediaFacts): string => [d.title, d.sub, ...d.rows.map(([k, v]) => `${k}: ${v}`)].join('\n');
 
-/** The open error's card as a page notice: the Svelte player shows it in its banner. */
-class NoticeOverlay implements OverlayPart {
-  private shown = false;
-  constructor(private readonly notices: IPageNotices, private readonly post: (m: Record<string, unknown>) => void) {}
+/** The open error as the Svelte player's lifecycle card (its `error` option): a broken clip says so instead of staying on "Loading". */
+class ErrorOverlay implements OverlayPart {
+  readonly error = signal<SvelteLifecycleError | null>(null);
 
   showError(e: { message: string; hint: string; action?: { id: string; label: string | null } | null }): void {
-    this.shown = true;
-    const text = e.hint ? `${e.message} ${e.hint}` : e.message;
     const action = e.action;
-    this.notices.show({
-      kind: 'error', key: 'openError', text,
-      ...(action && action.label ? { action: { label: action.label, run: () => this.post({ type: 'action', id: action.id }), close: true } } : {}),
-    });
+    this.error.value = {
+      message: e.message,
+      ...(e.hint ? { detail: e.hint } : {}),
+      ...(action && action.label ? { action: { id: action.id, label: action.label } } : {}),
+    };
   }
 
   hide(): void {
-    if (!this.shown) return;
-    this.shown = false;
-    if (this.notices.kind() === 'error') this.notices.hide('error');
+    if (this.error.value) this.error.value = null;
   }
 }
 
@@ -113,6 +111,10 @@ export class SveltePageView implements LegacyViewApi {
   private readonly jumps: Jumps = { ...DEFAULT_JUMPS };
   private readonly vis: ReturnType<VisibilityApi['createVisibilityController']> | null;
   private readonly cleanups: (() => void)[] = [];
+  private readonly errorOverlay: ErrorOverlay;
+  private readonly autoplay: ReturnType<typeof signal<boolean>>;
+  private goto: { open(): void; close(): void; isOpen(): boolean; dispose(): void } | null = null;
+  private hoveredTile: string | null = null;
   private ports: LegacyViewPorts | null = null;
   private infoSel = 0;
   private lastSeedId: string | null = null;
@@ -132,6 +134,8 @@ export class SveltePageView implements LegacyViewApi {
       transcodeMode: String(init['transcodeMode'] ?? 'auto'), transcodeMaxBitrate: num(init['transcodeMaxBitrate'], 0),
       transcodeRes: num(init['transcodeRes'], 0),
     };
+    this.autoplay = signal(this.prefs.autoplay);
+    this.errorOverlay = new ErrorOverlay();
     this.applyJumps(init['jump']);
     const onEnd = typeof init['onEnd'] === 'string' ? init['onEnd'] : 'off';
 
@@ -154,6 +158,7 @@ export class SveltePageView implements LegacyViewApi {
         muted: shared.muted ?? init['muted'] === true, onEnd },
       onIntent: (t, commit, kind) => d.onIntent(t, commit, kind),
       rendered: () => this.rendered(),
+      viewport: () => this.tileSize(),
       toast: (t) => this.toast(t),
       endFacts: (clipId) => {
         const c = (d.engine.getClip(clipId) || {}) as { sourceKind?: string; kind?: string };
@@ -209,7 +214,7 @@ export class SveltePageView implements LegacyViewApi {
       this.persist();
     }));
     this.parts = {
-      overlay: new NoticeOverlay(this.notices, (m) => this.post(m)),
+      overlay: this.errorOverlay,
       subs: this.subs as unknown as SubtitleParts, subsView: { render: () => this.renderSubs() },
     };
 
@@ -262,6 +267,9 @@ export class SveltePageView implements LegacyViewApi {
     if (this.rail && platform.launch.folder) this.adoptFolder(platform.launch.folder, false);
     this.bindKeys(d.signal);
     this.bindGestures(d.signal);
+    this.mountGoto();
+    this.mirrorFullscreen();
+    this.watchTileSize(d.signal);
     this.rendered();
   }
 
@@ -339,7 +347,11 @@ export class SveltePageView implements LegacyViewApi {
       }, lend.audio ?? d.audio);
     }
     const jump: SeekJumps = { arrow: this.jumps.arrow, shift: this.jumps.shift, ctrl: this.jumps.ctrl };
-    return { folder: this.rail, notices: this.notices, subtitles: this.subsSettings, ...this.ports.sources(), jump };
+    const autoplay = { state: this.autoplay as ReadonlySignal<boolean>, set: (on: boolean) => this.setAutoplay(on) };
+    return {
+      folder: this.rail, notices: this.notices, subtitles: this.subsSettings, ...this.ports.sources(), jump,
+      error: this.errorOverlay.error, onAction: (id) => this.post({ type: 'action', id }), autoplay,
+    };
   }
 
   dispose(): void {
@@ -356,6 +368,101 @@ export class SveltePageView implements LegacyViewApi {
   // ---- the view's own work ----
 
   private tab() { return this.bridge.tab(); }
+
+  private setAutoplay(on: boolean): void {
+    this.prefs.autoplay = on;
+    this.autoplay.value = on;
+    this.post({ type: 'pref', key: 'autoplay', value: on });
+  }
+
+  private tileEl(id: string | null | undefined): HTMLElement | null {
+    if (!id) return null;
+    const root = this.d.doc.getElementById('vpe-svelte');
+    return root ? root.querySelector<HTMLElement>(`[data-tile="${id.replace(/["\\]/g, '\\$&')}"]`) : null;
+  }
+
+  /** The clock tile's box: the picture is laid out in it. */
+  private tileSize(): { w: number; h: number } | null {
+    // The bridge's first seed asks before the field is assigned.
+    const box = (this.bridge as WorkspaceBridge | undefined) ? this.tileEl(this.bridge.clockOf())?.getBoundingClientRect() : null;
+    return box && box.width > 0 && box.height > 0 ? { w: box.width, h: box.height } : null;
+  }
+
+  private viewportKey = '';
+
+  /**
+   * The session pans and zooms by the clock tile's box (Zoom in ⚙ has no pointer to measure it with), and the same
+   * centre is another px offset once it resizes: the tab's pan, and the bitmap subtitles drawn from it, follow.
+   */
+  private syncViewport(): boolean {
+    if (this.disposed) return false;
+    const size = this.tileSize();
+    const key = size ? `${Math.round(size.w)}x${Math.round(size.h)}` : '';
+    if (key === this.viewportKey) return false;
+    this.viewportKey = key;
+    if (size) this.d.session.execute({ type: 'setViewport', size, dpr: this.d.win?.devicePixelRatio || 1 });
+    return this.bridge.syncPan();
+  }
+
+  private watchTileSize(abort: AbortSignal): void {
+    const { win } = this.d;
+    const RO = (win as (Window & { ResizeObserver?: typeof ResizeObserver }) | null)?.ResizeObserver;
+    const root = this.d.doc.getElementById('vpe-svelte');
+    if (!RO || !root || abort.aborted) return;
+    const ro = new RO(() => { if (this.syncViewport()) this.rendered(); });
+    ro.observe(root);
+    this.cleanups.push(() => ro.disconnect());
+  }
+
+  /** The theater state as body.maxi (player.css, the probes): the page's own mark of it, as the legacy chrome kept. */
+  private mirrorFullscreen(): void {
+    const { body } = this.d.doc;
+    const stop = effect(() => { body.classList.toggle('maxi', this.d.session.chrome.value.fullscreen); });
+    this.cleanups.push(() => { stop(); body.classList.remove('maxi'); });
+  }
+
+  private mountGoto(): void {
+    const { doc, win, visibility } = this.d;
+    if (!visibility || typeof visibility.createGotoBox !== 'function') return;
+    const boxEl = doc.createElement('div');
+    boxEl.id = 'goto';
+    boxEl.hidden = true;
+    boxEl.style.zIndex = '1000';
+    const input = doc.createElement('input');
+    Object.assign(input, { id: 'gotoInput', type: 'text', autocomplete: 'off', spellcheck: false, placeholder: 'Frame, 1:23.4 or 50%' });
+    input.setAttribute('aria-label', 'Go to frame, time or percent');
+    boxEl.appendChild(input);
+    doc.body.appendChild(boxEl);
+    const box = visibility.createGotoBox({
+      doc, win, inputEl: input, boxEl,
+      getClipMeta: () => { const t = this.tab(); const r = this.bridge.fps(); return { fps: r, duration: t.maxFrame / r, frames: t.maxFrame + 1, current: t.frame }; },
+      onSeek: (g: { frame: number } | { time: number }) => this.seek('frame' in g ? g.frame : Math.round(g.time * this.bridge.fps()), { pause: true }),
+      onToast: (t: string) => this.toast(t),
+      formatTime: (sec: number) => this.clockText(sec),
+    });
+    this.goto = box;
+    this.cleanups.push(() => { box.dispose(); this.goto = null; boxEl.remove(); });
+  }
+
+  private clockText(sec: number): string {
+    const T = this.d.time;
+    if (T && typeof T.fmtClock === 'function') return T.fmtClock(sec);
+    const t = Number.isFinite(sec) && sec > 0 ? sec : 0;
+    const m = Math.floor(t / 60);
+    return `${m}:${(t - m * 60).toFixed(3).padStart(6, '0')}`;
+  }
+
+  /** A frame in the time display the user chose: the clock, a timecode, or the 1-based frame number. */
+  private frameText(frame: number, fps: number): string {
+    const r = fps || 24;
+    const mode = this.prefs.timeMode;
+    if (mode === 2) return `frame ${frame + 1}`;
+    const T = this.d.time;
+    if (mode === 1 && T && typeof T.fmtTimecode === 'function') return T.fmtTimecode(frame, r);
+    const t = frame / r;
+    const m = Math.floor(t / 60);
+    return `${m}:${(t % 60).toFixed(2).padStart(5, '0')}`;
+  }
 
   private post(m: Record<string, unknown>): void { if (!this.disposed) this.d.host.post(m as never); }
 
@@ -416,6 +523,7 @@ export class SveltePageView implements LegacyViewApi {
     this.d.platform.publishPrefs(this.playbackPrefs());
     this.renderSubs();
     this.seedClip();
+    this.syncViewport();
     this.persist();
     this.d.onChange(this.bridge.getState());
   }
@@ -524,7 +632,7 @@ export class SveltePageView implements LegacyViewApi {
       }
       case 'livePrefs': {
         const p = e.prefs;
-        if (typeof p.autoplay === 'boolean') this.prefs.autoplay = p.autoplay;
+        if (typeof p.autoplay === 'boolean') { this.prefs.autoplay = p.autoplay; this.autoplay.value = p.autoplay; }
         this.applyJumps(p.jump);
         if (p.transcode) this.prefs.transcodeMode = p.transcode;
         if (p.transcodeMaxBitrate !== undefined) this.prefs.transcodeMaxBitrate = p.transcodeMaxBitrate;
@@ -627,7 +735,7 @@ export class SveltePageView implements LegacyViewApi {
     copyTileTime: (id: string): void => {
       const t = this.tab();
       const letter = String(this.d.S.TILE_KEYS || '')[Math.max(0, t.tiles.indexOf(id))] || '';
-      const text = `${letter} ${this.d.shownFrame(id)}`;
+      const text = `${letter} ${this.frameText(this.d.shownFrame(id), this.bridge.clipFps(id))}`;
       this.d.platform.files.copyText(text);
       this.toast(`Copied ${text}`);
     },
@@ -656,8 +764,10 @@ export class SveltePageView implements LegacyViewApi {
     /** Esc closes the innermost open thing; false when nothing is open, so the key goes to VS Code. */
     escape: (): boolean => {
       const t = this.tab();
+      if (this.goto?.isOpen()) { this.goto.close(); return true; }
       if (this.d.session.chrome.peek().overlay) { this.d.session.execute({ type: 'closeOverlay' }); return true; }
       if (t.removeConfirmId) { this.bridge.run([{ type: 'setRemoveConfirm', clipId: null }]); return true; }
+      if (this.notices.closeByUser()) return true;
       if (this.insp.handleEscape()) return true;
       if (t.syncMode && t.tiles.length >= 2) { this.bridge.run([{ type: 'toggleSyncMode' }]); return true; }
       if (t.layout === 'spotlight' && t.spotlightId) { this.bridge.run([{ type: 'toggleEnlarge', clipId: t.spotlightId }]); return true; }
@@ -669,7 +779,8 @@ export class SveltePageView implements LegacyViewApi {
   private zoomOrNudge(dir: 1 | -1): void {
     const t = this.tab();
     if (t.tiles.length >= 2) {
-      const id = t.clockId || t.tiles[0];
+      const hovered = this.hoveredTile;
+      const id = hovered && t.tiles.includes(hovered) ? hovered : t.clockId || t.tiles[0];
       if (id) this.bridge.run([{ type: 'nudgeOffset', clipId: id, direction: dir }]);
       return;
     }
@@ -703,7 +814,12 @@ export class SveltePageView implements LegacyViewApi {
       },
       dispatch: (shortcut: DesktopShortcut, event: KeyboardEvent) => {
         if (shortcut.action === 'ctrlJump') { this.jumpBy(this.jumps.ctrl, shortcut.arg); return true; }
-        if (shortcut.action === 'gotoBox' || shortcut.action === 'info') return false;
+        if (shortcut.action === 'gotoBox') {
+          if (!this.goto) return false;
+          this.goto.open();
+          return true;
+        }
+        if (shortcut.action === 'info') return false;
         if (shortcut.action === 'fullscreen' && event.repeat) return true;
         const fn = table[shortcut.action];
         return typeof fn === 'function' && fn('arg' in shortcut ? shortcut.arg : undefined) !== false;
@@ -726,6 +842,11 @@ export class SveltePageView implements LegacyViewApi {
     on('pointerdown', (e) => { if (e.pointerType === 'mouse') unlock(); }, true);
     on('pointerup', (e) => { if (e.pointerType !== 'mouse') unlock(); }, true);
     on('keydown', unlock, true);
+    on('pointermove', (e) => {
+      const id = (e.target as Element | null)?.closest?.('[data-tile]')?.getAttribute('data-tile');
+      this.hoveredTile = id || null;
+    }, true);
+    doc.documentElement.addEventListener('pointerleave', () => { this.hoveredTile = null; }, { signal });
     const fileOnly = (): boolean => this.tab().tiles.every((id) => {
       const c = (this.d.engine.getClip(id) || {}) as { sourceKind?: string; kind?: string };
       return (c.sourceKind || c.kind || 'file') === 'file';

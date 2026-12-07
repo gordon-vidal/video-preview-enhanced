@@ -37,7 +37,14 @@ module.exports.tests = [
       await t.waitFor(async () => (await t.clock()).now > 0.5, { timeout: 6000, message: 'the clock passing 0.5 s' });
       await t.button('Pause').click();
       await t.waitFor(async () => (await t.button('Play').count()) === 1, { message: 'the Play button again' });
-      const a = (await t.clock()).now;
+      // A frame the decoder already had in flight may still land after the button flips: settle before the baseline.
+      let a = (await t.clock()).now;
+      for (let i = 0; i < 20; i++) {
+        await settle(150);
+        const now = (await t.clock()).now;
+        if (now === a) break;
+        a = now;
+      }
       await settle(600);
       const b = (await t.clock()).now;
       t.near(b, a, 0.001, 'clock while paused');

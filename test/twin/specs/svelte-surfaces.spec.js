@@ -731,4 +731,90 @@ module.exports.tests = [
       await t.waitFor(async () => (await menu.getByRole('menuitemcheckbox', { name: /^Make . primary/ }).count()) === 1, { message: 'the second tile no longer primary' });
     },
   },
+  {
+    name: 'Hovering the seek bar paints a real picture into the preview',
+    clip: CLIP,
+    async run(t) {
+      const { page } = t;
+      const seek = page.getByRole('slider', { name: 'Seek' });
+      const box = await seek.boundingBox();
+      await t.waitFor(async () => { const pic = await t.picture(); return pic && pic.lit > 0.3; }, { message: 'the first picture on the stage' });
+      await page.mouse.move(box.x + box.width * 0.4, box.y + box.height / 2);
+      await page.mouse.move(box.x + box.width * 0.5, box.y + box.height / 2);
+      const thumb = page.locator('canvas[data-seek-thumbnail]');
+      await t.waitFor(async () => (await thumb.count()) === 1, { message: 'the hover preview canvas' });
+      const lit = await t.waitFor(async () => {
+        const r = await thumb.evaluate((c) => {
+          if (!c.hasAttribute('data-painted') || !c.width || !c.height) return null;
+          const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+          let on = 0;
+          for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] > 60 && d[i + 3] > 0) on++;
+          return on / (d.length / 4);
+        });
+        return r !== null && r > 0.05 ? r : null;
+      }, { message: 'non-black pixels in the hover preview' });
+      t.assert(lit > 0.05, `the hover preview is black (lit ${lit})`);
+    },
+  },
+  {
+    name: 'A file that cannot open says so in the lifecycle card instead of staying on Loading',
+    clip: 'test/media/cases/trunc_moov.mp4',
+    timeout: 30000,
+    async run(t) {
+      const card = t.page.locator('[data-lifecycle="error"]');
+      await t.waitFor(async () => (await card.count()) === 1, { timeout: 20000, message: 'the error card' });
+      const text = await card.innerText();
+      t.assert(/could not be opened|damaged|incomplete|decoder/i.test(text), `the error card says ${JSON.stringify(text)}`);
+      t.assert((await t.page.locator('[data-lifecycle="loading"]').count()) === 0, 'the loading ring is still up under the error');
+    },
+  },
+  {
+    name: 'Play when opened in the settings panel is the extension setting, both ways',
+    clip: CLIP,
+    async run(t) {
+      const { page } = t;
+      await page.locator('main[aria-label="Video"]').click({ button: 'right' });
+      await page.getByRole('menuitem', { name: /^Player settings/ }).click();
+      const sw = page.getByRole('switch', { name: 'Play when opened' });
+      await t.waitFor(async () => (await sw.count()) === 1, { message: 'the Play when opened switch' });
+      t.assert((await sw.getAttribute('aria-checked')) === 'false', 'the switch does not follow the autoplay setting (off)');
+      await sw.click();
+      await t.waitFor(() => hostGot(t, (m) => m.type === 'pref' && m.key === 'autoplay' && m.value === true), { message: 'the autoplay pref at the host' });
+      await t.waitFor(async () => (await sw.getAttribute('aria-checked')) === 'true', { message: 'the switch on' });
+      const { vscode } = t.server.ext;
+      const cfg = vscode.workspace.getConfiguration('videoPreviewEnhanced');
+      await t.waitFor(() => cfg.get('autoplay') === true, { message: 'the setting saved by the host' });
+    },
+  },
+  {
+    name: 'Ctrl+G opens Go To; a frame number seeks there and Escape closes it',
+    clip: CLIP,
+    async run(t) {
+      const { page } = t;
+      await page.keyboard.press('Control+g');
+      const input = page.locator('#goto input');
+      await t.waitFor(() => input.isVisible(), { message: 'the Go To box' });
+      await input.fill('31');
+      await page.keyboard.press('Enter');
+      await t.waitFor(async () => Math.abs((await t.clock()).now - 1) < 0.05, { message: 'a seek to frame 31 (1 s)' });
+      t.assert(!(await input.isVisible()), 'the Go To box stayed open after Enter');
+      await page.keyboard.press('Control+g');
+      await t.waitFor(() => input.isVisible(), { message: 'the Go To box again' });
+      await page.keyboard.press('Escape');
+      await t.waitFor(async () => !(await input.isVisible()), { message: 'Escape closing the Go To box' });
+    },
+  },
+  {
+    name: 'Escape cancels the theater fullscreen confirmation',
+    clip: CLIP,
+    async run(t) {
+      const { page } = t;
+      await t.button('Fullscreen').click();
+      const enter = page.getByRole('button', { name: 'Enter fullscreen', exact: true });
+      await t.waitFor(() => enter.isVisible(), { message: 'the theater confirmation notice' });
+      await page.keyboard.press('Escape');
+      await t.waitFor(async () => !(await enter.isVisible()), { message: 'Escape closing the confirmation' });
+      await t.waitFor(() => hostGot(t, (m) => m.type === 'fullscreenAnswer' && m.answer === 'cancel'), { message: 'the cancel answer at the host' });
+    },
+  },
 ];

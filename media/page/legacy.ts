@@ -320,7 +320,20 @@ export interface AbLoop {
 }
 
 /** media/player-ui-input.js: auto-pause while the panel is hidden. */
-export interface VisibilityApi {
+export interface TimeApi {
+  fmtClock?(sec: number): string;
+  fmtTimecode?(frame: number, fps: number): string;
+}
+
+export interface GotoBoxApi {
+  createGotoBox(o: {
+    doc: Document; win: Window | null; inputEl: HTMLInputElement; boxEl: HTMLElement;
+    getClipMeta(): { fps: number; duration: number; frames: number; current: number };
+    onSeek(target: { frame: number } | { time: number }): void; onToast?(text: string): void; formatTime?(sec: number): string;
+  }): { open(): void; close(): void; isOpen(): boolean; dispose(): void };
+}
+
+export interface VisibilityApi extends Partial<GotoBoxApi> {
   createVisibilityController(o: {
     doc: Document; playback: ReturnType<Playback['transport']['createVisibilityPlayback']>; isPlaying(): boolean;
     onAutoPause(): void; onAutoResume(): void;
@@ -341,6 +354,7 @@ export interface KnownWidgets {
   VpeAbLoop: { create(): AbLoop };
   VpePlayerUiInput: VisibilityApi;
   VpeSvelteUi: SvelteUiApi;
+  VpeTime: TimeApi;
   VpeCompareCompositor: CompositorApi;
   CompareGrid: { readonly tileMemory?: (mem: unknown, n: number) => { readonly frames: number } };
   VpePlatform: EngineHostApi;

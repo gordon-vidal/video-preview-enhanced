@@ -416,7 +416,9 @@
 
     const byId = (/** @type {string} */ id) => (doc && doc.getElementById ? doc.getElementById(id) : null);
     const rect = (/** @type {any} */ e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; };
-    const getComputedStyleFn = (/** @type {any} */ el) => (typeof win.getComputedStyle === 'function' ? win.getComputedStyle(el) : typeof getComputedStyle === 'function' ? getComputedStyle(el) : { display: '', visibility: '', outlineStyle: '', outlineWidth: '' });
+    // A missing legacy control comes as a stand-in (player-tool-hosts.js elOf), not a node: it is hidden.
+    const getComputedStyleFn = (/** @type {any} */ el) => (!el || typeof el.nodeType !== 'number' ? { display: 'none', visibility: 'hidden', outlineStyle: '', outlineWidth: '' }
+      : typeof win.getComputedStyle === 'function' ? win.getComputedStyle(el) : typeof getComputedStyle === 'function' ? getComputedStyle(el) : { display: '', visibility: '', outlineStyle: '', outlineWidth: '' });
 
     /**
      * Test hook for test/vscode/lib.js: reads state and dispatches user-like DOM events; changes nothing else.

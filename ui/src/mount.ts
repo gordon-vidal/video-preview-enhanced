@@ -26,7 +26,8 @@ export interface SvelteMountOptions {
   readonly subtitles?: SubtitleControls;
   readonly tracks?: TrackControls;
   readonly transcode?: TranscodeControls;
-  readonly error?: LifecycleError | null;
+  /** A signal when the page reports the error after the mount (the open error arrives from the decoder). */
+  readonly error?: LifecycleError | null | ReadonlySignal<LifecycleError | null>;
   readonly onAction?: (id: string) => void;
   readonly mac?: boolean;
   readonly jump?: ShortcutJumps;
@@ -57,7 +58,7 @@ const isSignal = <T>(v: T | ReadonlySignal<T>): v is ReadonlySignal<T> =>
 /** A PageViewMount for the Svelte player; the session, the platform and the surfaces stay the caller's. */
 export function createSvelteMount(options: SvelteMountOptions = {}): PageViewMount {
   return (ctx: PageViewContext): PageViewHandle => {
-    const { extraTools, extraQuickActions, ...rest } = options;
+    const { extraTools, extraQuickActions, error, ...rest } = options;
     const state = ctx.platform?.state;
     const prefs = rest.prefs ?? (state && typeof state.merge === 'function' ? pageStatePrefs(state) : undefined);
     const props = { session: ctx.session, surfaces: ctx.surfaces, platform: ctx.platform, ...rest, ...(prefs ? { prefs } : {}) };
@@ -69,6 +70,10 @@ export function createSvelteMount(options: SvelteMountOptions = {}): PageViewMou
     if (extraQuickActions !== undefined) {
       const quick = isSignal(extraQuickActions) ? fromSignal(extraQuickActions) : { current: extraQuickActions };
       Object.defineProperty(props, 'extraQuickActions', { enumerable: true, get: () => quick.current });
+    }
+    if (error !== undefined) {
+      const err = isSignal(error) ? fromSignal(error) : { current: error };
+      Object.defineProperty(props, 'error', { enumerable: true, get: () => err.current });
     }
     const app = mount(PlayerShell, { target: ctx.root, props });
     let mounted = true;

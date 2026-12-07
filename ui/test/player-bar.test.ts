@@ -68,7 +68,7 @@ describe('PlayerBar', () => {
   });
 
   it.each(STATES)('every bar button and chip is 30px high (%s)', async (_, options) => {
-    const { row } = await mount(options);
+    const { row } = await mount(options, options.tiles === 2 ? 480 : 1100);
     const buttons = [...row.querySelectorAll('button:not([data-step-badge])')];
     const shared = ['Previous frame', 'Play', 'Next frame', 'Time display (click to cycle format)', 'Playback speed', 'Settings', 'Fullscreen'];
     const modes = options.tiles === 2 ? ['Volume', 'Compare options'] : ['Mute'];

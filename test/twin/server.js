@@ -281,8 +281,10 @@ class TwinServer {
   listen() {
     return new Promise((resolve, reject) => {
       this.http.once('error', reject);
-      this.http.listen(0, '127.0.0.1', () => {
+      // Chromium refuses its restricted ports (up to 10080: IRC 6667, SIP 5060...) with ERR_UNSAFE_PORT.
+      const bind = (tries) => this.http.listen(0, '127.0.0.1', () => {
         const { port } = this.http.address();
+        if (port <= 10080 && tries > 0) { this.http.close(() => bind(tries - 1)); return; }
         this.host = `127.0.0.1:${port}`;
         this.origin = `http://${this.host}`;
         holdUi(this.ui);
@@ -297,6 +299,7 @@ class TwinServer {
         });
         resolve();
       });
+      bind(20);
     });
   }
 
