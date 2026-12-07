@@ -443,6 +443,9 @@
           })();
           const noticeEl = byId('notice');
           const noticeTextEl = byId('noticeText');
+          const messageEl = byId('message') || message;
+          const hintEl = byId('hint') || hint;
+          const actionEl = byId('action') || actionBtn;
           const pxgridEl = byId('pxgrid');
           const pxreadEl = byId('pxread');
           const gotoEl = byId('goto');
@@ -458,8 +461,8 @@
             loading: doc && doc.querySelectorAll ? doc.querySelectorAll('.cell.loading').length : 0,
             seekPulse: !!(ui.seek && ui.seek.parentElement && ui.seek.parentElement.classList.contains('seeking')),
             notice: !noticeEl || noticeEl.hidden ? '' : (noticeTextEl ? noticeTextEl.textContent : ''),
-            message: overlay.hidden ? '' : message.textContent, hint: overlay.hidden ? '' : hint.textContent,
-            action: overlay.hidden || actionBtn.hidden ? '' : actionBtn.textContent, seekDisabled: ui.seek.disabled,
+            message: overlay.hidden ? '' : messageEl.textContent, hint: overlay.hidden ? '' : hintEl.textContent,
+            action: overlay.hidden || actionEl.hidden ? '' : actionEl.textContent, seekDisabled: ui.seek.disabled,
             frameText: p ? frameText(p.currentFrame(), p.n) : '', timeText: (ui.time.textContent || '').replace(/\s+/g, ' ').trim(),
             panel: (() => {
               const pn = ui.panel;
