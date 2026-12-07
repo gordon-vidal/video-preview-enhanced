@@ -39,7 +39,7 @@ function verifyTasks(root = ROOT, { includeUiTest } = {}) {
     ['typecheck:host', [tsc, '-p', 'tsconfig.host.json']],
     ['typecheck:test-engine', [tsc, '-p', 'tsconfig.test-engine.json']],
     ['dependency-cruiser', [binScript('dependency-cruiser', 'dependency-cruiser', root),
-      '--config', '.dependency-cruiser.cjs', 'src', 'media']],
+      '--config', '.dependency-cruiser.cjs', 'src', 'media', 'ui/test', 'test/engine']],
     ['build-host --check', [tool('build-host.js'), '--check']],
     ['check-host-js', [tool('check-host-js.js')]],
     ['build-ui --check', [tool('build-ui.js'), '--check']],
@@ -50,6 +50,7 @@ function verifyTasks(root = ROOT, { includeUiTest } = {}) {
     ['build-page --check', [tool('build-page.js'), '--check']],
     ['check-host-wire', [tool('check-host-wire.js')]],
     ['check-syntax', [tool('check-syntax.js')]],
+    ['check-loc-ratchet', [tool('check-loc-ratchet.js')]],
     ['check-personal-data', [tool('check-personal-data.js')]],
     ['check-links', [tool('check-links.js')]],
     ['sync-skills --check', [tool('sync-skills.js'), '--check']],
@@ -75,6 +76,20 @@ function verifyTasks(root = ROOT, { includeUiTest } = {}) {
   return tasks;
 }
 
+/**
+ * Keep the tasks whose name equals or contains a filter. A filter that matches no task is an error, so a typo or a
+ * renamed task never turns into a silent pass.
+ * @param {import('./parallel-run').Task[]} tasks @param {string[]} filters
+ * @returns {{ tasks: import('./parallel-run').Task[], unmatched: string[] }}
+ */
+function selectTasks(tasks, filters) {
+  const matches = (task, filter) => task.name === filter || task.name.includes(filter);
+  return {
+    tasks: tasks.filter((task) => filters.some((filter) => matches(task, filter))),
+    unmatched: filters.filter((filter) => !tasks.some((task) => matches(task, filter))),
+  };
+}
+
 /** @param {string} root @returns {string | null} */
 function missingDeps(root) {
   const needed = ['node_modules', path.join('node_modules', '@types', 'node')];
@@ -87,26 +102,54 @@ function missingDeps(root) {
 
 /**
  * @param {{ root?: string, run?: import('./parallel-run').TaskRunner, concurrency?: number,
- *   write?: (text: string) => void, includeUiTest?: boolean }} [options]
+ *   write?: (text: string) => void, includeUiTest?: boolean, only?: string[] }} [options]
  * @returns {Promise<number>} exit code
  */
 async function verifyFast({
-  root = ROOT, run, concurrency, write = (text) => process.stdout.write(text), includeUiTest,
+  root = ROOT, run, concurrency, write = (text) => process.stdout.write(text), includeUiTest, only,
 } = {}) {
   const problem = missingDeps(root);
   if (problem) {
     write(`${problem}\n`);
     return 1;
   }
+  let tasks = verifyTasks(root, { includeUiTest: only ? true : includeUiTest });
+  if (only) {
+    const picked = selectTasks(tasks, only);
+    if (picked.unmatched.length) {
+      write(`verify:fast --only: no task matches ${picked.unmatched.join(', ')}. Known tasks: ${tasks.map((t) => t.name).join(', ')}\n`);
+      return 1;
+    }
+    tasks = picked.tasks;
+  }
   const start = Date.now();
-  const results = await runAll(verifyTasks(root, { includeUiTest }), { run, concurrency });
+  const results = await runAll(tasks, { run, concurrency });
   return report('verify:fast', results, Date.now() - start, write);
 }
 
-if (require.main === module) {
-  verifyFast().then((code) => {
-    process.exitCode = code;
-  });
+/** @param {string[]} argv @returns {{ list: boolean, only?: string[] }} */
+function parseArgs(argv) {
+  const at = argv.indexOf('--only');
+  const value = at >= 0 ? argv[at + 1] : undefined;
+  const only = value && !value.startsWith('--') ? value.split(',').map((name) => name.trim()).filter(Boolean) : undefined;
+  if (at >= 0 && !only?.length) throw new Error('--only needs a comma-separated list of task names (see --list)');
+  return { list: argv.includes('--list'), only };
 }
 
-module.exports = { missingDeps, uiHasChanges, verifyFast, verifyTasks };
+if (require.main === module) {
+  try {
+    const { list, only } = parseArgs(process.argv.slice(2));
+    if (list) {
+      process.stdout.write(`${verifyTasks(ROOT, { includeUiTest: true }).map((task) => task.name).join('\n')}\n`);
+    } else {
+      verifyFast({ only }).then((code) => {
+        process.exitCode = code;
+      });
+    }
+  } catch (error) {
+    process.stderr.write(`${error.message}\n`);
+    process.exitCode = 1;
+  }
+}
+
+module.exports = { missingDeps, parseArgs, selectTasks, uiHasChanges, verifyFast, verifyTasks };

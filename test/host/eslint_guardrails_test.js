@@ -1,6 +1,6 @@
 'use strict';
 // Verifies eslint.config.cjs catches the intended bug classes (floating promises, non-exhaustive switches,
-// plain-object dispatcher lookups) and warns on raw timers/listeners without { signal }.
+// plain-object dispatcher lookups) and errors on raw timers/listeners without { signal }.
 // Under CI=true, typescript-estree infers singleRun=true and reads filePath from disk, ignoring lintText() buffers.
 process.env.TSESTREE_SINGLE_RUN = 'false';
 
@@ -33,7 +33,7 @@ async function main() {
   assert.strictEqual(rules.get('@typescript-eslint/no-floating-promises'), 2, 'floating promise must error');
   assert.strictEqual(rules.get('@typescript-eslint/switch-exhaustiveness-check'), 2, 'non-exhaustive switch must error');
   assert.strictEqual(rules.get('no-restricted-syntax'), 2, 'plain-object dispatcher lookup must error');
-  assert.strictEqual(rules.get('vpe/no-unscoped-lifecycle'), 1, 'raw timer/listener must warn');
+  assert.strictEqual(rules.get('vpe/no-unscoped-lifecycle'), 2, 'raw timer/listener must error');
 
   const clean = await lintSnippet(`
     type Kind = 'a' | 'b';
@@ -46,7 +46,7 @@ async function main() {
   `);
   assert.deepStrictEqual(clean, [], `clean snippet should have zero diagnostics: ${JSON.stringify(clean)}`);
 
-  finish('eslint guardrails: bug classes error, raw lifecycle warns, clean code passes');
+  finish('eslint guardrails: bug classes error, raw lifecycle errors, clean code passes');
 }
 
 main().catch((err) => {

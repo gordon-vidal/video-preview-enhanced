@@ -1,5 +1,53 @@
 'use strict';
 
+const fs = require('node:fs');
+const path = require('node:path');
+
+const QUARANTINE_FILE = path.join(__dirname, 'quarantine.json');
+
+/** @returns {{ id: string, reason: string, added: string, expires: string }[]} */
+function loadQuarantine(file = QUARANTINE_FILE) {
+  return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : [];
+}
+
+/** A quarantined id covers that exact check and anything below it (id/...). */
+function quarantineEntry(name, entries) {
+  return entries.find((e) => name === e.id || name.startsWith(e.id + '/'));
+}
+
+/** @param {{ expires: string }[]} entries @param {Date} [now] entries whose expiry day has passed */
+function expiredQuarantine(entries, now = new Date()) {
+  const today = now.toISOString().slice(0, 10);
+  return entries.filter((e) => e.expires < today);
+}
+
+function quarantineWarnings(entries, now) {
+  return expiredQuarantine(entries, now).map((e) =>
+    `quarantine entry ${e.id} expired ${e.expires}: fix the check or renew the entry in test/vscode/quarantine.json`);
+}
+
+/**
+ * Quarantined checks stay in the report but stop gating: a failure becomes ok with its problems and a
+ * `quarantined` note kept, so the run exits clean and the flake stays visible.
+ */
+function tagQuarantined(results, entries) {
+  return results.map((r) => {
+    const entry = r.name && !r.skipped && quarantineEntry(r.name, entries);
+    if (!entry) return r;
+    return r.ok ? { ...r, quarantined: entry.reason } : { ...r, ok: true, quarantined: entry.reason, quarantinedFailure: true };
+  });
+}
+
+let committed;
+/** The committed list; warns once per process about entries past their expiry. */
+function committedQuarantine() {
+  if (!committed) {
+    committed = loadQuarantine();
+    for (const warning of quarantineWarnings(committed)) console.warn(`WARN ${warning}`);
+  }
+  return committed;
+}
+
 function selectScenarios(list, grep, sub, failed) {
   const includes = (name, target) => name === target || name.startsWith(target + '/');
   const literal = (re) => re && /^\^([\w/-]+(?:\\\.[\w/-]+)*)(\$?)$/.exec(re.source.replace(/\\\//g, '/'));
@@ -49,14 +97,14 @@ function selectScenarios(list, grep, sub, failed) {
   });
 }
 
-function collectResults(base, results, selected, expected = []) {
+function collectResults(base, results, selected, expected = [], quarantine = committedQuarantine()) {
   const kept = results.filter((r) => r.abort || r.skipped || selected(r.name))
     .map((r) => ({ ...r, name: r.name ? `${base}/${r.name}` : base }));
   const ran = new Set(kept.filter((r) => !r.skipped).map((r) => r.name));
   for (const name of expected) {
     if (!ran.has(name)) kept.push({ name, ok: false, problems: ['the selected result did not run'] });
   }
-  return kept;
+  return tagQuarantined(kept, quarantine);
 }
 
 function rerunTargets(report) {
@@ -72,4 +120,4 @@ function unstartedScenarios(selected, completed) {
   return selected.filter((s) => !ran.has(s.name)).map((s) => s.name);
 }
 
-module.exports = { selectScenarios, collectResults, rerunTargets, unstartedScenarios };
+module.exports = { loadQuarantine, quarantineEntry, expiredQuarantine, quarantineWarnings, tagQuarantined, selectScenarios, collectResults, rerunTargets, unstartedScenarios };

@@ -1,0 +1,20 @@
+[
+  {
+    "id": "invisible/perf-invisible/loop-rest",
+    "reason": "Chronic layer-3 flake on frame-loop rest timing: failed 7 of the last 12 saved runs (11 of 25 over all saved runs, 44%)",
+    "added": "2026-12-07",
+    "expires": "2026-12-21"
+  },
+  {
+    "id": "webcodecs/step-exact",
+    "reason": "Flaky exact-step check: failed 3 of 7 saved runs (43%)",
+    "added": "2026-12-07",
+    "expires": "2026-12-21"
+  },
+  {
+    "id": "multiview-native/multiview-native/native/tile-size",
+    "reason": "Flaky native tile sizing: failed 7 of 22 saved runs (32%), 2 of the last 11",
+    "added": "2026-12-07",
+    "expires": "2026-12-21"
+  }
+]

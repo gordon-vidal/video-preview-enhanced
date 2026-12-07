@@ -202,11 +202,12 @@ const cases = {
   async 'Windows killer: a failed taskkill /F falls back to killing the child'() {
     const victim = fakeChild(1234);
     const calls = [];
+    let taskkill;
     const killer = new WindowsTreeKiller((command, args, options) => {
       calls.push({ command, args, options });
-      const p = new EventEmitter();
-      setImmediate(() => p.emit('exit', 128));
-      return p;
+      taskkill = new EventEmitter();
+      setImmediate(() => taskkill.emit('exit', 128));
+      return taskkill;
     }, 'C:\\Windows');
     killer.kill(victim);
     assert.deepStrictEqual(calls, [{
@@ -215,7 +216,8 @@ const cases = {
       options: { stdio: 'ignore', windowsHide: true },
     }]);
     assert.deepStrictEqual(victim.kills, [], 'taskkill runs while the parent still links the tree');
-    await tick();
+    // Not tick(): on a busy machine its 0 ms timer can fire before the fake taskkill's setImmediate exit.
+    await new Promise((resolve) => taskkill.once('exit', resolve));
     assert.deepStrictEqual(victim.kills, ['SIGKILL']);
     assert.ok(treeKillerFor('win32', () => fakeChild(1), {}) instanceof WindowsTreeKiller);
     assert.ok(treeKillerFor('linux', () => fakeChild(1)) instanceof PosixTreeKiller);

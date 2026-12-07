@@ -12,7 +12,13 @@ function hasSignalOption(node) {
   );
 }
 
-/** Warn-only until Track B's Lifetime primitive lands, then flip to error. */
+/** A listener on an AbortSignal's own 'abort' event is the teardown hook, not a leak. */
+function isAbortListener(node) {
+  const first = node.arguments && node.arguments[0];
+  return Boolean(first && first.type === 'Literal' && first.value === 'abort');
+}
+
+/** Error-level: verify:fast runs eslint --quiet, so a warning here would never be seen. */
 const vpePlugin = {
   rules: {
     'no-unscoped-lifecycle': {
@@ -34,7 +40,7 @@ const vpePlugin = {
             if (!name) return;
             if (LIFECYCLE_CALLS.has(name)) {
               context.report({ node, message: `Raw ${name}() without a Lifetime/AbortSignal owner risks teardown leaks.` });
-            } else if (name === 'addEventListener' && !hasSignalOption(node)) {
+            } else if (name === 'addEventListener' && !isAbortListener(node) && !hasSignalOption(node)) {
               context.report({ node, message: 'addEventListener() without { signal } risks teardown leaks.' });
             }
           },
@@ -88,7 +94,47 @@ module.exports = [
           message: 'Use a Map or exhaustive switch instead of plain-object dynamic key lookup on message dispatchers.',
         },
       ],
-      'vpe/no-unscoped-lifecycle': 'warn',
+      'vpe/no-unscoped-lifecycle': 'error',
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            { name: 'child_process', message: 'Run short-lived child processes through ProcessRunner (src/ts/process-runner.ts).' },
+            { name: 'node:child_process', message: 'Run short-lived child processes through ProcessRunner (src/ts/process-runner.ts).' },
+          ],
+        },
+      ],
     },
+  },
+  {
+    files: ['src/ts/process-runner.ts', 'test/**'],
+    rules: { 'no-restricted-imports': 'off' },
+  },
+  {
+    // Legacy baseline: raw timers and listeners reviewed as owned by a dispose/clear path the rule cannot see.
+    // Shrink this list as sites move onto Lifetime; never add to it.
+    files: [
+      'media/page/UnifiedPage.ts',
+      'media/platform/timer.ts',
+      'media/session/PageSession.ts',
+      'media/session/PageStateStore.ts',
+      'media/session/PanelAndChromeManager.ts',
+      'media/session/TransportCoordinator.ts',
+      'media/session/VsCodePagePlatform.ts',
+      'media/session/VsCodeWebviewPort.ts',
+      'media/session/lifetime.ts',
+      'media/ui/FolderRailView.ts',
+      'media/ui/FrameCapture.ts',
+      'media/ui/FullscreenChrome.ts',
+      'media/ui/InspectionTools.ts',
+      'media/ui/PixelInspector.tsx',
+      'media/ui/PlayerPanels.tsx',
+      'media/ui/Stage.tsx',
+      'media/ui/toast.ts',
+      'src/ts/gpu-session-arbiter.ts',
+      'src/ts/notices/coordinator.ts',
+      'src/ts/process-runner.ts',
+    ],
+    rules: { 'vpe/no-unscoped-lifecycle': 'off' },
   },
 ];
