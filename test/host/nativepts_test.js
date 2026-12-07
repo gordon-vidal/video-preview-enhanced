@@ -73,6 +73,7 @@ function pairing() {
     method: 'none', log() {}, post() {}, postRaw: (m) => sent.push(m) });
   const proc = { stamped: true, raw: [], stampQ: [], placed: 0, t: 0, timeBase: [1, 90000], resampler: new np.Resampler(25),
     stdout: { isPaused: () => false, pause() {} } };
+  nd.proc = proc;
   const stamp = (n, sec) => ({ n, pts: Math.round(sec * 90000), time: sec });
   const pic = (i) => [Buffer.from([i])];
   // Picture before its stamp; stamp before its picture; a gap (1.00 missing) and a picture on a filled slot.
@@ -93,6 +94,7 @@ function pairing() {
   assert.deepStrictEqual([last.parts[0][0], Number.isNaN(last.src)], [4, true]);
   // A stamp count that does not follow the pictures is not trusted from there on.
   const bad = { ...proc, raw: [], stampQ: [stamp(7, 5)], placed: 0, resampler: new np.Resampler(25), untrusted: false, t: 1 };
+  nd.proc = bad;
   nd.frames = [];
   nd.picture(bad, pic(9));
   assert.ok(Number.isNaN(nd.frames[0].src) && bad.untrusted, 'a stamp that is out of step is dropped');
@@ -191,6 +193,7 @@ const stampedProc = (t = 0) => ({ stamped: true, raw: [], stampQ: [], placed: 0,
 function silentPipe() {
   const nd = new NativeDecoder({ probed: PROBED, method: 'none', log() {}, post() {}, postRaw() {} });
   const proc = stampedProc();
+  nd.proc = proc;
   for (let i = 0; i < 100; i++) {
     nd.picture(proc, [Buffer.from([i])]);
     assert.ok(proc.raw.length <= 16, `at most 16 pictures wait for a stamp (${proc.raw.length} at picture ${i})`);
@@ -241,11 +244,13 @@ async function stampSkew() {
 function unverifiedOrigin() {
   const nd = new NativeDecoder({ probed: PROBED, method: 'none', log() {}, post() {}, postRaw() {} });
   const seek = stampedProc(1);
+  nd.proc = seek;
   seek.stampQ.push(stampLine(0, 3601.04), stampLine(1, 3601.08));
   nd.picture(seek, [Buffer.from([0])]);
   nd.picture(seek, [Buffer.from([1])]);
   assert.ok(nd.frames.every((e) => Number.isNaN(e.src)), 'a declared start_time (3600 s here) is not trusted as the origin');
   const first = stampedProc(0);
+  nd.proc = first;
   first.stampQ.push(stampLine(0, 3600.04), stampLine(1, 3600.08));
   nd.frames = [];
   nd.picture(first, [Buffer.from([0])]);
@@ -254,6 +259,7 @@ function unverifiedOrigin() {
   near(nd.frames[1].src, 0.04, 1e-9);
   nd.frames = [];
   const later = stampedProc(1);
+  nd.proc = later;
   later.stampQ.push(stampLine(0, 3601.04));
   nd.picture(later, [Buffer.from([0])]);
   near(nd.frames[0].src, 1.0, 1e-9, 'a later seek is relative to it');
