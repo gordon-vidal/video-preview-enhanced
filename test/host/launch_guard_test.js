@@ -8,8 +8,8 @@ const { spawnSync } = require('child_process');
 const ROOT = path.join(__dirname, '..', '..');
 const HOOK = path.join(ROOT, 'tools', 'hooks', 'block-visible-launch.js');
 
-function guard(command) {
-  const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ tool_input: { command } }), encoding: 'utf8' });
+function guard(command, toolName) {
+  const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ ...(toolName ? { tool_name: toolName } : {}), tool_input: { command } }), encoding: 'utf8' });
   return { blocked: r.status === 2, status: r.status, message: r.stderr };
 }
 
@@ -113,6 +113,13 @@ assert.match(agyVis.reason, /visible VS Code window or a browser/);
 const agyBare = guardAgy('node test/host/player_state_test.js');
 assert.strictEqual(agyBare.decision, 'deny');
 assert.ok(agyBare.reason.includes('node test/run.js unit --grep player_state'), agyBare.reason);
+
+// A backslash is no escape in PowerShell: `\;` still separates statements there, but stays literal text in bash.
+assert.strictEqual(guard('Write-Host x\\; code .', 'PowerShell').blocked, true, 'PowerShell tool: backslash-semicolon is not an escape');
+assert.strictEqual(guard('Write-Host x\\; code .').blocked, true, 'PowerShell cmdlets without tool_name are detected');
+assert.strictEqual(guard('Write-Host x\\| code .', 'PowerShell').blocked, true);
+assert.strictEqual(guard('echo a\\; code .', 'Bash').blocked, false, 'bash keeps the escape: one echo with literal text');
+assert.strictEqual(guard('git status', 'PowerShell').blocked, false);
 
 // Smoke-test the configured Antigravity hook entry point from .agents/ (hooks.json runs with cwd=.agents).
 const agentsDir = path.join(ROOT, '.agents');

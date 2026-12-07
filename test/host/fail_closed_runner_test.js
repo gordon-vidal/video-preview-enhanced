@@ -20,6 +20,24 @@ test('--grep matching no layer 1-2 file exits 1', () => {
   assert.match(r.stderr, /matches no test file/);
 });
 
+test('an empty or missing --grep value exits 1 instead of running unfiltered', () => {
+  for (const args of [['unit', '--grep', '', '--list'], ['unit', '--list', '--grep']]) {
+    const r = run('test/run.js', args);
+    assert.equal(r.status, 1, `${JSON.stringify(args)}: ${r.stdout}${r.stderr}`);
+    assert.match(r.stderr, /--grep needs a non-empty pattern/);
+  }
+});
+
+test('the aggregate --json report carries git meta', () => {
+  const out = path.join(require('node:os').tmpdir(), `vpe-json-${process.pid}.json`);
+  try {
+    const r = run('test/run.js', ['unit', '--grep', NOTHING, '--list', '--json', out]);
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    const j = JSON.parse(fs.readFileSync(out, 'utf8'));
+    assert.deepEqual(Object.keys(j.git).sort(), ['branch', 'commit', 'dirty']);
+  } finally { fs.rmSync(out, { force: true }); }
+});
+
 test('--grep naming a path no layer 4 scenario has exits 1 (a looser one that runs zero results fails after the run)', () => {
   const r = run('test/vscode/scenarios.js', ['--grep', '^zz-no-such/zz-case$', '--list']);
   assert.equal(r.status, 1, r.stdout + r.stderr);

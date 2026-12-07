@@ -701,19 +701,28 @@
     }
 
     /**
-     * Why a user could not click `el` ('hidden' | 'occluded'), or null when they could: styled visible, non-empty box,
-     * and the point at its centre hits it or a descendant.
+     * Why a user could not click `el` ('hidden' | 'occluded'), or null when they could: no ancestor is styled invisible,
+     * a non-empty on-screen box, and the centre of its visible part hits it or a descendant.
      * @param {any} el
      * @returns {'hidden' | 'occluded' | null}
      */
     function notActionable(el) {
-      const cs = getComputedStyleFn(el);
-      if (cs.visibility === 'hidden' || cs.display === 'none' || cs.opacity === '0') return 'hidden';
+      for (let cur = el; cur && cur.nodeType === 1; cur = cur.parentElement) {
+        const cs = getComputedStyleFn(cur);
+        if (Number(cs.opacity) === 0 || cs.visibility === 'hidden' || cs.display === 'none') return 'hidden';
+      }
       const r = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
       if (r && (r.width <= 0 || r.height <= 0)) return 'hidden';
       if (r && typeof doc.elementFromPoint === 'function') {
-        const hit = doc.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-        if (hit && hit !== el && !(typeof el.contains === 'function' && el.contains(hit))) return 'occluded';
+        const vw = Number(win.innerWidth);
+        const vh = Number(win.innerHeight);
+        const left = Math.max(r.left, 0);
+        const top = Math.max(r.top, 0);
+        const right = Math.min(r.left + r.width, vw > 0 ? vw : Infinity);
+        const bottom = Math.min(r.top + r.height, vh > 0 ? vh : Infinity);
+        if (right <= left || bottom <= top) return 'hidden';
+        const hit = doc.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+        if (!hit || !(typeof el.contains === 'function' ? el.contains(hit) : hit === el)) return 'occluded';
       }
       return null;
     }

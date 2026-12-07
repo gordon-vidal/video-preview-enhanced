@@ -2,6 +2,16 @@
 // Bug-class-only type-aware ESLint guardrails (no style bikeshedding).
 const tseslint = require('typescript-eslint');
 
+const DISPATCH_LOOKUP = {
+  selector:
+    'MemberExpression[computed=true][object.name=/^(?:handlers|dispatch|dispatcher|messageHandlers|commandHandlers)$/i]',
+  message: 'Use a Map or exhaustive switch instead of plain-object dynamic key lookup on message dispatchers.',
+};
+const CHILD_PROCESS_REQUIRE = {
+  selector: 'CallExpression[callee.name="require"][arguments.0.value=/^(?:node:)?child_process$/]',
+  message: 'Run short-lived child processes through ProcessRunner (src/ts/process-runner.ts).',
+};
+
 const LIFECYCLE_CALLS = new Set(['setTimeout', 'setInterval', 'requestAnimationFrame']);
 
 function hasSignalOption(node) {
@@ -12,10 +22,15 @@ function hasSignalOption(node) {
   );
 }
 
-/** A listener on an AbortSignal's own 'abort' event is the teardown hook, not a leak. */
+/** A listener on an AbortSignal's own 'abort' event is the teardown hook, not a leak; document/window 'abort' is not. */
 function isAbortListener(node) {
   const first = node.arguments && node.arguments[0];
-  return Boolean(first && first.type === 'Literal' && first.value === 'abort');
+  if (!(first && first.type === 'Literal' && first.value === 'abort')) return false;
+  const receiver = node.callee.type === 'MemberExpression' ? node.callee.object : null;
+  if (!receiver) return false;
+  if (receiver.type === 'Identifier') return /signal/i.test(receiver.name);
+  return receiver.type === 'MemberExpression' && !receiver.computed && receiver.property.type === 'Identifier' &&
+    receiver.property.name === 'signal';
 }
 
 /** Error-level: verify:fast runs eslint --quiet, so a warning here would never be seen. */
@@ -86,14 +101,7 @@ module.exports = [
       '@typescript-eslint/no-floating-promises': 'error',
       '@typescript-eslint/no-misused-promises': ['error', { checksVoidReturn: { attributes: false } }],
       '@typescript-eslint/switch-exhaustiveness-check': 'error',
-      'no-restricted-syntax': [
-        'error',
-        {
-          selector:
-            'MemberExpression[computed=true][object.name=/^(?:handlers|dispatch|dispatcher|messageHandlers|commandHandlers)$/i]',
-          message: 'Use a Map or exhaustive switch instead of plain-object dynamic key lookup on message dispatchers.',
-        },
-      ],
+      'no-restricted-syntax': ['error', DISPATCH_LOOKUP, CHILD_PROCESS_REQUIRE],
       'vpe/no-unscoped-lifecycle': 'error',
       'no-restricted-imports': [
         'error',
@@ -108,7 +116,7 @@ module.exports = [
   },
   {
     files: ['src/ts/process-runner.ts', 'test/**'],
-    rules: { 'no-restricted-imports': 'off' },
+    rules: { 'no-restricted-imports': 'off', 'no-restricted-syntax': ['error', DISPATCH_LOOKUP] },
   },
   {
     // Legacy baseline: raw timers and listeners reviewed as owned by a dispose/clear path the rule cannot see.

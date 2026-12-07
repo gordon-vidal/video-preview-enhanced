@@ -27,17 +27,26 @@ const tagged = tagQuarantined([
   { name: 'a/b/flaky', ok: true },
   { name: 'a/b/other', ok: false, problems: ['y'] },
   { name: 'a/b/flaky', ok: true, skipped: 'n/a' },
+  { name: 'a/b/flaky', ok: false, abort: true, problems: ['setup threw'] },
 ], entries);
-assert.deepEqual(tagged[0], { name: 'a/b/flaky', ok: true, problems: ['x'], quarantined: 'r1', quarantinedFailure: true });
+assert.deepEqual(tagged[0], { name: 'a/b/flaky', ok: false, problems: ['x'], quarantined: 'r1', quarantinedFailure: true });
 assert.equal(tagged[1].quarantined, 'r1');
 assert.equal(tagged[1].quarantinedFailure, undefined);
 assert.equal(tagged[2].ok, false, 'other checks still gate');
 assert.equal(tagged[3].quarantined, undefined, 'skips are left alone');
+assert.equal(tagged[4].quarantined, undefined, 'a setup abort is never quarantined');
+assert.equal(tagged[4].ok, false);
 
 const collected = collectResults('a/b', [{ name: 'flaky', ok: false, problems: ['x'] }], () => true, [], entries);
 assert.equal(collected[0].name, 'a/b/flaky');
-assert.equal(collected[0].ok, true, 'collectResults applies the quarantine');
+assert.equal(collected[0].ok, false, 'a quarantined failure keeps ok: false for flake history and --rerun-failed');
 assert.ok(collected[0].quarantinedFailure);
+
+const missing = collectResults('a/b', [], () => true, ['a/b/flaky'], entries);
+assert.equal(missing.length, 1);
+assert.equal(missing[0].ok, false);
+assert.equal(missing[0].quarantined, undefined, 'a missing expected result is never quarantined');
+assert.equal(missing[0].quarantinedFailure, undefined);
 
 for (const e of loadQuarantine()) {
   assert.ok(e.id && e.reason, `entry ${e.id} has an id and a reason`);

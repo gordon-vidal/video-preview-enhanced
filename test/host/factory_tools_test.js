@@ -114,7 +114,18 @@ try {
   // tamper guard
   const del = cls([f('test/journeys/a.js', 'D')]);
   assert.strictEqual(del.tamper.length, 1);
-  assert.strictEqual(cls([f('test/contracts/c.js', 'R')]).tamper.length, 1);
+  assert.strictEqual(cls([f('test/contracts/c.js', 'R')]).tamper.length, 1, 'a rename with no known source is conservative');
+  const away = cls([f('test/old/a.js', 'R', { from: 'test/journeys/a.js' })]);
+  assert.strictEqual(away.tamper.length, 1, 'R100 test/journeys/a.js -> test/old/a.js is renamed away');
+  assert.match(away.tamper[0].detail, /renamed away/);
+  assert.strictEqual(away.tier, 'humanGate', 'the old protected path is gated too');
+  const gatedRename = cls([f('tools/x.js', 'R', { from: 'tools/land.js' })]);
+  assert.strictEqual(gatedRename.tier, 'humanGate', 'R090 tools/land.js -> tools/x.js still hits the human-gated source path');
+  assert.ok(gatedRename.gates.some((g) => g.path === 'tools/land.js'));
+  const inside = cls([f('test/journeys/b.js', 'R', { from: 'test/journeys/a.js', patch: '-assert.ok(a);\n-assert.ok(b);\n+assert.ok(a);' })]);
+  assert.strictEqual(inside.tamper.length, 1, 'a rename within protected tests runs the assertion check');
+  assert.match(inside.tamper[0].detail, /1 net assertion/);
+  assert.strictEqual(cls([f('test/journeys/b.js', 'R', { from: 'test/journeys/a.js' })]).tamper.length, 0, 'a pure rename inside protected tests is not renamed away');
   const weaken = cls([f('test/contracts/c.js', 'M', { patch: '-assert.strictEqual(a, 1);\n-assert.ok(b);\n+assert.ok(b);' })]);
   assert.match(weaken.tamper[0].detail, /1 net assertion/);
   const grow = cls([f('test/contracts/c.js', 'M', { patch: '-assert.ok(a);\n+assert.ok(a);\n+assert.ok(b);' })]);
@@ -124,6 +135,19 @@ try {
   assert.deepStrictEqual(land.parseNameStatus('M\ta.js\nD\tb.js\nR100\told.js\tnew.js\n').map((x) => x.status + x.path), ['Ma.js', 'Db.js', 'Rnew.js']);
   assert.deepStrictEqual(land.parseArgs(['b', '--dry-run', '--allow-human-gate']), { branch: 'b', dryRun: true, checkOnly: false, allowHumanGate: true });
   assert.throws(() => land.parseArgs([]), /usage/);
+  {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-lock-'));
+    try {
+      const lockDir = land.acquireLock(dir, { pid: process.pid, branch: 'x', at: 'now' });
+      assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(lockDir, 'owner.json'), 'utf8')).pid, process.pid, 'owner.json exists from the start');
+      assert.throws(() => land.acquireLock(dir), /another land is running/);
+      fs.rmSync(path.join(lockDir, 'owner.json'));
+      assert.throws(() => land.acquireLock(dir), /another land is running/, 'a fresh lock without an owner is alive');
+      const old = new Date(Date.now() - 120000);
+      fs.utimesSync(lockDir, old, old);
+      assert.ok(land.acquireLock(dir), 'an ownerless lock older than a minute is stale');
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }
   const landRun = spawnSync(process.execPath, [path.join(ROOT, 'tools', 'land.js')], { encoding: 'utf8' });
   assert.strictEqual(landRun.status, 2);
 

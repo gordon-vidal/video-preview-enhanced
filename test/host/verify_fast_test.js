@@ -7,7 +7,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { runAll, runNode, report, defaultConcurrency } = require('../../tools/parallel-run');
-const { missingDeps, verifyFast, verifyTasks } = require('../../tools/verify-fast');
+const { missingDeps, parseArgs, verifyFast, verifyTasks } = require('../../tools/verify-fast');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 
@@ -98,6 +98,22 @@ async function main() {
   assert.match(failed.output, /seen/);
   assert.match(failed.output, /boom/);
   assert.strictEqual((await runNode({ name: 'child', args: ['-e', ''] })).ok, true);
+
+  assert.deepStrictEqual(parseArgs(['--only', 'eslint', '--only', 'typo']).only, ['eslint', 'typo'], 'every --only occurrence counts');
+  assert.deepStrictEqual(parseArgs(['--only', 'a,b', '--only', 'c']).only, ['a', 'b', 'c']);
+  assert.strictEqual(parseArgs([]).only, undefined);
+  assert.throws(() => parseArgs(['--only', 'a', '--only']), /--only needs/, 'a bare later --only is an error');
+  assert.throws(() => parseArgs(['--only', '--list']), /--only needs/);
+  {
+    const names = verifyTasks(path.resolve(__dirname, '..', '..'), { includeUiTest: true }).map((t) => t.name);
+    const ran = [];
+    let said = '';
+    const root = path.resolve(__dirname, '..', '..');
+    const code = await verifyFast({ root, only: [names[0], 'zz-no-such-task-zz'], run: fakeRun([], ran), write: (t) => { said += t; } });
+    assert.strictEqual(code, 1, 'one unmatched --only filter fails the run');
+    assert.deepStrictEqual(ran, [], 'nothing runs when any filter matches no task');
+    assert.match(said, /zz-no-such-task-zz/);
+  }
 
   finish('verify fast: ok');
 }

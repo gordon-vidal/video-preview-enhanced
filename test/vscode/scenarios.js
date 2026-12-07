@@ -105,7 +105,7 @@ async function runScenario(sc, ctx, attempt = 1, carry = { t0: Date.now(), retry
     if (expired) return; // a step still running after the budget ended the scenario
     if (!r.ok && (r.problems || []).some((p) => TIMEOUT_RE.test(p))) r.timeout = true;
     results.push(r);
-    console.log(`${r.ok ? (r.skipped ? 'skip' : 'ok  ') : r.timeout ? 'TIMEOUT' : 'FAIL'} ${r.name}${r.skipped ? `: ${r.skipped}` : ''}${r.problems && r.problems.length ? `: ${r.problems.join('; ')}` : ''}`);
+    console.log(`${r.quarantinedFailure ? 'quar' : r.ok ? (r.skipped ? 'skip' : 'ok  ') : r.timeout ? 'TIMEOUT' : 'FAIL'} ${r.name}${r.skipped ? `: ${r.skipped}` : ''}${r.problems && r.problems.length ? `: ${r.problems.join('; ')}` : ''}`);
   };
   let noGl = false;
   let interrupted;
@@ -310,8 +310,8 @@ async function main() {
     failedNames = rerunTargets(previous);
   }
   let todo = selectScenarios(list, grep, sub, failedNames);
-  if (grep && !todo.length) {
-    console.error(`layer vscode: --grep ${grep.source} matches no scenario or case; refusing to report success for zero checks`);
+  if ((grep || sub) && !todo.length) {
+    console.error(`layer vscode: ${grep ? `--grep ${grep.source}` : ''}${grep && sub ? ' with ' : ''}${sub ? `--sub ${sub.source}` : ''} matches no scenario or case; refusing to report success for zero checks`);
     return 1;
   }
   const wantSmoke = flag('--smoke');
@@ -333,6 +333,10 @@ async function main() {
       else for (const n of pick.names) keep.add(n);
     }
     if (!wholeLayer) todo = todo.filter((s) => keep.has(s.name));
+    if (!todo.length && (grep || sub)) {
+      console.error(`layer vscode: ${wantSmoke ? '--smoke' : '--changed'} and the explicit selector (${grep ? `--grep ${grep.source}` : ''}${grep && sub ? ' ' : ''}${sub ? `--sub ${sub.source}` : ''}) select no scenario; refusing to report success for zero checks`);
+      return 1;
+    }
     if (!todo.length) {
       const code = !wantSmoke && changedArg && JSON.parse(changedArg).some((f) => /^(src|media|ui)\//.test(f));
       if (code) {
@@ -378,7 +382,8 @@ async function main() {
     }
   }));
   const all = out.flatMap((s) => s.results);
-  const failed = all.filter((r) => !r.ok);
+  const failed = all.filter((r) => !r.ok && !r.quarantinedFailure);
+  const quarantined = all.filter((r) => r.quarantinedFailure);
   const caseTimings = out.flatMap((s) => s.cases || []);
   const ffVersion = ff && spawnSync(ff, ['-version'], { encoding: 'utf8', windowsHide: true, timeout: 10000 });
   const res = {
@@ -406,11 +411,12 @@ async function main() {
 ${T.summaryLine(out, Date.now() - t0)}`);
   for (const l of T.topLines(caseTimings, 10)) console.log(l);
   for (const r of failed) console.log(`${r.timeout ? 'TIMEOUT' : 'FAIL'} ${r.name}${r.flaky ? ` [${r.flaky}]` : ''}: ${(r.problems || []).join('; ')}`);
+  for (const r of quarantined) console.log(`FAIL [quarantined: ${r.quarantined}] ${r.name}: ${(r.problems || []).join('; ')}`);
   const hung = failed.filter((r) => r.timeout);
-  console.log(`\nlayer vscode: ${all.length - failed.length} passed, ${failed.length} failed${hung.length ? ` (${hung.length} TIMEOUT)` : ''} of ${all.length} in ${out.length} scenarios, ${res.seconds} s wall, ${parallel} at a time${res.noWebGl.length ? `; instances without WebGL2: ${res.noWebGl.join(', ')}` : ''}; ${file}`);
+  console.log(`\nlayer vscode: ${all.length - failed.length - quarantined.length} passed, ${failed.length} failed${hung.length ? ` (${hung.length} TIMEOUT)` : ''}${quarantined.length ? `, ${quarantined.length} quarantined failures (not gating)` : ''} of ${all.length} in ${out.length} scenarios, ${res.seconds} s wall, ${parallel} at a time${res.noWebGl.length ? `; instances without WebGL2: ${res.noWebGl.join(', ')}` : ''}; ${file}`);
   if (nightly) printReport([res, ...history]);
   if (refusal) console.error(refusal);
-  if (grep && !all.length && !refusal) { console.error(`layer vscode: --grep ${grep.source} ran no check; refusing to report success for zero checks`); return 1; }
+  if (!all.some((r) => r && !r.skipped) && !refusal) { console.error('layer vscode: no check ran (every result skipped or none produced); refusing to report success for zero checks'); return 1; }
   return failed.length || refusal ? 1 : 0;
 }
 

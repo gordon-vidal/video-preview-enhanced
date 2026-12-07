@@ -129,11 +129,19 @@ async function verifyFast({
 
 /** @param {string[]} argv @returns {{ list: boolean, only?: string[] }} */
 function parseArgs(argv) {
-  const at = argv.indexOf('--only');
-  const value = at >= 0 ? argv[at + 1] : undefined;
-  const only = value && !value.startsWith('--') ? value.split(',').map((name) => name.trim()).filter(Boolean) : undefined;
-  if (at >= 0 && !only?.length) throw new Error('--only needs a comma-separated list of task names (see --list)');
-  return { list: argv.includes('--list'), only };
+  const only = [];
+  let seen = false;
+  let bare = false;
+  argv.forEach((arg, i) => {
+    if (arg !== '--only') return;
+    seen = true;
+    const value = argv[i + 1];
+    const names = value && !value.startsWith('--') ? value.split(',').map((name) => name.trim()).filter(Boolean) : [];
+    if (!names.length) bare = true;
+    only.push(...names);
+  });
+  if (bare) throw new Error('--only needs a comma-separated list of task names (see --list)');
+  return { list: argv.includes('--list'), only: seen ? only : undefined };
 }
 
 if (require.main === module) {

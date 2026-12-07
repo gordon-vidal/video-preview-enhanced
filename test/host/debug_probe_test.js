@@ -99,6 +99,7 @@ function makeElem(id = '', tagName = 'DIV') {
     dataset: { mode: 'fit' },
     style: { left: '0%', width: '100%', imageRendering: '' },
     children: [],
+    nodeType: 1,
     parentElement: null,
     nextElementSibling: null,
     classList: {
@@ -430,6 +431,31 @@ function createHarness(initialPlayer = null) {
     assert.equal(click().reason, 'hidden', why);
     style[k] = was;
   }
+  const parent = makeElem('bar');
+  const parentStyle = { display: 'block', visibility: 'visible', opacity: '1' };
+  play.parentElement = parent;
+  h.win.getComputedStyle = (e) => (e === parent ? parentStyle : style);
+  h.doc.elementFromPoint = () => play;
+  parentStyle.opacity = '0';
+  assert.equal(click().reason, 'hidden', 'an opacity: 0 ancestor hides a child with opacity: 1');
+  parentStyle.opacity = '1';
+  play.parentElement = null;
+  h.win.getComputedStyle = () => style;
+  h.win.innerWidth = 800;
+  h.win.innerHeight = 600;
+  const home = { ...box };
+  box.left = 900;
+  assert.equal(click().reason, 'hidden', 'an element fully offscreen is not clickable');
+  box.left = 790;
+  let probed;
+  h.doc.elementFromPoint = (x, y) => { probed = [x, y]; return h.el('canvas'); };
+  assert.equal(click().reason, 'occluded', 'a partly visible element is checked at the centre of its visible part');
+  assert.deepEqual(probed, [795, 20]);
+  h.doc.elementFromPoint = () => null;
+  assert.equal(click().reason, 'occluded', 'no hit at the point means not actionable');
+  Object.assign(box, home);
+  h.win.innerWidth = undefined;
+  h.win.innerHeight = undefined;
   h.doc.elementFromPoint = () => h.el('canvas');
   assert.equal(click().reason, 'occluded', 'another element is on top of its centre');
   assert.equal(play.clicked, undefined, 'nothing was clicked so far');

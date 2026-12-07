@@ -97,7 +97,7 @@ module.exports = {
         path: '^(?:ui/test|test/engine)/.*\\.tsx?$',
         pathNot: '^ui/test/(?:mount-svelte\\.test|player-bar\\.test|player-hotkeys\\.test|seek-bar\\.test|fixtures/(?:fakeSession|keyRouting))\\.ts$',
       },
-      to: { path: '^(?:media|src)/', pathNot: '^media/(?:ui|session|wire|platform|page|playback)/index\\.ts$' },
+      to: { path: '^(?:media|src)/', pathNot: '^media/(?:ui|session|wire|platform|page|playback|engine)/index\\.ts$' },
     },
     {
       name: 'no-circular',

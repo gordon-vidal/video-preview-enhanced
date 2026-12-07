@@ -56,15 +56,16 @@ function classifyDiff(files, diffStat, policy) {
   const hg = policy.humanGate || {};
   for (const f of files) {
     const p = norm(f.path);
+    const paths = [p, f.from && norm(f.from)].filter(Boolean);
     const stat = (diffStat && diffStat[f.path]) || (diffStat && diffStat[p]) || { added: 0, deleted: 0 };
-    if (matchesAny(p, hg.paths)) gates.push({ rule: 'path', path: p, detail: 'human-gated path' });
+    for (const q of paths) if (matchesAny(q, hg.paths)) gates.push({ rule: 'path', path: q, detail: q === p ? 'human-gated path' : `human-gated path (renamed to ${p})` });
     if (p === 'package.json') {
       const fields = packageGateFields(f, hg.packageJsonFields || ['version', 'dependencies']);
       if (fields.length) gates.push({ rule: 'package-json', path: p, detail: `changes ${fields.join(', ')}` });
     }
     for (const rule of hg.contentRules || []) {
-      const paths = rule.paths || (rule.path ? [rule.path] : []);
-      if (!matchesAny(p, paths)) continue;
+      const rulePaths = rule.paths || (rule.path ? [rule.path] : []);
+      if (!paths.some((q) => matchesAny(q, rulePaths))) continue;
       if (rule.changedLinePattern && changedLines(f.patch).some((l) => new RegExp(rule.changedLinePattern).test(l))) {
         gates.push({ rule: rule.id, path: p, detail: rule.reason || rule.id });
       }
@@ -72,8 +73,12 @@ function classifyDiff(files, diffStat, policy) {
         gates.push({ rule: rule.id, path: p, detail: `${stat.deleted} deleted lines (> ${rule.minDeletedLines}): ${rule.reason || ''}`.trim() });
       }
     }
-    if (matchesAny(p, policy.protectedTests)) {
-      if (f.status === 'D' || f.status === 'R') tamper.push({ path: p, detail: f.status === 'D' ? 'protected test file deleted' : 'protected test file renamed away' });
+    const fromProtected = Boolean(f.from) && matchesAny(norm(f.from), policy.protectedTests);
+    if (fromProtected && !matchesAny(p, policy.protectedTests)) {
+      tamper.push({ path: norm(f.from), detail: `protected test file renamed away (to ${p})` });
+    } else if (matchesAny(p, policy.protectedTests)) {
+      if (f.status === 'D') tamper.push({ path: p, detail: 'protected test file deleted' });
+      else if (f.status === 'R' && !f.from) tamper.push({ path: p, detail: 'protected test file renamed (source unknown)' });
       else {
         const lines = changedLines(f.patch);
         const removed = lines.filter((l) => l[0] === '-' && ASSERTION.test(l)).length;
@@ -118,7 +123,7 @@ function gatherDiff(root, base, branch, policy) {
   const needPatch = (p) => matchesAny(p, policy.protectedTests) || p === 'src/extension.js'
     || (policy.humanGate.contentRules || []).some((r) => matchesAny(p, r.paths || [r.path]));
   for (const f of files) {
-    if (needPatch(f.path)) f.patch = git(root, 'diff', '-U0', range, '--', f.path).out;
+    if (needPatch(f.path) || (f.from && needPatch(f.from))) f.patch = git(root, 'diff', '-M', '-U0', range, '--', ...[f.from, f.path].filter(Boolean)).out;
     if (f.path === 'package.json') {
       f.before = git(root, 'show', `${base}:package.json`).out;
       f.after = git(root, 'show', `${branch}:package.json`).out;
@@ -127,21 +132,65 @@ function gatherDiff(root, base, branch, policy) {
   return { files, diffStat };
 }
 
-function acquireLock(gitCommonDir) {
+const LOCK_GRACE_MS = 60000;
+
+function claimLock(lock, info) {
+  fs.mkdirSync(lock);
+  try {
+    fs.writeFileSync(path.join(lock, 'owner.json'), JSON.stringify(info));
+  } catch (e) {
+    fs.rmSync(lock, { recursive: true, force: true });
+    throw e;
+  }
+}
+
+/** The lock directory carries owner.json from the moment it exists; one without a readable owner is alive until it is a minute old. */
+function acquireLock(gitCommonDir, info = { pid: process.pid, at: new Date().toISOString() }) {
   const lock = path.join(gitCommonDir, 'vpe-land.lock');
   try {
-    fs.mkdirSync(lock);
+    claimLock(lock, info);
   } catch (e) {
     if (e.code !== 'EEXIST') throw e;
-    let owner = {};
-    try { owner = JSON.parse(fs.readFileSync(path.join(lock, 'owner.json'), 'utf8')); } catch { /* being written */ }
-    let alive = false;
-    try { process.kill(owner.pid, 0); alive = true; } catch { /* dead */ }
-    if (alive) throw new Error(`another land is running (PID ${owner.pid}, branch ${owner.branch}, since ${owner.at})`);
+    let owner = null;
+    try { owner = JSON.parse(fs.readFileSync(path.join(lock, 'owner.json'), 'utf8')); } catch { /* missing or being written */ }
+    let alive;
+    if (owner && Number.isInteger(owner.pid)) {
+      try { process.kill(owner.pid, 0); alive = true; } catch (err) { alive = err.code === 'EPERM'; }
+    } else {
+      let age = 0;
+      try { age = Date.now() - fs.statSync(lock).mtimeMs; } catch { /* just released */ }
+      alive = age < LOCK_GRACE_MS;
+    }
+    if (alive) throw new Error(`another land is running (PID ${owner ? owner.pid : 'unknown'}, branch ${owner ? owner.branch : 'unknown'}, since ${owner ? owner.at : 'unknown'})`);
     fs.rmSync(lock, { recursive: true, force: true });
-    fs.mkdirSync(lock);
+    claimLock(lock, info);
   }
   return lock;
+}
+
+/** Worktree path that has refs/heads/<branch> checked out, or null. */
+function worktreeOf(root, branch) {
+  let current = null;
+  for (const line of git(root, 'worktree', 'list', '--porcelain').out.split(/\r?\n/)) {
+    if (line.startsWith('worktree ')) current = line.slice(9);
+    else if (line === `branch refs/heads/${branch}`) return current;
+  }
+  return null;
+}
+
+/** After a rebased landing the original branch still points at the pre-rebase commits: move it to what landed. */
+function syncBranchRef(root, branch, oldTip, sha, say) {
+  if (!git(root, 'show-ref', '--verify', '--quiet', `refs/heads/${branch}`).ok) return;
+  const wt = worktreeOf(root, branch);
+  if (!wt) {
+    const r = git(root, 'update-ref', `refs/heads/${branch}`, sha, oldTip);
+    say(r.ok ? `branch ${branch} moved to ${sha.slice(0, 9)}` : `note: could not move ${branch} to ${sha.slice(0, 9)}: ${r.err}`);
+  } else if (git(wt, 'status', '--porcelain', '--untracked-files=no').out) {
+    say(`note: ${branch} is checked out with uncommitted changes in ${wt}; it was left on its pre-rebase commits (landed as ${sha.slice(0, 9)})`);
+  } else {
+    const r = git(wt, 'reset', '--keep', sha);
+    say(r.ok ? `branch ${branch} in ${wt} reset to ${sha.slice(0, 9)}` : `note: could not reset ${branch} in ${wt} to ${sha.slice(0, 9)}: ${r.err}`);
+  }
 }
 
 function parseArgs(argv) {
@@ -167,6 +216,12 @@ function main(argv) {
   const common = git(ROOT, 'rev-parse', '--path-format=absolute', '--git-common-dir');
   if (!common.ok) { console.error('not a git checkout'); return 2; }
   const root = path.dirname(common.out);
+  const real = (d) => { try { return fs.realpathSync(d); } catch { return path.resolve(d); } };
+  const same = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
+  if (!same(real(ROOT), real(root))) {
+    console.error(`land: refusing to run from ${ROOT}; run the root checkout's tools/land.js (${root}) so a branch cannot execute its own modified copy`);
+    return 2;
+  }
 
   if (git(root, 'status', '--porcelain', '--untracked-files=no').out) { console.error(`land: the root checkout ${root} has uncommitted changes; clean it first`); return 2; }
   if (git(root, 'rev-parse', '--abbrev-ref', 'HEAD').out !== 'main') { console.error('land: the root checkout must be on main'); return 2; }
@@ -191,8 +246,7 @@ function main(argv) {
   if (o.checkOnly) { say('CHECK OK'); return 0; }
 
   let lock;
-  try { lock = acquireLock(common.out); } catch (e) { console.error(`land: ${e.message}`); return 2; }
-  fs.writeFileSync(path.join(lock, 'owner.json'), JSON.stringify({ pid: process.pid, branch: o.branch, at: new Date().toISOString() }));
+  try { lock = acquireLock(common.out, { pid: process.pid, branch: o.branch, at: new Date().toISOString() }); } catch (e) { console.error(`land: ${e.message}`); return 2; }
   const tmp = path.join(os.tmpdir(), `vpe-land-${Date.now()}`);
   const tmpBranch = `land/${Date.now()}`;
   let wtMade = false;
@@ -228,6 +282,9 @@ function main(argv) {
       git(root, 'branch', '-D', tmpBranch);
     }
     fs.rmSync(lock, { recursive: true, force: true });
+    if (pushed) {
+      try { syncBranchRef(root, o.branch, tip.out, sha, say); } catch (e) { console.error(`land: could not update ${o.branch}: ${e.message}`); }
+    }
     if (pushed) spawnSync(process.execPath, [path.join(ROOT, 'tools', 'gc-worktrees.js'), '--apply'], { cwd: root, stdio: 'inherit', windowsHide: true });
     const logDir = path.join(root, PRIVATE_DIR);
     if (fs.existsSync(logDir)) {
@@ -240,4 +297,4 @@ function main(argv) {
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { classifyDiff, globToRegExp, parseNameStatus, parseNumstat, parseArgs };
+module.exports = { acquireLock, classifyDiff, globToRegExp, parseNameStatus, parseNumstat, parseArgs };

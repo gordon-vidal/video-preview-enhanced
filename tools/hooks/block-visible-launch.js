@@ -30,7 +30,14 @@ function base(word) {
   return name.replace(/\.(exe|cmd|bat|ps1)$/, '');
 }
 
-function splitSegments(command) {
+const PS_CMDLET = /\b(?:Get|Set|New|Remove|Write|Start|Stop|Invoke|Select|Out|Add|Test|Copy|Move|Join|Where|ForEach|Format|Import|Export|Read|Wait|Clear|Measure|Sort|Tee)-[A-Za-z]+/i;
+
+/** PowerShell escapes with a backtick: a backslash before ; | & or a newline is literal text there, not an escape. */
+function isPowerShell(command, toolName) {
+  return /^powershell$/i.test(String(toolName || '')) || PS_CMDLET.test(command);
+}
+
+function splitSegments(command, powershell = false) {
   const norm = command.replace(/\r\n/g, '\n');
   const segments = [];
   let cur = '';
@@ -51,7 +58,7 @@ function splitSegments(command) {
       continue;
     }
     if (quote) {
-      if (ch === '\\' && quote === '"' && i + 1 < norm.length) {
+      if (!powershell && ch === '\\' && quote === '"' && i + 1 < norm.length) {
         cur += ch + norm[++i];
       } else {
         if (ch === quote) quote = null;
@@ -59,7 +66,7 @@ function splitSegments(command) {
       }
       continue;
     }
-    if (ch === '\\' && i + 1 < norm.length) {
+    if (!powershell && ch === '\\' && i + 1 < norm.length) {
       const nx = norm[i + 1];
       if (nx === '\n') { cur += ' '; i++; continue; }
       if (/[|;&"'#$ \t<>()]/.test(nx)) { cur += ch + nx; i++; continue; }
@@ -141,8 +148,8 @@ function splitSegments(command) {
   return segments;
 }
 
-function violation(command) {
-  const segments = splitSegments(command);
+function violation(command, toolName) {
+  const segments = splitSegments(command, isPowerShell(command, toolName));
   for (const { text, heredocBody } of segments) {
     let w = words(text).filter((x) => x && !/^[A-Za-z_]\w*=/.test(x));
     const firstShell = w.length ? base(w[0]) : '';
@@ -188,7 +195,7 @@ process.stdin.on('end', () => {
   const command = isAntigravity
     ? String((payload.toolCall.args || {}).CommandLine || (payload.toolCall.args || {}).command || '')
     : String(((payload && payload.tool_input) || {}).command || '');
-  const hit = violation(command);
+  const hit = violation(command, payload && payload.tool_name);
   let reason = null;
   if (hit && hit.bareTest) {
     const name = hit.bareTest.split(/[\\/]/).pop().replace(/(_test)?\.js$/, '');

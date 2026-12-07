@@ -314,6 +314,7 @@ async function main() {
     else if (!['--changed', '--verbose', '--smoke'].includes(a)) rest.push(a);
   }
   if (!layers.length) layers.push(...(flag('--explain') ? ['vscode'] : ['unit', 'engine', ...(fs.existsSync(TWIN_RUNNER) ? ['twin'] : []), 'vscode']));
+  if (flag('--grep') && !opt('--grep')) { console.error('--grep needs a non-empty pattern; refusing to run unfiltered'); return 1; }
   const grep = opt('--grep') ? new RegExp(opt('--grep')) : null;
   const jobs = Math.max(1, Number(opt('--jobs', Math.min(4, os.cpus().length))));
   const wantChanged = flag('--changed') || (flag('--explain') && !flag('--smoke'));
@@ -325,10 +326,7 @@ async function main() {
   const t0 = Date.now();
   let ok = true;
   const meta = gitMeta();
-  if (grep && layers.every((l) => l === 'unit' || l === 'engine')) {
-    const matched = layers.reduce((n, l) => n + (l === 'unit' ? unit : engine).filter((e) => grep.test(e.file)).length, 0);
-    if (!matched) { console.error(`--grep ${grep.source} matches no test file in layer${layers.length > 1 ? 's' : ''} ${layers.join(', ')}; refusing to report success for zero tests`); return 1; }
-  }
+  let selectedNode = 0;
   for (const layer of layers) {
     if (layer === 'unit' || layer === 'engine') {
       let entries = layer === 'unit' ? unit : engine;
@@ -339,6 +337,7 @@ async function main() {
         if (unsure.length) console.log(`layer ${layer}: no test names ${unsure.slice(0, 5).join(', ')}${unsure.length > 5 ? ', ...' : ''}: whole layer`);
         entries = picked;
       }
+      selectedNode += entries.length;
       if (!entries.length) { console.log(`layer ${layer}: nothing to run`); continue; }
       if (layer === 'engine') await waitPerfLock();
       const r = await nodeLayer(layer, entries, { jobs, verbose: flag('--verbose') });
@@ -381,6 +380,11 @@ async function main() {
   if (out.layers.length > 1) {
     console.log(`\n${out.layers.map((l) => `${l.layer} ${l.ok ? 'ok' : 'FAILED'} ${(l.wallMs / 1000).toFixed(0)} s`).join(' · ')} · total ${((Date.now() - t0) / 1000).toFixed(0)} s`);
   }
+  if (grep && !selectedNode && layers.every((l) => l === 'unit' || l === 'engine')) {
+    console.error(`--grep ${grep.source}${changed ? ' (with --changed)' : ''} matches no test file in layer${layers.length > 1 ? 's' : ''} ${layers.join(', ')}; refusing to report success for zero tests`);
+    ok = false;
+  }
+  out.git = meta;
   if (opt('--json')) fs.writeFileSync(opt('--json'), JSON.stringify(out, null, 1));
   return ok ? 0 : 1;
 }

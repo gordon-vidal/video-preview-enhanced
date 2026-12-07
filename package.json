@@ -865,9 +865,12 @@
   },
   "scripts": {
     "review": "node tools/review.js",
+    "premerge": "node tools/premerge.js",
+    "where": "node tools/where.js",
     "typecheck": "node tools/check-js.js",
     "test": "node test/run.js unit engine vscode",
     "test:unit": "node test/run.js unit",
+    "test:flakes": "node tools/flake-report.js",
     "test:engine": "node test/run.js engine",
     "test:vscode": "node test/run.js vscode",
     "test:perf": "node test/run.js perf",

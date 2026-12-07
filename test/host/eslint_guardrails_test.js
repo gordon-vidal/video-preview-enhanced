@@ -46,6 +46,13 @@ async function main() {
   `);
   assert.deepStrictEqual(clean, [], `clean snippet should have zero diagnostics: ${JSON.stringify(clean)}`);
 
+  const ruleIds = async (code) => (await lintSnippet(code)).map((m) => m.ruleId);
+  assert.ok((await ruleIds(`const cp = require('child_process'); export const x = cp;`)).includes('no-restricted-syntax'), "require('child_process') must error");
+  assert.ok((await ruleIds(`const cp = require('node:child_process'); export const x = cp;`)).includes('no-restricted-syntax'), "require('node:child_process') must error");
+  assert.deepStrictEqual(await ruleIds(`export function f(signal: AbortSignal) { signal.addEventListener('abort', () => {}); }`), [], 'AbortSignal receiver is exempt');
+  assert.deepStrictEqual(await ruleIds(`export function f(ac: AbortController) { ac.signal.addEventListener('abort', () => {}); }`), [], '.signal receiver is exempt');
+  assert.ok((await ruleIds(`export function f() { document.addEventListener('abort', () => {}); }`)).includes('vpe/no-unscoped-lifecycle'), "document 'abort' listener is not exempt");
+
   finish('eslint guardrails: bug classes error, raw lifecycle errors, clean code passes');
 }
 

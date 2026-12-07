@@ -27,14 +27,15 @@ function quarantineWarnings(entries, now) {
 }
 
 /**
- * Quarantined checks stay in the report but stop gating: a failure becomes ok with its problems and a
- * `quarantined` note kept, so the run exits clean and the flake stays visible.
+ * Quarantined checks stay in the report but stop gating: a failure keeps `ok: false` (flake history and
+ * --rerun-failed must see it) and gains `quarantined` plus `quarantinedFailure: true`, which the runner's exit
+ * code ignores. Setup aborts and skips are never quarantined.
  */
 function tagQuarantined(results, entries) {
   return results.map((r) => {
-    const entry = r.name && !r.skipped && quarantineEntry(r.name, entries);
+    const entry = r.name && !r.skipped && !r.abort && quarantineEntry(r.name, entries);
     if (!entry) return r;
-    return r.ok ? { ...r, quarantined: entry.reason } : { ...r, ok: true, quarantined: entry.reason, quarantinedFailure: true };
+    return r.ok ? { ...r, quarantined: entry.reason } : { ...r, quarantined: entry.reason, quarantinedFailure: true };
   });
 }
 
@@ -101,10 +102,11 @@ function collectResults(base, results, selected, expected = [], quarantine = com
   const kept = results.filter((r) => r.abort || r.skipped || selected(r.name))
     .map((r) => ({ ...r, name: r.name ? `${base}/${r.name}` : base }));
   const ran = new Set(kept.filter((r) => !r.skipped).map((r) => r.name));
+  const tagged = tagQuarantined(kept, quarantine);
   for (const name of expected) {
-    if (!ran.has(name)) kept.push({ name, ok: false, problems: ['the selected result did not run'] });
+    if (!ran.has(name)) tagged.push({ name, ok: false, problems: ['the selected result did not run'] });
   }
-  return tagQuarantined(kept, quarantine);
+  return tagged;
 }
 
 function rerunTargets(report) {
