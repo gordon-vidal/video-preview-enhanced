@@ -288,7 +288,7 @@
             class="relative flex h-[64px] w-[114px] items-end justify-between overflow-hidden rounded-[4px] border border-bd-subtle bg-bg px-1.5 py-1"
           >
             {#if preview}
-              <canvas data-seek-thumbnail width="228" height="128" class="absolute inset-0 block size-full!" {@attach paintThumb} {@attach leaveThumb}></canvas>
+              <canvas data-seek-thumbnail width="228" height="128" class="absolute inset-0 block size-full! object-contain" {@attach paintThumb} {@attach leaveThumb}></canvas>
             {:else}
               <span class="font-mono text-[9px] text-dim">preview</span>
             {/if}

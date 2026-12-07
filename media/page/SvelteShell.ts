@@ -104,12 +104,8 @@ export class SvelteShell {
       ...(sources?.sourceActions ? { sourceActions: sources.sourceActions } : {}),
     };
     // The session opens the sidebar; the rail asks the host for its listing only once it hears so.
-    const stopRail = folder
-      ? effect(() => {
-        const open = ctx.session.chrome.value.rail.open;
-        untracked(() => folder.setOpen(open));
-      })
-      : null;
+    // Both ways: the host's `show` and a folder handoff open the rail, and the sidebar with it.
+    const stopRail = folder ? syncRailOpen(ctx.session, folder) : null;
     let view: PageViewHandle | null = null;
     try {
       view = this.api.createSvelteMount(options)({ ...ctx, root: this.root });
@@ -127,6 +123,21 @@ export class SvelteShell {
       },
     };
   }
+}
+
+function syncRailOpen(session: PageViewContext['session'], folder: FolderRail): () => void {
+  const toRail = effect(() => {
+    const open = session.chrome.value.rail.open;
+    untracked(() => folder.setOpen(open));
+  });
+  const toSession = effect(() => {
+    const open = folder.openState.value;
+    untracked(() => {
+      const rail = session.chrome.peek().rail;
+      if (rail.available && rail.open !== open) session.execute({ type: 'toggleRail' });
+    });
+  });
+  return () => { toSession(); toRail(); };
 }
 
 /** The visible stage reports the tile sizes the host transcodes for; the hidden legacy one must not. */

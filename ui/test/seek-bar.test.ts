@@ -226,6 +226,7 @@ describe('SeekBar buffered bar and preview', () => {
     expect(canvas).not.toBeNull();
     expect(canvas.hasAttribute('data-painted')).toBe(true);
     expect(painted.at(-1)).toBeCloseTo(5, 3);
+    expect(getComputedStyle(canvas).objectFit, 'a non-16:9 picture keeps its shape in the card').toBe('contain');
     send('pointermove', 0.75);
     await tick();
     expect(painted.at(-1)).toBeCloseTo(7.5, 3);

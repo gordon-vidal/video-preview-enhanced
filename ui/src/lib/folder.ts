@@ -5,10 +5,16 @@ import type { FolderHoverCard, FolderRailState } from './session';
 export interface FolderRailSource {
   /** `hover`: the card of the row under the pointer, once hoverEnter named it. */
   readonly view: ReadonlySignal<
-    Pick<FolderRailState, 'rows' | 'empty' | 'crumb' | 'filter'> & { readonly hover?: FolderHoverCard | null }
+    Pick<FolderRailState, 'rows' | 'empty' | 'crumb' | 'filter'> & {
+      readonly hover?: FolderHoverCard | null;
+      /** The folder's own "Playable videos only" switch: its `rows` are already filtered by it. */
+      readonly playable?: boolean;
+    }
   >;
   activate(id: string): void;
   setFilter(text: string): void;
+  /** Production FolderRail method: flips the folder's own playable-only filter (`view.playable`). */
+  togglePlayable?(): void;
   /** The pointer is over a row: the host looks its facts up for the hover card. */
   hoverEnter?(id: string): void;
   hoverLeave?(): void;

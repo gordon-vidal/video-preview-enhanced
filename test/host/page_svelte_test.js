@@ -374,6 +374,22 @@ test('the session opening the sidebar opens the folder rail, which then asks the
   }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api } });
 });
 
+test('the host showing the folder rail opens the session sidebar too, and closing the rail closes it', () => {
+  const svelte = fakeSvelteUi([]);
+  withPage(({ app, send }) => {
+    send({ type: 'open' });
+    const { folder } = svelte.mounts[0].options;
+    assert.equal(app.playerSession.chrome.value.rail.open, false);
+    send({ type: 'rail', op: 'show', open: true });
+    assert.equal(folder.view.value.open, true);
+    assert.equal(app.playerSession.chrome.value.rail.open, true, 'the Svelte sidebar follows the rail');
+    folder.setOpen(false);
+    assert.equal(app.playerSession.chrome.value.rail.open, false);
+    app.playerSession.execute({ type: 'toggleRail' });
+    assert.deepEqual([app.playerSession.chrome.value.rail.open, folder.view.value.open], [true, true], 'one toggle, no echo');
+  }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api } });
+});
+
 test('the rail stops following the session as the Svelte mount ends, while the session still lives', () => {
   const seen = [];
   const api = {

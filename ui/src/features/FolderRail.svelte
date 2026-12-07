@@ -23,6 +23,7 @@
   import Play from '@lucide/svelte/icons/play';
   import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
   import X from '@lucide/svelte/icons/x';
+  import { untrack } from 'svelte';
   import { PointerDrag } from '../lib/drag';
   import {
     RAIL_MIN_STAGE_WIDTH, RAIL_PAGE_ROWS, RAIL_ROW_PX, RAIL_WIDTH_MAX, RAIL_WIDTH_MIN, RAIL_WIDTH_STEP,
@@ -125,9 +126,19 @@
 
   const rail = $derived(chrome.current.rail);
   const shown = $derived(session.capabilities.folderRail && rail.available && rail.open);
-  let playableOnly = $state(false);
+  let localPlayable = $state(false);
+  // The folder filters its own rows when it can: then the rows reportVisible counts are the rows listed here.
+  const folderPlayable = $derived(folder?.togglePlayable && typeof source?.current.playable === 'boolean' ? source.current.playable : null);
+  const playableOnly = $derived(folderPlayable ?? localPlayable);
   const allRows = $derived<readonly FolderRailRow[]>(source?.current.rows ?? []);
-  const rows = $derived<readonly FolderRailRow[]>(playableOnly ? allRows.filter((r) => r.kind !== 'file') : allRows);
+  const rows = $derived<readonly FolderRailRow[]>(
+    folderPlayable === null && localPlayable ? allRows.filter((r) => r.kind !== 'file') : allRows,
+  );
+
+  function setPlayable(on: boolean): void {
+    if (folderPlayable === null) localPlayable = on;
+    else if (on !== folderPlayable) folder?.togglePlayable?.();
+  }
   const inCompare = (row: FolderRailRow): boolean =>
     row.inCompare || (folder?.inCompare instanceof Set && folder.inCompare.has(row.id));
   const canAddToCompare = (row: FolderRailRow): boolean =>
@@ -298,34 +309,51 @@
 
   // The host reads the facts (duration, size) of the rows on screen only; like the legacy rail, 60 ms after a scroll.
   const VISIBLE_MS = 60;
+  let sendVisible = $state<(() => void) | null>(null);
   $effect(() => {
     const list = listEl;
     const port = folder;
     if (!list || !port?.reportVisible || !shown) return;
-    void rows;
-    void activeTab;
     const perRow = grid ? 60 : RAIL_ROW_PX;
     const perLine = grid ? columns : 1;
     const send = (): void => {
-      // Counted in list rows, as FolderRail.reportVisible reads them: a grid line holds `columns` of them.
+      // Counted in the folder's own rows, as FolderRail.reportVisible reads them: a grid line holds `columns` of them.
+      const listed = untrack(() => rows);
+      const all = untrack(() => allRows);
       const first = Math.floor(list.scrollTop / perRow) * perLine;
       const count = Math.ceil(list.clientHeight / perRow + 1) * perLine;
-      port.reportVisible?.(first * RAIL_ROW_PX, count * RAIL_ROW_PX);
+      const last = Math.min(listed.length, first + count) - 1;
+      // A local filter hides rows the folder still counts: report the folder's range that holds the listed ones.
+      const from = listed === all || last < first ? first : Math.max(0, all.indexOf(listed[first]!));
+      const to = listed === all || last < first ? first + count - 1 : Math.max(from, all.indexOf(listed[last]!));
+      port.reportVisible?.(from * RAIL_ROW_PX, (to - from + 1) * RAIL_ROW_PX);
     };
     let timer: ReturnType<typeof setTimeout> | null = null;
     const soon = (): void => {
       if (timer !== null) clearTimeout(timer);
       timer = setTimeout(() => { timer = null; send(); }, VISIBLE_MS);
     };
-    send();
+    sendVisible = send;
     list.addEventListener('scroll', soon, { passive: true });
     const observer = new ResizeObserver(soon);
     observer.observe(list);
     return () => {
+      if (sendVisible === send) sendVisible = null;
       if (timer !== null) clearTimeout(timer);
       list.removeEventListener('scroll', soon);
       observer.disconnect();
     };
+  });
+  // Resent when the listed rows change, not on every new rows array: a hover rebuilds them (FolderRail.project).
+  const rowCount = $derived(rows.length);
+  $effect(() => {
+    void rowCount;
+    void crumb;
+    void filter;
+    void playableOnly;
+    void activeTab;
+    const send = sendVisible;
+    if (send) untrack(send);
   });
 </script>
 
@@ -682,7 +710,7 @@
         <input
           type="checkbox"
           checked={playableOnly}
-          onchange={(e) => { playableOnly = e.currentTarget.checked; }}
+          onchange={(e) => setPlayable(e.currentTarget.checked)}
           class="vpe-focus-ring m-0 size-3.5 cursor-pointer accent-(--vpe-focus)"
         />
         <span>Playable videos only</span>

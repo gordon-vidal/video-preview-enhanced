@@ -1,3 +1,4 @@
+import { signal } from '@preact/signals-core';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { userEvent } from 'vitest/browser';
@@ -345,6 +346,45 @@ describe('FolderRail Folder-to-Compare', () => {
   });
 });
 
+describe('FolderRail playable filter', () => {
+  it('follows the folder\'s own Playable videos only switch, so the rows it reports are the rows it lists', async () => {
+    const all = [row('v1', 'beach.mp4'), row('f1', 'notes.txt', { kind: 'file', col: null }), row('v2', 'city.mkv')];
+    const base = fakeFolder(all);
+    const toggles: number[] = [];
+    const playableRows = all.filter((r) => r.kind !== 'file');
+    const view = signal({ ...base.view.peek(), rows: playableRows, playable: true });
+    const folder = Object.assign(base, {
+      view,
+      togglePlayable: () => {
+        toggles.push(1);
+        const playable = !view.peek().playable;
+        view.value = { ...view.peek(), playable, rows: playable ? playableRows : all };
+      },
+    });
+    const { screen } = await mountRail(true, folder);
+    const toggle = screen.getByRole('checkbox', { name: 'Playable videos only' });
+    await expect.element(toggle).toBeChecked();
+    expect(screen.getByRole('option').elements()).toHaveLength(2);
+    await toggle.click();
+    await expect.element(toggle).not.toBeChecked();
+    expect(toggles).toEqual([1]);
+    expect(screen.getByRole('option').elements()).toHaveLength(3);
+  });
+
+  it('reports the folder\'s own row range while it filters locally', async () => {
+    const files = Array.from({ length: 40 }, (_, i) => row(`f${i}`, `doc-${String(i).padStart(2, '0')}.txt`, { kind: 'file', col: null }));
+    const videos = Array.from({ length: 40 }, (_, i) => row(`v${i}`, `clip-${String(i).padStart(2, '0')}.mp4`));
+    const { folder, screen } = await mountRail(true, fakeFolder([...files, ...videos]));
+    await tick();
+    await screen.getByRole('checkbox', { name: 'Playable videos only' }).click();
+    await expect.poll(() => folder.visible.at(-1)?.[0]).toBe(40 * 25);
+    const [top, height] = folder.visible.at(-1)!;
+    const list = screen.getByRole('listbox', { name: 'Files' }).element() as HTMLElement;
+    expect(height).toBe(Math.min(40, Math.ceil(list.clientHeight / 25 + 1)) * 25);
+    expect(top + height).toBeLessThanOrEqual(80 * 25);
+  });
+});
+
 describe('FolderRail list keys', () => {
   let keys: KeyRouting;
   beforeEach(() => { keys = bindPlayerKeys(); });
@@ -500,6 +540,36 @@ describe('FolderRail hover card and visible rows', () => {
     await tick();
     screen.unmount();
     expect(folder.hovers).toEqual(['v2', null, 'v1', null]);
+  });
+
+  it('keeps one ResizeObserver while rows are hovered, though each hover rebuilds the rows', async () => {
+    const Real = window.ResizeObserver;
+    let made = 0;
+    window.ResizeObserver = class extends Real {
+      override observe(target: Element, options?: ResizeObserverOptions): void {
+        if (target.getAttribute('aria-label') === 'Files') made++;
+        super.observe(target, options);
+      }
+    };
+    try {
+      const base = fakeFolder();
+      const enter = base.hoverEnter!;
+      const view = signal(base.view.peek());
+      base.view.subscribe((v) => { view.value = { ...v, rows: [...v.rows] }; });
+      const folder = Object.assign(base, { view, hoverEnter: (id: string) => { enter(id); } });
+      const { screen } = await mountRail(true, folder);
+      await tick();
+      const before = made;
+      const reports = folder.visible.length;
+      for (const id of ['v1', 'v2', 'v1']) {
+        pointer(screen.container.querySelector(`[data-row="${id}"]`)!, 'pointerenter');
+        await tick();
+      }
+      expect(made).toBe(before);
+      expect(folder.visible.length).toBe(reports);
+    } finally {
+      window.ResizeObserver = Real;
+    }
   });
 
   it('reports the rows on screen when shown and again shortly after a scroll, and stops at unmount', async () => {
