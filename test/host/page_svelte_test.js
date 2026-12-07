@@ -1,7 +1,7 @@
 'use strict';
 // The Svelte player over the page (#cfg ui: 'svelte', media/page/SvelteShell.ts): it mounts into #vpe-svelte over the
-// same session and surfaces as the legacy view, its overlays own the keys they claim, only it reports tile sizes, and it
-// ends before the legacy view. Without its bundle the page shows the legacy view again outside test mode, and fails loudly in it (cfg.debug, VPE_LOG).
+// page session and surfaces on its own, the legacy controller never mounts and its markup is out of the page, its
+// overlays own the keys they claim, and dispose puts the page back as it was. Without its bundle the page shows the legacy view again outside test mode, and fails loudly in it (cfg.debug, VPE_LOG).
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { test, after } = require('node:test');
@@ -43,33 +43,37 @@ function legacySpy(events) {
 
 const svelteCfg = { ui: 'svelte' };
 
-test('the Svelte player mounts into #vpe-svelte over the page session and surfaces, after the legacy view', () => {
+test('the Svelte player mounts into #vpe-svelte over the page session and surfaces, and the legacy controller never mounts', () => {
   const events = [];
   const svelte = fakeSvelteUi(events);
   const legacy = legacySpy(events);
   withPage(({ app, $ }) => {
-    assert.deepEqual(events, ['legacy mount', 'svelte mount']);
+    assert.deepEqual(events, ['svelte mount']);
+    assert.equal(legacy.contexts.length, 0, 'mountDesktop is never called');
     const [{ ctx, options }] = svelte.mounts;
     assert.equal(ctx.root, $('vpe-svelte'));
     assert.equal(ctx.session, app.playerSession);
     assert.equal(ctx.platform, app.platform);
-    assert.equal(ctx.surfaces, legacy.contexts[0].surfaces, 'one set of surfaces for both views');
-    assert.equal(ctx.scope, legacy.contexts[0].scope);
-    assert.equal(typeof options.subtitles?.adjustSize, 'function', "the legacy view's subtitle look");
+    assert.ok(ctx.surfaces && ctx.scope);
+    assert.equal(typeof options.subtitles?.adjustSize, 'function', 'the subtitle look');
   }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api }, uiApi: legacy.api });
 });
 
-test('only the Svelte stage reports tile sizes', () => {
-  const events = [];
-  const svelte = fakeSvelteUi(events);
-  const legacy = legacySpy(events);
-  withPage(({ app, posted }) => {
-    const before = posted.length;
-    legacy.contexts[0].platform.reportTileSize({ tiles: [{ clipId: 'A', w: 10, h: 10 }], fast: false });
-    assert.equal(posted.length, before, 'the hidden legacy stage reports nothing');
-    assert.equal(typeof legacy.contexts[0].platform.ready, 'function', 'the rest of the platform is there');
-    assert.notEqual(legacy.contexts[0].platform.reportTileSize, app.platform.reportTileSize);
-  }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api }, uiApi: legacy.api });
+test('the legacy markup is out of the page under the Svelte player, so nothing of it is in the accessibility tree', () => {
+  const svelte = fakeSvelteUi([]);
+  withPage(({ $ }) => {
+    for (const id of ['bar', 'stage', 'sheet', 'ctxmenu']) assert.equal($(id), null, id);
+    assert.ok($('vpe-svelte'));
+    assert.ok($('subs'), 'the subtitle layer stays');
+  }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api } });
+});
+
+test('the page engine gives the Svelte player real transcode, subtitles, inspector and thumbnails', () => {
+  const svelte = fakeSvelteUi([]);
+  withPage(({ app }) => {
+    const { engine } = app.playerSession;
+    for (const name of ['transcode', 'subtitles', 'inspector', 'thumbnails']) assert.notEqual(engine[name] ?? null, null, name);
+  }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api } });
 });
 
 test('a key a Svelte overlay owns never reaches the player hotkeys', () => {
@@ -87,14 +91,14 @@ test('a key a Svelte overlay owns never reaches the player hotkeys', () => {
   }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api } });
 });
 
-test('dispose ends the Svelte player before the legacy view and leaves the page as it was', () => {
+test('dispose ends the Svelte player and leaves the page as it was, legacy markup included', () => {
   const events = [];
   const svelte = fakeSvelteUi(events);
   const legacy = legacySpy(events);
   let watch = null;
   withPage(({ app }) => {
     app.dispose();
-    assert.deepEqual(events, ['legacy mount', 'svelte mount', 'svelte dispose', 'legacy dispose']);
+    assert.deepEqual(events, ['svelte mount', 'svelte dispose']);
   }, {
     cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api }, uiApi: legacy.api,
     beforeBoot: (dom) => { watch = watchTeardown(dom); },
@@ -466,30 +470,27 @@ test('the seek preview asks the clock clip\'s decoder for its thumbnail and drop
   }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api }, createPlayer: thumbPlayer });
 });
 
-test('the ? key opens the Svelte shortcuts overlay, not the hidden legacy sheet', () => {
+test('the ? key toggles the Svelte shortcuts overlay', () => {
   const svelte = fakeSvelteUi([]);
-  withPage(({ app, doc, $, send }) => {
+  withPage(({ app, doc, send }) => {
     send({ type: 'open' });
     const overlay = () => app.playerSession.chrome.peek().overlay;
     assert.equal(overlay(), null);
     doc.fire('keydown', { key: '?', bubbles: true, cancelable: true });
     assert.equal(overlay(), 'shortcuts');
-    assert.equal($('sheet').hidden, true, 'the legacy sheet stays shut');
     doc.fire('keydown', { key: '?', bubbles: true, cancelable: true });
     assert.equal(overlay(), null, 'the key toggles');
   }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api } });
 });
 
-test('the legacy right-click menu never opens under the Svelte player, and does not steal Escape', () => {
+test('Escape under the Svelte player closes its overlay first', () => {
   const svelte = fakeSvelteUi([]);
-  withPage(({ app, doc, $, send }) => {
+  withPage(({ app, doc, send }) => {
     send({ type: 'open' });
-    const ctx = $('ctxmenu');
-    $('stage').fire('contextmenu', { clientX: 30, clientY: 40 });
-    assert.equal(ctx.hidden, true);
-    assert.equal(app.ui.ctxMenu.isOpen(), false);
+    doc.fire('keydown', { key: '?', bubbles: true, cancelable: true });
+    assert.equal(app.playerSession.chrome.peek().overlay, 'shortcuts');
     doc.fire('keydown', { key: 'Escape', bubbles: true, cancelable: true });
-    assert.equal(ctx.hidden, true);
+    assert.equal(app.playerSession.chrome.peek().overlay, null);
   }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api } });
 });
 

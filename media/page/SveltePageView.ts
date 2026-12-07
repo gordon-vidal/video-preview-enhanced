@@ -1,0 +1,762 @@
+import type { CommitKind, TabIntent } from '../playback/index';
+import type { PageEvent, SharedPlaybackPrefs, TileMessage } from '../session/contracts';
+import type { FolderRail } from '../session/FolderRail';
+import type { AudioTrackSource, MediaFacts } from '../session/HostPorts';
+import type { LegacyFrameExport, LegacyViewPorts } from '../session/LegacyViewPorts';
+import type { IPageNotices, SlowNoticeRequest } from '../session/NoticeCenter';
+import type { PageSession } from '../session/PageSession';
+import type { SubtitleSession } from '../session/subtitles/SubtitleSession';
+import type { SubtitleSettings } from '../session/subtitles/SubtitleSettings';
+import type { VsCodePagePlatform } from '../session/VsCodePagePlatform';
+import type { DesktopInputAdapter, DesktopShortcut } from '../ui/DesktopInputAdapter';
+import type { FrameCapture } from '../ui/FrameCapture';
+import type { InspectionTools } from '../ui/InspectionTools';
+import type { basicFacts, clampRate, NavSize, speedText } from '../ui/playerText';
+import type { createSubtitleOverlay } from '../ui/SubtitleOverlay';
+import type { SubtitleView } from '../ui/SubtitleView';
+import type {
+  AbLoop, EndInfo, LegacyViewApi, OverlayPart, PageConfig, PageEngine, PagePort, Playback, Session, SubtitleParts, ViewParts,
+  VisibilityApi, WorkspaceState,
+} from './legacy';
+import type { SeekJumps, SvelteSources } from './SvelteShell';
+import { WorkspaceBridge, type WorkspaceStateApi } from './WorkspaceBridge';
+
+/** media/dist/webview-ui.js (media/ui/index.ts), as the standalone view uses it. */
+export interface WebviewUiApi {
+  readonly InspectionTools: typeof InspectionTools;
+  readonly FrameCapture: typeof FrameCapture;
+  readonly SubtitleView: typeof SubtitleView;
+  readonly DesktopInputAdapter: typeof DesktopInputAdapter;
+  readonly createSubtitleOverlay: typeof createSubtitleOverlay;
+  readonly basicFacts: typeof basicFacts;
+  readonly clampRate: typeof clampRate;
+  readonly speedText: typeof speedText;
+  readonly SPEED_STEP: number;
+}
+type Jumps = { arrow: NavSize; shift: NavSize; ctrl: NavSize; wheel: NavSize; wheelShift: NavSize };
+
+
+export interface SveltePageViewDeps {
+  readonly doc: Document;
+  readonly win: Window | null;
+  readonly cfg: PageConfig;
+  readonly S: WorkspaceStateApi;
+  readonly session: PageSession;
+  readonly sessionApi: Session;
+  readonly platform: VsCodePagePlatform;
+  readonly host: PagePort;
+  readonly engine: PageEngine;
+  readonly transport: Playback['transport'];
+  readonly ui: WebviewUiApi;
+  readonly ab: AbLoop;
+  readonly visibility: VisibilityApi | null;
+  readonly initial: WorkspaceState;
+  readonly audio: AudioTrackSource | null;
+  readonly inspectWidgets: { readonly scopes: unknown; readonly inspector: unknown; readonly xray: unknown };
+  /** Keys a Svelte overlay owns: the hotkeys leave them alone. */
+  readonly ownsKey: (event: KeyboardEvent) => boolean;
+  readonly signal: AbortSignal;
+  onChange(ws: WorkspaceState): void;
+  onIntent(tab: TabIntent, commit: number, kind: CommitKind): void;
+  /** The frame each tile shows (realised playback), else its target. */
+  shownFrame(clipId: string): number;
+}
+
+const DEFAULT_JUMPS: Jumps = { arrow: 5, shift: 1, ctrl: 'frame', wheel: 'frame', wheelShift: 1 };
+const INSPECT_KEYS = new Set(['w', 'W', 'x', 'X', 'I', '{', '}', 'PageUp', 'PageDown']);
+const PICTURE_MODES = ['fit', 'fill', 'stretch', 'actual'] as const;
+const ZOOM_STEP = 1.25;
+const copyInfoText = (d: MediaFacts): string => [d.title, d.sub, ...d.rows.map(([k, v]) => `${k}: ${v}`)].join('\n');
+
+/** The open error's card as a page notice: the Svelte player shows it in its banner. */
+class NoticeOverlay implements OverlayPart {
+  private shown = false;
+  constructor(private readonly notices: IPageNotices, private readonly post: (m: Record<string, unknown>) => void) {}
+
+  showError(e: { message: string; hint: string; action?: { id: string; label: string | null } | null }): void {
+    this.shown = true;
+    const text = e.hint ? `${e.message} ${e.hint}` : e.message;
+    const action = e.action;
+    this.notices.show({
+      kind: 'error', key: 'openError', text,
+      ...(action && action.label ? { action: { label: action.label, run: () => this.post({ type: 'action', id: action.id }), close: true } } : {}),
+    });
+  }
+
+  hide(): void {
+    if (!this.shown) return;
+    this.shown = false;
+    if (this.notices.kind() === 'error') this.notices.hide('error');
+  }
+}
+
+/**
+ * The Svelte player's page side (#cfg ui: 'svelte'), standalone: no legacy controller (media/player-ui.js) runs under
+ * it. It keeps the workspace in step with the session (WorkspaceBridge), owns the hotkeys, the page notices, the folder
+ * rail, subtitles, inspection and frame capture, and lends the Svelte player its ports (svelteSources).
+ */
+export class SveltePageView implements LegacyViewApi {
+  readonly parts: ViewParts;
+  private readonly bridge: WorkspaceBridge;
+  private readonly notices: IPageNotices;
+  private readonly rail: FolderRail | null;
+  private readonly subs: SubtitleSession;
+  private readonly subsSettings: SubtitleSettings;
+  private readonly subsView: SubtitleView;
+  private readonly insp: InspectionTools;
+  private readonly frames: FrameCapture;
+  private readonly transcode: InstanceType<Session['LegacyTranscode']>;
+  private readonly prefs: {
+    autoplay: boolean; timeMode: number; stepSize: unknown; subSize: number; subBg: string;
+    transcodeMode: string; transcodeMaxBitrate: number; transcodeRes: number;
+  };
+  private readonly jumps: Jumps = { ...DEFAULT_JUMPS };
+  private readonly vis: ReturnType<VisibilityApi['createVisibilityController']> | null;
+  private readonly cleanups: (() => void)[] = [];
+  private ports: LegacyViewPorts | null = null;
+  private infoSel = 0;
+  private lastSeedId: string | null = null;
+  private noticeKey = '';
+  private disposed = false;
+
+  constructor(private readonly d: SveltePageViewDeps) {
+    const { doc, platform, session, sessionApi: Sess, ui: UI, cfg } = d;
+    const saved = platform.state.load() as { [k: string]: unknown };
+    const shared = Sess.sharedPrefsOf(saved);
+    const init = (cfg.prefs || {}) as { [k: string]: unknown };
+    const num = (v: unknown, dflt: number): number => (Number.isFinite(Number(v)) ? Number(v) : dflt);
+    this.prefs = {
+      autoplay: init['autoplay'] !== false, timeMode: shared.timeMode ?? num(init['timeMode'], 0),
+      stepSize: shared.stepSize !== undefined ? shared.stepSize : init['stepSize'] ?? 'frame',
+      subSize: num(init['subSize'] ?? shared.subSize, 100), subBg: String(init['subBg'] ?? shared.subBg ?? 'outline'),
+      transcodeMode: String(init['transcodeMode'] ?? 'auto'), transcodeMaxBitrate: num(init['transcodeMaxBitrate'], 0),
+      transcodeRes: num(init['transcodeRes'], 0),
+    };
+    this.applyJumps(init['jump']);
+    const onEnd = typeof init['onEnd'] === 'string' ? init['onEnd'] : 'off';
+
+    this.notices = session.notices.open({ dismissals: saved['dismissals'] as never, onDismiss: () => this.persist() });
+    this.cleanups.push(() => this.notices.dispose());
+
+    this.transcode = new Sess.LegacyTranscode({
+      prefs: this.prefs, tiles: () => this.tab().tiles, clockId: () => this.tab().clockId || null, post: (m) => this.post(m),
+      changed: () => this.refreshPorts(), toast: (t) => this.toast(t),
+      transcodeInfo: (id) => {
+        const read = d.engine['transcodeInfo'];
+        return typeof read === 'function' ? read(id) as never : null;
+      },
+      clipHeight: (id) => Number((d.engine.getClip(id) || {}).height) || 0,
+    });
+
+    this.bridge = new WorkspaceBridge({
+      S: d.S, session, sessionApi: Sess, transport: d.transport, engine: d.engine, ab: d.ab, initial: d.initial,
+      prefs: { rate: num(shared.rate ?? init['rate'], 1), volume: num(shared.volume ?? init['volume'], 0.85),
+        muted: shared.muted ?? init['muted'] === true, onEnd },
+      onIntent: (t, commit, kind) => d.onIntent(t, commit, kind),
+      rendered: () => this.rendered(),
+      toast: (t) => this.toast(t),
+      endFacts: (clipId) => {
+        const c = (d.engine.getClip(clipId) || {}) as { sourceKind?: string; kind?: string };
+        return { hidden: !(this.vis ? this.vis.isVisible() : !doc.hidden), inFolder: !!this.rail && c.sourceKind !== 'url' && c.kind !== 'url' };
+      },
+    });
+    this.cleanups.push(() => this.bridge.dispose());
+
+    const folder = platform.folder;
+    this.rail = folder ? new Sess.FolderRail({
+      port: folder.requests, toast: (t) => this.toast(t), onEnd: () => session.transport.peek().onEnd,
+      time: () => this.tab().frame / this.bridge.fps(), config: (cfg.rail || cfg.railCfg || null) as never,
+    }) : null;
+    if (folder && this.rail) {
+      const rail = this.rail;
+      this.cleanups.push(folder.subscribe((e) => { if (!this.disposed) rail.receive(e); }));
+    }
+
+    this.subsSettings = new Sess.SubtitleSettings({ sizePct: this.prefs.subSize, background: this.prefs.subBg },
+      (look) => { this.prefs.subSize = look.sizePct; this.prefs.subBg = look.background; });
+    const savedSubs = saved['subs'] as { clip?: unknown; delayMs?: unknown } | undefined;
+    this.subs = new Sess.SubtitleSession({
+      settings: this.subsSettings, uiLocale: (d.win?.navigator?.language) || 'en',
+      saved: savedSubs && savedSubs.clip === undefined ? { clip: saved['clipId'], delayMs: savedSubs.delayMs } : savedSubs,
+      decoders: { selectEmbedded: (clipId, id) => { this.engineCall('selectSubtitleStream', clipId, id); } },
+      feedback: { toast: (t) => this.toast(t), log: () => {} },
+    });
+    this.cleanups.push(() => this.subs.dispose());
+    const subsEl = doc.getElementById('subs');
+    const layer = subsEl ? UI.createSubtitleOverlay(subsEl, { rgba: Sess.bitmapRgba, box: Sess.bitmapBox }) : null;
+    if (layer) this.cleanups.push(() => layer.dispose());
+    this.subsView = new UI.SubtitleView({
+      subs: this.subs, layer, signal: d.signal,
+      engine: { subtitleFrame: this.engineFn('subtitleFrame'), subtitlePicture: this.engineFn('subtitlePicture') },
+      shot: () => {
+        const t = this.tab();
+        return t.tiles.length === 1 && t.tiles[0] ? { clipId: t.tiles[0], seconds: t.frame / this.bridge.fps() } : null;
+      },
+      picture: () => null,
+      stage: () => (doc.getElementById('vpe-svelte') || doc.documentElement).getBoundingClientRect(),
+      covers: () => [],
+      onInactive: () => {},
+      toggleMenu: () => session.execute({ type: 'togglePanel', panel: 'tracks' }),
+    });
+    this.subs.setActive(this.tab().tiles.length === 1);
+    this.subs.setClip(this.tab().tiles[0] || null);
+    let firstState = true;
+    this.cleanups.push(this.subs.state.subscribe(() => {
+      if (firstState) { firstState = false; return; }
+      if (this.disposed) return;
+      this.refreshPorts();
+      this.renderSubs();
+      this.persist();
+    }));
+    this.parts = {
+      overlay: new NoticeOverlay(this.notices, (m) => this.post(m)),
+      subs: this.subs as unknown as SubtitleParts, subsView: { render: () => this.renderSubs() },
+    };
+
+    const toolEngine = { statsText: this.engineFn('statsText'), packetIndex: this.engineFn('packetIndex'),
+      chapters: this.engineFn('chapters'), pixelAt: this.engineFn('pixelAt') };
+    this.insp = new UI.InspectionTools({
+      engine: toolEngine as never, widgets: d.inspectWidgets as never, statsEl: doc.createElement('pre'),
+      statsSink: { set: (text) => this.ports?.inspection.set(text), hide: () => this.ports?.inspection.hide() },
+      signal: d.signal, activeClip: () => this.tab().tiles[0] ?? null, time: () => this.tab().frame / this.bridge.fps(),
+      toast: (t) => this.toast(t), seek: (sec) => this.seek(Math.round(sec * this.bridge.fps())),
+      copyText: (text) => platform.files.copyText(text), beforeInspect: (tool) => this.exactTool(tool),
+      isSingle: () => this.tab().tiles.length === 1,
+      onChange: () => { if (this.ports && !this.disposed) { this.ports.tools.refresh(); this.ports.inspection.refresh(); } },
+    });
+
+    const snapshot = typeof d.engine.snapshot === 'function';
+    this.frames = new UI.FrameCapture({
+      engine: {
+        snapshot: snapshot ? (id: string) => {
+          const bytes = (s: unknown): unknown => (s && typeof s === 'object' && 'data' in s ? (s as { data: unknown }).data : s);
+          const s: unknown = d.engine.snapshot(id, d.shownFrame(id));
+          return s && typeof (s as Promise<unknown>).then === 'function' ? (s as Promise<unknown>).then(bytes) : bytes(s);
+        } : null,
+        showFrame: (id: string, k: number, opts?: { signal?: AbortSignal }) => this.showFrame(id, k, opts),
+      } as never,
+      files: platform.files, clipboard: platform.clipboard, events: platform, signal: d.signal, timers: (d.win || globalThis) as Window,
+      context: (clipId) => {
+        const t = this.tab();
+        const id = clipId !== undefined && t.tiles.includes(clipId) ? clipId : (t.clockId || t.tiles[0]);
+        if (!id) return null;
+        const f = d.shownFrame(id);
+        const r = this.bridge.clipFps(id);
+        return { clipId: id, frame: f, t: f / r, fps: r, compare: t.tiles.length > 1 };
+      },
+      tiles: () => this.tab().tiles, toast: (t, ms) => this.toast(t, ms), pause: () => this.setPlaying(false),
+      beforeSnapshot: () => this.exactTool(), log: () => {},
+      range: (kind) => (kind === 'clipRange' ? d.ab.presentationRange() : d.ab.exportRange(this.bridge.fps(), this.tab().maxFrame + 1)) as never,
+      clipRanges: () => this.bridge.clipRanges() as never,
+      refuse: () => { this.notices.showClipRefusal(); },
+    });
+
+    this.vis = d.visibility ? d.visibility.createVisibilityController({
+      doc, playback: d.transport.createVisibilityPlayback(!doc.hidden), isPlaying: () => this.tab().playing,
+      onAutoPause: () => this.setPlaying(false), onAutoResume: () => this.setPlaying(true),
+    }) : null;
+    if (this.vis) { const vis = this.vis; this.cleanups.push(() => vis.dispose()); }
+
+    this.cleanups.push(platform.subscribe((e) => this.onPageEvent(e)));
+    platform.seedPrefs(this.playbackPrefs());
+    if (this.rail && platform.launch.folder) this.adoptFolder(platform.launch.folder, false);
+    this.bindKeys(d.signal);
+    this.bindGestures(d.signal);
+    this.rendered();
+  }
+
+  // ---- LegacyViewApi: what the page root drives ----
+
+  render(): void { if (!this.disposed) this.rendered(); }
+
+  getState(): WorkspaceState { return this.bridge.getState(); }
+
+  setState(next: WorkspaceState, kind?: 'presentation' | 'prefs'): void { this.bridge.setState(next, kind); }
+
+  getPrefs() {
+    const T = this.d.session.transport.peek();
+    const { ab } = this.d;
+    return {
+      ...this.prefs, rate: T.rate, volume: T.volume, muted: T.muted, onEnd: T.onEnd, loop: T.onEnd === 'loop',
+      picMode: this.tab().picMode, abSet: ab.isSet(), abRange: ab.isSet() ? { a: ab.a, b: ab.b } : null,
+    };
+  }
+
+  onAudioBlocked(clipId: string, blocked: boolean): void { this.bridge.onAudioBlocked(clipId, blocked); }
+
+  onTileMessage(message: TileMessage): void {
+    if (this.disposed) return;
+    this.parts.overlay?.hide();
+    this.bridge.onTileMessage(message);
+  }
+
+  /** The page's decoders fell behind: the slow-playback notice, once, unless the clip transcodes now. */
+  slowPlayback(request: SlowNoticeRequest): void {
+    if (this.disposed) return;
+    this.syncNoticeContext();
+    this.notices.maybeShowSlowPlayback(request);
+  }
+
+  syncClockMeta(): void { this.bridge.syncClockMeta(); }
+
+  onDecoderFrame(frame: number): void { this.bridge.decoderFrame(frame); }
+
+  onDecoderEnded(info: EndInfo): void {
+    const action = this.bridge.decoderEnded(info);
+    const end = this.d.session.transport.peek().end;
+    if (action === 'stopped' && end) this.showStopped(end.frame);
+    if (action === 'next' && this.rail) this.rail.go(1, true);
+  }
+
+  setLoading(ids: string[], now?: number): void {
+    const at = now ?? (this.d.win?.performance ? this.d.win.performance.now() : Date.now());
+    this.bridge.setLoading(ids, at);
+  }
+
+  /** The probes' and debug console's actions by name (media/player-probe.js). */
+  dispatch(name: string, ...args: unknown[]): unknown {
+    const fn = (this.actions as Record<string, ((...a: unknown[]) => unknown) | undefined>)[name];
+    if (typeof fn !== 'function') throw new Error(`svelte page: unknown action ${name}`);
+    return fn(...args);
+  }
+
+  /** The Svelte player's controls: built once, on the first ask, and refreshed with each landing. */
+  svelteSources(lend: { readonly audio?: AudioTrackSource | null } = {}): SvelteSources {
+    if (!this.ports) {
+      const { d } = this;
+      const files = d.platform.files;
+      this.ports = new d.sessionApi.LegacyViewPorts({
+        transcode: this.transcode, tileKeys: String(d.S.TILE_KEYS || '').split(''), act: this.actions, toast: (t) => this.toast(t),
+        facts: (id) => this.facts(id), copyInfoText, post: (m) => this.post(m),
+        tiles: () => this.tab().tiles, clockId: () => this.tab().clockId || null, soundId: () => this.tab().soundId || null,
+        infoIndex: () => this.infoSel, selectInfo: (i) => { this.infoSel = i; },
+        clipKind: (id) => (d.engine.getClip(id) || {}) as { sourceKind?: string; kind?: string },
+        transcoded: (id) => !!(typeof d.engine.pictureInfo === 'function' && (d.engine.pictureInfo(id) || { transcoded: false }).transcoded),
+        quality: (id) => (d.engine.quality(id) || null) as never,
+        subtitles: () => this.subs as never, inspection: () => this.insp as never,
+        frameExport: () => this.frames as unknown as LegacyFrameExport, canSnapshot: () => typeof d.engine.snapshot === 'function',
+        saveShownFrame: (id) => files.saveShownFrame(id),
+      }, lend.audio ?? d.audio);
+    }
+    const jump: SeekJumps = { arrow: this.jumps.arrow, shift: this.jumps.shift, ctrl: this.jumps.ctrl };
+    return { folder: this.rail, notices: this.notices, subtitles: this.subsSettings, ...this.ports.sources(), jump };
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    // The waiting save first: the page's owner disposes its platform after this view.
+    try { this.d.platform.state.saveNow(this.snapshotState() as never); } catch {}
+    const errors: unknown[] = [];
+    try { this.ports?.dispose(); } catch (e) { errors.push(e); }
+    for (const c of this.cleanups.splice(0).reverse()) { try { c(); } catch (e) { errors.push(e); } }
+    if (errors.length) throw errors[0];
+  }
+
+  // ---- the view's own work ----
+
+  private tab() { return this.bridge.tab(); }
+
+  private post(m: Record<string, unknown>): void { if (!this.disposed) this.d.host.post(m as never); }
+
+  private toast(text: string, ms?: number): void {
+    if (!this.disposed && text) this.d.session.execute({ type: 'showToast', text: String(text), ...(ms ? { ms } : {}) });
+  }
+
+  private engineFn(name: string): ((...a: unknown[]) => never) | null {
+    const fn: unknown = this.d.engine[name];
+    return typeof fn === 'function' ? (...a: unknown[]) => (fn as (...x: unknown[]) => never)(...a) : null;
+  }
+
+  private engineCall(name: string, ...args: unknown[]): unknown {
+    const fn = this.engineFn(name);
+    return fn ? fn(...args) : undefined;
+  }
+
+  private facts(id: string): MediaFacts {
+    const { engine } = this.d;
+    const read = engine['facts'];
+    if (typeof read === 'function') return read(id) as unknown as MediaFacts;
+    const c = (engine.getClip(id) || { id, name: id }) as { name: string };
+    const t = this.tab();
+    return this.d.ui.basicFacts(c, t.maxFrame, t.tiles.length, (f) => String(f)) as unknown as MediaFacts;
+  }
+
+  private refreshPorts(): void { if (!this.disposed) this.ports?.refresh(); }
+
+  private renderSubs(): void { if (!this.disposed) this.subsView.render(); }
+
+  private playbackPrefs(): SharedPlaybackPrefs {
+    const T = this.d.session.transport.peek();
+    return {
+      volume: T.volume, rate: T.rate, muted: T.muted, timeMode: this.prefs.timeMode as 0 | 1 | 2,
+      stepSize: this.prefs.stepSize as never, subSize: this.prefs.subSize, subBg: this.prefs.subBg as 'outline' | 'box',
+    };
+  }
+
+  private snapshotState(): { [k: string]: unknown } {
+    const t = this.tab();
+    return {
+      ...this.d.platform.state.load(), ...this.playbackPrefs(), clipId: this.bridge.clockOf(t), time: t.frame / this.bridge.fps(),
+      dismissals: this.notices.getDismissals(), subs: this.subs.saved(),
+    };
+  }
+
+  private persist(): void { if (!this.disposed) this.d.platform.state.saveSoon(this.snapshotState() as never); }
+
+
+  /** Every landing: the page's per-change work, the ports, prefs and the save. */
+  private rendered(): void {
+    if (this.disposed) return;
+    this.frames.syncClips();
+    this.syncNoticeContext();
+    const t = this.tab();
+    this.rail?.setCompare(t.tiles.length >= 2);
+    this.refreshPorts();
+    this.d.platform.publishPrefs(this.playbackPrefs());
+    this.renderSubs();
+    this.seedClip();
+    this.persist();
+    this.d.onChange(this.bridge.getState());
+  }
+
+  private syncNoticeContext(): void {
+    const { engine } = this.d;
+    if (typeof engine.pictureInfo !== 'function') return;
+    const t = this.tab();
+    const notices = this.notices;
+    if (notices.kind() === 'reducedRes' || notices.pendingKinds().includes('reducedRes')) {
+      const infos = t.tiles.map((id) => engine.pictureInfo?.(id) ?? null);
+      if (infos.length && infos.every((i) => i && !i.nativeLossy && !i.transcoded)) notices.hide('reducedRes');
+    }
+    const id = t.clockId || t.tiles[0];
+    const info = id ? engine.pictureInfo(id) : null;
+    const c = { transcoded: !!info?.transcoded, streaming: !!info?.streaming };
+    const key = `${c.transcoded}|${c.streaming}`;
+    if (key === this.noticeKey) return;
+    this.noticeKey = key;
+    notices.setContext(c);
+  }
+
+  private exactTool(tool?: string): void {
+    const { engine } = this.d;
+    if (typeof engine.pictureInfo !== 'function') return;
+    const id = this.tab().tiles[0];
+    if (!id) return;
+    const own = engine['exactFrames'];
+    if (tool && typeof own === 'function' && own(id, tool)) return;
+    const info = engine.pictureInfo(id);
+    if (info) this.notices.maybeShowReducedRes(info as never);
+  }
+
+  /** A new single clip: the inspection reads it afresh and the folder hears its facts (a waiting handoff goes). */
+  private seedClip(): void {
+    const t = this.tab();
+    const id = t.tiles[0];
+    if (t.tiles.length !== 1 || !id || id === this.lastSeedId) return;
+    this.lastSeedId = id;
+    this.insp.refresh({ clipChanged: true });
+    const folder = this.d.platform.folder;
+    if (!folder) return;
+    const c = (this.d.engine.getClip(id) || {}) as { fps?: number; frames?: number; width?: number; height?: number; codec?: string };
+    const r = Number(c.fps) || this.bridge.fps();
+    folder.clipReady(this.rail ? {
+      duration: (Number(c.frames) || t.maxFrame + 1) / r, width: Number(c.width) || 0, height: Number(c.height) || 0, codec: c.codec || '',
+    } : undefined);
+  }
+
+  private showStopped(f: number): void {
+    const sec = f / this.bridge.fps();
+    const m = Math.floor(sec / 60);
+    const at = `${m}:${String(Math.floor(sec - m * 60)).padStart(2, '0')}`;
+    this.notices.show({
+      kind: 'error', key: 'decodeStopped',
+      text: `Playback stopped at ${at}: the video could not be played past this point. The file may be damaged or incomplete.`,
+      action: { label: 'Retry', run: () => this.bridge.run([{ type: 'seekFrame', frame: f }, { type: 'play' }], { as: 'restart' }), close: true,
+        title: `Try again to play from ${at}` },
+    });
+  }
+
+  private confirmFullscreen(pending: boolean): void {
+    if (!pending) { this.notices.hide('fullscreen'); return; }
+    const answer = (value: 'remember' | 'once' | 'cancel') => this.post({ type: 'fullscreenAnswer', answer: value });
+    this.notices.show({
+      kind: 'fullscreen',
+      text: 'Theater hides tabs and the status bar in all VS Code windows. '
+        + "It closes this window's side bars and panel and adds a temporary entry to your settings.json. "
+        + 'Press F or Esc to exit fullscreen in all windows.',
+      action: { label: 'Enter fullscreen', run: () => answer('remember'), close: true, title: 'Enter fullscreen and remember this choice' },
+      settings: { label: 'Once', run: () => answer('once'), close: true, title: 'Enter fullscreen this time' },
+      onClose: () => answer('cancel'),
+    });
+  }
+
+  private applyJumps(jump: unknown): void {
+    if (!jump || typeof jump !== 'object') return;
+    for (const k of ['arrow', 'shift', 'ctrl', 'wheel', 'wheelShift'] as const) {
+      const v = (jump as Record<string, unknown>)[k];
+      if (v === 'frame') this.jumps[k] = 'frame';
+      else if (Number(v) > 0) this.jumps[k] = Number(v);
+    }
+  }
+
+  private adoptFolder(carry: { readonly onEnd: string | null; readonly rail: unknown } | null, fromAutoNext: boolean): void {
+    if (carry && carry.onEnd) this.bridge.run([{ type: 'setOnEnd', mode: carry.onEnd as never }], { kind: 'prefs' });
+    if (this.rail && carry && carry.rail) this.rail.adopt(carry.rail as never);
+    if (fromAutoNext) this.bridge.run([{ type: 'seekFrame', frame: 0 }, { type: 'play' }]);
+  }
+
+  private onPageEvent(e: PageEvent): void {
+    if (this.disposed) return;
+    switch (e.type) {
+      case 'sharedPrefs': {
+        const p = e.prefs;
+        if (p.timeMode !== undefined) this.prefs.timeMode = p.timeMode;
+        if (p.stepSize !== undefined) this.prefs.stepSize = p.stepSize;
+        if (p.subSize !== undefined) this.prefs.subSize = p.subSize;
+        if (p.subBg !== undefined) this.prefs.subBg = p.subBg;
+        const prefs: { volume?: number; rate?: number } = {};
+        if (p.volume !== undefined) prefs.volume = p.volume;
+        if (p.rate !== undefined) prefs.rate = this.d.ui.clampRate(p.rate);
+        this.bridge.inSession(() => this.d.session.handleHostEvent({ type: 'prefs', prefs }), { kind: 'prefs' });
+        if (p.subSize !== undefined || p.subBg !== undefined) this.subsSettings.applyShared({ sizePct: p.subSize, background: p.subBg } as never);
+        return;
+      }
+      case 'livePrefs': {
+        const p = e.prefs;
+        if (typeof p.autoplay === 'boolean') this.prefs.autoplay = p.autoplay;
+        this.applyJumps(p.jump);
+        if (p.transcode) this.prefs.transcodeMode = p.transcode;
+        if (p.transcodeMaxBitrate !== undefined) this.prefs.transcodeMaxBitrate = p.transcodeMaxBitrate;
+        if (p.transcodeResolution !== undefined) this.prefs.transcodeRes = p.transcodeResolution;
+        this.refreshPorts();
+        return;
+      }
+      case 'folderHandoff': this.adoptFolder(e.carry, e.fromAutoNext); return;
+      case 'pauseForTest':
+        if (this.tab().playing) { this.setPlaying(false); this.toast('Paused while ffmpeg is tested', 3000); }
+        return;
+      case 'visibility': this.vis?.setVisible(e.visible, e.active); return;
+      case 'fullscreenConfirm': this.confirmFullscreen(e.pending); return;
+      case 'noticeDismissed': this.notices.markDismissed(e.kind); this.notices.hide(e.kind); this.persist(); return;
+      case 'openError': this.parts.overlay?.showError({ message: e.message, hint: e.hint, ...(e.action ? { action: e.action } : {}) } as never); return;
+      case 'subtitleFiles': this.subs.addFiles(e); return;
+      case 'openStatus': case 'abQuery': case 'exportGrab': case 'frameCache': case 'goto': case 'hidden': case 'pageHide': return;
+    }
+  }
+
+  // ---- actions: the hotkeys, the ports and the probes ----
+
+  private seek(frame: number, o: { pause?: boolean } = {}): void {
+    this.bridge.run([...(o.pause ? [{ type: 'pause' } as const] : []), { type: 'seekFrame', frame }]);
+  }
+
+  private setPlaying(on: boolean): void {
+    if (this.tab().playing === on) return;
+    this.bridge.run([{ type: on ? 'play' : 'pause' }]);
+  }
+
+  private jumpBy(v: NavSize, dir: number): void {
+    if (v === 'frame') this.bridge.run([{ type: 'step', frames: dir }]);
+    else this.actions.skip(dir * Number(v));
+  }
+
+  /** Waits for the frame the decoder really presented: VFR or gapped video can land on a neighbour. */
+  private showFrame(id: string, k: number, opts?: { signal?: AbortSignal }): unknown {
+    const { engine } = this.d;
+    if (typeof engine.showFrame !== 'function') { this.seek(k, { pause: true }); return this.d.shownFrame(id); }
+    this.setPlaying(false);
+    const signal = opts?.signal;
+    return Promise.resolve(engine.showFrame(id, k, signal ? { signal } as never : undefined)).then((f: unknown) => {
+      if (typeof f !== 'number' || !Number.isFinite(f)) return null;
+      const t = this.tab();
+      if (!this.disposed && !signal?.aborted && t.tiles.includes(id)) {
+        const off = this.d.S.getOffset(t, id);
+        const r = this.bridge.clipFps(id);
+        const offFrames = off.unit === 'ms' ? (off.v / 1000) * r : off.v;
+        const frame = Math.round(((f - offFrames) / r) * (t.fps || this.bridge.fps()));
+        this.bridge.inSession(() => this.d.session.handlePlaybackEvent({ type: 'frame', clipId: t.clockId || t.tiles[0] || '', frame }));
+      }
+      return f;
+    });
+  }
+
+  private readonly actions = {
+    playPause: (): void => { this.vis?.forgetResume(); this.bridge.run([{ type: 'togglePlay' }]); },
+    skip: (sec: number): void => this.seek(this.tab().frame + Math.round(sec * this.bridge.fps())),
+    seek: (f: number): void => this.seek(f),
+    jump: (o: { dir: number; shift?: boolean }): void => this.jumpBy(o.shift ? this.jumps.shift : this.jumps.arrow, o.dir),
+    prevFrame: (): void => this.bridge.run([{ type: 'step', frames: -1 }]),
+    nextFrame: (): void => this.bridge.run([{ type: 'step', frames: 1 }]),
+    home: (): void => this.seek(0),
+    end: (): void => this.seek(this.tab().maxFrame, { pause: true }),
+    seekTenth: (n: number): void => {
+      const t = this.tab();
+      if (t.tiles.length < 2) this.seek(Math.round((n / 10) * t.maxFrame));
+    },
+    rateStep: (dir: number): void => {
+      const r = this.d.ui.clampRate(this.d.session.transport.peek().rate + dir * this.d.ui.SPEED_STEP);
+      this.bridge.run([{ type: 'setRate', rate: r }]);
+      this.toast(this.d.ui.speedText(r));
+    },
+    volumeStep: (dv: number): void => {
+      const v = Math.max(0, Math.min(1, this.d.session.transport.peek().volume + dv));
+      this.bridge.run([{ type: 'setVolume', volume: v }, ...(v === 0 ? [{ type: 'setMuted', muted: true } as const] : [])]);
+      this.toast(`Volume ${Math.round(v * 100)}%`);
+    },
+    mute: (): void => this.bridge.run([{ type: 'toggleMute' }]),
+    loop: (): void => this.bridge.run([{ type: 'toggleLoop' }], { kind: 'prefs' }),
+    fullscreen: (): void => this.bridge.run([{ type: 'toggleFullscreen' }]),
+    setA: (): void => this.bridge.markAb('a'),
+    setB: (): void => this.bridge.markAb('b'),
+    clearAB: (): void => {
+      if (this.d.ab.isSet()) this.bridge.run([{ type: 'clearAb' }]);
+      else this.toast('A–B range cleared');
+    },
+    copyTime: (): void => { this.frames.copyTimestamp(); },
+    copyLink: (): void => { this.frames.copyLink(); },
+    copyFrame: (): void => {
+      if (typeof this.d.engine.snapshot === 'function' && this.tab().tiles.length === 1) { void this.frames.copyFrame(); return; }
+      this.d.platform.files.copyShownFrame();
+      this.toast(this.tab().tiles.length > 1 ? 'View copied' : 'Frame copied');
+    },
+    saveFrame: (): void => {
+      if (typeof this.d.engine.snapshot === 'function' && this.tab().tiles.length === 1) void this.frames.saveFrame();
+      else this.d.platform.files.saveShownFrame();
+    },
+    copyTileTime: (id: string): void => {
+      const t = this.tab();
+      const letter = String(this.d.S.TILE_KEYS || '')[Math.max(0, t.tiles.indexOf(id))] || '';
+      const text = `${letter} ${this.d.shownFrame(id)}`;
+      this.d.platform.files.copyText(text);
+      this.toast(`Copied ${text}`);
+    },
+    cyclePicture: (): void => {
+      const t = this.tab();
+      const next = t.zoom !== 1 ? 'fit' : PICTURE_MODES[(PICTURE_MODES.indexOf(t.picMode as never) + 1) % PICTURE_MODES.length] || 'fit';
+      this.bridge.run([{ type: 'setPicture', mode: next }]);
+    },
+    plus: (): void => this.zoomOrNudge(1),
+    minus: (): void => this.zoomOrNudge(-1),
+    cc: (): boolean => {
+      if (this.tab().tiles.length !== 1) return false;
+      this.subsView.toggleCaptions();
+      return true;
+    },
+    scopes: (): boolean => { this.insp.cycleScopes(); return true; },
+    swap: (): boolean => {
+      if (this.tab().tiles.length !== 2) return false;
+      this.bridge.run([{ type: 'swapSides' }]);
+      return true;
+    },
+    capture: (): void => this.bridge.run([{ type: 'toggleCapture' }]),
+    keys: (): void => this.bridge.run([{ type: 'toggleShortcuts' }]),
+    nextVideo: (): void => this.neighbour(1),
+    prevVideo: (): void => this.neighbour(-1),
+    /** Esc closes the innermost open thing; false when nothing is open, so the key goes to VS Code. */
+    escape: (): boolean => {
+      const t = this.tab();
+      if (this.d.session.chrome.peek().overlay) { this.d.session.execute({ type: 'closeOverlay' }); return true; }
+      if (t.removeConfirmId) { this.bridge.run([{ type: 'setRemoveConfirm', clipId: null }]); return true; }
+      if (this.insp.handleEscape()) return true;
+      if (t.syncMode && t.tiles.length >= 2) { this.bridge.run([{ type: 'toggleSyncMode' }]); return true; }
+      if (t.layout === 'spotlight' && t.spotlightId) { this.bridge.run([{ type: 'toggleEnlarge', clipId: t.spotlightId }]); return true; }
+      if (t.capture) { this.bridge.run([{ type: 'toggleCapture' }]); return true; }
+      return false;
+    },
+  };
+
+  private zoomOrNudge(dir: 1 | -1): void {
+    const t = this.tab();
+    if (t.tiles.length >= 2) {
+      const id = t.clockId || t.tiles[0];
+      if (id) this.bridge.run([{ type: 'nudgeOffset', clipId: id, direction: dir }]);
+      return;
+    }
+    this.bridge.run([{ type: 'zoomBy', factor: dir > 0 ? ZOOM_STEP : 1 / ZOOM_STEP }]);
+  }
+
+  private neighbour(d: 1 | -1): void {
+    if (this.rail) this.rail.go(d);
+    else if (this.d.platform.capabilities.folderRail) this.post({ type: 'neighbour', d });
+  }
+
+  private bindKeys(signal: AbortSignal): void {
+    const { doc, ui } = this.d;
+    const input = new ui.DesktopInputAdapter();
+    signal.addEventListener('abort', () => input.dispose(), { once: true });
+    const table = this.actions as unknown as Record<string, ((arg?: unknown) => unknown) | undefined>;
+    input.bindKeyboard(doc, {
+      ownsKey: (e) => {
+        if (this.d.ownsKey(e)) return true;
+        const target = e.target as HTMLElement | null;
+        return !!target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+      },
+      handleToolKey: (e) => {
+        if (e.metaKey || e.ctrlKey || e.altKey) {
+          // AltGr types { } on many layouts: the inspection controller accepts it.
+          if (!e.getModifierState?.('AltGraph')) return false;
+        }
+        if (e.shiftKey && (e.key === 'C' || e.key === 'c') && !e.ctrlKey && !e.altKey) { this.actions.copyLink(); return true; }
+        if (INSPECT_KEYS.has(e.key) && this.insp.handleKey(e)) { this.refreshPorts(); return true; }
+        return this.subsView.handleKey(e);
+      },
+      dispatch: (shortcut: DesktopShortcut, event: KeyboardEvent) => {
+        if (shortcut.action === 'ctrlJump') { this.jumpBy(this.jumps.ctrl, shortcut.arg); return true; }
+        if (shortcut.action === 'gotoBox' || shortcut.action === 'info') return false;
+        if (shortcut.action === 'fullscreen' && event.repeat) return true;
+        const fn = table[shortcut.action];
+        return typeof fn === 'function' && fn('arg' in shortcut ? shortcut.arg : undefined) !== false;
+      },
+      onUnhandledEscape: (e) => {
+        if (!this.d.session.chrome.peek().fullscreen) return;
+        e.preventDefault();
+        if (!e.repeat) this.bridge.run([{ type: 'toggleFullscreen' }]);
+      },
+    });
+  }
+
+  /** A gesture may start sound the webview blocked; a file dropped on the page opens beside the clip. */
+  private bindGestures(signal: AbortSignal): void {
+    const { doc } = this.d;
+    const unlock = (): void => { if (!this.disposed) this.d.session.execute({ type: 'unlockAudio' }); };
+    const on = <K extends keyof DocumentEventMap>(type: K, fn: (e: DocumentEventMap[K]) => void, capture = false): void => {
+      doc.addEventListener(type, fn, { capture, signal });
+    };
+    on('pointerdown', (e) => { if (e.pointerType === 'mouse') unlock(); }, true);
+    on('pointerup', (e) => { if (e.pointerType !== 'mouse') unlock(); }, true);
+    on('keydown', unlock, true);
+    const fileOnly = (): boolean => this.tab().tiles.every((id) => {
+      const c = (this.d.engine.getClip(id) || {}) as { sourceKind?: string; kind?: string };
+      return (c.sourceKind || c.kind || 'file') === 'file';
+    });
+    const hasUris = (dt: DataTransfer | null): boolean => {
+      if (!fileOnly() || !dt || !dt.types) return false;
+      const types = Array.from(dt.types);
+      return types.includes('text/uri-list') || types.includes('application/vnd.code.uri-list') || types.includes('resourceurls');
+    };
+    const allow = (e: DragEvent): void => { if (hasUris(e.dataTransfer)) e.preventDefault(); };
+    on('dragenter', allow);
+    on('dragover', allow);
+    on('drop', (e) => {
+      const dt = e.dataTransfer;
+      if (!hasUris(dt) || !dt) return;
+      const out: string[] = [];
+      for (const k of ['application/vnd.code.uri-list', 'text/uri-list']) {
+        for (const line of String(dt.getData(k) || '').split(/\r?\n/)) {
+          const s = line.trim();
+          if (s && !s.startsWith('#') && !out.includes(s)) out.push(s);
+        }
+      }
+      if (!out.length) {
+        try {
+          const arr: unknown = JSON.parse(dt.getData('resourceurls') || '[]');
+          if (Array.isArray(arr)) for (const u of arr) if (typeof u === 'string' && u && !out.includes(u)) out.push(u);
+        } catch {}
+      }
+      if (!out.length) return;
+      e.preventDefault();
+      this.post({ type: 'compareDrop', uris: out });
+    });
+  }
+}

@@ -21,10 +21,14 @@ import type {
   Session, StateApi, SubtitleParts, TabState, TileOffset, ToolHosts, ViewPrefs, WorkspaceState,
 } from './legacy';
 import { OpeningOverlay } from './OpeningOverlay';
+import { PageEngineCapabilities } from './PageEngineCapabilities';
 import type { ReleaseStack } from './ReleaseStack';
 import { StartupLog } from './StartupLog';
 import { TileBudgets, type BudgetTarget, type BudgetTile } from './TileBudgets';
-import { SvelteShell, withoutTileReports } from './SvelteShell';
+import { LegacyMarkup } from './LegacyMarkup';
+import { SvelteShell } from './SvelteShell';
+import { SveltePageView, type SveltePageViewDeps } from './SveltePageView';
+import type { WorkspaceStateApi } from './WorkspaceBridge';
 import type { WidgetLookup } from './WidgetLookup';
 
 type Rec = { readonly [key: string]: unknown };
@@ -40,7 +44,8 @@ export interface PageParts {
   readonly cfg: PageConfig;
   readonly S: StateApi;
   readonly EngineApi: EngineAdapterApi;
-  readonly UiApi: LegacyUiApi;
+  /** media/player-ui.js: only the legacy view asks for it. */
+  readonly uiApi: () => LegacyUiApi;
   readonly widgets: WidgetLookup;
   readonly Session: Session;
   readonly playbackApi: Playback;
@@ -270,17 +275,10 @@ export class UnifiedPage implements UnifiedApp {
     this.playerSession = new Session.PageSession({
       host: new Session.VsCodeHostAdapter({ port: host, ready: 'page', capabilities: { maxVideos: Session.MAX_VIDEOS_LIMIT } }),
       audio: Session.pageAudioOf(this.engine), scheduler: Session.pageSchedulerOf(win || G),
-      transcode: {
-        status: (clipId: string) => {
-          const read = this.engine['transcodeInfo'];
-          const info = typeof read === 'function'
-            ? read(clipId) as { lossy?: boolean; transcode?: { h?: unknown } | null } | null : null;
-          if (!info) return null;
-          const height = Number(info.transcode?.h) || null;
-          return { active: true, lossy: !!info.lossy, height };
-        },
-        setResolution: (clipId: string, height: number) => host.post({ type: 'transcodeResolution', clipId, height }),
-      },
+      capabilities: new PageEngineCapabilities({
+        engine: this.engine, players: this.players, post: (m) => host.post(m),
+        selectSubtitle: (clipId, track) => this.selectSubtitleStream(clipId, track),
+      }),
     });
     undo.add(() => this.playerSession.dispose());
     const savedPage = platform.state.load();
@@ -346,21 +344,8 @@ export class UnifiedPage implements UnifiedApp {
   };
 
   private mountView(parts: PageParts, initial: WorkspaceState): LegacyViewHandle {
-    const { doc, win, cfg, S } = this;
-    const panels = parts.widgets.get('VpeWebviewUi')?.PlayerPanels;
-    const env = parts.env;
-    const baseWidgets = env.widgets || {};
-    const { scopesHost, pixelHost, xrayHost } = this.tools;
+    const { doc, win, cfg } = this;
     const svelte = cfg.ui === 'svelte' ? SvelteShell.open(doc, parts.widgets.get('VpeSvelteUi'), this.log, { failOnMissing: !!cfg.debug }) : null;
-    const legacy: DesktopLegacyInputs = {
-      win, stateApi: S, engine: this.engine, host: this.host, transport: this.api.transport,
-      widgets: panels ? { ...baseWidgets, VpePanels: this.audioTracks.wrapPanels(panels) } : baseWidgets,
-      initial, prefs: cfg.prefs, railCfg: cfg.rail || cfg.railCfg, page: cfg.page, tickMs: 0,
-      onChange: (ws) => this.onChange(ws), onIntent: (t, commit, kind) => this.onIntent(t, commit, kind),
-      playbackState: this.playback.state, plan: this.playerSession,
-      inspectWidgets: { scopes: scopesHost, inspector: pixelHost, xray: xrayHost },
-      ...(svelte ? { ownsKey: svelte.ownsKey } : {}),
-    };
     const scope = new MountLifetime(win || globalThis);
     // The scope goes after the view's own dispose: view, scope, then the session and the platform.
     this.undo.add(() => scope.dispose());
@@ -369,27 +354,64 @@ export class UnifiedPage implements UnifiedApp {
       canvasOf: (id) => { const p = this.players.get(id); return p?.cv || p?.canvas || null; },
       tiles: () => (this.mounted ? this.tab().tiles : []),
       feed: this.feed,
-      reader: env.pixelReader || new CanvasPixelReader(doc),
+      reader: parts.env.pixelReader || new CanvasPixelReader(doc),
       preview: this.previewPainter(),
     }, scope.signal);
-    const handle = parts.UiApi.mountDesktop(legacy)({
-      root: doc.body, session: this.playerSession, platform: svelte ? withoutTileReports(this.platform) : this.platform,
-      surfaces, scope,
-    });
+    if (svelte) return this.mountSvelte(parts, svelte, initial, scope, surfaces);
+    const { S } = this;
+    const panels = parts.widgets.get('VpeWebviewUi')?.PlayerPanels;
+    const baseWidgets = parts.env.widgets || {};
+    const { scopesHost, pixelHost, xrayHost } = this.tools;
+    const legacy: DesktopLegacyInputs = {
+      win, stateApi: S, engine: this.engine, host: this.host, transport: this.api.transport,
+      widgets: panels ? { ...baseWidgets, VpePanels: this.audioTracks.wrapPanels(panels) } : baseWidgets,
+      initial, prefs: cfg.prefs, railCfg: cfg.rail || cfg.railCfg, page: cfg.page, tickMs: 0,
+      onChange: (ws) => this.onChange(ws), onIntent: (t, commit, kind) => this.onIntent(t, commit, kind),
+      playbackState: this.playback.state, plan: this.playerSession,
+      inspectWidgets: { scopes: scopesHost, inspector: pixelHost, xray: xrayHost },
+    };
+    const handle = parts.uiApi().mountDesktop(legacy)({ root: doc.body, session: this.playerSession, platform: this.platform, surfaces, scope });
     this.undo.add(() => handle.dispose());
-    if (svelte) {
-      const sources = handle.api.svelteSources?.({ audio: this.audioTracks }) ?? null;
-      const session = this.playerSession;
-      const inspection = sources?.inspection
-        ? new InspectionSurface({
-          controls: sources.inspection, tools: this.tools as unknown as InspectionToolHosts, canvasOf: (id) => surfaces.canvasOf(id),
-          clockId: () => session.layout.peek().clockId, win: win || globalThis,
-        })
-        : null;
-      const shell = svelte.mount({ session, platform: this.platform, surfaces, scope }, sources, inspection);
-      this.undo.add(() => shell.dispose());
-    }
     return handle;
+  }
+
+  /** The Svelte player alone: no legacy controller (media/player-ui.js) is made, its markup leaves the page while it runs. */
+  private mountSvelte(parts: PageParts, svelte: SvelteShell, initial: WorkspaceState, scope: MountLifetime, surfaces: ClipSurfaces): LegacyViewHandle {
+    const { doc, win, cfg } = this;
+    const session = this.playerSession;
+    const { scopesHost, pixelHost, xrayHost } = this.tools;
+    const markup = LegacyMarkup.detach(doc);
+    this.undo.add(() => markup.restore());
+    const webviewUi = parts.widgets.require('VpeWebviewUi') as unknown as SveltePageViewDeps['ui'];
+    const view = new SveltePageView({
+      doc, win, cfg, S: this.S as WorkspaceStateApi, session, sessionApi: this.sessionApi, platform: this.platform, host: this.host,
+      engine: this.engine, transport: this.api.transport, ui: webviewUi, ab: parts.widgets.require('VpeAbLoop').create(),
+      visibility: parts.widgets.get('VpePlayerUiInput') ?? null, initial, audio: this.audioTracks,
+      inspectWidgets: { scopes: scopesHost, inspector: pixelHost, xray: xrayHost }, ownsKey: svelte.ownsKey, signal: scope.signal,
+      onChange: (ws) => this.onChange(ws), onIntent: (t, commit, kind) => this.onIntent(t, commit, kind),
+      shownFrame: (id) => this.shownFrame(id),
+    });
+    const handle: LegacyViewHandle = { api: view, dispose: () => view.dispose() };
+    this.undo.add(() => handle.dispose());
+    const sources = view.svelteSources({ audio: this.audioTracks });
+    const inspection = sources.inspection
+      ? new InspectionSurface({
+        controls: sources.inspection, tools: this.tools as unknown as InspectionToolHosts, canvasOf: (id) => surfaces.canvasOf(id),
+        clockId: () => session.layout.peek().clockId, win: win || globalThis,
+      })
+      : null;
+    const shell = svelte.mount({ session, platform: this.platform, surfaces, scope }, sources, inspection);
+    this.undo.add(() => shell.dispose());
+    return handle;
+  }
+
+  /** The frame a tile shows now: the realised playback's, else the engine's mapping of the clock frame. */
+  private shownFrame(id: string): number {
+    const st = this.playback.state();
+    if (id in st.outOfRange) return st.shown[id] ?? st.target[id] ?? 0;
+    const t = this.tab();
+    const s = this.adapter.shownFrame(id, t.frame, this.offsetOf(t, id), t.fps);
+    return s && s.frame !== null && s.frame !== undefined ? s.frame : t.frame;
   }
 
   private previewPainter(): PreviewPainter {

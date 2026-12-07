@@ -5,7 +5,6 @@ const path = require('path');
 
 const CLIP = 'test/media/cases/long_20s.mp4';
 const FOLDER_CLIP = 'test/media/cases/neigh/n1.mp4'; // n1..n3: a folder of three
-const LEDGER = path.join(__dirname, '..', 'parity-ledger.json');
 const { openVolume } = require('./boot-and-playback.spec');
 const CAPABILITIES = ['thumbnails', 'inspector', 'subtitles', 'transcode'];
 
@@ -108,19 +107,25 @@ module.exports.tests = [
         const engine = app && app.playerSession && app.playerSession.engine;
         const Adapter = window.VpeSession && window.VpeSession.PageMediaEngineAdapter;
         if (!engine || !Adapter) return { error: `engine ${!!engine}, PageMediaEngineAdapter ${!!Adapter}` };
-        return { isAdapter: engine instanceof Adapter, wired: Object.fromEntries(names.map((n) => [n, engine[n] !== null && engine[n] !== undefined])) };
+        return { isAdapter: engine instanceof Adapter, missing: names.filter((n) => engine[n] === null || engine[n] === undefined) };
       }, CAPABILITIES);
       t.assert(!caps.error, `the page's media engine is not reachable: ${caps.error}`);
       t.assert(caps.isAdapter, "the page's media engine is not the PageMediaEngineAdapter");
-      const rows = JSON.parse(fs.readFileSync(LEDGER, 'utf8')).rows;
-      for (const name of CAPABILITIES) {
-        const needing = rows.filter((r) => r.engineCapability === name);
-        t.assert(needing.length > 0, `no ledger row depends on the engine's ${name}`);
-        const passing = needing.filter((r) => r.status === 'passing').map((r) => r.id);
-        // A stub (null) capability cannot back a proven row; a wired one is news the ledger must take in.
-        if (!caps.wired[name]) t.assert(!passing.length, `${name} is null in PageMediaEngineAdapter but ${passing.join(', ')} claim passing`);
-        else t.assert(passing.length > 0, `${name} is now wired: prove its ledger rows (${needing.map((r) => r.id).join(', ')}) and mark them passing`);
-      }
+      t.assert(!caps.missing.length, `null in PageMediaEngineAdapter: ${caps.missing.join(', ')}`);
+    },
+  },
+  {
+    name: 'the Svelte player runs alone: #vpe-svelte is mounted and no legacy controller or markup is under it',
+    clip: CLIP,
+    async run(t) {
+      const page = await t.page.evaluate(() => ({
+        root: !!document.querySelector('#vpe-svelte > *'),
+        legacy: ['bar', 'stage', 'sheet', 'ctxmenu', 'overlay'].filter((id) => document.getElementById(id)),
+        ctxMenu: !!(window.vpeUnified && window.vpeUnified.ui && window.vpeUnified.ui.ctxMenu),
+      }));
+      t.assert(page.root, '#vpe-svelte has nothing mounted in it');
+      t.assert(!page.legacy.length, `legacy markup in the page: #${page.legacy.join(', #')}`);
+      t.assert(!page.ctxMenu, 'the page view is the legacy controller');
     },
   },
   {
@@ -140,6 +145,28 @@ module.exports.tests = [
       t.assert(got.status.active === true && got.status.height === 180 && got.status.lossy === false, `transcode status: ${JSON.stringify(got.status)}`);
       await t.page.evaluate((id) => window.vpeUnified.playerSession.engine.transcode.setResolution(id, 144), got.clipId);
       await t.waitFor(() => t.panel.received.some((m) => m.type === 'transcodeResolution' && m.height === 144), { message: 'transcodeResolution 144 at the host' });
+    },
+  },
+  {
+    name: 'theater fullscreen enters and exits end to end: the host keeps the settings it changed and restores them',
+    clip: CLIP,
+    timeout: 30000,
+    async run(t) {
+      const { page } = t;
+      const hostGot = (pred) => t.panel.received.some((m) => m && pred(m));
+      await t.button('Fullscreen').click();
+      const enter = page.getByRole('button', { name: 'Enter fullscreen', exact: true });
+      await t.waitFor(() => enter.isVisible(), { message: 'the theater confirmation notice' });
+      await enter.click();
+      await t.waitFor(() => t.panel.posted.some((m) => m.type === 'fullscreen' && m.active === true), { message: 'the host entering fullscreen' });
+      t.assert(t.server.settings['videoPreviewEnhanced.fullscreen.saved'], 'the host never kept its settings snapshot');
+      const exit = page.getByRole('button', { name: 'Exit fullscreen', exact: true });
+      await t.waitFor(() => exit.first().isVisible(), { message: 'the Exit fullscreen button' });
+      await exit.first().click();
+      await t.waitFor(() => hostGot((m) => m.type === 'fullscreen') && t.panel.posted.some((m) => m.type === 'fullscreen' && m.active === false),
+        { message: 'the host leaving fullscreen' });
+      await t.waitFor(() => !t.server.settings['videoPreviewEnhanced.fullscreen.saved'], { message: 'the snapshot cleared once restored' });
+      await t.waitFor(() => t.button('Fullscreen').isVisible(), { message: 'the Fullscreen button back' });
     },
   },
 ];

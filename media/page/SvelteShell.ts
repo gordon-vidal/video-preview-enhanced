@@ -7,14 +7,13 @@ import type {
 import type { InspectionPort } from '../ui/inspectionPort';
 import type { IPageNotices } from '../session/NoticeCenter';
 import type { SubtitleSettings } from '../session/subtitles/SubtitleSettings';
-import type { VsCodePagePlatform } from '../session/VsCodePagePlatform';
 import type { NavSize } from '../ui/playerText';
 import type { PageViewContext, PageViewHandle, PageViewMount } from '../ui/view-mount';
 
-/** What the Svelte player reads besides the view context; the legacy view still owns both. */
+/** What the Svelte player reads besides the view context: the page's standalone view (SveltePageView) lends it. */
 export interface SvelteSources {
   readonly folder: FolderRail | null;
-  /** The legacy view's mount of the session notices: theater fullscreen, slow playback and the like. */
+  /** The page's mount of the session notices: theater fullscreen, slow playback, an open error and the like. */
   readonly notices?: IPageNotices | null;
   readonly subtitles: SubtitleSettings | null;
   readonly tracks?: TrackControls | null;
@@ -22,11 +21,11 @@ export interface SvelteSources {
   /** The sidebar's Inspect rows: a signal, as their `active` flags follow the keys too. */
   readonly extraTools?: ReadonlySignal<readonly HostToolAction[]> | null;
   readonly extraQuickActions?: ReadonlySignal<readonly HostQuickAction[]> | null;
-  /** The legacy view's frame copy and save, and the extension settings. */
+  /** The page's frame copy and save, and the extension settings. */
   readonly actions?: HostActions | null;
   /** The user's seek sizes of ← →, Shift and Ctrl (settings `jump`). */
   readonly jump?: SeekJumps | null;
-  /** The legacy InspectionTools' switches; the page adds its scopes, X-ray strip and pixel reads (InspectionSurface). */
+  /** The InspectionTools' switches; the page adds its scopes, X-ray strip and pixel reads (InspectionSurface). */
   readonly inspection?: InspectionControls | null;
   readonly mediaInfo?: MediaInfoControls | null;
   readonly quality?: QualityControls | null;
@@ -69,9 +68,8 @@ export const SVELTE_BODY_CLASS = 'vpe-svelte';
 const SVELTE_ROOT_ID = 'vpe-svelte';
 
 /**
- * The Svelte player over the legacy view (#cfg ui: 'svelte'). The legacy controller stays mounted underneath, laid out
- * but hidden (media/svelte-host.css): it still bridges the workspace state to the session and owns the hotkeys, which
- * ask the Svelte overlays first.
+ * The Svelte player (#cfg ui: 'svelte'), alone on the page: no legacy controller runs under it. The page's
+ * SveltePageView bridges the workspace to the session and owns the hotkeys, which ask the Svelte overlays first.
  */
 export class SvelteShell {
   private constructor(private readonly api: SvelteUiApi, private readonly root: HTMLElement) {}
@@ -159,15 +157,4 @@ function syncRailOpen(session: PageViewContext['session'], folder: FolderRail): 
     });
   });
   return () => { toSession(); toRail(); };
-}
-
-/** The visible stage reports the tile sizes the host transcodes for; the hidden legacy one must not. */
-export function withoutTileReports(platform: VsCodePagePlatform): VsCodePagePlatform {
-  return new Proxy(platform, {
-    get: (target, key) => {
-      if (key === 'reportTileSize') return () => {};
-      const v: unknown = Reflect.get(target, key, target);
-      return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(target) : v;
-    },
-  });
 }

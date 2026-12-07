@@ -1242,7 +1242,7 @@ test('the bundle exposes the session facade, VS Code adapters and subtitle APIs'
     'VsCodePagePlatform', 'VsCodeWebviewPort', 'decideEnd', 'pageAudioOf', 'pageSchedulerOf', 'sharedPrefsOf',
     'FolderRail', 'FolderRailWire', 'folderRailEventOf', 'PLATFORM_WIRE_TYPES', 'platformWireOf',
     'SESSION_MESSAGE_TYPES', 'IGNORED_HOST_TYPES', 'TILE_MESSAGE_TYPES', 'routeHostMessage', 'tileMessageOf',
-    'PAGE_ROOT_TYPES', 'isPageRootType', 'pageRootMessageOf',
+    'PAGE_ROOT_TYPES', 'isPageRootType', 'pageRootMessageOf', 'applyTileMessage', 'movesTo',
     'fmtDuration', 'fmtSize', 'fmtModified', 'colText', 'filterEntries',
     'posText', 'capsuleShown', 'clampWidth', 'hoverLines',
     'SubtitleSession', 'SubtitleSettings', 'TrackCatalog', 'CueIndex', 'BitmapCueIndex', 'bitmapRgba', 'bitmapBox',

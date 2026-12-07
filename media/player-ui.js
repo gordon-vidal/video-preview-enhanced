@@ -180,66 +180,6 @@
     return Math.max(0, Math.min(1, (clientX - stageRect.left - pic.x) / pic.w));
   }
 
-  /** @param {string[]} from @param {string[]} to @returns {[number, number][]} */
-  function movesTo(from, to) {
-    const same = (/** @type {string[]} */ a) => a.length === to.length && a.every((id, i) => id === to[i]);
-    if (same(from)) return [];
-    for (let i = 0; i < from.length; i++) {
-      for (let j = 0; j < from.length; j++) {
-        if (i === j) continue;
-        const next = from.slice();
-        next.splice(j, 0, ...next.splice(i, 1));
-        if (same(next)) return [[i, j]];
-      }
-    }
-    /** @type {[number, number][]} */
-    const moves = [];
-    const cur = from.slice();
-    to.forEach((id, i) => {
-      const k = cur.indexOf(id);
-      if (k >= 0 && k !== i) { cur.splice(i, 0, ...cur.splice(k, 1)); moves.push([k, i]); }
-    });
-    return moves;
-  }
-
-  /**
-   * The pure half of a Compare tile message: the next workspace and the toast that says so.
-   * @param {any} S
-   * @param {any} ws
-   * @param {import('./session/contracts').TileMessage} msg
-   * @param {(id: string) => ClipMeta} getClip
-   * @returns {{ state: any, toast: string }}
-   */
-  function applyTileMessage(S, ws, msg, getClip) {
-    const nameOf = (/** @type {string} */ id) => msg.type !== 'removeVideo' && msg.label
-      || (getClip(id) || { name: id }).name;
-    if (msg.type === 'removeVideo') {
-      const r = S.removeTile(ws, msg.event.clipId);
-      return { state: r.state, toast: r.state === ws ? '' : (r.toast || 'Removed from Compare') };
-    }
-    if (msg.type === 'replaceTile') {
-      const { oldId, clip, autoPlay } = msg.event;
-      let next = S.replaceTile(ws, oldId, clip.id);
-      if (autoPlay && next !== ws) {
-        next = S.seekFrame(next, 0);
-        if (!S.getTab(next).playing) next = S.togglePlay(next);
-      }
-      return { state: next, toast: next === ws ? '' : `Replaced with ${nameOf(clip.id)}` };
-    }
-    const { clip, compare } = msg.event;
-    if (msg.replace) {
-      const tab = S.getTab(ws);
-      if (tab.tiles.length === 1 && !tab.capture) return { state: S.replaceVideo(ws, clip.id), toast: '' };
-    }
-    let state = ws;
-    const wasCapture = S.getTab(state).capture;
-    if (compare && !wasCapture) state = S.toggleCapture(state).state;
-    const res = S.openVideo(state, clip.id, { label: nameOf(clip.id), forceNewTab: msg.forceNewTab });
-    let next = res.state;
-    if (compare && !wasCapture && S.getTab(next).capture) next = S.toggleCapture(next).state;
-    return { state: next, toast: res.toast };
-  }
-
   /** @param {any} S @param {any} tab @param {(id: string) => ClipMeta} getClip */
   function compareRows(S, tab, getClip) {
     return tab.tiles.map((/** @type {string} */ id, /** @type {number} */ i) => {
@@ -277,7 +217,6 @@
    *   container?: HTMLElement,
    *   keyTarget?: EventTarget,
    *   inputAdapter?: import('./ui/DesktopInputAdapter').IInputAdapter,
-   *   ownsKey?: (e: KeyboardEvent) => boolean,
    *   reducedMotion?: () => boolean,
    *   session: import('./session/contracts').ISessionController,
    *   plan: DesktopSessionPlan,
@@ -458,9 +397,6 @@
     /** @type {{ render(): void, toggleCaptions(): void, handleKey(e: KeyboardEvent): boolean } | null} */ let subsView = null;
     /** @type {any} */ let subsSettings = null;
     /** @type {import('./ui/FrameCapture').FrameCapture | null} */ let frameExport = null;
-    /** The Svelte player's ports (svelteSources()); null while the legacy view is the one shown. */
-    /** @type {import('./session/LegacyViewPorts').LegacyViewPorts | null} */ let ports = null;
-    const refreshPorts = () => { if (!disposed) ports?.refresh(); };
     /** @type {{ onStatus(text: string, ctx: { started?: boolean }): void, showError(e: { message: string, hint?: string, action?: any }): void,
      *   isShown(): boolean, hide(): void } | null} */ let overlay = null;
     /** @param {string} text @param {number} [ms] */
@@ -567,7 +503,7 @@
     const letterOf = (/** @type {any} */ t, /** @type {string} */ id) => S.TILE_KEYS[Math.max(0, t.tiles.indexOf(id))];
     const hasAudio = (/** @type {string | null} */ id) => !id || typeof engine.hasAudio !== 'function' || !!engine.hasAudio(id);
     const transcode = new W.VpeSession.LegacyTranscode({
-      prefs, tiles: () => tab().tiles, clockId: () => tab().clockId || null, post: (m) => postHost(m), changed: () => { controls.refresh(); refreshPorts(); }, toast,
+      prefs, tiles: () => tab().tiles, clockId: () => tab().clockId || null, post: (m) => postHost(m), changed: () => controls.refresh(), toast,
       transcodeInfo: (id) => { const e = /** @type {any} */ (engine); return typeof e.transcodeInfo === 'function' ? e.transcodeInfo(id) : null; },
       clipHeight: (id) => Number((/** @type {any} */ (engine.getClip(id)) || {}).height) || 0,
     });
@@ -1129,11 +1065,8 @@
       addToCompare: () => { if (tab().capture) act.pickVideo(); else act.capture(); },
       keys: () => controls.openSheet(bar.el.settings), cog: () => controls.show('main', bar.el.settings),
     };
-    /** The Svelte player draws the menus and sheet: the legacy ones stay shut, as they are hidden and would steal Esc. */
-    const svelteUi = () => typeof env.ownsKey === 'function';
     ctxMenu = new W.VpeWebviewUi.PlayerMenu({
       signal,
-      suppressed: svelteUi,
       menu: need('ctxmenu'),
       bar: barEl,
       stage: stageEl,
@@ -1321,11 +1254,8 @@
       },
       scopes: () => { if (!insp) return false; insp.cycleScopes(); return true; },
       fullscreen: () => run([{ type: 'toggleFullscreen' }]),
-      info: () => { if (svelteUi()) return false; return controls.toggle('info', bar.el.info); },
-      keys: () => {
-        if (svelteUi()) { run([{ type: 'toggleShortcuts' }]); return; }
-        controls.toggleSheet();
-      },
+      info: () => controls.toggle('info', bar.el.info),
+      keys: () => controls.toggleSheet(),
       gotoBox: () => { if (gotoBox) gotoBox.open(); else return false; return true; },
       /** Esc closes the innermost open thing; false when nothing is open, so the key goes to VS Code. */
       escape: () => {
@@ -1510,7 +1440,7 @@
         const ids = order.map((v) => /** @type {string} */ (idOfVid.get(v)));
         const t = tab();
         inSession(() => {
-          for (const [from, to] of movesTo(t.tiles, ids)) session.execute({ type: 'moveTile', from, to });
+          for (const [from, to] of W.VpeSession.movesTo(t.tiles, ids)) session.execute({ type: 'moveTile', from, to });
           if (t.layout === 'spotlight' && session.layout.peek().spotlightId !== ids[0]) session.execute({ type: 'toggleEnlarge', clipId: ids[0] });
         });
         const moved = ids.find((id, i) => t.tiles[i] !== id);
@@ -1707,8 +1637,6 @@
       },
       widgets: iw,
       statsEl: iw.stats || $('stats') || ownEl('pre', 'stats'),
-      // The Svelte player's stats card hears the same text, once it asked for its ports.
-      statsSink: { set: (/** @type {string} */ text) => ports?.inspection.set(text), hide: () => ports?.inspection.hide() },
       signal,
       activeClip: () => (single() ? tab().tiles[0] : nudgeTarget()) ?? null,
       time: () => tab().frame / fps(),
@@ -1717,7 +1645,6 @@
       copyText: (/** @type {string} */ text) => pagePlatform.files.copyText(text),
       beforeInspect: exactTool,
       isSingle: single,
-      onChange: () => { if (ports && !disposed) { ports.tools.refresh(); ports.inspection.refresh(); } },
     });
     frameExport = new UI.FrameCapture({
       engine: { snapshot: toolEngine.snapshot || null, showFrame: toolEngine.showFrame },
@@ -1939,7 +1866,6 @@
     let unlockKey = null;
     inputAdapter.bindKeyboard(keyTarget, {
       ownsKey(e) {
-        if (env.ownsKey && env.ownsKey(e)) return true;
         if (W.VpeModes?.ownsKey) return W.VpeModes.ownsKey(e);
         const target = /** @type {HTMLElement | null} */ (e.target);
         return !!target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
@@ -2207,7 +2133,6 @@
 
     function drawBar() {
       paintBar();
-      refreshPorts();
       if (unmutePill) unmutePill.hidden = !(tab().playing && soundBlocked());
       pagePlatform.publishPrefs(playbackPrefsNow());
       checkTileSize();
@@ -2360,7 +2285,7 @@
      */
     function onTileMessage(msg) {
       if (disposed) return;
-      const r = applyTileMessage(S, ws, msg, engine.getClip);
+      const r = W.VpeSession.applyTileMessage(S, ws, msg, engine.getClip);
       if (overlay && overlay.isShown()) overlay.hide();
       if (S.getTab(r.state).id !== tab().id) {
         // The session takes the incoming tab before the toast lets it copy its view into that tab.
@@ -2414,24 +2339,6 @@
       if (errors.length) throw errors[0];
     }
 
-    /** The Svelte player's controls over this view's own: built once, on the first ask, and refreshed with the bar. */
-    function svelteSources(/** @type {import('./session/HostPorts').AudioTrackSource | null} */ audio) {
-      if (!ports) {
-        ports = new W.VpeSession.LegacyViewPorts({
-          transcode, tileKeys: S.TILE_KEYS, act, toast, facts, copyInfoText, post: postHost,
-          tiles: () => tab().tiles, clockId: () => tab().clockId || null, soundId: () => tab().soundId || null,
-          infoIndex: () => infoSel, selectInfo: (i) => { infoSel = i; },
-          clipKind: (id) => /** @type {any} */ (engine.getClip(id) || {}),
-          transcoded: (id) => !!(typeof engine.pictureInfo === 'function' && (engine.pictureInfo(id) || {}).transcoded),
-          quality: (id) => (typeof (/** @type {any} */ (engine).quality) === 'function' ? /** @type {any} */ (engine).quality(id) || null : null),
-          subtitles: () => subs, inspection: () => insp,
-          frameExport: () => frameExport, canSnapshot: () => hasSnapshot, saveShownFrame: (id) => pagePlatform.files.saveShownFrame(id),
-        }, audio);
-        own(() => ports?.dispose());
-      }
-      return { ...ports.sources(), jump: { arrow: JUMP.arrow, shift: JUMP.shift, ctrl: JUMP.ctrl } };
-    }
-
     const controller = {
       render,
       onTileMessage,
@@ -2474,10 +2381,6 @@
       onDecoderFrame: (/** @type {number} */ frame) => decoderFrame(frame),
       onDecoderEnded: (/** @type {{ natural?: boolean, stopped?: boolean, reason?: import('./session/contracts').EndReason }} */ o) => decoderEnded(o),
       rail,
-      svelteSources: (/** @type {{ audio?: import('./session/HostPorts').AudioTrackSource | null }} */ lend = {}) => {
-        const ported = svelteSources(lend.audio || null);
-        return { folder: rail ? rail.rail : null, notices, subtitles: subsSettings, ...ported };
-      },
       controls,
       ctxMenu,
       tileMenu,
@@ -2532,7 +2435,7 @@
     HOST_COMMANDS, PICTURE_MODES, TIME_MODE_NAMES, pickVideoMessage, defaultPrefs, nextTimeMode,
     formatTime, stepBy, copyInfoText,
     createFolderRail, goNeighbour, spotlightRatioAt, spotlightKeyRatio, splitKeyRatio, splitRatioAt,
-    applyTileMessage, compareRows, create, mountDesktop,
+    compareRows, create, mountDesktop,
   };
   // checkJs: end
 

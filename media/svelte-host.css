@@ -1,8 +1,3 @@
-/* The Svelte player (ui/) over the legacy view: the legacy view stays laid out (it still measures and draws) but hidden. */
-body.vpe-svelte > :not(#vpe-svelte) { visibility: hidden; }
+/* The Svelte player (ui/) alone on the page: the legacy markup is out of the page, only the subtitle layer stays above it. */
 #vpe-svelte { position: fixed; inset: 0; z-index: 100; display: flex; }
-/* Legacy layers the Svelte player has no part for yet: captions, the opening/error card and the inspection tools. */
-body.vpe-svelte :is(#subs, #overlay, #scopes, #stats, #goto, #xray, #xrayLegend, #xrayTip, #xrayChapters, #pxread, #pxgrid) {
-  visibility: visible;
-  z-index: 101;
-}
+body.vpe-svelte :is(#subs, .subs-pic) { z-index: 101; }

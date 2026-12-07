@@ -8,7 +8,7 @@ import type { ClipSpec, EngineAdapter } from '../unified-contracts';
 import type { IInputAdapter } from '../ui/DesktopInputAdapter';
 import type { PageViewHandle, PageViewMount } from '../ui/view-mount';
 import type { AudioTrackSource } from '../session/HostPorts';
-import type { SvelteSources, SvelteUiApi } from './SvelteShell';
+import type { SvelteUiApi } from './SvelteShell';
 
 export type { ClipSpec, EngineAdapter };
 export type Playback = typeof PlaybackModule;
@@ -95,7 +95,6 @@ export interface LegacyViewApi {
   onDecoderFrame?(frame: number, clipId?: string): void;
   onDecoderEnded?(info: EndInfo): void;
   setLoading?(clipIds: string[], now?: number): void;
-  svelteSources?(lend?: { readonly audio?: AudioTrackSource | null }): SvelteSources;
 }
 
 export interface LegacyViewHandle extends PageViewHandle {
@@ -123,8 +122,6 @@ export interface DesktopLegacyInputs {
   playbackState(): PlaybackModule.PlayerState;
   readonly inspectWidgets: { readonly scopes: unknown; readonly inspector: unknown; readonly xray: unknown };
   readonly inputAdapter?: IInputAdapter;
-  /** Keys another view's overlays own (the Svelte player's): the hotkeys leave them alone. */
-  readonly ownsKey?: (event: KeyboardEvent) => boolean;
   /** The page session's desktop-only side; the context's session is its ISessionController side. */
   readonly plan: DesktopSessionPlan;
 }
@@ -307,6 +304,29 @@ export interface EngineHostApi {
 }
 
 /** The classic scripts' globals the root and its parts read; a test passes its own in `BootEnv.widgets`. */
+/** media/abloop.js: the A-B range in the clock's own times, mirrored from the session. */
+export interface AbLoop {
+  readonly a: number | null;
+  readonly b: number | null;
+  readonly aPts: number | null;
+  readonly bPts: number | null;
+  reset(end: 'a' | 'b', time: number, frame: number, pts?: number, native?: boolean): void;
+  clear(): void;
+  isSet(): boolean;
+  wrapTarget(time: number, playing: boolean): number | null;
+  exportRange(fps: number, n: number): { readonly [k: string]: number | boolean | null } | null;
+  presentationRange(): { readonly a: number; readonly b: number; readonly early: number; readonly native?: boolean } | null;
+  marks(duration: number): unknown;
+}
+
+/** media/player-ui-input.js: auto-pause while the panel is hidden. */
+export interface VisibilityApi {
+  createVisibilityController(o: {
+    doc: Document; playback: ReturnType<Playback['transport']['createVisibilityPlayback']>; isPlaying(): boolean;
+    onAutoPause(): void; onAutoResume(): void;
+  }): { setVisible(visible: boolean, active?: boolean): void; isVisible(): boolean; forgetResume(): void; dispose(): void };
+}
+
 export interface KnownWidgets {
   VpeSession: Session;
   VpePlayback: Playback;
@@ -318,6 +338,8 @@ export interface KnownWidgets {
   VpeInspect: InspectModule;
   VpePicture: unknown;
   VpeWebviewUi: { readonly PlayerPanels?: unknown };
+  VpeAbLoop: { create(): AbLoop };
+  VpePlayerUiInput: VisibilityApi;
   VpeSvelteUi: SvelteUiApi;
   VpeCompareCompositor: CompositorApi;
   CompareGrid: { readonly tileMemory?: (mem: unknown, n: number) => { readonly frames: number } };
