@@ -458,6 +458,10 @@
     /** @type {{ render(): void, toggleCaptions(): void, handleKey(e: KeyboardEvent): boolean } | null} */ let subsView = null;
     /** @type {any} */ let subsSettings = null;
     /** @type {import('./ui/FrameCapture').FrameCapture | null} */ let frameExport = null;
+    /** The Svelte player's ports (svelteSources()); null while the legacy view is the one shown. */
+    /** @type {{ transcode: import('./session/HostPorts').TranscodePort, tracks: import('./session/HostPorts').TrackPort,
+     *   tools: import('./session/HostPorts').ToolListPort } | null} */ let ports = null;
+    const refreshPorts = () => { if (ports && !disposed) { ports.transcode.refresh(); ports.tracks.refresh(); ports.tools.refresh(); } };
     /** @type {{ onStatus(text: string, ctx: { started?: boolean }): void, showError(e: { message: string, hint?: string, action?: any }): void,
      *   isShown(): boolean, hide(): void } | null} */ let overlay = null;
     /** @param {string} text @param {number} [ms] */
@@ -1016,14 +1020,36 @@
 
     const inspectTools = (/** @type {boolean} */ isMulti) => {
       const st = insp.getState();
-      const tool = (/** @type {string} */ label, /** @type {string} */ title, /** @type {string} */ key, /** @type {boolean} */ on,
-        /** @type {() => void} */ run) => ({ label, title, key, group: 'inspect', on, run });
+      const tool = (/** @type {string} */ id, /** @type {string} */ label, /** @type {string} */ title, /** @type {string} */ key,
+        /** @type {boolean} */ on, /** @type {() => void} */ run) => ({ id, label, title, key, group: 'inspect', on, run });
       return [
-        tool('Scopes', 'Scopes', 'W', !!st.scopes, () => insp.cycleScopes()),
-        ...(isMulti ? [] : [tool('Inspector', 'Pixel inspector', 'X', !!st.inspector, () => insp.cycleInspector())]),
-        tool('Stats', 'Stats', 'Shift+I', st.stats, () => insp.toggleStats()),
-        tool('Codec X-ray', 'Codec X-ray', 'Shift+X', st.xray, () => insp.toggleXray()),
+        tool('scopes', 'Scopes', 'Scopes', 'W', !!st.scopes, () => insp.cycleScopes()),
+        ...(isMulti ? [] : [tool('pixel-inspector', 'Inspector', 'Pixel inspector', 'X', !!st.inspector, () => insp.cycleInspector())]),
+        tool('stats', 'Stats', 'Stats', 'Shift+I', st.stats, () => insp.toggleStats()),
+        tool('xray', 'Codec X-ray', 'Codec X-ray', 'Shift+X', st.xray, () => { void insp.toggleXray(); }),
       ];
+    };
+    /** The clock tile's Live transcode stream, or null when it plays its own pixels. */
+    const transcodeInfoNow = () => {
+      const t = tab();
+      return typeof /** @type {any} */ (engine).transcodeInfo === 'function'
+        ? /** @type {any} */ (engine).transcodeInfo(t.clockId || t.tiles[0]) : null;
+    };
+    const transcodeView = () => {
+      const tc = transcodeInfoNow();
+      const c0 = /** @type {any} */ (engine.getClip(tab().tiles[0]) || {});
+      return {
+        mode: prefs.transcodeMode, maxBitrateMbps: prefs.transcodeMaxBitrate, active: !!tc,
+        resolution: (tc && tc.transcode && Number(tc.transcode.locked)) || prefs.transcodeRes || 0,
+        defaultResolution: prefs.transcodeRes || 0,
+        sourceHeight: (tc && tc.stream && Number(tc.stream.sourceHeight)) || (c0 && Number(c0.height)) || 2160,
+      };
+    };
+    const transcodeAct = {
+      setMaxBitrate: (/** @type {number} */ r) => { prefs.transcodeMaxBitrate = r; postHost({ type: 'transcodePref', maxBitrateMbps: r }); controls.refresh(); refreshPorts(); },
+      setResolution: (/** @type {number} */ h) => { prefs.transcodeRes = h; postHost({ type: 'transcodeResolution', clipId: tab().clockId || tab().tiles[0], height: h }); controls.refresh(); refreshPorts(); },
+      saveResolution: (/** @type {number} */ h) => { prefs.transcodeRes = h; postHost({ type: 'transcodePref', resolution: h }); controls.refresh(); refreshPorts(); toast('Saved default resolution'); },
+      useOriginal: (/** @type {string | undefined} */ id) => { if (id) postHost({ type: 'originalTile', clipId: id }); },
     };
     controls = Panels.create({
       signal,
@@ -1088,16 +1114,7 @@
           infoTabs: isMulti ? { keys: t.tiles.map((/** @type {string} */ _id, /** @type {number} */ i) => S.TILE_KEYS[i]), sel, pick: (/** @type {number} */ i) => { infoSel = i; } } : null,
           canExternal: !isUrl && (!c0.kind || c0.kind === 'file'),
           canUseOriginal: !!(typeof engine.pictureInfo === 'function' && (engine.pictureInfo(t.tiles[sel]) || {}).transcoded),
-          transcode: (() => {
-            const tc = typeof /** @type {any} */ (engine).transcodeInfo === 'function'
-              ? /** @type {any} */ (engine).transcodeInfo(t.clockId || t.tiles[0]) : null;
-            return {
-              mode: prefs.transcodeMode, maxBitrateMbps: prefs.transcodeMaxBitrate, active: !!tc,
-              resolution: (tc && tc.transcode && Number(tc.transcode.locked)) || prefs.transcodeRes || 0,
-              defaultResolution: prefs.transcodeRes || 0,
-              sourceHeight: (tc && tc.stream && Number(tc.stream.sourceHeight)) || (c0 && Number(c0.height)) || 2160,
-            };
-          })(),
+          transcode: transcodeView(),
         };
       },
       act: {
@@ -1116,9 +1133,9 @@
         pickRate: (/** @type {number} */ r) => setRate(r),
         stepRate: (/** @type {number} */ d) => setRate(prefs.rate + d * UI.SPEED_STEP),
         setTranscode: (/** @type {string} */ m) => { prefs.transcodeMode = m; postHost({ type: 'transcodePref', mode: m }); controls.refresh(); toast(`Live transcode: ${m}`); },
-        setTranscodeMaxBitrate: (/** @type {number} */ r) => { prefs.transcodeMaxBitrate = r; postHost({ type: 'transcodePref', maxBitrateMbps: r }); controls.refresh(); },
-        setTranscodeResolution: (/** @type {number} */ h) => { prefs.transcodeRes = h; postHost({ type: 'transcodeResolution', clipId: tab().clockId || tab().tiles[0], height: h }); controls.refresh(); },
-        saveTranscodeResolution: (/** @type {number} */ h) => { prefs.transcodeRes = h; postHost({ type: 'transcodePref', resolution: h }); controls.refresh(); toast('Saved default resolution'); },
+        setTranscodeMaxBitrate: transcodeAct.setMaxBitrate,
+        setTranscodeResolution: transcodeAct.setResolution,
+        saveTranscodeResolution: transcodeAct.saveResolution,
         setPicture: (/** @type {string} */ m) => setPicture(m),
         zoomPicture: (/** @type {number} */ d) => {
           const t = tab();
@@ -1131,8 +1148,7 @@
         copyInfo: (/** @type {any} */ d) => { postHost({ type: 'copyText', text: copyInfoText(d) }); toast('Details copied'); },
         useOriginal: () => {
           const t = tab();
-          const id = t.tiles[Math.min(infoSel, t.tiles.length - 1)];
-          if (id) postHost({ type: 'originalTile', clipId: id });
+          transcodeAct.useOriginal(t.tiles[Math.min(infoSel, t.tiles.length - 1)]);
         },
         copyLink: () => act.copyLink(),
         external: () => postHost({ type: 'external' }),
@@ -1731,6 +1747,7 @@
       copyText: (/** @type {string} */ text) => pagePlatform.files.copyText(text),
       beforeInspect: exactTool,
       isSingle: single,
+      onChange: () => { if (ports && !disposed) ports.tools.refresh(); },
     });
     frameExport = new UI.FrameCapture({
       engine: { snapshot: toolEngine.snapshot || null, showFrame: toolEngine.showFrame },
@@ -2221,6 +2238,7 @@
 
     function drawBar() {
       paintBar();
+      refreshPorts();
       if (unmutePill) unmutePill.hidden = !(tab().playing && soundBlocked());
       pagePlatform.publishPrefs(playbackPrefsNow());
       checkTileSize();
@@ -2427,6 +2445,66 @@
       if (errors.length) throw errors[0];
     }
 
+    /**
+     * The Svelte player's controls over this view's own: built once, on the first ask, and refreshed with the bar.
+     * @param {import('./session/HostPorts').AudioTrackSource | null} audio
+     */
+    function svelteSources(audio) {
+      const Sess = W.VpeSession;
+      if (!ports) {
+        const transcode = new Sess.TranscodePort({
+          status: () => {
+            const v = transcodeView();
+            const tc = transcodeInfoNow();
+            const enc = tc && tc.transcode;
+            return {
+              active: v.active, height: (enc && Number(enc.h)) || 0, resolution: v.resolution, defaultResolution: v.defaultResolution,
+              sourceHeight: v.sourceHeight, maxBitrateMbps: Number(v.maxBitrateMbps) || 0,
+              ...(enc && typeof enc.label === 'string' && enc.label ? { pipeline: enc.label } : {}),
+            };
+          },
+          setResolution: transcodeAct.setResolution,
+          saveDefaultResolution: transcodeAct.saveResolution,
+          setMaxBitrate: transcodeAct.setMaxBitrate,
+          useOriginal: () => {
+            const t = tab();
+            const tc = transcodeInfoNow();
+            transcodeAct.useOriginal((tc && tc.clipId) || t.clockId || t.soundId || t.tiles[0]);
+          },
+        });
+        const tracks = new Sess.TrackPort({
+          audio,
+          subtitles: () => subs,
+          loadSubtitleFile: () => {
+            const tiles = tab().tiles;
+            if (tiles.length === 1) postHost({ type: 'loadSubs', clipId: tiles[0] });
+          },
+        });
+        own(() => tracks.dispose());
+        const tools = new Sess.ToolListPort(() => (insp ? inspectTools(tab().tiles.length >= 2) : []).map((x) => ({
+          id: x.id, label: x.title, shortcut: x.key, active: !!x.on, run: x.run,
+        })));
+        ports = { transcode, tracks, tools };
+      }
+      const c0 = /** @type {any} */ (engine.getClip(tab().tiles[0]) || {});
+      const isUrl = tab().tiles.length < 2 && (c0.sourceKind === 'url' || c0.kind === 'url');
+      /** @type {import('./session/HostPorts').HostQuickAction[]} */
+      const quick = [
+        { id: 'copy-frame', group: 'Frame', label: 'Copy frame', run: () => act.copyFrame() },
+        { id: 'save-frame', group: 'Frame', label: 'Save frame as PNG…', shortcut: 'S', run: () => act.saveFrame() },
+        { id: 'copy-time', group: 'Frame', label: 'Copy timestamp', shortcut: 'T', run: () => act.copyTime() },
+        { id: 'copy-link', group: 'Frame', label: 'Copy link to this frame', shortcut: 'Shift+C', run: () => act.copyLink() },
+        ...(frameExport ? [
+          { id: 'export-frames-ab', group: 'A–B range', label: 'Export frames A–B…', run: () => { void frameExport?.exportAb('exportRange'); } },
+          ...(isUrl ? [] : [
+            { id: 'export-clip-ab', group: 'A–B range', label: 'Export A–B clip…', run: () => { void frameExport?.exportAb('clipRange'); } },
+            { id: 'ffmpeg-ab', group: 'A–B range', label: 'Copy ffmpeg command for A–B', run: () => { void frameExport?.exportAb('ffmpegRange'); } },
+          ]),
+        ] : []),
+      ];
+      return { tracks: ports.tracks, transcode: ports.transcode, extraTools: ports.tools.state, extraQuickActions: quick };
+    }
+
     const controller = {
       render,
       onTileMessage,
@@ -2469,7 +2547,10 @@
       onDecoderFrame: (/** @type {number} */ frame) => decoderFrame(frame),
       onDecoderEnded: (/** @type {{ natural?: boolean, stopped?: boolean, reason?: import('./session/contracts').EndReason }} */ o) => decoderEnded(o),
       rail,
-      svelteSources: () => ({ folder: rail ? rail.rail : null, subtitles: subsSettings }),
+      svelteSources: (/** @type {{ audio?: import('./session/HostPorts').AudioTrackSource | null }} */ lend = {}) => {
+        const ported = svelteSources(lend.audio || null);
+        return { folder: rail ? rail.rail : null, subtitles: subsSettings, ...ported };
+      },
       controls,
       ctxMenu,
       tileMenu,

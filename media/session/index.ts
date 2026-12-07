@@ -38,7 +38,12 @@ export { cueText } from './subtitles/cue';
 export type { Cue, TextCue, BitmapCue, BitmapRect, StyledRun, CueLine, CuePosition } from './subtitles/cue';
 export { parse, parseSrt, parseVtt, parseAss, parseTime, decode, detectFormat, embeddedCue } from './subtitles/parse';
 export type { ParsedSubtitles, SubtitleFormat, EmbeddedTextPacket } from './subtitles/parse';
-export { languageName, matchesUiLanguage, channelLabel } from './subtitles/language';
+export { languageName, languageBadge, matchesUiLanguage, channelLabel } from './subtitles/language';
+export { PolledValue, TranscodePort, TrackPort, ToolListPort } from './HostPorts';
+export type {
+  AudioTrackItem, AudioTrackSource, HostQuickAction, HostToolAction, SubtitleTrackItem, SubtitleTrackSource, TrackControls,
+  TrackPortDeps, TracksState, TranscodeControls, TranscodeSource, TranscodeStatus,
+} from './HostPorts';
 export { VsCodeWebviewPort } from './VsCodeWebviewPort';
 export type { VsCodeApi, VsCodeWebviewPortOptions, PageTag } from './VsCodeWebviewPort';
 export { VsCodePagePlatform } from './VsCodePagePlatform';

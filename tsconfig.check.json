@@ -53,6 +53,7 @@
     "media/session/contracts.ts",
     "media/session/NoticeTexts.ts",
     "media/session/NoticeCenter.ts",
+    "media/session/HostPorts.ts",
     "media/ui/InspectionTools.ts",
     "media/ui/FrameCapture.ts",
     "media/playback/index.ts",
