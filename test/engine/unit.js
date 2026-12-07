@@ -2079,11 +2079,11 @@ test('remote Live transcode: pausing on a lossy playing frame asks for its sharp
     const p = player({ remoteStream: true, nativeLossy: true, vmode: 'webcodecs', vconf: {}, playing: true, shownT: 2, shownCount: 5,
       pendingStep: () => false });
     P.pause.call(p);
-    assert.ok(p.sharpTimer, 'Space during degraded playback sharpens the paused frame without a new picture');
+    assert.ok(p.epochs().timer('sharp').pending, 'Space during degraded playback sharpens the paused frame without a new picture');
     P.cancelSharp.call(p);
     const local = player({ vmode: 'webcodecs', vconf: {}, playing: true, shownT: 2 });
     P.pause.call(local);
-    assert.ok(!local.sharpTimer, 'a local decode is already exact');
+    assert.ok(!local.epochs().timer('sharp').pending, 'a local decode is already exact');
   });
 });
 
