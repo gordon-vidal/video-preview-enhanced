@@ -1,31 +1,12 @@
 import { render } from 'preact';
 
-/** Odd: the centre pixel is the cursor. Same values as media/inspect.js. */
-export const LOUPE_PX = 15;
-const LOUPE_SCALE = 8;
-/** Same threshold as media/inspect.js: 8 CSS px per video pixel. */
-export const GRID_AT = 8;
+import {
+  LOUPE_PX, LOUPE_SCALE, besidePointer, drawLoupe, gridLayout, pixelUnder, readout, yuvLine,
+  type PixelRead, type PixelTarget,
+} from './PixelProbe';
 
-export interface PixelTarget {
-  readonly rect: { readonly left: number; readonly top: number; readonly width: number; readonly height: number };
-  readonly width: number;
-  readonly height: number;
-}
-
-export interface Yuv {
-  readonly y: number;
-  readonly u: number;
-  readonly v: number;
-  readonly depth: number;
-}
-
-/** `block`: LOUPE_PX² RGBA around the pixel; `yuv` may arrive later (WebCodecs frames answer through copyTo). */
-export interface PixelRead {
-  readonly block?: ArrayLike<number> | null;
-  readonly rgb?: readonly number[] | null;
-  readonly yuv?: Yuv | Promise<Yuv | null> | null;
-  readonly rot?: number;
-}
+export { GRID_AT, LOUPE_PX } from './PixelProbe';
+export type { PixelRead, PixelTarget, Yuv } from './PixelProbe';
 
 export type InspectorMode = 'loupe' | 'readout';
 
@@ -46,10 +27,7 @@ export interface PixelInspectorState {
   readonly last: { readonly x: number; readonly y: number; readonly text: string } | null;
 }
 
-const hexOf = (r: number, g: number, b: number): string =>
-  `#${[r, g, b].map((c) => c.toString(16).padStart(2, '0')).join('').toUpperCase()}`;
 const attempt = <T,>(fn: () => T): T | null => { try { return fn(); } catch { return null; } };
-const yuvLine = (v: Yuv): string => `YUV ${v.y} ${v.u} ${v.v}  ${v.depth}-bit`;
 
 /** The pixel read-out under the pointer (#pxread, with its loupe) and the pixel grid from 800 % (#pxgrid). */
 export class PixelInspector {
@@ -59,7 +37,7 @@ export class PixelInspector {
   private readonly owned: HTMLElement[] = [];
   private loupe: HTMLCanvasElement | null = null;
   private loupeShown = false;
-  private tile: HTMLCanvasElement | null = null;
+  private readonly scratch: { tile: HTMLCanvasElement | null } = { tile: null };
   private mode: InspectorMode | null = null;
   private mouse: { x: number; y: number } | null = null;
   private queued = false;
@@ -105,30 +83,19 @@ export class PixelInspector {
   pick(): void {
     if (this.lifetime.signal.aborted || !this.mode || !this.mouse) return;
     const t = attempt(() => this.o.getTarget());
-    if (!t || !(t.rect.width > 0 && t.rect.height > 0) || !(t.width > 0 && t.height > 0)) { this.hide(); return; }
-    const x = Math.floor(((this.mouse.x - t.rect.left) / t.rect.width) * t.width);
-    const y = Math.floor(((this.mouse.y - t.rect.top) / t.rect.height) * t.height);
-    if (x < 0 || y < 0 || x >= t.width || y >= t.height) { this.hide(); return; }
-    const px = attempt(() => this.o.read(x, y));
-    const c = ((LOUPE_PX >> 1) * LOUPE_PX + (LOUPE_PX >> 1)) * 4;
-    const block = px?.block && px.block.length >= LOUPE_PX * LOUPE_PX * 4 ? px.block : null;
-    const rgb = block ? [block[c] ?? 0, block[c + 1] ?? 0, block[c + 2] ?? 0] : px?.rgb ?? null;
-    if (!rgb) { this.hide(); return; }
-    const [R = 0, G = 0, B = 0] = rgb;
-    const rot = px?.rot || 0;
-    const lines = [`x ${x}  y ${y}${rot ? `  (turned ${rot}°)` : ''}`, `RGB ${R} ${G} ${B}  ${hexOf(R, G, B)}`];
-    const yuv = px?.yuv ?? null;
+    const at = pixelUnder(t, this.mouse.x, this.mouse.y);
+    if (!at) { this.hide(); return; }
+    const r = readout(at.x, at.y, attempt(() => this.o.read(at.x, at.y)));
+    if (!r) { this.hide(); return; }
     const mine = ++this.seq;
-    if (yuv && 'then' in yuv) {
-      yuv.then((v) => {
-        if (!v || this.lifetime.signal.aborted || mine !== this.seq || this.readout.hidden) return;
-        this.draw(`${this.text}\n${yuvLine(v)}`);
-      }, () => undefined);
-    } else if (yuv) lines.push(yuvLine(yuv));
-    this.last = { x, y, text: lines.join(' ') };
-    this.loupeShown = this.mode === 'loupe' && !!block;
-    this.draw(lines.join('\n'));
-    if (block && this.loupeShown && this.loupe && !this.drawLoupe(this.loupe, block, R + G + B)) {
+    r.yuv?.then((v) => {
+      if (!v || this.lifetime.signal.aborted || mine !== this.seq || this.readout.hidden) return;
+      this.draw(`${this.text}\n${yuvLine(v)}`);
+    }, () => undefined);
+    this.last = { x: r.x, y: r.y, text: r.lines.join(' ') };
+    this.loupeShown = this.mode === 'loupe' && !!r.block;
+    this.draw(r.lines.join('\n'));
+    if (r.block && this.loupeShown && this.loupe && !drawLoupe(this.loupe, r.block, this.scratch)) {
       this.loupeShown = false;
       this.loupe.hidden = true;
     }
@@ -181,60 +148,24 @@ export class PixelInspector {
     );
   }
 
-  private drawLoupe(loupe: HTMLCanvasElement, block: ArrayLike<number>, sum: number): boolean {
-    const ImageDataCtor = this.doc.defaultView?.ImageData ?? (globalThis as { ImageData?: typeof ImageData }).ImageData;
-    const lctx = typeof loupe.getContext === 'function' ? loupe.getContext('2d') : null;
-    if (!ImageDataCtor || !lctx) return false;
-    if (!this.tile) {
-      this.tile = this.doc.createElement('canvas');
-      this.tile.width = LOUPE_PX;
-      this.tile.height = LOUPE_PX;
-    }
-    const tctx = typeof this.tile.getContext === 'function' ? this.tile.getContext('2d') : null;
-    if (!tctx) return false;
-    tctx.putImageData(new ImageDataCtor(Uint8ClampedArray.from(block), LOUPE_PX, LOUPE_PX), 0, 0);
-    lctx.imageSmoothingEnabled = false;
-    lctx.clearRect(0, 0, loupe.width, loupe.height);
-    lctx.drawImage(this.tile, 0, 0, loupe.width, loupe.height);
-    const m = (LOUPE_PX >> 1) * LOUPE_SCALE;
-    lctx.strokeStyle = sum > 382 ? '#000' : '#fff';
-    lctx.strokeRect(m + 0.5, m + 0.5, LOUPE_SCALE - 1, LOUPE_SCALE - 1);
-    return true;
-  }
-
   private place(): void {
     const mouse = this.mouse;
     if (!mouse) return;
-    const sr = this.o.stageEl.getBoundingClientRect();
-    const bw = this.readout.offsetWidth || 0;
-    const bh = this.readout.offsetHeight || 0;
-    let left = mouse.x - sr.left + 18;
-    let top = mouse.y - sr.top + 18;
-    if (left + bw > sr.width - 4) left = mouse.x - sr.left - bw - 18;
-    if (top + bh > sr.height - 4) top = mouse.y - sr.top - bh - 18;
-    this.readout.style.left = `${Math.max(4, left)}px`;
-    this.readout.style.top = `${Math.max(4, top)}px`;
+    const at = besidePointer(mouse, this.o.stageEl.getBoundingClientRect(), this.readout.offsetWidth || 0, this.readout.offsetHeight || 0);
+    this.readout.style.left = `${at.left}px`;
+    this.readout.style.top = `${at.top}px`;
   }
 
   private layoutGrid(): void {
-    const t = attempt(() => this.o.getTarget());
-    const k = t && t.width > 0 ? t.rect.width / t.width : 0;
-    const allowed = this.o.gridAllowed ? this.o.gridAllowed() : true;
-    if (!t || !(k >= GRID_AT) || !allowed) { this.grid.hidden = true; return; }
-    const sr = this.o.stageEl.getBoundingClientRect();
-    const r = { x: t.rect.left - sr.left, y: t.rect.top - sr.top, w: t.rect.width, h: t.rect.height };
-    const x0 = Math.max(0, r.x);
-    const y0 = Math.max(0, r.y);
-    const x1 = Math.min(sr.width, r.x + r.w);
-    const y1 = Math.min(sr.height, r.y + r.h);
-    if (x1 <= x0 || y1 <= y0) { this.grid.hidden = true; return; }
+    const g = gridLayout(attempt(() => this.o.getTarget()), this.o.stageEl.getBoundingClientRect(), this.o.gridAllowed ? this.o.gridAllowed() : true);
+    if (!g) { this.grid.hidden = true; return; }
     const s = this.grid.style;
-    s.left = `${x0}px`;
-    s.top = `${y0}px`;
-    s.width = `${x1 - x0}px`;
-    s.height = `${y1 - y0}px`;
-    s.backgroundSize = `${r.w / t.width}px ${r.h / t.height}px`;
-    s.backgroundPosition = `${r.x - x0}px ${r.y - y0}px`;
+    s.left = `${g.left}px`;
+    s.top = `${g.top}px`;
+    s.width = `${g.width}px`;
+    s.height = `${g.height}px`;
+    s.backgroundSize = `${g.cellWidth}px ${g.cellHeight}px`;
+    s.backgroundPosition = `${g.offsetX}px ${g.offsetY}px`;
     this.grid.hidden = false;
   }
 }

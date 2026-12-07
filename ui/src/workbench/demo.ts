@@ -10,7 +10,7 @@ import type { TrackControls, TracksState } from '../lib/tracks';
 import type { TranscodeControls, TranscodeStatus } from '../lib/transcode';
 
 export type ScenarioId =
-  | 'single' | 'split' | 'grid' | 'spotlight' | 'adding' | 'rail' | 'settings' | 'transcoding' | 'tracks' | 'compare' | 'shortcuts' | 'messages'
+  | 'single' | 'split' | 'grid' | 'spotlight' | 'adding' | 'rail' | 'settings' | 'transcoding' | 'stream' | 'tracks' | 'compare' | 'shortcuts' | 'messages'
   | 'error';
 
 const FPS = 24;

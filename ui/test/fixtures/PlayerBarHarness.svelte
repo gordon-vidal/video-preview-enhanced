@@ -4,6 +4,7 @@
   import OverlayRoot from '../../src/primitives/OverlayRoot.svelte';
   import type { PlaybackClockSnapshot } from '../../src/lib/clock';
   import type { ISessionController } from '../../src/lib/session';
+  import type { InspectionPort } from '../../src/lib/inspect';
   import type { TrackControls } from '../../src/lib/tracks';
 
   interface Props {
@@ -13,9 +14,11 @@
     theme?: string;
     tracks?: TrackControls;
     onFeedback?: (label: string, shortcut?: string) => void;
+    inspection?: InspectionPort;
+    floating?: boolean;
   }
 
-  let { session, clock, width = 480, theme = 'vpe-theme-vscode-dark', tracks, onFeedback }: Props = $props();
+  let { session, clock, width = 480, theme = 'vpe-theme-vscode-dark', tracks, onFeedback, inspection, floating = false }: Props = $props();
 
   const WIDTHS = { 320: 'w-[320px]', 480: 'w-[480px]', 720: 'w-[720px]', 1100: 'w-[1100px]' } as const;
 </script>
@@ -23,7 +26,7 @@
 <div class="vpe-theme-web-light box-border p-[20px]">
   <div data-testid="player" class={[theme, WIDTHS[width], 'box-border h-[300px] bg-bg']}>
     <OverlayRoot class="box-border flex h-full w-full flex-col justify-end">
-      <PlayerBar {session} {clock} {tracks} {onFeedback} />
+      <PlayerBar {session} {clock} {tracks} {onFeedback} {inspection} {floating} />
     </OverlayRoot>
     <span data-testid="focus-probe" class="bg-focus"></span>
     <span data-testid="button-probe" class="bg-(--vpe-button-bg)"></span>

@@ -157,3 +157,110 @@ test('quick action rows are re-read on refresh and publish only a change', () =>
   port.refresh();
   assert.deepEqual(port.state.value.map((a) => a.id), ['copy-frame']);
 });
+
+test('inspection state: switches re-read the tools, the stats sink publishes only new text and hides', () => {
+  const { InspectionStatePort } = require('../../media/dist/session-core');
+  const calls = [];
+  let view = { scopes: null, inspector: null, stats: false, xray: false, xrayAvailable: true, multi: false };
+  const tools = {
+    view: () => view,
+    setScopes: (m) => { calls.push(['setScopes', m]); view = { ...view, scopes: m }; },
+    setInspector: (m) => { calls.push(['setInspector', m]); view = { ...view, inspector: m }; },
+    toggleStats: () => { calls.push(['toggleStats']); view = { ...view, stats: !view.stats }; },
+    toggleXray: () => { calls.push(['toggleXray']); view = { ...view, xray: !view.xray }; },
+    stepKey: (d) => calls.push(['stepKey', d]),
+    pickAt: (x, y) => { calls.push(['pickAt', x, y]); return !!view.inspector; },
+  };
+  let source = null;
+  const port = new InspectionStatePort(() => source);
+  assert.equal(port.state.value.scopes, null, 'no tools yet: all off');
+  assert.equal(port.pickAt(1, 2), false);
+  port.setScopes('parade');
+  assert.deepEqual(calls, [], 'no tools: nothing to call');
+  source = tools;
+  let n = 0;
+  const off = port.state.subscribe(() => { n++; });
+  port.setScopes('parade');
+  port.setInspector('loupe');
+  port.toggleStats();
+  port.toggleXray();
+  port.stepKey(-1);
+  assert.equal(port.pickAt(3, 4), true);
+  assert.deepEqual(port.state.value, { scopes: 'parade', inspector: 'loupe', stats: true, xray: true, xrayAvailable: true, multi: false });
+  const published = n;
+  port.refresh();
+  assert.equal(n, published, 'an unchanged view is not published again');
+  let texts = 0;
+  const offText = port.statsText.subscribe(() => { texts++; });
+  port.set('frame 1');
+  port.set('frame 1');
+  port.set('frame 2');
+  assert.equal(port.statsText.value, 'frame 2');
+  assert.equal(texts, 3, 'the first read, then two changes');
+  port.hide();
+  assert.equal(port.statsText.value, '');
+  off();
+  offText();
+  assert.deepEqual(calls.map((c) => c[0]), ['setScopes', 'setInspector', 'toggleStats', 'toggleXray', 'stepKey', 'pickAt']);
+});
+
+test('media info: Compare tabs, select and Use original re-read; Copy gets the facts shown', () => {
+  const { MediaInfoPort } = require('../../media/dist/session-core');
+  const facts = [
+    { title: 'a.mp4', sub: '1080p', rows: [['Video', 'H.264']] },
+    { title: 'b.mkv', sub: '720p', rows: [['Video', 'HEVC']] },
+  ];
+  let sel = 0;
+  let transcoded = true;
+  const copied = [];
+  const port = new MediaInfoPort({
+    read: () => ({ facts: { ...facts[sel], rows: facts[sel].rows.map((r) => [...r]) }, tabs: ['A', 'B'], sel, transcoded }),
+    select: (i) => { sel = i; },
+    copy: (f) => copied.push(f.title),
+    useOriginal: () => { transcoded = false; },
+  });
+  let n = 0;
+  const off = port.state.subscribe(() => { n++; });
+  port.refresh();
+  assert.equal(n, 1, 'fresh rows with the same values are no change');
+  port.select(1);
+  assert.equal(port.state.value.facts.title, 'b.mkv');
+  assert.deepEqual(port.state.value.tabs, ['A', 'B']);
+  port.copy();
+  assert.deepEqual(copied, ['b.mkv']);
+  port.useOriginal();
+  assert.equal(port.state.value.transcoded, false);
+  assert.equal(n, 3);
+  off();
+});
+
+test('quality: the stream variants publish on change; a pick re-reads; a file has none', () => {
+  const { QualityPort } = require('../../media/dist/session-core');
+  let q = null;
+  const picks = [];
+  const port = new QualityPort({ read: () => q, pick: (p) => { picks.push(p); if (q) q = { ...q, pick: p }; } });
+  assert.equal(port.state.value, null);
+  q = { variants: [{ id: 0, height: 360, bandwidth: 9e5 }, { id: 1, height: 720, bandwidth: 3e6 }], current: 1, pick: 'auto' };
+  port.refresh();
+  const first = port.state.value;
+  q = { ...q, variants: q.variants.map((v) => ({ ...v })) };
+  port.refresh();
+  assert.equal(port.state.value, first, 'the same variants in new objects: no publish');
+  port.pick(0);
+  assert.deepEqual(picks, [0]);
+  assert.equal(port.state.value.pick, 0);
+});
+
+test('source actions: open URL and system player go to the host; the external row follows the file', () => {
+  const { SourcePort } = require('../../media/dist/session-core');
+  let local = true;
+  const sent = [];
+  const port = new SourcePort({ canExternal: () => local, openUrl: () => sent.push('openUrl'), openExternal: () => sent.push('external') });
+  assert.equal(port.canExternal.value, true);
+  local = false;
+  port.refresh();
+  assert.equal(port.canExternal.value, false);
+  port.openUrl();
+  port.openExternal();
+  assert.deepEqual(sent, ['openUrl', 'external']);
+});

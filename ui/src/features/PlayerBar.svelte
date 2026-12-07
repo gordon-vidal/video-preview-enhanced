@@ -22,11 +22,13 @@
   import { ICON_SIZE } from '../lib/icons';
   import type { ISessionController } from '../lib/session';
   import { fromSignal } from '../lib/signal.svelte';
+  import type { InspectionPort } from '../lib/inspect';
   import type { TrackControls } from '../lib/tracks';
   import IconButton from '../primitives/IconButton.svelte';
   import Popover from '../primitives/Popover.svelte';
   import Slider from '../primitives/Slider.svelte';
   import ComparePopover from './ComparePopover.svelte';
+  import XrayStrip from './inspect/XrayStrip.svelte';
   import SeekBar from './SeekBar.svelte';
 
   interface Props {
@@ -36,9 +38,12 @@
     sidebarOpen?: boolean;
     /** Universal active-tool shortcut: opens the Left Sidebar directly to that tool's section. */
     onOpenTool?: (tool: 'compare' | 'ab') => void;
-    /** Quiet active-transcode indicator label (e.g. "1080p"); null hides it. */
-    transcodeLabel?: string | null;
-    onOpenTranscode?: () => void;
+    /** Quiet Quality indicator: the remote variant or the Live transcode height (e.g. "1080p"); null hides it. */
+    qualityLabel?: string | null;
+    /** Opens the ⚙ panel's Quality picker. */
+    onOpenQuality?: () => void;
+    /** Codec X-ray draws its strip above the seek track and its chapter ticks on it while on. */
+    inspection?: InspectionPort;
     /** Audio & subtitle track controls (shows bar pickers when tracks exist). */
     tracks?: TrackControls;
     onFeedback?: (label: string, shortcut?: string) => void;
@@ -51,8 +56,8 @@
   }
 
   let {
-    session, clock, onToggleSidebar, sidebarOpen = false, onOpenTool, transcodeLabel = null, onOpenTranscode, tracks, onFeedback, floating = false, preview,
-    leavePreview,
+    session, clock, onToggleSidebar, sidebarOpen = false, onOpenTool, qualityLabel = null, onOpenQuality, tracks, onFeedback, floating = false, preview,
+    leavePreview, inspection,
   }: Props = $props();
 
   const RATES = [0.5, 1, 1.5, 2] as const;
@@ -69,6 +74,9 @@
   ] as const;
 
   const now = $derived(fromSignal(clock));
+  const inspectView = $derived(inspection ? fromSignal(inspection.state) : null);
+  const chapterList = $derived(inspection ? fromSignal(inspection.chapters) : null);
+  const xrayOn = $derived(!!inspectView?.current.xray);
   const transport = $derived(fromSignal(session.transport));
   const layout = $derived(fromSignal(session.layout));
   const chrome = $derived(fromSignal(session.chrome));
@@ -249,7 +257,10 @@
       : 'border-t border-divider bg-(--vpe-widget-bg,var(--vpe-bg))',
   ]}
 >
-  <SeekBar {session} {clock} {preview} {leavePreview} />
+  {#if inspection && xrayOn}
+    <XrayStrip {inspection} />
+  {/if}
+  <SeekBar {session} {clock} {preview} {leavePreview} chapters={xrayOn ? (chapterList?.current ?? []) : []} />
   <div data-bar-row {@attach observeRow} class="flex h-[30px] min-w-0 items-center gap-1">
     {#if onToggleSidebar}
       <IconButton label={sidebarOpen ? 'Hide sidebar' : 'Show tools & folder'} pressed={sidebarOpen}
@@ -513,16 +524,17 @@
       </span>
     {/if}
 
-    {#if transcodeLabel && onOpenTranscode}
+    {#if qualityLabel && onOpenQuality}
       <button
         type="button"
+        data-quality-chip
         data-transcode-chip
-        aria-label="Live transcode ({transcodeLabel})"
-        title="Live transcode active — click to adjust quality"
-        onclick={onOpenTranscode}
+        aria-label="Quality ({qualityLabel})"
+        title="Quality — click to change"
+        onclick={onOpenQuality}
         class="vpe-focus-ring inline-flex h-[30px] shrink-0 cursor-pointer items-center rounded-btn border border-transparent bg-transparent px-1.5 font-mono text-[11px] text-dim tabular-nums hover:bg-hover hover:text-fg"
       >
-        {transcodeLabel}
+        {qualityLabel}
       </button>
     {/if}
 

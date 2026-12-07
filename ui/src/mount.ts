@@ -7,6 +7,8 @@ import type { QuickActionItem } from './features/QuickActions.svelte';
 import type { LifecycleError } from './features/LifecycleOverlay.svelte';
 import type { PageViewContext, PageViewHandle, PageViewMount } from './lib/clock';
 import type { FolderRailSource } from './lib/folder';
+import type { InspectionPort, MediaInfoControls, SourceActions } from './lib/inspect';
+import type { QualityControls } from './lib/quality';
 import type { PageNoticeSource } from './lib/notices';
 import type { ShortcutJumps } from './lib/shortcuts';
 import type { SubtitleControls } from './lib/subtitles';
@@ -30,6 +32,11 @@ export interface SvelteMountOptions {
   readonly extraQuickActions?: readonly QuickActionItem[] | ReadonlySignal<readonly QuickActionItem[]>;
   /** A signal when the rows' `active` flags change while mounted (the page's inspection tools). */
   readonly extraTools?: readonly SidebarToolAction[] | ReadonlySignal<readonly SidebarToolAction[]>;
+  /** media/page/InspectionSurface.ts: the Inspect switches, the stage overlays and the X-ray strip. */
+  readonly inspection?: InspectionPort;
+  readonly mediaInfo?: MediaInfoControls;
+  readonly quality?: QualityControls;
+  readonly sourceActions?: SourceActions;
 }
 
 /** The page's rows (media/session/HostPorts.ts) must stay assignable to the shell's: this fails the check if they drift. */

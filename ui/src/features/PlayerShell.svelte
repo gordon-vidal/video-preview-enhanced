@@ -1,8 +1,11 @@
 <script lang="ts">
   import type { ClipSurfacePort } from '../lib/clock';
   import type { FolderRailSource, RailSide } from '../lib/folder';
+  import { ownsPlayerKey } from '../lib/inputRouter';
+  import type { InspectionPort, MediaInfoControls, SourceActions } from '../lib/inspect';
   import type { PageNoticeSource } from '../lib/notices';
   import type { IPagePlatform, ISessionController } from '../lib/session';
+  import { unifyQuality, type QualityControls } from '../lib/quality';
   import type { ShortcutJumps } from '../lib/shortcuts';
   import { fromSignal } from '../lib/signal.svelte';
   import type { SubtitleControls } from '../lib/subtitles';
@@ -11,7 +14,8 @@
   import EdgeRibbon from '../primitives/EdgeRibbon.svelte';
   import OverlayRoot from '../primitives/OverlayRoot.svelte';
   import ComparePanel from './ComparePanel.svelte';
-  import FolderRail, { type SidebarToolAction } from './FolderRail.svelte';
+  import FolderRail, { type SidebarTool, type SidebarToolAction } from './FolderRail.svelte';
+  import InspectionOverlays from './inspect/InspectionOverlays.svelte';
   import LifecycleOverlay, { type LifecycleError } from './LifecycleOverlay.svelte';
   import NoticeBanner from './NoticeBanner.svelte';
   import PlayerBar from './PlayerBar.svelte';
@@ -36,9 +40,17 @@
     jump?: ShortcutJumps;
     extraQuickActions?: readonly QuickActionItem[];
     extraTools?: readonly SidebarToolAction[];
+    /** Native inspection: the sidebar's Inspect switches, the stage overlays and the bar's X-ray strip. */
+    inspection?: InspectionPort;
+    mediaInfo?: MediaInfoControls;
+    quality?: QualityControls;
+    sourceActions?: SourceActions;
   }
 
-  let { session, surfaces, platform, folder, notices, subtitles, tracks, transcode, error = null, onAction, mac, jump, extraQuickActions, extraTools }: Props = $props();
+  let {
+    session, surfaces, platform, folder, notices, subtitles, tracks, transcode, error = null, onAction, mac, jump, extraQuickActions,
+    extraTools, inspection, mediaInfo, quality, sourceActions,
+  }: Props = $props();
 
   const chrome = $derived(fromSignal(session.chrome));
   const railOpen = $derived(session.capabilities.folderRail && chrome.current.rail.available && chrome.current.rail.open);
@@ -57,17 +69,17 @@
   let railSide = $state<RailSide>('right');
   let wakeSeq = $state(0);
   const tcState = $derived(transcode ? fromSignal(transcode.state) : null);
-  const transcodeLabel = $derived(
-    tcState?.current.active ? (tcState.current.height ? `${tcState.current.height}p` : 'Live') : null,
-  );
-  let settingsPage = $state<{ page: 'main' | 'resolution'; seq: number } | null>(null);
+  const remoteQuality = $derived(quality ? fromSignal(quality.state) : null);
+  const qualityView = $derived(unifyQuality(remoteQuality?.current ?? null, tcState?.current ?? null, chrome.current.transcode));
+  let settingsPage = $state<{ page: 'main' | 'quality'; seq: number } | null>(null);
 
-  function openTranscodeSettings(): void {
-    settingsPage = { page: 'resolution', seq: (settingsPage?.seq ?? 0) + 1 };
+  function openQualitySettings(): void {
+    settingsPage = { page: 'quality', seq: (settingsPage?.seq ?? 0) + 1 };
     if (chrome.current.panel?.id !== 'settings') session.execute({ type: 'openPanel', panel: 'settings' });
   }
-  let openSection = $state<{ tab: 'tools' | 'folder'; tool?: 'compare' | 'ab'; seq: number } | null>(null);
-  let lastTool = $state<'compare' | 'ab' | null>(null);
+  let openSection = $state<{ tab: 'tools' | 'folder'; tool?: SidebarTool; seq: number } | null>(null);
+  let lastTool = $state<SidebarTool | null>(null);
+  let barHeight = $state(0);
 
   function onShellPointerMove(event: PointerEvent): void {
     pointerActive = true;
@@ -87,7 +99,7 @@
     wakeSeq += 1;
   }
 
-  function openTool(tool: 'compare' | 'ab'): void {
+  function openTool(tool: SidebarTool): void {
     if (railOpen && lastTool === tool) {
       session.execute({ type: 'toggleRail' });
       lastTool = null;
@@ -122,6 +134,32 @@
     session.execute({ type: 'showToast', text: shortcut ? `${label} [${shortcut}]` : label, ms: 1200 });
   }
 
+  const quickActions = $derived.by((): readonly QuickActionItem[] => {
+    const rows: QuickActionItem[] = [...(extraQuickActions ?? [])];
+    if (mediaInfo && canSidebar) rows.push({ id: 'media-info', group: 'View', label: 'Media info', shortcut: 'I', run: () => openTool('info') });
+    if (sourceActions) {
+      rows.push({ id: 'open-url', group: 'Source', label: 'Open video URL…', run: () => sourceActions.openUrl() });
+      if (canExternal?.current) rows.push({ id: 'open-external', group: 'Source', label: 'Open in system player', run: () => sourceActions.openExternal() });
+    }
+    return rows;
+  });
+  const canExternal = $derived(sourceActions ? fromSignal(sourceActions.canExternal) : null);
+
+  // I opens Media Info in the sidebar; captured before the legacy hotkeys, which would open their own hidden panel.
+  $effect(() => {
+    if (!mediaInfo || !canSidebar) return;
+    const win = window;
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== 'i' || event.defaultPrevented || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (ownsPlayerKey(event, win)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      openTool('info');
+    };
+    win.addEventListener('keydown', onKey, { capture: true });
+    return () => win.removeEventListener('keydown', onKey, { capture: true });
+  });
+
   function onWindowKey(event: KeyboardEvent): void {
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
     const target = event.target as HTMLElement | null;
@@ -141,9 +179,12 @@
   <div data-player-shell onpointermove={onShellPointerMove} onpointerdown={wakeBar} onpointerleave={onShellPointerLeave} class="relative flex size-full min-h-0 min-w-0 flex-col">
     <div class="relative flex min-h-0 min-w-0 flex-1">
       <FolderRail {session} {folder} showTools={true} {extraTools} {openSection} onFeedback={feedback}
-        bind:side={railSide} />
+        {inspection} {mediaInfo} {sourceActions} bind:side={railSide} />
       <main aria-label="Video" class="relative min-h-0 min-w-0 flex-1">
         <Stage {session} {surfaces} {platform} idle={stageIdle} />
+        {#if inspection}
+          <InspectionOverlays {inspection} {session} {surfaces} clearBottom={barFloating ? barHeight : 0} />
+        {/if}
         {#if canSidebar && !railOpen}
           <EdgeRibbon
             direction="open"
@@ -156,14 +197,15 @@
           />
         {/if}
         <LifecycleOverlay {session} {error} {onAction} />
-        <SettingsPanel {session} {subtitles} {transcode} openPage={settingsPage} {barMode} onBarMode={(m) => { barMode = m; }} />
+        <SettingsPanel {session} {subtitles} {transcode} {quality} openPage={settingsPage} {barMode} onBarMode={(m) => { barMode = m; }} />
         <ComparePanel {session} />
-        <QuickActions open={quickOpen} {session} extraActions={extraQuickActions} onClose={() => { quickOpen = false; }} />
+        <QuickActions open={quickOpen} {session} extraActions={quickActions} onClose={() => { quickOpen = false; }} />
       </main>
     </div>
     <div
       data-bar-host
       data-bar-mode={barFloating ? 'float' : 'dock'}
+      bind:offsetHeight={barHeight}
       class={[
         barFloating
           ? 'pointer-events-auto absolute inset-x-2 bottom-2 z-messages transition-opacity duration-200'
@@ -178,8 +220,9 @@
         floating={barFloating}
         onToggleSidebar={canSidebar ? () => session.execute({ type: 'toggleRail' }) : undefined}
         onOpenTool={canSidebar ? openTool : undefined}
-        {transcodeLabel}
-        onOpenTranscode={transcode ? openTranscodeSettings : undefined}
+        qualityLabel={qualityView.chip}
+        onOpenQuality={qualityView.kind !== 'none' ? openQualitySettings : undefined}
+        {inspection}
         {tracks}
         onFeedback={feedback}
         preview={paintPreview}

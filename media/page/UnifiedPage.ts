@@ -14,6 +14,7 @@ import { applySessionState, descriptorOf } from './clipSpecs';
 import { DecoderFactory } from './DecoderFactory';
 import { deliverToDecoder, isDecoderType, keyOf } from './decoderRoutes';
 import { ExactFrames } from './ExactFrames';
+import { InspectionSurface, type InspectionToolHosts } from './InspectionSurface';
 import type {
   AudioTracks, BootEnv, ClipSpec, CreatePlayer, DesktopLegacyInputs, EndInfo, EngineAdapterApi, LegacyUiApi, LegacyViewApi,
   LegacyViewHandle, PageAdapter, PageConfig, PageDecoder, PageEngine, PagePort, PageProbes, Playback, PlayerHooks, RawMessage,
@@ -359,8 +360,15 @@ export class UnifiedPage implements UnifiedApp {
     });
     this.undo.add(() => handle.dispose());
     if (svelte) {
-      const shell = svelte.mount({ session: this.playerSession, platform: this.platform, surfaces, scope },
-        handle.api.svelteSources?.({ audio: this.audioTracks }) ?? null);
+      const sources = handle.api.svelteSources?.({ audio: this.audioTracks }) ?? null;
+      const session = this.playerSession;
+      const inspection = sources?.inspection
+        ? new InspectionSurface({
+          controls: sources.inspection, tools: this.tools as unknown as InspectionToolHosts, canvasOf: (id) => surfaces.canvasOf(id),
+          clockId: () => session.layout.peek().clockId, win: win || globalThis,
+        })
+        : null;
+      const shell = svelte.mount({ session, platform: this.platform, surfaces, scope }, sources, inspection);
       this.undo.add(() => shell.dispose());
     }
     return handle;

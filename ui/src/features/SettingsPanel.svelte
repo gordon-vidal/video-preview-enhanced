@@ -6,9 +6,12 @@
   import Plus from '@lucide/svelte/icons/plus';
   import { ICON_SIZE } from '../lib/icons';
   import type { ISessionController, OnEndMode, PictureMode, SubtitleBackground, TranscodeMode } from '../lib/session';
+  import { unifyQuality, type QualityControls } from '../lib/quality';
   import { fromSignal } from '../lib/signal.svelte';
   import { SUB_SIZE_MAX, SUB_SIZE_MIN, type SubtitleControls } from '../lib/subtitles';
-  import { TRANSCODE_RESOLUTIONS, TRANSCODE_SLIDER_MAX, TRANSCODE_SLIDER_MIN, type TranscodeControls } from '../lib/transcode';
+  import {
+    TRANSCODE_RESOLUTIONS, TRANSCODE_SLIDER_MAX, TRANSCODE_SLIDER_MIN, type TranscodeControls, type TranscodeStatus,
+  } from '../lib/transcode';
   import Button from '../primitives/Button.svelte';
   import IconButton from '../primitives/IconButton.svelte';
   import Panel from '../primitives/Panel.svelte';
@@ -25,24 +28,28 @@
     subtitles?: SubtitleControls;
     /** Live transcode status and per-stream controls. */
     transcode?: TranscodeControls;
-    /** Programmatically opens the YouTube-style resolution picker (e.g. clicking the bar's 1080p chip). */
-    openPage?: { page: 'main' | 'resolution'; seq: number } | null;
+    /** A remote stream's variants (HLS): the Quality picker lists them. */
+    quality?: QualityControls;
+    /** Opens a page from outside (the bar's Quality chip); 'resolution' is the Quality page's old name. */
+    openPage?: { page: 'main' | 'quality' | 'resolution'; seq: number } | null;
     barMode?: 'dock' | 'float';
     onBarMode?: (mode: 'dock' | 'float') => void;
   }
 
-  let { session, open, subtitles, transcode, openPage = null, barMode = 'dock', onBarMode }: Props = $props();
+  let { session, open, subtitles, transcode, quality, openPage = null, barMode = 'dock', onBarMode }: Props = $props();
 
   const transport = $derived(fromSignal(session.transport));
   const layout = $derived(fromSignal(session.layout));
   const chrome = $derived(fromSignal(session.chrome));
   const look = $derived(subtitles ? fromSignal(subtitles.state) : null);
   const tc = $derived(transcode ? fromSignal(transcode.state) : null);
+  const remote = $derived(quality ? fromSignal(quality.state) : null);
 
-  let page = $state<'main' | 'resolution'>('main');
+  let page = $state<'main' | 'quality'>('main');
   let resScope = $state<'video' | 'global'>('video');
   const shown = $derived(open ?? chrome.current.panel?.id === 'settings');
   const transcodes = $derived(session.capabilities.liveTranscode && chrome.current.available.transcode);
+  const qv = $derived(unifyQuality(remote?.current ?? null, tc?.current ?? null, transcodes ? chrome.current.transcode : 'off'));
 
   $effect(() => {
     if (!shown) page = 'main';
@@ -50,13 +57,8 @@
   $effect(() => {
     if (!openPage) return;
     void openPage.seq;
-    page = openPage.page;
+    page = openPage.page === 'main' ? 'main' : 'quality';
   });
-
-  const formatRes = (h: number, activeHeight?: number): string => {
-    if (h === 0) return activeHeight ? `Auto (${activeHeight === 2160 ? '4K' : `${activeHeight}p`})` : 'Auto';
-    return h === 2160 ? '2160p (4K)' : `${h}p`;
-  };
 
   const resOptions = $derived.by(() => {
     const src = tc?.current.sourceHeight || 2160;
@@ -65,10 +67,9 @@
       .map((h) => ({ value: h, label: h === 0 ? 'Auto' : h === 2160 ? '2160p (4K)' : `${h}p` }));
   });
 
-  function pickResolution(height: number): void {
-    if (!transcode) return;
-    transcode.setResolution(height);
-    if (resScope === 'global') transcode.saveDefaultResolution(height);
+  function pickResolution(tcc: TranscodeControls, height: number): void {
+    tcc.setResolution(height);
+    if (resScope === 'global') tcc.saveDefaultResolution(height);
     page = 'main';
   }
 
@@ -116,41 +117,89 @@
   ];
 </script>
 
+{#snippet qualityRow()}
+  <PanelRow label="Quality">
+    <button
+      type="button"
+      data-settings-quality
+      data-transcode-resolution={qv.kind === 'transcode' ? '' : undefined}
+      aria-label="Quality: {qv.label}"
+      onclick={() => { page = 'quality'; }}
+      class={[SEGMENT_BOX, 'vpe-focus-ring cursor-pointer items-center gap-1 bg-transparent px-2 text-fg hover:bg-hover']}
+    >
+      <span class="tabular-nums">{qv.label}</span>
+      <ChevronRight size={13} class="text-dim" aria-hidden="true" />
+    </button>
+  </PanelRow>
+{/snippet}
+
+{#snippet resolutionPicker(tcc: TranscodeControls, st: TranscodeStatus)}
+  {@const current = resScope === 'global' ? st.defaultResolution : st.resolution}
+  <PanelRow label="Apply to">
+    <SegmentedControl label="Resolution scope" value={resScope} options={scopeOptions} onChange={(s) => { resScope = s; }} />
+  </PanelRow>
+  <div role="radiogroup" aria-label="Transcode resolution" class="flex flex-col gap-0.5 pt-0.5">
+    {#each resOptions as opt (opt.value)}
+      {@const active = current === opt.value}
+      <button
+        type="button"
+        role="radio"
+        aria-checked={active}
+        onclick={() => pickResolution(tcc, opt.value)}
+        class={[
+          'vpe-focus-ring flex h-[28px] w-full cursor-pointer items-center justify-between rounded-btn border-0 px-2 font-sans text-[12px] tabular-nums hover:bg-row-hover hover:text-fg',
+          active ? 'bg-hover text-fg' : 'bg-transparent text-dim',
+        ]}
+      >
+        <span>{opt.label}</span>
+        {#if active}<Check size={13} class="text-fg" aria-hidden="true" />{/if}
+      </button>
+    {/each}
+  </div>
+{/snippet}
+
 <Panel open={shown} label="Player settings" class="w-[300px]" onClose={() => session.execute({ type: 'closePanel' })}>
-  {#if page === 'resolution' && transcode && tc}
-    {@const st = tc.current}
-    {@const current = resScope === 'global' ? st.defaultResolution : st.resolution}
-    <div data-settings-resolution class="flex min-w-0 flex-col gap-1.5">
+  {#if page === 'quality' && qv.kind !== 'none'}
+    <div data-settings-quality-page data-settings-resolution={qv.kind === 'transcode' ? '' : undefined} class="flex min-w-0 flex-col gap-1.5">
       <button
         type="button"
         onclick={() => { page = 'main'; }}
         class="vpe-focus-ring flex h-[28px] w-full cursor-pointer items-center gap-1 rounded-btn border-0 bg-transparent px-1 font-sans text-[12px] font-medium text-fg hover:bg-row-hover"
       >
         <ChevronLeft size={14} aria-hidden="true" />
-        <span>Resolution</span>
+        <span>Quality</span>
       </button>
       <div class="h-px shrink-0 bg-sep" role="separator"></div>
-      <PanelRow label="Apply to">
-        <SegmentedControl label="Resolution scope" value={resScope} options={scopeOptions} onChange={(s) => { resScope = s; }} />
-      </PanelRow>
-      <div role="radiogroup" aria-label="Transcode resolution" class="flex flex-col gap-0.5 pt-0.5">
-        {#each resOptions as opt (opt.value)}
-          {@const active = current === opt.value}
-          <button
-            type="button"
-            role="radio"
-            aria-checked={active}
-            onclick={() => pickResolution(opt.value)}
-            class={[
-              'vpe-focus-ring flex h-[28px] w-full cursor-pointer items-center justify-between rounded-btn border-0 px-2 font-sans text-[12px] tabular-nums hover:bg-row-hover hover:text-fg',
-              active ? 'bg-hover text-fg' : 'bg-transparent text-dim',
-            ]}
-          >
-            <span>{opt.label}</span>
-            {#if active}<Check size={13} class="text-fg" aria-hidden="true" />{/if}
-          </button>
-        {/each}
-      </div>
+      {#if qv.kind === 'remote' && quality}
+        <div role="radiogroup" aria-label="Stream quality" class="flex flex-col gap-0.5">
+          {#each qv.rows as row (row.id)}
+            <button
+              type="button"
+              role="radio"
+              aria-checked={row.checked}
+              data-quality-row={row.id}
+              onclick={() => { quality.pick(row.id); page = 'main'; }}
+              class={[
+                'vpe-focus-ring flex h-[28px] w-full cursor-pointer items-center justify-between gap-2 rounded-btn border-0 px-2 font-sans text-[12px] tabular-nums hover:bg-row-hover hover:text-fg',
+                row.checked ? 'bg-hover text-fg' : 'bg-transparent text-dim',
+              ]}
+            >
+              <span class="shrink-0">{row.label}</span>
+              <span class="flex min-w-0 items-center gap-1.5">
+                {#if row.sub}<span class="truncate text-[11px] text-dim">{row.sub}</span>{/if}
+                {#if row.checked}<Check size={13} class="shrink-0 text-fg" aria-hidden="true" />{/if}
+              </span>
+            </button>
+          {/each}
+        </div>
+        {#if qv.transcodeCap && transcode && tc}
+          <div class="h-px shrink-0 bg-sep" role="separator"></div>
+          <div class="px-1 text-[11px] font-semibold tracking-wider text-dim uppercase">Live transcode cap</div>
+          {@render resolutionPicker(transcode, tc.current)}
+        {/if}
+      {:else if transcode && tc}
+        {@render resolutionPicker(transcode, tc.current)}
+      {/if}
     </div>
   {:else}
     <div data-settings-rows class="flex min-w-0 flex-col gap-1">
@@ -171,6 +220,9 @@
           <SegmentedControl label="Player bar" value={barMode} options={barModeOptions} onChange={onBarMode} />
         </PanelRow>
       {/if}
+      {#if qv.kind === 'remote'}
+        {@render qualityRow()}
+      {/if}
       {#if transcodes}
         <div class="my-0.5 h-px shrink-0 bg-sep" role="separator"></div>
         <PanelRow label="Live transcode">
@@ -180,18 +232,9 @@
         {#if transcode && tc && chrome.current.transcode !== 'off'}
           {@const st = tc.current}
           {@const auto = st.maxBitrateMbps === 0}
-          <PanelRow label="Resolution">
-            <button
-              type="button"
-              data-transcode-resolution
-              aria-label="Resolution: {formatRes(st.resolution, st.active ? st.height : undefined)}"
-              onclick={() => { page = 'resolution'; }}
-              class={[SEGMENT_BOX, 'vpe-focus-ring cursor-pointer items-center gap-1 bg-transparent px-2 text-fg hover:bg-hover']}
-            >
-              <span class="tabular-nums">{formatRes(st.resolution, st.active ? st.height : undefined)}</span>
-              <ChevronRight size={13} class="text-dim" aria-hidden="true" />
-            </button>
-          </PanelRow>
+          {#if qv.kind === 'transcode'}
+            {@render qualityRow()}
+          {/if}
           <div data-transcode-bitrate class="flex min-w-0 shrink-0 flex-col">
             <PanelRow label="Max bitrate">
               <div role="group" aria-label="Max bitrate" title="Applies to all videos" class={[SEGMENT_BOX, 'items-center gap-px bg-transparent p-px']}>

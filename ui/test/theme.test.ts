@@ -44,7 +44,7 @@ describe('theme tokens', () => {
 
 describe('z-index tokens', () => {
   const layers = [
-    'stage-layer', 'divider', 'tile-chrome', 'drop-target', 'lifecycle', 'rail-tab', 'panel', 'seek-preview',
+    'stage-layer', 'divider', 'tile-chrome', 'drop-target', 'lifecycle', 'rail-tab', 'panel', 'inspect', 'seek-preview',
     'messages', 'modal', 'rail-scrim', 'rail', 'context-menu', 'reflow-ghost', 'reflow-target', 'palette', 'drag-ghost',
   ];
   const zOf = (layer: string): number =>

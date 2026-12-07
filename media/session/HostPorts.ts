@@ -264,3 +264,191 @@ export class ToolListPort {
   get state(): ReadonlySignal<readonly HostToolAction[]> { return this.polled.state; }
   refresh(): void { this.polled.refresh(); }
 }
+
+export type ScopeMode = 'waveform' | 'parade' | 'vector' | 'histogram';
+export type InspectorMode = 'loupe' | 'readout';
+
+/** The inspection tools' switches (media/ui/InspectionTools.ts), as the sidebar and the overlays read them. */
+export interface InspectionView {
+  readonly scopes: ScopeMode | null;
+  readonly inspector: InspectorMode | null;
+  readonly stats: boolean;
+  readonly xray: boolean;
+  /** Codec X-ray and keyframe steps need the built-in decoder's packet index. */
+  readonly xrayAvailable: boolean;
+  /** Compare: the pixel inspector reads one picture, so it is off there. */
+  readonly multi: boolean;
+}
+
+export interface ChapterMark {
+  /** Seconds from the clip start. */
+  readonly start: number;
+  readonly title?: string;
+}
+
+/** What the legacy view's InspectionTools lend the Svelte player. */
+export interface InspectionControls {
+  readonly state: ReadonlySignal<InspectionView>;
+  /** The stats text while Stats is on, refreshed a few times a second; '' while off. */
+  readonly statsText: ReadonlySignal<string>;
+  setScopes(mode: ScopeMode | null): void;
+  setInspector(mode: InspectorMode | null): void;
+  toggleStats(): void;
+  toggleXray(): void;
+  stepKey(dir: 1 | -1): void;
+  /** (x, y) are picture pixels: copies that pixel's value; false while the inspector is off. */
+  pickAt(x: number, y: number): boolean;
+}
+
+/** The legacy view's InspectionTools, as InspectionStatePort reads and drives them. */
+export interface InspectionToolsSource {
+  view(): InspectionView;
+  setScopes(mode: ScopeMode | null): void;
+  setInspector(mode: InspectorMode | null): void;
+  toggleStats(): void;
+  toggleXray(): void;
+  stepKey(dir: 1 | -1): void;
+  pickAt(x: number, y: number): boolean;
+}
+
+/** InspectionControls over the legacy InspectionTools; also its stats sink (media/ui/InspectionTools.ts StatsSink). */
+export class InspectionStatePort implements InspectionControls {
+  private readonly polled: PolledValue<InspectionView>;
+  private readonly text = signal('');
+
+  constructor(private readonly source: () => InspectionToolsSource | null) {
+    this.polled = new PolledValue(() => source()?.view() ?? NO_INSPECTION, sameRecord);
+  }
+
+  get state(): ReadonlySignal<InspectionView> { return this.polled.state; }
+  get statsText(): ReadonlySignal<string> { return this.text; }
+  refresh(): void { this.polled.refresh(); }
+  set(text: string): void { if (this.text.peek() !== text) this.text.value = text; }
+  hide(): void { this.text.value = ''; }
+  setScopes(mode: ScopeMode | null): void { this.source()?.setScopes(mode); this.refresh(); }
+  setInspector(mode: InspectorMode | null): void { this.source()?.setInspector(mode); this.refresh(); }
+  toggleStats(): void { this.source()?.toggleStats(); this.refresh(); }
+  toggleXray(): void { this.source()?.toggleXray(); this.refresh(); }
+  stepKey(dir: 1 | -1): void { this.source()?.stepKey(dir); }
+  pickAt(x: number, y: number): boolean { return this.source()?.pickAt(x, y) ?? false; }
+}
+
+const NO_INSPECTION: InspectionView = { scopes: null, inspector: null, stats: false, xray: false, xrayAvailable: false, multi: false };
+
+/** Structurally media/ui/playerText.ts Facts. */
+export interface MediaFacts {
+  readonly title: string;
+  readonly sub: string;
+  readonly rows: readonly (readonly [string, string])[];
+}
+
+export interface MediaInfoState {
+  readonly facts: MediaFacts;
+  /** Compare: one tab per video (A, B, C…); null for one video. */
+  readonly tabs: readonly string[] | null;
+  readonly sel: number;
+  /** The selected video plays a Live transcode stream: "Use original" goes back to its own pixels. */
+  readonly transcoded: boolean;
+}
+
+/** What the sidebar's Media Info card reads and drives. */
+export interface MediaInfoControls {
+  readonly state: ReadonlySignal<MediaInfoState>;
+  /** Compare: shows the facts of the video at tab `index`. */
+  select(index: number): void;
+  /** Copies the shown facts as text. */
+  copy(): void;
+  useOriginal(): void;
+}
+
+export interface MediaInfoSource {
+  read(): MediaInfoState;
+  select(index: number): void;
+  copy(facts: MediaFacts): void;
+  useOriginal(): void;
+}
+
+const sameRows = (a: MediaFacts['rows'], b: MediaFacts['rows']): boolean =>
+  sameList(a, b, (x, y) => x[0] === y[0] && x[1] === y[1]);
+const sameInfo = (a: MediaInfoState, b: MediaInfoState): boolean =>
+  a.sel === b.sel && a.transcoded === b.transcoded && a.facts.title === b.facts.title && a.facts.sub === b.facts.sub
+  && sameRows(a.facts.rows, b.facts.rows) && !a.tabs === !b.tabs && (a.tabs ?? []).length === (b.tabs ?? []).length
+  && (a.tabs ?? []).every((k, i) => k === b.tabs?.[i]);
+
+/** The sidebar's Media Info card: the facts of the selected video, its Compare tabs and its actions. */
+export class MediaInfoPort implements MediaInfoControls {
+  private readonly polled: PolledValue<MediaInfoState>;
+
+  constructor(private readonly source: MediaInfoSource) {
+    this.polled = new PolledValue(() => source.read(), sameInfo);
+  }
+
+  get state(): ReadonlySignal<MediaInfoState> { return this.polled.state; }
+  refresh(): void { this.polled.refresh(); }
+  select(index: number): void { this.source.select(index); this.refresh(); }
+  copy(): void { this.source.copy(this.polled.state.peek().facts); }
+  useOriginal(): void { this.source.useOriginal(); this.refresh(); }
+}
+
+/** Structurally media/ui/playerText.ts QualityVariant / QualityState: a remote stream's variants. */
+export interface StreamVariantView {
+  readonly id: number;
+  readonly width?: number;
+  readonly height?: number;
+  readonly bandwidth: number;
+}
+
+export interface StreamQualityView {
+  readonly variants: readonly StreamVariantView[];
+  readonly current: number | null;
+  readonly pick: 'auto' | number;
+}
+
+/** What the unified Quality picker reads and drives (the remote stream's variants). */
+export interface QualityControls {
+  readonly state: ReadonlySignal<StreamQualityView | null>;
+  pick(pick: 'auto' | number): void;
+}
+
+export interface QualitySource {
+  read(): StreamQualityView | null;
+  pick(pick: 'auto' | number): void;
+}
+
+const sameQuality = (a: StreamQualityView | null, b: StreamQualityView | null): boolean =>
+  a === b || (!!a && !!b && a.current === b.current && a.pick === b.pick && sameList(a.variants, b.variants, sameRecord));
+
+/** The remote stream's variants (HLS); null for a file or one quality. */
+export class QualityPort implements QualityControls {
+  private readonly polled: PolledValue<StreamQualityView | null>;
+
+  constructor(private readonly source: QualitySource) {
+    this.polled = new PolledValue(() => source.read(), sameQuality);
+  }
+
+  get state(): ReadonlySignal<StreamQualityView | null> { return this.polled.state; }
+  refresh(): void { this.polled.refresh(); }
+  pick(pick: 'auto' | number): void { this.source.pick(pick); this.refresh(); }
+}
+
+export interface SourceActions {
+  /** Opens the host's "Open video URL…" prompt. */
+  openUrl(): void;
+  /** Opens the file in the system's default player. */
+  openExternal(): void;
+  /** A local file plays here (not a URL, not Compare). */
+  readonly canExternal: ReadonlySignal<boolean>;
+}
+
+export class SourcePort implements SourceActions {
+  private readonly polled: PolledValue<boolean>;
+
+  constructor(private readonly o: { canExternal(): boolean; openUrl(): void; openExternal(): void }) {
+    this.polled = new PolledValue(() => o.canExternal(), Object.is);
+  }
+
+  get canExternal(): ReadonlySignal<boolean> { return this.polled.state; }
+  refresh(): void { this.polled.refresh(); }
+  openUrl(): void { this.o.openUrl(); }
+  openExternal(): void { this.o.openExternal(); }
+}

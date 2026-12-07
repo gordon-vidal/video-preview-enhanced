@@ -461,8 +461,15 @@
     /** The Svelte player's ports (svelteSources()); null while the legacy view is the one shown. */
     /** @type {{ transcode: import('./session/HostPorts').TranscodePort, tracks: import('./session/HostPorts').TrackPort,
      *   tools: import('./session/HostPorts').ToolListPort,
-     *   quick: import('./session/HostPorts').QuickActionListPort } | null} */ let ports = null;
-    const refreshPorts = () => { if (ports && !disposed) { ports.transcode.refresh(); ports.tracks.refresh(); ports.tools.refresh(); ports.quick.refresh(); } };
+     *   quick: import('./session/HostPorts').QuickActionListPort,
+     *   inspection: import('./session/HostPorts').InspectionStatePort, mediaInfo: import('./session/HostPorts').MediaInfoPort,
+     *   quality: import('./session/HostPorts').QualityPort, source: import('./session/HostPorts').SourcePort } | null} */ let ports = null;
+    const refreshPorts = () => {
+      if (!ports || disposed) return;
+      for (const port of [ports.transcode, ports.tracks, ports.tools, ports.quick, ports.inspection, ports.mediaInfo, ports.quality, ports.source]) {
+        port.refresh();
+      }
+    };
     /** @type {{ onStatus(text: string, ctx: { started?: boolean }): void, showError(e: { message: string, hint?: string, action?: any }): void,
      *   isShown(): boolean, hide(): void } | null} */ let overlay = null;
     /** @param {string} text @param {number} [ms] */
@@ -1743,6 +1750,8 @@
       },
       widgets: iw,
       statsEl: iw.stats || $('stats') || ownEl('pre', 'stats'),
+      // The Svelte player's stats card hears the same text, once it asked for its ports.
+      statsSink: { set: (/** @type {string} */ text) => ports?.inspection.set(text), hide: () => ports?.inspection.hide() },
       signal,
       activeClip: () => (single() ? tab().tiles[0] : nudgeTarget()) ?? null,
       time: () => tab().frame / fps(),
@@ -1751,7 +1760,7 @@
       copyText: (/** @type {string} */ text) => pagePlatform.files.copyText(text),
       beforeInspect: exactTool,
       isSingle: single,
-      onChange: () => { if (ports && !disposed) ports.tools.refresh(); },
+      onChange: () => { if (ports && !disposed) { ports.tools.refresh(); ports.inspection.refresh(); } },
     });
     frameExport = new UI.FrameCapture({
       engine: { snapshot: toolEngine.snapshot || null, showFrame: toolEngine.showFrame },
@@ -2506,9 +2515,65 @@
         ] : []),
           ];
         });
-        ports = { transcode, tracks, tools, quick };
+        const inspection = new Sess.InspectionStatePort(() => {
+          const tools = insp;
+          if (!tools) return null;
+          return {
+            view: () => {
+              const st = tools.getState();
+              return {
+                scopes: /** @type {any} */ (st.scopes), inspector: /** @type {any} */ (st.inspector), stats: st.stats, xray: st.xray,
+                xrayAvailable: tools.available().xray, multi: tab().tiles.length >= 2,
+              };
+            },
+            setScopes: (/** @type {string | null} */ m) => tools.setScopes(m),
+            setInspector: (/** @type {string | null} */ m) => tools.setInspectorMode(m),
+            toggleStats: () => tools.toggleStats(),
+            toggleXray: () => { void tools.toggleXray(); },
+            stepKey: (/** @type {1 | -1} */ d) => { void tools.stepKey(d); },
+            pickAt: (/** @type {number} */ x, /** @type {number} */ y) => tools.pickAt(x, y),
+          };
+        });
+        const infoTile = () => { const t = tab(); return t.tiles[Math.min(infoSel, t.tiles.length - 1)]; };
+        const mediaInfo = new Sess.MediaInfoPort({
+          read: () => {
+            const t = tab();
+            const sel = Math.min(infoSel, t.tiles.length - 1);
+            const id = t.tiles[sel];
+            return {
+              facts: /** @type {import('./session/HostPorts').MediaFacts} */ (/** @type {unknown} */ (facts(id))),
+              tabs: t.tiles.length >= 2 ? t.tiles.map((/** @type {string} */ _id, /** @type {number} */ i) => S.TILE_KEYS[i]) : null,
+              sel,
+              transcoded: !!(typeof engine.pictureInfo === 'function' && (engine.pictureInfo(id) || {}).transcoded),
+            };
+          },
+          select: (/** @type {number} */ i) => { infoSel = i; },
+          copy: (/** @type {any} */ d) => { postHost({ type: 'copyText', text: copyInfoText(d) }); toast('Details copied'); },
+          useOriginal: () => transcodeAct.useOriginal(infoTile()),
+        });
+        const quality = new Sess.QualityPort({
+          read: () => {
+            const t = tab();
+            const read = /** @type {any} */ (engine).quality;
+            return t.tiles.length === 1 && typeof read === 'function' ? read(t.tiles[0]) || null : null;
+          },
+          pick: (/** @type {'auto' | number} */ pick) => postHost({ type: 'quality', clipId: tab().tiles[0], pick }),
+        });
+        const source = new Sess.SourcePort({
+          canExternal: () => {
+            const t = tab();
+            const c0 = /** @type {any} */ (engine.getClip(t.tiles[0]) || {});
+            return t.tiles.length === 1 && c0.sourceKind !== 'url' && (!c0.kind || c0.kind === 'file');
+          },
+          openUrl: () => postHost({ type: 'openUrl' }),
+          openExternal: () => postHost({ type: 'external' }),
+        });
+        ports = { transcode, tracks, tools, quick, inspection, mediaInfo, quality, source };
       }
-      return { tracks: ports.tracks, transcode: ports.transcode, extraTools: ports.tools.state, extraQuickActions: ports.quick.state };
+      return {
+        tracks: ports.tracks, transcode: ports.transcode, extraTools: ports.tools.state, extraQuickActions: ports.quick.state,
+        inspection: ports.inspection, mediaInfo: ports.mediaInfo, quality: ports.quality, sourceActions: ports.source,
+      };
     }
 
     const controller = {

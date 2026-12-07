@@ -3,8 +3,15 @@
 
 /* exported createXray */
 // eslint-disable-next-line no-unused-vars
+/**
+ * `parts`: draw into the owner's canvas, legend and tip and hover `hoverTarget` (the strip), instead of building #xray
+ * above `ui.seek`; `keys: false`: the owner routes Shift+X, { } and PageUp / PageDown; `onChapters` hears the chapter
+ * starts (seconds from the clip start) whenever they change.
+ */
 function createXray(env) {
-  const { cfg, ui, getPlayer, fmtTime, toast, log } = env;
+  const { cfg, getPlayer, fmtTime, toast, log } = env;
+  const ui = env.ui || {};
+  const parts = env.parts || null;
   const life = new AbortController();
   const bound = { signal: life.signal };
   const T_NAMES = ['?', 'I', 'P', 'B'];
@@ -13,21 +20,31 @@ function createXray(env) {
   const SEG_MIN_S = 2;
   const IDLE_STOP_MS = 15e3;
 
-  const box = document.createElement('div');
-  box.id = 'xray';
-  box.hidden = true;
-  const cv = document.createElement('canvas');
-  const legend = document.createElement('div');
-  legend.id = 'xrayLegend';
-  const tip = document.createElement('div');
-  tip.id = 'xrayTip';
-  tip.hidden = true;
-  box.append(cv, legend, tip);
-  const seekRow = ui.seek.parentElement;
-  seekRow.parentElement.insertBefore(box, seekRow);
-  const ticks = document.createElement('div');
-  ticks.id = 'xrayChapters';
-  seekRow.append(ticks);
+  let box;
+  let cv;
+  let legend;
+  let tip;
+  let ticks = null;
+  if (parts) {
+    ({ hoverTarget: box, canvas: cv, legend, tip } = parts);
+    tip.hidden = true;
+  } else {
+    box = document.createElement('div');
+    box.id = 'xray';
+    box.hidden = true;
+    cv = document.createElement('canvas');
+    legend = document.createElement('div');
+    legend.id = 'xrayLegend';
+    tip = document.createElement('div');
+    tip.id = 'xrayTip';
+    tip.hidden = true;
+    box.append(cv, legend, tip);
+    const seekRow = ui.seek.parentElement;
+    seekRow.parentElement.insertBefore(box, seekRow);
+    ticks = document.createElement('div');
+    ticks.id = 'xrayChapters';
+    seekRow.append(ticks);
+  }
 
   let colors = null;
   function themeColors() {
@@ -533,8 +550,8 @@ function createXray(env) {
     tip.hidden = false;
     const w = tip.offsetWidth;
     tip.style.left = `${Math.max(w / 2 + 2, Math.min(r.width - w / 2 - 2, x))}px`;
-  });
-  box.addEventListener('mouseleave', () => { tip.hidden = true; hoverX = -1; lastHead = NaN; });
+  }, bound);
+  box.addEventListener('mouseleave', () => { tip.hidden = true; hoverX = -1; lastHead = NaN; }, bound);
   box.addEventListener('click', (e) => {
     const p = player();
     if (!p) return;
@@ -543,8 +560,8 @@ function createXray(env) {
     p.pause();
     if (i >= 0) p.seekTime(st.opts[i] - startT());
     else p.seekTime(Math.max(0, xToT(e.clientX - r.left)));
-  });
-  box.addEventListener('dblclick', (e) => { e.preventDefault(); setView(null); });
+  }, bound);
+  box.addEventListener('dblclick', (e) => { e.preventDefault(); setView(null); }, bound);
   box.addEventListener('wheel', (e) => {
     if (!player() || !duration()) return;
     e.preventDefault();
@@ -559,7 +576,7 @@ function createXray(env) {
     const c = xToT(e.clientX - r.left);
     const f = Math.exp(Math.max(-1, Math.min(1, e.deltaY * 0.002)));
     setView([c - (c - a) * f, c + (b - c) * f]);
-  }, { passive: false });
+  }, { passive: false, signal: life.signal });
 
   function stepKey(dir) {
     const p = player();
@@ -639,6 +656,10 @@ function createXray(env) {
     const sig = `${ch.length}|${d}|${startT()}`;
     if (sig === chapSig) return;
     chapSig = sig;
+    if (env.onChapters) {
+      env.onChapters(ch.map((c) => ({ start: c.start - startT(), ...(c.title ? { title: c.title } : {}) })));
+    }
+    if (!ticks) return;
     ticks.textContent = '';
     if (!d) return;
     for (const c of ch) {
@@ -650,7 +671,7 @@ function createXray(env) {
     }
   }
   // player.js writes the time into the tip first.
-  ui.seek.addEventListener('mousemove', (e) => {
+  if (ui.seek) ui.seek.addEventListener('mousemove', (e) => {
     const ch = chapters();
     const d = duration();
     if (!ch.length || !d) return;
@@ -665,16 +686,18 @@ function createXray(env) {
     const p = player();
     shown = on === undefined ? !shown : !!on;
     if (shown && !p) { shown = false; toast('Codec X-ray needs the built-in decoder engine (not used for this file)'); return; }
-    box.hidden = !shown;
-    document.body.classList.toggle('xray', shown);
+    if (!parts) {
+      box.hidden = !shown;
+      document.body.classList.toggle('xray', shown);
+    }
     if (shown) { startIndex(); dirtyBase = true; lastHead = NaN; schedule(); startLoop(); } else if (st && !st.busy && !st.pending) idleLater(st);
     toast(shown ? 'Codec X-ray on (Shift+X)' : 'Codec X-ray off');
   }
 
-  document.addEventListener('keydown', (e) => {
+  if (env.keys !== false) document.addEventListener('keydown', (e) => {
     // AltGr (Ctrl+Alt on Windows) types { } on many layouts: still the keyframe keys.
     const altGr = !!(e.getModifierState && e.getModifierState('AltGraph'));
-    if (!getPlayer() || e.target === ui.rate || (typeof VpeModes !== 'undefined' && VpeModes.ownsKey(e)) || e.metaKey || (!altGr && (e.ctrlKey || e.altKey))) return;
+    if (!getPlayer() || (ui.rate && e.target === ui.rate) || (typeof VpeModes !== 'undefined' && VpeModes.ownsKey(e)) || e.metaKey || (!altGr && (e.ctrlKey || e.altKey))) return;
     let handled = true;
     switch (e.key) {
       case 'X': if (e.shiftKey) toggle(); else handled = false; break;
@@ -696,6 +719,7 @@ function createXray(env) {
     shown = false;
     stop();
     st = null;
+    if (parts) return;
     box.remove();
     ticks.remove();
     document.body.classList.remove('xray');

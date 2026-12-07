@@ -251,12 +251,12 @@ describe('SettingsPanel live transcode', () => {
   const rowOf = (el: Element): HTMLElement => el.closest<HTMLElement>(`.${CSS.escape('min-h-[30px]')}`)!;
   const labelOf = (row: HTMLElement): HTMLElement => row.firstElementChild as HTMLElement;
 
-  it('lays Resolution, Max bitrate and the active stream out in the same rows as Speed and Picture', async () => {
+  it('lays Quality, Max bitrate and the active stream out in the same rows as Speed and Picture', async () => {
     const { controls } = fakeTranscode();
     await mount({ panel: 'settings', liveTranscode: true }, undefined, undefined, 300, false, controls);
     const speedGroup = page.getByRole('group', { name: 'Speed' }).element();
     const speedRow = rowOf(speedGroup);
-    const resButton = page.getByRole('button', { name: /^Resolution:/ }).element();
+    const resButton = page.getByRole('button', { name: /^Quality:/ }).element();
     const bitrateGroup = page.getByRole('group', { name: 'Max bitrate' }).element();
     const active = document.querySelector<HTMLElement>('[data-transcode-active]')!;
     for (const row of [rowOf(resButton), rowOf(bitrateGroup), active]) {
@@ -310,17 +310,17 @@ describe('SettingsPanel live transcode', () => {
     expect(calls.filter((c) => c[0] === 'setMaxBitrate').map((c) => c[1])).toEqual([0, 13]);
   });
 
-  it('drills into Resolution and saves a Global default when that scope is picked', async () => {
+  it('drills into Quality and saves a Global default when that scope is picked', async () => {
     const { controls, calls } = fakeTranscode({ sourceHeight: 1080 });
     await mount({ panel: 'settings', liveTranscode: true }, undefined, undefined, 300, false, controls);
-    await page.getByRole('button', { name: 'Resolution: Auto (1080p)' }).click();
+    await page.getByRole('button', { name: 'Quality: Auto (1080p)' }).click();
     const radios = page.getByRole('radiogroup', { name: 'Transcode resolution' }).getByRole('radio');
     expect(radios.elements().map((r) => r.textContent?.trim())).toEqual(['Auto', '1080p', '720p', '480p', '360p', '240p', '144p']);
     for (const r of radios.elements()) expect(r.getBoundingClientRect().height).toBe(28);
     await page.getByRole('radio', { name: 'Global' }).click();
     await page.getByRole('radio', { name: '720p' }).click();
     expect(calls).toEqual([['setResolution', 720], ['saveDefaultResolution', 720]]);
-    await expect.element(page.getByRole('button', { name: /^Resolution: 720p/ })).toBeVisible();
+    await expect.element(page.getByRole('button', { name: /^Quality: 720p/ })).toBeVisible();
   });
 });
 

@@ -16,6 +16,8 @@
     preview?: (target: HTMLCanvasElement, seconds: number) => boolean;
     /** The preview closed (pointer out, a scrub, a menu, unmount): a paint still due must not land. */
     leavePreview?: (immediate: boolean) => void;
+    /** Chapter starts (seconds) to tick on the track, with their titles in the hover preview; Codec X-ray shows them. */
+    chapters?: readonly { readonly start: number; readonly title?: string }[];
   }
 
   type PinEnd = 'a' | 'b';
@@ -26,7 +28,7 @@
     readonly seconds: number;
   }
 
-  let { session, clock, label = 'Seek', preview, leavePreview }: Props = $props();
+  let { session, clock, label = 'Seek', preview, leavePreview, chapters = [] }: Props = $props();
 
   const PAGE_SECONDS = 10;
   const keepSeekKeys = keepKeysLocal([...ARROW_KEYS, ...EDGE_KEYS, ...PAGE_KEYS, ' ', 'Enter']);
@@ -73,6 +75,13 @@
     ([['a', aTime], ['b', bTime]] as const).filter((p): p is readonly [PinEnd, number] => p[1] !== null),
   );
   const hoverFrame = $derived(hover && byFrame ? clamp(Math.round(hover.seconds * fps), 0, maxFrame) : null);
+  const ticks = $derived(duration ? chapters.filter((c) => c.start / duration > 0.001 && c.start < duration) : []);
+  const hoverChapter = $derived.by(() => {
+    if (!hover || !chapters.length) return null;
+    let at: number | null = null;
+    for (let i = 0; i < chapters.length; i++) if (chapters[i]!.start <= hover.seconds + 1e-3) at = i;
+    return at === null ? null : chapters[at]!.title || `Chapter ${at + 1}`;
+  });
   let previewWidth = $state(0);
   $effect(() => {
     const el = previewEl;
@@ -291,6 +300,9 @@
         <span class="px-1 font-mono text-[11px] whitespace-nowrap text-fg tabular-nums">
           {formatClock(hover.seconds)}{hoverFrame !== null ? ` · f${hoverFrame}` : ''}
         </span>
+        {#if hoverChapter}
+          <span data-seek-chapter class="max-w-[220px] truncate px-1 font-sans text-[11px] text-dim">{hoverChapter}</span>
+        {/if}
       </div>
     {/if}
     <svg class="pointer-events-none absolute inset-0 size-full overflow-visible" aria-hidden="true">
@@ -300,6 +312,9 @@
         <rect data-seek-ab y="5" height="6" x={pct(aTime)} width={pct(bTime - aTime)} class="fill-focus opacity-50" />
       {/if}
       <rect data-seek-played y="6" height="4" width={pct(shownTime)} rx="2" class="fill-fg" />
+      {#each ticks as c (c.start)}
+        <rect data-seek-chapter-tick y="4" height="8" width="2" x={pct(c.start)} transform="translate(-1 0)" class="fill-dim" />
+      {/each}
       {#if duration && aTime !== null}
         <rect data-seek-a y="2" height="12" width="2" x={pct(aTime)} transform="translate(-1 0)" class="fill-focus" />
       {/if}
