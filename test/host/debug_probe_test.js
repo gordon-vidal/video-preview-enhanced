@@ -306,6 +306,7 @@ function createHarness(initialPlayer = null) {
     win,
     doc,
     el,
+    elements,
     rafQueue,
     intervals,
     timeouts,
@@ -597,7 +598,28 @@ function createHarness(initialPlayer = null) {
   assert.match(tm.pageErrors[1], /decode failed/);
   assert.equal(h.probe.telemetry().pageErrors.length, 0, 'reset: true cleared telemetry after reading');
 
-  // 4. Idempotent teardown: cancels active RAF, interval, pending timeouts, and window listeners.
+  // 4. Overlay children replaced by LifecycleOverlay's PageIsland after boot are still read live.
+  h.el('overlay').hidden = false;
+  h.el('message').textContent = 'Opening…';
+  h.el('hint').textContent = '';
+  h.el('action').hidden = true;
+  const freshMsg = makeElem('message', 'DIV');
+  freshMsg.textContent = 'This file could not be opened.';
+  const freshHint = makeElem('hint', 'DIV');
+  freshHint.textContent = 'It may be damaged or incomplete.';
+  const freshAction = makeElem('action', 'BUTTON');
+  freshAction.hidden = false;
+  freshAction.textContent = 'Set up ffmpeg';
+  h.elements.set('message', freshMsg);
+  h.elements.set('hint', freshHint);
+  h.elements.set('action', freshAction);
+  const overlayState = h.askProbe('state');
+  assert.equal(overlayState.message, 'This file could not be opened.');
+  assert.equal(overlayState.hint, 'It may be damaged or incomplete.');
+  assert.equal(overlayState.action, 'Set up ffmpeg');
+  h.el('overlay').hidden = true;
+
+  // 5. Idempotent teardown: cancels active RAF, interval, pending timeouts, and window listeners.
   h.sendDebug({ action: 'play' });
   h.sendDebug({ action: 'report', delay: 500 });
   assert.equal(h.rafQueue.size, 1);

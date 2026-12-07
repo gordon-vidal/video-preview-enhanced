@@ -10,7 +10,7 @@ const { selectScenarios, rerunTargets } = require('../vscode/selection');
 const dir = path.join(__dirname, '../vscode/thin');
 const expected = [
   'compare-wiring', 'export-commands', 'gpu-pixels', 'hdr-output', 'native-ffmpeg',
-  'remote-transcode', 'url', 'vscode-platform', 'wasm-audio-previews', 'webcodecs',
+  'remote-transcode', 'svelte-ui', 'url', 'vscode-platform', 'wasm-audio-previews', 'webcodecs',
 ];
 const cases = {};
 const list = load(cases);
