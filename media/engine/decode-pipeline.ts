@@ -115,7 +115,7 @@ export class DecodePipeline {
   }
 
   get disposed(): boolean {
-    return this.live === null;
+    return this.live === null || this.epochs.disposed;
   }
 
   /** A read or an EOF flush is in flight. */
@@ -136,7 +136,7 @@ export class DecodePipeline {
 
   /** Nothing in flight, not at the end, no re-read pending: the worker may be asked for more. */
   get canRead(): boolean {
-    return this.live?.read.kind === 'idle' && !this.rereading;
+    return !this.disposed && this.live?.read.kind === 'idle' && !this.rereading;
   }
 
   get waitingForPicture(): boolean {
@@ -199,7 +199,8 @@ export class DecodePipeline {
   /** The flush began with `token` finished: the end is reached unless a seek, rewind or re-read came in between. */
   flushed(token: FlushToken): FlushOutcome {
     const live = this.live;
-    if (!live || !this.epochs.isPresentation(token.gen)) return 'stale';
+    if (!live || this.disposed || !this.epochs.isPresentation(token.gen)) return 'stale';
+    if (live.read.kind !== 'flushing' || live.read.flush !== token) return 'stale';
     if (token.rewinds !== live.rewinds) { this.set({ read: IDLE }); return 'rewound'; }
     if (this.rereading && live.reread.kind === 'rereading') {
       this.set({ read: IDLE, reread: Object.freeze({ ...live.reread, eofHeld: true }) });
@@ -211,9 +212,10 @@ export class DecodePipeline {
 
   /** Runs `then` with the outcome once every decoder flushed, unless the pipeline is disposed first. */
   whenFlushed(flushes: readonly Promise<unknown>[], then: (outcome: FlushOutcome) => void): FlushToken | null {
+    const settled = flushes.map((f) => f.catch(() => undefined));
     const token = this.beginFlush();
     if (!token) return null;
-    void Promise.all(flushes.map((f) => f.catch(() => undefined))).then(() => {
+    void Promise.all(settled).then(() => {
       const outcome = this.flushed(token);
       if (outcome !== 'stale') then(outcome);
     });
@@ -230,9 +232,11 @@ export class DecodePipeline {
 
   /** A failed decoder resumes in place: reads and EOF wait for the worker's rewind. Returns the gen to stamp. */
   beginReread(): number | null {
-    if (!this.live) return null;
+    if (!this.live || this.disposed) return null;
     const gen = this.epochs.presentation;
-    this.set({ reread: Object.freeze({ kind: 'rereading', gen, eofHeld: false }) });
+    const prev = this.live.reread;
+    const eofHeld = prev.kind === 'rereading' && prev.gen === gen ? prev.eofHeld : false;
+    this.set({ reread: Object.freeze({ kind: 'rereading', gen, eofHeld }) });
     return gen;
   }
 
@@ -268,7 +272,10 @@ export class DecodePipeline {
   videoMode(ok: boolean, error = ''): boolean {
     if (this.live?.recovery.kind !== 'switching') return false;
     if (ok) return this.set({ recovery: Object.freeze({ kind: 'software', cause: 'open-gop' }) });
-    this.set({ recovery: Object.freeze({ kind: 'failed', error }), read: IDLE });
+    this.set({
+      recovery: Object.freeze({ kind: 'failed', error }),
+      ...(this.live.read.kind === 'requesting' ? { read: IDLE } : {}),
+    });
     return false;
   }
 
@@ -335,8 +342,9 @@ export class DecodePipeline {
     this.epochs.dispose();
   }
 
-  private set(patch: Partial<Omit<LiveState, 'kind'>>): true {
-    this.live = Object.freeze({ ...(this.live as LiveState), ...patch });
+  private set(patch: Partial<Omit<LiveState, 'kind'>>): boolean {
+    if (this.disposed || !this.live) return false;
+    this.live = Object.freeze({ ...this.live, ...patch });
     return true;
   }
 }

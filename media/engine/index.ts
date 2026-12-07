@@ -31,3 +31,5 @@ export type {
   DecodePipelineOptions, FlushOutcome, FlushToken, LiveState, PipelineState, ReadState, RebufferInput, RebufferState,
   RecoveryState, RereadOutcome, RereadState, Rendition, RenditionRoute, RestoredRead, SoftwareCause,
 } from './decode-pipeline';
+export { contiguousAudioEnd, FOLLOW_HOLD_MS, FollowerHoldTracker } from './follower-audio';
+export type { AudioChunkSpan, FollowerHoldOutcome } from './follower-audio';

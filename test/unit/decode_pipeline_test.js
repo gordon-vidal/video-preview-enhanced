@@ -6,7 +6,7 @@ const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { createDom } = require('../host/fake-dom');
 const { runTeardownContract } = require('../lib/teardown');
-const { DecodePipeline, EpochTracker, REBUFFER_MAX_MS, REBUFFER_S } = require('../../media/dist/engine-core');
+const { DecodePipeline, EpochTracker, FollowerHoldTracker, contiguousAudioEnd, REBUFFER_MAX_MS, REBUFFER_S } = require('../../media/dist/engine-core');
 
 /** A TimerClock whose timers run only on run(). */
 function fakeClock() {
@@ -291,6 +291,57 @@ async function test(name, fn) { await fn(); n++; console.log(`ok - ${name}`); }
       },
     }));
     assert.equal(ran.length, 4);
+  });
+
+  await test('overlapping or superseded flush returns stale', () => {
+    const { pipe } = make();
+    const first = pipe.beginFlush();
+    const second = pipe.beginFlush();
+    assert.equal(pipe.flushed(first), 'stale', 'older flush token does not resolve as eof');
+    assert.equal(pipe.flushed(second), 'eof');
+    const third = pipe.beginFlush();
+    pipe.restart();
+    assert.equal(pipe.flushed(third), 'stale', 'restart supersedes an active flush in the same presentation');
+  });
+
+  await test('videoMode(false) preserves eof and flushing read states', () => {
+    const { pipe } = make();
+    pipe.switchToSoftware();
+    pipe.restoreRead('eof');
+    assert.equal(pipe.videoMode(false, 'unsupported'), false);
+    assert.ok(pipe.eof, 'failed open-GOP switch does not reopen reads past eof');
+  });
+
+  await test('second beginReread in the same gen preserves eofHeld', () => {
+    const { pipe } = make();
+    const gen = pipe.beginReread();
+    const flush = pipe.beginFlush();
+    assert.equal(pipe.flushed(flush), 'held');
+    assert.equal(pipe.beginReread(), gen);
+    assert.equal(pipe.rereadDone(gen, false), 'eof', 'held EOF survives a second same-gen reread');
+  });
+
+  await test('disposing EpochTracker directly disposes the pipeline without split-brain', () => {
+    const { epochs, pipe } = make();
+    epochs.dispose();
+    assert.ok(pipe.disposed && !pipe.canRead);
+    assert.equal(pipe.request(), false);
+  });
+
+  await test('FollowerHoldTracker holds on standstill, resumes on motion, and ignores short backward wraps', () => {
+    const t = new FollowerHoldTracker(120);
+    assert.equal(t.step(true, 1.0, 0), 'flowing');
+    assert.equal(t.step(true, 1.0, 100), 'flowing');
+    assert.equal(t.step(true, 1.0, 120), 'hold');
+    assert.equal(t.step(true, 1.0, 200), 'held');
+    assert.equal(t.step(true, 1.05, 220), 'resume');
+    assert.equal(t.step(true, 0.75, 240), 'flowing', 'short backward wrap resets without holding');
+    assert.equal(t.step(false, 0.75, 500), 'flowing');
+  });
+
+  await test('contiguousAudioEnd walks contiguous chunks and stops at gaps', () => {
+    assert.equal(contiguousAudioEnd(1.3, [{ t: 1, dur: 1 }, { t: 2, dur: 1 }, { t: 5, dur: 1 }]), 3);
+    assert.equal(contiguousAudioEnd(1.3, []), 1.3);
   });
 
   finish(`${n} decode pipeline tests passed`);

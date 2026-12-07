@@ -11,7 +11,7 @@ const { memFor, pictureArea, startupTimeline, mark } = VpeDecoderBoot;
 
 // eslint-disable-next-line no-unused-vars
 function createEngine(env) {
-  const { DecodePipeline, EpochTracker, FrameStore, FrameStream, PlayingTail, RendererVideoSink, frameBytes, resolveFrameBudget } = VpeEngine;
+  const { DecodePipeline, EpochTracker, FollowerHoldTracker, FrameStore, FrameStream, PlayingTail, RendererVideoSink, contiguousAudioEnd, frameBytes, resolveFrameBudget } = VpeEngine;
   // The host belongs to whoever made it: a player closes only what it opened.
   const { host, canvas, log, showMessage, getState, setMuteUi, toast } = env;
   /** @type {any} */
@@ -77,7 +77,6 @@ function createEngine(env) {
   const TAIL_GPU_FRAMES = 3;
   const PAUSED_AHEAD_S = 1.0;
   const REMOTE_AHEAD_S = 3.25;
-  const FOLLOW_HOLD_MS = 120;
   // Each wheel notch was a seek (a new ffmpeg process with native decoding).
   const STEP_SEEK_MS = 80;
   // Remote: every seek resends the target's GOP over the link, slower than STEP_SEEK_MS at a few Mbit/s.
@@ -212,6 +211,7 @@ function createEngine(env) {
           if (this.info && this.info.video && Number.isFinite(m.width) && Number.isFinite(m.height)) {
             Object.assign(this.info.video, { width: m.width, height: m.height });
             this.updateNativeSize();
+            this.noteRendition();
             env.onMeta(this);
           }
           break;
@@ -220,6 +220,7 @@ function createEngine(env) {
             this.info.transcode = m.transcode;
             if (m.transcode.lossy !== undefined) this.nativeLossy = !!m.transcode.lossy;
             if (this.packetCache && m.transcode.lossy !== undefined) this.packetCache.setOrder(packetOrder(m.transcode));
+            this.noteRendition();
             env.onMeta(this);
           }
           break;
@@ -1201,7 +1202,7 @@ function createEngine(env) {
       }
       // A new presentation, not a new request: Compare's followers resync on it (the worker is idle at EOF).
       this.epochs().nextPresentation();
-      this.follow = null;
+      this.followerHold?.reset();
       this.shownStale = true;
       this.queue = cache.video.slice();
       this.stopAudio();
@@ -1322,7 +1323,7 @@ function createEngine(env) {
     get vReread() { return this.pipeline().rereading ? this.gen : undefined; }
 
     noteRendition() {
-      if (this.vmode === undefined || this.disposed) return;
+      if (this.vmode === undefined || this.vmode === 'none' || this.disposed) return;
       const v = (this.info && this.info.video) || {};
       const route = this.remoteStream ? 'remote' : this.cfg?.native ? 'native' : this.vmode === 'webcodecs' ? 'webcodecs' : 'wasm';
       this.pipeline().setRendition({ width: v.width || this.meta?.width || 0, height: v.height || this.meta?.height || 0, lossy: !!this.nativeLossy, route });
@@ -1518,7 +1519,7 @@ function createEngine(env) {
       if (clockFn === this.followerClock) return;
       const time = this.playing ? this.now() : this.pauseT;
       this.followerClock = clockFn;
-      this.follow = null;
+      this.followerHold?.reset();
       if (clockFn) {
         this.loopCache = null;
         this.catchUpPolicy.clearBehind();
@@ -1532,15 +1533,11 @@ function createEngine(env) {
     // can read the same for a few frames), it stops; when the leader goes on it starts again from there.
     /** @param {number} now @returns {boolean} held */
     followLeader(now) {
-      const at = performance.now();
-      const f = this.follow;
-      if (!this.playing || !f || now > f.t + 1e-6 || now < f.t - 0.02) {
-        if (f && f.held && this.playing) this.anchor(now, 'source');
-        this.follow = this.playing ? { t: now, since: at, held: false } : null;
-        return false;
-      }
-      if (!f.held && at - f.since >= FOLLOW_HOLD_MS) { f.held = true; this.holdAt(now); }
-      return f.held;
+      const tracker = this.followerHold || (this.followerHold = new FollowerHoldTracker());
+      const out = tracker.step(this.playing, now, performance.now());
+      if (out === 'resume') this.anchor(now, 'source');
+      if (out === 'hold') this.holdAt(now);
+      return out === 'hold' || out === 'held';
     }
 
     /** @param {number} mediaTime */
@@ -1945,7 +1942,7 @@ function createEngine(env) {
       if (!this.fast) this.fastUsed = false;
       this.nonRefUsed = !!this.nonRef;
       this.epochs().beginRequest();
-      this.follow = null;
+      this.followerHold?.reset();
       this.loopCache = null;
       this.remoteWindow = null;
       this.remoteFragment = null;
@@ -2317,7 +2314,7 @@ function createEngine(env) {
       this.skipping = true;
       this.cancelSharp();
       this.epochs().beginRequest();
-      this.follow = null;
+      this.followerHold?.reset();
       this.loopCache = null;
       this.resetRate();
       this.readVT = undefined;
@@ -2697,16 +2694,8 @@ function createEngine(env) {
       if ((this.wantsAudio !== false) === on) return;
       this.wantsAudio = on;
       if (!this.cfg.native || !this.worker) return;
-      let t = this.now();
-      if (on && Number.isFinite(t) && this.audio?.length) {
-        let end = t;
-        for (const c of this.audio) {
-          if (c.t + c.dur <= end) continue;
-          if (c.t > end + 0.05) break;
-          end = c.t + c.dur;
-        }
-        t = end;
-      }
+      const now = this.now();
+      const t = on && this.audio?.length ? contiguousAudioEnd(now, this.audio) : now;
       this.worker.postMessage({ type: 'wantsAudio', on, ...(Number.isFinite(t) ? { t } : {}) });
       if (on) this.pump();
     }
