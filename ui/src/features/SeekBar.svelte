@@ -14,6 +14,8 @@
     label?: string;
     /** Paints the picture at `seconds` into the hover preview; false when it has none. */
     preview?: (target: HTMLCanvasElement, seconds: number) => boolean;
+    /** The preview closed (pointer out, a scrub, a menu, unmount): a paint still due must not land. */
+    leavePreview?: (immediate: boolean) => void;
   }
 
   type PinEnd = 'a' | 'b';
@@ -24,7 +26,7 @@
     readonly seconds: number;
   }
 
-  let { session, clock, label = 'Seek', preview }: Props = $props();
+  let { session, clock, label = 'Seek', preview, leavePreview }: Props = $props();
 
   const PAGE_SECONDS = 10;
   const keepSeekKeys = keepKeysLocal([...ARROW_KEYS, ...EDGE_KEYS, ...PAGE_KEYS, ' ', 'Enter']);
@@ -190,10 +192,14 @@
 
   $effect(() => () => endPinDrag());
 
+  // Re-runs on every hover move; the engine may paint later, into the same canvas.
   const paintThumb: Attachment<HTMLCanvasElement> = (canvas) => {
     const at = hover?.seconds;
     if (at !== undefined && preview) canvas.toggleAttribute('data-painted', preview(canvas, at));
   };
+
+  // Reads nothing reactive: it ends only with the canvas, never between two hover moves.
+  const leaveThumb: Attachment<HTMLCanvasElement> = () => () => leavePreview?.(false);
 
   function release(event: PointerEvent): void {
     if (event.pointerId !== pointerId) return;
@@ -273,7 +279,7 @@
             class="relative flex h-[64px] w-[114px] items-end justify-between overflow-hidden rounded-[4px] border border-bd-subtle bg-bg px-1.5 py-1"
           >
             {#if preview}
-              <canvas data-seek-thumbnail width="228" height="128" class="absolute inset-0 block size-full" {@attach paintThumb}></canvas>
+              <canvas data-seek-thumbnail width="228" height="128" class="absolute inset-0 block size-full!" {@attach paintThumb} {@attach leaveThumb}></canvas>
             {:else}
               <span class="font-mono text-[9px] text-dim">preview</span>
             {/if}

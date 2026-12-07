@@ -25,7 +25,7 @@ function heldReader() {
 const PIXELS = Object.freeze({ width: 2, height: 1, data: new Uint8ClampedArray(8) });
 
 /** Surfaces over a tile list and decoders the test changes. */
-function surfacesOver(tiles, reader = heldReader()) {
+function surfacesOver(tiles, reader = heldReader(), preview = null) {
   const scope = new AbortController();
   const state = { tiles: [...tiles], decoders: new Map(tiles.map((id) => [id, { id }])) };
   const surfaces = new U.ClipSurfaces({
@@ -34,6 +34,7 @@ function surfacesOver(tiles, reader = heldReader()) {
     tiles: () => state.tiles,
     feed: new U.PlaybackClockFeed(),
     reader,
+    preview,
   }, scope.signal);
   return { surfaces, state, scope, reader };
 }
@@ -230,4 +231,36 @@ test('the page: the clock of a one-frame clip has one frame, and shows frame 0',
     const c = spy.contexts[0].surfaces.clock.peek();
     assert.deepEqual({ frames: c.frames, frame: c.frame, duration: c.duration }, { frames: 1, frame: 0, duration: 1 / 25 });
   }, { uiApi: spy.api, cfg: { clips: [one] } });
+});
+
+test('the seek preview goes to the engine for a clip shown, and nowhere once the mount ended', () => {
+  const calls = [];
+  const preview = {
+    show: (clipId, seconds, target) => { calls.push(['show', clipId, seconds, target]); return true; },
+    leave: (immediate) => { calls.push(['leave', immediate]); },
+  };
+  const { surfaces, state, scope } = surfacesOver(['A'], heldReader(), preview);
+  const canvas = { width: 228, height: 128 };
+  assert.equal(surfaces.drawPreview(canvas, 'A', -1), true);
+  assert.deepEqual(calls, [['show', 'A', 0, canvas]], 'a time before the start is the first frame');
+  assert.equal(surfaces.drawPreview(canvas, 'B', 1), false, 'a clip not shown');
+  assert.equal(surfaces.drawPreview(canvas, 'A', Infinity), false);
+  surfaces.leavePreview(false);
+  assert.deepEqual(calls.at(-1), ['leave', false]);
+  state.tiles = [];
+  assert.equal(surfaces.drawPreview(canvas, 'A', 1), false, 'the clip left');
+  state.tiles = ['A'];
+  scope.abort();
+  const n = calls.length;
+  assert.equal(surfaces.drawPreview(canvas, 'A', 1), false);
+  surfaces.leavePreview(true);
+  assert.equal(calls.length, n, 'nothing reaches the engine after the mount ended');
+});
+
+test('without engine thumbnails there is no seek preview', () => {
+  const { surfaces } = surfacesOver(['A']);
+  assert.equal(surfaces.drawPreview({ width: 1, height: 1 }, 'A', 1), false);
+  assert.doesNotThrow(() => surfaces.leavePreview(true));
+  const none = surfacesOver(['A'], heldReader(), { show: () => false, leave: () => {} }).surfaces;
+  assert.equal(none.drawPreview({ width: 1, height: 1 }, 'A', 1), false, 'an engine without thumbnails says so');
 });

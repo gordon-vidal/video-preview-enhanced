@@ -33,6 +33,7 @@ export { default as PlayerShell } from './features/PlayerShell.svelte';
 export { createSvelteMount, mountSvelte } from './mount';
 export type { SvelteMountOptions } from './mount';
 export type { FolderRailSource } from './lib/folder';
+export type { PageNoticeSource } from './lib/notices';
 export type { SubtitleControls } from './lib/subtitles';
 export { fromSignal } from './lib/signal.svelte';
 export type { SignalReader } from './lib/signal.svelte';

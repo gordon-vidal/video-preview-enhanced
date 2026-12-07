@@ -46,10 +46,13 @@
     floating?: boolean;
     /** Paints the picture at `seconds` into the seek preview; false when it has none. */
     preview?: (target: HTMLCanvasElement, seconds: number) => boolean;
+    /** The seek preview closed: a paint still due is dropped. */
+    leavePreview?: (immediate: boolean) => void;
   }
 
   let {
     session, clock, onToggleSidebar, sidebarOpen = false, onOpenTool, transcodeLabel = null, onOpenTranscode, tracks, onFeedback, floating = false, preview,
+    leavePreview,
   }: Props = $props();
 
   const RATES = [0.5, 1, 1.5, 2] as const;
@@ -246,7 +249,7 @@
       : 'border-t border-divider bg-(--vpe-widget-bg,var(--vpe-bg))',
   ]}
 >
-  <SeekBar {session} {clock} {preview} />
+  <SeekBar {session} {clock} {preview} {leavePreview} />
   <div data-bar-row {@attach observeRow} class="flex h-[30px] min-w-0 items-center gap-1">
     {#if onToggleSidebar}
       <IconButton label={sidebarOpen ? 'Hide sidebar' : 'Show tools & folder'} pressed={sidebarOpen}

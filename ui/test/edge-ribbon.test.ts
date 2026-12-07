@@ -38,11 +38,13 @@ describe('Sidebar edge ribbon', () => {
       const chevron = open.querySelector('svg')!.getBoundingClientRect();
       expect(chevron.width).toBeCloseTo(18, 0);
       const style = getComputedStyle(open);
-      expect(style.borderTopLeftRadius).toBe('0px');
-      expect(style.borderTopRightRadius).toMatch(/%/);
-      expect(style.borderBottomRightRadius).toMatch(/%/);
+      expect(open.dataset['ribbonSide']).toBe('right');
+      expect(style.borderTopRightRadius).toBe('0px');
+      expect(style.borderTopLeftRadius).toMatch(/%/);
+      expect(style.borderBottomLeftRadius).toMatch(/%/);
+      expect(style.borderRightWidth).toBe('0px');
       const mainBox = main.getBoundingClientRect();
-      expect(box.left).toBeCloseTo(mainBox.left, 0);
+      expect(box.right).toBeCloseTo(mainBox.right, 0);
       expect(box.top + box.height / 2).toBeCloseTo(mainBox.top + mainBox.height / 2, 0);
       const glyph = open.querySelector('svg')!.getBoundingClientRect();
       expect(glyph.left).toBeGreaterThanOrEqual(box.left - 0.5);
@@ -55,24 +57,27 @@ describe('Sidebar edge ribbon', () => {
     }
   });
 
-  it('hides while idle, dims on activity and highlights near the left edge; focus still reveals it', async () => {
+  it('hides while idle, dims on activity and highlights near the right edge; focus still reveals it', async () => {
     const { shell, ribbon } = await mountShell();
     const open = ribbon('open')!;
     expect(open.dataset['ribbonState']).toBe('hidden');
     expect(getComputedStyle(open).pointerEvents).toBe('none');
     const box = shell.getBoundingClientRect();
-    move(shell, box.left + 400, box.top + 200);
+    move(shell, box.right - 400, box.top + 200);
     await tick();
     expect(open.dataset['ribbonState']).toBe('dim');
     expect(getComputedStyle(open).pointerEvents).toBe('auto');
     await new Promise((resolve) => setTimeout(resolve, 260));
     expect(Number(getComputedStyle(open).opacity)).toBeCloseTo(0.8, 1);
-    move(shell, box.left + 170, box.top + 200);
+    move(shell, box.left + 20, box.top + 200);
+    await tick();
+    expect(open.dataset['ribbonState'], 'the far edge is not near').toBe('dim');
+    move(shell, box.right - 170, box.top + 200);
     await tick();
     expect(open.dataset['ribbonState']).toBe('near');
     await new Promise((resolve) => setTimeout(resolve, 260));
     expect(getComputedStyle(open).opacity).toBe('1');
-    move(shell, box.left + 20, box.top + 200);
+    move(shell, box.right - 20, box.top + 200);
     await tick();
     expect(open.dataset['ribbonState']).toBe('near');
     shell.dispatchEvent(new PointerEvent('pointerleave', { bubbles: false }));
@@ -91,7 +96,7 @@ describe('Sidebar edge ribbon', () => {
   it('opens the sidebar and the collapse ribbon sits at the exact same height and centre', async () => {
     const { session, shell, ribbon } = await mountShell();
     const box = shell.getBoundingClientRect();
-    move(shell, box.left + 20, box.top + 200);
+    move(shell, box.right - 20, box.top + 200);
     await tick();
     const closed = ribbon('open')!.getBoundingClientRect();
     ribbon('open')!.click();
@@ -103,8 +108,45 @@ describe('Sidebar edge ribbon', () => {
     const opened = collapse.getBoundingClientRect();
     expect(opened.top).toBeCloseTo(closed.top, 0);
     expect(opened.height).toBeCloseTo(closed.height, 0);
-    expect(Math.abs(opened.left - rail.right)).toBeLessThanOrEqual(1);
+    expect(Math.abs(opened.right - rail.left)).toBeLessThanOrEqual(1);
+    expect(collapse.dataset['ribbonSide']).toBe('right');
     collapse.click();
+    expect(session.commands).toEqual([{ type: 'toggleRail' }, { type: 'toggleRail' }]);
+  });
+
+  it('docks on the right by default, pushing the stage, and moves to the left edge on request', async () => {
+    const { session, shell, main, ribbon, screen } = await mountShell();
+    const box = shell.getBoundingClientRect();
+    move(shell, box.right - 20, box.top + 200);
+    await tick();
+    ribbon('open')!.click();
+    await tick();
+    const rail = () => document.querySelector<HTMLElement>('[data-folder-rail]')!;
+    expect(rail().dataset['railSide']).toBe('right');
+    expect(rail().hasAttribute('data-overlay')).toBe(false);
+    expect(rail().getBoundingClientRect().left).toBeCloseTo(main.getBoundingClientRect().right, 0);
+    expect(getComputedStyle(rail()).borderLeftWidth).toBe('1px');
+
+    await screen.getByRole('button', { name: 'Move sidebar to the left' }).click();
+    await tick();
+    expect(rail().dataset['railSide']).toBe('left');
+    expect(rail().getBoundingClientRect().right).toBeCloseTo(main.getBoundingClientRect().left, 0);
+    expect(getComputedStyle(rail()).borderRightWidth).toBe('1px');
+    const collapse = ribbon('close')!;
+    expect(collapse.dataset['ribbonSide']).toBe('left');
+    expect(Math.abs(collapse.getBoundingClientRect().left - rail().getBoundingClientRect().right)).toBeLessThanOrEqual(1);
+    collapse.click();
+    await tick();
+
+    const open = ribbon('open')!;
+    move(shell, box.left + 20, box.top + 200);
+    await tick();
+    expect(open.dataset['ribbonSide']).toBe('left');
+    expect(open.dataset['ribbonState']).toBe('near');
+    expect(open.getBoundingClientRect().left).toBeCloseTo(main.getBoundingClientRect().left, 0);
+    const style = getComputedStyle(open);
+    expect(style.borderTopLeftRadius).toBe('0px');
+    expect(style.borderTopRightRadius).toMatch(/%/);
     expect(session.commands).toEqual([{ type: 'toggleRail' }, { type: 'toggleRail' }]);
   });
 });

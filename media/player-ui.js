@@ -2555,7 +2555,7 @@
       rail,
       svelteSources: (/** @type {{ audio?: import('./session/HostPorts').AudioTrackSource | null }} */ lend = {}) => {
         const ported = svelteSources(lend.audio || null);
-        return { folder: rail ? rail.rail : null, subtitles: subsSettings, ...ported };
+        return { folder: rail ? rail.rail : null, notices, subtitles: subsSettings, ...ported };
       },
       controls,
       ctxMenu,

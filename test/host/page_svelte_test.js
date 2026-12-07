@@ -209,3 +209,96 @@ test('Inspect rows follow the inspection keys; Quick Actions run the view\'s fra
     assert.equal(posted.filter((m) => m.type === 'copyLink').length, 1);
   }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api } });
 });
+
+test('theater fullscreen: the host\'s confirm shows in the Svelte banner, its buttons answer the host, and it closes', () => {
+  const svelte = fakeSvelteUi([]);
+  withPage(({ send, posted }) => {
+    send({ type: 'open' });
+    const { notices } = svelte.mounts[0].options;
+    assert.equal(notices.current.value, null);
+    const answers = () => sentOf(posted, 'fullscreenAnswer');
+    send({ type: 'fullscreenConfirm', pending: true });
+    const shown = notices.current.value;
+    assert.equal(shown.kind, 'fullscreen');
+    assert.match(shown.text, /^Theater hides tabs/);
+    assert.deepEqual([shown.action.label, shown.settings.label], ['Enter fullscreen', 'Once']);
+    notices.press(shown.action);
+    assert.deepEqual(answers(), [{ type: 'fullscreenAnswer', answer: 'remember' }]);
+    assert.equal(notices.current.value, null, 'the pressed notice closes');
+    send({ type: 'fullscreenConfirm', pending: true });
+    notices.press(notices.current.value.settings);
+    assert.deepEqual(answers().at(-1), { type: 'fullscreenAnswer', answer: 'once' });
+    send({ type: 'fullscreenConfirm', pending: true });
+    assert.equal(notices.closeByUser(), true);
+    assert.deepEqual(answers().at(-1), { type: 'fullscreenAnswer', answer: 'cancel' }, '× says no');
+    send({ type: 'fullscreenConfirm', pending: true });
+    send({ type: 'fullscreenConfirm', pending: false });
+    assert.equal(notices.current.value, null, 'the host took the question back');
+    assert.equal(answers().length, 3);
+  }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api } });
+});
+
+test('the session opening the sidebar opens the folder rail, which then asks the host for its listing', () => {
+  const svelte = fakeSvelteUi([]);
+  withPage(({ app, send, posted }) => {
+    send({ type: 'open' });
+    const { folder } = svelte.mounts[0].options;
+    const openClose = () => posted.filter((m) => m.type === 'rail' && (m.op === 'open' || m.op === 'close')).map((m) => m.op);
+    assert.equal(folder.view.value.open, false);
+    app.playerSession.execute({ type: 'toggleRail' });
+    assert.equal(folder.view.value.open, true);
+    assert.deepEqual(openClose(), ['open']);
+    app.playerSession.execute({ type: 'toggleRail' });
+    assert.equal(folder.view.value.open, false);
+    assert.deepEqual(openClose(), ['open', 'close']);
+  }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api } });
+});
+
+test('the rail stops following the session as the Svelte mount ends, while the session still lives', () => {
+  const seen = [];
+  const api = {
+    createSvelteMount: (options) => (ctx) => ({
+      dispose: () => {
+        ctx.session.execute({ type: 'toggleRail' });
+        seen.push([ctx.session.chrome.value.rail.open, options.folder.view.value.open]);
+      },
+    }),
+    ownsPlayerKey: () => false,
+  };
+  withPage(({ app, send }) => {
+    send({ type: 'open' });
+    app.dispose();
+  }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: api } });
+  assert.deepEqual(seen, [[true, false]], 'the session opened its sidebar; the rail no longer heard it');
+});
+
+/** A stub decoder with media/engine.js's hover thumbnails: it answers when the test says. */
+function thumbPlayer(clip, host, hooks) {
+  const p = stubPlayer(clip, host, hooks);
+  Object.assign(p, {
+    asked: [], left: [],
+    thumbnail(seconds, give) { p.asked.push({ seconds, give }); return true; },
+    thumbnailLeave(immediate) { p.left.push(immediate); },
+  });
+  return p;
+}
+
+test('the seek preview asks the clock clip\'s decoder for its thumbnail and drops it once the preview closed', () => {
+  const svelte = fakeSvelteUi([]);
+  withPage(({ send, made, doc }) => {
+    send({ type: 'open' });
+    const { surfaces } = svelte.mounts[0].ctx;
+    const p = made[0];
+    const canvas = doc.createElement('canvas');
+    assert.equal(surfaces.drawPreview(canvas, 'A', 2), true);
+    assert.deepEqual(p.asked.map((a) => a.seconds), [2]);
+    assert.equal(surfaces.drawPreview(canvas, 'nope', 2), false, 'a clip not shown has no preview');
+    assert.equal(surfaces.drawPreview(canvas, 'A', Number.NaN), false);
+    surfaces.leavePreview(true);
+    assert.deepEqual(p.left, [true]);
+    let painted = false;
+    canvas.getContext = () => { painted = true; return null; };
+    p.asked[0].give({ close() {} });
+    assert.equal(painted, false, 'a picture decoded after the preview closed never lands');
+  }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api }, createPlayer: thumbPlayer });
+});

@@ -8,9 +8,9 @@ import { fakeFolder, row, type FakeFolder } from './fixtures/fakeFolder';
 import { fakeSession } from './fixtures/fakeSession';
 import { bindPlayerKeys, type KeyRouting } from './fixtures/keyRouting';
 
-async function mountRail(folderRail = true, folder: FakeFolder = fakeFolder()) {
+async function mountRail(folderRail = true, folder: FakeFolder = fakeFolder(), side: 'left' | 'right' = 'left') {
   const session = fakeSession({ folderRail });
-  const screen = await render(FolderRail, { session, folder });
+  const screen = await render(FolderRail, { session, folder, side });
   return { session, folder, screen };
 }
 
@@ -377,32 +377,149 @@ describe('FolderRail list keys', () => {
   });
 });
 
-describe('FolderRail narrow overlay', () => {
-  it('floats by default, can dock inside a wide parent, and auto-floats again when narrow', async () => {
+describe('FolderRail side and dock', () => {
+  it('docks on the right by default, can float over the video, and auto-floats again when narrow', async () => {
     const { screen } = await mountSidebar();
     const rail = screen.container.querySelector<HTMLElement>('[data-folder-rail]')!;
+    screen.container.style.position = 'relative';
     screen.container.style.width = '900px';
+    expect(rail.dataset['railSide']).toBe('right');
+    await expect.poll(() => rail.hasAttribute('data-overlay')).toBe(false);
+    expect(getComputedStyle(rail).position).toBe('relative');
+    expect(getComputedStyle(rail).order).not.toBe('0');
+    expect(getComputedStyle(rail).borderLeftWidth).toBe('1px');
+    expect(getComputedStyle(rail).borderRightWidth).toBe('0px');
+    await screen.getByRole('button', { name: 'Float sidebar over video' }).click();
     await expect.poll(() => rail.hasAttribute('data-overlay')).toBe(true);
     expect(getComputedStyle(rail).position).toBe('absolute');
     expect(getComputedStyle(rail).zIndex).toBe('15');
+    const parent = rail.parentElement!.getBoundingClientRect();
+    expect(rail.getBoundingClientRect().right).toBeCloseTo(parent.right, 0);
     await screen.getByRole('button', { name: 'Dock sidebar' }).click();
     await expect.poll(() => rail.hasAttribute('data-overlay')).toBe(false);
-    expect(getComputedStyle(rail).position).toBe('relative');
     screen.container.style.width = '500px';
     await expect.poll(() => rail.hasAttribute('data-overlay')).toBe(true);
     expect(getComputedStyle(rail).position).toBe('absolute');
   });
 
-  it('lets the user toggle between Float (overlay) and Dock (push) when wide', async () => {
+  it('moves between the right and the left edge, mirroring its border, overlay edge and resize handle', async () => {
     const { screen } = await mountSidebar();
     const rail = screen.container.querySelector<HTMLElement>('[data-folder-rail]')!;
+    screen.container.style.position = 'relative';
     screen.container.style.width = '900px';
-    await expect.poll(() => rail.hasAttribute('data-overlay')).toBe(true);
-    await screen.getByRole('button', { name: 'Dock sidebar' }).click();
-    await expect.poll(() => rail.hasAttribute('data-overlay')).toBe(false);
-    expect(getComputedStyle(rail).position).toBe('relative');
+    const handle = () => screen.container.querySelector<HTMLElement>('[data-rail-resize]')!.getBoundingClientRect();
+    expect(Math.abs(handle().left + 3 - rail.getBoundingClientRect().left)).toBeLessThanOrEqual(1);
+    await screen.getByRole('button', { name: 'Move sidebar to the left' }).click();
+    await expect.poll(() => rail.dataset['railSide']).toBe('left');
+    expect(getComputedStyle(rail).borderRightWidth).toBe('1px');
+    expect(getComputedStyle(rail).borderLeftWidth).toBe('0px');
+    expect(Math.abs(handle().right - 3 - rail.getBoundingClientRect().right)).toBeLessThanOrEqual(1);
     await screen.getByRole('button', { name: 'Float sidebar over video' }).click();
     await expect.poll(() => rail.hasAttribute('data-overlay')).toBe(true);
-    expect(getComputedStyle(rail).position).toBe('absolute');
+    expect(rail.getBoundingClientRect().left).toBeCloseTo(rail.parentElement!.getBoundingClientRect().left, 0);
+    await screen.getByRole('button', { name: 'Move sidebar to the right' }).click();
+    await expect.poll(() => rail.dataset['railSide']).toBe('right');
+    expect(rail.getBoundingClientRect().right).toBeCloseTo(rail.parentElement!.getBoundingClientRect().right, 0);
+  });
+
+  it('resizes a right-side rail from its left edge: dragging left and ArrowLeft widen it', async () => {
+    const { session, screen } = await mountRail(true, fakeFolder(), 'right');
+    const rail = screen.container.querySelector<HTMLElement>('[data-folder-rail]')!;
+    const handle = screen.getByRole('separator', { name: 'Folder width' }).element() as HTMLElement;
+    const right = rail.getBoundingClientRect().right;
+    const pointer = (type: string, x: number): void => {
+      handle.dispatchEvent(new PointerEvent(type, {
+        clientX: right - x, clientY: 50, button: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true,
+        bubbles: true, cancelable: true,
+      }));
+    };
+    pointer('pointerdown', 240);
+    pointer('pointermove', 300);
+    pointer('pointerup', 300);
+    handle.focus();
+    await userEvent.keyboard('{ArrowLeft}{ArrowRight}');
+    expect(session.commands).toEqual<SessionCommand[]>([
+      { type: 'setRailWidth', width: 240 },
+      { type: 'setRailWidth', width: 300 },
+      { type: 'setRailWidth', width: 316 },
+      { type: 'setRailWidth', width: 300 },
+    ]);
+  });
+});
+
+describe('FolderRail hover card and visible rows', () => {
+  const pointer = (el: Element, type: 'pointerenter' | 'pointerleave'): void => {
+    el.dispatchEvent(new PointerEvent(type, { pointerType: 'mouse', pointerId: 1 }));
+  };
+
+  it('asks for the hovered row and shows its card beside the rail, until the pointer leaves', async () => {
+    const { folder, screen } = await mountRail(true, fakeFolder(), 'right');
+    screen.container.style.width = '900px';
+    const rail = screen.container.querySelector<HTMLElement>('[data-folder-rail]')!;
+    const v2 = screen.container.querySelector<HTMLElement>('[data-row="v2"]')!;
+    pointer(v2, 'pointerenter');
+    await tick();
+    expect(folder.hovers).toEqual(['v2']);
+    const card = screen.container.querySelector<HTMLElement>('[role="tooltip"]')!;
+    expect([...card.querySelectorAll('span')].map((x) => x.textContent)).toEqual(['city.mkv', '0:10 · 1920×1080', 'h264 · 24 fps']);
+    const cardBox = card.getBoundingClientRect();
+    expect(cardBox.right).toBeLessThanOrEqual(rail.getBoundingClientRect().left);
+    expect(cardBox.top).toBeGreaterThanOrEqual(rail.getBoundingClientRect().top);
+    expect(Math.abs(cardBox.top - v2.getBoundingClientRect().top)).toBeLessThanOrEqual(8);
+    expect(card.classList.contains('vpe-card')).toBe(true);
+    pointer(v2, 'pointerleave');
+    await tick();
+    expect(folder.hovers).toEqual(['v2', null]);
+    expect(screen.container.querySelector('[role="tooltip"]')).toBeNull();
+  });
+
+  it('places the card right of a left-side rail and shows none for a folder row', async () => {
+    const { folder, screen } = await mountRail(true, fakeFolder(), 'left');
+    const rail = screen.container.querySelector<HTMLElement>('[data-folder-rail]')!;
+    pointer(screen.container.querySelector('[data-row="up"]')!, 'pointerenter');
+    await tick();
+    expect(screen.container.querySelector('[role="tooltip"]')).toBeNull();
+    pointer(screen.container.querySelector('[data-row="up"]')!, 'pointerleave');
+    pointer(screen.container.querySelector('[data-row="v1"]')!, 'pointerenter');
+    await tick();
+    const card = screen.container.querySelector<HTMLElement>('[role="tooltip"]')!;
+    expect(card.getBoundingClientRect().left).toBeGreaterThanOrEqual(rail.getBoundingClientRect().right);
+    expect(folder.hovers).toEqual(['up', null, 'v1']);
+  });
+
+  it('ends a hover the pointer never left: when the rail closes and when it unmounts', async () => {
+    const { session, folder, screen } = await mountRail();
+    pointer(screen.container.querySelector('[data-row="v2"]')!, 'pointerenter');
+    await tick();
+    session.execute({ type: 'toggleRail' });
+    await tick();
+    expect(folder.hovers).toEqual(['v2', null]);
+    session.execute({ type: 'toggleRail' });
+    await tick();
+    pointer(screen.container.querySelector('[data-row="v1"]')!, 'pointerenter');
+    await tick();
+    screen.unmount();
+    expect(folder.hovers).toEqual(['v2', null, 'v1', null]);
+  });
+
+  it('reports the rows on screen when shown and again shortly after a scroll, and stops at unmount', async () => {
+    const many = Array.from({ length: 80 }, (_, i) => row(`v${i}`, `clip-${String(i).padStart(2, '0')}.mp4`));
+    const { folder, screen } = await mountRail(true, fakeFolder(many));
+    await tick();
+    const list = screen.getByRole('listbox', { name: 'Files' }).element() as HTMLElement;
+    expect(folder.visible[0]?.[0]).toBe(0);
+    await expect.poll(() => folder.visible.at(-1)).toEqual([0, Math.ceil(list.clientHeight / 25 + 1) * 25]);
+    expect(list.scrollHeight).toBeGreaterThan(list.clientHeight + 500);
+    const before = folder.visible.length;
+    list.scrollTop = 500;
+    list.dispatchEvent(new Event('scroll'));
+    list.dispatchEvent(new Event('scroll'));
+    await expect.poll(() => folder.visible.length).toBe(before + 1);
+    expect(folder.visible.at(-1)![0]).toBe(500);
+    screen.unmount();
+    const after = folder.visible.length;
+    list.dispatchEvent(new Event('scroll'));
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    expect(folder.visible.length).toBe(after);
   });
 });

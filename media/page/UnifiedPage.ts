@@ -9,7 +9,7 @@ import type { VsCodeApi } from '../session/VsCodeWebviewPort';
 import { MountLifetime } from '../ui/ViewShell';
 import type { PlaybackClockSnapshot } from '../ui/view-mount';
 import { ClipCatalog } from './ClipCatalog';
-import { CanvasPixelReader, ClipSurfaces, PlaybackClockFeed, type PixelReader } from './ClipSurfaces';
+import { CanvasPixelReader, ClipSurfaces, PlaybackClockFeed, type PixelReader, type PreviewPainter } from './ClipSurfaces';
 import { applySessionState, descriptorOf } from './clipSpecs';
 import { DecoderFactory } from './DecoderFactory';
 import { deliverToDecoder, isDecoderType, keyOf } from './decoderRoutes';
@@ -351,6 +351,7 @@ export class UnifiedPage implements UnifiedApp {
       tiles: () => (this.mounted ? this.tab().tiles : []),
       feed: this.feed,
       reader: env.pixelReader || new CanvasPixelReader(doc),
+      preview: this.previewPainter(),
     }, scope.signal);
     const handle = parts.UiApi.mountDesktop(legacy)({
       root: doc.body, session: this.playerSession, platform: svelte ? withoutTileReports(this.platform) : this.platform,
@@ -363,6 +364,19 @@ export class UnifiedPage implements UnifiedApp {
       this.undo.add(() => shell.dispose());
     }
     return handle;
+  }
+
+  private previewPainter(): PreviewPainter {
+    // Read at each call: the engine is a facade over the clip catalog's current adapter.
+    return {
+      show: (clipId, seconds, target) => {
+        const { engine } = this;
+        if (typeof engine.thumbnail !== 'function') return false;
+        engine.thumbnail(clipId, seconds, target, false);
+        return true;
+      },
+      leave: (immediate) => { this.engine.thumbnailLeave?.(immediate); },
+    };
   }
 
   private engineFacade(widgets: WidgetLookup): PageEngine {

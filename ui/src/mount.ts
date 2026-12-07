@@ -7,6 +7,7 @@ import type { QuickActionItem } from './features/QuickActions.svelte';
 import type { LifecycleError } from './features/LifecycleOverlay.svelte';
 import type { PageViewContext, PageViewHandle, PageViewMount } from './lib/clock';
 import type { FolderRailSource } from './lib/folder';
+import type { PageNoticeSource } from './lib/notices';
 import type { ShortcutJumps } from './lib/shortcuts';
 import type { SubtitleControls } from './lib/subtitles';
 import type { TrackControls } from './lib/tracks';
@@ -16,6 +17,8 @@ import { fromSignal } from './lib/signal.svelte';
 /** What the page lends the shell besides the PageViewContext: the folder's rows, subtitle look, a lifecycle error. */
 export interface SvelteMountOptions {
   readonly folder?: FolderRailSource;
+  /** The page's own notices (theater fullscreen, slow playback...); the session lists only its own. */
+  readonly notices?: PageNoticeSource;
   readonly subtitles?: SubtitleControls;
   readonly tracks?: TrackControls;
   readonly transcode?: TranscodeControls;

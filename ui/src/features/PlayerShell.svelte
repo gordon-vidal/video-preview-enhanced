@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { ClipSurfacePort } from '../lib/clock';
-  import type { ClipId } from '../lib/session';
-  import type { FolderRailSource } from '../lib/folder';
+  import type { FolderRailSource, RailSide } from '../lib/folder';
+  import type { PageNoticeSource } from '../lib/notices';
   import type { IPagePlatform, ISessionController } from '../lib/session';
   import type { ShortcutJumps } from '../lib/shortcuts';
   import { fromSignal } from '../lib/signal.svelte';
@@ -21,16 +21,12 @@
   import Stage from './Stage.svelte';
   import Toast from './Toast.svelte';
 
-  /** A surface port that can also paint any moment of a clip, for the seek preview. */
-  interface FramePreviewPort {
-    drawPreview(target: HTMLCanvasElement, clipId: ClipId, seconds: number): boolean;
-  }
-
   interface Props {
     session: ISessionController;
-    surfaces: ClipSurfacePort & Partial<FramePreviewPort>;
+    surfaces: ClipSurfacePort;
     platform?: Pick<IPagePlatform, 'reportTileSize'>;
     folder?: FolderRailSource;
+    notices?: PageNoticeSource;
     subtitles?: SubtitleControls;
     tracks?: TrackControls;
     transcode?: TranscodeControls;
@@ -42,7 +38,7 @@
     extraTools?: readonly SidebarToolAction[];
   }
 
-  let { session, surfaces, platform, folder, subtitles, tracks, transcode, error = null, onAction, mac, jump, extraQuickActions, extraTools }: Props = $props();
+  let { session, surfaces, platform, folder, notices, subtitles, tracks, transcode, error = null, onAction, mac, jump, extraQuickActions, extraTools }: Props = $props();
 
   const chrome = $derived(fromSignal(session.chrome));
   const railOpen = $derived(session.capabilities.folderRail && chrome.current.rail.available && chrome.current.rail.open);
@@ -56,7 +52,9 @@
   let barMode = $state<'dock' | 'float'>('dock');
   const barFloating = $derived(barMode === 'float' || chrome.current.fullscreen);
   let pointerActive = $state(false);
-  let nearLeftEdge = $state(false);
+  let nearEdge = $state(false);
+  // Right by default: VS Code's own side bar (the Explorer) is usually on the left.
+  let railSide = $state<RailSide>('right');
   let wakeSeq = $state(0);
   const tcState = $derived(transcode ? fromSignal(transcode.state) : null);
   const transcodeLabel = $derived(
@@ -75,11 +73,12 @@
     pointerActive = true;
     wakeSeq += 1;
     const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    nearLeftEdge = event.clientX - box.left < Math.max(180, box.width * 0.25);
+    const threshold = Math.max(180, box.width * 0.25);
+    nearEdge = railSide === 'right' ? box.right - event.clientX < threshold : event.clientX - box.left < threshold;
   }
 
   function onShellPointerLeave(): void {
-    nearLeftEdge = false;
+    nearEdge = false;
     pointerActive = false;
   }
 
@@ -102,7 +101,7 @@
   $effect(() => {
     void wakeSeq;
     if (!pointerActive || chrome.current.panel || railOpen) return;
-    const timer = setTimeout(() => { pointerActive = false; nearLeftEdge = false; }, 2200);
+    const timer = setTimeout(() => { pointerActive = false; nearEdge = false; }, 2200);
     return () => clearTimeout(timer);
   });
 
@@ -117,6 +116,7 @@
         }
       : undefined,
   );
+  const leavePreview = $derived(surfaces.leavePreview ? (immediate: boolean): void => surfaces.leavePreview?.(immediate) : undefined);
 
   function feedback(label: string, shortcut?: string): void {
     session.execute({ type: 'showToast', text: shortcut ? `${label} [${shortcut}]` : label, ms: 1200 });
@@ -140,17 +140,19 @@
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div data-player-shell onpointermove={onShellPointerMove} onpointerdown={wakeBar} onpointerleave={onShellPointerLeave} class="relative flex size-full min-h-0 min-w-0 flex-col">
     <div class="relative flex min-h-0 min-w-0 flex-1">
-      <FolderRail {session} {folder} showTools={true} {extraTools} {openSection} onFeedback={feedback} />
+      <FolderRail {session} {folder} showTools={true} {extraTools} {openSection} onFeedback={feedback}
+        bind:side={railSide} />
       <main aria-label="Video" class="relative min-h-0 min-w-0 flex-1">
         <Stage {session} {surfaces} {platform} idle={stageIdle} />
         {#if canSidebar && !railOpen}
           <EdgeRibbon
             direction="open"
+            side={railSide}
             label="Open tools and folder sidebar"
             title="Tools & Folder"
-            state={stageIdle ? 'hidden' : nearLeftEdge ? 'near' : 'dim'}
+            state={stageIdle ? 'hidden' : nearEdge ? 'near' : 'dim'}
             onclick={() => session.execute({ type: 'toggleRail' })}
-            class="left-0 z-rail-tab"
+            class={railSide === 'right' ? 'right-0 z-rail-tab' : 'left-0 z-rail-tab'}
           />
         {/if}
         <LifecycleOverlay {session} {error} {onAction} />
@@ -181,10 +183,11 @@
         {tracks}
         onFeedback={feedback}
         preview={paintPreview}
+        {leavePreview}
       />
     </div>
   </div>
   <ShortcutsOverlay {session} {mac} {jump} />
-  <NoticeBanner {session} />
+  <NoticeBanner {session} page={notices} />
   <Toast {session} />
 </OverlayRoot>

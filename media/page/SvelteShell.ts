@@ -1,6 +1,7 @@
-import type { ReadonlySignal } from '@preact/signals-core';
+import { effect, untracked, type ReadonlySignal } from '@preact/signals-core';
 import type { FolderRail } from '../session/FolderRail';
 import type { HostQuickAction, HostToolAction, TrackControls, TranscodeControls } from '../session/HostPorts';
+import type { IPageNotices } from '../session/NoticeCenter';
 import type { SubtitleSettings } from '../session/subtitles/SubtitleSettings';
 import type { VsCodePagePlatform } from '../session/VsCodePagePlatform';
 import type { PageViewContext, PageViewHandle, PageViewMount } from '../ui/view-mount';
@@ -8,6 +9,8 @@ import type { PageViewContext, PageViewHandle, PageViewMount } from '../ui/view-
 /** What the Svelte player reads besides the view context; the legacy view still owns both. */
 export interface SvelteSources {
   readonly folder: FolderRail | null;
+  /** The legacy view's mount of the session notices: theater fullscreen, slow playback and the like. */
+  readonly notices?: IPageNotices | null;
   readonly subtitles: SubtitleSettings | null;
   readonly tracks?: TrackControls | null;
   readonly transcode?: TranscodeControls | null;
@@ -18,6 +21,7 @@ export interface SvelteSources {
 
 export interface SvelteMountOptions {
   readonly folder?: FolderRail;
+  readonly notices?: IPageNotices;
   readonly subtitles?: SubtitleSettings;
   readonly tracks?: TrackControls;
   readonly transcode?: TranscodeControls;
@@ -56,15 +60,39 @@ export class SvelteShell {
     this.api.ownsPlayerKey(event, this.root.ownerDocument.defaultView ?? undefined);
 
   mount(ctx: Omit<PageViewContext, 'root'>, sources: SvelteSources | null): PageViewHandle {
+    const folder = sources?.folder ?? null;
     const options: SvelteMountOptions = {
-      ...(sources?.folder ? { folder: sources.folder } : {}),
+      ...(folder ? { folder } : {}),
+      ...(sources?.notices ? { notices: sources.notices } : {}),
       ...(sources?.subtitles ? { subtitles: sources.subtitles } : {}),
       ...(sources?.tracks ? { tracks: sources.tracks } : {}),
       ...(sources?.transcode ? { transcode: sources.transcode } : {}),
       ...(sources?.extraTools ? { extraTools: sources.extraTools } : {}),
       ...(sources?.extraQuickActions ? { extraQuickActions: sources.extraQuickActions } : {}),
     };
-    return this.api.createSvelteMount(options)({ ...ctx, root: this.root });
+    // The session opens the sidebar; the rail asks the host for its listing only once it hears so.
+    const stopRail = folder
+      ? effect(() => {
+        const open = ctx.session.chrome.value.rail.open;
+        untracked(() => folder.setOpen(open));
+      })
+      : null;
+    let view: PageViewHandle | null = null;
+    try {
+      view = this.api.createSvelteMount(options)({ ...ctx, root: this.root });
+    } finally {
+      if (!view) stopRail?.();
+    }
+    const mounted = view;
+    let live = true;
+    return {
+      dispose: () => {
+        if (!live) return;
+        live = false;
+        stopRail?.();
+        mounted.dispose();
+      },
+    };
   }
 }
 

@@ -234,6 +234,58 @@ describe('SeekBar buffered bar and preview', () => {
     expect(screen.container.querySelector('[data-seek-thumbnail]')).toBeNull();
     send('pointerup', 0.75);
   });
+  it('lets an engine paint later into the same canvas, and ends the preview once on pointer-out, a scrub and unmount', async () => {
+    const session = fakeSession();
+    const clock = signal(clockAt(2.5));
+    const asked: [HTMLCanvasElement, number][] = [];
+    const left: boolean[] = [];
+    // Like ClipSurfaces over the engine: it accepts now and paints once the frame is decoded.
+    const preview = (canvas: HTMLCanvasElement, at: number): boolean => { asked.push([canvas, at]); return true; };
+    const leavePreview = (immediate: boolean): void => { left.push(immediate); };
+    const screen = await render(SeekBar, { session, clock, preview, leavePreview });
+    const seek = screen.getByRole('slider', { name: 'Seek' }).element() as HTMLElement;
+    const box = seek.getBoundingClientRect();
+    const send = (type: string, fraction: number): void => {
+      seek.dispatchEvent(new PointerEvent(type, {
+        clientX: box.left + box.width * fraction, clientY: box.top + 8, button: 0, pointerId: 1, pointerType: 'mouse',
+        isPrimary: true, bubbles: true, cancelable: true,
+      }));
+    };
+    send('pointermove', 0.2);
+    await tick();
+    send('pointermove', 0.4);
+    await tick();
+    expect(asked).toHaveLength(2);
+    expect(asked[0]![0]).toBe(asked[1]![0]);
+    expect(left, 'a hover move keeps the preview').toEqual([]);
+    const canvas = asked[1]![0];
+    expect(canvas.hasAttribute('data-painted')).toBe(true);
+    // The engine's own fallback sizes the canvas inline; the card's size wins.
+    canvas.style.width = '160px';
+    canvas.style.height = '90px';
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = 'rgb(255, 0, 0)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const card = screen.container.querySelector<HTMLElement>('[data-seek-thumb-card]')!.getBoundingClientRect();
+    expect(canvas.getBoundingClientRect().width).toBeCloseTo(card.width - 2, 0);
+    expect([...ctx.getImageData(10, 10, 1, 1).data]).toEqual([255, 0, 0, 255]);
+
+    seek.dispatchEvent(new PointerEvent('pointerleave', { pointerId: 1, pointerType: 'mouse' }));
+    await tick();
+    expect(screen.container.querySelector('[data-seek-thumbnail]')).toBeNull();
+    expect(left).toEqual([false]);
+
+    send('pointermove', 0.5);
+    await tick();
+    send('pointerdown', 0.5);
+    await tick();
+    expect(left, 'a scrub hides the preview').toEqual([false, false]);
+    send('pointerup', 0.5);
+    send('pointermove', 0.6);
+    await tick();
+    screen.unmount();
+    expect(left, 'unmount ends the open preview').toEqual([false, false, false]);
+  });
 });
 
 describe('SeekBar keyboard inside the player', () => {

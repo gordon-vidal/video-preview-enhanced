@@ -13,14 +13,19 @@
   import List from '@lucide/svelte/icons/list';
   import PanelTop from '@lucide/svelte/icons/panel-top';
   import Plus from '@lucide/svelte/icons/plus';
+  import PanelLeft from '@lucide/svelte/icons/panel-left';
   import PanelLeftClose from '@lucide/svelte/icons/panel-left-close';
   import PanelLeftOpen from '@lucide/svelte/icons/panel-left-open';
+  import PanelRight from '@lucide/svelte/icons/panel-right';
+  import PanelRightClose from '@lucide/svelte/icons/panel-right-close';
+  import PanelRightOpen from '@lucide/svelte/icons/panel-right-open';
   import Play from '@lucide/svelte/icons/play';
   import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
   import X from '@lucide/svelte/icons/x';
   import { PointerDrag } from '../lib/drag';
   import {
-    RAIL_MIN_STAGE_WIDTH, RAIL_PAGE_ROWS, RAIL_WIDTH_MAX, RAIL_WIDTH_MIN, RAIL_WIDTH_STEP, type FolderRailSource,
+    RAIL_MIN_STAGE_WIDTH, RAIL_PAGE_ROWS, RAIL_ROW_PX, RAIL_WIDTH_MAX, RAIL_WIDTH_MIN, RAIL_WIDTH_STEP,
+    type FolderRailSource, type RailDock, type RailSide,
   } from '../lib/folder';
   import { ICON_SIZE } from '../lib/icons';
   import { keepKeysLocal } from '../lib/keys';
@@ -47,9 +52,16 @@
     onFeedback?: (label: string, shortcut?: string) => void;
     /** Programmatically focuses a tab / tool section (used by Active Tool Chips on the bar). */
     openSection?: { tab: 'tools' | 'folder'; tool?: 'compare' | 'ab'; seq: number } | null;
+    /** The player edge the sidebar sits on; the shell reads it for the edge ribbon. */
+    side?: RailSide;
+    /** dock pushes the stage aside, float draws over it; too narrow a stage floats anyway. */
+    dock?: RailDock;
   }
 
-  let { session, folder, showTools = false, extraTools = [], onFeedback, openSection = null }: Props = $props();
+  let {
+    session, folder, showTools = false, extraTools = [], onFeedback, openSection = null, side = $bindable('right'),
+    dock: dockMode = $bindable('dock'),
+  }: Props = $props();
 
   const uid = $props.id();
   const listId = `${uid}-list`;
@@ -176,8 +188,8 @@
   }
 
   const resize = new PointerDrag((event) => {
-    const left = railEl?.getBoundingClientRect().left;
-    if (left !== undefined) setWidth(event.clientX - left);
+    const box = railEl?.getBoundingClientRect();
+    if (box) setWidth(side === 'right' ? box.right - event.clientX : event.clientX - box.left);
   });
   const keepResizeKeys = keepKeysLocal(['ArrowLeft', 'ArrowRight', 'Home', 'End']);
 
@@ -187,8 +199,11 @@
 
   function onResizeKey(event: KeyboardEvent): void {
     keepResizeKeys(event);
-    const next = event.key === 'ArrowLeft' ? width - RAIL_WIDTH_STEP
-      : event.key === 'ArrowRight' ? width + RAIL_WIDTH_STEP
+    // The arrow moves the inner edge: on the right that edge grows the sidebar leftwards.
+    const grow = side === 'right' ? 'ArrowLeft' : 'ArrowRight';
+    const shrink = side === 'right' ? 'ArrowRight' : 'ArrowLeft';
+    const next = event.key === shrink ? width - RAIL_WIDTH_STEP
+      : event.key === grow ? width + RAIL_WIDTH_STEP
       : event.key === 'Home' ? RAIL_WIDTH_MIN
       : event.key === 'End' ? RAIL_WIDTH_MAX
       : null;
@@ -205,7 +220,6 @@
     listEl.querySelector<HTMLElement>(`[id="${rowDomId(cursor)}"]`)?.scrollIntoView({ block: 'nearest' });
   });
 
-  let dockMode = $state<'dock' | 'float'>('float');
   let containerWidth = $state(Number.POSITIVE_INFINITY);
   const mustFloat = $derived(containerWidth - width < RAIL_MIN_STAGE_WIDTH);
   const overlay = $derived(dockMode === 'float' || mustFloat);
@@ -216,6 +230,70 @@
     const observer = new ResizeObserver(() => { containerWidth = parent.getBoundingClientRect().width; });
     observer.observe(parent);
     return () => observer.disconnect();
+  });
+
+  let hoveredId = $state<string | null>(null);
+  let hoverTop = $state(0);
+  let hoverCardHeight = $state(0);
+  const hoverCard = $derived.by(() => {
+    const card = source?.current.hover ?? null;
+    return card && card.id === hoveredId ? card : null;
+  });
+  const hoverCardTop = $derived(
+    Math.max(4, Math.min(hoverTop, (railEl?.clientHeight ?? 0) - hoverCardHeight - 4)),
+  );
+
+  function hoverEnter(id: string, event: PointerEvent): void {
+    if (event.pointerType === 'touch') return;
+    const rowBox = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    hoverTop = railEl ? rowBox.top - railEl.getBoundingClientRect().top : 0;
+    hoveredId = id;
+    folder?.hoverEnter?.(id);
+  }
+
+  function hoverLeave(): void {
+    if (hoveredId === null) return;
+    hoveredId = null;
+    folder?.hoverLeave?.();
+  }
+
+  // A row that went away (the rail closed, a filter, a new folder) never sees its pointerleave.
+  $effect(() => {
+    const id = hoveredId;
+    if (id !== null && (!shown || activeTab !== 'folder' || !rows.some((r) => r.id === id))) hoverLeave();
+  });
+  $effect(() => () => hoverLeave());
+
+  // The host reads the facts (duration, size) of the rows on screen only; like the legacy rail, 60 ms after a scroll.
+  const VISIBLE_MS = 60;
+  $effect(() => {
+    const list = listEl;
+    const port = folder;
+    if (!list || !port?.reportVisible || !shown) return;
+    void rows;
+    void activeTab;
+    const perRow = grid ? 60 : RAIL_ROW_PX;
+    const perLine = grid ? columns : 1;
+    const send = (): void => {
+      // Counted in list rows, as FolderRail.reportVisible reads them: a grid line holds `columns` of them.
+      const first = Math.floor(list.scrollTop / perRow) * perLine;
+      const count = Math.ceil(list.clientHeight / perRow + 1) * perLine;
+      port.reportVisible?.(first * RAIL_ROW_PX, count * RAIL_ROW_PX);
+    };
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const soon = (): void => {
+      if (timer !== null) clearTimeout(timer);
+      timer = setTimeout(() => { timer = null; send(); }, VISIBLE_MS);
+    };
+    send();
+    list.addEventListener('scroll', soon, { passive: true });
+    const observer = new ResizeObserver(soon);
+    observer.observe(list);
+    return () => {
+      if (timer !== null) clearTimeout(timer);
+      list.removeEventListener('scroll', soon);
+      observer.disconnect();
+    };
   });
 </script>
 
@@ -234,11 +312,13 @@
     aria-label="Folder"
     data-folder-rail={rail.layout}
     data-overlay={overlay ? '' : undefined}
+    data-rail-side={side}
     style:width="{width}px"
     onwheel={stop}
     class={[
-      'box-border flex h-full shrink-0 flex-col gap-1 border-r border-divider bg-surface-float p-1 font-sans text-[12px] text-fg',
-      overlay ? 'absolute inset-y-0 left-0 z-rail shadow-high' : 'relative',
+      'box-border flex h-full shrink-0 flex-col gap-1 border-divider bg-surface-float p-1 font-sans text-[12px] text-fg',
+      side === 'right' ? 'order-last border-l' : 'border-r',
+      overlay ? ['absolute inset-y-0 z-rail shadow-high', side === 'right' ? 'right-0' : 'left-0'] : 'relative',
     ]}
   >
     <header class="flex h-[30px] min-w-0 shrink-0 items-center justify-between gap-1 border-b border-sep pb-1">
@@ -278,12 +358,21 @@
         {#if showTools}
           <IconButton
             size="sm"
+            label={side === 'right' ? 'Move sidebar to the left' : 'Move sidebar to the right'}
+            onclick={() => { side = side === 'right' ? 'left' : 'right'; }}
+          >
+            {#if side === 'right'}<PanelLeft size={13} />{:else}<PanelRight size={13} />{/if}
+          </IconButton>
+          <IconButton
+            size="sm"
             label={dockMode === 'float' ? 'Dock sidebar' : 'Float sidebar over video'}
             title={mustFloat ? 'Floating automatically (narrow pane)' : dockMode === 'float' ? 'Dock sidebar beside video' : 'Float sidebar over video'}
             pressed={dockMode === 'float'}
             onclick={() => { dockMode = dockMode === 'dock' ? 'float' : 'dock'; }}
           >
-            {#if dockMode === 'float'}<PanelLeftClose size={13} />{:else}<PanelLeftOpen size={13} />{/if}
+            {#if side === 'right'}
+              {#if dockMode === 'float'}<PanelRightClose size={13} />{:else}<PanelRightOpen size={13} />{/if}
+            {:else if dockMode === 'float'}<PanelLeftClose size={13} />{:else}<PanelLeftOpen size={13} />{/if}
           </IconButton>
         {:else}
           <IconButton size="sm" label={grid ? 'Show as list' : 'Show as grid'}
@@ -573,6 +662,8 @@
           data-row={row.id}
           data-cursor={i === cursor ? '' : undefined}
           onclick={() => open(row.id)}
+          onpointerenter={(event) => hoverEnter(row.id, event)}
+          onpointerleave={hoverLeave}
           class={[
             'group relative flex min-w-0 cursor-pointer items-center gap-2 rounded-btn px-2 hover:bg-row-hover data-[cursor]:bg-hover',
             grid ? 'flex-col justify-center text-center' : 'h-6',
@@ -615,7 +706,8 @@
     </div>
     </div>
     {#if showTools}
-      <EdgeRibbon direction="close" label="Collapse sidebar" onclick={() => session.execute({ type: 'toggleRail' })} class="left-full z-rail-tab" />
+      <EdgeRibbon direction="close" {side} label="Collapse sidebar" onclick={() => session.execute({ type: 'toggleRail' })}
+        class={[side === 'right' ? 'right-full' : 'left-full', 'z-rail-tab'].join(' ')} />
     {/if}
     <!-- A focusable separator is a widget (WAI-ARIA window splitter); Svelte's a11y table does not know that. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
@@ -630,7 +722,27 @@
       data-rail-resize
       {@attach resize.attach}
       onkeydown={onResizeKey}
-      class="vpe-focus-ring absolute top-0 -right-[3px] bottom-0 z-divider w-[6px] cursor-ew-resize touch-none outline-none"
+      class={[
+        'vpe-focus-ring absolute top-0 bottom-0 z-divider w-[6px] cursor-ew-resize touch-none outline-none',
+        side === 'right' ? '-left-[3px]' : '-right-[3px]',
+      ]}
     ></div>
+    {#if hoverCard}
+      <div
+        role="tooltip"
+        data-rail-hover={hoverCard.id}
+        bind:offsetHeight={hoverCardHeight}
+        style:top="{hoverCardTop}px"
+        class={[
+          'vpe-card pointer-events-none absolute z-rail-tab box-border flex w-max max-w-[260px] min-w-[160px] flex-col gap-0.5',
+          'px-2.5 py-1.5 font-sans text-[12px] leading-[1.4] shadow-low',
+          side === 'right' ? 'right-full mr-2' : 'left-full ml-2',
+        ]}
+      >
+        <span class="truncate font-medium text-fg">{hoverCard.name}</span>
+        {#if hoverCard.line1}<span class="truncate font-mono text-[11px] text-dim tabular-nums">{hoverCard.line1}</span>{/if}
+        {#if hoverCard.line2}<span class="truncate font-mono text-[11px] text-dim tabular-nums">{hoverCard.line2}</span>{/if}
+      </div>
+    {/if}
   </aside>
 {/if}
