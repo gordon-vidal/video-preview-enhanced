@@ -863,6 +863,7 @@
     "test:engine": "node test/run.js engine",
     "test:vscode": "node test/run.js vscode",
     "test:perf": "node test/run.js perf",
+    "test:flakes": "node tools/flake-report.js",
     "package": "npx --yes @vscode/vsce@4.1.1 package",
     "vscode:prepublish": "npm run build",
     "build": "node tools/build-all.js",

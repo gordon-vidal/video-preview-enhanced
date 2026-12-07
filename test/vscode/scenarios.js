@@ -379,6 +379,7 @@ async function main() {
     cases: caseTimings, // per case: ms, openMs, waitMs, sleepMs, retries, clips
     clips: T.clipTotals(caseTimings), // per clip file over all cases
     tests: all,
+    ...require('../../tools/flake-report').gitInfo(),
   };
   const recent = rates([res, ...history], 10);
   for (const r of failed) {
