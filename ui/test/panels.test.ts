@@ -3,6 +3,7 @@ import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
+import type { AutoplayControls } from '../src/lib/host';
 import type { TranscodeControls, TranscodeStatus } from '../src/lib/transcode';
 import ChromeHarness from './fixtures/ChromeHarness.svelte';
 import { fakeSession, type FakeOptions } from './fixtures/fakeSession';
@@ -32,9 +33,11 @@ function fakeTranscode(extra: Partial<TranscodeStatus> = {}) {
   return { controls, calls, state };
 }
 
-async function mount(options: FakeOptions, theme?: string, height?: 300 | 180, withPopover?: boolean, transcode?: TranscodeControls) {
+async function mount(
+  options: FakeOptions, theme?: string, height?: 300 | 180, withPopover?: boolean, transcode?: TranscodeControls, autoplay?: AutoplayControls,
+) {
   const session = fakeSession(options);
-  const screen = await render(ChromeHarness, { session, theme, height, withPopover, transcode });
+  const screen = await render(ChromeHarness, { session, theme, height, withPopover, transcode, autoplay });
   return { session, screen };
 }
 
@@ -176,6 +179,34 @@ describe('SettingsPanel commands', () => {
     ]);
     await expect.element(page.getByRole('radio', { name: 'Always' })).toHaveAttribute('aria-checked', 'true');
     await expect.element(page.getByRole('radio', { name: 'Actual' })).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('zooms the picture in and out and resets it from the Zoom row', async () => {
+    const { session } = await mount({ panel: 'settings' });
+    await page.getByRole('button', { name: 'Zoom in' }).click();
+    await page.getByRole('button', { name: 'Zoom out' }).click();
+    await expect.element(page.getByRole('button', { name: 'Reset', exact: true })).toBeDisabled();
+    expect(session.commands).toEqual([
+      { type: 'zoomBy', factor: 1.25 }, { type: 'zoomBy', factor: 1 / 1.25 },
+    ]);
+  });
+
+  it('shows Play when opened only when the page lends the setting, and writes the choice back', async () => {
+    await mount({ panel: 'settings' });
+    expect(page.getByRole('switch', { name: 'Play when opened' }).query()).toBeNull();
+  });
+
+  it('flips Play when opened through the lent setting', async () => {
+    const state = signal(true);
+    const calls: boolean[] = [];
+    await mount({ panel: 'settings' }, undefined, undefined, undefined, undefined, {
+      state, set(on) { calls.push(on); state.value = on; },
+    });
+    const sw = page.getByRole('switch', { name: 'Play when opened' });
+    await expect.element(sw).toHaveAttribute('aria-checked', 'true');
+    await sw.click();
+    expect(calls).toEqual([false]);
+    await expect.element(sw).toHaveAttribute('aria-checked', 'false');
   });
 
   it('offers Next only with a folder, and hides live transcode without the capability', async () => {

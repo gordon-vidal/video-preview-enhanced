@@ -19,9 +19,7 @@ const run = (...args) => spawnSync(process.execPath, [RUN, ...args], { encoding:
 assert.deepEqual(JOURNEYS.map((j) => j.name), ['open-and-play', 'step-and-seek', 'speed-and-volume', 'settings-panel',
   'subtitles-panel', 'compare-multiview', 'folder-rail', 'inspect-and-fullscreen']);
 for (const j of JOURNEYS) assert.ok(j.uis.length && j.uis.every((u) => ['legacy', 'svelte'].includes(u)), `${j.name} uis`);
-for (const name of ['open-and-play', 'step-and-seek']) {
-  assert.ok(JOURNEYS.find((j) => j.name === name).uis.includes('svelte'), `${name} runs against the Svelte UI`);
-}
+for (const j of JOURNEYS) assert.deepEqual(j.uis, ['legacy', 'svelte'], `${j.name} runs against both UIs`);
 
 // ---- parsing -----------------------------------------------------------------------------
 assert.deepEqual(parseArgs([]).ui, ['legacy'], 'default is the classic UI');
@@ -40,7 +38,7 @@ assert.ok(parseArgs(['--list']).list);
 
 // ---- selection ---------------------------------------------------------------------------
 assert.equal(select(JOURNEYS, null, 'legacy').length, 8, 'the classic UI runs all eight');
-assert.ok(select(JOURNEYS, null, 'svelte').length >= 2);
+assert.equal(select(JOURNEYS, null, 'svelte').length, 8, 'the Svelte UI runs all eight');
 assert.deepEqual(select(JOURNEYS, /^open-and-play$/, 'legacy').map((j) => j.name), ['open-and-play']);
 assert.equal(select(JOURNEYS, /^no-such-journey$/, 'legacy').length, 0);
 
@@ -54,6 +52,9 @@ assert.equal(r.status, 0, r.stderr);
 assert.match(r.stdout, /^svelte\s+step-and-seek$/m);
 assert.ok(r.stdout.trim().split(/\r?\n/).length > 8, 'both lists each mode');
 r = run('--list', '--ui', 'svelte', '--grep', 'folder-rail');
+assert.equal(r.status, 0, 'the Svelte UI runs folder-rail');
+assert.match(r.stdout, /^svelte\s+folder-rail$/m);
+r = run('--list', '--ui', 'svelte', '--grep', 'no-such-journey');
 assert.equal(r.status, 1, 'a journey the UI mode does not run selects zero');
 r = run('--grep', '');
 assert.equal(r.status, 1, 'an empty --grep exits 1');

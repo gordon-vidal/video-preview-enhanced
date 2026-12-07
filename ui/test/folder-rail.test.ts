@@ -35,6 +35,35 @@ describe('FolderRail gating', () => {
   });
 });
 
+describe('FolderRail without a folder', () => {
+  it('shows only the Tools tab, opened and closed by the shell', async () => {
+    const session = fakeSession({ folderRail: false });
+    const toggles: number[] = [];
+    const screen = await render(FolderRail, {
+      session, showTools: true, toolsOnly: true, toolsOpen: true, onToggle: () => { toggles.push(1); },
+    });
+    expect(screen.getByRole('tab', { name: 'Tools' }).query()).not.toBeNull();
+    expect(screen.getByRole('tab', { name: 'Folder' }).query()).toBeNull();
+    expect(screen.getByRole('combobox', { name: 'Filter files' }).query()).toBeNull();
+    await screen.getByRole('button', { name: 'Close folder' }).click();
+    expect(toggles).toEqual([1]);
+    expect(session.commands).toEqual([]);
+  });
+
+  it('lists the A–B export rows under the marks', async () => {
+    const session = fakeSession({ folderRail: true });
+    const ran: string[] = [];
+    const abActions = [
+      { id: 'export-frames-ab', label: 'Export frames A–B…', run: () => { ran.push('frames'); } },
+      { id: 'ffmpeg-ab', label: 'Copy ffmpeg command for A–B', run: () => { ran.push('ffmpeg'); } },
+    ];
+    const screen = await render(FolderRail, { session, folder: fakeFolder(), showTools: true, abActions, openSection: { tab: 'tools', tool: 'ab', seq: 1 } });
+    await screen.getByRole('button', { name: 'Export frames A–B…' }).click();
+    await screen.getByRole('button', { name: 'Copy ffmpeg command for A–B' }).click();
+    expect(ran).toEqual(['frames', 'ffmpeg']);
+  });
+});
+
 describe('FolderRail keyboard', () => {
   let keys: KeyRouting;
   beforeEach(() => { keys = bindPlayerKeys(); });

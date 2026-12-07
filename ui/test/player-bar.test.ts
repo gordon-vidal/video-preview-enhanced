@@ -579,6 +579,25 @@ describe('PlayerBar audio and subtitle buttons', () => {
   beforeEach(async () => { await page.viewport(1200, 600); });
   afterEach(async () => { await page.viewport(1024, 768); });
 
+  it('keeps the Subtitles button with no tracks when a file can be loaded, and hides it otherwise', async () => {
+    const session = fakeSession({ tiles: 1 });
+    const loads: number[] = [];
+    const none = fakeTracks({ subtitles: [], activeSubtitleId: null });
+    const screen = await render(PlayerBarHarness, {
+      session, clock: signal(clockAt(2.5)), width: 720,
+      tracks: { ...none.controls, loadSubtitleFile: () => { loads.push(1); } },
+    });
+    await screen.getByRole('button', { name: 'Subtitles' }).click();
+    expect(document.querySelector('[data-no-subtitles]')).not.toBeNull();
+    expect(page.getByRole('radio', { name: 'Off' }).query()).toBeNull();
+    expect(page.getByRole('button', { name: 'Later subtitles' }).query()).toBeNull();
+    await page.getByRole('button', { name: 'Load subtitle file…' }).click();
+    expect(loads).toEqual([1]);
+    await screen.unmount();
+    const bare = await render(PlayerBarHarness, { session, clock: signal(clockAt(2.5)), width: 720, tracks: none.controls });
+    expect(bare.getByRole('button', { name: 'Subtitles' }).query()).toBeNull();
+  });
+
   it('shows the AudioLines waveform with the active language tag', async () => {
     const { screen, tracks } = await mountWith({ tiles: 1 });
     const button = screen.getByRole('button', { name: 'Audio track' }).element();

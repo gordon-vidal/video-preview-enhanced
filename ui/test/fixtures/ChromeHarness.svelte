@@ -4,6 +4,7 @@
   import NoticeBanner from '../../src/features/NoticeBanner.svelte';
   import SettingsPanel from '../../src/features/SettingsPanel.svelte';
   import Toast from '../../src/features/Toast.svelte';
+  import type { AutoplayControls } from '../../src/lib/host';
   import type { QualityControls } from '../../src/lib/quality';
   import type { ISessionController } from '../../src/lib/session';
   import type { TranscodeControls } from '../../src/lib/transcode';
@@ -14,6 +15,7 @@
     session: ISessionController;
     transcode?: TranscodeControls;
     quality?: QualityControls;
+    autoplay?: AutoplayControls;
     error?: LifecycleError | null;
     onAction?: (id: string) => void;
     theme?: string;
@@ -23,7 +25,7 @@
   }
 
   let {
-    session, transcode, quality, error = null, onAction, theme = 'vpe-theme-vscode-dark', mainAction, height = 300,
+    session, transcode, quality, autoplay, error = null, onAction, theme = 'vpe-theme-vscode-dark', mainAction, height = 300,
     withPopover = false,
   }: Props = $props();
 
@@ -45,7 +47,7 @@
       <NoticeBanner {session} {mainAction} />
       <Toast {session} />
       <LifecycleOverlay {session} {error} {onAction} status="Opening clip-0.mp4" />
-      <SettingsPanel {session} {transcode} {quality} />
+      <SettingsPanel {session} {transcode} {quality} {autoplay} />
       <ComparePanel {session} />
     </OverlayRoot>
   </div>

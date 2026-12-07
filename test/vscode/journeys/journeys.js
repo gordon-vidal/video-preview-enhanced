@@ -9,7 +9,23 @@ const path = require('node:path');
 const lib = require('../lib');
 
 const sleep = lib.sleep;
+const SVELTE_SEEK_INSET = 8;
+const SVELTE_SEEK_BELOW = 14;
 const near = (a, b, tol, what) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a} is not within ${tol} of ${b}`);
+
+/** The Svelte sidebar, opened as a user does: the pointer wakes the edge ribbon, which is then clicked. */
+async function openSidebar(d, P, tab) {
+  await d.stageClick(P, 0.97, 0.1);
+  if ((await P.state()).playing) await d.tap(P, 'Pause');
+  await d.tap(P, 'Open tools and folder sidebar');
+  await d.tapText(P, '[role=tab]', tab);
+}
+
+/** A point on the picture to click, from the page's state captured before Compare renames it. */
+async function stageSpot(d, P) {
+  const [x, y, w, h] = P.stage || (await P.state()).stageRect;
+  return [x + w * 0.5, y + h * 0.5];
+}
 
 /** @type {Array<{ name: string, uis: string[], settings?: object, run: (d: import('./driver').Driver) => Promise<void> }>} */
 const JOURNEYS = [
@@ -52,10 +68,12 @@ const JOURNEYS = [
       const held = await P.waitState((s) => !s.playing, { what: 'paused after the focusing click' });
       await d.input.pressKey(d.vs, '.');
       await P.waitState((s) => s.frame === held.frame + 1, { what: 'the trusted "." key steps forward' });
-      if (d.ui === 'legacy') {
-        const { seekRect: [x, y, w, h], n } = await P.state();
+      {
+        const { seekRect, stageRect, n } = await P.state();
+        // The Svelte bar sits under the stage, its track inset by the bar's 8 px padding; the classic one reports its own rect.
+        const [x, y, w, h] = d.ui === 'legacy' ? seekRect : [stageRect[0] + SVELTE_SEEK_INSET, stageRect[1] + stageRect[3] + SVELTE_SEEK_BELOW, stageRect[2] - 2 * SVELTE_SEEK_INSET, 0];
         await d.input.clickWebview(d.vs, x + w * 0.75, y + h / 2);
-        const sought = await P.waitState((s) => Math.abs(s.frame - n * 0.75) <= Math.max(3, n * 0.05), { what: 'a click on the seek bar lands near 75%' });
+        const sought = await P.waitState((s) => Math.abs(s.frame - n * 0.75) <= Math.max(3, n * (d.ui === 'legacy' ? 0.05 : 0.1)), { what: 'a click on the seek bar lands near 75%' });
         assert.ok(sought.frame > s1.frame + 2, 'the seek moved the picture');
         assert.equal((await d.picture(P)).blank, false);
       }
@@ -70,13 +88,13 @@ const JOURNEYS = [
       assert.equal((await P.state()).rate, 1);
       if (d.ui === 'svelte') {
         await d.tap(P, 'Playback speed');
-        await d.tapText(P, '[role^=menuitem]', '2×');
+        await d.tapText(P, 'button[aria-pressed]', '2×');
       } else {
         await d.tap(P, 'Speed', { prefix: true });
         await d.tap(P, 'Speed 2×');
       }
       await P.waitState((s) => s.rate === 2, { what: 'the speed control sets 2×' });
-      if (d.ui === 'svelte') await d.tap(P, 'Volume');
+      if (d.ui === 'svelte') await d.tryTap(P, 'Volume');
       await d.tap(P, 'Mute');
       await d.tap(P, 'Unmute');
       await d.tap(P, 'Mute');
@@ -105,7 +123,7 @@ const JOURNEYS = [
   },
   {
     name: 'subtitles-panel',
-    uis: ['legacy'],
+    uis: ['legacy', 'svelte'],
     async run(d) {
       const P = await d.open(lib.clip('s_h264.mp4'));
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-journey-sub-'));
@@ -113,12 +131,21 @@ const JOURNEYS = [
         const srt = path.join(dir, 'test.srt');
         fs.writeFileSync(srt, '1\n00:00:00,000 --> 00:00:30,000\nJourney subtitle\n');
         d.vs.send({ name: P.name, pickSubtitles: [srt] });
-        d.vs.send({ command: 'videoPreviewEnhanced.loadSubtitles' });
-        await P.waitState((s) => !s.bar.ccHidden, { what: 'the subtitle button appears' });
-        await d.tap(P, 'Subtitles', { prefix: true });
-        const panel = await P.waitState((s) => s.tracksMenu && !s.tracksMenu.hidden, { what: 'the subtitle menu opens' });
-        assert.ok(panel.tracksMenu.items.length > 0, 'the menu lists tracks');
-        await d.tapText(P, '[role=radio], button.row:not(.head)', 'test');
+        if (d.ui === 'svelte') {
+          await d.tap(P, 'Subtitles');
+          await d.tapText(P, 'button', 'Load subtitle file…');
+          await lib.waitProbe(async () => {
+            await d.tryTap(P, 'Subtitles');
+            return d.tapText(P, '[role=radio]', 'test');
+          }, (r) => r.found, 'the loaded track in the Subtitles popover', 20000);
+        } else {
+          d.vs.send({ command: 'videoPreviewEnhanced.loadSubtitles' });
+          await P.waitState((s) => !s.bar.ccHidden, { what: 'the subtitle button appears' });
+          await d.tap(P, 'Subtitles', { prefix: true });
+          const panel = await P.waitState((s) => s.tracksMenu && !s.tracksMenu.hidden, { what: 'the subtitle menu opens' });
+          assert.ok(panel.tracksMenu.items.length > 0, 'the menu lists tracks');
+          await d.tapText(P, '[role=radio], button.row:not(.head)', 'test');
+        }
         await P.waitState((s) => s.subsText.includes('Journey subtitle'), { what: 'the cue is drawn over the picture' });
       } finally { fs.rmSync(dir, { recursive: true, force: true }); }
       d.noPageErrors(P);
@@ -126,36 +153,45 @@ const JOURNEYS = [
   },
   {
     name: 'compare-multiview',
-    uis: ['legacy'],
+    uis: ['legacy', 'svelte'],
     async run(d) {
       const a = lib.clip('s_h264.mp4');
       const b = lib.clip('rotated.mp4');
       const P = await d.open(a);
-      await d.tap(P, 'Compare');
+      if (d.ui === 'svelte') {
+        await openSidebar(d, P, 'Tools');
+        P.stage = (await P.state()).stageRect;
+        await d.tapText(P, 'button', 'Start Compare');
+      } else await d.tap(P, 'Compare');
       await d.h.openClip(d.vs, b);
       const at = (pred, what) => lib.waitProbe(() => lib.compareState(d.vs), (s) => s && pred(s), what, 60000);
       const ready = await at((s) => s.tiles.length === 2 && s.tiles.every((t) => t.frame !== null), 'two tiles with a picture');
-      d.tapCompare('Play');
+      // The Compare page is renamed after its tiles, so the Svelte journey uses real keys and a real click on the picture.
+      if (d.ui === 'svelte') await d.input.clickWebview(d.vs, ...await stageSpot(d, P)); else d.tapCompare('Play');
       await at((s) => s.tiles.every((t, i) => t.frame > ready.tiles[i].frame), 'both tiles advance');
-      d.tapCompare('Pause');
+      if (d.ui === 'svelte') await d.input.pressSpace(d.vs); else d.tapCompare('Pause');
       const held = await at((s) => s.tiles.every((t) => t.frame !== null && !t.playing), 'paused');
-      d.tapCompare('Next frame');
+      if (d.ui === 'svelte') await d.input.pressKey(d.vs, '.'); else d.tapCompare('Next frame');
       const stepped = await at((s) => s.tiles[0].frame === s.tiles[1].frame && s.tiles[0].frame > held.tiles[0].frame, 'the tiles step in lockstep');
       assert.ok(stepped.tiles.length === 2);
     },
   },
   {
     name: 'folder-rail',
-    uis: ['legacy'],
+    uis: ['legacy', 'svelte'],
     settings: { 'videoPreviewEnhanced.autoplay': false },
     async run(d) {
       lib.media.ensure(['neigh/n1.mp4', 'neigh/n2.mp4', 'neigh/n3.mp4']);
       const P = await d.open(lib.clip('neigh/n2.mp4'));
-      const cap = await P.waitState((s) => s.rail?.cap && !s.rail.cap.hidden, { what: 'the folder capsule' });
-      assert.equal(cap.rail.cap.text, '2/3');
-      await d.tap(P, 'Folder rail', { prefix: true });
-      const open = await P.waitState((s) => (s.rail.rows || []).length >= 4, { what: 'the rail lists the folder' });
-      assert.deepEqual(open.rail.rows.map((r) => r.name), ['..', 'n1.mp4', 'n2.mp4', 'n3.mp4']);
+      if (d.ui === 'svelte') {
+        await openSidebar(d, P, 'Folder');
+      } else {
+        const cap = await P.waitState((s) => s.rail?.cap && !s.rail.cap.hidden, { what: 'the folder capsule' });
+        assert.equal(cap.rail.cap.text, '2/3');
+        await d.tap(P, 'Folder rail', { prefix: true });
+        const open = await P.waitState((s) => (s.rail.rows || []).length >= 4, { what: 'the rail lists the folder' });
+        assert.deepEqual(open.rail.rows.map((r) => r.name), ['..', 'n1.mp4', 'n2.mp4', 'n3.mp4']);
+      }
       await d.tap(P, 'Next video in folder');
       await lib.waitProbe(() => lib.hostState(d.vs), (s) => s.tabs.some((t) => t.active && t.label === 'n3.mp4'), 'the next video opens');
       const next = new lib.Player(d.vs, d.h, lib.clip('neigh/n3.mp4'));
@@ -165,19 +201,30 @@ const JOURNEYS = [
   },
   {
     name: 'inspect-and-fullscreen',
-    uis: ['legacy'],
+    uis: ['legacy', 'svelte'],
     async run(d) {
       const P = await d.open(lib.clip('s_h264.mp4'));
-      await d.tap(P, 'About this video');
-      const info = await P.waitState((s) => s.infoShown && s.panel?.facts.length > 0, { what: 'Media info lists facts' });
-      assert.ok(info.panel.facts.some(([k]) => /codec|video|resolution|size/i.test(k)), `facts: ${JSON.stringify(info.panel.facts)}`);
-      await d.tap(P, 'About this video');
-      await P.waitState((s) => !s.infoShown, { what: 'Media info closes' });
-      await d.tap(P, 'Fullscreen');
-      const fs1 = await P.waitState((s) => s.fullscreen || /Theater/.test(s.notice), { what: 'fullscreen, or the Theater confirmation' });
-      if (!fs1.fullscreen) {
-        await d.tapText(P, 'button', 'Enter fullscreen');
+      if (d.ui === 'svelte') {
+        await openSidebar(d, P, 'Tools');
+        await d.tapText(P, 'button', 'Media info');
+        const fact = await lib.waitProbe(() => d.tapText(P, '[data-media-info] dt', 'Video'), (r) => r.found, 'Media info listing facts', 20000);
+        assert.ok(fact.found);
+        await d.tap(P, 'Close folder');
+        await d.tap(P, 'Fullscreen');
+        await lib.waitProbe(() => d.tapText(P, 'button', 'Enter fullscreen'), (r) => r.found, 'the Theater confirmation', 20000);
         await P.waitState((s) => s.fullscreen, { what: 'Theater is on' });
+      } else {
+        await d.tap(P, 'About this video');
+        const info = await P.waitState((s) => s.infoShown && s.panel?.facts.length > 0, { what: 'Media info lists facts' });
+        assert.ok(info.panel.facts.some(([k]) => /codec|video|resolution|size/i.test(k)), `facts: ${JSON.stringify(info.panel.facts)}`);
+        await d.tap(P, 'About this video');
+        await P.waitState((s) => !s.infoShown, { what: 'Media info closes' });
+        await d.tap(P, 'Fullscreen');
+        const fs1 = await P.waitState((s) => s.fullscreen || /Theater/.test(s.notice), { what: 'fullscreen, or the Theater confirmation' });
+        if (!fs1.fullscreen) {
+          await d.tapText(P, 'button', 'Enter fullscreen');
+          await P.waitState((s) => s.fullscreen, { what: 'Theater is on' });
+        }
       }
       await d.input.pressKey(d.vs, 'Escape');
       await d.tap(P, 'Fullscreen').catch(() => {});

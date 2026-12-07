@@ -886,6 +886,25 @@ describe('Stage context menus', () => {
     expect(loop?.querySelector('kbd')?.textContent).toBe('R');
   });
 
+  it('closes the player menu on Escape', async () => {
+    const { screen, stage } = await mountStage({ tiles: 1 });
+    await userEvent.click(stage, { button: 'right' });
+    await expect.element(screen.getByRole('menu', { name: 'Player context menu' })).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    await tick();
+    expect(screen.getByRole('menu').query()).toBeNull();
+  });
+
+  it('toggles fullscreen on a double-click of a single video but not of a Compare tile', async () => {
+    const single = await mountStage({ tiles: 1 });
+    await userEvent.dblClick(single.stage);
+    expect(single.session.commands.filter((c) => c.type === 'toggleFullscreen')).toHaveLength(1);
+    await single.screen.unmount();
+    const grid = await mountStage({ tiles: 2, layout: 'grid' });
+    await userEvent.dblClick(grid.stage.querySelector('[data-tile="clip-0"]')!);
+    expect(grid.session.commands.some((c) => c.type === 'toggleFullscreen')).toBe(false);
+  });
+
   it('gives the Split Wipe divider a round grab handle', async () => {
     const { stage } = await mountStage({ tiles: 2, layout: 'split' });
     const knob = stage.querySelector<HTMLElement>('[data-split-divider] [data-split-knob]')!;

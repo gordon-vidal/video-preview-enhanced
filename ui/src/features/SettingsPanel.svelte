@@ -3,6 +3,7 @@
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import ExternalLink from '@lucide/svelte/icons/external-link';
+  import type { AutoplayControls } from '../lib/host';
   import type { ISessionController, OnEndMode, PictureMode, TranscodeMode } from '../lib/session';
   import { unifyQuality, type QualityControls } from '../lib/quality';
   import { fromSignal } from '../lib/signal.svelte';
@@ -15,6 +16,10 @@
   import SegmentedControl from '../primitives/SegmentedControl.svelte';
   import { SEGMENT_BOX, SEGMENT_ITEM } from '../primitives/segment';
   import Slider from '../primitives/Slider.svelte';
+  import Switch from '../primitives/Switch.svelte';
+  import Minus from '@lucide/svelte/icons/minus';
+  import Plus from '@lucide/svelte/icons/plus';
+  import IconButton from '../primitives/IconButton.svelte';
 
   interface Props {
     session: ISessionController;
@@ -30,14 +35,19 @@
     onBarMode?: (mode: 'dock' | 'float') => void;
     /** Opens the extension's own settings in VS Code; without it the footer row is left out. */
     onExtensionSettings?: () => void;
+    /** The "Play when opened" setting; the row is left out without it. */
+    autoplay?: AutoplayControls;
   }
 
-  let { session, open, transcode, quality, openPage = null, barMode = 'dock', onBarMode, onExtensionSettings }: Props = $props();
+  let { session, open, transcode, quality, openPage = null, barMode = 'dock', onBarMode, onExtensionSettings, autoplay }: Props = $props();
 
   const transport = $derived(fromSignal(session.transport));
   const layout = $derived(fromSignal(session.layout));
   const chrome = $derived(fromSignal(session.chrome));
   const tc = $derived(transcode ? fromSignal(transcode.state) : null);
+  const autoplayOn = $derived(autoplay ? fromSignal(autoplay.state) : null);
+  const ZOOM_STEP = 1.25;
+  const zoomPct = $derived(Math.round(layout.current.picture.zoom * 100));
   const remote = $derived(quality ? fromSignal(quality.state) : null);
 
   let page = $state<'main' | 'quality'>('main');
@@ -196,6 +206,28 @@
         <SegmentedControl label="Picture" value={layout.current.picture.mode} options={pictureOptions}
           onChange={(mode) => session.execute({ type: 'setPicture', mode })} />
       </PanelRow>
+      <PanelRow label="Zoom">
+        <div role="group" aria-label="Zoom" class={[SEGMENT_BOX, 'items-center gap-px bg-transparent p-px']}>
+          <IconButton size="xs" label="Zoom out" onclick={() => session.execute({ type: 'zoomBy', factor: 1 / ZOOM_STEP })}>
+            <Minus size={11} />
+          </IconButton>
+          <output data-zoom-level class="min-w-[4.5ch] text-center font-mono text-[11px] tabular-nums">{zoomPct}%</output>
+          <IconButton size="xs" label="Zoom in" onclick={() => session.execute({ type: 'zoomBy', factor: ZOOM_STEP })}>
+            <Plus size={11} />
+          </IconButton>
+          <button
+            type="button"
+            onclick={() => session.execute({ type: 'resetPicture' })}
+            disabled={!layout.current.picture.zoomed}
+            class={[SEGMENT_ITEM, 'h-full bg-transparent text-dim hover:bg-hover hover:text-fg disabled:cursor-default disabled:opacity-40']}
+          >
+            Reset
+          </button>
+        </div>
+      </PanelRow>
+      {#if autoplay && autoplayOn}
+        <Switch label="Play when opened" checked={autoplayOn.current} onChange={(on) => autoplay.set(on)} />
+      {/if}
       {#if onBarMode}
         <PanelRow label="Player bar">
           <SegmentedControl label="Player bar" value={barMode} options={barModeOptions} onChange={onBarMode} />

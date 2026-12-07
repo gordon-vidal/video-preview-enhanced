@@ -64,6 +64,8 @@
     inspection?: InspectionPort;
     mediaInfo?: MediaInfoControls;
     sourceActions?: SourceActions;
+    /** The A–B export rows (frames, clip, ffmpeg command) the host offers for the range; the card lists them under the marks. */
+    abActions?: readonly SidebarToolAction[];
     /** The player edge the sidebar sits on; the shell reads it for the edge ribbon. */
     side?: RailSide;
     /** dock pushes the stage aside, float draws over it; too narrow a stage floats anyway. */
@@ -72,11 +74,16 @@
     onNeighbour?: (direction: 1 | -1) => void;
     /** False greys the previous / next buttons out (a URL stream, no folder). */
     canNeighbour?: boolean;
+    /** No folder to list (a URL stream, an image sequence): only the Tools tab shows, opened and closed by the shell. */
+    toolsOnly?: boolean;
+    toolsOpen?: boolean;
+    onToggle?: () => void;
   }
 
   let {
     session, folder, showTools = false, extraTools = [], onFeedback, openSection = null, side = $bindable('right'),
-    dock: dockMode = $bindable('dock'), onNeighbour, canNeighbour = true, inspection, mediaInfo, sourceActions,
+    dock: dockMode = $bindable('dock'), onNeighbour, canNeighbour = true, inspection, mediaInfo, sourceActions, abActions = [],
+    toolsOnly = false, toolsOpen = false, onToggle,
   }: Props = $props();
 
   const uid = $props.id();
@@ -89,14 +96,15 @@
   const comparing = $derived(layoutView.current.mode === 'compare' && layoutView.current.tiles.length > 1);
   const source = $derived(folder ? fromSignal(folder.view) : null);
 
-  let activeTab = $state<'tools' | 'folder'>('folder');
+  let tabPick = $state<'tools' | 'folder'>('folder');
+  const activeTab = $derived<'tools' | 'folder'>(toolsOnly ? 'tools' : tabPick);
   let compareExpanded = $state(false);
   let abExpanded = $state(false);
   let infoExpanded = $state(false);
   $effect(() => {
     if (!openSection) return;
     void openSection.seq;
-    activeTab = openSection.tab;
+    tabPick = openSection.tab;
     if (openSection.tool) {
       compareExpanded = openSection.tool === 'compare';
       abExpanded = openSection.tool === 'ab';
@@ -124,7 +132,8 @@
   }
 
   const rail = $derived(chrome.current.rail);
-  const shown = $derived(session.capabilities.folderRail && rail.available && rail.open);
+  const shown = $derived(toolsOnly ? toolsOpen : session.capabilities.folderRail && rail.available && rail.open);
+  const toggleRail = (): void => (toolsOnly ? onToggle?.() : session.execute({ type: 'toggleRail' }));
   let localPlayable = $state(false);
   // The folder filters its own rows when it can: then the rows reportVisible counts are the rows listed here.
   const folderPlayable = $derived(folder?.togglePlayable && typeof source?.current.playable === 'boolean' ? source.current.playable : null);
@@ -217,7 +226,7 @@
     if (event.key === 'Escape') {
       event.preventDefault();
       if (filter) setFilter('');
-      else session.execute({ type: 'toggleRail' });
+      else toggleRail();
       return;
     }
     if (listKey(event)) event.preventDefault();
@@ -361,7 +370,7 @@
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div
       data-rail-backdrop
-      onclick={(e) => { e.stopPropagation(); session.execute({ type: 'toggleRail' }); }}
+      onclick={(e) => { e.stopPropagation(); toggleRail(); }}
       class="absolute inset-0 z-rail-scrim bg-transparent"
     ></div>
   {/if}
@@ -387,7 +396,7 @@
             type="button"
             role="tab"
             aria-selected={activeTab === 'tools'}
-            onclick={() => { activeTab = 'tools'; }}
+            onclick={() => { tabPick = 'tools'; }}
             class={[
               'vpe-focus-ring inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-1.5 rounded-btn border-0 px-2 font-sans text-[12px] whitespace-nowrap',
               activeTab === 'tools' ? 'bg-hover font-medium text-fg' : 'bg-transparent text-dim hover:bg-row-hover hover:text-fg',
@@ -396,11 +405,12 @@
             <SlidersHorizontal size={13} aria-hidden="true" />
             <span>Tools</span>
           </button>
+          {#if !toolsOnly}
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === 'folder'}
-            onclick={() => { activeTab = 'folder'; }}
+            onclick={() => { tabPick = 'folder'; }}
             class={[
               'vpe-focus-ring inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-1.5 rounded-btn border-0 px-2 font-sans text-[12px] whitespace-nowrap',
               activeTab === 'folder' ? 'bg-hover font-medium text-fg' : 'bg-transparent text-dim hover:bg-row-hover hover:text-fg',
@@ -409,6 +419,7 @@
             <Folder size={13} aria-hidden="true" />
             <span>Folder</span>
           </button>
+          {/if}
         </div>
       {:else}
         <span class="min-w-0 flex-1 truncate px-1" title={crumb}>{crumb}</span>
@@ -444,7 +455,7 @@
           label="Close folder"
           title="Close sidebar"
           class="h-[28px] min-w-[28px] bg-hover/35 px-1 text-fg hover:bg-hover [&_svg]:size-[18px]"
-          onclick={() => session.execute({ type: 'toggleRail' })}
+          onclick={() => toggleRail()}
         >
           <X size={18} strokeWidth={2.25} />
         </IconButton>
@@ -647,6 +658,16 @@
                   <span>Clear A–B range</span>
                 </button>
               {/if}
+              {#each abActions as action (action.id)}
+                <button
+                  type="button"
+                  data-ab-action={action.id}
+                  onclick={() => action.run()}
+                  class="vpe-focus-ring flex h-[26px] w-full cursor-pointer items-center justify-between rounded-btn border border-transparent bg-transparent px-2 font-sans text-[12px] text-fg hover:bg-row-hover"
+                >
+                  <span>{action.label}</span>
+                </button>
+              {/each}
             </div>
           {/if}
         </section>
@@ -681,6 +702,7 @@
         {/if}
       </div>
     {/if}
+    {#if !toolsOnly}
     <div
       role={showTools ? 'tabpanel' : undefined}
       aria-label={showTools ? 'Folder' : undefined}
@@ -798,6 +820,7 @@
       {/each}
     </div>
     </div>
+    {/if}
     <!-- A focusable separator is a widget (WAI-ARIA window splitter); Svelte's a11y table does not know that. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
     <div

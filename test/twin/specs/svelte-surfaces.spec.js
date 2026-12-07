@@ -564,4 +564,171 @@ module.exports.tests = [
       await t.waitFor(() => (vscode.executed || []).some((c) => c[0] === 'workbench.action.openSettings'), { message: 'VS Code opening its settings' });
     },
   },
+  {
+    name: 'Esc closes the stage right-click menu',
+    clip: CLIP,
+    async run(t) {
+      const { page } = t;
+      await page.locator('main[aria-label="Video"]').click({ button: 'right' });
+      const menu = page.getByRole('menu', { name: 'Player context menu' });
+      await t.waitFor(() => menu.isVisible(), { message: 'the context menu' });
+      await page.keyboard.press('Escape');
+      await t.waitFor(async () => !(await menu.isVisible()), { message: 'Esc closing the context menu' });
+    },
+  },
+  {
+    name: 'the A–B Loop card in Tools sets marks, offers the exports and clears',
+    clip: CLIP,
+    async run(t) {
+      const { page } = t;
+      const rail = await openSidebar(t);
+      await rail.getByRole('tab', { name: 'Tools' }).click();
+      await rail.getByRole('button', { name: /A–B Loop/ }).click();
+      const seek = page.getByRole('slider', { name: 'Seek' });
+      const box = await seek.boundingBox();
+      await seek.click({ position: { x: box.width * 0.2, y: box.height / 2 } });
+      await rail.getByRole('button', { name: /^Set A mark/ }).click();
+      await seek.click({ position: { x: box.width * 0.4, y: box.height / 2 } });
+      await rail.getByRole('button', { name: /^Set B mark/ }).click();
+      await t.waitFor(async () => (await t.button('A–B Range options').count()) === 1, { message: 'the A–B chip' });
+      for (const name of ['Export frames A–B…', 'Export A–B clip…', 'Copy ffmpeg command for A–B']) {
+        await t.waitFor(async () => (await rail.getByRole('button', { name, exact: true }).count()) === 1, { message: `the "${name}" row in the A–B card` });
+      }
+      await rail.getByRole('button', { name: 'Export frames A–B…', exact: true }).click();
+      const m = await t.waitFor(() => t.panel.received.find((x) => x && x.type === 'exportRange'), { message: 'exportRange at the host' });
+      t.assert(m.range && m.range.b > m.range.a, `exportRange range ${JSON.stringify(m.range)}`);
+      await rail.getByRole('button', { name: 'Clear A–B range' }).click();
+      await t.waitFor(async () => (await t.button('A–B Range options').count()) === 0, { message: 'the A–B chip going away' });
+    },
+  },
+  {
+    name: 'a video without subtitle tracks still offers Load subtitle file in the CC popover',
+    clip: CLIP,
+    async run(t) {
+      await t.button('Subtitles').click();
+      await t.waitFor(async () => (await t.page.locator('[data-no-subtitles]').count()) === 1, { message: 'the no-tracks line' });
+      await t.page.getByRole('button', { name: 'Load subtitle file…' }).click();
+      await t.waitFor(() => hostGot(t, (m) => m.type === 'loadSubs'), { message: 'loadSubs at the host' });
+    },
+  },
+  {
+    name: 'double-clicking the single video toggles fullscreen',
+    clip: CLIP,
+    async run(t) {
+      const stage = t.page.locator('main[aria-label="Video"]');
+      const box = await stage.boundingBox();
+      await stage.dblclick({ position: { x: box.width / 2, y: box.height / 2 } });
+      await t.waitFor(() => hostGot(t, (m) => m.type === 'fullscreen'), { message: 'a fullscreen request at the host' });
+    },
+  },
+  {
+    name: 'Settings zooms the picture in and out and Reset returns to 100 %',
+    clip: CLIP,
+    async run(t) {
+      const { page } = t;
+      await t.button('Settings').click();
+      const dialog = page.getByRole('dialog', { name: 'Player settings' });
+      const level = dialog.locator('[data-zoom-level]');
+      t.assert((await level.innerText()).trim() === '100%', `the zoom starts at ${await level.innerText()}`);
+      await dialog.getByRole('button', { name: 'Zoom in' }).click();
+      await t.waitFor(async () => parseInt(await level.innerText(), 10) > 100, { message: 'a zoom above 100 %' });
+      await dialog.getByRole('button', { name: 'Zoom out' }).click();
+      await dialog.getByRole('button', { name: 'Zoom in' }).click();
+      await dialog.getByRole('button', { name: 'Reset', exact: true }).click();
+      await t.waitFor(async () => (await level.innerText()).trim() === '100%', { message: 'Reset back to 100 %' });
+    },
+  },
+  {
+    name: 'Settings switches the player bar between docked and floating',
+    clip: CLIP,
+    async run(t) {
+      const { page } = t;
+      const host = page.locator('[data-bar-host]');
+      t.assert((await host.getAttribute('data-bar-mode')) === 'dock', 'the bar does not start docked');
+      await t.button('Settings').click();
+      const dialog = page.getByRole('dialog', { name: 'Player settings' });
+      await dialog.getByRole('group', { name: 'Player bar' }).getByRole('radio', { name: 'Float' }).click();
+      await t.waitFor(async () => (await host.getAttribute('data-bar-mode')) === 'float', { message: 'the floating bar' });
+      await dialog.getByRole('group', { name: 'Player bar' }).getByRole('radio', { name: 'Dock' }).click();
+      await t.waitFor(async () => (await host.getAttribute('data-bar-mode')) === 'dock', { message: 'the docked bar again' });
+    },
+  },
+  {
+    name: 'Compare: Add videos from the Tools card starts Add mode and a picked video enters Compare',
+    clip: FOLDER_CLIP,
+    timeout: 30000,
+    async run(t) {
+      const { page } = t;
+      const rail = await openSidebar(t);
+      await rail.getByRole('tab', { name: 'Tools' }).click();
+      await rail.getByRole('button', { name: /^Start Compare/ }).click();
+      await t.waitFor(async () => (await rail.getByRole('button', { name: /^Adding to Compare/ }).count()) === 1, { message: 'Add mode on' });
+      await t.waitFor(() => hostGot(t, (m) => m.type === 'capture' && m.on === true), { message: 'capture on at the host' });
+      await rail.getByRole('tab', { name: 'Folder' }).click();
+      await rail.getByRole('button', { name: 'Compare with n2.mp4', exact: true }).click();
+      await t.waitFor(async () => (await t.button('Compare options').count()) === 1, { timeout: 10000, message: 'Compare' });
+      await rail.getByRole('tab', { name: 'Tools' }).click();
+      await rail.getByRole('button', { name: /^Compare/ }).first().click();
+      await t.waitFor(async () => (await rail.getByRole('button', { name: /^Add videos|^Adding videos/ }).count()) === 1, { message: 'Add videos in the Compare card' });
+    },
+  },
+  {
+    name: 'Compare layout and Swap sides from the Tools card',
+    clip: FOLDER_CLIP,
+    timeout: 30000,
+    async run(t) {
+      const { page } = t;
+      await t.waitFor(() => t.panel.posted.some((m) => m.type === 'rail'), { message: 'the rail listing' });
+      const rail = await openSidebar(t);
+      await rail.getByRole('tab', { name: 'Folder' }).click();
+      await rail.getByRole('button', { name: 'Compare with n2.mp4', exact: true }).click();
+      await t.waitFor(async () => (await t.button('Compare options').count()) === 1, { timeout: 10000, message: 'Compare' });
+      await rail.getByRole('tab', { name: 'Tools' }).click();
+      await rail.getByRole('button', { name: /^Compare/ }).first().click();
+      const layout = rail.getByRole('radiogroup', { name: 'Compare layout' });
+      const stage = page.locator('[data-stage]');
+      await layout.getByRole('radio', { name: 'Split' }).click();
+      await t.waitFor(async () => (await stage.getAttribute('data-stage')) === 'split', { message: 'Split layout' });
+      const order = async () => (await page.locator('[data-tile]').evaluateAll((els) => els.map((e) => e.getAttribute('data-tile')))).join(',');
+      const before = await order();
+      await rail.getByRole('button', { name: /^Swap sides/ }).click();
+      await t.waitFor(async () => (await order()) !== before, { message: `Swap sides changing the order (${before})` });
+      await layout.getByRole('radio', { name: 'Grid' }).click();
+      await t.waitFor(async () => (await stage.getAttribute('data-stage')) === 'grid', { message: 'Grid layout' });
+    },
+  },
+  {
+    name: 'Compare tile menu: Make primary and Sound from choose the clock and the heard tile',
+    clip: FOLDER_CLIP,
+    timeout: 30000,
+    async run(t) {
+      const { page } = t;
+      await t.waitFor(() => t.panel.posted.some((m) => m.type === 'rail'), { message: 'the rail listing' });
+      const rail = await openSidebar(t);
+      await rail.getByRole('tab', { name: 'Folder' }).click();
+      await rail.getByRole('button', { name: 'Compare with n2.mp4', exact: true }).click();
+      await t.waitFor(async () => (await t.button('Compare options').count()) === 1, { timeout: 10000, message: 'Compare' });
+      await rail.getByRole('button', { name: 'Close folder' }).click();
+      const stage = page.locator('main[aria-label="Video"]');
+      const box = await stage.boundingBox();
+      const tileMenu = async (x) => {
+        await stage.click({ button: 'right', position: { x, y: box.height / 2 } });
+        const menu = page.getByRole('menu', { name: /^Tile [A-Z] menu$/ });
+        await t.waitFor(() => menu.isVisible(), { message: 'a tile menu' });
+        return menu;
+      };
+      let menu = await tileMenu(box.width * 0.75);
+      await menu.getByRole('menuitemcheckbox', { name: /Sound from B/ }).click();
+      menu = await tileMenu(box.width * 0.75);
+      t.assert((await menu.getByRole('menuitemcheckbox', { name: /Sound from B/ }).getAttribute('aria-checked')) === 'true', 'the sound is not on B');
+      await page.keyboard.press('Escape');
+      menu = await tileMenu(box.width * 0.75);
+      await menu.getByRole('menuitemcheckbox', { name: /^Make B primary/ }).click();
+      menu = await tileMenu(box.width * 0.25);
+      await t.waitFor(async () => (await menu.getByRole('menuitemcheckbox', { name: / is primary/ }).count()) === 1, { message: 'the primary in the first tile' });
+      await page.keyboard.press('Escape');
+      menu = await tileMenu(box.width * 0.75);
+      await t.waitFor(async () => (await menu.getByRole('menuitemcheckbox', { name: /^Make . primary/ }).count()) === 1, { message: 'the second tile no longer primary' });
+    },
+  },
 ];

@@ -339,6 +339,24 @@
     };
   };
 
+  function onStageDblClick(): void {
+    if (kind !== 'single' || chrome.current.panel) return;
+    cancelClick();
+    session.execute({ type: 'toggleFullscreen' });
+  }
+
+  $effect(() => {
+    if (!ctxMenu) return;
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      event.preventDefault();
+      event.stopPropagation();
+      ctxMenu = null;
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  });
+
   function onStageClick(event: MouseEvent): void {
     cancelClick();
     if (swallowClick) { swallowClick = false; return; }
@@ -753,6 +771,7 @@
   {@attach stageGestures}
   {@attach dropHint}
   onclick={onStageClick}
+  ondblclick={onStageDblClick}
   oncontextmenu={onStageContextMenu}
   onwheel={onStageWheel}
   class={['relative box-border size-full min-h-0 min-w-0 overflow-hidden bg-bg select-none', stageClass]}

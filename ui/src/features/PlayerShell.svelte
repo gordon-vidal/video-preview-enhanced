@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import type { ClipSurfacePort } from '../lib/clock';
   import type { FolderRailSource, RailDock, RailSide } from '../lib/folder';
-  import type { HostActions, UiPrefsStore, UiPrefValues } from '../lib/host';
+  import type { AutoplayControls, HostActions, UiPrefsStore, UiPrefValues } from '../lib/host';
   import { ownsPlayerKey } from '../lib/inputRouter';
   import type { InspectionPort, MediaInfoControls, SourceActions } from '../lib/inspect';
   import type { PageNoticeSource } from '../lib/notices';
@@ -51,16 +51,24 @@
     mediaInfo?: MediaInfoControls;
     quality?: QualityControls;
     sourceActions?: SourceActions;
+    autoplay?: AutoplayControls;
   }
 
   let {
     session, surfaces, platform, folder, notices, subtitles, tracks, transcode, error = null, onAction, mac, jump, actions, prefs, extraQuickActions,
-    extraTools, inspection, mediaInfo, quality, sourceActions,
+    extraTools, inspection, mediaInfo, quality, sourceActions, autoplay,
   }: Props = $props();
 
   const chrome = $derived(fromSignal(session.chrome));
-  const railOpen = $derived(session.capabilities.folderRail && chrome.current.rail.available && chrome.current.rail.open);
-  const canSidebar = $derived(session.capabilities.folderRail && chrome.current.rail.available);
+  const hasFolder = $derived(session.capabilities.folderRail && chrome.current.rail.available);
+  // A URL stream or an image sequence has no folder, but Media Info, Inspect, A–B and Compare still live in the sidebar.
+  let toolsOpen = $state(false);
+  const railOpen = $derived(hasFolder ? chrome.current.rail.open : toolsOpen);
+
+  function toggleSidebar(): void {
+    if (hasFolder) session.execute({ type: 'toggleRail' });
+    else toolsOpen = !toolsOpen;
+  }
 
   const layout = $derived(fromSignal(session.layout));
   const clock = $derived(fromSignal(surfaces.clock));
@@ -117,19 +125,19 @@
 
   function openTool(tool: SidebarTool): void {
     if (railOpen && lastTool === tool) {
-      session.execute({ type: 'toggleRail' });
+      toggleSidebar();
       lastTool = null;
       return;
     }
     lastTool = tool;
     openSection = { tab: 'tools', tool, seq: (openSection?.seq ?? 0) + 1 };
-    if (!railOpen) session.execute({ type: 'toggleRail' });
+    if (!railOpen) toggleSidebar();
   }
 
   function openFolder(): void {
     lastTool = null;
     openSection = { tab: 'folder', seq: (openSection?.seq ?? 0) + 1 };
-    if (!railOpen) session.execute({ type: 'toggleRail' });
+    if (!railOpen) toggleSidebar();
   }
 
   $effect(() => {
@@ -167,18 +175,22 @@
 
   const quickActions = $derived.by((): readonly QuickActionItem[] => {
     const rows: QuickActionItem[] = [...(extraQuickActions ?? [])];
-    if (mediaInfo && canSidebar) rows.push({ id: 'media-info', group: 'View', label: 'Media info', shortcut: 'I', run: () => openTool('info') });
+    if (mediaInfo) rows.push({ id: 'media-info', group: 'View', label: 'Media info', shortcut: 'I', run: () => openTool('info') });
     if (sourceActions) {
       rows.push({ id: 'open-url', group: 'Source', label: 'Open video URL…', run: () => sourceActions.openUrl() });
       if (canExternal?.current) rows.push({ id: 'open-external', group: 'Source', label: 'Open in system player', run: () => sourceActions.openExternal() });
     }
     return rows;
   });
+  const AB_EXPORT_IDS = ['export-frames-ab', 'export-clip-ab', 'ffmpeg-ab'];
+  const abActions = $derived<readonly SidebarToolAction[]>(
+    (extraQuickActions ?? []).filter((a) => AB_EXPORT_IDS.includes(a.id)),
+  );
   const canExternal = $derived(sourceActions ? fromSignal(sourceActions.canExternal) : null);
 
   // I opens Media Info in the sidebar; captured before the legacy hotkeys, which would open their own hidden panel.
   $effect(() => {
-    if (!mediaInfo || !canSidebar) return;
+    if (!mediaInfo) return;
     const win = window;
     const onKey = (event: KeyboardEvent): void => {
       if (event.key.toLowerCase() !== 'i' || event.defaultPrevented || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -211,25 +223,25 @@
     <div class="relative flex min-h-0 min-w-0 flex-1">
       <FolderRail {session} {folder} showTools={true} {extraTools} {openSection} onFeedback={feedback}
         onNeighbour={goNeighbour} {canNeighbour}
-        {inspection} {mediaInfo} {sourceActions} bind:side={railSide} bind:dock={railDock} />
+        {inspection} {mediaInfo} {sourceActions} {abActions} toolsOnly={!hasFolder} toolsOpen={toolsOpen} onToggle={toggleSidebar} bind:side={railSide} bind:dock={railDock} />
       <main aria-label="Video" class="relative min-h-0 min-w-0 flex-1">
-        <Stage {session} {surfaces} {platform} {actions} idle={stageIdle} onAddVideo={canSidebar ? openFolder : undefined} />
+        <Stage {session} {surfaces} {platform} {actions} idle={stageIdle} onAddVideo={hasFolder ? openFolder : undefined} />
         {#if inspection}
           <InspectionOverlays {inspection} {session} {surfaces} clearBottom={barFloating ? barHeight : 0} />
         {/if}
-        {#if canSidebar && !railOpen}
+        {#if !railOpen}
           <EdgeRibbon
             direction="open"
             side={railSide}
             label="Open tools and folder sidebar"
             title="Tools & Folder"
             state={stageIdle ? 'hidden' : nearEdge ? 'near' : 'dim'}
-            onclick={() => session.execute({ type: 'toggleRail' })}
+            onclick={toggleSidebar}
             class={railSide === 'right' ? 'right-0 z-rail-tab' : 'left-0 z-rail-tab'}
           />
         {/if}
         <LifecycleOverlay {session} {error} {onAction} />
-        <SettingsPanel {session} {transcode} {quality} openPage={settingsPage} {barMode} onBarMode={(m) => { barMode = m; }}
+        <SettingsPanel {session} {transcode} {autoplay} {quality} openPage={settingsPage} {barMode} onBarMode={(m) => { barMode = m; }}
           onExtensionSettings={actions?.openExtensionSettings ? () => actions.openExtensionSettings?.() : undefined} />
         <ComparePanel {session} />
         <QuickActions open={quickOpen} {session} extraActions={quickActions} onClose={() => { quickOpen = false; }} />
@@ -250,7 +262,7 @@
         {session}
         clock={surfaces.clock}
         floating={barFloating}
-        onOpenTool={canSidebar ? openTool : undefined}
+        onOpenTool={openTool}
         onNeighbour={canNeighbour ? goNeighbour : undefined}
         qualityLabel={qualityView.chip}
         onOpenQuality={qualityView.kind !== 'none' ? openQualitySettings : undefined}

@@ -428,7 +428,7 @@
       </Popover>
     {/if}
 
-    {#if tracks && subTracks.length > 0 && !comparing}
+    {#if tracks && (subTracks.length > 0 || tracks.loadSubtitleFile) && !comparing}
       <Popover label="Subtitles" side="top" align="end">
         {#snippet icon()}
           <span data-cc-trigger data-active={activeSubId !== null ? '' : undefined}
@@ -439,6 +439,9 @@
         {/snippet}
         <div class="flex w-[210px] flex-col gap-0.5 font-sans text-[12px]">
           <div class="px-2 py-1 text-[11px] font-semibold tracking-wider text-dim uppercase">Subtitles</div>
+          {#if subTracks.length === 0}
+            <div data-no-subtitles class="px-2 py-1 text-[11px] text-dim">No subtitle tracks in this video</div>
+          {:else}
           <button
             type="button"
             role="radio"
@@ -468,6 +471,8 @@
               {#if active}<Check size={13} class="shrink-0 text-fg" aria-hidden="true" />{/if}
             </button>
           {/each}
+          {/if}
+          {#if subTracks.length > 0}
           <div class="my-1 h-px bg-sep" role="separator"></div>
           <div class="flex h-[26px] items-center justify-between px-2 text-[11px]">
             <span class="text-dim">Delay</span>
@@ -481,6 +486,7 @@
               </IconButton>
             </div>
           </div>
+          {/if}
           {#if subtitles && subLook}
             {@const size = subLook.current.sizePct}
             <div class="my-1 h-px bg-sep" role="separator"></div>
