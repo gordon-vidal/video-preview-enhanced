@@ -8,7 +8,6 @@
   import Plus from '@lucide/svelte/icons/plus';
   import Maximize from '@lucide/svelte/icons/maximize';
   import Minimize from '@lucide/svelte/icons/minimize';
-  import PanelLeft from '@lucide/svelte/icons/panel-left';
   import Pause from '@lucide/svelte/icons/pause';
   import Play from '@lucide/svelte/icons/play';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
@@ -37,8 +36,6 @@
   interface Props {
     session: ISessionController;
     clock: ReadonlySignal<PlaybackClockSnapshot>;
-    onToggleSidebar?: () => void;
-    sidebarOpen?: boolean;
     /** Universal active-tool shortcut: opens the Left Sidebar directly to that tool's section. */
     onOpenTool?: (tool: 'compare' | 'ab') => void;
     /** Quiet Quality indicator: the remote variant or the Live transcode height (e.g. "1080p"); null hides it. */
@@ -63,7 +60,7 @@
   }
 
   let {
-    session, clock, onToggleSidebar, sidebarOpen = false, onOpenTool, qualityLabel = null, onOpenQuality, onNeighbour, tracks, subtitles, onFeedback, floating = false,
+    session, clock, onOpenTool, qualityLabel = null, onOpenQuality, onNeighbour, tracks, subtitles, onFeedback, floating = false,
     preview, leavePreview, inspection,
   }: Props = $props();
 
@@ -203,6 +200,15 @@
     return { full, speed, inlineVol };
   });
   const inlineVolume = $derived(fit.inlineVol);
+
+  function onVolumeWheel(event: WheelEvent): void {
+    if (event.deltaY === 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const next = Math.round(Math.min(1, Math.max(0, t.volume + (event.deltaY < 0 ? 0.05 : -0.05))) * 100) / 100;
+    session.execute({ type: 'setVolume', volume: next });
+    onFeedback?.(`Volume ${Math.round(next * 100)}%`, '↑ ↓');
+  }
   const showSpeed = $derived(fit.speed);
   const showFullscreen = $derived(fit.full);
 
@@ -282,12 +288,6 @@
   {/if}
   <SeekBar {session} {clock} {preview} {leavePreview} chapters={xrayOn ? (chapterList?.current ?? []) : []} />
   <div data-bar-row {@attach observeRow} class="flex h-[30px] min-w-0 items-center gap-1">
-    {#if onToggleSidebar}
-      <IconButton label={sidebarOpen ? 'Hide sidebar' : 'Show tools & folder'} pressed={sidebarOpen}
-        onclick={onToggleSidebar}>
-        <PanelLeft size={ICON_SIZE} />
-      </IconButton>
-    {/if}
     <span class="group/prev relative inline-flex shrink-0">
       <IconButton label={stepIndex ? `Back ${step.name}` : 'Previous frame'}
         oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); neighbour(-1); }}
@@ -310,17 +310,18 @@
     </span>
 
     {#if inlineVolume}
-      <div class="group/vol flex shrink-0 items-center">
+      <div class="group/vol flex shrink-0 items-center" onwheel={onVolumeWheel}>
         <IconButton label={muteLabel} pressed={t.muted}
           onclick={() => { session.execute({ type: 'toggleMute' }); onFeedback?.(t.muted ? 'Unmuted' : 'Muted', 'M'); }}>
           {#if t.muted || unlocks || t.volume === 0}<VolumeX size={ICON_SIZE} />{:else if t.volume < 0.5}<Volume1 size={ICON_SIZE} />{:else}<Volume2 size={ICON_SIZE} />{/if}
         </IconButton>
-        <div data-vol-slider class="flex w-0 items-center overflow-hidden opacity-0 transition-[width,opacity] duration-150 group-focus-within/vol:w-[76px] group-focus-within/vol:pr-1 group-focus-within/vol:opacity-100 group-hover/vol:w-[76px] group-hover/vol:pr-1 group-hover/vol:opacity-100">
+        <div data-vol-slider class="mr-1 flex w-[72px] items-center overflow-hidden opacity-100">
           <Slider label="Volume level" min={0} max={100} step={1} value={volumePct}
             onChange={(v) => { session.execute({ type: 'setVolume', volume: v / 100 }); onFeedback?.(`Volume ${v}%`, '↑ ↓'); }} />
         </div>
       </div>
     {:else}
+      <span class="inline-flex shrink-0" onwheel={onVolumeWheel}>
       <Popover label="Volume" side="top" align="center">
         {#snippet icon()}
           {#if t.muted || unlocks || t.volume === 0}<VolumeX size={ICON_SIZE} />{:else if t.volume < 0.5}<Volume1 size={ICON_SIZE} />{:else}<Volume2 size={ICON_SIZE} />{/if}
@@ -334,6 +335,7 @@
             onChange={(v) => { session.execute({ type: 'setVolume', volume: v / 100 }); onFeedback?.(`Volume ${v}%`, '↑ ↓'); }} />
         </div>
       </Popover>
+      </span>
     {/if}
 
     <button

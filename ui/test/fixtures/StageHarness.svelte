@@ -9,11 +9,12 @@
     surfaces: ClipSurfacePort;
     platform?: Pick<IPagePlatform, 'reportTileSize'>;
     actions?: HostActions;
+    onAddVideo?: () => void;
   }
 
-  let { session, surfaces, platform, actions }: Props = $props();
+  let { session, surfaces, platform, actions, onAddVideo }: Props = $props();
 </script>
 
 <div data-testid="stage-box" class="vpe-theme-vscode-dark box-border h-[270px] w-[480px]">
-  <Stage {session} {surfaces} {platform} {actions} />
+  <Stage {session} {surfaces} {platform} {actions} {onAddVideo} />
 </div>

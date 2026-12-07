@@ -25,9 +25,11 @@
     idle?: boolean;
     /** The page's frame copy and save; without them the menus leave those rows out. */
     actions?: HostActions;
+    /** Opens the folder picker in the page; without it the spare cell falls back to the OS file dialog. */
+    onAddVideo?: () => void;
   }
 
-  let { session, surfaces, platform, idle = false, actions }: Props = $props();
+  let { session, surfaces, platform, idle = false, actions, onAddVideo }: Props = $props();
 
   type Kind = 'empty' | 'single' | 'grid' | 'spotlight' | 'split';
 
@@ -731,7 +733,8 @@
 
   function addVideo(event: MouseEvent): void {
     event.stopPropagation();
-    session.execute({ type: 'pickVideo' });
+    if (onAddVideo) onAddVideo();
+    else session.execute({ type: 'pickVideo' });
   }
 </script>
 

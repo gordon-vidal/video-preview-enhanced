@@ -240,11 +240,8 @@
 <ContextMenu label="Seek bar menu" bind:open={menuOpen} disabled={!duration} {onOpenAt}>
   {#snippet menu()}
     {#if seekMenu}
-      {@const at = seekMenu}
-      <MenuRow label="Set A here" shortcut={formatClock(at.seconds)}
-        onSelect={() => session.execute({ type: 'setAbMark', end: 'a', frame: at.frame })} />
-      <MenuRow label="Set B here" shortcut={formatClock(at.seconds)}
-        onSelect={() => session.execute({ type: 'setAbMark', end: 'b', frame: at.frame })} />
+      <MenuRow label="Set A mark" onSelect={() => session.execute({ type: 'setAbMark', end: 'a' })} />
+      <MenuRow label="Set B mark" onSelect={() => session.execute({ type: 'setAbMark', end: 'b' })} />
       {#if ab.a || ab.b}
         <div class="my-1 h-px bg-sep" role="separator"></div>
         <MenuRow label="Clear A–B range" onSelect={() => session.execute({ type: 'clearAb' })} />

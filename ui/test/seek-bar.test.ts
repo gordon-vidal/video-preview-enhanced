@@ -335,18 +335,18 @@ describe('SeekBar context menu', () => {
     await seek.click({ button: 'right', position: { x: width * fraction, y: 8 }, force: true });
   };
 
-  it('opens on a right-click and sets A and B at the frame under the pointer', async () => {
+  it('opens on a right-click and sets A and B at the current playback time', async () => {
     const { session } = await mount();
     await rightClick(0.5);
     const menu = page.getByRole('menu', { name: 'Seek bar menu' });
     await expect.element(menu).toBeVisible();
-    await expect.element(menu.getByRole('menuitem', { name: /Set A here.*0:05\.00/ })).toBeVisible();
-    await menu.getByRole('menuitem', { name: /Set A here/ }).click();
-    expect(session.commands).toEqual([{ type: 'setAbMark', end: 'a', frame: 120 }]);
+    await expect.element(menu.getByRole('menuitem', { name: 'Set A mark' })).toBeVisible();
+    await menu.getByRole('menuitem', { name: 'Set A mark' }).click();
+    expect(session.commands).toEqual([{ type: 'setAbMark', end: 'a' }]);
     await expect.element(menu).not.toBeInTheDocument();
     await rightClick(0.25);
-    await page.getByRole('menuitem', { name: /Set B here/ }).click();
-    expect(session.commands.at(-1)).toEqual({ type: 'setAbMark', end: 'b', frame: 60 });
+    await page.getByRole('menuitem', { name: 'Set B mark' }).click();
+    expect(session.commands.at(-1)).toEqual({ type: 'setAbMark', end: 'b' });
   });
 
   it('offers Clear only while a mark exists', async () => {
@@ -369,7 +369,7 @@ describe('SeekBar context menu', () => {
       await expect.element(page.getByRole('menu', { name: 'Seek bar menu' })).toBeVisible();
       expect(screen.container.querySelector('[data-seek-preview]')).toBeNull();
       await userEvent.keyboard('{ArrowDown}');
-      await expect.element(page.getByRole('menuitem', { name: /Set A here/ })).toHaveFocus();
+      await expect.element(page.getByRole('menuitem', { name: 'Set A mark' })).toHaveFocus();
       await userEvent.keyboard('{Escape}');
       await expect.element(page.getByRole('menu', { name: 'Seek bar menu' })).not.toBeInTheDocument();
       expect(keys.dispatched).toEqual([]);

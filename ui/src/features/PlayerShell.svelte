@@ -126,6 +126,12 @@
     if (!railOpen) session.execute({ type: 'toggleRail' });
   }
 
+  function openFolder(): void {
+    lastTool = null;
+    openSection = { tab: 'folder', seq: (openSection?.seq ?? 0) + 1 };
+    if (!railOpen) session.execute({ type: 'toggleRail' });
+  }
+
   $effect(() => {
     void wakeSeq;
     if (!pointerActive || chrome.current.panel || railOpen) return;
@@ -207,7 +213,7 @@
         onNeighbour={goNeighbour} {canNeighbour}
         {inspection} {mediaInfo} {sourceActions} bind:side={railSide} bind:dock={railDock} />
       <main aria-label="Video" class="relative min-h-0 min-w-0 flex-1">
-        <Stage {session} {surfaces} {platform} {actions} idle={stageIdle} />
+        <Stage {session} {surfaces} {platform} {actions} idle={stageIdle} onAddVideo={canSidebar ? openFolder : undefined} />
         {#if inspection}
           <InspectionOverlays {inspection} {session} {surfaces} clearBottom={barFloating ? barHeight : 0} />
         {/if}
@@ -243,9 +249,7 @@
       <PlayerBar
         {session}
         clock={surfaces.clock}
-        sidebarOpen={railOpen}
         floating={barFloating}
-        onToggleSidebar={canSidebar ? () => session.execute({ type: 'toggleRail' }) : undefined}
         onOpenTool={canSidebar ? openTool : undefined}
         onNeighbour={canNeighbour ? goNeighbour : undefined}
         qualityLabel={qualityView.chip}

@@ -732,6 +732,15 @@ describe('Compare tile drag', () => {
 });
 
 describe('Compare spare cell', () => {
+  it('hands Add video to onAddVideo instead of the OS file dialog when given', async () => {
+    const session = fakeSession({ tiles: 3, layout: 'grid' });
+    let added = 0;
+    const screen = await render(StageHarness, { session, surfaces: fakeSurfaces(IDS), onAddVideo: () => { added += 1; } });
+    await screen.getByRole('button', { name: 'Add video to compare' }).click();
+    expect(added).toBe(1);
+    expect(session.commands).toEqual([]);
+  });
+
   it('offers Add video in an empty Grid slot only', async () => {
     const { session, screen, stage } = await mountStage({ tiles: 3, layout: 'grid' });
     const add = screen.getByRole('button', { name: 'Add video to compare' });

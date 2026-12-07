@@ -150,3 +150,16 @@ describe('Sidebar edge ribbon', () => {
     expect(session.commands).toEqual([{ type: 'toggleRail' }, { type: 'toggleRail' }]);
   });
 });
+
+describe('Spare Compare cell', () => {
+  beforeEach(async () => { await page.viewport(1000, 700); });
+  afterEach(async () => { await page.viewport(1024, 768); });
+
+  it('opens the sidebar on the Folder tab instead of the OS file dialog', async () => {
+    const session = fakeSession({ folderRail: true, tiles: 3, layout: 'grid' });
+    const screen = await render(ShellHarness, { session, surfaces: fakeSurfaces(['clip-0', 'clip-1', 'clip-2']), folder: fakeFolder() });
+    await screen.getByRole('button', { name: 'Add video to compare' }).click();
+    expect(session.commands).toEqual([]);
+    await expect.element(page.getByRole('tab', { name: 'Folder' })).toHaveAttribute('aria-selected', 'true');
+  });
+});

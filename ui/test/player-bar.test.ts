@@ -301,6 +301,28 @@ describe('PlayerBar', () => {
     expect(session.commands).toEqual([{ type: 'step', frames: 5 }, { type: 'skip', seconds: -1 }]);
   });
 
+  it('keeps the inline volume slider visible and has no bar sidebar toggle', async () => {
+    const { screen, row } = await mount({ tiles: 1 }, 1100);
+    const slider = row.querySelector<HTMLElement>('[data-vol-slider]')!;
+    expect(getComputedStyle(slider).opacity).toBe('1');
+    expect(slider.getBoundingClientRect().width).toBe(72);
+    expect(screen.container.querySelector('[aria-label="Show tools & folder"], [aria-label="Hide sidebar"]')).toBeNull();
+  });
+
+  it('changes the volume by 5% per wheel notch over the volume control', async () => {
+    const { session, row } = await mount({ tiles: 1 }, 1100);
+    const vol = row.querySelector<HTMLElement>('[data-vol-slider]')!.parentElement!;
+    const wheel = (deltaY: number) => {
+      const event = new WheelEvent('wheel', { deltaY, bubbles: true, cancelable: true });
+      vol.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(wheel(-100)).toBe(true);
+    expect(session.commands.at(-1)).toEqual({ type: 'setVolume', volume: 0.85 });
+    expect(wheel(100)).toBe(true);
+    expect(session.commands.at(-1)).toEqual({ type: 'setVolume', volume: 0.8 });
+  });
+
   it('sets the volume and mutes from the volume popover when narrow', async () => {
     const { session, screen } = await mount({ tiles: 1 }, 320);
     await screen.getByRole('button', { name: 'Volume' }).click();

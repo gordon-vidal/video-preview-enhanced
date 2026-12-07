@@ -476,7 +476,8 @@
               </span>
             </button>
             {#if compareExpanded}
-              <div class="mt-0.5 ml-2 flex flex-col gap-1 border-l border-sep pl-2">
+              <div data-compare-card class="mt-0.5 flex flex-col gap-1 rounded-btn border border-bd-subtle bg-fill-subtle/60 p-1.5">
+                <span class="px-1 font-sans text-[10px] font-medium tracking-wide text-dim uppercase">Layout</span>
                 <div role="radiogroup" aria-label="Compare layout" class="grid grid-cols-3 gap-1 py-0.5">
                   {#each [
                     { value: 'split' as const, label: 'Split', disabled: !comparePair },
@@ -504,6 +505,27 @@
                     </button>
                   {/each}
                 </div>
+                <div class="h-px bg-sep" role="separator"></div>
+                <span class="px-1 font-sans text-[10px] font-medium tracking-wide text-dim uppercase">Sync / offset</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={layoutView.current.syncMode}
+                  onclick={() => session.execute({ type: 'toggleSyncMode' })}
+                  class={[
+                    'vpe-focus-ring flex h-[26px] w-full cursor-pointer items-center justify-between rounded-btn border border-transparent px-2 font-sans text-[12px] text-fg hover:bg-row-hover',
+                    layoutView.current.syncMode ? 'bg-hover' : 'bg-transparent',
+                  ]}
+                >
+                  <span>Edit sync offsets</span>
+                  <span aria-hidden="true" class="font-mono text-[11px] text-dim">{layoutView.current.syncMode ? 'On' : 'Off'}</span>
+                </button>
+                <div class="flex h-[26px] items-center justify-between gap-2 px-2 font-sans text-[12px] text-fg">
+                  <span>Offset unit</span>
+                  <SegmentedControl label="Offset unit" value={offsetUnit} options={offsetUnitOptions} onChange={setOffsetUnit} />
+                </div>
+                <div class="h-px bg-sep" role="separator"></div>
+                <span class="px-1 font-sans text-[10px] font-medium tracking-wide text-dim uppercase">Actions</span>
                 {#if layoutView.current.canAdd && layoutView.current.tiles.length < layoutView.current.maxVideos}
                   <button
                     type="button"
@@ -537,27 +559,11 @@
                     <kbd class="font-mono text-[11px] text-dim">X</kbd>
                   </button>
                 {/if}
-                <div class="flex h-[26px] items-center justify-between gap-2 px-2 font-sans text-[12px] text-fg">
-                  <span>Offset unit</span>
-                  <SegmentedControl label="Offset unit" value={offsetUnit} options={offsetUnitOptions} onChange={setOffsetUnit} />
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={layoutView.current.syncMode}
-                  onclick={() => session.execute({ type: 'toggleSyncMode' })}
-                  class={[
-                    'vpe-focus-ring flex h-[26px] w-full cursor-pointer items-center justify-between rounded-btn border border-transparent px-2 font-sans text-[12px] text-fg hover:bg-row-hover',
-                    layoutView.current.syncMode ? 'bg-hover' : 'bg-transparent',
-                  ]}
-                >
-                  <span>Edit sync offsets</span>
-                  <span aria-hidden="true" class="font-mono text-[11px] text-dim">{layoutView.current.syncMode ? 'On' : 'Off'}</span>
-                </button>
+                <div class="h-px bg-sep" role="separator"></div>
                 <button
                   type="button"
                   onclick={() => session.execute({ type: 'leaveCompare' })}
-                  class="vpe-focus-ring flex h-[26px] w-full cursor-pointer items-center justify-between rounded-btn border border-transparent bg-transparent px-2 font-sans text-[12px] text-dim hover:bg-row-hover hover:text-fg"
+                  class="vpe-focus-ring flex h-[28px] w-full cursor-pointer items-center justify-center rounded-btn border border-bd-subtle bg-fill-subtle px-2 font-sans text-[12px] font-medium text-fg hover:border-focus hover:bg-hover"
                 >
                   <span>Exit compare</span>
                 </button>
