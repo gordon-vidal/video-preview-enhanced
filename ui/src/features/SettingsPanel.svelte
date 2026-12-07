@@ -3,18 +3,13 @@
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import ExternalLink from '@lucide/svelte/icons/external-link';
-  import Minus from '@lucide/svelte/icons/minus';
-  import Plus from '@lucide/svelte/icons/plus';
-  import { ICON_SIZE } from '../lib/icons';
-  import type { ISessionController, OnEndMode, PictureMode, SubtitleBackground, TranscodeMode } from '../lib/session';
+  import type { ISessionController, OnEndMode, PictureMode, TranscodeMode } from '../lib/session';
   import { unifyQuality, type QualityControls } from '../lib/quality';
   import { fromSignal } from '../lib/signal.svelte';
-  import { SUB_SIZE_MAX, SUB_SIZE_MIN, type SubtitleControls } from '../lib/subtitles';
   import {
     TRANSCODE_RESOLUTIONS, TRANSCODE_SLIDER_MAX, TRANSCODE_SLIDER_MIN, type TranscodeControls, type TranscodeStatus,
   } from '../lib/transcode';
   import Button from '../primitives/Button.svelte';
-  import IconButton from '../primitives/IconButton.svelte';
   import Panel from '../primitives/Panel.svelte';
   import PanelRow from '../primitives/PanelRow.svelte';
   import SegmentedControl from '../primitives/SegmentedControl.svelte';
@@ -25,8 +20,6 @@
     session: ISessionController;
     /** Overrides the session's chrome.panel. */
     open?: boolean;
-    /** Size and background are shared by all videos and live outside the session. */
-    subtitles?: SubtitleControls;
     /** Live transcode status and per-stream controls. */
     transcode?: TranscodeControls;
     /** A remote stream's variants (HLS): the Quality picker lists them. */
@@ -39,12 +32,11 @@
     onExtensionSettings?: () => void;
   }
 
-  let { session, open, subtitles, transcode, quality, openPage = null, barMode = 'dock', onBarMode, onExtensionSettings }: Props = $props();
+  let { session, open, transcode, quality, openPage = null, barMode = 'dock', onBarMode, onExtensionSettings }: Props = $props();
 
   const transport = $derived(fromSignal(session.transport));
   const layout = $derived(fromSignal(session.layout));
   const chrome = $derived(fromSignal(session.chrome));
-  const look = $derived(subtitles ? fromSignal(subtitles.state) : null);
   const tc = $derived(transcode ? fromSignal(transcode.state) : null);
   const remote = $derived(quality ? fromSignal(quality.state) : null);
 
@@ -92,16 +84,6 @@
     { value: 'always', label: 'Always' },
     { value: 'off', label: 'Off' },
   ];
-  const backgroundOptions: readonly { value: SubtitleBackground; label: string }[] = [
-    { value: 'outline', label: 'Outline' },
-    { value: 'box', label: 'Box' },
-  ];
-  const speedOptions = [
-    { value: '0.5', label: '0.5×' },
-    { value: '1', label: '1×' },
-    { value: '1.5', label: '1.5×' },
-    { value: '2', label: '2×' },
-  ] as const;
   const barModeOptions: readonly { value: 'dock' | 'float'; label: string }[] = [
     { value: 'dock', label: 'Dock' },
     { value: 'float', label: 'Float' },
@@ -206,10 +188,6 @@
     </div>
   {:else}
     <div data-settings-rows class="flex min-w-0 flex-col gap-1">
-      <PanelRow label="Speed">
-        <SegmentedControl label="Speed" value={String(transport.current.rate)} options={speedOptions}
-          onChange={(v) => session.execute({ type: 'setRate', rate: Number(v) })} />
-      </PanelRow>
       <PanelRow label="On end">
         <SegmentedControl label="On end" value={transport.current.onEnd} options={onEndOptions}
           onChange={(mode) => session.execute({ type: 'setOnEnd', mode })} />
@@ -282,25 +260,6 @@
             </div>
           {/if}
         {/if}
-      {/if}
-      {#if subtitles && look}
-        {@const size = look.current.sizePct}
-        <div class="my-0.5 h-px shrink-0 bg-sep" role="separator"></div>
-        <PanelRow label="Subtitle size">
-          <div role="group" aria-label="Subtitle size" class="flex items-center gap-1">
-            <IconButton label="Smaller subtitles" disabled={size <= SUB_SIZE_MIN} onclick={() => subtitles.adjustSize(-1)}>
-              <Minus size={ICON_SIZE} />
-            </IconButton>
-            <output data-subtitle-size class="min-w-[4ch] text-center font-sans text-[12px] tabular-nums">{size}%</output>
-            <IconButton label="Larger subtitles" disabled={size >= SUB_SIZE_MAX} onclick={() => subtitles.adjustSize(1)}>
-              <Plus size={ICON_SIZE} />
-            </IconButton>
-          </div>
-        </PanelRow>
-        <PanelRow label="Subtitle background">
-          <SegmentedControl label="Subtitle background" value={look.current.background} options={backgroundOptions}
-            onChange={(background) => subtitles.setBackground(background)} />
-        </PanelRow>
       {/if}
       {#if onExtensionSettings}
         <div class="my-0.5 h-px shrink-0 bg-sep" role="separator"></div>

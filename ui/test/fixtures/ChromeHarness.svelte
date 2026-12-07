@@ -6,14 +6,12 @@
   import Toast from '../../src/features/Toast.svelte';
   import type { QualityControls } from '../../src/lib/quality';
   import type { ISessionController } from '../../src/lib/session';
-  import type { SubtitleControls } from '../../src/lib/subtitles';
   import type { TranscodeControls } from '../../src/lib/transcode';
   import OverlayRoot from '../../src/primitives/OverlayRoot.svelte';
   import Popover from '../../src/primitives/Popover.svelte';
 
   interface Props {
     session: ISessionController;
-    subtitles?: SubtitleControls;
     transcode?: TranscodeControls;
     quality?: QualityControls;
     error?: LifecycleError | null;
@@ -25,7 +23,7 @@
   }
 
   let {
-    session, subtitles, transcode, quality, error = null, onAction, theme = 'vpe-theme-vscode-dark', mainAction, height = 300,
+    session, transcode, quality, error = null, onAction, theme = 'vpe-theme-vscode-dark', mainAction, height = 300,
     withPopover = false,
   }: Props = $props();
 
@@ -47,7 +45,7 @@
       <NoticeBanner {session} {mainAction} />
       <Toast {session} />
       <LifecycleOverlay {session} {error} {onAction} status="Opening clip-0.mp4" />
-      <SettingsPanel {session} {subtitles} {transcode} {quality} />
+      <SettingsPanel {session} {transcode} {quality} />
       <ComparePanel {session} />
     </OverlayRoot>
   </div>

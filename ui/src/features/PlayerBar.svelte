@@ -21,12 +21,14 @@
   import type { Attachment } from 'svelte/attachments';
   import { effectiveDuration, formatClock, formatTimecode, type PlaybackClockSnapshot } from '../lib/clock';
   import { ICON_SIZE } from '../lib/icons';
-  import type { ISessionController } from '../lib/session';
+  import type { ISessionController, SubtitleBackground } from '../lib/session';
   import { fromSignal } from '../lib/signal.svelte';
   import type { InspectionPort } from '../lib/inspect';
+  import { SUB_SIZE_MAX, SUB_SIZE_MIN, type SubtitleControls } from '../lib/subtitles';
   import type { TrackControls } from '../lib/tracks';
   import IconButton from '../primitives/IconButton.svelte';
   import Popover from '../primitives/Popover.svelte';
+  import SegmentedControl from '../primitives/SegmentedControl.svelte';
   import Slider from '../primitives/Slider.svelte';
   import ComparePopover from './ComparePopover.svelte';
   import XrayStrip from './inspect/XrayStrip.svelte';
@@ -49,6 +51,8 @@
     inspection?: InspectionPort;
     /** Audio & subtitle track controls (shows bar pickers when tracks exist). */
     tracks?: TrackControls;
+    /** Subtitle size and background, shared by all videos: the Subtitles menu shows them under Delay. */
+    subtitles?: SubtitleControls;
     onFeedback?: (label: string, shortcut?: string) => void;
     /** Floating overlay style (translucent card lifted above the bottom of the stage). */
     floating?: boolean;
@@ -59,7 +63,7 @@
   }
 
   let {
-    session, clock, onToggleSidebar, sidebarOpen = false, onOpenTool, qualityLabel = null, onOpenQuality, onNeighbour, tracks, onFeedback, floating = false,
+    session, clock, onToggleSidebar, sidebarOpen = false, onOpenTool, qualityLabel = null, onOpenQuality, onNeighbour, tracks, subtitles, onFeedback, floating = false,
     preview, leavePreview, inspection,
   }: Props = $props();
 
@@ -90,6 +94,11 @@
   const activeSubId = $derived(trackView?.current.activeSubtitleId ?? null);
   const activeSub = $derived(activeSubId === null ? null : (subTracks.find((s) => s.id === activeSubId) ?? null));
   const subDelay = $derived(trackView?.current.subtitleDelaySec ?? 0);
+  const subLook = $derived(subtitles ? fromSignal(subtitles.state) : null);
+  const subBackgroundOptions: readonly { value: SubtitleBackground; label: string }[] = [
+    { value: 'outline', label: 'Outline' },
+    { value: 'box', label: 'Box' },
+  ];
 
   let rowWidth = $state(0);
   let coreWidth = $state(0);
@@ -470,7 +479,29 @@
               </IconButton>
             </div>
           </div>
+          {#if subtitles && subLook}
+            {@const size = subLook.current.sizePct}
+            <div class="my-1 h-px bg-sep" role="separator"></div>
+            <div class="flex h-[26px] items-center justify-between px-2 text-[11px]">
+              <span class="text-dim">Size</span>
+              <div role="group" aria-label="Subtitle size" class="flex items-center gap-1">
+                <IconButton size="xs" label="Smaller subtitles" disabled={size <= SUB_SIZE_MIN} onclick={() => subtitles.adjustSize(-1)}>
+                  <Minus size={11} />
+                </IconButton>
+                <output data-subtitle-size class="min-w-[4.5ch] text-center font-mono text-[11px] tabular-nums">{size}%</output>
+                <IconButton size="xs" label="Larger subtitles" disabled={size >= SUB_SIZE_MAX} onclick={() => subtitles.adjustSize(1)}>
+                  <Plus size={11} />
+                </IconButton>
+              </div>
+            </div>
+            <div class="flex min-h-[34px] items-center justify-between gap-2 px-2 text-[11px]">
+              <span class="text-dim">Background</span>
+              <SegmentedControl label="Subtitle background" value={subLook.current.background} options={subBackgroundOptions}
+                onChange={(background) => subtitles.setBackground(background)} />
+            </div>
+          {/if}
           {#if tracks.loadSubtitleFile}
+            <div class="my-1 h-px bg-sep" role="separator"></div>
             <button
               type="button"
               onclick={() => tracks.loadSubtitleFile?.()}

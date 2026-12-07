@@ -3,8 +3,6 @@ import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
-import type { SubtitleBackground, SubtitleLook } from '../src/lib/session';
-import { SUB_SIZE_MAX, SUB_SIZE_MIN, SUB_SIZE_STEP, type SubtitleControls } from '../src/lib/subtitles';
 import type { TranscodeControls, TranscodeStatus } from '../src/lib/transcode';
 import ChromeHarness from './fixtures/ChromeHarness.svelte';
 import { fakeSession, type FakeOptions } from './fixtures/fakeSession';
@@ -17,24 +15,6 @@ const bounds = (el: Element): Bounds => {
 };
 const inside = (inner: Bounds, outer: Bounds): boolean =>
   inner.left >= outer.left && inner.right <= outer.right && inner.top >= outer.top && inner.bottom <= outer.bottom;
-
-function fakeSubtitles(sizePct = 100, background: SubtitleBackground = 'outline') {
-  const state = signal<SubtitleLook>({ sizePct, background });
-  const calls: unknown[][] = [];
-  const controls: SubtitleControls = {
-    state,
-    adjustSize(steps) {
-      calls.push(['adjustSize', steps]);
-      const sizePct = Math.max(SUB_SIZE_MIN, Math.min(SUB_SIZE_MAX, state.value.sizePct + steps * SUB_SIZE_STEP));
-      state.value = { ...state.value, sizePct };
-    },
-    setBackground(next) {
-      calls.push(['setBackground', next]);
-      state.value = { ...state.value, background: next };
-    },
-  };
-  return { controls, calls, state };
-}
 
 function fakeTranscode(extra: Partial<TranscodeStatus> = {}) {
   const state = signal<TranscodeStatus>({
@@ -52,12 +32,9 @@ function fakeTranscode(extra: Partial<TranscodeStatus> = {}) {
   return { controls, calls, state };
 }
 
-async function mount(
-  options: FakeOptions, subtitles?: SubtitleControls, theme?: string, height?: 300 | 180, withPopover?: boolean,
-  transcode?: TranscodeControls,
-) {
+async function mount(options: FakeOptions, theme?: string, height?: 300 | 180, withPopover?: boolean, transcode?: TranscodeControls) {
   const session = fakeSession(options);
-  const screen = await render(ChromeHarness, { session, subtitles, theme, height, withPopover, transcode });
+  const screen = await render(ChromeHarness, { session, theme, height, withPopover, transcode });
   return { session, screen };
 }
 
@@ -80,7 +57,7 @@ describe('panels in a 480×300 player', () => {
   afterEach(() => keys.dispose());
 
   it.each(PANELS)('%s stays inside all four edges of a 480×300 player', async (name, options) => {
-    const mounted = await mount(options, fakeSubtitles().controls);
+    const mounted = await mount(options);
     session = mounted.session;
     const panel = page.getByRole('dialog', { name });
     await expect.element(panel).toBeVisible();
@@ -90,7 +67,9 @@ describe('panels in a 480×300 player', () => {
   });
 
   it.each(PANELS)('%s scrolls inside the player when its rows are taller than the player', async (name, options) => {
-    const mounted = await mount(options, fakeSubtitles().controls, undefined, options.panel === 'compare' ? 300 : 180);
+    const mounted = await mount(
+      options, undefined, options.panel === 'compare' ? 300 : 180, false, options.panel === 'settings' ? fakeTranscode().controls : undefined,
+    );
     session = mounted.session;
     const panel = page.getByRole('dialog', { name });
     await expect.element(panel).toBeVisible();
@@ -208,28 +187,12 @@ describe('SettingsPanel commands', () => {
     expect(page.getByRole('group', { name: 'Live transcode' }).query()).toBeNull();
   });
 
-  it('steps the subtitle size between 50% and 250% and picks the background', async () => {
-    const { controls, calls, state } = fakeSubtitles(60, 'outline');
-    await mount({ panel: 'settings' }, controls);
-    const smaller = page.getByRole('button', { name: 'Smaller subtitles' });
-    const larger = page.getByRole('button', { name: 'Larger subtitles' });
-    const readout = () => document.querySelector('[data-subtitle-size]')?.textContent;
-    expect(readout()).toBe('60%');
-    await smaller.click();
-    expect(readout()).toBe('50%');
-    await expect.element(smaller).toBeDisabled();
-    await larger.click();
-    expect(readout()).toBe('60%');
-    await page.getByRole('radio', { name: 'Box' }).click();
-    expect(calls).toEqual([['adjustSize', -1], ['adjustSize', 1], ['setBackground', 'box']]);
-
-    state.value = { sizePct: 250, background: 'box' };
-    await tick();
-    await expect.element(larger).toBeDisabled();
-  });
-
-  it('has no subtitle rows without subtitle controls', async () => {
-    await mount({ panel: 'settings' });
+  it('leaves Speed and the subtitle look to the bar menus', async () => {
+    await mount({ panel: 'settings', liveTranscode: true });
+    await expect.element(page.getByRole('group', { name: 'Picture' })).toBeVisible();
+    expect(page.getByRole('group', { name: 'Speed' }).query()).toBeNull();
+    expect(page.getByRole('group', { name: 'Subtitle size' }).query()).toBeNull();
+    expect(page.getByRole('group', { name: 'Subtitle background' }).query()).toBeNull();
     expect(document.querySelector('[data-subtitle-size]')).toBeNull();
   });
 
@@ -239,7 +202,7 @@ describe('SettingsPanel commands', () => {
     ['vpe-theme-web-dark', 'rgb(230, 230, 230)'],
     ['vpe-theme-web-light', 'rgb(31, 31, 35)'],
   ])('%s themes the panels through --vpe-* tokens', async (theme, fg) => {
-    await mount({ panel: 'settings' }, undefined, theme);
+    await mount({ panel: 'settings' }, theme);
     const panel = page.getByRole('dialog', { name: 'Player settings' }).element();
     expect(getComputedStyle(panel).color).toBe(fg);
     expect(getComputedStyle(panel).borderTopLeftRadius).toBe('8px');
@@ -251,11 +214,11 @@ describe('SettingsPanel live transcode', () => {
   const rowOf = (el: Element): HTMLElement => el.closest<HTMLElement>(`.${CSS.escape('min-h-[30px]')}`)!;
   const labelOf = (row: HTMLElement): HTMLElement => row.firstElementChild as HTMLElement;
 
-  it('lays Quality, Max bitrate and the active stream out in the same rows as Speed and Picture', async () => {
+  it('lays Quality, Max bitrate and the active stream out in the same rows as On end and Picture', async () => {
     const { controls } = fakeTranscode();
-    await mount({ panel: 'settings', liveTranscode: true }, undefined, undefined, 300, false, controls);
-    const speedGroup = page.getByRole('group', { name: 'Speed' }).element();
-    const speedRow = rowOf(speedGroup);
+    await mount({ panel: 'settings', liveTranscode: true }, undefined, 300, false, controls);
+    const pictureGroup = page.getByRole('group', { name: 'Picture' }).element();
+    const pictureRow = rowOf(pictureGroup);
     const resButton = page.getByRole('button', { name: /^Quality:/ }).element();
     const bitrateGroup = page.getByRole('group', { name: 'Max bitrate' }).element();
     const active = document.querySelector<HTMLElement>('[data-transcode-active]')!;
@@ -264,14 +227,14 @@ describe('SettingsPanel live transcode', () => {
     }
     for (const row of [rowOf(resButton), rowOf(bitrateGroup)]) {
       const label = getComputedStyle(labelOf(row));
-      const reference = getComputedStyle(labelOf(speedRow));
+      const reference = getComputedStyle(labelOf(pictureRow));
       expect([label.color, label.fontSize, label.fontWeight, label.fontFamily])
         .toEqual([reference.color, reference.fontSize, reference.fontWeight, reference.fontFamily]);
     }
-    const seg = getComputedStyle(speedGroup);
+    const seg = getComputedStyle(pictureGroup);
     for (const control of [resButton, bitrateGroup]) {
       const style = getComputedStyle(control);
-      expect(control.getBoundingClientRect().height).toBe(speedGroup.getBoundingClientRect().height);
+      expect(control.getBoundingClientRect().height).toBe(pictureGroup.getBoundingClientRect().height);
       expect([style.borderTopColor, style.borderRadius, style.fontSize]).toEqual([seg.borderTopColor, seg.borderRadius, seg.fontSize]);
     }
     const useOriginal = page.getByRole('button', { name: 'Use original' }).element();
@@ -281,7 +244,7 @@ describe('SettingsPanel live transcode', () => {
 
   it('keeps Auto, the slider, the free number and Use original working', async () => {
     const { controls, calls } = fakeTranscode();
-    await mount({ panel: 'settings', liveTranscode: true }, undefined, undefined, 300, false, controls);
+    await mount({ panel: 'settings', liveTranscode: true }, undefined, 300, false, controls);
     const auto = page.getByRole('button', { name: 'Auto', exact: true });
     await expect.element(auto).toHaveAttribute('aria-pressed', 'true');
     await auto.click();
@@ -296,7 +259,7 @@ describe('SettingsPanel live transcode', () => {
 
   it('rewrites the bitrate input to the value it committed, so no stale text stays', async () => {
     const { controls, calls } = fakeTranscode();
-    await mount({ panel: 'settings', liveTranscode: true }, undefined, undefined, 300, false, controls);
+    await mount({ panel: 'settings', liveTranscode: true }, undefined, 300, false, controls);
     const input = page.getByRole('spinbutton', { name: 'Max bitrate value' });
     const el = input.element() as HTMLInputElement;
     await input.fill('-5');
@@ -312,7 +275,7 @@ describe('SettingsPanel live transcode', () => {
 
   it('drills into Quality and saves a Global default when that scope is picked', async () => {
     const { controls, calls } = fakeTranscode({ sourceHeight: 1080 });
-    await mount({ panel: 'settings', liveTranscode: true }, undefined, undefined, 300, false, controls);
+    await mount({ panel: 'settings', liveTranscode: true }, undefined, 300, false, controls);
     await page.getByRole('button', { name: 'Quality: Auto (1080p)' }).click();
     const radios = page.getByRole('radiogroup', { name: 'Transcode resolution' }).getByRole('radio');
     expect(radios.elements().map((r) => r.textContent?.trim())).toEqual(['Auto', '1080p', '720p', '480p', '360p', '240p', '144p']);
@@ -435,7 +398,7 @@ describe('panel review fixes', () => {
   });
 
   it('one Escape closes only a popover opened over Settings, the next closes Settings', async () => {
-    const { session } = await mount({ panel: 'settings' }, undefined, undefined, undefined, true);
+    const { session } = await mount({ panel: 'settings' }, undefined, undefined, true);
     const settings = page.getByRole('dialog', { name: 'Player settings' });
     await page.getByRole('button', { name: 'Volume' }).click();
     const volume = page.getByRole('dialog', { name: 'Volume' });
@@ -452,7 +415,7 @@ describe('panel review fixes', () => {
   });
 
   it('one Escape closes only Settings when opened over an already-open popover, the next closes the popover', async () => {
-    const { session } = await mount({ panel: null }, undefined, undefined, undefined, true);
+    const { session } = await mount({ panel: null }, undefined, undefined, true);
     await page.getByRole('button', { name: 'Volume' }).click();
     const volume = page.getByRole('dialog', { name: 'Volume' });
     await expect.element(volume).toBeVisible();

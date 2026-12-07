@@ -223,7 +223,7 @@
           />
         {/if}
         <LifecycleOverlay {session} {error} {onAction} />
-        <SettingsPanel {session} {subtitles} {transcode} {quality} openPage={settingsPage} {barMode} onBarMode={(m) => { barMode = m; }}
+        <SettingsPanel {session} {transcode} {quality} openPage={settingsPage} {barMode} onBarMode={(m) => { barMode = m; }}
           onExtensionSettings={actions?.openExtensionSettings ? () => actions.openExtensionSettings?.() : undefined} />
         <ComparePanel {session} />
         <QuickActions open={quickOpen} {session} extraActions={quickActions} onClose={() => { quickOpen = false; }} />
@@ -252,6 +252,7 @@
         onOpenQuality={qualityView.kind !== 'none' ? openQualitySettings : undefined}
         {inspection}
         {tracks}
+        {subtitles}
         onFeedback={feedback}
         preview={paintPreview}
         {leavePreview}

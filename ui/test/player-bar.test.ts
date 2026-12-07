@@ -5,6 +5,8 @@ import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { DesktopInputAdapter } from '../../media/ui/DesktopInputAdapter';
 import { formatClock, formatTimecode } from '../src/lib/clock';
+import type { SubtitleBackground, SubtitleLook } from '../src/lib/session';
+import { SUB_SIZE_MAX, SUB_SIZE_MIN, SUB_SIZE_STEP, type SubtitleControls } from '../src/lib/subtitles';
 import type { TrackControls, TracksState } from '../src/lib/tracks';
 import { clockAt, fakeSession, type FakeOptions } from './fixtures/fakeSession';
 import PlayerBarHarness from './fixtures/PlayerBarHarness.svelte';
@@ -517,13 +519,33 @@ function fakeTracks(extra: Partial<TracksState> = {}) {
   return { controls, state };
 }
 
-async function mountWith(options: FakeOptions, width: 480 | 720 | 1100 = 720, extra: Partial<TracksState> = {}) {
+function fakeSubtitles(sizePct = 100, background: SubtitleBackground = 'outline') {
+  const state = signal<SubtitleLook>({ sizePct, background });
+  const calls: unknown[][] = [];
+  const controls: SubtitleControls = {
+    state,
+    adjustSize(steps) {
+      calls.push(['adjustSize', steps]);
+      const sizePct = Math.max(SUB_SIZE_MIN, Math.min(SUB_SIZE_MAX, state.value.sizePct + steps * SUB_SIZE_STEP));
+      state.value = { ...state.value, sizePct };
+    },
+    setBackground(next) {
+      calls.push(['setBackground', next]);
+      state.value = { ...state.value, background: next };
+    },
+  };
+  return { controls, calls, state };
+}
+
+async function mountWith(
+  options: FakeOptions, width: 480 | 720 | 1100 = 720, extra: Partial<TracksState> = {}, subtitles?: SubtitleControls,
+) {
   const session = fakeSession(options);
   const clock = signal(clockAt(2.5));
   const tracks = fakeTracks(extra);
   const feedback: string[] = [];
   const screen = await render(PlayerBarHarness, {
-    session, clock, width, tracks: tracks.controls, onFeedback: (label: string) => { feedback.push(label); },
+    session, clock, width, tracks: tracks.controls, subtitles, onFeedback: (label: string) => { feedback.push(label); },
   });
   const row = screen.container.querySelector<HTMLElement>('[data-bar-row]')!;
   return { session, screen, row, tracks, feedback };
@@ -568,6 +590,42 @@ describe('PlayerBar audio and subtitle buttons', () => {
     expect(button.querySelector('[data-track-tag]')).toBeNull();
     expect(getComputedStyle(trigger).color).not.toBe(on);
     expect(button.getBoundingClientRect().height).toBe(30);
+  });
+
+  it('steps the subtitle size between 50% and 250% and picks the background in the Subtitles menu, under Delay', async () => {
+    const subs = fakeSubtitles(60, 'outline');
+    await mountWith({ tiles: 1 }, 720, {}, subs.controls);
+    await page.getByRole('button', { name: 'Subtitles' }).click();
+    const menu = page.getByRole('dialog', { name: 'Subtitles' });
+    await expect.element(menu).toBeVisible();
+    const smaller = menu.getByRole('button', { name: 'Smaller subtitles' });
+    const larger = menu.getByRole('button', { name: 'Larger subtitles' });
+    const readout = () => menu.element().querySelector('[data-subtitle-size]')?.textContent;
+    const delay = menu.getByRole('button', { name: 'Later subtitles' }).element();
+    expect(delay.compareDocumentPosition(smaller.element()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(readout()).toBe('60%');
+    await smaller.click();
+    expect(readout()).toBe('50%');
+    await expect.element(smaller).toBeDisabled();
+    await larger.click();
+    expect(readout()).toBe('60%');
+    await menu.getByRole('radio', { name: 'Box' }).click();
+    expect(subs.calls).toEqual([['adjustSize', -1], ['adjustSize', 1], ['setBackground', 'box']]);
+    subs.state.value = { sizePct: 250, background: 'box' };
+    await tick();
+    await expect.element(larger).toBeDisabled();
+    const box = menu.element().getBoundingClientRect();
+    for (const el of menu.element().querySelectorAll('button, output')) {
+      expect(el.getBoundingClientRect().right).toBeLessThanOrEqual(box.right + 0.5);
+    }
+  });
+
+  it('has no subtitle look rows without subtitle controls', async () => {
+    await mountWith({ tiles: 1 });
+    await page.getByRole('button', { name: 'Subtitles' }).click();
+    await expect.element(page.getByRole('dialog', { name: 'Subtitles' })).toBeVisible();
+    expect(document.querySelector('[data-subtitle-size]')).toBeNull();
+    expect(page.getByRole('group', { name: 'Subtitle background' }).query()).toBeNull();
   });
 
   it('re-measures when a tag or chip appears, so the row sheds Fullscreen instead of overflowing, and settles', async () => {
