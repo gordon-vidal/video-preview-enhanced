@@ -24,7 +24,7 @@ const FRAME_CACHE_MAX_MB = 4096;
 
 // checkJs: start
 /**
- * videoPreviewEnhanced.frameCacheMB: 'auto', or MB clamped to 64-4096 and to a quarter of `totalBytes` (when known).
+ * videoPreviewEnhanced.frameCacheMB: 'auto', or MB clamped to 64-4096, then to a quarter of `totalBytes` (when known).
  * @param {unknown} v
  * @param {number} [totalBytes] this machine's memory
  * @returns {number | 'auto'}
@@ -32,9 +32,8 @@ const FRAME_CACHE_MAX_MB = 4096;
 function frameCacheMBOf(v, totalBytes) {
   const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
   if (!Number.isFinite(n) || n <= 0) return 'auto';
-  const quarter = totalBytes && totalBytes > 0 ? Math.floor(totalBytes / 4 / 1e6) : Infinity;
-  const max = Math.max(FRAME_CACHE_MIN_MB, Math.min(FRAME_CACHE_MAX_MB, quarter));
-  return Math.min(max, Math.max(FRAME_CACHE_MIN_MB, Math.round(n)));
+  const quarter = totalBytes && totalBytes > 0 ? Math.max(1, Math.floor(totalBytes / 4 / 1e6)) : Infinity;
+  return Math.min(quarter, FRAME_CACHE_MAX_MB, Math.max(FRAME_CACHE_MIN_MB, Math.round(n)));
 }
 
 /**

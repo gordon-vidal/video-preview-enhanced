@@ -447,6 +447,40 @@ async function test(name, fn) { await fn(); n++; console.log(`ok - ${name}`); }
     store.dispose();
   });
 
+  await test('freed planes: onFree once per buffer when no kept picture uses it; shared bytes counted once', async () => {
+    const timers = windowClock();
+    const L = ledger();
+    const C = copier();
+    const freed = [];
+    const store = new FrameStore({ clock: timers.clock, copy: C.copy, onFree: (yuv) => freed.push(yuv.data.buffer) });
+    store.setBudget(1e9);
+    const shared = new Uint8Array(48);
+    const a = { width: 4, height: 4, data: shared.subarray(0, 24) };
+    const b = { width: 4, height: 4, data: shared.subarray(24) };
+    store.put({ t: 0, yuv: a });
+    store.put({ t: 1 / 30, yuv: b });
+    store.put({ t: 1 / 30, yuv: b }); // the same picture again: nothing freed
+    assert.equal(store.bytesBeyond((buf) => buf === shared.buffer), 0, 'pictures another owner counts are not counted again');
+    assert.equal(store.bytesBeyond(() => false), store.stats().bytes);
+    store.setPlayhead(1 / 30, 1);
+    store.setBudget(24);
+    assert.deepEqual(freed, [], 'a buffer still used by a kept picture is not freed');
+    store.setBudget(0);
+    assert.deepEqual(freed, [shared.buffer], 'freed once, when its last picture leaves');
+    store.setBudget(1e9);
+    store.put({ t: 2 / 30, vf: L.frame(2 / 30) });
+    assert.equal(store.stats().handles, 1, 'a GPU picture is a live handle');
+    timers.run();
+    assert.equal(store.stats().handles, 1, 'still live while its copy runs');
+    C.pending.shift().ok();
+    await Promise.resolve();
+    assert.equal(store.stats().handles, 0);
+    store.clear();
+    assert.equal(freed.length, 2, 'the copied planes freed too : the owner decides whether they were a decoder buffer');
+    store.dispose();
+    assert.equal(L.open.size, 0);
+  });
+
   await test('playing tail: ownership; disposing mid-copy closes each VideoFrame exactly once', async () => {
     const frames = ledger();
     const tail = new PlayingTail(3);

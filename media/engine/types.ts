@@ -54,6 +54,8 @@ export interface FrameStoreStats {
   readonly copying: number;
   readonly ram: number;
   readonly copiesInFlight: number;
+  /** Live VideoFrames the store holds (copies in flight and pictures evicted while copying included). */
+  readonly handles: number;
   readonly budgetBytes: number;
   readonly evicted: number;
   readonly copyFailures: number;

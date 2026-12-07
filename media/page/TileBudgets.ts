@@ -1,4 +1,4 @@
-import { allocateTileMemory, type TileRole } from '../engine/memory-policy';
+import { allocateTileMemory, TILE_WEIGHTS, type TileRole } from '../engine/memory-policy';
 
 /** videoPreviewEnhanced.frameCacheMB as src/settings.js resolves it. */
 export type FrameCacheSetting = number | 'auto';
@@ -22,7 +22,7 @@ export function frameCacheSettingOf(v: unknown): FrameCacheSetting {
 
 /**
  * Splits the page's frame memory between its tiles by role (media/engine/memory-policy.ts) and hands each decoder
- * its share. `auto` with one tile leaves the decoder its own default; a share is sent again only when it changed.
+ * its share. `auto` with one tile leaves a shown decoder its own default (off-screen and hidden ones keep nothing); a share is sent again only when it changed.
  */
 export class TileBudgets {
   private setting: FrameCacheSetting;
@@ -54,7 +54,7 @@ export class TileBudgets {
   apply(tiles: readonly BudgetTile[], tileCount: number, decoderOf: (id: string) => BudgetTarget | null | undefined): Map<string, number | undefined> {
     const total = this.totalBytes(tileCount);
     const shares = new Map<string, number | undefined>();
-    if (total === undefined) for (const t of tiles) shares.set(t.id, undefined);
+    if (total === undefined) for (const t of tiles) shares.set(t.id, TILE_WEIGHTS[t.role] > 0 ? undefined : 0);
     else for (const [id, bytes] of allocateTileMemory(total, tiles)) shares.set(id, bytes);
     for (const id of [...this.sent.keys()]) if (!shares.has(id)) this.sent.delete(id);
     for (const [id, bytes] of shares) {

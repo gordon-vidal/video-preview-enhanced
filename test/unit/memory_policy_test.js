@@ -106,6 +106,12 @@ async function test(name, fn) { await fn(); n++; console.log(`ok - ${name}`); }
     assert.deepEqual(calls.splice(0), [['a', undefined]], 'auto, one video: the decoder keeps its own default');
     budgets.apply(roles({ a: 'clock' }), 1, of);
     assert.deepEqual(calls, [], 'unchanged: nothing sent again');
+    budgets.apply(roles({ a: 'clock', b: 'offscreen' }), 1, of);
+    assert.deepEqual(calls.splice(0), [['b', 0]], 'auto, one shown tile: the off-screen decoder keeps nothing, the shown one its default');
+    budgets.apply(roles({ a: 'hidden' }), 1, of);
+    assert.deepEqual(calls.splice(0), [['a', 0]], 'auto, one tile, page hidden: no decoded pictures kept');
+    budgets.apply(roles({ a: 'clock' }), 1, of);
+    assert.deepEqual(calls.splice(0), [['a', undefined]], 'shown again: back to its default');
 
     const four = budgets.apply(roles({ a: 'clock', b: 'secondary', c: 'secondary', d: 'secondary', seq: 'secondary' }), 4, of);
     assert.ok(sum(four) <= 4 * 120 * MB, 'auto in Compare: the grid tiles\' old total, shared');

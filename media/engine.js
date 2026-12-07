@@ -116,9 +116,7 @@ function createEngine(env) {
       // Chromium allows 16 WebGL contexts per page: Compare's large grid shares one renderer.
       this.gl = env.createRenderer ? env.createRenderer(GLRenderer) : new GLRenderer(canvas);
       this.gl.setRotation(cfg.rotation || 0);
-      this.gl.onUploaded = (buf) => {
-        if (this.worker && buf.byteLength && !this.loopCache?.buffers.has(buf) && !this.holdsBuffer(buf)) this.worker.postMessage({ type: 'recycle', bufs: [buf] }, [buf]);
-      };
+      this.gl.onUploaded = (buf) => this.recycleBuffer(buf);
       this.rotation = [90, 180, 270].includes(cfg.rotation) ? cfg.rotation : 0;
       // An injected sink gets every picture instead of the renderer, so the renderer hands no planes back to recycle.
       this.sinkInjected = !!opts.videoSink;
@@ -987,13 +985,18 @@ function createEngine(env) {
       if (this.hold && this.hold.vf) n++;
       if (this.holdRun) for (const x of this.holdRun) if (x !== this.hold && x.vf) n++;
       if (this.lastShown && this.lastShown.vf) n++;
-      return n + (this.tail ? this.tail.size : 0);
+      return n + this.backGpuFrames();
+    }
+
+    /** The VideoFrames held for steps back: the playing tail's and the store's (copies in flight included). */
+    backGpuFrames() {
+      return (this.tail ? this.tail.size : 0) + (this.frames ? this.frames.stats().handles : 0);
     }
 
     // Hardware decoders stop when all output surfaces are held (Edge after ~13 frames): copy frames past GPU_FRAMES.
     spill() {
       if (this.noSpill) return;
-      let keep = GPU_FRAMES - (this.hold && this.hold.vf ? 1 : 0) - (this.lastShown && this.lastShown.vf ? 1 : 0) - (this.tail ? this.tail.size : 0);
+      let keep = GPU_FRAMES - (this.hold && this.hold.vf ? 1 : 0) - (this.lastShown && this.lastShown.vf ? 1 : 0) - this.backGpuFrames();
       for (const fr of this.queue) {
         if (!fr.vf || fr.spilling) continue;
         if (keep-- > 0) continue;
@@ -1232,7 +1235,12 @@ function createEngine(env) {
     // A picture the frame store keeps too is counted there.
     queuedBytes() { return this.queue.reduce((n, f) => n + (f.yuv && this.frames?.ownsBuffer(f.yuv.data?.buffer) ? 0 : frameBytes(f)), 0); }
 
-    keptBytes() { return this.frames ? this.frames.stats().bytes : 0; }
+    // Planes the loop cache also holds are counted there already.
+    keptBytes() {
+      if (!this.frames) return 0;
+      const loop = this.loopCache;
+      return loop && loop.buffers.size ? this.frames.bytesBeyond((b) => loop.buffers.has(b)) : this.frames.stats().bytes;
+    }
 
     portFacts() {
       const pendingSeek = this.seekTarget !== null;
@@ -1820,7 +1828,7 @@ function createEngine(env) {
       this.audioOutput.restLater();
       this.syncBackBudget();
       this.flushTail();
-      if (this.nonRef || this.fastUsed) {
+      if (this.nonRef || this.nonRefUsed || this.fastUsed) {
         if (this.nonRef) this.setNonRef(false);
         this.setFast(false);
         this.seekAbs(this.shownT !== null ? this.shownT : this.pauseT, false);
@@ -2371,6 +2379,7 @@ function createEngine(env) {
         this.frames = new FrameStore({
           clock,
           copy: (vf) => (this.copyable(vf) ? this.copyYuv(vf).then((yuv) => { if (!yuv) throw new Error('frame closed'); return yuv; }) : null),
+          onFree: (yuv) => this.freeKept(yuv),
         });
         if (this.backAt !== undefined) this.frames.setPlayhead(this.backAt, this.backDir);
         this.syncBackBudget();
@@ -2394,9 +2403,10 @@ function createEngine(env) {
     }
 
     // Proven adjacency: a picture links to the one before it only within one unbroken decode run.
+    // nonRefUsed, not nonRef: a batch the worker skipped in can still arrive after skipping is turned off.
     linkFrame(fr) {
       const run = this.decodeRun;
-      const linked = run && run.gen === this.gen && !this.nonRef && !this.fast && !this.skipping && run.t < fr.t - 1e-4;
+      const linked = run && run.gen === this.gen && !this.nonRefUsed && !this.fast && !this.skipping && run.t < fr.t - 1e-4;
       fr.prevT = linked ? run.t : undefined;
       if (!run || run.gen !== this.gen || run.t < fr.t) this.decodeRun = { gen: this.gen, t: fr.t };
       else this.decodeRun = null;
@@ -2434,6 +2444,19 @@ function createEngine(env) {
       if (this.sinkInjected) this.sink.setHdrPeak?.(nits);
     }
 
+    /** Hands a decoder buffer back to the worker's pool unless a queued, looped or kept picture still uses it. */
+    recycleBuffer(buf) {
+      if (this.worker && buf.byteLength && !this.loopCache?.buffers.has(buf) && !this.holdsBuffer(buf)) this.worker.postMessage({ type: 'recycle', bufs: [buf] }, [buf]);
+    }
+
+    /** The store dropped a memory picture: its decoder buffer goes back now, or with the renderer's next hand-back. */
+    freeKept(yuv) {
+      const buf = yuv.recycle && !this.sinkInjected ? yuv.data && yuv.data.buffer : null;
+      if (!buf || this.gl.heldBuf === buf) return;
+      if ([this.lastShown, this.shownFrame].some((x) => x && x.yuv && x.yuv.data && x.yuv.data.buffer === buf)) return;
+      this.recycleBuffer(buf);
+    }
+
     // The renderer hands back the previous upload's planes: a picture kept for steps back, or queued again, still needs them.
     holdsBuffer(buf) {
       return !!this.frames?.ownsBuffer(buf) || this.queue.some((f) => f.yuv && f.yuv.data && f.yuv.data.buffer === buf);
@@ -2451,7 +2474,7 @@ function createEngine(env) {
      * is copied on pause, or now when the copy cannot slow playback. Takes ownership of `fr`.
      */
     keepTail(fr) {
-      const off = this.hidden || this.cfg.noStepBack || this.nonRef || this.fast || this.fastUsed || this.skipping || fr.spilling;
+      const off = this.hidden || this.cfg.noStepBack || this.nonRefUsed || this.fast || this.fastUsed || this.skipping || fr.spilling;
       if (off || !Number.isFinite(fr.t)) { this.release(fr); return; }
       const store = this.frameStore();
       store.setPlayhead(fr.t, 1);

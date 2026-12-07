@@ -143,28 +143,39 @@ async function settle(P) {
   await c.run('webcodecs/play-pause-then-steps-back-from-the-playing-tail', async () => {
     await withVideo({}, async (P, fake) => {
       const p = P.player;
-      let worst = 0;
-      P.onTick = () => {
-        const st = p.frames ? p.frames.stats() : { gpu: 0, copying: 0 };
-        worst = Math.max(worst, st.gpu + st.copying, p.tail ? p.tail.size : 0);
-      };
+      const LIMIT = 6; // GPU_FRAMES in media/engine.js, FrameStore's maxGpuFrames
+      const queued = () => p.queue.reduce((n, f) => n + (f.vf ? 1 : 0), 0);
+      let worstPlaying = 0;
+      // While playing the read-ahead queue is the decoder's own (hardware decoders block): count everything else.
+      P.onTick = () => { worstPlaying = Math.max(worstPlaying, fake.liveFrames.size - queued()); };
       P.seekFrame(5);
       await landOn(P, 5);
       P.play();
       await until(P, () => p.currentFrame() >= 40, 'played 35 frames');
+      P.onTick = null;
       P.pause();
-      await P.clock.advance(200);
+      // Paused: every live VideoFrame (queue, shown, tail, store, copies in flight) counts against one limit.
+      const paused = [];
+      for (let i = 0; i < 12; i++) {
+        await new Promise((r) => setImmediate(r)); // the spill copies started by pause() settle
+        paused.push(fake.liveFrames.size);
+        await P.clock.advance(16);
+      }
       const at = p.currentFrame();
       const decoded = decodes(fake);
       const seeks = P.seeks;
+      const stepping = [];
       for (let k = at - 1; k >= at - 3; k--) {
         P.step(-1);
         await landOn(P, k, `stepped back to ${k}`);
+        await new Promise((r) => setImmediate(r));
+        stepping.push(fake.liveFrames.size);
       }
       assert.equal(P.seeks, seeks, 'no seek: the pictures played are kept');
       assert.equal(decodes(fake), decoded, 'no extra decode');
-      assert.ok(worst <= 6, `at most 6 VideoFrames held for steps back at once (${worst})`);
-      P.onTick = null;
+      assert.ok(worstPlaying <= LIMIT, `playing: ${worstPlaying} VideoFrames held besides the read-ahead`);
+      assert.ok(Math.max(...paused) <= LIMIT, `paused: live VideoFrames ${paused.join(',')} (limit ${LIMIT})`);
+      assert.ok(Math.max(...stepping) <= LIMIT, `stepping back: live VideoFrames ${stepping.join(',')} (limit ${LIMIT})`);
     });
   });
 
@@ -207,6 +218,55 @@ async function settle(P) {
         assert.ok(P.drawnYuv && P.drawnYuv.data.byteLength > 0, `${k}: kept planes were not handed back to the decoder`);
       }
       assert.equal(P.seeks, seeks, 'no seek: the pictures played are kept');
+    });
+  });
+
+  await c.run('soft/a-near-budget-short-loop-reads-to-the-end-and-replays-from-memory', async () => {
+    const fake = installWebCodecs({ supported: false });
+    let P;
+    try {
+      P = await open(media.make('vp8_2s.webm'), { virtualClock: true, waitRate: false, loop: true });
+      watch(P);
+      const p = P.player;
+      assert.equal(P.vmode, 'soft');
+      // The 2 s clip's loop cache is 5.18 MB; the pictures kept for steps back share its planes and must not count twice.
+      p.setBudget(5.4e6);
+      P.play();
+      P.seek(0);
+      assert.ok(p.loopCache, 'a short clip played from its start keeps a loop cache');
+      const seeks = P.seeks;
+      await until(P, () => (p.loopWraps || 0) >= 1, 'read to the end and looped');
+      assert.ok(!p.loopOverBudget, 'the loop cache fit its budget');
+      assert.equal(P.seeks, seeks, 'the loop replayed from memory, no seek');
+    } finally {
+      P?.close();
+      fake.restore();
+    }
+  });
+
+  await c.run('soft/kept-planes-go-back-to-the-decoder-once-the-store-drops-them', async () => {
+    await withVideo({ supported: false }, async (P) => {
+      const p = P.player;
+      assert.equal(P.vmode, 'soft');
+      const recycled = new Set();
+      const post = p.worker.postMessage.bind(p.worker);
+      p.worker.postMessage = (m, tr) => { if (m && m.type === 'recycle') for (const b of m.bufs) recycled.add(b); return post(m, tr); };
+      P.seekFrame(5);
+      await P.expectFrame(5, 'landed on 5');
+      P.play();
+      await until(P, () => p.currentFrame() >= 40, 'played 35 frames');
+      P.pause();
+      await P.clock.advance(100);
+      // The store's own memory pictures (its private entries: no public read hands out the original planes).
+      const kept = p.frames.entries.filter((e) => e.frame.yuv && e.frame.yuv.recycle).map((e) => e.buffer);
+      assert.ok(kept.length >= 4, `pictures played are kept in memory (${kept.length})`);
+      assert.ok(kept.every((b) => b.byteLength > 0 && !recycled.has(b)), 'kept planes stay with the store');
+      p.setBudget(1); // nothing kept behind: the store evicts every picture
+      await P.clock.advance(50);
+      assert.equal(p.frames.stats().frames, 0, 'the store dropped its pictures');
+      const lost = kept.filter((b) => !recycled.has(b) && !p.holdsBuffer(b) && p.gl.heldBuf !== b);
+      assert.deepEqual(lost.map((b) => b.byteLength), [], `${lost.length} evicted decoder buffers were never handed back`);
+      assert.ok(kept.some((b) => recycled.has(b) && b.byteLength === 0), 'an evicted buffer went back to the decoder (transferred)');
     });
   });
 
