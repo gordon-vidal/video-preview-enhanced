@@ -214,8 +214,8 @@ function setup(options = {}) {
     cache.dispose();
   }
 
-  { // A local file keeps its 1 MiB blocks; a network URL in a local window its 4 MiB ones.
-    for (const [link, len, count] of [['local', MiB, 2], ['net', 4 * MiB, 5]]) {
+  { // A local file keeps its 1 MiB blocks; a shared network URL grid caps read-ahead to 1 (avoiding 20 MiB/tile).
+    for (const [link, len, count] of [['local', MiB, 2], ['net', 4 * MiB, 2]]) {
       const { cache, requests } = setup({ link, sharers: () => 8 });
       cache.read(0, 1, 0);
       assert.deepEqual([requests.length, requests[0].len], [count, len], link);

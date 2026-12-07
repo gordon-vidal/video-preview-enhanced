@@ -83,9 +83,9 @@ export class BlockCache {
     this.floor = GEOMETRY[o.link].readAhead + 2;
   }
 
-  /** Blocks asked for past the one being read; a shared remote link gets fewer per tile. */
+  /** Blocks asked for past the one being read; shared Compare grids bound in-flight reads per tile. */
   private get readAhead(): number {
-    if (this.link === 'remote' && this.sharers() > 1) return REMOTE_SHARED_AHEAD;
+    if ((this.link === 'remote' || this.link === 'net') && this.sharers() > 1) return REMOTE_SHARED_AHEAD;
     return GEOMETRY[this.link].readAhead;
   }
 

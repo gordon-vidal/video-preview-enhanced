@@ -84,8 +84,16 @@ async function openCompare(clip) {
     assert.ok(Date.now() - t0 >= 250, `the block took the wire time (${Date.now() - t0} ms)`);
     const order = [];
     slow.posts.length = 0;
+    const origMsg = slow.viewer.session.onMessage.bind(slow.viewer.session);
+    let readDone;
+    const readReady = new Promise((r) => { readDone = r; });
+    slow.viewer.session.onMessage = async (m) => {
+      try { return await origMsg(m); }
+      finally { if (m && m.type === 'readBlock') readDone(); }
+    };
     slow.s.send({ type: 'readBlock', clipId: slow.id, pos: 0, len: 32768 });
-    await wait(40);
+    await readReady;
+    slow.viewer.session.onMessage = origMsg;
     slow.viewer.session.postNativeReply(slow.id, { type: 'frame' });
     await slow.s.until((p) => p.some((m) => m.type === 'nd'));
     for (const m of slow.posts) if (m.type === 'block' || m.type === 'nd') order.push(m.type);

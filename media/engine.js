@@ -185,7 +185,7 @@ function createEngine(env) {
     blockReader() {
       return this.blockCache ??= new VpePlatform.BlockCache({
         source: host.openBytes(this.meta.size), budget: this.mem.blocks,
-        link: this.cfg.remote ? 'remote' : this.cfg.net ? 'net' : 'local', sharers: tileCount,
+        link: this.cfg.net ? 'net' : this.cfg.remote ? 'remote' : 'local', sharers: tileCount,
         send: (rid, message, transfer) => this.sendBlock(rid, message, transfer),
         log,
       });

@@ -54,6 +54,19 @@ const MAX_AUDIO_BATCH = 256 * 1024;
 const PCM_KBPS = AUDIO_RATE * 4 * 8 / 1000;
 const OPUS_KBPS = 128;
 const audioEncoders = new Map();
+const MAX_CPU_SHARP = 2;
+let cpuSharpActive = 0;
+/** @type {Array<{ priority: boolean, run: () => void, cancelled: boolean }>} */
+const cpuSharpQueue = [];
+function drainCpuSharp() {
+  while (cpuSharpActive < MAX_CPU_SHARP && cpuSharpQueue.length) {
+    const idx = cpuSharpQueue.findIndex((q) => q.priority);
+    const job = cpuSharpQueue.splice(idx >= 0 ? idx : 0, 1)[0];
+    if (job.cancelled) continue;
+    cpuSharpActive++;
+    job.run();
+  }
+}
 const REMOTE_BATCH_BYTES = 128 * 1024;
 // libplacebo without a Vulkan device fails after ~1 s: later streams on this ffmpeg skip what failed.
 const BAD_TONEMAP = new WeakMap();
@@ -1450,24 +1463,52 @@ class EncodedStream {
     } catch (e) { this.gpu.release(token); return no(String(e && e.message || e)); }
     finally { [this.pipelineMode, this.tonemapKind, this.gpuDecode, this.encoder, this.decodeMethod, this.device] = keep; }
     argv.splice(argv.length - 1, 0, '-frames:v', '1');
-    try { proc = this.spawnJob(argv); } catch (e) { this.gpu.release(token); return no(String(e && e.message || e)); }
-    const s = { id, t, proc, chunks: [], data: null, sent: 0, waiting: true, ended: false, failed: '', t0: Date.now(), token,
-      w: size.w, h: size.h, level: defaultCodecLevel(size.w, size.h, fps) };
+    const s = { id, t, proc: /** @type {any} */ (null), chunks: [], data: null, sent: 0, waiting: true, ended: false,
+      failed: '', t0: Date.now(), token, w: size.w, h: size.h, level: defaultCodecLevel(size.w, size.h, fps),
+      cpuSlot: /** @type {'queued' | 'running' | null} */ (null), cpuJob: /** @type {any} */ (null),
+      releaseCpu: /** @type {(() => void) | null} */ (null) };
     this.sharping = s;
-    let err = '';
-    proc.on('error', (e) => { err += String(e); });
-    if (proc.stderr) proc.stderr.on('data', (d) => { err = (err + d).slice(-500); });
-    proc.stdout.on('data', (d) => { s.chunks.push(d); });
-    proc.on('close', (code) => {
-      this.gpu.release(token);
-      s.ended = true;
-      s.data = Buffer.concat(s.chunks);
-      s.chunks = [];
-      if (code !== 0 || !s.data.length) s.failed = preempted ? 'busy' : err.trim().split(/\r?\n/).pop() || `ffmpeg exit ${code}`;
-      if (this.sharping !== s) return;
-      if (!s.failed) this.log(`remote stream: sharp frame at ${t.toFixed(3)} s, ${(s.data.length / 1024).toFixed(0)} KiB in ${Date.now() - s.t0} ms`);
-      if (s.waiting) this.sharpMore({ id });
-    });
+    const releaseCpu = () => {
+      if (s.cpuSlot !== 'running') return;
+      s.cpuSlot = null;
+      cpuSharpActive = Math.max(0, cpuSharpActive - 1);
+      drainCpuSharp();
+    };
+    s.releaseCpu = releaseCpu;
+    const startProc = () => {
+      if (this.sharping !== s || this.disposed) { releaseCpu(); return; }
+      try { proc = this.spawnJob(argv); } catch (e) {
+        this.gpu.release(token);
+        releaseCpu();
+        if (this.sharping === s) this.sharping = null;
+        no(String(e && e.message || e));
+        return;
+      }
+      s.proc = proc;
+      let err = '';
+      proc.on('error', (e) => { err += String(e); });
+      if (proc.stderr) proc.stderr.on('data', (d) => { err = (err + d).slice(-500); });
+      proc.stdout.on('data', (d) => { s.chunks.push(d); });
+      proc.on('close', (code) => {
+        this.gpu.release(token);
+        releaseCpu();
+        s.ended = true;
+        s.data = Buffer.concat(s.chunks);
+        s.chunks = [];
+        if (code !== 0 || !s.data.length) s.failed = preempted ? 'busy' : err.trim().split(/\r?\n/).pop() || `ffmpeg exit ${code}`;
+        if (this.sharping !== s) return;
+        if (!s.failed) this.log(`remote stream: sharp frame at ${t.toFixed(3)} s, ${(s.data.length / 1024).toFixed(0)} KiB in ${Date.now() - s.t0} ms`);
+        if (s.waiting) this.sharpMore({ id });
+      });
+    };
+    if (onCpu) {
+      s.cpuSlot = 'queued';
+      s.cpuJob = { priority: !!(this.priorityTile ?? this.clockTile), cancelled: false, run: () => { s.cpuSlot = 'running'; s.cpuJob = null; startProc(); } };
+      cpuSharpQueue.push(s.cpuJob);
+      drainCpuSharp();
+    } else {
+      startProc();
+    }
   }
 
   sharpMore(m) {
@@ -1495,7 +1536,15 @@ class EncodedStream {
     const s = this.sharping;
     if (!s) return;
     this.sharping = null;
-    if (!s.ended) this.stopProcess(s.proc);
+    if (s.cpuJob) {
+      s.cpuJob.cancelled = true;
+      const i = cpuSharpQueue.indexOf(s.cpuJob);
+      if (i >= 0) cpuSharpQueue.splice(i, 1);
+      s.cpuJob = null;
+      s.cpuSlot = null;
+    }
+    if (s.releaseCpu) s.releaseCpu();
+    if (!s.ended && s.proc) this.stopProcess(s.proc);
   }
 
   /** @param {number} t */
