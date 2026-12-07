@@ -4,7 +4,7 @@
 // the broadcast that skips the sender, and config() / prefsOf() resolution (transcode precedence).
 const { finish } = require('../lib/finish');
 const assert = require('assert');
-const { createSettings, sanitizePlaybackPrefs, PREFS } = require('../../src/settings');
+const { createSettings, sanitizePlaybackPrefs, frameCacheMBOf, PREFS } = require('../../src/settings');
 const transcodePolicy = require('../../src/transcode_policy');
 
 function make({ values = {}, inspected = {}, failWrites = false } = {}) {
@@ -104,6 +104,18 @@ const PB = 'videoPreviewEnhanced.playbackPrefs';
   for (const [v, want] of [[0, 0], [256.4, 256], [-5, 0], [99999, 2048], ['x', 64]]) {
     assert.strictEqual(make({ values: { liveTranscodeCacheMB: v } }).s.config().liveTranscodeCacheMB, want, `cache ${v}`);
   }
+  // The decoded frame memory of a player window: 'auto', or MB clamped to 64-4096, then to a quarter of the machine's
+  // (under 256 MB of memory the quarter wins over the 64 MB floor).
+  assert.strictEqual(c.frameCacheMB, 'auto', 'frame cache: auto by default');
+  const GB = 1e9;
+  for (const [v, mem, want] of [['auto', 32 * GB, 'auto'], [512, 32 * GB, 512], ['768', 32 * GB, 768], [10, 32 * GB, 64],
+    [99999, 64 * GB, 4096], [8000, 16 * GB, 4000], [3000, 4 * GB, 1000], [100, 0.1 * GB, 25], [10, 0.2 * GB, 50], [300.6, undefined, 301],
+    [0, 32 * GB, 'auto'], [-5, 32 * GB, 'auto'], ['x', 32 * GB, 'auto'], ['', 32 * GB, 'auto'], [NaN, 32 * GB, 'auto'],
+    [Infinity, 32 * GB, 'auto'], [null, 32 * GB, 'auto'], [{}, 32 * GB, 'auto']]) {
+    assert.strictEqual(frameCacheMBOf(v, mem), want, `frameCacheMB ${v} on ${mem / GB} GB`);
+  }
+  const fc = make({ values: { frameCacheMB: 256 } }).s.config().frameCacheMB;
+  assert.ok(fc === 256 || fc === 64, `config() reads frameCacheMB (${fc})`);
   assert.strictEqual(c.jumps['jump.ctrl'], 30);
   // The default Live transcode resolution: an offered height, else Auto (0); the pages get it with their prefs.
   assert.strictEqual(c.transcodeResolution, 0);

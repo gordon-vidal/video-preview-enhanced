@@ -989,6 +989,10 @@ function activate(context) {
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration('videoPreviewEnhanced.ffmpegPath')) locator.refresh();
       if (e.affectsConfiguration('videoPreviewEnhanced.overrideFileIcons')) fileIcons({ force: true });
+      if (e.affectsConfiguration('videoPreviewEnhanced.frameCacheMB')) {
+        const mb = config().frameCacheMB;
+        for (const v of unifiedViewers) v.post({ type: 'frameCache', mb });
+      }
       if (e.affectsConfiguration('videoPreviewEnhanced.folderRail.layout')) {
         const layout = config().railLayout;
         for (const v of unifiedViewers) v.post({ type: 'rail', op: 'layout', layout });
@@ -1107,6 +1111,7 @@ function engineCfg(context, w) {
     mem: memBudgets(),
     hdrOutput: c.hdrOutput,
     packetCacheMB: c.liveTranscodeCacheMB,
+    frameCacheMB: c.frameCacheMB,
     hdrForce: !!logFile && process.env.VPE_HDR_FORCE === '1',
     ...(logFile && process.env.VPE_THUMB_PASS === '0' ? { thumbPass: false } : {}),
     noWebgl: !!logFile && process.env.VPE_NO_WEBGL === '1',

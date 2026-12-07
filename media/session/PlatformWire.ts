@@ -76,6 +76,7 @@ const DECODERS = {
     (m.pending === undefined ? null : event({ type: 'fullscreenConfirm', pending: m.pending }))),
   setVisible: decoderFor('setVisible', (m) =>
     (m.visible === undefined ? null : event({ type: 'visibility', visible: m.visible, active: m.active !== false }))),
+  frameCache: decoderFor('frameCache', (m) => (m.mb === undefined ? null : event({ type: 'frameCache', mb: m.mb }))),
   hideReducedResNotice: decoderFor('hideReducedResNotice', () => event({ type: 'noticeDismissed', kind: 'reducedRes' })),
   hideSlowPlaybackNotice: decoderFor('hideSlowPlaybackNotice', () => event({ type: 'noticeDismissed', kind: 'slowPlayback' })),
   status: decoderFor('status', (m) => (m.text === undefined ? null : event({ type: 'openStatus', text: m.text }))),

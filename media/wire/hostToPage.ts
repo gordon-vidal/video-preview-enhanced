@@ -101,6 +101,7 @@ export const HOST_TO_PAGE = {
   }),
   fullscreenConfirm: record({ type: lit('fullscreenConfirm'), pending: need(bool) }),
   setVisible: record({ type: lit('setVisible'), visible: need(bool), active: drop(bool) }),
+  frameCache: record({ type: lit('frameCache'), mb: need(v.union([v.literal('auto'), finite])) }),
   hideReducedResNotice: nothing('hideReducedResNotice'),
   hideSlowPlaybackNotice: nothing('hideSlowPlaybackNotice'),
   status: record({ type: lit('status'), text: need(str) }),

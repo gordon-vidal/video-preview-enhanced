@@ -74,6 +74,9 @@ async function journey(P, w) {
         const w = watch(P);
         await journey(P, w);
         assert.equal(w.draws, 0, 'the canvas renderer draws nothing while a sink is injected');
+        const r = w.last();
+        assert.deepEqual([r.sourceWidth, r.sourceHeight], [P.player.info.video.width, P.player.info.video.height],
+          'the receipt names the source size');
         assert.equal(direct[direct.length - 1], w.last().revision, 'player.onPresented is the sink\'s own');
         w.offScopes();
         const notes = w.notes.length;

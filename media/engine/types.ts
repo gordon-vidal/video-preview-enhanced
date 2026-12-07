@@ -28,6 +28,9 @@ export interface StoredFrame {
   readonly yuv?: YuvBacking | null;
   readonly bytes?: number;
   readonly prevT?: number;
+  /** The source's own size when the decoder scaled the picture (native ffmpeg, Live transcode). */
+  readonly sourceWidth?: number;
+  readonly sourceHeight?: number;
 }
 
 /** gpu: a VideoFrame waiting for its copy; copying: copyTo in flight (still showable); ram: planes in memory. */
@@ -51,6 +54,8 @@ export interface FrameStoreStats {
   readonly copying: number;
   readonly ram: number;
   readonly copiesInFlight: number;
+  /** Live VideoFrames the store holds (copies in flight and pictures evicted while copying included). */
+  readonly handles: number;
   readonly budgetBytes: number;
   readonly evicted: number;
   readonly copyFailures: number;

@@ -8,8 +8,12 @@ export interface PresentationReceipt {
   readonly pts: number;
   readonly srcPts: number | null;
   readonly frame: number | null;
+  /** The picture as drawn (a scaled native or Live transcode picture can be smaller than its source). */
   readonly width: number;
   readonly height: number;
+  /** The source's own size: source-pixel annotations and the Pixel Inspector map through it. */
+  readonly sourceWidth: number;
+  readonly sourceHeight: number;
   readonly rotation: number;
   readonly quality: PictureQuality;
   /** Rises by one with every presentation of this sink. */

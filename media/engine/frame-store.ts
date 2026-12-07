@@ -14,6 +14,8 @@ export interface FrameStoreOptions {
   readonly clock: TimerClock;
   readonly copy: SpillCopyFn;
   readonly policy?: Partial<FrameStorePolicy>;
+  /** A memory picture's planes no kept picture uses any more: the owner may hand them back to the decoder. */
+  readonly onFree?: (yuv: YuvBacking) => void;
 }
 
 interface Entry<F extends StoredFrame> {
@@ -41,6 +43,7 @@ export class FrameStore<F extends StoredFrame = StoredFrame> {
   private readonly buffers = new Map<ArrayBufferLike, number>();
   private readonly clock: TimerClock;
   private readonly copyFrame: SpillCopyFn;
+  private readonly onFree: ((yuv: YuvBacking) => void) | undefined;
   private policy: FrameStorePolicy;
   private playhead = 0;
   private dir = 1;
@@ -54,6 +57,7 @@ export class FrameStore<F extends StoredFrame = StoredFrame> {
   constructor(o: FrameStoreOptions) {
     this.clock = o.clock;
     this.copyFrame = o.copy;
+    this.onFree = o.onFree;
     this.policy = { ...DEFAULT_FRAME_STORE_POLICY, ...o.policy };
   }
 
@@ -136,6 +140,13 @@ export class FrameStore<F extends StoredFrame = StoredFrame> {
   /** True while a kept memory picture uses `buf`: the renderer must not hand it back to the decoder. */
   ownsBuffer(buf: ArrayBufferLike | null | undefined): boolean { return !!buf && this.buffers.has(buf); }
 
+  /** The bytes kept, less the memory pictures whose planes `counted` says another owner already counts. */
+  bytesBeyond(counted: (buf: ArrayBufferLike) => boolean): number {
+    let n = this.bytes;
+    for (const e of this.entries) if (e.buffer && counted(e.buffer)) n -= e.bytes;
+    return n;
+  }
+
   /** The time span of kept pictures, or null. */
   span(): { from: number; to: number } | null {
     const first = this.entries[0];
@@ -152,7 +163,7 @@ export class FrameStore<F extends StoredFrame = StoredFrame> {
     }
     return {
       frames: this.entries.length, bytes: this.bytes, gpu, copying, ram: this.entries.length - gpu - copying,
-      copiesInFlight: this.copying.size, budgetBytes: this.policy.budgetBytes, evicted: this.evicted,
+      copiesInFlight: this.copying.size, handles: this.handles(), budgetBytes: this.policy.budgetBytes, evicted: this.evicted,
       copyFailures: this.copyFailures, invalidations: this.invalidations,
     };
   }
@@ -224,6 +235,7 @@ export class FrameStore<F extends StoredFrame = StoredFrame> {
   }
 
   private setBacking(e: Entry<F>, frame: F, tier: FrameTier): void {
+    const old = e.buffer ? e.frame.yuv : null;
     this.untrackBuffer(e);
     this.bytes -= e.bytes;
     e.frame = frame;
@@ -233,6 +245,7 @@ export class FrameStore<F extends StoredFrame = StoredFrame> {
     const buf = tier === 'ram' ? frame.yuv?.data?.buffer ?? null : null;
     e.buffer = buf;
     if (buf) this.buffers.set(buf, (this.buffers.get(buf) ?? 0) + 1);
+    if (old) this.freed(old);
   }
 
   private untrackBuffer(e: Entry<F>): void {
@@ -242,6 +255,19 @@ export class FrameStore<F extends StoredFrame = StoredFrame> {
     if (n > 0) this.buffers.set(buf, n);
     else this.buffers.delete(buf);
     e.buffer = null;
+  }
+
+  private freed(yuv: YuvBacking | null | undefined): void {
+    const buf = yuv?.data?.buffer;
+    if (!this.onFree || !yuv || !buf || this.buffers.has(buf)) return;
+    try { this.onFree(yuv); } catch { /* the owner's hand-back must not break eviction */ }
+  }
+
+  private handles(): number {
+    let n = 0;
+    for (const e of this.entries) if (e.vf) n++;
+    for (const e of this.copying) if (e.dead && e.vf) n++;
+    return n;
   }
 
   private cost(e: Entry<F>): number {
@@ -264,10 +290,7 @@ export class FrameStore<F extends StoredFrame = StoredFrame> {
     const { maxGpuFrames, budgetBytes } = this.policy;
     for (;;) {
       // Pictures evicted while copying keep their VideoFrame until copyTo settles: they count too.
-      let handles = 0;
-      for (const e of this.entries) if (e.vf) handles++;
-      for (const e of this.copying) if (e.dead && e.vf) handles++;
-      if (handles <= maxGpuFrames) break;
+      if (this.handles() <= maxGpuFrames) break;
       const e = this.worst((x) => x.tier === 'gpu');
       if (!e) break;
       this.evict(e);
@@ -291,11 +314,13 @@ export class FrameStore<F extends StoredFrame = StoredFrame> {
   }
 
   private release(e: Entry<F>): void {
+    const yuv = e.buffer ? e.frame.yuv : null;
     this.untrackBuffer(e);
     this.bytes -= e.bytes;
     e.bytes = 0;
     if (e.tier === 'copying' && this.copying.has(e)) e.dead = true;
     else this.closeHandle(e);
+    this.freed(yuv);
   }
 
   private closeHandle(e: Entry<F>): void {

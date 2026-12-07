@@ -23,6 +23,8 @@ export type TileOffset = number | { unit?: string; v?: number } | null | undefin
 
 export interface TabState extends TabIntent {
   readonly id: unknown;
+  readonly layout?: string;
+  readonly spotlightId?: string | null;
   readonly capture: boolean;
   readonly maxVideos?: number;
 }
@@ -313,7 +315,7 @@ export interface KnownWidgets {
   VpeWebviewUi: { readonly PlayerPanels?: unknown };
   VpeSvelteUi: SvelteUiApi;
   VpeCompareCompositor: CompositorApi;
-  CompareGrid: unknown;
+  CompareGrid: { readonly tileMemory?: (mem: unknown, n: number) => { readonly frames: number } };
   VpePlatform: EngineHostApi;
   createEngine: CreateEngine;
 }

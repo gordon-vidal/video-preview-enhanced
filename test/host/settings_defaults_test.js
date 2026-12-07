@@ -25,6 +25,7 @@ function settingValues(config) {
     fastPreviewWhenBehind: fastWhenBehind,
     'folderRail.layout': railLayout,
     nativeMaxHeight: nativeMaxAuto ? 0 : nativeMaxHeight,
+    frameCacheMB: config.frameCacheMB === 'auto' ? 0 : config.frameCacheMB,
     // The deprecated loop flag is unset when autoplay stops at the end.
     loop: config.onEnd === 'loop',
   };

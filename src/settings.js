@@ -1,5 +1,6 @@
 'use strict';
 
+const os = require('node:os');
 const { resolveOnEnd, LAYOUTS } = require('./folder-rail');
 const { limitOf: gpuSessionsLimit } = require('./gpu-sessions');
 
@@ -18,7 +19,23 @@ const DEFAULT_PLAYBACK_PREFS = { volume: 1, rate: 1, timeMode: 0, stepSize: null
 // A null step size follows the stepButtons setting.
 const STEP_SIZES = ['frame', 'frames5', 1, 5, 10];
 
+const FRAME_CACHE_MIN_MB = 64;
+const FRAME_CACHE_MAX_MB = 4096;
+
 // checkJs: start
+/**
+ * videoPreviewEnhanced.frameCacheMB: 'auto', or MB clamped to 64-4096, then to a quarter of `totalBytes` (when known).
+ * @param {unknown} v
+ * @param {number} [totalBytes] this machine's memory
+ * @returns {number | 'auto'}
+ */
+function frameCacheMBOf(v, totalBytes) {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
+  if (!Number.isFinite(n) || n <= 0) return 'auto';
+  const quarter = totalBytes && totalBytes > 0 ? Math.max(1, Math.floor(totalBytes / 4 / 1e6)) : Infinity;
+  return Math.min(quarter, FRAME_CACHE_MAX_MB, Math.max(FRAME_CACHE_MIN_MB, Math.round(n)));
+}
+
 /**
  * @typedef {{ volume: number, rate: number, timeMode: number, stepSize: string | number | null, muted?: boolean,
  *   subSize: number, subBg: 'outline' | 'box' }} PlaybackPrefs
@@ -153,6 +170,7 @@ function createSettings({ vscode, getState, log, transcodePolicy, pages }) {
       transcodeMaxBitrate: Math.max(0, Number(settingOr(c, 'transcodeMaxBitrate', 0)) || 0),
       transcodeSplitBitrate: settingOr(c, 'transcodeSplitBitrate', true),
       liveTranscodeCacheMB: cacheMB(settingOr(c, 'liveTranscodeCacheMB', 64)),
+      frameCacheMB: frameCacheMBOf(settingOr(c, 'frameCacheMB', 0), os.totalmem()),
       gpuEncoderSessions: Math.min(64, gpuSessionsLimit(settingOr(c, 'gpuEncoderSessions', 8))),
       transcodeResolution: transcodePolicy.resolutionOf(settingOr(c, 'transcodeResolution', 0)),
       hdrOutput: c.get('hdrOutput', 'auto') === 'off' ? 'off' : 'auto',
@@ -188,4 +206,4 @@ function createSettings({ vscode, getState, log, transcodePolicy, pages }) {
 }
 // checkJs: end
 
-module.exports = { createSettings, sanitizePlaybackPrefs, PREFS };
+module.exports = { createSettings, sanitizePlaybackPrefs, frameCacheMBOf, PREFS };

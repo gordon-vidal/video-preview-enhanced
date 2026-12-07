@@ -1053,13 +1053,13 @@ test('steps back are served from the frames decoded on the way to the target', (
   P.stepFrame.call(p, -1);
   P.stepFrame.call(p, -1);
   assert.ok(Math.abs(p.queue[0].t - 55 / 30) < 1e-6, `two quick notches from 57: ${p.queue[0].t * 30}`);
-  // Playing drops them: back on pause, a step back from the shown frame decodes again.
+  // Play keeps them (a playing tail, ADR 0011): back on pause, a step back from the shown frame is still from memory.
   shown(p);
   P.play.call(p);
   P.pause.call(p);
   const n1 = seeksOf(p).length;
   P.stepFrame.call(p, -1);
-  assert.strictEqual(seeksOf(p).length, n1 + 1, 'play drops the kept frames');
+  assert.strictEqual(seeksOf(p).length, n1, 'play keeps the kept frames');
 });
 
 test('invisible: settled() lets the page rest only when nothing is under way', () => {
@@ -1573,6 +1573,35 @@ test('a native refresh (new output size) drops the kept pictures: a step back ne
   assert.notStrictEqual(p.canServe({ frame: 2 }).cost, 'cached');
 });
 
+test('non-reference skipping turned off mid-batch: the skipped batch still in flight links to nothing', () => {
+  ctx.perfNow = 0;
+  const p = player({ firstShown: true, fps: 30, startT: 0, meta: { duration: 10 }, amode: 'none', playing: true });
+  for (let i = 10; i <= 11; i++) P.addFrame.call(p, yuvFrame(i / 30));
+  p.setNonRef(true);
+  const twelve = yuvFrame(12 / 30);
+  P.addFrame.call(p, twelve);
+  assert.strictEqual(twelve.prevT, undefined, 'a picture decoded while skipping links to nothing');
+  p.setNonRef(false); // the worker gets this after the batch it is decoding (13 and 14 skipped)
+  const fifteen = yuvFrame(15 / 30);
+  P.addFrame.call(p, fifteen);
+  assert.strictEqual(fifteen.prevT, undefined, `15 claims ${fifteen.prevT * 30} as its 1-step predecessor`);
+  const sixteen = yuvFrame(16 / 30);
+  P.addFrame.call(p, sixteen);
+  assert.strictEqual(sixteen.prevT, undefined, 'still the generation that skipped: no picture in it is proven adjacent');
+});
+
+test('pause after a finished non-reference interval re-decodes the shown picture (no unproven history kept)', () => {
+  ctx.perfNow = 0;
+  const p = player({ firstShown: true, fps: 30, startT: 0, meta: { duration: 10 }, amode: 'none', playing: true, shownT: 15 / 30 });
+  const seeks = [];
+  p.seekAbs = (t, keep) => seeks.push([t, keep]);
+  p.setNonRef(true);
+  ctx.perfNow += 500;
+  p.setNonRef(false);
+  p.pause();
+  assert.deepStrictEqual(seeks, [[15 / 30, false]], 'pause kept the pictures of a generation that skipped');
+});
+
 test('a decoder recovery starts a new run: the keyframe after it links to nothing decoded before the failure', () => {
   const p = player({ firstShown: true, fps: 30, startT: 0, meta: { duration: 10 }, amode: 'none', vmode: 'webcodecs',
     vconf: {}, cfg: {} });
@@ -1826,7 +1855,8 @@ test('a step back while the pictures before it still copy is served at once, wit
   assert.strictEqual(p.seekTarget, null, 'landed');
   const land = p.queue[0];
   await tick0();
-  assert.ok(copies.length > 0 && copies.length <= 3, `${copies.length} copies under way`);
+  const inStore = p.frames.stats().copiesInFlight;
+  assert.ok(inStore > 0 && inStore <= 3, `${inStore} store copies under way`);
   // Shown: the draw path closes its frame.
   p.queue.shift();
   P.noteShown.call(p, land);

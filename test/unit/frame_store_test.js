@@ -6,7 +6,9 @@ const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { createDom } = require('../host/fake-dom');
 const { runTeardownContract } = require('../lib/teardown');
-const { FrameStore, frameBytes, resolveFrameBudget } = require('../../media/dist/engine-core');
+const {
+  DEFAULT_FRAME_STORE_POLICY, FrameStore, PlayingTail, frameBytes, resolveFrameBudget,
+} = require('../../media/dist/engine-core');
 
 /** VideoFrames whose closes are counted: `open` is what is still live, `twice` what closed more than once. */
 function ledger() {
@@ -105,7 +107,11 @@ async function test(name, fn) { await fn(); n++; console.log(`ok - ${name}`); }
     assert.deepEqual(local, { total: 1000, behind: 500, ahead: 500 });
     assert.equal(resolveFrameBudget({ frames: 1000, paused: true, remote: true }).behind, 650);
     assert.equal(resolveFrameBudget({ frames: 1000, paused: true, dir: -1 }).behind, 750, 'stepping back keeps more behind');
-    assert.equal(resolveFrameBudget({ frames: 1000, paused: false }).behind, 0, 'playing keeps nothing behind');
+    assert.deepEqual(resolveFrameBudget({ frames: 1000, paused: false }), { total: 1000, behind: 200, ahead: 800 },
+      'playing keeps a 20% tail for steps back after pause');
+    assert.equal(resolveFrameBudget({ frames: 1e9, paused: false, overrideMB: 50 }).behind, 50e6, 'the cap holds while playing');
+    assert.equal(resolveFrameBudget({ frames: 1e9, paused: false, overrideMB: 0 }).behind, 0);
+    assert.equal(resolveFrameBudget({ frames: 1000, paused: false, hidden: true }).behind, 0);
     assert.equal(resolveFrameBudget({ frames: 1000, paused: true, hidden: true }).total, 0);
     assert.equal(resolveFrameBudget({ frames: 1e9, paused: true, overrideMB: 2 }).behind, 2e6);
     assert.equal(resolveFrameBudget({ frames: 1e9, paused: true, overrideMB: 0 }).behind, 0);
@@ -357,6 +363,166 @@ async function test(name, fn) { await fn(); n++; console.log(`ok - ${name}`); }
         extra: () => [
           ...(frames.open.size ? [`${frames.open.size} VideoFrames left open`] : []),
           ...(frames.twice.length ? [`closed twice: ${frames.twice}`] : []),
+        ],
+      };
+    });
+    assert.equal(ran.length, 4);
+    assert.ok(s);
+  });
+
+  /**
+   * media/engine.js while playing: each picture shown goes to a 3-frame tail, one pushed out goes to the store only
+   * when nothing is copying (else it closes), and pause hands the tail to the store.
+   */
+  async function playThrough(o) {
+    const { store, tail, frames, from, to } = o;
+    let worst = 0;
+    for (let i = from + 1; i <= to; i++) {
+      const k = i - 1; // the picture shown before i
+      const out = tail.push({ t: k / 30, prevT: k > from ? (k - 1) / 30 : undefined, vf: frames.frame(k / 30) });
+      store.setPlayhead(i / 30, 1);
+      if (out) {
+        const st = store.stats();
+        if (st.copiesInFlight === 0 && st.gpu === 0) store.put(out);
+        else out.vf.close();
+      }
+      await o.tick?.(i);
+      const st = store.stats();
+      worst = Math.max(worst, tail.size + st.gpu + st.copying);
+    }
+    return worst;
+  }
+
+  await test('playing tail: play 40 frames, pause, step back 3 from memory; never more than 6 VideoFrames held', async () => {
+    const timers = windowClock();
+    const frames = ledger();
+    const copies = copier();
+    const store = new FrameStore({ clock: timers.clock, copy: copies.copy });
+    store.setBudget(1e9);
+    const tail = new PlayingTail(3);
+    const worst = await playThrough({ store, tail, frames, from: 0, to: 39,
+      tick: async (i) => { timers.run(); if (i % 2) { for (const c of copies.pending.splice(0)) c.ok(); await settle(); } } });
+    await settle();
+    assert.ok(worst <= DEFAULT_FRAME_STORE_POLICY.maxGpuFrames, `${worst} VideoFrames at most`);
+    for (const fr of tail.drain()) store.put(fr); // pause
+    timers.run();
+    for (const c of copies.pending.splice(0)) c.ok();
+    await settle();
+    const made = frames.made();
+    const back = store.back(38 / 30, 3);
+    assert.ok(back, 'the three pictures before 39 are kept and linked');
+    assert.deepEqual(back.map((f) => Math.round(f.t * 30)), [36, 37, 38]);
+    assert.equal(frames.made(), made, 'no new picture (no decode) for the steps back');
+    store.dispose();
+    assert.equal(frames.open.size, 0, 'every VideoFrame closed');
+    assert.deepEqual(frames.twice, []);
+  });
+
+  await test('playing tail: a gap (a picture closed unshown) breaks the chain, never bridged', () => {
+    const timers = windowClock();
+    const frames = ledger();
+    const store = new FrameStore({ clock: timers.clock, copy: () => null });
+    const ram = (i, prev) => ({ t: i / 30, ...(prev ? { prevT: (i - 1) / 30 } : {}), yuv: { width: 4, height: 4, data: new Uint8Array(24) } });
+    for (let i = 0; i < 10; i++) if (i !== 6) store.put(ram(i, i > 0));
+    assert.deepEqual(store.back(9 / 30, 3).map((f) => Math.round(f.t * 30)), [7, 8, 9]);
+    assert.equal(store.back(9 / 30, 4), null, '7 links to 6, which was dropped: no step lands on 5');
+    store.dispose();
+    assert.equal(frames.open.size, 0);
+  });
+
+  await test('playing tail: planes retired while playing are owned, the renderer handback must not recycle them', () => {
+    const timers = windowClock();
+    const store = new FrameStore({ clock: timers.clock, copy: () => null });
+    store.setBudget(1e9);
+    const planes = [];
+    for (let i = 0; i < 30; i++) {
+      const data = new Uint8Array(24);
+      planes.push(data.buffer);
+      store.setPlayhead(i / 30, 1);
+      store.put({ t: i / 30, prevT: i ? (i - 1) / 30 : undefined, yuv: { width: 4, height: 4, data } });
+    }
+    assert.ok(planes.every((b) => store.ownsBuffer(b)), 'every retired plane buffer is held');
+    store.setBudget(24 * 5);
+    assert.ok(store.ownsBuffer(planes[29]) && !store.ownsBuffer(planes[0]), 'eviction while playing drops the oldest first');
+    store.dispose();
+  });
+
+  await test('freed planes: onFree once per buffer when no kept picture uses it; shared bytes counted once', async () => {
+    const timers = windowClock();
+    const L = ledger();
+    const C = copier();
+    const freed = [];
+    const store = new FrameStore({ clock: timers.clock, copy: C.copy, onFree: (yuv) => freed.push(yuv.data.buffer) });
+    store.setBudget(1e9);
+    const shared = new Uint8Array(48);
+    const a = { width: 4, height: 4, data: shared.subarray(0, 24) };
+    const b = { width: 4, height: 4, data: shared.subarray(24) };
+    store.put({ t: 0, yuv: a });
+    store.put({ t: 1 / 30, yuv: b });
+    store.put({ t: 1 / 30, yuv: b }); // the same picture again: nothing freed
+    assert.equal(store.bytesBeyond((buf) => buf === shared.buffer), 0, 'pictures another owner counts are not counted again');
+    assert.equal(store.bytesBeyond(() => false), store.stats().bytes);
+    store.setPlayhead(1 / 30, 1);
+    store.setBudget(24);
+    assert.deepEqual(freed, [], 'a buffer still used by a kept picture is not freed');
+    store.setBudget(0);
+    assert.deepEqual(freed, [shared.buffer], 'freed once, when its last picture leaves');
+    store.setBudget(1e9);
+    store.put({ t: 2 / 30, vf: L.frame(2 / 30) });
+    assert.equal(store.stats().handles, 1, 'a GPU picture is a live handle');
+    timers.run();
+    assert.equal(store.stats().handles, 1, 'still live while its copy runs');
+    C.pending.shift().ok();
+    await Promise.resolve();
+    assert.equal(store.stats().handles, 0);
+    store.clear();
+    assert.equal(freed.length, 2, 'the copied planes freed too : the owner decides whether they were a decoder buffer');
+    store.dispose();
+    assert.equal(L.open.size, 0);
+  });
+
+  await test('playing tail: ownership; disposing mid-copy closes each VideoFrame exactly once', async () => {
+    const frames = ledger();
+    const tail = new PlayingTail(3);
+    for (let i = 0; i < 3; i++) assert.equal(tail.push({ t: i, vf: frames.frame(i) }), null);
+    const out = tail.push({ t: 3, vf: frames.frame(3) });
+    assert.equal(out.t, 0, 'the oldest is pushed out to the caller');
+    out.vf.close();
+    tail.push({ t: 1.5, vf: frames.frame(1.5) });
+    assert.equal(tail.size, 1, 'going back in time starts a new tail');
+    tail.dispose();
+    tail.push({ t: 9, vf: frames.frame(9) });
+    assert.equal(frames.open.size, 0, 'disposed: a late push closes at once');
+    let s;
+    const ran = await runTeardownContract(() => {
+      const timers = windowClock();
+      const led = ledger();
+      const copies = copier();
+      let t;
+      return {
+        dom: timers.dom,
+        mount: () => {
+          t = new PlayingTail(3);
+          s = new FrameStore({ clock: timers.clock, copy: copies.copy });
+          s.setBudget(1e9);
+          return s;
+        },
+        open: (store) => playThrough({ store, tail: t, frames: led, from: 0, to: 9 }),
+        interact: (store) => {
+          for (const fr of t.drain()) store.put(fr);
+          timers.run();
+          assert.ok(copies.pending.length > 0, 'copies in flight');
+          return async () => { for (const c of copies.pending.splice(0)) c.ok(); await settle(); };
+        },
+        effects: (store) => ({ stats: store.stats(), tail: t.size, open: led.open.size }),
+        dispose: (store) => { t.dispose(); store.dispose(); },
+        works: (store) => {
+          store.put({ t: 1, yuv: { data: new Uint8Array(4) } });
+          assert.ok(store.has(1));
+        },
+        extra: () => [
+          ...(led.open.size ? [`${led.open.size} VideoFrames left open`] : []),
+          ...(led.twice.length ? [`closed twice: ${led.twice}`] : []),
         ],
       };
     });
