@@ -458,6 +458,9 @@
     /** @type {{ render(): void, toggleCaptions(): void, handleKey(e: KeyboardEvent): boolean } | null} */ let subsView = null;
     /** @type {any} */ let subsSettings = null;
     /** @type {import('./ui/FrameCapture').FrameCapture | null} */ let frameExport = null;
+    /** The Svelte player's ports (svelteSources()); null while the legacy view is the one shown. */
+    /** @type {import('./session/LegacyViewPorts').LegacyViewPorts | null} */ let ports = null;
+    const refreshPorts = () => { if (!disposed) ports?.refresh(); };
     /** @type {{ onStatus(text: string, ctx: { started?: boolean }): void, showError(e: { message: string, hint?: string, action?: any }): void,
      *   isShown(): boolean, hide(): void } | null} */ let overlay = null;
     /** @param {string} text @param {number} [ms] */
@@ -563,12 +566,11 @@
     const clipName = (/** @type {string} */ id) => (engine.getClip(id) || { name: id }).name;
     const letterOf = (/** @type {any} */ t, /** @type {string} */ id) => S.TILE_KEYS[Math.max(0, t.tiles.indexOf(id))];
     const hasAudio = (/** @type {string | null} */ id) => !id || typeof engine.hasAudio !== 'function' || !!engine.hasAudio(id);
-    /** The clock tile's Live transcode, else any Compare tile's (the clock tile may play the original). @param {any} t @returns {any} */
-    const liveTranscode = (t) => {
-      const e = /** @type {any} */ (engine);
-      if (typeof e.transcodeInfo !== 'function') return null;
-      return e.transcodeInfo(t.clockId || t.tiles[0]) || (t.tiles.length > 1 ? e.transcodeInfo() : null);
-    };
+    const transcode = new W.VpeSession.LegacyTranscode({
+      prefs, tiles: () => tab().tiles, clockId: () => tab().clockId || null, post: (m) => postHost(m), changed: () => { controls.refresh(); refreshPorts(); }, toast,
+      transcodeInfo: (id) => { const e = /** @type {any} */ (engine); return typeof e.transcodeInfo === 'function' ? e.transcodeInfo(id) : null; },
+      clipHeight: (id) => Number((/** @type {any} */ (engine.getClip(id)) || {}).height) || 0,
+    });
     const clipFps = (/** @type {string} */ id) => (engine.getClip(id) || {}).fps || fps();
 
     /** @type {Map<string, number>} */
@@ -917,16 +919,7 @@
     const facts = (/** @type {string} */ id) => {
       if (engine.facts) return engine.facts(id);
       const c = /** @type {Partial<ClipMeta> & { name: string }} */ (engine.getClip(id) || { id, name: id });
-      const t = tab();
-      return {
-        title: c.name,
-        sub: [c.codec, `${c.fps || 24} fps`].filter(Boolean).join(' · '),
-        rows: [
-          ['Video', [c.codec, `${c.fps || 24} fps`].filter(Boolean).join(', ')],
-          ['Duration', `${fmt(t.maxFrame)} (${t.maxFrame + 1} frames)`],
-          ['View', t.tiles.length > 1 ? `Compare (${t.tiles.length} videos)` : 'Single video'],
-        ],
-      };
+      return UI.basicFacts(c, tab().maxFrame, tab().tiles.length, fmt);
     };
     const statsClip = (/** @type {string} */ id) => {
       const f = /** @type {any} */ (facts(id));
@@ -1020,17 +1013,6 @@
       },
     };
 
-    const inspectTools = (/** @type {boolean} */ isMulti) => {
-      const st = insp.getState();
-      const tool = (/** @type {string} */ label, /** @type {string} */ title, /** @type {string} */ key, /** @type {boolean} */ on,
-        /** @type {() => void} */ run) => ({ label, title, key, group: 'inspect', on, run });
-      return [
-        tool('Scopes', 'Scopes', 'W', !!st.scopes, () => insp.cycleScopes()),
-        ...(isMulti ? [] : [tool('Inspector', 'Pixel inspector', 'X', !!st.inspector, () => insp.cycleInspector())]),
-        tool('Stats', 'Stats', 'Shift+I', st.stats, () => insp.toggleStats()),
-        tool('Codec X-ray', 'Codec X-ray', 'Shift+X', st.xray, () => insp.toggleXray()),
-      ];
-    };
     controls = Panels.create({
       signal,
       picture: W.VpePicture,
@@ -1070,7 +1052,7 @@
                 : { id: 'compare', label: t.capture ? 'Pause Compare capture' : 'Start Compare', key: 'Shift+D', on: t.capture, run: () => act.capture() },
             ]),
             ...(rail ? [{ id: 'rail', label: rail.isOpen() ? 'Close Folder Rail' : 'Open Folder Rail', on: rail.isOpen(), run: () => { rail.toggle(); render(); } }] : []),
-            ...(insp ? inspectTools(isMulti) : []),
+            ...(insp ? W.VpeSession.inspectToolRows(insp, isMulti) : []),
           ],
           ab: {
             items: [
@@ -1094,15 +1076,7 @@
           infoTabs: isMulti ? { keys: t.tiles.map((/** @type {string} */ _id, /** @type {number} */ i) => S.TILE_KEYS[i]), sel, pick: (/** @type {number} */ i) => { infoSel = i; } } : null,
           canExternal: !isUrl && (!c0.kind || c0.kind === 'file'),
           canUseOriginal: !!(typeof engine.pictureInfo === 'function' && (engine.pictureInfo(t.tiles[sel]) || {}).transcoded),
-          transcode: (() => {
-            const tc = liveTranscode(t);
-            return {
-              mode: prefs.transcodeMode, maxBitrateMbps: prefs.transcodeMaxBitrate, active: !!tc,
-              resolution: (tc && tc.transcode && Number(tc.transcode.locked)) || prefs.transcodeRes || 0,
-              defaultResolution: prefs.transcodeRes || 0,
-              sourceHeight: (tc && tc.stream && Number(tc.stream.sourceHeight)) || (c0 && Number(c0.height)) || 2160,
-            };
-          })(),
+          transcode: transcode.view(),
         };
       },
       act: {
@@ -1121,9 +1095,9 @@
         pickRate: (/** @type {number} */ r) => setRate(r),
         stepRate: (/** @type {number} */ d) => setRate(prefs.rate + d * UI.SPEED_STEP),
         setTranscode: (/** @type {string} */ m) => { prefs.transcodeMode = m; postHost({ type: 'transcodePref', mode: m }); controls.refresh(); toast(`Live transcode: ${m}`); },
-        setTranscodeMaxBitrate: (/** @type {number} */ r) => { prefs.transcodeMaxBitrate = r; postHost({ type: 'transcodePref', maxBitrateMbps: r }); controls.refresh(); },
-        setTranscodeResolution: (/** @type {number} */ h) => { prefs.transcodeRes = h; const t = tab(); postHost({ type: 'transcodeResolution', ...(t.tiles.length > 1 ? {} : { clipId: t.tiles[0] }), height: h }); controls.refresh(); },
-        saveTranscodeResolution: (/** @type {number} */ h) => { prefs.transcodeRes = h; postHost({ type: 'transcodePref', resolution: h }); controls.refresh(); toast('Saved default resolution'); },
+        setTranscodeMaxBitrate: (/** @type {number} */ r) => transcode.setMaxBitrate(r),
+        setTranscodeResolution: (/** @type {number} */ h) => transcode.setResolution(h),
+        saveTranscodeResolution: (/** @type {number} */ h) => transcode.saveResolution(h),
         setPicture: (/** @type {string} */ m) => setPicture(m),
         zoomPicture: (/** @type {number} */ d) => {
           const t = tab();
@@ -1136,8 +1110,7 @@
         copyInfo: (/** @type {any} */ d) => { postHost({ type: 'copyText', text: copyInfoText(d) }); toast('Details copied'); },
         useOriginal: () => {
           const t = tab();
-          const id = t.tiles[Math.min(infoSel, t.tiles.length - 1)];
-          if (id) postHost({ type: 'originalTile', clipId: id });
+          transcode.useOriginal(t.tiles[Math.min(infoSel, t.tiles.length - 1)]);
         },
         copyLink: () => act.copyLink(),
         external: () => postHost({ type: 'external' }),
@@ -1156,8 +1129,11 @@
       addToCompare: () => { if (tab().capture) act.pickVideo(); else act.capture(); },
       keys: () => controls.openSheet(bar.el.settings), cog: () => controls.show('main', bar.el.settings),
     };
+    /** The Svelte player draws the menus and sheet: the legacy ones stay shut, as they are hidden and would steal Esc. */
+    const svelteUi = () => typeof env.ownsKey === 'function';
     ctxMenu = new W.VpeWebviewUi.PlayerMenu({
       signal,
+      suppressed: svelteUi,
       menu: need('ctxmenu'),
       bar: barEl,
       stage: stageEl,
@@ -1345,8 +1321,11 @@
       },
       scopes: () => { if (!insp) return false; insp.cycleScopes(); return true; },
       fullscreen: () => run([{ type: 'toggleFullscreen' }]),
-      info: () => controls.toggle('info', bar.el.info),
-      keys: () => controls.toggleSheet(),
+      info: () => { if (svelteUi()) return false; return controls.toggle('info', bar.el.info); },
+      keys: () => {
+        if (svelteUi()) { run([{ type: 'toggleShortcuts' }]); return; }
+        controls.toggleSheet();
+      },
       gotoBox: () => { if (gotoBox) gotoBox.open(); else return false; return true; },
       /** Esc closes the innermost open thing; false when nothing is open, so the key goes to VS Code. */
       escape: () => {
@@ -1728,6 +1707,8 @@
       },
       widgets: iw,
       statsEl: iw.stats || $('stats') || ownEl('pre', 'stats'),
+      // The Svelte player's stats card hears the same text, once it asked for its ports.
+      statsSink: { set: (/** @type {string} */ text) => ports?.inspection.set(text), hide: () => ports?.inspection.hide() },
       signal,
       activeClip: () => (single() ? tab().tiles[0] : nudgeTarget()) ?? null,
       time: () => tab().frame / fps(),
@@ -1736,6 +1717,7 @@
       copyText: (/** @type {string} */ text) => pagePlatform.files.copyText(text),
       beforeInspect: exactTool,
       isSingle: single,
+      onChange: () => { if (ports && !disposed) { ports.tools.refresh(); ports.inspection.refresh(); } },
     });
     frameExport = new UI.FrameCapture({
       engine: { snapshot: toolEngine.snapshot || null, showFrame: toolEngine.showFrame },
@@ -2206,7 +2188,7 @@
       const ui = barUi || (barUi = S.deriveUi(t, stageSize()));
       const multi = t.tiles.length > 1;
       const cc = subs ? subs.state.peek() : null;
-      const tc = liveTranscode(t);
+      const tc = transcode.live();
       return {
         playing: t.playing, tiles: t.tiles.length,
         clockLetter: multi ? letterOf(t, t.clockId) : undefined, soundLetter: multi ? letterOf(t, t.soundId) : undefined,
@@ -2225,6 +2207,7 @@
 
     function drawBar() {
       paintBar();
+      refreshPorts();
       if (unmutePill) unmutePill.hidden = !(tab().playing && soundBlocked());
       pagePlatform.publishPrefs(playbackPrefsNow());
       checkTileSize();
@@ -2431,6 +2414,24 @@
       if (errors.length) throw errors[0];
     }
 
+    /** The Svelte player's controls over this view's own: built once, on the first ask, and refreshed with the bar. */
+    function svelteSources(/** @type {import('./session/HostPorts').AudioTrackSource | null} */ audio) {
+      if (!ports) {
+        ports = new W.VpeSession.LegacyViewPorts({
+          transcode, tileKeys: S.TILE_KEYS, act, toast, facts, copyInfoText, post: postHost,
+          tiles: () => tab().tiles, clockId: () => tab().clockId || null, soundId: () => tab().soundId || null,
+          infoIndex: () => infoSel, selectInfo: (i) => { infoSel = i; },
+          clipKind: (id) => /** @type {any} */ (engine.getClip(id) || {}),
+          transcoded: (id) => !!(typeof engine.pictureInfo === 'function' && (engine.pictureInfo(id) || {}).transcoded),
+          quality: (id) => (typeof (/** @type {any} */ (engine).quality) === 'function' ? /** @type {any} */ (engine).quality(id) || null : null),
+          subtitles: () => subs, inspection: () => insp,
+          frameExport: () => frameExport, canSnapshot: () => hasSnapshot, saveShownFrame: (id) => pagePlatform.files.saveShownFrame(id),
+        }, audio);
+        own(() => ports?.dispose());
+      }
+      return { ...ports.sources(), jump: { arrow: JUMP.arrow, shift: JUMP.shift, ctrl: JUMP.ctrl } };
+    }
+
     const controller = {
       render,
       onTileMessage,
@@ -2473,7 +2474,10 @@
       onDecoderFrame: (/** @type {number} */ frame) => decoderFrame(frame),
       onDecoderEnded: (/** @type {{ natural?: boolean, stopped?: boolean, reason?: import('./session/contracts').EndReason }} */ o) => decoderEnded(o),
       rail,
-      svelteSources: () => ({ folder: rail ? rail.rail : null, subtitles: subsSettings }),
+      svelteSources: (/** @type {{ audio?: import('./session/HostPorts').AudioTrackSource | null }} */ lend = {}) => {
+        const ported = svelteSources(lend.audio || null);
+        return { folder: rail ? rail.rail : null, notices, subtitles: subsSettings, ...ported };
+      },
       controls,
       ctxMenu,
       tileMenu,

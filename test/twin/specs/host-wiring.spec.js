@@ -6,6 +6,7 @@ const path = require('path');
 const CLIP = 'test/media/cases/long_20s.mp4';
 const FOLDER_CLIP = 'test/media/cases/neigh/n1.mp4'; // n1..n3: a folder of three
 const LEDGER = path.join(__dirname, '..', 'parity-ledger.json');
+const { openVolume } = require('./boot-and-playback.spec');
 const CAPABILITIES = ['thumbnails', 'inspector', 'subtitles', 'transcode'];
 
 module.exports.tests = [
@@ -32,12 +33,12 @@ module.exports.tests = [
     name: 'Mute goes to the host and the next panel opens muted',
     clip: CLIP,
     async run(t) {
-      await t.button('Volume').click();
+      await openVolume(t);
       await t.page.getByRole('button', { name: /^(Mute|Enable sound)$/ }).click();
       await t.waitFor(() => t.panel.received.some((m) => m.type === 'playbackPrefs' && m.muted === true), { message: 'playbackPrefs { muted: true } at the host' });
       const other = await t.openAnother(CLIP);
       t.assert(other.panel.posted[0].type === 'sessionState', 'the second panel got no session');
-      await other.button('Volume').click();
+      await openVolume(other);
       await other.waitFor(async () => (await other.page.getByRole('button', { name: 'Unmute', exact: true }).count()) === 1,
         { message: 'the second panel showing Unmute' });
     },
@@ -120,6 +121,25 @@ module.exports.tests = [
         if (!caps.wired[name]) t.assert(!passing.length, `${name} is null in PageMediaEngineAdapter but ${passing.join(', ')} claim passing`);
         else t.assert(passing.length > 0, `${name} is now wired: prove its ledger rows (${needing.map((r) => r.id).join(', ')}) and mark them passing`);
       }
+    },
+  },
+  {
+    name: "the engine adapter's transcode capability reads the host's Live transcode and sets its resolution",
+    clip: CLIP,
+    timeout: 40000,
+    settings: { 'videoPreviewEnhanced.transcode': 'always' },
+    async run(t) {
+      const read = () => t.page.evaluate(() => {
+        const s = window.vpeUnified && window.vpeUnified.playerSession;
+        const engine = s && s.engine;
+        const clipId = engine && engine.clips()[0] && engine.clips()[0].id;
+        return clipId ? { clipId, status: engine.transcode.status(clipId) } : null;
+      });
+      const got = await t.waitFor(async () => { const r = await read(); return r && r.status ? r : null; },
+        { timeout: 20000, message: 'a transcode status from PageMediaEngineAdapter.transcode' });
+      t.assert(got.status.active === true && got.status.height === 180 && got.status.lossy === false, `transcode status: ${JSON.stringify(got.status)}`);
+      await t.page.evaluate((id) => window.vpeUnified.playerSession.engine.transcode.setResolution(id, 144), got.clipId);
+      await t.waitFor(() => t.panel.received.some((m) => m.type === 'transcodeResolution' && m.height === 144), { message: 'transcodeResolution 144 at the host' });
     },
   },
 ];

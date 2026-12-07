@@ -1,12 +1,14 @@
 import { signal } from '@preact/signals-core';
 import { tick } from 'svelte';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { DesktopInputAdapter } from '../../media/ui/DesktopInputAdapter';
 import type { PlaybackClockSnapshot } from '../src/lib/clock';
 import { clockAt, fakeSession, type FakeOptions } from './fixtures/fakeSession';
 import SeekBarHarness from './fixtures/SeekBarHarness.svelte';
+import SeekBar from '../src/features/SeekBar.svelte';
+import { bindPlayerKeys } from './fixtures/keyRouting';
 
 async function mount(snapshot: PlaybackClockSnapshot = clockAt(2.5), options: FakeOptions = {}) {
   const session = fakeSession(options);
@@ -127,6 +129,166 @@ describe('SeekBar A–B marks', () => {
   });
 });
 
+describe('SeekBar draggable A–B pins', () => {
+  const mark = (time: number) => ({ frame: Math.round(time * 24), time });
+  const ab = { a: mark(2.5), b: mark(7.5), isRange: true, endTarget: 180 };
+
+  function pinEvent(pin: HTMLElement, seek: HTMLElement, type: string, fraction: number): void {
+    const box = seek.getBoundingClientRect();
+    pin.dispatchEvent(new PointerEvent(type, {
+      clientX: box.left + box.width * fraction, clientY: box.top, button: 0, pointerId: 7, pointerType: 'mouse',
+      isPrimary: true, bubbles: true, cancelable: true,
+    }));
+  }
+
+  it('drags the A pin without seeking and commits the frame under the pointer on release', async () => {
+    const { session, screen, seek } = await mount(clockAt(5), { ab });
+    const pin = screen.container.querySelector<HTMLElement>('[data-seek-pin="a"]')!;
+    expect(pin.textContent?.trim()).toBe('A');
+    pinEvent(pin, seek, 'pointerdown', 0.25);
+    pinEvent(pin, seek, 'pointermove', 0.4);
+    await tick();
+    expect(pin.hasAttribute('data-dragging')).toBe(true);
+    expect(pin.style.left).toBe('40%');
+    expect(screen.container.querySelector('[data-seek-a]')?.getAttribute('x')).toBe('40%');
+    expect(session.commands).toEqual([]);
+    pinEvent(pin, seek, 'pointerup', 0.4);
+    await tick();
+    expect(session.commands).toEqual([{ type: 'setAbMark', end: 'a', frame: 96 }]);
+    expect(seek.hasAttribute('data-scrubbing')).toBe(false);
+  });
+
+  it('puts the pin back on Escape or pointercancel without committing', async () => {
+    const { session, screen, seek } = await mount(clockAt(5), { ab });
+    const pin = screen.container.querySelector<HTMLElement>('[data-seek-pin="b"]')!;
+    pinEvent(pin, seek, 'pointerdown', 0.75);
+    pinEvent(pin, seek, 'pointermove', 0.9);
+    await tick();
+    expect(pin.style.left).toBe('90%');
+    pin.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await tick();
+    expect(pin.style.left).toBe('75%');
+    pinEvent(pin, seek, 'pointerdown', 0.75);
+    pinEvent(pin, seek, 'pointermove', 0.6);
+    pinEvent(pin, seek, 'pointercancel', 0.6);
+    await tick();
+    expect(pin.style.left).toBe('75%');
+    pinEvent(pin, seek, 'pointerup', 0.6);
+    expect(session.commands).toEqual([]);
+  });
+
+  it('ends a pin drag cleanly when the bar unmounts mid-drag', async () => {
+    const { session, screen, seek } = await mount(clockAt(5), { ab });
+    const pin = screen.container.querySelector<HTMLElement>('[data-seek-pin="a"]')!;
+    pinEvent(pin, seek, 'pointerdown', 0.25);
+    pinEvent(pin, seek, 'pointermove', 0.3);
+    await screen.unmount();
+    pinEvent(pin, seek, 'pointerup', 0.3);
+    expect(session.commands).toEqual([]);
+  });
+
+  it('has no pins without marks', async () => {
+    const { screen } = await mount();
+    expect(screen.container.querySelector('[data-seek-pin]')).toBeNull();
+  });
+});
+
+describe('SeekBar buffered bar and preview', () => {
+  it('draws the buffered range visibly apart from the empty track', async () => {
+    const { screen } = await mount(clockAt(2.5, { bufferedEnd: 5 }));
+    const [track, buffered] = [...screen.container.querySelectorAll('svg rect')];
+    expect(buffered?.getAttribute('width')).toBe('50%');
+    const a = getComputedStyle(track!);
+    const b = getComputedStyle(buffered!);
+    expect(`${b.fill} ${b.opacity}`).not.toBe(`${a.fill} ${a.opacity}`);
+  });
+
+  it('paints a real canvas thumbnail at the hovered time and hides it while scrubbing', async () => {
+    const session = fakeSession();
+    const clock = signal(clockAt(2.5));
+    const painted: number[] = [];
+    const preview = (canvas: HTMLCanvasElement, at: number): boolean => {
+      painted.push(at);
+      return canvas.getContext('2d') !== null;
+    };
+    const screen = await render(SeekBar, { session, clock, preview });
+    const seek = screen.getByRole('slider', { name: 'Seek' }).element() as HTMLElement;
+    const box = seek.getBoundingClientRect();
+    const send = (type: string, fraction: number): void => {
+      seek.dispatchEvent(new PointerEvent(type, {
+        clientX: box.left + box.width * fraction, clientY: box.top + 8, button: 0, pointerId: 1, pointerType: 'mouse',
+        isPrimary: true, bubbles: true, cancelable: true,
+      }));
+    };
+    send('pointermove', 0.5);
+    await tick();
+    const canvas = screen.container.querySelector<HTMLCanvasElement>('[data-seek-thumbnail]')!;
+    expect(canvas).not.toBeNull();
+    expect(canvas.hasAttribute('data-painted')).toBe(true);
+    expect(painted.at(-1)).toBeCloseTo(5, 3);
+    expect(getComputedStyle(canvas).objectFit, 'a non-16:9 picture keeps its shape in the card').toBe('contain');
+    send('pointermove', 0.75);
+    await tick();
+    expect(painted.at(-1)).toBeCloseTo(7.5, 3);
+    send('pointerdown', 0.75);
+    await tick();
+    expect(screen.container.querySelector('[data-seek-thumbnail]')).toBeNull();
+    send('pointerup', 0.75);
+  });
+  it('lets an engine paint later into the same canvas, and ends the preview once on pointer-out, a scrub and unmount', async () => {
+    const session = fakeSession();
+    const clock = signal(clockAt(2.5));
+    const asked: [HTMLCanvasElement, number][] = [];
+    const left: boolean[] = [];
+    // Like ClipSurfaces over the engine: it accepts now and paints once the frame is decoded.
+    const preview = (canvas: HTMLCanvasElement, at: number): boolean => { asked.push([canvas, at]); return true; };
+    const leavePreview = (immediate: boolean): void => { left.push(immediate); };
+    const screen = await render(SeekBar, { session, clock, preview, leavePreview });
+    const seek = screen.getByRole('slider', { name: 'Seek' }).element() as HTMLElement;
+    const box = seek.getBoundingClientRect();
+    const send = (type: string, fraction: number): void => {
+      seek.dispatchEvent(new PointerEvent(type, {
+        clientX: box.left + box.width * fraction, clientY: box.top + 8, button: 0, pointerId: 1, pointerType: 'mouse',
+        isPrimary: true, bubbles: true, cancelable: true,
+      }));
+    };
+    send('pointermove', 0.2);
+    await tick();
+    send('pointermove', 0.4);
+    await tick();
+    expect(asked).toHaveLength(2);
+    expect(asked[0]![0]).toBe(asked[1]![0]);
+    expect(left, 'a hover move keeps the preview').toEqual([]);
+    const canvas = asked[1]![0];
+    expect(canvas.hasAttribute('data-painted')).toBe(true);
+    // The engine's own fallback sizes the canvas inline; the card's size wins.
+    canvas.style.width = '160px';
+    canvas.style.height = '90px';
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = 'rgb(255, 0, 0)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const card = screen.container.querySelector<HTMLElement>('[data-seek-thumb-card]')!.getBoundingClientRect();
+    expect(canvas.getBoundingClientRect().width).toBeCloseTo(card.width - 2, 0);
+    expect([...ctx.getImageData(10, 10, 1, 1).data]).toEqual([255, 0, 0, 255]);
+
+    seek.dispatchEvent(new PointerEvent('pointerleave', { pointerId: 1, pointerType: 'mouse' }));
+    await tick();
+    expect(screen.container.querySelector('[data-seek-thumbnail]')).toBeNull();
+    expect(left).toEqual([false]);
+
+    send('pointermove', 0.5);
+    await tick();
+    send('pointerdown', 0.5);
+    await tick();
+    expect(left, 'a scrub hides the preview').toEqual([false, false]);
+    send('pointerup', 0.5);
+    send('pointermove', 0.6);
+    await tick();
+    screen.unmount();
+    expect(left, 'unmount ends the open preview').toEqual([false, false, false]);
+  });
+});
+
 describe('SeekBar keyboard inside the player', () => {
   let adapter: DesktopInputAdapter;
   let dispatched: string[];
@@ -154,12 +316,87 @@ describe('SeekBar keyboard inside the player', () => {
     document.removeEventListener('keydown', onDocumentKey);
   });
 
-  it('keeps Space and Enter on the focused slider', async () => {
+  it('keeps Space and Enter on the focused slider but lets Shift+Arrow and Ctrl+Arrow reach global hotkeys', async () => {
     const { session, seek } = await mount();
     seek.focus();
     await userEvent.keyboard('{Space}{Enter}');
     expect(dispatched).toEqual([]);
     expect(reachedDocument).toEqual([]);
     expect(session.commands).toEqual([]);
+
+    await userEvent.keyboard('{Shift>}{ArrowRight}{/Shift}');
+    expect(dispatched).toContain('jump');
+    expect(session.commands).toEqual([]);
+  });
+});
+
+describe('SeekBar context menu', () => {
+  const mark = (time: number) => ({ frame: Math.round(time * 24), time });
+  const rightClick = async (fraction = 0.5): Promise<void> => {
+    await expect.poll(() => getComputedStyle(document.body).pointerEvents).not.toBe('none');
+    const seek = page.getByRole('slider', { name: 'Seek' });
+    const width = seek.element().getBoundingClientRect().width;
+    await seek.click({ button: 'right', position: { x: width * fraction, y: 8 }, force: true });
+  };
+
+  it('opens on a right-click, shows the current timestamp, and sets A and B at the current playback time', async () => {
+    const { session } = await mount();
+    await rightClick(0.5);
+    const menu = page.getByRole('menu', { name: 'Seek bar menu' });
+    await expect.element(menu).toBeVisible();
+    await expect.element(menu.getByRole('menuitem', { name: 'Set A mark (0:02.50)' })).toBeVisible();
+    await menu.getByRole('menuitem', { name: 'Set A mark (0:02.50)' }).click();
+    expect(session.commands).toEqual([{ type: 'setAbMark', end: 'a' }]);
+    await expect.element(menu).not.toBeInTheDocument();
+    await rightClick(0.25);
+    await page.getByRole('menuitem', { name: 'Set B mark (0:02.50)' }).click();
+    expect(session.commands.at(-1)).toEqual({ type: 'setAbMark', end: 'b' });
+  });
+
+  it('offers Clear only while a mark exists', async () => {
+    const { session } = await mount();
+    await rightClick();
+    await expect.element(page.getByRole('menuitem', { name: 'Clear A–B range' })).not.toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    session.apply({ type: 'setAbMark', end: 'a', frame: 48 });
+    await tick();
+    await rightClick();
+    await page.getByRole('menuitem', { name: 'Clear A–B range' }).click();
+    expect(session.commands).toEqual([{ type: 'clearAb' }]);
+  });
+
+  it('hides the hover preview while open, closes on Escape without the player hearing it', async () => {
+    const keys = bindPlayerKeys();
+    try {
+      const { screen } = await mount(clockAt(2.5), { ab: { a: mark(2), b: null, isRange: false, endTarget: null } });
+      await rightClick();
+      await expect.element(page.getByRole('menu', { name: 'Seek bar menu' })).toBeVisible();
+      expect(screen.container.querySelector('[data-seek-preview]')).toBeNull();
+      await userEvent.keyboard('{ArrowDown}');
+      await expect.element(page.getByRole('menuitem', { name: 'Set A mark (0:02.50)' })).toHaveFocus();
+      await userEvent.keyboard('{Escape}');
+      await expect.element(page.getByRole('menu', { name: 'Seek bar menu' })).not.toBeInTheDocument();
+      expect(keys.dispatched).toEqual([]);
+    } finally {
+      keys.dispose();
+    }
+  });
+
+  it('does nothing without a duration', async () => {
+    await mount(clockAt(Number.NaN, { duration: 0, frames: 0, frame: Number.NaN }));
+    await rightClick();
+    await expect.element(page.getByRole('menu', { name: 'Seek bar menu' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the right-click from the stage underneath', async () => {
+    await mount();
+    const outside = vi.fn();
+    document.body.addEventListener('contextmenu', outside);
+    try {
+      await rightClick();
+      expect(outside).not.toHaveBeenCalled();
+    } finally {
+      document.body.removeEventListener('contextmenu', outside);
+    }
   });
 });

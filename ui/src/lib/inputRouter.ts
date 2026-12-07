@@ -99,7 +99,8 @@ export function ownsPlayerKey(event: KeyboardEvent, win: Window = window): boole
   if (!el) return false;
   if (el.closest(TEXT_INPUT_SELECTOR)) return true;
   if (ACTIVATION_KEYS.has(event.key) && el.closest(INTERACTIVE_SELECTOR)) return true;
-  if (NAV_KEYS.has(event.key) && el.closest(NAV_WIDGET_SELECTOR)) return true;
+  const modified = event.shiftKey || event.ctrlKey || event.metaKey || event.altKey;
+  if (!modified && NAV_KEYS.has(event.key) && el.closest(NAV_WIDGET_SELECTOR)) return true;
   return false;
 }
 

@@ -9,11 +9,12 @@ import type { VsCodeApi } from '../session/VsCodeWebviewPort';
 import { MountLifetime } from '../ui/ViewShell';
 import type { PlaybackClockSnapshot } from '../ui/view-mount';
 import { ClipCatalog } from './ClipCatalog';
-import { CanvasPixelReader, ClipSurfaces, PlaybackClockFeed, type PixelReader } from './ClipSurfaces';
+import { CanvasPixelReader, ClipSurfaces, PlaybackClockFeed, type PixelReader, type PreviewPainter } from './ClipSurfaces';
 import { applySessionState, descriptorOf } from './clipSpecs';
 import { DecoderFactory } from './DecoderFactory';
 import { deliverToDecoder, isDecoderType, keyOf } from './decoderRoutes';
 import { ExactFrames } from './ExactFrames';
+import { InspectionSurface, type InspectionToolHosts } from './InspectionSurface';
 import type {
   AudioTracks, BootEnv, ClipSpec, CreatePlayer, DesktopLegacyInputs, EndInfo, EngineAdapterApi, LegacyUiApi, LegacyViewApi,
   LegacyViewHandle, PageAdapter, PageConfig, PageDecoder, PageEngine, PagePort, PageProbes, Playback, PlayerHooks, RawMessage,
@@ -269,6 +270,17 @@ export class UnifiedPage implements UnifiedApp {
     this.playerSession = new Session.PageSession({
       host: new Session.VsCodeHostAdapter({ port: host, ready: 'page', capabilities: { maxVideos: Session.MAX_VIDEOS_LIMIT } }),
       audio: Session.pageAudioOf(this.engine), scheduler: Session.pageSchedulerOf(win || G),
+      transcode: {
+        status: (clipId: string) => {
+          const read = this.engine['transcodeInfo'];
+          const info = typeof read === 'function'
+            ? read(clipId) as { lossy?: boolean; transcode?: { h?: unknown } | null } | null : null;
+          if (!info) return null;
+          const height = Number(info.transcode?.h) || null;
+          return { active: true, lossy: !!info.lossy, height };
+        },
+        setResolution: (clipId: string, height: number) => host.post({ type: 'transcodeResolution', clipId, height }),
+      },
     });
     undo.add(() => this.playerSession.dispose());
     const savedPage = platform.state.load();
@@ -358,6 +370,7 @@ export class UnifiedPage implements UnifiedApp {
       tiles: () => (this.mounted ? this.tab().tiles : []),
       feed: this.feed,
       reader: env.pixelReader || new CanvasPixelReader(doc),
+      preview: this.previewPainter(),
     }, scope.signal);
     const handle = parts.UiApi.mountDesktop(legacy)({
       root: doc.body, session: this.playerSession, platform: svelte ? withoutTileReports(this.platform) : this.platform,
@@ -365,11 +378,31 @@ export class UnifiedPage implements UnifiedApp {
     });
     this.undo.add(() => handle.dispose());
     if (svelte) {
-      const shell = svelte.mount({ session: this.playerSession, platform: this.platform, surfaces, scope },
-        handle.api.svelteSources?.() ?? null);
+      const sources = handle.api.svelteSources?.({ audio: this.audioTracks }) ?? null;
+      const session = this.playerSession;
+      const inspection = sources?.inspection
+        ? new InspectionSurface({
+          controls: sources.inspection, tools: this.tools as unknown as InspectionToolHosts, canvasOf: (id) => surfaces.canvasOf(id),
+          clockId: () => session.layout.peek().clockId, win: win || globalThis,
+        })
+        : null;
+      const shell = svelte.mount({ session, platform: this.platform, surfaces, scope }, sources, inspection);
       this.undo.add(() => shell.dispose());
     }
     return handle;
+  }
+
+  private previewPainter(): PreviewPainter {
+    // Read at each call: the engine is a facade over the clip catalog's current adapter.
+    return {
+      show: (clipId, seconds, target) => {
+        const { engine } = this;
+        if (typeof engine.thumbnail !== 'function') return false;
+        engine.thumbnail(clipId, seconds, target, false);
+        return true;
+      },
+      leave: (immediate) => { this.engine.thumbnailLeave?.(immediate); },
+    };
   }
 
   private engineFacade(widgets: WidgetLookup): PageEngine {
@@ -470,8 +503,15 @@ export class UnifiedPage implements UnifiedApp {
     return !!pr && (pr.onEnd !== undefined ? pr.onEnd === 'loop' : !!pr.loop);
   }
 
+  private sessionAbRange(): { a: number | null; b: number | null } | null {
+    const ab = this.playerSession?.transport.peek().ab;
+    if (!ab || (!ab.a && !ab.b)) return null;
+    return { a: ab.a?.time ?? null, b: ab.b?.time ?? null };
+  }
+
   private effectiveLoop(t: TabIntent | null): boolean {
-    return this.api.transport.decoderLoop(t?.tiles?.length ?? 1, this.loopPref(this.prefsNow()) && !this.prefsNow()?.abSet);
+    const abSet = Boolean(this.sessionAbRange() || this.prefsNow()?.abSet);
+    return this.api.transport.decoderLoop(t?.tiles?.length ?? 1, this.loopPref(this.prefsNow()) && !abSet);
   }
 
   private loopRangeOf(t: TabIntent | null) {
@@ -479,9 +519,10 @@ export class UnifiedPage implements UnifiedApp {
     const pr = this.prefsNow();
     const fps = Number(t?.fps) > 0 ? Number(t?.fps) : 30;
     const dur = t && t.maxFrame > 0 ? t.maxFrame / fps : 0;
-    if (pr?.abRange) {
-      const start = pr.abRange.a ?? 0;
-      const end = pr.abRange.b ?? dur;
+    const abRange = this.sessionAbRange() ?? pr?.abRange;
+    if (abRange) {
+      const start = abRange.a ?? 0;
+      const end = abRange.b ?? dur;
       if (end > start) return { start: timeline.timelineSec(start), end: timeline.timelineSec(end) };
     }
     if (this.loopPref(pr) && dur > 0) return { start: timeline.timelineSec(0), end: timeline.timelineSec(dur) };

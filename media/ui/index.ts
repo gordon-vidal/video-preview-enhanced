@@ -46,7 +46,7 @@ export type { SeekBarMapperOptions, SeekBarRect, SeekBarTimeline, SeekPoint } fr
 export { MountLifetime, ShellHost } from './ViewShell';
 export type { MountScope, MountTimers, ShellContext, ShellHostOptions, ShellMount, ShellSession, ViewShell } from './ViewShell';
 export {
-  NAV, PANEL_SPEEDS, SPEEDS, SPEED_MAX, SPEED_MIN, SPEED_STEP, STEP_SIZES, TRANSCODE_HEIGHTS, clampRate, facts, keyGroups,
+  NAV, PANEL_SPEEDS, SPEEDS, SPEED_MAX, SPEED_MIN, SPEED_STEP, STEP_SIZES, TRANSCODE_HEIGHTS, basicFacts, clampRate, facts, keyGroups,
   navName, presetRate, qualityLabel, qualityRows, remoteChipState, resolutionChoices, speedText, stepAmount, stepBadge,
   stepName, stepSizeOf, stepTips,
 } from './playerText';
@@ -78,8 +78,13 @@ export { LifecycleOverlay, OVERLAY_ACTIONS } from './LifecycleOverlay';
 export type { LifecycleOverlayOptions, OverlayError } from './LifecycleOverlay';
 export { PixelInspector, LOUPE_PX, GRID_AT } from './PixelInspector';
 export type { PixelInspectorOptions, PixelInspectorState, PixelRead, PixelTarget, Yuv } from './PixelInspector';
+export {
+  LOUPE_SCALE, besidePointer, drawLoupe, exactBlock, gridLayout, hexOf, objectFitRect, pixelUnder, readBlock, readout, yuvLine, yuvOf,
+} from './PixelProbe';
+export type { GridLayout, InspectMath, PixelReadout, PixelRect, ProbeDecoder } from './PixelProbe';
+export type { InspectionPort, ScopesHandle, XrayHandle, XrayParts } from './inspectionPort';
 export { InspectionTools, INSPECTOR_MODES, SCOPE_MODES, SCOPE_NAMES, STATS_MS } from './InspectionTools';
-export type { InspectionEngine, InspectionState, InspectionToolsOptions, InspectionWidgets } from './InspectionTools';
+export type { InspectionEngine, InspectionState, InspectionToolsOptions, InspectionWidgets, StatsSink } from './InspectionTools';
 export { CaptureTicket, ClipGenerations } from './CaptureTicket';
 export type { TicketState } from './CaptureTicket';
 export { EXPORT_FRAME_TIMEOUT_MS, FrameCapture, STALE_GRAB, fmtStamp } from './FrameCapture';

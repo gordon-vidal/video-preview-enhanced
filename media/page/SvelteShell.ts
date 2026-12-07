@@ -1,17 +1,58 @@
+import { effect, untracked, type ReadonlySignal } from '@preact/signals-core';
 import type { FolderRail } from '../session/FolderRail';
+import type {
+  HostActions, HostQuickAction, HostToolAction, InspectionControls, MediaInfoControls, QualityControls, SourceActions, TrackControls,
+  TranscodeControls,
+} from '../session/HostPorts';
+import type { InspectionPort } from '../ui/inspectionPort';
+import type { IPageNotices } from '../session/NoticeCenter';
 import type { SubtitleSettings } from '../session/subtitles/SubtitleSettings';
 import type { VsCodePagePlatform } from '../session/VsCodePagePlatform';
+import type { NavSize } from '../ui/playerText';
 import type { PageViewContext, PageViewHandle, PageViewMount } from '../ui/view-mount';
 
 /** What the Svelte player reads besides the view context; the legacy view still owns both. */
 export interface SvelteSources {
   readonly folder: FolderRail | null;
+  /** The legacy view's mount of the session notices: theater fullscreen, slow playback and the like. */
+  readonly notices?: IPageNotices | null;
   readonly subtitles: SubtitleSettings | null;
+  readonly tracks?: TrackControls | null;
+  readonly transcode?: TranscodeControls | null;
+  /** The sidebar's Inspect rows: a signal, as their `active` flags follow the keys too. */
+  readonly extraTools?: ReadonlySignal<readonly HostToolAction[]> | null;
+  readonly extraQuickActions?: ReadonlySignal<readonly HostQuickAction[]> | null;
+  /** The legacy view's frame copy and save, and the extension settings. */
+  readonly actions?: HostActions | null;
+  /** The user's seek sizes of ← →, Shift and Ctrl (settings `jump`). */
+  readonly jump?: SeekJumps | null;
+  /** The legacy InspectionTools' switches; the page adds its scopes, X-ray strip and pixel reads (InspectionSurface). */
+  readonly inspection?: InspectionControls | null;
+  readonly mediaInfo?: MediaInfoControls | null;
+  readonly quality?: QualityControls | null;
+  readonly sourceActions?: SourceActions | null;
+}
+
+export interface SeekJumps {
+  readonly arrow: NavSize;
+  readonly shift: NavSize;
+  readonly ctrl: NavSize;
 }
 
 export interface SvelteMountOptions {
   readonly folder?: FolderRail;
+  readonly notices?: IPageNotices;
   readonly subtitles?: SubtitleSettings;
+  readonly tracks?: TrackControls;
+  readonly transcode?: TranscodeControls;
+  readonly extraTools?: ReadonlySignal<readonly HostToolAction[]>;
+  readonly extraQuickActions?: ReadonlySignal<readonly HostQuickAction[]>;
+  readonly actions?: HostActions;
+  readonly jump?: SeekJumps;
+  readonly inspection?: InspectionPort;
+  readonly mediaInfo?: MediaInfoControls;
+  readonly quality?: QualityControls;
+  readonly sourceActions?: SourceActions;
 }
 
 /** media/dist/vpe-ui.js (ui/, ADR 0010), as the root uses it. */
@@ -56,13 +97,68 @@ export class SvelteShell {
   readonly ownsKey = (event: KeyboardEvent): boolean =>
     this.api.ownsPlayerKey(event, this.root.ownerDocument.defaultView ?? undefined);
 
-  mount(ctx: Omit<PageViewContext, 'root'>, sources: SvelteSources | null): PageViewHandle {
+  /** `inspection`: the page's InspectionSurface over `sources.inspection`. */
+  mount(ctx: Omit<PageViewContext, 'root'>, sources: SvelteSources | null, inspection: InspectionPort | null = null): PageViewHandle {
+    const folder = sources?.folder ?? null;
     const options: SvelteMountOptions = {
-      ...(sources?.folder ? { folder: sources.folder } : {}),
+      ...(folder ? { folder } : {}),
+      ...(sources?.notices ? { notices: sources.notices } : {}),
       ...(sources?.subtitles ? { subtitles: sources.subtitles } : {}),
+      ...(sources?.tracks ? { tracks: sources.tracks } : {}),
+      ...(sources?.transcode ? { transcode: sources.transcode } : {}),
+      ...(sources?.extraTools ? { extraTools: sources.extraTools } : {}),
+      ...(sources?.extraQuickActions ? { extraQuickActions: sources.extraQuickActions } : {}),
+      ...(sources?.actions ? { actions: sources.actions } : {}),
+      ...(sources?.jump ? { jump: sources.jump } : {}),
+      ...(inspection ? { inspection } : {}),
+      ...(sources?.mediaInfo ? { mediaInfo: sources.mediaInfo } : {}),
+      ...(sources?.quality ? { quality: sources.quality } : {}),
+      ...(sources?.sourceActions ? { sourceActions: sources.sourceActions } : {}),
     };
-    return this.api.createSvelteMount(options)({ ...ctx, root: this.root });
+    // The session opens the sidebar; the rail asks the host for its listing only once it hears so.
+    // Both ways: the host's `show` and a folder handoff open the rail, and the sidebar with it.
+    const stopRail = folder ? syncRailOpen(ctx.session, folder) : null;
+    let view: PageViewHandle | null = null;
+    try {
+      view = this.api.createSvelteMount(options)({ ...ctx, root: this.root });
+    } finally {
+      if (!view) stopRail?.();
+    }
+    const mounted = view;
+    let live = true;
+    return {
+      dispose: () => {
+        if (!live) return;
+        live = false;
+        stopRail?.();
+        mounted.dispose();
+      },
+    };
   }
+}
+
+function syncRailOpen(session: PageViewContext['session'], folder: FolderRail): () => void {
+  let seeded = false;
+  const toRail = effect(() => {
+    const { open, available } = session.chrome.value.rail;
+    untracked(() => {
+      if (!seeded) {
+        if (!available) return;
+        seeded = true;
+        // A rail carried open across folder navigation must open the session, not be closed by it.
+        if (folder.isOpenNow && !open) { session.execute({ type: 'toggleRail' }); return; }
+      }
+      folder.setOpen(open);
+    });
+  });
+  const toSession = effect(() => {
+    const open = folder.openState.value;
+    untracked(() => {
+      const rail = session.chrome.peek().rail;
+      if (rail.available && rail.open !== open) session.execute({ type: 'toggleRail' });
+    });
+  });
+  return () => { toSession(); toRail(); };
 }
 
 /** The visible stage reports the tile sizes the host transcodes for; the hidden legacy one must not. */

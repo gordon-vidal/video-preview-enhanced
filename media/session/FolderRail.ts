@@ -114,6 +114,8 @@ export class FolderRail {
   }
 
   get isOpenNow(): boolean { return this.isOpen.peek(); }
+  /** Whether the rail is open, however it opened: the session, the host's `show` or a folder handoff (`adopt`). */
+  get openState(): ReadonlySignal<boolean> { return this.isOpen; }
   get cursor(): string | null { return this.cursorId.peek(); }
   get current(): string | null { return this.listing.peek().current; }
   rowIds(): readonly string[] { return this.shown.peek().map((e) => e.id); }

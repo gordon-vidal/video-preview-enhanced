@@ -48,6 +48,10 @@ player.on('intent', ({ frame }) => commitIntent(tab(frame, intent.playing, inten
 commitIntent(tab(6));
 player.addTile({ id: 'A' }, decoder('A'));
 assert.strictEqual(player.tick(clock.now()).busy, true);
+player.setHidden(true);
+assert.strictEqual(player.tick(clock.now()).busy, false, 'a hidden page never asks for ticks');
+player.setHidden(false);
+assert.strictEqual(player.tick(clock.now()).busy, true);
 advance(1500);
 assert.strictEqual(player.tick(clock.now()).busy, false);
 assert.strictEqual(player.state().settled, true);
@@ -143,6 +147,31 @@ for (const pauseThrows of [false, true]) {
   assert.strictEqual(player.state().phase, 'error');
   assert.strictEqual(player.tick(clock.now()).busy, false);
   assert.strictEqual(ticks, 1, 'retirement still holds if pause throws');
+}
+
+// The loading ring keeps the loop going: a decoder that still says 'seeking' while it calls itself settled must be
+// ticked again, or the ring spins until something else wakes the page.
+{
+  const vc = createVirtualClock();
+  const ring = createPlayer({
+    clock: vc, targetOf: (_t, _id, frame) => frame, sharedFrameOf: (_t, _id, frame) => frame, offsetOf: () => null,
+    rateNow: () => 1, effectiveLoop: () => false, soundIdNow: () => 'A', scheduleTick: () => {}, log: () => {},
+  });
+  let phase = 'seeking';
+  const port = {
+    ready: true, firstShown: true, shown: 10, shownCount: 1, seekTarget: null, eof: false, gen: 1,
+    currentFrame: () => 10, isPlaying: () => false, settled: () => true, playbackPhase: () => phase,
+    seek() {}, pause() {}, play() {}, setRate() {}, tick() {},
+  };
+  ring.setIntent(Object.freeze({ frame: 10, playing: false, tiles: ['A'], clockId: 'A', fps: 30, maxFrame: 119 }), 1);
+  ring.addTile({ id: 'A' }, port);
+  for (let i = 0; i < 50; i++) { vc.advance(10); ring.tick(vc.now()); }
+  assert.deepStrictEqual(ring.state().loading, ['A'], 'the ring shows while the decoder seeks');
+  assert.strictEqual(ring.tick(vc.now()).busy, true, 'a shown ring keeps the tick loop going');
+  phase = 'paused';
+  assert.deepStrictEqual(ring.state().loading, [], 'the next tick clears the ring');
+  assert.strictEqual(ring.tick(vc.now()).busy, false, 'and the loop rests');
+  ring.dispose();
 }
 
 // The actual page and controller publish the same facade state from their decoder boundary.

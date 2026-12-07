@@ -46,12 +46,12 @@
   class={['relative', className]}
 >
   {@render children()}
-  <!-- z 12: the toast's Compare level, above tile controls; the notice shares it now that they cannot overlap. -->
+  <!-- z-messages: above tile controls; the toast and the notice share it now that they cannot overlap. -->
   <div
     bind:this={messages}
     data-vpe-message-stack
     class={[
-      'pointer-events-none absolute top-2 left-1/2 z-[12] box-border flex max-h-[calc(100%-16px)] w-max',
+      'pointer-events-none absolute top-2 left-1/2 z-messages box-border flex max-h-[calc(100%-16px)] w-max',
       'max-w-[min(32em,calc(100%-16px))] -translate-x-1/2 flex-col items-center gap-2 overflow-hidden',
     ]}
   ></div>

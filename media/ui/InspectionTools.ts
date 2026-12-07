@@ -36,7 +36,11 @@ export interface InspectionToolsOptions {
   readonly engine: InspectionEngine;
   readonly widgets?: InspectionWidgets;
   /** #stats: the stats text while Shift+I is on. */
-  readonly statsEl: HTMLElement;
+  readonly statsEl?: HTMLElement | null;
+  /** Hears the same text as statsEl (the Svelte player's stats card); either or both may be given. */
+  readonly statsSink?: StatsSink | null;
+  /** The clock for the stats refresh when there is no statsEl to take the page's window from. */
+  readonly timers?: Pick<Window, 'setInterval' | 'clearInterval'>;
   readonly signal: AbortSignal;
   readonly activeClip: () => ClipId | null;
   /** Seconds of the shown frame. */
@@ -47,6 +51,13 @@ export interface InspectionToolsOptions {
   /** Before a tool opens: the reduced-picture notice may explain what it reads. */
   readonly beforeInspect?: (tool: 'scopes' | 'inspector') => void;
   readonly isSingle: () => boolean;
+  /** After a tool turned on or off, whichever key, menu or row did it. */
+  readonly onChange?: () => void;
+}
+
+export interface StatsSink {
+  set(text: string): void;
+  hide(): void;
 }
 
 export interface InspectionState {
@@ -76,7 +87,7 @@ export class InspectionTools {
   private generation = 0;
 
   constructor(private readonly o: InspectionToolsOptions) {
-    o.signal.addEventListener('abort', () => { this.dropPackets(); this.stopStats(); }, { once: true });
+    o.signal.addEventListener('abort', () => { this.dropPackets(); this.stopStats(); this.o.statsSink?.hide(); }, { once: true });
   }
 
   cycleScopes(): void {
@@ -84,6 +95,31 @@ export class InspectionTools {
     this.setScope(this.scope + 1 >= SCOPE_MODES.length ? -1 : this.scope + 1);
     const mode = SCOPE_MODES[this.scope];
     this.o.toast(mode ? SCOPE_NAMES[mode] : 'Scopes off');
+  }
+
+  /** Turns the scopes to `mode` (a SCOPE_MODES name) or off; unknown names are off. */
+  setScopes(mode: string | null): void {
+    const i = mode ? SCOPE_MODES.indexOf(mode as (typeof SCOPE_MODES)[number]) : -1;
+    if (i === this.scope) return;
+    if (i >= 0) this.o.beforeInspect?.('scopes');
+    this.setScope(i);
+    const name = SCOPE_MODES[i];
+    this.o.toast(name ? SCOPE_NAMES[name] : 'Scopes off');
+  }
+
+  /** Turns the pixel inspector to `mode` (an INSPECTOR_MODES name) or off. */
+  setInspectorMode(mode: string | null): void {
+    const i = mode ? INSPECTOR_MODES.indexOf(mode as (typeof INSPECTOR_MODES)[number]) : -1;
+    if (i === this.inspector) return;
+    if (i >= 0) this.o.beforeInspect?.('inspector');
+    this.setInspector(i);
+    this.o.toast(i === 0 ? 'Pixel inspector: click copies the value' : i === 1 ? 'Pixel inspector without loupe' : 'Pixel inspector off');
+  }
+
+  /** Which tools this video's decoder can feed. */
+  available(): { readonly stats: boolean; readonly xray: boolean; readonly pixel: boolean } {
+    const e = this.o.engine;
+    return { stats: !!e.statsText, xray: !!e.packetIndex, pixel: !!e.pixelAt };
   }
 
   cycleInspector(): void {
@@ -114,12 +150,14 @@ export class InspectionTools {
     const want = on === undefined ? !this.statsOn : !!on;
     if (want && !this.o.engine.statsText) { this.o.toast('Stats are not available for this video'); return; }
     this.statsOn = want;
-    this.o.statsEl.hidden = !want;
+    if (this.o.statsEl) this.o.statsEl.hidden = !want;
+    if (!want) this.o.statsSink?.hide();
     this.stopStats();
     if (want) {
       this.drawStats();
       this.statsTimer = this.timers().setInterval(() => this.drawStats(), STATS_MS);
     }
+    this.o.onChange?.();
   }
 
   toggleXray(on?: boolean): Promise<void> {
@@ -129,6 +167,7 @@ export class InspectionTools {
       return Promise.resolve();
     }
     this.xrayOn = want;
+    this.o.onChange?.();
     this.o.toast(want ? 'Codec X-ray on (Shift+X)' : 'Codec X-ray off');
     if (!want) { this.o.widgets?.xray?.hide(); return Promise.resolve(); }
     const loaded = this.loadPackets();
@@ -220,21 +259,26 @@ export class InspectionTools {
   }
 
   private setScope(m: number): void {
+    const changed = m !== this.scope;
     this.scope = m;
     this.o.widgets?.scopes?.setMode(SCOPE_MODES[m] ?? null);
+    if (changed) this.o.onChange?.();
   }
 
   private setInspector(m: number): void {
+    const changed = m !== this.inspector;
     this.inspector = m;
     this.o.widgets?.inspector?.setMode(INSPECTOR_MODES[m] ?? null);
+    if (changed) this.o.onChange?.();
   }
 
   private drawStats(): void {
     if (!this.statsOn || this.o.signal.aborted) return;
     const clip = this.o.activeClip();
-    try { this.o.statsEl.textContent = String(clip === null ? '' : this.o.engine.statsText?.(clip)); } catch (e) {
-      this.o.statsEl.textContent = `stats: ${errText(e)}`;
-    }
+    let text: string;
+    try { text = String(clip === null ? '' : this.o.engine.statsText?.(clip)); } catch (e) { text = `stats: ${errText(e)}`; }
+    if (this.o.statsEl) this.o.statsEl.textContent = text;
+    this.o.statsSink?.set(text);
   }
 
   private stopStats(): void {
@@ -244,7 +288,7 @@ export class InspectionTools {
 
   /** The page's window: a host page may run on another clock than the bare globals. */
   private timers(): Pick<Window, 'setInterval' | 'clearInterval'> {
-    return this.o.statsEl.ownerDocument.defaultView ?? globalThis;
+    return this.o.timers ?? this.o.statsEl?.ownerDocument.defaultView ?? globalThis;
   }
 
   /** Taken after loadPackets(), which may have moved to another clip: a cache hit answers in the same task. */

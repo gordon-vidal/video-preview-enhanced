@@ -83,29 +83,39 @@ const VpeScopes = (() => {
   }
 
   /**
-   * @param {{stage: HTMLElement, canvas: HTMLCanvasElement, getPlayer: () => any, toast: Function, log: Function, returnFocus: () => void}} env
+   * `view`: draw into this canvas instead of a new one; `panel: null`: no #scopes card (its owner draws the frame).
+   * @param {{stage?: HTMLElement, canvas: HTMLCanvasElement, getPlayer: () => any, toast?: Function, log: Function,
+   *   returnFocus?: () => void, getExact?: () => any, view?: HTMLCanvasElement, panel?: null}} env
    */
   function create(env) {
-    const { stage, canvas, getPlayer, toast, log } = env;
+    const { canvas, getPlayer, log } = env;
+    const toast = env.toast || (() => {});
     const getExact = env.getExact || (() => null);
-    const panel = document.createElement('div');
-    panel.id = 'scopes';
-    panel.hidden = true;
-    const title = document.createElement('div');
-    title.className = 'scopesTitle';
-    const header = document.createElement('div');
-    header.className = 'scopesHeader';
-    const closeButton = document.createElement('button');
-    closeButton.type = 'button';
-    closeButton.textContent = '×';
-    closeButton.setAttribute('aria-label', 'Close scopes');
-    closeButton.addEventListener('click', (e) => { e.stopPropagation(); close(); });
-    header.append(title, closeButton);
-    const view = document.createElement('canvas');
-    view.width = 512;
-    view.height = 288;
-    panel.append(header, view);
-    stage.appendChild(panel);
+    const view = env.view || document.createElement('canvas');
+    if (!env.view) {
+      view.width = 512;
+      view.height = 288;
+    }
+    /** @type {HTMLElement | null} */ let panel = null;
+    /** @type {HTMLElement | null} */ let title = null;
+    /** @type {HTMLButtonElement | null} */ let closeButton = null;
+    if (env.panel !== null) {
+      panel = document.createElement('div');
+      panel.id = 'scopes';
+      panel.hidden = true;
+      title = document.createElement('div');
+      title.className = 'scopesTitle';
+      const header = document.createElement('div');
+      header.className = 'scopesHeader';
+      closeButton = document.createElement('button');
+      closeButton.type = 'button';
+      closeButton.textContent = '×';
+      closeButton.setAttribute('aria-label', 'Close scopes');
+      closeButton.addEventListener('click', (e) => { e.stopPropagation(); close(); });
+      header.append(title, closeButton);
+      panel.append(header, view);
+      /** @type {HTMLElement} */ (env.stage).appendChild(panel);
+    }
     const vctx = /** @type {CanvasRenderingContext2D} */ (view.getContext('2d'));
     const img = document.createElement('canvas');
     const ictx = /** @type {CanvasRenderingContext2D} */ (img.getContext('2d'));
@@ -229,7 +239,7 @@ const VpeScopes = (() => {
       perf.sample += sampleMs; perf.bin += t2 - t1; perf.draw += t3 - t2;
     }
 
-    const css = (name, fb) => (getComputedStyle(panel).getPropertyValue(name).trim() || fb);
+    const css = (name, fb) => (getComputedStyle(panel || view).getPropertyValue(name).trim() || fb);
 
     const glow = (n, ref) => (n ? Math.min(1, 0.35 + Math.sqrt(n / ref)) : 0);
     function dot(d, W, H, x, y, r, g, b, dx0, dx1, dy0, dy1) {
@@ -379,11 +389,11 @@ const VpeScopes = (() => {
 
     function setMode(i) {
       mode = i;
-      panel.hidden = mode < 0;
+      if (panel) panel.hidden = mode < 0;
       lastKey = '';
       lastAt = 0;
       if (mode >= 0) {
-        title.textContent = `${NAMES[MODES[mode]]}  (W: next)`;
+        if (title) title.textContent = `${NAMES[MODES[mode]]}  (W: next)`;
         vctx.clearRect(0, 0, view.width, view.height);
         if (update()) lastKey = 'started';
       }
@@ -391,10 +401,21 @@ const VpeScopes = (() => {
     }
     const cycle = () => setMode(mode + 1 >= MODES.length ? -1 : mode + 1);
     const close = () => {
-      const hadFocus = document.activeElement === closeButton;
+      const hadFocus = !!closeButton && document.activeElement === closeButton;
       setMode(-1);
-      if (hadFocus) env.returnFocus();
+      if (hadFocus && env.returnFocus) env.returnFocus();
     };
+
+    /** The GPU read-back goes with the scopes: its buffers live in the decoder's context. */
+    function dispose() {
+      mode = -1;
+      if (pending) { try { pending.gl.deleteSync(pending.fence); } catch {} pending = null; }
+      if (gpu) {
+        try { gpu.gl.deleteFramebuffer(gpu.fb); gpu.gl.deleteRenderbuffer(gpu.rb); gpu.gl.deleteBuffer(gpu.pbo); } catch {}
+        gpu = null;
+      }
+      if (panel) panel.remove();
+    }
 
     function tick(now) {
       poll();
@@ -411,7 +432,7 @@ const VpeScopes = (() => {
     }
 
     return {
-      cycle, close, tick, setMode: (name) => setMode(name ? MODES.indexOf(name) : -1),
+      cycle, close, tick, dispose, setMode: (name) => setMode(name ? MODES.indexOf(name) : -1),
       mode: () => (mode < 0 ? null : MODES[mode]),
       analysis: () => last,
       perf: () => { const k = perf.n || 1; return { updates: perf.n, avgMs: perf.ms / k, maxMs: perf.max, sampleMs: perf.sample / k, binMs: perf.bin / k, drawMs: perf.draw / k }; },

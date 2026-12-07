@@ -6,9 +6,11 @@ import type {
   PlatformCapabilities, SessionCommand, SubtitleBackground, SubtitleLook, TileSizeReport, TileView, TransportView,
 } from '../lib/session';
 import type { SubtitleControls } from '../lib/subtitles';
+import type { TrackControls, TracksState } from '../lib/tracks';
+import type { TranscodeControls, TranscodeStatus } from '../lib/transcode';
 
 export type ScenarioId =
-  | 'single' | 'split' | 'grid' | 'spotlight' | 'adding' | 'rail' | 'settings' | 'compare' | 'shortcuts' | 'messages'
+  | 'single' | 'split' | 'grid' | 'spotlight' | 'adding' | 'rail' | 'settings' | 'transcoding' | 'stream' | 'tracks' | 'compare' | 'shortcuts' | 'messages'
   | 'error';
 
 const FPS = 24;
@@ -170,6 +172,16 @@ export class DemoSession implements ISessionController {
       case 'setRailLayout': this.#patchChrome({ rail: { ...c.rail, layout: command.layout } }); return;
       case 'toggleCapture': this.#patchChrome({ capture: !c.capture }); return;
       case 'toggleFullscreen': this.#patchChrome({ fullscreen: !c.fullscreen }); return;
+      case 'setAbMark': {
+        const frame = command.frame === undefined ? t.frame : clamp(Math.round(command.frame), 0, t.maxFrame);
+        const mark = { frame, time: command.frame === undefined ? t.time : frame / FPS };
+        const a = command.end === 'a' ? mark : t.ab.a;
+        const b = command.end === 'b' ? mark : t.ab.b;
+        const isRange = !!(a && b && b.time > a.time);
+        this.#patchTransport({ ab: { a, b, isRange, endTarget: isRange && b ? b.frame : null } });
+        return;
+      }
+      case 'clearAb': this.#patchTransport({ ab: NO_AB }); return;
       case 'setTranscodeMode': this.#patchChrome({ transcode: command.mode }); return;
       case 'escape':
         if (c.overlay) this.#patchChrome({ overlay: null });
@@ -309,6 +321,15 @@ export class DemoSurfaces implements ClipSurfacePort {
     return canvas;
   }
 
+  /** Paints the test pattern as it looks at `seconds`, stamped with its frame, for the seek preview. */
+  drawPreview(target: HTMLCanvasElement, clipId: ClipId, seconds: number): boolean {
+    const ctx = target.getContext('2d');
+    if (!ctx) return false;
+    const time = clamp(seconds, 0, DURATION);
+    this.#paintFrame(ctx, target.width, target.height, clipId, time, 0);
+    return true;
+  }
+
   async readPixels(): Promise<ImageData | null> {
     return null;
   }
@@ -331,26 +352,30 @@ export class DemoSurfaces implements ClipSurfacePort {
     let i = 0;
     for (const [clipId, canvas] of this.#canvases) {
       const ctx = canvas.getContext('2d');
-      if (!ctx) continue;
-      const hue = HUES[Number(clipId.replace(/\D/g, '')) % HUES.length] ?? HUES[i % HUES.length]!;
-      const { width: w, height: h } = canvas;
-      const sky = ctx.createLinearGradient(0, 0, 0, h);
-      sky.addColorStop(0, `hsl(${hue} 55% 22%)`);
-      sky.addColorStop(1, `hsl(${(hue + 40) % 360} 60% 48%)`);
-      ctx.fillStyle = sky;
-      ctx.fillRect(0, 0, w, h);
-      const x = ((time / DURATION) * (w + 120)) - 60;
-      ctx.fillStyle = `hsl(${(hue + 180) % 360} 80% 65%)`;
-      ctx.beginPath();
-      ctx.arc(x, h * 0.45 + Math.sin(time * 2) * h * 0.15, 44, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
-      ctx.fillRect(12, h - 44, 210, 32);
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '20px ui-monospace, Consolas, monospace';
-      ctx.fillText(`${clipId}  ${time.toFixed(2)}s`, 22, h - 21);
+      if (ctx) this.#paintFrame(ctx, canvas.width, canvas.height, clipId, time, i);
       i++;
     }
+  }
+
+  #paintFrame(ctx: CanvasRenderingContext2D, w: number, h: number, clipId: ClipId, time: number, i: number): void {
+    const hue = HUES[Number(clipId.replace(/\D/g, '')) % HUES.length] ?? HUES[i % HUES.length]!;
+    const k = h / 360;
+    const sky = ctx.createLinearGradient(0, 0, 0, h);
+    sky.addColorStop(0, `hsl(${hue} 55% 22%)`);
+    sky.addColorStop(1, `hsl(${(hue + 40) % 360} 60% 48%)`);
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h);
+    const x = ((time / DURATION) * (w + 120 * k)) - 60 * k;
+    ctx.fillStyle = `hsl(${(hue + 180) % 360} 80% 65%)`;
+    ctx.beginPath();
+    ctx.arc(x, h * 0.45 + Math.sin(time * 2) * h * 0.15, 44 * k, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+    ctx.fillRect(12 * k, h - 44 * k, 210 * k, 32 * k);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `${Math.max(9, Math.round(20 * k))}px ui-monospace, Consolas, monospace`;
+    const frame = Math.min(DURATION * FPS - 1, Math.floor(time * FPS + 1e-6));
+    ctx.fillText(k < 0.6 ? `f${frame}` : `${clipId}  ${time.toFixed(2)}s  f${frame}`, 22 * k, h - 21 * k);
   }
 }
 
@@ -406,5 +431,94 @@ export function demoSubtitles(): SubtitleControls {
     state,
     adjustSize: (steps) => { state.value = { ...state.value, sizePct: clamp(state.value.sizePct + steps * 10, 50, 250) }; },
     setBackground: (background: SubtitleBackground) => { state.value = { ...state.value, background }; },
+  };
+}
+
+export function demoTracks(session: DemoSession, log: (line: string) => void): TrackControls & { setMulti(on: boolean): void } {
+  const MULTI: TracksState = {
+    audio: [
+      { id: 0, label: 'Japanese', short: 'JA', detail: 'FLAC 2.0' },
+      { id: 1, label: 'English', short: 'EN', detail: 'AAC 5.1' },
+      { id: 2, label: 'Deutsch', short: 'DE', detail: 'Opus 2.0' },
+    ],
+    activeAudioId: 0,
+    subtitles: [
+      { id: 'en', label: 'English', short: 'EN', detail: 'ASS' },
+      { id: 'en-sdh', label: 'English (SDH)', short: 'EN', detail: 'SRT' },
+      { id: 'de', label: 'Deutsch', short: 'DE', detail: 'SRT' },
+      { id: 'ja', label: 'Japanese', short: 'JA', detail: 'ASS' },
+    ],
+    activeSubtitleId: 'en',
+    subtitleDelaySec: 0,
+  };
+  const SINGLE: TracksState = { audio: [], activeAudioId: null, subtitles: [], activeSubtitleId: null, subtitleDelaySec: 0 };
+  const state = signal<TracksState>(SINGLE);
+  return {
+    state,
+    setMulti(on) { state.value = on ? MULTI : SINGLE; },
+    selectAudio(id) {
+      state.value = { ...state.value, activeAudioId: id };
+      log(`tracks.selectAudio ${id}`);
+    },
+    selectSubtitle(id) {
+      state.value = { ...state.value, activeSubtitleId: id };
+      log(`tracks.selectSubtitle ${String(id)}`);
+    },
+    adjustSubtitleDelay(deltaSec) {
+      const next = Math.round((state.value.subtitleDelaySec + deltaSec) * 10) / 10;
+      state.value = { ...state.value, subtitleDelaySec: next };
+      log(`tracks.delay ${next}s`);
+    },
+    loadSubtitleFile() {
+      session.execute({ type: 'showToast', text: 'Open subtitle file picker…', ms: 1200 });
+      log('tracks.loadSubtitleFile');
+    },
+  };
+}
+
+export function demoTranscode(session: DemoSession, log: (line: string) => void): TranscodeControls & { setActive(on: boolean): void } {
+  const state = signal<TranscodeStatus>({
+    active: false,
+    height: 1080,
+    resolution: 0,
+    defaultResolution: 0,
+    sourceHeight: 2160,
+    maxBitrateMbps: 0,
+    pipeline: 'NVENC H.264 · 1080p · 8.2 Mb/s',
+  });
+  return {
+    state,
+    setActive(active) {
+      state.value = { ...state.value, active };
+    },
+    setResolution(height) {
+      const shown = height || 1080;
+      state.value = {
+        ...state.value,
+        resolution: height,
+        height: shown,
+        pipeline: `NVENC H.264 · ${shown}p · ${state.value.maxBitrateMbps ? `${state.value.maxBitrateMbps}.0` : '8.2'} Mb/s`,
+      };
+      log(`transcode.setResolution ${height}`);
+    },
+    saveDefaultResolution(height) {
+      state.value = { ...state.value, defaultResolution: height };
+      session.execute({ type: 'showToast', text: 'Saved default transcode resolution', ms: 1400 });
+      log(`transcode.saveDefaultResolution ${height}`);
+    },
+    setMaxBitrate(mbps) {
+      state.value = {
+        ...state.value,
+        maxBitrateMbps: mbps,
+        pipeline: `NVENC H.264 · ${state.value.height}p · ${mbps ? `${mbps}.0` : '8.2'} Mb/s`,
+      };
+      log(`transcode.setMaxBitrate ${mbps}`);
+    },
+    useOriginal() {
+      state.value = { ...state.value, active: false };
+      session.execute({ type: 'setTranscodeMode', mode: 'off' });
+      session.execute({ type: 'showToast', text: 'Switched to original video', ms: 1400 });
+      log('transcode.useOriginal');
+    },
   };
 }

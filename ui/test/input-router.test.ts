@@ -29,6 +29,19 @@ describe('InputRouter opt-in predicates and OverlayRoot guard', () => {
     const mute = new KeyboardEvent('keydown', { key: 'm', bubbles: true });
     Object.defineProperty(mute, 'target', { value: btn });
     expect(ownsPlayerKey(mute)).toBe(false);
+
+    const slider = document.createElement('div');
+    slider.setAttribute('role', 'slider');
+    document.body.append(slider);
+    cleanups.push(() => slider.remove());
+
+    const plainArrow = new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true });
+    Object.defineProperty(plainArrow, 'target', { value: slider });
+    expect(ownsPlayerKey(plainArrow)).toBe(true);
+
+    const shiftArrow = new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true, bubbles: true });
+    Object.defineProperty(shiftArrow, 'target', { value: slider });
+    expect(ownsPlayerKey(shiftArrow)).toBe(false);
   });
 
   it('ownsPlayerKey blocks all non-Escape keys inside text inputs', () => {

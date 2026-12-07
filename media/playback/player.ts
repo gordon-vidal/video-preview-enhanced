@@ -358,9 +358,10 @@ export class PlaybackCore {
       working ||= pending;
       settled &&= !!p && !tile?.failed && (want === null || (!pending && (!Number.isFinite(f.frame) || f.frame === want)));
     }
+    // A shown ring must be looked at again: decoder facts can say 'seeking' while the decoder calls itself settled.
     return {
       shown, phase, endReason, landedGen, target, loading, behind, outOfRange, lagging: this.lagging, settled,
-      busy: working, owesFrame: loading.length > 0,
+      busy: (working || loading.length > 0) && !this.hidden, owesFrame: loading.length > 0,
     };
   };
 

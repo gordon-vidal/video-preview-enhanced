@@ -62,6 +62,7 @@ The JSON records the first line of `ffmpeg -version`. Before starting a scenario
 minutes for CPU load to fall to 25% or less. It names the busiest processes when refusing to start. `--force`
 bypasses the wait. Failed checks with at least two failures in their last ten appearances get a flaky label.
 `node tools/l3-flakes.js` reports fail rates over this worktree's saved history, excluding skips.
+`npm run test:flakes` (`tools/flake-report.js`) reads the saved layer 1-2 and layer 3 reports, finds tests that both passed and failed on the same clean commit, and lists quarantine candidates.
 
 To schedule a nightly run, configure Windows Task Scheduler to run Node with arguments
 `test/run.js vscode --nightly` and the checkout as the working directory. Use a session with GPU access and
