@@ -1,0 +1,23 @@
+# 0011: Strict-TS Media Engine Core, Bidirectional Frame Cache & Overlay Seam
+
+- **Status:** Signed off by maintainer (2026-12-07)
+- **Builds on:** [0005: Strict TypeScript, OOP Boundaries & Headless Session Layer](0005-typescript-oop-and-headless-session.md), [0007: The player owns playback state](0007-player-owned-playback.md), [0008: The engine talks to its host through EngineHost and ByteSource](0008-engine-host-and-byte-source.md)
+
+## Decision
+- **Zero-DOM engine core (`media/engine/` → `media/dist/engine-core.js`):** Migrate `media/engine.js` incrementally into strict TypeScript (`lib: ["ES2022"]`, zero DOM/UI/host imports) behind `DecoderPort` and `EngineHost`/`ByteSource`, starting with `PacketCache` (atomic single-encode `ReplayPlan` with coverage checks), `FrameStore` (direction-aware bidirectional decoded frame cache with `frameBytes` and `resolveFrameBudget`), `FrameStream` (DI-testable binary transport), and `VideoSink`.
+- **Bidirectional caching & memory policy:** Keep decoded history across all backends (including local WebCodecs via bounded GPU→RAM spill under a hard `maxGpuFrames` cap and renderer buffer-handback protection), retain a playing tail so Play → Pause → step back hits memory without `fillBehind` (which remains paused-only), expose a user-configurable `videoPreviewEnhanced.frameCacheMB` cap (`auto` + explicit values), and weight Compare RAM budgets so the **Spotlight tile** and **first/clock grid tile** keep top priority while hidden/off-screen tiles drop decoded RAM first.
+- **Post-cache `VideoSink` & annotations seam:** Keep decoded frames immutable and annotation-free. Emit typed `PresentationReceipt`s (including confirmed source identity and source dimensions) to multiple independent `onPresented` listeners so Scopes, Pixel Inspector, Compare, and future source-pixel annotations stay frame-locked across zoom, pan, rotation, and quick→sharp replacements.
+- **Lifecycle & host scheduling:** Separate port `Gen`, backend request lifetimes (`Epoch` + `Lifetime`), and source/rendition identity in a typed per-track FSM; evolve `src/gpu-sessions.js` into a measured, priority-aware arbiter for multi-tile paused Live transcode seeks.
+- **Dependencies:** Keep `valibot` at control-message boundaries only (never per-frame hot paths) and keep `libav.js` + optional native `ffmpeg`; do not add `xstate`, `lru-cache`, or `mediabunny` to the engine core.
+
+## Why
+- **Instant forward and backward stepping without stalls or leaks:** Unified finite byte accounting, direction-aware eviction without flushing on reversal, a hard GPU surface cap, and explicit buffer-recycle ownership eliminate `NaN` budget stalls, local WebCodecs GOP re-decodes, detached YUV buffers, and `VideoFrame` decoder starvation.
+- **Multi-frontend and annotation readiness:** A DOM-free engine core and post-cache `VideoSink` seam let the same engine power VS Code, standalone Web/PWA, and future touch shells with frame-locked annotations that never corrupt Pixel Inspector, Scopes, or frame export.
+- **High-signal behavioral verification:** Pure strict-TS modules with injected clocks, transports, and sinks run deterministic unit, fuzz, and teardown tests in Node in milliseconds.
+
+## Discussed & rejected
+- **Replacing `media/engine.js` in one big-bang rewrite (all 5 frame containers + FSM at once)** — high risk of breaking warm loops, seek-candidate holds, Compare lockstep, and renderer buffer recycling; strangler-fig slices keep each cutover small and verifiable.
+- **`xstate` for pipeline state** — adds bundle weight and overlaps `OperationQueue`/`PlaybackCore` while strict-TS discriminated unions with `never` checks and `Lifetime` are smaller and stricter.
+- **`lru-cache` for decoded frames / packets** — recency evicts the wrong frames after a direction flip and cannot express GPU surface caps, pinned leases, proven VFR adjacency, or GOP boundaries.
+- **`mediabunny` (MPL-2.0) in the engine core** — decodes forward-only, uses a process-global decoder registry incompatible with per-tile Compare switching, adds MPL covered-source obligations, and VPE must still ship `libav.js` for non-MP4/MKV containers, HEVC/AV1 software decode, and subtitles; deferred to a possible Web-only demux spike later.
+- **Viewport-downscaled WebCodecs history & automatic 8-bit history on SDR displays** — native ffmpeg and Live transcode already scale to view size (`viewCap`/`fitView`) and default to 8-bit for SDR; WebCodecs `copyTo()` cannot scale without GPU readback stalls, and quantizing 10-bit PQ/HLG WASM frames before shader tone-mapping causes banding and alters Scopes/Compare metrics.
