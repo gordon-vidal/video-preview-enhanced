@@ -687,6 +687,15 @@
           "scope": "machine",
           "markdownDescription": "Live transcode over a remote link: how much of the received video each video keeps, in MB (compressed; 64 MB is about a minute of 1080p). Seeking back or stepping back into it then needs nothing from the remote host. Compare keeps this much per video. `0` = off."
         },
+        "videoPreviewEnhanced.frameCacheMB": {
+          "type": [
+            "string",
+            "number"
+          ],
+          "default": "auto",
+          "scope": "machine",
+          "markdownDescription": "How much memory a player window keeps for decoded pictures, in MB: read-ahead plus the pictures kept for instant steps back (also after Play → Pause). Compare tiles share it, the Spotlight and clock tiles getting the largest shares. `auto` sizes it from this computer's memory. A number is clamped to 64–4096 MB and to a quarter of this machine's memory. Separate from `videoPreviewEnhanced.liveTranscodeCacheMB` (compressed video)."
+        },
         "videoPreviewEnhanced.gpuEncoderSessions": {
           "type": "number",
           "default": 8,

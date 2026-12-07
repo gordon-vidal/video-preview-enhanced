@@ -22,6 +22,7 @@ import type {
 import { OpeningOverlay } from './OpeningOverlay';
 import type { ReleaseStack } from './ReleaseStack';
 import { StartupLog } from './StartupLog';
+import { TileBudgets, type BudgetTarget, type BudgetTile } from './TileBudgets';
 import { SvelteShell, withoutTileReports } from './SvelteShell';
 import type { WidgetLookup } from './WidgetLookup';
 
@@ -131,11 +132,17 @@ export class UnifiedPage implements UnifiedApp {
   private lastPosAt = -Infinity;
   private subsRenderQueued = false;
   private sessionNow: SessionSnapshot | null = null;
+  private readonly budgets: TileBudgets;
+  private pageHidden = false;
 
   constructor(parts: PageParts, private readonly undo: ReleaseStack) {
     const { env, win, doc, vscode, cfg, S, EngineApi, widgets, Session, clock, host, platform } = parts;
     this.S = S;
     this.cfg = cfg;
+    const grid = widgets.global('CompareGrid');
+    const mem = isRec(cfg.engine) && isRec(cfg.engine['mem']) ? cfg.engine['mem'] : null;
+    this.budgets = new TileBudgets(isRec(cfg.engine) ? cfg.engine['frameCacheMB'] : undefined,
+      (n) => (grid && typeof grid.tileMemory === 'function' ? Number(grid.tileMemory(mem, n).frames) : 0));
     this.doc = doc;
     this.win = win;
     this.clock = clock;
@@ -546,6 +553,7 @@ export class UnifiedPage implements UnifiedApp {
         else this.playback.addTile({ id }, p);
         if (typeof p === 'object') p.onSubCue = (c) => this.onSubCue(id, c);
         this.probes.syncLumaCapture();
+        this.syncBudgets();
       }
       if (p && this.isReady(p)) this.overlay.markReady();
       return p || null;
@@ -626,6 +634,7 @@ export class UnifiedPage implements UnifiedApp {
     if (p && !this.disposed) this.mounted?.onAudioBlocked(id, false);
     this.playback.removeTile(id);
     this.lastShown.delete(id);
+    this.budgets.forget(id);
     if (this.cfg.debug) this.debugRestored.delete(id);
     this.exact.invalidate(id);
     // Picture cues carry this decoder's worker gen: a new decoder must read them again.
@@ -749,6 +758,7 @@ export class UnifiedPage implements UnifiedApp {
     const t = this.S.getTab(ws);
     this.surfaces?.tilesChanged();
     this.doc.body.classList.toggle('compare', t.tiles.length >= 2);
+    this.syncBudgets();
     if (this.cfg.debug) this.probes.syncLumaCapture();
     this.renderSubs();
     this.tools.pixelHost.refresh();
@@ -874,13 +884,33 @@ export class UnifiedPage implements UnifiedApp {
 
   private setHidden(hidden: boolean): void {
     if (this.disposed) return;
+    this.pageHidden = hidden;
+    // Shown again: the shares before the decoders read on; hidden: after they stopped.
+    if (!hidden) this.syncBudgets();
     this.playback.setHidden(hidden);
     for (const p of this.players.values()) if (p && typeof p.setHidden === 'function' && typeof p.setWant !== 'function') p.setHidden(hidden);
+    if (hidden) this.syncBudgets();
+  }
+
+  /** Each decoder's share of the page's frame memory, by role: on tile, Spotlight, clock, visibility or setting changes. */
+  private syncBudgets(): void {
+    if (this.disposed || !this.mounted) return;
+    const t = this.tab();
+    const clock = this.clockIdOf(t);
+    const shown = new Set(t.tiles);
+    const spot = t.layout === 'spotlight' && t.tiles.length >= 2
+      ? (t.spotlightId && shown.has(t.spotlightId) ? t.spotlightId : t.tiles[0]) : null;
+    const tiles: BudgetTile[] = [...this.players.keys()].map((id) => ({
+      id,
+      role: this.pageHidden ? 'hidden' : !shown.has(id) ? 'offscreen' : id === clock ? 'clock' : id === spot ? 'spotlight' : 'secondary',
+    }));
+    this.budgets.apply(tiles, t.tiles.length, (id) => this.players.get(id) as BudgetTarget | undefined);
   }
 
   private onPageEvent(e: PageEvent): void {
     if (e.type === 'pageHide') this.dispose();
     else if (e.type === 'goto') this.landOn(() => this.start.follow(e.link));
+    else if (e.type === 'frameCache') { if (this.budgets.setSetting(e.mb)) this.syncBudgets(); }
     // A hidden webview may be discarded without a pagehide: report the position when it hides.
     else if (e.type === 'hidden' && !this.disposed) this.reportPos(true);
   }

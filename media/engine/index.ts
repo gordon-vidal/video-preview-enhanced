@@ -7,6 +7,9 @@ export { frameBytes } from './frame-bytes';
 export { resolveFrameBudget } from './frame-budget';
 export type { FrameBudget, FrameBudgetInput } from './frame-budget';
 export { DEFAULT_FRAME_STORE_POLICY, FrameStore } from './frame-store';
+export { allocateTileMemory, DEFAULT_TILE_FLOOR_BYTES, TILE_WEIGHTS } from './memory-policy';
+export type { TileMemoryRequest, TileRole } from './memory-policy';
+export { PlayingTail } from './playing-tail';
 export type { FrameStoreOptions } from './frame-store';
 export type {
   FrameLike, FrameStorePolicy, FrameStoreStats, FrameTier, InvalidateReason, SpillCopyFn, StoredFrame, TimerClock,

@@ -1053,13 +1053,13 @@ test('steps back are served from the frames decoded on the way to the target', (
   P.stepFrame.call(p, -1);
   P.stepFrame.call(p, -1);
   assert.ok(Math.abs(p.queue[0].t - 55 / 30) < 1e-6, `two quick notches from 57: ${p.queue[0].t * 30}`);
-  // Playing drops them: back on pause, a step back from the shown frame decodes again.
+  // Play keeps them (a playing tail, ADR 0011): back on pause, a step back from the shown frame is still from memory.
   shown(p);
   P.play.call(p);
   P.pause.call(p);
   const n1 = seeksOf(p).length;
   P.stepFrame.call(p, -1);
-  assert.strictEqual(seeksOf(p).length, n1 + 1, 'play drops the kept frames');
+  assert.strictEqual(seeksOf(p).length, n1, 'play keeps the kept frames');
 });
 
 test('invisible: settled() lets the page rest only when nothing is under way', () => {

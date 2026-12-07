@@ -30,7 +30,7 @@ const eventOf = (m) => {
 
 test('platform: the decoder owns exactly its types, by own key only', () => {
   assert.deepEqual([...PLATFORM_WIRE_TYPES].sort(), [
-    'abQuery', 'error', 'exportEnd', 'exportGrab', 'fullscreenConfirm', 'goto', 'hideReducedResNotice',
+    'abQuery', 'error', 'exportEnd', 'exportGrab', 'frameCache', 'fullscreenConfirm', 'goto', 'hideReducedResNotice',
     'hideSlowPlaybackNotice', 'pauseForTest', 'playbackPrefs', 'prefs', 'rail', 'railHandoff', 'railHandoffCancel',
     'setVisible', 'status', 'subs',
   ]);
@@ -54,9 +54,15 @@ test('platform: every type, malformed, is owned and goes nowhere; nothing throws
   }
   for (const m of [{ type: 'status' }, { type: 'error' }, { type: 'subs' }, { type: 'setVisible' }, { type: 'fullscreenConfirm' },
     { type: 'exportGrab' }, { type: 'railHandoff' }, { type: 'railHandoffCancel' }, { type: 'goto' }, { type: 'rail' },
-    { type: 'playbackPrefs' }, { type: 'prefs' }, { type: 'exportEnd' }]) {
+    { type: 'playbackPrefs' }, { type: 'prefs' }, { type: 'exportEnd' }, { type: 'frameCache' }]) {
     assert.equal(wireOf(m), null, `missing fields: ${m.type}`);
   }
+});
+
+test('platform: frameCache takes auto or a finite MB, nothing else', () => {
+  assert.deepEqual(eventOf({ type: 'frameCache', mb: 'auto' }), { type: 'frameCache', mb: 'auto' });
+  assert.deepEqual(eventOf({ type: 'frameCache', mb: 512 }), { type: 'frameCache', mb: 512 });
+  for (const mb of [...BAD_NUMBERS, 'Auto', '', true]) assert.equal(wireOf({ type: 'frameCache', mb }), null, JSON.stringify(mb));
 });
 
 test('platform: view lifecycle messages take only their own shapes', () => {

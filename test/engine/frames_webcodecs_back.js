@@ -140,5 +140,75 @@ async function settle(P) {
     });
   });
 
+  await c.run('webcodecs/play-pause-then-steps-back-from-the-playing-tail', async () => {
+    await withVideo({}, async (P, fake) => {
+      const p = P.player;
+      let worst = 0;
+      P.onTick = () => {
+        const st = p.frames ? p.frames.stats() : { gpu: 0, copying: 0 };
+        worst = Math.max(worst, st.gpu + st.copying, p.tail ? p.tail.size : 0);
+      };
+      P.seekFrame(5);
+      await landOn(P, 5);
+      P.play();
+      await until(P, () => p.currentFrame() >= 40, 'played 35 frames');
+      P.pause();
+      await P.clock.advance(200);
+      const at = p.currentFrame();
+      const decoded = decodes(fake);
+      const seeks = P.seeks;
+      for (let k = at - 1; k >= at - 3; k--) {
+        P.step(-1);
+        await landOn(P, k, `stepped back to ${k}`);
+      }
+      assert.equal(P.seeks, seeks, 'no seek: the pictures played are kept');
+      assert.equal(decodes(fake), decoded, 'no extra decode');
+      assert.ok(worst <= 6, `at most 6 VideoFrames held for steps back at once (${worst})`);
+      P.onTick = null;
+    });
+  });
+
+  await c.run('webcodecs/a-seek-while-playing-breaks-the-chain-steps-back-decode-across-it', async () => {
+    await withVideo({}, async (P) => {
+      const p = P.player;
+      P.seekFrame(5);
+      await landOn(P, 5);
+      P.play();
+      await until(P, () => p.currentFrame() >= 15, 'played to 15');
+      P.seek(40 / P.fps); // while playing: 30-39 are decoded on the way and dropped
+      await until(P, () => p.seekTarget === null && p.currentFrame() >= 42, 'played on past the seek');
+      P.pause();
+      await P.clock.advance(200);
+      const at = p.currentFrame();
+      const seeks = P.seeks;
+      for (let k = at - 1; k >= 37; k--) {
+        P.step(-1);
+        await landOn(P, k, `stepped back to ${k}`);
+      }
+      assert.ok(P.seeks > seeks, 'the step back across the gap decoded again instead of jumping over it');
+    });
+  });
+
+  await c.run('soft/play-pause-steps-back-from-memory-and-handback-keeps-kept-planes', async () => {
+    await withVideo({ supported: false }, async (P) => {
+      const p = P.player;
+      assert.equal(P.vmode, 'soft');
+      P.seekFrame(5);
+      await P.expectFrame(5, 'landed on 5');
+      P.play();
+      await until(P, () => p.currentFrame() >= 40, 'played 35 frames');
+      P.pause();
+      await P.clock.advance(100);
+      const at = p.currentFrame();
+      const seeks = P.seeks;
+      for (let k = at - 1; k >= at - 8; k--) {
+        P.step(-1);
+        await P.expectFrame(k, `back to ${k}`);
+        assert.ok(P.drawnYuv && P.drawnYuv.data.byteLength > 0, `${k}: kept planes were not handed back to the decoder`);
+      }
+      assert.equal(P.seeks, seeks, 'no seek: the pictures played are kept');
+    });
+  });
+
   await c.done();
 })();

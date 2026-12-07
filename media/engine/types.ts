@@ -28,6 +28,9 @@ export interface StoredFrame {
   readonly yuv?: YuvBacking | null;
   readonly bytes?: number;
   readonly prevT?: number;
+  /** The source's own size when the decoder scaled the picture (native ffmpeg, Live transcode). */
+  readonly sourceWidth?: number;
+  readonly sourceHeight?: number;
 }
 
 /** gpu: a VideoFrame waiting for its copy; copying: copyTo in flight (still showable); ram: planes in memory. */

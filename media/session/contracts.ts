@@ -634,6 +634,8 @@ export type PageEvent =
   | { readonly type: 'openError'; readonly message: string; readonly hint: string; readonly action: OpenErrorAction | null }
   /** Subtitle files the host found next to the clip, restored or the user picked. */
   | ({ readonly type: 'subtitleFiles' } & HostSubtitleFiles)
+  /** videoPreviewEnhanced.frameCacheMB changed: the frame memory the page's tiles share, in MB. */
+  | { readonly type: 'frameCache'; readonly mb: number | 'auto' }
   /** The page goes away: its owner disposes now, flushing what it still has to save first. */
   | { readonly type: 'pageHide' };
 

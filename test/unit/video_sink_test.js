@@ -8,7 +8,7 @@ const { createDom } = require('../host/fake-dom');
 const { runTeardownContract } = require('../lib/teardown');
 const { NullVideoSink, PresentedEmitter, RendererVideoSink } = require('../../media/dist/engine-core');
 
-const meta = (pts, o = {}) => ({ pts, srcPts: null, frame: Math.round(pts * 30), width: 64, height: 36, rotation: 0, quality: 'full', ...o });
+const meta = (pts, o = {}) => ({ pts, srcPts: null, frame: Math.round(pts * 30), width: 64, height: 36, sourceWidth: 64, sourceHeight: 36, rotation: 0, quality: 'full', ...o });
 const frame = (t) => ({ timestamp: t * 1e6, format: 'I420', codedWidth: 64, codedHeight: 36, displayWidth: 64, displayHeight: 36, closed: false, clone() { return frame(t); }, close() { this.closed = true; } });
 const yuv = () => ({ width: 64, height: 36, data: new Uint8Array(64 * 36 * 1.5) });
 
@@ -26,9 +26,19 @@ async function test(name, fn) { await fn(); n++; console.log(`ok - ${name}`); }
     const sharp = sink.presentVideoFrame(frame(2 / 30), meta(2 / 30, { quality: 'sharp', width: 1920, height: 1080, srcPts: 2.5 }));
     assert.deepEqual([a, b, quick, sharp].map((r) => r.revision), [1, 2, 3, 4]);
     assert.deepEqual(seen, [a, b, quick, sharp], 'listeners get the receipts present() returns');
-    assert.deepEqual({ ...sharp }, { pts: 2 / 30, srcPts: 2.5, frame: 2, width: 1920, height: 1080, rotation: 0, quality: 'sharp', revision: 4 });
+    assert.deepEqual({ ...sharp }, { pts: 2 / 30, srcPts: 2.5, frame: 2, width: 1920, height: 1080, sourceWidth: 64, sourceHeight: 36, rotation: 0, quality: 'sharp', revision: 4 });
     assert.ok(Object.isFrozen(sharp), 'a receipt cannot be changed by one listener under another');
     assert.equal(quick.pts, sharp.pts, 'the sharp picture names the same time');
+  });
+
+  await test('a receipt carries the source size apart from the drawn size (a 960x540 view of a 3840x2160 source)', () => {
+    const sink = new NullVideoSink();
+    const seen = [];
+    sink.onPresented((r) => seen.push(r));
+    const r = sink.presentYuv(yuv(), meta(0, { width: 960, height: 540, sourceWidth: 3840, sourceHeight: 2160 }));
+    assert.equal(r.width / r.sourceWidth, 0.25, 'source pixels per drawn pixel: what annotations and the inspector scale by');
+    assert.deepEqual([r.width, r.height, r.sourceWidth, r.sourceHeight], [960, 540, 3840, 2160]);
+    assert.equal(seen[0], r);
   });
 
   await test('independent listeners: each gets every receipt; one throwing does not stop the others', () => {

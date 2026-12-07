@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Step back right after pausing, from memory:** the last pictures played are kept while playing (a fifth of the frame memory), so Play → Pause → step back shows the previous frames at once instead of decoding them again (with WebCodecs, the last three). Compare shares the frame memory between its videos, the Spotlight and the clock video getting the largest shares, and a new setting, `videoPreviewEnhanced.frameCacheMB` (`auto` or MB), sets how much a player window keeps. See [settings](docs/commands-and-settings.md).
 - **Steps back with WebCodecs decoding are served from memory:** the frames decoded on the way to a seek target, and those a forward step or a seek inside the read-ahead passes, are now kept for steps back with the browser's own decoder too (they were with the WebAssembly and ffmpeg decoders only), so a step back no longer decodes its GOP again. A step back while those frames are still being copied off the GPU shows its frame at once instead of waiting. Fixes reading ahead stopping after a step back from a GPU frame.
 - **Live transcode steps back and seeks from the packets the page holds:** with Direct Stream, a GOP whose B-frames have not all arrived is no longer replayed (the host is asked instead of showing a wrong frame), a seek into decode-only packets asks the host instead of failing, and no packet is decoded twice.
 - **One-frame clips:** a video with a single frame now shows `/ 1` in the frame-number readout (it showed `/ 2`), and stepping, seeking or End stay on that frame.

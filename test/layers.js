@@ -229,6 +229,7 @@ const unit = [
   { file: 'test/unit/packet_cache_test.js', sources: ['media/engine', 'media/dist/engine-core.js'] },
   { file: 'test/unit/frame_store_test.js', sources: ['media/engine', 'media/dist/engine-core.js', 'test/lib/teardown.js', 'test/host/fake-dom.js'] },
   { file: 'test/unit/frame_stream_test.js', sources: ['media/engine', 'media/dist/engine-core.js', 'src/frameserver.js', 'src/nativepts.js', 'test/lib/teardown.js', 'test/host/fake-dom.js'] },
+  { file: 'test/unit/memory_policy_test.js', sources: ['media/engine', 'media/dist/engine-core.js', 'media/page', 'media/dist/page-entry.js'] },
   { file: 'test/unit/video_sink_test.js', sources: ['media/engine', 'media/dist/engine-core.js', 'test/lib/teardown.js', 'test/host/fake-dom.js'] },
   { file: 'test/unit/codec_utils_test.js', sources: ['media/codec-utils.js', 'media/engine.js'] },
   { file: 'test/unit/compare_metrics_test.js', sources: ['media/compare-metrics.js', 'media/compare-compositor.js', 'media/page', 'media/player-ui.js', 'media/player-state.js'] },
