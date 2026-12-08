@@ -48,7 +48,7 @@ natural name order. Existing keybindings for `videoPreviewEnhanced.addToCompare`
 | `videoPreviewEnhanced.jump.arrow` | `5` | How far ← / → jump: `"frame"` (one frame) or 1, 5, 10, 30 seconds. Set in VS Code's Settings only (not in the player's ⚙). |
 | `videoPreviewEnhanced.jump.shift` | `1` | The same for Shift+← / Shift+→. |
 | `videoPreviewEnhanced.jump.ctrl` | `"frame"` | The same for Ctrl+← / Ctrl+→ (Cmd on macOS). |
-| `videoPreviewEnhanced.jump.wheel` | `"frame"` | How far the scroll wheel jumps while paused (same values). Ctrl+wheel zooms. |
+| `videoPreviewEnhanced.jump.wheel` | `"frame"` | Superseded: the scroll wheel follows the step size on the bar. Ctrl+wheel zooms. |
 | `videoPreviewEnhanced.jump.wheelShift` | `1` | The same for Shift+wheel, paused or playing. |
 | `videoPreviewEnhanced.stepButtons` | `"frame"` | What the two buttons beside Play do: `"frame"` steps one frame, `"jump"` jumps by the Ctrl+← / Ctrl+→ size (`jump.ctrl`). The small badge on the buttons changes the size for the current tab. |
 | `videoPreviewEnhanced.pictureSize` | `"fit"` | How the picture sits in the player (and in compare) for new tabs: `"fit"` (whole picture, bars where the shape differs), `"fill"` (no bars, edges cropped), `"stretch"` (fills the player, distorted) or `"actual"` (100 %: one video pixel per screen pixel). The bar button and `Z` change the current tab only. |

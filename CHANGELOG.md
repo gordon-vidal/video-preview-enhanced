@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Quick actions keep the arrow-key choice:** typing a filter no longer moves the highlight to whichever row slides under a resting mouse pointer; only moving the mouse over a row selects it.
+- **The wheel follows the step size:** the scroll wheel over a paused video now seeks by the size on the bar's step badge (1f, 5f, 1 s, 5 s, 10 s) instead of always one frame, and the `jump.wheel` setting is superseded; Shift+wheel still seeks by `jump.wheelShift` (1 s).
 - **Loading ring only while the stage is off target:** over a remote link the ring now hides as soon as a fast preview of the frame you seeked to is on screen, while the sharp frame finishes in the background. It still shows on first load, on seeks still showing an older picture, and when playback stalls; in Compare Grid and Spotlight each tile now shows its own ring while it waits, instead of one ring in the middle of the stage (Split Wipe keeps one ring until both sides show their target).
 
 ## 0.15.0 (2026-12-08)
