@@ -1,4 +1,4 @@
-import * as hwaccel from '../hwaccel';
+import * as hwaccel from './hwaccel';
 
 /** The probed video stream, as src/probe.js reports it. */
 export interface VideoInfo {

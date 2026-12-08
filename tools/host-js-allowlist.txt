@@ -13,11 +13,9 @@ src/file-watch.js
 src/folder-rail.js
 src/frameserver.js
 src/hardware.js
-src/hwaccel.js
 src/link-sim.js
 src/localff.js
 src/native.js
-src/nativepts.js
 src/open-video.js
 src/probe.js
 src/proxy.js
@@ -27,10 +25,8 @@ src/remotestream.js
 src/sequence.js
 src/settings.js
 src/setup.js
-src/stream-buffer.js
 src/stream.js
 src/thumbhost.js
-src/transcode_args.js
 src/transcode_probe.js
 src/unified-sources.js
 src/unified-viewer.js

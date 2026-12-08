@@ -13,8 +13,10 @@
 /gpu-session-arbiter.js
 /host-context.js
 /host-wire.js
+/hwaccel.js
 /login-shell.js
 /machine-id.js
+/nativepts.js
 /notices/coordinator.js
 /notices/driver-notice.js
 /notices/ffmpeg-prompt.js
@@ -27,7 +29,9 @@
 /setup-list.js
 /sidecars.js
 /stream-adapt.js
+/stream-buffer.js
 /tool-stamp.js
+/transcode_args.js
 /transcode_policy.js
 /unified-html.js
 /unified-session.js
