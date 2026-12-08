@@ -1,5 +1,6 @@
 'use strict';
 // Bug-class-only type-aware ESLint guardrails (no style bikeshedding).
+const { builtinModules } = require('node:module');
 const tseslint = require('typescript-eslint');
 
 const DISPATCH_LOOKUP = {
@@ -11,6 +12,20 @@ const CHILD_PROCESS_REQUIRE = {
   selector: 'CallExpression[callee.name="require"][arguments.0.value=/^(?:node:)?child_process$/]',
   message: 'Run short-lived child processes through ProcessRunner (src/ts/process-runner.ts).',
 };
+
+const PROCESS_EXIT = {
+  selector: 'CallExpression[callee.type="MemberExpression"][callee.object.name="process"][callee.property.name="exit"]',
+  message: 'Host modules must never terminate the Extension Host process; throw or return an error instead.',
+};
+const BARE_BUILTIN_REQUIRE = {
+  selector: 'CallExpression[callee.name="require"][arguments.0.value=/^(?:fs|path|os|http|https|net|tls|url|crypto|stream|events|util|timers|zlib|buffer)(?:\\x2f.*)?$/]',
+  message: "Import Node builtins with the explicit 'node:' prefix.",
+};
+const BARE_BUILTIN_PATTERN = {
+  regex: `^(?:${builtinModules.filter((m) => !m.startsWith('_') && !m.startsWith('node:')).map((m) => m.replace('/', '\/')).join('|')})$`,
+  message: "Import Node builtins with the explicit 'node:' prefix.",
+};
+const BUILTIN_ONLY_IMPORTS = ['error', { patterns: [BARE_BUILTIN_PATTERN] }];
 
 const LIFECYCLE_CALLS = new Set(['setTimeout', 'setInterval', 'requestAnimationFrame']);
 
@@ -116,6 +131,28 @@ module.exports = [
     },
   },
   {
+    // Hard ceiling 1000 code lines; the soft review threshold is 500 (files over 500 need a clear reason).
+    files: ['src/ts/**/*.ts'],
+    rules: {
+      'max-lines': ['error', { max: 1000, skipBlankLines: true, skipComments: true }],
+      'no-console': 'error',
+      eqeqeq: ['error', 'always', { null: 'ignore' }],
+      '@typescript-eslint/no-non-null-assertion': 'error',
+      '@typescript-eslint/consistent-type-imports': ['error', { prefer: 'type-imports', fixStyle: 'inline-type-imports' }],
+      'no-restricted-syntax': ['error', DISPATCH_LOOKUP, CHILD_PROCESS_REQUIRE, PROCESS_EXIT, BARE_BUILTIN_REQUIRE],
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            { name: 'child_process', message: 'Run short-lived child processes through ProcessRunner (src/ts/process-runner.ts).' },
+            { name: 'node:child_process', message: 'Run short-lived child processes through ProcessRunner (src/ts/process-runner.ts).' },
+          ],
+          patterns: [BARE_BUILTIN_PATTERN],
+        },
+      ],
+    },
+  },
+  {
     files: ['src/ts/process-runner.ts', 'test/**'],
     rules: {
       'no-restricted-imports': 'off',
@@ -124,14 +161,21 @@ module.exports = [
     },
   },
   {
+    files: ['src/ts/process-runner.ts'],
+    rules: {
+      'no-restricted-imports': BUILTIN_ONLY_IMPORTS,
+      'no-restricted-syntax': ['error', DISPATCH_LOOKUP, PROCESS_EXIT, BARE_BUILTIN_REQUIRE],
+    },
+  },
+  {
     // Seek-bar thumbnails stream binary JPEG output from ffmpeg, which ProcessRunner's buffered text runs cannot carry.
     files: ['src/ts/thumbhost.ts'],
-    rules: { 'no-restricted-imports': 'off' },
+    rules: { 'no-restricted-imports': BUILTIN_ONLY_IMPORTS },
   },
   {
     // MediaProcessHost is the streaming-process seam: long-lived decoders whose live pipes ProcessRunner cannot carry.
     files: ['src/ts/platform/process/**'],
-    rules: { 'no-restricted-imports': 'off' },
+    rules: { 'no-restricted-imports': BUILTIN_ONLY_IMPORTS },
   },
   {
     // Legacy baseline: raw timers and listeners reviewed as owned by a dispose/clear path the rule cannot see.

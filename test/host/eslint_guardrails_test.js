@@ -11,9 +11,9 @@ const { ESLint } = require('eslint');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 
-async function lintSnippet(code) {
+async function lintSnippet(code, file = path.join('media', 'session', 'StartTarget.ts')) {
   const eslint = new ESLint({ cwd: ROOT });
-  const [result] = await eslint.lintText(code, { filePath: path.join(ROOT, 'media', 'session', 'StartTarget.ts') });
+  const [result] = await eslint.lintText(code, { filePath: path.join(ROOT, file) });
   return result.messages;
 }
 
@@ -52,6 +52,19 @@ async function main() {
   assert.deepStrictEqual(await ruleIds(`export function f(signal: AbortSignal) { signal.addEventListener('abort', () => {}); }`), [], 'AbortSignal receiver is exempt');
   assert.deepStrictEqual(await ruleIds(`export function f(ac: AbortController) { ac.signal.addEventListener('abort', () => {}); }`), [], '.signal receiver is exempt');
   assert.ok((await ruleIds(`export function f() { document.addEventListener('abort', () => {}); }`)).includes('vpe/no-unscoped-lifecycle'), "document 'abort' listener is not exempt");
+
+  const hostIds = async (code) => (await lintSnippet(code, path.join('src', 'ts', 'machine-id.ts'))).map((m) => m.ruleId);
+  assert.ok((await hostIds(`export function f() { console.log('x'); }`)).includes('no-console'), 'console.* in host code must error');
+  assert.ok((await hostIds(`import { readFileSync } from 'fs'; export const x = readFileSync;`)).includes('no-restricted-imports'), "bare 'fs' import must error");
+  assert.ok((await hostIds(`import { join } from 'path/posix'; export const x = join;`)).includes('no-restricted-imports'), "bare 'path/posix' import must error");
+  assert.ok((await hostIds(`const fs = require('fs/promises'); export const x = fs;`)).includes('no-restricted-syntax'), "bare require('fs/promises') must error");
+  assert.ok((await hostIds(`export function f() { process.exit(1); }`)).includes('no-restricted-syntax'), 'process.exit in host code must error');
+  assert.ok((await hostIds(`export function f(x: unknown) { return x == 1; }`)).includes('eqeqeq'), 'loose == must error');
+  assert.ok((await hostIds(`export function f(x: string | null) { return x!.length; }`)).includes('@typescript-eslint/no-non-null-assertion'), 'non-null assertion must error');
+  assert.ok((await hostIds(`import { Server } from 'node:http'; export const x: Server | null = null;`)).includes('@typescript-eslint/consistent-type-imports'), 'type-only value import must error');
+  const bigFile = `export const big = [${Array.from({ length: 1001 }, (_, n) => `${n},`).join(String.fromCharCode(10))}];`;
+  assert.ok((await hostIds(bigFile)).includes('max-lines'), 'file over 1000 code lines must error');
+  assert.deepStrictEqual(await hostIds(`import { readFileSync } from 'node:fs'; export function f(x: string | null) { return x == null ? '' : readFileSync(x, 'utf8'); }`), [], 'node: imports and == null are allowed');
 
   finish('eslint guardrails: bug classes error, raw lifecycle errors, clean code passes');
 }
