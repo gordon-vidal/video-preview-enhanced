@@ -20,6 +20,7 @@
   import InspectionOverlays from './inspect/InspectionOverlays.svelte';
   import LifecycleOverlay, { type LifecycleError } from './LifecycleOverlay.svelte';
   import NoticeBanner from './NoticeBanner.svelte';
+  import PlaybackOsd from './PlaybackOsd.svelte';
   import PlayerBar from './PlayerBar.svelte';
   import QuickActions, { type QuickActionItem } from './QuickActions.svelte';
   import SettingsPanel from './SettingsPanel.svelte';
@@ -261,6 +262,7 @@
         {inspection} {mediaInfo} {sourceActions} {abActions} toolsOnly={!hasFolder} toolsOpen={toolsOpen} onToggle={toggleSidebar} bind:side={railSide} bind:dock={railDock} />
       <main aria-label="Video" class="relative min-h-0 min-w-0 flex-1">
         <Stage {session} {surfaces} {platform} {actions} {jump} {stepSize} idle={stageIdle} onAddVideo={hasFolder ? openFolder : undefined} />
+        <PlaybackOsd {session} />
         {#if inspection}
           <InspectionOverlays {inspection} {session} {surfaces} clearBottom={barFloating ? barHeight : 0} />
         {/if}
