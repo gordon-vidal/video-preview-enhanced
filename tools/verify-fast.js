@@ -57,6 +57,7 @@ function verifyTasks(root = ROOT, { includeUiTest } = {}) {
     ['check-policy', [tool('check-policy.js')]],
     ['check-vsix-assets', [tool('check-vsix-assets.js')]],
     ['sync-skills --check', [tool('sync-skills.js'), '--check']],
+    ['test:vitest', [binScript('vitest', 'vitest', root), 'run', '--config', 'config/vitest.config.mts']],
   ].map(([name, args]) => ({ name, args }));
 
   const uiRoot = path.join(root, 'ui');
