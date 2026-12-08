@@ -1,4 +1,4 @@
-<script lang="ts">
+﻿<script lang="ts">
   import Pause from '@lucide/svelte/icons/pause';
   import Play from '@lucide/svelte/icons/play';
   import type { ISessionController } from '../lib/session';
@@ -49,8 +49,8 @@
 {#if shown}
   {#key shown.seq}
     <div aria-hidden="true" data-playback-osd={shown.playing ? 'play' : 'pause'} class="pointer-events-none absolute inset-0 z-lifecycle flex items-center justify-center">
-      <span class="vpe-osd flex size-14 items-center justify-center rounded-full bg-surface-float/55 text-panel-fg" style:animation-duration="{ms}ms">
-        {#if shown.playing}<Play size={24} fill="currentColor" />{:else}<Pause size={24} fill="currentColor" />{/if}
+      <span class="vpe-osd flex size-[90px] items-center justify-center rounded-full bg-surface-float/70 text-panel-fg" style:animation-duration="{ms}ms">
+        {#if shown.playing}<Play size={38} fill="currentColor" />{:else}<Pause size={38} fill="currentColor" />{/if}
       </span>
     </div>
   {/key}
@@ -63,14 +63,14 @@
   }
   @keyframes vpe-osd-pop {
     0% { opacity: 0; transform: scale(0.88); }
-    22% { opacity: 0.62; transform: scale(1); }
+    22% { opacity: 0.81; transform: scale(1); }
     100% { opacity: 0; transform: scale(1.08); }
   }
   @media (prefers-reduced-motion: reduce) {
     .vpe-osd { animation-name: vpe-osd-fade; }
     @keyframes vpe-osd-fade {
       0% { opacity: 0; }
-      22% { opacity: 0.62; }
+      22% { opacity: 0.81; }
       100% { opacity: 0; }
     }
   }
