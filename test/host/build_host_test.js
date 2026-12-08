@@ -109,6 +109,31 @@ async function main() {
   assert.ok(!text('dist/extension.js').includes('__vpeStubbable'), 'the shipped bundle keeps esbuild\'s getter-only exports');
 }
 
+async function tsEntry() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-build-host-ts-'));
+  const put = (name, body) => {
+    fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    fs.writeFileSync(path.join(dir, name), body);
+  };
+  const out = () => fs.readFileSync(path.join(dir, 'dist', 'extension.js'), 'utf8');
+  try {
+    put('src/ts/extension.ts', "import { answer } from './runner';\nexport const activate = (): string => `ts ${answer}`;\n");
+    put('src/ts/runner.ts', 'export const answer: number = 42;\n');
+    assert.deepStrictEqual(await buildHost(dir), []);
+    assert.ok(out().includes('ts '), 'a clean checkout with src/ts/extension.ts and no src/extension.js bundles the TS entry');
+    assert.deepStrictEqual(await buildHost(dir, { check: true }), []);
+
+    put('src/extension.js', "'use strict';\nexports.activate = () => 'stale';\n");
+    assert.deepStrictEqual(await buildHost(dir), [
+      'src/extension.js is hand-written: delete it (and its line in tools/host-js-allowlist.txt) to port it to TypeScript',
+    ], 'a stale hand-written src/extension.js is reported, never silently kept');
+    assert.ok(out().includes('ts ') && !out().includes('stale'), 'the bundle still comes from src/ts/extension.ts');
+    assert.ok(fs.readFileSync(path.join(dir, 'src', 'extension.js'), 'utf8').includes('stale'), 'the stale file is left alone');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 /** mock_vscode's load() with the built bundle in place of src/extension.js. */
 function loadBundle(bundle) {
   const source = require.resolve('../../src/extension.js');
@@ -141,7 +166,7 @@ async function smokeBundle() {
   }
 }
 
-main().finally(() => fs.rmSync(root, { recursive: true, force: true })).then(smokeBundle).then(() => finish('build host: ok'), (err) => {
+main().then(tsEntry).finally(() => fs.rmSync(root, { recursive: true, force: true })).then(smokeBundle).then(() => finish('build host: ok'), (err) => {
   console.error(err);
   process.exitCode = 1;
 });

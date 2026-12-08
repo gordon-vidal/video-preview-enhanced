@@ -108,6 +108,22 @@ module.exports = {
       to: { path: '^(?:media|src)/', pathNot: '^media/(?:ui|session|wire|platform|page|playback|engine)/index\\.ts$' },
     },
     {
+      name: 'host-platform-no-domain',
+      comment: 'src/ts/platform/ is the lowest layer of the host: only Node builtins and its own modules, so no host domain '
+        + '(settings, sources, decoders, wire) can leak into it.',
+      severity: 'error',
+      from: { path: '^src/ts/platform/' },
+      to: { pathNot: '^src/ts/platform/', dependencyTypesNot: ['core'] },
+    },
+    {
+      name: 'host-no-direct-vscode',
+      comment: 'Only src/ts/vscode/ and src/ts/activation/ import the vscode API; every other host module takes what it '
+        + 'needs through an interface, so it runs under plain Node.',
+      severity: 'error',
+      from: { path: '^src/ts/', pathNot: '^src/ts/(?:vscode|activation)/' },
+      to: { path: '^(?:vscode$|node_modules/@types/vscode/)' },
+    },
+    {
       name: 'no-circular',
       severity: 'error',
       from: { path: '^(src|media)/' },

@@ -74,6 +74,12 @@ function hostSourcesPlugin(root, mode) {
   };
 }
 
+/** @param {string} root @returns {string} the bundle entry: src/ts/extension.ts once ported, else the hand-written src/extension.js */
+function hostEntry(root) {
+  const ported = path.join(root, 'src', 'ts', 'extension.ts');
+  return fs.existsSync(ported) ? ported : path.join(root, 'src', 'extension.js');
+}
+
 /** @param {string} root @returns {Promise<Map<string, string>>} absolute path -> text of every generated file */
 async function hostOutputs(root) {
   const srcDir = path.join(root, 'src');
@@ -86,7 +92,7 @@ async function hostOutputs(root) {
   const [modules, bundle] = await Promise.all([
     // One file per src/ts module beside the hand-written ones, for Node tests that require them one by one.
     esbuild.build({ ...common, entryPoints: sources, outbase: tsDir, outdir: srcDir, plugins: [hostSourcesPlugin(root, 'modules')] }),
-    esbuild.build({ ...common, entryPoints: [path.join(srcDir, 'extension.js')], outfile: path.join(root, BUNDLE),
+    esbuild.build({ ...common, entryPoints: [hostEntry(root)], outfile: path.join(root, BUNDLE),
       plugins: [hostSourcesPlugin(root, 'bundle')] }),
   ]);
   /** @param {import('esbuild').OutputFile} file */
