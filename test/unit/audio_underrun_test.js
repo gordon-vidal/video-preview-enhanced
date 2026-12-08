@@ -1,0 +1,164 @@
+'use strict';
+// Indexed PCM through the real media/engine.js tick: every rendered sample says which decoded sample it is, so a
+// rewind (the "rapidly skipping record" of whenSlow 'every'), a skip, a gap or a click is counted, not guessed.
+// The page runs in 1 ms steps against a sample-accurate Web Audio model (test/lib/indexed_pcm.js) with the
+// AudioWorklet sink, the BufferSourceSink fallback, and a context whose addModule() is refused.
+const { finish } = require('../lib/finish');
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { AudioModel, blobUrls, indexedPlanes, analyse, SR } = require('../lib/indexed_pcm');
+const { budgets } = require('../../media/membudget');
+
+
+const media = path.join(__dirname, '..', '..', 'media');
+const ctx = { performance: { now: () => ctx.perfNow }, perfNow: 0, console, setTimeout, clearTimeout, queueMicrotask, AbortController, globalThis: null };
+ctx.globalThis = ctx;
+vm.createContext(ctx);
+for (const file of ['dist/platform-core.js', 'gl-renderer.js', 'dist/playback-core.js', 'dist/engine-core.js', 'codec-utils.js', 'decoder-boot.js']) {
+  vm.runInContext(fs.readFileSync(path.join(media, file), 'utf8'), ctx, { filename: file });
+}
+vm.runInContext(`${fs.readFileSync(path.join(media, 'engine.js'), 'utf8')}\n;globalThis.createEngine = createEngine;`, ctx);
+const noop = () => {};
+const ended = [];
+const { LibavPlayer } = ctx.createEngine({
+  host: new ctx.VpePlatform.VsCodeEngineHost({ channel: { postMessage: noop }, page: undefined }), canvas: {}, log: noop,
+  showMessage: noop, getState: noop, setMuteUi: noop, toast: noop, onMeta: noop, onReady: noop,
+  onEnded: (_p, info) => ended.push(info),
+});
+const P = LibavPlayer.prototype;
+
+const FRAME = 1024;
+const frame = (t) => ({ t, yuv: {}, bytes: 1 });
+const lead = (ms, leadS, rate = 1, burstMs = 1) => (Math.floor(ms / burstMs) * burstMs / 1000) * rate + leadS;
+
+/** A LibavPlayer without its constructor (no WebGL): the fields the constructor sets (test/engine/unit.js). */
+function player(extra) {
+  const p = Object.create(P);
+  Object.assign(p, {
+    meta: { duration: 30, size: 1e6 }, cfg: {}, mem: budgets(), fps: 30, n: 900, gen: 0, startT: 0, queue: [],
+    requesting: false, eof: false, playing: false, pauseT: 0, shownT: null, seekTarget: null, hold: null, tsSeen: [],
+    vdec: null, adec: null, outCount: 0, ac: null, rate: 1, loop: false, loopEnabled: false, whenSlow: 'every',
+    gl: { drawFrame: noop, drawYuv: noop }, vmode: 'soft', amode: 'soft', pump: noop,
+    worker: { msgs: [], postMessage(m) { this.msgs.push(m); }, terminate: noop },
+  }, extra);
+  if (typeof P.initAudio === 'function') P.initAudio.call(p);
+  else { p.audio = []; p.audioOutput = p.createAudioOutput(); }
+  return p;
+}
+
+/**
+ * One playback: `supply(ms)` is how far (media s) the sound is decoded at page time ms, `video.decoded(ms)` the
+ * pictures; `stall` [from, to) ms is a main-thread stall (no tick, no decoded data, no events; the audio renders on).
+ */
+async function run(sc, o = {}) {
+  const sink = o.sink ?? 'worklet';
+  const model = new AudioModel({ aheadMs: sc.aheadMs ?? 10, worklet: sink !== 'buffer-source', addModuleFails: sink === 'refused', seconds: sc.ms / 1000 + 2 });
+  Object.assign(ctx, blobUrls(model), { AudioWorkletNode: model.workletNodeClass(), AudioContext: function AudioContext() { return model; } });
+  ctx.perfNow = 0;
+  ended.length = 0;
+  const video = sc.video ? { decodedT: 0, fps: 30 } : null;
+  const p = player({
+    vmode: video ? 'soft' : 'none', meta: { duration: sc.duration ?? 30, size: 1e6 },
+    info: { audio: { codec: 'aac', sampleRate: SR, channels: 2 }, video: video ? { codec: 'hevc', fps: 30 } : null },
+    ...(o.onSlowTile ? { cfg: { onSlowTile: o.onSlowTile } } : {}),
+  });
+  P.ensureAudio.call(p);
+  await new Promise(setImmediate);
+  let decodedIdx = 0;
+  const deliver = (untilT) => {
+    const endIdx = sc.duration ? Math.round(sc.duration * SR) : Infinity;
+    while (decodedIdx < endIdx && (decodedIdx + FRAME) / SR <= untilT + 1e-12) {
+      const n = Math.min(FRAME, endIdx - decodedIdx);
+      P.addAudio.call(p, decodedIdx / SR, SR, indexedPlanes(decodedIdx, n));
+      decodedIdx += n;
+    }
+    if (decodedIdx >= endIdx && !p.eof) p.eof = true;
+  };
+  if (video) P.addFrame.call(p, frame(0));
+  deliver(sc.supply(0));
+  P.play.call(p);
+  let nextTick = 0;
+  for (let ms = 0; ms <= sc.ms; ms++) {
+    model.renderUntilPage(ms);
+    if (sc.stall && ms >= sc.stall[0] && ms < sc.stall[1]) continue;
+    ctx.perfNow = ms;
+    model.fireEnded();
+    deliver(sc.supply(ms));
+    if (video) {
+      const until = sc.video.decoded(ms);
+      while (video.decodedT + 1 / video.fps <= until) {
+        video.decodedT += 1 / video.fps;
+        P.addFrame.call(p, frame(+video.decodedT.toFixed(6)));
+      }
+    }
+    if (ms >= nextTick) {
+      P.tick.call(p);
+      nextTick = ms + 1000 / 60;
+    }
+    if (ms % 10 === 0) await new Promise(setImmediate);
+  }
+  const a = analyse(model, sc.ms);
+  const kind = p.audioOutput.sinkKind ?? 'buffer-source';
+  return { a, p, model, kind, decodedIdx };
+}
+
+const SCENARIOS = {
+  'video-every-0.5x': {
+    ms: 5000, supply: (ms) => lead(ms, 0.5),
+    video: { decoded: (ms) => (ms / 1000) * 0.5 + 0.2 },
+  },
+  'heavy-0.8x-bursty': { ms: 4000, supply: (ms) => lead(ms, 0.3, 0.8, 60) },
+  'jitter-stall-200ms': { ms: 3000, stall: [1500, 1700], supply: (ms) => lead(ms, 0.03, 1, 20) },
+  'steady-stall-200ms': { ms: 3000, stall: [1500, 1700], supply: (ms) => lead(ms, 0.1, 1, 20) },
+  'short-clip': { ms: 1500, duration: 0.08, supply: () => 1 },
+  'short-tail-trickle': { ms: 3000, duration: 0.6, supply: (ms) => (ms < 300 ? lead(ms, 0.5) : ms < 900 ? 0.5 : 1) },
+};
+
+const brief = (a) => JSON.stringify({ repeatedMs: a.repeatedMs, repeats: a.repeats.slice(0, 4), skips: a.skips.length,
+  skippedMs: a.skippedMs, gaps: a.gaps.slice(0, 4), dips: a.dips, hardEdges: a.hardEdges.slice(0, 4), firstMs: a.firstSoundMs });
+
+module.exports = { run, SCENARIOS, ctx };
+if (require.main === module) test.after(() => finish('audio underrun: all tests ran'));
+for (const sink of require.main === module ? ['worklet', 'buffer-source', 'refused'] : []) {
+  test(`video decoded at 0.5x under whenSlow 'every' never replays heard sound (${sink})`, async () => {
+    const { a, kind } = await run(SCENARIOS['video-every-0.5x'], { sink });
+    assert.equal(kind, sink === 'worklet' ? 'worklet' : 'buffer-source');
+    assert.ok(a.heard > 0, `no sound: ${brief(a)}`);
+    assert.equal(a.repeatedMs, 0, `the clock re-anchor rewound the sound: ${brief(a)}`);
+    assert.deepEqual(a.hardEdges, [], `a click: ${brief(a)}`);
+  });
+
+  test(`onSlowTile 'hold' waits silent at the heard sample and goes on from it: no repeat, no skip (${sink})`, async () => {
+    const { a } = await run(SCENARIOS['video-every-0.5x'], { sink, onSlowTile: 'hold' });
+    assert.equal(a.repeatedMs, 0, brief(a));
+    assert.ok(a.skippedMs <= 1, `held sound skipped: ${brief(a)}`);
+    assert.ok(a.gaps.length >= 1, `the hold never waited: ${brief(a)}`);
+    assert.deepEqual(a.hardEdges, [], brief(a));
+  });
+
+  for (const name of ['heavy-0.8x-bursty', 'jitter-stall-200ms', 'steady-stall-200ms']) {
+    test(`${name}: zero repeated samples, fades only at real underruns (${sink})`, async () => {
+      const { a } = await run(SCENARIOS[name], { sink });
+      assert.equal(a.repeatedMs, 0, brief(a));
+      assert.deepEqual(a.hardEdges, [], `a hard edge: ${brief(a)}`);
+      assert.ok(a.dips <= 2 * a.gaps.length + 2, `dips without underruns: ${brief(a)}`);
+      // 0.1 s decoded ahead cannot cover a 0.2 s stall: one real underrun, faded out and in.
+      if (name === 'steady-stall-200ms') assert.ok(a.gaps.length <= 1, brief(a));
+    });
+  }
+
+  for (const name of ['short-clip', 'short-tail-trickle']) {
+    test(`${name}: below the watermark it still plays, every sample once, and ends (${sink})`, async () => {
+      const sc = SCENARIOS[name];
+      const { a, p, decodedIdx } = await run(sc, { sink });
+      assert.equal(a.repeatedMs, 0, brief(a));
+      assert.ok(a.heard > 0, `never left buffering: ${brief(a)}`);
+      assert.ok(a.lastIndex >= decodedIdx - 1 - Math.round(0.012 * SR), `the tail was not drained (${a.lastIndex} of ${decodedIdx}): ${brief(a)}`);
+      assert.equal(p.playing, false, 'still playing (hung in buffering) after the end');
+      assert.equal(ended.length, 1, 'no end reported');
+    });
+  }
+}
