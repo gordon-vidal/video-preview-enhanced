@@ -20,16 +20,7 @@ CLAUDE.md
 .gitignore
 .gitattributes
 package-lock.json
-tsconfig.check.json
-tsconfig.contracts.json
-tsconfig.ui.json
-tsconfig.playback.json
-tsconfig.session.json
-tsconfig.platform.json
-tsconfig.page.json
-tsconfig.host.json
-tsconfig.engine.json
-tsconfig.test-engine.json
+config/**
 src/ts/**
 # Type declarations for `npm run typecheck` only: no page or host loads them
 media/**/*.d.ts

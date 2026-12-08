@@ -1,7 +1,7 @@
 'use strict';
 // The page root's decoder routes are typed against the wire contract (media/unified-contracts.d.ts HostToPageType):
 // the real table compiles, and the same file with a misspelled route does not. Both compile in memory with
-// tsconfig.page.json, nothing is written.
+// config/tsconfig.page.json, nothing is written.
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { test, after } = require('node:test');
@@ -15,7 +15,7 @@ const ROUTES = path.join(ROOT, 'media/page/decoderRoutes.ts');
 
 /** Diagnostics of decoderRoutes.ts, its text changed by `edit`. */
 function diagnosticsWith(edit) {
-  const config = ts.getParsedCommandLineOfConfigFile(path.join(ROOT, 'tsconfig.page.json'), {}, {
+  const config = ts.getParsedCommandLineOfConfigFile(path.join(ROOT, 'config/tsconfig.page.json'), {}, {
     ...ts.sys, onUnRecoverableConfigFileDiagnostic: (d) => { throw new Error(ts.flattenDiagnosticMessageText(d.messageText, '\n')); },
   });
   const host = ts.createCompilerHost(config.options);

@@ -13,7 +13,7 @@
     "skipLibCheck": true
   },
   "files": [
-    "media/unified-contracts.d.ts",
-    "tools/unified-contracts-check.js"
+    "../media/unified-contracts.d.ts",
+    "../tools/unified-contracts-check.js"
   ]
 }

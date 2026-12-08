@@ -3,7 +3,7 @@
 const { execFileSync } = require('node:child_process');
 const { readdirSync, statSync } = require('node:fs');
 const path = require('node:path');
-const { files: checkedFiles } = require('../tsconfig.check.json');
+const checkedFiles = require('../config/tsconfig.check.json').files.map((file) => file.replace(/^\.\.\//, ''));
 
 const root = path.join(__dirname, '..');
 const history = execFileSync('git', [
@@ -57,7 +57,7 @@ console.log('\nGit counts use non-merge commits reachable from HEAD in the last 
 ranked('Top 15 files by commit count', churn, 15, code, 'commits');
 ranked('Top 10 files changed together', coupling, 10, pair => JSON.parse(pair).map(code).join(' + '), 'commits');
 console.log(`\n## Typecheck coverage (${checkedFiles.length} files)\n`);
-console.log('Files listed in tsconfig.check.json. Semantic checks generally apply to marked regions.');
+console.log('Files listed in config/tsconfig.check.json. Semantic checks generally apply to marked regions.');
 for (const file of checkedFiles) console.log(`- ${code(file)}`);
 ranked('Top 10 largest files in src/ and media/ (excluding libav-vpe)', [
   ...sourceSizes('src'), ...sourceSizes('media'),

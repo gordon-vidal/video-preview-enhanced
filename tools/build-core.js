@@ -18,10 +18,10 @@ const signalsSharedPlugin = {
 /**
  * @param {{ name: string, globalName: string, rel?: string, tsconfig?: string, script?: string }} o `rel`: the bundle
  *   (default media/dist/<name>-core.js); `tsconfig`: the program that checks its sources (default
- *   tsconfig.<name>.json); `script`: the npm build that writes it (default build:<name>).
+ *   config/tsconfig.<name>.json); `script`: the npm build that writes it (default build:<name>).
  */
 async function buildCore({
-  name, globalName, rel = `media/dist/${name}-core.js`, tsconfig = `tsconfig.${name}.json`, script = `build:${name}`,
+  name, globalName, rel = `media/dist/${name}-core.js`, tsconfig = `config/tsconfig.${name}.json`, script = `build:${name}`,
 }) {
   const root = path.join(__dirname, '..');
   const out = path.join(root, rel);

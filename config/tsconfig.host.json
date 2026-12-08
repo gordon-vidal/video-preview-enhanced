@@ -11,5 +11,5 @@
     "moduleResolution": "node10",
     "types": ["node"]
   },
-  "include": ["src/ts/**/*.ts"]
+  "include": ["../src/ts/**/*.ts"]
 }

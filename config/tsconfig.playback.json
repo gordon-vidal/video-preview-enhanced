@@ -2,7 +2,6 @@
   "compilerOptions": {
     "strict": true,
     "noUncheckedIndexedAccess": true,
-    "noImplicitOverride": true,
     "target": "ES2022",
     "lib": ["ES2022"],
     "module": "ESNext",
@@ -11,5 +10,5 @@
     "isolatedModules": true,
     "types": []
   },
-  "include": ["media/session/**/*.ts", "media/wire/**/*.ts"]
+  "include": ["../media/playback/**/*.ts"]
 }

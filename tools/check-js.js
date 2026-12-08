@@ -49,7 +49,7 @@ function load(name) {
 }
 
 function checkRegions() {
-  const loaded = load('tsconfig.check.json');
+  const loaded = load('config/tsconfig.check.json');
   if (!loaded) return;
   const { program } = loaded;
   const diagnostics = [...loaded.errors, ...program.getSyntacticDiagnostics()];
@@ -69,7 +69,7 @@ function checkRegions() {
 
 // Only the contract files' own errors count: the modules they pull in are checked by their regions, not under `strict`.
 function checkContracts() {
-  const loaded = load('tsconfig.contracts.json');
+  const loaded = load('config/tsconfig.contracts.json');
   if (!loaded) return;
   const { program } = loaded;
   const diagnostics = [...loaded.errors];

@@ -5,5 +5,5 @@
     "noUncheckedIndexedAccess": true,
     "noImplicitOverride": true
   },
-  "include": ["test/engine/**/*.ts"]
+  "include": ["../test/engine/**/*.ts"]
 }
