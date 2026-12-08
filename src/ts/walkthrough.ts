@@ -1,9 +1,8 @@
-'use strict';
 // Keep free of the vscode module: unit tests load it to check package.json and docs/agents.md stay in sync.
 
-const WALKTHROUGH_ID = 'videoPreviewEnhanced.setup';
+export const WALKTHROUGH_ID = 'videoPreviewEnhanced.setup';
 
-const AGENT_SNIPPET = [
+export const AGENT_SNIPPET = [
   '## Video inspection links (VS Code)',
   '',
   'When you generate, transcode, or compare video files, include clickable `vscode://` links so I can inspect them directly in Video Preview Enhanced:',
@@ -18,18 +17,23 @@ const AGENT_SNIPPET = [
   'Use `vscode://` links in terminals, Markdown reports (Markdown Preview), and external apps. If a chat panel blocks `vscode://`, link directly to the video file or folder instead.',
 ].join('\n');
 
-const SKILL_COMMAND = 'npx skills add gordon-vidal/video-preview-enhanced --skill video-preview-links -g';
+export const SKILL_COMMAND = 'npx skills add gordon-vidal/video-preview-enhanced --skill video-preview-links -g';
 
-const GUIDE_KEY = 'videoPreviewEnhanced.setupGuideOpened';
+export const GUIDE_KEY = 'videoPreviewEnhanced.setupGuideOpened';
+
+export interface GuideContext {
+  readonly opened?: unknown;
+  readonly onboarding?: unknown;
+  readonly openOnInstall?: unknown;
+}
 
 // VS Code opens a walkthrough itself only after an install from the Extensions view (not VSIX, CLI, SSH or Sync).
-/** @param {{ opened?: unknown, onboarding?: unknown, openOnInstall?: unknown }} ctx */
-function shouldOpenGuide(ctx) {
+export function shouldOpenGuide(ctx: GuideContext): boolean {
   return !ctx.opened && !ctx.onboarding && ctx.openOnInstall !== false;
 }
 
 // Only the when-clause shapes the walkthrough uses; throws on anything else so a new clause fails the unit test.
-function isShown(when, remoteName) {
+export function isShown(when: string | null | undefined, remoteName: string | undefined): boolean {
   if (!when) return true;
   return when.split('||').some((alt) => alt.split('&&').every((term) => {
     const t = term.trim();
@@ -41,13 +45,16 @@ function isShown(when, remoteName) {
   }));
 }
 
-function nextStep(steps, id, remoteName) {
+export interface WalkthroughStep {
+  readonly id: string;
+  readonly when?: string | null | undefined;
+}
+
+export function nextStep(steps: readonly WalkthroughStep[], id: string, remoteName: string | undefined): string | null {
   const at = steps.findIndex((s) => s.id === id);
   if (at < 0) return null;
   const next = steps.slice(at + 1).find((s) => isShown(s.when, remoteName));
   return next ? next.id : null;
 }
 
-const doneKey = (id) => `videoPreviewEnhanced.setupDone.${id}`;
-
-module.exports = { WALKTHROUGH_ID, AGENT_SNIPPET, SKILL_COMMAND, GUIDE_KEY, shouldOpenGuide, isShown, nextStep, doneKey };
+export const doneKey = (id: string): string => `videoPreviewEnhanced.setupDone.${id}`;

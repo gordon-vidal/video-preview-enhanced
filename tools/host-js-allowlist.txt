@@ -1,9 +1,6 @@
 # Hand-written host JavaScript from before ADR 0005. New host code is strict TypeScript in src/ts/.
 # Delete a line when its file is ported (tools/check-host-js.js).
-src/agent-instructions.js
-src/associations.js
 src/clipexport.js
-src/debug-cmd.js
 src/exact_frame.js
 src/extension.js
 src/ffmpeg.js
@@ -24,6 +21,4 @@ src/transcode_probe.js
 src/unified-sources.js
 src/unified-viewer.js
 src/urlsource.js
-src/vscode-workbench.js
-src/walkthrough.js
 src/warm-decoder.js

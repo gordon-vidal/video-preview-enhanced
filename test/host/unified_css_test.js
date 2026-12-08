@@ -470,7 +470,7 @@ const anySelector = (css, test) => [...selectorsOf(css)].some(test);
 { // ADR 0005: media/tokens-vscode.css is the only place that reads VS Code's theme; everything else uses --vpe-*.
   const ROOT = path.join(__dirname, '..', '..');
   const SKIP = new Set(['media/tokens-vscode.css', 'media/dist', 'media/libav-vpe', 'media/screenshots', 'media/marketing',
-    'src/agent-instructions.js']); // the instructions page is a separate document, not the player
+    'src/ts/agent-instructions.ts', 'src/agent-instructions.js']); // the instructions page is a separate document, not the player
   const leaks = [];
   const walk = (rel) => {
     for (const e of fs.readdirSync(path.join(ROOT, rel), { withFileTypes: true })) {

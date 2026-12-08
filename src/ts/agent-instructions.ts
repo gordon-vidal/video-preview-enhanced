@@ -1,6 +1,4 @@
-'use strict';
-
-function escapeHtml(text) {
+export function escapeHtml(text: unknown): string {
   return String(text)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -8,8 +6,13 @@ function escapeHtml(text) {
     .replace(/"/g, '&quot;');
 }
 
-/** @param {{ snippet: string, skillCommand: string, nonce: string }} opts */
-function renderHtml({ snippet, skillCommand, nonce }) {
+export interface InstructionsPageOptions {
+  readonly snippet: string;
+  readonly skillCommand: string;
+  readonly nonce: string;
+}
+
+export function renderHtml({ snippet, skillCommand, nonce }: InstructionsPageOptions): string {
   const escSnippet = escapeHtml(snippet);
   const escSkill = escapeHtml(skillCommand);
 
@@ -149,5 +152,3 @@ function renderHtml({ snippet, skillCommand, nonce }) {
 </body>
 </html>`;
 }
-
-module.exports = { renderHtml, escapeHtml };
