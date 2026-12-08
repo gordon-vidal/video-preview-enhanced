@@ -2,6 +2,7 @@
 import type { FfmpegInput } from '../ffmpeg';
 import type { HostClock } from '../platform/clock';
 import type { MediaProcessHost } from '../platform/process/media-process-host';
+import type { LinkSample } from '../stream-adapt';
 
 /** The probed video stream, as src/probe.js reports it. */
 export interface ProbedVideo {
@@ -68,21 +69,81 @@ export type DecoderRequest =
   | { readonly type: 'hidden'; readonly on?: unknown }
   | { readonly type: 'audioRate'; readonly rate?: unknown };
 
-export interface DecoderDebugState {
-  readonly transport: string | undefined;
+/** The packets the page already holds after a seek (media/engine/packet-cache.ts). */
+export interface HeldPackets {
+  readonly keyT: number;
+  readonly lastT: number;
+  readonly enc?: number | undefined;
+  readonly audioUntil?: number | undefined;
+}
+
+export interface StreamSeek {
+  readonly type: 'seek';
+  readonly gen: number;
+  readonly t: number;
+  readonly have?: HeldPackets | null | undefined;
+  readonly playing?: boolean | undefined;
+  /** Tile role and test hooks ride on each seek. */
+  readonly fastFirst?: boolean | undefined;
+  readonly quick?: boolean | null | undefined;
+  readonly warm?: boolean | undefined;
+  readonly clock?: boolean | undefined;
+  readonly priority?: boolean | undefined;
+}
+
+export interface StreamLinkReport extends LinkSample {
+  readonly type: 'remoteLink';
+  readonly gen: number;
+  readonly debugRate?: unknown;
+}
+
+/** The page's requests to an encoded stream (media/engine.js remote transcode). */
+export type StreamRequest =
+  | { readonly type: 'open'; readonly hidden?: boolean | undefined; readonly wantsAudio?: boolean | undefined; readonly view?: { readonly w?: unknown; readonly h?: unknown } | null | undefined }
+  | { readonly type: 'view'; readonly w?: unknown; readonly h?: unknown; readonly playing?: boolean | undefined }
+  | { readonly type: 'playback'; readonly playing?: boolean | undefined }
+  | { readonly type: 'wantsAudio'; readonly on?: boolean | undefined; readonly t?: unknown }
+  | { readonly type: 'remoteAudioFailed'; readonly message?: string | undefined }
+  | { readonly type: 'config'; readonly video?: string | undefined; readonly audio?: string | undefined }
+  | { readonly type: 'more'; readonly gen: number; readonly limit?: number | undefined; readonly videoUntil?: number | undefined }
+  | StreamSeek
+  | StreamLinkReport
+  | { readonly type: 'hidden'; readonly on?: unknown }
+  | { readonly type: 'fill'; readonly id: unknown; readonly from: unknown; readonly to: unknown }
+  | { readonly type: 'fillMore' | 'sharpMore'; readonly id: unknown }
+  | { readonly type: 'fillStop' | 'sharpStop' }
+  | { readonly type: 'sharp'; readonly id: unknown; readonly t: unknown };
+
+/** What every host decoder reports to the debug probes. */
+export interface DecoderDebugBase {
   readonly size: readonly [number, number];
   readonly pendingRestart: boolean;
   readonly ffmpegProcesses: number;
 }
 
-/** What a session holds of any host decoder. */
-export interface HostDecoder {
-  handle(message: DecoderRequest): Promise<unknown>;
+/** The native decoder's debug state: its frame transport besides the shared fields. */
+export interface DecoderDebugState extends DecoderDebugBase {
+  readonly transport: string | undefined;
+}
+
+/** The encoded stream's debug state: the size a pending restart moves to, its link tier and tone-mapper. */
+export interface StreamDebugState extends DecoderDebugBase {
+  readonly targetSize: readonly [number, number] | null;
+  readonly tier: number;
+  readonly slowLink: boolean;
+  readonly tonemap: string | null;
+}
+
+/** What a session holds of any host decoder; `M` is the page requests it speaks, `D` its debug state. */
+export interface HostDecoder<M = DecoderRequest, D extends DecoderDebugBase = DecoderDebugBase> {
+  handle(message: M): Promise<unknown>;
   /** A hidden tab stops its decode until the page seeks again. */
   setHidden(on: boolean): void;
   /** True when the page's picture is not the source's own (scaled or converted). */
   lossy(): boolean;
-  debugState(): DecoderDebugState;
+  debugState(): D;
+  /** Still delivering what the page asked for (the host waits for it before an update). */
+  busy?(): boolean;
   dispose(): void;
 }
 
@@ -94,7 +155,7 @@ export interface DecoderSink {
   readonly origin?: string | null | undefined;
 }
 
-export type DecoderFactory<O, D extends HostDecoder = HostDecoder> = (options: O) => D;
+export type DecoderFactory<O, D extends HostDecoder<never> = HostDecoder> = (options: O) => D;
 
 export interface NativeDecoderOptions {
   readonly tools: DecoderTools;

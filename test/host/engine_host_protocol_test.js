@@ -129,7 +129,7 @@ function setup(fields = {}) {
     });
     await player.start();
     const page = (m) => deliverToDecoder(player, m);
-    // nd: the decoder's worker-like messages (src/native.js, src/stream.js) go to onWorker.
+    // nd: the decoder's worker-like messages (src/native.js, src/ts/decode/stream) go to onWorker.
     page({ type: 'nd', clipId: 'A', m: { type: 'transcodeInfo', transcode: { lossy: true } } });
     assert.deepStrictEqual(json(player.info.transcode), { lossy: true });
     assert.strictEqual(player.nativeLossy, true);

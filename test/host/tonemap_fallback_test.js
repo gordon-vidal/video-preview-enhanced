@@ -1,6 +1,6 @@
 'use strict';
 // node test/run.js unit --grep tonemap_fallback: Live transcode's HDR tone-mapper fallback in the per-seek path
-// (src/stream.js watchVideo, Step 0a). A hardware tone-mapper that fails before any frame is dropped for every stream
+// (src/ts/decode/stream watchVideo, Step 0a). A hardware tone-mapper that fails before any frame is dropped for every stream
 // with that ffmpeg; one that has given frames in this stream is not blamed for a later failure (NVENC out of sessions,
 // a driver hiccup, a read error), so it is not banned for every HDR video. Without ffmpeg (fake processes).
 const { finish } = require('../lib/finish');
@@ -55,7 +55,7 @@ function make(tools) {
     await exits(a.launched[0], 1);
     assert.ok(!a.logs.some((l) => /libplacebo HDR tone-mapping failed/.test(l)), a.logs.join('\n'));
     assert.ok(a.launched.length >= 2, `the stream restarts: ${a.logs.join('\n')}`);
-    // The encoder is the suspect (src/stream.js Step 2), not the tone-mapper: no next tone-mapping path on the GPU.
+    // The encoder is the suspect (src/ts/decode/stream Step 2), not the tone-mapper: no next tone-mapping path on the GPU.
     assert.ok(a.logs.some((l) => /h264_nvenc failed/.test(l)), a.logs.join('\n'));
     assert.notStrictEqual(a.launched.at(-1).tonemap, 'opencl');
     const b = make(tools);

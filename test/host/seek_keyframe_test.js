@@ -1,5 +1,5 @@
 'use strict';
-// node test/run.js unit --grep seek_keyframe: a Live transcode start or seek (src/stream.js args) decodes from the
+// node test/run.js unit --grep seek_keyframe: a Live transcode start or seek (src/ts/decode/stream args) decodes from the
 // keyframe at or before its target, not one GOP earlier, and still lands on the exact frame. With ffmpeg on PATH:
 // generated long-GOP H.264 clips with B-frames (MP4 and MKV; MKV is where ffmpeg moves its seek point back by 3/23 s),
 // targets on a keyframe, just before and after one, between two frames, and a variable-frame-rate clip. Measured by

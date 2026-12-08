@@ -1,5 +1,5 @@
 'use strict';
-// node test/host/stream_transition_test.js: Live transcode size transitions (src/stream.js reSize / seek) without
+// node test/host/stream_transition_test.js: Live transcode size transitions (src/ts/decode/stream reSize / seek) without
 // ffmpeg: a larger picture while playing switches in-band, repeated
 // view messages ask the page for one seek only, and a pending shrink never forces ffmpeg to restart a step back.
 const { finish } = require('../lib/finish');

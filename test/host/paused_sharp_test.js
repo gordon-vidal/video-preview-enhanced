@@ -1,5 +1,5 @@
 'use strict';
-// node test/run.js unit --grep paused_sharp: Live transcode, paused (src/stream.js): the fast first picture (a small
+// node test/run.js unit --grep paused_sharp: Live transcode, paused (src/ts/decode/stream): the fast first picture (a small
 // first keyframe when the link is slow) and the sharp paused frame (one visually lossless picture, sent in pieces the
 // page pulls), without ffmpeg.
 const { finish } = require('../lib/finish');

@@ -1,0 +1,109 @@
+// Fill: a one-shot encode of the frames behind the paused frame, sent in pieces as the page asks for more.
+import { SeekHistoryBuffer } from '../../stream-buffer';
+import { isGpuEncoder } from '../../transcode_args';
+import { limitFrames } from './encode-args';
+import { messageOf } from './stream-view';
+import type { FfmpegProc, FillJob, StreamView } from './stream-view';
+
+const FILL_PIECE_BYTES = 96 * 1024;
+
+export interface FillRequest {
+  readonly id: unknown;
+  readonly from: unknown;
+  readonly to: unknown;
+}
+
+export function fill(s: StreamView, m: FillRequest): void {
+  s.stopFill();
+  const id = m.id;
+  const fps = s.fps;
+  const from = Math.max(0, Math.round(Number(m.from) * fps) / fps);
+  const frames = Math.round((Number(m.to) - from) * fps);
+  const no = (error: string): void => s.post({ type: 'fillBatch', id, video: [], done: true, error });
+  if (s.disposed || s.failed || s.hidden || !s.pr.video || !(fps > 0)) { no('unavailable'); return; }
+  if (!(frames > 0)) { no('nothing to fill'); return; }
+  // A copy of the source's own GOPs (B-frames, sparse keyframes) is not kept by the page: nothing to gain.
+  if (s.pipelineMode === 'direct-stream' || s.useDirectStream()) { no('direct stream'); return; }
+  if (s.host.fillsRunning >= s.host.maxFills) { no('busy'); return; }
+  let proc: FfmpegProc | null = null;
+  let preempted = false;
+  const token = isGpuEncoder(s.encoder)
+    ? s.gpu.acquireShort('fill', { preempt: () => { preempted = true; s.stopProcess(proc); } }) : null;
+  if (isGpuEncoder(s.encoder) && !token) { no('busy'); return; }
+  // args() records the pipeline it builds on this stream: the fill must not change what the live stream reports.
+  const keep = { mode: s.pipelineMode, tonemap: s.tonemapKind, gpuDecode: s.gpuDecode, playing: s.playing };
+  let argv: string[];
+  try { s.playing = false; argv = s.args(from, false); } catch (e) { s.gpu.release(token); no(messageOf(e)); return; } finally {
+    s.pipelineMode = keep.mode;
+    s.tonemapKind = keep.tonemap;
+    s.gpuDecode = keep.gpuDecode;
+    s.playing = keep.playing;
+  }
+  limitFrames(argv, frames);
+  try { proc = s.spawnJob(argv); } catch (e) { s.gpu.release(token); no(messageOf(e)); return; }
+  s.host.startFill();
+  const job = proc;
+  const buf = new SeekHistoryBuffer({ fps, hasAudio: false, remote: s.remote });
+  buf.reset(from);
+  buf.enc = s.host.nextEncode();
+  const f: FillJob = { id, proc: job, buf, sent: 0, ended: false, waiting: false, failed: '', t0: s.hostClock.now(), from, frames, bytes: 0 };
+  s.filling = f;
+  let err = '';
+  job.on('error', (e) => { err += String(e); });
+  job.stderr?.on('data', (d) => { err = (err + String(d)).slice(-500); });
+  job.stdout.on('data', (d) => {
+    buf.pending = buf.pending.length ? Buffer.concat([buf.pending, d]) : d;
+    buf.split(false);
+    if (f.waiting && s.filling === f) s.fillMore({ id });
+  });
+  job.on('close', (code) => {
+    s.host.endFill();
+    s.gpu.release(token);
+    // A failed run's last bytes may be a frame cut off: only whole frames (each ended by the next one's delimiter).
+    buf.split(code === 0);
+    f.ended = true;
+    // Part way is a failure too: the page holds only what arrived (media/engine.js onFillBatch), never the range asked.
+    if (code !== 0) f.failed = preempted ? 'busy' : err.trim().split(/\r?\n/).pop() || `ffmpeg exit ${code}`;
+    else if (buf.vAll.length < frames) f.failed = `only ${buf.vAll.length} of ${frames} frames`;
+    if (s.filling === f && f.waiting) s.fillMore({ id });
+  });
+  s.log(`remote stream: filling ${from.toFixed(3)}-${(from + frames / fps).toFixed(3)} s behind the paused frame (${frames} frames)`);
+  f.waiting = true;
+}
+
+export function fillMore(s: StreamView, m: { readonly id: unknown }): void {
+  const f = s.filling;
+  if (!f || f.id !== m.id) return;
+  const vAll = f.buf.vAll;
+  let end = f.sent;
+  let bytes = 0;
+  for (let p = vAll[end]; p && (end === f.sent || bytes + p.data.byteLength <= FILL_PIECE_BYTES); p = vAll[end]) {
+    bytes += p.data.byteLength;
+    end++;
+  }
+  if (end === f.sent) {
+    if (!f.ended) { f.waiting = true; return; }
+    s.filling = null;
+    if (f.failed) s.log(`remote stream: fill failed (${f.failed})`);
+    s.post({ type: 'fillBatch', id: f.id, video: [], done: true, ...(f.failed ? { error: f.failed } : {}) });
+    return;
+  }
+  f.waiting = false;
+  const video = vAll.slice(f.sent, end);
+  f.sent = end;
+  f.bytes += bytes;
+  const done = f.ended && end === vAll.length;
+  if (done) {
+    s.filling = null;
+    s.log(`remote stream: filled ${f.sent} frames behind the paused frame, ${(f.bytes / 1024).toFixed(0)} KiB in ${s.hostClock.now() - f.t0} ms`
+      + `${f.failed ? ` (failed part way: ${f.failed})` : ''}`);
+  }
+  s.post({ type: 'fillBatch', id: f.id, video, done, ...(done && f.failed ? { error: f.failed } : {}) });
+}
+
+export function stopFill(s: StreamView): void {
+  const f = s.filling;
+  if (!f) return;
+  s.filling = null;
+  if (!f.ended) s.stopProcess(f.proc);
+}

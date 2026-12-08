@@ -1,18 +1,6 @@
-import type { RunTool } from './ffmpeg';
-import type { EncoderTools } from './transcode_probe';
+import { EncodedStream } from './stream';
 
-/** The parts of the hand-written src/stream.js this module re-exports. */
-interface StreamModule {
-  readonly EncodedStream: new (options: Readonly<Record<string, unknown>>) => object;
-  readonly PCM_KBPS: number;
-  readonly OPUS_KBPS: number;
-  audioEncoderFor(tools: EncoderTools, exec?: RunTool): Promise<string | null>;
-  opusArgs(encoder: string): string[];
-}
-
-const stream = require('../stream') as StreamModule;
-
-export const { EncodedStream, PCM_KBPS, OPUS_KBPS, audioEncoderFor, opusArgs } = stream;
+export { EncodedStream, OPUS_KBPS, PCM_KBPS, audioEncoderFor, opusArgs } from './stream';
 /** The remote-session name of the same encoder: one class serves local transcodes and Remote-SSH streaming. */
 export const RemoteStream = EncodedStream;
 export { LINK_SETTLE_MS, LINK_TIERS } from './stream-adapt';

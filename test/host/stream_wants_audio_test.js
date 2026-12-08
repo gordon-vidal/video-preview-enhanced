@@ -1,5 +1,5 @@
 'use strict';
-// Compare's demand-driven sound (src/stream.js wantsAudio): a muted tile spawns no sound ffmpeg, sends no sound, has no
+// Compare's demand-driven sound (src/ts/decode/stream wantsAudio): a muted tile spawns no sound ffmpeg, sends no sound, has no
 // half-second picture cap for sound and no sound term in the link budget; it starts sound mid-stream when it becomes
 // the sound tile, and a seek back into history kept while it was muted does not play silent. No ffmpeg runs.
 const { finish } = require('../lib/finish');

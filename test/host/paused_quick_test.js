@@ -1,5 +1,5 @@
 'use strict';
-// node test/run.js unit --grep paused_quick: Live transcode, paused, on a slow link (src/stream.js startQuick): when the
+// node test/run.js unit --grep paused_quick: Live transcode, paused, on a slow link (src/ts/decode/stream startQuick): when the
 // encoder cannot make its first keyframe small (NVENC and the other GPU encoders; only x264 can), the host encodes the
 // target frame once more at half the width and height and sends it before the stream's own frames; it holds a GPU
 // encoder session, is skipped over the budget, and a seek or hide stops it. Without ffmpeg (fake processes).

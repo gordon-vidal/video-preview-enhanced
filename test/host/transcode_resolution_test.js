@@ -1,6 +1,6 @@
 'use strict';
 // node test/run.js unit --grep transcode_resolution: a Live transcode resolution fixed for one video (⚙ › Live
-// transcode › Resolution, src/stream.js setResolution), its bar chip and panel choices (media/ui/playerText.ts) and the
+// transcode › Resolution, src/ts/decode/stream setResolution), its bar chip and panel choices (media/ui/playerText.ts) and the
 // default for new tabs (videoPreviewEnhanced.transcodeResolution, src/settings.js), without ffmpeg or VS Code.
 const { finish } = require('../lib/finish');
 const assert = require('assert');

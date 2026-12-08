@@ -335,7 +335,7 @@ module.exports = [{
     const { out, run } = lib.recorder();
     // Paused over a slow link (2 Mb/s): a seek the host serves shows a small first keyframe (fast first picture), and
     // once the page has rested on the frame for 150 ms the host sends that frame visually lossless, which replaces it
-    // only while the page is still on it (media/engine.js requestSharp, src/stream.js sharp). Measured before (both
+    // only while the page is still on it (media/engine.js requestSharp, src/ts/decode/stream sharp). Measured before (both
     // off) and after on fresh places; the sharp frame must be the frame shown, checked against the source's frames.
     // First in this case: no link estimate from an earlier clip in this session.
     await run('paused-sharp', async (ok, r) => {
@@ -416,7 +416,7 @@ module.exports = [{
         await h.closeClip(vs);
       }
     });
-    // The quick first picture (src/stream.js startQuick, media/engine.js onQuickFrame): over the same 2 Mb/s link, a
+    // The quick first picture (src/ts/decode/stream startQuick, media/engine.js onQuickFrame): over the same 2 Mb/s link, a
     // paused seek the host serves first shows the target frame at half the width and height, sent before the stream's
     // frames, then the stream's own frame. For any encoder (NVENC ignores the small first keyframe); here forced on
     // through the test hook, before = neither it nor x264's small first keyframe. Times from the page (not asserted:
@@ -492,7 +492,7 @@ module.exports = [{
     });
     // Play after a paused seek served from the page's packets: the page keeps the sound it received too
     // (media/engine/packet-cache.ts addSound), so play starts with the picture and sound it holds while the host sends what
-    // follows them (media/engine.js takeHeld, src/stream.js skipHeld). Page times from play to the picture moving and to
+    // follows them (media/engine.js takeHeld, src/ts/decode/stream skipHeld). Page times from play to the picture moving and to
     // the sound playing, and where that sound starts; before = the held sound not used (test hook). Asserted: every
     // seek served from the page, the held sound offered and skipped by the host, sound from the play position.
     await run('play-cached-sound', async (ok, r) => {
@@ -551,7 +551,7 @@ module.exports = [{
         r.after = [];
         for (const sec of [8.6, 7, 5.4]) r.after.push(await playFrom(sec));
         // The page path: the seek served from the page's packets and the host still holding that GOP (it skips the
-        // packets the page offers: src/stream.js skipHeld). Otherwise the host restarts there and sends everything.
+        // packets the page offers: src/ts/decode/stream skipHeld). Otherwise the host restarts there and sends everything.
         // Each place was received whole before (the 6 s of play), so every seek is served from the page: a read of a
         // held GOP that the next seek cut off part way must not lose the frames it did not reach (packet-cache add).
         const paged = (a) => a.filter((x) => x.local && x.hostSkipped);
@@ -609,7 +609,7 @@ module.exports = [{
         await h.sleep(500);
         const fillFrom = vs.mark();
         r.away = await timed(() => p.seek(30.0 + 0.5 / fps), 750, 'frame 750');
-        // Paused on a fresh jump: the host fills in the 2 s behind it (src/stream.js fill), so steps back stay on the
+        // Paused on a fresh jump: the host fills in the 2 s behind it (src/ts/decode/stream fill), so steps back stay on the
         // page even over the slow link. Its encode started paused: keyframes every 0.5 s.
         const filled = await vs.waitLog(new RegExp(`\\[${p.name}\\] webview: fill behind the paused frame: \\d+ frames`), { from: fillFrom, timeout: 15000, what: 'fill behind' }).catch(() => '');
         r.fill = filled.replace(/^.*webview: /, '');

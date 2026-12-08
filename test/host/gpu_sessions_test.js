@@ -1,6 +1,6 @@
 'use strict';
 // node test/run.js unit --grep gpu_sessions: the host's GPU encoder sessions (src/ts/gpu-session-arbiter.ts) and how
-// Live transcode uses them (src/stream.js): a foreground stream that finds every session held stops the lowest-priority
+// Live transcode uses them (src/ts/decode/stream): a foreground stream that finds every session held stops the lowest-priority
 // paused job and waits a bounded time for its process to exit (else the CPU encoder, one notice per session); encoder
 // starts are capped and taken clock tile first; every session is given back exactly once, when its process has exited.
 const { finish } = require('../lib/finish');

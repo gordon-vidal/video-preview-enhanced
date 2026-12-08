@@ -1,6 +1,6 @@
 'use strict';
 // node test/run.js unit --grep warm_decoder: Live transcode's kept-running decoder (src/warm-decoder.js) and how the
-// stream uses it (src/stream.js warmSegment): which sources qualify, the remux's time mapping, the MPEG-TS feed (whole
+// stream uses it (src/ts/decode/stream warmSegment): which sources qualify, the remux's time mapping, the MPEG-TS feed (whole
 // frames, continuity counters, the end-of-sequence NAL before each jump) and output (frames by PES), a segment's
 // checks (frame sequence, IDR first), the idle end, the GPU session, the stream's fallback to ffmpeg per seek; with
 // ffmpeg on PATH, generated H.264 and HEVC clips with B-frames (HEVC: open GOP) land on the exact frame after every jump.
@@ -240,7 +240,7 @@ async function until(ready, why, ms = 10000) {
   }
 
   // ---- The stream's use of it (fakes) ---------------------------------------------------------------------------
-  /** No spawn throttle (src/stream.js SPAWN_GAP_MS): each seek starts at once. */
+  /** No spawn throttle (src/ts/decode/stream SPAWN_GAP_MS): each seek starts at once. */
   const quiet = (s) => { s.lastSpawnAt = -Infinity; s.lastSeekAt = -Infinity; };
   function make({ encoder = 'libx264', probed = PROBED(), gpu = createGpuSessions(8), warm = true } = {}) {
     const logs = [];

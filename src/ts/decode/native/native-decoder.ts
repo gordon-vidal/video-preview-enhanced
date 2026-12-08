@@ -29,7 +29,7 @@ const MAX_QUEUED_FRAMES = 12; // on a 32 GB machine; less on smaller ones (opts.
 export const nativeCredits = (large: boolean): { readonly batch: number; readonly cap: number } => (large ? { batch: 2, cap: 4 } : { batch: 8, cap: 16 });
 let lastAudioRate = AUDIO_RATE;
 
-export class NativeDecoder implements HostDecoder {
+export class NativeDecoder implements HostDecoder<DecoderRequest, DecoderDebugState> {
   transport: string; onMessages: (() => void) | null | undefined; origin: string | null | undefined; maxQueued: number; largeGrid: boolean;
   credit: { readonly batch: number; readonly cap: number }; messageMaxHeight: number; link: FrameLink = 'message';
   tools: DecoderTools; file: string | null | undefined; input: DecoderInput; post: DecoderPost; postRaw: DecoderPost; log: DecoderLog;

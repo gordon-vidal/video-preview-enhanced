@@ -15,8 +15,12 @@ const ROOT = path.join(__dirname, '..');
 const POST_CALLEES = new Set(['post', 'postRaw', 'postAny', 'postMessage']);
 /** Files whose own sender has another name. */
 const FILE_CALLEES = { 'src/ts/unified-session.ts': ['send'] };
-/** Inner native-decoder messages: the session wraps each as `{ type: 'nd', m }` (postNativeReply). */
-const ND_CHANNEL = { 'src/ts/decode/native/native-decoder.ts': 'this.post', 'src/stream.js': 'this.post' };
+/**
+ * Inner decoder messages: the session wraps each as `{ type: 'nd', m }` (postNativeReply). A key is one file or, ending
+ * in '/', every file under that folder (the encoded stream's steps post through their `s` view of it).
+ */
+const ND_CHANNEL = { 'src/ts/decode/native/native-decoder.ts': ['this.post'], 'src/ts/decode/stream/': ['this.post', 's.post'] };
+const ndKeyOf = (file) => Object.keys(ND_CHANNEL).find((k) => (k.endsWith('/') ? file.startsWith(k) : file === k));
 /**
  * Post sites whose type is computed, and why. Their types are the notice table's: the keys of a `const <table> = { ... }`
  * in the file, or the schemas' own list when the file has `const <table> = HIDE_NOTICE_TYPES`.
@@ -156,7 +160,8 @@ function scanPosts(sources, hideTypes = []) {
     const record = (call) => {
       const line = sf.getLineAndCharacterOfPosition(call.getStart(sf)).line + 1;
       const callee = call.expression.getText(sf);
-      if (ND_CHANNEL[file] === callee) { ndSeen.add(file); return; }
+      const ndKey = ndKeyOf(file);
+      if (ndKey && ND_CHANNEL[ndKey].includes(callee)) { ndSeen.add(ndKey); return; }
       const argText = unwrap(call.arguments[0]).getText(sf);
       const dyn = DYNAMIC.find((d) => d.file === file && d.arg === argText);
       if (dyn) {
@@ -233,8 +238,9 @@ function checkHostWire(o = {}) {
     const seen = dynamicSeen.get(`${d.file} ${d.arg}`) || 0;
     if (seen !== d.count) problems.push(`stale DYNAMIC entry: ${d.file} posts ${d.arg} ${seen} times, listed ${d.count}`);
   }
-  for (const [file, callee] of Object.entries(ND_CHANNEL)) {
-    if (files.has(file) && !ndSeen.has(file)) problems.push(`stale ND_CHANNEL entry: ${file} has no ${callee}(...) call`);
+  for (const [key, callees] of Object.entries(ND_CHANNEL)) {
+    const present = [...files].some((f) => ndKeyOf(f) === key);
+    if (present && !ndSeen.has(key)) problems.push(`stale ND_CHANNEL entry: ${key} has no ${callees.join(' or ')}(...) call`);
   }
   const owner = new Map();
   for (const [name, types] of Object.entries(owners)) {

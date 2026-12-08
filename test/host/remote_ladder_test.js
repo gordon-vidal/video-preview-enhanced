@@ -145,8 +145,8 @@ assert.ok(PCM_KBPS === 1536, `PCM ${PCM_KBPS}`);
   delete rs.restartVideo;
   rs.restartVideo();
   assert.strictEqual(rs.settleAt, Infinity, 'a restart ignores link samples until first output');
-  const src = require('fs').readFileSync(require.resolve('../../src/stream'), 'utf8');
-  assert.match(src, /this\.link\.resetForSeek\(Date\.now\(\)\); \/\/ the buffer refills after any seek/);
+  const src = require('fs').readFileSync(require.resolve('../../src/ts/decode/stream/history.ts'), 'utf8');
+  assert.match(src, /s\.link\.resetForSeek\(s\.hostClock\.now\(\)\); \/\/ the buffer refills after any seek/);
 }
 
 { // A read that outlasts the window (nothing delivered, kbps 0) is a link that slow: straight to the floor.

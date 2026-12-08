@@ -17,6 +17,7 @@ const ENGINE_CORE = [
 ];
 const ENGINE = [...ENGINE_CORE, 'media/decoder-worker.js', 'media/pool.js', 'media/libav-vpe', 'media/membudget.js', 'media/timestretch.js', 'media/hdr.js'];
 const HOST = ['src/extension.js', ...UNIFIED_SRC, 'src/ts/decide.ts', 'src/ts/avi.ts', 'src/ts/rotation.ts'];
+const STREAM = ['src/ts/stream.ts', 'src/ts/decode/stream'];
 const NATIVE = ['src/ts/native.ts', 'src/ts/decode', 'src/ts/nativepts.ts', 'src/ts/frameserver.ts', 'src/ts/ffmpeg.ts', 'src/ts/ffmpeg', 'src/ts/process-runner.ts', 'src/ts/probe.ts', 'src/ts/hwaccel.ts', 'src/ts/hardware.ts', 'src/ts/localff.ts', 'src/ts/thumbhost.ts'];
 const COMPARE = [
   ...UNIFIED_SRC, 'src/ts/burst.ts', 'src/ts/comparepick.ts', 'src/ts/framelink.ts',
@@ -119,13 +120,13 @@ module.exports = [
   {
     name: 'multiview-transcode',
     journey: 'Compare streams two tiles, shares their bitrate cap, and switches one tile to its original video',
-    sources: [...COMPARE, 'src/stream.js', 'src/ts/stream-adapt.ts', 'src/ts/stream-buffer.ts', 'src/ts/transcode_policy.ts', 'media/ui/playerText.ts'],
+    sources: [...COMPARE, ...STREAM, 'src/ts/stream-adapt.ts', 'src/ts/stream-buffer.ts', 'src/ts/transcode_policy.ts', 'media/ui/playerText.ts'],
     steps: [{ case: 'multiview-transcode' }],
   },
   {
     name: 'multiview-transcode-packets',
     journey: 'Compare on Live transcode: a paused seek and steps back into what played come from the packets each tile kept',
-    sources: [...COMPARE, 'media/engine', 'src/stream.js', 'src/ts/warm-decoder.ts'],
+    sources: [...COMPARE, 'media/engine', ...STREAM, 'src/ts/warm-decoder.ts'],
     steps: [{ case: 'multiview-transcode-packets' }],
   },
   {
@@ -205,31 +206,31 @@ module.exports = [
   {
     name: 'remote-stream',
     journey: 'Remote windows: formats the GPU decoder can\'t play are re-encoded to H.264 by ffmpeg; seeks, scrubbing, the quality ladder, pixel tools',
-    sources: ['src/ts/remotestream.ts', 'src/stream.js', 'src/ts/stream-adapt.ts', 'src/ts/stream-buffer.ts', 'src/ts/remoteopus.ts', 'src/ts/remoteff.ts', 'src/ts/ffmpeg.ts', 'src/ts/ffmpeg', 'src/ts/decide.ts', ...ENGINE_CORE, ...UNIFIED_MEDIA, 'media/frame-player.js'],
+    sources: ['src/ts/remotestream.ts', ...STREAM, 'src/ts/stream-adapt.ts', 'src/ts/stream-buffer.ts', 'src/ts/remoteopus.ts', 'src/ts/remoteff.ts', 'src/ts/ffmpeg.ts', 'src/ts/ffmpeg', 'src/ts/decide.ts', ...ENGINE_CORE, ...UNIFIED_MEDIA, 'media/frame-player.js'],
     steps: [{ case: 'remote_stream' }, { case: 'remote_stream_long' }, { case: 'remote_stream_size' }, { case: 'remote_stream_fallback' }],
   },
   {
     name: 'remote-stream-packets',
     journey: 'Remote windows on a slow link: a paused jump shows a small first picture, then the frame sharp; a paused seek back to a place already seen, and steps back, decode from the packets the page kept; paused jumps to new places come from the host kept-running decoder, frame-exact',
-    sources: ['media/engine', 'src/stream.js', 'src/ts/transcode_args.ts', 'src/ts/gpu-session-arbiter.ts', 'src/ts/warm-decoder.ts', ...ENGINE_CORE, 'media/debug-probe.js'],
+    sources: ['media/engine', ...STREAM, 'src/ts/transcode_args.ts', 'src/ts/gpu-session-arbiter.ts', 'src/ts/warm-decoder.ts', ...ENGINE_CORE, 'media/debug-probe.js'],
     steps: [{ case: 'remote_stream_packets' }],
   },
   {
     name: 'remote-stream-play-during-seek',
     journey: 'Play pressed while a paused seek is still loading (slow link, or the page packets): the bar keeps the target',
-    sources: ['media/engine.js', 'media/page', 'media/engine', 'src/stream.js'],
+    sources: ['media/engine.js', 'media/page', 'media/engine', ...STREAM],
     steps: [{ case: 'remote_stream_play_during_seek' }],
   },
   {
     name: 'remote-slow-link',
     journey: 'A 4K high-bitrate long-GOP file over a very slow Remote-SSH link (1 Mb/s, 150 ms): the first picture soon after opening; every seek input moves the bar and time at once, the ring and the picture follow',
-    sources: ['src/stream.js', 'src/ts/link-sim.ts', 'src/ts/thumbhost.ts', 'media/thumbs.js', ...ENGINE_CORE, ...UNIFIED_MEDIA, 'media/debug-probe.js'],
+    sources: [...STREAM, 'src/ts/link-sim.ts', 'src/ts/thumbhost.ts', 'media/thumbs.js', ...ENGINE_CORE, ...UNIFIED_MEDIA, 'media/debug-probe.js'],
     steps: [{ case: 'remote_slow_link' }],
   },
   {
     name: 'remote-stream-hdr',
     journey: 'HDR over Live transcode: tone-mapped on the host (NVDEC in front on NVIDIA), a seek and a step land exactly',
-    sources: ['src/stream.js', 'src/ts/warm-decoder.ts', 'src/ts/transcode_args.ts', ...ENGINE_CORE],
+    sources: [...STREAM, 'src/ts/warm-decoder.ts', 'src/ts/transcode_args.ts', ...ENGINE_CORE],
     steps: [{ case: 'remote_stream_hdr' }],
   },
   {

@@ -2687,7 +2687,7 @@ function createEngine(env) {
     set loop(l) { this.setLoop(l); }
     setLoop(l) { this.loopEnabled = l; if (!l) this.loopCache = null; }
     setVolume(volume, muted) { this.audioOutput.setVolume(volume, muted); }
-    // Compare: a Live transcode tile that is not the sound tile asks its host for no sound (src/stream.js wantsAudio).
+    // Compare: a Live transcode tile that is not the sound tile asks its host for no sound (src/ts/decode/stream/audio-track.ts setWantsAudio).
     setWantsAudio(on) {
       on = !!on;
       if ((this.wantsAudio !== false) === on) return;

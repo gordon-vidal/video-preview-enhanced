@@ -80,7 +80,7 @@ interface WarmStdout {
 export interface WarmProcess {
   readonly pid?: number | undefined;
   readonly exitCode: number | null;
-  readonly signalCode: string | null;
+  readonly signalCode?: string | null | undefined;
   readonly stdin?: WarmStdin | null | undefined;
   readonly stdout: WarmStdout;
   readonly stderr?: { on(event: 'data', listener: (chunk: Buffer | string) => void): unknown } | null | undefined;
@@ -122,7 +122,7 @@ export function warmSourceRefusal(probed: WarmProbe | null | undefined): string 
   const fps = v.fps ?? NaN;
   const fileStart = v.fileStart;
   if (!(fps > 0) || typeof fileStart !== 'number' || !Number.isFinite(fileStart)) return 'no start time';
-  // Must match src/stream.js args, which seek to the file's start + t.
+  // Must match src/ts/decode/stream/encode-args.ts, which seek to the file's start + t.
   const off = (Number(v.startTime) - fileStart) * fps;
   if (!Number.isFinite(off) || Math.abs(off - Math.round(off)) > 0.01) return 'frames off the file\'s time grid';
   return '';
@@ -370,7 +370,7 @@ export class SegmentOutput extends EventEmitter {
   }
 }
 
-// Must look like a video ffmpeg process to src/stream.js: stdout, 'exit' then 'close', kill().
+// Must look like a video ffmpeg process to src/ts/decode/stream/video-pump.ts: stdout, 'exit' then 'close', kill().
 export class WarmSegment extends EventEmitter {
   readonly dec: WarmDecoder;
   readonly t: number;
