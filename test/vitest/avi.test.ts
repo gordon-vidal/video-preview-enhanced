@@ -156,6 +156,58 @@ describe('parseAvi', () => {
     await expect(parseAvi(write(Buffer.from('RIFF')))).rejects.toThrow(/not a RIFF AVI/);
   });
 
+  it('recognises MJPEG by the compression alone, in any case', async () => {
+    const a = await parseAvi(write(riff('AVI ', hdrl(VIDEO('mjpg', 'xxxx')), list('movi', chunk('00dc', Buffer.alloc(4))))));
+    expect(a.isMjpeg).toBe(true);
+  });
+
+  it('reads the headers of a file with sound only, or with no headers at all', async () => {
+    const soundOnly = await parseAvi(write(riff('AVI ', hdrl(AUDIO()), list('movi', chunk('00wb', Buffer.alloc(4))))));
+    expect([soundOnly.frames.length, soundOnly.fps > 0, soundOnly.isMjpeg]).toEqual([0, true, false]);
+    expect(soundOnly.audio).not.toBeNull();
+    const bare = await parseAvi(write(riff('AVI ')));
+    expect([bare.width, bare.height, bare.fps, bare.frames.length, bare.audio]).toEqual([0, 0, 0, 0, null]);
+  });
+
+  it('derives the rate from the microseconds per frame when the stream has no scale or rate', async () => {
+    const f = write(riff('AVI ', list('hdrl', avih(1920, 1080, 20000), list('strl', strh('vids', 'H264', 0, 0), strfV(1920, 1080, 'H264'))), list('movi', chunk('00dc', Buffer.alloc(30)))));
+    const a = await parseAvi(f);
+    expect([a.fps, a.isMjpeg, a.frames.length, a.audio]).toEqual([50, false, 0, null]);
+  });
+
+  it('keeps every frame when the RIFF size is larger than the file', async () => {
+    const whole = riff('AVI ', hdrl(VIDEO()), list('movi', chunk('00dc', jpegNoDht), chunk('00dc', jpegNoDht), chunk('00dc', jpegNoDht)));
+    const lying = Buffer.from(whole);
+    lying.writeUInt32LE(0x7ffffff0, 4);
+    expect((await parseAvi(write(lying))).frames).toHaveLength(3);
+  });
+
+  it('counts only the whole chunks of a file cut inside a frame', async () => {
+    const whole = riff('AVI ', hdrl(VIDEO()), list('movi', chunk('00dc', Buffer.alloc(100, 1)), chunk('00dc', Buffer.alloc(100, 2)), chunk('00dc', Buffer.alloc(100, 3))));
+    expect((await parseAvi(write(whole.subarray(0, whole.length - 150)))).frames).toHaveLength(1);
+  });
+
+  it('invents nothing from short or orphaned header chunks and cannot loop on a zero-size list', async () => {
+    const evil = riff('AVI ',
+      list('hdrl', chunk('avih', Buffer.alloc(8)), chunk('strf', Buffer.alloc(40)), list('strl', chunk('strh', Buffer.alloc(10)), strfV(10, 10, 'MJPG'))),
+      Buffer.concat([Buffer.from('LIST'), u32(2), Buffer.from('mo')]),
+      chunk('JUNK', Buffer.alloc(3), 0xfffffff0));
+    const e = await parseAvi(write(evil));
+    expect([e.width, e.height, e.fps, e.frames.length]).toEqual([0, 0, 0, 0]);
+    await expect(parseAvi(write(riff('AVI ', Buffer.concat([Buffer.from('LIST'), u32(0), Buffer.alloc(12)]))))).resolves.toBeDefined();
+  });
+
+  it('skips a chunk for a stream the headers do not declare', async () => {
+    const a = await parseAvi(write(riff('AVI ', hdrl(VIDEO()), list('movi', chunk('99dc', Buffer.alloc(4)), chunk('00dc', Buffer.alloc(4))))));
+    expect(a.frames).toHaveLength(1);
+  });
+
+  it('refuses an empty file, a RIFF that is not AVI, and a missing file', async () => {
+    await expect(parseAvi(write(Buffer.alloc(0)))).rejects.toThrow(/not a RIFF AVI/);
+    await expect(parseAvi(write(Buffer.from('RIFF\0\0\0\0WAVE')))).rejects.toThrow(/not a RIFF AVI/);
+    await expect(parseAvi(path.join(dir, 'missing.avi'))).rejects.toThrow(/ENOENT/);
+  });
+
   it('stops when aborted', async () => {
     const f = write(riff('AVI ', hdrl(VIDEO()), list('movi', chunk('00dc', jpegNoDht))));
     const ac = new AbortController();
@@ -189,6 +241,25 @@ describe('JPEG Huffman tables', () => {
     expect(fixed.subarray(2, 2 + STANDARD_DHT.length).equals(STANDARD_DHT)).toBe(true);
     expect(fixed.subarray(2 + STANDARD_DHT.length).equals(jpegNoDht.subarray(2))).toBe(true);
     expect(fixJpeg(fixed)).toBe(fixed);
+  });
+
+  it('writes a DHT segment whose length field covers the four standard tables', () => {
+    expect(STANDARD_DHT.readUInt16BE(2)).toBe(STANDARD_DHT.length - 2);
+    const fixed = fixJpeg(jpegNoDht);
+    expect(fixed.subarray(fixed.length - 4).equals(jpegNoDht.subarray(jpegNoDht.length - 4))).toBe(true);
+  });
+
+  it('skips fill bytes before a marker and recognises a DHT marker or a bare SOI', () => {
+    const fill = Buffer.from([0xff, 0xd8, 0xff, 0xff, 0xff, 0xdb, 0x00, 0x04, 0x01, 0x02, 0xff, 0xda, 0x00, 0x02, 0x11, 0x22]);
+    expect(hasHuffmanTables(fill)).toBe(false);
+    expect(hasHuffmanTables(Buffer.from([0xff, 0xd8, 0xff, 0xc4, 0x00, 0x04, 0, 0]))).toBe(true);
+    expect(hasHuffmanTables(Buffer.from([0xff, 0xd8]))).toBe(true);
+  });
+
+  it('answers an empty buffer and a three-byte prefix as they are', () => {
+    expect(fixJpeg(Buffer.alloc(0))).toHaveLength(0);
+    const tiny = Buffer.from([0xff, 0xd8, 0xff]);
+    expect(fixJpeg(tiny)).toBe(tiny);
   });
 
   it('leaves data that is not a JPEG untouched', () => {
@@ -249,6 +320,17 @@ describe('PCM sound as WAV', () => {
     const wav = Buffer.concat(parts);
     expect(wav.length).toBe(54);
     expect(wav.subarray(48).equals(Buffer.alloc(6))).toBe(true);
+  });
+
+  it('reads a chunk that runs past the end of the file as silence', async () => {
+    const size = fs.statSync(file).size;
+    const cut: PcmSource = { ...audio, chunks: [{ offset: size - 10, size: 40 }] };
+    expect((await readPcmAsWav(file, cut)).length).toBe(44 + 40);
+    const parts: Buffer[] = [];
+    for await (const p of pcmWavParts(file, cut, 16)) parts.push(Buffer.from(p));
+    const joined = Buffer.concat(parts);
+    expect(joined.length).toBe(84);
+    expect(joined.subarray(44 + 10).every((x) => x === 0)).toBe(true);
   });
 
   it('stops reading parts when aborted', async () => {

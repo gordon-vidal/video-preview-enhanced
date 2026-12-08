@@ -1,7 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { PREFS, createSettings, frameCacheMBOf, sanitizePlaybackPrefs } from '../../src/ts/settings';
 import type {
-  ConfigurationInspect, Memento, PageTarget, PlaybackPrefs, Settings, SettingsVscode, WorkspaceConfiguration,
+  ConfigurationInspect, Memento, PageTarget, PlaybackPrefs, Settings, SettingsConfig, SettingsVscode, WorkspaceConfiguration,
 } from '../../src/ts/settings';
 import { resolutionOf, resolveSetting } from '../../src/ts/transcode_policy';
 
@@ -129,8 +131,8 @@ describe('frameCacheMBOf', () => {
   const GB = 1e9;
   it.each([
     ['auto', 32 * GB, 'auto'], [512, 32 * GB, 512], ['768', 32 * GB, 768], [' 900 ', 32 * GB, 900], [10, 32 * GB, 64],
-    [99999, 64 * GB, 4096], [8000, 16 * GB, 4000], [3000, 4 * GB, 1000], [100, 0.1 * GB, 25], [300.6, undefined, 301],
-    [300.6, 0, 301], [0, 32 * GB, 'auto'], [-5, 32 * GB, 'auto'], ['', 32 * GB, 'auto'], ['  ', 32 * GB, 'auto'],
+    [99999, 64 * GB, 4096], [8000, 16 * GB, 4000], [3000, 4 * GB, 1000], [100, 0.1 * GB, 25], [10, 0.2 * GB, 50], [300.6, undefined, 301],
+    [300.6, 0, 301], [0, 32 * GB, 'auto'], [-5, 32 * GB, 'auto'], ['', 32 * GB, 'auto'], ['  ', 32 * GB, 'auto'], ['x', 32 * GB, 'auto'],
     [NaN, 32 * GB, 'auto'], [Infinity, 32 * GB, 'auto'], [null, 32 * GB, 'auto'], [{}, 32 * GB, 'auto'], [true, 32 * GB, 'auto'],
   ] as Array<[unknown, number | undefined, number | 'auto']>)('%j on %d bytes is %j', (v, mem, want) => {
     expect(frameCacheMBOf(v, mem)).toBe(want);
@@ -368,5 +370,59 @@ describe('setSetting', () => {
     const none = rig({}, {}, { noState: true });
     expect(await none.s.setSetting('whenSlow', 'skip')).toBe(true);
     expect(none.logs[0]).toMatch(/^setting whenSlow: fallback save failed: /);
+  });
+});
+
+interface ManifestSection { readonly properties: Readonly<Record<string, { readonly default?: unknown }>> }
+
+describe('settings defaults contract', () => {
+  const SECTION = 'videoPreviewEnhanced.';
+  const manifest = JSON.parse(readFileSync(fileURLToPath(new URL('../../package.json', import.meta.url)), 'utf8')) as {
+    contributes: { configuration: ManifestSection | readonly ManifestSection[] };
+  };
+  const sections = ([] as ManifestSection[]).concat(manifest.contributes.configuration as ManifestSection | ManifestSection[]);
+  const defaults = new Map(sections.flatMap(({ properties }) => Object.entries(properties).map(([key, spec]) => [key, spec.default] as const)));
+  const vscodeOver = (config: WorkspaceConfiguration): SettingsVscode =>
+    ({ ConfigurationTarget: { Global: GLOBAL, Workspace: WORKSPACE }, workspace: { getConfiguration: () => config } });
+  const configOf = (config: WorkspaceConfiguration): SettingsConfig => createSettings({
+    vscode: vscodeOver(config), getState: () => undefined, log: () => undefined, pages: [], transcodePolicy: { resolveSetting, resolutionOf },
+  }).config();
+
+  const withManifestDefaults: WorkspaceConfiguration = {
+    get: ((key: string, dflt?: unknown) => (defaults.has(SECTION + key) ? defaults.get(SECTION + key) : dflt)) as WorkspaceConfiguration['get'],
+    inspect: (key) => (defaults.has(SECTION + key) ? { globalValue: undefined } : undefined),
+    update: () => Promise.resolve(),
+  };
+  const withoutAnything: WorkspaceConfiguration = {
+    get: ((_key: string, dflt?: unknown) => dflt) as WorkspaceConfiguration['get'],
+    inspect: () => undefined,
+    update: () => Promise.resolve(),
+  };
+
+  const settingValues = (config: SettingsConfig): Record<string, unknown> => {
+    const { fastWhenBehind, railLayout, jumps, nativeMaxAuto, nativeMaxHeight, ...rest } = config;
+    return {
+      ...rest,
+      ...jumps,
+      fastPreviewWhenBehind: fastWhenBehind,
+      'folderRail.layout': railLayout,
+      nativeMaxHeight: nativeMaxAuto ? 0 : nativeMaxHeight,
+      frameCacheMB: config.frameCacheMB === 'auto' ? 0 : config.frameCacheMB,
+      loop: config.onEnd === 'loop',
+    };
+  };
+
+  it('resolves the same configuration from the manifest defaults as from the host fallbacks', () => {
+    expect(configOf(withManifestDefaults)).toEqual(configOf(withoutAnything));
+    expect(configOf(withoutAnything).nativeMaxHeight).toBe(1080);
+  });
+
+  it('declares exactly the settings the host resolves, with the defaults it falls back on', () => {
+    const otherDefaults: Record<string, unknown> = {
+      advancedMode: false, 'compare.openTogether': true, 'compare.maxVideos': 8, 'fullscreen.saved': undefined, overrideFileIcons: true,
+    };
+    const expected = { ...settingValues(configOf(withoutAnything)), ...otherDefaults };
+    expect([...defaults.keys()].sort()).toEqual(Object.keys(expected).map((k) => SECTION + k).sort());
+    for (const [key, value] of Object.entries(expected)) expect(defaults.get(SECTION + key), key).toEqual(value);
   });
 });

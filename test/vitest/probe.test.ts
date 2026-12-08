@@ -105,6 +105,47 @@ describe('bench-args', () => {
     expect(STOP_FPS).toBe(2 * COMFORT_FPS);
   });
 
+  it('keeps an earlier method inside the hysteresis and switches past it', () => {
+    const tried = (...rows: [string, number][]) => rows.map(([method, fps]) => ({ method, ok: true, fps }));
+    expect(pickMethod(tried(['d3d11va', 50], ['dxva2', 61], ['none', 300]))?.method).toBe('none');
+    expect(pickMethod(tried(['d3d11va', 50], ['dxva2', 61]))?.method).toBe('d3d11va');
+    expect(pickMethod(tried(['d3d11va', 61], ['dxva2', 90]))?.method).toBe('d3d11va');
+  });
+
+  it('plans a QSV run: GPU filter, one concat of both inputs, a check pipe, and the last-but-one stream rate', () => {
+    const items: BenchItem[] = [
+      { file: 'a.mkv', codec: 'h264', depth: 8, res: '2160', frames: 15 },
+      { file: 'b.mkv', codec: 'h264', depth: 8, res: '2160', frames: 15 },
+    ];
+    const joined = runArgs('qsv', items, [2560, 1440]).join(' ');
+    expect(joined).toContain('-r 100 -hwaccel qsv -hwaccel_output_format qsv -stream_loop 1 -i a.mkv');
+    expect(joined).toContain('-r 101 ');
+    expect(joined).toContain('vpp_qsv=w=2560:h=1440');
+    expect(joined).toContain('concat=n=2:v=1:a=0');
+    expect(joined).toContain('select=eq(n\\,4)+eq(n\\,34)');
+    expect(joined).toContain('-map [out] -f null -');
+    expect(joined).toContain('-map [k] -f rawvideo pipe:3');
+  });
+
+  it('repeats CPU segments through a concat list three times as long', () => {
+    const listDir = mkdtempSync(join(dir, 'cpu-'));
+    const items: BenchItem[] = [
+      { file: 'a.mkv', codec: 'h264', depth: 8, res: '2160', frames: 15 },
+      { file: 'b.mkv', codec: 'h264', depth: 8, res: '2160', frames: 15 },
+    ];
+    const args = runArgs('none', items, [2560, 1440], listDir);
+    expect(args.join(' ')).toContain('-f concat -safe 0 -i');
+    const list = args[args.indexOf('-i') + 1] ?? '';
+    expect(readFileSync(list, 'utf8').split('\n').filter((l) => l.startsWith('file '))).toHaveLength(6);
+  });
+
+  it('reads decode counts out of ffmpeg lines with their component prefix', () => {
+    expect(decodedPerInput('[in#1/concat @ 1]   Input stream #1:0 (video): 30 packets read (5 bytes); 0 frames decoded; 16 decode errors; \n'
+      + '[in#0/concat @ 2]   Input stream #0:0 (video): 30 packets read (5 bytes); 30 frames decoded; 0 decode errors; ')).toEqual({
+      0: { frames: 30, errors: 0 }, 1: { frames: 0, errors: 16 },
+    });
+  });
+
   it('finds the telling log line', () => {
     expect(firstError('[h264 @ 1] 0 decode errors\n[vist#0:0 @ 2] Error while decoding: Invalid data\nlast')).toBe('Error while decoding: Invalid data');
     expect(firstError('a\n\n  b  \n')).toBe('b');
@@ -389,6 +430,89 @@ describe('runProbe', () => {
     }));
     expect(rec.results['h264/8/1080']).toMatchObject({ method: null, tried: [{ ok: false, error: 'Device creation failed: -1.' }] });
     expect(rec.results['hevc/8/1080']?.tried[0]?.error).toMatch(/no reference picture/);
+  });
+
+  describe('in the platform order on Windows with Intel graphics', () => {
+    const win = { os: 'win32', gpus: [{ vendor: 'intel', name: 'Intel(R) Graphics', driver: '31.0.101.5234' }] };
+    const probeWin = (over: Partial<RunProbeOptions>): Promise<BenchRecord> => runProbe({
+      tools, hw: win, clipDir: '/clips',
+      reference: async (files) => ({ code: 0, stderr: '', aborted: false, frames: files.map(() => frame(128)) }),
+      ...over,
+    });
+    const methodsOf = (calls: string[], file: string): string[] =>
+      calls.filter((c) => c.slice(c.indexOf(':') + 1).split(',').includes(file)).map((c) => c.slice(0, c.indexOf(':')));
+
+    it('times methods until one reaches the stop rate, tries no GPU method on ProRes and one resolution per run', async () => {
+      const calls: string[] = [];
+      const rec = await probeWin({
+        clips: [
+          { file: 'h264_8_1080.mkv', codec: 'h264', depth: 8, res: '1080', frames: 30 },
+          { file: 'prores_10_1080.mkv', codec: 'prores', depth: 10, res: '1080', frames: 5 },
+          { file: 'hevc_10_2160.mkv', codec: 'hevc', depth: 10, res: '2160', frames: 15 },
+        ],
+        run: fakeRun((m, file) => {
+          const table: Record<string, Behaviour> = /hevc_10_2160/.test(file)
+            ? { d3d11va: { fps: 40 }, qsv: { wrong: true, fps: 500 }, dxva2: { fallback: true, fps: 300 }, none: { fps: 90 } }
+            : { d3d11va: { fps: 100 }, qsv: { fps: 90 }, dxva2: { fps: 200 }, none: { fps: 600 } };
+          return table[m];
+        }, calls),
+      });
+      expect(methodsOf(calls, 'h264_8_1080.mkv')).toEqual(['d3d11va', 'qsv', 'dxva2']);
+      expect(methodsOf(calls, 'prores_10_1080.mkv')).toEqual(['none']);
+      expect(calls.every((c) => {
+        const files = c.slice(c.indexOf(':') + 1).split(',');
+        return files.every((f) => f.includes('2160')) || files.every((f) => f.includes('1080'));
+      })).toBe(true);
+      expect(rec.results['h264/8/1080']).toMatchObject({ method: 'd3d11va', realtimeFactor: 3.33, sw: 0 });
+      const hevc = rec.results['hevc/10/2160'];
+      expect(String(hevc?.tried.find((t) => t.method === 'qsv')?.error)).toMatch(/wrong picture/);
+      expect(hevc?.tried.find((t) => t.method === 'dxva2')).toMatchObject({ ok: false, fallback: true });
+      expect(hevc?.method).toBe('none');
+      expect(hevc?.bpp).toBe(0);
+      expect(rec.complete).toBe(true);
+      expect(table(rec)).toMatch(/hevc\/10\/2160\s+none/);
+    });
+
+    it('ends a run at a failing decoder and gives the clips after it another run', async () => {
+      const calls: string[] = [];
+      const clip = (codec: string) => ({ file: `${codec}_8_2160.mkv`, codec, depth: 8, res: '2160' as const, frames: 15 });
+      const rec = await probeWin({
+        methods: ['dxva2', 'none'],
+        clips: [clip('h264'), clip('av1'), clip('vp9')],
+        run: fakeRun((m, file) => (m === 'dxva2' && /av1/.test(file) ? { fail: true } : { fps: 130 }), calls),
+      });
+      expect(calls.filter((c) => c.startsWith('dxva2:'))).toEqual(['dxva2:h264_8_2160.mkv,av1_8_2160.mkv,vp9_8_2160.mkv', 'dxva2:vp9_8_2160.mkv']);
+      expect(rec.results['av1/8/2160']?.tried[0]?.error).toMatch(/Error while decoding/);
+      expect(rec.results['vp9/8/2160']?.method).toBe('dxva2');
+      expect(rec.results['av1/8/2160']?.method).toBe('none');
+    });
+
+    it('skips at 4K the GPU methods that failed or were not comfortable at 1080p, and keeps the CPU', async () => {
+      const calls: string[] = [];
+      const rec = await probeWin({
+        clips: [
+          { file: 'av1_8_1080.mkv', codec: 'av1', depth: 8, res: '1080', frames: 30 },
+          { file: 'av1_8_2160.mkv', codec: 'av1', depth: 8, res: '2160', frames: 15 },
+        ],
+        run: fakeRun((m, file) => {
+          const byMethod: Record<string, Behaviour> = /1080/.test(file)
+            ? { d3d11va: { fps: 110 }, qsv: { fps: 40 }, dxva2: { fail: true }, none: { fps: 100 } }
+            : { d3d11va: { fps: 30 }, qsv: { fps: 20 }, dxva2: { fps: 20 }, none: { fps: 50 } };
+          return byMethod[m];
+        }, calls),
+      });
+      expect([...new Set(methodsOf(calls, 'av1_8_2160.mkv'))].sort()).toEqual(['d3d11va', 'none']);
+      expect(rec.results['av1/8/2160']?.method).toBe('none');
+    });
+
+    it('times only the CPU when GPU decoding is off, and fingerprints that', async () => {
+      const calls: string[] = [];
+      const clip1 = { file: 'h264_8_1080.mkv', codec: 'h264', depth: 8, res: '1080' as const, frames: 30 };
+      const cpu = await probeWin({ clips: [clip1], methods: ['none'], run: fakeRun(() => ({ fps: 500 }), calls) });
+      expect([...new Set(calls.map((c) => c.slice(0, c.indexOf(':'))))]).toEqual(['none']);
+      expect(cpu.fp).toBe(fingerprint(tools, win, false));
+      expect(cpu.fp).not.toBe(fingerprint(tools, win));
+    });
   });
 
   it('stops on abort without a complete record', async () => {

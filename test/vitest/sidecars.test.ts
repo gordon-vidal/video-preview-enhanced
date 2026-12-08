@@ -81,6 +81,16 @@ describe('matchSidecars', () => {
     expect(rels(matchSidecars('a.b.mp4', [{ name: 'a.b.srt' }, { name: 'a.srt' }]))).toEqual(['a.b.srt']);
   });
 
+  it('matches a dotted video name with a language suffix', () => {
+    expect(rels(matchSidecars('a.b.c.mp4', [{ name: 'a.b.c.fr.srt' }]))).toEqual(['a.b.c.fr.srt']);
+  });
+
+  it('offers a per-video folder file automatically only when its name tells a language or flag', () => {
+    const r = matchSidecars('m.mp4', [{ name: 'forced.srt', dir: 'Subs/m' }, { name: 'whatever.srt', dir: 'Subs/m' }]);
+    expect(r.find((x) => x.name === 'forced.srt')?.auto).toBe(true);
+    expect(r.find((x) => x.name === 'whatever.srt')?.auto).toBe(false);
+  });
+
   it('sorts ties numerically and ignores case', () => {
     const r = matchSidecars('m.mkv', [{ name: 'm.10.srt' }, { name: 'm.9.srt' }, { name: 'm.B.srt' }, { name: 'm.a.srt' }]);
     expect(rels(r)).toEqual(['m.9.srt', 'm.10.srt', 'm.a.srt', 'm.B.srt']);

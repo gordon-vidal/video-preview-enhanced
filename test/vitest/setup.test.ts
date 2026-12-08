@@ -96,10 +96,13 @@ describe('ffmpegLine', () => {
     expect(setup.ffmpegLine('ffmpeg version n8.1-12-gabc Copyright (c) 2000-2026')).toEqual({ major: 8, minor: 1 });
     expect(setup.ffmpegLine('ffmpeg version 7.0.2-essentials_build')).toEqual({ major: 7, minor: 0 });
     expect(setup.ffmpegLine('FFMPEG VERSION 6.1')).toEqual({ major: 6, minor: 1 });
+    expect(setup.ffmpegLine('ffmpeg version 8.1-full_build-www.gyan.dev Copyright')).toEqual({ major: 8, minor: 1 });
+    expect(setup.ffmpegLine('ffmpeg version 7.1.1 Copyright')).toEqual({ major: 7, minor: 1 });
   });
 
   it('returns null for git snapshots and missing text', () => {
     expect(setup.ffmpegLine('ffmpeg version N-118000-g1234 Copyright')).toBeNull();
+    expect(setup.ffmpegLine('ffmpeg version 2024-11-03-git-df00705e00-full_build Copyright')).toBeNull();
     expect(setup.ffmpegLine('')).toBeNull();
     expect(setup.ffmpegLine(null)).toBeNull();
     expect(setup.ffmpegLine(undefined)).toBeNull();
@@ -281,6 +284,34 @@ describe('downloadItem', () => {
     const item = setup.downloadItem({ build, found: { version: 'ffmpeg version 9.0', source: 'setting' }, nvidiaDriver: '581.15', driverNotice: { minDriver: '610' } });
     expect(item.recommended).toBe(false);
     expect(item.mismatch).toBeNull();
+  });
+
+  it('says why this build line when no ffmpeg was found and the NVIDIA driver is known', () => {
+    const item = setup.downloadItem({ build, found: null, nvidiaDriver: '581.15' });
+    expect(item.id).toBe('build');
+    expect(item.label).toMatch(/\(recommended\)$/);
+    expect(item.recommended).toBe(true);
+    expect(item.description).toBe('ffmpeg 8.1 (win64, LGPL), matches NVIDIA driver 581.15, ~77 MB from BtbN/FFmpeg-Builds, no admin rights');
+  });
+
+  it('does not say GPU decoding fails when only encoding is capped by the driver', () => {
+    const item = setup.downloadItem({ build, found: { version: 'ffmpeg version n9.0-12-gabc Copyright (c) 2000-2026 the FFmpeg developers', source: 'PATH' }, nvidiaDriver: '581.15' });
+    expect(item.detail.startsWith('Matches NVIDIA driver 581.15, so GPU encoding (NVENC) works. The ffmpeg you have (9.0) needs driver 610 or newer for it. ')).toBe(true);
+    expect(item.detail).not.toMatch(/decod(es|ing) (fails|doesn)/i);
+  });
+
+  it.each<[string, Parameters<typeof setup.downloadItem>[0]]>([
+    ['ffmpeg 8.1 on PATH already matches driver 581', { build, found: { version: 'ffmpeg version n8.1 Copyright', source: 'PATH' }, nvidiaDriver: '581.15' }],
+    ['driver 610+ has no NVENC cap, any line works', { build: { ...build, line: { major: 9, minor: 0 } }, found: { version: 'ffmpeg version n9.0 Copyright', source: 'PATH' }, nvidiaDriver: '612.10' }],
+    ['no NVIDIA driver', { build: { ...build, line: { major: 9, minor: 0 } }, found: { version: 'ffmpeg version n9.0 Copyright', source: 'PATH' }, nvidiaDriver: null }],
+    ['a master build tells nothing about NVENC', { build, found: { version: 'ffmpeg version N-114833-g1234 Copyright', source: 'PATH' }, nvidiaDriver: '581.15' }],
+    ['the download is not a matching line', { build: { ...build, line: { major: 9, minor: 0 } }, found: { version: 'ffmpeg version n9.0 Copyright', source: 'PATH' }, nvidiaDriver: '581.15' }],
+    ['a build without a line (macOS)', { build: { label: build.label, sizeMB: build.sizeMB, source: build.source, note: build.note }, found: { version: 'ffmpeg version n9.0 Copyright', source: 'PATH' }, nvidiaDriver: '581.15' }],
+  ])('does not recommend the download when %s', (_why, input) => {
+    const item = setup.downloadItem(input);
+    expect(item.label).not.toMatch(/\(recommended\)$/);
+    expect(item.recommended).toBe(false);
+    expect(item.detail.startsWith('Real-time 4K, HEVC 10-bit, AV1 and ProRes. GPU decoding via NVIDIA NVDEC. ')).toBe(true);
   });
 
   it('does not offer a build that is itself too new for the driver', () => {

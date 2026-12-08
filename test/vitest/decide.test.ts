@@ -56,6 +56,42 @@ describe('decide', () => {
     expect(go({ remote: 'wsl', video: hevc4k }).use).toBe('native');
   });
 
+  it('lets the ffmpeg setting reach WSL but never an SSH window', () => {
+    expect(go({ setting: 'ffmpeg', remote: 'wsl', video: video('h264', 'yuv420p', 1920, 1080) }).use).toBe('native');
+    expect(go({ setting: 'ffmpeg', remote: 'ssh-remote', video: video('h264', 'yuv420p', 1920, 1080) }).use).toBe('builtin');
+  });
+
+  it('plays light HEVC and unprobed codecs natively too, with the common method', () => {
+    expect(go({ video: video('hevc', 'yuv420p', 1280, 720) }).use).toBe('native');
+    expect(go({ video: video('mpeg2video', 'yuv420p', 1920, 1080) })).toMatchObject({ use: 'native', method: 'd3d11va' });
+    for (const [codec, pixFmt] of [['h264', 'yuv420p10le'], ['h264', 'yuv422p']] as const) {
+      expect(go({ video: video(codec, pixFmt, 1920, 1080) }).use).toBe('native');
+    }
+  });
+
+  it('lets a GPU test result win over the vendor guess', () => {
+    const d = go({ hw: { os: 'win32', gpus: [{ vendor: 'nvidia' }] }, video: hevc4k });
+    expect(d.guessed).toBeFalsy();
+    expect(d.method).toBe('dxva2');
+  });
+
+  it('with no GPU test and GPUs known, guesses per vendor and honours gpuDecoding off and the ffmpeg setting', () => {
+    const nvidia = { os: 'win32', gpus: [{ vendor: 'nvidia' }] };
+    expect(go({ probe: null, hw: { os: 'win32', gpus: [{ vendor: 'intel' }, { vendor: 'nvidia' }] }, video: hevc4k })).toMatchObject({ method: 'cuda', guessed: true });
+    expect(go({ probe: null, hw: nvidia, setting: 'ffmpeg', video: video('h264', 'yuv420p', 1920, 1080) }).method).toBe('cuda');
+    expect(go({ probe: null, hw: nvidia, gpu: false, video: hevc4k }).method).toBe('none');
+    expect(go({ probe: null, gpu: false, video: video('prores', 'yuv422p10le', 1920, 1080) }).method).toBe('none');
+    expect(go({ probe: null, video: video('h264', 'yuv420p', 1920, 1080) }).use).toBe('builtin');
+    expect(go({ probe: null, setting: 'ffmpeg', video: video('h264', 'yuv420p', 1920, 1080) }).method).toBe('auto');
+  });
+
+  it('names the 1440p cap and does not mention a cap for 4K30 over the frame server', () => {
+    expect(go({ video: hevc4k, maxHeight: 1440 }).reason).toMatch(/~27 fps .*capped by sending 1440p/);
+    const stream = go({ video: hevc4k, maxHeight: 2160, transport: 'stream' }).reason;
+    expect(stream).toMatch(/ffmpeg \w+ ~\d+ fps \(probe hevc\/10\/2160/);
+    expect(stream).not.toMatch(/1080p/);
+  });
+
   it('forces native with the ffmpeg setting, even for WebCodecs-friendly video', () => {
     expect(go({ setting: 'ffmpeg', video: video('h264', 'yuv420p', 1920, 1080) }))
       .toEqual({ use: 'native', method: 'd3d11va', guessed: false, reason: 'setting: ffmpeg' });
@@ -129,6 +165,35 @@ describe('nativeEstimate', () => {
     expect(nativeEstimate(close, video('hevc', 'yuv420p', 1920, 1080, 60))?.method).toBe('a');
   });
 
+  it('scales by pixels from the nearest class', () => {
+    expect(nativeEstimate(probe, video('hevc', 'yuv420p10le', 2560, 1440))).toMatchObject({ fps: 62, method: 'd3d11va', from: 'hevc/10/1080' });
+    expect(nativeEstimate(probe, video('hevc', 'yuv420p', 1920, 1080))).not.toBeNull();
+    expect(nativeEstimate(probe, video('dnxhd', 'yuv422p10le', 1920, 1080))?.method).toBe('none');
+  });
+
+  describe('with the bit rate of the file', () => {
+    const light: ProbeRecord = {
+      results: { 'hevc/10/2160': { method: 'qsv', bpp: 0.004, tried: tried([['d3d11va', 55], ['qsv', 100], ['none', 250]]) } },
+    };
+    const heavy4k = (bitRate: number, fps = 30): VideoInfo => ({ ...video('hevc', 'yuv420p10le', 3840, 2160, fps), bitRate });
+
+    it('slows software estimates for a file heavier than the test clip, and leaves GPU ones alone', () => {
+      expect(nativeEstimate(light, heavy4k(12e6), false)).toMatchObject({ method: 'none', fps: 79 });
+      expect(nativeEstimate(light, heavy4k(12e6))?.method).toBe('qsv');
+    });
+
+    it('prefers a GPU path that is clearly better than the slowed CPU', () => {
+      expect(nativeEstimate(light, heavy4k(60e6, 60))).toMatchObject({ method: 'qsv', fps: 100 });
+    });
+
+    it('keeps the earlier method when a later one is not 1.3x faster', () => {
+      const close: ProbeRecord = {
+        results: { 'h264/8/2160': { method: 'd3d11va', bpp: 0.006, tried: tried([['d3d11va', 50], ['dxva2', 58], ['none', 150]]) } },
+      };
+      expect(nativeEstimate(close, { ...video('h264', 'yuv420p', 3840, 2160), bitRate: 18e6 })?.method).toBe('d3d11va');
+    });
+  });
+
   it('uses only the CPU without GPU decoding', () => {
     expect(nativeEstimate(probe, hevc4k, false)?.method).toBe('none');
   });
@@ -182,6 +247,10 @@ describe('transport', () => {
     expect(streamHeight({ width: 3840, height: 2160, fps: 30 })).toBe(2160);
     expect(streamHeight({ width: 3840, height: 2160, fps: 60 })).toBe(1440);
     expect(streamHeight({ width: 7680, height: 4320, fps: 120 })).toBe(1080);
+    expect(streamHeight({ width: 7680, height: 4320, fps: 30 })).toBe(2160);
+    expect(streamHeight({ width: 2560, height: 1440, fps: 120 })).toBe(1080);
+    expect(streamHeight({ width: 1920, height: 1080, fps: 60 })).toBe(2160);
+    expect(streamHeight({ width: 3840, height: 2160, fps: 30000 / 1001 })).toBe(2160);
     expect(streamHeight(null)).toBe(FRAME_SERVER_HEIGHT);
     expect(streamHeight({ width: 0, height: 0 })).toBe(FRAME_SERVER_HEIGHT);
   });

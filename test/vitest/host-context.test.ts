@@ -57,6 +57,68 @@ describe('HostContext', () => {
   });
 });
 
+describe('HostContext stored keys (byte for byte as earlier versions wrote them)', () => {
+  it.each([
+    [undefined, 'local', 'this computer'],
+    ['', 'local', 'this computer'],
+    ['wsl', 'wsl', 'WSL'],
+    ['ssh-remote', 'remote', 'box'],
+    ['dev-container', 'remote', 'box'],
+    ['tunnel', 'remote', 'box'],
+  ])('derives kind and label from remoteName %j', (remoteName, kind, label) => {
+    const host = new HostContext(facts({ remoteName }));
+    expect([host.kind, host.label]).toEqual([kind, label]);
+  });
+
+  it('writes the GPU record key as a JSON tuple, with the machine id only when there is one', () => {
+    expect(new HostContext({ remoteName: undefined, platform: 'win32', arch: 'x64', hostname: 'workstation' }).gpuKey.key)
+      .toBe('videoPreviewEnhanced.gpus@["local","win32","workstation"]');
+    expect(new HostContext(facts({ remoteName: 'wsl' })).gpuKey.key).toBe('videoPreviewEnhanced.gpus@["wsl","linux","box"]');
+    expect(new HostContext(facts({ remoteName: 'ssh-remote', hostname: 'alpha' })).gpuKey.key)
+      .not.toBe(new HostContext(facts({ remoteName: 'ssh-remote', hostname: 'beta' })).gpuKey.key);
+    expect(new HostContext(facts({ remoteName: 'wsl', machineId: 'abc' })).gpuKey).toEqual({
+      key: 'videoPreviewEnhanced.gpus@["wsl","linux","box","abc"]',
+      legacy: 'videoPreviewEnhanced.gpus@["wsl","linux","box"]',
+    });
+  });
+
+  it('writes the host, downloaded-build and found-pair keys', () => {
+    expect(new HostContext(facts({ remoteName: 'ssh-remote' })).hostKey).toBe('ssh-remote:box');
+    expect(new HostContext(facts()).hostKey).toBe('local:box');
+    expect(MANAGED_KEY).toBe('videoPreviewEnhanced.managedFfmpeg');
+    expect(new HostContext(facts()).managedKey.key).toBe(MANAGED_KEY);
+    expect(new HostContext(facts({ remoteName: 'ssh-remote' })).managedKey.key).toBe('videoPreviewEnhanced.managedFfmpeg@ssh-remote:box');
+    expect(new HostContext(facts({ remoteName: 'wsl' })).managedKey.key).toBe('videoPreviewEnhanced.managedFfmpeg@wsl:box');
+    expect(new HostContext(facts()).foundKey.key).toBe(FOUND_KEY);
+    expect(new HostContext(facts({ remoteName: 'ssh-remote' })).foundKey.key).toBe(`${FOUND_KEY}@ssh-remote:box`);
+    expect(new HostContext(facts({ remoteName: 'ssh-remote' })).stateKey('x.y')).toEqual({ key: 'x.y@ssh-remote:box', legacy: 'x.y@ssh-remote:box' });
+  });
+
+  it('adds the machine id after the hostname on remotes, keeps the hostname key as legacy and ignores it on this computer', () => {
+    const wsl = new HostContext(facts({ remoteName: 'wsl', machineId: 'abc' }));
+    expect([wsl.hostKey, wsl.legacyHostKey, wsl.machineTag]).toEqual(['wsl:box#abc', 'wsl:box', 'box#abc']);
+    expect(wsl.foundKey).toEqual({ key: `${FOUND_KEY}@wsl:box#abc`, legacy: `${FOUND_KEY}@wsl:box` });
+    const here = new HostContext(facts({ machineId: 'abc' }));
+    expect([here.machineId, here.hostKey, here.machineTag, here.managedKey.key]).toEqual([undefined, 'local:box', 'box', MANAGED_KEY]);
+    expect(here.describes(facts({ machineId: 'def' }))).toBe(true);
+  });
+
+  it('lets the link simulator change the policy name only, never the kind or the keys', () => {
+    expect(new HostContext(facts({ remoteName: 'wsl' })).policyRemoteName).toBe('wsl');
+    const sim = new HostContext(facts({ policyRemoteName: 'ssh-remote' }));
+    expect([sim.kind, sim.remoteName, sim.policyRemoteName]).toEqual(['local', undefined, 'ssh-remote']);
+    expect(sim.managedKey.key).toBe(MANAGED_KEY);
+  });
+
+  it('describes a host only by the same remote name, policy name and hostname', () => {
+    const host = new HostContext(facts({ remoteName: 'ssh-remote' }));
+    expect(host.describes(facts({ remoteName: 'ssh-remote', policyRemoteName: 'ssh-remote' }))).toBe(true);
+    expect(host.describes(facts({ remoteName: 'wsl' }))).toBe(false);
+    expect(host.describes(facts({ remoteName: 'ssh-remote', hostname: 'other' }))).toBe(false);
+    expect(() => { (host as { hostname: string }).hostname = 'x'; }).toThrow(TypeError);
+  });
+});
+
 describe('MachineStore', () => {
   const wsl = new HostContext(facts({ remoteName: 'wsl', machineId: 'm1' }));
 

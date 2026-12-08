@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  createUnifiedRegistry, createUnifiedSession, DEFAULT_MAX,
+  clipDescriptor, createUnifiedRegistry, createUnifiedSession, DEFAULT_MAX, titleOf,
 } from '../../src/ts/unified-session';
 import type {
   ClipInput, SessionEvent, SessionPanel, SessionWebview, UnifiedSession, UnifiedSessionDeps,
@@ -350,5 +350,509 @@ describe('UnifiedRegistry', () => {
     expect(reg.sessions).toEqual([one]);
     one.setCapture(false);
     expect(reg.routeOpen(clip('z'))).toEqual({ captured: false });
+  });
+});
+
+describe('UnifiedSession: the coordinator end to end', () => {
+  const vclip = (name: string, more: Record<string, unknown> = {}): ClipInput => ({ id: name, uri: `file:///v/${name}`, fsPath: `/v/${name}`, label: name, ...more });
+  const input: UnifiedHtmlInput = { cspSource: 'c:', uri: (...p) => p.join('/'), base: 'b', loader: 'l.js', nonce: 'N', cfg: {} };
+  const desc = (name: string, more: Record<string, unknown> = {}): Record<string, unknown> => ({
+    clipId: name, label: name, name, size: 0, duration: 0, fps: 0, frames: 0, width: 0, height: 0, rotation: 0,
+    hasAudio: true, native: false, codec: '', kind: 'file', sourceKind: 'file', ...more,
+  });
+  const toasts = (posts: readonly HostToPage[]): string[] =>
+    posts.flatMap((m) => (m.type === 'toast' ? [m.text] : []));
+
+  /** A session over a fake panel; `calls` records every pass-through callback. */
+  function make(more: Partial<UnifiedSessionDeps> = {}) {
+    const titles: string[] = [];
+    const calls: unknown[][] = [];
+    const panel = new FakePanel();
+    const rec = (name: string) => (...a: unknown[]): void => { calls.push([name, ...a]); };
+    const s = createUnifiedSession({
+      panel, initialClip: vclip('a.mp4'), maxVideos: 4,
+      onTitleChange: (t) => titles.push(t),
+      onPlaybackPrefs: rec('playbackPrefs'), onCopyText: rec('copyText'), onSaveFrame: rec('saveFrame'),
+      onOpenSettings: rec('openSettings'), onOpenUrl: rec('openUrl'), onExternal: rec('external'),
+      onFullscreen: rec('fullscreen'), onRailMessage: rec('rail'), onReadBlock: rec('readBlock'), onThumb: rec('thumb'),
+      onDispose: rec('dispose'),
+      ...more,
+    });
+    return { s, posts: panel.webview.posted, titles, calls, panel };
+  }
+
+  it('titles one name, two with an arrow, three with dots and more with a count', () => {
+    expect(titleOf(['a'])).toBe('a');
+    expect(titleOf(['a', 'b'])).toBe('a ↔ b');
+    expect(titleOf(['a', 'b', 'c'])).toBe('a · b · c');
+    expect(titleOf(['a', 'b', 'c', 'd', 'e'])).toBe('a · b · c (+2)');
+  });
+
+  it('goes 1 -> 2 -> 3 -> 1 in one panel and renders the compare body class only for several', async () => {
+    const { s, posts, titles, panel } = make();
+    expect(panel.title).toBe('a.mp4');
+    expect(titles).toEqual(['a.mp4']);
+    await s.onMessage({ type: 'ready' });
+    expect(posts.shift()).toEqual({
+      type: 'sessionState', clips: [desc('a.mp4')], order: ['a.mp4'], capture: false, maxVideos: 4, sourceKind: 'file',
+    });
+    expect(s.addClip(vclip('b.mp4'))).toBe(true);
+    expect(panel.title).toBe('a.mp4 ↔ b.mp4');
+    expect(posts.pop()).toEqual({ type: 'openVideo', clipId: 'b.mp4', label: 'b.mp4', clip: desc('b.mp4'), compare: true });
+    expect(s.addClip(vclip('c.mp4'), { compare: false })).toBe(true);
+    expect(panel.title).toBe('a.mp4 · b.mp4 · c.mp4');
+    expect(posts.pop()).toMatchObject({ compare: false });
+    expect(s.order).toEqual(['a.mp4', 'b.mp4', 'c.mp4']);
+    expect(s.render(input)).toMatch(/class="compare vpe-svelte"/);
+    expect(s.ready).toBe(false);
+    await s.onMessage({ type: 'ready' });
+    await s.onMessage({ type: 'leaveCompare', keepId: 'b.mp4' });
+    expect(s.clips.map((c) => c.id)).toEqual(['b.mp4']);
+    expect(panel.title).toBe('b.mp4');
+    expect(s.capture).toBe(false);
+    const html = s.render(input);
+    expect(html).toMatch(/<body class="vpe-svelte">/);
+    expect(html).toMatch(/src="dist\/page-entry\.js"/);
+    expect(panel.webview.html).toBe(html);
+  });
+
+  it('declines a duplicate by file even under another id, and a full compare, with toasts; nothing posts before ready', async () => {
+    const { s, posts } = make();
+    expect(s.addClip(vclip('a.mp4'))).toBe(false);
+    expect(s.addClip({ uri: 'file:///v/a.mp4', label: 'other' })).toBe(false);
+    expect(posts).toHaveLength(0);
+    for (const n of ['b', 'c', 'd']) expect(s.addClip(vclip(`${n}.mp4`))).toBe(true);
+    expect(s.addClip(vclip('e.mp4'))).toBe(false);
+    expect(s.clips).toHaveLength(4);
+    expect(s.title).toBe('a.mp4 · b.mp4 · c.mp4 (+1)');
+    await s.onMessage({ type: 'ready' });
+    expect(posts[0]).toMatchObject({ type: 'sessionState', order: ['a.mp4', 'b.mp4', 'c.mp4', 'd.mp4'] });
+    expect(posts.some((m) => m.type === 'openVideo')).toBe(false);
+    expect(toasts(posts)).toEqual(['a.mp4 is in compare already', 'a.mp4 is in compare already', 'Compare is full (4 videos)']);
+  });
+
+  it('shows the same file again under a fresh id only on request, up to the limit', async () => {
+    const { s, posts, panel } = make();
+    await s.onMessage({ type: 'ready' });
+    expect(s.addClip(vclip('a.mp4'), { allowDuplicate: true })).toBe(true);
+    expect(s.order).toEqual(['a.mp4', 'a.mp4s2']);
+    expect(panel.title).toBe('a.mp4 ↔ a.mp4');
+    const open = posts.filter((m) => m.type === 'openVideo').pop();
+    expect(open).toMatchObject({ clipId: 'a.mp4s2', label: 'a.mp4', clip: { clipId: 'a.mp4s2' } });
+    expect(s.addClip(vclip('a.mp4'), { allowDuplicate: true })).toBe(true);
+    expect(s.order).toEqual(['a.mp4', 'a.mp4s2', 'a.mp4s3']);
+    expect(s.addClip(vclip('a.mp4'))).toBe(false);
+    expect(toasts(posts)).toEqual(['a.mp4 is in compare already']);
+    expect(s.addClip(vclip('b.mp4'), { allowDuplicate: true })).toBe(true);
+    expect(s.addClip(vclip('c.mp4'), { allowDuplicate: true })).toBe(false);
+    expect(s.order).toEqual(['a.mp4', 'a.mp4s2', 'a.mp4s3', 'b.mp4']);
+    expect(s.removeClip('a.mp4s2')).toBe(true);
+    expect(s.order).toEqual(['a.mp4', 'a.mp4s3', 'b.mp4']);
+  });
+
+  it('adds and replaces a video through the page, excluding what is shown', async () => {
+    const excluded: string[][] = [];
+    const { s, posts } = make({
+      onPickVideo: (ex) => { excluded.push(ex); return [vclip('b.mp4'), vclip('a.mp4')]; },
+      onReplacePick: (oldId, ex) => (oldId === 'b.mp4' && ex.length === 2 ? vclip('z.mp4') : null),
+    });
+    await s.onMessage({ type: 'ready' });
+    await s.onMessage({ type: 'pickVideo' });
+    expect(excluded).toEqual([['a.mp4']]);
+    expect(s.order).toEqual(['a.mp4', 'b.mp4']);
+    expect(toasts(posts)).toEqual(['a.mp4 is in compare already']);
+    await s.onMessage({ type: 'replaceVideo', clipId: 'b.mp4' });
+    expect(posts.pop()).toEqual({ type: 'replaceTile', oldId: 'b.mp4', newId: 'z.mp4', label: 'z.mp4', clip: desc('z.mp4') });
+    expect(s.order).toEqual(['a.mp4', 'z.mp4']);
+    expect(s.title).toBe('a.mp4 ↔ z.mp4');
+    expect(s.replaceClip('z.mp4', vclip('a.mp4'))).toBe(false);
+    expect(s.replaceClip('nope', vclip('q.mp4'))).toBe(false);
+    await s.onMessage({ type: 'replaceVideo', clipId: 'missing' });
+    expect(s.order).toEqual(['a.mp4', 'z.mp4']);
+  });
+
+  it('takes a tile order only as a permutation, and keeps per-tile cells for known clips with sound fields', async () => {
+    const { s } = make();
+    let refreshed = 0;
+    s.setRail({ refreshMembers: () => { refreshed++; } });
+    s.addClip(vclip('b.mp4'));
+    s.addClip(vclip('c.mp4'));
+    expect(refreshed).toBe(2);
+    await s.onMessage({ type: 'tileOrder', order: ['c.mp4', 'a.mp4', 'b.mp4'] });
+    expect(s.title).toBe('c.mp4 · a.mp4 · b.mp4');
+    expect(s.members()).toEqual(['/v/c.mp4', '/v/a.mp4', '/v/b.mp4']);
+    for (const bad of [['c.mp4', 'a.mp4'], ['c.mp4', 'c.mp4', 'a.mp4'], ['x', 'a.mp4', 'b.mp4'], 'c.mp4']) {
+      await s.onMessage({ type: 'tileOrder', order: bad });
+      expect(s.order, `ignored: ${JSON.stringify(bad)}`).toEqual(['c.mp4', 'a.mp4', 'b.mp4']);
+    }
+    await s.onMessage({ type: 'tileSize', clipId: 'a.mp4', w: 640, h: 360 });
+    await s.onMessage({ type: 'tileSize', clipId: 'x', w: 640, h: 360 });
+    expect(s.tileSize('a.mp4')).toEqual({ w: 640, h: 360 });
+    expect(s.tileSize('x')).toBeNull();
+    await s.onMessage({
+      type: 'tileSize',
+      tile: {
+        w: 1200, h: 680, n: 3, layout: 'spotlight', zoom: 1,
+        tiles: [{ clipId: 'c.mp4', w: 1200, h: 680 }, { clipId: 'a.mp4', w: 599, h: 300 }, { clipId: 'x', w: 9, h: 9 },
+          { clipId: 'b.mp4', w: -1, h: 300 }, null, { clipId: 7, w: 5, h: 5 }],
+      },
+    });
+    expect(s.tileSize('c.mp4')).toEqual({ w: 1200, h: 680, n: 3, layout: 'spotlight', zoom: 1 });
+    expect(s.tileSize('a.mp4')).toEqual({ w: 599, h: 300, n: 3, layout: 'spotlight', zoom: 1 });
+    expect(s.tileSize('x')).toBeNull();
+    expect(s.tileSize('b.mp4')).toBeNull();
+    await s.onMessage({ type: 'tiles', order: ['b.mp4', 'a.mp4'], capture: true });
+    expect(s.order).toEqual(['b.mp4', 'a.mp4']);
+    expect(s.capture).toBe(true);
+    await s.onMessage({ type: 'tiles', order: [] });
+    expect(s.order).toEqual(['b.mp4', 'a.mp4']);
+    await s.onMessage({ type: 'capture', on: false });
+    expect(s.capture).toBe(false);
+    expect(refreshed).toBeGreaterThanOrEqual(4);
+  });
+
+  it('passes the page requests to their callbacks, reading files and thumbnails by clip id only', async () => {
+    const { s, calls } = make();
+    s.addClip(vclip('b.mp4'));
+    await s.onMessage({ type: 'playbackPrefs', volume: 0.5 });
+    await s.onMessage({ type: 'copyText', text: 42 });
+    await s.onMessage({ type: 'saveFrame', clipId: 'b.mp4' });
+    await s.onMessage({ type: 'openSettings' });
+    await s.onMessage({ type: 'openUrl' });
+    await s.onMessage({ type: 'external', clipId: 'a.mp4' });
+    await s.onMessage({ type: 'fullscreen' });
+    await s.onMessage({ type: 'rail', op: 'list' });
+    await s.onMessage({ type: 'neighbour', dir: 1 });
+    await s.onMessage({ type: 'readBlock', clipId: 'b.mp4', pos: 0, len: 10 });
+    await s.onMessage({ type: 'readBlock', clipId: 'zzz', pos: 0, len: 10 });
+    await s.onMessage({ type: 'readBlock', key: 'A', pos: 0, len: 10 });
+    await s.onMessage({ type: 'thumb', clipId: 'a.mp4', id: 3 });
+    await s.onMessage(null);
+    await s.onMessage({ type: 'unknown' });
+    expect(calls.map((c) => c[0])).toEqual(['playbackPrefs', 'copyText', 'saveFrame', 'openSettings', 'openUrl',
+      'external', 'fullscreen', 'rail', 'rail', 'readBlock', 'thumb']);
+    expect(calls[0]?.[1]).toMatchObject({ volume: 0.5 });
+    expect(calls[0]?.[2]).toBe(s);
+    expect(calls[1]?.[1]).toBe('42');
+    expect(calls[6]?.[1]).toBeUndefined();
+    expect(calls[9]?.[1]).toMatchObject({ fsPath: '/v/b.mp4' });
+    expect(calls[9]?.[2]).toMatchObject({ pos: 0 });
+    expect(calls[10]?.[1]).toMatchObject({ id: 'a.mp4' });
+  });
+
+  it('describes clips to the page with their probed facts and never a path', async () => {
+    const probed = (name: string, more: Record<string, unknown>): ClipInput => ({ ...vclip(name), ...more });
+    const { s, posts } = make({
+      initialClip: probed('a.mp4', { size: 1000, duration: 2.5, fps: 25, frames: 62, width: 640, height: 360, codec: 'h264' }),
+      onReplacePick: () => probed('r.mkv', { meta: { size: 77, native: true, codec: 'prores', fsPath: '/secret' } }),
+    });
+    await s.onMessage({ type: 'ready' });
+    const st = posts.shift();
+    expect(st).toMatchObject({ clips: [desc('a.mp4', { size: 1000, duration: 2.5, fps: 25, frames: 62, width: 640, height: 360, codec: 'h264' })] });
+    s.addClip(probed('n.mov', { size: 5e9, native: true, hasAudio: false, kind: 'remote', duration: -1, fps: 'x' }));
+    const ov = posts.pop();
+    expect(ov).toMatchObject({ clip: desc('n.mov', { size: 5e9, native: true, hasAudio: false, kind: 'remote' }) });
+    await s.onMessage({ type: 'replaceVideo', clipId: 'n.mov' });
+    const rt = posts.pop();
+    expect(rt).toMatchObject({ clip: desc('r.mkv', { size: 77, native: true, codec: 'prores' }) });
+    expect(JSON.stringify([st, ov, rt])).not.toMatch(/\/v\/|file:|secret|fsPath|uri/);
+    expect(clipDescriptor({ id: 'q', label: 'q' })).toEqual(desc('q'));
+    expect(clipDescriptor({ id: 'q', label: 'q', sourceKind: 'sequence', kind: 'url' }).sourceKind).toBe('sequence');
+    expect(clipDescriptor({ id: 'q', label: 'q', kind: 'remote' }).sourceKind).toBe('file');
+  });
+
+  it('keeps native decoder replies on the clip they belong to', async () => {
+    const got: Array<[string, unknown]> = [];
+    const { s, posts } = make({ initialClip: { ...vclip('a.mp4'), native: true }, onNative: (c, m) => { got.push([c.id, (m as { m: { type: string } }).m.type]); } });
+    await s.onMessage({ type: 'nd', m: { type: 'open' } });
+    expect(got).toEqual([['a.mp4', 'open']]);
+    s.addClip({ ...vclip('b.mp4'), native: true });
+    await s.onMessage({ type: 'ready' });
+    posts.length = 0;
+    await s.onMessage({ type: 'nd', key: 'b.mp4', clipId: 'b.mp4', m: { type: 'open' } });
+    await s.onMessage({ type: 'nd', clipId: 'a.mp4', m: { type: 'seek', t: 1 } });
+    await s.onMessage({ type: 'nd', key: 'b.mp4', m: { type: 'seek', t: 2 } });
+    await s.onMessage({ type: 'nd', clipId: 'zzz', m: { type: 'open' } });
+    await s.onMessage({ type: 'nd', m: { type: 'open' } });
+    expect(got.slice(1)).toEqual([['b.mp4', 'open'], ['a.mp4', 'seek'], ['b.mp4', 'seek']]);
+    expect(s.postNativeReply('a.mp4', { type: 'frame', n: 1 } as never)).toBe(true);
+    expect(s.postNativeReply('b.mp4', { type: 'frame', n: 7 } as never)).toBe(true);
+    expect(s.postNativeReply('a.mp4', { type: 'frame', n: 2 } as never)).toBe(true);
+    expect(s.postNativeReply('zzz', { type: 'frame' } as never)).toBe(false);
+    expect(posts.map((m) => (m.type === 'nd' ? [m.type, m.clipId, m.key, (m.m as unknown as { n: number }).n] : [m.type]))).toEqual(
+      [['nd', 'a.mp4', 'a.mp4', 1], ['nd', 'b.mp4', 'b.mp4', 7], ['nd', 'a.mp4', 'a.mp4', 2]]);
+  });
+
+  it('drops a tile the page closed, frees its slot and refreshes the rail marks', async () => {
+    const { s, panel } = make({ maxVideos: 2 });
+    let refreshed = 0;
+    s.setRail({ refreshMembers: () => { refreshed++; } });
+    expect(s.addClip(vclip('b.mp4'))).toBe(true);
+    expect(s.addClip(vclip('c.mp4'))).toBe(false);
+    expect(s.members()).toEqual(['/v/a.mp4', '/v/b.mp4']);
+    await s.onMessage({ type: 'tileSize', clipId: 'b.mp4', w: 10, h: 10 });
+    await s.onMessage({ type: 'tiles', tabId: 't1', tiles: ['a.mp4', 'b.mp4'], current: 'a.mp4' });
+    const before = refreshed;
+    await s.onMessage({ type: 'tiles', tabId: 't1', tiles: ['a.mp4'], current: 'a.mp4' });
+    expect(s.order).toEqual(['a.mp4']);
+    expect(s.clips.map((c) => c.id)).toEqual(['a.mp4']);
+    expect(panel.title).toBe('a.mp4');
+    expect(s.members()).toEqual(['/v/a.mp4']);
+    expect(refreshed).toBeGreaterThan(before);
+    expect(s.tileSize('b.mp4')).toBeNull();
+    expect(s.addClip(vclip('c.mp4'))).toBe(true);
+    await s.onMessage({ type: 'capture', on: true });
+    expect(s.capture).toBe(true);
+  });
+
+  it('reads the tile size the page posts as a tile or with a clip id, and ignores bad ones', async () => {
+    const sizes: Array<[unknown, string | null]> = [];
+    const { s } = make({ onTileSize: (size, c) => { sizes.push([size, c && c.id]); } });
+    expect(s.lastTileSize).toBeNull();
+    const t = { w: 800, h: 450, n: 2, layout: 'grid', zoom: 1, rate: 1 };
+    await s.onMessage({ type: 'tileSize', tile: t });
+    expect(s.lastTileSize).toEqual(t);
+    expect(sizes).toEqual([[t, null]]);
+    await s.onMessage({ type: 'tileSize', clipId: 'a.mp4', w: 320, h: 180 });
+    expect(s.tileSize('a.mp4')).toEqual({ w: 320, h: 180 });
+    expect(sizes[1]).toEqual([{ w: 320, h: 180 }, 'a.mp4']);
+    await s.onMessage({ type: 'tileSize', tile: { w: 0, h: 450 } });
+    await s.onMessage({ type: 'tileSize', clipId: 'gone', w: 1, h: 1 });
+    expect(sizes).toHaveLength(2);
+    expect(s.lastTileSize).toEqual({ w: 320, h: 180 });
+  });
+
+  it('ends capture and drops later posts and messages once disposed', async () => {
+    const { s, calls, posts } = make({ capture: true });
+    await s.onMessage({ type: 'ready' });
+    s.dispose();
+    s.dispose();
+    expect(calls.filter((c) => c[0] === 'dispose')).toHaveLength(1);
+    expect(s.shouldCapture()).toBe(false);
+    expect(s.addClip(vclip('b.mp4'))).toBe(false);
+    const n = posts.length;
+    await s.onMessage({ type: 'copyText', text: 'x' });
+    s.post({ type: 'toast', text: 'late' });
+    expect(posts).toHaveLength(n);
+    expect(calls.filter((c) => c[0] === 'copyText')).toHaveLength(0);
+  });
+
+  it('routes a new video to the most recently active capturing session, else to a new tab', async () => {
+    const reg = createUnifiedRegistry();
+    const one = make().s;
+    const two = make({ initialClip: vclip('x.mp4') }).s;
+    reg.add(one);
+    reg.add(two);
+    expect(reg.routeOpen(vclip('n.mp4'))).toEqual({ captured: false });
+    one.setCapture(true);
+    two.setCapture(true);
+    let r = reg.routeOpen(vclip('n.mp4'));
+    expect(r).toMatchObject({ captured: true, session: two, added: true });
+    one.setActive(true);
+    r = reg.routeOpen(vclip('m.mp4'));
+    expect(r).toMatchObject({ captured: true, session: one });
+    expect(one.order).toEqual(['a.mp4', 'm.mp4']);
+    r = reg.routeOpen(vclip('m.mp4'));
+    expect(r).toMatchObject({ captured: true, session: one, added: false });
+    await one.onMessage({ type: 'capture', on: false });
+    r = reg.routeOpen(vclip('k.mp4'));
+    expect(r).toMatchObject({ captured: true, session: two });
+    two.dispose();
+    expect(reg.routeOpen(vclip('j.mp4'))).toEqual({ captured: false });
+    expect(reg.sessions).not.toContain(two);
+    one.setCapture(true);
+    for (const n of ['p', 'q']) expect(reg.routeOpen(vclip(`${n}.mp4`)).captured).toBe(true);
+    expect(one.clips).toHaveLength(4);
+    expect(reg.routeOpen(vclip('full.mp4'))).toEqual({ captured: false });
+    one.leaveCompare('a.mp4');
+    expect(one.capture).toBe(false);
+    expect(reg.capturing()).toBeNull();
+  });
+
+  it('keeps a clip in flight when an earlier tiles report arrives, and removes it once the page acknowledged it', async () => {
+    const { s } = make();
+    await s.onMessage({ type: 'ready' });
+    expect(s.addClip(vclip('b.mp4'))).toBe(true);
+    expect(s.addClip(vclip('c.mp4'))).toBe(true);
+    await s.onMessage({ type: 'tiles', tiles: ['a.mp4', 'b.mp4'] });
+    expect(s.order).toEqual(['a.mp4', 'b.mp4', 'c.mp4']);
+    expect(s.clips).toHaveLength(3);
+    await s.onMessage({ type: 'tiles', tiles: ['a.mp4', 'b.mp4', 'c.mp4'] });
+    await s.onMessage({ type: 'tiles', tiles: ['a.mp4', 'b.mp4'] });
+    expect(s.order).toEqual(['a.mp4', 'b.mp4']);
+    expect(s.clips).toHaveLength(2);
+  });
+
+  it('hands each remaining player message to its callback with the clip it names, else the first one shown', async () => {
+    const calls: unknown[][] = [];
+    const rec = (name: string) => (...a: unknown[]): void => { calls.push([name, ...a]); };
+    const { s } = make({
+      onLoadSubs: rec('loadSubs'), onCopyLink: rec('copyLink'), onExportAb: rec('exportAb'), onExactFrame: rec('exact'),
+      onPos: rec('pos'), onAction: rec('action'), onTranscodePref: rec('transcodePref'),
+      onTranscodeResolution: rec('transcodeResolution'), onOriginalTile: rec('originalTile'), onQuality: rec('quality'),
+      onRailAdopted: rec('railAdopted'),
+    });
+    s.addClip(vclip('b.mp4'));
+    await s.onMessage({ type: 'loadSubs', clipId: 'b.mp4' });
+    await s.onMessage({ type: 'copyLink', frame: 3, t: 0.12 });
+    await s.onMessage({ type: 'copyLink', clipId: 'gone', frame: 3 });
+    for (const type of ['exportRange', 'clipRange', 'ffmpegRange']) await s.onMessage({ type, clipId: 'b.mp4', range: { a: 1, b: 2 } });
+    await s.onMessage({ type: 'exportFrame', id: 4, frame: 9, data: new Uint8Array(1) });
+    await s.onMessage({ type: 'grabExactFrame', key: 'b.mp4', reqId: 1, t: 2 });
+    await s.onMessage({ type: 'pos', clipId: 'b.mp4', t: 12.5, d: 60 });
+    await s.onMessage({ type: 'pos', t: -1 });
+    await s.onMessage({ type: 'pos', clipId: 'a.mp4', t: 'x' });
+    await s.onMessage({ type: 'action', id: 'fullRes' });
+    await s.onMessage({ type: 'action', id: 7 });
+    await s.onMessage({ type: 'whenSlow', value: 'skip' });
+    await s.onMessage({ type: 'transcodePref', mode: 'off' });
+    await s.onMessage({ type: 'transcodeResolution', height: 720 });
+    await s.onMessage({ type: 'originalTile', clipId: 'b.mp4' });
+    await s.onMessage({ type: 'quality', pick: 'auto' });
+    await s.onMessage({ type: 'railAdopted', id: 2, ok: true });
+    const first = (a: unknown): unknown => {
+      if (a === null) return null;
+      if (typeof a === 'string') return a;
+      const f = a as { label?: string; id?: unknown; mode?: unknown };
+      return f.label ? f.id : f.mode || f.id;
+    };
+    expect(calls.map((c) => [c[0], first(c[1])])).toEqual([
+      ['loadSubs', 'b.mp4'], ['copyLink', 'a.mp4'],
+      ['exportAb', 'exportRange'], ['exportAb', 'clipRange'], ['exportAb', 'ffmpegRange'], ['exportAb', 'exportFrame'],
+      ['exact', 'b.mp4'], ['pos', 'b.mp4'], ['action', 'fullRes'], ['action', 'whenSlow'], ['transcodePref', 'off'],
+      ['transcodeResolution', null], ['originalTile', 'b.mp4'], ['quality', 'a.mp4'], ['railAdopted', 2],
+    ]);
+    expect(calls.find((c) => c[0] === 'exportAb')?.[2]).toMatchObject({ id: 'b.mp4' });
+    expect(calls.find((c) => c[0] === 'pos')?.[2]).toEqual({ t: 12.5, d: 60 });
+    expect(s.positionOf('b.mp4')).toEqual({ t: 12.5, d: 60 });
+    expect(s.positionOf('a.mp4')).toBeNull();
+    expect(calls.find((c) => c[0] === 'action' && c[1] === 'whenSlow')?.[2]).toMatchObject({ value: 'skip' });
+    expect(s.clipFor({ clipId: 'zzz' })).toBeNull();
+    expect(s.clipFor({})?.id).toBe('a.mp4');
+    expect(s.clipFor({ key: 'b.mp4' })?.id).toBe('b.mp4');
+  });
+
+  it('sends a frame link, saved position and rail carry with the first sessionState only, and goto live', async () => {
+    const { s, posts } = make({
+      initialClip: { ...vclip('a.mp4'), kind: 'url', goto: { frame: 5, junk: 1 }, savedPos: { t: 3 } },
+      openTarget: { goto: { t: 1.5, mode: 'paused' }, savedPos: { t: 40, d: 100 }, railCarry: { open: true } },
+    });
+    expect(s.openTarget).toMatchObject({ goto: { t: 1.5, mode: 'paused' }, savedPos: { t: 40, d: 100 }, railCarry: { open: true } });
+    await s.onMessage({ type: 'ready' });
+    const st = posts.shift();
+    expect(st).toMatchObject({ sourceKind: 'url', goto: { t: 1.5, mode: 'paused' }, savedPos: { t: 40, d: 100 }, railCarry: { open: true } });
+    expect((st as unknown as { clips: unknown[] }).clips[0]).toEqual(desc('a.mp4', { kind: 'url', sourceKind: 'url', goto: { frame: 5 }, savedPos: { t: 3, d: 0 } }));
+    expect(s.openTarget).toBeNull();
+    await s.onMessage({ type: 'ready' });
+    const again = posts.shift();
+    expect(again).not.toHaveProperty('goto');
+    expect(again).not.toHaveProperty('railCarry');
+    expect(s.goto({ frame: 10, t: 0.4 })).toBe(true);
+    expect(posts.pop()).toEqual({ type: 'goto', frame: 10, t: 0.4 });
+    expect(s.goto({ frame: -1 })).toBe(false);
+    expect(s.goto(null)).toBe(false);
+    expect(s.goto({ t: 2 }, 'a.mp4')).toBe(true);
+    expect(posts.pop()).toEqual({ type: 'goto', t: 2, clipId: 'a.mp4' });
+    s.setOpenTarget({ goto: { bad: 1 } as never });
+    expect(s.openTarget).toBeNull();
+  });
+
+  it('reloads a clip as the same tile under a new id at its last position, without reloading the webview', async () => {
+    const { s, posts, panel } = make();
+    s.addClip(vclip('b.mp4'));
+    await s.onMessage({ type: 'ready' });
+    await s.onMessage({ type: 'tileSize', clipId: 'b.mp4', w: 320, h: 180 });
+    await s.onMessage({ type: 'pos', clipId: 'b.mp4', t: 7, d: 20 });
+    posts.length = 0;
+    const html = panel.webview.html;
+    expect(s.reloadClip('b.mp4', { ...vclip('b.mp4'), size: 99 })).toBe('clip1');
+    expect(posts.pop()).toMatchObject({ type: 'replaceTile', oldId: 'b.mp4', newId: 'clip1', reload: true, clip: { size: 99, savedPos: { t: 7, d: 20 } } });
+    expect(s.order).toEqual(['a.mp4', 'clip1']);
+    expect(s.tileSize('clip1')).toEqual({ w: 320, h: 180 });
+    expect(s.positionOf('clip1')).toEqual({ t: 7, d: 20 });
+    expect(s.positionOf('b.mp4')).toBeNull();
+    expect(panel.webview.html).toBe(html);
+    expect(s.reloadClip('clip1', { ...vclip('b.mp4'), id: 'b2' })).toBe('b2');
+    expect(s.reloadClip('nope', vclip('q.mp4'))).toBeNull();
+    expect(s.reloadClip('b2', vclip('a.mp4'))).toBeNull();
+    expect(s.order).toEqual(['a.mp4', 'b2']);
+  });
+
+  it('batches host changes into one page: nothing posts one by one, a nested batch does not render, a failure still renders', async () => {
+    const { s, posts, panel } = make({ renderHtml: () => input });
+    await s.onMessage({ type: 'ready' });
+    expect(s.addClip(vclip('b.mp4'))).toBe(true);
+    posts.length = 0;
+    let htmlSets = 0;
+    let html = panel.webview.html;
+    Object.defineProperty(panel.webview, 'html', { get: () => html, set: (v: string) => { htmlSets++; html = v; } });
+
+    const out = s.batch(() => {
+      expect(s.batching).toBe(true);
+      s.reloadClip('a.mp4', { ...vclip('a.mp4'), id: 'a2' });
+      s.batch(() => s.replaceClip('b.mp4', vclip('c.mp4')));
+      expect(htmlSets).toBe(0);
+      s.addClip(vclip('a2.mp4'));
+      s.removeClip('a2.mp4');
+      s.post({ type: 'toast', text: 'kept', ms: 1 });
+      return 'done';
+    });
+    expect(out).toBe('done');
+    expect(s.batching).toBe(false);
+    expect(posts.map((m) => m.type)).toEqual([]);
+    expect(htmlSets).toBe(1);
+    expect(s.ready).toBe(false);
+    await s.onMessage({ type: 'ready' });
+    expect(posts.map((m) => m.type)).toEqual(['sessionState', 'toast']);
+    expect(posts[0]).toMatchObject({ order: ['a2', 'c.mp4'] });
+
+    posts.length = 0;
+    htmlSets = 0;
+    let release = (): void => {};
+    const gate = new Promise<void>((r) => { release = r; });
+    const p = s.batch(async () => { await gate; s.replaceClip('c.mp4', vclip('d.mp4')); });
+    expect(s.batching).toBe(true);
+    expect(htmlSets).toBe(0);
+    release();
+    await p;
+    expect([s.batching, htmlSets, posts.length]).toEqual([false, 1, 0]);
+    await expect(s.batch(async () => { s.replaceClip('d.mp4', vclip('e.mp4')); await Promise.resolve(); throw new Error('boom'); })).rejects.toThrow('boom');
+    expect([s.batching, htmlSets, s.order]).toEqual([false, 2, ['a2', 'e.mp4']]);
+    expect(() => s.batch(() => { throw new Error('sync'); })).toThrow('sync');
+    expect([s.batching, htmlSets]).toEqual([false, 3]);
+    await s.onMessage({ type: 'ready' });
+    posts.length = 0;
+    s.replaceClip('e.mp4', vclip('f.mp4'));
+    expect(posts.map((m) => m.type)).toEqual(['replaceTile']);
+  });
+
+  it('lets replies reach the old page during a batch, holds only tile changes and notices, and never forwards a late reply to the new page', async () => {
+    const { s, posts } = make({ renderHtml: () => input });
+    s.render();
+    await s.onMessage({ type: 'ready' });
+    expect(s.addClip(vclip('b.mp4'))).toBe(true);
+    posts.length = 0;
+    let release = (): void => {};
+    const gate = new Promise<void>((r) => { release = r; });
+    const done = s.batch(async () => {
+      s.replaceClip('b.mp4', vclip('c.mp4'));
+      s.post({ type: 'block', pos: 0, data: 'x' } as never);
+      expect(s.postNativeReply('a.mp4', { type: 'frame', n: 1 } as never)).toBe(true);
+      s.post({ type: 'thumb', id: 1 } as never);
+      s.post({ type: 'exactFrame', id: 2 } as never);
+      s.post({ type: 'toast', text: 'later', ms: 1 });
+      await gate;
+      s.post({ type: 'block', pos: 1, data: 'y' } as never);
+    });
+    expect(posts.map((m) => m.type)).toEqual(['block', 'nd', 'thumb', 'exactFrame']);
+    release();
+    await done;
+    expect(posts.map((m) => m.type)).toEqual(['block', 'nd', 'thumb', 'exactFrame', 'block']);
+    expect(s.ready).toBe(false);
+    s.post({ type: 'block', pos: 2, data: 'z' } as never);
+    posts.length = 0;
+    await s.onMessage({ type: 'ready' });
+    expect(posts.map((m) => m.type)).toEqual(['sessionState', 'toast']);
+    expect(toasts(posts)[0]).toBe('later');
   });
 });

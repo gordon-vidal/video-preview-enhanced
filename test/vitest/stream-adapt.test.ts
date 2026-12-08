@@ -175,7 +175,206 @@ describe('LinkAdaptController', () => {
   });
 });
 
+describe('LinkAdaptController ladder', () => {
+  it('has an intermediate 1080p tier before 720p and restarts the run after a step', () => {
+    const { c, feed } = settled();
+    expect(LINK_TIERS[1]).toEqual({ height: 1080, kbps: 5500 });
+    expect(feed(bad(6000)).change).toBe('none');
+    expect(c.state().linkRun).toBe(1);
+    const d = feed(bad(6000));
+    expect(d).toMatchObject({ change: 'tier', down: true, panic: false });
+    expect(c.tier).toBe(1);
+    expect(c.state().linkRun).toBe(0);
+  });
+
+  it('breaks a run with a good window, and with a gap between samples', () => {
+    const { c, feed, now } = settled();
+    feed(bad(6000));
+    feed(good(6000));
+    expect(c.state().linkRun).toBe(0);
+    feed(bad(6000));
+    expect(c.tier).toBe(0);
+    c.onSample(bad(6000), now() + 4000, 0);
+    expect(c.tier).toBe(0);
+  });
+
+  it('skips the tiers the link cannot carry, counting the sound, straight to the floor', () => {
+    const a = settled();
+    a.feed(bad(1500), 1536);
+    expect(a.feed(bad(1500), 1536).change).toBe('tier');
+    expect(a.c.tier).toBe(last);
+    const b = settled();
+    b.feed(bad(4000));
+    b.feed(bad(4000));
+    expect(b.c.tier).toBe(2);
+    const c = settled();
+    c.feed(bad(2000));
+    c.feed(bad(2000));
+    expect(c.c.tier).toBe(3);
+  });
+
+  it('reports a due step down at the floor as floor and stays', () => {
+    const f = settled();
+    f.feed(bad(100), 1536);
+    f.feed(bad(100), 1536);
+    expect(f.c.tier).toBe(last);
+    f.feed(bad(100), 1536);
+    expect(f.feed(bad(100), 1536).change).toBe('floor');
+    expect(f.c.tier).toBe(last);
+  });
+
+  it('panics in one window only below 0.1 s buffered and 0.5 of the media rate, and only when link-limited', () => {
+    const { c, feed } = settled();
+    const d = feed(bad(4000, { buffer: 0.05, mediaRate: 0.3 }));
+    expect(d).toMatchObject({ panic: true, change: 'tier' });
+    expect(c.tier).toBe(2);
+    expect(settled().feed(bad(4000, { buffer: 0.05, mediaRate: 0.5 }))).toMatchObject({ panic: false, change: 'none' });
+    expect(settled().feed(bad(4000, { buffer: 0.1, mediaRate: 0.2 }))).toMatchObject({ panic: false, change: 'none' });
+    const enc = settled();
+    expect(enc.feed(bad(500, { buffer: 0.01, mediaRate: 0.1, readMs: 1500, hostWaitMs: 1200 }))).toMatchObject({ linkLimited: false, panic: false, change: 'none' });
+    expect(enc.c.tier).toBe(0);
+  });
+
+  it('steps up after four good windows with 30 % headroom and 0.35 s buffered, never above the top tier', () => {
+    const { c, feed } = settled();
+    c.tier = 3;
+    for (let i = 0; i < 3; i++) expect(feed(good(5000)).change).toBe('none');
+    expect(c.state().linkRun).toBe(-3);
+    expect(feed(good(5000)).change).toBe('tier');
+    expect(c.tier).toBe(2);
+    expect(c.state().linkRun).toBe(0);
+    for (let i = 0; i < 6; i++) feed(good(7000));
+    expect(c.tier).toBe(2);
+    const r = settled();
+    r.c.tier = 3;
+    for (let i = 0; i < 3; i++) r.feed(good(5000));
+    r.feed(good(5000, { buffer: 0.3 }));
+    expect(r.c.state().linkRun).toBe(0);
+    r.feed(good(5000, { buffer: 0.35 }));
+    expect(r.c.state().linkRun).toBe(-1);
+    expect(r.c.tier).toBe(3);
+    const top = settled();
+    for (let i = 0; i < 8; i++) top.feed(good(50000));
+    expect(top.c.tier).toBe(0);
+  });
+
+  it('does not let a brief burst after a slow link start an upgrade (dual average)', () => {
+    const { c, feed } = settled();
+    c.tier = 3;
+    feed(good(2000));
+    const burst = feed(good(7000));
+    expect(burst).toMatchObject({ fastKbps: 4500, slowKbps: 3750 });
+    expect(c.state().linkRun).toBe(0);
+    for (let i = 0; i < 3; i++) expect(feed(good(10000)).change).toBe('none');
+    expect(feed(good(10000)).change).toBe('tier');
+    expect(c.tier).toBe(2);
+  });
+
+  it('backs off exponentially after oscillation and resets after 45 s of stability', () => {
+    const { c, feed } = settled();
+    c.tier = 3;
+    for (let i = 0; i < 4; i++) feed(good(6000));
+    expect(c.tier).toBe(2);
+    expect(c.state().upRun).toBe(4);
+    for (let i = 0; i < 20; i++) feed(good(6000));
+    feed(bad(2000, { buffer: 0.05, mediaRate: 0.3 }));
+    expect(c.tier).toBe(3);
+    expect(c.state().upRun).toBe(8);
+    for (let i = 0; i < 13; i++) expect(feed(good(8000)).change).toBe('none');
+    expect(c.state().linkRun).toBe(0);
+    for (let i = 0; i < 7; i++) expect(feed(good(8000)).change).toBe('none');
+    expect(c.state().linkRun).toBe(-7);
+    expect(c.tier).toBe(3);
+    expect(feed(good(8000)).change).toBe('tier');
+    expect(c.tier).toBe(2);
+    feed(bad(2000, { buffer: 0.05, mediaRate: 0.3 }));
+    expect(c.tier).toBe(3);
+    expect(c.state().upRun).toBe(16);
+
+    const s = settled();
+    s.c.tier = 3;
+    for (let i = 0; i < 4; i++) s.feed(good(6000));
+    s.feed(bad(2000, { buffer: 0.05, mediaRate: 0.3 }));
+    expect(s.c.state().upRun).toBe(8);
+    for (let i = 0; i < 21; i++) s.feed(good(6000));
+    expect(s.c.tier).toBe(2);
+    for (let i = 0; i < 23; i++) s.feed(good(6000));
+    expect(s.c.state().upRun).toBe(4);
+  });
+
+  it('holds 720p through a flaky link whose blackout windows carry no completed reads', () => {
+    const { c, feed } = settled();
+    feed(bad(4000, { mediaRate: 0.3 }));
+    expect(c.tier).toBe(2);
+    for (let seconds = 2; seconds <= 40; seconds += 2) {
+      const sample = seconds % 8 ? good(9000, { buffer: 3.25 }) : good(0, { readMs: 0, mediaRate: 0, buffer: 1.75 });
+      expect(feed(sample).change, `at +${seconds} s`).toBe('none');
+    }
+    expect(c.tier).toBe(2);
+    for (let i = 0; i < 3; i++) expect(feed(good(9000, { buffer: 3.25 })).change).toBe('none');
+    expect(feed(good(9000, { buffer: 3.25 })).change).toBe('tier');
+  });
+
+  it('does not read a window without completed reads as zero bandwidth', () => {
+    const { feed } = settled();
+    feed(good(4000));
+    expect(feed(good(0, { readMs: 0, mediaRate: 0, buffer: 3 }))).toMatchObject({ fastKbps: 4000, slowKbps: 4000 });
+  });
+
+  it('does not blame the link for a slow encoder, and does when a read outlasts the window', () => {
+    const { c, feed } = settled();
+    for (let i = 0; i < 6; i++) expect(feed(bad(1500, { readMs: 1500, hostWaitMs: 1200 })).linkLimited).toBe(false);
+    expect(c.tier).toBe(0);
+    expect(c.state().fastKbps).toBe(0);
+    expect(feed(bad(0, { readMs: 0 })).linkLimited).toBe(true);
+  });
+
+  it('tracks the top rate at tier 0 only', () => {
+    const { c, feed } = settled();
+    expect(feed(good(9000, { videoKbps: 8000 })).nextCap).toBe(8000);
+    feed(good(9000, { videoKbps: 4000 }));
+    expect(c.state().topKbps).toBe(0.75 * 8000 + 0.25 * 4000);
+    expect(c.state().topPeak).toBe(0.9 * 8000);
+    feed(bad(6000));
+    feed(bad(6000));
+    expect(c.tier).toBe(1);
+    const before = c.state();
+    expect(feed(good(500, { videoKbps: 1 })).nextCap).toBe(Math.max(5500, before.topKbps, before.topPeak));
+    expect(c.state().topKbps).toBe(before.topKbps);
+  });
+
+  it('shows quality and slow notices once each, in order', () => {
+    const { c } = settled();
+    expect(c.firstNotice('quality')).toBe(true);
+    expect(c.firstNotice('quality')).toBe(false);
+    expect(c.firstNotice('slow')).toBe(true);
+    expect(c.state().noticed).toEqual(['quality', 'slow']);
+  });
+
+  it('notes sample times during the settle window and counts from the window end', () => {
+    const c = new LinkAdaptController();
+    c.noteFirstOutput(1000);
+    expect(c.state().settleAt).toBe(1000 + LINK_SETTLE_MS);
+    for (let t = 1000; t < 1000 + LINK_SETTLE_MS; t += 500) expect(c.onSample(bad(100), t, 0)).toBeNull();
+    expect(c.state().linkRun).toBe(0);
+    c.resetForSeek(9000);
+    expect(c.onSample(bad(100), 9000 + LINK_SETTLE_MS - 1, 0)).toBeNull();
+    expect(c.onSample(bad(100), 9000 + LINK_SETTLE_MS, 0)).not.toBeNull();
+  });
+});
+
 describe('LinkSessionMemory', () => {
+  it('expires a snapshot at ten minutes, so another window starts fresh', () => {
+    const memory = new LinkSessionMemory();
+    const timestamp = 1000;
+    const snapshot = { fastKbps: 4000, slowKbps: 4200, tier: 2, timestamp };
+    memory.update(snapshot);
+    expect(new LinkSessionMemory().read(timestamp)).toBeUndefined();
+    expect(memory.read(timestamp + 599999)).toBe(snapshot);
+    expect(memory.read(timestamp + 600000)).toBeUndefined();
+    expect(new LinkAdaptController(memory.read(timestamp + 600001)).tier).toBe(0);
+  });
+
   it('remembers the latest snapshot for ten minutes', () => {
     const memory = new LinkSessionMemory();
     expect(memory.read(0)).toBeUndefined();

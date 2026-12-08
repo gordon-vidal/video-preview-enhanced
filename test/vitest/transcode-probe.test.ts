@@ -323,6 +323,16 @@ describe('encoderFailed and knownDriverNotice', () => {
     tp.encoderFailed(freshTools(), again, undefined, 'm');
   });
 
+  it('knows a stored driver notice only for the ffmpeg and NVIDIA driver it was found with', () => {
+    const tools = freshTools();
+    const notice = { requiredApi: '13.1', foundApi: '13.0', minDriver: '610.00' };
+    const store = new MapStore();
+    store.data.set(tp.ENCODER_KEY, { [tp.encoderCacheKey(tools, '581.15', 'm')]: { v: tp.ENCODER_CACHE_VER, encoder: 'h264_qsv', hw: true, cpu: null, driverNotice: notice } });
+    expect(tp.knownDriverNotice(tools, store, '581.15', 'm')).toEqual(notice);
+    expect(tp.knownDriverNotice(tools, store, '612.10', 'm')).toBeNull();
+    expect(tp.knownDriverNotice(null, store, '581.15', 'm')).toBeNull();
+  });
+
   it('reads a driver notice from memory or the store', () => {
     expect(tp.knownDriverNotice(null, null)).toBeNull();
     const tools = freshTools();

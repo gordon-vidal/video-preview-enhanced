@@ -434,3 +434,271 @@ describe('regions', () => {
     expect(b.pending).toHaveLength(0);
   });
 });
+
+describe('stream history scenarios', () => {
+  const AUD_TO_AUD = Buffer.concat([unit(true, 1), unit(false, 2), unit(false, 3)]);
+  const running = { hasProc: true, running: true, videoEnded: false };
+
+  /** `seconds` of video with an IDR every `gop` frames, none sent yet. */
+  const unsent = (seconds: number, gop: number, opts: Partial<SeekHistoryOptions> = {}) => {
+    const b = filled(seconds, gop, opts);
+    b.vNext = 0;
+    return b;
+  };
+
+  it('gives the same packets for every way of cutting the stream in two', () => {
+    for (let cut = 1; cut < AUD_TO_AUD.length; cut++) {
+      const b = fresh();
+      feed(b, AUD_TO_AUD.subarray(0, cut));
+      feed(b, AUD_TO_AUD.subarray(cut));
+      expect(b.vAll, `cut ${cut}: the last unit waits for its end`).toHaveLength(2);
+      b.split(true);
+      expect(b.vAll).toHaveLength(3);
+      expect(b.pending).toHaveLength(0);
+      expect(b.vAll.map((p) => p.key)).toEqual([true, false, false]);
+      expect(Buffer.concat(b.vAll.map((p) => Buffer.from(p.data))).equals(AUD_TO_AUD)).toBe(true);
+      expect(b.vAll.map((p) => p.t)).toEqual([0, 0.1, 0.2]);
+    }
+  });
+
+  it('starts at the first unit when stray bytes come before it', () => {
+    const b = fresh();
+    feed(b, Buffer.concat([Buffer.from([7, 7, 7]), AUD_TO_AUD]));
+    expect(b.vAll[0]?.data[0]).toBe(0);
+  });
+
+  it('times packets from a later base', () => {
+    const b = fresh();
+    b.vBase = 2;
+    feed(b, AUD_TO_AUD);
+    b.split(true);
+    expect(b.vAll.map((p) => +p.t.toFixed(3))).toEqual([2, 2.1, 2.2]);
+    expect(b.frameIndex).toBe(3);
+  });
+
+  it('splits MPEG-TS fed in odd-sized chunks, with B-frame PTS and a PTS far into the stream', () => {
+    const idr = Buffer.from([0, 0, 0, 1, 0x65, 0x88, 0x99]);
+    const bframe = Buffer.from([0, 0, 0, 1, 0x41, 0xaa, 0xbb]);
+    const stream = Buffer.concat([
+      tsPacket(0x100, true, pes(Math.round(0.12 * 90000), idr)),
+      tsPacket(0x100, true, pes(Math.round(0.04 * 90000), bframe)),
+      tsPacket(0x100, true, pes(Math.round(12000.25 * 90000), idr)),
+    ]);
+    const b = fresh();
+    for (let i = 0; i < stream.length; i += 73) {
+      const chunk = stream.subarray(i, i + 73);
+      b.pending = b.pending.length ? Buffer.concat([b.pending, chunk]) : chunk;
+      b.splitMpegTs(false);
+    }
+    b.splitMpegTs(true);
+    expect(b.vAll).toHaveLength(3);
+    expect(b.vAll[2]?.t).toBe(12000.25);
+    expect(b.vAll[0]?.key).toBe(true);
+    expect(b.vAll[0]?.t).toBeCloseTo(0.12, 4);
+    expect(b.vAll[1]?.key).toBe(false);
+    expect(b.vAll[1]?.t).toBeCloseTo(0.04, 4);
+  });
+
+  it('retains the oldest complete GOP inside the byte budget and never drops unsent packets', () => {
+    const b = fresh({ remote: true });
+    const data = new Uint8Array(1024 ** 2);
+    for (let i = 0; i < 120; i++) b.vAll.push({ kind: 'packet', t: i / FPS, key: i % 10 === 0, idr: i % 10 === 0, data, enc: 0 });
+    const queued = b.vAll.slice(110);
+    b.vNext = 110;
+    b.trim();
+    expect(b.vAll[0]?.key).toBe(true);
+    expect(b.vAll[0]?.t).toBe(5);
+    expect(b.vAll.slice(0, b.vNext).reduce((n, p) => n + p.data.byteLength, 0)).toBeLessThanOrEqual(64 * 1024 ** 2);
+    expect(b.vAll.slice(b.vNext)).toEqual(queued);
+
+    b.vAll = b.vAll.map((p) => ({ ...p, key: false, idr: false }));
+    b.vNext = b.vAll.length;
+    b.trim();
+    expect(b.vNext).toBe(0);
+  });
+
+  it('trims behind the last sent packet by history, seek target and link kind', () => {
+    const sent = (opts: Partial<SeekHistoryOptions>, seekT: number) => {
+      const b = filled(40, 10, opts);
+      b.seekT = seekT;
+      b.trim();
+      return b;
+    };
+    const a = sent({}, 39);
+    expect(a.vAll[0]?.t).toBe(31);
+    expect(a.vAll[0]?.key).toBe(true);
+    expect(a.vNext).toBe(a.vAll.length);
+    expect(sent({}, 30).vAll[0]?.t).toBe(27);
+    expect(sent({}, 0).vAll[0]?.t).toBe(19);
+    expect(sent({ remote: true }, 39).vAll[0]?.t).toBe(24);
+    const none = unsent(40, 10);
+    none.trim();
+    expect(none.vAll).toHaveLength(400);
+  });
+
+  it('drops sound before the kept video when trimming', () => {
+    const b = filled(40, 10);
+    b.seekT = 39;
+    b.addAudio(Buffer.alloc(40 * AUDIO_RATE * 4));
+    b.aNext = Math.round(39.9 * AUDIO_RATE);
+    b.trim();
+    const first = b.aStore[0] as { s: number; b: Buffer } | undefined;
+    expect(first === undefined || first.s + first.b.length / 4 > Math.round(34 * AUDIO_RATE)).toBe(true);
+  });
+
+  it('takes PCM out of memory and pauses the pipe at four seconds queued', () => {
+    const b = fresh({ hasAudio: true });
+    expect(b.addAudio(Buffer.alloc(6))).toBe(false);
+    b.addAudio(Buffer.alloc(2));
+    expect(b.aEnd).toBe(2);
+    expect(b.addAudio(Buffer.alloc(4 * AUDIO_RATE * 4))).toBe(true);
+    const out = b.takeAudio(AUDIO_RATE, true) as PcmAudioOut[];
+    expect(out).toHaveLength(1);
+    expect(out[0]?.kind).toBe('s16');
+    expect(out[0]?.data.length).toBe(AUDIO_RATE * 4);
+    expect(b.aNext).toBe(AUDIO_RATE);
+    expect(b.takeAudio(AUDIO_RATE, true)).toEqual([]);
+  });
+
+  it('reuses memory for a seek back, just past what was read while ffmpeg runs, and for an ended stream', () => {
+    const b = unsent(10, 10);
+    b.vNext = 60;
+    expect(b.reuse(3.4, running)).toBe(3);
+    expect(b.vNext).toBe(30);
+    expect(b.aNext).toBe(Math.round(3.4 * AUDIO_RATE));
+    expect(b.reuse(9.9 + 0.4, running)).toBe(9);
+    expect(b.reuse(9.9 + 0.6, running)).toBeNull();
+    expect(b.reuse(12, { hasProc: true, running: false, videoEnded: false })).toBeNull();
+    expect(b.reuse(3, { hasProc: false, running: false, videoEnded: false })).toBeNull();
+    expect(b.reuse(3, { hasProc: false, running: false, videoEnded: true })).toBe(3);
+  });
+
+  it('misses a seek to history that was trimmed away, and to sound that is gone', () => {
+    const c = filled(40, 10);
+    c.seekT = 39;
+    c.trim();
+    expect(c.reuse(5, running)).toBeNull();
+    const d = unsent(10, 10, { hasAudio: true });
+    d.vNext = 60;
+    d.aStore = [{ s: 3 * AUDIO_RATE, b: Buffer.alloc(4) }];
+    expect(d.reuse(1, running)).toBeNull();
+    expect(d.reuse(4, running)).toBe(4);
+  });
+
+  it('resets to a base and clear() drops the Ogg reader and every buffer', () => {
+    const b = filled(2, 10, { audioEncoder: 'libopus', hasAudio: true });
+    expect(b.ogg).toBeTruthy();
+    b.reset(5);
+    expect([b.base, b.vBase, b.vAll.length, b.vNext, b.aNext, b.aEnd, b.frameIndex]).toEqual([5, 5, 0, 0, 0, 0, 0]);
+    b.clear();
+    expect(b.ogg).toBeNull();
+    expect(b.pending.length + b.aRest.length).toBe(0);
+  });
+
+  describe('regions', () => {
+    const addRegion = (b: SeekHistoryBuffer, t: number, { videoEnded = false, audioEnded = !b.hasAudio, audioSeconds = 0 } = {}) => {
+      b.reset(t);
+      feed(b, AUD_TO_AUD);
+      b.split(true);
+      if (audioSeconds) b.addAudio(Buffer.alloc(audioSeconds * AUDIO_RATE * 4));
+      b.archive(videoEnded, audioEnded);
+      b.reset(0);
+    };
+
+    it('bounces between archived regions and resumes an unfinished picture at the first missing frame', () => {
+      const b = fresh();
+      b.setConfiguration('cpu');
+      addRegion(b, 10);
+      addRegion(b, 30, { videoEnded: true });
+      expect(b.restore(20, false, true)).toBeNull();
+      expect(b.restore(30.201, false, true)).toBeNull();
+      for (let i = 0; i < 3; i++) {
+        expect(b.restore(10.1, true, true)).toEqual({ at: 10, videoEnded: false, audioEnded: true });
+        expect(b.vAll[b.vNext]?.key).toBe(true);
+        expect(b.vBase + b.frameIndex / FPS).toBe(10.3);
+        expect(b.restore(30.2, false, true)).toEqual({ at: 30, videoEnded: true, audioEnded: true });
+      }
+    });
+
+    it('evicts the least recently used region by bytes, and keeps at most four', () => {
+      const b = fresh({ cacheBytes: 2 * AUD_TO_AUD.length });
+      b.setConfiguration('cpu');
+      addRegion(b, 10);
+      addRegion(b, 20);
+      expect(b.restore(10, false, true)).toBeTruthy();
+      b.archive(false, true);
+      addRegion(b, 30);
+      expect(b.restore(20, false, true)).toBeNull();
+      expect(b.restore(10, false, true)).toBeTruthy();
+      b.clear();
+      expect(b.restore(30, false, true)).toBeNull();
+      expect(b.regionBytes).toBe(0);
+
+      const c = fresh();
+      c.setConfiguration('cpu');
+      for (let i = 1; i <= 5; i++) addRegion(c, i);
+      expect(c.restore(1, false, true)).toBeNull();
+      expect(c.restore(2, false, true)).toBeTruthy();
+    });
+
+    it.each<[number, number | string | null]>([[0, 1280], [1, 720], [2, 2100], [3, 1], [4, 'gpu-full'], [5, 'libopus']])(
+      'drops its regions when configuration field %i changes', (field, changed) => {
+        const configuration: Array<number | string | null> = [1920, 1080, 5000, 0, 'cpu', null];
+        const b = fresh();
+        b.setConfiguration(JSON.stringify(configuration));
+        addRegion(b, 10);
+        const next = configuration.slice();
+        next[field] = changed;
+        b.setConfiguration(JSON.stringify(next));
+        expect(b.restore(10, false, true)).toBeNull();
+        expect(b.regionBytes).toBe(0);
+      });
+
+    it('restores only where the archived sound covers the target and counts sound toward the byte budget', () => {
+      const b = fresh({ hasAudio: true });
+      b.setConfiguration('cpu');
+      addRegion(b, 10, { audioSeconds: 0.2 });
+      expect(b.restore(10.2, false, false)).toBeNull();
+      expect(b.restore(10.1, false, false)).toEqual({ at: 10, videoEnded: false, audioEnded: false });
+      expect(b.aNext).toBe(AUDIO_RATE / 10);
+      const [audio] = b.takeAudio(b.aEnd, true) as PcmAudioOut[];
+      expect(audio?.t).toBe(10.1);
+      expect(audio?.data.length).toBe(AUDIO_RATE * 4 / 10);
+      b.resetAudio(b.aNext);
+      b.addAudio(Buffer.alloc(4));
+      expect((b.takeAudio(b.aEnd, false) as PcmAudioOut[])[0]?.t).toBe(10.2);
+
+      const small = fresh({ hasAudio: true, cacheBytes: AUD_TO_AUD.length });
+      small.setConfiguration('cpu');
+      addRegion(small, 10, { audioSeconds: 0.2 });
+      expect(small.restore(10, false, false)).toBeNull();
+
+      const trimmed = fresh({ hasAudio: true });
+      trimmed.setConfiguration('cpu');
+      trimmed.reset(10);
+      feed(trimmed, AUD_TO_AUD);
+      trimmed.split(true);
+      trimmed.resetAudio(AUDIO_RATE / 10);
+      trimmed.addAudio(Buffer.alloc(AUDIO_RATE * 4));
+      trimmed.archive(false, false);
+      trimmed.reset(0);
+      expect(trimmed.restore(10, false, false)).toBeNull();
+      expect(trimmed.restore(10.1, false, false)).toBeTruthy();
+    });
+
+    it('keeps earlier sound for backward seeks after the audio resumes', () => {
+      const b = fresh({ hasAudio: true });
+      b.setConfiguration('cpu');
+      addRegion(b, 10, { audioSeconds: 0.2 });
+      expect(b.restore(10.1, false, false)).toEqual({ at: 10, videoEnded: false, audioEnded: false });
+      const [first] = b.takeAudio(b.aEnd, true) as PcmAudioOut[];
+      expect(first?.t).toBe(10.1);
+      b.resumeAudio(b.aNext);
+      b.addAudio(Buffer.alloc(AUDIO_RATE * 4 / 10));
+      const [continued] = b.takeAudio(b.aEnd, false) as PcmAudioOut[];
+      expect(continued?.t).toBe(10.2);
+      expect(b.reuse(10.05, running)).toBe(10);
+      expect((b.takeAudio(AUDIO_RATE / 10, false) as PcmAudioOut[])[0]?.t).toBe(10.05);
+    });
+  });
+});
