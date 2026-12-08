@@ -96,7 +96,7 @@ try {
   assert.strictEqual(cls([f('src/host.js'), f('ui/src/Bar.svelte')]).tier, 'autoVisual');
   assert.strictEqual(cls([f('media/player.css')]).tier, 'autoVisual');
   assert.strictEqual(cls([f('media/deep/player.css')]).tier, 'auto', 'media/*.css is not recursive');
-  for (const p of ['policy/autonomy.json', 'tools/land.js', 'test/journeys/a.js', 'test/contracts/deep/b.js']) {
+  for (const p of ['policy/autonomy.json', 'tools/land.js', 'test/vscode/journeys/a.js', 'test/twin/specs/deep/b.js', 'test/twin/parity-ledger.json']) {
     assert.strictEqual(cls([f(p)]).tier, 'humanGate', p);
   }
   const pkg = (a, b) => f('package.json', 'M', { before: JSON.stringify(a), after: JSON.stringify(b) });
@@ -104,33 +104,53 @@ try {
   assert.strictEqual(cls([pkg({ version: '1.0.0' }, { version: '1.0.1' })]).tier, 'humanGate');
   assert.strictEqual(cls([pkg({ dependencies: {} }, { dependencies: { x: '1' } })]).tier, 'humanGate');
   assert.strictEqual(cls([f('package.json')]).tier, 'humanGate', 'no before/after: conservative');
-  assert.strictEqual(cls([f('src/extension.js', 'M', { patch: '+  const ui = process.env.VPE_UI || "svelte";\n-  const ui = process.env.VPE_UI || "classic";' })]).tier, 'humanGate');
-  assert.strictEqual(cls([f('src/extension.js', 'M', { patch: '+  something else' })]).tier, 'auto');
-  assert.strictEqual(cls([f('media/player-ui.js', 'M')], { 'media/player-ui.js': { added: 0, deleted: 501 } }).tier, 'humanGate');
-  assert.strictEqual(cls([f('media/player-ui.js', 'M')], { 'media/player-ui.js': { added: 0, deleted: 500 } }).tier, 'auto');
-  assert.strictEqual(cls([f('media/ui/Bar.tsx', 'M')], { 'media/ui/Bar.tsx': { added: 1, deleted: 900 } }).tier, 'humanGate');
+  // The content-rule machinery, on a synthetic policy: the shipped one has none.
+  const ruled = { humanGate: { contentRules: [
+    { id: 'flag', path: 'src/x.js', changedLinePattern: 'FLAG' },
+    { id: 'big', paths: ['media/old/*.js'], minDeletedLines: 500 },
+  ] } };
+  const rcls = (files, stat = {}) => land.classifyDiff(files, stat, ruled);
+  assert.strictEqual(rcls([f('src/x.js', 'M', { patch: '+  const a = process.env.FLAG;\n-  const a = 1;' })]).tier, 'humanGate');
+  assert.strictEqual(rcls([f('src/x.js', 'M', { patch: '+  something else' })]).tier, 'auto');
+  assert.strictEqual(rcls([f('media/old/a.js', 'M')], { 'media/old/a.js': { added: 0, deleted: 501 } }).tier, 'humanGate');
+  assert.strictEqual(rcls([f('media/old/a.js', 'M')], { 'media/old/a.js': { added: 0, deleted: 500 } }).tier, 'auto');
   assert.strictEqual(cls([f('src/host.js')]).gates.length, 0);
 
   // tamper guard
-  const del = cls([f('test/journeys/a.js', 'D')]);
+  const del = cls([f('test/vscode/journeys/a.js', 'D')]);
   assert.strictEqual(del.tamper.length, 1);
-  assert.strictEqual(cls([f('test/contracts/c.js', 'R')]).tamper.length, 1, 'a rename with no known source is conservative');
-  const away = cls([f('test/old/a.js', 'R', { from: 'test/journeys/a.js' })]);
-  assert.strictEqual(away.tamper.length, 1, 'R100 test/journeys/a.js -> test/old/a.js is renamed away');
+  assert.strictEqual(cls([f('test/vscode/journeys/journeys.js', 'D')]).tamper.length, 1, 'deleting a real journey file trips the guard');
+  assert.strictEqual(cls([f('test/twin/specs/svelte-surfaces.spec.js', 'D')]).tamper.length, 1, 'deleting a twin spec trips the guard');
+  assert.strictEqual(cls([f('test/twin/specs/svelte-surfaces.spec.js', 'M', { patch: '-assert.ok(a);\n-assert.ok(b);\n+assert.ok(a);' })]).tamper.length, 1, 'weakening a twin spec trips the guard');
+  assert.strictEqual(cls([f('test/vscode/journeys/c.js', 'R')]).tamper.length, 1, 'a rename with no known source is conservative');
+  const away = cls([f('test/old/a.js', 'R', { from: 'test/vscode/journeys/a.js' })]);
+  assert.strictEqual(away.tamper.length, 1, 'R100 test/vscode/journeys/a.js -> test/old/a.js is renamed away');
   assert.match(away.tamper[0].detail, /renamed away/);
   assert.strictEqual(away.tier, 'humanGate', 'the old protected path is gated too');
   const gatedRename = cls([f('tools/x.js', 'R', { from: 'tools/land.js' })]);
   assert.strictEqual(gatedRename.tier, 'humanGate', 'R090 tools/land.js -> tools/x.js still hits the human-gated source path');
   assert.ok(gatedRename.gates.some((g) => g.path === 'tools/land.js'));
-  const inside = cls([f('test/journeys/b.js', 'R', { from: 'test/journeys/a.js', patch: '-assert.ok(a);\n-assert.ok(b);\n+assert.ok(a);' })]);
+  const inside = cls([f('test/vscode/journeys/b.js', 'R', { from: 'test/vscode/journeys/a.js', patch: '-assert.ok(a);\n-assert.ok(b);\n+assert.ok(a);' })]);
   assert.strictEqual(inside.tamper.length, 1, 'a rename within protected tests runs the assertion check');
   assert.match(inside.tamper[0].detail, /1 net assertion/);
-  assert.strictEqual(cls([f('test/journeys/b.js', 'R', { from: 'test/journeys/a.js' })]).tamper.length, 0, 'a pure rename inside protected tests is not renamed away');
-  const weaken = cls([f('test/contracts/c.js', 'M', { patch: '-assert.strictEqual(a, 1);\n-assert.ok(b);\n+assert.ok(b);' })]);
+  assert.strictEqual(cls([f('test/vscode/journeys/b.js', 'R', { from: 'test/vscode/journeys/a.js' })]).tamper.length, 0, 'a pure rename inside protected tests is not renamed away');
+  const weaken = cls([f('test/vscode/journeys/c.js', 'M', { patch: '-assert.strictEqual(a, 1);\n-assert.ok(b);\n+assert.ok(b);' })]);
   assert.match(weaken.tamper[0].detail, /1 net assertion/);
-  const grow = cls([f('test/contracts/c.js', 'M', { patch: '-assert.ok(a);\n+assert.ok(a);\n+assert.ok(b);' })]);
+  const grow = cls([f('test/vscode/journeys/c.js', 'M', { patch: '-assert.ok(a);\n+assert.ok(a);\n+assert.ok(b);' })]);
   assert.strictEqual(grow.tamper.length, 0);
   assert.strictEqual(cls([f('test/host/x_test.js', 'D')]).tamper.length, 0, 'only protected paths are guarded');
+  // Fail closed: a glob that matches no tracked file guards nothing (it names a path that moved or never existed).
+  {
+    const tracked = spawnSync('git', ['ls-files'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).stdout.split('\n').filter(Boolean);
+    assert.ok(tracked.length > 100, 'git ls-files lists the repository');
+    const rules = policy.humanGate.contentRules || [];
+    const globs = [
+      ...policy.humanGate.paths, ...policy.protectedTests, ...policy.autoVisual,
+      ...rules.flatMap((x) => x.paths || (x.path ? [x.path] : [])),
+    ];
+    assert.ok(globs.length > 0);
+    for (const g of globs) assert.ok(tracked.some((t) => land.globToRegExp(g).test(t)), `policy/autonomy.json glob matches no tracked file: ${g}`);
+  }
   assert.ok(land.globToRegExp('a/**/b.js').test('a/x/y/b.js') && !land.globToRegExp('a/*.js').test('a/x/b.js'));
   assert.deepStrictEqual(land.parseNameStatus('M\ta.js\nD\tb.js\nR100\told.js\tnew.js\n').map((x) => x.status + x.path), ['Ma.js', 'Db.js', 'Rnew.js']);
   assert.deepStrictEqual(land.parseArgs(['b', '--dry-run', '--allow-human-gate']), { branch: 'b', dryRun: true, checkOnly: false, allowHumanGate: true });

@@ -36,6 +36,7 @@ export interface SvelteSources {
   readonly onAction?: ((id: string) => void) | null;
   readonly autoplay?: SvelteAutoplay | null;
   readonly timeDisplay?: SvelteTimeDisplay | null;
+  readonly stepSize?: SvelteStepSize | null;
 }
 
 /** ui/src/features/LifecycleOverlay.svelte's error card, as the page fills it. */
@@ -49,6 +50,16 @@ export interface SvelteLifecycleError {
 export interface SvelteTimeDisplay {
   readonly state: ReadonlySignal<0 | 1 | 2>;
   set(mode: 0 | 1 | 2): void;
+}
+
+/** The step buttons' size (ui/src/lib/host.ts StepSizeControls). */
+export type StepSizeValue = 'frame' | 'frames5' | number;
+
+export interface SvelteStepSize {
+  readonly state: ReadonlySignal<StepSizeValue | null>;
+  readonly mode: ReadonlySignal<'frame' | 'jump'>;
+  readonly ctrlJump: ReadonlySignal<NavSize>;
+  set(size: 'frame' | 'frames5' | number): void;
 }
 
 /** "Play when opened" (ui/src/lib/host.ts AutoplayControls). */
@@ -83,6 +94,7 @@ export interface SvelteMountOptions {
   readonly onAction?: (id: string) => void;
   readonly autoplay?: SvelteAutoplay;
   readonly timeDisplay?: SvelteTimeDisplay;
+  readonly stepSize?: SvelteStepSize;
 }
 
 /** media/dist/vpe-ui.js (ui/, ADR 0010), as the root uses it. */
@@ -131,6 +143,7 @@ export class SvelteShell {
       ...(sources?.onAction ? { onAction: sources.onAction } : {}),
       ...(sources?.autoplay ? { autoplay: sources.autoplay } : {}),
       ...(sources?.timeDisplay ? { timeDisplay: sources.timeDisplay } : {}),
+      ...(sources?.stepSize ? { stepSize: sources.stepSize } : {}),
     };
     // The session opens the sidebar; the rail asks the host for its listing only once it hears so.
     // Both ways: the host's `show` and a folder handoff open the rail, and the sidebar with it.

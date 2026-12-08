@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import type { ClipSurfacePort } from '../lib/clock';
   import type { FolderRailSource, RailDock, RailSide } from '../lib/folder';
-  import type { AutoplayControls, HostActions, TimeDisplayControls, UiPrefsStore, UiPrefValues } from '../lib/host';
+  import type { AutoplayControls, HostActions, StepSizeControls, TimeDisplayControls, UiPrefsStore, UiPrefValues } from '../lib/host';
   import { ownsPlayerKey } from '../lib/inputRouter';
   import type { InspectionPort, MediaInfoControls, SourceActions } from '../lib/inspect';
   import type { PageNoticeSource } from '../lib/notices';
@@ -53,11 +53,12 @@
     sourceActions?: SourceActions;
     autoplay?: AutoplayControls;
     timeDisplay?: TimeDisplayControls;
+    stepSize?: StepSizeControls;
   }
 
   let {
     session, surfaces, platform, folder, notices, subtitles, tracks, transcode, error = null, onAction, mac, jump, actions, prefs, extraQuickActions,
-    extraTools, inspection, mediaInfo, quality, sourceActions, autoplay, timeDisplay,
+    extraTools, inspection, mediaInfo, quality, sourceActions, autoplay, timeDisplay, stepSize,
   }: Props = $props();
 
   const chrome = $derived(fromSignal(session.chrome));
@@ -311,6 +312,7 @@
         {tracks}
         {subtitles}
         {timeDisplay}
+        {stepSize}
         onFeedback={feedback}
         preview={paintPreview}
         {leavePreview}

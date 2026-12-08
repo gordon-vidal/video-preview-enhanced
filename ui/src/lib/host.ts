@@ -19,6 +19,19 @@ export interface TimeDisplayControls {
   set(mode: 0 | 1 | 2): void;
 }
 
+/** The step buttons' size: `frame`, `frames5`, or seconds. */
+export type StepSizeValue = 'frame' | 'frames5' | number;
+
+/** The step buttons beside Play: the page keeps the choice (shared by every tab); `null` follows the `stepButtons` setting. */
+export interface StepSizeControls {
+  readonly state: ReadonlySignal<StepSizeValue | null>;
+  /** The `stepButtons` setting: `jump` makes the unset size the Ctrl+arrow size. */
+  readonly mode: ReadonlySignal<'frame' | 'jump'>;
+  /** The Ctrl+arrow seek size (setting `jump.ctrl`). */
+  readonly ctrlJump: ReadonlySignal<'frame' | number>;
+  set(size: StepSizeValue): void;
+}
+
 /** "Play when opened": the extension's `autoplay` setting, which the session has no command for; the page lends it. */
 export interface AutoplayControls {
   readonly state: ReadonlySignal<boolean>;

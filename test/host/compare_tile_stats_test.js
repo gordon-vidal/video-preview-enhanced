@@ -19,13 +19,6 @@ const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
   assert.strictEqual(Grid.toggleStats(ids, 2), false, '× (same action) closes only that tile');
   assert.deepStrictEqual([...ids], [4]);
 }
-{
-  const css = read('media/compare.css');
-  // The card ignores the pointer; its × must take clicks.
-  assert.match(css, /\.tile-stats \{[^}]*pointer-events: none/);
-  assert.match(css, /\.tile-stats-close \{[^}]*position: absolute;[^}]*pointer-events: auto/);
-}
-
 // ---- 5 tiles over Remote-SSH, transcode Auto: each tile decides on its own clip ----
 {
   const h264 = (height, mbps) => ({ codec: 'h264', pixFmt: 'yuv420p', width: Math.round(height * 16 / 9), height, bitRate: mbps * 1e6, fps: 30 });

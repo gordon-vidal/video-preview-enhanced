@@ -49,7 +49,6 @@ media/engine/**
 media/wire/**
 !media/dist/**
 
-# Svelte UI workspace (ADR 0010): its own package, not shipped yet
 ui/**
 
 # Repository-only files (the README, CHANGELOG, LICENSE and THIRD_PARTY_NOTICES ship)
@@ -95,3 +94,4 @@ review.cmd
 review.sh
 review.local.json
 tools/**
+policy/**

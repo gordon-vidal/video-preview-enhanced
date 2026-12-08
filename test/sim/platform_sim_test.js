@@ -38,7 +38,7 @@ test('open: the folder rail seed once the clip shows its first picture, with its
       { type: 'rail', op: 'self', duration: 3, width: 1280, height: 720, codec: 'h264', ...TAG },
     ]);
     assert.deepStrictEqual(saved(page), {
-      volume: 0.85, rate: 1, muted: false, timeMode: 0, stepSize: 'frame', subSize: 100, subBg: 'outline',
+      volume: 0.85, rate: 1, muted: false, timeMode: 0, stepSize: null, subSize: 100, subBg: 'outline',
       clipId: 'A', time: 0, dismissals: {}, subs: SUBS, onEnd: 'off',
     });
   });
@@ -55,7 +55,7 @@ test('delayed prefs: shared prefs before the clip opened apply quietly, are save
     const p = page.ui.getPrefs();
     assert.deepStrictEqual([p.volume, p.rate, p.subSize], [0.5, 1.5, 120]);
     assert.deepStrictEqual({ ...saved(page), session: undefined }, {
-      volume: 0.5, rate: 1.5, muted: false, timeMode: 0, stepSize: 'frame', subSize: 120, subBg: 'outline',
+      volume: 0.5, rate: 1.5, muted: false, timeMode: 0, stepSize: null, subSize: 120, subBg: 'outline',
       clipId: 'A', time: 0, dismissals: {}, subs: SUBS, onEnd: 'off', session: undefined,
     });
   });
@@ -80,7 +80,7 @@ test('publish: a volume change posts the shared prefs once and saves them at onc
     takePrefs(page);
     page.act('volume', 0.3);
     assert.deepStrictEqual(takePrefs(page), [{
-      type: 'playbackPrefs', volume: 0.3, rate: 1, timeMode: 0, subSize: 100, subBg: 'outline', stepSize: 'frame', ...TAG,
+      type: 'playbackPrefs', volume: 0.3, rate: 1, timeMode: 0, subSize: 100, subBg: 'outline', stepSize: null, ...TAG,
     }]);
     assert.strictEqual(saved(page).volume, 0.3);
     page.act('volume', 0.3);
@@ -88,7 +88,7 @@ test('publish: a volume change posts the shared prefs once and saves them at onc
     page.act('volume', 0);
     assert.deepStrictEqual(takePrefs(page), [{
       type: 'playbackPrefs', volume: 0, rate: 1, timeMode: 0, muted: true, subSize: 100, subBg: 'outline',
-      stepSize: 'frame', ...TAG,
+      stepSize: null, ...TAG,
     }], 'volume 0 mutes, and only then is muted posted');
   });
 });
@@ -176,7 +176,7 @@ test('dispose before a pending save: pagehide saves the newest snapshot, posts t
     page.dom.win.fire('pagehide');
     assert.deepStrictEqual(take(page), [{ type: 'pos', clipId: 'A', t: 2, d: 3, ...TAG }]);
     assert.deepStrictEqual(saved(page), {
-      volume: 0.3, rate: 1, muted: false, timeMode: 0, stepSize: 'frame', subSize: 100, subBg: 'outline',
+      volume: 0.3, rate: 1, muted: false, timeMode: 0, stepSize: null, subSize: 100, subBg: 'outline',
       clipId: 'A', time: 2, dismissals: {}, subs: SUBS, onEnd: 'off', session: SESSION_PREFS({ volume: 0.3 }),
     });
     assert.ok(page.app.isDisposed());
@@ -352,7 +352,7 @@ test('restore: a new page reads the saved prefs and resumes at the saved time', 
 
 test('restore: the webview state 0.14.1 saved, as it wrote it, restores its prefs and resumes at its time', () => {
   const state = {
-    volume: 0.4, rate: 1.5, muted: true, timeMode: 2, stepSize: 'frame', subSize: 120, subBg: 'box',
+    volume: 0.4, rate: 1.5, muted: true, timeMode: 2, stepSize: null, subSize: 120, subBg: 'box',
     clipId: 'A', time: 4, dismissals: { reducedRes: true }, subs: { clip: 'A', sel: null, lastOn: null, delayMs: 250 },
     session: { 'vpe.session.prefs': {
       rate: 1.5, volume: 0.4, muted: true, onEnd: 'off', picture: 'fit', transcode: 'auto', railWidth: 240, railColumns: 1,

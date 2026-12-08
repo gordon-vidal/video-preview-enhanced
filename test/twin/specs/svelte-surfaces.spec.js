@@ -909,4 +909,22 @@ module.exports.tests = [
       await t.waitFor(async () => Math.abs((await t.clock()).now - 1) < 0.01, { timeout: 10000, message: 'back to the keyframe at 1 s' });
     },
   },
+  {
+    name: 'the step badge cycles 1f, 5f, 1 s, 5 s, 10 s, shares the choice with the host and a new tab opens with it',
+    clip: CLIP,
+    async run(t) {
+      const badge = (x) => x.page.locator('[data-step-badge]').first();
+      await t.waitFor(async () => (await badge(t).count()) === 1, { message: 'the step badge' });
+      for (const text of ['5f', '1s', '5s', '10s']) {
+        await badge(t).click({ force: true });
+        await t.waitFor(async () => (await badge(t).textContent()).trim() === text, { message: `the badge showing ${text}` });
+      }
+      await t.waitFor(() => hostGot(t, (m) => m.type === 'playbackPrefs' && m.stepSize === 10), { message: 'playbackPrefs { stepSize: 10 } at the host' });
+      await t.button('Forward 10 seconds').click();
+      await t.waitFor(async () => Math.abs((await t.clock()).now - 10) < 0.2, { message: 'a 10 s step forward' });
+      const other = await t.openAnother(CLIP);
+      await other.waitFor(async () => (await badge(other).count()) === 1 && (await badge(other).textContent()).trim() === '10s',
+        { message: 'the second tab opening with the 10 s step' });
+    },
+  },
 ];

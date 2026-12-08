@@ -1,7 +1,7 @@
 import type { ReadonlySignal } from '@preact/signals-core';
 import { mount, unmount } from 'svelte';
 import type { HostQuickAction, HostToolAction } from '../../media/session/HostPorts';
-import type { AutoplayControls, HostActions, TimeDisplayControls, UiPrefsStore } from './lib/host';
+import type { AutoplayControls, HostActions, StepSizeControls, TimeDisplayControls, UiPrefsStore } from './lib/host';
 import { pageStatePrefs } from './lib/prefs';
 import PlayerShell from './features/PlayerShell.svelte';
 import type { SidebarToolAction } from './features/FolderRail.svelte';
@@ -48,6 +48,8 @@ export interface SvelteMountOptions {
   readonly autoplay?: AutoplayControls;
   /** The bar's time display mode, kept by the page; the bar keeps its own without it. */
   readonly timeDisplay?: TimeDisplayControls;
+  /** The step buttons' size, kept by the page (shared across tabs); the bar keeps its own without it. */
+  readonly stepSize?: StepSizeControls;
 }
 
 /** The page's rows (media/session/HostPorts.ts) must stay assignable to the shell's: this fails the check if they drift. */

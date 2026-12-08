@@ -19,7 +19,7 @@ import type {
   AbLoop, EndInfo, OverlayPart, PageViewApi, PageConfig, PageEngine, PagePort, Playback, Session, SubtitleParts, ViewParts,
   TimeApi, VisibilityApi, WorkspaceState,
 } from './types';
-import type { SeekJumps, SvelteLifecycleError, SvelteSources } from './SvelteShell';
+import type { SeekJumps, StepSizeValue, SvelteLifecycleError, SvelteSources } from './SvelteShell';
 import { WorkspaceBridge } from './WorkspaceBridge';
 import { TILE_KEYS, WorkspaceModel } from './WorkspaceModel';
 
@@ -65,6 +65,10 @@ export interface SveltePageViewDeps {
   /** True once the clip's decoder showed a picture. */
   presented(clipId: string): boolean;
 }
+
+/** The saved step size when it is one of the five choices; anything else follows the `stepButtons` setting. */
+const stepSizeOf = (v: unknown): StepSizeValue | null =>
+  v === 'frame' || v === 'frames5' || v === 1 || v === 5 || v === 10 ? v : null;
 
 const DEFAULT_JUMPS: Jumps = { arrow: 5, shift: 1, ctrl: 'frame', wheel: 'frame', wheelShift: 1 };
 const INSPECT_KEYS = new Set(['w', 'W', 'x', 'X', 'I', '{', '}', 'PageUp', 'PageDown']);
@@ -119,6 +123,9 @@ export class SveltePageView implements PageViewApi {
   private readonly errorOverlay: ErrorOverlay;
   private readonly autoplay: ReturnType<typeof signal<boolean>>;
   private readonly timeMode: ReturnType<typeof signal<0 | 1 | 2>>;
+  private readonly stepSize: ReturnType<typeof signal<StepSizeValue | null>>;
+  private readonly stepMode: ReturnType<typeof signal<'frame' | 'jump'>>;
+  private readonly ctrlJump: ReturnType<typeof signal<NavSize>>;
   private goto: { open(): void; close(): void; isOpen(): boolean; dispose(): void } | null = null;
   private hoveredTile: string | null = null;
   private ports: LegacyViewPorts | null = null;
@@ -135,13 +142,16 @@ export class SveltePageView implements PageViewApi {
     const num = (v: unknown, dflt: number): number => (Number.isFinite(Number(v)) ? Number(v) : dflt);
     this.prefs = {
       autoplay: init['autoplay'] !== false, timeMode: shared.timeMode ?? num(init['timeMode'], 0),
-      stepSize: shared.stepSize !== undefined ? shared.stepSize : init['stepSize'] ?? 'frame',
+      stepSize: shared.stepSize !== undefined ? shared.stepSize : init['stepSize'] ?? null,
       subSize: num(init['subSize'] ?? shared.subSize, 100), subBg: String(init['subBg'] ?? shared.subBg ?? 'outline'),
       transcodeMode: String(init['transcodeMode'] ?? 'auto'), transcodeMaxBitrate: num(init['transcodeMaxBitrate'], 0),
       transcodeRes: num(init['transcodeRes'], 0),
     };
     this.autoplay = signal(this.prefs.autoplay);
     this.timeMode = signal(this.prefs.timeMode === 1 || this.prefs.timeMode === 2 ? this.prefs.timeMode : 0);
+    this.stepSize = signal(stepSizeOf(this.prefs.stepSize));
+    this.stepMode = signal(init['stepButtons'] === 'jump' ? 'jump' : 'frame');
+    this.ctrlJump = signal(this.jumps.ctrl);
     this.errorOverlay = new ErrorOverlay();
     this.applyJumps(init['jump']);
     const keptOnEnd = saved['onEnd'];
@@ -363,6 +373,10 @@ export class SveltePageView implements PageViewApi {
       folder: this.rail, notices: this.notices, subtitles: this.subsSettings, ...this.ports.sources(), jump,
       error: this.errorOverlay.error, onAction: (id) => this.post({ type: 'action', id }), autoplay,
       timeDisplay: { state: this.timeMode as ReadonlySignal<0 | 1 | 2>, set: (mode: 0 | 1 | 2) => this.setTimeMode(mode) },
+      stepSize: {
+        state: this.stepSize as ReadonlySignal<StepSizeValue | null>, mode: this.stepMode as ReadonlySignal<'frame' | 'jump'>,
+        ctrlJump: this.ctrlJump as ReadonlySignal<NavSize>, set: (size: StepSizeValue) => this.setStepSize(size),
+      },
     };
   }
 
@@ -384,6 +398,13 @@ export class SveltePageView implements PageViewApi {
   private setTimeMode(mode: 0 | 1 | 2): void {
     this.prefs.timeMode = mode;
     this.timeMode.value = mode;
+    this.d.platform.publishPrefs(this.playbackPrefs());
+    this.persist();
+  }
+
+  private setStepSize(size: StepSizeValue): void {
+    this.prefs.stepSize = size;
+    this.stepSize.value = size;
     this.d.platform.publishPrefs(this.playbackPrefs());
     this.persist();
   }
@@ -626,6 +647,7 @@ export class SveltePageView implements PageViewApi {
       if (v === 'frame') this.jumps[k] = 'frame';
       else if (Number(v) > 0) this.jumps[k] = Number(v);
     }
+    this.ctrlJump.value = this.jumps.ctrl;
   }
 
   private adoptFolder(carry: { readonly onEnd: string | null; readonly rail: unknown } | null, fromAutoNext: boolean): void {
@@ -640,7 +662,7 @@ export class SveltePageView implements PageViewApi {
       case 'sharedPrefs': {
         const p = e.prefs;
         if (p.timeMode !== undefined) { this.prefs.timeMode = p.timeMode; this.timeMode.value = p.timeMode; }
-        if (p.stepSize !== undefined) this.prefs.stepSize = p.stepSize;
+        if (p.stepSize !== undefined) { this.prefs.stepSize = p.stepSize; this.stepSize.value = stepSizeOf(p.stepSize); }
         if (p.subSize !== undefined) this.prefs.subSize = p.subSize;
         if (p.subBg !== undefined) this.prefs.subBg = p.subBg;
         const prefs: { volume?: number; rate?: number } = {};
@@ -654,6 +676,7 @@ export class SveltePageView implements PageViewApi {
         const p = e.prefs;
         if (typeof p.autoplay === 'boolean') { this.prefs.autoplay = p.autoplay; this.autoplay.value = p.autoplay; }
         this.applyJumps(p.jump);
+        if (p.stepButtons !== undefined) this.stepMode.value = p.stepButtons;
         if (p.transcode) this.prefs.transcodeMode = p.transcode;
         if (p.transcodeMaxBitrate !== undefined) this.prefs.transcodeMaxBitrate = p.transcodeMaxBitrate;
         if (p.transcodeResolution !== undefined) this.prefs.transcodeRes = p.transcodeResolution;

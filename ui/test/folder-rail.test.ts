@@ -309,6 +309,32 @@ describe('FolderRail Tools tab: Compare', () => {
     await expect.element(tools.getByRole('button', { name: /Adding to Compare/ })).toBeVisible();
   });
 
+  it('puts the Compare actions first, with Add videos as a bordered action and a blue dot while adding', async () => {
+    const { session, screen } = await mountSidebar(2);
+    await screen.getByRole('tab', { name: 'Tools' }).click();
+    const tools = screen.getByRole('tabpanel', { name: 'Tools' });
+    await tools.getByRole('button', { name: /Compare/ }).click();
+    const card = screen.container.querySelector<HTMLElement>('[data-compare-card]')!;
+    const add = card.querySelector<HTMLButtonElement>('[data-add-videos]')!;
+    const exit = [...card.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Exit compare')!;
+    const layout = card.querySelector<HTMLElement>('[role="radiogroup"]')!;
+    const before = (a: Node, b: Node): boolean => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(before(add, layout)).toBe(true);
+    expect(before(exit, layout)).toBe(true);
+    expect(card.firstElementChild?.textContent?.trim()).toBe('Actions');
+    expect(add.textContent).toContain('Shift+D');
+    for (const cls of ['border', 'border-bd-subtle', 'bg-fill-subtle', 'font-medium', 'h-[28px]', 'w-full']) {
+      expect(add.classList.contains(cls)).toBe(true);
+      expect(exit.classList.contains(cls)).toBe(true);
+    }
+    expect(add.querySelector('[data-adding-dot]')).toBeNull();
+    await add.click();
+    await expect.poll(() => add.querySelector('[data-adding-dot]') !== null).toBe(true);
+    expect(add.querySelector('[data-adding-dot]')!.classList.contains('bg-focus')).toBe(true);
+    expect(add.textContent).toContain('Esc');
+    expect(session.commands).toEqual<SessionCommand[]>([{ type: 'toggleCapture' }]);
+  });
+
   it('expands A–B Range cleanly inside Tools', async () => {
     const { screen } = await mountSidebar(3);
     await screen.getByRole('tab', { name: 'Tools' }).click();

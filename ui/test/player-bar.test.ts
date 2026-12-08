@@ -5,6 +5,7 @@ import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { DesktopInputAdapter } from '../../media/ui/DesktopInputAdapter';
 import { formatClock, formatTimecode } from '../src/lib/clock';
+import type { StepSizeValue } from '../src/lib/host';
 import type { SubtitleBackground, SubtitleLook } from '../src/lib/session';
 import { SUB_SIZE_MAX, SUB_SIZE_MIN, SUB_SIZE_STEP, type SubtitleControls } from '../src/lib/subtitles';
 import type { TrackControls, TracksState } from '../src/lib/tracks';
@@ -334,6 +335,45 @@ describe('PlayerBar', () => {
     await tick();
     await screen.getByRole('button', { name: 'Back 1 second' }).click();
     expect(session.commands).toEqual([{ type: 'step', frames: 5 }, { type: 'skip', seconds: -1 }]);
+  });
+
+  it('cycles through all five step sizes, 10 s included, and hands each choice to the page', async () => {
+    const session = fakeSession({ tiles: 1 });
+    const state = signal<StepSizeValue | null>(null);
+    const sets: StepSizeValue[] = [];
+    const screen = await render(PlayerBarHarness, {
+      session, clock: signal(clockAt(2.5)), width: 720,
+      stepSize: { state, mode: signal<'frame' | 'jump'>('frame'), ctrlJump: signal<'frame' | number>('frame'), set: (s: StepSizeValue) => { sets.push(s); state.value = s; } },
+    });
+    const badge = (): HTMLButtonElement => screen.container.querySelector<HTMLButtonElement>('[data-step-badge]')!;
+    for (let i = 0; i < 5; i++) { badge().click(); await tick(); }
+    expect(sets).toEqual(['frames5', 1, 5, 10, 'frame']);
+    state.value = 10;
+    await tick();
+    expect(badge().textContent?.trim()).toBe('10s');
+    await screen.getByRole('button', { name: 'Forward 10 seconds' }).click();
+    expect(session.commands).toEqual([{ type: 'skip', seconds: 10 }]);
+  });
+
+  it('shows the page-held step size, follows the stepButtons jump setting while none is chosen, and a change elsewhere', async () => {
+    const session = fakeSession({ tiles: 1 });
+    const state = signal<StepSizeValue | null>(null);
+    const mode = signal<'frame' | 'jump'>('jump');
+    const ctrl = signal<'frame' | number>(5);
+    const screen = await render(PlayerBarHarness, {
+      session, clock: signal(clockAt(2.5)), width: 720, stepSize: { state, mode, ctrlJump: ctrl, set: () => {} },
+    });
+    const badge = (): HTMLButtonElement => screen.container.querySelector<HTMLButtonElement>('[data-step-badge]')!;
+    expect(badge().textContent?.trim()).toBe('5s');
+    await screen.getByRole('button', { name: 'Back 5 seconds' }).click();
+    state.value = 'frames5';
+    await tick();
+    expect(badge().textContent?.trim()).toBe('5f');
+    state.value = null;
+    mode.value = 'frame';
+    await tick();
+    expect(badge().textContent?.trim()).toBe('1f');
+    expect(session.commands).toEqual([{ type: 'skip', seconds: -5 }]);
   });
 
   it('keeps the inline volume slider visible and has no bar sidebar toggle', async () => {

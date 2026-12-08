@@ -496,6 +496,49 @@
             </button>
             {#if compareExpanded}
               <div data-compare-card class="mt-0.5 flex flex-col gap-1 rounded-btn border border-bd-subtle bg-fill-subtle/60 p-1.5">
+                <span class="px-1 font-sans text-[10px] font-medium tracking-wide text-dim uppercase">Actions</span>
+                {#if layoutView.current.canAdd && layoutView.current.tiles.length < layoutView.current.maxVideos}
+                  <button
+                    type="button"
+                    data-add-videos
+                    aria-pressed={chrome.current.capture}
+                    onclick={() => {
+                      const turningOn = !chrome.current.capture;
+                      session.execute({ type: 'toggleCapture' });
+                      onFeedback?.(turningOn ? 'Add mode on — click videos in Explorer or Folder to add' : 'Stopped adding videos', turningOn ? 'Esc' : undefined);
+                    }}
+                    class={[
+                      'vpe-focus-ring flex h-[28px] w-full cursor-pointer items-center justify-between rounded-btn border px-2 font-sans text-[12px] font-medium text-fg hover:border-focus hover:bg-hover',
+                      chrome.current.capture ? 'border-focus bg-hover' : 'border-bd-subtle bg-fill-subtle',
+                    ]}
+                  >
+                    <span class="flex items-center gap-1.5">
+                      {#if chrome.current.capture}
+                        <span data-adding-dot aria-hidden="true" class="inline-block size-1.5 rounded-full bg-focus"></span>
+                      {/if}
+                      <span>{chrome.current.capture ? 'Adding videos…' : 'Add videos'}</span>
+                    </span>
+                    <kbd class="font-mono text-[11px] font-normal text-dim">{chrome.current.capture ? 'Esc' : 'Shift+D'}</kbd>
+                  </button>
+                {/if}
+                {#if comparePair}
+                  <button
+                    type="button"
+                    onclick={() => session.execute({ type: 'swapSides' })}
+                    class="vpe-focus-ring flex h-[26px] w-full cursor-pointer items-center justify-between rounded-btn border border-transparent bg-transparent px-2 font-sans text-[12px] text-fg hover:bg-row-hover"
+                  >
+                    <span>Swap sides</span>
+                    <kbd class="font-mono text-[11px] text-dim">X</kbd>
+                  </button>
+                {/if}
+                <button
+                  type="button"
+                  onclick={() => session.execute({ type: 'leaveCompare' })}
+                  class="vpe-focus-ring flex h-[28px] w-full cursor-pointer items-center justify-center rounded-btn border border-bd-subtle bg-fill-subtle px-2 font-sans text-[12px] font-medium text-fg hover:border-focus hover:bg-hover"
+                >
+                  <span>Exit compare</span>
+                </button>
+                <div class="h-px bg-sep" role="separator"></div>
                 <span class="px-1 font-sans text-[10px] font-medium tracking-wide text-dim uppercase">Layout</span>
                 <div role="radiogroup" aria-label="Compare layout" class="grid grid-cols-3 gap-1 py-0.5">
                   {#each [
@@ -543,49 +586,6 @@
                   <span>Offset unit</span>
                   <SegmentedControl label="Offset unit" value={offsetUnit} options={offsetUnitOptions} onChange={setOffsetUnit} />
                 </div>
-                <div class="h-px bg-sep" role="separator"></div>
-                <span class="px-1 font-sans text-[10px] font-medium tracking-wide text-dim uppercase">Actions</span>
-                {#if layoutView.current.canAdd && layoutView.current.tiles.length < layoutView.current.maxVideos}
-                  <button
-                    type="button"
-                    aria-pressed={chrome.current.capture}
-                    onclick={() => {
-                      const turningOn = !chrome.current.capture;
-                      session.execute({ type: 'toggleCapture' });
-                      onFeedback?.(turningOn ? 'Add mode on — click videos in Explorer or Folder to add' : 'Stopped adding videos', turningOn ? 'Esc' : undefined);
-                    }}
-                    class={[
-                      'vpe-focus-ring flex h-[26px] w-full cursor-pointer items-center justify-between rounded-btn border border-transparent px-2 font-sans text-[12px] text-fg hover:bg-row-hover',
-                      chrome.current.capture ? 'bg-hover' : 'bg-transparent',
-                    ]}
-                  >
-                    <span class="flex items-center gap-1.5">
-                      {#if chrome.current.capture}
-                        <span data-adding-dot aria-hidden="true" class="inline-block size-1.5 rounded-full bg-focus"></span>
-                      {/if}
-                      <span>{chrome.current.capture ? 'Adding videos…' : 'Add videos'}</span>
-                    </span>
-                    <kbd class="font-mono text-[11px] text-dim">{chrome.current.capture ? 'Esc' : 'Shift+D'}</kbd>
-                  </button>
-                {/if}
-                {#if comparePair}
-                  <button
-                    type="button"
-                    onclick={() => session.execute({ type: 'swapSides' })}
-                    class="vpe-focus-ring flex h-[26px] w-full cursor-pointer items-center justify-between rounded-btn border border-transparent bg-transparent px-2 font-sans text-[12px] text-fg hover:bg-row-hover"
-                  >
-                    <span>Swap sides</span>
-                    <kbd class="font-mono text-[11px] text-dim">X</kbd>
-                  </button>
-                {/if}
-                <div class="h-px bg-sep" role="separator"></div>
-                <button
-                  type="button"
-                  onclick={() => session.execute({ type: 'leaveCompare' })}
-                  class="vpe-focus-ring flex h-[28px] w-full cursor-pointer items-center justify-center rounded-btn border border-bd-subtle bg-fill-subtle px-2 font-sans text-[12px] font-medium text-fg hover:border-focus hover:bg-hover"
-                >
-                  <span>Exit compare</span>
-                </button>
               </div>
             {/if}
           {:else}

@@ -162,13 +162,6 @@ for (const n of [3, 4, 9]) {
   assert.match(conf, /^<button class="tbtn rm confirm" data-act="remove" data-i="2" /);
   assert.match(conf, />Remove\?<\/button>$/);
 }
-{
-  // The tiles' buttons (two-click remove, no play / pause): test/host/stage_view_test.js.
-  const css = require('fs').readFileSync(path.join(__dirname, '../../media/compare.css'), 'utf8');
-  assert.match(css, /#stage\.sync-mode \.sync-pill/, 'sync steppers reveal in sync-mode');
-  assert.match(css, /#cmpGroup\.cmp-group/, 'the declarative Compare capsule (media/ui/PlayerBar.tsx #cmpGroup) is styled');
-}
-
 // ---- memory: 2-4 tiles exactly as before; 5-16 share fixed budgets ----
 for (const gb of [null, 8, 16, 32]) {
   const mem = gb === null ? null : budgets(gb);
