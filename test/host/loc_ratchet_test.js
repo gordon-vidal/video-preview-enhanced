@@ -30,10 +30,28 @@ const sample = [
 assert.equal(countCodeLines(sample), 9, 'strings, regexes and template lines count; comments and blanks do not');
 assert.equal(countCodeLines(''), 0);
 assert.equal(countCodeLines('// only\n\n/* x */\n'), 0);
+assert.equal(countCodeLines('interface A {\n  // note\n  x: number;\n}\nconst a = <A>{ x: 1 };\n', 'a.ts'), 4, 'TypeScript, type assertions included');
+const component = [
+  '<script lang="ts">',
+  '  // comment',
+  '  let n = $state(0);',
+  '</script>',
+  '',
+  '<!-- markup comment -->',
+  '<button onclick={() => n++}>',
+  '  {n}',
+  '</button>',
+  '<style>',
+  '  /* style comment */',
+  '  button { color: red; }',
+  '</style>',
+].join('\n');
+assert.equal(countCodeLines(component, 'C.svelte'), 7, 'Svelte: script code as TS, markup and styles by non-blank line');
 
 assert.deepEqual(violations({ 'a.js': 10, 'b.js': 5 }, { 'a.js': 10, 'b.js': 5 }), [], 'at the ceiling passes');
 const [message] = violations({ 'media/engine.js': 2715 }, { 'media/engine.js': 2711 });
 assert.equal(message, 'media/engine.js: 2715 > ceiling 2711 (+4 code LOC). Move new logic into strict TS modules instead of growing legacy JS.');
+assert.match(violations({ 'media/page/UnifiedPage.ts': 9 }, { 'media/page/UnifiedPage.ts': 8 })[0], /Split new logic into a focused module or component/);
 
 assert.deepEqual(updatedCeilings({ a: 8, b: 12 }, { a: 10, b: 10 }, false), { a: 8, b: 10 }, 'lowers, never raises');
 assert.deepEqual(updatedCeilings({ a: 8, b: 12 }, { a: 10, b: 10 }, true), { a: 8, b: 12 });
