@@ -360,7 +360,7 @@ export class UnifiedPage implements UnifiedApp {
       visibility: parts.widgets.get('VpePlayerUiInput') ?? null, time: parts.widgets.get('VpeTime') ?? null, initial, audio: this.audioTracks,
       inspectWidgets: { scopes: scopesHost, inspector: pixelHost, xray: xrayHost }, ownsKey: svelte.ownsKey, signal: scope.signal,
       onChange: (ws) => this.onChange(ws), onIntent: (t, commit, kind) => this.onIntent(t, commit, kind),
-      shownFrame: (id) => this.shownFrame(id),
+      shownFrame: (id) => this.shownFrame(id), presented: (id) => this.isReady(this.players.get(id)),
     });
     const handle: PageViewApiHandle = { api: view, dispose: () => view.dispose() };
     this.undo.add(() => handle.dispose());
@@ -410,6 +410,7 @@ export class UnifiedPage implements UnifiedApp {
       },
       subtitlePicture: () => this.tools.pictureClientRect(),
       packetIndex: (id: string) => this.tools.xrayHost.packetIndex(id),
+      indexKeys: (id: string, dir: number) => this.tools.xrayHost.indexKeys(id, dir),
       chapters: (id: string) => this.tools.chaptersOf(id),
       exactFrames: (id: string, tool: string) => EXACT_TOOLS.has(tool) && this.exact.usable(this.players.get(id)),
       snapshot: (id: string, frame: number) => this.snapshot(id, frame),
@@ -700,7 +701,7 @@ export class UnifiedPage implements UnifiedApp {
   private afterTileTick(id: string, p: PageDecoder, shown: boolean): void {
     const isClock = id === this.clockIdOf(this.tab());
     if (!this.startup.complete) this.startup.notePresented(id);
-    if (shown) this.overlay.markReady();
+    if (shown) { this.overlay.markReady(); this.mounted?.clipPresented(id); }
     if (isClock && shown && !this.start.landed) this.landOn(() => this.start.land());
     if (isClock && shown && this.clockShownAt === null) this.clockShownAt = this.clock.now();
     const wait = this.pendingAutoPlay && this.clockShownAt !== null ? this.start.autoplayWait(this.clock.now() - this.clockShownAt) : 0;

@@ -6,12 +6,7 @@ const assert = require('assert');
 const { withPage } = require('./page');
 const { createRunner } = require('./runner');
 
-const { test, done } = createRunner('host_wire_sim', {
-  'status and error: the opening line, then the error card with its host action': {
-    reason: "the host's bare action id ('setupFfmpeg') reaches the Svelte error card with no label, so SveltePageView's ErrorOverlay drops the Set up ffmpeg button",
-    matches: (e) => /action: null/.test(String(e && e.message)),
-  },
-});
+const { test, done } = createRunner('host_wire_sim');
 
 const clip = (id, fps = 30, frames = 300) => ({ id, name: `${id.toLowerCase()}.mp4`, fps, frames, width: 1280, height: 720 });
 const A = clip('A');

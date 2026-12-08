@@ -22,6 +22,8 @@ export interface ChapterEntry {
 export interface InspectionEngine {
   readonly statsText: ((clipId: ClipId) => unknown) | null;
   readonly packetIndex: ((clipId: ClipId) => readonly PacketEntry[] | null | Promise<readonly PacketEntry[] | null>) | null;
+  /** Indexes the keyframe before (-1) or after (1) the shown picture, so packetIndex lists it with X-ray off too. */
+  readonly indexKeys?: ((clipId: ClipId, dir: number) => unknown) | null;
   readonly chapters: ((clipId: ClipId) => readonly ChapterEntry[] | null) | null;
   readonly pixelAt: ((clipId: ClipId, x: number, y: number) => string | { readonly text?: string } | null) | null;
 }
@@ -180,6 +182,16 @@ export class InspectionTools {
 
   stepKey(dir: number): Promise<void> {
     if (!this.o.engine.packetIndex) { this.o.toast('Keyframe steps need the built-in decoder engine'); return Promise.resolve(); }
+    const clip = this.o.activeClip();
+    const index = this.o.engine.indexKeys;
+    const indexed = index && clip !== null ? Promise.resolve().then(() => index(clip, dir)).catch(() => false) : Promise.resolve(false);
+    return indexed.then(() => {
+      if (this.o.signal.aborted || this.o.activeClip() !== clip) return undefined;
+      return this.readKeys(dir);
+    });
+  }
+
+  private readKeys(dir: number): Promise<void> {
     const loaded = this.loadPackets();
     const ticket = this.ticket();
     return loaded.then((list) => {

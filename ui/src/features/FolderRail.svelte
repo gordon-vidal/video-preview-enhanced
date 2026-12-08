@@ -1,6 +1,6 @@
 <script lang="ts">
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
-  import ChevronUp from '@lucide/svelte/icons/chevron-up';
+  import ChevronLeft from '@lucide/svelte/icons/chevron-left';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Columns2 from '@lucide/svelte/icons/columns-2';
   import CornerLeftUp from '@lucide/svelte/icons/corner-left-up';
@@ -152,6 +152,9 @@
   const canAddToCompare = (row: FolderRailRow): boolean =>
     !row.active && !inCompare(row) && (row.canCompare === true || row.kind === 'video');
   const empty = $derived(source ? source.current.empty : 'No folder');
+  /** The playing video's place among the folder's videos, as Previous / Next walk them: "3 / 10". */
+  const videoRows = $derived(allRows.filter((r) => r.kind === 'video'));
+  const videoPosition = $derived(videoRows.findIndex((r) => r.active) + 1);
   const crumb = $derived(source?.current.crumb || 'Folder');
   const grid = $derived(rail.layout === 'grid');
   const columns = $derived(Math.min(4, Math.max(1, Math.round(Number.isFinite(rail.columns) ? rail.columns : 2))));
@@ -730,14 +733,6 @@
             'px-2 font-sans text-[12px] text-(--vpe-input-fg) outline-none',
           ]}
         />
-        {#if onNeighbour}
-          <IconButton size="sm" label="Previous video in folder" disabled={!canNeighbour} onclick={() => onNeighbour(-1)}>
-            <ChevronUp size={14} />
-          </IconButton>
-          <IconButton size="sm" label="Next video in folder" disabled={!canNeighbour} onclick={() => onNeighbour(1)}>
-            <ChevronDown size={14} />
-          </IconButton>
-        {/if}
       </div>
       <label class="flex cursor-pointer items-center gap-1.5 px-1 py-0.5 text-[12px] text-dim select-none hover:text-fg">
         <input
@@ -819,6 +814,22 @@
         </div>
       {/each}
     </div>
+    {#if onNeighbour}
+      <div data-folder-nav class="flex shrink-0 items-center gap-1 border-t border-divider pt-1">
+        <IconButton size="md" label="Previous video in folder" disabled={!canNeighbour} onclick={() => onNeighbour(-1)}>
+          <ChevronLeft size={ICON_SIZE} />
+        </IconButton>
+        <span
+          data-folder-position
+          role="status"
+          aria-label={videoPosition > 0 ? `Video ${videoPosition} of ${videoRows.length} in this folder` : `${videoRows.length} videos in this folder`}
+          class="min-w-0 flex-1 truncate text-center font-mono text-[12px] text-dim tabular-nums"
+        >{videoPosition > 0 ? videoPosition : '–'} / {videoRows.length}</span>
+        <IconButton size="md" label="Next video in folder" disabled={!canNeighbour} onclick={() => onNeighbour(1)}>
+          <ChevronRight size={ICON_SIZE} />
+        </IconButton>
+      </div>
+    {/if}
     </div>
     {/if}
     <!-- A focusable separator is a widget (WAI-ARIA window splitter); Svelte's a11y table does not know that. -->

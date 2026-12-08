@@ -71,6 +71,8 @@ export interface PageViewApi {
   syncClockMeta(): void;
   onDecoderEnded(info: EndInfo): void;
   setLoading(clipIds: string[], now?: number): void;
+  /** The clip's decoder showed its first picture: the clip is ready (the folder handoff waits for it). */
+  clipPresented(clipId: string): void;
 }
 
 export interface PageViewApiHandle extends PageViewHandle {
@@ -195,7 +197,7 @@ export interface ToolHost {
 export interface ToolHosts {
   readonly exactHost: ToolHost & { tick(now: number): void; waiting(): boolean };
   readonly pixelHost: ToolHost & { refresh(): void; useExternal(o: { active(): boolean; changed(): void }): void };
-  readonly xrayHost: ToolHost & { tick(): void; packetIndex(id: string): unknown };
+  readonly xrayHost: ToolHost & { tick(): void; packetIndex(id: string): unknown; indexKeys(id: string, dir: number): Promise<boolean> };
   readonly scopesHost: ToolHost & { tick(now: number): void; active(): boolean };
   chaptersOf(id: string): unknown;
   pictureClientRect(): unknown;

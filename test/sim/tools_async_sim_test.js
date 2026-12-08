@@ -44,6 +44,40 @@ async function withPage(o, fn) {
   try { await fn(page); } finally { page.dispose(); }
 }
 
+test('{ } step to the previous / next keyframe with X-ray off: the index is built without the strip', async () => {
+  const asked = [];
+  const indexing = (env) => {
+    const base = tools(env);
+    return {
+      ...base,
+      widgets: {
+        ...base.widgets,
+        createXray: (o) => {
+          const x = base.widgets.createXray(o);
+          return { ...x, indexKeys: (dir) => { asked.push(dir); return Promise.resolve(true); } };
+        },
+      },
+    };
+  };
+  const page = createPage({ clips: [A], tiles: ['A'], bootEnv: indexing });
+  try {
+    page.open().settle();
+    press(page, '}');
+    await flush();
+    page.settle();
+    assert.equal(page.tab().frame, 60, 'the next keyframe, 2 s in');
+    press(page, '}');
+    await flush();
+    page.settle();
+    assert.equal(page.tab().frame, 120);
+    press(page, '{');
+    await flush();
+    page.settle();
+    assert.equal(page.tab().frame, 60, 'back to the previous keyframe');
+    assert.deepEqual(asked, [1, 1, -1], 'each step indexes its direction first');
+  } finally { page.dispose(); }
+});
+
 test('a keyframe index that answers after its clip was replaced seeks nothing; the new clip asks for its own', async () => {
   await withPage({ clips: [A, C], tiles: ['A'] }, async (page) => {
     page.open().settle();

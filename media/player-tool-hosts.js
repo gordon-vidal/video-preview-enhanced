@@ -207,6 +207,22 @@
         }
         return xr;
       };
+      /** With the Svelte strip off: an index of its own, on detached elements, until a strip is adopted. */
+      const makeHeadless = () => {
+        const create = W('createXray');
+        if (xr || isDisposed() || typeof create !== 'function' || !doc || typeof doc.createElement !== 'function') return xr;
+        const el = (/** @type {string} */ tag) => doc.createElement(tag);
+        try {
+          xr = create({
+            cfg, parts: { hoverTarget: el('div'), canvas: el('canvas'), legend: el('div'), tip: el('div') }, keys: false,
+            getPlayer: () => clockPlayerNow(), fmtTime: fmtClock, toast: xrayToast, log: (/** @type {any} */ s) => log(s),
+          });
+        } catch (err) {
+          log(`xray: ${err && /** @type {any} */ (err).message || err}`);
+          xr = null;
+        }
+        return xr;
+      };
       const state = () => { try { return xr && typeof xr._state === 'function' ? xr._state() : null; } catch { return null; } };
       const drop = () => {
         try { if (xr && typeof xr.dispose === 'function') xr.dispose(); } catch {}
@@ -259,6 +275,17 @@
             keyLists.set(id, list);
           }
           return list;
+        },
+        /**
+         * Indexes the keyframe before (-1) or after (1) the shown picture, X-ray on or off; packetIndex then lists it.
+         * @param {string} id @param {number} dir
+         */
+        indexKeys: (id, dir) => {
+          const p = players.get(id);
+          if (!p || typeof p.onWorkerRead !== 'function') return Promise.resolve(false);
+          const x = xr || (external ? makeHeadless() : make());
+          if (!x || typeof x.indexKeys !== 'function') return Promise.resolve(false);
+          try { return Promise.resolve(x.indexKeys(dir)); } catch { return Promise.resolve(false); }
         },
         tick: () => { if (xr && typeof xr.chapterTicks === 'function') { try { xr.chapterTicks(); } catch {} } },
         state,

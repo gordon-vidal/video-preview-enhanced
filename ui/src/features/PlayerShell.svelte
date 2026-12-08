@@ -72,7 +72,6 @@
   }
 
   const layout = $derived(fromSignal(session.layout));
-  const clock = $derived(fromSignal(surfaces.clock));
   const clockId = $derived(layout.current.clockId);
 
   let quickOpen = $state(false);
@@ -80,7 +79,8 @@
   const start = saved();
   let barMode = $state<'dock' | 'float'>(start.barMode ?? 'dock');
   const barFloating = $derived(barMode === 'float' || chrome.current.fullscreen);
-  let pointerActive = $state(false);
+  // A bar that starts floating starts shown: it hides once idle, not before it was seen.
+  let pointerActive = $state(untrack(() => barFloating));
   let nearEdge = $state(false);
   // Right by default: VS Code's own side bar (the Explorer) is usually on the left.
   let railSide = $state<RailSide>(start.railSide ?? 'right');
@@ -141,15 +141,48 @@
     if (!railOpen) toggleSidebar();
   }
 
+  let barHost = $state<HTMLElement | null>(null);
+  /** Focus that Tab moved into the bar. A clicked button, or one a popover hands focus back to, matches :focus-visible
+   * after any key press too: that must not pin the bar. */
+  let barKeyFocus = $state(false);
+  let tabbing = false;
+
+  /** The pointer rests on the floating bar, or one of its popovers or menus is open. */
+  function barHeld(): boolean {
+    const el = barHost;
+    return !!el && barFloating && (el.matches(':hover') || el.querySelector('[aria-expanded="true"]') !== null);
+  }
+
+  function onBarFocusIn(): void {
+    barKeyFocus = tabbing;
+  }
+
+  function onKeyCapture(event: KeyboardEvent): void {
+    tabbing = event.key === 'Tab';
+  }
+
+  function onBarFocusOut(event: FocusEvent): void {
+    if (!(event.relatedTarget instanceof Node && barHost?.contains(event.relatedTarget))) barKeyFocus = false;
+  }
+
+  // Floating (also in fullscreen), the bar shows and then hides by itself, without a first pointer move.
+  $effect(() => {
+    if (barFloating) untrack(wakeBar);
+  });
+
   $effect(() => {
     void wakeSeq;
     if (!pointerActive || chrome.current.panel || railOpen) return;
-    const timer = setTimeout(() => { pointerActive = false; nearEdge = false; }, 2200);
+    const timer = setTimeout(() => {
+      if (barHeld()) { wakeSeq += 1; return; }
+      pointerActive = false;
+      nearEdge = false;
+    }, 2200);
     return () => clearTimeout(timer);
   });
 
   const stageIdle = $derived(!pointerActive && !chrome.current.panel && !railOpen);
-  const barHidden = $derived(barFloating && clock.current.playing && stageIdle);
+  const barHidden = $derived(barFloating && stageIdle && !barKeyFocus);
 
   const paintPreview = $derived(
     surfaces.drawPreview
@@ -215,7 +248,7 @@
   }
 </script>
 
-<svelte:window onkeydown={onWindowKey} />
+<svelte:window onkeydown={onWindowKey} onkeydowncapture={onKeyCapture} onpointerdowncapture={() => { tabbing = false; }} />
 
 <OverlayRoot class="box-border flex size-full min-h-0 min-w-0 bg-bg font-sans text-fg">
   <!-- Passive pointer activity wakes the floating bar, tile chrome and sidebar handle; keyboard focus wakes via focus-within. -->
@@ -226,7 +259,7 @@
         onNeighbour={goNeighbour} {canNeighbour}
         {inspection} {mediaInfo} {sourceActions} {abActions} toolsOnly={!hasFolder} toolsOpen={toolsOpen} onToggle={toggleSidebar} bind:side={railSide} bind:dock={railDock} />
       <main aria-label="Video" class="relative min-h-0 min-w-0 flex-1">
-        <Stage {session} {surfaces} {platform} {actions} idle={stageIdle} onAddVideo={hasFolder ? openFolder : undefined} />
+        <Stage {session} {surfaces} {platform} {actions} {jump} idle={stageIdle} onAddVideo={hasFolder ? openFolder : undefined} />
         {#if inspection}
           <InspectionOverlays {inspection} {session} {surfaces} clearBottom={barFloating ? barHeight : 0} />
         {/if}
@@ -248,15 +281,22 @@
         <QuickActions open={quickOpen} {session} extraActions={quickActions} onClose={() => { quickOpen = false; }} />
       </main>
     </div>
+    <!-- Pointer and focus here only decide whether the floating bar may hide; the bar's own buttons take the input. -->
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
       data-bar-host
       data-bar-mode={barFloating ? 'float' : 'dock'}
+      data-bar-hidden={barHidden ? '' : undefined}
+      bind:this={barHost}
       bind:offsetHeight={barHeight}
+      onfocusin={onBarFocusIn}
+      onfocusout={onBarFocusOut}
+      onpointerdown={() => { barKeyFocus = false; }}
       class={[
         barFloating
           ? 'pointer-events-auto absolute inset-x-2 bottom-2 z-messages transition-opacity duration-200'
           : 'relative shrink-0',
-        barHidden && 'pointer-events-none opacity-0 has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100',
+        barHidden && 'pointer-events-none opacity-0',
       ]}
     >
       <PlayerBar
