@@ -36,6 +36,7 @@
 /notices/gpu-test-offer.js
 /open-video.js
 /page-assets.js
+/platform/process/media-process-host.js
 /process-runner.js
 /proxy.js
 /rangecmd.js

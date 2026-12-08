@@ -129,6 +129,11 @@ module.exports = [
     rules: { 'no-restricted-imports': 'off' },
   },
   {
+    // MediaProcessHost is the streaming-process seam: long-lived decoders whose live pipes ProcessRunner cannot carry.
+    files: ['src/ts/platform/process/**'],
+    rules: { 'no-restricted-imports': 'off' },
+  },
+  {
     // Legacy baseline: raw timers and listeners reviewed as owned by a dispose/clear path the rule cannot see.
     // Shrink this list as sites move onto Lifetime; never add to it.
     files: [
