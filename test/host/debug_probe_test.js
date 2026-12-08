@@ -321,8 +321,29 @@ function createHarness(initialPlayer = null) {
   };
 }
 
+// The probes' act('name') / dispatch('name') calls are swallowed when the name is missing: a deleted action silently orphans them.
+function probeActionContract() {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const read = (...p) => fs.readFileSync(path.join(__dirname, '..', '..', ...p), 'utf8');
+  const view = read('media', 'page', 'SveltePageView.ts');
+  const start = view.indexOf('private readonly actions = {');
+  assert.ok(start > 0, 'SveltePageView.actions not found');
+  const end = view.indexOf('\n  };', start);
+  const defined = new Set([...view.slice(start, end).matchAll(/^ {4}(\w+):/gm)].map((m) => m[1]));
+  assert.ok(defined.has('playPause') && defined.has('seek') && defined.size > 20, `parsed SveltePageView.actions: ${[...defined]}`);
+  // Known orphans (the Details tool's ⓘ panel has no Svelte action yet): remove the entry when the probe is rewired.
+  const knownOrphans = new Set(['info']);
+  const used = new Set([...read('media', 'player-probe.js').matchAll(/\b(?:act|dispatch)\(\s*'(\w+)'/g)].map((m) => m[1]));
+  assert.ok(used.has('playPause') && used.has('seek'), 'found the probe action calls');
+  const missing = [...used].filter((n) => !defined.has(n) && !knownOrphans.has(n));
+  assert.deepEqual(missing, [], `media/player-probe.js dispatches actions SveltePageView.actions does not define: ${missing}`);
+  for (const n of knownOrphans) assert.ok(used.has(n) && !defined.has(n), `${n} is no longer an orphan: drop it from knownOrphans`);
+}
+
 // 1. HTML script wiring in src/extension.js: the probes load (with the CSP nonce) only when VPE_LOG makes the page debug.
 (async () => {
+  probeActionContract();
   await clipboardProbe();
   await resetProbe(false);
   await resetProbe(true);

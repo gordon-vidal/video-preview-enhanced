@@ -103,22 +103,22 @@
       get tiles() { return debugApi.tiles; }, get clock() { return clockPlayer(); },
       get A() { return debugApi.tiles[0]; }, get B() { return debugApi.tiles[1]; },
       step: stepBy, seekClock: debugApi.seekClock, seekA: debugApi.seekClock, play: debugApi.play, pause: debugApi.pause,
-      setMode: (/** @type {string} */ m) => act('layout', m),
+      setMode: (/** @type {string} */ m) => playerSession.execute({ type: 'setLayout', layout: /** @type {any} */ (m) }),
       setDock: (/** @type {string} */ d) => playerSession.execute({ type: 'setDock', dock: d }),
       setHeroRatio: (/** @type {number} */ r) => playerSession.execute({ type: 'setHeroRatio', ratio: Number(r) }),
-      setSyncMode: (/** @type {boolean} */ on) => { if (tabNow().syncMode !== !!on) act('sync'); },
+      setSyncMode: (/** @type {boolean} */ on) => { if (tabNow().syncMode !== !!on) playerSession.execute({ type: 'toggleSyncMode' }); },
       setOffset: (/** @type {any} */ i, /** @type {number} */ v, /** @type {string} */ unit) => {
         const id = tileId(i);
         const u = unit === 'ms' ? 'ms' : 'frames';
         playerSession.execute({ type: 'setOffset', clipId: id, offset: { unit: u, value: Number(v) || 0 } });
       },
-      setClock: (/** @type {any} */ i) => act('setClock', tileId(i)),
-      setSound: (/** @type {any} */ i) => act('setSound', tileId(i)),
-      removeTile: (/** @type {any} */ i) => act('removeTile', tileId(i)),
+      setClock: (/** @type {any} */ i) => playerSession.execute({ type: 'setClock', clipId: tileId(i) }),
+      setSound: (/** @type {any} */ i) => playerSession.execute({ type: 'setSound', clipId: tileId(i) }),
+      removeTile: (/** @type {any} */ i) => playerSession.execute({ type: 'removeClip', clipId: tileId(i) }),
       setSplit: (/** @type {number} */ x) => playerSession.execute({ type: 'setSplit', ratio: Number(x) }),
       swapSides: () => act('swap'),
-      nudge: (/** @type {any} */ i, /** @type {number} */ d) => act('nudge', tileId(i), Number(d) || 1),
-      leave: () => act('leaveCompare'),
+      nudge: (/** @type {any} */ i, /** @type {number} */ d) => playerSession.execute({ type: 'nudgeOffset', clipId: tileId(i), direction: Number(d) < 0 ? -1 : 1 }),
+      leave: () => playerSession.execute({ type: 'leaveCompare' }),
       railState: () => (ux().rail && typeof ux().rail.snapshot === 'function' ? ux().rail.snapshot() : null),
     };
     let compareDebugTiles = 0;
