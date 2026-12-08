@@ -1,6 +1,6 @@
 'use strict';
 // node test/run.js unit --grep driver_notice: src/notices/driver-notice.js, the notice shown when this ffmpeg's NVENC
-// needs a newer NVIDIA driver (maintainer decision 2026-11-27): its text, its buttons in order, what each button
+// needs a newer NVIDIA driver: its text, its buttons in order, what each button
 // does, and once per ffmpeg and driver (× included), through the NoticeCoordinator on a fake port and store.
 const { finish } = require('../lib/finish');
 const assert = require('assert');

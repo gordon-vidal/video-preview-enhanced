@@ -160,7 +160,6 @@ export function open(url: string, opts: NetOptions = {}, hops = 0): Promise<Open
         open(next, opts, hops + 1).then(resolve, reject);
         return;
       }
-      // Idle body: the same timeout between chunks.
       // eslint-disable-next-line vpe/no-unscoped-lifecycle -- the response's own idle timer: it ends with the response.
       res.setTimeout(timeoutMs, () => { res.destroy(timeoutError()); });
       done = true;

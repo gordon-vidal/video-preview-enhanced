@@ -93,7 +93,6 @@ export async function ffReference(ffmpeg: string, args: readonly string[], n: nu
 export interface BenchRunResult {
   readonly code: number;
   readonly stderr: string;
-  /** Frames per second per input. */
   readonly fps: number[];
   readonly checks: (Buffer | null)[];
   /** Inputs whose timing is complete. */

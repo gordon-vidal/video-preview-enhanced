@@ -901,6 +901,7 @@
     "typecheck:test-engine": "tsc -p config/tsconfig.test-engine.json",
     "verify:fast": "node tools/verify-fast.js",
     "check:no-new-js": "node tools/check-no-new-js.js",
+    "check:comments": "node tools/check-comments.js",
     "mockup": "node tools/mockup/render-svelte.js",
     "marketing": "node tools/hero-gif/make.js",
     "lint:ts": "eslint --config config/eslint.config.cjs src/ts media/engine media/page media/platform media/playback media/session media/ui media/wire test/vitest",

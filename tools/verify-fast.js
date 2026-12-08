@@ -53,6 +53,7 @@ function verifyTasks(root = ROOT, { includeUiTest } = {}) {
     ['check-syntax', [tool('check-syntax.js')]],
     ['twin:ledger', [path.join('test', 'twin', 'check-ledger.js')]],
     ['check-loc-ratchet', [tool('check-loc-ratchet.js')]],
+    ['check-comments', [tool('check-comments.js')]],
     ['check-personal-data', [tool('check-personal-data.js')]],
     ['check-links', [tool('check-links.js')]],
     ['check-policy', [tool('check-policy.js')]],

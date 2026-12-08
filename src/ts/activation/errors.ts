@@ -10,7 +10,6 @@ export function stackOf(e: unknown): string {
   return String(s || e);
 }
 
-/** `e.code` of a Node or file-system error. */
 export function codeOf(e: unknown): unknown {
   return e && typeof e === 'object' ? (e as { readonly code?: unknown }).code : undefined;
 }

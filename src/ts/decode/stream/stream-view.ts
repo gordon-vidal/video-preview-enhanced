@@ -207,7 +207,6 @@ export interface EncodedStreamOptions {
 
 /** Everything the extracted steps read and move on the one EncodedStream instance (legacy tests poke the same names). */
 export interface StreamView {
-  // Ports and host-wide state.
   readonly processHost: MediaProcessHost;
   readonly hostClock: HostClock;
   readonly host: TranscodeHostState;
@@ -221,7 +220,6 @@ export interface StreamView {
   log: DecoderLog;
   onFail: (why: string) => void;
   onEncoderFail: (encoder: string) => void;
-  // Encoder and pipeline choice.
   encoder: string;
   cpuEncoder: string | null;
   device: string | undefined;
@@ -240,7 +238,6 @@ export interface StreamView {
   readonly allowLinkAdapt: boolean;
   directStreamFailed: boolean;
   audioEncoder: string | null;
-  // Output size and caps.
   w: number;
   h: number;
   maxHeight: number;
@@ -253,7 +250,6 @@ export interface StreamView {
   debugResizeTarget: [number, number] | null;
   debugSlowLink: boolean;
   tier: number;
-  // GPU sessions.
   gpuToken: GpuToken | null;
   readonly gpuProcs: Map<GpuToken, Set<FfmpegProc>>;
   admission: AdmissionTicket | null;
@@ -263,14 +259,12 @@ export interface StreamView {
   clockTile: boolean;
   priorityTile: boolean | null;
   readonly gpuPriority: GpuPriority;
-  // Kept-running decoder.
   warmWanted: boolean;
   warm: WarmDecoder | null;
   warmOff: string;
   warmStalls: number;
   warmRetryAt: number;
   warmStallMs: number | undefined;
-  // Lifecycle, generation and processes.
   disposed: boolean;
   failed: boolean;
   hidden: boolean;

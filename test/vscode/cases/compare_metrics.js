@@ -1,7 +1,7 @@
 'use strict';
 // Compare with two videos in real VS Code: identical pictures give infinite RGB and luma PSNR,
 // and the first-difference search finds the next differing frame. Both have no UI for now (kept for a later
-// advanced mode, 2026-11-20): debug builds log the paused pair's metrics, the test hook starts the search.
+// advanced mode): debug builds log the paused pair's metrics, the test hook starts the search.
 // Read from the webview's `metrics frameA=.. psnrY=..` log line (media/compare.js, debug only).
 const lib = require('../lib');
 

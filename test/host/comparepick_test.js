@@ -153,7 +153,7 @@ const walks = (async () => {
     V.workspace.asRelativePath = (u) => path.basename(u.fsPath);
     const uriA = V.Uri.file(a);
     const ctx = (key) => ((V.executed || []).filter((c) => c[0] === 'setContext' && c[1] === key).pop() || [])[2] === true;
-    // Plain D and its command are gone (maintainer, 2026-11-27); the page's "+ Add video" asks the same rows.
+    // Plain D and its command are gone; the page's "+ Add video" asks the same rows.
     assert.ok(!V._commands['videoPreviewEnhanced.comparePick'], 'no comparePick command');
 
     // "+ Add video" in a viewer (pickVideo): the test hook answers from the quick pick's rows; the video joins.

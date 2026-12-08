@@ -8,7 +8,6 @@ import { messageOf } from './errors';
 
 export const fileKey = (uri: ViewerUri): string => uri.with({ query: '', fragment: '' }).toString();
 
-/** A clip's file URI, when it has one. */
 export const clipUri = (c: unknown): ViewerUri | undefined => asViewerClip(c as ViewerClip).uri;
 
 export interface ShowOptions {
@@ -101,7 +100,6 @@ export class ViewerRegistry {
     set('videoPreviewEnhanced.activeCompare', files >= 2);
   }
 
-  /** Turns Add Mode off, logging why. */
   stopCapture(v: UnifiedViewer, why: string): void {
     this.captureWhy = why;
     v.session.setCapture(false);

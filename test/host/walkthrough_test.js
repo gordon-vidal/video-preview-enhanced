@@ -101,7 +101,7 @@ assert.strictEqual(open({ openOnInstall: false }), false, 'user (or test profile
 assert.strictEqual(open({ opened: 1764000000000 }), false, 'only once');
 assert.strictEqual(open({ onboarding: { at: 1, choice: 'later' } }), false, 'used the extension before the guide existed');
 
-// The guide never offers VS Code's own video preview (maintainer's decision): no undo-default button or wording.
+// The guide never offers VS Code's own video preview: no undo-default button or wording.
 for (const step of wt.steps) {
   const md = fs.readFileSync(path.join(ROOT, step.media.markdown), 'utf8');
   assert.ok(!/undoDefault|VS Code's (own |built-in )?preview/i.test(step.description + md), `step ${step.id} never offers VS Code's own preview`);

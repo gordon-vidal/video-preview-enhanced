@@ -215,7 +215,6 @@ export class GpuSessionArbiter {
   get preemptions(): number { return this.preemptionCount; }
   get spawning(): number { return this.count((t) => t.spawning); }
 
-  /** Sessions held, by kind. */
   counts(): Partial<Record<GpuPriority, number>> {
     const out: Partial<Record<GpuPriority, number>> = {};
     for (const t of this.held) out[t.kind] = (out[t.kind] ?? 0) + 1;
@@ -234,7 +233,6 @@ export class GpuSessionArbiter {
     this.pump();
   }
 
-  /** Whether acquire(kind) would give a session now. */
   canAcquire(kind: GpuPriority): boolean {
     if (!isForeground(kind) && this.waiters.some((w) => w.stage === 'session')) return false; // a stream waiting for a session goes first
     return this.held.size < this.max;

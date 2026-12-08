@@ -1015,7 +1015,7 @@ test('invisible: paused read-ahead is ~1 s for native ffmpeg and WebCodecs, the 
   assert.ok(ahead({}, 5), 'built-in decoder: paused read-ahead fills the budget (5 s)');
 });
 
-// Mouse-wheel steps back on heavy 4K (2026-11-21): a step back decodes from the keyframe before; notches that came
+// Mouse-wheel steps back on heavy 4K: a step back decodes from the keyframe before; notches that came
 // meanwhile counted from the frame still shown, so 10 quick notches moved one frame.
 const yuvFrame = (t) => ({ t, yuv: { data: { buffer: new ArrayBuffer(8) } }, bytes: 8 });
 const seeksOf = (p) => p.worker.msgs.filter((m) => m.type === 'seek');
@@ -2042,7 +2042,7 @@ test('playbackPhase(): one source of truth for a held or running clock', () => {
   assert.strictEqual(P.audioMayRun.call(player({ scrubHeldT: 1, playing: true, shownT: 0 })), false);
 });
 
-// ---- Review findings 2026-11-27 (Live transcode / Remote-SSH) ----------------------------------------------------
+// ---- Live transcode / Remote-SSH ------------------------------------------------------------------------------------
 
 test('remote Live transcode: play from the page\'s packets asks the host once for what follows', async () => {
   // The host's reply to a seek that offered the held GOP (seeked.have): the held packets and sound feed in, and one
