@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.15.0 (2026-12-08)
+
+All-new standalone Svelte 5 player UI, unified Tools & Folder sidebar, smoother Compare and Live transcode playback, and faster backward stepping from memory.
+
 - **Step buttons follow the setting and every tab:** the badge on the step buttons now offers all five sizes (1 frame, 5 frames, 1 s, 5 s, 10 s), starts at the Ctrl+arrow size when `stepButtons` is `jump`, and the choice is shared with the other open players and new tabs like volume and speed.
 - **Compare actions at the top:** in the sidebar's Compare card, **Add videos**, Swap sides and Exit compare now come first, with Add videos as a full-width button that shows a blue dot while adding.
 - **Shift+wheel seeks again:** Shift+wheel over the video jumps by `jump.wheelShift` (1 s) on Windows and macOS too, where the browser reports it as a sideways scroll, and also while playing; the plain wheel follows `jump.wheel` while paused.

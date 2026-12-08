@@ -33,9 +33,11 @@ describe('QuickActions', () => {
   it('filters, moves with the arrows and runs the chosen action on Enter, then closes', async () => {
     const { session, screen } = await mountPalette();
     await userEvent.keyboard('frame');
-    await expect.element(screen.getByRole('option', { name: /Previous frame/ })).toBeVisible();
+    await expect.element(screen.getByRole('option', { name: /Previous frame/ })).toHaveAttribute('aria-selected', 'true');
     await expect.element(screen.getByRole('option', { name: /Fast forward/ })).not.toBeInTheDocument();
-    await userEvent.keyboard('{ArrowDown}{Enter}');
+    await userEvent.keyboard('{ArrowDown}');
+    await expect.element(screen.getByRole('option', { name: /Next frame/ })).toHaveAttribute('aria-selected', 'true');
+    await userEvent.keyboard('{Enter}');
     expect(session.commands).toEqual([{ type: 'step', frames: 1 }]);
     await expect.element(screen.getByRole('dialog', { name: 'Quick actions' })).not.toBeInTheDocument();
     expect(keys.dispatched).toEqual([]);
