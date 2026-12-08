@@ -23,6 +23,7 @@ worktrees/
 # extension host's (package.json main); src/.gitignore lists the per-module host copies Node tests load
 media/dist/
 /dist/
+apps/web/dist/
 
 # Test outputs and downloads
 out/

@@ -1,15 +1,23 @@
 #!/usr/bin/env node
 'use strict';
 // Every file the webview page (src/unified-html.js) loads must exist and survive .vscodeignore, so the packaged
-// VSIX is never missing a script, stylesheet or the decoder. Offline: no vsce, no network.
+// VSIX is never missing a script, stylesheet or the decoder, and that the web app (apps/, with its web-only
+// dependencies and analytics) and the host's TypeScript sources never ship. Offline: no vsce, no network.
 //   node tools/check-vsix-assets.js
 
 const fs = require('node:fs');
 const path = require('node:path');
 const { globToRegExp } = require('./land');
+const { walk } = require('./host-js');
 
 const ROOT = path.join(__dirname, '..');
 const LOADER = /^libav-[\d.]+-vpe\.js$/;
+/** Trees that must never ship; the probe stands in for files not written yet. */
+const NEVER_SHIPS = [
+  { dir: 'apps', probe: 'apps/web/src/analytics/index.ts', why: 'the web app is not part of the extension' },
+  { dir: 'src/ts', probe: 'src/ts/extension.ts', why: 'the host ships as dist/extension.js only' },
+];
+const SKIP = new Set(['node_modules', 'dist']);
 
 /**
  * vsce's .vscodeignore reading: comments and blanks dropped, a pattern without a wildcard in its last segment also
@@ -46,10 +54,24 @@ function pageAssets(root = ROOT) {
   return [...seen];
 }
 
+/**
+ * @param {(file: string) => boolean} ships @param {string} [root]
+ * @returns {string[]} problems: a never-ship tree whose probe, or any file of it on disk, survives .vscodeignore
+ */
+function neverShipProblems(ships, root = ROOT) {
+  return NEVER_SHIPS.flatMap(({ dir, probe, why }) => {
+    const base = path.join(root, dir);
+    const files = fs.existsSync(base)
+      ? walk(base, () => true, (sub) => SKIP.has(path.basename(sub))).map((f) => path.relative(root, f).replace(/\\/g, '/'))
+      : [];
+    return [probe, ...files].filter(ships).map((f) => `${f}: ships in the VSIX, add ${dir}/** to .vscodeignore (${why})`);
+  });
+}
+
 /** @param {string} [root] @returns {string[]} problems */
 function checkVsixAssets(root = ROOT) {
   const ships = vscodeIgnoreFilter(fs.readFileSync(path.join(root, '.vscodeignore'), 'utf8'));
-  const problems = [];
+  const problems = neverShipProblems(ships, root);
   for (const f of pageAssets(root)) {
     // media/dist/ is build output: the build-* --check tasks own its presence.
     if (!f.startsWith('media/dist/') && !fs.existsSync(path.join(root, f))) problems.push(`${f}: missing`);
@@ -65,4 +87,4 @@ if (require.main === module) {
   process.exitCode = problems.length ? 1 : 0;
 }
 
-module.exports = { vscodeIgnoreFilter, pageAssets, checkVsixAssets };
+module.exports = { vscodeIgnoreFilter, pageAssets, neverShipProblems, checkVsixAssets };

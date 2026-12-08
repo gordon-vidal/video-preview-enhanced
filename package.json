@@ -53,6 +53,9 @@
     "audio"
   ],
   "main": "./dist/extension.js",
+  "workspaces": [
+    "apps/web"
+  ],
   "activationEvents": [
     "onUri",
     "onStartupFinished"

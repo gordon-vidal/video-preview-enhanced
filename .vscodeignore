@@ -40,6 +40,9 @@ media/wire/**
 
 ui/**
 
+# The web app (Cloudflare Pages) and its web-only dependencies never ship in the VSIX
+apps/**
+
 # Repository-only files (the README, CHANGELOG, LICENSE and THIRD_PARTY_NOTICES ship)
 .editorconfig
 CONTRIBUTING.md
