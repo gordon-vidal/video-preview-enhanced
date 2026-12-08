@@ -88,8 +88,24 @@ function frameSourcesOf({ framePort, transport, debug }) {
     ...((debug || transport === 'ws' || transport === 'http') ? [`ws://${loopback}`] : []),
   ];
 }
+
+/** @param {unknown} v */
+const jsonForScript = (v) => String(JSON.stringify(v)).replace(/</g, '\\u003c');
+
+/**
+ * The head script that starts downloading the decoder's files before any other script runs: the first decoder takes
+ * `self.vpeEarly` (media/decoder-boot.js), the page aborts it if none does (media/page/EarlyFetch.ts).
+ * @param {string[]} urls
+ * @param {string} [nonce]
+ * @param {'low' | 'high'} [priority] a web page passes 'low' so its own scripts and styles load first
+ */
+function earlyFetchScript(urls, nonce, priority) {
+  const attr = nonce ? ` nonce="${nonce}"` : '';
+  const opts = priority ? `{priority:${jsonForScript(priority)},signal:controller.signal}` : '{signal:controller.signal}';
+  return `<script${attr}>{const controller=new AbortController(), responses={};self.vpeEarly={controller,responses};for(const u of ${jsonForScript(urls)})responses[u]=fetch(u,${opts}).catch(()=>null);}</script>`;
+}
 // checkJs: end
 
 module.exports = {
-  assetTags, inlineAssetsFor, frameSourcesOf, escapeStyle, escapeScript, readMediaAsset, INLINE_SCRIPT_MAX_BYTES,
+  assetTags, earlyFetchScript, jsonForScript, inlineAssetsFor, frameSourcesOf, escapeStyle, escapeScript, readMediaAsset, INLINE_SCRIPT_MAX_BYTES,
 };
