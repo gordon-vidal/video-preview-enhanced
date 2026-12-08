@@ -14,7 +14,7 @@ Replace long prose explanations with a scannable visual artifact plus 3–5 shor
 | Context | Output |
 |---|---|
 | **Chat in T3 Code** (architecture, data flow, state machine, design gate) | Self-contained HTML rendered inline via `html_preview` → `html_render` using T3 theme CSS variables (`--card`, `--border`, `--foreground`, `--muted`, `--accent`, `--warning`, `--success`; no page background, no outer card, fluid width). |
-| **Interactive UI / UX proposal** (player bar, panels, overlays, Compare) | Use the **`ui-mockup`** skill (`node tools/mockup/render.js`) so the preview uses the real CSS and `media/player-ui.js` — never hand-craft fake player UI HTML. |
+| **Interactive UI / UX proposal** (player bar, panels, overlays, Compare) | Use the **`ui-mockup`** skill (`node tools/mockup/render-svelte.js`) so the preview is the real Svelte 5 workbench (`ui/src/workbench/`) with the real CSS — never hand-craft fake player UI HTML. |
 | **Repo docs** (`docs/adr/`, PR descriptions) | Standard Mermaid (`flowchart LR/TD`, `sequenceDiagram`, `stateDiagram-v2`). |
 | **Quick structural check** (dependency graph of real imports) | `npx dependency-cruiser --config .dependency-cruiser.cjs --output-type mermaid src media` (or scoped to one folder). |
 
@@ -25,11 +25,11 @@ Keep labels consistent across sessions so diagrams are immediately comparable:
 ```text
 Extension Host (src/)
    ↕  typed postMessage (media/unified-contracts.d.ts)
-Webview Page & UI (ui/ Svelte 5, media/player-ui.js, media/ui/PlayerBar.tsx, CSS)
-   ↕  pure state & selectors (media/player-state.js)
-Adapters (EngineAdapter / HostAdapter)
-   ↕
-Decoders (WebCodecs / WASM / Native FFmpeg)  OR  FakeEngine + FakeHost (mockup)
+Webview Page (media/page/ composition root, media/session/ session core)
+   ↕  signals & host/engine ports (ui/src/lib/)
+Svelte 5 UI (ui/src/features/, ui/src/primitives/, media/*.css)
+   ↕  adapters (EngineAdapter / HostAdapter / IPagePlatform)
+Decoders (WebCodecs / WASM / Native FFmpeg)  OR  fakes (tools/mockup/fake-*.js, test/twin/)
 ```
 
 ## 3. Pre-implementation Design Gate (for changes >2 files or new UI)
