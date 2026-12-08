@@ -1,13 +1,22 @@
-'use strict';
+import { promises as fsp } from 'node:fs';
+
 // Returns 0, 90, 180 or 270: degrees clockwise to turn the decoded picture for display.
 
-const fs = require('fs');
-
 // Cap: a file of tiny boxes would otherwise keep this synchronous walk busy on the extension host thread.
-const MAX_TOP_BOXES = 1024;
+export const MAX_TOP_BOXES = 1024;
 
-// Yields { type, start, end }: start is the payload start, after the box header.
-function* boxes(buf, start, end) {
+interface Box {
+  readonly type: string;
+  /** The payload start, after the box header. */
+  readonly start: number;
+  readonly end: number;
+}
+
+interface FileReader {
+  read(buf: Buffer, offset: number, length: number, position: number): Promise<{ readonly bytesRead: number }>;
+}
+
+function* boxes(buf: Buffer, start: number, end: number): Generator<Box> {
   let p = start;
   while (p + 8 <= end) {
     let size = buf.readUInt32BE(p);
@@ -21,7 +30,7 @@ function* boxes(buf, start, end) {
   }
 }
 
-function topLevelBoxSize(h, remaining) {
+function topLevelBoxSize(h: Buffer, remaining: number): number {
   if (h.length < 8) return 0;
   let size = h.readUInt32BE(0);
   if (size === 1) {
@@ -33,9 +42,8 @@ function topLevelBoxSize(h, remaining) {
   return size >= 8 && size <= remaining ? size : 0;
 }
 
-async function readMoov(fd, fileSize, signal, maxBoxes = 32, maxBytes = 1024 * 1024) {
-  const read = async (pos, len) => {
-    signal?.throwIfAborted();
+async function readMoov(fd: FileReader, fileSize: number, maxBoxes: number, maxBytes: number): Promise<Buffer | null> {
+  const read = async (pos: number, len: number): Promise<Buffer> => {
     const b = Buffer.alloc(len);
     let n = 0;
     while (n < len) {
@@ -60,22 +68,30 @@ async function readMoov(fd, fileSize, signal, maxBoxes = 32, maxBytes = 1024 * 1
   return null;
 }
 
-const rotationCache = new Map();
+interface CacheEntry {
+  readonly stamp: string;
+  readonly result: Promise<number>;
+}
+
+const rotationCache = new Map<string, CacheEntry>();
 const ROTATION_CACHE_SIZE = 128;
 
-async function rotationOf(file) {
+export async function rotationOf(file: string): Promise<number> {
   if (!/\.(mp4|m4v|mov|3gp|3g2)$/i.test(file)) return 0;
   try {
-    const stat = await fs.promises.stat(file);
+    const stat = await fsp.stat(file);
     if (!stat.isFile()) return 0;
     const stamp = `${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}:${stat.ino}`;
     const cached = rotationCache.get(file);
     if (cached?.stamp === stamp) return await cached.result;
     const result = readRotation(file, stat.size);
-    const entry = { stamp, result };
+    const entry: CacheEntry = { stamp, result };
     rotationCache.delete(file);
     rotationCache.set(file, entry);
-    if (rotationCache.size > ROTATION_CACHE_SIZE) rotationCache.delete(rotationCache.keys().next().value);
+    if (rotationCache.size > ROTATION_CACHE_SIZE) {
+      const oldest = rotationCache.keys().next();
+      if (!oldest.done) rotationCache.delete(oldest.value);
+    }
     try { return await result; } catch (e) {
       if (rotationCache.get(file) === entry) rotationCache.delete(file);
       throw e;
@@ -83,15 +99,15 @@ async function rotationOf(file) {
   } catch { return 0; }
 }
 
-async function readRotation(file, size) {
-  const fd = await fs.promises.open(file, 'r');
+async function readRotation(file: string, size: number): Promise<number> {
+  const fd = await fsp.open(file, 'r');
   try {
-    const moov = await readMoov(fd, size, undefined, MAX_TOP_BOXES, 64 * 1024 * 1024);
+    const moov = await readMoov(fd, size, MAX_TOP_BOXES, 64 * 1024 * 1024);
     if (!moov) return 0;
     const header = moov.readUInt32BE(0) === 1 ? 16 : 8;
     for (const trak of boxes(moov, header, moov.length)) {
       if (trak.type !== 'trak') continue;
-      let tkhd = null;
+      let tkhd: Box | null = null;
       let video = false;
       for (const b of boxes(moov, trak.start, trak.end)) {
         if (b.type === 'tkhd') tkhd = b;
@@ -115,5 +131,3 @@ async function readRotation(file, size) {
   }
   return 0;
 }
-
-module.exports = { rotationOf, MAX_TOP_BOXES };
