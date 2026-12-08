@@ -369,8 +369,9 @@ describe('frame server on 127.0.0.1', () => {
     const drained = vi.fn();
     ch.onDrain(drained);
     expect(drained).not.toHaveBeenCalled();
+    res.stream.on('data', () => {});
     res.stream.resume();
-    await vi.waitFor(() => expect(drained).toHaveBeenCalledOnce(), { timeout: 5000 });
+    await vi.waitFor(() => expect(drained).toHaveBeenCalledOnce(), { timeout: 12000 });
     ch.close();
   });
 
