@@ -1,5 +1,6 @@
 // What the unified viewer needs from VS Code, its decoders and the extension, as narrow structural ports (no 'vscode').
 import type { DecoderRequest, DecoderTools, NativeDecoderOptions, ProbeResult, StreamRequest } from '../decode/contracts';
+import type { FrameSize } from '../geometry';
 import type { HostToPage } from '../host-wire';
 import type { HostClock } from '../platform/clock';
 import type { FullscreenViewer } from '../fullscreen-controller';
@@ -91,9 +92,6 @@ export interface FileClip extends ViewerClip {
 export const asViewerClip = (c: UnifiedClip): ViewerClip => c as ViewerClip;
 
 export type DecoderKind = 'native' | 'stream' | 'source';
-
-/** A frame size the decoder reports (native ffmpeg). */
-export interface FrameSize { readonly width: number; readonly height: number }
 
 /** What the viewer calls on any of its host decoders; everything past handle/dispose is optional per kind. */
 export interface ViewerDecoder {

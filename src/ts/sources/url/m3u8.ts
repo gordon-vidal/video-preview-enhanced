@@ -1,4 +1,5 @@
 // A pure HLS playlist parser: no I/O, relative URIs resolved against the playlist's own URL.
+import type { ViewSize } from '../../geometry';
 
 export type Attrs = Readonly<Record<string, string>>;
 
@@ -83,12 +84,6 @@ export interface MediaPlaylist {
 }
 
 export type Playlist = MasterPlaylist | MediaPlaylist;
-
-/** The size of a player view in CSS pixels, to pick the smallest variant that still covers it. */
-export interface ViewSize {
-  readonly w: number;
-  readonly h: number;
-}
 
 export interface VariantChoice {
   readonly maxHeight?: number;

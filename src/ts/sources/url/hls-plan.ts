@@ -1,7 +1,8 @@
 import { fetchRange } from './http';
 import type { NetOptions } from './http';
 import { chooseVariant, parseM3u8 } from './m3u8';
-import type { HlsVariant, MasterPlaylist, MediaPlaylist, ViewSize } from './m3u8';
+import type { ViewSize } from '../../geometry';
+import type { HlsVariant, MasterPlaylist, MediaPlaylist } from './m3u8';
 import { defaultRateMemory } from './rate-memory';
 import type { LinkRateMemory } from './rate-memory';
 import { isAbort } from './url-check';

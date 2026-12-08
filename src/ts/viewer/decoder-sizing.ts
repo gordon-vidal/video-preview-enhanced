@@ -2,7 +2,8 @@
 import { compareCapsKbps, compareTileSize } from '../transcode_policy';
 import type { TileSize } from '../unified-session';
 import { applyNativeBudget, isLargeGrid, nativeHeightFor } from './native-budget';
-import type { DecoderEntry, FrameSize, ViewerClip, ViewerDecoder } from './ports';
+import type { FrameSize } from '../geometry';
+import type { DecoderEntry, ViewerClip, ViewerDecoder } from './ports';
 import type { ViewerCore } from './viewer-core';
 
 const FULL = 16384;

@@ -1,3 +1,4 @@
+import type { ProbedVideo } from './ffmpeg/probe-parse';
 import { EncodedStream } from './stream';
 
 export { EncodedStream, OPUS_KBPS, PCM_KBPS, audioEncoderFor, opusArgs } from './stream';
@@ -10,7 +11,7 @@ export { ENCODER_KEY, cpuEncoder, encoderFailed, encoderFor, probeEncoder, rende
 
 /** The probed video's essentials; anything else in the probe result is ignored. */
 export interface WantedProbe {
-  readonly video?: { readonly codec?: string | undefined; readonly pixFmt?: string | undefined } | null | undefined;
+  readonly video?: Partial<Pick<ProbedVideo, 'codec' | 'pixFmt'>> | null | undefined;
 }
 
 // Webviews decode only 8-bit 4:2:0 H.264 and VP8; everything else is worth streaming.

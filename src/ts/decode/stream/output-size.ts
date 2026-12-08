@@ -5,7 +5,8 @@ import type { LinkSnapshot } from '../../stream-adapt';
 import { effectiveMaxKbps, resolutionOf } from '../../transcode_policy';
 import { OPUS_KBPS, PCM_KBPS } from './audio-track';
 import type { StreamLinkReport } from '../contracts';
-import type { StreamView, StreamVideo, ViewSize } from './stream-view';
+import type { ViewSize } from '../../geometry';
+import type { StreamView, StreamVideo } from './stream-view';
 
 export const STEP_BACK_SPAN_S = 4;
 export const STEP_BACK_LEAD_S = 1;

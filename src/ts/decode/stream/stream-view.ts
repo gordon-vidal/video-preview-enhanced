@@ -7,31 +7,20 @@ import type { LinkAdaptController, LinkSnapshot } from '../../stream-adapt';
 import type { SeekHistoryBuffer, StoredAudio, VideoPacket } from '../../stream-buffer';
 import type { PipelineVideo } from '../../transcode_args';
 import type { WarmDecoder, WarmProcess } from '../../warm-decoder';
-import type { DecoderLog, DecoderPost, DecoderTools } from '../contracts';
+import type { ViewSize } from '../../geometry';
+import type { DecoderLog, DecoderPost, DecoderTools, ProbeResult, ProbedAudio, ProbedVideo } from '../contracts';
 import type { OggOpus } from '../../remoteopus';
 import type { CpuSharpJob, TranscodeHostState } from './transcode-host-state';
 
 /** An error's message, or the thrown value itself as text. */
 export const messageOf = (e: unknown): string => String((typeof e === 'object' && e !== null && 'message' in e && e.message) || e);
 
-export interface StreamVideo extends PipelineVideo {
-  readonly index: number;
-  readonly codec: string;
-  readonly pixFmt?: string;
-  readonly fps?: number;
-  readonly bFrames?: boolean;
-  readonly cfr?: boolean | undefined;
-  readonly fieldOrder?: string | null | undefined;
-  readonly fileStart?: number | null | undefined;
-  readonly startTime?: number | string | null | undefined;
-}
+export type StreamVideo = ProbedVideo & PipelineVideo;
 
-/** The probe result as the stream reads it (src/ts/ffmpeg/probe-parse.ts). */
-export interface StreamProbe {
-  readonly duration?: number | undefined;
-  readonly formatName?: string | undefined;
+/** The probe result as the stream reads it. */
+export interface StreamProbe extends Pick<ProbeResult, 'duration' | 'formatName'> {
   readonly video: StreamVideo | null | undefined;
-  readonly audio: { readonly index: number } | null | undefined;
+  readonly audio: Pick<ProbedAudio, 'index'> | null | undefined;
 }
 
 export interface StreamTools extends DecoderTools {
@@ -159,11 +148,6 @@ export interface ArgsOptions {
   readonly warm?: boolean;
   readonly quick?: boolean;
   readonly size?: { readonly w: number; readonly h: number } | undefined;
-}
-
-export interface ViewSize {
-  readonly w: number;
-  readonly h: number;
 }
 
 export interface TranscodeInfo {

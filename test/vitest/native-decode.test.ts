@@ -9,7 +9,8 @@ import type { FrameEntry, StampRun } from '../../src/ts/decode/native/frame-asse
 import { canAdopt, gpuFilterKey, launchCommand } from '../../src/ts/decode/native/native-args';
 import { NativeDecoder, nativeCredits } from '../../src/ts/decode/native/native-decoder';
 import { appendStderr, describeExit, exitPlan, lossPoint, rejectedMedia } from '../../src/ts/decode/native/native-exit';
-import { isLossy, videoSize, viewCap, viewOf } from '../../src/ts/decode/native/native-size';
+import { decodableProbe, isLossy, videoSize, viewCap, viewOf } from '../../src/ts/decode/native/native-size';
+import { parseProbe } from '../../src/ts/ffmpeg/probe-parse';
 import * as frameserver from '../../src/ts/frameserver';
 import type { HostClock, TimerHandle } from '../../src/ts/platform/clock';
 import type { MediaProcess, MediaProcessHost, MediaSpawnSpec } from '../../src/ts/platform/process/media-process-host';
@@ -27,6 +28,15 @@ describe('native-size', () => {
     expect(viewOf({ w: 40000, h: 900 })).toBeNull();
     expect(viewOf(null)).toBeNull();
     expect(viewOf('1600x900')).toBeNull();
+  });
+
+  it('takes a probed stream only with its index, codec and picture size known', () => {
+    const v = { index: 0, codec_type: 'video', codec_name: 'h264', height: 240 };
+    const a = { index: 1, codec_type: 'audio' };
+    const whole = decodableProbe(parseProbe({ streams: [{ ...v, width: 320 }, { ...a, codec_name: 'aac' }] }, false));
+    expect([whole.video?.width, whole.video?.height, whole.audio?.index]).toEqual([320, 240, 1]);
+    const sizeless = decodableProbe(parseProbe({ streams: [v, a] }, false));
+    expect([sizeless.video, sizeless.audio, sizeless.counts]).toEqual([null, null, { audio: 1, sub: 0 }]);
   });
 
   it('caps frames to the view height step covering the picture, either orientation', () => {

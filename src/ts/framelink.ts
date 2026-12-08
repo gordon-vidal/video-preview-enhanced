@@ -63,13 +63,13 @@ export interface NativeTools {
   readonly version?: string;
 }
 
-export interface ProbeResult {
+export interface DecodeRate {
   readonly fps: number;
   readonly method?: string;
 }
 
 export interface ProbeRecord {
-  readonly results: Readonly<Record<string, ProbeResult>>;
+  readonly results: Readonly<Record<string, DecodeRate>>;
 }
 
 export interface FrameLinkDeps {

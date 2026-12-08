@@ -1,18 +1,10 @@
 // Native frame sizes: caps per transport and HDR depth, sized to the picture, and the streams info the page reads.
-import type { ProbeResult, ProbedVideo } from '../contracts';
+import type * as Probe from '../../ffmpeg/probe-parse';
+import type { FrameSize, ViewSize } from '../../geometry';
+import type { ProbeResult, ProbedAudio, ProbedVideo } from '../contracts';
 
 // A 4K frame costs ~2.4 cores across host, network, renderer and GPU processes (i7-9700K); 1080p ~0.8 at 30 fps.
 export const VIEW_HEIGHTS: readonly number[] = [540, 720, 1080, 1440, 2160];
-
-export interface ViewSize {
-  readonly w: number;
-  readonly h: number;
-}
-
-export interface FrameSize {
-  readonly width: number;
-  readonly height: number;
-}
 
 /** 'pending': waiting for the webview to connect to the frame server. */
 export type FrameLink = 'pending' | 'stream' | 'message';
@@ -24,6 +16,15 @@ export interface SizeCaps {
   readonly deep: boolean;
   /** From viewCap(): Infinity when frames are not sized to the picture. */
   readonly viewCap: number;
+}
+
+const sized = (v: Probe.ProbedVideo): v is Probe.ProbedVideo & ProbedVideo =>
+  v.index !== undefined && v.codec !== undefined && v.width !== undefined && v.height !== undefined;
+const indexed = (a: Probe.ProbedAudio): a is Probe.ProbedAudio & ProbedAudio => a.index !== undefined && a.codec !== undefined;
+
+/** ffmpeg's probe as a decoder takes it: a stream without index, codec or picture size is not decodable. */
+export function decodableProbe(pr: Probe.ProbeResult): ProbeResult {
+  return { ...pr, video: pr.video && sized(pr.video) ? pr.video : null, audio: pr.audio && indexed(pr.audio) ? pr.audio : null };
 }
 
 export function viewOf(m: unknown): ViewSize | null {

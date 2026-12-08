@@ -10,7 +10,7 @@ export { dashLive, HEAD_BYTES, HttpFile, inspect, kindOf, MAX_WHOLE } from './so
 export type { MediaInfo, UrlInfo, UrlKind } from './sources/url/inspect';
 export { chooseVariant, parseM3u8, pickVariant } from './sources/url/m3u8';
 export type {
-  HlsKey, HlsRendition, HlsSegment, HlsVariant, MasterPlaylist, MediaPlaylist, Playlist, VariantChoice, ViewSize,
+  HlsKey, HlsRendition, HlsSegment, HlsVariant, MasterPlaylist, MediaPlaylist, Playlist, VariantChoice,
 } from './sources/url/m3u8';
 export { hlsLive, hlsOpen } from './sources/url/hls-plan';
 export type { HlsPlan, PlanChoice, PlaylistSource } from './sources/url/hls-plan';

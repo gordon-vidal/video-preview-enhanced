@@ -3,38 +3,19 @@ import type { FfmpegInput } from '../ffmpeg';
 import type { HostClock } from '../platform/clock';
 import type { MediaProcessHost } from '../platform/process/media-process-host';
 import type { LinkSample } from '../stream-adapt';
+import type * as Probe from '../ffmpeg/probe-parse';
 
-/** The probed video stream, as src/probe.js reports it. */
-export interface ProbedVideo {
-  readonly index: number;
-  readonly codec: string;
-  readonly width: number;
-  readonly height: number;
-  readonly pixFmt?: string | undefined;
-  readonly fps?: number | undefined;
-  readonly timeBase?: string | undefined;
-  readonly bitRate?: number | undefined;
-  /** Seconds the stream starts after the container (decoded from 0 and cut, not sought). */
-  readonly lead?: number | undefined;
-  readonly colorSpace?: string | undefined;
-  readonly colorTransfer?: string | undefined;
-  readonly colorPrimaries?: string | undefined;
-  readonly dv?: unknown;
-}
+/** A probed video stream a decoder can size: ffmpeg's probe (src/ts/ffmpeg/probe-parse.ts) with index, codec and size known. */
+export type ProbedVideo = Partial<Probe.ProbedVideo> & {
+  readonly index: number; readonly codec: string; readonly width: number; readonly height: number;
+};
 
-export interface ProbedAudio {
-  readonly index: number;
-  readonly codec: string;
-  readonly sampleRate?: number | undefined;
-  readonly channels?: number | undefined;
-  readonly bitRate?: number | undefined;
-}
+export type ProbedAudio = Partial<Probe.ProbedAudio> & { readonly index: number; readonly codec: string };
 
-export interface ProbeResult {
-  readonly duration?: number | undefined;
+/** ffmpeg's probe as a decoder reads it; narrowed from it once (native-size.ts decodableProbe). */
+export interface ProbeResult extends Partial<Pick<Probe.ProbeResult, 'duration' | 'counts' | 'format' | 'formatName'>> {
   readonly video: ProbedVideo | null | undefined;
   readonly audio: ProbedAudio | null | undefined;
-  readonly counts?: unknown;
 }
 
 /** A located ffmpeg installation; decoders remember per-installation failures by this object's identity. */
@@ -154,8 +135,6 @@ export interface DecoderSink {
   readonly onFail: DecoderFail;
   readonly origin?: string | null | undefined;
 }
-
-export type DecoderFactory<O, D extends HostDecoder<never> = HostDecoder> = (options: O) => D;
 
 export interface NativeDecoderOptions {
   readonly tools: DecoderTools;

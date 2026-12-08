@@ -14,6 +14,7 @@ import type { StoredAudio, VideoPacket } from '../../stream-buffer';
 import { CPU_ENCODERS, defaultCodecLevel, pipelineLabel, toneMapSupport } from '../../transcode_args';
 import { canDirectStreamVideo, isHdr, resolutionOf } from '../../transcode_policy';
 import type { WarmDecoder } from '../../warm-decoder';
+import type { ViewSize } from '../../geometry';
 import type { DecoderLog, DecoderPost, HostDecoder, StreamDebugState, StreamLinkReport, StreamRequest, StreamSeek } from '../contracts';
 import * as audio from './audio-track';
 import * as batch from './batch';
@@ -26,7 +27,7 @@ import * as quick from './quick';
 import * as sharp from './sharp';
 import type {
   ArgsOptions, EncodedStreamOptions, FfmpegProc, FillJob, GpuAdmissionInfo, GpuFallback, MoreRequest, Overlap, QuickJob, SharpJob,
-  StreamProbe, StreamProc, StreamTools, StreamView, TranscodeInfo, ViewSize, WarmChild,
+  StreamProbe, StreamProc, StreamTools, StreamView, TranscodeInfo, WarmChild,
 } from './stream-view';
 import { transcodeHostState } from './transcode-host-state';
 import type { TranscodeHostState } from './transcode-host-state';

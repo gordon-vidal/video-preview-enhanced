@@ -21,8 +21,9 @@ import { closeLink, openLink } from './native-link';
 import type { LinkOffer } from './native-link';
 import { armStandby, readAudio, readPictures, readStamps, spawnRun } from './native-run';
 import type { DecodeRun } from './native-run';
-import { frameBytesOf, isHdr, isLossy, saneRate, streamsInfo, videoSize, viewCap, viewOf } from './native-size';
-import type { FrameLink, FrameSize, ViewSize } from './native-size';
+import { decodableProbe, frameBytesOf, isHdr, isLossy, saneRate, streamsInfo, videoSize, viewCap, viewOf } from './native-size';
+import type { FrameLink } from './native-size';
+import type { FrameSize, ViewSize } from '../../geometry';
 
 const MAX_QUEUED_FRAMES = 12; // on a 32 GB machine; less on smaller ones (opts.maxQueued)
 // Mirrors media/compare-grid.js nativeCredits (an IIFE the host cannot import); test/vitest/native-decode.test.ts holds them equal.
@@ -131,7 +132,7 @@ export class NativeDecoder implements HostDecoder<DecoderRequest, DecoderDebugSt
   }
 
   async open(m: { readonly hdr?: boolean | undefined; readonly view?: unknown } = {}): Promise<void> {
-    const pr = this.pr || await ffmpeg.probe(this.tools, this.input) as ProbeResult;
+    const pr = this.pr || decodableProbe(await ffmpeg.probe(this.tools, this.input));
     this.pr = pr;
     this.deep = !!m.hdr && isHdr(pr.video);
     const view = viewOf(m.view);
