@@ -17,7 +17,7 @@ const ENGINE_CORE = [
 ];
 const ENGINE = [...ENGINE_CORE, 'media/decoder-worker.js', 'media/pool.js', 'media/libav-vpe', 'media/membudget.js', 'media/timestretch.js', 'media/hdr.js'];
 const HOST = ['src/extension.js', ...UNIFIED_SRC, 'src/ts/decide.ts', 'src/ts/avi.ts', 'src/ts/rotation.ts'];
-const NATIVE = ['src/native.js', 'src/ts/nativepts.ts', 'src/ts/frameserver.ts', 'src/ffmpeg.js', 'src/ts/process-runner.ts', 'src/probe.js', 'src/ts/hwaccel.ts', 'src/ts/hardware.ts', 'src/ts/localff.ts', 'src/ts/thumbhost.ts'];
+const NATIVE = ['src/native.js', 'src/ts/nativepts.ts', 'src/ts/frameserver.ts', 'src/ts/ffmpeg.ts', 'src/ts/ffmpeg', 'src/ts/process-runner.ts', 'src/ts/probe.ts', 'src/ts/hwaccel.ts', 'src/ts/hardware.ts', 'src/ts/localff.ts', 'src/ts/thumbhost.ts'];
 const COMPARE = [
   ...UNIFIED_SRC, 'src/ts/burst.ts', 'src/ts/comparepick.ts', 'src/ts/framelink.ts',
   ...UNIFIED_MEDIA, 'media/compare-compositor.js', 'media/compare-metrics.js',
@@ -77,7 +77,7 @@ module.exports = [
     name: 'clip-export',
     journey: 'Lossless A–B clip export in the player and in an offset Compare with an ineligible tile',
     sources: ['src/ts/clipexport.ts', 'src/ts/clipsource.ts', 'src/ts/nativepts.ts', 'src/ts/clipmovie.ts', 'src/ts/cliprange.ts', 'src/ts/rangecmd.ts',
-      'src/ffmpeg.js', 'src/ts/process-runner.ts', ...PLAYER, ...COMPARE, ...HOST],
+      'src/ts/ffmpeg.ts', 'src/ts/ffmpeg', 'src/ts/process-runner.ts', ...PLAYER, ...COMPARE, ...HOST],
     steps: [{ case: 'clip_export' }, { case: 'clip_export_native' }],
   },
   {
@@ -181,7 +181,7 @@ module.exports = [
   {
     name: 'hdr',
     journey: 'HDR output: the display probe, tone mapping on SDR, Dolby Vision, PQ / HLG on an HDR canvas (built-in and native 10-bit)',
-    sources: ['media/hdr.js', ...ENGINE_CORE, 'src/native.js', 'src/probe.js', 'src/extension.js'],
+    sources: ['media/hdr.js', ...ENGINE_CORE, 'src/native.js', 'src/ts/probe.ts', 'src/ts/ffmpeg/bench', 'src/extension.js'],
     steps: [{ case: 'hdr_output' }, { case: 'hdr_output_forced' }, { case: 'hdr_output_forced_native' }],
   },
   {
@@ -205,7 +205,7 @@ module.exports = [
   {
     name: 'remote-stream',
     journey: 'Remote windows: formats the GPU decoder can\'t play are re-encoded to H.264 by ffmpeg; seeks, scrubbing, the quality ladder, pixel tools',
-    sources: ['src/remotestream.js', 'src/stream.js', 'src/ts/stream-adapt.ts', 'src/ts/stream-buffer.ts', 'src/ts/remoteopus.ts', 'src/ts/remoteff.ts', 'src/ffmpeg.js', 'src/ts/decide.ts', ...ENGINE_CORE, ...UNIFIED_MEDIA, 'media/frame-player.js'],
+    sources: ['src/ts/remotestream.ts', 'src/stream.js', 'src/ts/stream-adapt.ts', 'src/ts/stream-buffer.ts', 'src/ts/remoteopus.ts', 'src/ts/remoteff.ts', 'src/ts/ffmpeg.ts', 'src/ts/ffmpeg', 'src/ts/decide.ts', ...ENGINE_CORE, ...UNIFIED_MEDIA, 'media/frame-player.js'],
     steps: [{ case: 'remote_stream' }, { case: 'remote_stream_long' }, { case: 'remote_stream_size' }, { case: 'remote_stream_fallback' }],
   },
   {

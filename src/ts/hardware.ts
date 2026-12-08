@@ -1,6 +1,6 @@
 import * as nodeFs from 'node:fs';
-import { run as ffmpegRun } from '../ffmpeg';
-import type { RunOutput } from '../ffmpeg';
+import { run as ffmpegRun } from './ffmpeg';
+import type { RunOutput } from './ffmpeg';
 
 export type GpuVendor = 'nvidia' | 'amd' | 'intel' | 'apple' | 'qualcomm' | 'other';
 type PciVendor = Exclude<GpuVendor, 'apple' | 'other'>;

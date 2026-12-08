@@ -3,7 +3,7 @@ import {
   candidateEncoders, detect, nvidiaFromWindowsVersion, parseRegistryGpus, testEncoders,
 } from '../../src/ts/hardware';
 import type { DetectIo, HardwareFs, Run } from '../../src/ts/hardware';
-import type { RunOutput } from '../../src/ffmpeg';
+import type { RunOutput } from '../../src/ts/ffmpeg';
 
 interface Call {
   readonly cmd: string;

@@ -2,12 +2,7 @@ import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { RunTool } from './setup';
-
-interface FfmpegTools {
-  readonly run: RunTool;
-}
-
-const { run } = require('../ffmpeg') as FfmpegTools;
+import { run } from './ffmpeg';
 
 /** An ffmpeg with the ffprobe next to it. */
 export interface ToolPair {

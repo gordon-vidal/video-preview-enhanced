@@ -19,7 +19,7 @@ const fake = vi.hoisted(() => ({
   trims: [] as [string, number, boolean][],
 }));
 
-vi.mock('../../src/ffmpeg', () => ({
+vi.mock('../../src/ts/ffmpeg', () => ({
   inputArgs: (file: string): string[] => ['-i', file],
   isPlaylistFile: (): Promise<boolean> => Promise.resolve(fake.playlist),
   run: (cmd: string, args: readonly string[]): Promise<{ code: number | null; stdout: string; stderr: string }> => {

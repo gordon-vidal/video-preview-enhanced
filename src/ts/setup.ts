@@ -4,8 +4,9 @@ import * as http from 'node:http';
 import type { Agent, IncomingMessage } from 'node:http';
 import * as https from 'node:https';
 import * as path from 'node:path';
+import { run } from './ffmpeg';
 
-/** What `ffmpeg.run` (still JavaScript) returns: `code` is null when the child was killed by its timeout. */
+/** What `ffmpeg.run` returns: `code` is null when the child was killed by its timeout. */
 export interface ToolResult {
   readonly code: number | null;
   readonly stdout?: string;
@@ -13,12 +14,6 @@ export interface ToolResult {
 }
 
 export type RunTool = (cmd: string, args: string[], timeoutMs: number, signal?: AbortSignal) => Promise<ToolResult>;
-
-interface FfmpegTools {
-  readonly run: RunTool;
-}
-
-const { run } = require('../ffmpeg') as FfmpegTools;
 
 /** One downloadable archive of a build; `sha256` or `sha256Url` says what it must hash to. */
 export interface BuildFile {

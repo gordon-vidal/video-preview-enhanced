@@ -1,6 +1,6 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { inputArgs, isPlaylistFile, run as runTool } from '../ffmpeg';
+import { inputArgs, isPlaylistFile, run as runTool } from './ffmpeg';
 import { trimMovie } from './clipmovie';
 import { clipFileName } from './rangecmd';
 import { containerFor, fallbackFor, streamsForClip, validRange, selectRange, copyArgs, seconds } from './cliprange';

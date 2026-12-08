@@ -5,12 +5,7 @@ import { chooseBuild, installBuild } from './setup';
 import * as hardware from './hardware';
 import type { HardwareInfo } from './hardware';
 import type { Build, InstalledBuild, InstallableBuild, ProgressFn, RunTool } from './setup';
-
-interface FfmpegTools {
-  readonly run: RunTool;
-}
-
-const { run } = require('../ffmpeg') as FfmpegTools;
+import { run } from './ffmpeg';
 
 export interface ExtractOptions {
   readonly run?: RunTool;

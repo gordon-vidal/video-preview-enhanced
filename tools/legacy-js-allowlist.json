@@ -37,7 +37,6 @@
   "dts": [
     "media/autoplay.d.ts",
     "media/unified-contracts.d.ts",
-    "src/ffmpeg.d.ts",
     "src/ts/disposable.d.ts"
   ]
 }

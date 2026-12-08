@@ -1,6 +1,6 @@
 import * as path from 'node:path';
-import { inputArgs } from '../ffmpeg';
-import type { FfmpegInput } from '../ffmpeg';
+import { inputArgs } from './ffmpeg';
+import type { FfmpegInput } from './ffmpeg';
 
 /** An ffprobe stream entry, as far as clip export reads it. */
 export interface ClipStream {

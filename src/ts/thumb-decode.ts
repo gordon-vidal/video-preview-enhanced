@@ -2,7 +2,7 @@
 // Hover pictures and runs stay software: GPU start-up costs about as much as one picture or 8 keyframes.
 // JPEG: 3-6 KB instead of ~60 KB RGBA, which matters on a remote link's RPC pipe.
 import { setTimeout as delay } from 'node:timers/promises';
-import { lowerPriority } from '../ffmpeg';
+import { lowerPriority } from './ffmpeg';
 import { depthOf, fallbackReason, previewMethods } from './hwaccel';
 import type { HwInfo } from './hwaccel';
 

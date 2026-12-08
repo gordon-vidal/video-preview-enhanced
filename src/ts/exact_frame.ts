@@ -2,7 +2,7 @@
 // eslint-disable-next-line no-restricted-imports -- a binary PNG on stdout with a SIGTERM-then-SIGKILL grace: ProcessRunner buffers text
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
-import { lowerPriority } from '../ffmpeg';
+import { lowerPriority } from './ffmpeg';
 
 const TIMEOUT_MS = 20000;
 const MAX_PNG_BYTES = 128 * 1024 * 1024; // 8K RGB24 PNG stays far below this
