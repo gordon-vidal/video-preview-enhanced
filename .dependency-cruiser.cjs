@@ -66,6 +66,14 @@ module.exports = {
       to: { path: '^media/page/' },
     },
     {
+      name: 'svelte-views-no-composition-root-or-host',
+      comment: 'ui/src/ is the shipping Svelte view layer (ADR 0010): like media/ui/ it gets the session and platform '
+        + 'through its ports, never by importing the composition root (media/page/) or extension host code (src/).',
+      severity: 'error',
+      from: { path: '^ui/src/' },
+      to: { path: '^(?:media/page/|src/)' },
+    },
+    {
       name: 'cores-no-composition-root',
       comment: 'The session, platform, playback and engine cores do not know the page that wires them.',
       severity: 'error',

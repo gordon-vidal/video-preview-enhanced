@@ -86,8 +86,8 @@ The webview UI is split three ways (AGENTS.md, Rules): **pure state** (`media/pa
 in `media/session/`), the **view** (the Svelte 5 player in `ui/`, mounted by `media/page/SveltePageView.ts`), and the
 **engine and host** behind adapters (production: the decoders and `vscode.postMessage`; tests: `tools/mockup/fake-engine.js`
 and `tools/mockup/fake-host.js`). CI holds the boundary: `.dependency-cruiser.cjs` (`npm run verify:fast`; it also cruises
-`ui/test` and `test/engine`, whose tests import other subsystems only through their `index.ts`) forbids
-`WorkspaceModel.ts` any import, and keeps `media/session/`, `media/ui/`, `media/platform/` (generic parts) and
+`ui/test` and `test/engine`, whose tests import other subsystems only through their `index.ts`, and the shipping
+Svelte views in `ui/src`, which never import `media/page/` or `src/`) forbids `WorkspaceModel.ts` any import, and keeps `media/session/`, `media/ui/`, `media/platform/` (generic parts) and
 `media/playback/` from importing each other's VS Code implementations (`session/VsCode*.ts`, `platform/vscode-*.ts`). It
 sees imports only, not `window` globals in classic scripts.
 
