@@ -909,9 +909,11 @@
   "devDependencies": {
     "@preact/signals-core": "^1.14.5",
     "@types/node": "^18.19.130",
+    "@types/vscode": "1.82.0",
     "dependency-cruiser": "^17.4.3",
     "esbuild": "^0.28.2",
     "eslint": "^10.16.0",
+    "fast-check": "^4.11.0",
     "jscpd": "^5.4.3",
     "knip": "^6.48.0",
     "typescript": "5.9.3",
