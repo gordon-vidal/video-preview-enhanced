@@ -5,6 +5,7 @@
 /fullscreen-controller.js
 /gpu-session-arbiter.js
 /host-context.js
+/host-wire.js
 /login-shell.js
 /machine-id.js
 /notices/coordinator.js

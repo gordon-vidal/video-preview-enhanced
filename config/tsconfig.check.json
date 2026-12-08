@@ -15,6 +15,7 @@
     "../src/rangecmd.js",
     "../src/extension.js",
     "../src/ts/fullscreen-controller.ts",
+    "../src/ts/host-wire.ts",
     "../src/open-video.js",
     "../src/urlsource.js",
     "../src/settings.js",

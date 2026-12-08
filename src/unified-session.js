@@ -2,7 +2,7 @@
 'use strict';
 // Pure: no vscode, no fs; every effect is an injected callback.
 const { unifiedHtml, ENTRY_SCRIPT } = require('./unified-html');
-const { readPageToHost } = require('../media/dist/wire-core');
+const { readPageMessage } = require('./host-wire');
 
 // checkJs: start
 /**
@@ -14,6 +14,8 @@ const { readPageToHost } = require('../media/dist/wire-core');
  * @property {string} [fsPath]
  * @property {unknown} [meta]
  * @typedef {import('../media/wire/pageToHost').PageToHostRead} PageToHostRead
+ * @typedef {import('./ts/host-wire').WireProblem} WireProblem
+ * @typedef {import('./ts/host-wire').WireResult<PageToHostRead>} PageRead
  * @typedef {import('../media/wire/hostToPage').HostToPage} HostToPageMessage
  * @typedef {import('../media/unified-contracts').ClipDescriptor} ClipDescriptor
  * @typedef {import('../media/unified-contracts').TileSizePayload} TileSize
@@ -25,6 +27,8 @@ const { readPageToHost } = require('../media/dist/wire-core');
  * @property {boolean} [capture]
  * @property {(s: UnifiedSession) => any} [renderHtml]
  * @property {(m: HostToPageMessage) => void} [onPost]
+ * @property {(p: WireProblem) => void} [onWireProblem] a page message of a type the host reads that its schema refuses
+ *   or reads without some of its fields
  * @property {(title: string) => void} [onTitleChange]
  * @property {(excludeIds: string[], s: UnifiedSession) => Promise<any> | any} [onPickVideo]
  * @property {(oldId: string, excludeIds: string[], s: UnifiedSession) => Promise<any> | any} [onReplacePick]
@@ -422,12 +426,16 @@ function createUnifiedSession(deps) {
     changed();
   }
 
-  /** A page message, read by its type's schema: one the host does not read, or a malformed one, goes nowhere. */
+  /** A page message, read by its type's schema: one the host does not read goes nowhere; a malformed one, or one
+   * with fields the schema drops, is reported to onWireProblem. */
   /** @param {unknown} msg */
   async function onMessage(msg) {
-    const read = /** @type {PageToHostRead | null} */ (disposed ? null : readPageToHost(msg));
-    if (!read) return undefined;
-    const m = /** @type {PageMessage} */ (read);
+    if (disposed) return undefined;
+    const read = /** @type {PageRead} */ (readPageMessage(msg));
+    const drift = read.problem && (read.problem.fault === 'malformed' || read.problem.fault === 'droppedFields');
+    if (drift && deps.onWireProblem) deps.onWireProblem(/** @type {WireProblem} */ (read.problem));
+    if (!read.message) return undefined;
+    const m = /** @type {PageMessage} */ (read.message);
     switch (m.type) {
       case 'ready': {
         ready = true;

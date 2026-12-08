@@ -1,14 +1,17 @@
 'use strict';
 // node test/run.js unit --grep build_host: tools/build-host.js bundles the host into dist/extension.js from the
 // src/ts sources, writes a git-ignored per-module copy of each src/ts module to src/ (listed in src/.gitignore),
-// removes copies that lost their source, and leaves hand-written ones alone.
+// removes copies that lost their source, and leaves hand-written ones alone. Then the real dist/extension.js over the
+// mock vscode: it activates, opens a video whose page boots, and deactivates.
 const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
+const Module = require('module');
 const os = require('os');
 const path = require('path');
 const { buildHost } = require('../../tools/build-host');
 const { BANNER } = require('../../tools/host-js');
+const { load } = require('./mock_vscode');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-build-host-'));
 const file = (name) => path.join(root, name);
@@ -76,10 +79,41 @@ async function main() {
   assert.strictEqual(fresh('src/notices/spec.js').kind, 'tip 42 hand-written');
   assert.strictEqual(text('src/.gitignore').split('\n').slice(1).join('\n'), '/notices/spec.js\n/runner.js\n');
   assert.deepStrictEqual(await buildHost(root, { check: true }), []);
-  finish('build host: ok');
 }
 
-main().finally(() => fs.rmSync(root, { recursive: true, force: true })).catch((err) => {
+/** mock_vscode's load() with the built bundle in place of src/extension.js. */
+function loadBundle(bundle) {
+  const source = require.resolve('../../src/extension.js');
+  const resolve = Module._resolveFilename;
+  Module._resolveFilename = function (request, ...rest) {
+    const file = resolve.call(this, request, ...rest);
+    return file === source ? bundle : file;
+  };
+  try { return load(); } finally { Module._resolveFilename = resolve; }
+}
+
+async function smokeBundle() {
+  const bundle = path.join(__dirname, '..', '..', 'dist', 'extension.js');
+  assert.ok(fs.existsSync(bundle), 'dist/extension.js is built (npm run build:host)');
+  const m = loadBundle(bundle);
+  try {
+    assert.strictEqual(require.cache[bundle] && require.cache[bundle].exports, m.ext, 'the bundle is what activated');
+    assert.strictEqual(typeof m.ext.activate, 'function');
+    assert.strictEqual(typeof m.ext.deactivate, 'function');
+    assert.ok(m.context.subscriptions.length > 0, 'activate registered its commands and providers');
+    assert.ok(m.vscode._providers['videoPreviewEnhanced.player'], 'the custom editor is registered');
+    const h = m.open(path.join(__dirname, '..', 'media', 'h264_8_1080p.mp4'));
+    await h.shown;
+    await h.send({ type: 'ready' });
+    await h.until((posted) => posted.some((x) => x.type === 'sessionState'));
+    h.panel.dispose();
+  } finally {
+    m.dispose();
+    await m.ext.deactivate();
+  }
+}
+
+main().finally(() => fs.rmSync(root, { recursive: true, force: true })).then(smokeBundle).then(() => finish('build host: ok'), (err) => {
   console.error(err);
   process.exitCode = 1;
 });

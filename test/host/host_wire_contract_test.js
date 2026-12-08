@@ -1,12 +1,18 @@
 'use strict';
 // node test/run.js unit --grep host_wire_contract: tools/check-host-wire.js (a verify:fast task) on the repository and
 // on fixtures. A message src/ posts without a decoder, a decoder for a message src/ never posts, a type missing from
-// HostToPageType, two decoders for one type, a post it cannot read and a stale allowlist entry each fail it.
+// HostToPageType, two decoders for one type, a post it cannot read and a stale allowlist entry each fail it. Then the
+// host's own wire boundary (src/ts/host-wire.ts): page messages read through the shared schemas with structured
+// problems, the real extension posts only messages the page reads whole, and page drift is logged once.
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
+const path = require('node:path');
 const { test, after } = require('node:test');
 const { checkHostWire } = require('../../tools/check-host-wire');
 const { verifyTasks } = require('../../tools/verify-fast');
+const { readPageMessage, checkHostMessage, describeWireProblem, WireProblemLog } = require('../../src/host-wire');
+const { createUnifiedSession } = require('../../src/unified-session');
+const { load } = require('./mock_vscode');
 
 after(() => finish('host wire contract: all tests ran'));
 
@@ -81,4 +87,78 @@ test('fixture: stale allowlist entries fail', () => {
   const notFromSrc = checkHostWire({ sources: src("post({ type: 'toast' });"), owners: { session: ['toast'], root: ['open'] },
     contract: ['toast', 'open'], readFile: () => "send({ type: 'other' });" }).problems;
   assert.deepEqual(notFromSrc, ["stale NOT_FROM_SRC entry: test/sim/page.js no longer posts 'open'"]);
+});
+
+test('host wire: a page message reads through the shared schemas, or says why not', () => {
+  assert.deepEqual(readPageMessage({ type: 'pos', clipId: 'a', t: 1.5 }), { ok: true, message: { type: 'pos', clipId: 'a', t: 1.5 }, problem: null });
+  assert.deepEqual(readPageMessage('ready').problem, { direction: 'pageToHost', type: null, fault: 'notAMessage', issues: [] });
+  assert.deepEqual(readPageMessage({ type: 'brandNew' }).problem, { direction: 'pageToHost', type: 'brandNew', fault: 'unknownType', issues: [] });
+  assert.equal(readPageMessage({ type: 'brandNew' }).message, null);
+
+  const drift = readPageMessage({ type: 'pos', clipId: 'a', t: 'soon', d: null, __proto__: { d: 2 } });
+  assert.deepEqual(drift.message, { type: 'pos', clipId: 'a' }, 'the handler still gets the fields that read');
+  assert.deepEqual(drift.problem, {
+    direction: 'pageToHost', type: 'pos', fault: 'droppedFields', issues: [{ path: 't', message: 'dropped (a string)' }],
+  }, 'null and inherited fields are unset, not dropped; the value itself is never quoted');
+  assert.equal(describeWireProblem(drift.problem), "wire pageToHost 'pos' droppedFields: t: dropped (a string)");
+
+  const hostile = { type: 'pos' };
+  Object.defineProperty(hostile, 't', { enumerable: true, get() { throw new Error('boom'); } });
+  const refused = readPageMessage(hostile);
+  assert.equal(refused.ok, false);
+  assert.equal(refused.problem.fault, 'malformed');
+  assert.deepEqual(refused.problem.issues, [{ path: '', message: 'the schema threw: boom' }]);
+});
+
+test('host wire: a host message is checked as the page reads it; the port envelope is not a dropped field', () => {
+  assert.deepEqual(checkHostMessage({ type: 'toast', text: 'hi', page: 3 }).problem, null);
+  assert.deepEqual(checkHostMessage({ type: 'toast', text: 'hi', colour: 'red' }).problem.issues,
+    [{ path: 'colour', message: 'dropped (a string)' }], 'a field the schema lacks never reaches the page');
+  assert.equal(checkHostMessage({ type: 'readBlock' }).problem.fault, 'unknownType', 'a page-to-host type is not a host message');
+});
+
+test('host wire: the session reports drift and still routes; the log says each kind once', async () => {
+  const problems = [];
+  const copied = [];
+  const s = createUnifiedSession({
+    initialClip: { id: 'a', label: 'a' }, onWireProblem: (p) => problems.push(p), onCopyText: (text) => copied.push(text),
+  });
+  await s.onMessage({ type: 'copyText', text: 'hi', page: 'one' });
+  await s.onMessage({ type: 'brandNew' });
+  assert.deepEqual(copied, ['hi']);
+  assert.deepEqual(problems.map(describeWireProblem), ["wire pageToHost 'copyText' droppedFields: page: dropped (a string)"],
+    'an unknown type is not drift: the page posts types other host parts read');
+
+  const lines = [];
+  const log = new WireProblemLog((line) => lines.push(line));
+  for (const p of [...problems, ...problems, readPageMessage({ type: 'pos', t: 'x' }).problem]) log.report(p);
+  assert.equal(lines.length, 2);
+});
+
+test('host wire: the real extension posts only messages the page reads whole, and logs page drift once', async () => {
+  const channels = [];
+  const m = load({
+    setup: (vscode) => {
+      const make = vscode.window.createOutputChannel;
+      vscode.window.createOutputChannel = (...a) => { const c = make(...a); channels.push(c); return c; };
+    },
+  });
+  try {
+    const h = m.open(path.join(__dirname, '..', 'media', 'h264_8_1080p.mp4'));
+    await h.shown;
+    await h.send({ type: 'ready' });
+    await h.until((posted) => posted.some((x) => x.type === 'sessionState'));
+    await h.send({ type: 'readBlock', pos: 0, len: 16 });
+    await h.until((posted) => posted.some((x) => x.type === 'block'));
+    for (const t of ['soon', 'later']) await h.send({ type: 'pos', t });
+    const problems = h.posted.map((x) => checkHostMessage(x).problem).filter(Boolean);
+    assert.deepEqual(problems.map(describeWireProblem), []);
+    const wireLines = channels.flatMap((c) => c.lines).filter((l) => / wire /.test(l));
+    assert.equal(wireLines.length, 1, wireLines.join('\n'));
+    assert.match(wireLines[0], /wire pageToHost 'pos' droppedFields: t: dropped \(a string\)$/);
+    h.panel.dispose();
+  } finally {
+    m.dispose();
+    await m.ext.deactivate();
+  }
 });

@@ -13,7 +13,7 @@ const { compareCapsKbps, compareTileSize, resolutionOf } = require('./transcode_
 const { FRAME_SERVER_BPS, TRANSPORT_BPS } = require('./decide');
 const Grid = require('../media/compare-grid');
 const folderRail = require('./folder-rail');
-const { HIDE_NOTICE_TYPES } = require('../media/dist/wire-core');
+const { HIDE_NOTICE_TYPES, WireProblemLog } = require('./host-wire');
 
 // checkJs: start
 const MAX_BLOCK = 8 * 1024 * 1024;
@@ -305,6 +305,7 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
     const tag = session && session.clips.length >= 2 ? `compare ${t}` : t;
     deps.log(`[${tag}] ${m}`);
   };
+  const wireProblems = new WireProblemLog(log);
   /** @param {ViewerClip} c @param {string} m */
   const clipLog = (c, m) => {
     if (session && session.clips.length >= 2) {
@@ -1039,6 +1040,7 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
   session = createUnifiedSession({
     panel, initialClip: clip, maxVideos: deps.maxVideos ? deps.maxVideos() : undefined, renderHtml,
     openTarget: openTarget || null,
+    onWireProblem: (p) => wireProblems.report(p),
     onPost: (m) => {
       if (disposed) return;
       const msg = { ...m, page };
