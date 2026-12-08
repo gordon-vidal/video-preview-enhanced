@@ -79,7 +79,7 @@ export interface HostQuickAction {
 }
 
 /**
- * A value the legacy view computes on demand, as a signal: `refresh()` re-reads it and publishes only a change, so the
+ * A value the page view computes on demand, as a signal: `refresh()` re-reads it and publishes only a change, so the
  * view may call it as often as it redraws.
  */
 export class PolledValue<T> {
@@ -107,7 +107,7 @@ const sameRecord = <T extends object>(a: T, b: T): boolean => {
 const sameList = <T extends object>(a: readonly T[], b: readonly T[], eq: (x: T, y: T) => boolean): boolean =>
   a.length === b.length && a.every((x, i) => { const y = b[i]; return y !== undefined && eq(x, y); });
 
-/** The legacy view's transcode prefs and its host messages. */
+/** The page view's Live transcode prefs and its host messages (PlayerViewPorts LiveTranscode). */
 export interface TranscodeSource {
   status(): TranscodeStatus;
   setResolution(height: number): void;
@@ -265,7 +265,7 @@ export class ToolListPort {
   refresh(): void { this.polled.refresh(); }
 }
 
-/** What the legacy view does for the Svelte player beyond the session: frame copy and save, the host's own settings. */
+/** What the page view does for the Svelte player beyond the session: frame copy and save, the host's own settings. */
 export interface HostActions {
   /** The frame on screen (the view of every tile while comparing) to the clipboard. */
   copyFrame(): void;
@@ -299,7 +299,7 @@ export interface ChapterMark {
   readonly title?: string;
 }
 
-/** What the legacy view's InspectionTools lend the Svelte player. */
+/** What the page's InspectionTools lend the Svelte player. */
 export interface InspectionControls {
   readonly state: ReadonlySignal<InspectionView>;
   /** The stats text while Stats is on, refreshed a few times a second; '' while off. */
@@ -313,7 +313,7 @@ export interface InspectionControls {
   pickAt(x: number, y: number): boolean;
 }
 
-/** The legacy view's InspectionTools, as InspectionStatePort reads and drives them. */
+/** The page's InspectionTools, as InspectionStatePort reads and drives them. */
 export interface InspectionToolsSource {
   view(): InspectionView;
   setScopes(mode: ScopeMode | null): void;
@@ -324,7 +324,7 @@ export interface InspectionToolsSource {
   pickAt(x: number, y: number): boolean;
 }
 
-/** InspectionControls over the legacy InspectionTools; also its stats sink (media/ui/InspectionTools.ts StatsSink). */
+/** InspectionControls over the page's InspectionTools; also its stats sink (media/ui/InspectionTools.ts StatsSink). */
 export class InspectionStatePort implements InspectionControls {
   private readonly polled: PolledValue<InspectionView>;
   private readonly text = signal('');

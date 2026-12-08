@@ -1,4 +1,5 @@
 import type { ReadonlySignal } from '@preact/signals-core';
+import type { PageToHost } from '../wire/pageToHost';
 import {
   InspectionStatePort, MediaInfoPort, QualityPort, QuickActionListPort, SourcePort, ToolListPort, TrackPort, TranscodePort,
   type AudioTrackSource, type HostActions, type HostQuickAction, type HostToolAction, type InspectionView, type InspectorMode,
@@ -6,7 +7,7 @@ import {
 } from './HostPorts';
 
 /** The page view's Live transcode prefs; the bridge writes them as the user picks. */
-export interface LegacyTranscodePrefs {
+export interface LiveTranscodePrefs {
   transcodeMode: string;
   transcodeMaxBitrate: number;
   transcodeRes: number;
@@ -19,8 +20,8 @@ export interface LiveTranscodeInfo {
   readonly stream?: { readonly sourceHeight?: unknown } | null;
 }
 
-/** The ⚙ panel's Live transcode rows (legacy panel and Svelte player alike). */
-export interface LegacyTranscodeView {
+/** The ⚙ panel's Live transcode rows (the Svelte player's ⚙ panel). */
+export interface LiveTranscodeView {
   readonly mode: string;
   readonly maxBitrateMbps: number;
   readonly active: boolean;
@@ -29,25 +30,25 @@ export interface LegacyTranscodeView {
   readonly sourceHeight: number;
 }
 
-export interface LegacyTranscodeDeps {
-  readonly prefs: LegacyTranscodePrefs;
+export interface LiveTranscodeDeps {
+  readonly prefs: LiveTranscodePrefs;
   tiles(): readonly string[];
   clockId(): string | null;
   /** media/engine.js transcodeInfo(): the tile's stream, or any tile's without an id; null where the engine has none. */
   transcodeInfo(clipId?: string): LiveTranscodeInfo | null;
   clipHeight(id: string): number;
-  post(message: Record<string, unknown>): void;
+  post(message: PageToHost): void;
   /** Redraws whatever shows the rows. */
   changed(): void;
   toast(text: string): void;
 }
 
-/** The legacy view's Live transcode rows and host messages, shared by its own ⚙ panel and the Svelte player. */
-export class LegacyTranscode {
+/** The page view's Live transcode rows and host messages, as the Svelte player's ⚙ panel drives them. */
+export class LiveTranscode {
   /** The height picked under "This video"; kept apart from `prefs.transcodeRes`, the saved global default. */
   private picked = { key: '', height: 0 };
 
-  constructor(private readonly d: LegacyTranscodeDeps) {}
+  constructor(private readonly d: LiveTranscodeDeps) {}
 
   /** The clock tile's Live transcode, else any Compare tile's (the clock tile may play the original). */
   live(): LiveTranscodeInfo | null {
@@ -55,7 +56,7 @@ export class LegacyTranscode {
     return this.d.transcodeInfo(this.d.clockId() || tiles[0]) || (tiles.length > 1 ? this.d.transcodeInfo() : null);
   }
 
-  view(): LegacyTranscodeView {
+  view(): LiveTranscodeView {
     const { prefs } = this.d;
     const tc = this.live();
     const first = this.d.tiles()[0];
@@ -125,7 +126,7 @@ export interface InspectToolRow {
 }
 
 /** media/ui/InspectionTools.ts, as the Inspect rows and the Svelte player drive it. */
-export interface LegacyInspectionTools {
+export interface InspectionToolsApi {
   cycleScopes(): void;
   cycleInspector(): void;
   getState(): { readonly scopes: unknown; readonly inspector: unknown; readonly stats: boolean; readonly xray: boolean };
@@ -139,7 +140,7 @@ export interface LegacyInspectionTools {
 }
 
 /** The Inspect rows over the inspection tools; Compare has no pixel inspector. */
-export function inspectToolRows(insp: LegacyInspectionTools, multi: boolean): InspectToolRow[] {
+export function inspectToolRows(insp: InspectionToolsApi, multi: boolean): InspectToolRow[] {
   const st = insp.getState();
   const tool = (id: string, label: string, title: string, key: string, on: boolean, run: () => void): InspectToolRow =>
     ({ id, label, title, key, group: 'inspect', on, run });
@@ -152,13 +153,13 @@ export function inspectToolRows(insp: LegacyInspectionTools, multi: boolean): In
 }
 
 /** media/ui/FrameCapture.ts, as the Quick Actions and tile menu use it. */
-export interface LegacyFrameExport {
-  exportAb(kind: 'exportRange' | 'clipRange' | 'ffmpegRange'): Promise<unknown>;
+export interface FrameExportApi {
+  exportAb(kind: 'exportRange' | 'clipRange' | 'ffmpegRange'): unknown;
   copyFrame(clipId: string): Promise<unknown>;
 }
 
-export interface LegacyViewAccess {
-  readonly transcode: LegacyTranscode;
+export interface PlayerViewAccess {
+  readonly transcode: LiveTranscode;
   readonly tileKeys: readonly string[];
   tiles(): readonly string[];
   clockId(): string | null;
@@ -171,19 +172,19 @@ export interface LegacyViewAccess {
   quality(id: string): StreamQualityView | null;
   facts(id: string): MediaFacts;
   copyInfoText(facts: MediaFacts): string;
-  post(message: Record<string, unknown>): void;
+  post(message: PageToHost): void;
   toast(text: string): void;
   subtitles(): SubtitleTrackSource | null;
-  inspection(): LegacyInspectionTools | null;
-  frameExport(): LegacyFrameExport | null;
+  inspection(): InspectionToolsApi | null;
+  frameExport(): FrameExportApi | null;
   /** The page copies the tile's PNG itself, the host having no image clipboard; where it cannot, the host saves it. */
   canSnapshot(): boolean;
   saveShownFrame(clipId: string): void;
   readonly act: { copyFrame(): void; saveFrame(): void; copyTime(): void; copyLink(): void; copyTileTime(clipId: string): void };
 }
 
-/** What media/page/SvelteShell.ts SvelteSources takes from the legacy view's ports. */
-export interface LegacyPortSources {
+/** What media/page/SvelteShell.ts SvelteSources takes from the page view's ports. */
+export interface PlayerPortSources {
   readonly tracks: TrackPort;
   readonly transcode: TranscodePort;
   readonly extraTools: ReadonlySignal<readonly HostToolAction[]>;
@@ -195,8 +196,8 @@ export interface LegacyPortSources {
   readonly actions: HostActions;
 }
 
-/** The Svelte player's controls over the legacy view's own: built once, on the first ask, and refreshed with the bar. */
-export class LegacyViewPorts {
+/** The Svelte player's controls over the page view's own: built once, on the first ask, and refreshed with the bar. */
+export class PlayerViewPorts {
   readonly transcode: TranscodePort;
   readonly tracks: TrackPort;
   readonly tools: ToolListPort;
@@ -208,7 +209,7 @@ export class LegacyViewPorts {
   readonly actions: HostActions;
   private disposed = false;
 
-  constructor(private readonly v: LegacyViewAccess, audio: AudioTrackSource | null) {
+  constructor(private readonly v: PlayerViewAccess, audio: AudioTrackSource | null) {
     const tc = v.transcode;
     this.transcode = new TranscodePort({
       status: () => tc.status(),
@@ -281,7 +282,7 @@ export class LegacyViewPorts {
     }
   }
 
-  sources(): LegacyPortSources {
+  sources(): PlayerPortSources {
     return {
       tracks: this.tracks, transcode: this.transcode, extraTools: this.tools.state, extraQuickActions: this.quick.state,
       inspection: this.inspection, mediaInfo: this.mediaInfo, quality: this.quality, sourceActions: this.source, actions: this.actions,

@@ -24,15 +24,15 @@ export interface InspectionToolHosts {
 export interface InspectionSurfaceOptions {
   readonly controls: InspectionControls;
   readonly tools: InspectionToolHosts;
-  /** The Svelte stage's canvases (ClipSurfacePort.canvasOf): never the hidden legacy stage's cells. */
+  /** The Svelte stage's canvases (ClipSurfacePort.canvasOf): the only stage the page has. */
   readonly canvasOf: (clipId: ClipId) => HTMLCanvasElement | null;
   readonly clockId: () => ClipId | null;
   readonly win: Pick<Window, 'getComputedStyle'>;
 }
 
 /**
- * The Svelte player's inspection: the legacy InspectionTools' switches plus the page's scopes, X-ray strip and pixel
- * reads, drawn into the elements the Svelte overlays own. From its construction the legacy view draws none of them.
+ * The Svelte player's inspection: the InspectionTools' switches plus the page's scopes, X-ray strip and pixel
+ * reads, drawn into the elements the Svelte overlays own.
  */
 export class InspectionSurface implements InspectionPort {
   private readonly marks = signal<readonly ChapterMark[]>([]);

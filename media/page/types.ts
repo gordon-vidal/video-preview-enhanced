@@ -5,7 +5,8 @@ import type * as SessionModule from '../session/index';
 import type { VsCodeApi } from '../session/VsCodeWebviewPort';
 import type { ClipSpec, EngineAdapter } from '../unified-contracts';
 import type { PageViewHandle } from '../ui/view-mount';
-import type { AudioTrackSource } from '../session/HostPorts';
+import type { FolderRailConfig } from '../session/FolderRail';
+import type { AudioTrackSource, StreamQualityView } from '../session/HostPorts';
 import type { SvelteUiApi } from './SvelteShell';
 import type { WorkTab, Workspace } from './WorkspaceModel';
 
@@ -37,7 +38,7 @@ export interface ViewPrefs {
 
 export interface OverlayPart {
   hide(): void;
-  showError(error: { message: string; hint: string }): void;
+  showError(error: { message: string; hint: string; action?: { readonly id: string; readonly label: string | null } | null }): void;
 }
 
 export interface SubtitleParts {
@@ -95,7 +96,7 @@ export type PageAdapter = Partial<EngineAdapter> & Pick<EngineAdapter, 'getClip'
 
 /** What the view and the session read through `engine`: the adapter plus the page's own members. */
 export interface PageEngine extends PageAdapter {
-  quality(id: string): unknown;
+  quality(id: string): StreamQualityView | null;
   statsText(id: string): string;
 }
 
@@ -196,9 +197,9 @@ export interface ToolHost {
 /** media/player-tool-hosts.js create(): its members are also handed to the probe. */
 export interface ToolHosts {
   readonly exactHost: ToolHost & { tick(now: number): void; waiting(): boolean };
-  readonly pixelHost: ToolHost & { refresh(): void; useExternal(o: { active(): boolean; changed(): void }): void };
-  readonly xrayHost: ToolHost & { tick(): void; packetIndex(id: string): unknown; indexKeys(id: string, dir: number): Promise<boolean> };
-  readonly scopesHost: ToolHost & { tick(now: number): void; active(): boolean };
+  readonly pixelHost: ToolHost & { setMode(mode: string | null): void; refresh(): void; useExternal(o: { active(): boolean; changed(): void }): void };
+  readonly xrayHost: ToolHost & { show(): void; hide(): void; tick(): void; packetIndex(id: string): unknown; indexKeys(id: string, dir: number): Promise<boolean> };
+  readonly scopesHost: ToolHost & { setMode(mode: string | null): void; tick(now: number): void; active(): boolean };
   chaptersOf(id: string): unknown;
   pictureClientRect(): unknown;
   readonly [member: string]: unknown;
@@ -325,8 +326,8 @@ export interface PageConfig {
   readonly savedPos?: unknown;
   readonly fromAutoNext?: unknown;
   readonly prefs?: { readonly autoplay?: unknown; readonly [k: string]: unknown };
-  readonly rail?: unknown;
-  readonly railCfg?: unknown;
+  readonly rail?: FolderRailConfig | null;
+  readonly railCfg?: FolderRailConfig | null;
   readonly [k: string]: unknown;
 }
 

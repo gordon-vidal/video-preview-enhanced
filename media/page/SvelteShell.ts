@@ -10,7 +10,11 @@ import type { SubtitleSettings } from '../session/subtitles/SubtitleSettings';
 import type { NavSize } from '../ui/playerText';
 import type { PageViewContext, PageViewHandle, PageViewMount } from '../ui/view-mount';
 
-/** What the Svelte player reads besides the view context: the page's standalone view (SveltePageView) lends it. */
+/**
+ * What the Svelte player reads besides the view context: the page's standalone view (SveltePageView) lends it.
+ * The Signals -> runes seam: every live value crosses as a @preact/signals-core ReadonlySignal (directly or inside a
+ * port) and becomes Svelte state only through ui/src/lib/signal.svelte.ts fromSignal.
+ */
 export interface SvelteSources {
   readonly folder: FolderRail | null;
   /** The page's mount of the session notices: theater fullscreen, slow playback, an open error and the like. */
@@ -76,26 +80,10 @@ export interface SeekJumps {
   readonly wheelShift: NavSize;
 }
 
-export interface SvelteMountOptions {
-  readonly folder?: FolderRail;
-  readonly notices?: IPageNotices;
-  readonly subtitles?: SubtitleSettings;
-  readonly tracks?: TrackControls;
-  readonly transcode?: TranscodeControls;
-  readonly extraTools?: ReadonlySignal<readonly HostToolAction[]>;
-  readonly extraQuickActions?: ReadonlySignal<readonly HostQuickAction[]>;
-  readonly actions?: HostActions;
-  readonly jump?: SeekJumps;
+/** SvelteSources as createSvelteMount takes them: only the ones present, with the page's own inspection. */
+export type SvelteMountOptions = { readonly [K in Exclude<keyof SvelteSources, 'inspection'>]?: NonNullable<SvelteSources[K]> } & {
   readonly inspection?: InspectionPort;
-  readonly mediaInfo?: MediaInfoControls;
-  readonly quality?: QualityControls;
-  readonly sourceActions?: SourceActions;
-  readonly error?: ReadonlySignal<SvelteLifecycleError | null>;
-  readonly onAction?: (id: string) => void;
-  readonly autoplay?: SvelteAutoplay;
-  readonly timeDisplay?: SvelteTimeDisplay;
-  readonly stepSize?: SvelteStepSize;
-}
+};
 
 /** media/dist/vpe-ui.js (ui/, ADR 0010), as the root uses it. */
 export interface SvelteUiApi {
@@ -125,26 +113,7 @@ export class SvelteShell {
   /** `inspection`: the page's InspectionSurface over `sources.inspection`. */
   mount(ctx: Omit<PageViewContext, 'root'>, sources: SvelteSources | null, inspection: InspectionPort | null = null): PageViewHandle {
     const folder = sources?.folder ?? null;
-    const options: SvelteMountOptions = {
-      ...(folder ? { folder } : {}),
-      ...(sources?.notices ? { notices: sources.notices } : {}),
-      ...(sources?.subtitles ? { subtitles: sources.subtitles } : {}),
-      ...(sources?.tracks ? { tracks: sources.tracks } : {}),
-      ...(sources?.transcode ? { transcode: sources.transcode } : {}),
-      ...(sources?.extraTools ? { extraTools: sources.extraTools } : {}),
-      ...(sources?.extraQuickActions ? { extraQuickActions: sources.extraQuickActions } : {}),
-      ...(sources?.actions ? { actions: sources.actions } : {}),
-      ...(sources?.jump ? { jump: sources.jump } : {}),
-      ...(inspection ? { inspection } : {}),
-      ...(sources?.mediaInfo ? { mediaInfo: sources.mediaInfo } : {}),
-      ...(sources?.quality ? { quality: sources.quality } : {}),
-      ...(sources?.sourceActions ? { sourceActions: sources.sourceActions } : {}),
-      ...(sources?.error ? { error: sources.error } : {}),
-      ...(sources?.onAction ? { onAction: sources.onAction } : {}),
-      ...(sources?.autoplay ? { autoplay: sources.autoplay } : {}),
-      ...(sources?.timeDisplay ? { timeDisplay: sources.timeDisplay } : {}),
-      ...(sources?.stepSize ? { stepSize: sources.stepSize } : {}),
-    };
+    const options = presentOnly({ ...sources, inspection });
     // The session opens the sidebar; the rail asks the host for its listing only once it hears so.
     // Both ways: the host's `show` and a folder handoff open the rail, and the sidebar with it.
     const stopRail = folder ? syncRailOpen(ctx.session, folder) : null;
@@ -165,6 +134,10 @@ export class SvelteShell {
       },
     };
   }
+}
+
+function presentOnly<T extends object>(o: T): { [K in keyof T]?: NonNullable<T[K]> } {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined)) as { [K in keyof T]?: NonNullable<T[K]> };
 }
 
 function syncRailOpen(session: PageViewContext['session'], folder: FolderRail): () => void {

@@ -266,13 +266,13 @@ test('source actions: open URL and system player go to the host; the external ro
 });
 
 test('legacy transcode: one video picks for its clip, Compare for every transcoded tile; the saved default stays apart', () => {
-  const { LegacyTranscode } = require('../../media/dist/session-core');
+  const { LiveTranscode } = require('../../media/dist/session-core');
   const prefs = { transcodeMode: 'auto', transcodeMaxBitrate: 0, transcodeRes: 0 };
   let tiles = ['a'];
   let info = { a: { clipId: 'a', transcode: { h: 720, label: 'NVENC' }, stream: { sourceHeight: 2160 } } };
   const sent = [];
   let changed = 0;
-  const tc = new LegacyTranscode({
+  const tc = new LiveTranscode({
     prefs, tiles: () => tiles, clockId: () => tiles[0], post: (m) => sent.push(m), changed: () => { changed++; }, toast() {},
     transcodeInfo: (id) => (id === undefined ? Object.values(info)[0] ?? null : info[id] ?? null), clipHeight: () => 1080,
   });

@@ -42,7 +42,7 @@ const pos = (v: unknown): number => (Number.isFinite(Number(v)) && Number(v) > 0
 /**
  * The page's workspace (WorkspaceModel) kept in step with the page session, standalone (ADR 0005): the session
  * is the truth the Svelte player drives; the bridge mirrors it into the tab the decoders, tools and probes read, and
- * commits each change of it to the playback core as the legacy view did.
+ * commits each change of it to the playback core.
  */
 export class WorkspaceBridge {
   private ws: WorkspaceState;
