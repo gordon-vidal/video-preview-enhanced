@@ -8,18 +8,18 @@
 // Step: { case, only?, skip?, settings?, env?, ffmpeg?, keepState?, timeout? }
 
 // The unified viewer (replaces the old player.js / compare.js pair and their host files).
-const UNIFIED_MEDIA = ['media/page', 'media/dist/page-entry.js', 'ui/src', 'media/dist/vpe-ui.js', 'media/player-ui-input.js'];
-const UNIFIED_SRC = ['src/unified-viewer.js', 'src/unified-session.js', 'src/unified-html.js'];
-const PLAYER = [...UNIFIED_MEDIA, 'media/debug-probe.js', 'media/ui', 'media/dist/webview-ui.js', 'media/range-drag.js', 'media/modes.js', 'media/timefmt.js', 'media/abloop.js', 'media/autoplay.js', 'media/frame-player.js', 'media/player.css'];
-const RAIL = ['ui/src/features/FolderRail.svelte', 'media/session/FolderRail.ts', 'media/session/FolderRailWire.ts', 'media/session/FolderRailFormat.ts', 'media/folder-rail.css', 'src/folder-rail.js', ...UNIFIED_SRC];
+const UNIFIED_MEDIA = ['media/page', 'ui/src', 'media/player-ui-input.js'];
+const UNIFIED_SRC = ['src/unified-viewer.js', 'src/ts/unified-session.ts', 'src/ts/unified-html.ts'];
+const PLAYER = [...UNIFIED_MEDIA, 'media/debug-probe.js', 'media/ui', 'media/range-drag.js', 'media/modes.js', 'media/timefmt.js', 'media/abloop.js', 'media/autoplay.js', 'media/frame-player.js', 'media/player.css'];
+const RAIL = ['ui/src/features/FolderRail.svelte', 'media/session/FolderRail.ts', 'media/session/FolderRailWire.ts', 'media/session/FolderRailFormat.ts', 'media/folder-rail.css', 'src/ts/folder-rail.ts', ...UNIFIED_SRC];
 const ENGINE_CORE = [
-  'media/engine.js', 'media/codec-utils.js', 'media/decoder-boot.js', 'media/platform', 'media/dist/platform-core.js', 'media/engine', 'media/dist/engine-core.js', 'media/gl-renderer.js',
+  'media/engine.js', 'media/codec-utils.js', 'media/decoder-boot.js', 'media/platform', 'media/engine', 'media/gl-renderer.js',
 ];
 const ENGINE = [...ENGINE_CORE, 'media/decoder-worker.js', 'media/pool.js', 'media/libav-vpe', 'media/membudget.js', 'media/timestretch.js', 'media/hdr.js'];
-const HOST = ['src/extension.js', ...UNIFIED_SRC, 'src/decide.js', 'src/avi.js', 'src/rotation.js'];
-const NATIVE = ['src/native.js', 'src/nativepts.js', 'src/frameserver.js', 'src/ffmpeg.js', 'src/process-runner.js', 'src/probe.js', 'src/hwaccel.js', 'src/hardware.js', 'src/localff.js', 'src/thumbhost.js'];
+const HOST = ['src/extension.js', ...UNIFIED_SRC, 'src/ts/decide.ts', 'src/ts/avi.ts', 'src/ts/rotation.ts'];
+const NATIVE = ['src/native.js', 'src/ts/nativepts.ts', 'src/ts/frameserver.ts', 'src/ffmpeg.js', 'src/ts/process-runner.ts', 'src/probe.js', 'src/ts/hwaccel.ts', 'src/ts/hardware.ts', 'src/ts/localff.ts', 'src/ts/thumbhost.ts'];
 const COMPARE = [
-  ...UNIFIED_SRC, 'src/burst.js', 'src/comparepick.js', 'src/framelink.js',
+  ...UNIFIED_SRC, 'src/ts/burst.ts', 'src/ts/comparepick.ts', 'src/ts/framelink.ts',
   ...UNIFIED_MEDIA, 'media/compare-compositor.js', 'media/compare-metrics.js',
   'media/compare-debug.js', 'media/timefmt.js', 'media/compare.css', 'media/compare-grid.js', 'media/range-drag.js',
 ];
@@ -28,7 +28,7 @@ module.exports = [
   {
     name: 'theater',
     journey: 'Enter Theater in the player and Compare, switch between them and restore workbench settings',
-    sources: ['src/ts/fullscreen-controller.ts', 'src/vscode-workbench.js', 'media/ui/FullscreenChrome.ts'],
+    sources: ['src/ts/fullscreen-controller.ts', 'src/ts/vscode-workbench.ts', 'media/page/SveltePageView.ts'],
     steps: [{ case: 'theater' }],
   },
   {
@@ -52,7 +52,7 @@ module.exports = [
   {
     name: 'seeking',
     journey: 'Frame stepping, seeking, the ends of a file and the A-B loop on the GPU decoder, the frame player and the WebGL picture',
-    sources: [...ENGINE, ...PLAYER, 'src/avi.js', 'src/extension.js', 'media/inspect.js'],
+    sources: [...ENGINE, ...PLAYER, 'src/ts/avi.ts', 'src/extension.js', 'media/inspect.js'],
     steps: [{ case: 'seeking' }],
   },
   {
@@ -64,20 +64,20 @@ module.exports = [
   {
     name: 'scopes-export',
     journey: 'Waveform, parade, vectorscope and histogram; A-B frame export and Save Frame',
-    sources: ['media/scopes.js', 'media/inspect.js', 'src/rangecmd.js', 'src/extension.js', 'src/avi.js', ...PLAYER, ...ENGINE],
+    sources: ['media/scopes.js', 'media/inspect.js', 'src/ts/rangecmd.ts', 'src/extension.js', 'src/ts/avi.ts', ...PLAYER, ...ENGINE],
     steps: [{ case: 'scopes_export' }],
   },
   {
     name: 'subtitles',
     journey: 'Picture subtitles (PGS, DVD, DVB) and embedded text subtitles with sound-track switching',
-    sources: ['media/session/subtitles', 'media/ui/SubtitleOverlay.ts', 'media/player-subs.js', 'src/sidecars.js', ...PLAYER, ...ENGINE],
+    sources: ['media/session/subtitles', 'media/ui/SubtitleOverlay.ts', 'media/player-subs.js', 'src/ts/sidecars.ts', ...PLAYER, ...ENGINE],
     steps: [{ case: 'subtitles' }],
   },
   {
     name: 'clip-export',
     journey: 'Lossless A–B clip export in the player and in an offset Compare with an ineligible tile',
-    sources: ['src/clipexport.js', 'src/clipsource.js', 'src/nativepts.js', 'src/clipmovie.js', 'src/cliprange.js', 'src/rangecmd.js',
-      'src/ffmpeg.js', 'src/process-runner.js', ...PLAYER, ...COMPARE, ...HOST],
+    sources: ['src/ts/clipexport.ts', 'src/ts/clipsource.ts', 'src/ts/nativepts.ts', 'src/ts/clipmovie.ts', 'src/ts/cliprange.ts', 'src/ts/rangecmd.ts',
+      'src/ffmpeg.js', 'src/ts/process-runner.ts', ...PLAYER, ...COMPARE, ...HOST],
     steps: [{ case: 'clip_export' }, { case: 'clip_export_native' }],
   },
   {
@@ -89,7 +89,7 @@ module.exports = [
   {
     name: 'folder-rail',
     journey: 'The folder rail and the bar capsule: open docked, resize, browse up and back, the column menu, the edge tab, a right-click on |▶ swaps the tab with the rail state, Autoplay plays the next video once',
-    sources: [...PLAYER, ...RAIL, 'src/extension.js', 'src/settings.js', 'media/compare.css'],
+    sources: [...PLAYER, ...RAIL, 'src/extension.js', 'src/ts/settings.ts', 'media/compare.css'],
     steps: [{ case: 'folder-rail' }],
   },
   {
@@ -119,19 +119,19 @@ module.exports = [
   {
     name: 'multiview-transcode',
     journey: 'Compare streams two tiles, shares their bitrate cap, and switches one tile to its original video',
-    sources: [...COMPARE, 'src/stream.js', 'src/stream-adapt.js', 'src/stream-buffer.js', 'src/transcode_policy.js', 'media/ui/playerText.ts', 'media/dist/webview-ui.js'],
+    sources: [...COMPARE, 'src/stream.js', 'src/ts/stream-adapt.ts', 'src/ts/stream-buffer.ts', 'src/ts/transcode_policy.ts', 'media/ui/playerText.ts'],
     steps: [{ case: 'multiview-transcode' }],
   },
   {
     name: 'multiview-transcode-packets',
     journey: 'Compare on Live transcode: a paused seek and steps back into what played come from the packets each tile kept',
-    sources: [...COMPARE, 'media/engine', 'media/dist/engine-core.js', 'src/stream.js', 'src/warm-decoder.js'],
+    sources: [...COMPARE, 'media/engine', 'src/stream.js', 'src/ts/warm-decoder.ts'],
     steps: [{ case: 'multiview-transcode-packets' }],
   },
   {
     name: 'multiview-native',
     journey: 'Play together with native ffmpeg: tile sizes, the frame server and its budget, resizing, the message fallback',
-    sources: [...COMPARE, ...NATIVE, 'src/decide.js'],
+    sources: [...COMPARE, ...NATIVE, 'src/ts/decide.ts'],
     steps: [{ case: 'multiview-native' }, { case: 'multiview-native-fallback' }],
   },
   {
@@ -143,13 +143,13 @@ module.exports = [
   {
     name: 'multiview-large-native',
     journey: '9 and 16 native ffmpeg tiles: frames at the cell size over WebSockets on one port, the shared budget, offsets, playing in step, a seek through a resize',
-    sources: [...COMPARE, ...NATIVE, 'src/decide.js'],
+    sources: [...COMPARE, ...NATIVE, 'src/ts/decide.ts'],
     steps: [{ case: 'multiview-large-native' }],
   },
   {
     name: 'native',
     journey: 'With ffmpeg: native decoding plays, frames sized to the picture and grown on resize / zoom, the message fallback, About this video',
-    sources: [...NATIVE, 'src/decide.js', 'src/extension.js', ...ENGINE_CORE, ...UNIFIED_MEDIA, 'media/frame-player.js'],
+    sources: [...NATIVE, 'src/ts/decide.ts', 'src/extension.js', ...ENGINE_CORE, ...UNIFIED_MEDIA, 'media/frame-player.js'],
     steps: [
       { case: 'open-native' }, { case: 'native-transfer' }, { case: 'native-transfer-resize' }, { case: 'native-transfer-fallback' }, { case: 'ui_info_native' },
     ],
@@ -169,7 +169,7 @@ module.exports = [
   {
     name: 'seek-preview',
     journey: 'The seek-bar picture: hover, drag, release on the exact frame (WebAssembly and native)',
-    sources: ['media/thumbs.js', 'media/thumbs-worker.js', 'src/thumbhost.js', 'src/native.js', ...PLAYER, ...ENGINE],
+    sources: ['media/thumbs.js', 'media/thumbs-worker.js', 'src/ts/thumbhost.ts', 'src/native.js', ...PLAYER, ...ENGINE],
     steps: [{ case: 'seek_preview' }, { case: 'seek_preview_native' }],
   },
   {
@@ -187,49 +187,49 @@ module.exports = [
   {
     name: 'onboarding',
     journey: 'The "No ffmpeg found" prompt on every opened video, one at a time (none with ffmpeg, also outside PATH), the decoder rule',
-    sources: ['src/extension.js', 'src/decide.js', 'src/setup.js', 'src/ts/notices/coordinator.ts', 'src/ts/notices/ffmpeg-prompt.ts', 'src/ts/ffmpeg-locator.ts', 'src/ts/ffmpeg-places.ts'],
+    sources: ['src/extension.js', 'src/ts/decide.ts', 'src/ts/setup.ts', 'src/ts/notices/coordinator.ts', 'src/ts/notices/ffmpeg-prompt.ts', 'src/ts/ffmpeg-locator.ts', 'src/ts/ffmpeg-places.ts'],
     steps: [{ case: 'onboarding-ffmpeg' }, { case: 'onboarding' }, { case: 'onboarding-found' }],
   },
   {
     name: 'url',
     journey: 'Open Video URL: MP4, HLS (TS, fMP4, AES, qualities, subtitles), DRM and web pages refused, DASH and live need ffmpeg',
-    sources: ['src/urlsource.js', 'src/proxy.js', 'src/extension.js', 'media/session/subtitles', ...PLAYER, ...ENGINE],
+    sources: ['src/urlsource.js', 'src/ts/proxy.ts', 'src/extension.js', 'media/session/subtitles', ...PLAYER, ...ENGINE],
     steps: [{ case: 'url_stream' }],
   },
   {
     name: 'url-native',
     journey: 'Open Video URL with ffmpeg: HLS, DASH, live, HEVC MP4 natively; H.264 MP4 stays on the GPU',
-    sources: ['src/urlsource.js', 'src/proxy.js', ...NATIVE, 'src/decide.js'],
+    sources: ['src/urlsource.js', 'src/ts/proxy.ts', ...NATIVE, 'src/ts/decide.ts'],
     steps: [{ case: 'url_stream_native' }, { case: 'url_stream_native_mp4' }],
   },
   {
     name: 'remote-stream',
     journey: 'Remote windows: formats the GPU decoder can\'t play are re-encoded to H.264 by ffmpeg; seeks, scrubbing, the quality ladder, pixel tools',
-    sources: ['src/remotestream.js', 'src/stream.js', 'src/stream-adapt.js', 'src/stream-buffer.js', 'src/remoteopus.js', 'src/remoteff.js', 'src/ffmpeg.js', 'src/decide.js', ...ENGINE_CORE, ...UNIFIED_MEDIA, 'media/frame-player.js'],
+    sources: ['src/remotestream.js', 'src/stream.js', 'src/ts/stream-adapt.ts', 'src/ts/stream-buffer.ts', 'src/ts/remoteopus.ts', 'src/ts/remoteff.ts', 'src/ffmpeg.js', 'src/ts/decide.ts', ...ENGINE_CORE, ...UNIFIED_MEDIA, 'media/frame-player.js'],
     steps: [{ case: 'remote_stream' }, { case: 'remote_stream_long' }, { case: 'remote_stream_size' }, { case: 'remote_stream_fallback' }],
   },
   {
     name: 'remote-stream-packets',
     journey: 'Remote windows on a slow link: a paused jump shows a small first picture, then the frame sharp; a paused seek back to a place already seen, and steps back, decode from the packets the page kept; paused jumps to new places come from the host kept-running decoder, frame-exact',
-    sources: ['media/engine', 'media/dist/engine-core.js', 'src/stream.js', 'src/transcode_args.js', 'src/gpu-sessions.js', 'src/warm-decoder.js', ...ENGINE_CORE, 'media/debug-probe.js'],
+    sources: ['media/engine', 'src/stream.js', 'src/ts/transcode_args.ts', 'src/ts/gpu-session-arbiter.ts', 'src/ts/warm-decoder.ts', ...ENGINE_CORE, 'media/debug-probe.js'],
     steps: [{ case: 'remote_stream_packets' }],
   },
   {
     name: 'remote-stream-play-during-seek',
     journey: 'Play pressed while a paused seek is still loading (slow link, or the page packets): the bar keeps the target',
-    sources: ['media/engine.js', 'media/page', 'media/engine', 'media/dist/engine-core.js', 'src/stream.js'],
+    sources: ['media/engine.js', 'media/page', 'media/engine', 'src/stream.js'],
     steps: [{ case: 'remote_stream_play_during_seek' }],
   },
   {
     name: 'remote-slow-link',
     journey: 'A 4K high-bitrate long-GOP file over a very slow Remote-SSH link (1 Mb/s, 150 ms): the first picture soon after opening; every seek input moves the bar and time at once, the ring and the picture follow',
-    sources: ['src/stream.js', 'src/link-sim.js', 'src/thumbhost.js', 'media/thumbs.js', ...ENGINE_CORE, ...UNIFIED_MEDIA, 'media/debug-probe.js'],
+    sources: ['src/stream.js', 'src/ts/link-sim.ts', 'src/ts/thumbhost.ts', 'media/thumbs.js', ...ENGINE_CORE, ...UNIFIED_MEDIA, 'media/debug-probe.js'],
     steps: [{ case: 'remote_slow_link' }],
   },
   {
     name: 'remote-stream-hdr',
     journey: 'HDR over Live transcode: tone-mapped on the host (NVDEC in front on NVIDIA), a seek and a step land exactly',
-    sources: ['src/stream.js', 'src/warm-decoder.js', 'src/transcode_args.js', ...ENGINE_CORE],
+    sources: ['src/stream.js', 'src/ts/warm-decoder.ts', 'src/ts/transcode_args.ts', ...ENGINE_CORE],
     steps: [{ case: 'remote_stream_hdr' }],
   },
   {

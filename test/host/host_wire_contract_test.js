@@ -1,14 +1,18 @@
 'use strict';
 // node test/run.js unit --grep host_wire_contract: tools/check-host-wire.js (a verify:fast task) on the repository and
 // on fixtures. A message src/ posts without a decoder, a decoder for a message src/ never posts, a type missing from
-// HostToPageType, two decoders for one type, a post it cannot read and a stale allowlist entry each fail it. Then the
+// HostToPageType, two decoders for one type, a post it cannot read and a stale allowlist entry each fail it, at any depth
+// of src/ts/ (each source once, never its generated copy). Then the
 // host's own wire boundary (src/ts/host-wire.ts): page messages read through the shared schemas with structured
 // problems, the real extension posts only messages the page reads whole, and page drift is logged once.
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { test, after } = require('node:test');
-const { checkHostWire } = require('../../tools/check-host-wire');
+const { checkHostWire, srcSources } = require('../../tools/check-host-wire');
+const { BANNER } = require('../../tools/host-js');
 const { verifyTasks } = require('../../tools/verify-fast');
 const { readPageMessage, checkHostMessage, describeWireProblem, WireProblemLog } = require('../../src/host-wire');
 const { createUnifiedSession } = require('../../src/unified-session');
@@ -63,16 +67,48 @@ test('fixture: forwarders, conditionals, casts and named literals resolve; the n
       ...src([
         'function relay(m) { post(m); post({ ...m, page: 1 }); }',
         "const state = { type: 'sessionState' };",
-        'send(/** @type {any} */ (state));',
+        'send(state as any);',
         "post(ok ? { type: 'status' } : { type: 'error' });",
         'for (const x of queue) post(x);',
-      ].join('\n'), 'src/unified-session.js'),
+      ].join('\n'), 'src/ts/unified-session.ts'),
       ...src("this.post({ type: 'seeked' }); this.postRaw({ type: 'ndv' });", 'src/native.js'),
     ],
     owners: { root: ['sessionState'], platform: ['status', 'error'], engine: ['ndv'] },
     contract: ['sessionState', 'status', 'error', 'ndv'],
   });
   assert.deepEqual(problems, []);
+});
+
+test('fixture: a nested TypeScript sender in a domain folder is read like any other', () => {
+  const problems = run({
+    sources: src("export function show(p: Panel): void {\n  p.post({ type: 'brandNew', at: 1 } satisfies Msg);\n}", 'src/ts/viewer/tile.ts'),
+    owners: { session: [] }, contract: [],
+  });
+  assert.deepEqual(problems, ["'brandNew' is posted by src/ without a decoder (src/ts/viewer/tile.ts:2)"]);
+});
+
+test('srcSources: every logical source once at any depth, never a generated copy or a declaration', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-host-wire-'));
+  const write = (file, text) => {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.writeFileSync(path.join(root, file), text);
+  };
+  try {
+    write('src/hand.js', "post({ type: 'toast' });\n");
+    write('src/sub/hand.js', "post({ type: 'toast' });\n");
+    write('src/ts/decide.ts', "export const f = (p: P) => p.post({ type: 'toast' });\n");
+    write('src/decide.js', `${BANNER}\npost({ type: 'toast' });\n`);
+    write('src/ts/decode/bad.ts', "export const g = (p: P) => p.post({ type: 'nestedNew' });\n");
+    write('src/decode/bad.js', `${BANNER}\npost({ type: 'nestedNew' });\n`);
+    write('src/ts/types.d.ts', 'export declare function post(m: unknown): void;\n');
+    const sources = srcSources(root);
+    assert.deepEqual(sources.map((s) => s.file), ['src/hand.js', 'src/sub/hand.js', 'src/ts/decide.ts', 'src/ts/decode/bad.ts']);
+    const { problems, posted } = checkHostWire({ sources, owners: { session: ['toast'] }, contract: ['toast'], hideTypes: [], readFile: () => null });
+    assert.deepEqual(problems, ["'nestedNew' is posted by src/ without a decoder (src/ts/decode/bad.ts:1)"]);
+    assert.equal(posted.get('toast').length, 3, 'a generated copy is not a second sender');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('fixture: stale allowlist entries fail', () => {

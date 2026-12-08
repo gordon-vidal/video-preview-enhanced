@@ -1,18 +1,20 @@
 'use strict';
 // verify:fast: the host -> page wire, both ways. Every message type src/ posts to the page has exactly one decoder
 // (or is listed as ignored), every decoder has a message src/ posts, and both match the schemas (HostToPageType) in
-// media/wire/hostToPage.ts. src/ is read with the TypeScript parser and checker: a post call's argument resolves
+// media/wire/hostToPage.ts. src/ is read with the TypeScript parser and checker, every logical source once at any depth:
+// hand-written src/**/*.js and the canonical src/ts/**/*.ts (never their generated copies). A post call's argument resolves
 // to the object literals it can be; one that only forwards a message (a parameter, a spread of one) is skipped. A post
 // whose type is a notice id takes its types from the host's notice table, which must name the schemas' hide types.
 
 const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
+const { BANNER, walk, sourceOf } = require('./host-js');
 
 const ROOT = path.join(__dirname, '..');
 const POST_CALLEES = new Set(['post', 'postRaw', 'postAny', 'postMessage']);
 /** Files whose own sender has another name. */
-const FILE_CALLEES = { 'src/unified-session.js': ['send'] };
+const FILE_CALLEES = { 'src/ts/unified-session.ts': ['send'] };
 /** Inner native-decoder messages: the session wraps each as `{ type: 'nd', m }` (postNativeReply). */
 const ND_CHANNEL = { 'src/native.js': 'this.post', 'src/stream.js': 'this.post' };
 /**
@@ -114,7 +116,8 @@ function scanPosts(sources, hideTypes = []) {
   const getSourceFile = host.getSourceFile.bind(host);
   host.getSourceFile = (name, lang) => {
     const text = byName.get(path.posix.normalize(name.replace(/\\/g, '/')));
-    return text !== undefined ? ts.createSourceFile(name, text, lang, true, ts.ScriptKind.JS) : getSourceFile(name, lang);
+    if (text === undefined) return getSourceFile(name, lang);
+    return ts.createSourceFile(name, text, lang, true, /\.[cm]?ts$/.test(name) ? ts.ScriptKind.TS : ts.ScriptKind.JS);
   };
   host.fileExists = (name) => byName.has(path.posix.normalize(name.replace(/\\/g, '/')));
   host.readFile = (name) => byName.get(path.posix.normalize(name.replace(/\\/g, '/')));
@@ -197,9 +200,15 @@ function decoderOwners(root = ROOT) {
   };
 }
 
+/** Every logical host source once, at any depth: hand-written .js under src/ and .ts under src/ts/, never a generated copy. */
 function srcSources(root = ROOT) {
-  return fs.readdirSync(path.join(root, 'src')).filter((f) => f.endsWith('.js')).sort()
-    .map((f) => ({ file: `src/${f}`, text: fs.readFileSync(path.join(root, 'src', f), 'utf8') }));
+  const rel = (file) => path.relative(root, file).replace(/\\/g, '/');
+  const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
+  const tsDir = path.join(root, 'src', 'ts');
+  const handWritten = walk(path.join(root, 'src'), (name) => name.endsWith('.js'), (dir) => dir === tsDir).map(rel)
+    .filter((file) => sourceOf(file, root) === file && !read(file).startsWith(BANNER));
+  const typed = walk(tsDir, (name) => name.endsWith('.ts') && !name.endsWith('.d.ts')).map(rel);
+  return [...handWritten, ...typed].sort().map((file) => ({ file, text: read(file) }));
 }
 
 /**
@@ -267,4 +276,4 @@ if (require.main === module) {
   console.log(`check-host-wire: ${posted.size} message types, each posted by src/ and decoded once`);
 }
 
-module.exports = { checkHostWire, scanPosts, decoderOwners, wireSchemas, DYNAMIC, NOT_FROM_SRC };
+module.exports = { checkHostWire, scanPosts, srcSources, decoderOwners, wireSchemas, DYNAMIC, NOT_FROM_SRC };

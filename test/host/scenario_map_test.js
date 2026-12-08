@@ -1,12 +1,15 @@
 'use strict';
-// Layer 3 bookkeeping without VS Code: why --changed picks each scenario, a case file that fails to load, and
-// the timing / retry math (test/vscode/scenario_map.js, test/vscode/timing.js).
+// Layer 3 bookkeeping without VS Code: why --changed picks each scenario, a case file that fails to load, that every
+// path the map and the scenarios name is a tracked file or folder, how layers 1-2 read a test's host sources, and the
+// timing / retry math (test/vscode/scenario_map.js, test/vscode/scenario_list.js, test/run.js, test/vscode/timing.js).
 const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { execFileSync } = require('child_process');
 const map = require('../vscode/scenario_map');
+const { sourcesOf } = require('../run');
 const T = require('../vscode/timing');
 
 const list = [
@@ -79,6 +82,39 @@ for (const d of map.DEPENDENCIES) for (const n of d.run) {
   assert.ok(real.includes(n), `dependency rule names unknown scenario ${n}`);
   assert.ok(doc.includes(`\`${n}\``), `docs/TESTING.md no longer names ${n}`);
 }
+
+// Every path a dependency rule or a scenario names is a git-tracked file or folder: a renamed or ported source (the
+// generated src/<name>.js copy of src/ts/<name>.ts, a media/dist/ bundle) would otherwise match no change, silently.
+const repo = path.join(__dirname, '..', '..');
+const tracked = new Set(execFileSync('git', ['ls-files', '-z'], { cwd: repo, encoding: 'utf8', maxBuffer: 64 << 20 })
+  .split('\0').filter(Boolean));
+const trackedDirs = new Set([...tracked].flatMap((f) => f.split('/').slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join('/'))));
+const isTracked = (p) => tracked.has(p) || trackedDirs.has(p.replace(/\/$/, ''));
+const stale = [
+  ...map.DEPENDENCIES.flatMap((d) => d.when.filter((w) => !isTracked(w)).map((w) => `scenario_map.js DEPENDENCIES (${d.why}): ${w}`)),
+  ...require('../vscode/scenario_list').flatMap((s) => s.sources.filter((w) => !isTracked(w)).map((w) => `scenario_list.js ${s.name}: ${w}`)),
+];
+assert.deepStrictEqual(stale, [], `paths that are not tracked files or folders (point them at the real source):\n${stale.join('\n')}`);
+assert.ok(!isTracked('src/decide.js') && isTracked('src/ts/decide.ts') && isTracked('src/ts/notices'), 'the tracked set is real');
+
+// Layers 1-2 (test/run.js --changed): a host module a test requires through its generated copy, at any depth, counts
+// as its tracked src/ts source; hand-written host JavaScript stays itself.
+const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-sources-'));
+try {
+  for (const f of ['src/ts/decide.ts', 'src/ts/notices/coordinator.ts', 'src/extension.js']) {
+    fs.mkdirSync(path.dirname(path.join(fixture, f)), { recursive: true });
+    fs.writeFileSync(path.join(fixture, f), '');
+  }
+  fs.mkdirSync(path.join(fixture, 'test/host'), { recursive: true });
+  fs.writeFileSync(path.join(fixture, 'test/host/x_test.js'), [
+    "require('../../src/decide');",
+    "require('../../src/notices/coordinator');",
+    "require('../../src/extension');",
+    "fs.readFileSync(path.join(ROOT, 'src', 'decide.js'));",
+  ].join('\n'));
+  assert.deepStrictEqual(sourcesOf({ file: 'test/host/x_test.js' }, fixture).sort(),
+    ['src/extension.js', 'src/ts/decide.ts', 'src/ts/notices/coordinator.ts']);
+} finally { fs.rmSync(fixture, { recursive: true, force: true }); }
 
 // --smoke preset: selects only known scenarios, carries reasons, and stays in sync with scenario_list and docs.
 const sp = map.smokeScenarios({

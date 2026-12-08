@@ -33,6 +33,7 @@ const { pathToFileURL } = require('url');
 const { spawn, spawnSync } = require('child_process');
 const { acquireVscodeLock } = require('./lib/vscode_lock');
 const { FINISHED_LINE } = require('./lib/finish');
+const { sourceOf } = require('../tools/host-js');
 
 const ROOT = path.resolve(__dirname, '..');
 const argv = process.argv.slice(2);
@@ -61,13 +62,17 @@ function changedFiles() {
   return [...out];
 }
 
-/** The src/ and media/ files a test file names (require paths, strings): its default `sources`. */
-function sourcesOf(entry) {
+/**
+ * The src/ and media/ files a test file names (require paths, strings): its default `sources`, at any depth. A host
+ * module's per-module copy (src/<sub>.js, git-ignored) stands for its tracked source src/ts/<sub>.ts.
+ */
+function sourcesOf(entry, root = ROOT) {
   if (entry.sources) return entry.sources;
-  const text = fs.readFileSync(path.join(ROOT, entry.file), 'utf8');
+  const text = fs.readFileSync(path.join(root, entry.file), 'utf8');
   const found = new Set();
-  for (const m of text.matchAll(/(?:\.\.\/)*(src|media)\/([\w.-]+?)(?:\.js)?['"`]/g)) found.add(`${m[1]}/${m[2]}${/\.\w+$/.test(m[2]) ? '' : '.js'}`);
-  for (const m of text.matchAll(/['"`](src|media)['"`]\s*,\s*['"`]([\w.-]+)['"`]/g)) found.add(`${m[1]}/${m[2]}`);
+  const add = (file) => found.add(sourceOf(file, root));
+  for (const m of text.matchAll(/(?:\.\.\/)*(src|media)\/([\w.-]+(?:\/[\w.-]+)*?)(?:\.js)?['"`]/g)) add(`${m[1]}/${m[2]}${/\.\w+$/.test(m[2]) ? '' : '.js'}`);
+  for (const m of text.matchAll(/['"`](src|media)['"`]\s*,\s*['"`]([\w.-]+)['"`]/g)) add(`${m[1]}/${m[2]}`);
   // The mock vscode loads the whole extension (src/extension.js and everything it requires).
   if (/mock_vscode/.test(text)) found.add('src');
   return [...found];
