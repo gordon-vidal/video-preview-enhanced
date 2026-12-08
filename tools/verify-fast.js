@@ -38,8 +38,8 @@ function verifyTasks(root = ROOT, { includeUiTest } = {}) {
     ['typecheck:page', [tsc, '-p', 'tsconfig.page.json']],
     ['typecheck:host', [tsc, '-p', 'tsconfig.host.json']],
     ['typecheck:test-engine', [tsc, '-p', 'tsconfig.test-engine.json']],
-    ['dependency-cruiser', [binScript('dependency-cruiser', 'dependency-cruiser', root),
-      '--config', '.dependency-cruiser.cjs', 'src', 'media', 'ui/test', 'test/engine']],
+    ['dependency-cruiser', ['--require', path.join(root, tool('svelte-from-ui.cjs')), binScript('dependency-cruiser', 'dependency-cruiser', root),
+      '--config', '.dependency-cruiser.cjs', 'src', 'media', 'ui/src', 'ui/test', 'test/engine']],
     ['build-host --check', [tool('build-host.js'), '--check']],
     ['check-host-js', [tool('check-host-js.js')]],
     ['build-ui --check', [tool('build-ui.js'), '--check']],
@@ -54,6 +54,8 @@ function verifyTasks(root = ROOT, { includeUiTest } = {}) {
     ['check-loc-ratchet', [tool('check-loc-ratchet.js')]],
     ['check-personal-data', [tool('check-personal-data.js')]],
     ['check-links', [tool('check-links.js')]],
+    ['check-policy', [tool('check-policy.js')]],
+    ['check-vsix-assets', [tool('check-vsix-assets.js')]],
     ['sync-skills --check', [tool('sync-skills.js'), '--check']],
   ].map(([name, args]) => ({ name, args }));
 

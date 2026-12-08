@@ -178,15 +178,25 @@ function worktreeOf(root, branch) {
   return null;
 }
 
-/** After a rebased landing the original branch still points at the pre-rebase commits: move it to what landed. */
+/**
+ * After a rebased landing the original branch still points at the pre-rebase commits: move it to what landed, but only
+ * while it is still at `oldTip`, the commit land captured and tested; commits added since then are never discarded.
+ */
 function syncBranchRef(root, branch, oldTip, sha, say) {
-  if (!git(root, 'show-ref', '--verify', '--quiet', `refs/heads/${branch}`).ok) return;
+  const now = git(root, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`);
+  if (!now.ok) return;
+  if (now.out !== oldTip) {
+    say(`note: ${branch} moved to ${now.out.slice(0, 9)} while landing; it was left there (landed ${oldTip.slice(0, 9)} as ${sha.slice(0, 9)})`);
+    return;
+  }
   const wt = worktreeOf(root, branch);
   if (!wt) {
     const r = git(root, 'update-ref', `refs/heads/${branch}`, sha, oldTip);
     say(r.ok ? `branch ${branch} moved to ${sha.slice(0, 9)}` : `note: could not move ${branch} to ${sha.slice(0, 9)}: ${r.err}`);
   } else if (git(wt, 'status', '--porcelain', '--untracked-files=no').out) {
     say(`note: ${branch} is checked out with uncommitted changes in ${wt}; it was left on its pre-rebase commits (landed as ${sha.slice(0, 9)})`);
+  } else if (git(wt, 'rev-parse', 'HEAD').out !== oldTip) {
+    say(`note: ${branch} in ${wt} is no longer at ${oldTip.slice(0, 9)}; it was left there (landed as ${sha.slice(0, 9)})`);
   } else {
     const r = git(wt, 'reset', '--keep', sha);
     say(r.ok ? `branch ${branch} in ${wt} reset to ${sha.slice(0, 9)}` : `note: could not reset ${branch} in ${wt} to ${sha.slice(0, 9)}: ${r.err}`);
@@ -229,14 +239,16 @@ function main(argv) {
   if (!fetch.ok) { console.error(`land: git fetch origin failed: ${fetch.err}`); return 2; }
   const tip = git(root, 'rev-parse', '--verify', '--quiet', `${o.branch}^{commit}`);
   if (!tip.ok) { console.error(`land: no such branch: ${o.branch}`); return 2; }
+  // Everything below works on this commit, not the branch name: a branch that moves mid-run never lands untested commits.
+  const pinned = tip.out;
 
   const policyText = git(root, 'show', 'origin/main:policy/autonomy.json');
   let policy;
   try { policy = JSON.parse(policyText.ok ? policyText.out : fs.readFileSync(path.join(ROOT, 'policy', 'autonomy.json'), 'utf8')); } catch (e) { console.error(`land: cannot read the policy: ${e.message}`); return 2; }
 
-  const { files, diffStat } = gatherDiff(root, 'origin/main', o.branch, policy);
+  const { files, diffStat } = gatherDiff(root, 'origin/main', pinned, policy);
   const cls = classifyDiff(files, diffStat, policy);
-  say(`land ${o.branch} @ ${tip.out.slice(0, 9)}: ${files.length} files, tier ${cls.tier}`);
+  say(`land ${o.branch} @ ${pinned.slice(0, 9)}: ${files.length} files, tier ${cls.tier}`);
   for (const g of cls.gates) say(`  gate   ${g.path}: ${g.detail}`);
   for (const t of cls.tamper) say(`  tamper ${t.path}: ${t.detail}`);
   if ((cls.tier === 'humanGate' || cls.tamper.length) && !o.allowHumanGate) {
@@ -254,7 +266,7 @@ function main(argv) {
   let sha = '';
   let pushed = false;
   try {
-    const add = git(root, 'worktree', 'add', '-b', tmpBranch, tmp, o.branch);
+    const add = git(root, 'worktree', 'add', '-b', tmpBranch, tmp, pinned);
     if (!add.ok) throw new Error(`worktree add failed: ${add.err}`);
     wtMade = true;
     const rb = git(tmp, 'rebase', 'origin/main');
@@ -283,12 +295,12 @@ function main(argv) {
     }
     fs.rmSync(lock, { recursive: true, force: true });
     if (pushed) {
-      try { syncBranchRef(root, o.branch, tip.out, sha, say); } catch (e) { console.error(`land: could not update ${o.branch}: ${e.message}`); }
+      try { syncBranchRef(root, o.branch, pinned, sha, say); } catch (e) { console.error(`land: could not update ${o.branch}: ${e.message}`); }
     }
     if (pushed) spawnSync(process.execPath, [path.join(ROOT, 'tools', 'gc-worktrees.js'), '--apply'], { cwd: root, stdio: 'inherit', windowsHide: true });
     const logDir = path.join(root, PRIVATE_DIR);
     if (fs.existsSync(logDir)) {
-      const receipt = { at: new Date().toISOString(), branch: o.branch, sha, tier: cls.tier, dryRun: o.dryRun, landed: pushed, ok: code === 0, ms: Date.now() - t0 };
+      const receipt = { at: new Date().toISOString(), branch: o.branch, tip: pinned, sha, tier: cls.tier, dryRun: o.dryRun, landed: pushed, ok: code === 0, ms: Date.now() - t0 };
       try { fs.appendFileSync(path.join(logDir, 'factory-log.jsonl'), `${JSON.stringify(receipt)}\n`); } catch { /* the receipt is best effort */ }
     }
   }
@@ -297,4 +309,4 @@ function main(argv) {
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { acquireLock, classifyDiff, globToRegExp, parseNameStatus, parseNumstat, parseArgs };
+module.exports = { acquireLock, classifyDiff, globToRegExp, parseNameStatus, parseNumstat, parseArgs, syncBranchRef };

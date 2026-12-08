@@ -10,6 +10,7 @@ const ROOT = path.join(__dirname, '..', '..');
 const status = require('../vscode/status');
 const lastRun = require('../last-run');
 const land = require('../../tools/land');
+const checkPolicy = require('../../tools/check-policy');
 const review = require('../../tools/review');
 const premerge = require('../../tools/premerge');
 const wtReady = require('../../tools/wt-ready');
@@ -140,17 +141,10 @@ try {
   assert.strictEqual(grow.tamper.length, 0);
   assert.strictEqual(cls([f('test/host/x_test.js', 'D')]).tamper.length, 0, 'only protected paths are guarded');
   // Fail closed: a glob that matches no tracked file guards nothing (it names a path that moved or never existed).
-  {
-    const tracked = spawnSync('git', ['ls-files'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).stdout.split('\n').filter(Boolean);
-    assert.ok(tracked.length > 100, 'git ls-files lists the repository');
-    const rules = policy.humanGate.contentRules || [];
-    const globs = [
-      ...policy.humanGate.paths, ...policy.protectedTests, ...policy.autoVisual,
-      ...rules.flatMap((x) => x.paths || (x.path ? [x.path] : [])),
-    ];
-    assert.ok(globs.length > 0);
-    for (const g of globs) assert.ok(tracked.some((t) => land.globToRegExp(g).test(t)), `policy/autonomy.json glob matches no tracked file: ${g}`);
-  }
+  assert.deepStrictEqual(checkPolicy.checkPolicy(ROOT), []);
+  assert.ok(checkPolicy.policyGlobs(policy).length > 0);
+  assert.deepStrictEqual(checkPolicy.deadGlobs({ humanGate: { paths: ['tools/*.js', 'gone/**'], contentRules: [{ path: 'nope.js' }] }, autoVisual: ['ui/**'] },
+    ['tools/land.js', 'ui/a.svelte']), ['gone/**', 'nope.js']);
   assert.ok(land.globToRegExp('a/**/b.js').test('a/x/y/b.js') && !land.globToRegExp('a/*.js').test('a/x/b.js'));
   assert.deepStrictEqual(land.parseNameStatus('M\ta.js\nD\tb.js\nR100\told.js\tnew.js\n').map((x) => x.status + x.path), ['Ma.js', 'Db.js', 'Rnew.js']);
   assert.deepStrictEqual(land.parseArgs(['b', '--dry-run', '--allow-human-gate']), { branch: 'b', dryRun: true, checkOnly: false, allowHumanGate: true });

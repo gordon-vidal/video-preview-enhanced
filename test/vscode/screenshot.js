@@ -60,7 +60,7 @@ try {
   // Keep the editor resource out of the checkout and preserve its display name.
   const footage = path.join(dir, path.basename(file));
   fs.copyFileSync(file, footage);
-  py(desk, env, code, '--user-data-dir', prof, '--extensions-dir', ext, '--extensionDevelopmentPath', ROOT, '--new-window');
+  py(desk, env, code, '--user-data-dir', prof, '--extensions-dir', ext, '--extensionDevelopmentPath', ROOT, '--new-window', ...require('./hidden').quietArgs());
   sleep(12);
   py('--wait', desk, envCli, code, cli, '--user-data-dir', prof, '--extensions-dir', ext, '--reuse-window', footage);
   sleep(wait);

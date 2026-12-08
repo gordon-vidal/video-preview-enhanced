@@ -25,7 +25,7 @@ const { spawnSync } = require('child_process');
 const H = require('./hidden');
 const lib = require('./lib');
 const T = require('./timing');
-const { selectScenarios, collectResults, rerunTargets, unstartedScenarios } = require('./selection');
+const { selectScenarios, collectResults, committedQuarantine, rerunTargets, unstartedScenarios } = require('./selection');
 const { readHistory, rates, printReport } = require('../../tools/l3-flakes');
 const loadmon = require('../loadmon');
 const { BUDGETS, DEFAULT: DEFAULT_BUDGET } = require('./budgets');
@@ -292,6 +292,7 @@ async function main() {
   if (flag('--serve') && Number(opt('--parallel', process.env.VPE_PARALLEL || 1)) !== 1) {
     throw new Error('--serve requires one instance');
   }
+  committedQuarantine();
   const legacy = require('./scenario_list');
   const cases = !thin || flag('--release') ? loadCases() : {};
   const list = thin ? require('./thin-list').load(cases) : legacy;

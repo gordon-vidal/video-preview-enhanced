@@ -21,9 +21,16 @@ function expiredQuarantine(entries, now = new Date()) {
   return entries.filter((e) => e.expires < today);
 }
 
-function quarantineWarnings(entries, now) {
+function quarantineProblems(entries, now) {
   return expiredQuarantine(entries, now).map((e) =>
     `quarantine entry ${e.id} expired ${e.expires}: fix the check or renew the entry in test/vscode/quarantine.json`);
+}
+
+/** Throws when any entry is past its expiry: an expired quarantine must not keep hiding a failure. */
+function assertQuarantineCurrent(entries, now) {
+  const problems = quarantineProblems(entries, now);
+  if (problems.length) throw new Error(problems.join('\n'));
+  return entries;
 }
 
 /**
@@ -40,12 +47,9 @@ function tagQuarantined(results, entries) {
 }
 
 let committed;
-/** The committed list; warns once per process about entries past their expiry. */
+/** The committed list; throws when an entry has expired. */
 function committedQuarantine() {
-  if (!committed) {
-    committed = loadQuarantine();
-    for (const warning of quarantineWarnings(committed)) console.warn(`WARN ${warning}`);
-  }
+  if (!committed) committed = assertQuarantineCurrent(loadQuarantine());
   return committed;
 }
 
@@ -122,4 +126,4 @@ function unstartedScenarios(selected, completed) {
   return selected.filter((s) => !ran.has(s.name)).map((s) => s.name);
 }
 
-module.exports = { loadQuarantine, quarantineEntry, expiredQuarantine, quarantineWarnings, tagQuarantined, selectScenarios, collectResults, rerunTargets, unstartedScenarios };
+module.exports = { loadQuarantine, quarantineEntry, expiredQuarantine, quarantineProblems, assertQuarantineCurrent, committedQuarantine, tagQuarantined, selectScenarios, collectResults, rerunTargets, unstartedScenarios };
