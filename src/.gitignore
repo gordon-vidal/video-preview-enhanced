@@ -2,13 +2,16 @@
 /avi.js
 /back-lead.js
 /burst.js
+/clipmovie.js
 /cliprange.js
+/clipsource.js
 /comparepick.js
 /decide.js
 /exclusivewrite.js
 /ffmpeg-locator.js
 /ffmpeg-places.js
 /framelink.js
+/frameserver.js
 /fullscreen-controller.js
 /gpu-session-arbiter.js
 /host-context.js

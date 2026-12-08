@@ -1,7 +1,16 @@
-'use strict';
-const fs = require('fs/promises');
+import * as fs from 'node:fs/promises';
 
-function* boxes(buf, start = 0, end = buf.length) {
+/** A byte span of a movie header buffer; for a box, the span of its payload. */
+interface Span {
+  readonly start: number;
+  readonly end: number;
+}
+
+interface Box extends Span {
+  readonly type: string;
+}
+
+function* boxes(buf: Buffer, start = 0, end = buf.length): Generator<Box> {
   while (start + 8 <= end) {
     const size = buf.readUInt32BE(start);
     const type = buf.toString('ascii', start + 4, start + 8);
@@ -11,14 +20,14 @@ function* boxes(buf, start = 0, end = buf.length) {
   }
 }
 
-function child(buf, parent, type) {
+function child(buf: Buffer, parent: Span, type: string): Box | undefined {
   return [...boxes(buf, parent.start, parent.end)].find((box) => box.type === type);
 }
 
-function keepFirstVideoSync(buf, track) {
+function keepFirstVideoSync(buf: Buffer, track: Box): void {
   const media = child(buf, track, 'mdia');
   const handler = media && child(buf, media, 'hdlr');
-  if (!handler || buf.toString('ascii', handler.start + 8, handler.start + 12) !== 'vide') return;
+  if (!media || !handler || buf.toString('ascii', handler.start + 8, handler.start + 12) !== 'vide') return;
   const info = child(buf, media, 'minf');
   const table = info && child(buf, info, 'stbl');
   const sync = table && child(buf, table, 'stss');
@@ -30,15 +39,16 @@ function keepFirstVideoSync(buf, track) {
   if (count > 1) buf.writeUInt32BE(1, sync.start + 4);
 }
 
-function shortenMovie(buf, duration, singleVideoSync) {
+function shortenMovie(buf: Buffer, duration: number, singleVideoSync: boolean): void {
   const movie = child(buf, { start: 0, end: buf.length }, 'mvhd');
   if (!movie) throw new Error('Missing movie header');
   const mv64 = buf[movie.start] === 1;
   const scaleAt = movie.start + (mv64 ? 20 : 12);
   const limit = Math.round(duration * buf.readUInt32BE(scaleAt));
   if (limit < 1) throw new Error('Invalid clip duration');
-  const read = (at, wide) => wide ? Number(buf.readBigUInt64BE(at)) : buf.readUInt32BE(at);
-  const write = (at, wide, value) => wide ? buf.writeBigUInt64BE(BigInt(value), at) : buf.writeUInt32BE(value, at);
+  const read = (at: number, wide: boolean): number => wide ? Number(buf.readBigUInt64BE(at)) : buf.readUInt32BE(at);
+  const write = (at: number, wide: boolean, value: number): number =>
+    wide ? buf.writeBigUInt64BE(BigInt(value), at) : buf.writeUInt32BE(value, at);
   let longest = 0;
   for (const track of boxes(buf)) {
     if (track.type !== 'trak') continue;
@@ -71,7 +81,8 @@ function shortenMovie(buf, duration, singleVideoSync) {
   write(scaleAt + 4, mv64, longest);
 }
 
-async function trimMovie(file, duration, singleVideoSync = false) {
+/** Cuts the movie (`moov`) of an MP4/MOV file in place to `duration` seconds through its edit lists. */
+export async function trimMovie(file: string, duration: number, singleVideoSync = false): Promise<void> {
   const fd = await fs.open(file, 'r+');
   try {
     const size = (await fd.stat()).size;
@@ -97,5 +108,3 @@ async function trimMovie(file, duration, singleVideoSync = false) {
     await fd.close();
   }
 }
-
-module.exports = { trimMovie };
