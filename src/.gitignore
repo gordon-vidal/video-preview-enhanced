@@ -26,6 +26,7 @@
 /host-wire.js
 /hwaccel.js
 /link-sim.js
+/localff.js
 /login-shell.js
 /machine-id.js
 /nativepts.js
@@ -39,11 +40,13 @@
 /proxy.js
 /rangecmd.js
 /read-block.js
+/remoteff.js
 /remoteopus.js
 /rotation.js
 /sequence.js
 /settings.js
 /setup-list.js
+/setup.js
 /sidecars.js
 /stream-adapt.js
 /stream-buffer.js
@@ -52,6 +55,7 @@
 /tool-stamp.js
 /transcode_args.js
 /transcode_policy.js
+/transcode_probe.js
 /unified-html.js
 /unified-session.js
 /unified-sources.js
