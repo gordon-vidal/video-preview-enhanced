@@ -76,6 +76,7 @@ module.exports = [
       'media/session/**/*.ts',
       'media/wire/**/*.ts',
       'media/ui/**/*.ts',
+      'test/vitest/**/*.ts',
     ],
     languageOptions: {
       parser: tseslint.parser,
@@ -88,6 +89,7 @@ module.exports = [
           './config/tsconfig.playback.json',
           './config/tsconfig.session.json',
           './config/tsconfig.ui.json',
+          './config/tsconfig.vitest.json',
         ],
         tsconfigRootDir: __dirname,
       },
@@ -115,7 +117,11 @@ module.exports = [
   },
   {
     files: ['src/ts/process-runner.ts', 'test/**'],
-    rules: { 'no-restricted-imports': 'off', 'no-restricted-syntax': ['error', DISPATCH_LOOKUP] },
+    rules: {
+      'no-restricted-imports': 'off',
+      'no-restricted-syntax': ['error', DISPATCH_LOOKUP],
+      'vpe/no-unscoped-lifecycle': 'off',
+    },
   },
   {
     // Legacy baseline: raw timers and listeners reviewed as owned by a dispose/clear path the rule cannot see.

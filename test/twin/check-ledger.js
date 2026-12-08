@@ -90,11 +90,22 @@ function namesOf(value, src) {
   return literals(expr);
 }
 
-/** Every named interactive control in ui/src/features/*.svelte: [{ name, file }]. Unnamed or data-driven ones are skipped. */
+function svelteFiles(dir = FEATURES) {
+  const out = [];
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, e.name);
+    if (e.isDirectory()) out.push(...svelteFiles(full));
+    else if (e.name.endsWith('.svelte')) out.push(full);
+  }
+  return out;
+}
+
+/** Every named interactive control in ui/src/features (recursive): [{ name, file }]. Unnamed or data-driven ones are skipped. */
 function scanControls() {
   const found = [];
-  for (const file of fs.readdirSync(FEATURES).filter((f) => f.endsWith('.svelte')).sort()) {
-    const src = fs.readFileSync(path.join(FEATURES, file), 'utf8');
+  for (const full of svelteFiles().sort()) {
+    const file = path.relative(FEATURES, full).split(path.sep).join('/');
+    const src = fs.readFileSync(full, 'utf8');
     for (const o of openings(src)) {
       // A control primitive, or any element a user can tab to (a custom slider, a splitter, a list).
       if (!CONTROL_TAGS.has(o.tag) && !/(?:^|\s)tabindex="0"/.test(o.attrs)) continue;
