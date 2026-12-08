@@ -3,7 +3,7 @@
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const {
-  loadQuarantine, quarantineEntry, expiredQuarantine, quarantineWarnings, tagQuarantined, collectResults,
+  loadQuarantine, quarantineEntry, expiredQuarantine, quarantineProblems, assertQuarantineCurrent, tagQuarantined, collectResults,
 } = require('../vscode/selection');
 
 const entries = [
@@ -20,7 +20,9 @@ const now = new Date('2026-12-07T10:00:00Z');
 assert.deepEqual(expiredQuarantine(entries, now).map((e) => e.id), ['c/d']);
 assert.deepEqual(expiredQuarantine(entries, new Date('2026-12-21T23:00:00Z')).map((e) => e.id), ['c/d'], 'the expiry day itself still counts');
 assert.deepEqual(expiredQuarantine(entries, new Date('2026-12-22T00:00:00Z')).map((e) => e.id), ['a/b/flaky', 'c/d']);
-assert.match(quarantineWarnings(entries, now)[0], /c\/d expired 2026-11-15/);
+assert.match(quarantineProblems(entries, now)[0], /c\/d expired 2026-11-15/);
+assert.throws(() => assertQuarantineCurrent(entries, now), /c\/d expired 2026-11-15/, 'an expired entry fails the run');
+assert.equal(assertQuarantineCurrent(entries.slice(0, 1), now).length, 1, 'current entries pass through');
 
 const tagged = tagQuarantined([
   { name: 'a/b/flaky', ok: false, problems: ['x'] },
