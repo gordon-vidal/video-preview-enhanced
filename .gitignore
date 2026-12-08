@@ -48,3 +48,7 @@ build/libav/dist_*/
 # local-only review.cmd media/defaults (docs/REVIEW.md)
 /review.local.json
 
+
+# README image generator: downloaded film, encoded clips, frames and previews
+tools/hero-gif/.cache/
+tools/hero-gif/out/
