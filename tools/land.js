@@ -75,6 +75,8 @@ function ceilingLoosening(before, after) {
   if (before === undefined || after === undefined) return ['(no before/after: treated as loosened)'];
   let a; let b;
   try { a = JSON.parse(before); b = JSON.parse(after); } catch { return ['(unparseable ceilings)']; }
+  const plain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+  if (!plain(a) || !plain(b)) return ['(unparseable ceilings)'];
   const out = [];
   for (const [file, ceiling] of Object.entries(b)) {
     if (!(file in a)) out.push(`${file}: new ceiling ${ceiling}`);
@@ -108,9 +110,10 @@ function classifyDiff(files, diffStat, policy) {
       const fields = packageGateFields(f, hg.packageJsonFields || ['version', 'dependencies']);
       if (fields.length) gates.push({ rule: 'package-json', path: p, detail: `changes ${fields.join(', ')}` });
     }
-    if (matchesAny(p, hg.ceilingFiles)) {
-      const loosened = ceilingLoosening(f.before, f.after);
-      if (loosened.length) gates.push({ rule: 'loc-ceiling', path: p, detail: `LOC ceiling loosened (split the file instead): ${loosened.join('; ')}` });
+    const ceilingPath = paths.find((q) => matchesAny(q, hg.ceilingFiles));
+    if (ceilingPath) {
+      const loosened = f.status === 'D' ? ['(ceiling file deleted)'] : ceilingPath !== p ? [`(ceiling file renamed to ${p})`] : ceilingLoosening(f.before, f.after);
+      if (loosened.length) gates.push({ rule: 'loc-ceiling', path: ceilingPath, detail: `LOC ceiling loosened (split the file instead): ${loosened.join('; ')}` });
     }
     for (const rule of hg.contentRules || []) {
       const rulePaths = rule.paths || (rule.path ? [rule.path] : []);
@@ -151,7 +154,11 @@ function classifyDiff(files, diffStat, policy) {
   return { tier, gates, tamper, holdout };
 }
 
-const T3_MERGE_SUBJECT = /^Merge\b.*\bt3\//;
+const TIER_RANK = { auto: 0, autoVisual: 1, humanGate: 2 };
+/** @param {string} tier @returns {number} higher is stricter; an unknown tier ranks strictest */
+const tierRank = (tier) => (tier in TIER_RANK ? TIER_RANK[tier] : 3);
+
+const T3_MERGE_SUBJECT =/^Merge\b.*\bt3\//i;
 
 /**
  * Commits that must never reach main: merge commits, and any commit whose subject is a merge naming a t3/ branch
@@ -255,6 +262,21 @@ function gatherDiff(root, base, branch, policy) {
     }
   }
   return { files, diffStat };
+}
+
+/**
+ * Re-classify what the rebase produced. A merge commit on the branch can hide edits that only reappear once the rebase
+ * replays its commits (conflict resolution, an evil merge), so the classification of the branch tip is not enough.
+ * @param {string} dir worktree at the rebased HEAD @param {object} policy @param {{tier: string}} before the pre-rebase classification
+ * @param {{allowHumanGate?: boolean, holdoutReason?: string}} o @returns {string[]} why the rebased result may not land (empty = same or looser)
+ */
+function postRebaseDrift(dir, policy, before, o) {
+  const landed = gatherDiff(dir, 'origin/main', 'HEAD', policy);
+  const after = classifyDiff(landed.files, landed.diffStat, policy);
+  const out = refusals(after, o, policy);
+  if (tierRank(after.tier) > tierRank(before.tier)) out.push(`tier ${before.tier} -> ${after.tier}`);
+  if (out.length) for (const g of after.gates) out.push(`${g.path}: ${g.detail}`);
+  return out;
 }
 
 const LOCK_GRACE_MS = 60000;
@@ -378,7 +400,9 @@ function main(argv) {
   try { policy = JSON.parse(policyText.ok ? policyText.out : fs.readFileSync(path.join(ROOT, 'policy', 'autonomy.json'), 'utf8')); } catch (e) { console.error(`land: cannot read the policy: ${e.message}`); return 2; }
 
   // Rebasing flattens merges, so branch-side merge commits are fine; a non-merge commit that carries a t3/ merge message is not.
-  const unclean = historyViolations(parseCommitLog(git(root, 'log', '--no-merges', '--format=%H%x09%P%x09%s', `origin/main..${pinned}`).out));
+  const branchLog = git(root, 'log', '--no-merges', '--format=%H%x09%P%x09%s', `origin/main..${pinned}`);
+  if (!branchLog.ok) { console.error(`land: git log failed: ${branchLog.err}`); return 2; }
+  const unclean = historyViolations(parseCommitLog(branchLog.out));
   if (unclean.length) { for (const u of unclean) console.error(`land: ${u}`); return 2; }
 
   const { files, diffStat } = gatherDiff(root, 'origin/main', pinned, policy);
@@ -410,7 +434,11 @@ function main(argv) {
     wtMade = true;
     const rb = git(tmp, 'rebase', 'origin/main');
     if (!rb.ok) { git(tmp, 'rebase', '--abort'); throw new Error(`rebase onto origin/main failed (conflicts?): ${rb.err.split(/\r?\n/)[0]}`); }
-    const landing = historyViolations(parseCommitLog(git(tmp, 'log', '--format=%H%x09%P%x09%s', 'origin/main..HEAD').out));
+    const drift = postRebaseDrift(tmp, policy, cls, o);
+    if (drift.length) throw new Error(`the rebased result differs from what was classified: ${drift.join('; ')}`);
+    const landingLog = git(tmp, 'log', '--format=%H%x09%P%x09%s', 'origin/main..HEAD');
+    if (!landingLog.ok) throw new Error(`git log failed: ${landingLog.err}`);
+    const landing = historyViolations(parseCommitLog(landingLog.out));
     if (landing.length) throw new Error(`history is not clean linear: ${landing.join('; ')}`);
     const vg = visualGate(cls.tier);
     if (vg.requireTwin && !fs.existsSync(path.join(tmp, 'test', 'twin', 'run.js'))) throw new Error('visual gate: test/twin/run.js is missing, so a visual change cannot be verified');
@@ -457,4 +485,4 @@ function main(argv) {
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { acquireLock, ceilingLoosening, classifyDiff, historyViolations, parseCommitLog, describeGates, globToRegExp, ledgerWeakening, parseNameStatus, parseNumstat, parseArgs, refusals, syncBranchRef, visualGate };
+module.exports = { acquireLock, gatherDiff, postRebaseDrift, tierRank, ceilingLoosening, classifyDiff, historyViolations, parseCommitLog, describeGates, globToRegExp, ledgerWeakening, parseNameStatus, parseNumstat, parseArgs, refusals, syncBranchRef, visualGate };

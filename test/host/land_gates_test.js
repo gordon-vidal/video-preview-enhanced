@@ -4,6 +4,8 @@
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
+const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 const land = require('../../tools/land');
 
@@ -75,14 +77,75 @@ assert.equal(ceil(base, { ...base, 'ui/src/Stage.svelte': 40 }).tier, 'auto', 'l
 assert.equal(ceil(base, base).tier, 'auto');
 assert.equal(cls(f(ceilingFile)).tier, 'humanGate', 'no before/after: fail closed');
 assert.deepEqual(land.ceilingLoosening(ceilings(base), '{'), ['(unparseable ceilings)']);
-for (const p of ['test/host/loc_ratchet_test.js', 'tools/check-loc-ratchet.js']) {
+for (const p of ['test/host/loc_ratchet_test.js', 'tools/check-loc-ratchet.js', 'tools/verify-fast.js', 'test/host/verify_fast_test.js', 'tools/premerge.js']) {
   assert.equal(cls(f(p)).tier, 'humanGate', `${p} is human-gated`);
   assert.match(land.refusals(cls(f(p)), {}, policy).join(), /--allow-human-gate/, `${p} is refused until the maintainer approves`);
+}
+
+// a ceiling file renamed away, or holding something other than an object, is loosened
+const moved = cls(f('tools/old-ratchet.json', 'R', { from: ceilingFile, before: ceilings(base), after: ceilings(base) }));
+assert.equal(moved.tier, 'humanGate', 'renaming the ceiling file away is gated');
+assert.equal(moved.gates.find((g) => g.rule === 'loc-ceiling').path, ceilingFile);
+assert.equal(cls(f(ceilingFile, 'D')).tier, 'humanGate', 'deleting the ceiling file is gated');
+for (const odd of ['null', '[]', '3', '"x"']) {
+  assert.deepEqual(land.ceilingLoosening(odd, ceilings(base)), ['(unparseable ceilings)'], `before=${odd}`);
+  assert.deepEqual(land.ceilingLoosening(ceilings(base), odd), ['(unparseable ceilings)'], `after=${odd}`);
+}
+assert.equal(ceil(base, null).tier, 'humanGate', 'a null ceiling file fails closed instead of crashing');
+
+// the package.json scripts that wire verify:fast and the ratchet need the maintainer; other script edits do not
+const pkg = (...lines) => cls(f('package.json', 'M', { before: '{"scripts":{}}', after: '{"scripts":{}}', patch: lines.join('\n') }));
+assert.equal(pkg('-    "verify:fast": "node tools/verify-fast.js",', '+    "verify:fast": "echo skipped",').tier, 'humanGate');
+assert.equal(pkg('+    "check-loc-ratchet": "node tools/check-loc-ratchet.js --update",').tier, 'humanGate');
+assert.equal(pkg('+    "lint:extra": "node tools/extra.js",').tier, 'auto', 'ordinary script updates stay automatic');
+
+// post-rebase re-classification: a merge commit that reverts a ceiling raise hides it from the branch-tip diff, but the
+// rebase replays the raising commit, so land must look at the rebased result too
+const gitIn = (cwd, ...args) => {
+  const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=you@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' });
+  assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
+  return r.stdout.trim();
+};
+const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'land-gates-'));
+try {
+  const repo = path.join(sandbox, 'repo');
+  fs.mkdirSync(path.join(repo, 'tools'), { recursive: true });
+  gitIn(repo, 'init', '-q', '-b', 'main');
+  const write = (dir, file, text) => fs.writeFileSync(path.join(dir, file), text);
+  write(repo, 'tools/loc-ratchet.json', ceilings({ 'a.js': 100 }));
+  gitIn(repo, 'add', '-A');
+  gitIn(repo, 'commit', '-q', '-m', 'base');
+  gitIn(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  gitIn(repo, 'checkout', '-q', '-b', 'side');
+  write(repo, 'other.txt', 'side');
+  gitIn(repo, 'add', '-A');
+  gitIn(repo, 'commit', '-q', '-m', 'side work');
+  gitIn(repo, 'checkout', '-q', '-b', 'feature', 'main');
+  write(repo, 'tools/loc-ratchet.json', ceilings({ 'a.js': 200 }));
+  gitIn(repo, 'commit', '-q', '-am', 'raise the ceiling');
+  gitIn(repo, 'merge', '-q', '--no-ff', '--no-commit', 'side');
+  write(repo, 'tools/loc-ratchet.json', ceilings({ 'a.js': 100 }));
+  gitIn(repo, 'commit', '-q', '-am', 'merge side');
+  const tip = gitIn(repo, 'rev-parse', 'HEAD');
+  const tipDiff = land.gatherDiff(repo, 'origin/main', tip, policy);
+  const pre = land.classifyDiff(tipDiff.files, tipDiff.diffStat, policy);
+  assert.equal(pre.tier, 'auto', 'the branch tip shows no ceiling change, so the pre-rebase classification is auto');
+  const wt = path.join(sandbox, 'wt');
+  gitIn(repo, 'worktree', 'add', '-q', '-b', 'land-tmp', wt, tip);
+  gitIn(wt, 'rebase', 'origin/main');
+  const drift = land.postRebaseDrift(wt, policy, pre, {});
+  assert.ok(drift.some((d) => /tier auto -> humanGate/.test(d)), drift.join('\n'));
+  assert.ok(drift.some((d) => /ceiling raised 100 -> 200/.test(d)), drift.join('\n'));
+  assert.deepEqual(land.postRebaseDrift(wt, policy, { tier: 'humanGate' }, { allowHumanGate: true }), [], 'an approved human-gated landing is not drift');
+  assert.ok(land.postRebaseDrift(wt, policy, { tier: 'humanGate' }, {}).some((d) => /--allow-human-gate/.test(d)), 'still refused without the approval');
+} finally {
+  fs.rmSync(sandbox, { recursive: true, force: true });
 }
 
 // clean linear history: no merge commits and no t3/ merge messages reach main
 const commit = (sha, subject, parents = ['p']) => ({ sha: sha.padEnd(40, '0'), parents, subject });
 assert.deepEqual(land.historyViolations([commit('a1', 'fix(audio): heard record on drain'), commit('a2', 'Merge remote notes into docs')]), [], 'ordinary commits pass');
+assert.equal(land.historyViolations([commit('b0', "MERGE BRANCH 'T3/Shouting'")]).length, 1, 'the t3/ merge message check ignores case');
 assert.equal(land.historyViolations([commit('b1', "Merge branch 't3/harden-land-guards'")]).length, 1);
 assert.equal(land.historyViolations([commit('b2', "Merge commit '1789214b' into t3/fix-audio-review-findings")]).length, 1);
 assert.match(land.historyViolations([commit('b3', 'Merge main into feature', ['p', 'q'])])[0], /merge commit/, 'any real merge commit is refused');

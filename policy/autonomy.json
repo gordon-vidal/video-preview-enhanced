@@ -7,13 +7,18 @@
       "tools/land.js",
       "test/host/loc_ratchet_test.js",
       "tools/check-loc-ratchet.js",
+      "tools/verify-fast.js",
+      "test/host/verify_fast_test.js",
+      "tools/premerge.js",
       "test/vscode/journeys/**",
       "test/twin/specs/**",
       "test/twin/parity-ledger.json"
     ],
     "packageJsonFields": ["version", "dependencies", "devDependencies", "peerDependencies", "optionalDependencies", "overrides"],
     "ceilingFiles": ["tools/loc-ratchet.json"],
-    "contentRules": []
+    "contentRules": [
+      { "id": "verify-fast-wiring", "paths": ["package.json"], "changedLinePattern": "verify:fast|loc-ratchet", "reason": "package.json scripts wire verify:fast and the LOC ratchet; changing them could drop the ratchet from the gate" }
+    ]
   },
   "protectedTests": ["test/vscode/journeys/**", "test/twin/specs/**", "test/twin/parity-ledger.json"],
   "autoVisual": ["ui/src/**", "media/*.css"]
