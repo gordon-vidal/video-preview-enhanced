@@ -5,7 +5,6 @@ src/exact_frame.js
 src/extension.js
 src/ffmpeg.js
 src/folder-rail.js
-src/hardware.js
 src/localff.js
 src/native.js
 src/probe.js

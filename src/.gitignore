@@ -18,6 +18,7 @@
 /frameserver.js
 /fullscreen-controller.js
 /gpu-session-arbiter.js
+/hardware.js
 /host-context.js
 /host-wire.js
 /hwaccel.js

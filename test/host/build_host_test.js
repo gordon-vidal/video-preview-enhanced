@@ -1,8 +1,9 @@
 'use strict';
 // node test/run.js unit --grep build_host: tools/build-host.js bundles the host into dist/extension.js from the
 // src/ts sources, writes a git-ignored per-module copy of each src/ts module to src/ (listed in src/.gitignore),
-// removes copies that lost their source, and leaves hand-written ones alone. Then the real dist/extension.js over the
-// mock vscode: it activates, opens a video whose page boots, and deactivates.
+// removes copies that lost their source, and leaves hand-written ones alone; a copy's exports stay live bindings that
+// strict-mode test stubs can replace. Then the real dist/extension.js over the mock vscode: it activates, opens a
+// video whose page boots, and deactivates.
 const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
@@ -79,6 +80,33 @@ async function main() {
   assert.strictEqual(fresh('src/notices/spec.js').kind, 'tip 42 hand-written');
   assert.strictEqual(text('src/.gitignore').split('\n').slice(1).join('\n'), '/notices/spec.js\n/runner.js\n');
   assert.deepStrictEqual(await buildHost(root, { check: true }), []);
+
+  write('src/ts/live.ts', 'export let port = 0;\nexport function start(): void { port = 8080; }\n'
+    + 'export function stop(): void { port = 0; }\nexport async function detect(): Promise<string> { return \'real\'; }\n');
+  write('src/ts/caller.ts', "import { detect, port } from './live';\nexport const ask = (): Promise<string> => detect();\n"
+    + 'export const seen = (): number => port;\n');
+  assert.deepStrictEqual(await buildHost(root), []);
+  const live = fresh('src/live.js');
+  const caller = require(file('src/caller.js'));
+  assert.strictEqual(live.port, 0);
+  live.start();
+  assert.deepStrictEqual([live.port, caller.seen()], [8080, 8080], 'a copy\'s exports stay live bindings');
+  live.stop();
+  assert.strictEqual(live.port, 0);
+  const real = live.detect;
+  live.detect = async () => 'stub';
+  assert.strictEqual(await caller.ask(), 'stub', 'a strict-mode stub of a copy\'s export reaches the copies that import it');
+  assert.strictEqual(await live.detect(), 'stub');
+  live.detect = real;
+  assert.strictEqual(await caller.ask(), 'real', 'putting the original back restores it');
+  live.port = 1;
+  assert.strictEqual(live.port, 1);
+  live.port = 0;
+  live.start();
+  assert.strictEqual(live.port, 8080, 'restoring the live value resumes the live binding');
+  assert.strictEqual(live.__esModule, true);
+  assert.deepStrictEqual(Object.keys(live).sort(), ['detect', 'port', 'start', 'stop']);
+  assert.ok(!text('dist/extension.js').includes('__vpeStubbable'), 'the shipped bundle keeps esbuild\'s getter-only exports');
 }
 
 /** mock_vscode's load() with the built bundle in place of src/extension.js. */
