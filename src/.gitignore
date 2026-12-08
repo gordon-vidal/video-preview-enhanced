@@ -4,12 +4,14 @@
 /avi.js
 /back-lead.js
 /burst.js
+/clipexport.js
 /clipmovie.js
 /cliprange.js
 /clipsource.js
 /comparepick.js
 /debug-cmd.js
 /decide.js
+/exact_frame.js
 /exclusivewrite.js
 /ffmpeg-locator.js
 /ffmpeg-places.js
@@ -51,3 +53,4 @@
 /unified-session.js
 /vscode-workbench.js
 /walkthrough.js
+/warm-decoder.js

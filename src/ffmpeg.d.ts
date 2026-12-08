@@ -6,13 +6,17 @@ export interface UrlInput {
 
 export type FfmpegInput = string | UrlInput;
 
-export function inputArgs(input: FfmpegInput): string[];
-
-/** A finished command: `code` -1 when it could not start or was aborted, null when it timed out or overflowed. */
+/** code: null when killed, -1 when it did not start or was aborted. */
 export interface RunOutput {
   readonly code: number | null;
   readonly stdout: string;
   readonly stderr: string;
 }
 
+export function inputArgs(input: FfmpegInput): string[];
+
 export function run(cmd: string, args: readonly string[], timeoutMs?: number, signal?: AbortSignal): Promise<RunOutput>;
+
+export function isPlaylistFile(file: string): Promise<boolean>;
+
+export function lowerPriority<P extends { readonly pid?: number | undefined } | null | undefined>(proc: P): P;
