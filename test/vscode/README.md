@@ -20,6 +20,8 @@ node test/vscode/get_code.js                        # once: a pinned portable VS
 
 - **Portable VS Code:** with `test/vscode/.code/<PINNED>` present it is used, not the user's install (whose
   background updater makes new instances stall). `VPE_CODE=<Code.exe>` picks another one.
+- **Silent:** every test window starts with Chromium's `--mute-audio` (the AudioContext clock still runs);
+  `VPE_AUDIBLE=1` lets it play sound.
 - Windows only. Needs Python 3 on PATH (standard library only), ffmpeg on PATH (reference frames, test clips,
   and the native-ffmpeg scenarios), no admin rights. Nothing appears on the screen.
 - The layer 3 and 4 commands above acquire the same `%TEMP%\vpe-vscode-lock` directory across worktrees.

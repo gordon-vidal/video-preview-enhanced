@@ -23,6 +23,11 @@ const STRIP = ['ELECTRON_RUN_AS_NODE', 'VSCODE_PID', 'VSCODE_IPC_HOOK', 'VSCODE_
   'VSCODE_HANDLES_UNCAUGHT_ERRORS', 'VSCODE_CODE_CACHE_PATH', 'VSCODE_ESM_ENTRYPOINT', 'VSCODE_DEV', 'VSCODE_CRASH_REPORTER_PROCESS_TYPE',
   'VSCODE_L10N_BUNDLE_LOCATION', 'VSCODE_INJECTION', 'VSCODE_GIT_IPC_HANDLE', 'VSCODE_GIT_ASKPASS_NODE', 'VSCODE_GIT_ASKPASS_MAIN'];
 
+/** Chromium switches every test window gets: silent unless VPE_AUDIBLE=1 (the AudioContext clock still runs muted). */
+function quietArgs(env = process.env) {
+  return env.VPE_AUDIBLE === '1' ? [] : ['--mute-audio'];
+}
+
 function findCode() {
   // The pinned portable build (node test/vscode/get_code.js) first: the user's install can be
   // blocked by its updater and changes version. --installed skips it.
@@ -133,7 +138,7 @@ class HiddenCode {
   /** Launches Code.exe on the hidden desktop; extra args (e.g. a file) go on its command line. */
   async start(extra = [], timeout = 60000) {
     const args = [...this.profileArgs(), '--skip-welcome', '--skip-release-notes',
-      '--disable-workspace-trust', '--disable-telemetry', '--new-window'];
+      '--disable-workspace-trust', '--disable-telemetry', '--new-window', ...quietArgs()];
     if (this.trustedInput) args.push('--remote-debugging-port=0');
     if (this.devPath) args.push(`--extensionDevelopmentPath=${ROOT}`);
     args.push(this.work, ...extra);
@@ -293,4 +298,4 @@ function updaterRunning() {
 }
 
 
-module.exports = { HiddenCode, findCode, findFfmpeg, noFfmpegEnv, saveGpuLogs, updaterRunning, openClip, closeClip, NO_WEBGL, STRIP, ROOT, MEDIA, OUT, sleep, fwd };
+module.exports = { HiddenCode, quietArgs, findCode, findFfmpeg, noFfmpegEnv, saveGpuLogs, updaterRunning, openClip, closeClip, NO_WEBGL, STRIP, ROOT, MEDIA, OUT, sleep, fwd };
