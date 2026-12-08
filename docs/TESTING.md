@@ -33,7 +33,7 @@ Four layers, each with one job. Lower layers carry the detail; real VS Code prov
 | You changed | Also run |
 |---|---|
 | Stepping, seeking, the decoder pool, end of file (`media/engine.js` seek paths, `media/pool.js`) | `seeking`, `playback` |
-| Native ffmpeg transport or frame sizes (`src/native.js`, `src/frameserver.js`, `sizeFramesToView`) | `native`, `picture-size-native` |
+| Native ffmpeg transport or frame sizes (`src/ts/decode/native/`, `src/ts/frameserver.ts`, `sizeFramesToView`) | `native`, `picture-size-native` |
 | Running commands (`run()` in `src/ffmpeg.js`, `src/ts/process-runner.ts`) | `native`, `clip-export` |
 | Finding ffmpeg (`src/ts/ffmpeg-locator.ts`, `src/ts/ffmpeg-places.ts`, `src/ts/host-context.ts`) | `onboarding`, `remote-stream` |
 | The host's notifications (`src/ts/notices/`: the "No ffmpeg found" prompt, the GPU test offer, the NVENC driver notice) and the setup list (`src/ts/setup-list.ts`) | `onboarding`, thin `vscode-platform/first-open-popup` |

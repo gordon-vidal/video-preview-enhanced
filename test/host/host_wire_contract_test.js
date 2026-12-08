@@ -71,7 +71,7 @@ test('fixture: forwarders, conditionals, casts and named literals resolve; the n
         "post(ok ? { type: 'status' } : { type: 'error' });",
         'for (const x of queue) post(x);',
       ].join('\n'), 'src/ts/unified-session.ts'),
-      ...src("this.post({ type: 'seeked' }); this.postRaw({ type: 'ndv' });", 'src/native.js'),
+      ...src("this.post({ type: 'seeked' }); this.postRaw({ type: 'ndv' });", 'src/ts/decode/native/native-decoder.ts'),
     ],
     owners: { root: ['sessionState'], platform: ['status', 'error'], engine: ['ndv'] },
     contract: ['sessionState', 'status', 'error', 'ndv'],
@@ -113,12 +113,12 @@ test('srcSources: every logical source once at any depth, never a generated copy
 
 test('fixture: stale allowlist entries fail', () => {
   const problems = run({
-    sources: [...src("post({ type: 'toast' });", 'src/extension.js'), ...src("this.postRaw({ type: 'toast' });", 'src/native.js')],
+    sources: [...src("post({ type: 'toast' });", 'src/extension.js'), ...src("this.postRaw({ type: 'toast' });", 'src/ts/decode/native/native-decoder.ts')],
     owners: { session: ['toast'] }, contract: ['toast'],
   });
   assert.deepEqual(problems, [
     'stale DYNAMIC entry: src/extension.js posts { type: id } 0 times, listed 1',
-    'stale ND_CHANNEL entry: src/native.js has no this.post(...) call',
+    'stale ND_CHANNEL entry: src/ts/decode/native/native-decoder.ts has no this.post(...) call',
   ]);
   const notFromSrc = checkHostWire({ sources: src("post({ type: 'toast' });"), owners: { session: ['toast'], root: ['open'] },
     contract: ['toast', 'open'], readFile: () => "send({ type: 'other' });" }).problems;

@@ -20,7 +20,7 @@ const MACHINERY = ['test/vscode/scenarios.js', 'test/vscode/scenario_list.js', '
 // A test (test/host/scenario_map_test.js) checks every scenario named here exists and the doc still names it.
 const DEPENDENCIES = [
   { when: ['media/engine.js', 'media/codec-utils.js', 'media/decoder-boot.js', 'media/platform', 'media/engine', 'media/gl-renderer.js', 'media/pool.js'], why: 'stepping, seeking, decoder pool, end of file', run: ['seeking', 'playback'] },
-  { when: ['src/native.js', 'src/ts/frameserver.ts'], why: 'native ffmpeg transport and frame sizes', run: ['native', 'picture-size-native'] },
+  { when: ['src/ts/native.ts', 'src/ts/decode/native/', 'src/ts/frameserver.ts'], why: 'native ffmpeg transport and frame sizes', run: ['native', 'picture-size-native'] },
   { when: ['src/ts/ffmpeg.ts', 'src/ts/ffmpeg', 'src/ts/probe.ts', 'src/ts/process-runner.ts'], why: 'running commands', run: ['native', 'clip-export'] },
   { when: ['src/ts/ffmpeg-locator.ts', 'src/ts/ffmpeg-places.ts', 'src/ts/host-context.ts'], why: 'finding ffmpeg', run: ['onboarding', 'remote-stream'] },
   { when: ['src/ts/notices/ffmpeg-prompt.ts', 'src/ts/setup-list.ts'], why: 'the "No ffmpeg found" prompt and the setup list', run: ['onboarding'] },

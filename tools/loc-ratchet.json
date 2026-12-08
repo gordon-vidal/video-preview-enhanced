@@ -2,7 +2,6 @@
   "media/engine.js": 2684,
   "src/stream.js": 1680,
   "src/extension.js": 2070,
-  "src/native.js": 731,
   "media/page/UnifiedPage.ts": 502,
   "media/page/SveltePageView.ts": 806,
   "media/playback/player.ts": 450,

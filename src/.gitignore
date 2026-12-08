@@ -11,6 +11,16 @@
 /comparepick.js
 /debug-cmd.js
 /decide.js
+/decode/contracts.js
+/decode/native/audio-pump.js
+/decode/native/frame-assembler.js
+/decode/native/frame-sender.js
+/decode/native/native-args.js
+/decode/native/native-decoder.js
+/decode/native/native-exit.js
+/decode/native/native-link.js
+/decode/native/native-run.js
+/decode/native/native-size.js
 /exact_frame.js
 /exclusivewrite.js
 /ffmpeg-locator.js
@@ -40,6 +50,7 @@
 /localff.js
 /login-shell.js
 /machine-id.js
+/native.js
 /nativepts.js
 /notices/coordinator.js
 /notices/driver-notice.js
@@ -47,6 +58,7 @@
 /notices/gpu-test-offer.js
 /open-video.js
 /page-assets.js
+/platform/clock.js
 /platform/process/media-process-host.js
 /probe.js
 /process-runner.js

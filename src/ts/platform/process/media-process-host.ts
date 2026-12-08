@@ -40,6 +40,7 @@ export interface MediaProcess {
   readonly stderr: Readable | null;
   readonly stdio: readonly (Readable | Writable | null | undefined)[];
   readonly exitCode: number | null;
+  readonly signalCode?: NodeJS.Signals | null | undefined;
   readonly killed: boolean;
   /** `Date.now()` right after spawn. */
   readonly startedAt: number;
@@ -78,3 +79,11 @@ export class NodeMediaProcessHost implements MediaProcessHost {
 }
 
 export const nodeMediaProcessHost: MediaProcessHost = new NodeMediaProcessHost();
+
+/**
+ * A host bound to `child_process.spawn` as it is at this call: legacy host tests swap `spawn` around a module's
+ * first require and expect that module to keep the one it saw.
+ */
+export function boundMediaProcessHost(): MediaProcessHost {
+  return new NodeMediaProcessHost(nodeSpawn);
+}

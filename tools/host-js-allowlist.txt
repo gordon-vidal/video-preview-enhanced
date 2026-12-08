@@ -1,6 +1,5 @@
 # Hand-written host JavaScript from before ADR 0005. New host code is strict TypeScript in src/ts/.
 # Delete a line when its file is ported (tools/check-host-js.js).
 src/extension.js
-src/native.js
 src/stream.js
 src/unified-viewer.js

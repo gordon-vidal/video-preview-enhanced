@@ -17,7 +17,7 @@ const ENGINE_CORE = [
 ];
 const ENGINE = [...ENGINE_CORE, 'media/decoder-worker.js', 'media/pool.js', 'media/libav-vpe', 'media/membudget.js', 'media/timestretch.js', 'media/hdr.js'];
 const HOST = ['src/extension.js', ...UNIFIED_SRC, 'src/ts/decide.ts', 'src/ts/avi.ts', 'src/ts/rotation.ts'];
-const NATIVE = ['src/native.js', 'src/ts/nativepts.ts', 'src/ts/frameserver.ts', 'src/ts/ffmpeg.ts', 'src/ts/ffmpeg', 'src/ts/process-runner.ts', 'src/ts/probe.ts', 'src/ts/hwaccel.ts', 'src/ts/hardware.ts', 'src/ts/localff.ts', 'src/ts/thumbhost.ts'];
+const NATIVE = ['src/ts/native.ts', 'src/ts/decode', 'src/ts/nativepts.ts', 'src/ts/frameserver.ts', 'src/ts/ffmpeg.ts', 'src/ts/ffmpeg', 'src/ts/process-runner.ts', 'src/ts/probe.ts', 'src/ts/hwaccel.ts', 'src/ts/hardware.ts', 'src/ts/localff.ts', 'src/ts/thumbhost.ts'];
 const COMPARE = [
   ...UNIFIED_SRC, 'src/ts/burst.ts', 'src/ts/comparepick.ts', 'src/ts/framelink.ts',
   ...UNIFIED_MEDIA, 'media/compare-compositor.js', 'media/compare-metrics.js',
@@ -169,19 +169,19 @@ module.exports = [
   {
     name: 'seek-preview',
     journey: 'The seek-bar picture: hover, drag, release on the exact frame (WebAssembly and native)',
-    sources: ['media/thumbs.js', 'media/thumbs-worker.js', 'src/ts/thumbhost.ts', 'src/native.js', ...PLAYER, ...ENGINE],
+    sources: ['media/thumbs.js', 'media/thumbs-worker.js', 'src/ts/thumbhost.ts', 'src/ts/native.ts', 'src/ts/decode', ...PLAYER, ...ENGINE],
     steps: [{ case: 'seek_preview' }, { case: 'seek_preview_native' }],
   },
   {
     name: 'wheel-step',
     journey: 'Paused mouse-wheel frame steps on heavy 4K HEVC 10-bit: rapid and slow notches back and forward land on exactly the frame (built-in, native, native HDR output)',
-    sources: [...UNIFIED_MEDIA, 'src/native.js', ...ENGINE],
+    sources: [...UNIFIED_MEDIA, 'src/ts/native.ts', 'src/ts/decode', ...ENGINE],
     steps: [{ case: 'wheel_step' }, { case: 'wheel_step_native' }],
   },
   {
     name: 'hdr',
     journey: 'HDR output: the display probe, tone mapping on SDR, Dolby Vision, PQ / HLG on an HDR canvas (built-in and native 10-bit)',
-    sources: ['media/hdr.js', ...ENGINE_CORE, 'src/native.js', 'src/ts/probe.ts', 'src/ts/ffmpeg/bench', 'src/extension.js'],
+    sources: ['media/hdr.js', ...ENGINE_CORE, 'src/ts/native.ts', 'src/ts/decode', 'src/ts/probe.ts', 'src/ts/ffmpeg/bench', 'src/extension.js'],
     steps: [{ case: 'hdr_output' }, { case: 'hdr_output_forced' }, { case: 'hdr_output_forced_native' }],
   },
   {

@@ -16,7 +16,7 @@ const POST_CALLEES = new Set(['post', 'postRaw', 'postAny', 'postMessage']);
 /** Files whose own sender has another name. */
 const FILE_CALLEES = { 'src/ts/unified-session.ts': ['send'] };
 /** Inner native-decoder messages: the session wraps each as `{ type: 'nd', m }` (postNativeReply). */
-const ND_CHANNEL = { 'src/native.js': 'this.post', 'src/stream.js': 'this.post' };
+const ND_CHANNEL = { 'src/ts/decode/native/native-decoder.ts': 'this.post', 'src/stream.js': 'this.post' };
 /**
  * Post sites whose type is computed, and why. Their types are the notice table's: the keys of a `const <table> = { ... }`
  * in the file, or the schemas' own list when the file has `const <table> = HIDE_NOTICE_TYPES`.
