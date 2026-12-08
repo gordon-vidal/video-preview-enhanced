@@ -23,6 +23,7 @@
   import type { ISessionController, SubtitleBackground } from '../lib/session';
   import { fromSignal } from '../lib/signal.svelte';
   import type { StepSizeControls, StepSizeValue, TimeDisplayControls } from '../lib/host';
+  import { resolveStepSize } from '../lib/stepSize';
   import type { InspectionPort } from '../lib/inspect';
   import { SUB_SIZE_MAX, SUB_SIZE_MIN, type SubtitleControls } from '../lib/subtitles';
   import type { TrackControls } from '../lib/tracks';
@@ -115,7 +116,7 @@
   const lentStepMode = $derived(stepSize ? fromSignal(stepSize.mode) : null);
   const lentCtrl = $derived(stepSize ? fromSignal(stepSize.ctrlJump) : null);
   const stepValue = $derived<StepSizeValue>(
-    !stepSize ? ownStep : (lentStep?.current ?? (lentStepMode?.current === 'jump' ? (lentCtrl?.current ?? 'frame') : 'frame')),
+    !stepSize ? ownStep : resolveStepSize(lentStep?.current ?? null, lentStepMode?.current ?? 'frame', lentCtrl?.current ?? 'frame'),
   );
 
   function measureRow(el: HTMLElement): void {

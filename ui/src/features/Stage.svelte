@@ -7,7 +7,8 @@
   import type { Attachment } from 'svelte/attachments';
   import type { ClipSurfacePort } from '../lib/clock';
   import { PointerDrag } from '../lib/drag';
-  import type { HostActions } from '../lib/host';
+  import type { HostActions, StepSizeControls } from '../lib/host';
+  import { resolveStepSize, stepCommand } from '../lib/stepSize';
   import { ownsPlayerWheel } from '../lib/inputRouter';
   import { ARROW_KEYS, EDGE_KEYS, keepKeysLocal } from '../lib/keys';
   import type { NavSize, ShortcutJumps } from '../lib/shortcuts';
@@ -32,9 +33,14 @@
     onAddVideo?: () => void;
     /** The wheel's and Shift+wheel's seek sizes (settings `jump.wheel`, `jump.wheelShift`). */
     jump?: Pick<ShortcutJumps, 'wheel' | 'wheelShift'>;
+    /** The bar's step size: the plain wheel seeks by it; without it the wheel falls back to `jump.wheel`. */
+    stepSize?: StepSizeControls;
   }
 
-  let { session, surfaces, platform, idle = false, actions, onAddVideo, jump }: Props = $props();
+  let { session, surfaces, platform, idle = false, actions, onAddVideo, jump, stepSize }: Props = $props();
+  const lentStep = $derived(stepSize ? fromSignal(stepSize.state) : null);
+  const lentStepMode = $derived(stepSize ? fromSignal(stepSize.mode) : null);
+  const lentCtrl = $derived(stepSize ? fromSignal(stepSize.ctrlJump) : null);
 
   type Kind = StageKind;
 
@@ -376,7 +382,7 @@
     else session.execute({ type: 'skip', seconds: dir * size });
   }
 
-  // Paused wheel seeks by jump.wheel; playing wheel adjusts volume with quiet feedback; Shift+wheel always seeks by jump.wheelShift.
+  // Paused wheel seeks by the bar's step size (jump.wheel only without one); playing wheel adjusts volume with quiet feedback; Shift+wheel always seeks by jump.wheelShift.
   function onStageWheel(event: WheelEvent): void {
     if (tileDrag?.lifted) { event.preventDefault(); return; }
     if (kind !== 'empty' && (event.ctrlKey || event.metaKey)) {
@@ -398,6 +404,10 @@
       const next = Math.round(Math.min(1, Math.max(0, transport.current.volume - dir * 0.05)) * 100) / 100;
       session.execute({ type: 'setVolume', volume: next });
       session.execute({ type: 'showToast', text: `Volume ${Math.round(next * 100)}% [↑ ↓]`, ms: 1100 });
+      return;
+    }
+    if (lentStep && lentStepMode && lentCtrl) {
+      session.execute(stepCommand(resolveStepSize(lentStep.current, lentStepMode.current, lentCtrl.current), dir));
       return;
     }
     seekBy(jump?.wheel ?? 'frame', dir);

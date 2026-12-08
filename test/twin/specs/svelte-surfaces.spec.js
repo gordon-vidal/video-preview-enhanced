@@ -820,7 +820,7 @@ module.exports.tests = [
     },
   },
   {
-    name: 'the wheel over the video steps a frame; Shift+wheel seeks 1 s, also as the sideways deltaX Windows sends',
+    name: 'the wheel over the video follows the step badge (1f, 5f, 1 s); Shift+wheel seeks 1 s, also as the sideways deltaX Windows sends',
     clip: CLIP,
     async run(t) {
       const { page } = t;
@@ -834,6 +834,17 @@ module.exports.tests = [
       await page.mouse.wheel(0, -100);
       await page.keyboard.up('Shift');
       await t.waitFor(async () => Math.abs((await t.clock()).now - 1 / 30) < 0.01, { message: 'Shift+wheel (deltaY) 1 s back' });
+      const badge = page.locator('[data-step-badge]').first();
+      await badge.click({ force: true });
+      await t.waitFor(async () => (await badge.textContent()).trim() === '5f', { message: 'the badge showing 5f' });
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.wheel(0, 100);
+      await t.waitFor(async () => Math.abs((await t.clock()).now - 6 / 30) < 0.01, { message: 'five frames forward on the wheel at 5f' });
+      await badge.click({ force: true });
+      await t.waitFor(async () => (await badge.textContent()).trim() === '1s', { message: 'the badge showing 1s' });
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.wheel(0, 100);
+      await t.waitFor(async () => Math.abs((await t.clock()).now - (1 + 6 / 30)) < 0.01, { message: 'one second forward on the wheel at 1s' });
     },
   },
   {

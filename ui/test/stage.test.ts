@@ -1,7 +1,9 @@
+import { signal } from '@preact/signals-core';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
+import type { StepSizeControls, StepSizeValue } from '../src/lib/host';
 import type { IPagePlatform, SessionCommand, TileSizeReport } from '../src/lib/session';
 import type { ShortcutJumps } from '../src/lib/shortcuts';
 import StageHarness from './fixtures/StageHarness.svelte';
@@ -14,9 +16,12 @@ const IDS = ['clip-0', 'clip-1', 'clip-2', 'clip-3'];
 async function mountStage(
   options: FakeOptions, surfaces: FakeSurfaces = fakeSurfaces(IDS), platform?: Pick<IPagePlatform, 'reportTileSize'>,
   jump?: Pick<ShortcutJumps, 'wheel' | 'wheelShift'>,
+  stepSize?: StepSizeControls,
 ) {
   const session = fakeSession(options);
-  const screen = await render(StageHarness, { session, surfaces, ...(platform ? { platform } : {}), ...(jump ? { jump } : {}) });
+  const screen = await render(StageHarness, {
+    session, surfaces, ...(platform ? { platform } : {}), ...(jump ? { jump } : {}), ...(stepSize ? { stepSize } : {}),
+  });
   const stage = screen.container.querySelector<HTMLElement>('[data-stage]')!;
   return { session, surfaces, screen, stage };
 }
@@ -204,6 +209,35 @@ describe('Stage pointer shortcuts', () => {
     wheel(stage, 40);
     wheel(stage, -40, { shiftKey: true });
     expect(session.commands).toEqual<SessionCommand[]>([{ type: 'skip', seconds: 2 }, { type: 'step', frames: -1 }]);
+  });
+
+  it('seeks by the bar step size on the plain wheel, Shift+wheel stays on jump.wheelShift', async () => {
+    const state = signal<StepSizeValue | null>('frame');
+    const stepSize: StepSizeControls = { state, mode: signal('frame'), ctrlJump: signal('frame'), set: (s) => { state.value = s; } };
+    const { session, stage } = await mountStage({ tiles: 1 }, fakeSurfaces(IDS), undefined, { wheel: 10, wheelShift: 1 }, stepSize);
+    const sizes: StepSizeValue[] = ['frame', 'frames5', 1, 5];
+    for (const size of sizes) {
+      state.value = size;
+      await tick();
+      wheel(stage, 40);
+      wheel(stage, -40);
+    }
+    wheel(stage, 40, { shiftKey: true });
+    wheel(stage, 0, { shiftKey: true, deltaX: -100 });
+    expect(session.commands).toEqual<SessionCommand[]>([
+      { type: 'step', frames: 1 }, { type: 'step', frames: -1 },
+      { type: 'step', frames: 5 }, { type: 'step', frames: -5 },
+      { type: 'skip', seconds: 1 }, { type: 'skip', seconds: -1 },
+      { type: 'skip', seconds: 5 }, { type: 'skip', seconds: -5 },
+      { type: 'skip', seconds: 1 }, { type: 'skip', seconds: -1 },
+    ]);
+  });
+
+  it('follows the Ctrl+arrow size when the bar has no choice and stepButtons is jump', async () => {
+    const stepSize: StepSizeControls = { state: signal(null), mode: signal('jump'), ctrlJump: signal(10), set: () => {} };
+    const { session, stage } = await mountStage({ tiles: 1 }, fakeSurfaces(IDS), undefined, undefined, stepSize);
+    wheel(stage, 40);
+    expect(session.commands).toEqual<SessionCommand[]>([{ type: 'skip', seconds: 10 }]);
   });
 
   it('seeks 1 s on Shift+wheel by default, also when the browser turns it into a sideways deltaX', async () => {

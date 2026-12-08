@@ -67,7 +67,7 @@ leaves them alone.
 | Click the picture | Play or pause (or close an open panel) |
 | Shift+drag a video from the Explorer onto the picture | Compare with it (VS Code only hands drops to the player while Shift is held) |
 | Double-click the picture | Fill the editor |
-| Wheel, while paused | Back / forward one frame (setting `jump.wheel`); while playing, volume ±5 % |
+| Wheel, while paused | Back / forward by the step size on the bar (1f, 5f, 1 s, 5 s, 10 s); while playing, volume ±5 % |
 | Shift+wheel, paused or playing | Back / forward 1 s (setting `jump.wheelShift`) |
 | Ctrl+wheel (or pinch) | Zoom around the cursor, in any picture size; drag to pan when the picture is larger than the player (a click without moving still plays or pauses) |
 | Hover the seek bar | Thumbnail and time |
