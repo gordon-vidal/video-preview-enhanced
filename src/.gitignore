@@ -10,6 +10,7 @@
 /exclusivewrite.js
 /ffmpeg-locator.js
 /ffmpeg-places.js
+/file-watch.js
 /framelink.js
 /frameserver.js
 /fullscreen-controller.js
@@ -24,11 +25,14 @@
 /notices/driver-notice.js
 /notices/ffmpeg-prompt.js
 /notices/gpu-test-offer.js
+/open-video.js
 /page-assets.js
 /process-runner.js
+/proxy.js
 /rangecmd.js
 /read-block.js
 /rotation.js
+/sequence.js
 /setup-list.js
 /sidecars.js
 /stream-adapt.js

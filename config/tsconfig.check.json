@@ -14,7 +14,7 @@
     "../src/extension.js",
     "../src/ts/fullscreen-controller.ts",
     "../src/ts/host-wire.ts",
-    "../src/open-video.js",
+    "../src/ts/open-video.ts",
     "../src/urlsource.js",
     "../src/settings.js",
     "../src/link-sim.js",
