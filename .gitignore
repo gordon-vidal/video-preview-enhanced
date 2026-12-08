@@ -28,6 +28,10 @@ apps/web/dist/
 # Test outputs and downloads
 out/
 coverage/
+/test/out/
+/test/perf/results/
+/test/vscode/out/
+/test/browser/out/
 test/vscode/.code/
 test/browser/
 # generated test clips (test/tracks/make_media.js)
