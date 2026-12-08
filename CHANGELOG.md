@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Play / pause indicator:** playing or pausing (Space, a click, the bar, Quick Actions) briefly shows a Play or Pause icon over the picture, so the change is visible even when the bar is hidden; it stays out of the way of clicks and respects reduced motion.
 - **Quick actions keep the arrow-key choice:** typing a filter no longer moves the highlight to whichever row slides under a resting mouse pointer; only moving the mouse over a row selects it.
 - **Loading ring only while the stage is off target:** over a remote link the ring now hides as soon as a fast preview of the frame you seeked to is on screen, while the sharp frame finishes in the background. It still shows on first load, on seeks still showing an older picture, and when playback stalls; in Compare Grid and Spotlight each tile now shows its own ring while it waits, instead of one ring in the middle of the stage (Split Wipe keeps one ring until both sides show their target).
 
