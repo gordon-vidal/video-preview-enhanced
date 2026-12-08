@@ -22,8 +22,8 @@ node tools/arch-inputs.js
 
 What each tool covers:
 - **`typecheck` + `tools/unified-contracts-check.js`** — cross-layer adapter & `postMessage` contract drift.
-- **`dependency-cruiser`** (`.dependency-cruiser.cjs`) — layer boundary violations and circular dependencies across `src/` and `media/`.
-- **`knip`** (`knip.json`) — unused files, dead exports, and unused dependencies.
+- **`dependency-cruiser`** (`config/dependency-cruiser.cjs`) — layer boundary violations and circular dependencies across `src/` and `media/`.
+- **`knip`** (`config/knip.json`) — unused files, dead exports, and unused dependencies.
 - **`jscpd`** (`.jscpd.json`) — copy-paste and structural duplication across `src/` and `media/`.
 - **`tools/arch-inputs.js`** — 60-day git churn, co-change temporal coupling, and largest files (lightweight Node equivalent of `code-maat`).
 
@@ -46,7 +46,7 @@ Cross-reference the top churn, co-changed pairs, largest files, and `jscpd` clon
 
 ## 3. Present a `show-me`-style 1-page Health Report
 
-Follow the **`show-me`** skill (inline HTML via `html_preview` → `html_render` in T3 Code; Mermaid + tables in markdown):
+Follow the **`show-me`** skill (open the generated HTML; Mermaid + tables in markdown):
 
 1. **Scorecard strip:** Boundary violations, unused items (`knip`), duplication % & clone count (`jscpd`), and top churn hotspot.
 2. **Top 3–5 structural smells:** Ranked by leverage, with exact clickable file links and a 1-line "why it hurts" + "smallest fix or ADR".

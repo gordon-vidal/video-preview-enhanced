@@ -1,7 +1,6 @@
 'use strict';
 const { finish } = require('../lib/finish');
 const assert = require('assert');
-const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
@@ -120,19 +119,5 @@ assert.strictEqual(guard('Write-Host x\\; code .').blocked, true, 'PowerShell cm
 assert.strictEqual(guard('Write-Host x\\| code .', 'PowerShell').blocked, true);
 assert.strictEqual(guard('echo a\\; code .', 'Bash').blocked, false, 'bash keeps the escape: one echo with literal text');
 assert.strictEqual(guard('git status', 'PowerShell').blocked, false);
-
-// Smoke-test the configured Antigravity hook entry point from .agents/ (hooks.json runs with cwd=.agents).
-const agentsDir = path.join(ROOT, '.agents');
-const hooksCfg = JSON.parse(fs.readFileSync(path.join(agentsDir, 'hooks.json'), 'utf8'));
-const entry = hooksCfg['block-visible-launch'].PreToolUse[0];
-assert.strictEqual(entry.matcher, 'run_command');
-const cfgRun = spawnSync(entry.hooks[0].command, {
-  cwd: agentsDir,
-  shell: true,
-  input: JSON.stringify({ toolCall: { name: 'run_command', args: { CommandLine: 'code .' } } }),
-  encoding: 'utf8',
-});
-assert.strictEqual(cfgRun.status, 0, 'configured Antigravity hook exits 0');
-assert.strictEqual(JSON.parse(cfgRun.stdout).decision, 'deny');
 
 finish('launch guard: visible launches and bare host tests blocked, runner and tools allowed');

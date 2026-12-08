@@ -13,10 +13,10 @@ Replace long prose explanations with a scannable visual artifact plus 3–5 shor
 
 | Context | Output |
 |---|---|
-| **Chat in T3 Code** (architecture, data flow, state machine, design gate) | Self-contained HTML rendered inline via `html_preview` → `html_render` using T3 theme CSS variables (`--card`, `--border`, `--foreground`, `--muted`, `--accent`, `--warning`, `--success`; no page background, no outer card, fluid width). |
+| **Chat** (architecture, data flow, state machine, design gate) | One self-contained HTML file (no external assets, fluid width, readable in light and dark themes); open the generated HTML. Mermaid in markdown when HTML is overkill. |
 | **Interactive UI / UX proposal** (player bar, panels, overlays, Compare) | Use the **`ui-mockup`** skill (`node tools/mockup/render-svelte.js`) so the preview is the real Svelte 5 workbench (`ui/src/workbench/`) with the real CSS — never hand-craft fake player UI HTML. |
 | **Repo docs** (`docs/adr/`, PR descriptions) | Standard Mermaid (`flowchart LR/TD`, `sequenceDiagram`, `stateDiagram-v2`). |
-| **Quick structural check** (dependency graph of real imports) | `npx dependency-cruiser --config .dependency-cruiser.cjs --output-type mermaid src media` (or scoped to one folder). |
+| **Quick structural check** (dependency graph of real imports) | `npx dependency-cruiser --config config/dependency-cruiser.cjs --output-type mermaid src media` (or scoped to one folder). |
 
 ## 2. Anchor diagrams to this repo's layers
 

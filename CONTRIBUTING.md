@@ -9,7 +9,7 @@ VS Code version, OS, local or remote, the decoder shown in ⓘ About this video,
 
 ## Setup
 
-You need Node.js 20+, Git with [Git LFS](https://git-lfs.com) (`git lfs pull` fetches the test videos), and ffmpeg
+You need Node.js 22.15+, Git with [Git LFS](https://git-lfs.com) (`git lfs pull` fetches the test videos), and ffmpeg
 and ffprobe on `PATH` (plus Python 3 on Windows).
 
 ```

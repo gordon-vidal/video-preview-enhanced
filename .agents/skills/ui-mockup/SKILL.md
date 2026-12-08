@@ -13,7 +13,7 @@ Never hand-craft throwaway HTML/CSS for UI proposals. The player UI is a Svelte 
 2. **Real styles (`media/player.css`, `media/compare.css`, `ui/src/styles/`)**: tokens, spacing and responsive rules never drift from production.
 3. **Workbench (`ui/src/workbench/`)**: `Workbench.svelte` plus `demo.ts` (a scenario per UI state) and `demoInspect.ts`. It draws only the simulated VS Code chrome and a scenario selector.
 4. **Fakes (`tools/mockup/fake-engine.js`, `fake-host.js`, `fake-platform.js`)**: canvas frames instead of decoders, a fake folder tree and host protocol.
-5. **Harness (`npm run mockup`, `tools/mockup/render-svelte.js`)**: builds the workbench with Vite into one self-contained HTML file for `html_preview` / `html_render`.
+5. **Harness (`npm run mockup`, `tools/mockup/render-svelte.js`)**: builds the workbench with Vite into one self-contained HTML file.
 
 Page-level wiring (boot, host messages, layout in the real page) is proven separately in the webview digital twin (`test/twin/`, `node test/run.js twin`); see [docs/FACTORY.md](../../../docs/FACTORY.md).
 
@@ -25,11 +25,11 @@ Page-level wiring (boot, host messages, layout in the real page) is proven separ
    ```bash
    npm --prefix ui test
    ```
-4. Generate and preview inline in T3 Code:
+4. Generate the mockup:
    ```bash
    npm run mockup -- --scenario spotlight --out .tmp/mockup.html
    ```
-   Then call `html_preview` → `html_render` with the generated HTML so the maintainer can interact with the real components before any host or decoder wiring is touched. Delete the `.tmp/` file before committing. Needs `npm --prefix ui ci` once.
+   Then open the generated HTML so the maintainer can interact with the real components before any host or decoder wiring is touched. Delete the `.tmp/` file before committing. Needs `npm --prefix ui ci` once.
 5. Prove the page wiring with `node test/run.js twin` when messages, layout or boot change.
 
 ## Flags

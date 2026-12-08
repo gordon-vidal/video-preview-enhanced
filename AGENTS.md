@@ -47,11 +47,10 @@ runs at once.
 - **Worktrees:** work in your own fresh worktree, branch `fix/<topic>` or `feat/<topic>` from `main`; never edit
   feature code in the root checkout or reuse another task's worktree. Clean up merged work with `node tools/gc-worktrees.js --apply`.
 - **No visible launches:** never open a visible VS Code or browser (`tools/hooks/block-visible-launch.js` provides a
-  best-effort guard in Claude Code and Antigravity); layer 3 runs only through `test/vscode/`. Hand changes to humans with a runnable `review.cmd` / `review.sh`
+  best-effort guard in Claude Code); layer 3 runs only through `test/vscode/`. Hand changes to humans with a runnable `review.cmd` / `review.sh`
   command for the exact branch (`--dirty`, scenario flags: [docs/REVIEW.md](docs/REVIEW.md)).
 - **Private stays private:** no personal data (e-mails, home paths, machine names, tokens), internal codenames or
-  `.private-context/` content in tracked files, commits, PRs or issues. Plans and notes go in `.private-context/`
-  (git-ignored; read its `README.md` if present); tracked `docs/` stays evergreen.
+  git-ignored `.private-context/` content in tracked files, commits, PRs or issues; tracked `docs/` stays evergreen.
 - **Landing work & never publish:** land through `node tools/land.js <branch>` ([docs/FACTORY.md](docs/FACTORY.md)); the
   diff decides whether a human must approve (`policy/autonomy.json`). Before landing an autoVisual or user-facing branch run the `evaluate` skill. A PR is only for risky/large changes needing
   Linux CI first or when asked; features, refactors and UI changes wait for maintainer approval. Never change
@@ -65,10 +64,6 @@ runs at once.
 - **Tooling & dependencies:** research what domain experts use first; prefer battle-tested libraries, off-the-shelf
   tools, and strict automated verifiers (compiler checks, real-browser component tests) over hand-rolled equivalents
   whenever they eliminate drift and let agents verify changes independently.
-- **Harness hygiene:** never edit `AGENTS.md` or skills mid-task during feature/bug work; when corrected or blocked by
-  a harness bug, append a 1-line note to the root checkout's `.private-context/harness-inbox.md` (find root via
-  `git rev-parse --path-format=absolute --git-common-dir` parent). Save reusable ad-hoc probe/batch scripts to its
-  `.private-context/scratch-tools/` (check there first) for periodic promotion via `harness-dream`.
 - **No comments, except traps:** a one-line note where a "simplification" would break (platform quirk, measured
   number, invariant) and JSDoc types in legacy JS. Decisions go in `docs/adr/`.
 - **Teardown:** anything a widget starts (listeners, timers, drags, pointer capture, open menus, animations, pending replies) must end itself when its own lifetime ends; test dispose mid-interaction with test/lib/teardown.js.
@@ -77,7 +72,7 @@ runs at once.
 - **Anti-drift:** never hand-maintain lists of files, counts or ADRs in docs; link the folder or command. Stale
   text is a bug: delete it rather than patching on top.
 - **Diagram first:** before unscoped edits touching more than 2 files or a new UI surface, show a compact diagram
-  plus a "Reuses vs. Introduces" check (`show-me` skill). Architecture decisions: `deep-arch`; multi-slice work: `orchestrate`.
+  plus a "Reuses vs. Introduces" check (`show-me` skill). Architecture decisions: [docs/adr/](docs/adr/README.md).
 - **Product and UI:** `docs/PRODUCT.md` is product truth (contradictions need the maintainer). One look:
   [docs/DESIGN.md](docs/DESIGN.md) card tokens in `media/player.css`. Keep UI, session state and engine
   separate; UI work goes through the Svelte workbench (`ui-mockup` skill). Notices, banners and modals: `ui-notices`. Do not restyle the player unasked.
@@ -88,4 +83,5 @@ runs at once.
 
 ## Skills
 
-Canonical location: `.agents/skills/<name>/SKILL.md` (mirrored to `.claude/skills/` via `node tools/sync-skills.js`, checked by `verify:fast`). Skill triggers are read directly from each skill's frontmatter.
+Project skills live in `.agents/skills/<name>/SKILL.md`; `node tools/link-skills.js` (run by `npm ci` and on checkout)
+links `.claude/skills` to that folder. Skill triggers are read from each skill's frontmatter.

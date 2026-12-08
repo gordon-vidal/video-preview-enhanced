@@ -3,9 +3,8 @@
 node_modules/
 
 # Editor, agent and OS files
-# .claude/: only the shared skills and settings.json are tracked (worktrees and settings.local.json stay out)
+# .claude/: only settings.json is tracked; .claude/skills is a local link to .agents/skills (tools/link-skills.js)
 .claude/*
-!.claude/skills/
 !.claude/settings.json
 .vscode-test/
 .DS_Store

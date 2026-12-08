@@ -867,6 +867,7 @@
     "theme": "dark"
   },
   "scripts": {
+    "prepare": "node tools/link-skills.js",
     "review": "node tools/review.js",
     "premerge": "node tools/premerge.js",
     "where": "node tools/where.js",

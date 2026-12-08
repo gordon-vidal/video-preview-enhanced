@@ -15,9 +15,9 @@ Check `docs/formats.md` first: most requests are already covered, or are a probi
 1. `package.json` `customEditors` selectors (`filenamePattern`, with upper- and lower-case variants).
    MP4/WebM sit in the `option` editor, the rest in `default`. Never claim `.ts` (VS Code treats it
    as TypeScript).
-2. `src/extension.js` `FILE_ICON_EXTS` if the Seti icon theme has no video icon for it (check the
+2. `src/ts/associations.ts` `FILE_ICON_EXTS` if the Seti icon theme has no video icon for it (check the
    `file_icons` scenarios).
-3. `src/sniff-*.js` / `src/probe.js` if the container needs sniffing; add a host test.
+3. `src/ts/ffmpeg/probe-parse.ts` if ffprobe reports the container in a new way; add a host test.
 4. Generate a sample with ffmpeg in `test/media/make_containers.js` or `make_cases_media.js`
    (no committed binaries unless openly licensed and credited in `test/media/LICENSES.md`).
 5. Add it to the matching scenario (`test/vscode/cases/playback.js`) and run that one hidden.

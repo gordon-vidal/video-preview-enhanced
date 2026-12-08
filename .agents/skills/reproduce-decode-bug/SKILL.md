@@ -17,7 +17,7 @@ ffprobe -hide_banner -show_streams -show_format <file>
 ```
 
 Note container, video codec/profile/pix_fmt/size/fps, audio codecs, subtitles, rotation, HDR tags,
-start time. Decoder choice lives in `src/decide.js`: A = WebCodecs (8-bit 4:2:0 H.264, VP8),
+start time. Decoder choice lives in `src/ts/decide.ts`: A = WebCodecs (8-bit 4:2:0 H.264, VP8),
 B = built-in WebAssembly, C = native ffmpeg (the user's install). Each is a separate suspect; find
 which one the bug needs by forcing it (see `docs/commands-and-settings.md` for the decoder setting).
 
