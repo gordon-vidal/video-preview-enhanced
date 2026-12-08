@@ -347,7 +347,7 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
     if (target && target.savedPos) cfg.savedPos = target.savedPos;
     if (target && target.railCarry) cfg.railCarry = target.railCarry;
     if (target && target.fromAutoNext) cfg.fromAutoNext = true;
-    const { cssFiles, scriptFiles } = unifiedAssets({ entry: ENTRY_SCRIPT });
+    const { cssFiles, scriptFiles } = unifiedAssets({ entry: ENTRY_SCRIPT, debug: !!deps.debug });
     const { inlineCss, inlineScripts } = inlineAssetsFor(media.fsPath, {
       cssFiles, scriptFiles, inlineScripts: !!deps.remote,
     });

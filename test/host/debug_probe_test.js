@@ -321,21 +321,28 @@ function createHarness(initialPlayer = null) {
   };
 }
 
-// 1. HTML script wiring in src/extension.js: debug-probe.js loads with CSP nonce before player.js.
+// 1. HTML script wiring in src/extension.js: the probes load (with the CSP nonce) only when VPE_LOG makes the page debug.
 (async () => {
   await clipboardProbe();
   await resetProbe(false);
   await resetProbe(true);
   const path = require('node:path');
-  const h = load({});
-  const s = h.open(path.join(__dirname, '..', '..', 'media', 'probe', 'hevc_10_2160.mkv'));
-  await s.shown;
-  const html = s.panel.webview.html;
+  const clip = path.join(__dirname, '..', '..', 'media', 'probe', 'hevc_10_2160.mkv');
+  const htmlOf = async (env) => {
+    const h = load({ env });
+    const s = h.open(clip);
+    await s.shown;
+    const html = s.panel.webview.html;
+    s.panel.dispose();
+    h.dispose();
+    return html;
+  };
+  const html = await htmlOf({ VPE_LOG: path.join(require('node:os').tmpdir(), 'vpe-debug-probe-test.log') });
   const probeIdx = html.indexOf('debug-probe.js"');
-  const playerIdx = html.indexOf('player.js"');
-  assert.ok(probeIdx > 0 && probeIdx < playerIdx, 'debug-probe.js loads before player.js');
-  s.panel.dispose();
-  h.dispose();
+  assert.ok(probeIdx > 0 && probeIdx < html.indexOf('frame-player.js"'), 'debug-probe.js loads before frame-player.js with VPE_LOG');
+  assert.ok(html.includes('player-probe.js"') && html.includes('compare-debug.js"'));
+  const plain = await htmlOf({ VPE_LOG: undefined });
+  for (const f of ['debug-probe.js', 'player-probe.js', 'compare-debug.js']) assert.ok(!plain.includes(f), `${f} is not in a normal user's page`);
 })().then(() => {
   // 2. Installation, command dispatch, and probe queries (before and after a player is attached).
   const h = createHarness(null);

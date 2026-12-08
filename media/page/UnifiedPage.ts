@@ -31,6 +31,9 @@ import { WorkspaceModel as S } from './WorkspaceModel';
 import type { WidgetLookup } from './WidgetLookup';
 
 type Rec = { readonly [key: string]: unknown };
+const INERT_PROBES: PageProbes = {
+  syncLumaCapture() {}, installCompareDebug() {}, wake() {}, check() {}, start() {}, dispose() {},
+};
 const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null;
 const messageOf = (err: unknown): unknown => (isRec(err) && err['message']) || err;
 
@@ -281,7 +284,7 @@ export class UnifiedPage implements UnifiedApp {
         ? { clipId: savedPage.clipId, seconds: savedPage.time } : null,
     });
     this.pendingAutoPlay = this.api.transport.initialAutoplay(this.start.linked, !!cfg.fromAutoNext, !!cfg.prefs?.autoplay);
-    this.probes = widgets.require('VpePlayerProbe').create({
+    this.probes = !cfg.debug ? INERT_PROBES : widgets.require('VpePlayerProbe').create({
       S, W, win, doc, cfg, host, engine: this.engine, players: this.players, specs, streams: this.catalog.streams,
       timeline: this.api.timeline, playerSession: this.playerSession, clockIdOf,
       sharedFrameOf: (t: TabState, id: string, frame: number) => this.sharedFrameOf(t, id, frame),

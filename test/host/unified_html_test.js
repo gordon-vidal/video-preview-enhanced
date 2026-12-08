@@ -6,7 +6,7 @@ const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
-const { unifiedHtml, UNIFIED_CSS, UNIFIED_SCRIPTS } = require('../../src/unified-html');
+const { unifiedHtml, UNIFIED_CSS, UNIFIED_SCRIPTS, DEBUG_SCRIPTS } = require('../../src/unified-html');
 // The decoder and media utilities in the order their globals need (the single player's page had this order before
 // the unified page replaced it; engine.js reads the four modules before it).
 const BASE_ORDER = [
@@ -14,7 +14,7 @@ const BASE_ORDER = [
   'dist/playback-core.js', 'thumbs.js', 'gl-renderer.js', 'codec-utils.js', 'decoder-boot.js', 'engine.js', 'picture.js',
   'inspect.js', 'scopes.js', 'exactframe.js',
   'xray.js', 'modes.js', 'range-drag.js',
-  'timefmt.js', 'abloop.js', 'autoplay.js', 'debug-probe.js', 'frame-player.js',
+  'timefmt.js', 'abloop.js', 'autoplay.js', 'frame-player.js',
 ];
 
 const MEDIA = path.join(__dirname, '..', '..', 'media');
@@ -96,10 +96,24 @@ const srcsOf = (html, nonce = 'NONCE123') => [...html.matchAll(new RegExp(`<scri
   const html = unifiedHtml(input({ entryScript: 'dist/page-entry.js' }));
   const srcs = srcsOf(html);
   assert.deepStrictEqual(srcs, [...UNIFIED_SCRIPTS, 'dist/page-entry.js']);
-  for (const name of ['player-subs.js', 'player-tool-hosts.js', 'player-probe.js']) {
+  for (const name of ['player-subs.js', 'player-tool-hosts.js']) {
     assert.ok(srcs.indexOf(name) >= 0 && srcs.indexOf(name) < srcs.indexOf('dist/page-entry.js'), name);
   }
   assert.ok(!unifiedHtml(input()).includes('dist/page-entry.js'));
+}
+
+{ // The test probes load only with debug, each right after the script it needs; the rest of the page is unchanged.
+  const probes = Object.values(DEBUG_SCRIPTS);
+  assert.deepStrictEqual(probes.sort(), ['compare-debug.js', 'debug-probe.js', 'player-probe.js']);
+  for (const f of probes) assert.ok(fs.existsSync(path.join(MEDIA, f)), `media/${f} exists`);
+  const plain = srcsOf(unifiedHtml(input({ debug: false, entryScript: 'dist/page-entry.js' })));
+  for (const f of probes) assert.ok(!plain.includes(f), `${f} is not loaded without debug`);
+  assert.ok(!unifiedHtml(input()).includes('-probe.js') && !unifiedHtml(input()).includes('compare-debug.js'));
+  const dbg = srcsOf(unifiedHtml(input({ debug: true, entryScript: 'dist/page-entry.js' })));
+  assert.deepStrictEqual(dbg.filter((f) => !probes.includes(f)), plain, 'debug only adds the probes');
+  for (const [after, probe] of Object.entries(DEBUG_SCRIPTS)) assert.strictEqual(dbg.indexOf(probe), dbg.indexOf(after) + 1, `${probe} right after ${after}`);
+  assert.ok(dbg.indexOf('debug-probe.js') < dbg.indexOf('frame-player.js'), 'debug-probe.js before frame-player.js');
+  assert.ok(dbg.indexOf('player-probe.js') < dbg.indexOf('dist/page-entry.js'));
 }
 
 { // The decoder's files download before the scripts and styles load; image sequences have no decoder.
