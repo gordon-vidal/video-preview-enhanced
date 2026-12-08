@@ -15,6 +15,8 @@
     ClipId, DockSide, IPagePlatform, ISessionController, PictureMode, TileSizeReport, TileView,
   } from '../lib/session';
   import { fromSignal } from '../lib/signal.svelte';
+  import { ringsPerTile, stageKind, unpreviewed, type StageKind } from '../lib/stageKind';
+  import LoadingRing from '../primitives/LoadingRing.svelte';
   import TileOverlay from './TileOverlay.svelte';
 
   interface Props {
@@ -34,7 +36,7 @@
 
   let { session, surfaces, platform, idle = false, actions, onAddVideo, jump }: Props = $props();
 
-  type Kind = 'empty' | 'single' | 'grid' | 'spotlight' | 'split';
+  type Kind = StageKind;
 
   /** Cells per Grid layout, so a spare cell can offer "Add video". */
   const GRID_SLOTS: Readonly<Record<number, number>> = { 2: 2, 3: 4, 4: 4, 5: 6, 6: 6, 7: 9, 8: 9, 9: 9 };
@@ -105,13 +107,8 @@
 
   const view = $derived(layout.current);
   const comparing = $derived(view.mode === 'compare' && view.tiles.length >= 2);
-  const kind = $derived<Kind>(
-    view.mode === 'empty' || !view.tiles.length ? 'empty'
-      : !comparing ? 'single'
-      : view.layout === 'split' && view.tiles.length === 2 ? 'split'
-      : view.layout === 'spotlight' ? 'spotlight'
-      : 'grid',
-  );
+  const kind = $derived<Kind>(stageKind(view));
+  const waiting = $derived(ringsPerTile(kind) ? unpreviewed(transport.current) : []);
   const shown = $derived(kind === 'empty' ? [] : comparing ? view.tiles : view.tiles.slice(0, 1));
   const heroId = $derived(
     kind === 'spotlight' ? (view.tiles.find((t) => t.isSpotlight)?.clipId ?? view.spotlightId ?? view.tiles[0]?.clipId) : null,
@@ -847,6 +844,12 @@
           <TileOverlay {session} {tile} count={shown.length} syncMode={view.syncMode} {muted} frame={tileFrame(tile)}
             index={view.tiles.indexOf(tile)} {idle}
             side={kind === 'split' ? (i === 0 ? 'L' : 'R') : null} />
+        {/if}
+        {#if waiting.includes(id)}
+          <div role="status" aria-label={`Loading ${tile.letter}`} data-tile-loading
+            class="pointer-events-none absolute inset-0 flex items-center justify-center text-fg">
+            <LoadingRing />
+          </div>
         {/if}
       </div>
       {#if isSwapTarget}

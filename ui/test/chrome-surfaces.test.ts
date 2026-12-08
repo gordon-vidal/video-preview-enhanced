@@ -261,6 +261,31 @@ describe('LifecycleOverlay', () => {
     expect(ring(), 'a new seek drops the preview of A').not.toBeNull();
   });
 
+  it('hides the single-video ring once a quick preview of the target is on stage', async () => {
+    const { screen, session } = await mountChrome({ tiles: 1 });
+    const ring = () => screen.container.querySelector('[data-lifecycle="loading"]');
+    session.handlePlaybackEvent({ type: 'waiting', clipIds: ['clip-0'], previewed: [] });
+    session.flushTimers();
+    await tick();
+    expect(ring()).not.toBeNull();
+    session.handlePlaybackEvent({ type: 'waiting', clipIds: ['clip-0'], previewed: ['clip-0'] });
+    session.flushTimers();
+    await tick();
+    expect(ring()).toBeNull();
+  });
+
+  it.each(['grid', 'spotlight'] as const)('leaves %s loading to the tiles and still shows the error card', async (layout) => {
+    const { screen, session } = await mountChrome({ tiles: 3, layout: 'grid' });
+    if (layout === 'spotlight') session.execute({ type: 'toggleEnlarge', clipId: 'clip-1' });
+    session.handlePlaybackEvent({ type: 'waiting', clipIds: ['clip-0', 'clip-1'], previewed: [] });
+    session.flushTimers();
+    await tick();
+    expect(session.transport.peek().loading).toEqual(['clip-0', 'clip-1']);
+    expect(screen.container.querySelector('[data-lifecycle="loading"]'), 'no stage-wide ring over the tiles').toBeNull();
+    await screen.rerender({ error: { message: 'This video cannot play here.' } });
+    expect(screen.container.querySelector('[data-lifecycle="error"]')).not.toBeNull();
+  });
+
   it('keeps the error card over a waiting tile with or without a preview', async () => {
     const error = { message: 'This video cannot play here.' };
     const { screen, session } = await mountChrome({ loading: true }, { error });

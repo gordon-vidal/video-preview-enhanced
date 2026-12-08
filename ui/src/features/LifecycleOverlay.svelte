@@ -17,10 +17,12 @@
   import { POINTER_SHIELD, stopEvents } from '../lib/attach';
   import type { ISessionController } from '../lib/session';
   import { fromSignal } from '../lib/signal.svelte';
+  import { ringsPerTile, stageKind, unpreviewed } from '../lib/stageKind';
   import Button from '../primitives/Button.svelte';
+  import LoadingRing from '../primitives/LoadingRing.svelte';
 
   interface Props {
-    /** Loading follows the session's transport.loading, less clips showing a preview of their target, unless `loading` is given. */
+    /** Loading follows the session's transport.loading, less clips showing a preview of their target, unless `loading` is given; Grid and Spotlight tiles show their own rings instead. */
     session?: ISessionController;
     loading?: boolean;
     /** The status line under the loading ring (one per Compare tile when several). */
@@ -33,11 +35,9 @@
   let { session, loading, status, error = null, onAction }: Props = $props();
 
   const transport = $derived(session ? fromSignal(session.transport) : null);
-  const busy = $derived(loading ?? (transport ? owesUnpreviewed(transport.current) : false));
-
-  function owesUnpreviewed(t: { readonly loading: readonly string[]; readonly previewed: readonly string[] }): boolean {
-    return t.loading.some((id) => !t.previewed.includes(id));
-  }
+  const layout = $derived(session ? fromSignal(session.layout) : null);
+  const tileRings = $derived(layout ? ringsPerTile(stageKind(layout.current)) : false);
+  const busy = $derived(loading ?? (transport && !tileRings ? unpreviewed(transport.current).length > 0 : false));
   const lines = $derived(status === undefined ? [] : typeof status === 'string' ? [status] : status);
 
   const showing = $derived.by(() => (error ? Symbol('showing') : null));
@@ -83,10 +83,7 @@
     data-lifecycle="loading"
     class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 font-sans text-[12px] text-fg"
   >
-    <span
-      aria-hidden="true"
-      class="block size-[28px] animate-spin rounded-full border-2 border-current border-t-transparent opacity-70 motion-reduce:animate-[spin_3s_linear_infinite]"
-    ></span>
+    <LoadingRing />
     {#each lines as line, i (i)}<span>{line}</span>{/each}
   </div>
 {/if}

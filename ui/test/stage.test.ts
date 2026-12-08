@@ -943,3 +943,53 @@ describe('Stage context menus', () => {
     expect(getComputedStyle(knob).borderTopLeftRadius).not.toBe('0px');
   });
 });
+
+describe('Stage tile loading rings', () => {
+  const ringIn = (stage: HTMLElement, clipId: string) => stage.querySelector<HTMLElement>(`[data-tile="${clipId}"] [data-tile-loading]`);
+
+  it('rings each waiting tile without a preview inside its own cell, and none on settled or previewed tiles', async () => {
+    const { session, stage } = await mountStage({ tiles: 3, layout: 'grid' });
+    session.handlePlaybackEvent({ type: 'waiting', clipIds: ['clip-0', 'clip-2'], previewed: [] });
+    await tick();
+    expect(stage.querySelector('[data-tile-loading]'), 'nothing before the loading delay').toBeNull();
+    session.flushTimers();
+    session.handlePlaybackEvent({ type: 'waiting', clipIds: ['clip-0', 'clip-2'], previewed: ['clip-2'] });
+    session.flushTimers();
+    await tick();
+    const a = ringIn(stage, 'clip-0')!;
+    expect(a, 'A loads with no preview').not.toBeNull();
+    expect(ringIn(stage, 'clip-1'), 'B is settled').toBeNull();
+    expect(ringIn(stage, 'clip-2'), 'C shows a preview of its target').toBeNull();
+    expect(stage.querySelectorAll('[data-tile-loading]')).toHaveLength(1);
+    expect(getComputedStyle(a).pointerEvents).toBe('none');
+    const cell = stage.querySelector('[data-tile="clip-0"]')!.getBoundingClientRect();
+    const spin = a.firstElementChild!.getBoundingClientRect();
+    expect(Math.abs((spin.left + spin.right) / 2 - (cell.left + cell.right) / 2)).toBeLessThan(1);
+    expect(Math.abs((spin.top + spin.bottom) / 2 - (cell.top + cell.bottom) / 2)).toBeLessThan(1);
+
+    session.handlePlaybackEvent({ type: 'waiting', clipIds: [] });
+    await tick();
+    expect(stage.querySelector('[data-tile-loading]')).toBeNull();
+  });
+
+  it('rings tiles in Spotlight, but leaves Single and Split Wipe to the one stage ring', async () => {
+    const { session, stage } = await mountStage({ tiles: 2, layout: 'split' });
+    const wait = () => {
+      session.handlePlaybackEvent({ type: 'waiting', clipIds: ['clip-0', 'clip-1'], previewed: [] });
+      session.flushTimers();
+    };
+    wait();
+    await tick();
+    expect(stage.dataset['stage']).toBe('split');
+    expect(stage.querySelector('[data-tile-loading]')).toBeNull();
+    session.execute({ type: 'toggleEnlarge', clipId: 'clip-1' });
+    await tick();
+    expect(stage.dataset['stage']).toBe('spotlight');
+    expect(stage.querySelectorAll('[data-tile-loading]')).toHaveLength(2);
+    session.setTiles(1);
+    wait();
+    await tick();
+    expect(stage.dataset['stage']).toBe('single');
+    expect(stage.querySelector('[data-tile-loading]')).toBeNull();
+  });
+});
