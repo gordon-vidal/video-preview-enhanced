@@ -5,11 +5,14 @@
     "paths": [
       "policy/autonomy.json",
       "tools/land.js",
+      "test/host/loc_ratchet_test.js",
+      "tools/check-loc-ratchet.js",
       "test/vscode/journeys/**",
       "test/twin/specs/**",
       "test/twin/parity-ledger.json"
     ],
     "packageJsonFields": ["version", "dependencies", "devDependencies", "peerDependencies", "optionalDependencies", "overrides"],
+    "ceilingFiles": ["tools/loc-ratchet.json"],
     "contentRules": []
   },
   "protectedTests": ["test/vscode/journeys/**", "test/twin/specs/**", "test/twin/parity-ledger.json"],

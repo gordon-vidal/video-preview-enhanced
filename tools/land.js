@@ -66,6 +66,24 @@ function ledgerWeakening(before, after) {
   return out;
 }
 
+/**
+ * How a change to a LOC ceiling file (tools/loc-ratchet.json) loosens it: a ceiling raised, a new entry (its ceiling is
+ * whatever the file measured at the time) or an entry removed. Lowering a ceiling is the ratchet working and is not gated.
+ * @param {string|undefined} before @param {string|undefined} after @returns {string[]}
+ */
+function ceilingLoosening(before, after) {
+  if (before === undefined || after === undefined) return ['(no before/after: treated as loosened)'];
+  let a; let b;
+  try { a = JSON.parse(before); b = JSON.parse(after); } catch { return ['(unparseable ceilings)']; }
+  const out = [];
+  for (const [file, ceiling] of Object.entries(b)) {
+    if (!(file in a)) out.push(`${file}: new ceiling ${ceiling}`);
+    else if (!(ceiling <= a[file])) out.push(`${file}: ceiling raised ${a[file]} -> ${ceiling}`);
+  }
+  for (const file of Object.keys(a)) if (!(file in b)) out.push(`${file}: ceiling removed`);
+  return out;
+}
+
 const changedLines = (patch) => String(patch || '').split(/\r?\n/).filter((l) => /^[+-](?![+-]{2} )/.test(l));
 
 /**
@@ -89,6 +107,10 @@ function classifyDiff(files, diffStat, policy) {
     if (p === 'package.json') {
       const fields = packageGateFields(f, hg.packageJsonFields || ['version', 'dependencies']);
       if (fields.length) gates.push({ rule: 'package-json', path: p, detail: `changes ${fields.join(', ')}` });
+    }
+    if (matchesAny(p, hg.ceilingFiles)) {
+      const loosened = ceilingLoosening(f.before, f.after);
+      if (loosened.length) gates.push({ rule: 'loc-ceiling', path: p, detail: `LOC ceiling loosened (split the file instead): ${loosened.join('; ')}` });
     }
     for (const rule of hg.contentRules || []) {
       const rulePaths = rule.paths || (rule.path ? [rule.path] : []);
@@ -127,6 +149,32 @@ function classifyDiff(files, diffStat, policy) {
   }
   const tier = gates.length || holdout.length ? 'humanGate' : visual ? 'autoVisual' : policy.default || 'auto';
   return { tier, gates, tamper, holdout };
+}
+
+const T3_MERGE_SUBJECT = /^Merge\b.*\bt3\//;
+
+/**
+ * Commits that must never reach main: merge commits, and any commit whose subject is a merge naming a t3/ branch
+ * ("Merge branch 't3/x'", "Merge commit 'abc' into t3/x"), the noise an agent merge leaves in the log.
+ * @param {{sha: string, parents: string[], subject: string}[]} commits @param {{allowMerges?: boolean}} [o]
+ * @returns {string[]} one line per offending commit (empty = clean, linear history)
+ */
+function historyViolations(commits, o = {}) {
+  const out = [];
+  for (const c of commits) {
+    const id = c.sha.slice(0, 9);
+    if (!o.allowMerges && c.parents.length > 1) out.push(`${id} is a merge commit (${JSON.stringify(c.subject)}); main stays linear`);
+    else if (T3_MERGE_SUBJECT.test(c.subject)) out.push(`${id} has a t3/ merge message (${JSON.stringify(c.subject)}); reword it`);
+  }
+  return out;
+}
+
+/** @param {string} text output of `git log --format=%H%x09%P%x09%s` @returns {{sha: string, parents: string[], subject: string}[]} */
+function parseCommitLog(text) {
+  return text.split(/\r?\n/).filter(Boolean).map((line) => {
+    const [sha, parents, ...subject] = line.split('\t');
+    return { sha, parents: (parents || '').split(' ').filter(Boolean), subject: subject.join('\t') };
+  });
 }
 
 /**
@@ -200,7 +248,7 @@ function gatherDiff(root, base, branch, policy) {
     || (policy.humanGate.contentRules || []).some((r) => matchesAny(p, r.paths || [r.path]));
   for (const f of files) {
     if (needPatch(f.path) || (f.from && needPatch(f.from))) f.patch = git(root, 'diff', '-M', '-U0', range, '--', ...[f.from, f.path].filter(Boolean)).out;
-    if (f.path === 'package.json' || (matchesAny(f.path, policy.protectedTests) && /\.json$/.test(f.path))) {
+    if (f.path === 'package.json' || matchesAny(f.path, policy.humanGate.ceilingFiles) || (matchesAny(f.path, policy.protectedTests) && /\.json$/.test(f.path))) {
       const show = (ref, p) => { const r = git(root, 'show', `${ref}:${p}`); return r.ok ? r.out : undefined; };
       f.before = show(base, f.from || f.path);
       f.after = show(branch, f.path);
@@ -329,6 +377,10 @@ function main(argv) {
   let policy;
   try { policy = JSON.parse(policyText.ok ? policyText.out : fs.readFileSync(path.join(ROOT, 'policy', 'autonomy.json'), 'utf8')); } catch (e) { console.error(`land: cannot read the policy: ${e.message}`); return 2; }
 
+  // Rebasing flattens merges, so branch-side merge commits are fine; a non-merge commit that carries a t3/ merge message is not.
+  const unclean = historyViolations(parseCommitLog(git(root, 'log', '--no-merges', '--format=%H%x09%P%x09%s', `origin/main..${pinned}`).out));
+  if (unclean.length) { for (const u of unclean) console.error(`land: ${u}`); return 2; }
+
   const { files, diffStat } = gatherDiff(root, 'origin/main', pinned, policy);
   const cls = classifyDiff(files, diffStat, policy);
   say(`land ${o.branch} @ ${pinned.slice(0, 9)}: ${files.length} files, tier ${cls.tier}`);
@@ -358,6 +410,8 @@ function main(argv) {
     wtMade = true;
     const rb = git(tmp, 'rebase', 'origin/main');
     if (!rb.ok) { git(tmp, 'rebase', '--abort'); throw new Error(`rebase onto origin/main failed (conflicts?): ${rb.err.split(/\r?\n/)[0]}`); }
+    const landing = historyViolations(parseCommitLog(git(tmp, 'log', '--format=%H%x09%P%x09%s', 'origin/main..HEAD').out));
+    if (landing.length) throw new Error(`history is not clean linear: ${landing.join('; ')}`);
     const vg = visualGate(cls.tier);
     if (vg.requireTwin && !fs.existsSync(path.join(tmp, 'test', 'twin', 'run.js'))) throw new Error('visual gate: test/twin/run.js is missing, so a visual change cannot be verified');
     const steps = [
@@ -403,4 +457,4 @@ function main(argv) {
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { acquireLock, classifyDiff, describeGates, globToRegExp, ledgerWeakening, parseNameStatus, parseNumstat, parseArgs, refusals, syncBranchRef, visualGate };
+module.exports = { acquireLock, ceilingLoosening, classifyDiff, historyViolations, parseCommitLog, describeGates, globToRegExp, ledgerWeakening, parseNameStatus, parseNumstat, parseArgs, refusals, syncBranchRef, visualGate };

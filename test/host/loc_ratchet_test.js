@@ -1,4 +1,6 @@
 'use strict';
+// Do not bump ceilings without explicit maintainer approval — split the file instead. This test, tools/check-loc-ratchet.js
+// and tools/loc-ratchet.json are human-gated in policy/autonomy.json, so tools/land.js refuses to land a raise on its own.
 
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
@@ -7,6 +9,14 @@ const os = require('node:os');
 const path = require('node:path');
 const { countCodeLines, violations, updatedCeilings, run } = require('../../tools/check-loc-ratchet');
 const { selectTasks, parseArgs } = require('../../tools/verify-fast');
+const { classifyDiff, refusals } = require('../../tools/land');
+
+const policy = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'policy', 'autonomy.json'), 'utf8'));
+for (const file of ['test/host/loc_ratchet_test.js', 'tools/check-loc-ratchet.js']) {
+  const cls = classifyDiff([{ path: file, status: 'M' }], {}, policy);
+  assert.equal(cls.tier, 'humanGate', `${file} must stay human-gated: do not bump ceilings without explicit maintainer approval — split the file instead`);
+  assert.match(refusals(cls, {}, policy).join(), /--allow-human-gate/);
+}
 
 const sample = [
   '// header comment',

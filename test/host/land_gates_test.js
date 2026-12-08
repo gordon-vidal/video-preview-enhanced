@@ -61,4 +61,36 @@ assert.throws(() => land.parseArgs(['b', '--allow-holdout-edit', 'ok']), /needs 
 assert.throws(() => land.parseArgs(['b', '--allow-holdout-edit', '--dry-run']), /needs a reason/);
 assert.equal(land.parseArgs(['b']).holdoutReason, '');
 
-finish('land.js: autoVisual visual gate and the holdout tamper guard');
+// LOC ceilings: an agent can lower them, never raise, add or drop one without the maintainer (commit 1a918992 raised one alone)
+const ceilings = (o) => JSON.stringify(o);
+const ceilingFile = 'tools/loc-ratchet.json';
+const ceil = (before, after) => cls(f(ceilingFile, 'M', { before: ceilings(before), after: ceilings(after) }));
+const base = { 'media/engine.js': 100, 'ui/src/Stage.svelte': 50 };
+assert.equal(ceil(base, { ...base, 'ui/src/Stage.svelte': 51 }).tier, 'humanGate', 'raising a ceiling needs the maintainer');
+assert.match(land.refusals(ceil(base, { ...base, 'ui/src/Stage.svelte': 51 }), {}, policy).join(), /--allow-human-gate/);
+assert.match(ceil(base, { ...base, 'ui/src/Stage.svelte': 51 }).gates[0].detail, /split the file instead.*ceiling raised 50 -> 51/);
+assert.equal(ceil(base, { ...base, 'new.js': 10 }).tier, 'humanGate', 'a new entry is a new ceiling');
+assert.equal(ceil(base, { 'media/engine.js': 100 }).tier, 'humanGate', 'dropping an entry un-ratchets the file');
+assert.equal(ceil(base, { ...base, 'ui/src/Stage.svelte': 40 }).tier, 'auto', 'lowering a ceiling is the ratchet working');
+assert.equal(ceil(base, base).tier, 'auto');
+assert.equal(cls(f(ceilingFile)).tier, 'humanGate', 'no before/after: fail closed');
+assert.deepEqual(land.ceilingLoosening(ceilings(base), '{'), ['(unparseable ceilings)']);
+for (const p of ['test/host/loc_ratchet_test.js', 'tools/check-loc-ratchet.js']) {
+  assert.equal(cls(f(p)).tier, 'humanGate', `${p} is human-gated`);
+  assert.match(land.refusals(cls(f(p)), {}, policy).join(), /--allow-human-gate/, `${p} is refused until the maintainer approves`);
+}
+
+// clean linear history: no merge commits and no t3/ merge messages reach main
+const commit = (sha, subject, parents = ['p']) => ({ sha: sha.padEnd(40, '0'), parents, subject });
+assert.deepEqual(land.historyViolations([commit('a1', 'fix(audio): heard record on drain'), commit('a2', 'Merge remote notes into docs')]), [], 'ordinary commits pass');
+assert.equal(land.historyViolations([commit('b1', "Merge branch 't3/harden-land-guards'")]).length, 1);
+assert.equal(land.historyViolations([commit('b2', "Merge commit '1789214b' into t3/fix-audio-review-findings")]).length, 1);
+assert.match(land.historyViolations([commit('b3', 'Merge main into feature', ['p', 'q'])])[0], /merge commit/, 'any real merge commit is refused');
+assert.deepEqual(land.historyViolations([commit('b4', 'Merge main into feature', ['p', 'q'])], { allowMerges: true }), []);
+assert.equal(land.historyViolations([commit('b5', "Merge commit 'x' into t3/y", ['p', 'q'])], { allowMerges: true }).length, 1, 'the message is refused even where merges are allowed');
+const log = ['aaaaaaaa\tp1\tfix: a', "bbbbbbbb\tp1 p2\tMerge branch 't3/x' into main", 'cccccccc\t\troot\tab'].join('\n');
+assert.deepEqual(land.parseCommitLog(log).map((c) => c.parents.length), [1, 2, 0]);
+assert.equal(land.parseCommitLog(log)[2].subject, 'root\tab');
+assert.equal(land.historyViolations(land.parseCommitLog(log)).length, 1);
+
+finish('land.js: autoVisual visual gate, the holdout tamper guard, LOC ceiling gate and clean-history guard');
