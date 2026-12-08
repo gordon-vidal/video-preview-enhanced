@@ -56,7 +56,7 @@ export class DecoderFactory {
 
   private audioLease(): AudioLease {
     if (!this.audio) {
-      const g = this.widgets.global;
+      const g = (name: string): unknown => this.widgets.global(name);
       const P = this.widgets.require('VpePlayback');
       const AC = g('AudioContext') as (new (o: { latencyHint: string }) => AudioContextLike) | undefined;
       if (typeof AC !== 'function') throw new Error('AudioContext is not available');
