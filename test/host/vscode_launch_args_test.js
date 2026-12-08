@@ -35,6 +35,6 @@ assert.deepEqual(checkVsixAssets(ROOT), []);
 const cruise = verifyTasks(ROOT, { includeUiTest: false }).find((t) => t.name === 'dependency-cruiser');
 assert.ok(cruise && cruise.args.includes('ui/src'), 'dependency-cruiser cruises ui/src');
 assert.ok(cruise.args.some((a) => a.endsWith('svelte-from-ui.cjs')), 'dependency-cruiser parses .svelte through ui/\'s svelte');
-assert.match(require('../../.dependency-cruiser.cjs').forbidden.map((r) => r.name).join(' '), /svelte-views-no-composition-root-or-host/);
+assert.match(require('../../config/dependency-cruiser.cjs').forbidden.map((r) => r.name).join(' '), /svelte-views-no-composition-root-or-host/);
 
 finish('test windows are muted, page assets ship, ui/src is cruised');

@@ -1,6 +1,7 @@
 'use strict';
 // Bug-class-only type-aware ESLint guardrails (no style bikeshedding).
 const { builtinModules } = require('node:module');
+const path = require('node:path');
 const tseslint = require('typescript-eslint');
 
 const DISPATCH_LOOKUP = {
@@ -106,7 +107,7 @@ module.exports = [
           './config/tsconfig.ui.json',
           './config/tsconfig.vitest.json',
         ],
-        tsconfigRootDir: __dirname,
+        tsconfigRootDir: path.resolve(__dirname, '..'),
       },
     },
     linterOptions: { reportUnusedDisableDirectives: 'error' },

@@ -1,5 +1,5 @@
 'use strict';
-// The layer rules in .dependency-cruiser.cjs bite: a throwaway tree with one forbidden import per rule, by value and
+// The layer rules in config/dependency-cruiser.cjs bite: a throwaway tree with one forbidden import per rule, by value and
 // by type, fails exactly that rule, and the allowed imports next to them (neutral contract types) pass.
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
@@ -63,7 +63,7 @@ fs.writeFileSync(path.join(dir, 'tsconfig.json'), JSON.stringify({ compilerOptio
 /** Each broken rule, as `from -> rule`, of the real rule set over the throwaway tree. */
 async function violations() {
   const { cruise } = await import('dependency-cruiser');
-  const ruleSet = require(path.join(ROOT, '.dependency-cruiser.cjs'));
+  const ruleSet = require(path.join(ROOT, 'config', 'dependency-cruiser.cjs'));
   const cwd = process.cwd();
   process.chdir(dir);
   try {

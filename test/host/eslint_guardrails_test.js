@@ -1,5 +1,5 @@
 'use strict';
-// Verifies eslint.config.cjs catches the intended bug classes (floating promises, non-exhaustive switches,
+// Verifies config/eslint.config.cjs catches the intended bug classes (floating promises, non-exhaustive switches,
 // plain-object dispatcher lookups) and errors on raw timers/listeners without { signal }.
 // Under CI=true, typescript-estree infers singleRun=true and reads filePath from disk, ignoring lintText() buffers.
 process.env.TSESTREE_SINGLE_RUN = 'false';
@@ -12,7 +12,7 @@ const { ESLint } = require('eslint');
 const ROOT = path.resolve(__dirname, '..', '..');
 
 async function lintSnippet(code, file = path.join('media', 'session', 'StartTarget.ts')) {
-  const eslint = new ESLint({ cwd: ROOT });
+  const eslint = new ESLint({ cwd: ROOT, overrideConfigFile: path.join(ROOT, 'config', 'eslint.config.cjs') });
   const [result] = await eslint.lintText(code, { filePath: path.join(ROOT, file) });
   return result.messages;
 }

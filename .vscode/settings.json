@@ -1,0 +1,12 @@
+{
+  "files.exclude": {
+    "dist": true,
+    "media/dist": true,
+    "test/perf/results": true,
+    "test/vscode/.code": true,
+    "test/vscode/out": true
+  },
+  "eslint.options": {
+    "overrideConfigFile": "config/eslint.config.cjs"
+  }
+}

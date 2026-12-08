@@ -26,8 +26,8 @@ function verifyTasks(root = ROOT, { includeUiTest } = {}) {
   const tool = (name) => path.join('tools', name);
   /** @type {import('./parallel-run').Task[]} */
   const tasks = [
-    ['knip', [binScript('knip', 'knip', root)]],
-    ['eslint', [binScript('eslint', 'eslint', root), '--quiet',
+    ['knip', [binScript('knip', 'knip', root), '--config', 'config/knip.json']],
+    ['eslint', [binScript('eslint', 'eslint', root), '--config', 'config/eslint.config.cjs', '--quiet',
       'src/ts', 'media/engine', 'media/page', 'media/platform', 'media/playback', 'media/session', 'media/ui', 'media/wire', 'test/vitest']],
     ['typecheck', [tool('check-js.js')]],
     ['typecheck:ui', [tsc, '-p', 'config/tsconfig.ui.json']],
@@ -39,7 +39,7 @@ function verifyTasks(root = ROOT, { includeUiTest } = {}) {
     ['typecheck:host', [tsc, '-p', 'config/tsconfig.host.json']],
     ['typecheck:test-engine', [tsc, '-p', 'config/tsconfig.test-engine.json']],
     ['dependency-cruiser', ['--require', path.join(root, tool('svelte-from-ui.cjs')), binScript('dependency-cruiser', 'dependency-cruiser', root),
-      '--config', '.dependency-cruiser.cjs', 'src', 'media', 'ui/src', 'ui/test', 'test/engine', 'test/vitest']],
+      '--config', 'config/dependency-cruiser.cjs', 'src', 'media', 'ui/src', 'ui/test', 'test/engine', 'test/vitest']],
     ['build-host --check', [tool('build-host.js'), '--check']],
     ['check-host-js', [tool('check-host-js.js')]],
     ['check-no-new-js', [tool('check-no-new-js.js')]],

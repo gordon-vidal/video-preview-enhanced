@@ -23,6 +23,7 @@ with `review.cmd <ref>` / `review.sh <ref>` ([docs/REVIEW.md](docs/REVIEW.md)).
 
 ## Where things are decided
 
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the layers, the wire between host and webview, and the guardrails that enforce them.
 - [docs/TESTING.md](docs/TESTING.md): test layers, commands and what to run before a pull request.
 - [docs/PRODUCT.md](docs/PRODUCT.md): product behaviour. [docs/DESIGN.md](docs/DESIGN.md): look and UI tokens.
 - [docs/adr/](docs/adr/): signed-off architecture decisions.

@@ -25,10 +25,7 @@ config/**
 src/**
 # Type declarations for `npm run typecheck` only: no page or host loads them
 media/**/*.d.ts
-.dependency-cruiser.cjs
-eslint.config.cjs
 .jscpd.json
-knip.json
 *.vsix
 
 # Webview UI sources: only the generated bundles in media/dist/ ship (built by npm run build)
