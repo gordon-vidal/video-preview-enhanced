@@ -25,14 +25,14 @@ const gl = new Proxy({}, { get: (t, k) => (k === 'getExtension' ? () => null : g
 const canvas = { getContext: () => gl, width: 1920, height: 1080, hidden: false };
 const t0 = performance.now();
 class FakeAudioContext {
-  constructor() { this.state = 'running'; this.destination = {}; }
+  constructor() { this.state = 'running'; this.destination = {}; this.sampleRate = 48000; this.onstatechange = null; }
   get currentTime() { return (performance.now() - t0) / 1000; }
   createGain() { return { gain: { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {} }, connect() {}, disconnect() {} }; }
   createBuffer(ch, n, sr) {
     const planes = Array.from({ length: ch }, () => new Float32Array(n));
     return { numberOfChannels: ch, length: n, sampleRate: sr, duration: n / sr, copyToChannel: (p, c) => planes[c].set(p), getChannelData: (c) => planes[c] };
   }
-  createBufferSource() { return { connect() {}, start() {}, stop() {}, set onended(f) { this.f = f; } }; }
+  createBufferSource() { return { connect() {}, disconnect() {}, start() {}, stop() {}, set onended(f) { this.f = f; } }; }
   resume() { this.state = 'running'; return Promise.resolve(); }
   suspend() { this.state = 'suspended'; return Promise.resolve(); } // engine.js restAudio (the AudioContext rests while paused)
   close() { return Promise.resolve(); }

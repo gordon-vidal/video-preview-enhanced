@@ -6,7 +6,8 @@
 const { GLRenderer, matrixBySize } = VpeGlRenderer;
 const { taggedMatrix, h264Config, hdrLabel, toWebAudio, AUDIO_CODECS, speedText,
   nv12ToI420 } = VpeCodecUtils;
-const { timeline, seekPlanner, transport, clock: clockApi, decoderPort, EnginePortAdapter, AudioOutput, MediaClock } = /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
+const { timeline, seekPlanner, transport, clock: clockApi, decoderPort, EnginePortAdapter, AudioOutput, MediaClock, PcmQueue,
+  SharedAudioContext, TransportFsm, slowTilePolicy, audioDemand } = /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
 const { memFor, pictureArea, startupTimeline, mark } = VpeDecoderBoot;
 
 // eslint-disable-next-line no-unused-vars
@@ -83,6 +84,9 @@ function createEngine(env) {
   const REMOTE_STEP_QUIET_MS = 200;
   const REMOTE_STEP_MAX_MS = 1000;
   const wcFailed = new Set();
+  // A Blob URL module and an AudioWorkletNode: the worklet sink; without them the buffer-source sink stays.
+  const workletGlobals = () => (typeof AudioWorkletNode === 'function' && typeof Blob === 'function' && typeof URL === 'function'
+    ? { Blob, URL, AudioWorkletNode } : null);
   class LibavPlayer {
     /** @param {any} meta @param {any} cfg @param {{ videoSink?: any }} [opts] videoSink: where pictures go instead of the canvas. */
     constructor(meta, cfg, opts = {}) {
@@ -97,7 +101,6 @@ function createEngine(env) {
       this.n = 0;
       this.startT = null;
       this.queue = [];
-      this.audio = [];
       this.playing = false;
       this.pauseT = 0;
       this.shownT = null;
@@ -122,11 +125,10 @@ function createEngine(env) {
       this.sink = opts.videoSink || null;
       if (this.sinkInjected) this.sink.setRotation?.(this.rotation);
       this.ac = null;
-      this.gain = null;
       this.rate = 1;
       this.loopEnabled = true;
       this.whenSlow = cfg.whenSlow === 'skip' ? 'skip' : 'every';
-      this.audioOutput = this.createAudioOutput();
+      this.initAudio();
       this.mem = memFor(cfg);
       this.started = this.start();
     }
@@ -494,8 +496,7 @@ function createEngine(env) {
     checkAudioLag() {
       if (this.amode !== 'webcodecs' || !this.adec || !this.playing || this.aToSoft || this.seekTarget !== null || this.aSubmitT === undefined || this.cfg.native) { this.aLagFrom = null; this.aOutWin = []; return; }
       const now = this.now();
-      const last = this.audio[this.audio.length - 1];
-      const aEnd = last ? last.t + last.dur : now;
+      const aEnd = this.pcm.end() ?? now;
       const t = performance.now();
       const w = this.aOutWin && this.aOutWin.rate === this.rate ? this.aOutWin : (this.aOutWin = Object.assign([], { rate: this.rate }));
       w.push([t, aEnd]);
@@ -522,8 +523,8 @@ function createEngine(env) {
         this.loopCache = null;
         const now = this.now();
         if (this.adec) { try { this.adec.close(); } catch {} this.adec = null; }
-        const last = this.audio[this.audio.length - 1];
-        const from = last ? Math.max(now, last.t + last.dur) : now;
+        const end = this.pcm.end();
+        const from = end !== undefined ? Math.max(now, end) : now;
         this.audioKeepUntil = from;
         const reply = this.waitWorker('audioSelected', 'selectAudio');
         this.worker.postMessage({ type: 'selectAudio', id: this.audioId, mode: 'soft', t: from });
@@ -538,12 +539,24 @@ function createEngine(env) {
       }).catch((e) => { if (!e || !e.disposed) throw e; });
     }
 
+    // Lazy parts: the engine tests build players without the constructor.
+    initAudio() {
+      this.audioOutput = this.createAudioOutput();
+    }
+
+    get pcm() { return this.ownPcm || (this.ownPcm = new PcmQueue()); }
+
+    /** The decoded sound (media/playback/pcm-queue.ts), oldest first. */
+    get audio() { return this.pcm.chunks; }
+
+    get transportFsm() { return this.ownFsm || (this.ownFsm = new TransportFsm(slowTilePolicy(this.cfg && this.cfg.onSlowTile))); }
+
     createAudioOutput() {
       return new AudioOutput(clock, {
         playing: () => this.playing,
         hidden: () => this.hidden,
         enabled: () => this.amode !== 'none',
-        chunks: () => this.audio,
+        chunks: () => this.pcm.chunks,
         onRunning: () => wake(),
         onAutoplayMute: setMuteUi,
         beforeWakeEnds: () => {
@@ -557,57 +570,48 @@ function createEngine(env) {
           const Stretch = globalThis.TimeStretch;
           return Stretch && ((channels, sampleRate) => new Stretch({ channels, sampleRate }));
         },
+        holdOnUnderrun: () => !this.followerClock,
+        endT: () => (this.startT !== null && this.meta.duration ? (this.startT || 0) + this.meta.duration : Infinity),
+        onBuffering: (held) => { this.transport({ type: held ? 'underrun' : 'refilled' }); },
       });
     }
+
+    /**
+     * Every start, stop and re-anchor of the sound goes through the transport state machine
+     * (media/playback/transport-fsm.ts): only a seek lets sound already heard play again.
+     * @param {import('./playback/transport-fsm').TransportEvent} e
+     */
+    transport(e) {
+      const fx = this.transportFsm.dispatch(e);
+      if (fx.mute !== null) this.audioOutput.setSilenced(fx.mute);
+      if (fx.forgetHeard) this.audioOutput.forgetHeard();
+      if (fx.stopAudio) this.audioOutput.stop();
+      if (fx.anchor) this.anchor(fx.anchor.t, fx.anchor.why);
+    }
+
+    /** Same timeline, new anchor: what was heard is not heard again. */
+    reanchor(t, why = 'seek') { this.transport({ type: 'reanchor', at: t, why }); }
+
+    /** A jump the viewer asked for. */
+    jumpTo(t) { this.transport({ type: 'seek', to: t, playing: !!this.playing }); }
 
     ensureAudio() {
       if (!this.info.audio || this.ac) return;
-      this.ac = new AudioContext({ latencyHint: 'playback' });
+      // The page shares one AudioContext between its tiles (DecoderFactory); alone, the player owns one.
+      if (env.audio) this.attachLease(env.audio());
+      else this.attachAudio(new AudioContext({ latencyHint: 'playback' }));
       if (this.cfg.native && !this.remoteStream) this.worker.postMessage({ type: 'audioRate', rate: this.ac.sampleRate });
-      this.gain = this.ac.createGain();
-      this.gain.connect(this.ac.destination);
-      this.attachAudio();
     }
 
-    attachAudio() {
-      const ac = this.ac;
-      const gain = this.gain;
-      this.audioOutput.attach({
-        get state() { return ac.state; },
-        get currentTime() { return ac.currentTime; },
-        resume: () => ac.resume(),
-        suspend: () => ac.suspend(),
-        close: () => { ac.onstatechange = null; return ac.close(); },
-        setGain: (value) => { if (gain) gain.gain.value = value; },
-        makeBuffer: (planes, rate) => {
-          const buffer = ac.createBuffer(planes.length, planes[0].length, rate);
-          planes.forEach((plane, channel) => buffer.copyToChannel(plane, channel));
-          return buffer;
-        },
-        start: (buffer, when, offset, ended, fadeIn = 0) => {
-          const source = ac.createBufferSource();
-          source.buffer = buffer;
-          // Its own gain: a ramp on the volume node would race setGain's direct writes (and could stick at 0).
-          const fader = ac.createGain();
-          source.connect(fader);
-          fader.connect(gain);
-          if (fadeIn > 0) {
-            fader.gain.setValueAtTime(0, when);
-            fader.gain.linearRampToValueAtTime(1, when + fadeIn);
-          }
-          source.start(when, offset);
-          source.onended = () => { try { fader.disconnect(); } catch {} ended(); };
-          source.fadeOut = (seconds) => {
-            const at = ac.currentTime;
-            fader.gain.cancelScheduledValues(at);
-            fader.gain.setValueAtTime(fader.gain.value, at);
-            fader.gain.linearRampToValueAtTime(0, at + seconds);
-            source.stop(at + seconds);
-          };
-          return source;
-        },
-      });
-      ac.onstatechange = () => this.audioOutput.stateChanged();
+    /** @param {any} ac a context this player owns: closed with it */
+    attachAudio(ac) {
+      this.attachLease(new SharedAudioContext({ create: () => ac, closeWhenEmpty: true, worklet: workletGlobals() }).lease());
+    }
+
+    /** @param {import('./playback/audio-sink').AudioLease} lease */
+    attachLease(lease) {
+      this.ac = lease.context;
+      this.audioOutput.attach(lease);
     }
 
     get sources() { return this.audioOutput.sources; }
@@ -788,7 +792,7 @@ function createEngine(env) {
           this.insertHold();
           this.seekTarget = null;
           this.seekBefore = null;
-          if (this.playing) { this.stopAudio(); this.anchor(this.pauseT); }
+          if (this.playing) this.reanchor(this.pauseT);
         }
         this.pump();
       });
@@ -936,7 +940,7 @@ function createEngine(env) {
       if (this.startT === null) {
         this.startT = fr.t;
         if (!this.playing) this.pauseT = fr.t;
-        else if (this.seekTarget === null) { this.pauseT = fr.t; this.stopAudio(); this.anchor(fr.t); }
+        else if (this.seekTarget === null) { this.pauseT = fr.t; this.reanchor(fr.t); }
         if (this.pendingCues) { const p = this.pendingCues; this.pendingCues = null; for (const c of p) if (c.track === this.subId) this.emitCue(c); }
         const deferred = this.pipeline().takeDeferredSeek();
         if (deferred !== undefined) clock.setTimer(() => this.seekTime(deferred), 0);
@@ -977,7 +981,7 @@ function createEngine(env) {
         // Landed when its picture is drawn (tick), not when decoded: a frame never shown is no landing.
         if (this.seekStartMs !== undefined) this.epochs().mark('landing');
         if (!this.playing) this.scheduleFill();
-        if (this.playing) { this.stopAudio(); this.anchor(this.pauseT); }
+        if (this.playing) this.reanchor(this.pauseT);
       }
       this.insert(fr);
       if (this.loopCache && this.keepLoopBytes(fr.yuv ? fr.yuv.data.buffer.byteLength : fr.bytes)) {
@@ -1088,29 +1092,16 @@ function createEngine(env) {
     addAudio(t, sampleRate, planes, mask = 0) {
       if (!this.ac || !planes.length || !planes[0].length) return;
       planes = toWebAudio(planes, mask);
-      const keep = this.keepLoopBytes(planes.length * planes[0].length * 4);
-      // Container times are often rounded to the ms: a chunk within 5 ms of the previous end continues it exactly.
-      const prev = this.audio[this.audio.length - 1];
-      if (prev && Math.abs(t - (prev.t + prev.dur)) < 0.005) t = prev.t + prev.dur;
+      const prev = this.pcm.last();
+      const at = prev && Math.abs(t - (prev.t + prev.dur)) < 0.005 ? prev.t + prev.dur : t;
       const ps = this.playStart;
-      if (ps && ps.soundReadyMs === undefined && t <= ps.from + 0.02 && t + planes[0].length / sampleRate > ps.from + 0.02) {
+      if (ps && ps.soundReadyMs === undefined && at <= ps.from + 0.02 && at + planes[0].length / sampleRate > ps.from + 0.02) {
         ps.soundReadyMs = Math.round(performance.now() - ps.t0);
         this.notePlayStart();
       }
-      // Join short chunks (TrueHD's 40-sample frames): a source node each was up to 1200 nodes a second.
-      if (prev && !prev.src && t === prev.t + prev.dur && prev.dur < 0.05 && prev.buf.sampleRate === sampleRate && prev.buf.numberOfChannels === planes.length) {
-        const n0 = prev.buf.length;
-        const joined = this.ac.createBuffer(planes.length, n0 + planes[0].length, sampleRate);
-        planes.forEach((p, c) => { const d = new Float32Array(n0 + p.length); d.set(prev.buf.getChannelData(c)); d.set(p, n0); joined.copyToChannel(d, c); });
-        prev.buf = joined;
-        prev.dur = joined.duration;
-        return;
-      }
-      const buf = this.ac.createBuffer(planes.length, planes[0].length, sampleRate);
-      planes.forEach((p, c) => buf.copyToChannel(p, c));
-      const chunk = { t, dur: buf.duration, buf, src: null };
-      this.audio.push(chunk);
-      if (keep) this.loopCache.audio.push(chunk);
+      const keep = this.keepLoopBytes(planes.length * planes[0].length * 4);
+      const added = this.pcm.push(t, sampleRate, planes);
+      if (added && !added.joined && keep) this.loopCache.audio.push(added.chunk);
     }
 
     pump() {
@@ -1124,7 +1115,7 @@ function createEngine(env) {
       const vAhead = this.queue.length ? this.queue[this.queue.length - 1].t - now : 0;
       const pending = (this.vdec ? this.vdec.decodeQueueSize : 0);
       const bytes = Math.max(this.queuedBytes(), this.loopCache ? this.loopCache.bytes : 0) + this.keptBytes();
-      const aEnd = this.audio.length ? this.audio[this.audio.length - 1].t + this.audio[this.audio.length - 1].dur : 0;
+      const aEnd = this.pcm.end() ?? 0;
       const playingAhead = this.remoteReadAhead() ? REMOTE_AHEAD_S : 1;
       const ahead = this.playing ? playingAhead : this.fastDecoder() ? PAUSED_AHEAD_S : 3600;
       const gpuFull = this.vmode === 'webcodecs' && !this.playing && this.noSpill && this.gpuFrames() + pending >= GPU_FRAMES;
@@ -1134,10 +1125,13 @@ function createEngine(env) {
       // Edge's AAC decoder releases sound at about real time: at 2x 500+ packets queued while the sound ran dry.
       const aInDecoder = this.amode === 'webcodecs' && this.aSubmitT !== undefined ? this.aSubmitT - Math.max(aEnd, now) : 0;
       const needA = this.amode !== 'none' && this.wantsAudio !== false && aEnd - now < 1.5 * Math.max(1, this.rate) && !aStalled && aInDecoder < 2 * Math.max(1, this.rate);
-      if ((this.catchUp && !this.hidden) || ((needV || needA || this.seekTarget !== null) && bytes < this.budget())) {
+      // Sound running low reads on past a full picture budget, within a bounded overshoot and in small reads.
+      const demand = audioDemand({ needAudio: needA, soundAheadS: aEnd - now, rate: this.rate, playing: !!this.playing, bytes, budget: this.budget() });
+      if ((this.catchUp && !this.hidden) || ((needV || needA || this.seekTarget !== null) && bytes < this.budget()) || demand.read) {
         this.pipeline().request();
         // Measured: one packet per batch until the first picture cut 1080p HEVC's first frame from ~220 to ~135 ms.
-        const limit = this.vmode === 'soft' ? (this.firstShown && !this.cfg.largeGrid ? 96 * 1024 : 1) : !this.playing && this.firstShown ? 64 * 1024 : 384 * 1024;
+        const limit = demand.read && !(bytes < this.budget()) ? demand.limit
+          : this.vmode === 'soft' ? (this.firstShown && !this.cfg.largeGrid ? 96 * 1024 : 1) : !this.playing && this.firstShown ? 64 * 1024 : 384 * 1024;
         if (this.remoteStream) this.remoteReadAt = performance.now();
         this.worker.postMessage({ type: 'more', gen: this.gen, limit, ...(videoUntil !== undefined ? { videoUntil } : {}) });
       }
@@ -1205,13 +1199,11 @@ function createEngine(env) {
       this.followerHold?.reset();
       this.shownStale = true;
       this.queue = cache.video.slice();
-      this.stopAudio();
-      for (const a of cache.audio) a.src = null;
-      this.audio = cache.audio.slice();
+      this.pcm.replace(cache.audio);
       // Carry the sub-frame overshoot so display ticks don't lengthen every loop.
       const t = transport.loopTime(now, start, end);
       this.updateAudioLive(t);
-      this.anchor(t);
+      this.jumpTo(t);
       return t;
     }
 
@@ -1541,10 +1533,7 @@ function createEngine(env) {
     }
 
     /** @param {number} mediaTime */
-    holdAt(mediaTime) {
-      this.stopAudio();
-      this.anchor(mediaTime, 'source');
-    }
+    holdAt(mediaTime) { this.reanchor(mediaTime, 'source'); }
     // checkJs: end
 
     /** @returns {'scrubbing' | 'paused' | 'loading' | 'seeking' | 'waking' | 'playing'} */
@@ -1591,8 +1580,6 @@ function createEngine(env) {
     // Clock handoffs keep queued sound; seeks and rate changes stop it explicitly.
     anchor(t, why = 'seek') { this.mediaClock.anchor(t, why, this.rate); }
 
-    stopAudio() { this.audioOutput.stop(); }
-
     scheduleAudio(now) {
       this.audioOutput.schedule(now, !!this.eof, (mediaT) => {
         const ps = this.playStart;
@@ -1625,6 +1612,7 @@ function createEngine(env) {
       if (this.scrubHeldT !== undefined || this.vmode === undefined) return;
       this.updateAudioLive(this.now());
       this.checkAudioLag();
+      if (this.transportFsm.state === 'catching-up' && !this.catchUpPolicy.behind(performance.now())) this.transport({ type: 'caught-up' });
       let now = this.now();
       this.syncAudioClock(now);
       const { limit, wrap } = transport.decoderRange({
@@ -1660,10 +1648,10 @@ function createEngine(env) {
         if (pipe.holdForPicture(performance.now(), remoteDry ? now : undefined) && !this.slowWarned) {
           log(`waiting for the picture at ${this.rel(this.shownT).toFixed(2)} s (${remoteStarved ? 'remote stream buffering' : 'no sound drives the clock'})`);
         }
-        if (remoteStarved) this.stopAudio();
-        else this.catchUpPolicy.markBehind(performance.now());
+        if (!remoteStarved) this.catchUpPolicy.markBehind(performance.now());
         this.reanchorCount = (this.reanchorCount || 0) + 1;
-        this.anchor(remoteStarved ? (remoteDry ? now : pipe.heldAt ?? now) : this.shownT + 1 / (this.fps || 30));
+        if (remoteStarved) this.reanchor(remoteDry ? now : pipe.heldAt ?? now);
+        else this.anchor(this.shownT + 1 / (this.fps || 30));
         now = this.now();
       } else if (this.queue.length) pipe.releasePicture();
       const firstPending = this.playbackPhase() === 'loading';
@@ -1674,7 +1662,7 @@ function createEngine(env) {
       }
       const leaderHeld = this.followerClock && this.amode !== 'none' ? this.followLeader(now) : false;
       if (this.audioMayRun() && !(this.remoteStream && pipe.waitingForPicture) && !leaderHeld) this.scheduleAudio(now);
-      while (this.audio.length && this.audio[0].t + this.audio[0].dur < now - 0.5 && !this.audio[0].src) this.audio.shift();
+      this.pcm.trimBefore(now - 0.5);
       let show = null;
       const st = this.stepTo;
       const exactStep = !this.playing && !!st && st.gen === this.gen && !st.timer && this.seekTarget === null
@@ -1708,9 +1696,9 @@ function createEngine(env) {
           if (decision.nonRef !== null) this.nonRefChanged(decision.nonRef);
           if (decision.fast) this.fastChanged(true);
           if (decision.action === 'wait') {
-            this.stopAudio();
+            // The clock goes back to the picture; the sound never does (onSlowTile: muted until caught up, or held).
             this.reanchorCount = (this.reanchorCount || 0) + 1;
-            this.anchor(show.t);
+            this.transport({ type: 'slow', shownT: show.t });
             now = show.t;
           } else if (decision.action === 'skip') {
             this.skipTo(now + Math.min(2, 0.4 + (now - show.t) * 0.5));
@@ -1751,7 +1739,7 @@ function createEngine(env) {
         }
         if (this.remoteStream) { if (this.playing) this.cancelSharp(); else this.scheduleSharp(); }
         // The clock held for this first picture (now()): it runs from here, not from when play was asked for.
-        if (firstPending) { this.stopAudio(); this.anchor(now); }
+        if (firstPending) this.reanchor(now);
         if (!this.firstShown) {
           this.firstShown = true;
           showMessage('');
@@ -1761,7 +1749,7 @@ function createEngine(env) {
         }
       }
       if (this.vmode === 'none' && this.playing) this.shownT = now;
-      if (this.vmode === 'none' && !this.firstShown && (this.audio.length || this.eof)) {
+      if (this.vmode === 'none' && !this.firstShown && (this.pcm.length || this.eof)) {
         this.firstShown = true;
         if (!(this.info && this.info.video)) showMessage('');
         log(`sound ready at ${this.rel(now).toFixed(3)} s (no picture)`);
@@ -1793,7 +1781,7 @@ function createEngine(env) {
 
     loopAgain() {
       this.loopProgress ??= transport.createLoopProgress();
-      return this.loopProgress(this.shownCount || 0, this.audio.length > 0);
+      return this.loopProgress(this.shownCount || 0, this.pcm.length > 0);
     }
 
     finishPlayback(at, reason, terminal, why) {
@@ -1823,8 +1811,7 @@ function createEngine(env) {
     }
 
     endT() {
-      const a = this.audio[this.audio.length - 1];
-      return transport.decodedEnd(this.startT || 0, this.fps || 30, this.lastT, a ? a.t + a.dur : undefined);
+      return transport.decodedEnd(this.startT || 0, this.fps || 30, this.lastT, this.pcm.end());
     }
 
     setNonRef(on) {
@@ -1888,7 +1875,7 @@ function createEngine(env) {
       });
       if (restart !== null) { this.seekAbs(restart, true); return; }
       this.runFromT = this.pauseT;
-      this.anchor(this.pauseT, 'play');
+      this.transport({ type: 'play', at: this.pauseT });
     }
 
     pause() {
@@ -1899,7 +1886,7 @@ function createEngine(env) {
       this.pipeline().releasePicture();
       this.catchUpPolicy.reset();
       if (this.remoteStream) this.worker.postMessage({ type: 'playback', playing: false });
-      this.stopAudio();
+      this.transport({ type: 'pause' });
       this.audioOutput.restLater();
       this.syncBackBudget();
       this.flushTail();
@@ -1918,7 +1905,7 @@ function createEngine(env) {
       if (this.scrubHeldT !== undefined) return;
       this.scrubHeldT = this.shownT ?? this.now();
       this.backLeads?.reset();
-      this.stopAudio();
+      this.jumpTo(this.scrubHeldT);
     }
 
     endScrub() {
@@ -1958,8 +1945,7 @@ function createEngine(env) {
       this.queue = [];
       this.releaseHold();
       this.lookAt(t, this.shownT !== null && t < this.shownT ? -1 : 1);
-      this.stopAudio();
-      this.audio = [];
+      this.pcm.clear();
       this.audioKeepUntil = undefined;
       this.pipeline().restart();
       // No picture (vmode none): nothing would clear a seek target.
@@ -1970,7 +1956,7 @@ function createEngine(env) {
       if (this.vdec) { try { this.vdec.close(); } catch {} this.makeVideoDecoder(); }
       if (this.adec) { try { this.adec.close(); } catch {} this.makeAudioDecoder(); }
       this.playing = wasPlaying;
-      this.anchor(t);
+      this.jumpTo(t);
       this.cancelSharp();
       log(`seek to ${this.rel(t).toFixed(3)} s (gen ${this.gen})`);
       if (this.remoteStream && !wasPlaying && !recoverTransport && this.seekFromPackets(t)) return;
@@ -2340,9 +2326,8 @@ function createEngine(env) {
       this.shownStale = true;
       if (this.vdec) { try { this.vdec.close(); } catch {} this.makeVideoDecoder(); }
       if (this.adec) { try { this.adec.close(); } catch {} this.makeAudioDecoder(); }
-      this.stopAudio();
-      this.anchor(this.now()); // same time: restarts the stretcher
-      this.audio = [];
+      this.reanchor(this.now()); // same time: restarts the stretcher
+      this.pcm.clear();
       this.audioKeepUntil = undefined;
       this.skips = (this.skips || 0) + 1;
       this.catchUpPolicy.skipped(performance.now());
@@ -2370,8 +2355,7 @@ function createEngine(env) {
         this.endState = undefined;
         this.shownStale = true;
         this.pauseT = t;
-        this.stopAudio();
-        this.anchor(t);
+        this.jumpTo(t);
         return;
       }
       // The viewer steps with frame seeks, not stepFrame: without this each paused step back re-decoded its GOP.
@@ -2449,8 +2433,7 @@ function createEngine(env) {
     showQueued(t) {
       while (this.queue.length > 1 && this.queue[1].t <= t + 1e-3) this.release(this.queue.shift());
       this.pauseT = t;
-      this.stopAudio();
-      this.anchor(t);
+      this.jumpTo(t);
     }
 
     flushStep(s) {
@@ -2670,8 +2653,7 @@ function createEngine(env) {
       this.scheduleFill();
       this.endState = undefined;
       this.pauseT = moved[0].t;
-      this.stopAudio();
-      this.anchor(this.pauseT);
+      this.jumpTo(this.pauseT);
       return moved[0].t;
     }
 
@@ -2692,8 +2674,7 @@ function createEngine(env) {
       const now = this.now();
       this.rate = r;
       this.catchUpPolicy.reset();
-      this.stopAudio();
-      this.anchor(now, 'rate');
+      this.reanchor(now, 'rate');
       if (this.pauseT !== undefined && !this.playing) this.pauseT = now;
       if (!this.audioOutput.canStretch(r) && this.amode !== 'none') toast('Sound plays at 0.25×–4× only');
     }
@@ -2708,7 +2689,7 @@ function createEngine(env) {
       this.wantsAudio = on;
       if (!this.cfg.native || !this.worker) return;
       const now = this.now();
-      const t = on && this.audio?.length ? contiguousAudioEnd(now, this.audio) : now;
+      const t = on && this.pcm.length ? contiguousAudioEnd(now, this.pcm.chunks) : now;
       this.worker.postMessage({ type: 'wantsAudio', on, ...(Number.isFinite(t) ? { t } : {}) });
       if (on) this.pump();
     }
@@ -2767,10 +2748,9 @@ function createEngine(env) {
         this.loopOverBudget = false;
         this.audioId = id;
         if (this.adec) { try { this.adec.close(); } catch {} this.adec = null; }
-        this.stopAudio();
-        this.audio = [];
+        this.pcm.clear();
         this.audioKeepUntil = undefined;
-        if (this.playing) this.anchor(now, 'source');
+        if (this.playing) this.reanchor(now, 'source');
         const reply = this.waitWorker('audioSelected', 'selectAudio');
         this.worker.postMessage({ type: 'selectAudio', id, mode, t: now });
         let r;

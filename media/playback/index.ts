@@ -20,5 +20,21 @@ export type { AckEvent, FollowerClock, Have, Want } from './decoder-port';
 export { AudioOutput } from './audio-output';
 export { MediaClock } from './media-clock';
 export type { AnchorEvent, AnchorWhy, ClockSource } from './media-clock';
-export type { AudioBackend } from './audio-output';
 export { createFramePlayer } from './frame-player';
+export type { AudioHost } from './audio-output';
+export { PcmBlock, PcmQueue } from './pcm-queue';
+export type { PcmBuffer, PcmChunk } from './pcm-queue';
+export { FADE_S, renderAheadOf } from './audio-sink';
+export type { AudioContextLike, AudioLease, AudioSink, SinkKind, SinkVoice, ResetAck } from './audio-sink';
+export { BufferSourceSink } from './buffer-source-sink';
+export { WorkletSink, createWorkletSink, loadPcmSink } from './worklet-sink';
+export type { WorkletGlobals } from './worklet-sink';
+export { PCM_SINK_NAME, definePcmSink, pcmSinkSource } from './pcm-sink.worklet';
+export type { PcmSinkMessage, PcmSinkReply, PcmSinkScope } from './pcm-sink.worklet';
+export { SharedAudioContext } from './shared-audio-context';
+export type { SharedAudioOptions } from './shared-audio-context';
+export {
+  TransportFsm, SLOW_TILE_DEFAULT, slowTilePolicy, watermark, bufferStep, START_S, RESUME_S, DRY_MS,
+} from './transport-fsm';
+export type { SlowTilePolicy, TransportEffect, TransportEvent, TransportState, BufferStep } from './transport-fsm';
+export { audioDemand, AUDIO_LOW_S, AUDIO_OVERSHOOT, AUDIO_READ_LIMIT } from './audio-demand';

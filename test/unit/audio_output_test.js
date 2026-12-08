@@ -6,6 +6,7 @@ test.after(() => finish('audio output: all tests ran'));
 const { AudioOutput } = require('../../media/dist/playback-core');
 const TimeStretch = require('../../media/timestretch');
 const { createVirtualClock } = require('../lib/virtual-clock');
+const { backendLease } = require('../lib/backend_lease');
 
 test('audio clock, scheduling, and lifecycle', async () => {
   const clock = createVirtualClock();
@@ -36,20 +37,20 @@ test('audio clock, scheduling, and lifecycle', async () => {
     },
   });
   output.setVolume(0.4, true);
-  output.attach({
+  const { lease, sink } = backendLease({
     get state() { return state; },
     get currentTime() { return currentTime; },
     suspend: async () => { state = 'suspended'; },
     resume: () => new Promise((resolve) => { resume = () => { state = 'running'; resolve(); }; }),
     close: async () => { closes++; },
     setGain: (value) => { gain = value; },
-    makeBuffer: (planes, rate) => buffer(planes.length, planes[0].length, rate),
     start(buf, when, offset, ended) {
-      const source = { buf, when, offset, ended, stopped: false, stop() { this.stopped = true; } };
+      const source = { buf, when, offset, ended, stopped: false, stop() { this.stopped = true; }, fadeOut() { this.stopped = true; } };
       starts.push(source);
       return source;
     },
   });
+  output.attach(lease, sink);
   assert.equal(gain, 0);
   output.setVolume(0.7, false);
   assert.equal(gain, 0.7);
@@ -68,15 +69,16 @@ test('audio clock, scheduling, and lifecycle', async () => {
   output.onAnchor({ mediaT: 10.75, at: clock.now(), rate: 2 });
   assert.equal(starts[0].stopped, true);
   output.schedule(10.75);
-  assert.equal(starts[1].when, 3.5);
-  assert.equal(starts[1].buf.duration, 1.25);
+  // It starts after the 6 ms fade-out (rounded up to the 10 ms sample): nothing heard plays twice.
+  assert.equal(starts[1].when, 3.505);
+  assert.equal(starts[1].buf.duration, 1.24);
   currentTime = 4;
   assert.equal(output.mediaTime(), 11.75);
 
   output.onAnchor({ mediaT: 11.75, at: clock.now(), rate: 2 });
   output.schedule(11.75);
   assert.equal(starts[1].stopped, true);
-  assert.deepEqual([starts[2].when, starts[2].offset], [4, 0], 'a new anchor resets the stretch origin');
+  assert.deepEqual([starts[2].when, starts[2].offset], [4.005, 0], 'a new anchor resets the stretch origin (after the heard fade)');
   starts[2].ended();
   output.updateLive(12);
   clock.advance(500);
@@ -146,7 +148,7 @@ function stretchFixture(initialState = 'running', resume) {
     duration: planes[0].length / rate, sampleRate: rate, numberOfChannels: planes.length,
     getChannelData: (channel) => planes[channel],
   });
-  output.attach({
+  const { lease, sink } = backendLease({
     get state() { return state; },
     get currentTime() { return audioTime; },
     async resume() {
@@ -155,13 +157,13 @@ function stretchFixture(initialState = 'running', resume) {
     },
     suspend: async () => { state = 'suspended'; },
     close: async () => {},
-    makeBuffer: buffer,
     setGain() {},
     start(buf, when, offset) {
       starts.push({ when, offset, duration: buf.duration, rate: buf.sampleRate, channels: buf.numberOfChannels });
       return { stop() {} };
     },
   });
+  output.attach(lease, sink);
   return {
     clock, output, starts,
     advanceAudio: (time) => { audioTime = time; },
@@ -292,12 +294,11 @@ test('de-click fades: per source, only at a discontinuity and on stop, never on 
     playing: () => true, hidden: () => false, enabled: () => true, chunks: () => chunks,
     onRunning() {}, onAutoplayMute() {}, beforeWakeEnds: () => () => {}, stretch: () => undefined,
   });
-  output.attach({
+  const { lease, sink } = backendLease({
     get state() { return state; },
     get currentTime() { return currentTime; },
     suspend: async () => {}, resume: async () => {}, close: async () => {},
     setGain: (v) => gains.push(v),
-    makeBuffer: () => buffer(1),
     start(buf, when, offset, ended, fadeIn = 0) {
       const source = { when, offset, ended, fadeIn, stopped: false, fades: [],
         stop() { this.stopped = true; }, fadeOut(s) { this.fades.push(s); } };
@@ -305,6 +306,7 @@ test('de-click fades: per source, only at a discontinuity and on stop, never on 
       return source;
     },
   });
+  output.attach(lease, sink);
   const anchor = (mediaT) => { output.updateLive(mediaT); output.onAnchor({ mediaT, at: clock.now(), rate: 1 }); };
   anchor(0);
   output.schedule(0);
@@ -338,6 +340,7 @@ test('de-click fades: per source, only at a discontinuity and on stop, never on 
 
   // dispose() mid-fade: the fading sources stop at once, without errors.
   state = 'running';
+  output.forgetHeard();
   anchor(0.2);
   output.schedule(0.2);
   const live = starts.slice(n);
