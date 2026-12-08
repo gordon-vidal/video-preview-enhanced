@@ -1,7 +1,7 @@
 import type { VsCodeApi } from '../session/VsCodeWebviewPort';
 import { isSequence } from './clipSpecs';
 import type {
-  ClipSpec, CreateEngine, CreatePlayer, EngineHostApi, FramePlayerApi, PageConfig, PageDecoder, PlayerHooks, TileRenderers,
+  ClipSpec, CreateEngine, CreatePlayer, EngineHostFactory, FramePlayerApi, PageConfig, PageDecoder, PlayerHooks, TileRenderers,
 } from './types';
 import type { WidgetLookup } from './WidgetLookup';
 
@@ -18,7 +18,7 @@ export class DecoderFactory {
     private readonly cfg: PageConfig,
     private readonly createEngine: CreateEngine | null,
     private readonly frames: FramePlayerApi | null,
-    private readonly platform: EngineHostApi | null,
+    private readonly engineHostOf: EngineHostFactory | null,
     widgets: WidgetLookup,
   ) {
     const C = widgets.global('VpeCompareCompositor');
@@ -29,14 +29,17 @@ export class DecoderFactory {
   readonly createPlayer: CreatePlayer = (clip, _host, hooks) => this.make(clip, hooks);
 
   /** null without engine.js and frame-player.js (Node). */
-  static create(widgets: WidgetLookup, doc: Document | null, vscode: VsCodeApi, cfg: PageConfig): DecoderFactory | null {
+  static create(
+    widgets: WidgetLookup, doc: Document | null, vscode: VsCodeApi, cfg: PageConfig, engineHostOf?: EngineHostFactory,
+  ): DecoderFactory | null {
     const createEngine = widgets.global('createEngine');
     const FP = widgets.get('VpeFramePlayer');
     const frames = FP && typeof FP.createFramePlayer === 'function' ? FP : null;
     const d = doc || widgets.global('document');
     if ((typeof createEngine !== 'function' && !frames) || !d) return null;
-    return new DecoderFactory(d, vscode, cfg, typeof createEngine === 'function' ? createEngine : null, frames,
-      widgets.global('VpePlatform') ?? null, widgets);
+    const P = widgets.global('VpePlatform');
+    const hostOf = engineHostOf ?? (P ? (_clip: ClipSpec, o: Parameters<EngineHostFactory>[1]) => new P.VsCodeEngineHost(o) : null);
+    return new DecoderFactory(d, vscode, cfg, typeof createEngine === 'function' ? createEngine : null, frames, hostOf, widgets);
   }
 
   sharedContexts(): number {
@@ -57,8 +60,8 @@ export class DecoderFactory {
       getState: () => ({}), setState() {},
     };
     if (this.frames && isSequence(clip, cfg)) return this.framePlayer(clip, cv, tagged, hooks);
-    if (!this.createEngine || !this.platform) return null;
-    const engineHost = new this.platform.VsCodeEngineHost({ channel: tagged, page: cfg.page, log: hooks.log });
+    if (!this.createEngine || !this.engineHostOf) return null;
+    const engineHost = this.engineHostOf(clip, { channel: tagged, page: cfg.page, log: hooks.log });
     const tiles = this.tiles;
     const eng = this.createEngine({
       page: cfg.page, debug: !!cfg.debug, canvas: cv, clock: hooks.clock, host: engineHost,

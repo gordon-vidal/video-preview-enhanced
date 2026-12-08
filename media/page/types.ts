@@ -3,6 +3,8 @@ import type { Clock } from '../playback/clock';
 import type { Decoder } from '../playback/index';
 import type * as SessionModule from '../session/index';
 import type { VsCodeApi } from '../session/VsCodeWebviewPort';
+import type { IPagePlatform } from '../session/contracts';
+import type { TimerPort } from '../session/PageStateStore';
 import type { ClipSpec, EngineAdapter } from '../unified-contracts';
 import type { PageViewHandle } from '../ui/view-mount';
 import type { FolderRailConfig } from '../session/FolderRail';
@@ -246,8 +248,33 @@ export interface CompositorApi {
   createTileRenderers?(o: { doc: Document; Grid: unknown }): TileRenderers | null;
 }
 
+export interface EngineHostOptions {
+  /** The decoder's wire to the host, every message tagged with its clip. */
+  readonly channel: VsCodeApi;
+  readonly page: unknown;
+  readonly log: (...a: unknown[]) => void;
+}
+
 export interface EngineHostApi {
-  readonly VsCodeEngineHost: new (o: { channel: VsCodeApi; page: unknown; log: (...a: unknown[]) => void }) => EngineHostLink;
+  readonly VsCodeEngineHost: new (o: EngineHostOptions) => EngineHostLink;
+}
+
+/** The engine host of one clip's decoder (default: the VS Code one over `channel`); a web page reads the clip's own file. */
+export type EngineHostFactory = (clip: ClipSpec, o: EngineHostOptions) => EngineHostLink;
+
+/** A page's host wire other than the webview's: `api` sends, `events` delivers the host's replies as 'message' events. */
+export interface PageHostChannel {
+  readonly api: VsCodeApi;
+  readonly events: EventTarget;
+}
+
+/** What a page platform is built from: the page's port to its host, its timers, window, document and config. */
+export interface PlatformContext {
+  readonly port: PagePort;
+  readonly timers: TimerPort;
+  readonly win: Window | null;
+  readonly doc: Document;
+  readonly cfg: PageConfig;
 }
 
 /** The classic scripts' globals the root and its parts read; a test passes its own in `BootEnv.widgets`. */
@@ -336,6 +363,11 @@ export interface BootEnv {
   readonly doc?: Document;
   readonly win?: Window | null;
   readonly vscode?: VsCodeApi;
+  /** The host wire instead of the webview's API and the window's messages (a web page). */
+  readonly channel?: PageHostChannel;
+  /** The page platform instead of VsCodePagePlatform. */
+  readonly platformFactory?: (ctx: PlatformContext) => IPagePlatform;
+  readonly engineHostFactory?: EngineHostFactory;
   readonly cfg?: PageConfig;
   readonly createPlayer?: CreatePlayer | null;
   readonly compositor?: { dispose?(): void } | null;

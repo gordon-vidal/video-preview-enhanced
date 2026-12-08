@@ -24,7 +24,7 @@ const PAGE_SIM_SRC = [
   'media/dist/webview-ui.js',
   'media/session', 'media/dist/session-core.js', 'test/sim', 'test/lib/virtual-clock.js', 'test/host/fake-dom.js',
 ];
-const PAGE_SIMS = new Set(['page_sim_test.js', 'page_entry_sim_test.js', 'host_wire_sim_test.js', 'walk_sim_test.js', 'session_policy_sim_test.js', 'platform_sim_test.js', 'stage_sim_test.js']);
+const PAGE_SIMS = new Set(['page_sim_test.js', 'page_entry_sim_test.js', 'host_wire_sim_test.js', 'walk_sim_test.js', 'session_policy_sim_test.js', 'platform_sim_test.js', 'stage_sim_test.js', 'web_boot_sim_test.js']);
 const HOST_ARGS = {
   // Tests that check files given on the command line: the generated case clips.
   'avi_scan_test.js': ['test/media/cases/s_mjpeg.avi', 'test/media/cases/s_xvid.avi', 'test/media/containers/h264_aac.avi'],
@@ -225,6 +225,7 @@ const unit = [
   { file: 'test/timestretch/run.js', sources: ['media/timestretch.js'] },
   { file: 'test/unit/abloop_test.js', sources: ['media/abloop.js', 'media/page'] },
   { file: 'test/unit/block_cache_test.js', sources: ['media/platform', 'media/dist/platform-core.js'] },
+  { file: 'test/unit/web_page_platform_test.js', sources: ['media/session', 'media/dist/session-core.js'] },
   { file: 'test/unit/byte_source_test.js', sources: ['media/platform', 'media/dist/platform-core.js', 'test/lib/byte_source_contract.js'] },
   { file: 'test/unit/packet_cache_test.js', sources: ['media/engine', 'media/dist/engine-core.js'] },
   { file: 'test/unit/back_lead_test.js', sources: ['media/engine', 'media/dist/engine-core.js', 'src/ts/back-lead.ts', 'src/back-lead.js', 'src/nativepts.js'] },

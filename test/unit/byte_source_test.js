@@ -1,9 +1,10 @@
 'use strict';
 // node test/run.js unit --grep byte_source: media/platform's ByteSource implementations against the shared contract
-// (test/lib/byte_source_contract.js), plus what only the VS Code one does: its messages, shared requests, errors.
+// (test/lib/byte_source_contract.js), plus what only the VS Code one does: its messages, shared requests, errors; and the
+// web page's engine host over a Blob, which the page's decoder routes as it does the VS Code one.
 const { finish } = require('../lib/finish');
 const assert = require('assert');
-const { BlobByteSource, VsCodeByteSource } = require('../../media/dist/platform-core');
+const { BlobByteSource, BlobEngineHost, VsCodeByteSource } = require('../../media/dist/platform-core');
 const { runByteSourceContract } = require('../lib/byte_source_contract');
 
 const settle = () => new Promise((r) => setImmediate(r));
@@ -61,6 +62,21 @@ function vscodeSource(bytes, page = 3) {
     const empty = h.source.read(8, 4);
     h.source.deliver({ type: 'block', pos: 8, data: null });
     await assert.rejects(empty, { name: 'ByteSourceError', message: 'no data' });
+  }
+
+  { // BlobEngineHost: a link the page routes host replies to (media/page/decoderRoutes.ts), which ignores them.
+    const reports = [];
+    const host = new BlobEngineHost(new Blob([new Uint8Array([1, 2, 3, 4])]), (r) => reports.push(r));
+    assert.strictEqual(typeof host.receive, 'function', 'satisfies the page EngineHostLink');
+    assert.strictEqual(host.receive({ type: 'block', pos: 0, data: new Uint8Array(1) }), undefined);
+    assert.strictEqual(host.native, null, 'no native decoder in a web page');
+    const source = host.openBytes(4);
+    assert.deepStrictEqual([...await source.read(1, 2)], [2, 3], 'the replies it ignored changed nothing');
+    host.report({ type: 'playing' });
+    assert.deepStrictEqual(reports, [{ type: 'playing' }]);
+    source.dispose();
+    host.dispose();
+    host.receive({ type: 'nd' });
   }
 
   finish('byte source checks passed');

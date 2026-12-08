@@ -1,6 +1,6 @@
 import { effect, signal, type ReadonlySignal } from '@preact/signals-core';
 import type { CommitKind, TabIntent } from '../playback/index';
-import type { FolderCarry, PageEvent, SavedPage, SharedPlaybackPrefs, StoredValue, TileMessage } from '../session/contracts';
+import type { FolderCarry, IPagePlatform, PageEvent, SavedPage, SharedPlaybackPrefs, StoredValue, TileMessage } from '../session/contracts';
 import type { FolderRail } from '../session/FolderRail';
 import type { AudioTrackSource, MediaFacts } from '../session/HostPorts';
 import type { PlayerViewPorts } from '../session/PlayerViewPorts';
@@ -8,7 +8,6 @@ import type { IPageNotices, SlowNoticeRequest } from '../session/NoticeCenter';
 import type { PageSession } from '../session/PageSession';
 import type { SubtitleSession } from '../session/subtitles/SubtitleSession';
 import type { SubtitleSettings } from '../session/subtitles/SubtitleSettings';
-import type { VsCodePagePlatform } from '../session/VsCodePagePlatform';
 import type { DesktopInputAdapter, DesktopShortcut } from '../ui/DesktopInputAdapter';
 import type { CaptureEngine, FrameCapture, Picture } from '../ui/FrameCapture';
 import type { InspectionEngine, InspectionTools, InspectionWidgets } from '../ui/InspectionTools';
@@ -45,7 +44,7 @@ export interface SveltePageViewDeps {
   readonly cfg: PageConfig;
   readonly session: PageSession;
   readonly sessionApi: Session;
-  readonly platform: VsCodePagePlatform;
+  readonly platform: IPagePlatform;
   readonly host: PagePort;
   readonly engine: PageEngine;
   readonly transport: Playback['transport'];

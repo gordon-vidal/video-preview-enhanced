@@ -1,10 +1,9 @@
 import type { Clock, TimerId } from '../playback/clock';
 import type { CommitKind, Player, TabIntent } from '../playback/index';
-import type { PageEvent } from '../session/contracts';
+import type { IPagePlatform, PageEvent } from '../session/contracts';
 import type { PageRootMessage, WireClip } from '../session/VsCodePageWire';
 import type { PageSession } from '../session/PageSession';
 import type { StartLanding, StartTarget } from '../session/StartTarget';
-import type { VsCodePagePlatform } from '../session/VsCodePagePlatform';
 import type { VsCodeApi } from '../session/VsCodeWebviewPort';
 import { MountLifetime } from '../ui/ViewShell';
 import type { PlaybackClockSnapshot } from '../ui/view-mount';
@@ -51,7 +50,7 @@ export interface PageParts {
   readonly clock: Clock;
   readonly canFrame: boolean;
   readonly host: PagePort;
-  readonly platform: VsCodePagePlatform;
+  readonly platform: IPagePlatform;
 }
 
 /** The session state the host last sent: the clips, capture and the limit. */
@@ -67,7 +66,7 @@ export interface UnifiedApp {
   readonly view: PageViewApiHandle;
   readonly playerSession: PageSession;
   readonly host: PagePort;
-  readonly platform: VsCodePagePlatform;
+  readonly platform: IPagePlatform;
   readonly engine: PageEngine;
   readonly players: Map<string, PageDecoder>;
   readonly playback: Player;
@@ -94,7 +93,7 @@ export class UnifiedPage implements UnifiedApp {
   readonly ui: PageViewApi;
   readonly view: PageViewApiHandle;
   readonly host: PagePort;
-  readonly platform: VsCodePagePlatform;
+  readonly platform: IPagePlatform;
 
   private readonly cfg: PageConfig;
   private readonly doc: Document;
@@ -157,7 +156,7 @@ export class UnifiedPage implements UnifiedApp {
     this.canFrame = parts.canFrame;
     // Layer-3 scenarios wait for host log lines such as "webview: first frame shown".
     this.log = env.log || ((...a: unknown[]) => host.post({ type: 'log', msg: a.map(String).join(' ') }));
-    const factory = env.createPlayer !== undefined ? null : DecoderFactory.create(widgets, doc, vscode, cfg);
+    const factory = env.createPlayer !== undefined ? null : DecoderFactory.create(widgets, doc, vscode, cfg, env.engineHostFactory);
     this.createPlayer = env.createPlayer !== undefined ? env.createPlayer : factory && factory.createPlayer;
     const { compositor = null, sync = null } = env;
 

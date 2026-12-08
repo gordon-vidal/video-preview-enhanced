@@ -1,13 +1,13 @@
 import { BrowserImageClipboard, type ClipboardWindow } from './BrowserImageClipboard';
 import type {
   ClipId, ClipRangeEntry, EventTargetLike, ExportFrameAnswer, FolderClipMeta, IFolderPort, IImageClipboard,
-  IPageFiles, IPagePlatform, PageEvent, PageLaunch, PlatformCapabilities, RangeRequestKind, RangeSpec, SavedPage,
-  SharedPlaybackPrefs, StoredValue, TileSizeReport, TimerHandle,
+  IPageFiles, IPagePlatform, PageEvent, PageLaunch, PlatformCapabilities, RangeRequestKind, RangeSpec,
+  SharedPlaybackPrefs, TileSizeReport, TimerHandle,
 } from './contracts';
 import { FolderHandoff, type FolderHandoffOffer } from './FolderHandoff';
 import { FolderRailWire, type FolderRailEvent, type IFolderRailPort } from './FolderRailWire';
 import { openLinkOf } from './OpenLink';
-import { sharedPrefsOf } from './PagePrefs';
+import { savedOf, sharedPrefsOf } from './PagePrefs';
 import { PageStateStore, type PageState, type TimerPort } from './PageStateStore';
 import { folderCarryOf, platformWireOf, type PlatformWire } from './PlatformWire';
 import { VSCODE_DESKTOP, type WireMessage, type WirePort } from './VsCodeHostAdapter';
@@ -37,11 +37,6 @@ const TILE_SLOW_MS = 300;
 
 type Rec = { readonly [key: string]: unknown };
 const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
-const savedOf = (prefs: SharedPlaybackPrefs): SavedPage => {
-  const out: { [key: string]: StoredValue } = {};
-  for (const [k, v] of Object.entries(prefs) as [string, StoredValue | undefined][]) if (v !== undefined) out[k] = v;
-  return out;
-};
 
 class MemoryState implements PageState {
   private value: unknown;
