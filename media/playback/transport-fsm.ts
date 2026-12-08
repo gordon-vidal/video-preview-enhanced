@@ -29,6 +29,9 @@ export type TransportEvent =
   /** The pictures are behind the clock; shownT: the picture shown (null for a Compare follower: no own clock). */
   | { readonly type: 'slow'; readonly shownT: number | null }
   | { readonly type: 'caught-up' }
+  /** The Compare group this tile sounds for plays below real time (a start ramping up, a held tile): GroupCadence. */
+  | { readonly type: 'group-slow' }
+  | { readonly type: 'group-real-time' }
   | { readonly type: 'underrun' }
   | { readonly type: 'refilled' }
   | { readonly type: 'ended' };
@@ -55,30 +58,39 @@ const fx = (o: Partial<TransportEffect>): TransportEffect => Object.freeze({ ...
 export class TransportFsm {
   private s: TransportState = 'paused';
   private muted = false;
+  private groupSlow = false;
 
   constructor(readonly onSlowTile: SlowTilePolicy = SLOW_TILE_DEFAULT) {}
 
   get state(): TransportState { return this.s; }
 
-  /** The sound is muted while a slow tile catches up ('mute'). */
-  get soundMuted(): boolean { return this.muted; }
+  /**
+   * The sound is muted ('mute') while this tile catches up, or while its Compare group plays below real time. Only
+   * GroupCadence ends the group's part: a play, a seek or a pause leave it to the next measurement.
+   */
+  get soundMuted(): boolean { return this.muted || this.groupSlow; }
 
   dispatch(e: TransportEvent): TransportEffect {
-    const unmute = this.muted ? false : null;
+    const was = this.soundMuted;
+    const effect = this.apply(e);
+    const now = this.soundMuted;
+    if (was === now) return effect;
+    return fx({ ...effect, mute: now, stopAudio: effect.stopAudio || now });
+  }
+
+  private apply(e: TransportEvent): TransportEffect {
     switch (e.type) {
       case 'play':
         this.s = 'playing';
         this.muted = false;
-        return fx({ mute: unmute, anchor: { t: e.at, why: 'play' } });
+        return fx({ anchor: { t: e.at, why: 'play' } });
       case 'pause':
-        if (this.s === 'paused') return fx({ stopAudio: true });
-        this.s = 'paused';
-        this.muted = false;
-        return fx({ mute: unmute, stopAudio: true });
+        if (this.s !== 'paused') { this.s = 'paused'; this.muted = false; }
+        return fx({ stopAudio: true });
       case 'seek':
         this.s = e.playing ? 'playing' : 'paused';
         this.muted = false;
-        return fx({ mute: unmute, forgetHeard: true, stopAudio: true, anchor: { t: e.to, why: 'seek' } });
+        return fx({ forgetHeard: true, stopAudio: true, anchor: { t: e.to, why: 'seek' } });
       case 'reanchor':
         return fx({ stopAudio: true, anchor: { t: e.at, why: e.why } });
       case 'slow':
@@ -87,7 +99,14 @@ export class TransportFsm {
         if (this.s !== 'catching-up') return NONE;
         this.s = 'playing';
         this.muted = false;
-        return fx({ mute: unmute });
+        return NONE;
+      case 'group-slow':
+        // 'hold': the group hold (sync lockstep) already stops the clock, and the sound with it.
+        if (this.onSlowTile === 'mute') this.groupSlow = true;
+        return NONE;
+      case 'group-real-time':
+        this.groupSlow = false;
+        return NONE;
       case 'underrun':
         if (this.s === 'playing') this.s = 'buffering';
         return NONE;
@@ -98,7 +117,7 @@ export class TransportFsm {
       case 'ended':
         this.s = 'ended';
         this.muted = false;
-        return fx({ mute: unmute, stopAudio: true });
+        return fx({ stopAudio: true });
     }
   }
 
@@ -111,11 +130,10 @@ export class TransportFsm {
       this.s = 'catching-up';
       return fx({ stopAudio: true, anchor });
     }
-    const first = !this.muted;
     this.s = 'catching-up';
     this.muted = true;
     // Muted already: the clock follows the pictures, the sound stays off.
-    return fx({ mute: first ? true : null, stopAudio: first, anchor });
+    return fx({ anchor });
   }
 }
 

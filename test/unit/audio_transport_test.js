@@ -69,6 +69,29 @@ test('transport: onSlowTile table, mute (default) vs hold', () => {
   }
 });
 
+test('transport: the Compare group gate mutes under mute; only the gate ends its part, hold ignores it', () => {
+  const muted = new TransportFsm('mute');
+  muted.dispatch({ type: 'play', at: 1 });
+  assert.deepEqual(plain(muted.dispatch({ type: 'group-slow' })), E(true, false, true, null), 'fades out, stops driving the clock');
+  assert.deepEqual(plain(muted.dispatch({ type: 'group-slow' })), E(null, false, false, null), 'idempotent');
+  assert.deepEqual(plain(muted.dispatch({ type: 'seek', to: 5, playing: true })), E(null, true, true, { t: 5, why: 'seek' }),
+    'a seek leaves the group gate to the next measurement');
+  assert.equal(muted.soundMuted, true);
+  assert.deepEqual(plain(muted.dispatch({ type: 'slow', shownT: 5 })), E(null, false, false, { t: 5, why: 'source' }), 'already silent');
+  assert.deepEqual(plain(muted.dispatch({ type: 'group-real-time' })), E(null, false, false, null), 'its own catch-up still mutes');
+  assert.deepEqual(plain(muted.dispatch({ type: 'caught-up' })), E(false, false, false, null), 'both clear: heard again');
+  assert.equal(muted.soundMuted, false);
+  muted.dispatch({ type: 'group-slow' });
+  assert.deepEqual(plain(muted.dispatch({ type: 'pause' })), E(null, false, true, null));
+  assert.deepEqual(plain(muted.dispatch({ type: 'play', at: 6 })), E(null, false, false, { t: 6, why: 'play' }), 'starts silent');
+  assert.deepEqual(plain(muted.dispatch({ type: 'group-real-time' })), E(false, false, false, null));
+
+  const held = new TransportFsm('hold');
+  held.dispatch({ type: 'play', at: 1 });
+  assert.deepEqual(plain(held.dispatch({ type: 'group-slow' })), E(null, false, false, null), 'hold: the lockstep holds the clock');
+  assert.equal(held.soundMuted, false);
+});
+
 test('transport: underrun and refilled move between playing and buffering only', () => {
   const fsm = new TransportFsm();
   fsm.dispatch({ type: 'underrun' });

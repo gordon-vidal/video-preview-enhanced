@@ -68,34 +68,34 @@ const close = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-9, `${msg}: ${a} vs 
   s.end();
 }
 
-// ---- lockstep: a lagging follower holds the clock until LOCK_STALL_MS without progress ----
+// ---- lockstep: a follower lagging within LATE_S holds the clock until LOCK_STALL_MS without progress ----
 {
   const vc = createVirtualClock();
   const s = Y.createSync({ clock: { now: () => vc.now() } });
   const clockKey = {};
   const B = {};
   const cs = { startT: 0, shownT: 2, pauseT: 2, seekTarget: null, nextQueuedT: 2.04, eof: false, gen: 1, fps: 25, shownCount: 50, current: true };
-  const lagging = { startT: 0, shownT: 1.5, pauseT: 1.5, seekTarget: null, nextQueuedT: 1.54, eof: false, gen: 3, fps: 25, shownCount: 9 };
+  const lagging = { startT: 0, shownT: 1.6, pauseT: 1.6, seekTarget: null, nextQueuedT: 1.64, eof: false, gen: 3, fps: 25, shownCount: 9 };
   const run = (st, extra = {}) => s.lockstep({ clockKey, cs: { ...cs, ...extra }, clockRel: 2, clockOffset: 0,
     followers: [{ key: B, id: 'B', st, tileOffset: 0 }], now: vc.now() });
-  assert.deepEqual(run(lagging), { holdAt: 2, lagging: 'B' }, 'half a second behind holds the clock on its picture');
+  assert.deepEqual(run(lagging), { holdAt: 2, lagging: 'B', offCadence: true }, '0.4 s behind holds the clock on its picture');
   vc.advance(Y.LOCK_STALL_MS);
   assert.equal(run(lagging).holdAt, 2, 'still within LOCK_STALL_MS');
   vc.advance(1);
-  assert.deepEqual(run(lagging), { holdAt: null, lagging: null }, 'no progress for LOCK_STALL_MS: it stops holding');
-  assert.equal(run({ ...lagging, shownCount: 10, shownT: 1.54 }).holdAt, 2, 'progress holds again');
+  assert.deepEqual(run(lagging), { holdAt: null, lagging: null, offCadence: true }, 'no progress for LOCK_STALL_MS: it stops holding');
+  assert.equal(run({ ...lagging, shownCount: 10, shownT: 1.64 }).holdAt, 2, 'progress holds again');
   vc.advance(Y.LOCK_STALL_MS + 1);
-  assert.equal(run({ ...lagging, shownCount: 10, shownT: 1.54 }, { gen: 2 }).holdAt, 2, 'a clock seek measures again');
-  assert.deepEqual(run({ ...lagging, shownCount: 11 }, { seekTarget: 3 }), { holdAt: null, lagging: 'B' },
+  assert.equal(run({ ...lagging, shownCount: 10, shownT: 1.64 }, { gen: 2 }).holdAt, 2, 'a clock seek measures again');
+  assert.deepEqual(run({ ...lagging, shownCount: 11 }, { seekTarget: 3 }), { holdAt: null, lagging: 'B', offCadence: false },
     'not while the clock is about to jump');
   assert.equal(run({ ...lagging, shownCount: 12 }, { current: false }).holdAt, null, 'nor on a stale clock picture');
   assert.equal(run({ ...lagging, shownT: 1.95, shownCount: 13 }).holdAt, null, 'within two frames is in step');
-  assert.equal(run({ ...lagging, shownT: 1.5, nextQueuedT: 2.1, shownCount: 14 }).holdAt, null, 'its next picture is not due yet');
+  assert.equal(run({ ...lagging, shownT: 1.6, nextQueuedT: 2.1, shownCount: 14 }).holdAt, null, 'its next picture is not due yet');
   assert.equal(run({ ...lagging, eof: true, nextQueuedT: null, shownCount: 15 }).holdAt, null, 'a follower at its end');
   assert.equal(run({ ...lagging, seekTarget: 2, shownCount: 16 }).holdAt, 2, 'a follower still seeking lags');
   assert.equal(run(null).holdAt, null, 'outside its clip or paused: never holds');
-  assert.deepEqual(s.lockstep(null), { holdAt: null, lagging: null });
-  assert.equal(Y.lagOf(lagging, 2 + 0.01), 2.01 - 1.5);
+  assert.deepEqual(s.lockstep(null), { holdAt: null, lagging: null, offCadence: false });
+  assert.equal(Y.lagOf(lagging, 2 + 0.01), 2.01 - 1.6);
 }
 
 // ---- roles: clock switch while playing, removing the clock tile ----
@@ -215,4 +215,111 @@ assert.equal(Y.clockPosition({ startT: null, shownT: null, seekTarget: null }, (
   assert.equal(d.late({ shownSec: 1.0, dueSec: null }), false, 'outside its clip');
 }
 
-finish('sync: follower time, lockstep, roles, sound, pacer, join, drift');
+// ---- follower catch-up: one rule; a gap is sought, never played through (Compare at 1 h+, late joins, skips) ----
+{
+  assert.equal(Y.catchUpStep(1000, 30), 'seek', 'late join: 1000 s behind');
+  assert.equal(Y.catchUpStep(10, 30), 'seek', 'mid-playback: 10 s behind');
+  assert.equal(Y.catchUpStep(Infinity, 30), 'seek', 'no picture to compare');
+  assert.equal(Y.catchUpStep(0.3, 30), 'nudge');
+  assert.equal(Y.catchUpStep(0.05, 30), 'in-sync');
+  assert.equal(Y.catchUpStep(-2, 30), 'in-sync', 'ahead');
+
+  // The group never waits for a follower that has to seek: holding the clock would only freeze it meanwhile.
+  const vc = createVirtualClock();
+  const s = Y.createSync({ clock: { now: () => vc.now() } });
+  const cs = { startT: 0, shownT: 1000, pauseT: 0, seekTarget: null, nextQueuedT: 1000.034, eof: false, gen: 1, fps: 30, shownCount: 9, current: true };
+  const follower = (shownT, over = {}) => ({ startT: 0, shownT, pauseT: 0, seekTarget: null, nextQueuedT: shownT + 1 / 30,
+    eof: false, gen: 1, fps: 30, shownCount: 5, ...over });
+  const step = (st) => s.lockstep({ clockKey: cs, cs, clockRel: 1000, clockOffset: 0, followers: [{ key: st, id: 'B', st, tileOffset: 0 }], now: vc.now() });
+  for (const [label, st] of [['late join at frame 0', follower(0)], ['10 s drift', follower(990)]]) {
+    const r = step(st);
+    assert.equal(r.holdAt, null, `${label}: the clock is not held`);
+    assert.equal(r.lagging, null, `${label}: not lagging (it is sought)`);
+    assert.equal(r.offCadence, true, `${label}: off the group's cadence`);
+  }
+  assert.equal(step(follower(999.7)).holdAt, 1000, 'a 0.3 s nudge still holds the group');
+  assert.equal(step(follower(999.7, { seekTarget: 1000 })).holdAt, 1000, 'a seek in flight is waited for');
+  assert.equal(step(follower(1000)).offCadence, false, 'in step');
+
+  // A join never lands outside the band, however long the lead grew on slow seeks.
+  assert.equal(Y.joinStep(3, 4.4, 8, false), 'retry', '1.4 s late with an 8 s lead');
+  assert.equal(Y.joinStep(3, 3.4, 8, false), 'join');
+
+  // The engine's presentation limit: nothing from a gap, at most NUDGE_RATE_MAX within the band.
+  const at = (o) => ({ active: true, rate: 1, fps: 30, ...o });
+  const pacer = new Y.FollowerPacer();
+  assert.equal(pacer.limit(at({ active: false, clockT: 1000, shownT: 0, ms: 0 })), Infinity, 'inactive (a seek landing): free');
+  assert.equal(pacer.limit(at({ clockT: 1000, shownT: 0, ms: 16 })), -Infinity, 'late join: nothing from the gap is shown');
+  pacer.reset();
+  assert.equal(pacer.limit(at({ clockT: 1000, shownT: 990, ms: 16 })), -Infinity, '10 s drift: nothing from the gap');
+  pacer.reset();
+  // 0.3 s behind with every picture decoded: it shows the newest picture the limit allows, each tick.
+  let shown = 999.7;
+  let caughtAt = null;
+  for (let ms = 0; ms <= 1200; ms += 16) {
+    const clockT = 1000 + ms / 1000;
+    const lim = pacer.limit(at({ clockT, shownT: shown, ms }));
+    const next = Math.floor(Math.min(lim, clockT + 0.25 / 30) * 30 + 1e-6) / 30;
+    assert.ok(next - shown <= 1.5 * 0.016 + 0.25 / 30 + 1 / 30 + 1e-9, `a bounded step at ${ms} ms: ${shown} -> ${next}`);
+    if (next > shown) shown = next;
+    if (caughtAt === null && clockT - shown <= 1 / 30) caughtAt = ms;
+  }
+  assert.ok(caughtAt >= 480 && caughtAt <= 680, `0.3 s made up at 1.5x in about 0.6 s (${caughtAt} ms)`);
+  assert.ok(2.2 - (shown - 999) <= 1 / 30 + 1e-9, 'caught up, it stays on what is due');
+}
+
+// ---- Compare cadence: the sound tile is heard only while the group plays at real time ----
+{
+  const FPS = 30;
+  /** Ticks every 16 ms; `speed(ms)` is how fast the clock runs, `off(ms)` whether a tile is off cadence. */
+  const drive = (g, ms, speed, off, from = 0, sec0 = 0) => {
+    const open = [];
+    let sec = sec0;
+    for (let t = from; t <= from + ms; t += 16) {
+      if (t > from) sec += (16 / 1000) * speed(t);
+      const shown = Math.floor(sec * FPS + 1e-9) / FPS;
+      open.push([t, g.step({ ms: t, sec: shown, rate: 1, fps: FPS, offCadence: off(t) })]);
+    }
+    return { open, sec };
+  };
+  const firstOpen = (open) => open.find(([, o]) => o)?.[0] ?? null;
+
+  // Nine tiles: not ready at the start, 200 ms below real time with tiles lagging, then real time.
+  const nine = new Y.GroupCadence();
+  assert.equal(nine.start(false), false, 'a start that cannot run at real time is silent from its first sample');
+  const ramp = drive(nine, 1000, (t) => (t < 200 ? 0.5 : 1), (t) => t < 200 && t % 32 === 0);
+  const at = firstOpen(ramp.open);
+  assert.ok(ramp.open.filter(([t]) => t < 200).every(([, o]) => !o), 'closed for the whole ramp');
+  assert.ok(at !== null && at >= 200 + (Y.CADENCE_SUSTAIN_FRAMES / FPS) * 1000 - 40 && at <= 650,
+    `opens once real time is sustained (${at} ms)`);
+  // Mid-playback: a held tile closes it at once, sustained real time opens it again.
+  const held = drive(nine, 1200, (t) => (t >= 1400 && t < 1700 ? 0 : 1), (t) => t >= 1400 && t < 1700, 1000, ramp.sec);
+  const closedAt = held.open.find(([, o]) => !o)?.[0];
+  assert.equal(closedAt, 1400, 'the first held tick closes it');
+  const reopened = held.open.find(([t, o]) => t > 1700 && o)?.[0];
+  assert.ok(reopened >= 1700 + (Y.CADENCE_SUSTAIN_FRAMES / FPS) * 1000 - 40, `no sound before real time is sustained (${reopened})`);
+
+  // One or two tiles that start at once: open from the first sample, never closed: no added delay.
+  const quick = new Y.GroupCadence();
+  assert.equal(quick.start(true), true);
+  assert.ok(drive(quick, 2000, () => 1, () => false).open.every(([, o]) => o), 'a quick start is never gated');
+  // A clock still waiting for its first picture is no evidence: nothing plays yet.
+  const waiting = new Y.GroupCadence();
+  waiting.start(true);
+  assert.ok(drive(waiting, 300, (t) => (t < 150 ? 0 : 1), () => false).open.every(([, o]) => o), 'a clock standing still at the start');
+  // A seek is a jump, not slowness.
+  const jump = new Y.GroupCadence();
+  jump.start(true);
+  jump.step({ ms: 0, sec: 10, rate: 1, fps: FPS, offCadence: false });
+  assert.equal(jump.step({ ms: 200, sec: 500, rate: 1, fps: FPS, offCadence: false }), true);
+  assert.equal(jump.step({ ms: 400, sec: 2, rate: 1, fps: FPS, offCadence: false }), true);
+
+  // Ready: on its picture with the next one decoded.
+  const st = { startT: 0, shownT: 5, pauseT: 5, seekTarget: null, nextQueuedT: 5.033, eof: false, gen: 1, fps: 30 };
+  assert.equal(Y.readyToRun(st), true);
+  assert.equal(Y.readyToRun({ ...st, nextQueuedT: null }), false, 'nothing decoded ahead');
+  assert.equal(Y.readyToRun({ ...st, seekTarget: 6 }), false, 'still seeking');
+  assert.equal(Y.readyToRun({ ...st, nextQueuedT: null, eof: true }), true, 'at its end');
+}
+
+finish('sync: follower time, lockstep, roles, sound, pacer, join, drift, catch-up rule, cadence gate');

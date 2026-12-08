@@ -111,6 +111,8 @@ export interface DecoderPort {
   syncState(): TileSync;
   setFollowerMode(clock: FollowerClock | null): void;
   holdAt(pts: number): void;
+  /** Whether the Compare group this tile sounds for plays at real time (sync.ts GroupCadence); optional: no sound. */
+  setGroupGate?(realTime: boolean): void;
   now(): number;
   rel(pts: number): number;
 }

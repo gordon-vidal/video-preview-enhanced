@@ -79,6 +79,7 @@ async function run(sc, o = {}) {
   };
   if (video) P.addFrame.call(p, frame(0));
   deliver(sc.supply(0));
+  o.beforePlay?.(p);
   P.play.call(p);
   let nextTick = 0;
   for (let ms = 0; ms <= sc.ms; ms++) {
@@ -95,6 +96,7 @@ async function run(sc, o = {}) {
       }
     }
     if (ms >= nextTick) {
+      o.onTick?.(p, ms);
       P.tick.call(p);
       nextTick = ms + 1000 / 60;
     }
@@ -161,6 +163,75 @@ for (const sink of require.main === module ? ['worklet', 'buffer-source', 'refus
       assert.equal(ended.length, 1, 'no end reported');
     });
   }
+}
+
+// --- Compare: the sound tile is heard only while the group plays at real time (GroupCadence, onSlowTile 'mute') ---
+
+/**
+ * The page's side of a Compare group around one engine (media/playback/player.ts): the lockstep holds the clock on its
+ * picture while `held(ms)`, and GroupCadence gates the sound from what the clock actually does.
+ */
+function compareGroup(o) {
+  const cadence = new ctx.VpePlayback.sync.GroupCadence();
+  const gate = { open: null, opened: [], closed: [] };
+  const send = (p, ms, open) => {
+    if (gate.open === open) return;
+    gate.open = open;
+    (open ? gate.opened : gate.closed).push(ms);
+    P.setGroupGate.call(p, open);
+  };
+  return {
+    gate,
+    beforePlay: (p) => send(p, 0, cadence.start(o.ready)),
+    onTick: (p, ms) => {
+      const held = o.held(ms);
+      if (held && p.shownT !== null) P.holdAt.call(p, p.shownT);
+      send(p, ms, cadence.step({ ms, sec: p.now(), rate: 1, fps: 30, offCadence: held }));
+    },
+  };
+}
+/** Rendered sound between page times [from, to) ms (the render position runs `aheadMs` ahead of the page). */
+const heardIn = (model, from, to) => {
+  let n = 0;
+  for (let i = Math.round((from / 1000) * SR); i < Math.min(model.rendered, Math.round((to / 1000) * SR)); i++) if (model.out1[i] > 1e-9) n++;
+  return (n / SR) * 1000;
+};
+const COMPARE = { ms: 2000, supply: (ms) => lead(ms, 0.5), video: { decoded: (ms) => ms / 1000 + 0.3 } };
+
+for (const sink of require.main === module ? ['worklet', 'buffer-source'] : []) {
+  test(`Compare, nine tiles: a start below real time is silent, then fades in once real time holds (${sink})`, async () => {
+    // Followers not ready at the start; for 200 ms the lockstep holds the clock every other tick (it runs at half speed).
+    const group = compareGroup({ ready: false, held: (ms) => ms < 200 && Math.floor(ms / 16) % 2 === 0 });
+    const { a, model } = await run(COMPARE, { sink, beforePlay: group.beforePlay, onTick: group.onTick });
+    const opened = group.gate.opened[0];
+    assert.ok(opened >= 200, `opened during the ramp (${opened} ms)`);
+    assert.equal(heardIn(model, 0, opened), 0, `sluggish sound during the ramp: ${brief(a)}`);
+    assert.ok(heardIn(model, opened + 100, COMPARE.ms) > 1000, `no sound once real time held: ${brief(a)}`);
+    assert.equal(a.repeatedMs, 0, brief(a));
+    assert.deepEqual(a.hardEdges, [], `a click: ${brief(a)}`);
+  });
+
+  test(`Compare: a tile held mid-playback mutes the sound cleanly until real time resumes (${sink})`, async () => {
+    const group = compareGroup({ ready: true, held: (ms) => ms >= 800 && ms < 1100 });
+    const { a, model } = await run(COMPARE, { sink, beforePlay: group.beforePlay, onTick: group.onTick });
+    const [closed] = group.gate.closed;
+    const reopened = group.gate.opened.find((ms) => ms > closed);
+    assert.ok(closed >= 800 && closed < 820 && reopened >= 1100, JSON.stringify(group.gate));
+    assert.ok(heardIn(model, 0, 800) > 500, `sound before the hold: ${brief(a)}`);
+    assert.equal(heardIn(model, closed + 40, reopened), 0, `sound while held: ${brief(a)}`);
+    assert.ok(heardIn(model, reopened + 100, COMPARE.ms) > 500, `no sound after: ${brief(a)}`);
+    assert.equal(a.repeatedMs, 0, brief(a));
+    assert.deepEqual(a.hardEdges, [], `a click: ${brief(a)}`);
+  });
+
+  test(`Compare, two tiles ready at once: the sound starts as soon as alone, no added delay (${sink})`, async () => {
+    const solo = await run(COMPARE, { sink });
+    const group = compareGroup({ ready: true, held: () => false });
+    const { a } = await run(COMPARE, { sink, beforePlay: group.beforePlay, onTick: group.onTick });
+    assert.deepEqual(group.gate.closed, [], 'never gated');
+    assert.equal(a.firstSoundMs, solo.a.firstSoundMs, `first sound ${a.firstSoundMs} ms vs ${solo.a.firstSoundMs} ms alone`);
+    assert.equal(a.repeatedMs, 0, brief(a));
+  });
 }
 
 // --- AudioOutput directly on the model: what drained by itself was heard too --------------------------------------

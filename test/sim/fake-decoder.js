@@ -7,7 +7,7 @@
 // picture it shows is recorded (`edge`): the decoder side of the characterization boundary.
 
 const { createFakeTimeSource } = require('../lib/virtual-clock');
-const { decoderPort, EnginePortAdapter } = require('../../media/dist/playback-core');
+const { decoderPort, EnginePortAdapter, sync: syncPolicy } = require('../../media/dist/playback-core');
 
 const PAUSED_AHEAD_S = 1; // media/engine.js keeps decoding about a second ahead of a paused picture
 const DECODE_TRIES = 3; // media/engine.js decodeError: stop after three failures at one spot
@@ -315,6 +315,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
   };
 
   const wantPort = new EnginePortAdapter(p, (ack) => events.emit('ack', ack));
+  const pacer = new syncPolicy.FollowerPacer();
   const timers = new Set();
   function later(fn, ms) {
     const id = clock.setTimeout(() => { timers.delete(id); fn(); }, Math.max(0, ms));
@@ -369,6 +370,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
   }
   function seekAbs(t, k, playAfter, fresh = false) {
     stopAhead();
+    pacer.reset();
     if (sharpTimer !== null) { clock.clearTimeout(sharpTimer); timers.delete(sharpTimer); sharpTimer = null; }
     const old = pending;
     drawing = false;
@@ -489,6 +491,9 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
       }
     }
     if (k > run.hi) { k = run.hi; p.catchUp = true; } else p.catchUp = false;
+    // media/engine.js followerWindow: a follower never shows a picture from a gap, and catches up at a bounded rate.
+    const lim = pacer.limit({ active: !!p.followerClock, clockT: mt, shownT: p.shownT, ms: clock.now(), rate: p.rate, fps: tm.fps });
+    while (k > p.shownK && pics[k].t > lim) k--;
     if (k > p.shownK) show(k, 'full');
     if (pics.length && run.hi >= lastPic && p.shownK === lastPic) p.eof = true;
     mt = p.now();

@@ -2323,6 +2323,54 @@ test('Compare: a tile that is not the sound tile pulls no sound and tells its Li
   assert.strictEqual(JSON.stringify(q.worker.msgs.filter((m) => m.type === 'wantsAudio').pop()), '{"type":"wantsAudio","on":true,"t":3}');
 });
 
+test('Compare: a follower behind its clock never fast-forwards: a gap is never shown, within LATE_S it catches up at a bounded rate', () => {
+  ctx.perfNow = 0;
+  let clockT = 0;
+  const p = player({ playing: true, fps: 30, n: 60000, startT: 0, shownT: null, pauseT: 0, firstShown: true, amode: 'none',
+    meta: { duration: 2000, size: 1e6 }, followerClock: () => clockT, pump: noop });
+  p.addFrame(frame(0));
+  p.tick();
+  assert.strictEqual(p.shownT, 0, 'in step at 0');
+  // Late join or a clock jump: the clock is 1000 s on; the decoder goes on from 0 at twice real time.
+  clockT = 1000;
+  let decoded = 0;
+  const shown = new Set();
+  for (let ms = 16; ms <= 2000; ms += 16) {
+    ctx.perfNow = ms;
+    clockT = 1000 + ms / 1000;
+    while (decoded < (ms / 1000) * 60) { decoded++; p.addFrame(frame(decoded / 30)); }
+    p.tick();
+    shown.add(p.shownT);
+  }
+  assert.deepStrictEqual([...shown], [0], 'no picture of the 1000 s gap is shown: it waits to be sought');
+  // 10 s behind mid-playback: the same.
+  p.addFrame(frame(990.0));
+  p.queue.sort((a, b) => a.t - b.t);
+  ctx.perfNow += 16;
+  p.tick();
+  assert.strictEqual(p.shownT, 0, '10 s behind: still not played through');
+
+  // Within LATE_S (0.3 s behind, everything decoded): it catches up at most NUDGE_RATE_MAX times real time.
+  const q = player({ playing: true, fps: 30, n: 60000, startT: 0, shownT: null, pauseT: 0, firstShown: true, amode: 'none',
+    meta: { duration: 2000, size: 1e6 }, followerClock: () => clockT, pump: noop });
+  ctx.perfNow = 0;
+  clockT = 10;
+  q.addFrame(frame(10));
+  q.tick();
+  assert.strictEqual(q.shownT, 10);
+  for (let k = 1; k <= 120; k++) q.addFrame(frame(+(10 + k / 30).toFixed(6)));
+  clockT = 10.3;
+  let last = q.shownT;
+  for (let ms = 16; ms <= 1500; ms += 16) {
+    ctx.perfNow = ms;
+    clockT = 10.3 + ms / 1000;
+    q.tick();
+    assert.ok(q.shownT - last <= 1.5 * 0.016 + 0.25 / 30 + 1 / 30 + 1e-6, `a bounded step at ${ms} ms: ${last} -> ${q.shownT}`);
+    last = q.shownT;
+  }
+  assert.ok(Math.abs(q.shownT - clockT) <= 1 / 30 + 1e-6, `caught up (${q.shownT} vs ${clockT})`);
+});
+
 test('Compare: follower sound stays running across a short back-seek or < 0.5 s A-B loop', () => {
   ctx.perfNow = 0;
   const p = player({ playing: true, fps: 30, holdAt: () => { p.heldCount = (p.heldCount || 0) + 1; } });

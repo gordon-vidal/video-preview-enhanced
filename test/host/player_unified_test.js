@@ -1930,7 +1930,7 @@ function syncedPlayer(clip, host, hooks) {
   return p;
 }
 
-test('compare lockstep: a follower that lags holds the clock (and the heard tile) until it catches up or stalls for 3 s', () => {
+test('compare lockstep: a follower lagging within LATE_S holds the clock (and the heard tile) until it catches up or stalls', () => {
   withPage(({ app, send, made, frames }) => {
     send({ type: 'open' });
     frames(2);
@@ -1948,13 +1948,19 @@ test('compare lockstep: a follower that lags holds the clock (and the heard tile
     assert.ok(pA.holds.length > before, 'B more than 0.12 s behind holds the clock');
     assert.strictEqual(pA.holds[pA.holds.length - 1], pA.frame / 30, 'on its shown picture');
     assert.ok(pC.holds.length > 0, 'and the heard tile with it');
-    // B makes no progress at all: after 3 s it stops holding the group.
+    // B makes no progress at all (the stub's clock runs on, so it also falls out of LATE_S): it stops holding the group.
     frames(80, 40);
     const stalled = pA.holds.length;
     frames(10, 40);
-    assert.strictEqual(pA.holds.length, stalled, 'a follower stalled for 3 s holds no more');
-    // B moves again (and lags): it holds again; caught up (in step with the clock): it lets go.
+    assert.strictEqual(pA.holds.length, stalled, 'a follower stalled holds no more');
+    // B moves again 2 s behind: it is sought (correctDrift), the group never waits for it.
     pB.frozen = false;
+    pB.frame = pA.frame - 60;
+    pB.shownCount++;
+    frames(1, 40);
+    assert.strictEqual(pA.holds.length, stalled, 'beyond LATE_S: no hold');
+    // B moves again within LATE_S: it holds again; caught up (in step with the clock): it lets go.
+    pB.frame = pA.frame - 6;
     pB.shownCount++;
     frames(1, 40);
     assert.ok(pA.holds.length > stalled, 'progress holds again while it lags');

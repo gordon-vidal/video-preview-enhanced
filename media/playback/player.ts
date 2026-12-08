@@ -92,6 +92,7 @@ export class PlaybackCore {
   private readonly tiles = new Map<string, TilePlayback>();
   private readonly timings = new JoinTimings();
   private readonly drift = new syncApi.DriftPolicy();
+  private readonly soundGate = new syncApi.SoundGate((err) => this.options.log(`group gate: ${String(err)}`));
   private readonly syncCore: syncApi.Sync;
   private readonly applied = new WeakMap<Decoder, { rate?: number; loop?: boolean }>();
   private readonly openingTimeoutMs: number;
@@ -146,6 +147,8 @@ export class PlaybackCore {
     const t = this.tab;
     if (!t) return;
     this.setup(t);
+    this.soundGate.intent(t.playing && t.tiles.length >= 2 && !this.failedTile(this.clockIdOf(t)), () => this.views(t, '', false)
+      .every((v) => !v.st || syncApi.readyToRun(v.st)), this.portOf(this.options.soundIdNow() ?? '') ?? null);
     const now = this.options.clock.now();
     if (kind !== 'presentation') {
       for (const [id, p] of this.visiblePlayers(t)) {
@@ -584,26 +587,26 @@ export class PlaybackCore {
     const cs = c.syncState();
     const s = this.syncCore.sample();
     if (!s || s.virtual) { this.lagging = this.syncCore.lockstep(null).lagging; return; }
-    const followers: syncApi.FollowerView[] = [];
-    for (const id of t.tiles) {
-      const p = this.portOf(id);
-      if (!p || id === cid) continue;
-      // A joining or behind tile never holds the group.
-      if (typeof p.syncState !== 'function' || playingOf(p) !== true || this.options.targetOf(t, id) === null || this.waitingTile(id)) {
-        followers.push({ key: p, id, st: null, tileOffset: 0 });
-        continue;
-      }
-      const st = p.syncState();
-      followers.push({ key: p, id, st, tileOffset: this.offsetSecOf(t, id, st.fps) });
-    }
+    const followers = this.views(t, cid, true);
     const at = now ?? this.options.clock.now();
     const r = this.syncCore.lockstep({ clockKey: c, cs, clockRel: s.clockRel, clockOffset: s.clockOffset, followers, now: at });
     this.lagging = r.lagging;
+    const sp = this.portOf(this.options.soundIdNow() ?? '') ?? null;
+    this.soundGate.step({ ms: at, sec: s.clockRel, rate: this.options.rateNow(), fps: cs.fps, offCadence: r.offCadence }, sp);
     if (r.holdAt === null) return;
     c.holdAt(r.holdAt);
-    const sid = this.options.soundIdNow();
-    const sp = sid && sid !== cid ? this.portOf(sid) : null;
-    if (sp && playingOf(sp) === true && typeof sp.holdAt === 'function' && typeof sp.now === 'function') sp.holdAt(sp.now());
+    if (sp && sp !== c && playingOf(sp) === true && typeof sp.holdAt === 'function' && typeof sp.now === 'function') sp.holdAt(sp.now());
+  }
+
+  /** The tiles' sync states; a joining, behind or out-of-range tile (or a paused one, `playing`) has none. */
+  private views(t: TabIntent, skip: string, playing: boolean): syncApi.FollowerView[] {
+    return t.tiles.flatMap((id) => {
+      const p = this.portOf(id);
+      if (!p || id === skip) return [];
+      const st = typeof p.syncState === 'function' && (!playing || playingOf(p) === true)
+        && this.options.targetOf(t, id) !== null && !this.waitingTile(id) ? p.syncState() : null;
+      return [{ key: p, id, st, tileOffset: st ? this.offsetSecOf(t, id, st.fps) : 0 }];
+    });
   }
 
   private syncFollowers(t: TabIntent): void {
@@ -760,26 +763,16 @@ export class PlaybackCore {
     return !!lt?.port && !lt.waiting && !lt.failed && !lt.end;
   }
 
-  private waitOutOfRange(t: TabIntent, tile: TilePlayback, now: number): void {
+  /** Paused outside the group: until its range comes ('waiting-range') or the group pauses ('behind'). */
+  private park(t: TabIntent, tile: TilePlayback, now: number, lifecycle: TilePlayback['lifecycle']): void {
     const p = tile.port!;
     tile.queue.cancel();
-    tile.lifecycle = { kind: 'waiting-range' };
+    tile.lifecycle = lifecycle;
+    if (lifecycle.kind === 'behind') this.options.log(`decoder ${tile.id}: too slow to keep up with group playback, marking behind`);
     try {
       const w = tile.queue.enqueue({ ...this.controlsOf(t, tile.id, false), pos: null }, now);
       if (w) this.sendWant(tile, w);
-    } catch (err) { this.options.log(`decoder ${tile.id} wait-range: ${String(err)}`); }
-    if (playingOf(p) === true) p.pause?.();
-  }
-
-  private markBehind(t: TabIntent, tile: TilePlayback, now: number): void {
-    const p = tile.port!;
-    tile.queue.cancel();
-    tile.lifecycle = { kind: 'behind', since: now };
-    this.options.log(`decoder ${tile.id}: too slow to keep up with group playback, marking behind`);
-    try {
-      const w = tile.queue.enqueue({ ...this.controlsOf(t, tile.id, false), pos: null }, now);
-      if (w) this.sendWant(tile, w);
-    } catch (err) { this.options.log(`decoder ${tile.id} behind: ${String(err)}`); }
+    } catch (err) { this.options.log(`decoder ${tile.id} ${lifecycle.kind}: ${String(err)}`); }
     if (playingOf(p) === true) p.pause?.();
   }
 
@@ -801,12 +794,12 @@ export class PlaybackCore {
   private preroll(t: TabIntent, tile: TilePlayback, now: number, attempts = 0, ackRetries = 0): void {
     const p = tile.port!;
     if (attempts >= this.maxPrerollAttempts) {
-      this.markBehind(t, tile, now);
+      this.park(t, tile, now, { kind: 'behind', since: now });
       return;
     }
     const leadSec = this.timingOf(tile.id, p).leadSec(this.options.rateNow());
     const pred = this.predictForTile(t, tile.id, p, leadSec);
-    if (pred.tileFrame === null) { this.waitOutOfRange(t, tile, now); return; }
+    if (pred.tileFrame === null) { this.park(t, tile, now, { kind: 'waiting-range' }); return; }
     const frame = pred.tileFrame;
     try {
       tile.queue.cancel();

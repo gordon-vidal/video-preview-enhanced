@@ -243,6 +243,128 @@ withPage('player-replacement-prefs', { clips: [clip('A')] }, (page) => {
   assert.deepStrictEqual([port.rate, port.loop], [2, false], 'landing preserves the effective settings');
 });
 
+// ---- Compare catch-up: a follower far from its clock is sought, never fast-forwarded (late join, a clock jump) ----
+{
+  const FPS = 30;
+  const FRAMES = 200000;
+  const vc = createVirtualClock();
+  const mk = (frame, playing, tiles) => Object.freeze({ frame, playing, tiles, clockId: tiles[0], fps: FPS, maxFrame: FRAMES - 1 });
+  let cur = mk(30000, false, ['A']);
+  let seq = 0;
+  const ops = [];
+  const gates = [];
+  const pl = createPlayer({
+    clock: vc, targetOf: (_t, _id, f = _t.frame) => (f >= 0 && f < FRAMES ? f : null), sharedFrameOf: (_t, _id, f) => f,
+    offsetOf: () => null, rateNow: () => 1, effectiveLoop: () => false, soundIdNow: () => 'A', scheduleTick: () => {}, log: () => {},
+  });
+  pl.on('intent', ({ frame }) => { cur = mk(frame, cur.playing, cur.tiles); pl.setIntent(cur, ++seq, 'presentation'); });
+  const fac = createFakeDecoderFactory({ clock: vc, rng: () => 0, model: () => ({ openMs: 40, seekBaseMs: 120, perFrameMs: 1 }),
+    onEvent: (e) => ops.push({ ...e, at: vc.now() }) });
+  const mkPort = (id) => {
+    const port = fac({ id, name: id, fps: FPS, frames: FRAMES, width: 320, height: 180 }, null,
+      { onFrame: (f) => pl.onFrame(id, f), onEnded: (i) => pl.onEnded(id, i), wake() {} });
+    port.setGroupGate = (open) => gates.push({ id, open, at: vc.now() });
+    return port;
+  };
+  const step = (ms) => { for (let e = 0; e < ms; e += 16) { vc.advance(16); pl.tick(vc.now()); } };
+  const A = mkPort('A');
+  pl.setIntent(cur, ++seq);
+  pl.addTile({ id: 'A' }, A);
+  step(800);
+  cur = mk(cur.frame, true, ['A']);
+  pl.setIntent(cur, ++seq, 'play');
+  step(600);
+  assert.ok(A.portFacts().shown > 30000, 'the clock tile plays past 1000 s');
+
+  // Late join: B opens at frame 0 while the clock is 1000 s in.
+  const B = mkPort('B');
+  cur = mk(cur.frame, true, ['A', 'B']);
+  pl.setIntent(cur, ++seq);
+  pl.addTile({ id: 'B' }, B);
+  const from = ops.length;
+  step(2500);
+  const joined = ops.slice(from);
+  const bPics = joined.filter((e) => e.id === 'B' && e.ev === 'picture').map((e) => e.frame);
+  const bSeek = joined.find((e) => e.id === 'B' && e.op === 'seekFrame');
+  assert.ok(bSeek && bSeek.frame >= 30000, `late join: a direct seek to the clock (${JSON.stringify(bSeek)})`);
+  assert.ok(bPics.every((f) => f === 0 || f >= 30000), `late join: no picture from the gap (${bPics.slice(0, 8)})`);
+  assert.ok(Math.abs(B.portFacts().shown - A.portFacts().shown) <= 2, 'and B follows A');
+  assert.equal(joined.filter((e) => e.id === 'A' && e.op === 'holdAt').length, 0, 'the clock never waited for the gap');
+
+  // Mid-playback 10 s drift: the clock tile jumps on its own (its skip-ahead catch-up, a wrap); B is 10 s behind.
+  const jumpFrom = A.portFacts().shown;
+  const mark = ops.length;
+  A.seekFrame(jumpFrom + 300);
+  step(2500);
+  const after = ops.slice(mark);
+  const bSeek2 = after.find((e) => e.id === 'B' && e.op === 'seekFrame');
+  const gap = after.filter((e) => e.id === 'B' && e.ev === 'picture' && e.frame > jumpFrom + 15 && e.frame < jumpFrom + 300);
+  assert.ok(bSeek2 && bSeek2.frame >= jumpFrom + 300, `10 s drift: a direct seek (${JSON.stringify(bSeek2)})`);
+  assert.deepEqual(gap.map((e) => e.frame), [], '10 s drift: nothing of the gap is played through');
+  assert.equal(after.filter((e) => e.id === 'A' && e.op === 'holdAt').length, 0, 'the group never held for a follower that seeks');
+  assert.ok(Math.abs(B.portFacts().shown - A.portFacts().shown) <= 2, 'in step again');
+  pl.dispose();
+}
+
+// ---- Compare sound gate: silent while the group runs below real time, at once for a quick start ----
+{
+  const FPS = 30;
+  const vc = createVirtualClock();
+  const mk = (frame, playing, tiles) => Object.freeze({ frame, playing, tiles, clockId: tiles[0], fps: FPS, maxFrame: 8999 });
+  const run = (n, model) => {
+    const ids = Array.from({ length: n }, (_, i) => `T${i}`);
+    let cur = mk(100, false, ids);
+    let seq = 0;
+    const gates = [];
+    const pl = createPlayer({
+      clock: vc, targetOf: (_t, _id, f = _t.frame) => f, sharedFrameOf: (_t, _id, f) => f, offsetOf: () => null,
+      rateNow: () => 1, effectiveLoop: () => false, soundIdNow: () => 'T0', scheduleTick: () => {}, log: () => {},
+    });
+    pl.on('intent', ({ frame }) => { cur = mk(frame, cur.playing, cur.tiles); pl.setIntent(cur, ++seq, 'presentation'); });
+    const fac = createFakeDecoderFactory({ clock: vc, rng: () => 0, model });
+    const ports = ids.map((id) => {
+      const port = fac({ id, name: id, fps: FPS, frames: 9000, width: 320, height: 180 }, null,
+        { onFrame: (f) => pl.onFrame(id, f), onEnded: (i) => pl.onEnded(id, i), wake() {} });
+      port.setGroupGate = (open) => gates.push({ open, at: vc.now() });
+      return port;
+    });
+    pl.setIntent(cur, ++seq);
+    ids.forEach((id, i) => pl.addTile({ id }, ports[i]));
+    const step = (ms) => { for (let e = 0; e < ms; e += 16) { vc.advance(16); pl.tick(vc.now()); } };
+    return { pl, ports, gates, step, play: () => { cur = mk(cur.frame, true, ids); pl.setIntent(cur, ++seq, 'play'); }, cur: () => cur };
+  };
+
+  // Two tiles, settled and decoded ahead: never gated, so the sound starts with the picture.
+  const quick = run(2, () => ({ openMs: 40, seekBaseMs: 20 }));
+  quick.step(1500);
+  const t0 = vc.now();
+  quick.play();
+  quick.step(1500);
+  assert.deepEqual(quick.gates.filter((g) => g.at >= t0 && !g.open), [], 'a quick two-tile start is never gated');
+  quick.pl.dispose();
+
+  // Nine tiles played before the followers decoded ahead, which then decode nothing for their first 260 ms.
+  const nine = run(9, (clip) => (clip.id === 'T0' ? { openMs: 40, seekBaseMs: 20 } : { openMs: 40, seekBaseMs: 20, aheadMs: 60000 }));
+  nine.step(1500);
+  const t1 = vc.now();
+  for (const p of nine.ports.slice(1)) p.stall(260);
+  nine.play();
+  nine.step(2000);
+  const first = nine.gates.filter((g) => g.at >= t1);
+  assert.ok(first.length >= 2 && first[0].open === false && first[0].at === t1,
+    `gated from the first sample of a slow start (${JSON.stringify(first.slice(0, 4))})`);
+  const reopened = first.find((g) => g.open);
+  assert.ok(reopened && reopened.at >= t1 + 260, `opened only once real time was sustained (${JSON.stringify(first)})`);
+  // A tile held mid-playback closes it at once and it opens again after.
+  const t2 = vc.now();
+  nine.ports[4].stall(400);
+  nine.step(2000);
+  const mid = nine.gates.filter((g) => g.at >= t2);
+  assert.ok(mid.length >= 2 && mid[0].open === false && mid[0].at <= t2 + 200, `a held tile gates the sound (${JSON.stringify(mid)})`);
+  assert.equal(mid[mid.length - 1].open, true, 'and real time opens it again');
+  nine.pl.dispose();
+}
+
 // ---- FramePlayer on shared-clock Compare: both directions, offsets, and stalled image request (ADR 0007 Rule 3) ----
 (async () => {
   const RealBlob = globalThis.Blob;

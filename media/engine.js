@@ -7,7 +7,7 @@ const { GLRenderer, matrixBySize } = VpeGlRenderer;
 const { taggedMatrix, h264Config, hdrLabel, toWebAudio, AUDIO_CODECS, speedText,
   nv12ToI420 } = VpeCodecUtils;
 const { timeline, seekPlanner, transport, clock: clockApi, decoderPort, EnginePortAdapter, AudioOutput, MediaClock, PcmQueue,
-  SharedAudioContext, TransportFsm, slowTilePolicy, audioDemand } = /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
+  SharedAudioContext, TransportFsm, slowTilePolicy, audioDemand, sync: syncPolicy } = /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
 const { memFor, pictureArea, startupTimeline, mark } = VpeDecoderBoot;
 
 // eslint-disable-next-line no-unused-vars
@@ -1525,15 +1525,16 @@ function createEngine(env) {
     // can read the same for a few frames), it stops; when the leader goes on it starts again from there.
     /** @param {number} now @returns {boolean} held */
     followLeader(now) {
-      const tracker = this.followerHold || (this.followerHold = new FollowerHoldTracker());
-      const out = tracker.step(this.playing, now, performance.now());
-      if (out === 'resume') this.anchor(now, 'source');
-      if (out === 'hold') this.holdAt(now);
-      return out === 'hold' || out === 'held';
+      return (this.followerHold || (this.followerHold = new FollowerHoldTracker())).follow(this, now, performance.now());
     }
 
     /** @param {number} mediaTime */
     holdAt(mediaTime) { this.reanchor(mediaTime, 'source'); }
+
+    /** Whether the Compare group this tile sounds for plays at real time (media/playback/sync.ts GroupCadence).
+     * @param {boolean} realTime */
+    setGroupGate(realTime) { this.transport({ type: realTime ? 'group-real-time' : 'group-slow' }); }
+
     // checkJs: end
 
     /** @returns {'scrubbing' | 'paused' | 'loading' | 'seeking' | 'waking' | 'playing'} */
@@ -1668,8 +1669,12 @@ function createEngine(env) {
       const exactStep = !this.playing && !!st && st.gen === this.gen && !st.timer && this.seekTarget === null
         && Math.abs(st.t - this.pauseT) < 1e-4;
       const everyFrame = this.catchUpPolicy.everyFrame(performance.now(), !!this.playing, this.whenSlow);
+      // A follower never plays a gap through (media/playback/sync.ts FollowerPacer); a landing seek is always shown.
+      const paced = (this.followerPacer ??= new syncPolicy.FollowerPacer()).limit({ clockT: now, shownT: this.shownT,
+        active: !!this.followerClock && !!this.playing && !this.hidden && this.seekTarget === null && !this.shownStale
+          && !this.epochs().marked('landing'), ms: performance.now(), rate: this.rate || 1, fps: this.fps || 30 });
       const due = timeline.dueIndex(this.queue, now, timeline.presentation,
-        { fps: this.fps, limit, exactStep, everyFrame: !!everyFrame });
+        { fps: this.fps, limit: Math.min(limit, paced), exactStep, everyFrame: !!everyFrame });
       if (due >= 0 && this.playing) this.retireShown();
       for (let i = 0; i <= due; i++) {
         if (show) { if (this.playing) this.keepTail(show); else this.keepBack(show); this.dropped = (this.dropped || 0) + 1; }

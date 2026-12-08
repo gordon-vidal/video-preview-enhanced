@@ -6,6 +6,12 @@ export interface AudioChunkSpan {
 export type FollowerHoldOutcome = 'flowing' | 'hold' | 'held' | 'resume';
 
 export const FOLLOW_HOLD_MS = 120;
+
+export interface FollowerSound {
+  readonly playing: unknown;
+  anchor(t: number, why: 'source'): void;
+  holdAt(t: number): void;
+}
 const BACKWARD_WRAP_S = 0.02;
 const CONTIGUOUS_GAP_S = 0.05;
 
@@ -24,6 +30,14 @@ export class FollowerHoldTracker {
   reset(): void {
     this.active = false;
     this.held = false;
+  }
+
+  /** One tick of a follower's sound: held while the leader's clock stands still, re-anchored when it goes on. */
+  follow(host: FollowerSound, mediaT: number, nowMs: number): boolean {
+    const out = this.step(!!host.playing, mediaT, nowMs);
+    if (out === 'resume') host.anchor(mediaT, 'source');
+    if (out === 'hold') host.holdAt(mediaT);
+    return out === 'hold' || out === 'held';
   }
 
   step(playing: boolean, mediaT: number, nowMs: number): FollowerHoldOutcome {
