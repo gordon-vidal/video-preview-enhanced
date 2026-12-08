@@ -1,7 +1,58 @@
-'use strict';
+export interface LinkTier {
+  readonly height: number;
+  readonly kbps: number;
+}
 
-// checkJs: start
-const LINK_TIERS = [
+/** A window from media/engine.js sampleRemoteLink. */
+export interface LinkSample {
+  readonly kbps: number;
+  readonly videoKbps?: number;
+  readonly mediaRate: number;
+  readonly buffer: number;
+  readonly starved: boolean;
+  readonly behind: boolean;
+  readonly readMs?: number;
+  readonly hostWaitMs?: number;
+}
+
+/** What one session remembers of the link for the next live transcode it opens. */
+export interface LinkSnapshot {
+  readonly fastKbps: number;
+  readonly slowKbps: number;
+  readonly tier: number;
+  readonly timestamp: number;
+  readonly upAfter?: number;
+}
+
+export type LinkChange = 'none' | 'tier' | 'floor';
+
+export interface LinkDecision {
+  down: boolean;
+  panic: boolean;
+  nextCap: number;
+  fastKbps: number;
+  slowKbps: number;
+  linkLimited: boolean;
+  detail: string;
+  change: LinkChange;
+}
+
+export interface LinkAdaptState {
+  readonly tier: number;
+  readonly topKbps: number;
+  readonly topPeak: number;
+  readonly fastKbps: number;
+  readonly slowKbps: number;
+  readonly linkRun: number;
+  readonly upRun: number;
+  readonly lastUpgradeAt: number;
+  readonly lastLinkSample: number;
+  readonly settleAt: number;
+  readonly noticed: string[];
+}
+
+/** Index 0 is the uncapped top tier. */
+export const LINK_TIERS: readonly (LinkTier | null)[] = [
   null,
   { height: 1080, kbps: 5500 },
   { height: 720, kbps: 3000 },
@@ -10,9 +61,9 @@ const LINK_TIERS = [
 ];
 const TOP_TIER_CAP_KBPS = 5500;
 // Ignore samples until this long after ffmpeg's first output, so its start-up stall is not taken for a slow link.
-const LINK_SETTLE_MS = 2500;
+export const LINK_SETTLE_MS = 2500;
 // A window counts as link-limited only when the host waited for ffmpeg less than this share of the read time.
-const ENCODER_WAIT_SHARE = 0.5;
+export const ENCODER_WAIT_SHARE = 0.5;
 // Dual EWMA smoothing factors (fast tracks drops quickly; slow resists brief SSH throughput bursts).
 const EWMA_FAST_ALPHA = 0.5;
 const EWMA_SLOW_ALPHA = 0.35;
@@ -29,91 +80,65 @@ const LINK_MEMORY_TTL_MS = 10 * 60 * 1000;
 // A gap longer than this between samples ends the run (the player was paused or hidden).
 const SAMPLE_GAP_MS = 3500;
 
-/**
- * @typedef {object} LinkSample a window from media/engine.js sampleRemoteLink
- * @property {number} kbps
- * @property {number} [videoKbps]
- * @property {number} mediaRate
- * @property {number} buffer
- * @property {boolean} starved
- * @property {boolean} behind
- * @property {number} [readMs]
- * @property {number} [hostWaitMs]
- */
+export class LinkSessionMemory {
+  latest: LinkSnapshot | undefined = undefined;
 
-/**
- * @typedef {{fastKbps: number, slowKbps: number, tier: number, timestamp: number, upAfter?: number}} LinkSnapshot
- */
-
-class LinkSessionMemory {
-  constructor() {
-    /** @type {LinkSnapshot | undefined} */
-    this.latest = undefined;
-  }
-
-  /** @param {number} [now] */
-  read(now = Date.now()) {
+  read(now = Date.now()): LinkSnapshot | undefined {
     if (this.latest && now - this.latest.timestamp >= LINK_MEMORY_TTL_MS) this.latest = undefined;
     return this.latest;
   }
 
-  /** @param {LinkSnapshot} snapshot */
-  update(snapshot) { this.latest = snapshot; }
+  update(snapshot: LinkSnapshot): void { this.latest = snapshot; }
 }
 
-/**
- * @typedef {object} LinkDecision
- * @property {boolean} down
- * @property {boolean} panic
- * @property {number} nextCap
- * @property {number} fastKbps
- * @property {number} slowKbps
- * @property {boolean} linkLimited
- * @property {string} detail
- * @property {'none' | 'tier' | 'floor'} change
- */
+/** The remote link's bitrate ladder: steps down on starvation, back up after a cooldown with headroom. */
+export class LinkAdaptController {
+  tier: number;
+  topKbps = 0;
+  topPeak = 0;
+  fastKbps: number;
+  slowKbps: number;
+  bwSamples: number;
+  /** + bad windows in a row, - good ones. */
+  linkRun = 0;
+  upRun = UP_RUN;
+  lastUpgradeAt = -Infinity;
+  upAfter: number;
+  lastLinkSample = 0;
+  settleAt = Infinity;
+  readonly noticed = new Set<string>();
 
-class LinkAdaptController {
-  /** @param {LinkSnapshot} [initialLink] */
-  constructor(initialLink) {
+  constructor(initialLink?: LinkSnapshot) {
     this.tier = initialLink?.tier ?? 0;
-    this.topKbps = 0;
-    this.topPeak = 0;
     this.fastKbps = initialLink?.fastKbps ?? 0;
     this.slowKbps = initialLink?.slowKbps ?? 0;
     this.bwSamples = initialLink ? 1 : 0;
-    this.linkRun = 0; // + bad windows in a row, - good ones
-    this.upRun = UP_RUN;
-    this.lastUpgradeAt = -Infinity;
     this.upAfter = this.tier && initialLink
       ? (initialLink.upAfter !== undefined ? initialLink.upAfter : initialLink.timestamp + UP_COOLDOWN_MS)
       : -Infinity;
-    this.lastLinkSample = 0;
-    this.settleAt = Infinity;
-    this.noticed = new Set();
   }
 
-  waitForOutput() { this.settleAt = Infinity; }
+  waitForOutput(): void { this.settleAt = Infinity; }
 
-  resetForRestart() {
+  resetForRestart(): void {
     this.settleAt = Infinity;
     this.linkRun = 0;
   }
 
-  resetForSeek(now) {
+  resetForSeek(now: number): void {
     this.linkRun = 0;
     this.settleAt = now + LINK_SETTLE_MS;
   }
 
-  noteFirstOutput(now) { this.settleAt = now + LINK_SETTLE_MS; }
+  noteFirstOutput(now: number): void { this.settleAt = now + LINK_SETTLE_MS; }
 
-  firstNotice(kind) {
+  firstNotice(kind: string): boolean {
     if (this.noticed.has(kind)) return false;
     this.noticed.add(kind);
     return true;
   }
 
-  state() {
+  state(): LinkAdaptState {
     return {
       tier: this.tier, topKbps: this.topKbps, topPeak: this.topPeak,
       fastKbps: this.fastKbps, slowKbps: this.slowKbps,
@@ -122,14 +147,8 @@ class LinkAdaptController {
     };
   }
 
-  // now is ms; pcm is the kb/s the sound adds (0 without sound).
-  /**
-   * @param {LinkSample} m
-   * @param {number} now
-   * @param {number} pcm
-   * @returns {LinkDecision | null}
-   */
-  onSample(m, now, pcm) {
+  /** `now` is ms; `pcm` is the kb/s the sound adds (0 without sound). */
+  onSample(m: LinkSample, now: number, pcm: number): LinkDecision | null {
     if (now - this.lastLinkSample > SAMPLE_GAP_MS) this.linkRun = 0;
     this.lastLinkSample = now;
     if (now < this.settleAt) return null;
@@ -166,8 +185,7 @@ class LinkAdaptController {
     const healthyIdle = !down && this.tier > 0 && m.kbps === 0 && !m.starved && !m.behind
       && m.mediaRate >= 0.95 && m.buffer >= UP_BUFFER_S;
     const detail = `${Math.round(m.kbps)} kb/s delivered, ${m.buffer.toFixed(2)} s buffered${m.hostWaitMs ? `, ${Math.round(m.hostWaitMs)} of ${Math.round(readMs)} ms waiting for ffmpeg` : ''}`;
-    /** @type {LinkDecision} */
-    const decision = {
+    const decision: LinkDecision = {
       down, panic, nextCap, fastKbps: this.fastKbps, slowKbps: this.slowKbps,
       linkLimited, detail, change: 'none',
     };
@@ -196,6 +214,3 @@ class LinkAdaptController {
     return decision;
   }
 }
-// checkJs: end
-
-module.exports = { LinkAdaptController, LinkSessionMemory, LINK_TIERS, LINK_SETTLE_MS, ENCODER_WAIT_SHARE };

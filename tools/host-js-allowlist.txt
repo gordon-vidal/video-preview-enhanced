@@ -10,7 +10,6 @@ src/cliprange.js
 src/clipsource.js
 src/comparepick.js
 src/debug-cmd.js
-src/decide.js
 src/exact_frame.js
 src/exclusivewrite.js
 src/extension.js
@@ -39,12 +38,10 @@ src/sequence.js
 src/settings.js
 src/setup.js
 src/sidecars.js
-src/stream-adapt.js
 src/stream-buffer.js
 src/stream.js
 src/thumbhost.js
 src/transcode_args.js
-src/transcode_policy.js
 src/transcode_probe.js
 src/unified-html.js
 src/unified-session.js

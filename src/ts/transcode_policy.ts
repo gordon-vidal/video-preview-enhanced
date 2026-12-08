@@ -1,40 +1,139 @@
-'use strict';
+import { FRAME_SERVER_BPS, webcodecsPlays } from './decide';
 
-const { webcodecsPlays, FRAME_SERVER_BPS } = require('./decide');
+export type TranscodeMode = 'auto' | 'always' | 'off';
 
-const MODES = ['auto', 'always', 'off'];
-const BITRATE_PRESETS = [0, 2, 5, 10, 20, 40]; // 0 = Auto, else Mb/s cap
-const MIN_BITRATE_KBPS = 250; // 0.25 Mb/s floor for explicit bitrate caps
-const STALL_FPS_RATIO = 0.95;
-const STALL_WINDOWS = 3;
-const STALL_SETTLE_MS = 1500;
+/** The probed video stream fields the transcode policy reads (src/probe.js). */
+export interface TranscodeVideo {
+  readonly codec?: string;
+  readonly width: number;
+  readonly height: number;
+  readonly fps?: number;
+  readonly pixFmt?: string;
+  readonly depth?: number;
+  readonly bitRate?: number;
+  readonly rotation?: number;
+  readonly dv?: { readonly profile?: number } | null;
+  readonly colorTrc?: number;
+  readonly colorTransfer?: string;
+  readonly colorSpace?: string;
+}
+
+export interface TranscodeSettings {
+  readonly transcode?: string;
+  readonly transcodeExplicit?: boolean;
+  readonly remoteStream?: string;
+  readonly remoteStreamExplicit?: boolean;
+}
+
+export interface DirectStreamOptions {
+  readonly tier?: number;
+  readonly h?: number;
+  readonly height?: number;
+  readonly w?: number;
+  readonly width?: number;
+  readonly maxKbps?: number;
+  readonly rotation?: number;
+}
+
+export interface RemoteBudget {
+  readonly maxBitrateMbps?: number;
+  readonly viewHeight?: number;
+}
+
+export interface TileSpec {
+  readonly w: number;
+  readonly h: number;
+  readonly fps?: number;
+  readonly remote?: boolean;
+}
+
+export interface BitrateCapInput extends TileSpec {
+  readonly maxBitrateMbps?: number;
+}
+
+/** The Compare grid a tile sits in. */
+export interface TileView {
+  readonly w?: number;
+  readonly h?: number;
+  readonly cols?: number;
+  readonly rows?: number;
+  readonly factor?: number;
+  readonly zoom?: number;
+  readonly actual?: boolean;
+}
+
+export interface TileSize {
+  readonly w: number;
+  readonly h: number;
+  readonly fps: number | undefined;
+}
+
+export interface ToneMapSupport {
+  readonly cpu: boolean;
+  readonly any: boolean;
+}
+
+export interface OpenPolicyInput {
+  readonly mode: TranscodeMode;
+  readonly remote: string | null | undefined;
+  readonly video: TranscodeVideo | null | undefined;
+  readonly maxBitrateMbps?: number;
+  readonly viewHeight?: number;
+  readonly forced?: boolean;
+  readonly compare?: boolean;
+  readonly toneMap?: ToneMapSupport | null;
+}
+
+export interface OpenDecision {
+  readonly action: 'stream' | 'skip';
+  readonly reason: string;
+  readonly hdrTonemap?: boolean;
+}
+
+export interface StallInput {
+  readonly mode: TranscodeMode;
+  readonly slowWindows: number;
+  readonly hostKeepsUp: boolean;
+  readonly playing: boolean;
+  readonly rate: number;
+  readonly hidden: boolean;
+  readonly sinceEventMs: number;
+  readonly video: TranscodeVideo | null | undefined;
+  readonly alreadyTranscoding: boolean;
+}
+
+export const MODES: readonly TranscodeMode[] = ['auto', 'always', 'off'];
+export const BITRATE_PRESETS: readonly number[] = [0, 2, 5, 10, 20, 40]; // 0 = Auto, else Mb/s cap
+export const MIN_BITRATE_KBPS = 250; // 0.25 Mb/s floor for explicit bitrate caps
+export const STALL_FPS_RATIO = 0.95;
+export const STALL_WINDOWS = 3;
+export const STALL_SETTLE_MS = 1500;
 const REMOTE_H264_AUTO_BPS = 12e6; // 12 Mb/s: transcode high-bitrate H.264 over remote links
 const REMOTE_H264_DOWNSCALE_BPS = 6e6; // 6 Mb/s when downscaling > 1.3x over remote links
-const ZOOM_UPGRADE_THRESHOLD = 1.5; // Compare tiles upgrade toward the source's size when zoomed in this far
-const RESOLUTIONS = [2160, 1440, 1080, 720, 480, 360];
+export const ZOOM_UPGRADE_THRESHOLD = 1.5; // Compare tiles upgrade toward the source's size when zoomed in this far
+export const RESOLUTIONS: readonly number[] = [2160, 1440, 1080, 720, 480, 360];
 
-/** @param {any} v @returns {number} */
-function resolutionOf(v) {
+const isMode = (m: unknown): m is TranscodeMode => (MODES as readonly unknown[]).includes(m);
+const positive = (n: number | null | undefined): n is number => n !== undefined && n !== null && n > 0;
+
+export function resolutionOf(v: unknown): number {
   const n = Number(v);
   return RESOLUTIONS.includes(n) ? n : 0;
 }
 
-/**
- * @param {{ transcode?: string, transcodeExplicit?: boolean, remoteStream?: string, remoteStreamExplicit?: boolean }} o
- * @returns {'auto'|'always'|'off'}
- */
-function resolveSetting(o = {}) {
-  if (o.transcode === 'ask') o = { ...o, transcode: 'auto' }; // retired value: stored 'ask' behaves as 'auto'
-  if (o.transcodeExplicit && MODES.includes(o.transcode)) return /** @type {any} */ (o.transcode);
+export function resolveSetting(o: TranscodeSettings = {}): TranscodeMode {
+  // Retired value: a stored 'ask' behaves as 'auto'.
+  const transcode = o.transcode === 'ask' ? 'auto' : o.transcode;
+  if (o.transcodeExplicit && isMode(transcode)) return transcode;
   if (o.remoteStreamExplicit) {
     if (o.remoteStream === 'off') return 'off';
     if (o.remoteStream === 'on') return 'always';
     if (o.remoteStream === 'auto') return 'auto';
   }
-  return MODES.includes(o.transcode) ? /** @type {any} */ (o.transcode) : 'auto';
+  return isMode(transcode) ? transcode : 'auto';
 }
 
-function isHdr(v) {
+export function isHdr(v: TranscodeVideo | null | undefined): boolean {
   if (!v) return false;
   if (v.dv) return true;
   if (v.colorTrc === 16 || v.colorTrc === 18) return true;
@@ -42,23 +141,18 @@ function isHdr(v) {
 }
 
 /** Dolby Vision profile 5 (IPTPQc2, no HDR10/HLG base layer): ordinary tone-mapping would turn it purple/green. */
-function isDvProfile5(v) {
+export function isDvProfile5(v: TranscodeVideo | null | undefined): boolean {
   return !!(v && v.dv && v.dv.profile === 5) || /^ipt/i.test(String((v && v.colorSpace) || ''));
 }
 
 // Roughly above 4K 30 fps: 3840*2160*1.5*32 ≈ 398 MB/s.
-function exceedsRawTransfer(v) {
+export function exceedsRawTransfer(v: TranscodeVideo | null | undefined): boolean {
   if (!v || !(v.width > 0 && v.height > 0)) return false;
-  const fps = v.fps > 0 ? v.fps : 30;
+  const fps = positive(v.fps) ? v.fps : 30;
   return v.width * v.height * 1.5 * fps > FRAME_SERVER_BPS * 0.98;
 }
 
-/**
- * @param {any} video
- * @param {{ tier?: number, h?: number, height?: number, w?: number, width?: number, maxKbps?: number, rotation?: number }} [opts]
- * @returns {boolean}
- */
-function canDirectStreamVideo(video, opts = {}) {
+export function canDirectStreamVideo(video: TranscodeVideo | null | undefined, opts: DirectStreamOptions = {}): boolean {
   if (!video) return false;
   if (video.codec !== 'h264') return false;
   if ((Number(video.depth) || 8) > 8) return false;
@@ -78,7 +172,7 @@ function canDirectStreamVideo(video, opts = {}) {
   return true;
 }
 
-function remoteQualifies(v, { maxBitrateMbps = 0, viewHeight = 0 } = {}) {
+export function remoteQualifies(v: TranscodeVideo | null | undefined, { maxBitrateMbps = 0, viewHeight = 0 }: RemoteBudget = {}): boolean {
   if (!v) return false;
   if (!webcodecsPlays(v)) return true;
   if (v.codec === 'h264') {
@@ -90,14 +184,10 @@ function remoteQualifies(v, { maxBitrateMbps = 0, viewHeight = 0 } = {}) {
   return false;
 }
 
-/**
- * @param {{ w: number, h: number, fps?: number, remote?: boolean }} o
- * @returns {number}
- */
-function autoMaxKbps({ w, h, fps = 30, remote = false }) {
+export function autoMaxKbps({ w, h, fps = 30, remote = false }: TileSpec): number {
   const px = (w || 1920) * (h || 1080);
   const f = fps || 30;
-  let kbps;
+  let kbps: number;
   if (px > 2560 * 1440) kbps = f > 45 ? 24000 : 16000; // 4K60 -> 24 Mb/s, 4K30 -> 16 Mb/s
   else if (px > 1920 * 1088) kbps = f > 45 ? 18000 : 12000; // 1440p
   else if (px > 1280 * 720) kbps = f > 45 ? 12000 : 8000; // 1080p
@@ -106,32 +196,30 @@ function autoMaxKbps({ w, h, fps = 30, remote = false }) {
 }
 
 // Shared by the initial open and live cap updates, so Auto stays consistent.
-/**
- * @param {{ maxBitrateMbps?: number, w: number, h: number, fps?: number, remote?: boolean }} o
- * @returns {number}
- */
-function effectiveMaxKbps(o) {
+export function effectiveMaxKbps(o: BitrateCapInput): number {
   const mbps = Number(o.maxBitrateMbps) || 0;
   if (mbps > 0) return Math.max(MIN_BITRATE_KBPS, Math.round(mbps * 1000));
   return autoMaxKbps(o);
 }
 
-/** @param {{w: number, h: number, fps?: number, remote?: boolean}[]} tiles */
-function compareCapsKbps(tiles, maxBitrateMbps, split = true) {
-  if (!(maxBitrateMbps > 0)) return tiles.map(autoMaxKbps);
+export function compareCapsKbps(tiles: readonly TileSpec[], maxBitrateMbps: number | null | undefined, split = true): number[] {
+  if (!positive(maxBitrateMbps)) return tiles.map((tile) => autoMaxKbps(tile));
   const share = maxBitrateMbps * 1000 / (split ? tiles.length : 1);
   return tiles.map(() => Math.max(MIN_BITRATE_KBPS, Math.floor(share)));
 }
 
 // Below ZOOM_UPGRADE_THRESHOLD keep the cell's size: a small Ctrl+wheel tweak must not restart ffmpeg.
-function compareTileSize(video, maxHeight, { w, h, cols, rows, factor, zoom, actual } = {}, rotated = false) {
+export function compareTileSize(
+  video: Pick<TranscodeVideo, 'width' | 'height' | 'fps'>, maxHeight: number,
+  { w, h, cols, rows, factor, zoom, actual }: TileView = {}, rotated = false,
+): TileSize {
   const factorScale = Math.max(0.1, Math.min(64, Number(factor) || 1));
   const z = Number(zoom) > 0 ? Math.max(0.1, Math.min(64, Number(zoom))) : 0;
   let scale = factorScale;
   if (z >= ZOOM_UPGRADE_THRESHOLD) scale = Math.max(factorScale, z);
   else if (z > 1 && factorScale <= z + 0.05) scale = 1;
-  const cellW = !actual && w > 0 ? w * scale / Math.max(1, Number(cols) || 1) : Infinity;
-  const cellH = !actual && h > 0 ? h * scale / Math.max(1, Number(rows) || 1) : Infinity;
+  const cellW = !actual && positive(w) ? w * scale / Math.max(1, Number(cols) || 1) : Infinity;
+  const cellH = !actual && positive(h) ? h * scale / Math.max(1, Number(rows) || 1) : Infinity;
   const [width, height] = rotated ? [cellH, cellW] : [cellW, cellH];
   const hOut = Math.max(2, Math.floor(Math.min(video.height, maxHeight, height, width * video.height / video.width) / 2) * 2);
   const wOut = Math.max(2, Math.floor(Math.round(hOut * video.width / video.height) / 2) * 2);
@@ -139,20 +227,7 @@ function compareTileSize(video, maxHeight, { w, h, cols, rows, factor, zoom, act
 }
 
 // HDR streams only with tone-mapping: remote in auto/always (it can't show HDR); local auto keeps the exact HDR path.
-/**
- * @param {{
- *   mode: 'auto'|'always'|'off',
- *   remote: string|undefined,
- *   video: any,
- *   maxBitrateMbps?: number,
- *   viewHeight?: number,
- *   forced?: boolean,
- *   compare?: boolean,
- *   toneMap?: { cpu: boolean, any: boolean },
- * }} o
- * @returns {{ action: 'stream'|'skip', reason: string, hdrTonemap?: boolean }}
- */
-function shouldTranscodeOnOpen(o) {
+export function shouldTranscodeOnOpen(o: OpenPolicyInput): OpenDecision {
   const { mode, remote, video, maxBitrateMbps = 0, viewHeight = 0, forced = false, compare = false } = o;
   if (!video) return { action: 'skip', reason: 'no video stream' };
   const isRemoteLink = !!remote && remote !== 'wsl';
@@ -184,21 +259,7 @@ function shouldTranscodeOnOpen(o) {
   return { action: 'skip', reason: `local ${mode}: start on native raw path` };
 }
 
-/**
- * @param {{
- *   mode: 'auto'|'always'|'off',
- *   slowWindows: number,
- *   hostKeepsUp: boolean,
- *   playing: boolean,
- *   rate: number,
- *   hidden: boolean,
- *   sinceEventMs: number,
- *   video: any,
- *   alreadyTranscoding: boolean,
- * }} o
- * @returns {'switch'|'none'}
- */
-function evaluateLocalStall(o) {
+export function evaluateLocalStall(o: StallInput): 'switch' | 'none' {
   if (o.mode === 'off' || o.alreadyTranscoding || isHdr(o.video)) return 'none';
   if (!o.playing || o.hidden || Math.abs((o.rate || 1) - 1) > 0.01) return 'none';
   if (o.sinceEventMs < STALL_SETTLE_MS) return 'none';
@@ -206,27 +267,3 @@ function evaluateLocalStall(o) {
   if (o.slowWindows < STALL_WINDOWS) return 'none';
   return 'switch';
 }
-
-module.exports = {
-  MODES,
-  BITRATE_PRESETS,
-  RESOLUTIONS,
-  resolutionOf,
-  MIN_BITRATE_KBPS,
-  STALL_FPS_RATIO,
-  STALL_WINDOWS,
-  STALL_SETTLE_MS,
-  ZOOM_UPGRADE_THRESHOLD,
-  resolveSetting,
-  isHdr,
-  isDvProfile5,
-  canDirectStreamVideo,
-  exceedsRawTransfer,
-  remoteQualifies,
-  autoMaxKbps,
-  effectiveMaxKbps,
-  compareCapsKbps,
-  compareTileSize,
-  shouldTranscodeOnOpen,
-  evaluateLocalStall,
-};
