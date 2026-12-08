@@ -124,6 +124,11 @@ module.exports = [
     },
   },
   {
+    // Seek-bar thumbnails stream binary JPEG output from ffmpeg, which ProcessRunner's buffered text runs cannot carry.
+    files: ['src/ts/thumbhost.ts'],
+    rules: { 'no-restricted-imports': 'off' },
+  },
+  {
     // Legacy baseline: raw timers and listeners reviewed as owned by a dispose/clear path the rule cannot see.
     // Shrink this list as sites move onto Lifetime; never add to it.
     files: [

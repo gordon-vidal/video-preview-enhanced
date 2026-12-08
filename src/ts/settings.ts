@@ -1,4 +1,5 @@
 import * as os from 'node:os';
+import { LAYOUTS as RAIL_LAYOUTS, resolveOnEnd } from './folder-rail';
 import { limitOf as gpuSessionsLimit } from './gpu-session-arbiter';
 import type { TranscodeMode, TranscodeSettings } from './transcode_policy';
 
@@ -68,14 +69,6 @@ export interface PrefSpec {
   readonly values: readonly PrefValue[];
   readonly dflt: PrefValue;
 }
-
-/** What the folder rail module (still JavaScript) gives the settings. */
-interface FolderRail {
-  readonly LAYOUTS: readonly string[];
-  resolveOnEnd(onEnd: ConfigurationInspect | undefined, loop: ConfigurationInspect | undefined): OnEnd;
-}
-
-const folderRail = require('../folder-rail') as FolderRail;
 
 // Must match the values package.json declares.
 const JUMPS: readonly PrefValue[] = ['frame', 1, 5, 10, 30];
@@ -279,8 +272,8 @@ export function createSettings({ vscode, getState, log, transcodePolicy, pages }
     const nativeMax = c.get('nativeMaxHeight', 0);
     return {
       autoplay: settingOr(c, 'autoplay', true),
-      onEnd: folderRail.resolveOnEnd(c.inspect ? c.inspect('onEnd') : undefined, c.inspect ? c.inspect('loop') : undefined),
-      railLayout: railLayout !== undefined && folderRail.LAYOUTS.includes(railLayout) ? railLayout : 'dock',
+      onEnd: resolveOnEnd(c.inspect ? c.inspect('onEnd') : undefined, c.inspect ? c.inspect('loop') : undefined),
+      railLayout: railLayout !== undefined && RAIL_LAYOUTS.includes(railLayout) ? railLayout : 'dock',
       jumps: Object.fromEntries(Object.entries(PREFS).map(([k, p]) => [k, settingOr(c, k, p.dflt)])),
       sequenceFps: c.get('sequenceFps', 30),
       decoder: c.get('decoder', 'auto'),

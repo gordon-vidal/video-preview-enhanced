@@ -2,7 +2,6 @@
 # Delete a line when its file is ported (tools/check-host-js.js).
 src/extension.js
 src/ffmpeg.js
-src/folder-rail.js
 src/localff.js
 src/native.js
 src/probe.js
@@ -10,8 +9,6 @@ src/remoteff.js
 src/remotestream.js
 src/setup.js
 src/stream.js
-src/thumbhost.js
 src/transcode_probe.js
-src/unified-sources.js
 src/unified-viewer.js
 src/urlsource.js

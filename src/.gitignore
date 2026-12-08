@@ -16,6 +16,7 @@
 /ffmpeg-locator.js
 /ffmpeg-places.js
 /file-watch.js
+/folder-rail.js
 /framelink.js
 /frameserver.js
 /fullscreen-controller.js
@@ -46,11 +47,14 @@
 /sidecars.js
 /stream-adapt.js
 /stream-buffer.js
+/thumb-decode.js
+/thumbhost.js
 /tool-stamp.js
 /transcode_args.js
 /transcode_policy.js
 /unified-html.js
 /unified-session.js
+/unified-sources.js
 /vscode-workbench.js
 /walkthrough.js
 /warm-decoder.js
