@@ -94,8 +94,8 @@ export class ClipDecoders implements SizingState {
     // Before the decoder is registered, as the legacy viewer: nothing else is running for this clip yet.
     const mine = (): boolean => this.running.get(c.id)?.decoder === decoder;
     const native = this.factory.native({
-      tools: d.tools, file: c.fsPath, maxHeight, messageMaxHeight: Math.min(maxHeight, d.messageMaxHeight),
-      method: d.method, methodGuessed: !!d.methodGuessed, probed: d.probed ?? null, transport, origin: core.origin,
+      tools: d.tools, file: c.fsPath, maxHeight, messageMaxHeight: Math.min(maxHeight, d.messageMaxHeight ?? maxHeight),
+      method: d.method ?? undefined, methodGuessed: !!d.methodGuessed, probed: d.probed ?? null, transport, origin: core.origin,
       fitView: singleReal && core.fitTiles(),
       view: singleReal && size ? { w: size.actual ? FULL : size.w, h: size.actual ? FULL : size.h } : undefined,
       maxQueued: nativeQueuePerTile(deps.nativeQueue ? deps.nativeQueue() : 8, n), largeGrid: isLargeGrid(n),

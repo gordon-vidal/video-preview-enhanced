@@ -128,8 +128,11 @@ export function createBurst<U = unknown, P extends BurstPanel = BurstPanel, T ex
 }
 
 export interface LeftoverTab {
-  readonly input?: { readonly uri?: { toString(): string }; readonly viewType?: unknown } | null;
+  /** vscode.Tab['input']: a custom editor's carries its uri and viewType. */
+  readonly input?: unknown;
 }
+
+type LeftoverInput = { readonly uri?: { toString(): string }; readonly viewType?: unknown };
 
 export interface LeftoverGroup<T extends LeftoverTab> {
   readonly viewColumn?: number;
@@ -142,7 +145,7 @@ export function leftoverTabs<T extends LeftoverTab>(groups: Iterable<LeftoverGro
   for (const g of groups || []) {
     if (viewColumn !== undefined && g.viewColumn !== undefined && g.viewColumn !== viewColumn) continue;
     for (const tab of g.tabs || []) {
-      const inp = tab.input || {};
+      const inp = (tab.input || {}) as LeftoverInput;
       if (!inp.uri || typeof inp.viewType !== 'string' || !inp.viewType.startsWith('videoPreviewEnhanced.')) continue;
       if (want.has(inp.uri.toString())) out.push(tab);
     }

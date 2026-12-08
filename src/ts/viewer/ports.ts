@@ -28,8 +28,8 @@ export interface VscodePort {
 }
 
 export interface WebviewOptionsLike {
-  readonly enableScripts: boolean;
-  readonly localResourceRoots: readonly ViewerUri[];
+  readonly enableScripts?: boolean | undefined;
+  readonly localResourceRoots?: readonly ViewerUri[] | undefined;
 }
 
 export interface WebviewPort {
@@ -49,7 +49,9 @@ export interface PanelPort {
   readonly webview: WebviewPort;
   onDidDispose(listener: () => void): unknown;
   onDidChangeViewState(listener: () => void): unknown;
-  reveal?(...args: unknown[]): unknown;
+  /** The editor group column; undefined until the panel is shown (and in test doubles). */
+  readonly viewColumn?: number | undefined;
+  reveal?(viewColumn?: number, preserveFocus?: boolean): void;
   dispose?(): unknown;
 }
 
@@ -59,8 +61,9 @@ export interface ClipDecision {
   readonly stream?: { readonly encoder?: string | undefined; readonly maxHeight?: number | undefined } | null | undefined;
   readonly probed?: ProbeResult | null | undefined;
   readonly maxHeight: number;
-  readonly messageMaxHeight: number;
-  readonly method: string;
+  /** Native frames only (a Live transcode decision has neither). */
+  readonly messageMaxHeight?: number | undefined;
+  readonly method?: string | null | undefined;
   readonly methodGuessed?: boolean | undefined;
   readonly reason?: string | undefined;
 }
@@ -138,7 +141,7 @@ export interface DecoderIo {
   readonly transport?: string | undefined;
 }
 
-/** What a Live transcode is started with (src/extension.js builds the EncodedStream from it). */
+/** What a Live transcode is started with (src/ts/activation/decoder-choice.ts builds the EncodedStream from it). */
 export interface StreamStartOptions {
   readonly decision: ClipDecision;
   readonly maxHeight: number;

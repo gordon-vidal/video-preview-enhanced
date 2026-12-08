@@ -180,7 +180,7 @@ export interface UrlProbe {
 
 export interface UrlDecision {
   readonly use: string;
-  readonly method?: string;
+  readonly method?: string | null;
   readonly reason?: string;
 }
 

@@ -117,10 +117,10 @@ module.exports = {
     },
     {
       name: 'host-no-direct-vscode',
-      comment: 'Only src/ts/vscode/ and src/ts/activation/ import the vscode API; every other host module takes what it '
+      comment: 'Only src/ts/extension.ts, src/ts/vscode/ and src/ts/activation/ import the vscode API; every other host module takes what it '
         + 'needs through an interface, so it runs under plain Node.',
       severity: 'error',
-      from: { path: '^src/ts/', pathNot: '^src/ts/(?:vscode|activation)/' },
+      from: { path: '^src/ts/', pathNot: '^src/ts/(?:(?:vscode|activation)/|extension\.ts$)' },
       to: { path: '^(?:vscode$|node_modules/@types/vscode/)' },
     },
     {

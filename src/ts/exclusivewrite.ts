@@ -11,9 +11,9 @@ export interface WriteUri {
 
 /** The part of vscode.workspace.fs this module uses; `writeFileExclusive` is a test or remote-fs extra. */
 export interface WorkspaceWriteFs {
-  writeFile(uri: WriteUri, data: Uint8Array): Promise<void>;
-  writeFileExclusive?(uri: WriteUri, data: Uint8Array): Promise<WriteOutcome>;
-  stat?(uri: WriteUri): Promise<unknown>;
+  writeFile(uri: WriteUri, data: Uint8Array): PromiseLike<void>;
+  writeFileExclusive?(uri: WriteUri, data: Uint8Array): PromiseLike<WriteOutcome>;
+  stat?(uri: WriteUri): PromiseLike<unknown>;
 }
 
 export interface NodeWriteFs {

@@ -163,7 +163,7 @@ export type HostToPageRead<T extends HostToPageType = HostToPageType> = { [K in 
 export type WireClipRecord = v.InferOutput<typeof clip>;
 
 export const HOST_TO_PAGE_TYPES = Object.freeze(Object.keys(HOST_TO_PAGE) as HostToPageType[]);
-/** The notices src/ hides by posting their id as the type (src/extension.js NOTICE_KEYS, src/unified-viewer.js NOTICES). */
+/** The notices src/ hides by posting their id as the type (src/ts/activation/viewer-deps.ts NOTICE_KEYS, src/ts/viewer/viewer-prefs.ts NOTICES). */
 export const HIDE_NOTICE_TYPES = Object.freeze(['hideReducedResNotice', 'hideSlowPlaybackNotice'] as const satisfies
   readonly HostToPageType[]);
 

@@ -41,7 +41,7 @@ const prefs = {
 const range = { ...tag, range: sanitized<Rec | null>() };
 
 /**
- * Every message the page posts that src/unified-session.js (or src/extension.js onPageMessage) reads. Each field is
+ * Every message the page posts that src/ts/unified-session.ts (or src/ts/activation/page-messages.ts onPageMessage) reads. Each field is
  * read from the message's own keys and dropped when malformed; other own, safe keys ride along to the handler.
  */
 export const PAGE_TO_HOST = {
@@ -88,7 +88,7 @@ export const PAGE_TO_HOST = {
   nd: message('nd', { ...tag, m: drop(looseRecord({ type: str })) }),
   log: message('log', { ...tag, msg: drop(str) }),
 
-  // src/extension.js onPageMessage.
+  // src/ts/activation/page-messages.ts onPageMessage.
   wcFailed: message('wcFailed', { codec: drop(str), reason: sanitized<string>() }),
   decodeSpeed: message('decodeSpeed', {
     clipId: drop(str), codec: sanitized<string>(), depth: sanitized<number>(), width: sanitized<number>(),

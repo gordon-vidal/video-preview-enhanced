@@ -11,7 +11,6 @@
   },
   "files": [
     "../tools/gc-worktrees.js",
-    "../src/extension.js",
     "../src/ts/fullscreen-controller.ts",
     "../src/ts/host-wire.ts",
     "../src/ts/open-video.ts",

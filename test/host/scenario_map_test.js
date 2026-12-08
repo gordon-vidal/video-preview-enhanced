@@ -98,10 +98,10 @@ assert.deepStrictEqual(stale, [], `paths that are not tracked files or folders (
 assert.ok(!isTracked('src/decide.js') && isTracked('src/ts/decide.ts') && isTracked('src/ts/notices'), 'the tracked set is real');
 
 // Layers 1-2 (test/run.js --changed): a host module a test requires through its generated copy, at any depth, counts
-// as its tracked src/ts source; hand-written host JavaScript stays itself.
+// as its tracked src/ts source.
 const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-sources-'));
 try {
-  for (const f of ['src/ts/decide.ts', 'src/ts/notices/coordinator.ts', 'src/extension.js']) {
+  for (const f of ['src/ts/decide.ts', 'src/ts/notices/coordinator.ts', 'src/ts/extension.ts']) {
     fs.mkdirSync(path.dirname(path.join(fixture, f)), { recursive: true });
     fs.writeFileSync(path.join(fixture, f), '');
   }
@@ -113,7 +113,7 @@ try {
     "fs.readFileSync(path.join(ROOT, 'src', 'decide.js'));",
   ].join('\n'));
   assert.deepStrictEqual(sourcesOf({ file: 'test/host/x_test.js' }, fixture).sort(),
-    ['src/extension.js', 'src/ts/decide.ts', 'src/ts/notices/coordinator.ts']);
+    ['src/ts/decide.ts', 'src/ts/extension.ts', 'src/ts/notices/coordinator.ts']);
 } finally { fs.rmSync(fixture, { recursive: true, force: true }); }
 
 // --smoke preset: selects only known scenarios, carries reasons, and stays in sync with scenario_list and docs.

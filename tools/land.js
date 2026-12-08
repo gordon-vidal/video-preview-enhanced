@@ -273,7 +273,7 @@ function gatherDiff(root, base, branch, policy) {
   const range = `${base}...${branch}`;
   const files = parseNameStatus(git(root, 'diff', '--name-status', '-M', range).out);
   const diffStat = parseNumstat(git(root, 'diff', '--numstat', '-M', range).out);
-  const needPatch = (p) => matchesAny(p, policy.protectedTests) || p === 'src/extension.js'
+  const needPatch = (p) => matchesAny(p, policy.protectedTests)
     || (policy.humanGate.contentRules || []).some((r) => matchesAny(p, r.paths || [r.path]));
   for (const f of files) {
     if (needPatch(f.path) || (f.from && needPatch(f.from))) f.patch = git(root, 'diff', '-M', '-U0', range, '--', ...[f.from, f.path].filter(Boolean)).out;

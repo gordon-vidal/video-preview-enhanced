@@ -65,7 +65,7 @@ export interface NativeTools {
 
 export interface DecodeRate {
   readonly fps: number;
-  readonly method?: string;
+  readonly method?: string | null;
 }
 
 export interface ProbeRecord {

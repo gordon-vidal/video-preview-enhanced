@@ -113,11 +113,11 @@ test('srcSources: every logical source once at any depth, never a generated copy
 
 test('fixture: stale allowlist entries fail', () => {
   const problems = run({
-    sources: [...src("post({ type: 'toast' });", 'src/extension.js'), ...src("this.postRaw({ type: 'toast' });", 'src/ts/decode/native/native-decoder.ts')],
+    sources: [...src("post({ type: 'toast' });", 'src/ts/activation/viewer-deps.ts'), ...src("this.postRaw({ type: 'toast' });", 'src/ts/decode/native/native-decoder.ts')],
     owners: { session: ['toast'] }, contract: ['toast'],
   });
   assert.deepEqual(problems, [
-    'stale DYNAMIC entry: src/extension.js posts { type: id } 0 times, listed 1',
+    'stale DYNAMIC entry: src/ts/activation/viewer-deps.ts posts { type: id } 0 times, listed 1',
     'stale ND_CHANNEL entry: src/ts/decode/native/native-decoder.ts has no this.post(...) call',
   ]);
   const notFromSrc = checkHostWire({ sources: src("post({ type: 'toast' });"), owners: { session: ['toast'], root: ['open'] },

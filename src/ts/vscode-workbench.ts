@@ -4,8 +4,8 @@ import type { Disposable } from './disposable';
 
 export interface WorkbenchPanel {
   readonly active: boolean;
-  readonly viewColumn: number | undefined;
-  readonly viewType: string;
+  readonly viewColumn?: number | undefined;
+  readonly viewType?: string;
 }
 
 export interface WorkbenchViewer extends FullscreenViewer {

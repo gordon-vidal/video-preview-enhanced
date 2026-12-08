@@ -41,7 +41,7 @@ test('fixture: a schema no sender posts fails, with or without a decoder', () =>
 const extension = (table) => src([
   `const NOTICE_KEYS = ${table};`,
   'function hideNotice(id) { if (id in NOTICE_KEYS) post({ type: id }); }',
-].join('\n'), 'src/extension.js');
+].join('\n'), 'src/ts/activation/viewer-deps.ts');
 const viewer = (table) => src([
   `const NOTICES = ${table};`,
   'function a(id) { post({ type: id }); }',
@@ -55,9 +55,9 @@ test('fixture: the notice tables name exactly the hide-notice schemas; a notice 
     ...extension("{ hideSlowPlaybackNotice: 'a', hideReducedResNotice: 'b' }"), ...viewer('HIDE_NOTICE_TYPES'),
   ] }), []);
   assert.deepEqual(run({ ...ok, sources: extension("{ hideSlowPlaybackNotice: 'a', hideBrandNew: 'b' }") }), [
-    "src/extension.js NOTICE_KEYS lacks 'hideReducedResNotice', a hide-notice type in the schemas",
-    "src/extension.js NOTICE_KEYS has 'hideBrandNew', which no hide-notice schema names",
-    "'hideBrandNew' is posted by src/ without a decoder (src/extension.js:2)",
+    "src/ts/activation/viewer-deps.ts NOTICE_KEYS lacks 'hideReducedResNotice', a hide-notice type in the schemas",
+    "src/ts/activation/viewer-deps.ts NOTICE_KEYS has 'hideBrandNew', which no hide-notice schema names",
+    "'hideBrandNew' is posted by src/ without a decoder (src/ts/activation/viewer-deps.ts:2)",
     "'hideReducedResNotice' has a decoder (platform) but src/ never posts it",
   ]);
   assert.deepEqual(run({ ...ok, sources: [...extension("{ hideSlowPlaybackNotice: 'a', hideReducedResNotice: 'b' }"),
@@ -76,7 +76,7 @@ test('fixture: a hide-notice schema with no table entry and no other sender fail
     sources: extension("{ hideSlowPlaybackNotice: 'a', hideReducedResNotice: 'b' }"),
     owners: { platform: [...HIDE, 'hideNewNotice'] }, contract: [...HIDE, 'hideNewNotice'], hideTypes: [...HIDE, 'hideNewNotice'],
   }), [
-    "src/extension.js NOTICE_KEYS lacks 'hideNewNotice', a hide-notice type in the schemas",
+    "src/ts/activation/viewer-deps.ts NOTICE_KEYS lacks 'hideNewNotice', a hide-notice type in the schemas",
     "'hideNewNotice' has a decoder (platform) but src/ never posts it",
   ]);
 });

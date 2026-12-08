@@ -69,7 +69,8 @@ function resizeNative(core: ViewerCore, st: SizingState, c: ViewerClip, dec: Vie
   const resize = dec.resize;
   if (typeof resize !== 'function' || !c.decision) return false;
   const h = (budgeted && budgeted.has(c.id) ? budgeted.get(c.id) : nativeHeightFor(c, size, own)) || 0;
-  const mmh = c.decision.messageMaxHeight > 0 ? c.decision.messageMaxHeight : h;
+  const ownMax = c.decision.messageMaxHeight;
+  const mmh = ownMax !== undefined && ownMax > 0 ? ownMax : h;
   if (!h) return false;
   const had = frameSizeOf(dec);
   let changed = resize.call(dec, h, Math.min(h, mmh));

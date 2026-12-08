@@ -25,6 +25,8 @@ export interface BenchRecord {
   /** False when cancelled: such a record is shown but never used. */
   readonly complete: boolean;
   readonly results: Readonly<Record<string, ClassResult>>;
+  /** Run with GPU decoding switched off (the record then only counts while it stays off). */
+  readonly cpuOnly?: boolean;
 }
 
 /** The slice of a VS Code Memento the records need. */

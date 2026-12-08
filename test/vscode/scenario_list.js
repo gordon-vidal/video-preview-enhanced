@@ -16,7 +16,8 @@ const ENGINE_CORE = [
   'media/engine.js', 'media/codec-utils.js', 'media/decoder-boot.js', 'media/platform', 'media/engine', 'media/gl-renderer.js',
 ];
 const ENGINE = [...ENGINE_CORE, 'media/decoder-worker.js', 'media/pool.js', 'media/libav-vpe', 'media/membudget.js', 'media/timestretch.js', 'media/hdr.js'];
-const HOST = ['src/extension.js', ...UNIFIED_SRC, 'src/ts/decide.ts', 'src/ts/avi.ts', 'src/ts/rotation.ts'];
+const ACTIVATION = ['src/ts/extension.ts', 'src/ts/activation', 'src/ts/vscode'];
+const HOST = [...ACTIVATION, ...UNIFIED_SRC, 'src/ts/decide.ts', 'src/ts/avi.ts', 'src/ts/rotation.ts'];
 const STREAM = ['src/ts/stream.ts', 'src/ts/decode/stream'];
 const NATIVE = ['src/ts/native.ts', 'src/ts/decode', 'src/ts/nativepts.ts', 'src/ts/frameserver.ts', 'src/ts/ffmpeg.ts', 'src/ts/ffmpeg', 'src/ts/process-runner.ts', 'src/ts/probe.ts', 'src/ts/hwaccel.ts', 'src/ts/hardware.ts', 'src/ts/localff.ts', 'src/ts/thumbhost.ts'];
 const COMPARE = [
@@ -47,25 +48,25 @@ module.exports = [
   {
     name: 'autoplay-loop',
     journey: 'Autoplay and loop: a file starting at PTS 3600, sound longer than the picture, a sound-only loop, short loops replayed from memory',
-    sources: [...ENGINE, ...PLAYER, 'src/extension.js'],
+    sources: [...ENGINE, ...PLAYER, ...ACTIVATION],
     steps: [{ case: 'playback_autoplay' }, { case: 'playback_loop' }, { case: 'short_loop' }],
   },
   {
     name: 'seeking',
     journey: 'Frame stepping, seeking, the ends of a file and the A-B loop on the GPU decoder, the frame player and the WebGL picture',
-    sources: [...ENGINE, ...PLAYER, 'src/ts/avi.ts', 'src/extension.js', 'media/inspect.js'],
+    sources: [...ENGINE, ...PLAYER, 'src/ts/avi.ts', ...ACTIVATION, 'media/inspect.js'],
     steps: [{ case: 'seeking' }],
   },
   {
     name: 'inspect',
     journey: 'Go to frame / time, pixel inspector, zoom, stats, frame links, HDR tone mapping, seek-bar thumbnails, X-ray; VS Code keybindings that collide with the player keys',
-    sources: ['media/inspect.js', 'media/hdr.js', 'media/xray.js', 'media/xray-worker.js', 'media/thumbs.js', 'media/thumbs-worker.js', ...PLAYER, ...ENGINE, 'src/extension.js'],
+    sources: ['media/inspect.js', 'media/hdr.js', 'media/xray.js', 'media/xray-worker.js', 'media/thumbs.js', 'media/thumbs-worker.js', ...PLAYER, ...ENGINE, ...ACTIVATION],
     steps: [{ case: 'inspect' }, { case: 'keyconflicts' }],
   },
   {
     name: 'scopes-export',
     journey: 'Waveform, parade, vectorscope and histogram; A-B frame export and Save Frame',
-    sources: ['media/scopes.js', 'media/inspect.js', 'src/ts/rangecmd.ts', 'src/extension.js', 'src/ts/avi.ts', ...PLAYER, ...ENGINE],
+    sources: ['media/scopes.js', 'media/inspect.js', 'src/ts/rangecmd.ts', ...ACTIVATION, 'src/ts/avi.ts', ...PLAYER, ...ENGINE],
     steps: [{ case: 'scopes_export' }],
   },
   {
@@ -84,13 +85,13 @@ module.exports = [
   {
     name: 'ui',
     journey: 'The bar and panels: accessibility, keys, panels, speed, time formats, jump sizes (panel and settings), About this video, the context menu',
-    sources: [...PLAYER, 'src/extension.js', 'media/scopes.js', 'media/inspect.js', 'package.json'],
+    sources: [...PLAYER, ...ACTIVATION, 'media/scopes.js', 'media/inspect.js', 'package.json'],
     steps: [{ case: 'ui' }, { case: 'ui_jumps' }, { case: 'ui_jumps_settings' }, { case: 'ui_info' }, { case: 'ctxmenu' }],
   },
   {
     name: 'folder-rail',
     journey: 'The folder rail and the bar capsule: open docked, resize, browse up and back, the column menu, the edge tab, a right-click on |▶ swaps the tab with the rail state, Autoplay plays the next video once',
-    sources: [...PLAYER, ...RAIL, 'src/extension.js', 'src/ts/settings.ts', 'media/compare.css'],
+    sources: [...PLAYER, ...RAIL, ...ACTIVATION, 'src/ts/settings.ts', 'media/compare.css'],
     steps: [{ case: 'folder-rail' }],
   },
   {
@@ -150,7 +151,7 @@ module.exports = [
   {
     name: 'native',
     journey: 'With ffmpeg: native decoding plays, frames sized to the picture and grown on resize / zoom, the message fallback, About this video',
-    sources: [...NATIVE, 'src/ts/decide.ts', 'src/extension.js', ...ENGINE_CORE, ...UNIFIED_MEDIA, 'media/frame-player.js'],
+    sources: [...NATIVE, 'src/ts/decide.ts', ...ACTIVATION, ...ENGINE_CORE, ...UNIFIED_MEDIA, 'media/frame-player.js'],
     steps: [
       { case: 'open-native' }, { case: 'native-transfer' }, { case: 'native-transfer-resize' }, { case: 'native-transfer-fallback' }, { case: 'ui_info_native' },
     ],
@@ -164,7 +165,7 @@ module.exports = [
   {
     name: 'restore',
     journey: 'A window reload restores the player tabs; a background tab doesn\'t decode until it is shown',
-    sources: ['src/extension.js', ...NATIVE],
+    sources: [...ACTIVATION, ...NATIVE],
     steps: [{ case: 'perf-invisible', only: '^audio-rest$' }, { case: 'startup-restore' }],
   },
   {
@@ -182,19 +183,19 @@ module.exports = [
   {
     name: 'hdr',
     journey: 'HDR output: the display probe, tone mapping on SDR, Dolby Vision, PQ / HLG on an HDR canvas (built-in and native 10-bit)',
-    sources: ['media/hdr.js', ...ENGINE_CORE, 'src/ts/native.ts', 'src/ts/decode', 'src/ts/probe.ts', 'src/ts/ffmpeg/bench', 'src/extension.js'],
+    sources: ['media/hdr.js', ...ENGINE_CORE, 'src/ts/native.ts', 'src/ts/decode', 'src/ts/probe.ts', 'src/ts/ffmpeg/bench', ...ACTIVATION],
     steps: [{ case: 'hdr_output' }, { case: 'hdr_output_forced' }, { case: 'hdr_output_forced_native' }],
   },
   {
     name: 'onboarding',
     journey: 'The "No ffmpeg found" prompt on every opened video, one at a time (none with ffmpeg, also outside PATH), the decoder rule',
-    sources: ['src/extension.js', 'src/ts/decide.ts', 'src/ts/setup.ts', 'src/ts/notices/coordinator.ts', 'src/ts/notices/ffmpeg-prompt.ts', 'src/ts/ffmpeg-locator.ts', 'src/ts/ffmpeg-places.ts'],
+    sources: [...ACTIVATION, 'src/ts/decide.ts', 'src/ts/setup.ts', 'src/ts/notices/coordinator.ts', 'src/ts/notices/ffmpeg-prompt.ts', 'src/ts/ffmpeg-locator.ts', 'src/ts/ffmpeg-places.ts'],
     steps: [{ case: 'onboarding-ffmpeg' }, { case: 'onboarding' }, { case: 'onboarding-found' }],
   },
   {
     name: 'url',
     journey: 'Open Video URL: MP4, HLS (TS, fMP4, AES, qualities, subtitles), DRM and web pages refused, DASH and live need ffmpeg',
-    sources: ['src/ts/sources/url', 'src/ts/urlsource.ts', 'src/ts/proxy.ts', 'src/extension.js', 'media/session/subtitles', ...PLAYER, ...ENGINE],
+    sources: ['src/ts/sources/url', 'src/ts/urlsource.ts', 'src/ts/proxy.ts', ...ACTIVATION, 'media/session/subtitles', ...PLAYER, ...ENGINE],
     steps: [{ case: 'url_stream' }],
   },
   {
@@ -236,7 +237,7 @@ module.exports = [
   {
     name: 'file-icons',
     journey: 'Explorer icons for the formats VS Code has none for, as Seti draws .mp4 / .avi (dark, light, zoom -1..2); .mkv still opens in the player',
-    sources: ['src/extension.js', 'media/icons', 'package.json'],
+    sources: [...ACTIVATION, 'media/icons', 'package.json'],
     steps: [
       { case: 'file_icons' },
       ...['dark-100', 'light-100', 'dark-120', 'dark-m1', 'dark-z2'].map((t) => ({ case: `file_icons_pixels_${t}` })),

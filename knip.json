@@ -14,7 +14,6 @@
     "!test/out/**"
   ],
   "project": [
-    "src/**/*.js",
     "media/ui/**/*.ts",
     "media/session/**/*.ts",
     "media/wire/**/*.ts",
@@ -24,6 +23,7 @@
   ],
   "ignoreExportsUsedInFile": true,
   "ignoreDependencies": [
-    "svelte"
+    "svelte",
+    "@types/vscode"
   ]
 }
