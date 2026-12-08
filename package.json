@@ -512,7 +512,7 @@
             "30 s"
           ],
           "default": 1,
-          "markdownDescription": "How far **Shift+wheel** jumps while the video is paused: `\"frame\"` is one frame, a number is seconds."
+          "markdownDescription": "How far **Shift+wheel** over the video jumps, paused or playing: `\"frame\"` is one frame, a number is seconds."
         },
         "videoPreviewEnhanced.stepButtons": {
           "enum": [

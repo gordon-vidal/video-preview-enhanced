@@ -463,7 +463,7 @@ test('the Svelte player gets the subtitle look, the seek jumps and the frame act
     send({ type: 'open' });
     const { options } = svelte.mounts[0];
     assert.equal(typeof options.subtitles.setBackground, 'function');
-    assert.deepEqual(options.jump, { arrow: 5, shift: 1, ctrl: 'frame' });
+    assert.deepEqual(options.jump, { arrow: 5, shift: 1, ctrl: 'frame', wheel: 'frame', wheelShift: 1 });
     const { actions } = options;
     for (const name of ['copyFrame', 'saveFrame', 'copyTimestamp', 'copyTileFrame', 'copyTileTime', 'openExtensionSettings']) {
       assert.equal(typeof actions[name], 'function', name);
@@ -478,6 +478,6 @@ test('user jump settings reach the Svelte player', () => {
   const svelte = fakeSvelteUi([]);
   withPage(({ send }) => {
     send({ type: 'open' });
-    assert.deepEqual(svelte.mounts[0].options.jump, { arrow: 10, shift: 'frame', ctrl: 30 });
-  }, { cfg: { prefs: { jump: { arrow: 10, shift: 'frame', ctrl: 30 } } }, extraWidgets: { VpeSvelteUi: svelte.api } });
+    assert.deepEqual(svelte.mounts[0].options.jump, { arrow: 10, shift: 'frame', ctrl: 30, wheel: 5, wheelShift: 'frame' });
+  }, { cfg: { prefs: { jump: { arrow: 10, shift: 'frame', ctrl: 30, wheel: 5, wheelShift: 'frame' } } }, extraWidgets: { VpeSvelteUi: svelte.api } });
 });

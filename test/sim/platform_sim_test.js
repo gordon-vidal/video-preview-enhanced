@@ -5,14 +5,7 @@ const assert = require('assert');
 const { withPage } = require('./page');
 const { createRunner } = require('./runner');
 
-const HANDOFF_EARLY = {
-  reason: 'the Svelte page reports its clip ready to the folder handoff at boot (SveltePageView.seedClip), before the decoder opened it',
-  matches: (e) => /not before the clip is ready|railAdopted/.test(String(e && e.message)),
-};
-const { test, done } = createRunner('platform_sim', {
-  'next clip: a folder rail handoff before the clip is ready waits; ready applies it once and answers': HANDOFF_EARLY,
-  'next clip: railHandoffCancel drops only the matching waiting handoff': HANDOFF_EARLY,
-});
+const { test, done } = createRunner('platform_sim');
 
 const clip = (id, fps = 30, frames = 90) => ({ id, name: `${id.toLowerCase()}.mp4`, fps, frames, width: 1280, height: 720 });
 const A = clip('A');
@@ -32,17 +25,18 @@ test('ready: the boot posts the tiles, then one ready with the page origin, tagg
   withPage('ready', { clips: [A] }, (page) => {
     assert.deepStrictEqual(take(page), [
       { type: 'tiles', tiles: ['A'], current: 'A', ...TAG },
-      { type: 'rail', op: 'self', duration: 3, width: 1280, height: 720, codec: '', ...TAG },
       { type: 'ready', origin: 'vscode-webview://test', ...TAG },
     ]);
   });
 });
 
-test('open: nothing more to post once the boot seeded the rail; the snapshot is saved', () => {
+test('open: the folder rail seed once the clip shows its first picture, with its codec; the snapshot is saved', () => {
   withPage('open', { clips: [A] }, (page) => {
     take(page);
     page.open().settle();
-    assert.deepStrictEqual(take(page).filter((m) => m.type !== 'tileSize'), []);
+    assert.deepStrictEqual(take(page).filter((m) => m.type !== 'tileSize'), [
+      { type: 'rail', op: 'self', duration: 3, width: 1280, height: 720, codec: 'h264', ...TAG },
+    ]);
     assert.deepStrictEqual(saved(page), {
       volume: 0.85, rate: 1, muted: false, timeMode: 0, stepSize: 'frame', subSize: 100, subBg: 'outline',
       clipId: 'A', time: 0, dismissals: {}, subs: SUBS, onEnd: 'off',
@@ -57,7 +51,7 @@ test('delayed prefs: shared prefs before the clip opened apply quietly, are save
     assert.deepStrictEqual(take(page), [], 'applied quietly');
     page.open().settle();
     const sent = take(page);
-    assert.deepStrictEqual(sent.filter((m) => m.type === 'playbackPrefs' || m.type === 'rail'), [], 'no echo, no second seed');
+    assert.deepStrictEqual(sent.filter((m) => m.type === 'playbackPrefs' || m.type === 'rail').map((m) => m.type), ['rail'], 'no echo, one seed');
     const p = page.ui.getPrefs();
     assert.deepStrictEqual([p.volume, p.rate, p.subSize], [0.5, 1.5, 120]);
     assert.deepStrictEqual({ ...saved(page), session: undefined }, {

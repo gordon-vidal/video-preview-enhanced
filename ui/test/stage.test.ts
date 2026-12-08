@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import type { IPagePlatform, SessionCommand, TileSizeReport } from '../src/lib/session';
+import type { ShortcutJumps } from '../src/lib/shortcuts';
 import StageHarness from './fixtures/StageHarness.svelte';
 import { fakeSession, type FakeOptions } from './fixtures/fakeSession';
 import { fakeSurfaces, type FakeSurfaces } from './fixtures/fakeSurfaces';
@@ -12,9 +13,10 @@ const IDS = ['clip-0', 'clip-1', 'clip-2', 'clip-3'];
 
 async function mountStage(
   options: FakeOptions, surfaces: FakeSurfaces = fakeSurfaces(IDS), platform?: Pick<IPagePlatform, 'reportTileSize'>,
+  jump?: Pick<ShortcutJumps, 'wheel' | 'wheelShift'>,
 ) {
   const session = fakeSession(options);
-  const screen = await render(StageHarness, { session, surfaces, ...(platform ? { platform } : {}) });
+  const screen = await render(StageHarness, { session, surfaces, ...(platform ? { platform } : {}), ...(jump ? { jump } : {}) });
   const stage = screen.container.querySelector<HTMLElement>('[data-stage]')!;
   return { session, surfaces, screen, stage };
 }
@@ -195,6 +197,33 @@ describe('Stage pointer shortcuts', () => {
       { type: 'setVolume', volume: 0.75 },
       { type: 'setVolume', volume: 0.8 },
     ]);
+  });
+
+  it('seeks by the jump.wheel and jump.wheelShift settings while paused', async () => {
+    const { session, stage } = await mountStage({ tiles: 1 }, fakeSurfaces(IDS), undefined, { wheel: 2, wheelShift: 'frame' });
+    wheel(stage, 40);
+    wheel(stage, -40, { shiftKey: true });
+    expect(session.commands).toEqual<SessionCommand[]>([{ type: 'skip', seconds: 2 }, { type: 'step', frames: -1 }]);
+  });
+
+  it('seeks 1 s on Shift+wheel by default, also when the browser turns it into a sideways deltaX', async () => {
+    const { session, stage } = await mountStage({ tiles: 1 });
+    wheel(stage, 40, { shiftKey: true });
+    wheel(stage, 0, { shiftKey: true, deltaX: 100 });
+    wheel(stage, 0, { shiftKey: true, deltaX: -100 });
+    wheel(stage, 0, { deltaX: 100 });
+    expect(session.commands).toEqual<SessionCommand[]>([
+      { type: 'skip', seconds: 1 }, { type: 'skip', seconds: 1 }, { type: 'skip', seconds: -1 },
+    ]);
+  });
+
+  it('seeks on Shift+wheel while playing instead of changing the volume', async () => {
+    const { session, stage } = await mountStage({ tiles: 1 }, fakeSurfaces(IDS), undefined, { wheel: 'frame', wheelShift: 5 });
+    session.apply({ type: 'play' });
+    await tick();
+    wheel(stage, 0, { shiftKey: true, deltaX: 100 });
+    expect(session.commands.filter((c) => c.type === 'setVolume')).toEqual([]);
+    expect(session.commands.filter((c) => c.type === 'skip')).toEqual([{ type: 'skip', seconds: 5 }]);
   });
 
   it('zooms on a pinch or Ctrl / Cmd + wheel instead of stepping while paused', async () => {

@@ -6,7 +6,7 @@ import FolderRail from '../src/features/FolderRail.svelte';
 import type { HostActions, UiPrefsStore, UiPrefValues } from '../src/lib/host';
 import { cleanUiPrefs, pageStatePrefs } from '../src/lib/prefs';
 import type { SavedPage } from '../src/lib/session';
-import { fakeFolder, type FakeFolder } from './fixtures/fakeFolder';
+import { fakeFolder, row, type FakeFolder } from './fixtures/fakeFolder';
 import { fakeSession, type FakeOptions } from './fixtures/fakeSession';
 import { fakeSurfaces } from './fixtures/fakeSurfaces';
 import ShellHarness from './fixtures/ShellHarness.svelte';
@@ -173,6 +173,24 @@ describe('Previous / next video in the folder', () => {
     bar.querySelector('button[aria-label="Previous frame"]')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     bar.querySelector('button[aria-label="Next frame"]')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     expect(go.mock.calls).toEqual([[-1], [1]]);
+  });
+
+  it('puts Previous, the place in the folder and Next at the foot of the Folder tab', async () => {
+    const rows = [row('up', '..', { kind: 'up', col: null }), row('v1', 'a.mp4'), row('v2', 'b.mp4', { active: true }),
+      row('d1', 'more', { kind: 'dir', col: null }), row('v3', 'c.mp4'), row('f1', 'notes.txt', { kind: 'file', col: null })];
+    const onNeighbour = vi.fn();
+    const screen = await render(FolderRail, { session: fakeSession({ tiles: 1, folderRail: true }), folder: fakeFolder(rows), showTools: true, onNeighbour });
+    const nav = screen.container.querySelector<HTMLElement>('[data-folder-nav]')!;
+    const list = screen.container.querySelector<HTMLElement>('[role="listbox"]')!;
+    expect(list.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(nav.querySelector('[data-folder-position]')!.textContent).toBe('2 / 3');
+    await expect.element(page.getByRole('status', { name: 'Video 2 of 3 in this folder' })).toBeInTheDocument();
+    const box = nav.getBoundingClientRect();
+    const aside = screen.container.querySelector<HTMLElement>('[data-folder-rail]')!.getBoundingClientRect();
+    expect(aside.bottom - box.bottom).toBeLessThan(24);
+    await page.getByRole('button', { name: 'Previous video in folder' }).click();
+    await page.getByRole('button', { name: 'Next video in folder' }).click();
+    expect(onNeighbour.mock.calls).toEqual([[-1], [1]]);
   });
 
   it('greys the buttons out when there is no neighbour', async () => {

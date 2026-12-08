@@ -62,6 +62,8 @@ export interface SveltePageViewDeps {
   onIntent(tab: TabIntent, commit: number, kind: CommitKind): void;
   /** The frame each tile shows (realised playback), else its target. */
   shownFrame(clipId: string): number;
+  /** True once the clip's decoder showed a picture. */
+  presented(clipId: string): boolean;
 }
 
 const DEFAULT_JUMPS: Jumps = { arrow: 5, shift: 1, ctrl: 'frame', wheel: 'frame', wheelShift: 1 };
@@ -70,16 +72,20 @@ const PICTURE_MODES = ['fit', 'fill', 'stretch', 'actual'] as const;
 const ZOOM_STEP = 1.25;
 const copyInfoText = (d: MediaFacts): string => [d.title, d.sub, ...d.rows.map(([k, v]) => `${k}: ${v}`)].join('\n');
 
+/** The host's own error actions, which it sends as a bare id (src/unified-sources.js). */
+const HOST_ACTION_LABELS: Readonly<Record<string, string>> = Object.freeze({ setupFfmpeg: 'Set up ffmpeg' });
+
 /** The open error as the Svelte player's lifecycle card (its `error` option): a broken clip says so instead of staying on "Loading". */
 class ErrorOverlay implements OverlayPart {
   readonly error = signal<SvelteLifecycleError | null>(null);
 
   showError(e: { message: string; hint: string; action?: { id: string; label: string | null } | null }): void {
     const action = e.action;
+    const label = action ? action.label || (Object.hasOwn(HOST_ACTION_LABELS, action.id) ? HOST_ACTION_LABELS[action.id] : '') : '';
     this.error.value = {
       message: e.message,
       ...(e.hint ? { detail: e.hint } : {}),
-      ...(action && action.label ? { action: { id: action.id, label: action.label } } : {}),
+      ...(action && label ? { action: { id: action.id, label } } : {}),
     };
   }
 
@@ -221,7 +227,7 @@ export class SveltePageView implements PageViewApi {
     };
 
     const toolEngine = { statsText: this.engineFn('statsText'), packetIndex: this.engineFn('packetIndex'),
-      chapters: this.engineFn('chapters'), pixelAt: this.engineFn('pixelAt') };
+      indexKeys: this.engineFn('indexKeys'), chapters: this.engineFn('chapters'), pixelAt: this.engineFn('pixelAt') };
     this.insp = new UI.InspectionTools({
       engine: toolEngine as never, widgets: d.inspectWidgets as never, statsEl: doc.createElement('pre'),
       statsSink: { set: (text) => this.ports?.inspection.set(text), hide: () => this.ports?.inspection.hide() },
@@ -311,6 +317,8 @@ export class SveltePageView implements PageViewApi {
 
   onDecoderFrame(frame: number): void { this.bridge.decoderFrame(frame); }
 
+  clipPresented(clipId: string): void { if (!this.disposed && this.tab().tiles[0] === clipId) this.seedClip(); }
+
   onDecoderEnded(info: EndInfo): void {
     const action = this.bridge.decoderEnded(info);
     const end = this.d.session.transport.peek().end;
@@ -348,7 +356,8 @@ export class SveltePageView implements PageViewApi {
         saveShownFrame: (id) => files.saveShownFrame(id),
       }, lend.audio ?? d.audio);
     }
-    const jump: SeekJumps = { arrow: this.jumps.arrow, shift: this.jumps.shift, ctrl: this.jumps.ctrl };
+    const { arrow, shift, ctrl, wheel, wheelShift } = this.jumps;
+    const jump: SeekJumps = { arrow, shift, ctrl, wheel, wheelShift };
     const autoplay = { state: this.autoplay as ReadonlySignal<boolean>, set: (on: boolean) => this.setAutoplay(on) };
     return {
       folder: this.rail, notices: this.notices, subtitles: this.subsSettings, ...this.ports.sources(), jump,
@@ -567,11 +576,12 @@ export class SveltePageView implements PageViewApi {
     if (info) this.notices.maybeShowReducedRes(info as never);
   }
 
-  /** A new single clip: the inspection reads it afresh and the folder hears its facts (a waiting handoff goes). */
+  /** A new single clip, once its decoder showed a picture: the inspection reads it afresh and the folder hears its
+   * facts (a waiting handoff goes). */
   private seedClip(): void {
     const t = this.tab();
     const id = t.tiles[0];
-    if (t.tiles.length !== 1 || !id || id === this.lastSeedId) return;
+    if (t.tiles.length !== 1 || !id || id === this.lastSeedId || !this.d.presented(id)) return;
     this.lastSeedId = id;
     this.insp.refresh({ clipChanged: true });
     const folder = this.d.platform.folder;

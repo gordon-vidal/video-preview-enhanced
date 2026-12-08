@@ -10,6 +10,7 @@
   import type { HostActions } from '../lib/host';
   import { ownsPlayerWheel } from '../lib/inputRouter';
   import { ARROW_KEYS, EDGE_KEYS, keepKeysLocal } from '../lib/keys';
+  import type { NavSize, ShortcutJumps } from '../lib/shortcuts';
   import type {
     ClipId, DockSide, IPagePlatform, ISessionController, PictureMode, TileSizeReport, TileView,
   } from '../lib/session';
@@ -27,9 +28,11 @@
     actions?: HostActions;
     /** Opens the folder picker in the page; without it the spare cell falls back to the OS file dialog. */
     onAddVideo?: () => void;
+    /** The wheel's and Shift+wheel's seek sizes (settings `jump.wheel`, `jump.wheelShift`). */
+    jump?: Pick<ShortcutJumps, 'wheel' | 'wheelShift'>;
   }
 
-  let { session, surfaces, platform, idle = false, actions, onAddVideo }: Props = $props();
+  let { session, surfaces, platform, idle = false, actions, onAddVideo, jump }: Props = $props();
 
   type Kind = 'empty' | 'single' | 'grid' | 'spotlight' | 'split';
 
@@ -371,7 +374,12 @@
     }
   }
 
-  // Paused wheel steps 1 frame; playing wheel adjusts volume with quiet feedback.
+  function seekBy(size: NavSize, dir: 1 | -1): void {
+    if (size === 'frame') session.execute({ type: 'step', frames: dir });
+    else session.execute({ type: 'skip', seconds: dir * size });
+  }
+
+  // Paused wheel seeks by jump.wheel; playing wheel adjusts volume with quiet feedback; Shift+wheel always seeks by jump.wheelShift.
   function onStageWheel(event: WheelEvent): void {
     if (tileDrag?.lifted) { event.preventDefault(); return; }
     if (kind !== 'empty' && (event.ctrlKey || event.metaKey)) {
@@ -380,16 +388,22 @@
       return;
     }
     if (ownsPlayerWheel(event)) return;
-    if (kind === 'empty' || !event.deltaY) return;
+    // Chromium on Windows and macOS turns Shift+wheel into a sideways scroll: deltaX, with deltaY 0.
+    const delta = event.deltaY || (event.shiftKey ? event.deltaX : 0);
+    if (kind === 'empty' || !delta) return;
     event.preventDefault();
-    const dir = event.deltaY > 0 ? 1 : -1;
+    const dir = delta > 0 ? 1 : -1;
+    if (event.shiftKey) {
+      seekBy(jump?.wheelShift ?? 1, dir);
+      return;
+    }
     if (transport.current.playing) {
       const next = Math.round(Math.min(1, Math.max(0, transport.current.volume - dir * 0.05)) * 100) / 100;
       session.execute({ type: 'setVolume', volume: next });
       session.execute({ type: 'showToast', text: `Volume ${Math.round(next * 100)}% [↑ ↓]`, ms: 1100 });
       return;
     }
-    session.execute({ type: 'step', frames: dir });
+    seekBy(jump?.wheel ?? 'frame', dir);
   }
 
   const soundBlocked = $derived(transport.current.audioBlocked && !transport.current.muted);

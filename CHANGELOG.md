@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Shift+wheel seeks again:** Shift+wheel over the video jumps by `jump.wheelShift` (1 s) on Windows and macOS too, where the browser reports it as a sideways scroll, and also while playing; the plain wheel follows `jump.wheel` while paused.
+- **The floating bar hides by itself:** a floating bar, and the bar in fullscreen, now fade out after about 2 s without a pointer move, also when the pointer never moved and while paused. It stays while the pointer rests on it, while one of its menus is open or while you Tab through it; a button you clicked no longer keeps it on screen once you press a key.
+- **Previous / next video at the foot of the Folder tab:** ‹ and › with the playing video's place in the folder (`2 / 10`) now sit at the bottom of the sidebar's Folder tab.
+- **Keyframe steps without X-ray:** `{` and `}` step to the previous and next keyframe whether or not Codec X-ray is shown.
+- **Folder handoff and the ffmpeg error button:** opening the next video from the folder waits until it shows its first picture before it takes over the folder's state (filter, open sidebar, Autoplay next), and the "cannot open" card shows its **Set up ffmpeg** button again.
+
 - **One player UI:** the classic player interface and its `VPE_UI=legacy` switch are gone; every player window uses the Svelte 5 player. The extension no longer ships the classic interface's scripts or its Preact libraries.
 - **The Svelte 5 player is now the default player UI:** the player, its bar, ⚙ panel, folder sidebar and Compare controls are drawn by the new interface everywhere. `On end` (Off / Loop / Next) now stays set when the player window reloads, the paused Pixel Inspector reads the exact frame under Live transcode, "Copy tile time" uses the time display the bar shows, and the bar keeps the time readout whole in narrow panels.
 - **Steps back with native ffmpeg come from memory:** a paused step back that has to ask ffmpeg now also decodes a few frames before the target (8, doubling with each further step back that misses, within the frame memory), so the steps that follow are shown at once instead of starting ffmpeg again for each frame. The frame shown and the sound are the same as before.

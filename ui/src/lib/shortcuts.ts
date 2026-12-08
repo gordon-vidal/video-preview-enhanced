@@ -2,11 +2,13 @@ import { SPEED_STEP, navName, type NavSize } from '../../../media/ui/playerText'
 
 export type { NavSize };
 
-/** The seek sizes of ← / →, Shift and Ctrl (settings `jump.arrow`, `jump.shift`, `jump.ctrl`). */
+/** The seek sizes of ← / →, Shift and Ctrl, and of the wheel and Shift+wheel over the video (settings `jump.*`). */
 export interface ShortcutJumps {
   readonly arrow: NavSize;
   readonly shift: NavSize;
   readonly ctrl: NavSize;
+  readonly wheel?: NavSize;
+  readonly wheelShift?: NavSize;
 }
 
 export interface ShortcutRow {

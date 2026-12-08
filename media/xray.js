@@ -76,7 +76,7 @@ function createXray(env) {
   const player = () => {
     const p = getPlayer();
     if (!p || typeof p.onWorkerRead !== 'function') return null;
-    if (!st || st.p !== p) { if (st) stop(); st = newState(p); view = null; dirtyBase = true; }
+    if (!st || st.p !== p) { if (st) { stop(); endPending(st); } st = newState(p); view = null; dirtyBase = true; }
     return p;
   };
   const startT = () => (st && st.p.startT !== null && st.p.startT !== undefined ? st.p.startT : st ? st.base : 0);
@@ -98,11 +98,12 @@ function createXray(env) {
       s.p.sideReaders = s.p.sideReaders || new Map();
       s.p.sideReaders.set('xray', w);
       w.onmessage = (ev) => onWorker(s, ev.data);
-      w.onerror = (ev) => { log(`xray worker error: ${ev.message}`); s.failed = true; };
+      w.onerror = (ev) => { log(`xray worker error: ${ev.message}`); s.failed = true; endPending(s); };
       w.postMessage({ type: 'init', loader, toImport, wasmurl, variant: e.variant });
     } catch (err) {
       log(`xray: start failed: ${err && err.stack || err}`);
       s.failed = true;
+      endPending(s);
     } finally { s.starting = false; }
   }
 
@@ -138,6 +139,14 @@ function createXray(env) {
 
   function stop() { if (st) stopWorker(st); }
 
+  /** An indexKeys() still waiting hears that its index will not come. */
+  function endPending(s) {
+    const q = s.pending;
+    if (!q || !q.done) return;
+    s.pending = null;
+    q.done(false);
+  }
+
   function idleLater(s) {
     clearTimeout(s.idleTimer);
     s.idleTimer = setTimeout(() => {
@@ -154,7 +163,7 @@ function createXray(env) {
       case 'ready': s.worker.postMessage({ type: 'open', size: s.p.meta.size }); break;
       case 'read': s.p.onWorkerRead(m.pos, m.len, 'xray'); break;
       case 'opened': {
-        if (!m.video) { s.failed = true; stopWorker(s); break; }
+        if (!m.video) { s.failed = true; stopWorker(s); endPending(s); break; }
         s.opened = true;
         s.codec = m.codec;
         s.base = m.first;
@@ -185,7 +194,7 @@ function createXray(env) {
       case 'log': log(m.msg); break;
       case 'error':
         log(`xray worker ${m.where} error: ${m.message}`);
-        if (m.where === 'seg') { s.segState[m.id] = 2; s.busy = false; forgetEdges(s, m.id, m.id); schedule(); } else { s.failed = true; stopWorker(s); }
+        if (m.where === 'seg') { s.segState[m.id] = 2; s.busy = false; forgetEdges(s, m.id, m.id); schedule(); } else { s.failed = true; stopWorker(s); endPending(s); }
         break;
       default: break;
     }
@@ -582,9 +591,25 @@ function createXray(env) {
     const p = player();
     if (!p) { toast('Keyframe steps need the built-in decoder engine'); return; }
     if (st.failed) { toast('No keyframe index for this file'); return; }
+    endPending(st);
     st.pending = { dir, at: curAbs(), t: performance.now() };
     startIndex();
     runPending();
+  }
+
+  /**
+   * Indexes the parts of the file that hold the keyframe before (dir -1) or after (dir 1) the shown picture, without
+   * seeking and without the strip shown: resolves true once _state() lists it, false when there is no index.
+   */
+  function indexKeys(dir) {
+    const p = player();
+    if (!p || st.failed) return Promise.resolve(false);
+    endPending(st);
+    return new Promise((done) => {
+      st.pending = { dir, at: curAbs(), t: performance.now(), done };
+      startIndex();
+      runPending();
+    });
   }
 
   function runPending() {
@@ -619,6 +644,7 @@ function createXray(env) {
       return;
     }
     s.pending = null;
+    if (q.done) { q.done(true); return; }
     if (found === null) { toast(q.dir > 0 ? 'No later keyframe' : 'No earlier keyframe'); return; }
     s.p.pause();
     s.p.seekTime(found - startT());
@@ -718,11 +744,12 @@ function createXray(env) {
     themeWatch.disconnect();
     shown = false;
     stop();
+    if (st) endPending(st);
     st = null;
     if (parts) return;
     box.remove();
     ticks.remove();
     document.body.classList.remove('xray');
   }
-  return { toggle, stepKey, stepChapter, chapterTicks, dispose, isShown: () => shown, _state: () => st };
+  return { toggle, stepKey, indexKeys, stepChapter, chapterTicks, dispose, isShown: () => shown, _state: () => st };
 }

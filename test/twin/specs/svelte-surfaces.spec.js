@@ -23,6 +23,8 @@ async function openSidebar(t) {
 }
 
 const hostGot = (t, pred) => t.panel.received.some((m) => m && pred(m));
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+const barShown = (t) => t.page.locator('[data-bar-host]').evaluate((el) => getComputedStyle(el).opacity !== '0');
 
 module.exports.tests = [
   {
@@ -815,6 +817,96 @@ module.exports.tests = [
       await page.keyboard.press('Escape');
       await t.waitFor(async () => !(await enter.isVisible()), { message: 'Escape closing the confirmation' });
       await t.waitFor(() => hostGot(t, (m) => m.type === 'fullscreenAnswer' && m.answer === 'cancel'), { message: 'the cancel answer at the host' });
+    },
+  },
+  {
+    name: 'the wheel over the video steps a frame; Shift+wheel seeks 1 s, also as the sideways deltaX Windows sends',
+    clip: CLIP,
+    async run(t) {
+      const { page } = t;
+      const box = await page.locator('main[aria-label="Video"]').boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.wheel(0, 100);
+      await t.waitFor(async () => Math.abs((await t.clock()).now - 1 / 30) < 0.01, { message: 'one frame forward on the wheel' });
+      await page.keyboard.down('Shift');
+      await page.mouse.wheel(100, 0);
+      await t.waitFor(async () => Math.abs((await t.clock()).now - (1 + 1 / 30)) < 0.01, { message: 'Shift+wheel (deltaX) 1 s forward' });
+      await page.mouse.wheel(0, -100);
+      await page.keyboard.up('Shift');
+      await t.waitFor(async () => Math.abs((await t.clock()).now - 1 / 30) < 0.01, { message: 'Shift+wheel (deltaY) 1 s back' });
+    },
+  },
+  {
+    name: 'the floating bar hides by itself while playing, also after a bar button was clicked and a key pressed',
+    clip: CLIP,
+    timeout: 30000,
+    async run(t) {
+      const { page } = t;
+      await t.button('Settings').click();
+      const dialog = page.getByRole('dialog', { name: 'Player settings' });
+      await dialog.getByRole('group', { name: 'Player bar' }).getByRole('radio', { name: 'Float' }).click();
+      await page.keyboard.press('Escape');
+      await t.waitFor(async () => !(await dialog.isVisible()), { message: 'the settings closing' });
+      await t.button('Play').click();
+      const box = await page.locator('main[aria-label="Video"]').boundingBox();
+      await page.mouse.move(box.x + 20, box.y + 20);
+      await page.keyboard.press('ArrowRight');
+      await t.waitFor(async () => (await t.clock()).now > 5, { message: 'playing, and → seeking ahead' });
+      await t.waitFor(async () => !(await barShown(t)), { timeout: 5000, message: 'the floating bar hiding with no pointer move' });
+      await page.mouse.move(box.x + 60, box.y + 60);
+      await t.waitFor(() => barShown(t), { message: 'a pointer move waking the bar' });
+    },
+  },
+  {
+    name: 'the Folder tab ends with Previous, the place in the folder (1 / 3) and Next',
+    clip: FOLDER_CLIP,
+    async run(t) {
+      await t.waitFor(() => t.panel.posted.some((m) => m.type === 'rail'), { message: 'the rail listing' });
+      const rail = await openSidebar(t);
+      await rail.getByRole('tab', { name: 'Folder' }).click();
+      const nav = rail.locator('[data-folder-nav]');
+      await t.waitFor(async () => (await nav.locator('[data-folder-position]').innerText()).trim() === '1 / 3', { message: '1 / 3 in the footer' });
+      const navBox = await nav.boundingBox();
+      const railBox = await rail.boundingBox();
+      t.assert(railBox.y + railBox.height - (navBox.y + navBox.height) < 24, `the footer is not at the foot of the sidebar (${JSON.stringify({ navBox, railBox })})`);
+      await nav.getByRole('button', { name: 'Next video in folder' }).click();
+      const { vscode } = t.server.ext;
+      const opened = await t.waitFor(() => (vscode.executed || []).find((c) => c[0] === 'vscode.openWith'), { message: 'vscode.openWith' });
+      t.assert(path.basename(opened[1].fsPath) === 'n2.mp4', `opened ${opened[1].fsPath}`);
+    },
+  },
+  {
+    name: 'the host hears the tile size once the clip opens, and again after a resize',
+    clip: CLIP,
+    async run(t) {
+      const { page } = t;
+      const sizes = () => t.panel.received.filter((m) => m && m.type === 'tileSize').map((m) => m.tile);
+      const first = await t.waitFor(() => sizes()[0], { message: 'a tileSize message at the host' });
+      t.assert(first.w > 0 && first.h > 0 && first.n === 1 && first.layout === 'single', `tileSize ${JSON.stringify(first)}`);
+      const view = page.viewportSize();
+      await page.setViewportSize({ width: Math.round(view.width * 0.6), height: view.height });
+      try {
+        await t.waitFor(() => sizes().some((s) => s.w < first.w), { message: 'a smaller tileSize after the resize' });
+      } finally {
+        await page.setViewportSize(view);
+      }
+    },
+  },
+  {
+    name: '{ and } step to the previous and next keyframe with X-ray off',
+    clip: CLIP,
+    async run(t) {
+      const { page } = t;
+      await page.locator('main[aria-label="Video"]').click({ position: { x: 5, y: 5 } });
+      await page.locator('main[aria-label="Video"]').click({ position: { x: 5, y: 5 } });
+      await t.waitFor(async () => (await t.clock()).now === 0, { message: 'paused at the start' });
+      t.assert(!hostGot(t, (m) => m.type === 'log' && /Codec X-ray on/.test(String(m.text))), 'X-ray is on');
+      await page.keyboard.press('}');
+      await t.waitFor(async () => Math.abs((await t.clock()).now - 1) < 0.01, { timeout: 10000, message: 'the keyframe at 1 s' });
+      await page.keyboard.press('}');
+      await t.waitFor(async () => Math.abs((await t.clock()).now - 2) < 0.01, { timeout: 10000, message: 'the keyframe at 2 s' });
+      await page.keyboard.press('{');
+      await t.waitFor(async () => Math.abs((await t.clock()).now - 1) < 0.01, { timeout: 10000, message: 'back to the keyframe at 1 s' });
     },
   },
 ];

@@ -23,7 +23,7 @@ export interface SvelteSources {
   readonly extraQuickActions?: ReadonlySignal<readonly HostQuickAction[]> | null;
   /** The page's frame copy and save, and the extension settings. */
   readonly actions?: HostActions | null;
-  /** The user's seek sizes of ← →, Shift and Ctrl (settings `jump`). */
+  /** The user's seek sizes of ← →, Shift, Ctrl, the wheel and Shift+wheel (settings `jump`). */
   readonly jump?: SeekJumps | null;
   /** The InspectionTools' switches; the page adds its scopes, X-ray strip and pixel reads (InspectionSurface). */
   readonly inspection?: InspectionControls | null;
@@ -61,6 +61,8 @@ export interface SeekJumps {
   readonly arrow: NavSize;
   readonly shift: NavSize;
   readonly ctrl: NavSize;
+  readonly wheel: NavSize;
+  readonly wheelShift: NavSize;
 }
 
 export interface SvelteMountOptions {
