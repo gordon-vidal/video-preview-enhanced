@@ -14,7 +14,7 @@ LGPL) and an optional user-installed native ffmpeg. Works locally, in WSL and ov
 
 | Path | What |
 |---|---|
-| `src/` | Extension host (Node, CommonJS); strict-TS sources in `src/ts/` compile to `src/<name>.js` (`npm run build:host`) |
+| `src/` | Extension host (Node, CommonJS); strict-TS sources in `src/ts/` compile to `src/<name>.js` and bundle to `dist/extension.js` (`npm run build:host`) |
 | `media/` | Webview runtime: `engine.js`, decoders, compositor, CSS (`player.css`, `compare.css`) |
 | `media/page/`, `media/session/`, `media/platform/`, `media/ui/` | Strict-TS page root (composition), session core, engine host seam, page-side UI helpers (bundled to `media/dist/`) |
 | `ui/` | Svelte 5 UI package and workbench in `ui/src/workbench/` ([ADR 0010](docs/adr/0010-svelte-ui-stack-and-verifiers.md)) |

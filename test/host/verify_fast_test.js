@@ -27,6 +27,9 @@ async function main() {
     'ui:check',
   ]);
   assert.ok(verifyTasks(ROOT, { includeUiTest: true }).some((task) => task.name === 'ui:test'));
+  for (const task of verifyTasks(ROOT, { includeUiTest: false }).filter((t) => /^build-(playback|session|platform|engine|page) /.test(t.name))) {
+    assert.deepStrictEqual(task.args.slice(0, 1), [path.join('tools', 'build.js')], `${task.name} goes through tools/build.js`);
+  }
 
   assert.strictEqual(defaultConcurrency(1), 2);
   assert.strictEqual(defaultConcurrency(4), 4);

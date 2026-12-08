@@ -280,7 +280,7 @@ function ensureBuilt() {
   let why = missing.length ? `media/dist/ missing ${missing.join(', ')}` : '';
   if (!why) {
     const check = spawnBuild(['--check']);
-    if (check.status !== 0) why = 'media/dist/ is stale';
+    if (check.status !== 0) why = 'build outputs are stale';
   }
   if (!why) return;
   console.log(`${why} — running node tools/build-all.js`);

@@ -181,7 +181,7 @@ Known gaps, each to be settled with the maintainer and then written down above:
 ## Adding or changing a surface
 
 1. Start from a [building block](#building-blocks) and the tokens above (the test fails otherwise).
-2. Show it in the Svelte workbench (`tools/mockup/render-svelte.js`, a scenario per state) before wiring it to the host.
+2. Show it in the Svelte workbench (`npm run mockup`, a scenario per state) before wiring it to the host.
 3. Check dark, light and a narrow editor; keyboard (Tab, Esc) and accessible names.
 4. Update this file: a new rule, a new building block, or a
    gap from [Not codified yet](#not-codified-yet) that is now settled.

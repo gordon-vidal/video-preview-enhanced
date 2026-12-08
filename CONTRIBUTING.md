@@ -18,7 +18,7 @@ npm run verify:fast           # typecheck, dependency and dead-code checks, synt
 node test/run.js unit engine  # layers 1-2, what CI runs
 ```
 
-Press **F5** to start an Extension Development Host with your checkout, or try a branch in a throwaway profile
+Run `npm run build` once, then press **F5** to start an Extension Development Host with your checkout, or try a branch in a throwaway profile
 with `review.cmd <ref>` / `review.sh <ref>` ([docs/REVIEW.md](docs/REVIEW.md)).
 
 ## Where things are decided

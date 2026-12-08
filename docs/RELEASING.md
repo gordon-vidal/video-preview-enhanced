@@ -30,7 +30,9 @@ Two kinds of release. Only maintainers make them; a public release is the projec
    shows what ships; it should stay near 4.7 MB (the WebAssembly decoder is 7.9 MB uncompressed).
    Tests, `docs/`, screenshots, icon sources and repository-only files are excluded by
    `.vscodeignore`; `LICENSE`, `THIRD_PARTY_NOTICES.md` and `media/libav-vpe/LICENSE-*` must ship.
-4. Install the VSIX in a clean VS Code profile and play one file of each decoder path
+4. If the README pictures changed, remake them from the real player (`npm run marketing`, or `npm run marketing -- remote compare`
+   for some; setup and checks in [tools/hero-gif/README.md](../tools/hero-gif/README.md)).
+5. Install the VSIX in a clean VS Code profile and play one file of each decoder path
    (`code --install-extension video-preview-enhanced-<version>.vsix`).
 
 ## Internal release
