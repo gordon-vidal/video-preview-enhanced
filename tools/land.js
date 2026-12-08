@@ -86,6 +86,23 @@ function ceilingLoosening(before, after) {
   return out;
 }
 
+/**
+ * How a change to a frozen-file allowlist (tools/legacy-js-allowlist.json: {kind: [path, ...]}) loosens it: an entry added.
+ * Removing entries is the ratchet working and is not gated.
+ * @param {string|undefined} before @param {string|undefined} after @returns {string[]}
+ */
+function allowlistGrowth(before, after) {
+  if (before === undefined || after === undefined) return ['(no before/after: treated as loosened)'];
+  let a; let b;
+  try { a = JSON.parse(before); b = JSON.parse(after); } catch { return ['(unparseable allowlist)']; }
+  const plain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+  if (!plain(a) || !plain(b)) return ['(unparseable allowlist)'];
+  const lists = (v) => Object.entries(v).every(([, list]) => Array.isArray(list));
+  if (!lists(a) || !lists(b)) return ['(unparseable allowlist)'];
+  return Object.entries(b).flatMap(([kind, list]) =>
+    list.filter((file) => !(a[kind] || []).includes(file)).map((file) => `${kind}: ${file} added`));
+}
+
 const changedLines = (patch) => String(patch || '').split(/\r?\n/).filter((l) => /^[+-](?![+-]{2} )/.test(l));
 
 /**
@@ -114,6 +131,11 @@ function classifyDiff(files, diffStat, policy) {
     if (ceilingPath) {
       const loosened = f.status === 'D' ? ['(ceiling file deleted)'] : ceilingPath !== p ? [`(ceiling file renamed to ${p})`] : ceilingLoosening(f.before, f.after);
       if (loosened.length) gates.push({ rule: 'loc-ceiling', path: ceilingPath, detail: `LOC ceiling loosened (split the file instead): ${loosened.join('; ')}` });
+    }
+    const allowlistPath = paths.find((q) => matchesAny(q, hg.allowlistFiles));
+    if (allowlistPath) {
+      const grown = f.status === 'D' ? ['(allowlist deleted)'] : allowlistPath !== p ? [`(allowlist renamed to ${p})`] : allowlistGrowth(f.before, f.after);
+      if (grown.length) gates.push({ rule: 'frozen-allowlist', path: allowlistPath, detail: `frozen-file allowlist loosened (port the file to TypeScript instead): ${grown.join('; ')}` });
     }
     for (const rule of hg.contentRules || []) {
       const rulePaths = rule.paths || (rule.path ? [rule.path] : []);
@@ -255,7 +277,7 @@ function gatherDiff(root, base, branch, policy) {
     || (policy.humanGate.contentRules || []).some((r) => matchesAny(p, r.paths || [r.path]));
   for (const f of files) {
     if (needPatch(f.path) || (f.from && needPatch(f.from))) f.patch = git(root, 'diff', '-M', '-U0', range, '--', ...[f.from, f.path].filter(Boolean)).out;
-    if (f.path === 'package.json' || matchesAny(f.path, policy.humanGate.ceilingFiles) || (matchesAny(f.path, policy.protectedTests) && /\.json$/.test(f.path))) {
+    if (f.path === 'package.json' || matchesAny(f.path, policy.humanGate.ceilingFiles) || matchesAny(f.path, policy.humanGate.allowlistFiles) || (matchesAny(f.path, policy.protectedTests) && /\.json$/.test(f.path))) {
       const show = (ref, p) => { const r = git(root, 'show', `${ref}:${p}`); return r.ok ? r.out : undefined; };
       f.before = show(base, f.from || f.path);
       f.after = show(branch, f.path);
@@ -485,4 +507,4 @@ function main(argv) {
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { acquireLock, gatherDiff, postRebaseDrift, tierRank, ceilingLoosening, classifyDiff, historyViolations, parseCommitLog, describeGates, globToRegExp, ledgerWeakening, parseNameStatus, parseNumstat, parseArgs, refusals, syncBranchRef, visualGate };
+module.exports = { acquireLock, gatherDiff, postRebaseDrift, tierRank, ceilingLoosening, allowlistGrowth, classifyDiff, historyViolations, parseCommitLog, describeGates, globToRegExp, ledgerWeakening, parseNameStatus, parseNumstat, parseArgs, refusals, syncBranchRef, visualGate };

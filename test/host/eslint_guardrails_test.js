@@ -66,6 +66,15 @@ async function main() {
   assert.ok((await hostIds(bigFile)).includes('max-lines'), 'file over 1000 code lines must error');
   assert.deepStrictEqual(await hostIds(`import { readFileSync } from 'node:fs'; export function f(x: string | null) { return x == null ? '' : readFileSync(x, 'utf8'); }`), [], 'node: imports and == null are allowed');
 
+  const lines = async (file, ...rows) => lintSnippet(rows.join(String.fromCharCode(10)), file);
+  const banTsComment = (messages) => messages.some((m) => m.ruleId === '@typescript-eslint/ban-ts-comment' && m.severity === 2);
+  assert.ok(banTsComment(await lines(undefined, '// @ts-ignore', 'export const a: number = 1;')), '@ts-ignore must error');
+  assert.ok(banTsComment(await lines(undefined, '// @ts-expect-error', 'export const b: number = "x";')), '@ts-expect-error without a description must error');
+  assert.deepStrictEqual(await lines(undefined, '// @ts-expect-error -- the fixture is deliberately mistyped', 'export const c: number = "x";'), [], '@ts-expect-error with a description is allowed');
+  const unused = await lines(undefined, '// eslint-disable-next-line eqeqeq -- nothing here to suppress', 'export const d = 1;');
+  assert.ok(unused.some((m) => /Unused eslint-disable directive/.test(m.message) && m.severity === 2), 'a stale eslint-disable must error');
+  assert.deepStrictEqual(await lines(path.join('src', 'ts', 'machine-id.ts'), '// eslint-disable-next-line no-console -- demo of a live suppression', 'export function g() { console.log(1); }'), [], 'a directive that suppresses a live problem is allowed');
+
   finish('eslint guardrails: bug classes error, raw lifecycle errors, clean code passes');
 }
 

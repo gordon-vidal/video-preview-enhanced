@@ -93,6 +93,22 @@ for (const odd of ['null', '[]', '3', '"x"']) {
 }
 assert.equal(ceil(base, null).tier, 'humanGate', 'a null ceiling file fails closed instead of crashing');
 
+// frozen-file allowlist: an agent can only shrink it; adding an entry (legacy JS/.d.ts exception) needs the maintainer
+const allow = (before, after) => cls(f('tools/legacy-js-allowlist.json', 'M', { before: JSON.stringify(before), after: JSON.stringify(after) }));
+const frozen = { js: ['media/a.js', 'media/b.js'], dts: ['src/a.d.ts'] };
+assert.equal(allow(frozen, { js: ['media/a.js'], dts: [] }).tier, 'auto', 'removing entries is the ratchet working');
+assert.equal(allow(frozen, frozen).tier, 'auto');
+assert.equal(allow(frozen, { ...frozen, js: [...frozen.js, 'media/new.js'] }).tier, 'humanGate', 'a new JavaScript exception needs the maintainer');
+assert.match(allow(frozen, { ...frozen, dts: [...frozen.dts, 'media/new.d.ts'] }).gates[0].detail, /port the file to TypeScript.*dts: media\/new\.d\.ts added/);
+assert.equal(allow(frozen, { ...frozen, md: ['x'] }).tier, 'humanGate', 'a new list kind is an added entry');
+assert.equal(cls(f('tools/legacy-js-allowlist.json')).tier, 'humanGate', 'no before/after: fail closed');
+assert.equal(cls(f('tools/legacy-js-allowlist.json', 'D')).tier, 'humanGate', 'deleting the allowlist is gated');
+assert.equal(cls(f('tools/other.json', 'R', { from: 'tools/legacy-js-allowlist.json', before: '{}', after: '{}' })).tier, 'humanGate', 'renaming the allowlist away is gated');
+assert.deepEqual(land.allowlistGrowth('{"js":[]}', '{"js":"x"}'), ['(unparseable allowlist)']);
+assert.deepEqual(land.allowlistGrowth('[]', '{}'), ['(unparseable allowlist)']);
+assert.equal(allow(frozen, null).tier, 'humanGate', 'a null allowlist fails closed instead of crashing');
+for (const p of ['tools/check-no-new-js.js', 'test/host/check_no_new_js_test.js']) assert.equal(cls(f(p)).tier, 'humanGate', `${p} is human-gated`);
+
 // the package.json scripts that wire verify:fast and the ratchet need the maintainer; other script edits do not
 const pkg = (...lines) => cls(f('package.json', 'M', { before: '{"scripts":{}}', after: '{"scripts":{}}', patch: lines.join('\n') }));
 assert.equal(pkg('-    "verify:fast": "node tools/verify-fast.js",', '+    "verify:fast": "echo skipped",').tier, 'humanGate');

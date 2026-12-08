@@ -42,6 +42,7 @@ function verifyTasks(root = ROOT, { includeUiTest } = {}) {
       '--config', '.dependency-cruiser.cjs', 'src', 'media', 'ui/src', 'ui/test', 'test/engine', 'test/vitest']],
     ['build-host --check', [tool('build-host.js'), '--check']],
     ['check-host-js', [tool('check-host-js.js')]],
+    ['check-no-new-js', [tool('check-no-new-js.js')]],
     ['build-ui --check', [tool('build-ui.js'), '--check']],
     ['build-playback --check', [tool('build.js'), 'playback', '--check']],
     ['build-session --check', [tool('build.js'), 'session', '--check']],

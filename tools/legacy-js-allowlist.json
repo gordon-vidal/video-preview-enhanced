@@ -1,0 +1,43 @@
+{
+  "js": [
+    "media/abloop.js",
+    "media/autoplay.js",
+    "media/codec-utils.js",
+    "media/compare-compositor.js",
+    "media/compare-debug.js",
+    "media/compare-grid.js",
+    "media/compare-metrics.js",
+    "media/debug-probe.js",
+    "media/decoder-boot.js",
+    "media/decoder-worker.js",
+    "media/engine.js",
+    "media/exactframe.js",
+    "media/frame-player.js",
+    "media/gl-renderer.js",
+    "media/hdr.js",
+    "media/inspect.js",
+    "media/membudget.js",
+    "media/modes.js",
+    "media/picture.js",
+    "media/player-engine-adapter.js",
+    "media/player-probe.js",
+    "media/player-subs.js",
+    "media/player-tool-hosts.js",
+    "media/player-ui-input.js",
+    "media/pool.js",
+    "media/range-drag.js",
+    "media/scopes.js",
+    "media/thumbs-worker.js",
+    "media/thumbs.js",
+    "media/timefmt.js",
+    "media/timestretch.js",
+    "media/xray-worker.js",
+    "media/xray.js"
+  ],
+  "dts": [
+    "media/autoplay.d.ts",
+    "media/unified-contracts.d.ts",
+    "src/ffmpeg.d.ts",
+    "src/ts/disposable.d.ts"
+  ]
+}

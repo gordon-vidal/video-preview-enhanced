@@ -15,7 +15,7 @@ const ROOT = path.join(__dirname, '..');
 function policyGlobs(policy) {
   const hg = policy.humanGate || {};
   return [
-    ...(hg.paths || []), ...(policy.protectedTests || []), ...(policy.autoVisual || []),
+    ...(hg.paths || []), ...(hg.allowlistFiles || []), ...(policy.protectedTests || []), ...(policy.autoVisual || []),
     ...(hg.contentRules || []).flatMap((r) => r.paths || (r.path ? [r.path] : [])),
   ];
 }
