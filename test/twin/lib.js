@@ -63,10 +63,12 @@ class TwinTest {
   /** The visible player bar. */
   bar() { return this.page.locator('#vpe-svelte [data-player-bar]'); }
 
-  /** The clock as the bar shows it, in seconds. */
+  /** The clock as the bar shows it, in seconds; a narrow bar drops the duration from its readout, so it comes from the seek slider. */
   async clock() {
     const text = await this.page.locator('#vpe-svelte [data-timecode]').innerText();
-    const [now, dur] = text.split('/');
+    const [now, shown] = text.split('/');
+    const dur = shown !== undefined ? shown
+      : String(await this.page.locator('#vpe-svelte [role="slider"][aria-label="Seek"]').getAttribute('aria-valuetext')).split(' of ')[1];
     return { now: parseClock(now), dur: parseClock(dur), text };
   }
 

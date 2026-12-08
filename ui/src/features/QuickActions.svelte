@@ -171,11 +171,12 @@
       <div class="px-3 py-2 text-dim">No matching commands</div>
     {/if}
     {#each filtered as item, i (item.id)}
+      <!-- pointermove, not mouseenter: Chromium fires enter when filtered rows slide under a still pointer, undoing the arrow keys. -->
       <button
         type="button"
         role="option"
         aria-selected={i === cursor}
-        onmouseenter={() => { cursor = i; }}
+        onpointermove={() => { if (cursor !== i) cursor = i; }}
         onclick={() => pick(item)}
         class={[
           'flex h-[26px] w-full cursor-pointer items-center justify-between gap-2 border-0 px-3 text-left font-sans text-[12px] text-fg',

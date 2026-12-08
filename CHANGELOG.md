@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Quick actions keep the arrow-key choice:** typing a filter no longer moves the highlight to whichever row slides under a resting mouse pointer; only moving the mouse over a row selects it.
+
 ## 0.15.0 (2026-12-08)
 
 All-new standalone Svelte 5 player UI, unified Tools & Folder sidebar, smoother Compare and Live transcode playback, and faster backward stepping from memory.

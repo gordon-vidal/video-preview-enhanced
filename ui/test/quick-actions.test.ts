@@ -43,6 +43,20 @@ describe('QuickActions', () => {
     expect(keys.dispatched).toEqual([]);
   });
 
+  it('keeps the arrow choice when the filtered rows slide under a still pointer, and follows a moving one', async () => {
+    const { session, screen } = await mountPalette();
+    await userEvent.keyboard('frame');
+    await userEvent.keyboard('{ArrowDown}');
+    const previous = screen.getByRole('option', { name: /Previous frame/ });
+    for (const type of ['mouseover', 'mouseenter', 'pointerover', 'pointerenter']) previous.element().dispatchEvent(new MouseEvent(type, { bubbles: type.endsWith('over') }));
+    await tick();
+    await expect.element(screen.getByRole('option', { name: /Next frame/ })).toHaveAttribute('aria-selected', 'true');
+    await userEvent.hover(previous);
+    await expect.element(previous).toHaveAttribute('aria-selected', 'true');
+    await userEvent.keyboard('{Enter}');
+    expect(session.commands).toEqual([{ type: 'step', frames: -1 }]);
+  });
+
   it('names its shortcuts from the shared labels', async () => {
     const { screen } = await mountPalette();
     const play = screen.getByRole('option', { name: /Play/ }).first().element();
