@@ -10,7 +10,7 @@
     ms?: number;
   }
 
-  let { session, ms = 650 }: Props = $props();
+  let { session, ms = 360 }: Props = $props();
 
   const transport = $derived(fromSignal(session.transport));
   const clockId = $derived(fromSignal(session.layout).current.clockId);
@@ -49,8 +49,8 @@
 {#if shown}
   {#key shown.seq}
     <div aria-hidden="true" data-playback-osd={shown.playing ? 'play' : 'pause'} class="pointer-events-none absolute inset-0 z-lifecycle flex items-center justify-center">
-      <span class="vpe-osd flex size-16 items-center justify-center rounded-full bg-surface-float text-panel-fg shadow-low" style:animation-duration="{ms}ms">
-        {#if shown.playing}<Play size={28} fill="currentColor" />{:else}<Pause size={28} fill="currentColor" />{/if}
+      <span class="vpe-osd flex size-14 items-center justify-center rounded-full bg-surface-float/55 text-panel-fg" style:animation-duration="{ms}ms">
+        {#if shown.playing}<Play size={24} fill="currentColor" />{:else}<Pause size={24} fill="currentColor" />{/if}
       </span>
     </div>
   {/key}
@@ -62,16 +62,15 @@
     backdrop-filter: var(--vpe-card-blur);
   }
   @keyframes vpe-osd-pop {
-    0% { opacity: 0; transform: scale(0.8); }
-    15% { opacity: 1; transform: scale(1); }
-    60% { opacity: 1; transform: scale(1); }
-    100% { opacity: 0; transform: scale(1.15); }
+    0% { opacity: 0; transform: scale(0.88); }
+    22% { opacity: 0.62; transform: scale(1); }
+    100% { opacity: 0; transform: scale(1.08); }
   }
   @media (prefers-reduced-motion: reduce) {
     .vpe-osd { animation-name: vpe-osd-fade; }
     @keyframes vpe-osd-fade {
       0% { opacity: 0; }
-      15%, 60% { opacity: 1; }
+      22% { opacity: 0.62; }
       100% { opacity: 0; }
     }
   }
