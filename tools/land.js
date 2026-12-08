@@ -2,7 +2,9 @@
 'use strict';
 // Gated landing: classify the branch against policy/autonomy.json, rebase it in a temp worktree, run the premerge gate,
 // then fast-forward main and push. Never force-pushes, never touches package.json versions.
-// Usage: node tools/land.js <branch> [--dry-run] [--check-only] [--allow-human-gate] [--allow-holdout-edit <reason>]
+// Usage: node tools/land.js <branch> [--dry-run] [--check-only] [--allow-human-gate] [--allow-holdout-edit <reason>] [--allow-branch-name]
+//   --allow-branch-name    land a branch whose name is not <feat|fix|docs|refactor|perf|test|chore|ci>/<kebab-topic> (or main)
+//   --check-push-refs      read pre-push stdin lines and refuse any pushed branch that breaks the naming rule (used by .githooks/pre-push)
 //   --check-only           classify, run the holdout guard and print the required gates, nothing else (exit 0 = landable)
 //   --dry-run              everything except the merge and the push (temp worktree, premerge and visual gate still run)
 //   --allow-human-gate     the maintainer approved the human-gated paths (holdout files excepted)
@@ -179,6 +181,36 @@ function classifyDiff(files, diffStat, policy) {
 const TIER_RANK = { auto: 0, autoVisual: 1, humanGate: 2 };
 /** @param {string} tier @returns {number} higher is stricter; an unknown tier ranks strictest */
 const tierRank = (tier) => (tier in TIER_RANK ? TIER_RANK[tier] : 3);
+
+const BRANCH_PREFIXES = ['feat', 'fix', 'docs', 'refactor', 'perf', 'test', 'chore', 'ci'];
+const BRANCH_NAME = new RegExp(`^(${BRANCH_PREFIXES.join('|')})/[a-z0-9][a-z0-9-]*$`);
+
+/** The one branch-name rule: main, or <prefix>/<lowercase-kebab-topic>. @param {string} name @returns {boolean} */
+function isValidBranchName(name) {
+  return name === 'main' || BRANCH_NAME.test(String(name));
+}
+
+/** @param {string} name @returns {string|null} why the name is refused (null = allowed) */
+function checkBranchName(name) {
+  if (isValidBranchName(name)) return null;
+  return `branch name ${JSON.stringify(name)} is not allowed: use <prefix>/<topic> with prefix one of ${BRANCH_PREFIXES.join(', ')} and a lowercase kebab-case topic (letters, digits, hyphens), for example fix/short-topic; rename with: git branch -m ${name} fix/short-topic`;
+}
+
+/**
+ * Pre-push stdin ("<localRef> <localSha> <remoteRef> <remoteSha>" per line): the branches a push would create or update
+ * that break the naming rule. Tags, deletions (all-zero local sha) and non-branch refs are not checked.
+ * @param {string} stdin @returns {string[]} one message per offending branch
+ */
+function pushRefViolations(stdin) {
+  const out = [];
+  for (const line of String(stdin).split(/\r?\n/)) {
+    const [, localSha, remoteRef] = line.trim().split(/\s+/);
+    if (!remoteRef || !remoteRef.startsWith('refs/heads/') || /^0+$/.test(localSha)) continue;
+    const why = checkBranchName(remoteRef.slice('refs/heads/'.length));
+    if (why) out.push(why);
+  }
+  return out;
+}
 
 const T3_MERGE_SUBJECT =/^Merge\b.*\bt3\//i;
 
@@ -373,10 +405,11 @@ function syncBranchRef(root, branch, oldTip, sha, say) {
 }
 
 function parseArgs(argv) {
-  const o = { branch: '', dryRun: false, checkOnly: false, allowHumanGate: false, holdoutReason: '' };
+  const o = { branch: '', dryRun: false, checkOnly: false, allowHumanGate: false, allowBranchName: false, holdoutReason: '' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--dry-run') o.dryRun = true;
+    else if (a === '--allow-branch-name') o.allowBranchName = true;
     else if (a === '--check-only') o.checkOnly = true;
     else if (a === '--allow-human-gate') o.allowHumanGate = true;
     else if (a === '--allow-holdout-edit' || a.startsWith('--allow-holdout-edit=')) {
@@ -395,8 +428,15 @@ function parseArgs(argv) {
 function say(msg) { console.log(msg); }
 
 function main(argv) {
+  if (argv[0] === '--check-push-refs') {
+    const bad = pushRefViolations(fs.readFileSync(0, 'utf8'));
+    for (const b of bad) console.error(`pre-push: ${b}`);
+    return bad.length ? 1 : 0;
+  }
   let o;
   try { o = parseArgs(argv); } catch (e) { console.error(e.message); return 2; }
+  const badName = o.allowBranchName ? null : checkBranchName(o.branch);
+  if (badName) { console.error(`land: ${badName} (or pass --allow-branch-name)`); return 2; }
   const t0 = Date.now();
   const common = git(ROOT, 'rev-parse', '--path-format=absolute', '--git-common-dir');
   if (!common.ok) { console.error('not a git checkout'); return 2; }
@@ -507,4 +547,4 @@ function main(argv) {
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { acquireLock, gatherDiff, postRebaseDrift, tierRank, ceilingLoosening, allowlistGrowth, classifyDiff, historyViolations, parseCommitLog, describeGates, globToRegExp, ledgerWeakening, parseNameStatus, parseNumstat, parseArgs, refusals, syncBranchRef, visualGate };
+module.exports = { BRANCH_PREFIXES, checkBranchName, isValidBranchName, pushRefViolations, acquireLock, gatherDiff, postRebaseDrift, tierRank, ceilingLoosening, allowlistGrowth, classifyDiff, historyViolations, parseCommitLog, describeGates, globToRegExp, ledgerWeakening, parseNameStatus, parseNumstat, parseArgs, refusals, syncBranchRef, visualGate };

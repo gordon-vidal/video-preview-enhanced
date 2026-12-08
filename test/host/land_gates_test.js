@@ -172,4 +172,74 @@ assert.deepEqual(land.parseCommitLog(log).map((c) => c.parents.length), [1, 2, 0
 assert.equal(land.parseCommitLog(log)[2].subject, 'root\tab');
 assert.equal(land.historyViolations(land.parseCommitLog(log)).length, 1);
 
-finish('land.js: autoVisual visual gate, the holdout tamper guard, LOC ceiling gate and clean-history guard');
+// conventional branch names: main, or <prefix>/<lowercase-kebab-topic>
+for (const ok of ['main', 'feat/web-export', 'fix/audio-gap-2', 'chore/harness-trim', 'ci/npm-10', 'docs/x', 'refactor/a-b-c', 'perf/0-fast', 'test/t']) {
+  assert.equal(land.isValidBranchName(ok), true, ok);
+  assert.equal(land.checkBranchName(ok), null, ok);
+}
+for (const bad of ['t3/foo', 'codex/bar', 'agent/baz', 'claude/qux', 'worktree-agent-1', 'feature/foo', 'feat/Upper', 'feat/under_score', 'random', 'feat/', 'feat', 'feat/-x', 'feat/a/b', 'Main', 'main/x', 'feat/a b', '']) {
+  assert.equal(land.isValidBranchName(bad), false, JSON.stringify(bad));
+  const why = land.checkBranchName(bad);
+  assert.match(why, /feat, fix, docs, refactor, perf, test, chore, ci/, 'the message names the allowed prefixes');
+  assert.match(why, /fix\/short-topic/, 'the message gives an example');
+}
+
+// land.js refuses a bad branch name before touching git, unless overridden
+const landCli = (...args) => spawnSync(process.execPath, [path.join(ROOT, 'tools', 'land.js'), ...args], { cwd: ROOT, encoding: 'utf8' });
+for (const bad of ['t3/foo', 'codex/bar', 'feat/Upper']) {
+  const r = landCli(bad, '--check-only');
+  assert.equal(r.status, 2, `${bad}: ${r.stdout}${r.stderr}`);
+  assert.match(r.stderr, /not allowed.*fix\/short-topic/, bad);
+  assert.match(r.stderr, /--allow-branch-name/, bad);
+}
+assert.equal(land.parseArgs(['t3/foo', '--allow-branch-name']).allowBranchName, true);
+assert.equal(land.parseArgs(['fix/x']).allowBranchName, false);
+
+// pushed refs: tags, deletions and other namespaces pass; bad branch names fail
+const Z = '0'.repeat(40);
+const S = 'a'.repeat(40);
+const refLine = (local, remote, localSha = S) => `${local} ${localSha} ${remote} ${Z}`;
+assert.deepEqual(land.pushRefViolations(''), []);
+assert.deepEqual(land.pushRefViolations([refLine('refs/heads/main', 'refs/heads/main'), refLine('refs/heads/fix/a', 'refs/heads/fix/a')].join('\n')), []);
+assert.deepEqual(land.pushRefViolations(refLine('refs/tags/T3-Bad', 'refs/tags/T3-Bad')), [], 'tags are not branches');
+assert.deepEqual(land.pushRefViolations(refLine('(delete)', 'refs/heads/t3/old', Z)), [], 'deleting an old bad branch is allowed');
+assert.deepEqual(land.pushRefViolations(refLine('refs/notes/x', 'refs/notes/x')), []);
+assert.equal(land.pushRefViolations([refLine('refs/heads/ok', 'refs/heads/t3/foo'), refLine('refs/heads/fix/a', 'refs/heads/fix/a'), refLine('HEAD', 'refs/heads/Bad')].join('\r\n')).length, 2);
+
+// .githooks/pre-push end to end (git-lfs stubbed so the LFS step needs no remote)
+const hook = path.join(ROOT, '.githooks', 'pre-push');
+const findSh = () => {
+  if (process.platform !== 'win32') return 'sh';
+  const exec = spawnSync('git', ['--exec-path'], { encoding: 'utf8' }).stdout.trim();
+  const candidates = [path.join(exec, '..', '..', '..', 'usr', 'bin', 'sh.exe'), path.join(exec, '..', '..', '..', 'bin', 'sh.exe'), 'sh'];
+  return candidates.find((c) => c === 'sh' || fs.existsSync(c));
+};
+const stubs = fs.mkdtempSync(path.join(os.tmpdir(), 'pre-push-lfs-'));
+try {
+  fs.writeFileSync(path.join(stubs, 'git-lfs'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  const sh = findSh();
+  const sep = process.platform === 'win32' ? ';' : ':';
+  const push = (stdin) => spawnSync(sh, [hook, 'origin', 'https://example.invalid/r.git'], { cwd: ROOT, input: stdin, encoding: 'utf8', env: { ...process.env, PATH: `${stubs}${sep}${process.env.PATH}` } });
+  assert.match(fs.readFileSync(hook, 'utf8'), /git lfs pre-push/, 'the LFS step stays in the hook');
+  for (const [label, stdin] of [
+    ['main', refLine('refs/heads/main', 'refs/heads/main')],
+    ['a valid branch', refLine('refs/heads/fix/audio-gap-2', 'refs/heads/fix/audio-gap-2')],
+    ['a tag', refLine('refs/tags/v1.0.0', 'refs/tags/v1.0.0')],
+    ['a branch deletion', refLine('(delete)', 'refs/heads/t3/legacy', Z)],
+    ['an empty push', ''],
+  ]) {
+    const r = push(stdin ? `${stdin}\n` : '');
+    assert.equal(r.status, 0, `${label}: ${r.stdout}${r.stderr}`);
+  }
+  for (const bad of ['t3/foo', 'codex/bar', 'feat/Upper', 'random']) {
+    const r = push(`${refLine(`refs/heads/${bad}`, `refs/heads/${bad}`)}\n`);
+    assert.notEqual(r.status, 0, `${bad} must be refused`);
+    assert.match(r.stderr, /not allowed.*git branch -m/, bad);
+  }
+  const mixed = push(`${refLine('refs/heads/main', 'refs/heads/main')}\n${refLine('refs/heads/t3/x', 'refs/heads/t3/x')}\n`);
+  assert.notEqual(mixed.status, 0, 'one bad branch among good refs fails the push');
+} finally {
+  fs.rmSync(stubs, { recursive: true, force: true });
+}
+
+finish('land.js: autoVisual visual gate, the holdout tamper guard, LOC ceiling gate, clean-history guard and conventional branch names');

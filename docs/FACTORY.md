@@ -39,7 +39,9 @@ the branch that needs them: `tools/land.js` runs a tamper guard over removed or 
 ## Deterministic landing
 
 [tools/land.js](../tools/land.js) is the only path to `main` for agent work. It never force-pushes and never
-touches package versions.
+touches package versions. Branch names are `feat|fix|docs|refactor|perf|test|chore|ci/<lowercase-kebab-topic>`
+(or `main`): `land.js` refuses anything else (`--allow-branch-name` overrides) and [.githooks/pre-push](../.githooks/pre-push)
+refuses to push it, both through `checkBranchName` in `land.js`.
 
 ```powershell
 node tools/land.js <branch> --check-only
