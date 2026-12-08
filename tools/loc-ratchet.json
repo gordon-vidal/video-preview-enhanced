@@ -3,9 +3,9 @@
   "src/stream.js": 1680,
   "src/extension.js": 2070,
   "src/native.js": 731,
-  "media/page/UnifiedPage.ts": 968,
+  "media/page/UnifiedPage.ts": 502,
   "media/page/SveltePageView.ts": 806,
-  "media/playback/player.ts": 883,
+  "media/playback/player.ts": 450,
   "ui/src/features/Stage.svelte": 316,
   "ui/src/features/FolderRail.svelte": 806
 }
