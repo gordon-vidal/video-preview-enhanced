@@ -13,5 +13,8 @@ export class BlobEngineHost implements EngineHost {
 
   report(report: EngineReport): void { this.onReport(report); }
 
+  /** The page routes host replies to every decoder's host; a file in the page has no host to hear from. */
+  receive(_message: unknown): void {}
+
   dispose(): void {}
 }

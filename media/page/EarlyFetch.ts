@@ -1,4 +1,4 @@
-/** The decoder files the page's head starts fetching (src/unified-html.js) before any script runs. */
+/** The decoder files the page's head starts fetching (src/page-assets.js earlyFetchScript) before any script runs. */
 interface EarlyFetch {
   readonly controller: AbortController;
   readonly responses: Readonly<Record<string, unknown>>;

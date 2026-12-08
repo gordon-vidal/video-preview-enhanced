@@ -6,7 +6,8 @@ const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
-const { unifiedHtml, UNIFIED_CSS, UNIFIED_SCRIPTS, DEBUG_SCRIPTS } = require('../../src/unified-html');
+const { unifiedHtml, UNIFIED_CSS, UNIFIED_SCRIPTS, DEBUG_SCRIPTS, ENTRY_SCRIPT } = require('../../src/unified-html');
+const { earlyFetchScript } = require('../../src/page-assets');
 // The decoder and media utilities in the order their globals need (the single player's page had this order before
 // the unified page replaced it; engine.js reads the four modules before it).
 const BASE_ORDER = [
@@ -157,6 +158,30 @@ const srcsOf = (html, nonce = 'NONCE123') => [...html.matchAll(new RegExp(`<scri
   assert.match(unifiedHtml(input()), /<\/head><body class="vpe-svelte">\n/);
   assert.match(unifiedHtml(input({ bodyClass: 'compare' })), /<body class="compare vpe-svelte">/);
   assert.match(unifiedHtml(input({ bodyClass: 'a"><script>' })), /<body class="ascript vpe-svelte">/);
+}
+
+{ // media/page-manifest.json is the one list every shell loads: the extension's lists are its own.
+  const manifest = JSON.parse(fs.readFileSync(path.join(MEDIA, 'page-manifest.json'), 'utf8'));
+  assert.deepStrictEqual(manifest.css, UNIFIED_CSS);
+  assert.deepStrictEqual(manifest.scripts, UNIFIED_SCRIPTS);
+  assert.deepStrictEqual(manifest.debugScripts, DEBUG_SCRIPTS);
+  assert.strictEqual(manifest.entry, ENTRY_SCRIPT);
+  for (const probe of Object.values(manifest.debugScripts)) assert.ok(fs.existsSync(path.join(MEDIA, probe)), `media/${probe} exists`);
+}
+
+{ // earlyFetchScript: the extension's (nonce, default priority) as unifiedHtml writes it; a web page's without a nonce,
+  // at low priority; URLs can never close the script early.
+  const html = unifiedHtml(input());
+  const urls = ['vsc:/media/decoder-worker.js', 'vsc:/build/libav-vpe.js', 'vsc:/build/libav-vpe.wasm.js', 'vsc:/build/libav-vpe.wasm.wasm'];
+  assert.ok(html.includes(`${earlyFetchScript(urls, 'NONCE123')}\n`));
+  const web = earlyFetchScript(['/a.js', '/x</script>.wasm'], undefined, 'low');
+  assert.match(web, /^<script>\{/);
+  assert.ok(web.includes("fetch(u,{priority:\"low\",signal:controller.signal})"));
+  assert.strictEqual(web.match(/<\/script>/g).length, 1, 'only its own closing tag');
+  const self = {};
+  new Function('self', 'fetch', 'AbortController', web.replace(/^<script>|<\/script>$/g, ''))(self, (u, o) => Promise.resolve({ u, o }), AbortController);
+  assert.deepStrictEqual(Object.keys(self.vpeEarly.responses), ['/a.js', '/x</script>.wasm']);
+  assert.ok(self.vpeEarly.controller instanceof AbortController);
 }
 
 finish('unified_html_test: ok');

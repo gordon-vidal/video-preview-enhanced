@@ -1,4 +1,4 @@
-import type { LivePrefs, SharedPlaybackPrefs, StoredValue, TimeMode } from './contracts';
+import type { LivePrefs, SavedPage, SharedPlaybackPrefs, StoredValue, TimeMode } from './contracts';
 
 type Rec = { readonly [key: string]: unknown };
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
@@ -44,5 +44,12 @@ export function livePrefsOf(v: unknown): LivePrefs {
   if (v['transcode']) out.transcode = String(v['transcode']);
   if (v['transcodeMaxBitrate'] !== undefined) out.transcodeMaxBitrate = Number(v['transcodeMaxBitrate']) || 0;
   if (v['transcodeResolution'] !== undefined) out.transcodeResolution = Number(v['transcodeResolution']) || 0;
+  return out;
+}
+
+/** The prefs as saved page fields: unset ones stay out. */
+export function savedOf(prefs: SharedPlaybackPrefs): SavedPage {
+  const out: { [key: string]: StoredValue } = {};
+  for (const [k, v] of Object.entries(prefs) as [string, StoredValue | undefined][]) if (v !== undefined) out[k] = v;
   return out;
 }

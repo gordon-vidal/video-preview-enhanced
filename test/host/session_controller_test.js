@@ -1247,11 +1247,11 @@ test('dispose: a throwing cleanup stops none of the later ones; the first error 
   assert.deepStrictEqual(engine.callsOf('closeClip'), [['a']], 'the clip is closed');
 });
 
-test('the bundle exposes the session facade, VS Code adapters and subtitle APIs', () => {
+test('the bundle exposes the session facade, VS Code and web adapters and subtitle APIs', () => {
   assert.deepStrictEqual(Object.keys(Session).sort(), [
     'DROPPED', 'HERO_DEFAULT', 'HERO_MAX', 'HERO_MIN', 'Lifetime', 'LOADING_DELAY_MS', 'MAX_VIDEOS_LIMIT', 'PageMediaEngineAdapter', 'PageSession',
     'RATE_MAX', 'RATE_MIN', 'RATE_PRESETS', 'SessionController', 'RESUME_AUTOPLAY_WAIT_MS', 'StartTarget', 'TOAST_MS', 'VSCODE_DESKTOP', 'VsCodeHostAdapter',
-    'VsCodePagePlatform', 'VsCodeWebviewPort', 'decideEnd', 'pageAudioOf', 'pageSchedulerOf', 'sharedPrefsOf',
+    'VsCodePagePlatform', 'VsCodeWebviewPort', 'decideEnd', 'pageAudioOf', 'pageSchedulerOf', 'sharedPrefsOf', 'savedOf', 'WebPagePlatform', 'WEB_BROWSER',
     'FolderRail', 'FolderRailWire', 'folderRailEventOf', 'PLATFORM_WIRE_TYPES', 'platformWireOf',
     'SESSION_MESSAGE_TYPES', 'IGNORED_HOST_TYPES', 'TILE_MESSAGE_TYPES', 'routeHostMessage', 'tileMessageOf',
     'PAGE_ROOT_TYPES', 'isPageRootType', 'pageRootMessageOf', 'applyTileMessage', 'movesTo',
