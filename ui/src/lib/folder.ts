@@ -46,3 +46,15 @@ export type RailDock = 'dock' | 'float';
 
 /** Rows PageUp / PageDown move the cursor by. */
 export const RAIL_PAGE_ROWS = 10;
+
+/** A Tools section the shell can open: Compare, A–B Loop or Media info. */
+export type SidebarTool = 'compare' | 'ab' | 'info';
+export type SidebarTab = 'tools' | 'folder';
+
+export interface SidebarToolAction {
+  readonly id: string;
+  readonly label: string;
+  readonly shortcut?: string;
+  readonly active?: boolean;
+  readonly run: () => void;
+}
