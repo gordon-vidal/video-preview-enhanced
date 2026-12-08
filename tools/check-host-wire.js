@@ -27,7 +27,7 @@ const ndKeyOf = (file) => Object.keys(ND_CHANNEL).find((k) => (k.endsWith('/') ?
  */
 const DYNAMIC = [
   { file: 'src/extension.js', arg: '{ type: id }', count: 1, table: 'NOTICE_KEYS', why: 'hideNotice(id) only for an id in NOTICE_KEYS' },
-  { file: 'src/unified-viewer.js', arg: '{ type: id }', count: 2, table: 'NOTICES', why: 'only for an id in NOTICES' },
+  { file: 'src/ts/viewer/viewer-prefs.ts', arg: '{ type: id }', count: 2, table: 'NOTICES', why: 'only for an id in NOTICES' },
 ];
 const SCHEMA_NOTICES = 'HIDE_NOTICE_TYPES';
 /** Decoded types src/ does not post, and the file that does (checked to still post it). */

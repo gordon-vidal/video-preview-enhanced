@@ -1,0 +1,40 @@
+// The page's HTML input for one render: its config (clips, tiles, prefs, rail) and asset URIs under the media root.
+import * as crypto from 'node:crypto';
+import * as folderRail from '../folder-rail';
+import { inlineAssetsFor } from '../page-assets';
+import { ENTRY_SCRIPT, unifiedAssets, type UnifiedHtmlInput } from '../unified-html';
+import { clipDescriptor, sourceKindOf, type UnifiedSession } from '../unified-session';
+import { isFileClip } from './clip-prepare';
+import { asViewerClip, type ViewerUri } from './ports';
+import type { ViewerCore } from './viewer-core';
+
+export function renderHtml(core: ViewerCore, media: ViewerUri, s: UnifiedSession): UnifiedHtmlInput {
+  const { deps, panel, vscode } = core;
+  const webview = panel.webview;
+  const uri = (...p: string[]): string => webview.asWebviewUri(vscode.Uri.joinPath(media, ...p)).toString();
+  const build = deps.libavBuild();
+  const ec = deps.engineCfg(webview);
+  const raw = s.clips[0];
+  const first = raw ? asViewerClip(raw) : undefined;
+  const folder = !!deps.rail && isFileClip(first);
+  const target = s.openTarget;
+  const cfg: Record<string, unknown> = {
+    page: ++core.page, debug: !!deps.debug, engine: ec,
+    clips: s.clips.map((c) => ({ ...clipDescriptor(c), id: c.id })), tiles: s.order,
+    prefs: deps.prefs(),
+    rail: deps.rail && folder ? { ...folderRail.sanitizeRailPrefs(deps.rail.prefs.get()), layout: deps.rail.layout() } : null,
+    sourceKind: first ? sourceKindOf(first) : 'file',
+  };
+  if (target && target.goto) cfg['goto'] = target.goto;
+  if (target && target.savedPos) cfg['savedPos'] = target.savedPos;
+  if (target && target.railCarry) cfg['railCarry'] = target.railCarry;
+  if (target && target.fromAutoNext) cfg['fromAutoNext'] = true;
+  const { cssFiles, scriptFiles } = unifiedAssets({ entry: ENTRY_SCRIPT, debug: !!deps.debug });
+  const { inlineCss, inlineScripts } = inlineAssetsFor(media.fsPath, { cssFiles, scriptFiles, inlineScripts: !!deps.remote });
+  return {
+    cspSource: webview.cspSource, uri, base: webview.asWebviewUri(build.dir).toString(), loader: build.loader,
+    nonce: crypto.randomBytes(16).toString('base64'), cfg,
+    framePort: deps.framePort, transport: deps.nativeTransport ? deps.nativeTransport() : 'message', debug: !!deps.debug,
+    inlineCss, inlineScripts,
+  };
+}

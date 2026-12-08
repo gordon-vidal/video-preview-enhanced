@@ -214,7 +214,7 @@ assert.strictEqual(Grid.nativeQueuePerTile(4, 9), 1);
   }
 }
 
-// ---- the host: native frame sizes for 9 and 16 tiles in a 1920x1080 stage (src/unified-viewer.js nativeHeightFor) ----
+// ---- the host: native frame sizes for 9 and 16 tiles in a 1920x1080 stage (src/ts/viewer nativeHeightFor) ----
 const { fileOfKey, MAX_TILES } = require('../../src/comparepick');
 const { nativeHeightFor } = require('../../src/unified-viewer');
 assert.strictEqual(MAX_TILES, 16);

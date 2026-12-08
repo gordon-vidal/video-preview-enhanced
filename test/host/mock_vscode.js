@@ -1,7 +1,7 @@
 'use strict';
 // A minimal `vscode` module for loading src/extension.js in plain Node.
 // load() returns { ext, vscode, open(file) -> viewer handle with posted messages }. A handle's send() waits until
-// the viewer's page exists and stamps each message with that page's number (src/unified-viewer.js drops others).
+// the viewer's page exists and stamps each message with that page's number (src/ts/viewer drops others).
 const Module = require('module');
 const path = require('path');
 const { configuration } = require('../../package.json').contributes;

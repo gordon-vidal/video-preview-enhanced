@@ -1,5 +1,5 @@
 'use strict';
-// node test/run.js unit --grep unified_viewer: the unified viewer's host (src/unified-viewer.js) without VS Code,
+// node test/run.js unit --grep unified_viewer: the unified viewer's host (src/ts/viewer) without VS Code,
 // over a fake panel and real files in a temp folder: what a clip is prepared with, the page it renders (no file
 // path in it), file blocks by clip id, a second video joining through the registry's capture routing (1 -> 2 -> 1
 // in the same panel), duplicates, stale pages and dispose.

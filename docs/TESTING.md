@@ -38,7 +38,7 @@ Four layers, each with one job. Lower layers carry the detail; real VS Code prov
 | Finding ffmpeg (`src/ts/ffmpeg-locator.ts`, `src/ts/ffmpeg-places.ts`, `src/ts/host-context.ts`) | `onboarding`, `remote-stream` |
 | The host's notifications (`src/ts/notices/`: the "No ffmpeg found" prompt, the GPU test offer, the NVENC driver notice) and the setup list (`src/ts/setup-list.ts`) | `onboarding`, thin `vscode-platform/first-open-popup` |
 | Drawn picture size, zoom, pan (`media/picture.js`, `media/inspect.js` geometry) | `picture-size`, `compare`, `inspect` |
-| The viewer's host and Compare commands (`src/unified-viewer.js`, `src/unified-session.js`, `src/unified-sources.js`, `src/extension.js`) | `compare`, `multiview`, `ui` |
+| The viewer's host and Compare commands (`src/ts/viewer/`, `src/ts/unified-session.ts`, `src/ts/unified-sources.ts`, `src/extension.js`) | `compare`, `multiview`, `ui` |
 | Remote stream (`src/remotestream.js`) | `remote-stream` |
 | URLs (`src/urlsource.js`) | `url`, `url-native` |
 | The bar, panels, keys (`ui/src/features/PlayerBar.svelte`, `SettingsPanel.svelte`) | `ui` |

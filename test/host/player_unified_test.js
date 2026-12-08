@@ -1101,7 +1101,7 @@ test('first frame shown: logged once to the host; not again when the decoder sai
     const lines = logsOf(posted).filter((l) => /first frame shown/.test(l));
     assert.deepStrictEqual(lines, ['first frame shown at 0.000 s'], 'once, unprefixed with one video');
     const log = posted.find((m) => m.type === 'log');
-    assert.strictEqual(log.page, 7, 'with the page envelope (src/unified-viewer.js reads it)');
+    assert.strictEqual(log.page, 7, 'with the page envelope (src/ts/viewer reads it)');
     // 2 videos: "first pictures shown" once both have a picture.
     send({ type: 'openVideo', clipId: 'B', compare: true, clip: CLIPS[1] });
     made[1].hooks.onFrame(0);

@@ -18,7 +18,6 @@
     "../src/ts/page-assets.ts",
     "../src/ts/unified-html.ts",
     "../src/ts/unified-session.ts",
-    "../src/unified-viewer.js",
     "../src/ts/unified-sources.ts",
     "../src/ts/folder-rail.ts",
     "../media/autoplay.js",

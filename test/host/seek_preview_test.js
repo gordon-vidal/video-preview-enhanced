@@ -479,8 +479,8 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
   const engineSrc = fs.readFileSync(path.join(root, 'media', 'engine.js'), 'utf8');
   assert.ok(!engineSrc.includes('cfg.native ? this.remoteStream'), 'engine: Live transcode is not excluded from thumbnails');
   assert.ok(engineSrc.includes('if (this.cfg.net) return null;'), 'engine: URL tabs have no thumbnails');
-  const viewerSrc = fs.readFileSync(path.join(root, 'src', 'unified-viewer.js'), 'utf8');
-  const onThumbSrc = viewerSrc.slice(viewerSrc.indexOf('  async function onThumb('), viewerSrc.indexOf('  async function onExactFrame('));
+  const viewerSrc = fs.readFileSync(path.join(root, 'src', 'ts', 'viewer', 'frame-requests.ts'), 'utf8');
+  const onThumbSrc = viewerSrc.slice(viewerSrc.indexOf('  async thumb('), viewerSrc.indexOf('  abortThumb('));
   assert.ok(onThumbSrc.includes("kind === 'native' || kind === 'stream'"), 'host: Live transcode (EncodedStream) gets thumbnails');
   assert.ok(onThumbSrc.includes('isFileClip(c)'), 'host: URL clips excluded');
   {

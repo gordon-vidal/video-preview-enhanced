@@ -1,5 +1,5 @@
 'use strict';
-// node test/run.js unit --grep compare_readblock: a comparing viewer's block reads (src/unified-viewer.js over
+// node test/run.js unit --grep compare_readblock: a comparing viewer's block reads (src/ts/viewer over
 // src/read-block.js): each clip's blocks by its id (the page never names a file), a clip id the viewer does not show
 // reads nothing, a bad range answers an empty block (never a read at position -1), a request overtaken by a reload
 // of its clip neither reads nor posts, and null or primitive envelopes are ignored. The legacy tile keys of

@@ -1,6 +1,6 @@
 'use strict';
 // node test/run.js unit --grep compare_factor: a comparing viewer's native frame sizes follow the picture size (Fill,
-// Stretch, 100 %, zoom; src/unified-viewer.js nativeHeightFor): the page's `factor` scales the tile, so a larger picture
+// Stretch, 100 %, zoom; src/ts/viewer nativeHeightFor): the page's `factor` scales the tile, so a larger picture
 // gets larger frames, a plain Fit leaves them as they were, and the frames never exceed the file or the decision's cap.
 const { finish } = require('../lib/finish');
 const assert = require('assert');

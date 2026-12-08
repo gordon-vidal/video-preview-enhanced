@@ -1,5 +1,5 @@
 'use strict';
-// VPE_SIMULATE_LINK in the host (src/extension.js deps.link, src/unified-viewer.js): every message of a viewer takes
+// VPE_SIMULATE_LINK in the host (src/extension.js deps.link, src/ts/viewer): every message of a viewer takes
 // the simulated link in both directions (`nd`, `readBlock`/`block` of direct decoders, toasts...) through one shared
 // pipe, the window acts like SSH, a closed panel gets no late message, and with the variable unset nothing is delayed. (The rules of the link itself: link_sim_test.js, on a
 // virtual clock.)

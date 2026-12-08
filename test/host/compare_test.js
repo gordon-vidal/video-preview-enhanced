@@ -1,6 +1,6 @@
 'use strict';
 // node test/run.js unit --grep compare_test: a viewer comparing videos through the host (src/extension.js with the
-// mock vscode, src/unified-viewer.js): in WSL the native queue is the host's memory shared by the tiles and the page
+// mock vscode, src/ts/viewer): in WSL the native queue is the host's memory shared by the tiles and the page
 // sizes its own; a reloaded clip reads the rewritten file's rotation; Live transcode streams (real EncodedStream,
 // ffmpeg never started) are built hidden for a hidden panel, share the bitrate cap across the tiles shown, play
 // Direct Stream (-c:v copy) while the tile shows the source size and re-encode when it shrinks; a failed stream gives

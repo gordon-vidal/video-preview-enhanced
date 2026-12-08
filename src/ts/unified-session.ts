@@ -174,7 +174,7 @@ const BATCH_DROPPED: ReadonlySet<string> = new Set([...STATE_MESSAGES, 'removeVi
 // Never queued: a page not ready yet asked for none of these, so they would only reach the wrong page.
 const REPLY_MESSAGES: ReadonlySet<string> = new Set(['block', 'nd', 'nda', 'ndv', 'thumb', 'exactFrame', 'resize']);
 
-/** Page messages the session leaves to its host (deps.onOther: src/unified-viewer.js, src/extension.js). */
+/** Page messages the session leaves to its host (deps.onOther: src/ts/viewer, src/extension.js). */
 const PASSED_ON = ['comparePick', 'copyFrame', 'log', 'wcFailed', 'decodeSpeed', 'pref', 'compareDrop', 'addMode', 'stopAddMode'] as const;
 type PassedOnType = (typeof PASSED_ON)[number];
 const PASSED_ON_TYPES: ReadonlySet<string> = new Set<PageToHostType>(PASSED_ON);

@@ -1,6 +1,6 @@
 'use strict';
 // node test/run.js unit --grep lifecycle_fuzz: deterministic seeded fuzzing of the viewer's host side (src/extension.js,
-// src/unified-viewer.js) and HttpFile: lifecycle, reload, stale-page cancellation, malformed envelopes, and
+// src/ts/viewer) and HttpFile: lifecycle, reload, stale-page cancellation, malformed envelopes, and
 // close-mid-read invariants; and the native decoders' dispose.
 const { finish } = require('../lib/finish');
 const assert = require('assert');
@@ -59,7 +59,7 @@ const tick = ( hops = 1) => {
 const delay = (ms) => (ms > 0 ? new Promise((r) => setTimeout(r, ms)) : tick(1));
 
 /**
- * The viewer (src/extension.js + src/unified-viewer.js over the mock vscode), 1 to 3 videos, under random page traffic:
+ * The viewer (src/extension.js + src/ts/viewer over the mock vscode), 1 to 3 videos, under random page traffic:
  * reads by current, replaced and unknown clip ids with good and bad ranges, a recreated document, stale and missing
  * page numbers, videos added, removed and reloaded, malformed envelopes, delayed stat / open / read, and a close in
  * the middle. Invariants: posts carry the page number, a block's bytes are its file's, nothing reaches a closed panel,

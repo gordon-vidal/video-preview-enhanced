@@ -46,7 +46,7 @@ const viewer = (table) => src([
   `const NOTICES = ${table};`,
   'function a(id) { post({ type: id }); }',
   'function b(id) { post({ type: id }); }',
-].join('\n'), 'src/unified-viewer.js');
+].join('\n'), 'src/ts/viewer/viewer-prefs.ts');
 const hideOwners = { platform: HIDE };
 
 test('fixture: the notice tables name exactly the hide-notice schemas; a notice post takes its types from them', () => {
@@ -62,7 +62,7 @@ test('fixture: the notice tables name exactly the hide-notice schemas; a notice 
   ]);
   assert.deepEqual(run({ ...ok, sources: [...extension("{ hideSlowPlaybackNotice: 'a', hideReducedResNotice: 'b' }"),
     ...viewer("['hideSlowPlaybackNotice']")] }), [
-    'src/unified-viewer.js has no notice table NOTICES (an object literal or HIDE_NOTICE_TYPES) for { type: id }',
+    'src/ts/viewer/viewer-prefs.ts has no notice table NOTICES (an object literal or HIDE_NOTICE_TYPES) for { type: id }',
   ]);
 });
 

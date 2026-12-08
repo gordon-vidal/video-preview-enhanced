@@ -1,5 +1,5 @@
 'use strict';
-// node test/run.js unit --grep native_failure: native ffmpeg failing on a viewer's clip (src/unified-viewer.js
+// node test/run.js unit --grep native_failure: native ffmpeg failing on a viewer's clip (src/ts/viewer
 // startNative onFail, src/extension.js nativeFailed): the clip plays in the page from then on, and only a file
 // ffmpeg ran on and rejected is remembered (decide.FAILED_KEY).
 const { finish } = require('../lib/finish');

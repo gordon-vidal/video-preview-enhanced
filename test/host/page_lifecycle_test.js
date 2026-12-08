@@ -1,5 +1,5 @@
 'use strict';
-// node test/run.js unit --grep page_lifecycle: what a viewer's page starts ends with it (src/unified-viewer.js,
+// node test/run.js unit --grep page_lifecycle: what a viewer's page starts ends with it (src/ts/viewer,
 // src/extension.js, the mock vscode): closing the tab mid-export and mid-thumbnail cancels both once and kills the
 // native ffmpeg once; a recreated document (VS Code can rebuild a page from the same HTML) starts its decoders over;
 // a URL tab closed while it is still connecting drops the request and posts nothing; an aborted thumbnail kills its

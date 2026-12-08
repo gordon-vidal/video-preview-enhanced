@@ -456,7 +456,7 @@ function rail(fsys, o = {}) {
     assert.strictEqual(Autoplay.parse('weird'), 'off');
   }
 
-  // ---- src/extension.js + src/unified-viewer.js: the rail of a viewer; folder navigation in place ----
+  // ---- src/extension.js + src/ts/viewer: the rail of a viewer; folder navigation in place ----
   {
     const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe_rail_'));
     const dir = fs.mkdirSync(path.join(temp, 'media'), { recursive: true });

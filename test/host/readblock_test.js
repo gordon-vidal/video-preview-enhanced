@@ -1,5 +1,5 @@
 'use strict';
-// node test/run.js unit --grep readblock: the viewer's file blocks (src/unified-viewer.js readBlock): concurrent
+// node test/run.js unit --grep readblock: the viewer's file blocks (src/ts/viewer readBlock): concurrent
 // readBlock calls share one handle, short reads are trimmed, and a failed read still answers (empty block).
 const { finish } = require('../lib/finish');
 const assert = require('assert');
