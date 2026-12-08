@@ -875,6 +875,7 @@
     "test:vscode": "node test/run.js vscode",
     "test:perf": "node test/run.js perf",
     "test:twin": "node test/twin/run.js",
+    "test:vitest": "vitest run --config config/vitest.config.mts",
     "package": "npx --yes @vscode/vsce@4.1.1 package",
     "vscode:prepublish": "npm run build",
     "build": "node tools/build-all.js",
@@ -915,6 +916,12 @@
     "knip": "^6.48.0",
     "typescript": "5.9.3",
     "typescript-eslint": "^8.74.0",
-    "valibot": "^1.5.0"
+    "valibot": "^1.5.0",
+    "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "vite": {
+      "@types/node": "$@types/node"
+    }
   }
 }
