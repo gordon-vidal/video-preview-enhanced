@@ -8,6 +8,5 @@
   "media/playback/player.ts": 450,
   "ui/src/features/Stage.svelte": 316,
   "ui/src/features/FolderRail.svelte": 291,
-  "src/unified-viewer.js": 1004,
-  "src/urlsource.js": 827
+  "src/unified-viewer.js": 1004
 }

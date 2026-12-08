@@ -49,6 +49,14 @@
 /setup-list.js
 /setup.js
 /sidecars.js
+/sources/url/hls-file.js
+/sources/url/hls-plan.js
+/sources/url/hls-vtt.js
+/sources/url/http.js
+/sources/url/inspect.js
+/sources/url/m3u8.js
+/sources/url/rate-memory.js
+/sources/url/url-check.js
 /stream-adapt.js
 /stream-buffer.js
 /thumb-decode.js
@@ -60,6 +68,7 @@
 /unified-html.js
 /unified-session.js
 /unified-sources.js
+/urlsource.js
 /vscode-workbench.js
 /walkthrough.js
 /warm-decoder.js

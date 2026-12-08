@@ -7,4 +7,3 @@ src/probe.js
 src/remotestream.js
 src/stream.js
 src/unified-viewer.js
-src/urlsource.js

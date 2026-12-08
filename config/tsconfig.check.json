@@ -15,7 +15,6 @@
     "../src/ts/fullscreen-controller.ts",
     "../src/ts/host-wire.ts",
     "../src/ts/open-video.ts",
-    "../src/urlsource.js",
     "../src/ts/page-assets.ts",
     "../src/ts/unified-html.ts",
     "../src/ts/unified-session.ts",

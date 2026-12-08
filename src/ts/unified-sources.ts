@@ -96,7 +96,7 @@ export function createSequenceDecoder(
   };
 }
 
-/** What urlsource.js inspect() learns of a URL. */
+/** What ./urlsource inspect() learns of a URL. */
 export interface UrlInfo {
   readonly kind: string;
   readonly url?: string;
@@ -118,7 +118,7 @@ export interface HlsMedia {
   readonly url?: string;
 }
 
-/** An HLS playlist and its chosen variant (urlsource.js hlsOpen). */
+/** An HLS playlist and its chosen variant (./urlsource hlsOpen). */
 export interface HlsPlan {
   readonly master: { readonly media: readonly HlsMedia[] } | null;
   readonly variants: readonly HlsVariant[];
@@ -157,7 +157,7 @@ export interface HlsNetFile extends NetFile {
 
 export type NetOptions = Readonly<Record<string, unknown>>;
 
-/** The parts of src/urlsource.js a URL source uses. */
+/** The parts of ./urlsource a URL source uses; its infos and plans are the narrower handles read here. */
 export interface UrlSource {
   redact(url: string): string;
   inspect(url: string, opts: NetOptions): Promise<UrlInfo>;

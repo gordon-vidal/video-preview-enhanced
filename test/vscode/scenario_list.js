@@ -193,13 +193,13 @@ module.exports = [
   {
     name: 'url',
     journey: 'Open Video URL: MP4, HLS (TS, fMP4, AES, qualities, subtitles), DRM and web pages refused, DASH and live need ffmpeg',
-    sources: ['src/urlsource.js', 'src/ts/proxy.ts', 'src/extension.js', 'media/session/subtitles', ...PLAYER, ...ENGINE],
+    sources: ['src/ts/sources/url', 'src/ts/urlsource.ts', 'src/ts/proxy.ts', 'src/extension.js', 'media/session/subtitles', ...PLAYER, ...ENGINE],
     steps: [{ case: 'url_stream' }],
   },
   {
     name: 'url-native',
     journey: 'Open Video URL with ffmpeg: HLS, DASH, live, HEVC MP4 natively; H.264 MP4 stays on the GPU',
-    sources: ['src/urlsource.js', 'src/ts/proxy.ts', ...NATIVE, 'src/ts/decide.ts'],
+    sources: ['src/ts/sources/url', 'src/ts/urlsource.ts', 'src/ts/proxy.ts', ...NATIVE, 'src/ts/decide.ts'],
     steps: [{ case: 'url_stream_native' }, { case: 'url_stream_native_mp4' }],
   },
   {
