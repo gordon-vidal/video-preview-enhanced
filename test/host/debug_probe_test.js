@@ -364,6 +364,15 @@ function probeActionContract() {
   assert.ok(html.includes('player-probe.js"') && html.includes('compare-debug.js"'));
   const plain = await htmlOf({ VPE_LOG: undefined });
   for (const f of ['debug-probe.js', 'player-probe.js', 'compare-debug.js']) assert.ok(!plain.includes(f), `${f} is not in a normal user's page`);
+
+  // The Svelte stage's cells come back in layout order, from the stage's own children only.
+  const { stageCells } = require('../../media/compare-debug');
+  const box = (id, left, top) => ({ id, getBoundingClientRect: () => ({ left, top, width: 100, height: 80 }) });
+  const asked = [];
+  const root = { querySelectorAll: (selector) => { asked.push(selector); return [box('add', 100, 80), box('B', 100, 0.3), box('C', 0, 80), box('A', 0, 0)]; } };
+  assert.deepEqual(stageCells(root).map((el) => el.id), ['A', 'B', 'C', 'add'], 'rows, then left to right; half a pixel is one row');
+  assert.ok(/\[data-stage\] > \[data-tile\]/.test(asked[0]) && /\[data-stage\] > \[data-add-cell\]/.test(asked[0]), 'only the stage\'s own tiles and Add button');
+  assert.deepEqual(stageCells(null), []);
 })().then(() => {
   // 2. Installation, command dispatch, and probe queries (before and after a player is attached).
   const h = createHarness(null);

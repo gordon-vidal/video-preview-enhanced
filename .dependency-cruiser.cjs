@@ -160,7 +160,7 @@ module.exports = {
       name: 'pure-logic-dependencies',
       severity: 'error',
       from: {
-        path: '^(src/(decide|comparepick|hwaccel|rangecmd)|media/(abloop|timefmt|picture|membudget))\\.js$',
+        path: '^(src/(decide|comparepick|hwaccel|rangecmd)|src/ts/decide|media/(abloop|timefmt|picture|membudget))\\.(js|ts)$',
       },
       // The only current imports are path manipulation and the pure GPU selection helpers.
       to: { pathNot: '^(?:(?:node:)?path(?:/(?:posix|win32))?|src/hwaccel\\.js)$' },

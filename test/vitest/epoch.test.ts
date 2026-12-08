@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { EpochTracker } from '../../media/engine/epoch';
+import { EpochTracker } from '../../media/engine/index';
 import type { EpochMark } from '../../media/engine/epoch';
 import type { TimerClock } from '../../media/engine/types';
 

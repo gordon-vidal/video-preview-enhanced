@@ -215,7 +215,7 @@ class WsFrameStream implements FrameStreamHandle {
 
 /** Opens the native frame link (src/frameserver.js) over HTTP (BYOB reads into pooled buffers) or a WebSocket. */
 export function openFrameStream(opts: FrameStreamOptions): FrameStreamHandle {
-  const g = globalThis as Globals;
+  const g = globalThis as unknown as Globals;
   if (opts.mode === 'ws') {
     const create = opts.createWebSocket ?? ((url: string) => {
       if (!g.WebSocket) throw new Error('WebSocket is not available');

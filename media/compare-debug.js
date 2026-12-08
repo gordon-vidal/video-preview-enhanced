@@ -77,6 +77,20 @@
     return at.map((e) => [e.d]);
   }
 
+  /**
+   * The Svelte stage's cells in layout order (rows, then left to right): its tiles (`data-tile`, lettered A, B, ...) and the
+   * Add video button, never the ComparePanel list items that carry `data-tile` too.
+   * @param {ParentNode | null} root
+   * @returns {HTMLElement[]}
+   */
+  function stageCells(root) {
+    const els = /** @type {HTMLElement[]} */ (Array.from(root ? root.querySelectorAll('[data-stage] > [data-tile], [data-stage] > [data-add-cell]') : []));
+    const at = els.map((el, i) => ({ el, i, r: el.getBoundingClientRect() }));
+    // Half a pixel apart is the same row (layout rounding).
+    at.sort((a, b) => (Math.abs(a.r.top - b.r.top) > 0.5 ? a.r.top - b.r.top : Math.abs(a.r.left - b.r.left) > 0.5 ? a.r.left - b.r.left : a.i - b.i));
+    return at.map((e) => e.el);
+  }
+
   /** @param {CompareDebugDeps} deps */
   function install(deps) {
     const {
@@ -130,6 +144,27 @@
       const groups = cellGroups(cellsEl.children);
       const all = (/** @type {any[]} */ g, /** @type {string} */ sel) => g.flatMap((d) => [...d.querySelectorAll(sel)]);
       const one = (/** @type {any[]} */ g, /** @type {string} */ sel) => all(g, sel)[0] || null;
+      const svelteRoot = document.getElementById('vpe-svelte');
+      const svelteEls = stageCells(svelteRoot);
+      const svelteCells = () => svelteEls.map((d) => {
+        const g = [d];
+        const add = d.hasAttribute('data-add-cell');
+        const letter = d.dataset.letter || '';
+        const enlarge = one(g, '[data-tile-actions] button[aria-label^="Spotlight "], [data-tile-actions] button[aria-label^="Back to grid"]');
+        const remove = one(g, 'button[aria-label^="Remove "]');
+        const sound = one(g, '[data-tile-sound]');
+        return {
+          tile: add ? 'add' : letter ? String(letter.charCodeAt(0) - 65) : '', rect: rect(d),
+          pills: all(g, '[data-tile-pill]').map((p) => text(p)), nudges: all(g, '[data-tile-offset]').map((n) => text(n)),
+          moves: [], hasSpot: !!enlarge,
+          enlarge: enlarge ? enlarge.getAttribute('aria-label') : null,
+          hasRm: !!remove, rmConfirm: false, statsOpen: false,
+          info: sound ? { pressed: sound.getAttribute('aria-pressed'), focused: sound === document.activeElement } : null,
+          ended: false,
+          pillRects: all(g, '[data-tile-pill]').map(rect), nudgeRects: all(g, '[data-tile-offset]').map(rect), moveRects: [],
+          picRect: null, pics: all(g, '[data-canvas-slot]').map(rect), oor: false,
+        };
+      });
       return {
         fullscreen: document.body.classList.contains('maxi'),
         notice: shown($('notice')) ? text($('noticeText')) : '',
@@ -148,7 +183,7 @@
         active: document.activeElement?.id || document.activeElement?.getAttribute('aria-label'),
         menu: ui.menu.hidden ? null : { tile: Number(ui.menu.dataset.tile), items: [...ui.menu.querySelectorAll('.vpe-mi')].map((b) => text(b)) },
         addPop: addPop && !addPop.hidden ? text(addPop) : null,
-        cells: groups.map((g, gi) => {
+        cells: svelteEls.length ? svelteCells() : groups.map((g, gi) => {
           const d = g[0];
           return {
             tile: d.dataset.tile === undefined ? (d.classList.contains('add') ? 'add' : '') : d.dataset.tile, rect: rect(d),
@@ -291,7 +326,7 @@
     });
   }
 
-  const api = { install, cellGroups };
+  const api = { install, cellGroups, stageCells };
   const commonJs = /** @type {{ exports?: typeof api } | undefined} */ (
     // @ts-ignore The webview has no CommonJS globals.
     typeof module === 'undefined' ? undefined : module
