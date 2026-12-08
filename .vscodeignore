@@ -21,7 +21,8 @@ CLAUDE.md
 .gitattributes
 package-lock.json
 config/**
-src/ts/**
+# The extension host ships as one bundle, dist/extension.js (package.json main, npm run build:host)
+src/**
 # Type declarations for `npm run typecheck` only: no page or host loads them
 media/**/*.d.ts
 .dependency-cruiser.cjs

@@ -52,7 +52,7 @@
     "wsl",
     "audio"
   ],
-  "main": "./src/extension.js",
+  "main": "./dist/extension.js",
   "activationEvents": [
     "onUri",
     "onStartupFinished"

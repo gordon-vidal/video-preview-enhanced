@@ -19,8 +19,10 @@ Thumbs.db
 worktrees/
 .worktrees/
 
-# Generated webview bundles (built by `npm run build`, `vscode:prepublish`, and `test/run.js`)
+# Generated bundles (built by `npm run build`, `vscode:prepublish`, and `test/run.js`): the webview's and the
+# extension host's (package.json main); src/.gitignore lists the per-module host copies Node tests load
 media/dist/
+/dist/
 
 # Test outputs and downloads
 out/

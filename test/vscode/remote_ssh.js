@@ -58,7 +58,7 @@ const remoteUri = (p) => `vscode-remote://ssh-remote+${HOST}${p}`;
 function copyExtension() {
   const dst = local(`${R}/ext`);
   fs.rmSync(dst, { recursive: true, force: true });
-  for (const f of ['package.json', 'LICENSE', 'src', 'media', 'build']) {
+  for (const f of ['package.json', 'LICENSE', 'dist', 'media', 'build']) {
     if (fs.existsSync(path.join(ROOT, f))) fs.cpSync(path.join(ROOT, f), path.join(dst, f), { recursive: true });
   }
   fs.mkdirSync(local(`${R}/media`), { recursive: true });

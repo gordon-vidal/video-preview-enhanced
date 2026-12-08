@@ -29,7 +29,7 @@ async function activationCheck(code) {
   try {
     const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
     const dst = path.join(vs.ext, `${pkg.publisher}.${pkg.name}-${pkg.version}`);
-    for (const f of ['package.json', 'LICENSE', 'README.md', 'src', 'media', 'build']) {
+    for (const f of ['package.json', 'LICENSE', 'README.md', 'dist', 'media', 'build']) {
       if (fs.existsSync(path.join(ROOT, f))) fs.cpSync(path.join(ROOT, f), path.join(dst, f), { recursive: true });
     }
     await vs.start([file]);
