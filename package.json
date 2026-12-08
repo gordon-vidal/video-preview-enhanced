@@ -925,6 +925,9 @@
   "overrides": {
     "vite": {
       "@types/node": "$@types/node"
+    },
+    "vitest": {
+      "@types/node": "$@types/node"
     }
   }
 }

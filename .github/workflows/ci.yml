@@ -83,13 +83,16 @@ jobs:
           (Get-Command ffmpeg).Source
           ffmpeg -hide_banner -version | Select-Object -First 1
 
+      # bash on both OS: pwsh keeps going after a failed native command, so a failed `npm ci` showed up later as "Cannot find module".
       - name: Install
+        shell: bash
         run: |
           npm ci
           npm --prefix ui ci
           npx --prefix ui playwright install chromium
 
       - name: Build bundles
+        shell: bash
         run: npm run build
 
       - name: Verify static checks
@@ -148,12 +151,15 @@ jobs:
         with:
           node-version: 22
 
+      # bash on both OS: pwsh keeps going after a failed native command, so a failed `npm ci` showed up later as "Cannot find module".
       - name: Install
+        shell: bash
         run: |
           npm ci
           npm --prefix ui ci
 
       - name: Build bundles
+        shell: bash
         run: npm run build
 
       - name: vsce package (dry run, nothing is published)

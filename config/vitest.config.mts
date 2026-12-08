@@ -7,6 +7,9 @@ export default defineConfig({
     include: ['test/vitest/**/*.test.ts'],
     environment: 'node',
     pool: 'threads',
+    // Real child processes (node, ffmpeg) exceed Vitest's 5 s default when verify:fast runs other checks in parallel.
+    testTimeout: 15_000,
+    hookTimeout: 15_000,
     restoreMocks: true,
     unstubGlobals: true,
     typecheck: {
