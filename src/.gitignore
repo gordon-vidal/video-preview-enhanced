@@ -19,6 +19,7 @@
 /notices/driver-notice.js
 /notices/ffmpeg-prompt.js
 /notices/gpu-test-offer.js
+/page-assets.js
 /process-runner.js
 /rangecmd.js
 /read-block.js
@@ -28,3 +29,5 @@
 /stream-adapt.js
 /tool-stamp.js
 /transcode_policy.js
+/unified-html.js
+/unified-session.js

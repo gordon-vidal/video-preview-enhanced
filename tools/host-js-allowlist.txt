@@ -19,7 +19,6 @@ src/localff.js
 src/native.js
 src/nativepts.js
 src/open-video.js
-src/page-assets.js
 src/probe.js
 src/proxy.js
 src/remoteff.js
@@ -33,8 +32,6 @@ src/stream.js
 src/thumbhost.js
 src/transcode_args.js
 src/transcode_probe.js
-src/unified-html.js
-src/unified-session.js
 src/unified-sources.js
 src/unified-viewer.js
 src/urlsource.js
