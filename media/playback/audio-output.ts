@@ -1,5 +1,6 @@
 'use strict';
 
+import { AntiAlias } from './anti-alias';
 import { FADE_S, type AudioLease, type AudioSink, type FadeRamp, type SinkKind, type SinkVoice } from './audio-sink';
 import { BufferSourceSink } from './buffer-source-sink';
 import type { Clock, TimeSource, TimerId } from './clock';
@@ -14,7 +15,7 @@ const CONTIGUOUS_S = 0.002;
 const JOIN_S = 0.005;
 /** A restart after a hold is scheduled this far ahead, so its first piece is not already late when it starts. */
 const RESTART_LEAD_S = 0.02;
-/** A sink swapped out mid-fade is released after its voices faded. */
+/** A sink swapped out mid-fade is released once its voices faded, or after this at the latest (a suspended context ends none). */
 const RETIRE_MS = 100;
 
 interface StretchOutput {
@@ -106,6 +107,8 @@ export class AudioOutput implements TimeSource {
   private lease: AudioLease | null = null;
   private sink: AudioSink | null = null;
   private nextSink: AudioSink | null = null;
+  /** The sink swapped out while its voices still fade, until they end. */
+  private retiring: { sink: AudioSink; voices: Set<SinkVoice>; timer: TimerId } | null = null;
   private offState: (() => void) | null = null;
   private disposed = false;
   private unlocked = false;
@@ -118,6 +121,7 @@ export class AudioOutput implements TimeSource {
   private anchor: ScheduledAnchor | null = null;
   private segment: StretchSegment | null = null;
   private stretchCursor = 0;
+  private readonly antiAlias = new AntiAlias(CONTIGUOUS_S);
 
   constructor(private readonly clock: Clock, private readonly host: AudioHost) {}
 
@@ -303,8 +307,19 @@ export class AudioOutput implements TimeSource {
     this.tail = null;
     if (!old) return;
     if (this.fading.size === 0) { old.release(); return; }
+    this.releaseRetired();
+    const retiring = { sink: old, voices: new Set(this.fading), timer: null as TimerId };
+    retiring.timer = this.clock.setTimer(() => { if (this.retiring === retiring) this.releaseRetired(); }, RETIRE_MS);
+    this.retiring = retiring;
     this.fading.clear();
-    this.clock.setTimer(() => old.release(), RETIRE_MS);
+  }
+
+  private releaseRetired(): void {
+    const retiring = this.retiring;
+    if (!retiring) return;
+    this.retiring = null;
+    this.clock.clearTimer(retiring.timer);
+    retiring.sink.release();
   }
 
   schedule(now: number, endOfInput = false, onScheduled?: (mediaT: number) => void): void {
@@ -340,13 +355,14 @@ export class AudioOutput implements TimeSource {
       if (chunk.src || chunk.t + chunk.dur <= from + 1e-9) continue;
       if (chunk.t > from + 1) break;
       const skip = Math.max(0, from - chunk.t);
-      chunk.src = this.start(chunk.buf, anchor.audioT + (chunk.t - anchor.mediaT), chunk.dur, skip, true);
+      chunk.src = this.start(chunk.buf, anchor.audioT + (chunk.t - anchor.mediaT), chunk.dur, skip, true, chunk.t + chunk.dur);
       this.fed = Math.max(this.fed, chunk.t + chunk.dur);
       onScheduled?.(Math.max(chunk.t, from));
     }
   }
 
-  private start(buf: PcmBuffer, when: number, duration: number, skip = 0, armTail = false): SinkVoice {
+  /** `mediaEnd`: the media time this voice plays up to; once it drains by itself that much was heard. */
+  private start(buf: PcmBuffer, when: number, duration: number, skip = 0, armTail = false, mediaEnd = -Infinity): SinkVoice {
     const ctx = this.context as NonNullable<AudioOutput['context']>;
     const sink = this.sink as AudioSink;
     const now = ctx.currentTime;
@@ -364,7 +380,13 @@ export class AudioOutput implements TimeSource {
     // A piece shorter than the fade-in hands the rest of the ramp to the next one: it must not end on a step.
     const ramp = cut ? (running ? { from: at, to: at + FADE_S } : null) : this.ramp && this.ramp.to > at ? this.ramp : null;
     this.ramp = ramp;
-    const voice = sink.start(buf, at, offset, () => { this.sources.delete(voice); this.fading.delete(voice); }, ramp);
+    const played = this.antiAlias.apply(buf, at - offset, ctx.sampleRate);
+    const voice = sink.start(played, at, offset, () => {
+      if (this.sources.delete(voice)) this.heard = Math.max(this.heard, Math.min(this.fed, mediaEnd));
+      this.fading.delete(voice);
+      const retiring = this.retiring;
+      if (retiring?.voices.delete(voice) && retiring.voices.size === 0) this.releaseRetired();
+    }, ramp);
     this.sources.add(voice);
     const end = at + duration - offset;
     this.nextWhen = end;
@@ -418,7 +440,7 @@ export class AudioOutput implements TimeSource {
     if (!out.planes[0]?.length || out.time === null) return;
     const buf = new PcmBlock(out.planes, segment.sampleRate);
     const when = segment.when ?? anchor.audioT + (out.time - anchor.mediaT) / anchor.rate;
-    this.start(buf, when, buf.duration);
+    this.start(buf, when, buf.duration, 0, false, out.time + buf.duration * anchor.rate);
     segment.when = when + buf.duration;
   }
 
@@ -545,6 +567,7 @@ export class AudioOutput implements TimeSource {
     this.cancelRest();
     this.cancelWake();
     this.stopSources(false);
+    this.releaseRetired();
     this.offState?.();
     this.offState = null;
     this.sink?.release();

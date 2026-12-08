@@ -61,10 +61,15 @@ export class WorkletSink implements AudioSink {
   private readonly ended = new Map<number, () => void>();
   private readonly acks = new Map<number, (ack: ResetAck) => void>();
   private released = false;
+  private readonly offState: () => void;
 
   constructor(private readonly lease: AudioLease, private readonly node: WorkletNodeLike) {
     node.port.onmessage = (e) => this.receive(e.data as PcmSinkReply);
     node.connect(lease.output);
+    // A suspend freezes a fade (process() stops): the processor drops it and answers from its port handler.
+    this.offState = lease.onStateChange(() => {
+      if (this.acks.size && lease.context.state !== 'running') this.post({ type: 'settle' });
+    });
   }
 
   get renderAhead(): number { return renderAheadOf(this.lease.context); }
@@ -93,7 +98,8 @@ export class WorkletSink implements AudioSink {
     this.ended.clear();
     const ack = this.released ? Promise.resolve(this.frameNow())
       : new Promise<ResetAck>((resolve) => { this.acks.set(seq, resolve); });
-    this.post({ type: 'reset', epoch: this.epoch, seq, fade });
+    // Only a running context renders a fade (and so ever answers after it).
+    this.post({ type: 'reset', epoch: this.epoch, seq, fade: this.lease.context.state === 'running' ? fade : 0 });
     for (const cb of ended) { try { cb(); } catch { } }
     return ack;
   }
@@ -101,6 +107,7 @@ export class WorkletSink implements AudioSink {
   release(): void {
     if (this.released) return;
     this.released = true;
+    this.offState();
     try { this.node.port.postMessage({ type: 'dispose' } satisfies PcmSinkMessage); } catch { }
     this.node.port.onmessage = null;
     try { this.node.disconnect(); } catch { }

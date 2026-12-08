@@ -26,6 +26,7 @@ export type PcmSinkMessage =
   | { type: 'fade'; epoch: number; id: number; at: number | null; seconds: number }
   | { type: 'stop'; epoch: number; id: number }
   | { type: 'reset'; epoch: number; seq: number; fade: number }
+  | { type: 'settle' }
   | { type: 'dispose' };
 
 /** Processor -> page. */
@@ -40,8 +41,9 @@ export type PcmSinkReply =
  * A voice is AudioBufferSourceNode.start(when, offset) done on the audio thread, sample-accurately: linear
  * interpolation when its rate differs from the context's (as the node does), a voice that follows another within 1.5
  * frames continues it on the exact frame, a voice that starts late plays from where it would be by now (it keeps time),
- * and a voice with no neighbour fades in or out over 6 ms by itself. A reset is answered from the port handler, so a
- * suspended context (process() not running) still acknowledges it.
+ * and a voice with no neighbour fades in or out over 6 ms by itself. A reset is answered once the old epoch is
+ * silent: at once from the port handler without a fade or without a voice left, else from process() when its fade
+ * ended. The page fades only on a running context, and a 'settle' drops a fade a suspend froze (process() stopped).
  */
 export function definePcmSink(scope: PcmSinkScope): void {
   const FADE_S = 0.006;
@@ -50,6 +52,7 @@ export function definePcmSink(scope: PcmSinkScope): void {
 
   interface Voice {
     readonly id: number;
+    readonly epoch: number;
     readonly planes: Float32Array[];
     readonly len: number;
     readonly step: number;
@@ -74,6 +77,8 @@ export function definePcmSink(scope: PcmSinkScope): void {
     voices: Voice[] = [];
     epoch = 0;
     alive = true;
+    /** Faded resets waiting for their old epochs to fall silent. */
+    acks: { seq: number; epoch: number }[] = [];
     /** Where the last voice to finish ended, whether it faded out (a successor then fades in), and its fade-in. */
     lastEnd: Join & { faded: boolean } = { frame: -Infinity, faded: true, ramp: null };
 
@@ -87,15 +92,23 @@ export function definePcmSink(scope: PcmSinkScope): void {
       if (m.type === 'reset') {
         const now = scope.currentFrame;
         const fadeF = Math.max(0, m.fade * sr);
-        this.voices = fadeF > 0 ? this.voices.filter((v) => this.fadeVoice(v, now, fadeF)) : [];
+        // Only what sounds within the fade fades; a voice starting later never plays.
+        this.voices = fadeF > 0 ? this.voices.filter((v) => v.startF < now + fadeF && this.fadeVoice(v, now, fadeF)) : [];
         this.epoch = m.epoch;
         this.lastEnd = { frame: -Infinity, faded: true, ramp: null };
-        this.port.postMessage({ type: 'reset-ack', seq: m.seq, epoch: m.epoch, frame: now });
+        this.acks.push({ seq: m.seq, epoch: m.epoch });
+        if (this.voices.length === 0) this.ackSilent(now);
+        return;
+      }
+      if (m.type === 'settle') {
+        this.voices = this.voices.filter((v) => v.epoch === this.epoch);
+        this.ackSilent(scope.currentFrame);
         return;
       }
       if (m.type === 'dispose') {
         this.alive = false;
         this.voices = [];
+        this.acks = [];
         return;
       }
       if (m.epoch !== this.epoch) return;
@@ -108,7 +121,7 @@ export function definePcmSink(scope: PcmSinkScope): void {
         const prev = this.predecessor(startF, null);
         if (prev !== null) startF = prev.frame;
         this.voices.push({
-          id: m.id, planes: m.planes, len, step, startF, pos0, endF: startF + (len - pos0) / step,
+          id: m.id, epoch: m.epoch, planes: m.planes, len, step, startF, pos0, endF: startF + (len - pos0) / step,
           ramp: m.ramp ? [m.ramp[0] * sr, m.ramp[1] * sr] : undefined, firstF: null, tail: 'open', fadeAt: null, fadeF: 0,
         });
         return;
@@ -207,7 +220,15 @@ export function definePcmSink(scope: PcmSinkScope): void {
           this.port.postMessage({ type: 'ended', epoch: this.epoch, id: v.id });
         }
       }
+      if (this.acks.length && !this.voices.some((v) => v.epoch !== this.epoch)) this.ackSilent(n0 + left.length);
       return true;
+    }
+
+    /** Answers every waiting reset: no voice of an older epoch sounds from `frame` on. */
+    ackSilent(frame: number): void {
+      const acks = this.acks;
+      this.acks = [];
+      for (const a of acks) this.port.postMessage({ type: 'reset-ack', seq: a.seq, epoch: a.epoch, frame });
     }
 
     successorOf(v: Voice): boolean {

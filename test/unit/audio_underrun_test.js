@@ -162,3 +162,89 @@ for (const sink of require.main === module ? ['worklet', 'buffer-source', 'refus
     });
   }
 }
+
+// --- AudioOutput directly on the model: what drained by itself was heard too --------------------------------------
+
+/**
+ * One AudioOutput on the sample-accurate model, fed `ms` of PCM from media 0 on `sink`: indexed at the context's rate,
+ * or `o.planes(startIdx, n)` at `o.rate`.
+ */
+async function directOutput(sink, ms, o = {}) {
+  const rate = o.rate ?? SR;
+  const planesAt = o.planes ?? indexedPlanes;
+  const core = require('../../media/dist/playback-core');
+  const { createVirtualClock } = require('../lib/virtual-clock');
+  const model = new AudioModel({ aheadMs: 10, worklet: sink === 'worklet', seconds: 2 });
+  const globals = { ...blobUrls(model), AudioWorkletNode: model.workletNodeClass() };
+  const shared = new core.SharedAudioContext({ create: () => model, worklet: sink === 'worklet' ? globals : null });
+  const lease = shared.lease();
+  const chosen = sink === 'worklet' ? await core.createWorkletSink(lease, globals) : new core.BufferSourceSink(lease);
+  assert.ok(chosen, `no ${sink} sink`);
+  const total = Math.round((ms / 1000) * rate);
+  const chunks = [];
+  for (let i = 0; i < total; i += FRAME) {
+    const n = Math.min(FRAME, total - i);
+    chunks.push({ t: i / rate, dur: n / rate, buf: new core.PcmBlock(planesAt(i, n), rate), src: null });
+  }
+  const clock = createVirtualClock();
+  const output = new core.AudioOutput({ ...clock, setTimer: clock.setTimeout, clearTimer: clock.clearTimeout }, {
+    playing: () => true, hidden: () => false, enabled: () => true, chunks: () => chunks, onRunning() {}, onAutoplayMute() {},
+    beforeWakeEnds: () => () => {}, stretch: () => undefined,
+  });
+  output.attach(lease, chosen);
+  output.play();
+  let pageMs = 0;
+  const anchorAt = (mediaT) => {
+    output.updateLive(mediaT);
+    output.onAnchor({ mediaT, at: clock.now(), rate: 1 });
+    output.schedule(mediaT, true);
+  };
+  const renderFor = async (span) => {
+    for (const end = pageMs + span; pageMs < end; pageMs++) {
+      model.renderUntilPage(pageMs);
+      model.fireEnded();
+      clock.advance(1);
+      await new Promise(setImmediate);
+    }
+  };
+  return { model, output, shared, anchorAt, renderFor, pageMs: () => pageMs };
+}
+
+for (const sink of require.main === module ? ['worklet', 'buffer-source'] : []) {
+  test(`a voice that drained by itself counts as heard: a backward re-anchor without a seek replays nothing (${sink})`, async () => {
+    const d = await directOutput(sink, 100);
+    d.anchorAt(0);
+    await d.renderFor(160);
+    assert.equal(d.output.sources.size, 0, 'every voice reported ended');
+    assert.ok(d.output.heardUntil >= 0.1 - 1e-6, `heard only up to ${d.output.heardUntil}`);
+    d.anchorAt(0.05);
+    await d.renderFor(120);
+    const a = analyse(d.model, d.pageMs());
+    assert.ok(a.heard > 0, brief(a));
+    assert.equal(a.repeatedMs, 0, `drained sound replayed: ${brief(a)}`);
+    d.output.dispose();
+    d.shared.dispose();
+  });
+}
+
+const sine = (hz, rate) => (startIdx, n) => [Float32Array.from({ length: n }, (_, i) => Math.sin((2 * Math.PI * hz * (startIdx + i)) / rate))];
+const rms = (x, from, to) => { let e = 0; for (let n = from; n < to; n++) e += x[n] * x[n]; return Math.sqrt(e / (to - from)); };
+
+for (const sink of require.main === module ? ['worklet'] : []) {
+  test(`96 kHz sound on a 48 kHz context is band-limited: a 36 kHz tone leaves no 12 kHz alias, 1 kHz passes (${sink})`, async () => {
+    const level = async (hz) => {
+      const d = await directOutput(sink, 200, { rate: 96000, planes: sine(hz, 96000) });
+      d.anchorAt(0);
+      await d.renderFor(220);
+      // The steady middle: past the fade-in, before the last voice fades out.
+      const r = rms(d.model.out0, Math.round(0.05 * SR), Math.round(0.15 * SR));
+      d.output.dispose();
+      d.shared.dispose();
+      return r;
+    };
+    const alias = await level(36000);
+    const pass = await level(1000);
+    assert.ok(pass > 0.69 && pass < 0.72, `the pass band is not unity: rms ${pass}`);
+    assert.ok(alias < 0.01, `a 36 kHz tone aliased into the audible band at rms ${alias} (full scale 0.707)`);
+  });
+}

@@ -113,6 +113,8 @@ test('audio clock, scheduling, and lifecycle', async () => {
   await Promise.resolve();
   assert.equal(wakeFinished, 1, 'late resume cannot complete the hold twice');
 
+  // The last voice drained by itself: only a seek plays its sound again.
+  output.forgetHeard();
   output.onAnchor({ mediaT: 11.75, at: clock.now(), rate: 1 });
   output.schedule(11.75);
   playing = false;

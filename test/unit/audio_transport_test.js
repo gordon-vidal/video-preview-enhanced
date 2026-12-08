@@ -356,3 +356,131 @@ test('shared context: it suspends only once every lease rests; state changes rea
   shared.dispose();
   assert.throws(() => shared.lease(), /disposed/);
 });
+
+// --- A faded reset is acknowledged once the old epoch is silent --------------------------------------------------
+
+const onesBuf = (n) => ({ numberOfChannels: 1, sampleRate: 48000, duration: n / 48000, length: n, getChannelData: () => new Float32Array(n).fill(1) });
+
+test('worklet sink: a faded reset on a running context acks only once the old epoch fell silent', async () => {
+  const w = workletWorld();
+  const shared = new SharedAudioContext({ create: () => w.ctx, worklet: w.globals });
+  const sink = await shared.lease().workletSink();
+  sink.start(onesBuf(48000), 0, 0, () => {});
+  await flush();
+  for (let q = 0; q < 4; q++) w.render(w.procs[0]);
+  let acked = null;
+  void sink.reset(0.006).then((x) => { acked = x; });
+  let quanta = 0;
+  for (await flush(); acked === null && quanta < 20; await flush()) { w.render(w.procs[0]); quanta++; }
+  assert.ok(acked, 'never acked');
+  assert.ok(quanta >= 2, `acked after ${quanta} quanta, before the 288-frame fade could end`);
+  const [l] = w.render(w.procs[0]);
+  assert.ok(l.every((v) => v === 0), `the old epoch still sounds after its ack: ${l[0]}`);
+  assert.equal(sink.pendingResets, 0);
+  shared.dispose();
+});
+
+test('worklet sink: a faded reset on a suspended context acks at once; a suspend mid-fade settles it silent', async () => {
+  const w = workletWorld();
+  const shared = new SharedAudioContext({ create: () => w.ctx, worklet: w.globals });
+  const sink = await shared.lease().workletSink();
+  sink.start(onesBuf(48000), 0, 0, () => {});
+  await flush();
+  w.render(w.procs[0]);
+  w.ctx.state = 'suspended';
+  let acked = null;
+  void sink.reset(0.006).then((x) => { acked = x; });
+  await flush();
+  await flush();
+  assert.ok(acked, 'a suspended context (no process()) deadlocked the faded reset');
+  w.ctx.state = 'running';
+  sink.start(onesBuf(48000), 0, 0, () => {});
+  await flush();
+  w.render(w.procs[0]);
+  acked = null;
+  void sink.reset(0.006).then((x) => { acked = x; });
+  await flush();
+  await flush();
+  assert.equal(acked, null, 'running: waits for the fade');
+  await w.ctx.suspend();
+  await flush();
+  await flush();
+  assert.ok(acked, 'suspended mid-fade: still waiting');
+  await w.ctx.resume();
+  const [l] = w.render(w.procs[0]);
+  assert.ok(l.every((v) => v === 0), 'the old epoch\'s fade resumed after the suspend');
+  shared.dispose();
+});
+
+// --- The buffer-source sink a worklet upgrade retires ends with its tile -------------------------------------------
+
+test('teardown: a sink retired by a mid-playback worklet upgrade is released on dispose, no timer left', async () => {
+  const w = workletWorld();
+  const shared = new SharedAudioContext({ create: () => w.ctx, worklet: w.globals });
+  const clock = createVirtualClock();
+  const chunks = [0, 1, 2].map((i) => ({ t: i * 0.1, dur: 0.1, buf: onesBuf(4800), src: null }));
+  const output = new AudioOutput({ ...clock, setTimer: clock.setTimeout, clearTimer: clock.clearTimeout }, {
+    playing: () => true, hidden: () => false, enabled: () => true, chunks: () => chunks, onRunning() {}, onAutoplayMute() {},
+    beforeWakeEnds: () => () => {}, stretch: () => undefined,
+  });
+  const released = [];
+  const realRelease = BufferSourceSink.prototype.release;
+  BufferSourceSink.prototype.release = function release() { released.push(this); return realRelease.call(this); };
+  try {
+    output.attach(shared.lease());
+    output.play();
+    output.updateLive(0);
+    output.onAnchor({ mediaT: 0, at: clock.now(), rate: 1 });
+    output.schedule(0);
+    assert.ok(output.sources.size > 0, 'playing on the buffer-source sink');
+    await flush();
+    assert.equal(w.nodes.length, 1, 'the worklet sink loaded mid-playback');
+    assert.equal(output.sinkKind, 'buffer-source', 'not swapped while voices play');
+    output.stop();
+    assert.equal(output.sinkKind, 'worklet', 'swapped at the stop');
+    output.dispose();
+    assert.equal(clock.pending(), 0, 'a retire timer outlived the tile');
+    assert.equal(released.length, 1, 'the retired buffer-source sink was released with the tile');
+    assert.equal(w.nodes[0].connected, 0, 'the worklet sink was released');
+  } finally {
+    BufferSourceSink.prototype.release = realRelease;
+    shared.dispose();
+  }
+});
+
+test('teardown: a retired sink is released as soon as its fading voices end', async () => {
+  const w = workletWorld();
+  const ended = [];
+  w.ctx.createBufferSource = () => {
+    const s = { buffer: null, onended: null, connect() {}, disconnect() {}, start() {}, stop() { ended.push(s); } };
+    return s;
+  };
+  const shared = new SharedAudioContext({ create: () => w.ctx, worklet: w.globals });
+  const clock = createVirtualClock();
+  const chunks = [{ t: 0, dur: 0.1, buf: onesBuf(4800), src: null }];
+  const output = new AudioOutput({ ...clock, setTimer: clock.setTimeout, clearTimer: clock.clearTimeout }, {
+    playing: () => true, hidden: () => false, enabled: () => true, chunks: () => chunks, onRunning() {}, onAutoplayMute() {},
+    beforeWakeEnds: () => () => {}, stretch: () => undefined,
+  });
+  const released = [];
+  const realRelease = BufferSourceSink.prototype.release;
+  BufferSourceSink.prototype.release = function release() { released.push(this); return realRelease.call(this); };
+  try {
+    output.attach(shared.lease());
+    output.play();
+    output.updateLive(0);
+    output.onAnchor({ mediaT: 0, at: clock.now(), rate: 1 });
+    output.schedule(0);
+    await flush();
+    output.stop();
+    assert.equal(released.length, 0, 'released while its voice still fades');
+    for (const s of new Set(ended)) s.onended?.();
+    assert.equal(released.length, 1, 'not released when its last voice ended');
+    assert.equal(clock.pending(), 0, 'its fallback timer was not cleared');
+    output.dispose();
+    assert.equal(released.length, 1, 'released twice');
+  } finally {
+    BufferSourceSink.prototype.release = realRelease;
+    shared.dispose();
+  }
+});
