@@ -1,10 +1,81 @@
-'use strict';
+import * as fs from 'node:fs';
 
-const fs = require('fs');
+export interface AviChunk {
+  readonly offset: number;
+  readonly size: number;
+}
 
-const fourcc = (b, o) => b.toString('latin1', o, o + 4);
+export interface AviAudioFormat {
+  readonly tag: number;
+  readonly channels: number;
+  readonly sampleRate: number;
+  readonly byteRate: number;
+  readonly blockAlign: number;
+  readonly bits: number;
+}
 
-async function readAt(fh, pos, len) {
+export interface AviAudio extends AviAudioFormat {
+  readonly chunks: readonly AviChunk[];
+  readonly pcm: boolean;
+}
+
+export interface AviInfo {
+  fileSize: number;
+  width: number;
+  height: number;
+  fps: number;
+  compression: string;
+  isMjpeg: boolean;
+  /** One entry per displayed frame: a zero-size "drop frame" repeats the previous chunk. */
+  frames: AviChunk[];
+  audio: AviAudio | null;
+}
+
+/** What wavHeader and the PCM readers need: the format plus where its bytes are. */
+export interface PcmSource extends Omit<AviAudioFormat, 'tag'> {
+  readonly chunks: readonly AviChunk[];
+}
+
+interface MainHeader {
+  usPerFrame: number;
+  totalFrames: number;
+  width: number;
+  height: number;
+}
+
+interface VideoFormat {
+  width: number;
+  height: number;
+  compression: string;
+}
+
+interface StreamInfo {
+  type: string;
+  handler: string;
+  scale: number;
+  rate: number;
+  length: number;
+  video: VideoFormat | null;
+  audio: AviAudioFormat | null;
+  chunks: AviChunk[];
+}
+
+interface ParseInfo {
+  fileSize: number;
+  avih: MainHeader | null;
+  streams: StreamInfo[];
+}
+
+type Reader = (pos: number, len: number) => Promise<Buffer>;
+
+interface WalkState {
+  cur: StreamInfo | null;
+  readonly moviRead: Reader;
+}
+
+const fourcc = (b: Buffer, o: number): string => b.toString('latin1', o, o + 4);
+
+async function readAt(fh: fs.promises.FileHandle, pos: number, len: number): Promise<Buffer> {
   const buf = Buffer.alloc(len);
   const { bytesRead } = await fh.read(buf, 0, len, pos);
   return bytesRead === len ? buf : buf.subarray(0, bytesRead);
@@ -13,9 +84,9 @@ async function readAt(fh, pos, len) {
 const WINDOW = 1 << 20;
 const MOVI_WINDOW = 16 << 10;
 
-function windowReader(fh, size = WINDOW, signal) {
+function windowReader(fh: fs.promises.FileHandle, size: number = WINDOW, signal?: AbortSignal): Reader {
   let base = 0;
-  let buf = Buffer.alloc(0);
+  let buf: Buffer = Buffer.alloc(0);
   return async (pos, len) => {
     signal?.throwIfAborted();
     if (pos < base || pos + len > base + buf.length) {
@@ -26,7 +97,7 @@ function windowReader(fh, size = WINDOW, signal) {
   };
 }
 
-async function parseAvi(file, signal) {
+export async function parseAvi(file: string, signal?: AbortSignal): Promise<AviInfo> {
   const fh = await fs.promises.open(file, 'r');
   try {
     signal?.throwIfAborted();
@@ -35,8 +106,8 @@ async function parseAvi(file, signal) {
     if (head.length < 12 || fourcc(head, 0) !== 'RIFF' || fourcc(head, 8) !== 'AVI ') {
       throw new Error('not a RIFF AVI file');
     }
-    const info = { fileSize, avih: null, streams: [] };
-    const state = { cur: null, moviRead: windowReader(fh, MOVI_WINDOW, signal) };
+    const info: ParseInfo = { fileSize, avih: null, streams: [] };
+    const state: WalkState = { cur: null, moviRead: windowReader(fh, MOVI_WINDOW, signal) };
     const read = windowReader(fh, WINDOW, signal);
     let pos = 0;
     while (pos + 12 <= fileSize) {
@@ -54,7 +125,7 @@ async function parseAvi(file, signal) {
   }
 }
 
-async function walk(read, start, end, info, state, inMovi) {
+async function walk(read: Reader, start: number, end: number, info: ParseInfo, state: WalkState, inMovi: boolean): Promise<void> {
   let pos = start;
   while (pos + 8 <= end) {
     const h = await read(pos, 12);
@@ -77,7 +148,7 @@ async function walk(read, start, end, info, state, inMovi) {
     } else if (inMovi) {
       const m = /^(\d\d)(dc|db|wb)$/i.exec(id);
       if (m && !truncated) {
-        const s = info.streams[parseInt(m[1], 10)];
+        const s = info.streams[parseInt(m[1] ?? '', 10)];
         if (s) s.chunks.push({ offset: dataStart, size: declared });
       }
     } else if (id === 'avih' && len >= 40) {
@@ -96,20 +167,21 @@ async function walk(read, start, end, info, state, inMovi) {
         scale: b.readUInt32LE(20),
         rate: b.readUInt32LE(24),
         length: b.readUInt32LE(32),
-        format: null,
+        video: null,
+        audio: null,
         chunks: [],
       };
       info.streams.push(state.cur);
     } else if (id === 'strf' && state.cur) {
       const b = await read(dataStart, Math.min(len, 40));
       if (state.cur.type === 'vids' && b.length >= 20) {
-        state.cur.format = {
+        state.cur.video = {
           width: b.readInt32LE(4),
           height: Math.abs(b.readInt32LE(8)),
           compression: fourcc(b, 16),
         };
       } else if (state.cur.type === 'auds' && b.length >= 16) {
-        state.cur.format = {
+        state.cur.audio = {
           tag: b.readUInt16LE(0),
           channels: b.readUInt16LE(2),
           sampleRate: b.readUInt32LE(4),
@@ -126,13 +198,13 @@ async function walk(read, start, end, info, state, inMovi) {
 
 const MJPEG_FOURCCS = new Set(['MJPG', 'AVRN', 'AVDJ', 'DMB1', 'JPEG', 'MJLS']);
 
-function mjpegVideo(info) {
+function mjpegVideo(info: ParseInfo): boolean {
   const v = info.streams.find((s) => s.type === 'vids');
   if (!v) return false;
-  return MJPEG_FOURCCS.has((v.format ? v.format.compression : '').toUpperCase()) || MJPEG_FOURCCS.has(v.handler.toUpperCase());
+  return MJPEG_FOURCCS.has((v.video ? v.video.compression : '').toUpperCase()) || MJPEG_FOURCCS.has(v.handler.toUpperCase());
 }
 
-function finish(info) {
+function finish(info: ParseInfo): AviInfo {
   const video = info.streams.find((s) => s.type === 'vids') || null;
   const audio = info.streams.find((s) => s.type === 'auds') || null;
   let fps = 0;
@@ -140,15 +212,15 @@ function finish(info) {
   else if (info.avih && info.avih.usPerFrame) fps = 1e6 / info.avih.usPerFrame;
 
   // Zero-size video chunks are "drop frames": repeat the previous image.
-  const frames = [];
+  const frames: AviChunk[] = [];
   if (video) {
-    let last = null;
+    let last: AviChunk | null = null;
     for (const c of video.chunks) {
       if (c.size > 0) last = c;
       if (last) frames.push(last);
     }
   }
-  const fmt = video && video.format;
+  const fmt = video && video.video;
   const compression = fmt ? fmt.compression : '';
   const handler = video ? video.handler : '';
   const isMjpeg =
@@ -163,14 +235,14 @@ function finish(info) {
     isMjpeg,
     frames,
     audio:
-      audio && audio.format
-        ? { ...audio.format, chunks: audio.chunks, pcm: audio.format.tag === 1 }
+      audio && audio.audio
+        ? { ...audio.audio, chunks: audio.chunks, pcm: audio.audio.tag === 1 }
         : null,
   };
 }
 
 // Many camera MJPEG streams omit the standard Huffman tables (ITU T.81 Annex K.3); browsers need them spelled out.
-const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+const range = (a: number, b: number): number[] => Array.from({ length: b - a + 1 }, (_, i) => a + i);
 const DC_L_BITS = [0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0];
 const DC_C_BITS = [0, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0];
 const DC_VALS = range(0, 11);
@@ -195,22 +267,23 @@ const AC_C_VALS = [
   ...range(0xe2, 0xea), ...range(0xf2, 0xfa),
 ];
 
-function buildStandardDht() {
-  const body = [];
-  for (const [tc, bits, vals] of [
+function buildStandardDht(): Buffer {
+  const body: number[] = [];
+  const tables: [number, number[], number[]][] = [
     [0x00, DC_L_BITS, DC_VALS],
     [0x10, AC_L_BITS, AC_L_VALS],
     [0x01, DC_C_BITS, DC_VALS],
     [0x11, AC_C_BITS, AC_C_VALS],
-  ]) {
+  ];
+  for (const [tc, bits, vals] of tables) {
     body.push(tc, ...bits, ...vals);
   }
   const len = body.length + 2;
   return Buffer.from([0xff, 0xc4, len >> 8, len & 0xff, ...body]);
 }
-const STANDARD_DHT = buildStandardDht();
+export const STANDARD_DHT = buildStandardDht();
 
-function hasHuffmanTables(buf) {
+export function hasHuffmanTables(buf: Buffer): boolean {
   let i = 2;
   while (i + 4 <= buf.length) {
     if (buf[i] !== 0xff) return true;
@@ -223,13 +296,13 @@ function hasHuffmanTables(buf) {
   return true;
 }
 
-function fixJpeg(buf) {
+export function fixJpeg(buf: Buffer): Buffer {
   if (buf.length < 4 || buf[0] !== 0xff || buf[1] !== 0xd8) return buf;
   if (hasHuffmanTables(buf)) return buf;
   return Buffer.concat([buf.subarray(0, 2), STANDARD_DHT, buf.subarray(2)]);
 }
 
-function wavHeader(fmt, dataBytes) {
+function wavHeader(fmt: PcmSource, dataBytes: number): Buffer {
   const h = Buffer.alloc(44);
   h.write('RIFF', 0, 'latin1');
   h.writeUInt32LE(36 + dataBytes, 4);
@@ -246,7 +319,7 @@ function wavHeader(fmt, dataBytes) {
   return h;
 }
 
-async function readPcmAsWav(file, audio) {
+export async function readPcmAsWav(file: string, audio: PcmSource): Promise<Buffer> {
   const total = audio.chunks.reduce((n, c) => n + c.size, 0);
   const out = Buffer.alloc(44 + total);
   wavHeader(audio, total).copy(out, 0);
@@ -263,12 +336,12 @@ async function readPcmAsWav(file, audio) {
   return out;
 }
 
-async function* pcmWavParts(file, audio, partBytes, signal) {
-  partBytes = Math.max(partBytes, 64); // the 44-byte header must fit the first part
+export async function* pcmWavParts(file: string, audio: PcmSource, partBytes: number, signal?: AbortSignal): AsyncGenerator<Buffer, void, undefined> {
+  const size = Math.max(partBytes, 64); // the 44-byte header must fit the first part
   const total = audio.chunks.reduce((n, c) => n + c.size, 0);
   const fh = await fs.promises.open(file, 'r');
   try {
-    let part = Buffer.alloc(Math.min(partBytes, 44 + total));
+    let part: Buffer = Buffer.alloc(Math.min(size, 44 + total));
     wavHeader(audio, total).copy(part, 0);
     let fill = 44;
     let left = total;
@@ -278,7 +351,7 @@ async function* pcmWavParts(file, audio, partBytes, signal) {
         signal?.throwIfAborted();
         if (fill === part.length) {
           yield part;
-          part = Buffer.alloc(Math.min(partBytes, left));
+          part = Buffer.alloc(Math.min(size, left));
           fill = 0;
         }
         const n = Math.min(c.size - done, part.length - fill);
@@ -294,5 +367,3 @@ async function* pcmWavParts(file, audio, partBytes, signal) {
     await fh.close();
   }
 }
-
-module.exports = { parseAvi, fixJpeg, readPcmAsWav, pcmWavParts, STANDARD_DHT, hasHuffmanTables };

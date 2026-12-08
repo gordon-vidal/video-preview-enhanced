@@ -2,11 +2,8 @@
 # Delete a line when its file is ported (tools/check-host-js.js).
 src/agent-instructions.js
 src/associations.js
-src/avi.js
-src/burst.js
 src/clipexport.js
 src/clipmovie.js
-src/cliprange.js
 src/clipsource.js
 src/debug-cmd.js
 src/exact_frame.js
@@ -14,7 +11,6 @@ src/extension.js
 src/ffmpeg.js
 src/file-watch.js
 src/folder-rail.js
-src/framelink.js
 src/frameserver.js
 src/hardware.js
 src/hwaccel.js
@@ -26,7 +22,6 @@ src/open-video.js
 src/page-assets.js
 src/probe.js
 src/proxy.js
-src/rangecmd.js
 src/remoteff.js
 src/remoteopus.js
 src/remotestream.js
