@@ -51,6 +51,8 @@ export interface DecoderFacts {
   owesFrame: boolean;
   busy: boolean;
   waitingPicture: boolean;
+  /** A quick low-resolution picture of the pending seek's target is on stage; the exact one is still owed. */
+  previewReady: boolean;
   loop: boolean | null;
 }
 
@@ -142,7 +144,7 @@ export type Decoder = Partial<DecoderPort> & LegacyDecoder;
 const UNKNOWN: DecoderFacts = Object.freeze({
   gen: 0, ready: false, reportsPictures: true, presented: false, shown: null, shownCount: 0, frame: NaN, frames: 0,
   playing: null, phase: null, pendingSeek: false, stale: false, owesFrame: false, busy: false, waitingPicture: false,
-  loop: null,
+  previewReady: false, loop: null,
 });
 
 function legacyFacts(p: LegacyDecoder): DecoderFacts {
@@ -176,6 +178,7 @@ function legacyFacts(p: LegacyDecoder): DecoderFacts {
     owesFrame,
     busy,
     waitingPicture: !!p.waitPic,
+    previewReady: false,
     loop: typeof p.loop === 'boolean' ? p.loop : null,
   };
 }

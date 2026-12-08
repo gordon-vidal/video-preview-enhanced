@@ -70,7 +70,7 @@ export interface PageViewApi {
   onDecoderFrame(frame: number): void;
   syncClockMeta(): void;
   onDecoderEnded(info: EndInfo): void;
-  setLoading(clipIds: string[], now?: number): void;
+  setLoading(clipIds: string[], now?: number, previewed?: string[]): void;
   /** The clip's decoder showed its first picture: the clip is ready (the folder handoff waits for it). */
   clipPresented(clipId: string): void;
 }

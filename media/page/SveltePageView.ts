@@ -336,9 +336,9 @@ export class SveltePageView implements PageViewApi {
     if (action === 'next' && this.rail) this.rail.go(1, true);
   }
 
-  setLoading(ids: string[], now?: number): void {
+  setLoading(ids: string[], now?: number, previewed: string[] = []): void {
     const at = now ?? (this.d.win?.performance ? this.d.win.performance.now() : Date.now());
-    this.bridge.setLoading(ids, at);
+    this.bridge.setLoading(ids, at, previewed);
   }
 
   /** The probes' and debug console's actions by name (media/player-probe.js). */

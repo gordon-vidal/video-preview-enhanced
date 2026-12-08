@@ -239,6 +239,37 @@ describe('LifecycleOverlay', () => {
     expect(screen.container.querySelector('[data-lifecycle]')).toBeNull();
   });
 
+  it('hides the ring only once every waiting tile shows a quick preview of its target', async () => {
+    const { screen, session } = await mountChrome({ tiles: 2 });
+    const ring = () => screen.container.querySelector('[data-lifecycle="loading"]');
+    const wait = (previewed: readonly string[]) => {
+      session.handlePlaybackEvent({ type: 'waiting', clipIds: ['clip-0', 'clip-1'], previewed });
+      session.flushTimers();
+    };
+    wait([]);
+    await tick();
+    expect(ring(), 'a cold load or a seek on a stale picture').not.toBeNull();
+    wait(['clip-0']);
+    await tick();
+    expect(ring(), 'A previewed, B still stale: the stage is not on target').not.toBeNull();
+    wait(['clip-0', 'clip-1']);
+    await tick();
+    expect(ring(), 'both tiles show their target').toBeNull();
+    expect(session.transport.peek().loading, 'the exact frames are still owed').toEqual(['clip-0', 'clip-1']);
+    wait(['clip-1']);
+    await tick();
+    expect(ring(), 'a new seek drops the preview of A').not.toBeNull();
+  });
+
+  it('keeps the error card over a waiting tile with or without a preview', async () => {
+    const error = { message: 'This video cannot play here.' };
+    const { screen, session } = await mountChrome({ loading: true }, { error });
+    session.handlePlaybackEvent({ type: 'waiting', clipIds: ['clip-0'], previewed: [] });
+    await tick();
+    expect(screen.container.querySelector('[data-lifecycle="loading"]')).toBeNull();
+    expect(screen.container.querySelector('[data-lifecycle="error"]')).not.toBeNull();
+  });
+
   it('replaces loading with a centred error card and one main action', async () => {
     const onAction = vi.fn();
     const error = {

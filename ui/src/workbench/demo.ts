@@ -45,7 +45,8 @@ export class DemoSession implements ISessionController {
     this.#log = log;
     this.transportState = signal<TransportView>({
       audioBlocked: false, clockId: 'clip-0', playing: false, frame: 0, maxFrame: DURATION * FPS - 1, fps: FPS, time: 0,
-      duration: DURATION, rate: 1, volume: 0.8, muted: false, onEnd: 'off', loading: [], ab: NO_AB, end: null,
+      duration: DURATION, rate: 1, volume: 0.8, muted: false, onEnd: 'off', loading: [], previewed: [], ab: NO_AB,
+      end: null,
     });
     this.layoutState = signal<LayoutView>(this.#layoutFor(1, 'grid'));
     this.chromeState = signal<ChromeView>({
@@ -79,7 +80,7 @@ export class DemoSession implements ISessionController {
       this.chromeState.value = {
         ...chrome, panel: null, overlay: null, notices: [], toast: null, capture: false, rail: { ...chrome.rail, open: false },
       };
-      this.transportState.value = { ...this.transportState.value, loading: [] };
+      this.transportState.value = { ...this.transportState.value, loading: [], previewed: [] };
       switch (id) {
         case 'single': this.layoutState.value = this.#layoutFor(1, 'grid'); break;
         case 'split': this.layoutState.value = this.#layoutFor(2, 'split'); break;

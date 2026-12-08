@@ -152,7 +152,10 @@ export interface TransportView {
   readonly volume: number;
   readonly muted: boolean;
   readonly onEnd: OnEndMode;
+  /** Clips owing their exact frame (settle signal). */
   readonly loading: readonly ClipId[];
+  /** Clips in `loading` already showing a quick preview of their target: the ring is not shown for them. */
+  readonly previewed: readonly ClipId[];
   readonly ab: AbRangeView;
   readonly end: EndView | null;
 }
@@ -396,8 +399,10 @@ export type PlaybackEvent =
     /** The clip has folder neighbours (a file, not a URL stream). Default true. */
     readonly inFolder?: boolean;
   }
-  /** `at`: the scheduler time the decoders were seen waiting (a frame's timestamp); default now. */
-  | { readonly type: 'waiting'; readonly clipIds: readonly ClipId[]; readonly at?: number }
+  /** `at`: the scheduler time the decoders were seen waiting (a frame's timestamp); default now. `previewed`: those of
+   * them already showing a quick preview of their target. */
+  | { readonly type: 'waiting'; readonly clipIds: readonly ClipId[]; readonly at?: number;
+    readonly previewed?: readonly ClipId[] }
   /** What the decoder learnt: known fields fill in or correct the clip; unknown ones (absent, 0) keep what was known. */
   | { readonly type: 'clipInfo'; readonly clip: ClipInput }
   | { readonly type: 'error'; readonly clipId: ClipId; readonly message: string };

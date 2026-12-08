@@ -1260,9 +1260,9 @@ function createEngine(env) {
         gen: this.gen, ready: this.vmode !== undefined, reportsPictures: true, presented,
         shown: presented && Number.isFinite(frame) ? frame : null, shownCount: this.shownCount || 0, frame,
         frames: this.n || 0, playing: !!this.playing, phase: this.playbackPhase(), pendingSeek,
-        stale: !!this.shownStale && this.vmode !== 'none',
+        stale: !!this.shownStale && this.vmode !== 'none', loop: this.loop,
         owesFrame: pendingSeek || !!this.shownStale || !!this.catchUp || !!this.skipping,
-        busy: !this.settled(), waitingPicture: !!this.waitPic, loop: this.loop,
+        busy: !this.settled(), waitingPicture: !!this.waitPic, previewReady: seekPlanner.previewReady(this),
       };
     }
 
@@ -2207,8 +2207,8 @@ function createEngine(env) {
       const now = performance.now();
       st.shown++;
       st.last = {
-        t: r.t, frame: this.frameAt(r.t), bytes: r.bytes, size: [vf.codedWidth, vf.codedHeight],
-        sinceSeekMs: this.seekStartMs !== undefined ? Math.round(now - this.seekStartMs) : null,
+        t: r.t, frame: this.frameAt(r.t), bytes: r.bytes, size: [vf.codedWidth, vf.codedHeight], gen: this.gen,
+        shownCount: this.shownCount || 0, sinceSeekMs: this.seekStartMs !== undefined ? Math.round(now - this.seekStartMs) : null,
         decodeMs: Math.round(now - r.arrivedMs),
       };
       log(`quick picture shown at ${this.rel(r.t).toFixed(3)} s: ${(r.bytes / 1024).toFixed(0)} KiB, `

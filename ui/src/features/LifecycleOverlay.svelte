@@ -20,7 +20,7 @@
   import Button from '../primitives/Button.svelte';
 
   interface Props {
-    /** Loading follows the session's transport.loading unless `loading` is given. */
+    /** Loading follows the session's transport.loading, less clips showing a preview of their target, unless `loading` is given. */
     session?: ISessionController;
     loading?: boolean;
     /** The status line under the loading ring (one per Compare tile when several). */
@@ -33,7 +33,11 @@
   let { session, loading, status, error = null, onAction }: Props = $props();
 
   const transport = $derived(session ? fromSignal(session.transport) : null);
-  const busy = $derived(loading ?? (transport ? transport.current.loading.length > 0 : false));
+  const busy = $derived(loading ?? (transport ? owesUnpreviewed(transport.current) : false));
+
+  function owesUnpreviewed(t: { readonly loading: readonly string[]; readonly previewed: readonly string[] }): boolean {
+    return t.loading.some((id) => !t.previewed.includes(id));
+  }
   const lines = $derived(status === undefined ? [] : typeof status === 'string' ? [status] : status);
 
   const showing = $derived.by(() => (error ? Symbol('showing') : null));

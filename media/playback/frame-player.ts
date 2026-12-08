@@ -304,7 +304,7 @@ export function createFramePlayer(deps: FramePlayerDeps) {
       return {
         gen: this.gen, ready: !this.disposed, reportsPictures: true, presented, shown: presented ? this.shown : null,
         shownCount: this.shownCount, frame, frames: this.n, playing: this.playing, phase, pendingSeek: this.seekTo !== null,
-        stale: false, owesFrame: busy, busy, waitingPicture, loop: this.loopOn(),
+        stale: false, owesFrame: busy, busy, waitingPicture, previewReady: false, loop: this.loopOn(),
       };
     }
     portInfo(): DecoderInfo {

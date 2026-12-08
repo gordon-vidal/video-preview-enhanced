@@ -104,6 +104,7 @@ export class SessionController implements ISessionController {
         audioBlocked: this.audioBlocked(this.compare.view.value.soundId, this.blockedAudio.value),
         onEnd: p.onEnd,
         loading: this.clock.loading.value,
+        previewed: this.clock.previewed.value,
         ab: { ...this.ab.view.value, endTarget: this.ab.endTarget(c ? Math.max(0, c.frames - 1) : 0) },
         end: this.lastEnd.value,
       });
@@ -483,7 +484,9 @@ export class SessionController implements ISessionController {
       }
       case 'ended': this.onEnded(e); return;
       case 'audioBlocked': this.setAudioBlocked(e.clipId, e.blocked && this.compare.has(e.clipId)); return;
-      case 'waiting': this.clock.setWaiting(e.clipIds.filter((id) => this.compare.has(id)), e.at); return;
+      case 'waiting':
+        this.clock.setWaiting(e.clipIds.filter((id) => this.compare.has(id)), e.at, e.previewed);
+        return;
       case 'clipInfo': {
         const prevFps = this.clock.fps();
         if (this.compare.updateInfo(e.clip) && e.clip.id === clockId) {

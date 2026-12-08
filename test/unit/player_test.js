@@ -174,6 +174,48 @@ for (const pauseThrows of [false, true]) {
   ring.dispose();
 }
 
+// A quick preview of the target is reported apart from the owed frame: `loading` (the settle signal) keeps the tile until
+// the exact frame lands, `previewed` names the tiles whose stage already shows their target.
+{
+  const vc = createVirtualClock();
+  const pv = createPlayer({
+    clock: vc, targetOf: (_t, _id, frame) => frame, sharedFrameOf: (_t, _id, frame) => frame, offsetOf: () => null,
+    rateNow: () => 1, effectiveLoop: () => false, soundIdNow: () => 'A', scheduleTick: () => {}, log: () => {},
+  });
+  const facts = (over) => ({
+    gen: 1, ready: true, reportsPictures: true, presented: true, shown: 10, shownCount: 1, frame: 10, frames: 120,
+    playing: false, phase: 'seeking', pendingSeek: true, stale: true, owesFrame: true, busy: true, waitingPicture: false,
+    previewReady: false, loop: false, ...over,
+  });
+  const port = (f) => ({
+    f, ready: true, firstShown: true, shown: 10, shownCount: 1, seekTarget: null, eof: false, gen: 1,
+    portFacts() { return this.f; }, currentFrame: () => 10, isPlaying: () => false, settled: () => false,
+    seek() {}, pause() {}, play() {}, setRate() {}, tick() {},
+  });
+  const A = port(facts({ previewReady: true }));
+  const B = port(facts({}));
+  pv.setIntent(Object.freeze({ frame: 10, playing: false, tiles: ['A', 'B'], clockId: 'A', fps: 30, maxFrame: 119 }), 1);
+  pv.addTile({ id: 'A' }, A);
+  pv.addTile({ id: 'B' }, B);
+  for (let i = 0; i < 20; i++) { vc.advance(10); pv.tick(vc.now()); }
+  let st = pv.state();
+  assert.deepStrictEqual([st.loading, st.previewed], [['A', 'B'], ['A']], 'A previewed, B still on a stale picture');
+  assert.ok(st.owesFrame && st.busy && !st.settled, 'a preview does not settle the seek');
+  B.f = facts({ previewReady: true });
+  st = pv.state();
+  assert.deepStrictEqual([st.loading, st.previewed], [['A', 'B'], ['A', 'B']], 'both previewed: still owed');
+  assert.ok(st.owesFrame && !st.settled);
+  A.f = facts({ phase: 'playing', playing: true, waitingPicture: true, pendingSeek: false, stale: false });
+  B.f = facts({ phase: 'loading', presented: false, shown: null, shownCount: 0 });
+  st = pv.state();
+  assert.deepStrictEqual([st.loading, st.previewed], [['A', 'B'], []], 'a stall and a cold load are never previewed');
+  A.f = facts({ phase: 'paused', pendingSeek: false, stale: false, owesFrame: false, busy: false, previewReady: true });
+  B.f = facts({ phase: 'paused', pendingSeek: false, stale: false, owesFrame: false, busy: false });
+  st = pv.state();
+  assert.deepStrictEqual([st.loading, st.previewed], [[], []], 'previewed only ever names owed tiles');
+  pv.dispose();
+}
+
 // The actual page and controller publish the same facade state from their decoder boundary.
 withPage('player-facade-boundary', { clips: [clip('A'), clip('B')], tiles: ['A', 'B'] }, (page) => {
   page.open();

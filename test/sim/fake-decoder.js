@@ -170,7 +170,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
         shownCount: p.shownCount, frame, frames: p.n, playing: p.playing, phase: p.playbackPhase(), pendingSeek,
         stale: p.shownStale && p.vmode !== 'none',
         owesFrame: pendingSeek || p.shownStale || p.catchUp || p.skipping || (p.firstShown === false && !p.eof),
-        busy: !p.settled(), waitingPicture: p.waitPic, loop: p.loop,
+        busy: !p.settled(), waitingPicture: p.waitPic, previewReady: false, loop: p.loop,
       };
     },
     portInfo() {

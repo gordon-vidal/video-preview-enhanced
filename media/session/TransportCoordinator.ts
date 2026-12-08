@@ -17,6 +17,7 @@ export class TransportCoordinator {
   private readonly playingState = signal(false);
   private readonly frameState = signal(0);
   private readonly loadingState = signal<readonly ClipId[]>([]);
+  private readonly previewedState = signal<readonly ClipId[]>(Object.freeze([]));
   private readonly waitingSince = new Map<ClipId, number>();
   private loadingTimer: TimerHandle | null = null;
 
@@ -29,6 +30,7 @@ export class TransportCoordinator {
   get playing(): ReadonlySignal<boolean> { return this.playingState; }
   get frame(): ReadonlySignal<number> { return this.frameState; }
   get loading(): ReadonlySignal<readonly ClipId[]> { return this.loadingState; }
+  get previewed(): ReadonlySignal<readonly ClipId[]> { return this.previewedState; }
 
   maxFrame(): number {
     const c = this.clock.peek();
@@ -141,11 +143,17 @@ export class TransportCoordinator {
     if (!this.clock.peek()) this.playingState.value = false;
   }
 
-  setWaiting(clipIds: readonly ClipId[], now = this.scheduler.now()): void {
+  setWaiting(clipIds: readonly ClipId[], now = this.scheduler.now(), previewed: readonly ClipId[] = []): void {
     const want = new Set(clipIds);
     for (const id of [...this.waitingSince.keys()]) if (!want.has(id)) this.waitingSince.delete(id);
     for (const id of want) if (!this.waitingSince.has(id)) this.waitingSince.set(id, now);
+    this.setPreviewed(previewed.filter((id) => want.has(id)));
     this.refreshLoading(now);
+  }
+
+  private setPreviewed(ids: readonly ClipId[]): void {
+    const prev = this.previewedState.peek();
+    if (prev.length !== ids.length || ids.some((id, i) => prev[i] !== id)) this.previewedState.value = Object.freeze(ids.slice());
   }
 
   retainWaiting(present: readonly ClipId[], restart: readonly ClipId[] = []): void {
@@ -153,6 +161,7 @@ export class TransportCoordinator {
     for (const id of [...this.waitingSince.keys()]) {
       if (!present.includes(id) || restart.includes(id)) { this.waitingSince.delete(id); changed = true; }
     }
+    this.setPreviewed(this.previewedState.peek().filter((id) => this.waitingSince.has(id)));
     if (changed || this.loadingState.peek().some((id) => !this.waitingSince.has(id))) this.refreshLoading();
   }
 
@@ -177,5 +186,6 @@ export class TransportCoordinator {
     if (this.loadingTimer !== null) this.scheduler.clearTimeout(this.loadingTimer);
     this.loadingTimer = null;
     this.waitingSince.clear();
+    this.setPreviewed([]);
   }
 }

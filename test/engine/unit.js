@@ -2070,6 +2070,47 @@ test('a paused seek whose first frame is just after an exact target shows that f
   assert.strictEqual(p.syncState().current, true, 'the picture shown is current');
 });
 
+test('previewReady: on only while a quick picture of the pending seek target is on stage', async () => {
+  const decs = fakeVideoDecoders();
+  try {
+    ctx.perfNow = 100;
+    const p = player({ remoteStream: true, vmode: 'webcodecs', vconf: {}, amode: 'none', gen: 1, seekTarget: 2, pauseT: 2,
+      shownT: 1, shownStale: true, seekStartMs: 0, firstShown: true, pump: noop, present: noop });
+    const quick = (t) => {
+      const r = { gen: p.gen, t, w: 0, h: 0, bytes: 4, arrivedMs: 0 };
+      p.quick = r;
+      p.quickStats = { got: 1, shown: 0, dropped: 0, failed: 0 };
+      P.showQuick.call(p, { timestamp: Math.round(t * 1e6), displayWidth: 4, displayHeight: 2, close: noop }, r);
+      return p.quickStats.shown === 1;
+    };
+    assert.strictEqual(p.portFacts().previewReady, false, 'a stale picture far from the target: no preview');
+    assert.ok(quick(2), 'the quick picture is shown');
+    let f = p.portFacts();
+    assert.strictEqual(f.previewReady, true, 'the quick picture of the target is on stage');
+    assert.ok(f.owesFrame && f.pendingSeek && f.stale, 'the exact frame is still owed');
+    p.playing = true;
+    assert.strictEqual(p.portFacts().previewReady, false, 'playing: a preview never stands in for a stall');
+    p.playing = false;
+    p.seekTarget = 3;
+    assert.strictEqual(p.portFacts().previewReady, false, 'a preview of another target does not count');
+    p.seekTarget = 2;
+    P.addFrame.call(p, frame(2));
+    P.tick.call(p);
+    f = p.portFacts();
+    assert.ok(f.previewReady === false && !f.owesFrame, 'the full frame landed: the flag is cleared');
+    p.seekTarget = 2;
+    assert.strictEqual(p.portFacts().previewReady, false, 'a full picture shown since the quick one replaces it');
+
+    p.remoteStream = false;
+    p.seekAbs(4);
+    p.remoteStream = true;
+    assert.ok(quick(4) && p.portFacts().previewReady, 'a quick picture for the new seek');
+    p.remoteStream = false;
+    p.seekAbs(4);
+    assert.strictEqual(p.portFacts().previewReady, false, 'a new seek, even to the same time, clears it');
+  } finally { decs.restore(); }
+});
+
 test('remote Live transcode: a fill that stops short is held only as far as its packets reach', () => {
   const cache = new (require('../../media/dist/engine-core').PacketCache)({ order: 'monotonic' });
   const fps = 30;

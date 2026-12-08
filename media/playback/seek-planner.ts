@@ -158,6 +158,23 @@ export function onPicture(ctx: LandingContext, p: PictureInfo): 'show' | 'wait' 
   return landingDecision(ctx, p).kind;
 }
 
+export interface PreviewState {
+  readonly gen: number;
+  readonly playing: boolean;
+  readonly seekTarget: number | null;
+  readonly fps: number;
+  readonly shownCount?: number;
+  /** The last quick picture shown: its seek generation and the full-picture count it was shown at. */
+  readonly quickStats?: { readonly last?: { readonly t: number; readonly gen: number; readonly shownCount: number } };
+}
+
+/** A quick picture of the pending seek's own target is on stage and no full picture has replaced it. */
+export function previewReady(s: PreviewState): boolean {
+  const q = s.quickStats?.last;
+  return !!q && q.gen === s.gen && q.shownCount === (s.shownCount || 0) && !s.playing && s.seekTarget !== null
+    && Math.abs(q.t - s.seekTarget) < 0.5 / (s.fps || 30);
+}
+
 export function seekStart(t: number, { picture }: { picture: boolean }) {
   return { seekTarget: picture ? t : null, seekLand: 0, seekBefore: null, shownStale: true, pauseT: t, runFromT: t };
 }

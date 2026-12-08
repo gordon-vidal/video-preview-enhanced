@@ -13,6 +13,8 @@ export interface FakeSession extends ISessionController {
   apply(command: SessionCommand): void;
   /** Re-adopts the tab with `count` clips through the real SessionController. */
   setTiles(count: number): void;
+  /** Runs the session's due timers (the loading delay). */
+  flushTimers(): void;
 }
 
 export interface FakeOptions {
@@ -189,6 +191,9 @@ export function fakeSession(
     get chrome() { return controller.chrome; },
     apply(command) {
       controller.execute(command);
+    },
+    flushTimers() {
+      timers.flush();
     },
     setTiles(n) {
       const s = controller.layout.peek();

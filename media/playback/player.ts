@@ -50,7 +50,10 @@ export interface PlayerState {
   endReason?: transport.EndReason;
   landedGen: Record<string, number | null>;
   target: Record<string, number | null>;
+  /** Owed frames: the settle and busy signal. */
   loading: string[];
+  /** Tiles in `loading` already showing a quick preview of their target. */
+  previewed: string[];
   behind: string[];
   outOfRange: Record<string, boolean>;
   lagging: string | null;
@@ -327,12 +330,13 @@ export class PlaybackCore {
     const tab = this.tab;
     if (!tab) {
       return {
-        shown, phase: 'idle', landedGen, target, outOfRange, loading: [], behind: [], lagging: null,
+        shown, phase: 'idle', landedGen, target, outOfRange, loading: [], previewed: [], behind: [], lagging: null,
         settled: true, busy: false, owesFrame: false,
       };
     }
 
     const loading = this.waitingTiles(tab);
+    const previewed = loading.filter((id) => factsOf(this.portOf(id)).previewReady);
     const behind = tab.tiles.filter((id) => this.tiles.get(id)?.behind === true);
     const clockId = this.clockIdOf(tab);
     const leader = this.portOf(clockId);
@@ -360,7 +364,7 @@ export class PlaybackCore {
     }
     // A shown ring must be looked at again: decoder facts can say 'seeking' while the decoder calls itself settled.
     return {
-      shown, phase, endReason, landedGen, target, loading, behind, outOfRange, lagging: this.lagging, settled,
+      shown, phase, endReason, landedGen, target, loading, previewed, behind, outOfRange, lagging: this.lagging, settled,
       busy: (working || loading.length > 0) && !this.hidden, owesFrame: loading.length > 0,
     };
   };

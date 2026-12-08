@@ -241,6 +241,22 @@ test('the loading spinner shows only after the delay and goes when the wait ends
   assert.deepStrictEqual(s.transport.value.loading, []);
 });
 
+test('previewed: the clips showing a quick preview of their target, only ever among those waiting', () => {
+  const { s, host, clock } = setup({ clips: [clip('a'), clip('b')] });
+  s.handlePlaybackEvent({ type: 'waiting', clipIds: ['a', 'b'], previewed: ['a', 'x'] });
+  assert.deepStrictEqual([s.transport.value.loading, s.transport.value.previewed], [[], ['a']], 'unknown and idle ids dropped');
+  clock.advance(LOADING_DELAY_MS);
+  assert.deepStrictEqual([s.transport.value.loading, s.transport.value.previewed], [['a', 'b'], ['a']],
+    'loading still names every owed clip');
+  s.handlePlaybackEvent({ type: 'waiting', clipIds: ['a', 'b'] });
+  assert.deepStrictEqual(s.transport.value.previewed, [], 'no preview reported: none kept');
+  s.handlePlaybackEvent({ type: 'waiting', clipIds: ['a', 'b'], previewed: ['a', 'b'] });
+  host.emit({ type: 'removeVideo', clipId: 'b' });
+  assert.deepStrictEqual([s.transport.value.loading, s.transport.value.previewed], [['a'], ['a']], 'a removed clip leaves both');
+  s.handlePlaybackEvent({ type: 'waiting', clipIds: [] });
+  assert.deepStrictEqual([s.transport.value.loading, s.transport.value.previewed], [[], []]);
+});
+
 /** A scheduler whose handles count from 0, as any opaque TimerHandle may: 0 is a live timer, not "none". */
 function zeroBasedClock() {
   const clock = createVirtualClock();

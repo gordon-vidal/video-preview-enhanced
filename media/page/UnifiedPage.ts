@@ -227,7 +227,7 @@ export class UnifiedPage implements UnifiedApp {
     this.playback.on('error', ({ id, error }) => this.log(`decoder ${id} tick: ${String(error)}`));
     this.playback.on('state', (state) => {
       if (this.disposed) return;
-      this.mounted?.setLoading(state.loading, this.tickTime);
+      this.mounted?.setLoading(state.loading, this.tickTime, state.previewed);
       const behind = state.behind || [];
       if (!behind.length) this.behindNotified.clear();
       else {

@@ -145,8 +145,10 @@ export class WorkspaceBridge {
     this.d.session.handlePlaybackEvent({ type: 'audioBlocked', clipId, blocked });
   }
 
-  setLoading(ids: readonly string[], now: number): void {
-    this.inSession(() => this.d.session.handlePlaybackEvent({ type: 'waiting', clipIds: ids.slice(), at: now }));
+  setLoading(ids: readonly string[], now: number, previewed: readonly string[] = []): void {
+    this.inSession(() => this.d.session.handlePlaybackEvent({
+      type: 'waiting', clipIds: ids.slice(), at: now, previewed: previewed.slice(),
+    }));
   }
 
   decoderFrame(frame: number): void {
