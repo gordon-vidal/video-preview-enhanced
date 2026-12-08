@@ -603,7 +603,7 @@
         aria-label="Quality ({qualityLabel})"
         title="Quality — click to change"
         onclick={onOpenQuality}
-        class="vpe-focus-ring inline-flex h-[30px] shrink-0 cursor-pointer items-center rounded-btn border border-transparent bg-transparent px-1.5 font-mono text-[11px] text-dim tabular-nums hover:bg-hover hover:text-fg"
+        class="vpe-focus-ring inline-flex h-[30px] shrink-0 cursor-pointer items-center rounded-btn border border-transparent bg-transparent px-1.5 font-mono text-[11px] text-fg tabular-nums hover:bg-hover"
       >
         {qualityLabel}
       </button>
