@@ -147,7 +147,7 @@ try {
     ['tools/land.js', 'ui/a.svelte']), ['gone/**', 'nope.js']);
   assert.ok(land.globToRegExp('a/**/b.js').test('a/x/y/b.js') && !land.globToRegExp('a/*.js').test('a/x/b.js'));
   assert.deepStrictEqual(land.parseNameStatus('M\ta.js\nD\tb.js\nR100\told.js\tnew.js\n').map((x) => x.status + x.path), ['Ma.js', 'Db.js', 'Rnew.js']);
-  assert.deepStrictEqual(land.parseArgs(['b', '--dry-run', '--allow-human-gate']), { branch: 'b', dryRun: true, checkOnly: false, allowHumanGate: true });
+  assert.deepStrictEqual(land.parseArgs(['b', '--dry-run', '--allow-human-gate']), { branch: 'b', dryRun: true, checkOnly: false, allowHumanGate: true, holdoutReason: '' });
   assert.throws(() => land.parseArgs([]), /usage/);
   {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-lock-'));

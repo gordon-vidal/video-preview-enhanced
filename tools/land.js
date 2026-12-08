@@ -2,10 +2,14 @@
 'use strict';
 // Gated landing: classify the branch against policy/autonomy.json, rebase it in a temp worktree, run the premerge gate,
 // then fast-forward main and push. Never force-pushes, never touches package.json versions.
-// Usage: node tools/land.js <branch> [--dry-run] [--check-only] [--allow-human-gate]
-//   --check-only        classify and run the tamper guard, nothing else (exit 0 = landable without a human)
-//   --dry-run           everything except the merge and the push (temp worktree + premerge still run)
-//   --allow-human-gate  the maintainer approved the gated paths / protected-test changes
+// Usage: node tools/land.js <branch> [--dry-run] [--check-only] [--allow-human-gate] [--allow-holdout-edit <reason>]
+//   --check-only           classify, run the holdout guard and print the required gates, nothing else (exit 0 = landable)
+//   --dry-run              everything except the merge and the push (temp worktree, premerge and visual gate still run)
+//   --allow-human-gate     the maintainer approved the human-gated paths (holdout files excepted)
+//   --allow-holdout-edit   the maintainer approved a change to a holdout file (policy protectedTests); the reason is
+//                          required and goes into the landing receipt
+// Tier autoVisual adds the visual gate (visualGate()): the twin must exist and run, the parity ledger must check, and
+// premerge runs the real VS Code smoke.
 // Exit: 0 ok, 1 gate or premerge failed, 2 usage / preflight, 3 needs a human (policy).
 
 const fs = require('fs');
@@ -16,6 +20,7 @@ const { spawnSync } = require('child_process');
 const ROOT = path.resolve(__dirname, '..');
 // The personal-data check bans the literal name outside its own guard files, so it is assembled.
 const PRIVATE_DIR = ['', 'private-context'].join('.');
+const MIN_REASON = 10;
 const ASSERTION = /\b(assert(?:\.\w+)?|expect|strictEqual|deepStrictEqual|deepEqual|ok)\s*\(/;
 
 function globToRegExp(glob) {
@@ -40,6 +45,27 @@ function packageGateFields(file, fields) {
   return fields.filter((f) => JSON.stringify(a[f]) !== JSON.stringify(b[f]));
 }
 
+/**
+ * How a change weakens test/twin/parity-ledger.json: rows removed, demoted from passing or re-pointed to another twin test.
+ * @param {string|undefined} before @param {string|undefined} after @returns {string[]}
+ */
+function ledgerWeakening(before, after) {
+  if (before === undefined || after === undefined) return ['(no before/after: treated as weakened)'];
+  let a; let b;
+  try { a = JSON.parse(before); b = JSON.parse(after); } catch { return ['(unparseable ledger)']; }
+  const rows = (j) => new Map((Array.isArray(j && j.rows) ? j.rows : []).map((r) => [r && r.id, r]));
+  const old = rows(a);
+  const now = rows(b);
+  const out = [];
+  for (const [id, r] of old) {
+    const n = now.get(id);
+    if (!n) out.push(`row ${id} removed`);
+    else if (r.status === 'passing' && n.status !== 'passing') out.push(`row ${id} demoted from passing to ${n.status}`);
+    else if (r.status === 'passing' && r.twinSpec !== n.twinSpec) out.push(`row ${id} twinSpec changed`);
+  }
+  return out;
+}
+
 const changedLines = (patch) => String(patch || '').split(/\r?\n/).filter((l) => /^[+-](?![+-]{2} )/.test(l));
 
 /**
@@ -47,11 +73,12 @@ const changedLines = (patch) => String(patch || '').split(/\r?\n/).filter((l) =>
  * @param {{path: string, status: string, patch?: string, before?: string, after?: string}[]} files status: A | M | D | R
  * @param {Record<string, {added: number, deleted: number}>} diffStat per path
  * @param {object} policy parsed policy/autonomy.json
- * @returns {{tier: 'humanGate'|'autoVisual'|'auto', gates: {rule: string, path: string, detail: string}[], tamper: {path: string, detail: string}[]}}
+ * @returns {{tier: 'humanGate'|'autoVisual'|'auto', gates: {rule: string, path: string, detail: string}[], tamper: {path: string, detail: string}[], holdout: {path: string, detail: string}[]}}
  */
 function classifyDiff(files, diffStat, policy) {
   const gates = [];
   const tamper = [];
+  const holdout = [];
   let visual = false;
   const hg = policy.humanGate || {};
   for (const f of files) {
@@ -86,10 +113,59 @@ function classifyDiff(files, diffStat, policy) {
         if (removed > added) tamper.push({ path: p, detail: `${removed - added} net assertion(s) removed` });
       }
     }
+    for (const q of paths) {
+      if (!matchesAny(q, policy.protectedTests)) continue;
+      const verb = { A: 'added', D: 'deleted', R: 'renamed' }[f.status] || 'modified';
+      let detail = `holdout file ${verb}`;
+      if (q === p && /(^|\/)parity-ledger\.json$/.test(q) && f.status !== 'D') {
+        const weak = ledgerWeakening(f.before, f.after);
+        if (weak.length) detail += `; weakens the ledger: ${weak.join('; ')}`;
+      }
+      holdout.push({ path: q, detail });
+    }
     if (matchesAny(p, policy.autoVisual)) visual = true;
   }
-  const tier = gates.length ? 'humanGate' : visual ? 'autoVisual' : policy.default || 'auto';
-  return { tier, gates, tamper };
+  const tier = gates.length || holdout.length ? 'humanGate' : visual ? 'autoVisual' : policy.default || 'auto';
+  return { tier, gates, tamper, holdout };
+}
+
+/**
+ * The gate a tier must pass before it lands, beyond wt-ready and premerge. autoVisual is never plain auto: the twin
+ * (the page in a real browser) must exist and run, its parity ledger must check, and premerge adds the real VS Code smoke.
+ * @param {string} tier @returns {{premergeArgs: string[], requireTwin: boolean, steps: {label: string, args: string[]}[]}}
+ */
+function visualGate(tier) {
+  if (tier !== 'autoVisual') return { premergeArgs: [], requireTwin: false, steps: [] };
+  return {
+    premergeArgs: ['--with-vscode-smoke'],
+    requireTwin: true,
+    steps: [{ label: 'twin ledger', args: ['test/twin/check-ledger.js'] }],
+  };
+}
+
+/** One line per required gate, for --check-only and --dry-run output. */
+function describeGates(tier) {
+  const g = visualGate(tier);
+  const lines = ['  require wt-ready, premerge (build, verify:fast, layers 1-2, twin when present)'];
+  if (g.requireTwin) lines.push('  require visual gate: test/twin/run.js present and run by premerge (fails closed when missing)');
+  for (const s of g.steps) lines.push(`  require visual gate: ${s.label} (node ${s.args.join(' ')})`);
+  if (g.premergeArgs.length) lines.push(`  require visual gate: premerge ${g.premergeArgs.join(' ')}`);
+  return lines;
+}
+
+/**
+ * Whether a classified branch may land without (more) maintainer approval. Holdout files need their own, reasoned
+ * approval: --allow-human-gate alone never lets an agent edit the tests that judge it.
+ * @param {{gates: {path: string}[], holdout: {path: string}[]}} cls
+ * @param {{allowHumanGate?: boolean, holdoutReason?: string}} o
+ * @param {object} policy @returns {string[]} why it is refused (empty = may land)
+ */
+function refusals(cls, o, policy) {
+  const out = [];
+  if (cls.holdout.length && !o.holdoutReason) out.push('holdout files changed: rerun with --allow-holdout-edit "<reason>" once the maintainer approved');
+  const other = cls.gates.filter((g) => !matchesAny(g.path, policy.protectedTests));
+  if (other.length && !o.allowHumanGate) out.push('human-gated paths changed: rerun with --allow-human-gate once the maintainer approved');
+  return out;
 }
 
 // ---- git plumbing (only used by the CLI) ---------------------------------------------------------------------------
@@ -124,9 +200,10 @@ function gatherDiff(root, base, branch, policy) {
     || (policy.humanGate.contentRules || []).some((r) => matchesAny(p, r.paths || [r.path]));
   for (const f of files) {
     if (needPatch(f.path) || (f.from && needPatch(f.from))) f.patch = git(root, 'diff', '-M', '-U0', range, '--', ...[f.from, f.path].filter(Boolean)).out;
-    if (f.path === 'package.json') {
-      f.before = git(root, 'show', `${base}:package.json`).out;
-      f.after = git(root, 'show', `${branch}:package.json`).out;
+    if (f.path === 'package.json' || (matchesAny(f.path, policy.protectedTests) && /\.json$/.test(f.path))) {
+      const show = (ref, p) => { const r = git(root, 'show', `${ref}:${p}`); return r.ok ? r.out : undefined; };
+      f.before = show(base, f.from || f.path);
+      f.after = show(branch, f.path);
     }
   }
   return { files, diffStat };
@@ -204,16 +281,22 @@ function syncBranchRef(root, branch, oldTip, sha, say) {
 }
 
 function parseArgs(argv) {
-  const o = { branch: '', dryRun: false, checkOnly: false, allowHumanGate: false };
-  for (const a of argv) {
+  const o = { branch: '', dryRun: false, checkOnly: false, allowHumanGate: false, holdoutReason: '' };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
     if (a === '--dry-run') o.dryRun = true;
     else if (a === '--check-only') o.checkOnly = true;
     else if (a === '--allow-human-gate') o.allowHumanGate = true;
+    else if (a === '--allow-holdout-edit' || a.startsWith('--allow-holdout-edit=')) {
+      const reason = (a.includes('=') ? a.slice(a.indexOf('=') + 1) : argv[++i] || '').trim();
+      if (reason.length < MIN_REASON || reason.startsWith('-')) throw new Error(`--allow-holdout-edit needs a reason of at least ${MIN_REASON} characters`);
+      o.holdoutReason = reason;
+    }
     else if (a.startsWith('-')) throw new Error(`unknown option: ${a}`);
     else if (!o.branch) o.branch = a;
     else throw new Error(`unexpected argument: ${a}`);
   }
-  if (!o.branch) throw new Error('usage: node tools/land.js <branch> [--dry-run] [--check-only] [--allow-human-gate]');
+  if (!o.branch) throw new Error('usage: node tools/land.js <branch> [--dry-run] [--check-only] [--allow-human-gate] [--allow-holdout-edit <reason>]');
   return o;
 }
 
@@ -250,11 +333,15 @@ function main(argv) {
   const cls = classifyDiff(files, diffStat, policy);
   say(`land ${o.branch} @ ${pinned.slice(0, 9)}: ${files.length} files, tier ${cls.tier}`);
   for (const g of cls.gates) say(`  gate   ${g.path}: ${g.detail}`);
+  for (const h of cls.holdout) say(`  holdout ${h.path}: ${h.detail}`);
   for (const t of cls.tamper) say(`  tamper ${t.path}: ${t.detail}`);
-  if ((cls.tier === 'humanGate' || cls.tamper.length) && !o.allowHumanGate) {
-    say('REFUSED: needs the maintainer (rerun with --allow-human-gate once approved)');
+  for (const line of describeGates(cls.tier)) say(line);
+  const refused = refusals(cls, o, policy);
+  if (refused.length) {
+    for (const r of refused) say(`REFUSED: ${r}`);
     return 3;
   }
+  if (o.holdoutReason) say(`  holdout edit approved: ${o.holdoutReason}`);
   if (o.checkOnly) { say('CHECK OK'); return 0; }
 
   let lock;
@@ -271,7 +358,14 @@ function main(argv) {
     wtMade = true;
     const rb = git(tmp, 'rebase', 'origin/main');
     if (!rb.ok) { git(tmp, 'rebase', '--abort'); throw new Error(`rebase onto origin/main failed (conflicts?): ${rb.err.split(/\r?\n/)[0]}`); }
-    for (const [label, args] of [['wt-ready', [path.join(ROOT, 'tools', 'wt-ready.js'), '--root', tmp]], ['premerge', [path.join(ROOT, 'tools', 'premerge.js'), '--root', tmp]]]) {
+    const vg = visualGate(cls.tier);
+    if (vg.requireTwin && !fs.existsSync(path.join(tmp, 'test', 'twin', 'run.js'))) throw new Error('visual gate: test/twin/run.js is missing, so a visual change cannot be verified');
+    const steps = [
+      ['wt-ready', [path.join(ROOT, 'tools', 'wt-ready.js'), '--root', tmp]],
+      ...vg.steps.map((s) => [`visual gate: ${s.label}`, [path.join(tmp, ...s.args[0].split('/')), ...s.args.slice(1)]]),
+      ['premerge', [path.join(ROOT, 'tools', 'premerge.js'), '--root', tmp, ...vg.premergeArgs]],
+    ];
+    for (const [label, args] of steps) {
       const r = spawnSync(process.execPath, args, { cwd: tmp, stdio: 'inherit', windowsHide: true });
       if (r.status !== 0) throw new Error(`${label} failed (exit ${r.status})`);
     }
@@ -300,7 +394,7 @@ function main(argv) {
     if (pushed) spawnSync(process.execPath, [path.join(ROOT, 'tools', 'gc-worktrees.js'), '--apply'], { cwd: root, stdio: 'inherit', windowsHide: true });
     const logDir = path.join(root, PRIVATE_DIR);
     if (fs.existsSync(logDir)) {
-      const receipt = { at: new Date().toISOString(), branch: o.branch, tip: pinned, sha, tier: cls.tier, dryRun: o.dryRun, landed: pushed, ok: code === 0, ms: Date.now() - t0 };
+      const receipt = { at: new Date().toISOString(), branch: o.branch, tip: pinned, sha, tier: cls.tier, holdout: cls.holdout.map((h) => h.path), holdoutReason: o.holdoutReason || undefined, dryRun: o.dryRun, landed: pushed, ok: code === 0, ms: Date.now() - t0 };
       try { fs.appendFileSync(path.join(logDir, 'factory-log.jsonl'), `${JSON.stringify(receipt)}\n`); } catch { /* the receipt is best effort */ }
     }
   }
@@ -309,4 +403,4 @@ function main(argv) {
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { acquireLock, classifyDiff, globToRegExp, parseNameStatus, parseNumstat, parseArgs, syncBranchRef };
+module.exports = { acquireLock, classifyDiff, describeGates, globToRegExp, ledgerWeakening, parseNameStatus, parseNumstat, parseArgs, refusals, syncBranchRef, visualGate };
