@@ -166,6 +166,7 @@ export class UnifiedPage implements UnifiedApp {
       this.raf = null;
       this.tickPending = false;
     });
+    undo.add(() => factory?.dispose());
     undo.add(() => { for (const x of [sync, compositor]) if (x && typeof x.dispose === 'function') x.dispose(); });
     undo.add(() => {
       const errors: unknown[] = [];

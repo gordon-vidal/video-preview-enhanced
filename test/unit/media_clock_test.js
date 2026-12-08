@@ -5,6 +5,7 @@ const test = require('node:test');
 test.after(() => finish('media clock: all tests ran'));
 const { AudioOutput, MediaClock, transport } = require('../../media/dist/playback-core');
 const { createVirtualClock, createFakeTimeSource } = require('../lib/virtual-clock');
+const { backendLease } = require('../lib/backend_lease');
 
 const near = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) <= eps, `${a} vs ${b}`);
 
@@ -21,12 +22,13 @@ function audioRig(o = {}) {
     stretch: () => () => ({ setRate() {}, push: () => ({ planes: [], time: null }),
       flush: () => ({ planes: [], time: null }) }),
   });
-  output.attach({
+  const { lease, sink } = backendLease({
     get state() { return ctx.state === 'running' ? 'running' : 'suspended'; },
     get currentTime() { return ctx.currentTime; },
     resume: async () => ctx.resume(), suspend: async () => ctx.suspend(), close: async () => {}, setGain() {},
-    makeBuffer: () => chunks[0].buf, start: () => ({ stop() {} }),
+    start: () => ({ stop() {}, fadeOut() {} }),
   });
+  output.attach(lease, sink);
   const media = new MediaClock(clock, output);
   media.onAnchor((e) => output.onAnchor(e, true));
   return { clock, ctx, chunks, host, output, media };

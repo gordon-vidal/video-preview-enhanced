@@ -1,3 +1,4 @@
+import type { AudioContextLike, AudioLease, SharedAudioContext, WorkletGlobals } from '../playback';
 import type { VsCodeApi } from '../session/VsCodeWebviewPort';
 import { isSequence } from './clipSpecs';
 import type {
@@ -11,6 +12,8 @@ const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null;
 /** The production decoders: media/engine.js for a file or stream, media/frame-player.js for an image sequence. */
 export class DecoderFactory {
   private readonly tiles: TileRenderers | null;
+  /** One AudioContext for every tile of the page, made with the first sound (closing a tile never touches it). */
+  private audio: SharedAudioContext | null = null;
 
   private constructor(
     private readonly doc: Document,
@@ -19,7 +22,7 @@ export class DecoderFactory {
     private readonly createEngine: CreateEngine | null,
     private readonly frames: FramePlayerApi | null,
     private readonly engineHostOf: EngineHostFactory | null,
-    widgets: WidgetLookup,
+    private readonly widgets: WidgetLookup,
   ) {
     const C = widgets.global('VpeCompareCompositor');
     const Grid = widgets.global('CompareGrid');
@@ -44,6 +47,26 @@ export class DecoderFactory {
 
   sharedContexts(): number {
     return this.tiles ? this.tiles.sharedContexts : 0;
+  }
+
+  dispose(): void {
+    this.audio?.dispose();
+    this.audio = null;
+  }
+
+  private audioLease(): AudioLease {
+    if (!this.audio) {
+      const g = (name: string): unknown => this.widgets.global(name);
+      const P = this.widgets.require('VpePlayback');
+      const AC = g('AudioContext') as (new (o: { latencyHint: string }) => AudioContextLike) | undefined;
+      if (typeof AC !== 'function') throw new Error('AudioContext is not available');
+      const Blob = g('Blob') as WorkletGlobals['Blob'] | undefined;
+      const URL = g('URL') as WorkletGlobals['URL'] | undefined;
+      const AudioWorkletNode = g('AudioWorkletNode') as WorkletGlobals['AudioWorkletNode'] | undefined;
+      const worklet = Blob && URL && AudioWorkletNode ? { Blob, URL, AudioWorkletNode } : null;
+      this.audio = new P.SharedAudioContext({ create: () => new AC({ latencyHint: 'playback' }), worklet });
+    }
+    return this.audio.lease();
   }
 
   private make(clip: ClipSpec, hooks: PlayerHooks): PageDecoder | null {
@@ -75,6 +98,7 @@ export class DecoderFactory {
       isClock: () => (typeof hooks.isClock === 'function' ? hooks.isClock() : true),
       isPriority: () => (typeof hooks.isPriority === 'function' ? hooks.isPriority() : true),
       tileCount: () => (typeof hooks.tileCount === 'function' ? hooks.tileCount() : 1),
+      audio: () => this.audioLease(),
       ...(tiles ? { createRenderer: (R: unknown) => tiles.create(R, cv) } : {}),
     });
     const meta = isRec(clip['meta']) ? clip['meta']

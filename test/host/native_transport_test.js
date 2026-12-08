@@ -31,7 +31,7 @@ async function droppedStream(outstandingSeek) {
   const player = Object.assign(Object.create(engine({ log: noop, onMeta: noop }).LibavPlayer.prototype), {
     info: { video: { ...probed.video, sourceWidth: 3840, sourceHeight: 2160 } },
     meta: { duration: 90 }, gen: 0, startT: 0, fps: 30, pauseT: 10, shownT: 10, seekTarget: null,
-    playing: false, vmode: 'soft', amode: 'none', queue: [{ t: 10 }, { t: 11 }], audio: [],
+    playing: false, vmode: 'soft', amode: 'none', queue: [{ t: 10 }, { t: 11 }],
     onNativeVideo: () => assert.fail('a stale socket record reached the player'),
     worker: { postMessage(m) { messages.push(m); return nd.handle(m); } },
   });

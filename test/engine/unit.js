@@ -36,7 +36,7 @@ vm.runInContext(fs.readFileSync(path.join(media, 'pool.js'), 'utf8'), ctx);
 function player(extra, prototype = P) {
   const p = Object.create(prototype);
   Object.assign(p, {
-    meta: { duration: 10, size: 1e6 }, cfg: {}, mem: budgets(), fps: 30, n: 300, gen: 0, startT: 0, queue: [], audio: [],
+    meta: { duration: 10, size: 1e6 }, cfg: {}, mem: budgets(), fps: 30, n: 300, gen: 0, startT: 0, queue: [],
     requesting: false, eof: false, playing: false, pauseT: 0, shownT: null, seekTarget: null, hold: null, tsSeen: [],
     vdec: null, adec: null, outCount: 0, ac: null, rate: 1, loop: true, whenSlow: 'every',
     gl: { drawFrame: noop, drawYuv: noop }, vmode: 'soft', amode: 'soft', worker: { msgs: [], postMessage(m) { this.msgs.push(m); }, terminate: noop },
@@ -48,12 +48,14 @@ function player(extra, prototype = P) {
     else p[k] = val;
   }
   p.audioOutput = p.createAudioOutput();
-  if (p.ac) p.attachAudio();
+  if (p.ac) p.attachAudio(p.ac);
   return p;
 }
 const fakeGain = () => ({ gain: { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {} }, connect() {}, disconnect() {} });
+const fakeSource = () => ({ buffer: null, onended: null, connect() {}, disconnect() {}, start() {}, stop() {} });
 const fakeAc = () => ({
-  currentTime: 0, state: 'running', close: async () => {}, suspend: async () => {}, createGain: fakeGain,
+  currentTime: 0, state: 'running', sampleRate: 48000, destination: {}, onstatechange: null,
+  close: async () => {}, suspend: async () => {}, resume: async () => {}, createGain: fakeGain, createBufferSource: fakeSource,
   createBuffer: (ch, n, sr) => ({ numberOfChannels: ch, length: n, sampleRate: sr, duration: n / sr, data: [], copyToChannel() {}, getChannelData: () => new Float32Array(n) }),
 });
 const frame = (t) => ({ t, yuv: {}, bytes: 1 });
@@ -604,7 +606,7 @@ test('WebCodecs sound: no file-long backlog, and the built-in decoder takes over
 });
 
 
-test('#11 every stopAudio is paired with an anchor', () => {
+test('#11 a seek inside the decoded queue stops the old sound; skipTo keeps the clock', () => {
   // a) forward seek within the decoded queue stops the scheduled sound
   const p = player();
   playingAt(p, 1);
@@ -1250,13 +1252,17 @@ test('unmuting after playing on a suspended AudioContext hands the clock to audi
     currentTime: 0,
     resume() { return new Promise((r) => { resolveResume = () => { this.state = 'running'; r(); }; }); },
     createBufferSource() {
-      return {
-        buffer: null, onended: null, connect() {},
+      const node = {
+        buffer: null, onended: null, connect() {}, disconnect() {},
         start(when, offset = 0) { this.started = { when, offset }; },
         stop() {},
       };
+      nodes.push(node);
+      return node;
     },
   });
+  /** Every AudioBufferSourceNode in start order: a chunk is scheduled once, in order, so the last is the newest chunk's. */
+  const nodes = [];
   const muteUiCalls = [];
   const { LibavPlayer: L } = ctx.createEngine({
     host: new ctx.VpePlatform.VsCodeEngineHost({ channel: { postMessage: noop }, page: undefined }), canvas: {}, log: noop, showMessage: noop, getState: noop,
@@ -1296,7 +1302,7 @@ test('unmuting after playing on a suspended AudioContext hands the clock to audi
   assert.strictEqual(p.shownT, 5.033, 'video picture continues advancing without freezing');
   assert.ok(Math.abs(p.now() - 5.033) < 1e-6);
   assert.strictEqual(p.sources.size, 1, 'current audio chunk scheduled immediately at playhead');
-  const [src] = p.sources;
+  const src = nodes.at(-1);
   assert.ok(Math.abs(src.started.offset - 0.033) < 1e-6, `audio started at offset ${src.started.offset} within chunk [5, 6]`);
 
   // Audio clock advances from the handoff point.
@@ -1307,7 +1313,7 @@ test('unmuting after playing on a suspended AudioContext hands the clock to audi
   // Compare the timestamp actually issued to Web Audio with the picture actually drawn.
   const picture = (t) => { p.addFrame(frame(t)); p.tick(); };
   const drift = (chunk, label) => {
-    const { when, offset } = chunk.src.started;
+    const { when, offset } = nodes.at(-1).started;
     const audioClock = chunk.t + offset + ac.currentTime - when;
     assert.ok(Math.abs(audioClock - p.shownT) <= 1 / 30, `${label}: audio ${audioClock}, video ${p.shownT}`);
   };
@@ -2310,7 +2316,8 @@ test('Compare: a tile that is not the sound tile pulls no sound and tells its Li
 
   // Quick A/B toggle while contiguous audio is already queued asks the host from the end of that queue (no overlap).
   const q = player({ remoteStream: true, cfg: { native: true }, vmode: 'webcodecs', amode: 'soft', playing: true, startT: 0,
-    now: () => 1.3, audio: [{ t: 1, dur: 1 }, { t: 2, dur: 1 }], pump: noop });
+    now: () => 1.3, pump: noop });
+  q.audio.push({ t: 1, dur: 1 }, { t: 2, dur: 1 });
   q.setWantsAudio(false);
   q.setWantsAudio(true);
   assert.strictEqual(JSON.stringify(q.worker.msgs.filter((m) => m.type === 'wantsAudio').pop()), '{"type":"wantsAudio","on":true,"t":3}');
@@ -2333,7 +2340,7 @@ test('Compare: a follower sound tile stops its sound while the clock tile holds,
   const started = [];
   const ac = Object.assign(fakeAc(), {
     createBufferSource() {
-      const src = { buffer: null, onended: null, connect() {}, start(when, offset = 0) { this.started = { when, offset }; started.push(this); }, stop() { this.stopped = true; } };
+      const src = { buffer: null, onended: null, connect() {}, disconnect() {}, start(when, offset = 0) { this.started = { when, offset }; started.push(this); }, stop() { this.stopped = true; } };
       return src;
     },
   });
@@ -2346,17 +2353,18 @@ test('Compare: a follower sound tile stops its sound while the clock tile holds,
   at(0, 1);
   at(16, 1.016);
   assert.ok(p.sources.size > 0, 'the follower plays its sound');
-  const playingSrc = [...p.sources];
+  const playingSrc = [...started];
   // The clock tile holds (rebuffering): its time stands still for well over the hold threshold.
   for (let ms = 32; ms <= 600; ms += 16) at(ms, 1.03);
   assert.ok(playingSrc.every((s) => s.stopped), 'the sound that ran on stops');
   assert.strictEqual(p.sources.size, 0, 'nothing plays while the clock tile holds');
   // The clock tile goes on: the follower's sound starts again where the picture is, not ahead by the hold.
+  const before = started.length;
   at(616, 1.046);
   at(632, 1.062);
   const chunk = p.audio.find((c) => c.t === 1);
-  const src = chunk && chunk.src;
-  assert.ok(src && p.sources.has(src), 'sound again');
+  const src = started[before];
+  assert.ok(chunk && src && !src.stopped && p.sources.size > 0, 'sound again');
   const heard = chunk.t + src.started.offset + ac.currentTime - src.started.when;
   assert.ok(Math.abs(heard - 1.062) < 0.02, `sound at ${heard.toFixed(3)} s, picture at 1.062 s`);
 });
