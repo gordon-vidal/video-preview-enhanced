@@ -21,6 +21,7 @@
 /host-context.js
 /host-wire.js
 /hwaccel.js
+/link-sim.js
 /login-shell.js
 /machine-id.js
 /nativepts.js
@@ -34,8 +35,10 @@
 /proxy.js
 /rangecmd.js
 /read-block.js
+/remoteopus.js
 /rotation.js
 /sequence.js
+/settings.js
 /setup-list.js
 /sidecars.js
 /stream-adapt.js

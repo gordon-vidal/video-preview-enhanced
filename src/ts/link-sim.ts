@@ -1,45 +1,68 @@
-'use strict';
+export interface LinkConfig {
+  label?: string;
+  downMbps: number;
+  upMbps: number;
+  rttMs: number;
+  jitterMs?: number;
+  blackoutEveryMs?: number;
+  blackoutDurationMs?: number;
+  seed?: number;
+}
 
-const realClock = {
-  now: () => Date.now(),
-  setTimeout: (fn, ms) => setTimeout(fn, ms),
-  clearTimeout: (id) => clearTimeout(id),
-};
+export type LinkTimer = unknown;
 
-// checkJs: start
-/**
- * @typedef {object} LinkConfig
- * @property {string} [label]
- * @property {number} downMbps
- * @property {number} upMbps
- * @property {number} rttMs
- * @property {number} [jitterMs]
- * @property {number} [blackoutEveryMs]
- * @property {number} [blackoutDurationMs]
- * @property {number} [seed]
- */
+export interface LinkClock {
+  now(): number;
+  setTimeout(fn: () => void, ms: number): LinkTimer;
+  clearTimeout(id: LinkTimer): void;
+}
 
-/**
- * @typedef {object} LinkClock
- * @property {() => number} now
- * @property {(fn: () => void, ms: number) => any} setTimeout
- * @property {(id: any) => void} clearTimeout
- */
+export interface LinkStats {
+  readonly downBytes: number;
+  readonly upBytes: number;
+  readonly downMsgs: number;
+  readonly upMsgs: number;
+  readonly downPending: number;
+  readonly upPending: number;
+  readonly inBlackout: boolean;
+}
 
-/**
- * @typedef {object} LinkStats
- * @property {number} downBytes
- * @property {number} upBytes
- * @property {number} downMsgs
- * @property {number} upMsgs
- * @property {number} downPending
- * @property {number} upPending
- * @property {boolean} inBlackout
- */
+export interface LinkSend {
+  readonly cancel: () => void;
+  readonly at: number;
+  readonly bytes: number;
+}
 
-/** @typedef {{ cancel: () => void, at: number, bytes: number }} LinkSend */
+export type LinkSendFn = (msg: unknown, deliver: () => void) => LinkSend | null;
 
-const LINK_PRESETS = Object.freeze({
+export interface LinkChannel {
+  readonly id: string;
+  readonly sendDown: LinkSendFn;
+  readonly sendUp: LinkSendFn;
+  readonly pending: () => number;
+  readonly dispose: () => void;
+}
+
+export interface LinkSimulator {
+  readonly config: Required<LinkConfig>;
+  readonly sendDown: LinkSendFn;
+  readonly sendUp: LinkSendFn;
+  readonly wrapChannel: (id: string) => LinkChannel;
+  readonly stats: () => LinkStats;
+  readonly dispose: () => void;
+}
+
+export interface LinkSimulatorOptions {
+  readonly clock?: LinkClock;
+  readonly seed?: number;
+  readonly onError?: (e: unknown) => void;
+}
+
+type PresetName = 'fast-ssh' | 'typical-ssh' | 'slow-ssh' | 'flaky-ssh';
+
+const realClock: LinkClock = { now: () => Date.now(), setTimeout, clearTimeout };
+
+export const LINK_PRESETS: Readonly<Record<PresetName, Readonly<LinkConfig>>> = Object.freeze({
   'fast-ssh': Object.freeze({ label: 'Fast SSH', downMbps: 25, upMbps: 25, rttMs: 15, jitterMs: 3 }),
   'typical-ssh': Object.freeze({ label: 'Typical SSH', downMbps: 8, upMbps: 8, rttMs: 40, jitterMs: 10 }),
   'slow-ssh': Object.freeze({ label: 'Slow SSH', downMbps: 2.5, upMbps: 2.5, rttMs: 80, jitterMs: 20 }),
@@ -48,22 +71,20 @@ const LINK_PRESETS = Object.freeze({
   }),
 });
 
+const PRESETS: Readonly<Record<string, Readonly<LinkConfig> | undefined>> = LINK_PRESETS;
+const presetOf = (name: string): Readonly<LinkConfig> | undefined => (Object.hasOwn(PRESETS, name) ? PRESETS[name] : undefined);
+
 const OFF_SPECS = new Set(['', 'off', 'none']);
 
-/** @param {string} what @param {unknown} v @param {boolean} positive */
-function num(what, v, positive) {
+function num(what: string, v: unknown, positive: boolean): number {
   const n = typeof v === 'number' ? v : Number(String(v).trim());
   if (!Number.isFinite(n) || n < 0 || (positive && n === 0)) {
-    throw new Error(`link simulator: ${what} must be a ${positive ? 'positive' : 'non-negative'} number, got "${v}"`);
+    throw new Error(`link simulator: ${what} must be a ${positive ? 'positive' : 'non-negative'} number, got "${String(v)}"`);
   }
   return n;
 }
 
-/**
- * @param {Partial<LinkConfig>} raw
- * @returns {Required<LinkConfig>}
- */
-function normalizeConfig(raw) {
+function normalizeConfig(raw: Partial<LinkConfig>): Required<LinkConfig> {
   const downMbps = num('downMbps', raw.downMbps ?? raw.upMbps, true);
   const upMbps = num('upMbps', raw.upMbps ?? raw.downMbps, true);
   const blackoutEveryMs = num('blackoutEveryMs', raw.blackoutEveryMs ?? 0, false);
@@ -86,22 +107,17 @@ function normalizeConfig(raw) {
   };
 }
 
-/**
- * @param {string | null | undefined} spec
- * @returns {Required<LinkConfig> | null}
- */
-function parseLinkSpec(spec) {
+export function parseLinkSpec(spec: string | null | undefined): Required<LinkConfig> | null {
   const text = String(spec ?? '').trim();
   const name = text.toLowerCase();
   if (OFF_SPECS.has(name)) return null;
-  if (Object.hasOwn(LINK_PRESETS, name)) return normalizeConfig(LINK_PRESETS[name]);
+  const named = presetOf(name);
+  if (named) return normalizeConfig(named);
   if (!text.includes('=')) {
     throw new Error(`link simulator: unknown spec "${text}" (presets: ${Object.keys(LINK_PRESETS).join(', ')}; or key=val,... with mbps, down, up, rtt, jitter, blackout=<ms>/<every ms>, seed)`);
   }
-  /** @type {Partial<LinkConfig>} */
-  const cfg = {};
-  /** @type {Array<[string, string]>} */
-  const pairs = text.split(',').map((part) => part.trim()).filter(Boolean).map((part) => {
+  const cfg: Partial<LinkConfig> = {};
+  const pairs = text.split(',').map((part) => part.trim()).filter(Boolean).map((part): [string, string] => {
     const at = part.indexOf('=');
     if (at < 1) throw new Error(`link simulator: expected key=val, got "${part}"`);
     return [part.slice(0, at).trim().toLowerCase(), part.slice(at + 1).trim()];
@@ -109,8 +125,9 @@ function parseLinkSpec(spec) {
   // A preset is the base; the other keys override it whatever their order.
   for (const [key, val] of pairs) {
     if (key !== 'preset') continue;
-    if (!Object.hasOwn(LINK_PRESETS, val.toLowerCase())) throw new Error(`link simulator: unknown preset "${val}"`);
-    Object.assign(cfg, LINK_PRESETS[val.toLowerCase()]);
+    const preset = presetOf(val.toLowerCase());
+    if (!preset) throw new Error(`link simulator: unknown preset "${val}"`);
+    Object.assign(cfg, preset);
   }
   for (const [key, val] of pairs) {
     switch (key) {
@@ -136,9 +153,7 @@ function parseLinkSpec(spec) {
   return normalizeConfig(cfg);
 }
 
-// No Buffer or TextEncoder: this file also runs where only ES is typed.
-/** @param {string} s */
-function utf8Length(s) {
+function utf8Length(s: string): number {
   if (/^[\x00-\x7f]*$/.test(s)) return s.length; // base64 and most JSON keys
   let n = 0;
   for (let i = 0; i < s.length; i++) {
@@ -152,56 +167,50 @@ function utf8Length(s) {
 }
 
 // Never throws: cycles, getters and exotic objects count what can be counted.
-/**
- * @param {unknown} msg
- * @returns {number}
- */
-function estimateMessageBytes(msg) {
-  const seen = new WeakSet();
-  /** @param {unknown} v @param {number} depth @returns {number} */
-  const size = (v, depth) => {
+export function estimateMessageBytes(msg: unknown): number {
+  const seen = new WeakSet<object>();
+  const size = (v: unknown, depth: number): number => {
     switch (typeof v) {
       case 'string': return utf8Length(v) + 2;
       case 'number': case 'bigint': return Math.max(1, String(v).length);
       case 'boolean': return v ? 4 : 5;
       case 'object': break;
-      default: return 0; // undefined, function, symbol: JSON drops them
+      case 'undefined': case 'function': case 'symbol': return 0; // JSON drops them
     }
     if (v === null) return 4;
     if (depth > 32) return 0;
-    const o = /** @type {any} */ (v);
     // Typed arrays, Buffers, DataViews and ArrayBuffers: structured clone moves their bytes as they are.
-    if (ArrayBuffer.isView(o)) return o.byteLength;
-    if (o instanceof ArrayBuffer) return o.byteLength;
-    if (typeof SharedArrayBuffer !== 'undefined' && o instanceof SharedArrayBuffer) return o.byteLength;
-    if (o instanceof Date) return 8;
-    if (seen.has(o)) return 0;
-    seen.add(o);
+    if (ArrayBuffer.isView(v)) return v.byteLength;
+    if (v instanceof ArrayBuffer) return v.byteLength;
+    if (typeof SharedArrayBuffer !== 'undefined' && v instanceof SharedArrayBuffer) return v.byteLength;
+    if (v instanceof Date) return 8;
+    if (seen.has(v)) return 0;
+    seen.add(v);
     try {
       let n = 2;
-      if (Array.isArray(o)) {
-        for (const item of o) n += size(item, depth + 1) + 1;
-      } else if (o instanceof Map) {
-        for (const [k, item] of o) n += size(k, depth + 1) + size(item, depth + 1) + 2;
-      } else if (o instanceof Set) {
-        for (const item of o) n += size(item, depth + 1) + 1;
+      if (Array.isArray(v)) {
+        for (const item of v as unknown[]) n += size(item, depth + 1) + 1;
+      } else if (v instanceof Map) {
+        for (const [k, item] of v as Map<unknown, unknown>) n += size(k, depth + 1) + size(item, depth + 1) + 2;
+      } else if (v instanceof Set) {
+        for (const item of v as Set<unknown>) n += size(item, depth + 1) + 1;
       } else {
-        for (const key of Object.keys(o)) {
-          let item;
-          try { item = o[key]; } catch { continue; }
+        const record = v as Record<string, unknown>;
+        for (const key of Object.keys(record)) {
+          let item: unknown;
+          try { item = record[key]; } catch { continue; }
           n += utf8Length(key) + 3 + size(item, depth + 1);
         }
       }
       return n;
     } finally {
-      seen.delete(o); // a repeated (not cyclic) object counts each time, like a clone would
+      seen.delete(v); // a repeated (not cyclic) object counts each time, like a clone would
     }
   };
   try { return size(msg, 0); } catch { return 0; }
 }
 
-/** @param {number} seed */
-function prng(seed) {
+function prng(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -212,26 +221,26 @@ function prng(seed) {
   };
 }
 
-// Arrivals never go backwards (FIFO).
-/**
- * @typedef {object} Dir one direction of the link
- * @property {number} bytesPerMs
- * @property {number} free
- * @property {number} last
- * @property {Array<{ at: number, deliver: (() => void) | null }>} queue
- * @property {any} timer
- * @property {number} bytes
- * @property {number} msgs
- */
+interface QueuedMessage {
+  readonly at: number;
+  deliver: (() => void) | null;
+}
 
-/**
- * @param {Partial<LinkConfig> | string} config
- * @param {{ clock?: LinkClock, seed?: number, onError?: (e: unknown) => void }} [opts]
- */
-function createLinkSimulator(config, opts = {}) {
+// One direction of the link. Arrivals never go backwards (FIFO).
+interface Direction {
+  readonly bytesPerMs: number;
+  free: number;
+  last: number;
+  readonly queue: QueuedMessage[];
+  timer: LinkTimer | null;
+  bytes: number;
+  msgs: number;
+}
+
+export function createLinkSimulator(config: Partial<LinkConfig> | string, opts: LinkSimulatorOptions = {}): LinkSimulator {
   const parsed = typeof config === 'string' ? parseLinkSpec(config) : normalizeConfig(config);
   if (!parsed) throw new Error('link simulator: nothing to simulate (spec is off)');
-  const cfg = opts.seed === undefined ? parsed : { ...parsed, seed: Math.floor(opts.seed) || 1 };
+  const cfg: Required<LinkConfig> = opts.seed === undefined ? parsed : { ...parsed, seed: Math.floor(opts.seed) || 1 };
   const clock = opts.clock || realClock;
   const rand = prng(cfg.seed);
   const t0 = clock.now();
@@ -239,16 +248,13 @@ function createLinkSimulator(config, opts = {}) {
   const duration = cfg.blackoutDurationMs;
   let disposed = false;
 
-  /** @param {number} t */
-  const blackoutEnd = (t) => {
+  const blackoutEnd = (t: number): number => {
     if (!every || t - t0 < every) return -1;
     const start = t0 + Math.floor((t - t0) / every) * every;
     return t < start + duration ? start + duration : -1;
   };
-  /** @param {number} t */
-  const nextBlackout = (t) => t0 + (Math.floor(Math.max(0, t - t0) / every) + 1) * every;
-  /** @param {number} start @param {number} need */
-  const sendEnd = (start, need) => {
+  const nextBlackout = (t: number): number => t0 + (Math.floor(Math.max(0, t - t0) / every) + 1) * every;
+  const sendEnd = (start: number, need: number): number => {
     if (!every || need <= 0) return start + need;
     let t = start;
     const out = blackoutEnd(t);
@@ -262,30 +268,30 @@ function createLinkSimulator(config, opts = {}) {
     return nextBlackout(t) + duration + skipped * every + (left - skipped * open);
   };
 
-  /** @param {number} mbps @returns {Dir} */
-  const dir = (mbps) => ({ bytesPerMs: mbps * 125, free: 0, last: 0, queue: [], timer: null, bytes: 0, msgs: 0 });
+  const dir = (mbps: number): Direction => ({ bytesPerMs: mbps * 125, free: 0, last: 0, queue: [], timer: null, bytes: 0, msgs: 0 });
   const down = dir(cfg.downMbps);
   const up = dir(cfg.upMbps);
 
-  /** @param {Dir} d */
-  const arm = (d) => {
-    if (d.timer !== null || !d.queue.length || disposed) return;
-    schedule(d, d.queue[0].at - clock.now());
+  const arm = (d: Direction): void => {
+    const first = d.queue[0];
+    if (d.timer !== null || !first || disposed) return;
+    schedule(d, first.at - clock.now());
   };
 
-  /** @param {Dir} d @param {number} ms */
-  const schedule = (d, ms) => { d.timer = clock.setTimeout(() => tick(d), Math.max(0, Math.ceil(ms))); };
+  const schedule = (d: Direction, ms: number): void => {
+    // eslint-disable-next-line vpe/no-unscoped-lifecycle -- the injected clock's timer: dispose() and cancel() clear it
+    d.timer = clock.setTimeout(() => tick(d), Math.max(0, Math.ceil(ms)));
+  };
 
-  /** @param {Dir} d */
-  const tick = (d) => {
+  const tick = (d: Direction): void => {
     d.timer = null;
     if (disposed) return;
     const now = clock.now();
     // Late, and inside a blackout (a timer can overshoot): nothing arrives until the link is back.
     const end = blackoutEnd(now);
     if (end >= 0) { schedule(d, end - now); return; }
-    while (d.queue.length && d.queue[0].at <= now && !disposed) {
-      const item = /** @type {NonNullable<typeof d.queue[0]>} */ (d.queue.shift());
+    for (let item = d.queue[0]; item && item.at <= now && !disposed; item = d.queue[0]) {
+      d.queue.shift();
       const deliver = item.deliver;
       item.deliver = null;
       if (!deliver) continue;
@@ -294,11 +300,7 @@ function createLinkSimulator(config, opts = {}) {
     arm(d);
   };
 
-  /**
-   * @param {Dir} d @param {unknown} msg @param {() => void} deliver
-   * @returns {LinkSend | null}
-   */
-  const send = (d, msg, deliver) => {
+  const send = (d: Direction, msg: unknown, deliver: () => void): LinkSend | null => {
     if (disposed) return null;
     const bytes = estimateMessageBytes(msg);
     const now = clock.now();
@@ -312,12 +314,11 @@ function createLinkSimulator(config, opts = {}) {
     d.last = at;
     d.bytes += bytes;
     d.msgs++;
-    /** @type {{ at: number, deliver: (() => void) | null }} */
-    const item = { at, deliver };
+    const item: QueuedMessage = { at, deliver };
     d.queue.push(item);
     arm(d);
     // Cancelling frees the callback (and what it captured) at once, and the timer when it was waiting for this message.
-    const cancel = () => {
+    const cancel = (): void => {
       item.deliver = null;
       const i = d.queue.indexOf(item);
       if (i < 0) return;
@@ -327,9 +328,9 @@ function createLinkSimulator(config, opts = {}) {
     return { at, bytes, cancel };
   };
 
-  const channels = new Set();
+  const channels = new Set<LinkChannel>();
 
-  const dispose = () => {
+  const dispose = (): void => {
     disposed = true;
     for (const d of [down, up]) {
       if (d.timer !== null) clock.clearTimeout(d.timer);
@@ -340,62 +341,54 @@ function createLinkSimulator(config, opts = {}) {
     for (const channel of [...channels]) channel.dispose();
   };
 
-  /** @param {Dir} d */
-  const pending = (d) => d.queue.length;
+  const wrapChannel = (id: string): LinkChannel => {
+    const mine = new Set<LinkSend>();
+    let closed = disposed;
+    const via = (d: Direction): LinkSendFn => (msg, deliver) => {
+      if (closed) return null;
+      let handle: LinkSend | undefined;
+      const h = send(d, msg, () => { if (handle) mine.delete(handle); deliver(); });
+      if (!h) return null;
+      // A cancelled send leaves the set (and frees its callback) at once, not when its deadline would have come.
+      const own: LinkSend = { at: h.at, bytes: h.bytes, cancel: () => { mine.delete(own); h.cancel(); } };
+      handle = own;
+      mine.add(own);
+      return own;
+    };
+    const channel: LinkChannel = {
+      id,
+      sendDown: via(down),
+      sendUp: via(up),
+      pending: () => mine.size,
+      dispose: () => { closed = true; channels.delete(channel); for (const h of [...mine]) h.cancel(); },
+    };
+    if (!closed) channels.add(channel);
+    return channel;
+  };
 
   return {
     config: cfg,
-    sendDown: (/** @type {unknown} */ msg, /** @type {() => void} */ deliver) => send(down, msg, deliver),
-    sendUp: (/** @type {unknown} */ msg, /** @type {() => void} */ deliver) => send(up, msg, deliver),
-    wrapChannel: (/** @type {string} */ id) => {
-      /** @type {Set<LinkSend>} */
-      const mine = new Set();
-      let closed = disposed;
-      /** @param {Dir} d */
-      const via = (d) => (/** @type {unknown} */ msg, /** @type {() => void} */ deliver) => {
-        if (closed) return null;
-        /** @type {LinkSend} */
-        let handle;
-        const h = send(d, msg, () => { mine.delete(handle); deliver(); });
-        if (!h) return null;
-        // A cancelled send leaves the set (and frees its callback) at once, not when its deadline would have come.
-        handle = { at: h.at, bytes: h.bytes, cancel: () => { mine.delete(handle); h.cancel(); } };
-        mine.add(handle);
-        return handle;
-      };
-      const channel = {
-        id,
-        sendDown: via(down),
-        sendUp: via(up),
-        pending: () => mine.size,
-        dispose: () => { closed = true; channels.delete(channel); for (const h of [...mine]) h.cancel(); },
-      };
-      if (!closed) channels.add(channel);
-      return channel;
-    },
-    /** @returns {LinkStats} */
+    sendDown: (msg, deliver) => send(down, msg, deliver),
+    sendUp: (msg, deliver) => send(up, msg, deliver),
+    wrapChannel,
     stats: () => ({
       downBytes: down.bytes, upBytes: up.bytes, downMsgs: down.msgs, upMsgs: up.msgs,
-      downPending: pending(down), upPending: pending(up), inBlackout: blackoutEnd(clock.now()) >= 0,
+      downPending: down.queue.length, upPending: up.queue.length, inBlackout: blackoutEnd(clock.now()) >= 0,
     }),
     dispose,
   };
 }
 
-/** @param {Required<LinkConfig>} c */
-function describeLink(c) {
+function describeLink(c: Required<LinkConfig>): string {
   const rate = c.downMbps === c.upMbps ? `${c.downMbps} Mb/s` : `${c.downMbps} down / ${c.upMbps} up Mb/s`;
   const dark = c.blackoutEveryMs ? `, ${c.blackoutDurationMs} ms blackout every ${c.blackoutEveryMs} ms` : '';
   return `${c.label}: ${rate}, ${c.rttMs} ms RTT, ${c.jitterMs} ms jitter${dark}, seed ${c.seed}`;
 }
 
+export type LinkEnv = Readonly<Record<string, string | undefined>>;
+
 // A bad spec logs why and simulates nothing: a typo must never silently change the window.
-/**
- * @param {Record<string, string | undefined>} env
- * @param {(msg: string) => void} [log]
- * @param {Parameters<typeof createLinkSimulator>[1]} [opts]
- */
-function linkSimulatorFromEnv(env, log, opts) {
+export function linkSimulatorFromEnv(env: LinkEnv, log?: (msg: string) => void, opts?: LinkSimulatorOptions): LinkSimulator | null {
   const spec = env.VPE_SIMULATE_LINK;
   if (spec === undefined) return null;
   try {
@@ -405,31 +398,20 @@ function linkSimulatorFromEnv(env, log, opts) {
     if (log) log(`[link-sim] active: ${describeLink(sim.config)}`);
     return sim;
   } catch (e) {
-    if (log) log(`[link-sim] ignored VPE_SIMULATE_LINK: ${e instanceof Error ? e.message : e}`);
+    if (log) log(`[link-sim] ignored VPE_SIMULATE_LINK: ${e instanceof Error ? e.message : String(e)}`);
     return null;
   }
 }
-// checkJs: end
+
+function linkSpecActive(spec: string | undefined): boolean {
+  if (spec === undefined) return false;
+  try { return parseLinkSpec(spec) !== null; } catch { return false; }
+}
 
 // Only for what a window can do; real remote paths and URIs must keep using vscode.env.remoteName.
-/**
- * @param {{ env: { remoteName?: string } }} vscode
- * @param {Record<string, string | undefined>} [env]
- * @returns {string | undefined}
- */
-function effectiveRemoteName(vscode, env = process.env) {
+export function effectiveRemoteName(vscode: { readonly env: { readonly remoteName?: string | undefined } }, env: LinkEnv = process.env): string | undefined {
   const forced = (env.VPE_SIMULATE_REMOTE || '').trim();
   if (forced && forced.toLowerCase() !== 'off') return forced;
   if (!forced && linkSpecActive(env.VPE_SIMULATE_LINK)) return 'ssh-remote';
   return vscode.env.remoteName;
 }
-
-/** @param {string | undefined} spec */
-function linkSpecActive(spec) {
-  if (spec === undefined) return false;
-  try { return parseLinkSpec(spec) !== null; } catch { return false; }
-}
-
-module.exports = {
-  LINK_PRESETS, parseLinkSpec, estimateMessageBytes, createLinkSimulator, linkSimulatorFromEnv, effectiveRemoteName,
-};

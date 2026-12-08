@@ -1,5 +1,5 @@
 import { Buffer } from 'node:buffer';
-import { OggOpus } from '../remoteopus';
+import { OggOpus } from './remoteopus';
 
 export const AUDIO_RATE = 48000;
 const AUD = Buffer.from([0, 0, 1, 9]); // access unit delimiter (h264_metadata=aud=insert)

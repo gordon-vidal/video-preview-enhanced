@@ -6,14 +6,11 @@ src/extension.js
 src/ffmpeg.js
 src/folder-rail.js
 src/hardware.js
-src/link-sim.js
 src/localff.js
 src/native.js
 src/probe.js
 src/remoteff.js
-src/remoteopus.js
 src/remotestream.js
-src/settings.js
 src/setup.js
 src/stream.js
 src/thumbhost.js
