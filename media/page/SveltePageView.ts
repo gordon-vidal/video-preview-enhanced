@@ -1,24 +1,25 @@
 import { effect, signal, type ReadonlySignal } from '@preact/signals-core';
 import type { CommitKind, TabIntent } from '../playback/index';
-import type { PageEvent, SharedPlaybackPrefs, TileMessage } from '../session/contracts';
+import type { FolderCarry, PageEvent, SavedPage, SharedPlaybackPrefs, StoredValue, TileMessage } from '../session/contracts';
 import type { FolderRail } from '../session/FolderRail';
 import type { AudioTrackSource, MediaFacts } from '../session/HostPorts';
-import type { LegacyFrameExport, LegacyViewPorts } from '../session/LegacyViewPorts';
+import type { PlayerViewPorts } from '../session/PlayerViewPorts';
 import type { IPageNotices, SlowNoticeRequest } from '../session/NoticeCenter';
 import type { PageSession } from '../session/PageSession';
 import type { SubtitleSession } from '../session/subtitles/SubtitleSession';
 import type { SubtitleSettings } from '../session/subtitles/SubtitleSettings';
 import type { VsCodePagePlatform } from '../session/VsCodePagePlatform';
 import type { DesktopInputAdapter, DesktopShortcut } from '../ui/DesktopInputAdapter';
-import type { FrameCapture } from '../ui/FrameCapture';
-import type { InspectionTools } from '../ui/InspectionTools';
+import type { CaptureEngine, FrameCapture, Picture } from '../ui/FrameCapture';
+import type { InspectionEngine, InspectionTools, InspectionWidgets } from '../ui/InspectionTools';
 import type { basicFacts, clampRate, NavSize, speedText } from '../ui/playerText';
 import type { createSubtitleOverlay } from '../ui/SubtitleOverlay';
 import type { SubtitleView } from '../ui/SubtitleView';
 import type {
-  AbLoop, EndInfo, OverlayPart, PageViewApi, PageConfig, PageEngine, PagePort, Playback, Session, SubtitleParts, ViewParts,
+  AbLoop, EndInfo, OverlayPart, PageViewApi, PageConfig, PageEngine, PagePort, Playback, Session, ViewParts,
   TimeApi, VisibilityApi, WorkspaceState,
 } from './types';
+import type { PageToHost } from '../wire/pageToHost';
 import type { SeekJumps, StepSizeValue, SvelteLifecycleError, SvelteSources } from './SvelteShell';
 import { WorkspaceBridge } from './WorkspaceBridge';
 import { TILE_KEYS, WorkspaceModel } from './WorkspaceModel';
@@ -54,7 +55,7 @@ export interface SveltePageViewDeps {
   readonly time: TimeApi | null;
   readonly initial: WorkspaceState;
   readonly audio: AudioTrackSource | null;
-  readonly inspectWidgets: { readonly scopes: unknown; readonly inspector: unknown; readonly xray: unknown };
+  readonly inspectWidgets: InspectionWidgets;
   /** Keys a Svelte overlay owns: the hotkeys leave them alone. */
   readonly ownsKey: (event: KeyboardEvent) => boolean;
   readonly signal: AbortSignal;
@@ -70,10 +71,18 @@ export interface SveltePageViewDeps {
 const stepSizeOf = (v: unknown): StepSizeValue | null =>
   v === 'frame' || v === 'frames5' || v === 1 || v === 5 || v === 10 ? v : null;
 
+/** A setting's scalar as it may be saved; anything else is no choice. */
+const storedScalar = (v: unknown): StoredValue =>
+  (v === null || typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? v : null);
+
 const DEFAULT_JUMPS: Jumps = { arrow: 5, shift: 1, ctrl: 'frame', wheel: 'frame', wheelShift: 1 };
 const INSPECT_KEYS = new Set(['w', 'W', 'x', 'X', 'I', '{', '}', 'PageUp', 'PageDown']);
 const PICTURE_MODES = ['fit', 'fill', 'stretch', 'actual'] as const;
 const ZOOM_STEP = 1.25;
+/** media/player-engine-adapter.js snapshot(): PNG bytes in `{ data }`, the bytes themselves, or a promise of either. */
+type Still = Picture | { readonly data: Picture } | null;
+const pictureOf = (s: Still): Picture | null => (s && 'data' in s ? s.data : s);
+
 const copyInfoText = (d: MediaFacts): string => [d.title, d.sub, ...d.rows.map(([k, v]) => `${k}: ${v}`)].join('\n');
 
 /** The host's own error actions, which it sends as a bare id (src/unified-sources.js). */
@@ -112,9 +121,9 @@ export class SveltePageView implements PageViewApi {
   private readonly subsView: SubtitleView;
   private readonly insp: InspectionTools;
   private readonly frames: FrameCapture;
-  private readonly transcode: InstanceType<Session['LegacyTranscode']>;
+  private readonly transcode: InstanceType<Session['LiveTranscode']>;
   private readonly prefs: {
-    autoplay: boolean; timeMode: number; stepSize: unknown; subSize: number; subBg: string;
+    autoplay: boolean; timeMode: number; stepSize: SharedPlaybackPrefs['stepSize']; subSize: number; subBg: string;
     transcodeMode: string; transcodeMaxBitrate: number; transcodeRes: number;
   };
   private readonly jumps: Jumps = { ...DEFAULT_JUMPS };
@@ -128,7 +137,7 @@ export class SveltePageView implements PageViewApi {
   private readonly ctrlJump: ReturnType<typeof signal<NavSize>>;
   private goto: { open(): void; close(): void; isOpen(): boolean; dispose(): void } | null = null;
   private hoveredTile: string | null = null;
-  private ports: LegacyViewPorts | null = null;
+  private ports: PlayerViewPorts | null = null;
   private infoSel = 0;
   private lastSeedId: string | null = null;
   private noticeKey = '';
@@ -136,13 +145,13 @@ export class SveltePageView implements PageViewApi {
 
   constructor(private readonly d: SveltePageViewDeps) {
     const { doc, platform, session, sessionApi: Sess, ui: UI, cfg } = d;
-    const saved = platform.state.load() as { [k: string]: unknown };
+    const saved = platform.state.load();
     const shared = Sess.sharedPrefsOf(saved);
     const init = (cfg.prefs || {}) as { [k: string]: unknown };
     const num = (v: unknown, dflt: number): number => (Number.isFinite(Number(v)) ? Number(v) : dflt);
     this.prefs = {
       autoplay: init['autoplay'] !== false, timeMode: shared.timeMode ?? num(init['timeMode'], 0),
-      stepSize: shared.stepSize !== undefined ? shared.stepSize : init['stepSize'] ?? null,
+      stepSize: shared.stepSize !== undefined ? shared.stepSize : storedScalar(init['stepSize']),
       subSize: num(init['subSize'] ?? shared.subSize, 100), subBg: String(init['subBg'] ?? shared.subBg ?? 'outline'),
       transcodeMode: String(init['transcodeMode'] ?? 'auto'), transcodeMaxBitrate: num(init['transcodeMaxBitrate'], 0),
       transcodeRes: num(init['transcodeRes'], 0),
@@ -157,16 +166,13 @@ export class SveltePageView implements PageViewApi {
     const keptOnEnd = saved['onEnd'];
     const onEnd = keptOnEnd === 'off' || keptOnEnd === 'loop' || keptOnEnd === 'next' ? keptOnEnd : typeof init['onEnd'] === 'string' ? init['onEnd'] : 'off';
 
-    this.notices = session.notices.open({ dismissals: saved['dismissals'] as never, onDismiss: () => this.persist() });
+    this.notices = session.notices.open({ dismissals: saved['dismissals'], onDismiss: () => this.persist() });
     this.cleanups.push(() => this.notices.dispose());
 
-    this.transcode = new Sess.LegacyTranscode({
+    this.transcode = new Sess.LiveTranscode({
       prefs: this.prefs, tiles: () => this.tab().tiles, clockId: () => this.tab().clockId || null, post: (m) => this.post(m),
       changed: () => this.refreshPorts(), toast: (t) => this.toast(t),
-      transcodeInfo: (id) => {
-        const read = d.engine['transcodeInfo'];
-        return typeof read === 'function' ? read(id) as never : null;
-      },
+      transcodeInfo: (id) => d.engine.transcodeInfo?.(id) ?? null,
       clipHeight: (id) => Number((d.engine.getClip(id) || {}).height) || 0,
     });
 
@@ -188,7 +194,7 @@ export class SveltePageView implements PageViewApi {
     const folder = platform.folder;
     this.rail = folder ? new Sess.FolderRail({
       port: folder.requests, toast: (t) => this.toast(t), onEnd: () => session.transport.peek().onEnd,
-      time: () => this.tab().frame / this.bridge.fps(), config: (cfg.rail || cfg.railCfg || null) as never,
+      time: () => this.tab().frame / this.bridge.fps(), config: cfg.rail || cfg.railCfg || null,
     }) : null;
     if (folder && this.rail) {
       const rail = this.rail;
@@ -201,7 +207,7 @@ export class SveltePageView implements PageViewApi {
     this.subs = new Sess.SubtitleSession({
       settings: this.subsSettings, uiLocale: (d.win?.navigator?.language) || 'en',
       saved: savedSubs && savedSubs.clip === undefined ? { clip: saved['clipId'], delayMs: savedSubs.delayMs } : savedSubs,
-      decoders: { selectEmbedded: (clipId, id) => { this.engineCall('selectSubtitleStream', clipId, id); } },
+      decoders: { selectEmbedded: (clipId, id) => { d.engine.selectSubtitleStream?.(clipId, id); } },
       feedback: { toast: (t) => this.toast(t), log: () => {} },
     });
     this.cleanups.push(() => this.subs.dispose());
@@ -210,7 +216,7 @@ export class SveltePageView implements PageViewApi {
     if (layer) this.cleanups.push(() => layer.dispose());
     this.subsView = new UI.SubtitleView({
       subs: this.subs, layer, signal: d.signal,
-      engine: { subtitleFrame: this.engineFn('subtitleFrame'), subtitlePicture: this.engineFn('subtitlePicture') },
+      engine: { subtitleFrame: d.engine.subtitleFrame ?? null, subtitlePicture: d.engine.subtitlePicture ?? null },
       shot: () => {
         const t = this.tab();
         return t.tiles.length === 1 && t.tiles[0] ? { clipId: t.tiles[0], seconds: t.frame / this.bridge.fps() } : null;
@@ -233,13 +239,14 @@ export class SveltePageView implements PageViewApi {
     }));
     this.parts = {
       overlay: this.errorOverlay,
-      subs: this.subs as unknown as SubtitleParts, subsView: { render: () => this.renderSubs() },
+      subs: this.subs, subsView: { render: () => this.renderSubs() },
     };
 
-    const toolEngine = { statsText: this.engineFn('statsText'), packetIndex: this.engineFn('packetIndex'),
-      indexKeys: this.engineFn('indexKeys'), chapters: this.engineFn('chapters'), pixelAt: this.engineFn('pixelAt') };
+    const e = d.engine;
+    const toolEngine: InspectionEngine = { statsText: e.statsText, packetIndex: e.packetIndex ?? null,
+      indexKeys: this.engineMember('indexKeys'), chapters: e.chapters ?? null, pixelAt: e.pixelAt ?? null };
     this.insp = new UI.InspectionTools({
-      engine: toolEngine as never, widgets: d.inspectWidgets as never, statsEl: doc.createElement('pre'),
+      engine: toolEngine, widgets: d.inspectWidgets, statsEl: doc.createElement('pre'),
       statsSink: { set: (text) => this.ports?.inspection.set(text), hide: () => this.ports?.inspection.hide() },
       signal: d.signal, activeClip: () => this.tab().tiles[0] ?? null, time: () => this.tab().frame / this.bridge.fps(),
       toast: (t) => this.toast(t), seek: (sec) => this.seek(Math.round(sec * this.bridge.fps())),
@@ -249,15 +256,10 @@ export class SveltePageView implements PageViewApi {
     });
 
     const snapshot = typeof d.engine.snapshot === 'function';
+    const captureEngine: CaptureEngine = { showFrame: (id, k, opts) => this.showFrame(id, k, opts),
+      snapshot: snapshot ? (id) => Promise.resolve<Still>(d.engine.snapshot(id, d.shownFrame(id))).then(pictureOf) : null };
     this.frames = new UI.FrameCapture({
-      engine: {
-        snapshot: snapshot ? (id: string) => {
-          const bytes = (s: unknown): unknown => (s && typeof s === 'object' && 'data' in s ? (s as { data: unknown }).data : s);
-          const s: unknown = d.engine.snapshot(id, d.shownFrame(id));
-          return s && typeof (s as Promise<unknown>).then === 'function' ? (s as Promise<unknown>).then(bytes) : bytes(s);
-        } : null,
-        showFrame: (id: string, k: number, opts?: { signal?: AbortSignal }) => this.showFrame(id, k, opts),
-      } as never,
+      engine: captureEngine,
       files: platform.files, clipboard: platform.clipboard, events: platform, signal: d.signal, timers: (d.win || globalThis) as Window,
       context: (clipId) => {
         const t = this.tab();
@@ -269,8 +271,8 @@ export class SveltePageView implements PageViewApi {
       },
       tiles: () => this.tab().tiles, toast: (t, ms) => this.toast(t, ms), pause: () => this.setPlaying(false),
       beforeSnapshot: () => this.exactTool(), log: () => {},
-      range: (kind) => (kind === 'clipRange' ? d.ab.presentationRange() : d.ab.exportRange(this.bridge.fps(), this.tab().maxFrame + 1)) as never,
-      clipRanges: () => this.bridge.clipRanges() as never,
+      range: (kind) => (kind === 'clipRange' ? d.ab.presentationRange() : d.ab.exportRange(this.bridge.fps(), this.tab().maxFrame + 1)),
+      clipRanges: () => this.bridge.clipRanges(),
       refuse: () => { this.notices.showClipRefusal(); },
     });
 
@@ -353,16 +355,16 @@ export class SveltePageView implements PageViewApi {
     if (!this.ports) {
       const { d } = this;
       const files = d.platform.files;
-      this.ports = new d.sessionApi.LegacyViewPorts({
+      this.ports = new d.sessionApi.PlayerViewPorts({
         transcode: this.transcode, tileKeys: TILE_KEYS.split(''), act: this.actions, toast: (t) => this.toast(t),
         facts: (id) => this.facts(id), copyInfoText, post: (m) => this.post(m),
         tiles: () => this.tab().tiles, clockId: () => this.tab().clockId || null, soundId: () => this.tab().soundId || null,
         infoIndex: () => this.infoSel, selectInfo: (i) => { this.infoSel = i; },
         clipKind: (id) => (d.engine.getClip(id) || {}) as { sourceKind?: string; kind?: string },
         transcoded: (id) => !!(typeof d.engine.pictureInfo === 'function' && (d.engine.pictureInfo(id) || { transcoded: false }).transcoded),
-        quality: (id) => (d.engine.quality(id) || null) as never,
-        subtitles: () => this.subs as never, inspection: () => this.insp as never,
-        frameExport: () => this.frames as unknown as LegacyFrameExport, canSnapshot: () => typeof d.engine.snapshot === 'function',
+        quality: (id) => d.engine.quality(id),
+        subtitles: () => this.subs, inspection: () => this.insp,
+        frameExport: () => this.frames, canSnapshot: () => typeof d.engine.snapshot === 'function',
         saveShownFrame: (id) => files.saveShownFrame(id),
       }, lend.audio ?? d.audio);
     }
@@ -384,7 +386,7 @@ export class SveltePageView implements PageViewApi {
     if (this.disposed) return;
     this.disposed = true;
     // The waiting save first: the page's owner disposes its platform after this view.
-    try { this.d.platform.state.saveNow(this.snapshotState() as never); } catch {}
+    try { this.d.platform.state.saveNow(this.snapshotState()); } catch {}
     const errors: unknown[] = [];
     try { this.ports?.dispose(); } catch (e) { errors.push(e); }
     for (const c of this.cleanups.splice(0).reverse()) { try { c(); } catch (e) { errors.push(e); } }
@@ -454,7 +456,7 @@ export class SveltePageView implements PageViewApi {
     this.cleanups.push(() => ro.disconnect());
   }
 
-  /** The theater state as body.maxi (player.css, the probes): the page's own mark of it, as the legacy chrome kept. */
+  /** The theater state as body.maxi (player.css, the probes): the page's own mark of it. */
   private mirrorFullscreen(): void {
     const { body } = this.d.doc;
     const stop = effect(() => { body.classList.toggle('maxi', this.d.session.chrome.value.fullscreen); });
@@ -504,20 +506,16 @@ export class SveltePageView implements PageViewApi {
     return `${m}:${(t % 60).toFixed(2).padStart(5, '0')}`;
   }
 
-  private post(m: Record<string, unknown>): void { if (!this.disposed) this.d.host.post(m as never); }
+  private post(m: PageToHost): void { if (!this.disposed) this.d.host.post(m); }
 
   private toast(text: string, ms?: number): void {
     if (!this.disposed && text) this.d.session.execute({ type: 'showToast', text: String(text), ...(ms ? { ms } : {}) });
   }
 
-  private engineFn(name: string): ((...a: unknown[]) => never) | null {
+  /** A page engine member EngineAdapter does not declare (the page's own additions), called unbound. */
+  private engineMember(name: string): ((...a: unknown[]) => unknown) | null {
     const fn: unknown = this.d.engine[name];
-    return typeof fn === 'function' ? (...a: unknown[]) => (fn as (...x: unknown[]) => never)(...a) : null;
-  }
-
-  private engineCall(name: string, ...args: unknown[]): unknown {
-    const fn = this.engineFn(name);
-    return fn ? fn(...args) : undefined;
+    return typeof fn === 'function' ? (...a: unknown[]) => (fn as (...x: unknown[]) => unknown)(...a) : null;
   }
 
   private facts(id: string): MediaFacts {
@@ -537,19 +535,19 @@ export class SveltePageView implements PageViewApi {
     const T = this.d.session.transport.peek();
     return {
       volume: T.volume, rate: T.rate, muted: T.muted, timeMode: this.prefs.timeMode as 0 | 1 | 2,
-      stepSize: this.prefs.stepSize as never, subSize: this.prefs.subSize, subBg: this.prefs.subBg as 'outline' | 'box',
+      stepSize: this.prefs.stepSize, subSize: this.prefs.subSize, subBg: this.prefs.subBg as 'outline' | 'box',
     };
   }
 
-  private snapshotState(): { [k: string]: unknown } {
+  private snapshotState(): SavedPage {
     const t = this.tab();
     return {
-      ...this.d.platform.state.load(), ...this.playbackPrefs(), clipId: this.bridge.clockOf(t), time: t.frame / this.bridge.fps(),
+      ...this.d.platform.state.load(), ...this.playbackPrefs(), clipId: this.bridge.clockOf(t) ?? null, time: t.frame / this.bridge.fps(),
       dismissals: this.notices.getDismissals(), subs: this.subs.saved(), onEnd: this.d.session.transport.peek().onEnd,
     };
   }
 
-  private persist(): void { if (!this.disposed) this.d.platform.state.saveSoon(this.snapshotState() as never); }
+  private persist(): void { if (!this.disposed) this.d.platform.state.saveSoon(this.snapshotState()); }
 
 
   /** Every landing: the page's per-change work, the ports, prefs and the save. */
@@ -594,7 +592,7 @@ export class SveltePageView implements PageViewApi {
     const own = engine['exactFrames'];
     if (tool && typeof own === 'function' && own(id, tool)) return;
     const info = engine.pictureInfo(id);
-    if (info) this.notices.maybeShowReducedRes(info as never);
+    if (info) this.notices.maybeShowReducedRes(info);
   }
 
   /** A new single clip, once its decoder showed a picture: the inspection reads it afresh and the folder hears its
@@ -650,9 +648,9 @@ export class SveltePageView implements PageViewApi {
     this.ctrlJump.value = this.jumps.ctrl;
   }
 
-  private adoptFolder(carry: { readonly onEnd: string | null; readonly rail: unknown } | null, fromAutoNext: boolean): void {
-    if (carry && carry.onEnd) this.bridge.run([{ type: 'setOnEnd', mode: carry.onEnd as never }], { kind: 'prefs' });
-    if (this.rail && carry && carry.rail) this.rail.adopt(carry.rail as never);
+  private adoptFolder(carry: FolderCarry | null, fromAutoNext: boolean): void {
+    if (carry && carry.onEnd) this.bridge.run([{ type: 'setOnEnd', mode: carry.onEnd }], { kind: 'prefs' });
+    if (this.rail && carry && carry.rail) this.rail.adopt(carry.rail);
     if (fromAutoNext) this.bridge.run([{ type: 'seekFrame', frame: 0 }, { type: 'play' }]);
   }
 
@@ -669,7 +667,7 @@ export class SveltePageView implements PageViewApi {
         if (p.volume !== undefined) prefs.volume = p.volume;
         if (p.rate !== undefined) prefs.rate = this.d.ui.clampRate(p.rate);
         this.bridge.inSession(() => this.d.session.handleHostEvent({ type: 'prefs', prefs }), { kind: 'prefs' });
-        if (p.subSize !== undefined || p.subBg !== undefined) this.subsSettings.applyShared({ sizePct: p.subSize, background: p.subBg } as never);
+        if (p.subSize !== undefined || p.subBg !== undefined) this.subsSettings.applyShared({ sizePct: p.subSize, background: p.subBg });
         return;
       }
       case 'livePrefs': {
@@ -690,7 +688,7 @@ export class SveltePageView implements PageViewApi {
       case 'visibility': this.vis?.setVisible(e.visible, e.active); return;
       case 'fullscreenConfirm': this.confirmFullscreen(e.pending); return;
       case 'noticeDismissed': this.notices.markDismissed(e.kind); this.notices.hide(e.kind); this.persist(); return;
-      case 'openError': this.parts.overlay?.showError({ message: e.message, hint: e.hint, ...(e.action ? { action: e.action } : {}) } as never); return;
+      case 'openError': this.parts.overlay?.showError({ message: e.message, hint: e.hint, action: e.action }); return;
       case 'subtitleFiles': this.subs.addFiles(e); return;
       case 'openStatus': case 'abQuery': case 'exportGrab': case 'frameCache': case 'goto': case 'hidden': case 'pageHide': return;
     }
@@ -713,12 +711,12 @@ export class SveltePageView implements PageViewApi {
   }
 
   /** Waits for the frame the decoder really presented: VFR or gapped video can land on a neighbour. */
-  private showFrame(id: string, k: number, opts?: { signal?: AbortSignal }): unknown {
+  private showFrame(id: string, k: number, opts?: { readonly signal?: AbortSignal }): number | Promise<number | null> {
     const { engine } = this.d;
     if (typeof engine.showFrame !== 'function') { this.seek(k, { pause: true }); return this.d.shownFrame(id); }
     this.setPlaying(false);
     const signal = opts?.signal;
-    return Promise.resolve(engine.showFrame(id, k, signal ? { signal } as never : undefined)).then((f: unknown) => {
+    return Promise.resolve(engine.showFrame(id, k, signal ? { signal } : undefined)).then((f) => {
       if (typeof f !== 'number' || !Number.isFinite(f)) return null;
       const t = this.tab();
       if (!this.disposed && !signal?.aborted && t.tiles.includes(id)) {
@@ -784,7 +782,7 @@ export class SveltePageView implements PageViewApi {
     },
     cyclePicture: (): void => {
       const t = this.tab();
-      const next = t.zoom !== 1 ? 'fit' : PICTURE_MODES[(PICTURE_MODES.indexOf(t.picMode as never) + 1) % PICTURE_MODES.length] || 'fit';
+      const next = t.zoom !== 1 ? 'fit' : PICTURE_MODES[(PICTURE_MODES.findIndex((m) => m === t.picMode) + 1) % PICTURE_MODES.length] || 'fit';
       this.bridge.run([{ type: 'setPicture', mode: next }]);
     },
     plus: (): void => this.zoomOrNudge(1),

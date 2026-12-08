@@ -61,7 +61,8 @@ export interface SlowNoticeRequest {
 }
 
 export interface NoticeMount {
-  readonly dismissals?: NoticeDismissals | null;
+  /** The saved dismissals as stored: read leniently, so any value is fine. */
+  readonly dismissals?: unknown;
   readonly onDismiss: (kind: string, dismissals: NoticeDismissals) => void;
 }
 

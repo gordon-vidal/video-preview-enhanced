@@ -82,10 +82,10 @@ export { BrowserImageClipboard } from './BrowserImageClipboard';
 export type { ClipboardWindow } from './BrowserImageClipboard';
 export { Lifetime, DROPPED } from './lifetime';
 export type { Cancel, Guarded, ILifetime, LifetimeScheduler, LifetimeSignal, ListenOptions, ListenTarget } from './lifetime';
-export { LegacyTranscode, LegacyViewPorts, inspectToolRows } from './LegacyViewPorts';
+export { LiveTranscode, PlayerViewPorts, inspectToolRows } from './PlayerViewPorts';
 export type {
-  InspectToolRow, LegacyFrameExport, LegacyInspectionTools, LegacyPortSources, LegacyTranscodeDeps, LegacyTranscodePrefs, LegacyTranscodeView, LegacyViewAccess,
+  InspectToolRow, FrameExportApi, InspectionToolsApi, PlayerPortSources, LiveTranscodeDeps, LiveTranscodePrefs, LiveTranscodeView, PlayerViewAccess,
   LiveTranscodeInfo,
-} from './LegacyViewPorts';
+} from './PlayerViewPorts';
 export { applyTileMessage, movesTo } from './TileMessagePolicy';
 export type { TileStateApi } from './TileMessagePolicy';

@@ -22,13 +22,13 @@ export interface ISubtitleFeedback {
   log(text: string): void;
 }
 
-export interface SavedSubtitleState {
+export type SavedSubtitleState = {
   readonly clip: string | null;
   /** null: nothing decided (the automatic choice runs). */
   readonly sel: TrackKey | null;
   readonly lastOn: TrackKey | null;
   readonly delayMs: number;
-}
+};
 
 export interface SubtitleViewModel {
   readonly tracks: readonly SubtitleTrackView[];

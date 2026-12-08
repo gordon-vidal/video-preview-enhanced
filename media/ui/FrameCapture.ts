@@ -28,7 +28,7 @@ export interface FrameContext {
   readonly compare?: boolean;
 }
 
-type Picture = Uint8Array | ArrayBuffer | { arrayBuffer(): Promise<ArrayBuffer> };
+export type Picture = Uint8Array | ArrayBuffer | { arrayBuffer(): Promise<ArrayBuffer> };
 
 /** The decoder's still and exact-frame hooks: null when this page's decoders have none. */
 export interface CaptureEngine {

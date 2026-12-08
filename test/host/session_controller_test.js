@@ -1264,7 +1264,7 @@ test('the bundle exposes the session facade, VS Code adapters and subtitle APIs'
     'NoticeCenter', 'NOTICE_PRIORITY', 'shouldSuppressToast', 'slowNotice', 'reducedResNotice', 'clipRefusalNotice',
     'captureAbMark', 'compareClipRanges', 'BrowserImageClipboard',
     'languageBadge', 'PolledValue', 'TranscodePort', 'TrackPort', 'ToolListPort', 'QuickActionListPort',
-    'InspectionStatePort', 'MediaInfoPort', 'QualityPort', 'SourcePort', 'LegacyTranscode', 'LegacyViewPorts', 'inspectToolRows',
+    'InspectionStatePort', 'MediaInfoPort', 'QualityPort', 'SourcePort', 'LiveTranscode', 'PlayerViewPorts', 'inspectToolRows',
   ].sort());
   assert.ok(Object.isFrozen(Session.RATE_PRESETS));
   assert.ok(Object.isFrozen(Session.VSCODE_DESKTOP));

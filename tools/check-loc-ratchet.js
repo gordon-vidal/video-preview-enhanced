@@ -6,10 +6,21 @@ const path = require('node:path');
 const ROOT = path.join(__dirname, '..');
 const CEILING_FILE = path.join(__dirname, 'loc-ratchet.json');
 
-/** @param {string} text @returns {number} non-blank, non-comment lines (lines holding at least one token) */
-function countCodeLines(text) {
+/**
+ * @param {string} text @param {string} [file] picks the grammar: .ts, .svelte, else JS
+ * @returns {number} non-blank, non-comment lines (lines holding at least one token)
+ */
+function countCodeLines(text, file = 'legacy.js') {
+  if (file.endsWith('.svelte')) return countSvelteLines(text);
+  return countScriptLines(text, file.endsWith('.ts') ? 'ts' : 'js');
+}
+
+/** @param {string} text @param {'js' | 'ts'} lang @returns {number} */
+function countScriptLines(text, lang) {
   const ts = require('typescript');
-  const source = ts.createSourceFile('legacy.js', text, ts.ScriptTarget.Latest, false, ts.ScriptKind.JS);
+  const source = lang === 'ts'
+    ? ts.createSourceFile('ratchet.ts', text, ts.ScriptTarget.Latest, false, ts.ScriptKind.TS)
+    : ts.createSourceFile('ratchet.js', text, ts.ScriptTarget.Latest, false, ts.ScriptKind.JS);
   const lines = new Set();
   const visit = (node) => {
     if (node.kind >= ts.SyntaxKind.FirstJSDocNode && node.kind <= ts.SyntaxKind.LastJSDocNode) return;
@@ -27,10 +38,30 @@ function countCodeLines(text) {
   return lines.size;
 }
 
+/**
+ * A Svelte component: its <script> blocks as TypeScript, the markup and styles as every non-blank line outside comments.
+ * @param {string} text @returns {number}
+ */
+function countSvelteLines(text) {
+  let count = 0;
+  const rest = text.replace(/<script\b[^>]*>([\s\S]*?)<\/script>/g, (_all, body) => {
+    count += countScriptLines(body, 'ts');
+    return '';
+  });
+  const blank = (c) => c.replace(/[^\n]/g, '');
+  const bare = rest.replace(/<!--[\s\S]*?-->/g, blank).replace(/\/\*[\s\S]*?\*\//g, blank);
+  return count + bare.split('\n').filter((line) => line.trim()).length;
+}
+
 /** @param {string} root @param {string[]} files @returns {Record<string, number>} */
 function measure(root, files) {
-  return Object.fromEntries(files.map((file) => [file, countCodeLines(fs.readFileSync(path.join(root, file), 'utf8'))]));
+  return Object.fromEntries(files.map((file) => [file, countCodeLines(fs.readFileSync(path.join(root, file), 'utf8'), file)]));
 }
+
+/** @param {string} file @returns {string} */
+const advice = (file) => (file.endsWith('.js')
+  ? 'Move new logic into strict TS modules instead of growing legacy JS.'
+  : 'Split new logic into a focused module or component instead of growing this one.');
 
 /**
  * @param {Record<string, number>} counts
@@ -41,7 +72,7 @@ function violations(counts, ceilings) {
   return Object.entries(ceilings).flatMap(([file, ceiling]) => {
     const count = counts[file];
     return count > ceiling
-      ? [`${file}: ${count} > ceiling ${ceiling} (+${count - ceiling} code LOC). Move new logic into strict TS modules instead of growing legacy JS.`]
+      ? [`${file}: ${count} > ceiling ${ceiling} (+${count - ceiling} code LOC). ${advice(file)}`]
       : [];
   });
 }

@@ -75,7 +75,7 @@ export const PAGE_TO_HOST = {
   fullscreenAnswer: message('fullscreenAnswer', { answer: drop(v.picklist(['remember', 'once', 'cancel'])) }),
   action: message('action', { id: drop(str), noticeId: drop(str) }),
   whenSlow: message('whenSlow', { value: drop(str) }),
-  transcodePref: message('transcodePref', { mode: drop(str), maxBitrateMbps: sanitized<number>() }),
+  transcodePref: message('transcodePref', { mode: drop(str), maxBitrateMbps: sanitized<number>(), resolution: sanitized<number>() }),
   transcodeResolution: message('transcodeResolution', { ...tag, height: drop(finite), pick: drop(bool) }),
   originalTile: tagged('originalTile'),
   quality: message('quality', { ...tag, pick: drop(v.union([v.literal('auto'), finite])) }),

@@ -671,7 +671,7 @@ export interface IFolderPort {
 export type RangeRequestKind = 'exportRange' | 'clipRange' | 'ffmpegRange';
 
 /** An A-B range as the host's exporters read it: frames (`fa`, `fb`, `fps`, `n`) or times (`a`, `b`, `early`, `native`). */
-export type RangeSpec = { readonly [key: string]: number | boolean };
+export type RangeSpec = { readonly [key: string]: number | boolean | null };
 
 export interface ClipRangeEntry {
   readonly clipId: ClipId;

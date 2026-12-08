@@ -26,13 +26,13 @@ export interface AbCapturedMark {
   readonly tiles: Readonly<Record<ClipId, AbTileMark | null>>;
 }
 
-export interface ClipRangeSpan {
+export type ClipRangeSpan = {
   readonly a: number;
   readonly b: number;
   readonly early: number;
   /** The times are not the file's own: an exact clip is refused for this tile. */
   readonly native?: boolean;
-}
+};
 
 export interface ClipRange {
   readonly clipId: ClipId;
