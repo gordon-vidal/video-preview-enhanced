@@ -28,14 +28,15 @@ LGPL) and an optional user-installed native ffmpeg. Works locally, in WSL and ov
 
 ```
 npm ci                                            # Node 22.15+, Git LFS, ffmpeg on PATH; also in fresh worktrees
-npm run build                                     # rebuild all 5 TS/UI bundles in parallel (--check to verify)
+npm run build                                     # rebuild all TS/UI bundles in parallel (--check to verify)
+npm run where                                     # repo orientation: what lives where, which tool to use
 npm run verify:fast                               # typecheck, bundle checks, dependency-cruiser, knip, syntax, hygiene, links
 node test/run.js unit engine                      # layers 1-2, what CI runs (CI=true before a merge)
 node test/run.js twin                             # page in headless Chromium over the real host
 node test/run.js vscode --thin --serve --grep <re>    # layer 3 on a hidden desktop, warm profile (Windows)
 ```
 
-Strategy, layers and scenario choice: [docs/TESTING.md](docs/TESTING.md) and the `run-tests` skill. Verification
+Strategy, layers and scenario choice: [docs/TESTING.md](docs/TESTING.md) and the `run-tests` skill (bugs on a file: `reproduce-decode-bug`; new format: `add-format`). Verification
 pyramid, autonomy classes, landing (`node tools/land.js`) and the rule that a human-found bug becomes a failing test
 first: [docs/FACTORY.md](docs/FACTORY.md). Before a merge: layers 1-2, the twin, plus 1-3 targeted layer-3 scenarios
 (about 5 minutes, 10 at most), each named with a reason. Never run bare `node test/host/...`, layer 4 or two VS Code
@@ -52,10 +53,10 @@ runs at once.
   `.private-context/` content in tracked files, commits, PRs or issues. Plans and notes go in `.private-context/`
   (git-ignored; read its `README.md` if present); tracked `docs/` stays evergreen.
 - **Landing work & never publish:** land through `node tools/land.js <branch>` ([docs/FACTORY.md](docs/FACTORY.md)); the
-  diff decides whether a human must approve (`policy/autonomy.json`). A PR is only for risky/large changes needing
+  diff decides whether a human must approve (`policy/autonomy.json`). Before landing an autoVisual or user-facing branch run the `evaluate` skill. A PR is only for risky/large changes needing
   Linux CI first or when asked; features, refactors and UI changes wait for maintainer approval. Never change
   `version` in `package.json` / `package-lock.json` (merging a bump publishes), tag, force-push, or publish unless
-  explicitly asked. Commit as the preconfigured identity.
+  explicitly asked (releases: `release-checklist`). Commit as the preconfigured identity.
 - **Make references viewable:** always link every file, ADR, or doc you mention as a clickable path, and quote
   short files or decisions inline when asking for sign-off.
 - **Code:** new and rewritten modules are strict TypeScript + OOP with explicit interfaces
@@ -76,12 +77,12 @@ runs at once.
 - **Anti-drift:** never hand-maintain lists of files, counts or ADRs in docs; link the folder or command. Stale
   text is a bug: delete it rather than patching on top.
 - **Diagram first:** before unscoped edits touching more than 2 files or a new UI surface, show a compact diagram
-  plus a "Reuses vs. Introduces" check (`show-me` skill).
+  plus a "Reuses vs. Introduces" check (`show-me` skill). Architecture decisions: `deep-arch`; multi-slice work: `orchestrate`.
 - **Product and UI:** `docs/PRODUCT.md` is product truth (contradictions need the maintainer). One look:
   [docs/DESIGN.md](docs/DESIGN.md) card tokens in `media/player.css`. Keep UI, session state and engine
-  separate; UI work goes through the Svelte workbench (`ui-mockup` skill). Do not restyle the player unasked.
+  separate; UI work goes through the Svelte workbench (`ui-mockup` skill). Notices, banners and modals: `ui-notices`. Do not restyle the player unasked.
 - **Docs:** `README.md` is the Marketplace page: short, measured claims only. User-visible change = docs plus a line
-  under **Unreleased** in `CHANGELOG.md`.
+  under **Unreleased** in `CHANGELOG.md` (`update-docs` skill).
 - **Licences:** MIT extension, LGPL decoder; never bundle GPL or non-free codecs ([docs/licences.md](docs/licences.md)).
   Test media must be openly licensed and credited in `test/media/LICENSES.md`.
 

@@ -1,6 +1,6 @@
 ---
 name: adr-writer
-description: Draft a concise, repo-compliant Architecture Decision Record in docs/adr/ following docs/adr/README.md. Use after an architectural choice is settled (from research, a council RFC, a spike, or maintainer discussion) so future sessions respect the decision and its trade-offs.
+description: Draft a concise Architecture Decision Record in docs/adr/ for a settled architectural choice. Atomic stage of deep-arch; use deep-arch for end-to-end decisions unless only this stage is asked.
 metadata:
   internal: true
 ---

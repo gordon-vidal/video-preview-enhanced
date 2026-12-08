@@ -241,7 +241,7 @@ const toasts = (posts) => posts.filter((m) => m.type === 'toast').map((m) => m.t
       [['nd', 'a.mp4', 'a.mp4', 1], ['nd', 'b.mp4', 'b.mp4', 7], ['nd', 'a.mp4', 'a.mp4', 2]]);
   }
 
-  { // tiles from media/player-ui.js ({ tabId, tiles, current }): a closed tile leaves the session and frees a slot.
+  { // tiles from the page UI ({ tabId, tiles, current }): a closed tile leaves the session and frees a slot.
     const { s, panel } = make({ maxVideos: 2 });
     let refreshed = 0;
     s.setRail({ refreshMembers: () => { refreshed++; } });

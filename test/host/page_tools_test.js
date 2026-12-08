@@ -653,7 +653,7 @@ test('capture: copyFrame falls back to saving when the clipboard refuses or is a
 
 test('capture: a clip replaced while its picture is taken cancels the save; the mount end drops it quietly', async () => {
   const s = exportSetup();
-  // The page renders each tab change (player-ui.js render → syncClips): clipA leaves and a new clipA comes back.
+  // The page renders each tab change (the UI render → syncClips): clipA leaves and a new clipA comes back.
   s.engine.snapshot = async () => { s.setTiles(['clipB']); s.x.syncClips(); s.setTiles(['clipA', 'clipB']); return s.png; };
   assert.strictEqual(await s.x.saveFrame(), false, 'another video under the same id');
   assert.deepStrictEqual(s.log.toasts, ['Save cancelled: the frame changed']);

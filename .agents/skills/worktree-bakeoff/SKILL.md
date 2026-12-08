@@ -1,6 +1,6 @@
 ---
 name: worktree-bakeoff
-description: Run 2-3 time-boxed, throwaway architectural spikes in parallel isolated git worktrees via delegate_task and evaluate them against an objective scorecard. Use when an architectural debate hinges on unverified runtime behavior, bundle cost, ergonomics, or performance rather than theory.
+description: Run 2-3 throwaway architectural spikes in parallel git worktrees and score them against a scorecard. Atomic stage of deep-arch; use deep-arch for end-to-end decisions unless only this stage is asked.
 metadata:
   internal: true
 ---

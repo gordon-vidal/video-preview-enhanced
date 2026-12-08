@@ -63,7 +63,7 @@ For each earned pattern, pick the lowest-cost durable fix—never dump everythin
 ```text
 Dream triage proposals (YYYY-MM-DD):
 - [Promote to code] Fix hook false positives on heredocs (observed in N blocked calls).
-- [Crystallize tool] Move scratch-tools/inspect-snapshot.js to .agents/skills/ui-mockup/scripts/ (used 4x).
+- [Crystallize tool] Move .private-context/scratch-tools/<name>.js to tools/<name>.js (used 4x).
 - [Prune AGENTS.md] Delete rule now enforced by verify:fast (keeps root under 100 lines).
 - [Defer] 1-occurrence note left in harness-inbox.md for next pass.
 ```

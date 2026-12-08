@@ -1,6 +1,6 @@
 ---
 name: arch-council
-description: Run a multi-model architectural council (isolated parallel proposals, anonymous peer red-teaming, and chairman synthesis preserving dissent) using cross-provider delegates in T3 Code. Use for high-stakes design choices, RFCs, or major refactors where single-model blind spots are costly.
+description: Run a multi-model architectural council with cross-provider delegates (isolated proposals, red-teaming, synthesis). Atomic stage of deep-arch; use deep-arch for end-to-end decisions unless only this stage is asked.
 metadata:
   internal: true
 ---

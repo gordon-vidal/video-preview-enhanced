@@ -17,7 +17,7 @@ for (const command of [
   'node test/run.js unit --grep launch_guard',
   'node --check test/host/player_state_test.js',
   'node -c test/host/player_state_test.js',
-  "python3 - <<'EOF'\nopen('media/player-ui.js')\nstart = 1\ncode = 2\nEOF",
+  "python3 - <<'EOF'\nopen('media/engine.js')\nstart = 1\ncode = 2\nEOF",
   "git commit -F - <<'EOF'\nNotices: open panel\nstart clean\nEOF",
   'node test/vscode/run.js',
   'git status',

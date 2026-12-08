@@ -1,5 +1,5 @@
 'use strict';
-// Shared adapter contracts for media/player-ui.js: what any EngineAdapter and HostAdapter must do, written once so
+// Shared adapter contracts for the page UI (media/page/, ui/src): what any EngineAdapter and HostAdapter must do, written once so
 // the same suite runs against the mockup fakes now (tools/mockup/fake-engine.js, fake-host.js) and against the
 // production adapters later. A fake that passes here is a "verified fake": UI tests built on it stay honest.
 //

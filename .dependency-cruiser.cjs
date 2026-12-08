@@ -175,7 +175,7 @@ module.exports = {
     },
     {
       name: 'page-ui-scripts-not-to-host-or-engine',
-      comment: 'The page\'s classic UI helper scripts reach the decoders and the host only through the adapters.',
+      comment: 'The page\'s plain-script pointer-input helper (media/player-ui-input.js) reaches the decoders and the host only through the adapters.',
       severity: 'error',
       from: { path: '^media/player-ui-input\\.js$' },
       to: {

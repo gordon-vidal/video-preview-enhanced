@@ -89,7 +89,7 @@ and `tools/mockup/fake-host.js`). CI holds the boundary: `.dependency-cruiser.cj
 `ui/test` and `test/engine`, whose tests import other subsystems only through their `index.ts`, and the shipping
 Svelte views in `ui/src`, which never import `media/page/` or `src/`) forbids `WorkspaceModel.ts` any import, and keeps `media/session/`, `media/ui/`, `media/platform/` (generic parts) and
 `media/playback/` from importing each other's VS Code implementations (`session/VsCode*.ts`, `platform/vscode-*.ts`). It
-sees imports only, not `window` globals in classic scripts.
+sees imports only, not `window` globals read by the remaining plain scripts in `media/`.
 
 ### Parts
 
@@ -229,7 +229,7 @@ exports against namespace and lazy consumers before removing them.
 - **Layer 4** (`test/perf/run.js`): benches of `test/perf/benches.js`, compared with `test/perf/results/`.
 - **Svelte UI workspace** (`ui/`, [ADR 0010](adr/0010-svelte-ui-stack-and-verifiers.md)): its own package. It needs a
   Node version in the `engines` range of [`ui/package.json`](../ui/package.json) (Vitest 5's; the rest of the repo runs on Node 20). On a fresh machine run `npm ci` and then
-  `npx playwright install chromium` inside `ui/` (headless Chromium only, no visible browser). `npm run check` (svelte-check: types, runes only, compiler a11y, warnings fail),
+  `npx playwright install chromium` inside `ui/` (headless Chromium only, no visible browser). `npm --prefix ui run check` (svelte-check: types, runes only, compiler a11y, warnings fail),
   `npm test` (Vitest Browser Mode in headless Chromium: geometry, keyboard, focus return, theme tokens, and no
   colour literals in `src/**/*.svelte`) and `npm run build`. Not in CI or `verify:fast` yet.
 - Run layers 3 and 4 through `test/run.js`. They share `vpe-vscode-lock` in the system temp directory

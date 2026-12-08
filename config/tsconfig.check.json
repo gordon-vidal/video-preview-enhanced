@@ -10,7 +10,6 @@
     "types": []
   },
   "files": [
-    "../tools/page-work-contract.js",
     "../tools/gc-worktrees.js",
     "../src/read-block.js",
     "../src/rangecmd.js",

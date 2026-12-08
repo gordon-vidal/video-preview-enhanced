@@ -1,6 +1,6 @@
 ---
 name: prior-art-research
-description: Run read-only deep technical research across this repository, cloned reference open-source repositories, and current web/docs sources, producing a citation-backed research note in .private-context/research/. Use before architectural debates, major refactors, or when evaluating how best-in-class players, frameworks, or tools solve a problem.
+description: Run read-only research across this repo, reference repos and web docs into a cited note. Atomic stage of deep-arch; use deep-arch for end-to-end decisions unless only this stage is asked.
 metadata:
   internal: true
 ---
