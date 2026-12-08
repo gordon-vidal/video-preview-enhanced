@@ -6,6 +6,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const { load } = require('../host/mock_vscode');
+const { bindSafePort } = require('./unsafe-ports');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const VIEW_TYPE = 'videoPreviewEnhanced.player';
@@ -263,26 +264,17 @@ class TwinServer {
     }));
   }
 
-  listen() {
-    return new Promise((resolve, reject) => {
-      this.http.once('error', reject);
-      // Chromium refuses its restricted ports (up to 10080: IRC 6667, SIP 5060...) with ERR_UNSAFE_PORT.
-      const bind = (tries) => this.http.listen(0, '127.0.0.1', () => {
-        const { port } = this.http.address();
-        if (port <= 10080 && tries > 0) { this.http.close(() => bind(tries - 1)); return; }
-        this.host = `127.0.0.1:${port}`;
-        this.origin = `http://${this.host}`;
-        const lines = this.logLines;
-        this.ext = load({
-          settings: this.settings,
-          setup: (vscode) => {
-            vscode.window.createOutputChannel = () => ({ appendLine(l) { lines.push(String(l)); }, append(l) { lines.push(String(l)); }, show() {}, dispose() {} });
-            persistConfiguration(vscode, this.settings);
-          },
-        });
-        resolve();
-      });
-      bind(20);
+  async listen() {
+    const port = await bindSafePort(this.http);
+    this.host = `127.0.0.1:${port}`;
+    this.origin = `http://${this.host}`;
+    const lines = this.logLines;
+    this.ext = load({
+      settings: this.settings,
+      setup: (vscode) => {
+        vscode.window.createOutputChannel = () => ({ appendLine(l) { lines.push(String(l)); }, append(l) { lines.push(String(l)); }, show() {}, dispose() {} });
+        persistConfiguration(vscode, this.settings);
+      },
     });
   }
 

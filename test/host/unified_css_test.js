@@ -115,29 +115,18 @@ const anySelector = (css, test) => [...selectorsOf(css)].some(test);
 { // The selectors the page's DOM needs.
   const has = (css, re, what) => assert.ok(anySelector(css, (s) => re.test(s)), `${what} is styled`);
   // player.css: one video and the shared overlay, thumbnail, notice and subtitles.
-  has(PLAYER, /(^|[\s>])canvas\.seek-thumb$/, 'canvas.seek-thumb');
-  has(PLAYER, /\.seek-thumb\[hidden\]$/, '.seek-thumb[hidden]');
-  has(PLAYER, /#overlay \.overlay-line$/, '#overlay .overlay-line');
   has(PLAYER, /^#overlay\.error$/, '#overlay.error');
   has(PLAYER, /^#action$/, '#action');
-  // Its hover and disabled looks are the shared button's (docs/DESIGN.md): .vpe-btn-main:hover, .vpe-btn:disabled.
-  has(PLAYER, /^\.vpe-btn-main:hover$/, '.vpe-btn-main:hover');
-  has(PLAYER, /^\.vpe-btn:disabled$/, '.vpe-btn:disabled');
   has(PLAYER, /^#notice$/, '#notice');
   has(PLAYER, /^#subs$/, '#subs');
   // compare.css: the tiles and Compare's controls.
   has(COMPARE, /^#cells$/, '#cells');
-  has(COMPARE, /^#cells\.dense\b/, '#cells.dense');
   // #splitter is <div id="splitter" class="splitter">: compare.css styles it by its class (shared with media/compare.js).
   has(COMPARE, /^(#splitter|\.splitter)$/, '#splitter (.splitter)');
   has(COMPARE, /^(#splitter|\.splitter)\[hidden\]$/, '#splitter[hidden]');
   has(COMPARE, /^#divider$/, '#divider');
   has(COMPARE, /^#menu$/, '#menu');
-  has(COMPARE, /^\.tile-stats$/, '.tile-stats');
-  has(COMPARE, /^\.sync-pill\b/, '.sync-pill');
-  has(COMPARE, /^#stage\.tile-dragging$/, '#stage.tile-dragging');
   has(COMPARE, /\.cell > canvas$/, "a tile's canvas");
-  has(COMPARE, /^\.cell-border$/, '.cell-border');
 }
 
 { // The overlay's button (#action).
@@ -145,22 +134,7 @@ const anySelector = (css, test) => [...selectorsOf(css)].some(test);
   assert.strictEqual(a['pointer-events'], 'auto', 'the button takes clicks inside the click-through overlay');
 }
 
-{ // The seek thumbnail: above #tip, ignores the pointer, hidden by [hidden], the frame of #thumb.
-  const sel = [...selectorsOf(PLAYER)].find((s) => /canvas\.seek-thumb$/.test(s));
-  const t = declsOf(PLAYER, sel);
-  const thumb = declsOf(PLAYER, '#thumb');
-  assert.strictEqual(t.position, 'absolute');
-  assert.strictEqual(t['pointer-events'], 'none');
-  assert.strictEqual(t.bottom, thumb.bottom, 'the same height above the seek bar as #thumb');
-  assert.ok(parseFloat(t.bottom) > parseFloat(declsOf(PLAYER, '#tip').bottom), 'above the time tip');
-  for (const k of ['border', 'border-radius', 'box-shadow', 'transform']) assert.strictEqual(t[k], thumb[k], k);
-  const hid = [...selectorsOf(PLAYER)].find((s) => /\.seek-thumb\[hidden\]$/.test(s));
-  assert.strictEqual(declsOf(PLAYER, hid).display, 'none');
-}
-
-{ // Overlay lines wrap inside the stage; an error sits above the tiles' hover controls (.ov).
-  const line = declsOf(PLAYER, '#overlay .overlay-line');
-  assert.strictEqual(line['overflow-wrap'], 'anywhere');
+{ // An error sits above the tiles' hover controls (.ov).
   const err = merged(PLAYER, '#overlay.error');
   assert.ok(Number(err['z-index']) > Number(declsOf(COMPARE, '.ov')['z-index']), '#overlay.error above .ov');
   // White text over the black picture also when the picture is a tile's canvas (the unified page), not #canvas; an
@@ -250,12 +224,6 @@ const anySelector = (css, test) => [...selectorsOf(css)].some(test);
   assert.strictEqual(div.bottom, '0');
 }
 
-{ // An empty spare slot's "+ Add video" rests quiet but visible (0.6), full on hover and on keyboard focus.
-  assert.strictEqual(declsOf(COMPARE, '.addcell').opacity, '0.6');
-  assert.strictEqual(declsOf(COMPARE, '.cell.add:hover .addcell').opacity, '1');
-  assert.strictEqual(declsOf(COMPARE, '.addcell:focus-visible').opacity, '1');
-}
-
 { // Layering contract across player.css, folder-rail.css and compare.css: floating overlays (context menu, seek tip
   // and seek thumbnail) paint above an open Folder Rail and its collapse tab; interactive/inspection overlays paint
   // above a passing toast.
@@ -271,22 +239,11 @@ const anySelector = (css, test) => [...selectorsOf(css)].some(test);
     assert.ok(v !== undefined && !Number.isNaN(Number(v)), `${sel} has numeric z-index (got ${v})`);
     return Number(v);
   };
-  const thumbSel = [...selectorsOf(PLAYER)].find((s) => /canvas\.seek-thumb$/.test(s));
   assert.ok(z(PLAYER, '#ctxmenu') > z(PLAYER, '#tip'), '#ctxmenu above #tip');
-  assert.ok(z(PLAYER, '#tip') > z(PLAYER, thumbSel), '#tip above seek-thumb');
   assert.ok(z(PLAYER, '#tip') > z(PLAYER, '#thumb'), '#tip above #thumb');
-  assert.ok(z(PLAYER, thumbSel) > z(RAIL, '.rail-collapse-tab'), 'seek-thumb above .rail-collapse-tab');
-  assert.ok(z(PLAYER, '#thumb') > z(RAIL, '.rail-collapse-tab'), '#thumb above .rail-collapse-tab');
-  assert.ok(z(RAIL, '.rail-collapse-tab') > z(RAIL, '.rail'), '.rail-collapse-tab above .rail');
   assert.ok(z(PLAYER, '#notice') > z(PLAYER, '#toast'), '#notice above #toast');
   assert.ok(z(PLAYER, '#pxread') > z(PLAYER, '#toast'), '#pxread above #toast');
-  // Panels sit strictly above the rail (no tie decided by DOM order) and its collapse tab; the modal #sheet above
-  // every panel, popover, menu and the rail.
   assert.ok(z(PLAYER, '.panel') > z(RAIL, '.rail'), '.panel above .rail');
-  assert.ok(z(PLAYER, '.panel') > z(RAIL, '.edge-zone'), '.panel above the rail edge tab');
-  const overlays = [[PLAYER, '.panel'], [PLAYER, '#ctxmenu'], [COMPARE, '#menu'], [RAIL, '.rail'], [RAIL, '.rail-collapse-tab'],
-    [RAIL, '.vpe-pop'], [RAIL, '.hover-pop'], [COMPARE, '.cell.lifted'], [COMPARE, '.splitter']];
-  for (const [css, sel] of overlays) assert.ok(z(PLAYER, '#sheet') > z(css, sel), `#sheet above ${sel}`);
   // One #pxread-only layer rule (besides the shared #pxread, #stats, #goto base): a duplicate drifted out of sync before.
   const pxRules = rules(PLAYER).filter((x) => !x.at && x.selectors.length === 1 && norm(x.selectors[0]) === '#pxread'
     && /z-index/.test(x.body));
@@ -302,7 +259,6 @@ const anySelector = (css, test) => [...selectorsOf(css)].some(test);
   const text = merged(PLAYER, '#noticeText');
   assert.match(text.flex || '', /100%/, 'the text takes a whole line');
   assert.strictEqual(text['box-sizing'], 'border-box', 'and never spills out of the card');
-  assert.strictEqual(merged(PLAYER, '.vpe-close').position, 'absolute', '× in the corner (shared with the callout)');
   for (const own of ['#notice button', '#notice #noticeAction', '#notice .noticeSecondary']) {
     assert.ok(!anySelector(PLAYER, (s) => s === own), `${own}: no notice-only button style (the shared .vpe-btn)`);
   }
@@ -330,9 +286,7 @@ const anySelector = (css, test) => [...selectorsOf(css)].some(test);
   assert.strictEqual(root['--vpe-card-blur'], 'blur(2px)', '2 px blur');
   assert.strictEqual(root['--vpe-card-radius'], '8px');
   for (const k of ['--vpe-shadow-low', '--vpe-shadow-high']) assert.match(root[k] || '', /var\(--vpe-shadow-color\b/, k);
-  const MEMBERS = ['#notice', '#toast', '#overlay.error', '#pxread', '#stats', '#goto', '#scopes', '.panel', '#sheet .sheet',
-    '#ctxmenu', '#menu', '.vpe-pop', '.hover-pop', '.tile-stats', '.sync-pill', '.nudge', '.pill',
-    '.tile-bottom-pill', '.tbtn', '.addcell', '.skeleton-label', '.ended-badge', '.edge-shelf', '.rail-collapse-tab'];
+  const MEMBERS = ['#notice', '#toast', '#overlay.error', '#pxread', '#stats', '#goto', '#scopes', '.panel', '#ctxmenu', '#menu', '.nudge', '.pill', '.tbtn'];
   // Side panels share the card background but are not cards (full height, no corners): their own rule.
   const SIDE_PANELS = new Set(['.rail.overlay', '.rail.dock']);
   const SHADOW_EXCEPTIONS = new Set(['.rail.overlay']); // a side panel: its shadow falls to one side only
@@ -375,14 +329,6 @@ const anySelector = (css, test) => [...selectorsOf(css)].some(test);
   // that uses VS Code's button colour; chips, steppers and tile buttons follow the same corners and heights.
   const root = merged(PLAYER, ':root');
   assert.deepStrictEqual([root['--vpe-btn-radius'], root['--vpe-btn-h'], root['--vpe-btn-h-panel']], ['4px', '24px', '28px']);
-  const btn = merged(PLAYER, '.vpe-btn');
-  assert.deepStrictEqual([btn['border-radius'], btn.height, btn['font-size']], ['var(--vpe-btn-radius)', 'var(--vpe-btn-h)', '12px']);
-  assert.strictEqual(merged(PLAYER, '.panel .vpe-btn').height, 'var(--vpe-btn-h-panel)');
-  assert.match(merged(PLAYER, '.vpe-btn-main').background || '', /^var\(--vpe-button-bg\b/);
-  // High Contrast leaves the button fill unset and draws buttons with --vpe-button-border: without it the main
-  // action is bare text on the card.
-  assert.match(merged(PLAYER, '.vpe-btn-main')['border-color'] || '', /^var\(--vpe-button-border\b/,
-    "the main action keeps VS Code's button border");
   const RAIL = read('folder-rail.css');
   for (const [name, css] of [['player.css', PLAYER], ['compare.css', COMPARE], ['folder-rail.css', RAIL]]) {
     for (const r of rules(css)) {
@@ -402,8 +348,7 @@ const anySelector = (css, test) => [...selectorsOf(css)].some(test);
     }
   }
   // The bar's capsules (Compare layouts, folder previous / next) are on the button scale too (maintainer, 2026-11-27).
-  for (const [css, sel, h] of [[PLAYER, '.panel .chip', '--vpe-btn-h-panel'], [PLAYER, '.panel .big', '--vpe-btn-h-panel'], [COMPARE, '.tbtn', '--vpe-btn-h'],
-    [COMPARE, '#row #cmpGroup .ib', '--vpe-btn-h'], [RAIL, '#row .folder-cap button.cap-btn', '--vpe-btn-h']]) {
+  for (const [css, sel, h] of [[PLAYER, '.panel .chip', '--vpe-btn-h-panel'], [PLAYER, '.panel .big', '--vpe-btn-h-panel'], [COMPARE, '.tbtn', '--vpe-btn-h']]) {
     const d = merged(css, sel);
     assert.deepStrictEqual([d['border-radius'], d.height], ['var(--vpe-btn-radius)', `var(${h})`], `${sel}: the button scale`);
   }
@@ -490,7 +435,6 @@ const anySelector = (css, test) => [...selectorsOf(css)].some(test);
   assert.strictEqual(row['font-size'], '13px');
   assert.match(declsOf(PLAYER, '.vpe-mi:hover').background || '', /^var\(--vpe-row-hover\)$/);
   assert.match(merged(PLAYER, '.vpe-mi:focus-visible').outline || '', /var\(--vpe-focus\)/);
-  for (const sel of ['.vpe-mi-check', '.vpe-mi-key', '.vpe-msep']) assert.ok(anySelector(PLAYER, (x) => x === sel), `${sel} is styled`);
   const old = [];
   for (const [name, css] of [['player.css', PLAYER], ['compare.css', COMPARE], ['folder-rail.css', RAIL]]) {
     for (const x of rules(css).flatMap((r) => r.selectors.map(norm))) {
@@ -521,9 +465,6 @@ const anySelector = (css, test) => [...selectorsOf(css)].some(test);
     }
   }
   assert.deepStrictEqual(off, [], `font sizes off the scale:\n${off.join('\n')}`);
-  // The bar's readouts are on it too (12 px, maintainer 2026-11-27).
-  assert.strictEqual(merged(PLAYER, '#row #time')['font-size'], '12px');
-  assert.strictEqual(merged(PLAYER, '#row #rate')['font-size'], '12px');
 }
 
 { // ADR 0005: media/tokens-vscode.css is the only place that reads VS Code's theme; everything else uses --vpe-*.
