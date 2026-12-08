@@ -1,3 +1,0 @@
-/* The Svelte player (ui/) alone on the page: the legacy markup is out of the page, only the subtitle layer stays above it. */
-#vpe-svelte { position: fixed; inset: 0; z-index: 100; display: flex; }
-body.vpe-svelte :is(#subs, .subs-pic) { z-index: 101; }

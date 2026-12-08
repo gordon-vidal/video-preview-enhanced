@@ -998,20 +998,16 @@ test('dispose: unsubscribes from the host, stops timers and ignores later input'
 
 // ---- review regressions ------------------------------------------------------------------------------------------
 
-test('bundles: the session and the webview UI share one signals runtime in a page', () => {
+test('bundles: the page entry reuses the signals runtime the session bundle registered', () => {
   const ctx = vm.createContext({});
-  for (const f of ['session-core.js', 'webview-ui.js']) {
-    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', '..', 'media', 'dist', f), 'utf8'), ctx, { filename: f });
-  }
-  ctx.deps = { engine: new FakeMediaEngine(), host: new FakePlatformHost(), scheduler: createVirtualClock() };
-  const seen = vm.runInContext(`
-    const s = new VpeSession.SessionController(deps);
-    const seen = [];
-    VpeWebviewUi.effect(() => { seen.push(s.transport.value.rate); });
-    s.execute({ type: 'setRate', rate: 2 });
-    seen;
-  `, ctx);
-  assert.deepStrictEqual([...seen], [1, 2]);
+  const key = Symbol.for('vpe.preact-signals-core@1');
+  const load = (f) => vm.runInContext(fs.readFileSync(path.join(__dirname, '..', '..', 'media', 'dist', f), 'utf8'), ctx, { filename: f });
+  load('session-core.js');
+  const runtime = vm.runInContext('globalThis', ctx)[key];
+  assert.strictEqual(typeof runtime?.effect, 'function', 'the session registers its runtime');
+  load('page-entry.js');
+  assert.strictEqual(vm.runInContext('globalThis', ctx)[key], runtime, 'the page bundle takes it, not a copy of its own');
+  assert.ok(fs.readFileSync(path.join(__dirname, '..', '..', 'media', 'dist', 'page-entry.js'), 'utf8').includes('vpe.preact-signals-core@1'));
 });
 
 test('bundles: the session bundle works alone', () => {

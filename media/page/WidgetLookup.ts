@@ -1,4 +1,4 @@
-import type { KnownWidgets, PageWidgets } from './legacy';
+import type { KnownWidgets, PageWidgets } from './types';
 
 type Globals = Partial<KnownWidgets> & { readonly document?: Document; readonly [name: string]: unknown };
 

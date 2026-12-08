@@ -109,34 +109,11 @@ assert.deepStrictEqual(prop.enum, [0, ...RESOLUTIONS], 'the setting offers the h
   assert.strictEqual(pre.h, 360);
 }
 
-// The bar chip: a fixed resolution is no "adapted down" and says so to screen readers.
-{
-  const chip = controls.remoteChipState({ remote: true, active: true, transcode: { h: 720, maxKbps: 0, tier: 0, locked: 720, label: 'x' } });
-  assert.strictEqual(chip.text, 'Live · 720p');
-  assert.strictEqual(chip.adapting, false);
-  assert.match(chip.ariaLabel, /720p \(fixed resolution\)/);
-  assert.match(chip.title, /Resolution fixed at 720p for this video/);
-  const auto = controls.remoteChipState({ remote: true, active: true, transcode: { h: 720, maxKbps: 3000, tier: 2 } });
-  assert.strictEqual(auto.text, 'Live · 720p ↓ · 3 Mb/s');
-  assert.doesNotMatch(auto.ariaLabel, /fixed/);
-}
-
 // ⓘ names a fixed resolution after the pipeline.
 {
   const by = (transcode) => new Map(controls.facts({ name: 'a.mkv', remoteStream: true, info: { transcode } }).rows).get('Played by');
   assert.strictEqual(by({ label: 'Live transcode', locked: 480 }), 'Live transcode, resolution fixed at 480p for this video');
   assert.strictEqual(by({ label: 'Live transcode', locked: 0 }), 'Live transcode');
-}
-
-// The panel's chips: Auto, then the heights up to the source (1080p when unknown); a saved height stays visible.
-{
-  const hs = (src, cur) => controls.resolutionChoices(src, cur).map((o) => o.label);
-  assert.deepStrictEqual(hs(2160, 0), ['Auto', '2160p', '1440p', '1080p', '720p', '480p', '360p']);
-  assert.deepStrictEqual(hs(1080, 0), ['Auto', '1080p', '720p', '480p', '360p']);
-  assert.deepStrictEqual(hs(0, 0), ['Auto', '1080p', '720p', '480p', '360p']);
-  assert.deepStrictEqual(hs(576, 0), ['Auto', '480p', '360p']);
-  assert.deepStrictEqual(hs(1080, 2160), ['Auto', '2160p', '1080p', '720p', '480p', '360p']);
-  assert.strictEqual(controls.resolutionChoices(1080, 0)[0].h, 0);
 }
 
 finish('transcode resolution tests passed');

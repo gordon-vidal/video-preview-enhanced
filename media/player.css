@@ -679,3 +679,7 @@ body.vscode-high-contrast .panel .chip[aria-pressed="true"], body.vscode-high-co
 .vpe-mi-key { flex: none; margin-left: 24px; font-family: var(--vpe-mono); font-size: 11px; color: var(--vpe-dim); white-space: nowrap; }
 .vpe-msep { height: 1px; margin: 4px 0; flex: none; background: var(--vpe-sep); }
 body.vscode-high-contrast .vpe-mi:hover { outline: 1px dashed var(--vpe-contrast-active, transparent); outline-offset: -1px; }
+
+/* The Svelte player (ui/, ADR 0010) fills the page; only the subtitle layer the page draws sits above it. */
+#vpe-svelte { position: fixed; inset: 0; z-index: 100; display: flex; }
+body.vpe-svelte :is(#subs, .subs-pic) { z-index: 101; }

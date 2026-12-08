@@ -41,10 +41,10 @@ Four layers, each with one job. Lower layers carry the detail; real VS Code prov
 | The viewer's host and Compare commands (`src/unified-viewer.js`, `src/unified-session.js`, `src/unified-sources.js`, `src/extension.js`) | `compare`, `multiview`, `ui` |
 | Remote stream (`src/remotestream.js`) | `remote-stream` |
 | URLs (`src/urlsource.js`) | `url`, `url-native` |
-| The bar, panels, keys (`media/ui/PlayerBar.tsx`, `media/ui/PlayerPanels.tsx`) | `ui` |
-| The UI controller and state (`media/player-ui.js` and its modules, `media/player-state.js`, the page root `media/page/`) | `ui`, `compare`, `folder-rail` |
+| The bar, panels, keys (`ui/src/features/PlayerBar.svelte`, `SettingsPanel.svelte`) | `ui` |
+| The page and its workspace (the page root `media/page/`: `SveltePageView.ts`, `WorkspaceBridge.ts`, `WorkspaceModel.ts`) | `ui`, `compare`, `folder-rail` |
 | Subtitles, tracks | `subtitles` |
-| Folder rail, the bar's capsule, Autoplay, folder navigation (`src/folder-rail.js`, `media/session/FolderRail*.ts`, `media/ui/FolderRail*.ts(x)`, `media/autoplay.js`) | `folder-rail`, `ui`, `compare` |
+| Folder rail, the bar's capsule, Autoplay, folder navigation (`src/folder-rail.js`, `media/session/FolderRail*.ts`, `ui/src/features/FolderRail.svelte`, `media/autoplay.js`) | `folder-rail`, `ui`, `compare` |
 | The page lifecycle: ready, saved state, folder rail handoff, frame links (`media/session/VsCodePagePlatform.ts` and its parts) | `folder-rail`, `restore`, `remote-stream` |
 | The start target: links and resume (`media/session/StartTarget.ts`, its wiring in `media/page/`) | `playback` (resume), `compare` (`compare_link`), `folder-rail` |
 - **GitHub Actions:** layers 1-2 on every push and pull request. Layer 3 stays local for now (needs a GPU).
@@ -69,8 +69,8 @@ Four layers, each with one job. Lower layers carry the detail; real VS Code prov
   covered at the public boundary (say why in the commit / handoff).
 
 ### Test public behavior, not implementation details
-- **Target public seams only:** exported module functions, `player-state.js` transitions,
-  `player-ui.js` DOM/a11y interactions + host messages, `extension.js` commands/events over
+- **Target public seams only:** exported module functions, `WorkspaceModel` transitions, the page's
+  session commands and host messages, the Svelte components in a real browser, `extension.js` commands/events over
   `mock_vscode.js`, or real VS Code in Layer 3.
 - **No change-detector tests:** do not export private helpers solely for tests, inspect private
   fields/caches, or assert that internal helpers were called N times in a specific order. A clean
@@ -82,26 +82,24 @@ Four layers, each with one job. Lower layers carry the detail; real VS Code prov
 
 ## UI and gesture tests without video
 
-The webview UI is split three ways (AGENTS.md, Rules): **pure state** (`media/player-state.js`), the **shared UI
-seam** (`media/player-ui.js`), and the **engine and host** behind adapters (production: the decoders and
-`vscode.postMessage`; tests and the mockup: `tools/mockup/fake-engine.js` and `tools/mockup/fake-host.js`). CI
-holds the boundary: `.dependency-cruiser.cjs` (`npm run verify:fast`; it also cruises `ui/test` and `test/engine`, whose tests import other subsystems only through their `index.ts`) forbids `player-state.js` any import and
-`player-ui.js` any import of `src/`, Node built-ins or the decoder modules (`engine.js`, `frame-player.js`,
-`gl-renderer.js`, `compare-compositor.js`, `decoder-*`, `libav-vpe/`), and `test/host/player_ui_test.js`
-("Boundary contract") fails if either file names a DOM, VS Code or decoder global it must not use.
-The same file keeps the layers apart for future web or touch shells: `media/session/`, `media/ui/`, `media/platform/` (generic
-parts) and `media/playback/` may not import each other's VS Code implementations (`session/VsCode*.ts`, `platform/vscode-*.ts`) or
-the desktop views. It sees imports only, not `window` globals in classic scripts.
+The webview UI is split three ways (AGENTS.md, Rules): **pure state** (`media/page/WorkspaceModel.ts` and the session
+in `media/session/`), the **view** (the Svelte 5 player in `ui/`, mounted by `media/page/SveltePageView.ts`), and the
+**engine and host** behind adapters (production: the decoders and `vscode.postMessage`; tests: `tools/mockup/fake-engine.js`
+and `tools/mockup/fake-host.js`). CI holds the boundary: `.dependency-cruiser.cjs` (`npm run verify:fast`; it also cruises
+`ui/test` and `test/engine`, whose tests import other subsystems only through their `index.ts`) forbids
+`WorkspaceModel.ts` any import, and keeps `media/session/`, `media/ui/`, `media/platform/` (generic parts) and
+`media/playback/` from importing each other's VS Code implementations (`session/VsCode*.ts`, `platform/vscode-*.ts`). It
+sees imports only, not `window` globals in classic scripts.
 
 ### Parts
 
 | Part | What | Where | Speed |
 |---|---|---|---|
-| **1A** Pure state | Layout, capture, add / remove / enlarge / split (0–100 %) / sync / offsets, tabs | `test/host/player_state_test.js` | milliseconds |
-| **1B** UI controller | The shared helpers alone, then `create()` over the real widgets on a **strict** fake DOM of the real markup (`media/dist/bar-html.js`, `src/folder-rail-html.js`; `test/host/fake-dom.js`: unknown ids are `null`, `closest()` and bubbling are real), FakeEngine + FakeHost; the controller module `media/player-ui-input.js`, the stage (`media/ui/Stage.tsx`: keyed tiles, layout glide, lifetime) and the tools (notice queue and banner, callout, overlay, pixel inspector, inspection, frame capture over the platform's files and clipboard) on the same fake DOM; the desktop input adapter (`media/ui/DesktopInputAdapter.ts`, gestures in `media/ui/input/`): per surface (bar, stage, tiles), DOM events in, one sink call out, pointer loss cancels; the view mount (`media/ui/ViewShell.ts`): unmount and dispose give back every listener (`listenerCensus`), a remount binds once | `test/host/player_ui_test.js`, `player_ui_tiles_test.js`, `stage_view_test.js`, `player_ui_input_test.js`, `page_tools_test.js`, `lifecycle_overlay_test.js`, `tools_overlays_snapshot_test.js`, `desktop_input_test.js`, `view_shell_test.js`, `folder_rail_view_test.js`, `folder_rail_session_test.js` | seconds |
-| **1D** Page simulator | Today's page (the root `media/page/` + controller + `player-state.js`) on the fake DOM over `test/sim/fake-decoder.js` and the virtual clock (`test/lib/virtual-clock.js`: vsync frames, timers, `Date.now`, `performance.now`); scripted cases for the playback fixes and seeded walks with replay invariants. Asserts only intent, realised state (tab, rendered bar, loading marks) and the decoder edge; expected pictures come from `test/sim/oracle.js` (fixture numbers and the documented Compare rounding), never from production helpers. `reboot()` starts the page again on the same DOM and `listenerDiff()` lists listeners left behind. Replay a walk: `VPE_SIM_SEED=<seed> node test/run.js unit --grep walk_sim`; `VPE_SIM_WALKS=<n>` for more walks, `VPE_SIM_TRACE=<n>` for a longer trace in `test/out/sim-*.jsonl`. Late answers (a keyframe index or an export grab after its clip was replaced, or after the page ended) at the same boundary. The session's page policy (tab switches, restored snapshots, start targets, the end) at the same boundary, and the start target alone (`media/session/StartTarget.ts`: precedence, once, the clip's numbers) | `test/sim/page_sim_test.js`, `test/sim/walk_sim_test.js`, `test/sim/session_policy_sim_test.js`, `test/sim/folder_rail_sim_test.js`, `test/sim/tools_async_sim_test.js`, `test/sim/stage_sim_test.js`, `test/host/start_target_test.js` | seconds |
+| **1A** Pure state | The workspace: capture, opens that join or replace, tile order, the clock's meta across frame rates | `test/host/workspace_model_test.js` | milliseconds |
+| **1B** Svelte components | The player's components in real Chromium (`vitest-browser-svelte`): controls, menus, the rail, overlays, input routing | `ui/test/` (`npm --prefix ui test`) | seconds |
+| **1D** Page simulator | Today's page (the root `media/page/` with a stand-in for the Svelte view, `fakeSvelteUi()` in `test/host/unified-page-fixture.js`) on the fake DOM over `test/sim/fake-decoder.js` and the virtual clock (`test/lib/virtual-clock.js`: vsync frames, timers, `Date.now`, `performance.now`); scripted cases for the playback fixes and seeded walks with replay invariants. Acts through the page's actions and session commands; asserts only intent, realised state (tab, transport, loading marks) and the decoder edge; expected pictures come from `test/sim/oracle.js` (fixture numbers and the documented Compare rounding), never from production helpers. `reboot()` starts the page again on the same DOM and `listenerDiff()` lists listeners left behind. Replay a walk: `VPE_SIM_SEED=<seed> node test/run.js unit --grep walk_sim`; `VPE_SIM_WALKS=<n>` for more walks, `VPE_SIM_TRACE=<n>` for a longer trace in `test/out/sim-*.jsonl`. Late answers (a keyframe index or an export grab after its clip was replaced, or after the page ended) at the same boundary. The session's page policy (restored snapshots, start targets, the end) at the same boundary, and the start target alone (`media/session/StartTarget.ts`: precedence, once, the clip's numbers). The tools (notice queue, inspection, frame capture over the platform's files and clipboard) on the fake DOM | `test/sim/`, `test/host/start_target_test.js`, `test/host/page_tools_test.js`, `test/host/player_unified_test.js`, `test/host/page_svelte_test.js` | seconds |
 | **1C** Adapter contracts | One EngineAdapter / HostAdapter contract suite run against the mockup fakes (`tools/mockup/fake-engine.js`, `fake-host.js`) and the production adapters (`media/player-engine-adapter.js`, `media/session/VsCodeWebviewPort.ts`), plus production-only behaviour | `test/host/adapter_contract_test.js`, `test/host/production_adapters_test.js` | under a second |
-| **1G** Page platform | The page's VS Code lifecycle behind `IPagePlatform` (`media/session/VsCodePagePlatform.ts`): every message it sends src/ (ready, shared prefs, folder rail seed and handoff answer, tile size) and the saved webview state pinned as JSON on the page simulator, and the platform alone (prefs echo, debounced save, frame links, handoff waiting for the clip, pagehide and hiding); the composition root's dispose order (final position, view, session, platform, port) and a boot that throws at any point (the platform's constructor, the mount, the host connect, ready): nothing runs on or listens, and it saves nothing. The one route for host messages (platform, then the session's own, then the view) is a 1B case (`test/host/player_ui_test.js`, 7a4). The mock-up and most 1B tests mount the view over `tools/mockup/fake-platform.js` (`test/host/adapter_contract_test.js` checks it decodes another tab's prefs as the VS Code platform does); `player_ui_test.js` section 7 (its first end-to-end mount) and section 10 (the tool and lifecycle wiring) mount it over the real `VsCodePagePlatform` | `test/sim/platform_sim_test.js`, `test/host/page_platform_test.js` | under a second |
+| **1G** Page platform | The page's VS Code lifecycle behind `IPagePlatform` (`media/session/VsCodePagePlatform.ts`): every message it sends src/ (ready, shared prefs, folder rail seed and handoff answer, tile size) and the saved webview state pinned as JSON on the page simulator, and the platform alone (prefs echo, debounced save, frame links, handoff waiting for the clip, pagehide and hiding); the composition root's dispose order (final position, view, session, platform, port) and a boot that throws at any point (the platform's constructor, the mount, the host connect, ready): nothing runs on or listens, and it saves nothing. `tools/mockup/fake-platform.js` stands in for it in tool tests (`test/host/adapter_contract_test.js` checks it decodes another tab's prefs as the VS Code platform does) | `test/sim/platform_sim_test.js`, `test/host/page_platform_test.js` | under a second |
 | **1E** DecoderPort contract | One suite (`test/lib/decoder_port_contract.js`: open, seek / step landing, generation stamps, `canServe`, hidden, play / pause, end, loop, close) run against `FakeDecoderPort` and the frame player on the virtual clock, and in layer 2 against `media/engine.js` on WebAssembly (`test/engine/decoder_port.js`) | `test/unit/decoder_port_test.js` | seconds |
 | **1F** Engine host seam | One ByteSource suite (`test/lib/byte_source_contract.js`: ranges, end of file, invalid ranges, abort, dispose) run against the VS Code and Blob sources; the block cache on a ByteSource; every message `media/engine.js` sends the VS Code host pinned as JSON, plus a web host without native ffmpeg ([ADR 0008](adr/0008-engine-host-and-byte-source.md)) | `test/unit/byte_source_test.js`, `test/unit/block_cache_test.js`, `test/host/engine_host_protocol_test.js`, layer 2 `test/engine/host_seam.js` | under a second |
 | **2** Engine contract | Decoders, seeking, clocks, the frame stream, without the UI | `test/engine/` | seconds |
@@ -114,22 +112,18 @@ must prove is the real-webview half of a gesture, not decoding.
 ### What runs in production
 
 The viewer's page (the root `media/page/`, bundled to `media/dist/page-entry.js` and listed in `src/unified-html.js`)
-mounts `create()` over the production adapters (`media/player-engine-adapter.js`, `media/session/VsCodeWebviewPort.ts`, `VsCodePagePlatform.ts`) for one video and for several, so a 1B test of
-`create()` over the fakes tests the code that ships; 1C holds the fakes and the production adapters to the same
-contract. What only a real webview shows (layout, focus, pointer capture, letterboxed picture rects, decoding) is
-layer 3.
+mounts the Svelte player (`media/dist/vpe-ui.js`) over the production adapters (`media/player-engine-adapter.js`,
+`media/session/VsCodeWebviewPort.ts`, `VsCodePagePlatform.ts`) for one video and for several; 1C holds the fakes and
+the production adapters to the same contract. What only a real webview shows (layout, focus, pointer capture,
+letterboxed picture rects, decoding) is the twin and layer 3.
 
 **New UI features from now on:**
 
-1. Put the state transition in `media/player-state.js` and test it in `player_state_test.js`.
-2. Put the wiring (key, button, menu item, gesture) in `media/player-ui.js` (`create()` or one of its modules);
-   add a key to `keyCommand` and its action to `create()`.
-3. Prove it in `test/host/player_ui_test.js`: the helper alone, then the gesture through `create()` over the
-   real widgets (fire the click / key / pointer events on the fake DOM, assert the state and what FakeHost got).
-   A control the fixture lacks is `null`: add it to the real markup, not to the test.
-4. Look at it in the mockup (`node tools/mockup/render.js`, `.agents/skills/ui-mockup/SKILL.md`).
-5. Pick only the Layer 3 scenarios that cover the real-webview boundary of the change (usually `ui`, plus
-   `compare` or `folder-rail` when those change), not the whole layer.
+1. Put the state in the session (`media/session/`) as a command, or in `media/page/WorkspaceModel.ts`, and test it there.
+2. Build the control in `ui/src/` from the building blocks in [DESIGN.md](DESIGN.md) and test it in `ui/test/`.
+3. Look at it in the Svelte workbench (`node tools/mockup/render-svelte.js`, `.agents/skills/ui-mockup/SKILL.md`).
+4. Prove the page wiring in the twin (`node test/run.js twin`), then pick only the Layer 3 scenarios that cover the
+   real-webview boundary of the change (usually `ui`, plus `compare` or `folder-rail` when those change).
 
 ## Slow-link & remote UX invariants
 
@@ -215,9 +209,7 @@ node test/run.js engine --grep frames_            # only matching files / scenar
 ```
 
 `verify:fast` runs typecheck, dependency rules (including the webview boundary), Knip, source syntax checks, and the personal-data
-and Markdown link checks. It also fails when a generated file is out of date: the bundles in `media/dist/` and the host's
-first paint of the bar, `media/dist/bar-html.js`, which `npm run build:ui` renders from the same `media/ui/PlayerBar.tsx` the page
-mounts over it (`media/ui/hostMarkup.tsx`, at build time with `preact-render-to-string`). The development tools require Node 20.19+ on the Node 20 line.
+and Markdown link checks. It also fails when a generated file is out of date: the bundles in `media/dist/`. The development tools require Node 20.19+ on the Node 20 line.
 Dependency rules cover statically resolvable imports. Knip reports on `src/` and reads test imports
 so test-only consumers count. Its CommonJS analysis can miss unused members in shorthand
 `module.exports` objects when it ignores exports referenced in their own file. Review reported
@@ -274,7 +266,7 @@ reads bounded. CI uses only the small fixtures.
 Layer 2's `formats_cases.js` covers the playback format matrix. For the WASM formats covered only there,
 it checks the first picture, an advancing playback picture and a seek against ffmpeg, and requires decoded
 audio. The `frames_*.js` suites cover WASM seek and step sequences, rounded timestamps and the last picture
-when audio outlasts video. Since playback-core S1, the harness uses `player-state.js` to compute step targets
+when audio outlasts video. Since playback-core S1, the harness uses the page's `WorkspaceModel` to compute step targets
 and a single-decoder copy of unified's deferred seek rule to dispatch directional frame seeks. The A–B
 journeys use `abloop.js` on presented frame numbers and restart with a frame seek and play. These tests cover
 the WASM decoder behavior. The harness can also install a strict TypeScript fake at the WebCodecs video

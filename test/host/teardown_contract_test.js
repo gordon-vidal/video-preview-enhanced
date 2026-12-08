@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const { test, after } = require('node:test');
 after(() => finish('teardown contract: all tests ran'));
 const Session = require('../../media/dist/session-core');
-const { ShellHost } = require('../../media/dist/webview-ui');
+const { MountLifetime } = require('../../media/dist/webview-ui');
 const { createDom } = require('./fake-dom');
 const { runTeardownContract, trackFrames, TEARDOWN_CASES } = require('../lib/teardown');
 const { FakeMediaEngine, FakePlatformHost, clip } = require('./fakes/session-fakes');
@@ -84,7 +84,7 @@ for (const [leak, expected] of [
   });
 }
 
-test('the view mount seam (ShellHost over MountLifetime) keeps the contract', async () => {
+test('the view mount seam (a view mounted over a MountLifetime, as the page mounts it) keeps the contract', async () => {
   await runTeardownContract(() => {
     const dom = createDom('<div id="root"><button id="play"></button></div>');
     const replies = [];
@@ -110,18 +110,17 @@ test('the view mount seam (ShellHost over MountLifetime) keeps the contract', as
         };
       },
     };
-    const input = () => ({ bindKeyboard() {}, bindBar: () => null, bindStage: () => null, bindTiles: () => null, dispose() {} });
     return {
       dom,
-      mount: () => new ShellHost(shell, { timers: dom.win, session: {}, createInput: input }),
-      open: (host) => host.mount(dom.$('root')),
+      mount: () => ({ scope: new MountLifetime(dom.win), mounted: null }),
+      open: (host) => { host.mounted = shell.mount(dom.$('root'), { scope: host.scope }); },
       interact: (host) => {
         dom.$('play').fire('pointerdown', { pointerId: 3, button: 0 });
         host.mounted.api.ask();
         return () => { for (const r of replies) r.answer('late reply'); };
       },
       effects: () => effects.slice(),
-      dispose: (host) => host.dispose(),
+      dispose: (host) => host.scope.dispose(),
       works: (host) => {
         dom.win.fire('resize', {});
         assert.deepEqual(effects.slice(-1), ['resize']);

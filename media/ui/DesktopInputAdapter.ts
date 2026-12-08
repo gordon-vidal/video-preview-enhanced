@@ -1,11 +1,3 @@
-import { performanceClock, type Clock } from './input/clock';
-import { RateWheel, type RateWheelSink } from './input/RateWheel';
-import { RatioHandle, type RatioHandleSink } from './input/RatioHandle';
-import { SeekScrubGesture, type SeekScrubBinding, type SeekScrubSink } from './input/SeekScrubGesture';
-import { StageGestures, type StageGestureBinding, type StageGestureSink } from './input/StageGestures';
-import { TileGestures, type TileGestureBinding, type TileGestureSink } from './input/TileGestures';
-import { linkedSignal } from './input/linkedSignal';
-
 type KeyStroke = Pick<KeyboardEvent, 'key'> &
   Partial<Pick<KeyboardEvent, 'shiftKey' | 'ctrlKey' | 'metaKey' | 'altKey'>>;
 
@@ -64,10 +56,6 @@ type ModifiedShortcut =
 
 export type DesktopShortcut = Shortcut | ModifiedShortcut;
 
-interface Disposable {
-  dispose(): void;
-}
-
 interface KeyboardRouting {
   ownsKey(event: KeyboardEvent): boolean;
   handleToolKey(event: KeyboardEvent): boolean;
@@ -75,92 +63,10 @@ interface KeyboardRouting {
   onUnhandledEscape(event: KeyboardEvent): void;
 }
 
-export interface BarSurface {
-  readonly seek: HTMLElement;
-  readonly rate?: HTMLElement | null;
-  /** Gets the release of a scrub that ends off the bar. */
-  readonly win: EventTarget;
-  /** The bar's own lifetime: the binding also ends with it, before the adapter is disposed. */
-  readonly signal?: AbortSignal;
-}
-
-export interface BarSink {
-  readonly scrub: SeekScrubSink;
-  readonly rateWheel?: RateWheelSink;
-}
-
-export interface StageSurface {
-  readonly stage: HTMLElement;
-  readonly splitter?: HTMLElement | null;
-  readonly divider?: HTMLElement | null;
-  /** Gets the Esc that cancels a pan. */
-  readonly win: EventTarget;
-}
-
-export interface StageSink extends StageGestureSink {
-  readonly splitter?: RatioHandleSink;
-  readonly divider?: RatioHandleSink;
-}
-
-export interface StageBinding extends StageGestureBinding {
-  /** A pan or a handle drag just ended: the click that ends it is not a tile click. */
-  wasRecentDrag(): boolean;
-}
-
-export interface TileSurface {
-  readonly stage: HTMLElement;
-  readonly cells: HTMLElement;
-  /** Gets the Esc that cancels a drag. */
-  readonly win: EventTarget;
-}
-
-export interface IInputAdapter extends Disposable {
-  bindKeyboard(target: EventTarget, routing: KeyboardRouting): void;
-  bindBar(surface: BarSurface, sink: BarSink): SeekScrubBinding | null;
-  bindStage(surface: StageSurface, sink: StageSink): StageBinding | null;
-  bindTiles(surface: TileSurface, sink: TileGestureSink): TileGestureBinding | null;
-}
-
-export interface DesktopInputOptions {
-  readonly now?: Clock;
-}
-
-/** Desktop keys, pointer and wheel: DOM events in, commands to the sinks out. dispose() ends every binding so far; the
- * adapter can bind again for the next mount. */
-export class DesktopInputAdapter implements IInputAdapter {
+/** Desktop keys: keydown in, a command to the routing out. dispose() ends every binding so far; the adapter can bind
+ * again for the next mount. */
+export class DesktopInputAdapter {
   private lifetime = new AbortController();
-  private readonly now: Clock;
-
-  constructor(options: DesktopInputOptions = {}) {
-    this.now = options.now ?? performanceClock;
-  }
-
-  bindBar(surface: BarSurface, sink: BarSink): SeekScrubBinding {
-    const signal = surface.signal ? linkedSignal(this.lifetime.signal, surface.signal) : this.lifetime.signal;
-    if (surface.rate && sink.rateWheel) new RateWheel(surface.rate, sink.rateWheel, signal);
-    return new SeekScrubGesture(surface.seek, surface.win, sink.scrub, signal);
-  }
-
-  bindStage(surface: StageSurface, sink: StageSink): StageBinding {
-    const { signal } = this.lifetime;
-    const handles = [
-      surface.splitter && sink.splitter
-        ? new RatioHandle(surface.splitter, sink.splitter, { dragClass: 'dragging', guard: 'release' }, this.now, signal) : null,
-      surface.divider && sink.divider
-        ? new RatioHandle(surface.divider, sink.divider, { guard: 'move' }, this.now, signal) : null,
-    ];
-    const gestures = new StageGestures(surface.stage, surface.win, sink, this.now, signal);
-    return {
-      panning: () => gestures.panning(),
-      wasRecentPan: (at) => gestures.wasRecentPan(at),
-      cancel: () => gestures.cancel(),
-      wasRecentDrag: () => gestures.wasRecentPan() || handles.some((h) => !!h && h.wasRecentDrag()),
-    };
-  }
-
-  bindTiles(surface: TileSurface, sink: TileGestureSink): TileGestureBinding {
-    return new TileGestures(surface.stage, surface.cells, surface.win, sink, this.now, this.lifetime.signal);
-  }
 
   bindKeyboard(target: EventTarget, routing: KeyboardRouting): void {
     target.addEventListener('keydown', (event) => this.handleKey(event as KeyboardEvent, routing), { signal: this.lifetime.signal });

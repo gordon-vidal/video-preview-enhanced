@@ -2,7 +2,6 @@
 // Never run or loaded: `npm run typecheck` compiles it to hold each module to media/unified-contracts.d.ts.
 
 const ProdEngine = require('../media/player-engine-adapter.js');
-const PlayerUi = require('../media/player-ui.js');
 const Session = require('../src/unified-session.js');
 const FakeEngine = require('./mockup/fake-engine.js');
 const FakeHost = require('./mockup/fake-host.js');
@@ -11,10 +10,8 @@ const FakePlatform = require('./mockup/fake-platform.js');
 /**
  * @typedef {import('../media/unified-contracts').EngineAdapter} EngineAdapter
  * @typedef {import('../media/unified-contracts').HostAdapter} HostAdapter
- * @typedef {import('../media/unified-contracts').UnifiedControllerApi} UnifiedControllerApi
  * @typedef {import('../media/unified-contracts').PageToHostMessage} PageToHostMessage
  * @typedef {import('../media/unified-contracts').HostToPageMessage} HostToPageMessage
- * @typedef {import('../media/unified-contracts').PageToHostType} PageToHostType
  * @typedef {import('../media/unified-contracts').HostToPageType} HostToPageType
  * @typedef {import('../media/unified-contracts').ClipDescriptor} ClipDescriptor
  * @typedef {import('../media/unified-contracts').TileSizePayload} TileSizePayload
@@ -38,19 +35,13 @@ const fakeHost = /** @type {ReturnType<typeof FakeHost.createFakeHost>} */ (valu
 const prodPlatform = /** @type {import('../media/session/VsCodePagePlatform').VsCodePagePlatform} */ (value);
 /** @type {IPagePlatform} */
 const fakePlatform = /** @type {ReturnType<typeof FakePlatform.createFakePlatform>} */ (value);
-/** @type {Array<typeof env.platform>} */
+/** @type {IPagePlatform[]} */
 const platforms = [prodPlatform, fakePlatform];
 
-/** @type {UnifiedControllerApi} */
-const controller = /** @type {ReturnType<typeof PlayerUi.create>} */ (value);
-/** @type {NonNullable<Parameters<typeof PlayerUi.create>[0]>} */
-const env = value;
-/** @type {Array<typeof env.engine>} */
+/** @type {EngineAdapter[]} */
 const engines = [prodEngine, fakeEngine];
-/** @type {Array<typeof env.host>} */
+/** @type {HostAdapter[]} */
 const hosts = [fakeHost];
-/** @type {NonNullable<typeof env.onIntent>} */
-const onIntent = /** @type {import('../media/playback/player').Player} */ (value).setIntent;
 
 const session = /** @type {ReturnType<typeof Session.createUnifiedSession>} */ (value);
 /** @type {(m: PageToHostMessage) => unknown} */
@@ -61,8 +52,6 @@ const hostPosts = /** @type {Parameters<typeof session.post>[0]} */ (value);
 const descriptor = /** @type {ReturnType<typeof Session.clipDescriptor>} */ (value);
 /** @type {(m: HostToPageMessage) => void} */
 const pageReads = /** @type {import('../media/page/UnifiedPage').UnifiedApp} */ (value).onHostMessage;
-/** @type {PageToHostType} */
-const hostCommand = /** @type {typeof PlayerUi.HOST_COMMANDS[number]} */ (value);
 /** @type {HostToPageType} */
 const decoderType = /** @type {import('../media/page/decoderRoutes').DecoderType} */ (value);
 /** @type {TileSizePayload | null} */
@@ -74,7 +63,7 @@ const sessionEndReason = /** @type {import('../media/playback/transport').EndRea
 const engineEndReason = /** @type {import('../media/session/contracts').EndReason} */ (value);
 
 module.exports = {
-  prodEngine, fakeEngine, prodHost, fakeHost, prodPlatform, fakePlatform, platforms, controller, engines, hosts, onIntent,
+  prodEngine, fakeEngine, prodHost, fakeHost, prodPlatform, fakePlatform, platforms, engines, hosts,
   hostReads,
-  hostPosts, descriptor, pageReads, hostCommand, decoderType, tileSize, sessionEndReason, engineEndReason,
+  hostPosts, descriptor, pageReads, decoderType, tileSize, sessionEndReason, engineEndReason,
 };

@@ -3,20 +3,12 @@
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const { barHtml } = require('../../media/dist/bar-html');
 const { reducedResNotice } = require('../../media/dist/session-core');
 const { load } = require('./mock_vscode');
 
 const clip = path.join(__dirname, '..', '..', 'media', 'probe', 'hevc_10_2160.mkv');
 
 (async () => {
-  { // The Compare button is the Capture toggle: one name in the markup (media/ui/PlayerBar.tsx draws its title and state).
-    const button = barHtml().match(/<button id="startCompareBtn"[^>]*>(.*?)<\/button>/)[0];
-    assert.ok(button.includes('title="Compare" aria-label="Compare"'));
-    assert.match(button, /<svg[^>]*viewBox="0 0 24 24"[^>]*stroke-width="1\.6"[^>]*><rect x="2\.5" y="4\.5" width="19" height="15" rx="1\.5"(?:\/>|><\/rect>)<path d="M12 4\.5v15"(?:\/>|><\/path>)<\/svg><\/button>$/);
-    assert.match(barHtml({ canCompare: false }), /<button id="startCompareBtn"[^>]* hidden>/, 'hidden without Compare');
-  }
-
   const native = reducedResNotice({
     width: 1920, height: 1080, sourceWidth: 3840, sourceHeight: 2160, pixFmt: 'yuv420p10le',
   });

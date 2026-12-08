@@ -29,21 +29,16 @@ What exists today; build new UI from these first.
 | Block | Where | Use for |
 |---|---|---|
 | Card tokens | `:root` in `media/player.css` | The background, blur, corners and shadow of anything floating |
-| Notice (`#notice`) | `NoticeBanner`, `media/ui/NoticeBanner.tsx`; queue and texts in `media/session/NoticeCenter.ts`, `NoticeTexts.ts` | A decision or a lasting state: text, buttons below, × |
-| Stage pill (`#unmutePill`) | `media/ui/hostMarkup.tsx`, `media/player.css` | A lasting state with one action, bottom centre |
-| Toast (`#toast`) | `toast()` in `media/player-ui.js` | A short confirmation of what the user just did |
-| ⚙ panel (`.panel`) | `PlayerPanels`, `media/ui/PlayerPanels.tsx`; rows in `media/ui/PanelPrimitives.tsx` | Settings pages, rows, chips, switches, steppers |
-| Menus (`#ctxmenu`, `#menu`, rail `.vpe-pop[role=menu]`) | `media/ui/PlayerMenu.ts`, `media/ui/TileMenu.ts`, `src/folder-rail-html.js` | Right-click, tile and rail menus |
-| Menu row (`.vpe-mi`, `.vpe-msep`) | `MenuItem` / `MenuSeparator`, `media/ui/FloatingMenu.tsx` | Every row of every menu: check column, label, shortcut |
-| Popover (`.vpe-pop`) | `media/ui/FolderRailView.ts` and others | A small menu anchored to a button |
-| Callout (`.vpe-pop.callout`) | `Callout`, `media/ui/Callout.tsx` | Explains a mode once, next to the control that shows it (Add mode) |
-| Button (`.vpe-btn`, `.vpe-btn-main`) | `media/player.css` | Every text button in a notice, callout, panel or the error screen |
-| Close (`.vpe-close`) | `media/player.css` | × of a notice or callout |
-| Overlay engine | `media/ui/floating.ts` (`showTopLayer`, `positionAnchored`, `positionAtPoint`) | Putting a menu, panel or callout above everything and next to its button |
-| Error screen (`#overlay.error`) | `LifecycleOverlay`, `media/ui/LifecycleOverlay.tsx` | A video that cannot play: a centered card, one main action |
-| Bar buttons (`#bar .ib`) | `media/ui/PlayerBar.tsx` | Icon buttons in the control bar: 34 px square, transparent, hover fill; `.active` / `aria-pressed` for on. Their own block, not `.vpe-btn` |
-| Capsules (`#cmpGroup`, `#folderCap`) | `media/ui/PlayerBar.tsx` | A quiet pill holding related bar buttons (Compare layouts, folder previous / next) |
-| Switch (`.panel .switch`) | `SwitchRow`, `media/ui/PanelPrimitives.tsx` | An on / off setting in the ⚙ panel |
+| Notice | `ui/src/features/NoticeBanner.svelte`; queue and texts in `media/session/NoticeCenter.ts`, `NoticeTexts.ts` | A decision or a lasting state: text, buttons below, × |
+| Toast | `ui/src/features/Toast.svelte` (the session's `showToast`) | A short confirmation of what the user just did |
+| Settings panel | `ui/src/features/SettingsPanel.svelte`; rows `ui/src/primitives/PanelRow.svelte`, `Switch.svelte`, `SegmentedControl.svelte` | Settings pages, rows, chips, switches, steppers |
+| Menus | `ui/src/primitives/Menu.svelte`, `ContextMenu.svelte`; rows `MenuRow.svelte` | Right-click, tile and rail menus |
+| Popover, dialog | `ui/src/primitives/Popover.svelte`, `Dialog.svelte` | A small menu anchored to a button; a confirmation |
+| Buttons | `ui/src/primitives/Button.svelte`, `IconButton.svelte` | Every text button in a notice, panel or the error screen; icon buttons in the bar and on tiles |
+| Overlay layer | `ui/src/primitives/OverlayRoot.svelte` | Putting a menu, panel or popover above everything and next to its button |
+| Error screen | `ui/src/features/LifecycleOverlay.svelte` | A video that cannot play: a centered card, one main action |
+| Bar | `ui/src/features/PlayerBar.svelte`, `SeekBar.svelte` | The control bar and its seek track |
+| Tiles | `ui/src/features/Stage.svelte`, `TileOverlay.svelte` | The picture, Compare's tiles and their buttons |
 | Pills (`.pill`, `.sync-pill`) | `media/compare.css` | Compact labels and steppers on a tile (the stepper's round 19 px buttons are part of the pill) |
 | Tile buttons (`.tbtn`) | `media/compare.css` | Square icon buttons on a tile (Spotlight, remove, the keyboard reorder arrows) |
 
@@ -124,10 +119,8 @@ Side panels (the overlay Folder Rail) share the background but are not cards.
 ## Menus
 
 - Every menu row is a `.vpe-mi` row: **28 px** high, 13 px, a 22 px check column (✓ or empty, so labels
-  align), the label, the shortcut or hint on the right (11 px mono, dim). Separators are `.vpe-msep`. The right-click
-  and tile menus render them with `MenuItem` / `MenuSeparator`; the Folder Rail's Column and Autoplay menus still write
-  the same markup in `src/folder-rail-html.js` (radio rows, `menuitemradio`, which `MenuItem` does not draw) and
-  `media/ui/FolderRailView.ts` opens them, until they move to `MenuItem` too.
+  align), the label, the shortcut or hint on the right (11 px mono, dim). Every menu draws its rows with
+  `ui/src/primitives/MenuRow.svelte`.
 - Hover and focus show the row fill (`--vpe-row-hover`); keyboard focus adds the focus ring. No menu uses VS Code's
   blue selection colour or its own row style. Menus have 4 px above and below their rows, rows run edge to edge.
 
@@ -138,7 +131,7 @@ Side panels (the overlay Folder Rail) share the background but are not cards.
 
 ## Icons
 
-- Bar icons are inline SVG in `media/ui/barIcons.tsx` (shared ones in `media/ui-primitives.js` `ICONS`): an **18 px** box on a
+- Bar icons are `@lucide/svelte` icons (`ui/src/features/PlayerBar.svelte`): an **18 px** box on a
   24-unit grid, `stroke="currentColor"`, stroke width **1.6**, round caps and joins, no fill (except a mode's tint),
   `aria-hidden="true"`; the button carries the name. Smaller marks (chevrons 14 px, badges 9 px) keep the same
   stroke style. Colour comes from the button's text colour, never from the icon.
@@ -155,8 +148,8 @@ Side panels (the overlay Folder Rail) share the background but are not cards.
   `prefers-reduced-motion: reduce` rule: off, or slower where a mark standing still would read as broken (the
   loading ring turns slowly). `unified_css_test.js` checks it.
 - Tiles moving to a new place (a layout change, a drag) glide 200 ms on `cubic-bezier(0.2, 0, 0, 1)`, by size and
-  position, never scale (`media/ui/Stage.tsx`); none with reduced motion, and none into or out of Split Wipe (its clip
-  is for the final layout). A Spotlight resize mid-glide ends the glide. `stage_view_test.js` checks it.
+  position, never scale (`ui/src/features/Stage.svelte`); none with reduced motion, and none into or out of Split Wipe (its clip
+  is for the final layout). A Spotlight resize mid-glide ends the glide.
 
 ## Layering (z-index)
 
@@ -188,7 +181,7 @@ Known gaps, each to be settled with the maintainer and then written down above:
 ## Adding or changing a surface
 
 1. Start from a [building block](#building-blocks) and the tokens above (the test fails otherwise).
-2. Show it in the mockup harness (`tools/mockup/render.js`, a scenario per state) before wiring it to the host.
+2. Show it in the Svelte workbench (`tools/mockup/render-svelte.js`, a scenario per state) before wiring it to the host.
 3. Check dark, light and a narrow editor; keyboard (Tab, Esc) and accessible names.
 4. Update this file: a new rule, a new building block, or a
    gap from [Not codified yet](#not-codified-yet) that is now settled.

@@ -246,7 +246,6 @@ assert.deepStrictEqual(heights(16, { w: 1920, h: 1080, cols: 4, rows: 4, actual:
   const scripts = [...html.matchAll(/<script nonce="n" src="https:\/\/webview\/([^"]+)"><\/script>/g)].map((match) => match[1]);
   for (const [dependency, entry] of [
     ['codec-utils.js', 'engine.js'], ['decoder-boot.js', 'engine.js'], ['dist/engine-core.js', 'engine.js'], ['compare-compositor.js', 'player-engine-adapter.js'],
-    ['compare-grid.js', 'player-ui.js'],
   ]) {
     assert.ok(scripts.includes(dependency) && scripts.indexOf(dependency) < scripts.indexOf(entry), `${dependency} loads with a nonce before ${entry}`);
   }

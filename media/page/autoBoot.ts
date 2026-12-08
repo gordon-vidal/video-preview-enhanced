@@ -1,7 +1,6 @@
-import type { BootEnv, PageWidgets } from './legacy';
+import type { BootEnv, PageWidgets } from './types';
 import type { UnifiedApp } from './UnifiedPage';
 
-declare const VpeUi: unknown;
 declare const VpeAbLoop: unknown;
 declare const VpeAutoplay: unknown;
 declare const VpeTime: unknown;
@@ -28,7 +27,6 @@ interface PageGlobals {
 // Classic <script> top-level `const` widgets live in the global lexical scope, not on `window`.
 function browserWidgets(): PageWidgets {
   return {
-    VpeUi: typeof VpeUi !== 'undefined' ? VpeUi : undefined,
     VpeAbLoop: typeof VpeAbLoop !== 'undefined' ? VpeAbLoop : undefined,
     VpeAutoplay: typeof VpeAutoplay !== 'undefined' ? VpeAutoplay : undefined,
     VpeTime: typeof VpeTime !== 'undefined' ? VpeTime : undefined,
@@ -55,7 +53,7 @@ export function autoBoot(boot: (env: BootEnv) => UnifiedApp): void {
   if (typeof G.acquireVsCodeApi !== 'function' || !doc || !doc.getElementById('cfg')) return;
   try { G.vpeUnified = boot({ widgets: browserWidgets() }); } catch (err) {
     console.error('VpeUnified.boot failed', err);
-    const msg = doc.getElementById('message');
+    const msg = doc.getElementById('vpe-svelte');
     if (msg) msg.textContent = `Unified viewer boot failed: ${(err as { message?: unknown } | null)?.message || err}`;
   }
 }

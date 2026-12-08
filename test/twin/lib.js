@@ -19,17 +19,14 @@ function parseClock(text) {
 
 class TwinTest {
   /**
-   * @param {{ page: any, context: any, panel: any, server: any,
-   *   ui: 'svelte' | 'legacy', id: string }} o
+   * @param {{ page: any, context: any, panel: any, server: any, id: string }} o
    */
-  constructor({ page, context, panel, server, ui, id }) {
+  constructor({ page, context, panel, server, id }) {
     this.page = page;
     this.context = context;
     this.panel = panel;
     this.server = server;
-    this.ui = ui;
     this.id = id;
-    this.svelte = ui === 'svelte';
   }
 
   assert(cond, message) { assert(cond, message); }
@@ -54,7 +51,7 @@ class TwinTest {
   async openAnother(file) {
     const panel = await this.server.open(path.resolve(ROOT, file));
     const page = await this.context.newPage();
-    const t = new TwinTest({ page, context: this.context, panel, server: this.server, ui: this.ui, id: this.id });
+    const t = new TwinTest({ page, context: this.context, panel, server: this.server, id: this.id });
     await page.goto(panel.url);
     await t.opened();
     return t;
@@ -64,18 +61,13 @@ class TwinTest {
   button(name) { return this.page.getByRole('button', { name, exact: typeof name === 'string' }); }
 
   /** The visible player bar. */
-  bar() { return this.page.locator(this.svelte ? '#vpe-svelte [data-player-bar]' : '#bar'); }
+  bar() { return this.page.locator('#vpe-svelte [data-player-bar]'); }
 
   /** The clock as the bar shows it, in seconds. */
   async clock() {
-    if (this.svelte) {
-      const text = await this.page.locator('#vpe-svelte [data-timecode]').innerText();
-      const [now, dur] = text.split('/');
-      return { now: parseClock(now), dur: parseClock(dur), text };
-    }
-    const now = await this.page.locator('#now').innerText();
-    const dur = await this.page.locator('#dur').innerText();
-    return { now: parseClock(now), dur: parseClock(dur), text: `${now} ${dur}` };
+    const text = await this.page.locator('#vpe-svelte [data-timecode]').innerText();
+    const [now, dur] = text.split('/');
+    return { now: parseClock(now), dur: parseClock(dur), text };
   }
 
   /** Waits until the page said ready to the real host and the bar knows the clip's duration. */

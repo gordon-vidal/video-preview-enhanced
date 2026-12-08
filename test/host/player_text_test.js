@@ -1,81 +1,9 @@
 'use strict';
-// node test/host/player_text_test.js: the player's panel and bar helpers (media/ui/playerText.ts, toast.ts): speed clamp and
-// step, jump-size names, the shortcuts sheet following the jump sizes, and the "About this video"
-// facts in plain words for a native ffmpeg file and a WebAssembly file.
+// node test/run.js unit --grep player_text: the player's text helpers (media/ui/playerText.ts): speed, the Quality
+// rows, and the "About this video" facts in plain words for a native ffmpeg file and a WebAssembly file.
 const { finish } = require('../lib/finish');
 const assert = require('assert');
 const C = require('../../media/dist/webview-ui');
-
-// A replacement cancels the old timer or fade and keeps the new duration and announcement.
-{
-  const timers = new Map();
-  const motion = { matches: false };
-  const originals = { setTimeout, clearTimeout, matchMedia: globalThis.matchMedia };
-  let animation;
-  const element = {
-    hidden: true,
-    animate() {
-      animation = { cancel() { this.cancelled = true; } };
-      return animation;
-    },
-  };
-  const announced = [];
-  try {
-    globalThis.matchMedia = () => motion;
-    globalThis.setTimeout = (fn, ms) => { timers.set(fn, ms); return fn; };
-    globalThis.clearTimeout = (id) => timers.delete(id);
-    const toast = C.createToast(element, (text) => announced.push(text));
-    const expire = () => {
-      const [fn] = timers.keys();
-      timers.delete(fn);
-      fn();
-    };
-    toast('Fill');
-    assert.deepStrictEqual([...timers.values()], [1500]);
-    toast('Stretch', 3000);
-    assert.deepStrictEqual([...timers.values()], [3000]);
-    expire();
-    const oldExit = animation;
-    assert.strictEqual(element.hidden, false);
-    toast('Fit');
-    assert.ok(oldExit.cancelled && oldExit.onfinish === null, 'old fade cannot hide the replacement');
-    assert.strictEqual(element.textContent, 'Fit');
-    assert.deepStrictEqual(announced, ['Fill', 'Stretch', 'Fit']);
-    expire();
-    animation.onfinish();
-    assert.strictEqual(element.hidden, true);
-    motion.matches = true;
-    const lastAnimation = animation;
-    toast('Fill');
-    expire();
-    assert.strictEqual(animation, lastAnimation, 'reduced motion skips both fades');
-    assert.strictEqual(element.hidden, true);
-  } finally {
-    Object.assign(globalThis, originals);
-  }
-}
-
-// A second toggle replaces the running animation and switches the glyph immediately.
-{
-  const animations = [];
-  const element = {
-    style: {},
-    classList: { toggle: (name, on) => { element[name] = on; } },
-    animate(frames, options) {
-      const animation = { frames, options, cancel() { this.cancelled = true; } };
-      animations.push(animation);
-      return animation;
-    },
-  };
-  const flash = C.createPlayFlash(element, { getBoundingClientRect: () => ({ left: 10, top: 20, width: 300, height: 200 }) });
-  flash(false);
-  assert.strictEqual(element.playing, false);
-  assert.deepStrictEqual(element.style, { left: '160px', top: '120px' });
-  flash(true);
-  assert.strictEqual(element.playing, true);
-  assert.ok(animations[0].cancelled);
-  assert.deepStrictEqual(animations[1].frames.opacity, [1, 1, 0]);
-}
 
 // Speed: 0.25–4× in steps of 0.05 (the time stretch's range: the sound always keeps playing).
 assert.strictEqual(C.clampRate(0.1), 0.25);
@@ -85,33 +13,6 @@ assert.strictEqual(C.clampRate(1 + 3 * 0.05), 1.15);
 assert.strictEqual(C.SPEED_STEP, 0.05);
 assert.strictEqual(C.speedText(1.5), '1.5×');
 assert.strictEqual(C.speedText(0.25), '0.25×');
-// The preset ladder the wheel over the speed button walks (Shift+wheel keeps the 0.05 steps).
-assert.deepStrictEqual(C.SPEEDS, [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4]);
-assert.deepStrictEqual(C.PANEL_SPEEDS, [0.5, 1, 1.5, 2]);
-assert.strictEqual(C.presetRate(1, 1), 1.25);
-assert.strictEqual(C.presetRate(1, -1), 0.75);
-assert.strictEqual(C.presetRate(1.1, 1), 1.25, 'between presets: the next one up');
-assert.strictEqual(C.presetRate(1.1, -1), 1, 'between presets: the next one down');
-assert.strictEqual(C.presetRate(4, 1), 4, 'the top stays');
-assert.strictEqual(C.presetRate(0.25, -1), 0.25, 'the bottom stays');
-assert.strictEqual(C.presetRate(2.95, 1), 3);
-assert.deepStrictEqual(C.NAV, ['frame', 1, 5, 10, 30]);
-assert.strictEqual(C.navName('frame'), '1 frame');
-assert.strictEqual(C.navName(30), '30 s');
-
-// The sheet shows the chosen jump sizes.
-const seek = (jump) => C.keyGroups({ jump }).find((g) => g.title === 'Seek').rows.slice(0, 3).map((r) => r[0]);
-assert.deepStrictEqual(seek({ arrow: 5, shift: 1, ctrl: 'frame' }), ['Back / forward 5 s', 'Back / forward 1 s', 'Back / forward 1 frame']);
-assert.deepStrictEqual(seek({ arrow: 'frame', shift: 30, ctrl: 10 }), ['Back / forward 1 frame', 'Back / forward 30 s', 'Back / forward 10 s']);
-const all = JSON.stringify(C.keyGroups({ jump: { arrow: 5, shift: 1, ctrl: 'frame' } }));
-assert.ok(!/Alt\+/.test(all), 'no Alt+arrow binding (VS Code: Go Back / Forward)');
-assert.ok(/Volume ±5 %/.test(all) && /Ctrl\+C|Cmd\+C/.test(all));
-
-// Picture size: the sheet names Z for the player and for compare (+ / - only in the player: compare nudges offsets with them).
-const view = (p) => JSON.stringify(C.keyGroups({ jump: { arrow: 5, shift: 1, ctrl: 'frame' }, ...p }));
-for (const compare of [false, true]) assert.ok(view({ compare }).includes('"A–B range start / end","A","B"'));
-assert.ok(view({}).includes('"Picture size: Fit, Fill, Stretch, 100 %","Z"') && view({}).includes('"Zoom in / out","+","-"'), 'player sheet: Z and + / -');
-assert.ok(view({ compare: true }).includes('"Picture size (all videos)","Z"') && !view({ compare: true }).includes('Zoom in / out'), 'compare sheet: Z, no + / - zoom');
 
 const row = (f, k) => (f.rows.find((r) => r[0] === k) || [])[1];
 
@@ -172,29 +73,3 @@ assert.strictEqual(C.qualityLabel(Q), 'Auto (360p)');
 assert.strictEqual(C.qualityLabel({ ...Q, pick: 0, current: 0 }), '180p');
 
 finish('player_text_test: ok');
-
-// Buttons beside Play: tooltips say what they do with the current setting (stepButtons: frame | jump).
-{
-  const tips = (stepButtons, ctrl) => C.stepTips({ stepButtons, jump: { arrow: 5, shift: 1, ctrl } });
-  assert.deepStrictEqual([tips('frame', 10).back, tips('frame', 10).fwd], ['Previous frame  ,', 'Next frame  .']);
-  assert.strictEqual(tips(undefined, 10).backLabel, 'Previous frame', 'default: frame step');
-  assert.match(tips('jump', 10).back, /^Back 10 s/);
-  assert.match(tips('jump', 5).fwd, /^Forward 5 s/);
-  assert.match(tips('jump', 'frame').fwdLabel, /^Forward one frame/);
-}
-
-// Step size: the tab's pick wins over the setting; badges and amounts for each size.
-{
-  const p = (stepSize, stepButtons = 'frame', ctrl = 10) => ({ stepSize, stepButtons, jump: { arrow: 5, shift: 1, ctrl } });
-  assert.deepStrictEqual(C.STEP_SIZES, ['frame', 'frames5', 1, 5, 10]);
-  assert.strictEqual(C.stepSizeOf(p(null)), 'frame');
-  assert.strictEqual(C.stepSizeOf(p(null, 'jump', 30)), 30, 'no pick: the setting (jump by the Ctrl size)');
-  assert.strictEqual(C.stepSizeOf(p('frames5', 'jump', 30)), 'frames5', 'a pick wins');
-  assert.deepStrictEqual(C.STEP_SIZES.map(C.stepBadge), ['1f', '5f', '1s', '5s', '10s']);
-  assert.deepStrictEqual(C.STEP_SIZES.map(C.stepName), ['1 frame', '5 frames', '1 s', '5 s', '10 s']);
-  assert.deepStrictEqual(C.STEP_SIZES.map(C.stepAmount), [{ n: 1 }, { n: 5 }, { s: 1 }, { s: 5 }, { s: 10 }]);
-  assert.strictEqual(C.stepTips(p('frames5')).backLabel, 'Back 5 frames');
-  assert.strictEqual(C.stepTips(p(5)).fwdLabel, 'Forward 5 s');
-  assert.strictEqual(C.stepTips(p('frame', 'jump')).back, 'Previous frame  ,', 'picking 1 frame overrides stepButtons: jump');
-}
-

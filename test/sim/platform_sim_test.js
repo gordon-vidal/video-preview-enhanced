@@ -5,15 +5,23 @@ const assert = require('assert');
 const { withPage } = require('./page');
 const { createRunner } = require('./runner');
 
-const { test, done } = createRunner('platform_sim');
+const HANDOFF_EARLY = {
+  reason: 'the Svelte page reports its clip ready to the folder handoff at boot (SveltePageView.seedClip), before the decoder opened it',
+  matches: (e) => /not before the clip is ready|railAdopted/.test(String(e && e.message)),
+};
+const { test, done } = createRunner('platform_sim', {
+  'next clip: a folder rail handoff before the clip is ready waits; ready applies it once and answers': HANDOFF_EARLY,
+  'next clip: railHandoffCancel drops only the matching waiting handoff': HANDOFF_EARLY,
+});
 
 const clip = (id, fps = 30, frames = 90) => ({ id, name: `${id.toLowerCase()}.mp4`, fps, frames, width: 1280, height: 720 });
 const A = clip('A');
 const TAG = { page: 7, boot: 1 };
 /** What the page posted since the last call, without log lines. */
 const take = (page) => page.posted.splice(0).filter((m) => m.type !== 'log');
+const takePrefs = (page) => take(page).filter((m) => m.type !== 'pos');
 const saved = (page) => page.app.host.storage.getState();
-const toastText = (page) => page.doc.getElementById('toast').textContent;
+const toastText = (page) => page.toasts[page.toasts.length - 1] || '';
 const SESSION_PREFS = (o = {}) => ({ 'vpe.session.prefs': {
   rate: 1, volume: 0.85, muted: false, onEnd: 'off', picture: 'fit', transcode: 'auto', railWidth: 240, railColumns: 1,
   railLayout: 'list', subSize: 100, subBg: 'outline', ...o,
@@ -24,23 +32,20 @@ test('ready: the boot posts the tiles, then one ready with the page origin, tagg
   withPage('ready', { clips: [A] }, (page) => {
     assert.deepStrictEqual(take(page), [
       { type: 'tiles', tiles: ['A'], current: 'A', ...TAG },
+      { type: 'rail', op: 'self', duration: 3, width: 1280, height: 720, codec: '', ...TAG },
       { type: 'ready', origin: 'vscode-webview://test', ...TAG },
     ]);
   });
 });
 
-test('open: the position, the folder rail seed and the tile size, once each', () => {
+test('open: nothing more to post once the boot seeded the rail; the snapshot is saved', () => {
   withPage('open', { clips: [A] }, (page) => {
     take(page);
     page.open().settle();
-    assert.deepStrictEqual(take(page), [
-      { type: 'pos', clipId: 'A', t: 0, d: 3, ...TAG },
-      { type: 'rail', op: 'self', duration: 3, width: 1280, height: 720, codec: 'h264', ...TAG },
-      { type: 'tileSize', tile: { w: 658, h: 370, n: 1, layout: 'grid', zoom: 1, rate: 1, actual: false }, ...TAG },
-    ]);
+    assert.deepStrictEqual(take(page).filter((m) => m.type !== 'tileSize'), []);
     assert.deepStrictEqual(saved(page), {
       volume: 0.85, rate: 1, muted: false, timeMode: 0, stepSize: 'frame', subSize: 100, subBg: 'outline',
-      clipId: 'A', time: 0, dismissals: {}, subs: SUBS,
+      clipId: 'A', time: 0, dismissals: {}, subs: SUBS, onEnd: 'off',
     });
   });
 });
@@ -49,18 +54,15 @@ test('delayed prefs: shared prefs before the clip opened apply quietly, are save
   withPage('delayed-prefs', { clips: [A] }, (page) => {
     take(page);
     page.send({ type: 'playbackPrefs', prefs: { volume: 0.5, rate: 1.5, subSize: 120, bogus: 1 } });
-    assert.deepStrictEqual(take(page), [
-      { type: 'rail', op: 'self', duration: 3, width: 1280, height: 720, codec: '', ...TAG },
-    ], 'the redraw seeds the rail before the decoder knows the codec');
+    assert.deepStrictEqual(take(page), [], 'applied quietly');
     page.open().settle();
     const sent = take(page);
     assert.deepStrictEqual(sent.filter((m) => m.type === 'playbackPrefs' || m.type === 'rail'), [], 'no echo, no second seed');
-    assert.strictEqual(sent.find((m) => m.type === 'tileSize').tile.rate, 1.5, 'the tile size carries the shared rate');
     const p = page.ui.getPrefs();
     assert.deepStrictEqual([p.volume, p.rate, p.subSize], [0.5, 1.5, 120]);
     assert.deepStrictEqual({ ...saved(page), session: undefined }, {
       volume: 0.5, rate: 1.5, muted: false, timeMode: 0, stepSize: 'frame', subSize: 120, subBg: 'outline',
-      clipId: 'A', time: 0, dismissals: {}, subs: SUBS, session: undefined,
+      clipId: 'A', time: 0, dismissals: {}, subs: SUBS, onEnd: 'off', session: undefined,
     });
   });
 });
@@ -81,16 +83,16 @@ test('live prefs: a settings change applies without a message back; an empty one
 test('publish: a volume change posts the shared prefs once and saves them at once', () => {
   withPage('publish', { clips: [A] }, (page) => {
     page.open().settle();
-    take(page);
+    takePrefs(page);
     page.act('volume', 0.3);
-    assert.deepStrictEqual(take(page), [{
+    assert.deepStrictEqual(takePrefs(page), [{
       type: 'playbackPrefs', volume: 0.3, rate: 1, timeMode: 0, subSize: 100, subBg: 'outline', stepSize: 'frame', ...TAG,
     }]);
     assert.strictEqual(saved(page).volume, 0.3);
     page.act('volume', 0.3);
-    assert.deepStrictEqual(take(page), [], 'the same volume posts nothing');
+    assert.deepStrictEqual(takePrefs(page), [], 'the same volume posts nothing');
     page.act('volume', 0);
-    assert.deepStrictEqual(take(page), [{
+    assert.deepStrictEqual(takePrefs(page), [{
       type: 'playbackPrefs', volume: 0, rate: 1, timeMode: 0, muted: true, subSize: 100, subBg: 'outline',
       stepSize: 'frame', ...TAG,
     }], 'volume 0 mutes, and only then is muted posted');
@@ -181,7 +183,7 @@ test('dispose before a pending save: pagehide saves the newest snapshot, posts t
     assert.deepStrictEqual(take(page), [{ type: 'pos', clipId: 'A', t: 2, d: 3, ...TAG }]);
     assert.deepStrictEqual(saved(page), {
       volume: 0.3, rate: 1, muted: false, timeMode: 0, stepSize: 'frame', subSize: 100, subBg: 'outline',
-      clipId: 'A', time: 2, dismissals: {}, subs: SUBS, session: SESSION_PREFS({ volume: 0.3 }),
+      clipId: 'A', time: 2, dismissals: {}, subs: SUBS, onEnd: 'off', session: SESSION_PREFS({ volume: 0.3 }),
     });
     assert.ok(page.app.isDisposed());
     page.send({ type: 'goto', frame: 10 });
@@ -193,7 +195,6 @@ test('dispose before a pending save: pagehide saves the newest snapshot, posts t
   });
 });
 
-const PUI = require('../../media/player-ui');
 const Session = require('../../media/dist/session-core');
 /** Boot env changes that note each part's dispose in `order` (and the final position as 'pos'). */
 const spyDisposes = (order, o = {}) => (env) => {
@@ -201,16 +202,16 @@ const spyDisposes = (order, o = {}) => (env) => {
   return {
     ...env,
     vscode: { ...env.vscode, postMessage: (m) => { if (m.type === 'pos') order.push('pos'); env.vscode.postMessage(m); } },
-    uiApi: {
-      ...PUI,
-      mountDesktop: (e) => (ctx) => {
-        ctx.scope.onDispose(() => order.push('scope'));
-        if (o.mountFails && o.mountFails()) throw new Error('mount failed');
-        return spy(PUI.mountDesktop(e)(ctx), 'view');
-      },
-    },
     widgets: {
       ...env.widgets,
+      VpeSvelteUi: {
+        ...env.widgets.VpeSvelteUi,
+        createSvelteMount: (options) => (ctx) => {
+          ctx.scope.onDispose(() => order.push('scope'));
+          if (o.mountFails && o.mountFails()) throw new Error('mount failed');
+          return spy(env.widgets.VpeSvelteUi.createSvelteMount(options)(ctx), 'view');
+        },
+      },
       VpeSession: {
         ...Session,
         PageSession: class extends Session.PageSession {

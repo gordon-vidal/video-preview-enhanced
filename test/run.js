@@ -270,7 +270,7 @@ async function runLayerScript(script, args, lock) {
   return child.exitCode === 0;
 }
 
-const REQUIRED_DIST = ['bar-html.js', 'engine-core.js', 'page-entry.js', 'platform-core.js', 'playback-core.js', 'session-core.js', 'vpe-ui.js', 'webview-ui.js', 'wire-core.js'];
+const REQUIRED_DIST = ['engine-core.js', 'page-entry.js', 'platform-core.js', 'playback-core.js', 'session-core.js', 'vpe-ui.js', 'webview-ui.js', 'wire-core.js'];
 
 /** Rebuilds media/dist/ when a bundle is missing or older than its sources (build-all --check), so tests never run stale bundles. */
 function ensureBuilt() {

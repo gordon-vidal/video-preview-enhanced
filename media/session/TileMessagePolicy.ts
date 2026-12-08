@@ -1,6 +1,6 @@
 import type { TileMessage } from './contracts';
 
-/** media/player-state.js, as a Compare tile message moves a workspace. */
+/** The page's workspace (media/page/WorkspaceModel.ts), as a Compare tile message moves it. */
 export interface TileStateApi<W, T extends { readonly tiles: readonly string[]; readonly capture: boolean; readonly playing: boolean }> {
   getTab(ws: W): T;
   removeTile(ws: W, clipId: string): { state: W; toast?: string };

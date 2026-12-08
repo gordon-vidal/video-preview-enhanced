@@ -8,10 +8,10 @@
 // Step: { case, only?, skip?, settings?, env?, ffmpeg?, keepState?, timeout? }
 
 // The unified viewer (replaces the old player.js / compare.js pair and their host files).
-const UNIFIED_MEDIA = ['media/page', 'media/dist/page-entry.js', 'media/player-ui.js', 'media/ui/Stage.tsx', 'media/ui/stageView.ts', 'media/player-ui-input.js', 'media/player-state.js'];
+const UNIFIED_MEDIA = ['media/page', 'media/dist/page-entry.js', 'ui/src', 'media/dist/vpe-ui.js', 'media/player-ui-input.js'];
 const UNIFIED_SRC = ['src/unified-viewer.js', 'src/unified-session.js', 'src/unified-html.js'];
-const PLAYER = [...UNIFIED_MEDIA, 'media/debug-probe.js', 'media/ui', 'media/dist/webview-ui.js', 'media/range-drag.js', 'media/modes.js', 'media/timefmt.js', 'media/abloop.js', 'media/autoplay.js', 'media/frame-player.js', 'media/player.css', 'media/dist/bar-html.js'];
-const RAIL = ['media/ui/FolderRailView.ts', 'media/ui/FolderRailList.tsx', 'media/session/FolderRail.ts', 'media/session/FolderRailWire.ts', 'media/session/FolderRailFormat.ts', 'media/folder-rail.css', 'src/folder-rail.js', 'src/folder-rail-html.js', ...UNIFIED_SRC];
+const PLAYER = [...UNIFIED_MEDIA, 'media/debug-probe.js', 'media/ui', 'media/dist/webview-ui.js', 'media/range-drag.js', 'media/modes.js', 'media/timefmt.js', 'media/abloop.js', 'media/autoplay.js', 'media/frame-player.js', 'media/player.css'];
+const RAIL = ['ui/src/features/FolderRail.svelte', 'media/session/FolderRail.ts', 'media/session/FolderRailWire.ts', 'media/session/FolderRailFormat.ts', 'media/folder-rail.css', 'src/folder-rail.js', ...UNIFIED_SRC];
 const ENGINE_CORE = [
   'media/engine.js', 'media/codec-utils.js', 'media/decoder-boot.js', 'media/platform', 'media/dist/platform-core.js', 'media/engine', 'media/dist/engine-core.js', 'media/gl-renderer.js',
 ];
@@ -70,7 +70,7 @@ module.exports = [
   {
     name: 'subtitles',
     journey: 'Picture subtitles (PGS, DVD, DVB) and embedded text subtitles with sound-track switching',
-    sources: ['media/session/subtitles', 'media/ui/SubtitleOverlay.ts', 'media/ui/SubtitlePanel.tsx', 'media/player-subs.js', 'src/sidecars.js', ...PLAYER, ...ENGINE],
+    sources: ['media/session/subtitles', 'media/ui/SubtitleOverlay.ts', 'media/player-subs.js', 'src/sidecars.js', ...PLAYER, ...ENGINE],
     steps: [{ case: 'subtitles' }],
   },
   {
@@ -119,7 +119,7 @@ module.exports = [
   {
     name: 'multiview-transcode',
     journey: 'Compare streams two tiles, shares their bitrate cap, and switches one tile to its original video',
-    sources: [...COMPARE, 'src/stream.js', 'src/stream-adapt.js', 'src/stream-buffer.js', 'src/transcode_policy.js', 'media/ui/PlayerPanels.tsx', 'media/ui/playerText.ts', 'media/dist/webview-ui.js'],
+    sources: [...COMPARE, 'src/stream.js', 'src/stream-adapt.js', 'src/stream-buffer.js', 'src/transcode_policy.js', 'media/ui/playerText.ts', 'media/dist/webview-ui.js'],
     steps: [{ case: 'multiview-transcode' }],
   },
   {

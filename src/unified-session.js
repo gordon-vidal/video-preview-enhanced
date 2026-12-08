@@ -403,7 +403,7 @@ function createUnifiedSession(deps) {
 
   /** @param {PageMessage} m */
   function syncTiles(m) {
-    // media/player-ui.js posts { tiles, current }; older pages { order } or { clips }.
+    // The page posts { tiles, current } (media/session/SessionController.ts); older pages { order } or { clips }.
     const list = Array.isArray(m.tiles) ? m.tiles : Array.isArray(m.order) ? m.order : Array.isArray(m.clips) ? m.clips : null;
     const ids = list ? list.map((/** @type {any} */ c) => (c && typeof c === 'object' ? c.clipId || c.id : c)) : null;
     if (ids) {

@@ -14,7 +14,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const frames = require('../lib/frames');
-const S = require('../../media/player-state');
+const S = require('../../media/dist/page-entry').WorkspaceModel;
 const AB = require('../../media/abloop');
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -229,7 +229,7 @@ async function open(file, o = {}) {
   const send = (s) => { if (s) p.seekFrame(s.target, false, s.land); };
   const held = () => planner.held() !== null;
 
-  // media/player-ui.js decoderFrame/restartAt.
+  // The page's decoderFrame/restartAt (media/page/WorkspaceBridge.ts).
   P.afterTick = () => {
     if (!seekPending() && !held()) {
       if (!p.shownStale && !p.catchUp && !p.skipping) timelineTarget = null;
@@ -261,7 +261,7 @@ async function open(file, o = {}) {
   P.step = (d) => {
     stepState = S.syncClockMeta(stepState, { frames: P.n, frame: timelineTarget ?? p.currentFrame() });
     const frame = S.getTab(stepState).frame;
-    stepState = S.stepFrame(stepState, d);
+    stepState = S.seekFrame(stepState, frame + Math.trunc(d));
     const target = S.getTab(stepState).frame;
     if (p.isPlaying()) p.pause();
     if (target === frame) return;

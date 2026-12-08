@@ -1,7 +1,7 @@
 'use strict';
 // node test/run.js unit --grep unified_html: the unified webview page (src/unified-html.js) without VS Code: the CSP
 // (connect-src loopback ports per transport), the nonce on every script, the script load order the globals need,
-// every script on disk, the escaping of the config and of inlined assets, and the DOM media/player-ui.js mounts on.
+// every script on disk, the escaping of the config and of inlined assets, and the DOM the Svelte player mounts on.
 const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
@@ -16,7 +16,6 @@ const BASE_ORDER = [
   'xray.js', 'modes.js', 'range-drag.js',
   'timefmt.js', 'abloop.js', 'autoplay.js', 'debug-probe.js', 'frame-player.js',
 ];
-const { createDom } = require('./fake-dom');
 
 const MEDIA = path.join(__dirname, '..', '..', 'media');
 const uri = (...p) => `vsc:/media/${p.join('/')}`;
@@ -57,7 +56,7 @@ const srcsOf = (html, nonce = 'NONCE123') => [...html.matchAll(new RegExp(`<scri
   assert.match(html, /^<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">\n/);
   const links = [...html.matchAll(/<link rel="stylesheet" href="vsc:\/media\/([^"]+)">/g)].map((m) => m[1]);
   assert.deepStrictEqual(links, UNIFIED_CSS);
-  assert.deepStrictEqual(UNIFIED_CSS, ['tokens-vscode.css', 'player.css', 'compare.css', 'folder-rail.css']);
+  assert.deepStrictEqual(UNIFIED_CSS, ['tokens-vscode.css', 'player.css', 'compare.css', 'folder-rail.css', 'dist/vpe-ui.css']);
 }
 
 { // Every script tag carries the nonce; the tags are exactly UNIFIED_SCRIPTS, in order, after the config.
@@ -85,19 +84,11 @@ const srcsOf = (html, nonce = 'NONCE123') => [...html.matchAll(new RegExp(`<scri
     before('dist/playback-core.js', consumer);
   }
   assert.ok(!UNIFIED_SCRIPTS.includes('compare-sync.js'), 'the old Compare lockstep is gone (media/page/ holdLagging)');
-  // The session's signals runtime is the one the UI bundle reuses (tools/signals-shared.mjs); both before player-ui.js.
+  // The session's signals runtime is the one the UI bundles reuse (tools/signals-shared.mjs).
   before('dist/session-core.js', 'dist/webview-ui.js');
-  before('dist/session-core.js', 'player-ui.js');
-  for (const dep of ['player-state.js', 'compare-grid.js']) before(dep, 'player-ui.js');
-  for (const ui of ['player-ui-input.js']) {
-    before(ui, 'player-ui.js');
-  }
-  // The widgets player-ui.js takes from the window (GLOBAL_WIDGETS) are loaded before it.
-  for (const w of ['abloop.js', 'autoplay.js', 'timefmt.js', 'picture.js',
-    'modes.js']) before(w, 'player-ui.js');
-  before('player-ui.js', 'player-engine-adapter.js');
+  before('dist/session-core.js', 'dist/vpe-ui.js');
   for (const core of ['engine.js', 'frame-player.js', 'compare-compositor.js']) before(core, 'player-engine-adapter.js');
-  assert.deepStrictEqual(UNIFIED_SCRIPTS.slice(-1), ['player-engine-adapter.js'], 'the engine adapter last');
+  assert.deepStrictEqual(UNIFIED_SCRIPTS.slice(-2), ['player-engine-adapter.js', 'dist/vpe-ui.js'], 'the engine adapter, then the Svelte player');
   assert.ok(!UNIFIED_SCRIPTS.includes('player-host-adapter.js'), 'the webview port is in dist/session-core.js');
 }
 
@@ -142,60 +133,16 @@ const srcsOf = (html, nonce = 'NONCE123') => [...html.matchAll(new RegExp(`<scri
   assert.strictEqual(srcsOf(html).length, UNIFIED_SCRIPTS.length - 1);
 }
 
-{ // The DOM: every id VpePlayerUi.create() requires (need('...') in media/player-ui.js) and the stage parts the
-  // controllers look up, in one parse of the rendered page (no duplicate ids); and the bar mounts over its markup
-  // (media/ui/PlayerBar.tsx refuses a page that lacks a node it draws).
-  const src = fs.readFileSync(path.join(MEDIA, 'player-ui.js'), 'utf8');
-  const required = [...new Set([...src.matchAll(/\bneed\('([\w-]+)'\)/g)].map((m) => m[1]))];
-  assert.ok(required.includes('stage') && required.includes('bar'), `need() ids found: ${required.length}`);
-  const mountBar = (dom) => {
-    const { Element, Node } = require('./fake-dom');
-    const { PlayerBar, DesktopInputAdapter } = require('../../media/dist/webview-ui');
-    const globals = { document: dom.doc, window: dom.win, Element, HTMLElement: Element, Node };
-    const saved = Object.fromEntries(Object.keys(globals).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
-    Object.assign(globalThis, globals);
-    const input = new DesktopInputAdapter();
-    try {
-      PlayerBar.mount({
-        root: dom.$('bar'), win: dom.win, input, picture: require('../../media/picture'), rangeDrag: require('../../media/range-drag'),
-        format: { clock: String, timecode: String }, actions: new Proxy({}, { get: () => () => false }),
-      }).dispose();
-    } finally {
-      input.dispose();
-      for (const [k, d] of Object.entries(saved)) { if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; }
-    }
-  };
-  const expected = [
-    'main', 'stage', 'canvas', 'cells', 'subs', 'overlay', 'message', 'hint', 'action',
-    'playFlash', 'toast', 'notice', 'noticeText', 'noticeAction', 'noticeSettings', 'noticeHide', 'noticeClose',
-    'bar', 'seek', 'play', 'prev', 'next', 'cog', 'infoBtn', 'startCompareBtn', 'tracks',
-    'panel', 'sheet', 'ctxmenu', 'menu', 'live',
-  ];
-  for (const folder of [false, true]) {
-    const html = unifiedHtml(input({ folder }));
-    const body = /<body[^>]*>([^]*)<\/body>/.exec(html)[1];
-    const dom = createDom(body);
-    const { $ } = dom;
-    for (const id of [...required, ...expected]) assert.ok($(id), `#${id} (folder: ${folder})`);
-    assert.doesNotThrow(() => mountBar(dom), `the bar mounts (folder: ${folder})`);
-    assert.strictEqual(!!$('rail'), folder, 'the folder rail only for a file in a folder');
-    assert.strictEqual(!!$('folderCap'), folder, 'the folder capsule only for a file in a folder');
-    const ids = [...body.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
-    assert.deepStrictEqual(ids.filter((id, i) => ids.indexOf(id) !== i), [], 'no duplicate ids');
-    // The layout chrome (splitter, divider) is the stage's own (media/ui/Stage.tsx), drawn into #cells.
-    assert.strictEqual($('splitter'), null);
-    assert.strictEqual($('divider'), null);
-    // Add mode's prompt is a #notice (media/player-ui.js syncCapturePrompt): no banner of its own.
-    assert.strictEqual($('capBanner'), null, 'no separate capture banner');
-  }
-  assert.strictEqual(createDom(/<body[^>]*>([^]*)<\/body>/.exec(unifiedHtml(input({ canCompare: false })))[1])
-    .$('startCompareBtn').hidden, true, 'canCompare: false hides Compare');
+{ // The DOM: the Svelte player's root and the captions layer, once each; nothing else the page draws itself.
+  const body = /<body[^>]*>([^]*)<\/body>/.exec(unifiedHtml(input()))[1];
+  const ids = [...body.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepStrictEqual(ids, ['cfg', 'vpe-svelte', 'subs']);
 }
 
 { // bodyClass: Compare's stage rules (media/compare.css body.compare) can be switched on; nothing unsafe gets in.
-  assert.match(unifiedHtml(input()), /<\/head><body>\n/);
-  assert.match(unifiedHtml(input({ bodyClass: 'compare' })), /<body class="compare">/);
-  assert.match(unifiedHtml(input({ bodyClass: 'a"><script>' })), /<body class="ascript">/);
+  assert.match(unifiedHtml(input()), /<\/head><body class="vpe-svelte">\n/);
+  assert.match(unifiedHtml(input({ bodyClass: 'compare' })), /<body class="compare vpe-svelte">/);
+  assert.match(unifiedHtml(input({ bodyClass: 'a"><script>' })), /<body class="ascript vpe-svelte">/);
 }
 
 finish('unified_html_test: ok');

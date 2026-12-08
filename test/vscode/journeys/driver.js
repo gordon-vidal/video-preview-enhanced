@@ -1,7 +1,7 @@
 'use strict';
 // What a journey may do: what a user does (a visible, unoccluded control found by its accessible name and clicked,
 // or a trusted key / mouse event through the hidden workbench) and observe (the page's state). Controls are found
-// by aria-label, never by id, so one journey runs against the classic UI and the Svelte one (VPE_UI=svelte).
+// by aria-label, never by id.
 const assert = require('node:assert/strict');
 const lib = require('../lib');
 const input = require('./input');
@@ -9,23 +9,21 @@ const input = require('./input');
 const quote = (s) => JSON.stringify(s);
 
 class Driver {
-  constructor({ vs, h, ui }) {
+  constructor({ vs, h }) {
     this.vs = vs;
     this.h = h;
-    this.ui = ui;
     this.input = input;
   }
 
-  /** The selector limited to the UI under test: the Svelte root, or everything outside it (the classic UI stays in the DOM, hidden). */
+  /** The selector limited to the player's visible controls. */
   scope(sel) {
-    const shown = `${sel}:not([hidden]):not([hidden] *)`;
-    return this.ui === 'svelte' ? `#vpe-svelte ${shown}` : `${shown}:not(#vpe-svelte *)`;
+    return `#vpe-svelte ${sel}:not([hidden]):not([hidden] *)`;
   }
 
   /** Clicks the visible control with this accessible name (exact, or a prefix with `{ prefix: true }`); the probe refuses hidden or covered ones. */
   async tap(P, label, { prefix = false, role = '', text } = {}) {
     const r = await this.tryTap(P, label, { prefix, role, text });
-    assert.ok(r.found, `no visible, unobstructed control named "${label}" in the ${this.ui} UI${r.reason ? ` (${r.reason})` : ''}`);
+    assert.ok(r.found, `no visible, unobstructed control named "${label}"${r.reason ? ` (${r.reason})` : ''}`);
     return r;
   }
 
@@ -37,11 +35,6 @@ class Driver {
   /** A control's visible text rather than its name (menu rows). */
   tapText(P, sel, text) {
     return P.ask('click', { sel: this.scope(sel), text });
-  }
-
-  /** Compare's own page answers to the compare hook, which clicks the first bar/panel button whose name starts with `label` (no reply, so callers wait for the effect). */
-  tapCompare(label) {
-    this.vs.send({ compare: true, action: 'click', text: label });
   }
 
   /** Opens a clip as a user would (`code <file>`), waits for the real picture, returns the player handle. */

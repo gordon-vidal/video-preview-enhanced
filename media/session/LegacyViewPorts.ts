@@ -5,7 +5,7 @@ import {
   type MediaFacts, type ScopeMode, type StreamQualityView, type SubtitleTrackSource, type TranscodeStatus,
 } from './HostPorts';
 
-/** The legacy view's Live transcode prefs (media/player-ui.js `prefs`); the bridge writes them as the user picks. */
+/** The page view's Live transcode prefs; the bridge writes them as the user picks. */
 export interface LegacyTranscodePrefs {
   transcodeMode: string;
   transcodeMaxBitrate: number;

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 // Layer 3 webview digital twin: the production page in headless Chromium over the real extension host (test/twin/).
-//   node test/twin/run.js [--grep <re>] [--ui svelte|legacy|both] [--workers <n>] [--screenshots <dir>] [--json <file>] [--list]
+//   node test/twin/run.js [--grep <re>] [--workers <n>] [--screenshots <dir>] [--json <file>] [--list]
 // Fails closed: an uncaught page error, a console.error, a host error, an empty --grep or a --grep matching nothing.
 const fs = require('fs');
 const os = require('os');
@@ -13,7 +13,6 @@ const SPECS = path.join(__dirname, 'specs');
 const OUT = path.join(__dirname, 'out');
 const DEFAULT_TIMEOUT = 20000;
 const ACTION_TIMEOUT = 5000;
-const UIS = ['svelte', 'legacy'];
 // libav.js prints FFmpeg's own log (av_log) with console.error: "[mov,mp4 @ 0x5b6e00] moov atom not found". Only that
 // exact shape is not a page error; the page's own console.error always fails the test.
 const LIBAV_LOG = /^\[(?:[\w,.-]+ @ 0x[0-9a-f]+|avformat_open_input_js)\] /;
@@ -23,7 +22,7 @@ const SETTINGS = { 'videoPreviewEnhanced.autoplay': false };
 class UsageError extends Error {}
 
 function parseArgs(argv) {
-  const o = { grep: null, ui: 'svelte', workers: 0, screenshots: null, json: null, list: false };
+  const o = { grep: null, workers: 0, screenshots: null, json: null, list: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const value = () => {
@@ -32,7 +31,6 @@ function parseArgs(argv) {
     };
     if (a === '--grep') o.grep = value();
     else if (a.startsWith('--grep=')) o.grep = a.slice(7);
-    else if (a === '--ui') o.ui = value();
     else if (a === '--workers') o.workers = Number(value());
     else if (a === '--screenshots') o.screenshots = value();
     else if (a === '--json') o.json = value();
@@ -40,7 +38,6 @@ function parseArgs(argv) {
     else throw new UsageError(`unknown argument ${a}`);
   }
   if (o.grep !== null && !o.grep.trim()) throw new UsageError('--grep is empty: name the tests to run');
-  if (!['svelte', 'legacy', 'both'].includes(o.ui)) throw new UsageError(`--ui must be svelte, legacy or both (got ${o.ui})`);
   return o;
 }
 
@@ -56,7 +53,7 @@ function loadTests() {
       if (ids.has(id)) throw new Error(`duplicate twin test id ${id}`);
       if (typeof t.run !== 'function' || !t.clip) throw new Error(`${id}: a test needs a clip and run()`);
       ids.add(id);
-      tests.push({ ...t, id, ui: t.ui || ['svelte'] });
+      tests.push({ ...t, id });
     }
   }
   return tests;
@@ -75,8 +72,8 @@ const timeoutAfter = (ms, what) => {
 };
 
 // Each test gets its own extension host (its own globalState, prefs and panels) and browser context: none leaks into another.
-async function runOne(browser, test, ui, o) {
-  const fullId = `[${ui}] ${test.id}`;
+async function runOne(browser, test, o) {
+  const fullId = test.id;
   const t0 = Date.now();
   const problems = [];
   const libav = [];
@@ -98,9 +95,9 @@ async function runOne(browser, test, ui, o) {
   const limit = timeoutAfter(test.timeout || DEFAULT_TIMEOUT, fullId);
   try {
     await Promise.race([(async () => {
-      server = await TwinServer.start({ ui, settings: { ...SETTINGS, ...test.settings } });
+      server = await TwinServer.start({ settings: { ...SETTINGS, ...test.settings } });
       const panel = await server.open(path.resolve(ROOT, test.clip));
-      const t = new TwinTest({ page, context, panel, server, ui, id: test.id });
+      const t = new TwinTest({ page, context, panel, server, id: test.id });
       await page.goto(panel.url);
       await t.opened();
       await test.run(t);
@@ -113,7 +110,7 @@ async function runOne(browser, test, ui, o) {
   if (server) problems.push(...server.hostErrors.map((h) => `host: ${h}`));
   if (!error && problems.length) error = new Error(problems.join('\n'));
   else if (error && problems.length) error.message += `\n${problems.join('\n')}`;
-  const safe = `${ui}-${test.id}`.replace(/[^\w.-]+/g, '_');
+  const safe = test.id.replace(/[^\w.-]+/g, '_');
   try {
     if (error) {
       fs.mkdirSync(OUT, { recursive: true });
@@ -127,7 +124,7 @@ async function runOne(browser, test, ui, o) {
   } catch { shot = null; }
   await context.close().catch(() => {});
   if (server) await server.close();
-  return { id: test.id, ui, ok: !error, ms: Date.now() - t0, error: error ? String(error.stack || error) : null, screenshot: shot, libavLog: libav };
+  return { id: test.id, ok: !error, ms: Date.now() - t0, error: error ? String(error.stack || error) : null, screenshot: shot, libavLog: libav };
 }
 
 async function pool(items, n, fn) {
@@ -142,12 +139,9 @@ async function pool(items, n, fn) {
 async function main() {
   const o = parseArgs(process.argv.slice(2));
   const re = o.grep !== null ? new RegExp(o.grep) : null;
-  const uis = o.ui === 'both' ? UIS : [o.ui];
-  const all = loadTests();
-  const plan = uis.map((ui) => ({ ui, tests: all.filter((t) => t.ui.includes(ui) && (!re || re.test(`[${ui}] ${t.id}`))) }));
-  const count = plan.reduce((n, p) => n + p.tests.length, 0);
-  if (o.list) { for (const p of plan) for (const t of p.tests) console.log(`[${p.ui}] ${t.id}`); return 0; }
-  if (!count) { console.error(`twin: no test matches${re ? ` --grep ${o.grep}` : ''} --ui ${o.ui}`); return 1; }
+  const tests = loadTests().filter((t) => !re || re.test(t.id));
+  if (o.list) { for (const t of tests) console.log(t.id); return 0; }
+  if (!tests.length) { console.error(`twin: no test matches${re ? ` --grep ${o.grep}` : ''}`); return 1; }
 
   const t0 = Date.now();
   const { chromium } = playwright();
@@ -156,16 +150,12 @@ async function main() {
   const workers = o.workers > 0 ? o.workers : Math.max(1, Math.min(4, Math.floor(os.cpus().length / 2)));
   const results = [];
   try {
-    for (const p of plan) {
-      if (!p.tests.length) continue;
-      // A phase per UI: the extension reads the UI from the process environment (test/twin/server.js).
-      results.push(...await pool(p.tests, workers, async (test) => {
-        const r = await runOne(browser, test, p.ui, o);
-        console.log(`${r.ok ? '  ok  ' : '  FAIL'} [${r.ui}] ${r.id} (${r.ms} ms)`);
-        if (!r.ok) console.log(`${r.error.replace(/^/gm, '        ')}${r.screenshot ? `\n        screenshot: ${path.relative(ROOT, r.screenshot)}` : ''}`);
-        return r;
-      }));
-    }
+    results.push(...await pool(tests, workers, async (test) => {
+      const r = await runOne(browser, test, o);
+      console.log(`${r.ok ? '  ok  ' : '  FAIL'} ${r.id} (${r.ms} ms)`);
+      if (!r.ok) console.log(`${r.error.replace(/^/gm, '        ')}${r.screenshot ? `\n        screenshot: ${path.relative(ROOT, r.screenshot)}` : ''}`);
+      return r;
+    }));
   } finally {
     await browser.close();
   }

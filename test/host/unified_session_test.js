@@ -57,7 +57,7 @@ const toasts = (posts) => posts.filter((m) => m.type === 'toast').map((m) => m.t
     assert.strictEqual(panel.title, 'a.mp4 · b.mp4 · c.mp4');
     assert.strictEqual(posts.pop().compare, false);
     assert.deepStrictEqual(s.order, ['a.mp4', 'b.mp4', 'c.mp4']);
-    assert.ok(/class="compare"/.test(s.render({
+    assert.ok(/class="compare vpe-svelte"/.test(s.render({
       cspSource: 'c:', uri: (...p) => p.join('/'), base: 'b', loader: 'l.js', nonce: 'N', cfg: {},
     })), 'two or more clips: body.compare');
     assert.strictEqual(s.ready, false, 'a new page waits for ready again');
@@ -67,7 +67,7 @@ const toasts = (posts) => posts.filter((m) => m.type === 'toast').map((m) => m.t
     assert.strictEqual(panel.title, 'b.mp4');
     assert.strictEqual(s.capture, false);
     const html = s.render({ cspSource: 'c:', uri: (...p) => p.join('/'), base: 'b', loader: 'l.js', nonce: 'N', cfg: {} });
-    assert.ok(!/<body class=/.test(html) && /src="dist\/page-entry\.js"/.test(html), 'one clip: no body class; the unified boot script');
+    assert.ok(/<body class="vpe-svelte">/.test(html) && /src="dist\/page-entry\.js"/.test(html), 'one clip: no compare class; the unified boot script');
     assert.strictEqual(panel.webview.html, html);
   }
 

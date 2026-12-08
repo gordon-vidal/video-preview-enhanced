@@ -16,19 +16,18 @@ import { deliverToDecoder, isDecoderType, keyOf } from './decoderRoutes';
 import { ExactFrames } from './ExactFrames';
 import { InspectionSurface, type InspectionToolHosts } from './InspectionSurface';
 import type {
-  AudioTracks, BootEnv, ClipSpec, CreatePlayer, DesktopLegacyInputs, EndInfo, EngineAdapterApi, LegacyUiApi, LegacyViewApi,
-  LegacyViewHandle, PageAdapter, PageConfig, PageDecoder, PageEngine, PagePort, PageProbes, Playback, PlayerHooks, RawMessage,
-  Session, StateApi, SubtitleParts, TabState, TileOffset, ToolHosts, ViewPrefs, WorkspaceState,
-} from './legacy';
+  AudioTracks, BootEnv, ClipSpec, CreatePlayer, EndInfo, EngineAdapterApi, PageAdapter, PageConfig, PageDecoder, PageEngine,
+  PagePort, PageProbes, PageViewApi, PageViewApiHandle, Playback, PlayerHooks, RawMessage, Session, SubtitleParts, TabState,
+  TileOffset, ToolHosts, ViewPrefs, WorkspaceState,
+} from './types';
 import { OpeningOverlay } from './OpeningOverlay';
 import { PageEngineCapabilities } from './PageEngineCapabilities';
 import type { ReleaseStack } from './ReleaseStack';
 import { StartupLog } from './StartupLog';
 import { TileBudgets, type BudgetTarget, type BudgetTile } from './TileBudgets';
-import { LegacyMarkup } from './LegacyMarkup';
 import { SvelteShell } from './SvelteShell';
 import { SveltePageView, type SveltePageViewDeps } from './SveltePageView';
-import type { WorkspaceStateApi } from './WorkspaceBridge';
+import { WorkspaceModel as S } from './WorkspaceModel';
 import type { WidgetLookup } from './WidgetLookup';
 
 type Rec = { readonly [key: string]: unknown };
@@ -42,10 +41,7 @@ export interface PageParts {
   readonly doc: Document;
   readonly vscode: VsCodeApi;
   readonly cfg: PageConfig;
-  readonly S: StateApi;
   readonly EngineApi: EngineAdapterApi;
-  /** media/player-ui.js: only the legacy view asks for it. */
-  readonly uiApi: () => LegacyUiApi;
   readonly widgets: WidgetLookup;
   readonly Session: Session;
   readonly playbackApi: Playback;
@@ -64,8 +60,8 @@ export interface SessionSnapshot {
 
 /** The booted page: what its owner and the tests use. */
 export interface UnifiedApp {
-  readonly ui: LegacyViewApi;
-  readonly view: LegacyViewHandle;
+  readonly ui: PageViewApi;
+  readonly view: PageViewApiHandle;
   readonly playerSession: PageSession;
   readonly host: PagePort;
   readonly platform: VsCodePagePlatform;
@@ -92,12 +88,11 @@ export class UnifiedPage implements UnifiedApp {
   readonly playback: Player;
   readonly playerSession: PageSession;
   readonly engine: PageEngine;
-  readonly ui: LegacyViewApi;
-  readonly view: LegacyViewHandle;
+  readonly ui: PageViewApi;
+  readonly view: PageViewApiHandle;
   readonly host: PagePort;
   readonly platform: VsCodePagePlatform;
 
-  private readonly S: StateApi;
   private readonly cfg: PageConfig;
   private readonly doc: Document;
   private readonly win: Window | null;
@@ -124,7 +119,7 @@ export class UnifiedPage implements UnifiedApp {
   private readonly audioTracks: AudioTracks;
   private readonly probes: PageProbes;
   private readonly start: StartTarget;
-  private mounted: LegacyViewApi | null = null;
+  private mounted: PageViewApi | null = null;
   private disposed = false;
   private opened = false;
   private tickPending = false;
@@ -142,8 +137,7 @@ export class UnifiedPage implements UnifiedApp {
   private pageHidden = false;
 
   constructor(parts: PageParts, private readonly undo: ReleaseStack) {
-    const { env, win, doc, vscode, cfg, S, EngineApi, widgets, Session, clock, host, platform } = parts;
-    this.S = S;
+    const { env, win, doc, vscode, cfg, EngineApi, widgets, Session, clock, host, platform } = parts;
     this.cfg = cfg;
     const grid = widgets.global('CompareGrid');
     const mem = isRec(cfg.engine) && isRec(cfg.engine['mem']) ? cfg.engine['mem'] : null;
@@ -197,7 +191,7 @@ export class UnifiedPage implements UnifiedApp {
       log: (line) => this.log(line), decoderCount: () => this.players.size,
       letterOf: (id) => {
         const i = this.mounted ? this.tab().tiles.indexOf(id) : -1;
-        const letter = String(S.TILE_KEYS || '')[i];
+        const letter = S.TILE_KEYS[i];
         return i >= 0 && letter ? letter : null;
       },
       tiles: () => (this.disposed || !this.mounted ? null : this.tab().tiles),
@@ -219,11 +213,10 @@ export class UnifiedPage implements UnifiedApp {
       },
       afterTileTick: (id, p, shown) => this.afterTileTick(id, p, shown),
     });
-    this.playback.on('intent', ({ id, frame }) => {
+    this.playback.on('intent', ({ frame }) => {
       const ui = this.view$();
       const playing = this.tab().playing;
-      if (typeof ui.onDecoderFrame === 'function') ui.onDecoderFrame(frame, id);
-      else ui.setState(S.seekFrame(ui.getState(), frame), 'presentation');
+      ui.onDecoderFrame(frame);
       if (playing) this.reportPos(false);
       this.feedClock();
     });
@@ -231,7 +224,7 @@ export class UnifiedPage implements UnifiedApp {
     this.playback.on('error', ({ id, error }) => this.log(`decoder ${id} tick: ${String(error)}`));
     this.playback.on('state', (state) => {
       if (this.disposed) return;
-      if (typeof this.mounted?.setLoading === 'function') this.mounted.setLoading(state.loading, this.tickTime);
+      this.mounted?.setLoading(state.loading, this.tickTime);
       const behind = state.behind || [];
       if (!behind.length) this.behindNotified.clear();
       else {
@@ -343,9 +336,10 @@ export class UnifiedPage implements UnifiedApp {
     if (errors.length) throw errors[0];
   };
 
-  private mountView(parts: PageParts, initial: WorkspaceState): LegacyViewHandle {
+  /** The Svelte player (ui/) over the page session, with the page's standalone view (SveltePageView) under it. */
+  private mountView(parts: PageParts, initial: WorkspaceState): PageViewApiHandle {
     const { doc, win, cfg } = this;
-    const svelte = cfg.ui === 'svelte' ? SvelteShell.open(doc, parts.widgets.get('VpeSvelteUi'), this.log, { failOnMissing: !!cfg.debug }) : null;
+    const svelte = SvelteShell.open(doc, parts.widgets.get('VpeSvelteUi'));
     const scope = new MountLifetime(win || globalThis);
     // The scope goes after the view's own dispose: view, scope, then the session and the platform.
     this.undo.add(() => scope.dispose());
@@ -357,41 +351,18 @@ export class UnifiedPage implements UnifiedApp {
       reader: parts.env.pixelReader || new CanvasPixelReader(doc),
       preview: this.previewPainter(),
     }, scope.signal);
-    if (svelte) return this.mountSvelte(parts, svelte, initial, scope, surfaces);
-    const { S } = this;
-    const panels = parts.widgets.get('VpeWebviewUi')?.PlayerPanels;
-    const baseWidgets = parts.env.widgets || {};
-    const { scopesHost, pixelHost, xrayHost } = this.tools;
-    const legacy: DesktopLegacyInputs = {
-      win, stateApi: S, engine: this.engine, host: this.host, transport: this.api.transport,
-      widgets: panels ? { ...baseWidgets, VpePanels: this.audioTracks.wrapPanels(panels) } : baseWidgets,
-      initial, prefs: cfg.prefs, railCfg: cfg.rail || cfg.railCfg, page: cfg.page, tickMs: 0,
-      onChange: (ws) => this.onChange(ws), onIntent: (t, commit, kind) => this.onIntent(t, commit, kind),
-      playbackState: this.playback.state, plan: this.playerSession,
-      inspectWidgets: { scopes: scopesHost, inspector: pixelHost, xray: xrayHost },
-    };
-    const handle = parts.uiApi().mountDesktop(legacy)({ root: doc.body, session: this.playerSession, platform: this.platform, surfaces, scope });
-    this.undo.add(() => handle.dispose());
-    return handle;
-  }
-
-  /** The Svelte player alone: no legacy controller (media/player-ui.js) is made, its markup leaves the page while it runs. */
-  private mountSvelte(parts: PageParts, svelte: SvelteShell, initial: WorkspaceState, scope: MountLifetime, surfaces: ClipSurfaces): LegacyViewHandle {
-    const { doc, win, cfg } = this;
     const session = this.playerSession;
     const { scopesHost, pixelHost, xrayHost } = this.tools;
-    const markup = LegacyMarkup.detach(doc);
-    this.undo.add(() => markup.restore());
     const webviewUi = parts.widgets.require('VpeWebviewUi') as unknown as SveltePageViewDeps['ui'];
     const view = new SveltePageView({
-      doc, win, cfg, S: this.S as WorkspaceStateApi, session, sessionApi: this.sessionApi, platform: this.platform, host: this.host,
+      doc, win, cfg, session, sessionApi: this.sessionApi, platform: this.platform, host: this.host,
       engine: this.engine, transport: this.api.transport, ui: webviewUi, ab: parts.widgets.require('VpeAbLoop').create(),
       visibility: parts.widgets.get('VpePlayerUiInput') ?? null, time: parts.widgets.get('VpeTime') ?? null, initial, audio: this.audioTracks,
       inspectWidgets: { scopes: scopesHost, inspector: pixelHost, xray: xrayHost }, ownsKey: svelte.ownsKey, signal: scope.signal,
       onChange: (ws) => this.onChange(ws), onIntent: (t, commit, kind) => this.onIntent(t, commit, kind),
       shownFrame: (id) => this.shownFrame(id),
     });
-    const handle: LegacyViewHandle = { api: view, dispose: () => view.dispose() };
+    const handle: PageViewApiHandle = { api: view, dispose: () => view.dispose() };
     this.undo.add(() => handle.dispose());
     const sources = view.svelteSources({ audio: this.audioTracks });
     const inspection = sources.inspection
@@ -486,12 +457,12 @@ export class UnifiedPage implements UnifiedApp {
     }, () => null);
   }
 
-  private view$(): LegacyViewApi {
-    return this.mounted as LegacyViewApi;
+  private view$(): PageViewApi {
+    return this.mounted as PageViewApi;
   }
 
   private tab(): TabState {
-    return this.S.getTab(this.view$().getState());
+    return S.getTab(this.view$().getState());
   }
 
   private manyTiles(): boolean {
@@ -518,7 +489,7 @@ export class UnifiedPage implements UnifiedApp {
 
   private prefsNow(): ViewPrefs | null {
     const ui = this.mounted;
-    return ui && typeof ui.getPrefs === 'function' ? ui.getPrefs() || null : null;
+    return ui ? ui.getPrefs() : null;
   }
 
   private loopPref(pr: ViewPrefs | null): boolean {
@@ -552,7 +523,7 @@ export class UnifiedPage implements UnifiedApp {
   }
 
   private offsetOf(t: TabIntent, id: string): TileOffset {
-    return this.S.getOffset ? this.S.getOffset(t as TabState, id) : null;
+    return S.getOffset(t as TabState, id);
   }
 
   private clockIdOf(t: TabIntent): string | null {
@@ -685,16 +656,8 @@ export class UnifiedPage implements UnifiedApp {
     }
     const ui = this.mounted;
     if (!ui) return;
-    const t = this.tab();
     // Any tile, not just the clock: the session converts each tile's offset at that tile's own rate.
-    if (typeof ui.syncClockMeta === 'function') ui.syncClockMeta();
-    else if (this.clockIdOf(t) === id) {
-      const c = this.engine.getClip(id);
-      if (c) {
-        const next = this.S.syncClockMeta(ui.getState(), { fps: c.fps, frames: c.frames });
-        if (next !== ui.getState()) ui.setState(next);
-      }
-    }
+    ui.syncClockMeta();
     ui.render();
     this.scheduleTick();
   }
@@ -745,7 +708,7 @@ export class UnifiedPage implements UnifiedApp {
       this.pendingAutoPlay = false;
       const ui = this.view$();
       const ws = ui.getState();
-      if (!this.S.getTab(ws).playing) ui.setState(this.S.togglePlay(ws));
+      if (!S.getTab(ws).playing) ui.setState(S.togglePlay(ws));
     } else if (wait > 0 && Number.isFinite(wait) && this.autoplayTimer === null) {
       // A paused page stops ticking: this tick asks again when the wait ends.
       this.autoplayTimer = this.clock.setTimer(() => { this.autoplayTimer = null; this.scheduleTick(); }, wait);
@@ -759,16 +722,13 @@ export class UnifiedPage implements UnifiedApp {
 
   private onEnded(info: EndInfo | undefined): void {
     const ui = this.view$();
-    const t = this.tab();
     const onEnd = this.prefsNow()?.onEnd || 'off';
     if (info?.natural) {
       this.log(`end of file: ${onEnd}`);
       this.reportPos(true, true);
     }
-    if (typeof ui.onDecoderEnded === 'function') {
-      const stopped = this.api.transport.reportedReason(info) !== 'natural';
-      ui.onDecoderEnded(stopped ? { natural: false, stopped: true } : { natural: !!info?.natural });
-    } else if (t.playing) ui.setState(this.S.togglePlay(ui.getState()), 'presentation');
+    const stopped = this.api.transport.reportedReason(info) !== 'natural';
+    ui.onDecoderEnded(stopped ? { natural: false, stopped: true } : { natural: !!info?.natural });
     this.feedClock();
   }
 
@@ -826,7 +786,7 @@ export class UnifiedPage implements UnifiedApp {
 
   private onChange(ws: WorkspaceState): void {
     if (this.disposed) return;
-    const t = this.S.getTab(ws);
+    const t = S.getTab(ws);
     this.surfaces?.tilesChanged();
     this.doc.body.classList.toggle('compare', t.tiles.length >= 2);
     this.syncBudgets();
@@ -1119,7 +1079,7 @@ export class UnifiedPage implements UnifiedApp {
     this.sessionNow = { ids, capture: !!capture, maxVideos: maxVideos === undefined ? null : maxVideos };
     const ui = this.view$();
     const ws = ui.getState();
-    const next = applySessionState(this.S, ws, ids, { capture, maxVideos });
+    const next = applySessionState(ws, ids, { capture, maxVideos });
     // setState before onOpen: no decoder starts for a clip the session dropped.
     this.opened = true;
     if (next !== ws) ui.setState(next);

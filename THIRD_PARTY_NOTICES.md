@@ -12,7 +12,6 @@ further down. Everything else in the package is this project's own code under th
 `npm run build` compiles the following MIT-licensed libraries (including their bundled transitive
 dependencies) into the generated bundles in `media/dist/`:
 
-- `media/dist/webview-ui.js` (`npm run build:ui`, from `media/ui/`): Preact, Preact Signals and Floating UI.
 - `media/dist/session-core.js` and `media/dist/page-entry.js`: `@preact/signals-core`.
 - `media/dist/session-core.js`, `media/dist/platform-core.js` and `media/dist/wire-core.js` (`npm run build:session`
   and `npm run build:platform`, from `media/session/`, `media/platform/` and `media/wire/`): `valibot`, which checks
@@ -23,41 +22,10 @@ their full upstream copyright notices and MIT licence texts are included below.
 
 | Package | Version | Licence | Source |
 |---|---|---|---|
-| `preact` | 11.2.0 | MIT | https://github.com/preactjs/preact |
-| `@preact/signals` | 2.11.4 | MIT | https://github.com/preactjs/signals |
 | `@preact/signals-core` | 1.14.5 | MIT | https://github.com/preactjs/signals |
-| `@floating-ui/dom` | 1.8.0 | MIT | https://github.com/floating-ui/floating-ui |
-| `@floating-ui/core` | 1.8.0 | MIT | https://github.com/floating-ui/floating-ui |
-| `@floating-ui/utils` | 0.2.12 | MIT | https://github.com/floating-ui/floating-ui |
 | `valibot` | 1.5.0 | MIT | https://github.com/open-circle/valibot |
 
-### Preact (`preact`)
-
-```
-The MIT License (MIT)
-
-Copyright (c) 2015-present Jason Miller
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
-### Preact Signals (`@preact/signals`, `@preact/signals-core`)
+### Preact Signals (`@preact/signals-core`)
 
 ```
 The MIT License (MIT)
@@ -125,14 +93,17 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 ## Svelte player libraries (bundled into `media/dist/vpe-ui.js` and `media/dist/vpe-ui.css`)
 
 `npm run build:svelte` builds `media/dist/vpe-ui.js` and `media/dist/vpe-ui.css` from the `ui/` package
-([ADR 0010](docs/adr/0010-svelte-ui-stack-and-verifiers.md)) and bundles the libraries below (with `@floating-ui/*`,
-listed above). They are dependencies of `ui/package.json`, whose `node_modules` is not shipped.
+([ADR 0010](docs/adr/0010-svelte-ui-stack-and-verifiers.md)) and bundles the libraries below (their licence texts follow the table or, for
+`@floating-ui/*`, are above). They are dependencies of `ui/package.json`, whose `node_modules` is not shipped.
 
 | Package | Version | Licence | Source |
 |---|---|---|---|
 | `svelte` | 5.60.2 | MIT | https://github.com/sveltejs/svelte |
 | `bits-ui` | 2.24.0 | MIT | https://github.com/huntabyte/bits-ui |
 | `runed` | 0.35.1 | MIT | https://github.com/svecosystem/runed |
+| `@floating-ui/dom` | 1.8.0 | MIT | https://github.com/floating-ui/floating-ui |
+| `@floating-ui/core` | 1.8.0 | MIT | https://github.com/floating-ui/floating-ui |
+| `@floating-ui/utils` | 0.2.12 | MIT | https://github.com/floating-ui/floating-ui |
 | `svelte-toolbelt` | 0.10.7 | MIT | https://github.com/huntabyte/svelte-toolbelt |
 | `@lucide/svelte` | 1.88.0 | ISC | https://github.com/lucide-icons/lucide |
 | `tailwindcss` (generated CSS) | 4.3.5 | MIT | https://github.com/tailwindlabs/tailwindcss |

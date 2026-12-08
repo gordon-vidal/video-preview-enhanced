@@ -249,9 +249,3 @@ export function yuvOf(
       .then((layouts) => sample(format, buf, layouts, vr.x + sx - ax, vr.y + sy - ay) || null, () => null);
   } catch { return null; }
 }
-
-/** `n`² RGBA around (x, y) of an exact frame's 2D context; null when it cannot be read. */
-export function exactBlock(ctx: Pick<CanvasRenderingContext2D, 'getImageData'> | null, x: number, y: number, n = LOUPE_PX): ArrayLike<number> | null {
-  if (!ctx) return null;
-  try { return ctx.getImageData(x - (n >> 1), y - (n >> 1), n, n).data; } catch { return null; }
-}

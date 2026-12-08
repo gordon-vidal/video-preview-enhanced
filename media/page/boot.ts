@@ -1,7 +1,7 @@
 import type { PageTag, VsCodeApi } from '../session/VsCodeWebviewPort';
 import { readCfg } from './clipSpecs';
 import { releaseUnclaimedEarlyFetch } from './EarlyFetch';
-import type { BootEnv, EngineAdapterApi, LegacyUiApi, Playback, StateApi } from './legacy';
+import type { BootEnv, EngineAdapterApi, Playback } from './types';
 import { ReleaseStack } from './ReleaseStack';
 import { UnifiedPage, type PageParts, type UnifiedApp } from './UnifiedPage';
 import { WidgetLookup } from './WidgetLookup';
@@ -11,9 +11,7 @@ type ClockHost = Parameters<Playback['clock']['createSystemClock']>[0];
 interface BrowserGlobals {
   readonly window?: Window;
   readonly acquireVsCodeApi?: () => VsCodeApi;
-  readonly VpePlayerState?: StateApi;
   readonly VpeEngineAdapter?: EngineAdapterApi;
-  readonly VpePlayerUi?: LegacyUiApi;
 }
 
 /** Boots the page: everything it makes is released, newest first, by its dispose or by a boot that throws. */
@@ -52,7 +50,6 @@ function openPage(env: BootEnv, undo: ReleaseStack): PageParts {
   if (!vscode) throw new Error('VpeUnified.boot: the webview API (vscode) is required');
   const cfg = env.cfg || readCfg(doc);
   const widgets = new WidgetLookup(env.widgets || {}, win);
-  const S = need('VpePlayerState', env.stateApi || G.VpePlayerState);
   const EngineApi = need('VpeEngineAdapter', env.engineApi || G.VpeEngineAdapter);
   const Session = need('VpeSession', widgets.get('VpeSession'));
   const playbackApi = widgets.require('VpePlayback');
@@ -69,7 +66,7 @@ function openPage(env: BootEnv, undo: ReleaseStack): PageParts {
   });
   undo.add(() => platform.dispose());
   return {
-    env, win, doc, vscode, cfg, S, EngineApi, uiApi: () => need('VpePlayerUi', env.uiApi || G.VpePlayerUi), widgets, Session,
+    env, win, doc, vscode, cfg, EngineApi, widgets, Session,
     playbackApi, clock, canFrame, host, platform,
   };
 }

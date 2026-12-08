@@ -2,7 +2,7 @@
 // The page's tab, end and open-target policy, read at its boundary: the tab, the bar, the host messages and the decoder
 // edge. Characterizes the behaviour the session owns (docs/adr/0005-typescript-oop-and-headless-session.md).
 const assert = require('assert');
-const { withPage, S } = require('./page');
+const { withPage } = require('./page');
 const { createRunner } = require('./runner');
 
 const { test, done } = createRunner('session_policy_sim');
@@ -11,63 +11,24 @@ const clip = (id, fps, frames, extra = {}) => ({ id, name: `${id.toLowerCase()}.
 const seeksOf = (p) => p.edge.filter((e) => e.op === 'seekFrame' || e.op === 'seekTime');
 const sentSince = (page, n, type) => page.posted.slice(n).filter((m) => m.type === type);
 
-/** A second tab next to the booted one: tiles, clock and view of its own. */
-const withTab = (ws, o) => ({ ...ws, tabs: [...ws.tabs, S.createTab({ id: ws.nextTabId, maxVideos: ws.maxVideos, ...o })],
-  nextTabId: ws.nextTabId + 1 });
 
 // ---- tabs: each keeps its own position, view and Compare state; the session takes one over in one step ----
 
-test('tabs: switching restores each tab\'s frame, clock, layout and zoom; the decoder hears one seek per switch', () => {
-  const clips = [clip('A', 30, 300), clip('B', 30, 300)];
-  const C = clip('C', 25, 250);
-  withPage('tabs-switch', { clips, tiles: ['A', 'B'] }, (page) => {
-    page.open().settle();
-    page.act('setClock', 'B');
-    page.act('layout', 'spotlight');
-    page.act('seek', 120);
-    page.act('zoomAt', 2, null, null);
-    page.settle();
-    page.send({ type: 'openVideo', clipId: 'C', label: 'c.mp4', forceNewTab: true, clip: C });
-    page.settle();
-    const tab2 = page.tab().id;
-    assert.ok(tab2 !== 1 && page.tab().tiles.join() === 'C', `C opened in a tab of its own: ${JSON.stringify(page.tab().tiles)}`);
-    page.act('seek', 30);
-    page.settle();
-    assert.strictEqual(page.tab().zoom, 1, 'tab 2 has its own view');
-
-    const posted = page.posted.length;
-    const a = page.player('A');
-    const seeks = seeksOf(a).length;
-    page.commit((ws) => S.selectTab(ws, 1), 'tab 1');
-    page.settle();
-    const t = page.tab();
-    assert.deepStrictEqual([t.id, t.tiles, t.clockId, t.layout, t.frame, t.zoom], [1, ['A', 'B'], 'B', 'spotlight', 120, 2],
-      'tab 1 as it was');
-    assert.strictEqual(page.bar().frame, 120, 'the bar says it');
-    assert.ok(seeksOf(a).length - seeks <= 1, `at most one seek per decoder: ${seeksOf(a).length - seeks}`);
-    assert.deepStrictEqual(sentSince(page, posted, 'tiles').map((m) => [m.tiles, m.current]), [[['A', 'B'], 'B']],
-      'the host hears the tab\'s tiles once, naming its own clock');
-
-    const back = page.posted.length;
-    page.commit((ws) => S.selectTab(ws, tab2), 'tab 2 again');
-    page.settle();
-    assert.deepStrictEqual([page.tab().tiles, page.tab().frame, page.tab().zoom], [['C'], 30, 1], 'tab 2 as it was');
-    assert.deepStrictEqual(sentSince(page, back, 'tiles').map((m) => [m.tiles, m.current]), [[['C'], 'C']]);
-  });
-});
-
 test('tabs: A–B marks belong to the tab on screen; another tab starts without them', () => {
-  withPage('tabs-marks', { clips: [clip('A', 30, 300)] }, (page) => {
+  const B = clip('B', 30, 300);
+  withPage('tabs-marks', { clips: [clip('A', 30, 300), B] }, (page) => {
     page.open().settle();
     page.act('seek', 30);
     page.act('setMarkAt', 'a', 30);
     page.act('setMarkAt', 'b', 60);
     page.settle();
     assert.strictEqual(page.ui.getPrefs().abSet, true);
-    page.commit((ws) => withTab(ws, { tiles: ['A'], frame: 200, fps: 30, maxFrame: 299 }), 'add tab 2');
-    page.commit((ws) => S.selectTab(ws, 2), 'tab 2');
+    page.send({ type: 'openVideo', clipId: 'B', label: 'b.mp4', forceNewTab: true, clip: B });
     page.settle();
+    assert.deepStrictEqual(page.tab().tiles, ['B'], 'B opened in tab 2');
     assert.strictEqual(page.ui.getPrefs().abSet, false, 'no marks on tab 2');
+    page.act('seek', 200);
+    page.settle();
     assert.strictEqual(page.tab().frame, 200);
     page.act('playPause');
     page.advance(1000);
@@ -120,7 +81,7 @@ test('start target: a link wins over a saved position; it lands once, paused, wi
     page.open().settle();
     assert.deepStrictEqual([page.tab().frame, page.tab().playing], [30, false]);
     assert.strictEqual(page.player().currentFrame(), 30);
-    assert.ok(!/Resumed/.test(page.doc.getElementById('toast').textContent), 'no resume toast');
+    assert.ok(!page.toasts.some((t) => /Resumed/.test(t)), 'no resume toast');
   });
 });
 

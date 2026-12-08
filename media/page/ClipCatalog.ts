@@ -1,5 +1,5 @@
 import { clipsOf, descriptorOf } from './clipSpecs';
-import type { ClipSpec, PageAdapter, PageConfig } from './legacy';
+import type { ClipSpec, PageAdapter, PageConfig } from './types';
 
 /** What the host sent to open a clip with (frames meta, sound, libav meta): kept for each restart. */
 export type OpenWith = { readonly [key: string]: unknown };

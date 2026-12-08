@@ -11,7 +11,6 @@ const CAPABILITIES = ['thumbnails', 'inspector', 'subtitles', 'transcode'];
 module.exports.tests = [
   {
     name: 'the host sends the opened clip and the page shows it',
-    ui: ['svelte', 'legacy'],
     clip: CLIP,
     async run(t) {
       const first = t.panel.posted[0];
@@ -100,23 +99,10 @@ module.exports.tests = [
   },
   {
     name: 'the host lists the folder for the rail',
-    ui: ['svelte', 'legacy'],
     clip: FOLDER_CLIP,
     async run(t) {
       const rail = await t.waitFor(() => t.panel.posted.find((m) => m.type === 'rail' && m.op === 'pos'), { message: 'a rail position from the host' });
       t.assert(rail.index === 0 && rail.count === 3, `rail position: ${JSON.stringify(rail)}`);
-    },
-  },
-  {
-    name: 'Next video in folder asks VS Code to open the neighbour',
-    ui: ['legacy'],
-    clip: FOLDER_CLIP,
-    async run(t) {
-      await t.waitFor(() => t.panel.posted.some((m) => m.type === 'rail'), { message: 'the rail' });
-      await t.button('Next video in folder').click();
-      const { vscode } = t.server.ext;
-      const opened = await t.waitFor(() => (vscode.executed || []).find((c) => c[0] === 'vscode.openWith'), { message: 'vscode.openWith' });
-      t.assert(path.basename(opened[1].fsPath) === 'n2.mp4', `opened ${opened[1].fsPath}`);
     },
   },
   {
@@ -136,7 +122,7 @@ module.exports.tests = [
     },
   },
   {
-    name: 'the Svelte player runs alone: #vpe-svelte is mounted and no legacy controller or markup is under it',
+    name: 'the Svelte player is the page: #vpe-svelte is mounted and no other player markup is in it',
     clip: CLIP,
     async run(t) {
       const page = await t.page.evaluate(() => ({
@@ -145,8 +131,8 @@ module.exports.tests = [
         ctxMenu: !!(window.vpeUnified && window.vpeUnified.ui && window.vpeUnified.ui.ctxMenu),
       }));
       t.assert(page.root, '#vpe-svelte has nothing mounted in it');
-      t.assert(!page.legacy.length, `legacy markup in the page: #${page.legacy.join(', #')}`);
-      t.assert(!page.ctxMenu, 'the page view is the legacy controller');
+      t.assert(!page.legacy.length, `other player markup in the page: #${page.legacy.join(', #')}`);
+      t.assert(!page.ctxMenu, 'the page view is not the Svelte page view');
     },
   },
   {

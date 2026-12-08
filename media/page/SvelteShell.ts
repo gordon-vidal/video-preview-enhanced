@@ -89,36 +89,20 @@ export interface SvelteUiApi {
   ownsPlayerKey(event: KeyboardEvent, win?: Window): boolean;
 }
 
-export interface SvelteOpenOptions {
-  readonly failOnMissing?: boolean;
-}
-
-export const SVELTE_BODY_CLASS = 'vpe-svelte';
 const SVELTE_ROOT_ID = 'vpe-svelte';
 
 /**
- * The Svelte player (#cfg ui: 'svelte'), alone on the page: no legacy controller runs under it. The page's
+ * The Svelte player (ui/, ADR 0010), the page's only view. The page's
  * SveltePageView bridges the workspace to the session and owns the hotkeys, which ask the Svelte overlays first.
  */
 export class SvelteShell {
   private constructor(private readonly api: SvelteUiApi, private readonly root: HTMLElement) {}
 
-  /**
-   * Null, with the legacy view shown again, when the page asked for it but the bundle or its root is missing. In test
-   * mode (`failOnMissing`, set from the debug config, or body[data-vpe-test="1"], or window.__VPE_TEST__) that throws
-   * instead: a silent fallback would let a scenario pass against the legacy view while the Svelte one is broken.
-   */
-  static open(doc: Document, api: SvelteUiApi | null | undefined, log: (line: string) => void, options?: SvelteOpenOptions): SvelteShell | null {
+  /** The page cannot run without the player: a missing bundle or root fails the boot (autoBoot says so on the page). */
+  static open(doc: Document, api: SvelteUiApi | null | undefined): SvelteShell {
     const root = doc.getElementById(SVELTE_ROOT_ID);
     if (api && typeof api.createSvelteMount === 'function' && root) return new SvelteShell(api, root);
-    const why = `${api ? `#${SVELTE_ROOT_ID} is missing` : 'media/dist/vpe-ui.js is missing'}`;
-    if (options?.failOnMissing || doc.body?.dataset?.vpeTest === '1' || (doc.defaultView as { __VPE_TEST__?: unknown } | null)?.__VPE_TEST__) {
-      throw new Error(`svelte ui: ${why} (test mode: refusing to fall back to the legacy view)`);
-    }
-    log(`svelte ui: ${why}; showing the legacy view`);
-    doc.body.classList.remove(SVELTE_BODY_CLASS);
-    root?.remove();
-    return null;
+    throw new Error(`svelte ui: ${api ? `#${SVELTE_ROOT_ID} is missing` : 'media/dist/vpe-ui.js is missing'}`);
   }
 
   readonly ownsKey = (event: KeyboardEvent): boolean =>

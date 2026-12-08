@@ -71,8 +71,7 @@ Both spellings work, in any case: `--dry-run` and `-DryRun`, `--no-ffmpeg-on-pat
 | `--stress` | generate any missing `stress` clips (below) and include them; `--stress-quick`: the same, shorter. Already-generated clips are included automatically even without this flag |
 | `--ffmpeg <exe>` | seed `videoPreviewEnhanced.ffmpegPath` with this ffmpeg (ffprobe next to it): every review uses it, with no setup popup or download. Useful when the ffmpeg on PATH has an NVENC newer than your NVIDIA driver (the extension then encodes on the CPU and says so) |
 | `--transcode <mode>` | `auto`, `always` or `off`: seeds `videoPreviewEnhanced.transcode` in the throwaway profile (default: not set) |
-| `--legacy-ui` | show the legacy player instead of the default Svelte 5 one ([ADR 0010](adr/0010-svelte-ui-stack-and-verifiers.md)): starts VS Code with `VPE_UI=legacy` |
-| `--svelte-ui` | accepted, does nothing: Svelte 5 is the default |
+| `--svelte-ui` | accepted, does nothing: Svelte 5 is the only player UI |
 | `--ui` | open the menu |
 | `--dry-run` | print every command and path; create and launch nothing |
 | `--no-wait` | return once VS Code started; nothing is cleaned up |

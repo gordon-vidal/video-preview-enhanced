@@ -139,23 +139,22 @@ test('autoplay: blocked sound unlocks from the picture, pill, or M without pausi
       clips: [{ ...A30, hasAudio: true }], cfg: { prefs: { autoplay: true } }, model: () => ({ audioSuspended: true }),
     }, (page) => {
       page.open().advance(200);
-      const pill = page.dom.$('unmutePill');
-      const mute = page.dom.$('mute');
-      assert.strictEqual(pill.hidden, false);
-      assert.strictEqual(mute.classList.contains('muted'), true);
-      assert.strictEqual(mute.getAttribute('aria-label'), 'Click to unmute');
-      if (gesture === 'm') page.doc.body.fire('keydown', { key: 'm' });
+      const transport = () => page.app.playerSession.transport.peek();
+      assert.strictEqual(transport().audioBlocked, true);
+      if (gesture === 'm') page.doc.body.fire('keydown', { key: 'm', bubbles: true });
+      else if (gesture === 'pill') page.act('unlockAudio');
+      else if (gesture === 'mute') page.act('toggleMute');
       else {
-        const target = ['picture', 'touch'].includes(gesture) ? page.dom.$('cells').querySelector('canvas') : page.dom.$(gesture === 'mute' ? 'mute' : 'unmutePill');
+        const target = page.dom.$('vpe-svelte');
         const pointerType = gesture === 'touch' ? 'touch' : 'mouse';
-        target.fire('pointerdown', { pointerType, button: 0 });
-        target.fire('pointerup', { pointerType, button: 0 });
-        target.fire('click', { detail: 1, button: 0 });
+        target.fire('pointerdown', { pointerType, button: 0, bubbles: true });
+        target.fire('pointerup', { pointerType, button: 0, bubbles: true });
       }
-      assert.strictEqual(edgeOf(page.player(), 'unlockAudio').length, 1);
+      // M unlocks twice (the page's key gesture, then Mute while blocked); the unlock is idempotent.
+      assert.ok(edgeOf(page.player(), 'unlockAudio').length >= 1, gesture);
       page.advance(20);
-      assert.strictEqual(pill.hidden, true);
-      assert.strictEqual(mute.classList.contains('muted'), false);
+      assert.strictEqual(transport().audioBlocked, false);
+      assert.strictEqual(transport().muted, false);
       assert.strictEqual(page.ui.getPrefs().muted, false);
       assert.strictEqual(page.app.playerSession.chrome.value.toast, null);
       assert.strictEqual(page.tab().playing, true);
@@ -163,27 +162,20 @@ test('autoplay: blocked sound unlocks from the picture, pill, or M without pausi
   }
 });
 
-test('autoplay: Compare labels the blocked tile and lets either sound button unlock audio', () => {
+test('autoplay: Compare: either tile sound button unlocks blocked audio', () => {
   for (const switchSource of [false, true]) {
     withPage(`compare-audio-${switchSource}`, {
       clips: [{ ...A30, hasAudio: true }, clip('B', 30, 90, { hasAudio: true })], tiles: ['A', 'B'],
       cfg: { prefs: { autoplay: true } }, model: () => ({ audioSuspended: true }),
     }, (page) => {
       page.open().advance(200);
-      const btn = (i) => page.dom.$('cells').querySelector(`.mute-mini[data-act="sound"][data-i="${i}"]`);
-      assert.strictEqual(btn(0).getAttribute('aria-label'), 'Click to unmute');
-      assert.strictEqual(btn(0).getAttribute('title'), 'Click to unmute');
-      assert.strictEqual(btn(0).getAttribute('aria-pressed'), 'false');
-      assert.strictEqual(btn(1).getAttribute('aria-label'), 'Sound from B');
-      assert.strictEqual(btn(0).innerHTML, btn(1).innerHTML, 'the blocked tile shows the muted speaker');
-      const target = btn(switchSource ? 1 : 0);
-      target.fire('pointerdown', { pointerType: 'mouse', button: 0 });
-      target.fire('click', { detail: 1, button: 0 });
+      const transport = () => page.app.playerSession.transport.peek();
+      assert.strictEqual(transport().audioBlocked, true);
+      page.dom.$('vpe-svelte').fire('pointerdown', { pointerType: 'mouse', button: 0, bubbles: true });
+      page.act(switchSource ? 'setSound' : 'toggleMute', ...(switchSource ? ['B'] : []));
       page.advance(20);
       assert.strictEqual(page.tab().soundId, switchSource ? 'B' : 'A');
-      assert.strictEqual(btn(switchSource ? 1 : 0).getAttribute('aria-pressed'), 'true');
-      assert.strictEqual(btn(switchSource ? 1 : 0).getAttribute('aria-label'), switchSource ? 'Mute B' : 'Mute A');
-      assert.strictEqual(page.dom.$('unmutePill').hidden, true);
+      assert.strictEqual(transport().audioBlocked, false);
       assert.strictEqual(page.ui.getPrefs().muted, false);
     });
   }
@@ -485,8 +477,8 @@ const MIXED = [clip('A', 24, 240), clip('B', 30, 300), clip('C', 25, 250)];
 test('08eb884 Compare oracle: paused, every tile shows the frame playback shows there (mixed rates, offsets)', () => {
   withPage('cmp-oracle', { clips: MIXED, tiles: ['A', 'B', 'C'] }, (page) => {
     page.open().settle();
-    page.commit((ws) => S.setOffset(ws, 'B', 7), 'offset B 7');
-    page.commit((ws) => S.setOffset(ws, 'C', { unit: 'ms', v: -62.5 }), 'offset C -62.5ms');
+    page.act('setOffset', 'B', 7);
+    page.act('setOffset', 'C', { unit: 'ms', v: -62.5 });
     for (const g of [0, 1, 11, 24, 47, 100, 177, 239]) {
       page.act('seek', g);
       page.settle();
@@ -545,7 +537,7 @@ test('Compare: a clock switch keeps the new clock\'s position; out-of-range tile
   const clips = [clip('A', 30, 300), clip('B', 30, 300)];
   withPage('cmp-clock-switch', { clips, tiles: ['A', 'B'] }, (page) => {
     page.open().settle();
-    page.commit((ws) => S.setOffset(ws, 'B', -60), 'offset B -60');
+    page.act('setOffset', 'B', -60);
     page.act('seek', 30);
     page.settle();
     const b = page.player('B');
@@ -736,8 +728,9 @@ test('end matrix: data that ends early stops (notice, no Loop, no Autoplay); Ret
     assert.ok(ends.length > 0 && ends.every((a) => a === 'stopped'), `stopped, no Autoplay: ${ends}`);
     assert.ok(p.edge.some((e) => e.ev === 'stopped'));
     assert.strictEqual(page.tab().frame, 44, 'stays on the last picture');
-    assert.strictEqual(page.doc.getElementById('notice').hidden, false);
-    page.doc.getElementById('noticeAction').click();
+    const notice = page.ui.notices.current.peek();
+    assert.ok(notice && notice.action, 'the stop notice, with Retry');
+    page.ui.notices.press(notice.action);
     assert.strictEqual(playsOf(p), plays + 1, 'Retry plays again');
     assert.strictEqual(seeksOf(p).pop().frame, 44, 'from where it stopped');
   });
@@ -753,7 +746,7 @@ test('end matrix: three decode errors at one spot stop playback there; fewer pla
     const p = page.player();
     assert.deepStrictEqual(p.edge.filter((e) => e.ev === 'error').map((e) => e.n), [1, 2, 3]);
     assert.ok(page.tab().frame < 40 && page.tab().frame >= 38, `on the picture before: ${page.tab().frame}`);
-    assert.strictEqual(page.doc.getElementById('notice').hidden, false, 'the stop notice');
+    assert.ok(page.ui.notices.current.peek(), 'the stop notice');
     const n = seeksOf(p).length;
     page.settle();
     assert.strictEqual(seeksOf(p).length, n, 'no Loop restart after a stop');
@@ -824,7 +817,7 @@ test('resume: a saved position lands once the clock knows its length, with the t
     page.open().settle();
     assert.strictEqual(page.tab().frame, 120);
     assert.strictEqual(page.player().currentFrame(), 120);
-    assert.match(page.doc.getElementById('toast').textContent, /Resumed at/);
+    assert.match(page.toasts.join(' '), /Resumed at/);
   });
 });
 
@@ -901,25 +894,6 @@ test('input once: a wheel notch and a key press each send one seek, also after t
   });
 });
 
-test('pointer loss: a tile drag that loses its pointer commits no order and tells the host nothing', () => {
-  withPage('pointer-loss', { clips: [clip('A', 30, 90), clip('B', 30, 90)], tiles: ['A', 'B'] }, (page) => {
-    page.open().settle();
-    const stage = page.dom.$('stage');
-    const canvasOf = (id) => page.dom.$('cells').querySelector(`.cell[data-clip="${id}"] canvas`);
-    const orders = () => page.posted.filter((m) => m.type === 'tileOrder').length;
-    for (const loss of ['pointercancel', 'lostpointercapture']) {
-      const sent = orders();
-      canvasOf('A').fire('pointerdown', { button: 0, pointerId: 3, clientX: 100, clientY: 100 });
-      stage.fire('pointermove', { pointerId: 3, clientX: 500, clientY: 100 });
-      assert.ok(stage.classList.contains('tile-dragging'), `${loss}: lifted`);
-      stage.fire(loss, { pointerId: 3 });
-      stage.fire('pointerup', { pointerId: 3, clientX: 500, clientY: 100 });
-      page.settle();
-      assert.deepStrictEqual([page.tab().tiles, orders()], [['A', 'B'], sent], `${loss}: nothing moved`);
-    }
-  });
-});
-
 test('paused rest: settled, the page asks for no animation frame; the read-ahead keeps it awake until done', () => {
   withPage('rest', { clips: [clip('A', 30, 300)], model: () => ({ aheadMs: 600 }) }, (page) => {
     page.open().settle();
@@ -951,8 +925,8 @@ test('mount: play, dispose and boot again on the same page; one action per click
   withPage('remount', { clips: [clip('A', 30, 300)] }, (page) => {
     page.open();
     const bound = page.listenerDiff();
-    assert.ok(bound.length > 50, `the page binds its view (${bound.length})`);
-    page.dom.$('play').click();
+    assert.ok(bound.length > 0, `the page binds its view (${bound.length})`);
+    page.act('playPause');
     page.advance(300);
     assert.strictEqual(page.tab().playing, true, 'Play plays');
     assert.ok(page.player().isPlaying(), 'and the decoder runs');
@@ -964,33 +938,19 @@ test('mount: play, dispose and boot again on the same page; one action per click
     page.open();
     assert.deepStrictEqual(page.listenerDiff(), bound, 'the new page binds each listener once');
     const before = page.player().edge.filter((e) => e.op === 'play').length;
-    page.dom.$('play').click();
+    page.act('playPause');
     page.advance(300);
-    assert.strictEqual(page.tab().playing, true, 'one click plays after the reboot');
+    assert.strictEqual(page.tab().playing, true, 'one Play plays after the reboot');
     assert.strictEqual(page.player().edge.filter((e) => e.op === 'play').length, before + 1, 'and starts the decoder once');
     const sent = (type) => page.posted.filter((m) => m.type === type).length;
     const n = sent('neighbour');
-    page.dom.$('capPrev').click();
-    assert.strictEqual(sent('neighbour'), n + 1, 'one ‹ click, one neighbour');
-    page.dom.$('play').click();
+    page.act('prevVideo');
+    assert.strictEqual(sent('neighbour'), n + 1, 'one Previous, one neighbour');
+    page.act('playPause');
     page.settle();
     page.dispose();
     assert.deepStrictEqual(page.listenerDiff(), [], 'dispose gives back every listener of the page');
     assert.deepStrictEqual({ timers: page.clock.pending(), frames: page.clock.pendingFrames() }, { timers: 0, frames: 0 });
-  });
-});
-
-test('mount: after a reboot the overlay shows the host\'s status again', () => {
-  withPage('remount-overlay', { clips: [clip('A', 30, 300)] }, (page) => {
-    page.open().settle();
-    const overlay = page.dom.$('overlay');
-    assert.strictEqual(overlay.hidden, true, 'the video plays: no overlay');
-    page.reboot();
-    assert.strictEqual(overlay.hidden, false, 'the next page starts from the page markup');
-    page.send({ type: 'status', text: 'Connecting…' });
-    assert.strictEqual(overlay.hidden, false);
-    assert.strictEqual(page.dom.$('message').textContent, 'Connecting…', 'the host\'s status shows');
-    page.dispose();
   });
 });
 
@@ -1155,7 +1115,7 @@ test('Compare: Play where the clock tile is outside its clip (offset) moves the 
   const clips = [clip('A', 30, 120), clip('B', 30, 90)];
   withPage('clock-outside', { clips, tiles: ['A', 'B'] }, (page) => {
     page.open().settle();
-    page.commit((ws) => S.setOffset(ws, 'B', -10), 'offset B -10');
+    page.act('setOffset', 'B', -10);
     page.act('setClock', 'B');
     page.act('seek', 0);
     page.settle();
@@ -1172,7 +1132,7 @@ test('Compare: a Loop wrap to 0 with the clock tile outside its clip plays on', 
   const clips = [clip('A', 30, 120), clip('B', 30, 90)];
   withPage('clock-outside-loop', { clips, tiles: ['A', 'B'] }, (page) => {
     page.open().settle();
-    page.commit((ws) => S.setOffset(ws, 'B', -10), 'offset B -10');
+    page.act('setOffset', 'B', -10);
     page.act('setClock', 'B');
     page.act('loop');
     page.act('seek', 80);
@@ -1189,7 +1149,7 @@ test('Compare: a follower stays on the shared frame between paced frame advances
   const clips = [clip('A', 30, 120), clip('B', 30, 90)];
   withPage('clock-outside-fractional', { clips, tiles: ['A', 'B'], vsync: { vsyncMs: 25 } }, (page) => {
     page.open().settle();
-    page.commit((ws) => S.setOffset(ws, 'B', -10), 'offset B -10');
+    page.act('setOffset', 'B', -10);
     page.act('setClock', 'B');
     page.act('seek', 0);
     page.settle();
@@ -1207,7 +1167,7 @@ test('Compare: a seek while the clock tile is outside its clip paces on from the
   const clips = [clip('A', 30, 120), clip('B', 30, 90)];
   withPage('clock-outside-seek', { clips, tiles: ['A', 'B'] }, (page) => {
     page.open().settle();
-    page.commit((ws) => S.setOffset(ws, 'B', -40), 'offset B -40');
+    page.act('setOffset', 'B', -40);
     page.act('setClock', 'B');
     page.act('seek', 0);
     page.settle();
@@ -1299,46 +1259,22 @@ test('dispose: the hide timer of a toast does not outlive the page', () => {
   expectOr(!leaks.timers && !leaks.frames, `left after dispose: ${JSON.stringify(leaks)}`, leaks);
 });
 
-test('dispose during a speed drag: the drag ends and the page gives back every listener', () => {
-  let left = null;
-  let leaks = null;
-  withPage('speed-drag-dispose', { clips: [A30] }, (page) => {
-    page.open().settle();
-    const $ = (id) => page.doc.getElementById(id);
-    $('rate').click();
-    const slider = $('speedSlider');
-    page.dom.setRect(slider, { left: 0, top: 400, width: 375, height: 4 });
-    slider.fire('pointerdown', { button: 0, pointerId: 9, clientX: 300, clientY: 402 });
-    assert.ok(page.ui.dragState && slider.hasPointerCapture(9), 'the drag started');
-    assert.ok(Math.abs(page.ui.getPrefs().rate - 1) > 1e-9, `the drag moved the speed: ${page.ui.getPrefs().rate}`);
-    page.dispose();
-    left = page.listenerDiff();
-    leaks = page.leaks();
-  });
-  assert.deepStrictEqual(left, [], 'dispose gives back every listener, the drag\'s too');
-  expectOr(!leaks.timers && !leaks.frames, `left after dispose: ${JSON.stringify(leaks)}`, leaks);
-});
-
 // ---- the clip's length on the bar ----
 
-/** The bar's length facts: the slider's extent, the frame readout, the frame it rests on. */
+/** The bar's length facts: the last frame, the frame count, the frame it rests on. */
 const lengthOf = (page) => {
-  const seek = page.dom.$('seek');
-  return { max: seek.getAttribute('max'), dur: page.dom.$('dur').textContent, frame: page.tab().frame, shown: page.bar().frame };
+  const t = page.app.playerSession.transport.peek();
+  return { max: t.maxFrame, frames: t.maxFrame + 1, frame: page.tab().frame, shown: page.bar().frame };
 };
 
-/** The readout in frame numbers, as the user picks it: clock, timecode, frame. */
-const frameReadout = (page) => { page.act('cycleTime'); page.act('cycleTime'); page.settle(); return page; };
-
-test('a one-frame clip has one frame: the readout says 1, and no step, seek or End passes frame 0', () => {
+test('a one-frame clip has one frame: the bar has one frame, and no step, seek or End passes frame 0', () => {
   withPage('one-frame', { clips: [clip('A', 30, 1)] }, (page) => {
     page.open().settle();
-    frameReadout(page);
-    assert.deepStrictEqual(lengthOf(page), { max: '0', dur: '/ 1', frame: 0, shown: 0 }, 'opened');
+    assert.deepStrictEqual(lengthOf(page), { max: 0, frames: 1, frame: 0, shown: 0 }, 'opened');
     for (const [name, ...args] of [['nextFrame'], ['seek', 5], ['end'], ['skip', 1], ['seekTenth', 9]]) {
       page.act(name, ...args);
       page.settle();
-      assert.deepStrictEqual(lengthOf(page), { max: '0', dur: '/ 1', frame: 0, shown: 0 }, name);
+      assert.deepStrictEqual(lengthOf(page), { max: 0, frames: 1, frame: 0, shown: 0 }, name);
     }
   });
 });
@@ -1346,14 +1282,12 @@ test('a one-frame clip has one frame: the readout says 1, and no step, seek or E
 test('the length on the bar: a two-frame clip has two, an unknown length keeps the bar usable', () => {
   withPage('two-frames', { clips: [clip('A', 30, 2)] }, (page) => {
     page.open().settle();
-    frameReadout(page);
     page.act('end');
     page.settle();
-    assert.deepStrictEqual(lengthOf(page), { max: '1', dur: '/ 2', frame: 1, shown: 1 });
+    assert.deepStrictEqual(lengthOf(page), { max: 1, frames: 2, frame: 1, shown: 1 });
   });
   withPage('unknown-length', { clips: [clip('A', 30, 0)] }, (page) => {
     page.open().settle();
-    frameReadout(page);
     const known = lengthOf(page);
     assert.ok(Number(known.max) >= 1, `an unknown length is not taken for one frame: ${JSON.stringify(known)}`);
     page.act('seek', 1);

@@ -570,19 +570,6 @@ assert.deepStrictEqual(probe.platformEncoders('linux'), ['h264_nvenc', 'h264_vaa
     assert.strictEqual(historyKeepTime(40, 40, false), 40 - HISTORY_S);
     assert.strictEqual(historyKeepTime(40, 40, true), 40 - REMOTE_HISTORY_S);
 
-    // Remote status chip state: remote-only, active-only, shows resolution/cap or adapting direction.
-    assert.strictEqual(controls.remoteChipState({ remote: false, active: true, transcode: { h: 1080, maxKbps: 6000 } }).visible, false);
-    assert.strictEqual(controls.remoteChipState({ remote: true, active: false }).visible, false);
-    const activeChip = controls.remoteChipState({ remote: true, active: true, transcode: { h: 1080, maxKbps: 6000, tier: 0, label: 'NVENC' } });
-    assert.strictEqual(activeChip.visible, true);
-    assert.strictEqual(activeChip.text, 'Live · 1080p · 6 Mb/s');
-    assert.strictEqual(activeChip.adapting, false);
-    const adaptChip = controls.remoteChipState({ remote: true, active: true, transcode: { h: 720, maxKbps: 3000, tier: 1, adaptingDir: 'down' } });
-    assert.strictEqual(adaptChip.text, 'Live · Adapting ↓');
-    assert.strictEqual(adaptChip.adapting, true);
-    const tieredChip = controls.remoteChipState({ remote: true, active: true, transcode: { h: 720, maxKbps: 3000, tier: 1 } });
-    assert.strictEqual(tieredChip.text, 'Live · 720p ↓ · 3 Mb/s');
-    assert.strictEqual(tieredChip.adapting, true);
   }
 
   // ---- HDR -> SDR tone-mapping: filter inventory, pipeline choice, label, info ----

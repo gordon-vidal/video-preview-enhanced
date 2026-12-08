@@ -10,19 +10,6 @@ const { load } = require('../host/mock_vscode');
 const ROOT = path.resolve(__dirname, '..', '..');
 const VIEW_TYPE = 'videoPreviewEnhanced.player';
 
-// The extension reads VPE_UI each time it renders a page (reloads too): servers alive together share one UI.
-const uiHold = { ui: null, count: 0, saved: undefined };
-function holdUi(ui) {
-  if (uiHold.count && uiHold.ui !== ui) throw new Error(`twin: a ${uiHold.ui} server is running; ${ui} needs its own phase`);
-  if (!uiHold.count) { uiHold.saved = process.env.VPE_UI; uiHold.ui = ui; if (ui === 'legacy') process.env.VPE_UI = 'legacy'; else delete process.env.VPE_UI; }
-  uiHold.count++;
-}
-function releaseUi() {
-  if (--uiHold.count > 0) return;
-  uiHold.ui = null;
-  if (uiHold.saved === undefined) delete process.env.VPE_UI; else process.env.VPE_UI = uiHold.saved;
-}
-
 const TYPES = {
   '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json',
   '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.png': 'image/png', '.mp4': 'video/mp4', '.webm': 'video/webm',
@@ -253,7 +240,7 @@ function persistConfiguration(vscode, settings) {
 
 class TwinServer {
   /**
-   * @param {{ settings?: Record<string, unknown>, ui?: 'svelte' | 'legacy' }} [o]  one UI per server (process-wide VPE_UI)
+   * @param {{ settings?: Record<string, unknown> }} [o]
    */
   static async start(o = {}) {
     const s = new TwinServer(o);
@@ -261,9 +248,7 @@ class TwinServer {
     return s;
   }
 
-  constructor({ settings = {}, ui = 'svelte' } = {}) {
-    if (ui !== 'svelte' && ui !== 'legacy') throw new Error(`twin: unknown ui ${ui}`);
-    this.ui = ui;
+  constructor({ settings = {} } = {}) {
     // No "Open Together" bursts: specs open their own panels concurrently and must never be grouped into one Compare.
     this.settings = { 'videoPreviewEnhanced.compare.openTogether': false, ...settings };
     this.opening = Promise.resolve();
@@ -287,8 +272,6 @@ class TwinServer {
         if (port <= 10080 && tries > 0) { this.http.close(() => bind(tries - 1)); return; }
         this.host = `127.0.0.1:${port}`;
         this.origin = `http://${this.host}`;
-        holdUi(this.ui);
-        this.holdsUi = true;
         const lines = this.logLines;
         this.ext = load({
           settings: this.settings,
@@ -334,8 +317,7 @@ class TwinServer {
     const doc = provider.openCustomDocument ? await provider.openCustomDocument(uri, {}, { isCancellationRequested: false }) : { uri };
     await provider.resolveCustomEditor(doc, panel.vscodePanel, { isCancellationRequested: false });
     if (!panel.html) throw new Error(`twin: the extension rendered no page for ${path.basename(abs)}`);
-    const svelte = /<body[^>]*class="[^"]*\bvpe-svelte\b/.test(panel.html);
-    if (svelte !== (this.ui === 'svelte')) throw new Error(`twin: asked for the ${this.ui} UI, the extension rendered ${svelte ? 'svelte' : 'legacy'}`);
+    if (!/<body[^>]*class="[^"]*\bvpe-svelte\b/.test(panel.html)) throw new Error('twin: the extension rendered no Svelte player page');
     return panel;
   }
 
@@ -424,7 +406,6 @@ class TwinServer {
       this.http.close(() => resolve());
       this.http.closeAllConnections();
     });
-    if (this.holdsUi) { this.holdsUi = false; releaseUi(); }
   }
 }
 

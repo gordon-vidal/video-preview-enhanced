@@ -1,14 +1,13 @@
 import type * as PlaybackModule from '../playback/index';
 import type { Clock } from '../playback/clock';
-import type { Decoder, TabIntent } from '../playback/index';
+import type { Decoder } from '../playback/index';
 import type * as SessionModule from '../session/index';
-import type { PageSession } from '../session/PageSession';
 import type { VsCodeApi } from '../session/VsCodeWebviewPort';
 import type { ClipSpec, EngineAdapter } from '../unified-contracts';
-import type { IInputAdapter } from '../ui/DesktopInputAdapter';
-import type { PageViewHandle, PageViewMount } from '../ui/view-mount';
+import type { PageViewHandle } from '../ui/view-mount';
 import type { AudioTrackSource } from '../session/HostPorts';
 import type { SvelteUiApi } from './SvelteShell';
+import type { WorkTab, Workspace } from './WorkspaceModel';
 
 export type { ClipSpec, EngineAdapter };
 export type Playback = typeof PlaybackModule;
@@ -22,32 +21,9 @@ export interface RawMessage {
 
 export type TileOffset = number | { unit?: string; v?: number } | null | undefined;
 
-export interface TabState extends TabIntent {
-  readonly id: unknown;
-  readonly layout?: string;
-  readonly spotlightId?: string | null;
-  readonly capture: boolean;
-  readonly maxVideos?: number;
-}
-
-export interface WorkspaceState {
-  readonly tabs: readonly TabState[];
-}
-
-/** media/player-state.js, as the root uses it. */
-export interface StateApi {
-  readonly TILE_KEYS?: string;
-  getTab(ws: WorkspaceState): TabState;
-  createWorkspaceState(o: { tiles: string[]; capture: boolean; frame: number }): WorkspaceState;
-  toggleCapture(ws: WorkspaceState): { state: WorkspaceState };
-  openVideo(ws: WorkspaceState, id: string): { state: WorkspaceState };
-  removeTile(ws: WorkspaceState, id: string): { state: WorkspaceState };
-  moveTile(ws: WorkspaceState, from: number, to: number): WorkspaceState;
-  getOffset?(tab: TabState, id: string): TileOffset;
-  syncClockMeta(ws: WorkspaceState, o: { fps: number; frames: number }): WorkspaceState;
-  togglePlay(ws: WorkspaceState): WorkspaceState;
-  seekFrame(ws: WorkspaceState, frame: number): WorkspaceState;
-}
+/** The page's workspace tab and workspace (WorkspaceModel). */
+export type TabState = WorkTab;
+export type WorkspaceState = Workspace;
 
 export interface ViewPrefs {
   readonly rate?: unknown;
@@ -81,56 +57,24 @@ export interface EndInfo {
   stopped?: boolean;
 }
 
-/** The legacy desktop view's controller (media/player-ui.js create()), as the root drives it. */
-export interface LegacyViewApi {
+/** The page's view (SveltePageView), as the root drives it. */
+export interface PageViewApi {
   readonly parts?: ViewParts;
   render(): void;
   getState(): WorkspaceState;
   setState(next: WorkspaceState, kind?: 'presentation' | 'prefs'): void;
-  getPrefs?(): ViewPrefs | null;
+  getPrefs(): ViewPrefs | null;
   onAudioBlocked(clipId: string, blocked: boolean): void;
   onTileMessage(message: SessionModule.TileMessage): void;
   slowPlayback(request: SessionModule.SlowNoticeRequest): void;
-  syncClockMeta?(): void;
-  onDecoderFrame?(frame: number, clipId?: string): void;
-  onDecoderEnded?(info: EndInfo): void;
-  setLoading?(clipIds: string[], now?: number): void;
+  onDecoderFrame(frame: number): void;
+  syncClockMeta(): void;
+  onDecoderEnded(info: EndInfo): void;
+  setLoading(clipIds: string[], now?: number): void;
 }
 
-export interface LegacyViewHandle extends PageViewHandle {
-  readonly api: LegacyViewApi;
-}
-
-/** A PageViewMount whose handle also lends the controller API the root still reads. */
-export type LegacyViewMount = (...ctx: Parameters<PageViewMount>) => LegacyViewHandle;
-
-/** Byte for byte what media/player-ui.js create() reads besides the page view context. */
-export interface DesktopLegacyInputs {
-  readonly win: Window | null;
-  readonly stateApi: StateApi;
-  readonly engine: PageEngine;
-  readonly host: PagePort;
-  readonly transport: Playback['transport'];
-  readonly widgets: PageWidgets;
-  readonly initial: WorkspaceState;
-  readonly prefs: unknown;
-  readonly railCfg: unknown;
-  readonly page: unknown;
-  readonly tickMs: number;
-  onChange(ws: WorkspaceState): void;
-  onIntent(tab: TabIntent, commit: number, kind: PlaybackModule.CommitKind): void;
-  playbackState(): PlaybackModule.PlayerState;
-  readonly inspectWidgets: { readonly scopes: unknown; readonly inspector: unknown; readonly xray: unknown };
-  readonly inputAdapter?: IInputAdapter;
-  /** The page session's desktop-only side; the context's session is its ISessionController side. */
-  readonly plan: DesktopSessionPlan;
-}
-
-export type DesktopSessionPlan = Pick<PageSession, 'handleHostEvent' | 'watchPlan' | 'expect' | 'take' | 'notices'>;
-
-/** media/player-ui.js, as the root uses it. */
-export interface LegacyUiApi {
-  mountDesktop(legacy: DesktopLegacyInputs): LegacyViewMount;
+export interface PageViewApiHandle extends PageViewHandle {
+  readonly api: PageViewApi;
 }
 
 /** media/player-engine-adapter.js, as the root uses it. */
@@ -394,9 +338,7 @@ export interface BootEnv {
   readonly compositor?: { dispose?(): void } | null;
   readonly sync?: { dispose?(): void } | null;
   readonly widgets?: PageWidgets;
-  readonly stateApi?: StateApi;
   readonly engineApi?: EngineAdapterApi;
-  readonly uiApi?: LegacyUiApi;
   readonly log?: (...a: unknown[]) => void;
   readonly clock?: Clock;
   /** How a surface reads a decoder's pixels (tests). */

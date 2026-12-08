@@ -1,14 +1,11 @@
 'use strict';
 
-const S = require('../../media/player-state');
-const PUI = require('../../media/player-ui');
 const EngineAdapter = require('../../media/player-engine-adapter');
 const U = require('../../media/dist/page-entry');
 const { unifiedHtml } = require('../../src/unified-html');
 const { createDom, Element: FakeElement, Node: FakeNode } = require('./fake-dom');
 
 const widgets = () => ({
-  VpeUi: require('../../media/ui-primitives'),
   VpeAbLoop: require('../../media/abloop'),
   VpeRangeDrag: require('../../media/range-drag'),
   VpeAutoplay: require('../../media/autoplay'),
@@ -21,6 +18,19 @@ const widgets = () => ({
   VpeSession: require('../../media/dist/session-core'),
   ...require('../lib/page-modules'),
 });
+
+/**
+ * A VpeSvelteUi that mounts nothing: the page's own view (media/page/SveltePageView.ts) runs as in production, without
+ * the Svelte component tree (ui/ has its own tests and the twin runs it for real). `mounts` keeps each mount's options and context.
+ */
+function fakeSvelteUi() {
+  const mounts = [];
+  return {
+    mounts,
+    createSvelteMount: (options) => (ctx) => { mounts.push({ options, ctx }); return { dispose() {} }; },
+    ownsPlayerKey: () => false,
+  };
+}
 
 /** Run fn with the browser globals the widgets read directly. */
 const withGlobals = (dom, fn) => {
@@ -75,13 +85,13 @@ const CLIPS = [
 /**
  * Boot the page; `fn` gets the fixture and runs inside the browser globals. `hostSink(send)` returns a function that
  * gets every page -> host message (a real host: src/unified-session.js); it exists before boot, so it sees 'ready'.
- * `engineApi` / `uiApi` replace the production adapter / controller modules. `clock` is the page's injected Clock;
+ * `engineApi` replaces the production adapter module; `extraWidgets.VpeSvelteUi` replaces the stand-in Svelte player. `clock` is the page's injected Clock;
  * `noRaf` boots on a window without animation frames. `clipboard`: the window's navigator.clipboard (with ClipboardItem
  * and Blob), there from the start as in a webview. `beforeBoot(dom)` runs on the page before the boot.
  * `env`: more boot inputs (a `pixelReader` ...).
  */
 function withPage(fn, {
-  cfg = {}, createPlayer = stubPlayer, hostSink = null, engineApi = EngineAdapter, uiApi = PUI, raf = false,
+  cfg = {}, createPlayer = stubPlayer, hostSink = null, engineApi = EngineAdapter, raf = false,
   defaultFactory = false, extraWidgets = {}, createEngine, platform = null, clock: pageClock = null, noRaf = false,
   clipboard = null, beforeBoot = null, env = {},
 } = {}) {
@@ -89,12 +99,11 @@ function withPage(fn, {
   const fullCfg = { page, boot: 1, clips: [CLIPS[0]], ...cfg };
   const html = unifiedHtml({
     cspSource: 'vsc-src:', uri: (...p) => `vsc:/media/${p.join('/')}`, base: 'vsc:/build', loader: 'libav-vpe.js',
-    nonce: 'N', cfg: fullCfg, folder: true, entryScript: 'dist/page-entry.js', svelteUi: fullCfg.ui === 'svelte',
+    nonce: 'N', cfg: fullCfg, entryScript: 'dist/page-entry.js',
   });
   const dom = createDom(/<body[^>]*>([^]*)<\/body>/.exec(html)[1]);
   dom.setRect(dom.doc.documentElement, { width: 1024, height: 768 });
-  dom.setRect(dom.$('stage'), { width: 680, height: 370 });
-  dom.setRect(dom.$('seek'), { width: 680, height: 4 });
+  dom.setRect(dom.$('vpe-svelte'), { width: 680, height: 370 });
   if (createEngine) Object.assign(dom.win, { createEngine, VpePlatform: platform || require('../../media/dist/platform-core') });
   dom.win.location = { origin: 'vscode-webview://test', hash: '' };
   if (clipboard) {
@@ -126,11 +135,11 @@ function withPage(fn, {
   return withGlobals(dom, () => {
     const app = U.boot({
       doc: dom.doc, win: dom.win, vscode, ...(defaultFactory ? {} : { createPlayer: factory }),
-      widgets: { ...widgets(), ...extraWidgets },
-      stateApi: S, engineApi, uiApi, ...(pageClock ? { clock: pageClock } : {}), ...env,
+      widgets: { VpeSvelteUi: fakeSvelteUi(), ...widgets(), ...extraWidgets },
+      engineApi, ...(pageClock ? { clock: pageClock } : {}), ...env,
     });
     return settle(() => fn({ ...dom, app, posted, send, made, vscode, frames, rafQueue }), () => app.dispose());
   });
 }
 
-module.exports = { withPage, withGlobals, widgets, stubPlayer, CLIPS };
+module.exports = { withPage, withGlobals, widgets, stubPlayer, fakeSvelteUi, CLIPS };

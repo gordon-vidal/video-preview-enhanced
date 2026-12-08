@@ -20,8 +20,6 @@ const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
   assert.deepStrictEqual([...ids], [4]);
 }
 {
-  // A press on the card's × starts no drag (its click and focus: test/host/stage_view_test.js).
-  assert.match(read('media/ui/input/TileGestures.ts'), /const DRAG_IGNORE = '[^']*\.tile-stats-close[^']*'/);
   const css = read('media/compare.css');
   // The card ignores the pointer; its × must take clicks.
   assert.match(css, /\.tile-stats \{[^}]*pointer-events: none/);

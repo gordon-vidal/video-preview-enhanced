@@ -169,7 +169,7 @@ function walk(kind, seed, steps) {
       check(clockStill < 60, '6 (clock)', `${cid} outside its clip, timeline still for 1 s; ${at()}`,
         { target: want(cid, t), clockPlaying: c.isPlaying(), framesStill: clockStill });
       // 7: once playback is inside [A, B], it never shows a picture outside for more than one frame.
-      if (t.playing && page.ui.ab.isSet() && !multi()) {
+      if (t.playing && page.ui.getPrefs().abSet && !multi()) {
         const [a, b] = abFrames;
         const outside = t.frame < a || t.frame > b;
         if (!outside) abEntered = true;
@@ -251,7 +251,7 @@ function walk(kind, seed, steps) {
       } else if (name === 'rate') page.act('rateSet', [0.5, 1, 2][pick(3)]);
       else if (name === 'loop') page.act('loop');
       else if (name === 'ab') {
-        if (page.ui.ab.isSet()) page.act('clearAB');
+        if (page.ui.getPrefs().abSet) page.act('clearAB');
         else {
           const a = pick(max - 20);
           const b = a + 10 + pick(20);
@@ -260,7 +260,8 @@ function walk(kind, seed, steps) {
           page.act('setMarkAt', 'b', b);
         }
       } else if (name === 'offset') {
-        page.commit((ws) => S.nudgeOffset(ws, t.tiles[1 + pick(t.tiles.length - 1)], pick(41) - 20), 'offset');
+        const id = t.tiles[1 + pick(t.tiles.length - 1)];
+        page.act('setOffset', id, S.getOffset(t, id).v + pick(41) - 20);
         target = null;
       } else if (name === 'setClock') { page.act('setClock', t.tiles[pick(t.tiles.length)]); target = null; } else if (name === 'hide') {
         page.send({ type: 'setVisible', visible: false });

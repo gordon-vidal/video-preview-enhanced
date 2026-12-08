@@ -44,13 +44,10 @@
       return tiles.find((el) => /** @type {any} */ (el).dataset.tile === clockId) || tiles[0] || null;
     }
     function visibleCellCanvas() {
-      const cellsEl = doc.getElementById('cells');
-      const legacy = (cellsEl && typeof cellsEl.querySelector === 'function' && cellsEl.querySelector('.cell canvas')) || null;
-      if (legacy) return legacy;
       const tile = svelteTile();
       return (tile && tile.querySelector('canvas')) || null;
     }
-    /** The box the picture is laid out in: a Svelte tile, not its canvas (a zoom scales that one); a legacy canvas is its own. */
+    /** The box the picture is laid out in: the Svelte tile, not its canvas (a zoom scales that one). */
     function layoutBoxOf(/** @type {any} */ canvas) {
       const tile = canvas && typeof canvas.closest === 'function' ? canvas.closest('#vpe-svelte [data-tile]') : null;
       return tile || canvas;
@@ -168,44 +165,16 @@
       return cv && cv.width > 0 && cv.height > 0 ? { width: cv.width, height: cv.height } : null;
     }
     const pixelHost = (() => {
-      /** @type {any} */
-      let inst = null;
       /** The Svelte player's own pixel overlay: it says when it inspects and hears when the exact frame lands. @type {{ active(): boolean, changed(): void } | null} */
       let external = null;
-      const ensure = () => {
-        if (inst || isDisposed()) return inst;
-        const Ui = W('VpeWebviewUi');
-        const stage = doc.getElementById('stage');
-        if (!Ui || typeof Ui.PixelInspector !== 'function' || !stage) return null;
-        inst = new Ui.PixelInspector({
-          stageEl: stage,
-          getTarget: () => {
-            const rect = pictureClientRect();
-            const size = pixelSize();
-            return rect && size ? { rect, ...size } : null;
-          },
-          read: pixelRead,
-          gridAllowed: () => !!getUi() && S.getTab(getUi().getState()).tiles.length === 1,
-        });
-        return inst;
-      };
       return {
-        inspecting: () => !!(inst && (inst.getState() || {}).mode) || !!(external && external.active()),
+        inspecting: () => !!(external && external.active()),
         /** @param {{ active(): boolean, changed(): void }} o */
         useExternal: (o) => { external = o; },
         /** @param {string | null} m */
-        setMode: (m) => { const i = m ? ensure() : inst; if (i) i.setMode(m); if (external && m) scheduleTick(); },
-        refresh: () => {
-          if (external) { try { external.changed(); } catch {} }
-          if (!inst && getUi()) {
-            const t = S.getTab(getUi().getState());
-            if (!(t.zoom > 1 || (t.picMode && t.picMode !== 'fit'))) return;
-            ensure();
-          }
-          if (inst) { try { inst.refresh(); } catch (err) { log(`inspector: ${err && /** @type {any} */ (err).message || err}`); } }
-        },
-        state: () => (inst ? inst.getState() : null),
-        dispose: () => { if (inst) inst.dispose(); inst = null; },
+        setMode: (m) => { if (external && m) scheduleTick(); },
+        refresh: () => { if (external) { try { external.changed(); } catch {} } },
+        dispose: () => { external = null; },
       };
     })();
 

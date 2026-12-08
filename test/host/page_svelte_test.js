@@ -1,13 +1,12 @@
 'use strict';
-// The Svelte player over the page (#cfg ui: 'svelte', media/page/SvelteShell.ts): it mounts into #vpe-svelte over the
-// page session and surfaces on its own, the legacy controller never mounts and its markup is out of the page, its
-// overlays own the keys they claim, and dispose puts the page back as it was. Without its bundle the page shows the legacy view again outside test mode, and fails loudly in it (cfg.debug, VPE_LOG).
+// The Svelte player over the page (media/page/SvelteShell.ts): it mounts into #vpe-svelte over the page session and
+// surfaces, its overlays own the keys they claim, and dispose puts the page back as it was. Without its bundle or its
+// root the boot fails.
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { test, after } = require('node:test');
 after(() => finish('page svelte: all tests ran'));
-const PUI = require('../../media/player-ui');
-const S = require('../../media/player-state');
+const S = require('../../media/dist/page-entry').WorkspaceModel;
 const { watchTeardown } = require('../lib/teardown');
 const { withPage, stubPlayer } = require('./unified-page-fixture');
 
@@ -26,46 +25,27 @@ function fakeSvelteUi(events) {
   return { api, mounts, owned };
 }
 
-/** A uiApi that keeps the legacy view's context and logs its mount and dispose. */
-function legacySpy(events) {
-  const contexts = [];
-  const api = {
-    ...PUI,
-    mountDesktop: (legacy) => (ctx) => {
-      contexts.push(ctx);
-      events.push('legacy mount');
-      const handle = PUI.mountDesktop(legacy)(ctx);
-      return { api: handle.api, dispose: () => { events.push('legacy dispose'); handle.dispose(); } };
-    },
-  };
-  return { api, contexts };
-}
-
-const svelteCfg = { ui: 'svelte' };
-
-test('the Svelte player mounts into #vpe-svelte over the page session and surfaces, and the legacy controller never mounts', () => {
+test('the Svelte player mounts into #vpe-svelte over the page session and surfaces', () => {
   const events = [];
   const svelte = fakeSvelteUi(events);
-  const legacy = legacySpy(events);
   withPage(({ app, $ }) => {
     assert.deepEqual(events, ['svelte mount']);
-    assert.equal(legacy.contexts.length, 0, 'mountDesktop is never called');
     const [{ ctx, options }] = svelte.mounts;
     assert.equal(ctx.root, $('vpe-svelte'));
     assert.equal(ctx.session, app.playerSession);
     assert.equal(ctx.platform, app.platform);
     assert.ok(ctx.surfaces && ctx.scope);
     assert.equal(typeof options.subtitles?.adjustSize, 'function', 'the subtitle look');
-  }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api }, uiApi: legacy.api });
+  }, { extraWidgets: { VpeSvelteUi: svelte.api } });
 });
 
-test('the legacy markup is out of the page under the Svelte player, so nothing of it is in the accessibility tree', () => {
+test('the page holds only the Svelte root and the subtitle layer, so no other markup is in the accessibility tree', () => {
   const svelte = fakeSvelteUi([]);
   withPage(({ $ }) => {
     for (const id of ['bar', 'stage', 'sheet', 'ctxmenu']) assert.equal($(id), null, id);
     assert.ok($('vpe-svelte'));
     assert.ok($('subs'), 'the subtitle layer stays');
-  }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api } });
+  }, { extraWidgets: { VpeSvelteUi: svelte.api } });
 });
 
 test('the page engine gives the Svelte player real transcode, subtitles, inspector and thumbnails', () => {
@@ -73,7 +53,7 @@ test('the page engine gives the Svelte player real transcode, subtitles, inspect
   withPage(({ app }) => {
     const { engine } = app.playerSession;
     for (const name of ['transcode', 'subtitles', 'inspector', 'thumbnails']) assert.notEqual(engine[name] ?? null, null, name);
-  }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api } });
+  }, { extraWidgets: { VpeSvelteUi: svelte.api } });
 });
 
 test('a key a Svelte overlay owns never reaches the player hotkeys', () => {
@@ -88,55 +68,38 @@ test('a key a Svelte overlay owns never reaches the player hotkeys', () => {
     svelte.owned.clear();
     doc.fire('keydown', { key: 'k', bubbles: true, cancelable: true });
     assert.equal(playing(), !was, 'not owned: K toggles play');
-  }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api } });
+  }, { extraWidgets: { VpeSvelteUi: svelte.api } });
 });
 
-test('dispose ends the Svelte player and leaves the page as it was, legacy markup included', () => {
+test('dispose ends the Svelte player and leaves the page as it was', () => {
   const events = [];
   const svelte = fakeSvelteUi(events);
-  const legacy = legacySpy(events);
   let watch = null;
   withPage(({ app }) => {
     app.dispose();
     assert.deepEqual(events, ['svelte mount', 'svelte dispose']);
   }, {
-    cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api }, uiApi: legacy.api,
+    extraWidgets: { VpeSvelteUi: svelte.api },
     beforeBoot: (dom) => { watch = watchTeardown(dom); },
   });
   watch.assertClean('the page is as it was before the boot');
 });
 
-test('outside test mode, without the Svelte bundle the page shows the legacy view and says why', () => {
-  withPage(({ doc, $, posted }) => {
-    assert.equal(doc.body.classList.contains('vpe-svelte'), false, 'the legacy view is no longer hidden');
-    assert.equal($('vpe-svelte'), null);
-    assert.ok(posted.some((m) => m.type === 'log' && /svelte ui: media\/dist\/vpe-ui\.js is missing/.test(m.msg)));
-  }, { cfg: svelteCfg, beforeBoot: (dom) => dom.doc.body.classList.add('vpe-svelte') });
-});
-
-test('without ui: svelte nothing of it is there', () => {
-  const svelte = fakeSvelteUi([]);
-  withPage(({ $ }) => {
-    assert.equal($('vpe-svelte'), null);
-    assert.equal(svelte.mounts.length, 0);
-  }, { extraWidgets: { VpeSvelteUi: svelte.api } });
-});
-
-test('in test mode a missing Svelte bundle fails the boot instead of showing the legacy view', () => {
+test('a missing Svelte bundle fails the boot', () => {
   assert.throws(
-    () => withPage(() => {}, { cfg: { ...svelteCfg, debug: true }, beforeBoot: (dom) => dom.doc.body.classList.add('vpe-svelte') }),
-    /svelte ui: media\/dist\/vpe-ui\.js is missing \(test mode/,
+    () => withPage(() => {}, { extraWidgets: { VpeSvelteUi: undefined } }),
+    /svelte ui: media\/dist\/vpe-ui\.js is missing/,
   );
 });
 
-test('in test mode a missing #vpe-svelte root fails the boot too', () => {
+test('a missing #vpe-svelte root fails the boot too', () => {
   const svelte = fakeSvelteUi([]);
   assert.throws(
     () => withPage(() => {}, {
-      cfg: { ...svelteCfg, debug: true }, extraWidgets: { VpeSvelteUi: svelte.api },
+      extraWidgets: { VpeSvelteUi: svelte.api },
       beforeBoot: (dom) => { dom.doc.getElementById('vpe-svelte')?.remove(); },
     }),
-    /#vpe-svelte is missing \(test mode/,
+    /svelte ui: #vpe-svelte is missing/,
   );
 });
 
@@ -181,10 +144,10 @@ test('track controls: the sound tile\'s audio with language badges, the subtitle
     assert.equal(st().subtitleDelaySec, 0);
     tracks.loadSubtitleFile();
     assert.deepEqual(sentOf(posted, 'loadSubs'), [{ type: 'loadSubs', clipId: 'A' }]);
-  }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api }, createPlayer: trackPlayer });
+  }, { extraWidgets: { VpeSvelteUi: svelte.api }, createPlayer: trackPlayer });
 });
 
-test('transcode controls post the legacy view\'s host messages and follow host prefs', () => {
+test('transcode controls post the host messages and follow host prefs', () => {
   const svelte = fakeSvelteUi([]);
   withPage(({ send, posted }) => {
     send({ type: 'open' });
@@ -207,7 +170,7 @@ test('transcode controls post the legacy view\'s host messages and follow host p
     assert.deepEqual(sent('originalTile'), [{ type: 'originalTile', clipId: 'A' }]);
     send({ type: 'prefs', prefs: { transcodeMaxBitrate: 30 } });
     assert.equal(transcode.state.value.maxBitrateMbps, 30, 'a host pref change reaches the Svelte state');
-  }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api } });
+  }, { extraWidgets: { VpeSvelteUi: svelte.api } });
 });
 
 test('Live transcode is available on the VS Code page: the mode reaches the host', () => {
@@ -223,7 +186,7 @@ test('Live transcode is available on the VS Code page: the mode reaches the host
     session.execute({ type: 'setTranscodeMode', mode: 'off' });
     assert.deepEqual(sentOf(posted, 'transcodePref').at(-1), { type: 'transcodePref', mode: 'off' });
     assert.equal(session.chrome.value.transcode, 'off');
-  }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api } });
+  }, { extraWidgets: { VpeSvelteUi: svelte.api } });
 });
 
 test('Inspect rows follow the inspection keys; Quick Actions run the view\'s frame actions', () => {
@@ -245,7 +208,7 @@ test('Inspect rows follow the inspection keys; Quick Actions run the view\'s fra
     }
     extraQuickActions.value.find((a) => a.id === 'copy-link').run();
     assert.equal(posted.filter((m) => m.type === 'copyLink').length, 1);
-  }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api } });
+  }, { extraWidgets: { VpeSvelteUi: svelte.api } });
 });
 
 test('native inspection: the mount gets the page inspection surface; keys, switches and the stats sink reach its state', () => {
@@ -269,7 +232,7 @@ test('native inspection: the mount gets the page inspection surface; keys, switc
     assert.equal(inspection.state.value.inspector, 'readout');
     inspection.setInspector(null);
     assert.equal(inspection.chapters.value.length, 0);
-  }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api } });
+  }, { extraWidgets: { VpeSvelteUi: svelte.api } });
 });
 
 test('native inspection: only the scopes and X-ray of the Svelte overlays draw, headless and without their own keys', () => {
@@ -295,7 +258,7 @@ test('native inspection: only the scopes and X-ray of the Svelte overlays draw, 
     const { inspection } = svelte.mounts[0].options;
     doc.fire('keydown', { key: 'w', bubbles: true, cancelable: true });
     assert.equal(inspection.state.value.scopes, 'waveform');
-    assert.equal(scopes.made.length, 0, 'the hidden legacy view builds no scopes panel of its own');
+    assert.equal(scopes.made.length, 0, 'the page builds no scopes panel of its own');
     const view = doc.createElement('canvas');
     const source = doc.createElement('canvas');
     const handle = inspection.createScopes(view, source);
@@ -317,7 +280,7 @@ test('native inspection: only the scopes and X-ray of the Svelte overlays draw, 
     assert.equal(xray.made.length, 1);
     assert.equal(xray.made[0].parts, parts, 'X-ray draws into the strip the Svelte bar lends');
     assert.equal(xray.made[0].keys, false, 'the controller routes Shift+X: xray.js hears no keys');
-    assert.equal(xray.made[0].ui, undefined, 'no seek row of the legacy view');
+    assert.equal(xray.made[0].ui, undefined, 'no seek row of its own');
     xray.made[0].onChapters([{ start: 2, title: 'Two' }]);
     assert.deepEqual(inspection.chapters.value, [{ start: 2, title: 'Two' }]);
     strip.dispose();
@@ -326,7 +289,7 @@ test('native inspection: only the scopes and X-ray of the Svelte overlays draw, 
     assert.deepEqual(inspection.chapters.value, []);
     xray.made[0].onChapters([{ start: 3 }]);
     assert.deepEqual(inspection.chapters.value, [], 'a late answer from a released strip is dropped');
-  }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api, VpeScopes, createXray } });
+  }, { extraWidgets: { VpeSvelteUi: svelte.api, VpeScopes, createXray } });
 });
 
 test('Media info, Quality and Source ports read the open file and post the host messages', () => {
@@ -349,7 +312,7 @@ test('Media info, Quality and Source ports read the open file and post the host 
     assert.equal(sentOf(posted, 'external').length, 1);
     quality.pick(2);
     assert.deepEqual(sentOf(posted, 'quality').at(-1), { type: 'quality', clipId: sentOf(posted, 'quality').at(-1).clipId, pick: 2 });
-  }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api } });
+  }, { extraWidgets: { VpeSvelteUi: svelte.api } });
 });
 
 test('theater fullscreen: the host\'s confirm shows in the Svelte banner, its buttons answer the host, and it closes', () => {
@@ -377,7 +340,7 @@ test('theater fullscreen: the host\'s confirm shows in the Svelte banner, its bu
     send({ type: 'fullscreenConfirm', pending: false });
     assert.equal(notices.current.value, null, 'the host took the question back');
     assert.equal(answers().length, 3);
-  }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api } });
+  }, { extraWidgets: { VpeSvelteUi: svelte.api } });
 });
 
 test('the session opening the sidebar opens the folder rail, which then asks the host for its listing', () => {
@@ -393,7 +356,7 @@ test('the session opening the sidebar opens the folder rail, which then asks the
     app.playerSession.execute({ type: 'toggleRail' });
     assert.equal(folder.view.value.open, false);
     assert.deepEqual(openClose(), ['open', 'close']);
-  }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api } });
+  }, { extraWidgets: { VpeSvelteUi: svelte.api } });
 });
 
 test('the host showing the folder rail opens the session sidebar too, and closing the rail closes it', () => {
@@ -409,7 +372,7 @@ test('the host showing the folder rail opens the session sidebar too, and closin
     assert.equal(app.playerSession.chrome.value.rail.open, false);
     app.playerSession.execute({ type: 'toggleRail' });
     assert.deepEqual([app.playerSession.chrome.value.rail.open, folder.view.value.open], [true, true], 'one toggle, no echo');
-  }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api } });
+  }, { extraWidgets: { VpeSvelteUi: svelte.api } });
 });
 
 test('a folder rail carried open across navigation opens the session sidebar instead of being closed by it', () => {
@@ -418,7 +381,7 @@ test('a folder rail carried open across navigation opens the session sidebar ins
     send({ type: 'open' });
     const { folder } = svelte.mounts[0].options;
     assert.deepEqual([folder.view.value.open, app.playerSession.chrome.value.rail.open], [true, true]);
-  }, { cfg: { ...svelteCfg, railCarry: { open: true, width: 260, onEnd: 'next' } }, extraWidgets: { VpeSvelteUi: svelte.api } });
+  }, { cfg: { railCarry: { open: true, width: 260, onEnd: 'next' } }, extraWidgets: { VpeSvelteUi: svelte.api } });
 });
 
 test('the rail stops following the session as the Svelte mount ends, while the session still lives', () => {
@@ -435,7 +398,7 @@ test('the rail stops following the session as the Svelte mount ends, while the s
   withPage(({ app, send }) => {
     send({ type: 'open' });
     app.dispose();
-  }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: api } });
+  }, { extraWidgets: { VpeSvelteUi: api } });
   assert.deepEqual(seen, [[true, false]], 'the session opened its sidebar; the rail no longer heard it');
 });
 
@@ -467,7 +430,7 @@ test('the seek preview asks the clock clip\'s decoder for its thumbnail and drop
     canvas.getContext = () => { painted = true; return null; };
     p.asked[0].give({ close() {} });
     assert.equal(painted, false, 'a picture decoded after the preview closed never lands');
-  }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api }, createPlayer: thumbPlayer });
+  }, { extraWidgets: { VpeSvelteUi: svelte.api }, createPlayer: thumbPlayer });
 });
 
 test('the ? key toggles the Svelte shortcuts overlay', () => {
@@ -480,7 +443,7 @@ test('the ? key toggles the Svelte shortcuts overlay', () => {
     assert.equal(overlay(), 'shortcuts');
     doc.fire('keydown', { key: '?', bubbles: true, cancelable: true });
     assert.equal(overlay(), null, 'the key toggles');
-  }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api } });
+  }, { extraWidgets: { VpeSvelteUi: svelte.api } });
 });
 
 test('Escape under the Svelte player closes its overlay first', () => {
@@ -491,18 +454,10 @@ test('Escape under the Svelte player closes its overlay first', () => {
     assert.equal(app.playerSession.chrome.peek().overlay, 'shortcuts');
     doc.fire('keydown', { key: 'Escape', bubbles: true, cancelable: true });
     assert.equal(app.playerSession.chrome.peek().overlay, null);
-  }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api } });
+  }, { extraWidgets: { VpeSvelteUi: svelte.api } });
 });
 
-test('the legacy right-click menu still opens without the Svelte player', () => {
-  withPage(({ $, send }) => {
-    send({ type: 'open' });
-    $('stage').fire('contextmenu', { clientX: 30, clientY: 40 });
-    assert.equal($('ctxmenu').hidden, false);
-  });
-});
-
-test('the Svelte player gets the subtitle look, the seek jumps and the frame actions the legacy view owns', () => {
+test('the Svelte player gets the subtitle look, the seek jumps and the frame actions', () => {
   const svelte = fakeSvelteUi([]);
   withPage(({ send, posted }) => {
     send({ type: 'open' });
@@ -516,7 +471,7 @@ test('the Svelte player gets the subtitle look, the seek jumps and the frame act
     const before = posted.length;
     actions.openExtensionSettings();
     assert.equal(posted.slice(before).filter((m) => m.type === 'openSettings').length, 1);
-  }, { cfg: svelteCfg, extraWidgets: { VpeSvelteUi: svelte.api } });
+  }, { extraWidgets: { VpeSvelteUi: svelte.api } });
 });
 
 test('user jump settings reach the Svelte player', () => {
@@ -524,5 +479,5 @@ test('user jump settings reach the Svelte player', () => {
   withPage(({ send }) => {
     send({ type: 'open' });
     assert.deepEqual(svelte.mounts[0].options.jump, { arrow: 10, shift: 'frame', ctrl: 30 });
-  }, { cfg: { ...svelteCfg, prefs: { jump: { arrow: 10, shift: 'frame', ctrl: 30 } } }, extraWidgets: { VpeSvelteUi: svelte.api } });
+  }, { cfg: { prefs: { jump: { arrow: 10, shift: 'frame', ctrl: 30 } } }, extraWidgets: { VpeSvelteUi: svelte.api } });
 });

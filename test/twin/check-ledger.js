@@ -122,7 +122,7 @@ function check() {
   const headings = [...product.matchAll(/^##+\s+(.+)$/gm)].map((m) => m[1].trim());
   const allTests = loadTests();
   const testIds = new Set(allTests.map((t) => t.id));
-  const svelteIds = new Set(allTests.filter((t) => t.ui.includes('svelte')).map((t) => t.id));
+  const svelteIds = new Set(allTests.map((t) => t.id));
   const ids = new Set();
   const claimed = new Map();
 

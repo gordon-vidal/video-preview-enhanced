@@ -1,4 +1,4 @@
-import type { OverlayPart } from './legacy';
+import type { OverlayPart } from './types';
 
 export interface OpeningOverlayDeps {
   readonly doc: Document;

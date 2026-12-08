@@ -1,8 +1,6 @@
 'use strict';
 // Millisecond tests for the player's tools on the strict fake DOM (test/host/fake-dom.js): the notice queue
-// (media/session/NoticeCenter.ts) under its banner (media/ui/NoticeBanner.tsx), the Add-mode callout
-// (media/ui/Callout.tsx), the pixel inspector (media/ui/PixelInspector.tsx), inspection keys and state
-// (media/ui/InspectionTools.ts), frame save / copy / export through the platform's files and clipboard
+// (media/session/NoticeCenter.ts), inspection keys and state (media/ui/InspectionTools.ts), frame save / copy / export through the platform's files and clipboard
 // (media/ui/FrameCapture.ts) and the A-B marks (media/session/AbClipRanges.ts). Nothing decodes video.
 const { finish } = require('../lib/finish');
 const assert = require('assert');
@@ -17,6 +15,7 @@ const tests = [];
 const test = (name, fn) => tests.push([name, fn]);
 const tick = () => new Promise((r) => setImmediate(r));
 
+// The page's banner is a Svelte component; this mirrors the session's shown notice into plain elements.
 const NOTICE_HTML = `<div id="stage"><canvas id="cv"></canvas>
   <div id="notice" hidden>
     <span id="noticeText"></span>
@@ -28,20 +27,32 @@ const NOTICE_HTML = `<div id="stage"><canvas id="cv"></canvas>
 
 function noticeSetup(opts = {}, html = NOTICE_HTML) {
   const dom = createDom(html);
-  const log = { actions: [], dismissed: [], announced: [], stageClicks: 0 };
-  dom.$('stage')?.addEventListener('click', () => { log.stageClicks++; });
+  const log = { actions: [], dismissed: [] };
   const center = new Session.NoticeCenter({
     send: (c) => log.actions.push(c.value !== undefined ? [c.actionId, { value: c.value }] : c.actionId),
   });
   const n = center.open({ dismissals: opts.dismissals, onDismiss: (kind, d) => log.dismissed.push([kind, d]) });
-  const life = new AbortController();
-  const banner = new Ui.NoticeBanner({
-    el: dom.$('notice'), notices: n, returnFocus: () => dom.$('play'), announce: (t) => log.announced.push(t), signal: life.signal,
-  });
-  return { ...dom, n, banner, life, log };
+  const { $ } = dom;
+  const buttons = { noticeAction: 'action', noticeSettings: 'settings', noticeHide: 'hide' };
+  const render = (c) => {
+    if (!$('notice')) return;
+    $('notice').hidden = !c;
+    $('notice').dataset.kind = c ? c.kind || '' : '';
+    $('noticeText').textContent = c ? c.text : '';
+    for (const [id, k] of Object.entries(buttons)) {
+      const b = c && c[k];
+      $(id).hidden = !b;
+      $(id).textContent = b ? b.label : '';
+      $(id).title = b && b.title ? b.title : '';
+    }
+  };
+  const stop = n.current.subscribe(render);
+  for (const [id, k] of Object.entries(buttons)) $(id)?.addEventListener('click', () => { const c = n.current.peek(); if (c && c[k]) n.press(c[k]); });
+  $('noticeClose')?.addEventListener('click', () => n.closeByUser());
+  return { ...dom, n, stop, log };
 }
 
-// ---- 1. notice banner ----
+// ---- 1. notices ----
 
 test('notice: reduced resolution shows once, with its buttons', () => {
   const { $, n, log } = noticeSetup();
@@ -51,9 +62,7 @@ test('notice: reduced resolution shows once, with its buttons', () => {
   assert.strictEqual($('notice').hidden, false);
   assert.strictEqual($('notice').dataset.kind, 'reducedRes');
   assert.match($('noticeText').textContent, /^Playing at 1280×720 \(8-bit\).*original 3840×2160 \(10-bit\) file\.$/);
-  assert.deepStrictEqual(log.announced, [$('noticeText').textContent]);
   assert.strictEqual($('noticeAction').textContent, 'Use full resolution (this tab)');
-  assert.strictEqual($('noticeAction').getAttribute('aria-label'), null, 'a labelled button needs no placeholder name');
   assert.strictEqual($('noticeSettings').hidden, false);
   assert.strictEqual($('noticeHide').textContent, "Don't show again");
   $('noticeSettings').click();
@@ -83,34 +92,6 @@ test('notice: a persisted dismissal keeps it away; markDismissed / getDismissals
   assert.strictEqual(noticeSetup().n.maybeShowReducedRes({ nativeLossy: true }), true);
   n.markDismissed('slowPlayback');
   assert.strictEqual(n.maybeShowSlowPlayback('skip'), false);
-});
-
-test('notice: Esc closes, returns focus to Play and persists; the banner click does not reach the stage', () => {
-  const { $, doc, n, banner, log } = noticeSetup();
-  n.maybeShowReducedRes({ nativeLossy: true });
-  $('noticeAction').focus();
-  const click = $('noticeText').fire('click');
-  assert.strictEqual(click.propagationStopped, true);
-  $('notice').fire('pointerdown');
-  assert.strictEqual(log.stageClicks, 0, 'the stage never saw it');
-  doc.body.focus();
-  assert.strictEqual(banner.handleEscape(), true);
-  assert.strictEqual($('notice').hidden, true);
-  assert.strictEqual(doc.activeElement, $('play'), 'Esc always returns focus to Play');
-  assert.deepStrictEqual(log.dismissed.map((d) => d[0]), ['reducedRes']);
-  assert.strictEqual(banner.handleEscape(), false, 'closed: Esc is not taken');
-});
-
-test('notice: × returns focus to Play only when the focus was inside', () => {
-  const { $, doc, n } = noticeSetup();
-  n.showClipRefusal({ transcoded: true });
-  doc.body.focus();
-  $('noticeClose').click();
-  assert.strictEqual(doc.activeElement, doc.body);
-  n.showClipRefusal({});
-  $('noticeClose').focus();
-  $('noticeClose').click();
-  assert.strictEqual(doc.activeElement, $('play'));
 });
 
 test('notice: slow playback once per kind, whenSlow action, × persists, Don\'t show again posts', () => {
@@ -157,7 +138,7 @@ test('notice: clip refusal variants offer fullRes', () => {
   assert.strictEqual(n.isOpen(), false);
 });
 
-test('notice: hide(kind) and closeByUser; an empty #notice gets its children', () => {
+test('notice: hide(kind) and closeByUser', () => {
   const { n } = noticeSetup();
   n.showClipRefusal({});
   n.hide('reducedRes');
@@ -167,10 +148,6 @@ test('notice: hide(kind) and closeByUser; an empty #notice gets its children', (
   assert.strictEqual(n.closeByUser(), false);
   n.showClipRefusal({});
   assert.strictEqual(n.closeByUser(), true);
-  const bare = noticeSetup({}, '<div id="stage"><div id="notice" hidden></div></div><button id="play"></button>');
-  bare.n.maybeShowReducedRes({ nativeLossy: true });
-  assert.ok(bare.$('noticeText').textContent.length > 0);
-  assert.strictEqual(bare.$('noticeClose').getAttribute('aria-label'), 'Dismiss');
 });
 
 test('notice priority: lower waits behind higher, higher preempts and restores the lower on close', () => {
@@ -181,7 +158,6 @@ test('notice priority: lower waits behind higher, higher preempts and restores t
   assert.strictEqual(n.maybeShowSlowPlayback('every'), true, 'offered');
   assert.strictEqual(n.kind(), 'reducedRes');
   assert.strictEqual($('noticeText').textContent, reducedText, 'no flash over the higher notice');
-  assert.deepStrictEqual(log.announced, [reducedText], 'the queued one is not announced yet');
   assert.strictEqual(n.showClipRefusal({ transcoded: true }), true);
   assert.strictEqual(n.kind(), 'clipRefusal');
   assert.deepStrictEqual(log.dismissed, [], 'preemption is not a dismissal');
@@ -241,46 +217,6 @@ test('notice: slow playback never during Live transcode or streaming', () => {
   assert.strictEqual(w.n.maybeShowSlowPlayback('setupFfmpeg'), true, 'back to the local decoder');
 });
 
-test('notice: notice-open on the stage while the banner shows, with its measured bottom edge', () => {
-  const { $, n } = noticeSetup();
-  const stage = $('stage');
-  assert.strictEqual(Ui.NOTICE_OPEN_CLASS, 'notice-open');
-  assert.strictEqual(stage.classList.contains('notice-open'), false);
-  Object.defineProperty($('notice'), 'offsetHeight', { value: 50, configurable: true });
-  Object.defineProperty($('notice'), 'offsetTop', { value: 8, configurable: true });
-  n.showClipRefusal({});
-  assert.strictEqual(stage.classList.contains('notice-open'), true);
-  assert.strictEqual(stage.style.getPropertyValue('--notice-bottom'), '58px');
-  n.maybeShowReducedRes({ nativeLossy: true });
-  $('noticeClose').click();
-  assert.strictEqual(stage.classList.contains('notice-open'), true, 'the waiting notice took over');
-  n.hide('reducedRes');
-  assert.strictEqual(stage.classList.contains('notice-open'), false);
-  assert.strictEqual(stage.style.getPropertyValue('--notice-bottom'), '');
-});
-
-test('notice: the mount ends with the banner open: markup back, detached buttons inert, a remount renders again', () => {
-  const s = noticeSetup();
-  s.n.showClipRefusal({});
-  const action = s.$('noticeAction');
-  s.$('noticeAction').focus();
-  s.life.abort();
-  assert.strictEqual(s.$('notice').hidden, true);
-  assert.strictEqual(s.$('stage').classList.contains('notice-open'), false);
-  assert.strictEqual(s.$('noticeText').textContent, '', 'the page markup is back');
-  action.click();
-  assert.deepStrictEqual(s.log.actions, [], 'a detached button posts nothing');
-  assert.strictEqual(s.banner.handleEscape(), false);
-  s.n.showClipRefusal({ transcoded: true });
-  assert.strictEqual(s.$('notice').hidden, true, 'the ended banner shows nothing');
-  const life = new AbortController();
-  const again = new Ui.NoticeBanner({ el: s.$('notice'), notices: s.n, returnFocus: () => s.$('play'), announce: () => {}, signal: life.signal });
-  assert.strictEqual(s.$('notice').hidden, false, 'a remount on the same markup shows the current notice');
-  assert.match(s.$('noticeText').textContent, /Live transcode/);
-  assert.strictEqual(again.handleEscape(), true);
-  life.abort();
-});
-
 test('shouldSuppressToast: duplicates of the banner or the Live chip, never user confirmations', () => {
   const s = Session.shouldSuppressToast;
   assert.strictEqual(s(''), true, 'empty');
@@ -329,163 +265,6 @@ test('notice texts: the slow playback variants and their buttons', () => {
     assert.deepStrictEqual(notice.settings, { label: 'Settings', id: notice === fast ? 'fastPreviewSettings' : 'whenSlowSettings' });
     assert.deepStrictEqual(notice.hide, { label: "Don't show again", id: 'hideSlowPlaybackNotice', close: true });
   }
-});
-
-// ---- 1b. the Add-mode callout ----
-
-test('callout: shows next to its control, a button runs, outside pointerdown and the mount end close it', () => {
-  const dom = createDom('<div id="stage"></div><div id="capCallout" class="vpe-pop callout" hidden></div><button id="out"></button>');
-  const said = [];
-  const runs = [];
-  const closed = [];
-  const placed = [];
-  const life = new AbortController();
-  const c = new Ui.Callout({
-    el: dom.$('capCallout'), signal: life.signal, announce: (t) => said.push(t),
-    place: (el) => { placed.push(el.id); return () => placed.push('unplace'); },
-  });
-  c.show({
-    title: 'Adding videos', text: 'Open a video.', onClose: () => closed.push('closed'),
-    action: { label: 'Choose video…', title: 'Pick a video to add', run: () => runs.push('pick'), close: true },
-    secondary: { label: 'Stop adding', run: () => runs.push('stop') },
-  });
-  const el = dom.$('capCallout');
-  assert.strictEqual(c.isOpen(), true);
-  assert.strictEqual(el.getAttribute('aria-labelledby'), 'capCalloutTitle');
-  assert.strictEqual(dom.$('capCalloutTitle').textContent, 'Adding videos');
-  assert.deepStrictEqual(said, ['Adding videos. Open a video.']);
-  assert.deepStrictEqual(placed, ['capCallout']);
-  const [main, second] = el.querySelectorAll('.callout-actions button');
-  second.click();
-  assert.deepStrictEqual(runs, ['stop']);
-  assert.strictEqual(c.isOpen(), true, 'no close: true, stays');
-  main.click();
-  assert.deepStrictEqual(runs, ['stop', 'pick']);
-  assert.strictEqual(c.isOpen(), false);
-  assert.deepStrictEqual(closed, ['closed']);
-  assert.deepStrictEqual(placed, ['capCallout', 'unplace']);
-  c.show({ title: 'T', text: 'x' });
-  el.querySelector('.callout-title').fire('pointerdown');
-  assert.strictEqual(c.isOpen(), true, 'inside: stays');
-  dom.$('out').fire('pointerdown');
-  assert.strictEqual(c.isOpen(), false, 'outside: closes');
-  c.show({ title: 'T', text: 'x', action: { label: 'Go', run: () => runs.push('late') } });
-  const go = el.querySelector('.callout-actions button');
-  life.abort();
-  assert.strictEqual(el.hidden, true, 'the mount end closes it');
-  go.click();
-  assert.deepStrictEqual(runs, ['stop', 'pick'], 'a detached button does nothing');
-  c.show({ title: 'T', text: 'x' });
-  assert.strictEqual(el.hidden, true, 'nothing shows after the end');
-});
-
-// ---- 2. the pixel inspector widget (#pxread, loupe, #pxgrid) ----
-
-/** A 320×180 picture shown at `scale` CSS px per pixel from (40, 20) in a 680×370 stage at (0, 0). */
-function pixelSetup({ scale = 1, read = null, gridAllowed = () => true } = {}) {
-  const dom = createDom('<div id="stage"><canvas id="cv"></canvas></div>');
-  dom.win.requestAnimationFrame = (fn) => { fn(); return 1; };
-  dom.setRect(dom.$('stage'), { width: 680, height: 370 });
-  const reads = [];
-  const target = { rect: { left: 40, top: 20, width: 320 * scale, height: 180 * scale }, width: 320, height: 180 };
-  const px = new Ui.PixelInspector({
-    stageEl: dom.$('stage'), getTarget: () => target,
-    read: read || ((x, y) => { reads.push([x, y]); return { rgb: [1, 2, 255], yuv: { y: 30, u: 240, v: 110, depth: 8 } }; }),
-    gridAllowed,
-  });
-  const move = (x, y) => dom.$('stage').fire('pointermove', { clientX: x, clientY: y, pointerType: 'mouse' });
-  return { ...dom, px, reads, target, move };
-}
-
-test('pixel inspector: off until X; the read-out names the pixel under the pointer with RGB and YUV', () => {
-  const { $, px, reads, move } = pixelSetup({ scale: 2 });
-  assert.ok($('pxread') && $('pxgrid'), '#pxread and #pxgrid are made in the stage');
-  assert.strictEqual($('pxread').hidden, true);
-  move(40 + 21, 20 + 11);
-  assert.deepStrictEqual(reads, [], 'nothing is read while the inspector is off');
-  px.setMode('loupe');
-  assert.deepStrictEqual(reads, [[10, 5]], 'turning it on reads under the pointer at once (2 px per pixel)');
-  assert.strictEqual($('pxread').hidden, false);
-  const text = px.getState().text;
-  assert.match(text, /^x 10 {2}y 5\nRGB 1 2 255 {2}#0102FF\nYUV 30 240 110 {2}8-bit$/);
-  assert.match(text, /x (\d+)\s+y (\d+)[\s\S]*?RGB (\d+) (\d+) (\d+)[\s\S]*?YUV (\d+) (\d+) (\d+)/, 'the layer-3 pattern');
-  assert.strictEqual($('stage').classList.contains('inspecting'), true);
-  move(40 + 640 - 1, 20 + 360 - 1);
-  assert.deepStrictEqual(reads.pop(), [319, 179], 'the last pixel');
-  move(39, 30);
-  assert.strictEqual($('pxread').hidden, true, 'outside the picture: no read-out');
-  move(100, 100);
-  $('stage').fire('pointerleave', {});
-  assert.strictEqual($('pxread').hidden, true, 'the pointer left the stage');
-  move(100, 100);
-  px.setMode(null);
-  assert.strictEqual($('pxread').hidden, true);
-  assert.strictEqual($('stage').classList.contains('inspecting'), false);
-  const n = reads.length;
-  move(110, 110);
-  assert.strictEqual(reads.length, n, 'off: no reads');
-});
-
-test('pixel inspector: a block gives the centre pixel; WebCodecs YUV arrives later; no pixel hides', async () => {
-  const block = new Uint8ClampedArray(Ui.LOUPE_PX * Ui.LOUPE_PX * 4);
-  const c = ((Ui.LOUPE_PX >> 1) * Ui.LOUPE_PX + (Ui.LOUPE_PX >> 1)) * 4;
-  block.set([200, 100, 50, 255], c);
-  let yuv = null;
-  let answer = () => ({ block, rot: 90, yuv });
-  const { $, px, move } = pixelSetup({ read: () => answer() });
-  px.setMode('readout');
-  yuv = Promise.resolve({ y: 1, u: 2, v: 3, depth: 10 });
-  move(40 + 5, 20 + 6);
-  assert.match(px.getState().text, /^x 5 {2}y 6 {2}\(turned 90°\)\nRGB 200 100 50 {2}#C86432$/);
-  await tick();
-  assert.match(px.getState().text, /\nYUV 1 2 3 {2}10-bit$/, 'the copyTo answer is appended');
-  assert.strictEqual($('pxread').querySelector('canvas').hidden, true, 'readout mode: no loupe');
-  answer = () => null;
-  move(40 + 7, 20 + 6);
-  assert.strictEqual($('pxread').hidden, true, 'nothing to read: no read-out');
-  answer = () => { throw new Error('lost context'); };
-  move(40 + 8, 20 + 6);
-  assert.strictEqual($('pxread').hidden, true, 'a failing read is no read-out');
-});
-
-test('pixel inspector: a YUV answer after dispose changes nothing; pointer moves after it read nothing', async () => {
-  let resolve;
-  const reads = [];
-  const { $, stage, px, move } = (() => {
-    const s = pixelSetup({ read: (x, y) => { reads.push([x, y]); return { rgb: [1, 2, 3], yuv: new Promise((r) => { resolve = r; }) }; } });
-    return { ...s, stage: s.$('stage') };
-  })();
-  px.setMode('loupe');
-  move(50, 30);
-  const readout = $('pxread');
-  px.dispose();
-  resolve({ y: 9, u: 9, v: 9, depth: 8 });
-  await tick();
-  assert.doesNotMatch(readout.textContent, /YUV/, 'the late answer is dropped');
-  const n = reads.length;
-  move(60, 30);
-  assert.strictEqual(reads.length, n, 'no listener left');
-  assert.strictEqual(stage.classList.contains('inspecting'), false);
-});
-
-test('pixel inspector: the pixel grid from 800 % over the visible picture, not in Compare; dispose removes it', () => {
-  let allowed = true;
-  const { $, px, target } = pixelSetup({ scale: 4, gridAllowed: () => allowed });
-  px.refresh();
-  assert.strictEqual($('pxgrid').hidden, true, '400 %: no grid');
-  target.rect = { left: -300, top: -100, width: 320 * 8, height: 180 * 8 };
-  px.refresh();
-  assert.strictEqual($('pxgrid').hidden, false, '800 %: the grid');
-  const s = $('pxgrid').style;
-  assert.deepStrictEqual([s.left, s.top, s.width, s.height], ['0px', '0px', '680px', '370px'], 'clipped to the stage');
-  assert.strictEqual(s.backgroundSize, '8px 8px');
-  assert.strictEqual(s.backgroundPosition, '-300px -100px');
-  allowed = false;
-  px.refresh();
-  assert.strictEqual($('pxgrid').hidden, true, 'Compare: no grid');
-  px.dispose();
-  assert.strictEqual($('pxgrid'), null);
-  assert.strictEqual($('pxread'), null);
 });
 
 // ---- 3. inspection ----

@@ -1,69 +1,15 @@
-export const SPEEDS: readonly number[] = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
-export const PANEL_SPEEDS: readonly number[] = [0.5, 1, 1.5, 2];
 export const SPEED_MIN = 0.25;
 export const SPEED_MAX = 4;
 export const SPEED_STEP = 0.05;
 
 export type NavSize = 'frame' | number;
-export type StepSize = 'frame' | 'frames5' | number;
 
-export const NAV: readonly NavSize[] = ['frame', 1, 5, 10, 30];
-export const STEP_SIZES: readonly StepSize[] = ['frame', 'frames5', 1, 5, 10];
+export const navName = (v: NavSize): string => (v === 'frame' ? '1 frame' : `${v} s`);
 
 export const speedText = (v: number | string): string => `${+Number(v).toFixed(2)}×`;
 /** 0.25–4× in 0.05 steps: the range where timestretch.js keeps the pitch, so the sound never drops out. */
 export const clampRate = (r: number | string): number => Math.min(SPEED_MAX, Math.max(SPEED_MIN, Math.round(Number(r) * 20) / 20));
 
-export function presetRate(r: number | string, dir: number): number {
-  const v = Number(r);
-  if (dir > 0) return SPEEDS.find((p) => p > v + 1e-6) ?? SPEEDS[SPEEDS.length - 1]!;
-  for (let i = SPEEDS.length - 1; i >= 0; i--) if (SPEEDS[i]! < v - 1e-6) return SPEEDS[i]!;
-  return SPEEDS[0]!;
-}
-
-export const navName = (v: NavSize): string => (v === 'frame' ? '1 frame' : `${v} s`);
-export const stepName = (v: StepSize): string => (v === 'frame' ? '1 frame' : v === 'frames5' ? '5 frames' : `${v} s`);
-export const stepBadge = (v: StepSize): string => (v === 'frame' ? '1f' : v === 'frames5' ? '5f' : `${v}s`);
-
-export interface StepPrefs {
-  readonly stepSize?: StepSize | null;
-  readonly stepButtons?: string;
-  readonly jump: { readonly ctrl: NavSize };
-}
-
-export const stepSizeOf = (p: StepPrefs): StepSize =>
-  (p.stepSize !== undefined && p.stepSize !== null ? p.stepSize : p.stepButtons === 'jump' ? p.jump.ctrl : 'frame');
-export const stepAmount = (v: StepSize): { n: number } | { s: number } =>
-  (v === 'frame' ? { n: 1 } : v === 'frames5' ? { n: 5 } : { s: Number(v) });
-
-const isMac = (): boolean => /Mac/i.test((typeof navigator !== 'undefined' && navigator.platform) || '');
-
-export interface StepTips {
-  readonly back: string;
-  readonly fwd: string;
-  readonly backLabel: string;
-  readonly fwdLabel: string;
-}
-
-export function stepTips(p: StepPrefs): StepTips {
-  const ctrl = isMac() ? 'Cmd' : 'Ctrl';
-  if (p.stepSize !== undefined && p.stepSize !== null && p.stepSize !== 'frame') {
-    const what = stepName(p.stepSize);
-    return {
-      back: `Back ${what}  (size: badge above)`, fwd: `Forward ${what}  (size: badge above)`,
-      backLabel: `Back ${what}`, fwdLabel: `Forward ${what}`,
-    };
-  }
-  if (p.stepSize !== 'frame' && p.stepButtons === 'jump') {
-    const n = p.jump.ctrl;
-    const what = n === 'frame' ? 'one frame' : `${n} s`;
-    return {
-      back: `Back ${what}  (${ctrl}+←; size in settings)`, fwd: `Forward ${what}  (${ctrl}+→; size in settings)`,
-      backLabel: `Back ${what}`, fwdLabel: `Forward ${what}`,
-    };
-  }
-  return { back: 'Previous frame  ,', fwd: 'Next frame  .', backLabel: 'Previous frame', fwdLabel: 'Next frame' };
-}
 
 const VCODEC: Readonly<Record<string, string>> = {
   h264: 'H.264 (AVC)', hevc: 'HEVC (H.265)', av1: 'AV1', vp9: 'VP9', vp8: 'VP8', mpeg2video: 'MPEG-2', mpeg1video: 'MPEG-1',
@@ -250,88 +196,4 @@ export function facts(o: FactsInput): Facts {
     rows.push(['Stream', `HLS variant ${st.variant.width && st.variant.height ? `${st.variant.width} × ${st.variant.height}, ` : ''}${rateText(st.variant.bandwidth)}`]);
   }
   return { title: o.name || '', sub: sub.filter(Boolean).join(' · '), rows };
-}
-
-export interface KeyGroup {
-  readonly title: string;
-  readonly rows: ReadonlyArray<readonly [string, string, string?]>;
-}
-
-export function keyGroups(p: { readonly compare?: unknown; readonly jump: { readonly arrow: NavSize; readonly shift: NavSize; readonly ctrl: NavSize } }): KeyGroup[] {
-  const ctrlName = isMac() ? 'Cmd' : 'Ctrl';
-  if (p.compare) {
-    return [
-      { title: 'Playback', rows: [['Play / pause (all)', 'Space', 'K'], ['Click a video', 'Play / pause'], [`Speed −/+ ${SPEED_STEP}`, 'Shift+<', 'Shift+>'], ['Loop', 'R'], ['A–B range start / end', 'A', 'B']] },
-      { title: 'Seek', rows: [[`Back / forward ${navName(p.jump.arrow)}`, '←', '→'], [`Back / forward ${navName(p.jump.shift)}`, 'Shift+←', 'Shift+→'], [`Back / forward ${navName(p.jump.ctrl)}`, `${ctrlName}+←`, `${ctrlName}+→`], ['Back / forward 10 s', 'J', 'L'], ['Start / end', 'Home', 'End']] },
-      { title: 'Frames', rows: [['Previous / next frame (all videos)', ',', '.'], ['Copy view', `${ctrlName}+C`], ['Time / timecode / frames', 'click the time']] },
-      { title: 'Sound', rows: [['Volume ±5 %', '↑', '↓'], ['Mute', 'M']] },
-      { title: 'Compare', rows: [['Nudge the video under the pointer', '−', '+'], ['Swap sides (2 videos)', 'X'], ['Add videos by clicking them in the Explorer', 'Shift+D']] },
-      { title: 'View and help', rows: [['Fullscreen', 'F'], ['Picture size (all videos)', 'Z'], ['Zoom (all videos)', `${ctrlName}+wheel`], ['About these videos', 'I'], ['This list', '?'], ['Close menus', 'Esc']] },
-    ];
-  }
-  return [
-    { title: 'Playback', rows: [['Play / pause', 'Space', 'K'], ['Click the picture', 'Play / pause'], [`Speed −/+ ${SPEED_STEP}`, 'Shift+<', 'Shift+>'], ['Loop', 'R'], ['A–B range start / end', 'A', 'B'], ['Clear the A–B range', 'Backspace']] },
-    { title: 'Seek', rows: [[`Back / forward ${navName(p.jump.arrow)}`, '←', '→'], [`Back / forward ${navName(p.jump.shift)}`, 'Shift+←', 'Shift+→'], [`Back / forward ${navName(p.jump.ctrl)}`, `${ctrlName}+←`, `${ctrlName}+→`], ['Back / forward 10 s', 'J', 'L'], ['Start / end', 'Home', 'End'], ['Jump to 0–90 %', '0…9']] },
-    { title: 'Frames', rows: [['Previous / next frame', ',', '.'], ['Copy frame', `${ctrlName}+C`], ['Save frame as PNG', 'S'], ['Copy timestamp', 'T'], ['Go to frame or time', `${ctrlName}+G`], ['Time / timecode / frames', 'click the time']] },
-    { title: 'Sound', rows: [['Volume ±5 %', '↑', '↓'], ['Mute', 'M'], ['Next audio track', 'Shift+A']] },
-    { title: 'View', rows: [['Fullscreen', 'F'], ['Subtitles on / off', 'C'], ['About this video', 'I'], ['Picture size: Fit, Fill, Stretch, 100 %', 'Z'], ['Zoom in / out', '+', '-'], ['Zoom at the pointer', `${ctrlName}+wheel`]] },
-    { title: 'Tools', rows: [['Scopes', 'W'], ['Pixel inspector', 'X'], ['Codec X-ray', 'Shift+X'], ['Stats', 'Shift+I'], ['Previous / next keyframe', '{', '}']] },
-    { title: 'Files and help', rows: [['Next / previous video in folder', 'Shift+N', 'Shift+P'], ['Compare with the next video clicked in the Explorer', 'Shift+D'], ['Compare by dropping a video here', 'Shift+drag'], ['This list', '?'], ['Close menus', 'Esc']] },
-  ];
-}
-
-export interface RemoteChipInput {
-  readonly remote?: boolean;
-  readonly active?: boolean;
-  readonly height?: number;
-  readonly transcode?: {
-    readonly adaptingDir?: 'down' | 'up' | null;
-    readonly h?: number;
-    readonly maxKbps?: number;
-    readonly locked?: number;
-    readonly tier?: number;
-    readonly label?: string;
-  } | null;
-}
-
-export interface RemoteChipState {
-  readonly visible: boolean;
-  readonly text: string;
-  readonly title: string;
-  readonly ariaLabel: string;
-  readonly adapting: boolean;
-}
-
-export function remoteChipState(o: RemoteChipInput | null | undefined): RemoteChipState {
-  if (!o || !o.remote || !o.active) return { visible: false, text: '', title: '', ariaLabel: '', adapting: false };
-  const tc = o.transcode || {};
-  const dir = tc.adaptingDir === 'down' ? 'down' : tc.adaptingDir === 'up' ? 'up' : null;
-  const h = Number(tc.h || o.height) || 0;
-  const res = h > 0 ? `${h}p` : '';
-  const kbps = Number(tc.maxKbps) || 0;
-  const rate = kbps >= 1000 ? `${+(kbps / 1000).toFixed(1)} Mb/s` : kbps > 0 ? `${Math.round(kbps)} kb/s` : '';
-  const locked = Number(tc.locked) > 0;
-  const lowered = !locked && (tc.tier || 0) > 0;
-  let text: string;
-  let ariaLabel: string;
-  if (dir && !locked) {
-    text = `Live · Adapting ${dir === 'down' ? '↓' : '↑'}`;
-    ariaLabel = `Live transcode adapting quality ${dir}. Open Live transcode settings`;
-  } else {
-    text = ['Live', res ? (lowered ? `${res} ↓` : res) : '', rate].filter(Boolean).join(' · ');
-    ariaLabel = `Live transcode active${res ? `, ${res}` : ''}${lowered ? ' (adapted down)' : ''}${locked ? ' (fixed resolution)' : ''}${rate ? `, max ${rate}` : ''}. Open Live transcode settings`;
-  }
-  const fixed = locked ? `. Resolution fixed at ${Number(tc.locked)}p for this video` : '';
-  const title = `${tc.label || 'Live transcode active'}${fixed}. Click to adjust resolution, mode or max bitrate`;
-  return { visible: true, text, title, ariaLabel, adapting: !!((dir && !locked) || lowered) };
-}
-
-/** Must match src/transcode_policy.js RESOLUTIONS. */
-export const TRANSCODE_HEIGHTS: readonly number[] = [2160, 1440, 1080, 720, 480, 360];
-
-/** `source` 0: unknown; `current` 0: Auto. */
-export function resolutionChoices(source: number, current: number): Array<{ h: number; label: string }> {
-  const top = source > 0 ? source : 1080;
-  const hs = TRANSCODE_HEIGHTS.filter((h) => h <= top || h === current);
-  return [{ h: 0, label: 'Auto' }, ...hs.map((h) => ({ h, label: `${h}p` }))];
 }

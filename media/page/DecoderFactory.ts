@@ -2,7 +2,7 @@ import type { VsCodeApi } from '../session/VsCodeWebviewPort';
 import { isSequence } from './clipSpecs';
 import type {
   ClipSpec, CreateEngine, CreatePlayer, EngineHostApi, FramePlayerApi, PageConfig, PageDecoder, PlayerHooks, TileRenderers,
-} from './legacy';
+} from './types';
 import type { WidgetLookup } from './WidgetLookup';
 
 type Rec = { readonly [key: string]: unknown };

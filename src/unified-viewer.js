@@ -244,7 +244,6 @@ function applyNativeBudget(entries, opts = {}) {
  *   dispose(): void } | null)} [o.deps.link]
  * @param {boolean} [o.deps.debug]
  * @param {boolean} [o.deps.remote]
- * @param {() => boolean} [o.deps.svelteUi]  the Svelte 5 player (ui/, ADR 0010) instead of the legacy one, asked per page
  */
 function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarget, deps }) {
   const media = vscode.Uri.joinPath(context.extensionUri, 'media');
@@ -348,9 +347,7 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
     if (target && target.savedPos) cfg.savedPos = target.savedPos;
     if (target && target.railCarry) cfg.railCarry = target.railCarry;
     if (target && target.fromAutoNext) cfg.fromAutoNext = true;
-    const svelteUi = !!(deps.svelteUi && deps.svelteUi());
-    if (svelteUi) cfg.ui = 'svelte';
-    const { cssFiles, scriptFiles } = unifiedAssets({ svelteUi, entry: ENTRY_SCRIPT });
+    const { cssFiles, scriptFiles } = unifiedAssets({ entry: ENTRY_SCRIPT });
     const { inlineCss, inlineScripts } = inlineAssetsFor(media.fsPath, {
       cssFiles, scriptFiles, inlineScripts: !!deps.remote,
     });
@@ -358,7 +355,7 @@ function createUnifiedViewer({ vscode, context, panel, clip, registry, openTarge
       cspSource: webview.cspSource, uri, base: webview.asWebviewUri(build.dir).toString(), loader: build.loader,
       nonce: crypto.randomBytes(16).toString('base64'), cfg,
       framePort: deps.framePort, transport: deps.nativeTransport ? deps.nativeTransport() : 'message', debug: !!deps.debug,
-      canCompare: true, folder, inlineCss, inlineScripts, svelteUi,
+      inlineCss, inlineScripts,
     };
   }
 

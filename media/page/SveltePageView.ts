@@ -16,11 +16,12 @@ import type { basicFacts, clampRate, NavSize, speedText } from '../ui/playerText
 import type { createSubtitleOverlay } from '../ui/SubtitleOverlay';
 import type { SubtitleView } from '../ui/SubtitleView';
 import type {
-  AbLoop, EndInfo, LegacyViewApi, OverlayPart, PageConfig, PageEngine, PagePort, Playback, Session, SubtitleParts, ViewParts,
+  AbLoop, EndInfo, OverlayPart, PageViewApi, PageConfig, PageEngine, PagePort, Playback, Session, SubtitleParts, ViewParts,
   TimeApi, VisibilityApi, WorkspaceState,
-} from './legacy';
+} from './types';
 import type { SeekJumps, SvelteLifecycleError, SvelteSources } from './SvelteShell';
-import { WorkspaceBridge, type WorkspaceStateApi } from './WorkspaceBridge';
+import { WorkspaceBridge } from './WorkspaceBridge';
+import { TILE_KEYS, WorkspaceModel } from './WorkspaceModel';
 
 /** media/dist/webview-ui.js (media/ui/index.ts), as the standalone view uses it. */
 export interface WebviewUiApi {
@@ -41,7 +42,6 @@ export interface SveltePageViewDeps {
   readonly doc: Document;
   readonly win: Window | null;
   readonly cfg: PageConfig;
-  readonly S: WorkspaceStateApi;
   readonly session: PageSession;
   readonly sessionApi: Session;
   readonly platform: VsCodePagePlatform;
@@ -89,11 +89,10 @@ class ErrorOverlay implements OverlayPart {
 }
 
 /**
- * The Svelte player's page side (#cfg ui: 'svelte'), standalone: no legacy controller (media/player-ui.js) runs under
- * it. It keeps the workspace in step with the session (WorkspaceBridge), owns the hotkeys, the page notices, the folder
+ * The Svelte player's page side. It keeps the workspace in step with the session (WorkspaceBridge), owns the hotkeys, the page notices, the folder
  * rail, subtitles, inspection and frame capture, and lends the Svelte player its ports (svelteSources).
  */
-export class SveltePageView implements LegacyViewApi {
+export class SveltePageView implements PageViewApi {
   readonly parts: ViewParts;
   private readonly bridge: WorkspaceBridge;
   private readonly notices: IPageNotices;
@@ -156,7 +155,7 @@ export class SveltePageView implements LegacyViewApi {
     });
 
     this.bridge = new WorkspaceBridge({
-      S: d.S, session, sessionApi: Sess, transport: d.transport, engine: d.engine, ab: d.ab, initial: d.initial,
+      session, sessionApi: Sess, transport: d.transport, engine: d.engine, ab: d.ab, initial: d.initial,
       prefs: { rate: num(shared.rate ?? init['rate'], 1), volume: num(shared.volume ?? init['volume'], 0.85),
         muted: shared.muted ?? init['muted'] === true, onEnd },
       onIntent: (t, commit, kind) => d.onIntent(t, commit, kind),
@@ -276,7 +275,7 @@ export class SveltePageView implements LegacyViewApi {
     this.rendered();
   }
 
-  // ---- LegacyViewApi: what the page root drives ----
+  // ---- PageViewApi: what the page root drives ----
 
   render(): void { if (!this.disposed) this.rendered(); }
 
@@ -337,7 +336,7 @@ export class SveltePageView implements LegacyViewApi {
       const { d } = this;
       const files = d.platform.files;
       this.ports = new d.sessionApi.LegacyViewPorts({
-        transcode: this.transcode, tileKeys: String(d.S.TILE_KEYS || '').split(''), act: this.actions, toast: (t) => this.toast(t),
+        transcode: this.transcode, tileKeys: TILE_KEYS.split(''), act: this.actions, toast: (t) => this.toast(t),
         facts: (id) => this.facts(id), copyInfoText, post: (m) => this.post(m),
         tiles: () => this.tab().tiles, clockId: () => this.tab().clockId || null, soundId: () => this.tab().soundId || null,
         infoIndex: () => this.infoSel, selectInfo: (i) => { this.infoSel = i; },
@@ -690,7 +689,7 @@ export class SveltePageView implements LegacyViewApi {
       if (typeof f !== 'number' || !Number.isFinite(f)) return null;
       const t = this.tab();
       if (!this.disposed && !signal?.aborted && t.tiles.includes(id)) {
-        const off = this.d.S.getOffset(t, id);
+        const off = WorkspaceModel.getOffset(t, id);
         const r = this.bridge.clipFps(id);
         const offFrames = off.unit === 'ms' ? (off.v / 1000) * r : off.v;
         const frame = Math.round(((f - offFrames) / r) * (t.fps || this.bridge.fps()));
@@ -745,7 +744,7 @@ export class SveltePageView implements LegacyViewApi {
     },
     copyTileTime: (id: string): void => {
       const t = this.tab();
-      const letter = String(this.d.S.TILE_KEYS || '')[Math.max(0, t.tiles.indexOf(id))] || '';
+      const letter = TILE_KEYS[Math.max(0, t.tiles.indexOf(id))] || '';
       const text = `${letter} ${this.frameText(this.d.shownFrame(id), this.bridge.clipFps(id))}`;
       this.d.platform.files.copyText(text);
       this.toast(`Copied ${text}`);

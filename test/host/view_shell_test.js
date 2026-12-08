@@ -1,9 +1,9 @@
 'use strict';
-// The mount seam (media/ui/ViewShell.ts): what a shell binds through its
-// scope ends at unmount, the host makes one input adapter per mount, and a failed or repeated mount leaves nothing.
+// The mount seam (media/ui/ViewShell.ts MountLifetime): what a view binds through its scope ends at unmount; and the
+// keyboard adapter (media/ui/DesktopInputAdapter.ts) gives back what it bound.
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
-const { MountLifetime, ShellHost } = require('../../media/dist/webview-ui');
+const { MountLifetime } = require('../../media/dist/webview-ui');
 const { createDom, listenerCensus } = require('./fake-dom');
 
 function fakeTimers() {
@@ -17,23 +17,13 @@ function fakeTimers() {
   };
 }
 
-function fakeInput(log) {
-  let disposed = 0;
-  return {
-    bindKeyboard() {}, bindBar: () => null, bindStage: () => null, bindTiles: () => null,
-    dispose() { disposed++; log.push('input'); },
-    disposed: () => disposed,
-  };
-}
-
 // ---- DesktopInputAdapter ----
 { // dispose() gives back every binding, also on a second call.
   const { DesktopInputAdapter } = require('../../media/dist/webview-ui');
-  const dom = createDom('<div id="k"></div><input id="seek"><div id="stage"><div id="cells"></div></div>');
+  const dom = createDom('<div id="k"></div>');
   const before = listenerCensus(dom);
   const input = new DesktopInputAdapter();
   input.bindKeyboard(dom.$('k'), { ownsKey: () => false });
-  input.bindBar({ seek: dom.$('seek'), win: dom.win }, { scrub: { showAt() {}, showValue() {}, hide() {} } });
   assert.notDeepEqual(listenerCensus(dom), before);
   input.dispose();
   input.dispose();
@@ -89,76 +79,6 @@ function fakeInput(log) {
   let late = 0;
   scope.onDispose(() => late++);
   assert.equal(late, 1, 'a cleanup added after the end runs at once');
-}
-
-// ---- ShellHost: mount, unmount, mount again, dispose ----
-{
-  const dom = createDom('<div id="root"><button id="play"></button></div>');
-  const root = dom.$('root');
-  const timers = fakeTimers();
-  const log = [];
-  const inputs = [];
-  let plays = 0;
-  const session = { transport: {}, layout: {}, chrome: {}, capabilities: {}, execute() {} };
-  const lent = [];
-  const shell = {
-    mount(at, context) {
-      assert.equal(at, root);
-      log.push('mount');
-      lent.push(context.session);
-      context.scope.listen(dom.$('play'), 'click', () => { plays++; context.scope.setTimeout(() => {}, 100); });
-      context.scope.onDispose(() => log.push('shell'));
-      return { api: { input: context.input } };
-    },
-  };
-  const host = new ShellHost(shell, { timers, session,
-    createInput: () => { const i = fakeInput(log); inputs.push(i); return i; } });
-  assert.equal(host.mounted, null);
-  const first = host.mount(root);
-  assert.deepEqual(lent, [session], "the mount is lent the composition root's session");
-  assert.ok(!('session' in first), 'and does not hand one out');
-  assert.equal(host.mounted, first);
-  assert.throws(() => host.mount(root), /already mounted/);
-  dom.$('play').click();
-  assert.equal(plays, 1);
-  assert.equal(timers.pending.size, 1);
-
-  host.unmount();
-  assert.deepEqual(log, ['mount', 'shell', 'input'], 'the shell ends before its input adapter');
-  assert.equal(host.mounted, null);
-  assert.deepEqual(listenerCensus(dom), {});
-  assert.equal(timers.pending.size, 0);
-  dom.$('play').click();
-  assert.equal(plays, 1, 'an unmounted shell hears nothing');
-  host.unmount();
-
-  const second = host.mount(root);
-  assert.notEqual(second.api.input, first.api.input, 'one input adapter per mount');
-  dom.$('play').click();
-  assert.equal(plays, 2, 'one click, one action after a remount');
-  assert.deepEqual(lent, [session, session], 'the same session for every mount');
-  host.dispose();
-  host.dispose();
-  assert.deepEqual(inputs.map((i) => i.disposed()), [1, 1]);
-  assert.deepEqual(listenerCensus(dom), {});
-  assert.throws(() => host.mount(root), /disposed/);
-}
-
-// ---- a shell that fails to mount leaves nothing bound ----
-{
-  const dom = createDom('<div id="root"></div>');
-  const log = [];
-  const host = new ShellHost({
-    mount(_root, context) {
-      context.scope.listen(dom.win, 'resize', () => {});
-      context.scope.onDispose(() => log.push('shell'));
-      throw new Error('no #stage');
-    },
-  }, { timers: fakeTimers(), session: {}, createInput: () => fakeInput(log) });
-  assert.throws(() => host.mount(dom.$('root')), /no #stage/);
-  assert.deepEqual(log, ['shell', 'input']);
-  assert.deepEqual(listenerCensus(dom), {});
-  assert.equal(host.mounted, null);
 }
 
 finish('view_shell_test: ok');

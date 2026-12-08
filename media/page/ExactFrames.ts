@@ -1,4 +1,4 @@
-import type { ExactRequester, PageConfig, PageDecoder } from './legacy';
+import type { ExactRequester, PageConfig, PageDecoder } from './types';
 import type { WidgetLookup } from './WidgetLookup';
 
 /** HDR transfers, libav numbers and ffprobe names: PQ, HLG. */

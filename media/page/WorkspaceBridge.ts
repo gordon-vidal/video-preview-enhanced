@@ -3,36 +3,10 @@ import type {
   ClipId, EndReason, PictureTransform, SessionCommand, TileMessage, TileOffset as SessionOffset,
 } from '../session/contracts';
 import type { PageSession } from '../session/PageSession';
-import type { AbLoop, EndInfo, PageEngine, Playback, Session, StateApi, TabState, WorkspaceState } from './legacy';
+import type { AbLoop, EndInfo, PageEngine, Playback, Session, WorkspaceState } from './types';
+import { WorkspaceModel as S, type Offset, type WorkTab } from './WorkspaceModel';
 
-/** media/player-state.js's tab, as far as the bridge reads it. */
-export interface WorkTab extends TabState {
-  readonly tiles: string[];
-  readonly capture: boolean;
-  readonly layout: string;
-  readonly spotlightId: string | null;
-  readonly dock: string;
-  readonly heroRatio: number;
-  readonly split: number;
-  readonly statsOpen: string[];
-  readonly removeConfirmId: string | null;
-  readonly syncMode: boolean;
-  readonly maxVideos: number;
-  readonly soundId: string | null;
-  readonly picMode: string;
-  readonly zoom: number;
-  readonly panX: number;
-  readonly panY: number;
-  readonly offsets?: Record<string, { unit: string; v: number }>;
-}
-
-
-/** The player-state.js members the bridge moves the workspace with. */
-export interface WorkspaceStateApi extends StateApi {
-  getOffset(tab: TabState, id: string): { unit: string; v: number };
-  setPicMode(ws: WorkspaceState, mode: string): WorkspaceState;
-  setZoom(ws: WorkspaceState, zoom: number, panX: number, panY: number): WorkspaceState;
-}
+export type { WorkTab } from './WorkspaceModel';
 
 type ClipFacts = { readonly name?: string; readonly fps?: number; readonly frames?: number; readonly duration?: number;
   readonly width?: number; readonly height?: number; readonly hasAudio?: boolean; readonly codec?: string };
@@ -43,7 +17,6 @@ interface ClipInput {
 }
 
 export interface WorkspaceBridgeDeps {
-  readonly S: WorkspaceStateApi;
   readonly session: PageSession;
   readonly sessionApi: Session;
   readonly transport: Playback['transport'];
@@ -67,7 +40,7 @@ type RunOptions = { readonly as?: CommitKind; readonly kind?: CommitKind };
 const pos = (v: unknown): number => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : 0);
 
 /**
- * The page's workspace (media/player-state.js) kept in step with the page session, standalone (ADR 0005): the session
+ * The page's workspace (WorkspaceModel) kept in step with the page session, standalone (ADR 0005): the session
  * is the truth the Svelte player drives; the bridge mirrors it into the tab the decoders, tools and probes read, and
  * commits each change of it to the playback core as the legacy view did.
  */
@@ -109,7 +82,7 @@ export class WorkspaceBridge {
 
   getState(): WorkspaceState { return this.ws; }
 
-  tab(): WorkTab { return this.d.S.getTab(this.ws) as WorkTab; }
+  tab(): WorkTab { return S.getTab(this.ws); }
 
   fps(): number { return this.tab().fps || 24; }
 
@@ -121,7 +94,7 @@ export class WorkspaceBridge {
   }
 
   offsetSecOf(t: WorkTab, id: string): number {
-    const o = this.d.S.getOffset(t, id);
+    const o = S.getOffset(t, id);
     if (!o) return 0;
     return o.unit === 'ms' ? (Number(o.v) || 0) / 1000 : (Number(o.v) || 0) / this.clipFps(id);
   }
@@ -208,8 +181,8 @@ export class WorkspaceBridge {
   /** A Compare tile message: a tab switch is the bridge's; the session hears the rest. */
   onTileMessage(msg: TileMessage): void {
     if (this.disposed) return;
-    const r = this.d.sessionApi.applyTileMessage(this.d.S as never, this.ws, msg, (id) => this.d.engine.getClip(id));
-    if (this.d.S.getTab(r.state).id !== this.tab().id) {
+    const r = this.d.sessionApi.applyTileMessage(S, this.ws, msg, (id) => this.d.engine.getClip(id));
+    if (S.getTab(r.state).id !== this.tab().id) {
       const prev = this.tab();
       this.ws = r.state;
       this.syncClock(prev);
@@ -303,7 +276,7 @@ export class WorkspaceBridge {
 
   private compareKey(t: WorkTab): string {
     return JSON.stringify([t.id, t.tiles, !!t.capture, t.layout, t.spotlightId, t.dock, t.heroRatio, t.split,
-      t.tiles.map((id) => this.d.S.getOffset(t, id)), t.clockId, t.soundId, t.statsOpen, t.removeConfirmId, t.syncMode, t.maxVideos]);
+      t.tiles.map((id) => S.getOffset(t, id)), t.clockId, t.soundId, t.statsOpen, t.removeConfirmId, t.syncMode, t.maxVideos]);
   }
 
   /** Not a seek: the transport keeps its time. Same clock: the tab's numbers stay (the host may know them better). */
@@ -317,7 +290,7 @@ export class WorkspaceBridge {
     if (prev && prev.id === t.id && prev.clockId === t.clockId) return;
     const stale = (meta.fps !== undefined && meta.fps !== t.fps) || (meta.frames !== undefined && meta.frames !== t.maxFrame + 1);
     if (!prev && !stale) return;
-    this.ws = this.d.S.syncClockMeta(this.ws, meta as { fps: number; frames: number });
+    this.ws = S.syncClockMeta(this.ws, meta as { fps: number; frames: number });
   }
 
   private feedClock(): void {
@@ -360,7 +333,7 @@ export class WorkspaceBridge {
 
   /** The session's clock, play state, picture and range into the tab; the Svelte stage pans the picture itself. */
   private mirror(): boolean {
-    const { S, session } = this.d;
+    const { session } = this.d;
     const T = session.transport.peek();
     const P = session.layout.peek().picture;
     const vp = this.d.viewport();
@@ -403,7 +376,7 @@ export class WorkspaceBridge {
     const L = session.layout.peek();
     if (L.mode === 'empty') return false;
     const prev = this.tab();
-    const offsets: Record<string, { unit: string; v: number }> = {};
+    const offsets: Record<string, Offset> = {};
     for (const x of L.tiles) offsets[x.clipId] = { unit: x.offset.unit, v: x.offset.value };
     const confirm = L.tiles.find((x) => x.removeConfirm);
     const next: WorkTab = {
@@ -442,7 +415,7 @@ export class WorkspaceBridge {
 
   private seed(): void {
     const t = this.tab();
-    const { S, session } = this.d;
+    const { session } = this.d;
     const offsets: Record<ClipId, SessionOffset> = {};
     for (const id of t.tiles) {
       const off = S.getOffset(t, id);

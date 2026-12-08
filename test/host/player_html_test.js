@@ -39,8 +39,6 @@ const csp = (html) => /Content-Security-Policy" content="([^"]*);"/.exec(html)[1
   assert.ok(csp(html).includes("style-src 'nonce-NONCE123' vsc-src:"));
   const srcs = [...html.matchAll(/<script nonce="NONCE123" src="vsc:\/media\/([^"]+)"><\/script>/g)].map((m) => m[1]);
   assert.deepStrictEqual(srcs, [...UNIFIED_SCRIPTS, 'dist/page-entry.js']);
-  assert.ok(srcs.indexOf('player-state.js') >= 0 && srcs.indexOf('player-state.js') < srcs.indexOf('player-ui.js'),
-    'the pure state loads before the controller that reads it');
 }
 
 { // The decoder's files download before the scripts load; image sequences have no decoder.
@@ -62,19 +60,16 @@ const csp = (html) => /Content-Security-Policy" content="([^"]*);"/.exec(html)[1
   assert.deepStrictEqual(JSON.parse(m[1]), cfg);
 }
 
-{ // The Svelte player (VPE_UI=svelte): its bundle after the legacy scripts and before the entry, its styles last, its
-  // root and the body class that hides the legacy view from the first paint; none of it otherwise.
-  const svelte = unifiedHtml(input({ svelteUi: true, bodyClass: 'compare' }));
+{ // The Svelte player: its bundle last before the entry, its styles last, its root, the captions layer and the body class.
+  const svelte = unifiedHtml(input({ bodyClass: 'compare' }));
   const scripts = [...svelte.matchAll(/<script nonce="NONCE123" src="vsc:\/media\/([^"]+)"/g)].map((m) => m[1]);
   assert.deepStrictEqual(scripts.slice(-2), ['dist/vpe-ui.js', 'dist/page-entry.js']);
-  assert.strictEqual(scripts.length, UNIFIED_SCRIPTS.length + 2);
   const styles = [...svelte.matchAll(/<link rel="stylesheet" href="vsc:\/media\/([^"]+)"/g)].map((m) => m[1]);
-  assert.deepStrictEqual(styles.slice(-2), ['dist/vpe-ui.css', 'svelte-host.css']);
+  assert.strictEqual(styles[styles.length - 1], 'dist/vpe-ui.css');
   assert.ok(svelte.includes('<body class="compare vpe-svelte">'));
   assert.strictEqual(svelte.match(/<div id="vpe-svelte"><\/div>/g).length, 1);
-  const legacy = unifiedHtml(input());
-  assert.ok(!/vpe-ui|vpe-svelte|svelte-host/.test(legacy));
-  assert.ok(legacy.includes('<body>'));
+  assert.strictEqual(svelte.match(/<div id="subs" hidden><\/div>/g).length, 1);
+  assert.ok(unifiedHtml(input()).includes('<body class="vpe-svelte">'));
 }
 
 { // Zero-FOUC inlined CSS and remote inlined small scripts keep the CSP nonce and escape closing tags.

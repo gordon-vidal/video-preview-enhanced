@@ -6,7 +6,7 @@ module.exports = {
       name: 'playback-core-pure-imports',
       severity: 'error',
       from: { path: '^media/playback/' },
-      to: { pathNot: '^media/(?:playback/|(?:autoplay|abloop|player-state)\\.js$)' },
+      to: { pathNot: '^media/(?:playback/|(?:autoplay|abloop)\\.js$)' },
     },
     {
       name: 'session-core-pure-imports',
@@ -136,30 +136,6 @@ module.exports = {
       to: { path: '^media/session/', pathNot: '^media/session/(?:release|lifetime)\\.ts$', dependencyTypesNot: ['type-only'] },
     },
     {
-      name: 'desktop-input-pure',
-      comment: 'media/ui/input/ turns DOM events into sink calls (ADR 0005 item 4): no views, session, signals or host; '
-        + 'only its own modules.',
-      severity: 'error',
-      from: { path: '^media/ui/input/' },
-      to: { pathNot: '^media/ui/input/' },
-    },
-    {
-      name: 'stage-view-model-pure',
-      comment: 'media/ui/stageView.ts turns what the page knows into what the stage draws: plain data in and out, no DOM, '
-        + 'no Preact (Stage.tsx draws it). Type imports aside, it uses only the bar\'s view model helpers.',
-      severity: 'error',
-      from: { path: '^media/ui/stageView\\.ts$' },
-      to: { pathNot: '^media/ui/barView\\.ts$', dependencyTypesNot: ['type-only'] },
-    },
-    {
-      name: 'host-markup-build-only',
-      comment: 'media/ui/hostMarkup.tsx renders the bar for the host page at build time (npm run build:ui): only it may '
-        + 'use the server renderer, and nothing the webview bundles imports it.',
-      severity: 'error',
-      from: { pathNot: '^media/ui/hostMarkup\.tsx$' },
-      to: { path: '(?:^media/ui/hostMarkup\.tsx$|(^|/)node_modules/preact-render-to-string/)' },
-    },
-    {
       name: 'webview-ui-no-core',
       comment: 'Node builtins do not exist in the webview.',
       severity: 'error',
@@ -176,40 +152,32 @@ module.exports = {
       name: 'pure-logic-dependencies',
       severity: 'error',
       from: {
-        path: '^(src/(decide|comparepick|hwaccel|rangecmd)|media/(abloop|timefmt|picture|membudget|player-state))\\.js$',
+        path: '^(src/(decide|comparepick|hwaccel|rangecmd)|media/(abloop|timefmt|picture|membudget))\\.js$',
       },
       // The only current imports are path manipulation and the pure GPU selection helpers.
       to: { pathNot: '^(?:(?:node:)?path(?:/(?:posix|win32))?|src/hwaccel\\.js)$' },
     },
-    // The 3-way UI / State / Engine boundary (AGENTS.md, Rules;
-    // docs/adr/0005-typescript-oop-and-headless-session.md). test/host/player_ui_test.js "boundary contract" checks the globals.
+    // The 3-way UI / State / Engine boundary (AGENTS.md, Rules; docs/adr/0005-typescript-oop-and-headless-session.md).
     {
-      name: 'player-state-imports-nothing',
-      comment: 'media/player-state.js is pure state: no DOM, no VS Code, no decoder, no imports at all.',
+      name: 'workspace-model-imports-nothing',
+      comment: 'media/page/WorkspaceModel.ts is pure state: no DOM, no VS Code, no decoder, no imports at all.',
       severity: 'error',
-      from: { path: '^media/player-state\\.js$' },
+      from: { path: '^media/page/WorkspaceModel\\.ts$' },
       to: { path: '.' },
     },
     {
-      name: 'player-state-no-core',
+      name: 'page-ui-scripts-not-to-host-or-engine',
+      comment: 'The page\'s classic UI helper scripts reach the decoders and the host only through the adapters.',
       severity: 'error',
-      from: { path: '^media/player-state\\.js$' },
-      to: { dependencyTypes: ['core'] },
-    },
-    {
-      name: 'player-ui-not-to-host-or-engine',
-      comment: 'media/player-ui.js and its tile / input modules reach the decoders and the host only '
-        + 'through the adapters.',
-      severity: 'error',
-      from: { path: '^media/(?:ui-primitives|player-ui(?:-input)?)\\.js$' },
+      from: { path: '^media/player-ui-input\\.js$' },
       to: {
         path: '^(?:src/|media/(?:engine|frame-player|gl-renderer|compare-compositor|decoder-[^/]*)\\.js$|media/libav-vpe/)',
       },
     },
     {
-      name: 'player-ui-no-core',
+      name: 'page-ui-scripts-no-core',
       severity: 'error',
-      from: { path: '^media/(?:ui-primitives|player-ui(?:-input)?)\\.js$' },
+      from: { path: '^media/player-ui-input\\.js$' },
       to: { dependencyTypes: ['core'] },
     },
   ],

@@ -38,7 +38,7 @@ async function checkLayout(t, w, h) {
   }
 
   // Every control the bar shows: inside the viewport and the bar, not clipped by its own box.
-  const sel = t.svelte ? '#vpe-svelte [data-player-bar]' : '#bar';
+  const sel = '#vpe-svelte [data-player-bar]';
   const clipped = await page.evaluate(({ sel, w }) => {
     const root = document.querySelector(sel);
     const out = [];
@@ -58,7 +58,6 @@ async function checkLayout(t, w, h) {
 module.exports.tests = [
   {
     name: 'the bar fits 360, 480, 800 and 1280 px panels',
-    ui: ['svelte', 'legacy'],
     clip: CLIP,
     viewport: { width: 1280, height: 720 },
     async run(t) {
@@ -72,7 +71,6 @@ module.exports.tests = [
   },
   ...SIZES.map(([w, h]) => ({
     name: `opens straight into a ${w}x${h} panel with the bar intact`,
-    ui: ['svelte', 'legacy'],
     clip: CLIP,
     viewport: { width: w, height: h },
     async run(t) { await checkLayout(t, w, h); },

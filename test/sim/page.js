@@ -1,22 +1,20 @@
 'use strict';
-// The page simulator (docs/adr/0007-player-owned-playback.md): today's media/page/, media/player-ui.js and
-// media/player-state.js on the strict fake DOM, over the virtual clock (animation frames, timers, Date.now and
-// performance.now) and FakeDecoderPort. Tests read only the boundary that survives the playback-core move: intent
-// (player-state commits, UI actions), realised state (the tab, the rendered bar and loading marks) and the decoder
-// edge (fake.edge).
+// The page simulator (docs/adr/0007-player-owned-playback.md): media/page/ (its workspace, WorkspaceModel) on the
+// strict fake DOM, over the virtual clock (animation frames, timers, Date.now and performance.now) and FakeDecoderPort,
+// with a stand-in for the Svelte player's components. Tests read only the boundary that survives the playback-core
+// move: intent (workspace commits, view actions), realised state (the tab and loading marks) and the decoder edge
+// (fake.edge).
 const fs = require('fs');
 const path = require('path');
-const S = require('../../media/player-state');
-const PUI = require('../../media/player-ui');
 const EngineAdapter = require('../../media/player-engine-adapter');
 const U = require('../../media/dist/page-entry');
+const { fakeSvelteUi } = require('../host/unified-page-fixture');
 const { unifiedHtml } = require('../../src/unified-html');
 const { createDom, Element: FakeElement, Node: FakeNode, FakeEvent, listenerCensus } = require('../host/fake-dom');
 const { createVirtualClock, mulberry32 } = require('../lib/virtual-clock');
 const { createFakeDecoderFactory } = require('./fake-decoder');
 
 const WIDGETS = {
-  VpeUi: require('../../media/ui-primitives'),
   VpeAbLoop: require('../../media/abloop'),
   VpeAutoplay: require('../../media/autoplay'),
   VpeTime: require('../../media/timefmt'),
@@ -28,6 +26,23 @@ const WIDGETS = {
   VpeWebviewUi: require('../../media/dist/webview-ui'),
   VpeSession: require('../../media/dist/session-core'),
   ...require('../lib/page-modules'),
+};
+const S = U.WorkspaceModel;
+/** The Svelte controls with no key of their own (sliders, menus, tile buttons): the session commands they send. */
+const CONTROLS = {
+  setClock: (_t, clipId) => ({ type: 'setClock', clipId }),
+  setSound: (_t, clipId) => ({ type: 'setSound', clipId }),
+  layout: (_t, layout) => ({ type: 'setLayout', layout }),
+  enlarge: (_t, clipId) => ({ type: 'toggleEnlarge', clipId }),
+  volume: (_t, volume) => [{ type: 'setVolume', volume }, ...(volume === 0 ? [{ type: 'setMuted', muted: true }] : [])],
+  rateSet: (_t, rate) => ({ type: 'setRate', rate }),
+  setMarkAt: (_t, end, frame) => ({ type: 'setAbMark', end, frame }),
+  move: (t, clipId, d) => ({ type: 'moveTile', from: t.tiles.indexOf(clipId), to: t.tiles.indexOf(clipId) + d }),
+  unlockAudio: () => ({ type: 'unlockAudio' }),
+  toggleMute: () => ({ type: 'toggleMute' }),
+  zoomAt: (t, zoom) => ({ type: 'zoomBy', factor: zoom / (t.zoom || 1) }),
+  setOffset: (t, clipId, o) => ({ type: 'setOffset', clipId, offset: typeof o === 'number'
+    ? { unit: S.getOffset(t, clipId).unit, value: o } : { unit: o.unit, value: o.v } }),
 };
 const EPOCH = Date.UTC(2026, 10, 28);
 const TRACE_MAX = Number(process.env.VPE_SIM_TRACE) || 200; // events kept for a failure's dump
@@ -62,12 +77,11 @@ function createPage(o) {
   const cfg = { page: 7, boot: 1, clips: o.clips, ...(o.tiles ? { tiles: o.tiles } : {}), ...(o.cfg || {}) };
   const html = unifiedHtml({
     cspSource: 'vsc-src:', uri: (...p) => `vsc:/media/${p.join('/')}`, base: 'vsc:/build', loader: 'libav-vpe.js',
-    nonce: 'N', cfg, folder: o.folder !== false, entryScript: 'dist/page-entry.js',
+    nonce: 'N', cfg, entryScript: 'dist/page-entry.js',
   });
   const dom = createDom(/<body[^>]*>([^]*)<\/body>/.exec(html)[1]);
   dom.setRect(dom.doc.documentElement, { width: 1024, height: 768 });
-  dom.setRect(dom.$('stage'), { width: 680, height: 370 });
-  dom.setRect(dom.$('seek'), { width: 680, height: 4 });
+  dom.setRect(dom.$('vpe-svelte'), { width: 680, height: 370 });
   const win = dom.win;
   win.location = { origin: 'vscode-webview://test', hash: o.hash || '' };
   const intervals = new Map();
@@ -97,8 +111,8 @@ function createPage(o) {
   const restore = installGlobals(dom, clock, win, perf, globalTimers);
   const boot = () => U.boot((o.bootEnv || ((env) => env))({
     doc: dom.doc, win, vscode, createPlayer: o.realFrames ? undefined : factory,
-    widgets: o.realFrames ? { ...WIDGETS, VpeFramePlayer: require('../../media/frame-player') } : WIDGETS,
-    stateApi: S, engineApi: EngineAdapter, uiApi: PUI,
+    widgets: { VpeSvelteUi: fakeSvelteUi(), ...WIDGETS, ...(o.realFrames ? { VpeFramePlayer: require('../../media/frame-player') } : {}) },
+    engineApi: EngineAdapter,
   }));
   /** Every toast the page raised, in order, across reboots. */
   const toasts = [];
@@ -139,21 +153,19 @@ function createPage(o) {
     /** The live decoder of a clip (the newest one after a restart). */
     player: (id) => app.players.get(id || tab().tiles[0]) || null,
     clockId: () => { const t = tab(); return t.clockId && t.tiles.includes(t.clockId) ? t.clockId : t.tiles[0]; },
-    /** What the bar renders: the seek input's frame, the readout, the loading marks. */
+    /** What the bar shows: the session's frame and the tiles it marks as loading. */
     bar() {
-      const seek = dom.$('seek');
-      const row = dom.$('seekRow');
-      const cells = [...dom.$('cells').querySelectorAll('.cell')];
-      return {
-        frame: Number(seek.value), now: (dom.$('now') || {}).textContent,
-        seeking: !!(row && row.classList.contains('seeking')),
-        loading: cells.filter((c) => c.classList.contains('loading')).length,
-      };
+      const t = app.playerSession.transport.peek();
+      return { frame: t.frame, seeking: t.loading.length > 0, loading: t.loading.length };
     },
     /** A UI action by name (the keys', buttons' and menus' table), traced as intent. */
     act(name, ...args) {
       push({ k: 'intent', act: name, args });
-      return ui.dispatch(name, ...args);
+      const control = CONTROLS[name];
+      if (!control) return ui.dispatch(name, ...args);
+      if (name === 'setMarkAt') return ui.bridge.setMarkAt(args[0], args[1]);
+      ui.bridge.run([].concat(control(tab(), ...args) || []));
+      return undefined;
     },
     /** A committed player-state transition (offset, clock tile ...), as the controller's own commits do. */
     commit(fn, label) {
@@ -162,7 +174,7 @@ function createPage(o) {
     },
     wheel(delta) {
       push({ k: 'intent', act: 'wheel', delta });
-      dom.$('stage').fire('wheel', { deltaY: delta, bubbles: true, cancelable: true });
+      ui.bridge.run([{ type: 'step', frames: delta > 0 ? 1 : -1 }]);
     },
     advance(ms) { clock.advance(ms); },
     frames(n) { clock.advance(n * (1000 / 60)); },

@@ -1,6 +1,6 @@
 'use strict';
 // node test/host/folder_rail_test.js: the folder rail (src/folder-rail.js host controller, the session's rail
-// formatting (media/session/FolderRailFormat.ts), src/folder-rail-html.js), Autoplay (media/autoplay.js, settings resolution) and the folder navigation of
+// formatting (media/session/FolderRailFormat.ts), Autoplay (media/autoplay.js, settings resolution) and the folder navigation of
 // src/extension.js (tab swap with a handoff intent, an already open target, Autoplay's next video), with a fake
 // file system and the mock vscode module.
 const { finish } = require('../lib/finish');
@@ -9,11 +9,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const R = require('../../src/folder-rail');
-const RailPage = { ...require('../../media/dist/session-core'), nearEdge: require('../../media/dist/webview-ui').nearEdge };
+const RailPage = require('../../media/dist/session-core');
 const Autoplay = require('../../media/autoplay');
-const { folderRailHtml } = require('../../src/folder-rail-html');
-const { barHtml } = require('../../media/dist/bar-html');
-const { unifiedHtml } = require('../../src/unified-html');
 const { load, webviewConfig } = require('./mock_vscode');
 
 const P = path.posix;
@@ -403,7 +400,7 @@ function rail(fsys, o = {}) {
     assert.strictEqual(R.sanitizeRailCarry({ onEnd: 'rm -rf' }).onEnd, undefined);
   }
 
-  // ---- page helpers (media/session/FolderRailFormat.ts, media/ui/FolderRailView.ts nearEdge) ----
+  // ---- page helpers (media/session/FolderRailFormat.ts) ----
   {
     assert.strictEqual(RailPage.fmtDuration(75.2), '1:15');
     assert.strictEqual(RailPage.fmtDuration(3725), '1:02:05');
@@ -430,11 +427,6 @@ function rail(fsys, o = {}) {
     assert.ok(RailPage.capsuleShown(0, 2) && !RailPage.capsuleShown(0, 1) && !RailPage.capsuleShown(-1, 4), 'capsule: 2+ videos and the file is one of them');
     assert.strictEqual(RailPage.clampWidth(100), 176);
     assert.strictEqual(RailPage.clampWidth('abc'), 218);
-    const edge = { x: 990, right: 1000, open: false, buttons: 0, overScopes: false, panning: false, idle: false };
-    assert.ok(RailPage.nearEdge(edge), 'near the right edge');
-    assert.ok(!RailPage.nearEdge({ ...edge, x: 900 }), 'not in the middle');
-    for (const k of ['open', 'overScopes', 'panning', 'idle']) assert.ok(!RailPage.nearEdge({ ...edge, [k]: true }), `not while ${k}`);
-    assert.ok(!RailPage.nearEdge({ ...edge, buttons: 1 }), 'not during a drag');
   }
 
   // ---- Autoplay at the end (media/autoplay.js; the decision is the session's decideEnd) ----
@@ -464,26 +456,6 @@ function rail(fsys, o = {}) {
     assert.strictEqual(Autoplay.parse('weird'), 'off');
   }
 
-  // ---- markup: no file names in the static HTML; the capsule only for a file of a folder ----
-  {
-    const html = folderRailHtml();
-    for (const id of ['rail', 'railEdge', 'railOpenTab', 'railFoldTab', 'railClose', 'railFilter', 'railPlayable', 'railColBtn', 'railList', 'railEndBtn', 'railPos', 'railColMenu', 'railEndMenu', 'railHover']) {
-      assert.match(html, new RegExp(`id="${id}"`), id);
-    }
-    assert.doesNotMatch(html, /<input[^>]*type="checkbox"/, 'no raw checkbox');
-    assert.doesNotMatch(html, /\.(mp4|mkv|mov)\b/, 'no file names');
-    assert.doesNotMatch(html, /modePreview|Preview view/, 'no Preview mode');
-    assert.match(html, /stroke-width="1.6"/);
-    assert.match(barHtml({ folder: true }), /<div id="folderCap"[^>]*hidden>[\s\S]*id="capPrev"[\s\S]*id="capCount"[\s\S]*id="capNext"[\s\S]*<\/div>\s*<button id="startCompareBtn"/, 'capsule right before Compare');
-    assert.doesNotMatch(barHtml({}), /folderCap/, 'not for URLs and image sequences');
-    const input = (folder) => ({ cspSource: 'c', uri: (...p) => p.join('/'), base: 'b', loader: 'l.js', nonce: 'n', cfg: {}, sequence: false, transport: 'message', debug: false, folder });
-    const page = unifiedHtml(input(true));
-    assert.match(page, /<div id="main">\s*<div id="stage"/, 'the stage sits in #main');
-    assert.match(page, /<aside id="rail"/);
-    assert.ok(page.indexOf('autoplay.js') < page.indexOf('player-ui.js') && page.indexOf('dist/webview-ui.js') < page.indexOf('player-ui.js'));
-    assert.doesNotMatch(unifiedHtml(input(false)), /<aside id="rail"/, 'no rail for URLs and sequences');
-  }
-
   // ---- src/extension.js + src/unified-viewer.js: the rail of a viewer; folder navigation in place ----
   {
     const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe_rail_'));
@@ -498,9 +470,6 @@ function rail(fsys, o = {}) {
       await B.send({ type: 'ready' });
       const cfgB = webviewConfig(B.panel.webview);
       assert.ok(cfgB.rail && cfgB.rail.layout === 'dock' && cfgB.rail.width === 218 && !cfgB.rail.open, 'rail closed, docked, 218 px');
-      assert.match(B.panel.webview.html, /id="folderCap"/);
-      assert.match(B.panel.webview.html, /<div id="main">\s*<div id="stage"/, 'the stage sits in #main');
-      assert.match(B.panel.webview.html, /<aside id="rail"/);
       // The page's place in its folder for the bar's capsule, once ready.
       await B.until((ps) => ps.some((m) => m.type === 'rail' && m.op === 'pos'), 3000);
       assert.deepStrictEqual((({ index, count }) => [index, count])(B.posted.find((m) => m.op === 'pos')), [1, 3]);
@@ -577,7 +546,6 @@ function rail(fsys, o = {}) {
       await p.send({ type: 'ready' });
       const names = () => v.session.clips.map((c) => c.label);
       assert.ok(p.cfg().rail && p.cfg().rail.layout === 'dock', 'a comparing viewer gets the rail, docked by default');
-      assert.match(p.panel.webview.html, /<div id="main">\s*<div id="stage"[\s\S]*<aside id="rail"/, '#main holds the stage and the rail');
       const rail = (m) => p.send({ type: 'rail', ...m });
       const lists = () => p.posted.filter((m) => m.type === 'rail' && m.op === 'list');
       await rail({ op: 'open' });

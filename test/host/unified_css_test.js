@@ -1,6 +1,6 @@
 'use strict';
 // node test/run.js unit --grep unified_css: media/player.css and media/compare.css loaded together, as the unified page
-// (src/unified-html.js UNIFIED_CSS) and the mock-up harness (tools/mockup/render.js) do. One video has no body.compare;
+// (src/unified-html.js UNIFIED_CSS) does. One video has no body.compare;
 // Compare (two or more) has. Checks: both files parse (balanced braces), the selectors the unified controller's DOM
 // needs exist, and compare.css never restyles the player's own elements unless the rule is scoped to Compare.
 const { finish } = require('../lib/finish');
@@ -112,7 +112,7 @@ const anySelector = (css, test) => [...selectorsOf(css)].some(test);
   assert.ok(rules(PLAYER).length > 100 && rules(COMPARE).length > 50, 'both files parse into rules');
 }
 
-{ // The selectors the unified controller's DOM needs (media/player-ui.js, media/ui/, src/unified-html.js).
+{ // The selectors the page's DOM needs.
   const has = (css, re, what) => assert.ok(anySelector(css, (s) => re.test(s)), `${what} is styled`);
   // player.css: one video and the shared overlay, thumbnail, notice and subtitles.
   has(PLAYER, /(^|[\s>])canvas\.seek-thumb$/, 'canvas.seek-thumb');
@@ -140,7 +140,7 @@ const anySelector = (css, test) => [...selectorsOf(css)].some(test);
   has(COMPARE, /^\.cell-border$/, '.cell-border');
 }
 
-{ // The overlay's button (#action, media/ui/LifecycleOverlay.tsx).
+{ // The overlay's button (#action).
   const a = declsOf(PLAYER, '#action');
   assert.strictEqual(a['pointer-events'], 'auto', 'the button takes clicks inside the click-through overlay');
 }
@@ -254,42 +254,6 @@ const anySelector = (css, test) => [...selectorsOf(css)].some(test);
   assert.strictEqual(declsOf(COMPARE, '.addcell').opacity, '0.6');
   assert.strictEqual(declsOf(COMPARE, '.cell.add:hover .addcell').opacity, '1');
   assert.strictEqual(declsOf(COMPARE, '.addcell:focus-visible').opacity, '1');
-}
-
-{ // What the mock-up harness used to carry on its own (tools/mockup/render.js) is the real CSS now: the capture
-  // toggle's pulse and the toggled-on bar button. The Compare button keeps a gap between its icon and its label.
-  for (const sel of ['.cap-pulse', '#startCompareBtn', '#startCompareBtn.cap-on', '#bar .ib.active']) {
-    assert.ok(anySelector(PLAYER, (s) => s === sel), `${sel} is in player.css`);
-  }
-  assert.ok(/^\d/.test(declsOf(PLAYER, '#startCompareBtn').gap), 'a gap between the icon and the label');
-  const render = fs.readFileSync(path.join(__dirname, '..', '..', 'tools', 'mockup', 'render.js'), 'utf8');
-  for (const dup of ['.cap-banner {', '.cap-pulse {', '#startCompareBtn {', '#bar .ib.active {', '.cell.add .addcell {']) {
-    assert.ok(!render.includes(dup), `render.js no longer restyles ${dup}`);
-  }
-  // The harness stands in for VS Code only (the --vscode-* variables media/tokens-vscode.css maps); the player's own
-  // tokens (--vpe-*) come from player.css, or a mock-up shows a look the product does not have (a blue accent, another card background).
-  const ownTokens = [...render.matchAll(/(--vpe-[\w-]+)\s*:/g)].map((m) => m[1]);
-  assert.deepStrictEqual(ownTokens, [], 'render.js sets no --vpe-* token');
-}
-
-{ // The narrow-pane collapse names the buttons of the #cmpGroup capsule, in order, and the Compare toggle loses its
-  // words first. Every id it names is a button the host's bar markup really has in that capsule.
-  const capsule = require('../../media/dist/bar-html').barHtml().match(/<div id="cmpGroup".*?<\/div>/)[0];
-  const hidden = (maxW) => rules(COMPARE).filter((r) => r.at.includes(`max-width: ${maxW}px`) && /display:\s*none/.test(r.body))
-    .flatMap((r) => r.selectors.map(norm));
-  // Compare's bar needs about 824 px with every button: its words, Swap and Sync go at 840 px and the range buttons,
-  // ⓘ and the duration at 680 px, scoped to Compare so the single player keeps them (maintainer, 2026-11-27).
-  const all = [...hidden(840), ...hidden(560), ...hidden(440)].join(' ');
-  for (const sel of [...hidden(840), ...hidden(680)].filter((x) => /#startCompareBtn|button\.rng|#infoBtn|#dur/.test(x))) {
-    assert.match(sel, /^body\.compare /, `${sel}: only in Compare`);
-  }
-  const at680 = hidden(680).join(' ');
-  for (const id of ['button.rng', '#infoBtn', '#dur']) assert.ok(at680.includes(id), `${id} goes at 680 px in Compare`);
-  for (const id of ['swapBtn', 'syncBtn', 'splitBtn', 'spotlightBtn', 'gridBtn']) {
-    assert.ok(all.includes(`#row #${id}`), `#${id} collapses`);
-    assert.ok(capsule.includes(`<button id="${id}"`), `#cmpGroup has #${id}`);
-  }
-  assert.ok(hidden(840).some((s) => /#startCompareBtn > span/.test(s)), 'the Compare toggle drops its label first');
 }
 
 { // Layering contract across player.css, folder-rail.css and compare.css: floating overlays (context menu, seek tip
@@ -459,32 +423,6 @@ const anySelector = (css, test) => [...selectorsOf(css)].some(test);
   }
 }
 
-{ // No dead rules: every class and id the three style sheets name is still made by the page's code (media/, src/).
-  // The Start Compare dialog, the Add popover and the Add mode Stop button lingered in the CSS after their markup went.
-  const RAIL = read('folder-rail.css');
-  const files = [];
-  const walk = (d) => {
-    for (const f of fs.readdirSync(d, { withFileTypes: true })) {
-      const p = path.join(d, f.name);
-      if (f.isDirectory()) { if (!/^(dist|libav-vpe|probe|vendor)$/.test(f.name)) walk(p); } else if (/\.(js|ts|tsx)$/.test(f.name)) files.push(p);
-    }
-  };
-  walk(MEDIA);
-  walk(path.join(__dirname, '..', '..', 'src'));
-  const code = files.map((f) => fs.readFileSync(f, 'utf8')).join('\n');
-  const FROM_VS_CODE = new Set(['vscode-high-contrast', 'vscode-high-contrast-light', 'vscode-light', 'vscode-dark']);
-  const dead = [];
-  for (const [name, css] of [['player.css', PLAYER], ['compare.css', COMPARE], ['folder-rail.css', RAIL]]) {
-    const names = new Set(rules(css).flatMap((r) => r.selectors).flatMap((sel) => [...sel.replace(/\[[^\]]*\]/g, '')
-      .matchAll(/[.#]([a-zA-Z][\w-]*)/g)].map((m) => m[1])));
-    for (const n of names) {
-      if (FROM_VS_CODE.has(n)) continue;
-      if (!new RegExp(`(^|[^\w-])${n.replace(/-/g, '\-')}(?![\w-])`).test(code)) dead.push(`${name}: ${n}`);
-    }
-  }
-  assert.deepStrictEqual(dead, [], `selectors no code makes:\n${dead.join('\n')}`);
-}
-
 { // Card text colour comes from the card rule only (--vpe-panel-fg): a member's own rule does not repaint it with
   // --vpe-fg or a fixed colour (docs/DESIGN.md, The card rule).
   const RAIL = read('folder-rail.css');
@@ -525,16 +463,6 @@ const anySelector = (css, test) => [...selectorsOf(css)].some(test);
     }
   }
   assert.deepStrictEqual(fixed, [], `fixed colours off the picture:\n${fixed.join('\n')}`);
-}
-
-{ // The tiles' keyboard reorder arrows are tile buttons (.tbtn), not a look-alike with its own colours and size.
-  const ui = fs.readFileSync(path.join(MEDIA, 'ui', 'Stage.tsx'), 'utf8');
-  assert.match(ui, /<button key={m.d} type="button" class="tbtn" data-act="move"/, 'the arrows are .tbtn');
-  for (const r of rules(COMPARE)) {
-    if (r.selectors.some((x) => /^\.move button\b/.test(norm(x)))) {
-      assert.ok(!/(^|;)\s*(background|color|border-radius|height|width)\s*:/.test(r.body), `${r.selectors.join(', ')}: no own button look`);
-    }
-  }
 }
 
 { // Motion (docs/DESIGN.md): every transition and animation has a prefers-reduced-motion rule: off, or slower where a

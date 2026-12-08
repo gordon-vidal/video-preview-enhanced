@@ -41,12 +41,11 @@ Usage: node tools/review.js [target] [flags]      (no arguments in a terminal: i
   --ffmpeg <exe>        seed videoPreviewEnhanced.ffmpegPath with this ffmpeg (ffprobe next to it): every review uses
                         it, no setup popup or download (for example a build whose NVENC matches your GPU driver)
   --no-ffmpeg-on-path   hide ffmpeg on PATH only
-  --legacy-ui           show the legacy player instead of the default Svelte 5 one (ui/, ADR 0010): VPE_UI=legacy
-  --svelte-ui           accepted, does nothing: Svelte 5 is the default
+  --svelte-ui           accepted, does nothing: Svelte 5 is the only player UI
   --first-run           open the setup guide on start, as after a fresh install (needs a fresh profile: always here)
   --no-ffmpeg           no ffmpeg at all (PATH hidden and the lookup in the usual places off)
   --dry-run             print every command and path; create and launch nothing
-  --check               build the target (a branch checked out in a worktree) and verify its player bundle (vpe-ui.js); report 'player UI: Svelte 5' or 'Classic'; never launches VS Code. With --dry-run: no build
+  --check               build the target (a branch checked out in a worktree) and verify its player bundle (vpe-ui.js); report 'player UI: Svelte 5'; never launches VS Code. With --dry-run: no build
   --no-wait             return once VS Code started; nothing is cleaned up
   --keep                keep the temp profile, worktree and folder
   --ui                  open the interactive menu       -h, --help   this text
@@ -58,7 +57,7 @@ const fail = (message) => { throw new ReviewError(message); };
 const SWITCHES = {
   dirty: 'dirty', dev: 'dev', installed: 'installed', dryrun: 'dryRun', nowait: 'noWait', keep: 'keep',
   noffmpeg: 'noFfmpeg', noffmpegonpath: 'noFfmpegOnPath', firstrun: 'firstRun', ui: 'ui', help: 'help', h: 'help',
-  stress: 'stress', stressquick: 'stressQuick', allmedia: 'allMedia', nolocal: 'noLocal', svelteui: 'svelteUi', legacyui: 'legacyUi', check: 'check',
+  stress: 'stress', stressquick: 'stressQuick', allmedia: 'allMedia', nolocal: 'noLocal', svelteui: 'svelteUi', check: 'check',
 };
 const VALUES = { code: 'code', media: 'media', checklist: 'checklist', link: 'link', transcode: 'transcode', ffmpeg: 'ffmpeg' };
 const MULTI_VALUES = { extramedia: 'extraMedia' };
@@ -68,7 +67,7 @@ function parseArgs(argv) {
     target: 'main', dirty: false, dev: false, installed: false, code: '', media: '', checklist: '',
     link: 'off', transcode: '', dryRun: false, noWait: false, keep: false, noFfmpeg: false, noFfmpegOnPath: false, firstRun: false,
     ui: false, help: false, stress: false, stressQuick: false, ffmpeg: '', allMedia: false, noLocal: false, extraMedia: [],
-    svelteUi: false, legacyUi: false, check: false,
+    svelteUi: false, check: false,
   };
   let haveTarget = false;
   for (let i = 0; i < argv.length; i++) {
@@ -850,7 +849,7 @@ async function launch(o) {
   const needBuild = !o.dev && !isVsix;
   const donorRoots = [...new Set([wt, toolRoot, main].filter(Boolean).map((d) => path.normalize(d)))];
   const compileCmd = `(cd ${q(buildDir)}) npm run build`;
-  const extra = { ...linkEnv(o.link), ...(o.legacyUi ? { VPE_UI: 'legacy' } : {}) };
+  const extra = linkEnv(o.link);
   say();
   say(`Review launcher${o.dryRun ? ' (DRY RUN: nothing is created or launched)' : ''}`);
   say(`  target       : ${describe}`);
@@ -867,7 +866,7 @@ async function launch(o) {
   if (o.transcode) say(`  transcode    : ${o.transcode}  (seeded in settings.json)`);
   if (ffmpegPath) say(`  ffmpeg       : ${path.resolve(ffmpegPath)}  (videoPreviewEnhanced.ffmpegPath)`);
   if (o.firstRun) say('  first run    : the setup guide opens on start, as after a fresh install');
-  say(o.legacyUi ? '  player UI    : legacy (VPE_UI=legacy)' : '  player UI    : Svelte 5 (ui/, the default)');
+  say('  player UI    : Svelte 5 (ui/)');
   if (missing.length) {
     say(`  missing media: ${missing.join(', ')}  (made by test/media/make_media.js, test/tracks/make_media.js)`);
   }
@@ -1101,9 +1100,9 @@ function checkBuild(o, { main = findMain(path.resolve(__dirname, '..')), build =
   } else lines.push('check: build skipped (--dry-run)');
   const bundle = path.join(dir, 'media', 'dist', 'vpe-ui.js');
   const hasBundle = isFile(bundle);
-  if (!o.legacyUi && !hasBundle) fail(`${bundle} is missing (npm --prefix ui ci; npm run build)`);
-  lines.push(`player UI: ${o.legacyUi ? 'Classic' : 'Svelte 5'}${o.legacyUi ? '' : ' (media/dist/vpe-ui.js present)'}`);
-  return { dir, ui: o.legacyUi ? 'classic' : 'svelte', hasBundle, lines };
+  if (!hasBundle) fail(`${bundle} is missing (npm --prefix ui ci; npm run build)`);
+  lines.push('player UI: Svelte 5 (media/dist/vpe-ui.js present)');
+  return { dir, ui: 'svelte', hasBundle, lines };
 }
 
 async function cli(argv) {

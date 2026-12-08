@@ -16,7 +16,6 @@ src/exclusivewrite.js
 src/extension.js
 src/ffmpeg.js
 src/file-watch.js
-src/folder-rail-html.js
 src/folder-rail.js
 src/framelink.js
 src/frameserver.js

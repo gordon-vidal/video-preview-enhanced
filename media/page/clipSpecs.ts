@@ -1,4 +1,5 @@
-import type { ClipSpec, PageConfig, StateApi, WorkspaceState } from './legacy';
+import type { ClipSpec, PageConfig, WorkspaceState } from './types';
+import { WorkspaceModel as S } from './WorkspaceModel';
 
 type Rec = { readonly [key: string]: unknown };
 const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null;
@@ -37,7 +38,7 @@ export const isSequence = (clip: ClipSpec | null | undefined, cfg: PageConfig | 
   !!(clip && (clip['frameMeta'] || clip['kind'] === 'sequence')) || !!(cfg && cfg.sequence);
 
 /** Returns `ws` itself when nothing changes, so a page that booted with the host's clips changes nothing. */
-export function applySessionState(S: StateApi, ws: WorkspaceState, ids: readonly string[],
+export function applySessionState(ws: WorkspaceState, ids: readonly string[],
   o: { capture?: boolean | undefined; maxVideos?: number | undefined } = {}): WorkspaceState {
   if (!ids.length) return ws;
   let next = ws;

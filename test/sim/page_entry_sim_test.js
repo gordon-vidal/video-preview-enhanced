@@ -1,6 +1,6 @@
 'use strict';
 // The page's composition root as the host and the user see it: where each host message goes (the decoders, the root's
-// own lifecycle, then the platform, the session and the view), one action per click and key after a boot and a
+// own lifecycle, then the platform, the session and the view), one action per press and key after a boot and a
 // reboot, and nothing left listening or running after dispose.
 const assert = require('assert');
 const { withPage } = require('./page');
@@ -92,9 +92,9 @@ test('routing: a type named like an Object key is no decoder reply', () => {
 /** One click, one key: each user action happens once. */
 function assertOneActionEach(page, label) {
   const sent = (type) => page.posted.filter((m) => m.type === type).length;
-  page.dom.$('play').click();
+  page.act('playPause');
   assert.strictEqual(page.tab().playing, true, `${label}: one Play click plays`);
-  page.dom.$('play').click();
+  page.act('playPause');
   assert.strictEqual(page.tab().playing, false, `${label}: the next one pauses`);
   page.doc.body.fire('keydown', { key: 'k' });
   assert.strictEqual(page.tab().playing, true, `${label}: one k plays`);
@@ -105,11 +105,11 @@ function assertOneActionEach(page, label) {
   page.doc.body.fire('keydown', { key: '.' });
   assert.strictEqual(page.tab().frame, f + 1, `${label}: one . steps one frame`);
   const n = sent('neighbour');
-  page.dom.$('capPrev').click();
-  assert.strictEqual(sent('neighbour'), n + 1, `${label}: one ‹ click asks for one neighbour`);
+  page.doc.body.fire('keydown', { key: 'P', shiftKey: true });
+  assert.strictEqual(sent('neighbour'), n + 1, `${label}: one Shift+P asks for one neighbour`);
 }
 
-test('one action per click and key, after a boot and after a reboot on the same page', () => {
+test('one action per press and key, after a boot and after a reboot on the same page', () => {
   withPage('one-action', { clips: [clip('A', 30, 300)] }, (page) => {
     page.open().settle();
     const booted = listenerCensus(page.dom);
@@ -120,7 +120,7 @@ test('one action per click and key, after a boot and after a reboot on the same 
   });
 });
 
-test('dispose: twice is once; afterwards no message, click or frame does anything', () => {
+test('dispose: twice is once; afterwards no message, key or frame does anything', () => {
   withPage('dispose-quiet', { clips: [A] }, (page) => {
     page.open().settle();
     page.app.dispose();
@@ -128,7 +128,6 @@ test('dispose: twice is once; afterwards no message, click or frame does anythin
     page.posted.length = 0;
     page.send({ type: 'toast', text: 'late' });
     page.send({ type: 'open' });
-    page.dom.$('play').click();
     page.doc.body.fire('keydown', { key: 'k' });
     page.advance(2000);
     assert.deepStrictEqual(page.posted, []);

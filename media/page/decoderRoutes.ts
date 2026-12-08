@@ -1,5 +1,5 @@
 import type { HostToPageType } from '../unified-contracts';
-import type { PageDecoder, RawMessage } from './legacy';
+import type { PageDecoder, RawMessage } from './types';
 
 type DecoderRoute = (p: PageDecoder, m: RawMessage) => void;
 

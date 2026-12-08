@@ -3,7 +3,7 @@ import type {
   ThumbnailImage, TranscodeStatus,
 } from '../session/contracts';
 import type { PageEngineCapabilities as Capabilities, PageTranscodeSource } from '../session/PageMediaEngineAdapter';
-import type { PageDecoder, PageEngine } from './legacy';
+import type { PageDecoder, PageEngine } from './types';
 
 export interface PageEngineCapabilitiesDeps {
   /** The page's engine facade: its adapter reads the decoder of each clip. */

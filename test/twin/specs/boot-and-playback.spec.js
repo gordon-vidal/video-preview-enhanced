@@ -29,7 +29,6 @@ module.exports.tests = [
   },
   {
     name: 'Play advances the clock and Pause stops it',
-    ui: ['svelte', 'legacy'],
     clip: CLIP,
     async run(t) {
       t.near((await t.clock()).now, 0, 0.001, 'opens paused at 0');
@@ -52,7 +51,6 @@ module.exports.tests = [
   },
   {
     name: 'Next frame and Previous frame step one frame',
-    ui: ['svelte', 'legacy'],
     clip: CLIP,
     async run(t) {
       await t.button('Next frame').click();

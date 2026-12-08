@@ -1,5 +1,3 @@
-import type { SlowNoticeRequest } from './session/NoticeCenter';
-import type { TileMessage } from './session/contracts';
 import type { HostToPage, HostToPageType } from './wire/hostToPage';
 import type { PageToHost, PageToHostType } from './wire/pageToHost';
 
@@ -215,28 +213,4 @@ export interface HostAdapter {
   connect(onHostMessage: (msg: HostToPageMessage) => void): void;
   dispose(): void;
   storage?: HostStorage;
-}
-
-export interface UnifiedControllerApi {
-  onAudioBlocked(clipId: string, blocked: boolean): void;
-  render(): void;
-  /** A Compare tile message, decoded by the session's host route. */
-  onTileMessage(msg: TileMessage): void;
-  slowPlayback(request: SlowNoticeRequest): void;
-  /** `clipId` is informational: the controller knows its clock tile. */
-  onDecoderFrame(frame: number, clipId?: string): void;
-  onDecoderEnded(info?: { natural?: boolean; stopped?: boolean }): void;
-  syncClockMeta(): void;
-  /** Called every animation frame while tiles are still busy on the frame asked for, then with []. */
-  setLoading(clipIds: string[], now?: number): void;
-  loading(): string[];
-  /** Throws for an unknown name. */
-  dispatch(name: string, ...args: any[]): any;
-  actions(): string[];
-  getState(): any;
-  setState(next: any, kind?: 'presentation' | 'prefs'): void;
-  getPrefs(): Record<string, any>;
-  dispose(): void;
-  /** The tile, input, tools and lifecycle controllers (null without their widget modules). */
-  parts: Record<string, any>;
 }

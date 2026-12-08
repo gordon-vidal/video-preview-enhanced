@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 // Layer 4 journeys (docs/TESTING.md): a few user journeys in real VS Code on a hidden desktop, with real trusted input.
-//   node test/vscode/journeys/run.js [--ui legacy|svelte|both] [--grep re] [--json file] [--list]
+//   node test/vscode/journeys/run.js [--grep re] [--json file] [--list]
 // One warm VS Code per UI mode (started once, reset between journeys); the machine-wide VS Code lock is held for the
 // run. Fails closed: a bad or empty --grep, or no journey executed, is exit 1. Failures keep a screenshot and the log
 // in test/vscode/out/journeys/.
@@ -40,8 +40,8 @@ function withTimeout(promise, ms, what) {
 }
 
 /** Screenshot of the hidden window (PrintWindow on its desktop) and the page log, kept for a failed journey. */
-async function keepFailure(vs, ui, name) {
-  const dir = path.join(OUT, `${new Date().toISOString().replace(/[:.]/g, '-')}-${ui}-${name}`);
+async function keepFailure(vs, name) {
+  const dir = path.join(OUT, `${new Date().toISOString().replace(/[:.]/g, '-')}-${name}`);
   try {
     fs.mkdirSync(dir, { recursive: true });
     vs.mark();
@@ -61,22 +61,22 @@ async function keepFailure(vs, ui, name) {
   } catch (e) { return `${dir} (partial: ${e.message})`; }
 }
 
-async function runUi(ui, journeys, code, ff) {
+async function runJourneys(journeys, code, ff) {
   const { Driver } = require('./driver');
   const lib = require('../lib');
-  const env = { ...H.noFfmpegEnv(), ...(ui === 'legacy' ? { VPE_UI: 'legacy' } : {}) };
+  const env = H.noFfmpegEnv();
   const vs = new H.HiddenCode({ code, tag: 'vpe4', trustedInput: true, env, settings: DEFAULT_SETTINGS });
   const results = [];
   const t0 = Date.now();
   try {
     await vs.start();
     await vs.waitLog(/activated: module load/, { timeout: 60000, what: 'the extension activating' });
-    console.log(`--- ${ui}: VS Code up in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+    console.log(`--- VS Code up in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
     let applied = {};
     const keys = settingKeys();
     for (const j of journeys) {
       const ts = Date.now();
-      const r = { name: `${ui}/${j.name}`, ui, ok: true, problems: [] };
+      const r = { name: j.name, ok: true, problems: [] };
       try {
         await hook(vs, { resetState: { full: true, closeEditors: true, settingsKeys: [...new Set([...keys, ...Object.keys(applied)])] } });
         const want = { ...DEFAULT_SETTINGS, ...(j.settings || {}), 'videoPreviewEnhanced.ffmpegPath': null };
@@ -87,12 +87,12 @@ async function runUi(ui, journeys, code, ff) {
           openClip: H.openClip, closeClip: H.closeClip,
           hook: async (obj) => { Object.assign(applied, obj.settings); return hook(vs, obj); },
         };
-        await withTimeout(j.run(new Driver({ vs, h, ui })), JOURNEY_TIMEOUT, j.name);
+        await withTimeout(j.run(new Driver({ vs, h })), JOURNEY_TIMEOUT, j.name);
         if (vs.lines.some((l) => H.NO_WEBGL.test(l))) throw new Error('WebGL2 is not available in this VS Code instance (GPU process)');
       } catch (e) {
         r.ok = false;
         r.problems.push(String(e && e.message || e).split('\n')[0].slice(0, 600));
-        r.artifacts = await keepFailure(vs, ui, j.name);
+        r.artifacts = await keepFailure(vs, j.name);
       }
       r.ms = Date.now() - ts;
       results.push(r);
@@ -100,8 +100,8 @@ async function runUi(ui, journeys, code, ff) {
       if (!r.ok && vs.lines.some((l) => H.NO_WEBGL.test(l))) break;
     }
   } catch (e) {
-    results.push({ name: `${ui}/startup`, ui, ok: false, problems: [String(e && e.message || e)], artifacts: await keepFailure(vs, ui, 'startup') });
-    console.log(`FAIL ${ui}/startup: ${e && e.message}`);
+    results.push({ name: 'startup', ok: false, problems: [String(e && e.message || e)], artifacts: await keepFailure(vs, 'startup') });
+    console.log(`FAIL startup: ${e && e.message}`);
   } finally { await vs.stop(); }
   return results;
 }
@@ -109,12 +109,12 @@ async function runUi(ui, journeys, code, ff) {
 async function main(argv) {
   const args = parseArgs(argv);
   if (args.error) { console.error(`journeys: ${args.error}`); return 1; }
-  const plan = args.ui.map((ui) => ({ ui, journeys: select(JOURNEYS, args.grep, ui) }));
+  const journeys = select(JOURNEYS, args.grep);
   if (args.list) {
-    for (const { ui, journeys } of plan) for (const j of journeys) console.log(`${ui.padEnd(7)} ${j.name}`);
-    return plan.some((p) => p.journeys.length) ? 0 : 1;
+    for (const j of journeys) console.log(j.name);
+    return journeys.length ? 0 : 1;
   }
-  if (!plan.some((p) => p.journeys.length)) { console.error('journeys: --grep selects no journey; refusing to report success for zero checks'); return 1; }
+  if (!journeys.length) { console.error('journeys: --grep selects no journey; refusing to report success for zero checks'); return 1; }
   if (process.platform !== 'win32') { console.error('journeys run on Windows only (hidden desktops)'); return 2; }
   const { acquireVscodeLock } = require('../../lib/vscode_lock');
   const lock = await acquireVscodeLock('journeys');
@@ -124,16 +124,16 @@ async function main(argv) {
     const code = H.findCode();
     const ff = H.findFfmpeg();
     fs.mkdirSync(OUT, { recursive: true });
-    for (const { ui, journeys } of plan) if (journeys.length) all.push(...await runUi(ui, journeys, code, ff));
+    all.push(...await runJourneys(journeys, code, ff));
   } finally { lock?.release(); }
   const failed = all.filter((r) => !r.ok);
-  const executed = all.filter((r) => !/\/startup$/.test(r.name));
+  const executed = all.filter((r) => r.name !== 'startup');
   const wall = Math.round((Date.now() - t0) / 1000);
   if (args.json) {
     fs.mkdirSync(path.dirname(path.resolve(args.json)), { recursive: true });
-    fs.writeFileSync(args.json, JSON.stringify({ suite: 'journeys', wallMs: Date.now() - t0, ui: args.ui, tests: all }, null, 1));
+    fs.writeFileSync(args.json, JSON.stringify({ suite: 'journeys', wallMs: Date.now() - t0, tests: all }, null, 1));
   }
-  console.log(`\njourneys: ${all.length - failed.length} passed, ${failed.length} failed of ${all.length}, ${wall} s wall (${args.ui.join('+')})`);
+  console.log(`\njourneys: ${all.length - failed.length} passed, ${failed.length} failed of ${all.length}, ${wall} s wall`);
   if (!executed.length) { console.error('journeys: no journey executed; refusing to report success for zero checks'); return 1; }
   return failed.length ? 1 : 0;
 }

@@ -26,11 +26,13 @@ const tools = (env) => ({
   widgets: {
     ...env.widgets,
     createXray: (o) => ({
-      isShown: () => false, toggle() {}, chapterTicks() {},
+      isShown: () => false, toggle() {}, chapterTicks() {}, dispose() {},
       _state: () => ({ n: 4, key: [1, 1, 1, 1], pts: [0, 2, 4, 6], p: o.getPlayer(), base: 0 }),
     }),
   },
 });
+/** The Svelte bar's X-ray strip adopts the page's strip while X-ray is on; the keyframe index is read from it. */
+const showXray = (page) => page.app.tools.xrayHost.adopt({});
 
 const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
 const press = (page, key, init = {}) => page.doc.body.fire('keydown', { key, bubbles: true, cancelable: true, ...init });
@@ -45,6 +47,7 @@ async function withPage(o, fn) {
 test('a keyframe index that answers after its clip was replaced seeks nothing; the new clip asks for its own', async () => {
   await withPage({ clips: [A, C], tiles: ['A'] }, async (page) => {
     page.open().settle();
+    showXray(page);
     press(page, '}');
     page.send({ type: 'replaceTile', oldId: 'A', newId: 'C', clip: C });
     await flush();
@@ -63,6 +66,7 @@ test('a keyframe index that answers after its clip was replaced seeks nothing; t
 test('a keyframe index that answers after the page ended seeks nothing', async () => {
   await withPage({ clips: [A], tiles: ['A'] }, async (page) => {
     page.open().settle();
+    showXray(page);
     press(page, '}');
     page.reboot();
     await flush();
@@ -152,29 +156,31 @@ function realXray(page) {
   return new Function(...Object.keys(globals), `${src}\nreturn createXray;`)(...Object.values(globals));
 }
 
-test('X-ray: each mount gives back its strip and its seek-bar listener', async () => {
+test('X-ray: each mount gives back the strip the Svelte bar lent it', async () => {
   let page = null;
   const bootEnv = (env) => {
     const t = tools(env);
     return { ...t, widgets: { ...t.widgets, createXray: (o) => realXray(page)(o) } };
   };
   page = createPage({ clips: [A], tiles: ['A'], bootEnv });
+  const hovers = (el) => (el._listeners.get('mousemove')?.length ?? 0) + (el._listeners.get('pointermove')?.length ?? 0);
   try {
-    const seekMoves = () => page.dom.$('seek')._listeners.get('mousemove')?.length ?? 0;
     page.open().settle();
-    const before = seekMoves();
+    const strips = [];
     for (let mount = 0; mount < 3; mount++) {
       if (mount) page.reboot().open().settle();
-      press(page, 'X', { shiftKey: true });
+      const strip = page.doc.createElement('div');
+      strips.push(strip);
+      const parts = { canvas: page.doc.createElement('canvas'), legend: page.doc.createElement('div'), tip: page.doc.createElement('div'), hoverTarget: strip };
+      page.app.tools.xrayHost.adopt(parts);
+      page.app.tools.xrayHost.show();
       await flush();
-      assert.equal(page.doc.querySelectorAll('#xray').length, 1, `mount ${mount + 1}: one strip`);
-      assert.equal(page.doc.querySelectorAll('#xrayChapters').length, 1, `mount ${mount + 1}: one chapter row`);
-      assert.equal(seekMoves(), before + 1, `mount ${mount + 1}: one seek-bar listener of its own`);
+      assert.ok(hovers(strip) > 0, `mount ${mount + 1}: it hovers the lent strip`);
+      assert.deepStrictEqual(strips.slice(0, -1).map(hovers), strips.slice(0, -1).map(() => 0), `mount ${mount + 1}: the earlier strips are let go`);
     }
     page.dispose();
-    assert.equal(page.doc.querySelectorAll('#xray, #xrayChapters').length, 0, 'the end removes the strip');
-    assert.equal(seekMoves(), 0, 'and its listener');
-    assert.ok(!page.doc.body.classList.contains('xray'));
+    assert.equal(hovers(strips[2]), 0, 'the end lets the last strip go');
+    assert.equal(page.doc.querySelectorAll('#xray, #xrayChapters').length, 0, 'no strip of its own');
   } finally { page.dispose(); }
 });
 

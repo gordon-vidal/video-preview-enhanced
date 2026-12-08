@@ -7,10 +7,9 @@ const assert = require('node:assert/strict');
 const { test, after } = require('node:test');
 after(() => finish('page surfaces: all tests ran'));
 const U = require('../../media/dist/page-entry');
-const PUI = require('../../media/player-ui');
-const S = require('../../media/player-state');
+const S = U.WorkspaceModel;
 const { watchTeardown } = require('../lib/teardown');
-const { withPage, stubPlayer, CLIPS } = require('./unified-page-fixture');
+const { withPage, stubPlayer, fakeSvelteUi, CLIPS } = require('./unified-page-fixture');
 
 /** A reader whose reads wait until the test answers them; `seen` keeps each read's abort signal. */
 function heldReader() {
@@ -116,10 +115,10 @@ test('the clock feed tells its watchers only of a change', () => {
   assert.deepEqual(seen, [0, 3, 4]);
 });
 
-/** A uiApi that keeps the view context each mount gets. */
+/** A Svelte player stand-in that keeps the view context each mount gets. */
 function contextSpy() {
-  const contexts = [];
-  return { contexts, api: { ...PUI, mountDesktop: (legacy) => (ctx) => { contexts.push(ctx); return PUI.mountDesktop(legacy)(ctx); } } };
+  const ui = fakeSvelteUi();
+  return { get contexts() { return ui.mounts.map((m) => m.ctx); }, widgets: { VpeSvelteUi: ui } };
 }
 
 /** Stub decoders with a canvas, as the real ones have. */
@@ -134,12 +133,12 @@ test('the page: a read of A across a tab round trip (A, B in a new tab, A) gives
     const read = spy.contexts[0].surfaces.readPixels('A');
     app.ui.setState(S.openVideo(app.ui.getState(), 'B', { forceNewTab: true }).state);
     assert.notEqual(S.getTab(app.ui.getState()).id, first, 'B opened in a new tab');
-    app.ui.setState(S.selectTab(app.ui.getState(), first));
+    app.ui.setState({ ...app.ui.getState(), activeTabId: first });
     assert.deepEqual(S.getTab(app.ui.getState()).tiles, ['A'], 'back on A');
     assert.ok(app.players.has('A'), 'A kept its decoder');
     reader.answerAll(PIXELS);
     assert.equal(await read, null);
-  }, { uiApi: spy.api, createPlayer: withCanvas, env: { pixelReader: reader }, cfg: { clips: [CLIPS[0], CLIPS[1]] } });
+  }, { extraWidgets: spy.widgets, createPlayer: withCanvas, env: { pixelReader: reader }, cfg: { clips: [CLIPS[0], CLIPS[1]] } });
 });
 
 test('the page: a read of a tile replaced during it gives null; one of the shown tile gives its pixels', async () => {
@@ -153,26 +152,25 @@ test('the page: a read of a tile replaced during it gives null; one of the shown
     assert.equal(surfaces.canvasOf('nope'), null);
     const shown = surfaces.readPixels('B');
     const replaced = surfaces.readPixels('A');
-    app.ui.dispatch('removeTile', 'A');
+    app.playerSession.execute({ type: 'removeClip', clipId: 'A' });
     reader.answerAll(PIXELS);
     assert.deepEqual([await shown, await replaced], [PIXELS, null]);
-  }, { uiApi: spy.api, createPlayer: withCanvas, env: { pixelReader: reader } });
+  }, { extraWidgets: spy.widgets, createPlayer: withCanvas, env: { pixelReader: reader } });
 });
 
-test('the page: a dispose in the middle of a read and a seek drag gives null and leaves nothing running', async () => {
+test('the page: a dispose in the middle of a read gives null and leaves nothing running', async () => {
   const spy = contextSpy();
   const reader = heldReader();
   let watch = null;
   let read = null;
-  await withPage(async ({ app, $, send }) => {
+  await withPage(async ({ app, send }) => {
     send({ type: 'open' });
     const { surfaces } = spy.contexts[0];
     read = surfaces.readPixels('A');
-    $('seek').fire('pointerdown', { clientX: 300, pointerId: 1, button: 0 });
     app.dispose();
     assert.equal(reader.pending[0].signal.aborted, true, 'the read is told the mount ended');
   }, {
-    uiApi: spy.api, createPlayer: withCanvas, env: { pixelReader: reader },
+    extraWidgets: spy.widgets, createPlayer: withCanvas, env: { pixelReader: reader },
     beforeBoot: (dom) => { watch = watchTeardown(dom); },
   });
   reader.answerAll(PIXELS);
@@ -189,27 +187,27 @@ test('the page: a reboot mid-read gives the old read null and the new mount its 
     app.dispose();
     reader.answerAll(PIXELS);
     assert.equal(await old, null);
-  }, { uiApi: spy.api, createPlayer: withCanvas, env: { pixelReader: reader } });
+  }, { extraWidgets: spy.widgets, createPlayer: withCanvas, env: { pixelReader: reader } });
   await withPage(async ({ send }) => {
     send({ type: 'open' });
     const fresh = spy.contexts[1].surfaces.readPixels('A');
     reader.answerAll(PIXELS);
     assert.equal(await fresh, PIXELS);
-  }, { uiApi: spy.api, createPlayer: withCanvas, env: { pixelReader: reader } });
+  }, { extraWidgets: spy.widgets, createPlayer: withCanvas, env: { pixelReader: reader } });
 });
 
 test('the page: the clock moves with play and frames, and rests with no frame asked while paused', () => {
   const spy = contextSpy();
-  withPage(({ $, made, frames, rafQueue, send }) => {
+  withPage(({ app, made, frames, rafQueue, send }) => {
     send({ type: 'open' });
     const { surfaces } = spy.contexts[0];
     const seen = [];
     const off = surfaces.clock.subscribe((c) => seen.push([c.frame, c.playing]));
     seen.length = 0;
-    $('play').click();
+    app.ui.dispatch('playPause');
     made[0].hooks.onFrame(5);
     frames(5);
-    $('play').click();
+    app.ui.dispatch('playPause');
     frames(50);
     assert.equal(rafQueue.length, 0, 'paused, the page asks for no frame');
     const rested = seen.length;
@@ -220,7 +218,7 @@ test('the page: the clock moves with play and frames, and rests with no frame as
     assert.deepEqual(seen.at(-1)[1], false, 'it ends paused');
     assert.ok(seen.some(([f]) => f === 5), `the decoder's frame reached the clock: ${JSON.stringify(seen)}`);
     assert.equal(surfaces.clock.peek().fps, 25);
-  }, { uiApi: spy.api, raf: true });
+  }, { extraWidgets: spy.widgets, raf: true });
 });
 
 test('the page: the clock of a one-frame clip has one frame, and shows frame 0', () => {
@@ -230,7 +228,7 @@ test('the page: the clock of a one-frame clip has one frame, and shows frame 0',
     send({ type: 'open' });
     const c = spy.contexts[0].surfaces.clock.peek();
     assert.deepEqual({ frames: c.frames, frame: c.frame, duration: c.duration }, { frames: 1, frame: 0, duration: 1 / 25 });
-  }, { uiApi: spy.api, cfg: { clips: [one] } });
+  }, { extraWidgets: spy.widgets, cfg: { clips: [one] } });
 });
 
 test('the seek preview goes to the engine for a clip shown, and nowhere once the mount ended', () => {
