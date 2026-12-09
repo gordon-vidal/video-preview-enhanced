@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import fc from 'fast-check';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DecoderReply, DecoderTools, NativeDecoderOptions, ProbeResult, ProbedVideo } from '../../src/ts/decode/contracts';
-import { takeAudio } from '../../src/ts/decode/native/audio-pump';
+import { AUDIO_RATE, takeAudio } from '../../src/ts/decode/native/audio-pump';
 import { FrameAssembler, STAMP_SILENCE_MS, STAMP_SKEW, pairStamps } from '../../src/ts/decode/native/frame-assembler';
 import type { FrameEntry, StampRun } from '../../src/ts/decode/native/frame-assembler';
 import { canAdopt, gpuFilterKey, launchCommand } from '../../src/ts/decode/native/native-args';
@@ -372,6 +372,21 @@ describe('NativeDecoder', () => {
     expect(host.procs).toHaveLength(1);
     expect(host.last().spec).toMatchObject({ command: 'fake-ffmpeg', lowerPriority: true, stdio: ['ignore', 'pipe', 'pipe', 'pipe'] });
     nd.dispose();
+  });
+
+  it('keeps the page\'s audio rate to the decoder it was told to', async () => {
+    const sound: ProbeResult = { ...plain, audio: { index: 1, codec: 'aac' } };
+    const a = rig(sound);
+    await a.nd.handle({ type: 'audioRate', rate: 44100 });
+    await a.nd.handle({ type: 'open' });
+    expect(a.nd.rate).toBe(44100);
+    const b = rig(sound);
+    await b.nd.handle({ type: 'open' });
+    expect(b.nd.rate).toBe(AUDIO_RATE);
+    const streams = b.posted.find((m) => m.type === 'streams') as { info: { audio: { sampleRate: number } } } | undefined;
+    expect(streams?.info.audio.sampleRate).toBe(AUDIO_RATE);
+    a.nd.dispose();
+    b.nd.dispose();
   });
 
   it('drops a replaced run\'s late pictures and exit after a seek', async () => {

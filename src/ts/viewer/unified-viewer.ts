@@ -100,6 +100,7 @@ export function createUnifiedViewer(init: ViewerInit): UnifiedViewer {
   const webview = panel.webview;
   webview.options = { enableScripts: true, localResourceRoots: [media] };
   const core = new ViewerCore(deps, vscode, panel, clip, deps.clock || systemClock, deps.link ? deps.link(clip.label) : null);
+  const closing = new AbortController();
   const decoders = new ClipDecoders(core, deps.decoders || defaultDecoderFactory(deps));
   const loader = new ClipLoader(core, decoders);
   const p: Parts = {
@@ -189,6 +190,7 @@ export function createUnifiedViewer(init: ViewerInit): UnifiedViewer {
     if (core.disposed) return;
     for (const c of core.clips()) p.positions.flush(c);
     core.disposed = true;
+    closing.abort();
     p.frames.abortThumb();
     p.rail.cancelHandoff();
     p.frames.cancelExports();
@@ -267,6 +269,7 @@ export function createUnifiedViewer(init: ViewerInit): UnifiedViewer {
     get webviewOrigin() { return core.origin; },
     benchChannels: p.benchChannels,
     get disposed() { return core.disposed; },
+    closed: closing.signal,
     show() {
       if (!core.disposed) session.render();
       const n = session.clips.length;
