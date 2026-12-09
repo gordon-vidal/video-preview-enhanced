@@ -46,8 +46,6 @@ export interface LiveState {
   readonly rebuffer: RebufferState;
   readonly rendition: Rendition | null;
   readonly rewinds: number;
-  /** A seek asked for before the first picture fixed the start time: it runs once that picture arrives. */
-  readonly deferredSeek: number | undefined;
 }
 
 export type PipelineState = LiveState | { readonly kind: 'disposed' };
@@ -106,7 +104,6 @@ export class DecodePipeline {
     this.rebufferMaxMs = options.rebufferMaxMs ?? REBUFFER_MAX_MS;
     this.live = epochs.disposed ? null : Object.freeze({
       kind: 'live', read: IDLE, reread: NO_REREAD, recovery: NO_RECOVERY, rebuffer: FLOWING, rendition: null, rewinds: 0,
-      deferredSeek: undefined,
     });
   }
 
@@ -316,20 +313,6 @@ export class DecodePipeline {
     if (input.queuedS === null) return true;
     if (input.queuedS >= this.rebufferS) return false;
     return input.room;
-  }
-
-  // ---- seek before the first picture ----------------------------------------------------------------------------
-
-  deferSeek(t: number): boolean {
-    if (!this.live || !Number.isFinite(t)) return false;
-    return this.set({ deferredSeek: t });
-  }
-
-  /** The first picture arrived: the deferred seek, once. */
-  takeDeferredSeek(): number | undefined {
-    const t = this.live?.deferredSeek;
-    if (t !== undefined) this.set({ deferredSeek: undefined });
-    return t;
   }
 
   // ---- rendition -------------------------------------------------------------------------------------------------

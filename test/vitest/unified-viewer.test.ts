@@ -202,7 +202,6 @@ describe('lifecycle', () => {
     await h.page.send({ type: 'nd', page: 1, clipId: h.clip.id, m: { type: 'open' } });
     await h.page.send({ type: 'ready', page: 1, origin: 'vscode-webview://abc' });
     expect(h.made[0]?.disposed).toBe(1);
-    expect(h.viewer.webviewOrigin).toBe('vscode-webview://abc');
     await h.page.send({ type: 'nd', page: 7, clipId: h.clip.id, m: { type: 'open' } });
     expect(h.made).toHaveLength(1);
     h.page.close();

@@ -143,7 +143,7 @@ export function activateExtension({ vscode, context, modules, env }: ActivationI
 
   // DebugViewer is the loose shape the debug commands script against; the registry holds real viewers.
   const debugDeps = {
-    vscode, fs, log, logFile: switches.logFile, viewers: viewers.viewers, frameserver, remotestream: modules.remotestream, setPickHook,
+    vscode, fs, log, logFile: switches.logFile, viewers: viewers.viewers, remotestream: modules.remotestream, setPickHook,
     openUrl: (_ctx: unknown, url: string, where: string) => open.openUrl(url, where as Parameters<OpenFlow['openUrl']>[1]),
     popupShown: () => notices.center.snapshot().kinds.ffmpeg?.shown ?? 0,
     onboardingDecisions: () => notices.center.snapshot().kinds.ffmpeg?.decided ?? 0,

@@ -152,6 +152,58 @@ function setup(options = {}) {
     assert.deepEqual([...replies.at(-1).data], [7]);
   }
 
+  { // A file that never reads: the cooldown doubles, then after five failures in a row the cache gives up, answers
+    // every read empty at once and asks the host no more (it asked once a second forever).
+    const { cache, requests, replies, logs, timers, advance, receive } = setup();
+    const answered = () => replies.length;
+    for (let i = 0; i < 5; i++) {
+      const before = answered();
+      cache.read(0, 1, 'thumbs');
+      if (i > 0) {
+        advance(1000 * 2 ** (i - 1) - 1);
+        assert.equal(requests.length, i, `no host retry during cooldown ${i}`);
+        advance(1);
+      }
+      assert.equal(requests.length, i + 1, `retry ${i}`);
+      await receive(0, null, 'EIO');
+      assert.equal(answered(), before + 1);
+    }
+    assert.match(logs.at(-1), /gave up after 5 failed reads in a row: EIO/);
+    assert.equal(timers.size, 0);
+    cache.read(5, 1, 'thumbs');
+    cache.read(3 * MiB, 1, 0);
+    assert.deepEqual(replies.slice(-2).map((r) => [r.rid, r.pos, r.data.length]), [['thumbs', 5, 0], [0, 3 * MiB, 0]]);
+    advance(600000);
+    assert.equal(requests.length, 5);
+    assert.equal(timers.size, 0);
+    cache.dispose();
+  }
+
+  { // A block read between failures starts the count over; a burst of read-ahead failures counts once.
+    const { cache, requests, replies, advance, receive } = setup();
+    cache.read(0, 1, 0);
+    assert.equal(requests.length, 2);
+    for (const r of requests.slice()) await receive(r.pos, null, 'EIO');
+    for (let i = 0; i < 3; i++) {
+      advance(1000 * 2 ** i);
+      cache.read(0, 1, 'thumbs');
+      await receive(0, null, 'EIO');
+    }
+    advance(8000);
+    cache.read(0, 1, 'thumbs');
+    await receive(0, Uint8Array.of(1, 2));
+    assert.deepEqual([...replies.at(-1).data], [1, 2], 'the read-ahead burst counted once');
+    for (let i = 0; i < 4; i++) {
+      cache.read(MiB, 1, 'thumbs');
+      await receive(MiB, null, 'EIO');
+      advance(1000 * 2 ** i);
+    }
+    const asked = requests.length;
+    cache.read(MiB, 1, 'thumbs');
+    assert.equal(requests.length, asked + 1, 'four failures since the last good block: still asking');
+    cache.dispose();
+  }
+
   { // A web build's file: the same cache over a Blob.
     const bytes = Uint8Array.from({ length: MiB + 10 }, (_, i) => i & 255);
     const replies = [];

@@ -163,15 +163,12 @@ test('tile messages: an empty or non-string id opens nothing, and only a string 
   });
 });
 
-test('ffmpegState and the debug commands\' bench messages change nothing on the page', () => {
+test('ffmpegState changes nothing on the page', () => {
   const seen = svelteSeen({ clips: [A] });
   withPage('wire-ignored', seen.opts, (page) => {
     page.open().settle();
     const before = { tab: page.tab(), posted: page.posted.length, banner: banner(seen.view) };
     page.send({ type: 'ffmpegState', installed: false, offer: true, mb: 80 });
-    page.send({ type: 'benchStart', count: 2, size: 4 });
-    page.send({ type: 'bench', i: 0, data: new Uint8Array(4) });
-    page.send({ type: 'benchFs', mode: 'http', url: 'http://127.0.0.1:1/x', count: 2, size: 4 });
     page.settle();
     assert.deepStrictEqual({ tab: page.tab(), posted: page.posted.length, banner: banner(seen.view) }, before);
   });

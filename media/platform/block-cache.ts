@@ -34,11 +34,13 @@ interface InFlight {
   readonly at: number;
   readonly retry: boolean;
   readonly abort: AbortController;
+  readonly failures: number;
 }
 
 const RETRY_TICK_MS = 5000;
 const NO_REPLY_MS = 15000;
 const ERROR_COOLDOWN_MS = 1000;
+const MAX_FAILURES = 5;
 // A block is one message: on a 2.5 Mb/s SSH link 4 MiB held every other message for 13 s, so remote blocks stay small.
 const REMOTE_BLOCK = 256 << 10;
 const REMOTE_AHEAD = 3;
@@ -69,6 +71,8 @@ export class BlockCache {
   private bytes = 0;
   private disposed = false;
   private retryAfter = 0;
+  private failures = 0;
+  private unreadable = false;
   private timer: TimerHandle | null = null;
 
   constructor(o: BlockCacheOptions) {
@@ -91,7 +95,7 @@ export class BlockCache {
 
   read(pos: number, len: number, rid: ReaderId): void {
     if (this.disposed) return;
-    if (!Number.isSafeInteger(pos) || pos < 0 || pos >= this.source.size || !Number.isSafeInteger(len) || len < 0) {
+    if (this.unreadable || !Number.isSafeInteger(pos) || pos < 0 || pos >= this.source.size || !Number.isSafeInteger(len) || len < 0) {
       this.fail(rid, pos);
       this.stopTimerIfIdle();
       return;
@@ -128,29 +132,33 @@ export class BlockCache {
   private align(pos: number): number { return Math.floor(pos / this.blockSize) * this.blockSize; }
 
   private requestBlock(pos: number, retry = false): void {
-    if (pos >= this.source.size || this.blocks.has(pos) || this.inflight.has(pos) || this.clock.now() < this.retryAfter) return;
-    const entry: InFlight = { at: this.clock.now(), retry, abort: new AbortController() };
+    if (this.unreadable || pos >= this.source.size || this.blocks.has(pos) || this.inflight.has(pos) || this.clock.now() < this.retryAfter) return;
+    const entry: InFlight = { at: this.clock.now(), retry, abort: new AbortController(), failures: this.failures };
     this.inflight.set(pos, entry);
     this.source.read(pos, this.blockSize, entry.abort.signal).then(
-      (data) => { if (this.inflight.get(pos) === entry) this.receive(pos, data); },
+      (data) => { if (this.inflight.get(pos) === entry) this.receive(pos, entry, data); },
       (err: unknown) => {
         // Only our own cancel is quiet: a source that gives up by itself fails its readers now, not at the retry.
         if (this.inflight.get(pos) !== entry || entry.abort.signal.aborted) return;
-        this.receive(pos, null, err instanceof Error ? err.message : String(err));
+        this.receive(pos, entry, null, err instanceof Error ? err.message : String(err));
       },
     );
   }
 
-  private receive(pos: number, data: Uint8Array | null, error?: string): void {
+  private receive(pos: number, entry: InFlight, data: Uint8Array | null, error?: string): void {
     if (this.disposed) return;
     this.inflight.delete(pos);
     if (error || !data?.byteLength) {
-      // Hold the retry read for the timer so a persistent disk error cannot spin the host.
-      this.retryAfter = this.clock.now() + ERROR_COOLDOWN_MS;
-      this.log(`block ${pos}: ${error || 'no data'}`);
+      const why = error || 'no data';
+      this.log(`block ${pos}: ${why}`);
+      if (entry.failures === this.failures) this.failures++;
+      if (this.failures >= MAX_FAILURES) { this.giveUp(why); return; }
+      // Doubling cooldowns so a dead disk cannot spin the host; reads asked together count once (a read-ahead burst).
+      this.retryAfter = this.clock.now() + ERROR_COOLDOWN_MS * 2 ** (this.failures - 1);
       this.failBlock(pos);
       return;
     }
+    this.failures = 0;
     this.bytes -= this.blocks.get(pos)?.byteLength ?? 0;
     this.blocks.set(pos, data);
     this.bytes += data.byteLength;
@@ -194,6 +202,15 @@ export class BlockCache {
   private fail(rid: ReaderId, pos: number): void {
     this.waiting.delete(rid);
     this.send(rid, { type: 'block', pos, data: new Uint8Array(0), rid });
+  }
+
+  private giveUp(why: string): void {
+    this.unreadable = true;
+    this.log(`file unreadable, gave up after ${MAX_FAILURES} failed reads in a row: ${why}`);
+    for (const f of this.inflight.values()) f.abort.abort();
+    this.inflight.clear();
+    for (const [rid, pos] of this.waiting) this.fail(rid, pos);
+    this.stopTimerIfIdle();
   }
 
   private failBlock(bpos: number): void {

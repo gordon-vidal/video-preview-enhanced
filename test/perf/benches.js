@@ -30,8 +30,6 @@ const vscode = [
   { name: 'seek-pass-webcodecs', env: { VPE_SEEK_PASS_BENCH: '1' }, steps: [{ case: 'seek-pass-play-webcodecs' }, { case: 'seek-pass-fill-webcodecs' }] },
   // Remote stream soak: lag and sound lead over 150 s.
   { name: 'remote-stream-soak', steps: [{ case: 'remote_stream_long' }] },
-  // Host -> webview message throughput.
-  { name: 'transfer-bench', env: { VPE_TRANSFER_BENCH: '1' }, steps: [{ case: 'transfer-bench' }] },
   // Memory again in fresh instances: the run-to-run spread of the memory numbers.
   { name: 'memory-again', env: { VPE_MEMORY_REPEAT: '1' }, steps: [{ case: 'memory-again' }] },
   { name: 'memory-8gb-again', env: { VPE_MEMORY_REPEAT: '1' }, steps: [{ case: 'memory-8gb-again' }] },

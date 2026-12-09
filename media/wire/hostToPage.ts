@@ -149,9 +149,6 @@ export const HOST_TO_PAGE = {
   // Read by no page part: ffmpegState by none, debug by media/debug-probe.js's own window listener.
   ffmpegState: record({ type: lit('ffmpegState'), installed: need(bool), offer: need(bool), mb: drop(finite) }),
   debug: looseRecord({ type: lit('debug'), action: drop(str) }),
-  benchStart: record({ type: lit('benchStart'), count: need(finite), size: need(finite) }),
-  bench: record({ type: lit('bench'), i: need(finite), data: need(u8) }),
-  benchFs: record({ type: lit('benchFs'), mode: need(str), url: drop(str), count: need(finite), size: need(finite) }),
 } as const;
 
 type Schemas = typeof HOST_TO_PAGE;
