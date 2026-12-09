@@ -1,4 +1,4 @@
-import { fpsOr } from './frameRate';
+import { fpsOr } from '../playback/frameRate';
 
 export type ClockDigits = 0 | 2 | 3;
 

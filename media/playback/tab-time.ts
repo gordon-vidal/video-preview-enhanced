@@ -1,4 +1,4 @@
-import { fpsOr } from '../session/frameRate';
+import { fpsOr } from './frameRate';
 import type { Decoder } from './decoder-port';
 import type { Options, TabIntent } from './player-model';
 import * as timeline from './timeline';

@@ -14,6 +14,7 @@ function createXray(env) {
   const parts = env.parts || null;
   const life = new AbortController();
   const bound = { signal: life.signal };
+  const { FALLBACK_FPS } = VpePlayback;
   const T_NAMES = ['?', 'I', 'P', 'B'];
   const T_LONG = ['unknown type', 'I (intra)', 'P (predicted)', 'B (bi-predicted)'];
   const SEG_MAX = 768;
@@ -335,7 +336,7 @@ function createXray(env) {
     const d = duration();
     if (!d) return;
     if (!v) { view = null; dirtyBase = true; schedule(); redraw(); return; }
-    const minSpan = Math.max(0.2, 20 / (fps() || 30));
+    const minSpan = Math.max(0.2, 20 / (fps() || FALLBACK_FPS));
     let [a, b] = v;
     if (b - a < minSpan) { const c = (a + b) / 2; a = c - minSpan / 2; b = c + minSpan / 2; }
     if (b - a >= d) { view = null; dirtyBase = true; schedule(); redraw(); return; }
@@ -399,7 +400,7 @@ function createXray(env) {
     const i1 = Math.min(n, lower(s.opts, T0 + v1, n) + 1);
     let max = 1;
     for (let i = i0; i < i1; i++) max = Math.max(max, s.size[s.order[i]]);
-    const fd = fps() ? 1 / fps() : (i1 - i0 > 1 ? (s.opts[i1 - 1] - s.opts[i0]) / (i1 - i0 - 1) : 1 / 30);
+    const fd = fps() ? 1 / fps() : (i1 - i0 > 1 ? (s.opts[i1 - 1] - s.opts[i0]) / (i1 - i0 - 1) : 1 / FALLBACK_FPS);
     const ppf = fd * sx;
     if (ppf >= 3) {
       const bw = Math.max(1, Math.floor(ppf * 0.8));

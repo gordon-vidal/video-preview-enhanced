@@ -1,4 +1,4 @@
-import { FALLBACK_FPS } from '../session/frameRate';
+import { FALLBACK_FPS } from './frameRate';
 
 declare const timelineSecBrand: unique symbol;
 declare const clockFrameBrand: unique symbol;

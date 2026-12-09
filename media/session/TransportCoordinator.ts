@@ -1,6 +1,6 @@
 import { signal, type ReadonlySignal } from '@preact/signals-core';
 import type { ClipId, ClipInfo, Direction, IScheduler, OnEndMode, TimerHandle } from './contracts';
-import { fpsOr } from './frameRate';
+import { fpsOr } from '../playback/frameRate';
 import { clampRate, type PreferencesStore } from './PreferencesStore';
 
 export const RATE_PRESETS: readonly number[] = Object.freeze([0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4]);

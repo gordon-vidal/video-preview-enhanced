@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import {
-  WORKER_COMMAND_TYPES, describeUnknownWorkerMessage, dispatchWorkerCommand, isWorkerCommand,
-  type WorkerCommand, type WorkerCommandHandlers, type WorkerCommandType,
+  WORKER_COMMAND_TYPES, describeUnknownWorkerMessage, isWorkerCommand,
+  type WorkerCommand, type WorkerCommandType,
 } from '../../media/engine/index';
 
 const SOURCE = readFileSync(new URL('../../media/decoder-worker.js', import.meta.url), 'utf8');
@@ -28,11 +28,6 @@ const SAMPLES: { readonly [K in WorkerCommandType]: Extract<WorkerCommand, { typ
   segctl: { type: 'segctl', sid: 1, cancel: true },
 };
 
-function handlers(seen: string[]): WorkerCommandHandlers<string> {
-  const handler = (type: string) => () => { seen.push(type); return type; };
-  return Object.fromEntries(WORKER_COMMAND_TYPES.map((type) => [type, handler(type)])) as unknown as WorkerCommandHandlers<string>;
-}
-
 function workerTypes(): Set<string> {
   const start = SOURCE.indexOf('self.onmessage');
   const end = SOURCE.indexOf("// libav.js's loader", start);
@@ -56,13 +51,9 @@ async function bootWorker(): Promise<{ posts: unknown[]; send: (data: unknown) =
 }
 
 describe('worker protocol', () => {
-  it('routes every command type to its handler', () => {
-    const seen: string[] = [];
-    const h = handlers(seen);
-    for (const type of WORKER_COMMAND_TYPES) {
-      expect(dispatchWorkerCommand(SAMPLES[type], h)).toEqual({ handled: true, value: type });
-    }
-    expect(seen).toEqual([...WORKER_COMMAND_TYPES]);
+  it('knows every command type', () => {
+    for (const type of WORKER_COMMAND_TYPES) expect(isWorkerCommand(SAMPLES[type]), type).toBe(true);
+    expect(Object.keys(SAMPLES).sort()).toEqual([...WORKER_COMMAND_TYPES].sort());
   });
 
   it.each([
@@ -73,11 +64,8 @@ describe('worker protocol', () => {
     ['seek', 'malformed message (string) ignored'],
     [{ type: 'toString' }, 'unknown message type "toString" ignored'],
   ])('reports %j instead of dropping it', (raw, reason) => {
-    const seen: string[] = [];
     expect(isWorkerCommand(raw)).toBe(false);
     expect(describeUnknownWorkerMessage(raw)).toBe(reason);
-    expect(dispatchWorkerCommand(raw, handlers(seen))).toEqual({ handled: false, reason });
-    expect(seen).toEqual([]);
   });
 
   it('matches the message types decoder-worker.js handles', () => {

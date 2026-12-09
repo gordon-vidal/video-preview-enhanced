@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { FALLBACK_FPS } from '../../media/playback/frameRate';
 
 const SRC = readFileSync(fileURLToPath(new URL('../../media/xray.js', import.meta.url)), 'utf8');
 
@@ -70,6 +71,7 @@ function rig() {
     cancelAnimationFrame: (id: number) => { frames.delete(id); },
     performance: { now: () => now },
     VpeModes: undefined,
+    VpePlayback: { FALLBACK_FPS },
   };
   const createXray = new Function(...Object.keys(globals), `${SRC}\nreturn createXray;`)(...Object.values(globals)) as (env: unknown) => {
     toggle(on?: boolean): void;

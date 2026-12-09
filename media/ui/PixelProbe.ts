@@ -119,8 +119,8 @@ const CSS_FIT: Readonly<Record<string, FitMode>> = { fill: 'stretch', contain: '
 /** Where a `w`×`h` picture lands in `box` under CSS object-fit (fill, contain, cover, none: centred). */
 export function objectFitRect(box: PixelRect, w: number, h: number, fit: string): PixelRect | null {
   if (!(box.width > 0 && box.height > 0 && w > 0 && h > 0)) return null;
-  const mode = CSS_FIT[fit];
-  if (!mode) return { ...box };
+  if (!Object.hasOwn(CSS_FIT, fit)) return { ...box };
+  const mode = CSS_FIT[fit] as FitMode;
   const size = { w, h };
   const { w: width, h: height } = baseSize(mode, { drawn: size, source: size, viewport: { w: box.width, h: box.height }, dpr: 1 });
   return { left: box.left + (box.width - width) / 2, top: box.top + (box.height - height) / 2, width, height };

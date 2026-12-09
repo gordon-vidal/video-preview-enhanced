@@ -1,7 +1,7 @@
 import type { Player, TabIntent } from '../playback/index';
 import { offsetFrames } from '../playback/timeline';
 import type { PageSession } from '../session/PageSession';
-import { fpsOr } from '../session/frameRate';
+import { fpsOr } from '../playback/frameRate';
 import type { ClipCatalog } from './ClipCatalog';
 import type { PageScope } from './PageScope';
 import type { ClipSpec, EngineAdapterApi, PageAdapter, PageEngine, Playback, TabState, TileOffset, ViewPrefs } from './types';

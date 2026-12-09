@@ -1,5 +1,6 @@
 import { ACTUAL_ZOOM_FLOOR, ZOOM_CEILING } from '../playback/picture-geometry';
-import { fpsOr } from '../session/frameRate';
+import { fpsOr } from '../playback/frameRate';
+import { TILE_KEYS } from '../wire/tileKeys';
 
 export type LayoutMode = 'grid' | 'spotlight' | 'split';
 export type DockSide = 'top' | 'bottom' | 'left' | 'right';
@@ -55,7 +56,6 @@ export interface Workspace {
 
 type TabInit = Partial<Omit<WorkTab, 'offsets'>> & { id: number; tiles: string[]; offsets?: Readonly<Record<string, unknown>> | undefined };
 
-export const TILE_KEYS = 'ABCDEFGHIJKLMNOP';
 const DOCKS: readonly string[] = ['top', 'bottom', 'left', 'right'];
 const PIC_MODES: readonly string[] = ['fit', 'fill', 'stretch', 'actual'];
 const DEFAULT_MAX_VIDEOS = 8;

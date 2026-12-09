@@ -30,7 +30,7 @@ import { SvelteShell } from './SvelteShell';
 import { SveltePageView, type SveltePageViewDeps } from './SveltePageView';
 import { WorkspaceModel as S } from './WorkspaceModel';
 import type { WidgetLookup } from './WidgetLookup';
-import { bestEffort } from '../session/release';
+import { bestEffort } from '../playback/best-effort';
 import { isRec } from '../wire/schema';
 
 export type { SessionSnapshot } from './HostRouter';
@@ -292,7 +292,7 @@ export class UnifiedPage implements UnifiedApp {
     this.pendingAutoPlay = this.api.transport.initialAutoplay(this.start.linked, !!cfg.fromAutoNext, !!cfg.prefs?.autoplay);
     this.probes = !cfg.debug ? INERT_PROBES : widgets.require('VpePlayerProbe').create({
       S, W, win, doc, cfg, host, engine: this.engine, players: this.players, specs, streams: this.catalog.streams,
-      timeline: this.api.timeline, playerSession: this.playerSession, clockIdOf,
+      timeline: this.api.timeline, fallbackFps: this.api.FALLBACK_FPS, playerSession: this.playerSession, clockIdOf,
       sharedFrameOf: (t: TabState, id: string, frame: number) => read.sharedFrameOf(t, id, frame),
       targetOf: (t: TabState, id: string, frame?: number) => read.targetOf(t, id, frame),
       playbackState: this.playback.state, loadOrder: (tiles: readonly string[]) => this.catalog.loadOrder(tiles),

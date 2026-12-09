@@ -1,4 +1,4 @@
-import { bestEffort } from '../session/release';
+import { bestEffort } from '../playback/best-effort';
 import type { ExactRequester, PageConfig, PageDecoder } from './types';
 import type { WidgetLookup } from './WidgetLookup';
 

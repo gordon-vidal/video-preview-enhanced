@@ -65,10 +65,6 @@ const COMMAND_TYPES: Readonly<Record<WorkerCommandType, true>> = {
 
 export const WORKER_COMMAND_TYPES: readonly WorkerCommandType[] = Object.freeze(Object.keys(COMMAND_TYPES) as WorkerCommandType[]);
 
-export function assertNever(value: never): never {
-  throw new Error(`unhandled worker message: ${JSON.stringify(value)}`);
-}
-
 export function isWorkerCommand(raw: unknown): raw is WorkerCommand {
   return typeof raw === 'object' && raw !== null && typeof (raw as { type?: unknown }).type === 'string'
     && Object.prototype.hasOwnProperty.call(COMMAND_TYPES, (raw as { type: string }).type);
@@ -79,37 +75,4 @@ export function describeUnknownWorkerMessage(raw: unknown): string {
   if (typeof raw !== 'object' || raw === null) return `malformed message (${raw === null ? 'null' : typeof raw}) ignored`;
   const type = (raw as { type?: unknown }).type;
   return typeof type === 'string' ? `unknown message type ${JSON.stringify(type)} ignored` : 'message without a string type ignored';
-}
-
-export type WorkerCommandHandlers<R> = {
-  readonly [K in WorkerCommandType]: (message: Extract<WorkerCommand, { type: K }>) => R;
-};
-
-export type DispatchResult<R> =
-  | { readonly handled: true; readonly value: R }
-  | { readonly handled: false; readonly reason: string };
-
-/** Routes one worker command; every command type needs its handler (checked by the compiler) and anything else is reported, not dropped. */
-export function dispatchWorkerCommand<R>(raw: unknown, handlers: WorkerCommandHandlers<R>): DispatchResult<R> {
-  if (!isWorkerCommand(raw)) return { handled: false, reason: describeUnknownWorkerMessage(raw) };
-  switch (raw.type) {
-    case 'init': return { handled: true, value: handlers.init(raw) };
-    case 'open': return { handled: true, value: handlers.open(raw) };
-    case 'block': return { handled: true, value: handlers.block(raw) };
-    case 'config': return { handled: true, value: handlers.config(raw) };
-    case 'more': return { handled: true, value: handlers.more(raw) };
-    case 'seek': return { handled: true, value: handlers.seek(raw) };
-    case 'video': return { handled: true, value: handlers.video(raw) };
-    case 'selectAudio': return { handled: true, value: handlers.selectAudio(raw) };
-    case 'selectSub': return { handled: true, value: handlers.selectSub(raw) };
-    case 'skipNonRef': return { handled: true, value: handlers.skipNonRef(raw) };
-    case 'fastDecode': return { handled: true, value: handlers.fastDecode(raw) };
-    case 'videoMode': return { handled: true, value: handlers.videoMode(raw) };
-    case 'rereadVideo': return { handled: true, value: handlers.rereadVideo(raw) };
-    case 'recycle': return { handled: true, value: handlers.recycle(raw) };
-    case 'remoteAudio': return { handled: true, value: handlers.remoteAudio(raw) };
-    case 'segment': return { handled: true, value: handlers.segment(raw) };
-    case 'segctl': return { handled: true, value: handlers.segctl(raw) };
-    default: return assertNever(raw);
-  }
 }

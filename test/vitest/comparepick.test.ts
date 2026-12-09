@@ -4,6 +4,7 @@ import {
   getPickHook, pickRows, planAddToCompare, pushRecent, setPickHook,
 } from '../../src/ts/comparepick';
 import type { CollectFolderOptions, PickHook } from '../../src/ts/comparepick';
+import { TILE_KEYS as WIRE_TILE_KEYS } from '../../media/wire';
 
 describe('fileOfKey', () => {
   it('maps tile keys and scan keys to file indexes', () => {
@@ -13,6 +14,7 @@ describe('fileOfKey', () => {
     expect(fileOfKey('sB')).toBe(1);
     expect(MAX_TILES).toBe(16);
     expect(TILE_KEYS).toBe('ABCDEFGHIJKLMNOP');
+    expect(TILE_KEYS, 'the host mirrors the wire tile letters').toBe(WIRE_TILE_KEYS);
   });
 
   it('answers -1 for anything malformed, never file A', () => {

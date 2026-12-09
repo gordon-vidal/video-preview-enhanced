@@ -14,7 +14,7 @@ import { AB_CLEARED_TOAST, NoticeCenter } from './NoticeCenter';
 import { PanelAndChromeManager } from './PanelAndChromeManager';
 import { PictureTransformController } from './PictureTransformController';
 import { PreferencesStore } from './PreferencesStore';
-import { fpsOr } from './frameRate';
+import { fpsOr } from '../playback/frameRate';
 import { releaseAll } from './release';
 import { formatClock } from './timeText';
 import { TransportCoordinator } from './TransportCoordinator';

@@ -10,23 +10,6 @@ export const AB_CLEARED_TOAST = 'A–B range cleared';
 
 export type PageNoticeKind = 'error' | 'clipRefusal' | 'reducedRes' | 'slowPlayback' | 'fullscreen' | 'info';
 
-export const LIVE_STATUS_TOAST_KEY = 'liveStatus';
-
-export interface ToastSpec {
-  readonly text: string;
-  readonly key?: string;
-}
-
-export interface ToastContext {
-  readonly liveChipVisible?: boolean;
-}
-
-export interface OpenNoticeFacts extends ToastContext {
-  readonly noticeKey?: string;
-  readonly noticeKind?: string;
-  readonly noticeText?: string;
-}
-
 export interface PageNotice extends NoticeContent {
   /** Also the rank (NOTICE_PRIORITY). */
   readonly kind: PageNoticeKind;
@@ -104,7 +87,6 @@ export interface IPageNotices {
   isOpen(): boolean;
   kind(): string | null;
   pendingKinds(): string[];
-  shouldSuppressToast(toast: ToastSpec | string, o?: ToastContext): boolean;
   /** The session's choices: still readable after the end. */
   getDismissals(): NoticeDismissals;
   markDismissed(kind: string): void;
@@ -128,8 +110,6 @@ export interface INoticeCenter {
 }
 
 const SLOW_VARIANTS: readonly SlowVariant[] = ['every', 'skip', 'autoEvery', 'fast', 'setupFfmpeg'];
-const LIVE_STATUS_TOAST = /^(playing (a |as )?live transcode|live transcode (started|running|active|is on)|transcoding\b|streaming\b)/;
-const squash = (s: unknown): string => (typeof s === 'string' ? s : '').toLowerCase().replace(/\s+/g, ' ').replace(/[.…!]+$/, '').trim();
 // Kinds and dismissal keys come from callers: `constructor` or `__proto__` must not hit Object.prototype.
 const own = (r: object, key: string): boolean => Object.prototype.hasOwnProperty.call(r, key);
 const word = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
@@ -167,23 +147,6 @@ function listedOf(spec: NoticeSpec): Omit<NoticeView, 'revision'> | null {
 
 function dismissalsOf(v: unknown): NoticeDismissals {
   return isRec(v) ? Object.fromEntries(Object.entries(v).filter(([, on]) => !!on).map(([k]) => [k, true])) : {};
-}
-
-/** A toast repeating the open banner (by key or kind) or the Live chip says nothing new; plain strings match by wording. */
-export function shouldSuppressToast(toast: ToastSpec | string, o: OpenNoticeFacts = {}): boolean {
-  const spec: ToastSpec = typeof toast === 'string' ? { text: toast } : toast;
-  const t = squash(spec.text);
-  if (!t) return true;
-  if (spec.key) {
-    if (spec.key === LIVE_STATUS_TOAST_KEY) return !!o.liveChipVisible;
-    return spec.key === o.noticeKey || spec.key === o.noticeKind;
-  }
-  if (o.liveChipVisible && LIVE_STATUS_TOAST.test(t)) return true;
-  if (o.noticeText) {
-    const n = squash(o.noticeText);
-    if (t === n || (t.length >= 12 && n.includes(t))) return true;
-  }
-  return false;
 }
 
 interface Ranked<T> {
@@ -425,12 +388,6 @@ class PageNotices implements IPageNotices {
   }
 
   pendingKinds(): string[] { return this.waiting.items.map((p) => p.kind); }
-
-  shouldSuppressToast(toast: ToastSpec | string, o: ToastContext = {}): boolean {
-    const n = this.showing.peek()?.notice;
-    const open: OpenNoticeFacts = n ? { noticeKey: keyOf(n), noticeKind: n.kind, noticeText: n.text } : {};
-    return shouldSuppressToast(toast, { ...o, ...open });
-  }
 
   getDismissals(): NoticeDismissals { return this.route.dismissals.copy(); }
 

@@ -1,5 +1,5 @@
 import type { ClipId } from './contracts';
-import { FALLBACK_FPS, fpsOr } from './frameRate';
+import { FALLBACK_FPS, fpsOr } from '../playback/frameRate';
 
 export interface AbMarkInfo {
   readonly shownRel: number;

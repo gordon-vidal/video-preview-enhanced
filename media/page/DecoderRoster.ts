@@ -10,7 +10,7 @@ import type { TileBudgets } from './TileBudgets';
 import type {
   ClipSpec, CreatePlayer, PageDecoder, PagePort, PageProbes, Playback, PlayerHooks, WorkspaceState,
 } from './types';
-import { bestEffort } from '../session/release';
+import { bestEffort } from '../playback/best-effort';
 import { isRec } from '../wire/schema';
 
 const messageOf = (err: unknown): unknown => (isRec(err) && err['message']) || err;

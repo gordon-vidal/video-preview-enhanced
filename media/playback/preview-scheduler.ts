@@ -1,4 +1,4 @@
-import { FALLBACK_FPS } from '../session/frameRate';
+import { FALLBACK_FPS } from './frameRate';
 import type { Clock, TimerId } from './clock';
 
 export const REST_MS = 250;

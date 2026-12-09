@@ -5,3 +5,4 @@ export {
 export type { GotoTarget, HideNoticeType, HostToPage, HostToPageRead, HostToPageType, SubtitleFileWire, WireClipRecord } from './hostToPage';
 export { PAGE_TO_HOST_TYPES, isPageToHostType, readPageToHost } from './pageToHost';
 export type { PageToHost, PageToHostRead, PageToHostType } from './pageToHost';
+export { TILE_KEYS } from './tileKeys';

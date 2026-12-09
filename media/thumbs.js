@@ -1,8 +1,8 @@
 // @ts-check
 'use strict';
 
-const ThumbPlan = /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis))
-  .VpePlayback.previewScheduler;
+const { previewScheduler: ThumbPlan, FALLBACK_FPS: THUMB_FPS } = /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis))
+  .VpePlayback;
 const HOT = 32;
 const JPEG_QUALITY = 0.75;
 
@@ -702,7 +702,7 @@ class ThumbService {
       for (let s = req.slot; s < this.n && this.o.startT + s * this.X < req.to; s++) bw.tried.add(s);
       // The host does not count frames: from the keyframe before the first picture to the last.
       const last = pics.length ? pics[pics.length - 1].kt : req.at;
-      const frames = m.frames > 0 ? m.frames : (last - this.keyBefore(req.at)) * (this.o.fps || 30);
+      const frames = m.frames > 0 ? m.frames : (last - this.keyBefore(req.at)) * (this.o.fps || THUMB_FPS);
       if (frames >= 10) bw.frameMs = Math.max(0.05, (this.now() - req.t) / frames);
     }
     this.passAfter(req, m);
@@ -790,7 +790,7 @@ class ThumbService {
         if (this.stats.refineMs.length === 200) this.stats.refineMs.shift();
         this.stats.refineMs.push(ms);
         const kp = Number.isFinite(m.kp) ? m.kp : this.gop(m.kt)?.kp;
-        const frames = m.frames > 0 ? m.frames : kp !== undefined ? (m.kt - kp) * (this.o.fps || 30) : 0;
+        const frames = m.frames > 0 ? m.frames : kp !== undefined ? (m.kt - kp) * (this.o.fps || THUMB_FPS) : 0;
         if (frames >= 10) this.frameMs = 0.5 * this.frameMs + 0.5 * Math.max(0.05, (ms - this.medianMs()) / frames);
         if (this.want !== null && this.cb) {
           const b = this.best(this.want, this.wantT);
