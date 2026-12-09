@@ -583,7 +583,7 @@ describe('Compare tile double-click and remove confirmation', () => {
     single.screen.unmount();
 
     const { session, stage } = await mountStage({ tiles: 3, layout: 'grid' });
-    await dbl(stage.querySelector<HTMLElement>('[data-tile-pill="clip-0"]')!);
+    await dbl(stage.querySelector<HTMLElement>('[data-tile-pill="clip-0"] > .vpe-card:last-child')!);
     await new Promise((resolve) => setTimeout(resolve, 400));
     expect(session.commands).toEqual([]);
   });
@@ -737,16 +737,45 @@ describe('Compare tile pill controls', () => {
     expect(session.commands).toEqual([]);
   });
 
-  it('never lets a name pill run under its action bar, even on narrow Spotlight strip tiles', async () => {
+  it('puts the name pill beside the bar on a wide tile and below it on a narrow one', async () => {
     const { session, stage } = await mountStage({ tiles: 4, layout: 'grid' });
-    for (const step of ['grid', 'spotlight'] as const) {
-      if (step === 'spotlight') session.execute({ type: 'toggleEnlarge', clipId: 'clip-0' });
+    const rows = (id: string) => {
+      const pill = stage.querySelector(`[data-tile-pill="${id}"]`)!.getBoundingClientRect();
+      const bar = stage.querySelector(`[data-tile="${id}"] [data-tile-actions]`)!.getBoundingClientRect();
+      return { pill, bar };
+    };
+    const wide = rows('clip-1');
+    expect(wide.pill.right).toBeLessThanOrEqual(wide.bar.left);
+    expect(wide.pill.top).toBe(wide.bar.top);
+    session.execute({ type: 'toggleEnlarge', clipId: 'clip-0' });
+    await tick();
+    const narrow = rows('clip-1');
+    expect(narrow.pill.top).toBeGreaterThanOrEqual(narrow.bar.bottom);
+  });
+
+  it('lets every button on a narrow 360 px Spotlight strip tile take its own click', async () => {
+    const cases: [string, SessionCommand[], number[]][] = [
+      ['Media info for B', [], [1]],
+      ['Sound from B', [{ type: 'setSound', clipId: 'clip-1' }], []],
+      ['Make B primary', [{ type: 'moveTile', from: 1, to: 0 }, { type: 'setClock', clipId: 'clip-1' }], []],
+      ['Spotlight B', [{ type: 'toggleEnlarge', clipId: 'clip-1' }], []],
+      ['Remove B from compare', [{ type: 'removeClip', clipId: 'clip-1' }], []],
+    ];
+    for (const [name, commands, infos] of cases) {
+      const opened: number[] = [];
+      const session = fakeSession({ tiles: 4, layout: 'grid' });
+      const screen = await render(StageHarness, { session, surfaces: fakeSurfaces(IDS), width: 360, onTileInfo: (i: number) => { opened.push(i); } });
+      session.execute({ type: 'toggleEnlarge', clipId: 'clip-0' });
       await tick();
-      for (const tile of stage.querySelectorAll<HTMLElement>('[data-tile]')) {
-        const pill = tile.querySelector('[data-tile-pill] > .vpe-card:last-child')!.getBoundingClientRect();
-        const bar = tile.querySelector('[data-tile-actions]')!.getBoundingClientRect();
-        expect(pill.right, `${step} ${tile.dataset['tile']}`).toBeLessThanOrEqual(bar.left);
-      }
+      const before = session.commands.length;
+      expect(screen.container.querySelector<HTMLElement>('[data-tile="clip-1"]')!.getBoundingClientRect().width).toBeLessThan(130);
+      const button = screen.getByRole('button', { name, exact: true }).element();
+      const box = button.getBoundingClientRect();
+      expect(button.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)), name).toBe(true);
+      await screen.getByRole('button', { name, exact: true }).click();
+      expect(session.commands.slice(before), name).toEqual(commands);
+      expect(opened, name).toEqual(infos);
+      screen.unmount();
     }
   });
 

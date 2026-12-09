@@ -70,103 +70,102 @@
   );
 </script>
 
-{#if side === null}
+{#snippet pill(placement: string)}
   <div
-    data-tile-actions
-    {@attach stopEvents(...POINTER_SHIELD, 'contextmenu')}
-    class={[
-      'vpe-card absolute top-1 right-1 z-tile-chrome flex items-center gap-[1px] rounded-full p-[2px] shadow-low transition-opacity duration-200',
-      chromeOpacity,
-    ]}
+    data-tile-pill={tile.clipId}
+    {@attach stopEvents(...POINTER_SHIELD)}
+    class={['pointer-events-none flex flex-col gap-1 *:pointer-events-auto', placement]}
   >
-    {#if !tile.isClock}
-      <IconButton size="xs" label="Make {k} primary" title={PRIMARY_TITLE} data-tile-clock={tile.clipId}
-        class="rounded-full" onkeydown={keepActivation} onclick={onMakePrimary}>
-        <ArrowUpLeft size={12} />
-      </IconButton>
+    {#if syncMode}
+      <div role="group" aria-label="Offset of {k}" data-tile-offset
+        class="vpe-card flex h-[20px] items-center gap-[2px] rounded-full px-[2px] font-sans text-[11px] shadow-low">
+        <IconButton label="{k} earlier" class={MINI} onkeydown={keepActivation}
+          onclick={() => session.execute({ type: 'nudgeOffset', clipId: tile.clipId, direction: -1 })}>
+          <span aria-hidden="true">&minus;</span>
+        </IconButton>
+        <output aria-label="Offset of {k}: {describeOffset(tile.offset)}" class="min-w-[5ch] text-center font-mono tabular-nums">{offsetText}</output>
+        <IconButton label="{k} later" class={MINI} onkeydown={keepActivation}
+          onclick={() => session.execute({ type: 'nudgeOffset', clipId: tile.clipId, direction: 1 })}>
+          <span aria-hidden="true">+</span>
+        </IconButton>
+        <IconButton label="Reset offset of {k}" class={MINI} disabled={!tile.offset.value} onkeydown={keepActivation}
+          onclick={() => session.execute({ type: 'resetOffset', clipId: tile.clipId })}>
+          <RotateCcw size={ICON_SIZE} />
+        </IconButton>
+      </div>
     {/if}
-    <IconButton size="xs" label={soundLabel} pressed={heard} data-tile-sound={tile.clipId}
-      class={['rounded-full', !heard && 'opacity-60 hover:opacity-100']} onkeydown={keepActivation} onclick={onSound}>
-      {#if heard}<Volume2 size={12} />{:else}<VolumeX size={12} />{/if}
-    </IconButton>
-    <IconButton size="xs" label={tile.isSpotlight ? `Back to grid ${k}` : `Spotlight ${k}`} pressed={tile.isSpotlight}
-      class="rounded-full" onkeydown={keepActivation}
-      onclick={() => session.execute({ type: 'toggleEnlarge', clipId: tile.clipId })}>
-      {#if tile.isSpotlight}<Minimize2 size={12} />{:else}<Maximize2 size={12} />{/if}
-    </IconButton>
-    <IconButton size="xs"
-      label="Remove {k} from compare"
-      title={count > 2 ? 'Remove from compare' : 'Remove from compare (back to one video)'}
-      class="rounded-full"
-      onkeydown={keepActivation} onclick={onRemove}>
-      <X size={12} />
-    </IconButton>
-  </div>
-{/if}
-
-<div
-  data-tile-pill={tile.clipId}
-  {@attach stopEvents(...POINTER_SHIELD)}
-  class={[
-    'absolute top-1 z-tile-chrome flex flex-col gap-1 transition-opacity duration-200',
-    side !== null ? 'max-w-[calc(100%-64px)]' : tile.isClock ? 'max-w-[calc(100%-84px)]' : 'max-w-[calc(100%-104px)]',
-    right ? 'right-1 items-end' : 'left-1 items-start',
-    chromeOpacity,
-  ]}
->
-  {#if syncMode}
-    <div role="group" aria-label="Offset of {k}" data-tile-offset
-      class="vpe-card flex h-[20px] items-center gap-[2px] rounded-full px-[2px] font-sans text-[11px] shadow-low">
-      <IconButton label="{k} earlier" class={MINI} onkeydown={keepActivation}
-        onclick={() => session.execute({ type: 'nudgeOffset', clipId: tile.clipId, direction: -1 })}>
-        <span aria-hidden="true">&minus;</span>
-      </IconButton>
-      <output aria-label="Offset of {k}: {describeOffset(tile.offset)}" class="min-w-[5ch] text-center font-mono tabular-nums">{offsetText}</output>
-      <IconButton label="{k} later" class={MINI} onkeydown={keepActivation}
-        onclick={() => session.execute({ type: 'nudgeOffset', clipId: tile.clipId, direction: 1 })}>
-        <span aria-hidden="true">+</span>
-      </IconButton>
-      <IconButton label="Reset offset of {k}" class={MINI} disabled={!tile.offset.value} onkeydown={keepActivation}
-        onclick={() => session.execute({ type: 'resetOffset', clipId: tile.clipId })}>
-        <RotateCcw size={ICON_SIZE} />
-      </IconButton>
-    </div>
-  {/if}
-  <div class="vpe-card box-border flex h-[20px] max-w-full min-w-0 items-center gap-1 rounded-full pr-[2px] pl-1 font-sans text-[11px] shadow-low">
-    <span
-      aria-label={tile.isClock ? `${k} primary video` : undefined}
-      title={tile.isClock ? 'Primary video (controls timeline)' : undefined}
-      data-tile-primary={tile.isClock ? '' : undefined}
-      class={[
-        'inline-flex h-[15px] min-w-[15px] shrink-0 items-center justify-center rounded-full px-1 text-[9.5px] font-semibold',
-        tile.isClock ? 'bg-focus/25 text-fg' : 'text-dim',
-      ]}
-    >{k}</span>
-    <span class="min-w-0 truncate" title={tile.name}>{tile.name}</span>
-    {#if frame !== null}
-      <span data-tile-frame aria-label="Frame {frame} of {k}" class="shrink-0 font-mono text-dim tabular-nums">{frame}</span>
-    {/if}
-    {#if onInfo}
-      <button type="button" aria-label="Media info for {k}" data-tile-info={tile.clipId} title="Media info (I)"
-        class={[PILL_BTN, 'opacity-60 hover:opacity-100']} onkeydown={keepActivation} onclick={() => onInfo(index)}>
-        <Info size={10} />
-      </button>
-    {/if}
-    {#if side !== null}
-      {#if !tile.isClock}
-        <button type="button" aria-label="Make {k} primary" data-tile-clock={tile.clipId} title={PRIMARY_TITLE}
-          class={[PILL_BTN, 'opacity-60 hover:opacity-100']} onkeydown={keepActivation} onclick={onMakePrimary}>
-          <ArrowUpLeft size={10} />
+    <div class="vpe-card box-border flex h-[20px] max-w-full min-w-0 items-center gap-1 rounded-full pr-[2px] pl-1 font-sans text-[11px] shadow-low">
+      <span
+        aria-label={tile.isClock ? `${k} primary video` : undefined}
+        title={tile.isClock ? 'Primary video (controls timeline)' : undefined}
+        data-tile-primary={tile.isClock ? '' : undefined}
+        class={[
+          'inline-flex h-[15px] min-w-[15px] shrink-0 items-center justify-center rounded-full px-1 text-[9.5px] font-semibold',
+          tile.isClock ? 'bg-focus/25 text-fg' : 'text-dim',
+        ]}
+      >{k}</span>
+      <span class="min-w-0 truncate" title={tile.name}>{tile.name}</span>
+      {#if frame !== null}
+        <span data-tile-frame aria-label="Frame {frame} of {k}" class="shrink-0 font-mono text-dim tabular-nums">{frame}</span>
+      {/if}
+      {#if onInfo}
+        <button type="button" aria-label="Media info for {k}" data-tile-info={tile.clipId} title="Media info (I)"
+          class={[PILL_BTN, 'opacity-60 hover:opacity-100']} onkeydown={keepActivation} onclick={() => onInfo(index)}>
+          <Info size={10} />
         </button>
       {/if}
-      <button type="button" aria-label={soundLabel} aria-pressed={heard} data-tile-sound={tile.clipId} title={soundLabel}
-        class={[PILL_BTN, !heard && 'opacity-50 hover:opacity-100']} onkeydown={keepActivation} onclick={onSound}>
-        {#if heard}<Volume2 size={10} />{:else}<VolumeX size={10} />{/if}
-      </button>
-      <button type="button" aria-label="Remove {k} from compare" title="Remove from compare (exit split)"
-        class={[PILL_BTN, 'opacity-60 hover:opacity-100']} onkeydown={keepActivation} onclick={onRemove}>
-        <X size={10} />
-      </button>
-    {/if}
+      {#if side !== null}
+        {#if !tile.isClock}
+          <button type="button" aria-label="Make {k} primary" data-tile-clock={tile.clipId} title={PRIMARY_TITLE}
+            class={[PILL_BTN, 'opacity-60 hover:opacity-100']} onkeydown={keepActivation} onclick={onMakePrimary}>
+            <ArrowUpLeft size={10} />
+          </button>
+        {/if}
+        <button type="button" aria-label={soundLabel} aria-pressed={heard} data-tile-sound={tile.clipId} title={soundLabel}
+          class={[PILL_BTN, !heard && 'opacity-50 hover:opacity-100']} onkeydown={keepActivation} onclick={onSound}>
+          {#if heard}<Volume2 size={10} />{:else}<VolumeX size={10} />{/if}
+        </button>
+        <button type="button" aria-label="Remove {k} from compare" title="Remove from compare (exit split)"
+          class={[PILL_BTN, 'opacity-60 hover:opacity-100']} onkeydown={keepActivation} onclick={onRemove}>
+          <X size={10} />
+        </button>
+      {/if}
+    </div>
   </div>
-</div>
+{/snippet}
+
+{#if side === null}
+  <div class={['pointer-events-none absolute inset-x-1 top-1 z-tile-chrome flex flex-row-reverse flex-wrap items-start gap-1 transition-opacity duration-200', chromeOpacity]}>
+    <div
+      data-tile-actions
+      {@attach stopEvents(...POINTER_SHIELD, 'contextmenu')}
+      class="vpe-card pointer-events-auto flex shrink-0 items-center gap-[1px] rounded-full p-[2px] shadow-low"
+    >
+      {#if !tile.isClock}
+        <IconButton size="xs" label="Make {k} primary" title={PRIMARY_TITLE} data-tile-clock={tile.clipId}
+          class="rounded-full" onkeydown={keepActivation} onclick={onMakePrimary}>
+          <ArrowUpLeft size={12} />
+        </IconButton>
+      {/if}
+      <IconButton size="xs" label={soundLabel} pressed={heard} data-tile-sound={tile.clipId}
+        class={['rounded-full', !heard && 'opacity-60 hover:opacity-100']} onkeydown={keepActivation} onclick={onSound}>
+        {#if heard}<Volume2 size={12} />{:else}<VolumeX size={12} />{/if}
+      </IconButton>
+      <IconButton size="xs" label={tile.isSpotlight ? `Back to grid ${k}` : `Spotlight ${k}`} pressed={tile.isSpotlight}
+        class="rounded-full" onkeydown={keepActivation}
+        onclick={() => session.execute({ type: 'toggleEnlarge', clipId: tile.clipId })}>
+        {#if tile.isSpotlight}<Minimize2 size={12} />{:else}<Maximize2 size={12} />{/if}
+      </IconButton>
+      <IconButton size="xs"
+        label="Remove {k} from compare"
+        title={count > 2 ? 'Remove from compare' : 'Remove from compare (back to one video)'}
+        class="rounded-full"
+        onkeydown={keepActivation} onclick={onRemove}>
+        <X size={12} />
+      </IconButton>
+    </div>
+    {@render pill('min-w-0 flex-[1_1_112px] items-start')}
+  </div>
+{:else}
+  {@render pill(['absolute top-1 z-tile-chrome max-w-[calc(100%-64px)] transition-opacity duration-200', right ? 'right-1 items-end' : 'left-1 items-start', chromeOpacity].join(' '))}
+{/if}
