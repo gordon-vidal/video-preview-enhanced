@@ -2,7 +2,7 @@
 import { EXT_ID } from '../activation/core';
 import { WireProblemLog } from '../host-wire';
 import { systemClock } from '../platform/clock';
-import { createUnifiedSession, type UnifiedSession } from '../unified-session';
+import { createUnifiedSession } from '../unified-session';
 import { BlockFiles } from './block-files';
 import { ClipDecoders } from './clip-decoders';
 import { ClipLoader } from './clip-loader';
@@ -12,7 +12,7 @@ import { ClipWatch } from './clip-watch';
 import { defaultDecoderFactory } from './decoder-factory';
 import { FrameRequests } from './frame-requests';
 import { renderHtml } from './page-html';
-import { asViewerClip, type UnifiedViewer, type ViewerClip, type ViewerInit } from './ports';
+import type { UnifiedViewer, ViewerClip, ViewerInit, ViewerSession } from './ports';
 import { RailHost } from './rail-host';
 import { ViewerCore } from './viewer-core';
 import { ViewerPrefs } from './viewer-prefs';
@@ -35,12 +35,12 @@ interface Parts {
   readonly benchChannels: Set<{ close(): void }>;
 }
 
-function wireSession(core: ViewerCore, p: Parts, init: ViewerInit, media: ViewerInit['context']['extensionUri']): UnifiedSession {
+function wireSession(core: ViewerCore, p: Parts, init: ViewerInit, media: ViewerInit['context']['extensionUri']): ViewerSession {
   const { deps, panel, vscode } = core;
   const link = core.link;
   const v = (): UnifiedViewer => core.viewer;
   const wireProblems = new WireProblemLog(core.log);
-  return createUnifiedSession({
+  return createUnifiedSession<ViewerClip>({
     panel, initialClip: init.clip, maxVideos: deps.maxVideos ? deps.maxVideos() : undefined,
     renderHtml: (s) => renderHtml(core, media, s),
     openTarget: init.openTarget || null,
@@ -59,9 +59,9 @@ function wireSession(core: ViewerCore, p: Parts, init: ViewerInit, media: Viewer
     },
     onPickVideo: () => p.loader.pickVideos(),
     onReplacePick: (oldId) => p.loader.replacePick(oldId),
-    onReadBlock: (c, m) => p.blocks.read(asViewerClip(c), m),
-    onThumb: (c, m) => p.frames.thumb(asViewerClip(c), m),
-    onNative: (c, m) => p.decoders.route(asViewerClip(c), m),
+    onReadBlock: (c, m) => p.blocks.read(c, m),
+    onThumb: (c, m) => p.frames.thumb(c, m),
+    onNative: (c, m) => p.decoders.route(c, m),
     onTileSize: () => p.decoders.resize(),
     onCopyText: (text) => vscode.env.clipboard.writeText(text),
     onOpenSettings: () => vscode.commands.executeCommand('workbench.action.openSettings', `@ext:${EXT_ID}`),
@@ -69,25 +69,25 @@ function wireSession(core: ViewerCore, p: Parts, init: ViewerInit, media: Viewer
     onFullscreenAnswer: (answer) => deps.fullscreenAnswer?.(v(), answer),
     onPlaybackPrefs: (m) => (deps.setPlaybackPrefs ? deps.setPlaybackPrefs(m, v()) : undefined),
     onRailMessage: (m) => p.rail.onMessage(m),
-    onLoadSubs: (c) => p.subs.load(c ? asViewerClip(c) : null),
+    onLoadSubs: (c) => p.subs.load(c ? c : null),
     onSaveFrame: (m, s) => {
       const c = s.clipFor(m);
-      return c && deps.saveFrame ? deps.saveFrame(asViewerClip(c), m, v()) : undefined;
+      return c && deps.saveFrame ? deps.saveFrame(c, m, v()) : undefined;
     },
-    onCopyLink: (c, m) => p.frames.copyLink(asViewerClip(c), m),
-    onExportAb: (kind, c, m) => p.frames.exportAb(kind, c ? asViewerClip(c) : null, m),
-    onExactFrame: (c, m) => p.frames.exactFrame(asViewerClip(c), m),
-    onPos: (c, pos) => p.positions.onPos(asViewerClip(c), pos),
+    onCopyLink: (c, m) => p.frames.copyLink(c, m),
+    onExportAb: (kind, c, m) => p.frames.exportAb(kind, c ? c : null, m),
+    onExactFrame: (c, m) => p.frames.exactFrame(c, m),
+    onPos: (c, pos) => p.positions.onPos(c, pos),
     onAction: (id, m) => p.prefs.action(id, m),
     onTranscodePref: (m) => p.prefs.transcodePref(m),
-    onTranscodeResolution: (c, m) => p.prefs.transcodeResolution(c ? asViewerClip(c) : null, m),
+    onTranscodeResolution: (c, m) => p.prefs.transcodeResolution(c ? c : null, m),
     onOriginalTile: (c) => (p.decoders.kindOf(c.id) === 'stream' ? p.decoders.toBuiltIn(c.id) : undefined),
-    onQuality: (c, m) => p.prefs.quality(asViewerClip(c), m),
+    onQuality: (c, m) => p.prefs.quality(c, m),
     onRailAdopted: (m) => p.rail.adopted(m),
     onExternal: (m) => {
       if (!deps.external) return undefined;
       const c = core.session.clipFor(m);
-      return deps.external(c ? asViewerClip(c) : null, v());
+      return deps.external(c ? c : null, v());
     },
     onOpenUrl: () => (deps.openUrl ? deps.openUrl() : undefined),
     onOther: (m) => (deps.onPageMessage ? deps.onPageMessage(m, v()) : undefined),
@@ -226,7 +226,7 @@ export function createUnifiedViewer(init: ViewerInit): UnifiedViewer {
     railHandoff: (intent) => p.rail.handoff(intent),
     useFullRes: () => p.prefs.useFullRes(),
     railDir: () => p.rail.dir(),
-    post: (m) => session.post(m as Parameters<UnifiedSession['post']>[0]),
+    post: (m) => session.post(m as Parameters<ViewerSession['post']>[0]),
     queryAb: (then) => core.postAny(then ? { type: 'abQuery', then } : { type: 'abQuery' }),
     goto: (target, clipId) => session.goto(target, clipId),
     reloadClip: (clipId) => loader.reprepare(clipId, 'reload'),

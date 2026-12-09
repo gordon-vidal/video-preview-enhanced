@@ -5,7 +5,7 @@ import type { HostToPage } from '../host-wire';
 import type { HostClock } from '../platform/clock';
 import type { FullscreenViewer } from '../fullscreen-controller';
 import type { MetaCache, ProbedMeta, RailPrefs } from '../folder-rail';
-import type { OpenTarget, SavedPos, SourceKind, UnifiedClip, UnifiedSession } from '../unified-session';
+import type { OpenTarget, SavedPos, SourceKind, UnifiedClip, UnifiedRegistry, UnifiedSession } from '../unified-session';
 
 /** The parts of vscode.Uri the viewer uses. */
 export interface ViewerUri {
@@ -91,8 +91,9 @@ export interface FileClip extends ViewerClip {
   readonly uri: ViewerUri;
 }
 
-/** The session holds only the viewer's own clips. */
-export const asViewerClip = (c: UnifiedClip): ViewerClip => c as ViewerClip;
+/** A viewer's session holds only the viewer's own clips. */
+export type ViewerSession = UnifiedSession<ViewerClip>;
+export type ViewerSessions = UnifiedRegistry<ViewerClip>;
 
 export type DecoderKind = 'native' | 'stream' | 'source';
 
@@ -275,7 +276,7 @@ export type ExportReply = { readonly error?: string; readonly hidden?: boolean; 
 
 /** The viewer the extension holds: its session and panel plus the commands that act on them. */
 export interface UnifiedViewer extends FullscreenViewer {
-  readonly session: UnifiedSession;
+  readonly session: ViewerSession;
   readonly panel: PanelPort;
   addUri(uri: ViewerUri, o?: { allowDuplicate?: boolean }): Promise<boolean>;
   receive(m: unknown): Promise<unknown> | undefined;
@@ -313,7 +314,7 @@ export interface ViewerInit {
   readonly context: { readonly extensionUri: ViewerUri };
   readonly panel: PanelPort;
   readonly clip: ViewerClip;
-  readonly registry?: { add(s: UnifiedSession): () => void } | null | undefined;
+  readonly registry?: { add(s: ViewerSession): () => void } | null | undefined;
   readonly openTarget?: ViewerOpenTarget | null | undefined;
   readonly deps: ViewerDeps;
 }

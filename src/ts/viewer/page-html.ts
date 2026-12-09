@@ -3,19 +3,18 @@ import * as crypto from 'node:crypto';
 import * as folderRail from '../folder-rail';
 import { inlineAssetsFor } from '../page-assets';
 import { ENTRY_SCRIPT, unifiedAssets, type UnifiedHtmlInput } from '../unified-html';
-import { clipDescriptor, sourceKindOf, type UnifiedSession } from '../unified-session';
+import { clipDescriptor, sourceKindOf } from '../unified-session';
 import { isFileClip } from './clip-prepare';
-import { asViewerClip, type ViewerUri } from './ports';
+import type { ViewerSession, ViewerUri } from './ports';
 import type { ViewerCore } from './viewer-core';
 
-export function renderHtml(core: ViewerCore, media: ViewerUri, s: UnifiedSession): UnifiedHtmlInput {
+export function renderHtml(core: ViewerCore, media: ViewerUri, s: ViewerSession): UnifiedHtmlInput {
   const { deps, panel, vscode } = core;
   const webview = panel.webview;
   const uri = (...p: string[]): string => webview.asWebviewUri(vscode.Uri.joinPath(media, ...p)).toString();
   const build = deps.libavBuild();
   const ec = deps.engineCfg(webview);
-  const raw = s.clips[0];
-  const first = raw ? asViewerClip(raw) : undefined;
+  const first = s.clips[0];
   const folder = !!deps.rail && isFileClip(first);
   const target = s.openTarget;
   const cfg: Record<string, unknown> = {

@@ -3,7 +3,7 @@ import * as decide from '../decide';
 import { PREFS, type PrefKey } from '../settings';
 import { MAX_BYTES as MAX_SUB_BYTES } from '../sidecars';
 import type { SavedPos } from '../unified-session';
-import { asViewerClip, type UnifiedViewer, type ViewerClip, type ViewerUri } from '../viewer/ports';
+import type { UnifiedViewer, ViewerClip, ViewerUri } from '../viewer/ports';
 import { toUri } from '../vscode/api';
 import type { Core } from './core';
 import { messageOf } from './errors';
@@ -85,9 +85,8 @@ export class PageMessages {
 
   private onSpeed(m: PageMessage, viewer: UnifiedViewer): void {
     if (m.remoteStream) return;
-    const found = typeof m.clipId === 'string' ? viewer.session.clipOf(m.clipId) : viewer.session.clips[0];
-    if (!found) return;
-    const clip = asViewerClip(found);
+    const clip = typeof m.clipId === 'string' ? viewer.session.clipOf(m.clipId) : viewer.session.clips[0];
+    if (!clip) return;
     if (clip.transcode || viewer.decoderKind(clip.id) === 'stream') return;
     const nd = viewer.decoderKind(clip.id) === 'native' ? viewer.decoderOf(clip.id) as (ReturnType<UnifiedViewer['decoderOf']> & {
       readonly method?: string; hostKeepsUp?(): boolean;
