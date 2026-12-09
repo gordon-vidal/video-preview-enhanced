@@ -153,6 +153,20 @@ async function test(name, fn) { await fn(); n++; console.log(`ok - ${name}`); }
     assert.ok(!pipe.rereading);
   });
 
+  await test('drained: an end left from before a recovery or a re-read does not count', () => {
+    const { pipe } = make();
+    pipe.restoreRead('eof');
+    assert.ok(pipe.eof && pipe.drained);
+    assert.ok(pipe.reconfigure());
+    assert.ok(pipe.eof && !pipe.drained, 'eof is stale while WebCodecs is being reconfigured');
+    pipe.configured();
+    assert.equal(pipe.recovery.kind, 'software');
+    assert.ok(pipe.drained, 'the software decoder reached the end');
+    const r = make();
+    r.pipe.restoreRead('eof');
+    assert.ok(r.pipe.beginReread() !== null && !r.pipe.drained, 'a re-read is pending');
+  });
+
   await test('WebCodecs keeps failing → reconfigure to software, once; the configured reply seeks again', () => {
     const { pipe } = make();
     assert.equal(pipe.configured(), false, 'the first configured is the open, not a recovery');

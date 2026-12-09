@@ -128,6 +128,11 @@ export class DecodePipeline {
     return this.live?.read.kind === 'eof';
   }
 
+  get drained(): boolean {
+    const kind = this.live?.recovery.kind;
+    return this.eof && !this.rereading && (kind === 'none' || kind === 'software');
+  }
+
   /** A re-read for the shown presentation is pending: packets read before the rewind must not reach the decoder. */
   get rereading(): boolean {
     const r = this.live?.reread;

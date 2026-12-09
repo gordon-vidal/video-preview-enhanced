@@ -275,3 +275,12 @@ test('catch-up: reset forgets the slow episode', () => {
   c.reset();
   assert.deepEqual([c.state.autoEvery, c.state.skips, c.behind(1)], [false, [], false]);
 });
+
+test('late picture: the last picture held under sound that runs on is never late', () => {
+  const at = (clock, o = {}) => transport.pictureLate({ clock, picture: 1.97, eof: false, queued: 0, after: 0.25, ...o });
+  assert.equal(at(1.97 + 0.2), false, 'a quarter second is not late');
+  assert.equal(at(1.97 + 0.3), true, 'decoding still running: late');
+  assert.equal(at(3.5, { queued: 2 }), true, 'pictures still queued behind it: late');
+  assert.equal(at(3.5, { eof: true, queued: 2 }), true, 'end of file but pictures still queued: late');
+  assert.equal(at(3.5, { eof: true }), false, 'fully decoded and nothing queued: the picture is held, not late');
+});
