@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 'use strict';
 // Links .claude/skills to the canonical .agents/skills: a directory junction on Windows (no admin or Developer Mode
-// needed), a relative symlink elsewhere. Idempotent; run by `npm ci` (prepare) and .githooks/post-checkout.
+// needed), a relative symlink elsewhere; and sets core.hooksPath to .githooks when no hooks path is configured yet.
+// Idempotent; run by `npm ci` (prepare) and .githooks/post-checkout.
 //   node tools/link-skills.js [--quiet]
 
+const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
@@ -57,16 +59,49 @@ function linkSkills(root, { platform = process.platform } = {}) {
   return result;
 }
 
+/**
+ * Sets core.hooksPath to .githooks, never overriding a value the user already chose.
+ * @param {string} root repo or worktree root
+ * @param {{ git?: string }} [opts]
+ * @returns {'set' | 'ok' | 'kept-custom' | 'no-hooks' | 'not-git' | 'no-git'}
+ */
+function configureHooksPath(root, { git = 'git' } = {}) {
+  if (!fs.existsSync(path.join(root, '.githooks'))) return 'no-hooks';
+  /** @param {string[]} args @returns {string} */
+  const run = (args) => execFileSync(git, args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim();
+  let top;
+  try {
+    top = run(['rev-parse', '--show-toplevel']);
+  } catch (err) {
+    return err && /** @type {NodeJS.ErrnoException} */ (err).code === 'ENOENT' ? 'no-git' : 'not-git';
+  }
+  // A package unpacked inside some other repository must not configure that repository.
+  if (real(top) !== real(root)) return 'not-git';
+  let current = '';
+  try { current = run(['config', '--get', 'core.hooksPath']); } catch { /* exit 1: unset */ }
+  if (current === '.githooks' || current === './.githooks') return 'ok';
+  if (current) return 'kept-custom';
+  run(['config', '--local', 'core.hooksPath', '.githooks']);
+  return 'set';
+}
+
 if (require.main === module) {
   const quiet = process.argv.includes('--quiet');
+  const root = path.join(__dirname, '..');
   try {
-    const result = linkSkills(path.join(__dirname, '..'));
+    const result = linkSkills(root);
     if (result === 'kept-directory') console.warn('link-skills: .claude/skills is a real folder with local edits; move them to .agents/skills and delete it');
     else if (!quiet) console.log(`link-skills: .claude/skills -> .agents/skills (${result})`);
   } catch (err) {
     // Never fail an install or a checkout over a convenience link.
     console.warn(`link-skills: could not link .claude/skills: ${err && err.message}`);
   }
+  try {
+    const result = configureHooksPath(root);
+    if (result === 'set' && !quiet) console.log('link-skills: core.hooksPath -> .githooks (set)');
+  } catch (err) {
+    console.warn(`link-skills: could not set core.hooksPath: ${err && err.message}`);
+  }
 }
 
-module.exports = { linkSkills };
+module.exports = { linkSkills, configureHooksPath };
