@@ -7,6 +7,7 @@ import type {
 } from '../viewer/ports';
 import type { Vscode } from '../vscode/api';
 import { messageOf } from './errors';
+import { fireAndLog } from '../best-effort';
 
 export const fileKey = (uri: ViewerUri): string => uri.with({ query: '', fragment: '' }).toString();
 
@@ -177,7 +178,7 @@ export class ViewerRegistry {
     viewer.session.onChange((e) => {
       if (e === 'active' && viewer.session.active) {
         this.lastViewer = viewer;
-        void this.deps.fullscreen().sync(viewer);
+        fireAndLog(this.deps.fullscreen().sync(viewer), 'fullscreen sync', log);
       }
       if (e === 'clips' || e === 'capture' || e === 'active') this.updateContexts();
       // VS Code replaces a preview (italic) tab on the next Explorer single-click before routeOpen() runs: pin it.
@@ -190,7 +191,7 @@ export class ViewerRegistry {
       }
     });
     viewer.onDispose = () => {
-      void this.deps.fullscreen().viewerClosed(viewer);
+      fireAndLog(this.deps.fullscreen().viewerClosed(viewer), 'fullscreen close', log);
       this.viewers.delete(viewer);
       if (this.lastViewer === viewer) this.lastViewer = null;
       this.updateContexts();

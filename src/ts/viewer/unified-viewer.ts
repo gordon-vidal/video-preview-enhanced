@@ -16,6 +16,7 @@ import type { UnifiedViewer, ViewerClip, ViewerInit, ViewerSession } from './por
 import { RailHost } from './rail-host';
 import { ViewerCore } from './viewer-core';
 import { ViewerPrefs } from './viewer-prefs';
+import { fireAndLog } from '../best-effort';
 
 const ORIGIN = /^vscode-webview:\/\/[a-z0-9-]+$/;
 
@@ -182,7 +183,7 @@ export function createUnifiedViewer(init: ViewerInit): UnifiedViewer {
   }
   webview.onDidReceiveMessage((m) => {
     const link = core.link;
-    if (link && m) { link.sendUp(m, () => { void receive(m); }); return undefined; }
+    if (link && m) { link.sendUp(m, () => { const done = receive(m); if (done) fireAndLog(done, 'linked message', core.log); }); return undefined; }
     return receive(m);
   });
 

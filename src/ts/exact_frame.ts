@@ -2,6 +2,7 @@
 // eslint-disable-next-line no-restricted-imports -- a binary PNG on stdout with a SIGTERM-then-SIGKILL grace: ProcessRunner buffers text
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
+import { bestEffort } from './best-effort';
 import { lowerPriority } from './ffmpeg';
 
 const TIMEOUT_MS = 20000;
@@ -212,11 +213,11 @@ export class ExactFrameGrabber {
       };
       // SIGTERM first; a wedged ffmpeg (POSIX) gets SIGKILL shortly after, until it has closed.
       const kill = (): void => {
-        try { proc.kill(); } catch {}
+        bestEffort(() => proc.kill());
         if (closed || grace) return;
         grace = new AbortController();
         delay(this.killGraceMs, undefined, { signal: grace.signal, ref: false }).then(() => {
-          if (!closed) { try { proc.kill('SIGKILL'); } catch {} }
+          if (!closed) bestEffort(() => proc.kill('SIGKILL'));
         }, () => {});
       };
       const me: Run = { abort: () => { kill(); done({ cancelled: true }); } };

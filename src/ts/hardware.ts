@@ -144,8 +144,7 @@ async function windowsGpusFromPowerShell(run: Run): Promise<Found> {
 }
 
 async function windowsGpus(run: Run): Promise<Found> {
-  let reg: Found = { gpus: [], answered: false };
-  try { reg = await windowsGpusFromRegistry(run); } catch {}
+  const reg = await windowsGpusFromRegistry(run).catch((): Found => ({ gpus: [], answered: false }));
   if (reg.gpus.length) return reg;
   try {
     const ps = await windowsGpusFromPowerShell(run);
@@ -170,7 +169,9 @@ function sysfsGpus(fsi: HardwareFs): Gpu[] | null {
       if (!/^0x03/i.test(fsi.readFileSync(`${SYS_PCI}/${d}/class`, 'utf8').trim())) continue;
       const vendor = PCI_VENDORS[fsi.readFileSync(`${SYS_PCI}/${d}/vendor`, 'utf8').trim().replace(/^0x/i, '').toLowerCase()];
       if (vendor) gpus.push({ vendor, name: `${VENDOR_NAMES[vendor]} GPU (PCI ${d})`, driver: '' });
-    } catch {}
+    } catch {
+      continue;
+    }
   }
   return gpus;
 }
@@ -255,7 +256,9 @@ export async function detect(io: DetectIo = {}): Promise<HardwareInfo> {
       answered = found.answered;
       hw.gpus.push(...found.gpus);
     }
-  } catch {}
+  } catch {
+    answered = false;
+  }
   hw.status = answered ? 'detected' : 'unknown';
   const nv = hw.gpus.find((g) => g.vendor === 'nvidia');
   if (nv && !hw.nvidiaDriver && /^\d+\.\d+$/.test(nv.driver)) hw.nvidiaDriver = nv.driver;

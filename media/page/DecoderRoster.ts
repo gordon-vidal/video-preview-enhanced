@@ -10,6 +10,7 @@ import type { TileBudgets } from './TileBudgets';
 import type {
   ClipSpec, CreatePlayer, PageDecoder, PagePort, PageProbes, Playback, PlayerHooks, WorkspaceState,
 } from './types';
+import { bestEffort } from '../session/release';
 import { isRec } from '../wire/schema';
 
 const messageOf = (err: unknown): unknown => (isRec(err) && err['message']) || err;
@@ -89,7 +90,7 @@ export class DecoderRoster {
     deps.budgets.forget(id);
     deps.exact.invalidate(id);
     deps.subtitles.forgetCues(id);
-    if (p && typeof p.dispose === 'function') { try { p.dispose(); } catch {} }
+    if (p) bestEffort(() => p.dispose?.());
     try { p?.engineHost?.dispose(); } catch (err) { scope.log(`engine host ${id}: ${messageOf(err)}`); }
   }
 

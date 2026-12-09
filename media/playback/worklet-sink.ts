@@ -5,6 +5,7 @@ import {
   type WorkletNodeLike,
 } from './audio-sink';
 import { PCM_SINK_NAME, pcmSinkSource, type PcmSinkMessage, type PcmSinkReply } from './pcm-sink.worklet';
+import { bestEffort } from './best-effort';
 import type { PcmBuffer } from './pcm-queue';
 
 /** The page globals that load a worklet from text (injected: Node tests bring their own). */
@@ -31,8 +32,8 @@ export function loadPcmSink(context: AudioContextLike, g: WorkletGlobals | null)
   } catch {
     return Promise.resolve(false);
   }
-  const done = worklet.addModule(url).then(() => true, () => false);
-  void done.then(() => { try { g.URL.revokeObjectURL(url); } catch { } });
+  const done = worklet.addModule(url).then(() => true, () => false)
+    .finally(() => bestEffort(() => g.URL.revokeObjectURL(url)));
   loaded.set(context, done);
   return done;
 }
@@ -100,7 +101,7 @@ export class WorkletSink implements AudioSink {
       : new Promise<ResetAck>((resolve) => { this.acks.set(seq, resolve); });
     // Only a running context renders a fade (and so ever answers after it).
     this.post({ type: 'reset', epoch: this.epoch, seq, fade: this.lease.context.state === 'running' ? fade : 0 });
-    for (const cb of ended) { try { cb(); } catch { } }
+    for (const cb of ended) bestEffort(cb);
     return ack;
   }
 
@@ -108,9 +109,9 @@ export class WorkletSink implements AudioSink {
     if (this.released) return;
     this.released = true;
     this.offState();
-    try { this.node.port.postMessage({ type: 'dispose' } satisfies PcmSinkMessage); } catch { }
+    bestEffort(() => this.node.port.postMessage({ type: 'dispose' } satisfies PcmSinkMessage));
     this.node.port.onmessage = null;
-    try { this.node.disconnect(); } catch { }
+    bestEffort(() => this.node.disconnect());
     this.ended.clear();
     // Nothing will answer any more: a reset waiting for its ack settles now.
     const frame = this.frameNow();
@@ -124,7 +125,7 @@ export class WorkletSink implements AudioSink {
 
   private post(m: PcmSinkMessage, transfer?: unknown[]): void {
     if (this.released) return;
-    try { this.node.port.postMessage(m, transfer); } catch { }
+    bestEffort(() => this.node.port.postMessage(m, transfer));
   }
 
   private receive(m: PcmSinkReply): void {

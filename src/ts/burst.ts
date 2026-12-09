@@ -1,5 +1,9 @@
+import { fireAndLog } from './best-effort';
+
 // One gesture's opens arrive within a few ms (measured: 5-8 videos, under 15 ms); a longer window only delays compare.
 export const BURST_WINDOW_MS = 120;
+
+const ignoreLine = (): void => undefined;
 
 export interface BurstPanel {
   readonly viewColumn?: number;
@@ -32,6 +36,7 @@ export interface BurstOptions<U, P extends BurstPanel, T extends BurstTab> {
   readonly onBurst: (burst: Burst<U, P, T>) => Promise<boolean> | boolean | void;
   readonly setTimer?: (callback: () => void, delay: number) => TimerHandle;
   readonly clearTimer?: (handle: TimerHandle) => void;
+  readonly log?: (line: string) => void;
 }
 
 export interface BurstSource<P, T> {
@@ -54,7 +59,7 @@ function burstColumn({ tabs, panels }: { readonly tabs?: readonly (BurstTab | un
 export function createBurst<U = unknown, P extends BurstPanel = BurstPanel, T extends BurstTab = BurstTab>(
   options: BurstOptions<U, P, T>,
 ): BurstCollector<U, P, T> {
-  const { windowMs = BURST_WINDOW_MS, max, onBurst, setTimer = setTimeout, clearTimer = clearTimeout } = options;
+  const { windowMs = BURST_WINDOW_MS, max, onBurst, setTimer = setTimeout, clearTimer = clearTimeout, log = ignoreLine } = options;
   type Entry = BurstEntry<U, P, T>;
   let pending = new Map<string, Entry>();
   const closing = new Map<string, Entry>();
@@ -98,7 +103,7 @@ export function createBurst<U = unknown, P extends BurstPanel = BurstPanel, T ex
         e = { key, uri, panels: [], tabs: [], resume: [], changed };
         pending.set(key, e);
         if (timer !== null) clearTimer(timer);
-        timer = setTimer(() => { void fire(); }, windowMs);
+        timer = setTimer(() => fireAndLog(fire(), 'open together', log), windowMs);
       }
       if (e.changed !== changed) {
         // Opening the same URI in another group must leave the reused tab in its own group.

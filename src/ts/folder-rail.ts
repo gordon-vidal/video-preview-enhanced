@@ -3,6 +3,7 @@ import * as nodePath from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { HostToPage } from '../../media/wire/hostToPage';
 import { VIDEO_EXT } from './open-video';
+import { fireAndLog } from './best-effort';
 
 export type EntryKind = 'up' | 'dir' | 'video' | 'file';
 export type RailOnEnd = 'off' | 'next' | 'loop';
@@ -500,7 +501,7 @@ export function createFolderRail(deps: FolderRailDeps): FolderRail {
       if (!id) break;
       statWant.delete(id);
       statBusy++;
-      void runStat(id, work, abort.signal).finally(() => { statBusy--; pump(); });
+      fireAndLog(runStat(id, work, abort.signal).finally(() => { statBusy--; pump(); }), 'folder rail stat', log);
     }
     if (!probe) return;
     while (probeBusy < PROBE_POOL) {
@@ -510,7 +511,7 @@ export function createFolderRail(deps: FolderRailDeps): FolderRail {
       if (!id) break;
       probeWant.delete(id);
       probeBusy++;
-      void runProbe(id, work, abort.signal).finally(() => { probeBusy--; pump(); });
+      fireAndLog(runProbe(id, work, abort.signal).finally(() => { probeBusy--; pump(); }), 'folder rail probe', log);
     }
   }
 

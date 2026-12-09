@@ -1,4 +1,5 @@
 import type { ClipId } from '../session/contracts';
+import { fireAndLog } from '../session/release';
 import { CaptureTicket } from './CaptureTicket';
 
 export const SCOPE_MODES = ['waveform', 'parade', 'vector', 'histogram'] as const;
@@ -55,6 +56,7 @@ export interface InspectionToolsOptions {
   readonly isSingle: () => boolean;
   /** After a tool turned on or off, whichever key, menu or row did it. */
   readonly onChange?: () => void;
+  readonly log?: (line: string) => void;
 }
 
 export interface StatsSink {
@@ -162,6 +164,10 @@ export class InspectionTools {
     this.o.onChange?.();
   }
 
+  private fire(work: Promise<void>, what: string): void {
+    fireAndLog(work, what, (line) => this.o.log?.(line));
+  }
+
   toggleXray(on?: boolean): Promise<void> {
     const want = on === undefined ? !this.xrayOn : !!on;
     if (want && !this.o.engine.packetIndex) {
@@ -228,7 +234,7 @@ export class InspectionTools {
   handleEscape(): boolean {
     if (this.inspector >= 0) { this.setInspector(-1); this.o.toast('Pixel inspector off'); return true; }
     if (this.scope >= 0) { this.setScope(-1); this.o.toast('Scopes off'); return true; }
-    if (this.xrayOn) { void this.toggleXray(false); return true; }
+    if (this.xrayOn) { this.fire(this.toggleXray(false), 'X-ray off'); return true; }
     return false;
   }
 
@@ -242,13 +248,13 @@ export class InspectionTools {
       case 'w': case 'W': if (e.shiftKey) return false; this.cycleScopes(); return true;
       case 'x': if (e.shiftKey || !this.o.isSingle()) return false; this.cycleInspector(); return true;
       case 'X':
-        if (e.shiftKey) { void this.toggleXray(); return true; }
+        if (e.shiftKey) { this.fire(this.toggleXray(), 'X-ray'); return true; }
         if (!this.o.isSingle()) return false;
         this.cycleInspector();
         return true;
       case 'I': if (!e.shiftKey) return false; this.toggleStats(); return true;
-      case '{': void this.stepKey(-1); return true;
-      case '}': void this.stepKey(1); return true;
+      case '{': this.fire(this.stepKey(-1), 'keyframe step'); return true;
+      case '}': this.fire(this.stepKey(1), 'keyframe step'); return true;
       case 'PageUp': this.stepChapter(-1); return true;
       case 'PageDown': this.stepChapter(1); return true;
       default: return false;
@@ -256,7 +262,7 @@ export class InspectionTools {
   }
 
   refresh(o: { readonly clipChanged?: boolean } = {}): void {
-    if (o.clipChanged) { this.dropPackets(); if (this.xrayOn) void this.toggleXray(true); }
+    if (o.clipChanged) { this.dropPackets(); if (this.xrayOn) this.fire(this.toggleXray(true), 'X-ray refresh'); }
     this.drawStats();
     if (this.scope >= 0) this.setScope(this.scope);
   }

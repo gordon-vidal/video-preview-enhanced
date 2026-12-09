@@ -10,6 +10,7 @@ import { setPanelIcon, tabGroupsOf } from '../vscode/api';
 import type { Core } from './core';
 import { messageOf, stackOf } from './errors';
 import type { ViewerRegistry } from './viewer-registry';
+import { bestEffort } from '../best-effort';
 
 export const COMPARE_VIEW_TYPE = 'videoPreviewEnhanced.compare';
 export const FS_SCHEMES: ReadonlySet<string> = new Set(['file', 'vscode-remote']);
@@ -42,7 +43,7 @@ export class BurstCapture {
 
   constructor(private readonly core: Core, private readonly deps: BurstCaptureDeps) {
     const windowMs = core.switches.burstMs() || BURST_WINDOW_MS;
-    this.burst = createBurst<ViewerUri, PanelPort, vs.Tab>({ windowMs, max: deps.maxVideos, onBurst: (b) => this.openBurst(b) });
+    this.burst = createBurst<ViewerUri, PanelPort, vs.Tab>({ windowMs, max: deps.maxVideos, onBurst: (b) => this.openBurst(b), log: core.log });
   }
 
   private openTogether(): boolean {
@@ -72,7 +73,7 @@ export class BurstCapture {
 
   private closeTab(tab: vs.Tab): void {
     const groups = tabGroupsOf(this.core.vscode);
-    try { Promise.resolve(groups?.close(tab)).catch(() => {}); } catch {}
+    bestEffort(() => groups?.close(tab));
   }
 
   private async captureOpened(uri: vs.Uri, tab: vs.Tab, target: UnifiedSession): Promise<void> {
@@ -191,7 +192,7 @@ export class BurstCapture {
       viewer = await viewers.show(panel, first, null, rest);
     }
     if (!viewer) return false;
-    for (const p of currentPanels()) if (p !== viewer.panel) { try { p.dispose?.(); } catch {} }
+    for (const p of currentPanels()) if (p !== viewer.panel) bestEffort(() => p.dispose?.());
     this.closeBurstTabs(viewer, items, viewColumn);
     log(`${viewer.session.clips.length} videos opened together -> one compare${extra.length ? `, ${extra.length} more stay as tabs` : ''}`);
     if (extra.length) void vscode.window.showWarningMessage(`Video Preview: compare shows up to ${this.deps.maxVideos()} videos; the other ${extra.length} stay open as they are.`);

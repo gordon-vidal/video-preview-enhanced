@@ -32,6 +32,7 @@ import { SetupGuide } from './setup-guide';
 import { ToolsLookup } from './tools';
 import { createViewerDeps } from './viewer-deps';
 import { ViewerRegistry } from './viewer-registry';
+import { fireAndLog } from '../best-effort';
 
 export interface ActivationInput {
   readonly vscode: Vscode;
@@ -133,8 +134,8 @@ export function activateExtension({ vscode, context, modules, env }: ActivationI
     { dispose: () => { viewers.disposeAll(); frameserver.stop(); } },
     out,
   );
-  void core.associations.autoDefault();
-  void core.associations.fileIcons();
+  fireAndLog(core.associations.autoDefault(), 'default editor', core.log);
+  fireAndLog(core.associations.fileIcons(), 'file icons', core.log);
 
   const viewerDeps: ViewerDeps = createViewerDeps(core, {
     viewers, tools, machine, notices, setup, decoders, engine, pages, exports, compare, open, fullscreen, linkSim: () => linkSim.sim,

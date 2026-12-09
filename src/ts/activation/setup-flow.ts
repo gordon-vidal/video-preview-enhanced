@@ -12,6 +12,7 @@ import type { MachineState } from './machine';
 import type { Notices } from './notices';
 import { toolsName, type ToolsLookup } from './tools';
 import type { ViewerRegistry } from './viewer-registry';
+import { fireAndLog } from '../best-effort';
 
 export interface SetupOptions {
   readonly driverNotice?: NvencDriverFacts;
@@ -96,7 +97,7 @@ export class SetupFlow {
     });
     const pick = await vscode.window.showQuickPick(list.items, { title: list.title, placeHolder: list.placeHolder, matchOnDetail: true, ignoreFocusOut: true });
     if (!pick || pick.id === 'keep' || pick.id === 'none') return;
-    if (pick.id === 'retest') { void machine.retestFfmpeg(); return; }
+    if (pick.id === 'retest') { fireAndLog(machine.retestFfmpeg(), 'ffmpeg retest', log); return; }
     try {
       if (pick.id === 'build') {
         if (!build || !(await this.confirmDownload(build)) || !(await this.downloadManaged(build, hold))) return;

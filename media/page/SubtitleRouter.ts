@@ -52,7 +52,7 @@ export class SubtitleRouter {
     const s = this.session();
     if (this.scope.disposed || !s || !s.onEmbeddedCue(id, c) || this.renderQueued) return;
     this.renderQueued = true;
-    void Promise.resolve().then(() => { this.renderQueued = false; this.render(); });
+    queueMicrotask(() => { this.renderQueued = false; this.render(); });
   }
 
   private session(): SubtitleParts | null {

@@ -146,7 +146,9 @@ export class DecoderChoice {
         const st = await fs.promises.stat(c.fsPath);
         await state.update(decide.FAILED_KEY, decide.addFailed(state.get<decide.FailedList>(decide.FAILED_KEY), c.fsPath, st, String(error || '')));
         return;
-      } catch {}
+      } catch (e) {
+        log(`[${c.label}] could not remember the failed file: ${messageOrValue(e)}`);
+      }
     }
     this.deps.tools.refresh();
   }

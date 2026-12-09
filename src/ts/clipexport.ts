@@ -110,7 +110,8 @@ export async function publish(from: string, to: string, signal: AbortSignal): Pr
 async function reserveAndRename(from: string, to: string, signal: AbortSignal): Promise<void> {
   await (await fs.open(to, 'wx')).close();
   const dropPlaceholder = async (): Promise<void> => {
-    try { if ((await fs.stat(to)).size === 0) await fs.unlink(to); } catch {}
+    const st = await fs.stat(to).catch(() => null);
+    if (st?.size === 0) await fs.unlink(to).catch(() => undefined);
   };
   if (signal.aborted) {
     await dropPlaceholder();

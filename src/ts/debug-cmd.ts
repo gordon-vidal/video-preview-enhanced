@@ -2,6 +2,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { messageOf } from './activation/errors';
 import type { Disposable } from './disposable';
+import { fireAndLog } from './best-effort';
 
 // Opening files and closing editors only: never commands that change settings or install things.
 export const DEBUG_COMMANDS: ReadonlySet<string> = new Set([
@@ -421,7 +422,7 @@ export function createDebugCommands(deps: DebugCommandDeps): DebugCommands {
             log(`debug keybindings failed: ${messageOf(e)}`);
           }
         };
-        void report();
+        fireAndLog(report(), 'debug keybindings', log);
         return;
       }
       if (c.action === 'tabs') {

@@ -48,8 +48,10 @@ function chocolateyTarget(dir: string, name: string): string | null {
       const f = path.join(d, 'bin', name);
       if (isFileSync(f)) return path.normalize(f);
     }
-  } catch {}
-  return null;
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 // Scoop/Chocolatey shims drop extra stdio descriptors (pipe:3 audio, pipe:4 timestamps): "Bad file descriptor".

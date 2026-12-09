@@ -251,7 +251,7 @@ export class SveltePageView implements PageViewApi {
       signal: d.signal, activeClip: () => this.tab().tiles[0] ?? null, time: () => this.tab().frame / this.bridge.fps(),
       toast: (t) => this.toast(t), seek: (sec) => this.seek(Math.round(sec * this.bridge.fps())),
       copyText: (text) => platform.files.copyText(text), beforeInspect: (tool) => this.exactTool(tool),
-      isSingle: () => this.tab().tiles.length === 1,
+      isSingle: () => this.tab().tiles.length === 1, log: (line) => this.post({ type: 'log', msg: line }),
       onChange: () => { if (this.ports && !this.disposed) { this.ports.tools.refresh(); this.ports.inspection.refresh(); } },
     });
 
@@ -386,8 +386,8 @@ export class SveltePageView implements PageViewApi {
     if (this.disposed) return;
     this.disposed = true;
     // The waiting save first: the page's owner disposes its platform after this view.
-    try { this.d.platform.state.saveNow(this.snapshotState()); } catch {}
     const errors: unknown[] = [];
+    try { this.d.platform.state.saveNow(this.snapshotState()); } catch (e) { errors.push(e); }
     try { this.ports?.dispose(); } catch (e) { errors.push(e); }
     for (const c of this.cleanups.splice(0).reverse()) { try { c(); } catch (e) { errors.push(e); } }
     if (errors.length) throw errors[0];
@@ -764,12 +764,12 @@ export class SveltePageView implements PageViewApi {
     copyTime: (): void => { this.frames.copyTimestamp(); },
     copyLink: (): void => { this.frames.copyLink(); },
     copyFrame: (): void => {
-      if (typeof this.d.engine.snapshot === 'function' && this.tab().tiles.length === 1) { void this.frames.copyFrame(); return; }
+      if (typeof this.d.engine.snapshot === 'function' && this.tab().tiles.length === 1) { this.frames.copyFrame().catch((e: unknown) => this.post({ type: 'log', msg: `copy frame: ${String(e)}` })); return; }
       this.d.platform.files.copyShownFrame();
       this.toast(this.tab().tiles.length > 1 ? 'View copied' : 'Frame copied');
     },
     saveFrame: (): void => {
-      if (typeof this.d.engine.snapshot === 'function' && this.tab().tiles.length === 1) void this.frames.saveFrame();
+      if (typeof this.d.engine.snapshot === 'function' && this.tab().tiles.length === 1) this.frames.saveFrame().catch((e: unknown) => this.post({ type: 'log', msg: `save frame: ${String(e)}` }));
       else this.d.platform.files.saveShownFrame();
     },
     copyTileTime: (id: string): void => {
@@ -913,7 +913,7 @@ export class SveltePageView implements PageViewApi {
         try {
           const arr: unknown = JSON.parse(dt.getData('resourceurls') || '[]');
           if (Array.isArray(arr)) for (const u of arr) if (typeof u === 'string' && u && !out.includes(u)) out.push(u);
-        } catch {}
+        } catch { return; }
       }
       if (!out.length) return;
       e.preventDefault();

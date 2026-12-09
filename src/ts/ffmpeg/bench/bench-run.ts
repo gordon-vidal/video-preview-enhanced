@@ -1,5 +1,6 @@
 import type { Readable } from 'node:stream';
 import { nodeMediaProcessHost, type MediaProcess, type MediaProcessHost } from '../../platform/process/media-process-host';
+import { bestEffort } from '../../best-effort';
 import { FRAME_BYTES, decodedPerInput, segmentOf, segmentSpeed, type BenchItem } from './bench-args';
 
 const SEGMENT_LIMIT_MS = 2500;
@@ -38,7 +39,7 @@ export function ffSpawn(ffmpeg: string, args: readonly string[], options: SpawnO
   let killed = false;
   const kill = (): void => {
     killed = true;
-    try { p?.kill(); } catch {}
+    bestEffort(() => p?.kill());
   };
   const done = new Promise<SpawnResult>((resolve) => {
     try {

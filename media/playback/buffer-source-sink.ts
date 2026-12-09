@@ -1,6 +1,7 @@
 'use strict';
 
 import { renderAheadOf, type AudioBufferLike, type AudioLease, type AudioSink, type FadeRamp, type ResetAck, type SinkVoice } from './audio-sink';
+import { bestEffort } from './best-effort';
 import type { PcmBuffer } from './pcm-queue';
 
 const isAudioBuffer = (buf: PcmBuffer): buf is AudioBufferLike => typeof (buf as Partial<AudioBufferLike>).copyToChannel === 'function';
@@ -58,7 +59,7 @@ export class BufferSourceSink implements AudioSink {
       },
     };
     source.onended = () => {
-      try { fader.disconnect(); } catch { }
+      bestEffort(() => fader.disconnect());
       this.live.delete(voice);
       ended();
     };
@@ -67,15 +68,19 @@ export class BufferSourceSink implements AudioSink {
   }
 
   reset(): Promise<ResetAck> {
-    for (const voice of this.live) { try { voice.stop(); } catch { } }
-    this.live.clear();
+    this.stopAll();
     return Promise.resolve({ frame: Math.round(this.lease.context.currentTime * this.lease.context.sampleRate) });
   }
 
   release(): void {
     if (this.released) return;
     this.released = true;
-    void this.reset();
+    this.stopAll();
+  }
+
+  private stopAll(): void {
+    for (const voice of this.live) bestEffort(() => voice.stop());
+    this.live.clear();
   }
 
   private audioBuffer(buf: PcmBuffer): AudioBufferLike {

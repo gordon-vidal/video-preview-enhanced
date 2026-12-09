@@ -1,3 +1,4 @@
+import { bestEffort } from '../session/release';
 import { clipsOf, descriptorOf } from './clipSpecs';
 import type { ClipSpec, PageAdapter, PageConfig } from './types';
 
@@ -50,7 +51,7 @@ export class ClipCatalog {
     this.specs.delete(id);
     this.openWith.delete(id);
     this.streams.delete(id);
-    try { this.current.unregisterClip?.(id); } catch {}
+    bestEffort(() => this.current.unregisterClip?.(id));
   }
 
   update(id: string, spec: ClipSpec): void {

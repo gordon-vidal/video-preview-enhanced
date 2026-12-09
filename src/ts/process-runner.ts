@@ -52,13 +52,15 @@ export class PosixTreeKiller implements TreeKiller {
   }
 
   private send(child: ChildProcess, signal: NodeJS.Signals): void {
-    if (child.pid !== undefined) {
-      try {
-        this.sendSignal(-child.pid, signal);
-        return;
-      } catch {}
+    if (child.pid === undefined) {
+      child.kill(signal);
+      return;
     }
-    child.kill(signal);
+    try {
+      this.sendSignal(-child.pid, signal);
+    } catch {
+      child.kill(signal);
+    }
   }
 }
 

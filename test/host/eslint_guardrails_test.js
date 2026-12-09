@@ -53,6 +53,12 @@ async function main() {
   assert.deepStrictEqual(await ruleIds(`export function f(ac: AbortController) { ac.signal.addEventListener('abort', () => {}); }`), [], '.signal receiver is exempt');
   assert.ok((await ruleIds(`export function f() { document.addEventListener('abort', () => {}); }`)).includes('vpe/no-unscoped-lifecycle'), "document 'abort' listener is not exempt");
 
+  const voided = await ruleIds(`async function work() { return 1; } export function f() { void work(); }`);
+  assert.ok(voided.includes('@typescript-eslint/no-floating-promises'), '`void promise` must error: fire-and-forget goes through fireAndLog');
+  assert.ok((await ruleIds(`export function f(g: () => void) { try { g(); } catch {} }`)).includes('no-empty'), 'an empty catch must error: teardown goes through bestEffort');
+  assert.ok((await ruleIds(`export function f(g: () => void) { try { g(); } catch (e) {} }`)).includes('no-empty'), 'an empty catch with a binding must error');
+  assert.deepStrictEqual(await ruleIds(`export function f(g: () => void): boolean { try { g(); return true; } catch { return false; } }`), [], 'a catch that decides is allowed');
+
   const hostIds = async (code) => (await lintSnippet(code, path.join('src', 'ts', 'machine-id.ts'))).map((m) => m.ruleId);
   assert.ok((await hostIds(`export function f() { console.log('x'); }`)).includes('no-console'), 'console.* in host code must error');
   assert.ok((await hostIds(`import { readFileSync } from 'fs'; export const x = readFileSync;`)).includes('no-restricted-imports'), "bare 'fs' import must error");

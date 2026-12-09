@@ -36,7 +36,7 @@ export class TabReadings {
   shownSeconds(id: string, frame: number | undefined): number {
     const p = this.scope.players.get(id);
     let t = NaN;
-    try { t = p && typeof p.currentTime === 'function' ? Number(p.currentTime()) : NaN; } catch {}
+    try { t = p && typeof p.currentTime === 'function' ? Number(p.currentTime()) : NaN; } catch { t = NaN; }
     if (Number.isFinite(t)) return t;
     const c = this.deps.engine.getClip(id);
     const f = frame !== undefined ? frame : p && typeof p.currentFrame === 'function' ? Number(p.currentFrame()) : 0;

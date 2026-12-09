@@ -1,3 +1,4 @@
+import { bestEffort } from '../session/release';
 import type { ExactRequester, PageConfig, PageDecoder } from './types';
 import type { WidgetLookup } from './WidgetLookup';
 
@@ -66,7 +67,7 @@ export class ExactFrames {
     const ex = this.requesters.get(id);
     if (!ex) return;
     this.requesters.delete(id);
-    try { ex.invalidate(); } catch {}
+    bestEffort(() => ex.invalidate());
   }
 
   // Two paused tiles, or a decoder restarted under the same id, can share gen, frame and shown count.

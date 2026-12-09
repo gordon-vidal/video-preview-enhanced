@@ -10,6 +10,7 @@ import type { Core } from './core';
 import { messageOf, stackOf } from './errors';
 import type { Tools } from './tools';
 import type { ViewerRegistry } from './viewer-registry';
+import { fireAndLog } from '../best-effort';
 
 export interface KnownGpus {
   readonly os: string;
@@ -80,7 +81,7 @@ export class MachineState {
 
   previewGpu(): (KnownGpus & { readonly vaapi: boolean }) | null {
     if (!this.core.config().gpuDecoding) return null;
-    if (!this.known) { void this.machine(); return null; }
+    if (!this.known) { fireAndLog(this.machine(), 'hardware probe', this.core.log); return null; }
     if (this.vaapiNode === null) this.vaapiNode = process.platform === 'linux' && fs.existsSync('/dev/dri/renderD128');
     return { ...this.known, vaapi: this.vaapiNode };
   }
