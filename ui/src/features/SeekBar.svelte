@@ -31,6 +31,11 @@
   let { session, clock, label = 'Seek', preview, leavePreview, chapters = [] }: Props = $props();
 
   const PAGE_SECONDS = 10;
+  const THUMB_W = 228;
+  const THUMB_H = 128;
+  const THUMB_MIN_W = 64;
+  const CARD_PAD_X = 12;
+  const LIFT_AND_LABELS_Y = 72;
   const keepSeekKeys = keepKeysLocal([...ARROW_KEYS, ...EDGE_KEYS, ...PAGE_KEYS, ' ', 'Enter']);
 
   const now = $derived(fromSignal(clock));
@@ -40,7 +45,7 @@
   let previewEl = $state<HTMLElement>();
   let pointerId = $state<number | null>(null);
   let dragTime = $state<number | null>(null);
-  let hover = $state<{ seconds: number; ratio: number; width: number } | null>(null);
+  let hover = $state<{ seconds: number; ratio: number; width: number; room: number } | null>(null);
   let pinDrag = $state.raw<PinDrag | null>(null);
   let menuOpen = $state(false);
   let seekMenu = $state<{ seconds: number; frame: number } | null>(null);
@@ -82,6 +87,12 @@
     for (let i = 0; i < chapters.length; i++) if (chapters[i]!.start <= hover.seconds + 1e-3) at = i;
     return at === null ? null : chapters[at]!.title || `Chapter ${at + 1}`;
   });
+  const thumbW = $derived.by(() => {
+    if (!hover) return THUMB_W;
+    const fit = Math.min(THUMB_W, hover.width - CARD_PAD_X, ((hover.room - LIFT_AND_LABELS_Y) * THUMB_W) / THUMB_H);
+    return Math.round(clamp(fit, THUMB_MIN_W, THUMB_W));
+  });
+  const thumbH = $derived(Math.round((thumbW * THUMB_H) / THUMB_W));
   let previewWidth = $state(0);
   $effect(() => {
     const el = previewEl;
@@ -121,7 +132,7 @@
     const box = track.getBoundingClientRect();
     if (!box.width) { hover = null; return; }
     const ratio = clamp((clientX - box.left) / box.width, 0, 1);
-    hover = { seconds: ratio * duration, ratio, width: box.width };
+    hover = { seconds: ratio * duration, ratio, width: box.width, room: box.top };
   }
 
   function scrub(event: PointerEvent): void {
@@ -285,23 +296,22 @@
         {#if !scrubbing}
           <div
             data-seek-thumb-card
-            class="relative flex h-[64px] w-[114px] items-end justify-between overflow-hidden rounded-[4px] border border-bd-subtle bg-bg px-1.5 py-1"
+            style:width="{thumbW}px"
+            style:height="{thumbH}px"
+            class="relative flex items-center justify-center overflow-hidden rounded-[4px] border border-bd-subtle bg-bg"
           >
             {#if preview}
-              <canvas data-seek-thumbnail width="228" height="128" class="absolute inset-0 block size-full! object-contain" {@attach paintThumb} {@attach leaveThumb}></canvas>
+              <canvas data-seek-thumbnail width={THUMB_W * 2} height={THUMB_H * 2} class="absolute inset-0 block size-full! object-contain" {@attach paintThumb} {@attach leaveThumb}></canvas>
             {:else}
               <span class="font-mono text-[9px] text-dim">preview</span>
             {/if}
-            {#if hoverFrame !== null}
-              <span class="relative ml-auto rounded-[3px] bg-bg px-0.5 font-mono text-[9px] text-fg tabular-nums opacity-85">#{hoverFrame}</span>
-            {/if}
           </div>
         {/if}
-        <span class="px-1 font-mono text-[11px] whitespace-nowrap text-fg tabular-nums">
+        <span data-seek-preview-label class="px-1 font-mono text-[11px] whitespace-nowrap text-fg tabular-nums">
           {formatClock(hover.seconds)}{hoverFrame !== null ? ` · f${hoverFrame}` : ''}
         </span>
         {#if hoverChapter}
-          <span data-seek-chapter class="max-w-[220px] truncate px-1 font-sans text-[11px] text-dim">{hoverChapter}</span>
+          <span data-seek-chapter style:max-width="{thumbW}px" class="truncate px-1 font-sans text-[11px] text-dim">{hoverChapter}</span>
         {/if}
       </div>
     {/if}

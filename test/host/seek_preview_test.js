@@ -499,7 +499,7 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
     const probed = { duration: 20, video: { index: 0, codec: 'hevc', width: 1920, height: 1080, fps: 30, startTime: 0 }, audio: null };
     const mkStream = (file, tools) => new EncodedStream({ tools, file, post: () => {}, log: () => {}, remote: false, encoder: 'h264_nvenc', cpuEncoder: null, probed });
     const bad = mkStream('x.mkv', {});
-    assert.strictEqual(th.nativeThumb(bad, { t: 1, w: 200, h: 90 }, () => {}), null, 'box over 160: refused');
+    assert.strictEqual(th.nativeThumb(bad, { t: 1, w: 400, h: 180 }, () => {}), null, 'box over 320: refused');
     assert.strictEqual(th.nativeThumb(mkStream('', {}), { t: 1, w: 160, h: 90 }, () => {}), null, 'no file: refused');
     bad.dispose();
     // Cancellation: the child is killed and the answer is null, as for native ffmpeg.

@@ -289,6 +289,58 @@ describe('SeekBar buffered bar and preview', () => {
   });
 });
 
+describe('SeekBar hover preview size and label', () => {
+  beforeEach(async () => { await page.viewport(1000, 700); });
+  afterEach(async () => { await page.viewport(1024, 768); });
+
+  async function hoverAt(props: { width?: number; above?: number }, fraction = 0.5) {
+    const session = fakeSession();
+    const clock = signal(clockAt(2.5));
+    const preview = (canvas: HTMLCanvasElement): boolean => canvas.getContext('2d') !== null;
+    const screen = await render(SeekBarHarness, { session, clock, preview, ...props });
+    const seek = screen.getByRole('slider', { name: 'Seek' }).element() as HTMLElement;
+    const box = seek.getBoundingClientRect();
+    seek.dispatchEvent(new PointerEvent('pointermove', {
+      clientX: box.left + box.width * fraction, clientY: box.top + 8, pointerId: 1, pointerType: 'mouse', isPrimary: true, bubbles: true,
+    }));
+    await tick();
+    await tick();
+    const q = (sel: string) => screen.container.querySelector<HTMLElement>(sel)!;
+    return { track: box, card: q('[data-seek-thumb-card]'), preview: q('[data-seek-preview]'), label: q('[data-seek-preview-label]') };
+  }
+
+  it('names the hovered frame once, beside the time, and never over the picture', async () => {
+    const { card, preview, label } = await hoverAt({ above: 300 });
+    expect(label.textContent?.trim()).toBe('0:05.00 · f120');
+    expect(card.textContent?.trim(), 'nothing drawn over the thumbnail').toBe('');
+    expect(preview.textContent?.match(/120/g), 'the frame number appears once').toHaveLength(1);
+  });
+
+  it('shows a 228 x 128 picture (twice the old 114 x 64) when the pane has room', async () => {
+    const { card } = await hoverAt({ width: 600, above: 300 });
+    const canvas = card.querySelector('canvas')!;
+    const r = canvas.getBoundingClientRect();
+    expect([r.width, r.height]).toEqual([228, 128]);
+    expect([canvas.width, canvas.height], 'drawn at 2 device px per CSS px before the engine sizes it').toEqual([456, 256]);
+  });
+
+  it.each([0, 0.5, 1])('stays inside a 160 px pane, 16:9, at %s of the bar', async (fraction) => {
+    const { track, card, preview } = await hoverAt({ width: 160, above: 300 }, fraction);
+    const r = card.getBoundingClientRect();
+    const p = preview.getBoundingClientRect();
+    expect(r.width).toBeLessThan(track.width);
+    expect(r.width / r.height).toBeCloseTo(228 / 128, 1);
+    expect(p.left).toBeGreaterThanOrEqual(track.left - 0.5);
+    expect(p.right).toBeLessThanOrEqual(track.right + 0.5);
+  });
+
+  it('shrinks in a short pane instead of leaving the top edge', async () => {
+    const { card, preview } = await hoverAt({ width: 600, above: 130 });
+    expect(card.getBoundingClientRect().height).toBeLessThan(128);
+    expect(preview.getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
+  });
+});
+
 describe('SeekBar keyboard inside the player', () => {
   let adapter: DesktopInputAdapter;
   let dispatched: string[];

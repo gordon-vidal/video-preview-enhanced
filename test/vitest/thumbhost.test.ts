@@ -206,7 +206,7 @@ describe('decodeThumb', () => {
     r.last().close();
     expect(await done).toBeNull();
     const big = r.host.decodeThumb(tools, 'in.mp4', { w: 2, h: 2 }, 0, 2, 2, undefined, undefined, 'jpeg');
-    r.last().out(jpeg(25 * 1024 + 1));
+    r.last().out(jpeg(100 * 1024 + 1));
     r.last().close();
     expect(await big).toBeNull();
   });
@@ -286,12 +286,22 @@ describe('nativeThumb', () => {
     const r = rig();
     expect(r.host.nativeThumb({ tools, file: 'in.mp4', pr: {} }, { t: 1, w: 160, h: 90 })).toBeNull();
     expect(r.host.nativeThumb({ tools, file: null, pr: { video } }, { t: 1, w: 160, h: 90 })).toBeNull();
-    for (const req of [{ t: '1', w: 160, h: 90 }, { t: 1, w: 161, h: 90 }, { t: 1, w: 160, h: 0 }, { t: 1, w: 1.5, h: 90 },
+    for (const req of [{ t: '1', w: 160, h: 90 }, { t: 1, w: 321, h: 180 }, { t: 1, w: 160, h: 0 }, { t: 1, w: 1.5, h: 90 },
       { t: Number.NaN, w: 16, h: 9 }, { t: 1, w: 16, h: 9, mode: 'sweep' }, { t: 1, w: 16, h: 9, mode: 'sweep', step: 1, to: 1 },
       { t: 1, w: 16, h: 9, mode: 'sweep', step: 0, to: 5 }]) {
       expect(r.host.nativeThumb(decoder, req)).toBeNull();
     }
     expect(r.procs).toHaveLength(0);
+  });
+
+  it("asks ffmpeg for the seek preview's full 320 x 240 box, twice its 228 x 128 card", async () => {
+    const r = rig();
+    const done = r.host.nativeThumb(decoder, { t: 2, w: 320, h: 240 });
+    expect(argAfter(r.calls[0]?.args ?? [], '-vf')).toBe('scale=320:180:flags=bilinear,showinfo');
+    r.last().err(showinfo(0, 11.5));
+    r.last().out(jpeg(11 * 1024, 4));
+    r.last().close();
+    expect((await done)?.w).toBe(320);
   });
 
   it('decodes one JPEG at the source stream and times it from the stream start', async () => {

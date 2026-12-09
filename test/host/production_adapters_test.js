@@ -219,7 +219,7 @@ function makeBridge(/** @type {{ page?: string, boot?: string }} */ env = { page
     players.C.thumbnail = () => false;
     const cv = { width: 300, height: 150, clientWidth: 2400, clientHeight: 1200, style: { width: '', height: '' }, getContext: () => null };
     engine.thumbnail('C', 1, cv);
-    assert.deepStrictEqual([cv.style.width, cv.style.height, cv.width, cv.height], ['68px', '120px', 68, 120], 'fallback preview fits 160 x 120');
+    assert.deepStrictEqual([cv.style.width, cv.style.height, cv.width, cv.height], ['135px', '240px', 135, 240], 'fallback preview fits 320 x 240');
     players.C.thumbnail = (/** @type {number} */ _t, /** @type {any} */ cb) => { cb({ width: 160, height: 90 }); return true; };
     const ctx = { drawImage() {} };
     cv.getContext = () => /** @type {any} */ (ctx);
