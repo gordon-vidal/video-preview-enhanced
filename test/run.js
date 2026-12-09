@@ -121,7 +121,7 @@ function killChild(child) {
 }
 for (const [sig, code] of [['SIGINT', 130], ['SIGTERM', 143]]) process.on(sig, () => { for (const c of running) killChild(c); process.exit(code); });
 
-const isolatedTempTests = new Set(['compare', 'exact_frame', 'nativepts', 'review'].map((n) => `test/host/${n}_test.js`));
+const isolatedTempTests = new Set(['compare', 'exact_frame', 'nativepts', 'review', 'url_stream'].map((n) => `test/host/${n}_test.js`));
 
 /** Runs one test file in its own process (a Windows job object kills its children with it). */
 function runFile(entry) {

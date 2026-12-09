@@ -9,9 +9,9 @@
 //   - the extension: the command takes no URL from its arguments or the page, a URL panel reads its
 //     blocks over HTTP, DASH without ffmpeg says so, HLS with ffmpeg goes native.
 const { finish } = require('../lib/finish');
+const { scratchDir } = require('../lib/scratch_dir');
 const assert = require('assert');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const us = require('../../src/urlsource');
@@ -19,7 +19,7 @@ const ff = require('../../src/ffmpeg');
 const urlserver = require('../urlserver');
 const { load, webviewConfig } = require('./mock_vscode');
 
-const STREAMS = path.join(os.tmpdir(), 'vpe_url_streams');
+let STREAMS = '';
 const hasFfmpeg = spawnSync('ffmpeg', ['-version'], { windowsHide: true }).status === 0;
 let passed = 0;
 const check = (name, fn) => Promise.resolve().then(fn).then(() => { passed++; }, (e) => { e.message = `${name}: ${e.message}`; throw e; });
@@ -106,6 +106,7 @@ async function rejects(p, re, what) {
   });
 
   if (!hasFfmpeg) { finish(`url stream: ${passed} checks ok; server tests skipped (no ffmpeg on PATH)`); return; }
+  STREAMS = scratchDir('vpe_url_streams');
   assert.ok(urlserver.makeStreams(STREAMS), 'streams made with ffmpeg');
   // A playlist with byte ranges into one file, an encrypted one, and one that points at a local file.
   const segs = fs.readdirSync(path.join(STREAMS, 'hls_ts')).filter((n) => /^seg\d+\.ts$/.test(n)).sort();
