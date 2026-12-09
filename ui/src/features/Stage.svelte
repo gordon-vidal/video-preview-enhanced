@@ -40,7 +40,6 @@
     jump?: Pick<ShortcutJumps, 'wheel' | 'wheelShift'>;
     /** The bar's step size: the plain wheel seeks by it; without it the wheel falls back to `jump.wheel`. */
     stepSize?: StepSizeControls;
-    /** Opens Media info on the Compare tile at this index; without it the tiles have no (i). */
     onTileInfo?: (index: number) => void;
   }
 
@@ -70,7 +69,6 @@
   const hero = $derived(Math.min(HERO_MAX, Math.max(HERO_MIN, Number.isFinite(view.heroRatio) ? view.heroRatio : 0.7)));
   const pictureMode = $derived(view.picture.mode);
   const picture = $derived(PICTURE[pictureMode] ?? PICTURE.fit);
-  const count = $derived(shown.length);
   const zoom = $derived(view.picture.zoom);
   const rate = $derived(transport.current.rate);
   const fastReport = $derived(chrome.current.transcode !== 'always');
@@ -144,7 +142,7 @@
 
   const reportTileSize: Attachment<HTMLElement> = (node) => (platform
     ? observeTileSize(node, platform, geometry.readTileSize, () => fastReport, () => {
-      void [kind, count, heroId, canvases.version, zoom, pictureMode, hero, dockSide, rate, fastReport];
+      void [kind, shown.length, heroId, canvases.version, zoom, pictureMode, hero, dockSide, rate, fastReport];
     })
     : undefined);
 
