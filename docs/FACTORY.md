@@ -17,8 +17,11 @@ Cheapest signal first; run a slower speed only for what the faster ones cannot s
 Rules of thumb:
 
 - Prove page behaviour in the twin first; reach for layer 3 only for the real-editor boundary it covers.
-- Before a merge: layers 1-2, the twin, and 1-3 targeted layer-3 scenarios, each named with a reason
+- Locally, keep the loop thin: `npm run verify:fast`, `node test/run.js unit engine --changed`, and 1-3 targeted
+  layer-3 scenarios only when the change touches a real-VS-Code boundary, each named with a reason
   ([TESTING.md](TESTING.md) has the picking table).
+- CI on the pull request is the authoritative pre-merge gate: static checks, layers 1-2 on Linux and Windows, the
+  twin and the `ui/` tests, the secret scan and the package dry run ([.github/workflows/ci.yml](../.github/workflows/ci.yml)).
 - UI states are first looked at in the Svelte workbench (`ui/src/workbench/`), see the `ui-mockup` skill.
 - Layer 4 (performance) is a release-time comparison, not a gate.
 
@@ -29,18 +32,19 @@ branch from its diff against `main`; nobody declares it.
 
 | Class | Rule in the policy | What it means |
 |---|---|---|
-| `auto` | the `default` | Lands without a human once the gates pass. |
-| `autoVisual` | `autoVisual` globs (UI sources and player CSS) | Lands automatically, but is reported as a visible change so the maintainer can look at the result afterwards (workbench render or twin screenshots). |
-| `humanGate` | `humanGate.paths` and `packageJsonFields` | Needs maintainer approval first: the policy itself, the landing tool, protected tests, the parity ledger, and `package.json` fields such as `version` and dependencies. |
+| `auto` | the `default` | The pull request auto-merges without a human once the required CI checks pass. |
+| `autoVisual` | `autoVisual` globs (UI sources and player CSS) | Auto-merges like `auto`, but is reported as a visible change so the maintainer can look at the result afterwards (workbench render or twin screenshots). |
+| `humanGate` | `humanGate.paths` and `packageJsonFields` | The pull request waits for maintainer review: the policy itself, the landing tool, protected tests, the parity ledger, and `package.json` fields such as `version` and dependencies. |
 
 The highest class touched by the diff wins. Protected tests (`protectedTests` in the policy) may not be weakened by
 the branch that needs them: `tools/land.js` runs a tamper guard over removed or assertion-stripped tests.
 
 ## Deterministic landing
 
-[tools/land.js](../tools/land.js) is the only path to `main` for agent work. It never force-pushes and never
-touches package versions. Branch names are `feat|fix|docs|refactor|perf|test|chore|ci/<lowercase-kebab-topic>`
-(or `main`): `land.js` refuses anything else (`--allow-branch-name` overrides) and [.githooks/pre-push](../.githooks/pre-push)
+Trunk-based: short-lived branches reach `main` only through a pull request that passes the required CI checks.
+[tools/land.js](../tools/land.js) is the only path to `main` for agent work. It never force-pushes, never pushes to
+`main` and never touches package versions. Branch names are `feat|fix|docs|refactor|perf|test|chore|ci/<lowercase-kebab-topic>`:
+`land.js` refuses anything else (`--allow-branch-name` overrides) and [.githooks/pre-push](../.githooks/pre-push)
 refuses to push it, both through `checkBranchName` in `land.js`.
 
 ```powershell
@@ -50,11 +54,31 @@ node tools/land.js <branch> --check-only
 1. Classify the branch against the policy and run the tamper guard (`--check-only` stops here; exit 0 means
    landable without a human).
 2. Rebase onto current `main` in a temporary worktree.
-3. Run the premerge gate ([tools/premerge.js](../tools/premerge.js)).
-4. Fast-forward `main` and push. `--dry-run` does everything except the merge and the push.
+3. Run the thin local premerge ([tools/premerge.js](../tools/premerge.js)): fast feedback, not the gate.
+4. Push the feature branch and open a pull request against `main`. `--dry-run` does everything except the push.
+5. For `auto` and `autoVisual`, arm GitHub auto-merge: the pull request merges itself once every required check
+   passes. For `humanGate`, the pull request waits for the maintainer's review and merge.
 
-Exit codes: 0 landed, 1 gate or premerge failed, 2 usage or preflight, 3 needs a human. `--allow-human-gate` is
-the maintainer's approval flag, never an agent's.
+Exit codes: 0 pull request opened, 1 gate or premerge failed, 2 usage or preflight, 3 needs a human.
+`--allow-human-gate` is the maintainer's approval flag, never an agent's.
+
+## The `main` ruleset
+
+[config/github-main-ruleset.json](../config/github-main-ruleset.json) is the repository ruleset for `main`, in the
+shape of the GitHub Rulesets REST API. It blocks deleting `main`, force-pushes and direct pushes, requires linear
+history and a pull request (no approving review, so `auto` pull requests can merge themselves), and requires the CI
+checks it lists to pass on a branch that is up to date with `main`. Its check names must match the job names in
+[.github/workflows/ci.yml](../.github/workflows/ci.yml); rename both together.
+
+The maintainer applies it once, from a checkout with an authenticated `gh` (an admin token):
+
+```powershell
+gh api --method POST repos/{owner}/{repo}/rulesets --input config/github-main-ruleset.json
+```
+
+Then enable **Allow auto-merge** in the repository settings (General > Pull Requests), or with
+`gh repo edit --enable-auto-merge`. To change the ruleset later, edit the file and send it with
+`--method PUT` to `repos/{owner}/{repo}/rulesets/<id>` (`gh api repos/{owner}/{repo}/rulesets` lists the id).
 
 ## Escape-to-Sensor law
 
@@ -72,6 +96,7 @@ Tests that guard user journeys and the twin's specs are protected: changing them
 |---|---|
 | Autonomy policy and its checker | [policy/autonomy.json](../policy/autonomy.json), [tools/check-policy.js](../tools/check-policy.js) |
 | Landing and premerge | [tools/land.js](../tools/land.js), [tools/premerge.js](../tools/premerge.js) |
+| Pre-merge CI and the `main` ruleset | [.github/workflows/ci.yml](../.github/workflows/ci.yml), [config/github-main-ruleset.json](../config/github-main-ruleset.json) |
 | Static checks | [tools/verify-fast.js](../tools/verify-fast.js) |
 | Test runner and layers | [test/run.js](../test/run.js), [TESTING.md](TESTING.md) |
 | Digital twin | [test/twin/](../test/twin/) |
