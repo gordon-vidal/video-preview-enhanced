@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Mute, Play and Fullscreen toasts name what the click did:** clicking Mute on the bar or in the narrow Volume popover said "Unmuted" (and Unmute said "Muted"), and the Play, Pause and Fullscreen toasts could name the previous state; "Enable sound" now says "Sound on". The narrow popover's Mute button also shows the low-volume speaker like the bar's.
 - **Safer ffmpeg archives, no leftover folders:** every ffmpeg archive (a download or one you pick) is now checked before it is unpacked: an archive with a path that leaves its folder, a hard link, or a file placed through a link is refused, and nothing is written. Picking another `.zip` / `.7z` removes the copy unpacked from the previous one, and an A–B export removes `.vpe-clip-*` staging folders a crashed export left in the export folder more than a day ago.
 - **Live transcode recovers from a busy ffmpeg or a link outage:** an Opus sound check that timed out or could not start no longer turns Opus off until VS Code restarts (the next video checks again; after two such checks in a row it waits five minutes, so an ffmpeg that hangs no longer delays every stream by up to 20 s), and after a remote connection stalls the quality now drops at most one step for the queued-up link reports instead of two at once.
 - **Files rejected by native ffmpeg get another try:** a file remembered as unplayable with native ffmpeg is tried again after 30 days or after an extension update, instead of using the built-in decoder forever.

@@ -259,6 +259,24 @@
     onFeedback?.(`Step ${stepOf(next).name}`);
   }
 
+  function toggleMute(): void {
+    const label = unlocks ? 'Sound on' : t.muted ? 'Unmuted' : 'Muted';
+    session.execute({ type: 'toggleMute' });
+    onFeedback?.(label, 'M');
+  }
+
+  function togglePlay(): void {
+    const label = snap.playing ? 'Paused' : 'Playing';
+    session.execute({ type: 'togglePlay' });
+    onFeedback?.(label, 'Space');
+  }
+
+  function toggleFullscreen(): void {
+    const label = fullscreen ? 'Exited fullscreen' : 'Fullscreen';
+    session.execute({ type: 'toggleFullscreen' });
+    onFeedback?.(label, 'F');
+  }
+
   const timeFull = $derived.by(() => {
     const dur = effectiveDuration(snap);
     if (timeMode === 1) return `${formatTimecode(snap.frame, snap.fps)} / ${formatTimecode(Math.max(0, snap.frames - 1), snap.fps)}`;
@@ -277,6 +295,10 @@
     onFeedback?.(`Readout: ${names[next]}`);
   }
 </script>
+
+{#snippet volumeIcon()}
+  {#if t.muted || unlocks || t.volume === 0}<VolumeX size={ICON_SIZE} />{:else if t.volume < 0.5}<Volume1 size={ICON_SIZE} />{:else}<Volume2 size={ICON_SIZE} />{/if}
+{/snippet}
 
 {#snippet stepBadge(reveal: string)}
   <button
@@ -318,8 +340,7 @@
       </IconButton>
       {@render stepBadge('group-hover/prev:opacity-100 group-focus-within/prev:opacity-100')}
     </span>
-    <IconButton data-testid="play" label={snap.playing ? 'Pause' : 'Play'}
-      onclick={() => { session.execute({ type: 'togglePlay' }); onFeedback?.(snap.playing ? 'Paused' : 'Playing', 'Space'); }}>
+    <IconButton data-testid="play" label={snap.playing ? 'Pause' : 'Play'} onclick={togglePlay}>
       {#if snap.playing}<Pause size={ICON_SIZE} />{:else}<Play size={ICON_SIZE} />{/if}
     </IconButton>
     <span class="group/next relative inline-flex shrink-0">
@@ -333,9 +354,8 @@
 
     {#if inlineVolume}
       <div class="group/vol flex shrink-0 items-center" onwheel={onVolumeWheel}>
-        <IconButton data-testid="mute" label={muteLabel} pressed={t.muted}
-          onclick={() => { session.execute({ type: 'toggleMute' }); onFeedback?.(t.muted ? 'Unmuted' : 'Muted', 'M'); }}>
-          {#if t.muted || unlocks || t.volume === 0}<VolumeX size={ICON_SIZE} />{:else if t.volume < 0.5}<Volume1 size={ICON_SIZE} />{:else}<Volume2 size={ICON_SIZE} />{/if}
+        <IconButton data-testid="mute" label={muteLabel} pressed={t.muted} onclick={toggleMute}>
+          {@render volumeIcon()}
         </IconButton>
         <div data-vol-slider class="mr-1 flex w-[72px] items-center overflow-hidden opacity-100">
           <Slider label="Volume level" min={0} max={100} step={1} value={volumePct}
@@ -346,12 +366,11 @@
       <span class="inline-flex shrink-0" onwheel={onVolumeWheel}>
       <Popover label="Volume" side="top" align="center">
         {#snippet icon()}
-          {#if t.muted || unlocks || t.volume === 0}<VolumeX size={ICON_SIZE} />{:else if t.volume < 0.5}<Volume1 size={ICON_SIZE} />{:else}<Volume2 size={ICON_SIZE} />{/if}
+          {@render volumeIcon()}
         {/snippet}
         <div class="flex w-[180px] max-w-full items-center gap-2">
-          <IconButton label={muteLabel} pressed={t.muted}
-            onclick={() => { session.execute({ type: 'toggleMute' }); onFeedback?.(t.muted ? 'Unmuted' : 'Muted', 'M'); }}>
-            {#if t.muted || unlocks}<VolumeX size={ICON_SIZE} />{:else}<Volume2 size={ICON_SIZE} />{/if}
+          <IconButton label={muteLabel} pressed={t.muted} onclick={toggleMute}>
+            {@render volumeIcon()}
           </IconButton>
           <Slider label="Volume level" min={0} max={100} step={1} value={volumePct}
             onChange={(v) => { session.execute({ type: 'setVolume', volume: v / 100 }); onFeedback?.(`Volume ${v}%`, '↑ ↓'); }} />
@@ -616,8 +635,7 @@
 
     {#if showFullscreen}
       <span data-opt="full" class="inline-flex shrink-0">
-        <IconButton label={fullscreen ? 'Exit fullscreen' : 'Fullscreen'} pressed={fullscreen}
-          onclick={() => { session.execute({ type: 'toggleFullscreen' }); onFeedback?.(fullscreen ? 'Exited fullscreen' : 'Fullscreen', 'F'); }}>
+        <IconButton label={fullscreen ? 'Exit fullscreen' : 'Fullscreen'} pressed={fullscreen} onclick={toggleFullscreen}>
           {#if fullscreen}<Minimize size={ICON_SIZE} />{:else}<Maximize size={ICON_SIZE} />{/if}
         </IconButton>
       </span>

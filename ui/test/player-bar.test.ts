@@ -1,10 +1,10 @@
-import { signal } from '@preact/signals-core';
+import { signal, type Signal } from '@preact/signals-core';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { DesktopInputAdapter } from '../../media/ui/DesktopInputAdapter';
-import { formatClock, formatTimecode } from '../src/lib/clock';
+import { formatClock, formatTimecode, type PlaybackClockSnapshot } from '../src/lib/clock';
 import type { StepSizeValue } from '../src/lib/host';
 import type { SubtitleBackground, SubtitleLook } from '../src/lib/session';
 import { SUB_SIZE_MAX, SUB_SIZE_MIN, SUB_SIZE_STEP, type SubtitleControls } from '../src/lib/subtitles';
@@ -889,5 +889,64 @@ describe('PlayerBar picture chip', () => {
     session.apply({ type: 'setPictureView', view: { mode: 'fit', zoom: 5, cx: 0.5, cy: 0.5 } });
     await tick();
     expect(chip(row)?.textContent?.trim()).toBe('500%');
+  });
+});
+
+describe('PlayerBar feedback names the state the click produced', () => {
+  beforeEach(async () => { await page.viewport(1200, 600); });
+  afterEach(async () => { await page.viewport(1024, 768); });
+
+  const applyStateInsideExecute = (session: ReturnType<typeof fakeSession>, clock: Signal<PlaybackClockSnapshot>) => {
+    const run = session.execute.bind(session);
+    session.execute = (command) => {
+      run(command);
+      if (command.type === 'togglePlay') clock.value = { ...clock.value, playing: !clock.value.playing };
+      if (command.type === 'toggleFullscreen') session.handleHostEvent({ type: 'fullscreen', active: !session.chrome.peek().fullscreen });
+    };
+  };
+
+  async function mountFeedback(options: FakeOptions, width: 320 | 1100, playing = false) {
+    const session = fakeSession(options);
+    const clock = signal(clockAt(2.5, { playing }));
+    applyStateInsideExecute(session, clock);
+    const feedback: string[] = [];
+    await render(PlayerBarHarness, { session, clock, width, onFeedback: (label: string) => { feedback.push(label); } });
+    return { session, feedback };
+  }
+
+  it.each([1100, 320] as const)('says Muted after Mute and Unmuted after Unmute (%ipx)', async (width) => {
+    const { feedback } = await mountFeedback({ tiles: 1 }, width);
+    if (width === 320) await page.getByRole('button', { name: 'Volume' }).click();
+    await page.getByRole('button', { name: 'Mute' }).click();
+    await page.getByRole('button', { name: 'Unmute' }).click();
+    expect(feedback).toEqual(['Muted', 'Unmuted']);
+  });
+
+  it('says Playing after Play and Paused after Pause', async () => {
+    const { feedback } = await mountFeedback({ tiles: 1 }, 1100);
+    await page.getByRole('button', { name: 'Play' }).click();
+    await page.getByRole('button', { name: 'Pause' }).click();
+    expect(feedback).toEqual(['Playing', 'Paused']);
+  });
+
+  it('says Fullscreen on entering and Exited fullscreen on leaving', async () => {
+    const { feedback } = await mountFeedback({ tiles: 1 }, 1100);
+    await page.getByRole('button', { name: 'Fullscreen' }).click();
+    await page.getByRole('button', { name: 'Exit fullscreen' }).click();
+    expect(feedback).toEqual(['Fullscreen', 'Exited fullscreen']);
+  });
+
+  it('says Sound on, not Muted, when the click only enables blocked audio', async () => {
+    const { feedback } = await mountFeedback({ tiles: 1, audioBlocked: true }, 1100);
+    await page.getByRole('button', { name: 'Enable sound' }).click();
+    expect(feedback).toEqual(['Sound on']);
+  });
+
+  it.each([1100, 320] as const)('draws the low-volume speaker in the Mute button at %ipx', async (width) => {
+    const { session } = await mountFeedback({ tiles: 1 }, width);
+    session.apply({ type: 'setVolume', volume: 0.3 });
+    if (width === 320) await page.getByRole('button', { name: 'Volume' }).click();
+    const mute = page.getByRole('button', { name: 'Mute' }).element();
+    await expect.poll(() => mute.querySelector('svg')?.classList.contains('lucide-volume-1')).toBe(true);
   });
 });
