@@ -19,6 +19,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const { spawnSync } = require('child_process');
+const { createVirtualClock } = require('../lib/virtual-clock');
 
 const root = path.join(__dirname, '..', '..');
 const src = fs.readFileSync(path.join(root, 'media', 'thumbs.js'), 'utf8');
@@ -358,6 +359,16 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 
   // The nearer keyframe on either side, and refining while the pointer rests (fake host with the three modes).
   {
+    // Rest, debounce and request delays all run on one virtual clock: nothing here waits for real time, so load cannot reorder them.
+    const vc = createVirtualClock();
+    const clock = ctx.VpePlayback.clock.createSystemClock({
+      performance: { now: () => vc.now() }, setTimeout: (fn, ms) => vc.setTimeout(fn, ms), clearTimeout: (id) => vc.clearTimeout(id),
+    });
+    const flush = async () => { for (let i = 0; i < 4; i++) await new Promise((r) => setImmediate(r)); };
+    const settle = async (ms) => {
+      await flush();
+      for (let left = ms; left > 0; left -= 1) { vc.advance(1); await flush(); }
+    };
     const calls = [];
     let playing = false;
     let busyNow = false;
@@ -365,12 +376,12 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
     const keyBefore = (t) => Math.floor(t / 10 + 1e-9) * 10; // keyframes every 10 s
     const mkR = (extra) => new ThumbService({
       duration: 60, startT: 0, size: 1e9, fps: 30, cap: 30e6, log: () => {}, idleMs: 5000, radius: 0, restMs: 60,
-      frameMs: 1, playing: () => playing, busy: () => busyNow,
+      frameMs: 1, clock, playing: () => playing, busy: () => busyNow,
       request: async (t, w, h, signal, mode) => {
         const call = { t, mode, signal };
         calls.push(call);
         // Like engine.js hostThumb: an abort answers null at once.
-        await new Promise((r) => { setTimeout(r, mode === 'exact' ? exactDelay : 2); signal.addEventListener('abort', r); });
+        await new Promise((r) => { vc.setTimeout(r, mode === 'exact' ? exactDelay : 2); signal.addEventListener('abort', r); });
         if (signal.aborted) return null;
         const data = new Uint8Array(w * h * 4);
         if (mode === 'exact') return { kt: Math.round(t * 30) / 30, w, h, data };
@@ -386,7 +397,7 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
     let s1 = mkR();
     const pics = [];
     s1.hover(8, (p) => pics.push(p));
-    await tick(30);
+    await settle(30);
     assert.strictEqual(calls[0].mode, 'near', 'unknown keyframes: a near request');
     assert.strictEqual(last(pics).t, 10, 'the keyframe after the pointer is closer than the one before');
     // 3 s: the keyframe before is closer and already there: at once, no request.
@@ -394,7 +405,7 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
     const at3 = [];
     s1.hover(3, (p) => at3.push(p));
     assert.ok(at3.length === 1 && at3[0].t === 0, 'known GOP: the closer keyframe at once');
-    await tick(30);
+    await settle(30);
     assert.strictEqual(calls.length, n0, 'no request inside a known GOP whose pictures are there');
     s1.dispose();
 
@@ -403,18 +414,18 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
     s1 = mkR();
     const rp = [];
     s1.hover(5, (p) => rp.push(p));
-    await tick(30);
+    await settle(30);
     assert.strictEqual(exacts().length, 0, 'no refine before the pointer rested');
-    await tick(120);
+    await settle(120);
     assert.strictEqual(exacts().length, 1, 'one refine after the rest');
     assert.strictEqual(exacts()[0].t, 5, 'the refine asks for the slot time');
     assert.strictEqual(last(rp).t, 5, 'the exact picture replaces the keyframe');
     assert.ok(s1.stats0().refines === 1 && s1.stats0().shown.refined, 'counted and shown as refined');
-    await tick(150);
+    await settle(150);
     assert.strictEqual(exacts().length, 1, 'a refined slot is not refined again');
     // 9 s: the keyframe at 10 is within X: nothing to refine.
     s1.hover(9, () => {});
-    await tick(150);
+    await settle(150);
     assert.strictEqual(exacts().length, 1, 'a keyframe within X needs no refine');
     s1.dispose();
 
@@ -423,15 +434,15 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
     exactDelay = 300;
     s1 = mkR();
     s1.hover(5, () => {});
-    await tick(120);
+    await settle(120);
     assert.strictEqual(exacts().length, 1, 'refine running');
     s1.hover(25, () => {});
     assert.ok(exacts()[0].signal.aborted, 'moving to another slot cancels the refine');
-    await tick(20);
+    await settle(20);
     assert.strictEqual(s1.stats0().refines, 0, 'a cancelled refine adds nothing');
     exactDelay = 2;
     s1.hover(5, () => {});
-    await tick(200);
+    await settle(200);
     assert.ok(exacts().filter((c) => c.t === 5).length === 2 && s1.stats0().refines >= 1, 'back on the slot: refined');
     s1.dispose();
 
@@ -439,7 +450,7 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
     calls.length = 0;
     s1 = mkR();
     s1.hover(5, () => {}, true);
-    await tick(200);
+    await settle(200);
     assert.strictEqual(exacts().length, 0, 'no refine during a drag');
     s1.dispose();
 
@@ -447,18 +458,18 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
     calls.length = 0;
     s1 = mkR({ frameMs: 50 }); // 150 frames x 50 ms: 7.5 s
     s1.hover(5, () => {});
-    await tick(200);
+    await settle(200);
     assert.ok(exacts().length === 0 && s1.stats0().skipped === 1, `over budget: skipped (${s1.stats0().skipped})`);
     s1.dispose();
     playing = true;
     s1 = mkR({ frameMs: 5 }); // 150 frames x 5 ms: 0.75 s, over 0.5 s while playing, under 2 s paused
     s1.hover(5, () => {});
-    await tick(200);
+    await settle(200);
     assert.strictEqual(exacts().length, 0, 'over the playing budget: skipped');
     playing = false;
     s1.hover(25, () => {});
     s1.hover(5, () => {});
-    await tick(200);
+    await settle(200);
     assert.strictEqual(exacts().length, 1, 'paused: the same refine fits');
     s1.dispose();
 
@@ -467,10 +478,10 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
     busyNow = true;
     s1 = mkR();
     s1.hover(5, () => {});
-    await tick(200);
+    await settle(200);
     assert.strictEqual(exacts().length, 0, 'no refine while playback is busy');
     busyNow = false;
-    await tick(700);
+    await settle(700);
     assert.strictEqual(exacts().length, 1, 'refined when playback has room');
     s1.dispose();
   }

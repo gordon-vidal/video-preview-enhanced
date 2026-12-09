@@ -3,6 +3,7 @@
 // cancellable run, stale-page check) and media/exactframe.js (page: one request at a time, cache per frame).
 // A real ffmpeg is used for the picture itself when it is on PATH (the test skips that part otherwise).
 const { finish } = require('../lib/finish');
+const { removeTempDir } = require('../lib/remove-temp-dir');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
@@ -226,7 +227,7 @@ async function real() {
     const r90 = await g.grab(opts({ tools: { ffmpeg: 'ffmpeg' }, file, t: 1.0, video, rotation: 90 }));
     assert.deepEqual([r90.w, r90.h], [64, 96]);
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    removeTempDir(dir);
   }
 }
 

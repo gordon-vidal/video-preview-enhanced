@@ -5,6 +5,7 @@
 // checks (frame sequence, IDR first), the idle end, the GPU session, the stream's fallback to ffmpeg per seek; with
 // ffmpeg on PATH, generated H.264 and HEVC clips with B-frames (HEVC: open GOP) land on the exact frame after every jump.
 const { finish } = require('../lib/finish');
+const { removeTempDir } = require('../lib/remove-temp-dir');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -462,7 +463,10 @@ async function until(ready, why, ms = 10000) {
         // Back and forth, on keyframes (0, 50, 100), one before and after one, deep into a GOP, near the end.
         for (const n of [37, 100, 99, 151, 50, 12, 250, 201, 0, 149, 296, 120]) {
           let seg = dec.segment(n / fps);
-          if (!seg) { dec.dispose(); dec = make(); processes++; seg = dec.segment(n / fps); } // the source's end ended it
+          if (!seg) { // only the source's end may end a warm process
+            assert.ok(dec.ended, `${codec} ${rate}: the process before the jump to ${n} ended, not by the source's end: ${dec.err}`);
+            dec.dispose(); dec = make(); processes++; seg = dec.segment(n / fps);
+          }
           assert.ok(seg);
           const first = await new Promise((resolve, reject) => {
             const timer = setTimeout(() => reject(new Error(`${codec} ${rate} frame ${n}: no picture`)), 8000);
@@ -481,9 +485,10 @@ async function until(ready, why, ms = 10000) {
           }
           assert.strictEqual(shown, n, `${codec} ${rate}: the jump to frame ${n} shows frame ${shown}`);
         }
-        assert.ok(processes <= 2, `${processes} processes for 12 jumps (one more only after the source's end)`);
+        // How many jumps reach the source's end is the machine's timing (the remux outruns a slow reader and finishes the
+        // clip before the picture is taken), so the count is reported, not capped: every restart was asserted above.
         console.log(`warm decoder: ${codec} ${rate} fps (${enc}, B-frames${codec === 'hevc' ? ', open GOP' : ''}): 12 jumps on the exact frame, ${processes} process(es)`);
       } finally { dec.dispose(); }
     }
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { removeTempDir(dir); }
 })().then(() => finish('warm_decoder_test ok'), (e) => { console.error(e); process.exit(1); });

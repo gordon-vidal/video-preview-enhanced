@@ -26,9 +26,6 @@ let count = 0;
 const test = (name, fn) => {
   try { fn(); count++; } catch (e) { e.message = `${name}: ${e.message}`; throw e; }
 };
-const skipped = [];
-/** A case kept for a known bug: it does not run; finish() lists it with its reason. */
-const testSkip = (name, reason) => { skipped.push(`${name} (${reason})`); };
 
 /** Async tests run after the others, one at a time (each swaps the browser globals while it runs). */
 const asyncTests = [];
@@ -1154,8 +1151,29 @@ test('debug: VpeDebugProbe answers with one video, VpeCompareDebug with two; win
   }, { cfg: { debug: true }, createPlayer: timedPlayer, extraWidgets: { VpeDebugProbe, VpeCompareDebug } });
 });
 
-testSkip('debug seek in Compare: the time is the clock video\'s own, its sync offset taken off',
-  'media/player-probe.js sends the debug Compare actions by legacy names (setClock, setSound, removeTile, layout, sync, nudge, leaveCompare) the Svelte page does not know');
+test("debug seek in Compare: the time is the clock video's own, its sync offset taken off", () => {
+  const VpeDebugProbe = require('../../media/debug-probe');
+  const VpeCompareDebug = require('../../media/compare-debug');
+  const timedPlayer = (clip, host, hooks) => Object.assign(stubPlayer(clip, host, hooks), { currentTime() { return this.frame / 25; } });
+  withPage(({ app, send }) => {
+    send({ type: 'open' });
+    send({ type: 'openVideo', clipId: 'B', compare: true, clip: CLIPS[1] });
+    send({ type: 'debug', action: 'clock', tile: 1 });
+    send({ type: 'debug', action: 'offset', tile: 1, v: -500, unit: 'ms' });
+    send({ type: 'debug', action: 'seek', t: 0.5 });
+    const t = S.getTab(app.ui.getState());
+    assert.strictEqual(t.clockId, 'B');
+    // B (the clock, -500 ms) at its own 0.5 s: the shared timeline, and A (no offset), at about 1.0 s (frame 25 at
+    // 25 fps), not at 0.5 s with B before its start.
+    assert.ok(Math.abs(t.frame - 25) <= 1, `shared frame ${t.frame}, expected about 25`);
+    const EA = require('../../media/player-engine-adapter');
+    assert.strictEqual(EA.tileFrameAt(t.frame, 25, t.fps, S.getOffset(t, 'B')), 12, 'B shows its frame at 0.5 s');
+    // No offset on the clock: plain seconds, as before.
+    send({ type: 'debug', action: 'offset', tile: 1, v: 0, unit: 'ms' });
+    send({ type: 'debug', action: 'seek', t: 1.0 });
+    assert.strictEqual(S.getTab(app.ui.getState()).frame, 25);
+  }, { cfg: { debug: true }, createPlayer: timedPlayer, extraWidgets: { VpeDebugProbe, VpeCompareDebug } });
+});
 
 test('entering Compare in place keeps the player\'s moment: the second video joins at the paused frame', () => {
   const VpeDebugProbe = require('../../media/debug-probe');
@@ -2492,7 +2510,6 @@ test('the headless session owns Compare and the position (ADR 0005): each change
   for (const [name, fn] of asyncTests) {
     try { await fn(); count++; } catch (e) { e.message = `${name}: ${e.message}`; console.error(e); process.exit(1); }
   }
-  for (const x of skipped) console.log(`skipped: ${x}`);
   finish(`player_unified_test: ${count} ok (${Date.now() - T0} ms)`);
 })();
 

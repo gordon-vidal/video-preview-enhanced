@@ -22,6 +22,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const { spawnSync } = require('child_process');
+const { createVirtualClock } = require('../lib/virtual-clock');
 
 const root = path.join(__dirname, '..', '..');
 const src = fs.readFileSync(path.join(root, 'media', 'thumbs.js'), 'utf8');
@@ -40,7 +41,19 @@ vm.createContext(ctx);
 vm.runInContext(`${src}\nthis.ThumbService = ThumbService;`, ctx);
 const { ThumbService } = ctx;
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
-const until = async (f, ms = 3000) => { const t0 = Date.now(); while (!f() && Date.now() - t0 < ms) await tick(5); return f(); };
+// The wait only bounds how long a failure takes to show: x4 so a loaded machine is not mistaken for a stuck pass.
+const until = async (f, ms = 3000) => { const t0 = Date.now(); while (!f() && Date.now() - t0 < ms * 4) await tick(5); return f(); };
+/**
+ * Pacing is about time, so those checks run on a virtual clock (ThumbService takes o.clock; the fake request waits on
+ * it too): the count of asks and the gaps between them cannot change with the load on the machine.
+ */
+const virtual = () => {
+  const vc = createVirtualClock();
+  const flush = async () => { for (let i = 0; i < 4; i++) await new Promise((r) => setImmediate(r)); };
+  const vtick = async (ms) => { await flush(); for (let left = ms; left > 0; left--) { vc.advance(1); await flush(); } };
+  const vuntil = async (f, ms = 3000) => { for (let left = ms; !f() && left > 0; left--) await vtick(1); return f(); };
+  return { vc, vtick, vuntil };
+};
 const jpeg = () => new Uint8Array(2500);
 const bmp = () => ({ width: 160, height: 90, close() {} });
 
@@ -50,6 +63,9 @@ const bmp = () => ({ width: 160, height: 90, close() {} });
  * frame at or after each step (`sweepFrames`: the frames it says it decoded).
  */
 function mk(o = {}) {
+  const T = o.vc
+    ? { now: () => o.vc.now(), setTimeout: (f, m) => o.vc.setTimeout(f, m), clearTimeout: (i) => o.vc.clearTimeout(i) }
+    : { now: () => performance.now(), setTimeout, clearTimeout };
   const calls = [];
   const env = { busy: false, hidden: false, on: true, playing: false, active: 0, max: 0 };
   const D = o.duration || 60;
@@ -59,18 +75,19 @@ function mk(o = {}) {
     duration: D, startT: 10, size: 1e9, fps: 30, cap: o.cap || 30e6, log: o.log || (() => {}), idleMs: o.idleMs ?? 50,
     busy: () => env.busy, hidden: () => env.hidden, passOn: () => env.on, playing: () => env.playing,
     pass: { delayMs: o.delayMs ?? 20 }, restMs: o.restMs,
+    clock: o.vc ? ctx.VpePlayback.clock.createSystemClock({ performance: { now: T.now }, setTimeout: T.setTimeout, clearTimeout: T.clearTimeout }) : undefined,
     remote: o.remote, frameMs: o.frameMs,
     request: o.noRequest ? undefined : async (t, w, h, signal, mode, opts) => {
-      const c = { at: performance.now(), t, to: opts && opts.to, gpu: opts && opts.gpu, slot: Math.floor((t - 10) / s.X + 1e-9), mode, pass: !!(opts && opts.pass), aborted: false };
+      const c = { at: T.now(), t, to: opts && opts.to, gpu: opts && opts.gpu, slot: Math.floor((t - 10) / s.X + 1e-9), mode, pass: !!(opts && opts.pass), aborted: false };
       calls.push(c);
       env.active++; env.max = Math.max(env.max, env.active);
       const sweepMs = typeof o.sweepMs === 'function' && mode === 'sweep' ? o.sweepMs() : o.sweepMs;
       const ms = mode === 'sweep' && sweepMs !== undefined ? sweepMs : o.ms ?? 5;
       if (ms === 0) await null;
-      else await new Promise((r) => { const tm = setTimeout(r, ms); signal.addEventListener('abort', () => { clearTimeout(tm); r(); }, { once: true }); });
+      else await new Promise((r) => { const tm = T.setTimeout(r, ms); signal.addEventListener('abort', () => { T.clearTimeout(tm); r(); }, { once: true }); });
       env.active--;
       if (signal.aborted) { c.aborted = true; return null; }
-      c.end = performance.now();
+      c.end = T.now();
       const cpu = o.cpu !== undefined ? { cpu: o.cpu } : {};
       if (mode === 'sweep') {
         const ts = [];
@@ -218,19 +235,19 @@ function mk(o = {}) {
   //     not run more often.
   {
     const asks = (x) => x.calls.filter((c) => c.pass && !c.aborted).length;
-    const idle = mk({ ms: 30, duration: 7200 });
-    const rest = mk({ ms: 30, duration: 7200 });
-    const gpu = mk({ ms: 30, duration: 7200, cpu: 3 });
-    const busy = mk({ ms: 30, duration: 7200, cpu: 90 });
+    const { vc, vtick, vuntil } = virtual();
+    const idle = mk({ vc, ms: 30, duration: 7200 });
+    const rest = mk({ vc, ms: 30, duration: 7200 });
+    const gpu = mk({ vc, ms: 30, duration: 7200, cpu: 3 });
+    const busy = mk({ vc, ms: 30, duration: 7200, cpu: 90 });
     for (const x of [idle, rest, gpu, busy]) x.s.passArm();
     rest.s.hover(3600, () => {});
-    await until(() => rest.s.stats0().filled, 2000);
+    await vuntil(() => rest.s.stats0().filled, 2000);
     const a = [idle, rest, gpu, busy].map(asks);
-    await tick(1500);
+    await vtick(1500);
     const [ni, nr, ng, nb] = [idle, rest, gpu, busy].map((x, i) => asks(x) - a[i]);
-    // 30 ms asks: one per 60 ms idle or resting (25 in 1.5 s; 15-16 with Windows' 16 ms timers, 9 at a quarter), one
-    // per 180 ms at 90 ms CPU (8).
-    assert.ok(ni >= 13 && ni <= 30, `idle: half the time (${ni} asks in 1.5 s)`);
+    // 30 ms asks: one per 60 ms idle or resting (25 in 1.5 s, 9 at a quarter), one per 180 ms at 90 ms CPU (8).
+    assert.ok(ni >= 20 && ni <= 28, `idle: half the time (${ni} asks in 1.5 s)`);
     assert.ok(nr >= 0.75 * ni && nr <= 1.3 * ni, `resting on the bar: the same (${nr} vs ${ni} asks)`);
     assert.ok(ng >= 0.75 * ni && ng <= 1.3 * ni, `little reported CPU: still paced by wall time (${ng} vs ${ni} asks)`);
     assert.ok(nb <= 0.7 * ni, `more CPU than wall time: paced by the CPU (${nb} vs ${ni} asks)`);
@@ -242,10 +259,11 @@ function mk(o = {}) {
   //     while the pointer rests on the bar).
   {
     const gaps = async (hover) => {
-      const { s, calls } = mk({ ms: 40, sweepMs: 40, duration: 60, gop: 10, frameMs: 2 });
+      const { vc, vuntil } = virtual();
+      const { s, calls } = mk({ vc, ms: 40, sweepMs: 40, duration: 60, gop: 10, frameMs: 2 });
       s.passArm();
-      if (hover) { s.hover(59, () => {}); await until(() => s.stats0().filled, 2000); }
-      assert.ok(await until(() => /^done/.test(s.stats0().pass.state), 8000), `the pass finishes (${JSON.stringify(s.stats0().pass)})`);
+      if (hover) { s.hover(59, () => {}); await vuntil(() => s.stats0().filled, 2000); }
+      assert.ok(await vuntil(() => /^done/.test(s.stats0().pass.state), 30000), `the pass finishes (${JSON.stringify(s.stats0().pass)})`);
       const pass = calls.filter((c) => c.pass && !c.aborted);
       const by = { key: [], sweep: [] };
       for (let i = 0; i + 1 < pass.length; i++) by[pass[i].mode === 'sweep' ? 'sweep' : 'key'].push(pass[i + 1].at - pass[i].at);
@@ -254,9 +272,9 @@ function mk(o = {}) {
       return { key: med(by.key), sweep: med(by.sweep), n: { key: by.key.length, sweep: by.sweep.length } };
     };
     const idle = await gaps(false);
-    // 40 ms each: 80 ms after a keyframe ask, 160 ms after a sweep (timers add up to about 16 ms on Windows).
+    // 40 ms each: 80 ms after a keyframe ask, 160 ms after a sweep.
     assert.ok(idle.n.key >= 2 && idle.n.sweep >= 2, `both kinds ran (${JSON.stringify(idle)})`);
-    assert.ok(idle.key >= 65 && idle.key <= 130, `after a keyframe ask: half the time (${JSON.stringify(idle)})`);
+    assert.ok(idle.key >= 75 && idle.key <= 90, `after a keyframe ask: half the time (${JSON.stringify(idle)})`);
     assert.ok(idle.sweep >= 1.5 * idle.key && idle.sweep <= 2.8 * idle.key, `after a sweep: a quarter, twice as long (${JSON.stringify(idle)})`);
     const rest = await gaps(true);
     assert.ok(rest.n.sweep >= 2 && rest.sweep <= 0.8 * idle.sweep, `sweeps while resting on the bar: half (${JSON.stringify(rest)} vs ${idle.sweep})`);
