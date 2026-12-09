@@ -24,9 +24,9 @@ Two kinds of release. Only maintainers make them; a public release is the projec
 3. Build the package. The Marketplace page is `README.md`; the VSIX carries it as its readme:
    ```
    npm ci
-   npm run package          # npx @vscode/vsce@<pinned> package
+   npm run package          # npx @vscode/vsce@<pinned> package --no-dependencies
    ```
-   Expect no warnings (repository, licence, icon and publisher are set). `npx @vscode/vsce ls --tree`
+   Expect no warnings (repository, licence, icon and publisher are set). `npx @vscode/vsce ls --tree --no-dependencies`
    shows what ships; it should stay near 4.7 MB (the WebAssembly decoder is 7.9 MB uncompressed).
    Tests, `docs/`, screenshots, icon sources and repository-only files are excluded by
    `.vscodeignore`; `LICENSE`, `THIRD_PARTY_NOTICES.md` and `media/libav-vpe/LICENSE-*` must ship.

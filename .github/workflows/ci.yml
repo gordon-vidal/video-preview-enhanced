@@ -286,11 +286,11 @@ jobs:
 
       - name: vsce package (dry run, nothing is published)
         shell: bash
-        run: npx --yes "@vscode/vsce@${VSCE_VERSION}" package --out vpe-ci.vsix
+        run: npx --yes "@vscode/vsce@${VSCE_VERSION}" package --no-dependencies --out vpe-ci.vsix
 
       - name: List package contents
         shell: bash
-        run: npx --yes "@vscode/vsce@${VSCE_VERSION}" ls --tree
+        run: npx --yes "@vscode/vsce@${VSCE_VERSION}" ls --tree --no-dependencies
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: runner.os == 'Linux'

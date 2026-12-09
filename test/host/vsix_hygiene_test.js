@@ -33,7 +33,7 @@ try {
   assert.deepEqual(checkVsixAssets(ROOT), [], 'the repo .vscodeignore keeps apps/ and src/ts/ out');
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   assert.deepEqual(pkg.workspaces, ['apps/web'], 'the extension is the workspace root and apps/web its only workspace');
-  assert.equal(pkg.dependencies, undefined, 'no runtime dependencies: the host ships bundled, so vsce lists none');
+  assert.equal(pkg.dependencies, undefined, 'no runtime dependencies: the host ships bundled and vsce packages with --no-dependencies, which would drop them');
   const web = JSON.parse(fs.readFileSync(path.join(ROOT, 'apps', 'web', 'package.json'), 'utf8'));
   assert.equal(web.private, true, 'the web app is never published to npm');
   finish('vsix hygiene: apps/ and src/ts/ never ship, the extension has no runtime dependencies');

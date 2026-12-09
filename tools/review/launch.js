@@ -95,8 +95,10 @@ async function launch(o) {
   // The extension opens its setup guide on the first start only with VS Code's default here.
   if (o.firstRun) settings['workbench.welcomePage.walkthroughs.openOnInstall'] = true;
   const settingsFile = path.join(userData, 'User', 'settings.json');
-  const buildArgs = ['--yes', '--prefer-offline', '@vscode/vsce', 'package', '-o', vsix];
-  const buildCmd = `(cd ${q(buildDir)}) npx --yes --prefer-offline @vscode/vsce package -o ${q(vsix)}`;
+  // --no-dependencies: node_modules may be a junction to a donor checkout, and npm then reports the linked
+  // workspace tree as broken; the extension is one bundle with no runtime dependencies, so the walk adds nothing.
+  const buildArgs = ['--yes', '--prefer-offline', '@vscode/vsce', 'package', '--no-dependencies', '-o', vsix];
+  const buildCmd = `(cd ${q(buildDir)}) npx --yes --prefer-offline @vscode/vsce package --no-dependencies -o ${q(vsix)}`;
   const wtCmd = `git -C ${q(main)} worktree add --detach ${q(src)} ${sha}`;
   const installArgs = ['--extensions-dir', extDir, '--user-data-dir', userData, '--install-extension', vsix];
   const installCmd = `${q(vs.cli)} ${installArgs.map((a, i) => (i % 2 ? q(a) : a)).join(' ')}`;

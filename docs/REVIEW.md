@@ -16,7 +16,7 @@ everywhere too. It works from any directory, by full path (`<repo>` is your clon
 It prints a summary (target, commit, version, VS Code version, profile path), waits until you close
 the window, then deletes the temporary profile, worktree and folder.
 
-What it does: resolves the target; builds the VSIX with `npx --yes @vscode/vsce package` from a
+What it does: resolves the target; builds the VSIX with `npx --yes @vscode/vsce package --no-dependencies` from a
 temporary detached worktree of that commit (the **committed** state; if another worktree has the
 branch checked out and has uncommitted changes it tells you, and `--dirty` builds from that working
 copy instead); starts the pinned portable VS Code (`test/vscode/.code/<version>`, fetched by
