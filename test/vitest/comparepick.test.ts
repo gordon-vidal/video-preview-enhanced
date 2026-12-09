@@ -4,7 +4,7 @@ import {
   getPickHook, pickRows, planAddToCompare, pushRecent, setPickHook,
 } from '../../src/ts/comparepick';
 import type { CollectFolderOptions, PickHook } from '../../src/ts/comparepick';
-import { TILE_KEYS as WIRE_TILE_KEYS } from '../../media/wire';
+import { TILE_KEYS as WIRE_TILE_KEYS } from '../../media/wire/tileKeys';
 
 describe('fileOfKey', () => {
   it('maps tile keys and scan keys to file indexes', () => {
