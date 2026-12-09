@@ -28,25 +28,22 @@
   function drawThumbPicture(cv, pic) {
     const ctx = cv && typeof cv.getContext === 'function' ? cv.getContext('2d') : null;
     if (!ctx || !pic) return false;
-    if (pic.bmp && pos(pic.w) && pos(pic.h)) {
-      const rot = Number(pic.rot) || 0;
-      const side = rot === 90 || rot === 270;
-      const w = side ? pic.h : pic.w;
-      const h = side ? pic.w : pic.h;
-      if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.translate(w / 2, h / 2);
-      ctx.rotate((rot * Math.PI) / 180);
-      ctx.drawImage(pic.bmp, -pic.w / 2, -pic.h / 2);
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      return true;
-    }
-    if (pos(pic.width) && pos(pic.height)) {
-      if (cv.width !== pic.width || cv.height !== pic.height) { cv.width = pic.width; cv.height = pic.height; }
-      ctx.drawImage(pic, 0, 0, cv.width, cv.height);
-      return true;
-    }
-    return false;
+    const bmp = pic.bmp && pos(pic.w) && pos(pic.h);
+    if (!bmp && !(pos(pic.width) && pos(pic.height))) return false;
+    const src = bmp ? pic.bmp : pic;
+    const sw = bmp ? pic.w : pic.width;
+    const sh = bmp ? pic.h : pic.height;
+    const rot = bmp ? Number(pic.rot) || 0 : 0;
+    const side = rot === 90 || rot === 270;
+    if (!(pos(cv.width) && pos(cv.height))) { cv.width = side ? sh : sw; cv.height = side ? sw : sh; }
+    const s = Math.min(cv.width / (side ? sh : sw), cv.height / (side ? sw : sh));
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    ctx.translate(cv.width / 2, cv.height / 2);
+    ctx.rotate((rot * Math.PI) / 180);
+    ctx.drawImage(src, (-sw * s) / 2, (-sh * s) / 2, sw * s, sh * s);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    return true;
   }
 
   const { offsetFrames, offsetSeconds, presentation } = timeline;
@@ -326,16 +323,10 @@
         else if (q.cb && typeof q.cb.getContext === 'function') {
           let drawn = false;
           try { drawn = drawThumbPicture(q.cb, picture); } catch { drawn = false; }
-          const st = q.cb.style;
-          if (drawn) { if (st) { st.width = ''; st.height = ''; } } else {
-            // Fixed CSS size: sized from the canvas' clientWidth x dpr it grew on every hover on HiDPI screens.
-            const nw = pos(c.width) || 16;
-            const nh = pos(c.height) || 9;
-            const s = Math.min(320 / nw, 240 / nh);
-            const w = Math.max(1, Math.round(nw * s));
-            const h = Math.max(1, Math.round(nh * s));
-            if (st) { st.width = `${w}px`; st.height = `${h}px`; }
-            draw(q.cb, c.id, frame, { width: w, height: h });
+          if (!drawn) {
+            // The canvas' own backing size: sized from its clientWidth x dpr it grew on every hover on HiDPI screens.
+            const dpr = (typeof window !== 'undefined' && Number(window.devicePixelRatio) > 0) ? Number(window.devicePixelRatio) : 1;
+            draw(q.cb, c.id, frame, { width: (pos(q.cb.width) || 320) / dpr, height: (pos(q.cb.height) || 180) / dpr });
           }
         }
       };

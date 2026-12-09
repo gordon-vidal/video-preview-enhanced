@@ -35,7 +35,8 @@
   const THUMB_H = 128;
   const THUMB_MIN_W = 64;
   const CARD_PAD_X = 12;
-  const LIFT_AND_LABELS_Y = 72;
+  const LIFT_AND_LABEL_Y = 52;
+  const CHAPTER_Y = 21;
   const keepSeekKeys = keepKeysLocal([...ARROW_KEYS, ...EDGE_KEYS, ...PAGE_KEYS, ' ', 'Enter']);
 
   const now = $derived(fromSignal(clock));
@@ -87,12 +88,33 @@
     for (let i = 0; i < chapters.length; i++) if (chapters[i]!.start <= hover.seconds + 1e-3) at = i;
     return at === null ? null : chapters[at]!.title || `Chapter ${at + 1}`;
   });
-  const thumbW = $derived.by(() => {
+  const labelW = $derived(clamp((hover?.width ?? THUMB_W) - CARD_PAD_X, THUMB_MIN_W, THUMB_W));
+  const showChapter = $derived(!!hoverChapter && !!hover && hover.room >= LIFT_AND_LABEL_Y + CHAPTER_Y);
+  const thumbFit = $derived.by(() => {
     if (!hover) return THUMB_W;
-    const fit = Math.min(THUMB_W, hover.width - CARD_PAD_X, ((hover.room - LIFT_AND_LABELS_Y) * THUMB_W) / THUMB_H);
-    return Math.round(clamp(fit, THUMB_MIN_W, THUMB_W));
+    const above = LIFT_AND_LABEL_Y + (showChapter ? CHAPTER_Y : 0);
+    return Math.floor(Math.min(labelW, hover.width - CARD_PAD_X, ((hover.room - above) * THUMB_W) / THUMB_H));
   });
-  const thumbH = $derived(Math.round((thumbW * THUMB_H) / THUMB_W));
+  const showThumb = $derived(!scrubbing && thumbFit >= THUMB_MIN_W);
+  const thumbW = $derived(clamp(thumbFit, THUMB_MIN_W, THUMB_W));
+  const thumbH = $derived(Math.floor((thumbW * THUMB_H) / THUMB_W));
+  const hoverAt = $derived(hover?.seconds);
+  const hoverOpen = $derived(hover !== null);
+  $effect(() => {
+    const el = track;
+    if (!hoverOpen || !el) return;
+    const view = el.ownerDocument.defaultView;
+    const refit = (): void => {
+      if (!hover) return;
+      const box = el.getBoundingClientRect();
+      if (!box.width) { hover = null; return; }
+      if (box.width !== hover.width || box.top !== hover.room) hover = { ...hover, width: box.width, room: box.top };
+    };
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(refit);
+    ro?.observe(el);
+    view?.addEventListener('resize', refit);
+    return () => { ro?.disconnect(); view?.removeEventListener('resize', refit); };
+  });
   let previewWidth = $state(0);
   $effect(() => {
     const el = previewEl;
@@ -214,7 +236,7 @@
 
   // Re-runs on every hover move; the engine may paint later, into the same canvas.
   const paintThumb: Attachment<HTMLCanvasElement> = (canvas) => {
-    const at = hover?.seconds;
+    const at = hoverAt;
     if (at !== undefined && preview) canvas.toggleAttribute('data-painted', preview(canvas, at));
   };
 
@@ -293,7 +315,7 @@
         style:left={previewLeft}
         class="vpe-card pointer-events-none absolute bottom-[22px] z-seek-preview flex -translate-x-1/2 flex-col items-center gap-1 p-1 shadow-low"
       >
-        {#if !scrubbing}
+        {#if showThumb}
           <div
             data-seek-thumb-card
             style:width="{thumbW}px"
@@ -310,8 +332,8 @@
         <span data-seek-preview-label class="px-1 font-mono text-[11px] whitespace-nowrap text-fg tabular-nums">
           {formatClock(hover.seconds)}{hoverFrame !== null ? ` · f${hoverFrame}` : ''}
         </span>
-        {#if hoverChapter}
-          <span data-seek-chapter style:max-width="{thumbW}px" class="truncate px-1 font-sans text-[11px] text-dim">{hoverChapter}</span>
+        {#if showChapter}
+          <span data-seek-chapter style:max-width="{showThumb ? thumbW : labelW}px" class="truncate px-1 font-sans text-[11px] text-dim">{hoverChapter}</span>
         {/if}
       </div>
     {/if}

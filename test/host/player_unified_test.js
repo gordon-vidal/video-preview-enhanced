@@ -1653,13 +1653,20 @@ test('engine adapter: a seek-bar thumbnail (thumbs.js { bmp, w, h, rot }) fills 
     return { width: w, height: h, style: {}, clientWidth: 0, clientHeight: 0, ops, getContext: () => ctx };
   };
   const bmp = { id: 'bitmap' };
-  const cv = canvas();
-  assert.strictEqual(EngineAdapter.drawThumbPicture(cv, { bmp, w: 160, h: 90, rot: 0 }), true);
-  assert.deepStrictEqual([cv.width, cv.height], [160, 90], 'sized to the picture');
-  assert.deepStrictEqual(cv.ops.find((o) => o[0] === 'drawImage').slice(0, 2), ['drawImage', bmp]);
-  const turned = canvas();
-  EngineAdapter.drawThumbPicture(turned, { bmp, w: 160, h: 90, rot: 90 });
-  assert.deepStrictEqual([turned.width, turned.height], [90, 160], 'turned like the video');
+  // The seek preview's 456 x 256 canvas keeps its size; the picture is fitted inside it, centred and turned.
+  for (const [w, h, rot, drawn, why] of [
+    [320, 180, 0, [455, 256], '16:9'], [240, 134, 90, [256, 143], 'turned portrait'], [320, 212, 0, [386, 256], '3:2'],
+  ]) {
+    const cv = canvas(456, 256);
+    assert.strictEqual(EngineAdapter.drawThumbPicture(cv, { bmp, w, h, rot }), true);
+    assert.deepStrictEqual([cv.width, cv.height], [456, 256], `${why}: the backing canvas is kept`);
+    const d = cv.ops.find((o) => o[0] === 'drawImage');
+    assert.strictEqual(d[1], bmp);
+    assert.deepStrictEqual(d.slice(5).map(Math.round), drawn, `${why}: fitted`);
+    assert.deepStrictEqual([d[3], d[4]].map((v, i) => Math.round(v * -2)), drawn, `${why}: centred`);
+    assert.deepStrictEqual(cv.ops.find((o) => o[0] === 'translate'), ['translate', 228, 128]);
+    assert.deepStrictEqual(cv.ops.find((o) => o[0] === 'rotate'), ['rotate', (rot * Math.PI) / 180]);
+  }
   assert.strictEqual(EngineAdapter.drawThumbPicture(canvas(), null), false);
   assert.strictEqual(EngineAdapter.drawThumbPicture(canvas(), { bmp }), false, 'no size: nothing drawn');
   // Through the adapter: the player's thumbnail service answers with such a picture.
@@ -1670,7 +1677,8 @@ test('engine adapter: a seek-bar thumbnail (thumbs.js { bmp, w, h, rot }) fills 
   const A = EngineAdapter.create({ clips: [{ id: 'A', fps: 25, frames: 250, width: 320, height: 180 }], getPlayer: () => player });
   const hover = canvas();
   A.thumbnail('A', 2, hover, false);
-  assert.deepStrictEqual([hover.width, hover.height], [64, 36], 'the hover canvas shows the thumbnail, not the shown frame');
+  assert.deepStrictEqual([hover.width, hover.height], [300, 150], 'the hover canvas keeps its size');
+  assert.strictEqual(hover.ops.find((o) => o[0] === 'drawImage')[1], bmp, 'the hover canvas shows the thumbnail, not the shown frame');
   // A tile at 100 % of a 320 px picture is smoothed; zoomed past 200 % it is drawn nearest-neighbour.
   const tile = canvas(640, 360);
   A.draw(tile, 'A', 0, { width: 640, height: 360, picMode: 'fit', zoom: 1 });
