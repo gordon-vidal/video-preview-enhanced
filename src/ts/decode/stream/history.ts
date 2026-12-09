@@ -1,4 +1,5 @@
 // Seeks: answered from the joint audio+video history (SeekHistoryBuffer) when it holds the target, else a new start.
+import { stillRunning } from '../../platform/process/media-process-host';
 import { AUDIO_RATE } from '../../stream-buffer';
 import { stepBackStart } from './output-size';
 import type { HeldPackets, StreamSeek } from '../contracts';
@@ -36,7 +37,7 @@ export function seek(s: StreamView, m: StreamSeek): void {
   const now = s.hostClock.now();
   const quiet = now - s.lastSeekAt >= SEEK_QUIET_MS;
   s.lastSeekAt = now;
-  const startingHere = !!s.proc && s.proc.exitCode === null && !s.proc.signalCode
+  const startingHere = !!s.proc && stillRunning(s.proc)
     && !s.gotOutput && s.aNext === 0 && t === s.base && t === s.vBase;
   if (!interruptedOverlap && !s.resizePending && (startingHere || s.reuseHistory(t))) {
     s.waiting = null;
@@ -95,7 +96,7 @@ export function reuseHistory(s: StreamView, t: number): boolean {
   if (s.buf.configuration && s.buf.configuration !== s.cacheConfiguration()) return false;
   if (s.mixedHistoryFrom !== null && s.mixedHistoryFrom !== undefined && t < s.mixedHistoryFrom - 0.25 / s.fps) return false;
   const proc = s.proc;
-  const running = !!proc && proc.exitCode === null && !proc.signalCode;
+  const running = !!proc && stillRunning(proc);
   let at = s.buf.reuse(t, { hasProc: !!proc, running, videoEnded: s.videoEnded,
     detached: s.restored && !s.audioProc, restored: s.restored });
   if (at === null) {

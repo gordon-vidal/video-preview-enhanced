@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **A looping clip keeps its GPU decoding:** with native ffmpeg, if the ffmpeg prepared for the loop's restart was ended by the system (for example killed by a signal), the restart now starts a fresh one instead of picking up the dead process, which made the player give up on GPU decoding and switch the whole tab to software.
 - **No false "Slower than real time" notice past the last picture:** when the sound runs longer than the picture (such as `audio_longer.mp4`), seeking or playing past the last picture no longer counts the held final picture as late decoding, so the notice and the slow-decoding state stay away while decoding keeps up.
 
 ## 0.15.1 (2026-12-09)

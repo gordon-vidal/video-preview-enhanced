@@ -5,7 +5,7 @@ import type * as frameserver from '../../frameserver';
 import * as stamps from '../../nativepts';
 import { systemClock } from '../../platform/clock';
 import type { HostClock, TimerHandle } from '../../platform/clock';
-import { nodeMediaProcessHost } from '../../platform/process/media-process-host';
+import { nodeMediaProcessHost, stillRunning } from '../../platform/process/media-process-host';
 import type { MediaProcessHost } from '../../platform/process/media-process-host';
 import type {
   DecoderDebugState, DecoderFail, DecoderInput, DecoderLog, DecoderPost, DecoderRequest, DecoderSink, DecoderTools, HostDecoder, NativeDecoderOptions, ProbeResult,
@@ -363,7 +363,7 @@ export class NativeDecoder implements HostDecoder<DecoderRequest, DecoderDebugSt
       transport: this.link === 'stream' ? this.frameServerTransport : this.link,
       size: [this.w, this.h],
       pendingRestart: !!this.resizePending,
-      ffmpegProcesses: [this.proc, this.standby].filter((p) => p?.pid && p.exitCode === null && !p.signalCode).length,
+      ffmpegProcesses: [this.proc, this.standby].filter((p) => p?.pid && stillRunning(p)).length,
     };
   }
 
@@ -422,7 +422,7 @@ export class NativeDecoder implements HostDecoder<DecoderRequest, DecoderDebugSt
     if (proc.stampQ) proc.stampQ.length = 0;
     // A paused stdout can otherwise keep unread pictures after the process exits.
     proc.stdout?.destroy?.();
-    if (proc.exitCode === null && !proc.signalCode) proc.kill('SIGKILL');
+    if (stillRunning(proc)) proc.kill('SIGKILL');
   }
 
   dispose(): void {

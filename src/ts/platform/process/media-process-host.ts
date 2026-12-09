@@ -53,6 +53,15 @@ export interface MediaProcess {
   off(event: 'error', listener: MediaErrorListener): this;
 }
 
+export interface ExitState {
+  readonly exitCode: number | null;
+  readonly signalCode?: string | null | undefined;
+}
+
+export function stillRunning(p: ExitState): boolean {
+  return p.exitCode === null && !p.signalCode;
+}
+
 export interface MediaProcessHost {
   spawn(spec: MediaSpawnSpec): MediaProcess;
 }

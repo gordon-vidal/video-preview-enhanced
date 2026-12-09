@@ -1,4 +1,5 @@
 // Video process transitions: restart, an overlapping replacement spliced in at a keyframe, the loop's standby, stop.
+import { stillRunning } from '../../platform/process/media-process-host';
 import { SeekHistoryBuffer } from '../../stream-buffer';
 import type { FfmpegProc, StreamProc, StreamView } from './stream-view';
 
@@ -15,7 +16,7 @@ export function transitionVideo(s: StreamView, playing: boolean): void {
   s.cancelOverlap();
   const spliceT = (Math.round(s.nextVideoTime() * s.fps) + Math.ceil(OVERLAP_LEAD_S * s.fps)) / s.fps;
   if (!playing || !s.allowOverlap || s.hidden || s.disposed || s.startTimer
-    || !s.proc || s.proc.exitCode !== null || s.proc.signalCode || !(spliceT < (s.pr.duration ?? NaN) - 0.5)
+    || !s.proc || !stillRunning(s.proc) || !(spliceT < (s.pr.duration ?? NaN) - 0.5)
     || s.pipelineMode === 'direct-stream' || s.useDirectStream()) {
     s.restartVideo();
     return;
@@ -131,7 +132,7 @@ export function takeStandby(s: StreamView, t: number): StreamProc | null {
   s.standby = null;
   if (!sb) return null;
   s.hostClock.clear(sb.timer);
-  if (sb.t === t && sb.pid && sb.exitCode === null && !sb.signalCode) { sb.adopted = true; return sb; }
+  if (sb.t === t && sb.pid && stillRunning(sb)) { sb.adopted = true; return sb; }
   sb.kill('SIGKILL');
   return null;
 }
@@ -150,5 +151,5 @@ export function kill(s: StreamView): void {
 export function stopProcess(proc: FfmpegProc | null | undefined): void {
   if (!proc) return;
   proc.stdout.destroy();
-  if (proc.exitCode === null && !proc.signalCode) proc.kill('SIGKILL');
+  if (stillRunning(proc)) proc.kill('SIGKILL');
 }

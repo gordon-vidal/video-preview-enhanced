@@ -1,4 +1,5 @@
 // The kept-running decoder: a paused seek's encode served by an ffmpeg that stays up, with its own GPU session.
+import { stillRunning } from '../../platform/process/media-process-host';
 import { isGpuEncoder } from '../../transcode_args';
 import { WARM_ENCODERS, WarmDecoder, warmSourceRefusal } from '../../warm-decoder';
 import { messageOf } from './stream-view';
@@ -53,7 +54,7 @@ export function startWarm(s: StreamView, argv: string[], key: string): boolean {
       if (s.warm === w) s.disposeWarm('its GPU encoder session goes to a higher-priority stream');
       else if (w) w.dispose('preempted');
     },
-    canPreempt: () => !(s.warm === w && s.proc && s.proc.warm && s.proc.exitCode === null && !s.proc.signalCode),
+    canPreempt: () => !(s.warm === w && s.proc && s.proc.warm && stillRunning(s.proc)),
   }) : null;
   const done = (): void => { if (ended && !alive) s.gpu.release(token); };
   if (gpu && !token) {
