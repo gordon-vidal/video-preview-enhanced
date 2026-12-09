@@ -1681,9 +1681,9 @@ function createEngine(env) {
         show = this.queue.shift();
       }
       if (show) {
-        this.shownLate = this.playing && now - show.t > 1 / (this.fps || 30);
+        this.shownLate = this.playing && transport.pictureLate({ clock: now, picture: show.t, eof: this.pipeline().drained, queued: this.queue.length, after: 1 / (this.fps || 30) });
         if (this.shownLate) this.late = (this.late || 0) + 1;
-        if (!this.followerClock && this.playing && now - show.t > 0.25 && this.vmode !== 'none') {
+        if (!this.followerClock && this.playing && transport.pictureLate({ clock: now, picture: show.t, eof: this.pipeline().drained, queued: this.queue.length, after: 0.25 }) && this.vmode !== 'none') {
           const decision = this.catchUpPolicy.late({
             now: performance.now(), whenSlow: this.whenSlow, lateBy: now - show.t, soft: this.vmode === 'soft',
             remote: !!this.remoteStream, skipping: !!this.skipping,

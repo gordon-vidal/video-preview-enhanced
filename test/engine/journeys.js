@@ -118,4 +118,17 @@ async function abloop(P) {
   assert(!ab.isRange() && ab.a === null && ab.b === null, 'pressing A and B again clears the loop');
 }
 
-module.exports = { steps, seeks, msRounded, endKey, edges, eof, abloop, assert };
+/** Sound longer than the picture: a seek past the last picture while playing is no "slower than real time". */
+async function soundPastPicture(P, from) {
+  P.play();
+  assert(await P.until(() => P.playing() && P.time() > 0.3, 'playing'), 'not playing');
+  P.seek(from);
+  assert(await P.until(() => P.playing() && P.time() > from + 1, 'playing past the last picture', 30000), `stuck at ${P.time()} s`);
+  await sleep(500);
+  const slow = P.logs.filter((l) => /Slower than real time|decoding behind real time/.test(l));
+  assert(!slow.length, `a seek past the last picture counted as slow decoding: ${slow.join(' | ')}`);
+  assert(!P.player.behindUntil, 'the decoder is marked behind past the last picture');
+  P.pause();
+}
+
+module.exports = { steps, seeks, msRounded, endKey, edges, eof, abloop, soundPastPicture, assert };

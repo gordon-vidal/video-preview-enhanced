@@ -39,6 +39,11 @@ export function decoderEnd(s: {
   return { at, drained, reason: classifyEnd(at, s.start, s.duration, s.fps, s.eof) };
 }
 
+/** The file's last picture, held while sound runs on (audio longer than the picture), is never late: nothing is left to decode. */
+export function pictureLate(s: { clock: number; picture: number; eof: boolean; queued: number; after: number }): boolean {
+  return !(s.eof && s.queued === 0) && s.clock - s.picture > s.after;
+}
+
 export function decodedEnd(start: number, fps: number, lastPicture?: number, audioEnd?: number): number {
   return Math.max(start, lastPicture === undefined ? -Infinity : lastPicture + 1 / fps, audioEnd ?? -Infinity);
 }

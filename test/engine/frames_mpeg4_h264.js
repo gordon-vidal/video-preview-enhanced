@@ -14,4 +14,5 @@ runJobs('engine frames: MPEG-4 Part 2, H.264', [
   }],
   ['end-key/audio_longer_soft.mkv', 'audio_longer_soft.mkv', (P) => J.endKey(P, 59)],
   ['end-key/audio_longer.mp4', 'audio_longer.mp4', (P) => J.endKey(P, 59)],
+  ['seek-past-picture/audio_longer.mp4', 'audio_longer.mp4', (P) => J.soundPastPicture(P, 3)],
 ]);
