@@ -1,5 +1,6 @@
 import { effect, signal, type ReadonlySignal } from '@preact/signals-core';
 import type { CommitKind, TabIntent } from '../playback/index';
+import { offsetFrames } from '../playback/timeline';
 import type { FolderCarry, IPagePlatform, PageEvent, SavedPage, SharedPlaybackPrefs, StoredValue, TileMessage } from '../session/contracts';
 import type { FolderRail } from '../session/FolderRail';
 import type { AudioTrackSource, MediaFacts } from '../session/HostPorts';
@@ -721,8 +722,7 @@ export class SveltePageView implements PageViewApi {
       if (!this.disposed && !signal?.aborted && t.tiles.includes(id)) {
         const off = WorkspaceModel.getOffset(t, id);
         const r = this.bridge.clipFps(id);
-        const offFrames = off.unit === 'ms' ? (off.v / 1000) * r : off.v;
-        const frame = Math.round(((f - offFrames) / r) * (t.fps || this.bridge.fps()));
+        const frame = Math.round(((f - offsetFrames(off, r)) / r) * (t.fps || this.bridge.fps()));
         this.bridge.inSession(() => this.d.session.handlePlaybackEvent({ type: 'frame', clipId: t.clockId || t.tiles[0] || '', frame }));
       }
       return f;

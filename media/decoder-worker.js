@@ -56,6 +56,7 @@ const serial = (fn) => (chain = chain.then(fn, fn));
 
 self.onmessage = (e) => {
   const m = e.data;
+  if (!m || typeof m.type !== 'string') { log(`malformed message ${m === null ? 'null' : typeof m} ignored`); return; }
   if (m.type === 'block') {
     // Answers can arrive while a queued call is waiting for exactly this data.
     if (libav) libav.ff_block_reader_dev_send('in', m.pos, m.data.byteLength ? m.data : null);
@@ -89,7 +90,7 @@ self.onmessage = (e) => {
         case 'fastDecode': return await fastDecode(m);
         case 'videoMode': return await videoToSoft();
         case 'rereadVideo': return await rereadVideo(m);
-        default: return undefined;
+        default: log(`unknown message type ${JSON.stringify(m.type)} ignored`); return undefined;
       }
     } catch (err) {
       post({ type: 'error', where: m.type, id: m.id, ...(m.gen !== undefined ? { gen: m.gen } : {}), message: String(err && err.message || err), stack: err && err.stack });

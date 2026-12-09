@@ -1,4 +1,5 @@
 import type { Player, TabIntent } from '../playback/index';
+import { offsetFrames } from '../playback/timeline';
 import type { PageSession } from '../session/PageSession';
 import type { ClipCatalog } from './ClipCatalog';
 import type { PageScope } from './PageScope';
@@ -105,8 +106,7 @@ export class TabReadings {
     const fps = (c && c.fps) || t.fps || 24;
     const { engineApi } = this.deps;
     if (engineApi && typeof engineApi.sharedFrameAt === 'function') return engineApi.sharedFrameAt(frame, fps, t.fps, off);
-    const o: { unit?: string; v?: number } = typeof off === 'object' && off ? off : {};
-    return Math.round(frame) - Math.round(off ? (o.unit === 'ms' ? ((Number(o.v) || 0) / 1000) * fps : Number(o.v) || 0) : 0);
+    return Math.round(frame) - Math.round(offsetFrames(off, fps));
   }
 
   targetOf(t: TabIntent, id: string, frame = t.frame): number | null {

@@ -1,3 +1,5 @@
+import { baseSize, type FitMode } from '../playback/picture-geometry';
+
 /** Odd: the centre pixel is the cursor. Same values as media/inspect.js. */
 export const LOUPE_PX = 15;
 export const LOUPE_SCALE = 8;
@@ -112,16 +114,15 @@ export function besidePointer(
   return { left: Math.max(4, left), top: Math.max(4, top) };
 }
 
+const CSS_FIT: Readonly<Record<string, FitMode>> = { fill: 'stretch', contain: 'fit', cover: 'fill', none: 'actual' };
+
 /** Where a `w`×`h` picture lands in `box` under CSS object-fit (fill, contain, cover, none: centred). */
 export function objectFitRect(box: PixelRect, w: number, h: number, fit: string): PixelRect | null {
   if (!(box.width > 0 && box.height > 0 && w > 0 && h > 0)) return null;
-  const scale = fit === 'contain' ? Math.min(box.width / w, box.height / h)
-    : fit === 'cover' ? Math.max(box.width / w, box.height / h)
-    : fit === 'none' ? 1
-    : NaN;
-  if (Number.isNaN(scale)) return { ...box };
-  const width = w * scale;
-  const height = h * scale;
+  const mode = CSS_FIT[fit];
+  if (!mode) return { ...box };
+  const size = { w, h };
+  const { w: width, h: height } = baseSize(mode, { drawn: size, source: size, viewport: { w: box.width, h: box.height }, dpr: 1 });
   return { left: box.left + (box.width - width) / 2, top: box.top + (box.height - height) / 2, width, height };
 }
 

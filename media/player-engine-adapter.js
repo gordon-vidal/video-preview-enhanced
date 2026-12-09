@@ -1,7 +1,7 @@
 // @ts-check
 'use strict';
 (function (root) {
-  const { timeline, clock: clockApi } = typeof module === 'object' && module.exports
+  const { timeline, clock: clockApi, pictureGeometry } = typeof module === 'object' && module.exports
     ? /** @type {typeof import('./playback/index')} */ (require('./dist/playback-core'))
     : /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
   // checkJs: start
@@ -50,29 +50,6 @@
   }
 
   const { offsetFrames, offsetSeconds, presentation } = timeline;
-
-  /**
-   * @param {{ width: number, height: number }} nat @param {number} cellW @param {number} cellH
-   * @param {string} mode @param {number} zoom @param {number} panX @param {number} panY
-   * @returns {Rect}
-   */
-  function plainRect(nat, cellW, cellH, mode, zoom, panX, panY) {
-    const cw = Math.max(0, Number(cellW) || 0);
-    const ch = Math.max(0, Number(cellH) || 0);
-    let w;
-    let h;
-    if (mode === 'stretch') { w = cw; h = ch; }
-    else if (mode === 'actual') { w = nat.width; h = nat.height; }
-    else {
-      const s = mode === 'fill' ? Math.max(cw / nat.width, ch / nat.height) : Math.min(cw / nat.width, ch / nat.height);
-      w = nat.width * s;
-      h = nat.height * s;
-    }
-    const z = Number(zoom) > 0 ? Number(zoom) : 1;
-    w *= z;
-    h *= z;
-    return { x: (cw - w) / 2 + (Number(panX) || 0), y: (ch - h) / 2 + (Number(panY) || 0), w, h };
-  }
 
   /** @param {string} b64 */
   function base64Bytes(b64) {
@@ -276,7 +253,11 @@
           }
         } catch {}
       }
-      return plainRect(nat, cellW, cellH, mode, zoom, panX, panY);
+      const size = { w: nat.width, h: nat.height };
+      const view = { w: Math.max(0, Number(cellW) || 0), h: Math.max(0, Number(cellH) || 0) };
+      const z = Number(zoom) > 0 ? Number(zoom) : 1;
+      const r = pictureGeometry.rectOf({ mode: /** @type {any} */ (mode), zoom: z, cx: 0.5, cy: 0.5 }, { drawn: size, source: size, viewport: view, dpr: 1 });
+      return { x: r.x + (Number(panX) || 0), y: r.y + (Number(panY) || 0), w: r.w, h: r.h };
     }
 
     /**
@@ -690,7 +671,7 @@
     return /** @satisfies {EngineAdapter} */ (adapter);
   }
 
-  const api = { create, offsetFrames, offsetSeconds, tileFrameAt, sharedFrameAt, plainRect, clockToTileFrame, formatPixel, drawThumbPicture, NEAREST_AT };
+  const api = { create, offsetFrames, offsetSeconds, tileFrameAt, sharedFrameAt, clockToTileFrame, formatPixel, drawThumbPicture, NEAREST_AT };
   // checkJs: end
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.VpeEngineAdapter = api;

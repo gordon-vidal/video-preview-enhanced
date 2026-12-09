@@ -3,6 +3,9 @@
 // The pan is a picture point, not pixels, so Compare can apply one view to every tile.
 'use strict';
 (function (root) {
+  const { pictureGeometry: geometry } = typeof module === 'object' && module.exports
+    ? /** @type {typeof import('./playback/index')} */ (require('./dist/playback-core'))
+    : /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
   const MODES = ['fit', 'fill', 'stretch', 'actual'];
   const NAMES = { fit: 'Fit', fill: 'Fill', stretch: 'Stretch', actual: '100%' };
   const WORDS = {
@@ -12,8 +15,6 @@
     actual: 'one video pixel is one screen pixel; drag to move',
   };
   const SHORT = { fit: 'whole picture', fill: 'no bars, cropped', stretch: 'distorted', actual: 'pixel for pixel' };
-  const ABS_MAX = 64; // device pixels per video pixel at most
-  const ACTUAL_MIN = 1 / 16;
   const STEP = 1.25;
 
   const isMode = (m) => MODES.includes(m);
@@ -23,79 +24,13 @@
   const fresh = (mode = 'fit') => ({ mode: parse(mode), zoom: 1, cx: 0.5, cy: 0.5 });
   const plain = (v) => v.zoom === 1 && v.cx === 0.5 && v.cy === 0.5;
 
-  /**
-   * @param {string} mode
-   * @param {{w:number,h:number}} nat drawn size (the canvas; native frames may be smaller than the source)
-   * @param {{w:number,h:number}} src the video's own size
-   * @param {{w:number,h:number}} view
-   * @param {{dpr?:number}} [o]
-   */
-  function baseSize(mode, nat, src, view, o = {}) {
-    const dpr = o.dpr || 1;
-    if (!(nat.w > 0 && nat.h > 0 && view.w > 0 && view.h > 0)) return { w: 0, h: 0 };
-    if (mode === 'stretch') return { w: view.w, h: view.h };
-    if (mode === 'fill') {
-      const s = Math.max(view.w / nat.w, view.h / nat.h);
-      return { w: nat.w * s, h: nat.h * s };
-    }
-    if (mode === 'actual') {
-      const s = src.w > 0 && src.h > 0 ? src.w / nat.w : 1; // the source's width: the canvas may hold a smaller native frame
-      return { w: (nat.w * s) / dpr, h: (nat.h * s) / dpr };
-    }
-    const s = Math.min(view.w / nat.w, view.h / nat.h); // grows a small picture too
-    return { w: nat.w * s, h: nat.h * s };
-  }
-
-  function limits(mode, base, src, o = {}) {
-    const dpr = o.dpr || 1;
-    const max = base.w > 0 && src.w > 0 ? Math.max(1, (ABS_MAX * src.w) / dpr / base.w) : ABS_MAX;
-    return { min: mode === 'actual' ? ACTUAL_MIN : 1, max };
-  }
-
-  function clampAxis(c, size, area) {
-    if (!(size > area)) return 0.5;
-    const half = area / (2 * size);
-    return Math.max(half, Math.min(1 - half, c));
-  }
-
-  /**
-   * @returns {{x:number,y:number,w:number,h:number}}
-   */
-  function rectOf(v, nat, src, view, o = {}) {
-    const b = baseSize(v.mode, nat, src, view, o);
-    const w = b.w * v.zoom;
-    const h = b.h * v.zoom;
-    const cx = clampAxis(v.cx, w, view.w);
-    const cy = clampAxis(v.cy, h, view.h);
-    return { x: view.w / 2 - cx * w, y: view.h / 2 - cy * h, w, h };
-  }
-
-  function clamp(v, nat, src, view, o = {}) {
-    const b = baseSize(v.mode, nat, src, view, o);
-    if (!b.w) return { ...v };
-    const lim = limits(v.mode, b, src, o);
-    const zoom = Math.max(lim.min, Math.min(lim.max, v.zoom));
-    return { mode: v.mode, zoom, cx: clampAxis(v.cx, b.w * zoom, view.w), cy: clampAxis(v.cy, b.h * zoom, view.h) };
-  }
-
-  function zoomAt(v, zoom, px, py, nat, src, view, o = {}) {
-    const b = baseSize(v.mode, nat, src, view, o);
-    if (!b.w) return { ...v };
-    const r = rectOf(v, nat, src, view, o);
-    const lim = limits(v.mode, b, src, o);
-    const z = Math.max(lim.min, Math.min(lim.max, zoom));
-    const w = b.w * z;
-    const h = b.h * z;
-    const u = r.w > 0 ? (px - r.x) / r.w : 0.5;
-    const t = r.h > 0 ? (py - r.y) / r.h : 0.5;
-    return { mode: v.mode, zoom: z, cx: clampAxis((view.w / 2 - px) / w + u, w, view.w), cy: clampAxis((view.h / 2 - py) / h + t, h, view.h) };
-  }
-
-  function panBy(v, dx, dy, nat, src, view, o = {}) {
-    const r = rectOf(v, nat, src, view, o);
-    if (!(r.w > 0 && r.h > 0)) return { ...v };
-    return { ...v, cx: clampAxis(v.cx - dx / r.w, r.w, view.w), cy: clampAxis(v.cy - dy / r.h, r.h, view.h) };
-  }
+  const geo = (nat, src, view, o) => ({ drawn: nat, source: src, viewport: view, dpr: o.dpr || 1 });
+  const baseSize = (mode, nat, src, view, o = {}) => geometry.baseSize(/** @type {any} */ (mode), geo(nat, src, view, o));
+  const limits = (mode, base, src, o = {}) => geometry.zoomLimits(/** @type {any} */ (mode), base, src, o.dpr || 1);
+  const rectOf = (v, nat, src, view, o = {}) => geometry.rectOf(v, geo(nat, src, view, o));
+  const clamp = (v, nat, src, view, o = {}) => geometry.clampView(v, geo(nat, src, view, o));
+  const zoomAt = (v, zoom, px, py, nat, src, view, o = {}) => geometry.zoomAt(v, zoom, px, py, geo(nat, src, view, o));
+  const panBy = (v, dx, dy, nat, src, view, o = {}) => geometry.panBy(v, dx, dy, geo(nat, src, view, o));
 
   function overflows(c) {
     return !c.add && (c.full.w > c.w + 0.5 || c.full.h > c.h + 0.5);
