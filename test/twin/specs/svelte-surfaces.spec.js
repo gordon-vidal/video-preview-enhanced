@@ -471,6 +471,31 @@ module.exports.tests = [
     },
   },
   {
+    name: 'Compare tile bar holds the four actions and its (i) opens Media info on that tile',
+    clip: FOLDER_CLIP,
+    timeout: 30000,
+    async run(t) {
+      const { page } = t;
+      await t.waitFor(() => t.panel.posted.some((m) => m.type === 'rail'), { message: 'the rail listing' });
+      const rail = await openSidebar(t);
+      await rail.getByRole('tab', { name: 'Folder' }).click();
+      await rail.getByRole('button', { name: 'Compare with n2.mp4', exact: true }).click();
+      await t.waitFor(async () => (await t.button('Compare options').count()) === 1, { timeout: 10000, message: 'Compare' });
+      await rail.getByRole('button', { name: 'Close folder' }).click();
+      const tileB = page.locator('[data-tile][data-letter="B"]');
+      await t.waitFor(async () => (await tileB.count()) === 1, { message: 'tile B' });
+      const actions = await tileB.locator('[data-tile-actions] button').evaluateAll((buttons) => buttons.map((b) => b.getAttribute('aria-label')));
+      t.assert(JSON.stringify(actions) === JSON.stringify(['Make B primary', 'Sound from B', 'Spotlight B', 'Remove B from compare']), `tile B bar: ${actions}`);
+      await tileB.hover();
+      await page.getByRole('button', { name: 'Media info for B', exact: true }).click();
+      const info = page.locator('section[aria-label="Media info"]');
+      await t.waitFor(() => info.isVisible(), { message: 'the Media info card' });
+      const tab = info.getByRole('tab', { name: 'B', exact: true });
+      await t.waitFor(async () => (await tab.getAttribute('aria-selected')) === 'true', { message: 'tab B selected in Media info' });
+      await t.waitFor(async () => /n2\.mp4/.test(await info.innerText()), { message: 'n2.mp4 in Media info' });
+    },
+  },
+  {
     name: 'Export frames A–B from Quick Actions asks the host for the range export',
     clip: CLIP,
     async run(t) {
