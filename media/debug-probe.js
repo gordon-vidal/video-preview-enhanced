@@ -416,6 +416,10 @@
     let domPressed = false;
     const ctl = (/** @type {string} */ id) => { const e = ui[id]; return e && !e.standIn ? e : null; };
     const byId = (/** @type {string} */ id) => (doc && doc.getElementById ? doc.getElementById(id) : null) || ctl(id);
+    const isSlider = () => { const e = ctl('seek'); return !!e && typeof e.getAttribute === 'function' && e.getAttribute('role') === 'slider'; };
+    const seekValue = () => valueOf(ctl('seek'), 'value') || 0;
+    const seekMax = () => valueOf(ctl('seek'), 'max') || 0;
+    let scrubbing = false;
     const rect = (/** @type {any} */ e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; };
     const text = (/** @type {any} */ e) => (e ? (e.textContent || '').replace(/\s+/g, ' ').trim() : '');
     const REQUIRED = ['seek', 'play', 'prev', 'next', 'time', 'cog', 'live'];
@@ -615,14 +619,19 @@
           break;
         }
         case 'scrub': {
-          const max = Number(ui.seek.max) || 0;
-          ui.seek.value = String(Math.round(Math.max(0, Math.min(1, m.frac)) * max));
-          ui.seek.dispatchEvent(new Event('input', { bubbles: true }));
-          const value = Number(ui.seek.value);
-          if (m.end) {
-            const r = ui.seek.getBoundingClientRect();
-            doc.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1, clientX: r.left + m.frac * r.width, clientY: m.off ? r.top - 100 : r.top + r.height / 2 }));
+          const frac = Math.max(0, Math.min(1, m.frac));
+          const r = ui.seek.getBoundingClientRect();
+          const at = { bubbles: true, cancelable: true, button: 0, pointerId: 1, isPrimary: true, clientX: r.left + frac * r.width, clientY: r.top + r.height / 2 };
+          if (isSlider()) {
+            ui.seek.dispatchEvent(new PointerEvent(scrubbing ? 'pointermove' : 'pointerdown', at));
+            scrubbing = !m.end;
+            if (m.end) ui.seek.dispatchEvent(new PointerEvent('pointerup', { ...at, clientY: m.off ? r.top - 100 : at.clientY }));
+          } else {
+            ui.seek.value = String(Math.round(frac * seekMax()));
+            ui.seek.dispatchEvent(new Event('input', { bubbles: true }));
+            if (m.end) doc.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1, clientX: at.clientX, clientY: m.off ? r.top - 100 : at.clientY }));
           }
+          const value = seekValue();
           log(`scrub ${JSON.stringify({ id: m.id, value })}`);
           break;
         }
@@ -699,7 +708,7 @@
             const now = perf.now();
             maxGap = Math.max(maxGap, now - prevAt);
             prevAt = now;
-            const row = [Number(ui.seek.value), (ui.time.textContent || '').replace(/\s+/g, ' ').trim(),
+            const row = [seekValue(), (ui.time.textContent || '').replace(/\s+/g, ' ').trim(),
               doc.querySelectorAll('.cell.loading').length, !!(ui.seek.parentElement && ui.seek.parentElement.classList.contains('seeking')),
               p ? p.currentFrame() : -1, !!(p && p.seekTarget !== undefined && p.seekTarget !== null)];
             const key = JSON.stringify(row);
@@ -711,7 +720,7 @@
           sample(false);
           const fire = (/** @type {any} */ x) => {
             const r = ui.seek.getBoundingClientRect();
-            const at = x.frac !== undefined ? { x: r.left + x.frac * r.width, y: r.top + r.height / 2, target: x.ev === 'pointerdown' ? 'seek' : 'document' } : {};
+            const at = x.frac !== undefined ? { x: r.left + x.frac * r.width, y: r.top + r.height / 2, target: x.ev === 'pointerdown' || isSlider() ? 'seek' : 'document' } : {};
             onMessage({ data: { type: 'debug', name: m.name, ...x, ...at } });
           };
           for (const x of m.inputs || (m.input ? [m.input] : [])) { if (x.at) scheduleTimeout(() => fire(x), x.at); else fire(x); }

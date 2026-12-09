@@ -15,11 +15,11 @@
 const fs = require('fs');
 const path = require('path');
 const lib = require('../lib');
-const { scratchDir } = require('../../lib/scratch_dir');
+const { scratchDir, removeScratchDir } = require('../../lib/scratch_dir');
 const urlserver = require('../../urlserver');
 
 const SETTINGS = { 'videoPreviewEnhanced.autoplay': false, 'videoPreviewEnhanced.loop': false };
-/** Set by withServer to this run's own directory (never shared with the host test or another worktree). */
+/** Set by withServer to its own directory for the length of one case (never shared with the host test or another worktree). */
 let STREAMS = '';
 
 function ffmpegExe(h) {
@@ -161,13 +161,17 @@ async function hlsSubs(vs, h, ok, b) {
 async function withServer(h, fn) {
   const ff = ffmpegExe(h);
   if (!ff) return false;
-  if (!STREAMS) STREAMS = scratchDir('vpe_url_streams');
-  if (!urlserver.makeStreams(STREAMS, ff)) return false;
-  const hevc = path.join(STREAMS, 'hevc_8_1080p.mp4');
-  if (!fs.existsSync(hevc)) fs.copyFileSync(path.join(h.MEDIA, 'hevc_8_1080p.mp4'), hevc);
-  const srv = await urlserver.start(STREAMS);
-  try { await fn(srv); } finally { await srv.close(); }
-  return true;
+  STREAMS = scratchDir('vpe_url_streams');
+  try {
+    if (!urlserver.makeStreams(STREAMS, ff)) return false;
+    fs.copyFileSync(path.join(h.MEDIA, 'hevc_8_1080p.mp4'), path.join(STREAMS, 'hevc_8_1080p.mp4'));
+    const srv = await urlserver.start(STREAMS);
+    try { await fn(srv); } finally { await srv.close(); }
+    return true;
+  } finally {
+    removeScratchDir(STREAMS);
+    STREAMS = '';
+  }
 }
 
 module.exports = [{

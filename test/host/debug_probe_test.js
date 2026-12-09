@@ -400,6 +400,37 @@ function probeActionContract() {
   assert.equal(s0.volume, 0.8);
   assert.equal(s0.telemetry.samples, 0);
 
+  // The Svelte seek bar is a role=slider element: its values are aria-value*, not .value/.max, and pointer events go to it.
+  {
+    const seek = h.el('seek');
+    seek.setAttribute('role', 'slider');
+    seek.setAttribute('aria-valuemax', '499');
+    seek.setAttribute('aria-valuenow', '300');
+    delete seek.value;
+    delete seek.max;
+    const bar = h.askProbe('state');
+    assert.equal(bar.seekMax, 499, 'seekMax from aria-valuemax');
+    assert.equal(bar.seekValue, 300, 'seekValue from aria-valuenow');
+    assert.equal(bar.seekDisabled, false);
+    seek.setAttribute('aria-disabled', 'true');
+    assert.equal(h.askProbe('state').seekDisabled, true, 'aria-disabled is the slider disabled state');
+    seek.setAttribute('aria-disabled', 'false');
+    const seen = [];
+    for (const type of ['pointerdown', 'pointermove', 'pointerup']) seek.addEventListener(type, (e) => seen.push([e.type, e.clientX]));
+    const hadPointerEvent = 'PointerEvent' in globalThis;
+    if (!hadPointerEvent) globalThis.PointerEvent = class { constructor(type, init) { this.type = type; Object.assign(this, init); } };
+    try {
+      h.askProbe('scrub', { frac: 0.5 });
+      h.askProbe('scrub', { frac: 0.25, end: true });
+      h.sendDebug({ action: 'trace', id: 90, ms: 1, input: { action: 'dom', ev: 'pointerdown', frac: 0.5 } });
+      h.sendDebug({ action: 'trace', id: 91, ms: 1, input: { action: 'dom', ev: 'pointerup', frac: 0.5 } });
+      h.stepRaf(20); // ends both traces (their 1 ms windows)
+    } finally { if (!hadPointerEvent) delete globalThis.PointerEvent; }
+    // getBoundingClientRect is {left 10, width 640}: 0.5 -> 330, 0.25 -> 170.
+    assert.deepEqual(seen.map(([type]) => type), ['pointerdown', 'pointermove', 'pointerup', 'pointerdown', 'pointerup'], 'every pointer event reached the slider, none went to the document');
+    assert.deepEqual(seen.map(([, x]) => x), [330, 170, 170, 330, 330]);
+  }
+
   let playing = false;
   let t = 1.0;
   let frame = 30;

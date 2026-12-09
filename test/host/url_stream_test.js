@@ -9,7 +9,7 @@
 //   - the extension: the command takes no URL from its arguments or the page, a URL panel reads its
 //     blocks over HTTP, DASH without ffmpeg says so, HLS with ffmpeg goes native.
 const { finish } = require('../lib/finish');
-const { scratchDir } = require('../lib/scratch_dir');
+const { scratchDir, removeScratchDir } = require('../lib/scratch_dir');
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
@@ -480,6 +480,7 @@ async function rejects(p, re, what) {
     });
   } finally {
     await srv.close();
+    removeScratchDir(STREAMS);
   }
   finish(`url stream: ${passed} checks ok`);
 })().catch((e) => { console.error(e); process.exit(1); });
