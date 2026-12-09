@@ -11,7 +11,10 @@ const path = require('path');
 
 /** @param {string} p @returns {string | null} */
 function real(p) {
-  try { return fs.realpathSync(p); } catch { return null; }
+  try {
+    const resolved = fs.realpathSync.native ? fs.realpathSync.native(p) : fs.realpathSync(p);
+    return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+  } catch { return null; }
 }
 
 /** @param {string} dir @returns {string[]} files under dir, relative */
