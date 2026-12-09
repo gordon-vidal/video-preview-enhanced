@@ -7,6 +7,7 @@
 - **Files rejected by native ffmpeg get another try:** a file remembered as unplayable with native ffmpeg is tried again after 30 days or after an extension update, instead of using the built-in decoder forever.
 - **A looping clip keeps its GPU decoding:** with native ffmpeg, if the ffmpeg prepared for the loop's restart was ended by the system (for example killed by a signal), the restart now starts a fresh one instead of picking up the dead process, which made the player give up on GPU decoding and switch the whole tab to software.
 - **An unreadable file stops retrying:** when a video's bytes cannot be read (a disk error, a file locked or gone), the player now waits longer between attempts (1, 2, 4, 8 s) and gives up after five failed reads in a row, instead of asking for the same bytes every second for as long as the tab stays open.
+- **Times never round up:** the A–B and resume messages, the Compare tile labels and the Folder tab's durations now cut milliseconds instead of rounding them, so 59.9996 s reads 0:59.999 rather than jumping to the next second, the same way the player's clock already did. A video whose frame rate is not known yet shows "? fps" instead of a guessed 24 fps.
 - **No false "Slower than real time" notice past the last picture:** when the sound runs longer than the picture (such as `audio_longer.mp4`), seeking or playing past the last picture no longer counts the held final picture as late decoding, so the notice and the slow-decoding state stay away while decoding keeps up.
 
 ## 0.15.1 (2026-12-09)

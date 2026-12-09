@@ -2,6 +2,7 @@ import { computed, signal, type ReadonlySignal } from '@preact/signals-core';
 import type { ClipId, ClipInfo, ClipInput, Direction, DockSide, LayoutMode, OffsetUnit, TileOffset } from './contracts';
 import { offsetSeconds } from '../playback/timeline';
 import { deepFreeze } from './freeze';
+import { fpsOr } from './frameRate';
 
 const TILE_KEYS = 'ABCDEFGHIJKLMNOP';
 export const MAX_VIDEOS_LIMIT = TILE_KEYS.length;
@@ -346,7 +347,7 @@ export class CompareCoordinator {
     const o = this.state.peek().offsets[id] ?? IN_STEP;
     if ((unit !== 'ms' && unit !== 'frames') || o.unit === unit) return false;
     const c = this.clip(id);
-    const rate = c && c.fps > 0 ? c.fps : fallbackFps > 0 ? fallbackFps : 24;
+    const rate = c && c.fps > 0 ? c.fps : fpsOr(fallbackFps);
     return this.setOffset(id, { unit, value: unit === 'ms' ? (o.value / rate) * 1000 : (o.value / 1000) * rate });
   }
 

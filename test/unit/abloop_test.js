@@ -3,21 +3,21 @@
 const { finish } = require('../lib/finish');
 const assert = require('assert');
 const AB = require('../../media/abloop');
-const T = require('../../media/timefmt');
+const { formatClock } = require('../../media/dist/session-core');
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok   ${name}`); };
 
 test('A then B: a range, the toast and the panel label', () => {
   const ab = AB.create();
-  assert.strictEqual(ab.label(T.fmtClock), 'Off · press A');
+  assert.strictEqual(ab.label((t) => formatClock(t, 0)), 'Off · press A');
   ab.set('a', 1.0, 30);
-  assert.strictEqual(ab.toast(T.fmtTime), 'Range start 0:01.000 (B sets the end)');
-  assert.strictEqual(ab.label(T.fmtClock), 'Start 0:01 · press B');
+  assert.strictEqual(ab.toast(formatClock), 'Range start 0:01.000 (B sets the end)');
+  assert.strictEqual(ab.label((t) => formatClock(t, 0)), 'Start 0:01 · press B');
   assert.ok(ab.isSet() && !ab.isRange());
   ab.set('b', 2.0, 60);
-  assert.strictEqual(ab.toast(T.fmtTime), 'A–B range 0:01.000 – 0:02.000 (loop and export)');
-  assert.strictEqual(ab.label(T.fmtClock), '0:01 – 0:02');
+  assert.strictEqual(ab.toast(formatClock), 'A–B range 0:01.000 – 0:02.000 (loop and export)');
+  assert.strictEqual(ab.label((t) => formatClock(t, 0)), '0:01 – 0:02');
   assert.deepStrictEqual(ab.exportRange(30, 90), { fa: 30, fb: 60, fps: 30, n: 90, a: 1.0, b: 2.0 });
 });
 
@@ -26,11 +26,11 @@ test('the same key again clears that end', () => {
   ab.set('a', 1, 30); ab.set('b', 2, 60);
   ab.set('a', 5, 150);
   assert.strictEqual(ab.a, null); assert.strictEqual(ab.af, null); assert.strictEqual(ab.b, 2);
-  assert.strictEqual(ab.toast(T.fmtTime), 'Range end 0:02.000 (A sets the start)');
-  assert.strictEqual(ab.label(T.fmtClock), 'End 0:02 · press A');
+  assert.strictEqual(ab.toast(formatClock), 'Range end 0:02.000 (A sets the start)');
+  assert.strictEqual(ab.label((t) => formatClock(t, 0)), 'End 0:02 · press A');
   ab.set('b', 9, 9);
   assert.ok(!ab.isSet());
-  assert.strictEqual(ab.toast(T.fmtTime), 'A–B range cleared');
+  assert.strictEqual(ab.toast(formatClock), 'A–B range cleared');
   assert.strictEqual(ab.exportRange(30, 90), null);
 });
 

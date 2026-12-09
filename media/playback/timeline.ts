@@ -1,3 +1,5 @@
+import { FALLBACK_FPS } from '../session/frameRate';
+
 declare const timelineSecBrand: unique symbol;
 declare const clockFrameBrand: unique symbol;
 declare const tileFrameBrand: unique symbol;
@@ -27,7 +29,7 @@ export interface Presentation {
 export const presentation: Readonly<Presentation> = Object.freeze({ lead: 0.25, followerNudge: 0.25 });
 
 export function frameNumberRate(fps: number, sourceFps = 0): number {
-  const rate = fps || 30;
+  const rate = fps || FALLBACK_FPS;
   return sourceFps > 0 && Math.abs(sourceFps - rate) < rate * 0.005 ? sourceFps : rate;
 }
 
@@ -68,7 +70,7 @@ export function dueIndex(queue: readonly Picture[], mediaNow: number, pres: Pres
   exactStep?: boolean;
   everyFrame?: boolean;
 }): number {
-  const early = pres.lead / (opts.fps || 30);
+  const early = pres.lead / (opts.fps || FALLBACK_FPS);
   // Nominal lead can pass the next picture in a dense VFR run during a paused step.
   const due = mediaNow + (opts.exactStep ? Math.min(early, 1e-3) : early);
   const threshold = Math.min(due, opts.limit ?? Infinity);
@@ -168,7 +170,7 @@ export function landingRelation(target: number, t: number, timing: Timing, { pla
   playbackFps?: number;
 }): number {
   if (!playing) return frameAt(t, timing) - frameAt(target, timing);
-  const period = 1 / (playbackFps || 30);
+  const period = 1 / (playbackFps || FALLBACK_FPS);
   return t < target - 0.75 * period ? -1 : t > target + 0.25 * period ? 1 : 0;
 }
 

@@ -4,9 +4,11 @@ module.exports = {
   forbidden: [
     {
       name: 'playback-core-pure-imports',
+      comment: 'media/playback/ imports only its own modules, plus session/frameRate.ts: the one FALLBACK_FPS the engine, '
+        + 'the session and the page share.',
       severity: 'error',
       from: { path: '^media/playback/' },
-      to: { pathNot: '^media/(?:playback/|(?:autoplay|abloop)\\.js$)' },
+      to: { pathNot: '^media/(?:playback/|(?:autoplay|abloop)\\.js$|session/frameRate\\.ts$)' },
     },
     {
       name: 'session-core-pure-imports',
@@ -193,11 +195,18 @@ module.exports = {
     // The 3-way UI / State / Engine boundary (AGENTS.md, Rules; docs/adr/0005-typescript-oop-and-headless-session.md).
     {
       name: 'workspace-model-imports-nothing',
-      comment: 'media/page/WorkspaceModel.ts is pure state: no DOM, no VS Code, no decoder; its only import is the pure '
-        + 'picture-geometry leaf that owns the zoom limits.',
+      comment: 'media/page/WorkspaceModel.ts is pure state: no DOM, no VS Code, no decoder; its only imports are the pure '
+        + 'picture-geometry and frameRate leaves.',
       severity: 'error',
       from: { path: '^media/page/WorkspaceModel\\.ts$' },
-      to: { pathNot: '^media/playback/picture-geometry\\.ts$' },
+      to: { path: '.', pathNot: '^(media/playback/picture-geometry\\.ts|media/session/frameRate\\.ts)$' },
+    },
+    {
+      name: 'frame-rate-leaf',
+      comment: 'media/session/frameRate.ts must stay import-free because playback and WorkspaceModel import it.',
+      severity: 'error',
+      from: { path: '^media/session/frameRate\\.ts$' },
+      to: { path: '.' },
     },
     {
       name: 'page-ui-scripts-not-to-host-or-engine',

@@ -1,3 +1,4 @@
+import { FALLBACK_FPS } from '../session/frameRate';
 import type { Clock } from './clock';
 import { landingRelation, type Timing } from './timeline';
 
@@ -150,7 +151,7 @@ export function landingDecision(ctx: LandingContext, p: PictureInfo): LandingDec
   if (relation < 0) return { kind: 'wait' };
   if (ctx.holding && relation > 0 && !((ctx.land || 0) > 0 && !ctx.playing)) return { kind: 'show', picture: 'held' };
   // Paused, show a picture past the target: tick never draws a frame more than a quarter frame ahead of the target.
-  const f = 1 / ((ctx.playbackFps ?? ctx.timing.fps) || 30);
+  const f = 1 / ((ctx.playbackFps ?? ctx.timing.fps) || FALLBACK_FPS);
   return !ctx.playing && p.t > ctx.target + 0.25 * f ? { kind: 'show', picture: 'this', clockTo: p.t } : { kind: 'show', picture: 'this' };
 }
 
@@ -172,7 +173,7 @@ export interface PreviewState {
 export function previewReady(s: PreviewState): boolean {
   const q = s.quickStats?.last;
   return !!q && q.gen === s.gen && q.shownCount === (s.shownCount || 0) && !s.playing && s.seekTarget !== null
-    && Math.abs(q.t - s.seekTarget) < 0.5 / (s.fps || 30);
+    && Math.abs(q.t - s.seekTarget) < 0.5 / (s.fps || FALLBACK_FPS);
 }
 
 export function seekStart(t: number, { picture }: { picture: boolean }) {

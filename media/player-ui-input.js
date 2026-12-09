@@ -6,13 +6,6 @@
 
   const clamp = (/** @type {number} */ v, /** @type {number} */ lo, /** @type {number} */ hi) => Math.max(lo, Math.min(hi, v));
 
-  function fmtClock(/** @type {number} */ t) {
-    const ms = Math.max(0, Math.round((Number(t) || 0) * 1000));
-    const h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, s = Math.floor(ms / 1000) % 60;
-    const frac = String(ms % 1000).padStart(3, '0');
-    return h ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${frac}` : `${m}:${String(s).padStart(2, '0')}.${frac}`;
-  }
-
   /**
    * Background tabs keep their webview alive: they must not play unseen. Visible again resumes only what this paused.
    * @param {{ doc: any, win?: any, playback: ReturnType<typeof import('./playback/transport').createVisibilityPlayback>,
@@ -96,9 +89,9 @@
   /**
    * @param {{ doc: any, win?: any, inputEl: any, boxEl: any,
    *   getClipMeta: () => { fps?: number, duration?: number, frames?: number, current?: number } | null | undefined,
-   *   onSeek: (target: GotoTarget) => void, onToast?: (text: string) => void, formatTime?: (t: number) => string }} o
+   *   onSeek: (target: GotoTarget) => void, onToast?: (text: string) => void, formatTime: (t: number) => string }} o
    */
-  function createGotoBox({ doc, inputEl, boxEl, getClipMeta, onSeek, onToast, formatTime = fmtClock }) {
+  function createGotoBox({ doc, inputEl, boxEl, getClipMeta, onSeek, onToast, formatTime }) {
     const setBad = (/** @type {boolean} */ bad) => {
       boxEl.classList.toggle('bad', bad);
       if (bad) inputEl.setAttribute('aria-invalid', 'true'); else inputEl.removeAttribute('aria-invalid');
@@ -142,7 +135,7 @@
     };
   }
 
-  const api = { fmtClock, createVisibilityController, createLiveAnnouncer, parseGoto, createGotoBox };
+  const api = { createVisibilityController, createLiveAnnouncer, parseGoto, createGotoBox };
   // checkJs: end
 
   if (typeof window !== 'undefined') /** @type {any} */ (window).VpePlayerUiInput = api;
