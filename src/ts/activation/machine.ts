@@ -73,7 +73,7 @@ export class MachineState {
         if (!hw || hw.status === 'unknown') return;
         this.known = { os: hw.os, gpus: hw.gpus.map((g) => ({ vendor: g.vendor, name: g.name })), at: Date.now() };
         this.stale = false;
-        void this.core.records().set('gpus', this.known);
+        fireAndLog(this.core.records().set('gpus', this.known), 'records write', this.core.log);
       }, () => {});
     }
     return this.hwPromise;
@@ -145,7 +145,7 @@ export class MachineState {
       return rec;
     }, (e: unknown) => {
       log(`ffmpeg probe failed: ${stackOf(e)}`);
-      if (userAsked) void vscode.window.showErrorMessage(`Video Preview: the ffmpeg test failed: ${messageOf(e)}`);
+      if (userAsked) fireAndLog(vscode.window.showErrorMessage(`Video Preview: the ffmpeg test failed: ${messageOf(e)}`), 'toast', this.core.log);
       return null;
     }).finally(() => { this.probeRun = null; });
     this.probeRun = run;
@@ -156,11 +156,11 @@ export class MachineState {
     const { vscode, out } = this.core;
     const again = reload && !reload.disposed ? 'Reopen video' : null;
     const summary = this.core.links.probeSummary(rec);
-    void vscode.window.showInformationMessage(`Video Preview: ${summary}${again ? ' The new method applies when a video opens.' : ''}`,
+    fireAndLog(vscode.window.showInformationMessage(`Video Preview: ${summary}${again ? ' The new method applies when a video opens.' : ''}`,
       ...(again ? [again] : []), 'Show Details').then((p) => {
       if (p === 'Show Details') out.show();
       else if (p && p === again && reload && !reload.disposed) reload.reload('GPU test done');
-    });
+    }), 'toast', this.core.log);
   }
 
   async retestFfmpeg(): Promise<BenchRecord | null> {
@@ -184,13 +184,13 @@ export class MachineState {
     if (!this.speedsTimer) {
       this.speedsTimer = systemClock.set(() => {
         this.speedsTimer = null;
-        void this.core.state.update(decide.SPEED_KEY, this.speedsMem);
+        fireAndLog(this.core.state.update(decide.SPEED_KEY, this.speedsMem), 'state update', this.core.log);
       }, SPEED_FLUSH_MS);
     }
   }
 
   flushSpeeds(): void {
     if (this.speedsTimer) { systemClock.clear(this.speedsTimer); this.speedsTimer = null; }
-    if (this.speedsMem) void this.core.state.update(decide.SPEED_KEY, this.speedsMem);
+    if (this.speedsMem) fireAndLog(this.core.state.update(decide.SPEED_KEY, this.speedsMem), 'state update', this.core.log);
   }
 }

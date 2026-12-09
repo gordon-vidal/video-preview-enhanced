@@ -1,9 +1,10 @@
 // Reloads a file clip when the file on disk is rewritten (debounced; only a changed mtime counts).
 import * as nodeFs from 'node:fs';
 import type { TimerHandle } from '../platform/clock';
-import { errText, isFileClip } from './clip-prepare';
+import { isFileClip } from './clip-prepare';
 import type { ViewerClip } from './ports';
 import type { ViewerCore } from './viewer-core';
+import { messageOf } from '../activation/errors';
 
 const WATCH_DELAY_MS = 800;
 
@@ -36,12 +37,12 @@ export class ClipWatch {
             if (core.disposed || !core.session.clipOf(c.id) || st.mtimeMs === this.stamps.get(file)) return undefined;
             this.stamps.set(file, st.mtimeMs);
             return this.reload(c.id, 'file changed');
-          }, () => {}).catch((e: unknown) => core.log(`${c.label}: reload failed: ${errText(e)}`));
+          }, () => {}).catch((e: unknown) => core.log(`${c.label}: reload failed: ${messageOf(e)}`));
         }, delay));
-      }, (e) => core.log(`${c.label}: cannot watch for changes: ${errText(e)}`));
+      }, (e) => core.log(`${c.label}: cannot watch for changes: ${messageOf(e)}`));
       this.watchers.set(c.id, w);
     } catch (e) {
-      core.log(`${c.label}: cannot watch for changes: ${errText(e)}`);
+      core.log(`${c.label}: cannot watch for changes: ${messageOf(e)}`);
     }
   }
 

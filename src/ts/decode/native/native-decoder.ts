@@ -24,6 +24,7 @@ import type { DecodeRun } from './native-run';
 import { decodableProbe, frameBytesOf, isHdr, isLossy, saneRate, streamsInfo, videoSize, viewCap, viewOf } from './native-size';
 import type { FrameLink } from './native-size';
 import type { FrameSize, ViewSize } from '../../geometry';
+import { fpsOr } from '../../frame-rate';
 
 const MAX_QUEUED_FRAMES = 12; // on a 32 GB machine; less on smaller ones (opts.maxQueued)
 // Mirrors media/compare-grid.js nativeCredits (an IIFE the host cannot import); test/vitest/native-decode.test.ts holds them equal.
@@ -80,7 +81,7 @@ export class NativeDecoder implements HostDecoder<DecoderRequest, DecoderDebugSt
     const v = this.pr?.video;
     if (v) {
       this.sizeVideo(this.transport === 'message' ? 'message' : 'stream');
-      this.fps = v.fps || 30;
+      this.fps = fpsOr(v.fps);
     }
     this.startAt(0);
     this.early = { w: this.w, h: this.h };
@@ -146,7 +147,7 @@ export class NativeDecoder implements HostDecoder<DecoderRequest, DecoderDebugSt
       }
       if (this.disposed) return;
       this.sizeVideo();
-      this.fps = pr.video.fps || 30;
+      this.fps = fpsOr(pr.video.fps);
       if (this.fitView && this.view) this.log(`native: picture ${this.view.w}x${this.view.h}: frames at ${this.w}x${this.h}`);
     }
     if (this.disposed || this.failed) return;
@@ -398,7 +399,7 @@ export class NativeDecoder implements HostDecoder<DecoderRequest, DecoderDebugSt
     }
     this.lossAt = -Infinity;
     // Start exactly on a frame: ffmpeg drops frames before -ss, and output frame i is base + i/fps.
-    const fps = this.fps || 30;
+    const fps = fpsOr(this.fps);
     const idx = Math.max(0, Math.floor(m.t * fps + 1e-6));
     // back: n (a paused step back, media/engine/back-lead.ts): decode from n frames before, for the page's memory.
     // Only when source timestamps are active and anchored; unstamped runs count pictures and would shift VFR targets.

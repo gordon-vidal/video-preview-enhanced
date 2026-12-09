@@ -55,6 +55,9 @@ async function main() {
 
   const voided = await ruleIds(`async function work() { return 1; } export function f() { void work(); }`);
   assert.ok(voided.includes('@typescript-eslint/no-floating-promises'), '`void promise` must error: fire-and-forget goes through fireAndLog');
+  const thenable = 'interface Thenable<T> { then<R>(ok?: (v: T) => R, bad?: (e: unknown) => R): Thenable<R>; } declare const api: { update(): Thenable<void> };';
+  assert.ok((await ruleIds(`${thenable} export function f() { api.update(); }`)).includes('@typescript-eslint/no-floating-promises'), 'a floating Thenable must error: VS Code APIs return Thenables, not Promises');
+  assert.ok((await ruleIds(`${thenable} export function f() { void api.update(); }`)).includes('@typescript-eslint/no-floating-promises'), '`void thenable` must error: fire-and-forget goes through fireAndLog');
   assert.ok((await ruleIds(`export function f(g: () => void) { try { g(); } catch {} }`)).includes('no-empty'), 'an empty catch must error: teardown goes through bestEffort');
   assert.ok((await ruleIds(`export function f(g: () => void) { try { g(); } catch (e) {} }`)).includes('no-empty'), 'an empty catch with a binding must error');
   assert.deepStrictEqual(await ruleIds(`export function f(g: () => void): boolean { try { g(); return true; } catch { return false; } }`), [], 'a catch that decides is allowed');

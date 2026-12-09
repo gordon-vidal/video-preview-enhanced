@@ -5,6 +5,7 @@ import type { UnifiedViewer, ViewerClip } from '../viewer/ports';
 import { statOf } from '../vscode/api';
 import type { Core } from './core';
 import { codeOf, messageOf } from './errors';
+import { fireAndLog } from '../best-effort';
 
 export type ExportRange = TimedFrameRange & RangeInput & { readonly fa: number; readonly fb: number };
 
@@ -28,7 +29,7 @@ export class FrameExport {
     const raw = switches.exportDir() ? switches.exportStride() : await vscode.window.showInputBox(rangecmd.strideInputOptions(range));
     if (viewer.disposed || raw === undefined) return null;
     const strideErr = rangecmd.strideProblem(raw);
-    if (strideErr) { void vscode.window.showWarningMessage(`Video Preview: ${strideErr}`); return null; }
+    if (strideErr) { fireAndLog(vscode.window.showWarningMessage(`Video Preview: ${strideErr}`), 'toast', this.core.log); return null; }
     return rangecmd.parseStride(raw) ?? 1;
   }
 
@@ -44,7 +45,7 @@ export class FrameExport {
     if (viewer.disposed) return false;
     if (ok === fullResolution) {
       viewer.useFullRes();
-      void vscode.window.showInformationMessage('Video Preview: now on the built-in decoder at full resolution. Run the export again once the video shows.');
+      fireAndLog(vscode.window.showInformationMessage('Video Preview: now on the built-in decoder at full resolution. Run the export again once the video shows.'), 'toast', this.core.log);
       return false;
     }
     return ok === 'Export Anyway';
@@ -53,14 +54,14 @@ export class FrameExport {
   async exportRange(viewer: UnifiedViewer, c: ViewerClip, range: ExportRange): Promise<void> {
     const { vscode, switches, log, modules: { rangecmd } } = this.core;
     const debug = switches.debug;
-    if (this.running.has(viewer)) { void vscode.window.showInformationMessage('Video Preview: an export is already running.'); return; }
+    if (this.running.has(viewer)) { fireAndLog(vscode.window.showInformationMessage('Video Preview: an export is already running.'), 'toast', this.core.log); return; }
     const problem = rangecmd.rangeProblem(range);
-    if (problem) { void vscode.window.showInformationMessage(`Video Preview: ${problem}`); return; }
+    if (problem) { fireAndLog(vscode.window.showInformationMessage(`Video Preview: ${problem}`), 'toast', this.core.log); return; }
     const stride = await this.askStride(viewer, range);
     if (stride === null) return;
     const count = rangecmd.rangeFrameCount(range, stride);
     if (count > rangecmd.MAX_FRAMES) {
-      void vscode.window.showWarningMessage(`Video Preview: A-B holds ${count} frames${stride > 1 ? ` at stride ${stride}` : ''}; export takes at most ${rangecmd.MAX_FRAMES}. Shorten the loop, or use "Copy ffmpeg Command for A–B".`);
+      fireAndLog(vscode.window.showWarningMessage(`Video Preview: A-B holds ${count} frames${stride > 1 ? ` at stride ${stride}` : ''}; export takes at most ${rangecmd.MAX_FRAMES}. Shorten the loop, or use "Copy ffmpeg Command for A–B".`), 'toast', this.core.log);
       return;
     }
     if (count > rangecmd.CONFIRM_FRAMES) {
@@ -102,7 +103,7 @@ export class FrameExport {
     } catch (e) {
       if (viewer.disposed) return;
       if (!stat) {
-        void vscode.window.showErrorMessage(`Video Preview: could not read ${where}: ${messageOf(e)}`);
+        fireAndLog(vscode.window.showErrorMessage(`Video Preview: could not read ${where}: ${messageOf(e)}`), 'toast', this.core.log);
         return;
       }
       // Directory listing failed; each destination is checked with stat before writing.
@@ -199,8 +200,8 @@ export class FrameExport {
     if (viewer.disposed) return;
     if (debug) viewer.debugExported = { done, total: count };
     log(`[${c.label}] exported ${done}/${count} frames to ${folder.toString()}${failed ? ` (stopped: ${failed})` : ''}`);
-    if (failed) void vscode.window.showErrorMessage(`Video Preview: exported ${done} of ${count} frames, then stopped: ${failed}`);
-    else void vscode.window.showInformationMessage(`Video Preview: exported ${done} of ${count} frames to ${where}`);
+    if (failed) fireAndLog(vscode.window.showErrorMessage(`Video Preview: exported ${done} of ${count} frames, then stopped: ${failed}`), 'toast', this.core.log);
+    else fireAndLog(vscode.window.showInformationMessage(`Video Preview: exported ${done} of ${count} frames to ${where}`), 'toast', this.core.log);
   }
 
   /** A file that appeared after the checks (another export or program) is never replaced unasked. */

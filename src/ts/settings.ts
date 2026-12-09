@@ -2,6 +2,7 @@ import * as os from 'node:os';
 import { LAYOUTS as RAIL_LAYOUTS, resolveOnEnd } from './folder-rail';
 import { limitOf as gpuSessionsLimit } from './gpu-session-arbiter';
 import type { TranscodeMode, TranscodeSettings } from './transcode_policy';
+import { messageOf } from './activation/errors';
 
 export type OnEnd = 'off' | 'next' | 'loop';
 
@@ -98,7 +99,6 @@ const isTimeMode = (n: number): boolean => n === 0 || n === 1 || n === 2;
 const includes = (list: readonly unknown[], v: unknown): boolean => list.includes(v);
 const isExplicit = (i: ConfigurationInspect): boolean =>
   i.globalValue !== undefined || i.workspaceValue !== undefined || i.workspaceFolderValue !== undefined;
-const errorText = (e: unknown): unknown => (e && typeof e === 'object' && 'message' in e && e.message) || e;
 
 /** videoPreviewEnhanced.frameCacheMB: 'auto', or MB clamped to 64-4096, then to a quarter of `totalBytes` (this machine's memory, when known). */
 export function frameCacheMBOf(v: unknown, totalBytes?: number): number | 'auto' {
@@ -305,7 +305,7 @@ export function createSettings({ vscode, getState, log, transcodePolicy, pages }
       await section().update(key, value, target);
     } catch (e) {
       ok = false;
-      log(`setting ${key}: write failed, kept in globalState: ${String(errorText(e))}`);
+      log(`setting ${key}: write failed, kept in globalState: ${messageOf(e)}`);
     }
     try {
       const gs = getState();
@@ -313,7 +313,7 @@ export function createSettings({ vscode, getState, log, transcodePolicy, pages }
       const fb = { ...gs.get<Readonly<Record<string, unknown>>>(FALLBACK_KEY) };
       if (ok) delete fb[key]; else fb[key] = value;
       await gs.update(FALLBACK_KEY, fb);
-    } catch (e) { log(`setting ${key}: fallback save failed: ${String(errorText(e))}`); }
+    } catch (e) { log(`setting ${key}: fallback save failed: ${messageOf(e)}`); }
     if (!ok && (isPrefKey(key) || key.startsWith('transcode'))) {
       // No configuration-change event comes for a refused write, so the pages are told here.
       const prefs = prefsOf(config(), false);

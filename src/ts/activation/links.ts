@@ -4,6 +4,7 @@ import { VIDEO_EXT, playerViewType } from '../open-video';
 import type { UnifiedViewer } from '../viewer/ports';
 import type { Core } from './core';
 import { fileKey, type ViewerRegistry } from './viewer-registry';
+import { fireAndLog } from '../best-effort';
 
 const PENDING_GOTO_MS = 30e3; // a link's viewer normally opens within a second
 
@@ -47,13 +48,13 @@ export class Links {
     if (link.path === '/compare') {
       const parsed = links.parseCompareLink(link.query);
       if (!parsed || parsed.targets.length < 2) {
-        void vscode.window.showWarningMessage('Video Preview: a compare link needs at least two video files.');
+        fireAndLog(vscode.window.showWarningMessage('Video Preview: a compare link needs at least two video files.'), 'toast', log);
         return;
       }
       const targets: vs.Uri[] = [];
       for (const raw of parsed.targets) {
         const r = this.resolveTarget(raw);
-        if ('error' in r) { void vscode.window.showWarningMessage(r.error); return; }
+        if ('error' in r) { fireAndLog(vscode.window.showWarningMessage(r.error), 'toast', log); return; }
         targets.push(r.target);
       }
       const goto = parsed.goto || parsed.mode ? { ...(parsed.goto || {}), ...(parsed.mode ? { mode: parsed.mode } : {}) } : null;
@@ -70,10 +71,10 @@ export class Links {
     }
     if (link.path !== '/open') return;
     const parsed = links.parseLink(link.query);
-    if (!parsed) { void vscode.window.showWarningMessage('Video Preview: the link names no file.'); return; }
+    if (!parsed) { fireAndLog(vscode.window.showWarningMessage('Video Preview: the link names no file.'), 'toast', log); return; }
     const { goto: g } = parsed;
     const r = this.resolveTarget(parsed.target);
-    if ('error' in r) { void vscode.window.showWarningMessage(r.error); return; }
+    if ('error' in r) { fireAndLog(vscode.window.showWarningMessage(r.error), 'toast', log); return; }
     const { target } = r;
     const key = target.with({ fragment: '' }).toString();
     const open = viewers.viewerOf(target);

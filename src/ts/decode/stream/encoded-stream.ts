@@ -34,6 +34,7 @@ import type { TranscodeHostState } from './transcode-host-state';
 import * as tr from './transitions';
 import * as pump from './video-pump';
 import * as warmup from './warm';
+import { fpsOr } from '../../frame-rate';
 
 export class EncodedStream implements StreamView, HostDecoder<StreamRequest, StreamDebugState> {
   readonly buf: SeekHistoryBuffer; readonly processHost: MediaProcessHost; readonly hostClock: HostClock; readonly host: TranscodeHostState;
@@ -219,7 +220,7 @@ export class EncodedStream implements StreamView, HostDecoder<StreamRequest, Str
       return;
     }
     this.sizeVideo();
-    this.fps = v.fps || 30;
+    this.fps = fpsOr(v.fps);
     if (this.hidden) {
       this.pipelineMode = this.defaultPipelineMode();
     } else {

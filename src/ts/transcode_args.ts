@@ -1,6 +1,7 @@
 import type { FilterSet, FilterVideo } from './hwaccel';
 import { isHdr } from './transcode_policy';
 import type { ToneMapSupport, TranscodeVideo } from './transcode_policy';
+import { fpsOr } from './frame-rate';
 
 /** The probed video stream fields the pipeline reads (src/probe.js). */
 export interface PipelineVideo extends TranscodeVideo {
@@ -91,7 +92,7 @@ export const GPU_ENCODERS: readonly string[] = ['h264_nvenc', 'h264_qsv', 'h264_
 
 // firstKeyBits: only libx264 honours it (NVENC ignores it, measured). SPS/PPS must not change: the page keeps both.
 export function encoderArgs(enc: string, fps: number, maxKbps?: number | null, gopS: number | null = 2, opts: EncoderOptions | null = {}): string[] {
-  const g = String(Math.max(1, Math.round((fps || 30) * (positive(gopS) ? gopS : 2))));
+  const g = String(Math.max(1, Math.round(fpsOr(fps) * (positive(gopS) ? gopS : 2))));
   const cap = positive(maxKbps) ? Math.round(maxKbps) : 20000;
   const capStr = `${cap}k`;
   const bufStr = `${Math.max(1, Math.round(cap))}k`;
@@ -361,7 +362,7 @@ export function buildDirectStreamArgs({ file, streamIndex = 0, startTime = 0 }: 
 
 export function defaultCodecLevel(w: number | null | undefined, h: number | null | undefined, fps: number | null | undefined): number {
   const mbs = Math.ceil((w || 1920) / 16) * Math.ceil((h || 1080) / 16);
-  const mbps = mbs * (fps || 30);
+  const mbps = mbs * fpsOr(fps);
   if (mbps > 983040 || mbs > 36864) return 52; // 5.2 (4K60)
   if (mbs > 8704 || mbps > 522240) return 51; // 5.1 (4K30)
   if (mbps > 245760) return 42; // 4.2 (1080p60)

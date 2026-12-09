@@ -1,7 +1,8 @@
 import { LOCAL_KEY as PROMPT_LOCAL_KEY } from '../notices/ffmpeg-prompt';
 import type { WalkthroughStep } from '../walkthrough';
 import { EXT_ID, type Core } from './core';
-import { messageOf } from './errors';
+import { fireAndLog } from '../best-effort';
+import { setupStepArg } from './command-args';
 import type { Notices } from './notices';
 
 interface ContributedSetting {
@@ -34,18 +35,19 @@ export class SetupGuide {
       openOnInstall: vscode.workspace.getConfiguration('workbench.welcomePage').get('walkthroughs.openOnInstall'),
     };
     if (!walkthrough.shouldOpenGuide(ctx)) return;
-    state.update(walkthrough.GUIDE_KEY, Date.now()).then(undefined, () => {});
+    fireAndLog(state.update(walkthrough.GUIDE_KEY, Date.now()), 'state update', log);
     log('first start: opening the setup guide');
-    vscode.commands.executeCommand('videoPreviewEnhanced.openSetupGuide').then(undefined, (e: unknown) => log(`setup guide failed: ${messageOf(e)}`));
+    fireAndLog(vscode.commands.executeCommand('videoPreviewEnhanced.openSetupGuide'), 'setup guide', log);
   }
 
   async next(id: unknown, { skipped = true }: { readonly skipped?: boolean } = {}): Promise<void> {
     const { vscode, modules: { walkthrough } } = this.core;
-    if (typeof id !== 'string' || !/^[\w-]{1,40}$/.test(id)) return;
-    if ((id === 'ffmpeg' || id === 'remote') && skipped) await this.notices().ffmpegPrompt.decline();
-    await vscode.commands.executeCommand('setContext', walkthrough.doneKey(id), true);
+    const done = setupStepArg(id);
+    if (done === undefined) return;
+    if ((done === 'ffmpeg' || done === 'remote') && skipped) await this.notices().ffmpegPrompt.decline();
+    await vscode.commands.executeCommand('setContext', walkthrough.doneKey(done), true);
     const steps = contributesOf(this.core).walkthroughs[0]?.steps ?? [];
-    const step = walkthrough.nextStep(steps, id, this.core.host().remoteName);
+    const step = walkthrough.nextStep(steps, done, this.core.host().remoteName);
     if (!step) { await vscode.commands.executeCommand('workbench.action.closeActiveEditor'); return; }
     await vscode.commands.executeCommand('workbench.action.openWalkthrough',
       { category: `${EXT_ID}#${walkthrough.WALKTHROUGH_ID}`, step }, false);

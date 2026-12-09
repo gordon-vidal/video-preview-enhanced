@@ -88,7 +88,7 @@ export class SetupFlow {
     const driverNotice = build ? (opts.driverNotice || transcodeProbe.knownDriverNotice(t, globalState, info.nvidiaDriver, here.machineTag)) : null;
     const download = build ? setup.downloadItem({ build, found: t, nvidiaDriver: info.nvidiaDriver, driverNotice, host: remote ? here.label : null }) : null;
     if (opts.fromGuide && t && (!download || !download.recommended)) {
-      void vscode.window.showInformationMessage(`Video Preview: using ffmpeg already ${setupList.where(here)} (${toolsName(t)}).`);
+      fireAndLog(vscode.window.showInformationMessage(`Video Preview: using ffmpeg already ${setupList.where(here)} (${toolsName(t)}).`), 'toast', this.core.log);
       return;
     }
     const list = setupList.setupList({
@@ -121,7 +121,7 @@ export class SetupFlow {
         await fs.promises.rm(path.join(this.core.storageDir, 'ffmpeg-builds'), { recursive: true, force: true }).catch(() => {});
       }
     } catch (e) {
-      void vscode.window.showErrorMessage(`Video Preview setup failed: ${messageOf(e)}`);
+      fireAndLog(vscode.window.showErrorMessage(`Video Preview setup failed: ${messageOf(e)}`), 'toast', this.core.log);
       log(`setup failed: ${stackOf(e)}`);
       return;
     }
@@ -142,9 +142,9 @@ export class SetupFlow {
     this.deps.tools.refresh();
     const nt = await this.deps.tools.settled();
     const here = this.core.host();
-    void vscode.window.showInformationMessage(here.kind === 'remote'
+    fireAndLog(vscode.window.showInformationMessage(here.kind === 'remote'
       ? (nt ? `Video Preview: ffmpeg ready on ${here.label} (${toolsName(nt)}). Live transcode uses it from now on.` : `Video Preview: ffmpeg not found on ${here.label} yet; see the output log.`)
-      : (nt ? `Video Preview: ffmpeg is set up (${toolsName(nt)}).` : 'Video Preview: ffmpeg not found yet'));
+      : (nt ? `Video Preview: ffmpeg is set up (${toolsName(nt)}).` : 'Video Preview: ffmpeg not found yet')), 'toast', this.core.log);
     this.deps.viewers.reloadAll('ffmpeg changed');
     // No automatic GPU test after setup: "Re-test ffmpeg" runs it on request.
   }
@@ -190,7 +190,7 @@ export class SetupFlow {
         return remote ? remoteff.installRemoteBuild(build, storageDir, onProgress, abort.signal) : setup.installBuild(build, storageDir, onProgress, abort.signal);
       });
     } catch (e) {
-      if (abort.signal.aborted) { void vscode.window.showInformationMessage('Video Preview: ffmpeg download cancelled.'); return null; }
+      if (abort.signal.aborted) { fireAndLog(vscode.window.showInformationMessage('Video Preview: ffmpeg download cancelled.'), 'toast', this.core.log); return null; }
       if (!proxy.looksBlocked(e)) throw e;
       log(`download blocked: ${stackOf(e)}`);
       const next = await awaitToast(hold, vscode.window.showErrorMessage(

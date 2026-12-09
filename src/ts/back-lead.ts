@@ -1,3 +1,5 @@
+import { fpsOr } from './frame-rate';
+
 export interface LeadStart {
   /** The first frame decoded. */
   readonly index: number;
@@ -10,14 +12,12 @@ export interface SlotPlacement {
   readonly hold: number;
 }
 
-const rateOf = (fps: number): number => (fps > 0 && Number.isFinite(fps) ? fps : 30);
-
 /** Where a decode with `frames` pictures of lead before frame `idx` starts: frame-aligned, never before 0. */
 export function leadStart(idx: number, frames: number, fps: number): LeadStart {
   const at = Math.max(0, Math.floor(idx));
   const lead = Number.isFinite(frames) && frames > 0 ? Math.floor(frames) : 0;
   const index = Math.max(0, at - lead);
-  return { index, t: index / rateOf(fps) };
+  return { index, t: index / fpsOr(fps) };
 }
 
 /** Pictures of lead a page may ask for in a seek (`back`): a whole number, 0 when absent or invalid. */
@@ -27,7 +27,7 @@ export function backFrames(back: unknown, cap = 256): number {
 
 /** Slot `i` of a run that starts at `base`: (startIdx + i) / fps when `base` is on the frame grid, so labels are exact. */
 export function slotTime(base: number, i: number, fps: number): number {
-  const rate = rateOf(fps);
+  const rate = fpsOr(fps);
   const idx = Math.round(base * rate);
   return Math.abs(base * rate - idx) < 1e-6 ? (idx + i) / rate : base + i / rate;
 }
@@ -47,7 +47,7 @@ export class LeadResampler {
   private anchor = 0;
 
   constructor(fps: number, private readonly leadSlots: number, private readonly target: number) {
-    this.fps = rateOf(fps);
+    this.fps = fpsOr(fps);
   }
 
   place(seconds: number, src: number): SlotPlacement | null {

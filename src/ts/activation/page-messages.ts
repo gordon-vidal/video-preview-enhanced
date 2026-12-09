@@ -9,6 +9,7 @@ import { messageOf } from './errors';
 import type { MachineState } from './machine';
 import type { Notices } from './notices';
 import { PositionStore } from './position-store';
+import { fireAndLog } from '../best-effort';
 
 /** A slow video's state for the GPU test offer: how long it has been slow, and how to reopen it. */
 interface SpeedState {
@@ -144,7 +145,7 @@ export class PageMessages {
         if (st.size > MAX_SUB_BYTES) throw new Error('file is larger than 20 MB');
         files.push({ id: uri.toString(), name, data: new Uint8Array(await vscode.workspace.fs.readFile(uri)) });
       } catch (e) {
-        void vscode.window.showWarningMessage(`Video Preview: cannot load ${String(name)}: ${messageOf(e)}`);
+        fireAndLog(vscode.window.showWarningMessage(`Video Preview: cannot load ${String(name)}: ${messageOf(e)}`), 'toast', this.core.log);
       }
     }
     return files;

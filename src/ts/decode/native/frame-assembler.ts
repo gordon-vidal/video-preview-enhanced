@@ -3,6 +3,7 @@ import { LeadResampler } from '../../back-lead';
 import * as stamps from '../../nativepts';
 import type { Stamp, TimeBase } from '../../nativepts';
 import type { HostClock, TimerHandle } from '../../platform/clock';
+import { fpsOr } from '../../frame-rate';
 
 /** A picture as the ~64 KB pipe chunks it arrived in: the frame server writes them with one writev, uncopied. */
 export type FrameParts = Buffer[];
@@ -118,7 +119,7 @@ export function pairStamps(run: StampRun, view: PairView, flush: boolean): PairR
     if (Number.isFinite(seconds) && run.t === 0 && run.placed === 1) view.stampOrigin = seconds;
     const src = Number.isFinite(seconds) && Number.isFinite(view.stampOrigin) ? seconds - view.stampOrigin : NaN;
     if (run.awaitingTarget) {
-      const half = 0.5 / (view.fps || 30) + 1e-4;
+      const half = 0.5 / fpsOr(view.fps) + 1e-4;
       if (Number.isFinite(src) && src < run.t - 0.0005) continue; // drop pre-target pictures (matches -ss)
       run.awaitingTarget = false;
       if (Number.isFinite(src) && run.seekAt > 0 && src > run.t + half) {

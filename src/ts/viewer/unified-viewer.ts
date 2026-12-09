@@ -7,7 +7,7 @@ import { BlockFiles } from './block-files';
 import { ClipDecoders } from './clip-decoders';
 import { ClipLoader } from './clip-loader';
 import { SavedPositions, Subtitles } from './clip-memory';
-import { errText, fileKey, isFileClip } from './clip-prepare';
+import { fileKey, isFileClip } from './clip-prepare';
 import { ClipWatch } from './clip-watch';
 import { defaultDecoderFactory } from './decoder-factory';
 import { FrameRequests } from './frame-requests';
@@ -17,6 +17,7 @@ import { RailHost } from './rail-host';
 import { ViewerCore } from './viewer-core';
 import { ViewerPrefs } from './viewer-prefs';
 import { fireAndLog } from '../best-effort';
+import { messageOf } from '../activation/errors';
 
 const ORIGIN = /^vscode-webview:\/\/[a-z0-9-]+$/;
 
@@ -112,7 +113,7 @@ export function createUnifiedViewer(init: ViewerInit): UnifiedViewer {
   /** Whether this panel showed the video before: not after a reload or a recreated document. */
   const shownVideos = new Set<string>();
   const videoKey = (c: ViewerClip): string => (c.uri ? fileKey(c.uri) : c.id);
-  const sendSubs = (c: ViewerClip): void => { p.subs.send(c).catch((e: unknown) => core.log(`subtitles: ${errText(e)}`)); };
+  const sendSubs = (c: ViewerClip): void => { p.subs.send(c).catch((e: unknown) => core.log(`subtitles: ${messageOf(e)}`)); };
 
   const session = wireSession(core, p, init, media);
   core.session = session;
@@ -150,12 +151,12 @@ export function createUnifiedViewer(init: ViewerInit): UnifiedViewer {
     }
     p.rail.sendPos().catch((e: unknown) => core.log(`folder: ${(e as { code?: unknown } | null)?.code || e}`));
     if (deps.onReady) {
-      try { deps.onReady(viewer); } catch (e) { core.log(`ready: ${errText(e)}`); }
+      try { deps.onReady(viewer); } catch (e) { core.log(`ready: ${messageOf(e)}`); }
     }
     const fresh = core.clips().filter((c) => !shownVideos.has(videoKey(c)));
     for (const c of fresh) shownVideos.add(videoKey(c));
     if (fresh.length && deps.onOpened) {
-      try { deps.onOpened(viewer); } catch (e) { core.log(`opened: ${errText(e)}`); }
+      try { deps.onOpened(viewer); } catch (e) { core.log(`opened: ${messageOf(e)}`); }
     }
   }
 

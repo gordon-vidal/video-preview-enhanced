@@ -28,7 +28,7 @@ export class ToolsLookup {
     };
     this.locator = new FfmpegLocator<FfmpegTools>({
       host: core.host, env: process.env, fs: nodeLocatorFs, uid: typeof process.getuid === 'function' ? process.getuid() : undefined,
-      check: (ffmpeg, ffprobe) => ff.locateTools(ffmpeg, ffprobe, cache),
+      check: (ffmpeg, ffprobe) => ff.locateTools(ffmpeg, ffprobe, cache, { log }),
       setting: () => core.config().ffmpegPath,
       // Remote windows: this host's build; an older install there may still be under the shared key.
       managed: () => [core.records().get('managed'), state.get(MANAGED_KEY)].find(hasFfmpeg) || null,

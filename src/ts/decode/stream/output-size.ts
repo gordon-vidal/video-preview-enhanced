@@ -7,6 +7,7 @@ import { OPUS_KBPS, PCM_KBPS } from './audio-track';
 import type { StreamLinkReport } from '../contracts';
 import type { ViewSize } from '../../geometry';
 import type { StreamView, StreamVideo } from './stream-view';
+import { fpsOr } from '../../frame-rate';
 
 export const STEP_BACK_SPAN_S = 4;
 export const STEP_BACK_LEAD_S = 1;
@@ -73,7 +74,7 @@ export function activeCapKbps(s: StreamView): number {
   const tierCap = LINK_TIERS[s.tier]?.kbps || 0;
   const v = s.pr.video;
   const baseCap = (s.maxBitrateMbps > 0 || !s.remote)
-    ? effectiveMaxKbps({ maxBitrateMbps: s.maxBitrateMbps, w: s.w || (v?.width ?? 0), h: s.h || (v?.height ?? 0), fps: s.fps || v?.fps || 30, remote: s.remote })
+    ? effectiveMaxKbps({ maxBitrateMbps: s.maxBitrateMbps, w: s.w || (v?.width ?? 0), h: s.h || (v?.height ?? 0), fps: fpsOr(s.fps || v?.fps), remote: s.remote })
     : 0;
   if (tierCap > 0 && baseCap > 0) return Math.min(tierCap, baseCap);
   return tierCap || baseCap || 0;

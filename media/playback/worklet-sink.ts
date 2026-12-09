@@ -5,7 +5,7 @@ import {
   type WorkletNodeLike,
 } from './audio-sink';
 import { PCM_SINK_NAME, pcmSinkSource, type PcmSinkMessage, type PcmSinkReply } from './pcm-sink.worklet';
-import { bestEffort } from './best-effort';
+import { bestEffort, callListener, reportToConsole, type ListenerError } from './best-effort';
 import type { PcmBuffer } from './pcm-queue';
 
 /** The page globals that load a worklet from text (injected: Node tests bring their own). */
@@ -41,6 +41,7 @@ export function loadPcmSink(context: AudioContextLike, g: WorkletGlobals | null)
 /** A node of the loaded module on `lease`, or null (the module did not load, or the node could not be made). */
 export async function createWorkletSink(
   lease: AudioLease, g: WorkletGlobals | null, live: () => boolean = () => true,
+  onListenerError: ListenerError = reportToConsole('WorkletSink'),
 ): Promise<WorkletSink | null> {
   if (!(await loadPcmSink(lease.context, g)) || !g || !live()) return null;
   let node: WorkletNodeLike;
@@ -49,7 +50,7 @@ export async function createWorkletSink(
   } catch {
     return null;
   }
-  return new WorkletSink(lease, node);
+  return new WorkletSink(lease, node, onListenerError);
 }
 
 /** The AudioWorklet sink: voices are scheduled and faded on the audio thread (media/playback/pcm-sink.worklet.ts). */
@@ -64,7 +65,8 @@ export class WorkletSink implements AudioSink {
   private released = false;
   private readonly offState: () => void;
 
-  constructor(private readonly lease: AudioLease, private readonly node: WorkletNodeLike) {
+  constructor(private readonly lease: AudioLease, private readonly node: WorkletNodeLike,
+    private readonly onListenerError: ListenerError = reportToConsole('WorkletSink')) {
     node.port.onmessage = (e) => this.receive(e.data as PcmSinkReply);
     node.connect(lease.output);
     // A suspend freezes a fade (process() stops): the processor drops it and answers from its port handler.
@@ -101,7 +103,7 @@ export class WorkletSink implements AudioSink {
       : new Promise<ResetAck>((resolve) => { this.acks.set(seq, resolve); });
     // Only a running context renders a fade (and so ever answers after it).
     this.post({ type: 'reset', epoch: this.epoch, seq, fade: this.lease.context.state === 'running' ? fade : 0 });
-    for (const cb of ended) bestEffort(cb);
+    for (const cb of ended) callListener(cb, this.onListenerError);
     return ack;
   }
 

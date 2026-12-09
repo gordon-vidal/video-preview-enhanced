@@ -2,11 +2,12 @@
 import type { DecoderRequest, DecoderReply, StreamRequest } from '../decode/contracts';
 import type { NativeReply } from '../unified-session';
 import { sourceKindOf } from '../unified-session';
-import { clipIdOf, errText, fileKey, isFileClip } from './clip-prepare';
+import { clipIdOf, fileKey, isFileClip } from './clip-prepare';
 import { resizeDecoders, streamOutput, type SizingState } from './decoder-sizing';
 import { isLargeGrid, nativeHeightFor, nativeQueuePerTile } from './native-budget';
 import type { ClipDecision, DecoderEntry, DecoderFactory, DecoderKind, FileClip, ViewerClip, ViewerDecoder } from './ports';
 import type { ViewerCore } from './viewer-core';
+import { messageOf } from '../activation/errors';
 
 const FULL = 16384;
 
@@ -104,9 +105,9 @@ export class ClipDecoders implements SizingState {
       log: (msg) => core.clipLog(c, msg),
       onFail: (err, rejectedMedia) => {
         if (core.disposed || !mine()) return;
-        core.clipLog(c, `native ffmpeg failed (${errText(err)}); built-in decoder from now on`);
+        core.clipLog(c, `native ffmpeg failed (${messageOf(err)}); built-in decoder from now on`);
         if (deps.nativeFailed) {
-          try { deps.nativeFailed(c, err, !!rejectedMedia); } catch (e) { core.log(`${c.label}: ${errText(e)}`); }
+          try { deps.nativeFailed(c, err, !!rejectedMedia); } catch (e) { core.log(`${c.label}: ${messageOf(e)}`); }
         }
         this.toBuiltIn(c.id);
       },
@@ -144,7 +145,7 @@ export class ClipDecoders implements SizingState {
       log: (msg) => core.clipLog(c, msg),
       onFail: (err) => {
         if (!current()) return;
-        core.clipLog(c, `remote stream failed (${errText(err)}); using the built-in decoder`);
+        core.clipLog(c, `remote stream failed (${messageOf(err)}); using the built-in decoder`);
         this.toBuiltIn(c.id, 'Live transcode failed. Using the original video.');
       },
     });
@@ -166,7 +167,7 @@ export class ClipDecoders implements SizingState {
       log: (msg) => core.clipLog(c, msg),
       onFail: (err) => {
         if (!current()) return;
-        core.clipLog(c, `cannot play (${errText(err)})`);
+        core.clipLog(c, `cannot play (${messageOf(err)})`);
         this.close(c.id);
         core.toast(`${c.label} cannot be played.`, 4000);
       },

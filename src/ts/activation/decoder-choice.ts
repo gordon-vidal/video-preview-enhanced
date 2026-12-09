@@ -20,6 +20,7 @@ import type { Core } from './core';
 import type { MachineState } from './machine';
 import type { Notices } from './notices';
 import { TOOLS_KEY, type Tools, type ToolsLookup } from './tools';
+import { messageOf } from './errors';
 
 type Probed = Awaited<ReturnType<typeof ff.probe>>;
 
@@ -144,7 +145,7 @@ export class DecoderChoice {
 
   async nativeFailed(c: ViewerClip, error: unknown, rejectedMedia: boolean): Promise<void> {
     const { state, log } = this.core;
-    log(`[${c.label}] native ffmpeg can't play this file (${messageOrValue(error)}); using the built-in decoder`);
+    log(`[${c.label}] native ffmpeg can't play this file (${messageOf(error)}); using the built-in decoder`);
     state.update(TOOLS_KEY, undefined).then(undefined, () => {});
     if (rejectedMedia && c.fsPath) {
       try {
@@ -153,7 +154,7 @@ export class DecoderChoice {
           decide.addFailed(state.get<decide.FailedList>(decide.FAILED_KEY), c.fsPath, st, String(error || ''), Date.now(), this.build()));
         return;
       } catch (e) {
-        log(`[${c.label}] could not remember the failed file: ${messageOrValue(e)}`);
+        log(`[${c.label}] could not remember the failed file: ${messageOf(e)}`);
       }
     }
     this.deps.tools.refresh();
@@ -227,9 +228,4 @@ export class DecoderChoice {
       },
     };
   }
-}
-
-function messageOrValue(e: unknown): string {
-  const m = e && typeof e === 'object' ? (e as { readonly message?: unknown }).message : undefined;
-  return String(m || e);
 }

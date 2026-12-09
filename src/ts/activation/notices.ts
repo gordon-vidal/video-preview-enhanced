@@ -7,6 +7,7 @@ import type { Core } from './core';
 import type { MachineState, Reloadable } from './machine';
 import type { Tools, ToolsLookup } from './tools';
 import type { ViewerRegistry } from './viewer-registry';
+import { fireAndLog } from '../best-effort';
 
 export interface NoticesDeps {
   readonly tools: ToolsLookup;
@@ -31,7 +32,7 @@ export class Notices {
       store, host, log, settledTools: () => tools.settled(), probeRunning: () => machine.probing,
       trusted: () => !!vscode.workspace.isTrusted, gpuDecoding: () => core.config().gpuDecoding !== false,
       hasProbeRecord: (t) => !!machine.probeRecordFor(t),
-      openSettings: (id) => { void vscode.commands.executeCommand('workbench.action.openSettings', id); },
+      openSettings: (id) => { fireAndLog(vscode.commands.executeCommand('workbench.action.openSettings', id), 'command', log); },
       runTest: async (t, session) => {
         for (const v of viewers.list()) {
           if (!v.disposed && v.session.clips.some((c) => v.decoderKind(c.id) === 'native')) v.post({ type: 'pauseForTest' });

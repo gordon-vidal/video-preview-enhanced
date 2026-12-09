@@ -1,4 +1,5 @@
 import { FRAME_SERVER_BPS, webcodecsPlays } from './decide';
+import { fpsOr } from './frame-rate';
 
 export type TranscodeMode = 'auto' | 'always' | 'off';
 
@@ -148,7 +149,7 @@ export function isDvProfile5(v: TranscodeVideo | null | undefined): boolean {
 // Roughly above 4K 30 fps: 3840*2160*1.5*32 ≈ 398 MB/s.
 export function exceedsRawTransfer(v: TranscodeVideo | null | undefined): boolean {
   if (!v || !(v.width > 0 && v.height > 0)) return false;
-  const fps = positive(v.fps) ? v.fps : 30;
+  const fps = fpsOr(v.fps);
   return v.width * v.height * 1.5 * fps > FRAME_SERVER_BPS * 0.98;
 }
 
@@ -186,7 +187,7 @@ export function remoteQualifies(v: TranscodeVideo | null | undefined, { maxBitra
 
 export function autoMaxKbps({ w, h, fps = 30, remote = false }: TileSpec): number {
   const px = (w || 1920) * (h || 1080);
-  const f = fps || 30;
+  const f = fpsOr(fps);
   let kbps: number;
   if (px > 2560 * 1440) kbps = f > 45 ? 24000 : 16000; // 4K60 -> 24 Mb/s, 4K30 -> 16 Mb/s
   else if (px > 1920 * 1088) kbps = f > 45 ? 18000 : 12000; // 1440p

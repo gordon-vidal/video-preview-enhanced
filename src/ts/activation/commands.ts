@@ -75,7 +75,7 @@ export function registerCommands(core: Core, f: CommandFeatures): vs.Disposable[
   return [
     command('videoPreviewEnhanced.openWith', (arg?: unknown) => {
       const target = uriArg(arg) || (vscode.window.activeTextEditor && vscode.window.activeTextEditor.document.uri);
-      if (target) void vscode.commands.executeCommand('vscode.openWith', target, playerViewType(target));
+      if (target) fireAndLog(vscode.commands.executeCommand('vscode.openWith', target, playerViewType(target)), 'command', log);
     }),
     command('videoPreviewEnhanced.openVideoFile', () => f.open.openLocalVideo('active')),
     command('videoPreviewEnhanced.playToSide', (uri?: unknown) => f.open.openLocalVideo('side', clickedArg(uri))),
@@ -132,7 +132,7 @@ export function registerCommands(core: Core, f: CommandFeatures): vs.Disposable[
     command('videoPreviewEnhanced.loadSubtitles', () => {
       const v = viewers.active();
       if (v) return v.session.onMessage({ type: 'loadSubs' });
-      void vscode.window.showInformationMessage('Video Preview: open a video first, then load subtitles for it.');
+      fireAndLog(vscode.window.showInformationMessage('Video Preview: open a video first, then load subtitles for it.'), 'toast', log);
       return undefined;
     }),
     command('videoPreviewEnhanced.exportRange', () => f.exports.askRange('export')),

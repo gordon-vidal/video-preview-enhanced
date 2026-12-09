@@ -1,3 +1,5 @@
+import { fpsOr } from '../frame-rate';
+
 /** One stream as `ffprobe -print_format json -show_streams` prints it (only the fields read here). */
 export interface RawStream {
   readonly index?: number;
@@ -136,7 +138,7 @@ export function parseProbe(j: RawProbe, url: boolean, want = ''): ProbeResult {
   const format = j.format;
   const { v, a } = pickStreams(streams, url, want);
   const duration = Number(format?.duration || v?.duration || 0);
-  const fps = rateOf(v) || 30;
+  const fps = fpsOr(rateOf(v));
   // Video bit rate (b/s): the stream's, else the file's minus the other streams' (MKV/WebM give none per stream).
   const others = streams.filter((s) => s !== v).reduce((n, s) => n + num(s.bit_rate), 0);
   const bitRate = v ? num(v.bit_rate) || Math.max(0, num(format?.bit_rate) - others) : 0;

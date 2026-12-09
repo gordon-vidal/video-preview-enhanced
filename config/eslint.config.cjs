@@ -169,7 +169,7 @@ module.exports = [
       'media/ui/**/*.ts',
     ],
     rules: {
-      '@typescript-eslint/no-floating-promises': ['error', { ignoreVoid: false }],
+      '@typescript-eslint/no-floating-promises': ['error', { ignoreVoid: false, checkThenables: true }],
       'no-empty': ['error', { allowEmptyCatch: false }],
     },
   },
