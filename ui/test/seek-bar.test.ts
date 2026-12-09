@@ -396,9 +396,10 @@ describe('SeekBar hover preview size and label', () => {
     }
   });
 
-  it('refits an open preview when the pane narrows under a still pointer, and stops listening once closed', async () => {
-    const { q, seek, preview, screen } = await hoverAt({ width: 1280, above: 300 }, 0.02);
+  it('refits an open preview and updates its hovered frame when the pane narrows under a still pointer', async () => {
+    const { q, seek, preview, label, screen } = await hoverAt({ width: 1280, above: 300 }, 0.02);
     expect(q('[data-seek-thumb-card]')!.getBoundingClientRect().width).toBe(230);
+    expect(label.textContent?.trim()).toBe('0:00.20 · f5');
     const pane = screen.container.querySelector<HTMLElement>('.vpe-theme-vscode-dark')!;
     pane.style.width = '160px';
     await frames();
@@ -406,11 +407,38 @@ describe('SeekBar hover preview size and label', () => {
     expect(track.width).toBe(120);
     expect(q('[data-seek-thumb-card]')!.getBoundingClientRect().width).toBeLessThan(track.width);
     expectInside(preview.getBoundingClientRect(), { left: track.left, right: track.right });
+    expect(label.textContent?.trim()).toBe('0:02.06 · f50');
     seek.dispatchEvent(new PointerEvent('pointerleave', { pointerId: 1, pointerType: 'mouse' }));
     await tick();
     pane.style.width = '1280px';
     await frames();
     expect(q('[data-seek-preview]'), 'a resize after close does not reopen it').toBeNull();
+  });
+
+  it('removes its window resize listener when the preview hides on context menu open', async () => {
+    const added: EventListenerOrEventListenerObject[] = [];
+    const removed: EventListenerOrEventListenerObject[] = [];
+    const origAdd = window.addEventListener.bind(window);
+    const origRemove = window.removeEventListener.bind(window);
+    const addSpy = vi.spyOn(window, 'addEventListener').mockImplementation((type, listener, options) => {
+      if (type === 'resize' && listener) added.push(listener);
+      return origAdd(type, listener, options);
+    });
+    const removeSpy = vi.spyOn(window, 'removeEventListener').mockImplementation((type, listener, options) => {
+      if (type === 'resize' && listener) removed.push(listener);
+      return origRemove(type, listener, options);
+    });
+    try {
+      await hoverAt({ width: 600, above: 300 }, 0.5);
+      expect(added.length).toBe(1);
+      const previewResizeListener = added[0]!;
+      await page.getByRole('slider', { name: 'Seek' }).click({ button: 'right', position: { x: 300, y: 8 }, force: true });
+      await expect.element(page.getByRole('menu', { name: 'Seek bar menu' })).toBeVisible();
+      expect(removed).toContain(previewResizeListener);
+    } finally {
+      addSpy.mockRestore();
+      removeSpy.mockRestore();
+    }
   });
 });
 

@@ -46,7 +46,7 @@
   let previewEl = $state<HTMLElement>();
   let pointerId = $state<number | null>(null);
   let dragTime = $state<number | null>(null);
-  let hover = $state<{ seconds: number; ratio: number; width: number; room: number } | null>(null);
+  let hover = $state<{ seconds: number; ratio: number; width: number; room: number; clientX: number } | null>(null);
   let pinDrag = $state.raw<PinDrag | null>(null);
   let menuOpen = $state(false);
   let seekMenu = $state<{ seconds: number; frame: number } | null>(null);
@@ -99,16 +99,19 @@
   const thumbW = $derived(clamp(thumbFit, THUMB_MIN_W, THUMB_W));
   const thumbH = $derived(Math.floor((thumbW * THUMB_H) / THUMB_W));
   const hoverAt = $derived(hover?.seconds);
-  const hoverOpen = $derived(hover !== null);
   $effect(() => {
     const el = track;
-    if (!hoverOpen || !el) return;
+    if (!previewEl || !el) return;
     const view = el.ownerDocument.defaultView;
     const refit = (): void => {
-      if (!hover) return;
+      if (!hover || !duration) return;
       const box = el.getBoundingClientRect();
       if (!box.width) { hover = null; return; }
-      if (box.width !== hover.width || box.top !== hover.room) hover = { ...hover, width: box.width, room: box.top };
+      const ratio = clamp((hover.clientX - box.left) / box.width, 0, 1);
+      const seconds = ratio * duration;
+      if (box.width !== hover.width || box.top !== hover.room || ratio !== hover.ratio || seconds !== hover.seconds) {
+        hover = { seconds, ratio, width: box.width, room: box.top, clientX: hover.clientX };
+      }
     };
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(refit);
     ro?.observe(el);
@@ -154,7 +157,7 @@
     const box = track.getBoundingClientRect();
     if (!box.width) { hover = null; return; }
     const ratio = clamp((clientX - box.left) / box.width, 0, 1);
-    hover = { seconds: ratio * duration, ratio, width: box.width, room: box.top };
+    hover = { seconds: ratio * duration, ratio, width: box.width, room: box.top, clientX };
   }
 
   function scrub(event: PointerEvent): void {
