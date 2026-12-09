@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import { systemClock, type HostClock, type TimerHandle } from '../platform/clock';
 import type { Memento } from '../settings';
 import type { SavedPos } from '../unified-session';
+import { fireAndLog } from '../best-effort';
 import { messageOf } from './errors';
 
 export const POSITIONS_KEY = 'videoPreviewEnhanced.positions';
@@ -91,9 +92,9 @@ export class PositionStore {
   }
 
   private schedule(): void {
-    if (this.disposed) { void this.flush(); return; }
+    if (this.disposed) { fireAndLog(this.flush(), 'flush playback positions', this.log); return; }
     if (this.timer) return;
-    this.timer = this.clock.set(() => { this.timer = null; void this.flush(); }, POSITION_WRITE_MS, true);
+    this.timer = this.clock.set(() => { this.timer = null; fireAndLog(this.flush(), 'flush playback positions', this.log); }, POSITION_WRITE_MS, true);
   }
 
   private cancelTimer(): void {

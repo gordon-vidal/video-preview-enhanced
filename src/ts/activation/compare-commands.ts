@@ -118,10 +118,10 @@ export class CompareCommands {
     }
   }
 
-  async compareSelection(uri: unknown, uris: unknown): Promise<UnifiedViewer | null> {
+  async compareSelection(uri: vs.Uri | undefined, uris: readonly vs.Uri[] | undefined): Promise<UnifiedViewer | null> {
     const { viewers } = this.deps;
     const groups = tabGroupsOf(this.core.vscode)?.all as Parameters<typeof compareTargets<unknown>>[2];
-    const selection = compareTargets<unknown>(uri, uris as unknown[] | null, groups, (u) => COMPARE_VIDEO_EXT.test((u as ViewerUri).path ?? ''),
+    const selection = compareTargets<unknown>(uri, uris, groups, (u) => COMPARE_VIDEO_EXT.test((u as ViewerUri).path ?? ''),
       (u) => fileKey(u as ViewerUri));
     const videos = (await Promise.all(selection.map((u) => this.selectionVideos(u)))).flat();
     if (!videos.length) { void this.core.vscode.window.showInformationMessage('Video Preview: no videos in the selection.'); return null; }
@@ -133,9 +133,9 @@ export class CompareCommands {
     return viewer;
   }
 
-  async compareList(uri: unknown, uris: unknown): Promise<UnifiedViewer | null> {
+  async compareList(uri: vs.Uri | undefined, uris: readonly vs.Uri[] | undefined): Promise<UnifiedViewer | null> {
     const { vscode } = this.core;
-    const list = (Array.isArray(uris) && uris.length ? uris as vs.Uri[] : uri ? [uri as vs.Uri] : []).filter((u) => COMPARE_VIDEO_EXT.test(u.path));
+    const list = (uris && uris.length ? uris : uri ? [uri] : []).filter((u) => COMPARE_VIDEO_EXT.test(u.path));
     if (list.length >= 2) return this.openCompare(list, { allowDuplicate: true });
     const a = list[0] || this.deps.viewers.activeVideo() || (await this.pickVideos('Compare: video A', undefined, false) || [])[0];
     if (!a) return null;
@@ -143,9 +143,9 @@ export class CompareCommands {
     return b ? this.openCompare([a, b]) : null;
   }
 
-  async compareWith(uri: unknown): Promise<UnifiedViewer | null> {
+  async compareWith(uri: vs.Uri | undefined): Promise<UnifiedViewer | null> {
     const { vscode } = this.core;
-    const a = (uri instanceof vscode.Uri ? uri : null) || this.deps.viewers.activeVideo() || (await this.pickVideos('Compare: video A', undefined, false) || [])[0];
+    const a = uri || this.deps.viewers.activeVideo() || (await this.pickVideos('Compare: video A', undefined, false) || [])[0];
     if (!a) return null;
     const more = await this.pickVideos(`Compare with ${path.basename(a.fsPath)}`, vscode.Uri.joinPath(toUri(a), '..'), true);
     const files = (more || []).filter((u) => FS_SCHEMES.has(u.scheme) && fileKey(u) !== fileKey(a));
@@ -159,10 +159,10 @@ export class CompareCommands {
     const dir = folderUri ? toUri(folderUri) : a ? vscode.Uri.joinPath(toUri(a), '..') : null;
     let folder: string[] = [];
     if (dir) {
-      try { folder = (await vscode.workspace.fs.readDirectory(dir)).filter(([, ty]) => ty !== 2).map(([n]) => vscode.Uri.joinPath(dir, n).toString()); } catch {}
+      try { folder = (await vscode.workspace.fs.readDirectory(dir)).filter(([, ty]) => ty !== 2).map(([n]) => vscode.Uri.joinPath(dir, n).toString()); } catch { folder = []; }
     }
     let workspace: string[] = [];
-    try { workspace = (await vscode.workspace.findFiles(WORKSPACE_VIDEOS, '**/node_modules/**', 300)).map((u) => u.toString()); } catch {}
+    try { workspace = (await vscode.workspace.findFiles(WORKSPACE_VIDEOS, '**/node_modules/**', 300)).map((u) => u.toString()); } catch { workspace = []; }
     return pickRows({ current: a ? a.toString() : '', folder, workspace, recent: state.get<string[]>(RECENT_KEY) || [] }).map((r): PickEntry => (
       r.kind === 'sep' ? { kind: vscode.QuickPickItemKind.Separator, label: r.label }
         : {
@@ -186,9 +186,8 @@ export class CompareCommands {
     return vscode.window.showOpenDialog({ canSelectMany: !!many, openLabel: label, defaultUri: defaultUri ? toUri(defaultUri) : undefined, filters: videoPickerOptions().filters });
   }
 
-  async addToCompareFromPlayer(uri: unknown): Promise<UnifiedViewer | null> {
-    const { vscode } = this.core;
-    const video = (uri instanceof vscode.Uri ? uri : null) || this.deps.viewers.activeVideo();
+  async addToCompareFromPlayer(uri: vs.Uri | undefined): Promise<UnifiedViewer | null> {
+    const video = uri || this.deps.viewers.activeVideo();
     if (!video || !FS_SCHEMES.has(video.scheme) || !COMPARE_VIDEO_EXT.test(video.path ?? '')) return null;
     const compare = this.deps.viewers.recentCompare();
     return compare ? this.addToViewer(compare, [video]) : null;
@@ -237,8 +236,10 @@ export class CompareCommands {
         const u = vscode.Uri.parse(s);
         if (u.scheme !== 'vscode-remote') return u;
         if (authority && u.authority === authority) return u.with({ scheme: 'file', authority: '' });
-      } catch {}
-      return null;
+        return null;
+      } catch {
+        return null;
+      }
     }).filter((u): u is vs.Uri => !!u && isLocalVideo(u, VIDEO_EXT));
     return files.length ? this.addToViewer(viewer, files) : undefined;
   }

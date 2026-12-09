@@ -1,4 +1,5 @@
 import type { PageTag, VsCodeApi } from '../session/VsCodeWebviewPort';
+import { bestEffort } from '../session/release';
 import { readCfg } from './clipSpecs';
 import { releaseUnclaimedEarlyFetch } from './EarlyFetch';
 import type { BootEnv, EngineAdapterApi, Playback } from './types';
@@ -27,7 +28,7 @@ export function boot(env: BootEnv = {}): UnifiedApp {
   } catch (error) {
     undo.stop();
     // A page that never finished starting saves nothing: its platform goes before the view's last save.
-    try { if (platform) platform.dispose(); } catch {}
+    bestEffort(() => platform?.dispose());
     undo.release();
     throw error;
   }

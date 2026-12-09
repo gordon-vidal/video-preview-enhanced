@@ -1,6 +1,7 @@
 'use strict';
 
 import { AntiAlias } from './anti-alias';
+import { bestEffort } from './best-effort';
 import { FADE_S, type AudioLease, type AudioSink, type FadeRamp, type SinkKind, type SinkVoice } from './audio-sink';
 import { BufferSourceSink } from './buffer-source-sink';
 import type { Clock, TimeSource, TimerId } from './clock';
@@ -278,19 +279,19 @@ export class AudioOutput implements TimeSource {
       this.heard = Math.max(this.heard, Math.min(this.fed, anchor.mediaT + (end - anchor.audioT) * anchor.rate));
     }
     for (const voice of this.sources) {
-      try {
+      bestEffort(() => {
         if (fade) {
           voice.fadeOut(FADE_S, at);
           this.fading.add(voice);
         } else voice.stop();
-      } catch { }
+      });
     }
     this.sources.clear();
     this.nextWhen = null;
     this.tail = null;
     this.endHold();
     if (!fade) {
-      for (const voice of this.fading) { try { voice.stop(); } catch { } }
+      for (const voice of this.fading) bestEffort(() => voice.stop());
       this.fading.clear();
     }
     for (const chunk of this.host.chunks()) chunk.src = null;

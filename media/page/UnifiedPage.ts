@@ -30,6 +30,7 @@ import { SvelteShell } from './SvelteShell';
 import { SveltePageView, type SveltePageViewDeps } from './SveltePageView';
 import { WorkspaceModel as S } from './WorkspaceModel';
 import type { WidgetLookup } from './WidgetLookup';
+import { bestEffort } from '../session/release';
 import { isRec } from '../wire/schema';
 
 export type { SessionSnapshot } from './HostRouter';
@@ -346,7 +347,7 @@ export class UnifiedPage implements UnifiedApp {
   readonly dispose = (): void => {
     if (this.scope.disposed) return;
     // Before the stop (reportPos no-ops after): while playing it was sent at most every 2 s.
-    try { this.report.reportPos(true); } catch {}
+    bestEffort(() => this.report.reportPos(true));
     const errors = this.undo.release();
     if (errors.length) throw errors[0];
   };

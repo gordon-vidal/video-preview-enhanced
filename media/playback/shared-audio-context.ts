@@ -1,6 +1,7 @@
 'use strict';
 
 import type { AudioContextLike, AudioLease, AudioSink, GainNodeLike } from './audio-sink';
+import { bestEffort } from './best-effort';
 import { createWorkletSink, type WorkletGlobals } from './worklet-sink';
 
 export interface SharedAudioOptions {
@@ -115,7 +116,7 @@ class Lease implements AudioLease {
   }
 
   notify(): void {
-    for (const cb of [...this.listeners]) { try { cb(); } catch { } }
+    for (const cb of [...this.listeners]) bestEffort(cb);
   }
 
   workletSink(): Promise<AudioSink | null> {
@@ -127,7 +128,7 @@ class Lease implements AudioLease {
     if (this.released) return;
     this.released = true;
     this.listeners.clear();
-    try { this.output.disconnect(); } catch { }
+    bestEffort(() => this.output.disconnect());
     this.owner.drop(this);
   }
 }

@@ -8,6 +8,7 @@ import {
   type BenchClip, type BenchHw, type BenchItem, type BenchTools, type Tried,
 } from './bench-args';
 import type { BenchRecord, ClassResult } from './bench-records';
+import { bestEffort } from '../../best-effort';
 import { ffReference, ffRun, type BenchRunResult, type ReferenceResult } from './bench-run';
 
 export type RunOutcome = Pick<BenchRunResult, 'code' | 'stderr' | 'fps' | 'checks' | 'done' | 'bad' | 'slow' | 'aborted'>;
@@ -85,7 +86,7 @@ export async function runProbe(opts: RunProbeOptions): Promise<BenchRecord> {
   };
 
   const finish = (complete: boolean): BenchRecord => {
-    if (listDir) { try { fs.rmSync(listDir, { recursive: true, force: true }); } catch {} listDir = null; }
+    if (listDir) { const dir = listDir; bestEffort(() => fs.rmSync(dir, { recursive: true, force: true })); listDir = null; }
     const results: Record<string, ClassResult> = {};
     for (const c of clips) {
       const r = classResult(c, order);

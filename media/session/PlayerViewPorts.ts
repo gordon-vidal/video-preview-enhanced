@@ -1,5 +1,6 @@
 import type { ReadonlySignal } from '@preact/signals-core';
 import type { PageToHost } from '../wire/pageToHost';
+import { fireAndLog } from './release';
 import {
   InspectionStatePort, MediaInfoPort, QualityPort, QuickActionListPort, SourcePort, ToolListPort, TrackPort, TranscodePort,
   type AudioTrackSource, type HostActions, type HostQuickAction, type HostToolAction, type InspectionView, type InspectorMode,
@@ -236,7 +237,7 @@ export class PlayerViewPorts {
       copyTimestamp: () => v.act.copyTime(),
       copyTileFrame: (id) => {
         const fx = v.frameExport();
-        if (fx && v.canSnapshot()) void fx.copyFrame(id);
+        if (fx && v.canSnapshot()) fireAndLog(fx.copyFrame(id), 'copy tile frame', (line) => v.post({ type: 'log', msg: line }));
         else v.saveShownFrame(id);
       },
       copyTileTime: (id) => v.act.copyTileTime(id),

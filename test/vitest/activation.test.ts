@@ -143,6 +143,24 @@ describe('activation', () => {
     expect(shown).toBe(1);
   });
 
+  it('commands read their arguments through the schemas: a malformed argument runs nothing', async () => {
+    const { api } = start();
+    const executed = (): unknown[][] => (api as unknown as { executed?: unknown[][] }).executed ?? [];
+    const run = async (id: string, ...args: unknown[]): Promise<void> => { await api._commands[id]?.(...args); };
+
+    await run('videoPreviewEnhanced.openWith', 'file:///clip.mp4');
+    await run('videoPreviewEnhanced.openWith', { scheme: 'file', path: '/clip.mp4' });
+    await run('videoPreviewEnhanced.setupNext', '../not-a-step');
+    await run('videoPreviewEnhanced.setupNext', { id: 'ffmpeg' });
+    expect(executed()).toEqual([]);
+
+    const clip = api.Uri.file(path.join(ROOT, 'clip.mp4'));
+    await run('videoPreviewEnhanced.openWith', clip);
+    expect(executed().some(([id, target]) => id === 'vscode.openWith' && target === clip)).toBe(true);
+    await run('videoPreviewEnhanced.setupNext', 'open');
+    expect(executed().some(([id]) => id === 'setContext')).toBe(true);
+  });
+
   it('the custom editor closes a virtual file\'s tab and tracks no viewer for it', async () => {
     const { api, activation } = start();
     let disposed = false;

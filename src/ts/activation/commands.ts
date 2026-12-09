@@ -6,6 +6,7 @@ import { playerViewType } from '../open-video';
 import { PREFS } from '../settings';
 import { onActiveEditorChange } from '../vscode/api';
 import { FS_SCHEMES } from './burst-capture';
+import { agentPanelMessage, clickedArg, setupStepArg, uriArg, urisArg } from './command-args';
 import type { CompareCommands } from './compare-commands';
 import type { Core } from './core';
 import type { ExportCommands } from './export-commands';
@@ -17,6 +18,7 @@ import type { ToolsLookup } from './tools';
 import type { ViewerRegistry } from './viewer-registry';
 import { stackOf } from './errors';
 import type { Links } from './links';
+import { fireAndLog } from '../best-effort';
 
 export interface CommandFeatures {
   readonly viewers: ViewerRegistry;
@@ -52,8 +54,8 @@ class AgentInstructionsPanel {
     const nonce = randomBytes(16).toString('hex');
     panel.webview.html = agentInstructions.renderHtml({ snippet: walkthrough.AGENT_SNIPPET, skillCommand: walkthrough.SKILL_COMMAND, nonce });
     panel.webview.onDidReceiveMessage(async (msg: unknown) => {
-      if (!msg || typeof msg !== 'object') return;
-      const m = msg as { readonly type?: unknown; readonly which?: unknown };
+      const m = agentPanelMessage(msg);
+      if (!m) return;
       if (m.type === 'copy') {
         await vscode.env.clipboard.writeText(m.which === 'skill' ? walkthrough.SKILL_COMMAND : walkthrough.AGENT_SNIPPET);
       } else if (m.type === 'runSkill') {
@@ -67,19 +69,19 @@ class AgentInstructionsPanel {
 export function registerCommands(core: Core, f: CommandFeatures): vs.Disposable[] {
   const { vscode, log, out } = core;
   const agentPanel = new AgentInstructionsPanel(core);
-  const command = (id: string, run: (...args: never[]) => unknown): vs.Disposable => vscode.commands.registerCommand(id, run);
+  const command = (id: string, run: (...args: unknown[]) => unknown): vs.Disposable => vscode.commands.registerCommand(id, run);
   const viewers = f.viewers;
   const activeEditorChange = onActiveEditorChange(vscode);
   return [
-    command('videoPreviewEnhanced.openWith', (uri?: vs.Uri) => {
-      const target = uri || (vscode.window.activeTextEditor && vscode.window.activeTextEditor.document.uri);
+    command('videoPreviewEnhanced.openWith', (arg?: unknown) => {
+      const target = uriArg(arg) || (vscode.window.activeTextEditor && vscode.window.activeTextEditor.document.uri);
       if (target) void vscode.commands.executeCommand('vscode.openWith', target, playerViewType(target));
     }),
     command('videoPreviewEnhanced.openVideoFile', () => f.open.openLocalVideo('active')),
-    command('videoPreviewEnhanced.playToSide', (uri?: unknown) => f.open.openLocalVideo('side', uri)),
-    command('videoPreviewEnhanced.playInNewWindow', (uri?: unknown) => f.open.openLocalVideo('window', uri)),
-    command('videoPreviewEnhanced.playSequence', async (uri?: vs.Uri) => {
-      let target = uri;
+    command('videoPreviewEnhanced.playToSide', (uri?: unknown) => f.open.openLocalVideo('side', clickedArg(uri))),
+    command('videoPreviewEnhanced.playInNewWindow', (uri?: unknown) => f.open.openLocalVideo('window', clickedArg(uri))),
+    command('videoPreviewEnhanced.playSequence', async (arg?: unknown) => {
+      let target = uriArg(arg);
       if (!target) {
         const pick = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: true, openLabel: 'Play sequence' });
         if (!pick || !pick[0]) return;
@@ -108,8 +110,9 @@ export function registerCommands(core: Core, f: CommandFeatures): vs.Disposable[
     command('videoPreviewEnhanced.makeDefault', () => core.associations.makeDefault(true)),
     command('videoPreviewEnhanced.undoDefault', () => core.associations.undoDefault()),
     command('videoPreviewEnhanced.openSetupGuide', () => f.guide.openGuide()),
-    command('videoPreviewEnhanced.setupNext', (id?: unknown) => f.guide.next(id)),
-    command('videoPreviewEnhanced.setupFfmpegFromGuide', async (id?: unknown) => {
+    command('videoPreviewEnhanced.setupNext', (id?: unknown) => f.guide.next(setupStepArg(id))),
+    command('videoPreviewEnhanced.setupFfmpegFromGuide', async (arg?: unknown) => {
+      const id = setupStepArg(arg);
       await f.setup.setupFfmpeg({ fromGuide: true });
       f.tools.refresh();
       if (await f.tools.settled()) await f.guide.next(id, { skipped: false });
@@ -136,12 +139,12 @@ export function registerCommands(core: Core, f: CommandFeatures): vs.Disposable[
     command('videoPreviewEnhanced.copyFfmpegRange', () => f.exports.askRange('ffmpeg')),
     command('videoPreviewEnhanced.exportVideoRange', () => f.exports.askClipRange(false)),
     command('videoPreviewEnhanced.exportCompareVideoRange', () => f.exports.askClipRange(true)),
-    command('videoPreviewEnhanced.startCompare', (uri?: unknown, uris?: unknown) => f.compare.compareSelection(uri, uris)),
-    command('videoPreviewEnhanced.addToCompare', (uri?: unknown, uris?: unknown) => f.compare.compareSelection(uri, uris)),
-    command('videoPreviewEnhanced.compareFolder', (uri?: unknown, uris?: unknown) => f.compare.compareSelection(uri, uris)),
-    command('videoPreviewEnhanced.compare', (uri?: unknown, uris?: unknown) => f.compare.compareList(uri, uris)),
-    command('videoPreviewEnhanced.compareWith', (uri?: unknown) => f.compare.compareWith(uri)),
-    command('videoPreviewEnhanced.addToCompareFromPlayer', (uri?: unknown) => f.compare.addToCompareFromPlayer(uri)),
+    command('videoPreviewEnhanced.startCompare', (uri?: unknown, uris?: unknown) => f.compare.compareSelection(uriArg(uri), urisArg(uris))),
+    command('videoPreviewEnhanced.addToCompare', (uri?: unknown, uris?: unknown) => f.compare.compareSelection(uriArg(uri), urisArg(uris))),
+    command('videoPreviewEnhanced.compareFolder', (uri?: unknown, uris?: unknown) => f.compare.compareSelection(uriArg(uri), urisArg(uris))),
+    command('videoPreviewEnhanced.compare', (uri?: unknown, uris?: unknown) => f.compare.compareList(uriArg(uri), urisArg(uris))),
+    command('videoPreviewEnhanced.compareWith', (uri?: unknown) => f.compare.compareWith(uriArg(uri))),
+    command('videoPreviewEnhanced.addToCompareFromPlayer', (uri?: unknown) => f.compare.addToCompareFromPlayer(uriArg(uri))),
     command('videoPreviewEnhanced.addFromExplorer', () => {
       const v = viewers.active();
       if (viewers.isFileViewer(v)) v.session.setCapture(!v.session.capture);
@@ -162,7 +165,7 @@ function onConfigChange(core: Core, f: CommandFeatures, e: vs.ConfigurationChang
   const affects = (key: string): boolean => e.affectsConfiguration(`videoPreviewEnhanced.${key}`);
   const viewers = f.viewers;
   if (affects('ffmpegPath')) f.tools.refresh();
-  if (affects('overrideFileIcons')) void core.associations.fileIcons({ force: true });
+  if (affects('overrideFileIcons')) fireAndLog(core.associations.fileIcons({ force: true }), 'file icons', core.log);
   if (affects('frameCacheMB')) viewers.post({ type: 'frameCache', mb: core.config().frameCacheMB });
   if (affects('folderRail.layout')) viewers.post({ type: 'rail', op: 'layout', layout: core.config().railLayout });
   if (Object.keys(PREFS).some(affects) || TRANSCODE_SETTINGS.some(affects)) {

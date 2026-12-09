@@ -1,4 +1,5 @@
 // Drivers allow few GPU encoder sessions (consumer NVIDIA: 8 on a current driver); one opened past the limit fails.
+import { bestEffort } from './best-effort';
 
 export type GpuPriority = 'stream-priority' | 'stream' | 'warm' | 'sharp' | 'quick' | 'fill';
 
@@ -392,7 +393,7 @@ export class GpuSessionArbiter {
     victim.preempted = true;
     this.preemptionCount++;
     w.preempted++;
-    try { victim.hold.preempt?.(); } catch {}
+    bestEffort(() => victim.hold.preempt?.());
   }
 
   private count(pred: (t: Token) => boolean): number {

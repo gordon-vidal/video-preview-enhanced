@@ -80,7 +80,7 @@ export class OpenFlow {
       if (pick.url) return pick.url;
     }
     let clip = '';
-    try { clip = (await vscode.env.clipboard.readText()).trim(); } catch {}
+    try { clip = (await vscode.env.clipboard.readText()).trim(); } catch { clip = ''; }
     const text = await vscode.window.showInputBox({
       title: 'Open Video URL',
       prompt: 'A direct link to a video file (MP4, WebM, MKV…) or an HLS (.m3u8) / DASH (.mpd) stream. http:// and https:// only.',

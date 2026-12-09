@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { bestEffort } from '../best-effort';
 import { fileStamp } from '../tool-stamp';
 import { run, type RunTool } from './run';
 import { resolveTool, unwrapShim, whichFile } from './which';
@@ -116,7 +117,7 @@ export async function locateTools(ffmpegSetting?: string, ffprobeSetting?: strin
   const gpuFilters = filters.code === 0 ? parseGpuFilters(filters.stdout) : new Set<string>();
   // A failed -filters run is not cached: it would hide the GPU filters until the binary changes.
   if (cache && key && filters.code === 0) {
-    try { await cache.set({ key, v: TOOLS_CACHE_VER, version, legacy, gpuFilters: [...gpuFilters] }); } catch {}
+    bestEffort(() => cache.set({ key, v: TOOLS_CACHE_VER, version, legacy, gpuFilters: [...gpuFilters] }));
   }
   return { ffmpeg, ffprobe, version, legacy, gpuFilters, stamp: key || '' };
 }

@@ -159,6 +159,21 @@ module.exports = [
     },
   },
   {
+    // Intentional fire-and-forget goes through fireAndLog, teardown through bestEffort: `void p` and `catch {}` hide failures.
+    files: [
+      'src/ts/**/*.ts',
+      'media/page/**/*.ts',
+      'media/platform/**/*.ts',
+      'media/playback/**/*.ts',
+      'media/session/**/*.ts',
+      'media/ui/**/*.ts',
+    ],
+    rules: {
+      '@typescript-eslint/no-floating-promises': ['error', { ignoreVoid: false }],
+      'no-empty': ['error', { allowEmptyCatch: false }],
+    },
+  },
+  {
     files: ['src/ts/process-runner.ts', 'test/**'],
     rules: {
       'no-restricted-imports': 'off',

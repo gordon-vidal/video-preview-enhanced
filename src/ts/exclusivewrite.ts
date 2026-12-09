@@ -31,9 +31,8 @@ const inFlight = new Map<string, Promise<unknown>>();
 export function serialize<T>(key: string, task: () => Promise<T>): Promise<T> {
   const prev = inFlight.get(key) ?? Promise.resolve();
   const run = prev.then(task, task);
-  const tail = run.catch(() => undefined);
+  const tail: Promise<void> = run.then(() => undefined, () => undefined).then(() => { if (inFlight.get(key) === tail) inFlight.delete(key); });
   inFlight.set(key, tail);
-  void tail.then(() => { if (inFlight.get(key) === tail) inFlight.delete(key); });
   return run;
 }
 

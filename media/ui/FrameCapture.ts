@@ -1,6 +1,7 @@
 import type {
   ClipId, ClipRangeEntry, IImageClipboard, IPageFiles, PageEvent, RangeRequestKind, RangeSpec,
 } from '../session/contracts';
+import { fireAndLog } from '../session/release';
 import { type CaptureTicket, ClipGenerations } from './CaptureTicket';
 
 export const EXPORT_FRAME_TIMEOUT_MS = 20000;
@@ -85,7 +86,7 @@ export class FrameCapture {
     this.clips = new ClipGenerations(o.tiles);
     if (o.signal.aborted) { this.exportAbort.abort(); return; }
     const off = o.events.subscribe((e) => {
-      if (e.type === 'exportGrab') void this.exportGrab(e.id, e.frame, e.clipId);
+      if (e.type === 'exportGrab') fireAndLog(this.exportGrab(e.id, e.frame, e.clipId), 'export grab', (line) => this.o.log?.(line));
       else if (e.type === 'abQuery') this.exportAb(e.then, true);
     });
     o.signal.addEventListener('abort', () => { off(); this.exportAbort.abort(); }, { once: true });

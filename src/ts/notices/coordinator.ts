@@ -1,3 +1,4 @@
+import { fireAndLog } from '../best-effort';
 import type { Disposable } from '../disposable';
 
 /**
@@ -404,11 +405,11 @@ export class NoticeCoordinator implements Disposable {
     }
     this.pumping = true;
     this.pumpAgain = false;
-    void this.drain().finally(() => {
+    fireAndLog(this.drain().finally(() => {
       this.pumping = false;
       if (this.pumpAgain) this.pump();
       else this.arm();
-    });
+    }), 'notices', this.log);
   }
 
   private async drain(): Promise<void> {

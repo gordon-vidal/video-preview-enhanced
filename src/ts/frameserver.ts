@@ -6,6 +6,7 @@ import * as crypto from 'node:crypto';
 import type { Socket } from 'node:net';
 import type { Duplex, Writable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
+import { bestEffort } from './best-effort';
 import { decodeSrc, encodeSrc } from './nativepts';
 
 export { SRC_UNKNOWN } from './nativepts';
@@ -255,9 +256,7 @@ export class Channel {
 const isPartList = (payload: Uint8Array | readonly Uint8Array[]): payload is readonly Uint8Array[] => Array.isArray(payload);
 
 function end(conn: Connection): void {
-  try {
-    if (conn.kind === 'ws') { conn.sock.end(Buffer.from([0x88, 0])); } else conn.res.end();
-  } catch {}
+  bestEffort(() => (conn.kind === 'ws' ? conn.sock.end(Buffer.from([0x88, 0])) : conn.res.end()));
   const closed = new AbortController();
   conn.sock.once('close', () => closed.abort());
   delay(200, undefined, { signal: closed.signal, ref: false }).then(() => conn.sock.destroy(), () => {});

@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import type { HostToPage } from '../../media/wire/hostToPage';
 import type { SubtitleFileWire } from '../../media/wire/hostToPage';
+import { fireAndLog } from './best-effort';
 
 export const MAX_FRAME_REQUEST = 125;
 const MAX_BLOCK = 8 * 1024 * 1024;
@@ -298,12 +299,12 @@ export function createUrlDecoder<T, I>(c: { readonly label: string; readonly sou
         if (disposed || signal.aborted) return;
         io.log(`native ffmpeg can't play this URL (${errText(err)}); trying the built-in decoder`);
         noNative = errText(err) || 'ffmpeg failed';
-        void open();
+        fireAndLog(open(), 'URL reopen', (line) => io.log(line));
       },
     });
     postStream();
     io.postRaw({ type: 'libav', meta: { size: 0, duration: 0, label: '', native: true, live: !!live, url: true, host: hostOf(url) } });
-    void sendHlsSubs(signal, null);
+    fireAndLog(sendHlsSubs(signal, null), 'HLS subtitles', (line) => io.log(line));
   }
 
   async function open(): Promise<void> {
@@ -399,7 +400,7 @@ export function createUrlDecoder<T, I>(c: { readonly label: string; readonly sou
     io.log(`decoding with libav.js (${deps.libavVariant || 'vpe'}) over HTTP`);
     postStream();
     io.postRaw({ type: 'libav', meta: { size: file.size, duration: file.duration || 0, label: '', url: true, native: false, host: hostOf(url) } });
-    void sendHlsSubs(signal, U.HlsFile && file instanceof U.HlsFile ? file : null);
+    fireAndLog(sendHlsSubs(signal, U.HlsFile && file instanceof U.HlsFile ? file : null), 'HLS subtitles', (line) => io.log(line));
   }
 
   function failUrl(e: unknown, t: T | null, probeError: string): void {

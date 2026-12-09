@@ -4,6 +4,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { lowerPriority } from './ffmpeg';
 import { depthOf, fallbackReason, previewMethods } from './hwaccel';
+import { bestEffort } from './best-effort';
 import type { HwInfo } from './hwaccel';
 
 /** The output side of an ffmpeg child: its chunks are Buffers. */
@@ -254,7 +255,7 @@ export function createThumbHost(spawn: ThumbSpawn): ThumbHost {
         if (settled) return;
         // A replaced page can release its job before the child emits close.
         finish(null);
-        try { proc.kill('SIGKILL'); } catch {}
+        bestEffort(() => proc.kill('SIGKILL'));
       };
       delay(mode === 'sweep' ? 30e3 : mode === 'run' ? 20e3 : 8000, undefined, { signal: timer.signal }).then(() => {
         if (opts.hw) finish({ failed: 'timed out' });
