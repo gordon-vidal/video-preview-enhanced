@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.15.1 (2026-12-09)
+
+Fixes folder navigation into an already open tab, a smoother Compare seek with one shared audio output, filtering of high-sample-rate audio, a Play / Pause overlay, a scroll wheel that follows the step size, and per-tile loading rings.
+
 - **Folder navigation into an open tab:** picking a video in the Folder tab that is already open in another tab whose Folder tab is also open now switches to that tab and shows the folder you were browsing, instead of failing and leaving both tabs open.
 - **Compare videos seek instead of racing to catch up:** a video added to a playing Compare, or left far behind by a jump, now seeks straight to the clock's time instead of fast-forwarding through everything in between (even an hour into the file); a lag under half a second is made up at no more than 1.5× speed. While the videos together play slower than real time, such as the first moments of a 9-video Compare, the sound stays silent instead of playing in slow fragments, and fades in once playback keeps up; a quick start is not delayed.
 - **Sound never repeats when playback slows down:** when decoding falls behind and playback slows to show every frame, the sound no longer jumps back and plays the last quarter second again each time; it fades out and stays muted until the pictures keep up, then comes back from where the picture is. Short clips and the last moments of a video no longer wait for more sound before they play, a sound decoded slower than the pictures keeps being read when the frame memory is full, and the sound of all Compare tiles now plays through one audio output, so closing a tile no longer interrupts the others. Sound is now mixed on the audio thread where VS Code allows it.
