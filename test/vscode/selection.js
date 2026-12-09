@@ -54,21 +54,19 @@ function committedQuarantine() {
   return committed;
 }
 
-/**
- * Narrows the scenario list to what --grep / --sub / a rerun can select, so a scenario that cannot match is never
- * launched. `resultText(scenario, step)` returns the source that names a step's results (null when unknown):
- * an unanchored pattern that appears in none of it cannot match them.
- */
+/** Narrows the list to what --grep / --sub / a rerun can select; `resultText(scenario, step)` is the source that names a step's results. */
 function selectScenarios(list, grep, sub, failed, resultText) {
   const includes = isUnder;
+  const names = list.flatMap((s) => [s.name, ...s.steps.map((t) => t.case)]);
+  const known = (text, fold) => names.some((n) => (fold ? n.toLowerCase() : n).includes(text));
   return list.flatMap((scenario) => {
     const steps = scenario.steps.flatMap((step) => {
       const base = `${scenario.name}/${step.case}`;
       const targets = failed && failed.filter((name) => includes(base, name) || includes(name, base));
       if (targets && !targets.length) return [];
       const all = !grep || grep.test(scenario.name) || grep.test(base);
-      const text = resultText ? resultText(scenario, step) : null;
-      if ((!all && !mightMatch(base, grep, text)) || !mightMatch(base, sub, text)) return [];
+      const context = { known, resultText: resultText ? resultText(scenario, step) : null };
+      if ((!all && !mightMatch(base, grep, context)) || !mightMatch(base, sub, context)) return [];
       const keep = step.only && new RegExp(step.only);
       const drop = step.skip && new RegExp(step.skip);
       const requested = (name) => (all || grep.test(name)) && (!sub || sub.test(name)) &&
@@ -87,11 +85,7 @@ function selectScenarios(list, grep, sub, failed, resultText) {
 
 const SHARED_SOURCES = ['lib.js', 'suite.js', 'thin-actions.js'];
 
-/**
- * resultText for selectScenarios: the source that names a step's results, i.e. its case module (a thin step's
- * file) plus the shared helpers; null when the step's file is unknown.
- * @param {Record<string, string>} caseFiles case name -> module file
- */
+/** resultText for selectScenarios: a step's case module (thin file) plus the shared helpers; null when unknown. @param {Record<string, string>} caseFiles case name -> module file */
 function resultSources(caseFiles) {
   const cache = new Map();
   const read = (file) => {

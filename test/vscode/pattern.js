@@ -1,12 +1,9 @@
 'use strict';
 
-// What a --grep / --sub regex can match, read statically so a scenario that cannot match is never launched.
-// Understood: literals, escaped punctuation, ^ and $, alternation, (...) and (?:...) groups (cross-multiplied).
-// Anything else (classes, wildcards, quantifiers, lookarounds, \d) ends the literal text of its alternative;
-// a pattern too odd to read gives null and selects broadly.
-
 const MAX_ALTERNATIVES = 64;
+const MAX_DEPTH = 24;
 const QUANTIFIERS = '?*+{';
+const BOUNDS = /^\{\d+(?:,\d*)?\}/;
 
 class Unreadable extends Error {}
 
@@ -16,17 +13,21 @@ class Unreadable extends Error {}
 const fresh = () => ({ start: false, text: '', open: false, end: false });
 
 /**
- * Alternatives of a regex source. `text` is the literal run every match must contain (from the start of the
- * name when `start`), `open` says more than that text follows, `end` says the match is anchored at the end.
+ * Literal alternatives of a regex source; anything not literal (classes, wildcards, quantifiers, lookarounds) ends an alternative's text.
  * @param {string} source
  * @returns {Alternative[]}
  */
 function parse(source) {
   let pos = 0;
-  const sequence = (inGroup) => {
+  const sequence = (depth) => {
+    if (depth > MAX_DEPTH) throw new Unreadable('nested too deeply');
     const alternatives = [];
     let cur = [fresh()];
-    const finish = () => { alternatives.push(...cur); cur = [fresh()]; };
+    const finish = () => {
+      alternatives.push(...cur);
+      cur = [fresh()];
+      if (alternatives.length > MAX_ALTERNATIVES) throw new Unreadable('too many alternatives');
+    };
     const open = (dropLast) => {
       for (const v of cur) {
         if (v.open) continue;
@@ -35,10 +36,11 @@ function parse(source) {
         v.end = false;
       }
     };
+    const literal = (ch) => { for (const v of cur) { if (v.end) open(false); else if (!v.open) v.text += ch; } };
     while (pos < source.length) {
       const ch = source[pos];
       if (ch === ')') {
-        if (!inGroup) throw new Unreadable('unbalanced )');
+        if (depth === 0) throw new Unreadable('unbalanced )');
         break;
       }
       pos++;
@@ -53,23 +55,27 @@ function parse(source) {
       } else if (ch === '\\') {
         const escaped = source[pos++];
         if (escaped === undefined || /[A-Za-z0-9]/.test(escaped)) open(false);
-        else for (const v of cur) { if (v.end) open(false); else if (!v.open) v.text += escaped; }
+        else literal(escaped);
       } else if (ch === '[') {
         while (pos < source.length && source[pos] !== ']') pos += source[pos] === '\\' ? 2 : 1;
         pos++;
         open(false);
       } else if (ch === '.') open(false);
+      else if (ch === '{' && !BOUNDS.test(source.slice(pos - 1))) literal(ch);
       else if (QUANTIFIERS.includes(ch)) {
-        if (ch === '{') pos = source.indexOf('}', pos) + 1 || source.length;
+        if (ch === '{') pos += BOUNDS.exec(source.slice(pos - 1))[0].length - 1;
         open(ch !== '+');
       } else if (ch === '(') {
         if (source[pos] === '?') {
           if (source[pos + 1] !== ':') throw new Unreadable('lookaround or named group');
           pos += 2;
         }
-        const inner = sequence(true);
+        const inner = sequence(depth + 1);
         pos++;
-        if (pos < source.length && QUANTIFIERS.includes(source[pos])) { open(false); continue; }
+        if (pos < source.length && QUANTIFIERS.includes(source[pos]) && (source[pos] !== '{' || BOUNDS.test(source.slice(pos)))) {
+          open(false);
+          continue;
+        }
         const merged = [];
         for (const v of cur) {
           if (v.open) { merged.push(v); continue; }
@@ -81,12 +87,12 @@ function parse(source) {
         }
         if (merged.length > MAX_ALTERNATIVES) throw new Unreadable('too many alternatives');
         cur = merged;
-      } else for (const v of cur) { if (v.end) open(false); else if (!v.open) v.text += ch; }
+      } else literal(ch);
     }
     finish();
     return alternatives;
   };
-  return sequence(false);
+  return sequence(0);
 }
 
 /**
@@ -94,12 +100,14 @@ function parse(source) {
  * @returns {{ alternatives: Alternative[], fold: boolean } | null} null when the pattern cannot be read
  */
 function analyze(re) {
+  const fold = re.flags.includes('i');
+  // Case folding of non-ASCII (and of anything under u/v) is not toLowerCase: leave such patterns broad.
+  if (fold && (/[^\x00-\x7f]/.test(re.source) || /[uv]/.test(re.flags))) return null;
   try {
-    const fold = re.flags.includes('i');
     const alternatives = parse(re.source);
     return { alternatives: fold ? alternatives.map((a) => ({ ...a, text: a.text.toLowerCase() })) : alternatives, fold };
   } catch (e) {
-    if (e instanceof Unreadable) return null;
+    if (e instanceof Unreadable || e instanceof RangeError) return null;
     throw e;
   }
 }
@@ -108,18 +116,17 @@ function analyze(re) {
 const isUnder = (name, under) => name === under || name.startsWith(under + '/');
 
 /**
- * Can an alternative match a name that is `base` or a result below it (`base/<result>`)? Result names are only
- * known once the case runs, so `resultText` (the case's source, when known) stands in for them: an unanchored
- * literal that appears nowhere in it cannot match a result. Never says no to a name that could match.
  * @param {string} base scenario/case
  * @param {Alternative} alt
- * @param {string | null | undefined} resultText
+ * @param {{ resultText?: string | null, known?: (text: string) => boolean }} context
  */
-function altMightMatch(base, alt, resultText) {
+function altMightMatch(base, alt, context) {
   const text = alt.text;
   if (alt.start) return isUnder(text, base) || (!(alt.end && !alt.open) && base.startsWith(text));
-  if (!text) return true;
+  // Result names are assembled at run time (`${prefix}/hevc10_4k`): only a bare scenario or case name selects by name.
+  if (!text || !/^[\w-]+$/.test(text) || !context.known?.(text)) return true;
   const where = base + '/';
+  const { resultText } = context;
   if (where.includes(text) || resultText == null) return true;
   for (let k = 0; k <= text.length; k++) {
     if (where.endsWith(text.slice(0, k)) && resultText.includes(text.slice(k))) return true;
@@ -128,25 +135,23 @@ function altMightMatch(base, alt, resultText) {
 }
 
 /**
- * Could `re` match `base` or any result below it? True whenever that cannot be ruled out.
+ * Could `re` match `base` or a result below it? True whenever that cannot be ruled out.
+ * `known(text)` says whether text is part of a scenario or case name; `resultText` is the step's source.
  * @param {string} base
  * @param {RegExp | null | undefined} re
- * @param {string | null} [resultText]
+ * @param {{ resultText?: string | null, known?: (text: string) => boolean }} [context]
  */
-function mightMatch(base, re, resultText) {
+function mightMatch(base, re, context = {}) {
   if (!re) return true;
   const read = analyze(re);
   if (!read) return true;
   const lower = (s) => (read.fold ? s.toLowerCase() : s);
-  const haystack = resultText == null ? resultText : lower(resultText);
-  return read.alternatives.some((alt) => altMightMatch(lower(base), alt, haystack));
+  const resultText = context.resultText == null ? context.resultText : lower(context.resultText);
+  const known = context.known && ((text) => context.known(text, read.fold));
+  return read.alternatives.some((alt) => altMightMatch(lower(base), alt, { resultText, known }));
 }
 
-/**
- * Whole result names a regex asks for, which must then run: alternatives anchored at both ends and entirely
- * literal, in a flat list (no group, or one group around all of it): `^(a|b)$`, `^a$|^b$`. A group after a prefix
- * (`^a/(b|c)$`) narrows the launch but does not promise those results.
- */
+/** Whole result names a flat regex (`^(a|b)$`, `^a$|^b$`) asks for; a group after a prefix narrows the launch only. */
 function exactNames(re) {
   const read = re && analyze(re);
   const flat = re && (!re.source.includes('(') || /^\^\((?:\?:)?[^()]+\)\$$/.test(re.source));
