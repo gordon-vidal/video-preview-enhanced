@@ -4,7 +4,7 @@ import type { Admission, AdmissionTicket, GpuPriority, GpuSessionArbiter, GpuTok
 import { sessions as hostGpuSessions } from '../../gpu-session-arbiter';
 import { systemClock } from '../../platform/clock';
 import type { HostClock, TimerHandle } from '../../platform/clock';
-import { nodeMediaProcessHost } from '../../platform/process/media-process-host';
+import { nodeMediaProcessHost, stillRunning } from '../../platform/process/media-process-host';
 import type { MediaProcessHost } from '../../platform/process/media-process-host';
 import type { OggOpus } from '../../remoteopus';
 import { LinkAdaptController } from '../../stream-adapt';
@@ -251,7 +251,7 @@ export class EncodedStream implements StreamView, HostDecoder<StreamRequest, Str
     return {
       size: active, pendingRestart, targetSize: pendingRestart ? this.debugResizeTarget ?? null : active,
       tier: this.tier, slowLink: !!this.debugSlowLink, tonemap: this.tonemapOk,
-      ffmpegProcesses: [this.proc, this.audioProc, this.standby].filter((p) => p?.pid && p.exitCode === null && !p.signalCode).length,
+      ffmpegProcesses: [this.proc, this.audioProc, this.standby].filter((p) => p?.pid && stillRunning(p)).length,
     };
   }
 

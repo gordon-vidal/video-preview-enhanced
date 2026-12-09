@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
+import { stillRunning } from './platform/process/media-process-host';
 
 const TS = 188;
 export const WARM_IDLE_MS = 60000;
@@ -614,7 +615,7 @@ export class WarmDecoder {
       const r = seg.remux;
       seg.remux = null;
       if (r.stdout) r.stdout.destroy();
-      if (r.exitCode === null && !r.signalCode) { try { r.kill('SIGKILL'); } catch {} }
+      if (stillRunning(r)) { try { r.kill('SIGKILL'); } catch {} }
     }
     seg.feed = null;
     seg.clearStall();
@@ -634,7 +635,7 @@ export class WarmDecoder {
     if (this.seg && !this.seg.closed) this.seg.kill();
     const proc = this.proc;
     if (proc.stdout) proc.stdout.destroy();
-    if (proc.exitCode === null && !proc.signalCode) { try { proc.kill('SIGKILL'); } catch {} }
+    if (stillRunning(proc)) { try { proc.kill('SIGKILL'); } catch {} }
     this.finishAll(why);
   }
 

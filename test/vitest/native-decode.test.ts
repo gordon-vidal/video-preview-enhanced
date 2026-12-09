@@ -14,6 +14,7 @@ import { parseProbe } from '../../src/ts/ffmpeg/probe-parse';
 import * as frameserver from '../../src/ts/frameserver';
 import type { HostClock, TimerHandle } from '../../src/ts/platform/clock';
 import type { MediaProcess, MediaProcessHost, MediaSpawnSpec } from '../../src/ts/platform/process/media-process-host';
+import { stillRunning } from '../../src/ts/platform/process/media-process-host';
 
 const SEED = 0x5eed;
 const prop = <T extends unknown[]>(property: fc.IProperty<T>, numRuns = 150): void =>
@@ -116,6 +117,18 @@ describe('native-args', () => {
     expect(canAdopt({ ...sb, exitCode: 0 }, want)).toBe(false);
     expect(canAdopt(sb, { ...want, t: 1 })).toBe(false);
     expect(canAdopt(sb, { ...want, w: 640 })).toBe(false);
+  });
+
+  it('never adopts a prepared run a signal killed before its close event', () => {
+    const t = tools();
+    const sb = { t: 0, method: 'cuda', w: 320, h: 240, deep: false, gpuFilter: '', gpuFilterKey: '', exitCode: null };
+    const want = { t: 0, method: 'cuda', w: 320, h: 240, deep: false, tools: t };
+    expect(canAdopt({ ...sb, signalCode: 'SIGKILL' as const }, want)).toBe(false);
+    expect(canAdopt({ ...sb, signalCode: 'SIGTERM' as const }, want)).toBe(false);
+    expect(canAdopt({ ...sb, signalCode: null }, want)).toBe(true);
+    expect(stillRunning({ exitCode: null, signalCode: 'SIGKILL' })).toBe(false);
+    expect(stillRunning({ exitCode: 1, signalCode: null })).toBe(false);
+    expect(stillRunning({ exitCode: null })).toBe(true);
   });
 
   it('mirrors media/compare-grid.js nativeCredits', () => {

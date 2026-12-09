@@ -3,7 +3,8 @@ import * as ffmpeg from '../../ffmpeg';
 import * as hw from '../../hwaccel';
 import * as stamps from '../../nativepts';
 import type { TimeBase } from '../../nativepts';
-import type { MediaStdioSlot } from '../../platform/process/media-process-host';
+import { stillRunning } from '../../platform/process/media-process-host';
+import type { ExitState, MediaStdioSlot } from '../../platform/process/media-process-host';
 import type { DecoderInput, DecoderTools, ProbedAudio, ProbedVideo } from '../contracts';
 
 export const STAMP_FAILURE = /metadata|No such filter|No option name|Error (?:parsing|initializing|reinitializing) (?:a )?filter|Bad file descriptor|pipe:4/i;
@@ -115,7 +116,7 @@ export function launchCommand(p: LaunchPlan, memory: ToolMemory = toolMemory): L
 }
 
 /** What a prepared (standby) ffmpeg was started for. */
-export interface PreparedRun {
+export interface PreparedRun extends ExitState {
   readonly t: number;
   readonly method: string;
   readonly w: number;
@@ -123,7 +124,6 @@ export interface PreparedRun {
   readonly deep: boolean;
   readonly gpuFilter: string;
   readonly gpuFilterKey: string;
-  readonly exitCode: number | null;
 }
 
 export interface RunWanted {
@@ -138,5 +138,5 @@ export interface RunWanted {
 /** A prepared ffmpeg is adopted only when still running and started for exactly this decode. */
 export function canAdopt(sb: PreparedRun, want: RunWanted, memory: ToolMemory = toolMemory): boolean {
   return sb.t === want.t && sb.method === want.method && sb.w === want.w && sb.h === want.h && sb.deep === want.deep &&
-    sb.exitCode === null && !(sb.gpuFilter && memory.gpuFilterFailed(want.tools, sb.gpuFilterKey));
+    stillRunning(sb) && !(sb.gpuFilter && memory.gpuFilterFailed(want.tools, sb.gpuFilterKey));
 }
