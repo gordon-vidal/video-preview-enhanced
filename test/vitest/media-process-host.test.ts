@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events';
+import * as os from 'node:os';
 import { PassThrough, type Readable } from 'node:stream';
 import type { ChildProcess, SpawnOptions } from 'node:child_process';
 import { describe, expect, it, vi } from 'vitest';
@@ -106,8 +107,15 @@ describe('nodeMediaProcessHost (real processes)', () => {
   });
 
   it('lowers priority of a live child without changing its behaviour', async () => {
-    const proc = nodeMediaProcessHost.spawn(node("process.stdout.write('low');", { lowerPriority: true }));
-    expect(await collect(proc.stdout)).toBe('low');
+    const proc = nodeMediaProcessHost.spawn(node("process.stdin.on('end', () => process.stdout.write('low')).resume();", { lowerPriority: true }));
+    const pid = proc.pid;
+    if (pid === undefined) throw new Error('no pid');
+    expect(os.getPriority(pid)).toBe(os.constants.priority.PRIORITY_BELOW_NORMAL);
+    // A below-normal Windows child starves for 15 s+ on a saturated CPU (parallel verify:fast); only the wait needs normal priority.
+    try { os.setPriority(pid, os.constants.priority.PRIORITY_NORMAL); } catch { /* POSIX cannot raise it back; nice does not starve */ }
+    const out = collect(proc.stdout);
+    proc.stdin?.end();
+    expect(await out).toBe('low');
   });
 });
 
