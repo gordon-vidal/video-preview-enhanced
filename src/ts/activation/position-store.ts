@@ -95,7 +95,11 @@ export class PositionStore {
     const late = new Promise<false>((resolve) => { timer = this.clock.set(() => resolve(false), STAT_WAIT_MS, true); });
     try {
       while (this.inflight.size) {
-        if (!(await Promise.race([Promise.all([...this.inflight]).then(() => true as const), late]))) return false;
+        const snap = [...this.inflight];
+        if (!(await Promise.race([Promise.all(snap).then(() => true as const), late]))) {
+          for (const p of snap) this.inflight.delete(p);
+          return false;
+        }
       }
       return true;
     } finally {

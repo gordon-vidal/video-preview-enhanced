@@ -74,6 +74,7 @@ export class BlockCache {
   private retryAfter = 0;
   private failures = 0;
   private unreadable = false;
+  private lastSeekProbe = -Infinity;
   private timer: TimerHandle | null = null;
 
   constructor(o: BlockCacheOptions) {
@@ -103,7 +104,7 @@ export class BlockCache {
     }
     this.waiting.set(rid, pos);
     this.readers.set(rid, pos);
-    const ahead = rid === 'thumbs' ? 0 : this.readAhead;
+    const ahead = rid === 'thumbs' || this.unreadable ? 0 : this.readAhead;
     for (let k = 0; k <= ahead; k++) this.requestBlock(this.align(pos) + k * this.blockSize);
     this.answerReads();
     this.armTimer();
@@ -113,6 +114,13 @@ export class BlockCache {
 
   resetUnreadable(): void {
     if (this.disposed || !this.unreadable) return;
+    const now = this.clock.now();
+    const earliest = this.lastSeekProbe + ERROR_COOLDOWN_MS;
+    if (now < earliest) {
+      this.retryAfter = Math.min(this.retryAfter, earliest);
+      return;
+    }
+    this.lastSeekProbe = now;
     this.retryAfter = 0;
     if (this.timer !== null) { this.clock.clear(this.timer); this.timer = null; }
     if (this.waiting.size) this.retryReads();
@@ -121,6 +129,14 @@ export class BlockCache {
   dropReader(rid: ReaderId): void {
     this.forgetPosition(rid);
     this.waiting.delete(rid);
+    if (this.unreadable) {
+      const wanted = new Set(Array.from(this.waiting.values(), (p) => this.align(p)));
+      for (const [bpos, pending] of this.inflight) {
+        if (wanted.has(bpos)) continue;
+        this.inflight.delete(bpos);
+        pending.abort.abort();
+      }
+    }
     this.stopTimerIfIdle();
   }
 
@@ -205,7 +221,7 @@ export class BlockCache {
       // Transferring the cached buffer would detach it for all other readers.
       const data = block.slice(pos - bpos);
       this.send(rid, { type: 'block', pos, data, rid }, [data.buffer]);
-      if (rid !== 'thumbs') {
+      if (rid !== 'thumbs' && !this.unreadable) {
         const ahead = this.readAhead;
         for (let k = 1; k <= ahead; k++) this.requestBlock(bpos + k * this.blockSize);
       }
@@ -247,10 +263,17 @@ export class BlockCache {
 
   private retryReads(): void {
     this.timer = null;
-    for (const bpos of new Set(Array.from(this.waiting.values(), (p) => this.align(p)))) {
+    const now = this.clock.now();
+    const wanted = new Set(Array.from(this.waiting.values(), (p) => this.align(p)));
+    for (const [bpos, pending] of this.inflight) {
+      if (wanted.has(bpos) || now - pending.at < NO_REPLY_MS) continue;
+      this.inflight.delete(bpos);
+      pending.abort.abort();
+    }
+    for (const bpos of wanted) {
       const pending = this.inflight.get(bpos);
       if (!pending) { this.requestBlock(bpos); continue; }
-      if (this.clock.now() - pending.at < NO_REPLY_MS) continue;
+      if (now - pending.at < NO_REPLY_MS) continue;
       this.inflight.delete(bpos);
       pending.abort.abort();
       if (pending.retry) { this.log(`block ${bpos} not read`); this.failBlock(bpos); } else this.requestBlock(bpos, true);
