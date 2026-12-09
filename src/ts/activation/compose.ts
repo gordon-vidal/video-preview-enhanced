@@ -169,6 +169,7 @@ export function activateExtension({ vscode, context, modules, env }: ActivationI
     async deactivate() {
       await fullscreen.dispose();
       viewers.disposeAll();
+      await pages.dispose();
     },
   };
 }

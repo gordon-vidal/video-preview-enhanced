@@ -328,11 +328,11 @@ async function expectedSha(file: BuildFile, signal: AbortSignal | undefined): Pr
   return bare ? String(bare[1]).toLowerCase() : null;
 }
 
-export function findBinary(dir: string, name: string): string | null {
+export async function findBinary(dir: string, name: string): Promise<string | null> {
   const want = process.platform === 'win32' ? `${name}.exe` : name;
   const stack = [dir];
   for (let d = stack.pop(); d !== undefined; d = stack.pop()) {
-    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+    for (const e of await fs.promises.readdir(d, { withFileTypes: true })) {
       const p = path.join(d, e.name);
       if (e.isDirectory()) stack.push(p);
       else if (e.name === want) return p;
@@ -368,7 +368,7 @@ async function unpackInto(build: InstallableBuild, dir: string, root: string, id
     const got = await download(f.url, archive, (b) => onProgress && onProgress(Math.min(0.97, (done + b / 1e6) / totalMB)), signal);
     if (!want) throw new Error(`no checksum published for ${f.name}`);
     if (got !== want) throw new Error(`${f.name} failed its checksum (expected ${want.slice(0, 12)}…, got ${got.slice(0, 12)}…)`);
-    done += fs.statSync(archive).size / 1e6;
+    done += (await fs.promises.stat(archive)).size / 1e6;
     if (extract) {
       Object.assign(found, await extract(archive, dir, signal));
       await fs.promises.unlink(archive).catch(() => {});
@@ -377,8 +377,8 @@ async function unpackInto(build: InstallableBuild, dir: string, root: string, id
     await extractArchive(archive, dir, { signal });
     await fs.promises.unlink(archive).catch(() => {});
   }
-  const ffmpeg = extract ? found.ffmpeg : findBinary(dir, 'ffmpeg');
-  const ffprobe = extract ? found.ffprobe : findBinary(dir, 'ffprobe');
+  const ffmpeg = extract ? found.ffmpeg : await findBinary(dir, 'ffmpeg');
+  const ffprobe = extract ? found.ffprobe : await findBinary(dir, 'ffprobe');
   if (!ffmpeg || !ffprobe) throw new Error('the archive did not contain ffmpeg and ffprobe');
   if (!extract) await prune(dir);
   if (process.platform !== 'win32') {
@@ -387,7 +387,7 @@ async function unpackInto(build: InstallableBuild, dir: string, root: string, id
   }
   if (onProgress) onProgress(1);
   // Best effort: a build still running may be locked on Windows; the next install retries.
-  for (const other of fs.readdirSync(root)) {
+  for (const other of await fs.promises.readdir(root)) {
     if (other !== id) await fs.promises.rm(path.join(root, other), { recursive: true, force: true }).catch(() => {});
   }
   return { ffmpeg, ffprobe, dir };
@@ -397,7 +397,7 @@ async function unpackInto(build: InstallableBuild, dir: string, root: string, id
 export async function prune(dir: string): Promise<void> {
   const stack = [dir];
   for (let d = stack.pop(); d !== undefined; d = stack.pop()) {
-    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+    for (const e of await fs.promises.readdir(d, { withFileTypes: true })) {
       const p = path.join(d, e.name);
       const drop = e.isDirectory()
         ? /^(include|doc|presets)$/.test(e.name) || (process.platform === 'win32' && e.name === 'lib')

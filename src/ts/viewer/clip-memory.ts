@@ -34,7 +34,8 @@ export class SavedPositions {
     if (!st.pos || !savePos) return;
     st.saved = st.pos;
     st.savedAt = this.core.clock.now();
-    try { savePos(clip, st.pos); } catch (e) { this.core.log(`${clip.label}: cannot save the position: ${errText(e)}`); }
+    const fail = (e: unknown): void => this.core.log(`${clip.label}: cannot save the position: ${errText(e)}`);
+    try { void Promise.resolve(savePos(clip, st.pos)).catch(fail); } catch (e) { fail(e); }
   }
 
   /** Saves the position a shown clip has not saved yet (the viewer closes). */

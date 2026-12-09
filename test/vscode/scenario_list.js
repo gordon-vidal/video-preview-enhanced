@@ -78,7 +78,8 @@ module.exports = [
   {
     name: 'clip-export',
     journey: 'Lossless A–B clip export in the player and in an offset Compare with an ineligible tile',
-    sources: ['src/ts/clipexport.ts', 'src/ts/clipsource.ts', 'src/ts/nativepts.ts', 'src/ts/clipmovie.ts', 'src/ts/cliprange.ts', 'src/ts/rangecmd.ts',
+    sources: ['src/ts/clipexport.ts', 'src/ts/clipexport-pipeline.ts', 'src/ts/clipsource.ts', 'src/ts/nativepts.ts', 'src/ts/clipmovie.ts',
+      'src/ts/cliprange.ts', 'src/ts/rangecmd.ts',
       'src/ts/ffmpeg.ts', 'src/ts/ffmpeg', 'src/ts/process-runner.ts', ...PLAYER, ...COMPARE, ...HOST],
     steps: [{ case: 'clip_export' }, { case: 'clip_export_native' }],
   },

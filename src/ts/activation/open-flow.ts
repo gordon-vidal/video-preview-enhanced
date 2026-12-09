@@ -209,7 +209,7 @@ export class OpenFlow {
         return undefined;
       }
     }
-    const savedPos = goto || (handoff && handoff.fromAutoNext) ? null : this.deps.pages().resumeAt(uri.fsPath);
+    const savedPos = goto || (handoff && handoff.fromAutoNext) ? null : await this.deps.pages().resumeAt(uri.fsPath);
     const openTarget: ViewerOpenTarget | null = goto || savedPos || handoff ? {
       ...(goto ? { goto } : {}),
       ...(savedPos ? { savedPos } : {}),
