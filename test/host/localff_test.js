@@ -69,7 +69,7 @@ const fakeRun = async (cmd, args, ms) => {
     await assert.rejects(localff.resolveLocal(emptyZip, { run: fakeRun, storageDir: storage }), /holds no ffmpeg/);
     assert.strictEqual(fs.readdirSync(path.join(storage, 'ffmpeg-local')).length, before, 'a useless archive leaves nothing behind');
     const broken = put(path.join(work, 'broken.zip'), 'not a zip');
-    await assert.rejects(localff.resolveLocal(broken, { run: fakeRun, storageDir: storage }), /could not unpack/);
+    await assert.rejects(localff.resolveLocal(broken, { run: fakeRun, storageDir: storage }), /could not (read|unpack) broken.zip/);
     finish('local ffmpeg: ok');
   } finally {
     fs.rmSync(work, { recursive: true, force: true });

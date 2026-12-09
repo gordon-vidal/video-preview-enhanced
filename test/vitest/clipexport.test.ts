@@ -1,8 +1,8 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { exportClips, inspectSource, makeClip, publish } from '../../src/ts/clipexport';
+import { STALE_STAGE_MS, exportClips, inspectSource, makeClip, publish, sweepStaleStages } from '../../src/ts/clipexport';
 import type { ClipExportVscode, ClipSource, ClipTools, ExportUri } from '../../src/ts/clipexport';
 
 interface Reply {
@@ -274,6 +274,55 @@ describe('publish', () => {
   });
 });
 
+describe('sweepStaleStages', () => {
+  const NOW = Date.UTC(2026, 0, 2);
+  const stage = (folder: string, name: string, ageMs: number, files: Readonly<Record<string, number>> = {}): string => {
+    const d = join(folder, name);
+    mkdirSync(d);
+    for (const [file, fileAge] of Object.entries(files)) {
+      writeFileSync(join(d, file), 'x');
+      utimesSync(join(d, file), (NOW - fileAge) / 1000, (NOW - fileAge) / 1000);
+    }
+    utimesSync(d, (NOW - ageMs) / 1000, (NOW - ageMs) / 1000);
+    return d;
+  };
+
+  it('removes staging folders untouched for a day, with what a crashed export left in them', async () => {
+    const d = freshDir();
+    const old = stage(d, '.vpe-clip-AbC123', STALE_STAGE_MS + 1000, { 'src_A-B.mp4': STALE_STAGE_MS + 2000 });
+    expect(await sweepStaleStages(d, NOW)).toEqual([old]);
+    expect(readdirSync(d)).toEqual([]);
+  });
+
+  it('keeps a folder an export is still writing into, even when the folder itself is old', async () => {
+    const d = freshDir();
+    stage(d, '.vpe-clip-fresh1', 1000);
+    stage(d, '.vpe-clip-busy01', STALE_STAGE_MS * 2, { 'src_A-B.mp4': 60_000 });
+    expect(await sweepStaleStages(d, NOW)).toEqual([]);
+    expect(readdirSync(d).sort()).toEqual(['.vpe-clip-busy01', '.vpe-clip-fresh1']);
+  });
+
+  it('touches only folders named like its own staging folders', async () => {
+    const d = freshDir();
+    const old = STALE_STAGE_MS * 3;
+    stage(d, '.vpe-clip-toolong1', old);
+    stage(d, '.vpe-clip-', old);
+    stage(d, 'vpe-clip-AbC123', old);
+    stage(d, 'Holiday clips', old);
+    writeFileSync(join(d, '.vpe-clip-file01'), 'a file');
+    const outside = freshDir();
+    writeFileSync(join(outside, 'mine.mp4'), 'x');
+    symlinkSync(outside, join(d, '.vpe-clip-link01'), 'junction');
+    expect(await sweepStaleStages(d, NOW + old)).toEqual([]);
+    expect(readdirSync(d).sort()).toEqual(['.vpe-clip-', '.vpe-clip-file01', '.vpe-clip-link01', '.vpe-clip-toolong1', 'Holiday clips', 'vpe-clip-AbC123']);
+    expect(readdirSync(outside)).toEqual(['mine.mp4']);
+  });
+
+  it('returns nothing for a folder it cannot read', async () => {
+    expect(await sweepStaleStages(join(freshDir(), 'missing'), NOW)).toEqual([]);
+  });
+});
+
 describe('exportClips', () => {
   interface Ui {
     readonly vscode: ClipExportVscode;
@@ -343,6 +392,24 @@ describe('exportClips', () => {
     expect(written).toBe(0);
     expect(infos).toEqual([`A–B export to ${d}\nSkipped B · src: Set an A-B loop first with A and B`]);
     expect(readdirSync(d)).toEqual([]);
+  });
+
+  it('sweeps stale staging folders a crashed export left in the folder', async () => {
+    useSource({ clipFrames: () => span(25, 49) });
+    const d = freshDir();
+    const left = join(d, '.vpe-clip-Crash1');
+    mkdirSync(left);
+    writeFileSync(join(left, 'src_A-B.mp4'), 'half a clip');
+    const past = (Date.now() - STALE_STAGE_MS - 60_000) / 1000;
+    utimesSync(join(left, 'src_A-B.mp4'), past, past);
+    utimesSync(left, past, past);
+    const busy = join(d, '.vpe-clip-Other1');
+    mkdirSync(busy);
+    const logged: string[] = [];
+    const { vscode } = ui();
+    expect(await exportClips({ ...base, vscode, log: (m) => logged.push(m), testFolder: folderUri(d), jobs: [{ uri: { fsPath: source }, range: range(1, 1.96) }] })).toBe(1);
+    expect(readdirSync(d).sort()).toEqual(['.vpe-clip-Other1', 'src_A-B.mp4']);
+    expect(logged).toContain(`removed stale clip staging folder ${left}`);
   });
 
   it('skips a clip whose name is taken', async () => {

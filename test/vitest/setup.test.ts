@@ -9,6 +9,7 @@ import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import * as setup from '../../src/ts/setup';
 import type { Build, BuildFile, ExtractTools } from '../../src/ts/setup';
+import { ustar } from './ustar';
 
 const exe = process.platform === 'win32' ? '.exe' : '';
 const sha = (body: Buffer | string): string => crypto.createHash('sha256').update(body).digest('hex');
@@ -453,6 +454,17 @@ describe('installBuild', () => {
     expect(fs.readdirSync(path.dirname(got.ffmpeg)).sort()).toEqual([`ffmpeg${exe}`, `ffprobe${exe}`]);
     expect(fs.readdirSync(path.join(got.dir, 'ffmpeg-x'))).toEqual(['bin']);
     if (!win) expect(fs.statSync(got.ffmpeg).mode & 0o777).toBe(0o755);
+  });
+
+  it('refuses an archive that climbs out of the build folder and keeps nothing', async () => {
+    const work = tmp();
+    const body = ustar([{ name: 'ffmpeg-x/bin/ffmpeg', data: 'ffmpeg' }, { name: '../../escaped', data: 'x' }]);
+    const { base } = await serve({ '/build.tar': body });
+    const storage = path.join(work, 'storage');
+    await expect(setup.installBuild({ files: [{ name: 'build.tar', url: `${base}build.tar`, sha256: sha(body) }] }, storage))
+      .rejects.toThrow('unsafe path in the archive: "../../escaped"');
+    expect(fs.readdirSync(path.join(storage, 'ffmpeg-builds'))).toEqual([]);
+    expect(fs.existsSync(path.join(work, 'escaped'))).toBe(false);
   });
 });
 

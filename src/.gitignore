@@ -65,6 +65,7 @@
 /ffmpeg-locator.js
 /ffmpeg-places.js
 /ffmpeg.js
+/ffmpeg/archive.js
 /ffmpeg/bench/bench-args.js
 /ffmpeg/bench/bench-records.js
 /ffmpeg/bench/bench-run.js

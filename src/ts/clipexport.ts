@@ -467,6 +467,30 @@ async function reserveAndRename(from: string, to: string, signal: AbortSignal): 
   }
 }
 
+const STAGE_RE = /^\.vpe-clip-[A-Za-z0-9]{6}$/;
+export const STALE_STAGE_MS = 24 * 60 * 60 * 1000;
+
+async function lastTouched(dir: string): Promise<number> {
+  let newest = (await fs.lstat(dir)).mtimeMs;
+  for (const name of await fs.readdir(dir)) {
+    const st = await fs.lstat(path.join(dir, name)).catch(() => null);
+    if (st) newest = Math.max(newest, st.mtimeMs);
+  }
+  return newest;
+}
+
+export async function sweepStaleStages(folder: string, now: number = Date.now()): Promise<string[]> {
+  const removed: string[] = [];
+  for (const e of await fs.readdir(folder, { withFileTypes: true }).catch(() => [])) {
+    if (!e.isDirectory() || !STAGE_RE.test(e.name)) continue;
+    const dir = path.join(folder, e.name);
+    const touched = await lastTouched(dir).catch(() => now);
+    if (now - touched < STALE_STAGE_MS) continue;
+    if (await fs.rm(dir, { recursive: true, force: true }).then(() => true, () => false)) removed.push(dir);
+  }
+  return removed;
+}
+
 export async function exportClips(request: ExportClipsRequest): Promise<number | undefined> {
   const { vscode, tools, jobs, compare, defaultUri, log, announce, testFolder, testConfirm } = request;
   const folder = testFolder || (await vscode.window.showOpenDialog({
@@ -503,6 +527,7 @@ export async function exportClips(request: ExportClipsRequest): Promise<number |
       signal.throwIfAborted();
       const staged = await fs.mkdtemp(path.join(folder.fsPath, '.vpe-clip-'));
       stage = staged;
+      for (const dir of await sweepStaleStages(folder.fsPath)) log(`removed stale clip staging folder ${dir}`);
       for (const job of jobs) {
         const { uri, range, letter } = job;
         const file = uri.fsPath;
