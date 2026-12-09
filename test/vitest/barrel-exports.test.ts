@@ -6,26 +6,29 @@ import { describe, expect, it } from 'vitest';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const BARRELS = ['session', 'playback', 'engine', 'page'].map((core) => `media/${core}/index.ts`);
-const PRODUCTION = ['media', 'ui/src', 'src/ts'];
+const PRODUCTION = ['media', 'ui/src', 'src/ts', 'apps/web/src'];
 const SKIP_DIRS = new Set(['dist', 'libav-vpe', 'node_modules']);
 const SOURCE = /\.(?:ts|js|svelte)$/;
-/** Test-only exports that predate this check: shrink it, never add to it. */
-const TEST_ONLY_BASELINE: readonly string[] = [
+/** Exports read by verify:fast verifiers and contract tests (not removable debt). */
+const VERIFIER_EXPORTS: readonly string[] = [
   'TILE_MESSAGE_TYPES (media/session/VsCodeHostAdapter.ts)',
   'IGNORED_HOST_TYPES (media/session/VsCodeHostRoute.ts)',
   'PAGE_ROOT_TYPES (media/session/VsCodePageWire.ts)',
-  'WebPagePlatform (media/session/WebPagePlatform.ts)',
   'PLATFORM_WIRE_TYPES (media/session/PlatformWire.ts)',
+  'WORKER_COMMAND_TYPES (media/engine/worker-protocol.ts)',
+];
+/** Test-only exports that predate this check: shrink it, never add to it. */
+const TEST_ONLY_BASELINE: readonly string[] = [
   'movesTo (media/session/TileMessagePolicy.ts)',
   'createSeekPlanner (media/playback/seek-planner.ts)',
   'onPicture (media/playback/seek-planner.ts)',
   'shownFrameAt (media/playback/timeline.ts)',
   'NullVideoSink (media/engine/video-sink.ts)',
-  'WORKER_COMMAND_TYPES (media/engine/worker-protocol.ts)',
   'describeUnknownWorkerMessage (media/engine/worker-protocol.ts)',
   'isWorkerCommand (media/engine/worker-protocol.ts)',
   'DECODER_TYPES (media/page/decoderRoutes.ts)',
 ];
+const ALLOWED_NON_PROD: readonly string[] = [...VERIFIER_EXPORTS, ...TEST_ONLY_BASELINE];
 
 interface BarrelExport {
   readonly name: string;
@@ -99,13 +102,13 @@ describe('bundle barrels export no dead code', () => {
 
   it.each(BARRELS)('%s: production code names every value export beyond its declaration', (barrel) => {
     expect(barrelExports(barrel).length).toBeGreaterThan(0);
-    const dead = deadIn(barrel).filter((d) => !TEST_ONLY_BASELINE.includes(d));
+    const dead = deadIn(barrel).filter((d) => !ALLOWED_NON_PROD.includes(d));
     expect(dead, 'only their own declarations name these: no production code runs them, and tests alone do not keep '
       + 'an export alive').toEqual([]);
   });
 
   it('keeps the baseline to exports that are still test-only', () => {
     const dead = BARRELS.flatMap(deadIn);
-    expect(TEST_ONLY_BASELINE.filter((b) => !dead.includes(b)), 'now used or gone: drop them from the baseline').toEqual([]);
+    expect(ALLOWED_NON_PROD.filter((b) => !dead.includes(b)), 'now used or gone: drop them from the baseline').toEqual([]);
   });
 });

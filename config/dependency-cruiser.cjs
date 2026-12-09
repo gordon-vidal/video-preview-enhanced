@@ -13,11 +13,11 @@ module.exports = {
     {
       name: 'session-core-pure-imports',
       comment: 'media/session/ is the headless session (ADR 0005): only its own modules, the wire schemas, the signals '
-        + 'core and valibot, and the pure playback leaves (timeline offsets, picture geometry, frame rate, best '
-        + 'effort); no host, UI, decoder, worker or engine code.',
+        + 'core and valibot, and the pure playback leaves (timeline offsets, picture geometry, frame rate); '
+        + 'no host, UI, decoder, worker or engine code.',
       severity: 'error',
       from: { path: '^media/session/' },
-      to: { pathNot: '^(?:media/(?:session|wire)/|media/playback/(?:timeline|picture-geometry|frameRate|best-effort)\\.ts$|node_modules/(?:@preact/signals-core|valibot)/)' },
+      to: { pathNot: '^(?:media/(?:session|wire)/|media/playback/(?:timeline|picture-geometry|frameRate)\\.ts$|node_modules/(?:@preact/signals-core|valibot)/)' },
     },
     {
       name: 'platform-core-pure-imports',
