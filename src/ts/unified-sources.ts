@@ -166,7 +166,7 @@ export interface UrlSource {
   hlsSubtitles(plan: HlsPlan, opts: NetOptions, o: { start: number | null }): Promise<HlsSubtitle[]>;
   readonly Protected: new (drm: string) => Error;
   readonly NeedsFfmpeg: new (why: string) => Error;
-  readonly HlsFile: new (plan: HlsPlan, opts: NetOptions, log: (line: string) => void) => HlsNetFile;
+  readonly HlsFile: new (plan: HlsPlan, opts: NetOptions) => HlsNetFile;
   readonly HttpFile: new (info: UrlInfo, opts: NetOptions) => NetFile;
 }
 
@@ -368,7 +368,7 @@ export function createUrlDecoder<T, I>(c: { readonly label: string; readonly sou
           plan = await U.hlsOpen(info, opts, { pick: 'auto', view: deps.view ? deps.view() : null, maxHeight: 1080 });
           if (stale()) return;
         }
-        const hls = new U.HlsFile(plan, opts, (line) => io.log(line));
+        const hls = new U.HlsFile(plan, opts);
         try {
           await hls.open((n, all) => { if (!stale()) status(`Reading the HLS playlist… ${n} / ${all} segments`); });
           if (stale()) return;
