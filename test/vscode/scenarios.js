@@ -25,6 +25,7 @@ const { spawnSync } = require('child_process');
 const H = require('./hidden');
 const lib = require('./lib');
 const T = require('./timing');
+const { formatFailureDump } = require('./diagnostics');
 const { selectScenarios, resultSources, collectResults, committedQuarantine, rerunTargets, unstartedScenarios } = require('./selection');
 const { readHistory, rates, printReport } = require('../../tools/l3-flakes');
 const loadmon = require('../loadmon');
@@ -101,6 +102,7 @@ async function runScenario(sc, ctx, attempt = 1, carry = { t0: Date.now(), retry
   const budget = Math.round((sc.thin ? 120000 + sc.steps.length * 70000 : BUDGETS[sc.name] || DEFAULT_BUDGET) * scale);
   let expired = false;
   let where = 'starting VS Code';
+  let curCase = { from: 0, dumped: false }; // the running case's first log line; its failure dump is printed once
   let budgetTimer;
   const budgetP = new Promise((_, rej) => { budgetTimer = setTimeout(() => rej(Object.assign(new Error('budget'), { budget: true })), budget); });
   budgetP.catch(() => {}); // handled by the race below
@@ -109,6 +111,17 @@ async function runScenario(sc, ctx, attempt = 1, carry = { t0: Date.now(), retry
     if (!r.ok && (r.problems || []).some((p) => TIMEOUT_RE.test(p))) r.timeout = true;
     results.push(r);
     console.log(`${r.quarantinedFailure ? 'quar' : r.ok ? (r.skipped ? 'skip' : 'ok  ') : r.timeout ? 'TIMEOUT' : 'FAIL'} ${r.name}${r.skipped ? `: ${r.skipped}` : ''}${r.problems && r.problems.length ? `: ${r.problems.join('; ')}` : ''}`);
+    if (!r.ok && !r.skipped) dumpFailure(r);
+  };
+  // A failed check explains itself (test/vscode/diagnostics.js): the first one of a case gets the page state and log, the others their expected/actual values.
+  const dumpFailure = (r, waiting = null) => {
+    const mismatches = r.mismatches || [];
+    if (curCase.dumped && !mismatches.length && !waiting) return;
+    const context = !curCase.dumped || !!waiting;
+    curCase.dumped = true;
+    vs.mark();
+    r.diagnostic = formatFailureDump({ name: r.name, problems: r.problems, mismatches, lines: vs.lines, from: curCase.from, waiting, context });
+    console.log(r.diagnostic);
   };
   let noGl = false;
   let interrupted;
@@ -129,6 +142,7 @@ async function runScenario(sc, ctx, attempt = 1, carry = { t0: Date.now(), retry
       const c = cases[step.caseId || step.case];
       const base = `${sc.name}/${step.case}`;
       const ts = Date.now();
+      curCase = { from: vs.mark(), dumped: false };
       try {
         if (!c) throw new Error(`no case named ${step.case}`);
         const useFf = step.ffmpeg !== undefined ? step.ffmpeg : !!c.ffmpeg;
@@ -213,6 +227,7 @@ async function runScenario(sc, ctx, attempt = 1, carry = { t0: Date.now(), retry
       expired = true;
       results.push(r);
       console.log(`TIMEOUT ${r.name}: ${r.problems[0]}`);
+      dumpFailure(r, waiting || 'nothing (a step doing work or a stuck page)');
     } else add({ name: sc.name, ok: false, problems: [e && e.message || String(e)] });
   } finally {
     clearTimeout(budgetTimer);
