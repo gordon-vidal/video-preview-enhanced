@@ -507,3 +507,22 @@ test('teardown: a retired sink is released as soon as its fading voices end', as
     shared.dispose();
   }
 });
+
+test('SharedAudioContext: a throwing state listener is reported and remaining listeners still run', () => {
+  const ctx = fakeContext();
+  const errors = [];
+  const shared = new SharedAudioContext({
+    create: () => ctx,
+    onListenerError: (err) => errors.push(err),
+  });
+  const lease = shared.lease();
+  const seen = [];
+  lease.onStateChange(() => { throw new Error('bad listener'); });
+  lease.onStateChange(() => seen.push(ctx.state));
+  ctx.state = 'running';
+  ctx.onstatechange?.();
+  assert.equal(errors.length, 1);
+  assert.match(String(errors[0]), /bad listener/);
+  assert.deepEqual(seen, ['running']);
+  shared.dispose();
+});
