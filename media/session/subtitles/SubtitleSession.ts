@@ -7,6 +7,7 @@ import {
   TrackCatalog, type HostSubtitleFiles, type StreamInfo, type SubtitleTrackView,
   type TrackKey,
 } from './TrackCatalog';
+import { isRec } from '../../wire/schema';
 
 const OFF = 'off';
 const NO_SUBS = 'No subtitles · Load a file in Settings › Subtitles';
@@ -57,7 +58,6 @@ const PREVIEW_CUE: TextCue = {
   lines: [[{ text: 'Subtitle preview', i: false, b: false, u: false, s: false, c: '' }]],
 };
 
-const isRec = (v: unknown): v is Readonly<Record<string, unknown>> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const strOrNull = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
 
 function savedOf(v: unknown): SavedSubtitleState | null {

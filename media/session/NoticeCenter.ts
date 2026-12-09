@@ -4,6 +4,9 @@ import {
   clipRefusalNotice, reducedResNotice, slowNotice, type NoticeButton, type NoticeContent, type PictureFacts, type SlowVariant,
 } from './NoticeTexts';
 import { Lifetime, type ILifetime } from './lifetime';
+import { isRec, type Rec } from '../wire/schema';
+
+export const AB_CLEARED_TOAST = 'A–B range cleared';
 
 export type PageNoticeKind = 'error' | 'clipRefusal' | 'reducedRes' | 'slowPlayback' | 'fullscreen' | 'info';
 
@@ -110,8 +113,6 @@ export interface INoticeCenter {
 const SLOW_VARIANTS: readonly SlowVariant[] = ['every', 'skip', 'autoEvery', 'fast', 'setupFfmpeg'];
 const LIVE_STATUS_TOAST = /^(playing (a |as )?live transcode|live transcode (started|running|active|is on)|transcoding\b|streaming\b)/;
 const squash = (s: unknown): string => (typeof s === 'string' ? s : '').toLowerCase().replace(/\s+/g, ' ').replace(/[.…!]+$/, '').trim();
-type Rec = { readonly [key: string]: unknown };
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
 // Kinds and dismissal keys come from callers: `constructor` or `__proto__` must not hit Object.prototype.
 const own = (r: object, key: string): boolean => Object.prototype.hasOwnProperty.call(r, key);
 const word = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);

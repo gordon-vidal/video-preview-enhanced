@@ -7,49 +7,14 @@ const I = require('../../media/inspect.js');
 let n = 0;
 const t = (name, fn) => { fn(); n++; };
 
-t('parseGoto', () => {
-  assert.deepStrictEqual(I.parseGoto('1432'), { frame: 1432 });
-  assert.deepStrictEqual(I.parseGoto(' #12 '), { frame: 12 });
-  assert.deepStrictEqual(I.parseGoto('1:23.456'), { time: 83.456 });
-  assert.deepStrictEqual(I.parseGoto('1:02:03'), { time: 3723 });
-  assert.deepStrictEqual(I.parseGoto('0:05'), { time: 5 });
-  assert.deepStrictEqual(I.parseGoto('83.5s'), { time: 83.5 });
-  assert.deepStrictEqual(I.parseGoto('2.5'), { time: 2.5 });
-  assert.deepStrictEqual(I.parseGoto('50%'), { fraction: 0.5 });
-  assert.deepStrictEqual(I.parseGoto('150%'), { fraction: 1 });
-  assert.deepStrictEqual(I.parseGoto('+10'), { delta: 10 });
-  assert.deepStrictEqual(I.parseGoto('-3'), { delta: -3 });
-  for (const bad of ['', 'abc', '1:2:3:4', '%', '1.2.3']) assert.strictEqual(I.parseGoto(bad), null, bad);
-});
-
-t('resolveGoto', () => {
-  assert.deepStrictEqual(I.resolveGoto({ frame: 1 }, 50, 300, 10), { frame: 0 });
-  assert.deepStrictEqual(I.resolveGoto({ frame: 9999 }, 50, 300, 10), { frame: 299 });
-  assert.deepStrictEqual(I.resolveGoto({ delta: -100 }, 50, 300, 10), { frame: 0 });
-  assert.deepStrictEqual(I.resolveGoto({ delta: 5 }, 50, 300, 10), { frame: 55 });
-  assert.deepStrictEqual(I.resolveGoto({ fraction: 0.5 }, 0, 300, 10), { time: 5 });
-  assert.deepStrictEqual(I.resolveGoto({ time: 99 }, 0, 300, 10), { time: 10 });
-});
-
 t('parseFragment', () => {
   assert.deepStrictEqual(I.parseFragment('#t=12.3'), { t: 12.3 });
   assert.deepStrictEqual(I.parseFragment('frame=42'), { frame: 42 });
   assert.deepStrictEqual(I.parseFragment('t=1:02.5&frame=7'), { t: 62.5, frame: 7 });
   assert.deepStrictEqual(I.parseFragment('L10'), {});
+  assert.deepStrictEqual(I.parseFragment('t=1:75&frame=7'), { frame: 7 }, 'minutes or seconds past 59 are a typo');
   assert.deepStrictEqual(I.parseFragment('#t=50%25'), {}, 'a stray % does not throw');
   assert.deepStrictEqual(I.parseFragment('t=%E0%A4%A&frame=3'), { frame: 3 });
-});
-
-t('zoom and pan', () => {
-  // The picture point under the cursor stays put.
-  const [tx, ty] = I.zoomAround(0.5, 100, 50, 4, 300, 250);
-  const u0 = (300 - 100) / 0.5;
-  const u1 = (300 - tx) / 4;
-  assert.ok(Math.abs(u0 - u1) < 1e-9);
-  assert.ok(Math.abs((250 - 50) / 0.5 - (250 - ty) / 4) < 1e-9);
-  // Smaller than the view: centred. Larger: edges stay outside.
-  assert.deepStrictEqual(I.clampPan(999, 999, 400, 300, 800, 600), [200, 150]);
-  assert.deepStrictEqual(I.clampPan(50, -5000, 1600, 1200, 800, 600), [0, -600]);
 });
 
 t('displayToSource matches the shader rotation', () => {

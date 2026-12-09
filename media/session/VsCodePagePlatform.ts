@@ -11,6 +11,7 @@ import { savedOf, sharedPrefsOf } from './PagePrefs';
 import { PageStateStore, type PageState, type TimerPort } from './PageStateStore';
 import { folderCarryOf, platformWireOf, type PlatformWire } from './PlatformWire';
 import { VSCODE_DESKTOP, type WireMessage, type WirePort } from './VsCodeHostAdapter';
+import { isRec } from '../wire/schema';
 
 export interface VisibilitySource extends EventTargetLike {
   readonly visibilityState?: string;
@@ -34,9 +35,6 @@ export interface VsCodePagePlatformOptions {
 /** A transcoded tile restarts ffmpeg on resize, so it waits longer than raw native frames. */
 const TILE_FAST_MS = 150;
 const TILE_SLOW_MS = 300;
-
-type Rec = { readonly [key: string]: unknown };
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 class MemoryState implements PageState {
   private value: unknown;
@@ -69,7 +67,6 @@ class VsCodePageFiles implements IPageFiles {
       : { type: 'exportFrame', id: answer.id, frame: answer.frame, error: answer.error });
   }
 }
-
 
 class VsCodeFolderPort implements IFolderPort {
   readonly requests: IFolderRailPort;

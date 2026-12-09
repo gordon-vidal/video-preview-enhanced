@@ -4,7 +4,7 @@ import type { FolderCarry, IPagePlatform, PageEvent, SavedPage, SharedPlaybackPr
 import type { FolderRail } from '../session/FolderRail';
 import type { AudioTrackSource, MediaFacts } from '../session/HostPorts';
 import type { PlayerViewPorts } from '../session/PlayerViewPorts';
-import type { IPageNotices, SlowNoticeRequest } from '../session/NoticeCenter';
+import { AB_CLEARED_TOAST, type IPageNotices, type SlowNoticeRequest } from '../session/NoticeCenter';
 import type { PageSession } from '../session/PageSession';
 import type { SubtitleSession } from '../session/subtitles/SubtitleSession';
 import type { SubtitleSettings } from '../session/subtitles/SubtitleSettings';
@@ -759,7 +759,7 @@ export class SveltePageView implements PageViewApi {
     setB: (): void => this.bridge.markAb('b'),
     clearAB: (): void => {
       if (this.d.ab.isSet()) this.bridge.run([{ type: 'clearAb' }]);
-      else this.toast('A–B range cleared');
+      else this.toast(AB_CLEARED_TOAST);
     },
     copyTime: (): void => { this.frames.copyTimestamp(); },
     copyLink: (): void => { this.frames.copyLink(); },

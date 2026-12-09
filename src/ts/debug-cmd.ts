@@ -1,5 +1,6 @@
 // VPE_LOG only, never a setting: a workspace could point it at any file and run commands.
 import { setTimeout as sleep } from 'node:timers/promises';
+import { messageOf } from './activation/errors';
 import type { Disposable } from './disposable';
 
 // Opening files and closing editors only: never commands that change settings or install things.
@@ -146,11 +147,6 @@ export interface DebugCommands {
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-
-const messageOf = (e: unknown): string => {
-  const message = typeof e === 'object' && e !== null && 'message' in e ? e.message : undefined;
-  return String(message || e);
-};
 
 const stackOf = (e: unknown): string => {
   const stack = typeof e === 'object' && e !== null && 'stack' in e ? e.stack : undefined;

@@ -1,3 +1,4 @@
+import { messageOf } from '../../activation/errors';
 import { fetchRange } from './http';
 import type { NetOptions } from './http';
 import { pool, SIZE_CONCURRENCY } from './hls-file';
@@ -140,7 +141,7 @@ export async function hlsSubtitles(plan: Pick<HlsPlan, 'master' | 'variant'>, op
       out.push({ id, name, lang: m.lang, default: m.default, autoselect: m.autoselect, forced: m.forced, text });
     } catch (e) {
       if (isAbort(e)) throw e; // cancelled: not a failed rendition
-      out.push({ id, name, error: e instanceof Error ? e.message : String(e) });
+      out.push({ id, name, error: messageOf(e) });
     }
   }
   return out;

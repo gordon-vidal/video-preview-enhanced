@@ -6,6 +6,7 @@ import { clipFileName } from './rangecmd';
 import { containerFor, fallbackFor, streamsForClip, validRange, selectRange, copyArgs, seconds } from './cliprange';
 import type { ClipFrame, ClipRange, ClipStream, FrameSelection } from './cliprange';
 import type { Disposable } from './disposable';
+import { messageOf } from './activation/errors';
 
 const TIMEOUT = 600000;
 const PROBE_MARGIN = 2;
@@ -153,7 +154,6 @@ interface ReadyClip {
 
 class ClipVideoError extends Error {}
 
-const messageOf = (e: unknown): string => e instanceof Error ? e.message : String(e);
 const codeOf = (e: unknown): unknown => typeof e === 'object' && e !== null && 'code' in e ? e.code : undefined;
 
 function must<T>(value: T | undefined, what: string): T {

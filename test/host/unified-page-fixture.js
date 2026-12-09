@@ -7,7 +7,6 @@ const { createDom, Element: FakeElement, Node: FakeNode } = require('./fake-dom'
 
 const widgets = () => ({
   VpeAbLoop: require('../../media/abloop'),
-  VpeRangeDrag: require('../../media/range-drag'),
   VpeAutoplay: require('../../media/autoplay'),
   VpeTime: require('../../media/timefmt'),
   VpePicture: require('../../media/picture'),

@@ -1,3 +1,5 @@
+import { messageOf } from './activation/errors';
+
 export const SUB_EXT = /\.(srt|vtt|ass|ssa)$/i;
 export const MAX_BYTES = 20 * 1024 * 1024;
 export const MAX_TOTAL = 32 * 1024 * 1024;
@@ -94,7 +96,6 @@ export function matchSidecars(video: string, entries: readonly SidecarEntry[]): 
   return out.sort((a, b) => rank(a) - rank(b) || coll.compare(a.rel, b.rel));
 }
 
-const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 export async function findSidecars(vscode: SidecarVscode, videoUri: SidecarUri, log: (msg: string) => void): Promise<SidecarFile[]> {
   const fsx = vscode.workspace.fs;

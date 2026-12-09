@@ -1,4 +1,5 @@
 import type { IPageStateStore, IScheduler, SavedPage, StoredValue, TimerHandle } from './contracts';
+import { isRec } from '../wire/schema';
 
 export interface PageState {
   getState(): unknown;
@@ -6,9 +7,6 @@ export interface PageState {
 }
 
 export type TimerPort = Pick<IScheduler, 'setTimeout' | 'clearTimeout'>;
-
-type Rec = { readonly [key: string]: unknown };
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 const SAVE_DEBOUNCE_MS = 300;
 

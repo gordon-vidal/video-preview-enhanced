@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type * as vs from 'vscode';
 import { VIDEO_EXT as COMPARE_VIDEO_EXT } from '../comparepick';
 import type { FullscreenController } from '../fullscreen-controller';
+import { playerViewType } from '../open-video';
 import { PREFS } from '../settings';
 import { onActiveEditorChange } from '../vscode/api';
 import { FS_SCHEMES } from './burst-capture';
@@ -72,7 +73,7 @@ export function registerCommands(core: Core, f: CommandFeatures): vs.Disposable[
   return [
     command('videoPreviewEnhanced.openWith', (uri?: vs.Uri) => {
       const target = uri || (vscode.window.activeTextEditor && vscode.window.activeTextEditor.document.uri);
-      if (target) void vscode.commands.executeCommand('vscode.openWith', target, 'videoPreviewEnhanced.player');
+      if (target) void vscode.commands.executeCommand('vscode.openWith', target, playerViewType(target));
     }),
     command('videoPreviewEnhanced.openVideoFile', () => f.open.openLocalVideo('active')),
     command('videoPreviewEnhanced.playToSide', (uri?: unknown) => f.open.openLocalVideo('side', uri)),
@@ -123,7 +124,7 @@ export function registerCommands(core: Core, f: CommandFeatures): vs.Disposable[
     command('videoPreviewEnhanced.copyAgentSnippet', () => agentPanel.show()),
     command('videoPreviewEnhanced.openSampleVideo', async () => {
       const sample = vscode.Uri.joinPath(core.context.extensionUri, 'media', 'probe', 'h264_8_1080.mkv');
-      await vscode.commands.executeCommand('vscode.openWith', sample, 'videoPreviewEnhanced.player');
+      await vscode.commands.executeCommand('vscode.openWith', sample, playerViewType(sample));
     }),
     command('videoPreviewEnhanced.loadSubtitles', () => {
       const v = viewers.active();

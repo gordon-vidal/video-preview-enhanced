@@ -1,8 +1,7 @@
 import type { LivePrefs, SavedPage, SharedPlaybackPrefs, StoredValue, TimeMode } from './contracts';
+import { isRec } from '../wire/schema';
 
-type Rec = { readonly [key: string]: unknown };
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null;
 
 const storedOf = (v: unknown): StoredValue | undefined => {
   if (v === null || typeof v === 'string' || typeof v === 'boolean') return v;

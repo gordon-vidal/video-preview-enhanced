@@ -1,3 +1,4 @@
+import { messageOf } from './activation/errors';
 // MP4/WebM: VS Code's built-in preview also claims them, so package.json can only make the player an "option".
 export const DEFAULT_PATTERNS: readonly string[] = ['*.mp4', '*.webm', '*.MP4', '*.WEBM'];
 const OURS = 'videoPreviewEnhanced.playerOptional';
@@ -57,11 +58,6 @@ export interface Associations {
 }
 
 const isRecord = (v: unknown): v is AssociationMap => !!v && typeof v === 'object' && !Array.isArray(v);
-
-const messageOf = (e: unknown): string => {
-  const message = typeof e === 'object' && e !== null && 'message' in e ? e.message : undefined;
-  return String(message || e);
-};
 
 export function createAssociations(deps: AssociationsDeps): Associations {
   const { vscode, getState, log } = deps;

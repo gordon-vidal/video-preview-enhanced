@@ -1,8 +1,6 @@
 import type { ClipSpec, PageConfig, WorkspaceState } from './types';
 import { WorkspaceModel as S } from './WorkspaceModel';
-
-type Rec = { readonly [key: string]: unknown };
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null;
+import { isRec } from '../wire/schema';
 
 export function clipsOf(cfg: PageConfig | null | undefined): ClipSpec[] {
   const c: PageConfig = cfg || {};

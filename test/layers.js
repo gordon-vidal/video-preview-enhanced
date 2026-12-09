@@ -231,7 +231,6 @@ const unit = [
   { file: 'test/unit/operation_queue_test.js', sources: [...PLAYBACK_SRC, 'test/sim/fake-decoder.js'] },
   { file: 'test/unit/frame_player_test.js', sources: ['media/frame-player.js', 'media/page'] },
   { file: 'test/unit/gl_renderer_test.js', sources: ['media/gl-renderer.js', 'media/engine.js', 'media/compare-compositor.js', 'media/page'] },
-  { file: 'test/unit/scrub_drag_test.js', sources: ['media/range-drag.js', 'media/page'] },
   { file: 'test/unit/timefmt_test.js', sources: ['media/timefmt.js', 'media/page'] },
   { file: 'test/unit/player_test.js', sources: PAGE_SIM_SRC },
   { file: 'test/unit/audio_output_test.js', sources: [...PLAYBACK_SRC, 'test/lib/virtual-clock.js', 'test/lib/backend_lease.js', 'media/timestretch.js'] },

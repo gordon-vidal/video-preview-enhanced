@@ -1,4 +1,5 @@
 // One webview panel's viewer: its session, the page's messages, and the lifetime of everything it started.
+import { EXT_ID } from '../activation/core';
 import { WireProblemLog } from '../host-wire';
 import { systemClock } from '../platform/clock';
 import { createUnifiedSession, type UnifiedSession } from '../unified-session';
@@ -63,7 +64,7 @@ function wireSession(core: ViewerCore, p: Parts, init: ViewerInit, media: Viewer
     onNative: (c, m) => p.decoders.route(asViewerClip(c), m),
     onTileSize: () => p.decoders.resize(),
     onCopyText: (text) => vscode.env.clipboard.writeText(text),
-    onOpenSettings: () => vscode.commands.executeCommand('workbench.action.openSettings', '@ext:gordon-vidal.video-preview-enhanced'),
+    onOpenSettings: () => vscode.commands.executeCommand('workbench.action.openSettings', `@ext:${EXT_ID}`),
     onFullscreen: () => deps.fullscreen?.(v()),
     onFullscreenAnswer: (answer) => deps.fullscreenAnswer?.(v(), answer),
     onPlaybackPrefs: (m) => (deps.setPlaybackPrefs ? deps.setPlaybackPrefs(m, v()) : undefined),

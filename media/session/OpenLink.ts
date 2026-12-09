@@ -1,7 +1,5 @@
 import type { OpenLink } from './contracts';
-
-type Rec = { readonly [key: string]: unknown };
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null;
+import { isRec } from '../wire/schema';
 
 function parseClock(text: string): number {
   const s = String(text).trim();
