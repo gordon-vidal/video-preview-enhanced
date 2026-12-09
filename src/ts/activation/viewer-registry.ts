@@ -1,14 +1,14 @@
 import type * as vs from 'vscode';
 import type { FullscreenController } from '../fullscreen-controller';
-import { createUnifiedRegistry, sourceKindOf, type UnifiedRegistry } from '../unified-session';
+import { createUnifiedRegistry, sourceKindOf } from '../unified-session';
 import { createUnifiedViewer } from '../unified-viewer';
-import { asViewerClip, type PanelPort, type UnifiedViewer, type ViewerClip, type ViewerDeps, type ViewerOpenTarget, type ViewerUri, type WebviewPort } from '../viewer/ports';
+import type {
+  PanelPort, UnifiedViewer, ViewerClip, ViewerDeps, ViewerOpenTarget, ViewerSessions, ViewerUri, WebviewPort,
+} from '../viewer/ports';
 import type { Vscode } from '../vscode/api';
 import { messageOf } from './errors';
 
 export const fileKey = (uri: ViewerUri): string => uri.with({ query: '', fragment: '' }).toString();
-
-export const clipUri = (c: unknown): ViewerUri | undefined => asViewerClip(c as ViewerClip).uri;
 
 export interface ShowOptions {
   readonly allowDuplicate?: boolean;
@@ -29,7 +29,7 @@ export interface ViewerRegistryDeps {
 /** The open viewers of one activation: which panel shows which, the last active one and the context keys. */
 export class ViewerRegistry {
   readonly viewers = new Set<UnifiedViewer>();
-  readonly sessions: UnifiedRegistry = createUnifiedRegistry();
+  readonly sessions: ViewerSessions = createUnifiedRegistry<ViewerClip>();
   private readonly panelViewers = new WeakMap<object, UnifiedViewer>();
   private readonly panelUris = new WeakMap<object, string>();
   private readonly panelClosed = new WeakMap<object, boolean>();
@@ -53,7 +53,7 @@ export class ViewerRegistry {
 
   activeVideo(): ViewerUri | null {
     const v = this.list().find((x) => x.panel.active);
-    const c = v && v.session.clips.map(asViewerClip).find((x) => x.uri && (!x.kind || x.kind === 'file'));
+    const c = v && v.session.clips.find((x) => x.uri && (!x.kind || x.kind === 'file'));
     return c && c.uri ? c.uri : null;
   }
 
@@ -71,8 +71,7 @@ export class ViewerRegistry {
   viewerOf(uri: ViewerUri): UnifiedViewer | null {
     const key = fileKey(uri);
     const all = this.list().filter((v) => !v.disposed && v.session.clips.some((c) => {
-      const u = clipUri(c);
-      return u && fileKey(u) === key;
+      return c.uri && fileKey(c.uri) === key;
     }));
     return all.find((v) => v.panel.active) || all.find((v) => v.panel.visible) || all[0] || null;
   }
@@ -142,7 +141,7 @@ export class ViewerRegistry {
     const joinTo = (v: UnifiedViewer): UnifiedViewer | null => {
       if (!join) return null;
       for (const c of [clip, ...more]) {
-        if (!v.session.clips.some((x) => { const u = clipUri(x); return u && c.uri && fileKey(u) === fileKey(c.uri); })) {
+        if (!v.session.clips.some((x) => x.uri && c.uri && fileKey(x.uri) === fileKey(c.uri))) {
           v.session.addClip(c, { compare: true, allowDuplicate });
         }
       }

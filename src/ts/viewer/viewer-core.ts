@@ -2,8 +2,7 @@
 import { TILE_KEYS } from '../comparepick';
 import type { HostToPage } from '../host-wire';
 import type { HostClock } from '../platform/clock';
-import type { UnifiedSession } from '../unified-session';
-import { asViewerClip, type PanelPort, type SimulatedLink, type UnifiedViewer, type ViewerClip, type ViewerDeps, type VscodePort } from './ports';
+import type { PanelPort, SimulatedLink, UnifiedViewer, ViewerClip, ViewerDeps, ViewerSession, VscodePort } from './ports';
 
 export class ViewerCore {
   /** The page number: a message or reply for an older page is dropped. */
@@ -11,7 +10,7 @@ export class ViewerCore {
   disposed = false;
   /** The page's vscode-webview origin, once a ready page told it. */
   origin: string | null = null;
-  private sessionRef: UnifiedSession | null = null;
+  private sessionRef: ViewerSession | null = null;
   private viewerRef: UnifiedViewer | null = null;
 
   constructor(
@@ -24,12 +23,12 @@ export class ViewerCore {
     readonly link: SimulatedLink | null,
   ) {}
 
-  get session(): UnifiedSession {
+  get session(): ViewerSession {
     if (!this.sessionRef) throw new Error('the viewer has no session yet');
     return this.sessionRef;
   }
 
-  set session(s: UnifiedSession) { this.sessionRef = s; }
+  set session(s: ViewerSession) { this.sessionRef = s; }
 
   get viewer(): UnifiedViewer {
     if (!this.viewerRef) throw new Error('the viewer is not made yet');
@@ -60,12 +59,9 @@ export class ViewerCore {
     this.postAny(ms ? { type: 'toast', text, ms } : { type: 'toast', text });
   };
 
-  clipOf(id: string): ViewerClip | null {
-    const c = this.session.clipOf(id);
-    return c ? asViewerClip(c) : null;
-  }
+  clipOf(id: string): ViewerClip | null { return this.session.clipOf(id); }
 
-  clips(): ViewerClip[] { return this.session.clips.map(asViewerClip); }
+  clips(): ViewerClip[] { return this.session.clips; }
 
   /** True while this page shows clip `id` and the viewer is open: a late answer for anything else is dropped. */
   currentFor(id: string): () => boolean {

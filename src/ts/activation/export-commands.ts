@@ -70,7 +70,7 @@ export class ExportCommands {
     if (kind === 'exportRange') return this.frames.exportRange(viewer, c, m.range as ExportRange);
     if (kind === 'ffmpegRange') return this.copyFfmpegRange(viewer, c, m.range as ExportRange);
     if (kind === 'clipRange') {
-      const clips = viewer.session.clips as unknown as readonly ViewerClip[];
+      const clips = viewer.session.clips;
       if (Array.isArray(m.ranges) && clips.length >= 2) {
         return this.exportClips(viewer, c, compareClipJobs(clips.map((x) => ({ id: x.id, uri: x.uri })), m.ranges, [...TILE_KEYS]), true);
       }

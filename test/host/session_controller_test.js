@@ -1261,7 +1261,7 @@ test('the bundle exposes the session facade, VS Code and web adapters and subtit
     'parse', 'parseSrt', 'parseVtt', 'parseAss', 'parseTime', 'decode', 'detectFormat', 'embeddedCue', 'cueText',
     'languageName', 'matchesUiLanguage', 'streamLabel', 'channelLabel', 'subtitleSizeOf', 'subtitleBackgroundOf',
     'SUB_DELAY_STEP_MS', 'SUB_SIZE_DEFAULT', 'SUB_SIZE_MAX', 'SUB_SIZE_MIN', 'SUB_SIZE_STEP',
-    'NoticeCenter', 'NOTICE_PRIORITY', 'shouldSuppressToast', 'slowNotice', 'reducedResNotice', 'clipRefusalNotice',
+    'NoticeCenter', 'NOTICE_PRIORITY', 'LIVE_STATUS_TOAST_KEY', 'shouldSuppressToast', 'slowNotice', 'reducedResNotice', 'clipRefusalNotice',
     'captureAbMark', 'compareClipRanges', 'BrowserImageClipboard',
     'languageBadge', 'PolledValue', 'TranscodePort', 'TrackPort', 'ToolListPort', 'QuickActionListPort',
     'InspectionStatePort', 'MediaInfoPort', 'QualityPort', 'SourcePort', 'LiveTranscode', 'PlayerViewPorts', 'inspectToolRows',

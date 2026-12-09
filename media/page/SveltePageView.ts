@@ -627,7 +627,7 @@ export class SveltePageView implements PageViewApi {
     if (!pending) { this.notices.hide('fullscreen'); return; }
     const answer = (value: 'remember' | 'once' | 'cancel') => this.post({ type: 'fullscreenAnswer', answer: value });
     this.notices.show({
-      kind: 'fullscreen',
+      kind: 'fullscreen', key: 'fullscreen',
       text: 'Theater hides tabs and the status bar in all VS Code windows. '
         + "It closes this window's side bars and panel and adds a temporary entry to your settings.json. "
         + 'Press F or Esc to exit fullscreen in all windows.',

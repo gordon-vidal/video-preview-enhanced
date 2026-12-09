@@ -1,9 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import {
   clipDescriptor, createUnifiedRegistry, createUnifiedSession, DEFAULT_MAX, titleOf,
 } from '../../src/ts/unified-session';
 import type {
-  ClipInput, SessionEvent, SessionPanel, SessionWebview, UnifiedSession, UnifiedSessionDeps,
+  ClipInput, SessionEvent, SessionPanel, SessionWebview, UnifiedClip, UnifiedSession, UnifiedSessionDeps,
 } from '../../src/ts/unified-session';
 import type { HostToPage, WireProblem } from '../../src/ts/host-wire';
 import type { UnifiedHtmlInput } from '../../src/ts/unified-html';
@@ -734,7 +734,7 @@ describe('UnifiedSession: the coordinator end to end', () => {
 
   it('sends a frame link, saved position and rail carry with the first sessionState only, and goto live', async () => {
     const { s, posts } = make({
-      initialClip: { ...vclip('a.mp4'), kind: 'url', goto: { frame: 5, junk: 1 }, savedPos: { t: 3 } },
+      initialClip: { ...vclip('a.mp4'), kind: 'url', goto: { frame: 5, junk: 1 }, meta: { savedPos: { t: 3 } } },
       openTarget: { goto: { t: 1.5, mode: 'paused' }, savedPos: { t: 40, d: 100 }, railCarry: { open: true } },
     });
     expect(s.openTarget).toMatchObject({ goto: { t: 1.5, mode: 'paused' }, savedPos: { t: 40, d: 100 }, railCarry: { open: true } });
@@ -854,5 +854,37 @@ describe('UnifiedSession: the coordinator end to end', () => {
     await s.onMessage({ type: 'ready' });
     expect(posts.map((m) => m.type)).toEqual(['sessionState', 'toast']);
     expect(toasts(posts)[0]).toBe('later');
+  });
+});
+
+describe('UnifiedSession<TClip>: the host keeps its own clip type', () => {
+  interface HostClip extends UnifiedClip {
+    readonly fsPath: string;
+    readonly tag: 'host';
+    readonly decision: { readonly method: string } | null;
+  }
+  const hostClip = (name: string): Omit<HostClip, 'id' | 'label'> => ({ fsPath: `/v/${name}`, tag: 'host', decision: { method: name } });
+
+  it('hands every callback, lookup and registry route the typed clip, ids and labels settled', async () => {
+    const seen: HostClip[] = [];
+    const registry = createUnifiedRegistry<HostClip>();
+    const s = createUnifiedSession<HostClip>({
+      initialClip: hostClip('a.mp4'), capture: true,
+      onPos: (c) => { seen.push(c); },
+      onReplacePick: () => hostClip('r.mp4'),
+    });
+    registry.add(s);
+    expectTypeOf(s.clips).toEqualTypeOf<HostClip[]>();
+    expectTypeOf(s.clipOf).returns.toEqualTypeOf<HostClip | null>();
+    expectTypeOf(registry.sessions).toEqualTypeOf<UnifiedSession<HostClip>[]>();
+    const routed = registry.routeOpen(hostClip('b.mp4'));
+    expect(routed).toMatchObject({ captured: true, added: true });
+    const [a, b] = s.clips;
+    expect(a).toMatchObject({ id: 'clip1', label: 'a.mp4', tag: 'host', decision: { method: 'a.mp4' } });
+    expect(b?.decision?.method).toBe('b.mp4');
+    await s.onMessage({ type: 'pos', clipId: b?.id, t: 4, d: 10 });
+    expect(seen.map((c) => c.decision?.method)).toEqual(['b.mp4']);
+    await s.onMessage({ type: 'replaceVideo', clipId: a?.id });
+    expect(s.clips.map((c) => c.fsPath)).toEqual(['/v/r.mp4', '/v/b.mp4']);
   });
 });

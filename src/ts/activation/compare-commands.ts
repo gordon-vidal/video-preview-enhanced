@@ -13,7 +13,7 @@ import { COMPARE_VIEW_TYPE, FS_SCHEMES } from './burst-capture';
 import type { Core } from './core';
 import { messageOf } from './errors';
 import { clampMaxVideos } from './media-js';
-import { clipUri, fileKey, type ViewerRegistry } from './viewer-registry';
+import { fileKey, type ViewerRegistry } from './viewer-registry';
 
 const RECENT_KEY = 'videoPreviewEnhanced.compareRecent';
 const WORKSPACE_VIDEOS = '**/*.{avi,mkv,mov,wmv,flv,mpg,mpeg,m2ts,mts,3gp,ogv,m4v,vob,divx,asf,mxf,y4m,mp4,webm}';
@@ -76,7 +76,7 @@ export class CompareCommands {
   }
 
   async addToViewer(viewer: UnifiedViewer, uris: readonly ViewerUri[]): Promise<UnifiedViewer> {
-    const have = new Set(viewer.session.clips.map(clipUri).filter((u): u is ViewerUri => !!u).map(fileKey));
+    const have = new Set(viewer.session.clips.map((c) => c.uri).filter((u): u is ViewerUri => !!u).map(fileKey));
     const fresh = uris.filter((u, i) => !have.has(fileKey(u)) && uris.findIndex((x) => fileKey(x) === fileKey(u)) === i);
     if (!fresh.length) { viewer.post({ type: 'toast', text: 'Already in Compare', ms: 2500 }); return viewer; }
     const room = Math.max(0, viewer.session.maxVideos - viewer.session.clips.length);
@@ -201,7 +201,8 @@ export class CompareCommands {
     const max = this.maxVideos();
     const comparing = viewer.session.clips.length >= 2;
     const plan = folderRail.planFolderCompare({
-      videoKeys: videos.map(fileKey), compareKeys: comparing ? viewer.session.clips.map(clipUri).filter((u): u is ViewerUri => !!u).map(fileKey) : null, max,
+      videoKeys: videos.map(fileKey),
+      compareKeys: comparing ? viewer.session.clips.map((c) => c.uri).filter((u): u is ViewerUri => !!u).map(fileKey) : null, max,
     });
     const name = path.basename(folderUri.fsPath);
     const say = (text: string): void => viewer.post({ type: 'toast', text, ms: 3000 });

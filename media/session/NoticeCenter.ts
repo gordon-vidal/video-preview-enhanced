@@ -1,19 +1,36 @@
 import { batch, computed, signal, type ReadonlySignal } from '@preact/signals-core';
-import type { NoticeHostCommand, NoticePriority, NoticeSpec, NoticeView } from './contracts';
+import type { NoticeAction, NoticeHostCommand, NoticePriority, NoticeSpec, NoticeView } from './contracts';
 import {
   clipRefusalNotice, reducedResNotice, slowNotice, type NoticeButton, type NoticeContent, type PictureFacts, type SlowVariant,
 } from './NoticeTexts';
 import { Lifetime, type ILifetime } from './lifetime';
-import { isRec, type Rec } from '../wire/schema';
+import { isRec } from '../wire/schema';
 
 export const AB_CLEARED_TOAST = 'A–B range cleared';
 
 export type PageNoticeKind = 'error' | 'clipRefusal' | 'reducedRes' | 'slowPlayback' | 'fullscreen' | 'info';
 
+export const LIVE_STATUS_TOAST_KEY = 'liveStatus';
+
+export interface ToastSpec {
+  readonly text: string;
+  readonly key?: string;
+}
+
+export interface ToastContext {
+  readonly liveChipVisible?: boolean;
+}
+
+export interface OpenNoticeFacts extends ToastContext {
+  readonly noticeKey?: string;
+  readonly noticeKind?: string;
+  readonly noticeText?: string;
+}
+
 export interface PageNotice extends NoticeContent {
-  /** Also the rank (NOTICE_PRIORITY); a kind without one ranks as info. */
-  readonly kind?: PageNoticeKind | string;
-  /** Dedupe key in the waiting queue (default: kind). */
+  /** Also the rank (NOTICE_PRIORITY). */
+  readonly kind: PageNoticeKind;
+  /** Dedupe key in the waiting queue and for toasts that repeat it (default: kind). */
   readonly key?: string;
   /** Any close: ×, Esc or a closing action. */
   readonly dismiss?: () => void;
@@ -37,7 +54,7 @@ export interface ShownNotice {
 export type NoticeDismissals = Readonly<Record<string, boolean>>;
 
 /** Higher preempts lower (which waits); lower waits behind higher; equal replaces (the replaced one waits). */
-export const NOTICE_PRIORITY: Readonly<Record<string, number>> = Object.freeze({
+export const NOTICE_PRIORITY: Readonly<Partial<Record<PageNoticeKind, number>>> = Object.freeze({
   error: 3, clipRefusal: 3, reducedRes: 2, slowPlayback: 1, info: 0,
 });
 const LISTED_RANK: Readonly<Record<NoticePriority, number>> = { error: 2, warning: 1, info: 0 };
@@ -56,7 +73,7 @@ export interface PictureNoticeInfo {
 }
 
 export interface SlowNoticeRequest {
-  readonly variant: SlowVariant | string;
+  readonly variant: SlowVariant;
   readonly offerSetup?: boolean;
   readonly mb?: number;
   readonly transcoded?: boolean;
@@ -81,13 +98,13 @@ export interface IPageNotices {
   /** Only a button of the notice shown now. */
   press(button: ShownButton): void;
   maybeShowReducedRes(o: PictureNoticeInfo): boolean;
-  maybeShowSlowPlayback(request: SlowNoticeRequest | string | null | undefined): boolean;
+  maybeShowSlowPlayback(request: SlowNoticeRequest | SlowVariant): boolean;
   showClipRefusal(o?: { readonly transcoded?: boolean } | null): boolean;
   setContext(c: Partial<PlaybackNoticeContext> | null): void;
   isOpen(): boolean;
   kind(): string | null;
   pendingKinds(): string[];
-  shouldSuppressToast(text: string, o?: { readonly liveChipVisible?: boolean }): boolean;
+  shouldSuppressToast(toast: ToastSpec | string, o?: ToastContext): boolean;
   /** The session's choices: still readable after the end. */
   getDismissals(): NoticeDismissals;
   markDismissed(kind: string): void;
@@ -116,77 +133,53 @@ const squash = (s: unknown): string => (typeof s === 'string' ? s : '').toLowerC
 // Kinds and dismissal keys come from callers: `constructor` or `__proto__` must not hit Object.prototype.
 const own = (r: object, key: string): boolean => Object.prototype.hasOwnProperty.call(r, key);
 const word = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
-const positive = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : undefined);
-const callback = (v: unknown): (() => void) | undefined => (typeof v === 'function' ? (v as () => void) : undefined);
-const rankOfKind = (n: PageNotice): number => (n.kind !== undefined && own(NOTICE_PRIORITY, n.kind) ? NOTICE_PRIORITY[n.kind] ?? 0 : 0);
-const keyOf = (n: PageNotice): string => n.key || n.kind || '';
-const noop = (): void => undefined;
+const positive = (v: number | undefined): number | undefined => (v !== undefined && Number.isFinite(v) && v > 0 ? v : undefined);
+const rankOfKind = (n: PageNotice): number => (own(NOTICE_PRIORITY, n.kind) ? NOTICE_PRIORITY[n.kind] ?? 0 : 0);
+const keyOf = (n: PageNotice): string => n.key || n.kind;
 
-function buttonOf(v: unknown): NoticeButton | null {
-  if (!isRec(v) || typeof v['label'] !== 'string' || !v['label'].trim()) return null;
-  const id = word(v['id']);
-  const run = callback(v['run']);
-  return {
-    label: v['label'],
-    ...(id !== null ? { id } : {}),
-    ...(typeof v['title'] === 'string' ? { title: v['title'] } : {}),
-    ...(v['close'] === true ? { close: true } : {}),
-    ...(run ? { run } : {}),
-  };
+const buttonOf = (b: NoticeButton | null | undefined): NoticeButton | null => (b && b.label.trim() ? b : null);
+
+function noticeOf(n: PageNotice): PageNotice {
+  return { ...n, key: keyOf(n), action: buttonOf(n.action), settings: buttonOf(n.settings), hide: buttonOf(n.hide) };
 }
 
-function noticeOf(v: unknown): PageNotice | null {
-  if (!isRec(v) || typeof v['text'] !== 'string') return null;
-  const dismiss = callback(v['dismiss']);
-  const onClose = callback(v['onClose']);
-  return {
-    text: v['text'],
-    ...(typeof v['kind'] === 'string' ? { kind: v['kind'] } : {}),
-    ...(typeof v['key'] === 'string' ? { key: v['key'] } : {}),
-    action: buttonOf(v['action']),
-    settings: buttonOf(v['settings']),
-    hide: buttonOf(v['hide']),
-    ...(dismiss ? { dismiss } : {}),
-    ...(onClose ? { onClose } : {}),
-  };
-}
-
-function factsOf(v: unknown): PictureFacts | null {
-  if (!isRec(v)) return null;
+function factsOf(f: PictureFacts | null | undefined): PictureFacts | null {
+  if (!f) return null;
   const out: { -readonly [K in keyof PictureFacts]: PictureFacts[K] } = {};
   for (const k of ['width', 'height', 'sourceWidth', 'sourceHeight', 'depth'] as const) {
-    const n = positive(v[k]);
+    const n = positive(f[k]);
     if (n !== undefined) out[k] = n;
   }
-  if (typeof v['pixFmt'] === 'string') out.pixFmt = v['pixFmt'];
+  if (f.pixFmt !== undefined) out.pixFmt = f.pixFmt;
   return out;
 }
 
-function listedOf(v: unknown): Omit<NoticeView, 'revision'> | null {
-  if (!isRec(v)) return null;
-  const id = word(v['id']);
-  const text = word(v['text']);
-  if (id === null || text === null) return null;
-  const p = v['priority'];
-  const priority: NoticePriority = p === 'error' || p === 'warning' ? p : 'info';
-  const actions = (Array.isArray(v['actions']) ? v['actions'] : []).flatMap((a: unknown) => {
-    const aid = isRec(a) ? word(a['id']) : null;
-    const label = isRec(a) ? word(a['label']) : null;
-    return aid !== null && label !== null && label.trim() ? [Object.freeze({ id: aid, label })] : [];
-  });
-  return { id, priority, text, actions: Object.freeze(actions), dismissible: v['dismissible'] !== false };
+const actionOf = (a: NoticeAction): readonly NoticeAction[] =>
+  (a.id && a.label.trim() ? [Object.freeze({ id: a.id, label: a.label })] : []);
+
+function listedOf(spec: NoticeSpec): Omit<NoticeView, 'revision'> | null {
+  if (!spec.id || !spec.text) return null;
+  return {
+    id: spec.id, priority: spec.priority, text: spec.text,
+    actions: Object.freeze(spec.actions.flatMap(actionOf)), dismissible: spec.dismissible !== false,
+  };
 }
 
 function dismissalsOf(v: unknown): NoticeDismissals {
   return isRec(v) ? Object.fromEntries(Object.entries(v).filter(([, on]) => !!on).map(([k]) => [k, true])) : {};
 }
 
-/** A toast that repeats the open banner or the Live chip says nothing new. */
-export function shouldSuppressToast(text: string, o: { noticeText?: string; liveChipVisible?: boolean } = {}): boolean {
-  const t = squash(text);
+/** A toast repeating the open banner (by key or kind) or the Live chip says nothing new; plain strings match by wording. */
+export function shouldSuppressToast(toast: ToastSpec | string, o: OpenNoticeFacts = {}): boolean {
+  const spec: ToastSpec = typeof toast === 'string' ? { text: toast } : toast;
+  const t = squash(spec.text);
   if (!t) return true;
-  if (isRec(o) && o.liveChipVisible && LIVE_STATUS_TOAST.test(t)) return true;
-  if (isRec(o) && o.noticeText) {
+  if (spec.key) {
+    if (spec.key === LIVE_STATUS_TOAST_KEY) return !!o.liveChipVisible;
+    return spec.key === o.noticeKey || spec.key === o.noticeKind;
+  }
+  if (o.liveChipVisible && LIVE_STATUS_TOAST.test(t)) return true;
+  if (o.noticeText) {
     const n = squash(o.noticeText);
     if (t === n || (t.length >= 12 && n.includes(t))) return true;
   }
@@ -268,8 +261,8 @@ class Showing {
     });
   }
 
-  button(shown: unknown): NoticeButton | null {
-    return (isRec(shown) && this.buttons.get(shown)) || null;
+  button(shown: ShownButton): NoticeButton | null {
+    return this.buttons.get(shown) ?? null;
   }
 }
 
@@ -308,8 +301,7 @@ class PageNotices implements IPageNotices {
   private readonly slowWarned = new Set<string>();
 
   constructor(mount: NoticeMount, private readonly route: BoardRoute, private readonly lifetime: ILifetime) {
-    const m: Rec = isRec(mount) ? mount : {};
-    this.onDismiss = typeof m['onDismiss'] === 'function' ? (m['onDismiss'] as NoticeMount['onDismiss']) : noop;
+    this.onDismiss = mount.onDismiss;
     this.current = computed(() => this.showing.value?.view ?? null);
     this.live = computed(() => this.liveState.value);
     // Every write lands before any observer runs: one that throws cannot leave this mount half ended.
@@ -325,8 +317,8 @@ class PageNotices implements IPageNotices {
   }
 
   show(input: PageNotice): boolean {
+    if (this.done) return false;
     const n = noticeOf(input);
-    if (this.done || !n) return false;
     const cur = this.showing.peek()?.notice;
     if (cur && keyOf(cur) !== keyOf(n)) {
       if (rankOfKind(n) < rankOfKind(cur)) { this.wait(n); return false; }
@@ -384,17 +376,17 @@ class PageNotices implements IPageNotices {
   }
 
   maybeShowReducedRes(o: PictureNoticeInfo): boolean {
-    if (this.done || !isRec(o) || this.dismissed('reducedRes') || this.reducedOffered || !(o.nativeLossy || o.transcoded)) {
+    if (this.done || this.dismissed('reducedRes') || this.reducedOffered || !(o.nativeLossy || o.transcoded)) {
       return false;
     }
     const base = reducedResNotice(factsOf(o.video) || {}, o.transcoded ? (factsOf(o.stream) || {}) : null, factsOf(o.display));
     this.reducedOffered = true;
-    this.show({ ...base, kind: 'reducedRes', dismiss: () => this.persist('reducedRes') });
+    this.show({ ...base, kind: 'reducedRes', key: 'reducedRes', dismiss: () => this.persist('reducedRes') });
     return true;
   }
 
-  maybeShowSlowPlayback(request: SlowNoticeRequest | string | null | undefined): boolean {
-    const o: Partial<SlowNoticeRequest> = typeof request === 'string' ? { variant: request } : isRec(request) ? request : {};
+  maybeShowSlowPlayback(request: SlowNoticeRequest | SlowVariant): boolean {
+    const o: SlowNoticeRequest = typeof request === 'string' ? { variant: request } : request;
     const variant = SLOW_VARIANTS.find((v) => v === o.variant);
     if (this.done || !variant || this.dismissed('slowPlayback')) return false;
     if (o.transcoded || o.streaming || this.context.transcoded || this.context.streaming) return false;
@@ -406,6 +398,7 @@ class PageNotices implements IPageNotices {
     this.show({
       ...n,
       kind: 'slowPlayback',
+      key: 'slowPlayback',
       action: value && n.action ? { ...n.action, run: () => this.sendAction('whenSlow', value) } : n.action ?? null,
       onClose: () => this.persist('slowPlayback'),
     });
@@ -413,12 +406,12 @@ class PageNotices implements IPageNotices {
   }
 
   showClipRefusal(o?: { readonly transcoded?: boolean } | null): boolean {
-    return this.show({ kind: 'clipRefusal', ...clipRefusalNotice(isRec(o) && !!o.transcoded) });
+    return this.show({ kind: 'clipRefusal', key: 'clipRefusal', ...clipRefusalNotice(!!o?.transcoded) });
   }
 
   setContext(c: Partial<PlaybackNoticeContext> | null): void {
     if (this.done) return;
-    this.context = { transcoded: isRec(c) && !!c.transcoded, streaming: isRec(c) && !!c.streaming };
+    this.context = { transcoded: !!c?.transcoded, streaming: !!c?.streaming };
     if (!this.context.transcoded && !this.context.streaming) return;
     this.waiting.removeWhere((p) => p.kind === 'slowPlayback');
     if (this.showing.peek()?.notice.kind === 'slowPlayback') this.close();
@@ -428,14 +421,15 @@ class PageNotices implements IPageNotices {
 
   kind(): string | null {
     const s = this.showing.peek();
-    return s ? s.notice.kind || '' : null;
+    return s ? s.notice.kind : null;
   }
 
-  pendingKinds(): string[] { return this.waiting.items.map((p) => p.kind || ''); }
+  pendingKinds(): string[] { return this.waiting.items.map((p) => p.kind); }
 
-  shouldSuppressToast(text: string, o: { readonly liveChipVisible?: boolean } = {}): boolean {
-    const s = this.showing.peek();
-    return shouldSuppressToast(text, { ...o, ...(s ? { noticeText: s.notice.text } : {}) });
+  shouldSuppressToast(toast: ToastSpec | string, o: ToastContext = {}): boolean {
+    const n = this.showing.peek()?.notice;
+    const open: OpenNoticeFacts = n ? { noticeKey: keyOf(n), noticeKind: n.kind, noticeText: n.text } : {};
+    return shouldSuppressToast(toast, { ...o, ...open });
   }
 
   getDismissals(): NoticeDismissals { return this.route.dismissals.copy(); }
@@ -460,7 +454,7 @@ class PageNotices implements IPageNotices {
   }
 
   private stale(n: PageNotice): boolean {
-    if (n.kind && this.dismissed(n.kind)) return true;
+    if (this.dismissed(n.kind)) return true;
     return n.kind === 'slowPlayback' && (this.context.transcoded || this.context.streaming);
   }
 
@@ -492,7 +486,7 @@ export class NoticeCenter implements INoticeCenter {
   }
 
   open(mount: NoticeMount): IPageNotices {
-    if (!this.disposed) this.store.add(isRec(mount) ? mount.dismissals : null);
+    if (!this.disposed) this.store.add(mount.dismissals);
     return new PageNotices(mount, { send: (command) => this.send(command), dismissals: this.store }, this.lifetime.child());
   }
 

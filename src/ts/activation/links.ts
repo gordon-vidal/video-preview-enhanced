@@ -3,7 +3,7 @@ import { isLocalVideo, type GotoTarget, type LinkUri } from '../framelink';
 import { VIDEO_EXT, playerViewType } from '../open-video';
 import type { UnifiedViewer } from '../viewer/ports';
 import type { Core } from './core';
-import { clipUri, fileKey, type ViewerRegistry } from './viewer-registry';
+import { fileKey, type ViewerRegistry } from './viewer-registry';
 
 const PENDING_GOTO_MS = 30e3; // a link's viewer normally opens within a second
 
@@ -59,7 +59,7 @@ export class Links {
       const goto = parsed.goto || parsed.mode ? { ...(parsed.goto || {}), ...(parsed.mode ? { mode: parsed.mode } : {}) } : null;
       const keys = targets.slice(0, this.deps.maxVideos()).map(fileKey);
       const open = viewers.list().find((v) => !v.disposed && v.session.clips.length === keys.length
-        && v.session.clips.every((c, i) => { const u = clipUri(c); return u && fileKey(u) === keys[i]; }));
+        && v.session.clips.every((c, i) => c.uri && fileKey(c.uri) === keys[i]));
       if (open) {
         open.panel.reveal?.();
         if (goto) open.goto(goto);
@@ -79,7 +79,7 @@ export class Links {
     const open = viewers.viewerOf(target);
     if (open) {
       open.panel.reveal?.();
-      const c = open.session.clips.find((x) => { const u = clipUri(x); return u && fileKey(u) === fileKey(target); });
+      const c = open.session.clips.find((x) => x.uri && fileKey(x.uri) === fileKey(target));
       if (g) open.goto(g, c ? c.id : undefined);
       return;
     }
