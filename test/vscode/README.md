@@ -53,6 +53,11 @@ step's `only` / `skip` (regex on the case's result names) leave out results that
 from the result list. Results are named `<scenario>/<case>/<result>`; the JSON goes to
 `out/scenarios-<time>.json`.
 
+A `FAIL` or `TIMEOUT` explains itself: under its line the runner prints (and saves as `diagnostic` in the JSON) the
+problems, the expected and actual values a check recorded with `ok.expect(actual, expected, what, { tol })`, the last
+page state with its pane size, the last Compare replies, and the recent log of that case without the state replies
+([diagnostics.js](diagnostics.js)). A later failure of the same case adds only its expected / actual values.
+
 An anchored scenario or case name selects everything under that name. An exact result path selects its step and
 result. Broader result regexes can enter additional steps to evaluate dynamically named results.
 `--sub <re>` matches full result names and intersects with `--grep`. A check can still run setup shared

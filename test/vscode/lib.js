@@ -13,7 +13,9 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const { AsyncLocalStorage } = require('node:async_hooks');
+const { isDeepStrictEqual } = require('node:util');
 const media = require('../media/make_cases_media');
+const { brief } = require('./diagnostics');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -61,10 +63,16 @@ const selected = (name) => selection.getStore()?.(name) ?? true;
 function recorder() {
   const out = [];
   const t = (name, extra) => {
-    if (!selected(name)) return () => true;
+    if (!selected(name)) return Object.assign(() => true, { expect: () => true });
     const r = { name, ok: true, problems: [], ...extra };
     out.push(r);
     const ok = (cond, msg) => { if (!cond) { r.ok = false; r.problems.push(msg); } return !!cond; };
+    // Records expected and actual for the failure dump (test/vscode/diagnostics.js); `tol` compares numbers within it.
+    ok.expect = (actual, expected, what, { tol } = {}) => {
+      const same = tol !== undefined ? Math.abs(actual - expected) <= tol : isDeepStrictEqual(actual, expected);
+      if (!same) (r.mismatches ||= []).push({ what, expected, actual });
+      return ok(same, `${what}: expected ${JSON.stringify(expected)}${tol !== undefined ? ` (±${tol})` : ''}, got ${JSON.stringify(actual)}`);
+    };
     ok.r = r;
     return ok;
   };
@@ -272,8 +280,6 @@ function pageError(vs, from, name) {
   const hit = vs.lines.slice(from).find((l) => (!tag || l.includes(tag)) && /webview: (error:|unhandled rejection)|WebGL2 is not available/.test(l));
   return hit ? hit.replace(/^.*?webview: /, '').slice(0, 300) : null;
 }
-
-const brief = (s) => { const o = {}; for (const k of ['message', 'hint', 'frame', 't', 'playing', 'firstShown', 'vmode', 'amode', 'toast', 'status', 'notice', 'eof', 'stageClass', 'video', 'canvas']) if (s && s[k] !== undefined && s[k] !== '') o[k] = s[k]; return o; };
 
 const ERR = /could not|failed|damaged|incomplete|not include|cannot|unsupported/i;
 /** The picture is on screen (engine's first frame, a frame player's canvas) or an error message is up. */

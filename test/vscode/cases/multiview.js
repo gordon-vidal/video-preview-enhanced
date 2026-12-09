@@ -466,13 +466,14 @@ module.exports = [{
     const from = vs.mark();
     vs.send({ compareFiles: NATIVE_CLIPS.map((c) => path.join(h.MEDIA, c)) });
     await R.run('native/tile-size', async (ok) => {
-      const state = await lib.waitProbe(() => lib.compareState(vs),
-        (s) => s?.tiles.length === 4 && s.tiles.every((t) => t.frame !== null && t.decision === 'native'),
-        'four native tiles showing pictures');
-      const { w, h } = state.stage;
-      const fit = Math.min(1080, h / 2, w / 2 * 9 / 16);
-      ok(state.tiles.every(({ size: [, height] }) => height > 0 && Math.abs(height - fit) < 2),
-        `frame sizes ${JSON.stringify(state.tiles.map((t) => t.size))} for stage ${w}x${h}`);
+      // ffmpeg can start before the page knows the cell size and restart at it, so a first picture may be at the old size: read the sizes once they settle, each against the stage of the same state.
+      const fitOf = ({ stage }) => Math.min(1080, stage.h / 2, stage.w / 2 * 9 / 16);
+      const settled = (s) => s?.tiles.length === 4 && s.tiles.every((t) => t.frame !== null && t.decision === 'native' && Math.abs(t.size[1] - fitOf(s)) < 2);
+      let state;
+      try { state = await lib.waitProbe(() => lib.compareState(vs), settled, 'four native tiles at the cell size'); }
+      catch (e) { if (!e.message.startsWith('TIMEOUT')) throw e; state = await lib.compareState(vs); }
+      if (!ok(state && state.tiles.length === 4, `compare state: ${JSON.stringify(state)}`)) return;
+      state.tiles.forEach((t, i) => ok.expect(t.size[1], fitOf(state), `tile ${TILE_KEYS[i]} frame height at stage ${state.stage.w}x${state.stage.h}`, { tol: 2 }));
     });
     out.push(...R.out);
     if (h.scenario && !['frame-server', 'play', 'lockstep', 'resize-and-budget', 'seek-through-resize'].some((n) => lib.selected(`native/${n}`))) {
@@ -664,6 +665,7 @@ module.exports = [{
       && eight[8].rect[1] === eight[6].rect[1], 'Add video belongs in the last slot of the 3x3 grid');
     ok(r.clock === '5' && r.offsets === '0f,3f,200ms,0f,0f,0f,-2f,0f', `clock and offsets move with their videos: clock=${r.clock} offsets=${r.offsets}`);
     from = vs.mark();
+    // The hook adds duplicates on purpose (debug-cmd.ts passes allowDuplicate); 8 and 10 stop at the 16-video cap.
     vs.send({ compareAdd: Array(10).fill(gpu) });
     await vs.waitLog(opened(16), { from, timeout: 45000, what: 'compare reopened with 16' });
     r = await until((x) => x.n === '16' && allShown(x) && x.synced === 'true', 60000);
@@ -724,8 +726,10 @@ module.exports = [{
       ok(r.grid === `${side}x${side}` && r.contexts === '5', `grid=${r.grid} contexts=${r.contexts}`);
       ok(nums(r.heights).length === n && nums(r.heights).every((v) => v === height), `native heights at ${r.stage}: ${r.heights}, want ${height}`);
       ok(list(r.transport).every((v) => v === 'stream'), `transport=${r.transport}`);
-      const ports = vs.lines.slice(from).map((l) => /tile [A-P]: native transport: ws \(127\.0\.0\.1:(\d+)/.exec(l)?.[1]).filter(Boolean);
-      ok(ports.length === n && new Set(ports).size === 1, `expected ${n} WebSockets on one port, got ${ports.join(',') || 'none'}`);
+      // The host logs each tile's connection (a clip line of the viewer, `[compare <title>] tile K: native transport: ws (...)`) when the socket opens, which can land after the page reports its stream.
+      const ports = () => vs.lines.slice(from).map((l) => /\[compare .*?\] tile [A-P]: native transport: ws \(127\.0\.0\.1:(\d+)/.exec(l)?.[1]).filter(Boolean);
+      await lib.waitProbe(async () => vs.mark(), () => ports().length >= n, `${n} native WebSocket connections logged`, 10000).catch(() => {});
+      ok(ports().length === n && new Set(ports()).size === 1, `expected ${n} WebSockets on one port, got ${ports().join(',') || 'none'}`);
       const mbps = nums(r.heights).reduce((sum, v, i) => sum + 1.5 * v * nums(r.widths)[i] * nums(r.fps)[i], 0) / 1e6;
 
       const offs = Array.from({ length: n }, (_, i) => ({ unit: i % 2 ? 'frames' : 'ms', v: i % 2 ? i % 7 : 25 * (i % 7) }));
