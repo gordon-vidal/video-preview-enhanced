@@ -108,14 +108,21 @@ describe('nodeMediaProcessHost (real processes)', () => {
 
   it('lowers priority of a live child without changing its behaviour', async () => {
     const proc = nodeMediaProcessHost.spawn(node("process.stdin.on('end', () => process.stdout.write('low')).resume();", { lowerPriority: true }));
-    const pid = proc.pid;
-    if (pid === undefined) throw new Error('no pid');
-    expect(os.getPriority(pid)).toBe(os.constants.priority.PRIORITY_BELOW_NORMAL);
-    // A below-normal Windows child starves for 15 s+ on a saturated CPU (parallel verify:fast); only the wait needs normal priority.
-    try { os.setPriority(pid, os.constants.priority.PRIORITY_NORMAL); } catch { /* POSIX cannot raise it back; nice does not starve */ }
-    const out = collect(proc.stdout);
-    proc.stdin?.end();
-    expect(await out).toBe('low');
+    const closed = new Promise<void>((resolve) => { proc.once('close', () => resolve()); });
+    try {
+      const pid = proc.pid;
+      if (pid === undefined) throw new Error('no pid');
+      expect(os.getPriority(pid)).toBe(os.constants.priority.PRIORITY_BELOW_NORMAL);
+      // A below-normal Windows child starves for 15 s+ on a saturated CPU (parallel verify:fast); only the wait needs normal priority.
+      try { os.setPriority(pid, os.constants.priority.PRIORITY_NORMAL); } catch { /* POSIX cannot raise it back; nice does not starve */ }
+      const out = collect(proc.stdout);
+      proc.stdin?.end();
+      expect(await out).toBe('low');
+    } finally {
+      proc.stdin?.end();
+      if (proc.exitCode === null && proc.signalCode === null) proc.kill();
+      await closed;
+    }
   });
 });
 
