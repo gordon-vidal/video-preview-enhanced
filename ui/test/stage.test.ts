@@ -17,10 +17,12 @@ async function mountStage(
   options: FakeOptions, surfaces: FakeSurfaces = fakeSurfaces(IDS), platform?: Pick<IPagePlatform, 'reportTileSize'>,
   jump?: Pick<ShortcutJumps, 'wheel' | 'wheelShift'>,
   stepSize?: StepSizeControls,
+  onTileInfo?: (index: number) => void,
 ) {
   const session = fakeSession(options);
   const screen = await render(StageHarness, {
     session, surfaces, ...(platform ? { platform } : {}), ...(jump ? { jump } : {}), ...(stepSize ? { stepSize } : {}),
+    ...(onTileInfo ? { onTileInfo } : {}),
   });
   const stage = screen.container.querySelector<HTMLElement>('[data-stage]')!;
   return { session, surfaces, screen, stage };
@@ -704,16 +706,44 @@ describe('Compare tile pill controls', () => {
     expect(frame('clip-1')).toBe('51');
   });
 
-  it('keeps the Spotlight and Remove buttons a compact 20 px with 12 px icons', async () => {
-    const { screen } = await mountStage({ tiles: 3, layout: 'grid' });
-    for (const name of ['Spotlight A', 'Remove A from compare']) {
-      const button = screen.getByRole('button', { name }).element();
+  it('keeps every tile action in the top-right bar, a compact 20 px with 12 px icons', async () => {
+    const { stage } = await mountStage({ tiles: 3, layout: 'grid' });
+    const labels = (id: string) => [...stage.querySelectorAll(`[data-tile="${id}"] [data-tile-actions] button`)]
+      .map((b) => b.getAttribute('aria-label'));
+    expect(labels('clip-0')).toEqual(['Mute A', 'Spotlight A', 'Remove A from compare']);
+    expect(labels('clip-1')).toEqual(['Make B primary', 'Sound from B', 'Spotlight B', 'Remove B from compare']);
+    for (const button of stage.querySelectorAll<HTMLElement>('[data-tile-actions] button')) {
       expect(button.getBoundingClientRect().height).toBe(20);
       expect(button.getBoundingClientRect().width).toBe(20);
       expect(button.querySelector('svg')?.getBoundingClientRect().width).toBe(12);
     }
-    const sound = screen.getByRole('button', { name: 'Mute A' }).element();
-    expect(sound.getBoundingClientRect().height).toBeLessThanOrEqual(16);
+    const pillActions = [...stage.querySelectorAll('[data-tile-pill] button')].filter((b) => !b.closest('[data-tile-offset]'));
+    expect(pillActions).toHaveLength(0);
+  });
+
+  it('puts only an info button on the left pill, which opens that tile\'s Media info', async () => {
+    const opened: number[] = [];
+    const { session, screen, stage } = await mountStage(
+      { tiles: 3, layout: 'grid' }, fakeSurfaces(IDS), undefined, undefined, undefined, (i) => { opened.push(i); },
+    );
+    const pillButtons = (id: string) => [...stage.querySelectorAll(`[data-tile-pill="${id}"] button`)]
+      .filter((b) => !b.closest('[data-tile-offset]')).map((b) => b.getAttribute('aria-label'));
+    expect(pillButtons('clip-0')).toEqual(['Media info for A']);
+    expect(pillButtons('clip-2')).toEqual(['Media info for C']);
+    const info = screen.getByRole('button', { name: 'Media info for C' });
+    info.element().dispatchEvent(new WheelEvent('wheel', { deltaY: 40, bubbles: true }));
+    await info.click();
+    expect(opened).toEqual([2]);
+    expect(session.commands).toEqual([]);
+  });
+
+  it('keeps Make primary, Sound and Remove in the mirrored Split Wipe pills, which have no action bar', async () => {
+    const { stage } = await mountStage({ tiles: 2, layout: 'split' }, fakeSurfaces(IDS), undefined, undefined, undefined, () => {});
+    const pillButtons = (id: string) => [...stage.querySelectorAll(`[data-tile-pill="${id}"] button`)]
+      .filter((b) => !b.closest('[data-tile-offset]')).map((b) => b.getAttribute('aria-label'));
+    expect(stage.querySelectorAll('[data-tile-actions]')).toHaveLength(0);
+    expect(pillButtons('clip-0')).toEqual(['Media info for A', 'Mute A', 'Remove A from compare']);
+    expect(pillButtons('clip-1')).toEqual(['Media info for B', 'Make B primary', 'Sound from B', 'Remove B from compare']);
   });
 });
 

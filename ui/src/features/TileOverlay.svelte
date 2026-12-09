@@ -1,5 +1,6 @@
 <script lang="ts">
   import ArrowUpLeft from '@lucide/svelte/icons/arrow-up-left';
+  import Info from '@lucide/svelte/icons/info';
   import Maximize2 from '@lucide/svelte/icons/maximize-2';
   import Minimize2 from '@lucide/svelte/icons/minimize-2';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
@@ -19,7 +20,7 @@
     /** Tiles on the stage: with more than two, Remove asks once before it removes. */
     count?: number;
     syncMode: boolean;
-    /** Split Wipe puts A's pill on the left and B's on the right, with no tile actions. */
+    /** Split Wipe puts A's pill on the left and B's on the right; with no action bar, the pills keep Make primary, Sound and Remove. */
     side?: 'L' | 'R' | null;
     /** The session's mute: the sound tile's button mutes and unmutes it. */
     muted?: boolean;
@@ -29,9 +30,11 @@
     index?: number;
     /** True when the pointer has been idle over the player; fades tile chrome away. */
     idle?: boolean;
+    /** Opens Media info on this tile's tab; without it the pill has no (i). */
+    onInfo?: (index: number) => void;
   }
 
-  let { session, tile, count = 2, syncMode, side = null, muted = false, frame = null, index = 0, idle = false }: Props = $props();
+  let { session, tile, count = 2, syncMode, side = null, muted = false, frame = null, index = 0, idle = false, onInfo }: Props = $props();
 
   const MINI = 'size-[17px] min-w-0 rounded-full p-0 [&_svg]:size-2.5';
   const PILL_BTN = [
@@ -45,6 +48,7 @@
   const right = $derived(side === 'R');
   const heard = $derived(tile.isSound && !muted);
   const soundLabel = $derived(!tile.isSound ? `Sound from ${k}` : muted ? `Unmute ${k}` : `Mute ${k}`);
+  const PRIMARY_TITLE = 'Make primary (move to slot A & control timeline)';
 
   function onRemove(): void {
     session.execute({ type: 'removeClip', clipId: tile.clipId });
@@ -76,6 +80,16 @@
       chromeOpacity,
     ]}
   >
+    {#if !tile.isClock}
+      <IconButton size="xs" label="Make {k} primary" title={PRIMARY_TITLE} data-tile-clock={tile.clipId}
+        class="rounded-full" onkeydown={keepActivation} onclick={onMakePrimary}>
+        <ArrowUpLeft size={12} />
+      </IconButton>
+    {/if}
+    <IconButton size="xs" label={soundLabel} pressed={heard} data-tile-sound={tile.clipId}
+      class={['rounded-full', !heard && 'opacity-60 hover:opacity-100']} onkeydown={keepActivation} onclick={onSound}>
+      {#if heard}<Volume2 size={12} />{:else}<VolumeX size={12} />{/if}
+    </IconButton>
     <IconButton size="xs" label={tile.isSpotlight ? `Back to grid ${k}` : `Spotlight ${k}`} pressed={tile.isSpotlight}
       class="rounded-full" onkeydown={keepActivation}
       onclick={() => session.execute({ type: 'toggleEnlarge', clipId: tile.clipId })}>
@@ -95,7 +109,8 @@
   data-tile-pill={tile.clipId}
   {@attach stopEvents(...POINTER_SHIELD)}
   class={[
-    'absolute top-1 z-tile-chrome flex max-w-[calc(100%-64px)] flex-col gap-1 transition-opacity duration-200',
+    'absolute top-1 z-tile-chrome flex flex-col gap-1 transition-opacity duration-200',
+    side !== null ? 'max-w-[calc(100%-64px)]' : tile.isClock ? 'max-w-[calc(100%-80px)]' : 'max-w-[calc(100%-100px)]',
     right ? 'right-1 items-end' : 'left-1 items-start',
     chromeOpacity,
   ]}
@@ -132,18 +147,23 @@
     {#if frame !== null}
       <span data-tile-frame aria-label="Frame {frame} of {k}" class="shrink-0 font-mono text-dim tabular-nums">{frame}</span>
     {/if}
-    {#if !tile.isClock}
-      <button type="button" aria-label="Make {k} primary" data-tile-clock={tile.clipId}
-        title="Make primary (move to slot A & control timeline)"
-        class={[PILL_BTN, 'opacity-60 hover:opacity-100']} onkeydown={keepActivation} onclick={onMakePrimary}>
-        <ArrowUpLeft size={10} />
+    {#if onInfo}
+      <button type="button" aria-label="Media info for {k}" data-tile-info={tile.clipId} title="Media info (I)"
+        class={[PILL_BTN, 'opacity-60 hover:opacity-100']} onkeydown={keepActivation} onclick={() => onInfo(index)}>
+        <Info size={10} />
       </button>
     {/if}
-    <button type="button" aria-label={soundLabel} aria-pressed={heard} data-tile-sound={tile.clipId} title={soundLabel}
-      class={[PILL_BTN, !heard && 'opacity-50 hover:opacity-100']} onkeydown={keepActivation} onclick={onSound}>
-      {#if heard}<Volume2 size={10} />{:else}<VolumeX size={10} />{/if}
-    </button>
     {#if side !== null}
+      {#if !tile.isClock}
+        <button type="button" aria-label="Make {k} primary" data-tile-clock={tile.clipId} title={PRIMARY_TITLE}
+          class={[PILL_BTN, 'opacity-60 hover:opacity-100']} onkeydown={keepActivation} onclick={onMakePrimary}>
+          <ArrowUpLeft size={10} />
+        </button>
+      {/if}
+      <button type="button" aria-label={soundLabel} aria-pressed={heard} data-tile-sound={tile.clipId} title={soundLabel}
+        class={[PILL_BTN, !heard && 'opacity-50 hover:opacity-100']} onkeydown={keepActivation} onclick={onSound}>
+        {#if heard}<Volume2 size={10} />{:else}<VolumeX size={10} />{/if}
+      </button>
       <button type="button" aria-label="Remove {k} from compare" title="Remove from compare (exit split)"
         class={[PILL_BTN, 'opacity-60 hover:opacity-100']} onkeydown={keepActivation} onclick={onRemove}>
         <X size={10} />

@@ -14,6 +14,7 @@ import { fakeSurfaces } from './fixtures/fakeSurfaces';
 import ChromeHarness from './fixtures/ChromeHarness.svelte';
 import InspectHarness from './fixtures/InspectHarness.svelte';
 import PlayerBarHarness from './fixtures/PlayerBarHarness.svelte';
+import ShellHarness from './fixtures/ShellHarness.svelte';
 
 const frames = (n = 2): Promise<void> =>
   new Promise((resolve) => {
@@ -52,6 +53,22 @@ describe('MediaInfoCard', () => {
     await expect.element(screen.getByRole('tab', { name: 'B' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.container.querySelector('[data-media-title]')?.textContent).toBe('b.mkv');
     expect(info.calls).toEqual([['select', 1]]);
+  });
+});
+
+describe('Compare tile info button', () => {
+  it('opens the sidebar on Media info at the tile\'s own tab', async () => {
+    const session = fakeSession({ tiles: 2, layout: 'grid' });
+    const mediaInfo = fakeMediaInfo({ tabs: ['A', 'B'] });
+    const screen = await render(ShellHarness, { session, surfaces: fakeSurfaces(['clip-0', 'clip-1']), mediaInfo });
+    expect(screen.getByRole('tabpanel', { name: 'Tools' }).query()).toBeNull();
+    await screen.getByRole('button', { name: 'Media info for B' }).click();
+    const tools = screen.getByRole('tabpanel', { name: 'Tools' });
+    await expect.element(tools.getByRole('button', { name: /Media info/ })).toHaveAttribute('aria-expanded', 'true');
+    await expect.element(tools.getByRole('tab', { name: 'B' })).toHaveAttribute('aria-selected', 'true');
+    await screen.getByRole('button', { name: 'Media info for A' }).click();
+    await expect.element(tools.getByRole('tab', { name: 'A' })).toHaveAttribute('aria-selected', 'true');
+    expect(mediaInfo.calls).toEqual([['select', 1], ['select', 0]]);
   });
 });
 

@@ -137,6 +137,13 @@
     if (!railOpen) toggleSidebar();
   }
 
+  function showTileInfo(index: number): void {
+    mediaInfo?.select(index);
+    lastTool = 'info';
+    openSection = { tab: 'tools', tool: 'info', seq: (openSection?.seq ?? 0) + 1 };
+    if (!railOpen) toggleSidebar();
+  }
+
   function openFolder(): void {
     lastTool = null;
     openSection = { tab: 'folder', seq: (openSection?.seq ?? 0) + 1 };
@@ -261,7 +268,8 @@
         onNeighbour={goNeighbour} {canNeighbour}
         {inspection} {mediaInfo} {sourceActions} {abActions} toolsOnly={!hasFolder} toolsOpen={toolsOpen} onToggle={toggleSidebar} bind:side={railSide} bind:dock={railDock} />
       <main aria-label="Video" class="relative min-h-0 min-w-0 flex-1">
-        <Stage {session} {surfaces} {platform} {actions} {jump} {stepSize} idle={stageIdle} onAddVideo={hasFolder ? openFolder : undefined} />
+        <Stage {session} {surfaces} {platform} {actions} {jump} {stepSize} idle={stageIdle} onAddVideo={hasFolder ? openFolder : undefined}
+          onTileInfo={mediaInfo ? showTileInfo : undefined} />
         <PlaybackOsd {session} />
         {#if inspection}
           <InspectionOverlays {inspection} {session} {surfaces} clearBottom={barFloating ? barHeight : 0} />
