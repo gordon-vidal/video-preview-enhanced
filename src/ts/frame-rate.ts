@@ -1,4 +1,4 @@
-/** The frame rate the host assumes when a probe reports none (the page's twin: media/session/frameRate.ts). */
+/** The frame rate the host assumes when a probe reports none (the page's twin: media/playback/frameRate.ts). */
 export const FALLBACK_FPS = 30;
 
 /** `fps` when it is a usable rate, else FALLBACK_FPS. */

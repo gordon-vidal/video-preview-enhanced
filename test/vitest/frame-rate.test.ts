@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FALLBACK_FPS, fpsOr } from '../../src/ts/frame-rate';
-import { FALLBACK_FPS as PAGE_FALLBACK_FPS } from '../../media/session/frameRate';
+import { FALLBACK_FPS as PAGE_FALLBACK_FPS } from '../../media/playback/frameRate';
 import { locateTools } from '../../src/ts/ffmpeg/locate';
 
 describe('host frame-rate', () => {
