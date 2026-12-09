@@ -5,25 +5,25 @@ files, never here. Product intent: [PRODUCT.md](PRODUCT.md). Test detail: [TESTI
 
 ## Verification pyramid
 
-Cheapest signal first; run a slower speed only for what the faster ones cannot see.
+Cheapest signal first; run a slower step only for what the faster ones cannot see.
 
-| Speed | Command | Proves | Rough cost |
+| Step | Command | Proves | Rough cost |
 |---|---|---|---|
-| 1. Static and structural | `npm run verify:fast` | Types, bundle freshness, dependency boundaries, dead code, syntax, hygiene (personal data, links, skill sync, policy) | seconds to a minute |
-| 2. Logic (layers 1-2) | `node test/run.js unit engine` | Pure logic, adapter contracts, WebAssembly decoders in Node (what CI runs) | seconds to a minute |
-| 2.5. Webview digital twin | `node test/run.js twin` | The production page in headless Chromium over the real extension host: boot, host wiring, layout, Svelte surfaces ([test/twin/](../test/twin/)) | about a minute |
-| 3. Slim real VS Code | `node test/run.js vscode --thin --serve --grep <re>` | What only the real editor shows: GPU decoding, WebGL, native ffmpeg, panels ([test/vscode/](../test/vscode/)) | minutes |
+| Static and structural | `npm run verify:fast` | Types, bundle freshness, dependency boundaries, dead code, syntax, hygiene (personal data, links, skill sync, policy) | seconds to a minute |
+| Layers 1-2: logic | `node test/run.js unit engine` | Pure logic, adapter contracts, WebAssembly decoders in Node (what CI runs) | seconds to a minute |
+| Layer 3: webview digital twin | `node test/run.js twin` | The production page in headless Chromium over the real extension host: boot, host wiring, layout, Svelte surfaces ([test/twin/](../test/twin/)) | about a minute |
+| Layer 4: slim real VS Code | `node test/run.js vscode --thin --serve --grep <re>` | What only the real editor shows: GPU decoding, WebGL, native ffmpeg, panels ([test/vscode/](../test/vscode/)) | minutes |
 
 Rules of thumb:
 
-- Prove page behaviour in the twin first; reach for layer 3 only for the real-editor boundary it covers.
+- Prove page behaviour in the twin first; reach for layer 4 only for the real-editor boundary it covers.
 - Locally, keep the loop thin: `npm run verify:fast`, `node test/run.js unit engine --changed`, and 1-3 targeted
-  layer-3 scenarios only when the change touches a real-VS-Code boundary, each named with a reason
+  layer-4 scenarios only when the change touches a real-VS-Code boundary, each named with a reason
   ([TESTING.md](TESTING.md) has the picking table).
 - CI on the pull request is the authoritative pre-merge gate: static checks, layers 1-2 on Linux and Windows, the
   twin and the `ui/` tests, the secret scan and the package dry run ([.github/workflows/ci.yml](../.github/workflows/ci.yml)).
 - UI states are first looked at in the Svelte workbench (`ui/src/workbench/`), see the `ui-mockup` skill.
-- Layer 4 (performance) is a release-time comparison, not a gate.
+- Layer 5 (performance) is a release-time comparison, not a gate.
 
 ## Autonomy classes
 
@@ -84,7 +84,7 @@ Then enable **Allow auto-merge** in the repository settings (General > Pull Requ
 
 A bug a human found is a hole in the pyramid. The fix is not done until the pyramid would have caught it:
 
-1. Reproduce it as a failing test at the lowest speed that can see it (unit, then twin, then layer 3).
+1. Reproduce it as a failing test at the lowest step that can see it (unit, then twin, then layer 4).
 2. Watch it fail for the right reason, then fix the root cause (and ask whether the bug is one of a class).
 3. Keep the test; the report names the root cause and the sensor added.
 

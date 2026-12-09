@@ -357,7 +357,7 @@
    */
 
   /**
-   * Layer-3 scenario compare_metrics parses the `metrics frameA=..` and `scan: ..` log lines.
+   * Layer-4 scenario compare_metrics parses the `metrics frameA=..` and `scan: ..` log lines.
    * @param {DebugMetricsDeps} deps
    */
   function createDebugMetrics(deps) {

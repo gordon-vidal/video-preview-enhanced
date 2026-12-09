@@ -175,7 +175,7 @@ Known gaps, each to be settled with the maintainer and then written down above:
 
 - **Spacing:** older rules still use near values (3, 5, 7, 9, 10, 14 px); they move onto the scale when touched.
 - **Corners besides the card and button tokens:** bar buttons 6 px, A–B and range boxes 2-3 px, the switch 9 px.
-- **A layer-3 check of the narrow-pane ladder:** the runner cannot set the window width yet, so nothing checks that
+- **A layer-4 check of the narrow-pane ladder:** the runner cannot set the window width yet, so nothing checks that
   Fullscreen stays inside the bar at 700 / 760 / 820 px.
 
 ## Adding or changing a surface

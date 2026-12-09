@@ -1,6 +1,6 @@
 # 0011: Strict-TS Media Engine Core, Bidirectional Frame Cache & Overlay Seam
 
-- **Status:** Signed off by maintainer (2026-12-07)
+- **Status:** Accepted (2026-12-07)
 - **Builds on:** [0005: Strict TypeScript, OOP Boundaries & Headless Session Layer](0005-typescript-oop-and-headless-session.md), [0007: The player owns playback state](0007-player-owned-playback.md), [0008: The engine talks to its host through EngineHost and ByteSource](0008-engine-host-and-byte-source.md)
 
 ## Decision

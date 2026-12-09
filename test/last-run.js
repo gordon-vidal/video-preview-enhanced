@@ -2,7 +2,7 @@
 'use strict';
 // Reads the newest test report instead of hand-rolled `node -e` JSON dumps.
 // Usage: node test/last-run.js [unit|engine|scenarios|<prefix>] [--failed] [--slow N] [--case <re>] [--history N] [--dir <folder>]
-// Default folders: test/out (layers 1-2, written by test/run.js) and test/vscode/out (layer 3).
+// Default folders: test/out (layers 1-2, written by test/run.js) and test/vscode/out (layer 4).
 
 const fs = require('fs');
 const path = require('path');

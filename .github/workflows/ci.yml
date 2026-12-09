@@ -1,7 +1,7 @@
 # The merge gate for pull requests to main, also run on every push to main and on demand (workflow_dispatch, any
 # branch). Independent jobs run in parallel: static checks, layers 1-2 of docs/TESTING.md on Linux and Windows, the
 # webview twin with the Svelte UI tests, a secret scan and a `vsce package` dry run. A newer push to the same non-main
-# ref cancels the run in progress. The real-VS-Code scenarios (test/vscode, layer 3) and performance runs (layer 4)
+# ref cancels the run in progress. The real-VS-Code scenarios (test/vscode, layer 4) and performance runs (layer 5)
 # need a GPU and a desktop session, which hosted runners don't provide reliably, so they run locally before a merge
 # or release. The job names are the required status checks of the main branch ruleset: rename them together.
 name: CI

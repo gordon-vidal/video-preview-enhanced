@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// Layer 4 (docs/TESTING.md): start-up, CPU, memory and frame rates, compared with the previous stored numbers.
+// Layer 5 (docs/TESTING.md): start-up, CPU, memory and frame rates, compared with the previous stored numbers.
 // Not a pass/fail gate: it prints each number with its change against the last run on this machine and flags
 // gross regressions (exit 1 only then). Run before a release or during performance work, on a quiet machine.
 //

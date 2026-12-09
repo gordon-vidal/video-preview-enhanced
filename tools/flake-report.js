@@ -1,7 +1,7 @@
 'use strict';
 // node tools/flake-report.js [--dir <out dir>]... [--min-runs N] [--json]
 // Flake detection over saved run reports: layers 1-2 (test/out/{unit,engine}-*.json, one entry per test file)
-// and layer 3 (test/vscode/out/scenarios-*.json, one entry per `scenario/case/result`). A test is flaky when
+// and layer 4 (test/vscode/out/scenarios-*.json, one entry per `scenario/case/result`). A test is flaky when
 // the same clean commit has both a pass and a fail; the report also gives fail rates and quarantine candidates.
 const fs = require('node:fs');
 const path = require('node:path');

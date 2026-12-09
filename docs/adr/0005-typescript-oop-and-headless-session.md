@@ -1,6 +1,6 @@
 # 0005: Strict TypeScript, OOP Boundaries & Headless Session Layer
 
-- **Status:** Signed off by maintainer (2026-11-29)
+- **Status:** Accepted (2026-11-29)
 - **Supersedes:** [0001: Pragmatic JS + scoped `checkJs` and testable seams](0001-js-checkjs-and-testable-seams.md) (plain-JS-only rule)
 - **Builds on:** [0004: Webview UI Framework, Overlay Engine & Phased Migration](0004-webview-ui-framework-and-build.md)
 
@@ -15,7 +15,7 @@
 
 ## Why
 
-- Makes UI/session logic directly unit-testable in Node in milliseconds through clean public contracts, eliminating fake-DOM drift and reducing Layer 3 reliance.
+- Makes UI/session logic directly unit-testable in Node in milliseconds through clean public contracts, eliminating fake-DOM drift and reducing Layer 4 reliance.
 - Eliminates recurring JS/LLM anti-patterns (mutable closure bags, stringly-typed messages, god-files, internal-coupled tests) before future UX redesigns and new features.
 - Keeps the player core compatible with alternative UIs (web desktop, touch/mobile) without prematurely building them.
 

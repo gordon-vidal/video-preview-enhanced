@@ -19,7 +19,7 @@ session. Prepare the bump on a branch / PR only.
 2. Only if the maintainer explicitly named the version to release: bump `version` in `package.json` and the two `version` fields in `package-lock.json`; move the
    CHANGELOG **Unreleased** entries under `## <version> (<date>)` (the Publish workflow fails on a new
    version without that section). Bump and CHANGELOG go in one commit.
-3. Tests: layers 1-3 (`run-tests` skill), and layer 4 against the last release's numbers
+3. Tests: layers 1-4 (`run-tests` skill), and layer 5 against the last release's numbers
    (`node test/run.js perf`). Re-check every number and claim in `README.md`
    and `docs/performance.md` against the run; correct the claim, not the measurement.
 4. Package: `npm ci && npm run package`. Expect no warnings and a size near 4.7 MB.

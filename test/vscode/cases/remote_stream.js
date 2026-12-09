@@ -273,7 +273,7 @@ module.exports = [{
       const from = await h.openClip(vs, file);
       await vs.waitLog(new RegExp(`\\[${h.esc(name)}\\] webview: first frame shown`), { from, timeout: 45000 });
       const dec = vs.lines.slice(from).find((l) => l.includes(`[${name}] decoder: `));
-      // Layer 3 (h.scenario): the decision and the seeks; the 150 s soak (lag, sound lead) is layer 4 (test/perf).
+      // Layer 4 (h.scenario): the decision and the seeks; the 150 s soak (lag, sound lead) is layer 5 (test/perf).
       const r = h.scenario ? { ok: true, problems: [] } : await longChecks(vs, h, name, h.quick ? 60 : 150);
       r.decision = dec && dec.replace(/^.*?decoder: /, '');
       if (!/^remote stream/.test(r.decision || '')) { r.ok = false; r.problems.push(`decision: ${r.decision || 'none logged'}`); }

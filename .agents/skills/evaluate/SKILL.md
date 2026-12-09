@@ -46,12 +46,12 @@ Run `land.js` from the root checkout. For UI work also read the twin's responsiv
 
 | Criterion | PASS only when you observed |
 |---|---|
-| User-facing behaviour | each spec line driven end to end in the twin or a layer-3 scenario, by name |
+| User-facing behaviour | each spec line driven end to end in the twin or a layer-4 scenario, by name |
 | Built artifact | `build --check` clean; the bundle the test loaded is the one built from this commit |
 | Real-browser tests | `twin` and `check-ledger` green; new controls have a `passing` ledger row naming a real twin test |
 | Responsive widths | the changed surface checked at the narrowest and widest panel widths the twin uses |
 | Edge cases | empty, error, very short / long media, rapid repeat input, dispose mid-interaction (`test/lib/teardown.js`) |
-| No regressions | `verify:fast`, layers 1-2 and the picked layer-3 scenarios green |
+| No regressions | `verify:fast`, layers 1-2 and the picked layer-4 scenarios green |
 | Holdouts untouched | no `holdout` lines from `land.js --check-only`, or each one justified and approved by the maintainer |
 | Docs | user-visible change has docs and an **Unreleased** line in `CHANGELOG.md` |
 

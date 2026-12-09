@@ -1,5 +1,5 @@
 'use strict';
-// Where the time of a layer-3 run goes (docs/TESTING.md): pure bookkeeping, no VS Code, so a Node test can check it.
+// Where the time of a layer-4 run goes (docs/TESTING.md): pure bookkeeping, no VS Code, so a Node test can check it.
 //
 // A scenario's wall time is split into launch (VS Code start to extension activated), reset (between cases:
 // close editors, settings, state, sleeps), exec (the case itself), shutdown (teardown), and retry (everything a

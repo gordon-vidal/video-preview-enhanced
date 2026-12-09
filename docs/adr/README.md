@@ -2,8 +2,19 @@
 
 Short, durable records of key product and architecture decisions.
 
-ADRs are the numbered files in this folder (`NNNN-<short-topic>.md`). Each file's **Status** line says whether
-it is a draft or signed off. When two records disagree, the higher number wins.
+ADRs are the numbered files in this folder (`NNNN-<short-topic>.md`). Each file's **Status** line says where it
+stands (vocabulary below). When two records disagree, the higher number wins.
+
+## Status vocabulary
+
+| Status | Meaning |
+|---|---|
+| `Proposed` | Drafted, not yet approved by the maintainer. |
+| `Accepted (YYYY-MM-DD)` | Approved by the maintainer on that date (a date-less `Accepted` predates dates). |
+| `Superseded by [ADR NNNN](NNNN-<topic>.md)` | Replaced; keep the file, add `(<scope>)` when only part of it was replaced. The newer record carries a `Supersedes:` line. |
+| `Deprecated` | No longer applies and nothing replaces it. |
+
+Progress notes, phase checklists and "done so far" lists do not belong in an ADR; track them outside it.
 
 ## When to write one
 
@@ -20,14 +31,14 @@ dependency bumps or hypothetical future flexibility.
 - **Use the template below verbatim**; no extra sections.
 - **No private leakage:** no private notes, personal data or internal codenames.
 - **Exact match to the maintainer:** capture what the maintainer actually decided, not an agent's extrapolation.
-- **Maintainer sign-off required:** agents may draft an ADR (`Status: Draft`), but **never** mark it signed off until the maintainer explicitly approves the wording.
+- **Maintainer sign-off required:** agents may draft an ADR (`Status: Proposed`), but **never** mark it `Accepted` until the maintainer explicitly approves the wording.
 
 ## Template (`NNNN-<short-topic>.md`)
 
 ```markdown
 # NNNN: <Short title>
 
-- **Status:** Draft | Signed off by maintainer (YYYY-MM-DD)
+- **Status:** Proposed | Accepted (YYYY-MM-DD) | Superseded by [ADR NNNN](NNNN-<topic>.md) | Deprecated
 
 ## Decision
 - <1–2 concise bullets stating what was decided>

@@ -19,7 +19,7 @@ LGPL) and an optional user-installed native ffmpeg. Works locally, in WSL and ov
 | `media/page/`, `media/session/`, `media/platform/`, `media/ui/` | Strict-TS page root (composition), session core, engine host seam, page-side UI helpers (bundled to `media/dist/`) |
 | `ui/` | Svelte 5 UI package and workbench in `ui/src/workbench/` ([ADR 0010](docs/adr/0010-svelte-ui-stack-and-verifiers.md)) |
 | `media/libav-vpe/` | Prebuilt WebAssembly decoder (do not hand-edit; rebuilt from `build/libav/`) |
-| `test/` | Layers 1-2 (`host/`, `engine/`, `sim/` ...), webview twin (`twin/`), real VS Code (`vscode/`), clips in `media/` (Git LFS) |
+| `test/` | Test layers 1 unit and 2 engine (`host/`, `unit/`, `engine/`, `sim/` ...), 3 twin (`twin/`), 4 vscode (`vscode/`), 5 perf (`perf/`), clips in `media/` (Git LFS) |
 | `docs/` | User docs, `PRODUCT.md`, `DESIGN.md`, `TESTING.md`, `RELEASING.md`, `REVIEW.md`, `adr/` |
 | `tools/` | Checks, builds, landing (`land.js`), Svelte mockup harness (`tools/mockup/`), hooks; `review.cmd` / `review.sh` are for humans only |
 | `policy/` | `autonomy.json`: which diffs land alone and which need a human ([docs/FACTORY.md](docs/FACTORY.md)) |
@@ -33,22 +33,22 @@ npm run where                                     # repo orientation: what lives
 npm run verify:fast                               # typecheck, bundle checks, dependency-cruiser, knip, syntax, hygiene, links
 node test/run.js unit engine --changed            # layers 1-2 for files changed against main (thin local loop)
 node test/run.js twin                             # page in headless Chromium over the real host
-node test/run.js vscode --thin --serve --grep <re>    # layer 3 on a hidden desktop, warm profile (Windows)
+node test/run.js vscode --thin --serve --grep <re>    # layer 4 on a hidden desktop, warm profile (Windows)
 ```
 
 Strategy, layers and scenario choice: [docs/TESTING.md](docs/TESTING.md) and the `run-tests` skill (bugs on a file: `reproduce-decode-bug`; new format: `add-format`). Verification
 pyramid, autonomy classes, landing (`node tools/land.js`) and the rule that a human-found bug becomes a failing test
 first: [docs/FACTORY.md](docs/FACTORY.md). Locally run the thin loop (`verify:fast`, `unit engine --changed`), plus 1-3
-targeted layer-3 scenarios only when touching a real-VS-Code boundary (about 5 minutes, 10 at most), each named with a
+targeted layer-4 scenarios only when touching a real-VS-Code boundary (about 5 minutes, 10 at most), each named with a
 reason. CI on the PR (layers 1-2, twin, `ui/` tests) is the authoritative pre-merge gate. Never run bare
-`node test/host/...`, layer 4 or two VS Code runs at once.
+`node test/host/...`, layer 5 or two VS Code runs at once.
 
 ## Rules
 
 - **Worktrees:** work in your own fresh worktree, branch `fix/<topic>` or `feat/<topic>` from `main`; never edit
   feature code in the root checkout or reuse another task's worktree. Clean up merged work with `node tools/gc-worktrees.js --apply`.
 - **No visible launches:** never open a visible VS Code or browser (`tools/hooks/block-visible-launch.js` provides a
-  best-effort guard in Claude Code); layer 3 runs only through `test/vscode/`. Hand changes to humans with a runnable `review.cmd` / `review.sh`
+  best-effort guard in Claude Code); layer 4 runs only through `test/vscode/`. Hand changes to humans with a runnable `review.cmd` / `review.sh`
   command for the exact branch (`--dirty`, scenario flags: [docs/REVIEW.md](docs/REVIEW.md)).
 - **Private stays private:** no personal data (e-mails, home paths, machine names, tokens), internal codenames or
   git-ignored `.private-context/` content in tracked files, commits, PRs or issues; tracked `docs/` stays evergreen.

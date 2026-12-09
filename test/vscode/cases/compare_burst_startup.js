@@ -1,5 +1,5 @@
 'use strict';
-// Layer-4 bench (test/perf/benches.js): how fast videos opened together become pictures in one compare. For 1, 2,
+// Layer-5 bench (test/perf/benches.js): how fast videos opened together become pictures in one compare. For 1, 2,
 // 5 and 8 videos, three runs each: `vscode.openWith` on all files at once (what an Explorer drag or Open With… on a
 // selection does), timed from the first player resolve to the first picture of every tile (debug log 'first pictures
 // shown'; one video: the player's first frame). Also `burstMs` (burst taken) and `openedMs` (compare page ready).

@@ -1,6 +1,6 @@
 'use strict';
 // CPU per process of one VS Code test instance (Windows, Win32_Process): every process whose command line names the
-// profile folder, and their descendants (extension host, ffmpeg). Used by layer-4 benches.
+// profile folder, and their descendants (extension host, ffmpeg). Used by layer-5 benches.
 const path = require('path');
 const { execFileSync } = require('child_process');
 

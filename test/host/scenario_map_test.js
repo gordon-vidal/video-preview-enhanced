@@ -1,5 +1,5 @@
 'use strict';
-// Layer 3 bookkeeping without VS Code: why --changed picks each scenario, a case file that fails to load, that every
+// Layer 4 bookkeeping without VS Code: why --changed picks each scenario, a case file that fails to load, that every
 // path the map and the scenarios name is a tracked file or folder, how layers 1-2 read a test's host sources, and the
 // timing / retry math (test/vscode/scenario_map.js, test/vscode/scenario_list.js, test/run.js, test/vscode/timing.js).
 const { finish } = require('../lib/finish');
@@ -131,7 +131,7 @@ assert.match(smokeLines[1], /^ {2}ui +smoke preset: bar$/);
 assert.match(smokeLines[2], /^ {2}seeking +smoke preset: decoders$/);
 
 const realSmoke = map.smokeScenarios();
-assert.ok(map.SMOKE.length >= 3 && map.SMOKE.length < real.length, 'smoke preset is a strict subset of layer 3');
+assert.ok(map.SMOKE.length >= 3 && map.SMOKE.length < real.length, 'smoke preset is a strict subset of layer 4');
 assert.strictEqual(realSmoke.names.size, map.SMOKE.length, 'no duplicate or unknown scenarios in SMOKE');
 for (const entry of map.SMOKE) {
   assert.ok(real.includes(entry.name), `SMOKE names unknown scenario ${entry.name}`);

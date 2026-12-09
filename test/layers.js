@@ -1,6 +1,6 @@
 'use strict';
 // Which test files make up layers 1 (unit) and 2 (engine); docs/TESTING.md has the strategy.
-// Layer 3 is test/vscode/scenarios.js, layer 4 test/perf/run.js.
+// Layer 3 is the twin (test/twin/run.js), layer 4 test/vscode/scenarios.js, layer 5 test/perf/run.js.
 //
 // An entry: { file, args?: [...], needs?: ['ffmpeg'], timeout?: ms, stall?: ms, sources?: [...] }.
 // timeout / stall come from the generated block below (node test/tune_timeouts.js); a file without history

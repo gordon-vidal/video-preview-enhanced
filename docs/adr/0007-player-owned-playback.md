@@ -1,6 +1,6 @@
 ﻿# 0007: The player owns playback state
 
-- **Status:** Signed off by maintainer (2026-11-29)
+- **Status:** Accepted (2026-11-29)
 - **Builds on:** [0005: Strict TypeScript, OOP Boundaries & Headless Session Layer](0005-typescript-oop-and-headless-session.md)
 
 ## Context
@@ -61,23 +61,7 @@ clock far ahead. The simulator previously skipped this decode work.
 - Jellyfin SyncPlay uses SkipToSync for large offsets. [SyncPlay reference](https://mhbxyz.github.io/OpenWatchParty/technical/jellyfin-syncplay-reference)
 - GStreamer reports lateness against its clock. [GStreamer QoS design](https://gstreamer.freedesktop.org/documentation/design/qos.html)
 
-## Consequences and phases
+## Consequences
 
 Decoder adapters own application and acknowledgements. The core owns timing, masking, and
 lifecycle. A joining tile can show its loading ring while the other tiles keep moving.
-
-- **P0** captures the dropped seek, charges followers for decode in simulation, and adds walk and
-  port-contract coverage for opening during playback.
-- **P1** introduces Want/Have and implements opening and acknowledgement in each port.
-- **P2** migrates the core and page to reconciliation, lifecycle, masking, and shared-clock preroll.
-- **P3** puts rate, loop, follow, and hidden on Want/Have for every tile.
-
-Status (2026-11-29): P0, P1, and P2 are done; P3 is largely done. `PlaybackCore` (`media/playback/player.ts`),
-`TilePlayback` (`media/playback/tile-playback.ts`), and `OperationQueue` (`media/playback/operation-queue.ts`)
-own per-tile lifecycle, gen-acked operations (seek, play/pause, rate, loop, follow, hidden), masking,
-shared-clock preroll/join, and bounded exits for every waiting state (`opening`, `prerolling`, `holding`,
-`joining`, `behind`, `failed`). All scheduling, join, and drift arithmetic uses branded `TimelineSec` via
-`predictTimeline` in `timeline.ts`. `DecoderPort` has no optional timing/sync methods (`FramePlayer` included).
-Lockstep still holds the group briefly (0.12–0.5 s) for a joined follower, never for a joining or behind one.
-Lateness is half a second, with no GOP term, because the core does not know the GOP. Remaining for P3:
-retire legacy fallback paths for partial test stubs and migrate the page root's (`media/page/`) opening-settings calls.

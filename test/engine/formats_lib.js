@@ -1,7 +1,7 @@
 'use strict';
 // "Every format in the test media" on the engine in Node (layer 2): each file opens, its first picture is
 // ffmpeg's first frame, a seek shows ffmpeg's frame there, and files with sound decode sound.
-// The VS Code side of opening (the host's decoder choice, messages) stays in layer 3 (scenario playback).
+// The VS Code side of opening (the host's decoder choice, messages) stays in layer 4 (scenario playback).
 const path = require('path');
 const { open, checks } = require('./harness');
 

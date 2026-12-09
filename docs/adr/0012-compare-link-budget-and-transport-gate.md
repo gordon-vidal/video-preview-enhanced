@@ -1,6 +1,6 @@
 # 0012: One link budget per remote host, a pull-side transport gate, and inspection apart from playback
 
-- **Status:** Signed off by maintainer (2026-12-07)
+- **Status:** Accepted (2026-12-07)
 - **Builds on:** [0002: Live transcode](0002-live-transcode.md), [0008: The engine talks to its host through EngineHost and ByteSource](0008-engine-host-and-byte-source.md), [0011: Strict-TS Media Engine Core, Bidirectional Frame Cache & Overlay Seam](0011-media-engine-core-and-frame-cache.md)
 
 ## Decision

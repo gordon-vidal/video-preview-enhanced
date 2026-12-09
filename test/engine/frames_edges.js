@@ -45,7 +45,7 @@ runJobs('engine frames: edges, end of file, A-B loop, rounded times', [
     await J.msRounded(P, 30);
   }],
   // Open-GOP H.264 (recovery points, one IDR): in VS Code the GPU decoder hands over to WebAssembly on a
-  // backward seek (layer 3, open-gop/h264); here the WebAssembly side lands on the frame.
+  // backward seek (layer 4, open-gop/h264); here the WebAssembly side lands on the frame.
   ['open-gop/s_h264_opengop.mkv', 's_h264_opengop.mkv', async (P) => {
     P.play();
     J.assert(await P.until(() => P.frame() >= 60, 'a picture past the seek target', 30000), 'did not play past frame 60');

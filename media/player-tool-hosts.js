@@ -121,7 +121,7 @@
         Promise.resolve(got).then((/** @type {any} */ r) => {
           if (isDisposed() || !r || !r.img || !(r.w > 0 && r.h > 0)) return;
           exact = { ...r, key };
-          if (cfg.debug && r.png) log(`exact frame ${r.w}x${r.h} for frame ${frame + 1}`); // test hook (layer 3)
+          if (cfg.debug && r.png) log(`exact frame ${r.w}x${r.h} for frame ${frame + 1}`); // test hook (layer 4)
           pixelHost.refresh();
           scheduleTick();
         }, () => {});

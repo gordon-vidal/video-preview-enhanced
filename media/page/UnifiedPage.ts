@@ -128,7 +128,7 @@ export class UnifiedPage implements UnifiedApp {
 
   constructor(parts: PageParts, private readonly undo: ReleaseStack) {
     const { env, win, doc, vscode, cfg, EngineApi, widgets, Session, clock, host, platform } = parts;
-    // Layer-3 scenarios wait for host log lines such as "webview: first frame shown".
+    // Layer-4 scenarios wait for host log lines such as "webview: first frame shown".
     const scope = this.scope = new PageScope(clock,
       env.log || ((...a: unknown[]) => host.post({ type: 'log', msg: a.map(String).join(' ') })));
     this.players = scope.players;
