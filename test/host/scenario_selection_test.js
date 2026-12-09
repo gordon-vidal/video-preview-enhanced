@@ -16,6 +16,18 @@ assert.doesNotMatch(selected, /compare_ui|compare_metrics/);
 assert.match(list('^remote-stream/remote_stream_size/size-to-picture$'), /remote-stream\s+remote_stream_size\s*$/);
 assert.match(list('^remote-stream/remote_stream_size/size.to.picture$'), /remote-stream\s+remote_stream_size\s*$/);
 
+const rows = (pattern) => list(pattern).trim().split('\n').map((line) => line.trim().replace(/\s+/, ' '));
+{ // Patterns that name cases or scenarios start only those (each launch costs a VS Code window).
+  assert.deepEqual(rows('^ui/(ui|ui_info|ctxmenu)$'), ['ui ui, ui_info, ctxmenu']);
+  assert.deepEqual(rows('^ui/(?:ui|ctxmenu)/'), ['ui ui, ctxmenu']);
+  assert.deepEqual(rows('^(inspect|wheel-step)/(keyconflicts|wheel_step)$'), ['inspect keyconflicts', 'wheel-step wheel_step']);
+  assert.deepEqual(rows('^ui/(ui_jumps|ui_info)'), ['ui ui_jumps, ui_jumps_settings, ui_info']);
+  assert.deepEqual(rows('^ui/ui$|^wheel-step/wheel_step$'), ['ui ui', 'wheel-step wheel_step']);
+  const unanchored = rows('wheel_step|keyconflicts|ctxmenu').map((row) => row.split(' ')[0]);
+  for (const name of ['inspect', 'ui', 'wheel-step']) assert.ok(unanchored.includes(name), name);
+  for (const name of ['compare', 'multiview', 'remote-stream', 'seeking', 'playback']) assert.ok(!unanchored.includes(name), name);
+}
+
 const sub = execFileSync(process.execPath, [runner, 'vscode', '--list', '--sub', '^compare/compare_link/'], {
   encoding: 'utf8',
 });
@@ -45,7 +57,11 @@ const scenarios = [{ name: 'demo', steps: [{ case: 'raw' }] }, { name: 'later', 
   assert.deepEqual(pick(/^(open-formats\/open_formats|native\/other)$/), ['open-formats:open_formats', 'native:other']);
   const [[exact]] = selectScenarios(many, /^(seeking\/seeking\/a|seeking\/seeking\/b)$/).map((s) => s.steps);
   assert.deepEqual(exact.expected, ['seeking/seeking/a', 'seeking/seeking/b']);
-  assert.equal(pick(/^(open|nat)ive/).length, 4, 'a pattern that is not a list of names still selects broadly');
+  assert.equal(pick(/^(open|nat)ive/).length, 1, 'only the scenario that can match is launched');
+  assert.equal(pick(/\w+e/).length, 4, 'a pattern with no literal text still selects broadly');
+  const sources = (scenario, step) => (step.case === 'other' ? 'extra-result' : null);
+  assert.deepEqual(selectScenarios(many, /extra-result/, null, null, sources).map((s) => s.name), many.map((s) => s.name));
+  assert.deepEqual(selectScenarios(many, /seeking/, null, null, () => 'x').map((s) => s.name), ['seeking']);
 }
 
 const [[broad]] = selectScenarios(scenarios, /requested/).map((s) => s.steps);

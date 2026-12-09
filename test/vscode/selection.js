@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { mightMatch, exactNames, isUnder } = require('./pattern');
 
 const QUARANTINE_FILE = path.join(__dirname, 'quarantine.json');
 
@@ -53,38 +54,21 @@ function committedQuarantine() {
   return committed;
 }
 
-function selectScenarios(list, grep, sub, failed) {
-  const includes = (name, target) => name === target || name.startsWith(target + '/');
-  const literal = (re) => re && /^\^([\w/-]+(?:\\\.[\w/-]+)*)(\$?)$/.exec(re.source.replace(/\\\//g, '/'));
-  // ^(a|b)$, ^(?:a|b) and ^a$|^b$ name several literal paths: split them so each one prunes like a single name.
-  const alternatives = (re) => {
-    const source = re.source;
-    const group = /^\^\((?:\?:)?([^()]+)\)(\$?)$/.exec(source);
-    const parts = group ? group[1].split('|').map((p) => `^${p}${group[2]}`)
-      : !source.includes('(') && source.includes('|') ? source.split('|') : null;
-    const res = parts && parts.map((p) => new RegExp(p));
-    return res && res.every(literal) ? res : null;
-  };
-  const mightMatch = (base, re) => {
-    if (!re) return true;
-    const alts = alternatives(re);
-    if (alts) return alts.some((alt) => mightMatch(base, alt));
-    const match = literal(re);
-    if (match) {
-      const target = match[1].replace(/\\\./g, '.');
-      return includes(target, base) || (!match[2] && base.startsWith(target));
-    }
-    const source = re.source.replace(/\\\//g, '/');
-    const stepPath = !source.includes('|') && /^\^([\w-]+\/[\w-]+)\/(?![?*+{])/.exec(source);
-    return !stepPath || base === stepPath[1];
-  };
+/**
+ * Narrows the scenario list to what --grep / --sub / a rerun can select, so a scenario that cannot match is never
+ * launched. `resultText(scenario, step)` returns the source that names a step's results (null when unknown):
+ * an unanchored pattern that appears in none of it cannot match them.
+ */
+function selectScenarios(list, grep, sub, failed, resultText) {
+  const includes = isUnder;
   return list.flatMap((scenario) => {
     const steps = scenario.steps.flatMap((step) => {
       const base = `${scenario.name}/${step.case}`;
       const targets = failed && failed.filter((name) => includes(base, name) || includes(name, base));
       if (targets && !targets.length) return [];
       const all = !grep || grep.test(scenario.name) || grep.test(base);
-      if ((!all && !mightMatch(base, grep)) || !mightMatch(base, sub)) return [];
+      const text = resultText ? resultText(scenario, step) : null;
+      if ((!all && !mightMatch(base, grep, text)) || !mightMatch(base, sub, text)) return [];
       const keep = step.only && new RegExp(step.only);
       const drop = step.skip && new RegExp(step.skip);
       const requested = (name) => (all || grep.test(name)) && (!sub || sub.test(name)) &&
@@ -92,14 +76,32 @@ function selectScenarios(list, grep, sub, failed) {
       const selected = (result) => (!keep || keep.test(result)) && (!drop || !drop.test(result)) &&
         requested(result ? `${base}/${result}` : base);
       if (scenario.thin && !selected('')) return [];
-      const exact = [grep, sub].flatMap((re) => (re && alternatives(re)) || [re]).map(literal).filter((match) => match?.[2])
-        .map((match) => match[1].replace(/\\\./g, '.'));
+      const exact = [...exactNames(grep), ...exactNames(sub)];
       const expected = [...new Set([...exact, ...(targets || [])])].filter((name) =>
         name.startsWith(base + '/') && requested(name));
       return [{ ...step, selected, expected }];
     });
     return steps.length ? [{ ...scenario, steps }] : [];
   });
+}
+
+const SHARED_SOURCES = ['lib.js', 'suite.js', 'thin-actions.js'];
+
+/**
+ * resultText for selectScenarios: the source that names a step's results, i.e. its case module (a thin step's
+ * file) plus the shared helpers; null when the step's file is unknown.
+ * @param {Record<string, string>} caseFiles case name -> module file
+ */
+function resultSources(caseFiles) {
+  const cache = new Map();
+  const read = (file) => {
+    if (!cache.has(file)) cache.set(file, fs.readFileSync(file, 'utf8'));
+    return cache.get(file);
+  };
+  return (scenario, step) => {
+    const file = scenario.thin ? path.join(__dirname, 'thin', `${scenario.name}.js`) : caseFiles[step.case];
+    return file ? [file, ...SHARED_SOURCES.map((name) => path.join(__dirname, name))].map(read).join('\n') : null;
+  };
 }
 
 function collectResults(base, results, selected, expected = [], quarantine = committedQuarantine()) {
@@ -126,4 +128,4 @@ function unstartedScenarios(selected, completed) {
   return selected.filter((s) => !ran.has(s.name)).map((s) => s.name);
 }
 
-module.exports = { loadQuarantine, quarantineEntry, expiredQuarantine, quarantineProblems, assertQuarantineCurrent, committedQuarantine, tagQuarantined, selectScenarios, collectResults, rerunTargets, unstartedScenarios };
+module.exports = { loadQuarantine, quarantineEntry, expiredQuarantine, quarantineProblems, assertQuarantineCurrent, committedQuarantine, tagQuarantined, selectScenarios, resultSources, collectResults, rerunTargets, unstartedScenarios };

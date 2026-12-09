@@ -25,7 +25,7 @@ const { spawnSync } = require('child_process');
 const H = require('./hidden');
 const lib = require('./lib');
 const T = require('./timing');
-const { selectScenarios, collectResults, committedQuarantine, rerunTargets, unstartedScenarios } = require('./selection');
+const { selectScenarios, resultSources, collectResults, committedQuarantine, rerunTargets, unstartedScenarios } = require('./selection');
 const { readHistory, rates, printReport } = require('../../tools/l3-flakes');
 const loadmon = require('../loadmon');
 const { BUDGETS, DEFAULT: DEFAULT_BUDGET } = require('./budgets');
@@ -47,10 +47,13 @@ const thinDefaults = {
   },
 };
 
+const caseFiles = {};
 function loadCases() {
   const dir = path.join(__dirname, 'cases');
   const all = {};
-  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.js')).sort()) for (const c of [].concat(require(path.join(dir, f)))) all[c.name] = c;
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.js')).sort()) {
+    for (const c of [].concat(require(path.join(dir, f)))) { all[c.name] = c; caseFiles[c.name] = path.join(dir, f); }
+  }
   return all;
 }
 
@@ -310,7 +313,7 @@ async function main() {
     if (!previous) throw new Error('No saved run for the selected layer-3 suite');
     failedNames = rerunTargets(previous);
   }
-  let todo = selectScenarios(list, grep, sub, failedNames);
+  let todo = selectScenarios(list, grep, sub, failedNames, resultSources(caseFiles));
   if ((grep || sub) && !todo.length) {
     console.error(`layer vscode: ${grep ? `--grep ${grep.source}` : ''}${grep && sub ? ' with ' : ''}${sub ? `--sub ${sub.source}` : ''} matches no scenario or case; refusing to report success for zero checks`);
     return 1;
