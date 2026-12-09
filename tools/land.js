@@ -1,18 +1,25 @@
 #!/usr/bin/env node
 'use strict';
-// Gated landing: classify the branch against policy/autonomy.json, rebase it in a temp worktree, run the premerge gate,
-// then fast-forward main and push. Never force-pushes, never touches package.json versions.
-// Usage: node tools/land.js <branch> [--dry-run] [--check-only] [--allow-human-gate] [--allow-holdout-edit <reason>] [--allow-branch-name]
+// Gated landing through a GitHub pull request: classify the branch against policy/autonomy.json, rebase it onto
+// origin/main in a temp worktree, run the local premerge gate, push the branch (never forced), open or reuse its PR
+// with a landing receipt as the body, and enable auto-merge (rebase) for tiers auto and autoVisual. humanGate PRs are
+// never auto-merged: a human reviews and merges them. CI on the PR runs the full matrix. Never touches package.json versions.
+// Usage: node tools/land.js <branch> [--dry-run] [--check-only] [--full] [--open-pr] [--evidence <text>]...
+//                                    [--allow-human-gate] [--allow-holdout-edit <reason>] [--allow-branch-name]
 //   --allow-branch-name    land a branch whose name is not <feat|fix|docs|refactor|perf|test|chore|ci>/<kebab-topic> (or main)
 //   --check-push-refs      read pre-push stdin lines and refuse any pushed branch that breaks the naming rule (used by .githooks/pre-push)
 //   --check-only           classify, run the holdout guard and print the required gates, nothing else (exit 0 = landable)
-//   --dry-run              everything except the merge and the push (temp worktree, premerge and visual gate still run)
-//   --allow-human-gate     the maintainer approved the human-gated paths (holdout files excepted)
+//   --dry-run              everything except the push and gh: prints the push, the PR title and body and the gh commands
+//   --full                 run the full local premerge (layers 1-2 and the twin) instead of the thin one (premerge --thin)
+//   --open-pr              a branch that needs maintainer approval still gets its PR, for review, without auto-merge (exit 3)
+//   --evidence <text>      layer-3 evidence for the PR body (scenario, reason, result); repeatable
+//   --allow-human-gate     the maintainer approved the human-gated paths (holdout files excepted); the PR still waits for a human merge
 //   --allow-holdout-edit   the maintainer approved a change to a holdout file (policy protectedTests); the reason is
 //                          required and goes into the landing receipt
-// Tier autoVisual adds the visual gate (visualGate()): the twin must exist and run, the parity ledger must check, and
+// Tier autoVisual adds the visual gate (visualGate()): the twin must exist, the parity ledger must check, and
 // premerge runs the real VS Code smoke.
-// Exit: 0 ok, 1 gate or premerge failed, 2 usage / preflight, 3 needs a human (policy).
+// Exit: 0 PR open (auto-merge on, or approved humanGate), 1 gate, premerge, push or gh failed, 2 usage / preflight
+// (including a remote branch that diverged), 3 needs a human (policy; with --open-pr the review PR is open).
 
 const fs = require('fs');
 const os = require('os');
@@ -252,10 +259,20 @@ function visualGate(tier) {
   };
 }
 
+/** @param {{full?: boolean}} [o] @returns {'thin'|'full'} */
+const premergeMode = (o = {}) => (o.full ? 'full' : 'thin');
+
+/** Arguments for tools/premerge.js after --root. @param {string} tier @param {{full?: boolean}} [o] @returns {string[]} */
+function premergeArgs(tier, o = {}) {
+  return [...(premergeMode(o) === 'thin' ? ['--thin'] : []), ...visualGate(tier).premergeArgs];
+}
+
 /** One line per required gate, for --check-only and --dry-run output. */
-function describeGates(tier) {
+function describeGates(tier, o = {}) {
   const g = visualGate(tier);
-  const lines = ['  require wt-ready, premerge (build, verify:fast, layers 1-2, twin when present)'];
+  const lines = [premergeMode(o) === 'thin'
+    ? '  require wt-ready, premerge --thin (build, verify:fast, layers 1-2 --changed); CI runs the full matrix on the PR'
+    : '  require wt-ready, premerge (build, verify:fast, layers 1-2, twin when present)'];
   if (g.requireTwin) lines.push('  require visual gate: test/twin/run.js present and run by premerge (fails closed when missing)');
   for (const s of g.steps) lines.push(`  require visual gate: ${s.label} (node ${s.args.join(' ')})`);
   if (g.premergeArgs.length) lines.push(`  require visual gate: premerge ${g.premergeArgs.join(' ')}`);
@@ -275,6 +292,127 @@ function refusals(cls, o, policy) {
   const other = cls.gates.filter((g) => !matchesAny(g.path, policy.protectedTests));
   if (other.length && !o.allowHumanGate) out.push('human-gated paths changed: rerun with --allow-human-gate once the maintainer approved');
   return out;
+}
+
+// ---- pull-request landing ------------------------------------------------------------------------------------------
+
+/**
+ * What happens to the PR. auto and autoVisual get GitHub auto-merge (rebase, main stays linear); humanGate never does.
+ * A refused branch stops (exit 3) unless --open-pr asks for a review PR, which still exits 3 because a human must act.
+ * @param {string} tier @param {{openPr?: boolean}} o @param {string[]} refused from refusals()
+ * @returns {{action: 'auto'|'review'|'refuse', exit: 0|3, summary: string}}
+ */
+function mergeDecision(tier, o, refused) {
+  if (refused.length && !o.openPr) return { action: 'refuse', exit: 3, summary: 'refused until the maintainer approves (--open-pr opens a review PR instead)' };
+  if (refused.length) return { action: 'review', exit: 3, summary: 'open a PR for maintainer review; not approved yet, no auto-merge' };
+  if (tierRank(tier) >= tierRank('humanGate')) return { action: 'review', exit: 0, summary: 'open a PR for a human to merge; approved, no auto-merge' };
+  return { action: 'auto', exit: 0, summary: 'open a PR and enable auto-merge (rebase) once the required checks pass' };
+}
+
+/**
+ * Which commit to push to origin/<branch> without ever forcing. The rebased result when the remote branch is absent or
+ * behind it; the unrebased tip when an earlier push of it is what blocks a fast-forward (GitHub rebases at merge time and
+ * PR CI tests the merge ref); refused when the remote holds commits that neither contains.
+ * @param {{branch: string, remoteSha: string, sha: string, tip: string, remoteInSha: boolean, remoteInTip: boolean, tipLinear: boolean}} s
+ * @returns {{action: 'create'|'update'|'update-tip'|'none'|'diverged', push: string, head: string, detail: string}}
+ */
+function pushPlan(s) {
+  const short = (x) => x.slice(0, 9);
+  if (!s.remoteSha) return { action: 'create', push: s.sha, head: s.sha, detail: `create origin/${s.branch} at ${short(s.sha)}` };
+  if (s.remoteSha === s.sha) return { action: 'none', push: '', head: s.sha, detail: `origin/${s.branch} is already at ${short(s.sha)}` };
+  if (s.remoteInSha) return { action: 'update', push: s.sha, head: s.sha, detail: `fast-forward origin/${s.branch} to ${short(s.sha)}` };
+  const why = `origin/${s.branch} (${short(s.remoteSha)}) is not an ancestor of the rebased result ${short(s.sha)}`;
+  if ((s.remoteSha === s.tip || s.remoteInTip) && !s.tipLinear) {
+    return { action: 'diverged', push: '', head: '', detail: `${why}, and the unrebased tip carries merge commits; push the rebased branch under a new name or delete origin/${s.branch} (git push origin --delete ${s.branch}), then rerun` };
+  }
+  if (s.remoteSha === s.tip) return { action: 'none', push: '', head: s.tip, detail: `origin/${s.branch} is already at the unrebased tip ${short(s.tip)}; tested as ${short(s.sha)}, GitHub rebases at merge` };
+  if (s.remoteInTip) return { action: 'update-tip', push: s.tip, head: s.tip, detail: `${why}: fast-forward it to the unrebased tip ${short(s.tip)} instead; tested as ${short(s.sha)}, GitHub rebases at merge` };
+  return { action: 'diverged', push: '', head: '', detail: `${why} nor of the branch tip ${short(s.tip)}: it holds commits that were not tested; fetch and integrate them into ${s.branch}, then rerun (land never force-pushes)` };
+}
+
+/** @param {string} branch @param {string[]} subjects commit subjects, oldest first @returns {string} */
+function prTitle(branch, subjects) {
+  if (subjects.length === 1) return subjects[0];
+  const m = /^([a-z]+)\/(.+)$/.exec(branch);
+  return m && BRANCH_PREFIXES.includes(m[1]) ? `${m[1]}: ${m[2].replace(/-/g, ' ')}` : branch;
+}
+
+/**
+ * The PR body: the landing receipt a reviewer (or the auto-merge audit) reads.
+ * @param {{branch: string, tip: string, sha: string, base: string, cls: {tier: string, gates: {path: string, detail: string}[], tamper: {path: string, detail: string}[], holdout: {path: string, detail: string}[]},
+ *   decision: {action: string, summary: string}, refused?: string[], holdoutReason?: string, premerge: {mode: string, steps: {label: string, ms: number}[], plan: string[]},
+ *   push: {detail: string}, evidence?: string[], notes?: string[]}} r
+ * @returns {string}
+ */
+function renderPrBody(r) {
+  const short = (x) => (x ? x.slice(0, 9) : '');
+  const list = (items, fmt) => items.map((i) => `- ${fmt(i)}`);
+  const secs = (ms) => `${(ms / 1000).toFixed(1)} s`;
+  const total = r.premerge.steps.reduce((n, s) => n + s.ms, 0);
+  const merge = { auto: 'auto-merge (rebase) once the required checks pass', review: 'a human reviews and merges (no auto-merge)' }[r.decision.action] || r.decision.action;
+  const lines = [
+    '## Landing receipt (tools/land.js)',
+    '',
+    '| | |',
+    '|---|---|',
+    `| Branch | \`${r.branch}\` @ \`${short(r.tip)}\` |`,
+    `| Tested as | \`${short(r.sha)}\`, rebased onto \`${r.base}\` |`,
+    `| Push | ${r.push.detail} |`,
+    `| Policy tier | \`${r.cls.tier}\` |`,
+    `| Merge | ${merge} |`,
+    `| Tamper guard | ${r.cls.tamper.length ? `**${r.cls.tamper.length} finding(s)**` : 'clean'} |`,
+    `| Holdout guard | ${r.cls.holdout.length ? `${r.cls.holdout.length} file(s), ${r.holdoutReason ? `approved: ${r.holdoutReason}` : '**not approved**'}` : 'no holdout files'} |`,
+    `| Local premerge | ${r.premerge.mode}: passed in ${secs(total)} |`,
+    '',
+  ];
+  if (r.refused && r.refused.length) lines.push('### Needs the maintainer', '', ...list(r.refused, (x) => x), '');
+  if (r.cls.gates.length) lines.push('### Human-gated changes', '', ...list(r.cls.gates, (g) => `\`${g.path}\`: ${g.detail}`), '');
+  if (r.cls.holdout.length) lines.push('### Holdout files', '', ...list(r.cls.holdout, (h) => `\`${h.path}\`: ${h.detail}`), '');
+  if (r.cls.tamper.length) lines.push('### Tamper guard', '', ...list(r.cls.tamper, (t) => `\`${t.path}\`: ${t.detail}`), '');
+  if (r.notes && r.notes.length) lines.push('### Post-rebase notes', '', ...list(r.notes, (x) => x), '');
+  lines.push('### Local gate', '', ...list(r.premerge.steps, (s) => `${s.label}: pass (${secs(s.ms)})`));
+  if (r.premerge.plan.length) lines.push('', `premerge ${r.premerge.mode} ran: ${r.premerge.plan.map((p) => `\`${p}\``).join(', ')}`);
+  lines.push('', '### Layer-3 evidence', '');
+  if (r.evidence && r.evidence.length) lines.push(...list(r.evidence, (e) => e));
+  else lines.push(r.cls.tier === 'autoVisual' ? '_none given beyond the local VS Code smoke_' : '_none given_');
+  return `${lines.join('\n')}\n`;
+}
+
+/** The gh commands that open (or reuse) the PR and set its merge mode, for --dry-run and as the plan openPullRequest follows. */
+function prCommands({ branch, title, decision }, bodyFile = '<body-file>') {
+  return {
+    find: ['gh', 'pr', 'list', '--head', branch, '--base', 'main', '--state', 'open', '--json', 'url', '--limit', '1'],
+    create: ['gh', 'pr', 'create', '--base', 'main', '--head', branch, '--title', title, '--body-file', bodyFile],
+    edit: (url) => ['gh', 'pr', 'edit', url, '--title', title, '--body-file', bodyFile],
+    merge: (url) => (decision.action === 'auto' ? ['gh', 'pr', 'merge', url, '--auto', '--rebase'] : ['gh', 'pr', 'merge', url, '--disable-auto']),
+  };
+}
+
+const showCmd = (argv) => argv.map((a) => (/^[\w./:@<>=-]+$/.test(a) ? a : JSON.stringify(a))).join(' ');
+
+/**
+ * Open the branch's PR, or update the open one, then enable auto-merge (decision auto) or make sure it is off (review).
+ * @param {{branch: string, title: string, decision: {action: string}}} p @param {string} bodyFile
+ * @param {(cmd: string, args: string[]) => {ok: boolean, out: string, err: string}} exec
+ * @returns {{url: string, reused: boolean, autoMerge: boolean}}
+ */
+function openPullRequest(p, bodyFile, exec) {
+  const cmds = prCommands(p, bodyFile);
+  const run = (argv, what) => {
+    const r = exec(argv[0], argv.slice(1));
+    if (!r.ok) throw new Error(`${what} failed: ${r.err || r.out}`);
+    return r.out;
+  };
+  let open;
+  try { open = JSON.parse(run(cmds.find, 'gh pr list') || '[]'); } catch (e) { throw new Error(`gh pr list: ${e.message}`); }
+  let url = (Array.isArray(open) && open[0] && open[0].url) || '';
+  const reused = Boolean(url);
+  if (reused) run(cmds.edit(url), `gh pr edit ${url}`);
+  else url = (run(cmds.create, 'gh pr create').match(/https:\/\/\S+/g) || []).pop() || '';
+  if (!url) throw new Error('gh pr create printed no PR URL');
+  if (p.decision.action === 'auto') run(cmds.merge(url), `enabling auto-merge on ${url} (is "Allow auto-merge" on in the repository settings?)`);
+  else if (reused) exec(cmds.merge(url)[0], cmds.merge(url).slice(1));
+  return { url, reused, autoMerge: p.decision.action === 'auto' };
 }
 
 // ---- git plumbing (only used by the CLI) ---------------------------------------------------------------------------
@@ -404,16 +542,48 @@ function syncBranchRef(root, branch, oldTip, sha, say) {
   }
 }
 
+/** Facts pushPlan needs about origin/<branch>, read after `git fetch origin`. */
+function remoteFacts(root, branch, sha, tip) {
+  const remote = git(root, 'rev-parse', '--verify', '--quiet', `refs/remotes/origin/${branch}^{commit}`);
+  const remoteSha = remote.ok ? remote.out : '';
+  const anc = (a, b) => git(root, 'merge-base', '--is-ancestor', a, b).ok;
+  const merges = git(root, 'rev-list', '--merges', '--count', `origin/main..${tip}`);
+  return { branch, remoteSha, sha, tip, remoteInSha: Boolean(remoteSha) && anc(remoteSha, sha), remoteInTip: Boolean(remoteSha) && anc(remoteSha, tip), tipLinear: merges.ok && merges.out === '0' };
+}
+
+/** What --dry-run prints instead of pushing and calling gh. */
+function dryRunReport({ branch, plan, title, body, decision }) {
+  const cmds = prCommands({ branch, title, decision });
+  const lines = [`DRY RUN OK: nothing pushed, no PR opened. ${plan.detail}`, 'would run:'];
+  if (plan.push) lines.push(`  ${showCmd(['git', 'push', 'origin', `${plan.push}:refs/heads/${branch}`])}`);
+  lines.push(`  ${showCmd(cmds.find)}`, `  ${showCmd(cmds.create)}    (or, when a PR is open: ${showCmd(cmds.edit('<pr-url>'))})`);
+  if (decision.action === 'auto') lines.push(`  ${showCmd(cmds.merge('<pr-url>'))}`);
+  else lines.push('  (no auto-merge: a human reviews and merges)');
+  lines.push(`PR title: ${title}`, 'PR body:', ...body.trimEnd().split('\n').map((l) => `  | ${l}`));
+  return lines;
+}
+
+const USAGE = 'usage: node tools/land.js <branch> [--dry-run] [--check-only] [--full] [--open-pr] [--evidence <text>]... [--allow-human-gate] [--allow-holdout-edit <reason>] [--allow-branch-name]';
+
 function parseArgs(argv) {
-  const o = { branch: '', dryRun: false, checkOnly: false, allowHumanGate: false, allowBranchName: false, holdoutReason: '' };
+  const o = { branch: '', dryRun: false, checkOnly: false, full: false, openPr: false, evidence: [], allowHumanGate: false, allowBranchName: false, holdoutReason: '' };
+  const value = (a, i) => (a.includes('=') ? a.slice(a.indexOf('=') + 1) : argv[i] || '').trim();
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--dry-run') o.dryRun = true;
     else if (a === '--allow-branch-name') o.allowBranchName = true;
     else if (a === '--check-only') o.checkOnly = true;
+    else if (a === '--full') o.full = true;
+    else if (a === '--thin') o.full = false;
+    else if (a === '--open-pr') o.openPr = true;
     else if (a === '--allow-human-gate') o.allowHumanGate = true;
+    else if (a === '--evidence' || a.startsWith('--evidence=')) {
+      const text = value(a, a.includes('=') ? i : ++i);
+      if (!text || text.startsWith('-')) throw new Error('--evidence needs a text (scenario, reason, result)');
+      o.evidence.push(text);
+    }
     else if (a === '--allow-holdout-edit' || a.startsWith('--allow-holdout-edit=')) {
-      const reason = (a.includes('=') ? a.slice(a.indexOf('=') + 1) : argv[++i] || '').trim();
+      const reason = value(a, a.includes('=') ? i : ++i);
       if (reason.length < MIN_REASON || reason.startsWith('-')) throw new Error(`--allow-holdout-edit needs a reason of at least ${MIN_REASON} characters`);
       o.holdoutReason = reason;
     }
@@ -421,7 +591,7 @@ function parseArgs(argv) {
     else if (!o.branch) o.branch = a;
     else throw new Error(`unexpected argument: ${a}`);
   }
-  if (!o.branch) throw new Error('usage: node tools/land.js <branch> [--dry-run] [--check-only] [--allow-human-gate] [--allow-holdout-edit <reason>]');
+  if (!o.branch) throw new Error(USAGE);
   return o;
 }
 
@@ -473,14 +643,21 @@ function main(argv) {
   for (const g of cls.gates) say(`  gate   ${g.path}: ${g.detail}`);
   for (const h of cls.holdout) say(`  holdout ${h.path}: ${h.detail}`);
   for (const t of cls.tamper) say(`  tamper ${t.path}: ${t.detail}`);
-  for (const line of describeGates(cls.tier)) say(line);
+  for (const line of describeGates(cls.tier, o)) say(line);
   const refused = refusals(cls, o, policy);
-  if (refused.length) {
+  const decision = mergeDecision(cls.tier, o, refused);
+  say(`  merge: ${decision.summary}`);
+  if (refused.length && (decision.action === 'refuse' || o.checkOnly)) {
     for (const r of refused) say(`REFUSED: ${r}`);
     return 3;
   }
+  for (const r of refused) say(`NEEDS A HUMAN: ${r}`);
   if (o.holdoutReason) say(`  holdout edit approved: ${o.holdoutReason}`);
   if (o.checkOnly) { say('CHECK OK'); return 0; }
+  if (!o.dryRun) {
+    const gh = spawnSync('gh', ['auth', 'status'], { cwd: root, encoding: 'utf8', windowsHide: true });
+    if (gh.status !== 0) { console.error(`land: the GitHub CLI is missing or not signed in (gh auth status): ${(gh.stderr || String(gh.error || '')).trim()}`); return 2; }
+  }
 
   let lock;
   try { lock = acquireLock(common.out, { pid: process.pid, branch: o.branch, at: new Date().toISOString() }); } catch (e) { console.error(`land: ${e.message}`); return 2; }
@@ -489,7 +666,9 @@ function main(argv) {
   let wtMade = false;
   let code = 1;
   let sha = '';
+  let plan = null;
   let pushed = false;
+  let pr = null;
   try {
     const add = git(root, 'worktree', 'add', '-b', tmpBranch, tmp, pinned);
     if (!add.ok) throw new Error(`worktree add failed: ${add.err}`);
@@ -497,33 +676,61 @@ function main(argv) {
     const rb = git(tmp, 'rebase', 'origin/main');
     if (!rb.ok) { git(tmp, 'rebase', '--abort'); throw new Error(`rebase onto origin/main failed (conflicts?): ${rb.err.split(/\r?\n/)[0]}`); }
     const drift = postRebaseDrift(tmp, policy, cls, o);
-    if (drift.length) throw new Error(`the rebased result differs from what was classified: ${drift.join('; ')}`);
+    if (drift.length && !refused.length) throw new Error(`the rebased result differs from what was classified: ${drift.join('; ')}`);
     const landingLog = git(tmp, 'log', '--format=%H%x09%P%x09%s', 'origin/main..HEAD');
     if (!landingLog.ok) throw new Error(`git log failed: ${landingLog.err}`);
-    const landing = historyViolations(parseCommitLog(landingLog.out));
+    const commits = parseCommitLog(landingLog.out);
+    const landing = historyViolations(commits);
     if (landing.length) throw new Error(`history is not clean linear: ${landing.join('; ')}`);
+    if (!commits.length) { code = 2; throw new Error(`${o.branch} has no commits that are not on origin/main`); }
+    sha = git(tmp, 'rev-parse', 'HEAD').out;
+    plan = pushPlan(remoteFacts(root, o.branch, sha, pinned));
+    if (plan.action === 'diverged') { code = 2; throw new Error(`cannot push without forcing: ${plan.detail}`); }
+    say(`  push: ${plan.detail}`);
     const vg = visualGate(cls.tier);
     if (vg.requireTwin && !fs.existsSync(path.join(tmp, 'test', 'twin', 'run.js'))) throw new Error('visual gate: test/twin/run.js is missing, so a visual change cannot be verified');
     const steps = [
       ['wt-ready', [path.join(ROOT, 'tools', 'wt-ready.js'), '--root', tmp]],
       ...vg.steps.map((s) => [`visual gate: ${s.label}`, [path.join(tmp, ...s.args[0].split('/')), ...s.args.slice(1)]]),
-      ['premerge', [path.join(ROOT, 'tools', 'premerge.js'), '--root', tmp, ...vg.premergeArgs]],
+      [`premerge ${premergeArgs(cls.tier, o).join(' ')}`.trim(), [path.join(ROOT, 'tools', 'premerge.js'), '--root', tmp, ...premergeArgs(cls.tier, o)]],
     ];
+    const ran = [];
     for (const [label, args] of steps) {
-      const r = spawnSync(process.execPath, args, { cwd: tmp, stdio: 'inherit', windowsHide: true });
+      const s0 = Date.now();
+      const r = spawnSync(process.execPath, args, { cwd: tmp, stdio: 'inherit', windowsHide: true, env: { ...process.env, VPE_BASE: 'origin/main' } });
       if (r.status !== 0) throw new Error(`${label} failed (exit ${r.status})`);
+      ran.push({ label, ms: Date.now() - s0 });
     }
-    sha = git(tmp, 'rev-parse', 'HEAD').out;
-    if (o.dryRun) { say(`DRY RUN OK: ${sha.slice(0, 9)} would be fast-forwarded into main`); code = 0; return code; }
-    git(root, 'fetch', 'origin');
-    if (git(root, 'rev-parse', 'origin/main').out !== git(tmp, 'merge-base', 'origin/main', 'HEAD').out) throw new Error('origin/main moved while testing; rerun land');
-    const ff = git(root, 'merge', '--ff-only', tmpBranch);
-    if (!ff.ok) throw new Error(`fast-forward failed: ${ff.err}`);
-    const push = git(root, 'push', 'origin', 'main');
-    if (!push.ok) throw new Error(`push failed (main is merged locally, not pushed): ${push.err}`);
-    pushed = true;
-    say(`LANDED ${sha.slice(0, 9)} on origin/main`);
-    code = 0;
+    const premergePlan = require('./premerge').buildPlan({ root: tmp, thin: premergeMode(o) === 'thin', withVscodeSmoke: vg.premergeArgs.includes('--with-vscode-smoke') }).map((p) => p.label);
+    const title = prTitle(o.branch, commits.map((c) => c.subject).reverse());
+    const body = renderPrBody({
+      branch: o.branch, tip: pinned, sha, base: `origin/main ${git(root, 'rev-parse', '--short=9', 'origin/main').out}`, cls, decision, refused,
+      holdoutReason: o.holdoutReason, premerge: { mode: premergeMode(o), steps: ran, plan: premergePlan }, push: plan, evidence: o.evidence, notes: drift,
+    });
+    if (o.dryRun) {
+      for (const line of dryRunReport({ branch: o.branch, plan, title, body, decision })) say(line);
+      code = decision.exit;
+      return code;
+    }
+    if (plan.push) {
+      const push = git(root, 'push', 'origin', `${plan.push}:refs/heads/${o.branch}`);
+      if (!push.ok) throw new Error(`push of ${o.branch} failed (main is untouched): ${push.err}`);
+      pushed = true;
+      say(`pushed ${plan.push.slice(0, 9)} to origin/${o.branch}`);
+    }
+    const bodyFile = path.join(os.tmpdir(), `vpe-land-pr-${Date.now()}.md`);
+    fs.writeFileSync(bodyFile, body);
+    try {
+      pr = openPullRequest({ branch: o.branch, title, decision }, bodyFile, (cmd, args) => {
+        const r = spawnSync(cmd, args, { cwd: root, encoding: 'utf8', windowsHide: true });
+        return { ok: r.status === 0, out: (r.stdout || '').trim(), err: (r.stderr || String(r.error || '')).trim() };
+      });
+    } finally {
+      fs.rmSync(bodyFile, { force: true });
+    }
+    say(`PR ${pr.reused ? 'UPDATED' : 'OPENED'} ${pr.url}`);
+    say(pr.autoMerge ? 'AUTO-MERGE ENABLED (rebase): GitHub merges once the required checks pass' : refused.length ? 'NEEDS A HUMAN: the PR waits for maintainer review and merge' : 'WAITING FOR A HUMAN MERGE (no auto-merge for humanGate)');
+    code = decision.exit;
   } catch (e) {
     console.error(`land: ${e.message}`);
   } finally {
@@ -532,13 +739,12 @@ function main(argv) {
       git(root, 'branch', '-D', tmpBranch);
     }
     fs.rmSync(lock, { recursive: true, force: true });
-    if (pushed) {
+    if (plan && plan.head === sha && sha !== pinned && (pushed || plan.action === 'none') && !o.dryRun) {
       try { syncBranchRef(root, o.branch, pinned, sha, say); } catch (e) { console.error(`land: could not update ${o.branch}: ${e.message}`); }
     }
-    if (pushed) spawnSync(process.execPath, [path.join(ROOT, 'tools', 'gc-worktrees.js'), '--apply'], { cwd: root, stdio: 'inherit', windowsHide: true });
     const logDir = path.join(root, PRIVATE_DIR);
     if (fs.existsSync(logDir)) {
-      const receipt = { at: new Date().toISOString(), branch: o.branch, tip: pinned, sha, tier: cls.tier, holdout: cls.holdout.map((h) => h.path), holdoutReason: o.holdoutReason || undefined, dryRun: o.dryRun, landed: pushed, ok: code === 0, ms: Date.now() - t0 };
+      const receipt = { at: new Date().toISOString(), branch: o.branch, tip: pinned, sha, tier: cls.tier, merge: decision.action, premerge: premergeMode(o), holdout: cls.holdout.map((h) => h.path), holdoutReason: o.holdoutReason || undefined, dryRun: o.dryRun, pushed, pr: pr ? pr.url : undefined, autoMerge: pr ? pr.autoMerge : undefined, ok: code === 0, code, ms: Date.now() - t0 };
       try { fs.appendFileSync(path.join(logDir, 'factory-log.jsonl'), `${JSON.stringify(receipt)}\n`); } catch { /* the receipt is best effort */ }
     }
   }
@@ -547,4 +753,4 @@ function main(argv) {
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { BRANCH_PREFIXES, checkBranchName, isValidBranchName, pushRefViolations, acquireLock, gatherDiff, postRebaseDrift, tierRank, ceilingLoosening, allowlistGrowth, classifyDiff, historyViolations, parseCommitLog, describeGates, globToRegExp, ledgerWeakening, parseNameStatus, parseNumstat, parseArgs, refusals, syncBranchRef, visualGate };
+module.exports = { BRANCH_PREFIXES, checkBranchName, isValidBranchName, pushRefViolations, acquireLock, gatherDiff, postRebaseDrift, tierRank, ceilingLoosening, allowlistGrowth, classifyDiff, historyViolations, parseCommitLog, describeGates, globToRegExp, ledgerWeakening, parseNameStatus, parseNumstat, parseArgs, refusals, syncBranchRef, visualGate, premergeMode, premergeArgs, mergeDecision, pushPlan, prTitle, renderPrBody, prCommands, openPullRequest, dryRunReport, remoteFacts };
