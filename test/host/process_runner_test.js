@@ -11,7 +11,6 @@ const CHILD = path.join(__dirname, '..', 'lib', 'process_child.js');
 const node = (mode, timeoutMs = 10000, signal) =>
   ({ command: process.execPath, args: [CHILD, mode], timeoutMs, signal });
 const request = (timeoutMs) => ({ command: 'x', args: [], timeoutMs });
-const tick = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 const LIMITS = { drainMs: 40, graceMs: 60, settleMs: 100, maxOutputBytes: 1000 };
 
 function fakeChild(pid) {
@@ -32,13 +31,17 @@ function posix(onSignal = () => {}) {
   return { signals, killer: new PosixTreeKiller((pid, signal) => { signals.push([pid, signal]); onSignal(signal); }) };
 }
 
-/** A Windows killer over a fake taskkill: `/F` succeeds and `onForce` plays the tree's end; without it, it fails. */
-function windows(onForce = () => {}) {
+/**
+ * A Windows killer over a fake taskkill: `/F` succeeds and `onForce` plays the tree's end; without it, it fails.
+ * `onGraceful` runs inside the graceful taskkill's spawn, before any timer can: the tree ending during the grace period.
+ */
+function windows(onForce = () => {}, onGraceful = () => {}) {
   const taskkills = [];
   const killer = new WindowsTreeKiller((command, args, options) => {
     taskkills.push(args);
     const p = new EventEmitter();
     const force = args.includes('/F');
+    if (!force) onGraceful();
     setImmediate(() => { if (force) onForce(); p.emit('exit', force ? 0 : 1); });
     return p;
   }, 'C:\\Windows');
@@ -119,20 +122,19 @@ const cases = {
 
   async 'Windows: a child that exits during the grace period is not force-killed by its old PID'() {
     const child = fakeChild(1234);
-    const { taskkills, killer } = windows();
-    const run = runFake(child, killer, 10);
-    await tick(30);
-    child.emit('exit', 1, null);
-    const r = await run;
+    // Exits from the graceful taskkill's own spawn: no timer can have run first, however loaded the machine is.
+    const { taskkills, killer } = windows(() => {}, () => queueMicrotask(() => child.emit('exit', 1, null)));
+    const r = await runFake(child, killer, 10);
     assert.deepStrictEqual(taskkills, [['/T', '/PID', '1234']]);
     assert.strictEqual(r.kind, 'timedOut');
   },
 
   async 'Windows: a timeout after exit, while a helper holds the pipe, kills nothing'() {
     const child = fakeChild(1234);
-    child.exits();
     const { taskkills, killer } = windows();
-    const r = await runFake(child, killer, 20, { ...LIMITS, drainMs: 5000 });
+    const run = runFake(child, killer, 20, { ...LIMITS, drainMs: 5000 });
+    child.emit('exit', 0, null);
+    const r = await run;
     assert.deepStrictEqual(taskkills, [], 'after exit the PID may already belong to another process');
     assert.deepStrictEqual(child.kills, []);
     assert.deepStrictEqual([r.kind, r.code], ['exited', 0]);
@@ -140,9 +142,10 @@ const cases = {
 
   async 'POSIX: a timeout after exit, while a helper holds the pipe, ends the still-reserved group'() {
     const child = fakeChild(42);
-    child.exits();
     const { signals, killer } = posix();
-    const r = await runFake(child, killer, 20, { ...LIMITS, drainMs: 5000 });
+    const run = runFake(child, killer, 20, { ...LIMITS, drainMs: 5000 });
+    child.emit('exit', 0, null);
+    const r = await run;
     assert.deepStrictEqual(signals, [[-42, 'SIGTERM'], [-42, 'SIGKILL']]);
     assert.deepStrictEqual([r.kind, r.code], ['exited', 0]);
   },
@@ -216,7 +219,7 @@ const cases = {
       options: { stdio: 'ignore', windowsHide: true },
     }]);
     assert.deepStrictEqual(victim.kills, [], 'taskkill runs while the parent still links the tree');
-    // Not tick(): on a busy machine its 0 ms timer can fire before the fake taskkill's setImmediate exit.
+    // Wait for the fake taskkill's exit itself: a 0 ms timer can overtake its setImmediate on a busy machine.
     await new Promise((resolve) => taskkill.once('exit', resolve));
     assert.deepStrictEqual(victim.kills, ['SIGKILL']);
     assert.ok(treeKillerFor('win32', () => fakeChild(1), {}) instanceof WindowsTreeKiller);
