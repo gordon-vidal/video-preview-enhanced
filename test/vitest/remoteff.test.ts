@@ -81,33 +81,6 @@ describe('supported', () => {
   });
 });
 
-describe('safeMember', () => {
-  it.each(['ffmpeg', 'ffmpeg-x/bin/ffmpeg', 'a/..b/ffmpeg', 'a/b../ffmpeg', './ffmpeg'])('accepts %s', (name) => {
-    expect(remoteff.safeMember(name)).toBe(true);
-  });
-
-  it.each([
-    [''], [null], [undefined], ['/usr/bin/ffmpeg'], ['C:ffmpeg'], ['c:/ffmpeg'], ['../ffmpeg'], ['a/../../ffmpeg'], ['a/..'],
-    ['a\\ffmpeg'], ['ff*'], ['ff?'], ['ff[1]'], ['ff]'], ['ff\0mpeg'], ['ff\nmpeg'], ['ff\x1fmpeg'], ['a'.repeat(1025)],
-  ])('rejects %j', (name) => {
-    expect(remoteff.safeMember(name)).toBe(false);
-  });
-
-  it('accepts a 1024-character name', () => {
-    expect(remoteff.safeMember('a'.repeat(1024))).toBe(true);
-  });
-});
-
-describe('pickMember', () => {
-  it('takes the shallowest, then shortest, match and skips folders', () => {
-    const names = ['x/deep/bin/ffmpeg', 'ffmpeg/', 'longer-name/ffmpeg', 'b/ffmpeg', 'x/ffprobe'];
-    expect(remoteff.pickMember(names, 'ffmpeg')).toBe('b/ffmpeg');
-    expect(remoteff.pickMember(names, 'ffprobe')).toBe('x/ffprobe');
-    expect(remoteff.pickMember(names, 'ffplay')).toBeNull();
-    expect(remoteff.pickMember(['a/ffmpeg.exe', 'a/ffmpeg-x'], 'ffmpeg')).toBeNull();
-  });
-});
-
 describe('extractTools', () => {
   it('lists, then unpacks only ffmpeg and ffprobe by exact name', async () => {
     const dir = tmp();

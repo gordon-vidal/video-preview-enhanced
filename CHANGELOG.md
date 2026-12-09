@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Safer ffmpeg archives, no leftover folders:** every ffmpeg archive (a download or one you pick) is now checked before it is unpacked: an archive with a path that leaves its folder, a hard link, or a file placed through a link is refused, and nothing is written. Picking another `.zip` / `.7z` removes the copy unpacked from the previous one, and an A–B export removes `.vpe-clip-*` staging folders a crashed export left in the export folder more than a day ago.
 - **A looping clip keeps its GPU decoding:** with native ffmpeg, if the ffmpeg prepared for the loop's restart was ended by the system (for example killed by a signal), the restart now starts a fresh one instead of picking up the dead process, which made the player give up on GPU decoding and switch the whole tab to software.
 - **No false "Slower than real time" notice past the last picture:** when the sound runs longer than the picture (such as `audio_longer.mp4`), seeking or playing past the last picture no longer counts the held final picture as late decoding, so the notice and the slow-decoding state stay away while decoding keeps up.
 

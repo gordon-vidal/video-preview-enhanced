@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import type { ToolPair } from './ffmpeg-places';
 import type { RunTool } from './setup';
 import { run } from './ffmpeg';
+import { extractArchive } from './ffmpeg/archive';
 
 /** A picked ffmpeg that runs; `unpackedTo` is the folder an archive was unpacked into. */
 export interface LocalTools extends ToolPair {
@@ -20,6 +21,8 @@ export interface ResolveLocalOptions {
 const EXE = process.platform === 'win32' ? '.exe' : '';
 export const ARCHIVE_RE = /\.(zip|7z|tar\.xz|txz|tar\.gz|tgz|tar)$/i;
 const MAX_DEPTH = 4;
+const UNPACK_DIR = 'ffmpeg-local';
+const UNPACKED_RE = /^[0-9a-f]{8}-[0-9a-z]+$/;
 
 const firstLine = (text: string | undefined): string => (text || '').split(/\r?\n/)[0] || '';
 
@@ -45,16 +48,32 @@ export function findIn(dir: string): ToolPair | null {
 
 export async function unpack(archive: string, storageDir: string, runFn: RunTool = run): Promise<string> {
   const id = `${crypto.createHash('sha1').update(path.resolve(archive)).digest('hex').slice(0, 8)}-${Date.now().toString(36)}`;
-  const dir = path.join(storageDir, 'ffmpeg-local', id);
+  const dir = path.join(storageDir, UNPACK_DIR, id);
   await fs.promises.mkdir(dir, { recursive: true });
-  // bsdtar (Windows 10+, macOS) reads zip and 7z; GNU tar (Linux) reads the tar family.
-  const tar = process.platform === 'win32' ? path.join(process.env['SystemRoot'] || 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
-  const r = await runFn(tar, ['-xf', archive, '-C', dir], 10 * 60 * 1000);
-  if (r.code !== 0) {
+  try {
+    await extractArchive(archive, dir, { run: runFn });
+  } catch (e) {
     await fs.promises.rm(dir, { recursive: true, force: true }).catch(() => {});
-    throw new Error(`could not unpack ${path.basename(archive)}: ${(r.stderr || '').trim() || `exit ${r.code}`}${/\.7z$/i.test(archive) ? ' (unpack it yourself and choose the folder)' : ''}`);
+    throw new Error(`${e instanceof Error ? e.message : String(e)}${/\.7z$/i.test(archive) ? ' (unpack it yourself and choose the folder)' : ''}`);
   }
   return dir;
+}
+
+const unpackedAt = (name: string): number => (UNPACKED_RE.test(name) ? parseInt(name.slice(name.indexOf('-') + 1), 36) : NaN);
+
+/** Removes archives unpacked before `keep`, never a newer one; a folder an ffmpeg still runs from on Windows stays until the next pick. */
+export async function pruneUnpacked(storageDir: string, keep: string): Promise<string[]> {
+  const root = path.join(storageDir, UNPACK_DIR);
+  const keepAt = unpackedAt(path.basename(keep));
+  let entries: fs.Dirent[];
+  try { entries = await fs.promises.readdir(root, { withFileTypes: true }); } catch { return []; }
+  const removed: string[] = [];
+  for (const e of entries) {
+    const p = path.join(root, e.name);
+    if (!e.isDirectory() || !(unpackedAt(e.name) < keepAt)) continue;
+    if (await fs.promises.rm(p, { recursive: true, force: true }).then(() => true, () => false)) removed.push(p);
+  }
+  return removed;
 }
 
 export async function resolveLocal(picked: string, opts: ResolveLocalOptions = {}): Promise<LocalTools> {
@@ -94,5 +113,6 @@ export async function resolveLocal(picked: string, opts: ResolveLocalOptions = {
     await drop();
     throw new Error(`${found.ffprobe} does not run as ffprobe`);
   }
+  if (unpackedTo && opts.storageDir) await pruneUnpacked(opts.storageDir, unpackedTo);
   return { ...found, version: line, unpackedTo };
 }

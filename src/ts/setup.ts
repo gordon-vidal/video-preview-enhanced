@@ -4,7 +4,7 @@ import * as http from 'node:http';
 import type { Agent, IncomingMessage } from 'node:http';
 import * as https from 'node:https';
 import * as path from 'node:path';
-import { run } from './ffmpeg';
+import { extractArchive } from './ffmpeg/archive';
 
 /** What `ffmpeg.run` returns: `code` is null when the child was killed by its timeout. */
 export interface ToolResult {
@@ -374,10 +374,7 @@ async function unpackInto(build: InstallableBuild, dir: string, root: string, id
       await fs.promises.unlink(archive).catch(() => {});
       continue;
     }
-    // Windows: use the system bsdtar; Git's GNU tar (often on PATH) reads "C:" as a remote host and can't unpack zips.
-    const tar = process.platform === 'win32' ? path.join(process.env['SystemRoot'] || 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
-    const r = await run(tar, ['-xf', archive, '-C', dir], 10 * 60 * 1000);
-    if (r.code !== 0) throw new Error(`could not unpack ${f.name}: ${(r.stderr ?? '').trim()}`);
+    await extractArchive(archive, dir, { signal });
     await fs.promises.unlink(archive).catch(() => {});
   }
   const ffmpeg = extract ? found.ffmpeg : findBinary(dir, 'ffmpeg');

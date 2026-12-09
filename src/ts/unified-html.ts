@@ -1,6 +1,5 @@
-import * as fs from 'node:fs';
-import * as path from 'node:path';
 import { assetTags, earlyFetchScript, frameSourcesOf, jsonForScript } from './page-assets';
+import * as pageManifest from '../../media/page-manifest.json';
 
 interface PageManifest {
   readonly css: readonly string[];
@@ -9,13 +8,8 @@ interface PageManifest {
   readonly entry: string;
 }
 
-// Read at run time, not bundled: __dirname is dist/ (the bundle), src/ (the per-module copy) or src/ts/ (Vitest).
-function manifestPath(): string {
-  const near = path.join(__dirname, '..', 'media', 'page-manifest.json');
-  return fs.existsSync(near) ? near : path.join(__dirname, '..', '..', 'media', 'page-manifest.json');
-}
-
-const MANIFEST = JSON.parse(fs.readFileSync(manifestPath(), 'utf8')) as PageManifest;
+// Bundled by esbuild into dist/extension.js and src/unified-html.js: nothing is read from disk at activation.
+const MANIFEST: PageManifest = pageManifest;
 
 export const UNIFIED_CSS: readonly string[] = MANIFEST.css;
 // Load order matters (media/page-manifest.json): each script reads globals the ones before it define.
