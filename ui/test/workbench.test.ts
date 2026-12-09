@@ -6,7 +6,11 @@ import Workbench from '../src/workbench/Workbench.svelte';
 
 
 describe('Workbench', () => {
-  afterEach(() => document.body.querySelectorAll('[data-vpe-message-stack="fallback"]').forEach((n) => n.remove()));
+  afterEach(() => {
+    document.body.querySelectorAll('[data-vpe-message-stack="fallback"]').forEach((n) => n.remove());
+    delete document.body.dataset['initialScenario'];
+    delete document.body.dataset['initialTheme'];
+  });
 
   it('mounts the real player and walks every scenario, theme and width', async () => {
     const screen = await render(Workbench);
@@ -58,6 +62,22 @@ describe('Workbench', () => {
     await expect.poll(() => stage().dataset['stage']).toBe('single');
     expect(stage().querySelectorAll('[data-tile]')).toHaveLength(1);
     screen.unmount();
+  });
+
+  it('opens the scenario and theme named by the body data attributes, else the defaults', async () => {
+    document.body.dataset['initialScenario'] = 'spotlight';
+    document.body.dataset['initialTheme'] = 'vscode-light';
+    const named = await render(Workbench);
+    await expect.element(page.getByRole('separator', { name: 'Spotlight size' })).toBeVisible();
+    expect(named.container.querySelector('[data-vpe-overlay-root]')?.closest('.vpe-theme-vscode-light')).not.toBeNull();
+    named.unmount();
+
+    document.body.dataset['initialScenario'] = 'no-such-scenario';
+    document.body.dataset['initialTheme'] = 'no-such-theme';
+    const fallback = await render(Workbench);
+    await expect.poll(() => fallback.container.querySelector('[data-stage]')?.getAttribute('data-stage')).toBe('single');
+    expect(fallback.container.querySelector('[data-vpe-overlay-root]')?.closest('.vpe-theme-vscode-dark')).not.toBeNull();
+    fallback.unmount();
   });
 
   it('keeps workbench-only utilities out of the library stylesheet', () => {

@@ -60,7 +60,11 @@
     secondary: [{ id: 'retry', label: 'Retry' }],
   };
 
-  let theme = $state<Theme>('vscode-dark');
+  const bodyData = (key: string): string | undefined => (typeof document !== 'undefined' ? document.body?.dataset?.[key] : undefined);
+  const initialTheme = THEMES.find((option) => option.value === bodyData('initialTheme'))?.value ?? 'vscode-dark';
+  const initialScenario = SCENARIOS.find((option) => option.id === bodyData('initialScenario'))?.id ?? 'single';
+
+  let theme = $state<Theme>(initialTheme);
   let width = $state<Width>(embedded ? '700' : '1100');
   let error = $state<LifecycleError | null>(null);
   let log = $state<readonly string[]>([]);
@@ -88,6 +92,8 @@
     quality.setRemote(id === 'stream');
     session.scenario(id === 'transcoding' || id === 'tracks' || id === 'stream' ? 'single' : id);
   }
+
+  run(initialScenario);
 
   const player: Attachment<HTMLElement> = (root) => {
     const scope = new MountLifetime({
