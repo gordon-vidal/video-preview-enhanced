@@ -217,8 +217,15 @@ const findSh = () => {
 };
 const stubs = fs.mkdtempSync(path.join(os.tmpdir(), 'pre-push-lfs-'));
 try {
-  fs.writeFileSync(path.join(stubs, 'git-lfs'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   const sh = findSh();
+  const realGitBin = spawnSync(sh, ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  fs.writeFileSync(path.join(stubs, 'git-lfs'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  // Windows git.exe resolves git-lfs.exe from its own libexec dir before PATH, so intercept `git lfs` at the sh boundary.
+  fs.writeFileSync(
+    path.join(stubs, 'git'),
+    `#!/bin/sh\nif [ "$1" = "lfs" ]; then exit 0; fi\nexec "${realGitBin}" "$@"\n`,
+    { mode: 0o755 },
+  );
   const sep = process.platform === 'win32' ? ';' : ':';
   const push = (stdin) => spawnSync(sh, [hook, 'origin', 'https://example.invalid/r.git'], { cwd: ROOT, input: stdin, encoding: 'utf8', env: { ...process.env, PATH: `${stubs}${sep}${process.env.PATH}` } });
   assert.match(fs.readFileSync(hook, 'utf8'), /git lfs pre-push/, 'the LFS step stays in the hook');
