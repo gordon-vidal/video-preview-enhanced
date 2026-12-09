@@ -6,6 +6,7 @@ import type * as vs from 'vscode';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as agentInstructions from '../../src/ts/agent-instructions';
 import * as clipExport from '../../src/ts/clipexport';
+import { getPickHook, setPickHook } from '../../src/ts/comparepick';
 import * as exclusiveWrite from '../../src/ts/exclusivewrite';
 import * as gpuSessions from '../../src/ts/gpu-session-arbiter';
 import * as localff from '../../src/ts/localff';
@@ -114,6 +115,7 @@ describe('activation', () => {
   it('activate -> dispose -> activate with another API shares nothing', async () => {
     const first = start();
     const firstOut = first.outputs[0];
+    setPickHook(async () => undefined);
     await first.stop();
     running.splice(running.indexOf(first), 1);
     expect(Object.keys(first.api._commands)).toEqual([]);
@@ -123,6 +125,8 @@ describe('activation', () => {
     expect(second.activation.viewers).not.toBe(first.activation.viewers);
     expect(second.activation.core).not.toBe(first.activation.core);
     expect(second.activation.viewers.list()).toEqual([]);
+
+    expect(getPickHook()).toBeNull();
 
     const before = firstOut?.lines.length;
     second.activation.core.log('second activation only');

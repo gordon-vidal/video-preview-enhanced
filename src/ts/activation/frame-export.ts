@@ -1,4 +1,4 @@
-import { setInterval as every, setTimeout as delay } from 'node:timers/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import type * as vs from 'vscode';
 import type { RangeInput, TimedFrameRange } from '../rangecmd';
 import type { UnifiedViewer, ViewerClip } from '../viewer/ports';
@@ -20,14 +20,6 @@ export class FrameExport {
   private readonly running = new WeakMap<UnifiedViewer, AbortController>();
 
   constructor(private readonly core: Core, private readonly naming: ClipNaming) {}
-
-  private async abortWhenClosed(viewer: UnifiedViewer, job: AbortController, signal: AbortSignal): Promise<void> {
-    try {
-      for await (const _tick of every(PAUSE_POLL_MS, undefined, { signal })) {
-        if (viewer.disposed) { job.abort(); return; }
-      }
-    } catch { /* the export ended: watching stops */ }
-  }
 
   private async askStride(viewer: UnifiedViewer, range: ExportRange): Promise<number | null> {
     const { vscode, switches, modules: { rangecmd } } = this.core;
@@ -141,10 +133,12 @@ export class FrameExport {
     };
     try {
       await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Exporting frames ${range.fa + 1}–${range.fb + 1}`, cancellable: true }, async (progress, token) => {
+        const stop = (): void => job.abort();
         const work = job.signal;
-        const sub = token.onCancellationRequested(() => job.abort());
+        const sub = token.onCancellationRequested(stop);
         const watching = new AbortController();
-        void this.abortWhenClosed(viewer, job, watching.signal);
+        viewer.closed.addEventListener('abort', stop, { once: true, signal: watching.signal });
+        if (viewer.closed.aborted) stop();
         try {
           const end = range.fa + count * stride;
           let last = -1;
@@ -156,7 +150,7 @@ export class FrameExport {
                 viewer.debugExportWaits++;
               }
               progress.report({ message: `${done} / ${count}, paused while the player is hidden` });
-              await delay(PAUSE_POLL_MS);
+              await delay(PAUSE_POLL_MS, undefined, { signal: work }).catch(() => undefined);
               continue;
             }
             if (debug) viewer.debugExportPaused = false;

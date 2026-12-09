@@ -28,7 +28,6 @@ import type { FrameSize, ViewSize } from '../../geometry';
 const MAX_QUEUED_FRAMES = 12; // on a 32 GB machine; less on smaller ones (opts.maxQueued)
 // Mirrors media/compare-grid.js nativeCredits (an IIFE the host cannot import); test/vitest/native-decode.test.ts holds them equal.
 export const nativeCredits = (large: boolean): { readonly batch: number; readonly cap: number } => (large ? { batch: 2, cap: 4 } : { batch: 8, cap: 16 });
-let lastAudioRate = AUDIO_RATE;
 
 export class NativeDecoder implements HostDecoder<DecoderRequest, DecoderDebugState> {
   transport: string; onMessages: (() => void) | null | undefined; origin: string | null | undefined; maxQueued: number; largeGrid: boolean;
@@ -107,7 +106,7 @@ export class NativeDecoder implements HostDecoder<DecoderRequest, DecoderDebugSt
       case 'transport': return this.toMessages(`webview: ${String(m.failed || 'failed').slice(0, 200)}`);
       case 'view': return this.setView(m);
       case 'hidden': return this.setHidden(!!m.on);
-      case 'audioRate': { const r = saneRate(m.rate); if (r) { lastAudioRate = r; if (r !== (this.nextRate || this.rate)) this.takeStandby(NaN); this.nextRate = r; } return undefined; }
+      case 'audioRate': { const r = saneRate(m.rate); if (r) { if (r !== (this.nextRate || this.rate)) this.takeStandby(NaN); this.nextRate = r; } return undefined; }
       default: return undefined;
     }
   }
@@ -162,7 +161,7 @@ export class NativeDecoder implements HostDecoder<DecoderRequest, DecoderDebugSt
       }
       this.startAt(0);
     }
-    this.post({ type: 'streams', info: streamsInfo(pr, { width: this.w, height: this.h, fps: this.fps, deep: this.deep, rate: this.rate || lastAudioRate, method: this.method }) });
+    this.post({ type: 'streams', info: streamsInfo(pr, { width: this.w, height: this.h, fps: this.fps, deep: this.deep, rate: this.rate || this.nextRate || AUDIO_RATE, method: this.method }) });
   }
 
   videoSize(link: FrameLink = this.link): FrameSize {
@@ -236,7 +235,7 @@ export class NativeDecoder implements HostDecoder<DecoderRequest, DecoderDebugSt
     this.kill();
     this.base = t;
     this.frameIndex = this.samples = this.audioBytes = 0;
-    this.rate = this.nextRate || lastAudioRate;
+    this.rate = this.nextRate || AUDIO_RATE;
     this.frames = [];
     this.pending = Buffer.alloc(0);
     this.audioChunks = [];

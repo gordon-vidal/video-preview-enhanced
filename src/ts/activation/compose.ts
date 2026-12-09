@@ -91,7 +91,7 @@ export function activateExtension({ vscode, context, modules, env }: ActivationI
   });
   subs.push(notices);
   onGuessFailed(() => machine.guessFailed());
-  subs.push({ dispose: () => onGuessFailed(null) });
+  subs.push({ dispose: () => { onGuessFailed(null); setPickHook(null); } });
 
   const engine = new EngineConfig(core, { nativeAllowedHere: () => decoders.nativeAllowedHere(), nativeTransport: () => decoders.nativeTransport() });
   const decoders: DecoderChoice = new DecoderChoice(core, {

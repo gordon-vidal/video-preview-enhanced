@@ -304,6 +304,7 @@ export interface UnifiedViewer extends FullscreenViewer {
   readonly webviewOrigin: string | null;
   readonly benchChannels: Set<{ close(): void }>;
   readonly disposed: boolean;
+  readonly closed: AbortSignal;
   show(): void;
 }
 

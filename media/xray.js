@@ -57,7 +57,7 @@ function createXray(env) {
       dim: v('--vpe-widget-bg', '#252526'),
     };
   }
-  const themeWatch = new MutationObserver(() => { colors = null; dirtyBase = true; });
+  const themeWatch = new MutationObserver(() => { colors = null; dirtyBase = true; redraw(); });
   themeWatch.observe(document.body, { attributes: true, attributeFilter: ['class'] });
 
   let shown = false;
@@ -76,7 +76,7 @@ function createXray(env) {
   const player = () => {
     const p = getPlayer();
     if (!p || typeof p.onWorkerRead !== 'function') return null;
-    if (!st || st.p !== p) { if (st) { stop(); endPending(st); } st = newState(p); view = null; dirtyBase = true; }
+    if (!st || st.p !== p) { if (st) { stop(); endPending(st); } st = newState(p); view = null; dirtyBase = true; if (shown) { watchPictures(p); redraw(); } }
     return p;
   };
   const startT = () => (st && st.p.startT !== null && st.p.startT !== undefined ? st.p.startT : st ? st.base : 0);
@@ -98,12 +98,13 @@ function createXray(env) {
       s.p.sideReaders = s.p.sideReaders || new Map();
       s.p.sideReaders.set('xray', w);
       w.onmessage = (ev) => onWorker(s, ev.data);
-      w.onerror = (ev) => { log(`xray worker error: ${ev.message}`); s.failed = true; endPending(s); };
+      w.onerror = (ev) => { log(`xray worker error: ${ev.message}`); s.failed = true; endPending(s); redraw(); };
       w.postMessage({ type: 'init', loader, toImport, wasmurl, variant: e.variant });
     } catch (err) {
       log(`xray: start failed: ${err && err.stack || err}`);
       s.failed = true;
       endPending(s);
+      redraw();
     } finally { s.starting = false; }
   }
 
@@ -159,6 +160,7 @@ function createXray(env) {
 
   function onWorker(s, m) {
     if (s !== st) return;
+    redraw();
     switch (m.type) {
       case 'ready': s.worker.postMessage({ type: 'open', size: s.p.meta.size }); break;
       case 'read': s.p.onWorkerRead(m.pos, m.len, 'xray'); break;
@@ -332,16 +334,17 @@ function createXray(env) {
   function setView(v) {
     const d = duration();
     if (!d) return;
-    if (!v) { view = null; dirtyBase = true; schedule(); return; }
+    if (!v) { view = null; dirtyBase = true; schedule(); redraw(); return; }
     const minSpan = Math.max(0.2, 20 / (fps() || 30));
     let [a, b] = v;
     if (b - a < minSpan) { const c = (a + b) / 2; a = c - minSpan / 2; b = c + minSpan / 2; }
-    if (b - a >= d) { view = null; dirtyBase = true; schedule(); return; }
+    if (b - a >= d) { view = null; dirtyBase = true; schedule(); redraw(); return; }
     if (a < 0) { b -= a; a = 0; }
     if (b > d) { a -= b - d; b = d; }
     view = [Math.max(0, a), Math.min(d, b)];
     dirtyBase = true;
     schedule();
+    redraw();
   }
   const inset = () => parseFloat(getComputedStyle(box).getPropertyValue('--xray-inset')) || 0;
   function xToT(x) {
@@ -356,6 +359,8 @@ function createXray(env) {
   }
 
   const base = document.createElement('canvas');
+  let baseCtx = null;
+  let ctx = null;
   let lastHead = NaN;
 
   function drawBase() {
@@ -364,7 +369,7 @@ function createXray(env) {
     const W = Math.max(1, Math.round(box.clientWidth * dpr));
     const H = Math.max(1, Math.round(box.clientHeight * dpr));
     if (base.width !== W || base.height !== H) { base.width = W; base.height = H; }
-    const g = base.getContext('2d');
+    const g = baseCtx || (baseCtx = base.getContext('2d'));
     g.clearRect(0, 0, W, H);
     if (!colors) colors = themeColors();
     const d = duration();
@@ -489,13 +494,33 @@ function createXray(env) {
   }
 
   let lastLegend = 0;
-  let looping = false;
+  let legendDirty = true;
+  let raf = 0;
+  let unwatchPictures = null;
+  function redraw() {
+    legendDirty = true;
+    if (!shown || raf || life.signal.aborted) return;
+    raf = requestAnimationFrame(frame);
+  }
+  function cancelDraw() {
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
+  }
+  function watchPictures(p) {
+    if (unwatchPictures) unwatchPictures();
+    unwatchPictures = p && typeof p.onPresented === 'function' ? p.onPresented(redraw) : null;
+  }
+  const sizeWatch = typeof ResizeObserver === 'function' ? new ResizeObserver(() => redraw()) : null;
+  if (sizeWatch) sizeWatch.observe(box);
+  window.addEventListener('resize', () => redraw(), bound);
   function frame() {
-    if (!shown) { looping = false; return; }
-    requestAnimationFrame(frame);
+    raf = 0;
+    if (!shown) return;
     const p = player();
     if (p) renderChapters();
     if (!p) return;
+    const legendDue = performance.now() - lastLegend > 300;
+    if (p.isPlaying() || st.dirty || !unwatchPictures || (legendDirty && !legendDue)) redraw();
     const dpr = window.devicePixelRatio || 1;
     const W = Math.max(1, Math.round(box.clientWidth * dpr));
     const H = Math.max(1, Math.round(box.clientHeight * dpr));
@@ -503,11 +528,11 @@ function createXray(env) {
     if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; dirtyBase = true; }
     const cur = p.currentTime();
     if (view && p.isPlaying() && (cur > view[1] || cur < view[0])) setView([cur, cur + (view[1] - view[0])]);
-    if (performance.now() - lastLegend > 300) { lastLegend = performance.now(); updateLegend(); }
+    if (legendDirty && legendDue) { lastLegend = performance.now(); legendDirty = raf !== 0; updateLegend(); }
     if (!dirtyBase && cur === lastHead) return;
     if (dirtyBase) { drawBase(); dirtyBase = false; }
     lastHead = cur;
-    const g = cv.getContext('2d');
+    const g = ctx || (ctx = cv.getContext('2d'));
     g.clearRect(0, 0, W, H);
     g.drawImage(base, 0, 0);
     if (!colors) colors = themeColors();
@@ -515,11 +540,6 @@ function createXray(env) {
     g.fillStyle = colors.fg;
     g.fillRect(Math.round(x), 0, Math.max(1, Math.round(dpr)), H);
     if (hoverX >= 0) { g.globalAlpha = 0.4; g.fillRect(Math.round(hoverX * dpr), 0, 1, H); g.globalAlpha = 1; }
-  }
-  function startLoop() {
-    if (looping) return;
-    looping = true;
-    requestAnimationFrame(frame);
   }
 
   function hit(x, force = false) {
@@ -543,6 +563,7 @@ function createXray(env) {
     const x = e.clientX - r.left;
     hoverX = x;
     lastHead = NaN;
+    redraw();
     const s = st;
     const i = s ? hit(x) : -1;
     if (i < 0) { tip.hidden = true; return; }
@@ -560,7 +581,7 @@ function createXray(env) {
     const w = tip.offsetWidth;
     tip.style.left = `${Math.max(w / 2 + 2, Math.min(r.width - w / 2 - 2, x))}px`;
   }, bound);
-  box.addEventListener('mouseleave', () => { tip.hidden = true; hoverX = -1; lastHead = NaN; }, bound);
+  box.addEventListener('mouseleave', () => { tip.hidden = true; hoverX = -1; lastHead = NaN; redraw(); }, bound);
   box.addEventListener('click', (e) => {
     const p = player();
     if (!p) return;
@@ -716,7 +737,11 @@ function createXray(env) {
       box.hidden = !shown;
       document.body.classList.toggle('xray', shown);
     }
-    if (shown) { startIndex(); dirtyBase = true; lastHead = NaN; schedule(); startLoop(); } else if (st && !st.busy && !st.pending) idleLater(st);
+    watchPictures(shown ? p : null);
+    if (shown) { startIndex(); dirtyBase = true; lastHead = NaN; schedule(); redraw(); } else {
+      cancelDraw();
+      if (st && !st.busy && !st.pending) idleLater(st);
+    }
     toast(shown ? 'Codec X-ray on (Shift+X)' : 'Codec X-ray off');
   }
 
@@ -742,6 +767,9 @@ function createXray(env) {
     if (life.signal.aborted) return;
     life.abort();
     themeWatch.disconnect();
+    if (sizeWatch) sizeWatch.disconnect();
+    watchPictures(null);
+    cancelDraw();
     shown = false;
     stop();
     if (st) endPending(st);
