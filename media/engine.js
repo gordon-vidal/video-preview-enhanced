@@ -486,7 +486,7 @@ function createEngine(env) {
           this.addAudio(ad.timestamp / 1e6, ad.sampleRate, planes);
           ad.close();
         },
-        error: (e) => log(`AudioDecoder error: ${e.message}`),
+        error: (e) => { if (this.epochs().decoderLive(token)) this.audioToSoft(`AudioDecoder error: ${e && e.message || e}`); },
       });
       this.adec.ondequeue = () => wake();
       this.adec.configure(this.aconf);
@@ -984,7 +984,7 @@ function createEngine(env) {
         if (this.playing) this.reanchor(this.pauseT);
       }
       this.insert(fr);
-      if (this.loopCache && this.keepLoopBytes(fr.yuv ? fr.yuv.data.buffer.byteLength : fr.bytes)) {
+      if (this.loopCache && this.keepLoopBytes(fr.yuv ? fr.yuv.data.buffer.byteLength : frameBytes(fr))) {
         this.loopCache.video.push(fr);
         if (fr.yuv) this.loopCache.buffers.add(fr.yuv.data.buffer);
         // Held VideoFrames can use up the decoder's surfaces before it reaches EOF.
@@ -2633,7 +2633,7 @@ function createEngine(env) {
       }
       const ls = this.lastShown;
       if (ls && ls.vf) {
-        try { return { t: this.shownT, prevT: ls.prevT, vf: ls.vf.clone() }; } catch { return false; }
+        try { const vf = ls.vf.clone(); return { t: this.shownT, prevT: ls.prevT, vf, bytes: frameBytes({ vf }) }; } catch { return false; }
       }
       return false;
     }

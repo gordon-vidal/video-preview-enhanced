@@ -115,6 +115,24 @@ async function settle(P) {
     });
   });
 
+  await c.run('webcodecs/a-restored-gpu-picture-carries-its-byte-size', async () => {
+    await withVideo({}, async (P) => {
+      const p = P.player;
+      P.seekFrame(35);
+      await landOn(P, 35);
+      await P.clock.advance(200);
+      const ls = p.lastShown;
+      assert.ok(ls && ls.vf && p.shownT !== null && !p.frames?.get(p.shownT), 'the picture on screen is a VideoFrame the store does not hold');
+      const restored = p.restoreShown(p.shownT);
+      try {
+        assert.ok(restored && restored.vf, 'the shown VideoFrame is restored for a step back');
+        assert.ok(Number.isFinite(restored.bytes) && restored.bytes > 0, `restored picture bytes ${restored.bytes} (a NaN sum stopped read-ahead)`);
+      } finally {
+        restored?.vf?.close();
+      }
+    });
+  });
+
   await c.run('soft/renderer-handback-never-detaches-a-kept-picture', async () => {
     await withVideo({ supported: false }, async (P) => {
       const p = P.player;
