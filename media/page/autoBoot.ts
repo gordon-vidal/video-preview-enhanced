@@ -6,7 +6,6 @@ declare const VpeAutoplay: unknown;
 declare const VpeTime: unknown;
 declare const VpePicture: unknown;
 declare const VpeModes: unknown;
-declare const VpeRangeDrag: unknown;
 declare const VpeScopes: unknown;
 declare const VpeInspect: unknown;
 declare const createXray: unknown;
@@ -32,7 +31,6 @@ function browserWidgets(): PageWidgets {
     VpeTime: typeof VpeTime !== 'undefined' ? VpeTime : undefined,
     VpePicture: typeof VpePicture !== 'undefined' ? VpePicture : undefined,
     VpeModes: typeof VpeModes !== 'undefined' ? VpeModes : undefined,
-    VpeRangeDrag: typeof VpeRangeDrag !== 'undefined' ? VpeRangeDrag : undefined,
     VpeScopes: typeof VpeScopes !== 'undefined' ? VpeScopes : undefined,
     VpeInspect: typeof VpeInspect !== 'undefined' ? VpeInspect : undefined,
     createXray: typeof createXray !== 'undefined' ? createXray : undefined,

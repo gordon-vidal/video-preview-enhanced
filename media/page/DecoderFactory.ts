@@ -5,9 +5,7 @@ import type {
   ClipSpec, CreateEngine, CreatePlayer, EngineHostFactory, FramePlayerApi, PageConfig, PageDecoder, PlayerHooks, TileRenderers,
 } from './types';
 import type { WidgetLookup } from './WidgetLookup';
-
-type Rec = { readonly [key: string]: unknown };
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null;
+import { isRec } from '../wire/schema';
 
 /** The production decoders: media/engine.js for a file or stream, media/frame-player.js for an image sequence. */
 export class DecoderFactory {

@@ -1,14 +1,9 @@
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import type { ToolPair } from './ffmpeg-places';
 import type { RunTool } from './setup';
 import { run } from './ffmpeg';
-
-/** An ffmpeg with the ffprobe next to it. */
-export interface ToolPair {
-  readonly ffmpeg: string;
-  readonly ffprobe: string;
-}
 
 /** A picked ffmpeg that runs; `unpackedTo` is the folder an archive was unpacked into. */
 export interface LocalTools extends ToolPair {

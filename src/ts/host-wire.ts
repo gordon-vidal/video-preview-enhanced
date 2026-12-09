@@ -1,4 +1,5 @@
 import * as v from 'valibot';
+import { messageOf } from './activation/errors';
 import {
   HIDE_NOTICE_TYPES, HOST_TO_PAGE, HOST_TO_PAGE_TYPES, isHostToPageType, readHostToPage,
   type HideNoticeType, type HostToPage, type HostToPageRead, type HostToPageType,
@@ -58,7 +59,7 @@ function refusals(schema: v.GenericSchema<unknown, unknown>, input: unknown): Wi
     if (r.success) return [];
     return r.issues.slice(0, MAX_ISSUES).map((issue) => ({ path: v.getDotPath(issue) ?? '', message: clip(issue.message) }));
   } catch (err) {
-    return [{ path: '', message: clip(`the schema threw: ${err instanceof Error ? err.message : String(err)}`) }];
+    return [{ path: '', message: clip(`the schema threw: ${messageOf(err)}`) }];
   }
 }
 

@@ -1,3 +1,5 @@
+import { messageOf } from './activation/errors';
+
 export interface LinkConfig {
   label?: string;
   downMbps: number;
@@ -398,7 +400,7 @@ export function linkSimulatorFromEnv(env: LinkEnv, log?: (msg: string) => void, 
     if (log) log(`[link-sim] active: ${describeLink(sim.config)}`);
     return sim;
   } catch (e) {
-    if (log) log(`[link-sim] ignored VPE_SIMULATE_LINK: ${e instanceof Error ? e.message : String(e)}`);
+    if (log) log(`[link-sim] ignored VPE_SIMULATE_LINK: ${messageOf(e)}`);
     return null;
   }
 }

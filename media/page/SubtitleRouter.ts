@@ -1,8 +1,7 @@
 import type { PageScope } from './PageScope';
 import type { PageDecoder, SubtitleParts } from './types';
+import { isRec } from '../wire/schema';
 
-type Rec = { readonly [key: string]: unknown };
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null;
 const messageOf = (err: unknown): unknown => (isRec(err) && err['message']) || err;
 
 /** The decoders' embedded subtitles: the track each decoder reads, its tracks and cues to the view's subtitles. */

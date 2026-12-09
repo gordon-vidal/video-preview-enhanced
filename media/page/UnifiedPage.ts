@@ -30,14 +30,13 @@ import { SvelteShell } from './SvelteShell';
 import { SveltePageView, type SveltePageViewDeps } from './SveltePageView';
 import { WorkspaceModel as S } from './WorkspaceModel';
 import type { WidgetLookup } from './WidgetLookup';
+import { isRec } from '../wire/schema';
 
 export type { SessionSnapshot } from './HostRouter';
 
-type Rec = { readonly [key: string]: unknown };
 const INERT_PROBES: PageProbes = {
   syncLumaCapture() {}, installCompareDebug() {}, wake() {}, check() {}, start() {}, dispose() {},
 };
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null;
 
 /** What boot() opened before the page itself: the webview's port and the page platform over it. */
 export interface PageParts {

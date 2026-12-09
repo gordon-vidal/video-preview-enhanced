@@ -2,6 +2,7 @@ import { BitmapCueIndex, type BitmapPacket } from './BitmapCueIndex';
 import { CueIndex } from './CueIndex';
 import { channelLabel, languageBadge, languageName, matchesUiLanguage } from './language';
 import { embeddedCue, parse, type EmbeddedTextPacket } from './parse';
+import { isRec, type Rec } from '../../wire/schema';
 
 export type TrackKey = string;
 export type SubtitleSource = 'file' | 'stream' | 'embedded';
@@ -28,8 +29,6 @@ export interface SubtitleFileInput {
   readonly stream?: boolean;
 }
 
-type Rec = { readonly [key: string]: unknown };
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
 const own = (m: Rec, key: string): unknown => (Object.prototype.hasOwnProperty.call(m, key) ? m[key] : undefined);
 const tagOf = (v: unknown): string => Object.prototype.toString.call(v);
 

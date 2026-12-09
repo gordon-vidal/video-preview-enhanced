@@ -11,9 +11,8 @@ import type { ExactFrames } from './ExactFrames';
 import type { OpeningOverlay } from './OpeningOverlay';
 import type { PageScope } from './PageScope';
 import type { AudioTracks, ClipSpec, PageConfig, RawMessage, Session } from './types';
+import { isRec } from '../wire/schema';
 
-type Rec = { readonly [key: string]: unknown };
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null;
 const messageOf = (err: unknown): unknown => (isRec(err) && err['message']) || err;
 
 /** The session state the host last sent: the clips, capture and the limit. */

@@ -4,9 +4,8 @@ import type { ExactFrames } from './ExactFrames';
 import type { PageScope } from './PageScope';
 import type { PageAdapter, PageEngine, ToolHosts } from './types';
 import type { WidgetLookup } from './WidgetLookup';
+import { isRec } from '../wire/schema';
 
-type Rec = { readonly [key: string]: unknown };
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null;
 const EXACT_TOOLS = new Set(['inspector', 'scopes', 'save', 'copy']);
 
 export interface PageEngineDeps {

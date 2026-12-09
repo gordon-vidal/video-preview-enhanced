@@ -10,9 +10,8 @@ import type { TileBudgets } from './TileBudgets';
 import type {
   ClipSpec, CreatePlayer, PageDecoder, PagePort, PageProbes, Playback, PlayerHooks, WorkspaceState,
 } from './types';
+import { isRec } from '../wire/schema';
 
-type Rec = { readonly [key: string]: unknown };
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null;
 const messageOf = (err: unknown): unknown => (isRec(err) && err['message']) || err;
 
 export interface DecoderRosterDeps {

@@ -4,6 +4,7 @@ import type {
 } from '../session/contracts';
 import type { PageEngineCapabilities as Capabilities, PageTranscodeSource } from '../session/PageMediaEngineAdapter';
 import type { PageDecoder, PageEngine } from './types';
+import { isRec } from '../wire/schema';
 
 export interface PageEngineCapabilitiesDeps {
   /** The page's engine facade: its adapter reads the decoder of each clip. */
@@ -13,8 +14,6 @@ export interface PageEngineCapabilitiesDeps {
   selectSubtitle(clipId: ClipId, track: number | null): void;
 }
 
-type Rec = { readonly [k: string]: unknown };
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null;
 const pos = (v: unknown): number => (Number(v) > 0 ? Number(v) : 0);
 
 /**

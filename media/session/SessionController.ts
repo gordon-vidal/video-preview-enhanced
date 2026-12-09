@@ -10,7 +10,7 @@ import type {
 } from './contracts';
 import { checkedHostEvent } from './HostEventCheck';
 import { Lifetime } from './lifetime';
-import { NoticeCenter } from './NoticeCenter';
+import { AB_CLEARED_TOAST, NoticeCenter } from './NoticeCenter';
 import { PanelAndChromeManager } from './PanelAndChromeManager';
 import { PictureTransformController } from './PictureTransformController';
 import { PreferencesStore } from './PreferencesStore';
@@ -243,7 +243,7 @@ export class SessionController implements ISessionController {
       case 'toggleLoop': this.clock.toggleLoop(); this.toast(this.prefs.prefs.peek().onEnd === 'loop' ? 'Loop on' : 'Loop off'); return;
       case 'toggleAbMark': this.markAb(cmd.end, false); return;
       case 'setAbMark': this.markAb(cmd.end, true, cmd.frame); return;
-      case 'clearAb': if (this.ab.isSet()) { this.ab.clear(); this.toast('A–B range cleared'); } return;
+      case 'clearAb': if (this.ab.isSet()) { this.ab.clear(); this.toast(AB_CLEARED_TOAST); } return;
       case 'addClip': this.addClip(cmd.clip); return;
       case 'removeClip':
         this.withClock('retime', () => {
@@ -351,7 +351,7 @@ export class SessionController implements ISessionController {
     if (a && b) this.toast(`A–B range ${formatTime(a.time)} – ${formatTime(b.time)} (loop and export)`);
     else if (a) this.toast(`Range start ${formatTime(a.time)} (B sets the end)`);
     else if (b) this.toast(`Range end ${formatTime(b.time)} (A sets the start)`);
-    else this.toast('A–B range cleared');
+    else this.toast(AB_CLEARED_TOAST);
   }
 
   private tellOrder(): void {

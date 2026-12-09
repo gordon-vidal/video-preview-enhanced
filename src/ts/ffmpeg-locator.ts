@@ -1,3 +1,4 @@
+import { messageOf } from './activation/errors';
 import type { Disposable } from './disposable';
 import type { HostContext } from './host-context';
 import type { ShellAnswer } from './login-shell';
@@ -150,7 +151,7 @@ export class FfmpegLocator<T extends CheckedTools> implements Disposable {
     try {
       state = await this.search(generation);
     } catch (error) {
-      this.deps.log(`native ffmpeg: search failed: ${error instanceof Error ? error.message : String(error)}`);
+      this.deps.log(`native ffmpeg: search failed: ${messageOf(error)}`);
       state = { kind: 'missing' };
     }
     if (generation !== this.generation) return state.kind === 'found' ? state.tools : null;
@@ -232,7 +233,7 @@ export class FfmpegLocator<T extends CheckedTools> implements Disposable {
       if (!tools) this.deps.log(`native ffmpeg: login shell: ${pair.ffmpeg} does not run`);
       return tools;
     } catch (error) {
-      this.deps.log(`native ffmpeg: login shell lookup failed: ${error instanceof Error ? error.message : String(error)}`);
+      this.deps.log(`native ffmpeg: login shell lookup failed: ${messageOf(error)}`);
       return null;
     }
   }
@@ -241,7 +242,7 @@ export class FfmpegLocator<T extends CheckedTools> implements Disposable {
     try {
       await this.deps.memory.set(pair);
     } catch (error) {
-      this.deps.log(`native ffmpeg: could not store the found pair: ${error instanceof Error ? error.message : String(error)}`);
+      this.deps.log(`native ffmpeg: could not store the found pair: ${messageOf(error)}`);
     }
   }
 
@@ -269,7 +270,7 @@ export class FfmpegLocator<T extends CheckedTools> implements Disposable {
       try {
         listener({ previous, current: next });
       } catch (error) {
-        this.deps.log(`native ffmpeg: a listener failed: ${error instanceof Error ? error.message : String(error)}`);
+        this.deps.log(`native ffmpeg: a listener failed: ${messageOf(error)}`);
       }
     }
   }
