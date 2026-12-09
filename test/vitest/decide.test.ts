@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  FAILED_KEY, FRAME_SERVER_BPS, FRAME_SERVER_HEIGHT, SPEED_KEY, TRANSPORT_BPS, addFailed, builtinSpeed, decide,
+  FAILED_KEY, FAILED_TTL_MS, FRAME_SERVER_BPS, FRAME_SERVER_HEIGHT, SPEED_KEY, TRANSPORT_BPS, addFailed, builtinSpeed, decide,
   defaultMethod, describe as describeStream, failedBefore, nativeEstimate, nativeMethod, probeEntry, recordSpeed,
   streamHeight, transportFps, vendorMethod, videoClass, webcodecsPlays,
 } from '../../src/ts/decide';
@@ -327,11 +327,20 @@ describe('native failure cache', () => {
   it('matches only the same size and time', () => {
     const list = addFailed(undefined, 'a.mkv', st, new Error('boom'), 7);
     expect(list['a.mkv']).toEqual({ size: 10, mtime: 5, at: 7, error: 'Error: boom' });
-    expect(failedBefore(list, 'a.mkv', st)).toBe(true);
-    expect(failedBefore(list, 'a.mkv', { size: 11, mtimeMs: 5 })).toBe(false);
+    expect(failedBefore(list, 'a.mkv', st, undefined, 8)).toBe(true);
+    expect(failedBefore(list, 'a.mkv', { size: 11, mtimeMs: 5 }, undefined, 8)).toBe(false);
     expect(failedBefore(list, 'a.mkv', null)).toBe(false);
     expect(failedBefore(list, 'b.mkv', st)).toBe(false);
     expect(failedBefore(null, 'a.mkv', st)).toBe(false);
+  });
+
+  it('forgets a failure after its age limit or from another build', () => {
+    const list = addFailed(undefined, 'a.mkv', st, 'boom', 1000, '1.2.3');
+    expect(list['a.mkv']?.build).toBe('1.2.3');
+    expect(failedBefore(list, 'a.mkv', st, '1.2.3', 1000 + FAILED_TTL_MS - 1)).toBe(true);
+    expect(failedBefore(list, 'a.mkv', st, '1.2.3', 1000 + FAILED_TTL_MS)).toBe(false);
+    expect(failedBefore(list, 'a.mkv', st, '1.2.4', 2000)).toBe(false);
+    expect(failedBefore({ 'a.mkv': { size: 10, mtime: 5, at: 1000, error: '' } }, 'a.mkv', st, '1.2.3', 2000)).toBe(false);
   });
 
   it('truncates errors and keeps the 100 newest', () => {

@@ -118,6 +118,26 @@ describe('LinkAdaptController', () => {
     expect(c.lastUpgradeAt).toBe(-Infinity);
   });
 
+  it('steps down once for a burst of queued samples after a stall', () => {
+    const { c, feed, now } = settled();
+    const panic = bad(6000, { buffer: 0.01, mediaRate: 0.2 });
+    expect(feed(panic).change).toBe('tier');
+    expect(c.tier).toBe(1);
+    expect(c.onSample(panic, now(), 0)?.change).toBe('none');
+    expect(c.onSample(panic, now() + 100, 0)?.change).toBe('none');
+    expect(c.tier).toBe(1);
+    expect(c.onSample(panic, now() + 2100, 0)?.change).toBe('tier');
+  });
+
+  it('does not panic on the first window after an outage', () => {
+    const { c, feed, now } = settled();
+    feed(good(20000));
+    const panic = bad(6000, { buffer: 0.01, mediaRate: 0.2 });
+    const d = c.onSample(panic, now() + 30000, 0);
+    expect(d).toMatchObject({ down: true, panic: false, change: 'none' });
+    expect(c.tier).toBe(0);
+  });
+
   it('a long gap between samples ends the run', () => {
     const c = new LinkAdaptController();
     c.noteFirstOutput(0);

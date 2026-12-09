@@ -99,6 +99,29 @@ async function probeFake() {
     await rsm.audioEncoderFor(tools, exec);
     assert.strictEqual(attempts.length, accepted === 'libopus' ? 1 : 2, 'audio probe is cached');
   }
+  // A probe that timed out or did not start says nothing about the build: the next open probes again.
+  {
+    const tools = { ffmpeg: 'audio-probe', version: 'transient' };
+    let busy = true;
+    let attempts = 0;
+    const exec = async (cmd, args) => {
+      attempts++;
+      if (busy) return { code: null, stdout: '', stderr: '' };
+      return { code: args[args.indexOf('-c:a') + 1] === 'libopus' ? 0 : 1 };
+    };
+    assert.strictEqual(await rsm.audioEncoderFor(tools, exec), null);
+    busy = false;
+    assert.strictEqual(await rsm.audioEncoderFor(tools, exec), 'libopus', 'a timed-out probe is not cached');
+    const n = attempts;
+    assert.strictEqual(await rsm.audioEncoderFor(tools, exec), 'libopus');
+    assert.strictEqual(attempts, n, 'a definite answer is cached');
+    const spawnFail = { ffmpeg: 'audio-probe', version: 'spawn-fail' };
+    let fail = true;
+    const exec2 = async (cmd, args) => (fail ? { code: -1, stdout: '', stderr: 'EAGAIN' } : { code: args[args.indexOf('-c:a') + 1] === 'opus' ? 0 : 1 });
+    assert.strictEqual(await rsm.audioEncoderFor(spawnFail, exec2), null);
+    fail = false;
+    assert.strictEqual(await rsm.audioEncoderFor(spawnFail, exec2), 'opus', 'a probe that did not start is not cached');
+  }
   // Keep a confirmed pick in the store. A stream failure prompts a new probe.
   const store = { data: {}, get(k) { return this.data[k]; }, async update(k, v) { this.data[k] = v; } };
   let runs = 0;
