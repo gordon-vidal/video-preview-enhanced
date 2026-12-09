@@ -381,11 +381,11 @@ if (require.main === module) {
     assert.strictEqual(slow.fake.held('clip-0'), 48, 'FakeEngine: a second seek while held keeps the same old frame');
     slow.fake.release();
     assert.strictEqual(slow.fake.held('clip-0'), null, 'FakeEngine: release ends the hold');
-    // The seek-bar preview canvas is sized like media/thumbs.js (fit in ThumbService.BOX, 320 x 240, one pixel per CSS pixel), never
-    // from its own clientWidth (which grew it on every hover on HiDPI).
+    // The seek-bar preview canvas keeps its own backing size, like media/player-engine-adapter.js, never one from its
+    // clientWidth (which grew it on every hover on HiDPI).
     const tc = { width: 300, height: 150, clientWidth: 900, clientHeight: 450, getContext: () => null };
     slow.thumbnail('clip-0', 1, tc);
-    assert.deepStrictEqual([tc.width, tc.height], [320, 180], 'FakeEngine: a 16:9 seek preview is 320 x 180');
+    assert.deepStrictEqual([tc.width, tc.height], [300, 150], 'FakeEngine: the seek preview canvas keeps its size');
     await runHostAdapterContract('FakeHost',() => createFakeHost({ clips: createFakeEngine().clips }));
     // A host with no subfolder and few clips still passes (the contract does not lean on the fake's tree).
     await runHostAdapterContract('FakeHost (flat)', () => createFakeHost({ clips: createFakeEngine().clips, subfolder: 0 }));

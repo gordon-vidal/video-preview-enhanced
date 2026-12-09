@@ -244,11 +244,19 @@
           fake.thumbnails++;
           if (typeof p.cb === 'function') p.cb({ clipId: c.id, seconds: frame / fps, frame, ...sizeOf(c) });
           else if (p.cb && typeof p.cb.getContext === 'function') {
-            // One canvas pixel per CSS pixel: sizing from clientWidth x dpr grew the canvas on every hover on HiDPI.
+            // Like media/player-engine-adapter.js: a thumbnail-sized picture, unstamped, fitted into the canvas as it is.
             const { width, height } = sizeOf(c);
             const s = Math.min(320 / width, 240 / height);
-            // Like a real video: the preview card's label names the frame, the picture does not.
-            paintFrame(p.cb, c, frame, { width: Math.round(width * s), height: Math.round(height * s), stamp: false }, 1);
+            const pic = p.cb.ownerDocument && p.cb.ownerDocument.createElement('canvas');
+            const ctx = pic && p.cb.getContext('2d');
+            if (ctx) {
+              const tw = Math.round(width * s);
+              const th = Math.round(height * s);
+              paintFrame(pic, c, frame, { width: tw, height: th, stamp: false }, 1);
+              const k = Math.min(p.cb.width / tw, p.cb.height / th);
+              ctx.clearRect(0, 0, p.cb.width, p.cb.height);
+              ctx.drawImage(pic, (p.cb.width - tw * k) / 2, (p.cb.height - th * k) / 2, tw * k, th * k);
+            }
           }
         };
         if (!scrubbing) { pendingThumb = null; deliver({ clipId, seconds, cb }); return; }

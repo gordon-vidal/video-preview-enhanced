@@ -7,7 +7,6 @@ import { DesktopInputAdapter } from '../../media/ui/DesktopInputAdapter';
 import type { PlaybackClockSnapshot } from '../src/lib/clock';
 import { clockAt, fakeSession, type FakeOptions } from './fixtures/fakeSession';
 import SeekBarHarness from './fixtures/SeekBarHarness.svelte';
-import SeekBar from '../src/features/SeekBar.svelte';
 import { bindPlayerKeys } from './fixtures/keyRouting';
 
 async function mount(snapshot: PlaybackClockSnapshot = clockAt(2.5), options: FakeOptions = {}) {
@@ -211,7 +210,7 @@ describe('SeekBar buffered bar and preview', () => {
       painted.push(at);
       return canvas.getContext('2d') !== null;
     };
-    const screen = await render(SeekBar, { session, clock, preview });
+    const screen = await render(SeekBarHarness, { session, clock, preview, above: 300 });
     const seek = screen.getByRole('slider', { name: 'Seek' }).element() as HTMLElement;
     const box = seek.getBoundingClientRect();
     const send = (type: string, fraction: number): void => {
@@ -243,7 +242,7 @@ describe('SeekBar buffered bar and preview', () => {
     // Like ClipSurfaces over the engine: it accepts now and paints once the frame is decoded.
     const preview = (canvas: HTMLCanvasElement, at: number): boolean => { asked.push([canvas, at]); return true; };
     const leavePreview = (immediate: boolean): void => { left.push(immediate); };
-    const screen = await render(SeekBar, { session, clock, preview, leavePreview });
+    const screen = await render(SeekBarHarness, { session, clock, preview, leavePreview, above: 300 });
     const seek = screen.getByRole('slider', { name: 'Seek' }).element() as HTMLElement;
     const box = seek.getBoundingClientRect();
     const send = (type: string, fraction: number): void => {
@@ -290,54 +289,128 @@ describe('SeekBar buffered bar and preview', () => {
 });
 
 describe('SeekBar hover preview size and label', () => {
-  beforeEach(async () => { await page.viewport(1000, 700); });
+  beforeEach(async () => { await page.viewport(1400, 700); });
   afterEach(async () => { await page.viewport(1024, 768); });
 
-  async function hoverAt(props: { width?: number; above?: number }, fraction = 0.5) {
+  const frames = async (): Promise<void> => {
+    for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r));
+    await tick();
+  };
+
+  /** Paints like the engine's adapter: a 320 x 180 red picture fitted into the canvas as it is, never resizing it. */
+  async function redPainter() {
+    const src = new OffscreenCanvas(320, 180);
+    const sctx = src.getContext('2d')!;
+    sctx.fillStyle = 'rgb(255, 0, 0)';
+    sctx.fillRect(0, 0, 320, 180);
+    const bmp = await createImageBitmap(src);
+    return (canvas: HTMLCanvasElement): boolean => {
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return false;
+      const k = Math.min(canvas.width / 320, canvas.height / 180);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(bmp, (canvas.width - 320 * k) / 2, (canvas.height - 180 * k) / 2, 320 * k, 180 * k);
+      return true;
+    };
+  }
+
+  async function hoverAt(props: { width?: number; above?: number; chapters?: { start: number; title?: string }[] }, fraction = 0.5) {
     const session = fakeSession();
     const clock = signal(clockAt(2.5));
-    const preview = (canvas: HTMLCanvasElement): boolean => canvas.getContext('2d') !== null;
+    const preview = await redPainter();
     const screen = await render(SeekBarHarness, { session, clock, preview, ...props });
     const seek = screen.getByRole('slider', { name: 'Seek' }).element() as HTMLElement;
     const box = seek.getBoundingClientRect();
     seek.dispatchEvent(new PointerEvent('pointermove', {
       clientX: box.left + box.width * fraction, clientY: box.top + 8, pointerId: 1, pointerType: 'mouse', isPrimary: true, bubbles: true,
     }));
-    await tick();
-    await tick();
-    const q = (sel: string) => screen.container.querySelector<HTMLElement>(sel)!;
-    return { track: box, card: q('[data-seek-thumb-card]'), preview: q('[data-seek-preview]'), label: q('[data-seek-preview-label]') };
+    await frames();
+    const q = (sel: string) => screen.container.querySelector<HTMLElement>(sel);
+    return { screen, seek, q, preview: q('[data-seek-preview]')!, label: q('[data-seek-preview-label]')! };
+  }
+
+  function expectInside(inner: DOMRect, outer: { left: number; right: number; top?: number }): void {
+    expect(inner.left).toBeGreaterThanOrEqual(outer.left - 0.5);
+    expect(inner.right).toBeLessThanOrEqual(outer.right + 0.5);
+    if (outer.top !== undefined) expect(inner.top).toBeGreaterThanOrEqual(outer.top - 0.5);
   }
 
   it('names the hovered frame once, beside the time, and never over the picture', async () => {
-    const { card, preview, label } = await hoverAt({ above: 300 });
+    const { q, preview, label } = await hoverAt({ above: 300 });
     expect(label.textContent?.trim()).toBe('0:05.00 · f120');
-    expect(card.textContent?.trim(), 'nothing drawn over the thumbnail').toBe('');
+    expect(q('[data-seek-thumb-card]')!.textContent?.trim(), 'nothing drawn over the thumbnail').toBe('');
     expect(preview.textContent?.match(/120/g), 'the frame number appears once').toHaveLength(1);
   });
 
-  it('shows a 228 x 128 picture (twice the old 114 x 64) when the pane has room', async () => {
-    const { card } = await hoverAt({ width: 600, above: 300 });
-    const canvas = card.querySelector('canvas')!;
+  it('shows a 228 x 128 picture on a 456 x 256 canvas that keeps its size and pixels after painting, a move and a resize', async () => {
+    const { q, seek, screen } = await hoverAt({ width: 600, above: 300 });
+    const canvas = q('[data-seek-thumbnail]') as HTMLCanvasElement;
     const r = canvas.getBoundingClientRect();
     expect([r.width, r.height]).toEqual([228, 128]);
-    expect([canvas.width, canvas.height], 'drawn at 2 device px per CSS px before the engine sizes it').toEqual([456, 256]);
+    const ctx = canvas.getContext('2d')!;
+    const after = (why: string): void => {
+      expect(q('[data-seek-thumbnail]'), `${why}: the same canvas`).toBe(canvas);
+      expect([canvas.width, canvas.height], `${why}: 2 device px per CSS px`).toEqual([456, 256]);
+      expect([...ctx.getImageData(228, 128, 1, 1).data], `${why}: the painted picture`).toEqual([255, 0, 0, 255]);
+    };
+    after('painted');
+    const box = seek.getBoundingClientRect();
+    seek.dispatchEvent(new PointerEvent('pointermove', {
+      clientX: box.left + box.width * 0.6, clientY: box.top + 8, pointerId: 1, pointerType: 'mouse', isPrimary: true, bubbles: true,
+    }));
+    await frames();
+    after('moved');
+    screen.container.querySelector<HTMLElement>('.vpe-theme-vscode-dark')!.style.width = '500px';
+    await frames();
+    after('resized');
   });
 
   it.each([0, 0.5, 1])('stays inside a 160 px pane, 16:9, at %s of the bar', async (fraction) => {
-    const { track, card, preview } = await hoverAt({ width: 160, above: 300 }, fraction);
-    const r = card.getBoundingClientRect();
-    const p = preview.getBoundingClientRect();
+    const { q, seek, preview } = await hoverAt({ width: 160, above: 300 }, fraction);
+    const track = seek.getBoundingClientRect();
+    const r = q('[data-seek-thumb-card]')!.getBoundingClientRect();
     expect(r.width).toBeLessThan(track.width);
     expect(r.width / r.height).toBeCloseTo(228 / 128, 1);
-    expect(p.left).toBeGreaterThanOrEqual(track.left - 0.5);
-    expect(p.right).toBeLessThanOrEqual(track.right + 0.5);
+    expectInside(preview.getBoundingClientRect(), { left: track.left, right: track.right });
   });
 
   it('shrinks in a short pane instead of leaving the top edge', async () => {
-    const { card, preview } = await hoverAt({ width: 600, above: 130 });
-    expect(card.getBoundingClientRect().height).toBeLessThan(128);
+    const { q, preview } = await hoverAt({ width: 600, above: 130 });
+    expect(q('[data-seek-thumb-card]')!.getBoundingClientRect().height).toBeLessThan(128);
     expect(preview.getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
+  });
+
+  it('keeps only the time and frame in a 160 x 100 pane, fully on screen', async () => {
+    await page.viewport(160, 100);
+    const { q, preview, label } = await hoverAt({ width: 160, above: 60 }, 0.9);
+    expect(q('[data-seek-thumb-card]'), 'no room for a picture').toBeNull();
+    expect(label.textContent).toMatch(/· f\d+/);
+    expectInside(preview.getBoundingClientRect(), { left: 0, right: 160, top: 0 });
+  });
+
+  it.each([40, 60, 80, 100, 130, 200])('never leaves the top edge with %s px above the bar, with or without a chapter line', async (above) => {
+    for (const chapters of [[], [{ start: 0, title: 'Opening titles' }]]) {
+      const { preview, screen } = await hoverAt({ width: 600, above, chapters });
+      expect(preview.getBoundingClientRect().top, `${chapters.length} chapter(s)`).toBeGreaterThanOrEqual(0);
+      await screen.unmount();
+    }
+  });
+
+  it('refits an open preview when the pane narrows under a still pointer, and stops listening once closed', async () => {
+    const { q, seek, preview, screen } = await hoverAt({ width: 1280, above: 300 }, 0.02);
+    expect(q('[data-seek-thumb-card]')!.getBoundingClientRect().width).toBe(230);
+    const pane = screen.container.querySelector<HTMLElement>('.vpe-theme-vscode-dark')!;
+    pane.style.width = '160px';
+    await frames();
+    const track = seek.getBoundingClientRect();
+    expect(track.width).toBe(120);
+    expect(q('[data-seek-thumb-card]')!.getBoundingClientRect().width).toBeLessThan(track.width);
+    expectInside(preview.getBoundingClientRect(), { left: track.left, right: track.right });
+    seek.dispatchEvent(new PointerEvent('pointerleave', { pointerId: 1, pointerType: 'mouse' }));
+    await tick();
+    pane.style.width = '1280px';
+    await frames();
+    expect(q('[data-seek-preview]'), 'a resize after close does not reopen it').toBeNull();
   });
 });
 
