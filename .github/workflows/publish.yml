@@ -140,7 +140,7 @@ jobs:
           VSIX="video-preview-enhanced-${VERSION}.vsix"
           FLAGS=""
           if [ "$PRE" = "true" ]; then FLAGS="--pre-release"; fi
-          npx --yes "@vscode/vsce@${VSCE_VERSION}" package $FLAGS --out "$VSIX"
+          npx --yes "@vscode/vsce@${VSCE_VERSION}" package --no-dependencies $FLAGS --out "$VSIX"
           echo "vsix=$VSIX" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

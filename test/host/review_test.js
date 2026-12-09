@@ -54,7 +54,7 @@ function checkCommon(out) {
 let out = dry('HEAD');
 let c = checkCommon(out);
 assert(c.some((x) => /worktree add --detach/.test(x)), 'temp worktree');
-assert(c.some((x) => /vsce package -o ".*vpe-[0-9a-f]{7}\.vsix"/.test(x)), 'vsce package');
+assert(c.some((x) => /vsce package --no-dependencies -o ".*vpe-[0-9a-f]{7}\.vsix"/.test(x)), 'vsce package');
 assert(c.some((x) => /code(\.cmd)?" --extensions-dir ".*" --user-data-dir ".*" --install-extension ".*\.vsix"/.test(x)),
   'VSIX install');
 assert(/version\s+:\s+\d+\.\d+\.\d+/.test(out) && /commit\s+:\s+[0-9a-f]{40}/.test(out), 'summary');
@@ -605,6 +605,9 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { retu
     assert(devPlan.some((x) => /npm run build/.test(x)), '--dev on a temp worktree plans npm run build');
     const vsixPlan = cmds(dry('HEAD'));
     assert(vsixPlan.some((x) => /npm run build/.test(x)), 'VSIX on a temp worktree plans npm run build');
+    // The temp worktree's node_modules is a junction to a donor checkout; with root "workspaces" npm then sees
+    // the linked tree as broken (ELSPROBLEMS), so vsce must not walk npm dependencies at all.
+    assert(vsixPlan.some((x) => /vsce package --no-dependencies /.test(x)), 'vsce skips the npm dependency walk');
 
     assert.strictEqual(typeof review.ensureWorktreeDeps, 'function', 'exports ensureWorktreeDeps');
     assert.strictEqual(typeof review.unlinkLinkedDirs, 'function', 'exports unlinkLinkedDirs');
