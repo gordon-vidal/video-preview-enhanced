@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { POSITION_WRITE_MS, POSITIONS_KEY, PositionStore, type FileStamp } from '../../src/ts/activation/position-store';
+import { POSITION_WRITE_MS, POSITIONS_KEY, PositionStore, STAT_WAIT_MS, type FileStamp } from '../../src/ts/activation/position-store';
 import type { HostClock, TimerHandle } from '../../src/ts/platform/clock';
 import type { Memento } from '../../src/ts/settings';
 
@@ -158,6 +158,27 @@ describe('PositionStore', () => {
     expect(kept).toHaveLength(200);
     expect(kept).toContain('/v/new.mp4');
     expect(kept).not.toContain('/old/0.mp4');
+  });
+
+  it('does not let a stat that never answers hold up dispose', async () => {
+    const files = new Map<string, FileStamp>([['/v/a.mp4', { size: 10, mtimeMs: 5 }]]);
+    const h = harness((file) => {
+      const st = files.get(file);
+      return st ? Promise.resolve(st) : new Promise<FileStamp>(() => {});
+    });
+    await h.store.save('/v/a.mp4', { t: 12, d: 60 });
+    void h.store.save('/net/dead.mp4', { t: 30, d: 60 });
+    let done = false;
+    const disposed = h.store.dispose().then(() => { done = true; });
+    await settle();
+    h.clock.advance(STAT_WAIT_MS - 1);
+    await settle();
+    expect(done).toBe(false);
+    h.clock.advance(1);
+    await disposed;
+    expect(Object.keys(h.state.stored())).toEqual(['/v/a.mp4']);
+    expect(h.logs).toEqual([`playback positions: a file did not answer within ${STAT_WAIT_MS} ms; its position is not stored`]);
+    expect(h.clock.pending).toBe(0);
   });
 
   it('logs a failed write instead of throwing', async () => {

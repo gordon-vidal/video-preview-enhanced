@@ -61,7 +61,7 @@ export async function unpack(archive: string, storageDir: string, runFn: RunTool
 
 const unpackedAt = (name: string): number => (UNPACKED_RE.test(name) ? parseInt(name.slice(name.indexOf('-') + 1), 36) : NaN);
 
-/** Removes archives unpacked before `keep`, never a newer one; a folder an ffmpeg still runs from on Windows stays until the next pick. */
+/** Removes archives unpacked before `keep`, never a newer one; a folder an ffmpeg still runs from on Windows stays until the next pick. Call it once `keep` is saved: until then the setting still names an older one. */
 export async function pruneUnpacked(storageDir: string, keep: string): Promise<string[]> {
   const root = path.join(storageDir, UNPACK_DIR);
   const keepAt = unpackedAt(path.basename(keep));
@@ -113,6 +113,5 @@ export async function resolveLocal(picked: string, opts: ResolveLocalOptions = {
     await drop();
     throw new Error(`${found.ffprobe} does not run as ffprobe`);
   }
-  if (unpackedTo && opts.storageDir) await pruneUnpacked(opts.storageDir, unpackedTo);
   return { ...found, version: line, unpackedTo };
 }

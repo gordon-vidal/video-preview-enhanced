@@ -122,6 +122,33 @@ async function probeFake() {
     fail = false;
     assert.strictEqual(await rsm.audioEncoderFor(spawnFail, exec2), 'opus', 'a probe that did not start is not cached');
   }
+  // An ffmpeg that always hangs: two timed-out probes in a row, then no stream open waits 2 x 10 s for five minutes.
+  {
+    const tools = { ffmpeg: 'audio-probe', version: 'hangs' };
+    let time = 0;
+    let attempts = 0;
+    let hung = true;
+    const exec = async (cmd, args) => {
+      attempts++;
+      return hung ? { code: null, stdout: '', stderr: '' } : { code: args[args.indexOf('-c:a') + 1] === 'libopus' ? 0 : 1 };
+    };
+    const ask = () => rsm.audioEncoderFor(tools, exec, () => time);
+    assert.strictEqual(await ask(), null);
+    assert.strictEqual(await ask(), null);
+    assert.strictEqual(attempts, 4);
+    time += 5 * 60000 - 1;
+    assert.strictEqual(await ask(), null);
+    assert.strictEqual(attempts, 4, 'backing off after two timed-out probes');
+    time += 1;
+    assert.strictEqual(await ask(), null);
+    assert.strictEqual(attempts, 6, 'probed again after five minutes, and back off at once');
+    time += 5 * 60000;
+    hung = false;
+    assert.strictEqual(await ask(), 'libopus');
+    time += 60 * 60000;
+    assert.strictEqual(await ask(), 'libopus');
+    assert.strictEqual(attempts, 7, 'a definite answer is kept');
+  }
   // Keep a confirmed pick in the store. A stream failure prompts a new probe.
   const store = { data: {}, get(k) { return this.data[k]; }, async update(k, v) { this.data[k] = v; } };
   let runs = 0;

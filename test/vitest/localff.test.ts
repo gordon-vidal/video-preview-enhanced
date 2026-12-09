@@ -262,7 +262,7 @@ describe('resolveLocal', () => {
     expect(got.ffmpeg).toBe(path.join(got.unpackedTo ?? '', 'ffmpeg-8.1', 'bin', FFMPEG));
   });
 
-  it('drops earlier unpacked archives once the new one is checked', async () => {
+  it('keeps earlier unpacked archives once the new one is checked: the saved setting may still name one', async () => {
     const work = tmp();
     const archive = path.join(work, 'ffmpeg-9.0.zip');
     fs.writeFileSync(archive, '');
@@ -270,6 +270,8 @@ describe('resolveLocal', () => {
     tools(earlier);
     const { run } = fakeRun({ onTar: (args) => { tools(String(args[3])); return { code: 0 }; } });
     const got = await localff.resolveLocal(archive, { run, storageDir: work });
+    expect(fs.readdirSync(path.join(work, 'ffmpeg-local')).sort()).toEqual([path.basename(earlier), path.basename(got.unpackedTo ?? '')].sort());
+    await localff.pruneUnpacked(work, got.unpackedTo ?? '');
     expect(fs.readdirSync(path.join(work, 'ffmpeg-local'))).toEqual([path.basename(got.unpackedTo ?? '')]);
   });
 

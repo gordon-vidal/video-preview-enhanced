@@ -459,12 +459,16 @@ async function until(ready, why, ms = 10000) {
         spawn: (cmd, a) => spawn(cmd, a, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }) });
       let dec = make();
       let processes = 1;
+      // Jumps whose remux fed the clip's last frame (299), read from the timeline fed to the process (S + frames past
+      // the target), not from the decoder's own "ended": a process that ends early does not count.
+      let toEnd = 0;
+      let lastFedToEnd = false;
       try {
         // Back and forth, on keyframes (0, 50, 100), one before and after one, deep into a GOP, near the end.
         for (const n of [37, 100, 99, 151, 50, 12, 250, 201, 0, 149, 296, 120]) {
           let seg = dec.segment(n / fps);
           if (!seg) { // only the source's end may end a warm process
-            assert.ok(dec.ended, `${codec} ${rate}: the process before the jump to ${n} ended, not by the source's end: ${dec.err}`);
+            assert.ok(dec.ended && lastFedToEnd, `${codec} ${rate}: the process before the jump to ${n} ended before the source's end: ${dec.err}`);
             dec.dispose(); dec = make(); processes++; seg = dec.segment(n / fps);
           }
           assert.ok(seg);
@@ -474,6 +478,8 @@ async function until(ready, why, ms = 10000) {
             seg.once('close', (code) => { if (code) { clearTimeout(timer); reject(new Error(`${codec} ${rate} frame ${n}: ${seg.err.text}`)); } });
           });
           seg.kill();
+          lastFedToEnd = dec.fedUntil >= seg.S + (299 - n - 0.5) / probed.video.fps;
+          if (lastFedToEnd) toEnd++;
           const y = spawnSync('ffmpeg', ['-v', 'error', '-f', 'h264', '-i', 'pipe:0', '-frames:v', '1', '-pix_fmt', 'yuv420p', '-f', 'rawvideo', 'pipe:1'],
             { input: first, windowsHide: true });
           const Y = y.stdout; // 288 x 160, the Y plane first
@@ -486,8 +492,9 @@ async function until(ready, why, ms = 10000) {
           assert.strictEqual(shown, n, `${codec} ${rate}: the jump to frame ${n} shows frame ${shown}`);
         }
         // How many jumps reach the source's end is the machine's timing (the remux outruns a slow reader and finishes the
-        // clip before the picture is taken), so the count is reported, not capped: every restart was asserted above.
-        console.log(`warm decoder: ${codec} ${rate} fps (${enc}, B-frames${codec === 'hevc' ? ', open GOP' : ''}): 12 jumps on the exact frame, ${processes} process(es)`);
+        // clip before the picture is taken), so restarts are bounded by those jumps, not by a fixed count.
+        assert.ok(processes - 1 <= toEnd, `${codec} ${rate}: ${processes} processes for ${toEnd} jump(s) that reached the source's end`);
+        console.log(`warm decoder: ${codec} ${rate} fps (${enc}, B-frames${codec === 'hevc' ? ', open GOP' : ''}): 12 jumps on the exact frame, ${processes} process(es), ${toEnd} jump(s) to the end`);
       } finally { dec.dispose(); }
     }
   } finally { removeTempDir(dir); }
