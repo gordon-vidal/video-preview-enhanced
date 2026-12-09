@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEBUG_COMMANDS, createDebugCommands } from '../../src/ts/debug-cmd';
 import type {
-  DebugChannel, DebugChannelOptions, DebugClip, DebugCommandDeps, DebugContext, DebugMemento, DebugUri, DebugViewer, PickEntry,
+  DebugClip, DebugCommandDeps, DebugContext, DebugMemento, DebugUri, DebugViewer, PickEntry,
 } from '../../src/ts/debug-cmd';
 
 const sleeps = vi.hoisted(() => ({ pending: [] as Array<() => void> }));
@@ -27,7 +27,7 @@ class FakeMemento implements DebugMemento {
 interface FakeViewer extends DebugViewer { readonly posted: Array<Readonly<Record<string, unknown>>> }
 
 function makeViewer(init: {
-  title?: string; clips?: DebugClip[]; disposed?: boolean; framePort?: unknown; webviewOrigin?: string;
+  title?: string; clips?: DebugClip[]; disposed?: boolean;
   decoders?: Map<unknown, unknown>; addUri?: DebugViewer['addUri'];
 } = {}): FakeViewer {
   const posted: Array<Readonly<Record<string, unknown>>> = [];
@@ -35,30 +35,11 @@ function makeViewer(init: {
     posted,
     disposed: init.disposed ?? false,
     session: { title: init.title ?? 'clip.mp4', clips: init.clips ?? [{ id: 1, uri: fileUri('/v/clip.mp4'), kind: 'file' }] },
-    framePort: init.framePort,
-    webviewOrigin: init.webviewOrigin,
-    benchChannels: init.framePort ? new Set<DebugChannel>() : undefined,
     post: (message) => { posted.push(message); },
     addUri: init.addUri ?? (async () => undefined),
     debugState: () => ({ title: init.title ?? 'clip.mp4' }),
     decoderOf: (id) => init.decoders?.get(id),
   };
-}
-
-class FakeChannel implements DebugChannel {
-  static readonly made: FakeChannel[] = [];
-  connected = false;
-  buffered = 0;
-  readonly frames: number[] = [];
-  ended = 0;
-  closed = 0;
-  drain: (() => void) | undefined;
-  constructor(readonly options: DebugChannelOptions) { FakeChannel.made.push(this); }
-  urls() { return { http: 'http://127.0.0.1:1/f/x', ws: 'ws://127.0.0.1:1/f/x' }; }
-  sendFrame(_kind: number, t: number): void { this.frames.push(t); }
-  sendEnd(): void { this.ended++; }
-  onDrain(callback: () => void): void { this.drain = callback; }
-  close(): void { this.closed++; }
 }
 
 class FakeRemoteStream {
@@ -150,7 +131,6 @@ function harness(options: { logFile?: string; withoutOptional?: boolean; viewers
     log: (message) => { logs.push(message); },
     logFile,
     viewers: options.viewers ?? [],
-    frameserver: { Channel: FakeChannel },
     remotestream: { RemoteStream: FakeRemoteStream },
     setPickHook: (hook) => { hooks.push(hook); },
     openUrl: async (_context, url, where) => { opened.push({ url, where }); if (url === 'bad') throw new Error('open failed'); },
@@ -181,7 +161,7 @@ function harness(options: { logFile?: string; withoutOptional?: boolean; viewers
 
 const flush = (): Promise<void> => new Promise((resolve) => { setImmediate(resolve); });
 
-afterEach(() => { sleeps.pending.length = 0; FakeChannel.made.length = 0; });
+afterEach(() => { sleeps.pending.length = 0; });
 
 describe('install', () => {
   it('watches nothing without a log file', () => {
@@ -716,97 +696,6 @@ describe('tabs and host state', () => {
     expect(JSON.parse((h.logs[0] ?? '').slice('debug host '.length))).toMatchObject({
       popupShown: 0, onboardingDecisions: 0, onboardingPending: false, link: null, viewers: [], tabs: [], restoredTabs: [],
     });
-  });
-});
-
-describe('bench', () => {
-  it('posts a start message and count frames of the given size to each named viewer', () => {
-    const a = makeViewer({ title: 'a.mp4' });
-    const b = makeViewer({ title: 'b.mp4' });
-    const h = harness({ viewers: [a, b] });
-    h.send({ bench: true, name: 'a.mp4', count: 3, size: 4 });
-    expect(a.posted.map((m) => m.type)).toEqual(['benchStart', 'bench', 'bench', 'bench']);
-    expect(a.posted[0]).toEqual({ type: 'benchStart', count: 3, size: 4 });
-    expect(a.posted[3]).toMatchObject({ type: 'bench', i: 2 });
-    expect((a.posted[3]?.data as Uint8Array).byteLength).toBe(4);
-    expect(b.posted).toEqual([]);
-  });
-
-  it('defaults to 60 frames of 1080p RGBA', () => {
-    const a = makeViewer();
-    const h = harness({ viewers: [a] });
-    h.send({ bench: true });
-    expect(a.posted).toHaveLength(61);
-    expect(a.posted[0]).toEqual({ type: 'benchStart', count: 60, size: 3110400 });
-  });
-
-  it('ignores benchFs unless the mode is http or ws', () => {
-    const a = makeViewer({ framePort: 1, webviewOrigin: 'vscode-webview://abc' });
-    const h = harness({ viewers: [a] });
-    h.send({ benchFs: 'tcp' }, { benchFs: true });
-    h.commands.benchFrameServer({ benchFs: 'udp' });
-    expect(FakeChannel.made).toEqual([]);
-    expect(a.posted).toEqual([]);
-  });
-
-  it('skips a viewer without a frame port, an origin or bench channels', () => {
-    const noPort = makeViewer({ webviewOrigin: 'vscode-webview://abc' });
-    const noOrigin = makeViewer({ framePort: 1 });
-    const h = harness({ viewers: [noPort, noOrigin] });
-    h.send({ benchFs: 'ws' });
-    expect(FakeChannel.made).toEqual([]);
-  });
-
-  it('opens a channel for the viewer, tells its page the URL and streams the frames then the end', () => {
-    const a = makeViewer({ framePort: 1, webviewOrigin: 'vscode-webview://abc' });
-    const h = harness({ viewers: [a] });
-    h.send({ benchFs: 'ws', count: 3, size: 8 });
-    const channel = FakeChannel.made[0] as FakeChannel;
-    expect(channel.options).toMatchObject({ origin: 'vscode-webview://abc', expiresIn: 60000 });
-    expect(a.benchChannels?.has(channel)).toBe(true);
-    expect(a.posted).toEqual([{ type: 'benchFs', mode: 'ws', url: 'ws://127.0.0.1:1/f/x', count: 3, size: 8 }]);
-    channel.connected = true;
-    channel.options.onConnect();
-    expect(channel.frames).toEqual([0, 1 / 30, 2 / 30]);
-    expect(channel.ended).toBe(1);
-    channel.options.onLost();
-    expect(channel.closed).toBe(1);
-    channel.options.onClose();
-    expect(a.benchChannels?.size).toBe(0);
-  });
-
-  it('uses the http URL for mode http', () => {
-    const a = makeViewer({ framePort: 1, webviewOrigin: 'vscode-webview://abc' });
-    const h = harness({ viewers: [a] });
-    h.send({ benchFs: 'http' });
-    expect(a.posted[0]).toMatchObject({ mode: 'http', url: 'http://127.0.0.1:1/f/x', count: 60, size: 3110400 });
-  });
-
-  it('pauses while the socket is backed up and resumes on drain', () => {
-    const a = makeViewer({ framePort: 1, webviewOrigin: 'vscode-webview://abc' });
-    const h = harness({ viewers: [a] });
-    h.send({ benchFs: 'ws', count: 4, size: 10 });
-    const channel = FakeChannel.made[0] as FakeChannel;
-    channel.connected = true;
-    channel.buffered = 100;
-    channel.options.onConnect();
-    expect(channel.frames).toHaveLength(1);
-    expect(channel.ended).toBe(0);
-    channel.buffered = 0;
-    channel.drain?.();
-    expect(channel.frames).toHaveLength(4);
-    expect(channel.ended).toBe(1);
-  });
-
-  it('stops sending when the connection drops', () => {
-    const a = makeViewer({ framePort: 1, webviewOrigin: 'vscode-webview://abc' });
-    const h = harness({ viewers: [a] });
-    h.send({ benchFs: 'ws', count: 4, size: 10 });
-    const channel = FakeChannel.made[0] as FakeChannel;
-    channel.connected = false;
-    channel.options.onConnect();
-    expect(channel.frames).toEqual([]);
-    expect(channel.ended).toBe(0);
   });
 });
 

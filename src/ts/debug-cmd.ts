@@ -25,29 +25,6 @@ export interface DebugClip {
   readonly kind?: string | undefined;
 }
 
-/** A frame-server channel (src/frameserver.js Channel) as the bench uses it. */
-export interface DebugChannel {
-  readonly connected: boolean;
-  readonly buffered: number;
-  urls(): Readonly<Record<'http' | 'ws', string>>;
-  sendFrame(kind: number, t: number, w: number, h: number, ys: number, payload: Uint8Array): unknown;
-  sendEnd(gen: number): unknown;
-  onDrain(callback: () => void): void;
-  close(): void;
-}
-
-export interface DebugChannelOptions {
-  readonly origin: string;
-  readonly expiresIn: number;
-  readonly onClose: () => void;
-  readonly onConnect: () => void;
-  readonly onLost: () => void;
-}
-
-export interface DebugFrameserver {
-  readonly Channel: new (options: DebugChannelOptions) => DebugChannel;
-}
-
 export interface DebugRemoteStream {
   readonly proc?: { kill(signal: string): unknown } | null | undefined;
 }
@@ -62,9 +39,6 @@ export interface DebugViewer {
     readonly title?: string | undefined;
     readonly clips: readonly DebugClip[];
   };
-  readonly framePort?: unknown;
-  readonly webviewOrigin?: string | undefined;
-  readonly benchChannels?: Set<DebugChannel> | undefined;
   testPickSubtitles?: DebugUri[];
   post(message: Readonly<Record<string, unknown>>): void;
   addUri(uri: DebugUri, options: { readonly allowDuplicate: boolean }): Promise<unknown>;
@@ -126,7 +100,6 @@ export interface DebugCommandDeps {
   readonly log: (message: string) => void;
   readonly logFile: string;
   readonly viewers: Iterable<DebugViewer>;
-  readonly frameserver: DebugFrameserver;
   readonly remotestream: DebugRemotestream;
   readonly setPickHook: (hook: ((items: PickEntry[]) => Promise<unknown>) | null) => void;
   readonly openUrl: (context: DebugContext, url: string, where: string) => Promise<unknown>;
@@ -144,7 +117,6 @@ export interface DebugCommandDeps {
 
 export interface DebugCommands {
   install(context: DebugContext): void;
-  benchFrameServer(command: DebugCommand): void;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -163,7 +135,7 @@ const listOf = (value: unknown, what: string): unknown[] => {
 };
 
 export function createDebugCommands(deps: DebugCommandDeps): DebugCommands {
-  const { vscode, fs, log, logFile, viewers, frameserver, remotestream, setPickHook, openUrl, openLink, resetTools, setCompareFiles } = deps;
+  const { vscode, fs, log, logFile, viewers, remotestream, setPickHook, openUrl, openLink, resetTools, setCompareFiles } = deps;
   const fileUri = (path: unknown): DebugUri => {
     if (typeof path !== 'string') throw new TypeError('a file path was expected');
     return vscode.Uri.file(path);
@@ -175,42 +147,6 @@ export function createDebugCommands(deps: DebugCommandDeps): DebugCommands {
   const comparing = (): DebugViewer[] => [...viewers].filter((v) => !v.disposed && v.session.clips.length >= 2);
   const tabLists = (): { label: string; active: boolean; viewType: unknown }[][] =>
     (vscode.window.tabGroups?.all ?? []).map((g) => g.tabs.map((t) => ({ label: t.label, active: t.isActive, viewType: viewTypeOf(t.input) })));
-
-  function benchFrameServer(c: DebugCommand): void {
-    if (c.benchFs !== 'http' && c.benchFs !== 'ws') return;
-    const mode = c.benchFs;
-    const size = Number(c.size) || 3110400;
-    const count = Number(c.count) || 60;
-    let data: Uint8Array | undefined;
-    for (const sess of named(c)) {
-      const channels = sess.benchChannels;
-      const origin = sess.webviewOrigin;
-      if (!sess.framePort || !origin || !channels) continue;
-      data ||= Buffer.alloc(size, 7);
-      const payload = data;
-      const ch: DebugChannel = new frameserver.Channel({
-        origin,
-        expiresIn: 60000,
-        onClose: () => channels.delete(ch),
-        onConnect: () => {
-          let i = 0;
-          const pump = (): void => {
-            while (i < count && ch.connected) {
-              ch.sendFrame(0, i / 30, 0, 0, 0, payload);
-              i++;
-              if (ch.buffered > 4 * size) { ch.onDrain(pump); return; }
-            }
-            if (i >= count) ch.sendEnd(0);
-          };
-          pump();
-        },
-        onLost: () => ch.close(),
-      });
-      channels.add(ch);
-      const urls = ch.urls();
-      sess.post({ type: 'benchFs', mode, url: urls[mode], count, size });
-    }
-  }
 
   function install(context: DebugContext): void {
     if (!logFile) return;
@@ -383,16 +319,6 @@ export function createDebugCommands(deps: DebugCommandDeps): DebugCommands {
         log('debug subtitles picker ready');
         return;
       }
-      if (c.bench) {
-        const size = Number(c.size) || 3110400;
-        const count = Number(c.count) || 60;
-        for (const sess of named(c)) {
-          sess.post({ type: 'benchStart', count, size });
-          for (let i = 0; i < count; i++) sess.post({ type: 'bench', i, data: new Uint8Array(size) });
-        }
-        return;
-      }
-      if (c.benchFs) { benchFrameServer(c); return; }
       if (c.action === 'remoteStreamKill') {
         for (const v of named(c)) {
           for (const x of v.session.clips) {
@@ -450,5 +376,5 @@ export function createDebugCommands(deps: DebugCommandDeps): DebugCommands {
     context.subscriptions.push({ dispose: () => { lifetime.abort(); fs.unwatchFile(cmdFile); } });
   }
 
-  return { install, benchFrameServer };
+  return { install };
 }

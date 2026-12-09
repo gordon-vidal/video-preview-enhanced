@@ -33,7 +33,6 @@ interface Parts {
   readonly loader: ClipLoader;
   readonly prefs: ViewerPrefs;
   readonly rail: RailHost;
-  readonly benchChannels: Set<{ close(): void }>;
 }
 
 function wireSession(core: ViewerCore, p: Parts, init: ViewerInit, media: ViewerInit['context']['extensionUri']): ViewerSession {
@@ -108,9 +107,8 @@ export function createUnifiedViewer(init: ViewerInit): UnifiedViewer {
     decoders, loader, blocks: new BlockFiles(core, decoders), frames: new FrameRequests(core, decoders),
     watch: new ClipWatch(core, (id, why) => loader.reprepare(id, why)),
     positions: new SavedPositions(core), subs: new Subtitles(core), prefs: new ViewerPrefs(core, decoders, loader),
-    rail: new RailHost(core, loader, openTarget), benchChannels: new Set(),
+    rail: new RailHost(core, loader, openTarget),
   };
-  const closeBenches = (): void => { for (const ch of [...p.benchChannels]) ch.close(); };
   /** Whether this panel showed the video before: not after a reload or a recreated document. */
   const shownVideos = new Set<string>();
   const videoKey = (c: ViewerClip): string => (c.uri ? fileKey(c.uri) : c.id);
@@ -170,7 +168,6 @@ export function createUnifiedViewer(init: ViewerInit): UnifiedViewer {
       core.origin = typeof m.origin === 'string' && ORIGIN.test(m.origin) ? m.origin : null;
       decoders.closeAll();
       p.frames.cancelExports();
-      closeBenches();
     }
     if (m.type === 'log') { core.log(`webview: ${String(m.msg)}`); return undefined; }
     const done = Promise.resolve(session.onMessage(m)).catch((e: unknown) => {
@@ -195,7 +192,6 @@ export function createUnifiedViewer(init: ViewerInit): UnifiedViewer {
     p.frames.abortThumb();
     p.rail.cancelHandoff();
     p.frames.cancelExports();
-    closeBenches();
     p.rail.dispose();
     p.watch.closeAll();
     decoders.closeAll();
@@ -266,9 +262,6 @@ export function createUnifiedViewer(init: ViewerInit): UnifiedViewer {
     useOriginalVideo: () => session.clips.filter((c) => decoders.kindOf(c.id) === 'stream').map((c) => decoders.toBuiltIn(c.id)).some(Boolean),
     lossyTiles: () => core.clips().filter((c) => { const d = decoders.decoderOf(c.id); return !!d && typeof d.lossy === 'function' && d.lossy(); }),
     onDispose: null,
-    framePort: deps.framePort,
-    get webviewOrigin() { return core.origin; },
-    benchChannels: p.benchChannels,
     get disposed() { return core.disposed; },
     closed: closing.signal,
     show() {

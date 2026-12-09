@@ -6,8 +6,6 @@
 //   native-transfer-fallback: the frame server refused (VPE_NATIVE_TRANSPORT=fail, test hook): the
 //                             player falls back to postMessage by itself, at 1080p, and plays.
 // With VPE_TRANSFER_BENCH=1 in the runner's environment, also:
-//   transfer-bench:           raw throughput into the webview of postMessage, WebSocket and
-//                             streaming fetch, 1080p and 4K frame sizes (no decoding).
 //   native-bench-<h>-<mode>:  long clips from VPE_TRANSFER_CLIPS (a folder) at nativeMaxHeight <h> (0: automatic)
 //                             (VPE_TRANSFER_HEIGHTS, default 0,1080) over each transport
 //                             (VPE_TRANSFER_MODES, default auto,message): shown fps, MB/s, host stats.
@@ -128,33 +126,6 @@ const functional = [
 ];
 
 const bench = !process.env.VPE_TRANSFER_BENCH ? [] : [
-  {
-    name: 'transfer-bench',
-    async run(vs, h) {
-      const file = 'h264_8_1080p.mp4';
-      const from = await h.openClip(vs, path.join(h.MEDIA, file));
-      await vs.waitLog(new RegExp(`\\[${h.esc(file)}\\] webview: first frame shown`), { from, timeout: 45000 });
-      vs.send({ action: 'pause', name: file });
-      await h.sleep(1000);
-      const out = [];
-      for (const [label, size, count] of [['1080p', 3110400, 240], ['2160p', 12441600, 90]]) {
-        for (const mode of ['message', 'ws', 'http']) {
-          const p = [];
-          let line = null;
-          for (let rep = 0; rep < 2; rep++) { // the second run is the number (warm)
-            const m0 = vs.mark();
-            vs.send(mode === 'message' ? { bench: true, size, count, name: file } : { benchFs: mode, size, count, name: file });
-            line = await vs.waitLog(mode === 'message' ? /webview: bench: / : /webview: benchFs: /, { from: m0, timeout: 60000 }).catch((e) => { p.push(e.message); return null; });
-            await h.sleep(1500);
-          }
-          const mbs = line && /= (\d+) MB\/s/.exec(line);
-          if (!mbs) p.push(`no result: ${line}`);
-          out.push(res(`${label}/${mode}`, p, { mbs: mbs ? +mbs[1] : null, fps: mbs ? Math.round(+mbs[1] * 1e6 / size) : null, line: line && line.replace(/^.*webview: /, '') }));
-        }
-      }
-      return out;
-    },
-  },
   ...(() => {
     const dir = process.env.VPE_TRANSFER_CLIPS;
     if (!dir) return [];

@@ -253,16 +253,6 @@ async function test(name, fn) { await fn(); n++; console.log(`ok - ${name}`); }
     assert.deepEqual(pipe.rendition, { width: 960, height: 540, lossy: true, route: 'wasm' });
   });
 
-  await test('a seek before the first picture is deferred until it arrives, then taken once', () => {
-    const { pipe } = make();
-    assert.equal(pipe.takeDeferredSeek(), undefined);
-    assert.ok(pipe.deferSeek(3));
-    assert.ok(pipe.deferSeek(4), 'the newest wins');
-    assert.equal(pipe.deferSeek(NaN), false);
-    assert.equal(pipe.takeDeferredSeek(), 4);
-    assert.equal(pipe.takeDeferredSeek(), undefined);
-  });
-
   await test('dispose ends the EpochTracker and drops every later event', () => {
     const { epochs, pipe } = make();
     const gen = pipe.beginReread();
@@ -273,7 +263,7 @@ async function test(name, fn) { await fn(); n++; console.log(`ok - ${name}`); }
     assert.equal(pipe.flushed(token), 'stale');
     assert.equal(pipe.rereadDone(gen, true), 'stale');
     for (const ev of [() => pipe.request(), () => pipe.restart(), () => pipe.rewound(), () => pipe.reconfigure(),
-      () => pipe.switchToSoftware(), () => pipe.holdForPicture(0), () => pipe.deferSeek(1), () => pipe.setRendition({ width: 1, height: 1, lossy: false, route: 'native' })]) {
+      () => pipe.switchToSoftware(), () => pipe.holdForPicture(0), () => pipe.setRendition({ width: 1, height: 1, lossy: false, route: 'native' })]) {
       assert.equal(ev(), false);
     }
     assert.equal(pipe.beginFlush(), null);

@@ -5,14 +5,9 @@
 // NativeDecoder's automatic fallback to postMessage when the webview never connects.
 const { finish } = require('../lib/finish');
 const assert = require('assert');
-const { once } = require('events');
-const disk = require('fs');
 const http = require('http');
-const os = require('os');
-const path = require('path');
 const fs = require('../../src/frameserver');
 const { NativeDecoder } = require('../../src/native');
-const { load } = require('./mock_vscode');
 
 const origin = 'vscode-webview://abc';
 const owner = { Origin: origin };
@@ -47,46 +42,6 @@ function readRecords(stream, n) {
     stream.on('error', reject);
     stream.on('end', () => reject(new Error(`stream ended after ${out.length} records`)));
   });
-}
-
-async function interruptedBenchmarks() {
-  const file = path.join(os.tmpdir(), `vpe_benchfs_${process.pid}.mkv`);
-  const log = `${file}.log`;
-  disk.writeFileSync(file, Buffer.alloc(1));
-  const h = load({ env: { VPE_LOG: log }, settings: { 'videoPreviewEnhanced.decoder': 'builtin' } });
-  const s = h.open(file);
-  const bench = async () => {
-    const from = s.posted.length;
-    disk.appendFileSync(`${log}.cmd`, JSON.stringify({ benchFs: 'http', size: 3110400, count: 180 }) + '\n');
-    await s.until((posted) => posted.slice(from).some((m) => m.type === 'benchFs'));
-    return s.posted.slice(from).find((m) => m.type === 'benchFs').url;
-  };
-  try {
-    await s.shown;
-    assert.ok(s.panel.webview.html.includes(`http://127.0.0.1:${fs.port}`), 'CSP permits the selected port');
-    assert.ok(!s.panel.webview.html.includes('127.0.0.1:*'), 'CSP has no wildcard port');
-    await s.send({ type: 'ready', origin });
-    const dropped = await bench();
-    const res = await get(dropped, owner);
-    assert.strictEqual(res.statusCode, 200);
-    const closed = once(res, 'close');
-    res.destroy(); // stop reading while the benchmark waits for drain
-    await closed;
-    await new Promise((r) => setTimeout(r, 100));
-    assert.strictEqual((await get(dropped, owner)).statusCode, 403, 'disconnect closed the benchmark channel');
-
-    // VS Code recreated the document (a second 'ready' from the same page): its waiting channel closes.
-    const reloaded = await bench();
-    await s.send({ type: 'ready', origin, boot: 'document-2' });
-    assert.strictEqual((await get(reloaded, owner)).statusCode, 403, 'a new document closed a waiting channel');
-    const disposed = await bench();
-    s.panel.dispose();
-    assert.strictEqual((await get(disposed, owner)).statusCode, 403, 'disposal closed a waiting channel');
-  } finally {
-    s.panel.dispose();
-    h.dispose();
-    for (const f of [file, log, `${log}.cmd`]) disk.rmSync(f, { force: true });
-  }
 }
 
 (async () => {
@@ -169,6 +124,5 @@ async function interruptedBenchmarks() {
   // 'message' never opens a channel.
   assert.strictEqual(await new NativeDecoder({ tools: {}, file: 'x', post() {}, postRaw() {}, log() {} }).openChannel(), null);
 
-  await interruptedBenchmarks();
   finish('frameserver: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

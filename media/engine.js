@@ -942,8 +942,6 @@ function createEngine(env) {
         if (!this.playing) this.pauseT = fr.t;
         else if (this.seekTarget === null) { this.pauseT = fr.t; this.reanchor(fr.t); }
         if (this.pendingCues) { const p = this.pendingCues; this.pendingCues = null; for (const c of p) if (c.track === this.subId) this.emitCue(c); }
-        const deferred = this.pipeline().takeDeferredSeek();
-        if (deferred !== undefined) clock.setTimer(() => this.seekTime(deferred), 0);
       }
       this.lastT = fr.t;
       if (this.seekTarget !== null) {
@@ -1984,7 +1982,7 @@ function createEngine(env) {
     backLead(t, playing, recoverTransport) {
       const planner = this.backLeads ??= new BackLeadPlanner();
       const eligible = !!this.cfg?.native && !this.remoteStream && !playing && !recoverTransport && !this.hidden
-        && this.scrubHeldT === undefined && !this.cfg?.noStepBack && this.vmode !== 'none';
+        && this.scrubHeldT === undefined && this.vmode !== 'none';
       const kept = this.shownFrame ?? this.lastShown;
       return planner.plan({ target: t, shown: this.shownT, fps: this.fps || 30, eligible,
         budgetBytes: eligible ? this.frameStore().stats().budgetBytes : 0, frameBytes: frameBytes(kept) });
@@ -2480,7 +2478,7 @@ function createEngine(env) {
     syncBackBudget() {
       if (!this.frames) return;
       const { behind } = resolveFrameBudget({ frames: this.budget(), hidden: !!this.hidden, remote: !!this.remoteStream,
-        paused: !this.playing, dir: this.backDir, overrideMB: this.cfg.noStepBack ? 0 : this.cfg.backHistoryMB });
+        paused: !this.playing, dir: this.backDir, overrideMB: this.cfg.backHistoryMB });
       this.frames.setBudget(behind);
     }
 
@@ -2553,7 +2551,7 @@ function createEngine(env) {
     }
 
     keepBack(fr) {
-      if (this.playing || this.hidden || this.cfg.noStepBack || fr.spilling) { this.release(fr); return; }
+      if (this.playing || this.hidden || fr.spilling) { this.release(fr); return; }
       // Copies of pictures far before a seek target are wasted work: they would be evicted first.
       if (fr.vf && (this.noSpill || (this.seekTarget !== null && this.seekTarget - fr.t > 3))) { this.release(fr); return; }
       this.frameStore().put(fr);
@@ -2564,7 +2562,7 @@ function createEngine(env) {
      * is copied on pause, or now when the copy cannot slow playback. Takes ownership of `fr`.
      */
     keepTail(fr) {
-      const off = this.hidden || this.cfg.noStepBack || this.nonRefUsed || this.fast || this.fastUsed || this.skipping || fr.spilling;
+      const off = this.hidden || this.nonRefUsed || this.fast || this.fastUsed || this.skipping || fr.spilling;
       if (off || !Number.isFinite(fr.t)) { this.release(fr); return; }
       const store = this.frameStore();
       store.setPlayhead(fr.t, 1);
@@ -2583,7 +2581,7 @@ function createEngine(env) {
     flushTail() {
       if (!this.tail || !this.tail.size) return;
       const run = this.tail.drain();
-      if (this.hidden || this.cfg.noStepBack) { for (const fr of run) this.release(fr); return; }
+      if (this.hidden) { for (const fr of run) this.release(fr); return; }
       const store = this.frameStore();
       for (const fr of run) store.put(fr);
     }
@@ -2673,7 +2671,6 @@ function createEngine(env) {
       if (at(this.lastShown)) return this.lastShown.prevT;
       return undefined;
     }
-    deferSeek(t) { if (this.startT === null) this.pipeline().deferSeek(t); else this.seekTime(t); }
     setRate(r) {
       if (r === this.rate) return;
       const now = this.now();

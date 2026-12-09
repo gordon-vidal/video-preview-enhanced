@@ -301,9 +301,6 @@ export interface UnifiedViewer extends FullscreenViewer {
   useOriginalVideo(): boolean;
   lossyTiles(): ViewerClip[];
   onDispose: (() => void) | null;
-  readonly framePort: number | undefined;
-  readonly webviewOrigin: string | null;
-  readonly benchChannels: Set<{ close(): void }>;
   readonly disposed: boolean;
   readonly closed: AbortSignal;
   show(): void;
