@@ -8,6 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const lib = require('../lib');
+const { ffTool } = require('../../lib/frames');
 
 const ASSOC = { '*.mp4': 'videoPreviewEnhanced.playerOptional' };
 const FPS = 25;
@@ -38,6 +39,21 @@ function makeClip(ffmpeg) {
   return out;
 }
 
+/**
+ * The clip's frame count and rate from its container (ffprobe packet count: no decode), the oracle for every frame the
+ * test expects. The seek bar and the player state under test must never supply it.
+ */
+function probeClip(ffmpeg, file) {
+  const r = spawnSync(ffTool(ffmpeg, 'ffprobe'), ['-v', 'error', '-count_packets', '-select_streams', 'v:0',
+    '-show_entries', 'stream=nb_read_packets,r_frame_rate', '-of', 'json', file], { encoding: 'utf8', windowsHide: true });
+  if (r.status !== 0) throw new Error(`probing ${file}: ${r.stderr}`);
+  const st = JSON.parse(r.stdout).streams[0];
+  const [num, den] = String(st.r_frame_rate).split('/').map(Number);
+  const frames = Number(st.nb_read_packets);
+  if (!(frames > 1) || !(num / den > 0)) throw new Error(`probing ${file}: ${r.stdout}`);
+  return { frames, fps: num / (den || 1) };
+}
+
 /** Host log lines of this clip since `from`, as [ms since t0, text] (the log's own ISO timestamps). */
 function timeline(vs, name, from, t0) {
   vs.mark();
@@ -49,9 +65,10 @@ function timeline(vs, name, from, t0) {
 
 /**
  * Runs `input` through the page's trace probe and reads when the bar, the time, the ring and the picture answered.
- * rows: [ms, seek value, time text, tiles loading, pulse, frame shown, seek pending].
+ * rows: [ms, seek value, time text, tiles loading, pulse, frame shown, seek pending]. `want`: the frame the picture must
+ * reach (else the bar's last value, only for timing when the clock runs and no frame is predictable).
  */
-async function trace(p, input, ms = 6000) {
+async function trace(p, input, ms = 6000, want = null) {
   const r = await p.ask('trace', Array.isArray(input) ? { inputs: input, ms } : { input, ms }, ms + 15000);
   const rows = r.rows;
   const base = rows[0];
@@ -62,7 +79,7 @@ async function trace(p, input, ms = 6000) {
     bar: rows[rows.length - 1][1],
     timeMs: first((x) => x[2] !== base[2]),
     ringMs: first((x) => x[3] > 0),
-    pictureMs: first((x) => x[5] === rows[rows.length - 1][1] && x[5] !== base[5]),
+    pictureMs: first((x) => x[5] === (want ?? rows[rows.length - 1][1]) && x[5] !== base[5]),
     end: rows[rows.length - 1].slice(1),
     maxGapMs: r.maxGapMs,
     rows: rows.length > 14 ? [...rows.slice(0, 8), '...', ...rows.slice(-5)] : rows,
@@ -105,15 +122,22 @@ module.exports = [{
       p.pause();
       await h.sleep(1500);
       r.inputs = {};
-      const n = (await p.state()).seekMax;
+      // Expected frames come from the file (ffprobe) and the documented input sizes (arrow 5 s, wheel and , . one
+      // frame, number keys tenths of the last frame), never from the seek bar or the state they are checking.
+      const clip = probeClip(h.ffmpeg, file);
+      const n = clip.frames - 1;
       const f = (x) => Math.max(0, Math.min(n, Math.round(x * n)));
+      const clamp = (fr) => Math.max(0, Math.min(n, fr));
+      const jump = Math.round(5 * clip.fps); // ← → seek 5 s by default (jump.arrow)
+      ok((await p.state()).seekMax === n, `seek bar max ${(await p.state()).seekMax}, the clip has ${clip.frames} frames`);
+      let cur = null; // the frame the last paused input must have landed on
       // Each input from where the last one landed. Everything the UI owns (the bar, the time) moves on the input, before
       // the picture and before the input's next event (a press before its release, a drag at each move); the paused ones
-      // then land on the bar's frame.
-      const go = async (label, input, { paused = true } = {}) => {
+      // then land on the frame the input's own rule gives (expect), which the bar must show as well.
+      const go = async (label, input, { paused = true, expect = null } = {}) => {
         const from = vs.mark();
         const t0 = Date.now();
-        const x = await trace(p, input);
+        const x = await trace(p, input, 6000, expect);
         r.inputs[label] = x;
         const list = Array.isArray(input) ? input : [input];
         const next = list.length > 1 ? list[1].at : Infinity;
@@ -123,9 +147,11 @@ module.exports = [{
           if (x.pictureMs !== null) ok(x.timeMs <= x.pictureMs, `${label}: the time moved after the picture`);
         }
         if (paused) {
+          ok(x.bar === expect, `${label}: the bar ended on ${x.bar}, expected frame ${expect}`);
           try {
-            const s = await p.waitState((y) => !y.playing && y.frame === x.bar, { timeout: 30000, interval: 100, what: `${label}: frame ${x.bar}` });
+            const s = await p.waitState((y) => !y.playing && y.frame === expect, { timeout: 30000, interval: 100, what: `${label}: frame ${expect}` });
             x.landed = s.frame;
+            cur = expect;
           } catch (e) {
             // What the host and the page did meanwhile, for the report.
             r.stuck = { label, log: timeline(vs, p.name, from, t0).filter((l) => !/webview: (state|trace) \{/.test(l[1])) };
@@ -146,26 +172,26 @@ module.exports = [{
       if (process.env.VPE_SLOW_LINK_PER_SEEK) {
         p.act({ action: 'warmDecoder', on: false });
         for (let i = 0; i < 2; i++) {
-          await go(`ps${i}-click`, click(f(0.6 - 0.3 * i)));
-          await go(`ps${i}-arrow-right`, { action: 'key', key: 'ArrowRight' });
-          await go(`ps${i}-end`, { action: 'key', key: 'End' });
-          await go(`ps${i}-number-3`, { action: 'key', key: '3' });
-          await go(`ps${i}-arrow-left-x2`, keys('ArrowLeft', 2, 120));
+          await go(`ps${i}-click`, click(f(0.6 - 0.3 * i)), { expect: f(0.6 - 0.3 * i) });
+          await go(`ps${i}-arrow-right`, { action: 'key', key: 'ArrowRight' }, { expect: clamp(cur + jump) });
+          await go(`ps${i}-end`, { action: 'key', key: 'End' }, { expect: n });
+          await go(`ps${i}-number-3`, { action: 'key', key: '3' }, { expect: f(0.3) });
+          await go(`ps${i}-arrow-left-x2`, keys('ArrowLeft', 2, 120), { expect: clamp(clamp(cur - jump) - jump) });
         }
         p.act({ action: 'warmDecoder', on: true });
       }
-      await go('seekbar-click', click(f(0.6)));
-      await go('arrow-right', { action: 'key', key: 'ArrowRight' });
-      await go('frame-step', { action: 'key', key: '.' });
-      await go('frame-back', { action: 'key', key: ',' });
-      await go('wheel', { action: 'wheel', deltaY: 100 });
-      await go('home', { action: 'key', key: 'Home' });
-      await go('number-5', { action: 'key', key: '5' });
-      await go('end', { action: 'key', key: 'End' });
-      await go('arrow-left-x2', keys('ArrowLeft', 2, 120));
-      await go('frame-back-x6', keys(',', 6, 60));
-      await go('wheel-x6', Array.from({ length: 6 }, (_, i) => ({ action: 'wheel', deltaY: -100, at: i * 50 })));
-      await go('drag', drag([0.1, 0.18, 0.26, 0.34, 0.42].map(f)));
+      await go('seekbar-click', click(f(0.6)), { expect: f(0.6) });
+      await go('arrow-right', { action: 'key', key: 'ArrowRight' }, { expect: clamp(cur + jump) });
+      await go('frame-step', { action: 'key', key: '.' }, { expect: clamp(cur + 1) });
+      await go('frame-back', { action: 'key', key: ',' }, { expect: clamp(cur - 1) });
+      await go('wheel', { action: 'wheel', deltaY: 100 }, { expect: clamp(cur + 1) });
+      await go('home', { action: 'key', key: 'Home' }, { expect: 0 });
+      await go('number-5', { action: 'key', key: '5' }, { expect: f(0.5) });
+      await go('end', { action: 'key', key: 'End' }, { expect: n });
+      await go('arrow-left-x2', keys('ArrowLeft', 2, 120), { expect: clamp(clamp(cur - jump) - jump) });
+      await go('frame-back-x6', keys(',', 6, 60), { expect: clamp(cur - 6) });
+      await go('wheel-x6', Array.from({ length: 6 }, (_, i) => ({ action: 'wheel', deltaY: -100, at: i * 50 })), { expect: clamp(cur - 6) });
+      await go('drag', drag([0.1, 0.18, 0.26, 0.34, 0.42].map(f)), { expect: f(0.42) });
       // Playing: the same inputs while the clock runs (the bar and time then move on with the clock).
       p.play();
       await h.sleep(3000);

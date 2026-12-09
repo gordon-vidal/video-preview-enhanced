@@ -13,13 +13,14 @@
 //   page (Auto, a variant, back to Auto from the same moment), WebVTT subtitle renditions in the CC menu and in
 //   time, DRM refused with a clear message, Open Video URL to the Side.
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const lib = require('../lib');
+const { scratchDir } = require('../../lib/scratch_dir');
 const urlserver = require('../../urlserver');
 
 const SETTINGS = { 'videoPreviewEnhanced.autoplay': false, 'videoPreviewEnhanced.loop': false };
-const STREAMS = path.join(os.tmpdir(), 'vpe_url_streams');
+/** Set by withServer to this run's own directory (never shared with the host test or another worktree). */
+let STREAMS = '';
 
 function ffmpegExe(h) {
   const f = h.ffmpeg;
@@ -159,7 +160,9 @@ async function hlsSubs(vs, h, ok, b) {
 
 async function withServer(h, fn) {
   const ff = ffmpegExe(h);
-  if (!ff || !urlserver.makeStreams(STREAMS, ff)) return false;
+  if (!ff) return false;
+  if (!STREAMS) STREAMS = scratchDir('vpe_url_streams');
+  if (!urlserver.makeStreams(STREAMS, ff)) return false;
   const hevc = path.join(STREAMS, 'hevc_8_1080p.mp4');
   if (!fs.existsSync(hevc)) fs.copyFileSync(path.join(h.MEDIA, 'hevc_8_1080p.mp4'), hevc);
   const srv = await urlserver.start(STREAMS);
