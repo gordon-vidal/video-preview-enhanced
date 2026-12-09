@@ -30,7 +30,6 @@
     index?: number;
     /** True when the pointer has been idle over the player; fades tile chrome away. */
     idle?: boolean;
-    /** Opens Media info on this tile's tab; without it the pill has no (i). */
     onInfo?: (index: number) => void;
   }
 
@@ -110,7 +109,7 @@
   {@attach stopEvents(...POINTER_SHIELD)}
   class={[
     'absolute top-1 z-tile-chrome flex flex-col gap-1 transition-opacity duration-200',
-    side !== null ? 'max-w-[calc(100%-64px)]' : tile.isClock ? 'max-w-[calc(100%-80px)]' : 'max-w-[calc(100%-100px)]',
+    side !== null ? 'max-w-[calc(100%-64px)]' : tile.isClock ? 'max-w-[calc(100%-84px)]' : 'max-w-[calc(100%-104px)]',
     right ? 'right-1 items-end' : 'left-1 items-start',
     chromeOpacity,
   ]}
@@ -133,7 +132,7 @@
       </IconButton>
     </div>
   {/if}
-  <div class="vpe-card flex h-[20px] max-w-full min-w-0 items-center gap-1 rounded-full pr-[2px] pl-1 font-sans text-[11px] shadow-low">
+  <div class="vpe-card box-border flex h-[20px] max-w-full min-w-0 items-center gap-1 rounded-full pr-[2px] pl-1 font-sans text-[11px] shadow-low">
     <span
       aria-label={tile.isClock ? `${k} primary video` : undefined}
       title={tile.isClock ? 'Primary video (controls timeline)' : undefined}

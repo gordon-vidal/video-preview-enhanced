@@ -737,6 +737,19 @@ describe('Compare tile pill controls', () => {
     expect(session.commands).toEqual([]);
   });
 
+  it('never lets a name pill run under its action bar, even on narrow Spotlight strip tiles', async () => {
+    const { session, stage } = await mountStage({ tiles: 4, layout: 'grid' });
+    for (const step of ['grid', 'spotlight'] as const) {
+      if (step === 'spotlight') session.execute({ type: 'toggleEnlarge', clipId: 'clip-0' });
+      await tick();
+      for (const tile of stage.querySelectorAll<HTMLElement>('[data-tile]')) {
+        const pill = tile.querySelector('[data-tile-pill] > .vpe-card:last-child')!.getBoundingClientRect();
+        const bar = tile.querySelector('[data-tile-actions]')!.getBoundingClientRect();
+        expect(pill.right, `${step} ${tile.dataset['tile']}`).toBeLessThanOrEqual(bar.left);
+      }
+    }
+  });
+
   it('keeps Make primary, Sound and Remove in the mirrored Split Wipe pills, which have no action bar', async () => {
     const { stage } = await mountStage({ tiles: 2, layout: 'split' }, fakeSurfaces(IDS), undefined, undefined, undefined, () => {});
     const pillButtons = (id: string) => [...stage.querySelectorAll(`[data-tile-pill="${id}"] button`)]
