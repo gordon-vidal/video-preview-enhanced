@@ -101,8 +101,8 @@ function parse(source) {
  */
 function analyze(re) {
   const fold = re.flags.includes('i');
-  // Case folding of non-ASCII (and of anything under u/v) is not toLowerCase: leave such patterns broad.
-  if (fold && (/[^\x00-\x7f]/.test(re.source) || /[uv]/.test(re.flags))) return null;
+  // Code-point semantics (u/v) and non-ASCII case folding are not plain text: leave such patterns broad.
+  if (/[uv]/.test(re.flags) || (fold && /[^\x00-\x7f]/.test(re.source))) return null;
   try {
     const alternatives = parse(re.source);
     return { alternatives: fold ? alternatives.map((a) => ({ ...a, text: a.text.toLowerCase() })) : alternatives, fold };
@@ -155,7 +155,8 @@ function mightMatch(base, re, context = {}) {
 function exactNames(re) {
   const read = re && analyze(re);
   const flat = re && (!re.source.includes('(') || /^\^\((?:\?:)?[^()]+\)\$$/.test(re.source));
-  return !read || read.fold || !flat ? [] : read.alternatives.filter((a) => a.start && a.end && !a.open).map((a) => a.text);
+  if (!read || read.fold || !flat || !read.alternatives.every((a) => a.start && a.end && !a.open)) return [];
+  return read.alternatives.map((a) => a.text);
 }
 
 module.exports = { parse, analyze, mightMatch, exactNames, isUnder };

@@ -60,6 +60,9 @@ const scenarios = [{ name: 'demo', steps: [{ case: 'raw' }] }, { name: 'later', 
   assert.deepEqual(pick(/^(open-formats\/open_formats|native\/other)$/), ['open-formats:open_formats', 'native:other']);
   const [[exact]] = selectScenarios(many, /^(seeking\/seeking\/a|seeking\/seeking\/b)$/).map((s) => s.steps);
   assert.deepEqual(exact.expected, ['seeking/seeking/a', 'seeking/seeking/b']);
+  const [[mixed]] = selectScenarios([{ name: 'compare', steps: [{ case: 'compare_ui' }] }],
+    /^compare\/compare_ui\/.*$|^compare\/compare_ui\/does-not-exist$/).map((s) => s.steps);
+  assert.deepEqual(mixed.expected, [], 'a wildcard branch means no single result is promised');
   assert.equal(pick(/^(open|nat)ive/).length, 1, 'only the scenario that can match is launched');
   assert.equal(pick(/\w+e/).length, 4, 'a pattern with no literal text still selects broadly');
   const sources = (scenario, step) => (step.case === 'other' ? 'extra-result' : null);
