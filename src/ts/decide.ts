@@ -111,6 +111,7 @@ export interface FailedEntry {
   readonly mtime: number;
   readonly at: number;
   readonly error: string;
+  readonly build?: string | undefined;
 }
 
 export type FailedList = Readonly<Record<string, FailedEntry>>;
@@ -141,6 +142,7 @@ const LOWEST_STREAM_HEIGHT: number = FRAME_SERVER_HEIGHTS[2];
 export const SPEED_KEY = 'videoPreviewEnhanced.builtinSpeed';
 // Earlier entries could include tool and spawn failures, so start with a fresh cache.
 export const FAILED_KEY = 'videoPreviewEnhanced.nativeRejectedMedia';
+export const FAILED_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 const CODEC_NAMES: Readonly<Record<string, string>> = {
   h264: 'H.264', hevc: 'HEVC', av1: 'AV1', vp9: 'VP9', vp8: 'VP8', prores: 'ProRes', mpeg2video: 'MPEG-2', vvc: 'VVC',
@@ -301,14 +303,17 @@ export function describe(s: StreamLabel): string {
   return `${CODEC_NAMES[s.codec ?? ''] || String(s.codec).toUpperCase()} ${s.depth > 8 ? `${s.depth}-bit ` : ''}${res}`;
 }
 
-export function failedBefore(list: FailedList | null | undefined, file: string, st: FileStat | null | undefined): boolean {
+export function failedBefore(list: FailedList | null | undefined, file: string, st: FileStat | null | undefined,
+  build?: string, now = Date.now()): boolean {
   const e = list && list[file];
-  return !!e && !!st && e.size === st.size && e.mtime === st.mtimeMs;
+  return !!e && !!st && e.size === st.size && e.mtime === st.mtimeMs
+    && now - e.at < FAILED_TTL_MS && (build === undefined || e.build === build);
 }
 
-export function addFailed(list: FailedList | null | undefined, file: string, st: FileStat, error: unknown, now = Date.now()): FailedList {
+export function addFailed(list: FailedList | null | undefined, file: string, st: FileStat, error: unknown, now = Date.now(),
+  build?: string): FailedList {
   const all: Record<string, FailedEntry> = { ...(list || {}) };
-  all[file] = { size: st.size, mtime: st.mtimeMs, at: now, error: String(error || '').slice(0, 300) };
+  all[file] = { size: st.size, mtime: st.mtimeMs, at: now, error: String(error || '').slice(0, 300), ...(build === undefined ? {} : { build }) };
   const keys = Object.keys(all).sort((a, b) => (all[b]?.at ?? 0) - (all[a]?.at ?? 0));
   for (const k of keys.slice(100)) delete all[k];
   return all;

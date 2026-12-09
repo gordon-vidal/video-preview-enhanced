@@ -103,7 +103,7 @@ export class DecoderChoice {
     if (!t) return null;
     const [pr] = await Promise.all([ff.probe(t, file), rawAllowed ? this.deps.machine.gpusForMethod(t, c) : null]);
     const stat = await fs.promises.stat(file);
-    const failed = decide.failedBefore(state.get<decide.FailedList>(decide.FAILED_KEY), file, stat);
+    const failed = decide.failedBefore(state.get<decide.FailedList>(decide.FAILED_KEY), file, stat, this.build());
     const name = path.basename(file);
     if (!failed && c.transcode !== 'off' && pr.video) {
       const remoteLink = (!!remote && remote !== 'wsl') || c.remoteStream === 'on';
@@ -137,6 +137,11 @@ export class DecoderChoice {
     };
   }
 
+  private build(): string {
+    const json = this.core.context.extension?.packageJSON as { readonly version?: unknown } | undefined;
+    return String(json?.version ?? '');
+  }
+
   async nativeFailed(c: ViewerClip, error: unknown, rejectedMedia: boolean): Promise<void> {
     const { state, log } = this.core;
     log(`[${c.label}] native ffmpeg can't play this file (${messageOrValue(error)}); using the built-in decoder`);
@@ -144,7 +149,8 @@ export class DecoderChoice {
     if (rejectedMedia && c.fsPath) {
       try {
         const st = await fs.promises.stat(c.fsPath);
-        await state.update(decide.FAILED_KEY, decide.addFailed(state.get<decide.FailedList>(decide.FAILED_KEY), c.fsPath, st, String(error || '')));
+        await state.update(decide.FAILED_KEY,
+          decide.addFailed(state.get<decide.FailedList>(decide.FAILED_KEY), c.fsPath, st, String(error || ''), Date.now(), this.build()));
         return;
       } catch (e) {
         log(`[${c.label}] could not remember the failed file: ${messageOrValue(e)}`);
