@@ -151,14 +151,16 @@ export class BlockCache {
     if (error || !data?.byteLength) {
       const why = error || 'no data';
       this.log(`block ${pos}: ${why}`);
-      if (entry.failures === this.failures) this.failures++;
+      const counted = entry.failures === this.failures;
+      if (counted) this.failures++;
       if (this.failures >= MAX_FAILURES) { this.giveUp(why); return; }
       // Doubling cooldowns so a dead disk cannot spin the host; reads asked together count once (a read-ahead burst).
-      this.retryAfter = this.clock.now() + ERROR_COOLDOWN_MS * 2 ** (this.failures - 1);
+      if (counted) this.retryAfter = this.clock.now() + ERROR_COOLDOWN_MS * 2 ** (this.failures - 1);
       this.failBlock(pos);
       return;
     }
     this.failures = 0;
+    this.retryAfter = 0;
     this.bytes -= this.blocks.get(pos)?.byteLength ?? 0;
     this.blocks.set(pos, data);
     this.bytes += data.byteLength;
