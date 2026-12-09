@@ -160,6 +160,10 @@
     hover = { seconds: ratio * duration, ratio, width: box.width, room: box.top, clientX };
   }
 
+  function capture(el: HTMLElement, id: number): void {
+    try { el.setPointerCapture(id); } catch { /* synthetic pointer (the layer-3 probe) */ }
+  }
+
   function scrub(event: PointerEvent): void {
     const seconds = timeAt(event.clientX);
     dragTime = seconds;
@@ -172,7 +176,7 @@
     event.preventDefault();
     pointerId = event.pointerId;
     track.focus({ preventScroll: true });
-    track.setPointerCapture(event.pointerId);
+    capture(track, event.pointerId);
     scrub(event);
   }
 
@@ -193,7 +197,7 @@
     event.preventDefault();
     const el = event.currentTarget as HTMLElement;
     el.focus({ preventScroll: true });
-    try { el.setPointerCapture(event.pointerId); } catch { /* synthetic pointer */ }
+    capture(el, event.pointerId);
     pinDrag = { end, pointerId: event.pointerId, el, seconds: frameSeconds(timeAt(event.clientX)) };
     updateHover(event.clientX);
   }
