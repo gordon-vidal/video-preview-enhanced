@@ -11,9 +11,10 @@ Four layers, each with one job. Lower layers carry the detail; real VS Code prov
 
 ## When what runs
 
-- **While working** (everyone): layers 1-2, plus the layer-3 scenarios that cover what you changed. Run only what fails until it passes.
-- **Before a merge:** layers 1-2 (as CI runs them: `CI=true node test/run.js unit engine`) and **1–3 targeted
-  layer-3 scenarios** covering the exact behavior you changed — aim for
+- **While working** (everyone): the thin local loop. `npm run verify:fast` and `node test/run.js unit engine --changed`;
+  run only what fails until it passes.
+- **Before pushing a branch:** the thin loop again, plus **1–3 targeted layer-3 scenarios** only when the change
+  touches a real-VS-Code boundary (GPU decoding, WebGL, native ffmpeg, panels: see the table below) — aim for
   **~5 minutes** on small fixes and **10 minutes at most** on larger changes. Name each chosen scenario with a
   one-line reason in your report or PR, so a reviewer can see what was left out. Rerun an individual layer-3 case or result with
   `--grep "^scenario/case$"` or `--grep "^scenario/case/result$"`. `--rerun-failed` selects failures from the newest
@@ -24,6 +25,9 @@ Four layers, each with one job. Lower layers carry the detail; real VS Code prov
   serial thin runs from the same worktree (stop it with `--serve-stop`; run without `--serve` after editing
   extension code, so the extension host is fresh). `--changed` is only a hint: it selects by file name, and the core player files
   are in nearly every scenario, so it usually picks the whole layer.
+- **Before a merge (CI, authoritative):** the pull request's required checks run the full static checks, layers 1-2
+  on Linux and Windows, the twin and the `ui/` tests, the secret scan and the package dry run; `main` only accepts a
+  pull request whose checks pass ([FACTORY.md](FACTORY.md) has the landing flow and the `main` ruleset).
 - **Before a release:** everything, including layer 4 against the last release's numbers. Only a release must have
   everything working (maintainer, 2026-11-21): a side effect missed between releases is acceptable, the full run before
   the release catches it.
@@ -47,7 +51,8 @@ Four layers, each with one job. Lower layers carry the detail; real VS Code prov
 | Folder rail, the bar's capsule, Autoplay, folder navigation (`src/folder-rail.js`, `media/session/FolderRail*.ts`, `ui/src/features/FolderRail.svelte`, `media/autoplay.js`) | `folder-rail`, `ui`, `compare` |
 | The page lifecycle: ready, saved state, folder rail handoff, frame links (`media/session/VsCodePagePlatform.ts` and its parts) | `folder-rail`, `restore`, `remote-stream` |
 | The start target: links and resume (`media/session/StartTarget.ts`, its wiring in `media/page/`) | `playback` (resume), `compare` (`compare_link`), `folder-rail` |
-- **GitHub Actions:** layers 1-2 on every push and pull request. Layer 3 stays local for now (needs a GPU).
+- **GitHub Actions:** static checks, layers 1-2, the twin and the `ui/` tests on every pull request
+  ([.github/workflows/ci.yml](../.github/workflows/ci.yml)). Real-VS-Code layer 3 stays local (needs a GPU).
 
 ## Test design and red-green-refactor
 
@@ -198,10 +203,12 @@ was waited for.
 ## Commands
 
 ```
-npm run verify:fast                  # static checks, also run by CI on Windows and Linux
+npm run verify:fast                  # static checks, also run by CI
+node test/run.js unit engine --changed            # the thin local loop: layers 1-2 for the files changed against main
 node tools/arch-inputs.js            # on-demand Git history, typecheck coverage and file sizes
 node test/run.js                     # layers 1-3 (npm test)
 node test/run.js unit engine         # layers 1-2 (npm run test:unit, test:engine): what CI runs
+node test/run.js twin                # the webview twin (headless Chromium): also run by CI
 node test/run.js vscode              # layer 3 (npm run test:vscode)
 node test/run.js vscode --smoke      # fast-merge layer-3 preset (~3-4 min, every real-VS-Code boundary)
 node test/run.js perf                # layer 4 (npm run test:perf)
@@ -232,10 +239,12 @@ exports against namespace and lazy consumers before removing them.
   Node version in the `engines` range of [`ui/package.json`](../ui/package.json) (Node 22.12+ for Vitest 5; the same floor applies to `npm run test:vitest` at the repo root). On a fresh machine run `npm ci` and then
   `npx playwright install chromium` inside `ui/` (headless Chromium only, no visible browser). `npm --prefix ui run check` (svelte-check: types, runes only, compiler a11y, warnings fail),
   `npm test` (Vitest Browser Mode in headless Chromium: geometry, keyboard, focus return, theme tokens, and no
-  colour literals in `src/**/*.svelte`) and `npm run build`. Not in CI or `verify:fast` yet.
+  colour literals in `src/**/*.svelte`) and `npm run build`. CI runs the `ui/` tests; `verify:fast` does not.
 - Run layers 3 and 4 through `test/run.js`. They share `vpe-vscode-lock` in the system temp directory
   across worktrees. A waiting runner prints the holder and starts after it releases the lock.
-- CI (`.github/workflows/ci.yml`) and the Publish workflow run `node test/run.js unit engine`.
+- CI (`.github/workflows/ci.yml`) runs `node test/run.js unit engine`, the twin and the `ui/` tests; its job names
+  are the required checks of [config/github-main-ruleset.json](../config/github-main-ruleset.json). The Publish
+  workflow runs `node test/run.js unit engine`.
 - Slow or flaky SSH link in a local window: `VPE_SIMULATE_LINK=slow-ssh` (and `VPE_SIMULATE_REMOTE`). Layers 1-2 use `src/link-sim.js` with `test/lib/virtual-clock.js`.
 - Change base for `--changed`: `VPE_BASE` (default `main`). VS Code: `VPE_CODE` or the portable build of
   `node test/vscode/get_code.js`.

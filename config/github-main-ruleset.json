@@ -1,0 +1,44 @@
+{
+  "name": "Protect main",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": {
+    "ref_name": {
+      "include": ["refs/heads/main"],
+      "exclude": []
+    }
+  },
+  "bypass_actors": [],
+  "rules": [
+    { "type": "deletion" },
+    { "type": "non_fast_forward" },
+    { "type": "required_linear_history" },
+    {
+      "type": "pull_request",
+      "parameters": {
+        "required_approving_review_count": 0,
+        "dismiss_stale_reviews_on_push": false,
+        "require_code_owner_review": false,
+        "require_last_push_approval": false,
+        "required_review_thread_resolution": false,
+        "allowed_merge_methods": ["rebase", "squash"]
+      }
+    },
+    {
+      "type": "required_status_checks",
+      "parameters": {
+        "strict_required_status_checks_policy": true,
+        "do_not_enforce_on_create": false,
+        "required_status_checks": [
+          { "context": "Static checks" },
+          { "context": "Unit & Engine (ubuntu-latest)" },
+          { "context": "Unit & Engine (windows-latest)" },
+          { "context": "Twin & UI (ubuntu-latest)" },
+          { "context": "Secret scan (gitleaks)" },
+          { "context": "Package (ubuntu-latest)" },
+          { "context": "Package (windows-latest)" }
+        ]
+      }
+    }
+  ]
+}
