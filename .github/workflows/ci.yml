@@ -1,13 +1,14 @@
-# Checks on every push to main, feat/** and fix/** (free Linux and Windows feedback without a pull request) and on
-# every pull request: layers 1-2 of docs/TESTING.md (Node only) on Linux and Windows, static checks, and a `vsce
-# package` dry run. A newer push to the same non-main ref cancels the run in progress. The real-VS-Code scenarios (test/vscode,
-# layer 3) and performance runs (layer 4) need a GPU and a desktop session, which hosted runners
-# don't provide reliably, so they run locally before a merge or release.
+# The merge gate for pull requests to main, also run on every push to main and on demand (workflow_dispatch, any
+# branch). Independent jobs run in parallel: static checks, layers 1-2 of docs/TESTING.md on Linux and Windows, the
+# webview twin with the Svelte UI tests, a secret scan and a `vsce package` dry run. A newer push to the same non-main
+# ref cancels the run in progress. The real-VS-Code scenarios (test/vscode, layer 3) and performance runs (layer 4)
+# need a GPU and a desktop session, which hosted runners don't provide reliably, so they run locally before a merge
+# or release. The job names are the required status checks of the main branch ruleset: rename them together.
 name: CI
 
 on:
   push:
-    branches: [main, 'feat/**', 'fix/**']
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -20,10 +21,54 @@ concurrency:
 
 env:
   VSCE_VERSION: 4.1.1
+  # Windows ffmpeg: Gyan's essentials build (what Chocolatey's ffmpeg package installs) from its GitHub release,
+  # pinned by version and SHA-256 (the release asset's digest).
+  FFMPEG_WIN_VERSION: '9.1'
+  FFMPEG_WIN_SHA256: 835b9a733445ba7a56a37a26cf7bde84e2f3ce7da2a8ec984276bb2abb1b922c
 
 jobs:
-  test:
-    name: Tests (${{ matrix.os }})
+  static:
+    name: Static checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            ui/package-lock.json
+
+      - name: Install
+        shell: bash
+        run: |
+          npm ci
+          npm --prefix ui ci
+
+      - name: Build bundles
+        shell: bash
+        run: npm run build
+
+      # With CI=true verify:fast also runs the Svelte browser tests, which need Chromium; Twin & UI runs them.
+      - name: Verify static checks
+        shell: bash
+        env:
+          CI: 'false'
+        run: npm run verify:fast
+
+      - name: Syntax check for tests and build tools
+        shell: bash
+        run: |
+          git ls-files 'test/**/*.js' 'build/**/*.js' \
+            | xargs -n 1 node --check
+
+  unit-engine:
+    name: Unit & Engine (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -53,6 +98,10 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            ui/package-lock.json
 
       # The host tests compare against ffmpeg / ffprobe; on Windows run_all.js uses Python 3
       # (preinstalled on the runner) for a job object per test.
@@ -63,49 +112,118 @@ jobs:
           sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
           ffmpeg -hide_banner -version | head -n 1
 
-      # Chocolatey's server sometimes answers 504; choco then installs nothing and still exits 0, and the
-      # tests fail later in confusing ways ("ffmpeg on PATH"). So: retry, and fail here if ffmpeg is missing.
+      - name: Cache ffmpeg download (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/ffmpeg-dl
+          key: ffmpeg-win-${{ env.FFMPEG_WIN_VERSION }}-${{ env.FFMPEG_WIN_SHA256 }}
+
+      # ffmpeg.exe and ffprobe.exe go straight onto PATH: a launcher shim (Chocolatey's ShimGen, Scoop) does not
+      # forward the extra stdio fds the native decoder uses (pipe:3 audio, pipe:4 timestamps).
       - name: Install ffmpeg (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          for ($i = 1; $i -le 4 -and -not (Get-Command ffmpeg -ErrorAction SilentlyContinue); $i++) {
-            if ($i -gt 1) { Write-Host "ffmpeg not installed, try $i of 4"; Start-Sleep -Seconds (20 * $i) }
-            choco install ffmpeg -y --no-progress
+          $dl = Join-Path $env:RUNNER_TEMP 'ffmpeg-dl'
+          $archive = Join-Path $dl "ffmpeg-$env:FFMPEG_WIN_VERSION-essentials_build.7z"
+          $bin = Join-Path $env:RUNNER_TEMP 'ffmpeg-bin'
+          New-Item -ItemType Directory -Force $dl, $bin | Out-Null
+          if (-not (Test-Path $archive)) {
+            $url = "https://github.com/GyanD/codexffmpeg/releases/download/$env:FFMPEG_WIN_VERSION/ffmpeg-$env:FFMPEG_WIN_VERSION-essentials_build.7z"
+            curl.exe -fsSL --retry 5 --retry-all-errors --retry-delay 15 --connect-timeout 30 -o $archive $url
+            if ($LASTEXITCODE -ne 0) { throw "ffmpeg download failed (curl exit $LASTEXITCODE): $url" }
           }
-          # Chocolatey's ShimGen wrapper does not forward extra stdio fds (pipe:3 audio, pipe:4 timestamps).
-          # Prepend the real ffmpeg bin directory so Node spawns ffmpeg.exe directly.
-          $realBin = 'C:\ProgramData\chocolatey\lib\ffmpeg\tools\ffmpeg\bin'
-          if (Test-Path "$realBin\ffmpeg.exe") {
-            Add-Content -Path $env:GITHUB_PATH -Value $realBin
-            $env:PATH = "$realBin;$env:PATH"
+          $hash = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant()
+          if ($hash -ne $env:FFMPEG_WIN_SHA256) {
+            Remove-Item $archive
+            throw "ffmpeg archive SHA-256 $hash, expected $env:FFMPEG_WIN_SHA256"
           }
+          7z e $archive "-o$bin" -r -y ffmpeg.exe ffprobe.exe | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "7z failed to extract ffmpeg (exit $LASTEXITCODE)" }
+          foreach ($exe in 'ffmpeg.exe', 'ffprobe.exe') {
+            if (-not (Test-Path (Join-Path $bin $exe))) { throw "$exe missing from $archive" }
+          }
+          Add-Content -Path $env:GITHUB_PATH -Value $bin
+          $env:PATH = "$bin;$env:PATH"
           (Get-Command ffmpeg).Source
           ffmpeg -hide_banner -version | Select-Object -First 1
 
-      # bash on both OS: pwsh keeps going after a failed native command, so a failed `npm ci` showed up later as "Cannot find module".
+      # bash on both OS: pwsh keeps going after a failed native command, so a failed `npm ci` showed up later as
+      # "Cannot find module". `npm run build` also bundles the Svelte UI, so ui/ needs its dependencies.
       - name: Install
         shell: bash
         run: |
           npm ci
           npm --prefix ui ci
-          npx --prefix ui playwright install chromium
 
       - name: Build bundles
         shell: bash
         run: npm run build
 
-      - name: Verify static checks
-        run: npm run verify:fast
-
-      - name: Syntax check for tests and build tools
-        shell: bash
-        run: |
-          git ls-files 'test/**/*.js' 'build/**/*.js' \
-            | xargs -n 1 node --check
-
       - name: Layers 1-2 (unit and engine)
         run: node test/run.js unit engine
+
+  twin-ui:
+    name: Twin & UI (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - name: List LFS objects (cache key)
+        shell: bash
+        run: git lfs ls-files --long | cut -d' ' -f1 | sort > .lfs-ids
+
+      - uses: actions/cache@v6
+        with:
+          path: .git/lfs
+          key: lfs-${{ runner.os }}-${{ hashFiles('.lfs-ids') }}
+
+      - name: Fetch LFS objects (test videos)
+        run: git lfs pull
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            ui/package-lock.json
+
+      - name: Install ffmpeg
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+          ffmpeg -hide_banner -version | head -n 1
+
+      - name: Install
+        shell: bash
+        run: |
+          npm ci
+          npm --prefix ui ci
+
+      # The browser build follows the Playwright version in ui/package-lock.json; the install below is a no-op on a
+      # cache hit. The runner image already has Chromium's system libraries.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('ui/package-lock.json') }}
+
+      - name: Install Playwright Chromium
+        shell: bash
+        run: npx --prefix ui playwright install chromium
+
+      - name: Build bundles
+        shell: bash
+        run: npm run build
+
+      - name: Svelte check
+        run: npm --prefix ui run check
+
+      - name: Svelte UI tests (Chromium)
+        run: npm --prefix ui test
 
       - name: Layer 3 (webview twin)
         run: node test/run.js twin
@@ -150,6 +268,10 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            ui/package-lock.json
 
       # bash on both OS: pwsh keeps going after a failed native command, so a failed `npm ci` showed up later as "Cannot find module".
       - name: Install
