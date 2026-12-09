@@ -2,6 +2,7 @@
 const noVideo = require('../lib/no_video_guard').guardNoVideo();
 const { finish } = require('../lib/finish');
 const { transport } = require('../../media/dist/playback-core');
+const Session = require('../../media/dist/session-core');
 // Millisecond tests for media/player-ui-input.js on the strict fake DOM (test/host/fake-dom.js): auto-pause of hidden
 // tabs, the live region and the go-to box (the gestures are media/ui/DesktopInputAdapter.ts: desktop_input_test.js).
 // Timers are the fake window's list (`timers[id - 1].fn()` runs one). Nothing decodes video.
@@ -19,12 +20,6 @@ const pending = (win) => win.timers.filter(Boolean).length;
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'media', 'player-ui-input.js'), 'utf8');
   assert.ok(!/acquireVsCodeApi|require\(|\bimport\s|from '\.\.\/src|VpeEngine|libav/.test(src), 'no VS Code, Node or decoder reach');
   assert.ok(!/\bdocument\.|\bsetTimeout\(|\bclearTimeout\(/.test(src.replace(/win\.(set|clear)Timeout/g, '')), 'DOM and timers only through doc / win');
-}
-
-// ---- the go-to box's time format -------------------------------------------------------------------------
-{
-  assert.strictEqual(I.fmtClock(83.456), '1:23.456');
-  assert.strictEqual(I.fmtClock(3723.5), '1:02:03.500');
 }
 
 // ---- 1. visibility ----------------------------------------------------------------------------------------
@@ -131,7 +126,7 @@ const pending = (win) => win.timers.filter(Boolean).length;
   doc.addEventListener('keydown', () => stageKeys++);
   let meta = { ...clip };
   const g = I.createGotoBox({ doc, win, inputEl: input, boxEl: box, getClipMeta: () => meta,
-    onSeek: (t) => seeks.push(t), onToast: (s) => toasts.push(s) });
+    onSeek: (t) => seeks.push(t), onToast: (s) => toasts.push(s), formatTime: Session.formatClock });
   g.open();
   assert.ok(g.isOpen());
   assert.strictEqual(input.value, '10', 'opens with the current frame (1-based)');

@@ -1,3 +1,4 @@
+import { FALLBACK_FPS } from '../session/frameRate';
 import type { Clock } from './clock';
 import { presentation, timelineSec, type TimelineLoop, type TimelineSec } from './timeline';
 
@@ -86,7 +87,7 @@ export class FollowerPacer {
     const ran = (Math.max(0, o.ms - last.ms) / 1000) * NUDGE_RATE_MAX * Math.max(0.01, o.rate);
     const t = Math.max(o.shownT, Math.min(last.t + ran, o.clockT));
     this.pos = { t, ms: o.ms };
-    return o.clockT - o.shownT > LATE_S ? -Infinity : t + 0.25 / (o.fps > 0 ? o.fps : 30);
+    return o.clockT - o.shownT > LATE_S ? -Infinity : t + 0.25 / (o.fps > 0 ? o.fps : FALLBACK_FPS);
   }
 }
 
@@ -138,7 +139,7 @@ export class GroupCadence {
   }
 
   step(o: { ms: number; sec: number; rate: number; fps: number; offCadence: boolean }): boolean {
-    const frame = 1 / (o.fps > 0 ? o.fps : 30);
+    const frame = 1 / (o.fps > 0 ? o.fps : FALLBACK_FPS);
     const ref = this.ref;
     if (o.offCadence || !ref) {
       if (o.offCadence) { this.open = false; this.runSec = 0; }

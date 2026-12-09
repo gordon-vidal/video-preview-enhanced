@@ -213,7 +213,7 @@ const unit = [
   { file: 'test/subtitles/run.js', sources: ['media/session/subtitles'] },
   { file: 'test/subtitles/sidecars.js', sources: ['src/sidecars.js'] },
   { file: 'test/timestretch/run.js', sources: ['media/timestretch.js'] },
-  { file: 'test/unit/abloop_test.js', sources: ['media/abloop.js', 'media/page'] },
+  { file: 'test/unit/abloop_test.js', sources: ['media/abloop.js', 'media/session/timeText.ts', 'media/page'] },
   { file: 'test/unit/block_cache_test.js', sources: ['media/platform', 'media/dist/platform-core.js'] },
   { file: 'test/unit/web_page_platform_test.js', sources: ['media/session', 'media/dist/session-core.js'] },
   { file: 'test/unit/byte_source_test.js', sources: ['media/platform', 'media/dist/platform-core.js', 'test/lib/byte_source_contract.js'] },
