@@ -1,5 +1,5 @@
 #!/bin/sh
-# Optional local guard. Enable once per clone: git config core.hooksPath .githooks
+# Optional local guard. `npm ci` enables it (tools/link-skills.js sets core.hooksPath to .githooks when no hooks path is configured).
 # Runs the personal-data check and, if installed, gitleaks on the staged changes.
 set -e
 root=$(git rev-parse --show-toplevel)

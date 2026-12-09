@@ -18,6 +18,8 @@ npm run verify:fast           # typecheck, dependency and dead-code checks, synt
 node test/run.js unit engine  # layers 1-2, what CI runs (layers: 1 unit, 2 engine, 3 twin, 4 vscode, 5 perf)
 ```
 
+`npm ci` also points `core.hooksPath` at `.githooks` (personal-data and secret scan before each commit) unless you already set a hooks path of your own.
+
 Run `npm run build` once, then press **F5** to start an Extension Development Host with your checkout, or try a branch in a throwaway profile
 with `review.cmd <ref>` / `review.sh <ref>` ([docs/REVIEW.md](docs/REVIEW.md)).
 
