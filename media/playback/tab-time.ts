@@ -1,3 +1,4 @@
+import { fpsOr } from '../session/frameRate';
 import type { Decoder } from './decoder-port';
 import type { Options, TabIntent } from './player-model';
 import * as timeline from './timeline';
@@ -6,7 +7,7 @@ import * as timeline from './timeline';
 export class TabTime {
   constructor(private readonly options: Options) {}
 
-  clockFpsOf(t: TabIntent): number { return Number(t.fps) > 0 ? Number(t.fps) : 30; }
+  clockFpsOf(t: TabIntent): number { return fpsOr(t.fps); }
 
   clockSecOf(t: TabIntent): timeline.TimelineSec {
     return timeline.clockFrameToSec(timeline.clockFrame(t.frame), this.clockFpsOf(t));

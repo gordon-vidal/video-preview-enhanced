@@ -14,6 +14,7 @@ export { PageMediaEngineAdapter } from './PageMediaEngineAdapter';
 export type { PageCommitKind, PagePlaybackIntent, PageEngineCapabilities, PageEngineSink, PageTranscodeSource } from './PageMediaEngineAdapter';
 export { PageSession, pageAudioOf, pageSchedulerOf } from './PageSession';
 export { decideEnd } from './EndPolicy';
+export { formatClock } from './timeText';
 export { StartTarget, RESUME_AUTOPLAY_WAIT_MS } from './StartTarget';
 export type { IStartTarget, StartClip, StartLanding, StartOffer, StartTargetDeps, PageSavedTime } from './StartTarget';
 export type { EndDecision, EndFacts, EndSettings } from './EndPolicy';

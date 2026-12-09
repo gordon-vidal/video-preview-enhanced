@@ -1,6 +1,6 @@
 import type { ClipId, LayoutMode, OpenLink, SessionCommand } from './contracts';
 import { gotoLinkOf } from './OpenLink';
-import { formatTime } from './timeText';
+import { formatClock } from './timeText';
 
 const RESUME_MIN_S = 0.5;
 const RESUME_END_MARGIN_S = 1;
@@ -151,7 +151,7 @@ export class StartTarget implements IStartTarget {
     const frame = seconds === null ? null : resumeFrame(seconds, clip);
     if (seconds === null || frame === null) return { kind: 'start' };
     this.session.execute({ type: 'seekFrame', frame });
-    this.session.execute({ type: 'showToast', text: `Resumed at ${formatTime(seconds)} (Home: start)`, ms: RESUME_TOAST_MS });
+    this.session.execute({ type: 'showToast', text: `Resumed at ${formatClock(seconds)} (Home: start)`, ms: RESUME_TOAST_MS });
     return { kind: 'resume', frame, seconds };
   }
 
@@ -160,7 +160,7 @@ export class StartTarget implements IStartTarget {
     if (frame === null) return { kind: 'start' };
     this.session.execute({ type: 'pause' });
     this.session.execute({ type: 'seekFrame', frame });
-    this.session.execute({ type: 'showToast', text: link.kind === 'time' ? formatTime(link.seconds) : `Frame ${frame + 1}` });
+    this.session.execute({ type: 'showToast', text: link.kind === 'time' ? formatClock(link.seconds) : `Frame ${frame + 1}` });
     return { kind: 'link', frame };
   }
 

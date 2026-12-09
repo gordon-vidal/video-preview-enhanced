@@ -14,8 +14,9 @@ import { AB_CLEARED_TOAST, NoticeCenter } from './NoticeCenter';
 import { PanelAndChromeManager } from './PanelAndChromeManager';
 import { PictureTransformController } from './PictureTransformController';
 import { PreferencesStore } from './PreferencesStore';
+import { fpsOr } from './frameRate';
 import { releaseAll } from './release';
-import { formatTime } from './timeText';
+import { formatClock } from './timeText';
 import { TransportCoordinator } from './TransportCoordinator';
 
 const PICTURE_NAMES = { fit: 'Fit', fill: 'Fill', stretch: 'Stretch', actual: '100%' } as const;
@@ -88,7 +89,7 @@ export class SessionController implements ISessionController {
     this.transport = computed(() => {
       const c = this.compare.clock.value;
       const p = this.prefs.prefs.value;
-      const fps = c && c.fps > 0 ? c.fps : 24;
+      const fps = fpsOr(c?.fps);
       const frame = this.clock.frame.value;
       return deepFreeze({
         clockId: c ? c.id : null,
@@ -348,9 +349,9 @@ export class SessionController implements ISessionController {
     else this.ab.toggle(end, frame, this.clock.fps());
     if (at !== undefined) return;
     const { a, b } = this.ab.view.peek();
-    if (a && b) this.toast(`A–B range ${formatTime(a.time)} – ${formatTime(b.time)} (loop and export)`);
-    else if (a) this.toast(`Range start ${formatTime(a.time)} (B sets the end)`);
-    else if (b) this.toast(`Range end ${formatTime(b.time)} (A sets the start)`);
+    if (a && b) this.toast(`A–B range ${formatClock(a.time)} – ${formatClock(b.time)} (loop and export)`);
+    else if (a) this.toast(`Range start ${formatClock(a.time)} (B sets the end)`);
+    else if (b) this.toast(`Range end ${formatClock(b.time)} (A sets the start)`);
     else this.toast(AB_CLEARED_TOAST);
   }
 

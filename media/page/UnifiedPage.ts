@@ -374,7 +374,7 @@ export class UnifiedPage implements UnifiedApp {
     const view = new SveltePageView({
       doc, win, cfg, session, sessionApi: this.sessionApi, platform: this.platform, host: this.host,
       engine: this.engine, transport: this.api.transport, ui: webviewUi, ab: parts.widgets.require('VpeAbLoop').create(),
-      visibility: parts.widgets.get('VpePlayerUiInput') ?? null, time: parts.widgets.get('VpeTime') ?? null, initial, audio: this.audioTracks,
+      visibility: parts.widgets.get('VpePlayerUiInput') ?? null, initial, audio: this.audioTracks,
       inspectWidgets: { scopes: scopesHost, inspector: pixelHost, xray: xrayHost }, ownsKey: svelte.ownsKey, signal: lifetime.signal,
       onChange: (ws) => this.onChange(ws), onIntent: (t, commit, kind) => this.onIntent(t, commit, kind),
       shownFrame: (id) => this.read.shownFrame(id), presented: (id) => this.roster.isReady(this.players.get(id)),

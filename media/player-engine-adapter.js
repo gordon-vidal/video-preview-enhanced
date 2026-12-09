@@ -1,7 +1,7 @@
 // @ts-check
 'use strict';
 (function (root) {
-  const { timeline, clock: clockApi } = typeof module === 'object' && module.exports
+  const { timeline, clock: clockApi, FALLBACK_FPS } = typeof module === 'object' && module.exports
     ? /** @type {typeof import('./playback/index')} */ (require('./dist/playback-core'))
     : /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
   // checkJs: start
@@ -16,7 +16,7 @@
    *   grabExact?: (id: string, player: any) => any, clock?: any }} EngineAdapterOptions
    */
 
-  const FALLBACK = { fps: 24, frames: 240, width: 1920, height: 1080 };
+  const FALLBACK = { fps: FALLBACK_FPS, frames: 240, width: 1920, height: 1080 };
   const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
   const pos = (/** @type {any} */ v) => (Number(v) > 0 ? Number(v) : 0);

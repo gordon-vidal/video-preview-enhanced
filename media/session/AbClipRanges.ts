@@ -1,4 +1,5 @@
 import type { ClipId } from './contracts';
+import { FALLBACK_FPS, fpsOr } from './frameRate';
 
 export interface AbMarkInfo {
   readonly shownRel: number;
@@ -56,7 +57,7 @@ export function captureAbMark(o: { readonly clockId: ClipId; readonly tiles: rea
   const out: Record<ClipId, AbTileMark | null> = {};
   for (const x of o.tiles) {
     const m = x.mark;
-    const fps = Number(x.fps) > 0 ? Number(x.fps) : (m && m.fps) || 30;
+    const fps = Number(x.fps) > 0 ? Number(x.fps) : (m && m.fps) || FALLBACK_FPS;
     out[x.clipId] = m && Number.isFinite(m.shownRel) && Number.isFinite(m.markRel)
       && Math.abs(m.shownRel - (t + x.offset)) <= 1.5 / fps ? { rel: m.markRel, synthetic: !!m.synthetic } : null;
   }
@@ -75,7 +76,7 @@ export function compareClipRanges(o: {
       const syn = x.atA.synthetic || x.atB.synthetic;
       return { clipId: x.clipId, range: { a: lo, b: hi, early: 0, ...(syn ? { native: true } : {}) } };
     }
-    const fps = Number(x.fps) > 0 ? Number(x.fps) : 30;
+    const fps = fpsOr(x.fps);
     const syn = !!o.synthetic || !!x.synthetic;
     return {
       clipId: x.clipId,

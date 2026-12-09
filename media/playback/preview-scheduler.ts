@@ -1,3 +1,4 @@
+import { FALLBACK_FPS } from '../session/frameRate';
 import type { Clock, TimerId } from './clock';
 
 export const REST_MS = 250;
@@ -21,7 +22,7 @@ export const BUSY_RETRY_MS = 500;
 export const NEAR_RADIUS = 4;
 
 export function interval(d: number, fps?: number): number {
-  return Math.max(d / 240, Math.min(2, d / 20), 1 / (fps || 30));
+  return Math.max(d / 240, Math.min(2, d / 20), 1 / (fps || FALLBACK_FPS));
 }
 
 export function coarseToFine(n: number): number[] {
@@ -50,7 +51,7 @@ export interface Grid {
 }
 
 export function createGrid(o: { duration: number; startT: number; fps?: number }): Grid {
-  const fps = o.fps || 30;
+  const fps = o.fps || FALLBACK_FPS;
   const X = interval(o.duration, o.fps);
   const n = Math.max(1, Math.ceil(o.duration / X - 1e-9));
   return {

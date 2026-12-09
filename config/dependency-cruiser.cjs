@@ -4,9 +4,11 @@ module.exports = {
   forbidden: [
     {
       name: 'playback-core-pure-imports',
+      comment: 'media/playback/ imports only its own modules, plus session/frameRate.ts: the one FALLBACK_FPS the engine, '
+        + 'the session and the page share.',
       severity: 'error',
       from: { path: '^media/playback/' },
-      to: { pathNot: '^media/(?:playback/|(?:autoplay|abloop)\\.js$)' },
+      to: { pathNot: '^media/(?:playback/|(?:autoplay|abloop)\\.js$|session/frameRate\\.ts$)' },
     },
     {
       name: 'session-core-pure-imports',
@@ -184,10 +186,11 @@ module.exports = {
     // The 3-way UI / State / Engine boundary (AGENTS.md, Rules; docs/adr/0005-typescript-oop-and-headless-session.md).
     {
       name: 'workspace-model-imports-nothing',
-      comment: 'media/page/WorkspaceModel.ts is pure state: no DOM, no VS Code, no decoder, no imports at all.',
+      comment: 'media/page/WorkspaceModel.ts is pure state: no DOM, no VS Code, no decoder, no imports but the shared '
+        + 'FALLBACK_FPS (session/frameRate.ts, itself import-free).',
       severity: 'error',
       from: { path: '^media/page/WorkspaceModel\\.ts$' },
-      to: { path: '.' },
+      to: { path: '.', pathNot: '^media/session/frameRate\\.ts$' },
     },
     {
       name: 'page-ui-scripts-not-to-host-or-engine',

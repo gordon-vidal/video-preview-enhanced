@@ -6,8 +6,10 @@ import type { AudioTrackSource, MediaFacts } from '../session/HostPorts';
 import type { PlayerViewPorts } from '../session/PlayerViewPorts';
 import { AB_CLEARED_TOAST, type IPageNotices, type SlowNoticeRequest } from '../session/NoticeCenter';
 import type { PageSession } from '../session/PageSession';
+import { fpsOr } from '../session/frameRate';
 import type { SubtitleSession } from '../session/subtitles/SubtitleSession';
 import type { SubtitleSettings } from '../session/subtitles/SubtitleSettings';
+import { formatClock, formatTimecode } from '../session/timeText';
 import type { DesktopInputAdapter, DesktopShortcut } from '../ui/DesktopInputAdapter';
 import type { CaptureEngine, FrameCapture, Picture } from '../ui/FrameCapture';
 import type { InspectionEngine, InspectionTools, InspectionWidgets } from '../ui/InspectionTools';
@@ -16,7 +18,7 @@ import type { createSubtitleOverlay } from '../ui/SubtitleOverlay';
 import type { SubtitleView } from '../ui/SubtitleView';
 import type {
   AbLoop, EndInfo, OverlayPart, PageViewApi, PageConfig, PageEngine, PagePort, Playback, Session, ViewParts,
-  TimeApi, VisibilityApi, WorkspaceState,
+  VisibilityApi, WorkspaceState,
 } from './types';
 import type { PageToHost } from '../wire/pageToHost';
 import type { SeekJumps, StepSizeValue, SvelteLifecycleError, SvelteSources } from './SvelteShell';
@@ -51,7 +53,6 @@ export interface SveltePageViewDeps {
   readonly ui: WebviewUiApi;
   readonly ab: AbLoop;
   readonly visibility: VisibilityApi | null;
-  readonly time: TimeApi | null;
   readonly initial: WorkspaceState;
   readonly audio: AudioTrackSource | null;
   readonly inspectWidgets: InspectionWidgets;
@@ -479,30 +480,18 @@ export class SveltePageView implements PageViewApi {
       getClipMeta: () => { const t = this.tab(); const r = this.bridge.fps(); return { fps: r, duration: t.maxFrame / r, frames: t.maxFrame + 1, current: t.frame }; },
       onSeek: (g: { frame: number } | { time: number }) => this.seek('frame' in g ? g.frame : Math.round(g.time * this.bridge.fps()), { pause: true }),
       onToast: (t: string) => this.toast(t),
-      formatTime: (sec: number) => this.clockText(sec),
+      formatTime: (sec: number) => formatClock(sec),
     });
     this.goto = box;
     this.cleanups.push(() => { box.dispose(); this.goto = null; boxEl.remove(); });
   }
 
-  private clockText(sec: number): string {
-    const T = this.d.time;
-    if (T && typeof T.fmtClock === 'function') return T.fmtClock(sec);
-    const t = Number.isFinite(sec) && sec > 0 ? sec : 0;
-    const m = Math.floor(t / 60);
-    return `${m}:${(t - m * 60).toFixed(3).padStart(6, '0')}`;
-  }
-
   /** A frame in the time display the user chose: the clock, a timecode, or the 1-based frame number. */
   private frameText(frame: number, fps: number): string {
-    const r = fps || 24;
+    const r = fpsOr(fps);
     const mode = this.prefs.timeMode;
     if (mode === 2) return `frame ${frame + 1}`;
-    const T = this.d.time;
-    if (mode === 1 && T && typeof T.fmtTimecode === 'function') return T.fmtTimecode(frame, r);
-    const t = frame / r;
-    const m = Math.floor(t / 60);
-    return `${m}:${(t % 60).toFixed(2).padStart(5, '0')}`;
+    return mode === 1 ? formatTimecode(frame, r) : formatClock(frame / r, 2);
   }
 
   private post(m: PageToHost): void { if (!this.disposed) this.d.host.post(m); }

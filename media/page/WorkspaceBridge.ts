@@ -3,6 +3,7 @@ import type {
   ClipId, EndReason, PictureTransform, SessionCommand, TileMessage, TileOffset as SessionOffset,
 } from '../session/contracts';
 import type { PageSession } from '../session/PageSession';
+import { fpsOr } from '../session/frameRate';
 import type { AbLoop, EndInfo, PageEngine, Playback, Session, WorkspaceState } from './types';
 import { WorkspaceModel as S, type Offset, type WorkTab } from './WorkspaceModel';
 
@@ -84,7 +85,7 @@ export class WorkspaceBridge {
 
   tab(): WorkTab { return S.getTab(this.ws); }
 
-  fps(): number { return this.tab().fps || 24; }
+  fps(): number { return fpsOr(this.tab().fps); }
 
   clipFps(id: string): number { return pos(this.clip(id).fps) || this.fps(); }
 

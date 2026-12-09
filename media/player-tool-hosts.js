@@ -2,6 +2,8 @@
 'use strict';
 
 (function (root) {
+  const Sess = typeof module === 'object' && module.exports ? require('./dist/session-core') : root.VpeSession;
+  const fmtClock = /** @type {(t: number) => string} */ (Sess.formatClock);
   // checkJs: start
   /** @param {any} env */
   function create(env) {
@@ -65,11 +67,6 @@
       if (!r || !(r.w > 0 && r.h > 0)) return null;
       return { left: base.left + r.x, top: base.top + r.y, width: r.w, height: r.h };
     }
-    /** @param {number} t seconds */
-    const fmtClock = (t) => {
-      const T = W('VpeTime');
-      return T && typeof T.fmtClock === 'function' ? T.fmtClock(t) : `${(Number(t) || 0).toFixed(2)} s`;
-    };
 
     /** media/ui/PixelProbe.ts, as the webview UI bundle publishes it. */
     const probeApi = () => /** @type {any} */ (W('VpeWebviewUi'));
