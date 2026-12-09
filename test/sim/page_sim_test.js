@@ -303,6 +303,35 @@ test('Compare: a video added while playing reaches the shared frame after openin
   });
 });
 
+test('Compare: videos added while playing never fast-forward from a stale target to the clock', () => {
+  const a = clip('A', 30, 3000);
+  const added = [clip('B', 30, 30000), clip('C', 30, 30000)];
+  const model = (c) => c.id === 'A' ? {} : { openMs: 300, seekBaseMs: 200, drawLagMs: 120, jitterMs: 80 };
+  withPage('cmp-add-playing-no-ff', { clips: [a], model }, (page) => {
+    page.open().settle();
+    page.act('playPause');
+    page.advance(5000);
+    for (const c of added) page.send({ type: 'openVideo', clipId: c.id, label: c.name, clip: c, compare: true });
+    const seen = Object.fromEntries(added.map((c) => [c.id, []]));
+    page.onFrame(() => {
+      for (const c of added) {
+        const d = page.player(c.id);
+        if (d) seen[c.id].push({ clock: page.tab().frame, shown: d.portFacts().shown, playing: d.isPlaying(), wanted: oracle(page, [a, ...added], c.id) });
+      }
+    });
+    page.advance(4000);
+    for (const c of added) {
+      const rows = seen[c.id].filter((r) => r.shown !== null);
+      const rushed = rows.filter((r, i) => i > 0 && r.shown - rows[i - 1].shown > Math.max(1, r.clock - rows[i - 1].clock) && r.shown - rows[i - 1].shown <= 3);
+      const start = rows.find((r) => r.playing);
+      const last = rows[rows.length - 1];
+      expectOr(!rushed.length && start && start.shown >= start.wanted - 1 && last.shown === last.wanted,
+        `${c.id}: ${rushed.length} ticks faster than the clock; started playing at ${start?.shown} for ${start?.wanted}; ends ${last?.shown} for ${last?.wanted}`,
+        { rushed: rushed.slice(0, 5), start, last });
+    }
+  });
+});
+
 test('Compare: a follower far behind after a stall prerolls ahead and joins, never decoding up to the clock', () => {
   const a = clip('A', 30, 3000);
   const b = clip('B', 30, 3000);

@@ -605,6 +605,32 @@ test('WebCodecs sound: no file-long backlog, and the built-in decoder takes over
   assert.ok(Math.abs(p.audio[n].t - end) < 1e-9 && Math.abs(p.audio[n].dur - 0.1) < 1e-6, `kept ${p.audio[n].t}+${p.audio[n].dur}`);
 });
 
+test('WebCodecs sound: an AudioDecoder error hands the sound to the built-in decoder at once', async () => {
+  const saved = ctx.AudioDecoder;
+  const made = [];
+  ctx.AudioDecoder = class {
+    constructor(cb) { this.cb = cb; this.state = 'unconfigured'; this.decodeQueueSize = 0; made.push(this); }
+    configure() { this.state = 'configured'; }
+    decode() {}
+    close() { this.state = 'closed'; }
+  };
+  try {
+    ctx.perfNow = 0;
+    const p = player({ vmode: 'none', amode: 'webcodecs', aconf: { codec: 'opus' }, ac: fakeAc(), playing: true, info: { audio: { codec: 'opus' } }, audioId: 2 });
+    P.makeAudioDecoder.call(p);
+    P.makeAudioDecoder.call(p); // a seek replaces the decoder: the old one's late error is no reason to switch
+    made[0].cb.error(new Error('stale'));
+    assert.ok(!p.aToSoft, 'an error from a replaced decoder switched the sound');
+    made[1].cb.error(new Error('EncodingError: decoding failed'));
+    assert.ok(p.aToSoft, 'the sound stayed on a failed AudioDecoder until the next seek');
+    await new Promise((r) => setTimeout(r, 0));
+    const sel = p.worker.msgs.find((m) => m.type === 'selectAudio');
+    assert.ok(sel && sel.mode === 'soft' && sel.id === 2, JSON.stringify(sel));
+    assert.strictEqual(made[1].state, 'closed', 'the failed decoder was not closed');
+  } finally {
+    ctx.AudioDecoder = saved;
+  }
+});
 
 test('#11 a seek inside the decoded queue stops the old sound; skipTo keeps the clock', () => {
   // a) forward seek within the decoded queue stops the scheduled sound
