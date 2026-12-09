@@ -49,6 +49,11 @@ assert.strictEqual(row(f, 'Tracks'), '1 audio · 1 subtitle');
 assert.strictEqual(row(f, 'Played by'), 'the built-in decoder (WebAssembly, on the processor)');
 assert.strictEqual(f.sub, '25.0 MB · 20 s');
 
+// Without facts of its own a decoder tells what it knows; an unknown rate is '? fps', never a guess.
+assert.deepStrictEqual(C.basicFacts({ name: 'x.mp4', codec: 'h264' }, 299, 1, String).rows[0], ['Video', 'h264, ? fps']);
+assert.strictEqual(C.basicFacts({ name: 'x.mp4', fps: 0 }, 0, 1, String).sub, '? fps');
+assert.strictEqual(C.basicFacts({ name: 'x.mp4', codec: 'vp8', fps: 25 }, 0, 2, String).sub, 'vp8 · 25 fps');
+
 // GPU (WebCodecs) H.264 without sound; the remote stream.
 f = C.facts({ name: 'a.mp4', size: 1e6, duration: 5, width: 1280, height: 720, fps: 30, vmode: 'webcodecs', amode: 'none', info: { video: { codec: 'h264', depth: 8 } }, tracks: { audio: 0, sub: 0 } });
 assert.strictEqual(row(f, 'Sound'), 'none');

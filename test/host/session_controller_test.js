@@ -849,7 +849,7 @@ test('partial clips: an id alone plays as unknown until the decoder reports it',
   const { s, engine, host } = setup({ clips: [] });
   host.emit({ type: 'openVideo', clip: { id: 'v' }, compare: false });
   assert.deepStrictEqual(engine.clips().map((c) => [c.id, c.name, c.fps, c.frames]), [['v', 'v', 0, 0]]);
-  assert.deepStrictEqual([s.transport.value.maxFrame, s.transport.value.fps, s.transport.value.duration], [0, 24, 0]);
+  assert.deepStrictEqual([s.transport.value.maxFrame, s.transport.value.fps, s.transport.value.duration], [0, 30, 0], 'unknown rate: FALLBACK_FPS');
   s.handlePlaybackEvent({ type: 'clipInfo', clip: { id: 'v', fps: 25, duration: 10, width: 640, height: 360 } });
   const t = s.transport.value;
   assert.deepStrictEqual([t.maxFrame, t.fps, t.duration], [249, 25, 10]);
@@ -1262,7 +1262,7 @@ test('the bundle exposes the session facade, VS Code and web adapters and subtit
     'languageName', 'matchesUiLanguage', 'streamLabel', 'channelLabel', 'subtitleSizeOf', 'subtitleBackgroundOf',
     'SUB_DELAY_STEP_MS', 'SUB_SIZE_DEFAULT', 'SUB_SIZE_MAX', 'SUB_SIZE_MIN', 'SUB_SIZE_STEP',
     'NoticeCenter', 'NOTICE_PRIORITY', 'LIVE_STATUS_TOAST_KEY', 'shouldSuppressToast', 'slowNotice', 'reducedResNotice', 'clipRefusalNotice',
-    'captureAbMark', 'compareClipRanges', 'BrowserImageClipboard',
+    'captureAbMark', 'compareClipRanges', 'BrowserImageClipboard', 'formatClock',
     'languageBadge', 'PolledValue', 'TranscodePort', 'TrackPort', 'ToolListPort', 'QuickActionListPort',
     'InspectionStatePort', 'MediaInfoPort', 'QualityPort', 'SourcePort', 'LiveTranscode', 'PlayerViewPorts', 'inspectToolRows',
   ].sort());

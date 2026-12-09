@@ -1,3 +1,5 @@
+import { formatClock } from './timeText';
+
 export type FolderEntryKind = 'up' | 'dir' | 'video' | 'file';
 export type FolderColumn = 'duration' | 'size' | 'modified' | 'none';
 
@@ -26,12 +28,7 @@ const pad = (x: number): string => String(x).padStart(2, '0');
 
 export function fmtDuration(s: unknown): string {
   const n = Number(s);
-  if (!(n > 0) || !Number.isFinite(n)) return '—';
-  const t = Math.round(n);
-  const h = Math.floor(t / 3600);
-  const m = Math.floor((t % 3600) / 60);
-  const sec = t % 60;
-  return h ? `${h}:${pad(m)}:${pad(sec)}` : `${m}:${pad(sec)}`;
+  return n > 0 && Number.isFinite(n) ? formatClock(n, 0) : '—';
 }
 
 export function fmtSize(b: unknown): string {

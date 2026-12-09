@@ -1,4 +1,5 @@
 import { ACTUAL_ZOOM_FLOOR, ZOOM_CEILING } from '../playback/picture-geometry';
+import { fpsOr } from '../session/frameRate';
 
 export type LayoutMode = 'grid' | 'spotlight' | 'split';
 export type DockSide = 'top' | 'bottom' | 'left' | 'right';
@@ -132,7 +133,7 @@ function createTab(init: TabInit): WorkTab {
     playing: !!init.playing,
     frame: Math.max(0, Math.floor(init.frame ?? 48)),
     maxFrame: Number(init.maxFrame) >= 0 ? Math.floor(Number(init.maxFrame)) : 240,
-    fps: Math.max(1, Number(init.fps) || 24),
+    fps: Math.max(1, fpsOr(init.fps)),
     muted: init.muted !== undefined ? !!init.muted : true,
     maxVideos: Math.max(2, Math.min(TILE_KEYS.length, Math.floor(init.maxVideos || DEFAULT_MAX_VIDEOS))),
   });

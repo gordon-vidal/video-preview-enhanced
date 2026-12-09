@@ -1,6 +1,7 @@
 import type { Player, TabIntent } from '../playback/index';
 import { offsetFrames } from '../playback/timeline';
 import type { PageSession } from '../session/PageSession';
+import { fpsOr } from '../session/frameRate';
 import type { ClipCatalog } from './ClipCatalog';
 import type { PageScope } from './PageScope';
 import type { ClipSpec, EngineAdapterApi, PageAdapter, PageEngine, Playback, TabState, TileOffset, ViewPrefs } from './types';
@@ -72,7 +73,7 @@ export class TabReadings {
   loopRangeOf(t: TabIntent | null) {
     const { timeline } = this.deps.api;
     const pr = this.prefsNow();
-    const fps = Number(t?.fps) > 0 ? Number(t?.fps) : 30;
+    const fps = fpsOr(t?.fps);
     const dur = t && t.maxFrame > 0 ? t.maxFrame / fps : 0;
     const abRange = this.sessionAbRange() ?? pr?.abRange;
     if (abRange) {
@@ -103,7 +104,7 @@ export class TabReadings {
     const adapter = this.adapter;
     if (typeof adapter.clockFrameFromDecoder === 'function') return adapter.clockFrameFromDecoder(id, frame, off, t.fps);
     const c = this.deps.engine.getClip(id);
-    const fps = (c && c.fps) || t.fps || 24;
+    const fps = (c && c.fps) || fpsOr(t.fps);
     const { engineApi } = this.deps;
     if (engineApi && typeof engineApi.sharedFrameAt === 'function') return engineApi.sharedFrameAt(frame, fps, t.fps, off);
     return Math.round(frame) - Math.round(offsetFrames(off, fps));

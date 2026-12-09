@@ -46,7 +46,7 @@ const { WorkspaceModel: S } = require('../../media/dist/page-entry');
 
 { // syncClockMeta: mixed frame rates carry the moment across clock changes.
   const meta = { a: { fps: 24, frames: 48 }, b: { fps: 60, frames: 600 } };
-  let ws = S.createWorkspaceState({ tiles: ['a', 'b'], frame: 24 });
+  let ws = S.createWorkspaceState({ tiles: ['a', 'b'], frame: 30 });
   ws = S.syncClockMeta(ws, meta.a);
   assert.deepStrictEqual([S.getTab(ws).fps, S.getTab(ws).maxFrame, S.getTab(ws).frame], [24, 47, 24]);
   assert.strictEqual(S.syncClockMeta(ws, meta.a), ws, 'nothing new: the same state');

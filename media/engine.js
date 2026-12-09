@@ -7,7 +7,7 @@ const { GLRenderer, matrixBySize } = VpeGlRenderer;
 const { taggedMatrix, h264Config, hdrLabel, toWebAudio, AUDIO_CODECS, speedText,
   nv12ToI420 } = VpeCodecUtils;
 const { timeline, seekPlanner, transport, clock: clockApi, decoderPort, EnginePortAdapter, AudioOutput, MediaClock, PcmQueue,
-  SharedAudioContext, TransportFsm, slowTilePolicy, audioDemand, sync: syncPolicy } = /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
+  SharedAudioContext, TransportFsm, slowTilePolicy, audioDemand, sync: syncPolicy, FALLBACK_FPS } = /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
 const { memFor, pictureArea, startupTimeline, mark } = VpeDecoderBoot;
 
 // eslint-disable-next-line no-unused-vars
@@ -397,7 +397,7 @@ function createEngine(env) {
           wake();
           if (!this.epochs().decoderLive(token) || vf.timestamp % 2 !== 0) { vf.close(); return; }
           let t = vf.timestamp / 2e6;
-          if (this.noPts) t = (this.ptsBase || 0) + this.outCount / (this.fps || 30);
+          if (this.noPts) t = (this.ptsBase || 0) + this.outCount / (this.fps || FALLBACK_FPS);
           this.outCount++;
           if (!(t <= this.vOutT)) this.vOutT = t;
           const fr = { t, vf, bytes: frameBytes({ vf }) };
@@ -741,7 +741,7 @@ function createEngine(env) {
             log(`decode: ${e.message}`);
           }
         } else if (it.kind === 'yuv') {
-          const t = it.t === null ? (this.lastT || 0) + 1 / (this.fps || 30) : it.t;
+          const t = it.t === null ? (this.lastT || 0) + 1 / (this.fps || FALLBACK_FPS) : it.t;
           this.trackTs(t);
           this.addFrame({ t, yuv: it, bytes: it.data.byteLength });
         }
@@ -887,7 +887,7 @@ function createEngine(env) {
       this.frames?.invalidate('params');
       this.noteRendition();
       const start = this.startT || 0;
-      const end = this.meta.duration ? start + this.meta.duration - 0.5 / (this.fps || 30) : Infinity;
+      const end = this.meta.duration ? start + this.meta.duration - 0.5 / (this.fps || FALLBACK_FPS) : Infinity;
       const playhead = this.startT === null ? this.pauseT : this.now();
       const target = rel === undefined || this.startT === null ? playhead : start + rel;
       // A seek still in flight wins over the clock sample a resize brings: the resize must not cancel it.
@@ -1153,7 +1153,7 @@ function createEngine(env) {
     syncState() {
       const { startT, shownT, pauseT, seekTarget, eof, gen } = this;
       return Object.freeze({
-        startT, shownT, pauseT, seekTarget, nextQueuedT: this.queue[0]?.t ?? null, eof, gen, fps: this.fps || 30,
+        startT, shownT, pauseT, seekTarget, nextQueuedT: this.queue[0]?.t ?? null, eof, gen, fps: this.fps || FALLBACK_FPS,
         shownCount: this.shownCount || 0,
         current: shownT !== null && (!this.shownStale || this.vmode === 'none'),
       });
@@ -1352,7 +1352,7 @@ function createEngine(env) {
       if (!this.firstShown && !this.eof) return false;
       // Packets in a WebCodecs decoder don't count: its outputs and 'dequeue' events wake the page.
       if (this.queue.some((f) => f.spilling)) return false;
-      return !(this.queue.length && this.queue[0].t <= this.now() + 0.25 / (this.fps || 30));
+      return !(this.queue.length && this.queue[0].t <= this.now() + 0.25 / (this.fps || FALLBACK_FPS));
     }
 
     // Not (frames - 1) / (newest - oldest arrival): that read 8666x for a burst and Infinity within one ms.
@@ -1367,10 +1367,10 @@ function createEngine(env) {
     get mediaRate() {
       const r = this.rateSpan();
       if (!r) return null;
-      if (r.w.length < 2) return r.w.length / Math.max(1, this.fps || 30) / r.span;
+      if (r.w.length < 2) return r.w.length / Math.max(1, this.fps || FALLBACK_FPS) / r.span;
       let lo = Infinity; let hi = -Infinity;
       for (const [, t] of r.w) { if (t < lo) lo = t; if (t > hi) hi = t; }
-      return (hi - lo + 1 / (this.fps || 30)) / r.span;
+      return (hi - lo + 1 / (this.fps || FALLBACK_FPS)) / r.span;
     }
     resetRate() { this.rateWin = []; this.rateFrom = performance.now(); }
 
@@ -1565,13 +1565,13 @@ function createEngine(env) {
         ? Math.min(time, this.remotePictureLimit()) : time;
     }
 
-    remotePictureLimit() { return this.shownT + Math.max(0.15, 1 / (this.fps || 30)); }
+    remotePictureLimit() { return this.shownT + Math.max(0.15, 1 / (this.fps || FALLBACK_FPS)); }
 
     rebuffering() {
       const q = this.queue;
       return this.pipeline().rebuffering({
         nowMs: performance.now(), videoEnd: !!this.remoteVideoEnd,
-        queuedS: q.length ? q[q.length - 1].t + 1 / (this.fps || 30) - q[0].t : null,
+        queuedS: q.length ? q[q.length - 1].t + 1 / (this.fps || FALLBACK_FPS) - q[0].t : null,
         room: this.queuedBytes() + this.keptBytes() < this.budget(),
       });
     }
@@ -1616,14 +1616,14 @@ function createEngine(env) {
       this.syncAudioClock(now);
       const { limit, wrap } = transport.decoderRange({
         range: loopRange, playing: this.playing, follower: !!this.followerClock, pending: this.seekTarget !== null,
-        now, next: this.queue[0]?.t, eof: !!this.eof, lastPicture: this.lastT, fps: this.fps || 30,
+        now, next: this.queue[0]?.t, eof: !!this.eof, lastPicture: this.lastT, fps: this.fps || FALLBACK_FPS,
       });
       if (wrap !== null) { this.seekAbs(wrap, true); return; }
       const start = this.startT || 0;
       const end = this.startT !== null && this.meta.duration ? start + this.meta.duration : Infinity;
       const ending = transport.decoderEnd({
         playing: this.playing, queued: this.queue.length > 0, pending: this.seekTarget !== null, eof: !!this.eof,
-        now, decoded: this.endT(), declared: end, start, duration: this.meta.duration, fps: this.fps || 30,
+        now, decoded: this.endT(), declared: end, start, duration: this.meta.duration, fps: this.fps || FALLBACK_FPS,
       });
       if (ending) {
         const { at, drained, reason } = ending;
@@ -1641,7 +1641,7 @@ function createEngine(env) {
       const pipe = this.pipeline();
       const remoteStarved = remoteDry || (this.remoteStream && pipe.waitingForPicture && this.rebuffering());
       const localStarved = !this.remoteStream && !this.audioMaster() && (this.whenSlow === 'every' || this.autoEvery)
-        && !this.queue.length && !this.eof && now > this.shownT + (pipe.waitingForPicture ? 1 / (this.fps || 30) : 0.25);
+        && !this.queue.length && !this.eof && now > this.shownT + (pipe.waitingForPicture ? 1 / (this.fps || FALLBACK_FPS) : 0.25);
       if (!this.followerClock && this.playing && this.vmode !== 'none'
         && this.seekTarget === null && this.shownT !== null && !this.hidden && (remoteStarved || localStarved)) {
         if (pipe.holdForPicture(performance.now(), remoteDry ? now : undefined) && !this.slowWarned) {
@@ -1650,7 +1650,7 @@ function createEngine(env) {
         if (!remoteStarved) this.catchUpPolicy.markBehind(performance.now());
         this.reanchorCount = (this.reanchorCount || 0) + 1;
         if (remoteStarved) this.reanchor(remoteDry ? now : pipe.heldAt ?? now);
-        else this.anchor(this.shownT + 1 / (this.fps || 30));
+        else this.anchor(this.shownT + 1 / (this.fps || FALLBACK_FPS));
         now = this.now();
       } else if (this.queue.length) pipe.releasePicture();
       const firstPending = this.playbackPhase() === 'loading';
@@ -1670,7 +1670,7 @@ function createEngine(env) {
       // A follower never plays a gap through (media/playback/sync.ts FollowerPacer); a landing seek is always shown.
       const paced = (this.followerPacer ??= new syncPolicy.FollowerPacer()).limit({ clockT: now, shownT: this.shownT,
         active: !!this.followerClock && !!this.playing && !this.hidden && this.seekTarget === null && !this.shownStale
-          && !this.epochs().marked('landing'), ms: performance.now(), rate: this.rate || 1, fps: this.fps || 30 });
+          && !this.epochs().marked('landing'), ms: performance.now(), rate: this.rate || 1, fps: this.fps || FALLBACK_FPS });
       const due = timeline.dueIndex(this.queue, now, timeline.presentation,
         { fps: this.fps, limit: Math.min(limit, paced), exactStep, everyFrame: !!everyFrame });
       if (due >= 0 && this.playing) this.retireShown();
@@ -1679,7 +1679,7 @@ function createEngine(env) {
         show = this.queue.shift();
       }
       if (show) {
-        this.shownLate = this.playing && transport.pictureLate({ clock: now, picture: show.t, eof: this.pipeline().drained, queued: this.queue.length, after: 1 / (this.fps || 30) });
+        this.shownLate = this.playing && transport.pictureLate({ clock: now, picture: show.t, eof: this.pipeline().drained, queued: this.queue.length, after: 1 / (this.fps || FALLBACK_FPS) });
         if (this.shownLate) this.late = (this.late || 0) + 1;
         if (!this.followerClock && this.playing && transport.pictureLate({ clock: now, picture: show.t, eof: this.pipeline().drained, queued: this.queue.length, after: 0.25 }) && this.vmode !== 'none') {
           const decision = this.catchUpPolicy.late({
@@ -1736,7 +1736,7 @@ function createEngine(env) {
           this.ports().emit('seeked', { gen: this.gen, pts: show.t, frame: picture.frame });
         }
         const ps = this.playStart;
-        if (ps && this.playing && ps.pictureMs === undefined && show.t > ps.from + 0.5 / (this.fps || 30)) {
+        if (ps && this.playing && ps.pictureMs === undefined && show.t > ps.from + 0.5 / (this.fps || FALLBACK_FPS)) {
           ps.pictureMs = Math.round(performance.now() - ps.t0);
           this.notePlayStart();
         }
@@ -1814,7 +1814,7 @@ function createEngine(env) {
     }
 
     endT() {
-      return transport.decodedEnd(this.startT || 0, this.fps || 30, this.lastT, this.pcm.end());
+      return transport.decodedEnd(this.startT || 0, this.fps || FALLBACK_FPS, this.lastT, this.pcm.end());
     }
 
     setNonRef(on) {
@@ -1984,7 +1984,7 @@ function createEngine(env) {
       const eligible = !!this.cfg?.native && !this.remoteStream && !playing && !recoverTransport && !this.hidden
         && this.scrubHeldT === undefined && this.vmode !== 'none';
       const kept = this.shownFrame ?? this.lastShown;
-      return planner.plan({ target: t, shown: this.shownT, fps: this.fps || 30, eligible,
+      return planner.plan({ target: t, shown: this.shownT, fps: this.fps || FALLBACK_FPS, eligible,
         budgetBytes: eligible ? this.frameStore().stats().budgetBytes : 0, frameBytes: frameBytes(kept) });
     }
 
@@ -2024,7 +2024,7 @@ function createEngine(env) {
       if (this.disposed || !cache || !this.remoteStream || this.playing || this.hidden || this.fill) return;
       if (this.vmode !== 'webcodecs' || this.seekTarget !== null || this.shownT === null) return;
       if (this.fillRetryAt && performance.now() < this.fillRetryAt) return;
-      const f = 1 / (this.fps || 30);
+      const f = 1 / (this.fps || FALLBACK_FPS);
       const start = this.startT || 0;
       const need = this.shownT - FILL_AHEAD_S;
       if (need <= start + f / 2 || cache.find(need)) return;
@@ -2056,7 +2056,7 @@ function createEngine(env) {
       }
       this.fill = null;
       // A fill that stopped short must not claim frames it never sent, or a step back into them shows another frame.
-      const short = !!m.error || !(fl.lastT >= fl.to - 1.5 / (this.fps || 30));
+      const short = !!m.error || !(fl.lastT >= fl.to - 1.5 / (this.fps || FALLBACK_FPS));
       if (short) {
         this.packetCache.close(fl.gen, -Infinity);
         log(fl.n ? `fill behind the paused frame: ${fl.n} frames to ${this.rel(fl.lastT).toFixed(3)} s only (${m.error || 'ended early'})`
@@ -2169,7 +2169,7 @@ function createEngine(env) {
 
     quickStill(r) {
       return !!this.remoteStream && !this.playing && !this.hidden && !this.disposed && this.vmode === 'webcodecs'
-        && this.gen === r.gen && this.seekTarget !== null && Math.abs(r.t - this.seekTarget) < 0.5 / (this.fps || 30)
+        && this.gen === r.gen && this.seekTarget !== null && Math.abs(r.t - this.seekTarget) < 0.5 / (this.fps || FALLBACK_FPS)
         && !!this.vconf && typeof VideoDecoder !== 'undefined';
     }
 
@@ -2345,7 +2345,7 @@ function createEngine(env) {
       this.catchUpPolicy.reset();
       force ||= this.transportErrors?.stopped(this.gen) === true;
       const dur = this.meta.duration || 0;
-      const r = Math.max(0, dur ? Math.min(rel, dur - 0.5 / (this.fps || 30)) : rel);
+      const r = Math.max(0, dur ? Math.min(rel, dur - 0.5 / (this.fps || FALLBACK_FPS)) : rel);
       let t = (this.startT || 0) + r;
       if (land > 0 && !force && !this.playing && this.shownT !== null && this.shownT < t && this.queue.length
         && this.queue[0].t > this.shownT) {
@@ -2380,7 +2380,7 @@ function createEngine(env) {
     stepFrame(d) {
       this.seekGoalFrame = null;
       this.pause();
-      const f = 1 / (this.fps || 30);
+      const f = 1 / (this.fps || FALLBACK_FPS);
       if (this.shownT === null || this.vmode === 'none') { this.endSteps(); this.seekFrame(this.currentFrame() + d); return; }
       const st = this.pendingStep();
       const pending = !!st;

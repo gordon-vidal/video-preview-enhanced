@@ -6,6 +6,7 @@ export * as seekPlanner from './seek-planner';
 export * as sync from './sync';
 export * as timeline from './timeline';
 export * as transport from './transport';
+export { FALLBACK_FPS } from '../session/frameRate';
 export { createPlayer, PlaybackCore, presented } from './player';
 export type { CommitKind, Player, PlayerState, TabIntent } from './player';
 export { OperationQueue, ACK_TIMEOUT_MS } from './operation-queue';
