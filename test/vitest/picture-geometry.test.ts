@@ -115,6 +115,9 @@ describe('objectFitRect on the shared geometry', () => {
     ['none', { left: 160, top: 70, width: 100, height: 100 }],
     ['fill', { left: 10, top: 20, width: 400, height: 200 }],
     ['scale-down', box],
+    ['constructor', box],
+    ['toString', box],
+    ['__proto__', box],
   ])('lands a square picture under %s', (fit, rect) => {
     expect(objectFitRect(box, 100, 100, fit)).toEqual(rect);
   });

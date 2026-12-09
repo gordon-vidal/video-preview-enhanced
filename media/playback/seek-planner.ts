@@ -1,4 +1,4 @@
-import { FALLBACK_FPS } from '../session/frameRate';
+import { FALLBACK_FPS } from './frameRate';
 import type { Clock } from './clock';
 import { landingRelation, type Timing } from './timeline';
 

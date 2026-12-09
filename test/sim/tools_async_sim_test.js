@@ -184,7 +184,7 @@ function realXray(page) {
   const globals = {
     document: page.doc, window: page.dom.win, getComputedStyle: (el) => page.dom.win.getComputedStyle(el),
     MutationObserver: class { observe() {} disconnect() {} }, requestAnimationFrame: () => 0, performance: { now: () => 0 },
-    VpeModes: undefined,
+    VpeModes: undefined, VpePlayback: require('../../media/dist/playback-core'),
   };
   // eslint-disable-next-line no-new-func
   return new Function(...Object.keys(globals), `${src}\nreturn createXray;`)(...Object.values(globals));

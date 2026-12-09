@@ -1,5 +1,5 @@
 import type { PageTag, VsCodeApi } from '../session/VsCodeWebviewPort';
-import { bestEffort } from '../session/release';
+import { bestEffort } from '../playback/best-effort';
 import { readCfg } from './clipSpecs';
 import { releaseUnclaimedEarlyFetch } from './EarlyFetch';
 import type { BootEnv, EngineAdapterApi, Playback } from './types';

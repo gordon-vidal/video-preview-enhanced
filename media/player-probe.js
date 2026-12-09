@@ -6,7 +6,7 @@
   /** @param {any} env */
   function create(env) {
     const {
-      S, W, win, doc, cfg, host, engine, players, specs, streams, timeline, playerSession,
+      S, W, win, doc, cfg, host, engine, players, specs, streams, timeline, fallbackFps, playerSession,
       clockIdOf, sharedFrameOf, targetOf, playbackState, loadOrder, sharedContexts, prefsNow, loopPref,
       log, scheduleTick, loopStats, tickPending, debugRestored, getUi, getAdapter, isDisposed,
       exactHost, scopesHost, pictureClientRect, visibleCellCanvas, realCanvas, elOf,
@@ -47,7 +47,7 @@
      */
     const clockTimeFrame = (sec) => {
       const t = tabNow();
-      const fps = Number(t.fps) || Number((clockPlayer() || {}).fps) || 30;
+      const fps = Number(t.fps) || Number((clockPlayer() || {}).fps) || fallbackFps;
       const own = timeline.frameAt(Number(sec) || 0, { fps }, { rounding: 'plain' });
       const max = Number(t.maxFrame) >= 0 ? Number(t.maxFrame) : Infinity;
       return Math.max(0, Math.min(max, t.tiles.length >= 2 ? sharedFrameOf(t, clockIdOf(t), own) : own));

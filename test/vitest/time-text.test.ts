@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fmtDuration } from '../../media/session/FolderRailFormat';
-import { FALLBACK_FPS, fpsOr } from '../../media/session/frameRate';
+import { FALLBACK_FPS, fpsOr } from '../../media/playback/frameRate';
 import { formatClock, formatTimecode } from '../../media/session/timeText';
 import { basicFacts } from '../../media/ui/playerText';
 

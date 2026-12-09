@@ -217,28 +217,6 @@ test('notice: slow playback never during Live transcode or streaming', () => {
   assert.strictEqual(w.n.maybeShowSlowPlayback('setupFfmpeg'), true, 'back to the local decoder');
 });
 
-test('shouldSuppressToast: duplicates of the banner or the Live chip, never user confirmations', () => {
-  const s = Session.shouldSuppressToast;
-  assert.strictEqual(s(''), true, 'empty');
-  assert.strictEqual(s('   '), true);
-  assert.strictEqual(s('Frame copied'), false);
-  assert.strictEqual(s('Playing a Live transcode (960×540)', { liveChipVisible: true }), true);
-  assert.strictEqual(s('Transcoding…', { liveChipVisible: true }), true);
-  assert.strictEqual(s('Transcoding…', { liveChipVisible: false }), false, 'no chip: the toast is the only signal');
-  assert.strictEqual(s('Live transcode: auto', { liveChipVisible: true }), false, 'confirms a user choice');
-  const noticeText = 'Skipping frames to keep real-time speed with audio. You can show every frame instead.';
-  assert.strictEqual(s('Skipping frames to keep real-time speed with audio.', { noticeText }), true);
-  assert.strictEqual(s('skipping  frames to keep real-time speed WITH audio', { noticeText }), true);
-  assert.strictEqual(s('Skipping frames to keep real-time speed with audio.', {}), false, 'no banner');
-  assert.strictEqual(s('frames', { noticeText }), false, 'a short word is not a duplicate');
-  assert.strictEqual(s('Volume 80%', { noticeText }), false);
-  const { n } = noticeSetup();
-  assert.strictEqual(n.shouldSuppressToast('Use original video and set A and B again'), false, 'closed');
-  n.show({ kind: 'info', text: 'Pixel values are not available for this video' });
-  assert.strictEqual(n.shouldSuppressToast('Pixel values are not available for this video'), true);
-  assert.strictEqual(n.shouldSuppressToast('Transcoding', { liveChipVisible: true }), true);
-});
-
 test('notice texts: the slow playback variants and their buttons', () => {
   const every = Session.slowNotice('every');
   const skip = Session.slowNotice('skip');

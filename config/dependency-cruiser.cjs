@@ -4,20 +4,20 @@ module.exports = {
   forbidden: [
     {
       name: 'playback-core-pure-imports',
-      comment: 'media/playback/ imports only its own modules, plus session/frameRate.ts: the one FALLBACK_FPS the engine, '
-        + 'the session and the page share.',
+      comment: 'media/playback/ is below the session and the page: it imports only its own modules and the two pure '
+        + 'page scripts autoplay.js and abloop.js; the session and the page import its leaves, never the reverse.',
       severity: 'error',
       from: { path: '^media/playback/' },
-      to: { pathNot: '^media/(?:playback/|(?:autoplay|abloop)\\.js$|session/frameRate\\.ts$)' },
+      to: { pathNot: '^media/(?:playback/|(?:autoplay|abloop)\\.js$)' },
     },
     {
       name: 'session-core-pure-imports',
       comment: 'media/session/ is the headless session (ADR 0005): only its own modules, the wire schemas, the signals '
-        + 'core and valibot, and the two pure playback leaves (timeline offsets, picture geometry); no host, UI, '
-        + 'decoder, worker or engine code.',
+        + 'core and valibot, and the pure playback leaves (timeline offsets, picture geometry, frame rate, best '
+        + 'effort); no host, UI, decoder, worker or engine code.',
       severity: 'error',
       from: { path: '^media/session/' },
-      to: { pathNot: '^(?:media/(?:session|wire)/|media/playback/(?:timeline|picture-geometry)\\.ts$|node_modules/(?:@preact/signals-core|valibot)/)' },
+      to: { pathNot: '^(?:media/(?:session|wire)/|media/playback/(?:timeline|picture-geometry|frameRate|best-effort)\\.ts$|node_modules/(?:@preact/signals-core|valibot)/)' },
     },
     {
       name: 'platform-core-pure-imports',
@@ -196,16 +196,17 @@ module.exports = {
     {
       name: 'workspace-model-imports-nothing',
       comment: 'media/page/WorkspaceModel.ts is pure state: no DOM, no VS Code, no decoder; its only imports are the pure '
-        + 'picture-geometry and frameRate leaves.',
+        + 'picture-geometry, frameRate and tile-letter leaves.',
       severity: 'error',
       from: { path: '^media/page/WorkspaceModel\\.ts$' },
-      to: { path: '.', pathNot: '^(media/playback/picture-geometry\\.ts|media/session/frameRate\\.ts)$' },
+      to: { path: '.', pathNot: '^media/(?:playback/(?:picture-geometry|frameRate)|wire/tileKeys)\\.ts$' },
     },
     {
-      name: 'frame-rate-leaf',
-      comment: 'media/session/frameRate.ts must stay import-free because playback and WorkspaceModel import it.',
+      name: 'playback-shared-leaves',
+      comment: 'media/playback/frameRate.ts and best-effort.ts stay import-free because the session, the page and '
+        + 'WorkspaceModel import them.',
       severity: 'error',
-      from: { path: '^media/session/frameRate\\.ts$' },
+      from: { path: '^media/playback/(?:frameRate|best-effort)\\.ts$' },
       to: { path: '.' },
     },
     {

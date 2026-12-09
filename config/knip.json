@@ -9,6 +9,7 @@
     "media/platform/index.ts",
     "media/engine/index.ts",
     "media/page/index.ts",
+    "media/playback/index.ts",
     "!test/vscode/.code/**",
     "!test/vscode/out/**",
     "!test/out/**"
@@ -19,7 +20,8 @@
     "media/wire/**/*.ts",
     "media/platform/**/*.ts",
     "media/engine/**/*.ts",
-    "media/page/**/*.ts"
+    "media/page/**/*.ts",
+    "media/playback/**/*.ts"
   ],
   "ignoreExportsUsedInFile": true,
   "ignoreDependencies": [

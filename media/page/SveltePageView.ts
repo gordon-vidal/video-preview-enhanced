@@ -7,7 +7,7 @@ import type { AudioTrackSource, MediaFacts } from '../session/HostPorts';
 import type { PlayerViewPorts } from '../session/PlayerViewPorts';
 import { AB_CLEARED_TOAST, type IPageNotices, type SlowNoticeRequest } from '../session/NoticeCenter';
 import type { PageSession } from '../session/PageSession';
-import { fpsOr } from '../session/frameRate';
+import { fpsOr } from '../playback/frameRate';
 import type { SubtitleSession } from '../session/subtitles/SubtitleSession';
 import type { SubtitleSettings } from '../session/subtitles/SubtitleSettings';
 import { formatClock, formatTimecode } from '../session/timeText';
@@ -24,7 +24,8 @@ import type {
 import type { PageToHost } from '../wire/pageToHost';
 import type { SeekJumps, StepSizeValue, SvelteLifecycleError, SvelteSources } from './SvelteShell';
 import { WorkspaceBridge } from './WorkspaceBridge';
-import { TILE_KEYS, WorkspaceModel } from './WorkspaceModel';
+import { WorkspaceModel } from './WorkspaceModel';
+import { TILE_KEYS } from '../wire/tileKeys';
 
 /** media/dist/webview-ui.js (media/ui/index.ts), as the standalone view uses it. */
 export interface WebviewUiApi {

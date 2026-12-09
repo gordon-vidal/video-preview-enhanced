@@ -4,7 +4,7 @@ import type {
   ClipId, EndReason, PictureTransform, SessionCommand, TileMessage, TileOffset as SessionOffset,
 } from '../session/contracts';
 import type { PageSession } from '../session/PageSession';
-import { fpsOr } from '../session/frameRate';
+import { fpsOr } from '../playback/frameRate';
 import type { AbLoop, EndInfo, PageEngine, Playback, Session, WorkspaceState } from './types';
 import { WorkspaceModel as S, type Offset, type WorkTab } from './WorkspaceModel';
 

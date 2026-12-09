@@ -1,4 +1,4 @@
-import { bestEffort } from '../session/release';
+import { bestEffort } from '../playback/best-effort';
 import { clipsOf, descriptorOf } from './clipSpecs';
 import type { ClipSpec, PageAdapter, PageConfig } from './types';
 

@@ -2,9 +2,9 @@ import { computed, signal, type ReadonlySignal } from '@preact/signals-core';
 import type { ClipId, ClipInfo, ClipInput, Direction, DockSide, LayoutMode, OffsetUnit, TileOffset } from './contracts';
 import { offsetSeconds } from '../playback/timeline';
 import { deepFreeze } from './freeze';
-import { fpsOr } from './frameRate';
+import { fpsOr } from '../playback/frameRate';
+import { TILE_KEYS } from '../wire/tileKeys';
 
-const TILE_KEYS = 'ABCDEFGHIJKLMNOP';
 export const MAX_VIDEOS_LIMIT = TILE_KEYS.length;
 export const DEFAULT_MAX_VIDEOS = 8;
 const MS_STEP = 10;

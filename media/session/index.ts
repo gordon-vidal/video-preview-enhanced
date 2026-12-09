@@ -70,10 +70,10 @@ export {
   fmtDuration, fmtSize, fmtModified, colText, filterEntries, posText, capsuleShown, clampWidth, hoverLines,
 } from './FolderRailFormat';
 export type { FolderColumn, FolderEntry, FolderEntryKind, FolderMeta } from './FolderRailFormat';
-export { LIVE_STATUS_TOAST_KEY, NoticeCenter, NOTICE_PRIORITY, shouldSuppressToast } from './NoticeCenter';
+export { NoticeCenter, NOTICE_PRIORITY } from './NoticeCenter';
 export type {
-  INoticeCenter, IPageNotices, NoticeCenterDeps, NoticeDismissals, NoticeMount, OpenNoticeFacts, PageNotice, PageNoticeKind,
-  PictureNoticeInfo, PlaybackNoticeContext, ShownButton, ShownNotice, SlowNoticeRequest, ToastContext, ToastSpec,
+  INoticeCenter, IPageNotices, NoticeCenterDeps, NoticeDismissals, NoticeMount, PageNotice, PageNoticeKind,
+  PictureNoticeInfo, PlaybackNoticeContext, ShownButton, ShownNotice, SlowNoticeRequest,
 } from './NoticeCenter';
 export { clipRefusalNotice, reducedResNotice, slowNotice } from './NoticeTexts';
 export type { NoticeButton, NoticeContent, PictureFacts, SlowNoticeContent, SlowVariant } from './NoticeTexts';
