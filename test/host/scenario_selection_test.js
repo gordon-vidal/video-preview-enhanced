@@ -26,6 +26,9 @@ const rows = (pattern) => list(pattern).trim().split('\n').map((line) => line.tr
   const unanchored = rows('wheel_step|keyconflicts|ctxmenu').map((row) => row.split(' ')[0]);
   for (const name of ['inspect', 'ui', 'wheel-step']) assert.ok(unanchored.includes(name), name);
   for (const name of ['compare', 'multiview', 'remote-stream', 'seeking', 'playback']) assert.ok(!unanchored.includes(name), name);
+  const dynamic = rows('wasm/hevc10_4k').map((row) => row.split(' ')[0]);
+  assert.ok(dynamic.includes('wheel-step'), 'a result name assembled at run time keeps its scenario');
+  assert.ok(rows('^never{|size-to-picture').length > 1, 'a literal { does not hide the other alternative');
 }
 
 const sub = execFileSync(process.execPath, [runner, 'vscode', '--list', '--sub', '^compare/compare_link/'], {
